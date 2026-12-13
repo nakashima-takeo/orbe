@@ -18,7 +18,7 @@ private struct DebounceEntry {
 
 @MainActor
 final class HarnessInstructionsSettingsTests: OrbeTestCase {
-  private final class DebounceQueue {
+  final class DebounceQueue {
     private(set) var scheduledDelays: [TimeInterval] = []
     private(set) var activeCount = 0
     private var entries: [DebounceEntry] = []
@@ -52,7 +52,7 @@ final class HarnessInstructionsSettingsTests: OrbeTestCase {
     }
   }
 
-  private func makeDirectory(_ name: String, git: Bool) throws -> URL {
+  func makeDirectory(_ name: String, git: Bool) throws -> URL {
     let dir = TestScratch.caseDir.appendingPathComponent(
       "\(name)-\(UUID().uuidString)", isDirectory: true)
     if git {
@@ -65,7 +65,7 @@ final class HarnessInstructionsSettingsTests: OrbeTestCase {
     return dir
   }
 
-  private func makeContext(
+  func makeContext(
     store: HarnessConfigStore,
     dir: URL?,
     workspaceId: UUID = UUID(),
@@ -86,7 +86,7 @@ final class HarnessInstructionsSettingsTests: OrbeTestCase {
     )
   }
 
-  private func makePalette(context: HarnessSettingsContext) -> SettingsPaletteModel {
+  func makePalette(context: HarnessSettingsContext) -> SettingsPaletteModel {
     SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"],
@@ -361,12 +361,21 @@ final class HarnessInstructionsSettingsTests: OrbeTestCase {
     XCTAssertNotNil(model.saveError(for: .repository), "切替時に失敗した旧層のエラーは層別に保持する")
     XCTAssertNil(model.saveError, "切替先の層にはエラーが漏れない")
 
+    // 旧層へ戻ってもエラー表示が保持され、さらに別層も未保存のまま離脱すると全層が保存される。
+    model.selectLayer(.repository)
+    XCTAssertNotNil(model.saveError, "旧層へ戻ったとき層別エラーが維持される")
+    model.selectLayer(.workspace)
+    model.currentDraft = "同時に残る WS 指示"
+
     try raw.exec("DROP TRIGGER block_repo_once;")
     model.flushForLeave()
 
     XCTAssertEqual(
       store.instruction(scope: .repository(commonDir)), "残るべきリポジトリ指示",
       "離脱フラッシュでは未保存の全層が保存される")
+    XCTAssertEqual(
+      store.instruction(scope: .workspace(ctx.workspaceId)), "同時に残る WS 指示",
+      "アクティブ層の未保存下書きも同時に保存される")
     XCTAssertNil(model.saveError(for: .repository), "保存成功後に層別エラーがクリアされる")
   }
 }

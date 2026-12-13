@@ -13,7 +13,7 @@ import XCTest
 /// または過去の信頼記録が残った symlink 脱出/不在ファイルの信頼を取り消せなくなる。
 @MainActor
 final class HarnessSharedRulesSettingsTests: OrbeTestCase {
-  private func makeDir(_ name: String, git: Bool) throws -> URL {
+  func makeDir(_ name: String, git: Bool) throws -> URL {
     let dir = TestScratch.caseDir.appendingPathComponent(
       "\(name)-\(UUID().uuidString)", isDirectory: true)
     if git {
@@ -26,26 +26,28 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     return dir
   }
 
-  private func makeContext(
+  func makeContext(
     store: HarnessConfigStore,
-    dir: URL?
+    dir: URL?,
+    workspaceName: String = "main",
+    copyToClipboard: @escaping (String) -> Void = { _ in }
   ) -> HarnessSettingsContext {
     let target = dir.flatMap { HarnessRepositoryTarget.resolve(path: $0.path) }
     return HarnessSettingsContext(
       configStore: store,
       workspaceId: UUID(),
-      workspaceName: "main",
+      workspaceName: workspaceName,
       workspaceRootPath: dir?.path ?? "/nonexistent/orbe-unresolved",
       tabCwd: dir?.path,
       repositoryTarget: target,
       effectiveHarnessDefaultAgent: .claude,
       userRoot: TestScratch.caseDir,
       scheduleDebounce: { _, _ in {} },
-      copyToClipboard: { _ in }
+      copyToClipboard: copyToClipboard
     )
   }
 
-  private func openSharedRules(
+  func openSharedRules(
     context: HarnessSettingsContext
   ) throws -> (SettingsPaletteModel, HarnessSharedRulesSubpaletteController) {
     let palette = SettingsPaletteModel(
@@ -60,7 +62,7 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     return (palette, ctrl)
   }
 
-  private func rowIndex(
+  func rowIndex(
     of kind: HarnessSharedRuleRows.RowKind,
     in ctrl: HarnessSharedRulesSubpaletteController,
     file: StaticString = #filePath,
@@ -208,8 +210,9 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     XCTAssertEqual(palette.render.selected, statusRow, "潜ったファイルの状態行へ選択復元")
   }
 
-  /// symlink 脱出異常・不在・cli-native の各状態で、既存信頼記録が無いと潜れないが、
-  /// 既存信頼記録があれば詳細面へ潜って `⌫` で取消できることと、32,768 スカラー表示上限を検証する。
+  /// symlink 脱出異常（`.invalid`）・不在（`.absent`）・`cli-native`（`.skippedCliNative`）の各状態で、
+  /// 既存信頼記録が無いと詳細確認面へ潜れないが、既存信頼記録があれば潜って `⌫` で取消でき、
+  /// 取消後は非活性へ戻ることを検証する。
   func testInvalidAbsentAndCliNativeRowsAllowRevocationOnlyWhenTrustExists() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -224,15 +227,16 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     try store.setSharedInstructionPolicy(
       .orbeAppend, file: .claudeMd, agent: .claude, scope: .global)
 
-    // 1. 信頼記録なしの symlink 脱出（.invalid）と不在（.absent）は選択不可。
+    // 1. 信頼記録なしの .invalid（CLAUDE.md）と .skippedCliNative（AGENTS.md）は選択不可。
     let (palette, ctrl) = try openSharedRules(context: ctx)
     let claudeStatusIdx = try rowIndex(of: .fileStatus(.claudeMd), in: ctrl)
     let agentsStatusIdx = try rowIndex(of: .fileStatus(.agentsMd), in: ctrl)
     XCTAssertFalse(palette.render.rows[claudeStatusIdx].enabled, "信頼なし異常行は選択不可")
     XCTAssertTrue(palette.render.rows[claudeStatusIdx].failure)
+    XCTAssertEqual(ctrl.snapshot.entries.first { $0.file == .agentsMd }?.status, .skippedCliNative)
     XCTAssertFalse(palette.render.rows[agentsStatusIdx].enabled, "信頼なし cli-native 行は選択不可")
 
-    // 2. 過去の信頼記録がある symlink 脱出ファイルは詳細面へ潜って ⌫ で取消でき、取消後は非活性に戻る。
+    // 2. 過去の信頼記録があれば .invalid・.skippedCliNative とも活性になり、詳細面で ⌫ 取消後は非活性へ戻る。
     let oldDigest = String(repeating: "a", count: 64)
     try store.setTrust(
       scope: repoScope, kind: .instructionFile, name: "CLAUDE.md", digestSHA256: oldDigest)
@@ -257,17 +261,26 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     XCTAssertFalse(
       withTrustPalette.render.rows[invalidWithTrustIdx].enabled, "取消後は選択不可の失敗行へ戻る")
 
-    // 3. 表示上限 32,768 スカラー境界（ちょうどは非切り詰め、+1 で切り詰め）。
-    let exact = String(repeating: "あ", count: HarnessSettingsContext.maxPreviewDisplayScalars)
-    let exactRes = HarnessSettingsContext.formatForUntrustedDisplay(exact)
-    XCTAssertFalse(exactRes.truncated)
-    XCTAssertFalse(exactRes.containsHiddenCharacters)
-    XCTAssertEqual(exactRes.text.unicodeScalars.count, 32_768)
+    // 3. AGENTS.md を .orbeAppend 設定下・実ファイル不在の .absent 状態にし、信頼あり時のみ詳細面から取消可を検証。
+    try store.setSharedInstructionPolicy(
+      .orbeAppend, file: .agentsMd, agent: .claude, scope: .global)
+    let (absentTrustPalette, absentTrustCtrl) = try openSharedRules(context: ctx)
+    XCTAssertEqual(
+      absentTrustCtrl.snapshot.entries.first { $0.file == .agentsMd }?.status, .absent,
+      "前提: orbe-append 設定下で実ファイル不在のため .absent になる")
+    let absentIdx = try rowIndex(of: .fileStatus(.agentsMd), in: absentTrustCtrl)
+    XCTAssertTrue(absentTrustPalette.render.rows[absentIdx].enabled, "信頼記録あり .absent 行は詳細面から取消可")
 
-    let overRes = HarnessSettingsContext.formatForUntrustedDisplay(exact + "い")
-    XCTAssertTrue(overRes.truncated)
-    XCTAssertFalse(overRes.containsHiddenCharacters)
-    XCTAssertEqual(overRes.text.unicodeScalars.count, 32_768)
+    absentTrustPalette.render.selected = absentIdx
+    absentTrustPalette.render.onActivate()
+    XCTAssertEqual(absentTrustCtrl.page, .fileDetail(.agentsMd))
+    absentTrustPalette.render.onDelete()
+    XCTAssertNil(
+      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "AGENTS.md"))
+    absentTrustPalette.render.onLeft()
+    XCTAssertEqual(absentTrustCtrl.page, .overview)
+    XCTAssertFalse(
+      absentTrustPalette.render.rows[absentIdx].enabled, "信頼記録なしの .absent 行は選択不可へ戻る")
   }
 
   /// DB 利用不可（`.refused`）時の抑止と、書込失敗（SQLite トリガー）時の `overviewError` /
