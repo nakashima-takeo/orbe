@@ -100,9 +100,16 @@ extension EditorDiffList {
 
   /// 区画 `key` の行またはスレッドを見せる——畳みを解き、区画を範囲の外でも用意し、その差分 1 つが行の並びを面へ載せた後に、
   /// 行またはスレッドを見える位置へ送り方 `motion` で送る。一瞬なら先に区画の頭を上端へ送る。なめらかなら区画の頭へは送らず、
-  /// 見せられないと決まったときだけ、区画の頭へ同じ送り方で送る。頼みは 1 つだけ覚え、利用者が操作したら捨てる。
+  /// 見せられないと決まったときだけ、区画の頭へ同じ送り方で送る。一覧で `key` がまだ列に無いときは保留として覚え、列に
+  /// 入った時点で送る。頼みは 1 つだけ覚え、利用者が操作したら捨てる。
   func reveal(_ target: RevealTarget, in key: EditorDiff.Key, motion: ScrollMotion = .instant) {
-    guard index[key] != nil else { return }
+    guard index[key] != nil else {
+      guard shape == .files else { return }
+      endReveal()
+      stack.focusBody(of: stack.keySurface)
+      pendingReveal = PendingReveal(key: key, target: target, motion: motion)
+      return
+    }
     endReveal()
     stack.focusBody(of: stack.keySurface)
     let wasCollapsed = isCollapsed(key)
@@ -126,28 +133,43 @@ extension EditorDiffList {
     }
   }
 
-  /// 見せる頼みを捨てる（面が隠れた・新しい見せる頼みへ切り替えた）。
+  /// 保留中の見せる頼みの宛先が列に入っていれば、通常の見せる頼みとして実行する。
+  func resumePendingRevealIfPresent() {
+    guard let pending = pendingReveal, index[pending.key] != nil else { return }
+    pendingReveal = nil
+    reveal(pending.target, in: pending.key, motion: pending.motion)
+  }
+
+  /// 見せる頼みを捨てる（面が隠れた・新しい見せる頼みへ切り替えた・保留が無効と確定した）。
   func endReveal() {
     revealing = nil
+    pendingReveal = nil
     for diff in prepared.values {
       diff.lineReveal = nil
       diff.comments?.endReveal()
     }
   }
 
-  /// 区画 `key` の見せる頼みを、見せられずに終えた。区画の差分が面を持っていればその面の本文へ、無ければ並びの主を本文側へ
-  /// 戻す。なめらかな頼みなら、区画の頭へ同じ送り方で送る（一瞬の頼みは、頼んだときに区画の頭へ送ってある）。
+  /// 区画 `key` の見せる頼みを、見せられずに終えた。区画の差分が面を持っていればその面の本文へキーの行き先と主を揃える。
+  /// 面が無ければ（表示不可区画・準備失敗）今のキーの行き先を外し、着地先で見えている先頭の面を持てる区画へ移す（無ければ
+  /// 行き先無し）。なめらかな頼みなら、区画の頭へ同じ送り方で送る（一瞬の頼みは、頼んだときに区画の頭へ送ってある）。
   func revealDidFail(in key: EditorDiff.Key, motion: ScrollMotion) {
     if revealing == key { revealing = nil }
-    surfaces.transact(
-      {},
-      then: { [weak self] in
-        guard let self, revealing == nil else { return }
-        let surface = prepared[key].flatMap { $0.newSurface ?? $0.oldSurface }
-        stack.focusBody(of: surface)
-      })
-    guard shape == .files, motion != .instant else { return }
-    stack.scroll(toSection: AnyHashable(key), motion: motion)
+    guard revealing == nil else { return }
+    let surface = prepared[key].flatMap { $0.newSurface ?? $0.oldSurface }
+    if let surface {
+      stack.focusBody(of: surface)
+    } else {
+      clearKeySection()
+      stack.focusBody(of: nil)
+    }
+    if shape == .files, motion != .instant {
+      stack.scroll(toSection: AnyHashable(key), motion: motion)
+    }
+    if surface == nil {
+      settleKey()
+      onChange?()
+    }
   }
 
   /// 差分 1 つ `diff` を区画 `key` の中身にする——区画の軽い状態を渡し、知らせを結び、見ていれば見させ、見せていれば見せる。

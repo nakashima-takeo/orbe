@@ -168,9 +168,8 @@ extension EditorDiffListPullRequestTests {
       }, "未用意の表示できない区画でも区画の頭へフォールバックする")
 
     // 用意済み .unavailable のまま画面外（nearby 内）へ戻して再 reveal しても区画の頭へフォールバックする。
-    stack.scroll(toSection: AnyHashable(readme), motion: .instant)
-    stack.place.flush()
-    let readmeTop = stack.shownPosition.y
+    let readmeIndex = try XCTUnwrap(stack.indexByID[AnyHashable(readme)])
+    let readmeTop = stack.geometry.top(readmeIndex)
     let backY = max(0, readmeTop - Double(stack.view.bounds.height) - 20)
     stack.placePosition(SIMD2(0, backY))
     stack.place.flush()
@@ -260,5 +259,47 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNotNil(list.diff(of: readme)?.comments?.revealRequest, "前提: スレッド reveal 待機中")
     list.update()
     XCTAssertEqual(list.revealing, readme, "comments.revealRequest が残る間は revealing を落とさない")
+  }
+
+  /// 2 秒間のスレッド強調中（`revealRequest == nil`）に PR が open でなくなると、タイマー満了を待たずに即座に強調が下りる。
+  func testHighlightLowersImmediatelyWhenPullRequestIsNoLongerOpen() throws {
+    let env = try makeTwoPullRequestHost()
+    defer { env.cleanup() }
+    let pane = env.pane
+    let thread = GitHubPullRequestReview.Thread(
+      id: "T_close", path: "first.swift", lines: .at(.new, 1), isResolved: false, canReply: true,
+      canResolve: true, canUnresolve: false,
+      comments: [
+        .init(
+          id: "C_close", author: "sora", body: "確認依頼", createdAt: Date(timeIntervalSince1970: 0),
+          isPending: false)
+      ])
+    env.gitHub1.review = .success(
+      GitHubPullRequestReview(
+        viewerIsAuthor: false, headCommit: env.head, pendingReview: nil, threads: [thread]))
+    env.tab.group.editor.selectScreen(.pullRequest)
+    pane.layoutSubtreeIfNeeded()
+    pumpMain(
+      until: { pane.pullRequest.state?.content?.number == 1 && pane.diffList != nil },
+      "前提: PR #1 の概要一覧が出る")
+    let held = try XCTUnwrap(pane.diffList)
+    let firstKey = try XCTUnwrap(held.files.first { $0.path == "first.swift" })
+    held.reveal(
+      .thread("T_close", comment: "C_close", highlight: true), in: firstKey, motion: .editorSmooth)
+    pumpMain(
+      until: {
+        let comments = held.diff(of: firstKey)?.comments
+        return comments?.zone(thread: "T_close")?.isHighlighted == true
+          && comments?.revealRequest == nil
+      }, "前提: スレッドが強調され revealRequest 自体は完了している")
+
+    let state = try XCTUnwrap(pane.pullRequest.state)
+    env.gitHub1.content = .success(env.makeContentWithState(1, ["first.swift"], .closed))
+    state.reload()
+    pumpMain(
+      until: { state.content?.state == .closed }, "前提: PR の中身が closed として読み直される")
+    XCTAssertEqual(
+      held.diff(of: firstKey)?.comments?.zone(thread: "T_close")?.isHighlighted, false,
+      "PR が open でなくなったら 2 秒タイマー満了を待たずに即座に強調が下りる")
   }
 }

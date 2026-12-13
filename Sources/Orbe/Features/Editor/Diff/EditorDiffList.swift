@@ -29,6 +29,13 @@ final class EditorDiffList {
     case thread(String, comment: String, highlight: Bool = false)
   }
 
+  /// 一覧の列にまだ含まれない区画への見せる頼み（列に入った時点で通常の見せる頼みへ渡す）。
+  struct PendingReveal {
+    let key: EditorDiff.Key
+    let target: RevealTarget
+    let motion: ScrollMotion
+  }
+
   let shape: Shape
   private(set) var files: [EditorDiff.Key]
   /// エンジンの面の並び（pane が view を本体に置く）。
@@ -52,6 +59,8 @@ final class EditorDiffList {
   private(set) var layout: StackLayout
   /// 見せる頼みの宛先の区画。
   var revealing: EditorDiff.Key?
+  /// 一覧の列にまだ含まれない区画への保留中の見せる頼み。
+  var pendingReveal: PendingReveal?
   /// 最後にキーの行き先だった区画と、その面が並列の左の面だったか。
   private(set) var keySection: EditorDiff.Key?
   var keyIsLeft = false
@@ -208,6 +217,7 @@ final class EditorDiffList {
     onDividerDrag = nil
     onDividerReset = nil
     headerFacts = nil
+    endReveal()
     dismiss()
     drainPendingDetach()
     setWatching(false)
@@ -323,6 +333,19 @@ final class EditorDiffList {
     }
     refreshHeader(key)
   }
+  /// 利用者の操作により、未完了の見せる頼みを捨てる（強調は時間まで残す）。
+  func cancelPendingReveal() {
+    revealing = nil
+    pendingReveal = nil
+    for diff in prepared.values { diff.userDidInput() }
+  }
+
+  /// キーの行き先の区画と補助状態を消す。
+  func clearKeySection() {
+    keySection = nil
+    keyIsLeft = false
+    keyComposer = nil
+  }
 }
 
 extension EditorDiffList: SurfaceStackDelegate {
@@ -351,8 +374,7 @@ extension EditorDiffList: SurfaceStackDelegate {
   /// 利用者が並びを操作した——見せる頼みを捨てる（読んでいる最中・返信を打っている最中に、後から置かれたスレッドへ画面を
   /// 動かさない）。
   func stackDidReceiveUserInput(_ stack: any SurfaceStack) {
-    revealing = nil
-    for diff in prepared.values { diff.userDidInput() }
+    cancelPendingReveal()
   }
 
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat) {

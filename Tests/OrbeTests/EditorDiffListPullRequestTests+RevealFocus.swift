@@ -192,6 +192,139 @@ extension EditorDiffListPullRequestTests {
     XCTAssertEqual(lead.watchingEvents, [true, false, true, false], "close() で観測を停止する")
   }
 
+  /// 未完了のスレッド reveal 待機中に `c` キーでコメント欄を開くと、未完了の頼みが破棄され、後続の到着で空欄が強制閉鎖されない。
+  func testCommentKeyCancelsPendingRevealSoOpeningDraftIsNotClosedOnArrival() throws {
+    let pane = scene.pane
+    let hooks = try key("src/agent/StateHooks.swift")
+    let readme = try key("README.md")
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    list.followMarks { _ in false }
+    list.setCollapsed(true, of: readme)
+    pumpMain(
+      until: {
+        self.list.diff(of: hooks)?.content == .ready
+          && self.list.diff(of: hooks)?.comments?.isSettled == true
+      }, "前提: 先頭ファイル StateHooks.swift の差分とコメント層が揃う")
+    let hooksDiff = try XCTUnwrap(list.diff(of: hooks))
+    let hooksSurface = try XCTUnwrap(hooksDiff.newSurface as? MetalTextSurface)
+    let text = try XCTUnwrap(hooksDiff.newRevision?.text ?? hooksDiff.document?.text)
+    pane.focusDiff(hooksSurface)
+    hooksSurface.selectedRange = NSRange(location: text.lineStart(11), length: 0)
+
+    list.reveal(
+      .thread("T_ren", comment: "C_21", highlight: true), in: readme, motion: .editorSmooth)
+    let readmeDiff = try XCTUnwrap(list.diff(of: readme))
+    XCTAssertEqual(list.revealing, readme, "前提: 別区画への reveal が進行中")
+    XCTAssertTrue(readmeDiff.hasPendingReveal, "前提: 宛先区画に未完了の頼みがある")
+
+    XCTAssertTrue(pane.handleCommentKey(.key("c", [])), "c キーで新しいコメント欄を開く")
+    XCTAssertNil(list.revealing, "c キーで未完了の reveal 宛先を破棄する")
+    XCTAssertFalse(readmeDiff.hasPendingReveal, "宛先区画の未完了の頼みも破棄される")
+    let draft = try XCTUnwrap(hooksDiff.comments?.draft(at: .at(.new, 11)))
+    XCTAssertTrue(draft.composer.isPrimary, "開いたばかりの空のコメント欄が主になっている")
+
+    pumpMain(
+      until: {
+        self.list.diff(of: readme)?.content == .ready
+          && self.list.diff(of: readme)?.comments?.isSettled == true
+      }, "別区画の差分とコメント層のロードが完了する")
+    XCTAssertNotNil(
+      hooksDiff.comments?.draft(at: .at(.new, 11)), "後続のロード完了で空のコメント欄が強制閉鎖されない")
+    XCTAssertTrue(draft.composer.isPrimary, "開いたコメント欄の主が奪われない")
+    XCTAssertTrue(stack.keySurface === hooksSurface, "キーの行き先も元区画に留まる")
+  }
+
+  /// `.instant` による置けないスレッド失敗でも `onRevealFail` → `revealDidFail` の後処理（`revealing` 解消と宛先面への
+  /// `keySurface` 移動）が働く。
+  func testInstantRevealFailureStillSettlesKeySurfaceAndClearsRevealing() throws {
+    let hooks = try key("src/agent/StateHooks.swift")
+    let readme = try key("README.md")
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    list.followMarks { _ in false }
+    pumpMain(
+      until: {
+        self.list.diff(of: hooks)?.content == .ready
+          && self.list.diff(of: hooks)?.comments?.isSettled == true
+      }, "前提: 先頭ファイル StateHooks.swift が用意済み")
+    let hooksSurface = try XCTUnwrap(list.diff(of: hooks)?.newSurface)
+
+    list.stack.scroll(toSection: AnyHashable(readme), motion: .instant)
+    stack.place.flush()
+    pumpMain(
+      until: {
+        self.list.diff(of: readme)?.content == .ready
+          && self.list.diff(of: readme)?.comments?.isSettled == true
+      }, "前提: README.md が用意済み")
+    let readmeSurface = try XCTUnwrap(list.diff(of: readme)?.newSurface)
+    stack.keySurface = hooksSurface
+    XCTAssertEqual(list.keySection, hooks, "前提: 元のキー行き先は StateHooks.swift")
+    list.reveal(.thread("T_gone", comment: "C_gone"), in: readme, motion: .instant)
+    XCTAssertNil(list.revealing, ".instant 失敗でも revealing が解消される")
+    XCTAssertTrue(stack.keySurface === readmeSurface, ".instant 失敗でも宛先区画の面へ keySurface が移る")
+    XCTAssertEqual(list.keySection, readme)
+  }
+
+  /// 表示不可区画への失敗着地では、`.editorSmooth`・`.instant` のどちらでも画面外の元区画の `keySurface`/`keySection` が外れる。
+  func testRevealDidFailOnUnavailableSectionClearsPreviousKeySurfaceAndSection() throws {
+    let docs = try key("docs/spec/hooks.md")
+    let readme = try key("README.md")
+    let state = try XCTUnwrap(scene.panel.state)
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    try Data([0xFF, 0x00, 0xFE, 0x0A]).write(
+      to: scene.directory.appendingPathComponent("README.md"))
+    try FixtureGit(directory: scene.directory)(["commit", "-qam", "binary readme"])
+    let headOutput = GitRunner.shared.runSync(["rev-parse", "HEAD"], cwd: scene.directory.path)
+    XCTAssertTrue(headOutput.isSuccess)
+    let binaryHead = try XCTUnwrap(String(bytes: headOutput.stdout, encoding: .utf8))
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    state.reload()
+    pumpMain(until: { state.diffEnds?.head == binaryHead }, "前提: バイナリコミットへ両端が進む")
+    list.followMarks { _ in false }
+
+    stack.scrollToDocumentEdge(end: false)
+    stack.place.flush()
+    pumpMain(
+      until: { self.list.diff(of: docs)?.content == .ready },
+      "前提: 先頭ファイル docs/spec/hooks.md が用意済み")
+    let docsSurface = try XCTUnwrap(list.diff(of: docs)?.newSurface)
+    stack.keySurface = docsSurface
+    XCTAssertEqual(list.keySection, docs, "前提: 元区画 docs/spec/hooks.md がキー行き先")
+
+    list.reveal(.thread("T_ren", comment: "C_21"), in: readme, motion: .editorSmooth)
+    pumpMain(
+      until: {
+        stack.place.flush()
+        if case .unavailable? = self.list.diff(of: readme)?.content {
+          return self.list.stack.visibleSections.contains(AnyHashable(readme))
+        }
+        return false
+      }, "表示不可の README.md へ着地する")
+    XCTAssertFalse(
+      stack.visibleSections.contains(AnyHashable(docs)), "前提: 元区画 docs/spec/hooks.md は画面外")
+    XCTAssertFalse(
+      stack.keySurface === docsSurface, "表示不可区画への失敗着地で画面外の元区画が keySurface に残らない")
+    XCTAssertNotEqual(list.keySection, docs, "表示不可区画への失敗着地で画面外の元区画が keySection に残らない")
+    XCTAssertNil(list.revealing)
+
+    stack.scrollToDocumentEdge(end: false)
+    stack.place.flush()
+    pumpMain(until: { self.list.diff(of: docs)?.content == .ready }, "前提: 先頭ファイルへ戻る")
+    let docsSurface2 = try XCTUnwrap(list.diff(of: docs)?.newSurface)
+    stack.keySurface = docsSurface2
+    XCTAssertEqual(list.keySection, docs)
+    list.reveal(.thread("T_ren", comment: "C_21"), in: readme, motion: .instant)
+    pumpMain(
+      until: {
+        stack.place.flush()
+        if case .unavailable? = self.list.diff(of: readme)?.content {
+          return self.list.revealing == nil
+        }
+        return false
+      }, ".instant の表示不可区画失敗でも revealDidFail が完了する")
+    XCTAssertFalse(stack.keySurface === docsSurface2, ".instant 失敗でも画面外の元区画が keySurface に残らない")
+    XCTAssertNotEqual(list.keySection, docs, ".instant 失敗でも画面外の元区画が keySection に残らない")
+  }
+
   private func selectOverviewTitle(_ overview: PrOverviewZone, in stack: MetalSurfaceStack) {
     stack.scrollToDocumentEdge(end: false)
     stack.place.flush()

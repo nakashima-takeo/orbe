@@ -5,11 +5,12 @@ import XCTest
 
 @testable import Orbe
 
-/// PR 概要の一覧の他画面復帰同期・一覧外パスへのスレッド reveal フォールバック・キャッシュ済み PR 切替時の左列選択同期。
+/// PR 概要の一覧の他画面復帰同期・一覧外パスへの保留 reveal と版揃え待機・キャッシュ済み PR 切替時の左列選択同期。
 ///
 /// 壊れると何が起きるか。他画面にいる間に並び順や変更ファイルが変わったあと PR 画面へ戻ると古い一覧のまま残る。
-/// 版揃え中などで一覧に無いパスのスレッドを押すと移動せず無反応で終わる。キャッシュ済み別 PR へ切り替わった自動表示で
-/// 左列が未選択のままになる。
+/// 版揃え中に一覧外パスのスレッドを押すと個別 diff へ飛ぶ・保留されず到達しない・揃える読みをやめても保留が残る。
+/// 一覧内区画で旧版の `.unavailable(.nowhere)` 解決が起きると版揃え中なのに頼みが破棄される。
+/// キャッシュ済み別 PR へ切り替わった自動表示で左列が未選択のままになる。
 extension EditorDiffListPullRequestTests {
   /// 他画面へ移っている間にツリー・リスト表示が変わってから PR 画面へ戻ると、保持中の概要一覧の並び順が同期される。
   func testReturningFromAnotherScreenSyncsHeldOverviewListOrder() throws {
@@ -64,20 +65,194 @@ extension EditorDiffListPullRequestTests {
       "他画面からの復帰時に変更ファイル一覧が同期される")
   }
 
-  /// 一覧にまだ含まれないパスのスレッド（版を揃える読みの途中など）へ reveal すると、黙って戻らず個別 diff を開いて見せる。
-  func testRevealFallsBackToSingleDiffWhenPathIsNotInOverviewList() throws {
-    let pane = scene.pane
-    let missing = PullRequestState.UnresolvedThread(
-      thread: "T_aligning", comment: "C_aligning", path: "src/NewDuringAlign.swift",
-      lines: .at(.new, 1), author: "sora", firstLine: "追加直後のファイルへのコメント",
-      createdAt: Date(timeIntervalSince1970: 0), isPlaceable: true)
-    XCTAssertFalse(
-      list.files.contains { $0.path == missing.path }, "前提: 概要の一覧にそのパスは無い")
+  /// `alignHeads` 中に一覧外パスのスレッドへ reveal すると個別 diff へ飛ばず概要の一覧のまま保留され、版揃え完了後の
+  /// `setFiles` で対象スレッドへ到達・強調される。
+  func testRevealDefersMissingPathInOverviewListUntilAlignmentCompletes() throws {
+    let env = try makeTwoPullRequestHost()
+    defer { env.cleanup() }
+    let pane = env.pane
+    env.tab.group.editor.selectScreen(.pullRequest)
+    pane.layoutSubtreeIfNeeded()
+    pumpMain(
+      until: { pane.pullRequest.state?.content?.number == 1 && pane.diffList != nil },
+      "前提: PR #1 の概要一覧が出る")
+    let held = try XCTUnwrap(pane.diffList)
+    let state = try XCTUnwrap(pane.pullRequest.state)
+    pumpMain(until: { state.diffEnds?.head == env.head }, "前提: 旧版 H1 の両端が揃う")
 
-    scene.panel.showThread(missing)
-    let opened = try XCTUnwrap(pane.diff, "一覧に無いパスは個別 diff を開く")
-    XCTAssertEqual(opened.id.path, missing.path)
-    XCTAssertEqual(opened.comments?.revealRequest?.thread, "T_aligning", "スレッド reveal を引き継ぐ")
+    try Data("let added = 1\n".utf8).write(to: env.repo.dir.appendingPathComponent("added.swift"))
+    XCTAssertTrue(env.repo.git(["add", "added.swift"]).isSuccess)
+    XCTAssertTrue(env.repo.git(["commit", "-qm", "add added.swift"]).isSuccess)
+    let head2 = env.repo.head()
+    let addedThread = GitHubPullRequestReview.Thread(
+      id: "T_added", path: "added.swift", lines: .at(.new, 1), isResolved: false, canReply: true,
+      canResolve: true, canUnresolve: false,
+      comments: [
+        .init(
+          id: "C_added", author: "sora", body: "追加ファイルへのコメント",
+          createdAt: Date(timeIntervalSince1970: 0), isPending: false)
+      ])
+    env.gitHub1.answersAtOnce = false
+    env.gitHub1.answersReviewAtOnce = false
+    env.gitHub1.review = .success(
+      GitHubPullRequestReview(
+        viewerIsAuthor: false, headCommit: head2, pendingReview: nil, threads: [addedThread]))
+    state.reload()
+    pumpMain(
+      until: { !env.gitHub1.contentRequests.isEmpty && !env.gitHub1.reviewRequests.isEmpty },
+      "前提: content と review の読みが飛ぶ")
+    env.gitHub1.answerReview()
+    env.gitHub1.answerContent()
+    pumpMain(
+      until: {
+        state.review?.headCommit == head2 && state.content?.headCommit == env.head
+          && !state.stoppedAligning && !env.gitHub1.contentRequests.isEmpty
+          && !env.gitHub1.reviewRequests.isEmpty
+      }, "前提: alignHeads 進行中で content は H1・review は H2")
+
+    let unresolved = try XCTUnwrap(
+      state.placements.unresolvedThreads.first { $0.thread == "T_added" },
+      "前提: 版揃え中は未確定で置けるとみなされる")
+    XCTAssertTrue(unresolved.isPlaceable)
+    pane.pullRequest.showThread(unresolved)
+    XCTAssertNil(pane.diff, "版揃え中でも個別 diff へフォールバックしない")
+    XCTAssertIdentical(pane.diffList, held, "概要の一覧のまま留まる")
+    XCTAssertEqual(held.pendingReveal?.key.path, "added.swift", "一覧外パスの reveal を保留する")
+
+    env.gitHub1.content = .success(
+      env.makeContentAt(1, ["first.swift", "added.swift"], head2, .open))
+    env.gitHub1.answerReview()
+    env.gitHub1.answerContent()
+    pumpMain(
+      until: {
+        guard let addedKey = held.files.first(where: { $0.path == "added.swift" }) else {
+          return false
+        }
+        return held.pendingReveal == nil
+          && held.diff(of: addedKey)?.comments?.zone(thread: "T_added")?.isHighlighted == true
+      }, "版揃え完了後の setFiles で対象スレッドへ到達し強調される")
+  }
+
+  /// 版一致で変更ファイル外と確定している場合や、揃える読みをやめた（`stoppedAligning`）場合は保留 reveal が破棄される。
+  func testPendingRevealIsPrunedWhenAlignmentStopsOrPathIsAbsentAtMatchedHead() throws {
+    let env = try makeTwoPullRequestHost()
+    defer { env.cleanup() }
+    let pane = env.pane
+    env.tab.group.editor.selectScreen(.pullRequest)
+    pane.layoutSubtreeIfNeeded()
+    pumpMain(
+      until: { pane.pullRequest.state?.content?.number == 1 && pane.diffList != nil },
+      "前提: PR #1 の概要一覧が出る")
+    let held = try XCTUnwrap(pane.diffList)
+    let state = try XCTUnwrap(pane.pullRequest.state)
+    pumpMain(until: { state.diffEnds?.head == env.head }, "前提: 旧版 H1 の両端が揃う")
+
+    let absentThread = PullRequestState.UnresolvedThread(
+      thread: "T_absent", comment: "C_absent", path: "never.swift", lines: .at(.new, 1),
+      author: "sora", firstLine: "一覧に無いファイル", createdAt: Date(timeIntervalSince1970: 0),
+      isPlaceable: true)
+    pane.pullRequest.showThread(absentThread)
+    XCTAssertNil(pane.diff, "個別 diff へフォールバックしない")
+    XCTAssertIdentical(pane.diffList, held, "概要の一覧に留まる")
+    XCTAssertNil(held.pendingReveal, "版一致で変更ファイル外と確定しているため保留は即破棄される")
+
+    let head3 = String(repeating: "3", count: 40)
+    let ghostThread = GitHubPullRequestReview.Thread(
+      id: "T_ghost", path: "ghost.swift", lines: .at(.new, 1), isResolved: false, canReply: true,
+      canResolve: true, canUnresolve: false,
+      comments: [
+        .init(
+          id: "C_ghost", author: "sora", body: "到達しないスレッド",
+          createdAt: Date(timeIntervalSince1970: 0), isPending: false)
+      ])
+    env.gitHub1.answersAtOnce = false
+    env.gitHub1.answersReviewAtOnce = false
+    env.gitHub1.review = .success(
+      GitHubPullRequestReview(
+        viewerIsAuthor: false, headCommit: head3, pendingReview: nil, threads: [ghostThread]))
+    state.reload()
+    pumpMain(
+      until: { !env.gitHub1.contentRequests.isEmpty && !env.gitHub1.reviewRequests.isEmpty },
+      "前提: 再読込が始まる")
+    env.gitHub1.answerReview()
+    env.gitHub1.answerContent()
+    pumpMain(
+      until: {
+        state.review?.headCommit == head3 && !state.stoppedAligning
+          && !env.gitHub1.contentRequests.isEmpty && !env.gitHub1.reviewRequests.isEmpty
+      }, "前提: head1 vs head3 で alignHeads が走る")
+    let ghost = try XCTUnwrap(state.placements.unresolvedThreads.first { $0.thread == "T_ghost" })
+    pane.pullRequest.showThread(ghost)
+    XCTAssertEqual(held.pendingReveal?.key.path, "ghost.swift", "前提: alignHeads 中は保留される")
+
+    env.gitHub1.answerReview()
+    env.gitHub1.answerContent()
+    pumpMain(until: { state.stoppedAligning }, "前提: 揃える読みをやめた状態になる")
+    XCTAssertNil(held.pendingReveal, "揃える読みをやめたら保留 reveal が破棄される")
+  }
+
+  /// 一覧内区画で旧版両端による `.unavailable(.nowhere)` 解決が返っても、版揃え進行中は `revealRequest` を破棄せず、
+  /// 版が揃った後にスレッドへ到達・強調する。
+  func testUnavailableNowhereDuringHeadAlignmentKeepsRevealRequestUntilHeadsMatch() throws {
+    let env = try makeTwoPullRequestHost()
+    defer { env.cleanup() }
+    let pane = env.pane
+    // 旧版 H1 のコミットには存在しない later.swift を一覧に含めた状態で開く。
+    try Data("let later = 1\n".utf8).write(to: env.repo.dir.appendingPathComponent("later.swift"))
+    XCTAssertTrue(env.repo.git(["add", "later.swift"]).isSuccess)
+    XCTAssertTrue(env.repo.git(["commit", "-qm", "add later.swift"]).isSuccess)
+    let head2 = env.repo.head()
+
+    let laterThread = GitHubPullRequestReview.Thread(
+      id: "T_later", path: "later.swift", lines: .at(.new, 1), isResolved: false, canReply: true,
+      canResolve: true, canUnresolve: false,
+      comments: [
+        .init(
+          id: "C_later", author: "sora", body: "新版ファイルのコメント",
+          createdAt: Date(timeIntervalSince1970: 0), isPending: false)
+      ])
+    env.gitHub1.answersAtOnce = false
+    env.gitHub1.answersReviewAtOnce = false
+    env.gitHub1.content = .success(
+      env.makeContentAt(1, ["first.swift", "later.swift"], env.head, .open))
+    env.gitHub1.review = .success(
+      GitHubPullRequestReview(
+        viewerIsAuthor: false, headCommit: head2, pendingReview: nil, threads: [laterThread]))
+    env.tab.group.editor.selectScreen(.pullRequest)
+    pane.layoutSubtreeIfNeeded()
+    pumpMain(
+      until: { !env.gitHub1.contentRequests.isEmpty && !env.gitHub1.reviewRequests.isEmpty },
+      "前提: 初回読みが飛ぶ")
+    env.gitHub1.answerContent()
+    env.gitHub1.answerReview()
+    pumpMain(
+      until: {
+        pane.diffList != nil && pane.pullRequest.state?.diffEnds?.head == env.head
+          && pane.pullRequest.state?.stoppedAligning == false
+          && !env.gitHub1.contentRequests.isEmpty && !env.gitHub1.reviewRequests.isEmpty
+      }, "前提: 旧版 H1 の両端と一覧が立ち上がり、alignHeads が走っている")
+
+    let held = try XCTUnwrap(pane.diffList)
+    let laterKey = try XCTUnwrap(held.files.first { $0.path == "later.swift" })
+    held.reveal(
+      .thread("T_later", comment: "C_later", highlight: true), in: laterKey, motion: .editorSmooth)
+    pumpMain(
+      until: {
+        if case .unavailable(.nowhere)? = held.diff(of: laterKey)?.content { true } else { false }
+      }, "前提: 旧版 H1 では later.swift が .unavailable(.nowhere) として解決される")
+    XCTAssertEqual(
+      held.diff(of: laterKey)?.comments?.revealRequest?.thread, "T_later",
+      "版揃え進行中は旧版 .unavailable(.nowhere) で revealRequest を破棄しない")
+
+    env.gitHub1.content = .success(
+      env.makeContentAt(1, ["first.swift", "later.swift"], head2, .open))
+    env.gitHub1.answerContent()
+    env.gitHub1.answerReview()
+    pumpMain(
+      until: {
+        held.diff(of: laterKey)?.content == .ready
+          && held.diff(of: laterKey)?.comments?.zone(thread: "T_later")?.isHighlighted == true
+      }, "版が揃った後に later.swift のスレッドへ到達し強調される")
   }
 
   /// 同一ブランチ上で個別 diff 表示中にキャッシュ済みの別 PR へ切り替わった自動表示でも、左列で「概要」の行が選ばれる。
@@ -104,114 +279,5 @@ extension EditorDiffListPullRequestTests {
         return false
       }, "キャッシュ済み PR #2 の概要一覧へ自動で切り替わる")
     XCTAssertEqual(pane.pullRequest.selection, .overview, "自動表示された PR #2 でも左列が概要を選ぶ")
-  }
-
-  /// PR #1 とキャッシュ済み PR #2 を切り替えられるテスト用ホストを作る。
-  private func makeTwoPullRequestHost() throws -> TwoPullRequestHost {
-    let repo = try TempGitRepo()
-    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
-    let head = repo.head()
-    let root = GitWorktreeRoot.root(of: repo.root)
-    let gitHub1 = PullRequestFakeGitHub()
-    let gitHub2 = PullRequestFakeGitHub()
-    let makeContent: (Int, [String]) -> GitHubPullRequestContent = { number, paths in
-      GitHubPullRequestContent(
-        nodeID: "PR_\(number)", number: number, title: "PR #\(number)",
-        url: "https://github.com/o/r/pull/\(number)", isDraft: false, state: .open, body: "",
-        author: "mio", baseRefName: "main", headRefName: "feat", baseCommit: head,
-        headCommit: head, commitCount: 1, commits: [],
-        files: paths.map { .init(path: $0, change: .modified, isViewed: false) })
-    }
-    gitHub1.content = .success(makeContent(1, ["first.swift"]))
-    gitHub2.content = .success(makeContent(2, ["second.swift"]))
-
-    let box = ActiveNumberBox(number: 1)
-    let source = makeSwitchableSource(box: box, gitHub1: gitHub1, gitHub2: gitHub2)
-    let pr2 = try cachePullRequest(number: 2, root: root, source: source)
-    _ = BranchPullRequest.shared(for: root, source: source)
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
-    pane.configure(
-      translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
-      fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
-    let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 900, height: 500), styleMask: [.borderless],
-      backing: .buffered, defer: false)
-    window.contentView = pane
-    return TwoPullRequestHost(
-      repo: repo, tab: tab, pane: pane, window: window, gitHub1: gitHub1, pr2: pr2,
-      makeContent: makeContent, switchActive: { box.number = $0 })
-  }
-
-  private func makeSwitchableSource(
-    box: ActiveNumberBox, gitHub1: PullRequestFakeGitHub, gitHub2: PullRequestFakeGitHub
-  ) -> PullRequestSource {
-    let me = GitHubRepoName(nameWithOwner: "o/r")
-    let ref = GitHubBranchRef(repo: me, branch: "feat")
-    let pick: (GitHubItemID) -> PullRequestFakeGitHub = { $0.number == 1 ? gitHub1 : gitHub2 }
-    let byNode: (String) -> PullRequestFakeGitHub = { $0 == "PR_1" ? gitHub1 : gitHub2 }
-    return PullRequestSource(
-      branchPullRequests: { _, branch, completion in
-        let pr = GitHubBranchPR(
-          number: box.number, headRefName: "feat", state: "OPEN", baseRefName: "main",
-          headRepository: me, url: "https://github.com/o/r/pull/\(box.number)")
-        completion(
-          GitHubBranchPullRequests(
-            ledger: nil, branches: [branch: .gitHub(ref, pullRequests: .success([pr]))]))
-      },
-      branchExists: { _, completion in completion(.success(true)) },
-      content: { id, completion in pick(id).source.content(id, completion) },
-      setViewed: { viewed, paths, nodeID, completion in
-        byNode(nodeID).source.setViewed(viewed, paths, nodeID, completion)
-      },
-      review: { id, completion in pick(id).source.review(id, completion) },
-      writeReview: { write, nodeID, pending, commit, completion in
-        byNode(nodeID).source.writeReview(write, nodeID, pending, commit, completion)
-      },
-      reply: { reply, nodeID, pending, commit, completion in
-        byNode(nodeID).source.reply(reply, nodeID, pending, commit, completion)
-      },
-      results: { id, completion in pick(id).source.results(id, completion) })
-  }
-
-  private func cachePullRequest(number: Int, root: String, source: PullRequestSource) throws
-    -> PullRequestState
-  {
-    let commonDir = GitRunner.shared.runSync(["rev-parse", "--git-common-dir"], cwd: root)
-    let common = URL(
-      fileURLWithPath: String(bytes: commonDir.stdout, encoding: .utf8)?
-        .trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-      relativeTo: URL(fileURLWithPath: root)
-    ).standardizedFileURL.path
-    let key = PullRequestState.Key(
-      commonDir: common, id: try XCTUnwrap(GitHubItemID(repo: "o/r", number: number)))
-    let state = PullRequestState.shared(for: key, source: source)
-    state.beginWatching()
-    state.endWatching()
-    XCTAssertNotNil(state.content, "前提: PR #\(number) の中身がキャッシュ済み")
-    return state
-  }
-}
-
-private final class ActiveNumberBox {
-  var number: Int
-  init(number: Int) { self.number = number }
-}
-
-@MainActor private struct TwoPullRequestHost {
-  let repo: TempGitRepo
-  let tab: TerminalTab
-  let pane: EditorPaneView
-  let window: NSWindow
-  let gitHub1: PullRequestFakeGitHub
-  let pr2: PullRequestState
-  let makeContent: (Int, [String]) -> GitHubPullRequestContent
-  let switchActive: (Int) -> Void
-
-  func cleanup() {
-    window.contentView = nil
-    tab.group.editor.closeDiff(on: .pullRequest)
-    pane.pullRequest.isShown = false
-    pane.pullRequest.isTracking = false
   }
 }

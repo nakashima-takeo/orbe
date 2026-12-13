@@ -10,8 +10,9 @@ extension PullRequestState {
   /// 「まだ分からない」の間は、前に決まった答えを保つ（コメントの層は前に置いた絵を残し、導いた値は前の答えを使う →
   /// `Placements`）。前に決まった答えが無ければ、読む側ごとに次のように扱う（ここだけに書く）:
   /// - コメントの層: 置かない（決まるまで待つ。返信の書きかけがあれば行を追う欄に残す）。
-  /// - ポップアップの未送信のコメントの一覧・概要の未解決のスレッドの一覧: 置けるとみなす（押せば diff を開き、置かれたら
+  /// - ポップアップの未送信のコメントの一覧・概要の未解決のスレッドの一覧: 置けるとみなす（押せば概要の一覧へ移り、置かれたら
   ///   見せる）。
+  /// - ファイルごとの未解決のスレッドの数: 数えない。
   /// - 今の diff に置けない未解決のスレッドの数: 数えない。
   /// - PR の一覧のファイルの行のコメント数: 数えない。
   enum Placement: Equatable {
@@ -35,7 +36,7 @@ extension PullRequestState {
   /// - 行を持たない（ファイル単位）・diff を表示できない → 置けない。
   /// - スレッドを読んだ版と diff の版が違う・分からない → 揃える読みをやめていなければまだ分からない（揃う読みを待つ）。揃える
   ///   読みをやめていれば（次に人が再読込するまで読まない）置けない（待っても揃わない）。
-  /// - 変更ファイルに含まれないパス → 置けない。
+  /// - 変更ファイルが対象の両端と版一致しており、変更ファイルに含まれないパス → 置けない。
   /// - 新しい側の行 → 置ける。
   /// - 古い側の行 → 今の PR の両端を求め終えていれば、rename の判定が GitHub と手元で同じなら置け、違えば置けない（古い側の
   ///   行の対応が変わる）。求めている最中・diff が前の両端を見せている間は、まだ分からない。
@@ -46,19 +47,34 @@ extension PullRequestState {
     guard let head = inputs.head, inputs.review?.headCommit == head else {
       return inputs.readsStopped ? .unplaceable : .unknown
     }
-    guard inputs.files.contains(thread.path) else { return .unplaceable }
+    if let files = inputs.files, !files.contains(thread.path) { return .unplaceable }
     guard thread.side == .old else { return .placeable }
-    guard case .ready(let ends, isCurrent: true) = inputs.ends else { return .unknown }
-    return agreesOnRename(of: thread.path, inputs.files, ends) ? .placeable : .unplaceable
+    guard case .ready(let ends, isCurrent: true) = inputs.ends, let files = inputs.files else {
+      return .unknown
+    }
+    return agreesOnRename(of: thread.path, files, ends) ? .placeable : .unplaceable
   }
 
   /// diff が両端 `ends` を見せているときの、スレッド `thread` の置き方（コメントの層が読む）。
+  /// 変更ファイルの含有判定は、表示中の両端 `ends` が今の PR の両端と一致しているときだけ適用する。
   func placement(of thread: GitHubPullRequestReview.Thread, shown ends: DiffEnds) -> Placement {
-    Self.placement(
+    let isCurrent = diffEnds == ends
+    return Self.placement(
       of: thread,
       in: PlacementInputs(
-        review: review, head: ends.head, ends: .ready(ends, isCurrent: diffEnds == ends),
-        files: changedFiles, readsStopped: stoppedAligning))
+        review: review, head: ends.head, ends: .ready(ends, isCurrent: isCurrent),
+        files: isCurrent ? changedFiles : nil, readsStopped: stoppedAligning))
+  }
+
+  /// 今の PR の材料におけるスレッド `thread` の置き方。
+  func currentPlacement(of thread: GitHubPullRequestReview.Thread) -> Placement {
+    Self.placement(of: thread, in: placementInputs)
+  }
+
+  /// 今の PR の中身の両端に対する diff の両端解決が失敗している。
+  var boundsFailedForCurrentContent: Bool {
+    guard case .failed(let at, _) = bounds else { return false }
+    return at == content.map { Ends(base: $0.baseCommit, head: $0.headCommit) }
   }
 
   // MARK: - 導いた値
@@ -91,13 +107,13 @@ extension PullRequestState {
     let isPlaceable: Bool
   }
 
-  /// 置き方の材料——最後に読めたレビューのやりとり・中身の先頭・diff の両端の様子・GitHub が答えた変更ファイル・揃える読みを
-  /// やめているか。
+  /// 置き方の材料——最後に読めたレビューのやりとり・中身の先頭・diff の両端の様子・対象の両端と版一致した変更ファイル
+  /// （版不一致なら nil）・揃える読みをやめているか。
   struct PlacementInputs {
     let review: GitHubPullRequestReview?
     let head: String?
     let ends: PlacementEnds
-    let files: PrChangedFiles
+    let files: PrChangedFiles?
     let readsStopped: Bool
   }
 

@@ -5,20 +5,26 @@ import SwiftUI
 /// PR のパネルとレビューのポップアップの結線——行から PR の diff か概要の一覧を本体に出す・ツリーかリストかのアプリ全体の選択・
 /// 焦点・パネルの中のキー（列の ⌘↑）・未送信のコメントの行と、概要の未解決のスレッドの行からその場所へ移る。
 extension EditorPaneView {
-  /// PR の概要の一覧へ最後に同期させたファイル列の元。
-  struct PullRequestOverviewFilesKey: Equatable {
-    let list: ObjectIdentifier
-    let state: ObjectIdentifier
-    let filesVersion: Int
-    let asTree: Bool
-    let root: String
-  }
+  /// PR の概要の一覧へ最後に同期させた一覧・PR の状態とファイル列・確認済みの版。
+  /// `list`・`state` を弱参照で持ち、解放後のアドレス再利用による新規一覧との誤一致を防ぐ。
+  struct PullRequestOverviewSync {
+    weak var list: EditorDiffList?
+    weak var state: PullRequestState?
+    var filesVersion: Int
+    var asTree: Bool
+    var root: String
+    var viewedVersion: Int
 
-  /// PR の概要の一覧へ最後に追従させた一覧・PR の状態と確認済みの版。
-  struct PullRequestViewedKey: Equatable {
-    let list: ObjectIdentifier
-    let state: ObjectIdentifier
-    let version: Int
+    func matchesFiles(
+      list: EditorDiffList, state: PullRequestState, filesVersion: Int, asTree: Bool, root: String
+    ) -> Bool {
+      self.list === list && self.state === state && self.filesVersion == filesVersion
+        && self.asTree == asTree && self.root == root
+    }
+
+    func matchesViewed(list: EditorDiffList, state: PullRequestState, viewedVersion: Int) -> Bool {
+      self.list === list && self.state === state && self.viewedVersion == viewedVersion
+    }
   }
 
   static func pullRequestList(_ panel: PrPanel) -> RowList<PrListSource> {
@@ -145,23 +151,60 @@ extension EditorPaneView {
     syncPullRequestOverviewList(held.list, of: state)
   }
 
-  /// 概要の一覧 `list` を PR `state` の変更ファイルの列・並び順・確認済みへ同期させる。
-  /// ファイル列の元が前回と同じなら配列生成と比較を O(1) で省く。
+  /// 概要の一覧 `list` を PR `state` の変更ファイルの列・並び順・確認済みへ同期させ、保留中の見せる頼みが無効と
+  /// 確定していれば破棄する。ファイル列と確認済みの元が前回と同じなら再同期を O(1) で省く。
   func syncPullRequestOverviewList(_ list: EditorDiffList, of state: PullRequestState) {
-    let filesKey = PullRequestOverviewFilesKey(
-      list: ObjectIdentifier(list), state: ObjectIdentifier(state),
-      filesVersion: state.filesVersion, asTree: pullRequest.asTree, root: pullRequest.root)
-    let filesKeyChanged = trackedPullRequestOverviewFiles != filesKey
-    if filesKeyChanged {
-      let files = pullRequestOverviewFiles(of: state)
-      if list.files != files { list.setFiles(files) }
-      trackedPullRequestOverviewFiles = filesKey
+    let filesChanged =
+      trackedPullRequestOverview?.matchesFiles(
+        list: list, state: state, filesVersion: state.filesVersion, asTree: pullRequest.asTree,
+        root: pullRequest.root) != true
+    let viewedChanged =
+      filesChanged
+      || trackedPullRequestOverview?.matchesViewed(
+        list: list, state: state, viewedVersion: state.viewedVersion) != true
+    if filesChanged || viewedChanged {
+      list.perform {
+        if filesChanged {
+          let files = pullRequestOverviewFiles(of: state)
+          if list.files != files { list.setFiles(files) }
+        }
+        if viewedChanged {
+          list.followMarks { state.isViewed($0.path) }
+        }
+      }
+      trackedPullRequestOverview = PullRequestOverviewSync(
+        list: list, state: state, filesVersion: state.filesVersion, asTree: pullRequest.asTree,
+        root: pullRequest.root, viewedVersion: state.viewedVersion)
     }
-    let viewedKey = PullRequestViewedKey(
-      list: ObjectIdentifier(list), state: ObjectIdentifier(state), version: state.viewedVersion)
-    if filesKeyChanged || trackedPullRequestViewed != viewedKey {
-      list.followMarks { state.isViewed($0.path) }
-      trackedPullRequestViewed = viewedKey
+    prunePendingReveal(on: list, of: state)
+  }
+
+  /// 概要の一覧 `list` に保留中の見せる頼みが残っているとき、対象スレッドが置けないと確定した・揃える読みをやめた・
+  /// 両端を求められなかった・版が揃っているのに変更ファイルに含まれないパスであれば破棄する。
+  private func prunePendingReveal(on list: EditorDiffList, of state: PullRequestState) {
+    guard let pending = list.pendingReveal else { return }
+    if state.stoppedAligning || state.boundsFailedForCurrentContent {
+      list.endReveal()
+      return
+    }
+    let headsMatched =
+      state.content != nil && state.review != nil
+      && state.content?.headCommit == state.review?.headCommit
+    if case .thread(let threadID, _, _) = pending.target {
+      if let thread = state.review?.threads.first(where: { $0.id == threadID }) {
+        if state.currentPlacement(of: thread) == .unplaceable {
+          list.endReveal()
+          return
+        }
+      } else if headsMatched {
+        list.endReveal()
+        return
+      }
+    }
+    if headsMatched, !state.isReading, !state.isReadingReview,
+      !state.changedFiles.contains(pending.key.path)
+    {
+      list.endReveal()
     }
   }
 
@@ -178,35 +221,27 @@ extension EditorPaneView {
       && (pullRequest.isListFocused || heldListFocus == .pullRequest)
   }
 
-  /// ファイル `path` のスレッド `thread` のコメント `comment` の場所へ移る——変更ファイルに含まれるパスなら概要の一覧を出し、
-  /// 「概要」の行を選び、確認済みへの追従を当ててから本文へ焦点を移し、そのファイルのスレッドをなめらかに見せてしばらく強調する。
-  /// 版を揃える読みの途中などで一覧にそのファイルがまだ無いときは、個別の diff を開いてスレッドを見せる。
+  /// ファイル `path` のスレッド `thread` のコメント `comment` の場所へ移る——概要の一覧を出し、「概要」の行を選び、確認済みへの
+  /// 追従を当ててから本文へ焦点を移し、そのファイルのスレッドをなめらかに見せてしばらく強調する。版を揃える読みの途中などで
+  /// 一覧にそのファイルがまだ無いときは、一覧の保留として覚え、列に入った時点で送る。
   private func reveal(path: String, thread: String, comment: String) {
     guard let state = pullRequest.state, state.content != nil,
       let key = pullRequest.diffKey(of: path)
     else { return }
-    if state.changedFiles.contains(path) {
-      do {
-        guard try showPullRequestOverviewList(of: state) != nil else { return }
-      } catch {
-        NSSound.beep()
-        return
-      }
-      revealListRow(.pullRequestOverview(state))
-      group?.editor.selectScreen(.pullRequest)
-      syncPullRequestOverviewList()
-      layoutSubtreeIfNeeded()
-      focusEditor()
-      if let diffList, diffList.files.contains(key) {
-        diffList.reveal(
-          .thread(thread, comment: comment, highlight: true), in: key, motion: .editorSmooth)
-        return
-      }
+    do {
+      guard try showPullRequestOverviewList(of: state) != nil else { return }
+    } catch {
+      NSSound.beep()
+      return
     }
-    openScmDiff(key, .commit)
+    revealListRow(.pullRequestOverview(state))
+    group?.editor.selectScreen(.pullRequest)
+    syncPullRequestOverviewList()
     layoutSubtreeIfNeeded()
-    guard let diffList, diffList.files.contains(key) else { return }
+    focusEditor()
+    guard let diffList else { return }
     diffList.reveal(
       .thread(thread, comment: comment, highlight: true), in: key, motion: .editorSmooth)
+    prunePendingReveal(on: diffList, of: state)
   }
 }

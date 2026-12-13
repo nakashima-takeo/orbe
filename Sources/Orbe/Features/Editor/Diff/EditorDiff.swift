@@ -62,7 +62,7 @@ final class EditorDiff {
   private(set) var hasBeenShown = false
   /// 見せるよう頼まれた行（初めての位置を決めた後に、行の並びを面へ載せたときに送る）。
   var lineReveal: (line: DiffLine, motion: ScrollMotion)?
-  /// なめらかに見せる頼みが、表示できない・置けないために終わった（載せる側が、代わりの所へ同じ送り方で送る）。
+  /// 見せる頼みが、表示できない・置けないために終わった（載せる側が、キーの行き先を揃え、なめらかな頼みなら代わりの所へ同じ送り方で送る）。
   var onRevealFail: ((ScrollMotion) -> Void)?
   /// 見せる頼みのスクロール先の面が確定した（載せる側が、キーの行き先と主をその面の本文へ揃える）。
   var onRevealSurface: ((any TextSurface) -> Void)?

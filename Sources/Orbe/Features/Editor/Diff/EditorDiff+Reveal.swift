@@ -74,7 +74,7 @@ extension EditorDiff {
   func failReveals() {
     let lineMotion = lineReveal?.motion
     lineReveal = nil
-    if let lineMotion, lineMotion != .instant { onRevealFail?(lineMotion) }
+    if let lineMotion { onRevealFail?(lineMotion) }
     comments?.failRevealIfPending()
   }
 

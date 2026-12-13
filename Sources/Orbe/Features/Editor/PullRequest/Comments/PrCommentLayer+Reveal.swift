@@ -8,8 +8,8 @@ import OrbeEditorCore
 /// 隠れた・diff を外した、とき。層は diff ごとなので、別の diff を開けば頼みも消える。
 ///
 /// 頼みは送り方を持ち、見せる 2 回（置いたとき・本文を組み終えたとき）とも、その送り方で送る。強調する頼みは、初めて見せた
-/// ときにスレッドを強調し、`Theme.Motion.editorPrThreadHighlight` 秒後、または面が隠れたときに強調を下ろす。なめらかな頼みが
-/// スレッドを置けずに終わるときは、載せる側へ知らせる（→ `onRevealFail`）。
+/// ときにスレッドを強調し、`Theme.Motion.editorPrThreadHighlight` 秒後、または面が隠れたときに強調を下ろす。スレッドを
+/// 置けずに終わるときは、載せる側へ知らせる（→ `onRevealFail`）。
 extension PrCommentLayer {
   /// 頼み——スレッド `thread` の、コメント `comment` を送り方 `motion` で見せる。`highlight` は、見せたときに
   /// これから強調する（強調したら false にする）。`typesetting` は、見せた後に本文を組み終えるのを待っている。
@@ -76,11 +76,13 @@ extension PrCommentLayer {
   /// 利用者が diff の面を操作した。頼みを捨てる（強調は時間まで残す）。
   func userDidOperate() {
     revealRequest = nil
+    placing?.failedReveal = nil
   }
 
   /// 頼みを捨て、強調を下ろす（面が隠れた）。
   func endReveal() {
     revealRequest = nil
+    placing?.failedReveal = nil
     lowerHighlight()
   }
 
@@ -107,28 +109,53 @@ extension PrCommentLayer {
     threads[thread]?.isHighlighted = false
   }
 
-  /// スレッドを置けずに、頼みを終える。なめらかな頼みなら、載せる側へ知らせる。
-  private func failReveal() {
+  /// スレッドを置けずに、頼みを終える。`deferring` が真なら面が確定した後に載せる側へ知らせるため送り方だけを返す。
+  @discardableResult
+  private func failReveal(deferring: Bool = false) -> ScrollMotion? {
     let motion = revealRequest?.motion
     endReveal()
-    if let motion, motion != .instant { onRevealFail(motion) }
+    guard let motion else { return nil }
+    if deferring { return motion }
+    onRevealFail(motion)
+    return nil
   }
 
   /// 預かっている見せる頼みがあれば、置けずに終わったとして終える（差分を表示できない）。
+  /// この PR が今の open の PR でなくなっていれば頼みと強調を静かに下ろし、両端の解決や版を揃える読みが進行中の間は
+  /// 破棄せずに待つ。
   func failRevealIfPending() {
+    guard isCurrentPullRequest else { return endReveal() }
     guard revealRequest != nil else { return }
-    failReveal()
+    switch state.bounds {
+    case .failed:
+      failReveal()
+    case .none, .fetching:
+      if state.stoppedAligning { failReveal() }
+    case .ready(_, let ends):
+      if state.review?.headCommit != ends.head, !state.stoppedAligning { return }
+      failReveal()
+    }
   }
 
   /// diff が両端 `ends` を見せているときに、この PR が今の open の PR でなくなった・頼まれたスレッドが見せている先頭で読んだ
   /// スレッドから消えた・置けないと決まった（これ以上読まない間を含む）なら、頼みを捨てる（まだ分からない間は残す）。
-  func settleRevealRequest(ends: PullRequestState.DiffEnds) {
-    guard let request = revealRequest else { return }
-    guard isCurrentPullRequest else { return endReveal() }
-    guard let thread = state.review?.threads.first(where: { $0.id == request.thread }) else {
-      if state.review?.headCommit == ends.head { failReveal() }
-      return
+  /// `deferringFail` が真なら失敗通知をその場で呼ばず、確定後に送る送り方を返す。
+  @discardableResult
+  func settleRevealRequest(ends: PullRequestState.DiffEnds, deferringFail: Bool = false)
+    -> ScrollMotion?
+  {
+    guard isCurrentPullRequest else {
+      endReveal()
+      return nil
     }
-    if state.placement(of: thread, shown: ends) == .unplaceable { failReveal() }
+    guard let request = revealRequest else { return nil }
+    guard let thread = state.review?.threads.first(where: { $0.id == request.thread }) else {
+      if state.review?.headCommit == ends.head { return failReveal(deferring: deferringFail) }
+      return nil
+    }
+    if state.placement(of: thread, shown: ends) == .unplaceable {
+      return failReveal(deferring: deferringFail)
+    }
+    return nil
   }
 }
