@@ -15,7 +15,7 @@ struct HarnessSharedRuleDetailModel {
     errorMessage: String?
   ) {
     self.entry = entry
-    self.trustedDigest = trustedDigest
+    self.trustedDigest = isConfigAvailable ? trustedDigest : nil
     self.isConfigAvailable = isConfigAvailable
     self.errorMessage = errorMessage
     self.contentPreview =

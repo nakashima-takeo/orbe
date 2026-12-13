@@ -173,18 +173,24 @@ struct HarnessSettingsContext {
   }
 
   private nonisolated static func isHiddenOrSpoofingScalar(_ scalar: UnicodeScalar) -> Bool {
-    let value = scalar.value
-    if (0xE0000...0xE007F).contains(value) { return true }
-    switch value {
-    case 0x00AD, 0x034F, 0x061C, 0x180E, 0x200B, 0x200C, 0x2028, 0x2029,
-      0x2060, 0x2061...0x2064, 0xFEFF:
+    if scalar == "\n" || scalar == "\t" { return false }
+    // 絵文字合成（ZWJ / VS15 / VS16）の誤検知を避けて除外し、Default_Ignorable 外の注釈書式を捕捉する。
+    switch scalar.value {
+    case 0x200D, 0xFE0E, 0xFE0F:
+      return false
+    case 0xFFF9...0xFFFB:
       return true
     default:
       break
     }
     let props = scalar.properties
-    if props.isBidiControl { return true }
-    return props.generalCategory == .control && scalar != "\n" && scalar != "\t"
+    if props.isDefaultIgnorableCodePoint || props.isBidiControl { return true }
+    switch props.generalCategory {
+    case .control, .lineSeparator, .paragraphSeparator:
+      return true
+    default:
+      return false
+    }
   }
 
   static func abbreviateHomePath(_ path: String) -> String {
