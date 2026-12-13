@@ -671,6 +671,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsAgentCmdWarnNoDaemon
   case settingsAgentCmdWarnSkipPerms
   case settingsAgentCmdWarnCompound
+  case chromeSettingsTooltip
 
   // MARK: - Search バー
   case searchPlaceholder

@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 extension WindowController {
   /// Cmd+,。設定パレットを開く（既に開いていれば再フォーカス）。
   func showSettingsPalette() {
+    guard !model.overlay.isModal else { return }
     if model.overlay == .settingsPalette {
       model.settingsPalette?.focus()
       return
