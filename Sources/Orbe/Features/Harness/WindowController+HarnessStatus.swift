@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// ハーネスタブの状態投影・ストリーム UI マウント・`OrbeWindow` イベントフック配線。
+/// ハーネスタブの状態投影・ストリーム UI マウント・フォーカス同期・`u11` 入力挿入・`OrbeWindow` イベントフック配線。
 extension WindowController {
   func wireHarnessBody(_ body: HarnessTabBody, for tab: WorkspaceTab) {
     body.hostView.isHostOverlayPresented = { [weak self] in
@@ -14,15 +14,7 @@ extension WindowController {
       self.handleHarnessProjectionChange(change, for: tab)
     }
 
-    let actions = HarnessStreamActions(
-      onRetryConnect: { [weak self, weak tab] in
-        guard let self, let tab else { return }
-        MainActor.assumeIsolated { self.retryHarnessConnect(for: tab) }
-      },
-      onOpenAdapterSettings: { [weak self] _ in
-        self?.showSettingsPalette()
-      }
-    )
+    let actions = makeHarnessStreamActions(for: tab)
     let streamModel = MainActor.assumeIsolated {
       HarnessStreamModel(body: body, actions: actions)
     }
@@ -31,6 +23,9 @@ extension WindowController {
     }
     body.onFocusInquiry = { [weak streamModel] sessionId in
       MainActor.assumeIsolated { streamModel?.handleFocusInquiry(sessionId: sessionId) }
+    }
+    body.hostView.focusTarget = { [weak streamModel] in
+      MainActor.assumeIsolated { streamModel?.resolveFocusTarget() }
     }
     body.hostView.onHarnessKeyEquivalent = { [weak streamModel] event in
       MainActor.assumeIsolated { streamModel?.handleKeyEquivalent(event) ?? false }
@@ -41,12 +36,52 @@ extension WindowController {
     body.hostView.streamModel = streamModel
 
     let hostingView = NSHostingView(
-      rootView: HarnessTabScreenView(model: streamModel)
-        .environment(\.chromeTranslucency, chromeTranslucency)
-        .environment(\.localization, localization)
-        .environment(\.chromeFontResolver, fontResolver)
+      rootView: HarnessTabScreenView(
+        model: streamModel,
+        dock: { HarnessInquiryDockView(model: streamModel.inquiryDock, stream: streamModel) },
+        footer: { HarnessComposerFooterView(model: streamModel.composer, stream: streamModel) }
+      )
+      .environment(\.chromeTranslucency, chromeTranslucency)
+      .environment(\.localization, localization)
+      .environment(\.chromeFontResolver, fontResolver)
     )
     body.hostView.setContent(hostingView)
+  }
+
+  /// 前面ハーネスタブの入力欄へスキル等テキストを挿入可能か（`u11` 公開口）。
+  var canInsertIntoActiveHarnessComposer: Bool {
+    guard browserMode != .full, case .tab(let tab) = presentation,
+      let streamModel = tab.harnessBody?.hostView.streamModel
+    else { return false }
+    return MainActor.assumeIsolated { streamModel.canAcceptComposerInsertion }
+  }
+
+  /// 前面ハーネスタブの入力欄へテキストを前置挿入し、右シートブラウザの焦点記憶を下層へ譲る（`u11` 公開口）。
+  @discardableResult
+  func insertIntoActiveHarnessComposer(_ text: String) -> Bool {
+    guard browserMode != .full, case .tab(let tab) = presentation,
+      let streamModel = tab.harnessBody?.hostView.streamModel
+    else { return false }
+    let canAccept = MainActor.assumeIsolated { streamModel.canAcceptComposerInsertion }
+    guard canAccept else { return false }
+    yieldBrowserToUnderlay(animated: false)
+    MainActor.assumeIsolated { streamModel.insertIntoComposer(text) }
+    return true
+  }
+
+  /// `OrbeWindow.onFirstResponderChange` から実 `firstResponder` を前面ハーネスタブへ同期する。
+  func syncActiveHarnessFocus(firstResponder: NSResponder?) {
+    MainActor.assumeIsolated {
+      let activeHarness = activeTab?.harnessBody?.hostView.streamModel
+      for ref in store.allTabs() {
+        guard let stream = ref.tab.harnessBody?.hostView.streamModel else { continue }
+        if stream === activeHarness {
+          stream.syncFirstResponder(firstResponder)
+        } else if stream.focusCoordinator.activeFocus != .none {
+          stream.syncFirstResponder(nil)
+        }
+      }
+    }
   }
 
   /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` と `.leftMouseDown` 押下前後フックを配線する。
@@ -77,6 +112,51 @@ extension WindowController {
         host.focus(in: self.window)
       }
     }
+  }
+
+  private func makeHarnessStreamActions(for tab: WorkspaceTab) -> HarnessStreamActions {
+    HarnessStreamActions(
+      onRetryConnect: { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        MainActor.assumeIsolated { self.retryHarnessConnect(for: tab) }
+      },
+      onOpenAdapterSettings: { [weak self] _ in
+        self?.showSettingsPalette()
+      },
+      onOpenModelPalette: { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        self.showHarnessModelPalette(for: tab)
+      },
+      onOpenSessionsPalette: { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        self.showHarnessSessionsPalette(for: tab)
+      },
+      loadInputHistory: { [weak self] cwd in
+        guard let self else { return [] }
+        return MainActor.assumeIsolated {
+          (try? self.harnessConversationStore.loadInputHistory(cwd: cwd, limit: nil).map(\.text))
+            ?? []
+        }
+      },
+      loadTrustedSkills: { [weak self, weak tab] cwd in
+        guard let self else { return [] }
+        let snapshot = self.harnessConfigStore.snapshot()
+        let workspaceId = tab.flatMap { t in
+          self.store.workspaceIndex(of: t).map { self.workspaces[$0].id }
+        }
+        return await Task.detached(priority: .userInitiated) {
+          HarnessCatalogLoader.loadRuntime(
+            repositoryPath: cwd,
+            workspaceId: workspaceId,
+            config: snapshot
+          ).runtime.skills
+        }.value
+      },
+      onStreamStateChanged: { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        self.syncOpenHarnessPalettes(for: tab)
+      }
+    )
   }
 
   private func handleHarnessProjectionChange(

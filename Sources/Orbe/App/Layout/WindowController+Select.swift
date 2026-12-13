@@ -59,14 +59,16 @@ extension WindowController {
     // 選択が動きうる＝インライン改名の文脈が崩れる。編集中なら畳む（DragSession と同じ「集合/選択が
     // 変わったら継続は不正」不変条件。blur 自己修復に頼らず SSOT 遷移点で決定的に解除する）。
     if statusModel.editingIndex != nil { endTabRename() }
-    // タブ追加メニューは開いた時点の workspace と選んでいたタブに結び付く。替わっていれば閉じる。
+    // タブ追加メニューとハーネス補助パレットは開いた時点の workspace・タブ・面に結び付く。替わっていれば閉じる。
     dismissTabAddMenuIfDetached()
+    dismissHarnessPalettesIfDetached()
     if let tab = ws.selectedTab { store.recordMaterialization(of: tab, in: ws) }
     reconcileContent()
     browserView.setPeekUnderlay(browserPeekUnderlay)
     if store.hasBoard(ws) { projectBoardWidgets() }
     // overlay 表示中は入力を奪わない（フォーカス復帰は dismiss 側が担う）。
     if model.overlay == .none { focusSelection() }
+    syncActiveHarnessFocus(firstResponder: window.firstResponder)
     // 下層へ譲る経路で `focusSelection()` により実 `firstResponder` を先に下層へ移してから
     // 同期しないと、`mountRuntime` が焦点をブラウザへ奪い返す。
     MainActor.assumeIsolated {
