@@ -76,8 +76,126 @@ extension DesignFlowSnapshotTests {
     }
   }
 
+  /// 質問単一選択 → 複数問遷移 → 複数選択トグル → 許可ドック巡回。
+  func testHarnessInquiryFlow() throws {
+    let model = DesignSceneFixtures.makeLiveStreamModel(
+      inquiries: DesignSceneFixtures.harnessSampleInquiries(),
+      hasRunningTurn: true
+    )
+    model.focusCoordinator.setSimulatedFocus(.dock)
+    try flow(
+      "harness_inquiry_flow", size: NSSize(width: 920, height: 680),
+      render: { harnessInteractiveFlowStage(model) },
+      steps: [
+        ("unselected", {}),
+        ("single_selected", { model.inquiryDock.handleDockKey(.digit(0), isRepeat: false) }),
+        ("question_2_multi", { model.inquiryDock.handleDockKey(.confirm, isRepeat: false) }),
+        (
+          "multi_toggled",
+          {
+            model.inquiryDock.handleDockKey(.digit(0), isRepeat: false)
+            model.inquiryDock.handleDockKey(.digit(1), isRepeat: false)
+          }
+        ),
+        (
+          "permission_dock",
+          {
+            model.inquiryDock.cycleInquiry(delta: 1)
+            model.inquiryDock.handleDockKey(.right, isRepeat: false)
+          }
+        ),
+      ])
+  }
+
+  /// 通常入力 → `/` 補完表示・絞り込み → 補完展開 → 稼働中 `Esc` 1 打目アーム。
+  func testHarnessComposerFlow() throws {
+    let model = DesignSceneFixtures.makeLiveStreamModel(
+      inquiries: [],
+      hasRunningTurn: true
+    )
+    model.composer.forcesSlashPopupForPreview = true
+    model.composer.setPreviewSlashSkills(DesignSceneFixtures.harnessSampleSlashSkills())
+    model.focusCoordinator.setSimulatedFocus(.composer)
+    try flow(
+      "harness_composer_flow", size: NSSize(width: 920, height: 680),
+      render: { harnessInteractiveFlowStage(model) },
+      steps: [
+        ("idle_draft", { model.composer.updateDraftFromUser("テスト結果を確認してください") }),
+        ("slash_open", { model.composer.updateDraftFromUser("/") }),
+        ("slash_filtered", { model.composer.updateDraftFromUser("/pl") }),
+        ("slash_expanded", { model.composer.completeSlashSelection(via: .tab) }),
+        (
+          "interrupt_armed",
+          {
+            model.composer.updateDraftFromUser("")
+            _ = model.composer.handleInterruptEscape()
+          }
+        ),
+      ])
+  }
+
+  /// `model` パレット絞り込み・エラー表示 → `sessions` パレット選択切替。
+  func testHarnessPalettesFlow() throws {
+    let size = NSSize(width: 680, height: 520)
+    let modelPalette = DesignSceneFixtures.harnessModelPaletteModel(withError: false)
+    let sessionsPalette = DesignSceneFixtures.harnessSessionsPaletteModel(activeSessionId: "s1")
+    var showsSessions = false
+    try flow(
+      "harness_palettes_flow", size: size,
+      render: {
+        harnessPaletteFlowStage(
+          showsSessions ? sessionsPalette.render : modelPalette.render,
+          canvas: size
+        )
+      },
+      steps: [
+        ("model_open", {}),
+        (
+          "model_filter",
+          {
+            modelPalette.render.query = "sonnet"
+            modelPalette.render.onQueryChange()
+          }
+        ),
+        (
+          "model_error",
+          {
+            modelPalette.render.query = ""
+            modelPalette.render.onQueryChange()
+            modelPalette.setError("ターン進行中のためモデルを切り替えられません。")
+          }
+        ),
+        ("sessions_open", { showsSessions = true }),
+        (
+          "sessions_move",
+          {
+            sessionsPalette.render.move(1)
+            sessionsPalette.render.move(1)
+          }
+        ),
+      ])
+  }
+
   private func harnessFlowStage(_ model: HarnessStreamModel) -> some View {
     HarnessTabScreenView(model: model)
+      .environment(\.chromeTranslucency, ChromeTranslucency())
+      .environment(\.localization, LocalizationStore(language: .ja))
+      .environment(\.chromeFontResolver, ChromeFontResolver())
+  }
+
+  private func harnessInteractiveFlowStage(_ model: HarnessStreamModel) -> some View {
+    HarnessTabScreenView(
+      model: model,
+      dock: { HarnessInquiryDockView(model: model.inquiryDock, stream: model) },
+      footer: { HarnessComposerFooterView(model: model.composer, stream: model) }
+    )
+    .environment(\.chromeTranslucency, ChromeTranslucency())
+    .environment(\.localization, LocalizationStore(language: .ja))
+    .environment(\.chromeFontResolver, ChromeFontResolver())
+  }
+
+  private func harnessPaletteFlowStage(_ palette: PaletteModel, canvas: NSSize) -> some View {
+    paletteOverlaySnapshot(palette, canvas: canvas)
       .environment(\.chromeTranslucency, ChromeTranslucency())
       .environment(\.localization, LocalizationStore(language: .ja))
       .environment(\.chromeFontResolver, ChromeFontResolver())
