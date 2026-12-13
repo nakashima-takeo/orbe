@@ -12,6 +12,11 @@ enum HarnessSharedInstructionStatus: Equatable, Sendable {
   )
   case invalid(diagnostic: HarnessCatalogDiagnostic)
 
+  var content: String? {
+    if case .loaded(let content, _, _, _) = self { return content }
+    return nil
+  }
+
   var digestSHA256: String? {
     if case .loaded(_, let digest, _, _) = self { return digest }
     return nil
@@ -28,6 +33,10 @@ struct HarnessSharedInstructionEntry: Equatable, Sendable {
 
   var anyOrbeAppend: Bool {
     policies.values.contains { $0.mode == .orbeAppend }
+  }
+
+  var content: String? {
+    status.content
   }
 
   var digestSHA256: String? {

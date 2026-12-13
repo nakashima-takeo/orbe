@@ -136,6 +136,10 @@ struct StatusRowView: View {
           .contentShape(Rectangle())
           .onTapGesture { model.onAttentionTap() }
       }
+
+      TopBarSettingsButton(
+        tooltip: l10n.string(.chromeSettingsTooltip), windowIsMain: windowIsMain,
+        onTap: model.onOpenSettings)
     }
     .padding(.leading, headerLayout.leading)
     .padding(.trailing, Chrome.edgePad)

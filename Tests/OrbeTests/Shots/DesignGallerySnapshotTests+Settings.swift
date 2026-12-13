@@ -49,6 +49,25 @@ extension DesignGallerySnapshotTests {
       paletteSnapshot(settingsTheme.render, canvas: cardSize), size: cardSize,
       name: "palette_settings_theme.png", dir: dir)
 
+    try renderNotificationSoundSnapshots(dir: dir, cardSize: cardSize)
+
+    // 自動化の保持の 3 行（回数・日数・追記の日数）。一覧は上限 320 で内部スクロールに入るので、選択を 3 行目（追記の日数）に
+    // 置いて 3 行を画に出し、単位の付いた値を両言語で見る。
+    for language in [Language.ja, .en] {
+      let automation = settingsPaletteModel(language: language)
+      automation.render.selected =
+        automation.rootRowIndex(for: .automationEventRetentionDays) ?? 0
+      try writePNG(
+        paletteSnapshot(automation.render, canvas: rootStage), size: rootStage,
+        name: "palette_settings_root_automation\(language == .ja ? "" : "_en").png", dir: dir)
+    }
+
+    try renderAgentLaunchCommandSnapshots(dir: dir)
+    try renderHarnessSettingsSnapshots(dir: dir)
+    try renderPaletteFitSnapshots(dir: dir)
+  }
+
+  private func renderNotificationSoundSnapshots(dir: URL, cardSize: NSSize) throws {
     // 通知音: リスト直上のセグメント（試聴対象）・鳴る条件の一文・試聴中の行の EQ。
     // EQ を画に出すため、潜った後に選択を動かして試聴を起こす（入場では鳴らない＝EQ も出ない）。
     // EQ の位相は撮影時刻で決まるが、3 本の位相差が 0/0.15/0.3 あるのでどの瞬間でも高い棒が混じり、
@@ -81,20 +100,6 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       paletteSnapshot(settingsSoundCustom.render, canvas: cardSize), size: cardSize,
       name: "palette_settings_sound_custom.png", dir: dir)
-
-    // 自動化の保持の 3 行（回数・日数・追記の日数）。一覧は上限 320 で内部スクロールに入るので、選択を 3 行目（追記の日数）に
-    // 置いて 3 行を画に出し、単位の付いた値を両言語で見る。
-    for language in [Language.ja, .en] {
-      let automation = settingsPaletteModel(language: language)
-      automation.render.selected =
-        automation.rootRowIndex(for: .automationEventRetentionDays) ?? 0
-      try writePNG(
-        paletteSnapshot(automation.render, canvas: rootStage), size: rootStage,
-        name: "palette_settings_root_automation\(language == .ja ? "" : "_en").png", dir: dir)
-    }
-
-    try renderAgentLaunchCommandSnapshots(dir: dir)
-    try renderPaletteFitSnapshots(dir: dir)
   }
 
   /// エージェントの起動コマンド編集画面の全状態（通常カスタム・警告・エラー・WS 上書き・低窓収まり）。

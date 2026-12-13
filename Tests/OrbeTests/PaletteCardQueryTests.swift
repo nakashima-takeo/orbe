@@ -49,10 +49,10 @@ final class PaletteCardQueryTests: SnapshotTestCase {
     XCTAssertEqual(
       p.render.rows.map(\.label),
       [
-        "フォントサイズ  12pt", "フォント  Menlo", "タブタイトルのフォント  既定（システム等幅）",
+        "外観", "フォントサイズ  12pt", "フォント  Menlo", "タブタイトルのフォント  既定（システム等幅）",
         "絵文字フォント  Noto（同梱）",
       ],
-      "root が 4 行へ絞られる")
+      "root が見出し＋4 行へ絞られる")
 
     p.render.onDown()  // 「フォント」行へ
     p.render.onActivate()  // ↵ で font サブへ潜る（setMode が query を "" へ戻す）

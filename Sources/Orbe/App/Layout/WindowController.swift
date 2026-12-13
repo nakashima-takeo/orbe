@@ -241,6 +241,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     statusModel.onOpenTabAddMenu = { [weak self] in self?.showTabAddMenu() }
     statusModel.onOpenWorktreePalette = { [weak self] in self?.showWorktreePalette() }
     statusModel.onAttentionTap = { [weak self] in self?.showAttentionPalette() }
+    statusModel.onOpenSettings = { [weak self] in self?.showSettingsPalette() }
     // タブ非依存 chrome コマンドの window レベル配信（surface が居ない0タブでも届く）。
     hostingView.onWindowCommand = { [weak self] command in
       self?.handleWindowKeyCommand(command) ?? false

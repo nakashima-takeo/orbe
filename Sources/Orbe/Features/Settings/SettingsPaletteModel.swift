@@ -43,44 +43,42 @@ import SwiftUI
   enum Mode {
     case root, font, tabTitleFont, emojiFont, theme, agent, agentLaunchCommands, agentStates,
       agentIcon(AgentStateIcon.Kind), worktreeDirPresets, worktreeDirCustom, language, update,
-      notificationSound, notificationSoundCustom
+      notificationSound, notificationSoundCustom, subpalette
   }
 
-  /// root 行。先頭のスコープ切替行と、レジストリ表示順の各設定行。
-  /// キー操作は行 index でなくこの kind で分岐する（スコープ行の差し込みで index がズレないため）。
-  /// 行組み立て（`SettingsPaletteModel+Root`）と共有するため internal。
+  /// root 行。先頭のスコープ切替行と、セクション見出し・設定行・特別行・ハーネス委譲行。
+  /// キー操作は行 index でなくこの kind で分岐する（見出し差し込みで index がズレないため）。
   enum RootRow {
     case scope
+    case sectionHeader(RootSection)
     case setting(SettingDescriptor)
     case agentLaunchCommands  // デフォルトエージェント直下の集約行（3 エージェントを起動コマンド編集画面へ）。
-    case language  // レジストリ非経由の特別行（UI 言語のドリルイン）。末尾固定。
-    case update  // レジストリ非経由の特別行（アップデートのドリルイン）。言語の後ろ・末尾固定。
+    case subpalette(SettingsSubpaletteEntry)
+    case language  // レジストリ非経由の特別行（UI 言語のドリルイン）。
+    case update  // レジストリ非経由の特別行（アップデートのドリルイン）。
     case cmdTapPermission  // グローバル ⌘⌘（メニューバー）の権限状態行。設定値ではない（読み取り表示のみ）。
   }
 
-  // ドリル復元で `+Navigation` が使うため internal。
   let rootOrder = SettingsRegistry.rootOrder
-  var rootRows: [RootRow] {
-    var rows: [RootRow] = [.scope]
-    for descriptor in rootOrder {
-      rows.append(.setting(descriptor))
-      if descriptor.id == .defaultAgent { rows.append(.agentLaunchCommands) }
-    }
-    rows.append(.language)
-    if update != nil { rows.append(.update) }
-    if cmdTapPermissionGranted != nil { rows.append(.cmdTapPermission) }
-    return rows
-  }
   /// 絞り込み後に実際に表示している root 行（選択 index → 行の対応）。クエリ空なら `rootRows` 全行。
   var visibleRootRows: [RootRow] = []
 
   let render = PaletteModel()
   /// 現在の面。遷移は `setMode` だけが行い、キー意図の分岐（`+Keys`）と行組み立てが読む。
   private(set) var mode: Mode = .root
-  /// 潜る前にいた root 行の「全行 rootRows での index」（既定は先頭設定行）。
-  var rootRowBeforeDrill = 1
+  /// 潜る前にいた root 行の識別子（復帰時に全行 `rootRows` から位置を引き直す）。
+  var rootRowBeforeDrill: RootRowIdentity = .setting(.fontSize)
   /// 状態一覧からアイコン候補へ潜る前にいた状態行の index（agentIcon から agentStates へ戻る復元用）。
   var stateRowBeforeDrill = 0
+
+  /// ルートのハーネスセクションへ登録する委譲サブパレット入口。
+  let harnessEntries: [SettingsSubpaletteEntry]
+  /// 現在開いている委譲サブパレットのコントローラ（単一スロット）。
+  @ObservationIgnored var activeSubpalette: (any SettingsSubpaletteController)?
+  /// 委譲サブパレットへ渡す親操作ホスト（`owner` 弱参照のため循環しない）。
+  @ObservationIgnored lazy var subpaletteHost: SettingsSubpaletteHost = MainActor.assumeIsolated {
+    SettingsSubpaletteHost(owner: self, localization: localization)
+  }
 
   // 以下は行組み立て（`SettingsPaletteModel+Subpalette.swift`）と共有するため internal。
 
@@ -183,7 +181,9 @@ import SwiftUI
   init(
     values: ScopedSettingsValues, fontNames: [String], allFontNames: [String] = [],
     agents: [String], localization: LocalizationStore, update: UpdateState? = nil,
-    cmdTapPermissionGranted: (() -> Bool)? = nil, hasResolvedCatalog: Bool = true
+    cmdTapPermissionGranted: (() -> Bool)? = nil, hasResolvedCatalog: Bool = true,
+    harnessContext: HarnessSettingsContext? = nil,
+    harnessEntries: [SettingsSubpaletteEntry]? = nil
   ) {
     self.values = values
     self.update = update
@@ -193,7 +193,11 @@ import SwiftUI
     self.hasResolvedCatalog = hasResolvedCatalog
     self.localization = localization
     self.cmdTapPermissionGranted = cmdTapPermissionGranted
-    render.onScrimTap = { [weak self] in self?.onDismiss() }
+    self.harnessEntries =
+      harnessEntries
+      ?? harnessContext.map { ctx in MainActor.assumeIsolated { ctx.makeEntries() } }
+      ?? []
+    render.onScrimTap = { [weak self] in self?.dismissFromSubpalette() }
     render.onTapRow = { [weak self] i in
       self?.render.selected = i
       self?.activate()
@@ -208,12 +212,13 @@ import SwiftUI
     render.onEscape = { [weak self] in self?.escape() }
     render.onDelete = { [weak self] in self?.deleteKey() }
     render.onQueryChange = { [weak self] in self?.queryChanged() }
-    render.onSelectionChanged = { [weak self] _ in self?.previewSelectedRow() }
+    render.onSelectionChanged = { [weak self] index in self?.handleSelectionChanged(index) }
     render.onTab = { [weak self] in self?.handleTab(forward: true) ?? false }
     render.onBacktab = { [weak self] in self?.handleTab(forward: false) ?? false }
     render.onTapSegment = { [weak self] i in self?.tapSegment(i) }
     rebuild()
-    render.place(1)  // スコープ行（index 0）でなく先頭の設定行（フォントサイズ）を初期選択にする
+    render.place(rootRowIndex(for: .setting(.fontSize)) ?? 0)
+    render.clampSelection()
   }
 
   /// 通知音サブパレットにいるか（試聴の分離ファイルが `mode` を直に見ないための問い）。
@@ -231,6 +236,8 @@ import SwiftUI
       guard let editor = agentLaunchCommandEditor, AgentCatalog.supported.indices.contains(index)
       else { return }
       editor.selectTab(AgentCatalog.supported[index])
+    case .subpalette:
+      tapSubpaletteSegment(index)
     default:
       break
     }
@@ -251,6 +258,12 @@ import SwiftUI
   /// `prefill` は入力欄を持つモードの初期クエリ。行の組み立てが query を読むモードがあるため、
   /// 空へ戻すのでなくここで確定させてから `rebuild()` に渡す。
   func setMode(_ m: Mode, select: Int? = nil, prefill: String = "") {
+    if case .subpalette = mode {
+      if case .subpalette = m {
+      } else {
+        leaveActiveSubpalette()
+      }
+    }
     // 通知音の面へ入るたび試聴対象を「完了」へ戻す（前回の対象を持ち越さない）。
     if case .notificationSound = m { previewEvent = .done }
     cancelPreviewIndicator()  // 面を移るときは EQ を必ず畳む（予約中の消灯も無効化する）
@@ -269,6 +282,7 @@ import SwiftUI
     render.segments = []
     render.caption = ""
     render.customBody = nil
+    render.customBodyFocusesCard = false
     render.headerPills = []
     switch mode {
     case .root: rebuildRoot()
@@ -286,6 +300,7 @@ import SwiftUI
     case .update: rebuildUpdate()
     case .notificationSound: rebuildNotificationSound()
     case .notificationSoundCustom: rebuildNotificationSoundCustom()
+    case .subpalette: rebuildSubpalette()
     }
     // 行が入れ替わったので EQ の行を引き直す。点灯そのものは `+Sound` が握るが、**位置は行集合に
     // 従属する**——組み直した後に置き直さないと、notice の出入りで別の行が光る。

@@ -304,18 +304,19 @@ enum SettingsRegistry {
     .notificationSoundCustomWaitingSameAsDone,
   ]
 
-  /// パレット root の表示順（fontSize → backgroundOpacity → backgroundBlur → cursorStyleBlink →
-  /// theme → agent → fontFamily → tabTitleFontFamily → emojiFont → agentStateIcons →
-  /// worktreeDir → notificationSound → 音量 → オン/オフ → メニューバー通知の表示時間 → ソース管理の自動フェッチ →
-  /// ブラウザの開発サーバー自動表示 → 自動化の保持 3 つ）。
-  /// 背景関連・フォント関連・通知音関連・自動化の保持をそれぞれ隣接させる。
+  /// パレット root の表示順（セクション別: 外観 → エージェント → 通知 → ワークフロー）。
   static let rootOrder: [SettingDescriptor] =
     [
+      // 外観
       SettingID.fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
-      .defaultAgent, .fontFamily, .tabTitleFontFamily, .emojiFont, .agentStateIcons,
-      .worktreeDir, .notificationSound, .notificationSoundVolume,
-      .notificationSoundEnabled, .menuBarNotificationDuration, .scmAutoFetch,
-      .browserLiveAutoOpen,
+      .fontFamily, .tabTitleFontFamily, .emojiFont,
+      // エージェント
+      .defaultAgent, .agentStateIcons,
+      // 通知
+      .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
+      .menuBarNotificationDuration,
+      // ワークフロー
+      .worktreeDir, .scmAutoFetch, .browserLiveAutoOpen,
       .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays,
     ].map { id in all.first { $0.id == id }! }
 

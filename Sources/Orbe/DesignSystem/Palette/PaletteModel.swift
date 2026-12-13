@@ -9,6 +9,8 @@ import SwiftUI
     var label: String
     var chevron = false
     var enabled = true
+    /// セクション見出し行（`enabled = false` と組み合わせて使用）。選択・実行対象にしない。
+    var sectionHeader = false
     /// 情報行のうち、直前の操作が失敗した理由を述べる行。中立な補足と同じ色では出さない
     /// （§3「エラー＝`danger`」）。`enabled = false` の行にだけ意味を持つ。
     var failure = false
@@ -124,6 +126,9 @@ import SwiftUI
   /// `PaletteCardKeyCapture` はフォーカス・矢印/↵ キー捕捉・高さ上限（行リスト用 `capHeight` 非適用）を
   /// カスタム本文へ委譲する。nil で通常の行リスト。
   var customBody: AnyView?
+  /// `customBody` 表示中に入力欄を持たない面（確認面・プレビュー・編集不可案内）がカード器へフォーカスを
+  /// 立て、←/→/↵/⌫ をカード器で捕捉するか。`SettingsPaletteModel.rebuild()` 冒頭で毎回 false へ戻す。
+  var customBodyFocusesCard = false
   var hint = ""
 
   /// フッターヒントのキー付きセグメント 1 件（`HeaderPill` と同じ理由で `Identifiable`・`id` は `key`）。
@@ -201,8 +206,22 @@ import SwiftUI
     selected = i
   }
 
-  /// rows 差し替え後に選択を範囲内へ収める（ユーザ操作ではないので `place` 経由）。
+  /// 先頭の有効行の index（全行無効・空なら nil）。
+  var firstEnabledRowIndex: Int? { rows.firstIndex(where: \.enabled) }
+
+  /// rows 差し替え後に選択を範囲内・有効行へ収める（ユーザ操作ではないので `place` 経由）。
   func clampSelection() {
-    if selected >= rows.count { place(max(0, rows.count - 1)) }
+    guard !rows.isEmpty else {
+      place(0)
+      return
+    }
+    if selected >= rows.count {
+      place(rows.count - 1)
+    } else if selected < 0 {
+      place(0)
+    }
+    if !rows[selected].enabled, let first = firstEnabledRowIndex {
+      place(first)
+    }
   }
 }

@@ -50,7 +50,7 @@ final class SettingsPaletteTests: OrbeTestCase {
     return { applied }
   }
 
-  /// root からテーマ行（index 5）まで ↓ で降りる。
+  /// root からテーマ行まで ↓ で降りる。
   func moveToThemeRow(_ p: SettingsPaletteModel) {
     p.render.onDown()  // 不透明度行
     p.render.onDown()  // ブラー行
@@ -62,26 +62,29 @@ final class SettingsPaletteTests: OrbeTestCase {
 
   func testRootShowsCurrentValues() {
     let p = model(fontSize: 14, theme: .dark, defaultAgent: "codex")
-    XCTAssertTrue(p.render.rows[1].label.contains("14pt"))
-    XCTAssertTrue(p.render.rows[5].label.contains("Dark"))
-    XCTAssertTrue(p.render.rows[6].label.contains("codex"))
+    XCTAssertTrue(p.render.rows[rootRow(.fontSize)].label.contains("14pt"))
+    XCTAssertTrue(p.render.rows[rootRow(.theme)].label.contains("Dark"))
+    XCTAssertTrue(p.render.rows[rootRow(.defaultAgent)].label.contains("codex"))
   }
 
   /// 未設定の現在値は「実際に効いている値」へ解決して出す（テーマ＝Auto、ブラー＝オン、エージェント＝
   /// 解決済みデフォルト＝検出先頭）。
   func testRootDefaultsWhenUnset() {
     let p = model()
-    XCTAssertTrue(p.render.rows[5].label.contains("Auto"), "テーマ未設定は Auto（OS 追従）を表示")
-    XCTAssertTrue(p.render.rows[3].label.contains("オン"), "ブラー未設定は既定のオンを表示")
+    let themeIdx = rootRow(.theme)
+    let blurIdx = rootRow(.backgroundBlur)
+    let agentIdx = rootRow(.defaultAgent)
+    XCTAssertTrue(p.render.rows[themeIdx].label.contains("Auto"), "テーマ未設定は Auto（OS 追従）を表示")
+    XCTAssertTrue(p.render.rows[blurIdx].label.contains("オン"), "ブラー未設定は既定のオンを表示")
     XCTAssertTrue(
-      p.render.rows[6].label.contains("claude"), "エージェント未設定は解決済みデフォルト（検出先頭）を表示")
-    XCTAssertFalse(p.render.rows[6].label.contains("（未設定）"))
+      p.render.rows[agentIdx].label.contains("claude"), "エージェント未設定は解決済みデフォルト（検出先頭）を表示")
+    XCTAssertFalse(p.render.rows[agentIdx].label.contains("（未設定）"))
   }
 
   /// 外部 CLI 検出ゼロでもハーネスが候補にあるため、エージェント行は「ハーネス」へ解決する。
   func testRootAgentResolvesToHarnessWhenNoCLIDetected() {
     let p = model(agents: [])
-    XCTAssertTrue(p.render.rows[6].label.contains("ハーネス"))
+    XCTAssertTrue(p.render.rows[rootRow(.defaultAgent)].label.contains("ハーネス"))
   }
 
   // MARK: - font-size: ←→ 増減とクランプ
@@ -89,9 +92,9 @@ final class SettingsPaletteTests: OrbeTestCase {
   func testFontSizeIncrement() {
     let p = model(fontSize: 12)
     let applied = captureApply(p)
-    _ = p.render.onRight()  // フォントサイズ行（初期選択・index 1）で → 増
+    _ = p.render.onRight()  // フォントサイズ行（初期選択）で → 増
     XCTAssertEqual(applied()?.fontSize, 13)
-    XCTAssertTrue(p.render.rows[1].label.contains("13pt"))
+    XCTAssertTrue(p.render.rows[rootRow(.fontSize)].label.contains("13pt"))
   }
 
   func testFontSizeDecrement() {
@@ -106,7 +109,7 @@ final class SettingsPaletteTests: OrbeTestCase {
     let applied = captureApply(p)
     p.render.onLeft()
     XCTAssertNil(applied(), "下端 6 で ← は適用しない（クランプ）")
-    XCTAssertTrue(p.render.rows[1].label.contains("6pt"))
+    XCTAssertTrue(p.render.rows[rootRow(.fontSize)].label.contains("6pt"))
   }
 
   func testFontSizeClampHigh() {
@@ -114,7 +117,7 @@ final class SettingsPaletteTests: OrbeTestCase {
     let applied = captureApply(p)
     _ = p.render.onRight()
     XCTAssertNil(applied(), "上端 72 で → は適用しない（クランプ）")
-    XCTAssertTrue(p.render.rows[1].label.contains("72pt"))
+    XCTAssertTrue(p.render.rows[rootRow(.fontSize)].label.contains("72pt"))
   }
 
   func testFontSizeRowEnterAndLeftElsewhereAreNoop() {
@@ -208,7 +211,7 @@ final class SettingsPaletteTests: OrbeTestCase {
     p.render.onActivate()  // Enter で確定
     XCTAssertEqual(applied()?.theme, .dark)
     XCTAssertNil(p.render.breadcrumb, "root へ戻る")
-    XCTAssertTrue(p.render.rows[5].label.contains("Dark"), "root へ戻りテーマ行が更新される")
+    XCTAssertTrue(p.render.rows[rootRow(.theme)].label.contains("Dark"), "root へ戻りテーマ行が更新される")
   }
 
   /// Auto の明示選択も適用される（workspace スコープでは「global が dark でも OS 追従」を意味する）。
@@ -221,7 +224,7 @@ final class SettingsPaletteTests: OrbeTestCase {
     let applied = captureApply(p)
     p.render.onActivate()  // Auto を確定
     XCTAssertEqual(applied()?.theme, .auto)
-    XCTAssertTrue(p.render.rows[5].label.contains("Auto"), "テーマ行は Auto 表示へ")
+    XCTAssertTrue(p.render.rows[rootRow(.theme)].label.contains("Auto"), "テーマ行は Auto 表示へ")
   }
 
   // MARK: - Esc / ← の段階戻り
@@ -242,37 +245,36 @@ final class SettingsPaletteTests: OrbeTestCase {
   /// theme → root（←）で選択が「テーマ」行へ復元され、root カードへ focus を取り戻す。
   func testReturnFromThemeRestoresSelectionAndFocus() {
     let p = model()
-    moveToThemeRow(p)  // テーマ行（index 5）を選択
+    let themeIdx = rootRow(.theme)
+    moveToThemeRow(p)
     p.render.onActivate()  // theme へ潜る
     let tokenInTheme = p.render.focusToken
     p.render.onLeft()  // ← で root へ
-    XCTAssertEqual(p.render.selected, 5, "潜った「テーマ」行へ選択を復元（0 リセットしない）")
+    XCTAssertEqual(p.render.selected, themeIdx, "潜った「テーマ」行へ選択を復元（0 リセットしない）")
     XCTAssertGreaterThan(p.render.focusToken, tokenInTheme, "root カードへ focus を取り戻す")
   }
 
   /// agent → root（Esc）で選択が「デフォルトエージェント」行へ復元され、focus を取り戻す。
   func testReturnFromAgentRestoresSelectionAndFocus() {
     let p = model(defaultAgent: "claude")
-    p.render.onDown()
-    p.render.onDown()
-    p.render.onDown()
-    p.render.onDown()
-    p.render.onDown()  // エージェント行（index 6）を選択
+    let agentIdx = rootRow(.defaultAgent)
+    p.render.selected = agentIdx
     p.render.onActivate()  // agent へ潜る
     let tokenInAgent = p.render.focusToken
     p.render.onEscape()  // Esc で root へ
-    XCTAssertEqual(p.render.selected, 6, "潜った「デフォルトエージェント」行へ選択を復元")
+    XCTAssertEqual(p.render.selected, agentIdx, "潜った「デフォルトエージェント」行へ選択を復元")
     XCTAssertGreaterThan(p.render.focusToken, tokenInAgent, "root カードへ focus を取り戻す")
   }
 
   /// 確定（theme 適用）で root へ戻る場合も選択は「テーマ」行へ復元される。
   func testReturnAfterThemeApplyRestoresSelection() {
     let p = model()
+    let themeIdx = rootRow(.theme)
     moveToThemeRow(p)
     p.render.onActivate()  // theme へ
     p.render.onDown()  // Dark（index 1）を選択
     p.render.onActivate()  // Dark を適用 → root へ
-    XCTAssertEqual(p.render.selected, 5, "適用後の戻りも「テーマ」行へ復元")
+    XCTAssertEqual(p.render.selected, themeIdx, "適用後の戻りも「テーマ」行へ復元")
   }
 
   func testScrimTapDismisses() {

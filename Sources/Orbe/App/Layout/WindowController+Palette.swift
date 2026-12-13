@@ -6,6 +6,9 @@ extension WindowController {
   /// 前面 overlay の開閉・種別変化に伴うウィンドウ横断同期の単一ハブ。
   func overlayDidChange() {
     MainActor.assumeIsolated {
+      if model.overlay != .settingsPalette {
+        model.settingsPalette?.settleSubpalette()
+      }
       if model.overlay != .none {
         browserView.prepareForHostOverlay()
       }

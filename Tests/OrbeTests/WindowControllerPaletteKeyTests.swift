@@ -67,32 +67,34 @@ final class WindowControllerPaletteKeyTests: OrbeTestCase {
     XCTAssertTrue(field.hasMarkedText(), "前提: 変換中")
   }
 
-  /// 「この workspace」スコープで、フォントサイズ行（全行 index 1）を上書きした状態。
-  private func overrideFontSize(_ palette: SettingsPaletteModel) {
+  /// 「この workspace」スコープで、フォントサイズ行を上書きした状態。
+  private func overrideFontSize(_ palette: SettingsPaletteModel) -> Int {
+    let fontIdx = palette.rootRowIndex(for: .fontSize)!
     palette.render.selected = 0
     palette.render.onActivate()
-    palette.render.selected = 1
+    palette.render.selected = fontIdx
     _ = palette.render.onRight()
-    XCTAssertFalse(palette.render.rows[1].inherited, "前提: 上書きしている")
+    XCTAssertFalse(palette.render.rows[fontIdx].inherited, "前提: 上書きしている")
+    return fontIdx
   }
 
   /// 変換中の文字は絞り込みの文字に入らないので、入力欄は空に見える。それでもキーは変換に使わせ、パレットの器
   /// （↓・esc）にも入力欄（⌫）にも渡さない。
   func testKeysWhileComposingGoToTheInputMethodInsteadOfThePalette() throws {
     let (wc, palette) = try openSettings()
-    overrideFontSize(palette)
+    let fontIdx = overrideFontSize(palette)
     down(wc)
-    XCTAssertEqual(palette.render.selected, 2, "前提: 変換していなければ ↓ で行が動く")
-    palette.render.selected = 1
+    XCTAssertEqual(palette.render.selected, fontIdx + 1, "前提: 変換していなければ ↓ で行が動く")
+    palette.render.selected = fontIdx
     let field = try XCTUnwrap(wc.window.firstResponder as? NSTextView)
 
     compose(in: field)
     backspace(wc)
-    XCTAssertFalse(palette.render.rows[1].inherited, "変換中の ⌫ で上書きは外れない")
+    XCTAssertFalse(palette.render.rows[fontIdx].inherited, "変換中の ⌫ で上書きは外れない")
 
     compose(in: field)
     down(wc)
-    XCTAssertEqual(palette.render.selected, 1, "変換中の ↓ で行は動かない")
+    XCTAssertEqual(palette.render.selected, fontIdx, "変換中の ↓ で行は動かない")
 
     compose(in: field)
     press(Key.escape, "\u{1B}", to: wc)
@@ -109,7 +111,7 @@ final class WindowControllerPaletteKeyTests: OrbeTestCase {
     throws
   {
     let (wc, palette) = try openSettings()
-    overrideFontSize(palette)
+    let fontIdx = overrideFontSize(palette)
     press(0, "フ", to: wc)
     XCTAssertEqual(palette.render.query, "フ", "前提: 絞り込みの文字を打った")
     XCTAssertTrue(
@@ -118,16 +120,16 @@ final class WindowControllerPaletteKeyTests: OrbeTestCase {
 
     backspace(wc)
     XCTAssertEqual(palette.render.query, "", "まず文字を消す")
-    XCTAssertFalse(palette.render.rows[1].inherited, "文字を消した ⌫ では外さない")
+    XCTAssertFalse(palette.render.rows[fontIdx].inherited, "文字を消した ⌫ では外さない")
 
     backspace(wc)
     XCTAssertEqual(palette.render.selected, 0, "消し切ると選択はスコープ行へ戻る")
-    XCTAssertFalse(palette.render.rows[1].inherited, "消し切った直後の ⌫ は何も外さない")
+    XCTAssertFalse(palette.render.rows[fontIdx].inherited, "消し切った直後の ⌫ は何も外さない")
 
     down(wc)
     backspace(wc)
     XCTAssertTrue(
-      palette.render.rows[1].inherited,
+      palette.render.rows[fontIdx].inherited,
       "選び直した行の上書きを外し、グローバルを継承する。testKeysWhileComposingGoToTheInputMethodInsteadOfThePalette の"
         + "「変換中の ⌫ で上書きは外れない」の対で、これが待たずに成り立たなくなったら、そのテストが確かめる時点も成り立たない")
   }

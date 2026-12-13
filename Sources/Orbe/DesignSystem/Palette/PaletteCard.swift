@@ -156,10 +156,14 @@ struct PaletteCard: View {
     .simultaneousGesture(TapGesture().onEnded { model.focus() })
     .onChange(of: model.focusToken, initial: true) {
       if model.customBody != nil {
-        // 非表示になったヘッダ入力欄が焦点を握ったままのときだけ手放す。
-        // customBody 内の入力欄が first responder のとき SwiftUI は祖先 .focused(..., equals: .card) も
-        // .card にするため、.card や nil で focus = nil を代入すると入力欄の first responder を奪う。
-        if focus == .field { focus = nil }
+        if model.customBodyFocusesCard {
+          focus = .card
+        } else if focus == .field {
+          // 非表示になったヘッダ入力欄が焦点を握ったままのときだけ手放す。
+          // customBody 内の入力欄が first responder のとき SwiftUI は祖先 .focused(..., equals: .card) も
+          // .card にするため、.card や nil で focus = nil を代入すると入力欄の first responder を奪う。
+          focus = nil
+        }
       } else {
         focus = model.fieldVisible ? .field : .card
       }
@@ -260,6 +264,8 @@ struct PaletteCard: View {
             Text(pill.label)
               .font(Font.theme.meta)
               .foregroundStyle(pill.accent ? Color.theme.accentBright : Color.theme.textMuted)
+              .lineLimit(1)
+              .truncationMode(.tail)
               .padding(.horizontal, Theme.Space.step)
               .padding(.vertical, Theme.Space.hair)
               .background(
@@ -334,14 +340,16 @@ struct PaletteCard: View {
         .opacity(row.dimmed && !selected ? Theme.Opacity.dormant : 1)
     } else {
       PaletteRow(
-        title: row.label, selected: selected, showsChevron: row.chevron, kind: rowKind(row),
+        title: row.label, selected: selected, showsChevron: row.chevron,
+        kind: rowKind(row, isFirst: i == 0),
         inherited: row.inherited, leading: row.leading, detail: row.detail,
         trailing: model.rowAccessory.flatMap { $0.row == i ? $0.view : nil },
         action: tap, onHoverEnter: hoverEnter)
     }
   }
 
-  private func rowKind(_ row: PaletteModel.RowItem) -> PaletteRow.Kind {
+  private func rowKind(_ row: PaletteModel.RowItem, isFirst: Bool) -> PaletteRow.Kind {
+    if row.sectionHeader { return .sectionHeader(isFirst: isFirst) }
     if row.createStyle { return .createAction }
     if !row.enabled { return row.failure ? .failure : .info }
     return row.dimmed ? .dormant : .normal
