@@ -41,6 +41,18 @@ final class SettingsSubpaletteHost {
     self.localization = localization
   }
 
+  var selectedIndex: Int {
+    owner?.subpaletteSelectedIndex ?? 0
+  }
+
+  var query: String {
+    owner?.subpaletteQuery ?? ""
+  }
+
+  func isRowEnabled(at index: Int) -> Bool {
+    owner?.isSubpaletteRowEnabled(at: index) ?? false
+  }
+
   func requestRebuild(refocus: Bool = false) {
     owner?.rebuildFromSubpalette(refocus: refocus)
   }

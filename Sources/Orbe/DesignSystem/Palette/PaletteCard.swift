@@ -159,6 +159,9 @@ struct PaletteCard: View {
         if model.customBodyFocusesCard {
           focus = .card
         } else if focus == .field {
+          // 非表示になったヘッダ入力欄が焦点を握ったままのときだけ手放す。
+          // customBody 内の入力欄が first responder のとき SwiftUI は祖先 .focused(..., equals: .card) も
+          // .card にするため、.card や nil で focus = nil を代入すると入力欄の first responder を奪う。
           focus = nil
         }
       } else {

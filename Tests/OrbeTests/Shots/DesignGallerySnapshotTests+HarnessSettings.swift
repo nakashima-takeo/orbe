@@ -12,7 +12,7 @@ extension DesignGallerySnapshotTests {
   }
 
   private func renderTopBarSettingsGearSnapshots(dir: URL) throws {
-    let size = NSSize(width: 640, height: 120)
+    let size = NSSize(width: 640, height: 520)
     let status = StatusRowModel()
     status.workspace = "orbe-core"
     status.location = [.dim("~/dev/orbe")]

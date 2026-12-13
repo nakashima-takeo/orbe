@@ -57,13 +57,15 @@ struct PaletteCardKeyCapture: ViewModifier {
         _ = model.onRight()
         return .handled
       }
-      .onKeyPress(.return) {
+      .onKeyPress(keys: [.return]) { press in
         guard handlesCardKeys else { return .ignored }
+        if KeyInput(press).isRepeat { return .handled }
         model.onActivate()
         return .handled
       }
       .onKeyPress(keys: [.backspace]) { press in
         guard handlesCardKeys, KeyInput(press).modifiers.isEmpty else { return .ignored }
+        if KeyInput(press).isRepeat { return .handled }
         model.onDelete()
         return .handled
       }

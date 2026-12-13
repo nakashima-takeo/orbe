@@ -86,9 +86,7 @@ extension WindowController {
     let activeCwd = activeTab.map { resolveControlLocation(for: $0).cwd }
     let target = HarnessRepositoryTarget.resolve(
       tabCwd: activeCwd, workspaceRootPath: current.rootPath)
-    let effectiveLayer = settingsStore.global.overlaid(
-      with: current.settingsOverride ?? SettingsLayer())
-    let effectiveDefaultAgent = EffectiveSettings(effectiveLayer)[SettingKeys.harnessDefaultAgent]
+    let effectiveDefaultAgent = activeEffectiveSettings()[SettingKeys.harnessDefaultAgent]
       .flatMap(HarnessAgentKind.init(rawValue:))
     return MainActor.assumeIsolated {
       HarnessSettingsContext(

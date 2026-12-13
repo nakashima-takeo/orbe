@@ -2,6 +2,14 @@ import Foundation
 
 /// 委譲型サブパレット（`SettingsSubpaletteController`）のホスト配線と離脱フラッシュ保証。
 extension SettingsPaletteModel {
+  var subpaletteSelectedIndex: Int { render.selected }
+
+  var subpaletteQuery: String { render.query }
+
+  func isSubpaletteRowEnabled(at index: Int) -> Bool {
+    render.rows.indices.contains(index) && render.rows[index].enabled
+  }
+
   /// 委譲サブパレットの全体再投影。返却された初期選択を `currentRowIndex` へ渡す。
   func rebuildSubpalette() {
     guard let controller = activeSubpalette else {

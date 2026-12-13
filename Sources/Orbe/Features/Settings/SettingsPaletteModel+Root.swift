@@ -140,7 +140,7 @@ extension SettingsPaletteModel {
         chevron: false)
     case .sectionHeader(let section):
       return PaletteModel.RowItem(
-        label: localization.string(section.labelKey), chevron: false, enabled: false,
+        label: localization.string(section.labelKey).uppercased(), chevron: false, enabled: false,
         sectionHeader: true)
     case .setting(let d):
       let inherited = values.scope == .workspace && !values.isOverriddenByWorkspace(d.id)

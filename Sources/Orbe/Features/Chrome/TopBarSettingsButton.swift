@@ -19,8 +19,10 @@ struct TopBarSettingsButton: View {
       .onTapGesture { onTap() }
       .onHover { hovering = $0 }
       .help(tooltip)
-      .accessibilityLabel(tooltip)
+      .accessibilityElement(children: .ignore)
       .accessibilityAddTraits(.isButton)
+      .accessibilityLabel(tooltip)
+      .accessibilityAction { onTap() }
   }
 
   private var glyphColor: Color {

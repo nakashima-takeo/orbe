@@ -38,7 +38,6 @@ struct PaletteRow: View {
     case .sectionHeader(let isFirst):
       HStack {
         Text(title)
-          .textCase(.uppercase)
           .font(Font.theme.sectionLabel)
           .tracking(Theme.Typography.trackingLabel)
           .foregroundStyle(Color.theme.textMuted)
