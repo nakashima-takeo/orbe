@@ -76,44 +76,111 @@ extension HarnessInstructionsSettingsTests {
     XCTAssertNil(model.feedback, "削除完了後の空白消去で再び「削除済み」を出さない")
   }
 
-  /// ローカル指示を開いたまま外部経路で DB 破損（`configStore.isAvailable == false`）が起きたとき、
-  /// 次回の編集・クリア操作で `isConfigAvailable` を同期し再構築を要求して操作を抑止する。
-  func testExternalDbCorruptionSyncsAvailabilityAndBlocksEdits() throws {
+  private struct CorruptibleStoreFixture {
+    let store: HarnessConfigStore
+    let raw: SQLiteDatabase
+    let dbFile: URL
+  }
+
+  private func openCorruptibleStore(subdir: String) throws -> CorruptibleStoreFixture {
     let folder = TestScratch.caseDir.appendingPathComponent(
-      "inst-ext-corrupt/config", isDirectory: true)
+      "\(subdir)/config", isDirectory: true)
     let seed = HarnessConfigStore.open(folder: folder)
     seed.close()
-
     let dbFile = folder.appendingPathComponent("db.sqlite")
     let raw = try SQLiteDatabase(url: dbFile)
     try raw.exec("PRAGMA journal_mode = DELETE; PRAGMA cache_size = 0;")
     let loaded = try HarnessConfigDatabase.verifyAndLoadInitial(raw)
     let store = HarnessConfigStore(
       opening: .opened(.init(database: HarnessConfigDatabase(raw), initialState: loaded)))
-    defer { store.close() }
+    return CorruptibleStoreFixture(store: store, raw: raw, dbFile: dbFile)
+  }
 
-    let dir = try makeDirectory("ext-corrupt-repo", git: true)
-    let model = HarnessInstructionsEditorModel(
-      context: makeContext(store: store, dir: dir),
-      localization: LocalizationStore(language: .ja))
-    var rebuildCalls: [Bool] = []
-    model.onRebuildNeeded = { rebuildCalls.append($0) }
-    XCTAssertTrue(model.isConfigAvailable)
-
-    // 外部経路での DB 破損を起こして store.isAvailable を false へ落とす。
+  private func corruptDatabaseExternally(_ fx: CorruptibleStoreFixture) throws {
     let size =
-      (try FileManager.default.attributesOfItem(atPath: dbFile.path)[.size] as? Int) ?? 4096
-    let handle = try FileHandle(forUpdating: dbFile)
+      (try FileManager.default.attributesOfItem(atPath: fx.dbFile.path)[.size] as? Int) ?? 4096
+    let handle = try FileHandle(forUpdating: fx.dbFile)
     try handle.seek(toOffset: 0)
     try handle.write(contentsOf: Data(repeating: 0xFF, count: size))
     try handle.close()
-    try raw.exec("PRAGMA shrink_memory;")
-    try? store.setInstruction("external-trigger", scope: .global)
-    XCTAssertFalse(store.isAvailable, "前提: 外部経路で DB が利用不可になった")
+    try fx.raw.exec("PRAGMA shrink_memory;")
+    try? fx.store.setInstruction("external-trigger", scope: .global)
+  }
 
-    model.currentDraft = "破損後の打鍵"
-    XCTAssertFalse(model.isConfigAvailable, "操作入口で isConfigAvailable を false へ同期する")
-    XCTAssertEqual(model.currentDraft, "", "DB 利用不可転落後の打鍵は取り込まない")
-    XCTAssertEqual(rebuildCalls, [true], "DB 利用不可転落を通知して編集不可面へ切り替える")
+  /// ローカル指示を開いたまま外部経路で DB 破損（`configStore.isAvailable == false`）が起きたとき、
+  /// 次回の編集・未保存下書きクリア操作で `isConfigAvailable` を同期し再構築を要求して操作を抑止する。
+  func testExternalDbCorruptionSyncsAvailabilityAndBlocksEdits() throws {
+    let fx = try openCorruptibleStore(subdir: "inst-ext-corrupt")
+    defer { fx.store.close() }
+    let dir = try makeDirectory("ext-corrupt-repo", git: true)
+
+    let editModel = HarnessInstructionsEditorModel(
+      context: makeContext(store: fx.store, dir: dir),
+      localization: LocalizationStore(language: .ja))
+    var editRebuilds: [Bool] = []
+    editModel.onRebuildNeeded = { editRebuilds.append($0) }
+
+    let draftDebounce = DebounceQueue()
+    let draftModel = HarnessInstructionsEditorModel(
+      context: makeContext(store: fx.store, dir: dir, debounce: draftDebounce),
+      localization: LocalizationStore(language: .ja))
+    var draftRebuilds: [Bool] = []
+    draftModel.onRebuildNeeded = { draftRebuilds.append($0) }
+    draftModel.currentDraft = "未保存の下書き"
+    XCTAssertTrue(draftModel.canClear, "前提: DB 破損前は未保存下書きのクリアが可能")
+
+    try corruptDatabaseExternally(fx)
+    XCTAssertFalse(fx.store.isAvailable, "前提: 外部経路で DB が利用不可になった")
+
+    editModel.currentDraft = "破損後の打鍵"
+    XCTAssertFalse(editModel.isConfigAvailable, "編集入口で isConfigAvailable を false へ同期する")
+    XCTAssertEqual(editModel.currentDraft, "", "DB 利用不可転落後の打鍵は取り込まない")
+    XCTAssertEqual(editRebuilds, [true], "DB 利用不可転落を通知して編集不可面へ切り替える")
+
+    draftModel.clearActiveLayer()
+    XCTAssertFalse(draftModel.isConfigAvailable, "クリア入口で isConfigAvailable を false へ同期する")
+    XCTAssertEqual(draftModel.currentDraft, "未保存の下書き", "DB 利用不可転落後は未保存下書きを消さない")
+    XCTAssertEqual(draftDebounce.activeCount, 0, "転落同期で予約デバウンスをキャンセルする")
+    XCTAssertEqual(draftRebuilds, [true], "未保存下書きクリアでも再構築を要求して編集不可面へ切り替える")
+  }
+
+  /// デバウンス予約中や層切替前に外部経路で DB 破損が起きたとき、`flushLayer` 冒頭の事前同期で
+  /// `isConfigAvailable == false` と再構築要求を反映し、不要な DB 書込や `saveError` を起こさない。
+  func testExternalDbCorruptionSyncsBeforeDebouncedFlushAndLayerSwitch() throws {
+    let fx = try openCorruptibleStore(subdir: "inst-pre-flush-corrupt")
+    defer { fx.store.close() }
+    let dir = try makeDirectory("pre-flush-corrupt-repo", git: true)
+
+    let debouncedQueue = DebounceQueue()
+    let debouncedModel = HarnessInstructionsEditorModel(
+      context: makeContext(store: fx.store, dir: dir, debounce: debouncedQueue),
+      localization: LocalizationStore(language: .ja))
+    var debouncedRebuilds: [Bool] = []
+    debouncedModel.onRebuildNeeded = { debouncedRebuilds.append($0) }
+    debouncedModel.currentDraft = "予約中の下書き"
+    XCTAssertEqual(debouncedQueue.activeCount, 1)
+
+    let switchModel = HarnessInstructionsEditorModel(
+      context: makeContext(store: fx.store, dir: dir),
+      localization: LocalizationStore(language: .ja))
+    var switchRebuilds: [Bool] = []
+    switchModel.onRebuildNeeded = { switchRebuilds.append($0) }
+    switchModel.currentDraft = "切替前の未保存下書き"
+
+    try corruptDatabaseExternally(fx)
+    XCTAssertFalse(fx.store.isAvailable, "前提: 外部経路で DB が利用不可になった")
+
+    // 1. デバウンス発火時は事前同期で転落を通知し、不要な DB 書込・saveError を出さない。
+    debouncedQueue.fireAllPending()
+    XCTAssertFalse(debouncedModel.isConfigAvailable)
+    XCTAssertEqual(debouncedRebuilds, [true])
+    XCTAssertNil(debouncedModel.saveError, "事前同期により不要な DB 書込と saveError を起こさない")
+
+    // 2. selectLayer 前の外部 DB 破損も flushLayer 冒頭で事前同期し、旧層へ saveError を残さない。
+    switchModel.selectLayer(.workspace)
+    XCTAssertEqual(switchModel.activeLayer, .workspace)
+    XCTAssertFalse(switchModel.isConfigAvailable)
+    XCTAssertNil(switchModel.saveError(for: .repository), "事前同期により旧層へ不要な saveError を残さない")
+    XCTAssertEqual(switchRebuilds, [true], "selectLayer 自身の再構築要求 1 回のみ発火する")
   }
 }

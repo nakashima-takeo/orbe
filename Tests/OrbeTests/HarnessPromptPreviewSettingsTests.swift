@@ -22,13 +22,13 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let workspaceId: UUID
   }
 
-  private func writeSkill(at dir: URL, name: String, desc: String) throws {
+  func writeSkill(at dir: URL, name: String, desc: String) throws {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     try Data("---\nname: \(name)\ndescription: \(desc)\n---\nbody\n".utf8)
       .write(to: dir.appendingPathComponent("SKILL.md"))
   }
 
-  private func writeRole(at file: URL, yaml: String, body: String) throws {
+  func writeRole(at file: URL, yaml: String, body: String) throws {
     try FileManager.default.createDirectory(
       at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data("---\n\(yaml)---\n\(body)".utf8).write(to: file)
@@ -268,10 +268,13 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let fx = try makeFixture()
     defer { fx.store.close() }
 
-    // 本文が空白・改行のみの有効役割と、複数段落・1 文字の指示を設定する。
+    // 本文が空白・改行のみの有効役割、U+200B のみの有効役割、および複数段落・1 文字の指示を設定する。
     try writeRole(
       at: fx.userRoot.appendingPathComponent("roles/empty-body.md"),
       yaml: "description: empty role\n", body: "  \r\n\t ")
+    try writeRole(
+      at: fx.userRoot.appendingPathComponent("roles/zwsp-body.md"),
+      yaml: "description: zwsp role\n", body: "\u{200B}")
     try fx.store.setInstruction("  para1\r\n\r\npara2\u{202E}  ", scope: .global)
     try fx.store.setInstruction("X", scope: .workspace(fx.workspaceId))
 
@@ -308,5 +311,13 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertEqual(roleSection.text, "# あなたの役割: empty-body")
     XCTAssertEqual(roleSection.body, "")
     XCTAssertFalse(model.hasAppliedRoleBody, "空本文の有効役割は役割本文なしと判定する")
+
+    // U+200B のみの本文は正規化後も空にならず出力されるため hasAppliedRoleBody == true。
+    let zwspRoleId = HarnessRoleIdentity(name: "zwsp-body", source: .user)
+    model.selectTarget(.role(zwspRoleId))
+    let zwspSection = try XCTUnwrap(
+      model.preview.sections.first { $0.kind == .roleBody(zwspRoleId) })
+    XCTAssertEqual(zwspSection.body, "\u{200B}")
+    XCTAssertTrue(model.hasAppliedRoleBody, "U+200B のみの本文も出力されるため役割本文ありと判定する")
   }
 }
