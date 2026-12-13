@@ -55,6 +55,27 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
       "PrMarkdownView のインラインコード背景判定用に inlineCodes へスタイル番号を記録する")
     XCTAssertEqual(firstParagraph.text.styles[inlineCodeIndex].leadingPadding, 0)
 
+    let prFirst = try XCTUnwrap(prBlocks.first)
+    let prCodeIdx = try XCTUnwrap(
+      prFirst.text.styles.firstIndex {
+        $0.font == (Theme.Typography.editorPrThreadCode as CTFont)
+      })
+    XCTAssertTrue(prFirst.inlineCodes.contains(prCodeIdx), ".prComment でも inlineCodes を記録する")
+
+    // .harnessStream は parseFootnotes == false、.prComment は true を維持する。
+    let footnoteSource = "[^1]: 注\n\n後\n\n本文[^1]\n"
+    XCTAssertTrue(PrCommentMarkdown.Style.prComment.parseFootnotes)
+    XCTAssertFalse(PrCommentMarkdown.Style.harnessStream.parseFootnotes)
+    XCTAssertEqual(
+      PrCommentMarkdown.blocks(footnoteSource, style: .prComment).map(\.text.string),
+      ["後", "本文[^1]", "[^1]: 注"],
+      ".prComment は脚注定義を末尾へ出力する")
+    let harnessFootnoteTexts = PrCommentMarkdown.blocks(footnoteSource, style: .harnessStream)
+      .map(\.text.string)
+    XCTAssertFalse(
+      harnessFootnoteTexts.contains("[^1]: 注"),
+      ".harnessStream では CMARK_OPT_FOOTNOTES を無効化し脚注定義展開を行わない")
+
     // 描画層 2 プリセットが NSHostingView 上で有限サイズへレイアウトできる。
     let harnessHost = NSHostingView(
       rootView: PrMarkdownView(blocks: harnessBlocks, style: .harnessStream).frame(width: 480))
@@ -89,6 +110,23 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
         .added(lineNumber: 4, text: "l4"),
       ],
       "末尾改行ありの変更で末尾の番兵空行をコンテキスト行として露出しない")
+
+    // 片側空本文（全削除・空ファイル追記）でも末尾改行番兵をコンテキスト行として露出しない（|| vs && 弁別）。
+    let deletedAll = HarnessDiffBuilder.build(oldText: "a\nb\n", newText: "", contextLines: 2)
+    XCTAssertEqual(deletedAll.removedCount, 2)
+    XCTAssertEqual(deletedAll.addedCount, 0)
+    XCTAssertEqual(
+      deletedAll.rows,
+      [.removed(lineNumber: 1, text: "a"), .removed(lineNumber: 2, text: "b")],
+      "全削除で末尾番兵の空コンテキスト行を露出しない")
+
+    let appendedEmpty = HarnessDiffBuilder.build(oldText: "", newText: "a\nb\n", contextLines: 2)
+    XCTAssertEqual(appendedEmpty.removedCount, 0)
+    XCTAssertEqual(appendedEmpty.addedCount, 2)
+    XCTAssertEqual(
+      appendedEmpty.rows,
+      [.added(lineNumber: 1, text: "a"), .added(lineNumber: 2, text: "b")],
+      "空ファイルへの追記で末尾番兵の空コンテキスト行を露出しない")
   }
 
   /// ハンク間の未変更行数が `contextLines * 2` 以下なら連続コンテキスト、超えた場合のみ省略セパレータを挟む。
@@ -144,13 +182,39 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
     XCTAssertEqual(truncated.removedCount, 0)
     XCTAssertEqual(truncated.truncatedRowCount, 50)
 
-    // 1,100 行全置換（編集距離 2,200 > editLimit 2,000）でも単一ハンク＋上限切り詰めで安全に返る。
-    let oldHuge = (1...1_100).map { "old-\($0)" }.joined(separator: "\n") + "\n"
-    let newHuge = (1...1_100).map { "new-\($0)" }.joined(separator: "\n") + "\n"
-    let overLimit = HarnessDiffBuilder.build(oldText: oldHuge, newText: newHuge)
-    XCTAssertEqual(overLimit.addedCount, 1_100)
-    XCTAssertEqual(overLimit.removedCount, 1_100)
+    // editLimit(2,000) 下側弁別: 残余 1,200 行（> 1,000）でも編集距離 <= 2,000 なら 2 ハンクに分離される。
+    var oldTwoHunks = (1...1_200).map { "common-\($0)" }
+    var newTwoHunks = oldTwoHunks
+    oldTwoHunks[0] = "old-head"
+    newTwoHunks[0] = "new-head"
+    oldTwoHunks[1_199] = "old-tail"
+    newTwoHunks[1_199] = "new-tail"
+    let twoHunks = HarnessDiffBuilder.build(
+      oldText: oldTwoHunks.joined(separator: "\n") + "\n",
+      newText: newTwoHunks.joined(separator: "\n") + "\n",
+      contextLines: 2)
+    XCTAssertEqual(twoHunks.removedCount, 2, "1,000 行超でも編集距離 <= 2,000 は 2 ハンクを維持する")
+    XCTAssertEqual(twoHunks.addedCount, 2)
+    XCTAssertTrue(
+      twoHunks.rows.contains(.hunkSeparator(skippedLines: 1_194)),
+      "2 ハンク間の未変更行がセパレータで省略される")
+
+    // editLimit(2,000) 上側弁別: 共通行を挟んでも編集距離 2,200 (> 2,000) なら共通行ごと単一ハンクへ畳まれる。
+    let midCommon = (1...10).map { "mid-\($0)" }
+    let oldOver = (1...550).map { "a-old-\($0)" } + midCommon + (1...550).map { "b-old-\($0)" }
+    let newOver = (1...550).map { "a-new-\($0)" } + midCommon + (1...550).map { "b-new-\($0)" }
+    let overLimit = HarnessDiffBuilder.build(
+      oldText: oldOver.joined(separator: "\n") + "\n",
+      newText: newOver.joined(separator: "\n") + "\n")
+    XCTAssertEqual(overLimit.removedCount, 1_110, "editLimit 超過時は中間共通行も含め単一ハンク化する")
+    XCTAssertEqual(overLimit.addedCount, 1_110)
     XCTAssertEqual(overLimit.rows.count, HarnessDiffBuilder.defaultMaxDisplayRows)
-    XCTAssertEqual(overLimit.truncatedRowCount, 2_200 - HarnessDiffBuilder.defaultMaxDisplayRows)
+    XCTAssertEqual(overLimit.truncatedRowCount, 2_220 - HarnessDiffBuilder.defaultMaxDisplayRows)
+    XCTAssertFalse(
+      overLimit.rows.contains {
+        if case .hunkSeparator = $0 { return true }
+        if case .context = $0 { return true }
+        return false
+      })
   }
 }
