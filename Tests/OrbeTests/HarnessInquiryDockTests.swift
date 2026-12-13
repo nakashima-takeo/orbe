@@ -16,7 +16,7 @@ import XCTest
 /// 編集中の下書きが消失し、別セッションからの問い合わせ元へ遷移できなくなる。
 @MainActor
 final class HarnessInquiryDockTests: OrbeTestCase {
-  private typealias Support = HarnessEngineTestSupport
+  typealias Support = HarnessEngineTestSupport
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -196,7 +196,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
 extension HarnessInquiryDockTests {
   // MARK: - Helpers
 
-  private func mountDockWindow(
+  func mountDockWindow(
     dock: HarnessInquiryDockModel,
     stream: HarnessStreamModel
   ) throws -> (OrbeWindowFake, HarnessInquiryFocusView) {
@@ -223,6 +223,7 @@ extension HarnessInquiryDockTests {
       timeout: Support.timeout, "実 HarnessInquiryDockView のフォーカサーがマウントされる")
     let focusView = try XCTUnwrap(stream.focusCoordinator.dockFocusView)
     window.makeFirstResponder(focusView)
+    nextTurn()
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .dock)
     return (window, focusView)
   }
@@ -333,13 +334,13 @@ extension HarnessInquiryDockTests {
     Support.waitForOutcomes(in: hub, atLeast: 1)
   }
 
-  private struct LiveStreamFixture {
+  struct LiveStreamFixture {
     let hub: HarnessHub
     let body: HarnessTabBody
     let stream: HarnessStreamModel
   }
 
-  private func makeLiveStream(launcher: HarnessAdapterLauncher?) throws -> LiveStreamFixture {
+  func makeLiveStream(launcher: HarnessAdapterLauncher?) throws -> LiveStreamFixture {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(launcher: launcher))
     }

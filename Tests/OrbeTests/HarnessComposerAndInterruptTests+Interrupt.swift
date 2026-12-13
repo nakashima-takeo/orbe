@@ -99,6 +99,10 @@ extension HarnessComposerAndInterruptTests {
     // 3. 補完・ドック非展開かつ稼働中（!hang）: Esc タイムアウト・選択中 ⌃C 抑止・非空欄非上書き復元。
     try verifyEscTimeoutCtrlCSelectionAndNonEmptyDraftPreservation(
       hub: hub, stream: stream, composerField: composerField)
+
+    // 4. AskUserQuestion 待ち中（hasRunningTurn == false）でも停止ボタン条件と interruptConversation が効く。
+    //    また空欄 IME 変換中は restoreRecoveredInput が上書きしない。
+    try verifyAskUserWaitingInterruptAndComposingRestoreGuard(hub: hub, stream: stream)
   }
 
   // MARK: - Helpers
@@ -191,5 +195,45 @@ extension HarnessComposerAndInterruptTests {
     pumpMain(until: { hub.hasRunningTurn }, timeout: Support.timeout)
     XCTAssertTrue(stream.handleLocalKeyDown(ctrlC), "非選択・ドック非展開・稼働中の ⌃C で即中断")
     pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout)
+  }
+
+  private func verifyAskUserWaitingInterruptAndComposingRestoreGuard(
+    hub: HarnessHub,
+    stream: HarnessStreamModel
+  ) throws {
+    // 空欄でも IME 変換中（isComposing == true）は回収文で上書きしない。
+    stream.composer.updateDraftFromUser("")
+    stream.composer.setComposing(true)
+    stream.composer.restoreRecoveredInput("should-not-overwrite")
+    XCTAssertEqual(stream.composer.draft, "", "IME 変換中の空欄は回収文で上書きしない")
+    stream.composer.setComposing(false)
+    stream.composer.restoreRecoveredInput("restored-when-idle")
+    XCTAssertEqual(stream.composer.draft, "restored-when-idle")
+    stream.composer.updateDraftFromUser("")
+
+    // AskUserQuestion 待ち（非ターン .waitingUser）でも明示停止条件が成立し中断で質問が撤去される。
+    let askLine = try Support.toolLine(
+      "AskUserQuestion",
+      [
+        "questions": [
+          [
+            "question": "中断テスト", "header": "確認",
+            "options": [["label": "A", "description": ""]], "multiSelect": false,
+          ]
+        ]
+      ])
+    hub.submitHuman(askLine)
+    pumpMain(
+      until: {
+        stream.inquiries.count == 1 && !hub.hasRunningTurn
+          && hub.sessionSnapshot(id: "s1")?.state == .waitingUser
+      },
+      timeout: Support.timeout, "AskUserQuestion 待ちへ到達")
+    XCTAssertFalse(stream.hasRunningTurn)
+    XCTAssertTrue(
+      stream.isLive && (stream.hasRunningTurn || !stream.inquiries.isEmpty),
+      "AskUserQuestion 待ち中でも明示停止ボタン表示条件を満たす")
+    stream.interruptConversation()
+    pumpMain(until: { hub.inquiries.isEmpty && stream.inquiries.isEmpty }, timeout: Support.timeout)
   }
 }

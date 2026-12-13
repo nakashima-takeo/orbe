@@ -82,6 +82,12 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     XCTAssertFalse(
       composer.handleMoveCommand(.moveDown, hasSelection: false, isAtFirstVisualLine: true))
 
+    // 別タブ送信で DB に追加された同一 cwd の最新履歴が次回の履歴ブラウズ開始時に即反映される。
+    store.appendInputHistory(cwd: cwdA, text: "from-other-tab")
+    XCTAssertTrue(
+      composer.handleMoveCommand(.moveUp, hasSelection: false, isAtFirstVisualLine: true))
+    XCTAssertEqual(composer.draft, "from-other-tab", "履歴開始時に最新 DB 履歴を再読込する")
+
     // cwd 切替で別リポジトリの履歴のみが読まれる。
     composer.sync(cwd: cwdB, isLive: true, hasRunningTurn: false, hasInquiries: false)
     XCTAssertTrue(
@@ -220,9 +226,39 @@ extension HarnessComposerAndInterruptTests {
     cwd: String,
     modelPaletteOpened: () -> Int
   ) {
-    // 絞り込み: 先頭一致優先 → 部分一致（大小非区別）、0 件で非表示。
-    composer.updateDraftFromUser("/SH")
-    XCTAssertEqual(composer.slashCandidates.map(\.name), ["shared"])
+    // 絞り込み: 先頭一致優先 → 部分一致（大小非区別）+ クエリ変化時の先頭 0 リセット。
+    composer.updateDraftFromUser("/S")
+    XCTAssertEqual(
+      composer.slashCandidates.map(\.name), ["shared", "repo-trusted", "user-only"],
+      "大文字 /S でも先頭一致 shared を部分一致 repo-trusted / user-only より先頭に並べる")
+    XCTAssertEqual(composer.slashSelectedIndex, 0)
+
+    // ↑/↓ 循環移動と履歴より補完優先、at: nil による非 0 選択確定。
+    XCTAssertTrue(
+      composer.handleMoveCommand(.moveDown, hasSelection: false, isAtFirstVisualLine: true))
+    XCTAssertEqual(composer.slashSelectedIndex, 1)
+    XCTAssertTrue(
+      composer.handleMoveCommand(.moveDown, hasSelection: false, isAtFirstVisualLine: true))
+    XCTAssertEqual(composer.slashSelectedIndex, 2)
+    XCTAssertTrue(
+      composer.handleMoveCommand(.moveDown, hasSelection: false, isAtFirstVisualLine: true))
+    XCTAssertEqual(composer.slashSelectedIndex, 0, "末尾から先頭へ循環する")
+    XCTAssertTrue(
+      composer.handleMoveCommand(.moveUp, hasSelection: false, isAtFirstVisualLine: true))
+    XCTAssertEqual(composer.slashSelectedIndex, 2, "先頭から末尾へ循環する")
+    composer.completeSlashSelection(at: nil, via: .enter)
+    XCTAssertEqual(composer.draft, "/user-only ", "at: nil は現在選択中の非 0 候補を確定する")
+
+    // "/" 初期選択 (/model) から "/r" 絞り込みでも先頭一致 repo-trusted が 0 番目に選ばれる。
+    composer.updateDraftFromUser("/")
+    pumpMain(until: { composer.slashCandidates.count == 4 }, timeout: Support.timeout)
+    XCTAssertEqual(composer.slashCandidates.first?.name, "model")
+    XCTAssertEqual(composer.slashSelectedIndex, 0)
+    composer.updateDraftFromUser("/r")
+    XCTAssertEqual(
+      composer.slashCandidates.first?.name, "repo-trusted", "先頭一致候補が最上位に並ぶ")
+    XCTAssertEqual(composer.slashSelectedIndex, 0, "クエリ変化時は先頭 0 へリセットする")
+
     composer.updateDraftFromUser("/zzz-no-match")
     XCTAssertFalse(composer.isSlashPopupOpen)
 
