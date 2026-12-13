@@ -43,6 +43,10 @@ enum MarkGlyphKind: Equatable {
   case trash
   /// リポジトリ（綴じた本）。viewBox 16×16。
   case repository
+  /// 右向きのシェブロン（折りたたみ閉・パンくず区切り）。viewBox 12×12。
+  case chevronRight
+  /// 下向きのシェブロン（折りたたみ開）。viewBox 12×12。
+  case chevronDown
 
   fileprivate var box: CGSize {
     switch self {
@@ -51,7 +55,7 @@ enum MarkGlyphKind: Equatable {
     case .tray: CGSize(width: 12, height: 18)
     case .openOut: CGSize(width: 9, height: 9)
     case .arrowLeft: CGSize(width: 10, height: 8)
-    case .warning, .errorCircle, .plus: CGSize(width: 12, height: 12)
+    case .warning, .errorCircle, .plus, .chevronRight, .chevronDown: CGSize(width: 12, height: 12)
     case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository:
       CGSize(width: 16, height: 16)
     }
@@ -64,7 +68,7 @@ enum MarkGlyphKind: Equatable {
     case .warning, .errorCircle: 1.25
     case .openOut, .arrowLeft: 1.2
     case .plus, .branch, .terminal, .issue: 1.5
-    case .list, .remote, .pullRequest, .trash, .repository: 1.4
+    case .list, .remote, .pullRequest, .trash, .repository, .chevronRight, .chevronDown: 1.4
     }
   }
 
@@ -103,6 +107,10 @@ enum MarkGlyphKind: Equatable {
         [p(3.5, 2.5), p(12.5, 2.5), p(12.5, 13.5), p(3.5, 13.5), p(3.5, 2.5)],
         [p(3.5, 10.5), p(12.5, 10.5)],
       ]
+    case .chevronRight:
+      return [[p(4.5, 2.5), p(8, 6), p(4.5, 9.5)]]
+    case .chevronDown:
+      return [[p(2.5, 4.5), p(6, 8), p(9.5, 4.5)]]
     case .warning, .errorCircle, .branch, .issue, .pullRequest: return []
     }
   }

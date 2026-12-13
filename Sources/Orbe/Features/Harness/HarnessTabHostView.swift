@@ -10,6 +10,9 @@ final class HarnessTabHostView: NSView {
   var focusTarget: (() -> NSResponder?)?
   var isHostOverlayPresented: () -> Bool = { false }
   var onWindowCommand: (WindowCommand) -> Void = { _ in }
+  var onHarnessKeyEquivalent: ((NSEvent) -> Bool)?
+  var onHarnessKeyDown: ((NSEvent) -> Bool)?
+  weak var streamModel: HarnessStreamModel?
 
   override var acceptsFirstResponder: Bool { true }
 
@@ -64,6 +67,9 @@ final class HarnessTabHostView: NSView {
     {
       return super.performKeyEquivalent(with: event)
     }
+    if onHarnessKeyEquivalent?(event) == true {
+      return true
+    }
     guard let action = Keybindings.chromeAction(for: event) else {
       return super.performKeyEquivalent(with: event)
     }
@@ -76,6 +82,17 @@ final class HarnessTabHostView: NSView {
     case .passthrough:
       return super.performKeyEquivalent(with: event)
     }
+  }
+
+  /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` から呼ばれるハーネス局所ショートカット入口（`⌥↑↓`・`⌃O`）。
+  func handleLocalKeyDown(_ event: NSEvent) -> Bool {
+    guard ownsKeyRouting else { return false }
+    if let composing = IMEComposition.composingTextView(in: window),
+      composing.isDescendant(of: self)
+    {
+      return false
+    }
+    return onHarnessKeyDown?(event) ?? false
   }
 
   override func keyDown(with event: NSEvent) {}
