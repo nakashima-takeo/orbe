@@ -57,10 +57,17 @@ final class HarnessStreamModel {
     let activeGroupsByParent: [String: [HarnessGroupTracker.GroupSnapshot]]
     let inquiries: [HarnessInquiry]
     let waitsBySession: [String: [HarnessWait]]
+    var isLiveOverride: Bool?
+    var hasRunningTurn = false
+    var isModelSwitching = false
+    var queuedHumanInputs: [String] = []
   }
 
   let rootSessionId = "s1"
   let actions: HarnessStreamActions
+  let focusCoordinator = HarnessFocusCoordinator()
+  let inquiryDock = HarnessInquiryDockModel()
+  let composer = HarnessComposerModel()
 
   @ObservationIgnored private weak var body: HarnessTabBody?
   @ObservationIgnored var previewSource: PreviewSource?
@@ -68,6 +75,11 @@ final class HarnessStreamModel {
   var screenMode: HarnessStreamScreenMode = .statePanel(.dormant)
   var sessions: [HarnessStreamSessionSummary] = []
   var inquiries: [HarnessInquiry] = []
+  var isLive = false
+  var hasRunningTurn = false
+  var hasPermissionInquiry = false
+  var isModelSwitching = false
+  var queuedHumanInputs: [String] = []
   private(set) var inspectedSessionId: String?
   private(set) var expandAllLogs = false
   private(set) var inquiryFocusRequest: HarnessInquiryFocusRequest?
@@ -101,6 +113,8 @@ final class HarnessStreamModel {
   init(body: HarnessTabBody, actions: HarnessStreamActions = .none) {
     self.body = body
     self.actions = actions
+    inquiryDock.attach(stream: self)
+    composer.attach(stream: self)
     reloadAll()
     if let pendingSessionId = body.consumePendingFocusInquirySessionId() {
       handleFocusInquiry(sessionId: pendingSessionId)
@@ -111,6 +125,8 @@ final class HarnessStreamModel {
     self.body = nil
     self.previewSource = preview
     self.actions = actions
+    inquiryDock.attach(stream: self)
+    composer.attach(stream: self)
     reloadAll()
   }
 
@@ -156,15 +172,18 @@ final class HarnessStreamModel {
     }
   }
 
-  /// `⌘⌘` Attention ジャンプ受信。対象セッションへ切替し、`u9` 確認ドック用トークンを更新する。
+  /// `⌘⌘` Attention ジャンプ受信。対象セッションへ切替し、確認ドックの選択・優先焦点・トークンを同期更新する。
   func handleFocusInquiry(sessionId: String) {
     if sessionId == rootSessionId {
       inspectSession(nil)
     } else if sessions.contains(where: { $0.id == sessionId }) {
       inspectSession(sessionId)
     }
+    inquiryDock.selectInquiry(forSession: sessionId)
+    focusCoordinator.preferInquiryDock()
     serialCounter &+= 1
     inquiryFocusRequest = HarnessInquiryFocusRequest(sessionId: sessionId, serial: serialCounter)
+    handleDockFocusViewAttached()
   }
 
   func inspectSession(_ sessionId: String?) {
@@ -175,6 +194,7 @@ final class HarnessStreamModel {
     pendingMarkdownSlot = nil
     scrollTracker(for: activeDisplayedSessionId).lastJumpedTurnIndex = nil
     rebuildDisplayedSession()
+    actions.onStreamStateChanged()
   }
 
   func cycleSession(_ direction: HarnessTurnDirection) {
@@ -240,19 +260,6 @@ final class HarnessStreamModel {
     return true
   }
 
-  func handleLocalKeyDown(_ event: NSEvent) -> Bool {
-    guard let action = HarnessStreamKeyAction.localKeyDown(for: event) else { return false }
-    performKeyAction(action)
-    return true
-  }
-
-  /// 単体テスト・`u9` 入力欄統合向けの統一ショートカット実行口。
-  func handleLocalKeyEvent(_ event: NSEvent) -> Bool {
-    guard let action = HarnessStreamKeyAction.action(for: event) else { return false }
-    performKeyAction(action)
-    return true
-  }
-
   func updateItemVisibility(displayIndex: Int, isVisible: Bool, in sessionId: String) {
     let tracker = scrollTracker(for: sessionId)
     if isVisible {
@@ -304,7 +311,7 @@ final class HarnessStreamModel {
     )
   }
 
-  private func performKeyAction(_ action: HarnessStreamKeyAction) {
+  func performKeyAction(_ action: HarnessStreamKeyAction) {
     switch action {
     case .jumpPreviousTurn: jumpTurn(.previous)
     case .jumpNextTurn: jumpTurn(.next)

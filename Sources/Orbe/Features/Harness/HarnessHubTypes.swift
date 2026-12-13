@@ -76,6 +76,13 @@ enum HarnessSetModelResult: Equatable, Sendable {
   case rejected(String)
 }
 
+enum HarnessModelSwitchBlocker: Equatable, Sendable {
+  case closing
+  case switching
+  case notReady
+  case turnActive
+}
+
 struct HarnessHubOptions {
   let conversationId: String?
   let cwd: String

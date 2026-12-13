@@ -39,10 +39,49 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       harnessStage(DesignSceneFixtures.harnessUnavailableModel()),
       size: size, name: "harness_state_unavailable.png", dir: dir)
+
+    try writePNG(
+      harnessInteractiveStage(DesignSceneFixtures.harnessInquiryQuestionModel()),
+      size: size, name: "harness_inquiry_question.png", dir: dir)
+    try writePNG(
+      harnessInteractiveStage(DesignSceneFixtures.harnessInquiryPermissionModel()),
+      size: size, name: "harness_inquiry_permission.png", dir: dir)
+    try writePNG(
+      harnessInteractiveStage(DesignSceneFixtures.harnessComposerSlashModel()),
+      size: size, name: "harness_composer_slash.png", dir: dir)
+
+    let paletteSize = NSSize(width: 680, height: 520)
+    let modelPalette = DesignSceneFixtures.harnessModelPaletteModel(withError: true)
+    try writePNG(
+      harnessPaletteStage(modelPalette.render, canvas: paletteSize),
+      size: paletteSize, name: "harness_palette_model.png", dir: dir)
+
+    let sessionsPalette = DesignSceneFixtures.harnessSessionsPaletteModel(activeSessionId: "s6")
+    try writePNG(
+      harnessPaletteStage(sessionsPalette.render, canvas: paletteSize),
+      size: paletteSize, name: "harness_palette_sessions.png", dir: dir)
   }
 
   private func harnessStage(_ model: HarnessStreamModel) -> some View {
     HarnessTabScreenView(model: model)
+      .environment(\.chromeTranslucency, ChromeTranslucency())
+      .environment(\.localization, LocalizationStore(language: .ja))
+      .environment(\.chromeFontResolver, ChromeFontResolver())
+  }
+
+  private func harnessInteractiveStage(_ model: HarnessStreamModel) -> some View {
+    HarnessTabScreenView(
+      model: model,
+      dock: { HarnessInquiryDockView(model: model.inquiryDock, stream: model) },
+      footer: { HarnessComposerFooterView(model: model.composer, stream: model) }
+    )
+    .environment(\.chromeTranslucency, ChromeTranslucency())
+    .environment(\.localization, LocalizationStore(language: .ja))
+    .environment(\.chromeFontResolver, ChromeFontResolver())
+  }
+
+  private func harnessPaletteStage(_ palette: PaletteModel, canvas: NSSize) -> some View {
+    paletteOverlaySnapshot(palette, canvas: canvas)
       .environment(\.chromeTranslucency, ChromeTranslucency())
       .environment(\.localization, LocalizationStore(language: .ja))
       .environment(\.chromeFontResolver, ChromeFontResolver())

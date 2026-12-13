@@ -10,10 +10,12 @@ extension HarnessStreamModel {
       resetInspectedSessionIfMissing()
       pendingMarkdownSlot = nil
       rebuildDisplayedSession()
+      syncRuntimeSnapshot()
       return
     }
     guard let body = boundBody else {
       clearStreamContent()
+      syncRuntimeSnapshot()
       return
     }
     screenMode = deriveScreenMode(from: body)
@@ -26,6 +28,7 @@ extension HarnessStreamModel {
     } else {
       clearStreamContent()
     }
+    syncRuntimeSnapshot()
   }
 
   func handleHubEvent(_ event: HarnessHubEvent) {
@@ -43,9 +46,11 @@ extension HarnessStreamModel {
       resetInspectedSessionIfMissing()
       rebuildDisplayedMetaAndBreadcrumbs()
       rebuildCommittedForDisplayedSession()
+      syncRuntimeSnapshot()
     case .inquiriesChanged:
       inquiries = liveHub?.inquiries ?? []
       rebuildCommittedForDisplayedSession()
+      syncRuntimeSnapshot()
     case .unreadCompletionChanged, .titleChanged, .fatal:
       break
     }
@@ -322,19 +327,7 @@ extension HarnessStreamModel {
   }
 
   private func resolvedRepoName() -> String {
-    let path: String
-    if let preview = previewSource {
-      path = preview.cwd
-    } else if let body = boundBody {
-      switch body.binding {
-      case .live(let hub): path = hub.cwd
-      case .saved(let saved, _): path = saved.cwd
-      case .failed: path = body.lastFatalSnapshot?.cwd ?? body.cwd
-      case .dormant, .fresh, .unavailable: path = body.cwd
-      }
-    } else {
-      path = ""
-    }
+    let path = resolvedCwdPath()
     let name = URL(fileURLWithPath: path).lastPathComponent
     return name.isEmpty ? path : name
   }
