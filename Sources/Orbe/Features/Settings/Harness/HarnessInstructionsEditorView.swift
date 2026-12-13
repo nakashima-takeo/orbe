@@ -14,8 +14,8 @@ struct HarnessInstructionsEditorView: View {
         nonGitCard
       } else {
         headingRow
-        editorBox
         errorBanner
+        editorBox
         reflectionNote
       }
     }
