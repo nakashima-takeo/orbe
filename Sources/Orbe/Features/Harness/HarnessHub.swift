@@ -123,6 +123,10 @@ final class HarnessHub: HarnessSessionHost {
     sessionById[id]?.currentModelChoice
   }
 
+  func activeGroups(forParent parentId: String) -> [HarnessGroupTracker.GroupSnapshot] {
+    groupTracker.activeGroups(forParent: parentId)
+  }
+
   @discardableResult
   func addObserver(_ handler: @escaping (HarnessHubEvent) -> Void) -> UUID {
     let id = UUID()

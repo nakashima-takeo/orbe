@@ -31,6 +31,18 @@ final class HarnessGroupTracker {
     let isChildPending: Bool
   }
 
+  struct GroupSnapshot: Equatable, Sendable {
+    let parentId: String
+    let name: String
+    let isOpen: Bool
+    let members: [String]
+    let pendingMembers: Set<String>
+
+    var reportedMemberCount: Int {
+      members.count { !pendingMembers.contains($0) }
+    }
+  }
+
   private struct GroupKey: Hashable {
     let parentId: String
     let name: String
@@ -81,6 +93,19 @@ final class HarnessGroupTracker {
 
   func groupName(forChild childId: String) -> String? {
     childToGroup[childId]?.name
+  }
+
+  func activeGroups(forParent parentId: String) -> [GroupSnapshot] {
+    groupOrder.compactMap { key in
+      guard key.parentId == parentId, let group = groups[key] else { return nil }
+      return GroupSnapshot(
+        parentId: group.parentId,
+        name: group.name,
+        isOpen: group.open,
+        members: group.memberOrder,
+        pendingMembers: group.pending
+      )
+    }
   }
 
   func recordReport(childId: String, delivery: HarnessDelivery) -> ReportResolution {
