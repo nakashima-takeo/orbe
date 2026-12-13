@@ -175,13 +175,6 @@ extension HarnessHub {
       conn: conn, token: root.connectionToken, requested: value, choice: choice)
     root.isModelSwitching = true
     notify(.sessionsChanged)
-    defer {
-      if root.isModelSwitching {
-        root.isModelSwitching = false
-        if !closing { notify(.sessionsChanged) }
-        root.reconcile()
-      }
-    }
     do {
       let actual = try await conn.setModel(value)
       return finishModelSwitch(context: context, outcome: .success(actual))
@@ -229,8 +222,15 @@ extension HarnessHub {
       root.reconcile()
       return .switched(actual)
     case .failure(let error):
-      let result = rejectModel(
-        requested: context.requested, reason: HarnessSession.describeError(error))
+      if case HarnessACPError.processExited(let reason) = error, reason.cause != .requested {
+        onTopSessionExited(reason)
+        return .rejected("会話は終了しています。")
+      }
+      let reason = HarnessTextSanitizer.sanitizeErrorMessage(
+        HarnessSession.describeError(error),
+        fallback: "モデルの切り替えに失敗しました。"
+      )
+      let result = rejectModel(requested: context.requested, reason: reason)
       root.reconcile()
       return result
     }

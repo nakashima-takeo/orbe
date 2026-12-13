@@ -13,7 +13,7 @@ extension HarnessSessionState {
 }
 
 extension HarnessHub {
-  var isModelSwitching: Bool { rootSession.isModelSwitching }
+  var isModelSwitching: Bool { !closing && rootSession.isModelSwitching }
 
   var modelSwitchBlocker: HarnessModelSwitchBlocker? {
     if closing { return .closing }
