@@ -52,8 +52,9 @@ struct PaletteCardKeyCapture: ViewModifier {
         model.onLeft()
         return .handled
       }
-      .onKeyPress(.rightArrow) {
+      .onKeyPress(keys: [.rightArrow]) { press in
         guard handlesCardKeys else { return .ignored }
+        if KeyInput(press).isRepeat { return .handled }
         _ = model.onRight()
         return .handled
       }
