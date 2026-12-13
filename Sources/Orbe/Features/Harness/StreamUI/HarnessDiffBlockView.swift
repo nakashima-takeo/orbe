@@ -4,36 +4,40 @@ import SwiftUI
 struct HarnessDiffBlockView: View {
   let path: String
   let result: HarnessDiffResult
-  var minWidth: CGFloat?
 
   @Environment(\.localization) private var localization
   @State private var viewportWidth: CGFloat = 0
 
   var body: some View {
+    let displayPath = HarnessTextSanitizer.sanitizeTitle(path)
     VStack(alignment: .leading, spacing: Theme.Space.hair) {
-      if !path.isEmpty {
-        Text(verbatim: path)
+      if !displayPath.isEmpty {
+        Text(verbatim: displayPath)
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.textMuted)
+          .lineLimit(1)
+          .truncationMode(.middle)
           .textSelection(.enabled)
           .padding(.bottom, Theme.Space.hair)
       }
-      if result.rows.isEmpty {
+      if result.isInputTooLarge {
+        Text(localization.string(.harnessDiffInputTooLarge))
+          .font(Font.theme.harnessMeta)
+          .foregroundStyle(Color.theme.textMuted)
+      } else if result.rows.isEmpty {
         Text(localization.string(.harnessDiffEmpty))
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.textMuted)
       } else {
-        let baseMinWidth =
-          minWidth
-          ?? (Theme.Layout.harnessStreamMaxWidth - Theme.Layout.harnessStreamIndent * 3)
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal) {
           VStack(alignment: .leading, spacing: 0) {
             ForEach(result.rows.indices, id: \.self) { index in
               rowView(result.rows[index])
             }
           }
-          .frame(minWidth: max(baseMinWidth, viewportWidth), alignment: .leading)
+          .frame(minWidth: viewportWidth, alignment: .leading)
         }
+        .scrollIndicators(.never)
         .onGeometryChange(for: CGFloat.self) {
           $0.size.width
         } action: {

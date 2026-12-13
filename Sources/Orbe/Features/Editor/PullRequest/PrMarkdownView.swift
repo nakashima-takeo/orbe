@@ -7,7 +7,7 @@ import SwiftUI
 /// 本文は選んでコピーでき、リンクは押すとブラウザで開く。
 struct PrMarkdownView: View {
   /// 描画層の見た目定義。
-  struct Style {
+  struct Style: Equatable {
     let bodyFont: NSFont
     let bodyLineHeight: CGFloat
     let blockGap: CGFloat
@@ -22,20 +22,18 @@ struct PrMarkdownView: View {
     private static let quoteAlpha = 0.12
     private static let codeGroundAlpha = 0.35
 
-    static var prComment: Style {
-      Style(
-        bodyFont: Theme.Typography.editorPrThreadBody,
-        bodyLineHeight: Theme.Typography.editorPrThreadBodyLineHeight,
-        blockGap: Theme.Layout.editorPrBodyBlockGap,
-        codePadding: Theme.Layout.editorPrBodyCodePad,
-        codeCornerRadius: Theme.Layout.editorPrBodyCodeRadius,
-        codeBackground: Color(nsColor: EditorStyle.sunk(codeGroundAlpha)),
-        inlineCodeBackground: Color(nsColor: Theme.Color.editorPrInlineCode),
-        markerColor: Color.theme.editorMuted,
-        quoteBarColor: Color(nsColor: EditorStyle.hairline(quoteAlpha)),
-        quoteBarWidth: Theme.Layout.editorPrBodyQuoteBar
-      )
-    }
+    static let prComment = Style(
+      bodyFont: Theme.Typography.editorPrThreadBody,
+      bodyLineHeight: Theme.Typography.editorPrThreadBodyLineHeight,
+      blockGap: Theme.Layout.editorPrBodyBlockGap,
+      codePadding: Theme.Layout.editorPrBodyCodePad,
+      codeCornerRadius: Theme.Layout.editorPrBodyCodeRadius,
+      codeBackground: Color(nsColor: EditorStyle.sunk(codeGroundAlpha)),
+      inlineCodeBackground: Color(nsColor: Theme.Color.editorPrInlineCode),
+      markerColor: Color.theme.editorMuted,
+      quoteBarColor: Color(nsColor: EditorStyle.hairline(quoteAlpha)),
+      quoteBarWidth: Theme.Layout.editorPrBodyQuoteBar
+    )
   }
 
   let blocks: [PrCommentBlock]
@@ -118,7 +116,7 @@ private struct PrMarkdownBlockView: View {
       var run = AttributedString(String(units[start..<end]) ?? "")
       run.font = Font(style.font)
       run.foregroundColor = Color(nsColor: style.color)
-      if style.leadingPadding > 0 {
+      if block.inlineCodes.contains(index) {
         run.backgroundColor = viewStyle.inlineCodeBackground
       }
       if block.strikes.contains(index) { run.strikethroughStyle = .single }

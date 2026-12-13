@@ -42,6 +42,8 @@ struct PrCommentBlock: Sendable, Equatable {
   var links: [Int: URL]
   /// 取り消し線を引く見え方の番号。
   var strikes: Set<Int>
+  /// インラインコードの見え方の番号。
+  var inlineCodes: Set<Int> = []
 }
 
 /// コメントの本文（GitHub の Markdown）を段の列に変換する（純関数。どのスレッドからも呼べる）。描くのは段落・インライン
@@ -78,6 +80,7 @@ enum PrCommentMarkdown {
     let quoteBarWidth: CGFloat
     let quoteGap: CGFloat
     let parseSuggestions: Bool
+    let parseFootnotes: Bool
 
     init(
       bodyFont: NSFont,
@@ -88,12 +91,13 @@ enum PrCommentMarkdown {
       linkColor: NSColor,
       codeTextColor: NSColor,
       inlineCodeTextColor: NSColor,
-      inlineCodePadding: CGFloat,
+      inlineCodePadding: CGFloat = 0,
       listIndent: CGFloat,
       listMarkerGap: CGFloat,
       quoteBarWidth: CGFloat,
       quoteGap: CGFloat,
-      parseSuggestions: Bool
+      parseSuggestions: Bool,
+      parseFootnotes: Bool = true
     ) {
       self.bodyTypeface = PrMarkdownTypeface(font: bodyFont as CTFont)
       self.strongTypeface = PrMarkdownTypeface(font: strongFont as CTFont)
@@ -109,6 +113,7 @@ enum PrCommentMarkdown {
       self.quoteBarWidth = quoteBarWidth
       self.quoteGap = quoteGap
       self.parseSuggestions = parseSuggestions
+      self.parseFootnotes = parseFootnotes
     }
 
     static let prComment = Style(
@@ -125,7 +130,8 @@ enum PrCommentMarkdown {
       listMarkerGap: Theme.Layout.editorPrBodyListMarkerGap,
       quoteBarWidth: Theme.Layout.editorPrBodyQuoteBar,
       quoteGap: Theme.Layout.editorPrBodyQuoteGap,
-      parseSuggestions: true
+      parseSuggestions: true,
+      parseFootnotes: true
     )
   }
 
@@ -138,7 +144,8 @@ enum PrCommentMarkdown {
       .replacingOccurrences(of: "\r", with: "\n")
     cmark_gfm_core_extensions_ensure_registered()
     // 脚注を脚注として読む（読まないと、脚注の定義の行を参照の定義として取り込み、字が出ない）。描くのは書かれた字のまま。
-    guard let parser = cmark_parser_new(CMARK_OPT_DEFAULT | CMARK_OPT_FOOTNOTES) else { return [] }
+    let options = CMARK_OPT_DEFAULT | (style.parseFootnotes ? CMARK_OPT_FOOTNOTES : 0)
+    guard let parser = cmark_parser_new(options) else { return [] }
     defer { cmark_parser_free(parser) }
     for name in ["table", "strikethrough"] {
       if let syntax = cmark_find_syntax_extension(name) {

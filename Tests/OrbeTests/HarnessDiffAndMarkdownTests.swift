@@ -6,16 +6,16 @@ import XCTest
 @testable import Orbe
 
 /// 共有 `PrCommentMarkdown` / `PrMarkdownView` の 2 層スタイル（`.prComment` 非退行と `.harnessStream` の
-/// `parseSuggestions: false`・正の `inlineCodePadding` 契約）および `HarnessDiffBuilder` の全境界を守る。
+/// `parseSuggestions: false`・`parseFootnotes: false`・`inlineCodes` 記録）および `HarnessDiffBuilder` の全境界を守る。
 ///
 /// 壊れると何が起きるか。ハーネスの Assistant 本文中の `suggestion` コードブロックが PR 提案 UI へ化ける、
 /// インラインコードの背景判定が外れて無地になる。ツール展開の行差分で新規ファイルや無変更・ハンク境界・
 /// 末尾改行番兵が崩れ、巨大 diff や編集上限超過時にアプリがフリーズまたは省略件数を誤表示する。
 @MainActor
 final class HarnessDiffAndMarkdownTests: OrbeTestCase {
-  /// `.harnessStream` は `suggestion` を通常コードブロックとして扱い、正の `inlineCodePadding` と
+  /// `.harnessStream` は `suggestion` を通常コードブロックとして扱い、`inlineCodes` 記録と
   /// ハーネス専用スタイルを適用しつつ、既定 `.prComment` の挙動を壊さない。
-  func testHarnessStreamMarkdownDisablesSuggestionsAndPreservesInlineCodePaddingContract() throws {
+  func testHarnessStreamMarkdownDisablesSuggestionsAndRecordsInlineCodes() throws {
     let source = """
       **確認** と `code` と
       - 項目
@@ -45,14 +45,15 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
     let firstParagraph = try XCTUnwrap(harnessBlocks.first)
     XCTAssertEqual(
       firstParagraph.text.styles.first?.font, Theme.Typography.harnessAssistantBodyStrong as CTFont)
-    let inlineCodeStyle = try XCTUnwrap(
-      firstParagraph.text.styles.first {
+    let inlineCodeIndex = try XCTUnwrap(
+      firstParagraph.text.styles.firstIndex {
         $0.font == (Theme.Typography.harnessAssistantCode as CTFont)
       }
     )
-    XCTAssertGreaterThan(
-      inlineCodeStyle.leadingPadding, 0,
-      "PrMarkdownView のインラインコード背景判定契約として leadingPadding > 0 を保つ")
+    XCTAssertTrue(
+      firstParagraph.inlineCodes.contains(inlineCodeIndex),
+      "PrMarkdownView のインラインコード背景判定用に inlineCodes へスタイル番号を記録する")
+    XCTAssertEqual(firstParagraph.text.styles[inlineCodeIndex].leadingPadding, 0)
 
     // 描画層 2 プリセットが NSHostingView 上で有限サイズへレイアウトできる。
     let harnessHost = NSHostingView(

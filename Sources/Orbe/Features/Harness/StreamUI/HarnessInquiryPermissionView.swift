@@ -53,8 +53,7 @@ struct HarnessInquiryPermissionView: View {
     case .diff(let path, let oldText, let newText):
       HarnessDiffBlockView(
         path: path,
-        result: model.cachedDiff(oldText: oldText, newText: newText),
-        minWidth: 0
+        result: model.cachedDiff(oldText: oldText, newText: newText)
       )
     case .text(let text):
       codeBlock(text)

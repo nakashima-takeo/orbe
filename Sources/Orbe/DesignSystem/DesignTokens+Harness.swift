@@ -112,7 +112,7 @@ extension Theme.Layout {
   static let harnessDiffLineNumberWidth: CGFloat = 32
   static let harnessDiffSignWidth: CGFloat = 14
   static let harnessDiffRowHeight: CGFloat = 18
-  /// 共有 Markdown（`.harnessStream`）の寸法。`inlineCodePad` は背景判定契約により常に正値。
+  /// 共有 Markdown（`.harnessStream`）の寸法。
   static let harnessMarkdownBlockGap: CGFloat = 7
   static let harnessMarkdownListIndent: CGFloat = 18
   static let harnessMarkdownListMarkerGap: CGFloat = 6
@@ -120,7 +120,6 @@ extension Theme.Layout {
   static let harnessMarkdownQuoteGap: CGFloat = 8
   static let harnessMarkdownCodePad: CGFloat = 10
   static let harnessMarkdownCodeRadius: CGFloat = 6
-  static let harnessMarkdownInlineCodePad: CGFloat = 4
   /// パンくず・バナー・状態パネル・ボタン。
   static let harnessBreadcrumbPadTop: CGFloat = 10
   static let harnessBreadcrumbPadBottom: CGFloat = 8

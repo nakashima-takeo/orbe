@@ -147,7 +147,9 @@ extension PrCommentMarkdown {
       case CMARK_NODE_CODE:
         let code = PrCommentMarkdown.literal(node)
         guard !code.isEmpty, block != nil else { return false }
-        mark(at: block!.text.styles.count)
+        let styleIndex = block!.text.styles.count
+        mark(at: styleIndex)
+        block!.inlineCodes.insert(styleIndex)
         block!.text.append(
           code,
           ZoneTextStyle(

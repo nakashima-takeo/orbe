@@ -45,7 +45,7 @@ struct HarnessInquiryQuestionView: View {
   }
 
   private func questionTabsRow(currentIndex: Int) -> some View {
-    ScrollView(.horizontal, showsIndicators: false) {
+    ScrollView(.horizontal) {
       HStack(spacing: Theme.Space.tick) {
         ForEach(questions.indices, id: \.self) { idx in
           let header = questions[idx].header.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -76,6 +76,7 @@ struct HarnessInquiryQuestionView: View {
         }
       }
     }
+    .scrollIndicators(.never)
     .padding(.leading, Theme.Layout.harnessInquiryIndent)
   }
 
