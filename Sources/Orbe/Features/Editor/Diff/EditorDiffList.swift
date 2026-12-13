@@ -384,4 +384,9 @@ extension EditorDiffList: SurfaceStackDelegate {
   func stackDidDoubleClickDivider(_ stack: any SurfaceStack) {
     onDividerReset?()
   }
+
+  /// なめらかな送りが着地または中断で終わった——送り中に抑えていたキーの行き先の自動選定を、止まった位置で決め直す。
+  func stackDidEndGlide(_ stack: any SurfaceStack) {
+    perform { update() }
+  }
 }

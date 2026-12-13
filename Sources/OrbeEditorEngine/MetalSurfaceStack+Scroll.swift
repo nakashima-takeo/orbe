@@ -45,7 +45,23 @@ extension MetalSurfaceStack {
   /// 目的地 `target` へなめらかに送る頼みを置く（出す 1 か所が出す）。
   func placeGlide(_ target: PendingGlide) {
     pendingPosition = .glide(target)
+    activeGlide = true
     place.flushLater()
+  }
+
+  /// なめらかな送りが予約済み、または進行中か。
+  var isGliding: Bool { isGliding(at: CACurrentMediaTime()) }
+
+  /// 時刻 `t` に、なめらかな送りが予約済み、または進行中か。
+  func isGliding(at t: Double) -> Bool {
+    hasPendingGlide || place.scroll.isGliding(at: t)
+  }
+
+  /// なめらかな送りが着地・中断・取り消しで終わったなら、載せる側へ 1 回だけ知らせる。
+  func notifyGlideEndedIfNeeded(at t: Double = CACurrentMediaTime()) {
+    guard activeGlide, !isGliding(at: t) else { return }
+    activeGlide = false
+    delegate?.stackDidEndGlide(self)
   }
 
   /// 出す前の、並びに置いた位置の実効値。なめらかな送りの目的地なら、最新の区画の上端と `offset` から常に計算する。
@@ -95,14 +111,17 @@ extension MetalSurfaceStack {
 
   /// 進行中および出す前のなめらかな送りを今の位置で止める。
   func stopGlide() {
+    let now = CACurrentMediaTime()
     let hadPending = hasPendingGlide
     if hadPending { pendingPosition = nil }
     glideTarget = nil
-    let stopped = place.scroll.stopGlide(at: CACurrentMediaTime())
-    guard stopped || hadPending else { return }
-    if stopped { place.wake() }
-    for surface in mounted { surface.refreshViewport() }
-    refreshSections()
+    let stopped = place.scroll.stopGlide(at: now)
+    if stopped || hadPending {
+      if stopped { place.wake() }
+      for surface in mounted { surface.refreshViewport() }
+      refreshSections()
+    }
+    notifyGlideEndedIfNeeded(at: now)
   }
 
   /// 載っている面 `surface` から見た今の位置と範囲——縦の位置は並びの位置から区画の上端を引いたもの（面の範囲に収めない。

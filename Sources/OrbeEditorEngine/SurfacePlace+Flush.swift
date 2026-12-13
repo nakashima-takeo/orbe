@@ -77,12 +77,13 @@ extension SurfacePlace {
     FlushScheduler.shared.cancel(self)
     let now = CACurrentMediaTime()
     let hasSurfaceChanges = stack.mounted.contains { !$0.pending.isEmpty }
-    let wasGliding = stack.glideTarget != nil
+    let wasGliding = stack.glideTarget != nil || stack.activeGlide
     guard hasSurfaceChanges || stack.isDirty || stack.pendingPosition != nil else {
       if wasGliding {
         stack.pruneGlideTarget(at: now)
         for surface in stack.mounted { surface.refreshViewport() }
         stack.refreshSections()
+        stack.notifyGlideEndedIfNeeded(at: now)
       }
       return
     }
@@ -130,6 +131,7 @@ extension SurfacePlace {
       for surface in stack.mounted { surface.refreshViewport() }
     }
     stack.refreshSections()
+    stack.notifyGlideEndedIfNeeded()
   }
 
   /// 描画スレッドを起こす。

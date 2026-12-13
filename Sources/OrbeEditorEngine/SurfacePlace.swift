@@ -225,6 +225,7 @@ final class SurfacePlace {
       wake()
       for surface in surfaces { surface.refreshViewport() }
       stack.refreshSections()
+      stack.notifyGlideEndedIfNeeded()
     }
   }
 
@@ -234,11 +235,14 @@ final class SurfacePlace {
   }
 
   /// 描画スレッドだけが変える位置と範囲（端への戻り・目的地への送り・組んだ行で伸びた横の範囲・入力欄の横の送り）が
-  /// 変わった。着地済みの目的地を捨て、見えている範囲・区画を更新し、入力欄で変換していれば候補窓を追従させる。
+  /// 変わった。着地済みの目的地を捨て、見えている範囲・区画を更新し、送りが終わっていれば知らせ、入力欄で変換していれば
+  /// 候補窓を追従させる。
   func scrollDidAdvance() {
-    stack.pruneGlideTarget(at: CACurrentMediaTime())
+    let now = CACurrentMediaTime()
+    stack.pruneGlideTarget(at: now)
     for surface in surfaces { surface.refreshViewport() }
     stack.refreshSections()
+    stack.notifyGlideEndedIfNeeded(at: now)
     for surface in surfaces {
       if let site = surface.primarySite, !site.isBody, site.editor.isComposing {
         site.inputMethodCoordinatesDidChange()

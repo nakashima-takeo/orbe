@@ -64,6 +64,8 @@ final class MetalSurfaceStack: SurfaceStack {
   var pendingPosition: PendingPosition?
   /// なめらかに送っている目的地（→ `retargetGlide`）。
   var glideTarget: GlideTarget?
+  /// なめらかな送りの開始後、終了をまだ載せる側へ知らせていない。
+  var activeGlide = false
   /// キーと IME の行き先の面。
   weak var key: MetalTextSurface?
   /// 区画の id ごとの、中身を持っていたときの最後の高さ（空きの高さ）。
@@ -143,6 +145,9 @@ final class MetalSurfaceStack: SurfaceStack {
 
   func close() {
     guard !isClosed else { return }
+    pendingPosition = nil
+    glideTarget = nil
+    activeGlide = false
     setSections([], layout: layout)
     isClosed = true
   }

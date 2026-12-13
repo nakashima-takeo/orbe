@@ -57,6 +57,9 @@ public protocol SurfaceStack: AnyObject {
   /// 区画 `id` の頭を、送り方 `motion` で上端に置く（列に無い id なら何もしない）。
   func scroll(toSection id: AnyHashable, motion: ScrollMotion)
 
+  /// なめらかな送りが予約済み、または進行中か。
+  var isGliding: Bool { get }
+
   /// 横の位置（pt。左端が 0）。並び全体で 1 つで、まだ確定していない置いた位置を当てた値。
   var horizontalPosition: CGFloat { get }
 
@@ -206,4 +209,10 @@ public protocol SurfaceStackDelegate: AnyObject {
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat)
   /// 境がダブルクリックされた。
   func stackDidDoubleClickDivider(_ stack: any SurfaceStack)
+  /// なめらかな送りが着地または中断で終わった。
+  func stackDidEndGlide(_ stack: any SurfaceStack)
+}
+
+extension SurfaceStackDelegate {
+  public func stackDidEndGlide(_ stack: any SurfaceStack) {}
 }

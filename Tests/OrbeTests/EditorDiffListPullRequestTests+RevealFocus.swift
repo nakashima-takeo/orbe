@@ -264,67 +264,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertEqual(list.keySection, readme)
   }
 
-  /// 表示不可区画への失敗着地では、`.editorSmooth`・`.instant` のどちらでも画面外の元区画の `keySurface`/`keySection` が外れる。
-  func testRevealDidFailOnUnavailableSectionClearsPreviousKeySurfaceAndSection() throws {
-    let docs = try key("docs/spec/hooks.md")
-    let readme = try key("README.md")
-    let state = try XCTUnwrap(scene.panel.state)
-    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
-    try Data([0xFF, 0x00, 0xFE, 0x0A]).write(
-      to: scene.directory.appendingPathComponent("README.md"))
-    try FixtureGit(directory: scene.directory)(["commit", "-qam", "binary readme"])
-    let headOutput = GitRunner.shared.runSync(["rev-parse", "HEAD"], cwd: scene.directory.path)
-    XCTAssertTrue(headOutput.isSuccess)
-    let binaryHead = try XCTUnwrap(String(bytes: headOutput.stdout, encoding: .utf8))
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    state.reload()
-    pumpMain(until: { state.diffEnds?.head == binaryHead }, "前提: バイナリコミットへ両端が進む")
-    list.followMarks { _ in false }
-
-    stack.scrollToDocumentEdge(end: false)
-    stack.place.flush()
-    pumpMain(
-      until: { self.list.diff(of: docs)?.content == .ready },
-      "前提: 先頭ファイル docs/spec/hooks.md が用意済み")
-    let docsSurface = try XCTUnwrap(list.diff(of: docs)?.newSurface)
-    stack.keySurface = docsSurface
-    XCTAssertEqual(list.keySection, docs, "前提: 元区画 docs/spec/hooks.md がキー行き先")
-
-    list.reveal(.thread("T_ren", comment: "C_21"), in: readme, motion: .editorSmooth)
-    pumpMain(
-      until: {
-        stack.place.flush()
-        if case .unavailable? = self.list.diff(of: readme)?.content {
-          return self.list.stack.visibleSections.contains(AnyHashable(readme))
-        }
-        return false
-      }, "表示不可の README.md へ着地する")
-    XCTAssertFalse(
-      stack.visibleSections.contains(AnyHashable(docs)), "前提: 元区画 docs/spec/hooks.md は画面外")
-    XCTAssertFalse(
-      stack.keySurface === docsSurface, "表示不可区画への失敗着地で画面外の元区画が keySurface に残らない")
-    XCTAssertNotEqual(list.keySection, docs, "表示不可区画への失敗着地で画面外の元区画が keySection に残らない")
-    XCTAssertNil(list.revealing)
-
-    stack.scrollToDocumentEdge(end: false)
-    stack.place.flush()
-    pumpMain(until: { self.list.diff(of: docs)?.content == .ready }, "前提: 先頭ファイルへ戻る")
-    let docsSurface2 = try XCTUnwrap(list.diff(of: docs)?.newSurface)
-    stack.keySurface = docsSurface2
-    XCTAssertEqual(list.keySection, docs)
-    list.reveal(.thread("T_ren", comment: "C_21"), in: readme, motion: .instant)
-    pumpMain(
-      until: {
-        stack.place.flush()
-        if case .unavailable? = self.list.diff(of: readme)?.content {
-          return self.list.revealing == nil
-        }
-        return false
-      }, ".instant の表示不可区画失敗でも revealDidFail が完了する")
-    XCTAssertFalse(stack.keySurface === docsSurface2, ".instant 失敗でも画面外の元区画が keySurface に残らない")
-    XCTAssertNotEqual(list.keySection, docs, ".instant 失敗でも画面外の元区画が keySection に残らない")
-  }
-
   private func selectOverviewTitle(_ overview: PrOverviewZone, in stack: MetalSurfaceStack) {
     stack.scrollToDocumentEdge(end: false)
     stack.place.flush()

@@ -117,7 +117,8 @@ extension EditorDiffList {
     }
   }
 
-  /// キーの行き先を決め直す。行き先の順は次のとおり。
+  /// キーの行き先を決め直す。行き先の順は次のとおり（なめらかな送りの予約中・進行中は 2・3 の自動選定を行わず、着地または
+  /// 中断時に決め直す）。
   /// 1. キーの行き先の区画の差分で、主（キーを受ける）入力欄がある面——主の入力欄の部品が前に寄せたときと替わったか、行き先が
   ///    並びから外れたときだけ（見せ方を替えれば、替わったものとして扱う）。最後に押した側が、置き直すたびに欄の側へ戻されない。
   /// 2. 行き先が並びから外れていれば、最後に行き先だった区画の同じ側の面（並列でなくなれば新しい側）。
@@ -132,6 +133,7 @@ extension EditorDiffList {
       return
     }
     guard current == nil else { return }
+    guard !stack.isGliding else { return }
     if let diff = keyDiff {
       let left = keyIsLeft && presented == .side ? diff.oldSurface : nil
       if let surface = left ?? diff.newSurface, isMounted(surface) {
