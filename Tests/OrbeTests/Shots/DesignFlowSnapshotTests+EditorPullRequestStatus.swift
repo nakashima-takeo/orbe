@@ -94,7 +94,7 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
-  /// 概要の一覧でスレッド `thread` が強調され、本文の組版となめらか送り（glide）まで完了するのを待ち、最終フレームを反映する。
+  /// 概要の一覧でスレッド `thread` が強調され、本文の組版となめらか送り（glide）および着地後の見えている区画の用意まで完了するのを待ち、最終フレームを反映する。
   static func waitForThreadRevealSettled(
     in scene: PrFixtures.Scene, path: String, thread: String
   ) {
@@ -108,9 +108,15 @@ extension DesignFlowSnapshotTests {
           let zone = comments.zone(thread: thread)
         else { return false }
         return zone.isHighlighted && comments.revealRequest == nil && !zone.isTypesetting
-          && !stack.hasPendingGlide && !stack.place.scroll.isGliding(at: CACurrentMediaTime())
-          && scene.isDiffReady
+          && stack.pendingPosition == nil
+          && !stack.place.scroll.isGliding(at: CACurrentMediaTime())
       }, "スレッドの組版となめらか送りが完了して強調される")
+    (scene.pane.diffList?.stack as? MetalSurfaceStack)?.place.flush()
+    pumpMain(
+      until: {
+        guard let list = scene.pane.diffList else { return false }
+        return !list.preparingScheduled && scene.isDiffReady
+      }, "着地位置の見えている区画の用意が揃う")
     (scene.pane.diffList?.stack as? MetalSurfaceStack)?.place.flush()
   }
 
