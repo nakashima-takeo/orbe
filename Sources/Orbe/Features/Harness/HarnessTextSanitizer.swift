@@ -48,7 +48,15 @@ enum HarnessTextSanitizer {
     case keep(UnicodeScalar)
   }
 
+  struct BoundedOutputResult: Equatable, Sendable {
+    let text: String
+    let bytes: Int
+    let lines: Int
+    let truncated: Bool
+  }
+
   private static func classifyTitleScalar(_ scalar: UnicodeScalar) -> TitleScalarAction {
+    if (0xE0000...0xE007F).contains(scalar.value) { return .ignore }
     let props = scalar.properties
     if props.isBidiControl { return .ignore }
     if isInlineBreak(scalar, category: props.generalCategory) { return .space }
@@ -90,44 +98,108 @@ enum HarnessTextSanitizer {
   }
 
   static func sanitizeOutput(_ raw: String) -> String {
-    guard !raw.isEmpty else { return "" }
-    let input = Array(raw.unicodeScalars)
-    var output = String.UnicodeScalarView()
-    output.reserveCapacity(input.count)
-    var index = 0
+    sanitizeOutputResult(raw, maxBytes: Int.max, maxLines: Int.max).text
+  }
 
-    while index < input.count {
-      let scalar = input[index]
+  /// ANSI/CR/Bidi/Tag/不要制御文字を無害化し、バイト数・行数上限に達した時点で早期打ち切りする。
+  static func sanitizeOutputResult(
+    _ raw: String,
+    maxBytes: Int,
+    maxLines: Int
+  ) -> BoundedOutputResult {
+    guard !raw.isEmpty else {
+      return BoundedOutputResult(text: "", bytes: 0, lines: 0, truncated: false)
+    }
+    guard maxBytes > 0, maxLines > 0 else {
+      return BoundedOutputResult(text: "", bytes: 0, lines: 0, truncated: true)
+    }
+    let maxScanned =
+      maxBytes.multipliedReportingOverflow(by: 8).overflow ? Int.max : maxBytes * 8
+    var state = BoundedOutputState(
+      maxBytes: maxBytes,
+      maxLines: maxLines,
+      capacity: min(raw.utf8.count, maxBytes)
+    )
+    let scalars = raw.unicodeScalars
+    var index = scalars.startIndex
+    var scanned = 0
+
+    while index < scalars.endIndex {
+      if scanned >= maxScanned { return state.finish(truncated: true) }
+      let scalar = scalars[index]
+      scanned += 1
       if scalar.value == 0x1B {
-        index = skipEscapeSequence(in: input, from: index)
+        index = skipEscapeSequence(
+          in: scalars, from: index, scanned: &scanned, maxScanned: maxScanned)
         continue
       }
       if scalar == "\r" {
-        if index + 1 < input.count, input[index + 1] == "\n" {
-          output.append("\n")
-          index += 2
+        let next = scalars.index(after: index)
+        if next < scalars.endIndex, scalars[next] == "\n" {
+          index = scalars.index(after: next)
+          if !state.append("\n") { return state.finish(truncated: true) }
         } else {
-          index += 1
+          index = next
         }
         continue
       }
-      let props = scalar.properties
-      if props.isBidiControl {
-        index += 1
-        continue
-      }
-      switch props.generalCategory {
-      case .control:
-        if scalar == "\n" || scalar == "\t" { output.append(scalar) }
-      case .lineSeparator, .paragraphSeparator:
-        output.append("\n")
-      default:
-        output.append(scalar)
-      }
-      index += 1
+      index = scalars.index(after: index)
+      guard let kept = filteredOutputScalar(scalar) else { continue }
+      if !state.append(kept) { return state.finish(truncated: true) }
+    }
+    return state.finish(truncated: false)
+  }
+
+  private struct BoundedOutputState {
+    let maxBytes: Int
+    let maxLines: Int
+    var output = String.UnicodeScalarView()
+    var usedBytes = 0
+    var lines = 0
+    var atLineStart = true
+
+    init(maxBytes: Int, maxLines: Int, capacity: Int) {
+      self.maxBytes = maxBytes
+      self.maxLines = maxLines
+      self.output.reserveCapacity(capacity)
     }
 
-    return String(output)
+    mutating func append(_ scalar: UnicodeScalar) -> Bool {
+      let byteCount = scalar.utf8.count
+      guard usedBytes + byteCount <= maxBytes else { return false }
+      if atLineStart {
+        guard lines < maxLines else { return false }
+        lines += 1
+        atLineStart = false
+      }
+      output.append(scalar)
+      usedBytes += byteCount
+      if scalar == "\n" { atLineStart = true }
+      return true
+    }
+
+    mutating func finish(truncated: Bool) -> BoundedOutputResult {
+      if truncated, output.last == "\n" {
+        output.removeLast()
+        usedBytes = max(0, usedBytes - 1)
+      }
+      return BoundedOutputResult(
+        text: String(output), bytes: usedBytes, lines: lines, truncated: truncated)
+    }
+  }
+
+  private static func filteredOutputScalar(_ scalar: UnicodeScalar) -> UnicodeScalar? {
+    if (0xE0000...0xE007F).contains(scalar.value) { return nil }
+    let props = scalar.properties
+    if props.isBidiControl { return nil }
+    switch props.generalCategory {
+    case .control:
+      return (scalar == "\n" || scalar == "\t") ? scalar : nil
+    case .lineSeparator, .paragraphSeparator:
+      return "\n"
+    default:
+      return scalar
+    }
   }
 
   private static func isInlineBreak(
@@ -138,57 +210,90 @@ enum HarnessTextSanitizer {
     return category == .lineSeparator || category == .paragraphSeparator
   }
 
-  private static func skipEscapeSequence(in input: [UnicodeScalar], from start: Int) -> Int {
-    let next = start + 1
-    guard next < input.count else { return next }
-    let lead = input[next].value
+  private static func skipEscapeSequence(
+    in scalars: String.UnicodeScalarView,
+    from start: String.UnicodeScalarView.Index,
+    scanned: inout Int,
+    maxScanned: Int
+  ) -> String.UnicodeScalarView.Index {
+    let next = scalars.index(after: start)
+    guard next < scalars.endIndex else { return next }
+    scanned += 1
+    let lead = scalars[next].value
     switch lead {
     case 0x5B:  // CSI: ESC [
-      return skipCSI(in: input, from: next + 1)
+      return skipCSI(
+        in: scalars, from: scalars.index(after: next), scanned: &scanned, maxScanned: maxScanned)
     case 0x5D:  // OSC: ESC ]
-      return skipStringTerminated(in: input, from: next + 1, allowBEL: true)
+      return skipStringTerminated(
+        in: scalars, from: scalars.index(after: next), allowBEL: true,
+        scanned: &scanned, maxScanned: maxScanned)
     case 0x50, 0x58, 0x5E, 0x5F:  // DCS, SOS, PM, APC
-      return skipStringTerminated(in: input, from: next + 1, allowBEL: false)
+      return skipStringTerminated(
+        in: scalars, from: scalars.index(after: next), allowBEL: false,
+        scanned: &scanned, maxScanned: maxScanned)
     case 0x20...0x2F:
-      var cursor = next + 1
-      while cursor < input.count, (0x20...0x2F).contains(input[cursor].value) {
-        cursor += 1
+      var cursor = scalars.index(after: next)
+      while cursor < scalars.endIndex, scanned < maxScanned,
+        (0x20...0x2F).contains(scalars[cursor].value)
+      {
+        cursor = scalars.index(after: cursor)
+        scanned += 1
       }
-      return cursor < input.count ? cursor + 1 : cursor
+      return cursor < scalars.endIndex ? scalars.index(after: cursor) : cursor
     case 0x30...0x7E:
-      return next + 1
+      return scalars.index(after: next)
     default:
       return next
     }
   }
 
-  private static func skipCSI(in input: [UnicodeScalar], from start: Int) -> Int {
+  private static func skipCSI(
+    in scalars: String.UnicodeScalarView,
+    from start: String.UnicodeScalarView.Index,
+    scanned: inout Int,
+    maxScanned: Int
+  ) -> String.UnicodeScalarView.Index {
     var cursor = start
-    while cursor < input.count, (0x30...0x3F).contains(input[cursor].value) {
-      cursor += 1
+    while cursor < scalars.endIndex, scanned < maxScanned,
+      (0x30...0x3F).contains(scalars[cursor].value)
+    {
+      cursor = scalars.index(after: cursor)
+      scanned += 1
     }
-    while cursor < input.count, (0x20...0x2F).contains(input[cursor].value) {
-      cursor += 1
+    while cursor < scalars.endIndex, scanned < maxScanned,
+      (0x20...0x2F).contains(scalars[cursor].value)
+    {
+      cursor = scalars.index(after: cursor)
+      scanned += 1
     }
-    if cursor < input.count, (0x40...0x7E).contains(input[cursor].value) {
-      return cursor + 1
+    if cursor < scalars.endIndex, (0x40...0x7E).contains(scalars[cursor].value) {
+      scanned += 1
+      return scalars.index(after: cursor)
     }
     return cursor
   }
 
   private static func skipStringTerminated(
-    in input: [UnicodeScalar],
-    from start: Int,
-    allowBEL: Bool
-  ) -> Int {
+    in scalars: String.UnicodeScalarView,
+    from start: String.UnicodeScalarView.Index,
+    allowBEL: Bool,
+    scanned: inout Int,
+    maxScanned: Int
+  ) -> String.UnicodeScalarView.Index {
     var cursor = start
-    while cursor < input.count {
-      let value = input[cursor].value
-      if allowBEL, value == 0x07 { return cursor + 1 }
-      if value == 0x1B, cursor + 1 < input.count, input[cursor + 1].value == 0x5C {
-        return cursor + 2
+    while cursor < scalars.endIndex, scanned < maxScanned {
+      let value = scalars[cursor].value
+      scanned += 1
+      if allowBEL, value == 0x07 { return scalars.index(after: cursor) }
+      if value == 0x1B {
+        let next = scalars.index(after: cursor)
+        if next < scalars.endIndex, scalars[next].value == 0x5C {
+          scanned += 1
+          return scalars.index(after: next)
+        }
       }
-      cursor += 1
+      cursor = scalars.index(after: cursor)
     }
     return cursor
   }

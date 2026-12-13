@@ -250,7 +250,6 @@ extension HarnessStreamStateAndMappingTests {
   }
 
   func makeMapperContext(
-    sessionId: String = "s1",
     isRoot: Bool = true,
     sessions: [HarnessStreamSessionSummary],
     activeGroups: [HarnessGroupTracker.GroupSnapshot] = [],
@@ -258,7 +257,6 @@ extension HarnessStreamStateAndMappingTests {
     waits: [HarnessWait] = []
   ) -> HarnessStreamEntryMapper.Context {
     HarnessStreamEntryMapper.Context(
-      sessionId: sessionId,
       isRootSession: isRoot,
       sessionsById: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) }),
       activeGroups: activeGroups,

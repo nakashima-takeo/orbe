@@ -168,11 +168,14 @@ extension L10n {
     .harnessLogNoteModelSwitched: ("切替", "Switched"),
     .harnessLogNoteModelFallback: ("フォールバック", "Fallback"),
     .harnessLogNoteModelRejected: ("拒否", "Rejected"),
-    .harnessLogNoteCount: ("%lld 件", "%lld items"),
+    .harnessLogNoteCountOne: ("%lld 件", "%lld item"),
+    .harnessLogNoteCountOther: ("%lld 件", "%lld items"),
     .harnessLogNoteDeadlock: ("膠着", "Deadlock"),
     .harnessLogNoteReportDeferred: ("先送り", "Deferred"),
-    .harnessLogNoteWaitsCount: ("待ち %lld", "%lld waits"),
-    .harnessLogNoteRemainingWaits: ("残存待ち %lld", "%lld remaining waits"),
+    .harnessLogNoteWaitsCountOne: ("待ち %lld", "%lld wait"),
+    .harnessLogNoteWaitsCountOther: ("待ち %lld", "%lld waits"),
+    .harnessLogNoteRemainingWaitsOne: ("残存待ち %lld", "%lld remaining wait"),
+    .harnessLogNoteRemainingWaitsOther: ("残存待ち %lld", "%lld remaining waits"),
     .harnessLogNoteReconnected: ("再開", "Resumed"),
     .harnessLogNoteConnected: ("接続", "Connected"),
     .harnessLogRejectInterrupted: ("中断", "Interrupted"),
@@ -184,8 +187,8 @@ extension L10n {
       "%@ waiting for parent response"
     ),
     .harnessLogDeadlockGuidance: (
-      "待機中の子セッションへ応答するか、親セッションへ次の指示を送ってください。",
-      "Respond to the waiting child sessions or send the next instruction to the parent session."
+      "待機中の子セッションの内容を確認し、親セッションへ次の指示を送ってください。",
+      "Check the waiting child sessions and send the next instruction to the parent session."
     ),
     .harnessLogReportDeferredMain: (
       "次ターン完了まで親への報告を保留",
@@ -223,8 +226,17 @@ extension L10n {
     .harnessLogDetailWaitParent: ("親の応答待ち", "Waiting for parent response"),
     .harnessLogDetailWaitUser: ("質問 %@ の回答待ち", "Waiting for answer to %@"),
     .harnessLogDetailOpenChild: ("%@ を開く", "Open %@"),
-    .harnessDiffHunkSkipped: ("⋯ %lld 行省略", "⋯ %lld lines hidden"),
-    .harnessDiffTruncatedNotice: (
+    .harnessLogBodyTruncated: (
+      "表示上限を超えたため残りの内容を省略しました。",
+      "Remaining content omitted due to display limit."
+    ),
+    .harnessDiffHunkSkippedOne: ("⋯ %lld 行省略", "⋯ %lld line hidden"),
+    .harnessDiffHunkSkippedOther: ("⋯ %lld 行省略", "⋯ %lld lines hidden"),
+    .harnessDiffTruncatedNoticeOne: (
+      "残り %lld 行を省略しました。⌘E で全体を確認できます。",
+      "%lld more line omitted. Press ⌘E to view the full diff."
+    ),
+    .harnessDiffTruncatedNoticeOther: (
       "残り %lld 行を省略しました。⌘E で全体を確認できます。",
       "%lld more lines omitted. Press ⌘E to view the full diff."
     ),

@@ -45,10 +45,16 @@ struct HarnessDiffBlockView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
         if result.truncatedRowCount > 0 {
-          Text(localization.format(.harnessDiffTruncatedNotice, result.truncatedRowCount))
-            .font(Font.theme.harnessMeta)
-            .foregroundStyle(Color.theme.textMuted)
-            .padding(.top, Theme.Space.tick)
+          Text(
+            localization.plural(
+              result.truncatedRowCount,
+              one: .harnessDiffTruncatedNoticeOne,
+              other: .harnessDiffTruncatedNoticeOther
+            )
+          )
+          .font(Font.theme.harnessMeta)
+          .foregroundStyle(Color.theme.textMuted)
+          .padding(.top, Theme.Space.tick)
         }
       }
     }
@@ -70,13 +76,16 @@ struct HarnessDiffBlockView: View {
         lineNumber: lineNumber, sign: " ", signColor: Color.theme.harnessTextSubtle,
         background: .clear, text: text)
     case .hunkSeparator(let skipped):
-      Text(localization.format(.harnessDiffHunkSkipped, skipped))
-        .font(Font.theme.harnessMeta)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
-        .padding(.horizontal, Theme.Space.step)
-        .padding(.vertical, Theme.Space.hair)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.theme.bgSunken)
+      Text(
+        localization.plural(
+          skipped, one: .harnessDiffHunkSkippedOne, other: .harnessDiffHunkSkippedOther)
+      )
+      .font(Font.theme.harnessMeta)
+      .foregroundStyle(Color.theme.harnessTextSubtle)
+      .padding(.horizontal, Theme.Space.step)
+      .padding(.vertical, Theme.Space.hair)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(Color.theme.bgSunken)
     }
   }
 

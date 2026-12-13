@@ -1531,11 +1531,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogNoteModelSwitched
   case harnessLogNoteModelFallback
   case harnessLogNoteModelRejected
-  case harnessLogNoteCount
+  case harnessLogNoteCountOne
+  case harnessLogNoteCountOther
   case harnessLogNoteDeadlock
   case harnessLogNoteReportDeferred
-  case harnessLogNoteWaitsCount
-  case harnessLogNoteRemainingWaits
+  case harnessLogNoteWaitsCountOne
+  case harnessLogNoteWaitsCountOther
+  case harnessLogNoteRemainingWaitsOne
+  case harnessLogNoteRemainingWaitsOther
   case harnessLogNoteReconnected
   case harnessLogNoteConnected
   case harnessLogRejectInterrupted
@@ -1571,8 +1574,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogDetailWaitParent
   case harnessLogDetailWaitUser
   case harnessLogDetailOpenChild
-  case harnessDiffHunkSkipped
-  case harnessDiffTruncatedNotice
+  case harnessLogBodyTruncated
+  case harnessDiffHunkSkippedOne
+  case harnessDiffHunkSkippedOther
+  case harnessDiffTruncatedNoticeOne
+  case harnessDiffTruncatedNoticeOther
   case harnessDiffInputTooLarge
   case harnessDiffEmpty
   // MARK: Harness Interaction（確認ドック・入力欄・補完・パレット）

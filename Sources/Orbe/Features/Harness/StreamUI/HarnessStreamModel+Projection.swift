@@ -150,7 +150,6 @@ extension HarnessStreamModel {
     let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
     let isRoot = sessionsById[sessionId]?.parentId == nil
     return HarnessStreamEntryMapper.Context(
-      sessionId: sessionId,
       isRootSession: isRoot,
       sessionsById: sessionsById,
       activeGroups: activeGroups(forParent: sessionId),

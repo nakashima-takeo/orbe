@@ -33,6 +33,8 @@ struct HarnessStreamLogRowView: View {
           Text(item.verb.resolve(with: localization))
             .font(Font.theme.harnessLogRow)
             .foregroundStyle(verbColor)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .frame(minWidth: Theme.Layout.harnessLogVerbMinWidth, alignment: .leading)
           Text(item.main.resolve(with: localization))
             .font(Font.theme.harnessLogRow)
@@ -48,12 +50,13 @@ struct HarnessStreamLogRowView: View {
               .font(Font.theme.harnessMeta)
               .foregroundStyle(Color.theme.harnessTextSubtle)
               .lineLimit(1)
-              .fixedSize()
+              .truncationMode(.tail)
           }
         }
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
+      .disabled(!item.isExpandable)
 
       if let openId = item.openSessionId {
         openSessionButton(openId)
@@ -84,18 +87,22 @@ struct HarnessStreamLogRowView: View {
 
   private var mainColor: Color {
     if item.isWarningEmphasis { return Color.theme.textPrimary }
-    return isHovered ? Color.theme.textSecondary : Color.theme.textMuted
+    return isHovered && item.isExpandable ? Color.theme.textSecondary : Color.theme.textMuted
   }
 
   @ViewBuilder
   private var dotGlyph: some View {
     switch item.dot {
     case .chevron:
-      MarkGlyph(
-        kind: isExpanded && item.isExpandable ? .chevronDown : .chevronRight,
-        width: Theme.Layout.harnessLogChevronSize,
-        color: Color.theme.harnessTextSubtle
-      )
+      if item.isExpandable {
+        MarkGlyph(
+          kind: isExpanded ? .chevronDown : .chevronRight,
+          width: Theme.Layout.harnessLogChevronSize,
+          color: Color.theme.harnessTextSubtle
+        )
+      } else {
+        Color.clear
+      }
     case .working:
       StatusGlyphView(kind: .working, size: Theme.Layout.harnessLogGlyphSize)
     case .waiting:

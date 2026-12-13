@@ -7,6 +7,7 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
   case formatString(L10nKey, String)
   case formatKey(L10nKey, L10nKey)
   case formatCount(L10nKey, Int)
+  case plural(count: Int, one: L10nKey, other: L10nKey)
   case formatGroupProgress(L10nKey, String, Int, Int)
   case joined(separator: String, [HarnessDisplayText])
 
@@ -22,6 +23,8 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
       localization.format(key, localization.string(argKey))
     case .formatCount(let key, let count):
       localization.format(key, count)
+    case .plural(let count, let one, let other):
+      localization.plural(count, one: one, other: other)
     case .formatGroupProgress(let key, let group, let done, let total):
       localization.format(key, group, done, total)
     case .joined(let separator, let parts):

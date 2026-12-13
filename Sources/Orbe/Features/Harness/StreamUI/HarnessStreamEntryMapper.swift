@@ -2,8 +2,11 @@ import Foundation
 
 /// 確定履歴（22 種）および進行中エントリ（3 種）をストリーム表示アイテムへ変換する純関数群。
 enum HarnessStreamEntryMapper {
+  static let maxBodyBlocks = 16
+  static let maxBodyTextBytes = 64 * 1024
+  static let maxBodyTextLines = 400
+
   struct Context {
-    let sessionId: String
     let isRootSession: Bool
     let sessionsById: [String: HarnessStreamSessionSummary]
     let activeGroups: [HarnessGroupTracker.GroupSnapshot]
@@ -18,15 +21,41 @@ enum HarnessStreamEntryMapper {
     let turnAnchorIDs: [String]
   }
 
+  struct GroupDeliveryRecord {
+    let index: Int
+    let children: Set<String>
+  }
+
   struct ScanInfo {
     let firstConnectedIndex: Int?
-    let groupDeliveredIndices: [String: [Int]]
+    let groupDeliveries: [String: [GroupDeliveryRecord]]
+    let groupDiscardIndices: [Int]
+    let latestGroupHeldIndex: [String: Int]
     let latestGroupMembershipByChild: [String: Int]
     let latestAskParentIndex: Int?
+    let latestChildQuestionIdByChild: [String: String]
+
+    func hasGroupDiscard(after index: Int) -> Bool {
+      groupDiscardIndices.contains { $0 > index }
+    }
+
+    func nextGroupDiscard(after index: Int) -> Int {
+      groupDiscardIndices.first { $0 > index } ?? Int.max
+    }
 
     func hasLaterGroupDelivery(group: String, after index: Int) -> Bool {
-      guard let indices = groupDeliveredIndices[group] else { return false }
-      return indices.contains { $0 > index }
+      let limit = nextGroupDiscard(after: index)
+      guard let records = groupDeliveries[group] else { return false }
+      return records.contains { $0.index > index && $0.index < limit }
+    }
+
+    func hasLaterGroupDelivery(group: String, forChild childId: String, after index: Int) -> Bool {
+      let limit = nextGroupDiscard(after: index)
+      guard let records = groupDeliveries[group] else { return false }
+      guard let nextDelivery = records.first(where: { $0.index > index && $0.index < limit }) else {
+        return false
+      }
+      return nextDelivery.children.contains(childId)
     }
   }
 
@@ -37,12 +66,12 @@ enum HarnessStreamEntryMapper {
   }
 
   struct MappedPiece {
-    let idSuffix: String?
+    let id: String
     let isTurnAnchor: Bool
     let kind: HarnessStreamItem.Kind
 
-    static func log(_ item: HarnessStreamLogItem, idSuffix: String? = nil) -> MappedPiece {
-      MappedPiece(idSuffix: idSuffix, isTurnAnchor: false, kind: .log(item))
+    static func log(_ item: HarnessStreamLogItem) -> MappedPiece {
+      MappedPiece(id: item.id, isTurnAnchor: false, kind: .log(item))
     }
   }
 
@@ -52,7 +81,7 @@ enum HarnessStreamEntryMapper {
     context: Context
   ) -> CommittedProjection {
     let entries = HarnessTranscript.applyToolContents(rawEntries)
-    let scan = scanEntries(entries)
+    let scan = scanEntries(entries, isRootSession: context.isRootSession)
     var items: [HarnessStreamItem] = []
     var turnAnchorIDs: [String] = []
     var currentTurnIndex: Int?
@@ -60,14 +89,13 @@ enum HarnessStreamEntryMapper {
     for (entryIndex, entry) in entries.enumerated() {
       let pieces = mapEntry(entry, at: entryIndex, scan: scan, context: context)
       for piece in pieces {
-        let itemId = piece.idSuffix.map { "c-\(entryIndex)-\($0)" } ?? "c-\(entryIndex)"
         if piece.isTurnAnchor {
           currentTurnIndex = turnAnchorIDs.count
-          turnAnchorIDs.append(itemId)
+          turnAnchorIDs.append(piece.id)
         }
         items.append(
           HarnessStreamItem(
-            id: itemId,
+            id: piece.id,
             displayIndex: items.count,
             turnIndex: currentTurnIndex,
             isTurnAnchor: piece.isTurnAnchor,
@@ -113,33 +141,55 @@ enum HarnessStreamEntryMapper {
     return "s\(digits)"
   }
 
-  private static func scanEntries(_ entries: [HarnessEntry]) -> ScanInfo {
+  private static func scanEntries(_ entries: [HarnessEntry], isRootSession: Bool) -> ScanInfo {
     var firstConnected: Int?
-    var deliveredByGroup: [String: [Int]] = [:]
+    var deliveriesByGroup: [String: [GroupDeliveryRecord]] = [:]
+    var discardIndices: [Int] = []
+    var latestHeldByGroup: [String: Int] = [:]
     var latestMembership: [String: Int] = [:]
     var latestAskParent: Int?
+    var latestChildQuestions: [String: String] = [:]
 
     for (index, entry) in entries.enumerated() {
       switch entry {
       case .connected:
         if firstConnected == nil { firstConnected = index }
-      case .groupDelivered(let group, _):
-        deliveredByGroup[group, default: []].append(index)
+      case .groupDelivered(let group, let children):
+        deliveriesByGroup[group, default: []].append(
+          GroupDeliveryRecord(index: index, children: Set(children)))
+      case .groupHeld(let group, _):
+        latestHeldByGroup[group] = index
       case .agentStarted(let info) where info.group != nil:
         latestMembership[info.child] = index
-      case .agentResumed(let child, _, let group) where group != nil:
-        latestMembership[child] = index
+      case .agentResumed(let child, _, let group):
+        latestChildQuestions.removeValue(forKey: child)
+        if group != nil { latestMembership[child] = index }
       case .askParentAccepted:
         latestAskParent = index
+      case .delivered(let items):
+        for (subIndex, item) in items.enumerated() where item.kind == .childQuestion {
+          if let childId = extractLeadingSessionId(from: item.summary) {
+            latestChildQuestions[childId] = "c-\(index)-\(subIndex)"
+          }
+        }
+      case .cancelled:
+        discardIndices.append(index)
+      case .outcome(.cancelled):
+        discardIndices.append(index)
+      case .outcome(.failed) where !isRootSession:
+        discardIndices.append(index)
       default:
         break
       }
     }
     return ScanInfo(
       firstConnectedIndex: firstConnected,
-      groupDeliveredIndices: deliveredByGroup,
+      groupDeliveries: deliveriesByGroup,
+      groupDiscardIndices: discardIndices,
+      latestGroupHeldIndex: latestHeldByGroup,
       latestGroupMembershipByChild: latestMembership,
-      latestAskParentIndex: latestAskParent
+      latestAskParentIndex: latestAskParent,
+      latestChildQuestionIdByChild: latestChildQuestions
     )
   }
 
@@ -152,13 +202,16 @@ enum HarnessStreamEntryMapper {
     let baseId = "c-\(index)"
     switch entry {
     case .delivered(let items):
-      return mapDelivered(items, baseId: baseId, context: context)
+      return items.enumerated().map { subIndex, item in
+        mapDeliveredItem(
+          id: "\(baseId)-\(subIndex)", item: item, scan: scan, context: context)
+      }
     case .thought(let text):
-      return [MappedPiece(idSuffix: nil, isTurnAnchor: false, kind: .thought(text: text))]
+      return [MappedPiece(id: baseId, isTurnAnchor: false, kind: .thought(text: text))]
     case .message(let text):
       let blocks = context.markdownBlocks(text)
       return [
-        MappedPiece(idSuffix: nil, isTurnAnchor: false, kind: .assistantMessage(blocks: blocks))
+        MappedPiece(id: baseId, isTurnAnchor: false, kind: .assistantMessage(blocks: blocks))
       ]
     case .tool(let tool):
       return [.log(mapToolLog(id: baseId, tool: tool, isPending: false, context: context))]
@@ -214,10 +267,8 @@ enum HarnessStreamEntryMapper {
     case .autoApproved(let title):
       return [.log(mapAutoApproved(id: id, title: title))]
     case .groupHeld(let group, let waitingFor):
-      let delivered = scan.hasLaterGroupDelivery(group: group, after: index)
-      return [
-        .log(mapGroupHeld(id: id, group: group, waitingFor: waitingFor, isDelivered: delivered))
-      ]
+      let dot = groupHeldDot(group: group, at: index, scan: scan, context: context)
+      return [.log(mapGroupHeld(id: id, group: group, waitingFor: waitingFor, dot: dot))]
     case .groupDelivered(let group, let children):
       return [.log(mapGroupDelivered(id: id, group: group, children: children, context: context))]
     case .model(let modelEntry):
@@ -242,48 +293,19 @@ enum HarnessStreamEntryMapper {
     }
   }
 
-  private static func mapDelivered(
-    _ items: [HarnessDeliveredItem],
-    baseId: String,
+  private static func groupHeldDot(
+    group: String,
+    at index: Int,
+    scan: ScanInfo,
     context: Context
-  ) -> [MappedPiece] {
-    items.enumerated().map { subIndex, item in
-      let suffix = "\(subIndex)"
-      let itemId = "\(baseId)-\(suffix)"
-      switch item.kind {
-      case .human:
-        return MappedPiece(
-          idSuffix: suffix, isTurnAnchor: context.isRootSession,
-          kind: .userTurn(skill: nil, text: item.shown))
-      case .skill:
-        let parsed = parseSkillTurn(summary: item.summary, shown: item.shown)
-        return MappedPiece(
-          idSuffix: suffix, isTurnAnchor: context.isRootSession,
-          kind: .userTurn(skill: parsed.skill, text: parsed.text))
-      case .fromParent:
-        return MappedPiece(
-          idSuffix: suffix, isTurnAnchor: !context.isRootSession,
-          kind: .userTurn(skill: nil, text: item.shown))
-      case .childDone, .childFailed, .childQuestion, .userAnswer, .notice:
-        return .log(mapDeliveredLog(id: itemId, item: item, context: context), idSuffix: suffix)
-      }
+  ) -> HarnessStreamLogItem.DotKind {
+    if scan.hasLaterGroupDelivery(group: group, after: index) { return .done }
+    if !scan.hasGroupDiscard(after: index),
+      scan.latestGroupHeldIndex[group] == index,
+      context.activeGroups.contains(where: { $0.name == group })
+    {
+      return .working
     }
-  }
-
-  private static func parseSkillTurn(
-    summary: String,
-    shown: String
-  ) -> (skill: String?, text: String) {
-    let tag: String? =
-      summary.hasPrefix("/") ? summary : (summary.isEmpty ? nil : "/\(summary)")
-    guard let tag else { return (nil, shown) }
-    if shown == tag { return (tag, "") }
-    if shown.hasPrefix(tag) {
-      let rest = shown.dropFirst(tag.count)
-      if let first = rest.first, first.isWhitespace {
-        return (tag, rest.trimmingCharacters(in: .whitespacesAndNewlines))
-      }
-    }
-    return (tag, shown)
+    return .idle
   }
 }
