@@ -117,6 +117,38 @@ extension HarnessStreamNavigationAndKeyTests {
       timeout: Support.timeout, "ビューの onChange でワンショット scrollRequest が消費される")
   }
 
+  /// 非ユーザー操作によるレイアウト成長（`isUserScrolling == false` の `onScrollGeometryChange`）で
+  /// 下端ピンが誤解除されないことを実 `HarnessSessionStreamView` マウントで守る。
+  func testNonUserScrollGeometryGrowthDoesNotUnpinBottom() {
+    let entries: [HarnessEntry] = (0..<24).map { idx in
+      .message(text: "行 \(idx): 長めのメッセージでビュー高さを十分に超えるコンテンツを生成する")
+    }
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      entriesBySession: ["s1": entries]
+    )
+    XCTAssertTrue(model.scrollTracker(for: "s1").isPinnedToBottom)
+    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest)
+
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 420, height: 140),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: HarnessSessionStreamView(data: model.makeSessionStreamData())
+        .frame(width: 420, height: 140)
+        .environment(\.localization, LocalizationStore(language: .ja))
+        .environment(\.chromeFontResolver, ChromeFontResolver())
+    )
+    window.contentView = hosting
+    defer { window.contentView = nil }
+    window.contentView?.layoutSubtreeIfNeeded()
+    flush(window)
+    nextTurn()
+    XCTAssertTrue(
+      model.scrollTracker(for: "s1").isPinnedToBottom,
+      "手動スクロール以外の geometry 変化では下端ピンを解除しない")
+  }
+
   /// `localControlKey(for:)` の全分類＋余分修飾拒否、および `dockKey(for:)` の全分類＋修飾・範囲外拒否を守る。
   func testLocalControlKeyAndDockKeyClassificationAndModifierRejection() {
     XCTAssertEqual(HarnessStreamKeyAction.localControlKey(for: .key("\u{1b}", [])), .escape)
