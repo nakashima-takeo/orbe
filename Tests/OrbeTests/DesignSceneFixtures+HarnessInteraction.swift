@@ -125,15 +125,13 @@ extension DesignSceneFixtures {
 
   static func harnessInquiryQuestionModel() -> HarnessStreamModel {
     let model = makeLiveStreamModel(inquiries: harnessSampleInquiries(), hasRunningTurn: true)
-    model.focusCoordinator.setSimulatedFocus(.dock)
     model.inquiryDock.selectSingleOption(at: 2, focusOtherIfSelected: false)
-    model.inquiryDock.updateOtherText("codex のみ Orbe から補完する")
+    model.inquiryDock.updateOtherText("codex のみ Orbe から補完する", inquiryId: "q1", questionIndex: 0)
     return model
   }
 
   static func harnessInquiryPermissionModel() -> HarnessStreamModel {
     let model = makeLiveStreamModel(inquiries: harnessSampleInquiries(), hasRunningTurn: true)
-    model.focusCoordinator.setSimulatedFocus(.dock)
     model.inquiryDock.cycleInquiry(delta: 1)
     model.inquiryDock.togglePermissionRawInput()
     model.inquiryDock.handleDockKey(.right, isRepeat: false)
@@ -141,19 +139,15 @@ extension DesignSceneFixtures {
   }
 
   static func harnessComposerSlashModel() -> HarnessStreamModel {
-    let model = makeLiveStreamModel(
+    makeLiveStreamModel(
       inquiries: [],
       hasRunningTurn: true,
       queuedHumanInputs: [
         "完了後に docs/spec/agent/harness-stream.md の確認もお願いします。",
         "Dark / Light 両方の PNG を撮影して差分を確認してください。",
-      ]
+      ],
+      actions: HarnessStreamActions(loadTrustedSkills: { _ in Self.harnessSampleSlashSkills() })
     )
-    model.composer.forcesSlashPopupForPreview = true
-    model.composer.setPreviewSlashSkills(harnessSampleSlashSkills())
-    model.focusCoordinator.setSimulatedFocus(.composer)
-    model.composer.updateDraftFromUser("/")
-    return model
   }
 
   static func harnessModelPaletteModel(withError: Bool = true) -> HarnessModelPaletteModel {
@@ -202,7 +196,8 @@ extension DesignSceneFixtures {
     inquiries: [HarnessInquiry],
     hasRunningTurn: Bool,
     isModelSwitching: Bool = false,
-    queuedHumanInputs: [String] = []
+    queuedHumanInputs: [String] = [],
+    actions: HarnessStreamActions = .none
   ) -> HarnessStreamModel {
     let base = harnessRichStreamModel()
     let entriesBySession: [String: [HarnessEntry]] = [
@@ -225,7 +220,8 @@ extension DesignSceneFixtures {
       cwd: "/Users/demo/github/orbe",
       sessions: base.sessions,
       entriesBySession: entriesBySession,
-      inquiries: inquiries
+      inquiries: inquiries,
+      actions: actions
     )
     model.configurePreviewInteraction(
       isLive: true,

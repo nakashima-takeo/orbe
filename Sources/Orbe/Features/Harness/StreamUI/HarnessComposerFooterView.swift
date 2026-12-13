@@ -53,8 +53,7 @@ struct HarnessComposerFooterView: View {
   }
 
   private var showsSlashPopup: Bool {
-    stream.isLive && model.isSlashPopupOpen
-      && (model.forcesSlashPopupForPreview || stream.focusCoordinator.activeFocus == .composer)
+    stream.isLive && model.isSlashPopupOpen && stream.focusCoordinator.activeFocus == .composer
   }
 
   private func queuedInputsBand(_ inputs: [String]) -> some View {
@@ -64,7 +63,8 @@ struct HarnessComposerFooterView: View {
         .foregroundStyle(Color.theme.textMuted)
       ForEach(inputs.prefix(2).indices, id: \.self) { index in
         fontResolver.text(
-          singleLinePreview(inputs[index]),
+          HarnessTextSanitizer.sanitizeTitle(
+            inputs[index], limit: HarnessTextSanitizer.defaultTitleLimit),
           base: Theme.Typography.harnessInquiryDescription
         )
         .font(Font.theme.harnessInquiryDescription)
@@ -117,7 +117,7 @@ struct HarnessComposerFooterView: View {
       )
       .frame(maxWidth: .infinity, alignment: .leading)
 
-      if stream.isLive, stream.hasRunningTurn || stream.hasPermissionInquiry {
+      if stream.isLive, stream.hasRunningTurn || !stream.inquiries.isEmpty {
         interruptControls
       }
     }
@@ -270,11 +270,5 @@ struct HarnessComposerFooterView: View {
     return total == 1
       ? localization.format(.harnessStatusSessionRunningOne, summary)
       : localization.format(.harnessStatusSessionRunning, total, summary)
-  }
-
-  private func singleLinePreview(_ text: String) -> String {
-    text.components(separatedBy: .newlines).map {
-      $0.trimmingCharacters(in: .whitespaces)
-    }.filter { !$0.isEmpty }.joined(separator: " ")
   }
 }

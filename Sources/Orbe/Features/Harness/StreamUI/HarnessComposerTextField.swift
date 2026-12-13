@@ -23,7 +23,6 @@ struct HarnessComposerTextField: NSViewRepresentable {
 
   func makeNSView(context: Context) -> NSScrollView {
     let textView = MessageTextView(metrics: metrics)
-    context.coordinator.textView = textView
     textView.delegate = context.coordinator
     textView.allowsNewlines = true
     textView.isEditable = isEditable
@@ -101,7 +100,6 @@ struct HarnessComposerTextField: NSViewRepresentable {
   @MainActor
   final class Coordinator: NSObject, NSTextViewDelegate {
     var field: HarnessComposerTextField
-    weak var textView: MessageTextView?
     var lastProgrammaticSerial: UInt64
     var lastSyncedText: String
     var isSyncing = false

@@ -325,29 +325,6 @@ extension MessageTextView {
     return effectiveRange.location == 0
   }
 
-  /// キャレットが末尾の視覚行にあるか（空欄・未レイアウト時は論理改行で判定）。
-  var isCaretAtLastVisualLine: Bool {
-    let text = string as NSString
-    let length = text.length
-    guard length > 0 else { return true }
-    let pos = min(selectedRange().location, length)
-    guard let layout = layoutManager, let container = textContainer,
-      container.containerSize.width > 0
-    else {
-      return !text.substring(from: pos).contains("\n")
-    }
-    layout.ensureLayout(for: container)
-    let glyphCount = layout.numberOfGlyphs
-    guard glyphCount > 0 else { return true }
-    let hasExtraLine = layout.extraLineFragmentRect.height > 0
-    if pos >= length { return true }
-    if hasExtraLine { return false }
-    let glyphIndex = min(layout.glyphIndexForCharacter(at: pos), glyphCount - 1)
-    var effectiveRange = NSRange(location: 0, length: 0)
-    _ = layout.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &effectiveRange)
-    return NSMaxRange(effectiveRange) >= glyphCount
-  }
-
   /// IME 変換確定・属性適用・高さ再計算・キャレット末尾配置を束ねるプログラム置換。
   func applyProgrammaticText(_ message: String, discardUndo: Bool) {
     confirmComposition()
@@ -355,8 +332,8 @@ extension MessageTextView {
       replaceDiscardingUndo(with: message)
     } else {
       let fullRange = NSRange(location: 0, length: (string as NSString).length)
+      breakUndoCoalescing()
       if shouldChangeText(in: fullRange, replacementString: message) {
-        breakUndoCoalescing()
         textStorage?.replaceCharacters(
           in: fullRange, with: NSAttributedString(string: message, attributes: attributes))
         didChangeText()

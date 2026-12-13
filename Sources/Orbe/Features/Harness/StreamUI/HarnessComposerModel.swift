@@ -24,11 +24,18 @@ final class HarnessComposerModel {
     case click
   }
 
+  fileprivate struct LoadedSlashSkill {
+    let name: String
+    let description: String
+    let source: HarnessRoleSource
+    let overridesUser: Bool
+  }
+
   static let defaultInterruptArmDuration: TimeInterval = 1.5
 
   @ObservationIgnored fileprivate weak var stream: HarnessStreamModel?
 
-  var draft = ""
+  private(set) var draft = ""
   private(set) var programmaticTextSerial: UInt64 = 0
   private(set) var programmaticDiscardUndo = false
   private(set) var isComposing = false
@@ -36,22 +43,21 @@ final class HarnessComposerModel {
   fileprivate(set) var slashCandidates: [HarnessSlashCandidate] = []
   fileprivate(set) var slashSelectedIndex = 0
   fileprivate(set) var historyIndex: Int?
-  /// スナップショット・プレビュー用にフォーカス条件をバイパスして `/` ポップアップを表示するフラグ。
-  var forcesSlashPopupForPreview = false
 
   @ObservationIgnored var interruptArmDuration: TimeInterval = defaultInterruptArmDuration
   @ObservationIgnored fileprivate var currentCwd = ""
   @ObservationIgnored fileprivate var isLive = false
-  @ObservationIgnored fileprivate var loadedHistoryCwd: String?
+  @ObservationIgnored fileprivate var isComposerFocused = false
   @ObservationIgnored fileprivate var historyEntries: [String] = []
   @ObservationIgnored fileprivate var stashedDraft: String?
   @ObservationIgnored fileprivate var isSlashSessionActive = false
-  @ObservationIgnored fileprivate var loadedSlashSkills: [HarnessRuntimeSkill] = []
+  @ObservationIgnored fileprivate var loadedSlashSkills: [LoadedSlashSkill] = []
   @ObservationIgnored fileprivate var dismissedSlashToken: String?
+  @ObservationIgnored fileprivate var lastSlashQuery: String?
+  @ObservationIgnored fileprivate var isSlashSelectionExplicit = false
   @ObservationIgnored fileprivate var slashLoadGeneration: UInt64 = 0
   @ObservationIgnored fileprivate var slashLoadTask: Task<Void, Never>?
   @ObservationIgnored fileprivate var interruptArmTask: Task<Void, Never>?
-  @ObservationIgnored fileprivate var usesPreviewSlashSkills = false
 
   deinit {
     slashLoadTask?.cancel()
@@ -70,16 +76,16 @@ final class HarnessComposerModel {
     slashLoadTask = nil
     slashLoadGeneration &+= 1
     isSlashSessionActive = false
+    loadedSlashSkills = []
   }
 
   func sync(cwd: String, isLive: Bool, hasRunningTurn: Bool, hasInquiries: Bool) {
     if currentCwd != cwd {
       currentCwd = cwd
-      loadedHistoryCwd = nil
       historyEntries = []
       historyIndex = nil
       stashedDraft = nil
-      if isSlashSessionActive, !usesPreviewSlashSkills {
+      if isSlashSessionActive {
         restartSlashSkillLoad()
       }
     }
@@ -90,16 +96,16 @@ final class HarnessComposerModel {
     refreshSlashState()
   }
 
-  /// プレビュー・テスト向けに信頼済みスキル候補を同期注入する。
-  func setPreviewSlashSkills(_ skills: [HarnessRuntimeSkill]) {
-    usesPreviewSlashSkills = true
-    loadedSlashSkills = skills
+  func setComposerFocused(_ focused: Bool) {
+    guard isComposerFocused != focused else { return }
+    isComposerFocused = focused
     refreshSlashState()
   }
 
   func updateDraftFromUser(_ newText: String) {
     draft = newText
     historyIndex = nil
+    historyEntries = []
     stashedDraft = nil
     disarmInterrupt()
     if let dismissed = dismissedSlashToken, dismissed != newText {
@@ -124,11 +130,9 @@ final class HarnessComposerModel {
     refreshSlashState()
   }
 
-  func clearAfterSubmit(submittedText: String?, cwd: String) {
-    if let submittedText, loadedHistoryCwd == cwd, historyEntries.first != submittedText {
-      historyEntries.insert(submittedText, at: 0)
-    }
+  func clearAfterSubmit() {
     historyIndex = nil
+    historyEntries = []
     stashedDraft = nil
     dismissedSlashToken = nil
     disarmInterrupt()
@@ -136,10 +140,13 @@ final class HarnessComposerModel {
   }
 
   func restoreRecoveredInput(_ recovered: String) {
-    guard !recovered.isEmpty, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+    guard !recovered.isEmpty, !isComposing,
+      draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else {
       return
     }
     historyIndex = nil
+    historyEntries = []
     stashedDraft = nil
     replaceDraftProgrammatically(recovered, discardUndo: false)
   }
@@ -156,6 +163,7 @@ final class HarnessComposerModel {
       next = prefix + draft
     }
     historyIndex = nil
+    historyEntries = []
     stashedDraft = nil
     disarmInterrupt()
     replaceDraftProgrammatically(next, discardUndo: false)
@@ -168,12 +176,15 @@ final class HarnessComposerModel {
     dismissedSlashToken = draft
     slashCandidates = []
     slashSelectedIndex = 0
+    lastSlashQuery = nil
+    isSlashSelectionExplicit = false
   }
 
   func moveSlashSelection(delta: Int) {
     guard !slashCandidates.isEmpty else { return }
     let count = slashCandidates.count
     slashSelectedIndex = (slashSelectedIndex + delta % count + count) % count
+    isSlashSelectionExplicit = true
   }
 
   func completeSlashSelection(at index: Int? = nil, via trigger: SlashTrigger) {
@@ -181,13 +192,14 @@ final class HarnessComposerModel {
     guard slashCandidates.indices.contains(targetIndex) else { return }
     let candidate = slashCandidates[targetIndex]
     historyIndex = nil
+    historyEntries = []
     stashedDraft = nil
     if candidate.kind == .command, candidate.name == "model" {
       switch trigger {
       case .tab:
         replaceDraftProgrammatically("/model ", discardUndo: false)
       case .enter, .click:
-        clearAfterSubmit(submittedText: nil, cwd: currentCwd)
+        clearAfterSubmit()
         stream?.openModelPalette()
       }
       return
@@ -253,8 +265,9 @@ extension HarnessComposerModel {
       return true
     }
     guard isAtFirstVisualLine else { return false }
-    ensureHistoryLoaded()
-    guard !historyEntries.isEmpty else { return false }
+    let loaded = stream?.actions.loadInputHistory(currentCwd) ?? []
+    guard !loaded.isEmpty else { return false }
+    historyEntries = loaded
     stashedDraft = draft
     historyIndex = 0
     replaceDraftProgrammatically(historyEntries[0], discardUndo: true)
@@ -271,32 +284,28 @@ extension HarnessComposerModel {
     }
     let restored = stashedDraft ?? ""
     historyIndex = nil
+    historyEntries = []
     stashedDraft = nil
     replaceDraftProgrammatically(restored, discardUndo: true)
     return true
   }
 
-  private func ensureHistoryLoaded() {
-    guard loadedHistoryCwd != currentCwd else { return }
-    loadedHistoryCwd = currentCwd
-    historyEntries = stream?.actions.loadInputHistory(currentCwd) ?? []
-  }
-
   fileprivate func refreshSlashState() {
-    guard isLive, !isComposing, Self.isSlashToken(draft) else {
+    guard isLive, isComposerFocused, !isComposing, historyIndex == nil, Self.isSlashToken(draft)
+    else {
       endSlashSession()
       return
     }
     if dismissedSlashToken == draft {
       slashCandidates = []
       slashSelectedIndex = 0
+      lastSlashQuery = nil
+      isSlashSelectionExplicit = false
       return
     }
     if !isSlashSessionActive {
       isSlashSessionActive = true
-      if !usesPreviewSlashSkills {
-        restartSlashSkillLoad()
-      }
+      restartSlashSkillLoad()
     }
     recomputeSlashCandidates()
   }
@@ -307,9 +316,11 @@ extension HarnessComposerModel {
       slashLoadTask?.cancel()
       slashLoadTask = nil
       slashLoadGeneration &+= 1
-      if !usesPreviewSlashSkills { loadedSlashSkills = [] }
+      loadedSlashSkills = []
     }
     if !Self.isSlashToken(draft) { dismissedSlashToken = nil }
+    lastSlashQuery = nil
+    isSlashSelectionExplicit = false
     if !slashCandidates.isEmpty { slashCandidates = [] }
     if slashSelectedIndex != 0 { slashSelectedIndex = 0 }
   }
@@ -326,16 +337,30 @@ extension HarnessComposerModel {
       guard let self, !Task.isCancelled, self.slashLoadGeneration == generation,
         self.isSlashSessionActive
       else { return }
-      self.loadedSlashSkills = skills
-      self.recomputeSlashCandidates()
+      self.loadedSlashSkills = skills.map { skill in
+        LoadedSlashSkill(
+          name: skill.name,
+          description: HarnessTextSanitizer.sanitizeTitle(
+            skill.description, limit: HarnessTextSanitizer.defaultTitleLimit),
+          source: skill.source,
+          overridesUser: skill.overridesUser
+        )
+      }
+      self.refreshSlashState()
     }
   }
 
   private func recomputeSlashCandidates() {
-    let previousName =
-      slashCandidates.indices.contains(slashSelectedIndex)
-      ? slashCandidates[slashSelectedIndex].name : nil
     let query = String(draft.dropFirst()).lowercased()
+    let queryChanged = lastSlashQuery != query
+    lastSlashQuery = query
+    if queryChanged { isSlashSelectionExplicit = false }
+
+    let previousName: String? =
+      !queryChanged && isSlashSelectionExplicit
+        && slashCandidates.indices.contains(slashSelectedIndex)
+      ? slashCandidates[slashSelectedIndex].name : nil
+
     var all: [HarnessSlashCandidate] = [
       HarnessSlashCandidate(name: "model", description: "", kind: .command)
     ]

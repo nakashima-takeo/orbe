@@ -28,7 +28,8 @@ struct HarnessInquiryQuestionView: View {
         if questions.count > 1 {
           questionTabsRow(currentIndex: draft.currentQuestionIndex)
         }
-        fontResolver.text(question.question, base: Theme.Typography.harnessInquiryBody)
+        let safeQuestion = HarnessTextSanitizer.sanitizeOutput(question.question)
+        fontResolver.text(safeQuestion, base: Theme.Typography.harnessInquiryBody)
           .font(Font.theme.harnessInquiryBody)
           .lineSpacing(
             Theme.Typography.harnessInquiryBody.extraLeading(lineHeight: Theme.Typography.lineBody)
@@ -38,7 +39,11 @@ struct HarnessInquiryQuestionView: View {
           .fixedSize(horizontal: false, vertical: true)
           .padding(.leading, Theme.Layout.harnessInquiryIndent)
 
-        optionsList(question: question, itemDraft: itemDraft)
+        optionsList(
+          question: question,
+          itemDraft: itemDraft,
+          questionIndex: draft.currentQuestionIndex
+        )
         footerRow(question: question, currentIndex: draft.currentQuestionIndex)
       }
     }
@@ -48,7 +53,7 @@ struct HarnessInquiryQuestionView: View {
     ScrollView(.horizontal) {
       HStack(spacing: Theme.Space.tick) {
         ForEach(questions.indices, id: \.self) { idx in
-          let header = questions[idx].header.trimmingCharacters(in: .whitespacesAndNewlines)
+          let header = HarnessTextSanitizer.sanitizeTitle(questions[idx].header)
           let title = header.isEmpty ? "\(idx + 1)" : "\(idx + 1). \(header)"
           let isCurrent = idx == currentIndex
           let answered = model.isQuestionAnswered(at: idx, in: inquiryId, questions: questions)
@@ -59,6 +64,8 @@ struct HarnessInquiryQuestionView: View {
               Text(verbatim: title)
                 .font(Font.theme.harnessMeta)
                 .foregroundStyle(isCurrent ? Color.theme.textPrimary : Color.theme.textMuted)
+                .lineLimit(1)
+                .truncationMode(.tail)
               if answered {
                 MarkGlyph(
                   kind: .success,
@@ -82,31 +89,53 @@ struct HarnessInquiryQuestionView: View {
 
   private func optionsList(
     question: HarnessUserQuestion,
-    itemDraft: HarnessInquiryDockModel.QuestionItemDraft
+    itemDraft: HarnessInquiryDockModel.QuestionItemDraft,
+    questionIndex: Int
   ) -> some View {
     let otherIdx = question.options.count
-    return ScrollView(.vertical) {
-      VStack(alignment: .leading, spacing: Theme.Space.hair) {
-        ForEach(question.options.indices, id: \.self) { idx in
-          optionRow(
-            OptionRowData(
-              index: idx,
-              label: question.options[idx].label,
-              description: question.options[idx].description,
-              isMulti: question.multiSelect,
-              isSelected: isRowHighlighted(idx, multi: question.multiSelect, draft: itemDraft),
-              isChecked: itemDraft.checkedIndices.contains(idx),
-              action: {
-                if question.multiSelect {
-                  model.toggleMultiOption(at: idx, focusOtherIfChecked: false)
-                } else {
-                  model.selectSingleOption(at: idx, focusOtherIfSelected: false)
+    let highlightedIndex =
+      question.multiSelect ? itemDraft.cursorIndex : itemDraft.selectedOptionIndex
+    return ScrollViewReader { proxy in
+      ScrollView(.vertical) {
+        VStack(alignment: .leading, spacing: Theme.Space.hair) {
+          ForEach(question.options.indices, id: \.self) { idx in
+            optionRow(
+              OptionRowData(
+                index: idx,
+                label: HarnessTextSanitizer.sanitizeTitle(question.options[idx].label),
+                description: HarnessTextSanitizer.sanitizeTitle(question.options[idx].description),
+                isMulti: question.multiSelect,
+                isSelected: isRowHighlighted(idx, multi: question.multiSelect, draft: itemDraft),
+                isChecked: itemDraft.checkedIndices.contains(idx),
+                action: {
+                  if question.multiSelect {
+                    model.toggleMultiOption(at: idx, focusOtherIfChecked: false)
+                  } else {
+                    model.selectSingleOption(at: idx, focusOtherIfSelected: false)
+                  }
                 }
-              }
+              )
             )
+            .id(idx)
+          }
+          otherOptionRow(
+            otherIndex: otherIdx,
+            question: question,
+            itemDraft: itemDraft,
+            questionIndex: questionIndex
           )
+          .id(otherIdx)
         }
-        otherOptionRow(otherIndex: otherIdx, question: question, itemDraft: itemDraft)
+      }
+      .onChange(of: highlightedIndex) { _, target in
+        if let target {
+          proxy.scrollTo(target)
+        }
+      }
+      .onChange(of: model.isOtherInputAvailable) { _, available in
+        if available {
+          proxy.scrollTo(otherIdx, anchor: .bottom)
+        }
       }
     }
     .frame(maxHeight: Theme.Layout.harnessInquiryOptionsMaxHeight)
@@ -134,6 +163,8 @@ struct HarnessInquiryQuestionView: View {
           fontResolver.text(data.label, base: Theme.Typography.harnessInquiryBody)
             .font(Font.theme.harnessInquiryBody)
             .foregroundStyle(Color.theme.textPrimary)
+            .lineLimit(1)
+            .truncationMode(.tail)
           if !data.description.isEmpty {
             fontResolver.text(data.description, base: Theme.Typography.harnessInquiryDescription)
               .font(Font.theme.harnessInquiryDescription)
@@ -158,7 +189,8 @@ struct HarnessInquiryQuestionView: View {
   private func otherOptionRow(
     otherIndex: Int,
     question: HarnessUserQuestion,
-    itemDraft: HarnessInquiryDockModel.QuestionItemDraft
+    itemDraft: HarnessInquiryDockModel.QuestionItemDraft,
+    questionIndex: Int
   ) -> some View {
     let isHighlighted = isRowHighlighted(otherIndex, multi: question.multiSelect, draft: itemDraft)
     let isChecked = itemDraft.checkedIndices.contains(otherIndex)
@@ -187,7 +219,7 @@ struct HarnessInquiryQuestionView: View {
       .buttonStyle(.plain)
 
       if showsInput {
-        otherInputField(itemDraft: itemDraft)
+        otherInputField(itemDraft: itemDraft, questionIndex: questionIndex)
       }
     }
     .padding(.horizontal, Theme.Layout.harnessInquiryOptionPadX)
@@ -199,7 +231,10 @@ struct HarnessInquiryQuestionView: View {
     }
   }
 
-  private func otherInputField(itemDraft: HarnessInquiryDockModel.QuestionItemDraft) -> some View {
+  private func otherInputField(
+    itemDraft: HarnessInquiryDockModel.QuestionItemDraft,
+    questionIndex: Int
+  ) -> some View {
     HarnessComposerTextField(
       text: itemDraft.otherText,
       programmaticSerial: model.otherTextProgrammaticSerial,
@@ -210,8 +245,10 @@ struct HarnessInquiryQuestionView: View {
       metrics: Self.otherFieldMetrics,
       onRegisterTextView: { stream.focusCoordinator.registerDockOther($0) },
       onUnregisterTextView: { stream.focusCoordinator.unregisterDockOther($0) },
-      onWindowAttached: { _ in },
-      onUserTextChange: { model.updateOtherText($0) },
+      onWindowAttached: { _ in stream.handleDockOtherTextViewAttached() },
+      onUserTextChange: {
+        model.updateOtherText($0, inquiryId: inquiryId, questionIndex: questionIndex)
+      },
       onCompositionChange: { _ in },
       onCommit: { model.handleOtherTextCommit() },
       onKeyCommand: { cmd in

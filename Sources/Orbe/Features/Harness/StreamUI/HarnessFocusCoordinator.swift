@@ -48,6 +48,7 @@ final class HarnessFocusCoordinator {
   private(set) var preferredRegion: Region = .composer
   private(set) var activeFocus: ActiveFocus = .none
 
+  @ObservationIgnored var onActiveFocusChange: ((ActiveFocus) -> Void)?
   @ObservationIgnored private var prefersOtherInput = false
   @ObservationIgnored weak var composerTextView: MessageTextView?
   @ObservationIgnored weak var dockFocusView: HarnessInquiryFocusView?
@@ -77,6 +78,7 @@ final class HarnessFocusCoordinator {
     }
     if activeFocus != nextFocus {
       activeFocus = nextFocus
+      onActiveFocusChange?(nextFocus)
     }
   }
 
@@ -126,10 +128,14 @@ final class HarnessFocusCoordinator {
     isOtherInputAvailable: Bool
   ) -> NSResponder? {
     if isLive, hasInquiries, preferredRegion == .inquiryDock {
-      if prefersOtherInput, isOtherInputAvailable,
-        let other = dockOtherTextView, other.window != nil
-      {
-        return other
+      if prefersOtherInput {
+        if isOtherInputAvailable {
+          if let other = dockOtherTextView, other.window != nil {
+            return other
+          }
+          return nil
+        }
+        prefersOtherInput = false
       }
       if let dock = dockFocusView, dock.window != nil {
         return dock
@@ -191,12 +197,34 @@ final class HarnessFocusCoordinator {
   func applyPendingDockFocusIfOwned(
     in hostView: HarnessTabHostView?,
     isLive: Bool,
-    hasInquiries: Bool
+    hasInquiries: Bool,
+    isOtherInputAvailable: Bool
+  ) {
+    guard isLive, hasInquiries, preferredRegion == .inquiryDock else { return }
+    if prefersOtherInput {
+      if isOtherInputAvailable {
+        guard let other = dockOtherTextView, other.window != nil else { return }
+        applyFocusIfOwned(other, in: hostView)
+        return
+      }
+      prefersOtherInput = false
+    }
+    guard let dock = dockFocusView, dock.window != nil else { return }
+    applyFocusIfOwned(dock, in: hostView)
+  }
+
+  /// 遅延マウントした「その他（自由入力）」欄へ待機中の着地要求を反映する。
+  func applyPendingDockOtherFocusIfOwned(
+    in hostView: HarnessTabHostView?,
+    isLive: Bool,
+    hasInquiries: Bool,
+    isOtherInputAvailable: Bool
   ) {
     guard isLive, hasInquiries, preferredRegion == .inquiryDock,
-      let dock = dockFocusView, dock.window != nil
+      prefersOtherInput, isOtherInputAvailable,
+      let other = dockOtherTextView, other.window != nil
     else { return }
-    applyFocusIfOwned(dock, in: hostView)
+    applyFocusIfOwned(other, in: hostView)
   }
 
   /// 問い合わせがすべて解消されたとき、確認ドック側にあった焦点を入力欄（非ライブ時はホスト）へ戻す。
@@ -255,6 +283,7 @@ final class HarnessFocusCoordinator {
 
   /// 単体テストおよびプレビュー用に `activeFocus` を明示設定する。
   func setSimulatedFocus(_ focus: ActiveFocus) {
+    let changed = activeFocus != focus
     activeFocus = focus
     switch focus {
     case .composer:
@@ -268,6 +297,9 @@ final class HarnessFocusCoordinator {
       prefersOtherInput = true
     case .none:
       break
+    }
+    if changed {
+      onActiveFocusChange?(focus)
     }
   }
 

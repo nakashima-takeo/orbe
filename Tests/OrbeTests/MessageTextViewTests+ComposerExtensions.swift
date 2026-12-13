@@ -5,8 +5,8 @@ import XCTest
 @testable import Orbe
 
 /// `u9` で追加した `MessageTextView` 拡張——複数行モードの `Enter` / `Shift+Enter` / リピート抑止、
-/// IME 変換中の `moveUp` / `moveDown` 保護と `cancelOperation` リピート抑止、視覚行端判定
-/// (`isCaretAtFirstVisualLine` / `isCaretAtLastVisualLine`)、および `applyProgrammaticText` を守る。
+/// IME 変換中の `moveUp` / `moveDown` 保護と `cancelOperation` リピート抑止、先頭視覚行判定
+/// (`isCaretAtFirstVisualLine`)、および `applyProgrammaticText` を守る。
 ///
 /// 壊れると何が起きるか。ハーネス入力欄で日本語変換中に `↑↓` が履歴や補完へ誤発火する。
 /// `Shift+Enter` で改行できず誤送信する。折り返し 2 行目で `↑` を押しただけで編集中テキストが履歴で消える。
@@ -44,7 +44,7 @@ extension MessageTextViewTests {
   }
 
   /// IME 変換中は `moveUp` / `moveDown` で `onKeyCommand` を呼ばず、非変換時のみ呼ぶ。
-  /// 視覚行端判定は空欄・折り返し 2 行・明示 2 行・末尾改行後空行で先頭/末尾行を正確に返す。
+  /// 先頭視覚行判定は空欄・折り返し 2 行・明示 2 行・末尾改行後空行で先頭行かを正確に返す。
   func testMoveCommandProtectsIMECompositionAndDetectsVisualLineEdges() {
     let (_, field) = makeHostedField(width: 140)
     var commands: [MessageTextView.KeyCommand] = []
@@ -151,26 +151,21 @@ extension MessageTextViewTests {
   private func assertVisualLineEdges(in field: MessageTextView) {
     field.string = ""
     XCTAssertTrue(field.isCaretAtFirstVisualLine)
-    XCTAssertTrue(field.isCaretAtLastVisualLine)
 
     // 改行なしの長文を幅 140pt で自動折り返しさせ、1 行目と 2 行目を判定する。
     let longText = String(repeating: "word ", count: 12)
     field.string = longText
     field.setSelectedRange(NSRange(location: 0, length: 0))
     XCTAssertTrue(field.isCaretAtFirstVisualLine, "折り返し先頭視覚行は first == true")
-    XCTAssertFalse(field.isCaretAtLastVisualLine, "折り返し先頭視覚行は last == false")
     field.setSelectedRange(NSRange(location: (longText as NSString).length, length: 0))
     XCTAssertFalse(field.isCaretAtFirstVisualLine, "折り返し末尾視覚行は first == false")
-    XCTAssertTrue(field.isCaretAtLastVisualLine, "折り返し末尾視覚行は last == true")
 
-    // 末尾改行の直後（extraLineFragmentRect の空行）は先頭行ではなく末尾行。
+    // 末尾改行の直後（extraLineFragmentRect の空行）は先頭行ではない。
     field.string = "abc\n"
     field.setSelectedRange(NSRange(location: 0, length: 0))
     XCTAssertTrue(field.isCaretAtFirstVisualLine)
-    XCTAssertFalse(field.isCaretAtLastVisualLine, "末尾改行ありの 1 行目は last == false")
     field.setSelectedRange(NSRange(location: 4, length: 0))
     XCTAssertFalse(field.isCaretAtFirstVisualLine, "末尾改行後の空行は first == false")
-    XCTAssertTrue(field.isCaretAtLastVisualLine, "末尾改行後の空行は last == true")
   }
 }
 

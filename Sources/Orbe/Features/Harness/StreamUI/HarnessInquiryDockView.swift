@@ -39,13 +39,14 @@ struct HarnessInquiryDockView: View {
           model: model,
           stream: stream
         )
+        .id(inquiry.id)
       case .permission(let permission):
         HarnessInquiryPermissionView(
           inquiryId: inquiry.id,
           permission: permission,
-          model: model,
-          stream: stream
+          model: model
         )
+        .id(inquiry.id)
       }
       if let error = model.errorMessage, !error.isEmpty {
         errorRow(error)
@@ -68,23 +69,29 @@ struct HarnessInquiryDockView: View {
   }
 
   private func headerRow(for inquiry: HarnessInquiry) -> some View {
-    HStack(spacing: Theme.Space.step) {
+    let title = titleText(for: inquiry)
+    return HStack(spacing: Theme.Space.step) {
       StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessInquiryGlyphSize)
-      Text(verbatim: titleText(for: inquiry))
+      Text(verbatim: title)
         .font(Font.theme.harnessInquiryHeader)
         .foregroundStyle(Color.theme.textPrimary)
         .lineLimit(1)
         .truncationMode(.tail)
+        .help(title)
       if let kindTag = permissionKindTag(for: inquiry) {
         Text(verbatim: kindTag)
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.harnessTextSubtle)
+          .lineLimit(1)
+          .truncationMode(.tail)
           .padding(.horizontal, Theme.Space.note)
           .padding(.vertical, 1)
           .background(Color.theme.bgSunken)
           .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
       }
       sourceBadge(for: inquiry)
+        .fixedSize(horizontal: true, vertical: false)
+        .layoutPriority(1)
       Spacer(minLength: Theme.Space.step)
       if model.inquiries.count > 1, let index = model.activeInquiryIndex {
         inquiryPager(currentIndex: index, total: model.inquiries.count)
@@ -195,22 +202,19 @@ struct HarnessInquiryDockView: View {
     case .question(let questions):
       let draft = model.questionDraft(for: inquiry.id, count: questions.count)
       if questions.indices.contains(draft.currentQuestionIndex) {
-        let header = questions[draft.currentQuestionIndex].header.trimmingCharacters(
-          in: .whitespacesAndNewlines)
+        let header = HarnessTextSanitizer.sanitizeTitle(
+          questions[draft.currentQuestionIndex].header)
         if !header.isEmpty { return header }
       }
       return localization.string(.harnessInquiryDefaultTitle)
     case .permission(let permission):
-      return permission.title
+      return HarnessTextSanitizer.sanitizeTitle(permission.title)
     }
   }
 
   private func permissionKindTag(for inquiry: HarnessInquiry) -> String? {
-    guard case .permission(let permission) = inquiry.kind,
-      let kind = permission.kind?.trimmingCharacters(in: .whitespacesAndNewlines),
-      !kind.isEmpty
-    else { return nil }
-    return kind
+    guard case .permission(let permission) = inquiry.kind else { return nil }
+    return HarnessTextSanitizer.sanitizeOptionalTitle(permission.kind)
   }
 
   private func sessionDisplayLabel(for sessionId: String) -> String {

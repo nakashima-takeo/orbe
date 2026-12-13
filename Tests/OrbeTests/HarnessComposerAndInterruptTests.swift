@@ -113,6 +113,7 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     let stream = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), cwd: env.repoRoot.path, actions: actions)
     stream.configurePreviewInteraction(isLive: true)
+    stream.focusCoordinator.setSimulatedFocus(.composer)
     let composer = stream.composer
 
     // 同期即表示: "/" 入力直後に /model が即時表示される。
@@ -295,6 +296,7 @@ extension HarnessComposerAndInterruptTests {
     let stream = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), cwd: "/repo", actions: actions)
     stream.configurePreviewInteraction(isLive: true)
+    stream.focusCoordinator.setSimulatedFocus(.composer)
     let composer = stream.composer
 
     composer.updateDraftFromUser("/")

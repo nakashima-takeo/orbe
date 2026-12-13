@@ -36,19 +36,16 @@ extension HarnessStreamModel {
       }
       isLive = preview.isLiveOverride ?? defaultLive
       hasRunningTurn = preview.hasRunningTurn
-      hasPermissionInquiry = inquiries.contains(where: \.isPermission)
       isModelSwitching = preview.isModelSwitching
       queuedHumanInputs = preview.queuedHumanInputs
     } else if let hub = liveHub {
       isLive = true
       hasRunningTurn = hub.hasRunningTurn
-      hasPermissionInquiry = inquiries.contains(where: \.isPermission)
       isModelSwitching = hub.isModelSwitching
       queuedHumanInputs = hub.queuedHumanInputs
     } else {
       isLive = false
       hasRunningTurn = false
-      hasPermissionInquiry = false
       isModelSwitching = false
       queuedHumanInputs = []
     }
@@ -147,7 +144,17 @@ extension HarnessStreamModel {
     focusCoordinator.applyPendingDockFocusIfOwned(
       in: boundBody?.hostView,
       isLive: isLive,
-      hasInquiries: !inquiries.isEmpty
+      hasInquiries: !inquiries.isEmpty,
+      isOtherInputAvailable: inquiryDock.isOtherInputAvailable
+    )
+  }
+
+  func handleDockOtherTextViewAttached() {
+    focusCoordinator.applyPendingDockOtherFocusIfOwned(
+      in: boundBody?.hostView,
+      isLive: isLive,
+      hasInquiries: !inquiries.isEmpty,
+      isOtherInputAvailable: inquiryDock.isOtherInputAvailable
     )
   }
 
@@ -240,11 +247,11 @@ extension HarnessStreamModel {
     guard !trimmed.isEmpty else { return }
 
     if trimmed == "/model" {
-      composer.clearAfterSubmit(submittedText: nil, cwd: resolvedCwdPath())
+      composer.clearAfterSubmit()
       openModelPalette()
       return
     }
-    composer.clearAfterSubmit(submittedText: raw, cwd: resolvedCwdPath())
+    composer.clearAfterSubmit()
     hub.submitHuman(raw)
     if inspectedSessionId != nil {
       inspectSession(nil)
@@ -253,13 +260,18 @@ extension HarnessStreamModel {
   }
 
   func interruptConversation() {
-    guard let hub = liveHub, hub.hasRunningTurn || hasPermissionInquiry else { return }
-    composer.disarmInterrupt()
-    let recovered = hub.interrupt()
-    if !recovered.isEmpty {
-      let joined = recovered.map(\.shown).joined(separator: "\n")
-      composer.restoreRecoveredInput(joined)
+    if let hub = liveHub {
+      guard hub.hasRunningTurn || !hub.inquiries.isEmpty else { return }
+      composer.disarmInterrupt()
+      let recovered = hub.interrupt()
+      if !recovered.isEmpty {
+        let joined = recovered.map(\.shown).joined(separator: "\n")
+        composer.restoreRecoveredInput(joined)
+      }
+      return
     }
+    guard previewSource != nil, hasRunningTurn || !inquiries.isEmpty else { return }
+    composer.disarmInterrupt()
   }
 
   func submitInquiryAnswer(inquiryId: String, answer: HarnessInquiryAnswer) -> String? {
@@ -284,8 +296,7 @@ extension HarnessStreamModel {
   // MARK: - Private Key Handlers
 
   private func isSlashPopupActive(for responder: HarnessFocusCoordinator.ResponderKind) -> Bool {
-    guard isLive, composer.isSlashPopupOpen else { return false }
-    return responder == .composer || composer.forcesSlashPopupForPreview
+    isLive && composer.isSlashPopupOpen && responder == .composer
   }
 
   private func handleEscapeKey(

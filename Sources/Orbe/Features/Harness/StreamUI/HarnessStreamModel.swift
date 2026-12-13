@@ -72,7 +72,6 @@ final class HarnessStreamModel {
   var inquiries: [HarnessInquiry] = []
   var isLive = false
   var hasRunningTurn = false
-  var hasPermissionInquiry = false
   var isModelSwitching = false
   var queuedHumanInputs: [String] = []
   private(set) var inspectedSessionId: String?
@@ -112,6 +111,7 @@ final class HarnessStreamModel {
     self.actions = actions
     inquiryDock.attach(stream: self)
     composer.attach(stream: self)
+    bindFocusCoordinator()
     reloadAll()
     if let pendingSessionId = body.consumePendingFocusInquirySessionId() {
       handleFocusInquiry(sessionId: pendingSessionId)
@@ -124,7 +124,14 @@ final class HarnessStreamModel {
     self.actions = actions
     inquiryDock.attach(stream: self)
     composer.attach(stream: self)
+    bindFocusCoordinator()
     reloadAll()
+  }
+
+  private func bindFocusCoordinator() {
+    focusCoordinator.onActiveFocusChange = { [weak self] focus in
+      self?.composer.setComposerFocused(focus == .composer)
+    }
   }
 
   static func preview(

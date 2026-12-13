@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import XCTest
 
 @testable import Orbe
 
@@ -6,7 +8,11 @@ import SwiftUI
 extension DesignGallerySnapshotTests {
   func renderHarnessSnapshots(dir: URL) throws {
     let size = NSSize(width: 920, height: 680)
+    try renderHarnessStreamAndStateSnapshots(size: size, dir: dir)
+    try renderHarnessInteractiveAndPaletteSnapshots(size: size, dir: dir)
+  }
 
+  private func renderHarnessStreamAndStateSnapshots(size: NSSize, dir: URL) throws {
     let rootModel = DesignSceneFixtures.harnessRichStreamModel()
     if let diffItem = rootModel.displayedCommittedItems.first(where: { item in
       if case .log(let log) = item.kind { return log.diffStats != nil }
@@ -39,16 +45,35 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       harnessStage(DesignSceneFixtures.harnessUnavailableModel()),
       size: size, name: "harness_state_unavailable.png", dir: dir)
+  }
 
-    try writePNG(
-      harnessInteractiveStage(DesignSceneFixtures.harnessInquiryQuestionModel()),
-      size: size, name: "harness_inquiry_question.png", dir: dir)
-    try writePNG(
-      harnessInteractiveStage(DesignSceneFixtures.harnessInquiryPermissionModel()),
-      size: size, name: "harness_inquiry_permission.png", dir: dir)
-    try writePNG(
-      harnessInteractiveStage(DesignSceneFixtures.harnessComposerSlashModel()),
-      size: size, name: "harness_composer_slash.png", dir: dir)
+  private func renderHarnessInteractiveAndPaletteSnapshots(size: NSSize, dir: URL) throws {
+    try writeInteractiveHarnessPair(
+      InteractiveHarnessShot(
+        name: "harness_inquiry_question.png",
+        size: size,
+        focus: .dock,
+        makeModel: { DesignSceneFixtures.harnessInquiryQuestionModel() }
+      ),
+      dir: dir)
+    try writeInteractiveHarnessPair(
+      InteractiveHarnessShot(
+        name: "harness_inquiry_permission.png",
+        size: size,
+        focus: .dock,
+        makeModel: { DesignSceneFixtures.harnessInquiryPermissionModel() }
+      ),
+      dir: dir)
+    try writeInteractiveHarnessPair(
+      InteractiveHarnessShot(
+        name: "harness_composer_slash.png",
+        size: size,
+        focus: .composer,
+        makeModel: { DesignSceneFixtures.harnessComposerSlashModel() },
+        prepare: { $0.composer.updateDraftFromUser("/") },
+        waitUntil: { $0.composer.slashCandidates.count >= 5 }
+      ),
+      dir: dir)
 
     let paletteSize = NSSize(width: 680, height: 520)
     let modelPalette = DesignSceneFixtures.harnessModelPaletteModel(withError: true)
@@ -60,6 +85,79 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       harnessPaletteStage(sessionsPalette.render, canvas: paletteSize),
       size: paletteSize, name: "harness_palette_sessions.png", dir: dir)
+  }
+
+  private struct InteractiveHarnessShot {
+    let name: String
+    let size: NSSize
+    let focus: HarnessFocusCoordinator.ActiveFocus
+    let makeModel: () -> HarnessStreamModel
+    var prepare: (HarnessStreamModel) -> Void = { _ in }
+    var waitUntil: ((HarnessStreamModel) -> Bool)?
+  }
+
+  /// 各外観ごとに独立したモデルと実窓を作成し、本番と同じ実 `firstResponder` と非同期スキル読込で撮影する。
+  private func writeInteractiveHarnessPair(_ shot: InteractiveHarnessShot, dir: URL) throws {
+    let base = (shot.name as NSString).deletingPathExtension
+    for dark in [true, false] {
+      let model = shot.makeModel()
+      let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      let host = NSHostingView(
+        rootView: harnessInteractiveStage(model)
+          .frame(width: shot.size.width, height: shot.size.height))
+      host.frame = NSRect(origin: .zero, size: shot.size)
+      host.appearance = appearance
+      let window = OrbeWindowFake(
+        contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+      window.appearance = appearance
+      window.contentView = host
+      window.onFirstResponderChange = { [weak model] responder in
+        MainActor.assumeIsolated { model?.syncFirstResponder(responder) }
+      }
+      defer {
+        window.onFirstResponderChange = nil
+        window.contentView = nil
+        model.cancelBackgroundWork()
+      }
+      mountAndFocusInteractiveHarness(shot: shot, model: model, host: host, window: window)
+      let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+      host.cacheDisplay(in: host.bounds, to: rep)
+      let url = dir.appendingPathComponent(dark ? shot.name : "\(base)_light.png")
+      try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
+      print("[gallery] wrote \(url.path)")
+    }
+  }
+
+  private func mountAndFocusInteractiveHarness(
+    shot: InteractiveHarnessShot,
+    model: HarnessStreamModel,
+    host: NSView,
+    window: OrbeWindowFake
+  ) {
+    let deadline = Date().addingTimeInterval(2.0)
+    while Date() < deadline {
+      host.layoutSubtreeIfNeeded()
+      let target: NSView? =
+        shot.focus == .dock
+        ? model.focusCoordinator.dockFocusView
+        : model.focusCoordinator.composerTextView
+      if let target, target.window === window {
+        window.makeFirstResponder(target)
+        break
+      }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+    }
+    shot.prepare(model)
+    let readyDeadline = Date().addingTimeInterval(2.0)
+    while Date() < readyDeadline {
+      host.layoutSubtreeIfNeeded()
+      if model.focusCoordinator.activeFocus == shot.focus, shot.waitUntil?(model) ?? true {
+        break
+      }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+    }
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    host.layoutSubtreeIfNeeded()
   }
 
   private func harnessStage(_ model: HarnessStreamModel) -> some View {

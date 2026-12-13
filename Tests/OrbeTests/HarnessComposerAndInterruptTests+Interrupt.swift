@@ -111,7 +111,7 @@ extension HarnessComposerAndInterruptTests {
   ) throws {
     hub.submitHuman("!permission gate-stop")
     _ = try Support.waitForPermission(in: hub, title: "gate-stop", sessionId: "s1")
-    pumpMain(until: { stream.hasPermissionInquiry && !stream.inquiries.isEmpty })
+    pumpMain(until: { stream.inquiries.first?.isPermission == true })
 
     // 確認ドック展開中: キーボード中断（Esc 連打・⌃C）は無効。
     XCTAssertTrue(stream.handleLocalKeyDown(esc))
@@ -123,7 +123,7 @@ extension HarnessComposerAndInterruptTests {
     // 稼働中にスキル入力を待機させ、明示停止ボタン経路で中断 → 空入力欄へ shown 原文が自動復元される。
     hub.submitHuman("/greet raw-args")
     XCTAssertEqual(stream.queuedHumanInputs, ["/greet raw-args"])
-    XCTAssertTrue(stream.hasRunningTurn || stream.hasPermissionInquiry)
+    XCTAssertTrue(stream.hasRunningTurn || !stream.inquiries.isEmpty)
     stream.composer.updateDraftFromUser("")
     stream.interruptConversation()
     XCTAssertEqual(

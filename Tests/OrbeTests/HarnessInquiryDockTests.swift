@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -33,12 +34,6 @@ final class HarnessInquiryDockTests: OrbeTestCase {
       Support.shutdown(hub)
     }
     let dock = stream.inquiryDock
-    let otherView = MessageTextView(
-      metrics: .init(
-        font: .systemFont(ofSize: 13), height: 22, lineHeight: 22, leading: 0, trailing: 0))
-    let dockView = HarnessInquiryFocusView(frame: .zero)
-    stream.focusCoordinator.registerDockFocus(dockView)
-    stream.focusCoordinator.registerDockOther(otherView)
 
     let askLine = try Support.toolLine(
       "AskUserQuestion",
@@ -75,7 +70,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
       return XCTFail("質問型問い合わせが期待される")
     }
 
-    verifyInitialUnselectedAndOtherFocusDiscipline(
+    try verifyInitialUnselectedAndOtherFocusDiscipline(
       dock: dock, stream: stream, inquiryId: inquiry.id, questions: questions)
     verifyMultiSelectDefinitionOrderAndIncompleteJump(
       dock: dock, hub: hub, inquiryId: inquiry.id, questions: questions)
@@ -107,7 +102,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     XCTAssertEqual(hub.inquiries.count, 1, "初期未選択の Enter で誤送信しない")
 
     // 不正 optionId 送信はエラー表示に留まりクラッシュしない。
-    dock.submitPermission(optionId: "nonexistent_option")
+    dock.submitPermission(inquiryId: first.id, optionId: "nonexistent_option")
     XCTAssertNotNil(dock.errorMessage, "例外時はドック内へエラーを表示する")
     XCTAssertEqual(hub.inquiries.count, 1)
 
@@ -129,7 +124,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
       timeout: Support.timeout, "2 件目の許可要求到着")
     let second = try XCTUnwrap(dock.activeInquiry)
     XCTAssertNil(dock.permissionDraft(for: second.id).selectedButtonIndex)
-    dock.submitPermission(optionId: "opt_reject_custom")
+    dock.submitPermission(inquiryId: second.id, optionId: "opt_reject_custom")
     Support.waitForOutcomes(in: hub, atLeast: 1)
 
     let lines = try String(contentsOfFile: answerLog, encoding: .utf8)
@@ -164,7 +159,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     let dock = stream.inquiryDock
     XCTAssertEqual(dock.activeInquiryId, "q1")
     dock.selectSingleOption(at: 1, focusOtherIfSelected: false)
-    dock.updateOtherText("draft-q1")
+    dock.updateOtherText("draft-q1", inquiryId: "q1", questionIndex: 0)
 
     // p1 へ巡回して rawInput 展開。
     dock.cycleInquiry(delta: 1)
@@ -201,12 +196,49 @@ final class HarnessInquiryDockTests: OrbeTestCase {
 extension HarnessInquiryDockTests {
   // MARK: - Helpers
 
+  private func mountDockWindow(
+    dock: HarnessInquiryDockModel,
+    stream: HarnessStreamModel
+  ) throws -> (OrbeWindowFake, HarnessInquiryFocusView) {
+    let host = try XCTUnwrap(stream.boundBody?.hostView)
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 760, height: 480),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: HarnessInquiryDockView(model: dock, stream: stream)
+        .frame(width: 760)
+        .environment(\.localization, LocalizationStore(language: .ja))
+        .environment(\.chromeFontResolver, ChromeFontResolver())
+    )
+    host.setContent(hosting)
+    window.contentView = host
+    window.onFirstResponderChange = { [weak stream] responder in
+      MainActor.assumeIsolated { stream?.syncFirstResponder(responder) }
+    }
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream.focusCoordinator.dockFocusView?.window != nil
+      },
+      timeout: Support.timeout, "実 HarnessInquiryDockView のフォーカサーがマウントされる")
+    let focusView = try XCTUnwrap(stream.focusCoordinator.dockFocusView)
+    window.makeFirstResponder(focusView)
+    XCTAssertEqual(stream.focusCoordinator.activeFocus, .dock)
+    return (window, focusView)
+  }
+
   private func verifyInitialUnselectedAndOtherFocusDiscipline(
     dock: HarnessInquiryDockModel,
     stream: HarnessStreamModel,
     inquiryId: String,
     questions: [HarnessUserQuestion]
-  ) {
+  ) throws {
+    let (window, focusView) = try mountDockWindow(dock: dock, stream: stream)
+    defer {
+      window.onFirstResponderChange = nil
+      window.contentView = nil
+    }
+
     // 初期未選択: ボタン無効・Enter 無効・リピート無効。
     XCTAssertFalse(dock.canTriggerPrimaryQuestionButton(inquiryId: inquiryId, questions: questions))
     dock.handleDockKey(.confirm, isRepeat: false)
@@ -221,21 +253,38 @@ extension HarnessInquiryDockTests {
       dock.canTriggerPrimaryQuestionButton(inquiryId: inquiryId, questions: questions),
       "空の「その他」では主ボタン無効")
     XCTAssertTrue(dock.isOtherInputAvailable)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream.focusCoordinator.dockOtherTextView?.window != nil
+      },
+      timeout: Support.timeout, "「その他」入力欄がマウントされる")
+    XCTAssertTrue(
+      window.firstResponder === focusView,
+      "キーボード選択で「その他」欄がマウントされても焦点を奪わない")
 
-    // 空の「その他」で Enter を押して初めて明示的に dockOther へ優先焦点が移る（送信はしない）。
-    let host = stream.boundBody?.hostView
-    let window = OrbeWindowFake()
-    window.contentView = host
-    let other = stream.focusCoordinator.dockOtherTextView!
-    let focusView = stream.focusCoordinator.dockFocusView!
-    host?.addSubview(focusView)
-    host?.addSubview(other)
-    window.makeFirstResponder(focusView)
-    stream.focusCoordinator.sync(firstResponder: focusView)
+    // 空の「その他」で Enter を押して初めて明示的に dockOther へ焦点が移る。
     dock.handleDockKey(.confirm, isRepeat: false)
+    let other = try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
     XCTAssertTrue(
       window.firstResponder === other, "空「その他」での明示 Enter のみ自由入力欄へ焦点を移す")
-    window.contentView = nil
+
+    // 未選択「その他」クリック初回展開: 未マウント状態からの遅延マウント着地で dockOther へ移る。
+    dock.selectSingleOption(at: 0, focusOtherIfSelected: false)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream.focusCoordinator.dockOtherTextView == nil
+      },
+      timeout: Support.timeout, "他選択肢選択で「その他」入力欄がアンマウントされる")
+    dock.selectSingleOption(at: 2, focusOtherIfSelected: true)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let mountedOther = stream.focusCoordinator.dockOtherTextView else { return false }
+        return mountedOther.window != nil && window.firstResponder === mountedOther
+      },
+      timeout: Support.timeout, "未選択「その他」初回展開でも遅延マウント着地で自由入力欄へ移る")
   }
 
   private func verifyMultiSelectDefinitionOrderAndIncompleteJump(
@@ -253,7 +302,7 @@ extension HarnessInquiryDockTests {
     dock.handleDockKey(.space, isRepeat: false)
     dock.handleDockKey(.digit(0), isRepeat: false)  // X
     dock.handleDockKey(.digit(3), isRepeat: false)  // その他チェック
-    dock.updateOtherText("  custom  ")
+    dock.updateOtherText("  custom  ", inquiryId: inquiryId, questionIndex: 1)
     let formatted = dock.formattedAnswer(
       for: questions[1], draft: dock.questionDraft(for: inquiryId, count: 3).items[1])
     XCTAssertEqual(formatted, "X, Z, custom", "複数選択は定義順ラベル＋トリム済みその他を ', ' 連結")
@@ -262,7 +311,7 @@ extension HarnessInquiryDockTests {
     dock.handleDockKey(.confirm, isRepeat: false)
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 2)
     dock.selectSingleOption(at: 0, focusOtherIfSelected: false)
-    dock.updateOtherText("only-other")
+    dock.updateOtherText("only-other", inquiryId: inquiryId, questionIndex: 2)
 
     // 問 0 はまだ空「その他」（未回答）のままなので、最終問確定でも送信せず問 0 へ自動ジャンプする。
     XCTAssertFalse(dock.canTriggerPrimaryQuestionButton(inquiryId: inquiryId, questions: questions))

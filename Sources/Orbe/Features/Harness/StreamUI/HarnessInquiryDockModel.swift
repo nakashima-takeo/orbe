@@ -22,7 +22,11 @@ final class HarnessInquiryDockModel {
     var isRawInputExpanded = false
   }
 
+  static let permissionClickGuardInterval: TimeInterval = 0.35
+
   @ObservationIgnored weak var stream: HarnessStreamModel?
+  @ObservationIgnored var now: () -> Date = { Date() }
+  @ObservationIgnored private var activeInquiryActivatedAt: Date?
   @ObservationIgnored private var permissionDiffCache = HarnessBoundedCache<
     HarnessDiffCacheKey, HarnessDiffResult
   >(limit: 32)
@@ -64,11 +68,16 @@ final class HarnessInquiryDockModel {
 
   /// ハブ側の問い合わせ一覧へ同期し、消滅した ID の下書きを自動掃除する。
   func sync(inquiries next: [HarnessInquiry]) {
+    guard inquiries != next else { return }
     let previousActiveId = activeInquiryId
     inquiries = next
     let validIds = Set(next.map(\.id))
-    questionDraftsById = questionDraftsById.filter { validIds.contains($0.key) }
-    permissionDraftsById = permissionDraftsById.filter { validIds.contains($0.key) }
+    if questionDraftsById.keys.contains(where: { !validIds.contains($0) }) {
+      questionDraftsById = questionDraftsById.filter { validIds.contains($0.key) }
+    }
+    if permissionDraftsById.keys.contains(where: { !validIds.contains($0) }) {
+      permissionDraftsById = permissionDraftsById.filter { validIds.contains($0.key) }
+    }
 
     for inquiry in next {
       switch inquiry.kind {
@@ -91,31 +100,43 @@ final class HarnessInquiryDockModel {
     } else {
       activeInquiryId = next.first?.id
     }
-    if activeInquiryId != previousActiveId {
-      errorMessage = nil
-      otherTextProgrammaticSerial &+= 1
-    }
+    handleActiveInquiryChanged(from: previousActiveId)
   }
 
   func selectInquiry(forSession sessionId: String) {
+    let previousActiveId = activeInquiryId
     if let match = inquiries.first(where: { $0.sessionId == sessionId }) {
       if activeInquiryId != match.id {
+        stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
         activeInquiryId = match.id
-        errorMessage = nil
-        otherTextProgrammaticSerial &+= 1
       }
     } else if activeInquiryId == nil {
       activeInquiryId = inquiries.first?.id
     }
+    handleActiveInquiryChanged(from: previousActiveId)
   }
 
   func cycleInquiry(delta: Int) {
     guard inquiries.count > 1, let current = activeInquiryIndex else { return }
+    let previousActiveId = activeInquiryId
+    stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
     let count = inquiries.count
     let nextIndex = (current + delta % count + count) % count
     activeInquiryId = inquiries[nextIndex].id
+    handleActiveInquiryChanged(from: previousActiveId)
+  }
+
+  private func handleActiveInquiryChanged(from previousId: String?) {
+    guard activeInquiryId != previousId else { return }
     errorMessage = nil
     otherTextProgrammaticSerial &+= 1
+    activeInquiryActivatedAt = activeInquiryId == nil ? nil : now()
+    for targetId in [previousId, activeInquiryId].compactMap({ $0 }) {
+      if var draft = permissionDraftsById[targetId], draft.selectedButtonIndex != nil {
+        draft.selectedButtonIndex = nil
+        permissionDraftsById[targetId] = draft
+      }
+    }
   }
 
   func questionDraft(for inquiryId: String, count: Int) -> QuestionInquiryDraft {
@@ -143,6 +164,7 @@ final class HarnessInquiryDockModel {
     guard let inquiry = activeInquiry, case .question(let questions) = inquiry.kind,
       questions.indices.contains(index)
     else { return }
+    stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
     mutateQuestionDraft(inquiry.id, count: questions.count) { draft in
       draft.currentQuestionIndex = index
     }
@@ -195,14 +217,17 @@ final class HarnessInquiryDockModel {
     }
   }
 
-  func updateOtherText(_ text: String) {
-    guard let inquiry = activeInquiry, case .question(let questions) = inquiry.kind else { return }
-    let currentIdx = questionDraft(for: inquiry.id, count: questions.count).currentQuestionIndex
-    guard questions.indices.contains(currentIdx) else { return }
-    mutateQuestionDraft(inquiry.id, count: questions.count) { draft in
-      draft.items[currentIdx].otherText = text
+  func updateOtherText(_ text: String, inquiryId: String, questionIndex: Int) {
+    guard let inquiry = inquiries.first(where: { $0.id == inquiryId }),
+      case .question(let questions) = inquiry.kind,
+      questions.indices.contains(questionIndex)
+    else { return }
+    mutateQuestionDraft(inquiryId, count: questions.count) { draft in
+      draft.items[questionIndex].otherText = text
     }
-    errorMessage = nil
+    if activeInquiryId == inquiryId {
+      errorMessage = nil
+    }
   }
 
   func handleOtherTextCommit() {
@@ -237,9 +262,28 @@ final class HarnessInquiryDockModel {
     permissionDraftsById[inquiry.id] = draft
   }
 
-  func submitPermission(optionId: String) {
-    guard let inquiry = activeInquiry, inquiry.isPermission else { return }
+  func submitPermission(inquiryId: String, optionId: String) {
+    guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
     submitAnswer(inquiryId: inquiry.id, answer: .permission(optionId: optionId))
+  }
+
+  func submitPermissionFromClick(inquiryId: String, optionId: String) {
+    guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
+    if let event = NSApp.currentEvent {
+      switch event.type {
+      case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown,
+        .otherMouseUp:
+        if event.clickCount > 1 { return }
+      default:
+        break
+      }
+    }
+    if let activatedAt = activeInquiryActivatedAt,
+      now().timeIntervalSince(activatedAt) < Self.permissionClickGuardInterval
+    {
+      return
+    }
+    submitPermission(inquiryId: inquiryId, optionId: optionId)
   }
 
   /// 主窓単一関門（`firstResponder === dockFocusView`）から届くドック操作キーを処理する。

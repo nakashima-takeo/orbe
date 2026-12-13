@@ -5,7 +5,8 @@ struct HarnessInquiryPermissionView: View {
   let inquiryId: String
   let permission: HarnessPermissionInquiry
   let model: HarnessInquiryDockModel
-  let stream: HarnessStreamModel
+
+  private static let optionButtonMaxWidth: CGFloat = 240
 
   @Environment(\.localization) private var localization
   @State private var hoveredOptionIndex: Int?
@@ -15,30 +16,51 @@ struct HarnessInquiryPermissionView: View {
     VStack(alignment: .leading, spacing: Theme.Space.step) {
       if hasMaterial {
         materialContainer(draft: draft)
+      } else {
+        let fullTitle = HarnessTextSanitizer.sanitizeTitle(permission.title)
+        if !fullTitle.isEmpty {
+          Text(verbatim: fullTitle)
+            .font(Font.theme.harnessInquiryBody)
+            .foregroundStyle(Color.theme.textSecondary)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+        }
       }
       optionsFooter(draft: draft)
     }
     .padding(.leading, Theme.Layout.harnessInquiryIndent)
   }
 
+  private var visibleContent: [HarnessACPToolContent] {
+    permission.content.filter { block in
+      switch block {
+      case .diff: true
+      case .text(let text): !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      }
+    }
+  }
+
   private var hasMaterial: Bool {
-    !permission.content.isEmpty || permission.contentTruncated
+    !visibleContent.isEmpty || permission.contentTruncated
       || (permission.rawInput?.isEmpty == false)
   }
 
   private func materialContainer(
     draft: HarnessInquiryDockModel.PermissionInquiryDraft
   ) -> some View {
-    ScrollView(.vertical) {
+    let blocks = visibleContent
+    return ScrollView(.vertical) {
       VStack(alignment: .leading, spacing: Theme.Space.note) {
-        ForEach(permission.content.indices, id: \.self) { idx in
-          contentBlockView(permission.content[idx])
+        ForEach(blocks.indices, id: \.self) { idx in
+          contentBlockView(blocks[idx])
         }
         if permission.contentTruncated {
           truncationNotice
         }
         if let rawInput = permission.rawInput, !rawInput.isEmpty {
-          rawInputSection(rawInput: rawInput, expanded: draft.isRawInputExpanded)
+          rawInputSection(
+            rawInput: rawInput, expanded: draft.isRawInputExpanded,
+            alwaysExpanded: blocks.isEmpty)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -61,8 +83,9 @@ struct HarnessInquiryPermissionView: View {
   }
 
   @ViewBuilder
-  private func rawInputSection(rawInput: String, expanded: Bool) -> some View {
-    if permission.content.isEmpty {
+  private func rawInputSection(rawInput: String, expanded: Bool, alwaysExpanded: Bool) -> some View
+  {
+    if alwaysExpanded {
       codeBlock(rawInput)
       if permission.rawInputTruncated {
         truncationNotice
@@ -134,13 +157,13 @@ struct HarnessInquiryPermissionView: View {
       let hint =
         model.inquiries.count > 1
         ? "\(baseHint) · \(localization.string(.harnessInquiryHintTabCycle))" : baseHint
-      HStack(spacing: Theme.Space.step) {
+      VStack(alignment: .leading, spacing: Theme.Space.note) {
         Text(verbatim: hint)
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
-        Spacer(minLength: Theme.Space.step)
-        HStack(spacing: Theme.Space.note) {
+          .truncationMode(.tail)
+        TaskPaletteWrapLayout(spacing: Theme.Space.note, lineSpacing: Theme.Space.note) {
           ForEach(permission.options.indices, id: \.self) { idx in
             permissionOptionButton(
               index: idx,
@@ -149,6 +172,7 @@ struct HarnessInquiryPermissionView: View {
             )
           }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
   }
@@ -161,21 +185,24 @@ struct HarnessInquiryPermissionView: View {
     let isHovered = hoveredOptionIndex == index
     let style = buttonStyle(for: option.kind, isHovered: isHovered)
     return Button {
-      model.submitPermission(optionId: option.optionId)
+      model.submitPermissionFromClick(inquiryId: inquiryId, optionId: option.optionId)
     } label: {
       HStack(spacing: Theme.Space.tick) {
         if index < 9 {
           Text(verbatim: "\(index + 1)")
             .font(Font.theme.harnessMeta)
             .foregroundStyle(style.indexColor)
+            .fixedSize()
         }
         Text(verbatim: option.name)
           .font(style.isPrimary ? Font.theme.harnessButtonPrimary : Font.theme.harnessButton)
           .foregroundStyle(style.textColor)
           .lineLimit(1)
+          .truncationMode(.tail)
       }
       .padding(.horizontal, Theme.Layout.harnessInquiryButtonPadX)
       .frame(height: Theme.Layout.harnessInquiryButtonHeight)
+      .frame(maxWidth: Self.optionButtonMaxWidth)
       .background(style.background)
       .overlay(
         RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius)
@@ -187,10 +214,10 @@ struct HarnessInquiryPermissionView: View {
       .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius))
     }
     .buttonStyle(.plain)
+    .help(option.name)
     .onHover {
       hoveredOptionIndex = $0 ? index : (hoveredOptionIndex == index ? nil : hoveredOptionIndex)
     }
-    .fixedSize()
   }
 
   private struct OptionButtonStyle {
