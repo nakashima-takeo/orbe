@@ -38,6 +38,7 @@ struct HarnessTabScreenView<Dock: View, Footer: View>: View {
       }
       dock()
       footer()
+        .zIndex(2)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(translucency.baseFill)

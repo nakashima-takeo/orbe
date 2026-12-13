@@ -1,0 +1,236 @@
+import SwiftUI
+
+/// 確認ドックの許可型コンテンツ（diff/`text`/`rawInput` 確認材料・切り詰め通知・動的 `options` ボタン）。
+struct HarnessInquiryPermissionView: View {
+  let inquiryId: String
+  let permission: HarnessPermissionInquiry
+  let model: HarnessInquiryDockModel
+  let stream: HarnessStreamModel
+
+  @Environment(\.localization) private var localization
+  @State private var hoveredOptionIndex: Int?
+
+  var body: some View {
+    let draft = model.permissionDraft(for: inquiryId)
+    VStack(alignment: .leading, spacing: Theme.Space.step) {
+      if hasMaterial {
+        materialContainer(draft: draft)
+      }
+      optionsFooter(draft: draft)
+    }
+    .padding(.leading, Theme.Layout.harnessInquiryIndent)
+  }
+
+  private var hasMaterial: Bool {
+    !permission.content.isEmpty || permission.contentTruncated
+      || (permission.rawInput?.isEmpty == false)
+  }
+
+  private func materialContainer(
+    draft: HarnessInquiryDockModel.PermissionInquiryDraft
+  ) -> some View {
+    ScrollView(.vertical) {
+      VStack(alignment: .leading, spacing: Theme.Space.note) {
+        ForEach(permission.content.indices, id: \.self) { idx in
+          contentBlockView(permission.content[idx])
+        }
+        if permission.contentTruncated {
+          truncationNotice
+        }
+        if let rawInput = permission.rawInput, !rawInput.isEmpty {
+          rawInputSection(rawInput: rawInput, expanded: draft.isRawInputExpanded)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .frame(maxHeight: Theme.Layout.harnessInquiryMaterialMaxHeight)
+    .fixedSize(horizontal: false, vertical: true)
+  }
+
+  @ViewBuilder
+  private func contentBlockView(_ block: HarnessACPToolContent) -> some View {
+    switch block {
+    case .diff(let path, let oldText, let newText):
+      HarnessDiffBlockView(
+        path: path,
+        result: model.cachedDiff(oldText: oldText, newText: newText),
+        minWidth: 0
+      )
+    case .text(let text):
+      codeBlock(text)
+    }
+  }
+
+  @ViewBuilder
+  private func rawInputSection(rawInput: String, expanded: Bool) -> some View {
+    if permission.content.isEmpty {
+      codeBlock(rawInput)
+      if permission.rawInputTruncated {
+        truncationNotice
+      }
+    } else {
+      VStack(alignment: .leading, spacing: Theme.Space.tick) {
+        Button {
+          model.togglePermissionRawInput()
+        } label: {
+          HStack(spacing: Theme.Space.tick) {
+            MarkGlyph(
+              kind: expanded ? .chevronDown : .chevronRight,
+              width: Theme.Layout.harnessLogChevronSize,
+              color: Color.theme.textMuted
+            )
+            Text(
+              localization.string(
+                expanded ? .harnessInquiryHideRawInput : .harnessInquiryShowRawInput)
+            )
+            .font(Font.theme.harnessMeta)
+            .foregroundStyle(Color.theme.textMuted)
+          }
+        }
+        .buttonStyle(.plain)
+
+        if expanded {
+          codeBlock(rawInput)
+          if permission.rawInputTruncated {
+            truncationNotice
+          }
+        }
+      }
+    }
+  }
+
+  private func codeBlock(_ text: String) -> some View {
+    Text(verbatim: text)
+      .font(Font.theme.harnessLogBodyCode)
+      .lineSpacing(
+        Theme.Typography.harnessLogBodyCode.extraLeading(lineHeight: Theme.Typography.lineTerminal)
+      )
+      .foregroundStyle(Color.theme.textPrimary)
+      .textSelection(.enabled)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, Theme.Layout.harnessMarkdownCodePad)
+      .padding(.vertical, Theme.Space.note)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(Color.theme.harnessCodeBg)
+      .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessMarkdownCodeRadius))
+  }
+
+  private var truncationNotice: some View {
+    Text(localization.string(.harnessInquiryTruncatedContent))
+      .font(Font.theme.harnessMeta)
+      .foregroundStyle(Color.theme.harnessTextSubtle)
+  }
+
+  @ViewBuilder
+  private func optionsFooter(
+    draft: HarnessInquiryDockModel.PermissionInquiryDraft
+  ) -> some View {
+    if permission.options.isEmpty {
+      Text(localization.string(.harnessInquiryNoPermissionOptions))
+        .font(Font.theme.harnessInquiryDescription)
+        .foregroundStyle(Color.theme.textMuted)
+        .fixedSize(horizontal: false, vertical: true)
+    } else {
+      let baseHint = localization.string(.harnessInquiryHintPermission)
+      let hint =
+        model.inquiries.count > 1
+        ? "\(baseHint) · \(localization.string(.harnessInquiryHintTabCycle))" : baseHint
+      HStack(spacing: Theme.Space.step) {
+        Text(verbatim: hint)
+          .font(Font.theme.harnessMeta)
+          .foregroundStyle(Color.theme.harnessTextSubtle)
+          .lineLimit(1)
+        Spacer(minLength: Theme.Space.step)
+        HStack(spacing: Theme.Space.note) {
+          ForEach(permission.options.indices, id: \.self) { idx in
+            permissionOptionButton(
+              index: idx,
+              option: permission.options[idx],
+              isKeyboardSelected: draft.selectedButtonIndex == idx
+            )
+          }
+        }
+      }
+    }
+  }
+
+  private func permissionOptionButton(
+    index: Int,
+    option: HarnessACPPermissionOption,
+    isKeyboardSelected: Bool
+  ) -> some View {
+    let isHovered = hoveredOptionIndex == index
+    let style = buttonStyle(for: option.kind, isHovered: isHovered)
+    return Button {
+      model.submitPermission(optionId: option.optionId)
+    } label: {
+      HStack(spacing: Theme.Space.tick) {
+        if index < 9 {
+          Text(verbatim: "\(index + 1)")
+            .font(Font.theme.harnessMeta)
+            .foregroundStyle(style.indexColor)
+        }
+        Text(verbatim: option.name)
+          .font(style.isPrimary ? Font.theme.harnessButtonPrimary : Font.theme.harnessButton)
+          .foregroundStyle(style.textColor)
+          .lineLimit(1)
+      }
+      .padding(.horizontal, Theme.Layout.harnessInquiryButtonPadX)
+      .frame(height: Theme.Layout.harnessInquiryButtonHeight)
+      .background(style.background)
+      .overlay(
+        RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius)
+          .stroke(
+            isKeyboardSelected ? Color.theme.accentFocus : style.border,
+            lineWidth: isKeyboardSelected ? Theme.Stroke.focusRing : Theme.Stroke.hairline
+          )
+      )
+      .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius))
+    }
+    .buttonStyle(.plain)
+    .onHover {
+      hoveredOptionIndex = $0 ? index : (hoveredOptionIndex == index ? nil : hoveredOptionIndex)
+    }
+    .fixedSize()
+  }
+
+  private struct OptionButtonStyle {
+    let isPrimary: Bool
+    let textColor: Color
+    let indexColor: Color
+    let background: Color
+    let border: Color
+  }
+
+  private func buttonStyle(
+    for kind: HarnessACPPermissionOptionKind,
+    isHovered: Bool
+  ) -> OptionButtonStyle {
+    switch kind {
+    case .allowOnce:
+      OptionButtonStyle(
+        isPrimary: true,
+        textColor: Color.theme.onAccent,
+        indexColor: Color.theme.onAccent.opacity(0.75),
+        background: isHovered ? Color.theme.accentBright : Color.theme.accentPrimary,
+        border: .clear
+      )
+    case .allowAlways, .unknown:
+      OptionButtonStyle(
+        isPrimary: false,
+        textColor: Color.theme.textPrimary,
+        indexColor: Color.theme.harnessTextSubtle,
+        background: isHovered ? Color.theme.hoverFill : Color.theme.bgSunken,
+        border: Color.theme.surface1
+      )
+    case .rejectOnce, .rejectAlways:
+      OptionButtonStyle(
+        isPrimary: false,
+        textColor: Color.theme.danger,
+        indexColor: Color.theme.danger.opacity(0.75),
+        background: isHovered ? Color.theme.tintRed : .clear,
+        border: Color.theme.surface1
+      )
+    }
+  }
+}
