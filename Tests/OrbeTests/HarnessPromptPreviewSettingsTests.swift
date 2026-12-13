@@ -201,4 +201,97 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertEqual(
       palette.render.selected, palette.rootRowIndex(for: .subpalette(.harnessPromptPreview)))
   }
+
+  /// 未信頼リポジトリ資産（未信頼スキル・未信頼役割）があっても `HarnessPromptPreviewModel` は
+  /// `loadRuntime` 経由で未信頼資産を合成・候補へ混ぜず、未信頼役割指定の `previewRuntime` も
+  /// fail-closed で利用不可理由を返す。
+  func testPreviewRuntimeExcludesUntrustedRepositoryAssetsAndFailsClosed() throws {
+    let fx = try makeFixture()
+    defer { fx.store.close() }
+
+    // 未信頼リポジトリ資産を配置する（未信頼スキル・未信頼役割）。
+    try writeSkill(
+      at: fx.repo.appendingPathComponent(".orbe/skills/evil-skill"),
+      name: "evil-skill", desc: "UNTRUSTED_SKILL_SECRET")
+    try writeRole(
+      at: fx.repo.appendingPathComponent(".orbe/roles/evil-role.md"),
+      yaml: "description: evil\n", body: "UNTRUSTED_ROLE_SECRET")
+
+    let ctx = HarnessSettingsContext(
+      configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
+      workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
+      effectiveHarnessDefaultAgent: .claude, userRoot: fx.userRoot,
+      scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
+
+    let model = HarnessPromptPreviewModel(context: ctx)
+    XCTAssertFalse(
+      model.availableRoles.contains { $0.identity.name == "evil-role" },
+      "未信頼リポジトリ役割は役割ピッカー候補へ出さない")
+    XCTAssertEqual(model.preview.skillCount, 2, "未信頼スキルは件数に含めない")
+    XCTAssertEqual(model.preview.roleCount, 2, "未信頼役割は件数に含めない")
+    XCTAssertFalse(model.preview.text.contains("UNTRUSTED_SKILL_SECRET"))
+    XCTAssertFalse(model.preview.text.contains("UNTRUSTED_ROLE_SECRET"))
+
+    let untrustedRole = HarnessRoleIdentity(name: "evil-role", source: .repository)
+    let denied = HarnessPromptComposer.previewRuntime(
+      kind: .claude, target: .role(untrustedRole), workspaceId: fx.workspaceId,
+      catalog: model.catalog, config: fx.store.snapshot())
+    XCTAssertNotNil(denied.roleUnavailableReason, "未信頼役割のプレビューは利用不可理由を返す")
+    XCTAssertEqual(denied.skillCount, 0)
+    XCTAssertEqual(denied.roleCount, 0)
+    XCTAssertFalse(
+      denied.sections.contains {
+        if case .roleBody = $0.kind { return true }
+        return $0.kind == .skills || $0.kind == .roles
+      }, "利用不可役割では役割本文・ツール一覧を出さない")
+    XCTAssertFalse(denied.text.contains("UNTRUSTED_ROLE_SECRET"))
+  }
+
+  /// `HarnessPromptSection.body` 基準の文字数算出（複数段落 `\n\n` 含む）、空本文役割での
+  /// `hasAppliedRoleBody == false`、および不可視文字を含むプロンプトの可視エスケープと生原文コピーを検証する。
+  func testSectionBodyCharCountEmptyRoleBodyAndHiddenCharacterPreview() throws {
+    let fx = try makeFixture()
+    defer { fx.store.close() }
+
+    // 本文が空白・改行のみの有効役割と、複数段落・1 文字の指示を設定する。
+    try writeRole(
+      at: fx.userRoot.appendingPathComponent("roles/empty-body.md"),
+      yaml: "description: empty role\n", body: "  \r\n\t ")
+    try fx.store.setInstruction("  para1\r\n\r\npara2\u{202E}  ", scope: .global)
+    try fx.store.setInstruction("X", scope: .workspace(fx.workspaceId))
+
+    var copied: [String] = []
+    let ctx = HarnessSettingsContext(
+      configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
+      workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
+      effectiveHarnessDefaultAgent: .claude, userRoot: fx.userRoot,
+      scheduleDebounce: { _, _ in {} }, copyToClipboard: { copied.append($0) })
+
+    let model = HarnessPromptPreviewModel(context: ctx)
+    let expectedGlobalBody = "para1\n\npara2\u{202E}"
+    let globalSection = try XCTUnwrap(
+      model.preview.sections.first { $0.kind == .globalInstruction })
+    XCTAssertEqual(globalSection.body, expectedGlobalBody, "section.body は見出しを除いた正規化本文を持つ")
+    XCTAssertEqual(
+      model.instructionCharCount(for: .globalInstruction), expectedGlobalBody.count,
+      "複数段落を含む指示も section.body.count で正確に数える")
+    XCTAssertEqual(model.instructionCharCount(for: .workspaceInstruction), 1)
+    XCTAssertFalse(model.hasAppliedRoleBody, ".root 選択時は hasAppliedRoleBody == false")
+
+    // 不可視文字は表示プレビューで可視エスケープされる一方、全文コピーは生原本を保つ。
+    XCTAssertTrue(model.containsHiddenCharacters)
+    XCTAssertTrue(model.displayText.contains("\\u{202E}"))
+    model.copyFullText()
+    XCTAssertEqual(copied, [model.preview.text])
+    XCTAssertTrue(copied[0].contains("\u{202E}"), "コピーはエスケープ前の生原本をそのまま渡す")
+
+    // 空本文の有効役割を選択したとき、.roleBody セクションはあるが body 空のため hasAppliedRoleBody == false。
+    let emptyRoleId = HarnessRoleIdentity(name: "empty-body", source: .user)
+    model.selectTarget(.role(emptyRoleId))
+    let roleSection = try XCTUnwrap(
+      model.preview.sections.first { $0.kind == .roleBody(emptyRoleId) })
+    XCTAssertEqual(roleSection.text, "# あなたの役割: empty-body")
+    XCTAssertEqual(roleSection.body, "")
+    XCTAssertFalse(model.hasAppliedRoleBody, "空本文の有効役割は役割本文なしと判定する")
+  }
 }
