@@ -179,6 +179,59 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
       ".fatal 遷移")
     XCTAssertNil(body.projectedStatus)
     XCTAssertEqual(clearEmits, 1, ".fatal 時の投影消去（clear）は最大 1 回")
+    XCTAssertNotNil(body.lastFatalSnapshot, ".fatal 切り離し直前の確定履歴スナップショットを保持する")
+  }
+
+  /// `onFocusInquiry` 未設定時の `HarnessTabBody` 単体契約:
+  /// 保留 ID 保持・非先頭優先一致・`waiting → waiting` 繰り上がりでの解消済み保留掃除・先頭フォールバック・閉鎖時拒否。
+  func testHarnessTabBodyPendingFocusInquiryHoldAndRolloverWithoutHandler() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let provider = makeWorkerProvider()
+    let hub = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(contextProvider: provider))
+    }
+
+    let body = HarnessTabBody(
+      conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
+      cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(), binding: .fresh())
+    defer { body.detachForClose() }
+    body.attachHub(hub)
+
+    let c1 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission hold-one"])
+    let c2 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission hold-two"])
+    hub.submitHuman("\(c1)\n\(c2)")
+    _ = try Support.waitForPermission(in: hub, title: "hold-one")
+    _ = try Support.waitForPermission(in: hub, title: "hold-two")
+    pumpMain(until: { body.projectedStatus?.inquiryCount == 2 }, "2 件の問い合わせが揃う")
+
+    let head = try XCTUnwrap(hub.currentInquiry)
+    let next = try XCTUnwrap(hub.inquiries.first { $0.sessionId != head.sessionId })
+
+    // onFocusInquiry 未設定時は非先頭指定もそのまま保留し、consume で取り出す。
+    body.requestFocusInquiry(preferredSessionId: next.sessionId)
+    XCTAssertEqual(body.pendingFocusInquirySessionId, next.sessionId)
+    XCTAssertEqual(body.consumePendingFocusInquirySessionId(), next.sessionId)
+    XCTAssertNil(body.pendingFocusInquirySessionId)
+
+    // 先頭問い合わせを保留した状態で先頭を回答すると、recomputeProjection が解消済み保留を掃除する。
+    body.requestFocusInquiry(preferredSessionId: head.sessionId)
+    XCTAssertEqual(body.pendingFocusInquirySessionId, head.sessionId)
+    try hub.answer(inquiryId: head.id, with: .permission(optionId: "allow"))
+    pumpMain(
+      until: {
+        body.projectedStatus?.state == "waiting"
+          && body.projectedStatus?.inquirySessionId == next.sessionId
+      },
+      "先頭解消で次問い合わせへ繰り上がり")
+    XCTAssertNil(body.pendingFocusInquirySessionId, "解消済み保留が recomputeProjection で掃除される")
+
+    // 解消済みセッション指定は最新先頭へフォールバックし、閉鎖後は保留を残さない。
+    body.requestFocusInquiry(preferredSessionId: head.sessionId)
+    XCTAssertEqual(body.pendingFocusInquirySessionId, next.sessionId)
+    body.detachForClose()
+    body.requestFocusInquiry(preferredSessionId: next.sessionId)
+    XCTAssertNil(body.pendingFocusInquirySessionId, "閉鎖済みボディでは保留を残さない")
   }
 
   // MARK: - Helpers

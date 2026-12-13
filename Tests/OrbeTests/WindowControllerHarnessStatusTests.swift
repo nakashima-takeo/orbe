@@ -140,17 +140,19 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.state, .waiting)
     XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.name, "ハーネス")
 
-    // focusAttentionRow: onFocusInquiry 未設定時は pendingFocusInquirySessionId へ保持。
+    // focusAttentionRow: 実ストリームモデル結線後は即時セッション切替＋問い合わせフォーカストークン発行を行う。
+    let streamModel = try XCTUnwrap(body.hostView.streamModel)
     wc.focusAttentionRow(row)
     XCTAssertTrue(wc.activeTab === harnessTab)
-    XCTAssertEqual(body.consumePendingFocusInquirySessionId(), head.sessionId)
     XCTAssertNil(body.pendingFocusInquirySessionId)
+    XCTAssertEqual(streamModel.activeDisplayedSessionId, head.sessionId)
+    let firstToken = try XCTUnwrap(streamModel.inquiryFocusRequest)
+    XCTAssertEqual(firstToken.sessionId, head.sessionId)
 
-    // onFocusInquiry 設定時は即時コールバックへ届く。
-    var focused: [String] = []
-    body.onFocusInquiry = { focused.append($0) }
     wc.focusAttentionRow(row)
-    XCTAssertEqual(focused, [head.sessionId])
+    let secondToken = try XCTUnwrap(streamModel.inquiryFocusRequest)
+    XCTAssertEqual(secondToken.sessionId, head.sessionId)
+    XCTAssertGreaterThan(secondToken.serial, firstToken.serial, "再ジャンプで単調増加トークンが発行される")
   }
 
   /// 前面視認中ハーネスタブの `done` は `done → idle` 順で emit して音を出さず同期消費し、
