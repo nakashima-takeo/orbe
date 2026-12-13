@@ -17,10 +17,10 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
 
   private let context: HarnessSettingsContext
   private let host: SettingsSubpaletteHost
-  private weak var renderedPalette: PaletteModel?
 
   private(set) var scopeTab: ScopeTab = .global
   private(set) var page: Page = .overview
+  private(set) var configSnapshot: HarnessConfigSnapshot
   private(set) var snapshot: HarnessSharedInstructionsSnapshot
   private(set) var overviewRows: [HarnessSharedRuleRows.RowKind] = []
   private(set) var overviewError: String?
@@ -30,16 +30,22 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
   init(context: HarnessSettingsContext, host: SettingsSubpaletteHost) {
     self.context = context
     self.host = host
+    let config = context.configStore.snapshot()
+    self.configSnapshot = config
     self.snapshot = HarnessSharedInstructionLoader.loadAll(
-      target: context.repositoryTarget, config: context.configStore.snapshot())
+      target: context.repositoryTarget, config: config)
   }
 
   func render(into palette: PaletteModel) -> Int? {
-    renderedPalette = palette
     palette.fieldVisible = false
     palette.fieldIsFilter = false
     palette.placeholder = ""
     palette.headerPills = [context.targetHeaderPill(l10n: host.localization)]
+
+    if case .fileDetail = page, !snapshot.isConfigAvailable {
+      detailError = nil
+      page = .overview
+    }
 
     switch page {
     case .overview:
@@ -55,7 +61,7 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
     case .overview:
       activateOverviewRow()
     case .fileDetail(let file):
-      guard let entry = entry(for: file), entry.canTrust else { return }
+      guard snapshot.isConfigAvailable, let entry = entry(for: file), entry.canTrust else { return }
       trustFile(file, entry: entry)
     }
   }
@@ -110,7 +116,7 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
     let l10n = host.localization
     palette.breadcrumb = l10n.string(.settingsHarnessSharedRulesBreadcrumb)
     palette.segments = HarnessSharedRuleRows.buildScopeSegments(
-      snapshot: snapshot, scopeTab: scopeTab, context: context, l10n: l10n)
+      snapshot: snapshot, scopeTab: scopeTab, l10n: l10n)
     palette.caption = l10n.string(.settingsHarnessSharedCaption)
     palette.customBody = nil
     palette.customBodyFocusesCard = false
@@ -118,8 +124,8 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
       scopeTab == .global ? .settingsHarnessSharedHintGlobal : .settingsHarnessSharedHintRepository)
 
     let built = HarnessSharedRuleRows.buildOverview(
-      snapshot: snapshot, scopeTab: scopeTab, overviewError: overviewError,
-      context: context, l10n: l10n)
+      snapshot: snapshot, configSnapshot: configSnapshot, scopeTab: scopeTab,
+      overviewError: overviewError, l10n: l10n)
     overviewRows = built.kinds
     palette.rows = built.items
 
@@ -134,7 +140,7 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
     let l10n = host.localization
     let entry = self.entry(for: file) ?? fallbackEntry(for: file)
     let trustedDigest = snapshot.repositoryTarget.flatMap {
-      context.configStore.trustedDigest(
+      configSnapshot.trustedDigest(
         scope: $0.scope, kind: .instructionFile, name: file.rawValue)
     }
     palette.breadcrumb = l10n.format(.settingsHarnessSharedDetailBreadcrumb, file.rawValue)
@@ -143,16 +149,22 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
     palette.rows = []
     palette.customBodyFocusesCard = true
     let detailModel = HarnessSharedRuleDetailModel(
-      entry: entry, trustedDigest: trustedDigest, errorMessage: detailError)
+      entry: entry, trustedDigest: trustedDigest,
+      isConfigAvailable: snapshot.isConfigAvailable, errorMessage: detailError)
     palette.customBody = AnyView(
       HarnessSharedRuleDetailView(
         model: detailModel,
         onTrust: { [weak self] in
-          guard let self, let current = self.entry(for: file), current.canTrust else { return }
+          guard let self, self.snapshot.isConfigAvailable,
+            let current = self.entry(for: file), current.canTrust
+          else { return }
           self.trustFile(file, entry: current)
         },
         onRevoke: { [weak self] in
           self?.revokeTrust(for: file)
+        },
+        onCopyRawContent: { [context] raw in
+          context.copyToClipboard(raw)
         }
       ))
     palette.hint = detailHint(canTrust: detailModel.canTrust, canRevoke: detailModel.canRevoke)
@@ -181,10 +193,7 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
     guard let row = selectedOverviewRow else { return }
     switch row {
     case .fileStatus(let file):
-      guard let index = renderedPalette?.selected,
-        renderedPalette?.rows.indices.contains(index) == true,
-        renderedPalette?.rows[index].enabled == true
-      else { return }
+      guard host.isRowEnabled(at: host.selectedIndex) else { return }
       overviewError = nil
       detailError = nil
       page = .fileDetail(file)
@@ -204,9 +213,7 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
     switch scopeTab {
     case .global:
       scope = .global
-      current =
-        context.configStore.sharedInstructionPolicy(file: file, agent: agent, scope: .global)
-        ?? .cliNative
+      current = entry(for: file)?.policies[agent]?.globalMode ?? .cliNative
     case .repository:
       guard let repoScope = snapshot.repositoryTarget?.scope else { return }
       scope = .repository(repoScope)
@@ -219,6 +226,9 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
       reloadSnapshot()
     } catch {
       overviewError = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
+      if !context.configStore.isAvailable {
+        reloadSnapshot()
+      }
     }
     pendingSelectRow = .cliPolicy(file: file, agent: agent)
     host.requestRebuild()
@@ -238,6 +248,9 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
       reloadSnapshot()
     } catch {
       overviewError = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
+      if !context.configStore.isAvailable {
+        reloadSnapshot()
+      }
     }
     pendingSelectRow = .cliPolicy(file: file, agent: agent)
     host.requestRebuild()
@@ -246,7 +259,8 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
   private func trustFile(
     _ file: HarnessSharedInstructionFile, entry: HarnessSharedInstructionEntry
   ) {
-    guard let scope = snapshot.repositoryTarget?.scope,
+    guard snapshot.isConfigAvailable,
+      let scope = snapshot.repositoryTarget?.scope,
       let digest = entry.digestSHA256
     else { return }
     detailError = nil
@@ -255,14 +269,15 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
         scope: scope, kind: .instructionFile, name: file.rawValue, digestSHA256: digest)
       reloadSnapshot()
     } catch {
-      detailError = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
+      handleDetailWriteFailure(error, file: file)
     }
     host.requestRebuild(refocus: true)
   }
 
   private func revokeTrust(for file: HarnessSharedInstructionFile) {
-    guard let scope = snapshot.repositoryTarget?.scope,
-      context.configStore.trustedDigest(
+    guard snapshot.isConfigAvailable,
+      let scope = snapshot.repositoryTarget?.scope,
+      configSnapshot.trustedDigest(
         scope: scope, kind: .instructionFile, name: file.rawValue) != nil
     else { return }
     detailError = nil
@@ -271,9 +286,22 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
         scope: scope, kind: .instructionFile, name: file.rawValue)
       reloadSnapshot()
     } catch {
-      detailError = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
+      handleDetailWriteFailure(error, file: file)
     }
     host.requestRebuild(refocus: true)
+  }
+
+  private func handleDetailWriteFailure(_ error: Error, file: HarnessSharedInstructionFile) {
+    let message = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
+    if !context.configStore.isAvailable {
+      reloadSnapshot()
+      overviewError = message
+      detailError = nil
+      page = .overview
+      pendingSelectRow = .fileStatus(file)
+    } else {
+      detailError = message
+    }
   }
 
   private func returnToOverview(selecting file: HarnessSharedInstructionFile) {
@@ -284,14 +312,15 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
   }
 
   private func reloadSnapshot() {
+    let config = context.configStore.snapshot()
+    configSnapshot = config
     snapshot = HarnessSharedInstructionLoader.loadAll(
-      target: context.repositoryTarget, config: context.configStore.snapshot())
+      target: context.repositoryTarget, config: config)
   }
 
   private var selectedOverviewRow: HarnessSharedRuleRows.RowKind? {
-    guard let index = renderedPalette?.selected, overviewRows.indices.contains(index) else {
-      return nil
-    }
+    let index = host.selectedIndex
+    guard overviewRows.indices.contains(index) else { return nil }
     return overviewRows[index]
   }
 

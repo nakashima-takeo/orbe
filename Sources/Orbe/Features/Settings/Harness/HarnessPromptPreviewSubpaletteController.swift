@@ -18,7 +18,7 @@ final class HarnessPromptPreviewSubpaletteController: SettingsSubpaletteControll
   func render(into palette: PaletteModel) -> Int? {
     palette.fieldVisible = false
     palette.fieldIsFilter = false
-    palette.breadcrumb = host.localization.string(.settingsHarnessPromptPreviewBreadcrumb)
+    palette.breadcrumb = host.localization.string(.settingsHarnessPreviewBreadcrumb)
     palette.placeholder = ""
     palette.rows = []
     palette.customBody = AnyView(HarnessPromptPreviewView(model: previewModel))
@@ -33,7 +33,7 @@ final class HarnessPromptPreviewSubpaletteController: SettingsSubpaletteControll
     palette.segments = HarnessAgentKind.allCases.map { kind in
       PaletteModel.Segment(label: kind.rawValue, active: kind == previewModel.activeAgent)
     }
-    palette.hint = l10n.string(.settingsHarnessPromptPreviewHint)
+    palette.hint = l10n.string(.settingsHarnessPreviewHint)
   }
 
   func handleTab(forward: Bool) -> Bool {

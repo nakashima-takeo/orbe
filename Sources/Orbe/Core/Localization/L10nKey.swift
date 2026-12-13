@@ -732,43 +732,51 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessSharedBadgeAbsent
   case settingsHarnessSharedBadgeCliNative
   case settingsHarnessSharedBadgeUnresolved
+  case settingsHarnessSharedBadgeDbUnavailable
   case settingsHarnessSharedDigestLabel
   case settingsHarnessSharedRecordedDigestLabel
+  case settingsHarnessSharedPreviewTitle
+  case settingsHarnessSharedCopyRaw
+  case settingsHarnessSharedCopiedRaw
+  case settingsHarnessSharedHiddenWarn
+  case settingsHarnessSharedTruncatedWarn
   case settingsHarnessSharedEmptyContentNote
-  case settingsHarnessSharedTruncatedNote
   case settingsHarnessSharedActionTrust
   case settingsHarnessSharedActionRevoke
   case settingsHarnessSharedDetailHintBoth
   case settingsHarnessSharedDetailHintTrustOnly
   case settingsHarnessSharedDetailHintRevoke
   case settingsHarnessSharedDetailHintBackOnly
-  case settingsHarnessPromptPreviewLabel
-  case settingsHarnessPromptPreviewBreadcrumb
-  case settingsHarnessPromptPreviewRootRole
-  case settingsHarnessPromptPreviewRoleRepo
-  case settingsHarnessPromptPreviewRoleUser
-  case settingsHarnessPromptPreviewCharCount
-  case settingsHarnessPromptPreviewCopy
-  case settingsHarnessPromptPreviewCopied
+  case settingsHarnessPreviewLabel
+  case settingsHarnessPreviewBreadcrumb
+  case settingsHarnessPreviewRootRole
+  case settingsHarnessPreviewRoleRepo
+  case settingsHarnessPreviewRoleUser
+  case settingsHarnessPreviewCharCountOne
+  case settingsHarnessPreviewCharCountOther
+  case settingsHarnessPreviewCopy
+  case settingsHarnessPreviewCopied
   case settingsHarnessPreviewDbUnavailable
-  case settingsHarnessPromptPreviewSummaryTitle
-  case settingsHarnessPromptPreviewLayerGlobal
-  case settingsHarnessPromptPreviewLayerShared
-  case settingsHarnessPromptPreviewLayerRepo
+  case settingsHarnessPreviewSummaryTitle
+  case settingsHarnessPreviewLayerGlobal
+  case settingsHarnessPreviewLayerShared
+  case settingsHarnessPreviewLayerRepo
   case settingsHarnessPreviewLayerWorkspace
-  case settingsHarnessPromptPreviewAppliedChars
-  case settingsHarnessPromptPreviewUnset
-  case settingsHarnessPromptPreviewNonGit
-  case settingsHarnessPromptPreviewUnresolved
+  case settingsHarnessPreviewAppliedOne
+  case settingsHarnessPreviewAppliedOther
+  case settingsHarnessPreviewUnset
+  case settingsHarnessPreviewNonGit
+  case settingsHarnessPreviewUnresolved
   case settingsHarnessPreviewSharedUntrusted
   case settingsHarnessPreviewSharedInvalid
-  case settingsHarnessPromptPreviewSharedAbsent
-  case settingsHarnessPromptPreviewSharedEmpty
+  case settingsHarnessPreviewSharedAbsent
+  case settingsHarnessPreviewSharedEmpty
   case settingsHarnessPreviewCatalogSummary
   case settingsHarnessPreviewRoleBodyApplied
   case settingsHarnessPreviewRoleBodyMissing
+  case settingsHarnessPreviewHiddenWarn
   case settingsHarnessPreviewTruncatedNote
-  case settingsHarnessPromptPreviewHint
+  case settingsHarnessPreviewHint
 
   // MARK: - Search バー
   case searchPlaceholder

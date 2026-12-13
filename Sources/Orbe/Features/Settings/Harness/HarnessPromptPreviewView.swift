@@ -21,21 +21,29 @@ struct HarnessPromptPreviewView: View {
     HStack(spacing: Theme.Space.step) {
       roleSelector
       Spacer(minLength: 0)
-      Text(l10n.format(.settingsHarnessPromptPreviewCharCount, model.totalCharacterCount))
-        .font(Font.theme.meta)
-        .foregroundStyle(Color.theme.textMuted)
+      Text(
+        l10n.plural(
+          model.totalCharacterCount,
+          one: .settingsHarnessPreviewCharCountOne,
+          other: .settingsHarnessPreviewCharCountOther)
+      )
+      .font(Font.theme.meta)
+      .foregroundStyle(Color.theme.textMuted)
+      .fixedSize()
       copyButton
     }
   }
 
   @ViewBuilder private var roleSelector: some View {
     if model.availableRoles.isEmpty {
-      Text(l10n.string(.settingsHarnessPromptPreviewRootRole))
+      Text(l10n.string(.settingsHarnessPreviewRootRole))
         .font(Font.theme.codeSmall)
         .foregroundStyle(Color.theme.textPrimary)
+        .lineLimit(1)
+        .truncationMode(.tail)
     } else {
       Menu {
-        Button(l10n.string(.settingsHarnessPromptPreviewRootRole)) {
+        Button(l10n.string(.settingsHarnessPreviewRootRole)) {
           model.selectTarget(.root)
         }
         ForEach(model.availableRoles, id: \.identity) { role in
@@ -47,15 +55,18 @@ struct HarnessPromptPreviewView: View {
         Text(currentTargetLabel)
           .font(Font.theme.codeSmall)
           .foregroundStyle(Color.theme.textPrimary)
+          .lineLimit(1)
+          .truncationMode(.tail)
       }
-      .menuStyle(.borderlessButton)
-      .fixedSize()
+      .menuStyle(.button)
+      .buttonStyle(.borderless)
+      .fixedSize(horizontal: false, vertical: true)
     }
   }
 
   private var currentTargetLabel: String {
     switch model.selectedTarget {
-    case .root: l10n.string(.settingsHarnessPromptPreviewRootRole)
+    case .root: l10n.string(.settingsHarnessPreviewRootRole)
     case .role(let identity): roleLabel(identity)
     }
   }
@@ -63,8 +74,8 @@ struct HarnessPromptPreviewView: View {
   private func roleLabel(_ identity: HarnessRoleIdentity) -> String {
     let key: L10nKey =
       identity.source == .repository
-      ? .settingsHarnessPromptPreviewRoleRepo
-      : .settingsHarnessPromptPreviewRoleUser
+      ? .settingsHarnessPreviewRoleRepo
+      : .settingsHarnessPreviewRoleUser
     return l10n.format(key, identity.name)
   }
 
@@ -79,27 +90,26 @@ struct HarnessPromptPreviewView: View {
         Text(
           l10n.string(
             model.copiedFeedback
-              ? .settingsHarnessPromptPreviewCopied
-              : .settingsHarnessPromptPreviewCopy))
+              ? .settingsHarnessPreviewCopied
+              : .settingsHarnessPreviewCopy))
       }
       .font(Font.theme.codeSmall)
       .foregroundStyle(model.copiedFeedback ? Color.theme.success : Color.theme.accentPrimary)
     }
     .buttonStyle(.plain)
+    .fixedSize()
   }
 
   @ViewBuilder private var statusBanners: some View {
     if !model.preview.sharedInstructions.isConfigAvailable {
-      warningBanner(l10n.string(.settingsHarnessPreviewDbUnavailable))
-    }
-    if let reason = model.preview.roleUnavailableReason {
-      dangerBanner(reason)
+      HarnessSettingsBanner(
+        style: .warning, message: l10n.string(.settingsHarnessPreviewDbUnavailable))
     }
   }
 
   private var layerSummaryCard: some View {
     VStack(alignment: .leading, spacing: Theme.Space.note) {
-      Text(l10n.string(.settingsHarnessPromptPreviewSummaryTitle))
+      Text(l10n.string(.settingsHarnessPreviewSummaryTitle))
         .font(Font.theme.meta)
         .foregroundStyle(Color.theme.textMuted)
 
@@ -108,13 +118,13 @@ struct HarnessPromptPreviewView: View {
         horizontalSpacing: Theme.Space.beat, verticalSpacing: Theme.Space.tick
       ) {
         summaryRow(
-          label: l10n.string(.settingsHarnessPromptPreviewLayerGlobal),
+          label: l10n.string(.settingsHarnessPreviewLayerGlobal),
           value: globalInstructionStatus)
         summaryRow(
-          label: l10n.string(.settingsHarnessPromptPreviewLayerShared),
+          label: l10n.string(.settingsHarnessPreviewLayerShared),
           value: sharedInstructionsSummary)
         summaryRow(
-          label: l10n.string(.settingsHarnessPromptPreviewLayerRepo),
+          label: l10n.string(.settingsHarnessPreviewLayerRepo),
           value: repositoryInstructionStatus)
         summaryRow(
           label: l10n.string(.settingsHarnessPreviewLayerWorkspace),
@@ -152,29 +162,29 @@ struct HarnessPromptPreviewView: View {
 
   private var globalInstructionStatus: String {
     if let count = model.instructionCharCount(for: .globalInstruction) {
-      return l10n.format(.settingsHarnessPromptPreviewAppliedChars, count)
+      return appliedCharLabel(count)
     }
-    return l10n.string(.settingsHarnessPromptPreviewUnset)
+    return l10n.string(.settingsHarnessPreviewUnset)
   }
 
   private var repositoryInstructionStatus: String {
     if let count = model.instructionCharCount(for: .repositoryInstruction) {
-      return l10n.format(.settingsHarnessPromptPreviewAppliedChars, count)
+      return appliedCharLabel(count)
     }
     guard let target = model.preview.repositoryTarget else {
-      return l10n.string(.settingsHarnessPromptPreviewUnresolved)
+      return l10n.string(.settingsHarnessPreviewUnresolved)
     }
     if target.gitCommonDir == nil {
-      return l10n.string(.settingsHarnessPromptPreviewNonGit)
+      return l10n.string(.settingsHarnessPreviewNonGit)
     }
-    return l10n.string(.settingsHarnessPromptPreviewUnset)
+    return l10n.string(.settingsHarnessPreviewUnset)
   }
 
   private var workspaceInstructionStatus: String {
     if let count = model.instructionCharCount(for: .workspaceInstruction) {
-      return l10n.format(.settingsHarnessPromptPreviewAppliedChars, count)
+      return appliedCharLabel(count)
     }
-    return l10n.string(.settingsHarnessPromptPreviewUnset)
+    return l10n.string(.settingsHarnessPreviewUnset)
   }
 
   private var sharedInstructionsSummary: String {
@@ -186,25 +196,30 @@ struct HarnessPromptPreviewView: View {
 
   private func sharedEntryStatus(_ entry: HarnessCLISharedInstructionEntry) -> String {
     if let content = entry.includedContent {
-      return l10n.format(.settingsHarnessPromptPreviewAppliedChars, content.count)
+      return appliedCharLabel(content.count)
     }
     if entry.policy.mode == .cliNative {
       return l10n.string(.settingsHarnessSharedModeCliNative)
     }
     switch entry.status {
     case .loaded(_, _, .trusted, _):
-      return l10n.string(.settingsHarnessPromptPreviewSharedEmpty)
+      return l10n.string(.settingsHarnessPreviewSharedEmpty)
     case .loaded(_, _, .untrusted, _):
       return l10n.string(.settingsHarnessPreviewSharedUntrusted)
     case .invalid:
       return l10n.string(.settingsHarnessPreviewSharedInvalid)
     case .absent:
-      return l10n.string(.settingsHarnessPromptPreviewSharedAbsent)
+      return l10n.string(.settingsHarnessPreviewSharedAbsent)
     case .repositoryUnresolved:
-      return l10n.string(.settingsHarnessPromptPreviewUnresolved)
+      return l10n.string(.settingsHarnessPreviewUnresolved)
     case .skippedCliNative:
       return l10n.string(.settingsHarnessSharedModeCliNative)
     }
+  }
+
+  private func appliedCharLabel(_ count: Int) -> String {
+    l10n.plural(
+      count, one: .settingsHarnessPreviewAppliedOne, other: .settingsHarnessPreviewAppliedOther)
   }
 
   private var catalogSummaryLine: some View {
@@ -227,65 +242,33 @@ struct HarnessPromptPreviewView: View {
   }
 
   private var promptBodyCard: some View {
-    let display = model.displayResult
+    let display = model.displayPreview
     return VStack(alignment: .leading, spacing: Theme.Space.step) {
-      Text(display.text)
-        .font(Font.theme.codeSmall)
-        .foregroundStyle(Color.theme.textSecondary)
-        .textSelection(.enabled)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      if display.truncated {
-        Text(l10n.string(.settingsHarnessPreviewTruncatedNote))
-          .font(Font.theme.meta)
-          .foregroundStyle(Color.theme.textMuted)
-          .fixedSize(horizontal: false, vertical: true)
+      if display.containsHiddenCharacters {
+        HarnessSettingsBanner(
+          style: .warning, message: l10n.string(.settingsHarnessPreviewHiddenWarn))
       }
+      VStack(alignment: .leading, spacing: Theme.Space.step) {
+        Text(display.text)
+          .font(Font.theme.codeSmall)
+          .foregroundStyle(Color.theme.textSecondary)
+          .textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        if display.truncated {
+          Text(l10n.string(.settingsHarnessPreviewTruncatedNote))
+            .font(Font.theme.meta)
+            .foregroundStyle(Color.theme.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .padding(.vertical, Theme.Space.beat)
+      .padding(.horizontal, Theme.Space.beat)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.bgSunken))
+      .overlay(
+        RoundedRectangle(cornerRadius: Theme.Radius.md)
+          .strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline))
     }
-    .padding(.vertical, Theme.Space.beat)
-    .padding(.horizontal, Theme.Space.beat)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.bgSunken))
-    .overlay(
-      RoundedRectangle(cornerRadius: Theme.Radius.md)
-        .strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline))
-  }
-
-  private func warningBanner(_ message: String) -> some View {
-    HStack(alignment: .top, spacing: Theme.Space.step) {
-      MarkGlyph(kind: .warning, width: 13, color: Color.theme.stateWaiting)
-        .padding(.top, 1)
-      Text(message)
-        .font(Font.theme.bodySmall)
-        .lineSpacing(3)
-        .foregroundStyle(Color.theme.textPrimary)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-    .padding(.vertical, Theme.Space.step)
-    .padding(.horizontal, Theme.Space.beat)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.tintWaiting))
-    .overlay(
-      RoundedRectangle(cornerRadius: Theme.Radius.md)
-        .strokeBorder(Color.theme.stateWaiting.opacity(0.30), lineWidth: Theme.Stroke.hairline))
-  }
-
-  private func dangerBanner(_ message: String) -> some View {
-    HStack(alignment: .top, spacing: Theme.Space.step) {
-      MarkGlyph(kind: .errorCircle, width: 13, color: Color.theme.danger)
-        .padding(.top, 1)
-      Text(message)
-        .font(Font.theme.bodySmall)
-        .lineSpacing(3)
-        .foregroundStyle(Color.theme.danger)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-    .padding(.vertical, Theme.Space.step)
-    .padding(.horizontal, Theme.Space.beat)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.tintRed))
-    .overlay(
-      RoundedRectangle(cornerRadius: Theme.Radius.md)
-        .strokeBorder(Color.theme.danger.opacity(0.28), lineWidth: Theme.Stroke.hairline))
   }
 }

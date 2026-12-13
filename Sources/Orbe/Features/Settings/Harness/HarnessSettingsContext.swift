@@ -4,6 +4,12 @@ import Foundation
 /// ハーネス系設定サブパレットが共有する依存コンテキストと入口定義。
 @MainActor
 struct HarnessSettingsContext {
+  struct UntrustedDisplayPreview: Equatable, Sendable {
+    let text: String
+    let truncated: Bool
+    let containsHiddenCharacters: Bool
+  }
+
   nonisolated static let maxPreviewDisplayScalars = 32_768
 
   let configStore: HarnessConfigStore
@@ -64,7 +70,7 @@ struct HarnessSettingsContext {
       ),
       SettingsSubpaletteEntry(
         id: .harnessPromptPreview,
-        labelKey: .settingsHarnessPromptPreviewLabel,
+        labelKey: .settingsHarnessPreviewLabel,
         makeController: { host in
           HarnessPromptPreviewSubpaletteController(context: self, host: host)
         }
@@ -83,7 +89,7 @@ struct HarnessSettingsContext {
 
   var sanitizedWorkspaceName: String {
     let sanitized = HarnessTextSanitizer.sanitizeTitle(workspaceName, limit: 80)
-    return sanitized.isEmpty ? workspaceName : sanitized
+    return sanitized.isEmpty ? "-" : sanitized
   }
 
   var sanitizedTargetName: String? {
@@ -92,17 +98,98 @@ struct HarnessSettingsContext {
     return sanitized.isEmpty ? "/" : sanitized
   }
 
-  static func truncateForDisplay(
-    _ text: String, maxScalars: Int = maxPreviewDisplayScalars
-  ) -> (text: String, truncated: Bool) {
-    let scalars = text.unicodeScalars
-    guard scalars.count > maxScalars else { return (text, false) }
-    let end = scalars.index(scalars.startIndex, offsetBy: maxScalars)
-    return (String(scalars[..<end]), true)
+  /// 未信頼・長文テキストを 1 パス走査で表示整形する。
+  /// 出力スカラー数を `maxScalars` 以内で打ち切りつつ、全文内の不可視・偽装文字の有無も検出する。
+  nonisolated static func formatForUntrustedDisplay(
+    _ raw: String, maxScalars: Int = maxPreviewDisplayScalars
+  ) -> UntrustedDisplayPreview {
+    guard !raw.isEmpty else {
+      return UntrustedDisplayPreview(text: "", truncated: false, containsHiddenCharacters: false)
+    }
+    let scalars = raw.unicodeScalars
+    var output = String.UnicodeScalarView()
+    output.reserveCapacity(min(raw.utf8.count, max(maxScalars, 0)))
+    var emitted = 0
+    var truncated = false
+    var containsHidden = false
+    var index = scalars.startIndex
+
+    while index < scalars.endIndex {
+      let step = nextDisplayStep(in: scalars, at: index)
+      index = step.nextIndex
+      if step.piece.isHidden { containsHidden = true }
+      if !truncated,
+        !appendDisplayPiece(step.piece, maxScalars: maxScalars, to: &output, emitted: &emitted)
+      {
+        truncated = true
+      }
+      if truncated && containsHidden { break }
+    }
+    return UntrustedDisplayPreview(
+      text: String(output), truncated: truncated, containsHiddenCharacters: containsHidden)
+  }
+
+  private enum DisplayPiece {
+    case scalar(UnicodeScalar)
+    case hidden(UnicodeScalar)
+
+    var isHidden: Bool {
+      if case .hidden = self { return true }
+      return false
+    }
+  }
+
+  private nonisolated static func nextDisplayStep(
+    in scalars: String.UnicodeScalarView, at index: String.UnicodeScalarView.Index
+  ) -> (piece: DisplayPiece, nextIndex: String.UnicodeScalarView.Index) {
+    let scalar = scalars[index]
+    let next = scalars.index(after: index)
+    if scalar == "\r", next < scalars.endIndex, scalars[next] == "\n" {
+      return (.scalar("\n"), scalars.index(after: next))
+    }
+    return (isHiddenOrSpoofingScalar(scalar) ? .hidden(scalar) : .scalar(scalar), next)
+  }
+
+  private nonisolated static func appendDisplayPiece(
+    _ piece: DisplayPiece,
+    maxScalars: Int,
+    to output: inout String.UnicodeScalarView,
+    emitted: inout Int
+  ) -> Bool {
+    switch piece {
+    case .scalar(let scalar):
+      guard emitted + 1 <= maxScalars else { return false }
+      output.append(scalar)
+      emitted += 1
+      return true
+    case .hidden(let scalar):
+      let escaped = String(format: "\\u{%04X}", scalar.value)
+      let count = escaped.unicodeScalars.count
+      guard emitted + count <= maxScalars else { return false }
+      output.append(contentsOf: escaped.unicodeScalars)
+      emitted += count
+      return true
+    }
+  }
+
+  private nonisolated static func isHiddenOrSpoofingScalar(_ scalar: UnicodeScalar) -> Bool {
+    let value = scalar.value
+    if (0xE0000...0xE007F).contains(value) { return true }
+    switch value {
+    case 0x00AD, 0x034F, 0x061C, 0x180E, 0x200B, 0x200C, 0x2028, 0x2029,
+      0x2060, 0x2061...0x2064, 0xFEFF:
+      return true
+    default:
+      break
+    }
+    let props = scalar.properties
+    if props.isBidiControl { return true }
+    return props.generalCategory == .control && scalar != "\n" && scalar != "\t"
   }
 
   static func abbreviateHomePath(_ path: String) -> String {
-    (path as NSString).abbreviatingWithTildeInPath
+    let abbreviated = (path as NSString).abbreviatingWithTildeInPath
+    return HarnessTextSanitizer.sanitizeTitle(abbreviated, limit: 1024)
   }
 
   static func sanitizedStoreError(_ error: Error, l10n: LocalizationStore) -> String {

@@ -125,14 +125,25 @@ extension L10n {
     .settingsHarnessSharedBadgeAbsent: ("不在", "Missing"),
     .settingsHarnessSharedBadgeCliNative: ("CLI 標準", "CLI native"),
     .settingsHarnessSharedBadgeUnresolved: ("対象未解決", "Unresolved"),
+    .settingsHarnessSharedBadgeDbUnavailable: ("DB 利用不可", "DB unavailable"),
     .settingsHarnessSharedDigestLabel: ("SHA-256", "SHA-256"),
     .settingsHarnessSharedRecordedDigestLabel: ("記録済み SHA-256", "Recorded SHA-256"),
+    .settingsHarnessSharedPreviewTitle: ("本文プレビュー", "Content preview"),
+    .settingsHarnessSharedCopyRaw: ("原文をコピー", "Copy full text"),
+    .settingsHarnessSharedCopiedRaw: ("コピー済み", "Copied"),
+    .settingsHarnessSharedHiddenWarn: (
+      "不可視文字または制御文字が含まれるため、\\u{XXXX} 形式で可視表示しています。原文全体を確認してから信頼してください。",
+      "Contains invisible or control characters, shown as \\u{XXXX}. "
+        + "Review the full text before trusting."
+    ),
+    .settingsHarnessSharedTruncatedWarn: (
+      "先頭 32,768 文字のみを表示しています。未表示の後半を含むファイル全体が信頼対象になります。",
+      "Showing only the first 32,768 characters. "
+        + "Trust applies to the entire file, including trailing content."
+    ),
     .settingsHarnessSharedEmptyContentNote: (
       "内容は空です（有効化してもプロンプトには追記されません）。",
       "The file is empty (trusting it will not append anything to the prompt)."
-    ),
-    .settingsHarnessSharedTruncatedNote: (
-      "先頭 32,768 文字を表示しています。", "Showing the first 32,768 characters."
     ),
     .settingsHarnessSharedActionTrust: ("信頼して有効化", "Trust & Enable"),
     .settingsHarnessSharedActionRevoke: ("信頼を取り消す", "Revoke Trust"),
@@ -149,40 +160,46 @@ extension L10n {
     .settingsHarnessSharedDetailHintBackOnly: ("←/esc 一覧へ戻る", "←/esc Back to list"),
 
     // MARK: 合成プレビュー
-    .settingsHarnessPromptPreviewLabel: ("合成プレビュー", "Composed Preview"),
-    .settingsHarnessPromptPreviewBreadcrumb: ("‹ 合成プレビュー", "‹ Composed Preview"),
-    .settingsHarnessPromptPreviewRootRole: ("親 (s1)", "Parent (s1)"),
-    .settingsHarnessPromptPreviewRoleRepo: ("%@（リポジトリ）", "%@ (Repository)"),
-    .settingsHarnessPromptPreviewRoleUser: ("%@（ユーザー）", "%@ (User)"),
-    .settingsHarnessPromptPreviewCharCount: ("%lld 文字", "%lld chars"),
-    .settingsHarnessPromptPreviewCopy: ("コピー", "Copy"),
-    .settingsHarnessPromptPreviewCopied: ("コピー済み", "Copied"),
+    .settingsHarnessPreviewLabel: ("合成プレビュー", "Composed Preview"),
+    .settingsHarnessPreviewBreadcrumb: ("‹ 合成プレビュー", "‹ Composed Preview"),
+    .settingsHarnessPreviewRootRole: ("親 (s1)", "Parent (s1)"),
+    .settingsHarnessPreviewRoleRepo: ("%@（リポジトリ）", "%@ (Repository)"),
+    .settingsHarnessPreviewRoleUser: ("%@（ユーザー）", "%@ (User)"),
+    .settingsHarnessPreviewCharCountOne: ("%lld 文字", "%lld char"),
+    .settingsHarnessPreviewCharCountOther: ("%lld 文字", "%lld chars"),
+    .settingsHarnessPreviewCopy: ("コピー", "Copy"),
+    .settingsHarnessPreviewCopied: ("コピー済み", "Copied"),
     .settingsHarnessPreviewDbUnavailable: (
       "設定データベースを利用できないため、ローカル指示・信頼記録は反映されていません。",
       "Settings database is unavailable; local instructions and trust records are not included."
     ),
-    .settingsHarnessPromptPreviewSummaryTitle: ("合成構成", "Composition"),
-    .settingsHarnessPromptPreviewLayerGlobal: ("グローバル指示", "Global instructions"),
-    .settingsHarnessPromptPreviewLayerShared: ("チーム共有補完", "Team shared supplement"),
-    .settingsHarnessPromptPreviewLayerRepo: ("リポジトリ共通指示", "Repository instructions"),
+    .settingsHarnessPreviewSummaryTitle: ("合成構成", "Composition"),
+    .settingsHarnessPreviewLayerGlobal: ("グローバル指示", "Global instructions"),
+    .settingsHarnessPreviewLayerShared: ("チーム共有補完", "Team shared supplement"),
+    .settingsHarnessPreviewLayerRepo: ("リポジトリ共通指示", "Repository instructions"),
     .settingsHarnessPreviewLayerWorkspace: ("workspace 固有指示", "Workspace instructions"),
-    .settingsHarnessPromptPreviewAppliedChars: ("適用あり（%lld 文字）", "Applied (%lld chars)"),
-    .settingsHarnessPromptPreviewUnset: ("未設定", "Unset"),
-    .settingsHarnessPromptPreviewNonGit: ("非 git（対象外）", "Non-git (not applicable)"),
-    .settingsHarnessPromptPreviewUnresolved: ("対象未解決", "Target unresolved"),
+    .settingsHarnessPreviewAppliedOne: ("適用あり（%lld 文字）", "Applied (%lld char)"),
+    .settingsHarnessPreviewAppliedOther: ("適用あり（%lld 文字）", "Applied (%lld chars)"),
+    .settingsHarnessPreviewUnset: ("未設定", "Unset"),
+    .settingsHarnessPreviewNonGit: ("非 git（対象外）", "Non-git (not applicable)"),
+    .settingsHarnessPreviewUnresolved: ("対象未解決", "Target unresolved"),
     .settingsHarnessPreviewSharedUntrusted: ("未信頼のため保留", "Held (untrusted)"),
     .settingsHarnessPreviewSharedInvalid: ("異常診断", "Invalid"),
-    .settingsHarnessPromptPreviewSharedAbsent: ("不在", "Missing"),
-    .settingsHarnessPromptPreviewSharedEmpty: ("空ファイル", "Empty file"),
+    .settingsHarnessPreviewSharedAbsent: ("不在", "Missing"),
+    .settingsHarnessPreviewSharedEmpty: ("空ファイル", "Empty file"),
     .settingsHarnessPreviewCatalogSummary: (
       "スキル %lld 件 · 役割 %lld 件", "Skills: %lld · Roles: %lld"
     ),
     .settingsHarnessPreviewRoleBodyApplied: ("役割本文あり", "Role body included"),
-    .settingsHarnessPreviewRoleBodyMissing: ("役割本文なし", "Role body unavailable"),
+    .settingsHarnessPreviewRoleBodyMissing: ("役割本文なし", "No role body"),
+    .settingsHarnessPreviewHiddenWarn: (
+      "不可視文字または制御文字が含まれるため、\\u{XXXX} 形式で可視表示しています（「コピー」は原文をコピーします）。",
+      "Contains invisible or control characters, shown as \\u{XXXX} (Copy copies the original text)."
+    ),
     .settingsHarnessPreviewTruncatedNote: (
       "先頭 32,768 文字を表示しています。全文は「コピー」ボタンで取得できます。",
       "Showing the first 32,768 characters. Use Copy for the full text."
     ),
-    .settingsHarnessPromptPreviewHint: ("⇥ CLI を切替   ←/esc 戻る", "⇥ Switch CLI   ←/esc Back"),
+    .settingsHarnessPreviewHint: ("⇥ CLI を切替   ←/esc 戻る", "⇥ Switch CLI   ←/esc Back"),
   ]
 }

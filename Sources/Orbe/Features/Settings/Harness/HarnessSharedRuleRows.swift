@@ -20,16 +20,14 @@ enum HarnessSharedRuleRows {
     let scopeTab: HarnessSharedRulesSubpaletteController.ScopeTab
     let canEdit: Bool
     let target: HarnessRepositoryTarget?
-    let context: HarnessSettingsContext
     let l10n: LocalizationStore
   }
 
-  @MainActor
   static func buildOverview(
     snapshot: HarnessSharedInstructionsSnapshot,
+    configSnapshot: HarnessConfigSnapshot,
     scopeTab: HarnessSharedRulesSubpaletteController.ScopeTab,
     overviewError: String?,
-    context: HarnessSettingsContext,
     l10n: LocalizationStore
   ) -> BuildResult {
     var kinds: [RowKind] = []
@@ -56,7 +54,6 @@ enum HarnessSharedRuleRows {
       scopeTab: scopeTab,
       canEdit: canEdit,
       target: snapshot.repositoryTarget,
-      context: context,
       l10n: l10n)
 
     for entry in snapshot.entries {
@@ -66,7 +63,7 @@ enum HarnessSharedRuleRows {
           label: entry.file.rawValue, chevron: false, enabled: false, sectionHeader: true))
 
       let trustedDigest = snapshot.repositoryTarget.flatMap {
-        context.configStore.trustedDigest(
+        configSnapshot.trustedDigest(
           scope: $0.scope, kind: .instructionFile, name: entry.file.rawValue)
       }
       kinds.append(.fileStatus(entry.file))
@@ -148,7 +145,6 @@ enum HarnessSharedRuleRows {
     }
   }
 
-  @MainActor
   private static func makeCLIPolicyRow(
     entry: HarnessSharedInstructionEntry,
     agent: HarnessAgentKind,
@@ -158,9 +154,7 @@ enum HarnessSharedRuleRows {
     let l10n = policyContext.l10n
     switch policyContext.scopeTab {
     case .global:
-      let globalMode =
-        policyContext.context.configStore.sharedInstructionPolicy(
-          file: entry.file, agent: agent, scope: .global) ?? .cliNative
+      let globalMode = resolved.globalMode ?? .cliNative
       let overrideNote: String? = resolved.repositoryOverride.map { overrideMode in
         let noteKey: L10nKey =
           policyContext.target?.scope.kind == .directory
@@ -188,30 +182,17 @@ enum HarnessSharedRuleRows {
     "sha256: \(digest.prefix(12))…"
   }
 
-  @MainActor
   static func buildScopeSegments(
     snapshot: HarnessSharedInstructionsSnapshot,
     scopeTab: HarnessSharedRulesSubpaletteController.ScopeTab,
-    context: HarnessSettingsContext,
     l10n: LocalizationStore
   ) -> [PaletteModel.Segment] {
-    let hasGlobalAppend = HarnessSharedInstructionFile.allCases.contains { file in
-      HarnessAgentKind.allCases.contains { agent in
-        context.configStore.sharedInstructionPolicy(
-          file: file, agent: agent, scope: .global) == .orbeAppend
-      }
+    let hasGlobalAppend = snapshot.entries.contains { entry in
+      entry.policies.values.contains { $0.globalMode == .orbeAppend }
     }
-    let hasRepoOverride: Bool =
-      if let scope = snapshot.repositoryTarget?.scope {
-        HarnessSharedInstructionFile.allCases.contains { file in
-          HarnessAgentKind.allCases.contains { agent in
-            context.configStore.sharedInstructionPolicy(
-              file: file, agent: agent, scope: .repository(scope)) != nil
-          }
-        }
-      } else {
-        false
-      }
+    let hasRepoOverride = snapshot.entries.contains { entry in
+      entry.policies.values.contains { $0.repositoryOverride != nil }
+    }
     let repoLabelKey: L10nKey =
       snapshot.repositoryTarget?.scope.kind == .directory
       ? .settingsHarnessSharedTabFolder

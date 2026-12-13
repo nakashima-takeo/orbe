@@ -1,18 +1,20 @@
 import Foundation
 
 /// 「合成プレビュー」サブパレットの状態モデル。
-/// 入場時に 1 回だけ `HarnessCatalog` を読み込み、CLI・役割切替時は純関数オーバーロードで高速再合成する。
+/// 入場時にスキル・役割の実行用カタログのみ 1 回読み込み、CLI・役割切替時は最新設定とチーム共有ファイルを再評価して合成する。
 @MainActor
 @Observable
 final class HarnessPromptPreviewModel {
   static let maxDisplayScalars = HarnessSettingsContext.maxPreviewDisplayScalars
 
   let context: HarnessSettingsContext
-  let catalog: HarnessCatalog
+  let catalog: HarnessCatalogLoader.RuntimeLoadResult
 
   private(set) var activeAgent: HarnessAgentKind
   private(set) var selectedTarget: HarnessPromptPreviewTarget = .root
   private(set) var preview: HarnessSystemPromptPreview
+  private(set) var totalCharacterCount: Int
+  private(set) var displayPreview: HarnessSettingsContext.UntrustedDisplayPreview
   private(set) var copiedFeedback = false
 
   init(context: HarnessSettingsContext) {
@@ -20,33 +22,33 @@ final class HarnessPromptPreviewModel {
     let initialConfig = context.configStore.snapshot()
     let effectivePath = HarnessRepositoryTarget.effectivePath(
       tabCwd: context.tabCwd, workspaceRootPath: context.workspaceRootPath)
-    let loadedCatalog = HarnessCatalogLoader.load(
+    let loadedCatalog = HarnessCatalogLoader.loadRuntime(
       userRoot: context.userRoot,
       repositoryPath: effectivePath,
       workspaceId: context.workspaceId,
       config: initialConfig)
     let initialAgent = context.effectiveHarnessDefaultAgent ?? .claude
-    self.catalog = loadedCatalog
-    self.activeAgent = initialAgent
-    self.preview = HarnessPromptComposer.preview(
+    let initialPreview = HarnessPromptComposer.previewRuntime(
       kind: initialAgent,
       target: .root,
       workspaceId: context.workspaceId,
       catalog: loadedCatalog,
       config: initialConfig)
+    self.catalog = loadedCatalog
+    self.activeAgent = initialAgent
+    self.preview = initialPreview
+    self.totalCharacterCount = initialPreview.text.count
+    self.displayPreview = HarnessSettingsContext.formatForUntrustedDisplay(
+      initialPreview.text, maxScalars: Self.maxDisplayScalars)
   }
 
   var availableRoles: [HarnessRuntimeRole] { catalog.runtime.roles }
 
-  var totalCharacterCount: Int { preview.text.count }
+  var displayText: String { displayPreview.text }
 
-  var displayResult: (text: String, truncated: Bool) {
-    HarnessSettingsContext.truncateForDisplay(preview.text, maxScalars: Self.maxDisplayScalars)
-  }
+  var isDisplayTruncated: Bool { displayPreview.truncated }
 
-  var displayText: String { displayResult.text }
-
-  var isDisplayTruncated: Bool { displayResult.truncated }
+  var containsHiddenCharacters: Bool { displayPreview.containsHiddenCharacters }
 
   func selectAgent(_ kind: HarnessAgentKind) {
     guard kind != activeAgent else { return }
@@ -75,24 +77,26 @@ final class HarnessPromptPreviewModel {
   }
 
   func instructionCharCount(for kind: HarnessPromptSectionKind) -> Int? {
-    guard let section = preview.sections.first(where: { $0.kind == kind }) else { return nil }
-    if let range = section.text.range(of: "\n\n") {
-      return section.text[range.upperBound...].count
-    }
-    return section.text.count
+    preview.sections.first(where: { $0.kind == kind })?.body.count
   }
 
   var hasAppliedRoleBody: Bool {
-    guard case .role(let identity) = selectedTarget else { return false }
-    return preview.sections.contains { $0.kind == .roleBody(identity) }
+    guard case .role(let identity) = selectedTarget,
+      let section = preview.sections.first(where: { $0.kind == .roleBody(identity) })
+    else { return false }
+    return !section.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   private func recompose() {
-    preview = HarnessPromptComposer.preview(
+    let updated = HarnessPromptComposer.previewRuntime(
       kind: activeAgent,
       target: selectedTarget,
       workspaceId: context.workspaceId,
       catalog: catalog,
       config: context.configStore.snapshot())
+    preview = updated
+    totalCharacterCount = updated.text.count
+    displayPreview = HarnessSettingsContext.formatForUntrustedDisplay(
+      updated.text, maxScalars: Self.maxDisplayScalars)
   }
 }

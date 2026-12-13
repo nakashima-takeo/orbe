@@ -259,12 +259,14 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
 
     // 3. 表示上限 32,768 スカラー境界（ちょうどは非切り詰め、+1 で切り詰め）。
     let exact = String(repeating: "あ", count: HarnessSettingsContext.maxPreviewDisplayScalars)
-    let exactRes = HarnessSettingsContext.truncateForDisplay(exact)
+    let exactRes = HarnessSettingsContext.formatForUntrustedDisplay(exact)
     XCTAssertFalse(exactRes.truncated)
+    XCTAssertFalse(exactRes.containsHiddenCharacters)
     XCTAssertEqual(exactRes.text.unicodeScalars.count, 32_768)
 
-    let overRes = HarnessSettingsContext.truncateForDisplay(exact + "い")
+    let overRes = HarnessSettingsContext.formatForUntrustedDisplay(exact + "い")
     XCTAssertTrue(overRes.truncated)
+    XCTAssertFalse(overRes.containsHiddenCharacters)
     XCTAssertEqual(overRes.text.unicodeScalars.count, 32_768)
   }
 
@@ -325,8 +327,8 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     XCTAssertNil(ctrl.detailError, "一覧へ戻ると detailError がクリアされる")
   }
 
-  /// 【バグ疑い】運転中 DB 破損で方針変更が失敗し `configStore.isAvailable == false` になったとき、
-  /// `snapshot.isConfigAvailable` も同期され DB 利用不可行・全行操作抑止へ切り替わるべき。
+  /// 運転中 DB 破損で方針変更が失敗し `configStore.isAvailable == false` になったとき、
+  /// `snapshot.isConfigAvailable` も同期され DB 利用不可行・全行操作抑止へ切り替わる。
   func testRuntimeDbCorruptionUpdatesSnapshotAvailabilityOnOverview() throws {
     let folder = TestScratch.caseDir.appendingPathComponent(
       "shared-corrupt/config", isDirectory: true)
@@ -356,9 +358,10 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     palette.render.onActivate()
     XCTAssertFalse(store.isAvailable, "前提: 破損で DB が利用不可になった")
 
-    XCTExpectFailure("書込失敗 catch で reloadSnapshot() が呼ばれず、snapshot.isConfigAvailable が true のまま残る")
-    {
-      XCTAssertFalse(ctrl.snapshot.isConfigAvailable, "DB 破損後は snapshot も利用不可へ同期されるべき")
-    }
+    XCTAssertFalse(ctrl.snapshot.isConfigAvailable, "DB 破損後は snapshot も利用不可へ同期される")
+    XCTAssertFalse(ctrl.configSnapshot.isAvailable, "configSnapshot も同時に利用不可へ同期される")
+    let updatedPolicyIdx = try rowIndex(
+      of: .cliPolicy(file: .claudeMd, agent: .claude), in: ctrl)
+    XCTAssertFalse(palette.render.rows[updatedPolicyIdx].enabled, "DB 破損後は全 CLI 行が無効化される")
   }
 }

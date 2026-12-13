@@ -4,11 +4,29 @@ import SwiftUI
 struct HarnessSharedRuleDetailModel {
   let entry: HarnessSharedInstructionEntry
   let trustedDigest: String?
+  let isConfigAvailable: Bool
   let errorMessage: String?
+  let contentPreview: HarnessSettingsContext.UntrustedDisplayPreview?
 
-  var loadedDigest: String? { entry.digestSHA256 }
-  var canTrust: Bool { entry.canTrust }
-  var canRevoke: Bool { trustedDigest != nil }
+  init(
+    entry: HarnessSharedInstructionEntry,
+    trustedDigest: String?,
+    isConfigAvailable: Bool = true,
+    errorMessage: String?
+  ) {
+    self.entry = entry
+    self.trustedDigest = trustedDigest
+    self.isConfigAvailable = isConfigAvailable
+    self.errorMessage = errorMessage
+    self.contentPreview =
+      isConfigAvailable
+      ? entry.content.map { HarnessSettingsContext.formatForUntrustedDisplay($0) }
+      : nil
+  }
+
+  var loadedDigest: String? { isConfigAvailable ? entry.digestSHA256 : nil }
+  var canTrust: Bool { isConfigAvailable && entry.canTrust }
+  var canRevoke: Bool { isConfigAvailable && trustedDigest != nil }
 }
 
 /// チーム共有ルール（`CLAUDE.md` / `AGENTS.md`）の SHA-256 確認・本文プレビュー・信頼操作画面。
@@ -16,12 +34,18 @@ struct HarnessSharedRuleDetailView: View {
   let model: HarnessSharedRuleDetailModel
   let onTrust: () -> Void
   let onRevoke: () -> Void
+  let onCopyRawContent: (String) -> Void
   @Environment(\.localization) private var l10n
+  @State private var copiedRawContent = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.beat) {
+      if !model.isConfigAvailable {
+        HarnessSettingsBanner(
+          style: .danger, message: l10n.string(.settingsHarnessDbUnavailable))
+      }
       if let errorMessage = model.errorMessage {
-        dangerBanner(errorMessage)
+        HarnessSettingsBanner(style: .danger, message: errorMessage)
       }
       headerSection
       digestSection
@@ -34,6 +58,7 @@ struct HarnessSharedRuleDetailView: View {
     .padding(.horizontal, Theme.Space.bar)
     .padding(.top, Theme.Space.beat)
     .padding(.bottom, Theme.Space.bar)
+    .onChange(of: model.loadedDigest) { copiedRawContent = false }
   }
 
   private var headerSection: some View {
@@ -73,33 +98,38 @@ struct HarnessSharedRuleDetailView: View {
   }
 
   private var badgeSpec: BadgeSpec {
+    guard model.isConfigAvailable else {
+      return BadgeSpec(
+        key: .settingsHarnessSharedBadgeDbUnavailable, foreground: Color.theme.danger,
+        background: Color.theme.tintRed)
+    }
     switch model.entry.status {
     case .loaded(_, _, .trusted, _):
-      BadgeSpec(
+      return BadgeSpec(
         key: .settingsHarnessSharedBadgeTrusted, foreground: Color.theme.success,
         background: Color.theme.tintSuccess)
     case .loaded(_, _, .untrusted, .digestChanged):
-      BadgeSpec(
+      return BadgeSpec(
         key: .settingsHarnessSharedBadgeChanged, foreground: Color.theme.stateWaiting,
         background: Color.theme.tintWaiting)
     case .loaded(_, _, .untrusted, _):
-      BadgeSpec(
+      return BadgeSpec(
         key: .settingsHarnessSharedBadgeUntrusted, foreground: Color.theme.stateWaiting,
         background: Color.theme.tintWaiting)
     case .invalid:
-      BadgeSpec(
+      return BadgeSpec(
         key: .settingsHarnessSharedBadgeInvalid, foreground: Color.theme.danger,
         background: Color.theme.tintRed)
     case .absent:
-      BadgeSpec(
+      return BadgeSpec(
         key: .settingsHarnessSharedBadgeAbsent, foreground: Color.theme.textMuted,
         background: Color.theme.plainPillFill)
     case .skippedCliNative:
-      BadgeSpec(
+      return BadgeSpec(
         key: .settingsHarnessSharedBadgeCliNative, foreground: Color.theme.textMuted,
         background: Color.theme.plainPillFill)
     case .repositoryUnresolved:
-      BadgeSpec(
+      return BadgeSpec(
         key: .settingsHarnessSharedBadgeUnresolved, foreground: Color.theme.textMuted,
         background: Color.theme.plainPillFill)
     }
@@ -140,91 +170,95 @@ struct HarnessSharedRuleDetailView: View {
   }
 
   @ViewBuilder private var diagnosticSection: some View {
-    if case .invalid(let diagnostic) = model.entry.status {
-      dangerBanner(diagnostic.message)
+    if model.isConfigAvailable, case .invalid(let diagnostic) = model.entry.status {
+      HarnessSettingsBanner(style: .danger, message: diagnostic.message)
     }
   }
 
   @ViewBuilder private var contentPreviewSection: some View {
-    if case .loaded(let content, _, _, _) = model.entry.status {
-      VStack(alignment: .leading, spacing: Theme.Space.note) {
-        if HarnessInstructionText.trimUnicodeWhitespace(content).isEmpty {
-          Text(l10n.string(.settingsHarnessSharedEmptyContentNote))
-            .font(Font.theme.bodySmall)
-            .foregroundStyle(Color.theme.textMuted)
-            .fixedSize(horizontal: false, vertical: true)
-        } else {
-          let display = HarnessSettingsContext.truncateForDisplay(content)
-          Text(display.text)
-            .font(Font.theme.codeSmall)
-            .foregroundStyle(Color.theme.textSecondary)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-          if display.truncated {
-            Text(l10n.string(.settingsHarnessSharedTruncatedNote))
-              .font(Font.theme.meta)
-              .foregroundStyle(Color.theme.textMuted)
-          }
+    if let content = model.entry.content, let display = model.contentPreview {
+      let isEmpty = HarnessInstructionText.trimUnicodeWhitespace(content).isEmpty
+      VStack(alignment: .leading, spacing: Theme.Space.step) {
+        previewHeaderRow(rawContent: content)
+        if display.containsHiddenCharacters {
+          HarnessSettingsBanner(
+            style: .warning, message: l10n.string(.settingsHarnessSharedHiddenWarn))
         }
+        if display.truncated {
+          HarnessSettingsBanner(
+            style: .warning, message: l10n.string(.settingsHarnessSharedTruncatedWarn))
+        }
+        previewBodyBox(display: display, isEmpty: isEmpty)
       }
-      .padding(.vertical, Theme.Space.beat)
-      .padding(.horizontal, Theme.Space.beat)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.bgSunken))
-      .overlay(
-        RoundedRectangle(cornerRadius: Theme.Radius.md)
-          .strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline))
     }
+  }
+
+  private func previewHeaderRow(rawContent: String) -> some View {
+    HStack(spacing: Theme.Space.step) {
+      Text(l10n.string(.settingsHarnessSharedPreviewTitle))
+        .font(Font.theme.meta)
+        .foregroundStyle(Color.theme.textMuted)
+      Spacer(minLength: 0)
+      Button {
+        onCopyRawContent(rawContent)
+        copiedRawContent = true
+      } label: {
+        HStack(spacing: Theme.Space.tick) {
+          if copiedRawContent {
+            MarkGlyph(kind: .success, width: 9, color: Color.theme.success)
+          }
+          Text(
+            l10n.string(
+              copiedRawContent
+                ? .settingsHarnessSharedCopiedRaw
+                : .settingsHarnessSharedCopyRaw))
+        }
+        .font(Font.theme.codeSmall)
+        .foregroundStyle(copiedRawContent ? Color.theme.success : Color.theme.accentPrimary)
+      }
+      .buttonStyle(.plain)
+      .fixedSize()
+    }
+  }
+
+  private func previewBodyBox(
+    display: HarnessSettingsContext.UntrustedDisplayPreview, isEmpty: Bool
+  ) -> some View {
+    VStack(alignment: .leading, spacing: Theme.Space.note) {
+      if isEmpty && !display.containsHiddenCharacters {
+        Text(l10n.string(.settingsHarnessSharedEmptyContentNote))
+          .font(Font.theme.bodySmall)
+          .foregroundStyle(Color.theme.textMuted)
+          .fixedSize(horizontal: false, vertical: true)
+      } else {
+        Text(display.text)
+          .font(Font.theme.codeSmall)
+          .foregroundStyle(Color.theme.textSecondary)
+          .textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+    .padding(.vertical, Theme.Space.beat)
+    .padding(.horizontal, Theme.Space.beat)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.bgSunken))
+    .overlay(
+      RoundedRectangle(cornerRadius: Theme.Radius.md)
+        .strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline))
   }
 
   private var actionRow: some View {
     HStack(spacing: Theme.Space.step) {
       if model.canTrust {
-        Button(action: onTrust) {
-          Text(l10n.string(.settingsHarnessSharedActionTrust))
-            .font(Font.theme.caption)
-            .foregroundStyle(Color.theme.onAccent)
-            .padding(.horizontal, Theme.Space.beat)
-            .padding(.vertical, Theme.Space.note)
-            .background(
-              RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.accentPrimary))
-        }
-        .buttonStyle(.plain)
+        Button(l10n.string(.settingsHarnessSharedActionTrust), action: onTrust)
+          .buttonStyle(DSPrimaryButtonStyle())
       }
       if model.canRevoke {
-        Button(action: onRevoke) {
-          Text(l10n.string(.settingsHarnessSharedActionRevoke))
-            .font(Font.theme.caption)
-            .foregroundStyle(Color.theme.accentPrimary)
-            .padding(.horizontal, Theme.Space.beat)
-            .padding(.vertical, Theme.Space.note)
-            .background(
-              RoundedRectangle(cornerRadius: Theme.Radius.md)
-                .strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline))
-        }
-        .buttonStyle(.plain)
+        Button(l10n.string(.settingsHarnessSharedActionRevoke), action: onRevoke)
+          .buttonStyle(DSSecondaryButtonStyle())
       }
       Spacer(minLength: 0)
     }
-  }
-
-  private func dangerBanner(_ message: String) -> some View {
-    HStack(alignment: .top, spacing: Theme.Space.step) {
-      MarkGlyph(kind: .errorCircle, width: 13, color: Color.theme.danger)
-        .padding(.top, 1)
-      Text(message)
-        .font(Font.theme.bodySmall)
-        .lineSpacing(3)
-        .foregroundStyle(Color.theme.danger)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-    .padding(.vertical, Theme.Space.step)
-    .padding(.horizontal, Theme.Space.beat)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.tintRed))
-    .overlay(
-      RoundedRectangle(cornerRadius: Theme.Radius.md)
-        .strokeBorder(Color.theme.danger.opacity(0.28), lineWidth: Theme.Stroke.hairline))
   }
 }

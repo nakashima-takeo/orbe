@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 「合成プレビュー」サブパレットと `HarnessPromptComposer.preview(..., catalog:config:)` の
+/// 「合成プレビュー」サブパレットと `HarnessPromptComposer.previewRuntime(..., catalog:config:)` の
 /// 純関数一致・スキル/役割件数正確性・入場時 1 回カタログ保持・指示/共有変更の即時反映・
 /// 32,768 スカラー表示上限と完全原文コピーを守る。
 ///
@@ -70,13 +70,13 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       base: base, userRoot: userRoot, repo: repo, store: store, target: target, workspaceId: wsId)
   }
 
-  /// 事前読込 `HarnessCatalog` オーバーロードが既存 `preview(tabCwd:)` と親・有効役割・利用不可役割の
+  /// 事前読込 `RuntimeLoadResult` オーバーロードが既存 `preview(tabCwd:)` と親・有効役割・未登録役割の
   /// 全ケースで完全一致し、`skillCount`/`roleCount` が採用件数と一致することを検証する。
   func testPreloadedPreviewMatchesDiskPreviewAndReportsAccurateCounts() throws {
     let fx = try makeFixture()
     defer { fx.store.close() }
     let config = fx.store.snapshot()
-    let catalog = HarnessCatalogLoader.load(
+    let catalog = HarnessCatalogLoader.loadRuntime(
       userRoot: fx.userRoot, repositoryPath: fx.repo.path,
       workspaceId: fx.workspaceId, config: config)
 
@@ -89,18 +89,18 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       let disk = HarnessPromptComposer.preview(
         kind: .claude, target: target, tabCwd: fx.repo.path, workspaceRootPath: fx.repo.path,
         workspaceId: fx.workspaceId, userRoot: fx.userRoot, config: config)
-      let preloaded = HarnessPromptComposer.preview(
+      let preloaded = HarnessPromptComposer.previewRuntime(
         kind: .claude, target: target, workspaceId: fx.workspaceId,
         catalog: catalog, config: config)
       XCTAssertEqual(preloaded, disk, "target=\(target) で既存 preview と完全一致")
     }
 
-    let rootPreview = HarnessPromptComposer.preview(
+    let rootPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .root, workspaceId: fx.workspaceId, catalog: catalog, config: config)
     XCTAssertEqual(rootPreview.skillCount, 2, "親は有効スキル 2 件を全て採用")
     XCTAssertEqual(rootPreview.roleCount, 2, "親は有効役割 2 件を全て採用")
 
-    let workerPreview = HarnessPromptComposer.preview(
+    let workerPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .role(.init(name: "worker", source: .user)),
       workspaceId: fx.workspaceId, catalog: catalog, config: config)
     XCTAssertEqual(workerPreview.skillCount, 1, "worker は allowed-skills 絞り込み後の 1 件")
