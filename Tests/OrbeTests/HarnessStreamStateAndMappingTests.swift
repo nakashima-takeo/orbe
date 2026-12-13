@@ -53,7 +53,6 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     try JSONEncoder().encode(file).write(to: workspacesFile())
 
     let gate = AsyncGate()
-    defer { gate.release() }
     let window = OrbeWindowFake()
     window.isKey = true
     let wc = WindowController(window: window) { _, _, _, _ in
@@ -77,12 +76,24 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     XCTAssertEqual(wc.model.overlay, .settingsPalette, "アダプタ設定ボタンが設定パレットを開く")
     wc.dismissPalette()
 
-    // 2. .fresh(failure:) から onRetryConnect を呼ぶと再接続タスクが起動する。
+    // 2. .saved(failure:) から onRetryConnect を呼ぶと隔離モック経由で再開接続タスクが起動する。
     body.cancelResumeTask()
-    body.binding = .fresh(failure: .other("temporary failure"))
+    let stamp = Date(timeIntervalSince1970: 1_000)
+    let saved = HarnessSavedConversation(
+      id: body.conversationId.uuidString, cwd: dir, workspaceId: wc.current.id,
+      workspaceRootPath: dir, title: "再開対象", createdAt: stamp, updatedAt: stamp, closure: nil,
+      sessions: [
+        HarnessSavedSession(
+          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          model: "claude-opus-4-6", agentSessionId: "a1", entries: [.message(text: "過去")])
+      ])
+    body.applySavedConversation(saved, failure: .other("temporary failure"))
     XCTAssertFalse(body.isConnecting)
+    XCTAssertFalse(gate.hasEntered)
     model.actions.onRetryConnect()
-    pumpMain(until: { body.isConnecting }, "onRetryConnect が新規接続タスクを起動する")
+    pumpMain(
+      until: { gate.hasEntered && body.isConnecting },
+      "onRetryConnect が保存済み会話の再開接続モックを起動する")
   }
 
   // MARK: - Helpers

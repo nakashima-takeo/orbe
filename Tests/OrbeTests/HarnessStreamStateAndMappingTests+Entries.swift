@@ -23,14 +23,20 @@ extension HarnessStreamStateAndMappingTests {
 
     let entries = buildAll22SampleEntries()
     let projection = HarnessStreamEntryMapper.mapCommitted(entries, context: context)
+    XCTAssertEqual(
+      projection.items.count, 25,
+      "29 入力から初回接続・統合済み toolContent・held:false 通常完了・空 undelivered の 4 件を除いた 25 件")
     let logs = projection.items.compactMap { item -> HarnessStreamLogItem? in
       if case .log(let log) = item.kind { return log }
       return nil
     }
+    XCTAssertEqual(logs.count, 22, "非ログ 3 件（userTurn/thought/assistantMessage）＋ログ 22 件")
 
+    assertNonLogItems(items: projection.items)
     assertConnectedAndOutcomeNoiseSuppression(logs: logs)
     assertToolMergeAndOrphanContent(logs: logs)
     assertSystemAndWaitLogs(logs: logs)
+    assertOppositeBranches(context: context)
     assertPending3Types(context: context)
   }
 
@@ -59,6 +65,7 @@ extension HarnessStreamStateAndMappingTests {
       .delivered(items: [
         HarnessDeliveredItem(kind: .skill, summary: "/ship", shown: "/ship  境界テストを書く"),
         HarnessDeliveredItem(kind: .skill, summary: "plan", shown: "/plan"),
+        HarnessDeliveredItem(kind: .skill, summary: "/ship", shown: "  \n /ship  先頭空白付き"),
         HarnessDeliveredItem(kind: .childDone, summary: "s2（plan）完了", shown: "完了報告"),
         HarnessDeliveredItem(kind: .childDone, summary: "s99（unknown）完了", shown: "未知子"),
         HarnessDeliveredItem(kind: .childFailed, summary: "s2（plan）失敗", shown: "error"),
@@ -69,33 +76,36 @@ extension HarnessStreamStateAndMappingTests {
       ])
     ]
     let items = HarnessStreamEntryMapper.mapCommitted(delivered, context: context).items
-    XCTAssertEqual(items.count, 9)
+    XCTAssertEqual(items.count, 10)
 
     XCTAssertEqual(items[0].kind, .userTurn(skill: "/ship", text: "境界テストを書く"))
     XCTAssertEqual(items[1].kind, .userTurn(skill: "/plan", text: ""))
-    XCTAssertTrue(items[0].isTurnAnchor && items[1].isTurnAnchor)
+    XCTAssertEqual(
+      items[2].kind, .userTurn(skill: "/ship", text: "先頭空白付き"),
+      "先頭空白・改行付きスキル入力でも /<skill> タグを二重表示しない")
+    XCTAssertTrue(items[0].isTurnAnchor && items[1].isTurnAnchor && items[2].isTurnAnchor)
 
-    let doneKnown = try unwrapLog(items[2])
+    let doneKnown = try unwrapLog(items[3])
     XCTAssertEqual(doneKnown.openSessionId, "s2", "既知子への報告のみ開くアクションを持つ")
     XCTAssertEqual(doneKnown.note, .key(.harnessLogNoteSuspended), "切断済み子には休止注記が付く")
 
-    let doneUnknown = try unwrapLog(items[3])
+    let doneUnknown = try unwrapLog(items[4])
     XCTAssertNil(doneUnknown.openSessionId, "未知セッション ID には開くアクションを露出しない")
 
-    let failedKnown = try unwrapLog(items[4])
+    let failedKnown = try unwrapLog(items[5])
     XCTAssertEqual(failedKnown.dot, .failure)
     XCTAssertEqual(failedKnown.openSessionId, "s2")
     XCTAssertEqual(failedKnown.bodyBlocks, [.code("error")])
 
-    let qWaiting = try unwrapLog(items[5])
+    let qWaiting = try unwrapLog(items[6])
     XCTAssertEqual(qWaiting.dot, .waiting, "waitingParent 中の子の質問は waiting グリフ")
     XCTAssertEqual(qWaiting.openSessionId, "s3")
 
-    let qDone = try unwrapLog(items[6])
+    let qDone = try unwrapLog(items[7])
     XCTAssertEqual(qDone.dot, .done, "waitingParent でない子の質問は解消済み done グリフ")
 
-    XCTAssertEqual(try unwrapLog(items[7]).verb, .key(.harnessLogVerbAnswer))
-    XCTAssertEqual(try unwrapLog(items[8]).dot, .warning)
+    XCTAssertEqual(try unwrapLog(items[8]).verb, .key(.harnessLogVerbAnswer))
+    XCTAssertEqual(try unwrapLog(items[9]).dot, .warning)
   }
 
   // MARK: - Helpers
@@ -149,6 +159,7 @@ extension HarnessStreamStateAndMappingTests {
       .outcome(.completed(waits: [], reportedTo: nil, held: false)),
       .outcome(.completed(waits: [], reportedTo: nil, held: true)),
       .outcome(.failed(reason: "boom", waits: [.child("s2")])),
+      .outcome(.cancelled(cause: .interrupt)),
       .cancelled(cause: .interrupt, waits: [.parent]),
       .released(exited: true),
       .undelivered(items: []),
@@ -156,6 +167,16 @@ extension HarnessStreamStateAndMappingTests {
         HarnessDelivery(kind: .notice, summary: "保留通知", shown: "詳細", text: "詳細")
       ]),
     ]
+  }
+
+  private func assertNonLogItems(items: [HarnessStreamItem]) {
+    XCTAssertTrue(items.contains { $0.kind == .userTurn(skill: nil, text: "進めて") })
+    XCTAssertTrue(items.contains { $0.kind == .thought(text: "方針を検討") })
+    let assistantText = items.compactMap { item -> String? in
+      if case .assistantMessage(let blocks) = item.kind { return blocks.first?.text.string }
+      return nil
+    }
+    XCTAssertEqual(assistantText, ["回答本文"])
   }
 
   private func assertConnectedAndOutcomeNoiseSuppression(logs: [HarnessStreamLogItem]) {
@@ -182,6 +203,11 @@ extension HarnessStreamStateAndMappingTests {
   }
 
   private func assertSystemAndWaitLogs(logs: [HarnessStreamLogItem]) {
+    let skillAccepted = logs.first { $0.verb == .raw("Skill") && $0.dot == .chevron }
+    XCTAssertEqual(skillAccepted?.main, .raw("ship"))
+    XCTAssertEqual(skillAccepted?.note, .raw("引数"))
+    XCTAssertEqual(logs.filter { $0.verb == .raw("Agent") }.count, 2)
+
     let askParents = logs.filter { $0.verb == .raw("AskParent") }
     XCTAssertEqual(askParents.map(\.dot), [.done, .waiting], "最新の AskParent のみ waiting")
 
@@ -189,9 +215,19 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(askUser?.dot, .waiting)
     XCTAssertEqual(askUser?.note, .formatCount(.harnessLogNoteQuestionCount, 2))
 
+    let answered = logs.first { $0.verb == .key(.harnessLogVerbAnswer) }
+    XCTAssertEqual(answered?.main, .raw("案1"))
+    XCTAssertEqual(answered?.note, .raw("q-open"))
+
+    let autoApproved = logs.first { $0.verb == .key(.harnessLogVerbAutoApproved) }
+    XCTAssertEqual(autoApproved?.main, .raw("Read Foo.swift"))
+    XCTAssertEqual(autoApproved?.note, .key(.harnessLogNoteAuto))
+
     XCTAssertEqual(
       logs.first { $0.verb == .raw("Group") && $0.main == .raw("g1") }?.dot, .done,
       "後続に groupDelivered がある groupHeld は完了済み done")
+    let groupDelivered = logs.first { $0.note == .key(.harnessLogNoteGroupBatchDelivered) }
+    XCTAssertEqual(groupDelivered?.main, .raw("g1 — s2"))
     XCTAssertEqual(
       logs.first { $0.verb == .raw("Model") }?.dot, .warning, "モデルフォールバックは warning")
     XCTAssertEqual(
@@ -199,12 +235,54 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(
       logs.first { $0.verb == .raw("Skill") && $0.dot == .failure }?.note,
       .key(.harnessLogRejectSkillUnavailable))
+    let failedOutcome = logs.first { $0.verb == .key(.harnessLogVerbFailed) }
+    XCTAssertEqual(failedOutcome?.dot, .failure)
+    XCTAssertEqual(failedOutcome?.main, .raw("boom"))
+    let cancelledLogs = logs.filter { $0.verb == .key(.harnessLogVerbCancelled) }
+    XCTAssertEqual(cancelledLogs.count, 2, ".outcome(.cancelled) と .cancelled の双方がログ化される")
+    XCTAssertEqual(cancelledLogs[0].note, nil)
+    XCTAssertEqual(
+      cancelledLogs[1].note,
+      .plural(
+        count: 1, one: .harnessLogNoteRemainingWaitsOne, other: .harnessLogNoteRemainingWaitsOther))
     XCTAssertEqual(
       logs.first { $0.verb == .key(.harnessLogVerbReleased) }?.main,
       .key(.harnessLogReleasedExited))
     XCTAssertEqual(
       logs.filter { $0.verb == .key(.harnessLogVerbUndelivered) }.count, 1,
       "空の undelivered は非表示、非空のみログ化")
+  }
+
+  private func assertOppositeBranches(context: HarnessStreamEntryMapper.Context) {
+    let conn = HarnessConnectedEntry(
+      resumed: false, agent: "acp", version: "1", role: nil, roleSource: nil,
+      systemPromptDelivery: .standard, tools: [], allowedSkills: nil, allowedRoles: nil, model: nil)
+    let connItems = HarnessStreamEntryMapper.mapCommitted(
+      [.connected(conn), .connected(conn)], context: context
+    ).items
+    XCTAssertEqual(connItems.count, 1, "2 回目の !resumed 接続はログ化される")
+    XCTAssertEqual(try? unwrapLog(connItems[0]).note, .key(.harnessLogNoteConnected))
+
+    let toolItems = HarnessStreamEntryMapper.mapCommitted(
+      [
+        .tool(.init(id: "f", title: "f", kind: nil, status: .failed, content: [], output: "")),
+        .tool(.init(id: "u", title: "u", kind: nil, status: .unknown, content: [], output: "")),
+        .tool(.init(id: "p", title: "p", kind: nil, status: .inProgress, content: [], output: "")),
+      ], context: context
+    ).items
+    XCTAssertEqual(try? unwrapLog(toolItems[0]).dot, .failure)
+    XCTAssertEqual(try? unwrapLog(toolItems[1]).dot, .warning)
+    XCTAssertEqual(try? unwrapLog(toolItems[2]).dot, .working)
+
+    let doneQuestion = HarnessStreamEntryMapper.mapCommitted(
+      [
+        .askUserAccepted(
+          question: "q-closed",
+          questions: [.init(question: "Q", header: "", options: [], multiSelect: false)])
+      ], context: context
+    ).items
+    XCTAssertEqual(try? unwrapLog(doneQuestion[0]).dot, .done, "非待機質問は done")
+    XCTAssertNil(try? unwrapLog(doneQuestion[0]).note, "単一質問は件数注記なし")
   }
 
   private func assertPending3Types(context: HarnessStreamEntryMapper.Context) {

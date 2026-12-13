@@ -100,12 +100,26 @@ extension HarnessStreamStateAndMappingTests {
       try unwrapLog(liveItems[5]).note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "historical")]),
       "activeGroups に無い組は静かに組名のみ表示する")
+    XCTAssertEqual(
+      try unwrapLog(liveItems[6]).note,
+      .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "reviewers")]),
+      "同名ライブ組に属さない過去子は members.contains ガードにより静的組名のみにする")
 
+    try assertReopenedGroupProgress(entries: entries, sessions: sessions)
+  }
+
+  private func assertReopenedGroupProgress(
+    entries: [HarnessEntry],
+    sessions: [HarnessStreamSessionSummary]
+  ) throws {
+    // 実ランタイムどおり再オープン時に group: nil の .agentResumed が追記されても group != nil ガードで進捗を保つ。
+    let reopenedEntries = entries + [.agentResumed(child: "s2", childKind: .claude, group: nil)]
     let reopenedSnapshot = HarnessGroupTracker.GroupSnapshot(
       parentId: "s1", name: "reviewers", isOpen: false,
       members: ["s2", "s3"], pendingMembers: ["s2", "s3"])
     let reopenedItems = HarnessStreamEntryMapper.mapCommitted(
-      entries, context: makeMapperContext(sessions: sessions, activeGroups: [reopenedSnapshot])
+      reopenedEntries,
+      context: makeMapperContext(sessions: sessions, activeGroups: [reopenedSnapshot])
     ).items
     XCTAssertEqual(
       try unwrapLog(reopenedItems[3]).note,
@@ -115,7 +129,11 @@ extension HarnessStreamStateAndMappingTests {
           .formatGroupProgress(.harnessLogNoteGroupProgress, "reviewers", 0, 2),
           .key(.harnessLogNoteResumed),
         ]),
-      "再オープン後は既報の保留表示から 0/2 進捗へ戻る")
+      "group: nil の .agentResumed 追記後も既報の保留表示から 0/2 進捗へ戻る")
+    XCTAssertEqual(
+      try unwrapLog(reopenedItems[7]).note,
+      .joined(separator: " · ", [.key(.harnessLogNoteResumed)]),
+      "group: nil の再オープン行自体は組注記を付けない")
   }
 
   private func makeGroupProgressEntries() -> [HarnessEntry] {
@@ -135,6 +153,10 @@ extension HarnessStreamStateAndMappingTests {
         HarnessAgentStartedEntry(
           child: "s4", childKind: .claude, role: "r3", roleSource: .user, skill: nil,
           group: "historical", model: nil, assigned: true)),
+      .agentStarted(
+        HarnessAgentStartedEntry(
+          child: "s5", childKind: .claude, role: "r4", roleSource: .user, skill: nil,
+          group: "reviewers", model: nil, assigned: true)),
     ]
   }
 }
