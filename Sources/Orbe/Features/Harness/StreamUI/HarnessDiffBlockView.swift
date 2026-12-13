@@ -4,8 +4,10 @@ import SwiftUI
 struct HarnessDiffBlockView: View {
   let path: String
   let result: HarnessDiffResult
+  var minWidth: CGFloat?
 
   @Environment(\.localization) private var localization
+  @State private var viewportWidth: CGFloat = 0
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.hair) {
@@ -21,15 +23,21 @@ struct HarnessDiffBlockView: View {
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.textMuted)
       } else {
+        let baseMinWidth =
+          minWidth
+          ?? (Theme.Layout.harnessStreamMaxWidth - Theme.Layout.harnessStreamIndent * 3)
         ScrollView(.horizontal, showsIndicators: false) {
           VStack(alignment: .leading, spacing: 0) {
             ForEach(result.rows.indices, id: \.self) { index in
               rowView(result.rows[index])
             }
           }
-          .frame(
-            minWidth: Theme.Layout.harnessStreamMaxWidth - Theme.Layout.harnessStreamIndent * 3,
-            alignment: .leading)
+          .frame(minWidth: max(baseMinWidth, viewportWidth), alignment: .leading)
+        }
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.width
+        } action: {
+          viewportWidth = $0
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
         if result.truncatedRowCount > 0 {

@@ -13,6 +13,39 @@ extension HarnessSessionState {
 }
 
 extension HarnessHub {
+  var isModelSwitching: Bool { rootSession.isModelSwitching }
+
+  var modelSwitchBlocker: HarnessModelSwitchBlocker? {
+    if closing { return .closing }
+    let root = rootSession
+    if root.isModelSwitching { return .switching }
+    if root.process != .ready || root.connection == nil { return .notReady }
+    if root.turn != nil || root.hasStartingInbox { return .turnActive }
+    return nil
+  }
+
+  /// 稼働中ターン・起動中接続・開始待ち受信箱があるか（静止した膠着やターン非実行の質問待ちを除外する中断専用述語）。
+  var hasRunningTurn: Bool {
+    guard !closing else { return false }
+    return sessionList.contains { session in
+      session.turn != nil || session.opening || session.process == .connecting
+        || session.hasStartingInbox
+    }
+  }
+
+  /// 親セッションのターン実行中・モデル切替中・未準備中に受信箱へ待機している利用者入力（表示原文）。
+  var queuedHumanInputs: [String] {
+    guard !closing else { return [] }
+    let root = rootSession
+    guard root.turn != nil || root.isModelSwitching || root.process != .ready else { return [] }
+    return root.inbox.compactMap { item in
+      switch item.delivery.kind {
+      case .human, .skill: item.delivery.shown
+      default: nil
+      }
+    }
+  }
+
   /// 稼働中または待ち中のセッション／未回答の問い合わせがあるか。
   var hasActiveOrWaitingWork: Bool {
     guard !closing else { return false }

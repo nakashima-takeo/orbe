@@ -1574,4 +1574,57 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessDiffHunkSkipped
   case harnessDiffTruncatedNotice
   case harnessDiffEmpty
+  // MARK: Harness Interaction（確認ドック・入力欄・補完・パレット）
+  case harnessInquiryDefaultTitle
+  case harnessInquiryFromQuestion
+  case harnessInquiryFromPermission
+  case harnessInquiryOtherLabel
+  case harnessInquiryOtherPlaceholder
+  case harnessInquiryHintSingle
+  case harnessInquiryHintMulti
+  case harnessInquiryHintPermission
+  case harnessInquiryHintTabCycle
+  case harnessInquiryNext
+  case harnessInquirySubmit
+  case harnessInquiryTruncatedContent
+  case harnessInquiryShowRawInput
+  case harnessInquiryHideRawInput
+  case harnessInquiryNoPermissionOptions
+  case harnessInquiryCounter
+  case harnessInquiryPreviousLabel
+  case harnessInquiryNextLabel
+  case harnessComposerPlaceholderLive
+  case harnessComposerPlaceholderOffline
+  case harnessComposerQueuedHeader
+  case harnessComposerQueuedMore
+  case harnessComposerStop
+  case harnessComposerInterruptArmHint
+  case harnessSlashCommandLayer
+  case harnessSlashModelDesc
+  case harnessStatusModelSwitching
+  case harnessStatusModelUnset
+  case harnessStatusSessionCount
+  case harnessStatusSessionCountOne
+  case harnessStatusSessionRunning
+  case harnessStatusSessionRunningOne
+  case harnessStatusSessionRunningMore
+  case harnessStatusWaitingCount
+  case harnessModelPalettePlaceholder
+  case harnessModelPaletteHintSwitch
+  case harnessModelPaletteHintSelect
+  case harnessModelPaletteHintClose
+  case harnessModelPaletteEmpty
+  case harnessModelPaletteNoMatch
+  case harnessModelBlockerClosing
+  case harnessModelBlockerSwitching
+  case harnessModelBlockerNotReady
+  case harnessModelBlockerTurnActive
+  case harnessSessionsPaletteHintOpen
+  case harnessSessionsPaletteHintSelect
+  case harnessSessionsPaletteHintClose
+  case harnessSessionsPaletteEmpty
+  case harnessSessionRunning
+  case harnessSessionSuspended
+  case harnessSessionCurrentTag
+  case harnessSessionWaitingBadge
 }

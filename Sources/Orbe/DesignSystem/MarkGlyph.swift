@@ -21,6 +21,8 @@ enum MarkGlyphKind: Equatable {
   case openOut
   /// 左向きの矢印。viewBox 10×8。
   case arrowLeft
+  /// 上向きの矢印（スキル上書きインジケータ）。viewBox 8×10。
+  case arrowUp
   /// 警告（三角＋感嘆符）。viewBox 12×12。
   case warning
   /// エラー（円＋斜めの十字）。viewBox 12×12。
@@ -43,6 +45,8 @@ enum MarkGlyphKind: Equatable {
   case trash
   /// リポジトリ（綴じた本）。viewBox 16×16。
   case repository
+  /// 左向きのシェブロン（複数問い合わせの戻る操作）。viewBox 12×12。
+  case chevronLeft
   /// 右向きのシェブロン（折りたたみ閉・パンくず区切り）。viewBox 12×12。
   case chevronRight
   /// 下向きのシェブロン（折りたたみ開）。viewBox 12×12。
@@ -55,7 +59,9 @@ enum MarkGlyphKind: Equatable {
     case .tray: CGSize(width: 12, height: 18)
     case .openOut: CGSize(width: 9, height: 9)
     case .arrowLeft: CGSize(width: 10, height: 8)
-    case .warning, .errorCircle, .plus, .chevronRight, .chevronDown: CGSize(width: 12, height: 12)
+    case .arrowUp: CGSize(width: 8, height: 10)
+    case .warning, .errorCircle, .plus, .chevronLeft, .chevronRight, .chevronDown:
+      CGSize(width: 12, height: 12)
     case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository:
       CGSize(width: 16, height: 16)
     }
@@ -66,9 +72,11 @@ enum MarkGlyphKind: Equatable {
     case .success, .failure, .paused, .bandFailure: 1.6
     case .tray: 1.3
     case .warning, .errorCircle: 1.25
-    case .openOut, .arrowLeft: 1.2
+    case .openOut, .arrowLeft, .arrowUp: 1.2
     case .plus, .branch, .terminal, .issue: 1.5
-    case .list, .remote, .pullRequest, .trash, .repository, .chevronRight, .chevronDown: 1.4
+    case .list, .remote, .pullRequest, .trash, .repository, .chevronLeft, .chevronRight,
+      .chevronDown:
+      1.4
     }
   }
 
@@ -87,6 +95,7 @@ enum MarkGlyphKind: Equatable {
       ]
     case .openOut: return [[p(2.5, 6.5), p(6.5, 2.5)], [p(3.3, 2.5), p(6.5, 2.5), p(6.5, 5.7)]]
     case .arrowLeft: return [[p(9, 4), p(1, 4)], [p(4, 1), p(1, 4), p(4, 7)]]
+    case .arrowUp: return [[p(4, 9), p(4, 1)], [p(1, 4), p(4, 1), p(7, 4)]]
     case .plus: return [[p(6, 2.2), p(6, 9.8)], [p(2.2, 6), p(9.8, 6)]]
     case .terminal:
       return [[p(3.5, 5.5), p(6.5, 8), p(3.5, 10.5)], [p(8.5, 10.5), p(12.5, 10.5)]]
@@ -107,6 +116,8 @@ enum MarkGlyphKind: Equatable {
         [p(3.5, 2.5), p(12.5, 2.5), p(12.5, 13.5), p(3.5, 13.5), p(3.5, 2.5)],
         [p(3.5, 10.5), p(12.5, 10.5)],
       ]
+    case .chevronLeft:
+      return [[p(7.5, 2.5), p(4, 6), p(7.5, 9.5)]]
     case .chevronRight:
       return [[p(4.5, 2.5), p(8, 6), p(4.5, 9.5)]]
     case .chevronDown:

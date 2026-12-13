@@ -16,28 +16,20 @@ final class HarnessTabBody {
 
   let conversationId: UUID
   private(set) var cwd: String {
-    didSet {
-      if cwd != oldValue { markBodyChanged() }
-    }
+    didSet { if cwd != oldValue { markBodyChanged() } }
   }
   let hostView: HarnessTabHostView
   var binding: HarnessTabBinding {
     didSet { markBodyChanged() }
   }
   private(set) var conversationTitle: String? {
-    didSet {
-      if conversationTitle != oldValue { markBodyChanged() }
-    }
+    didSet { if conversationTitle != oldValue { markBodyChanged() } }
   }
   private(set) var isClosed = false {
-    didSet {
-      if isClosed != oldValue { markBodyChanged() }
-    }
+    didSet { if isClosed != oldValue { markBodyChanged() } }
   }
   private(set) var pendingFirstInput: String? {
-    didSet {
-      if pendingFirstInput != oldValue { markBodyChanged() }
-    }
+    didSet { if pendingFirstInput != oldValue { markBodyChanged() } }
   }
   private(set) var projectedStatus: TabAgentStatus?
   private(set) var pendingFocusInquirySessionId: String?
@@ -257,6 +249,8 @@ final class HarnessTabBody {
     }
     onChange = nil
     onFocusInquiry = nil
+    hostView.streamModel?.cancelBackgroundWork()
+    hostView.focusTarget = nil
     hostView.onHarnessKeyEquivalent = nil
     hostView.onHarnessKeyDown = nil
   }

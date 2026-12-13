@@ -75,6 +75,13 @@ extension Theme.Typography {
   /// 状態パネル・バナーのボタン（sans 11.5 regular / semibold）。
   static let harnessButton = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessButtonPrimary = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+  /// 入力欄・確認ドック・`/` 補完・1 行ステータス行のタイポ。
+  static let harnessComposerInput = NSFont.systemFont(ofSize: 13, weight: .regular)
+  static let harnessInquiryHeader = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
+  static let harnessInquiryBody = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+  static let harnessInquiryDescription = NSFont.systemFont(ofSize: 11, weight: .regular)
+  static let harnessSlashCommand = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .medium)
+  static let harnessStatusLine = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
 }
 
 extension Theme.Layout {
@@ -123,6 +130,42 @@ extension Theme.Layout {
   static let harnessButtonPadX: CGFloat = 11
   static let harnessButtonRadius: CGFloat = 6
   static let harnessScrollBottomPinThreshold: CGFloat = 32
+  /// 確認・許可ドックの幾何。
+  static let harnessInquiryPadTop: CGFloat = 11
+  static let harnessInquiryPadBottom: CGFloat = 10
+  static let harnessInquiryIndent: CGFloat = 19
+  static let harnessInquiryOptionRadius: CGFloat = 6
+  static let harnessInquiryOptionPadX: CGFloat = 8
+  static let harnessInquiryOptionPadY: CGFloat = 5
+  static let harnessInquiryOptionNumWidth: CGFloat = 14
+  static let harnessInquiryCheckboxSize: CGFloat = 14
+  static let harnessInquiryCheckboxRadius: CGFloat = 3.5
+  static let harnessInquiryOptionsMaxHeight: CGFloat = 200
+  static let harnessInquiryMaterialMaxHeight: CGFloat = 220
+  static let harnessInquiryOtherLineHeight: CGFloat = 18
+  static let harnessInquiryOtherHeight: CGFloat = 26
+  static let harnessInquiryButtonHeight: CGFloat = 24
+  static let harnessInquiryButtonPadX: CGFloat = 10
+  static let harnessInquiryGlyphSize: CGFloat = 11
+  /// 入力欄・送信待ち帯・停止ボタン・ステータス行の幾何。
+  static let harnessComposerPadTop: CGFloat = 9
+  static let harnessComposerPadBottom: CGFloat = 12
+  static let harnessComposerLineHeight: CGFloat = 22
+  static let harnessComposerStatusGapTop: CGFloat = 6
+  static let harnessComposerQueuedPadX: CGFloat = 10
+  static let harnessComposerQueuedPadY: CGFloat = 6
+  static let harnessStopSquareSize: CGFloat = 7
+  static let harnessStopSquareRadius: CGFloat = 1.5
+  /// `/` 補完ポップアップの幾何。
+  static let harnessSlashMaxHeight: CGFloat = 230
+  static let harnessSlashRowPadX: CGFloat = 9
+  static let harnessSlashRowPadY: CGFloat = 5
+  static let harnessSlashRowRadius: CGFloat = 6
+  static let harnessSlashCommandMinWidth: CGFloat = 128
+  static let harnessSlashArrowSize: CGFloat = 9
+  /// `sessions` パレット行の幾何。
+  static let harnessSessionPaletteIndent: CGFloat = 14
+  static let harnessSessionPaletteGlyphSize: CGFloat = 11
 }
 
 extension ThemeColors {
@@ -155,4 +198,12 @@ extension ThemeFonts {
   var harnessStateBody: Font { Font(Theme.Typography.harnessStateBody as CTFont) }
   var harnessButton: Font { Font(Theme.Typography.harnessButton as CTFont) }
   var harnessButtonPrimary: Font { Font(Theme.Typography.harnessButtonPrimary as CTFont) }
+  var harnessComposerInput: Font { Font(Theme.Typography.harnessComposerInput as CTFont) }
+  var harnessInquiryHeader: Font { Font(Theme.Typography.harnessInquiryHeader as CTFont) }
+  var harnessInquiryBody: Font { Font(Theme.Typography.harnessInquiryBody as CTFont) }
+  var harnessInquiryDescription: Font {
+    Font(Theme.Typography.harnessInquiryDescription as CTFont)
+  }
+  var harnessSlashCommand: Font { Font(Theme.Typography.harnessSlashCommand as CTFont) }
+  var harnessStatusLine: Font { Font(Theme.Typography.harnessStatusLine as CTFont) }
 }
