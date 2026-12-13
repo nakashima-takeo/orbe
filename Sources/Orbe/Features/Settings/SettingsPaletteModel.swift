@@ -182,7 +182,8 @@ import SwiftUI
     values: ScopedSettingsValues, fontNames: [String], allFontNames: [String] = [],
     agents: [String], localization: LocalizationStore, update: UpdateState? = nil,
     cmdTapPermissionGranted: (() -> Bool)? = nil, hasResolvedCatalog: Bool = true,
-    harnessEntries: [SettingsSubpaletteEntry] = []
+    harnessContext: HarnessSettingsContext? = nil,
+    harnessEntries: [SettingsSubpaletteEntry]? = nil
   ) {
     self.values = values
     self.update = update
@@ -192,7 +193,10 @@ import SwiftUI
     self.hasResolvedCatalog = hasResolvedCatalog
     self.localization = localization
     self.cmdTapPermissionGranted = cmdTapPermissionGranted
-    self.harnessEntries = harnessEntries
+    self.harnessEntries =
+      harnessEntries
+      ?? harnessContext.map { ctx in MainActor.assumeIsolated { ctx.makeEntries() } }
+      ?? []
     render.onScrimTap = { [weak self] in self?.dismissFromSubpalette() }
     render.onTapRow = { [weak self] i in
       self?.render.selected = i

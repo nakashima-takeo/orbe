@@ -46,28 +46,21 @@ struct HarnessSystemPromptPreview: Equatable, Sendable {
   let repositoryTarget: HarnessRepositoryTarget?
   let sections: [HarnessPromptSection]
   let sharedInstructions: HarnessCLISharedInstructionsSnapshot
+  let skillCount: Int
+  let roleCount: Int
   let roleUnavailableReason: String?
   let text: String
 }
 
 /// 実行時 `composeSystemPrompt` と設定画面プレビューで共有する純関数プロンプト合成エンジン。
 enum HarnessPromptComposer {
-  private struct ContextRequest {
-    let kind: HarnessAgentKind
-    let tabCwd: String?
-    let workspaceRootPath: String
-    let workspaceId: UUID?
-    let userRoot: URL
-    let config: HarnessConfigSnapshot
-  }
-
-  private struct ResolvedContext {
+  struct ResolvedContext {
     let repositoryTarget: HarnessRepositoryTarget?
     let runtime: HarnessCatalogRuntimeView
     let sharedInstructions: HarnessCLISharedInstructionsSnapshot
   }
 
-  private struct SessionPlan {
+  struct SessionPlan {
     let isRoot: Bool
     let hasSkillTool: Bool
     let hasAgentTool: Bool
@@ -129,23 +122,16 @@ enum HarnessPromptComposer {
     userRoot: URL = HomeFolder.url,
     config: HarnessConfigSnapshot
   ) -> HarnessSystemPromptPreview {
-    let request = ContextRequest(
-      kind: kind, tabCwd: tabCwd, workspaceRootPath: workspaceRootPath,
-      workspaceId: workspaceId, userRoot: userRoot, config: config)
-    let (context, full) = resolveFullContext(request)
-    let plan: SessionPlan
-    switch target {
-    case .root:
-      plan = makeRuntimePlan(role: nil, runtime: context.runtime)
-    case .role(let identity):
-      if let active = context.runtime.rolesByName[identity.name], active.identity == identity {
-        plan = makeRuntimePlan(role: active.definition, runtime: context.runtime)
-      } else {
-        plan = makeUnavailableRolePlan(identity: identity, full: full, runtime: context.runtime)
-      }
-    }
-    return buildPreview(
-      kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
+    let effectivePath = HarnessRepositoryTarget.effectivePath(
+      tabCwd: tabCwd, workspaceRootPath: workspaceRootPath)
+    let catalog = HarnessCatalogLoader.load(
+      userRoot: userRoot,
+      repositoryPath: effectivePath,
+      workspaceId: workspaceId,
+      config: config
+    )
+    return preview(
+      kind: kind, target: target, workspaceId: workspaceId, catalog: catalog, config: config)
   }
 
   @MainActor
@@ -184,26 +170,7 @@ enum HarnessPromptComposer {
 }
 
 extension HarnessPromptComposer {
-  private static func resolveFullContext(
-    _ request: ContextRequest
-  ) -> (ResolvedContext, HarnessCatalogFullView) {
-    let effectivePath = HarnessRepositoryTarget.effectivePath(
-      tabCwd: request.tabCwd, workspaceRootPath: request.workspaceRootPath)
-    let catalog = HarnessCatalogLoader.load(
-      userRoot: request.userRoot,
-      repositoryPath: effectivePath,
-      workspaceId: request.workspaceId,
-      config: request.config
-    )
-    let target = catalog.full.repositoryTarget
-    let shared = HarnessSharedInstructionLoader.loadForCLI(
-      request.kind, target: target, config: request.config)
-    let context = ResolvedContext(
-      repositoryTarget: target, runtime: catalog.runtime, sharedInstructions: shared)
-    return (context, catalog.full)
-  }
-
-  private static func makeRuntimePlan(
+  static func makeRuntimePlan(
     role: HarnessRoleDefinition?, runtime: HarnessCatalogRuntimeView
   ) -> SessionPlan {
     guard let role else {
@@ -230,7 +197,7 @@ extension HarnessPromptComposer {
       skills: skills, roles: roles, roleUnavailableReason: nil)
   }
 
-  private static func makeUnavailableRolePlan(
+  static func makeUnavailableRolePlan(
     identity: HarnessRoleIdentity,
     full: HarnessCatalogFullView,
     runtime: HarnessCatalogRuntimeView
@@ -265,7 +232,7 @@ extension HarnessPromptComposer {
     return runtime.roleUnavailableReason(for: identity)
   }
 
-  private static func buildPreview(
+  static func buildPreview(
     kind: HarnessAgentKind,
     workspaceId: UUID?,
     config: HarnessConfigSnapshot,
@@ -291,6 +258,8 @@ extension HarnessPromptComposer {
       repositoryTarget: context.repositoryTarget,
       sections: sections,
       sharedInstructions: context.sharedInstructions,
+      skillCount: plan.skills.count,
+      roleCount: plan.roles.count,
       roleUnavailableReason: plan.roleUnavailableReason,
       text: assemble(sections: sections)
     )
