@@ -22,16 +22,15 @@ extension WindowController {
       worktreeTemplate: settingsStore.effective(override: workspace.settingsOverride)[
         SettingKeys.worktreeDir],
       tabs: worktreeTabSnapshots(), previousBase: workspace.lastWorktreeBase, openLists: .shared)
-    p.setTargets(
-      agents: availableAgents(in: workspace),
-      defaultCommand: resolveDefaultAgent(in: workspace)?.command)
+    let guiAgents = resolveGUIAgentState(in: workspace)
+    p.setTargets(agents: guiAgents.options, defaultCommand: guiAgents.defaultCommand)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
 
     // クロージャは兄弟パレット同様 [weak self] のみとし、p/provider は self.model 経由で辿る
     // （p が onExecute を保持するため、p を強参照すると開くたびに自己循環でリークする）。workspace は弱く持つ
     // （開いている間に消えたら、タブを開かない）。
     p.onExecute = { [weak self, weak workspace] destination, firstInput in
-      guard let self, let p = self.model.worktreePalette,
+      guard let self, !self.isTerminatingHarness, let p = self.model.worktreePalette,
         let provider = self.model.worktreePaletteProvider
       else { return }
       // 作成中の再入を弾く（Enter 連打で git worktree add が二重に走るのを防ぐ）。
@@ -43,7 +42,9 @@ extension WindowController {
       p.errorMessage = nil
       p.isPreparing = true  // 進捗表示 ON。非同期 worktree 作成の待機中だけフッターにスピナが出る。
       provider.facts.prepareDirectory(for: destination) { [weak self] outcome in
-        guard let self, let p = self.model.worktreePalette else { return }
+        guard let self, !self.isTerminatingHarness, let p = self.model.worktreePalette else {
+          return
+        }
         switch outcome {
         case .resolved(let resolution):
           self.settleWorktreePalette(resolution, launch)
@@ -83,10 +84,11 @@ extension WindowController {
     _ dir: String, target: WorktreePaletteTarget,
     firstInput: WorktreePaletteFirstInput.Subject? = nil, in workspace: Workspace?
   ) {
+    guard !isTerminatingHarness else { return }
     dismissPalette()
     guard let index = workspaces.firstIndex(where: { $0 === workspace }) else { return }
     switch target {
-    case .agent(let agent):
+    case .agent(.cli(let agent)):
       openTab(
         workspaceIndex: index, cwd: dir,
         command: AgentCatalog.startCommand(
@@ -94,6 +96,10 @@ extension WindowController {
           firstInput: firstInput.map { WorktreePaletteFirstInput.text(for: $0, l10n: localization) }
         ),
         env: agentLauncher.launchEnvironment)
+    case .agent(.harness):
+      launchHarnessTab(
+        workspaceIndex: index, cwd: dir,
+        firstInput: firstInput.map { WorktreePaletteFirstInput.text(for: $0, l10n: localization) })
     case .shell:
       // command を渡さない＝既定シェル起動。
       openTab(workspaceIndex: index, cwd: dir)
@@ -105,7 +111,7 @@ extension WindowController {
   private func settleWorktreePalette(
     _ resolution: WorktreeRepoFacts.DirectoryResolution, _ launch: WorktreePaletteLaunch
   ) {
-    guard let p = model.worktreePalette else { return }
+    guard !isTerminatingHarness, let p = model.worktreePalette else { return }
     switch resolution {
     case .ready(let dir):
       // 同期 .ready（既存 worktree 等）では true→dismiss が 1 tick で走り palette が破棄され無描画。
@@ -121,7 +127,7 @@ extension WindowController {
   /// 進行（作成が始まった）と終端をモデルへ流すだけ。
   private func wireWorktreePaletteRefresh(_ p: WorktreePaletteModel, _ workspace: Workspace) {
     p.onSettleStale = { [weak self, weak workspace] choice, sync in
-      guard let self, let p = self.model.worktreePalette,
+      guard let self, !self.isTerminatingHarness, let p = self.model.worktreePalette,
         let provider = self.model.worktreePaletteProvider, let target = p.selectedTarget
       else { return }
       let launch = WorktreePaletteLaunch(
@@ -135,7 +141,7 @@ extension WindowController {
         provider.facts.refreshAndCreate(
           sync, creating: { [weak self] in self?.model.worktreePalette?.refresh?.beginCreating() },
           completion: { [weak self] result in
-            guard let self else { return }
+            guard let self, !self.isTerminatingHarness else { return }
             switch result {
             case .failure(let failure): self.model.worktreePalette?.refresh?.fail(failure)
             case .success(let resolution):
@@ -150,7 +156,9 @@ extension WindowController {
   /// 削除の終わり方はモデルが決める（失敗が無ければ選択画面へ戻って掃除に留まり、あれば一部失敗画面へ進む）。
   private func wireWorktreeClean(_ p: WorktreePaletteModel, _ workspace: Workspace) {
     p.onCleanExecute = { [weak self] requests, token in
-      guard let self, let provider = self.model.worktreePaletteProvider else { return }
+      guard let self, !self.isTerminatingHarness,
+        let provider = self.model.worktreePaletteProvider
+      else { return }
       provider.deleteWorktrees(requests, token: token) { [weak self] progress in
         guard let clean = self?.model.worktreePalette?.clean else { return }
         switch progress {
@@ -172,14 +180,28 @@ extension WindowController {
 
   /// 全 workspace × 全タブ（休眠 workspace も含む）の、開いた時点の値（cwd・表示名・agent の状態・アクティブか）。
   /// 「そのパスをタブが開いている worktree は消せない」の判定材料で、Branches の一覧のタブの割り当ての材料でもある。
+  /// 休眠ハーネスタブはエントリ復号・`faultIfBroken` 副作用なしの軽量照会で DB 正本 `cwd` を優先し、
+  /// 取得できない場合のみキャッシュ `cwd` へフォールバックする。
   private func worktreeTabSnapshots() -> [WorktreeTabSnapshot] {
     let active = activeTab
     return store.allTabs().map { ref in
       WorktreeTabSnapshot(
-        cwd: ref.tab.cwd,
+        cwd: worktreeSnapshotCwd(for: ref.tab),
         title: ref.tab.displayTitle(workspaceRoot: workspaces[ref.workspaceIndex].rootPath),
         agentState: ref.tab.agentState, isActive: ref.tab === active)
     }
+  }
+
+  private func worktreeSnapshotCwd(for tab: WorkspaceTab) -> String {
+    guard !isTerminatingHarness, !tab.activated, let body = tab.harnessBody,
+      case .dormant = body.binding
+    else {
+      return tab.cwd
+    }
+    let canonical: String? = MainActor.assumeIsolated {
+      harnessConversationStore.readOnlyCanonicalCwd(for: body.conversationId.uuidString)
+    }
+    return canonical ?? tab.cwd
   }
 }
 

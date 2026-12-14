@@ -1,0 +1,264 @@
+import SwiftUI
+
+/// UI 言語切替へ即時追従させるための遅延解決テキスト表現。
+indirect enum HarnessDisplayText: Equatable, Sendable {
+  case raw(String)
+  case key(L10nKey)
+  case formatString(L10nKey, String)
+  case formatKey(L10nKey, L10nKey)
+  case formatCount(L10nKey, Int)
+  case plural(count: Int, one: L10nKey, other: L10nKey)
+  case formatGroupProgress(L10nKey, String, Int, Int)
+  case joined(separator: String, [HarnessDisplayText])
+
+  func resolve(with localization: LocalizationStore) -> String {
+    switch self {
+    case .raw(let text):
+      text
+    case .key(let key):
+      localization.string(key)
+    case .formatString(let key, let value):
+      localization.format(key, value)
+    case .formatKey(let key, let argKey):
+      localization.format(key, localization.string(argKey))
+    case .formatCount(let key, let count):
+      localization.format(key, count)
+    case .plural(let count, let one, let other):
+      localization.plural(count, one: one, other: other)
+    case .formatGroupProgress(let key, let group, let done, let total):
+      localization.format(key, group, done, total)
+    case .joined(let separator, let parts):
+      parts.map { $0.resolve(with: localization) }.filter { !$0.isEmpty }.joined(
+        separator: separator)
+    }
+  }
+}
+
+struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
+  let id: String
+  let seq: Int
+  let kind: HarnessAgentKind
+  let parentId: String?
+  let role: String?
+  let roleSource: HarnessRoleSource?
+  let model: String?
+  let state: HarnessSessionState
+  let isConnected: Bool
+
+  /// 実行プロセスが未接続かつ接続中・作業中以外の休止状態か。
+  var isSuspended: Bool {
+    !isConnected && state != .connecting && state != .working
+  }
+
+  init(
+    id: String,
+    seq: Int,
+    kind: HarnessAgentKind,
+    parentId: String?,
+    role: String?,
+    roleSource: HarnessRoleSource?,
+    model: String?,
+    state: HarnessSessionState,
+    isConnected: Bool
+  ) {
+    self.id = id
+    self.seq = seq
+    self.kind = kind
+    self.parentId = parentId
+    self.role = role
+    self.roleSource = roleSource
+    self.model = HarnessTextSanitizer.sanitizeOptionalTitle(model)
+    self.state = state
+    self.isConnected = isConnected
+  }
+
+  init(live snapshot: HarnessSessionSnapshot) {
+    self.init(
+      id: snapshot.id,
+      seq: snapshot.seq,
+      kind: snapshot.kind,
+      parentId: snapshot.parentId,
+      role: snapshot.role,
+      roleSource: snapshot.roleSource,
+      model: snapshot.model,
+      state: snapshot.state,
+      isConnected: snapshot.isConnected
+    )
+  }
+
+  init(saved: HarnessSavedSession) {
+    self.init(
+      id: saved.id,
+      seq: saved.seq,
+      kind: saved.kind,
+      parentId: saved.parentId,
+      role: saved.role,
+      roleSource: saved.roleSource,
+      model: saved.model,
+      state: .idle,
+      isConnected: false
+    )
+  }
+
+  init(frozen: HarnessFrozenSession) {
+    self.init(
+      id: frozen.id,
+      seq: frozen.seq,
+      kind: frozen.kind,
+      parentId: frozen.parentId,
+      role: frozen.role,
+      roleSource: frozen.roleSource,
+      model: frozen.model,
+      state: .idle,
+      isConnected: false
+    )
+  }
+}
+
+enum HarnessStatePanelKind: Equatable {
+  case dormant
+  case connecting(pendingFirstInput: String?)
+  case freshDisconnected(pendingFirstInput: String?)
+  case adapterMissing(kind: HarnessAgentKind?, pendingFirstInput: String?)
+  case adapterSetupRequired(kind: HarnessAgentKind?, message: String, pendingFirstInput: String?)
+  case connectFailed(message: String, pendingFirstInput: String?)
+  case fatal(reason: String)
+  case unavailable(HarnessTabUnavailableReason)
+}
+
+struct HarnessStreamBanner: Equatable {
+  enum Tone: Equatable {
+    case neutral
+    case warning
+    case danger
+  }
+
+  enum Action: Equatable {
+    case configureAdapter(HarnessAgentKind?)
+    case retryConnect
+    case reconnect
+  }
+
+  let tone: Tone
+  let isConnecting: Bool
+  let message: HarnessDisplayText
+  let primaryAction: Action?
+  let secondaryAction: Action?
+}
+
+enum HarnessStreamScreenMode: Equatable {
+  case statePanel(HarnessStatePanelKind)
+  case stream(banner: HarnessStreamBanner?)
+
+  var isStream: Bool {
+    if case .stream = self { return true }
+    return false
+  }
+
+  var hasBanner: Bool {
+    if case .stream(let banner) = self { return banner != nil }
+    return false
+  }
+}
+
+struct HarnessSessionMeta: Equatable {
+  let sessionId: String
+  let role: String?
+  let kind: HarnessAgentKind
+  let model: String?
+  let repoName: String
+}
+
+struct HarnessBreadcrumbCrumb: Identifiable, Equatable {
+  let id: String
+  let targetSessionId: String?
+  let label: HarnessDisplayText
+  let meta: String?
+  let isSuspended: Bool
+  let isCurrent: Bool
+}
+
+struct HarnessDiffStats: Equatable, Sendable {
+  let added: Int
+  let removed: Int
+}
+
+struct HarnessStreamLogItem: Identifiable, Equatable {
+  enum DotKind: Equatable {
+    case chevron
+    case working
+    case waiting
+    case done
+    case idle
+    case failure
+    case warning
+  }
+
+  enum BodyBlock: Equatable {
+    case prose(String)
+    case code(String)
+    case diff(path: String, result: HarnessDiffResult, allowsEditorInspect: Bool)
+    case detailLine(HarnessDisplayText)
+    case sessionLink(sessionId: String, label: HarnessDisplayText)
+  }
+
+  let id: String
+  let dot: DotKind
+  let verb: HarnessDisplayText
+  let main: HarnessDisplayText
+  let diffStats: HarnessDiffStats?
+  let note: HarnessDisplayText?
+  let openSessionId: String?
+  let isWarningEmphasis: Bool
+  let bodyBlocks: [BodyBlock]
+
+  var isExpandable: Bool { !bodyBlocks.isEmpty }
+}
+
+struct HarnessStreamItem: Identifiable, Equatable {
+  enum Kind: Equatable {
+    case userTurn(skill: String?, text: String)
+    case thought(text: String)
+    case assistantMessage(blocks: [PrCommentBlock])
+    case log(HarnessStreamLogItem)
+  }
+
+  let id: String
+  let displayIndex: Int?
+  let turnIndex: Int?
+  let isTurnAnchor: Bool
+  let kind: Kind
+}
+
+struct HarnessScrollRequest: Equatable {
+  let targetId: String
+  let anchor: UnitPoint
+  let animated: Bool
+  let serial: UInt64
+}
+
+struct HarnessInquiryFocusRequest: Equatable {
+  let sessionId: String
+  let serial: UInt64
+}
+
+struct HarnessSessionViewState {
+  var expandedOverrides: [String: Bool] = [:]
+  var scrollRequest: HarnessScrollRequest?
+}
+
+/// 1 セッション描画ビュー（`HarnessSessionStreamView`）へ渡す自己完結データ束。
+struct HarnessSessionStreamData {
+  let sessionId: String
+  let meta: HarnessSessionMeta?
+  let committedItems: [HarnessStreamItem]
+  let pendingItems: [HarnessStreamItem]
+  let scrollRequest: HarnessScrollRequest?
+  let isLogExpanded: (String) -> Bool
+  let onToggleLog: (String) -> Void
+  let onOpenSession: (String) -> Void
+  let onItemVisibilityChange: (Int, Bool) -> Void
+  let onUserScrollStart: () -> Void
+  let onBottomPinChange: (Bool) -> Void
+  let onConsumeScrollRequest: (UInt64) -> Void
+}

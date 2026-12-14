@@ -44,14 +44,14 @@ import SwiftUI
   func focus() { render.focus() }
 
   /// 一覧を差し替えて再描画する（開いたまま届く復元・閉鎖の追従にも使う）。選択は index でなく
-  /// sessionId の錨で追い直す（→ `ModalSelection.restore`）。
+  /// `anchorKey` で追い直す（→ `ModalSelection.restore`）。
   func setItems(_ items: [ClosedAgentItem]) {
     let anchor =
       self.items.indices.contains(render.selected)
-      ? self.items[render.selected].sessionId : nil
+      ? self.items[render.selected].anchorKey : nil
     self.items = items
     rebuild()
-    if let anchor, let i = items.firstIndex(where: { $0.sessionId == anchor }) {
+    if let anchor, let i = items.firstIndex(where: { $0.anchorKey == anchor }) {
       render.restoreSelection(i)
       return
     }

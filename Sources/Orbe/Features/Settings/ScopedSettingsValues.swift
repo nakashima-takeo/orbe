@@ -36,7 +36,12 @@ struct ScopedSettingsValues {
     scope == .workspace ? global.overlaid(with: override) : global
   }
 
-  private var effective: EffectiveSettings { EffectiveSettings(effectiveLayer) }
+  var effective: EffectiveSettings { EffectiveSettings(effectiveLayer) }
+
+  /// アクティブ workspace の実効設定（ルートスコープ非依存）。
+  var activeWorkspaceEffective: EffectiveSettings {
+    EffectiveSettings(global.overlaid(with: override))
+  }
 
   /// 型消去のまま現在スコープの実効値（明示 ?? 既定）を読む（stepper/toggle の generic 編集・表示が使う）。
   func effectiveValue(_ id: SettingID) -> SettingValue? {
@@ -52,8 +57,10 @@ struct ScopedSettingsValues {
   var effTabTitleFontFamily: String? { effective[SettingKeys.tabTitleFontFamily] }
   var effEmojiFont: EmojiFontMode { effective[SettingKeys.emojiFont] }
   var effTheme: ThemeMode { effective[SettingKeys.theme] }
-  var effDefaultAgent: String? { effective[SettingKeys.defaultAgent] }
   var effWorktreeDir: String { effective[SettingKeys.worktreeDir] }
+  var effHarnessDefaultAgent: HarnessAgentKind? {
+    effective[SettingKeys.harnessDefaultAgent].flatMap(HarnessAgentKind.init(rawValue:))
+  }
 
   /// 現在スコープでの指定エージェントの実効カスタム起動コマンド（未設定は nil）。
   func effAgentLaunchCommand(for command: String) -> String? {
@@ -174,6 +181,16 @@ struct ScopedSettingsValues {
       : l10n.format(.settingsInheritGlobal, global[SettingKeys.tabTitleFontFamily] ?? systemName)
   }
 
+  /// ハーネスの既定 CLI サブ先頭行（解除行）のラベル。
+  func harnessDefaultAgentResetRowLabel(_ l10n: LocalizationStore) -> String {
+    if scope == .global {
+      return l10n.string(.settingsHarnessDefaultAgentAutoRow)
+    }
+    let inherited =
+      global[SettingKeys.harnessDefaultAgent] ?? l10n.string(.settingsHarnessDefaultAgentAuto)
+    return l10n.format(.settingsInheritGlobal, inherited)
+  }
+
   /// global スコープでアクティブ WS がこの行を上書きしているときの注記（画面に効いている値との差）。
   /// 上書きしていない行と workspace スコープ（実効値そのものを出す）では nil。
   func workspaceOverrideNote(_ d: SettingDescriptor, _ l10n: LocalizationStore) -> String? {
@@ -183,9 +200,14 @@ struct ScopedSettingsValues {
 
   // MARK: - 適用
 
-  /// 単一代入をスコープに応じ global／override へ反映する（提示元への通知は呼び出し側）。
+  /// 単一代入を現在スコープに応じ global／override へ反映する（提示元への通知は呼び出し側）。
   mutating func apply(_ change: SettingChange) {
-    switch scope {
+    apply(change, scope: scope)
+  }
+
+  /// 単一代入を明示スコープの層へ直接反映する。
+  mutating func apply(_ change: SettingChange, scope targetScope: SettingsScope) {
+    switch targetScope {
     case .global: global.apply(change)
     case .workspace: override.apply(change)
     }

@@ -1,0 +1,219 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// ハーネス設定 DB の起動時 FS 非依存全列検証・`config-broken-*` 退避分離・排他ロック・
+/// 非破損ロールバック・運転中破損の fail-closed キャッシュ消去と `onFault` 1 回通知を守る。
+extension HarnessConfigStoreTests {
+  /// 起動時全列検証に違反する行があると `config-broken-*` へ退避して空 DB を再作成し、
+  /// 兄弟 `conversations/` には触れない。
+  func testStartupColumnViolationsQuarantineWithoutTouchingConversations() throws {
+    let violations: [(String, String)] = [
+      (
+        "private-prefix",
+        "INSERT INTO repository_trust VALUES ('directory', '/private/tmp/x', 'skill', 's', '\(Self.digest1)', 1)"
+      ),
+      (
+        "dotdot-path",
+        "INSERT INTO repository_trust VALUES ('git', '/tmp/../x', 'skill', 's', '\(Self.digest1)', 1)"
+      ),
+      (
+        "reserved-skill",
+        "INSERT INTO repository_trust VALUES ('directory', '/tmp/x', 'skill', 'model', '\(Self.digest1)', 1)"
+      ),
+      (
+        "upper-digest",
+        "INSERT INTO repository_trust VALUES "
+          + "('directory', '/tmp/x', 'skill', 's', '\(String(repeating: "A", count: 64))', 1)"
+      ),
+      (
+        "bad-role-name",
+        "INSERT INTO global_role_assignments VALUES ('BadRole', 'claude', NULL, 1)"
+      ),
+      (
+        "bidi-model",
+        "INSERT INTO global_role_assignments VALUES ('worker', 'claude', 'm\u{202E}x', 1)"
+      ),
+      (
+        "lower-uuid",
+        "INSERT INTO workspace_role_assignments VALUES "
+          + "('11111111-1111-4111-8111-11111111111a', 'worker', 'claude', NULL, 1)"
+      ),
+    ]
+
+    for (label, sql) in violations {
+      let harnessDir = TestScratch.caseDir.appendingPathComponent("q-\(label)", isDirectory: true)
+      let configFolder = harnessDir.appendingPathComponent("config", isDirectory: true)
+      let convSentinel = harnessDir.appendingPathComponent("conversations/sentinel")
+      try FileManager.default.createDirectory(
+        at: convSentinel.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data("keep".utf8).write(to: convSentinel)
+
+      let seed = HarnessConfigStore.open(folder: configFolder)
+      seed.close()
+      do {
+        let raw = try SQLiteDatabase(url: configFolder.appendingPathComponent("db.sqlite"))
+        try raw.exec(sql)
+      }
+
+      let recovered = HarnessConfigStore.open(folder: configFolder)
+      defer { recovered.close() }
+      XCTAssertTrue(recovered.isAvailable, "\(label): 空 DB で再作成")
+      XCTAssertEqual(recovered.trustRecords(), [], "\(label): 違反データは復元されない")
+      XCTAssertEqual(try quarantinedNames(for: configFolder).count, 1, "\(label): 退避 1 件")
+      XCTAssertEqual(try Data(contentsOf: convSentinel), Data("keep".utf8), "\(label): 会話 DB 無傷")
+    }
+  }
+
+  /// 起動時検証はファイルシステムを参照せず、不在パスや symlink に差し替わった正準パスでも誤退避しない。
+  func testStartupValidationDoesNotQuarantineMissingOrSymlinkedCanonicalPaths() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent("fs-indep/config", isDirectory: true)
+    let realTarget = TestScratch.caseDir.appendingPathComponent("sym-target", isDirectory: true)
+    let swapped = TestScratch.caseDir.appendingPathComponent("swapped-repo")
+    try FileManager.default.createDirectory(at: realTarget, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      atPath: swapped.path, withDestinationPath: realTarget.path)
+
+    let normalizedSwapped = swapped.path.replacingOccurrences(of: "/private/var/", with: "/var/")
+      .replacingOccurrences(of: "/private/tmp/", with: "/tmp/")
+    let missingScope = try XCTUnwrap(HarnessRepositoryScope.directory("/nonexistent/orbe/repo"))
+    let symlinkScope = try XCTUnwrap(HarnessRepositoryScope.directory(normalizedSwapped))
+
+    let seed = HarnessConfigStore.open(folder: folder)
+    try seed.setTrust(scope: missingScope, kind: .skill, name: "s", digestSHA256: Self.digest1)
+    try seed.setTrust(scope: symlinkScope, kind: .role, name: "r", digestSHA256: Self.digest2)
+    seed.close()
+
+    let reopened = HarnessConfigStore.open(folder: folder)
+    defer { reopened.close() }
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "健全 DB を誤退避しない")
+    XCTAssertEqual(
+      reopened.trustedDigest(scope: missingScope, kind: .skill, name: "s"), Self.digest1)
+    XCTAssertEqual(
+      reopened.trustedDigest(scope: symlinkScope, kind: .role, name: "r"), Self.digest2)
+  }
+
+  /// 排他ロック中は 2 つ目の接続を退避せず拒否し、`close()` はキャッシュを空にしてロックを解放する。
+  func testExclusiveLockRefusesSecondStoreAndCloseClearsCachesIdempotently() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent("lock/config", isDirectory: true)
+    let scope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/locked"))
+    var faults: [String] = []
+
+    let first = HarnessConfigStore.open(folder: folder, onFault: { faults.append($0) })
+    try first.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest1)
+
+    let second = HarnessConfigStore.open(folder: folder)
+    XCTAssertFalse(second.isAvailable, "排他ロック中は拒否")
+    XCTAssertNil(second.trustedDigest(scope: scope, kind: .skill, name: "s"))
+    XCTAssertFalse(second.snapshot().isAvailable)
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "ロック競合で退避しない")
+    let refusedReason = second.unavailableReason
+    second.close()
+    XCTAssertEqual(second.unavailableReason, refusedReason, "拒否後の close は理由を上書きしない")
+    XCTAssertThrowsError(
+      try second.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest2)
+    ) { error in
+      guard case HarnessConfigStoreError.databaseUnavailable = error else {
+        return XCTFail("期待と異なるエラー: \(error)")
+      }
+    }
+
+    first.close()
+    first.close()
+    XCTAssertFalse(first.isAvailable)
+    XCTAssertEqual(first.trustRecords(), [], "close でキャッシュ全消去")
+    XCTAssertEqual(faults, [], "明示 close は onFault を発火しない")
+
+    let third = HarnessConfigStore.open(folder: folder)
+    defer { third.close() }
+    XCTAssertTrue(third.isAvailable, "close 後に再オープン可能")
+    XCTAssertEqual(third.trustedDigest(scope: scope, kind: .skill, name: "s"), Self.digest1)
+  }
+
+  /// 非破損のトランザクション失敗はメモリキャッシュを維持し `onFault` を鳴らさない。
+  func testNonBrokenWriteFailurePreservesMemoryAndStaysAvailable() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent("abort/config", isDirectory: true)
+    let seed = HarnessConfigStore.open(folder: folder)
+    seed.close()
+
+    let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
+    let loaded = try HarnessConfigDatabase.verifyAndLoadInitial(raw)
+    var faults: [String] = []
+    let store = HarnessConfigStore(
+      opening: .opened(.init(database: HarnessConfigDatabase(raw), initialState: loaded)),
+      onFault: { faults.append($0) })
+    let scope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/abort"))
+    try store.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest1)
+
+    try raw.exec(
+      """
+      CREATE TRIGGER block_trust BEFORE UPDATE ON repository_trust
+      BEGIN SELECT RAISE(ABORT, 'blocked'); END;
+      """)
+    XCTAssertThrowsError(
+      try store.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest2)
+    ) { error in
+      guard case HarnessConfigStoreError.operationFailed = error else {
+        return XCTFail("期待と異なるエラー: \(error)")
+      }
+    }
+    XCTAssertTrue(store.isAvailable)
+    XCTAssertEqual(store.trustedDigest(scope: scope, kind: .skill, name: "s"), Self.digest1)
+    XCTAssertEqual(faults, [])
+  }
+
+  /// 運転中破損時は接続と信頼／割当キャッシュを空にして `onFault` を 1 回だけ通知し、原本を退避しない。
+  func testRuntimeCorruptionClearsCachesFaultsOnceWithoutQuarantine() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent("corrupt/config", isDirectory: true)
+    let scope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/corrupt"))
+    let seed = HarnessConfigStore.open(folder: folder)
+    try seed.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest1)
+    try seed.setRoleAssignment(.init(kind: .codex, model: "o3"), for: "r", scope: .global)
+    seed.close()
+
+    let dbFile = folder.appendingPathComponent("db.sqlite")
+    let raw = try SQLiteDatabase(url: dbFile)
+    try raw.exec("PRAGMA journal_mode = DELETE; PRAGMA cache_size = 0;")
+    let loaded = try HarnessConfigDatabase.verifyAndLoadInitial(raw)
+    var faults: [String] = []
+    let store = HarnessConfigStore(
+      opening: .opened(.init(database: HarnessConfigDatabase(raw), initialState: loaded)),
+      onFault: { faults.append($0) })
+
+    let size =
+      (try FileManager.default.attributesOfItem(atPath: dbFile.path)[.size] as? Int) ?? 4096
+    let handle = try FileHandle(forUpdating: dbFile)
+    try handle.seek(toOffset: 0)
+    try handle.write(contentsOf: Data(repeating: 0xFF, count: size))
+    try handle.close()
+    try raw.exec("PRAGMA shrink_memory;")
+
+    XCTAssertThrowsError(
+      try store.setTrust(scope: scope, kind: .skill, name: "other", digestSHA256: Self.digest2)
+    ) { error in
+      guard case HarnessConfigStoreError.operationFailed = error else {
+        return XCTFail("初回は operationFailed: \(error)")
+      }
+    }
+    XCTAssertFalse(store.isAvailable)
+    XCTAssertNil(store.trustedDigest(scope: scope, kind: .skill, name: "s"), "信頼キャッシュ消去")
+    XCTAssertNil(store.roleAssignment(for: "r", scope: .global), "割当キャッシュ消去")
+    XCTAssertFalse(store.snapshot().isAvailable)
+    XCTAssertEqual(faults.count, 1, "onFault は 1 回だけ発火")
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "運転中は退避せず次回起動へ委ねる")
+
+    let faultReason = store.unavailableReason
+    XCTAssertThrowsError(
+      try store.setRoleAssignment(.init(kind: .claude), for: "x", scope: .global)
+    ) { error in
+      guard case HarnessConfigStoreError.databaseUnavailable = error else {
+        return XCTFail("2 回目以降は databaseUnavailable: \(error)")
+      }
+    }
+    XCTAssertEqual(faults.count, 1, "2 回目以降は onFault 非再発火")
+    store.close()
+    XCTAssertEqual(store.unavailableReason, faultReason)
+  }
+}

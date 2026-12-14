@@ -6,7 +6,9 @@ let startTaskTools: [[String: Any]] = [
     ("name", "start_task"),
     (
       "description",
-      "タスクの作業に agent を取り掛からせる。作業場を用意し、タスクを進行中にしてその作業場を付け、そこで agent の"
+      "タスクの作業に外部 CLI agent（claude / codex / agy 限定。default-agent が harness のときは外部 CLI 先頭へ"
+        + "フォールバック）を取り掛からせる。対象作業場に稼働中・待ち中の端末エージェントまたはハーネスタブがある場合は拒否する。"
+        + "作業場を用意し、タスクを進行中にしてその作業場を付け、そこで agent の"
         + "タブを開く（前面化も選択もしない）。作業場はタスクの workspace で決まる——リポジトリの workspace のタスクは"
         + "次の順で worktree を用意する（タスクの worktree → 主が Issue なら issue/<番号>"
         + " → PR なら head のブランチ。手元に無ければ既定ブランチから作り、遅れたローカルブランチは fast-forward する）。"

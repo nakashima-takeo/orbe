@@ -59,7 +59,7 @@ final class SidebarScrollbarTests: OrbeTestCase {
   /// 溢れたツリー（41 行・見えている 192pt）を載せ、`placeOffscreen` で並べた窓。
   private struct Tree {
     /// 連を生かしておく（面は連を弱く持つ）。
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let pane: EditorPaneView
     let window: NSWindow
     let scroll: NSScrollView
@@ -93,7 +93,7 @@ final class SidebarScrollbarTests: OrbeTestCase {
         at: dir.appendingPathComponent(String(format: "d%02d", index)),
         withIntermediateDirectories: true)
     }
-    let tab = TerminalTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     if let opening {
       let file = dir.appendingPathComponent(opening)
       try "x\n".write(to: file, atomically: true, encoding: .utf8)

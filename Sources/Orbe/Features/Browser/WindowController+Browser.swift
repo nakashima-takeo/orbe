@@ -196,6 +196,7 @@ extension WindowController {
       }
     }
     syncBrowserFocusVisual()
+    syncActiveHarnessFocus(firstResponder: responder)
   }
 
   /// 窓がキーになったときのブラウザ層同期（フォーカス復帰・見た目・Apple Handoff・LIVE 監視間隔）。

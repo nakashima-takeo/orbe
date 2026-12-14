@@ -9,9 +9,15 @@ final class ControlServer {
 
   weak var target: ControlTarget?
 
+  private struct SocketID: Equatable {
+    let dev: dev_t
+    let ino: ino_t
+  }
+
   let queue = DispatchQueue(label: "dev.orbe.control")
   private var listenFD: Int32 = -1
   private var acceptSource: DispatchSourceRead?
+  private var ownedSocketID: SocketID?
   private var connections: Set<Connection> = []
   /// イベント履歴と seq の所有者は queue。接続の有無に依らず seq は進む（start 前 / stop 後も積む）。
   private var history = EventHistory(capacity: EventHistory.retainedRecords)
@@ -39,6 +45,7 @@ final class ControlServer {
   }
 
   func stop() {
+    target = nil
     queue.sync {
       acceptSource?.cancel()
       acceptSource = nil
@@ -47,7 +54,9 @@ final class ControlServer {
       // listener fd を閉じるのは source の cancel handler 1 箇所だけ（`Connection` と同じ規律）。
       // fd ベースの source は cancel handler での close が libdispatch の要求。
       listenFD = -1
-      if !socketPath.isEmpty { unlink(socketPath) }
+      let owned = ownedSocketID
+      ownedSocketID = nil
+      unlinkOwnedSocket(owned)
     }
   }
 
@@ -99,10 +108,17 @@ final class ControlServer {
     let bound = withUnsafePointer(to: &addr) {
       $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) }
     }
-    guard bound == 0, listen(fd, 8) == 0 else {
+    guard bound == 0 else {
       Darwin.close(fd)
       return
     }
+    let socketID = Self.socketFileID(at: socketPath)
+    guard listen(fd, 8) == 0 else {
+      Darwin.close(fd)
+      unlinkOwnedSocket(socketID)
+      return
+    }
+    ownedSocketID = socketID
     chmod(socketPath, 0o600)  // 所有ユーザーのみ（ディレクトリも 0700 相当）
     listenFD = fd
 
@@ -111,6 +127,19 @@ final class ControlServer {
     source.setCancelHandler { Darwin.close(fd) }
     acceptSource = source
     source.resume()
+  }
+
+  private static func socketFileID(at path: String) -> SocketID? {
+    var st = stat()
+    guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFSOCK else { return nil }
+    return SocketID(dev: st.st_dev, ino: st.st_ino)
+  }
+
+  private func unlinkOwnedSocket(_ expected: SocketID?) {
+    guard let expected, !socketPath.isEmpty, Self.socketFileID(at: socketPath) == expected else {
+      return
+    }
+    unlink(socketPath)
   }
 
   private func acceptOne() {
@@ -257,24 +286,30 @@ final class ControlServer {
 
   // MARK: - シェルの補完
 
-  /// `completion_update`（無応答）。タブ・文・カーソルが揃って読めたときだけ写す。
+  static let notATerminalTab = ControlError(code: -32000, message: "tab is not a terminal")
+  static let applicationTerminating = ControlError(
+    code: -32000, message: "application is terminating")
+
+  /// `completion_update`（無応答）。タブ・文・カーソルが揃って読めた端末タブにだけ写す。
   func completionUpdate(params p: ControlParams) {
     guard let tabId = try? p.optionalInt("tabId"), let buffer = try? p.optionalString("buffer"),
       let cursor = try? p.optionalInt("cursor")
     else { return }
     DispatchQueue.main.async {
-      self.target?.controlResolveTab(tabId)?.surface.completionUpdate(
+      self.target?.controlResolveTab(tabId)?.terminalBody?.surface.completionUpdate(
         buffer: buffer, cursor: cursor)
     }
   }
 
-  /// `completion_end`（無応答）。
+  /// `completion_end`（無応答）。端末タブにだけ写す。
   func completionEnd(params p: ControlParams) {
     guard let tabId = try? p.optionalInt("tabId") else { return }
-    DispatchQueue.main.async { self.target?.controlResolveTab(tabId)?.surface.completionEnd() }
+    DispatchQueue.main.async {
+      self.target?.controlResolveTab(tabId)?.terminalBody?.surface.completionEnd()
+    }
   }
 
-  /// `completion_accept`。ウィンドウを問わず、タブが解けなければ -32004。`advance` は省略で次のトークンへ進む。
+  /// `completion_accept`。ウィンドウを問わず、タブが解けなければ -32004、端末タブでなければ -32000。
   func completionAccept(id: Any?, params p: ControlParams, conn: Connection) {
     let tabId: Int?
     let advance: Bool
@@ -286,10 +321,14 @@ final class ControlServer {
     }
     DispatchQueue.main.async {
       let result: Result<Any, ControlError>
-      if let surface = tabId.flatMap({ self.target?.controlResolveTab($0)?.surface }) {
-        let applied = surface.completionAccept(advance: advance)
-        result = .success(
-          applied.map { ["buffer": $0.buffer, "cursor": $0.cursor] } ?? ["buffer": NSNull()])
+      if let tab = tabId.flatMap({ self.target?.controlResolveTab($0) }) {
+        if let terminal = tab.terminalBody {
+          let applied = terminal.surface.completionAccept(advance: advance)
+          result = .success(
+            applied.map { ["buffer": $0.buffer, "cursor": $0.cursor] } ?? ["buffer": NSNull()])
+        } else {
+          result = .failure(Self.notATerminalTab)
+        }
       } else {
         result = .failure(ControlError(code: -32004, message: "tab not found"))
       }

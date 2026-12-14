@@ -63,6 +63,7 @@ enum SettingsRegistry {
   /// notification-sound-custom-done / -waiting / -waiting-same-as-done〔いずれも同〕→
   /// menubar-notification-duration〔同〕→ scm-auto-fetch〔同〕→ browser-live-auto-open〔同〕→
   /// agent-command-claude / -codex / -agy〔同〕→
+  /// harness-adapter-command-claude / -codex / -agy〔同〕→
   /// automation-run-retention-count / -days・-event-retention-days〔同〕）。
   /// `rootOrder`（表示順）とは別物——混同すると gui.conf のバイト順が崩れる。
   static let all: [SettingDescriptor] =
@@ -147,8 +148,24 @@ enum SettingsRegistry {
         activation: .drillIn,
         defaultValue: { nil }, domain: .enumeration(values: { [] }),  // 検出済み一覧は control 側で動的に差す
         guiConf: nil,  // gui.conf 非経由（AgentLauncher 直行）
-        display: { v, _ in if case .string(let s) = v { return s } else { return "" } },
+        display: { v, store in
+          if case .string(let s) = v {
+            return AgentLaunchOption.displayName(for: s, l10n: store)
+          }
+          return ""
+        },
         unsetPlaceholderKey: .settingsUnset),
+      SettingDescriptor(
+        id: .harnessDefaultAgent, key: "harness-default-agent",
+        labelKey: .settingsHarnessDefaultAgent, activation: .drillIn,
+        defaultValue: { nil },
+        domain: .enumeration(
+          values: { HarnessAgentKind.allCases.map(\.rawValue) },
+          dropsInvalidOnDecode: true
+        ),
+        guiConf: nil,
+        display: { v, _ in if case .string(let s) = v { return s } else { return "" } },
+        unsetPlaceholderKey: .settingsHarnessDefaultAgentAuto),
       SettingDescriptor(
         id: .backgroundOpacity, key: "background-opacity", labelKey: .settingsBackgroundOpacity,
         activation: .stepper,
@@ -267,7 +284,7 @@ enum SettingsRegistry {
         defaultValue: { .bool(true) }, domain: .toggle,
         guiConf: nil,  // gui.conf 非経由（自動オープン判定時に workspace の実効値を読む）
         display: boolLabel, unsetPlaceholderKey: nil),
-    ] + agentLaunchCommands + automationRetention
+    ] + agentLaunchCommands + harnessAdapterCommands + automationRetention
 
   /// 取り込み済み音源の実体（`sounds/` 配下のファイル）を指す項目。参照集合 GC の契機判定が読む。
   /// 参照集合の収集（`WindowController.collectCustomSoundGarbage`）と同じ `SettingKeys` の 1 列から
@@ -275,27 +292,30 @@ enum SettingsRegistry {
   static let customSoundSourceIDs = Set(SettingKeys.customSoundSources.map(\.id))
 
   /// root に**行を持たない**項目（`rootOrder` 非掲載）。カスタム音源の 3 件は通知音サブのさらに
-  /// 奥（カスタム設定サブ）でだけ編集され、エージェント起動コマンドの 3 件は root の
-  /// 「エージェントの起動コマンド」1 行へ集約される——`all ⊇ rootOrder` であって等しくはない、
+  /// 奥（カスタム設定サブ）で、エージェント起動コマンドの 3 件は root の「エージェントの起動コマンド」
+  /// 1 行から、`harness-adapter-command-*` の 3 件は設定パレット「ACP アダプタ」配下のカスタムコマンド
+  /// 編集画面（および `orb config` / `control.sock`）で編集する——`all ⊇ rootOrder` であって等しくはない、
   /// という不変条件をこの集合が明示する。
   static let nonRootIDs: Set<SettingID> = [
     .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
+    .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
     .notificationSoundCustomDone, .notificationSoundCustomWaiting,
     .notificationSoundCustomWaitingSameAsDone,
   ]
 
-  /// パレット root の表示順（fontSize → backgroundOpacity → backgroundBlur → cursorStyleBlink →
-  /// theme → agent → fontFamily → tabTitleFontFamily → emojiFont → agentStateIcons →
-  /// worktreeDir → notificationSound → 音量 → オン/オフ → メニューバー通知の表示時間 → ソース管理の自動フェッチ →
-  /// ブラウザの開発サーバー自動表示 → 自動化の保持 3 つ）。
-  /// 背景関連・フォント関連・通知音関連・自動化の保持をそれぞれ隣接させる。
+  /// パレット root の表示順（セクション別: 外観 → エージェント → 通知 → ワークフロー）。
   static let rootOrder: [SettingDescriptor] =
     [
+      // 外観
       SettingID.fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
-      .defaultAgent, .fontFamily, .tabTitleFontFamily, .emojiFont, .agentStateIcons,
-      .worktreeDir, .notificationSound, .notificationSoundVolume,
-      .notificationSoundEnabled, .menuBarNotificationDuration, .scmAutoFetch,
-      .browserLiveAutoOpen,
+      .fontFamily, .tabTitleFontFamily, .emojiFont,
+      // エージェント
+      .defaultAgent, .harnessDefaultAgent, .agentStateIcons,
+      // 通知
+      .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
+      .menuBarNotificationDuration,
+      // ワークフロー
+      .worktreeDir, .scmAutoFetch, .browserLiveAutoOpen,
       .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays,
     ].map { id in all.first { $0.id == id }! }
 

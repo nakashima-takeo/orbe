@@ -11,7 +11,7 @@ import XCTest
 ///
 /// 重要: 実 `NSWindow` に `SurfaceView` を接続する（GhosttyKit 必須）。純ロジック検証ではない。
 final class OrbeMcpTaskProcessTests: OrbeTestCase {
-  private func tab(_ control: ControlProcess, in workspace: String) throws -> TerminalTab {
+  private func tab(_ control: ControlProcess, in workspace: String) throws -> WorkspaceTab {
     try XCTUnwrap(control.target.workspaces.first { $0.name == workspace }?.tabs.first)
   }
 

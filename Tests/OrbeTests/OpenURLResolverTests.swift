@@ -132,7 +132,7 @@ final class OpenURLResolverTests: OrbeTestCase {
     window.isKey = true
     window.layoutIfNeeded()
 
-    let surface = dump.tab.surface
+    let surface = dump.tab.surface!
     surface.pressedMouseButtons = { 0 }
     let ptr = try XCTUnwrap(surface.surfacePtr)
     XCTAssertTrue(ghostty_surface_mouse_captured(ptr), "前提: 端末アプリがマウスをキャプチャ中")

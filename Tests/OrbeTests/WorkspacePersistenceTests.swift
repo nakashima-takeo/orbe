@@ -5,11 +5,11 @@ import XCTest
 @testable import Orbe
 
 /// workspace 永続のロジック検証（libghostty 非依存）。
-/// 復元単位の組み立ては TerminalTab を window 未接続で操作すれば surface を起こさず検証できる。
+/// 復元単位の組み立ては WorkspaceTab を window 未接続で操作すれば surface を起こさず検証できる。
 final class WorkspacePersistenceTests: OrbeTestCase {
 
   /// テストの復元では resume を起こさない（agent 付きタブの検証のみ）。
-  private let noResume: TerminalTab.ResumeSpawn = { _, _ in nil }
+  private let noResume: WorkspaceTab.ResumeSpawn = { _, _ in nil }
 
   // MARK: - ウィンドウサイズ
 
@@ -81,7 +81,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     var captured: AgentSession?
     let state = TabState(
       cwd: "/w", agent: AgentSession(command: "claude", sessionId: "abc-123"), explicitTitle: nil)
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       restoring: state,
       resumeSpawn: { session, _ in
         captured = session
@@ -94,9 +94,9 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     XCTAssertEqual(
       captured, AgentSession(command: "claude", sessionId: "abc-123"),
       "消費時に resumeSpawn へ解決を依頼する")
-    XCTAssertEqual(tab.surface.initialCommand, "claude --resume abc-123", "解決した起動指示が spawn に効く")
-    XCTAssertEqual(tab.surface.initialEnv["PATH"], "/usr/bin")
-    XCTAssertEqual(tab.surface.initialEnv["ORBE_TAB"], String(tab.id), "runtime 契約の env も乗る")
+    XCTAssertEqual(tab.surface!.initialCommand, "claude --resume abc-123", "解決した起動指示が spawn に効く")
+    XCTAssertEqual(tab.surface!.initialEnv["PATH"], "/usr/bin")
+    XCTAssertEqual(tab.surface!.initialEnv["ORBE_TAB"], String(tab.id), "runtime 契約の env も乗る")
     XCTAssertEqual(tab.tabState(), state, "消費後の tabState も agent セッションを保つ（冪等）")
   }
 
@@ -105,12 +105,12 @@ final class WorkspacePersistenceTests: OrbeTestCase {
   func testRestoreAgentTabFallsBackToShellWhenUnresolved() {
     let state = TabState(
       cwd: "/w", agent: AgentSession(command: "unknown", sessionId: "x"), explicitTitle: nil)
-    let tab = TerminalTab.alone(restoring: state, resumeSpawn: noResume)
+    let tab = WorkspaceTab.alone(restoring: state, resumeSpawn: noResume)
     XCTAssertEqual(tab.tabState(), state, "休眠のあいだセッション記録は保持される")
 
     tab.recordMaterializationStarted()
-    XCTAssertEqual(tab.agentSlot, .none, "解決不可なら消費で素のシェルへ落ちる")
-    XCTAssertNil(tab.surface.initialCommand)
+    XCTAssertEqual(tab.terminalBody!.agentSlot, .none, "解決不可なら消費で素のシェルへ落ちる")
+    XCTAssertNil(tab.surface!.initialCommand)
     XCTAssertEqual(
       tab.tabState(), TabState(cwd: "/w", agent: nil, explicitTitle: nil),
       "素シェル化後の tabState に agent は付かない")
@@ -124,7 +124,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     let json = """
       {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
       {"name":"default","rootPath":"/r","activeTab":0,"tabs":[\
-      {"cwd":"/r/a","agent":{"command":"claude"}}]}]}
+      {"kind":"terminal","cwd":"/r/a","agent":{"command":"claude"}}]}]}
       """
     try Data(json.utf8).write(to: tmp)
 
@@ -140,16 +140,16 @@ final class WorkspacePersistenceTests: OrbeTestCase {
   /// sessionId を持たない同一性は、休眠でも稼働中でも tabState に書かない。resume 不能な記録を
   /// ディスクへ増やすと、次の起動で必ず素シェル化する死にチケットが永続する。
   func testTabStateDropsIdentitiesWithoutASessionId() {
-    let dormant = TerminalTab.alone(
+    let dormant = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/w", agent: AgentSession(command: "claude", sessionId: nil), explicitTitle: nil),
       resumeSpawn: noResume)
     XCTAssertNil(dormant.tabState().agent, "sessionId 欠落のチケットは保存しない")
 
-    let live = TerminalTab.alone(cwd: "/tmp")
+    let live = WorkspaceTab.alone(cwd: "/tmp")
     setReportedState(live, "working", command: "claude")
     XCTAssertEqual(
-      live.agentSlot.session, AgentSession(command: "claude", sessionId: nil),
+      live.terminalBody!.agentSlot.session, AgentSession(command: "claude", sessionId: nil),
       "前提: 報告が sessionId を運ぶ前の稼働")
     XCTAssertNil(live.tabState().agent, "同一性が未確定の稼働も保存しない")
   }

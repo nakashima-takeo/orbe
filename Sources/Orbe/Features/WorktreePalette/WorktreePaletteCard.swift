@@ -376,8 +376,10 @@ extension WorktreePaletteCard {
         .background(chromeProbe)
     case .refresh:
       if let refresh = model.refresh {
-        WorktreePaletteRefreshFooter(model: refresh, targetName: model.selectedTargetName)
-          .background(chromeProbe)
+        WorktreePaletteRefreshFooter(
+          model: refresh, targetName: model.selectedTargetDisplayName(l10n: l10n)
+        )
+        .background(chromeProbe)
       }
     case .basePicker:
       if let picker = model.basePicker {

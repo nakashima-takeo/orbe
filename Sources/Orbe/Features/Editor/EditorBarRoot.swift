@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 上のバー（高さ 36。下端の hairline を含む）の SwiftUI ルート。左から、左の列の開閉・画面の切り替え（Changes の件数・PR の
 /// 番号つき）・今の項目のボタン（今の項目があるとき。前に区切り線。仮の文書なら後ろに「プレビュー」の札と「開いたままに
-/// する」）・画面ごとの中ほどの部品、右寄せで「⌥ 端末を表示」の案内と画面ごとの右端の部品。器の中の別 root なので環境は
+/// する」）・画面ごとの中ほどの部品、右寄せで「⌥ 端末を表示」／「⌥ ハーネスを表示」の案内と画面ごとの右端の部品。器の中の別 root なので環境は
 /// 明示注入する。押してもフォーカスを取らない（host が first responder を受けない）。幅は `EditorBarLayout` が、部品の
 /// 名乗る譲る順（`EditorBarYield`）で配る——案内はまるごと落ち、今の項目のボタンは親のパス、その次に名前の全体を譲る。
 /// 開閉・切り替え・今の項目のボタン・「プレビュー」の札・「開いたままにする」は落とさない。画面ごとの部品は、
@@ -46,7 +46,8 @@ struct EditorBarRoot: View {
       .fixedSize()
       if let item = shell.currentItem { currentItem(item) }
       middle
-      EditorPeekHint(isPeeking: shell.isPeeking).editorBarPart(.trailing, drops: .hint)
+      EditorPeekHint(isPeeking: shell.isPeeking, underlayKind: shell.underlayKind)
+        .editorBarPart(.trailing, drops: .hint)
       trailing
     }
     .environment(\.editorBarActionFrame, shell.actionButtonFrameDidChange)
@@ -268,11 +269,19 @@ private struct EditorScreenItem: View {
   }
 }
 
-/// 右寄せの案内「⌥ 端末を表示」（gap 7・mono 11・editorMuted）。⌥ はキーの札。押せない。⌥ で透かしている間は押している間の姿
-/// （字を textPrimary、札を地 accent・印 onAccent）。
+/// 右寄せの ⌥ 案内（「⌥ 端末を表示」／「⌥ ハーネスを表示」。gap 7・mono 11・editorMuted）。⌥ はキーの札。押せない。
+/// ⌥ で透かしている間は押している間の姿（字を textPrimary、札を地 accent・印 onAccent）。
 struct EditorPeekHint: View {
   let isPeeking: Bool
+  var underlayKind: EditorUnderlayKind = .terminal
   @Environment(\.localization) private var l10n
+
+  var labelKey: L10nKey {
+    switch underlayKind {
+    case .terminal: .editorBarShowTerminal
+    case .harness: .editorBarShowHarness
+    }
+  }
 
   var body: some View {
     HStack(spacing: 7) {
@@ -283,7 +292,7 @@ struct EditorPeekHint: View {
       } else {
         EditorKeyCap(content: .glyph(EditorGlyphs.optionKey))
       }
-      Text(l10n.string(.editorBarShowTerminal))
+      Text(l10n.string(labelKey))
         .font(Font.theme.editorBarHint)
         .foregroundStyle(isPeeking ? Color.theme.textPrimary : Color.theme.editorMuted)
         .lineLimit(1)

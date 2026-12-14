@@ -23,7 +23,7 @@ struct WorktreeTabSnapshot: Equatable {
 ///
 /// - worktree のパスとタブの cwd を `GitWorktreeRoot.normalizedPath` で正準形に揃える（macOS では `/tmp` `/var` が symlink で、OSC 7 の
 ///   pwd と `git worktree list` のパスが素では一致しない）。
-/// - タブ行のセグメント所属（`TerminalTab.groupKey`＝`.git` を祖先方向へ探す同期判定）とは別の割り当て。
+/// - タブ行のセグメント所属（`WorkspaceTab.groupKey`＝`.git` を祖先方向へ探す同期判定）とは別の割り当て。
 ///   こちらは `git worktree list` への最長前方一致なので、submodule や入れ子 repo にいるタブは親 worktree に
 ///   割り当てつつ、タブ行では自身のキーで別セグメントになりうる。
 /// - 子ディレクトリにいるタブも割り当てる。判定は**パス構成要素単位**の前方一致で、文字列 prefix ではない

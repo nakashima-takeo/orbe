@@ -48,13 +48,13 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     return WindowController()
   }
 
-  private func agent(_ command: String, in wc: WindowController) throws -> ResolvedAgent {
-    try XCTUnwrap(wc.availableAgents(in: wc.current).first { $0.command == command })
+  private func agent(_ command: String, in wc: WindowController) throws -> AgentLaunchOption {
+    try XCTUnwrap(wc.availableGUIAgents(in: wc.current).first { $0.command == command })
   }
 
   private func defaultAgent(of workspaceId: UUID, in wc: WindowController) throws -> String? {
     let ws = try XCTUnwrap(wc.workspaces.first { $0.id == workspaceId })
-    return wc.resolveDefaultAgent(in: ws)?.command
+    return wc.resolveGUIAgentState(in: ws).defaultCommand
   }
 
   private func press(_ keyCode: UInt16, _ characters: String, to wc: WindowController) {
@@ -73,11 +73,11 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
 
   private func openBackgroundAgentTab(
     _ wc: WindowController, in workspace: Int, id: String
-  ) throws -> TerminalTab {
+  ) throws -> WorkspaceTab {
     let opened = try XCTUnwrap(
       wc.openTab(workspaceIndex: workspace, cwd: "/tmp", selection: .unselected))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
+    tab.terminalBody?.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
     return tab
   }
 
@@ -157,7 +157,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.count, 4)
     XCTAssertEqual(wc.current.selectedTabIndex, 2, "新しいタブを選ぶ")
     XCTAssertEqual(SessionStore.segments(of: wc.current.tabs), [0..<3, 3..<4], "同じ連の右端に入る")
-    let command = try XCTUnwrap(wc.current.tabs[2].surface.initialCommand)
+    let command = try XCTUnwrap(wc.current.tabs[2].surface!.initialCommand)
     XCTAssertTrue(command.contains("codex --orbe-test"), "codex を起動する（実際: \(command)）")
   }
 
@@ -181,22 +181,24 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
   /// `default-agent` を上書きしている workspace では、メニューの「既定に」でも ⌘⇧A パレットの「デフォルトに設定」でも、
   /// その workspace の既定だけが替わる（全体の既定は替えない）。
   func testSetDefaultWithAWorkspaceOverrideChangesOnlyThatWorkspace() throws {
-    let entries: [(name: String, setDefault: (WindowController, ResolvedAgent) throws -> Void)] = [
-      (
-        "タブ追加メニュー",
-        { wc, agent in
-          wc.showTabAddMenu()
-          try XCTUnwrap(wc.model.tabAddMenu).onSetDefault(agent)
-        }
-      ),
-      (
-        "⌘⇧A パレット",
-        { wc, agent in
-          XCTAssertTrue(wc.handleWindowKeyCommand(.showAgentPalette))
-          try XCTUnwrap(try XCTUnwrap(wc.model.agentPalette).onSetDefault)(agent)
-        }
-      ),
-    ]
+    let entries:
+      [(name: String, setDefault: (WindowController, AgentLaunchOption) throws -> Void)] =
+        [
+          (
+            "タブ追加メニュー",
+            { wc, agent in
+              wc.showTabAddMenu()
+              try XCTUnwrap(wc.model.tabAddMenu).onSetDefault(agent)
+            }
+          ),
+          (
+            "⌘⇧A パレット",
+            { wc, agent in
+              XCTAssertTrue(wc.handleWindowKeyCommand(.showAgentPalette))
+              try XCTUnwrap(try XCTUnwrap(wc.model.agentPalette).onSetDefault)(agent)
+            }
+          ),
+        ]
     for entry in entries {
       var override = SettingsLayer()
       override[SettingKeys.defaultAgent] = "claude"
@@ -248,7 +250,9 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
       wc.presentedOverlay, .closedAgentsPalette,
       "有効行の起動で閉じたエージェント パレットへ移る（無効時の非遷移確認と同一時点の対）")
     XCTAssertNil(wc.model.tabAddMenu, "メニューは解放されて残らない")
-    XCTAssertEqual(wc.model.closedAgentsPalette?.items.map(\.sessionId), ["o-1"])
+    XCTAssertEqual(
+      wc.model.closedAgentsPalette?.items.map(\.kind),
+      [.terminal(sessionId: "o-1", command: "claude")])
 
     press(Key.escape, "\u{1B}", to: wc)
     XCTAssertEqual(wc.presentedOverlay, .none, "遷移後のパレットが esc を受けて閉じる")

@@ -17,7 +17,7 @@ import XCTest
 final class ProjectSearchArrowPerfTests: OrbeTestCase {
   private struct Hosted {
     let repo: TempGitRepo
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let window: NSWindow
     @MainActor var pane: EditorPaneView { tab.group.view.editor }
     @MainActor var search: ProjectSearch { pane.projectSearch }
@@ -38,7 +38,7 @@ final class ProjectSearchArrowPerfTests: OrbeTestCase {
       try repo.write(String(format: "f%02d.swift", index), "// needle\n" + body)
     }
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: queries))
     let window = hostEditor(tab, width: 1200, height: 800)
     window.appearance = NSAppearance(named: .darkAqua)

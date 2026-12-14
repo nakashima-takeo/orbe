@@ -6,14 +6,28 @@ import UniformTypeIdentifiers
 extension WindowController {
   /// Cmd+,。設定パレットを開く（既に開いていれば再フォーカス）。
   func showSettingsPalette() {
+    presentSettingsPalette(preservePendingAdapterRetry: false)
+  }
+
+  private func presentSettingsPalette(preservePendingAdapterRetry: Bool) {
+    guard !model.overlay.isModal else { return }
     if model.overlay == .settingsPalette {
       model.settingsPalette?.focus()
       return
     }
+    if !preservePendingAdapterRetry {
+      MainActor.assumeIsolated {
+        if !harnessRuntime.adapterCoordinator.hasActiveOperations {
+          pendingAdapterRetryTab = nil
+        }
+      }
+    }
+    let openingWorkspace = current
     let values = ScopedSettingsValues(
       scope: .global,  // 開始は global スコープ
       global: settingsStore.global,
-      override: current.settingsOverride ?? SettingsLayer())
+      override: openingWorkspace.settingsOverride ?? SettingsLayer())
+    let harnessContext = makeHarnessSettingsContext(for: openingWorkspace)
     let p = SettingsPaletteModel(
       values: values,
       fontNames: FontCatalog.names(),
@@ -21,8 +35,33 @@ extension WindowController {
       agents: agentLauncher.detectedCommands,  // PATH 検出済み（カスタム設定分はパレット内 values から動的合成）
       localization: localization,
       update: updateState,  // アップデートセクション（状態カード・トグル・今すぐ確認）
-      cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted })
-    p.onApply = { [weak self] change, scope in self?.applySetting(change, scope: scope) }
+      cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
+      hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
+      harnessContext: harnessContext,
+      workspaceId: openingWorkspace.id)
+    wireSettingsPaletteCallbacks(p, workspace: openingWorkspace)
+    model.settingsPalette = p
+    model.overlay = .settingsPalette
+    p.focus()
+    reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
+    p.startHarnessCatalogScan()
+  }
+
+  private func wireSettingsPaletteCallbacks(
+    _ p: SettingsPaletteModel, workspace openingWorkspace: Workspace
+  ) {
+    p.onApply = { [weak self, weak openingWorkspace] change, scope in
+      guard let self else { return }
+      switch scope {
+      case .global:
+        self.applySetting(change, scope: .global)
+      case .workspace:
+        guard let openingWorkspace,
+          self.workspaces.contains(where: { $0 === openingWorkspace })
+        else { return }
+        self.applySetting(change, scope: .workspace, target: openingWorkspace)
+      }
+    }
     // グローバル ⌘⌘ の権限状態行 → System Settings（プライバシーとセキュリティ › アクセシビリティ）。
     p.onOpenAccessibilitySettings = {
       guard
@@ -36,6 +75,7 @@ extension WindowController {
       guard let self else { return }
       self.localization.language = language
       self.onLanguageChanged?()
+      self.refreshChrome()
       AppStatePersistence.update { $0.preferredLanguage = language.rawValue }
     }
     // 通知音の試聴（サブパレットの行移動と root の音量行が共有する 1 経路）。nil は「なし」行だけで、
@@ -65,10 +105,56 @@ extension WindowController {
     // 取り込み（デコード→10 秒打ち切り→正規化→`sounds/` へ保存）。値の保存と GC は `onApply` 側。
     p.importSoundFile = { SoundFileImporter.importFile(at: $0) }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
-    model.settingsPalette = p
-    model.overlay = .settingsPalette
-    p.focus()
-    reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
+  }
+
+  /// ハーネスタブの未導入空状態・バナーから「ACP アダプタ」サブパレットへ直接遷移する。
+  func openHarnessAdapterSettings(
+    focusing kind: HarnessAgentKind?,
+    sourceTab: WorkspaceTab? = nil
+  ) {
+    guard !model.overlay.isModal else { return }
+    pendingAdapterRetryTab = sourceTab
+    presentSettingsPalette(preservePendingAdapterRetry: true)
+    model.settingsPalette?.openHarnessAdapters(focusing: kind)
+  }
+
+  /// 設定パレット内の委譲サブ画面で編集中の未フラッシュ内容を同期確定する（終了時・離脱時の保護）。
+  func settleSettingsPaletteEditing() {
+    model.settingsPalette?.settleSubpalette()
+  }
+
+  /// 設定パレット開封時点のアクティブタブ・workspace 基準でハーネス設定コンテキストを組み立てる。
+  private func makeHarnessSettingsContext(for openingWorkspace: Workspace) -> HarnessSettingsContext
+  {
+    let activeCwd = activeTab.map { resolveControlLocation(for: $0).cwd }
+    let target = HarnessRepositoryTarget.resolve(
+      tabCwd: activeCwd, workspaceRootPath: openingWorkspace.rootPath)
+    return MainActor.assumeIsolated {
+      HarnessSettingsContext(
+        configStore: harnessRuntime.configStore,
+        workspaceId: openingWorkspace.id,
+        workspaceName: openingWorkspace.name,
+        workspaceRootPath: openingWorkspace.rootPath,
+        tabCwd: activeCwd,
+        repositoryTarget: target,
+        adapterResolver: harnessRuntime.adapterResolver,
+        adapterCoordinator: harnessRuntime.adapterCoordinator,
+        cachedModelChoice: { [weak self] kind in
+          self?.harnessRuntime.hubRegistry.cachedModelChoice(for: kind)
+        },
+        canInsertIntoComposer: { [weak self, weak openingWorkspace] in
+          guard let self, let openingWorkspace, self.current === openingWorkspace else {
+            return false
+          }
+          return self.canInsertIntoActiveHarnessComposer
+        },
+        insertIntoComposer: { [weak self, weak openingWorkspace] text in
+          guard let self, let openingWorkspace, self.current === openingWorkspace else {
+            return false
+          }
+          return self.insertIntoActiveHarnessComposer(text)
+        })
+    }
   }
 
   /// 単一代入を、スコープに応じ global（settings.json）か workspace 上書き層へ保存し、実効設定で生成 conf を
@@ -99,6 +185,34 @@ extension WindowController {
     // カスタム音源の参照集合が変わったので、参照されなくなったファイルを回収する
     // （順序は「新ファイルを書く → ここで設定値を保存 → GC」。パレット・`orb config`・control が共有）。
     if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
+    if let trigger = HarnessAdapterAutoRetryTrigger.from(
+      settingID: change.id, scope: scope, workspaceId: target.id)
+    {
+      MainActor.assumeIsolated {
+        if case .adapterCommandChanged(let kind, _, _) = trigger {
+          let referenceWorkspace = adapterErrorReferenceWorkspace
+          let affectsReference =
+            scope == .workspace
+            ? target === referenceWorkspace
+            : referenceWorkspace.settingsOverride?[SettingKeys.harnessAdapterCommand(for: kind)]
+              == nil
+          if affectsReference {
+            harnessRuntime.adapterCoordinator.clearError(for: kind)
+          }
+        }
+        _ = retryEligibleHarnessTabsAfterAdapterChange(trigger)
+      }
+    }
+  }
+
+  private var adapterErrorReferenceWorkspace: Workspace {
+    if model.overlay == .settingsPalette,
+      let paletteWorkspaceId = model.settingsPalette?.workspaceId,
+      let bound = workspaces.first(where: { $0.id == paletteWorkspaceId })
+    {
+      return bound
+    }
+    return current
   }
 
   /// ドメインA のライブ反映（hard reload）を trailing debounce で 1 回へ畳む。reloadConfig は

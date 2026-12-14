@@ -6,8 +6,8 @@ import XCTest
 private struct MixedBackgroundFixture {
   let wc: WindowController
   let workspace: Workspace
-  let live: TerminalTab
-  let dormant: TerminalTab
+  let live: WorkspaceTab
+  let dormant: WorkspaceTab
 }
 
 /// 背景 workspace が live / dormant タブ混在になったときの投影。注意喚起と常時集計が workspace 全体

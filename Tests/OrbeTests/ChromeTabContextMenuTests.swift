@@ -4,9 +4,9 @@ import XCTest
 @testable import Orbe
 
 /// タブ行のコンテキストメニュー「エージェント状態をリセット」の配線
-/// （`StatusRowModel.onResetAgentState` → `WindowController` → `TerminalTab.resetAgentState`）。
+/// （`StatusRowModel.onResetAgentState` → `WindowController` → `WorkspaceTab.resetAgentState`）。
 ///
-/// 宛先はタブの同一性（`TerminalTab.id`）で解決する。メニューは開いたまま任意時間止まり、
+/// 宛先はタブの同一性（`WorkspaceTab.id`）で解決する。メニューは開いたまま任意時間止まり、
 /// その間に背景タブが消えると位置 index は別タブを指す——そこが崩れると、右クリックしたのとは
 /// 別のタブの通知が黙って消える（ユーザーからは「効かなかった」としか見えない）。
 ///
@@ -21,7 +21,7 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
   }
 
-  private func tab(_ wc: WindowController, at i: Int) -> TerminalTab { wc.current.tabs[i] }
+  private func tab(_ wc: WindowController, at i: Int) -> WorkspaceTab { wc.current.tabs[i] }
 
   // MARK: - 宛先の解決
 

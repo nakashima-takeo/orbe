@@ -12,7 +12,7 @@ import XCTest
 /// ことに気づけない。透かして結果を見たのに done の印が残る、あるいは目の前に結果が出ているのに音と知らせが出る。Attention
 /// パレットやエージェントの `open_file` で別の workspace のタブへ移るだけで、そこで選んでいた別のタブの done が消える。
 extension WindowControllerReportAgentTests {
-  private func done(_ wc: WindowController, _ tab: TerminalTab) {
+  private func done(_ wc: WindowController, _ tab: WorkspaceTab) {
     wc.controlReportAgent(
       tab: tab,
       report: AgentHookReport(
@@ -70,8 +70,8 @@ extension WindowControllerReportAgentTests {
   /// 背景の workspace の、選んでいるタブ A ともう 1 つのタブ C。
   private struct Background {
     let wc: WindowController
-    let a: TerminalTab
-    let c: TerminalTab
+    let a: WorkspaceTab
+    let c: WorkspaceTab
   }
 
   /// 背景の workspace の A と C に done を付けて、前面の workspace から返す。

@@ -18,7 +18,7 @@ final class WorkspacePersistentIdTests: OrbeTestCase {
   }
 
   private func workspace(_ name: String, extra: String = "") -> String {
-    #"{"name":"\#(name)","rootPath":"/tmp/\#(name)","activeTab":0,"tabs":[{"cwd":"/tmp"}]\#(extra)}"#
+    #"{"name":"\#(name)","rootPath":"/tmp/\#(name)","activeTab":0,"tabs":[{"kind":"terminal","cwd":"/tmp"}]\#(extra)}"#
   }
 
   func testWorkspacesWithoutAPersistentIdEachGetADistinctOne() throws {

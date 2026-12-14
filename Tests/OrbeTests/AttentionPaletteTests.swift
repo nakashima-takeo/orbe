@@ -26,7 +26,7 @@ final class AttentionPaletteTests: OrbeTestCase {
     XCTAssertEqual(model.render.selected, 2, "選択は index でなくタブ 2 に追随する")
 
     var focused: Int?
-    model.onFocusTab = { focused = $0 }
+    model.onFocusRow = { focused = $0.tabId }
     model.activate()
     XCTAssertEqual(focused, 2, "↵ は選んだままのタブへ飛ぶ")
   }

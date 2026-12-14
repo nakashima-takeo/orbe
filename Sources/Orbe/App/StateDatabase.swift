@@ -53,7 +53,7 @@ enum StateDatabase {
       return refuse(url, "schema cannot be built: \(error)")
     }
     func recreate(_ reason: String) -> Opening<Contents> {
-      NSLog("[state] unusable database \(url.path): \(reason)")
+      NSLog("%@", "[state] unusable database \(url.path): \(reason)")
       var quarantine = StateFileQuarantine()
       quarantine.quarantine(folder)
       guard quarantine.permitsWrite(to: folder), makeFolder(folder) else {
@@ -199,7 +199,7 @@ enum StateDatabase {
   }
 
   private static func refuse<Contents>(_ url: URL, _ reason: String) -> Opening<Contents> {
-    NSLog("[state] database not used, save disabled: \(url.path): \(reason)")
+    NSLog("%@", "[state] database not used, save disabled: \(url.path): \(reason)")
     return .refused(reason)
   }
 
@@ -296,7 +296,7 @@ enum StateDatabase {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       return true
     } catch {
-      NSLog("[state] cannot create database folder, save disabled: \(folder.path): \(error)")
+      NSLog("%@", "[state] cannot create database folder, save disabled: \(folder.path): \(error)")
       return false
     }
   }

@@ -6,7 +6,8 @@ import OrbeSound
 /// 項目追加は descriptor を 1 件・typed key 定数を 1 行書くだけ（鏡像コードは無い）。
 enum SettingID: CaseIterable {
   case fontSize, backgroundOpacity, backgroundBlur, cursorStyleBlink, theme,
-    defaultAgent, agentCommandClaude, agentCommandCodex, agentCommandAgy,
+    defaultAgent, harnessDefaultAgent, agentCommandClaude, agentCommandCodex, agentCommandAgy,
+    harnessAdapterCommandClaude, harnessAdapterCommandCodex, harnessAdapterCommandAgy,
     fontFamily, tabTitleFontFamily, emojiFont, agentStateIcons,
     worktreeDir, notificationSound, notificationSoundVolume, notificationSoundEnabled,
     notificationSoundCustomDone, notificationSoundCustomWaiting,
@@ -57,9 +58,13 @@ enum SettingKeys {
   static let fontFamily = SettingKey<String>(.fontFamily)  // nil＝既定チェーンへ解決
   static let tabTitleFontFamily = SettingKey<String>(.tabTitleFontFamily)  // nil＝システム等幅 11pt
   static let defaultAgent = SettingKey<String>(.defaultAgent)  // nil＝検出先頭へ fallback
+  static let harnessDefaultAgent = SettingKey<String>(.harnessDefaultAgent)
   static let agentCommandClaude = SettingKey<String>(.agentCommandClaude)
   static let agentCommandCodex = SettingKey<String>(.agentCommandCodex)
   static let agentCommandAgy = SettingKey<String>(.agentCommandAgy)
+  static let harnessAdapterCommandClaude = SettingKey<String>(.harnessAdapterCommandClaude)
+  static let harnessAdapterCommandCodex = SettingKey<String>(.harnessAdapterCommandCodex)
+  static let harnessAdapterCommandAgy = SettingKey<String>(.harnessAdapterCommandAgy)
 
   /// エージェント名（`claude` / `codex` / `agy`）から起動コマンド設定キーを引く単一ルックアップ。
   static func agentLaunchCommand(for command: String) -> SettingKey<String>? {
@@ -68,6 +73,15 @@ enum SettingKeys {
     case "codex": agentCommandCodex
     case "agy": agentCommandAgy
     default: nil
+    }
+  }
+
+  /// ハーネス CLI 種別から ACP アダプタ起動コマンド設定キーを引く単一ルックアップ。
+  static func harnessAdapterCommand(for kind: HarnessAgentKind) -> SettingKey<String> {
+    switch kind {
+    case .claude: harnessAdapterCommandClaude
+    case .codex: harnessAdapterCommandCodex
+    case .agy: harnessAdapterCommandAgy
     }
   }
   // nil＝未取り込み（鳴らす段で紋章の同 event 音へフォールバックする）

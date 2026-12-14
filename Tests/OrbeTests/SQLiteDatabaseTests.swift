@@ -36,6 +36,20 @@ final class SQLiteDatabaseTests: OrbeTestCase {
     XCTAssertFalse(try select.step(), "行は 1 つだけ")
   }
 
+  /// 先頭 UTF-8 BOM（単独・接頭）が読み戻し時に剥離されず生 UTF-8 のまま保持される。
+  func testLeadingUTF8BomRoundTripsUnchanged() throws {
+    let db = try openDatabase()
+    try db.exec("CREATE TABLE bom (t TEXT)")
+    for sample in ["\u{FEFF}", "\u{FEFF}hello"] {
+      try db.run("DELETE FROM bom", [])
+      try db.run("INSERT INTO bom VALUES (?)", [.text(sample)])
+      let rows = try db.select("SELECT t FROM bom", []) { $0.text(at: 0) }
+      XCTAssertEqual(rows.count, 1)
+      let restored = try XCTUnwrap(rows[0])
+      XCTAssertEqual(Array(restored.utf8), Array(sample.utf8), "先頭 BOM を剥離しない")
+    }
+  }
+
   /// 本体の途中の文が失敗すると、それより前に書いた行も残らない。
   func testFailingTransactionLeavesNothingWritten() throws {
     let db = try openDatabase()

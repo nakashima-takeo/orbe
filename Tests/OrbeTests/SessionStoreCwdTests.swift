@@ -9,7 +9,8 @@ import XCTest
 /// nil を surface へ渡すと ghostty がホームへ解決してしまうため、非 Optional であること自体が契約。
 final class SessionStoreCwdTests: OrbeTestCase {
 
-  private func makeStore(rootPath: String, tabs: [TerminalTab], selected: Int = 0) -> SessionStore {
+  private func makeStore(rootPath: String, tabs: [WorkspaceTab], selected: Int = 0) -> SessionStore
+  {
     let ws = Workspace(name: "ws", rootPath: rootPath)
     ws.tabs = tabs
     if tabs.indices.contains(selected) { ws.selection = .tab(tabs[selected]) }
@@ -26,15 +27,15 @@ final class SessionStoreCwdTests: OrbeTestCase {
   func testSelectedTabCwdWinsOverOtherTabsAndRootPath() {
     let store = makeStore(
       rootPath: "/tmp/ws-root",
-      tabs: [TerminalTab.alone(cwd: "/tmp/other"), TerminalTab.alone(cwd: "/tmp/tab-cwd")],
+      tabs: [WorkspaceTab.alone(cwd: "/tmp/other"), WorkspaceTab.alone(cwd: "/tmp/tab-cwd")],
       selected: 1)
     XCTAssertEqual(store.baseDirectory(inWorkspaceAt: 0), "/tmp/tab-cwd")
   }
 
-  /// OSC 7 の報告があればそちらが勝つ（`TerminalTab.cwd` の定義）。
+  /// OSC 7 の報告があればそちらが勝つ（`WorkspaceTab.cwd` の定義）。
   func testReportedPwdWinsOverInitialCwd() {
-    let tab = TerminalTab.alone(cwd: "/tmp/tab-cwd")
-    tab.surface.currentPwd = "/tmp/reported"
+    let tab = WorkspaceTab.alone(cwd: "/tmp/tab-cwd")
+    tab.surface!.currentPwd = "/tmp/reported"
     let store = makeStore(rootPath: "/tmp/ws-root", tabs: [tab])
     XCTAssertEqual(store.baseDirectory(inWorkspaceAt: 0), "/tmp/reported")
   }

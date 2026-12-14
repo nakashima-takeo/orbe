@@ -12,7 +12,15 @@ struct EditorEmptyView: View {
 
   let screen: Screen
   let scm: ScmPanel
+  var underlayKind: EditorUnderlayKind = .terminal
   @Environment(\.localization) private var l10n
+
+  var backLabelKey: L10nKey {
+    switch underlayKind {
+    case .terminal: .editorEmptyBackToTerminal
+    case .harness: .editorEmptyBackToHarness
+    }
+  }
 
   var body: some View {
     switch screen {
@@ -25,7 +33,7 @@ struct EditorEmptyView: View {
     EditorMessage(title: l10n.string(.editorEmptyLead)) {
       VStack(spacing: 6) {
         EditorShortcutRow(label: l10n.string(.editorEmptySearchProject), key: "⌘⇧F")
-        EditorShortcutRow(label: l10n.string(.editorEmptyBackToTerminal), key: "⌘E")
+        EditorShortcutRow(label: l10n.string(backLabelKey), key: "⌘E")
       }
       .padding(.top, 8)
     }

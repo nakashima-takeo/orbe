@@ -27,6 +27,13 @@ extension BackgroundProcess {
   struct Capture {
     var limit: Int
     var overflowStops: Bool
+    var retention: Retention
+
+    init(limit: Int, overflowStops: Bool, retention: Retention = .head) {
+      self.limit = limit
+      self.overflowStops = overflowStops
+      self.retention = retention
+    }
   }
 
   struct Captured: Equatable {
@@ -54,5 +61,13 @@ extension BackgroundProcess {
     let stdout: Captured
     let stderr: Captured
     let droppedLines: Int
+  }
+}
+
+extension BackgroundProcess.Capture {
+  /// 上限超過時に先頭・末尾のどちらを保持するか。
+  enum Retention: Sendable, Equatable {
+    case head
+    case tail
   }
 }

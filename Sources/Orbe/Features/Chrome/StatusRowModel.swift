@@ -56,6 +56,8 @@ enum TrafficLights: Equatable {
   var onOpenWorktreePalette: () -> Void = {}
   /// 右端の件数ストリップのクリック（Attention パレットを開く）。
   var onAttentionTap: () -> Void = {}
+  /// 右端の歯車ボタンのクリック（設定パレットを開く）。
+  var onOpenSettings: () -> Void = {}
   /// タブ `from` を挿入先 `to`（タブ index・0…count・**挿入前 index 基準**＝自分を抜く前の並びで数える）へ
   /// 並び替える（同一セグメント内・commit-on-drop）。
   var onReorder: (_ from: Int, _ to: Int) -> Void = { _, _ in }
@@ -101,7 +103,7 @@ enum TrafficLights: Equatable {
     let strip: TabStrip
     let selection: Selection
     let boardLabel: String?
-    let location: TerminalTab.Location?
+    let location: WorkspaceTab.Location?
     let rollup: [(state: String, count: Int)]
   }
 
@@ -116,7 +118,7 @@ enum TrafficLights: Equatable {
 
   /// 事実 → 表現の写し（1 か所）。`~` 短縮は純粋なパス片（根・パス）にかけてから区切り `/` を足す
   /// （`abbreviatingWithTildeInPath` は末尾の `/` を落とす）。
-  static func parts(of location: TerminalTab.Location) -> [LocationPart] {
+  static func parts(of location: WorkspaceTab.Location) -> [LocationPart] {
     let short = { (path: String) in (path as NSString).abbreviatingWithTildeInPath }
     switch location {
     case .cwd(let path): return [.dim(short(path))]

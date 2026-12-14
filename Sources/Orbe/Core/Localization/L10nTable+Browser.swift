@@ -18,6 +18,7 @@ extension L10n {
     .browserSnapFull: ("全面に吸着", "Snap to Full"),
     .browserSnapClose: ("離すと閉じる", "Release to Close"),
     .browserPeekShowTerminal: ("端末を表示", "Show Terminal"),
+    .browserPeekShowHarness: ("ハーネスを表示", "Show Harness"),
     .browserPeekShowEditor: ("エディターを表示", "Show Editor"),
     .browserPeekShowBoard: ("ボードを表示", "Show Board"),
     .browserPeekShowWindow: ("ウィンドウを表示", "Show Window"),

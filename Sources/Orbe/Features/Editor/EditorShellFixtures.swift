@@ -18,14 +18,14 @@
     ]
 
     @MainActor final class Scene {
-      private let tab: TerminalTab
+      private let tab: WorkspaceTab
       /// fixture のリポジトリ（置き場の下。消すのは置き場の持ち主）。
       let directory: URL
       var group: TabGroup { tab.group }
       var pane: EditorPaneView { group.view.editor }
       private var warmWindow: NSWindow?
 
-      init(tab: TerminalTab, directory: URL) {
+      init(tab: WorkspaceTab, directory: URL) {
         self.tab = tab
         self.directory = directory
       }
@@ -128,9 +128,9 @@
       let group = TabGroup(
         key: GitWorktreeRoot.root(of: dir.path),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      let tab = TerminalTab(cwd: dir.path, group: group)
-      group.view.add(terminal: tab.terminal)
-      group.view.show(terminal: tab.terminal)
+      let tab = WorkspaceTab(cwd: dir.path, group: group)
+      group.view.add(face: tab.tabFace)
+      group.view.show(face: tab.tabFace)
       group.editor.selectScreen(.files)
       let readmeDocument = try group.editor.open(readme, as: .pinned)
       group.editor.documentStack(of: readmeDocument).responder.perform(

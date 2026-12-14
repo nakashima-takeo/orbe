@@ -5,7 +5,7 @@ import OrbeEditorCore
 /// 器（`GroupFacesView`）・開いていた文書の復元待ち——を持つ。連の中でタブを切り替えると、器の中の端末だけが入れ替わる。
 ///
 /// 寿命は、それを所属に持つタブが居る間だけ。作る・付け替える・畳むのは `WindowController` だけで、キー K の連は
-/// 「キー K のタブの所属」で引く（表は持たない）。器は AppKit の NSView のまま作り直さない（cf. `TerminalTab`）。
+/// 「キー K のタブの所属」で引く（表は持たない）。器は AppKit の NSView のまま作り直さない（cf. `WorkspaceTab`）。
 ///
 /// 文書と diff の持ち主はセッションだけで、pane は本体を見せている間だけ借りる。器は窓に残って連より長く生きうるので、
 /// 連が終わるときに pane へ本体を返させる（→ `deinit`）。
@@ -32,7 +32,7 @@ final class TabGroup {
   var onLocationChange: (() -> Void)?
 
   /// pane に本体を返させ、見ている diff の問い合わせを止める。これで diff はセッションと一緒に解放され、根のサービスの
-  /// 観測もやめる。連を強く持つのはタブ（`TerminalTab.group`）だけで、タブを持つのは main で使う workspace の列と
+  /// 観測もやめる。連を強く持つのはタブ（`WorkspaceTab.group`）だけで、タブを持つのは main で使う workspace の列と
   /// `TabRef` だけなので、連は main で解放される（main の外で解放されれば `assumeIsolated` が止める）。
   deinit {
     let pane = view.editor
@@ -158,7 +158,7 @@ final class TabGroup {
 
   /// エディターで見せているときの、chrome の現在地。画面から導く——Files は今の文書（根の下なら根と相対パス、根の外なら
   /// 絶対パス、文書が無ければ根だけ）、Changes は根だけ、PR は worktree の今の PR の番号と根（PR が分からなければ根だけ）。
-  var editorLocation: TerminalTab.Location {
+  var editorLocation: WorkspaceTab.Location {
     let root = key
     return MainActor.assumeIsolated {
       switch editor.screen {

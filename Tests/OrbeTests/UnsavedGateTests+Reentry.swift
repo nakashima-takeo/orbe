@@ -13,7 +13,7 @@ import XCTest
 extension UnsavedGateTests {
   /// 文書を閉じる確認は、応答までに焦点が別の文書へ移っても、閉じるのは確認を出した文書。
   func testFileTabCloseSheetClosesTheDocumentItAskedAboutEvenIfTheFocusMoved() throws {
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
     let a = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
@@ -31,7 +31,7 @@ extension UnsavedGateTests {
 
   /// 上書き確認の応答までにその文書が閉じられていれば何もしない（ディスクを触らない）。
   func testOverwriteDoesNothingWhenTheDocumentWasClosedMeanwhile() throws {
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
     let pane = tab.group.view.editor
@@ -50,7 +50,7 @@ extension UnsavedGateTests {
 
   /// 上書きも書けない先（親ディレクトリが書けない）では失敗し、印は立ったまま残る。
   func testOverwriteThatCannotWriteKeepsTheMarks() throws {
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
     let pane = tab.group.view.editor

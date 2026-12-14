@@ -1,6 +1,6 @@
 import Foundation
 
-/// タブ 1 枚の「agent スロット」の状態機械。格納は `TerminalTab.agentSlot` の 1 箇所だけで、
+/// タブ 1 枚の「agent スロット」の状態機械。格納は `TerminalTabBody.agentSlot` の 1 箇所だけで、
 /// 「未消費のチケットに報告がある」「同一性なしの稼働」のような表現不能な状態を型で排除する。
 /// exited は置かない——今日の配管に「動いて止まった」を生む遷移も読む消費者も存在しない
 /// （プロセス終了は libghostty がタブごと閉じる）。再休眠等が実装されたらケースを足す。
@@ -35,7 +35,7 @@ extension AgentSlot {
   }
 }
 
-/// エージェント hook 1 発の報告（`report_agent` の params と、それを送ってきた報告者）。適用は `TerminalTab.applyReport`。
+/// エージェント hook 1 発の報告（`report_agent` の params と、それを送ってきた報告者）。適用は `TerminalTabBody.applyReport`。
 struct AgentHookReport: Equatable {
   var agent: String
   var state: String
@@ -72,7 +72,7 @@ struct AgentReport: Equatable {
   var stateChangedAt: Date
   /// 報告を受けたときの端末の前面のプロセスグループで、報告者がそこに属していたもの（＝報告した agent のもの。
   /// 属していない・surface が無ければ nil）。会話へ入力を貼ってよいかを、今の前面と比べて決める
-  /// （`TerminalTab.acceptsConversationInput`）。
+  /// （`TerminalTabBody.acceptsConversationInput`）。
   var foregroundGroup: pid_t?
 }
 

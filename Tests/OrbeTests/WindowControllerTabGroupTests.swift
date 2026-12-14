@@ -72,7 +72,7 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 1)
     let moved = wc.current.tabs[1]
 
-    moved.surface.currentPwd = "/tmp/g3"  // OSC 7
+    moved.surface!.currentPwd = "/tmp/g3"  // OSC 7
 
     XCTAssertEqual(cwds(wc), ["/tmp/g1", "/tmp/g1", "/tmp/g3", "/tmp/g2"], "元の連の直右へ")
     XCTAssertTrue(wc.current.selectedTab === moved, "cd したタブを見続ける")

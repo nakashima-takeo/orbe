@@ -41,7 +41,7 @@ extension WindowControllerReportAgentTests {
   /// 設定パレットの試聴コールバックが再生層へ繋がっている（案は鳴らし、「なし」行は止める）。
   /// モデル側の「どちらを配るか」は `SettingsPaletteSoundTests` が測るので、ここは配線だけ。
   func testPreviewCallbackReachesThePlayer() throws {
-    let (wc, _) = try makeControllerAndTab()
+    let wc = try launchWithoutFirstRun()
     let sound = try recorder(wc)
     wc.showSettingsPalette()
     let palette = try XCTUnwrap(wc.model.settingsPalette)

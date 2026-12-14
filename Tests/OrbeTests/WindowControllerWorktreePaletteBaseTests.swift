@@ -41,7 +41,7 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
       WorkspaceState(
         name: "main", rootPath: "/tmp/ws-root", activeTab: 0,
         tabs: [TabState(cwd: "/tmp/tab", agent: nil, explicitTitle: nil)]))
-    try XCTUnwrap(wc.current.tabs.first).surface.currentPwd = "/tmp/tab/elsewhere"
+    try XCTUnwrap(wc.current.tabs.first).surface!.currentPwd = "/tmp/tab/elsewhere"
 
     wc.showWorktreePalette()
     defer { wc.dismissPalette() }

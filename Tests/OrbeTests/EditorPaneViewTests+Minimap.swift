@@ -12,7 +12,7 @@ import XCTest
 /// 出たり消えたりする。
 extension EditorPaneViewTests {
   func testTheMinimapHidesWhileTheFaceIsAtMost1080Wide() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 1080)
@@ -35,7 +35,7 @@ extension EditorPaneViewTests {
       }, "前提: 左の列が閉じる")
     XCTAssertTrue(surface.presentation.showsMinimap, "左の列の幅に依らない")
 
-    tab.group.view.show(.terminal, animated: false)
+    tab.group.view.show(.tab, animated: false)
     window.setContentSize(NSSize(width: 900, height: 400))
     tab.group.view.layoutSubtreeIfNeeded()
     XCTAssertTrue(surface.presentation.showsMinimap, "隠れている間は出し入れしない")

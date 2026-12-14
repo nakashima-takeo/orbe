@@ -14,7 +14,7 @@ import XCTest
 @MainActor
 final class EditorPaneViewFilterTests: OrbeTestCase {
   private struct Hosted {
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let window: NSWindow
     /// 本文の焦点の行き先（開いた a.txt のテキスト面）。
     let body: NSResponder
@@ -26,7 +26,7 @@ final class EditorPaneViewFilterTests: OrbeTestCase {
   private func host() throws -> Hosted {
     let a = try caseFile("a.txt", "a")
     _ = try caseFile("readme.md", "r")
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900)
     let document = try tab.group.editor.open(a, as: .pinned)

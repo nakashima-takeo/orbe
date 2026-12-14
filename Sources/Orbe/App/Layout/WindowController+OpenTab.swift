@@ -10,10 +10,10 @@ extension WindowController {
   }
 
   /// `openTab` が起こしたタブの見せ方。ウィンドウは、エディターを開いているかを前面の workspace の分だけ持つので、`.editor` が
-  /// 効くのは前面の workspace に足すときだけ（前面でなければ `.terminal` と同じ）。
+  /// 効くのは前面の workspace に足すときだけ（前面でなければ `.tab` と同じ）。
   enum NewTabSelection {
-    /// 選んで端末で見せる。
-    case terminal
+    /// 選んでタブ面（端末／ハーネス）で見せる。
+    case tab
     /// 選んでエディターで見せる（⌘E）。
     case editor
     /// 選ばずに起こす（`wakeUnselected`）。人が見ている workspace とタブを変えずに、裏でタブを起こす経路
@@ -30,12 +30,12 @@ extension WindowController {
   @discardableResult
   func openTab(
     workspaceIndex: Int, cwd: String?, command: String? = nil, env: [String: String] = [:],
-    selection: NewTabSelection = .terminal
+    selection: NewTabSelection = .tab
   ) -> OpenedTab? {
-    guard workspaces.indices.contains(workspaceIndex) else { return nil }
+    guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex) else { return nil }
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
     let group = group(for: initialCwd, in: workspaces[workspaceIndex])
-    let tab = wire(TerminalTab(cwd: initialCwd, group: group, command: command, env: env))
+    let tab = wire(WorkspaceTab(cwd: initialCwd, group: group, command: command, env: env))
     return place(tab, workspaceIndex: workspaceIndex, selection: selection)
   }
 
@@ -46,50 +46,55 @@ extension WindowController {
   func openResumedTab(
     _ session: AgentSession, workspaceIndex: Int, cwd: String?, firstInput: String? = nil
   ) -> OpenedTab? {
-    guard workspaces.indices.contains(workspaceIndex) else { return nil }
+    guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex) else { return nil }
     let state = TabState(
       cwd: cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex), agent: session,
       explicitTitle: nil)
     let ws = workspaces[workspaceIndex]
     let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
-    if let firstInput { tab.addWakeInput(firstInput) }
-    let opened = place(tab, workspaceIndex: workspaceIndex, selection: .terminal)
+    if let firstInput { tab.terminalBody?.addWakeInput(firstInput) }
+    let opened = place(tab, workspaceIndex: workspaceIndex, selection: .tab)
     refreshAgentSessionTabs()
     return opened
   }
 
-  private func place(_ tab: TerminalTab, workspaceIndex: Int, selection: NewTabSelection)
-    -> OpenedTab
-  {
+  func place(_ tab: WorkspaceTab, workspaceIndex: Int, selection: NewTabSelection) -> OpenedTab {
+    let ws = workspaces[workspaceIndex]
     if selection == .unselected {
       _ = store.insertTabUnselected(tab, intoWorkspaceAt: workspaceIndex)
-      wakeUnselected(tab)
+      wakeUnselected(tab, inWorkspaceAt: workspaceIndex)
     } else {
       store.insertTab(tab, intoWorkspaceAt: workspaceIndex)  // 背景 WS はここで選択も新タブへ
       if workspaceIndex == activeWorkspace {
-        // surface を起こす（mount）
+        // タブ面またはエディターを起こす（mount）
         select(.tab(tab), inWorkspaceAt: workspaceIndex, inEditor: selection == .editor)
       } else {
-        materializeOffscreen(tab, in: workspaces[workspaceIndex])
+        wakeBackgroundTab(tab, in: ws)
       }
     }
     scheduleSave()
-    return OpenedTab(tabId: tab.id, workspaceId: workspaces[workspaceIndex].id)
+    return OpenedTab(tabId: tab.id, workspaceId: ws.id)
   }
 
-  /// `place` が足したばかりのタブの surface を、選ばずに起こす。
-  /// 背景 workspace なら前面化せずに起こし（`materializeOffscreen`）、前面の workspace なら隠れタブとして mount する。
+  /// `place` が足したばかりのタブを、選ばずに起こす。
+  /// 背景 workspace なら前面化せずに起こし、前面の workspace なら隠れタブとして mount する。
   /// 前面の workspace の選択がそのタブなら（空表示だった workspace に足したタブ）、隠すと「選んでいるタブが見えない」状態に
   /// なるので、描いて見せる。ボードを持つ workspace は空にならないので、そのタブはボードの裏で起きる。
-  private func wakeUnselected(_ tab: TerminalTab) {
-    guard
-      let index = workspaces.firstIndex(where: { ws in ws.tabs.contains { $0 === tab } })
-    else { return }
+  private func wakeUnselected(_ tab: WorkspaceTab, inWorkspaceAt index: Int) {
     let ws = workspaces[index]
-    guard index == activeWorkspace else { return materializeOffscreen(tab, in: ws) }
+    guard index == activeWorkspace else { return wakeBackgroundTab(tab, in: ws) }
     if ws.selectedTab === tab { return renderSelection() }
     mountTab(tab, in: ws)
     refreshChrome()
+  }
+
+  private func wakeBackgroundTab(_ tab: WorkspaceTab, in ws: Workspace) {
+    if tab.isTerminal {
+      materializeOffscreen(tab, in: ws)
+    } else {
+      mountTab(tab, in: ws)
+      refreshChrome()
+    }
   }
 
   /// 背景 workspace に生えたタブの surface を、前面化せずに起こす。端末をその連の器へ差し（照合）、器ごと一瞬
@@ -109,7 +114,7 @@ extension WindowController {
   /// `viewDidMoveToWindow` を `addSubview` の中で同期発火する）。ここが成立しているかの合否は
   /// `OrbeCliAgentProcessTests` の背景 workspace 1 本が持つ——外すと、返した tabId は
   /// 「画面が読めず入力も届かない」ものに退化する。同じテストが surface のサイズも見る。
-  private func materializeOffscreen(_ tab: TerminalTab, in ws: Workspace) {
+  private func materializeOffscreen(_ tab: WorkspaceTab, in ws: Workspace) {
     guard store.recordMaterialization(of: tab, in: ws) else { return }
     // 素シェルを背景 workspace に起こす場合 `agentSlot` は変わらず、`activated` の反転だけが起きる。
     // ここで要求しないと減光解除が chrome 更新点（`flushChrome`）へ届かない。
@@ -127,15 +132,11 @@ extension WindowController {
     view.removeFromSuperview()  // detach。surface は生存
   }
 
-  /// AgentLauncher の利用可能エージェント・default agent 配線（読み＝アクティブ WS の実効値・書込＝⌘⇧A パレットは
+  /// AgentLauncher の実効設定・default agent 配線（読み＝アクティブ WS の実効設定・書込＝⌘⇧A パレットは
   /// 実効値を決めている層、オンボーディングは global スコープの設定変更）。
   func configureAgentDefaults() {
-    agentLauncher.availableAgentsProvider = { [weak self] in
-      guard let self, self.workspaces.indices.contains(self.activeWorkspace) else { return [] }
-      return self.availableAgents(in: self.current)
-    }
-    agentLauncher.configuredDefault = { [weak self] in
-      self?.activeEffectiveSettings()[SettingKeys.defaultAgent]
+    agentLauncher.effectiveSettings = { [weak self] in
+      self?.activeEffectiveSettings() ?? EffectiveSettings(SettingsLayer())
     }
     agentLauncher.onSetDefault = { [weak self] command in self?.setDefaultAgent(command) }
     agentLauncher.onSetGlobalDefault = { [weak self] command in
@@ -143,14 +144,38 @@ extension WindowController {
     }
   }
 
-  /// 指定 workspace で起動可能なエージェント一覧（PATH 検出 ∪ その workspace の実効カスタム起動コマンド）。
+  /// 指定 workspace で起動可能な外部 CLI エージェント一覧（PATH 検出 ∪ その workspace の実効カスタム起動コマンド）。
   func availableAgents(in workspace: Workspace) -> [ResolvedAgent] {
     let settings = settingsStore.effective(override: workspace.settingsOverride)
     return AgentCatalog.availableAgents(detected: agentLauncher.detectedAgents, settings: settings)
   }
 
-  /// アクティブ workspace の新しいタブで agent を起こす（⌘⇧C・⌘⇧A パレット・タブ追加メニューの起動）。cwd は選んでいるタブの
-  /// cwd（無ければ workspace の rootPath）。
+  /// 指定 workspace の GUI 起動候補・既定・初回検出待ちの解決結果（単一真実源）。
+  func resolveGUIAgentState(in workspace: Workspace) -> AgentLaunchResolution {
+    let settings = settingsStore.effective(override: workspace.settingsOverride)
+    return AgentLauncher.resolveGUIState(
+      detected: agentLauncher.detectedAgents,
+      settings: settings,
+      hasResolvedCatalog: agentLauncher.hasResolvedCatalog
+    )
+  }
+
+  /// 指定 workspace で GUI から起動可能な候補一覧（外部 CLI ＋ 末尾 `harness`）。
+  func availableGUIAgents(in workspace: Workspace) -> [AgentLaunchOption] {
+    resolveGUIAgentState(in: workspace).options
+  }
+
+  /// アクティブ workspace の新しいタブで GUI 起動候補を起こす（⌘⇧C・⌘⇧A パレット・タブ追加メニュー）。
+  func launchGUIAgent(_ option: AgentLaunchOption, env: [String: String]) {
+    switch option {
+    case .cli(let agent):
+      launchAgent(agent, env: env)
+    case .harness:
+      launchHarnessTab(workspaceIndex: activeWorkspace, cwd: nil, firstInput: nil)
+    }
+  }
+
+  /// アクティブ workspace の新しいタブで外部 CLI agent を起こす。cwd は選んでいるタブの cwd（無ければ workspace の rootPath）。
   func launchAgent(_ agent: ResolvedAgent, env: [String: String]) {
     openTab(
       workspaceIndex: activeWorkspace, cwd: nil, command: AgentCatalog.startCommand(agent), env: env
@@ -166,7 +191,7 @@ extension WindowController {
     applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: scope)
   }
 
-  /// 指定 workspace の実効デフォルトエージェント。
+  /// 指定 workspace の実効デフォルト外部 CLI エージェント（`spawn_agent` / `start_task` 専用）。
   func resolveDefaultAgent(in workspace: Workspace) -> ResolvedAgent? {
     let settings = settingsStore.effective(override: workspace.settingsOverride)
     let available = AgentCatalog.availableAgents(

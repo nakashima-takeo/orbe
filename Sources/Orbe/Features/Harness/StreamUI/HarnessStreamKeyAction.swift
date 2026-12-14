@@ -1,0 +1,163 @@
+import AppKit
+
+/// ハーネスストリーム画面の局所ショートカット分類。
+/// `⌘⌥↑↓` は `performKeyEquivalent`、`⌥↑↓` と `⌃O` は `OrbeWindow.sendEvent`（非変換時）へ排他分離する。
+enum HarnessStreamKeyAction: Equatable {
+  case jumpPreviousTurn
+  case jumpNextTurn
+  case toggleExpandAllLogs
+  case cyclePreviousSession
+  case cycleNextSession
+
+  private static let relevantModifiers: NSEvent.ModifierFlags = [
+    .command, .option, .control, .shift,
+  ]
+  private static let keyCodeC: UInt16 = 8
+  private static let keyCodeO: UInt16 = 31
+  private static let keyCodeReturn: UInt16 = 36
+  private static let keyCodeTab: UInt16 = 48
+  private static let keyCodeSpace: UInt16 = 49
+  private static let keyCodeEscape: UInt16 = 53
+  private static let keyCodeKeypadEnter: UInt16 = 76
+  private static let keyCodeLeftArrow: UInt16 = 123
+  private static let keyCodeRightArrow: UInt16 = 124
+  private static let keyCodeDownArrow: UInt16 = 125
+  private static let keyCodeUpArrow: UInt16 = 126
+
+  /// `HarnessTabHostView.performKeyEquivalent` が受理するアクション（`⌘⌥↑↓` のみ）。
+  static func keyEquivalent(for event: NSEvent) -> HarnessStreamKeyAction? {
+    let modifiers = event.modifierFlags.intersection(relevantModifiers)
+    guard modifiers == [.command, .option] else { return nil }
+    switch arrowDirection(for: event) {
+    case .previous: return .cyclePreviousSession
+    case .next: return .cycleNextSession
+    case nil: return nil
+    }
+  }
+
+  /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` が受理するアクション（`⌥↑↓` と `⌃O` のみ）。
+  static func localKeyDown(for event: NSEvent) -> HarnessStreamKeyAction? {
+    let modifiers = event.modifierFlags.intersection(relevantModifiers)
+    if modifiers == .option {
+      switch arrowDirection(for: event) {
+      case .previous: return .jumpPreviousTurn
+      case .next: return .jumpNextTurn
+      case nil: return nil
+      }
+    }
+    if modifiers == .control {
+      let char = event.charactersIgnoringModifiers?.lowercased()
+      if char == "o" || char == "\u{0f}" || ((char ?? "").isEmpty && event.keyCode == keyCodeO) {
+        return .toggleExpandAllLogs
+      }
+    }
+    return nil
+  }
+
+  /// 両経路の和集合判定（テストおよび入力欄統合の直接呼び出し用）。
+  static func action(for event: NSEvent) -> HarnessStreamKeyAction? {
+    keyEquivalent(for: event) ?? localKeyDown(for: event)
+  }
+
+  private static func arrowDirection(for event: NSEvent) -> HarnessTurnDirection? {
+    if let special = event.specialKey {
+      switch special {
+      case .upArrow: return .previous
+      case .downArrow: return .next
+      default: return nil
+      }
+    }
+    guard (event.charactersIgnoringModifiers ?? "").isEmpty else { return nil }
+    if event.keyCode == keyCodeUpArrow { return .previous }
+    if event.keyCode == keyCodeDownArrow { return .next }
+    return nil
+  }
+
+  /// 主窓 `onKeyDown` 単一関門で裁定する制御キー（`Esc`・`⌃C`・`Tab`・`⇧Tab`）。
+  static func localControlKey(for event: NSEvent) -> HarnessLocalControlKey? {
+    let modifiers = event.modifierFlags.intersection(relevantModifiers)
+    let raw = event.charactersIgnoringModifiers ?? ""
+    if modifiers.isEmpty {
+      if raw == "\u{1b}" || (raw.isEmpty && event.keyCode == keyCodeEscape) {
+        return .escape
+      }
+      if event.specialKey == .tab || raw == "\t" || (raw.isEmpty && event.keyCode == keyCodeTab) {
+        return .tab
+      }
+      return nil
+    }
+    if modifiers == .shift {
+      if event.specialKey == .backTab || event.specialKey == .tab || raw == "\u{19}"
+        || raw == "\t" || (raw.isEmpty && event.keyCode == keyCodeTab)
+      {
+        return .backtab
+      }
+      return nil
+    }
+    if modifiers == .control {
+      let lower = raw.lowercased()
+      if lower == "c" || raw == "\u{03}" || (raw.isEmpty && event.keyCode == keyCodeC) {
+        return .controlC
+      }
+    }
+    return nil
+  }
+
+  /// 確認・許可ドック非テキスト域（`firstResponder === dockFocusView`）で受理する操作キー。
+  static func dockKey(for event: NSEvent) -> HarnessDockKey? {
+    let modifiers = event.modifierFlags.intersection(relevantModifiers)
+    guard modifiers.isEmpty else { return nil }
+    let raw = event.charactersIgnoringModifiers ?? ""
+    if let special = event.specialKey {
+      switch special {
+      case .upArrow: return .up
+      case .downArrow: return .down
+      case .leftArrow: return .left
+      case .rightArrow: return .right
+      case .carriageReturn, .enter: return .confirm
+      default: break
+      }
+    }
+    if raw == "\r" || raw == "\n" || raw == "\u{03}" { return .confirm }
+    if raw == " " { return .space }
+    if raw.count == 1, let scalar = raw.unicodeScalars.first,
+      scalar.value >= 49, scalar.value <= 57
+    {
+      return .digit(Int(scalar.value - 49))
+    }
+    guard raw.isEmpty else { return nil }
+    switch event.keyCode {
+    case keyCodeUpArrow: return .up
+    case keyCodeDownArrow: return .down
+    case keyCodeLeftArrow: return .left
+    case keyCodeRightArrow: return .right
+    case keyCodeSpace: return .space
+    case keyCodeReturn, keyCodeKeypadEnter: return .confirm
+    default: return nil
+    }
+  }
+}
+
+enum HarnessLocalControlKey: Equatable {
+  case escape
+  case controlC
+  case tab
+  case backtab
+}
+
+enum HarnessDockKey: Equatable {
+  case up
+  case down
+  case left
+  case right
+  case space
+  case confirm
+  case digit(Int)
+
+  var ignoresRepeat: Bool {
+    switch self {
+    case .confirm, .space, .digit: true
+    case .up, .down, .left, .right: false
+    }
+  }
+}
