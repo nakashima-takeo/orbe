@@ -244,8 +244,8 @@ struct HarnessInquiryQuestionView: View {
       isEditable: true,
       maxLines: 3,
       metrics: Self.otherFieldMetrics,
-      onRegisterTextView: { stream.focusCoordinator.registerDockOther($0) },
-      onUnregisterTextView: { stream.focusCoordinator.unregisterDockOther($0) },
+      focusCoordinator: stream.focusCoordinator,
+      focusSlot: .dockOther,
       onWindowAttached: { _ in stream.handleDockOtherTextViewAttached() },
       onUserTextChange: {
         model.updateOtherText($0, inquiryId: inquiryId, questionIndex: questionIndex)

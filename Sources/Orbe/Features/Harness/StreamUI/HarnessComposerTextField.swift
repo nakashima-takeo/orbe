@@ -4,6 +4,11 @@ import SwiftUI
 /// `MessageTextView` をハーネス下部入力欄および確認ドック「その他」自由入力欄向けに包む共通ラッパ。
 /// 欄専用 `UndoManager`・IME 変換状態の通知・非変換時 `↑↓` フック・自動伸縮を提供する。
 struct HarnessComposerTextField: NSViewRepresentable {
+  enum FocusSlot: Equatable {
+    case composer
+    case dockOther
+  }
+
   let text: String
   let programmaticSerial: UInt64
   let discardUndo: Bool
@@ -11,8 +16,8 @@ struct HarnessComposerTextField: NSViewRepresentable {
   let isEditable: Bool
   let maxLines: Int
   let metrics: MessageTextView.Metrics
-  let onRegisterTextView: (MessageTextView) -> Void
-  let onUnregisterTextView: (MessageTextView) -> Void
+  let focusCoordinator: HarnessFocusCoordinator
+  let focusSlot: FocusSlot
   let onWindowAttached: (MessageTextView) -> Void
   let onUserTextChange: (String) -> Void
   let onCompositionChange: (Bool) -> Void
@@ -31,7 +36,7 @@ struct HarnessComposerTextField: NSViewRepresentable {
     textView.setAccessibilityLabel(placeholder)
     wireCallbacks(on: textView, coordinator: context.coordinator)
     context.coordinator.syncFromModel(text, discardUndo: true, in: textView)
-    onRegisterTextView(textView)
+    Self.registerTextView(textView, in: focusCoordinator, slot: focusSlot)
 
     let scroll = MessageScrollView()
     scroll.documentView = textView
@@ -52,7 +57,14 @@ struct HarnessComposerTextField: NSViewRepresentable {
     textView.placeholder = placeholder
     textView.isEditable = isEditable
     textView.setAccessibilityLabel(placeholder)
-    onRegisterTextView(textView)
+    if coordinator.focusCoordinator !== focusCoordinator || coordinator.focusSlot != focusSlot {
+      if let oldCoordinator = coordinator.focusCoordinator {
+        Self.unregisterTextView(textView, from: oldCoordinator, slot: coordinator.focusSlot)
+      }
+      coordinator.focusCoordinator = focusCoordinator
+      coordinator.focusSlot = focusSlot
+      Self.registerTextView(textView, in: focusCoordinator, slot: focusSlot)
+    }
 
     if coordinator.lastProgrammaticSerial != programmaticSerial {
       coordinator.lastProgrammaticSerial = programmaticSerial
@@ -65,8 +77,10 @@ struct HarnessComposerTextField: NSViewRepresentable {
 
   static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
     coordinator.field.onCompositionChange(false)
-    if let textView = scroll.documentView as? MessageTextView {
-      coordinator.field.onUnregisterTextView(textView)
+    if let textView = scroll.documentView as? MessageTextView,
+      let focusCoordinator = coordinator.focusCoordinator
+    {
+      Self.unregisterTextView(textView, from: focusCoordinator, slot: coordinator.focusSlot)
     }
   }
 
@@ -98,8 +112,34 @@ struct HarnessComposerTextField: NSViewRepresentable {
   }
 
   @MainActor
+  private static func registerTextView(
+    _ textView: MessageTextView,
+    in coordinator: HarnessFocusCoordinator,
+    slot: FocusSlot
+  ) {
+    switch slot {
+    case .composer: coordinator.registerComposer(textView)
+    case .dockOther: coordinator.registerDockOther(textView)
+    }
+  }
+
+  @MainActor
+  private static func unregisterTextView(
+    _ textView: MessageTextView,
+    from coordinator: HarnessFocusCoordinator,
+    slot: FocusSlot
+  ) {
+    switch slot {
+    case .composer: coordinator.unregisterComposer(textView)
+    case .dockOther: coordinator.unregisterDockOther(textView)
+    }
+  }
+
+  @MainActor
   final class Coordinator: NSObject, NSTextViewDelegate {
     var field: HarnessComposerTextField
+    weak var focusCoordinator: HarnessFocusCoordinator?
+    var focusSlot: FocusSlot
     var lastProgrammaticSerial: UInt64
     var lastSyncedText: String
     var isSyncing = false
@@ -107,6 +147,8 @@ struct HarnessComposerTextField: NSViewRepresentable {
 
     init(_ field: HarnessComposerTextField) {
       self.field = field
+      self.focusCoordinator = field.focusCoordinator
+      self.focusSlot = field.focusSlot
       self.lastProgrammaticSerial = field.programmaticSerial
       self.lastSyncedText = field.text
     }

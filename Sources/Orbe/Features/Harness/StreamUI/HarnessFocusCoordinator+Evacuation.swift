@@ -30,8 +30,8 @@ struct HarnessFocusRegionAnchor: NSViewRepresentable {
         nsView, for: context.coordinator.region)
       context.coordinator.region = region
       context.coordinator.focusCoordinator = focusCoordinator
+      focusCoordinator.registerRegionAnchor(nsView, for: region)
     }
-    focusCoordinator.registerRegionAnchor(nsView, for: region)
   }
 
   static func dismantleNSView(

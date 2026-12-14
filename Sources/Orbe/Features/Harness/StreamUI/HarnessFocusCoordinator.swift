@@ -20,6 +20,53 @@ final class HarnessInquiryFocusView: NSView {
   override func keyDown(with event: NSEvent) {}
 }
 
+/// `NSViewRepresentable` の新旧ビュー交差でも新ビュー参照を失わないための弱参照リスト。
+private struct WeakViewList<V: NSView> {
+  private struct Entry {
+    weak var view: V?
+  }
+
+  private var entries: [Entry] = []
+
+  var isEmpty: Bool {
+    entries.allSatisfy { $0.view == nil }
+  }
+
+  /// 死参照を除き、未登録時のみ末尾へ追加する。
+  @discardableResult
+  mutating func register(_ view: V) -> Bool {
+    pruneDead()
+    guard !entries.contains(where: { $0.view === view }) else { return false }
+    entries.append(Entry(view: view))
+    return true
+  }
+
+  /// 死参照を除き、`===` 一致要素のみを削除する。
+  @discardableResult
+  mutating func unregister(_ view: V) -> Bool {
+    pruneDead()
+    let before = entries.count
+    entries.removeAll { $0.view === view }
+    return entries.count != before
+  }
+
+  /// ウィンドウ所属済みの最新生存要素を優先し、無ければ最新生存要素を返す。
+  var preferred: V? {
+    if let mounted = entries.last(where: { $0.view?.window != nil })?.view {
+      return mounted
+    }
+    return entries.last(where: { $0.view != nil })?.view
+  }
+
+  func contains(_ responder: NSResponder) -> Bool {
+    entries.contains { $0.view === responder }
+  }
+
+  private mutating func pruneDead() {
+    entries.removeAll { $0.view == nil }
+  }
+}
+
 /// ハーネスタブ内の 4 焦点域（ホスト・下部入力欄・確認ドック選択域・ドック「その他」入力欄）を
 /// AppKit の実 `firstResponder` を単一真実源として調停する。
 @MainActor
@@ -58,13 +105,14 @@ final class HarnessFocusCoordinator {
 
   @ObservationIgnored var onActiveFocusChange: ((ActiveFocus) -> Void)?
   @ObservationIgnored var prefersOtherInput = false
-  @ObservationIgnored weak var composerTextView: MessageTextView?
-  @ObservationIgnored weak var dockFocusView: HarnessInquiryFocusView?
-  @ObservationIgnored weak var dockOtherTextView: MessageTextView?
-  @ObservationIgnored weak var streamAnchorView: NSView?
-  @ObservationIgnored weak var dockAnchorView: NSView?
-  @ObservationIgnored weak var bannerAnchorView: NSView?
-  @ObservationIgnored weak var statePanelAnchorView: NSView?
+  @ObservationIgnored private var composerViews = WeakViewList<MessageTextView>()
+  @ObservationIgnored private var dockFocusViews = WeakViewList<HarnessInquiryFocusView>()
+  @ObservationIgnored private var dockOtherViews = WeakViewList<MessageTextView>()
+  @ObservationIgnored private var regionAnchorViews: [ContentRegion: WeakViewList<NSView>] = [:]
+
+  var composerTextView: MessageTextView? { composerViews.preferred }
+  var dockFocusView: HarnessInquiryFocusView? { dockFocusViews.preferred }
+  var dockOtherTextView: MessageTextView? { dockOtherViews.preferred }
 
   var isDockFocused: Bool {
     activeFocus == .dock || activeFocus == .dockOther
@@ -73,15 +121,15 @@ final class HarnessFocusCoordinator {
   /// `WindowController.firstResponderDidChange` または `dismantleNSView` から呼ばれる唯一の同期口。
   func sync(firstResponder: NSResponder?) {
     let nextFocus: ActiveFocus
-    if let responder = firstResponder, responder === composerTextView {
+    if let responder = firstResponder, composerViews.contains(responder) {
       nextFocus = .composer
       preferredRegion = .composer
       prefersOtherInput = false
-    } else if let responder = firstResponder, responder === dockOtherTextView {
+    } else if let responder = firstResponder, dockOtherViews.contains(responder) {
       nextFocus = .dockOther
       preferredRegion = .inquiryDock
       prefersOtherInput = true
-    } else if let responder = firstResponder, responder === dockFocusView {
+    } else if let responder = firstResponder, dockFocusViews.contains(responder) {
       nextFocus = .dock
       preferredRegion = .inquiryDock
       prefersOtherInput = false
@@ -95,56 +143,45 @@ final class HarnessFocusCoordinator {
   }
 
   func registerComposer(_ view: MessageTextView) {
-    registerView(view, keyPath: \.composerTextView)
+    registerView(view, list: \.composerViews)
   }
 
   func unregisterComposer(_ view: MessageTextView) {
-    unregisterView(view, keyPath: \.composerTextView, focus: .composer)
+    unregisterView(view, list: \.composerViews, focus: .composer)
   }
 
   func registerDockFocus(_ view: HarnessInquiryFocusView) {
-    registerView(view, keyPath: \.dockFocusView)
+    registerView(view, list: \.dockFocusViews)
   }
 
   func unregisterDockFocus(_ view: HarnessInquiryFocusView) {
-    unregisterView(view, keyPath: \.dockFocusView, focus: .dock)
+    unregisterView(view, list: \.dockFocusViews, focus: .dock)
   }
 
   func registerDockOther(_ view: MessageTextView) {
-    registerView(view, keyPath: \.dockOtherTextView)
+    registerView(view, list: \.dockOtherViews)
   }
 
   func unregisterDockOther(_ view: MessageTextView) {
-    unregisterView(view, keyPath: \.dockOtherTextView, focus: .dockOther)
+    unregisterView(view, list: \.dockOtherViews, focus: .dockOther)
   }
 
   func registerRegionAnchor(_ view: NSView, for region: ContentRegion) {
-    let keyPath = anchorKeyPath(for: region)
-    if self[keyPath: keyPath] !== view {
-      self[keyPath: keyPath] = view
-    }
+    regionAnchorViews[region, default: WeakViewList()].register(view)
   }
 
   func unregisterRegionAnchor(_ view: NSView, for region: ContentRegion) {
-    let keyPath = anchorKeyPath(for: region)
-    if self[keyPath: keyPath] === view {
-      self[keyPath: keyPath] = nil
+    guard var list = regionAnchorViews[region] else { return }
+    list.unregister(view)
+    if list.isEmpty {
+      regionAnchorViews.removeValue(forKey: region)
+    } else {
+      regionAnchorViews[region] = list
     }
   }
 
   func anchorView(for region: ContentRegion) -> NSView? {
-    self[keyPath: anchorKeyPath(for: region)]
-  }
-
-  private func anchorKeyPath(
-    for region: ContentRegion
-  ) -> ReferenceWritableKeyPath<HarnessFocusCoordinator, NSView?> {
-    switch region {
-    case .stream: \.streamAnchorView
-    case .dock: \.dockAnchorView
-    case .banner: \.bannerAnchorView
-    case .statePanel: \.statePanelAnchorView
-    }
+    regionAnchorViews[region]?.preferred
   }
 
   func preferComposer() {
@@ -290,10 +327,9 @@ final class HarnessFocusCoordinator {
 
   private func registerView<V: NSView>(
     _ view: V,
-    keyPath: ReferenceWritableKeyPath<HarnessFocusCoordinator, V?>
+    list: ReferenceWritableKeyPath<HarnessFocusCoordinator, WeakViewList<V>>
   ) {
-    guard self[keyPath: keyPath] !== view else { return }
-    self[keyPath: keyPath] = view
+    guard self[keyPath: list].register(view) else { return }
     if view.window?.firstResponder === view {
       DispatchQueue.main.async { [weak self, weak view] in
         guard let self, let view, view.window?.firstResponder === view else { return }
@@ -304,12 +340,12 @@ final class HarnessFocusCoordinator {
 
   private func unregisterView<V: NSView>(
     _ view: V,
-    keyPath: ReferenceWritableKeyPath<HarnessFocusCoordinator, V?>,
+    list: ReferenceWritableKeyPath<HarnessFocusCoordinator, WeakViewList<V>>,
     focus: ActiveFocus
   ) {
-    guard self[keyPath: keyPath] === view else { return }
-    let currentResponder = view.window?.firstResponder
-    self[keyPath: keyPath] = nil
+    guard self[keyPath: list].unregister(view) else { return }
+    let currentResponder =
+      view.window?.firstResponder ?? self[keyPath: list].preferred?.window?.firstResponder
     if activeFocus == focus {
       sync(firstResponder: currentResponder)
     }
@@ -319,9 +355,9 @@ final class HarnessFocusCoordinator {
     _ responder: NSResponder?,
     in hostView: HarnessTabHostView?
   ) -> ResponderKind {
-    if let responder, responder === composerTextView { return .composer }
-    if let responder, responder === dockOtherTextView { return .dockOther }
-    if let responder, responder === dockFocusView { return .dock }
+    if let responder, composerViews.contains(responder) { return .composer }
+    if let responder, dockOtherViews.contains(responder) { return .dockOther }
+    if let responder, dockFocusViews.contains(responder) { return .dock }
     if let responder, let hostView, responder === hostView { return .host }
     return .other
   }
