@@ -3,13 +3,11 @@ import Foundation
 extension HarnessTextSanitizer {
   static let maxPermissionContentItems = 16
   static let maxPermissionContentBytes = 64 * 1024
-  static let maxPermissionScanScalars = maxPermissionContentBytes * 8
   static let maxPermissionRawInputBytes = 16 * 1024
 
   struct SanitizedPreviewText {
     let text: String
     let bytes: Int
-    let scanned: Int
     let truncated: Bool
   }
 
@@ -38,7 +36,6 @@ extension HarnessTextSanitizer {
     guard let items, !items.isEmpty else { return ([], false) }
     var result: [HarnessACPToolContent] = []
     var remaining = maxPermissionContentBytes
-    var remainingScan = maxPermissionScanScalars
     var pathTruncated = false
 
     for item in items {
@@ -47,9 +44,7 @@ extension HarnessTextSanitizer {
       }
       switch item {
       case .text(let raw):
-        let safe = sanitizeMultilinePreview(
-          raw, maxBytes: remaining, maxScanned: remainingScan)
-        remainingScan = max(0, remainingScan - safe.scanned)
+        let safe = sanitizeMultilinePreview(raw, maxBytes: remaining)
         if safe.text.isEmpty, safe.truncated {
           return (result, true)
         }
@@ -81,57 +76,42 @@ extension HarnessTextSanitizer {
     return (writer.buffer, writer.truncated)
   }
 
-  static func sanitizeMultilinePreview(
+  private static func sanitizeMultilinePreview(
     _ raw: String,
-    maxBytes: Int,
-    maxScanned: Int
+    maxBytes: Int
   ) -> SanitizedPreviewText {
     guard !raw.isEmpty else {
-      return SanitizedPreviewText(text: "", bytes: 0, scanned: 0, truncated: false)
+      return SanitizedPreviewText(text: "", bytes: 0, truncated: false)
     }
-    guard maxBytes > 0, maxScanned > 0 else {
-      return SanitizedPreviewText(text: "", bytes: 0, scanned: 0, truncated: true)
+    guard maxBytes > 0 else {
+      return SanitizedPreviewText(text: "", bytes: 0, truncated: true)
     }
     let scalars = raw.unicodeScalars
     var index = scalars.startIndex
     var output = String.UnicodeScalarView()
     var usedBytes = 0
-    var scanned = 0
 
     while index < scalars.endIndex {
-      guard scanned < maxScanned else {
-        return SanitizedPreviewText(
-          text: String(output), bytes: usedBytes, scanned: scanned, truncated: true)
-      }
       let scalar = scalars[index]
       let next = scalars.index(after: index)
       if scalar == "\r", next < scalars.endIndex, scalars[next] == "\n" {
-        guard scanned + 2 <= maxScanned else {
-          return SanitizedPreviewText(
-            text: String(output), bytes: usedBytes, scanned: scanned, truncated: true)
-        }
-        scanned += 2
         index = scalars.index(after: next)
         guard usedBytes + 1 <= maxBytes else {
-          return SanitizedPreviewText(
-            text: String(output), bytes: usedBytes, scanned: scanned, truncated: true)
+          return SanitizedPreviewText(text: String(output), bytes: usedBytes, truncated: true)
         }
         output.append("\n")
         usedBytes += 1
         continue
       }
-      scanned += 1
       index = next
       guard
         appendStrictMultilineScalar(
           scalar, maxBytes: maxBytes, output: &output, usedBytes: &usedBytes)
       else {
-        return SanitizedPreviewText(
-          text: String(output), bytes: usedBytes, scanned: scanned, truncated: true)
+        return SanitizedPreviewText(text: String(output), bytes: usedBytes, truncated: true)
       }
     }
-    return SanitizedPreviewText(
-      text: String(output), bytes: usedBytes, scanned: scanned, truncated: false)
+    return SanitizedPreviewText(text: String(output), bytes: usedBytes, truncated: false)
   }
 
   private static func appendStrictMultilineScalar(

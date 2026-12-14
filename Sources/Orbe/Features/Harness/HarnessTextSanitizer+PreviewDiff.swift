@@ -218,8 +218,8 @@ extension HarnessTextSanitizer {
     let newBytes = newText.utf8.count
     if oldBytes + newBytes <= budget {
       return (
-        SanitizedPreviewText(text: oldText, bytes: oldBytes, scanned: 0, truncated: false),
-        SanitizedPreviewText(text: newText, bytes: newBytes, scanned: 0, truncated: false)
+        SanitizedPreviewText(text: oldText, bytes: oldBytes, truncated: false),
+        SanitizedPreviewText(text: newText, bytes: newBytes, truncated: false)
       )
     }
     let halfOld = budget / 2
@@ -248,10 +248,10 @@ extension HarnessTextSanitizer {
     maxBytes: Int
   ) -> SanitizedPreviewText {
     guard !raw.isEmpty else {
-      return SanitizedPreviewText(text: "", bytes: 0, scanned: 0, truncated: false)
+      return SanitizedPreviewText(text: "", bytes: 0, truncated: false)
     }
     if raw.utf8.count <= maxBytes {
-      return SanitizedPreviewText(text: raw, bytes: raw.utf8.count, scanned: 0, truncated: false)
+      return SanitizedPreviewText(text: raw, bytes: raw.utf8.count, truncated: false)
     }
     var usedBytes = 0
     let scalars = raw.unicodeScalars
@@ -260,11 +260,11 @@ extension HarnessTextSanitizer {
       let len = scalars[index].utf8.count
       if usedBytes + len > maxBytes {
         return SanitizedPreviewText(
-          text: String(raw[..<index]), bytes: usedBytes, scanned: 0, truncated: true)
+          text: String(raw[..<index]), bytes: usedBytes, truncated: true)
       }
       usedBytes += len
       index = scalars.index(after: index)
     }
-    return SanitizedPreviewText(text: raw, bytes: usedBytes, scanned: 0, truncated: false)
+    return SanitizedPreviewText(text: raw, bytes: usedBytes, truncated: false)
   }
 }

@@ -4,8 +4,6 @@ import Foundation
 /// ハーネス系設定サブパレットが共有する依存コンテキスト。
 @MainActor
 struct HarnessSettingsContext {
-  nonisolated static let maxPreviewDisplayScalars =
-    HarnessTextSanitizer.defaultUntrustedDisplayScalars
   /// 既定クリップボード書込先（テスト隔離では `TestIsolation` がケース専用 pasteboard へ差し替える）。
   nonisolated(unsafe) static var defaultPasteboard: NSPasteboard = .general
 

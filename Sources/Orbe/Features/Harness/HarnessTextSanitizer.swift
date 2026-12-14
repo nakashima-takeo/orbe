@@ -11,15 +11,7 @@ enum HarnessTextSanitizer {
   }
 
   static func sanitizeTitle(_ raw: String, limit: Int = defaultTitleLimit) -> String {
-    sanitizeTitleResult(raw, limit: limit).text
-  }
-
-  static func sanitizeTitleResult(
-    _ raw: String,
-    limit: Int = defaultTitleLimit
-  ) -> (text: String, truncated: Bool) {
-    guard !raw.isEmpty else { return ("", false) }
-    guard limit > 0 else { return ("", true) }
+    guard !raw.isEmpty, limit > 0 else { return "" }
     let maxScanned = limit.multipliedReportingOverflow(by: 8).overflow ? Int.max : limit * 8
     var scalars: [UnicodeScalar] = []
     let estimatedCount = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
@@ -30,7 +22,7 @@ enum HarnessTextSanitizer {
     var pendingSpace = false
 
     while index < view.endIndex {
-      if scanned >= maxScanned { return (trimmedTitle(scalars), true) }
+      if scanned >= maxScanned { return trimmedTitle(scalars) }
       let scalar = view[index]
       scanned += 1
       if scalar.value == 0x1B {
@@ -47,12 +39,12 @@ enum HarnessTextSanitizer {
         if !scalars.isEmpty { pendingSpace = true }
       case .keep(let kept):
         if !appendTitleScalar(kept, limit: limit, scalars: &scalars, pendingSpace: &pendingSpace) {
-          return (trimmedTitle(scalars), true)
+          return trimmedTitle(scalars)
         }
       }
     }
 
-    return (trimmedTitle(scalars), false)
+    return trimmedTitle(scalars)
   }
 
   private enum TitleScalarAction {
@@ -162,7 +154,7 @@ enum HarnessTextSanitizer {
     return category == .lineSeparator || category == .paragraphSeparator
   }
 
-  static func skipEscapeSequence(
+  private static func skipEscapeSequence(
     in scalars: String.UnicodeScalarView,
     from start: String.UnicodeScalarView.Index,
     scanned: inout Int,
@@ -243,8 +235,9 @@ enum HarnessTextSanitizer {
     return cursor
   }
 
-  /// ECMA-48 に準拠し、`CAN`/`SUB`/単独 `ESC`/改行で中断する。正当終端（`allowBEL` 時 BEL または ST `ESC \`）が
-  /// 見つからないまま中断・EOF・`maxScanned` に達した場合は `nil` を返し、呼出元で開始 `ESC` 単体のみスキップする。
+  /// DEC VT 状態機械に準じた `CAN`/`SUB`/単独 `ESC` および安全側の改行（LF/CR）で中断する（対象: `OSC`/`DCS`/`SOS`/`PM`/`APC`）。
+  /// 正当終端（`allowBEL` 時 BEL または ST `ESC \`）が見つからないまま中断・EOF・`maxScanned` に達した場合は `nil` を返し、
+  /// 呼出元で開始 `ESC` 単体のみスキップする。
   private static func skipStringTerminated(
     in scalars: String.UnicodeScalarView,
     from start: String.UnicodeScalarView.Index,

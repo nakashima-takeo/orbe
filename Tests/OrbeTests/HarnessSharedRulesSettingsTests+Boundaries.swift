@@ -227,7 +227,8 @@ extension HarnessSharedRulesSettingsTests {
     XCTAssertFalse(benignPreview.truncated)
     XCTAssertEqual(benignPreview.text, "line1\n\tline2\n👨‍👩‍👧‍👦\u{26A0}\u{FE0F}\u{26A0}\u{FE0E}日本語")
 
-    let exact = String(repeating: "あ", count: HarnessSettingsContext.maxPreviewDisplayScalars)
+    let exact = String(
+      repeating: "あ", count: HarnessTextSanitizer.defaultUntrustedDisplayScalars)
     let exactRes = HarnessTextSanitizer.formatForUntrustedDisplay(exact)
     XCTAssertFalse(exactRes.truncated)
     XCTAssertFalse(exactRes.containsHiddenCharacters)

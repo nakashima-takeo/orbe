@@ -6,8 +6,6 @@ import Foundation
 @MainActor
 @Observable
 final class HarnessPromptPreviewModel {
-  static let maxDisplayScalars = HarnessSettingsContext.maxPreviewDisplayScalars
-
   let context: HarnessSettingsContext
   let configSnapshot: HarnessConfigSnapshot
   let catalog: HarnessCatalogLoader.RuntimeLoadResult
@@ -35,8 +33,7 @@ final class HarnessPromptPreviewModel {
     self.activeAgent = resolvedAgent
     self.preview = initialPreview
     self.totalCharacterCount = initialPreview.text.count
-    self.displayPreview = HarnessTextSanitizer.formatForUntrustedDisplay(
-      initialPreview.text, maxScalars: Self.maxDisplayScalars)
+    self.displayPreview = HarnessTextSanitizer.formatForUntrustedDisplay(initialPreview.text)
   }
 
   var isConfigAvailable: Bool { configSnapshot.isAvailable }
@@ -95,7 +92,6 @@ final class HarnessPromptPreviewModel {
       config: configSnapshot)
     preview = updated
     totalCharacterCount = updated.text.count
-    displayPreview = HarnessTextSanitizer.formatForUntrustedDisplay(
-      updated.text, maxScalars: Self.maxDisplayScalars)
+    displayPreview = HarnessTextSanitizer.formatForUntrustedDisplay(updated.text)
   }
 }

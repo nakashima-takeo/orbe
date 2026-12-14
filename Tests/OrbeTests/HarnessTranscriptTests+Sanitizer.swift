@@ -4,7 +4,7 @@ import XCTest
 @testable import Orbe
 
 /// `HarnessTextSanitizer.sanitizeOutputResult` の有界境界、Unicode Tag 除去、および
-/// 承認プレビューの `.text` ANSI/OSC・累積走査上限・diff 共通行トリム＆可視化の一貫経路を守る。
+/// 承認プレビューの `.text` 厳格複数行可視化・バイト上限・diff 共通行トリム＆可視化の一貫経路を守る。
 extension HarnessTranscriptTests {
   /// `sanitizeOutputResult` の `maxBytes`/`maxLines`・マルチバイト非分割・切り詰め時末尾 `\n` 除去・
   /// 0 以下上限・`maxScanned` 早期打ち切り・Unicode Tag 除去と、承認 diff の可視化一貫性を検証する。
@@ -14,9 +14,9 @@ extension HarnessTranscriptTests {
     try assertPermissionDiffPreservesAndVisualizesDangerousScalars()
   }
 
-  /// 承認プレビュー `.text` の `.multilineStrict` 可視化・走査/バイト上限、
-  /// 端末出力 `skipStringTerminated` の ECMA-48 中断、および 32 KiB 超 diff の共通行トリムを守る。
-  func testPermissionPreviewTextANSICumulativeScanAndCommonEdgeTrimDiff() throws {
+  /// 承認プレビュー `.text` の `.multilineStrict` 可視化・バイト上限、
+  /// 端末出力 `skipStringTerminated` の DEC VT 準拠＋安全側改行中断、および 32 KiB 超 diff の共通行トリムを守る。
+  func testPermissionPreviewTextStrictVisualizationAndCommonEdgeTrimDiff() throws {
     assertPermissionPreviewTextStrictVisualizationAndCaps()
     assertTerminalOutputUnterminatedStringEscapeDoesNotSwallowPayload()
     try assertPermissionPreviewDiffTrimsCommonEdgesWithTwoContextLinesAndBidi()
@@ -127,20 +127,21 @@ extension HarnessTranscriptTests {
       "\\u{001B}[31mred\\u{001B}[0m\\u{000D}mid\n\t\\u{200B}\\u{200D}\\u{00A0}\\u{FFF9}\\u{FFFC}end"
     XCTAssertEqual(cleanedMulti.items, [.text(expectedMulti)])
 
-    // 2. maxBytes 境界でエスケープ断片を出力せず打ち切り、maxScanned 境界も厳格に守る。
-    let escCut = HarnessTextSanitizer.sanitizeMultilinePreview(
-      "12345\u{001B}", maxBytes: 10, maxScanned: 100)
-    XCTAssertEqual(escCut.text, "12345")
+    // 2. 64 KiB バイト境界でエスケープ断片を出力せず打ち切る（sanitizePermissionContent 経由）。
+    let padBytes = HarnessTextSanitizer.maxPermissionContentBytes - 5
+    let escCut = HarnessTextSanitizer.sanitizePermissionContent([
+      .text(String(repeating: "a", count: padBytes) + "\u{001B}tail")
+    ])
     XCTAssertTrue(escCut.truncated)
+    XCTAssertEqual(escCut.items, [.text(String(repeating: "a", count: padBytes))])
 
-    let scanExact = HarnessTextSanitizer.sanitizeMultilinePreview(
-      "abcd", maxBytes: 64, maxScanned: 4)
-    XCTAssertFalse(scanExact.truncated)
-    XCTAssertEqual(scanExact.text, "abcd")
-    let scanOver = HarnessTextSanitizer.sanitizeMultilinePreview(
-      "abcde", maxBytes: 64, maxScanned: 4)
-    XCTAssertTrue(scanOver.truncated)
-    XCTAssertEqual(scanOver.text, "abcd")
+    let exactCap = HarnessTextSanitizer.sanitizePermissionContent([
+      .text(String(repeating: "b", count: HarnessTextSanitizer.maxPermissionContentBytes))
+    ])
+    XCTAssertFalse(exactCap.truncated)
+    XCTAssertEqual(
+      exactCap.items,
+      [.text(String(repeating: "b", count: HarnessTextSanitizer.maxPermissionContentBytes))])
 
     // 3. 承認タイトル解決（可視化・冪等）と確定履歴タイトル解決（除去）の分離。
     let call = HarnessACPToolCallInfo(
