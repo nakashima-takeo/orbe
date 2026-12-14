@@ -9,6 +9,8 @@ enum EditorGlyphs {
     let stroke: CGFloat
     /// 塗りの印（線ではなく塗りつぶす）。`stroke` は使わない。
     var fills = false
+    /// 線端と角を丸める（`round` cap / join）。
+    var rounded = false
     /// `k` を受け、(path, opacity) の列を返す。
     let parts: (CGFloat) -> [(path: Path, opacity: Double)]
   }
@@ -339,6 +341,10 @@ struct EditorGlyphView: View {
       ForEach(Array(glyph.parts(k).enumerated()), id: \.offset) { _, part in
         if glyph.fills {
           part.path.fill(color.opacity(part.opacity))
+        } else if glyph.rounded {
+          part.path.stroke(
+            color.opacity(part.opacity),
+            style: StrokeStyle(lineWidth: glyph.stroke * k, lineCap: .round, lineJoin: .round))
         } else {
           part.path.stroke(color.opacity(part.opacity), lineWidth: glyph.stroke * k)
         }
@@ -364,6 +370,10 @@ extension EditorGlyphs {
         } else {
           ink.setStroke()
           path.lineWidth = glyph.stroke * k
+          if glyph.rounded {
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+          }
           path.stroke()
         }
       }
