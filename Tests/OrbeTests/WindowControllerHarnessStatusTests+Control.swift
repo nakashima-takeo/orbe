@@ -96,7 +96,7 @@ extension WindowControllerHarnessStatusTests {
 
   /// 複数問い合わせの `waiting → waiting` 繰り上がり時に、`requestFocusInquiry(preferredSessionId:)` の
   /// 非先頭一致・解消済み先頭フォールバック・閉鎖済みタブ拒否を検証する。
-  func testWaitingRolloverClearsResolvedPendingInquiryAndFocusFallsBackToHead() throws {
+  func testWaitingRolloverFocusMatchesNonHeadFallsBackToHeadAndRejectsClosed() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
         name: "main", rootPath: repo.root, activeTab: 0,

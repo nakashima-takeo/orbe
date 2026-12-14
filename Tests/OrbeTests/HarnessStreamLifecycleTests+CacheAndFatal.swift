@@ -224,6 +224,92 @@ extension HarnessStreamLifecycleTests {
     XCTAssertTrue(model.currentSessionMarkdownReuse.isEmpty)
   }
 
+  /// `.live(hub)` 状態の閉鎖済みタブでは `liveHub` が即座に `nil` となり、
+  /// `reloadAll()` で非ライブ化と表示列クリアが行われる（`!body.isClosed` ガード）。
+  func testClosedLiveTabClearsLiveHubAndReloadAllClearsStream() throws {
+    let convId = UUID()
+    let cwd = TestScratch.caseDir.path
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let hub = try Support.awaitMain {
+      try await registry.openNew(
+        Support.makeOptions(conversationId: convId.uuidString, cwd: cwd))
+    }
+
+    let body = HarnessTabBody(
+      conversationId: convId, cwd: cwd, hostView: HarnessTabHostView(), binding: .fresh())
+    defer { body.detachForClose() }
+    let model = HarnessStreamModel(body: body)
+    body.onChange = { [weak model] change in
+      MainActor.assumeIsolated { model?.handleBodyChange(change) }
+    }
+    body.attachHub(hub)
+    hub.submitHuman("!say before-close")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+
+    XCTAssertNotNil(model.liveHub, "前提: .live(hub) 状態で liveHub が非 nil")
+    XCTAssertTrue(model.isLive)
+    XCTAssertFalse(model.displayedCommittedItems.isEmpty)
+
+    body.detachForClose()
+    XCTAssertNil(model.liveHub, "binding が .live のままでも閉鎖済みタブの liveHub は nil")
+
+    model.reloadAll()
+    XCTAssertFalse(model.isLive, "閉鎖済みタブの reloadAll() で非ライブ化する")
+    XCTAssertTrue(model.displayedCommittedItems.isEmpty, "閉鎖済みタブの reloadAll() で表示列をクリアする")
+    XCTAssertNil(model.displayedSessionMeta)
+    XCTAssertTrue(model.breadcrumbs.isEmpty)
+  }
+
+  /// 1 MiB 超の巨大 diff は `committedDiffCache` と `currentSessionDiffReuse` へ格納せず
+  /// O(1) 短絡で `.inputTooLarge` を返し、既存の正当な diff キャッシュを追い出さない。
+  func testOversizedDiffShortCircuitsWithoutPollutingCommittedDiffCache() throws {
+    let smallKey = HarnessDiffCacheKey(oldText: "a\n", newText: "b\n")
+    let hugeText = String(repeating: "x", count: HarnessDiffBuilder.maxInputBytes + 1)
+    let smallTool = HarnessEntry.tool(
+      HarnessToolEntry(
+        id: "t-small", title: "small.swift", kind: "edit", status: .completed,
+        content: [.diff(path: "small.swift", oldText: "a\n", newText: "b\n")], output: ""))
+    let hugeTool = HarnessEntry.tool(
+      HarnessToolEntry(
+        id: "t-huge", title: "huge.txt", kind: "edit", status: .completed,
+        content: [.diff(path: "huge.txt", oldText: nil, newText: hugeText)], output: ""))
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      entriesBySession: ["s1": [smallTool]]
+    )
+
+    // 128 枠のキャッシュを先頭カナリア＋ダミーで満たし、1 MiB 超 diff 再投影で追い出されないことを確認。
+    let canaryKey = HarnessDiffCacheKey(oldText: "canary-old", newText: "canary-new")
+    _ = model.committedDiffCache.value(for: canaryKey) { .empty }
+    for idx in 0..<126 {
+      let dummy = HarnessDiffCacheKey(oldText: "d-\(idx)", newText: "n-\(idx)")
+      _ = model.committedDiffCache.value(for: dummy) { .empty }
+    }
+
+    model.previewSource = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: [],
+      entriesBySession: ["s1": [smallTool, hugeTool]], pendingBySession: [:],
+      activeGroupsByParent: [:], inquiries: [], waitsBySession: [:]
+    )
+    model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
+
+    guard case .log(let hugeLog)? = model.displayedCommittedItems.last?.kind else {
+      return XCTFail("巨大 diff のログ項目が返っていない")
+    }
+    XCTAssertEqual(hugeLog.bodyBlocks, [.diff(path: "huge.txt", result: .inputTooLarge)])
+    XCTAssertEqual(
+      Array(model.currentSessionDiffReuse.keys), [smallKey],
+      "1 MiB 超 diff を currentSessionDiffReuse へ格納しない")
+
+    var canaryEvicted = false
+    _ = model.committedDiffCache.value(for: canaryKey) {
+      canaryEvicted = true
+      return .empty
+    }
+    XCTAssertFalse(canaryEvicted, "1 MiB 超 diff が committedDiffCache へ格納されず既存キーを追い出さない")
+  }
+
   // MARK: - Helpers
 
   private func waitForFailedBinding(_ body: HarnessTabBody) {

@@ -117,36 +117,172 @@ extension HarnessStreamNavigationAndKeyTests {
       timeout: Support.timeout, "ビューの onChange でワンショット scrollRequest が消費される")
   }
 
-  /// 非ユーザー操作によるレイアウト成長（`isUserScrolling == false` の `onScrollGeometryChange`）で
-  /// 下端ピンが誤解除されないことを実 `HarnessSessionStreamView` マウントで守る。
-  func testNonUserScrollGeometryGrowthDoesNotUnpinBottom() {
-    let entries: [HarnessEntry] = (0..<24).map { idx in
-      .message(text: "行 \(idx): 長めのメッセージでビュー高さを十分に超えるコンテンツを生成する")
-    }
+  /// 実 `NSHostingView` で「下端ピン成立 → 非ユーザー成長でピン維持 → 直後の手動スクロールでピン解除」
+  /// の一貫経路を守り、非ユーザー geometry 変化後の同値キャッシュ脱同期を防ぐ。
+  func testBottomPinNonUserGrowthPreservesPinThenManualScrollUnpins() throws {
+    let sessions = [
+      HarnessStreamSessionSummary(
+        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        model: "claude-opus-4-6", state: .working, isConnected: true)
+    ]
+    let initialEntries = makeScrollBoundaryEntries(messageCount: 16)
     let model = HarnessStreamModel.preview(
-      screenMode: .stream(banner: nil),
-      entriesBySession: ["s1": entries]
-    )
-    XCTAssertTrue(model.scrollTracker(for: "s1").isPinnedToBottom)
-    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest)
+      screenMode: .stream(banner: nil), sessions: sessions,
+      entriesBySession: ["s1": initialEntries])
+    let tracker = model.scrollTracker(for: "s1")
 
-    let window = OrbeWindowFake(
+    let (window, scrollView) = try mountStreamScrollWindow(model: model)
+    defer { window.contentView = nil }
+
+    // 1. 下端ピンを成立させる（scrollRequest で下端到達 → isAtBottom == true）。
+    let tailId = try XCTUnwrap(model.displayedCommittedItems.last?.id)
+    model.requestScroll(to: tailId, anchor: .bottom, animated: false, in: "s1")
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return model.sessionStates["s1"]?.scrollRequest == nil && self.isAtBottom(scrollView)
+      },
+      timeout: Support.timeout, "初期下端ピンが成立する")
+    XCTAssertTrue(tracker.isPinnedToBottom)
+
+    // 2. 非ユーザー成長で contentSize が伸長し非下端へ移っても下端ピンを維持する。
+    let heightBefore = scrollView.documentView?.bounds.height ?? 0
+    let grownEntries =
+      initialEntries
+      + (0..<18).map { HarnessEntry.message(text: "追記メッセージ \($0): 非ユーザー成長を発生させる長文") }
+    model.previewSource = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: sessions,
+      entriesBySession: ["s1": grownEntries], pendingBySession: [:],
+      activeGroupsByParent: [:], inquiries: [], waitsBySession: [:])
+    model.rebuildCommittedForDisplayedSession()
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return (scrollView.documentView?.bounds.height ?? 0) > heightBefore + 100
+          && !self.isAtBottom(scrollView)
+      },
+      timeout: Support.timeout, "非ユーザー成長により非下端へ移る")
+    flush(window)
+    XCTAssertTrue(tracker.isPinnedToBottom, "非ユーザー成長だけでは下端ピンを解除しない")
+
+    // 3. 非ユーザー成長直後の手動スクロール開始（.interacting 突入時点）で下端ピンが即座に解除される。
+    //    onScrollGeometryChange のキャッシュが非ユーザー成長時に false へ寄っていても
+    //    onScrollPhaseChange 側の isUser && !isAtBottom で確実に unpin されることを守る。
+    tracker.lastJumpedTurnIndex = 0
+    sendTrackpadScroll(to: scrollView, dy: 40, phase: .began)
+    pumpMain(
+      until: { tracker.lastJumpedTurnIndex == nil }, timeout: Support.timeout,
+      "手動スクロール開始（.interacting）で onUserScrollStart が呼ばれる")
+    XCTAssertFalse(
+      tracker.isPinnedToBottom,
+      "非ユーザー成長直後の手動スクロール開始時点で下端ピンが即座に解除される")
+    sendTrackpadScroll(to: scrollView, dy: 40, phase: .changed)
+    sendTrackpadScroll(to: scrollView, dy: 0, phase: .ended)
+    flush(window)
+  }
+
+  /// 手動スクロール中（`.interacting`・下端付近）に `jumpTurn(.previous)` のアニメーションスクロールが
+  /// 割り込む `interacting -> animating` 遷移で、`isPinnedToBottom` が `true` へ誤復帰しないことを守る。
+  func testInteractingToAnimatingTurnJumpDoesNotRestoreBottomPin() throws {
+    let sessions = [
+      HarnessStreamSessionSummary(
+        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        model: "claude-opus-4-6", state: .working, isConnected: true)
+    ]
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: sessions,
+      entriesBySession: ["s1": makeScrollBoundaryEntries(messageCount: 12)])
+    let tracker = model.scrollTracker(for: "s1")
+
+    let (window, scrollView) = try mountStreamScrollWindow(model: model)
+    defer { window.contentView = nil }
+
+    let tailId = try XCTUnwrap(model.displayedCommittedItems.last?.id)
+    model.requestScroll(to: tailId, anchor: .bottom, animated: false, in: "s1")
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return model.sessionStates["s1"]?.scrollRequest == nil && self.isAtBottom(scrollView)
+      },
+      timeout: Support.timeout, "下端へピンする")
+
+    // 下端にいるまま手動スクロール開始（.interacting 突入を onUserScrollStart のクリアで確認）。
+    tracker.lastJumpedTurnIndex = 0
+    sendTrackpadScroll(to: scrollView, dy: 1, phase: .began)
+    pumpMain(
+      until: { tracker.lastJumpedTurnIndex == nil }, timeout: Support.timeout,
+      ".interacting 突入で onUserScrollStart が呼ばれる")
+    XCTAssertTrue(isAtBottom(scrollView), "前提: ターンジャンプ発行時点ではまだ下端にいる")
+
+    model.jumpTurn(.previous)
+    XCTAssertFalse(tracker.isPinnedToBottom)
+    XCTAssertNotNil(model.sessionStates["s1"]?.scrollRequest, "jumpTurn が scrollRequest を発行する")
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return model.sessionStates["s1"]?.scrollRequest == nil
+      },
+      timeout: Support.timeout, "interacting 中の animated ターンジャンプ要求が消費される")
+    flush(window)
+    nextTurn()
+    XCTAssertFalse(
+      tracker.isPinnedToBottom,
+      "interacting -> animating 遷移で下端ピンが true へ誤復帰しない")
+    sendTrackpadScroll(to: scrollView, dy: 0, phase: .ended)
+    flush(window)
+  }
+
+  private func mountStreamScrollWindow(
+    model: HarnessStreamModel
+  ) throws -> (OffscreenOrbeWindowFake, NSScrollView) {
+    let window = OffscreenOrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 420, height: 140),
       styleMask: [.borderless], backing: .buffered, defer: false)
     let hosting = NSHostingView(
-      rootView: HarnessSessionStreamView(data: model.makeSessionStreamData())
+      rootView: ObservedSessionStreamHost(model: model)
         .frame(width: 420, height: 140)
         .environment(\.localization, LocalizationStore(language: .ja))
-        .environment(\.chromeFontResolver, ChromeFontResolver())
-    )
+        .environment(\.chromeFontResolver, ChromeFontResolver()))
     window.contentView = hosting
-    defer { window.contentView = nil }
-    window.contentView?.layoutSubtreeIfNeeded()
+    placeOffscreen(window)
     flush(window)
-    nextTurn()
-    XCTAssertTrue(
-      model.scrollTracker(for: "s1").isPinnedToBottom,
-      "手動スクロール以外の geometry 変化では下端ピンを解除しない")
+    return (window, try XCTUnwrap(findScrollView(in: hosting)))
+  }
+
+  private func makeScrollBoundaryEntries(messageCount: Int) -> [HarnessEntry] {
+    [.delivered(items: [HarnessDeliveredItem(kind: .human, summary: "t0", shown: "ターン0")])]
+      + (0..<messageCount).map {
+        HarnessEntry.message(text: "メッセージ \($0): 高さを稼ぐための本文テキスト")
+      }
+  }
+
+  private func findScrollView(in view: NSView) -> NSScrollView? {
+    if let sv = view as? NSScrollView { return sv }
+    for sub in view.subviews {
+      if let found = findScrollView(in: sub) { return found }
+    }
+    return nil
+  }
+
+  private func isAtBottom(_ scrollView: NSScrollView) -> Bool {
+    guard let doc = scrollView.documentView else { return false }
+    return (doc.bounds.height - scrollView.documentVisibleRect.maxY)
+      <= Theme.Layout.harnessScrollBottomPinThreshold
+  }
+
+  private func sendTrackpadScroll(to scrollView: NSScrollView, dy: Int32, phase: NSEvent.Phase) {
+    guard
+      let cgEvent = CGEvent(
+        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0,
+        wheel3: 0)
+    else { return }
+    cgEvent.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+    cgEvent.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+    cgEvent.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: Double(dy))
+    cgEvent.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Double(dy))
+    if let nsEvent = NSEvent(cgEvent: cgEvent) {
+      scrollView.scrollWheel(with: nsEvent)
+    }
   }
 
   /// `localControlKey(for:)` の全分類＋余分修飾拒否、および `dockKey(for:)` の全分類＋修飾・範囲外拒否を守る。
@@ -191,5 +327,13 @@ extension HarnessStreamNavigationAndKeyTests {
     ] {
       XCTAssertNil(HarnessStreamKeyAction.dockKey(for: rejected), "対象外・修飾付きキーは dockKey nil")
     }
+  }
+}
+
+private struct ObservedSessionStreamHost: View {
+  let model: HarnessStreamModel
+
+  var body: some View {
+    HarnessSessionStreamView(data: model.makeSessionStreamData())
   }
 }

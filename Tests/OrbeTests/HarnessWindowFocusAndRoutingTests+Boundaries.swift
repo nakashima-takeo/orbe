@@ -39,7 +39,7 @@ extension HarnessWindowFocusAndRoutingTests {
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
     let inquiryId = try XCTUnwrap(stream.inquiries.first?.id)
 
-    // 1. responder == .dock への実 NSEvent 配送: 数字 '3'（「その他」）反映、未対応 'a' 消費。
+    // 1. responder == .dock への実 NSEvent 配送: 数字 '2' 反映、未対応 'a' 消費。
     stream.inquiryDock.selectSingleOption(at: 2, focusOtherIfSelected: false)
     let views = try awaitFourRegionViews(stream: stream, window: window)
     stream.inquiryDock.selectSingleOption(at: 0, focusOtherIfSelected: false)
@@ -134,11 +134,41 @@ extension HarnessWindowFocusAndRoutingTests {
       "複数問い合わせ交代で dockOther が消えても NSWindow へ落ちず dockFocusView へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
-    // 2. 非ライブ遷移（.live → .failed）でドック・入力欄焦点から hostView へ同期退避し ownsKeyRouting を保つ。
+    // 2. 非ライブ遷移（.live → .failed）でドック焦点から hostView へ同期退避し ownsKeyRouting を保つ。
     body.binding = .failed("process crashed")
     flush(window)
     XCTAssertTrue(
       window.firstResponder === body.hostView, "非ライブ遷移時に hostView へ同期退避する")
+    XCTAssertTrue(body.hostView.ownsKeyRouting)
+  }
+
+  /// 問い合わせなし・入力欄（`.composer`）焦点中からの `.live → .failed` 遷移で
+  /// `hostView` へ同期退避し `ownsKeyRouting` を保つ。
+  func testComposerFocusEvacuatesToHostOnNonLiveTransitionWithoutInquiries() throws {
+    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let (wc, window, _, body, stream, _) = (
+      env.wc, env.window, env.tab, env.body, env.stream, env.hub
+    )
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream.focusCoordinator.composerTextView?.window != nil
+      },
+      timeout: Support.timeout)
+    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
+    XCTAssertTrue(stream.inquiries.isEmpty, "前提: 問い合わせなし")
+    window.makeFirstResponder(composer)
+    XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
+    XCTAssertTrue(body.hostView.ownsKeyRouting)
+
+    body.binding = .failed("composer-focus-crash")
+    XCTAssertTrue(
+      window.firstResponder === body.hostView,
+      "問い合わせなし・入力欄焦点からの非ライブ遷移で同期的に hostView へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
 
