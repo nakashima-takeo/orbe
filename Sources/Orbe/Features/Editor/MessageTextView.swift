@@ -133,7 +133,7 @@ final class MessageTextView: NSTextView {
   /// 表示の組みの幅の持ち主はテキスト面の枠だけ（高さの問いは別の組みで答える）。
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
-    textContainer?.containerSize = NSSize(
+    textContainer?.size = NSSize(
       width: max(0, newSize.width - metrics.leading - metrics.trailing),
       height: CGFloat.greatestFiniteMagnitude)
   }
@@ -145,7 +145,7 @@ final class MessageTextView: NSTextView {
     guard let layout = measuring.layoutManager else { return metrics.height }
     let size = NSSize(
       width: max(0, width - metrics.leading - metrics.trailing), height: .greatestFiniteMagnitude)
-    if measuring.containerSize != size { measuring.containerSize = size }
+    if measuring.size != size { measuring.size = size }
     layout.ensureLayout(
       forBoundingRect: NSRect(x: 0, y: 0, width: size.width, height: limit), in: measuring)
     let used = max(layout.usedRect(for: measuring).height, textLineHeight)
@@ -310,7 +310,7 @@ extension MessageTextView {
     guard length > 0 else { return true }
     let pos = min(selectedRange().location, length)
     guard let layout = layoutManager, let container = textContainer,
-      container.containerSize.width > 0
+      container.size.width > 0
     else {
       return !text.substring(to: pos).contains("\n")
     }
