@@ -17,7 +17,7 @@ extension HarnessAdapterPersistence {
       let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil
     else { return }
     defer { Darwin.close(rootFD) }
-    guard let realRoot = HarnessAdapterPathValidator.canonicalPath(ofFD: rootFD) else { return }
+    guard let realRoot = HarnessPOSIXConfinement.resolvedPath(forFD: rootFD) else { return }
     do {
       try assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)
     } catch {

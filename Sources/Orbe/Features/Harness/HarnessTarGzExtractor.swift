@@ -68,7 +68,7 @@ enum HarnessTarGzExtractor {
     onProgress: (@Sendable (_ processed: Int, _ total: Int?) -> Void)? = nil
   ) throws -> Int {
     let reader = try GzipReader(archiveURL: archiveURL, maxRawBytes: maxRawTarBytes(for: limits))
-    let destFD = Darwin.open(destinationDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let destFD = Darwin.open(destinationDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard destFD >= 0 else {
       throw HarnessAdapterError.ioFailure(
         "展開先ディレクトリを開けません（\(String(cString: strerror(errno)))）")
@@ -232,7 +232,8 @@ enum HarnessTarGzExtractor {
     defer { Darwin.close(parentFD) }
 
     let safeLeaf = HarnessTextSanitizer.sanitizeTitle(leaf)
-    let fileFD = openat(parentFD, leaf, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+    let fileFD = openat(
+      parentFD, leaf, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
     guard fileFD >= 0 else {
       throw HarnessArchiveExtractor.classifyArchiveFSError(
         errno, message: "ファイル \(safeLeaf) の排他作成に失敗しました")

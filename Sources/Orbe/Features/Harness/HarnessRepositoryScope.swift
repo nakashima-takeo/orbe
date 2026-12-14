@@ -285,11 +285,7 @@ struct HarnessRepositoryTarget: Equatable, Hashable, Sendable {
   }
 
   private static func normalizedPath(ofFd fd: Int32) -> String? {
-    var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
-    guard fcntl(fd, F_GETPATH, &buffer) == 0,
-      let nulIndex = buffer.firstIndex(of: 0),
-      let raw = String(validating: buffer[..<nulIndex], as: UTF8.self)
-    else { return nil }
+    guard let raw = HarnessPOSIXConfinement.resolvedPath(forFD: fd) else { return nil }
     let canonical = HarnessRepositoryScope.canonicalizeMacOSPrefix(raw)
     return HarnessRepositoryScope.isCanonicalScopePath(canonical) ? canonical : nil
   }

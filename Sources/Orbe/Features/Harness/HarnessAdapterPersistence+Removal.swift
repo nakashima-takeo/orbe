@@ -106,22 +106,21 @@ extension HarnessAdapterPersistence {
     versionsFD: Int32,
     stagingFD: Int32,
     kind: HarnessAgentKind,
-    currentPointerID: HarnessAdapterPathValidator.DirectoryID? = nil
+    currentPointerID: HarnessPOSIXFileID? = nil
   ) {
     guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD) else {
       return
     }
     var versionsStat = stat()
     let versionsID =
-      fstat(versionsFD, &versionsStat) == 0
-      ? HarnessAdapterPathValidator.DirectoryID(versionsStat) : nil
+      fstat(versionsFD, &versionsStat) == 0 ? HarnessPOSIXFileID(versionsStat) : nil
     for name in names
     where !name.utf8.elementsEqual(currentPointerFileName.utf8)
       && !name.utf8.elementsEqual(versionsDirectoryName.utf8)
     {
       var st = stat()
       guard fstatat(kindFD, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
-      let entryID = HarnessAdapterPathValidator.DirectoryID(st)
+      let entryID = HarnessPOSIXFileID(st)
       if let versionsID, entryID == versionsID { continue }
       if let currentPointerID, entryID == currentPointerID { continue }
       if (st.st_mode & S_IFMT) == S_IFDIR {
@@ -193,10 +192,10 @@ extension HarnessAdapterPersistence {
   }
 
   private static func openDirRecoveringPermission(parentFD: Int32, name: String) throws -> Int32? {
-    var fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    var fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     if fd < 0, errno == EACCES {
       _ = fchmodat(parentFD, name, 0o700, AT_SYMLINK_NOFOLLOW)
-      fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     }
     guard fd >= 0 else {
       let code = errno

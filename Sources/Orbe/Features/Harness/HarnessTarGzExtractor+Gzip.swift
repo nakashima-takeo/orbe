@@ -31,7 +31,7 @@ extension HarnessTarGzExtractor {
     private var rawBytesProduced: UInt64 = 0
 
     init(archiveURL: URL, maxRawBytes: UInt64) throws {
-      let opened = Darwin.open(archiveURL.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+      let opened = Darwin.open(archiveURL.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
       guard opened >= 0 else {
         throw HarnessAdapterError.ioFailure(
           "アーカイブファイルを開けません（\(String(cString: strerror(errno)))）")

@@ -231,7 +231,7 @@ extension HarnessFileConfinementTests {
     _ dir: UnsafeMutablePointer<DIR>, into seen: inout Set<String>
   ) throws -> Bool {
     guard let bytes = try HarnessFileConfinement.nextDirectoryEntryBytes(dir) else { return false }
-    if !HarnessFileConfinement.isDotOrDotDot(bytes),
+    if !HarnessPOSIXConfinement.isDotOrDotDot(bytes),
       let name = String(validating: bytes, as: UTF8.self)
     {
       seen.insert(name)

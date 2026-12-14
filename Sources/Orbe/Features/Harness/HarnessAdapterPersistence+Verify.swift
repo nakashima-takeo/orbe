@@ -25,7 +25,7 @@ extension HarnessAdapterPersistence {
     }
     defer { Darwin.close(rootFD) }
 
-    guard let realRoot = HarnessAdapterPathValidator.canonicalPath(ofFD: rootFD) else {
+    guard let realRoot = HarnessPOSIXConfinement.resolvedPath(forFD: rootFD) else {
       return .corrupt(.ioFailure("adapters ルートの実体パスを解決できません"))
     }
 
@@ -57,7 +57,7 @@ extension HarnessAdapterPersistence {
     _ adapterDir: URL,
     expectedKind: HarnessAgentKind
   ) throws -> VerifiedManagedAdapter {
-    let adapterFD = Darwin.open(adapterDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let adapterFD = Darwin.open(adapterDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard adapterFD >= 0 else {
       let code = errno
       if code == ENOENT || code == ELOOP || code == ENOTDIR {
@@ -78,7 +78,8 @@ extension HarnessAdapterPersistence {
     expectedKind: HarnessAgentKind,
     expectedRealPayload: String?
   ) throws -> VerifiedManagedAdapter {
-    let payloadFD = openat(adapterFD, payloadDirectoryName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let payloadFD = openat(
+      adapterFD, payloadDirectoryName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard payloadFD >= 0 else {
       let code = errno
       if code == ENOENT || code == ELOOP || code == ENOTDIR {
@@ -108,7 +109,7 @@ extension HarnessAdapterPersistence {
         expectedKind, "manifest.json のヘッダ情報が不正です")
     }
 
-    guard let realPayload = HarnessAdapterPathValidator.canonicalPath(ofFD: payloadFD) else {
+    guard let realPayload = HarnessPOSIXConfinement.resolvedPath(forFD: payloadFD) else {
       throw HarnessAdapterError.ioFailure("payload の実体パスを解決できません")
     }
     if let expectedRealPayload, !realPayload.utf8.elementsEqual(expectedRealPayload.utf8) {
@@ -210,7 +211,7 @@ extension HarnessAdapterPersistence {
     kind: HarnessAgentKind,
     generation: String
   ) throws -> VerifiedManagedAdapter {
-    let genFD = openat(versionsFD, generation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let genFD = openat(versionsFD, generation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard genFD >= 0 else {
       let code = errno
       if code == ENOENT {

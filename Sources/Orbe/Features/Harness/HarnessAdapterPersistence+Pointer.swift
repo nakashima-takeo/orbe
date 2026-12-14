@@ -203,7 +203,7 @@ extension HarnessAdapterPersistence {
     stagingFD: Int32,
     kind: HarnessAgentKind,
     generation: String
-  ) throws -> (evictedTrash: String?, pointerID: HarnessAdapterPathValidator.DirectoryID) {
+  ) throws -> (evictedTrash: String?, pointerID: HarnessPOSIXFileID) {
     let data = try encodeCurrentPointer(kind: kind, generation: generation)
     let tmpName = ".current-\(UUID().uuidString).tmp"
     let newID = try writeExclusiveTempFile(data, name: tmpName, in: kindFD)
@@ -239,10 +239,10 @@ extension HarnessAdapterPersistence {
   }
 
   /// `renameat` 後の実名を確認し、case-insensitive APFS で旧表記（Unicode 畳み込み含む）が
-  /// 残った場合は新品一時ファイルの一意 `DirectoryID` で特定して正規名へ 1 回リネームする。
+  /// 残った場合は新品一時ファイルの一意 `HarnessPOSIXFileID` で特定して正規名へ 1 回リネームする。
   static func normalizePlacedCurrentPointerCase(
     in kindFD: Int32,
-    expectedID: HarnessAdapterPathValidator.DirectoryID
+    expectedID: HarnessPOSIXFileID
   ) throws {
     let names = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD)
     if names.contains(where: { $0.utf8.elementsEqual(currentPointerFileName.utf8) }) {
@@ -252,7 +252,7 @@ extension HarnessAdapterPersistence {
     for name in names {
       var st = stat()
       guard fstatat(kindFD, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
-      if HarnessAdapterPathValidator.DirectoryID(st) == expectedID {
+      if HarnessPOSIXFileID(st) == expectedID {
         matches.append(name)
       }
     }
@@ -289,13 +289,13 @@ extension HarnessAdapterPersistence {
     _ data: Data,
     name: String,
     in dirFD: Int32
-  ) throws -> HarnessAdapterPathValidator.DirectoryID {
-    let fd = openat(dirFD, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+  ) throws -> HarnessPOSIXFileID {
+    let fd = openat(dirFD, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
     guard fd >= 0 else {
       throw HarnessAdapterError.ioFailure(
         "current.json の一時ファイルを作成できません（\(String(cString: strerror(errno)))）")
     }
-    let fileID: HarnessAdapterPathValidator.DirectoryID
+    let fileID: HarnessPOSIXFileID
     do {
       try HarnessArchiveExtractor.writeAll(data, to: fd)
       var st = stat()
@@ -303,7 +303,7 @@ extension HarnessAdapterPersistence {
         throw HarnessAdapterError.ioFailure(
           "current.json の一時ファイルの属性取得に失敗しました（\(String(cString: strerror(errno)))）")
       }
-      fileID = HarnessAdapterPathValidator.DirectoryID(st)
+      fileID = HarnessPOSIXFileID(st)
     } catch {
       Darwin.close(fd)
       _ = unlinkat(dirFD, name, 0)

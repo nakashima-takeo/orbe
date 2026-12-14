@@ -21,13 +21,13 @@ enum HarnessAdapterNPXValidator {
     guard HarnessAdapterPackageSpec.isValidPackageName(packageName) else {
       throw HarnessAdapterError.invalidPackageSpec(HarnessTextSanitizer.sanitizeTitle(packageName))
     }
-    let payloadFD = Darwin.open(payloadDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let payloadFD = Darwin.open(payloadDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard payloadFD >= 0 else {
       throw mapOpenError(errno, notFoundMessage: "payload ディレクトリを開けません")
     }
     defer { Darwin.close(payloadFD) }
 
-    guard let realPayload = HarnessAdapterPathValidator.canonicalPath(ofFD: payloadFD) else {
+    guard let realPayload = HarnessPOSIXConfinement.resolvedPath(forFD: payloadFD) else {
       throw HarnessAdapterError.ioFailure("payload の実体パスを解決できません")
     }
 
@@ -95,7 +95,7 @@ enum HarnessAdapterNPXValidator {
       throw HarnessAdapterError.invalidInstalledPackage("package.json がパッケージ配下外を指しています")
     }
 
-    let fd = Darwin.open(resolved.realPath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    let fd = Darwin.open(resolved.realPath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else {
       throw mapOpenError(errno, notFoundMessage: "package.json を開けません")
     }
@@ -151,7 +151,7 @@ enum HarnessAdapterNPXValidator {
   ) throws -> HarnessNPXRuntime {
     let ext = URL(fileURLWithPath: realTargetPath).pathExtension.lowercased()
     let isNodeExtension = nodeExtensions.contains(ext)
-    let fd = Darwin.open(realTargetPath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    let fd = Darwin.open(realTargetPath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else {
       let code = errno
       if code == EACCES, !isNodeExtension, (mode & 0o100) != 0 {

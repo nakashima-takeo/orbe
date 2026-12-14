@@ -3,15 +3,15 @@ import Foundation
 
 extension HarnessAdapterPathValidator {
   private struct ScannedSymlink {
-    let parentID: DirectoryID
+    let parentID: HarnessPOSIXFileID
     let components: [String]
   }
 
   private struct TreeScanResult {
-    var directoryEdges: [DirectoryID: Set<DirectoryID>]
+    var directoryEdges: [HarnessPOSIXFileID: Set<HarnessPOSIXFileID>]
     var symlinks: [ScannedSymlink] = []
 
-    init(rootID: DirectoryID) {
+    init(rootID: HarnessPOSIXFileID) {
       self.directoryEdges = [rootID: []]
     }
   }
@@ -25,7 +25,7 @@ extension HarnessAdapterPathValidator {
     maxTargetBytes: Int = defaultMaxSymlinkTargetBytes,
     maxTotalResolutionSteps: Int = defaultMaxTotalResolutionSteps
   ) throws {
-    let rootFD = Darwin.open(rootDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let rootFD = Darwin.open(rootDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard rootFD >= 0 else {
       throw classifyRootOpenError(errno)
     }
@@ -36,11 +36,11 @@ extension HarnessAdapterPathValidator {
       throw PathResolutionError.ioFailure(
         "展開先ルートの属性取得に失敗しました（\(String(cString: strerror(errno)))）")
     }
-    guard let realRoot = canonicalPath(ofFD: rootFD) else {
+    guard let realRoot = HarnessPOSIXConfinement.resolvedPath(forFD: rootFD) else {
       throw PathResolutionError.ioFailure("展開先ルートの実体パスを解決できません")
     }
 
-    let rootID = DirectoryID(rootStat)
+    let rootID = HarnessPOSIXFileID(rootStat)
     var scan = TreeScanResult(rootID: rootID)
     try scanDirectoryTree(rootFD: rootFD, rootID: rootID, result: &scan)
 
@@ -101,7 +101,7 @@ extension HarnessAdapterPathValidator {
     let resolved = try resolveComponentByComponent(
       components,
       rootFD: rootFD,
-      rootID: DirectoryID(rootStat),
+      rootID: HarnessPOSIXFileID(rootStat),
       limits: limits,
       remainingSteps: &remainingSteps,
       checkCancellation: false
@@ -126,53 +126,36 @@ extension HarnessAdapterPathValidator {
   }
 
   static func listDirectoryNames(dirFD: Int32) throws -> [String] {
-    let dupFD = dup(dirFD)
-    guard dupFD >= 0 else {
-      throw HarnessAdapterError.ioFailure(
-        "ディレクトリ記述子の複製に失敗しました（\(String(cString: strerror(errno)))）")
+    do {
+      return try HarnessPOSIXConfinement.listDirectoryNames(dirFD: dirFD)
+    } catch let error as HarnessPOSIXConfinement.DirectoryListError {
+      throw mapDirectoryListError(error)
     }
-    guard let dir = fdopendir(dupFD) else {
-      let code = errno
-      Darwin.close(dupFD)
-      throw HarnessAdapterError.ioFailure(
-        "ディレクトリの列挙開始に失敗しました（\(String(cString: strerror(code)))）")
-    }
-    defer { closedir(dir) }
-    rewinddir(dir)
+  }
 
-    guard let nameOffset = MemoryLayout<dirent>.offset(of: \.d_name) else {
-      throw HarnessAdapterError.ioFailure("ディレクトリエントリのレイアウト取得に失敗しました")
+  private static func mapDirectoryListError(
+    _ error: HarnessPOSIXConfinement.DirectoryListError
+  ) -> HarnessAdapterError {
+    switch error {
+    case .openFailed(let code):
+      return .ioFailure("ディレクトリ記述子の複製に失敗しました（\(String(cString: strerror(code)))）")
+    case .fdOpenDirFailed(let code):
+      return .ioFailure("ディレクトリの列挙開始に失敗しました（\(String(cString: strerror(code)))）")
+    case .readFailed(let code):
+      return .ioFailure("ディレクトリの列挙に失敗しました（\(String(cString: strerror(code)))）")
+    case .invalidLayout:
+      return .ioFailure("ディレクトリエントリのレイアウト取得に失敗しました")
+    case .invalidUTF8Entry:
+      return .ioFailure("ディレクトリエントリ名が不正な UTF-8 です")
     }
-
-    var names: [String] = []
-    while true {
-      errno = 0
-      guard let entry = readdir(dir) else {
-        if errno != 0 {
-          throw HarnessAdapterError.ioFailure(
-            "ディレクトリの列挙に失敗しました（\(String(cString: strerror(errno)))）")
-        }
-        break
-      }
-      let bounded = max(
-        0, min(Int(entry.pointee.d_namlen), Int(entry.pointee.d_reclen) - nameOffset))
-      let raw = UnsafeRawBufferPointer(
-        start: UnsafeRawPointer(entry).advanced(by: nameOffset), count: bounded)
-      let length = raw.firstIndex(of: 0) ?? bounded
-      // swiftlint:disable:next optional_data_string_conversion
-      let name = String(decoding: raw[0..<length], as: UTF8.self)
-      if isDotUTF8(name) || isDotDotUTF8(name) { continue }
-      names.append(name)
-    }
-    return names
   }
 
   private static func scanDirectoryTree(
     rootFD: Int32,
-    rootID: DirectoryID,
+    rootID: HarnessPOSIXFileID,
     result: inout TreeScanResult
   ) throws {
-    var stack: [(components: [String], dirID: DirectoryID)] = [([], rootID)]
+    var stack: [(components: [String], dirID: HarnessPOSIXFileID)] = [([], rootID)]
     while let current = stack.popLast() {
       try Task.checkCancellation()
       let dirFD = try openRelativeDirectory(rootFD: rootFD, components: current.components[...])
@@ -191,7 +174,7 @@ extension HarnessAdapterPathValidator {
         }
         switch st.st_mode & S_IFMT {
         case S_IFDIR:
-          let childID = DirectoryID(st)
+          let childID = HarnessPOSIXFileID(st)
           result.directoryEdges[current.dirID, default: []].insert(childID)
           stack.append((nextComponents, childID))
         case S_IFLNK:
@@ -233,15 +216,17 @@ extension HarnessAdapterPathValidator {
     }
   }
 
-  private static func assertAcyclic(directoryEdges: [DirectoryID: Set<DirectoryID>]) throws {
+  private static func assertAcyclic(
+    directoryEdges: [HarnessPOSIXFileID: Set<HarnessPOSIXFileID>]
+  ) throws {
     enum Color { case gray, black }
     struct Frame {
-      let node: DirectoryID
-      let neighbors: [DirectoryID]
+      let node: HarnessPOSIXFileID
+      let neighbors: [HarnessPOSIXFileID]
       var nextIndex: Int
     }
 
-    var colors: [DirectoryID: Color] = [:]
+    var colors: [HarnessPOSIXFileID: Color] = [:]
     for start in directoryEdges.keys.sorted() where colors[start] == nil {
       colors[start] = .gray
       var stack = [

@@ -21,7 +21,7 @@ extension HarnessAdapterPersistence {
           "adapters ルートを作成できません（\(String(cString: strerror(errno)))）")
       }
     }
-    let fd = Darwin.open(root.url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let fd = Darwin.open(root.url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     if fd < 0 {
       return try handleRootOpenFailure(
         errno, label: "adapters ルート", createIfMissing: createIfMissing)
@@ -38,7 +38,7 @@ extension HarnessAdapterPersistence {
       throw HarnessAdapterError.ioFailure(
         "harness ディレクトリを作成できません（\(String(cString: strerror(errno)))）")
     }
-    let parentFD = Darwin.open(parentURL.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let parentFD = Darwin.open(parentURL.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     if parentFD < 0 {
       return try handleRootOpenFailure(
         errno, label: "harness ディレクトリ", createIfMissing: createIfMissing)
@@ -54,7 +54,7 @@ extension HarnessAdapterPersistence {
       throw HarnessAdapterError.ioFailure(
         "adapters ルートを作成できません（\(String(cString: strerror(errno)))）")
     }
-    let rootFD = openat(parentFD, rootName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let rootFD = openat(parentFD, rootName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     if rootFD < 0 {
       return try handleRootOpenFailure(
         errno, label: "adapters ルート", createIfMissing: createIfMissing)
@@ -121,7 +121,7 @@ extension HarnessAdapterPersistence {
   }
 
   static func openExistingSubdir(parentFD: Int32, name: String) throws -> Int32 {
-    let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard fd >= 0 else {
       if errno == ELOOP || errno == ENOTDIR {
         throw HarnessAdapterError.unsafeManagedPath("\(name) が実ディレクトリではありません")
@@ -171,7 +171,7 @@ extension HarnessAdapterPersistence {
     parentFD: Int32,
     name: String,
     label: String? = nil
-  ) throws -> HarnessAdapterPathValidator.DirectoryID? {
+  ) throws -> HarnessPOSIXFileID? {
     let display = label ?? name
     for _ in 0...maxExactNameRetries {
       var st = stat()
@@ -183,7 +183,7 @@ extension HarnessAdapterPersistence {
       guard (st.st_mode & S_IFMT) == S_IFDIR else {
         throw HarnessAdapterError.unsafeManagedPath("\(display) が実ディレクトリではありません")
       }
-      let openedID = HarnessAdapterPathValidator.DirectoryID(st)
+      let openedID = HarnessPOSIXFileID(st)
       let names = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: parentFD)
       if names.contains(where: { $0.utf8.elementsEqual(name.utf8) }) {
         return openedID
@@ -205,7 +205,7 @@ extension HarnessAdapterPersistence {
 
   static func openOptionalExactFile(parentFD: Int32, name: String) -> OpenedExactFile {
     for _ in 0...maxExactNameRetries {
-      let fd = openat(parentFD, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+      let fd = openat(parentFD, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
       guard fd >= 0 else {
         let code = errno
         if code == ENOENT { return .absent }
@@ -236,7 +236,7 @@ extension HarnessAdapterPersistence {
   }
 
   static func canonicalBasename(ofFD fd: Int32) -> String? {
-    guard let path = HarnessAdapterPathValidator.canonicalPath(ofFD: fd) else { return nil }
+    guard let path = HarnessPOSIXConfinement.resolvedPath(forFD: fd) else { return nil }
     return HarnessAdapterPathValidator.splitSlashUTF8(path).last
   }
 
@@ -247,7 +247,7 @@ extension HarnessAdapterPersistence {
     openErrorPrefix: String
   ) throws -> Int32? {
     for _ in 0...maxExactNameRetries {
-      let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       guard fd >= 0 else {
         let code = errno
         if code == ENOENT { return nil }
@@ -295,7 +295,7 @@ extension HarnessAdapterPersistence {
     guard fstat(fd, &openedStat) == 0 else {
       return .ioFailure(errno)
     }
-    let openedID = HarnessAdapterPathValidator.DirectoryID(openedStat)
+    let openedID = HarnessPOSIXFileID(openedStat)
     switch classifyExactNameMismatch(parentFD: parentFD, name: name, openedID: openedID) {
     case .absent:
       return .absent
@@ -311,13 +311,13 @@ extension HarnessAdapterPersistence {
   private static func classifyExactNameMismatch(
     parentFD: Int32,
     name: String,
-    openedID: HarnessAdapterPathValidator.DirectoryID
+    openedID: HarnessPOSIXFileID
   ) -> ExactNameMismatchAction {
     var currentStat = stat()
     guard fstatat(parentFD, name, &currentStat, AT_SYMLINK_NOFOLLOW) == 0 else {
       return errno == ENOENT ? .absent : .ioFailure(errno)
     }
-    return HarnessAdapterPathValidator.DirectoryID(currentStat) == openedID
+    return HarnessPOSIXFileID(currentStat) == openedID
       ? .confirmedMismatch : .retry
   }
 }

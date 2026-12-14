@@ -108,7 +108,7 @@ extension HarnessCatalogLoader {
 
     do {
       while let nameBytes = try HarnessFileConfinement.nextDirectoryEntryBytes(dir) {
-        if HarnessFileConfinement.isDotOrDotDot(nameBytes) { continue }
+        if HarnessPOSIXConfinement.isDotOrDotDot(nameBytes) { continue }
         rawCount += 1
         if rawCount > HarnessFileConfinement.Limits.maxLayerRawEntries {
           hitLimit = true

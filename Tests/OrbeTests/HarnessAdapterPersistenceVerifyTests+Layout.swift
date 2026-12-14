@@ -138,7 +138,7 @@ extension HarnessAdapterPersistenceVerifyTests {
 
   /// case-insensitive APFS 上で `VERSIONS/`・空 `<KIND>/`・`HARNESS/`・`ADAPTERS/`・`Manifest.json`・
   /// `Current.json`（Unicode 畳み込み名含む）の表記不一致を fail-closed 検出し、
-  /// 事後正規化修復・置換前失敗時の非昇格・`DirectoryID` 保護を守る。
+  /// 事後正規化修復・置換前失敗時の非昇格・`HarnessPOSIXFileID` 保護を守る。
   @MainActor
   func testCaseInsensitiveSkeletonNameChecksRepairAndVersionsFDProtection() throws {
     let probe = TestScratch.caseDir.appendingPathComponent("ci-probe")
@@ -335,10 +335,10 @@ extension HarnessAdapterPersistenceVerifyTests {
 
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: upperVersions.appendingPathComponent("keep.txt").path),
-      "versionsFD と同一 DirectoryID のディレクトリは誤削除されない")
+      "versionsFD と同一 HarnessPOSIXFileID のディレクトリは誤削除されない")
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: upperCurrent.path),
-      "currentPointerID と同一 DirectoryID のファイルは誤削除されない")
+      "currentPointerID と同一 HarnessPOSIXFileID のファイルは誤削除されない")
     XCTAssertFalse(FileManager.default.fileExists(atPath: strayDir.path))
     XCTAssertFalse(FileManager.default.fileExists(atPath: strayFile.path))
   }

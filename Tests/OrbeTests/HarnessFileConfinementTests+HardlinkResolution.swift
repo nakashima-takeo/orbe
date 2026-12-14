@@ -7,7 +7,7 @@ import XCTest
 
 /// 多重ハードリンク時の `SKILL.md` symlink 生バイト完全一致受理、別ディレクトリハードリンクへの
 /// ケース違い fail-closed、APFS 実名属性の高速パスとフォールバック境界（マウントポイント・非 APFS）、
-/// `FileId` 不一致拒否、および走査上限の `.skillTooManyEntries` を守る。
+/// `HarnessPOSIXFileID` 不一致拒否、および走査上限の `.skillTooManyEntries` を守る。
 extension HarnessFileConfinementTests {
   /// 同一ディレクトリ内の 5 本ハードリンク通常ファイルおよび 3 本ハードリンク中間 symlink のすべてを、
   /// `readdir` 順に依らず生バイト完全一致で受理する。
@@ -106,7 +106,7 @@ extension HarnessFileConfinementTests {
       .unreadable)
   }
 
-  /// `resolveActualEntryNameBytes` が `FileId` 不一致を `.unreadable` で拒否し、
+  /// `resolveActualEntryNameBytes` が `HarnessPOSIXFileID` 不一致を `.unreadable` で拒否し、
   /// ハードリンク走査の上限超過を既定の `.skillTooManyEntries` で返すことを守る。
   func testResolveActualEntryNameBytesChecksFileIdAndReportsSkillTooManyEntries() throws {
     let dir = TestScratch.caseDir.appendingPathComponent("resolve-attrs", isDirectory: true)

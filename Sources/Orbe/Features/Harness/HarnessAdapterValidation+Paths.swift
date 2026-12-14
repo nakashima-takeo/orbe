@@ -2,22 +2,6 @@ import Darwin
 import Foundation
 
 extension HarnessAdapterPathValidator {
-  /// `(st_dev, st_ino)` によるカーネル同一性キー（case-insensitive APFS の表記差を吸収する）。
-  struct DirectoryID: Hashable, Comparable, Sendable {
-    let device: dev_t
-    let inode: ino_t
-
-    init(_ st: stat) {
-      self.device = st.st_dev
-      self.inode = st.st_ino
-    }
-
-    static func < (lhs: DirectoryID, rhs: DirectoryID) -> Bool {
-      if lhs.device != rhs.device { return lhs.device < rhs.device }
-      return lhs.inode < rhs.inode
-    }
-  }
-
   /// パス・シンボリックリンク検証の文脈非依存エラー。各呼出境界で 1 回だけ `HarnessAdapterError` へ変換する。
   enum PathResolutionError: Error, Equatable, Sendable {
     case entryNotFound(path: String, viaSymlink: Bool)
@@ -185,18 +169,6 @@ extension HarnessAdapterPathValidator {
     }
   }
 
-  static func canonicalPath(ofFD fd: Int32) -> String? {
-    var buf = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
-    let rc = buf.withUnsafeMutableBytes { raw -> Int32 in
-      guard let base = raw.baseAddress else { return -1 }
-      return fcntl(fd, F_GETPATH, base)
-    }
-    guard rc == 0 else { return nil }
-    let end = buf.firstIndex(of: 0) ?? buf.count
-    guard end > 0 else { return nil }
-    return String(validating: buf[0..<end], as: UTF8.self)
-  }
-
   static func canonicalRealPathWithErrno(_ path: String) -> (path: String?, errno: Int32) {
     errno = 0
     guard let resolved = Darwin.realpath(path, nil) else { return (nil, errno) }
@@ -204,13 +176,13 @@ extension HarnessAdapterPathValidator {
     return (String(cString: resolved), 0)
   }
 
-  /// 1 要素ずつ `openat(..., O_DIRECTORY | O_NOFOLLOW)` をリレーし、同時保持 FD 最大 2 本で開く。
+  /// 1 要素ずつ `openat(..., O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)` をリレーし、同時保持 FD 最大 2 本で開く。
   static func openRelativeDirectory(
     rootFD: Int32,
     components: ArraySlice<String>,
     recoverPermission: Bool = false
   ) throws -> Int32 {
-    var currentFD = dup(rootFD)
+    var currentFD = HarnessPOSIXConfinement.dupCloexec(rootFD)
     guard currentFD >= 0 else {
       throw PathResolutionError.ioFailure(
         "ディレクトリ記述子の複製に失敗しました（\(String(cString: strerror(errno)))）")
@@ -218,10 +190,10 @@ extension HarnessAdapterPathValidator {
     var walked: [String] = []
     for comp in components {
       walked.append(comp)
-      var nextFD = openat(currentFD, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      var nextFD = openat(currentFD, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       if nextFD < 0, recoverPermission, errno == EACCES {
         _ = fchmodat(currentFD, comp, 0o700, AT_SYMLINK_NOFOLLOW)
-        nextFD = openat(currentFD, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        nextFD = openat(currentFD, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       }
       let openErr = errno
       Darwin.close(currentFD)
@@ -275,13 +247,13 @@ extension HarnessAdapterPathValidator {
     realPayload: String,
     packageName: String
   ) throws -> String {
-    let nmFD = openat(payloadFD, "node_modules", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let nmFD = openat(payloadFD, "node_modules", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard nmFD >= 0 else {
       throw classifyDirectoryOpenError(errno, path: "node_modules")
     }
     defer { Darwin.close(nmFD) }
 
-    guard let realNodeModules = canonicalPath(ofFD: nmFD) else {
+    guard let realNodeModules = HarnessPOSIXConfinement.resolvedPath(forFD: nmFD) else {
       throw PathResolutionError.ioFailure("node_modules の実体パスを解決できません")
     }
     guard isStrictlyInside(realPath: realNodeModules, realRoot: realPayload) else {
@@ -292,7 +264,7 @@ extension HarnessAdapterPathValidator {
     let pkgFD = try openRelativeDirectory(rootFD: nmFD, components: pkgSegments[...])
     defer { Darwin.close(pkgFD) }
 
-    guard let realPackageDir = canonicalPath(ofFD: pkgFD) else {
+    guard let realPackageDir = HarnessPOSIXConfinement.resolvedPath(forFD: pkgFD) else {
       throw PathResolutionError.ioFailure("パッケージディレクトリの実体パスを解決できません")
     }
     guard isStrictlyInside(realPath: realPackageDir, realRoot: realNodeModules) else {

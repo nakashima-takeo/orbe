@@ -6,13 +6,13 @@ extension HarnessFileConfinement {
   private static let skillMarkdownNameBytes = Array("SKILL.md".utf8)
 
   private struct ExpectedSkillSymlink {
-    let fileId: FileId
+    let fileId: HarnessPOSIXFileID
     let trace: SymlinkResolutionTrace
   }
 
   private struct DirectoryContext {
     let fd: Int32
-    let id: FileId
+    let id: HarnessPOSIXFileID
     let relativeDir: [String]
     let depth: Int
   }
@@ -58,7 +58,7 @@ extension HarnessFileConfinement {
     defer { close(rootFd) }
     var rootStat = stat()
     guard fstat(rootFd, &rootStat) == 0 else { throw Failure.unreadable }
-    let rootId = FileId(rootStat)
+    let rootId = HarnessPOSIXFileID(rootStat)
 
     var walker = SkillWalker(
       boundaryFd: rootFd, rootId: rootId, remainingBudget: remainingBudget)
@@ -75,20 +75,20 @@ extension HarnessFileConfinement {
 
   private struct SkillWalker {
     let boundaryFd: Int32
-    let rootId: FileId
+    let rootId: HarnessPOSIXFileID
     var remainingBudget: Int
     var entryCount = 0
     var totalReadBytes = 0
     var skillMdBytes: Data?
     var expectedSkillSymlink: ExpectedSkillSymlink?
-    var capturedSkillFileId: FileId?
+    var capturedSkillFileId: HarnessPOSIXFileID?
     var recordedDirectories: Set<[UInt8]> = []
     var recordedSymlinks: [[UInt8]: [UInt8]] = [:]
     var entries: [ManifestEntry] = []
-    var dirVertices: [FileId]
-    var dirEdges: [FileId: [FileId]] = [:]
+    var dirVertices: [HarnessPOSIXFileID]
+    var dirEdges: [HarnessPOSIXFileID: [HarnessPOSIXFileID]] = [:]
 
-    init(boundaryFd: Int32, rootId: FileId, remainingBudget: Int) {
+    init(boundaryFd: Int32, rootId: HarnessPOSIXFileID, remainingBudget: Int) {
       self.boundaryFd = boundaryFd
       self.rootId = rootId
       self.remainingBudget = remainingBudget
@@ -132,7 +132,7 @@ extension HarnessFileConfinement {
       defer { closedir(dir) }
       var items: [(name: String, nameBytes: [UInt8])] = []
       while let nameBytes = try nextDirectoryEntryBytes(dir) {
-        if isDotOrDotDot(nameBytes) { continue }
+        if HarnessPOSIXConfinement.isDotOrDotDot(nameBytes) { continue }
         entryCount += 1
         guard entryCount <= Limits.maxSkillEntries else { throw Failure.skillTooManyEntries }
         let name = try decodeEntryName(nameBytes)
@@ -142,7 +142,7 @@ extension HarnessFileConfinement {
     }
 
     private mutating func walkOwnedDirectory(
-      fd: Int32, dirId: FileId, relativeDir: [String], depth: Int
+      fd: Int32, dirId: HarnessPOSIXFileID, relativeDir: [String], depth: Int
     ) throws {
       guard let dir = fdopendir(fd) else {
         let code = errno
@@ -154,7 +154,7 @@ extension HarnessFileConfinement {
         fd: dirfd(dir), id: dirId, relativeDir: relativeDir, depth: depth)
 
       while let nameBytes = try nextDirectoryEntryBytes(dir) {
-        if isDotOrDotDot(nameBytes) { continue }
+        if HarnessPOSIXConfinement.isDotOrDotDot(nameBytes) { continue }
         entryCount += 1
         guard entryCount <= Limits.maxSkillEntries else { throw Failure.skillTooManyEntries }
         let name = try decodeEntryName(nameBytes)
@@ -235,7 +235,7 @@ extension HarnessFileConfinement {
       let nextDepth = context.depth + 1
       guard nextDepth <= Limits.maxSkillDepth else { throw Failure.skillDepthExceeded }
       let subFd = try openVerifiedDirectory(dirFd: context.fd, name: name, expected: st)
-      let subId = FileId(st)
+      let subId = HarnessPOSIXFileID(st)
       entries.append(.directory(pathBytes: relPathBytes))
       if expectedSkillSymlink != nil {
         recordedDirectories.insert(relPathBytes)
@@ -306,7 +306,7 @@ extension HarnessFileConfinement {
 
       if isSkillMarkdown {
         skillMdBytes = captured
-        capturedSkillFileId = FileId(opened)
+        capturedSkillFileId = HarnessPOSIXFileID(opened)
       }
       entries.append(
         .file(
@@ -319,12 +319,14 @@ extension HarnessFileConfinement {
   }
 
   /// 全実ディレクトリの包含辺＋ディレクトリ symlink 辺に対する反復 3 色 DFS で閉路を検出する。
-  private static func hasDirectoryCycle(vertices: [FileId], edges: [FileId: [FileId]]) -> Bool {
-    var color: [FileId: UInt8] = [:]
+  private static func hasDirectoryCycle(
+    vertices: [HarnessPOSIXFileID], edges: [HarnessPOSIXFileID: [HarnessPOSIXFileID]]
+  ) -> Bool {
+    var color: [HarnessPOSIXFileID: UInt8] = [:]
     color.reserveCapacity(vertices.count)
     for start in vertices where color[start] == nil {
       color[start] = 1
-      var stack: [(node: FileId, nextIndex: Int)] = [(start, 0)]
+      var stack: [(node: HarnessPOSIXFileID, nextIndex: Int)] = [(start, 0)]
       while let top = stack.last {
         let neighbors = edges[top.node] ?? []
         if top.nextIndex < neighbors.count {

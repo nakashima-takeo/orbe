@@ -33,7 +33,7 @@ extension HarnessFileConfinement {
     var openedStat = stat()
     guard fstat(fd, &openedStat) == 0,
       (openedStat.st_mode & S_IFMT) == S_IFDIR,
-      FileId(openedStat) == FileId(lst)
+      HarnessPOSIXFileID(openedStat) == HarnessPOSIXFileID(lst)
     else {
       close(fd)
       return .failed(.unreadable)
@@ -216,7 +216,7 @@ extension HarnessFileConfinement {
     var opened = stat()
     guard fstat(fd, &opened) == 0,
       (opened.st_mode & S_IFMT) == S_IFREG,
-      FileId(opened) == FileId(expected)
+      HarnessPOSIXFileID(opened) == HarnessPOSIXFileID(expected)
     else {
       close(fd)
       throw Failure.unreadable
@@ -232,7 +232,7 @@ extension HarnessFileConfinement {
     var opened = stat()
     guard fstat(fd, &opened) == 0,
       (opened.st_mode & S_IFMT) == S_IFDIR,
-      FileId(opened) == FileId(expected)
+      HarnessPOSIXFileID(opened) == HarnessPOSIXFileID(expected)
     else {
       close(fd)
       throw Failure.unreadable

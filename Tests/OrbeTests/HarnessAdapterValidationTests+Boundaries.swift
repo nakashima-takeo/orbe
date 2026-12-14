@@ -155,7 +155,7 @@ extension HarnessAdapterValidationTests {
     let rootFD = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     XCTAssertGreaterThanOrEqual(rootFD, 0)
     defer { Darwin.close(rootFD) }
-    let realRoot = try XCTUnwrap(HarnessAdapterPathValidator.canonicalPath(ofFD: rootFD))
+    let realRoot = try XCTUnwrap(HarnessPOSIXConfinement.resolvedPath(forFD: rootFD))
     let resolved = try HarnessAdapterPathValidator.resolveContainedRegularFile(
       components: ["d1", "d2", "via_parent"], rootFD: rootFD, realRoot: realRoot)
     XCTAssertTrue(resolved.realPath.hasSuffix("/r/sub/target.txt"), resolved.realPath)
@@ -208,7 +208,7 @@ extension HarnessAdapterValidationTests {
     let rootFD = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     XCTAssertGreaterThanOrEqual(rootFD, 0)
     defer { Darwin.close(rootFD) }
-    let realRoot = try XCTUnwrap(HarnessAdapterPathValidator.canonicalPath(ofFD: rootFD))
+    let realRoot = try XCTUnwrap(HarnessPOSIXConfinement.resolvedPath(forFD: rootFD))
 
     let gate = AsyncGate()
     let validateResult = LockedBox<Result<Void, Error>?>(nil)
@@ -333,7 +333,7 @@ extension HarnessAdapterValidationTests {
     let rootFD = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     XCTAssertGreaterThanOrEqual(rootFD, 0)
     defer { Darwin.close(rootFD) }
-    let realRoot = try XCTUnwrap(HarnessAdapterPathValidator.canonicalPath(ofFD: rootFD))
+    let realRoot = try XCTUnwrap(HarnessPOSIXConfinement.resolvedPath(forFD: rootFD))
     let resolved = try HarnessAdapterPathValidator.resolveContainedRegularFile(
       components: [bomDir, "link"], rootFD: rootFD, realRoot: realRoot)
     XCTAssertTrue(resolved.realPath.hasSuffix("/\(bomDir)/\(bomFile)"), resolved.realPath)

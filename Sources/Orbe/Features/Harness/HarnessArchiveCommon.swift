@@ -198,7 +198,7 @@ enum HarnessArchiveExtractor {
     rootFD: Int32,
     components: ArraySlice<String>
   ) throws -> Int32 {
-    var currentFD = dup(rootFD)
+    var currentFD = HarnessPOSIXConfinement.dupCloexec(rootFD)
     guard currentFD >= 0 else {
       throw HarnessAdapterError.ioFailure(
         "ディレクトリ記述子の複製に失敗しました（\(String(cString: strerror(errno)))）")
@@ -210,7 +210,7 @@ enum HarnessArchiveExtractor {
         Darwin.close(currentFD)
         throw classifyArchiveFSError(code, message: "ディレクトリ \(safeComp) を作成できません")
       }
-      let nextFD = openat(currentFD, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      let nextFD = openat(currentFD, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       let openErr = errno
       Darwin.close(currentFD)
       guard nextFD >= 0 else {

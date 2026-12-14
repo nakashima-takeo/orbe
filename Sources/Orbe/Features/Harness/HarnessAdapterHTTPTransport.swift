@@ -111,7 +111,8 @@ final class URLSessionHarnessAdapterHTTPTransport: HarnessAdapterHTTPTransport {
     onProgress: @escaping @Sendable (HarnessAdapterTransferProgress) -> Void
   ) async throws -> Int64 {
     let validated = try HarnessAdapterURLPolicy.validateHTTPS(url)
-    let fd = Darwin.open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+    let fd = Darwin.open(
+      destination.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
     guard fd >= 0 else {
       throw HarnessAdapterError.ioFailure(
         "ダウンロード先ファイルを作成できません（\(String(cString: strerror(errno)))）")

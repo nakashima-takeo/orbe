@@ -126,7 +126,7 @@ enum HarnessAdapterPersistence {
       try placeExclusiveGeneration(jobFD: jobFD, versionsFD: versionsFD, generation: newGeneration)
     }
 
-    let placed: (evictedTrash: String?, pointerID: HarnessAdapterPathValidator.DirectoryID)
+    let placed: (evictedTrash: String?, pointerID: HarnessPOSIXFileID)
     do {
       placed = try replaceCurrentPointerAtomic(
         in: kindFD, stagingFD: stagingFD, kind: kind, generation: newGeneration)
@@ -219,7 +219,7 @@ private extension HarnessAdapterPersistence {
     let hadCurrent: Bool
     let evictedCurrentTrash: String?
     let unexpected: [String]
-    let versionsID: HarnessAdapterPathValidator.DirectoryID?
+    let versionsID: HarnessPOSIXFileID?
   }
 
   struct PartitionedKindEntries {
@@ -231,7 +231,7 @@ private extension HarnessAdapterPersistence {
   static func partitionKindEntries(
     _ names: [String],
     in kindFD: Int32,
-    versionsID: HarnessAdapterPathValidator.DirectoryID?
+    versionsID: HarnessPOSIXFileID?
   ) throws -> PartitionedKindEntries {
     var unexpected: [String] = []
     var tempFiles: [String] = []
@@ -267,11 +267,11 @@ private extension HarnessAdapterPersistence {
   static func isSameDirectoryEntry(
     _ name: String,
     in dirFD: Int32,
-    expectedID: HarnessAdapterPathValidator.DirectoryID
+    expectedID: HarnessPOSIXFileID
   ) -> Bool {
     var st = stat()
     guard fstatat(dirFD, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
-    return HarnessAdapterPathValidator.DirectoryID(st) == expectedID
+    return HarnessPOSIXFileID(st) == expectedID
   }
 
   static func removeCurrentPointer(
@@ -347,9 +347,7 @@ private extension HarnessAdapterPersistence {
         throw HarnessAdapterError.ioFailure(
           "異常エントリ \(safe) の確認に失敗しました（\(String(cString: strerror(errno)))）")
       }
-      if let versionsID = state.versionsID,
-        HarnessAdapterPathValidator.DirectoryID(st) == versionsID
-      {
+      if let versionsID = state.versionsID, HarnessPOSIXFileID(st) == versionsID {
         continue
       }
       if (st.st_mode & S_IFMT) == S_IFDIR {

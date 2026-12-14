@@ -199,13 +199,13 @@ extension HarnessAdapterManager {
     _ normalizedCmd: String,
     in payloadDir: URL
   ) throws {
-    let payloadFD = Darwin.open(payloadDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let payloadFD = Darwin.open(payloadDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard payloadFD >= 0 else {
       throw HarnessAdapterError.ioFailure("payload ディレクトリを開けません")
     }
     defer { Darwin.close(payloadFD) }
 
-    guard let realPayload = HarnessAdapterPathValidator.canonicalPath(ofFD: payloadFD) else {
+    guard let realPayload = HarnessPOSIXConfinement.resolvedPath(forFD: payloadFD) else {
       throw HarnessAdapterError.ioFailure("payload の実体パスを解決できません")
     }
     let components = try HarnessAdapterPathValidator.normalizeRelativePath(normalizedCmd)
@@ -272,7 +272,7 @@ extension HarnessAdapterManager {
       environment: npmEnv
     )
 
-    let jobFD = Darwin.open(job.jobDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let jobFD = Darwin.open(job.jobDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     if jobFD >= 0 {
       defer { Darwin.close(jobFD) }
       try? HarnessAdapterPersistence.removeTreeRelative(parentFD: jobFD, name: cacheName)

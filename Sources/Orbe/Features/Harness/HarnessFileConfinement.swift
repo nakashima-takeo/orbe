@@ -24,16 +24,6 @@ enum HarnessFileConfinement {
     static let streamBufferSize = 65_536
   }
 
-  struct FileId: Hashable, Sendable {
-    let device: dev_t
-    let inode: ino_t
-
-    init(_ st: stat) {
-      self.device = st.st_dev
-      self.inode = st.st_ino
-    }
-  }
-
   struct LayerBudgetExceeded: Error {}
 
   enum Failure: Error, Equatable, Sendable {
@@ -63,8 +53,8 @@ enum HarnessFileConfinement {
   }
 
   enum ResolvedTarget {
-    case regularFile(fd: Int32, fileId: FileId, stat: stat)
-    case directory(fd: Int32, fileId: FileId, stat: stat)
+    case regularFile(fd: Int32, fileId: HarnessPOSIXFileID, stat: stat)
+    case directory(fd: Int32, fileId: HarnessPOSIXFileID, stat: stat)
 
     func closeFd() {
       switch self {
@@ -358,7 +348,7 @@ extension HarnessFileConfinement {
         close(fd)
         throw Failure.unreadable
       }
-      return .regularFile(fd: fd, fileId: FileId(opened), stat: opened)
+      return .regularFile(fd: fd, fileId: HarnessPOSIXFileID(opened), stat: opened)
     case S_IFDIR:
       let fd = try openVerifiedDirectory(dirFd: dirFd, name: name, expected: st)
       var opened = stat()
@@ -366,7 +356,7 @@ extension HarnessFileConfinement {
         close(fd)
         throw Failure.unreadable
       }
-      return .directory(fd: fd, fileId: FileId(opened), stat: opened)
+      return .directory(fd: fd, fileId: HarnessPOSIXFileID(opened), stat: opened)
     default:
       throw Failure.unsupportedFileType
     }
@@ -386,7 +376,7 @@ extension HarnessFileConfinement {
       close(resultFd)
       throw Failure.unreadable
     }
-    return .directory(fd: resultFd, fileId: FileId(st), stat: st)
+    return .directory(fd: resultFd, fileId: HarnessPOSIXFileID(st), stat: st)
   }
 
   private static func validateRelativeTargetString(_ target: String) throws {

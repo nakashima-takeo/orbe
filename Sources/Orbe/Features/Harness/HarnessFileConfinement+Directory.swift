@@ -29,7 +29,7 @@ extension HarnessFileConfinement {
     let dirFd: Int32
     let name: String
     let expected: [UInt8]
-    let targetId: FileId
+    let targetId: HarnessPOSIXFileID
     let isDirectory: Bool
     let maxEntries: Int
     let overflowFailure: Failure
@@ -45,19 +45,21 @@ extension HarnessFileConfinement {
 
   /// `f_offset` を共有しない独立したディレクトリ FD を複製する。
   static func cloneDirectoryFd(_ dirFd: Int32) throws -> Int32 {
-    let fd = openat(dirFd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    let fd = HarnessPOSIXConfinement.cloneDirectoryFD(dirFd)
     guard fd >= 0 else { throw mapErrno(errno, whenSymlink: false) }
     return fd
   }
 
   static func duplicateAndOpenDir(_ dirFd: Int32) throws -> UnsafeMutablePointer<DIR> {
-    let clonedFd = try cloneDirectoryFd(dirFd)
-    guard let dir = fdopendir(clonedFd) else {
-      let code = errno
-      close(clonedFd)
+    do {
+      return try HarnessPOSIXConfinement.openDirectoryStream(forFD: dirFd)
+    } catch HarnessPOSIXConfinement.DirectoryListError.openFailed(let code),
+      HarnessPOSIXConfinement.DirectoryListError.fdOpenDirFailed(let code)
+    {
       throw mapErrno(code, whenSymlink: false)
+    } catch {
+      throw Failure.unreadable
     }
-    return dir
   }
 
   /// `openat` 済みのディレクトリ FD が期待する生バイト名のままか `fgetattrlist` で再確認する。
@@ -115,27 +117,21 @@ extension HarnessFileConfinement {
       throw Failure.unreadable
     case .fallback(let requireExactBytes):
       let request = EntryScanRequest(
-        dirFd: dirFd, name: name, expected: Array(name.utf8), targetId: FileId(st),
+        dirFd: dirFd, name: name, expected: Array(name.utf8), targetId: HarnessPOSIXFileID(st),
         isDirectory: isDirectory, maxEntries: maxEntries, overflowFailure: overflowFailure)
       return try scanEntryNameBytes(request, requireExactBytes: requireExactBytes)
     }
   }
 
   static func nextDirectoryEntryBytes(_ dir: UnsafeMutablePointer<DIR>) throws -> [UInt8]? {
-    errno = 0
-    guard let entry = readdir(dir) else {
-      if errno != 0 { throw Failure.unreadable }
-      return nil
+    do {
+      return try HarnessPOSIXConfinement.nextDirectoryEntryBytes(dir)
+    } catch {
+      throw Failure.unreadable
     }
-    return direntNameBytes(entry)
   }
 
-  static func isDotOrDotDot(_ bytes: [UInt8]) -> Bool {
-    (bytes.count == 1 && bytes[0] == 0x2E)
-      || (bytes.count == 2 && bytes[0] == 0x2E && bytes[1] == 0x2E)
-  }
-
-  /// `getattrlistat` で実名・`FileId`・リンク数／マウント状態を同時取得し、オンディスク生バイト名を返す。
+  /// `getattrlistat` で実名・`HarnessPOSIXFileID`・リンク数／マウント状態を同時取得し、オンディスク生バイト名を返す。
   /// 非ディレクトリのハードリンク、マウントポイント、非 APFS ボリュームでは `.fallback` を返す。
   private static func exactEntryNameBytes(
     dirFd: Int32, name: String, stat st: stat
@@ -163,7 +159,7 @@ extension HarnessFileConfinement {
     }
     guard status == 0 else { return try mapAttrError(errno) }
     return try words.withUnsafeBytes {
-      try decodeExactEntryAttrs($0, expectedId: FileId(st), isDirectory: isDirectory)
+      try decodeExactEntryAttrs($0, expectedId: HarnessPOSIXFileID(st), isDirectory: isDirectory)
     }
   }
 
@@ -229,14 +225,14 @@ extension HarnessFileConfinement {
   }
 
   private static func decodeExactEntryAttrs(
-    _ raw: UnsafeRawBufferPointer, expectedId: FileId, isDirectory: Bool
+    _ raw: UnsafeRawBufferPointer, expectedId: HarnessPOSIXFileID, isDirectory: Bool
   ) throws -> EntryNameLookup {
     guard let header = decodeAttrHeader(raw, minimumLength: attrHeaderBytes),
       let parsed = parseExactFixedAttrs(
         raw, returned: header.returned, totalLength: header.totalLength),
       let device = parsed.device, let fileId = parsed.fileId
     else { return .fallback(requireExactBytes: false) }
-    guard device == expectedId.device, fileId == UInt64(expectedId.inode) else {
+    guard device == expectedId.dev, fileId == UInt64(expectedId.ino) else {
       throw Failure.unreadable
     }
     if isDirectory {
@@ -325,7 +321,7 @@ extension HarnessFileConfinement {
     defer { closedir(dir) }
     var count = 0
     while let bytes = try nextDirectoryEntryBytes(dir) {
-      if isDotOrDotDot(bytes) { continue }
+      if HarnessPOSIXConfinement.isDotOrDotDot(bytes) { continue }
       count += 1
       guard count <= maxEntries else { throw overflowFailure }
       if let found = try body(bytes) { return found }
@@ -361,17 +357,17 @@ extension HarnessFileConfinement {
   }
 
   private static func verifyEntryFileId(
-    dirFd: Int32, name: String, expectedId: FileId, requireSingleLink: Bool
+    dirFd: Int32, name: String, expectedId: HarnessPOSIXFileID, requireSingleLink: Bool
   ) throws {
     var entryStat = stat()
     guard fstatat(dirFd, name, &entryStat, AT_SYMLINK_NOFOLLOW) == 0,
-      FileId(entryStat) == expectedId,
+      HarnessPOSIXFileID(entryStat) == expectedId,
       !requireSingleLink || entryStat.st_nlink == 1
     else { throw Failure.unreadable }
   }
 
   private static func entryMatchesFileId(
-    dirFd: Int32, nameBytes: [UInt8], targetId: FileId
+    dirFd: Int32, nameBytes: [UInt8], targetId: HarnessPOSIXFileID
   ) throws -> Bool {
     guard !nameBytes.contains(0), !nameBytes.contains(0x2F),
       let entryName = String(validating: nameBytes, as: UTF8.self)
@@ -380,15 +376,6 @@ extension HarnessFileConfinement {
     guard fstatat(dirFd, entryName, &entryStat, AT_SYMLINK_NOFOLLOW) == 0 else {
       throw Failure.unreadable
     }
-    return FileId(entryStat) == targetId
-  }
-
-  private static func direntNameBytes(_ entry: UnsafePointer<dirent>) -> [UInt8] {
-    guard let offset = MemoryLayout<dirent>.offset(of: \.d_name) else { return [] }
-    let bounded = max(0, min(Int(entry.pointee.d_namlen), Int(entry.pointee.d_reclen) - offset))
-    let raw = UnsafeRawBufferPointer(
-      start: UnsafeRawPointer(entry).advanced(by: offset), count: bounded)
-    let end = raw.firstIndex(of: 0) ?? bounded
-    return Array(raw[..<end])
+    return HarnessPOSIXFileID(entryStat) == targetId
   }
 }

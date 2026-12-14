@@ -81,7 +81,7 @@ enum HarnessAdapterIntegrity {
   }
 
   static func sha256Hex(ofFileAt url: URL) throws -> String {
-    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW)
+    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
     guard fd >= 0 else {
       throw HarnessAdapterError.ioFailure(
         "チェックサム計算用にファイルを開けません（\(String(cString: strerror(errno)))）")

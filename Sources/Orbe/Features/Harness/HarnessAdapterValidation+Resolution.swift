@@ -5,7 +5,7 @@ extension HarnessAdapterPathValidator {
   struct ResolvedTarget {
     let components: [String]
     let mode: mode_t
-    let dirID: DirectoryID
+    let dirID: HarnessPOSIXFileID
   }
 
   struct ResolutionLimits {
@@ -17,7 +17,7 @@ extension HarnessAdapterPathValidator {
   private struct ResolutionState {
     var pending: [String]
     var resolved: [String] = []
-    var dirIDStack: [DirectoryID]
+    var dirIDStack: [HarnessPOSIXFileID]
     var currentFD: Int32
     var hops = 0
     var lastMode: mode_t = S_IFDIR
@@ -27,12 +27,12 @@ extension HarnessAdapterPathValidator {
   static func resolveComponentByComponent(
     _ initialComponents: [String],
     rootFD: Int32,
-    rootID: DirectoryID,
+    rootID: HarnessPOSIXFileID,
     limits: ResolutionLimits,
     remainingSteps: inout Int,
     checkCancellation: Bool = true
   ) throws -> ResolvedTarget {
-    let initialFD = dup(rootFD)
+    let initialFD = HarnessPOSIXConfinement.dupCloexec(rootFD)
     guard initialFD >= 0 else {
       throw PathResolutionError.ioFailure(
         "ディレクトリ記述子の複製に失敗しました（\(String(cString: strerror(errno)))）")
@@ -110,7 +110,7 @@ extension HarnessAdapterPathValidator {
       throw PathResolutionError.escapedRoot(viaSymlink: state.hops > 0)
     }
     let expectedParentID = state.dirIDStack[state.dirIDStack.count - 2]
-    let parentFD = openat(state.currentFD, "..", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let parentFD = openat(state.currentFD, "..", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard parentFD >= 0 else {
       let code = errno
       let parentPath = state.resolved.dropLast().joined(separator: "/")
@@ -123,7 +123,7 @@ extension HarnessAdapterPathValidator {
       throw PathResolutionError.ioFailure(
         "親ディレクトリの属性取得に失敗しました（\(String(cString: strerror(code)))）")
     }
-    guard DirectoryID(st) == expectedParentID else {
+    guard HarnessPOSIXFileID(st) == expectedParentID else {
       Darwin.close(parentFD)
       throw PathResolutionError.escapedRoot(viaSymlink: state.hops > 0)
     }
@@ -141,11 +141,11 @@ extension HarnessAdapterPathValidator {
   ) throws {
     if state.pending.isEmpty {
       state.resolved.append(comp)
-      state.dirIDStack.append(DirectoryID(initialStat))
+      state.dirIDStack.append(HarnessPOSIXFileID(initialStat))
       state.lastMode = initialStat.st_mode
       return
     }
-    let nextFD = openat(state.currentFD, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let nextFD = openat(state.currentFD, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard nextFD >= 0 else {
       let code = errno
       let probePath = (state.resolved + [comp]).joined(separator: "/")
@@ -161,7 +161,7 @@ extension HarnessAdapterPathValidator {
     Darwin.close(state.currentFD)
     state.currentFD = nextFD
     state.resolved.append(comp)
-    state.dirIDStack.append(DirectoryID(nextStat))
+    state.dirIDStack.append(HarnessPOSIXFileID(nextStat))
     state.lastMode = nextStat.st_mode
   }
 

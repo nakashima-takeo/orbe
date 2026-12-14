@@ -224,7 +224,7 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     let deepFD = Darwin.open(deepURL.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     XCTAssertGreaterThanOrEqual(deepFD, 0)
     defer { Darwin.close(deepFD) }
-    let realDeep = try XCTUnwrap(HarnessAdapterPathValidator.canonicalPath(ofFD: deepFD))
+    let realDeep = try XCTUnwrap(HarnessPOSIXConfinement.resolvedPath(forFD: deepFD))
     let components = Array(repeating: "ddddd", count: depth) + ["leaf.txt"]
     let relPath = components.joined(separator: "/")
     XCTAssertThrowsError(
