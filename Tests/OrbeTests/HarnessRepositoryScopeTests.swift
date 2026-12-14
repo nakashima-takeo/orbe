@@ -285,6 +285,18 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertEqual(resolvedRepo.scope, repoTarget.scope)
     XCTAssertEqual(resolvedRepo.worktreeRoot, repoTarget.worktreeRoot)
 
+    // 2b. 相対 dangling symlink（配下不在セグメント含む）もリンク先へ展開し repo へ誤帰属しない。
+    let relDangling = repoDir.appendingPathComponent("rel-dangling")
+    try FileManager.default.createSymbolicLink(
+      atPath: relDangling.path, withDestinationPath: "../outside/deleted-rel")
+    let resolvedRel = try XCTUnwrap(
+      HarnessRepositoryTarget.resolve(path: relDangling.appendingPathComponent("leaf").path))
+    XCTAssertEqual(resolvedRel.scope.kind, .directory)
+    XCTAssertEqual(
+      resolvedRel,
+      HarnessRepositoryTarget.resolve(
+        path: outsideDir.appendingPathComponent("deleted-rel/leaf").path))
+
     // 3. 循環 symlink はホップ上限で fail-closed nil。
     let selfLoop = repoDir.appendingPathComponent("selfloop")
     try FileManager.default.createSymbolicLink(
@@ -313,6 +325,10 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertNil(HarnessRepositoryTarget.resolve(path: "\(regularFile.path)/child"))
     XCTAssertNil(HarnessRepositoryTarget.resolve(path: "\(regularFile.path)/.."))
     XCTAssertNil(HarnessRepositoryTarget.resolve(path: "\(regularFile.path)/"))
+    let trailingFileLink = repoDir.appendingPathComponent("link-file-slash")
+    try FileManager.default.createSymbolicLink(
+      atPath: trailingFileLink.path, withDestinationPath: "plain.txt/")
+    XCTAssertNil(HarnessRepositoryTarget.resolve(path: trailingFileLink.path))
 
     let locked = repoDir.appendingPathComponent("locked", isDirectory: true)
     try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)

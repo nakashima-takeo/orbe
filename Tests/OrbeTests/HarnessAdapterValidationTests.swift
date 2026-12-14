@@ -165,7 +165,7 @@ final class HarnessAdapterValidationTests: OrbeTestCase {
     try HarnessAdapterPersistence.removeTreeRelative(parentFD: baseFD, name: deepName)
     XCTAssertFalse(FileManager.default.fileExists(atPath: deepURL.path))
 
-    // MAXNAMLEN (255B) を超える 300B UTF-8 ファイル名の列挙と rewinddir による再列挙
+    // MAXNAMLEN (255B) を超える 300B UTF-8 ファイル名の列挙と独立 FD による再列挙
     let longDir = base.appendingPathComponent("long-utf8", isDirectory: true)
     try FileManager.default.createDirectory(at: longDir, withIntermediateDirectories: true)
     let longName = String(repeating: "あ", count: 100)  // 300 bytes in UTF-8

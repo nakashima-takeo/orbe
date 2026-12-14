@@ -282,8 +282,8 @@ extension HarnessEngineTests {
     XCTAssertEqual(deadlocksAfter, deadlocksBefore)
   }
 
-  /// `codex` の未相関 MCP 許可要求は自動許可・履歴除外され、`allowAlways` のみの自前ツールは
-  /// 自動許可せず無害化プレビュー付きで利用者問い合わせへ回る。
+  /// `codex` の未相関 MCP 許可要求は自動許可・履歴除外され（履歴タイトルは除去系）、
+  /// `allowAlways` のみの自前ツールは自動許可せず無害化プレビュー付き（承認タイトルは可視化系）で利用者問い合わせへ回る。
   func testPermissionAllowAlwaysFallbackWithPreviewAndCodexUnmatchedAutoApproval() throws {
     let script = try Self.makeCodexPermissionScript()
     let hub = try Support.awaitMain {
@@ -294,8 +294,11 @@ extension HarnessEngineTests {
     defer { Support.shutdown(hub) }
 
     hub.submitHuman("run")
-    let inquiry = try Support.waitForPermission(in: hub, title: "Skill", sessionId: "s1")
+    let expectedApprovalTitle = "Skill\\u{001B}]0;evil\\u{0007}\\u{202E}run"
+    let inquiry = try Support.waitForPermission(
+      in: hub, title: expectedApprovalTitle, sessionId: "s1")
     guard case .permission(let perm) = inquiry.kind else { return XCTFail("permission を期待") }
+    XCTAssertEqual(perm.title, expectedApprovalTitle, "手動承認タイトルは ESC/OSC・Bidi を可視化")
     XCTAssertEqual(perm.options.map(\.optionId), ["always"])
     XCTAssertEqual(perm.options.map(\.name), ["Always\\u{000D}\\u{000A}\\u{202E}ok"])
     XCTAssertEqual(perm.content, [.text("line1\n\\u{202E}line2")])
@@ -304,10 +307,12 @@ extension HarnessEngineTests {
     XCTAssertTrue(
       hub.pendingEntries(forSession: "s1").isEmpty, "allowAlways のみでも自前ツールは履歴除外")
 
-    let autoApproved = hub.entries(forSession: "s1").filter {
-      if case .autoApproved = $0 { true } else { false }
+    let autoApprovedTitles: [String] = hub.entries(forSession: "s1").compactMap {
+      if case .autoApproved(let title) = $0 { title } else { nil }
     }
-    XCTAssertEqual(autoApproved.count, 1, "未相関 allow_once のみ自動許可され allow_always はされない")
+    XCTAssertEqual(
+      autoApprovedTitles, ["unmatchedok"],
+      "自動許可履歴は allow_once のみ 1 件記録され、タイトルは ESC/OSC・Bidi を除去する")
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "always"))
     Support.waitForOutcomes(in: hub, atLeast: 1)
     let text = Support.messages(in: hub, sessionId: "s1")
@@ -367,7 +372,7 @@ extension HarnessEngineTests {
             # (a) codex 未相関 MCP 許可要求 (tool 欠落, allow_once)
             print(json.dumps({"jsonrpc":"2.0","id":"p1","method":"session/request_permission",
               "params":{"sessionId":"s1","_meta":{"is_mcp_tool_approval":True},
-                "toolCall":{"toolCallId":"unmatched","title":"unmatched",
+                "toolCall":{"toolCallId":"unmatched","title":"unmatched\\u001B]0;evil\\u0007\\u202Eok",
                   "rawInput":{"serverName":"orbeharness"}},
                 "options":[{"optionId":"once","name":"Once","kind":"allow_once"}]}}), flush=True)
           elif mid == "p1" and "result" in msg:
@@ -379,7 +384,7 @@ extension HarnessEngineTests {
                   "content":{"type":"text","text":"line1\\r\\n\\u202Eline2"}}]}}}), flush=True)
             print(json.dumps({"jsonrpc":"2.0","id":"p2","method":"session/request_permission",
               "params":{"sessionId":"s1",
-                "toolCall":{"toolCallId":"t2","title":"Skill",
+                "toolCall":{"toolCallId":"t2","title":"Skill\\u001B]0;evil\\u0007\\u202Erun",
                   "rawInput":{"server":"orbeharness","tool":"Skill","note":"a\\u202Eb"}},
                 "options":[{"optionId":"always","name":"Always\\r\\n\\u202Eok","kind":"allow_always"}]}}), flush=True)
           elif mid == "p2" and "result" in msg:

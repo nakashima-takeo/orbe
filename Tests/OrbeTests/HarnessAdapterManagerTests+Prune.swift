@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `pruneUnusedGenerations()` の現行世代破損・異常配置スキップ、`rewinddir` 連動の一時ファイル回収、
+/// `pruneUnusedGenerations()` の現行世代破損・異常配置スキップ、独立 FD 再列挙による一時ファイル回収、
 /// 孤立 `.staging` 分別回収、`.DS_Store` の `prune`/`uninstall` 契約、および `prune` 実行中の
 /// 公開スロット非占有・`install` 合流を守る。
 extension HarnessAdapterManagerTests {
@@ -117,7 +117,7 @@ extension HarnessAdapterManagerTests {
 
     HarnessEngineTestSupport.awaitMainVoid { await manager.pruneUnusedGenerations(for: [.claude]) }
     XCTAssertEqual(try versionNames(for: .claude, in: adaptersDir), [claudeActive])
-    XCTAssertFalse(FileManager.default.fileExists(atPath: tmpPointer.path), "rewinddir で tmp を回収")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: tmpPointer.path), "独立 FD 再列挙で tmp を回収")
     XCTAssertFalse(FileManager.default.fileExists(atPath: regularDS.path), "通常 .DS_Store を回収")
     XCTAssertEqual(try stagingEntries(in: adaptersDir), [codexJob.lastPathComponent])
 

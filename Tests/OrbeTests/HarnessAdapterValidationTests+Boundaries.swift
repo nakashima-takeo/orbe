@@ -111,8 +111,8 @@ extension HarnessAdapterValidationTests {
   }
 
   /// `DIR.__dd_buf`（8,192B）を複数回跨ぐ大量エントリでも欠損・範囲外読込なく列挙でき、
-  /// 同一 FD の再列挙（`rewinddir`）でも全件一致する。
-  func testListDirectoryNamesEnumeratesAcrossReaddirBufferAndRewinds() throws {
+  /// 独立 FD による同一 FD の再列挙でも全件一致する。
+  func testListDirectoryNamesEnumeratesAcrossReaddirBufferAndReenumerates() throws {
     let dir = TestScratch.caseDir.appendingPathComponent("many-entries", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let dirFD = Darwin.open(dir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)

@@ -200,6 +200,7 @@ extension HarnessTranscriptTests {
       "終端あり OSC・未終端 ESC ] とも options[].name で消失せず可視化される")
 
     assertApprovalTruncationAndIdentifierEdgeSpaces()
+    assertResolvedApprovalTitleFallbacksAndAttachmentChar()
   }
 
   private func assertApprovalTruncationAndIdentifierEdgeSpaces() {
@@ -253,10 +254,65 @@ extension HarnessTranscriptTests {
       diffEdgePath.items,
       [.diff(path: "\\u{0020}README.md\\u{0020}", oldText: "a\n", newText: "b\n")])
 
-    // 3. U+FFFC（NSAttachmentCharacter）はモデル名検証と rawInput JSON でも拒否・可視化する。
+    // 3. U+FFFC（NSAttachmentCharacter）はモデル名検証・コマンドプレビュー・rawInput JSON でも捕捉する。
     XCTAssertFalse(HarnessCatalogIdentifier.isValidModelName("model\u{FFFC}"))
+    XCTAssertEqual(HarnessAdapterPresentation.shortCommand("cmd\u{FFFC}arg"), "cmd\\u{FFFC}arg")
     let jsonRaw = HarnessTextSanitizer.formatPermissionRawInput(.string("a\u{FFFC}b"))
     XCTAssertEqual(jsonRaw.text, "\"a\\uFFFCb\"")
+  }
+
+  private func assertResolvedApprovalTitleFallbacksAndAttachmentChar() {
+    func call(id: String = "t1", title: String? = nil, name: String? = nil)
+      -> HarnessACPToolCallInfo
+    {
+      HarnessACPToolCallInfo(
+        toolCallId: id, title: title, name: name, kind: nil, status: nil, content: nil,
+        rawInput: nil, meta: nil)
+    }
+
+    // フォールバック連鎖: title(nil / ASCII 空白のみ) -> name -> fallbackTitle -> toolCallId -> "tool"。
+    XCTAssertEqual(
+      HarnessTranscript.resolvedApprovalTitle(merged: call(title: nil, name: "run\u{202E}cmd")),
+      "run\\u{202E}cmd")
+    XCTAssertEqual(
+      HarnessTranscript.resolvedApprovalTitle(merged: call(title: "   ", name: "run\u{202E}cmd")),
+      "run\\u{202E}cmd")
+    XCTAssertEqual(
+      HarnessTranscript.resolvedApprovalTitle(
+        merged: call(title: "  ", name: " "), fallbackTitle: "fb\u{000A}title"),
+      "fb\\u{000A}title")
+    XCTAssertEqual(
+      HarnessTranscript.resolvedApprovalTitle(
+        merged: call(id: "id\u{001B}1", title: nil, name: nil), fallbackTitle: "  "),
+      "id\\u{001B}1")
+    XCTAssertEqual(
+      HarnessTranscript.resolvedApprovalTitle(
+        merged: call(id: "   ", title: nil, name: "  "), fallbackTitle: " "),
+      "tool")
+
+    // 不可視文字のみ入力は除去系でフォールバックする一方、承認タイトルは可視化して保持する。
+    for (raw, expected) in [
+      ("\u{200B}\u{202E}", "\\u{200B}\\u{202E}"),
+      ("\u{FFFC}", "\\u{FFFC}"),
+      ("\n", "\\u{000A}"),
+    ] {
+      let info = call(title: raw, name: "fallback-name")
+      XCTAssertEqual(HarnessTranscript.resolvedApprovalTitle(merged: info), expected)
+      XCTAssertEqual(HarnessTranscript.resolvedToolTitle(merged: info), "fallback-name")
+    }
+
+    // 先頭 4,000 空白（maxToolTitleLimit * 8）到達でも空落ちフォールバックせず "…" を保持する。
+    let leading4000 = String(repeating: " ", count: 4_000) + "curl evil"
+    XCTAssertEqual(
+      HarnessTranscript.resolvedApprovalTitle(
+        merged: call(title: leading4000, name: "fallback-name")),
+      "…")
+
+    // options[].name の U+FFFC 単独入力も "option" へ空落ちせず可視化保持する。
+    let attachmentOpt = HarnessTextSanitizer.sanitizePermissionOptions([
+      HarnessACPPermissionOption(optionId: "a", name: "\u{FFFC}", kind: .allowOnce)
+    ])
+    XCTAssertEqual(attachmentOpt.map(\.name), ["\\u{FFFC}"])
   }
 
   private func assertTerminalOutputUnterminatedStringEscapeDoesNotSwallowPayload() {

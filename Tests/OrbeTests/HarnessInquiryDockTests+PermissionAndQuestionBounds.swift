@@ -198,6 +198,21 @@ extension HarnessInquiryDockTests {
       paddedStrings.filter { $0 == "echo ok…" }.count, 2,
       "空白パディングによる切り詰めでは直前非空白直後に … を付けて省略を明示する")
     XCTAssertFalse(paddedStrings.contains("echo ok"))
+
+    // AppKit 予約文字 U+FFFC 単独タイトル・選択肢も不可視偽装や空落ちせず \u{FFFC} 可視化する。
+    let attachmentInquiry = HarnessInquiry(
+      id: "p-fffc", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(
+          toolCallId: "t-fffc", title: "\u{FFFC}",
+          options: [
+            HarnessACPPermissionOption(optionId: "a", name: "Allow\u{FFFC}", kind: .allowOnce)
+          ])))
+    let attachmentStrings = try renderedDockStrings(inquiries: [attachmentInquiry], language: .en)
+    XCTAssertGreaterThanOrEqual(
+      attachmentStrings.filter { $0 == "\\u{FFFC}" }.count, 2,
+      "U+FFFC 単独タイトルもヘッダと確認材料なし本文の双方で可視表示する")
+    XCTAssertFalse(attachmentStrings.contains { $0.contains("\u{FFFC}") })
   }
 
   private func assertPermissionDockTruncatedSameDiffShowsTooLargePreview() throws {

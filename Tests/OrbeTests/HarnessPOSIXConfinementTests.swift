@@ -43,10 +43,16 @@ final class HarnessPOSIXConfinementTests: OrbeTestCase {
     let dir = TestScratch.caseDir.appendingPathComponent("independent-offset", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     var expected: Set<String> = []
-    for idx in 0..<24 {
-      let name = String(format: "item-%02d", idx)
+    let seedFD = Darwin.open(dir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    XCTAssertGreaterThanOrEqual(seedFD, 0)
+    defer { Darwin.close(seedFD) }
+    // DIR.__dd_buf（8,192B）を複数回跨ぐ規模で作成し、5 件読出時点で f_offset が EOF に達しないようにする。
+    for idx in 0..<400 {
+      let name = String(format: "entry-%04d-%@", idx, String(repeating: "x", count: 32))
       expected.insert(name)
-      try Data().write(to: dir.appendingPathComponent(name))
+      let fd = openat(seedFD, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+      XCTAssertGreaterThanOrEqual(fd, 0)
+      Darwin.close(fd)
     }
 
     let rawFD = Darwin.open(dir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -84,7 +90,7 @@ final class HarnessPOSIXConfinementTests: OrbeTestCase {
     XCTAssertEqual(Set(seenFromStream), expected)
   }
 
-  /// g2 系の公開 FD 取得経路（`openAdaptersRoot`・`openRelativeDirectory`・`openOrCreateDirectoryChain`）
+  /// アダプタ管理・展開系の公開 FD 取得経路（`openAdaptersRoot`・`openRelativeDirectory`・`openOrCreateDirectoryChain`）
   /// が返す FD すべてに `FD_CLOEXEC` が付与されている。
   func testAdapterConfinementReturnedFDsHaveCloseOnExecFlag() throws {
     let rootURL = TestScratch.caseDir.appendingPathComponent("adapters-cloexec", isDirectory: true)
