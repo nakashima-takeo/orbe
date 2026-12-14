@@ -78,6 +78,9 @@ final class FrameBuilder {
   var zoneBoxes: [BoxInstance] = []
   var zoneImages: [[GlyphInstance]] = []
   var zoneSelectionShapes: [ShapeInstance] = []
+  /// 操作ガターのボタン箱・アイコン画像（行番号の列の切り取りの中で、行番号・図形の上、頭の印の下に描く）。
+  var gutterBoxes: [BoxInstance] = []
+  var gutterImages: [[GlyphInstance]] = []
   /// 行の頭の印の絵の画像（画像の地図の頁ごと。行番号の列の切り取りの中で、行番号と頭の線の上に描く）。
   var markImages: [[GlyphInstance]] = []
   /// 面の幅の層——畳みの帯（行の型の地の切り取りの中で、行の型の地のすぐ上に描く）。
@@ -91,13 +94,14 @@ final class FrameBuilder {
   var byteCount: Int {
     let fields = fieldLayers
     let glyphArrays =
-      text + color + gutter + zoneImages + markImages + wide.images + wide.text + wide.color
-      + fields.flatMap { $0.text + $0.color }
+      text + color + gutter + zoneImages + gutterImages + markImages + wide.images + wide.text
+      + wide.color + fields.flatMap { $0.text + $0.color }
     let glyphs = glyphArrays.reduce(0) {
       $0 + (($1.count * MemoryLayout<GlyphInstance>.stride + 255) & ~255)
     }
     let boxes =
       ((zoneBoxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255)
+      + ((gutterBoxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255)
       + ((wide.boxes.count * MemoryLayout<BoxInstance>.stride + 255) & ~255)
     let cells = minimap.chunks.reduce(0) {
       $0 + (($1.cells.count * MemoryLayout<MinimapCellInstance>.stride + 255) & ~255)
@@ -282,7 +286,9 @@ final class FrameBuilder {
     shadowShapes.removeAll(keepingCapacity: true)
     overviewShapes.removeAll(keepingCapacity: true)
     zoneBoxes.removeAll(keepingCapacity: true)
+    gutterBoxes.removeAll(keepingCapacity: true)
     for i in zoneImages.indices { zoneImages[i].removeAll(keepingCapacity: true) }
+    for i in gutterImages.indices { gutterImages[i].removeAll(keepingCapacity: true) }
     for i in markImages.indices { markImages[i].removeAll(keepingCapacity: true) }
     wide.removeAll()
     zoneSelectionShapes.removeAll(keepingCapacity: true)
@@ -389,9 +395,4 @@ final class FrameBuilder {
     return MTLScissorRect(
       x: left, y: top, width: max(0, right - left), height: max(0, Int(g.height) - top))
   }
-}
-
-/// グリフを置く層（本文の切り取りか、行番号の列の切り取りか、面の幅の層か）。
-enum FrameBuilderLayer {
-  case text, gutter, wide
 }

@@ -10,7 +10,6 @@ extension FrameBuilder {
   func drawBlankSegments(_ visible: [ClosedRange<Int>], _ source: Source, _ c: Context) {
     let g = c.g
     guard g.rows.hasBlankSegments else { return }
-    let range = source.material.leadingMark?.range
     for row in visible.joined() {
       let blank = g.rows.blankSegments(ofLine: row)
       guard blank > 0 else { continue }
@@ -20,13 +19,14 @@ extension FrameBuilder {
       let span = g.rows.lineSpan(ofLine: row)
       let style = c.palette.lineStyle(span?.style)
       if let underlay = style?.underlay {
-        drawLineBackground(.color(underlay), top: top, bottom: bottom, c)
+        drawLineBackground(.color(underlay), fromX: 0, top: top, bottom: bottom, c)
       }
       drawLineBackground(c.palette.gap, top: top, bottom: bottom, c)
       if let bar = style?.leadingBar { drawLeadingBar(bar, top: top, bottom: bottom, c) }
       guard let span, span.markGroup != nil else { continue }
       let override = lineOverride(
-        span.override, row: .document(row), group: span.markGroup, range: range, c)
+        span.override, row: .document(row), groups: (span.markGroup, span.numberSelectGroup),
+        source: source, c)
       drawMarkLine(override?.mark, top: top, bottom: bottom, c)
     }
   }

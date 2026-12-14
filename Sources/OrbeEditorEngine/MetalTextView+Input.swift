@@ -23,7 +23,8 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
       string as? NSAttributedString ?? NSAttributedString(string: string as? String ?? "")
     let (marked, selected) = Self.normalize(
       attributed, selected: selectedRange, to: site.lineBreak)
-    surface.inputScope {
+    surface.input {
+      if site.isBody { surface.transaction?.bodyInteracted = true }
       site.editor.setMarkedText(
         marked.string, selected: selected, replacement: replacementRange,
         appearance: Self.appearance(
@@ -115,7 +116,9 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
       switch surface.target(at: surface.local(point)) {
       case .body: surface.bodySite
       case .field(let site): site
-      case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand, .rowBand: nil
+      case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand, .rowBand, .gutterButton,
+        .gutterSpace, .numberSelect:
+        nil
       }
     return site === primary ? site : nil
   }

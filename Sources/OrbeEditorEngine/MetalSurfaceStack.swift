@@ -81,6 +81,8 @@ final class MetalSurfaceStack: SurfaceStack {
   /// 押している並びのもの（見出しと絵の押せる場所・選べる文・境・つまみ）と、ポインタの下の押せる場所。
   var press: StackPress?
   var hoveredButton: StackButton?
+  /// 境を強調表示するか（ドラッグ中またはポインタが `.divider` 当たり上にある間）。
+  var dividerHighlighted = false
   /// ポインタの位置（並びの view の座標。並びの外なら nil）。
   var pointer: CGPoint?
   /// 並びの view の大きさ（pt）・倍率・描く色空間・見えているか。
@@ -141,6 +143,11 @@ final class MetalSurfaceStack: SurfaceStack {
   /// 利用者の操作を受けた（載せる側へ知らせる）。
   func userDidInput() {
     delegate?.stackDidReceiveUserInput(self)
+  }
+
+  /// 載っている面 `surface` の本文を操作した（載せる側へ知らせる）。
+  func bodyDidInteract(on surface: MetalTextSurface) {
+    delegate?.stack(self, didInteractWithBodyOf: surface)
   }
 
   func close() {
@@ -315,13 +322,14 @@ final class MetalSurfaceStack: SurfaceStack {
     let thumb = thumbInput
     let reduceMotion = place.reduceMotion
     let overview = overview
-    let reach = Double(split.reach(hitWidth: layout.divider.hitWidth))
-    let dragging = press?.isDivider == true
+    let dividerStyle = layout.divider.style
+    let highlighted = computeDividerHighlighted()
+    dividerHighlighted = highlighted
     return { material in
       if let list { material.sections = list }
       material.split = (Double(split.left), Double(split.right))
-      material.dividerReach = reach
-      material.dividerDragging = dragging
+      material.dividerStyle = dividerStyle
+      material.dividerHighlighted = highlighted
       material.size = size
       material.scale = scale
       material.space = space
@@ -375,23 +383,4 @@ extension MetalSurfaceStack.Section {
     guard case .pair(let left, let right) = body else { return nil }
     return StackPairKey(left: ObjectIdentifier(left), right: ObjectIdentifier(right))
   }
-}
-
-/// 左右の面の組（同一性で比べる）。
-struct StackPairKey: Hashable {
-  let left: ObjectIdentifier
-  let right: ObjectIdentifier
-}
-
-/// 左右の面の区画の、左の面の幅と、右の面の左端と幅（pt）。
-struct StackSplit {
-  let left: CGFloat
-  let right: CGFloat
-  let rightWidth: CGFloat
-
-  /// 境の線の中央。
-  var center: CGFloat { (left + right) / 2 }
-
-  /// 当たりの幅 `hitWidth` の境の当たりの、線の中央から左右への広がり（線より狭くはしない）。
-  func reach(hitWidth: CGFloat) -> CGFloat { max(hitWidth, right - left) / 2 }
 }

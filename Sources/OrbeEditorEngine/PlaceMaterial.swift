@@ -11,9 +11,9 @@ struct PlaceMaterial: @unchecked Sendable {
   var sections: [PlaceSection] = []
   /// 左右の面の区画の、左の面の幅と、右の面の左端（pt）。
   var split: (left: Double, right: Double) = (0, 0)
-  /// 境の当たりの、線の中央から左右への広がり（pt）と、境を引いているか。
-  var dividerReach = 0.0
-  var dividerDragging = false
+  /// 左右の面の間の境の様式と、リサイズ強調を出すか（main の当たり判定 1 か所で決める）。
+  var dividerStyle = StackLayout.Divider.Style.line
+  var dividerHighlighted = false
   var size = CGSize.zero
   var scale: CGFloat = 2
   var space = FrameMaterial.defaultSpace

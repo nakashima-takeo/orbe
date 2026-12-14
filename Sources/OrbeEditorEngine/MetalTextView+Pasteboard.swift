@@ -129,7 +129,7 @@ extension MetalTextView {
     let point = surface.local(viewPoint)
     let target = surface.target(at: point)
     switch target {
-    case .button, .leadingMark, .rowBand: return nil
+    case .button, .leadingMark, .rowBand, .gutterButton, .gutterSpace, .numberSelect: return nil
     default: break
     }
     surface.input {
@@ -152,7 +152,7 @@ extension MetalTextView {
         surface.setPrimary(.zoneText)
       case .zoneSpace:
         surface.setPrimary(.body)
-      case .button, .leadingMark, .foldBand, .rowBand:
+      case .button, .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace, .numberSelect:
         break
       }
     }

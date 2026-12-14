@@ -36,6 +36,12 @@ extension MetalTextSurface {
         leadingMarkHover = nil
         publishLeadingMark()
       }
+      cancelNumberSelectDrag()
+      if numberSelectHover != nil {
+        numberSelectHover = nil
+        publishNumberSelect()
+      }
+      hoverGutterButton(nil)
       dropFoldBandHover()
       let sameSources = rows.sources.indices.map { i in
         i < rowSources.count && rowSources[i].value != nil
@@ -45,6 +51,8 @@ extension MetalTextSurface {
       rowSources = rows.sources.map { WeakRowSource(value: $0) }
       leadingMarkTarget = rows.leadingMarkTarget
       foldTarget = rows.foldTarget
+      actionGutterTarget = rows.actionGutterTarget
+      numberSelectTarget = rows.numberSelectTarget
       write { $0.rowSourceContents = sourceContents }
       syncZones(zoneList)
       syncInsertedSources(
@@ -192,6 +200,8 @@ extension MetalTextSurface {
       || presentation.leadingMark?.lineColor != self.presentation.leadingMark?.lineColor
       || presentation.foldBand != self.presentation.foldBand
       || presentation.rowBands != self.presentation.rowBands
+      || presentation.actionGutter != self.presentation.actionGutter
+      || presentation.numberSelectHover != self.presentation.numberSelectHover
     let previousMark = self.presentation.leadingMark
     let previousBand = self.presentation.foldBand
     let previousRowBands = self.presentation.rowBands
@@ -204,6 +214,7 @@ extension MetalTextSurface {
       write { $0.arrangement = arrangement }
       if presentation.foldBand != previousBand { placeFoldBand() }
       if !willReplaceRows, presentation.rowBands != previousRowBands { settleRowBandHeights() }
+      if presentation.actionGutter == nil { hoverGutterButton(nil) }
       if restyles { appearanceDidChange() }
       if presentation.leadingMark != previousMark {
         paintLeadingMark()
@@ -291,6 +302,8 @@ extension MetalTextSurface {
   private func retarget(_ rows: SurfaceRows) {
     leadingMarkTarget = rows.leadingMarkTarget
     foldTarget = rows.foldTarget
+    actionGutterTarget = rows.actionGutterTarget
+    numberSelectTarget = rows.numberSelectTarget
   }
 
   /// 今の並びが `insertions` と同じ（境と中身。絵の差し込みは同一性）か。

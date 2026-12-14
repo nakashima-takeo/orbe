@@ -136,6 +136,7 @@ private final class StackRecorder: SurfaceStack {
   var isGliding: Bool { inner.isGliding }
   var horizontalPosition: CGFloat { inner.horizontalPosition }
   func scroll(toX x: CGFloat) { inner.scroll(toX: x) }
+  func adjustScroll(by deltaY: CGFloat) { inner.adjustScroll(by: deltaY) }
   func redrawZone(_ zone: SurfaceZone) { inner.redrawZone(zone) }
   func close() { inner.close() }
 }

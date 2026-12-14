@@ -113,7 +113,8 @@ final class SurfacePlace {
   func press(_ surface: MetalTextSurface, _ target: SurfaceTarget) {
     switch target {
     case .body, .field, .zoneText, .zoneSpace: stack.makeKey(surface)
-    case .button, .leadingMark, .foldBand, .rowBand: break
+    case .button, .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace, .numberSelect:
+      break
     }
   }
 

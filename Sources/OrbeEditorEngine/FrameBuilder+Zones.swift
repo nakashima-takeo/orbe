@@ -113,7 +113,7 @@ extension FrameBuilder {
     drawPicture(
       look,
       at: (
-        ((Double(lead) - Double(mark.size.width)) / 2 * s).rounded(),
+        ((Double(c.gutter.action) + (Double(lead) - Double(mark.size.width)) / 2) * s).rounded(),
         top + ((g.lineHeight - Double(mark.size.height) * s) / 2).rounded()
       ), layer: .mark, source, c)
   }

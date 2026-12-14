@@ -159,13 +159,22 @@ extension MetalTextSurface {
       zonesResized = false
       partner?.settleGaps()
     }
-    if zoneImagesChanged {
-      zoneImagesChanged = false
-      let marks = [leadingMarkLook, foldBandIcons?.normal, foldBandIcons?.hover].compactMap { $0 }
-      var keys = Set((zones.values.map(\.material) + marks).flatMap(\.pixelKeys))
-      for icon in rowBandIcons.compactMap({ $0 }) { keys.insert(icon.key) }
-      painter.keep(images: keys)
+    if zoneImagesChanged { pruneZoneImages() }
+  }
+
+  /// どの絵の差し込み・帯・操作ガターも指さない画像の覚えを手放す。
+  private func pruneZoneImages() {
+    zoneImagesChanged = false
+    let marks = [leadingMarkLook].compactMap { $0 }
+    var keys = Set((zones.values.map(\.material) + marks).flatMap(\.pixelKeys))
+    if let icon = foldBandIcons?.normal { keys.insert(icon.key) }
+    if let icon = foldBandIcons?.hover { keys.insert(icon.key) }
+    for icon in rowBandIcons.compactMap({ $0 }) { keys.insert(icon.key) }
+    for iconSet in gutterButtonIcons {
+      if let icon = iconSet.normal { keys.insert(icon.key) }
+      if let icon = iconSet.hover { keys.insert(icon.key) }
     }
+    painter.keep(images: keys)
   }
 
   /// 載せる側が描いた絵の高さで並びの高さを置き直す（差し込んだ行の列と折り返しは引き継ぎ、見えている先頭の行は確定で保つ）。
@@ -220,10 +229,14 @@ extension MetalTextSurface {
     hovering = true
     defer { hovering = false }
     hoverLeadingMark(at: point)
+    hoverNumberSelect(at: point)
     let found = point.map(target(at:))
     var band: Int?
     if case .foldBand(let index) = found { band = index }
     hoverFoldBand(band)
+    var gutterButton: Int?
+    if case .gutterButton(let id) = found { gutterButton = id }
+    hoverGutterButton(gutterButton)
     var next: HoveredButton?
     if case .button(let entry, let button) = found {
       next = HoveredButton(zone: ObjectIdentifier(entry.zone), id: button.id)
@@ -241,6 +254,9 @@ extension MetalTextSurface {
     guard
       rows.hasZones || hoveredButton != nil || showsLeadingMarks || leadingMarkHover != nil
         || rows.hasBands || foldBandHover != nil || rows.hasRowBands
+        || presentation.actionGutter != nil || gutterButtonHover != nil
+        || rows.hasNumberSelect || numberSelectHover != nil
+        || (stack?.layout.divider.highlight != nil && stack?.pointer != nil)
     else { return }
     place?.viewIfLoaded?.refreshPointer()
   }
