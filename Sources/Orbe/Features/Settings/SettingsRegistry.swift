@@ -165,7 +165,7 @@ enum SettingsRegistry {
         ),
         guiConf: nil,
         display: { v, _ in if case .string(let s) = v { return s } else { return "" } },
-        unsetPlaceholderKey: .settingsUnset),
+        unsetPlaceholderKey: .settingsHarnessDefaultAgentAuto),
       SettingDescriptor(
         id: .backgroundOpacity, key: "background-opacity", labelKey: .settingsBackgroundOpacity,
         activation: .stepper,
@@ -292,12 +292,11 @@ enum SettingsRegistry {
   static let customSoundSourceIDs = Set(SettingKeys.customSoundSources.map(\.id))
 
   /// root に**行を持たない**項目（`rootOrder` 非掲載）。カスタム音源の 3 件は通知音サブのさらに
-  /// 奥（カスタム設定サブ）でだけ編集され、エージェント起動コマンドの 3 件は root の
-  /// 「エージェントの起動コマンド」1 行へ集約される。`harness-adapter-command-*` の 3 件は
-  /// パレット非掲載（`orb config` / `control.sock` 専用）——`all ⊇ rootOrder` であって等しくはない、
+  /// 奥（カスタム設定サブ）で、エージェント起動コマンドの 3 件は root の「エージェントの起動コマンド」
+  /// 1 行から、`harness-adapter-command-*` の 3 件は設定パレット「ACP アダプタ」配下のカスタムコマンド
+  /// 編集画面（および `orb config` / `control.sock`）で編集する——`all ⊇ rootOrder` であって等しくはない、
   /// という不変条件をこの集合が明示する。
   static let nonRootIDs: Set<SettingID> = [
-    .harnessDefaultAgent,
     .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
     .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
     .notificationSoundCustomDone, .notificationSoundCustomWaiting,
@@ -311,7 +310,7 @@ enum SettingsRegistry {
       SettingID.fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
       .fontFamily, .tabTitleFontFamily, .emojiFont,
       // エージェント
-      .defaultAgent, .agentStateIcons,
+      .defaultAgent, .harnessDefaultAgent, .agentStateIcons,
       // 通知
       .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
       .menuBarNotificationDuration,

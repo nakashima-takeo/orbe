@@ -20,6 +20,8 @@ struct HarnessSettingsContext {
   let repositoryTarget: HarnessRepositoryTarget?
   /// アクティブ workspace の実効 `harness-default-agent`（ルートスコープ非依存）。
   let effectiveHarnessDefaultAgent: HarnessAgentKind?
+  let adapterResolver: HarnessAdapterResolver
+  let adapterCoordinator: HarnessAdapterCoordinator
   let userRoot: URL
   /// デバウンス予約 seam（返り値のクロージャでキャンセル可能）。既定は DispatchWorkItem(main)。
   let scheduleDebounce: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
@@ -34,6 +36,8 @@ struct HarnessSettingsContext {
     tabCwd: String?,
     repositoryTarget: HarnessRepositoryTarget?,
     effectiveHarnessDefaultAgent: HarnessAgentKind? = nil,
+    adapterResolver: HarnessAdapterResolver = HarnessAdapterResolver(),
+    adapterCoordinator: HarnessAdapterCoordinator? = nil,
     userRoot: URL = HomeFolder.url,
     scheduleDebounce: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void =
       HarnessSettingsContext.defaultScheduleDebounce,
@@ -46,12 +50,19 @@ struct HarnessSettingsContext {
     self.tabCwd = tabCwd
     self.repositoryTarget = repositoryTarget
     self.effectiveHarnessDefaultAgent = effectiveHarnessDefaultAgent
+    self.adapterResolver = adapterResolver
+    self.adapterCoordinator =
+      adapterCoordinator
+      ?? HarnessAdapterCoordinator(
+        manager: HarnessAdapterManager(isKindInUse: { _ in false }),
+        isKindInUse: { _ in false }
+      )
     self.userRoot = userRoot
     self.scheduleDebounce = scheduleDebounce
     self.copyToClipboard = copyToClipboard
   }
 
-  /// ルートのハーネスセクションへ並べる 3 つのサブパレット入口を生成する。
+  /// ルートのハーネスセクションへ並べるサブパレット入口を生成する。
   func makeEntries() -> [SettingsSubpaletteEntry] {
     [
       SettingsSubpaletteEntry(
@@ -66,6 +77,13 @@ struct HarnessSettingsContext {
         labelKey: .settingsHarnessSharedRulesLabel,
         makeController: { host in
           HarnessSharedRulesSubpaletteController(context: self, host: host)
+        }
+      ),
+      SettingsSubpaletteEntry(
+        id: .harnessAdapters,
+        labelKey: .harnessAdapterLabel,
+        makeController: { host in
+          HarnessAdaptersSubpaletteController(context: self, host: host)
         }
       ),
       SettingsSubpaletteEntry(

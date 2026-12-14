@@ -40,7 +40,7 @@ extension SettingsPaletteModel {
     case .fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
       .fontFamily, .tabTitleFontFamily, .emojiFont:
       .appearance
-    case .defaultAgent, .agentStateIcons:
+    case .defaultAgent, .harnessDefaultAgent, .agentStateIcons:
       .agents
     case .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
       .menuBarNotificationDuration:
@@ -48,8 +48,7 @@ extension SettingsPaletteModel {
     case .worktreeDir, .scmAutoFetch, .browserLiveAutoOpen,
       .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays:
       .workflow
-    case .harnessDefaultAgent,
-      .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
+    case .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
       .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
       .notificationSoundCustomDone, .notificationSoundCustomWaiting,
       .notificationSoundCustomWaitingSameAsDone:

@@ -41,9 +41,9 @@ import SwiftUI
 
   // ドリル遷移（drillIn/returnTo*）を `SettingsPaletteModel+Navigation` へ分離するため internal。
   enum Mode {
-    case root, font, tabTitleFont, emojiFont, theme, agent, agentLaunchCommands, agentStates,
-      agentIcon(AgentStateIcon.Kind), worktreeDirPresets, worktreeDirCustom, language, update,
-      notificationSound, notificationSoundCustom, subpalette
+    case root, font, tabTitleFont, emojiFont, theme, agent, harnessDefaultAgent,
+      agentLaunchCommands, agentStates, agentIcon(AgentStateIcon.Kind), worktreeDirPresets,
+      worktreeDirCustom, language, update, notificationSound, notificationSoundCustom, subpalette
   }
 
   /// root 行。先頭のスコープ切替行と、セクション見出し・設定行・特別行・ハーネス委譲行。
@@ -247,10 +247,7 @@ import SwiftUI
   func focus() { render.focus() }
 
   /// 単一代入を values へ反映し、提示元へ通知する（面ごとの確定処理も必ずこの漏斗を通す）。
-  func assign(_ change: SettingChange) {
-    values.apply(change)
-    onApply(change, values.scope)
-  }
+  func assign(_ change: SettingChange) { assign(change, scope: values.scope) }
 
   // MARK: - モード遷移・描画
 
@@ -291,6 +288,7 @@ import SwiftUI
     case .emojiFont: rebuildEmojiFont()
     case .theme: rebuildTheme()
     case .agent: rebuildAgent()
+    case .harnessDefaultAgent: rebuildHarnessDefaultAgent()
     case .agentLaunchCommands: rebuildAgentLaunchCommands()
     case .agentStates: rebuildAgentStates()
     case .agentIcon(let kind): rebuildAgentIcon(kind: kind)

@@ -19,7 +19,7 @@ final class HarnessPromptPreviewModel {
   private(set) var displayPreview: HarnessSettingsContext.UntrustedDisplayPreview
   private(set) var copiedFeedback = false
 
-  init(context: HarnessSettingsContext) {
+  init(context: HarnessSettingsContext, initialAgent: HarnessAgentKind? = nil) {
     self.context = context
     let configSnapshot = context.configStore.snapshot()
     let effectivePath = HarnessRepositoryTarget.effectivePath(
@@ -29,16 +29,16 @@ final class HarnessPromptPreviewModel {
       repositoryPath: effectivePath,
       workspaceId: context.workspaceId,
       config: configSnapshot)
-    let initialAgent = context.effectiveHarnessDefaultAgent ?? .claude
+    let resolvedAgent = initialAgent ?? context.effectiveHarnessDefaultAgent ?? .claude
     let initialPreview = HarnessPromptComposer.previewRuntime(
-      kind: initialAgent,
+      kind: resolvedAgent,
       target: .root,
       workspaceId: context.workspaceId,
       catalog: loadedCatalog,
       config: configSnapshot)
     self.configSnapshot = configSnapshot
     self.catalog = loadedCatalog
-    self.activeAgent = initialAgent
+    self.activeAgent = resolvedAgent
     self.preview = initialPreview
     self.totalCharacterCount = initialPreview.text.count
     self.displayPreview = HarnessSettingsContext.formatForUntrustedDisplay(
