@@ -74,6 +74,7 @@ extension WindowController {
     model.overlay = .settingsPalette
     p.focus()
     reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
+    p.startHarnessCatalogScan()
   }
 
   /// 設定パレット内の委譲サブ画面で編集中の未フラッシュ内容を同期確定する（終了時・離脱時の保護）。
@@ -96,7 +97,16 @@ extension WindowController {
         workspaceRootPath: current.rootPath,
         tabCwd: activeCwd,
         repositoryTarget: target,
-        effectiveHarnessDefaultAgent: effectiveDefaultAgent)
+        effectiveHarnessDefaultAgent: effectiveDefaultAgent,
+        cachedModelChoice: { [weak self] kind in
+          self?.harnessRuntime.hubRegistry.cachedModelChoice(for: kind)
+        },
+        canInsertIntoComposer: { [weak self] in
+          self?.canInsertIntoActiveHarnessComposer ?? false
+        },
+        insertIntoComposer: { [weak self] text in
+          self?.insertIntoActiveHarnessComposer(text) ?? false
+        })
     }
   }
 
