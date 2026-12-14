@@ -81,36 +81,107 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     XCTAssertTrue(hasTopRule(clean), "rulesTop が true なら上端に罫線を引く")
   }
 
-  /// Changes の見出しは従来どおり、戻りボタン「一覧」、右側は左詰めで区切り線と「ファイルを開く」を並べる。
-  func testChangesHeaderKeepsLeftAlignedDividerAndOpenFile() throws {
+  /// Changes の見出しは戻りボタン「一覧」、右端寄せのアイコンボタン列（未ステージ・一部ステージ済み＋進捗リング）を構成する。
+  func testChangesHeaderShowsUnstagedAndPartialWithProgressRing() throws {
     let header = DiffFileHeader(
       key("Sources/a.swift"),
       facts: .changes(file("Sources/a.swift", .modified, opens: true), usesDocument: true),
       mark: .none)
     let width: CGFloat = 900
-    let picture = DiffHeaderPicture.compose(
+
+    let unstaged = DiffHeaderPicture.compose(
       DiffHeaderValue(
         header: header, lineCounts: GitLineCounts(added: 1, deleted: 0),
-        navigation: .back(.list), unresolvedCount: 3, isPullRequest: false, collapsed: nil,
-        rulesTop: false, language: .ja),
+        navigation: .back(.list), unresolvedCount: 3,
+        stageState: .unstaged(canStage: true, canDiscard: true), isPullRequest: false,
+        collapsed: nil, rulesTop: false, language: .ja),
       hovered: nil, width: width)
-    let texts = picture.layers.flatMap(\.layer.elements).compactMap { element -> String? in
+    let texts = unstaged.layers.flatMap(\.layer.elements).compactMap { element -> String? in
       guard case .text(let line) = element else { return nil }
       return line.runs.map(\.string).joined()
     }
-    let buttons = headerButtons(in: picture)
+    let unstagedButtons = headerButtons(in: unstaged)
     XCTAssertTrue(texts.contains(L10n.string(.editorDiffBack, .ja)), "Changes の戻りは「一覧」")
-    XCTAssertTrue(texts.contains(L10n.string(.editorScmOpenFile, .ja)), "Changes は「ファイルを開く」")
+    XCTAssertFalse(
+      texts.contains(L10n.string(.editorScmOpenFile, .ja)), "Changes のファイルを開くはアイコンのみ")
     XCTAssertFalse(
       texts.contains(L10n.format(.editorPrHeaderUnresolved, .ja, 3)), "Changes に未解決数は出さない")
-    let open = try XCTUnwrap(buttons[.openFile])
-    XCTAssertLessThan(open.maxX, width - 200, "Changes の右側部品は右端へ寄せず左から詰める")
-    let dividers = picture.layers.flatMap(\.layer.elements).filter { element in
+    let open = try XCTUnwrap(unstagedButtons[.openFile])
+    let stage = try XCTUnwrap(unstagedButtons[.stageFile])
+    let discard = try XCTUnwrap(unstagedButtons[.discardFile])
+    XCTAssertEqual(open.maxX, width - Theme.Layout.editorDiffHeaderTrailing, accuracy: 0.5)
+    XCTAssertEqual(open.width, Theme.Layout.editorDiffHeaderIconButtonWidth)
+    XCTAssertLessThan(discard.maxX, stage.minX)
+    XCTAssertLessThan(stage.maxX, open.minX)
+
+    let partial = DiffHeaderPicture.compose(
+      DiffHeaderValue(
+        header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
+        stageState: .partial(.init(staged: 1, total: 2), canStage: true), isPullRequest: false,
+        collapsed: false, rulesTop: false, language: .ja),
+      hovered: nil, width: width)
+    let partialButtons = headerButtons(in: partial)
+    XCTAssertNotNil(partialButtons[.unstageFile])
+    XCTAssertNotNil(partialButtons[.stageFile])
+    XCTAssertNil(partialButtons[.discardFile])
+    let ringImage = try XCTUnwrap(DiffHeaderGlyphs.progressRing(for: .init(staged: 1, total: 2)))
+    let hasRing = partial.layers.flatMap(\.layer.elements).contains {
+      if case .image(let img) = $0 { return img.image === ringImage }
+      return false
+    }
+    XCTAssertTrue(hasRing, "有効進捗比ありなら進捗リングを置く")
+
+    let partialNoRing = DiffHeaderPicture.compose(
+      DiffHeaderValue(
+        header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
+        stageState: .partial(nil, canStage: false), isPullRequest: false,
+        collapsed: false, rulesTop: false, language: .ja),
+      hovered: nil, width: width)
+    XCTAssertNotNil(headerButtons(in: partialNoRing)[.unstageFile])
+    XCTAssertNil(headerButtons(in: partialNoRing)[.stageFile], "canStage == false はステージボタン省略")
+  }
+
+  /// 全ステージ済みは紫見出し面＋解除ボタン、競合・変更なしは区切り線なしで開くアイコンのみにする。
+  func testChangesHeaderShowsStagedSurfaceAndOmitsActionsWhenConflicted() throws {
+    let header = DiffFileHeader(
+      key("Sources/a.swift"),
+      facts: .changes(file("Sources/a.swift", .modified, opens: true), usesDocument: true),
+      mark: .none)
+    let width: CGFloat = 900
+
+    let staged = DiffHeaderPicture.compose(
+      DiffHeaderValue(
+        header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
+        stageState: .staged, isPullRequest: false, collapsed: false, rulesTop: true, language: .ja),
+      hovered: nil, width: width)
+    let stagedGround = staged.layers.flatMap(\.layer.elements).compactMap { element -> NSColor? in
+      if case .box(let box) = element, box.frame.minY == 0,
+        box.frame.height == Theme.Layout.editorDiffHeader - Theme.Stroke.hairline
+      {
+        return box.fill
+      }
+      return nil
+    }.first
+    XCTAssertEqual(stagedGround, Theme.Color.editorDiffHeaderStagedGround, "全ステージ済みは紫見出し面")
+    XCTAssertNotNil(headerButtons(in: staged)[.unstageFile])
+    XCTAssertNil(headerButtons(in: staged)[.stageFile])
+
+    let conflicted = DiffHeaderPicture.compose(
+      DiffHeaderValue(
+        header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
+        stageState: nil, isPullRequest: false, collapsed: false, rulesTop: false, language: .ja),
+      hovered: nil, width: width)
+    let conflictedButtons = headerButtons(in: conflicted)
+    XCTAssertNotNil(conflictedButtons[.openFile])
+    XCTAssertNil(conflictedButtons[.stageFile])
+    XCTAssertNil(conflictedButtons[.unstageFile])
+    XCTAssertNil(conflictedButtons[.discardFile])
+    let dividers = conflicted.layers.flatMap(\.layer.elements).filter { element in
       guard case .box(let box) = element else { return false }
       return box.frame.width == Theme.Stroke.hairline
         && box.frame.height == Theme.Layout.editorDiffHeaderDivider
     }
-    XCTAssertEqual(dividers.count, 2, "戻りボタンの後ろと「ファイルを開く」の前に区切り線がある")
+    XCTAssertEqual(dividers.count, 0, "ステージ系部品が無ければ右側区切り線を省略する")
   }
 
   /// 狭い幅の PR 見出しではフォルダが頭から省略されてファイル名は残り、右側部品列と重ならず幅内に収まる。

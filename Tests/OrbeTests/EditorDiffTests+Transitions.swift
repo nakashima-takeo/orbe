@@ -199,7 +199,10 @@ extension EditorDiffTests {
       let removed = hunks.flatMap { Array($0.oldLines) }
       let added = hunks.flatMap { Array($0.newLines) }
       let lines = DiffRows.Side(new.map(TextRope.init)).lines
-      let actualAdded = (0..<lines).filter { surface.rows.style(ofLine: $0) == DiffStyle.added }
+      let expectedAddedStyle =
+        shown.id.kind == .staged && !shown.source.isSubmodule
+        ? DiffStyle.stagedAdded : DiffStyle.added
+      let actualAdded = (0..<lines).filter { surface.rows.style(ofLine: $0) == expectedAddedStyle }
       guard removedLines(surface.rows) == removed, actualAdded == added else {
         return "面の並び 削除 \(removedLines(surface.rows))・追加 \(actualAdded)・期待 \(removed)・\(added)"
       }
