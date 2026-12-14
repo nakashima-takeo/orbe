@@ -6,6 +6,8 @@ import Foundation
 struct HarnessSettingsContext {
   nonisolated static let maxPreviewDisplayScalars =
     HarnessTextSanitizer.defaultUntrustedDisplayScalars
+  /// 既定クリップボード書込先（テスト隔離では `TestIsolation` がケース専用 pasteboard へ差し替える）。
+  nonisolated(unsafe) static var defaultPasteboard: NSPasteboard = .general
 
   let configStore: HarnessConfigStore
   let workspaceId: UUID
@@ -18,7 +20,7 @@ struct HarnessSettingsContext {
   let userRoot: URL
   /// デバウンス予約 seam（返り値のクロージャでキャンセル可能）。既定は DispatchWorkItem(main)。
   let scheduleDebounce: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
-  /// クリップボード書込 seam。既定は NSPasteboard.general。
+  /// クリップボード書込 seam。既定は `defaultPasteboard`（本番は `NSPasteboard.general`）。
   let copyToClipboard: (String) -> Void
   /// 直近接続時の CLI 別モデル候補キャッシュ参照 seam。
   let cachedModelChoice: (HarnessAgentKind) -> HarnessModelChoice?
@@ -172,7 +174,7 @@ struct HarnessSettingsContext {
 
   nonisolated static func defaultCopyToClipboard(_ text: String) {
     MainActor.assumeIsolated {
-      let pasteboard = NSPasteboard.general
+      let pasteboard = defaultPasteboard
       pasteboard.clearContents()
       pasteboard.setString(text, forType: .string)
     }
