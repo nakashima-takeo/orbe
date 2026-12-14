@@ -51,7 +51,7 @@ struct PrCommentBlock: Sendable, Equatable {
 /// までで、ほかの記法（表・画像・HTML・脚注など）は書かれた字のまま段落かインラインの字にする——GitHub が見せる
 /// 字は欠けない。HTML のコメントは GitHub でも見えないので出さない。脚注拡張が有効なときは cmark-gfm が見せる形で出し
 /// （参照は書かれたラベルのまま、定義は本文の末尾に参照された順で出し、参照されない定義と同じラベルの 2 つ目の定義は出さない）、
-/// 無効なときはコードブロック外の脚注定義を前処理で保護して書かれた字のまま段落として出す。
+/// 無効なときはコードブロック・HTML・表・複数行インラインコード／HTML 外の行頭脚注定義を 2 パス AST 保護で書かれた字のまま段落として出す。
 ///
 /// 解析は cmark-gfm（GitHub と同じ表・取り消し線の拡張。smart punctuation は付けない）で、木は cmark の走査で平らに
 /// たどる——仕事も stack の深さも、入れ子の深さに依らない（深い引用の本文 1 つでスレッドの stack が溢れない）。字下げは
@@ -143,12 +143,33 @@ enum PrCommentMarkdown {
     // 改行を LF にそろえる（cmark は CR と CRLF も行の終わりに数えるが、書かれた字を切り出す行は LF で数える）。
     let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
       .replacingOccurrences(of: "\r", with: "\n")
-    // 脚注拡張を無効にするスタイルでは、コードブロック外の脚注定義がリンク参照定義として消費されないよう前処理で保護する。
-    let source =
-      style.parseFootnotes ? normalized : escapeFootnoteDefinitions(normalized)
     cmark_gfm_core_extensions_ensure_registered()
-    let options = CMARK_OPT_DEFAULT | (style.parseFootnotes ? CMARK_OPT_FOOTNOTES : 0)
-    guard let parser = cmark_parser_new(options) else { return [] }
+    let resolved: (source: String, document: Node)
+    if !style.parseFootnotes, normalized.contains("[^") {
+      // 脚注拡張を無効にするスタイルでは、非エスケープ構文外の行頭脚注定義がリンク参照定義として消費されないよう保護する。
+      guard
+        let first = parseDocument(normalized, options: CMARK_OPT_DEFAULT | CMARK_OPT_SOURCEPOS)
+      else { return [] }
+      if let escaped = escapeFootnoteDefinitions(in: normalized, document: first) {
+        cmark_node_free(first)
+        guard let second = parseDocument(escaped, options: CMARK_OPT_DEFAULT) else { return [] }
+        resolved = (escaped, second)
+      } else {
+        resolved = (normalized, first)
+      }
+    } else {
+      let options = CMARK_OPT_DEFAULT | (style.parseFootnotes ? CMARK_OPT_FOOTNOTES : 0)
+      guard let document = parseDocument(normalized, options: options) else { return [] }
+      resolved = (normalized, document)
+    }
+    defer { cmark_node_free(resolved.document) }
+    var converter = Converter(source: resolved.source, style: style)
+    converter.walk(resolved.document)
+    return converter.blocks
+  }
+
+  private static func parseDocument(_ source: String, options: Int32) -> Node? {
+    guard let parser = cmark_parser_new(options) else { return nil }
     defer { cmark_parser_free(parser) }
     for name in ["table", "strikethrough"] {
       if let syntax = cmark_find_syntax_extension(name) {
@@ -158,10 +179,6 @@ enum PrCommentMarkdown {
     source.utf8CString.withUnsafeBufferPointer { buffer in
       cmark_parser_feed(parser, buffer.baseAddress, buffer.count - 1)
     }
-    guard let document = cmark_parser_finish(parser) else { return [] }
-    defer { cmark_node_free(document) }
-    var converter = Converter(source: source, style: style)
-    converter.walk(document)
-    return converter.blocks
+    return cmark_parser_finish(parser)
   }
 }
