@@ -120,14 +120,17 @@ extension WindowController {
   }
 
   /// ⌘E。選んでいるタブのエディターを開く・閉じる（動きつき）。選んでいるタブが無ければ（ボード・空）、⌘T が新しいタブを
-  /// 入れる連（root の連）の左端のタブを選んでエディターで見せる。その連が無ければ、⌘T と同じ規則で新しいタブを起こし、
-  /// 選んでエディターで見せる。エディターは連が持つので、既存の連があるのに新しいタブを足しても、使わないシェルのタブが
-  /// 増えるだけになる。
+  /// 入れる連（root の連）から休眠ハーネスタブ以外の左端のタブ（端末タブまたは既に活性化済みのハーネスタブ）を選んで
+  /// エディターで見せる。root の連が無いか休眠ハーネスタブのみなら、休眠ハーネスタブを起こさず ⌘T と同じ規則で新しい
+  /// シェルのタブを起こし、選んでエディターで見せる。エディターは連が持つので、使える既存タブがあるのに新しいタブを足しても、
+  /// 使わないシェルのタブが増えるだけになる。
   /// 全面ブラウザ表示中は反転せず全面を閉じてエディターを開き、右シート表示中は右シートを残して下層だけを切り替える。
   func toggleEditorFace() {
     guard let tab = activeTab else {
       let key = GitWorktreeRoot.root(of: store.baseDirectory(inWorkspaceAt: activeWorkspace))
-      if let lead = leadingTab(ofKey: key, in: current) {
+      if let lead = current.tabs.first(where: {
+        $0.groupKey == key && ($0.isTerminal || $0.activated)
+      }) {
         showInEditor(lead)
       } else {
         openTab(workspaceIndex: activeWorkspace, cwd: nil, selection: .editor)
