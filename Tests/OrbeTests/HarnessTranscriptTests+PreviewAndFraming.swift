@@ -134,7 +134,7 @@ extension HarnessTranscriptTests {
     XCTAssertEqual(pathCut.items.count, 2)
     XCTAssertEqual(pathCut.items[1], .text("tail"))
     if case .diff(let trimmed, _, _) = pathCut.items[0] {
-      XCTAssertEqual(trimmed.count, maxPath)
+      XCTAssertEqual(trimmed, String(repeating: "p", count: maxPath - 1) + "…")
     } else {
       XCTFail("先頭 diff が返っていない")
     }
@@ -144,13 +144,19 @@ extension HarnessTranscriptTests {
       .diff(path: noisyPath, oldText: "o", newText: "n")
     ])
     XCTAssertTrue(scanCut.truncated)
-    XCTAssertEqual(scanCut.items, [.diff(path: "", oldText: "o", newText: "n")])
+    let expectedEscapedSpaces = String(repeating: "\\u{0020}", count: (maxPath - 1) / 8) + "…"
+    XCTAssertEqual(scanCut.items, [.diff(path: expectedEscapedSpaces, oldText: "o", newText: "n")])
 
     let exactPathWithSpaces = String(repeating: "p", count: maxPath) + "   "
-    let notCut = HarnessTextSanitizer.sanitizePermissionContent([
+    let trailingSpaceCut = HarnessTextSanitizer.sanitizePermissionContent([
       .diff(path: exactPathWithSpaces, oldText: "o", newText: "n")
     ])
-    XCTAssertFalse(notCut.truncated, "末尾 ASCII 空白のみは切り詰め扱いにしない")
+    XCTAssertTrue(
+      trailingSpaceCut.truncated, "識別子系では末尾 ASCII 空白も可視化対象のため上限超過で truncated にする")
+    XCTAssertFalse(
+      HarnessTextSanitizer.sanitizeApprovalSingleLineResult(exactPathWithSpaces, limit: maxPath)
+        .truncated,
+      "対照: UI ラベル系では末尾 ASCII 空白のみは切り詰め扱いにしない")
 
     let exactPathWithHidden = String(repeating: "p", count: maxPath) + "\u{202E}"
     let hiddenCut = HarnessTextSanitizer.sanitizePermissionContent([
@@ -212,7 +218,7 @@ extension HarnessTranscriptTests {
       opts.map(\.name),
       [
         "Allow\\u{000D}\\u{000A}\\u{202E}\\u{0007}once",
-        String(repeating: "a", count: limit),
+        String(repeating: "a", count: limit - 1) + "…",
         "fb\\u{202E}\\u{000A}id",
         "option",
       ])

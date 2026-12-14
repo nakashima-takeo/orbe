@@ -24,7 +24,7 @@ extension HarnessTextSanitizer {
     switch scalar.value {
     case 0x200D, 0xFE0E, 0xFE0F:
       return false
-    case 0xFFF9...0xFFFB:
+    case 0xFFF9...0xFFFC:
       return true
     default:
       break
@@ -95,8 +95,9 @@ extension HarnessTextSanitizer {
       text: String(output), truncated: truncated, containsHiddenCharacters: containsHidden)
   }
 
-  /// 承認 UI・信頼対象識別子向けの単一行可視化。ASCII 空白 `0x20` のみ前後 trim し、
-  /// 制御・不可視・非 ASCII 空白を `.singleLineCommand` で `\u{XXXX}` 可視化する（既変換文字列に冪等）。
+  /// 承認 UI ラベル向けの単一行可視化。ASCII 空白 `0x20` のみ前後 trim し、
+  /// 制御・不可視・非 ASCII 空白を `.singleLineCommand` で `\u{XXXX}` 可視化する。
+  /// 切り詰め発生時は最大 `limit` スカラ以内で末尾 `"…"` を付与する（同一 `limit` 再適用に冪等）。
   static func sanitizeApprovalSingleLine(
     _ raw: String,
     limit: Int = defaultTitleLimit
@@ -117,44 +118,75 @@ extension HarnessTextSanitizer {
     _ raw: String,
     limit: Int = defaultTitleLimit
   ) -> (text: String, truncated: Bool) {
+    sanitizeApprovalCore(raw, limit: limit, edgeSpaces: .trim)
+  }
+
+  /// 信頼対象・パス等の識別子向け単一行可視化。中間の ASCII 空白 `0x20` は保持しつつ、
+  /// 先頭・末尾の `0x20`（および空白のみの入力）を `\u{0020}` として可視化する。
+  /// 切り詰め発生時は最大 `limit` スカラ以内で末尾 `"…"` を付与する（同一 `limit` 再適用に冪等）。
+  static func sanitizeApprovalIdentifier(
+    _ raw: String,
+    limit: Int = defaultTitleLimit
+  ) -> String {
+    sanitizeApprovalIdentifierResult(raw, limit: limit).text
+  }
+
+  static func sanitizeApprovalIdentifierResult(
+    _ raw: String,
+    limit: Int = defaultTitleLimit
+  ) -> (text: String, truncated: Bool) {
+    sanitizeApprovalCore(raw, limit: limit, edgeSpaces: .escape)
+  }
+
+  private enum ApprovalEdgeSpaces {
+    case trim
+    case escape
+  }
+
+  private static func sanitizeApprovalCore(
+    _ raw: String,
+    limit: Int,
+    edgeSpaces: ApprovalEdgeSpaces
+  ) -> (text: String, truncated: Bool) {
     guard !raw.isEmpty else { return ("", false) }
     guard limit > 0 else {
-      return ("", raw.unicodeScalars.contains { $0.value != 0x20 })
+      let hasContent =
+        edgeSpaces == .escape || raw.unicodeScalars.contains { $0.value != 0x20 }
+      return ("", hasContent)
     }
     let maxScanned = limit.multipliedReportingOverflow(by: 8).overflow ? Int.max : limit * 8
     let view = raw.unicodeScalars
     var index = view.startIndex
     var scanned = 0
+    var buffer = ApprovalLineBuffer(limit: limit, estimatedCapacity: raw.utf8.count)
 
-    while index < view.endIndex, view[index].value == 0x20 {
-      if scanned >= maxScanned { return ("", true) }
-      scanned += 1
-      index = view.index(after: index)
+    guard
+      buffer.consumeLeadingSpaces(
+        in: view, index: &index, scanned: &scanned, maxScanned: maxScanned,
+        escapeSpaces: edgeSpaces == .escape)
+    else {
+      return (buffer.finishTruncated(), true)
     }
-    guard index < view.endIndex else { return ("", false) }
-
-    var output = String.UnicodeScalarView()
-    output.reserveCapacity(min(raw.utf8.count, limit))
-    var emitted = 0
-    var pendingSpaces = 0
+    guard index < view.endIndex else { return (buffer.finish(), false) }
 
     while index < view.endIndex {
-      if scanned >= maxScanned { return (String(output), true) }
+      if scanned >= maxScanned { return (buffer.finishTruncated(), true) }
       let scalar = view[index]
       scanned += 1
       index = view.index(after: index)
-
       if scalar.value == 0x20 {
-        pendingSpaces += 1
+        buffer.pendingSpaces += 1
         continue
       }
-      if !appendApprovalScalar(
-        scalar, limit: limit, output: &output, emitted: &emitted, pendingSpaces: &pendingSpaces)
-      {
-        return (String(output), true)
+      if !buffer.appendNonSpaceScalar(scalar) {
+        return (buffer.finishTruncated(), true)
       }
     }
-    return (String(output), false)
+
+    if edgeSpaces == .escape, !buffer.flushTrailingEscapedSpaces() {
+      return (buffer.finishTruncated(), true)
+    }
+    return (buffer.finish(), false)
   }
 
   private enum DisplayPiece {
@@ -168,7 +200,7 @@ extension HarnessTextSanitizer {
   }
 
   private static func isStrictHiddenOrSpoofingScalar(_ scalar: UnicodeScalar) -> Bool {
-    if isTagScalar(scalar) || (0xFFF9...0xFFFB).contains(scalar.value) { return true }
+    if isTagScalar(scalar) || (0xFFF9...0xFFFC).contains(scalar.value) { return true }
     let props = scalar.properties
     if props.isDefaultIgnorableCodePoint || props.isBidiControl { return true }
     switch props.generalCategory {
@@ -217,30 +249,79 @@ extension HarnessTextSanitizer {
       return true
     }
   }
+}
 
-  private static func appendApprovalScalar(
-    _ scalar: UnicodeScalar,
-    limit: Int,
-    output: inout String.UnicodeScalarView,
-    emitted: inout Int,
-    pendingSpaces: inout Int
+private struct ApprovalLineBuffer {
+  private static let escapedSpace = Array("\\u{0020}".unicodeScalars)
+
+  let limit: Int
+  var scalars: [UnicodeScalar] = []
+  var truncatedPrefixCount = 0
+  var pendingSpaces = 0
+
+  init(limit: Int, estimatedCapacity: Int) {
+    self.limit = limit
+    scalars.reserveCapacity(min(estimatedCapacity, limit))
+  }
+
+  mutating func consumeLeadingSpaces(
+    in view: String.UnicodeScalarView,
+    index: inout String.UnicodeScalarView.Index,
+    scanned: inout Int,
+    maxScanned: Int,
+    escapeSpaces: Bool
   ) -> Bool {
+    while index < view.endIndex, view[index].value == 0x20 {
+      guard scanned < maxScanned else { return false }
+      scanned += 1
+      index = view.index(after: index)
+      if escapeSpaces, !appendEscapedSpace() { return false }
+    }
+    return true
+  }
+
+  mutating func flushTrailingEscapedSpaces() -> Bool {
+    guard pendingSpaces > 0 else { return true }
+    let count = pendingSpaces
+    pendingSpaces = 0
+    for _ in 0..<count where !appendEscapedSpace() { return false }
+    return true
+  }
+
+  mutating func appendEscapedSpace() -> Bool {
+    let piece = Self.escapedSpace
+    guard scalars.count + piece.count <= limit else { return false }
+    scalars.append(contentsOf: piece)
+    if scalars.count < limit { truncatedPrefixCount = scalars.count }
+    return true
+  }
+
+  mutating func appendNonSpaceScalar(_ scalar: UnicodeScalar) -> Bool {
     let escaped =
-      isHiddenOrSpoofingScalar(scalar, mode: .singleLineCommand)
-      ? formatEscapedScalar(scalar) : nil
+      HarnessTextSanitizer.isHiddenOrSpoofingScalar(scalar, mode: .singleLineCommand)
+      ? HarnessTextSanitizer.formatEscapedScalar(scalar) : nil
     let pieceCount = escaped?.unicodeScalars.count ?? 1
-    guard emitted + pendingSpaces + pieceCount <= limit else { return false }
+    guard scalars.count + pendingSpaces + pieceCount <= limit else { return false }
     if pendingSpaces > 0 {
-      for _ in 0..<pendingSpaces { output.append(" ") }
-      emitted += pendingSpaces
+      for _ in 0..<pendingSpaces { scalars.append(" ") }
       pendingSpaces = 0
     }
     if let escaped {
-      output.append(contentsOf: escaped.unicodeScalars)
+      scalars.append(contentsOf: escaped.unicodeScalars)
     } else {
-      output.append(scalar)
+      scalars.append(scalar)
     }
-    emitted += pieceCount
+    if scalars.count < limit { truncatedPrefixCount = scalars.count }
     return true
+  }
+
+  func finish() -> String {
+    String(String.UnicodeScalarView(scalars))
+  }
+
+  func finishTruncated() -> String {
+    var prefix = String.UnicodeScalarView(scalars[..<truncatedPrefixCount])
+    prefix.append("…")
+    return String(prefix)
   }
 }

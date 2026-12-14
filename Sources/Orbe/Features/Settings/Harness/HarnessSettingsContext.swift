@@ -162,13 +162,13 @@ struct HarnessSettingsContext {
 
   var sanitizedTargetName: String? {
     guard let target = repositoryTarget else { return nil }
-    let sanitized = HarnessTextSanitizer.sanitizeApprovalSingleLine(target.displayName, limit: 80)
+    let sanitized = HarnessTextSanitizer.sanitizeApprovalIdentifier(target.displayName, limit: 80)
     return sanitized.isEmpty ? "/" : sanitized
   }
 
   nonisolated static func abbreviateHomePath(_ path: String) -> String {
     let abbreviated = (path as NSString).abbreviatingWithTildeInPath
-    return HarnessTextSanitizer.sanitizeApprovalSingleLine(abbreviated, limit: 1_024)
+    return HarnessTextSanitizer.sanitizeApprovalIdentifier(abbreviated, limit: 1_024)
   }
 
   static func sanitizedStoreError(_ error: Error, l10n: LocalizationStore) -> String {

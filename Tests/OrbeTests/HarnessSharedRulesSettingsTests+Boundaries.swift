@@ -207,6 +207,7 @@ extension HarnessSharedRulesSettingsTests {
       ("\u{E0001}", "\\u{E0001}"), ("\u{E0041}", "\\u{E0041}"), ("\u{E007F}", "\\u{E007F}"),
       ("\u{E0100}", "\\u{E0100}"), ("\u{E01EF}", "\\u{E01EF}"), ("\u{FE00}", "\\u{FE00}"),
       ("\u{206A}", "\\u{206A}"), ("\u{FFF9}", "\\u{FFF9}"), ("\u{FFFB}", "\\u{FFFB}"),
+      ("\u{FFFC}", "\\u{FFFC}"),
       ("\u{3164}", "\\u{3164}"), ("\u{0008}", "\\u{0008}"), ("\u{001B}", "\\u{001B}"),
       ("\u{007F}", "\\u{007F}"), ("\u{000D}", "\\u{000D}"), ("\u{200B}", "\\u{200B}"),
       ("\u{200C}", "\\u{200C}"), ("\u{2028}", "\\u{2028}"), ("\u{2029}", "\\u{2029}"),
@@ -272,7 +273,7 @@ extension HarnessSharedRulesSettingsTests {
     defer { store.close() }
     let repoDir = try makeDir("shared-sanitize", git: true)
 
-    for invisibleWs in ["\u{202E}\u{0007}\n\t", "\u{200B}\u{2060}\u{FFF9}\u{FEFF}"] {
+    for invisibleWs in ["\u{202E}\u{0007}\n\t", "\u{200B}\u{2060}\u{FFF9}\u{FFFC}\u{FEFF}"] {
       let controlWsCtx = makeContext(store: store, dir: repoDir, workspaceName: invisibleWs)
       XCTAssertEqual(controlWsCtx.sanitizedWorkspaceName, "-", "空落ち時は生文字列へ落とさず \"-\" 固定")
     }
@@ -281,26 +282,10 @@ extension HarnessSharedRulesSettingsTests {
     XCTAssertEqual(normalWsCtx.sanitizedWorkspaceName, "dev ws")
 
     let l10n = LocalizationStore(language: .ja)
-    let spoofedScope = try XCTUnwrap(
-      HarnessRepositoryScope.directory("/tmp/prod-app\u{200B}\u{202E}"))
-    let spoofedTarget = HarnessRepositoryTarget(
-      worktreeRoot: "/tmp/prod-app\u{200B}\u{202E}", scope: spoofedScope)
-    let spoofedCtx = HarnessSettingsContext(
-      configStore: store, workspaceId: UUID(), workspaceName: "ws",
-      workspaceRootPath: "/tmp", tabCwd: nil, repositoryTarget: spoofedTarget)
-    XCTAssertEqual(spoofedCtx.sanitizedTargetName, "prod-app\\u{200B}\\u{202E}")
-    XCTAssertEqual(spoofedCtx.targetHeaderPill(l10n: l10n).label, "prod-app\\u{200B}\\u{202E}")
-
-    let spaceOnlyScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/   "))
-    let spaceOnlyTarget = HarnessRepositoryTarget(worktreeRoot: "/tmp/   ", scope: spaceOnlyScope)
-    let spaceOnlyCtx = HarnessSettingsContext(
-      configStore: store, workspaceId: UUID(), workspaceName: "ws",
-      workspaceRootPath: "/tmp", tabCwd: nil, repositoryTarget: spaceOnlyTarget)
-    XCTAssertEqual(spaceOnlyCtx.sanitizedTargetName, "/")
-    XCTAssertEqual(spaceOnlyCtx.targetHeaderPill(l10n: l10n).label, "/")
+    try assertTargetIdentifierSanitization(store: store, l10n: l10n)
 
     let home = FileManager.default.homeDirectoryForCurrentUser.path
-    let dirtyHomePath = "\(home)/proj\u{202E}\u{200B}evil\nline2\u{0007}\u{00A0}/CLAUDE.md"
+    let dirtyHomePath = "\(home)/proj\u{202E}\u{200B}evil\nline2\u{0007}\u{00A0}\u{FFFC}/CLAUDE.md "
     let sanitizedPath = HarnessSettingsContext.abbreviateHomePath(dirtyHomePath)
     XCTAssertTrue(sanitizedPath.hasPrefix("~/"), "ホーム配下は ~ 短縮される")
     XCTAssertFalse(sanitizedPath.contains("\u{202E}"))
@@ -308,6 +293,28 @@ extension HarnessSharedRulesSettingsTests {
     XCTAssertFalse(sanitizedPath.contains("\n"))
     XCTAssertFalse(sanitizedPath.contains("\u{0007}"))
     XCTAssertEqual(
-      sanitizedPath, "~/proj\\u{202E}\\u{200B}evil\\u{000A}line2\\u{0007}\\u{00A0}/CLAUDE.md")
+      sanitizedPath,
+      "~/proj\\u{202E}\\u{200B}evil\\u{000A}line2\\u{0007}\\u{00A0}\\u{FFFC}/CLAUDE.md\\u{0020}")
+  }
+
+  private func assertTargetIdentifierSanitization(
+    store: HarnessConfigStore, l10n: LocalizationStore
+  ) throws {
+    let cases: [(path: String, expected: String)] = [
+      ("/tmp/prod-app\u{200B}\u{202E}", "prod-app\\u{200B}\\u{202E}"),
+      ("/tmp/   ", "\\u{0020}\\u{0020}\\u{0020}"),
+      ("/tmp/ prod app ", "\\u{0020}prod app\\u{0020}"),
+      ("/tmp/prod-app" + String(repeating: " ", count: 72) + "x", "prod-app…"),
+      ("/tmp/prod-app\u{FFFC}", "prod-app\\u{FFFC}"),
+    ]
+    for item in cases {
+      let scope = try XCTUnwrap(HarnessRepositoryScope.directory(item.path))
+      let target = HarnessRepositoryTarget(worktreeRoot: item.path, scope: scope)
+      let ctx = HarnessSettingsContext(
+        configStore: store, workspaceId: UUID(), workspaceName: "ws",
+        workspaceRootPath: "/tmp", tabCwd: nil, repositoryTarget: target)
+      XCTAssertEqual(ctx.sanitizedTargetName, item.expected)
+      XCTAssertEqual(ctx.targetHeaderPill(l10n: l10n).label, item.expected)
+    }
   }
 }

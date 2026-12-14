@@ -250,6 +250,14 @@ extension HarnessDiffAndMarkdownTests {
       localization: en)
     XCTAssertTrue(plainEmpty.contains("No changes."))
     XCTAssertFalse(plainEmpty.contains("Diff is too large to display inline."))
+
+    // allowsEditorInspect == false 側は識別子可視化（前後 0x20・U+FFFC 可視化）を適用する。
+    let edgeSpacePreview = try renderedDiffBlockStrings(
+      path: " README\u{FFFC}.md ", result: truncatedOne, allowsEditorInspect: false,
+      localization: en)
+    XCTAssertTrue(
+      edgeSpacePreview.contains("\\u{0020}README\\u{FFFC}.md\\u{0020}"),
+      "got: \(edgeSpacePreview)")
   }
 
   private func renderedDiffBlockStrings(

@@ -11,8 +11,12 @@ struct HarnessDiffBlockView: View {
   @State private var viewportWidth: CGFloat = 0
 
   var body: some View {
-    let displayPath = HarnessTextSanitizer.sanitizeTitle(
-      path, limit: HarnessTextSanitizer.maxToolTitleLimit)
+    let displayPath =
+      allowsEditorInspect
+      ? HarnessTextSanitizer.sanitizeTitle(
+        path, limit: HarnessTextSanitizer.maxToolTitleLimit)
+      : HarnessTextSanitizer.sanitizeApprovalIdentifier(
+        path, limit: HarnessTextSanitizer.maxToolTitleLimit)
     VStack(alignment: .leading, spacing: Theme.Space.hair) {
       if !displayPath.isEmpty {
         Text(verbatim: displayPath)

@@ -30,7 +30,7 @@ extension HarnessTextSanitizer {
     newText: String,
     remaining: Int
   ) -> SanitizedDiff? {
-    let safePath = sanitizeApprovalSingleLineResult(path, limit: maxToolTitleLimit)
+    let safePath = sanitizeApprovalIdentifierResult(path, limit: maxToolTitleLimit)
     guard let oldText else {
       let safeNew = truncateUTF8Scalars(newText, maxBytes: remaining)
       if safeNew.text.isEmpty, safeNew.truncated { return nil }
