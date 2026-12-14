@@ -53,6 +53,7 @@ extension EditorDiffList {
     if let nextKey = next?.key {
       prepared[nextKey]?.refreshLineSelection()
     }
+    guard lineSelection == next else { return }
     let change: LineSelectionChange =
       if previous == nil, next != nil {
         .appeared(clickedY: clickedY)
@@ -65,14 +66,12 @@ extension EditorDiffList {
   }
 
   /// 変更行選択を解除する。
-  func clearLineSelection(
-    redraw: Bool = true, updatesWanted: Bool = true, compensateScroll: Bool = true
-  ) {
+  func clearLineSelection(redraw: Bool = true) {
     guard let previous = lineSelection else { return }
     lineSelection = nil
     if redraw { prepared[previous.key]?.refreshLineSelection() }
-    if updatesWanted, shape == .files { perform { update() } }
-    onLineSelectionChange?(.cleared(compensateScroll: compensateScroll))
+    if shape == .files { perform { update() } }
+    onLineSelectionChange?(.cleared(compensateScroll: true))
   }
 
   /// 選択バナーのボタンから選択行全体に対する操作を発行する。

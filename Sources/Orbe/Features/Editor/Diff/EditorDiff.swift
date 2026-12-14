@@ -161,12 +161,12 @@ final class EditorDiff {
 
   /// 新しい側の文書が `previous` から替わった（出どころが知らせる）。
   func documentDidSwitch(from previous: EditorDocument?) {
+    let hadPlan = appliedPlan != nil
     dropOldSurface()
     surfacesChanged = true
     content = .loading
     setResolved(.none)
     if presented != nil, let previous { release(previous) }
-    let hadPlan = appliedPlan != nil
     appliedPlan = nil
     appliedStageMode = nil
     gutterActions = []
@@ -179,8 +179,8 @@ final class EditorDiff {
   func setResolved(_ next: ResolvedState, indexSide: DiffStage.SideText? = nil) {
     let previousIndex = resolved.layeredIndex
     resolved = next
-    if !utf8Equal(previousIndex, next.layeredIndex) {
-      appliedPlan = nil
+    if appliedPlan != nil, !utf8Equal(previousIndex, next.layeredIndex) {
+      planChanged = true
     }
     if let index = next.layeredIndex {
       if !utf8Equal(previousIndex, index) {
@@ -266,16 +266,23 @@ final class EditorDiff {
     onPlanChange?()
   }
 
-  /// 底を持たない文書 diff（丸ごと置換・`DU`）および行選択保持中の同ハンク書き換えは本文変化で再構築を駆動する。
+  /// 底を持たない文書 diff（丸ごと置換・`DU`）、行選択保持中の同ハンク書き換え、および両側実在の空ファイル⇄非空 1 行遷移での
+  /// ステージ構成変化を本文変化で再構築する。
   private func documentTextDidChange() {
     guard presented != nil else { return }
     let hasSelection = currentLineSelection()?.key == id
-    guard needsTextEditRefresh || hasSelection else { return }
-    if hasSelection { appliedPlan = nil }
+    let clearsSelection = hasSelection && !planChanged
+    let stageModeChanged = appliedPlan.map { appliedStageMode != stageMode(for: $0) } ?? false
+    guard needsTextEditRefresh || clearsSelection || stageModeChanged else { return }
+    if clearsSelection { planChanged = true }
     if needsTextEditRefresh {
       sourcesDidChange()
     } else {
-      applyRows()
+      surfaces.transact {
+        self.applyRows()
+      } then: { [weak self] in
+        self?.settlePlanChange()
+      }
     }
   }
 

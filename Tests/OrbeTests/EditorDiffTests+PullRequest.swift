@@ -83,6 +83,7 @@ extension EditorDiffTests {
     let diff = try tab.group.editor.openDiff(id("b.txt", .pullRequest(state)))
 
     waitRows(diff, "元のパスと比べた 1 行の変更") { self.removedLines($0) == [2] }
+    XCTAssertFalse(diff.isSubmodule, "通常ファイルの PR 差分では isSubmodule が false")
     XCTAssertNil(diff.document, "新しい側は版の本文で、作業ツリーの文書ではない")
     diff.newSurface?.placeView.perform(Selector(("insertText:")), with: "x")
     XCTAssertEqual(diff.newRevision?.text.lineCount, 5, "打鍵で本文が変わらない")
@@ -144,6 +145,7 @@ extension EditorDiffTests {
       id("sub", .pullRequest(try pullRequest(reply))))
 
     waitRows(diff, "1 行の差") { self.removedLines($0) == [0] }
+    XCTAssertTrue(diff.isSubmodule, "サブモジュールの PR 差分では isSubmodule が true")
     XCTAssertEqual(text(diff.old), "Subproject commit \(first)")
     XCTAssertEqual(text(diff.newRevision), "Subproject commit \(second)")
   }

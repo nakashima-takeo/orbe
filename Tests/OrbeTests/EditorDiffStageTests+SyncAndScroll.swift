@@ -6,8 +6,8 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 行選択中の折りたたみ・一覧脱落スクロール維持（#2）、同ハンク範囲外部書き換え・末尾改行・3 層 index 変化での
-/// 選択解除（#18）、および画面外 `documentDidSwitch` 時の遅延 `onPlanChange` 非再入（#19）の回帰テスト。
+/// 行選択中の折りたたみ・一覧脱落スクロール維持、同ハンク範囲外部書き換え・末尾改行・3 層 index 変化での
+/// 選択解除、および画面外 `documentDidSwitch` 時の遅延 `onPlanChange` 非再入の回帰テスト。
 extension EditorDiffStageTests {
   /// 複数ファイル一覧で行選択中に区画折りたたみ・一覧からのファイル脱落が起きても、
   /// 同一取引内で `anchorShift` とバナー消失 `-remembered` が合成され、見えている残存区画の画面内位置が静止する。
@@ -216,15 +216,32 @@ extension EditorDiffStageTests {
     pumpMain(until: { !list.stack.nearbySections.contains(AnyHashable(keys[1])) }, "keys[1] 画面外")
     XCTAssertNotNil(list.prepared[keys[1]], "前提: 選択保持で画面外生存")
 
+    struct ReleasedState {
+      let content: EditorDiff.Content
+      let hasPlan: Bool
+      let surfacesChanged: Bool
+    }
+    var releasedState: ReleasedState?
+    list.onRelease = { diff in
+      guard diff === diff1 else { return }
+      releasedState = ReleasedState(
+        content: diff.content, hasPlan: diff.appliedPlan != nil,
+        surfacesChanged: diff.surfacesChanged)
+    }
+
     // ファイル削除 → resolve() 中に documentDidSwitch が走るが同期 detach せず取引確定後に選択解除＆解放
     try FileManager.default.removeItem(at: repo.url("f1.txt"))
     RootFiles.shared(for: repo.root).requestStatusRefresh()
     diff1.sourcesDidChange()
     pumpMain(until: { list.lineSelection == nil && list.prepared[keys[1]] == nil }, "遅延解除と解放")
+    let state = try XCTUnwrap(releasedState, "diff1 の解放が観測された")
+    XCTAssertEqual(state.content, .ready, "resolve() 完了後の遅延解放である")
+    XCTAssertTrue(state.hasPlan, "applyRows() 完了後の遅延解放である")
+    XCTAssertFalse(state.surfacesChanged, "settleSurfaces() 完了後の遅延解放である")
     XCTAssertNil(diff1.presented, "解放後は dismiss 済み")
   }
 
-  private func makeStandaloneWorkingTreeList(keys: [EditorDiff.Key]) throws -> (
+  func makeStandaloneWorkingTreeList(keys: [EditorDiff.Key]) throws -> (
     EditorDiffList, () -> Void
   ) {
     let base = EditorSurfaces(queriesRoot: nil)

@@ -10,7 +10,7 @@ import XCTest
 /// ファイル単位操作配線・PR/Files 非退行の統合テスト。
 ///
 /// 壊れると何が起きるか。選択バナーが張り付き見出しや失敗札と重なる、スクロール補正でクリック行が見出し裏に潜る、
-/// `Esc` が確認ダイアログ・IME・⌘P・検索欄を飛び越えて行選択を消す、見出しのファイル操作が誤作動する、PR/Files に退行する。
+/// `Esc` が確認ダイアログ・IME・⌘P・左列の絞り込み欄を飛び越えて行選択を消す、見出しのファイル操作が誤作動する、PR/Files に退行する。
 extension EditorDiffStageTests {
   /// `scrollY == 0` での選択バナー出現は `stack.view.frame` を 32pt 押し下げ、`shell.bodyBandHeight` に加算し、
   /// 非フォーカス性を保ちつつスクロール補正を 0 に抑える。
@@ -155,8 +155,8 @@ extension EditorDiffStageTests {
       tab: tab, pane: pane, diff: diff, list: list, stack: stack, surface: surface)
   }
 
-  /// `Esc` 優先順: `confirm` ＞ IME 変換中 ＞ `popup` / `itemList` ＞ `findField` ＞ `diffList.lineSelection` ＞ キャレット解除、
-  /// 左列フォーカス中の `Esc` 解除、および `keyRepeatIsSwallowed` による押し続けリピート消費を検証する。
+  /// `Esc` 優先順: `confirm` ＞ IME 変換中 ＞ `popup` / `itemList` ＞ `scm.isFilterFocused` ＞
+  /// `diffList.lineSelection` ＞ キャレット解除、左列フォーカス中の `Esc` 解除、および押し続けリピート消費を検証する。
   func testEscapePriorityOrder() throws {
     try repo.write("a.txt", "CHANGED 0\nline 1\n")
     let (tab, window) = makeTab()
