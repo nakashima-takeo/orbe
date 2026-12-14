@@ -41,14 +41,17 @@ public protocol TextSurface: AnyObject {
   /// 差し込んだ行だけを数えた座標 `row` の、今の並びでの位置（`lineRow(of:)` の逆。段は項目の高さで止める）。
   func position(ofLineRow row: LineRow) -> RowPosition
 
-  /// 縦の並びの中の位置 `from` から `to` までを、縦は方針 `policy` で見せる（範囲は `from` の上端から `to` の上端まで）。
-  /// 横は `from` の行の行頭が見えるところまで最小限。判定は面の最新の位置で行い、選択は動かさない。
-  func reveal(from: RowPosition, to: RowPosition, policy: TextReveal)
+  /// 縦の並びの中の位置 `from` から `to` までを、縦は方針 `policy` で、送り方 `motion` で見せる（範囲は `from` の上端から
+  /// `to` の上端まで）。横は `from` の行の行頭が見えるところまで最小限（一瞬）。判定は面の最新の位置（置いたまだ出していない
+  /// 位置は、なめらかでも着いた所として数える）で行い、選択は動かさない。
+  func reveal(from: RowPosition, to: RowPosition, policy: TextReveal, motion: ScrollMotion)
 
-  /// 並びに置いた絵の差し込み `zone` の中の縦の範囲 `top`〜`bottom`（絵の座標、pt）を、縦は方針 `policy` で見せる。横は
-  /// 差し込みの下の文書の行の行頭が見えるところまで最小限。差し込みが並びに無ければ何もしない。判定は面の最新の位置で行い、
-  /// 選択は動かさない。
-  func reveal(_ zone: SurfaceZone, from top: CGFloat, to bottom: CGFloat, policy: TextReveal)
+  /// 並びに置いた絵の差し込み `zone` の中の縦の範囲 `top`〜`bottom`（絵の座標、pt）を、縦は方針 `policy` で、送り方
+  /// `motion` で見せる。横は差し込みの下の文書の行の行頭が見えるところまで最小限（一瞬）。差し込みが並びに無ければ何も
+  /// しない。判定は `reveal(from:to:policy:motion:)` と同じ位置で行い、選択は動かさない。
+  func reveal(
+    _ zone: SurfaceZone, from top: CGFloat, to bottom: CGFloat, policy: TextReveal,
+    motion: ScrollMotion)
 
   /// 選択（UTF-16）。置いても見せない——見せるのは `reveal`。置くと本文が主になる（絵の差し込みの文の選択と入力欄から
   /// 本文へ戻る。同じ値でも）。
@@ -186,6 +189,19 @@ public protocol TextSurfaceDelegate: AnyObject {
   /// 出した編集の通知から戻ったときに引いて描く。文書はどの知らせも自分の写しを更新した後に出すので、
   /// 引いた写しは知らせと同じ版。
   func surfaceContent(_ surface: any TextSurface) -> SurfaceContent
+}
+
+extension TextSurface {
+  /// 一瞬で見せる（→ `reveal(from:to:policy:motion:)`）。
+  public func reveal(from: RowPosition, to: RowPosition, policy: TextReveal) {
+    reveal(from: from, to: to, policy: policy, motion: .instant)
+  }
+
+  /// 一瞬で見せる（→ `reveal(_:from:to:policy:motion:)`）。
+  public func reveal(_ zone: SurfaceZone, from top: CGFloat, to bottom: CGFloat, policy: TextReveal)
+  {
+    reveal(zone, from: top, to: bottom, policy: policy, motion: .instant)
+  }
 }
 
 extension TextSurfaceDelegate {

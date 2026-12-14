@@ -9,10 +9,12 @@ struct DiffHeaderValue: Equatable {
   let lineCounts: GitLineCounts?
   /// 一覧と個別を行き来する部品（出さないなら nil）。
   let navigation: DiffHeaderNavigation?
+  /// PR のそのファイルの未解決のスレッドの数（PR 以外は 0）。
+  let unresolvedCount: Int
   let isPullRequest: Bool
   /// 一覧の折りたたみのトグル（畳んでいれば true。個別の差分はトグルを出さないので nil）。
   let collapsed: Bool?
-  /// 上の罫線を引く（一覧の先頭でない区画）。
+  /// 上の罫線を引く（一覧の先頭でない区画、または概要の絵の直後の先頭区画）。
   let rulesTop: Bool
   let language: Language
 }
@@ -22,11 +24,18 @@ struct DiffHeaderFacts: Equatable {
   let header: DiffFileHeader
   let lineCounts: GitLineCounts?
   let navigation: DiffHeaderNavigation?
+  var unresolvedCount = 0
 }
 
-/// 一覧と個別を行き来する部品——個別の差分の左端の「一覧」（戻り先の一覧へ戻る）と、一覧の見出しのパス（そのファイルの個別を開く）。
+/// 一覧と個別を行き来する部品——個別の差分の左端の戻りボタン（「一覧」または「概要」）と、一覧の見出しのパス（そのファイルの
+/// 個別を開く）。
 enum DiffHeaderNavigation: Equatable {
-  case back
+  enum Back: Equatable {
+    case list
+    case overview
+  }
+
+  case back(Back)
   case path
 }
 

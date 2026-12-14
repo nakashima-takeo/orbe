@@ -8,7 +8,7 @@ final class EditorItemListRowView: ListRowView {
     case heading(title: TextLine, count: TextLine, key: TextLine?)
     case file(FileContent)
     case action(title: TextLine, key: TextLine?)
-    case parent(title: TextLine, count: TextLine)
+    case parent(title: TextLine, count: TextLine?, icon: EditorItemListRow.ParentIcon)
   }
 
   private struct FileContent {
@@ -70,11 +70,12 @@ final class EditorItemListRowView: ListRowView {
         title: TextLine(title, Theme.Typography.editorItemListAction),
         key: key.map { TextLine($0, Theme.Typography.editorKeyCap) })
       setAccessibilityLabel(title)
-    case .parent(let title, let count):
+    case .parent(let title, let count, let icon):
       content = .parent(
         title: TextLine(title, Theme.Typography.editorItemListName),
-        count: TextLine(count.formatted(), Theme.Typography.editorItemListCount))
-      setAccessibilityLabel("\(title) \(count)")
+        count: count.map { TextLine($0.formatted(), Theme.Typography.editorItemListCount) },
+        icon: icon)
+      setAccessibilityLabel(count.map { "\(title) \($0)" } ?? title)
     }
     needsDisplay = true
   }
@@ -150,8 +151,8 @@ final class EditorItemListRowView: ListRowView {
       draw(file, colors, item, in: context)
     case .action(let title, let key):
       drawAction(title, key, colors, in: context)
-    case .parent(let title, let count):
-      drawParent(title, count, colors, in: context)
+    case .parent(let title, let count, let icon):
+      drawParent(title, count, icon: icon, colors, in: context)
     case nil:
       break
     }
@@ -186,23 +187,27 @@ final class EditorItemListRowView: ListRowView {
       colors.primary, context)
   }
 
-  /// 親: 一覧を表すアイコン（ファイルのアイコンと同じ寸法・muted）・題（ファイルの名前と同じ字）・数（mono 10.5・muted）。
+  /// 親: 一覧を表すアイコン（ファイルのアイコンと同じ寸法・muted）・題（ファイルの名前と同じ字）・数（あれば。mono 10.5・muted）。
   private func drawParent(
-    _ title: TextLine, _ count: TextLine, _ colors: RowColors, in context: CGContext
+    _ title: TextLine, _ count: TextLine?, icon: EditorItemListRow.ParentIcon, _ colors: RowColors,
+    in context: CGContext
   ) {
     let gap = Theme.Layout.editorItemListRowGap
     var x = Theme.Layout.editorItemListRowPadX
-    let icon = Theme.Layout.editorFileIcon
-    RowGlyphShape.viewAsList.draw(
-      in: NSRect(x: snap(x), y: snap((bounds.height - icon) / 2), width: icon, height: icon),
+    let side = Theme.Layout.editorFileIcon
+    let shape: RowGlyphShape = icon == .overview ? .overview : .viewAsList
+    shape.draw(
+      in: NSRect(x: snap(x), y: snap((bounds.height - side) / 2), width: side, height: side),
       colors.muted, in: context)
-    x += icon + gap
+    x += side + gap
     let limit = bounds.width - Theme.Layout.editorItemListRowPadX
-    let countWidth = snap(count.width, .up)
-    let titleWidth = min(snap(title.width, .up), max(0, limit - x - gap - countWidth))
+    let countSlot = count.map { gap + snap($0.width, .up) } ?? 0
+    let titleWidth = min(snap(title.width, .up), max(0, limit - x - countSlot))
     title.draw(at: x, top: top(title), width: titleWidth, colors.primary, context)
-    x += titleWidth + gap
-    count.draw(at: x, top: top(count), colors.muted, context)
+    if let count {
+      x += titleWidth + gap
+      count.draw(at: x, top: top(count), colors.muted, context)
+    }
   }
 
   /// キーの札を、行の右端から `right` の位置に右寄せで描き、札の幅を返す。

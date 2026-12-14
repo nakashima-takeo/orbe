@@ -96,14 +96,6 @@ struct EditorBarRoot: View {
             .foregroundStyle(Color.theme.textPrimary)
         }
       }
-    case .overview:
-      itemButton(help: .editorBarChangedFiles) {
-        EditorReadableName(localization.string(.editorPrOverview)) { title in
-          Text(title)
-            .font(Font.theme.editorItemButtonName)
-            .foregroundStyle(Color.theme.textPrimary)
-        }
-      }
     }
   }
 
@@ -112,6 +104,7 @@ struct EditorBarRoot: View {
     case .allChanges: .editorScmAllChanges
     case .section(.staged): .editorScmListTitleStaged
     case .section(.changes): .editorScmListTitleChanges
+    case .pullRequestOverview: .editorPrOverviewAllChanges
     }
   }
 

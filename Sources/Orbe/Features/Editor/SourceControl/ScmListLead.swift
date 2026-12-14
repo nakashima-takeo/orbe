@@ -12,7 +12,7 @@ private typealias Fonts = Theme.Typography
 /// 姿で置く）。ファイルが 0 なら、帯の下に空の一文（`.prop-empty-stream`。差分を表示できない理由の一文と同じ字と余白）を
 /// 同じ絵に出す。中身は区分の中身から読み、区分の中身が変われば pane が描き直させる。
 @MainActor
-final class ScmListLead: SurfaceZone {
+final class ScmListLead: EditorDiffLead {
   /// 帯のボタンの識別。
   enum Action: Hashable {
     case showAll

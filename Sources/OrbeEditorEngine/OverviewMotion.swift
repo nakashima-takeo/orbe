@@ -15,8 +15,6 @@ struct OverviewInput: Equatable, Sendable {
   /// 並びの view の座標）。
   var pointer: CGPoint?
   var drag: Drag?
-  /// 動きを減らす設定（帯とつまみが時間を掛けずに現れ・消える）。
-  var reduceMotion = false
 }
 
 /// 現れる・消えるの 1 つ——見える向きと、その向きに変わった時刻と、そのときの濃さ。濃さは時刻から直線で出す。
@@ -87,7 +85,7 @@ final class OverviewMotion {
   /// 濃さを出す。
   func thumbOpacity(
     at t: Double, state: ScrollState, baselines: Int, input: OverviewInput,
-    motion: SurfaceConfig.Overview
+    reduceMotion: Bool = false, motion: SurfaceConfig.Overview
   ) -> Double {
     if baselines != lastBaselines {
       lastBaselines = baselines
@@ -104,7 +102,7 @@ final class OverviewMotion {
     let delay = motion.hideDelay
     let recent = lastChange > lastRelease && t < lastChange + delay
     let shown = over || dragging || recent
-    let (fadeIn, fadeOut) = durations(input, motion, fadeOut: motion.fadeOut)
+    let (fadeIn, fadeOut) = durations(reduceMotion, motion, fadeOut: motion.fadeOut)
     thumb.set(shown, at: t, fadeIn: fadeIn, fadeOut: fadeOut)
     wakeAt = recent && !over && !dragging ? lastChange + delay : nil
     animating = thumb.moving(at: t, fadeIn: fadeIn, fadeOut: fadeOut)
@@ -113,17 +111,17 @@ final class OverviewMotion {
 
   /// 帯の濃さ（`shown` はミニマップの上にポインタがあるかドラッグ中で、帯が要る）。
   func sliderOpacity(
-    at t: Double, shown: Bool, input: OverviewInput, motion: SurfaceConfig.Overview
+    at t: Double, shown: Bool, reduceMotion: Bool = false, motion: SurfaceConfig.Overview
   ) -> Double {
-    let (fadeIn, fadeOut) = durations(input, motion, fadeOut: motion.fadeIn)
+    let (fadeIn, fadeOut) = durations(reduceMotion, motion, fadeOut: motion.fadeIn)
     slider.set(shown, at: t, fadeIn: fadeIn, fadeOut: fadeOut)
     if slider.moving(at: t, fadeIn: fadeIn, fadeOut: fadeOut) { animating = true }
     return slider.value(at: t, fadeIn: fadeIn, fadeOut: fadeOut)
   }
 
   private func durations(
-    _ input: OverviewInput, _ motion: SurfaceConfig.Overview, fadeOut: Double
+    _ reduceMotion: Bool, _ motion: SurfaceConfig.Overview, fadeOut: Double
   ) -> (Double, Double) {
-    input.reduceMotion ? (0, 0) : (motion.fadeIn, fadeOut)
+    reduceMotion ? (0, 0) : (motion.fadeIn, fadeOut)
   }
 }

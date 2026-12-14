@@ -4,12 +4,9 @@ import SwiftUI
 struct EditorBarSeparator: View {
   @Environment(\.colorScheme) private var scheme
 
-  private static let alpha = 0.15
-  private static let height: CGFloat = 16
-
   var body: some View {
-    Rectangle().fill(EditorInk(scheme).hairline(Self.alpha))
-      .frame(width: Theme.Stroke.hairline, height: Self.height)
+    Rectangle().fill(EditorInk(scheme).hairline(Theme.Opacity.editorBarSeparator))
+      .frame(width: Theme.Stroke.hairline, height: Theme.Layout.editorBarSeparator)
       .padding(.horizontal, Theme.Space.note)
   }
 }

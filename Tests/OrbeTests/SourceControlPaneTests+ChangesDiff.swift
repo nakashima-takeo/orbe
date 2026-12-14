@@ -180,7 +180,7 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.tab.group.editor.heldDiffList(on: .changes)?.list === list, "一覧を保つ")
     XCTAssertEqual(hosted.scm.selection, .file(.changes, "a.txt"))
     let single = try XCTUnwrap(hosted.pane.diffList)
-    XCTAssertEqual(single.headerValue(expectedBoth)?.navigation, .back, "個別には「一覧」が出る")
+    XCTAssertEqual(single.headerValue(expectedBoth)?.navigation, .back(.list), "個別には「一覧」が出る")
 
     try XCTUnwrap(single.headers[expectedBoth]).zone(.pressed(DiffHeaderControl.back))
     XCTAssertTrue(hosted.pane.diffList === list, "同じ「すべての変更」一覧へ戻る")

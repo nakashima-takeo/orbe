@@ -317,9 +317,24 @@ extension MetalTextSurface {
   /// （`partner`）の、同じ順番の項目に在る——相手の面の、取引の前の折り返しでその段の頭の字を引き、今の折り返しでその字を
   /// 含む段を引く（引けなければ、同じ段の番号）。
   func keepFirstVisibleLine(from before: RowLayout, lineCount: Int, partner: PartnerRows?) {
-    let (position, limits) = scrollState()
+    let shiftsPending = stack?.hasPendingInstantPosition == true
+    let (position, limits) = scrollState(applyingPendingPlace: shiftsPending)
     let top = limits.clampedY(position)
     guard limits.viewport.y > 0, top > 0 else { return }
+    let dy = rowShift(at: top, from: before, lineCount: lineCount, partner: partner)
+    guard dy != 0 else { return }
+    if shiftsPending, let stack {
+      stack.shiftPendingPosition(
+        by: dy, from: self, beforeHeight: before.totalHeight(lineCount: lineCount))
+    } else {
+      pending.shift += dy
+    }
+  }
+
+  /// 並びが `before` から今の並びに変わったとき、`before` で縦位置 `top` にあった行（段）の移動量（pt）。
+  func rowShift(at top: Double, from before: RowLayout, lineCount: Int, partner: PartnerRows?)
+    -> Double
+  {
     let row = before.lineRow(of: before.position(atY: top, lineCount: lineCount))
     var now = rows.unit(ofLineRow: row)
     if row.segment > 0 {
@@ -337,13 +352,7 @@ extension MetalTextSurface {
       }
       now = rows.unit(ofLineRow: LineRow(line: row.line, offset: row.offset, segment: segment))
     }
-    let dy = (now - before.unit(ofLineRow: row)) * rows.lineHeight
-    guard dy != 0 else { return }
-    if let stack, stack.pendingPosition != nil {
-      stack.shiftPendingPosition(by: dy)
-    } else {
-      pending.shift += dy
-    }
+    return (now - before.unit(ofLineRow: row)) * rows.lineHeight
   }
 
   /// 相手と同じ高さの空きの高さ——相手の面に置いた絵の差し込み `zone` の絵の高さ（無ければ 0）。

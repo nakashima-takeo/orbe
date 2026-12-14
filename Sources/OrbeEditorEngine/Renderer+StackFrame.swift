@@ -15,16 +15,18 @@ extension Renderer {
     let clip: ClosedRange<Double>
   }
 
-  /// 並びの 1 コマに描く絵だけの区画の絵——材料・上端と切り取る縦の範囲（view の pt）。
+  /// 並びの 1 コマに描く絵だけの区画の絵——区画の番号・材料・上端と切り取る縦の範囲（view の pt）。
   struct StackedPicture {
+    let index: Int
     let picture: ZoneMaterial
     let top: Double
     let clip: ClosedRange<Double>
   }
 
-  /// 並びの 1 コマに描く見出し——絵の材料（まだ問うていなければ nil）・描く上端（view の pt）・高さ・区画の下端（view の
-  /// pt。並びの下端までに切る）・影を出すか・上端に留まっているか。
+  /// 並びの 1 コマに描く見出し——区画の番号・絵の材料（まだ問うていなければ nil）・描く上端（view の pt）・高さ・区画の
+  /// 下端（view の pt。並びの下端までに切る）・影を出すか・上端に留まっているか。
   struct StackedHeader {
+    let index: Int
     let picture: ZoneMaterial?
     let y: Double
     let height: Double
@@ -140,7 +142,7 @@ extension Renderer {
     if let shadow = section.header {
       frame.headers.append(
         StackedHeader(
-          picture: material.headers[index], y: placed.headerTop, height: band,
+          index: index, picture: material.headers[index], y: placed.headerTop, height: band,
           bottom: bottom, shadow: shadow == .always || placed.stuck, stuck: placed.stuck))
     }
     let clip =
@@ -173,7 +175,7 @@ extension Renderer {
     case .picture:
       if let picture = material.pictures[index] {
         frame.pictures.append(
-          StackedPicture(picture: picture, top: placed.top + band, clip: clip))
+          StackedPicture(index: index, picture: picture, top: placed.top + band, clip: clip))
       }
     case .none, .space:
       break

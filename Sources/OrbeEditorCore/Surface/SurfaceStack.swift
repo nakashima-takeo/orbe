@@ -6,13 +6,28 @@ import AppKit
 /// 面は同時に 1 つの並びにだけ載る——ほかの並びに載っている面を載せるのは呼び手の誤りで、載せる側は、前の並びから外して
 /// から次の並びへ載せる。並びから外した面は描かれない（→ `TextSurface`）。俯瞰の出し方（`StackOverview`）は並びを作るときに決まる。つまみの並びには、
 /// ミニマップを出す構成（`SurfacePresentation.showsMinimap`）の面を載せられず、載っている間にその構成へ置き直すことも
-/// できない（呼び手の誤り）。並びが描く絵（見出しと絵だけの区画）に置けるのは箱・字・画像・押せる場所で、入力欄と選べる
-/// 文を持つ絵は置けない（呼び手の誤り）。
+/// できない（呼び手の誤り）。並びが描く絵（見出しと絵だけの区画）に置けるのは箱・字・画像・押せる場所・選べる文で、入力欄を
+/// 持つ絵は置けない（呼び手の誤り）。
+///
+/// 並びが描く絵の選べる文は、絵の差し込みの選べる文と同じく、字の上を押す・ドラッグ・ダブルクリック・⇧クリックで選び、
+/// ⌘C でコピー、⌘A でまとまり全体、Esc で解く（ドラッグが見えている範囲の外へ出ても、自動ではスクロールしない）。選べる
+/// 文に重なる押せる場所は、4pt を越えてドラッグすれば選択へ切り替わり（その時点で並びの view に焦点を取る）、越えずに離せば
+/// 押せる場所の押下になる。選んでいる間は、並びの絵の文がキーとコマンドの行き先（主）で、⌘C・⌘A・Esc だけが効き、キーの
+/// 行き先の面は焦点の無い姿で描かれる。選べる文の上（押せる場所と重ならない所）の右クリックは、並びを載せる側（`host`、
+/// 無ければキーの行き先の面の `host`）が組むメニューを受け取り、選択の外なら押した点を選んでコピー項目だけのメニューを出す
+/// （載せる側が無ければ出さない）。キーの行き先の面が主を名乗る（面の主を置く——本文を押す・選択を置く・入力欄を主にする。
+/// 同じ主を置き直しても）か、キーの行き先の面が替わるか、`focusBody(of:)` を呼ぶか、絵の余白（ボタンと選べる文以外）を
+/// 押すと、主は面へ戻り、並びの絵の文の選択は解ける。選んだまとまりが描き直した絵から消えたときと、並びを閉じたときも
+/// 解ける。絵の選べる文の上の押下と右クリック（および重なる押せる場所の 4pt 超ドラッグ）だけが並びの view に焦点を取り、
+/// 絵の箱・押せる場所のクリック・余白の押下は焦点を取らない（余白の押下で選択を解くときも焦点を動かさない）。キーの行き先の
+/// 面が無い間も選べる。
 @MainActor
 public protocol SurfaceStack: AnyObject {
   var view: NSView { get }
   var responder: NSView { get }
   var delegate: SurfaceStackDelegate? { get set }
+  /// 並びを載せる側（弱い参照）。並びが描く絵の選べる文の右クリックメニューなどを問う口。
+  var host: (any TextSurfaceHost)? { get set }
 
   /// 区画の列と配置を丸ごと置く。区画の id は列の中で一意（破れば呼び手の誤り）。
   func setSections(_ sections: [StackSection], layout: StackLayout)
@@ -24,14 +39,26 @@ public protocol SurfaceStack: AnyObject {
   /// 押すと、その面に移る。行き先の面が並びから外れたら nil。
   var keySurface: (any TextSurface)? { get set }
 
+  /// 並びの主がキーの行き先の面にあり、かつその面の主が本文にあるか（並びの絵の文・面の絵の差し込みの文・入力欄が主の
+  /// ときと、キーの行き先の面が無いときは false）。
+  var isBodyPrimary: Bool { get }
+
+  /// キーの行き先を `surface`（`nil` または並びに載っていない面なら行き先無し）にして、主を本文へ戻す（選択とキャレットは
+  /// 変えない）。並びの絵の文の選択は解き、離れる入力欄・前の面の変換は確定し、`surface` が並びに載っていればその面の本文を
+  /// 主にして入力の文脈を揃える。今のキーの行き先を保ったまま主だけ本文へ戻すときは `focusBody(of: keySurface)` を呼ぶ。
+  func focusBody(of surface: (any TextSurface)?)
+
   /// 見えている区画の id（上から）。
   var visibleSections: [AnyHashable] { get }
   /// 見えている範囲を、上下に配置の「近くの区画」の余白ぶん広げた範囲に掛かる区画の id（上から。載せる側が、面を用意する
   /// 区画を決めるのに使う）。
   var nearbySections: [AnyHashable] { get }
 
-  /// 区画 `id` の頭を上端に置く（列に無い id なら何もしない）。
-  func scroll(toSection id: AnyHashable)
+  /// 区画 `id` の頭を、送り方 `motion` で上端に置く（列に無い id なら何もしない）。
+  func scroll(toSection id: AnyHashable, motion: ScrollMotion)
+
+  /// なめらかな送りが予約済み、または進行中か。
+  var isGliding: Bool { get }
 
   /// 横の位置（pt。左端が 0）。並び全体で 1 つで、まだ確定していない置いた位置を当てた値。
   var horizontalPosition: CGFloat { get }
@@ -46,6 +73,13 @@ public protocol SurfaceStack: AnyObject {
 
   /// 閉じる。載っている面を外す。
   func close()
+}
+
+extension SurfaceStack {
+  /// 区画 `id` の頭を一瞬で上端に置く（→ `scroll(toSection:motion:)`）。
+  public func scroll(toSection id: AnyHashable) {
+    scroll(toSection: id, motion: .instant)
+  }
 }
 
 /// 面の並びの俯瞰の出し方。並びを作るときに決まり、並びの寿命の間は変わらない。
@@ -175,4 +209,10 @@ public protocol SurfaceStackDelegate: AnyObject {
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat)
   /// 境がダブルクリックされた。
   func stackDidDoubleClickDivider(_ stack: any SurfaceStack)
+  /// なめらかな送りが着地または中断で終わった。
+  func stackDidEndGlide(_ stack: any SurfaceStack)
+}
+
+extension SurfaceStackDelegate {
+  public func stackDidEndGlide(_ stack: any SurfaceStack) {}
 }

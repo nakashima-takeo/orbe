@@ -36,25 +36,34 @@ struct ScrollState: Sendable {
   }
 
   /// 出す 1 か所の置くものを置く。位置か範囲が変われば、材料を書くなら、その版より前の材料に組む位置として前の位置を
-  /// 残す。ずらし・範囲・位置の順に当てる（範囲は止まっていれば位置を収め、置く位置はその後）。
+  /// 残す。ずらし・範囲・位置の順に当てる（範囲は止まっていれば位置を収め、置く位置はその後。動きを添えた位置へは送る）。
   mutating func commit(_ commit: ScrollBox.Commit) {
     if let from = commit.remeasure { remeasureFrom = from }
     guard changes(commit) else { return }
+    let now = CACurrentMediaTime()
     if let material = commit.material {
-      pairs.append(
-        Pair(
-          position: physics.shown(at: CACurrentMediaTime()), limits: limits, version: material))
+      pairs.append(Pair(position: physics.shown(at: now), limits: limits, version: material))
     }
     if commit.shift != 0 { physics.shift(by: commit.shift) }
     commit.limits?.apply(to: &limits)
     syncLimits()
-    if let p = commit.position { physics.place(p) }
+    if let p = commit.position {
+      if let glide = commit.glide {
+        physics.glide(to: p, glide, at: now)
+      } else {
+        physics.place(p)
+      }
+    } else if let y = commit.retargetGlideY {
+      physics.retargetGlide(toY: y)
+    }
     moved()
   }
 
   /// `commit` がずらし・範囲・位置を変えるか。
   private func changes(_ commit: ScrollBox.Commit) -> Bool {
-    guard commit.shift == 0, commit.position == nil else { return true }
+    guard commit.shift == 0, commit.position == nil, commit.retargetGlideY == nil else {
+      return true
+    }
     guard let update = commit.limits else { return false }
     var updated = limits
     update.apply(to: &updated)

@@ -84,6 +84,7 @@ extension MetalSurfaceStack {
   }
 
   private func sectionsDidChange() {
+    dropTextSelectionIfRemoved()
     sectionsRevision += 1
     listDirty = true
     invalidate()

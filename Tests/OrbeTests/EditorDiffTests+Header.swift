@@ -250,12 +250,8 @@ extension EditorDiffTests {
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
 
     let body = pane.bodyRect
-    try click(
-      pane,
-      at: NSPoint(
-        x: body.minX + Theme.Layout.editorDiffHeaderLeadingPullRequest
-          + Theme.Layout.editorPrCheckbox / 2,
-        y: body.minY + Theme.Layout.editorDiffHeader / 2))
+    let check = try headerButtonFrame(.check, in: list, of: diff.id, width: body.width)
+    try click(pane, at: NSPoint(x: body.minX + check.midX, y: body.minY + check.midY))
     pumpMain(until: { state.isViewed("a.txt") }, "確認済みが付く")
     XCTAssertTrue(window.firstResponder === list.stack.responder, "焦点は差分の面の並びのまま")
     XCTAssertTrue(list.stack.keySurface === surface, "キーの行き先は面のまま")
@@ -276,13 +272,23 @@ extension EditorDiffTests {
     XCTAssertTrue(window.firstResponder === list, "前提: 列に焦点")
 
     let body = pane.bodyRect
-    try click(
-      pane,
-      at: NSPoint(
-        x: body.minX + Theme.Layout.editorDiffHeaderLeadingPullRequest
-          + Theme.Layout.editorPrCheckbox / 2,
-        y: body.minY + Theme.Layout.editorDiffHeader / 2))
+    let diffList = try XCTUnwrap(pane.diffList)
+    let check = try headerButtonFrame(.check, in: diffList, of: diff.id, width: body.width)
+    try click(pane, at: NSPoint(x: body.minX + check.midX, y: body.minY + check.midY))
     pumpMain(until: { state.isViewed("a.txt") }, "確認済みが付く")
     XCTAssertTrue(window.firstResponder === list, "焦点は列のまま")
+  }
+
+  private func headerButtonFrame(
+    _ control: DiffHeaderControl, in list: EditorDiffList, of key: EditorDiff.Key, width: CGFloat
+  ) throws -> CGRect {
+    let zone = try XCTUnwrap(list.headers[key])
+    let picture = zone.picture(width: width)
+    return try XCTUnwrap(
+      picture.layers.flatMap(\.layer.elements).compactMap { element -> CGRect? in
+        guard case .button(let button) = element, button.id.base as? DiffHeaderControl == control
+        else { return nil }
+        return button.frame
+      }.first)
   }
 }

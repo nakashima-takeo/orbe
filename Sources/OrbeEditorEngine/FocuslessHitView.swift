@@ -21,13 +21,15 @@ final class FocuslessHitView: NSView {
 }
 
 extension MetalTextView {
-  /// 点（view の座標）の押下が焦点を取らないか——俯瞰の区画、面の並びの見出し・絵だけの区画・境・つまみ、畳みの帯・行の境の飾り帯の上。
+  /// 点（view の座標）の押下が焦点を取らないか——俯瞰の区画、面の並びの見出し・絵だけの区画（選べる文の上を除く）・境・
+  /// つまみ、畳みの帯・行の境の飾り帯の上。
   func takesNoFocus(at point: CGPoint) -> Bool {
     if overview.area(at: point) != nil { return true }
-    guard let hit = place?.stack.hit(at: point) else { return false }
+    guard let stack = place?.stack else { return false }
     let surface: MetalTextSurface
-    switch hit {
-    case .header, .picture, .divider, .thumb: return true
+    switch stack.hit(at: point) {
+    case .header, .picture: return stack.text(at: point) == nil
+    case .divider, .thumb: return true
     case .surface(let hit): surface = hit
     case .none: return false
     }

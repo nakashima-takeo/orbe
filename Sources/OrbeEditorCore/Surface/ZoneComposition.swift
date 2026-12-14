@@ -178,7 +178,6 @@ final class ZoneComposition {
       CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
         - CGFloat(CTLineGetTrailingWhitespaceWidth(line)))
   }
-
 }
 
 extension ZoneComposition {
@@ -335,6 +334,10 @@ private struct Builder {
       case .text(let style) where style >= 0:
         CFAttributedStringSetAttribute(
           attributed, range, ZoneComposition.styleAttribute as CFString, style as NSNumber)
+        if styles[style].kern != 0 {
+          CFAttributedStringSetAttribute(
+            attributed, range, kCTKernAttributeName, styles[style].kern as NSNumber)
+        }
       case .placeholder(let width):
         CFAttributedStringSetAttribute(
           attributed, range, kCTRunDelegateAttributeName, Self.delegate(width: width))
