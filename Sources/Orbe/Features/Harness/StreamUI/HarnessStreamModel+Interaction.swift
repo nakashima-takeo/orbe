@@ -85,23 +85,12 @@ extension HarnessStreamModel {
       inquiryDock.activeInquiryId != previousActiveInquiryId
         || (wasOtherAvailable && !inquiryDock.isOtherInputAvailable)
     {
-      let isInDockOther =
-        focusCoordinator.activeFocus == .dockOther
-        || (boundBody?.hostView.window?.firstResponder != nil
-          && boundBody?.hostView.window?.firstResponder === focusCoordinator.dockOtherTextView)
-      if isInDockOther {
-        focusInquiryDock()
-      } else {
-        focusCoordinator.clearOtherInputPreference()
-      }
+      focusCoordinator.handleInquirySubtreeChanged(in: boundBody?.hostView)
     }
     let isStreamMode: Bool
     if case .stream = screenMode { isStreamMode = true } else { isStreamMode = false }
     if !isLive || !isStreamMode {
-      focusCoordinator.evacuateToHostIfNeeded(
-        in: boundBody?.hostView,
-        regions: [.composer, .dock, .dockOther]
-      )
+      focusCoordinator.evacuateToHostIfNeeded(in: boundBody?.hostView)
     }
   }
 

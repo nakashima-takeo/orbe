@@ -23,9 +23,7 @@ final class HarnessTabBody {
     didSet { markBodyChanged() }
   }
   private(set) var conversationTitle: String?
-  private(set) var isClosed = false {
-    didSet { if isClosed != oldValue { markBodyChanged() } }
-  }
+  private(set) var isClosed = false
   private(set) var pendingFirstInput: String? {
     didSet { if pendingFirstInput != oldValue { markBodyChanged() } }
   }
@@ -240,17 +238,15 @@ final class HarnessTabBody {
   func detachForClose() {
     onChange = nil
     onFocusInquiry = nil
-    batchBodyChange {
-      isClosed = true
-      rebind = nil
-      if case .failed(let reason, let snapshot) = binding, snapshot != nil {
-        binding = .failed(reason, snapshot: nil)
-      }
-      cancelResumeTask()
-      removeCurrentObserver()
-      pendingFocusInquirySessionId = nil
-      projectedStatus = nil
+    isClosed = true
+    rebind = nil
+    if case .failed(let reason, let snapshot) = binding, snapshot != nil {
+      binding = .failed(reason, snapshot: nil)
     }
+    cancelResumeTask()
+    removeCurrentObserver()
+    pendingFocusInquirySessionId = nil
+    projectedStatus = nil
     hostView.streamModel?.cancelBackgroundWork()
     hostView.focusTarget = nil
     hostView.onHarnessKeyEquivalent = nil

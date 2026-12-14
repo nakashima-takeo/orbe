@@ -49,7 +49,7 @@ final class HarnessFocusCoordinator {
   private(set) var activeFocus: ActiveFocus = .none
 
   @ObservationIgnored var onActiveFocusChange: ((ActiveFocus) -> Void)?
-  @ObservationIgnored private var prefersOtherInput = false
+  @ObservationIgnored fileprivate var prefersOtherInput = false
   @ObservationIgnored weak var composerTextView: MessageTextView?
   @ObservationIgnored weak var dockFocusView: HarnessInquiryFocusView?
   @ObservationIgnored weak var dockOtherTextView: MessageTextView?
@@ -120,7 +120,7 @@ final class HarnessFocusCoordinator {
     prefersOtherInput = false
   }
 
-  /// `HarnessTabHostView.focusTarget` から呼ばれる焦点先解決。
+  /// `HarnessTabHostView.focusTarget` から呼ばれる純粋な焦点先解決。
   /// 確認ドックへ着地すべき直後に未マウントのときは `nil` を返して `preferredRegion` を保つ。
   func resolveFocusTarget(
     isLive: Bool,
@@ -128,19 +128,7 @@ final class HarnessFocusCoordinator {
     isOtherInputAvailable: Bool
   ) -> NSResponder? {
     if isLive, hasInquiries, preferredRegion == .inquiryDock {
-      if prefersOtherInput {
-        if isOtherInputAvailable {
-          if let other = dockOtherTextView, other.window != nil {
-            return other
-          }
-          return nil
-        }
-        prefersOtherInput = false
-      }
-      if let dock = dockFocusView, dock.window != nil {
-        return dock
-      }
-      return nil
+      return resolveDockFocusTarget(isOtherInputAvailable: isOtherInputAvailable)
     }
     if isLive, let composer = composerTextView, composer.window != nil {
       return composer
@@ -201,16 +189,13 @@ final class HarnessFocusCoordinator {
     isOtherInputAvailable: Bool
   ) {
     guard isLive, hasInquiries, preferredRegion == .inquiryDock else { return }
-    if prefersOtherInput {
-      if isOtherInputAvailable {
-        guard let other = dockOtherTextView, other.window != nil else { return }
-        applyFocusIfOwned(other, in: hostView)
-        return
-      }
+    if prefersOtherInput, !isOtherInputAvailable {
       prefersOtherInput = false
     }
-    guard let dock = dockFocusView, dock.window != nil else { return }
-    applyFocusIfOwned(dock, in: hostView)
+    guard let target = resolveDockFocusTarget(isOtherInputAvailable: isOtherInputAvailable) else {
+      return
+    }
+    applyFocusIfOwned(target, in: hostView)
   }
 
   /// 遅延マウントした「その他（自由入力）」欄へ待機中の着地要求を反映する。
@@ -227,42 +212,6 @@ final class HarnessFocusCoordinator {
     applyFocusIfOwned(other, in: hostView)
   }
 
-  /// 問い合わせがすべて解消されたとき、確認ドック側にあった焦点を入力欄（非ライブ時はホスト）へ戻す。
-  func handleInquiriesEmptied(in hostView: HarnessTabHostView?, isLive: Bool) {
-    let wasInDock =
-      preferredRegion == .inquiryDock || activeFocus == .dock || activeFocus == .dockOther
-    guard wasInDock else { return }
-    preferComposer()
-    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else {
-      return
-    }
-    if isLive {
-      if window.firstResponder !== composerTextView {
-        applyFocusIfOwned(composerTextView, in: hostView)
-      }
-    } else {
-      evacuateToHostIfNeeded(in: hostView, regions: [.dock, .dockOther])
-    }
-  }
-
-  /// 除去予定の焦点域に現在フォーカスがあるとき、同期的に `hostView` へ退避する。
-  func evacuateToHostIfNeeded(
-    in hostView: HarnessTabHostView?,
-    regions: Set<ActiveFocus>
-  ) {
-    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
-    let responder = window.firstResponder
-    let matchesResponder =
-      (regions.contains(.composer) && responder != nil && responder === composerTextView)
-      || (regions.contains(.dock) && responder != nil && responder === dockFocusView)
-      || (regions.contains(.dockOther) && responder != nil && responder === dockOtherTextView)
-    guard matchesResponder || regions.contains(activeFocus) else { return }
-    if responder !== hostView {
-      window.makeFirstResponder(hostView)
-    }
-    sync(firstResponder: window.firstResponder)
-  }
-
   /// キー裁定時の実 `firstResponder` 判定（ウィンドウ不在の単体テスト時のみ `activeFocus` を参照）。
   func responderKind(for event: NSEvent, in hostView: HarnessTabHostView?) -> ResponderKind {
     guard let window = event.window ?? hostView?.window else {
@@ -273,12 +222,7 @@ final class HarnessFocusCoordinator {
       case .none: return .host
       }
     }
-    let responder = window.firstResponder
-    if let responder, responder === composerTextView { return .composer }
-    if let responder, responder === dockOtherTextView { return .dockOther }
-    if let responder, responder === dockFocusView { return .dock }
-    if let responder, let hostView, responder === hostView { return .host }
-    return .other
+    return classifyResponder(window.firstResponder, in: hostView)
   }
 
   /// 単体テストおよびプレビュー用に `activeFocus` を明示設定する。
@@ -328,5 +272,91 @@ final class HarnessFocusCoordinator {
     if activeFocus == focus {
       sync(firstResponder: currentResponder)
     }
+  }
+}
+
+extension HarnessFocusCoordinator {
+  /// 問い合わせがすべて解消されたとき、確認ドック側にあった焦点を入力欄へ戻す（非ライブ時は後段退避へ委ねる）。
+  func handleInquiriesEmptied(in hostView: HarnessTabHostView?, isLive: Bool) {
+    let wasInDock =
+      preferredRegion == .inquiryDock || activeFocus == .dock || activeFocus == .dockOther
+    if wasInDock {
+      preferComposer()
+    }
+    guard isLive, let hostView, hostView.ownsKeyRouting, let window = hostView.window else {
+      return
+    }
+    let kind = classifyResponder(window.firstResponder, in: hostView)
+    let needsEvacuation =
+      kind == .dock || kind == .dockOther || kind == .other || (wasInDock && kind != .composer)
+    guard needsEvacuation else { return }
+    let target: NSResponder =
+      (composerTextView?.window != nil ? composerTextView : nil) ?? hostView
+    evacuateResponder(to: target, in: window)
+  }
+
+  /// 問い合わせ交代または「その他」欄非表示時に、ドック内焦点（`.dockOther` / `.other`）をドック本体へ退避する。
+  func handleInquirySubtreeChanged(in hostView: HarnessTabHostView?) {
+    let isWindowSubtreeFocus: Bool
+    if let hostView, hostView.ownsKeyRouting, let window = hostView.window {
+      let kind = classifyResponder(window.firstResponder, in: hostView)
+      isWindowSubtreeFocus = kind == .dockOther || kind == .other
+    } else {
+      isWindowSubtreeFocus = false
+    }
+    guard activeFocus == .dockOther || isWindowSubtreeFocus else {
+      clearOtherInputPreference()
+      return
+    }
+    preferInquiryDock(otherInput: false)
+    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
+    let target: NSResponder = (dockFocusView?.window != nil ? dockFocusView : nil) ?? hostView
+    evacuateResponder(to: target, in: window)
+  }
+
+  /// セッション切替でストリーム階層が破棄される直前に、テキスト選択等の `.other` 焦点を安全な先へ退避する。
+  func evacuateOtherForStreamSwitch(in hostView: HarnessTabHostView?, isLive: Bool) {
+    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
+    guard classifyResponder(window.firstResponder, in: hostView) == .other else { return }
+    let target: NSResponder =
+      (isLive && composerTextView?.window != nil ? composerTextView : nil) ?? hostView
+    evacuateResponder(to: target, in: window)
+  }
+
+  /// 非ライブ化・状態パネル遷移時に `hostView` 以外の任意焦点を同期的に `hostView` へ退避する。
+  func evacuateToHostIfNeeded(in hostView: HarnessTabHostView?) {
+    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
+    evacuateResponder(to: hostView, in: window)
+  }
+
+  fileprivate func resolveDockFocusTarget(isOtherInputAvailable: Bool) -> NSResponder? {
+    if prefersOtherInput, isOtherInputAvailable {
+      if let other = dockOtherTextView, other.window != nil {
+        return other
+      }
+      return nil
+    }
+    if let dock = dockFocusView, dock.window != nil {
+      return dock
+    }
+    return nil
+  }
+
+  fileprivate func classifyResponder(
+    _ responder: NSResponder?,
+    in hostView: HarnessTabHostView?
+  ) -> ResponderKind {
+    if let responder, responder === composerTextView { return .composer }
+    if let responder, responder === dockOtherTextView { return .dockOther }
+    if let responder, responder === dockFocusView { return .dock }
+    if let responder, let hostView, responder === hostView { return .host }
+    return .other
+  }
+
+  private func evacuateResponder(to target: NSResponder, in window: NSWindow) {
+    if window.firstResponder !== target {
+      window.makeFirstResponder(target)
+    }
+    sync(firstResponder: window.firstResponder)
   }
 }

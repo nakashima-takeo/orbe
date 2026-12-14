@@ -7,10 +7,7 @@ extension HarnessStreamModel {
       screenMode = preview.screenMode
       sessions = preview.sessions.sorted { $0.seq < $1.seq }
       inquiries = preview.inquiries
-      if resetInspectedSessionIfMissing() {
-        clearCurrentSessionReuseTables()
-        scrollTracker(for: activeDisplayedSessionId).lastJumpedTurnIndex = nil
-      }
+      _ = resetInspectedSessionIfMissing()
       pendingMarkdownSlot = nil
       rebuildDisplayedSession()
       syncRuntimeSnapshot()
@@ -24,10 +21,7 @@ extension HarnessStreamModel {
     screenMode = deriveScreenMode(from: body)
     sessions = deriveSessions(from: body)
     inquiries = liveHub?.inquiries ?? []
-    if resetInspectedSessionIfMissing() {
-      clearCurrentSessionReuseTables()
-      scrollTracker(for: activeDisplayedSessionId).lastJumpedTurnIndex = nil
-    }
+    _ = resetInspectedSessionIfMissing()
     pendingMarkdownSlot = nil
     if case .stream = screenMode {
       rebuildDisplayedSession()
@@ -50,11 +44,6 @@ extension HarnessStreamModel {
     case .sessionsChanged:
       if let body = boundBody { sessions = deriveSessions(from: body) }
       let switchedToRoot = resetInspectedSessionIfMissing()
-      if switchedToRoot {
-        pendingMarkdownSlot = nil
-        clearCurrentSessionReuseTables()
-        scrollTracker(for: activeDisplayedSessionId).lastJumpedTurnIndex = nil
-      }
       rebuildDisplayedMetaAndBreadcrumbs()
       rebuildCommittedForDisplayedSession()
       if switchedToRoot {

@@ -57,24 +57,24 @@ private struct HarnessSessionScrollContentView: View {
         .frame(maxWidth: Theme.Layout.harnessStreamMaxWidth, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .top)
       }
-      .onScrollPhaseChange { _, newPhase in
-        switch newPhase {
-        case .interacting:
-          isUserScrolling = true
+      .onScrollPhaseChange { oldPhase, newPhase, context in
+        let isUser = newPhase == .interacting || newPhase == .decelerating
+        let wasUser = oldPhase == .interacting || oldPhase == .decelerating
+        isUserScrolling = isUser
+        if newPhase == .interacting {
           data.onUserScrollStart()
-        case .decelerating:
-          isUserScrolling = true
-        case .idle, .animating, .tracking:
-          isUserScrolling = false
+        }
+        if isUser, !Self.isAtBottom(context.geometry) {
+          data.onBottomPinChange(false)
+        }
+        if wasUser, newPhase == .idle {
+          data.onBottomPinChange(Self.isAtBottom(context.geometry))
         }
       }
       .onScrollGeometryChange(for: Bool.self) { geometry in
-        (geometry.contentSize.height - geometry.visibleRect.maxY)
-          <= Theme.Layout.harnessScrollBottomPinThreshold
+        Self.isAtBottom(geometry)
       } action: { _, pinned in
-        if pinned {
-          data.onBottomPinChange(true)
-        } else if isUserScrolling {
+        if isUserScrolling, !pinned {
           data.onBottomPinChange(false)
         }
       }
@@ -90,6 +90,11 @@ private struct HarnessSessionScrollContentView: View {
         data.onConsumeScrollRequest(request.serial)
       }
     }
+  }
+
+  private static func isAtBottom(_ geometry: ScrollGeometry) -> Bool {
+    (geometry.contentSize.height - geometry.visibleRect.maxY)
+      <= Theme.Layout.harnessScrollBottomPinThreshold
   }
 
   private func metaLineView(_ meta: HarnessSessionMeta) -> some View {

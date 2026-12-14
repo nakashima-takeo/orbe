@@ -194,14 +194,7 @@ final class HarnessStreamModel {
     let normalized = sessionId == rootSessionId ? nil : sessionId
     if let normalized, !sessions.contains(where: { $0.id == normalized }) { return }
     guard inspectedSessionId != normalized else { return }
-    let previousId = activeDisplayedSessionId
-    sessionStates[previousId]?.scrollRequest = nil
-    inspectedSessionId = normalized
-    let nextId = activeDisplayedSessionId
-    sessionStates[nextId]?.scrollRequest = nil
-    pendingMarkdownSlot = nil
-    clearCurrentSessionReuseTables()
-    scrollTracker(for: nextId).lastJumpedTurnIndex = nil
+    applyDisplayedSessionSwitch(to: normalized)
     rebuildDisplayedSession()
     actions.onStreamStateChanged()
   }
@@ -348,12 +341,22 @@ final class HarnessStreamModel {
   @discardableResult
   func resetInspectedSessionIfMissing() -> Bool {
     if let sid = inspectedSessionId, !sessions.contains(where: { $0.id == sid }) {
-      sessionStates[sid]?.scrollRequest = nil
-      inspectedSessionId = nil
-      sessionStates[rootSessionId]?.scrollRequest = nil
+      applyDisplayedSessionSwitch(to: nil)
       return true
     }
     return false
+  }
+
+  private func applyDisplayedSessionSwitch(to normalized: String?) {
+    focusCoordinator.evacuateOtherForStreamSwitch(in: boundBody?.hostView, isLive: isLive)
+    let previousId = activeDisplayedSessionId
+    sessionStates[previousId]?.scrollRequest = nil
+    inspectedSessionId = normalized
+    let nextId = activeDisplayedSessionId
+    sessionStates[nextId]?.scrollRequest = nil
+    pendingMarkdownSlot = nil
+    clearCurrentSessionReuseTables()
+    scrollTracker(for: nextId).lastJumpedTurnIndex = nil
   }
 
   func clearCurrentSessionReuseTables() {
