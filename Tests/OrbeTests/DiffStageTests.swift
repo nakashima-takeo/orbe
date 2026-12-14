@@ -7,9 +7,12 @@ import XCTest
 /// 差分のステージ操作モデル（`DiffStage`・`DiffRows+Stage`）の純関数テスト。
 /// 片側不在の末尾改行センチネル除外、3 層非重なり座標オフセット変換、⇧ 範囲選択・並列ドラッグ、
 /// 選択交差ハンクのガターボタン配置と並列左面転写を検証する。
+///
+/// 壊れると何が起きるか。新規・削除ファイルで u7 が無視する末尾空行が選択可能になり破棄件数やゴミ箱判定が食い違う、
+/// 3 層差分で上段の行数変化後に別行がステージ・解除される、並列で選択行のガター塗りやボタンが消える。
 @MainActor
 final class DiffStageTests: OrbeTestCase {
-  private let key = EditorDiff.Key(root: "/repo", path: "a.swift", kind: .allChanges)
+  let key = EditorDiff.Key(root: "/repo", path: "a.swift", kind: .allChanges)
 
   /// 片側不在ファイルでは末尾 `\n` のセンチネル行を除外し、0 バイト空ファイル・末尾 `\n` なし・両側実在では除外しない。
   func testOneSidedTrailingNewlineSentinelExcluded() throws {
@@ -48,21 +51,49 @@ final class DiffStageTests: OrbeTestCase {
     XCTAssertEqual(
       removedBuilt.actions[1].selection, LinePatch.Selection(oldLines: [0, 1], newLines: []))
     XCTAssertEqual(removedBuilt.actions[1].lineCount, 2)
+
+    // 並列でも片側不在の末尾センチネル行は選択不可・ガター塗りなし。
+    let addedSide = DiffRows.stagedSide(
+      addedHunks, old: DiffRows.Side(nil), new: DiffRows.Side(addedRope),
+      stage: .init(mode: addedMode, selection: nil))
+    XCTAssertNil(addedSide.right.spans.first(where: { $0.line == 2 })?.numberSelectGroup)
+    XCTAssertEqual(
+      addedSide.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0, 1]))
   }
 
-  /// 0 バイト空ファイル・末尾 `\n` なしファイル・両側実在ファイルでは末尾行を除外しない。
+  /// 0 バイト空ファイル（追加・削除）・1 バイト改行のみ・末尾 `\n` なし・両側実在の境界を検証する。
   func testEmptyNoNewlineAndBothPresentLinesAreNotExcluded() {
     let emptyRope = TextRope("")
-    let emptyHunks = DiffRows.hunks(old: nil, new: emptyRope, limit: EditorDiff.hunkLimit)
-    let emptyBuilt = DiffRows.stagedInline(
-      emptyHunks, new: DiffRows.Side(emptyRope),
+    let emptyAdded = DiffRows.stagedInline(
+      DiffRows.hunks(old: nil, new: emptyRope, limit: EditorDiff.hunkLimit),
+      new: DiffRows.Side(emptyRope),
       stage: .init(
         mode: .twoWay(bucket: .unstaged, valid: DiffStage.ValidLines(old: nil, new: emptyRope)),
         selection: nil))
-    XCTAssertEqual(emptyBuilt.rows.spans.first?.numberSelectGroup, 1, "0 バイト空ファイルは行 0 対象")
+    XCTAssertEqual(emptyAdded.rows.spans.first?.numberSelectGroup, 1, "0 バイト追加は行 0 対象")
     XCTAssertEqual(
-      emptyBuilt.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0]))
-    XCTAssertEqual(emptyBuilt.actions[1].lineCount, 1)
+      emptyAdded.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0]))
+
+    let emptyRemoved = DiffRows.stagedInline(
+      DiffRows.hunks(old: emptyRope, new: nil, limit: EditorDiff.hunkLimit),
+      new: DiffRows.Side(nil),
+      stage: .init(
+        mode: .twoWay(bucket: .staged, valid: DiffStage.ValidLines(old: emptyRope, new: nil)),
+        selection: nil))
+    XCTAssertEqual(
+      emptyRemoved.actions[0].selection, LinePatch.Selection(oldLines: [0], newLines: []),
+      "0 バイト削除も行 0 対象")
+
+    // 1 バイト改行のみ "\n": 行 0 は実体行、行 1 は末尾センチネルとして除外
+    let singleLF = TextRope("\n")
+    let lfBuilt = DiffRows.stagedInline(
+      DiffRows.hunks(old: nil, new: singleLF, limit: EditorDiff.hunkLimit),
+      new: DiffRows.Side(singleLF),
+      stage: .init(
+        mode: .twoWay(bucket: .unstaged, valid: DiffStage.ValidLines(old: nil, new: singleLF)),
+        selection: nil))
+    XCTAssertEqual(lfBuilt.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0]))
+    XCTAssertNil(lfBuilt.rows.spans.first(where: { $0.line == 1 })?.numberSelectGroup)
 
     let noNewlineRope = TextRope("a\nb")
     let noNewlineBuilt = DiffRows.stagedInline(
@@ -77,16 +108,26 @@ final class DiffStageTests: OrbeTestCase {
 
     let bothOld = TextRope("a")
     let bothNew = TextRope("a\n")
-    let bothHunks = DiffRows.hunks(old: bothOld, new: bothNew, limit: EditorDiff.hunkLimit)
     let bothBuilt = DiffRows.stagedInline(
-      bothHunks, new: DiffRows.Side(bothNew),
+      DiffRows.hunks(old: bothOld, new: bothNew, limit: EditorDiff.hunkLimit),
+      new: DiffRows.Side(bothNew),
       stage: .init(
         mode: .twoWay(bucket: .unstaged, valid: DiffStage.ValidLines(old: bothOld, new: bothNew)),
         selection: nil))
-    XCTAssertEqual(
-      bothBuilt.actions.count, 2, "両側実在では末尾空行トークンのみの変更にもボタンを出す")
+    XCTAssertEqual(bothBuilt.actions.count, 2, "両側実在では末尾空行トークンのみの変更にもボタンを出す")
     XCTAssertEqual(
       bothBuilt.actions[1].selection.newLines, [1], "両側実在では末尾空行トークンも対象に含める")
+
+    // String 版 ValidLines も TextRope 版と同じ境界（空・"\n"・末尾 "\n"・末尾改行なし）を返す。
+    for sample in ["", "\n", "a\nb\n", "a\nb"] {
+      XCTAssertEqual(
+        DiffStage.ValidLines(oldText: nil, newText: sample),
+        DiffStage.ValidLines(old: nil, new: TextRope(sample)),
+        "String 版と TextRope 版の片側不在上限が一致する: \(sample.debugDescription)")
+      XCTAssertEqual(
+        DiffStage.ValidLines(oldText: sample, newText: nil),
+        DiffStage.ValidLines(old: TextRope(sample), new: nil))
+    }
   }
 
   /// `AM` で `splitPureAdditions` により末尾センチネル行のみの `.staged` セグメントが生じても、
@@ -112,6 +153,15 @@ final class DiffStageTests: OrbeTestCase {
     let progress = DiffStage.stageProgress(
       segments: segments, stagedValid: stagedValid, unstagedValid: unstagedValid)
     XCTAssertEqual(progress, DiffStageProgress(staged: 2, total: 3), "空セグメントは進捗に数えない")
+
+    // 並列側でも末尾センチネルのみのセグメントは右 span・左詰め物とも選択不可・ボタンなし。
+    let builtSide = DiffRows.stagedLayeredSide(
+      segments, old: DiffRows.Side(nil), new: DiffRows.Side(worktreeRope),
+      stage: .init(mode: mode, selection: nil))
+    XCTAssertNil(builtSide.right.spans.first(where: { $0.line == 2 })?.numberSelectGroup)
+    XCTAssertEqual(
+      builtSide.actions.filter { $0.bucket == .staged }.count, 2,
+      "並列でも末尾センチネル専用セグメントには解除ボタンを出さない")
   }
 
   /// 3 層非重なりセグメントでは、上段の変更でずれた `HEAD`/`worktree` 行番号を `index` 座標へ正確に変換する。
