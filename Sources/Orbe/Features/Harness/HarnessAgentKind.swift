@@ -128,4 +128,18 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
       return nil
     }
   }
+
+  func preferredACPModes(for policy: HarnessApprovalPolicy) -> [String] {
+    switch (self, policy) {
+    case (.claude, .ask): ["default"]
+    case (.claude, .auto): ["auto", "acceptEdits"]
+    case (.claude, .never): ["bypassPermissions"]
+    case (.codex, .ask): ["workspace-write"]
+    case (.codex, .auto): ["agent"]
+    case (.codex, .never): ["agent-full-access"]
+    case (.agy, .ask): ["default"]
+    case (.agy, .auto): ["auto", "accept-edits"]
+    case (.agy, .never): ["auto", "accept-edits", "default"]
+    }
+  }
 }

@@ -1510,6 +1510,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsTheme
   case settingsDefaultAgent
   case settingsHarnessDefaultAgent
+  case settingsHarnessApprovalPolicy
+  case settingsHarnessApprovalPolicyBreadcrumb
+  case harnessApprovalPolicyAsk
+  case harnessApprovalPolicyAuto
+  case harnessApprovalPolicyNever
+  case harnessApprovalPolicyAskDesc
+  case harnessApprovalPolicyAutoDesc
+  case harnessApprovalPolicyNeverDesc
   case settingsAgentCommandClaude
   case settingsAgentCommandCodex
   case settingsAgentCommandAgy

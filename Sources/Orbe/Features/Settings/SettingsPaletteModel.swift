@@ -42,6 +42,7 @@ import SwiftUI
   // ドリル遷移（drillIn/returnTo*）を `SettingsPaletteModel+Navigation` へ分離するため internal。
   enum Mode {
     case root, font, tabTitleFont, emojiFont, theme, agent, harnessDefaultAgent,
+      harnessApprovalPolicy,
       agentLaunchCommands, agentStates, agentIcon(AgentStateIcon.Kind), worktreeDirPresets,
       worktreeDirCustom, language, update, notificationSound, notificationSoundCustom, subpalette
   }
@@ -301,6 +302,7 @@ import SwiftUI
     case .theme: rebuildTheme()
     case .agent: rebuildAgent()
     case .harnessDefaultAgent: rebuildHarnessDefaultAgent()
+    case .harnessApprovalPolicy: rebuildHarnessApprovalPolicy()
     case .agentLaunchCommands: rebuildAgentLaunchCommands()
     case .agentStates: rebuildAgentStates()
     case .agentIcon(let kind): rebuildAgentIcon(kind: kind)

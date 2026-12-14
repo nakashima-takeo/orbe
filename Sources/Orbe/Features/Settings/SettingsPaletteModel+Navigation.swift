@@ -12,6 +12,7 @@ extension SettingsPaletteModel {
     case .theme: return .theme
     case .defaultAgent: return .agent
     case .harnessDefaultAgent: return .harnessDefaultAgent
+    case .harnessApprovalPolicy: return .harnessApprovalPolicy
     case .agentStateIcons: return .agentStates
     case .worktreeDir: return .worktreeDirPresets
     case .notificationSound: return .notificationSound
