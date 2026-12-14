@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -294,5 +295,76 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
         banner: HarnessStreamBanner(
           tone: .warning, isConnecting: false, message: .raw(nodeMsg),
           primaryAction: .configureAdapter(.claude), secondaryAction: .retryConnect)))
+
+    // 回復不能な I/O・安全境界エラーは .adapterSetupRequired ではなく .other に留める。
+    for nonSetup in [
+      HarnessAdapterError.ioFailure("disk full"),
+      HarnessAdapterError.unsafeManagedPath("/bad/link"),
+    ] {
+      if case .other = HarnessConnectFailure.from(nonSetup) {
+      } else {
+        XCTFail("回復不能エラーは .other に留める: \(nonSetup)")
+      }
+    }
+  }
+}
+
+extension HarnessStreamStateAndMappingTests {
+  /// `.adapterSetupRequired` の中央状態パネル（`.fresh`）と上部バナー（`.saved`）が日英双方で
+  /// 「ACP アダプタを設定…」主操作＋「再試行」副操作・詳細文言を描画し、押下で各コールバックを発火する。
+  func testAdapterSetupRequiredPanelAndBannerRenderLocalizedActionsAndInvokeCallbacks() throws {
+    enableSwiftUIAccessibility()
+    for lang in [Language.ja, .en] {
+      let l10n = LocalizationStore(language: lang)
+      let configureTitle = L10n.string(.harnessActionConfigureAdapter, lang)
+      let retryTitle = L10n.string(.harnessActionRetry, lang)
+      var openedKinds: [HarnessAgentKind?] = []
+      var retryCount = 0
+      let actions = HarnessStreamActions(
+        onRetryConnect: { retryCount += 1 },
+        onOpenAdapterSettings: { openedKinds.append($0) })
+
+      let panelView = HarnessTabStateView(
+        kind: .adapterSetupRequired(
+          kind: .claude, message: "corrupt-detail", pendingFirstInput: "first-task"),
+        actions: actions
+      ).environment(\.localization, l10n)
+      let panelWin = hostStreamView(panelView)
+      let panelTexts = try accessibilityStaticTexts(in: panelWin)
+      XCTAssertTrue(panelTexts.contains("corrupt-detail"), "\(lang): パネル失敗詳細が描画される")
+      XCTAssertTrue(panelTexts.contains("first-task"), "\(lang): 初回入力プレビューが描画される")
+      let panelNodes = try accessibilityNodes(in: panelWin)
+      XCTAssertTrue(
+        try XCTUnwrap(findButton(titled: configureTitle, in: panelNodes)).performPress())
+      XCTAssertTrue(try XCTUnwrap(findButton(titled: retryTitle, in: panelNodes)).performPress())
+
+      let bannerView = HarnessStreamBannerView(
+        banner: HarnessStreamBanner(
+          tone: .warning, isConnecting: false, message: .raw("node-missing"),
+          primaryAction: .configureAdapter(.codex), secondaryAction: .retryConnect),
+        actions: actions
+      ).environment(\.localization, l10n)
+      let bannerWin = hostStreamView(bannerView)
+      let bannerTexts = try accessibilityStaticTexts(in: bannerWin)
+      XCTAssertTrue(bannerTexts.contains("node-missing"), "\(lang): バナー失敗詳細が描画される")
+      let bannerNodes = try accessibilityNodes(in: bannerWin)
+      XCTAssertTrue(
+        try XCTUnwrap(findButton(titled: configureTitle, in: bannerNodes)).performPress())
+      XCTAssertTrue(try XCTUnwrap(findButton(titled: retryTitle, in: bannerNodes)).performPress())
+
+      XCTAssertEqual(openedKinds, [.claude, .codex], "\(lang): 設定ボタンが対象 kind を渡す")
+      XCTAssertEqual(retryCount, 2, "\(lang): パネル・バナー双方の再試行ボタンが発火する")
+    }
+  }
+
+  private func hostStreamView<V: View>(_ view: V) -> NSWindow {
+    let rect = NSRect(x: 0, y: 0, width: 640, height: 360)
+    let window = NSWindow(
+      contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: view.frame(width: rect.width, height: rect.height))
+    host.frame = rect
+    window.contentView = host
+    _ = holdUntilTestEnds(window)
+    return window
   }
 }

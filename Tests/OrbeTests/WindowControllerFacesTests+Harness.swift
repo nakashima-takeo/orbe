@@ -157,23 +157,63 @@ extension WindowControllerFacesTests {
     XCTAssertEqual(editor.faceHost.rootView.underlayKind, .terminal)
   }
 
-  /// エディター面の ⌥ 案内と Files 空状態の ⌘E 案内が直下タブ種別と日英 L10n で出し分けられる。
-  func testEditorPeekHintAndEmptyViewSelectLocalizedLabelsForUnderlayKind() {
-    let scm = ScmPanel(root: TestScratch.caseDir.path)
-    XCTAssertEqual(
-      EditorPeekHint(isPeeking: false, underlayKind: .terminal).labelKey, .editorBarShowTerminal)
-    XCTAssertEqual(
-      EditorPeekHint(isPeeking: false, underlayKind: .harness).labelKey, .editorBarShowHarness)
-    XCTAssertEqual(
-      EditorEmptyView(screen: .files, scm: scm, underlayKind: .terminal).backLabelKey,
-      .editorEmptyBackToTerminal)
-    XCTAssertEqual(
-      EditorEmptyView(screen: .files, scm: scm, underlayKind: .harness).backLabelKey,
-      .editorEmptyBackToHarness)
+  /// エディター面の `EditorBarRoot`（`EditorPeekHint`）と `EditorEmptyView` が直下タブ種別と日英 L10n で
+  /// 実ウィンドウ AX ツリー上に正しい文言を描画し分けることを守る。
+  func testEditorBarPeekHintAndEmptyViewRenderLocalizedUnderlayLabelsInWindow() throws {
+    enableSwiftUIAccessibility()
+    let root = TestScratch.caseDir.path
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(
+          name: "main", rootPath: root, activeTab: 0,
+          tabs: [
+            .terminal(cwd: root),
+            .harness(cwd: root, conversationId: UUID()),
+          ])
+      ])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    let window = OrbeWindowFake()
+    window.setContentSize(NSSize(width: 960, height: 600))
+    let wc = WindowController(window: window)
+    defer { wc.finalizeHarnessForTermination() }
+    _ = holdUntilTestEnds(window)
 
-    XCTAssertEqual(L10n.string(.editorBarShowHarness, .ja), "ハーネスを表示")
-    XCTAssertEqual(L10n.string(.editorBarShowHarness, .en), "Show Harness")
-    XCTAssertEqual(L10n.string(.editorEmptyBackToHarness, .ja), "ハーネスへ戻る")
-    XCTAssertEqual(L10n.string(.editorEmptyBackToHarness, .en), "Back to harness")
+    struct UnderlayLabelCase {
+      let lang: Language
+      let termPeek: String
+      let termBack: String
+      let harnessPeek: String
+      let harnessBack: String
+    }
+
+    let terminal = wc.current.tabs[0]
+    let cases: [UnderlayLabelCase] = [
+      .init(
+        lang: .ja, termPeek: "端末を表示", termBack: "ターミナルへ戻る",
+        harnessPeek: "ハーネスを表示", harnessBack: "ハーネスへ戻る"),
+      .init(
+        lang: .en, termPeek: "Show Terminal", termBack: "Back to terminal",
+        harnessPeek: "Show Harness", harnessBack: "Back to harness"),
+    ]
+    for item in cases {
+      wc.localization.language = item.lang
+      wc.showInEditor(terminal)
+      let termTexts = try accessibilityStaticTexts(in: window)
+      XCTAssertTrue(termTexts.contains(item.termPeek), "\(item.lang): 端末エディターの ⌥ 案内が描画される")
+      XCTAssertTrue(termTexts.contains(item.termBack), "\(item.lang): 端末エディターの ⌘E 案内が描画される")
+      XCTAssertFalse(termTexts.contains(item.harnessPeek))
+      XCTAssertFalse(termTexts.contains(item.harnessBack))
+
+      wc.select(1)
+      if !wc.current.tabs[1].group.view.isEditorOpen { wc.toggleEditorFace() }
+      let harnessTexts = try accessibilityStaticTexts(in: window)
+      XCTAssertTrue(
+        harnessTexts.contains(item.harnessPeek), "\(item.lang): ハーネスエディターの ⌥ 案内が描画される")
+      XCTAssertTrue(
+        harnessTexts.contains(item.harnessBack), "\(item.lang): ハーネスエディターの ⌘E 案内が描画される")
+      XCTAssertFalse(harnessTexts.contains(item.termPeek))
+      XCTAssertFalse(harnessTexts.contains(item.termBack))
+    }
   }
 }

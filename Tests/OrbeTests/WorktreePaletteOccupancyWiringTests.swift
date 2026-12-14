@@ -60,33 +60,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
   func testDormantHarnessOccupancyUsesCanonicalDbCwdWithoutWakingAndFallsBackWhenMissing() throws {
     let brokenEntryConvId = UUID()
     let missingConvId = UUID()
-    do {
-      guard case .opened(let opened) = HarnessConversationPersistence.open() else {
-        return XCTFail("初期オープンに失敗した")
-      }
-      let store = HarnessConversationStore(opening: .opened(opened))
-      defer { store.close() }
-      let now = Date(timeIntervalSince1970: 1_760_000_000)
-      XCTAssertTrue(
-        store.syncConversation(
-          .init(
-            conversationId: brokenEntryConvId.uuidString,
-            cwd: "/tmp/wt/canonical-harness",
-            workspaceId: UUID(),
-            workspaceRootPath: "/tmp/wt/canonical-harness",
-            title: "正本会話",
-            createdAt: now, updatedAt: now, clearClosure: false,
-            sessions: [
-              .init(
-                id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-                model: nil, agentSessionId: "agent-s1", startSeq: 0,
-                newEntries: [.message(text: "hello")])
-            ])))
-      // エントリ JSON が壊れていてもヘッダ照会（SELECT cwd）は復号しないため正本 cwd を取得できる。
-      try opened.database.db.run(
-        "UPDATE entries SET payload_json = '{broken' WHERE conversation_id = ?",
-        [.text(brokenEntryConvId.uuidString)])
-    }
+    try seedBrokenEntryConversation(id: brokenEntryConvId, cwd: "/tmp/wt/canonical-harness")
 
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -110,8 +84,6 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     XCTAssertFalse(dormantMissing.activated)
 
     wc.showWorktreePalette()
-    defer { wc.dismissPalette() }
-
     let occupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.tabOccupancies)
     XCTAssertEqual(
       occupancies.map(\.cwd),
@@ -119,6 +91,45 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     XCTAssertFalse(dormantCanonical.activated, "占有判定で休眠ハーネスタブを起こさない")
     XCTAssertFalse(dormantMissing.activated, "フォールバック時も休眠ハーネスタブを起こさない")
     XCTAssertTrue(wc.harnessConversationStore.isAvailable)
+    wc.dismissPalette()
+
+    // 会話 DB が利用不可のときはキャッシュ cwd へフォールバックし、休眠ハーネスタブも起こさない。
+    wc.harnessConversationStore.close()
+    XCTAssertFalse(wc.harnessConversationStore.isAvailable)
+    wc.showWorktreePalette()
+    defer { wc.dismissPalette() }
+    let fallbackOccupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.tabOccupancies)
+    XCTAssertEqual(
+      fallbackOccupancies.map(\.cwd),
+      ["/tmp/wt/active", "/tmp/wt/stale-cache", "/tmp/wt/missing-in-db"],
+      "DB 利用不可時は休眠ハーネスタブのキャッシュ cwd へフォールバックする")
+    XCTAssertFalse(dormantCanonical.activated)
+    XCTAssertFalse(dormantMissing.activated)
+  }
+
+  @MainActor
+  private func seedBrokenEntryConversation(id: UUID, cwd: String) throws {
+    guard case .opened(let opened) = HarnessConversationPersistence.open() else {
+      return XCTFail("初期オープンに失敗した")
+    }
+    let store = HarnessConversationStore(opening: .opened(opened))
+    defer { store.close() }
+    let now = Date(timeIntervalSince1970: 1_760_000_000)
+    XCTAssertTrue(
+      store.syncConversation(
+        .init(
+          conversationId: id.uuidString, cwd: cwd, workspaceId: UUID(), workspaceRootPath: cwd,
+          title: "正本会話", createdAt: now, updatedAt: now, clearClosure: false,
+          sessions: [
+            .init(
+              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              model: nil, agentSessionId: "agent-s1", startSeq: 0,
+              newEntries: [.message(text: "hello")])
+          ])))
+    // エントリ JSON が壊れていてもヘッダ照会（SELECT cwd）は復号しないため正本 cwd を取得できる。
+    try opened.database.db.run(
+      "UPDATE entries SET payload_json = '{broken' WHERE conversation_id = ?",
+      [.text(id.uuidString)])
   }
 
   /// 軽量ヘッダ照会は DB エラー時にも `faultIfBroken` / `onFault` を発火せず `nil` を返す。
