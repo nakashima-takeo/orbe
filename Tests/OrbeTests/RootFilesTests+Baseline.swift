@@ -359,4 +359,37 @@ extension RootFilesTests {
     XCTAssertEqual(files.versionSnapshot(of: version), .unsupported)
     XCTAssertEqual(recorder.versionChanges, [version, version])
   }
+
+  /// 先頭 UTF-8 BOM（`0xEF 0xBB 0xBF`）付き blob は BOM を除いた本文で `VersionState.text` /
+  /// `VersionSnapshot.text` を生成し、元の blob OID を保持する。BOM のみの 3 バイトは空文字 `""`、
+  /// BOM の後に不正 UTF-8 が続く場合は `.notText` / `.unsupported` に決まる。
+  func testFetchBlobsStripsLeadingUTF8BOMWhileKeepingOriginalOID() throws {
+    let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
+    try Data(bom + Array("hello\nworld\n".utf8)).write(to: repo.url("bom.txt"))
+    try Data(bom).write(to: repo.url("bom-only.txt"))
+    try Data(bom + [0xFF, 0xFE]).write(to: repo.url("bom-bad.txt"))
+    XCTAssertTrue(repo.git(["add", "bom.txt", "bom-only.txt", "bom-bad.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "bom"]).isSuccess)
+
+    let bomOid =
+      repo.git(["rev-parse", "HEAD:bom.txt"]).stdoutText.trimmingCharacters(in: .newlines)
+    let bomOnlyOid =
+      repo.git(["rev-parse", ":bom-only.txt"]).stdoutText.trimmingCharacters(in: .newlines)
+    let files = RootFiles(root: repo.root)
+    let recorder = Recorder()
+    let vHead = RootFiles.Version(path: "bom.txt", revision: .head)
+    let vIdx = RootFiles.Version(path: "bom.txt", revision: .index)
+    let vOnly = RootFiles.Version(path: "bom-only.txt", revision: .index)
+    let vBad = RootFiles.Version(path: "bom-bad.txt", revision: .index)
+    files.addObserver(recorder, versions: [vHead, vIdx, vOnly, vBad])
+    pumpMain(until: { [vHead, vIdx, vOnly, vBad].allSatisfy { files.state(of: $0) != nil } })
+    XCTAssertEqual(files.state(of: vHead), .text("hello\nworld\n"))
+    XCTAssertEqual(files.versionSnapshot(of: vHead), .text("hello\nworld\n", oid: bomOid))
+    XCTAssertEqual(files.state(of: vIdx), .text("hello\nworld\n"))
+    XCTAssertEqual(files.versionSnapshot(of: vIdx), .text("hello\nworld\n", oid: bomOid))
+    XCTAssertEqual(files.state(of: vOnly), .text(""))
+    XCTAssertEqual(files.versionSnapshot(of: vOnly), .text("", oid: bomOnlyOid))
+    XCTAssertEqual(files.state(of: vBad), .notText)
+    XCTAssertEqual(files.versionSnapshot(of: vBad), .unsupported)
+  }
 }
