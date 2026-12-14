@@ -11,6 +11,8 @@ struct DiffHeaderValue: Equatable {
   let navigation: DiffHeaderNavigation?
   /// PR のそのファイルの未解決のスレッドの数（PR 以外は 0）。
   let unresolvedCount: Int
+  /// Changes 見出しのステージ状態（PR・競合・変更なしは nil）。
+  var stageState: DiffHeaderStageState?
   let isPullRequest: Bool
   /// 一覧の折りたたみのトグル（畳んでいれば true。個別の差分はトグルを出さないので nil）。
   let collapsed: Bool?
@@ -25,6 +27,7 @@ struct DiffHeaderFacts: Equatable {
   let lineCounts: GitLineCounts?
   let navigation: DiffHeaderNavigation?
   var unresolvedCount = 0
+  var stageState: DiffHeaderStageState?
 }
 
 /// 一覧と個別を行き来する部品——個別の差分の左端の戻りボタン（「一覧」または「概要」）と、一覧の見出しのパス（そのファイルの
@@ -47,6 +50,9 @@ enum DiffHeaderControl: Hashable {
   case check
   case viewed
   case openFile
+  case stageFile
+  case unstageFile
+  case discardFile
 }
 
 /// 差分のファイルの見出し——面の並びが区画の上端に描く絵（→ `DiffHeaderPicture`）。値は差分の並びが置き、押せる場所の

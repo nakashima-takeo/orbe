@@ -43,5 +43,12 @@ extension L10n {
     .editorDiffStepReadOnly: ("読み取り専用", "Read-only"),
     .editorDiffStepEditableSide: ("右で編集可", "Editable on right"),
     .editorDiffStepEditableInline: ("編集可", "Editable"),
+    .editorDiffSelectionBannerOne: ("行を選択中（%lld 行）", "%lld line selected"),
+    .editorDiffSelectionBannerOther: ("行を選択中（%lld 行）", "%lld lines selected"),
+    .editorDiffStageSelectedOne: ("選択した %lld 行をステージ", "Stage %lld selected line"),
+    .editorDiffStageSelectedOther: ("選択した %lld 行をステージ", "Stage %lld selected lines"),
+    .editorDiffUnstageSelectedOne: ("選択した %lld 行をステージ解除", "Unstage %lld selected line"),
+    .editorDiffUnstageSelectedOther: ("選択した %lld 行をステージ解除", "Unstage %lld selected lines"),
+    .editorDiffClearSelection: ("選択を解除", "Clear selection"),
   ]
 }

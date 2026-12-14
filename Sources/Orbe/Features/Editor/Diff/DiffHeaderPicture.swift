@@ -18,12 +18,17 @@ enum DiffHeaderPicture {
   {
     let height = Size.editorDiffHeader
     let line = Theme.Stroke.hairline
-    let rule = EditorStyle.hairline(Theme.Opacity.editorDiffHeaderLine)
+    let isStaged = value.stageState?.isFullyStaged == true
+    let ground =
+      isStaged
+      ? Ink.editorDiffHeaderStagedGround
+      : Ink.surfaceInk.withAlphaComponent(Theme.Opacity.editorDiffHeaderGround)
+    let rule =
+      isStaged
+      ? Ink.editorDiffHeaderStagedLine
+      : EditorStyle.hairline(Theme.Opacity.editorDiffHeaderLine)
     var elements: [ZoneElement] = [
-      .box(
-        ZoneBox(
-          frame: CGRect(x: 0, y: 0, width: width, height: height - line),
-          fill: Ink.surfaceInk.withAlphaComponent(Theme.Opacity.editorDiffHeaderGround))),
+      .box(ZoneBox(frame: CGRect(x: 0, y: 0, width: width, height: height - line), fill: ground)),
       .box(ZoneBox(frame: CGRect(x: 0, y: height - line, width: width, height: line), fill: rule)),
     ]
     if value.rulesTop {
@@ -132,16 +137,16 @@ struct DiffHeaderRow {
       padX: Size.editorDiffHeaderBackPadX)
   }
 
-  /// 区切り線（左右に空き 6）。
-  mutating func divider() {
-    x += Size.editorDiffHeaderDividerInset
+  /// 区切り線（左右に空き `inset`）。
+  mutating func divider(inset: CGFloat = Size.editorDiffHeaderDividerInset) {
+    x += inset
     let height = Size.editorDiffHeaderDivider
     elements.append(
       .box(
         ZoneBox(
           frame: CGRect(x: x, y: mid - height / 2, width: Theme.Stroke.hairline, height: height),
           fill: EditorStyle.hairline(Theme.Opacity.editorDiffHeaderDivider))))
-    x += Theme.Stroke.hairline + Size.editorDiffHeaderDividerInset
+    x += Theme.Stroke.hairline + inset
   }
 
   /// パスの直後に並ぶ、丸・状態の字・追加と削除の行数の幅。

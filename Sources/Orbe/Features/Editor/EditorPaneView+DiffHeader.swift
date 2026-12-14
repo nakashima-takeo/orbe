@@ -33,7 +33,34 @@ extension EditorPaneView {
     return DiffHeaderFacts(
       header: subject.header(scm: scm),
       lineCounts: unavailable ? nil : subject.lineCounts(scm: scm), navigation: navigation,
-      unresolvedCount: unresolved)
+      unresolvedCount: unresolved, stageState: stageState(for: key, diff: diff))
+  }
+
+  /// Changes 見出し右端のステージ状態（PR・競合・変更なしは nil）。
+  func stageState(for key: EditorDiff.Key, diff: EditorDiff?) -> DiffHeaderStageState? {
+    guard !key.kind.isPullRequest else { return nil }
+    let stagedFile = scm.changes.file(in: .staged, path: key.path)
+    let unstagedFile = scm.changes.file(in: .changes, path: key.path)
+    if unstagedFile?.isConflicted == true { return nil }
+    switch key.kind {
+    case .staged:
+      return stagedFile != nil ? .staged : nil
+    case .workingTree:
+      return unstagedFile.map { .unstaged(canStage: $0.canStage, canDiscard: $0.canDiscard) }
+    case .allChanges:
+      switch (stagedFile, unstagedFile) {
+      case (.some, nil):
+        return .staged
+      case (.some, let unstaged?):
+        return .partial(diff?.stageProgress, canStage: unstaged.canStage)
+      case (nil, let unstaged?):
+        return .unstaged(canStage: unstaged.canStage, canDiscard: unstaged.canDiscard)
+      case (nil, nil):
+        return nil
+      }
+    case .pullRequest:
+      return nil
+    }
   }
 
   /// 区画 `key` の見出しの、並びの外へ渡す部品が押された。「一覧」は、一覧の見出しパスから入った個別ならその固定の戻り先を、
@@ -54,6 +81,20 @@ extension EditorPaneView {
           shownScmList.map(EditorSession.DiffReturn.fixed)
           ?? .dynamic(keeping: returnList(of: single))
         if (try? openDiff(single, returnTo: target)) == nil { NSSound.beep() }
+      }
+    case .stageFile:
+      if let file = scm.changes.file(in: .changes, path: key.path), !file.isConflicted,
+        file.canStage
+      {
+        scm.stage([file.row])
+      }
+    case .unstageFile:
+      if let file = scm.changes.file(in: .staged, path: key.path) {
+        scm.unstage([file.row])
+      }
+    case .discardFile:
+      if let file = scm.changes.file(in: .changes, path: key.path), file.canDiscard {
+        confirmDiscard([file])
       }
     case .toggle: break
     }
