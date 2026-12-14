@@ -55,12 +55,17 @@ extension WindowController {
         dismissPalette()
         return
       }
-      let restored = restoreDormantTab(
-        TabState(
-          cwd: item.cwd,
-          agent: AgentSession(command: command, sessionId: sessionId),
-          explicitTitle: nil),
-        intoWorkspaceAt: activeWorkspace)
+      guard !isTerminatingHarness,
+        let restored = restoreDormantTab(
+          TabState(
+            cwd: item.cwd,
+            agent: AgentSession(command: command, sessionId: sessionId),
+            explicitTitle: nil),
+          intoWorkspaceAt: activeWorkspace)
+      else {
+        dismissPalette()
+        return
+      }
       select(.tab(restored.tab))
       dismissPalette()
     case .harness(let conversationId, _):

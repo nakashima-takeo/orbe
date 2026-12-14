@@ -30,7 +30,7 @@ extension WindowController {
     // （p が onExecute を保持するため、p を強参照すると開くたびに自己循環でリークする）。workspace は弱く持つ
     // （開いている間に消えたら、タブを開かない）。
     p.onExecute = { [weak self, weak workspace] destination, firstInput in
-      guard let self, let p = self.model.worktreePalette,
+      guard let self, !self.isTerminatingHarness, let p = self.model.worktreePalette,
         let provider = self.model.worktreePaletteProvider
       else { return }
       // 作成中の再入を弾く（Enter 連打で git worktree add が二重に走るのを防ぐ）。
@@ -127,7 +127,7 @@ extension WindowController {
   /// 進行（作成が始まった）と終端をモデルへ流すだけ。
   private func wireWorktreePaletteRefresh(_ p: WorktreePaletteModel, _ workspace: Workspace) {
     p.onSettleStale = { [weak self, weak workspace] choice, sync in
-      guard let self, let p = self.model.worktreePalette,
+      guard let self, !self.isTerminatingHarness, let p = self.model.worktreePalette,
         let provider = self.model.worktreePaletteProvider, let target = p.selectedTarget
       else { return }
       let launch = WorktreePaletteLaunch(
@@ -156,7 +156,9 @@ extension WindowController {
   /// 削除の終わり方はモデルが決める（失敗が無ければ選択画面へ戻って掃除に留まり、あれば一部失敗画面へ進む）。
   private func wireWorktreeClean(_ p: WorktreePaletteModel, _ workspace: Workspace) {
     p.onCleanExecute = { [weak self] requests, token in
-      guard let self, let provider = self.model.worktreePaletteProvider else { return }
+      guard let self, !self.isTerminatingHarness,
+        let provider = self.model.worktreePaletteProvider
+      else { return }
       provider.deleteWorktrees(requests, token: token) { [weak self] progress in
         guard let clean = self?.model.worktreePalette?.clean else { return }
         switch progress {

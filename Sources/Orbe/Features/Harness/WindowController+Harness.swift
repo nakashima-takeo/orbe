@@ -26,8 +26,9 @@ extension WindowController {
     MainActor.assumeIsolated { harnessRuntime.needsDeferredShutdown }
   }
 
-  func pruneUnusedHarnessAdaptersOnLaunch() {
-    MainActor.assumeIsolated { _ = harnessRuntime.pruneUnusedAdaptersOnLaunch() }
+  @discardableResult
+  func pruneUnusedHarnessAdaptersOnLaunch() -> Task<Void, Never>? {
+    MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
   }
 
   func wireHarnessAdapterCoordinator() {

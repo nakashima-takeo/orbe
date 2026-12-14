@@ -89,7 +89,9 @@ extension WindowController {
   /// 選択・mount はしない（起床は既存の mount 規律に従う）。ただし前面の workspace の選択がそのタブになったら
   /// （空表示だった workspace に足したタブ）、隠すと「選んでいるタブが見えない」状態になるので、`wakeUnselected` と
   /// 同じく描いて見せる。
-  func restoreDormantTab(_ state: TabState, intoWorkspaceAt index: Int) -> TabRef {
+  @discardableResult
+  func restoreDormantTab(_ state: TabState, intoWorkspaceAt index: Int) -> TabRef? {
+    guard !isTerminatingHarness, workspaces.indices.contains(index) else { return nil }
     let ws = workspaces[index]
     let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
     _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
