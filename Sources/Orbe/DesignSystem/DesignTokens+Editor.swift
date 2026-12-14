@@ -108,6 +108,24 @@ extension Theme.Color {
     }
   }
 
+  /// 外観ごとに 2 色を sRGB で線形補間した色（`base` へ `tint` を `ratio` 混ぜる）。
+  static func editorMix(_ base: NSColor, _ tint: NSColor, ratio: CGFloat) -> NSColor {
+    NSColor(name: nil) { ap in
+      var baseResolved = base
+      var tintResolved = tint
+      ap.performAsCurrentDrawingAppearance {
+        baseResolved = base.usingColorSpace(.sRGB) ?? base
+        tintResolved = tint.usingColorSpace(.sRGB) ?? tint
+      }
+      let keep = 1 - ratio
+      return NSColor(
+        srgbRed: baseResolved.redComponent * keep + tintResolved.redComponent * ratio,
+        green: baseResolved.greenComponent * keep + tintResolved.greenComponent * ratio,
+        blue: baseResolved.blueComponent * keep + tintResolved.blueComponent * ratio,
+        alpha: baseResolved.alphaComponent * keep + tintResolved.alphaComponent * ratio)
+    }
+  }
+
   /// `DesignTokens.swift` の private ヘルパは参照不可なので自前で持つ。
   private static func editorDyn(light: Int, dark: Int) -> NSColor {
     editorDynA(light: light, dark: dark, alpha: 1)

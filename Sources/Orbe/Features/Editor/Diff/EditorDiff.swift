@@ -38,17 +38,27 @@ final class EditorDiff {
   private(set) var presented: Mode?
   /// 中身・面・並びが変わった・初めての位置を決めた（見せている間だけ。差分の並びが区画の中身を置き直す）。
   var onPresentationChange: (() -> Void)?
+  /// 並び計画（`appliedPlan`）が変わった軽量通知（進捗比の更新・行選択の解除に使う）。
+  var onPlanChange: (() -> Void)?
+  /// 一覧が所有する単一の変更行選択を問う口。
+  var currentLineSelection: () -> DiffLineSelection? = { nil }
+  /// 変更行の番号列で選択操作があった（一覧が選択状態を更新する）。
+  var onNumberSelect: ((NumberSelectEvent, any TextSurface) -> Void)?
+  /// 操作ガターのボタンが押された。
+  var onStageAction: ((DiffStageAction) -> Void)?
+  /// 直近の並びへ載せたガターボタン ID → 部分操作の対応列。
+  var gutterActions: [DiffStageAction] = []
   /// 一覧の区画として見せる（個別の差分でない）。
   var isListed = false
   var isAtTop: () -> Bool = { true }
   /// 今の古い側・中間・新しい側の本文の元と大きさ。
   private(set) var oldSource: String??
   var middleSource: String?
-  private var newSource: String??
+  private(set) var newSource: String??
   private(set) var oldSide = DiffRows.Side(nil)
   private(set) var newRevisionSide = DiffRows.Side(nil)
   /// 裏で計算中の 2 層版・3 層ステージ済み・3 層版の行差分と、計算済みの 3 層ステージ済み行差分キャッシュ。
-  var revisionsComputing: SideTexts?
+  var revisionsComputing: RevisionSpec?
   var stagedComputing: SideTexts?
   var layeredRevisionsComputing: LayeredRevisions?
   var stagedHunksCache: (texts: SideTexts, hunks: [LineHunk])?
@@ -128,15 +138,18 @@ final class EditorDiff {
     return document?.surface ?? newRevisionSurface
   }
 
+  /// 適用済みの解決結果がサブモジュール由来（`Subproject commit` 仮想テキスト）か。
+  var isSubmodule: Bool { resolved.isSubmodule }
+
   /// 2 層版の行差分（2 層版でなければ空）。
   var revisionHunks: [LineHunk] {
-    if case .revisions(_, let hunks, _) = resolved { return hunks }
+    if case .revisions(_, let hunks, _, _) = resolved { return hunks }
     return []
   }
 
   /// 2 層版で見せている両側の本文（PR コメント層が対象の両端を照合するために使う）。
   var shownRevisionTexts: SideTexts? {
-    if case .revisions(let texts, _, _) = resolved { return texts }
+    if case .revisions(let texts, _, _, _) = resolved { return texts }
     return nil
   }
 
@@ -146,8 +159,11 @@ final class EditorDiff {
     surfacesChanged = true
     content = .loading
     setResolved(.none)
-    appliedPlan = nil
     if presented != nil, let previous { release(previous) }
+    let hadPlan = appliedPlan != nil
+    appliedPlan = nil
+    gutterActions = []
+    if hadPlan { onPlanChange?() }
     guard presented != nil, let document else { return }
     follow(document)
   }
@@ -236,7 +252,7 @@ final class EditorDiff {
   private var needsTextEditRefresh: Bool {
     switch resolved {
     case .documentReplacing: true
-    case .layeredDocument(_, let index, _, let unstagedReplaces):
+    case .layeredDocument(_, let index, _, let unstagedReplaces, _):
       index == nil || unstagedReplaces
     default: false
     }

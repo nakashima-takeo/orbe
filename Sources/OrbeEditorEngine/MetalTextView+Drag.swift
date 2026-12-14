@@ -161,7 +161,8 @@ extension MetalTextView: NSDraggingSource {
       case .field(let site):
         showDrop(nil)
         operation = dropPlan(sender, site: site).operation
-      case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand, .rowBand:
+      case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand, .rowBand, .gutterButton,
+        .gutterSpace, .numberSelect:
         showDrop(nil)
       }
     }
@@ -199,7 +200,8 @@ extension MetalTextView: NSDraggingSource {
     switch surface.target(at: surface.local(viewPoint)) {
     case .body: site = surface.bodySite
     case .field(let field): site = field
-    case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand, .rowBand:
+    case .button, .zoneText, .zoneSpace, .leadingMark, .foldBand, .rowBand, .gutterButton,
+      .gutterSpace, .numberSelect:
       showDrop(nil)
       return false
     }

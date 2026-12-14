@@ -18,9 +18,9 @@ enum DiffSideSplit: Equatable {
     let right: CGFloat
   }
 
-  /// 本体の幅 `width`（境の線を含む）での左右の面の幅。比なら左の面を整数に丸め、比の範囲に収める。
-  func widths(in width: CGFloat) -> Widths {
-    let sides = Self.sides(in: width)
+  /// 本体の幅 `width`（境の幅 `dividerWidth` を含む）での左右の面の幅。比なら左の面を整数に丸め、比の範囲に収める。
+  func widths(in width: CGFloat, dividerWidth: CGFloat = Theme.Stroke.hairline) -> Widths {
+    let sides = Self.sides(in: width, dividerWidth: dividerWidth)
     switch self {
     case .even:
       let half = (sides / 2).rounded(.down)
@@ -31,19 +31,21 @@ enum DiffSideSplit: Equatable {
     }
   }
 
-  /// 本体の幅 `width` で左の面を `left` にする。`left` は整数に丸めてから比の範囲に収め、今の左の面の幅と違うときだけ
-  /// 比を書き換える（1pt に満たない揺れでは変わらない）。分け方が変わったかを返す。
-  mutating func moveDivider(toLeft left: CGFloat, in width: CGFloat) -> Bool {
-    let sides = Self.sides(in: width)
+  /// 本体の幅 `width`（境の幅 `dividerWidth` を含む）で左の面を `left` にする。`left` は整数に丸めてから比の範囲に収め、
+  /// 今の左の面の幅と違うときだけ比を書き換える（1pt に満たない揺れでは変わらない）。分け方が変わったかを返す。
+  mutating func moveDivider(
+    toLeft left: CGFloat, in width: CGFloat, dividerWidth: CGFloat = Theme.Stroke.hairline
+  ) -> Bool {
+    let sides = Self.sides(in: width, dividerWidth: dividerWidth)
     let target = Self.clamp(left.rounded(), in: sides)
-    guard target != widths(in: width).left else { return false }
+    guard target != widths(in: width, dividerWidth: dividerWidth).left else { return false }
     self = .ratio(target / sides)
     return true
   }
 
-  /// 境の線を除いた幅。
-  private static func sides(in width: CGFloat) -> CGFloat {
-    max(0, width - Theme.Stroke.hairline)
+  /// 境を除いた幅。
+  private static func sides(in width: CGFloat, dividerWidth: CGFloat) -> CGFloat {
+    max(0, width - dividerWidth)
   }
 
   /// 左の面の幅を、比の範囲に収まる整数の幅にする。

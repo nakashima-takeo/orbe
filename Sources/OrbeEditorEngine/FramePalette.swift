@@ -91,6 +91,10 @@ struct FramePalette: Equatable, Sendable {
   var foldBand: FoldBandInk?
   /// 行の境の飾り帯の色（構成の `rowBands` の番号で引く）。
   var rowBands: [RowBandInk]
+  /// 操作ガターの色（構成が操作ガターを持たなければ nil）。
+  var actionGutter: ActionGutterInk?
+  /// 変更行の番号列ホバー背景色（無ければ nil）。
+  var numberSelectHover: FrameColor?
 
   /// 役割 `role` の字の色（役割が無ければ本文の色）。
   func ink(_ role: SyntaxRole?) -> InkColor { role.map { roles[$0.rawValue] } ?? text }
@@ -138,8 +142,34 @@ struct FramePalette: Equatable, Sendable {
     selectionOccurrenceInactive = resolve(style.highlights.selectionOccurrenceInactive)
     wordOccurrence = resolve(style.highlights.wordOccurrence)
     overview = OverviewPalette(style.overview, appearance: appearance, space: space)
-    let gutterText = gutterText
-    lineStyles = presentation.lineStyles.map { line in
+    lineStyles = Self.resolveLineStyles(
+      presentation.lineStyles, gutterText: gutterText, resolve: resolve, ink: ink, scale: scale)
+    lineOverrides = presentation.lineOverrides.map { line in
+      OverrideInk(
+        background: line.background.map(resolve), overlay: line.overlay.map(resolve),
+        numberBackground: line.numberBackground.map(resolve),
+        numberColor: line.numberColor.map(ink), mark: line.markColor.map(resolve))
+    }
+    leadingMark = presentation.leadingMark.map { resolve($0.lineColor) }
+    foldBand = presentation.foldBand.map { band in
+      FoldBandInk(
+        background: resolve(band.background), hoverBackground: resolve(band.hoverBackground),
+        line: resolve(band.lineColor), text: band.label.map { ink($0.color) },
+        hoverText: band.label.map { ink($0.hoverColor) })
+    }
+    rowBands = Self.resolveRowBands(presentation.rowBands, resolve: resolve, ink: ink)
+    actionGutter = presentation.actionGutter.map {
+      Self.resolveActionGutter($0, resolve: resolve)
+    }
+    numberSelectHover = presentation.numberSelectHover.map(resolve)
+    gap = lineStyle(presentation.gapStyle)?.background
+  }
+
+  private static func resolveLineStyles(
+    _ styles: [LineStyle], gutterText: InkColor, resolve: (NSColor) -> FrameColor,
+    ink: (NSColor) -> InkColor, scale: CGFloat
+  ) -> [LineInk] {
+    styles.map { line in
       LineInk(
         background: line.background.map { background in
           switch background {
@@ -154,26 +184,35 @@ struct FramePalette: Equatable, Sendable {
         },
         sign: line.sign, signInk: line.signColor.map(ink) ?? gutterText)
     }
-    lineOverrides = presentation.lineOverrides.map { line in
-      OverrideInk(background: line.background.map(resolve), mark: line.markColor.map(resolve))
-    }
-    leadingMark = presentation.leadingMark.map { resolve($0.lineColor) }
-    foldBand = presentation.foldBand.map { band in
-      FoldBandInk(
-        background: resolve(band.background), hoverBackground: resolve(band.hoverBackground),
-        line: resolve(band.lineColor), text: band.label.map { ink($0.color) },
-        hoverText: band.label.map { ink($0.hoverColor) })
-    }
-    rowBands = presentation.rowBands.map { band in
+  }
+
+  private static func resolveRowBands(
+    _ bands: [RowBand], resolve: (NSColor) -> FrameColor, ink: (NSColor) -> InkColor
+  ) -> [RowBandInk] {
+    bands.map { band in
       RowBandInk(
-        background: resolve(band.background),
-        topLine: band.topLine.map { resolve($0.color) },
+        background: resolve(band.background), topLine: band.topLine.map { resolve($0.color) },
         leadingBar: band.leadingBar.map { resolve($0.color) },
         title: band.leading.map { ink($0.title.color) },
         subtitle: band.leading?.subtitle.map { ink($0.label.color) },
         trailing: band.trailing.map { ink($0.label.color) })
     }
-    gap = lineStyle(presentation.gapStyle)?.background
+  }
+
+  private static func resolveActionGutter(
+    _ gutter: ActionGutter, resolve: (NSColor) -> FrameColor
+  ) -> ActionGutterInk {
+    ActionGutterInk(
+      line: resolve(gutter.lineColor),
+      fills: gutter.fills.map {
+        ActionGutterInk.Fill(background: resolve($0.background), line: resolve($0.lineColor))
+      },
+      buttons: gutter.buttons.map {
+        ActionGutterInk.Button(
+          background: $0.background.map(resolve), border: $0.border.map(resolve),
+          hoverBackground: $0.hoverBackground.map(resolve),
+          hoverBorder: $0.hoverBorder.map(resolve))
+      })
   }
 }
 
@@ -196,9 +235,31 @@ struct FoldBandInk: Equatable, Sendable {
   var hoverText: InkColor?
 }
 
-/// 行の上書きを外観で解いた色——行の地と頭の線の色。
+/// 操作ガターを外観で解いた色。
+struct ActionGutterInk: Equatable, Sendable {
+  struct Fill: Equatable, Sendable {
+    var background: FrameColor
+    var line: FrameColor
+  }
+
+  struct Button: Equatable, Sendable {
+    var background: FrameColor?
+    var border: FrameColor?
+    var hoverBackground: FrameColor?
+    var hoverBorder: FrameColor?
+  }
+
+  var line: FrameColor
+  var fills: [Fill]
+  var buttons: [Button]
+}
+
+/// 行の上書きを外観で解いた色——行の地・重ね塗り・行番号列の背景と文字色・頭の線の色。
 struct OverrideInk: Equatable, Sendable {
   var background: FrameColor?
+  var overlay: FrameColor?
+  var numberBackground: FrameColor?
+  var numberColor: InkColor?
   var mark: FrameColor?
 }
 

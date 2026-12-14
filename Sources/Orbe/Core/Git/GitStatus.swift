@@ -61,6 +61,11 @@ struct GitStatus: Equatable {
 
     var isConflicted: Bool { staged == .unmerged || unstaged == .unmerged }
 
+    /// HEAD の版を引くための rename・copy 元パス（ステージ済み側の rename・copy のときだけ返す）。
+    var stagedOriginalPath: String? {
+      staged == .renamed || staged == .copied ? originalPath : nil
+    }
+
     /// この行の破棄で、行のパスがゴミ箱へ移るか（戻せる）。作業ツリー側の変化が未追跡か、作業ツリーに在る intent-to-add
     /// （`git add -N`。porcelain v2 では作業ツリー側の追加・rename としてだけ出る——通常の追加は index 側）なら移る。rename の
     /// 元パスと、作業ツリーから消えた intent-to-add（作業ツリー側の削除）は index の版へ戻す側。`GitRepo.discard` の選び分け

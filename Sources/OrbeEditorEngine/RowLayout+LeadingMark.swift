@@ -65,21 +65,36 @@ extension RowLayout {
     return order(first) <= key && key <= order(last)
   }
 
+  /// 並びの順で辿る行の組の種類。
+  enum RowGroupKind {
+    case leadingMark
+    case numberSelect
+  }
+
   /// 印を出せる行 `anchor` から、y にある所（`lineCount` 行の文書）へ向けて並びの順に辿り、`anchor` と同じ組の行のうち最後に
   /// 着いた行。組を持たない行と塊の絵の差し込み・空きは飛び越し、別の組の行の手前で止まる。y が組の外・絵の差し込み・
   /// 詰め物の上なら、そこより `anchor` の側の、同じ組の最後の行。
   func reach(from anchor: LeadingMarkSpot, towardY y: Double, lineCount: Int) -> LeadingMarkRow {
+    reach(
+      from: anchor.row, group: anchor.group, kind: .leadingMark, towardY: y, lineCount: lineCount)
+  }
+
+  /// 行 `anchor` から、y にある所へ向けて同一組（`kind`）の行を並びの順に辿った最後の行。
+  func reach(
+    from anchor: LeadingMarkRow, group anchorGroup: Int, kind: RowGroupKind, towardY y: Double,
+    lineCount: Int
+  ) -> LeadingMarkRow {
     let target = order(atY: y)
-    let start = order(anchor.row)
-    guard target != start else { return anchor.row }
+    let start = order(anchor)
+    guard target != start else { return anchor }
     let down = start < target
-    var piece = Piece(anchor.row)
-    var last = anchor.row
+    var piece = Piece(anchor)
+    var last = anchor
     while let next = step(piece, down: down, lineCount: lineCount) {
       if down ? order(next.first) > target : order(next.last) < target { break }
       piece = next
-      guard let group = group(of: next) else { continue }
-      guard group == anchor.group else { break }
+      guard let group = group(of: next, kind: kind) else { continue }
+      guard group == anchorGroup else { break }
       last = down ? next.lastRow(upTo: target) : next.firstRow(downTo: target)
     }
     return last
@@ -167,16 +182,26 @@ extension RowLayout {
     }
   }
 
-  private func group(of piece: Piece) -> Int? {
-    switch piece {
-    case .lines(let range): lineSpan(ofLine: range.lowerBound)?.markGroup
-    case .inserted(let block, let line):
+  private func group(of piece: Piece, kind: RowGroupKind) -> Int? {
+    switch (piece, kind) {
+    case (.lines(let range), .leadingMark):
+      lineSpan(ofLine: range.lowerBound)?.markGroup
+    case (.lines(let range), .numberSelect):
+      lineSpan(ofLine: range.lowerBound)?.numberSelectGroup
+    case (.inserted(let block, let line), .leadingMark):
       if case .lines(let lines) = contents[block], lines[line].line != nil {
         lines[line].markGroup
       } else {
         nil
       }
-    case .block: nil
+    case (.inserted(let block, let line), .numberSelect):
+      if case .lines(let lines) = contents[block], lines[line].line != nil {
+        lines[line].numberSelectGroup
+      } else {
+        nil
+      }
+    case (.block, _):
+      nil
     }
   }
 

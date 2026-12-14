@@ -38,4 +38,20 @@ enum ScmDiscardGate {
       confirmTitle: L10n.string(.editorScmDiscardConfirm, language),
       label: L10n.string(.editorScmDiscard, language))
   }
+
+  /// ハンク・行単位の部分破棄の面内確認。全行破棄でゴミ箱へ移る場合はその旨を本文へ明示する。
+  static func partialConfirmation(
+    path: String, lineCount: Int, trashesFile: Bool, language: Language
+  ) -> EditorConfirmContent {
+    let fileName = (path as NSString).lastPathComponent
+    let titleKey: L10nKey =
+      lineCount == 1 ? .editorScmDiscardPartialTitleOne : .editorScmDiscardPartialTitleOther
+    let messageKey: L10nKey =
+      trashesFile ? .editorScmDiscardPartialTrashMessage : .editorScmDiscardPartialMessage
+    return EditorConfirmContent(
+      title: L10n.format(titleKey, language, fileName, lineCount),
+      message: L10n.string(messageKey, language),
+      confirmTitle: L10n.string(.editorScmDiscardConfirm, language),
+      label: L10n.string(.editorScmDiscard, language))
+  }
 }

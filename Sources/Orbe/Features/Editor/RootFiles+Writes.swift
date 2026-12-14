@@ -102,7 +102,17 @@ extension RootFiles {
   func discardPartial(
     _ request: GitPartialDiscard, completion: @escaping (GitWriteFailure?) -> Void
   ) -> Write {
-    enqueue({ $0.discardPartial(request, handle: $1, completion: $2) }, completion)
+    let fullPath = GitWorktreeRoot.normalizedPath(
+      evenIfMissing: (root as NSString).appendingPathComponent(request.path))
+    return enqueue(
+      { [weak self] repo, handle, done in
+        repo.discardPartial(request, handle: handle) { failure in
+          if failure == nil, let self {
+            self.notify { $0.rootFiles(self, filesDidChange: .paths([fullPath])) }
+          }
+          done(failure)
+        }
+      }, completion)
   }
 
   /// `content` をコミットする（`amend` なら直前のコミットを差し替える）。先にステージする行は、ステージとコミットを 1 つの
@@ -189,7 +199,7 @@ extension RootFiles {
       QueuedWrite(write: write) { [self] repo, handle, finished in
         body(repo, handle) { outcome in
           finished()
-          self.complete { completion(outcome) }
+          self.complete(refreshesVersions: true) { completion(outcome) }
         }
       })
     startNextWrite()
@@ -214,7 +224,9 @@ extension RootFiles {
   ) -> Write {
     guard let repo else { return reject(write, completion) }
     write.markStarted()
-    body(repo, write.handle) { [self] failure in complete { completion(failure) } }
+    body(repo, write.handle) { [self] failure in
+      complete(refreshesVersions: false) { completion(failure) }
+    }
     return write
   }
 
@@ -224,8 +236,13 @@ extension RootFiles {
   }
 
   /// 書き込みの後の status の取り直しが済んでから、`completion` を main で返す。
-  private func complete(_ completion: @escaping () -> Void) {
-    requestStatusRefresh { [self] in withExtendedLifetime(self) { completion() } }
+  /// index／HEAD を変える書き込み（`refreshesVersions == true`）では、status の公開（rename の関心更新を含む）の直後に
+  /// 版の本文の取り直しを完了を待たずに 1 回起動する。
+  private func complete(refreshesVersions: Bool, _ completion: @escaping () -> Void) {
+    requestStatusRefresh { [self] in
+      if refreshesVersions { requestVersionRefresh() }
+      withExtendedLifetime(self) { completion() }
+    }
   }
 
   /// 前提（upstream・detached）の判定は、取り直した status のブランチで行う（打ってすぐの外の変化を読み落とさない）。

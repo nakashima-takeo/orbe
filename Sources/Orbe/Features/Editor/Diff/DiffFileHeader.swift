@@ -1,5 +1,20 @@
 import Foundation
 
+/// Changes 見出し右端のステージ状態（PR 画面・競合中・変更なしでは nil）。
+enum DiffHeaderStageState: Equatable {
+  typealias Progress = DiffStageProgress
+
+  case staged
+  case partial(Progress?, canStage: Bool)
+  case unstaged(canStage: Bool, canDiscard: Bool)
+
+  /// ファイル全体がステージ済み（見出しを紫面にする）。
+  var isFullyStaged: Bool {
+    if case .staged = self { return true }
+    return false
+  }
+}
+
 /// 差分のファイルの見出しに出すもの。本体が diff の間、その diff のファイル 1 つについて、左の列の一覧の持ち主（ソース管理
 /// パネルの状態・PR ごとの状態）が持つ事実と、新しい側の文書の印から導く（見出しのための状態は持たない）。
 struct DiffFileHeader: Equatable {

@@ -45,6 +45,10 @@ final class MouseSelection: NSObject {
     case leadingMark
     /// 畳み（添字と、押したときの行の範囲）の帯を押している。
     case foldBand(Int, Range<Int>)
+    /// 単一面の操作ガターのボタンを押している。
+    case gutterButton(Int)
+    /// 変更行の番号列を押して引いている（範囲は面が持つ）。
+    case numberSelect
   }
 
   /// 押している押せる場所——絵の差し込み・id・押した位置（窓の座標）と、重なる選べる文（まとまりと位置）。
@@ -89,14 +93,18 @@ final class MouseSelection: NSObject {
     case .field(let site):
       if !control, let field = site.field { surface.setPrimary(.field(field.id)) }
       mouseDown(event, in: view, site: site)
-    case .zoneText, .leadingMark, .foldBand, .button:
+    case .zoneText, .leadingMark, .foldBand, .button, .gutterButton, .numberSelect:
       cancel()
       optionPress = nil
       guard !control else { return }
-      let focuses = if case .foldBand = target { false } else { true }
+      let focuses: Bool =
+        switch target {
+        case .foldBand, .gutterButton, .numberSelect: false
+        default: true
+        }
       begin(event, in: view, focuses: focuses)
       press(target, event)
-    case .rowBand:
+    case .rowBand, .gutterSpace:
       cancel()
       optionPress = nil
     }
@@ -120,6 +128,7 @@ final class MouseSelection: NSObject {
     guard let hit = site.hit(point), hit.area != .marks, hit.area != .overview,
       hit.area != .numbers || hit.onLine, let text = site.editingEnvironment()?.text
     else { return }
+    if site.isBody { surface.transaction?.bodyInteracted = true }
     self.site = site
     self.view = view
     view.window?.makeFirstResponder(view)
@@ -231,8 +240,8 @@ final class MouseSelection: NSObject {
   func mouseDragged(_ event: NSEvent, in view: NSView) {
     guard let drag, let surface else { return }
     switch drag {
-    case .link, .foldBand: return
-    case .leadingMark:
+    case .link, .foldBand, .gutterButton: return
+    case .leadingMark, .numberSelect:
       return dragVertically(event, in: view)
     case .candidate(_, _, let down):
       guard Self.moved(event, from: down) > Self.clickSlop else { return }
@@ -320,6 +329,7 @@ final class MouseSelection: NSObject {
   func cancel() {
     stopAutoscroll()
     if case .leadingMark = drag { surface?.releaseLeadingMark() }
+    if case .numberSelect = drag { surface?.releaseNumberSelect() }
     drag = nil
     others = []
     moving = nil

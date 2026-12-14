@@ -275,6 +275,14 @@ struct FrameMaterial: Sendable {
   var foldHover: Int?
   /// 行の境の飾り帯のアイコン画素（構成の `rowBands` の番号で引く。アイコンを持つ帯が無ければ空）。
   var rowBandIcons: [ZonePixels?] = []
+  /// 操作ガターボタンのアイコン画素（構成の `actionGutter.buttons` の番号で引く）。
+  var gutterButtonIcons: [ActionGutterButtonIcons] = []
+  /// ポインタが乗っている操作ガターボタンの ID（単一面・並列とも 1 系統で持つ）。
+  var gutterButtonHover: Int?
+  /// ポインタが乗っている変更行の番号列（ドラッグ中は nil）。
+  var numberSelectHover: LeadingMarkRow?
+  /// 変更行の番号列をドラッグ選択中の一時プレビュー範囲。
+  var numberSelectDrag: NumberSelectDragMaterial?
   /// 本文の選択の地とキャレット。`focused` は「本文が主で、面に焦点がある」。
   var caret = CaretMaterial()
   /// まだ解いていないかもしれない横の「見えるところまで」（本文を変えて見せない取引は、古い区間を捨てる）。

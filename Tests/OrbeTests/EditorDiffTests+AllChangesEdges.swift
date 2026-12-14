@@ -161,18 +161,21 @@ extension EditorDiffTests {
     XCTAssertNotNil(diff.middle, "HEAD != index なので 3 層として中間サブモジュールを保持する")
   }
 
-  /// `git add -N`（intent-to-add）は 2 層の未ステージ追加、`.gitignore` 対象の `git rm --cached` は
-  /// ディスク実体を開かず作業ツリー不在の 2 層削除として扱う。
-  func testAllChangesHandlesIntentToAddAndIgnoredCachedRemovalAsTwoWay() throws {
+  /// `git add -N`（intent-to-add）は 2 層の未ステージ追加、ステージ済み削除（`D.`）および `.gitignore` 対象の
+  /// `git rm --cached` は作業ツリー不在の 3 層ステージ済み削除（`HEAD != index` は常に `.layered`）として扱う。
+  func testAllChangesHandlesIntentToAddAndStagedRemovals() throws {
     try repo.write("ign.txt", "i0\ni1\n")
+    try repo.write("del.txt", "d0\nd1\n")
     try repo.write(".gitignore", "ign.txt\n")
-    XCTAssertTrue(repo.git(["add", "-f", "ign.txt", ".gitignore"]).isSuccess)
+    XCTAssertTrue(repo.git(["add", "-f", "ign.txt", "del.txt", ".gitignore"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "ign"]).isSuccess)
 
     // git add -N: index 空 blob をステージ済み変更として 2 ステップ連結にしない。
     try repo.write("intent.txt", "a\nb\n")
     XCTAssertTrue(repo.git(["add", "-N", "intent.txt"]).isSuccess)
-    // .gitignore 対象の git rm --cached: ディスクに実ファイルが残っていても作業ツリー不在の 2 層削除。
+    // 通常のステージ済み削除（D.）
+    XCTAssertTrue(repo.git(["rm", "-q", "del.txt"]).isSuccess)
+    // .gitignore 対象の git rm --cached: ディスクに実ファイルが残っていても作業ツリー不在の 3 層ステージ済み削除。
     XCTAssertTrue(repo.git(["rm", "--cached", "-q", "ign.txt"]).isSuccess)
 
     let (tab, _) = tab()
@@ -185,15 +188,32 @@ extension EditorDiffTests {
     XCTAssertNil(intent.middle)
     XCTAssertFalse(try engine(intent.newSurface).rows.hasRowBands)
 
+    let deleted = try tab.group.editor.openDiff(id("del.txt", .allChanges))
+    pumpMain(until: { deleted.isCaughtUp }, "D. が追いつく")
+    if case .layered(let segs, _)? = deleted.appliedPlan {
+      XCTAssertEqual(segs.count, 1)
+      XCTAssertEqual(segs[0].kind, .staged)
+    } else {
+      XCTFail("D. は 3 層 .staged: \(String(describing: deleted.appliedPlan))")
+    }
+    XCTAssertNil(deleted.document)
+    XCTAssertNil(deleted.middle)
+    XCTAssertTrue(deleted.newRevisionSide.isAbsent)
+    XCTAssertEqual(deleted.oldSource, .some("d0\nd1\n"))
+    XCTAssertFalse(try engine(deleted.newSurface).rows.hasRowBands)
+
     let ignored = try tab.group.editor.openDiff(id("ign.txt", .allChanges))
     pumpMain(until: { ignored.isCaughtUp }, "ignored 削除が追いつく")
-    guard case .twoWay? = ignored.appliedPlan else {
-      return XCTFail(
-        "ignored の git rm --cached は 2 層削除: \(String(describing: ignored.appliedPlan))")
+    if case .layered(let segs, _)? = ignored.appliedPlan {
+      XCTAssertEqual(segs.count, 1)
+      XCTAssertEqual(segs[0].kind, .staged)
+    } else {
+      XCTFail("ignored の git rm --cached は 3 層 .staged: \(String(describing: ignored.appliedPlan))")
     }
     XCTAssertNil(ignored.document, "無視されたディスク実体を開かない")
     XCTAssertNil(ignored.middle)
     XCTAssertTrue(ignored.newRevisionSide.isAbsent)
     XCTAssertEqual(ignored.oldSource, .some("i0\ni1\n"))
+    XCTAssertFalse(try engine(ignored.newSurface).rows.hasRowBands)
   }
 }

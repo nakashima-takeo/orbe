@@ -18,45 +18,56 @@ extension FrameBuilder {
     drawLeadingMark(source, c)
     drawInsertedLines(
       rows.blocks(from: g.scrollY, to: bottom, scale: g.scale), source, cache: cache, c)
-    guard
-      let visibleRows = rows.lines(
-        from: g.scrollY, to: bottom, lineCount: content.text.lineCount, scale: g.scale)
-    else { return cache.endFrame() }
-    let runs = rows.visibleRuns(in: visibleRows)
-    drawBlankSegments(runs, source, c)
-    let baseline = (Double(c.config.baseline) * g.scale).rounded()
-    let numberFont = c.fonts.id(c.config.gutterFont)
-    let laid = layRows(runs, source, text: content.text, cache: cache, c)
-    var roles = content.roles.cursor(from: laid.first?.head ?? 0)
-    var hovered: (row: Int, link: NSRange?)?
-    let range = source.material.leadingMark?.range
-    for item in laid {
-      let top = g.segmentTop(item.row, item.segment)
-      let bottom = g.segmentTop(item.row, item.segment + 1)
-      let span = rows.lineSpan(ofLine: item.row)
-      let style = c.palette.lineStyle(span?.style)
-      let override = lineOverride(
-        span?.override, row: .document(item.row), group: span?.markGroup, range: range, c)
-      drawLineGround(style, override: override, top: top, bottom: bottom, c)
-      if span?.markGroup != nil { drawMarkLine(override?.mark, top: top, bottom: bottom, c) }
-      if let style, item.segment == 0 {
-        drawSign(style, baseline: top + baseline, cache: cache, source, c)
+    if let visibleRows = rows.lines(
+      from: g.scrollY, to: bottom, lineCount: content.text.lineCount, scale: g.scale)
+    {
+      let runs = rows.visibleRuns(in: visibleRows)
+      drawBlankSegments(runs, source, c)
+      let baseline = (Double(c.config.baseline) * g.scale).rounded()
+      let numberFont = c.fonts.id(c.config.gutterFont)
+      let laid = layRows(runs, source, text: content.text, cache: cache, c)
+      var roles = content.roles.cursor(from: laid.first?.head ?? 0)
+      var hovered: (row: Int, link: NSRange?)?
+      for item in laid {
+        let top = g.segmentTop(item.row, item.segment)
+        let bottom = g.segmentTop(item.row, item.segment + 1)
+        let span = rows.lineSpan(ofLine: item.row)
+        let style = c.palette.lineStyle(span?.style)
+        let rowKey = LeadingMarkRow.document(item.row)
+        let override = lineOverride(
+          span?.override, row: rowKey, groups: (span?.markGroup, span?.numberSelectGroup),
+          source: source, c)
+        drawLineGround(style, override: override, top: top, bottom: bottom, c)
+        drawNumberBackground(
+          override: override, row: (rowKey, span?.numberSelectGroup), y: top..<bottom,
+          source: source, c)
+        if span?.markGroup != nil { drawMarkLine(override?.mark, top: top, bottom: bottom, c) }
+        if let style, item.segment == 0 {
+          drawSign(style, baseline: top + baseline, cache: cache, source, c)
+        }
+        if c.linkPointer != nil, hovered?.row != item.row {
+          hovered = (item.row, hoveredLink(in: laid, row: item.row, c))
+        }
+        drawSegment(item, link: hovered?.link, source, roles: &roles, c)
+        guard item.segment == 0 else { continue }
+        let numberInk = override?.numberColor
+        if source.material.arrangement.numbersOwnLines {
+          drawNumber(
+            item.row + 1, rowTop: top, inset: c.gutter.ownInset, font: numberFont,
+            ink: numberInk, c)
+        }
+        if c.gutter.other != nil, let other = rows.otherNumber(ofLine: item.row) {
+          drawNumber(
+            other, rowTop: top, inset: c.gutter.otherInset, font: numberFont, ink: numberInk, c)
+        }
       }
-      if c.linkPointer != nil, hovered?.row != item.row {
-        hovered = (item.row, hoveredLink(in: laid, row: item.row, c))
+      if c.gutter.marks > 0 {
+        drawMarks(source.material.marks, rows: visibleRows, lineCount: content.text.lineCount, c)
       }
-      drawSegment(item, link: hovered?.link, source, roles: &roles, c)
-      guard item.segment == 0 else { continue }
-      if source.material.arrangement.numbersOwnLines {
-        drawNumber(item.row + 1, rowTop: top, inset: c.gutter.ownInset, font: numberFont, c)
-      }
-      if c.gutter.other != nil, let other = rows.otherNumber(ofLine: item.row) {
-        drawNumber(other, rowTop: top, inset: c.gutter.otherInset, font: numberFont, c)
-      }
+    } else {
+      cache.endFrame()
     }
-    if c.gutter.marks > 0 {
-      drawMarks(source.material.marks, rows: visibleRows, lineCount: content.text.lineCount, c)
-    }
+    drawActionGutter(source, lineCount: content.text.lineCount, c)
   }
 
   /// 段 1 つの装備・⌘ を押したポインタの下の URL `link`（行の中の位置）の下線・重ねるもの・強調の地・字を、段の字下げの
@@ -74,71 +85,6 @@ extension FrameBuilder {
     drawHighlights(item, source.material.highlights, rowTop: top, window: visible.offsets, line)
     let width = drawText(item.laid, at: (item.head, top), visible, roles: &roles, line)
     if c.g.rows.wrapping == nil { longestLine = max(longestLine, width) }
-  }
-
-  /// 行の上書き——引いている範囲（`range`）の、組 `group` を持つ行なら引いている範囲の上書き、そうでなければ行の上書き
-  /// `override`（無ければ nil）。
-  func lineOverride(
-    _ override: Int?, row: LeadingMarkRow, group: Int?,
-    range: (first: LeadingMarkRow, last: LeadingMarkRow)?, _ c: Context
-  ) -> OverrideInk? {
-    if let range, group != nil, let drag = c.arrangement.leadingMark?.dragOverride,
-      c.g.rows.contains(row, from: range.first, to: range.last)
-    {
-      return c.palette.lineOverride(drag)
-    }
-    return c.palette.lineOverride(override)
-  }
-
-  /// 行の地を、行番号の列の左端から面の右端（縦スクロールバーの列の下）まで塗る（切り取りは上端の余白の下）。斜線の
-  /// 模様は、本文の縦の位置に付ける。
-  func drawLineBackground(_ fill: LineFill?, top: Double, bottom: Double, _ c: Context) {
-    guard let fill else { return }
-    let rect = SIMD4(0, Float(top), Float(c.g.width), Float(bottom - top))
-    switch fill {
-    case .color(let color):
-      lineBackgrounds.append(ShapeInstance(rect: rect, color: color.packed, radius: 0, kind: 0))
-    case .hatch(let color, let period, let width):
-      lineBackgrounds.append(
-        ShapeInstance.hatch(
-          rect: rect, contentTop: top - c.g.top + c.g.scrollY, color: color.packed,
-          period: period, width: width))
-    }
-  }
-
-  /// 行の下地・地・左端の縦バーを積む（下地は行の地の下に敷く）。
-  private func drawLineGround(
-    _ style: LineInk?, override: OverrideInk?, top: Double, bottom: Double, _ c: Context
-  ) {
-    if let underlay = style?.underlay {
-      drawLineBackground(.color(underlay), top: top, bottom: bottom, c)
-    }
-    drawLineBackground(
-      override?.background.map(LineFill.color) ?? style?.background, top: top, bottom: bottom, c)
-    if let bar = style?.leadingBar { drawLeadingBar(bar, top: top, bottom: bottom, c) }
-  }
-
-  /// 行の左端に縦のバーを描く（行番号の列の幅は変えない）。
-  func drawLeadingBar(_ bar: LeadingBarInk, top: Double, bottom: Double, _ c: Context) {
-    let width = (Double(bar.width) * c.g.scale).rounded()
-    guard width > 0, bottom > top else { return }
-    shapes.append(
-      ShapeInstance(
-        rect: SIMD4(0, Float(top), Float(width), Float(bottom - top)), color: bar.color.packed,
-        radius: 0, kind: 0))
-  }
-
-  /// 印を出せる行の頭の線を、頭の列の左端に行の上端から下端まで描く（色は `color`、無ければ頭の印の色。続く行の線は 1 本に
-  /// 繋がる）。構成が頭の印を持たなければ描かない。
-  func drawMarkLine(_ color: FrameColor?, top: Double, bottom: Double, _ c: Context) {
-    guard let mark = c.arrangement.leadingMark, let ink = color ?? c.palette.leadingMark else {
-      return
-    }
-    let width = (Double(mark.lineWidth) * c.g.scale).rounded()
-    shapes.append(
-      ShapeInstance(
-        rect: SIMD4(0, Float(top), Float(width), Float(bottom - top)), color: ink.packed, radius: 0,
-        kind: 0))
   }
 
   /// 行の型の記号を、記号の列の中央に置く（本文の字体）。
@@ -194,14 +140,20 @@ extension FrameBuilder {
     guard end > g.top else { return }
     let style = c.palette.lineStyle(inserted.style)
     let group = inserted.line == nil ? nil : inserted.markGroup
+    let numberGroup = inserted.line == nil ? nil : inserted.numberSelectGroup
+    let rowKey = LeadingMarkRow.inserted(block: block, line: line)
     let override = lineOverride(
-      inserted.override, row: .inserted(block: block, line: line), group: group,
-      range: source.material.leadingMark?.range, c)
+      inserted.override, row: rowKey, groups: (group, numberGroup), source: source, c)
     if let underlay = style?.underlay {
-      drawLineBackground(.color(underlay), top: top, bottom: end, c)
+      drawLineBackground(.color(underlay), fromX: 0, top: top, bottom: end, c)
     }
     drawLineBackground(
       override?.background.map(LineFill.color) ?? style?.background, top: top, bottom: bottom, c)
+    if let overlay = override?.overlay {
+      drawLineBackground(.color(overlay), top: top, bottom: bottom, c)
+    }
+    drawNumberBackground(
+      override: override, row: (rowKey, numberGroup), y: top..<bottom, source: source, c)
     if end > bottom { drawLineBackground(c.palette.gap, top: bottom, bottom: end, c) }
     if let bar = style?.leadingBar { drawLeadingBar(bar, top: top, bottom: end, c) }
     if group != nil { drawMarkLine(override?.mark, top: top, bottom: end, c) }
@@ -217,7 +169,8 @@ extension FrameBuilder {
     guard row < origin.text.lineCount else { return }
     if c.gutter.other != nil, inserted.showsNumber, headVisible {
       let font = c.fonts.id(c.config.gutterFont)
-      drawNumber(row + 1, rowTop: top, inset: c.gutter.otherInset, font: font, c)
+      drawNumber(
+        row + 1, rowTop: top, inset: c.gutter.otherInset, font: font, ink: override?.numberColor, c)
     }
     drawInsertedText(row, of: origin, at: item, cache: cache, c)
   }

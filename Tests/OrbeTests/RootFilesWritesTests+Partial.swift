@@ -177,6 +177,109 @@ extension RootFilesWritesTests {
       .notManaged)
   }
 
+  /// 書き込み（`enqueue`）の完了は版取得（smudge）の完了を待たずに返り、status 公開直後に版取得を非同期起動する一方、
+  /// `fetch`（`start`）の完了では版取得を起動しない（対の検証。FSEvents に頼らず確認）。
+  func testWriteTriggersNonBlockingVersionRefreshWhileFetchDoesNot() throws {
+    let fixture = try GitHangFixture()
+    defer { fixture.release() }
+    let allow = fixture.dir.appendingPathComponent("allow").path
+    let tried = fixture.dir.appendingPathComponent("tried").path
+    let smudge = try fixture.installScript(
+      "smudge.sh",
+      body: "if [ ! -e \"\(allow)\" ]; then : > \"\(tried)\"; exit 1; fi\n"
+        + fixture.waitingBody + "\ncat")
+    try repo.write(".gitattributes", "a.txt filter=flaky\n")
+    XCTAssertTrue(repo.git(["add", ".gitattributes"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "attr"]).isSuccess)
+    XCTAssertTrue(repo.git(["config", "filter.flaky.smudge", smudge]).isSuccess)
+    XCTAssertTrue(repo.git(["config", "filter.flaky.clean", "cat"]).isSuccess)
+    XCTAssertTrue(repo.git(["config", "filter.flaky.required", "true"]).isSuccess)
+
+    let files = repo.files()
+    let recorder = RootFilesTests.Recorder()
+    let indexVer = RootFiles.Version(path: "a.txt", revision: .index)
+    files.addObserver(recorder, versions: [indexVer])
+    pumpMain(
+      until: {
+        FileManager.default.fileExists(atPath: tried) && files.state(of: indexVer) == .failed
+      },
+      "初回 smudge 失敗で .failed 確定")
+
+    // リポジトリ外に allow を置く（FSEvents 非発火）。fetch（refreshesVersions: false）では版取得を起動しない。
+    try Data().write(to: URL(fileURLWithPath: allow))
+    let fetched = finish(files) {
+      files.fetch(attended: false, onProgress: { _ in }, completion: $0)
+    }
+    XCTAssertNil(fetched.failure)
+    let nextTurn = expectation(description: "fetch 完了後の main 1 周")
+    DispatchQueue.main.async { nextTurn.fulfill() }
+    wait(for: [nextTurn], timeout: 2)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.started))
+    XCTAssertEqual(files.state(of: indexVer), .failed)
+
+    // 対の陽性確認: enqueue 経由の書き込み（index/作業ツリー不変で FSEvents ゼロ）は smudge 完了を待たずに返り、
+    // 直後に版取得を起動する。
+    let staged = finish(files) { files.stage([], completion: $0) }
+    XCTAssertNil(staged.failure)
+    XCTAssertTrue(fixture.pumpUntilHung(), "enqueue 完了の fire-and-forget 版起動が smudge を走らせる")
+    fixture.release()
+    pumpMain(until: { files.state(of: indexVer) == .text("one\n") }, "版が回復する")
+  }
+
+  /// `discardPartial` は成功時に正規化フルパスのみの `.paths([fullPath])` を完了前に即時通知し、
+  /// 失敗時（`.contentMismatch` 等）には `filesDidChange` を発火しない（対の検証）。
+  func testDiscardPartialEmitsExactImmediateFilesDidChangeOnlyOnSuccess() throws {
+    try repo.write("p.txt", "1\n2\n")
+    XCTAssertTrue(repo.git(["add", "p.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "p"]).isSuccess)
+    let edited = Data("1\nTWO\n".utf8)
+    try edited.write(to: repo.url("p.txt"))
+    let digest = Data(SHA256.hash(data: edited))
+    let indexOid = repo.git(["rev-parse", ":p.txt"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+
+    let files = repo.files()
+    let recorder = RootFilesTests.Recorder()
+    files.addObserver(recorder)
+    let expectedFullPath = GitWorktreeRoot.normalizedPath(evenIfMissing: repo.url("p.txt").path)
+
+    // 1. 失敗（古い expectedIndex で contentMismatch）→ filesDidChange を一切発火しない
+    recorder.changes = []
+    var failedChangesAtCompletion: [RootFiles.Change] = []
+    let failed = finish(files) { done in
+      files.discardPartial(
+        GitPartialDiscard(
+          path: "p.txt", expectedIndex: .blob(oid: "0000000000000000000000000000000000000000"),
+          expectedWorktree: .digest(digest), selection: .init(oldLines: [1], newLines: [1]))
+      ) { failure in
+        failedChangesAtCompletion = recorder.changes
+        done(failure)
+      }
+    }
+    XCTAssertEqual(failed.failure, .contentMismatch)
+    XCTAssertFalse(
+      failedChangesAtCompletion.contains(where: { $0 == .paths([expectedFullPath]) }),
+      "discardPartial 失敗時は即時 filesDidChange を発火しない（対の確認: 下の成功ケースで完了時点に発火済み）")
+
+    // 2. 成功 → 完了時点で厳密な `.paths([expectedFullPath])` が届いている
+    recorder.changes = []
+    var succeededChangesAtCompletion: [RootFiles.Change] = []
+    let succeeded = finish(files) { done in
+      files.discardPartial(
+        GitPartialDiscard(
+          path: "p.txt", expectedIndex: .blob(oid: indexOid),
+          expectedWorktree: .digest(digest), selection: .init(oldLines: [1], newLines: [1]))
+      ) { failure in
+        succeededChangesAtCompletion = recorder.changes
+        done(failure)
+      }
+    }
+    XCTAssertNil(succeeded.failure)
+    XCTAssertTrue(
+      succeededChangesAtCompletion.contains(.paths([expectedFullPath])),
+      "discardPartial 成功時は FSEvents 待ちなしで厳密な .paths([fullPath]) を即時発火する")
+  }
+
   private struct SlowPartialFixture {
     let fixture: GitHangFixture
     let files: RootFiles

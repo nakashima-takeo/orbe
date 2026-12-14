@@ -88,6 +88,7 @@ final class RootFiles {
   /// 同じ OID を取り直す上限。一時失敗（LFS のネットワーク等）は次の取り直しで回復させ、恒久失敗
   /// （必須 filter の欠落・打ち切り）を毎バッチ回さない——smudge が監視対象へ書く自走ループも閉じる。
   static let blobFailureBudget = 3
+  private static let utf8BOM = Data([0xEF, 0xBB, 0xBF])
 
   init(root: String, runner: GitRunner = .shared) {
     self.root = root
@@ -348,8 +349,9 @@ final class RootFiles {
       let settled: Settled?
       if let data {
         blobFailures[version] = nil
+        let body = data.starts(with: Self.utf8BOM) ? data.dropFirst(Self.utf8BOM.count) : data
         settled =
-          String(data: data, encoding: .utf8).map { .text($0, oid: next.oid) }
+          String(data: body, encoding: .utf8).map { .text($0, oid: next.oid) }
           ?? .notText(oid: next.oid)
       } else {
         let previous = blobFailures[version]

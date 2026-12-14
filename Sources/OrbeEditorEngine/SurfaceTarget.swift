@@ -28,6 +28,12 @@ enum SurfaceTarget {
   case foldBand(Int)
   /// 行の境に置く非インタラクティブな飾り帯。
   case rowBand
+  /// 単一面の操作ガターのボタン（id）。
+  case gutterButton(Int)
+  /// 単一面の操作ガターのボタン以外の余白。
+  case gutterSpace
+  /// 変更行の番号列の選択対象。
+  case numberSelect(NumberSelectSpot)
 }
 
 /// 行き先を決める 1 段——並びの view の入口が、点の下の面を決めた後に最初に通る。点を持つ入口（押す・ドラッグ・右クリック・落とす・字の位置・
@@ -37,38 +43,46 @@ enum SurfaceTarget {
 /// 変化からは推し量らない。
 extension MetalTextSurface {
   /// 点（面の座標、pt）の下の行き先。
+  /// 優先順: 1) 行の頭の印 2) 畳み帯・飾り帯 3) 単一面操作ガター 4) 変更行の番号列 5) 絵の差し込み 6) 本文。
   func target(at point: CGPoint) -> SurfaceTarget {
     if let spot = leadingMarkTarget(at: point) { return .leadingMark(spot) }
-    guard rows.hasZones || rows.hasBands || rows.hasRowBands, overviewArea(at: point) == nil,
-      point.y >= topInset
-    else { return .body }
+    guard overviewArea(at: point) == nil, point.y >= topInset else { return .body }
+    let layout = surfaceLayout
     let y = Double(point.y - topInset) + scrollPosition.y
     let item = rows.item(atY: y)
-    if case .band(let index) = item {
-      return point.x >= 0 && point.x < surfaceLayout.text.maxX ? .foldBand(index) : .body
+    if case .band(let index) = item, rows.hasBand(index) {
+      return point.x >= 0 && point.x < layout.text.maxX ? .foldBand(index) : .body
     }
-    guard case .block(let index) = item else { return .body }
-    switch rows.contents[index] {
-    case .rowBand:
-      return point.x >= 0 && point.x < surfaceLayout.text.maxX ? .rowBand : .body
-    case .zone(let id):
-      guard let entry = zones[id] else { return .body }
-      let left = surfaceLayout.text.minX
-      guard point.x >= left, point.x < surfaceLayout.text.maxX else { return .body }
-      let local = CGPoint(x: point.x - left, y: CGFloat(y - rows.top(ofBlock: index)))
-      if let field = entry.hits.field(at: local), let site = fields[field.field.id] {
-        return .field(site)
-      }
-      if let button = entry.hits.button(at: local) {
-        return .button(entry, button)
-      }
-      if let (text, offset) = entry.hits.text(at: local) {
-        return .zoneText(entry, text: text, offset: offset)
-      }
-      return .zoneSpace(entry)
-    case .lines, .gap:
-      return .body
+    if case .block(let index) = item, case .rowBand = rows.contents[index] {
+      return point.x >= 0 && point.x < layout.text.maxX ? .rowBand : .body
     }
+    if !arrangement.placing.isPaired, layout.gutter.action > 0,
+      point.x >= 0, point.x < layout.gutter.action
+    {
+      if let id = gutterButton(atGutterX: point.x, contentY: y) { return .gutterButton(id) }
+      return .gutterSpace
+    }
+    if let spot = numberSelectTarget(at: point) { return .numberSelect(spot) }
+    guard rows.hasZones, case .block(let index) = item else { return .body }
+    return zoneTarget(at: point, y: y, block: index, layout: layout)
+  }
+
+  /// 絵の差し込みブロック `block` 上の行き先（入力欄 → 押せる場所 → 選べる文 → 余白）。
+  private func zoneTarget(at point: CGPoint, y: Double, block: Int, layout: SurfaceLayout)
+    -> SurfaceTarget
+  {
+    guard case .zone(let id) = rows.contents[block], let entry = zones[id] else { return .body }
+    let left = layout.text.minX
+    guard point.x >= left, point.x < layout.text.maxX else { return .body }
+    let local = CGPoint(x: point.x - left, y: CGFloat(y - rows.top(ofBlock: block)))
+    if let field = entry.hits.field(at: local), let site = fields[field.field.id] {
+      return .field(site)
+    }
+    if let button = entry.hits.button(at: local) { return .button(entry, button) }
+    if let (text, offset) = entry.hits.text(at: local) {
+      return .zoneText(entry, text: text, offset: offset)
+    }
+    return .zoneSpace(entry)
   }
 
   /// 点（面の座標）の、絵の差し込み `zone` の中の座標（並びに無ければ nil）。`position` はスクロールの位置。

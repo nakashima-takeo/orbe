@@ -20,6 +20,24 @@ extension SourceControl {
     run(.discard, .discard) { files, done in files.discard(content, completion: done) }
   }
 
+  /// 指定したハンク・行だけをステージする。
+  @discardableResult
+  func stagePartial(_ request: GitPartialStage) -> Operation? {
+    run(.stage, .stage) { files, done in files.stagePartial(request, completion: done) }
+  }
+
+  /// 指定したハンク・行だけのステージを解除する。
+  @discardableResult
+  func unstagePartial(_ request: GitPartialUnstage) -> Operation? {
+    run(.unstage, .unstage) { files, done in files.unstagePartial(request, completion: done) }
+  }
+
+  /// 指定したハンク・行だけの作業ツリー変更を破棄する（確認は呼ぶ側）。
+  @discardableResult
+  func discardPartial(_ request: GitPartialDiscard) -> Operation? {
+    run(.discard, .discard) { files, done in files.discardPartial(request, completion: done) }
+  }
+
   /// `content` をコミットする。通ればメッセージを空にする（コミットの間に打ち足していれば残す）。
   @discardableResult
   func commit(_ content: GitCommitContent) -> Operation? {

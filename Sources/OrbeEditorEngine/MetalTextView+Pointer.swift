@@ -68,7 +68,9 @@ extension MetalTextView {
   /// 窓の今のポインタの位置で、ポインタの形とホバーを引き直す（ポインタの下で押せる場所が動いた）。tracking area と同じく
   /// key window のときだけポインタを持ち、手前に重なる view の下では持たない。
   func refreshPointer() {
-    guard let window else { return }
+    guard !refreshingPointer, let window else { return }
+    refreshingPointer = true
+    defer { refreshingPointer = false }
     let windowPoint = window.mouseLocationOutsideOfEventStream
     let inside =
       window.isKeyWindow && trackPointer(at: windowPoint, flags: NSEvent.modifierFlags)
@@ -79,11 +81,16 @@ extension MetalTextView {
   /// 呼び手が決める——出来事の入口はポインタの形・下線とまとめて処理の終わり、Orbe から始まる `refreshPointer` は runloop の
   /// 1 周の終わり。
   private func hover(at windowPoint: NSPoint, inside: Bool) {
+    let wasRefreshing = refreshingPointer
+    refreshingPointer = true
+    defer { refreshingPointer = wasRefreshing }
     let point = convert(windowPoint, from: nil)
     overview.pointerMoved(to: point, inside: inside)
-    place?.stack.hover(at: inside ? point : nil)
+    let stackHovered = place?.stack.hover(at: inside ? point : nil)
     let under = inside ? place?.surface(at: point) : nil
-    for surface in place?.surfaces ?? [] where surface !== under { surface.hover(at: nil) }
+    for surface in place?.surfaces ?? [] where surface !== under && surface !== stackHovered {
+      surface.hover(at: nil)
+    }
     under?.hover(at: under?.local(point))
   }
 

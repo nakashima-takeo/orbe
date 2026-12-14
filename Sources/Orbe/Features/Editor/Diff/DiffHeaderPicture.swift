@@ -6,10 +6,12 @@ private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
 /// 差分のファイルの見出しの絵（`ZonePicture`。テキスト面が描く描画の値）を、値・ホバー・幅から組む純関数。デザインの見本の
-/// `.fh`——高さ 36（下端の hairline を含む）、背景は `surfaceInk` の α .10。左から、（個別の差分だけ）「一覧」または「概要」と
-/// 区切り線・（一覧だけ）折りたたみのトグル・（PR だけ）確認済みのチェック・ファイルのアイコン・パス（フォルダは頭から省く。
-/// 一覧では押せる）・（新しい側の文書に印があれば）印の丸・状態の文字・追加と削除の行数。その右は、Changes は区切り線と
-/// 「ファイルを開く」を左から詰め、PR は「未解決 N」（あれば）・「確認済みにする」とそのキーキャップ v・「開く」を右端へ寄せる。
+/// `.fh`——高さ 36（下端の hairline を含む）、背景は `surfaceInk` の α .10（全ステージ済みは薄紫面と薄紫罫線）。左から、
+/// （個別の差分だけ）「一覧」または「概要」と区切り線・（一覧だけ）折りたたみのトグル・（PR だけ）確認済みのチェック・ファイルの
+/// アイコン・パス（フォルダは頭から省く。一覧では押せる）・（新しい側の文書に印があれば）印の丸・状態の文字・追加と削除の行数。
+/// 右側はどちらも右端へ寄せ、Changes はステージ状態に応じたアイコン操作列（全ステージ済みは `✓`/`−`、一部ステージ済みは
+/// 進捗リング〔比があるとき〕・`−`・`＋`、未ステージは `↶`・`＋`）と区切り線・「ファイルを開く」アイコンボタン、PR は
+/// 「未解決 N」（あれば）・「確認済みにする」とそのキーキャップ v・「開く」を並べる。
 /// 一覧の先頭でない見出しと、概要の絵の直後の先頭見出しは、上端にも罫線を引く。
 @MainActor
 enum DiffHeaderPicture {
@@ -18,12 +20,17 @@ enum DiffHeaderPicture {
   {
     let height = Size.editorDiffHeader
     let line = Theme.Stroke.hairline
-    let rule = EditorStyle.hairline(Theme.Opacity.editorDiffHeaderLine)
+    let isStaged = value.stageState?.isFullyStaged == true
+    let ground =
+      isStaged
+      ? Ink.editorDiffHeaderStagedGround
+      : Ink.surfaceInk.withAlphaComponent(Theme.Opacity.editorDiffHeaderGround)
+    let rule =
+      isStaged
+      ? Ink.editorDiffHeaderStagedLine
+      : EditorStyle.hairline(Theme.Opacity.editorDiffHeaderLine)
     var elements: [ZoneElement] = [
-      .box(
-        ZoneBox(
-          frame: CGRect(x: 0, y: 0, width: width, height: height - line),
-          fill: Ink.surfaceInk.withAlphaComponent(Theme.Opacity.editorDiffHeaderGround))),
+      .box(ZoneBox(frame: CGRect(x: 0, y: 0, width: width, height: height - line), fill: ground)),
       .box(ZoneBox(frame: CGRect(x: 0, y: height - line, width: width, height: line), fill: rule)),
     ]
     if value.rulesTop {
@@ -132,16 +139,16 @@ struct DiffHeaderRow {
       padX: Size.editorDiffHeaderBackPadX)
   }
 
-  /// 区切り線（左右に空き 6）。
-  mutating func divider() {
-    x += Size.editorDiffHeaderDividerInset
+  /// 区切り線（左右に空き `inset`）。
+  mutating func divider(inset: CGFloat = Size.editorDiffHeaderDividerInset) {
+    x += inset
     let height = Size.editorDiffHeaderDivider
     elements.append(
       .box(
         ZoneBox(
           frame: CGRect(x: x, y: mid - height / 2, width: Theme.Stroke.hairline, height: height),
           fill: EditorStyle.hairline(Theme.Opacity.editorDiffHeaderDivider))))
-    x += Theme.Stroke.hairline + Size.editorDiffHeaderDividerInset
+    x += Theme.Stroke.hairline + inset
   }
 
   /// パスの直後に並ぶ、丸・状態の字・追加と削除の行数の幅。

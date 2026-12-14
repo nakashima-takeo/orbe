@@ -44,6 +44,8 @@ final class MetalTextView: TextSurfaceInputView {
   var dropScrollTime: CFTimeInterval?
   /// 置いた落とす位置の印。
   var shownDrop: Int?
+  /// `refreshPointer()` の実行中（ホバー更新の取引が `refreshViewport()` 経由で再帰するのを防ぐ）。
+  var refreshingPointer = false
   /// サービスに平文を送り・受けられると、アプリで 1 回だけ届け出た。
   @MainActor private static var registeredServices = false
 

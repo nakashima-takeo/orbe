@@ -77,6 +77,8 @@ final class MetalTextSurface: TextSurface {
   var rowSources: [WeakRowSource] = []
   weak var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
   weak var foldTarget: (any SurfaceFoldTarget)?
+  weak var actionGutterTarget: (any SurfaceActionGutterTarget)?
+  weak var numberSelectTarget: (any SurfaceNumberSelectTarget)?
   var inserted: [InsertedSource] = []
   /// ポインタの下の、印を出せる行と、引いている範囲と、表示の構成の印の絵を描いた材料。
   var leadingMarkHover: LeadingMarkSpot?
@@ -84,6 +86,13 @@ final class MetalTextSurface: TextSurface {
   /// 印を押してから離すまで（引く操作を知らせずに終えた後も、離すまでは絵を出さない）。
   var leadingMarkHeld = false
   var leadingMarkLook: ZoneMaterial?
+  /// 操作ガターのボタンホバーとアイコン画素。
+  var gutterButtonHover: Int?
+  var gutterButtonIcons: [ActionGutterButtonIcons] = []
+  /// 変更行の番号列ホバー・ドラッグ状態。
+  var numberSelectHover: NumberSelectSpot?
+  var numberSelectDrag: NumberSelectDrag?
+  var numberSelectHeld = false
   /// ポインタの下の帯の畳みと、表示の構成の帯のアイコンを描いた材料。
   var foldBandHover: Int?
   var foldBandIcons: FoldBandIcons?
@@ -278,6 +287,9 @@ final class MetalTextSurface: TextSurface {
     if presentation.foldBand?.label != nil || foldBandIcons != nil { paintFoldBand() }
     if presentation.rowBands.contains(where: { $0.leading?.icon != nil }) || !rowBandIcons.isEmpty {
       paintRowBands()
+    }
+    if presentation.actionGutter != nil || !gutterButtonIcons.isEmpty {
+      paintActionGutter()
     }
     if presentation.leadingMark != nil {
       transact {

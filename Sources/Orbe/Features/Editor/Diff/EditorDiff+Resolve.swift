@@ -7,13 +7,18 @@ extension EditorDiff {
   func refresh() {
     surfaces.transact {
       stale = false
+      let hadPlan = appliedPlan != nil
       let next = resolve()
       if next != content {
         content = next
         if next != .ready { dropOldSurface() }
         surfacesChanged = true
       }
-      applyRows()
+      if case .unavailable = content {
+        if hadPlan { onPlanChange?() }
+      } else {
+        applyRows()
+      }
       settleSurfaces()
       if case .unavailable = content { failReveals() }
     }
@@ -37,22 +42,25 @@ extension EditorDiff {
     case .unavailable(let reason):
       setResolved(.none)
       appliedPlan = nil
+      gutterActions = []
       return .unavailable(reason)
     case .document(let base):
       setOld(base)
       setResolved(.document(base: base))
       return .ready
-    case .documentReplacing(let old):
+    case .documentReplacing(let old, let isSubmodule):
       setOld(old)
-      setResolved(.documentReplacing)
+      setResolved(.documentReplacing(isSubmodule: isSubmodule))
       return .ready
-    case .revisionsReplacing(let texts):
-      swapRevisions(texts, lineDiff: false) { old, new in
+    case .revisionsReplacing(let texts, let isSubmodule):
+      swapRevisions(texts, lineDiff: false, isSubmodule: isSubmodule) { old, new in
         [LineHunk(old: 0..<DiffRows.Side(old).lines, new: 0..<DiffRows.Side(new).lines)]
       }
       return .ready
-    case .revisions(let texts):
-      return resolveRevisions(texts, previous: prevRevisions, waiting: waiting)
+    case .revisions(let texts, let isSubmodule):
+      return resolveRevisions(
+        RevisionSpec(texts: texts, isSubmodule: isSubmodule), previous: prevRevisions,
+        waiting: waiting)
     case .layeredDocument(let spec):
       return resolveLayeredDocument(spec, previousStaged: prevStaged, waiting: waiting)
     case .layeredRevisions(let spec):
@@ -61,18 +69,22 @@ extension EditorDiff {
   }
 
   private func resolveRevisions(
-    _ texts: SideTexts, previous computing: SideTexts?, waiting: Content
+    _ spec: RevisionSpec, previous computing: RevisionSpec?, waiting: Content
   ) -> Content {
-    if case .revisions(let made, _, true) = resolved, made == texts { return .ready }
-    if Self.diffsInPlace(texts) {
-      swapRevisions(texts, lineDiff: true) {
+    if case .revisions(let made, _, true, let wasSubmodule) = resolved,
+      made == spec.texts, wasSubmodule == spec.isSubmodule
+    {
+      return .ready
+    }
+    if Self.diffsInPlace(spec.texts) {
+      swapRevisions(spec.texts, lineDiff: true, isSubmodule: spec.isSubmodule) {
         DiffRows.hunks(old: $0, new: $1, limit: Self.hunkLimit)
       }
       return .ready
     }
     pending = true
-    revisionsComputing = texts
-    if texts != computing { requestRevisionHunks(texts) }
+    revisionsComputing = spec
+    if spec != computing { requestRevisionHunks(spec) }
     return waiting
   }
 
@@ -86,7 +98,8 @@ extension EditorDiff {
       let stagedHunks = oldSide.isAbsent ? [] : [LineHunk(old: 0..<oldSide.lines, new: 0..<0)]
       setResolved(
         .layeredDocument(
-          head: spec.head, index: nil, stagedHunks: stagedHunks, unstagedReplaces: false))
+          head: spec.head, index: nil, stagedHunks: stagedHunks, unstagedReplaces: false,
+          isSubmodule: spec.isSubmodule))
       return .ready
     }
     let stagedHunks: [LineHunk]?
@@ -103,7 +116,7 @@ extension EditorDiff {
     setResolved(
       .layeredDocument(
         head: spec.head, index: index, stagedHunks: stagedHunks,
-        unstagedReplaces: spec.unstagedReplaces))
+        unstagedReplaces: spec.unstagedReplaces, isSubmodule: spec.isSubmodule))
     return .ready
   }
 
@@ -147,7 +160,7 @@ extension EditorDiff {
     head: String?, index: String, previous computing: SideTexts?
   ) -> [LineHunk]? {
     let pair = SideTexts(old: head, new: index)
-    if case .layeredDocument(let h, let i, let hunks, _) = resolved, h == head, i == index {
+    if case .layeredDocument(let h, let i, let hunks, _, _) = resolved, h == head, i == index {
       return hunks
     }
     if let cached = stagedHunksCache, cached.texts == pair {
@@ -163,17 +176,18 @@ extension EditorDiff {
     return nil
   }
 
-  private func requestRevisionHunks(_ texts: SideTexts) {
+  private func requestRevisionHunks(_ spec: RevisionSpec) {
     let limit = Self.hunkLimit
+    let texts = spec.texts
     Task.detached(priority: .userInitiated) { [weak self] in
       let hunks = DiffRows.hunks(
         old: texts.old.map(TextRope.init), new: texts.new.map(TextRope.init), limit: limit)
       await MainActor.run { [weak self] in
-        guard let self, revisionsComputing == texts else { return }
+        guard let self, revisionsComputing == spec else { return }
         revisionsComputing = nil
         pending = false
         surfaces.transact {
-          self.swapRevisions(texts, lineDiff: true) { _, _ in hunks }
+          self.swapRevisions(texts, lineDiff: true, isSubmodule: spec.isSubmodule) { _, _ in hunks }
           if self.content != .ready {
             self.content = .ready
             self.surfacesChanged = true
@@ -257,13 +271,15 @@ extension EditorDiff {
   }
 
   private func swapRevisions(
-    _ texts: SideTexts, lineDiff: Bool, hunks: (_ old: TextRope?, _ new: TextRope?) -> [LineHunk]
+    _ texts: SideTexts, lineDiff: Bool, isSubmodule: Bool,
+    hunks: (_ old: TextRope?, _ new: TextRope?) -> [LineHunk]
   ) {
     let keepsOld = oldSource == .some(texts.old)
     setOld(texts.old)
     setNewRevision(texts.new, keepsOld: keepsOld)
     let made = hunks(
       oldSide.isAbsent ? nil : old?.text, newRevisionSide.isAbsent ? nil : newRevision?.text)
-    setResolved(.revisions(texts: texts, hunks: made, lineDiff: lineDiff))
+    setResolved(
+      .revisions(texts: texts, hunks: made, lineDiff: lineDiff, isSubmodule: isSubmodule))
   }
 }

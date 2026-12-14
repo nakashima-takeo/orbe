@@ -59,7 +59,9 @@ final class EditorDiffPullRequest: EditorDiffSource {
 
   /// 両側の本文 `texts` を読んだ両端（最後に読んだ両端の本文でなければ nil）。
   func ends(of texts: EditorDiff.SideTexts) -> PullRequestState.DiffEnds? {
-    guard let read, case .revisions(let sides) = read.resolution, sides == texts else { return nil }
+    guard let read, case .revisions(let sides, _) = read.resolution, sides == texts else {
+      return nil
+    }
     return read.ends
   }
 

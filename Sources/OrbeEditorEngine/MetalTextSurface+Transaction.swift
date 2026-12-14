@@ -45,6 +45,10 @@ struct Transaction {
   var leftPartner = false
   /// この取引で、キャレットか見せる区間が畳んだ行に在ることを畳みの知らせの受け手へ知らせるかを決めた（→ `settleFoldEntry`）。
   var foldsSettled = false
+  /// この取引で本文の場への有効な操作（押下着地・IME 変換）が起きた。
+  var bodyInteracted = false
+  /// この取引で構成・並びの差し替え前にポインタ応答要素があった（除去後もカーソルとホバーを引き直す）。
+  var refreshesPointer = false
   /// 取引の前の焦点と主。
   let focused: Bool
   let primary: Primary
@@ -157,10 +161,18 @@ extension MetalTextSurface {
     pending.writes.append(bodyWrite(change, finished, restarts: restarts))
     commitFields(finished, refocused: refocused)
     flushLater()
+    let selectionChanged =
+      cursors.selections != change.cursors.selections
+      || editor.state.continuation != change.continuation
+    let bodyInteracted =
+      finished.bodyInteracted
+      || ((place?.inputDepth ?? 0) > 0
+        && (change.edited || selectionChanged || editor.isComposing != change.composing))
     return Announcement(
-      selectionChanged: cursors.selections != change.cursors.selections
-        || editor.state.continuation != change.continuation,
-      composing: composing || primarySite?.editor.isComposing == true)
+      selectionChanged: selectionChanged,
+      composing: composing || primarySite?.editor.isComposing == true,
+      bodyInteracted: bodyInteracted,
+      refreshesPointer: finished.refreshesPointer)
   }
 
   /// 本文の場の確定を材料へ書く 1 つの書き込み——取引の書き込み・写し・行の印・変わった行・打鍵の時刻・横の「見えるところ
@@ -272,11 +284,12 @@ extension MetalTextSurface {
     pending.writes.append { $0.rows = rows }
   }
 
-  /// 確定した取引を知らせる——選択（変わったとき）・見えている範囲・変換中なら文字の座標。
+  /// 確定した取引を知らせる——選択（変わったとき）・見えている範囲・変換中なら文字の座標・本文操作。
   func announce(_ announcement: Announcement) {
     if announcement.selectionChanged { delegate?.surfaceDidChangeSelection(self) }
-    refreshViewport()
+    refreshViewport(forcePointer: announcement.refreshesPointer)
     if announcement.composing { inputMethodCoordinatesDidChange() }
+    if announcement.bodyInteracted { stack?.bodyDidInteract(on: self) }
   }
 
   /// 変換の文字の座標が変わった（候補窓を追従させる）。変換中と変換の終わりだけ知らせる。選択の変化の知らせ
@@ -293,10 +306,12 @@ struct PartnerRows {
   let now: RowLayout
 }
 
-/// 確定した取引が、載せる側と入力の仕組みへ知らせること——選択が変わったか・変換中か。
+/// 確定した取引が、載せる側と入力の仕組みへ知らせること——選択が変わったか・変換中か・本文を操作したか・ポインタの引き直しが要るか。
 struct Announcement {
   var selectionChanged: Bool
   var composing: Bool
+  var bodyInteracted: Bool
+  var refreshesPointer: Bool
 }
 
 /// 絵の差し込み `zone` の中の縦の範囲（絵の座標、pt）。

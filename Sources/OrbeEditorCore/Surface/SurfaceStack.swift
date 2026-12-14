@@ -63,10 +63,19 @@ public protocol SurfaceStack: AnyObject {
   /// 横の位置（pt。左端が 0）。並び全体で 1 つで、まだ確定していない置いた位置を当てた値。
   var horizontalPosition: CGFloat { get }
 
+  /// 縦の位置（pt。先頭が 0）。まだ確定していない置いた位置を当てた値。
+  var verticalPosition: CGFloat { get }
+
   /// 横の位置を `x` にする（縦は動かさない）。置いた値は並びの横の範囲に収まり、ほかの操作と同じ取引で確定する——同じ
   /// 確定の中で範囲が変われば、範囲が先、位置が後に当たる。同じ取引の中で載っている面が縦の位置を置けば、その縦の位置と
   /// この横の位置は、呼んだ順に依らず、どちらも残る。
   func scroll(toX x: CGFloat)
+
+  /// 現在の縦スクロール位置へ `deltaY`（pt）を相対加算し、`0 ... limits.maximum.y` に収めて同一取引の確定へ載せる。
+  func adjustScroll(by deltaY: CGFloat)
+
+  /// 載っている面 `surface` 内の行番号選択行 `row`（組 `group`）の上端の、並びの view 座標での Y 位置（pt）。
+  func viewY(of row: NumberSelectRow, group: Int, in surface: any TextSurface) -> CGFloat?
 
   /// 並びが描いている絵（見出し・絵だけの区画）を、今の幅で問い直す。
   func redrawZone(_ zone: SurfaceZone)
@@ -76,6 +85,12 @@ public protocol SurfaceStack: AnyObject {
 }
 
 extension SurfaceStack {
+  public var verticalPosition: CGFloat { 0 }
+
+  public func viewY(of row: NumberSelectRow, group: Int, in surface: any TextSurface) -> CGFloat? {
+    nil
+  }
+
   /// 区画 `id` の頭を一瞬で上端に置く（→ `scroll(toSection:motion:)`）。
   public func scroll(toSection id: AnyHashable) {
     scroll(toSection: id, motion: .instant)
@@ -166,21 +181,23 @@ public struct StackLayout: Equatable {
     self.nearbyScreens = nearbyScreens
   }
 
-  /// 左右の面の間の境の線——線の幅と色、ドラッグとダブルクリックを受ける当たりの幅（線を中心に置く）、強調（nil なら出さない）。
+  /// 左右の面の間の境の線——線の幅と色、ドラッグとダブルクリックを受ける当たりの幅（線を中心に置く）、強調（nil なら出さない）、様式。
   public struct Divider: Equatable {
     public var width: CGFloat
     public var color: NSColor
     public var hitWidth: CGFloat
     public var highlight: DividerHighlight?
+    public var style: Style
 
     public init(
       width: CGFloat = 1, color: NSColor = .separatorColor, hitWidth: CGFloat = 8,
-      highlight: DividerHighlight? = nil
+      highlight: DividerHighlight? = nil, style: Style = .line
     ) {
       self.width = width
       self.color = color
       self.hitWidth = hitWidth
       self.highlight = highlight
+      self.style = style
     }
   }
 
@@ -193,6 +210,14 @@ public struct StackLayout: Equatable {
       self.color = color
       self.width = width
     }
+  }
+}
+
+extension StackLayout.Divider {
+  /// 並列区画の境の様式——通常の 1 本線（`.line`）か、中央操作ガター（`.gutter`）。
+  public enum Style: Equatable, Sendable {
+    case line
+    case gutter
   }
 }
 
@@ -211,8 +236,11 @@ public protocol SurfaceStackDelegate: AnyObject {
   func stackDidDoubleClickDivider(_ stack: any SurfaceStack)
   /// なめらかな送りが着地または中断で終わった。
   func stackDidEndGlide(_ stack: any SurfaceStack)
+  /// 載っている面の本文へ利用者操作（本文・未変更行番号の押下、本文の編集・選択変更・IME 変換）があった。
+  func stack(_ stack: any SurfaceStack, didInteractWithBodyOf surface: any TextSurface)
 }
 
 extension SurfaceStackDelegate {
   public func stackDidEndGlide(_ stack: any SurfaceStack) {}
+  public func stack(_ stack: any SurfaceStack, didInteractWithBodyOf surface: any TextSurface) {}
 }
