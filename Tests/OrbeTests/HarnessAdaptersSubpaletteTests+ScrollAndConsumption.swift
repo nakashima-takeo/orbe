@@ -266,6 +266,39 @@ extension HarnessAdaptersSubpaletteTests {
     XCTAssertFalse(env.palette.render.rows[installIdx].enabled, "導入行は非活性")
   }
 
+  /// `willLeave()` および `settleSubpalette()` の 2 回目呼び出しは完全 no-op であり、
+  /// 1 回目離脱後に裏で着地した未確認結果や `registryError` を誤消去しないことを守る。
+  func testWillLeaveIsIdempotentAndProtectsSubsequentResults() throws {
+    let env = try makeEnv()
+    defer { env.configStore.close() }
+    let v1 = HarnessSemVer(major: 1, minor: 0, patch: 0)
+
+    env.coordinator.applyPreviewState(
+      registryError: .networkError("seen-before-leave"),
+      errorByKind: [.claude: .httpError(statusCode: 500)],
+      noticeByKind: [.claude: .installed(v1, autoRetried: false)])
+    env.palette.openHarnessAdapters(focusing: .claude)
+    let ctrl = try XCTUnwrap(
+      env.palette.activeSubpalette as? HarnessAdaptersSubpaletteController)
+
+    env.palette.settleSubpalette()
+    XCTAssertNil(env.palette.activeSubpalette, "settleSubpalette で activeSubpalette を解放する")
+    XCTAssertNil(env.coordinator.errorByKind[.claude])
+    XCTAssertNil(env.coordinator.noticeByKind[.claude])
+    XCTAssertNil(env.coordinator.registryError)
+
+    env.coordinator.applyPreviewState(
+      registryError: .networkError("arrived-after-leave"),
+      errorByKind: [.claude: .httpError(statusCode: 503)],
+      noticeByKind: [.claude: .updated(v1, autoRetried: false)])
+    ctrl.willLeave()
+    env.palette.settleSubpalette()
+
+    XCTAssertEqual(env.coordinator.errorByKind[.claude], .httpError(statusCode: 503))
+    XCTAssertEqual(env.coordinator.noticeByKind[.claude], .updated(v1, autoRetried: false))
+    XCTAssertEqual(env.coordinator.registryError, .networkError("arrived-after-leave"))
+  }
+
   private func enterCustomCommand(
     kind: HarnessAgentKind, in palette: SettingsPaletteModel
   ) throws {

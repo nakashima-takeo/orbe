@@ -33,6 +33,7 @@ final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
   var viewedRegistryError: HarnessAdapterError?
   var pendingScrollToTop = false
   var lastRenderedDetailBannerSignature: [String] = []
+  private var hasLeft = false
 
   init(context: HarnessSettingsContext, host: SettingsSubpaletteHost) {
     self.context = context
@@ -43,6 +44,8 @@ final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
   }
 
   func willLeave() {
+    guard !hasLeft else { return }
+    hasLeft = true
     switch page {
     case .list:
       break

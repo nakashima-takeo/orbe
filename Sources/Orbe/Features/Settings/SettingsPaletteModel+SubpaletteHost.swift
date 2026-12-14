@@ -84,10 +84,7 @@ extension SettingsPaletteModel {
     MainActor.assumeIsolated {
       harnessSession?.cancelBackgroundTasks()
     }
-    guard let controller = activeSubpalette else { return }
-    MainActor.assumeIsolated {
-      controller.willLeave()
-    }
+    leaveActiveSubpalette()
   }
 
   /// 委譲サブパレットから root へ戻る（`setMode` 冒頭で `leaveActiveSubpalette()` が走る）。

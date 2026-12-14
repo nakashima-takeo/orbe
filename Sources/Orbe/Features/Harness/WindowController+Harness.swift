@@ -36,7 +36,7 @@ extension WindowController {
         self?.retryEligibleHarnessTabsAfterAdapterChange(.adapterAvailable(kind)) ?? false
       }
       harnessAdapterCoordinator.onOperationsBecameIdle = { [weak self] in
-        guard let self, self.model.overlay != .settingsPalette else { return }
+        guard let self, self.model.settingsPalette == nil else { return }
         self.pendingAdapterRetryTab = nil
       }
     }
