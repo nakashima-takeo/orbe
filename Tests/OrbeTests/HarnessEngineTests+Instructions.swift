@@ -25,9 +25,12 @@ extension HarnessEngineTests {
     defer { Support.shutdownAll(registry) }
 
     let hubMain = try openLiveHub(registry: registry, cwd: fx.mainRepo.path, workspaceId: fx.wsA)
-    let expectedMain = HarnessPromptComposer.preview(
-      kind: .claude, target: .root, tabCwd: fx.mainRepo.path, workspaceRootPath: fx.mainRepo.path,
-      workspaceId: fx.wsA, userRoot: fx.userRoot, configStore: fx.configStore
+    let mainSnap = fx.configStore.snapshot()
+    let mainCat = HarnessCatalogLoader.loadRuntime(
+      userRoot: fx.userRoot, repositoryPath: fx.mainRepo.path,
+      workspaceId: fx.wsA, config: mainSnap)
+    let expectedMain = HarnessPromptComposer.previewRuntime(
+      kind: .claude, target: .root, workspaceId: fx.wsA, catalog: mainCat, config: mainSnap
     ).text
     XCTAssertEqual(try fetchSystemPromptText(in: hubMain, sessionId: "s1", turn: 1), expectedMain)
 
@@ -53,9 +56,12 @@ extension HarnessEngineTests {
           processTiming: HarnessTestSupport.shortTiming))
     }
     let resumedPrompt = try XCTUnwrap(fetchSystemPromptText(in: resumed, sessionId: "s1", turn: 2))
-    let expectedResumed = HarnessPromptComposer.preview(
-      kind: .claude, target: .root, tabCwd: fx.mainRepo.path, workspaceRootPath: fx.mainRepo.path,
-      workspaceId: fx.wsA, userRoot: fx.userRoot, configStore: fx.configStore
+    let resumedSnap = fx.configStore.snapshot()
+    let resumedCat = HarnessCatalogLoader.loadRuntime(
+      userRoot: fx.userRoot, repositoryPath: fx.mainRepo.path,
+      workspaceId: fx.wsA, config: resumedSnap)
+    let expectedResumed = HarnessPromptComposer.previewRuntime(
+      kind: .claude, target: .root, workspaceId: fx.wsA, catalog: resumedCat, config: resumedSnap
     ).text
     XCTAssertEqual(resumedPrompt, expectedResumed, "再開時も保存済み cwd/workspaceId でプレビュー一致")
     XCTAssertTrue(resumedPrompt.contains("global-v2"))

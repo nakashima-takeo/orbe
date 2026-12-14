@@ -8,7 +8,7 @@ import XCTest
 /// 純関数一致・スキル/役割件数正確性・入場時単一スナップショット保持と再入場での最新反映・
 /// 32,768 スカラー表示上限と完全原文コピーを守る。
 ///
-/// 壊れると何が起きるか: プレビュー結果が実行時・既存 `preview(tabCwd:)` と食い違う、
+/// 壊れると何が起きるか: プレビュー結果が実行時の合成結果と食い違う、
 /// 切替時に入場カタログと最新 DB 状態が 2 時点混在する、再入場しても最新変更が反映されない、
 /// または 32,768 文字超のプロンプトでクリップボードコピーまで途中切断される。
 @MainActor
@@ -70,9 +70,10 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       base: base, userRoot: userRoot, repo: repo, store: store, target: target, workspaceId: wsId)
   }
 
-  /// 事前読込 `RuntimeLoadResult` オーバーロードが既存 `preview(tabCwd:)` と親・有効役割・未登録役割の
-  /// 全ケースで完全一致し、`skillCount`/`roleCount` が採用件数と一致することを検証する。
-  func testPreloadedPreviewMatchesDiskPreviewAndReportsAccurateCounts() throws {
+  /// `previewRuntime` が実行時 `composeForRuntime(preloaded:)` と親・有効役割で完全一致し、
+  /// `skillCount`/`roleCount` が採用件数と一致すること、および `HarnessPromptPreviewModel` が
+  /// 開封時解決済みの `context.repositoryTarget` を基準に固定することを検証する。
+  func testPreloadedPreviewMatchesRuntimeComposeAndPinsContextRepositoryTarget() throws {
     let fx = try makeFixture()
     defer { fx.store.close() }
     let config = fx.store.snapshot()
@@ -80,31 +81,42 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       userRoot: fx.userRoot, repositoryPath: fx.repo.path,
       workspaceId: fx.workspaceId, config: config)
 
-    let targets: [HarnessPromptPreviewTarget] = [
-      .root,
-      .role(.init(name: "worker", source: .user)),
-      .role(.init(name: "missing", source: .user)),
-    ]
-    for target in targets {
-      let disk = HarnessPromptComposer.preview(
-        kind: .claude, target: target, tabCwd: fx.repo.path, workspaceRootPath: fx.repo.path,
-        workspaceId: fx.workspaceId, userRoot: fx.userRoot, config: config)
-      let preloaded = HarnessPromptComposer.previewRuntime(
-        kind: .claude, target: target, workspaceId: fx.workspaceId,
-        catalog: catalog, config: config)
-      XCTAssertEqual(preloaded, disk, "target=\(target) で既存 preview と完全一致")
-    }
-
     let rootPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .root, workspaceId: fx.workspaceId, catalog: catalog, config: config)
+    let rootCompose = HarnessPromptComposer.composeForRuntime(
+      kind: .claude, role: nil, workspaceId: fx.workspaceId, preloaded: catalog, config: config)
+    XCTAssertEqual(rootPreview, rootCompose, "親の previewRuntime と composeForRuntime が完全一致")
     XCTAssertEqual(rootPreview.skillCount, 2, "親は有効スキル 2 件を全て採用")
     XCTAssertEqual(rootPreview.roleCount, 2, "親は有効役割 2 件を全て採用")
 
+    let workerDef = try XCTUnwrap(catalog.runtime.rolesByName["worker"]?.definition)
     let workerPreview = HarnessPromptComposer.previewRuntime(
-      kind: .claude, target: .role(.init(name: "worker", source: .user)),
+      kind: .claude, target: .role(workerDef.identity),
       workspaceId: fx.workspaceId, catalog: catalog, config: config)
+    let workerCompose = HarnessPromptComposer.composeForRuntime(
+      kind: .claude, role: workerDef,
+      workspaceId: fx.workspaceId, preloaded: catalog, config: config)
+    XCTAssertEqual(workerPreview, workerCompose, "有効役割で previewRuntime と composeForRuntime が一致")
     XCTAssertEqual(workerPreview.skillCount, 1, "worker は allowed-skills 絞り込み後の 1 件")
     XCTAssertEqual(workerPreview.roleCount, 1, "worker は allowed-roles 絞り込み後の 1 件")
+
+    let missingPreview = HarnessPromptComposer.previewRuntime(
+      kind: .claude, target: .role(.init(name: "missing", source: .user)),
+      workspaceId: fx.workspaceId, catalog: catalog, config: config)
+    XCTAssertEqual(missingPreview.roleUnavailableReason, "ユーザー層の役割「missing」が見つかりません。")
+
+    // #38: context.repositoryTarget が固定されていれば tabCwd が別パスでも再解決せず固定対象を使う。
+    let otherDir = fx.base.appendingPathComponent("other-dir", isDirectory: true)
+    try FileManager.default.createDirectory(at: otherDir, withIntermediateDirectories: true)
+    let pinnedCtx = HarnessSettingsContext(
+      configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
+      workspaceRootPath: otherDir.path, tabCwd: otherDir.path, repositoryTarget: fx.target,
+      userRoot: fx.userRoot,
+      scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
+    let pinnedModel = HarnessPromptPreviewModel(context: pinnedCtx, initialAgent: .claude)
+    XCTAssertEqual(pinnedModel.preview.repositoryTarget, fx.target)
+    XCTAssertTrue(pinnedModel.preview.text.contains("repo-inst"))
+    XCTAssertTrue(pinnedModel.preview.text.contains("claude-shared-body"))
   }
 
   /// 入場後にディスク上のスキルや外部設定・信頼記録が変更されても、同一表示中の CLI 切替では

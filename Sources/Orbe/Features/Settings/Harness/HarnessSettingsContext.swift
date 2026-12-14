@@ -110,6 +110,26 @@ struct HarnessSettingsContext {
       config: request.configSnapshot)
   }
 
+  /// 合成プレビューで使用する実行用カタログ読込（開封時に解決済みの `repositoryTarget` へ固定する）。
+  func loadRuntimeCatalog(
+    config: HarnessConfigSnapshot
+  ) -> HarnessCatalogLoader.RuntimeLoadResult {
+    if let repositoryTarget {
+      return HarnessCatalogLoader.loadRuntime(
+        userRoot: userRoot,
+        repositoryTarget: repositoryTarget,
+        workspaceId: workspaceId,
+        config: config)
+    }
+    let effectivePath = HarnessRepositoryTarget.effectivePath(
+      tabCwd: tabCwd, workspaceRootPath: workspaceRootPath)
+    return HarnessCatalogLoader.loadRuntime(
+      userRoot: userRoot,
+      repositoryPath: effectivePath,
+      workspaceId: workspaceId,
+      config: config)
+  }
+
   nonisolated static func defaultLoadCatalogSummary(
     _ request: HarnessCatalogScanRequest
   ) async -> HarnessCatalogSummary {

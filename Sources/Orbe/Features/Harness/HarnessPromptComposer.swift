@@ -72,24 +72,6 @@ enum HarnessPromptComposer {
     let roleUnavailableReason: String?
   }
 
-  // swiftlint:disable:next function_parameter_count
-  static func composeForRuntime(
-    kind: HarnessAgentKind,
-    role: HarnessRoleDefinition?,
-    tabCwd: String?,
-    workspaceRootPath: String,
-    workspaceId: UUID?,
-    userRoot: URL = HomeFolder.url,
-    config: HarnessConfigSnapshot
-  ) -> HarnessSystemPromptPreview {
-    let effectivePath = HarnessRepositoryTarget.effectivePath(
-      tabCwd: tabCwd, workspaceRootPath: workspaceRootPath)
-    let loaded = HarnessCatalogLoader.loadRuntime(
-      userRoot: userRoot, repositoryPath: effectivePath, workspaceId: workspaceId, config: config)
-    return composeForRuntime(
-      kind: kind, role: role, workspaceId: workspaceId, preloaded: loaded, config: config)
-  }
-
   static func composeForRuntime(
     kind: HarnessAgentKind,
     role: HarnessRoleDefinition?,
@@ -124,58 +106,10 @@ enum HarnessPromptComposer {
       }
       let context = makeResolvedContext(
         kind: kind, target: catalog.repositoryTarget, runtime: catalog.runtime, config: config)
-      let plan = makeUnavailableRolePlan(identity: identity, full: nil, runtime: context.runtime)
+      let plan = makeUnavailableRolePlan(identity: identity, runtime: context.runtime)
       return buildPreview(
         kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
     }
-  }
-
-  // swiftlint:disable:next function_parameter_count
-  static func preview(
-    kind: HarnessAgentKind,
-    target: HarnessPromptPreviewTarget,
-    tabCwd: String?,
-    workspaceRootPath: String,
-    workspaceId: UUID?,
-    userRoot: URL = HomeFolder.url,
-    config: HarnessConfigSnapshot
-  ) -> HarnessSystemPromptPreview {
-    let effectivePath = HarnessRepositoryTarget.effectivePath(
-      tabCwd: tabCwd, workspaceRootPath: workspaceRootPath)
-    let catalog = HarnessCatalogLoader.load(
-      userRoot: userRoot, repositoryPath: effectivePath, workspaceId: workspaceId, config: config)
-    let context = makeResolvedContext(
-      kind: kind, target: catalog.full.repositoryTarget, runtime: catalog.runtime, config: config)
-    let plan: SessionPlan
-    switch target {
-    case .root:
-      plan = makeRuntimePlan(role: nil, runtime: context.runtime)
-    case .role(let identity):
-      if let active = context.runtime.rolesByName[identity.name], active.identity == identity {
-        plan = makeRuntimePlan(role: active.definition, runtime: context.runtime)
-      } else {
-        plan = makeUnavailableRolePlan(
-          identity: identity, full: catalog.full, runtime: context.runtime)
-      }
-    }
-    return buildPreview(
-      kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
-  }
-
-  @MainActor
-  // swiftlint:disable:next function_parameter_count
-  static func preview(
-    kind: HarnessAgentKind,
-    target: HarnessPromptPreviewTarget,
-    tabCwd: String?,
-    workspaceRootPath: String,
-    workspaceId: UUID?,
-    userRoot: URL = HomeFolder.url,
-    configStore: HarnessConfigStore
-  ) -> HarnessSystemPromptPreview {
-    preview(
-      kind: kind, target: target, tabCwd: tabCwd, workspaceRootPath: workspaceRootPath,
-      workspaceId: workspaceId, userRoot: userRoot, config: configStore.snapshot())
   }
 
   static func assemble(sections: [HarnessPromptSection]) -> String {
@@ -237,37 +171,12 @@ extension HarnessPromptComposer {
 
   private static func makeUnavailableRolePlan(
     identity: HarnessRoleIdentity,
-    full: HarnessCatalogFullView?,
     runtime: HarnessCatalogRuntimeView
   ) -> SessionPlan {
-    let reason = unavailableRoleReason(identity: identity, full: full, runtime: runtime)
-    return SessionPlan(
+    SessionPlan(
       isRoot: false, hasSkillTool: false, hasAgentTool: false,
       roleIdentity: identity, roleBodyDefinition: nil,
-      skills: [], roles: [], roleUnavailableReason: reason)
-  }
-
-  private static func unavailableRoleReason(
-    identity: HarnessRoleIdentity,
-    full: HarnessCatalogFullView?,
-    runtime: HarnessCatalogRuntimeView
-  ) -> String {
-    if let entry = full?.roles.first(where: { $0.identity == identity }) {
-      if entry.validity == .invalid || entry.trustState == .untrusted {
-        let summary = HarnessCatalogResolver.EntryStatusSummary(
-          kind: "役割", name: entry.name, source: entry.source,
-          trustState: entry.trustState, untrustedReason: entry.untrustedReason,
-          validity: entry.validity, hasSavedTrust: entry.untrustedReason == .digestChanged)
-        return HarnessCatalogResolver.formatSingleInactiveReason(summary, preferUntrusted: false)
-      }
-      if entry.overrideStatus == .overriddenByRepository {
-        return runtime.roleUnavailableReason(for: identity)
-      }
-      let safeName = HarnessCatalogDiagnostic.safeLabel(identity.name)
-      let layer = HarnessCatalogRuntimeView.RejectionIndex.layerName(identity.source)
-      return "\(layer)の役割「\(safeName)」は利用できません。"
-    }
-    return runtime.roleUnavailableReason(for: identity)
+      skills: [], roles: [], roleUnavailableReason: runtime.roleUnavailableReason(for: identity))
   }
 
   private static func buildPreview(

@@ -184,23 +184,19 @@ extension HarnessCatalogLoaderTests {
     XCTAssertEqual(mixRepo.diagnostics.first?.code, .roleCycle(["r-mix", "u-cycle", "r-mix"]))
     XCTAssertNotNil(full.runtime.rolesByName["u-cycle"], "混合循環のユーザー層側は保護される")
 
-    let rootPreview = HarnessPromptComposer.preview(
-      kind: .claude, target: .root, tabCwd: repoRoot.path, workspaceRootPath: repoRoot.path,
-      workspaceId: nil, userRoot: userRoot, config: config)
+    let rootPreview = HarnessPromptComposer.previewRuntime(
+      kind: .claude, target: .root, workspaceId: nil, catalog: rt, config: config)
     let rootCompose = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, role: nil, tabCwd: repoRoot.path, workspaceRootPath: repoRoot.path,
-      workspaceId: nil, userRoot: userRoot, config: config)
+      kind: .claude, role: nil, workspaceId: nil, preloaded: rt, config: config)
     XCTAssertEqual(rootPreview, rootCompose)
 
-    let childPreview = HarnessPromptComposer.preview(
-      kind: .claude, target: .role(trusted.identity), tabCwd: repoRoot.path,
-      workspaceRootPath: repoRoot.path, workspaceId: nil, userRoot: userRoot, config: config)
+    let childPreview = HarnessPromptComposer.previewRuntime(
+      kind: .claude, target: .role(trusted.identity), workspaceId: nil, catalog: rt, config: config)
     let childCompose = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, role: trusted.definition, tabCwd: repoRoot.path,
-      workspaceRootPath: repoRoot.path, workspaceId: nil, userRoot: userRoot, config: config)
+      kind: .claude, role: trusted.definition, workspaceId: nil, preloaded: rt, config: config)
     XCTAssertEqual(childPreview, childCompose)
     assertPreviewSkippedAndMissingRoles(
-      userRoot: userRoot, repoRoot: repoRoot, config: config, runtime: full.runtime,
+      catalog: rt, config: config, runtime: full.runtime,
       expectedSkippedReason: "リポジトリ層の役割「zzz-untrusted-tail」は未信頼のため利用できません。")
   }
 
@@ -230,7 +226,7 @@ extension HarnessCatalogLoaderTests {
       XCTFail("DB 不可時の未読込残余は unavailable")
     }
     assertPreviewSkippedAndMissingRoles(
-      userRoot: userRoot, repoRoot: repoRoot, config: unavailable, runtime: full.runtime,
+      catalog: rt, config: unavailable, runtime: full.runtime,
       expectedSkippedReason: expectedReason)
   }
 
@@ -269,10 +265,9 @@ extension HarnessCatalogLoaderTests {
     } else {
       XCTFail("信頼済み途中超過時は読み込み不完全理由を返す")
     }
-    let incompletePreview = HarnessPromptComposer.preview(
+    let incompletePreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .role(.init(name: "no-such-role", source: .repository)),
-      tabCwd: repoRoot.path, workspaceRootPath: repoRoot.path, workspaceId: nil,
-      userRoot: userRoot, config: snap)
+      workspaceId: nil, catalog: rt, config: snap)
     XCTAssertEqual(
       incompletePreview.roleUnavailableReason,
       "リポジトリ層の役割「no-such-role」はリポジトリ層の読み込みが不完全なため利用できません。")
@@ -289,16 +284,14 @@ extension HarnessCatalogLoaderTests {
   }
 
   private func assertPreviewSkippedAndMissingRoles(
-    userRoot: URL,
-    repoRoot: URL,
+    catalog: HarnessCatalogLoader.RuntimeLoadResult,
     config: HarnessConfigSnapshot,
     runtime: HarnessCatalogRuntimeView,
     expectedSkippedReason: String
   ) {
     let missingId = HarnessRoleIdentity(name: "no-such-role", source: .repository)
-    let missingPreview = HarnessPromptComposer.preview(
-      kind: .claude, target: .role(missingId), tabCwd: repoRoot.path,
-      workspaceRootPath: repoRoot.path, workspaceId: nil, userRoot: userRoot, config: config)
+    let missingPreview = HarnessPromptComposer.previewRuntime(
+      kind: .claude, target: .role(missingId), workspaceId: nil, catalog: catalog, config: config)
     XCTAssertEqual(
       missingPreview.roleUnavailableReason,
       "リポジトリ層の役割「no-such-role」が見つかりません。",
@@ -307,9 +300,8 @@ extension HarnessCatalogLoaderTests {
       missingPreview.roleUnavailableReason, runtime.roleUnavailableReason(for: missingId))
 
     let skippedId = HarnessRoleIdentity(name: "zzz-untrusted-tail", source: .repository)
-    let skippedPreview = HarnessPromptComposer.preview(
-      kind: .claude, target: .role(skippedId), tabCwd: repoRoot.path,
-      workspaceRootPath: repoRoot.path, workspaceId: nil, userRoot: userRoot, config: config)
+    let skippedPreview = HarnessPromptComposer.previewRuntime(
+      kind: .claude, target: .role(skippedId), workspaceId: nil, catalog: catalog, config: config)
     XCTAssertEqual(skippedPreview.roleUnavailableReason, expectedSkippedReason)
     XCTAssertEqual(
       skippedPreview.roleUnavailableReason, runtime.roleUnavailableReason(for: skippedId))

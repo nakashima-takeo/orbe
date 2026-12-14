@@ -22,13 +22,7 @@ final class HarnessPromptPreviewModel {
   init(context: HarnessSettingsContext, initialAgent: HarnessAgentKind? = nil) {
     self.context = context
     let configSnapshot = context.configStore.snapshot()
-    let effectivePath = HarnessRepositoryTarget.effectivePath(
-      tabCwd: context.tabCwd, workspaceRootPath: context.workspaceRootPath)
-    let loadedCatalog = HarnessCatalogLoader.loadRuntime(
-      userRoot: context.userRoot,
-      repositoryPath: effectivePath,
-      workspaceId: context.workspaceId,
-      config: configSnapshot)
+    let loadedCatalog = context.loadRuntimeCatalog(config: configSnapshot)
     let resolvedAgent = initialAgent ?? .claude
     let initialPreview = HarnessPromptComposer.previewRuntime(
       kind: resolvedAgent,
