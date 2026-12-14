@@ -1,9 +1,9 @@
 import Foundation
 import OrbeEditorCore
 
-/// グリフを置く層（本文の切り取りか、行番号の列の切り取りか、面の幅の層か）。
+/// グリフを置く層（本文の切り取りか、行番号の列の切り取りか）。
 enum FrameBuilderLayer {
-  case text, gutter, wide
+  case text, gutter
 }
 
 /// 単一面の操作ガター描画・変更行の番号列背景・行の上書き決定（`LeadingMark`・`NumberSelect` ドラッグプレビュー）。

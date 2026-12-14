@@ -33,13 +33,6 @@ struct ActionGutterPainter {
     let contentY: Range<Double>
   }
 
-  private struct Canvas {
-    var backgrounds: [ShapeInstance]
-    var boxes: [BoxInstance]
-    var glyphs: [[GlyphInstance]]
-    var fillRanges: [Range<Double>] = []
-  }
-
   let spec: Spec
   let layout: Layout
   let images: ImageAtlas
@@ -56,27 +49,30 @@ struct ActionGutterPainter {
     let linePx = max(1.0, (1.0 * s).rounded())
     let from = max(0, layout.clipY.lowerBound - layout.topPx + layout.scrollYPx - 1)
     let to = layout.clipY.upperBound - layout.topPx + layout.scrollYPx + 1
+    guard to > from else { return }
     let metrics = Metrics(leftPx: leftPx, rightPx: rightPx, linePx: linePx, contentY: from..<to)
-    var canvas = Canvas(backgrounds: backgrounds, boxes: boxes, glyphs: glyphs)
-    paintInserted(metrics, into: &canvas)
-    paintDocuments(metrics, into: &canvas)
-    let excluded = (layout.holes + canvas.fillRanges).sorted { $0.lowerBound < $1.lowerBound }
+    var fillRanges: [Range<Double>] = []
+    paintInserted(
+      metrics, backgrounds: &backgrounds, boxes: &boxes, glyphs: &glyphs, fillRanges: &fillRanges)
+    paintDocuments(
+      metrics, backgrounds: &backgrounds, boxes: &boxes, glyphs: &glyphs, fillRanges: &fillRanges)
+    let excluded = (layout.holes + fillRanges).sorted { $0.lowerBound < $1.lowerBound }
     if layout.drawsLeftBorder {
       appendBorder(
         x: leftPx..<leftPx + linePx, excluding: excluded, color: spec.ink.line.packed,
-        into: &canvas.backgrounds)
+        into: &backgrounds)
     }
     if layout.drawsRightBorder {
       appendBorder(
         x: (rightPx - linePx)..<rightPx, excluding: excluded, color: spec.ink.line.packed,
-        into: &canvas.backgrounds)
+        into: &backgrounds)
     }
-    backgrounds = canvas.backgrounds
-    boxes = canvas.boxes
-    glyphs = canvas.glyphs
   }
 
-  private func paintInserted(_ m: Metrics, into canvas: inout Canvas) {
+  private func paintInserted(
+    _ m: Metrics, backgrounds: inout [ShapeInstance], boxes: inout [BoxInstance],
+    glyphs: inout [[GlyphInstance]], fillRanges: inout [Range<Double>]
+  ) {
     let s = layout.scale
     let rows = layout.rows
     let lineHeightPx = Double(layout.lineHeight) * s
@@ -97,15 +93,21 @@ struct ActionGutterPainter {
           .rounded() - layout.scrollYPx
         guard rowEnd > layout.clipY.lowerBound else { continue }
         let inserted = lines[offset]
-        if let fill = inserted.gutterFill { paintFill(fill, y: rowTop..<rowEnd, m, into: &canvas) }
+        if let fill = inserted.gutterFill {
+          paintFill(
+            fill, y: rowTop..<rowEnd, m, backgrounds: &backgrounds, fillRanges: &fillRanges)
+        }
         if let buttons = inserted.gutterButtons {
-          paintButtons(buttons, firstSegmentTopPx: rowTop, into: &canvas)
+          paintButtons(buttons, firstSegmentTopPx: rowTop, boxes: &boxes, glyphs: &glyphs)
         }
       }
     }
   }
 
-  private func paintDocuments(_ m: Metrics, into canvas: inout Canvas) {
+  private func paintDocuments(
+    _ m: Metrics, backgrounds: inout [ShapeInstance], boxes: inout [BoxInstance],
+    glyphs: inout [[GlyphInstance]], fillRanges: inout [Range<Double>]
+  ) {
     let s = layout.scale
     let rows = layout.rows
     guard
@@ -124,16 +126,20 @@ struct ActionGutterPainter {
         let rowEnd =
           layout.topPx + rows.y(ofSegment: height, line: row, scale: s).rounded() - layout.scrollYPx
         guard rowEnd > layout.clipY.lowerBound, rowTop < layout.clipY.upperBound else { continue }
-        if let fill = span.gutterFill { paintFill(fill, y: rowTop..<rowEnd, m, into: &canvas) }
+        if let fill = span.gutterFill {
+          paintFill(
+            fill, y: rowTop..<rowEnd, m, backgrounds: &backgrounds, fillRanges: &fillRanges)
+        }
         if hasButtons, let buttons = span.gutterButtons {
-          paintButtons(buttons, firstSegmentTopPx: rowTop, into: &canvas)
+          paintButtons(buttons, firstSegmentTopPx: rowTop, boxes: &boxes, glyphs: &glyphs)
         }
       }
     }
   }
 
   private func paintFill(
-    _ index: Int, y: Range<Double>, _ m: Metrics, into canvas: inout Canvas
+    _ index: Int, y: Range<Double>, _ m: Metrics, backgrounds: inout [ShapeInstance],
+    fillRanges: inout [Range<Double>]
   ) {
     guard spec.ink.fills.indices.contains(index) else { return }
     let y0 = max(y.lowerBound, layout.clipY.lowerBound)
@@ -141,27 +147,28 @@ struct ActionGutterPainter {
     guard y1 > y0 else { return }
     let fill = spec.ink.fills[index]
     let height = Float(y1 - y0)
-    canvas.backgrounds.append(
+    backgrounds.append(
       ShapeInstance(
         rect: SIMD4(Float(m.leftPx), Float(y0), Float(m.rightPx - m.leftPx), height),
         color: fill.background.packed, radius: 0, kind: 0))
     if layout.drawsLeftBorder {
-      canvas.backgrounds.append(
+      backgrounds.append(
         ShapeInstance(
           rect: SIMD4(Float(m.leftPx), Float(y0), Float(m.linePx), height),
           color: fill.line.packed, radius: 0, kind: 0))
     }
     if layout.drawsRightBorder {
-      canvas.backgrounds.append(
+      backgrounds.append(
         ShapeInstance(
           rect: SIMD4(Float(m.rightPx - m.linePx), Float(y0), Float(m.linePx), height),
           color: fill.line.packed, radius: 0, kind: 0))
     }
-    canvas.fillRanges.append(y0..<y1)
+    fillRanges.append(y0..<y1)
   }
 
   private func paintButtons(
-    _ buttons: GutterButtons, firstSegmentTopPx: Double, into canvas: inout Canvas
+    _ buttons: GutterButtons, firstSegmentTopPx: Double, boxes: inout [BoxInstance],
+    glyphs: inout [[GlyphInstance]]
   ) {
     let s = layout.scale
     let offsetY = Double(spec.gutter.buttonOffsetY(lineHeight: layout.lineHeight))
@@ -174,17 +181,18 @@ struct ActionGutterPainter {
     if let leading = buttons.leading {
       paintButton(
         leading, xPt: layout.originXPt + Double(spec.gutter.leadingX.lowerBound), y: y,
-        into: &canvas)
+        boxes: &boxes, glyphs: &glyphs)
     }
     if let trailing = buttons.trailing {
       paintButton(
         trailing, xPt: layout.originXPt + Double(spec.gutter.trailingX.lowerBound), y: y,
-        into: &canvas)
+        boxes: &boxes, glyphs: &glyphs)
     }
   }
 
   private func paintButton(
-    _ button: GutterButton, xPt: Double, y: Range<Double>, into canvas: inout Canvas
+    _ button: GutterButton, xPt: Double, y: Range<Double>, boxes: inout [BoxInstance],
+    glyphs: inout [[GlyphInstance]]
   ) {
     guard spec.ink.buttons.indices.contains(button.style) else { return }
     let s = layout.scale
@@ -199,7 +207,7 @@ struct ActionGutterPainter {
       let rect = SIMD4<Float>(Float(x0), Float(y.lowerBound), Float(widthPx), Float(heightPx))
       let radius = Float(Double(spec.gutter.buttonRadius) * s)
       let strokeWidth: Float = border != .clear ? Float(max(1.0, (1.0 * s).rounded())) : 0
-      canvas.boxes.append(
+      boxes.append(
         BoxInstance(
           quad: rect, box: rect, radius: SIMD4(repeating: radius), strokeWidth: strokeWidth,
           sigma: 0, shadowOffset: 0, fill: fill.packed, stroke: border.packed, shadow: 0))
@@ -216,7 +224,7 @@ struct ActionGutterPainter {
         position: SIMD2(Float(iconX), Float(iconY)),
         size: SIMD2(Float(entry.width), Float(entry.height)),
         uv: SIMD2(Float(entry.x), Float(entry.y)), color: 0xFFFF_FFFF),
-      to: &canvas.glyphs, page: entry.page)
+      to: &glyphs, page: entry.page)
   }
 
   private func appendBorder(

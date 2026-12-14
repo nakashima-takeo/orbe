@@ -341,8 +341,6 @@ final class FrameBuilder {
   func place(_ item: Glyph, _ ink: InkColor, _ layer: FrameBuilderLayer, _ c: Context) {
     guard let placed = Self.placed(item, ink, atlas: c.atlas) else { return }
     switch (layer, placed.isColor) {
-    case (.wide, true): Self.append(placed.instance, to: &wide.color, page: placed.page)
-    case (.wide, false): Self.append(placed.instance, to: &wide.text, page: placed.page)
     case (_, true): Self.append(placed.instance, to: &color, page: placed.page)
     case (.gutter, false): Self.append(placed.instance, to: &gutter, page: placed.page)
     case (.text, false): Self.append(placed.instance, to: &text, page: placed.page)

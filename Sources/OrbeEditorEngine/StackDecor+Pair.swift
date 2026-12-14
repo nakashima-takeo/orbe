@@ -135,14 +135,15 @@ extension StackDecor {
       let clipY = Double(bandClip.y)..<Double(bandClip.y + bandClip.height)
       let scrollY = ((frame.scroll.position.y - section.top) * s).rounded()
       let top = (Double(material.arrangement.placing.inset) * s).rounded()
+      let from = max(0, clipY.lowerBound - top + scrollY - 1)
+      let to = max(from, clipY.upperBound - top + scrollY + 1)
       let metrics = OverlayMetrics(
-        top: top, scrollY: scrollY,
-        contentY: max(
-          0, clipY.lowerBound - top + scrollY - 1)..<(clipY.upperBound - top + scrollY + 1),
-        clipY: clipY, scale: s)
+        top: top, scrollY: scrollY, contentY: from..<to, clipY: clipY, scale: s)
       var holes: [Range<Double>] = []
-      let foldBands = collectFoldBands(material, palette: palette, metrics, holes: &holes)
-      let rowBands = collectRowBands(material, palette: palette, metrics, holes: &holes)
+      let foldBands =
+        to > from ? collectFoldBands(material, palette: palette, metrics, holes: &holes) : []
+      let rowBands =
+        to > from ? collectRowBands(material, palette: palette, metrics, holes: &holes) : []
       holes.sort { $0.lowerBound < $1.lowerBound }
       result.append(
         VisiblePairOverlay(

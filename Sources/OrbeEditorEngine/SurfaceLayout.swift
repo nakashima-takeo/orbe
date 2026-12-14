@@ -279,18 +279,12 @@ struct ActionGutterArrangement: Equatable, Sendable {
   var buttonSize: CGSize
   var buttonGap: CGFloat
   var buttonRadius: CGFloat
-  var iconSize: CGSize
-  var fillCount: Int
-  var buttonCount: Int
 
   init(_ gutter: ActionGutter) {
     width = max(0, gutter.width)
     buttonSize = gutter.buttonSize
     buttonGap = gutter.buttonGap
     buttonRadius = gutter.buttonRadius
-    iconSize = gutter.iconSize
-    fillCount = gutter.fills.count
-    buttonCount = gutter.buttons.count
   }
 
   /// 左右余白（pt）。`leading`・`trailing` の 2 スロットを中央寄せする。

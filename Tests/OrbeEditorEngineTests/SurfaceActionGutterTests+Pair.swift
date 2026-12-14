@@ -21,7 +21,11 @@ extension SurfaceActionGutterTests {
     let right = try open(text, name: "b.txt", size: pairSize, placed: false)
     let foldBand = FoldBand(
       height: 22, background: blue, hoverBackground: green, lineColor: yellow, lineWidth: 1,
-      label: nil)
+      label: FoldBandLabel(
+        leading: 8, imageSize: 10, image: solidImage(size: 10, color: red),
+        hoverImage: solidImage(size: 10, color: yellow), spacing: 6,
+        font: NSFont.systemFont(ofSize: 11, weight: .semibold), color: white, hoverColor: magenta,
+        text: FoldBandText { "\($0) lines" }))
     let foldTarget = FoldRecorder()
     left.surface.setPresentation(
       SurfacePresentation(
@@ -37,19 +41,26 @@ extension SurfaceActionGutterTests {
         width: 52, color: yellow, hitWidth: 52,
         highlight: StackLayout.DividerHighlight(color: red, width: 1), style: .gutter))
     let view = setup.stack.place.view
-    let bandMidY = CGFloat(left.surface.rows.top(ofBand: 0)) + 11
-    let leftX: CGFloat = 100
+    let bandTopY = CGFloat(left.surface.rows.top(ofBand: 0))
+    let bandMidY = bandTopY + 11
+    let leftX: CGFloat = 150
     let centerX = pairSize.width + 26
     let rightX = pairSize.width + 52 + 100
+    let iconMidX: CGFloat = 13
 
-    // 通常状態: 左・中央・右すべて青（帯背景）で、中央 52pt の境界線も帯を貫通しない。
+    // 通常状態: 左・中央・右すべて青（帯背景）、アイコン（赤）とラベル文字（白）が描かれる。
     let normal = try setup.stack.pixelShot()
     XCTAssertEqual(normal.rgb(leftX, bandMidY), [0, 0, 255])
     XCTAssertEqual(normal.rgb(pairSize.width + 0.5, bandMidY), [0, 0, 255], "中央左線が畳み帯を貫通しない")
     XCTAssertEqual(normal.rgb(centerX, bandMidY), [0, 0, 255])
     XCTAssertEqual(normal.rgb(rightX, bandMidY), [0, 0, 255])
+    XCTAssertEqual(normal.rgb(iconMidX, bandMidY), [255, 0, 0], "通常時の畳み帯アイコン（赤）")
+    let labelY = (bandTopY + 4)..<(bandTopY + 18)
+    XCTAssertTrue(
+      hasBandInk(normal, x: 24..<100, y: labelY) { $0[0] > 180 && $0[1] > 180 && $0[2] > 180 },
+      "通常時の畳み帯ラベル文字（白）が描かれる")
 
-    // 左面 → 中央 52pt → 右面へ横断しても `left.drawn.foldHover == 0` が途切れず、全幅が緑（ホバー色）になる。
+    // 左面 → 中央 52pt → 右面へ横断しても `left.drawn.foldHover == 0` が途切れず、全幅とアイコン・ラベルがホバー色に変わる。
     for (label, x) in [("左面", leftX), ("中央 52pt", centerX), ("右面", rightX)] {
       setup.window.pointer = view.convert(CGPoint(x: x, y: bandMidY), to: nil)
       view.refreshPointer()
@@ -59,6 +70,10 @@ extension SurfaceActionGutterTests {
       XCTAssertEqual(hovered.rgb(leftX, bandMidY), [0, 255, 0], "\(label) ホバーで左面帯が緑")
       XCTAssertEqual(hovered.rgb(centerX, bandMidY), [0, 255, 0], "\(label) ホバーで中央帯が緑")
       XCTAssertEqual(hovered.rgb(rightX, bandMidY), [0, 255, 0], "\(label) ホバーで右面帯が緑")
+      XCTAssertEqual(hovered.rgb(iconMidX, bandMidY), [255, 255, 0], "\(label) ホバーでアイコンが黄へ切替")
+      XCTAssertTrue(
+        hasBandInk(hovered, x: 24..<100, y: labelY) { $0[0] > 180 && $0[2] > 180 },
+        "\(label) ホバーでラベル文字がマゼンタへ切替")
     }
 
     // 中央 52pt の畳み帯クリックは焦点を奪わず `foldTarget` を呼ぶ。
@@ -67,6 +82,14 @@ extension SurfaceActionGutterTests {
     try dispatchMouse(view: view, window: setup.window, type: .leftMouseDown, at: centerPt)
     try dispatchMouse(view: view, window: setup.window, type: .leftMouseUp, at: centerPt)
     XCTAssertEqual(foldTarget.pressed, [0])
+  }
+
+  private func hasBandInk(
+    _ shot: PixelShot, x: Range<CGFloat>, y: Range<CGFloat>, matching: ([Int]) -> Bool
+  ) -> Bool {
+    stride(from: y.lowerBound, to: y.upperBound, by: 1).contains { py in
+      stride(from: x.lowerBound, to: x.upperBound, by: 1).contains { matching(shot.rgb($0, py)) }
+    }
   }
 
   /// PR の 1px `.line` 並列畳み帯に退行がないこと（跨ぎ描画・左/中央/右ホバー連続・クリック展開）。

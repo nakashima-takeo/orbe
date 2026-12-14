@@ -13,13 +13,11 @@ import XCTest
 @MainActor
 final class SurfaceNumberSelectTests: EngineTestCase {
   let size = CGSize(width: 420, height: 260)
-  let green = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
   let blue = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
-  let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
   let yellow = NSColor(srgbRed: 1, green: 1, blue: 0, alpha: 1)
   let cyan = NSColor(srgbRed: 0, green: 1, blue: 1, alpha: 1)
 
-  private func makePresentation() -> SurfacePresentation {
+  func makePresentation() -> SurfacePresentation {
     SurfacePresentation(
       showsMinimap: false, numberColumns: 2, showsMarks: false,
       lineStyles: [
@@ -269,7 +267,7 @@ final class SurfaceNumberSelectTests: EngineTestCase {
 }
 
 @MainActor
-private final class NumberSelectRecorder: SurfaceNumberSelectTarget {
+final class NumberSelectRecorder: SurfaceNumberSelectTarget {
   var selected: Set<NumberSelectRow> = []
   var events: [NumberSelectEvent] = []
 

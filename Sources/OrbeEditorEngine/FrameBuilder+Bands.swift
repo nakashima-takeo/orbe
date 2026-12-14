@@ -1,4 +1,4 @@
-import CoreText
+import Foundation
 import OrbeEditorCore
 
 /// 畳みの帯（→ `FoldBand`）と行の境の飾り帯（→ `RowBand`）——単一面（`!isPaired`）で見えている帯を、面の幅の層

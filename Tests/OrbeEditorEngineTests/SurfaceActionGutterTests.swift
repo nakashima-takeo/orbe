@@ -23,12 +23,11 @@ final class SurfaceActionGutterTests: EngineTestCase {
   let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
 
   func solidImage(size side: CGFloat, color: NSColor) -> NSImage {
-    let image = NSImage(size: NSSize(width: side, height: side))
-    image.lockFocus()
-    color.setFill()
-    NSRect(x: 0, y: 0, width: side, height: side).fill()
-    image.unlockFocus()
-    return image
+    NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+      color.setFill()
+      rect.fill()
+      return true
+    }
   }
 
   func makeGutter() -> ActionGutter {
@@ -233,13 +232,25 @@ final class SurfaceActionGutterTests: EngineTestCase {
     try mouse(opened, .leftMouseUp, at: trailingPt)
     XCTAssertEqual(target.pressed, [7], "別位置で離したときは通知しない")
 
-    // 右クリックメニューを出さない。
-    let rightEvent = try XCTUnwrap(
+    // host 設定済みでもガターボタン・ガター余白の右クリックはメニューを出さず焦点も奪わず、本文上ではメニューを返す。
+    let hostSide = RecordingHost()
+    surface.host = hostSide
+    for (name, pt) in [("ガターボタン", leadingPt), ("ガター余白", spacePt)] {
+      let rightEvent = try XCTUnwrap(
+        NSEvent.mouseEvent(
+          with: .rightMouseDown, location: view.convert(pt, to: nil), modifierFlags: [],
+          timestamp: CACurrentMediaTime(), windowNumber: window.windowNumber,
+          context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+      XCTAssertNil(view.menu(for: rightEvent), "\(name) の右クリックはメニューを出さない")
+      XCTAssertTrue(window.firstResponder === other, "\(name) の右クリックで焦点を奪わない")
+    }
+    let bodyPt = CGPoint(x: surface.surfaceLayout.text.minX + 12, y: leadingPt.y)
+    let bodyRightEvent = try XCTUnwrap(
       NSEvent.mouseEvent(
-        with: .rightMouseDown, location: view.convert(leadingPt, to: nil), modifierFlags: [],
+        with: .rightMouseDown, location: view.convert(bodyPt, to: nil), modifierFlags: [],
         timestamp: CACurrentMediaTime(), windowNumber: window.windowNumber,
         context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-    XCTAssertNil(view.menu(for: rightEvent))
+    XCTAssertNotNil(view.menu(for: bodyRightEvent), "前提: 本文上の右クリックはメニューを返す")
   }
 
   /// 並列（`.gutter` 52pt）の操作ガター描画: 左右面の `gutter.action == 0`、中央 52pt に左右 1px 線・塗り・
