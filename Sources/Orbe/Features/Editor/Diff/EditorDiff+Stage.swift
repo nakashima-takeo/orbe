@@ -27,9 +27,10 @@ extension EditorDiff {
       let bucket: DiffStageBucket = id.kind == .staged ? .staged : .unstaged
       return .twoWay(bucket: bucket, valid: DiffStage.ValidLines(old: oldRope, new: newRope))
     case .layered:
-      let indexText = resolved.layeredIndex
-      let stagedValid = Self.validLines(oldRope: oldRope, newText: indexText)
-      let unstagedValid = Self.validLines(oldText: indexText, newRope: newRope)
+      let stagedValid = DiffStage.ValidLines(
+        old: DiffStage.SideText(oldRope), new: layeredIndexSide)
+      let unstagedValid = DiffStage.ValidLines(
+        old: layeredIndexSide, new: DiffStage.SideText(newRope))
       return .layered(stagedValid: stagedValid, unstagedValid: unstagedValid)
     }
   }
@@ -61,22 +62,6 @@ extension EditorDiff {
   private var currentNewRope: TextRope? {
     if let document { return document.text }
     return newRevisionSide.isAbsent ? nil : newRevision?.text
-  }
-
-  private static func validLines(oldRope: TextRope?, newText: String?) -> DiffStage.ValidLines {
-    switch (oldRope, newText) {
-    case (let old?, nil): DiffStage.ValidLines(oldLimit: DiffStage.ValidLines.limit(of: old))
-    case (nil, let new?): DiffStage.ValidLines(newLimit: DiffStage.ValidLines.limit(of: new))
-    default: .unrestricted
-    }
-  }
-
-  private static func validLines(oldText: String?, newRope: TextRope?) -> DiffStage.ValidLines {
-    switch (oldText, newRope) {
-    case (let old?, nil): DiffStage.ValidLines(oldLimit: DiffStage.ValidLines.limit(of: old))
-    case (nil, let new?): DiffStage.ValidLines(newLimit: DiffStage.ValidLines.limit(of: new))
-    default: .unrestricted
-    }
   }
 }
 

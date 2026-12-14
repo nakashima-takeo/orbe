@@ -69,12 +69,8 @@ enum DiffStyle {
   @MainActor static let changesInline = staging(inline, withGutter: true, withBar: false)
   @MainActor static let changesSideLeft = staging(side, withGutter: true, withBar: false)
   @MainActor static let changesSideRight = staging(side, withGutter: false, withBar: false)
-  @MainActor static let changesLayeredInline = staging(
-    layeredInline, withGutter: true, withBar: true)
-  @MainActor static let changesLayeredSideLeft = staging(
-    layeredSideLeft, withGutter: true, withBar: true)
-  @MainActor static let changesLayeredSideRight = staging(
-    layeredSideRight, withGutter: false, withBar: false)
+  @MainActor static let changesLayeredInline = staging(inline, withGutter: true, withBar: true)
+  @MainActor static let changesLayeredSideLeft = staging(side, withGutter: true, withBar: true)
 
   private static func commenting(_ presentation: SurfacePresentation) -> SurfacePresentation {
     var presentation = presentation

@@ -14,6 +14,11 @@ import XCTest
 final class DiffStageTests: OrbeTestCase {
   let key = EditorDiff.Key(root: "/repo", path: "a.swift", kind: .allChanges)
 
+  /// `RowLayout.lineSpan(ofLine:)` と同じ区間引継ぎで、行 `line` に実効適用される `LineSpan` を返す。
+  func effectiveSpan(ofLine line: Int, in spans: [LineSpan]) -> LineSpan? {
+    spans.last(where: { $0.line <= line })
+  }
+
   /// 片側不在ファイルでは末尾 `\n` のセンチネル行を除外し、0 バイト空ファイル・末尾 `\n` なし・両側実在では除外しない。
   func testOneSidedTrailingNewlineSentinelExcluded() throws {
     let addedRope = TextRope("a\nb\n")
@@ -52,13 +57,30 @@ final class DiffStageTests: OrbeTestCase {
       removedBuilt.actions[1].selection, LinePatch.Selection(oldLines: [0, 1], newLines: []))
     XCTAssertEqual(removedBuilt.actions[1].lineCount, 2)
 
-    // 並列でも片側不在の末尾センチネル行は選択不可・ガター塗りなし。
+    // 並列でも片側不在の末尾センチネル行は選択不可・ガター塗りなし（.unstaged および .staged 左詰め物）。
     let addedSide = DiffRows.stagedSide(
       addedHunks, old: DiffRows.Side(nil), new: DiffRows.Side(addedRope),
       stage: .init(mode: addedMode, selection: nil))
-    XCTAssertNil(addedSide.right.spans.first(where: { $0.line == 2 })?.numberSelectGroup)
+    XCTAssertNil(effectiveSpan(ofLine: 2, in: addedSide.right.spans)?.numberSelectGroup)
     XCTAssertEqual(
       addedSide.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0, 1]))
+
+    let stagedAddedMode = DiffStage.Mode.twoWay(bucket: .staged, valid: addedValid)
+    let stagedAddedSide = DiffRows.stagedSide(
+      addedHunks, old: DiffRows.Side(nil), new: DiffRows.Side(addedRope),
+      stage: .init(mode: stagedAddedMode, selection: nil))
+    XCTAssertEqual(effectiveSpan(ofLine: 0, in: stagedAddedSide.right.spans)?.numberSelectGroup, 0)
+    XCTAssertNil(effectiveSpan(ofLine: 2, in: stagedAddedSide.right.spans)?.numberSelectGroup)
+    guard case .lines(let stagedPads)? = stagedAddedSide.left.insertions.first?.content else {
+      return XCTFail(".staged 並列左詰め物がある")
+    }
+    XCTAssertEqual(stagedPads.count, 3)
+    XCTAssertEqual(stagedPads[0].gutterFill, DiffActionGutter.stagedFill)
+    XCTAssertNotNil(stagedPads[0].gutterButtons)
+    XCTAssertEqual(stagedPads[1].gutterFill, DiffActionGutter.stagedFill)
+    XCTAssertNil(stagedPads[1].gutterButtons)
+    XCTAssertNil(stagedPads[2].gutterFill, "末尾センチネル行の左詰め物にはガター塗りなし")
+    XCTAssertNil(stagedPads[2].gutterButtons)
   }
 
   /// 0 バイト空ファイル（追加・削除）・1 バイト改行のみ・末尾 `\n` なし・両側実在の境界を検証する。
@@ -93,7 +115,7 @@ final class DiffStageTests: OrbeTestCase {
         mode: .twoWay(bucket: .unstaged, valid: DiffStage.ValidLines(old: nil, new: singleLF)),
         selection: nil))
     XCTAssertEqual(lfBuilt.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0]))
-    XCTAssertNil(lfBuilt.rows.spans.first(where: { $0.line == 1 })?.numberSelectGroup)
+    XCTAssertNil(effectiveSpan(ofLine: 1, in: lfBuilt.rows.spans)?.numberSelectGroup)
 
     let noNewlineRope = TextRope("a\nb")
     let noNewlineBuilt = DiffRows.stagedInline(
@@ -118,14 +140,14 @@ final class DiffStageTests: OrbeTestCase {
     XCTAssertEqual(
       bothBuilt.actions[1].selection.newLines, [1], "両側実在では末尾空行トークンも対象に含める")
 
-    // String 版 ValidLines も TextRope 版と同じ境界（空・"\n"・末尾 "\n"・末尾改行なし）を返す。
+    // String 版 SideText も TextRope 版と同じ境界（空・"\n"・末尾 "\n"・末尾改行なし）を返す。
     for sample in ["", "\n", "a\nb\n", "a\nb"] {
       XCTAssertEqual(
-        DiffStage.ValidLines(oldText: nil, newText: sample),
+        DiffStage.ValidLines(old: .absent, new: DiffStage.SideText(sample)),
         DiffStage.ValidLines(old: nil, new: TextRope(sample)),
         "String 版と TextRope 版の片側不在上限が一致する: \(sample.debugDescription)")
       XCTAssertEqual(
-        DiffStage.ValidLines(oldText: sample, newText: nil),
+        DiffStage.ValidLines(old: DiffStage.SideText(sample), new: .absent),
         DiffStage.ValidLines(old: TextRope(sample), new: nil))
     }
   }
@@ -154,11 +176,18 @@ final class DiffStageTests: OrbeTestCase {
       segments: segments, stagedValid: stagedValid, unstagedValid: unstagedValid)
     XCTAssertEqual(progress, DiffStageProgress(staged: 2, total: 3), "空セグメントは進捗に数えない")
 
-    // 並列側でも末尾センチネルのみのセグメントは右 span・左詰め物とも選択不可・ボタンなし。
+    // 並列側でも末尾センチネルのみのセグメントは右 span・左詰め物とも選択不可・ガター塗りなし・ボタンなし。
     let builtSide = DiffRows.stagedLayeredSide(
       segments, old: DiffRows.Side(nil), new: DiffRows.Side(worktreeRope),
       stage: .init(mode: mode, selection: nil))
-    XCTAssertNil(builtSide.right.spans.first(where: { $0.line == 2 })?.numberSelectGroup)
+    XCTAssertNil(effectiveSpan(ofLine: 2, in: builtSide.right.spans)?.numberSelectGroup)
+    let sentinelLeftPad = builtSide.left.insertions.compactMap { ins -> InsertedLine? in
+      guard case .lines(let lines) = ins.content else { return nil }
+      return lines.last
+    }.last
+    XCTAssertNotNil(sentinelLeftPad)
+    XCTAssertNil(sentinelLeftPad?.gutterFill, "末尾センチネル左詰め物にガター塗りなし")
+    XCTAssertNil(sentinelLeftPad?.gutterButtons, "末尾センチネル左詰め物にボタンなし")
     XCTAssertEqual(
       builtSide.actions.filter { $0.bucket == .staged }.count, 2,
       "並列でも末尾センチネル専用セグメントには解除ボタンを出さない")

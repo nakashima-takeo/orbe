@@ -133,7 +133,11 @@ extension EditorDiff {
     let unstaged = immediateHunks(
       old: spec.index, new: spec.worktree, replaces: spec.unstagedReplaces, usesStagedCache: false)
     if let staged, let unstaged {
-      applyLayeredRevisions(spec, segments: DiffLayers.merge(staged: staged, unstaged: unstaged))
+      let indexSide = DiffStage.SideText(spec.index)
+      let segments = DiffLayers.merge(
+        staged: staged, unstaged: unstaged,
+        stagedIndexValidLimit: spec.head == nil ? indexSide.oneSidedLimit : nil)
+      applyLayeredRevisions(spec, segments: segments, indexSide: indexSide)
       return .ready
     }
     pending = true
@@ -231,13 +235,16 @@ extension EditorDiff {
         ? Self.wholeReplaceHunks(old: spec.index, new: spec.worktree)
         : DiffRows.hunks(
           old: spec.index.map(TextRope.init), new: spec.worktree.map(TextRope.init), limit: limit)
-      let segments = DiffLayers.merge(staged: staged, unstaged: unstaged)
+      let indexSide = DiffStage.SideText(spec.index)
+      let segments = DiffLayers.merge(
+        staged: staged, unstaged: unstaged,
+        stagedIndexValidLimit: spec.head == nil ? indexSide.oneSidedLimit : nil)
       await MainActor.run { [weak self] in
         guard let self, layeredRevisionsComputing == spec else { return }
         layeredRevisionsComputing = nil
         pending = false
         surfaces.transact {
-          self.applyLayeredRevisions(spec, segments: segments)
+          self.applyLayeredRevisions(spec, segments: segments, indexSide: indexSide)
           if self.content != .ready {
             self.content = .ready
             self.surfacesChanged = true
@@ -249,11 +256,13 @@ extension EditorDiff {
     }
   }
 
-  private func applyLayeredRevisions(_ spec: LayeredRevisions, segments: [DiffLayers.Segment]) {
+  private func applyLayeredRevisions(
+    _ spec: LayeredRevisions, segments: [DiffLayers.Segment], indexSide: DiffStage.SideText
+  ) {
     let keepsOld = utf8Equal(oldSource, .some(spec.head))
     setOld(spec.head)
     setNewRevision(spec.worktree, keepsOld: keepsOld)
-    setResolved(.layeredRevisions(spec, segments: segments))
+    setResolved(.layeredRevisions(spec, segments: segments), indexSide: indexSide)
   }
 
   private static func diffsInPlace(_ texts: SideTexts) -> Bool {

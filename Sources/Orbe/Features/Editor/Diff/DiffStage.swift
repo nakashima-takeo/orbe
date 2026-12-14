@@ -70,20 +70,100 @@ struct DiffStageAction: Equatable, Sendable {
     case discard
   }
 
+  /// ハンク操作は範囲のまま O(1) で保持し、実行時だけ `LinePatch.Selection` へ展開する。
+  enum Target: Equatable, Sendable {
+    case hunk(old: Range<Int>, new: Range<Int>)
+    case lines(LinePatch.Selection)
+  }
+
   let bucket: DiffStageBucket
   let operation: Operation
-  let selection: LinePatch.Selection
+  let target: Target
   let isSelectedLines: Bool
   let lineCount: Int
+
+  init(
+    bucket: DiffStageBucket, operation: Operation, oldRange: Range<Int>, newRange: Range<Int>
+  ) {
+    self.bucket = bucket
+    self.operation = operation
+    self.target = .hunk(old: oldRange, new: newRange)
+    self.isSelectedLines = false
+    self.lineCount = oldRange.count + newRange.count
+  }
+
+  init(
+    bucket: DiffStageBucket, operation: Operation, selection: LinePatch.Selection,
+    isSelectedLines: Bool, lineCount: Int
+  ) {
+    self.bucket = bucket
+    self.operation = operation
+    self.target = .lines(selection)
+    self.isSelectedLines = isSelectedLines
+    self.lineCount = lineCount
+  }
+
+  var selection: LinePatch.Selection {
+    switch target {
+    case .hunk(let old, let new):
+      LinePatch.Selection(oldLines: Set(old), newLines: Set(new))
+    case .lines(let selection):
+      selection
+    }
+  }
 }
 
 /// 差分のステージ操作・片側不在の末尾改行センチネル除外・3 層座標写像の純関数群。
 enum DiffStage {
-  /// 1 区分（`old ↔ new`）の有効な変更行上限（片側不在時の末尾改行センチネル行を除外する）。
+  /// 片側本文の在否と、片側不在時に使う有効行上限（末尾 `\n` センチネル行を除いた行数）。
+  enum SideText: Equatable, Sendable {
+    case absent
+    case empty
+    case nonEmpty(oneSidedLimit: Int)
+
+    init(_ rope: TextRope?) {
+      guard let rope else {
+        self = .absent
+        return
+      }
+      if rope.length == 0 {
+        self = .empty
+        return
+      }
+      let count = rope.lineCount
+      self = .nonEmpty(oneSidedLimit: rope.lineStart(count - 1) == rope.length ? count - 1 : count)
+    }
+
+    init(_ text: String?) {
+      guard let text else {
+        self = .absent
+        return
+      }
+      if text.isEmpty {
+        self = .empty
+        return
+      }
+      var count = 1
+      for byte in text.utf8 where byte == 0x0A { count += 1 }
+      self = .nonEmpty(oneSidedLimit: text.utf8.last == 0x0A ? count - 1 : count)
+    }
+
+    /// 相手側が不在のときに実在側へ課す有効行上限（自身が不在なら `nil`）。
+    var oneSidedLimit: Int? {
+      switch self {
+      case .absent: nil
+      case .empty: 1
+      case .nonEmpty(let limit): limit
+      }
+    }
+  }
+
+  /// 1 区分（`old ↔ new`）の有効な変更行上限。
+  /// 片側不在時は実在側の末尾 `\n` センチネル行を除外し、両側実在で片側が空ファイル（`""`）のときは空側の上限を 0 とする。
   struct ValidLines: Equatable, Sendable {
-    /// 古い側の有効行上限（`nil` は両側実在＝制限なし、数値 `n` は `0..<n` が有効）。
+    /// 古い側の有効行上限（`nil` は制限なし、数値 `n` は `0..<n` が有効）。
     let oldLimit: Int?
-    /// 新しい側の有効行上限（`nil` は両側実在＝制限なし、数値 `n` は `0..<n` が有効）。
+    /// 新しい側の有効行上限（`nil` は制限なし、数値 `n` は `0..<n` が有効）。
     let newLimit: Int?
 
     static let unrestricted = ValidLines(oldLimit: nil, newLimit: nil)
@@ -93,46 +173,40 @@ enum DiffStage {
       self.newLimit = newLimit
     }
 
-    /// `TextRope` ペアから構築（片側不在のときだけ実在側の末尾 `\n` センチネル行を除外する）。
-    init(old: TextRope?, new: TextRope?) {
+    init(old: SideText, new: SideText) {
       switch (old, new) {
-      case (let old?, nil):
-        oldLimit = Self.limit(of: old)
-        newLimit = nil
-      case (nil, let new?):
+      case (.absent, .absent):
         oldLimit = nil
-        newLimit = Self.limit(of: new)
-      default:
+        newLimit = nil
+      case (.absent, .empty):
+        oldLimit = nil
+        newLimit = 1
+      case (.absent, .nonEmpty(let limit)):
+        oldLimit = nil
+        newLimit = limit
+      case (.empty, .absent):
+        oldLimit = 1
+        newLimit = nil
+      case (.nonEmpty(let limit), .absent):
+        oldLimit = limit
+        newLimit = nil
+      case (.empty, .empty):
+        oldLimit = 0
+        newLimit = 0
+      case (.empty, .nonEmpty):
+        oldLimit = 0
+        newLimit = nil
+      case (.nonEmpty, .empty):
+        oldLimit = nil
+        newLimit = 0
+      case (.nonEmpty, .nonEmpty):
         oldLimit = nil
         newLimit = nil
       }
     }
 
-    /// `String` ペアから構築（片側不在のときだけ実在側の末尾 `\n` センチネル行を除外する）。
-    init(oldText: String?, newText: String?) {
-      switch (oldText, newText) {
-      case (let old?, nil):
-        oldLimit = Self.limit(of: old)
-        newLimit = nil
-      case (nil, let new?):
-        oldLimit = nil
-        newLimit = Self.limit(of: new)
-      default:
-        oldLimit = nil
-        newLimit = nil
-      }
-    }
-
-    static func limit(of rope: TextRope) -> Int {
-      if rope.length == 0 { return 1 }
-      let count = rope.lineCount
-      return rope.lineStart(count - 1) == rope.length ? count - 1 : count
-    }
-
-    static func limit(of text: String) -> Int {
-      if text.isEmpty { return 1 }
-      let count = text.utf8.reduce(1) { $0 + ($1 == 0x0A ? 1 : 0) }
-      return text.utf8.last == 0x0A ? count - 1 : count
+    init(old: TextRope?, new: TextRope?) {
+      self.init(old: SideText(old), new: SideText(new))
     }
 
     func validOld(_ range: Range<Int>) -> Range<Int> {
@@ -158,24 +232,12 @@ enum DiffStage {
   enum Mode: Equatable {
     case twoWay(bucket: DiffStageBucket, valid: ValidLines)
     case layered(stagedValid: ValidLines, unstagedValid: ValidLines)
-
-    func validLines(for bucket: DiffStageBucket) -> ValidLines {
-      switch self {
-      case .twoWay(_, let valid): valid
-      case .layered(let stagedValid, let unstagedValid):
-        bucket == .staged ? stagedValid : unstagedValid
-      }
-    }
   }
 
   /// ガターと行番号選択の構築へ渡す文脈。
   struct Context: Equatable {
     let mode: Mode
     let selection: DiffLineSelection?
-
-    func validLines(for bucket: DiffStageBucket) -> ValidLines {
-      mode.validLines(for: bucket)
-    }
   }
 
   /// 座標写像と行選択計算の入力（並び計画・ステージ構成・表示形態）。
@@ -193,14 +255,9 @@ enum DiffStage {
     }
   }
 
-  /// ハンク範囲から有効な変更行だけの `LinePatch.Selection` を組む（有効行 0 件なら `nil`）。
-  static func validSelection(old: Range<Int>, new: Range<Int>, valid: ValidLines)
-    -> LinePatch.Selection?
-  {
-    let oldRange = valid.validOld(old)
-    let newRange = valid.validNew(new)
-    guard !oldRange.isEmpty || !newRange.isEmpty else { return nil }
-    return LinePatch.Selection(oldLines: Set(oldRange), newLines: Set(newRange))
+  /// ハンク範囲に操作可能な有効行が 1 行以上含まれるか（O(1)）。
+  static func hasValidLines(old: Range<Int>, new: Range<Int>, valid: ValidLines) -> Bool {
+    !valid.validOld(old).isEmpty || !valid.validNew(new).isEmpty
   }
 
   /// 3 層差分の有効ハンク数から進捗比を算出する（`staged > 0 && unstaged > 0` のときだけ返す）。
@@ -212,20 +269,16 @@ enum DiffStage {
     for seg in segments {
       switch seg.kind {
       case .staged:
-        if validSelection(old: seg.head, new: seg.index, valid: stagedValid) != nil {
-          staged += 1
-        }
+        if hasValidLines(old: seg.head, new: seg.index, valid: stagedValid) { staged += 1 }
       case .unstaged:
-        if validSelection(old: seg.index, new: seg.worktree, valid: unstagedValid) != nil {
-          unstaged += 1
-        }
+        if hasValidLines(old: seg.index, new: seg.worktree, valid: unstagedValid) { unstaged += 1 }
       case .overlap(let sHunks, let uHunks):
         for hunk in sHunks
-        where validSelection(old: hunk.oldLines, new: hunk.newLines, valid: stagedValid) != nil {
+        where hasValidLines(old: hunk.oldLines, new: hunk.newLines, valid: stagedValid) {
           staged += 1
         }
         for hunk in uHunks
-        where validSelection(old: hunk.oldLines, new: hunk.newLines, valid: unstagedValid) != nil {
+        where hasValidLines(old: hunk.oldLines, new: hunk.newLines, valid: unstagedValid) {
           unstaged += 1
         }
       }
@@ -234,15 +287,21 @@ enum DiffStage {
     return DiffStageProgress(staged: staged, total: staged + unstaged)
   }
 
-  /// ハンク有効範囲と現在の選択が 1 行以上交差するか。
+  /// ハンク有効範囲と現在の選択が 1 行以上交差するか（要素数の少ない側を走査）。
   static func intersects(
     selection: DiffLineSelection?, bucket: DiffStageBucket, old: Range<Int>, new: Range<Int>,
     valid: ValidLines
   ) -> Bool {
     guard let selection, !selection.isEmpty, selection.bucket == bucket else { return false }
-    let validOld = valid.validOld(old)
-    let validNew = valid.validNew(new)
-    return validOld.contains(where: { selection.oldLines.contains($0) })
-      || validNew.contains(where: { selection.newLines.contains($0) })
+    return rangeIntersects(valid.validOld(old), selection.oldLines)
+      || rangeIntersects(valid.validNew(new), selection.newLines)
+  }
+
+  private static func rangeIntersects(_ range: Range<Int>, _ lines: Set<Int>) -> Bool {
+    guard !range.isEmpty, !lines.isEmpty else { return false }
+    if lines.count <= range.count {
+      return lines.contains(where: { range.contains($0) })
+    }
+    return range.contains(where: { lines.contains($0) })
   }
 }

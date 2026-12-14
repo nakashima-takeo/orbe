@@ -187,4 +187,81 @@ extension DiffStageTests {
     XCTAssertEqual(extendedInline?.oldLines, [2, 3])
     XCTAssertEqual(extendedInline?.newLines, [1, 2])
   }
+
+  /// 3 層（`.layered`）での `selectableRows`・`.extend`・`.drag`（インライン／並列左右）および
+  /// 同一ファイル内の `.staged ↔ .unstaged` 排他切替を検証する。
+  func testLayeredSelectableRowsExtendDragAndBucketSwitch() {
+    // 非重なり .staged（行 1）、.overlap（行 3: s1->S1->W1）、非重なり .unstaged（行 5）が混在。
+    let head = TextRope("0\nH1\n2\nH3\n4\n5\n6\n")
+    let index = TextRope("0\nS1\n2\nI3a\nI3b\n4\n5\n6\n")
+    let work = TextRope("0\nS1\n2\nW3\n4\nU5\n6\n")
+    let segments = DiffLayers.merge(
+      staged: DiffRows.hunks(old: head, new: index, limit: EditorDiff.hunkLimit),
+      unstaged: DiffRows.hunks(old: index, new: work, limit: EditorDiff.hunkLimit))
+    let mode = DiffStage.Mode.layered(stagedValid: .unrestricted, unstagedValid: .unrestricted)
+    let plan = EditorDiff.RowPlan.layered(segments: segments, newSide: DiffRows.Side(work))
+    let inlineLayout = DiffStage.Layout(plan: plan, mode: mode, isSide: false)
+    let leftLayout = DiffStage.Layout(plan: plan, mode: mode, isSide: true, isLeft: true)
+    let rightLayout = DiffStage.Layout(plan: plan, mode: mode, isSide: true, isLeft: false)
+
+    // 3 層インライン: .staged は非重なり（H1/S1）＋重なり上段（H3/I3a/I3b）を順に含む
+    XCTAssertEqual(
+      DiffStage.selectableRows(for: .staged, in: inlineLayout),
+      [
+        .init(side: .old, line: 1), .init(side: .new, line: 1),
+        .init(side: .old, line: 3), .init(side: .new, line: 3), .init(side: .new, line: 4),
+      ])
+    // 3 層インライン: .unstaged は重なり下段（I3a/I3b/W3）＋非重なり（index 6/work 5）を順に含む
+    XCTAssertEqual(
+      DiffStage.selectableRows(for: .unstaged, in: inlineLayout),
+      [
+        .init(side: .old, line: 3), .init(side: .old, line: 4), .init(side: .new, line: 3),
+        .init(side: .old, line: 6), .init(side: .new, line: 5),
+      ])
+
+    // 3 層インラインの ⇧ 拡張（非重なり .staged の H1 → 重なり上段の index 行 4）
+    let firstStaged = DiffStage.applyEvent(
+      .toggle(.inserted(source: 0, line: 1), group: DiffStageBucket.staged.rawValue),
+      to: nil, key: key, in: inlineLayout)
+    let extendedStaged = DiffStage.applyEvent(
+      .extend(to: .inserted(source: 1, line: 4), group: DiffStageBucket.staged.rawValue),
+      to: firstStaged, key: key, in: inlineLayout)
+    XCTAssertEqual(extendedStaged?.bucket, .staged)
+    XCTAssertEqual(extendedStaged?.oldLines, [1, 3])
+    XCTAssertEqual(extendedStaged?.newLines, [1, 3, 4])
+
+    // 同一ファイル内で別区分（.unstaged）をクリックすると .staged 選択が破棄され排他切替される
+    let switchedToUnstaged = DiffStage.applyEvent(
+      .toggle(.document(5), group: DiffStageBucket.unstaged.rawValue),
+      to: extendedStaged, key: key, in: inlineLayout)
+    XCTAssertEqual(switchedToUnstaged?.bucket, .unstaged)
+    XCTAssertEqual(switchedToUnstaged?.oldLines, [])
+    XCTAssertEqual(switchedToUnstaged?.newLines, [5])
+
+    // 逆向き（.unstaged → .staged）も同様に排他切替される
+    let switchedBack = DiffStage.applyEvent(
+      .extend(to: .document(1), group: DiffStageBucket.staged.rawValue),
+      to: switchedToUnstaged, key: key, in: inlineLayout)
+    XCTAssertEqual(switchedBack?.bucket, .staged)
+    XCTAssertEqual(switchedBack?.oldLines, [])
+    XCTAssertEqual(switchedBack?.newLines, [1])
+
+    // 3 層並列のドラッグ（右面は .new のみ、左面は .old のみを連続選択）
+    let draggedRight = DiffStage.applyEvent(
+      .drag(
+        from: .document(1), to: .inserted(source: 0, line: 4),
+        group: DiffStageBucket.staged.rawValue, selecting: true),
+      to: nil, key: key, in: rightLayout)
+    XCTAssertEqual(draggedRight?.oldLines, [], "並列右ドラッグは左面を巻き込まない")
+    XCTAssertEqual(draggedRight?.newLines, [1, 3, 4])
+
+    let draggedLeft = DiffStage.applyEvent(
+      .drag(
+        from: .inserted(source: 0, line: 3), to: .document(5),
+        group: DiffStageBucket.unstaged.rawValue, selecting: true),
+      to: draggedRight, key: key, in: leftLayout)
+    XCTAssertEqual(draggedLeft?.bucket, .unstaged, "ドラッグ開始で .staged から .unstaged へ排他切替")
+    XCTAssertEqual(draggedLeft?.oldLines, [3, 4, 6])
+    XCTAssertEqual(draggedLeft?.newLines, [])
+  }
 }

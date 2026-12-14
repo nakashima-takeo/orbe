@@ -13,7 +13,6 @@ enum DiffActionGutter {
   nonisolated static let stage = 1
   nonisolated static let stageSelected = 2
   nonisolated static let unstage = 3
-  nonisolated static let unstageSelected = 4
 
   /// 操作ガター構成。アイコン参照を固定するため 1 度だけ生成する。
   static let gutter = ActionGutter(
@@ -51,12 +50,6 @@ enum DiffActionGutter {
         icon: plusOnAccent,
         hoverBackground: Theme.Color.accentBright,
         hoverIcon: plusOnAccent),
-      ActionGutter.ButtonStyle(
-        background: Theme.Color.accentPrimary,
-        icon: checkOnAccent,
-        hoverBackground: Theme.Color.editorDiffGutterUnstageHover,
-        hoverBorder: Theme.Color.editorDiffGutterUnstageHoverBorder,
-        hoverIcon: minusAccent),
       ActionGutter.ButtonStyle(
         background: Theme.Color.accentPrimary,
         icon: checkOnAccent,

@@ -29,6 +29,8 @@ final class EditorDiff {
   var oldSurface: (any TextSurface)?
   /// 解決済みの両側・3 層状態。2 層⇄3 層の遷移時に旧状態が残らないよう `setResolved` 1 箇所で排他管理する。
   private(set) var resolved: ResolvedState = .none
+  /// 3 層 `index` の在否・片側不在時有効行上限（解決時に 1 回だけ算出して保持し、`index.utf8` の反復走査を避ける）。
+  private(set) var layeredIndexSide: DiffStage.SideText = .absent
   /// 直近に `applyRows()` で面へ置いた並び計画（可視行・位置引き継ぎ・行の移動・追いつき判定が共有する）。
   var appliedPlan: RowPlan?
   var content: Content = .loading
@@ -168,12 +170,17 @@ final class EditorDiff {
     follow(document)
   }
 
-  /// 解決状態を切り替え、中間文書（`middle`）と 3 層ステージ済みハンクキャッシュの寿命を揃える。
-  func setResolved(_ next: ResolvedState) {
+  /// 解決状態を切り替え、中間文書（`middle`）・`index` 有効行上限・3 層ステージ済みハンクキャッシュの寿命を揃える。
+  func setResolved(_ next: ResolvedState, indexSide: DiffStage.SideText? = nil) {
+    let previousIndex = resolved.layeredIndex
     resolved = next
     if let index = next.layeredIndex {
+      if !utf8Equal(previousIndex, index) {
+        layeredIndexSide = indexSide ?? DiffStage.SideText(index)
+      }
       if !utf8Equal(middleSource, index) { dropMiddle() }
     } else {
+      layeredIndexSide = .absent
       dropMiddle()
       stagedHunksCache = nil
     }

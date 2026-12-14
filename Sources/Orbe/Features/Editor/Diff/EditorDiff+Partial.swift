@@ -82,14 +82,15 @@ extension EditorDiff {
     case .failed(let failure): return failure
     }
 
+    let selection = action.selection
     if isDiscard {
       let trashesFile = Self.discardMovesToTrash(
-        expectedIndex: expectedIndex, worktree: document?.text, selection: action.selection)
+        expectedIndex: expectedIndex, worktree: document?.text, selection: selection)
       return .ready(
         .discard(
           GitPartialDiscard(
             path: id.path, expectedIndex: expectedIndex, expectedWorktree: expectedWorktree,
-            selection: action.selection),
+            selection: selection),
           trashesFile: trashesFile))
     }
 
@@ -97,7 +98,7 @@ extension EditorDiff {
       .stage(
         GitPartialStage(
           path: id.path, expectedIndex: expectedIndex, expectedWorktree: expectedWorktree,
-          selection: action.selection)))
+          selection: selection)))
   }
 
   private func prepareStaged(

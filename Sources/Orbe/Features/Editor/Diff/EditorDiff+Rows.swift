@@ -197,7 +197,7 @@ extension EditorDiff {
       ).apply(to: left)
     }
     look(
-      usesStageGutter ? DiffStyle.changesLayeredSideRight : DiffStyle.layeredSideRight, rows.right,
+      usesStageGutter ? DiffStyle.changesSideRight : DiffStyle.layeredSideRight, rows.right,
       band: DiffFoldBand.plain, rowBands: DiffStepBand.plain, absent: newSide.isAbsent
     ).apply(to: c.surface)
     if let left, oldSurface == nil {
@@ -347,7 +347,10 @@ extension EditorDiff {
         unstagedHunks = side.isAbsent ? [] : [LineHunk(old: 0..<0, new: 0..<side.lines)]
       }
       return .layered(
-        segments: DiffLayers.merge(staged: stagedHunks, unstaged: unstagedHunks), newSide: side)
+        segments: DiffLayers.merge(
+          staged: stagedHunks, unstaged: unstagedHunks,
+          stagedIndexValidLimit: oldSide.isAbsent ? layeredIndexSide.oneSidedLimit : nil),
+        newSide: side)
     case .layeredRevisions(_, let segments):
       return .layered(segments: segments, newSide: newRevisionSide)
     }
