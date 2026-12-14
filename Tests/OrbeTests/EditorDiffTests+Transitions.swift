@@ -200,7 +200,7 @@ extension EditorDiffTests {
       let added = hunks.flatMap { Array($0.newLines) }
       let lines = DiffRows.Side(new.map(TextRope.init)).lines
       let expectedAddedStyle =
-        shown.id.kind == .staged && !shown.source.isSubmodule
+        shown.id.kind == .staged && !shown.isSubmodule
         ? DiffStyle.stagedAdded : DiffStyle.added
       let actualAdded = (0..<lines).filter { surface.rows.style(ofLine: $0) == expectedAddedStyle }
       guard removedLines(surface.rows) == removed, actualAdded == added else {

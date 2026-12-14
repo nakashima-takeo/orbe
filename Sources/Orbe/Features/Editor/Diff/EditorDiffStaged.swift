@@ -9,7 +9,6 @@ final class EditorDiffStaged: EditorDiffSource {
   let files: RootFiles
   var onChange: ((EditorDiff.SourceChange) -> Void)?
   private var catchUp: RootFilesCatchUp?
-  private(set) var isSubmodule = false
 
   init(id: EditorDiff.Key) {
     self.id = id
@@ -24,9 +23,9 @@ final class EditorDiffStaged: EditorDiffSource {
     MainActor.assumeIsolated { files.removeObserver(self) }
   }
 
-  /// HEAD の版を引くパス（rename なら元のパス。status から引く）。
+  /// HEAD の版を引くパス（ステージ済み側の rename・copy なら元のパス。status から引く）。
   private var headPath: String {
-    files.status?.entries[id.path]?.originalPath ?? id.path
+    files.status?.entries[id.path]?.stagedOriginalPath ?? id.path
   }
 
   /// 根のサービスに本文を追わせる版——HEAD（rename なら元のパス）と index。
@@ -52,10 +51,12 @@ final class EditorDiffStaged: EditorDiffSource {
     let headAbsent = head == .absent || head == .intentToAdd
     let indexAbsent = index == .absent || index == .intentToAdd
     if headAbsent, indexAbsent { return .unavailable(.nowhere) }
-    isSubmodule = Self.isSubmoduleState(head) || Self.isSubmoduleState(index)
+    let isSubmodule = Self.isSubmoduleState(head) || Self.isSubmoduleState(index)
     let texts = EditorDiff.SideTexts(
       old: EditorDiff.sideText(head), new: EditorDiff.sideText(index))
-    return Self.replaces(head, index) ? .revisionsReplacing(texts) : .revisions(texts)
+    return Self.replaces(head, index)
+      ? .revisionsReplacing(texts, isSubmodule: isSubmodule)
+      : .revisions(texts, isSubmodule: isSubmodule)
   }
 
   private static func isSubmoduleState(_ state: RootFiles.VersionState) -> Bool {

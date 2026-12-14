@@ -105,7 +105,7 @@ final class EditorDiffStageTests: OrbeTestCase {
 
     let diff = try tab.group.editor.openDiff(key("sub", .workingTree))
     pumpMain(until: { diff.content == .ready && diff.appliedPlan != nil }, "サブモジュール準備")
-    XCTAssertTrue(diff.source.isSubmodule, "一次事実でサブモジュール判定")
+    XCTAssertTrue(diff.isSubmodule, "一次事実でサブモジュール判定")
     XCTAssertTrue(diff.gutterActions.isEmpty, "サブモジュールにはガターボタンを出さない")
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
     XCTAssertFalse(surface.rows.hasNumberSelect, "サブモジュールには行番号選択を付けない")
@@ -119,7 +119,7 @@ final class EditorDiffStageTests: OrbeTestCase {
     let layeredSub = try tab.group.editor.openDiff(key("sub", .allChanges))
     pumpMain(
       until: { layeredSub.content == .ready && layeredSub.oldSurface != nil }, "3 層サブモジュール並列")
-    XCTAssertTrue(layeredSub.source.isSubmodule)
+    XCTAssertTrue(layeredSub.isSubmodule)
     XCTAssertTrue(layeredSub.gutterActions.isEmpty)
     XCTAssertNil(layeredSub.stageProgress)
   }

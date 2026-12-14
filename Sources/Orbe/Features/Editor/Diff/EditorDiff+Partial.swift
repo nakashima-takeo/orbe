@@ -21,7 +21,7 @@ extension EditorDiff {
 
   /// 操作 `action` に対する期待スナップショットを構築し、未保存・外部変更ガードとゴミ箱判定を行う。
   func preparePartial(_ action: DiffStageAction) -> PartialPreparation {
-    guard usesStageGutter, !source.isSubmodule else {
+    guard usesStageGutter, !isSubmodule else {
       return .rejected(.git(.unsupportedForPartial))
     }
     guard content == .ready, !pending, let appliedPlan, appliedPlan == buildRowPlan() else {
@@ -112,14 +112,7 @@ extension EditorDiff {
     }
 
     guard case .some(let shownHead) = oldSource else { return .notReady }
-    let originalPath: String? =
-      if let entry = files.status?.entries[id.path],
-        entry.staged == .renamed || entry.staged == .copied
-      {
-        entry.originalPath
-      } else {
-        nil
-      }
+    let originalPath = files.status?.entries[id.path]?.stagedOriginalPath
     let headPath = originalPath ?? id.path
 
     let expectedHead: GitPartialExpectedBlob
@@ -178,7 +171,7 @@ extension EditorDiff {
       return .matched(text)
     case (_, .allChanges):
       switch resolved {
-      case .layeredDocument(_, let index, _, _):
+      case .layeredDocument(_, let index, _, _, _):
         return .matched(index)
       case .layeredRevisions(let spec, _):
         return .matched(spec.index)

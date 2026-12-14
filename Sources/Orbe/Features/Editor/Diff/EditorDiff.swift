@@ -58,7 +58,7 @@ final class EditorDiff {
   private(set) var oldSide = DiffRows.Side(nil)
   private(set) var newRevisionSide = DiffRows.Side(nil)
   /// 裏で計算中の 2 層版・3 層ステージ済み・3 層版の行差分と、計算済みの 3 層ステージ済み行差分キャッシュ。
-  var revisionsComputing: SideTexts?
+  var revisionsComputing: RevisionSpec?
   var stagedComputing: SideTexts?
   var layeredRevisionsComputing: LayeredRevisions?
   var stagedHunksCache: (texts: SideTexts, hunks: [LineHunk])?
@@ -138,15 +138,18 @@ final class EditorDiff {
     return document?.surface ?? newRevisionSurface
   }
 
+  /// 適用済みの解決結果がサブモジュール由来（`Subproject commit` 仮想テキスト）か。
+  var isSubmodule: Bool { resolved.isSubmodule }
+
   /// 2 層版の行差分（2 層版でなければ空）。
   var revisionHunks: [LineHunk] {
-    if case .revisions(_, let hunks, _) = resolved { return hunks }
+    if case .revisions(_, let hunks, _, _) = resolved { return hunks }
     return []
   }
 
   /// 2 層版で見せている両側の本文（PR コメント層が対象の両端を照合するために使う）。
   var shownRevisionTexts: SideTexts? {
-    if case .revisions(let texts, _, _) = resolved { return texts }
+    if case .revisions(let texts, _, _, _) = resolved { return texts }
     return nil
   }
 
@@ -249,7 +252,7 @@ final class EditorDiff {
   private var needsTextEditRefresh: Bool {
     switch resolved {
     case .documentReplacing: true
-    case .layeredDocument(_, let index, _, let unstagedReplaces):
+    case .layeredDocument(_, let index, _, let unstagedReplaces, _):
       index == nil || unstagedReplaces
     default: false
     }

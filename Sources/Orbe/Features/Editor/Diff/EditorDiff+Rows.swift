@@ -330,9 +330,9 @@ extension EditorDiff {
       guard let document else { return nil }
       let side = DiffRows.Side(document.text)
       return .twoWay(hunks: [LineHunk(old: 0..<oldSide.lines, new: 0..<side.lines)], newSide: side)
-    case .revisions(_, let hunks, _):
+    case .revisions(_, let hunks, _, _):
       return .twoWay(hunks: hunks, newSide: newRevisionSide)
-    case .layeredDocument(_, let index, let stagedHunks, let unstagedReplaces):
+    case .layeredDocument(_, let index, let stagedHunks, let unstagedReplaces, _):
       guard let document else { return nil }
       let side = DiffRows.Side(document.text)
       let unstagedHunks: [LineHunk]

@@ -23,8 +23,7 @@ protocol EditorDiffSource: AnyObject {
   /// あり、出どころが待つと答えておらず、裏の行差分も待っていないことを確かめる。
   var isCaughtUp: Bool { get }
 
-  /// 今の解決結果がサブモジュール由来（`Subproject commit` 仮想テキスト）か。
-  var isSubmodule: Bool { get }
+  /// 今の解決結果がサブモジュール由来かどうかは `Resolution` に載せて返す（裏計算待ち中に旧表示とずれない）。
   /// 新しい側を、同じ実体の文書 `next` にした（替えたら true。前の文書は手放さない）。
   func replaceDocument(with next: EditorDocument) -> Bool
   /// 新しい側の文書の未保存が変わった。
@@ -37,7 +36,6 @@ protocol EditorDiffSource: AnyObject {
 /// 新しい側に文書を使わない出どころ——文書の知らせでは何もしない。
 extension EditorDiffSource {
   var document: EditorDocument? { nil }
-  var isSubmodule: Bool { false }
   func replaceDocument(with next: EditorDocument) -> Bool { false }
   func documentDirtyDidChange() {}
 }
@@ -59,14 +57,14 @@ extension EditorDiff {
     /// 両側とも版の本文で、並びは行差分。diff が行差分をその場で取るか裏で揃えるかを本文から決め（→
     /// `EditorDiff.diffsInPlace`）、両側と並びを一緒に入れ替える。同じ本文の行差分を裏で取っていれば、頼み直さずに
     /// その結果を待つ。
-    case revisions(SideTexts)
+    case revisions(SideTexts, isSubmodule: Bool = false)
     /// 両側とも版の本文で、ファイルとサブモジュールの置き換え（片側がファイルの本文、もう片側が「Subproject commit」の
     /// 行）。並びは丸ごとの置き換えで、diff は行差分を取らずにその場で入れ替える。
-    case revisionsReplacing(SideTexts)
+    case revisionsReplacing(SideTexts, isSubmodule: Bool = false)
     /// 新しい側は出どころの文書、古い側は文書の行差分が比べた底の本文 `base`。並びは文書の行差分。
     case document(base: String)
     /// 新しい側は出どころの文書、古い側は文書の底ではない本文 `old`（無ければ nil）。並びは丸ごとの置き換え。
-    case documentReplacing(old: String?)
+    case documentReplacing(old: String?, isSubmodule: Bool = false)
     /// 3 層文書——古い側は HEAD（無ければ nil）、中間は index（無ければ nil：`DU`）、新しい側は出どころの文書。
     case layeredDocument(LayeredDocument)
     /// 3 層版——古い側は HEAD、中間は index、新しい側は作業ツリーの版（無ければ nil：`AD`・`MD` 等）。
