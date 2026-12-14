@@ -193,10 +193,6 @@ final class EditorDiffAllChanges: EditorDiffSource {
     head: ResolvedVersion, index: ResolvedVersion
   ) -> EditorDiff.Resolution {
     if case (.absent, .absent) = (head, index) { return .unavailable(.nowhere) }
-    if case .absent = index {
-      // index と作業ツリーが共に不在（D.・.gitignore の git rm --cached 等）なら未ステージ変更は無く 2 層削除と同値。
-      return .revisions(EditorDiff.SideTexts(old: head.sideText, new: nil))
-    }
     if versionsEqual(head, index) {
       return .revisions(EditorDiff.SideTexts(old: head.sideText, new: nil))
     }
