@@ -113,7 +113,14 @@ extension EditorDiffListPullRequestTests {
     for key in [docs, emit, registry, hooks] { list.setCollapsed(false, of: key) }
     stack.scrollToDocumentEdge(end: false)
     stack.place.flush()
-    pumpMain(until: { self.list.diff(of: docs)?.content == .ready }, "前提: 先頭ファイルへ戻る")
+    pumpMain(
+      until: {
+        self.list.diff(of: docs)?.content == .ready
+          && self.list.diff(of: emit)?.content == .ready
+          && self.list.diff(of: registry)?.content == .ready
+          && self.list.diff(of: hooks)?.content == .ready
+          && self.list.diff(of: hooks)?.comments?.isSettled == true
+      }, "前提: 先頭側の全ファイルとコメント組版が揃う")
     let docsSurface = try XCTUnwrap(list.diff(of: docs)?.newSurface)
     stack.keySurface = docsSurface
     list.reveal(.thread("T_ren", comment: "C_21"), in: readme, motion: .instant)
