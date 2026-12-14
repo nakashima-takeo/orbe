@@ -18,7 +18,7 @@ extension MouseSelection {
     case .foldBand(let index):
       drag = .foldBand(index, surface.rows.fold(index))
     case .gutterButton(let id):
-      drag = .gutterButton(id)
+      drag = .gutterButton(id, rowsVersion: surface.rows.version)
     case .numberSelect(let spot):
       if surface.pressNumberSelect(spot, extending: event.modifierFlags.contains(.shift)) {
         drag = .numberSelect
@@ -93,8 +93,8 @@ extension MouseSelection {
       else { return true }
       surface.pressFoldBand(index)
       return true
-    case .gutterButton(let id):
-      if case .gutterButton(id) = surface.target(at: up) {
+    case .gutterButton(let id, let rowsVersion):
+      if case .gutterButton(id) = surface.target(at: up), surface.rows.version == rowsVersion {
         surface.pressGutterButton(id)
       }
       return true

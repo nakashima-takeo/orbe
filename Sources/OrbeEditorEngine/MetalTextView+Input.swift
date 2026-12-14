@@ -23,8 +23,7 @@ extension MetalTextView: @preconcurrency NSTextInputClient {
       string as? NSAttributedString ?? NSAttributedString(string: string as? String ?? "")
     let (marked, selected) = Self.normalize(
       attributed, selected: selectedRange, to: site.lineBreak)
-    surface.input {
-      if site.isBody { surface.transaction?.bodyInteracted = true }
+    surface.inputScope {
       site.editor.setMarkedText(
         marked.string, selected: selected, replacement: replacementRange,
         appearance: Self.appearance(

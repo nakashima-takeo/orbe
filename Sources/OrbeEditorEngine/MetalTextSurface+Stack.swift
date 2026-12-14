@@ -11,6 +11,13 @@ extension MetalTextSurface {
     guard next !== stack else { return }
     precondition(next == nil || stack == nil, "ほかの並びに載っている面は、外してから載せる")
     primarySite?.editor.finishComposition(.commit)
+    if next == nil {
+      if let pointer = place?.viewIfLoaded?.pointer, pointer.surface === self {
+        pointer.cancel()
+      }
+      releaseLeadingMark()
+      releaseNumberSelect()
+    }
     flush()
     stack = next
     stackedLimits = nil
@@ -79,6 +86,11 @@ extension MetalTextSurface {
     guard !isClosed else { return }
     isClosed = true
     SurfaceTransactions.forget(self)
+    if let pointer = place?.viewIfLoaded?.pointer, pointer.surface === self {
+      pointer.cancel()
+    }
+    releaseLeadingMark()
+    releaseNumberSelect()
     guard let other = partner else { return }
     other.transact {
       partner = nil

@@ -41,8 +41,8 @@ enum StackPress {
   case text
   /// 並列区画の境上の畳み帯を押している（左面・畳みの添字・押したときの行範囲）。
   case pairFold(MetalTextSurface, Int, Range<Int>)
-  /// 並列区画の中央操作ガターのボタンを押している（左面・ボタン id）。
-  case pairGutterButton(MetalTextSurface, Int)
+  /// 並列区画の中央操作ガターのボタンを押している（左面・ボタン id・押したときの並びの版）。
+  case pairGutterButton(MetalTextSurface, Int, rowsVersion: Int)
   case divider(grab: CGFloat)
   case thumb(StackThumb.Axis, ScrollbarGeometry, from: CGFloat)
   /// 何も受けない所（離すまで何もしない）。
@@ -194,7 +194,9 @@ extension MetalSurfaceStack {
         event.modifierFlags.contains(.control)
         ? .idle : .pairFold(left, index, left.rows.fold(index))
     case .pairGutterButton(let left, let id):
-      press = event.modifierFlags.contains(.control) ? .idle : .pairGutterButton(left, id)
+      press =
+        event.modifierFlags.contains(.control)
+        ? .idle : .pairGutterButton(left, id, rowsVersion: left.rows.version)
     case .pairRowBand:
       press = .idle
     case .divider:
@@ -284,9 +286,9 @@ extension MetalSurfaceStack {
         left.pressFoldBand(index)
       }
       place.viewIfLoaded?.refreshPointer()
-    case .pairGutterButton(let left, let id):
+    case .pairGutterButton(let left, let id, let rowsVersion):
       if case .pairGutterButton(let upLeft, let upID) = hit(at: point), upLeft === left,
-        upID == id
+        upID == id, left.rows.version == rowsVersion
       {
         left.pressGutterButton(id)
       }
@@ -332,22 +334,15 @@ extension MetalSurfaceStack {
       invalidate()
     }
     let currentHit = point.map(hit(at:))
-    let nextHighlight: Bool =
-      if press?.isDivider == true {
-        true
-      } else if case .divider = currentHit {
-        true
-      } else {
-        false
-      }
+    let dividing = press?.isDivider == true
+    let dividerHit = if case .divider = currentHit { true } else { false }
+    let nextHighlight = dividing || dividerHit
     if nextHighlight != dividerHighlighted {
       dividerHighlighted = nextHighlight
       invalidate()
     }
-    let stackHovered: MetalTextSurface?
-    if press?.isDivider == true {
-      stackHovered = nil
-    } else {
+    var stackHovered: MetalTextSurface?
+    if !dividing {
       switch currentHit {
       case .pairFold(let left, let index):
         left.hoverFromPairDivider(fold: index, gutterButton: nil)
@@ -356,12 +351,15 @@ extension MetalSurfaceStack {
         left.hoverFromPairDivider(fold: nil, gutterButton: id)
         stackHovered = left
       default:
-        stackHovered = nil
+        break
       }
     }
-    let next = point.flatMap(button(at:)).map {
-      StackButton(zone: ObjectIdentifier($0.0.zone), id: $0.1.id)
-    }
+    let next =
+      dividing
+      ? nil
+      : point.flatMap(button(at:)).map {
+        StackButton(zone: ObjectIdentifier($0.0.zone), id: $0.1.id)
+      }
     if next != hoveredButton {
       let previous = hoveredButton
       hoveredButton = next

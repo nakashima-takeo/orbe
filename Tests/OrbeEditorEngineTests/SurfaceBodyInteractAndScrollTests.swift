@@ -259,7 +259,7 @@ final class SurfaceBodyInteractAndScrollTests: EngineTestCase {
 }
 
 @MainActor
-private final class BodyInteractRecorder: SurfaceStackDelegate {
+final class BodyInteractRecorder: SurfaceStackDelegate {
   var count = 0
   var surfaces: [ObjectIdentifier] = []
 

@@ -49,6 +49,7 @@ final class SurfaceEditor {
     site.transact {
       finishComposition(.commit)
       guard let env = site.editingEnvironment() else { return }
+      site.markBodyInteracted()
       let before = state
       let result = EditCommands.run(command, before, env)
       site.transact(
@@ -136,8 +137,11 @@ final class SurfaceEditor {
   /// ⌘U——最後に積んだカーソルの列とスクロールの位置へ戻す。
   func undoCursors() {
     site.transact {
+      let wasComposing = isComposing
       finishComposition(.commit)
+      if wasComposing { site.markBodyInteracted() }
       guard let last = cursorHistory.popLast() else { return }
+      site.markBodyInteracted()
       site.transact(scrollTo: last.scroll) {
         close()
         state = EditState(cursors: last.cursors, mark: state.mark)
@@ -160,6 +164,7 @@ final class SurfaceEditor {
     let units = ContiguousArray(string.utf16)
     site.transact(reveal: .minimal) {
       guard let placed = compose(replacement, units, text) else { return }
+      site.markBodyInteracted()
       if units.isEmpty { return end(.commit) }
       guard var current = composition else { return }
       current.selection = CompositionRules.innerSelection(
@@ -185,6 +190,7 @@ final class SurfaceEditor {
     }
     guard let text = site.editingEnvironment()?.text else { return }
     site.transact(reveal: .minimal) {
+      site.markBodyInteracted()
       if let placed = compose(replacement, ContiguousArray(string.utf16), text),
         let marked = composition?.marked, let length = site.textLength
       {
@@ -204,8 +210,11 @@ final class SurfaceEditor {
 
   /// 未確定の文字を確定として残す。
   func unmarkText() {
-    guard !discarding else { return }
-    end(.commit)
+    guard !discarding, composition != nil else { return }
+    site.transact {
+      site.markBodyInteracted()
+      end(.commit)
+    }
   }
 
   /// IME 以外の入口が変換を終える。終えたら IME にも知らせる（IME の古い未確定の範囲を残さない）。
@@ -297,7 +306,9 @@ final class SurfaceEditor {
   }
 
   // MARK: - undo
+}
 
+extension SurfaceEditor {
   /// 束を文書へ渡し、undo に積む。中身を変えない編集（同じ字での上書き・大文字の語の大文字化・空のヤンク）は落とし、何も
   /// 残らなければ選択だけの変化にする——版も未保存の印も進めず、効き目の無い undo を積まない。
   private func record(
@@ -380,6 +391,7 @@ final class SurfaceEditor {
     }
     site.transact(reveal: .minimal) {
       guard site.deliver(batch) != nil else { return }
+      site.markBodyInteracted()
       state = EditState(cursors: cursors, mark: state.mark.map(batch.map))
     }
     return true

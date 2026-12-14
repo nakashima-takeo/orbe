@@ -45,8 +45,8 @@ final class MouseSelection: NSObject {
     case leadingMark
     /// 畳み（添字と、押したときの行の範囲）の帯を押している。
     case foldBand(Int, Range<Int>)
-    /// 単一面の操作ガターのボタンを押している。
-    case gutterButton(Int)
+    /// 単一面の操作ガターのボタンを押している（ボタン id と押したときの並びの版）。
+    case gutterButton(Int, rowsVersion: Int)
     /// 変更行の番号列を押して引いている（範囲は面が持つ）。
     case numberSelect
   }
@@ -128,7 +128,7 @@ final class MouseSelection: NSObject {
     guard let hit = site.hit(point), hit.area != .marks, hit.area != .overview,
       hit.area != .numbers || hit.onLine, let text = site.editingEnvironment()?.text
     else { return }
-    if site.isBody { surface.transaction?.bodyInteracted = true }
+    site.markBodyInteracted()
     self.site = site
     self.view = view
     view.window?.makeFirstResponder(view)

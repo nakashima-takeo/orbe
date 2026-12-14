@@ -45,7 +45,7 @@ struct Transaction {
   var leftPartner = false
   /// この取引で、キャレットか見せる区間が畳んだ行に在ることを畳みの知らせの受け手へ知らせるかを決めた（→ `settleFoldEntry`）。
   var foldsSettled = false
-  /// この取引で本文の場への有効な操作（押下着地・IME 変換）が起きた。
+  /// この取引で本文の場への利用者操作（押下・キーボード操作・IME 入力）が起きた。
   var bodyInteracted = false
   /// この取引で構成・並びの差し替え前にポインタ応答要素があった（除去後もカーソルとホバーを引き直す）。
   var refreshesPointer = false
@@ -164,14 +164,10 @@ extension MetalTextSurface {
     let selectionChanged =
       cursors.selections != change.cursors.selections
       || editor.state.continuation != change.continuation
-    let bodyInteracted =
-      finished.bodyInteracted
-      || ((place?.inputDepth ?? 0) > 0
-        && (change.edited || selectionChanged || editor.isComposing != change.composing))
     return Announcement(
       selectionChanged: selectionChanged,
       composing: composing || primarySite?.editor.isComposing == true,
-      bodyInteracted: bodyInteracted,
+      bodyInteracted: finished.bodyInteracted,
       refreshesPointer: finished.refreshesPointer)
   }
 

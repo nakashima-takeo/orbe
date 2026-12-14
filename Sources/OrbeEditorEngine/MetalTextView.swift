@@ -291,58 +291,6 @@ final class MetalTextView: TextSurfaceInputView {
     place?.scrollWheel(event)
   }
 
-  /// 変換中はまず IME へ渡す（IME が使わなければ、クリックの入口が変換を確定する）。面の並びの上の押下は、どこを押しても
-  /// 並びの受け手へ利用者の操作として知らせる。俯瞰の上の押下は俯瞰が受ける
-  /// （テキストの選択・ドラッグ＆ドロップは始まらない）。面の並びの見出し・絵だけの区画・境・つまみの上の押下は並びが受け、
-  /// 離すまでの出来事も並びが受ける。区画の中身の面へは、面の座標の点で渡す。焦点を取らない所（→ `takesNoFocus(at:)`）の
-  /// 押下は、窓からは焦点を取らない子 `FocuslessHitView` を経て届く。
-  override func mouseDown(with event: NSEvent) {
-    let point = convert(event.locationInWindow, from: nil)
-    if composing, inputContext?.handleEvent(event) == true { return }
-    if let place {
-      let stack = place.stack
-      stack.userDidInput()
-      var used = false
-      place.inputScope { used = stack.mouseDown(event, at: point) }
-      if used { return }
-    }
-    guard let surface = place?.surface(at: point) else { return }
-    surface.userDidInput()
-    pointer.surface = surface
-    surface.input {
-      if overview.mouseDown(at: point) { return }
-      let target = surface.target(at: surface.local(point))
-      place?.press(surface, target)
-      pointer.mouseDown(event, in: self, target: target)
-    }
-  }
-
-  override func mouseDragged(with event: NSEvent) {
-    if composing, inputContext?.handleEvent(event) == true { return }
-    let point = convert(event.locationInWindow, from: nil)
-    if let place, place.stack.press != nil {
-      place.inputScope { _ = place.stack.mouseDragged(to: point) }
-      return
-    }
-    pointer.surface?.input {
-      if overview.mouseDragged(to: point) { return }
-      pointer.mouseDragged(event, in: self)
-    }
-  }
-
-  override func mouseUp(with event: NSEvent) {
-    if composing, inputContext?.handleEvent(event) == true { return }
-    let point = convert(event.locationInWindow, from: nil)
-    if let place, place.stack.press != nil {
-      place.inputScope { _ = place.stack.mouseUp(at: point) }
-      return
-    }
-    pointer.surface?.input {
-      if overview.mouseUp(at: point) { return }
-      pointer.mouseUp(event, in: self)
-    }
-  }
-
   /// 動きを減らす設定を置き場へ写す。
   private func reduceMotionDidChange() {
     place?.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

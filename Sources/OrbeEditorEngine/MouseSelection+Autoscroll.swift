@@ -43,7 +43,9 @@ extension MouseSelection {
   /// 行のポインタの桁（最終行の最後の段が見えればその行末）、横ならポインタの行（左は行頭、右は行末）まで伸ばす。スクロールと
   /// 選択は 1 つの取引で置く。
   func frame(now: CFTimeInterval) {
-    guard let edge, let surface, let view else { return }
+    guard let edge, let surface, let view, surface.stack != nil, !surface.isClosed else {
+      return cancel()
+    }
     defer { lastFrame = now }
     guard let lastFrame else { return }
     let elapsed = CGFloat(now - lastFrame)
