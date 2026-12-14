@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -20,6 +21,7 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
   private let kBackspace: UInt16 = 51
   private let kEsc: UInt16 = 53
   private let kLeft: UInt16 = 123
+  private let kRight: UInt16 = 124
   private let kDown: UInt16 = 125
   private let kUp: UInt16 = 126
 
@@ -147,29 +149,113 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     let last = try XCTUnwrap(settings.render.lastEnabledRowIndex)
     XCTAssertNotNil(settings.render.customBody)
     XCTAssertFalse(settings.render.isCustomBodyOnly)
+    XCTAssertFalse(settings.render.customBodyFocusesCard, "併存面は手動 customBodyFocusesCard 不要")
     XCTAssertGreaterThan(last, first, "前提: 複数有効行がある")
     XCTAssertEqual(settings.render.selected, first)
+    XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .top, "詳細遷移直後は上端復帰要求")
 
-    // 先頭有効行から実 ↑ でラップせず上端到達スクロール要求が発火。
+    // 先頭有効行から実 ↑ でラップせず上端到達スクロール要求が更新される。
+    let initialTopToken = settings.render.scrollEdgeRequest?.token
     send(kUp, "\u{F700}", to: window)
     XCTAssertEqual(settings.render.selected, first)
     XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .top)
+    XCTAssertNotEqual(settings.render.scrollEdgeRequest?.token, initialTopToken)
 
-    // 実 ⌘↓ で末尾有効行へジャンプし下端到達スクロール要求が発火。
-    send(kDown, "\u{F701}", [.command], to: window)
+    // 末尾有効行へ移動後、実 ↓ で customBodyTop → bottom、実 ↑ で customBodyTop → クリアへ段階遷移する。
+    settings.render.selected = last
+    flush(window)
+    XCTAssertNil(settings.render.scrollEdgeRequest)
+    send(kDown, "\u{F701}", to: window)
     XCTAssertEqual(settings.render.selected, last)
-    XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .bottom)
-    let cmdBottomToken = settings.render.scrollEdgeRequest?.token
+    XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .customBodyTop)
 
-    // 末尾有効行から実 ↓ でラップせず再度下端到達スクロール要求が更新される。
     send(kDown, "\u{F701}", to: window)
     XCTAssertEqual(settings.render.selected, last)
     XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .bottom)
-    XCTAssertNotEqual(settings.render.scrollEdgeRequest?.token, cmdBottomToken)
+    let firstBottomToken = settings.render.scrollEdgeRequest?.token
 
-    // 実 ⌘↑ で先頭有効行へジャンプし上端到達スクロール要求が発火。
+    send(kDown, "\u{F701}", to: window)
+    XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .bottom)
+    XCTAssertNotEqual(settings.render.scrollEdgeRequest?.token, firstBottomToken)
+
+    send(kUp, "\u{F700}", to: window)
+    XCTAssertEqual(settings.render.selected, last)
+    XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .customBodyTop)
+
+    send(kUp, "\u{F700}", to: window)
+    XCTAssertEqual(settings.render.selected, last)
+    XCTAssertNil(settings.render.scrollEdgeRequest)
+
+    // 実 ⌘↓ / ⌘↑ で末尾・先頭有効行へジャンプし下端・上端到達スクロール要求が発火。
+    send(kDown, "\u{F701}", [.command], to: window)
+    XCTAssertEqual(settings.render.selected, last)
+    XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .bottom)
+
     send(kUp, "\u{F700}", [.command], to: window)
     XCTAssertEqual(settings.render.selected, first)
     XCTAssertEqual(settings.render.scrollEdgeRequest?.edge, .top)
+  }
+
+  /// `PaletteCard` 併存面（`rows` 非空＋`customBody` 非 nil）は手動 `customBodyFocusesCard = true` なしでも
+  /// カード器フォーカスと `↵`/`←`/`→`/`↑`/`↓` 捕捉が機能し、全行無効時も `↑`/`↓`/`⌘↑`/`⌘↓` で段階スクロールできる。
+  func testCombinedCardWithoutManualFocusFlagRoutesKeysAndAllDisabledScroll() throws {
+    let model = PaletteModel()
+    model.fieldVisible = false
+    model.breadcrumb = "‹ テスト併存面"
+    model.rows = [
+      .init(label: "row-1", enabled: true),
+      .init(label: "row-2", enabled: true),
+    ]
+    model.customBody = AnyView(Color.clear.frame(height: 240))
+    model.place(0)
+    var events: [String] = []
+    model.onUp = { model.move(-1) }
+    model.onDown = { model.move(1) }
+    model.onJumpTop = { model.jump(-1) }
+    model.onJumpBottom = { model.jump(1) }
+    model.onActivate = { events.append("activate") }
+    model.onLeft = { events.append("left") }
+    model.onRight = {
+      events.append("right")
+      return true
+    }
+
+    let window = mount(model)
+    model.focus()
+    flush(window)
+
+    XCTAssertFalse(model.isCustomBodyOnly)
+    XCTAssertFalse(model.customBodyFocusesCard)
+
+    send(kRight, "\u{F703}", to: window)
+    send(kReturn, "\r", to: window)
+    send(kLeft, "\u{F702}", to: window)
+    XCTAssertEqual(events, ["right", "activate", "left"], "手動 customBodyFocusesCard なしでキー捕捉する")
+
+    send(kDown, "\u{F701}", to: window)
+    XCTAssertEqual(model.selected, 1)
+    send(kUp, "\u{F700}", to: window)
+    XCTAssertEqual(model.selected, 0)
+
+    // 全行無効へ差し替えても ↑/↓/⌘↑/⌘↓ で段階スクロール要求が機能する。
+    model.rows = [
+      .init(label: "err-banner", enabled: false, failure: true),
+      .init(label: "info-only", enabled: false),
+    ]
+    model.clearScrollEdgeRequest()
+    flush(window)
+
+    send(kDown, "\u{F701}", to: window)
+    XCTAssertEqual(model.scrollEdgeRequest?.edge, .customBodyTop)
+    send(kDown, "\u{F701}", to: window)
+    XCTAssertEqual(model.scrollEdgeRequest?.edge, .bottom)
+    send(kUp, "\u{F700}", to: window)
+    XCTAssertEqual(model.scrollEdgeRequest?.edge, .customBodyTop)
+    send(kUp, "\u{F700}", to: window)
+    XCTAssertEqual(model.scrollEdgeRequest?.edge, .top)
+    send(kDown, "\u{F701}", [.command], to: window)
+    XCTAssertEqual(model.scrollEdgeRequest?.edge, .bottom)
+    send(kUp, "\u{F700}", [.command], to: window)
+    XCTAssertEqual(model.scrollEdgeRequest?.edge, .top)
   }
 }

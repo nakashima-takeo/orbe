@@ -288,3 +288,90 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
     XCTAssertEqual(fetchCount.get(), callsBefore)
   }
 }
+
+extension HarnessAdapterCoordinatorTests {
+  private func makeDualBinaryRegistryJSON(claudeSHA: String, codexSHA: String) -> Data {
+    let json = """
+      {
+        "version": "1",
+        "agents": [
+          {
+            "id": "claude-acp", "name": "Claude ACP", "version": "1.0.0",
+            "distribution": {
+              "binary": {
+                "darwin-aarch64": {
+                  "archive": "https://cdn.example.com/claude-1.0.0.tar.gz",
+                  "sha256": "\(claudeSHA)", "cmd": "bin/claude-acp"
+                }
+              }
+            }
+          },
+          {
+            "id": "codex-acp", "name": "Codex ACP", "version": "1.0.0",
+            "distribution": {
+              "binary": {
+                "darwin-aarch64": {
+                  "archive": "https://cdn.example.com/codex-1.0.0.tar.gz",
+                  "sha256": "\(codexSHA)", "cmd": "bin/codex-acp"
+                }
+              }
+            }
+          }
+        ]
+      }
+      """
+    return Data(json.utf8)
+  }
+
+  /// 異種別 2 操作が並行進行中は 1 本目終了時に `onOperationsBecameIdle` を発火せず、
+  /// 全操作が完了して 0 件になった時点でちょうど 1 回発火することを守る。
+  func testOnOperationsBecameIdleFiresOnceWhenAllConcurrentOperationsFinish() throws {
+    let adaptersDir = try harnessAdaptersFolder()
+    let (claudeTar, claudeSHA) = makeBinaryTarGz("#!/bin/sh\necho claude\n")
+    let codexTar = TarGz.buildTarGz([
+      TarGz.file("bin/codex-acp", content: Data("#!/bin/sh\necho codex\n".utf8), mode: 0o755)
+    ])
+    let regData = makeDualBinaryRegistryJSON(
+      claudeSHA: claudeSHA, codexSHA: Support.sha256Hex(codexTar))
+    let claudeGate = AsyncGate()
+    let codexGate = AsyncGate()
+    let transport = StubHarnessAdapterHTTPTransport(
+      fetch: { _, _ in regData },
+      download: { url, dest, _, _ in
+        if url.absoluteString.contains("claude") {
+          _ = await claudeGate.wait(resumeOnCancel: false)
+          try claudeTar.write(to: dest)
+          return Int64(claudeTar.count)
+        }
+        _ = await codexGate.wait(resumeOnCancel: false)
+        try codexTar.write(to: dest)
+        return Int64(codexTar.count)
+      })
+    let manager = Support.makeTestAdapterManager(
+      adaptersFolder: { adaptersDir }, transport: transport, pathProvider: { "/usr/bin:/bin" })
+    let coord = HarnessAdapterCoordinator(manager: manager)
+    defer {
+      claudeGate.release()
+      codexGate.release()
+    }
+
+    var idleFires = 0
+    coord.onOperationsBecameIdle = { idleFires += 1 }
+    coord.fetchRegistry()
+    pumpMain(until: { coord.registrySnapshot != nil }, "2 種別 registry 取得")
+
+    coord.install(kind: .claude)
+    coord.install(kind: .codex)
+    pumpMain(until: { claudeGate.hasEntered && codexGate.hasEntered }, "両種別が並行ダウンロード中")
+    XCTAssertEqual(idleFires, 0)
+
+    claudeGate.release()
+    pumpMain(until: { !coord.isOperationActive(for: .claude) }, "claude のみ先に完了")
+    XCTAssertTrue(coord.hasActiveOperations, "codex が残存しているため稼働中")
+    XCTAssertEqual(idleFires, 0, "並行操作が残存している間は onOperationsBecameIdle を発火しない")
+
+    codexGate.release()
+    pumpMain(until: { !coord.hasActiveOperations }, "全操作完了")
+    XCTAssertEqual(idleFires, 1, "全操作が 0 件になった時点でちょうど 1 回発火する")
+  }
+}

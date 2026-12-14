@@ -205,6 +205,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       scope: .global)
     nextTurn()
     XCTAssertEqual(fgBody.connectFailure, .adapterNotInstalled(.claude))
+    XCTAssertTrue(wc.pendingAdapterRetryTab === fgTab, "自動再接続の発火前は遷移元タブを保持")
 
     // 3. 実 coordinator 経由で codex を導入完了 → 前面タブのみ自動再接続・firstInput 送信・パレット維持。
     wc.harnessAdapterCoordinator.fetchRegistry()
@@ -220,6 +221,9 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("auto-reconnected"))
     XCTAssertNil(fgBody.pendingFirstInput)
     XCTAssertEqual(wc.presentedOverlay, .settingsPalette, "自動再接続で設定パレットを閉じない")
+    XCTAssertNil(
+      wc.pendingAdapterRetryTab,
+      "パレット開中の自動再接続発火でも onOperationsBecameIdle に依らず pendingAdapterRetryTab を消費クリア")
     XCTAssertEqual(
       wc.harnessAdapterCoordinator.noticeByKind[.codex],
       .installed(HarnessSemVer(major: 0, minor: 10, patch: 0), autoRetried: true))
@@ -279,7 +283,8 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       savedBody.connectFailure, .adapterNotInstalled(.claude),
       "他 workspace スコープの設定変更は WS0 のタブへ波及しない")
 
-    // 3. 対象 WS（WS0）スコープの claude コマンド設定で .live へ自動再接続（パレットは維持）。
+    // 3. 対象 WS（WS0）スコープの claude コマンド設定で .live へ自動再接続（パレットは維持・遷移元は消費クリア）。
+    XCTAssertTrue(wc.pendingAdapterRetryTab === savedTab, "自動再接続の発火前は遷移元タブを保持")
     wc.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
       scope: .workspace, target: wc.workspaces[0])
@@ -289,6 +294,9 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
         return false
       }, "一致種別＋対象 WS 設定で .saved が自動再接続")
     XCTAssertEqual(wc.presentedOverlay, .settingsPalette)
+    XCTAssertNil(
+      wc.pendingAdapterRetryTab,
+      "パレット開中の設定変更自動再接続でも pendingAdapterRetryTab を消費クリア")
   }
 }
 

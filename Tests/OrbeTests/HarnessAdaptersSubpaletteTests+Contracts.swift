@@ -95,29 +95,31 @@ extension HarnessAdaptersSubpaletteTests {
       (.notInstalled, .missingNodeRuntime(.claude)),
       (.notInstalled, .invalidCustomCommand(.claude, "unclosed")),
     ]
+    let opFormatted = HarnessAdapterPresentation.formattedError(
+      .httpError(statusCode: 503), l10n: l10n)
     for (managed, err) in realErrors {
       let built = buildClaudeDetail(
         managed: managed, error: err, coordinator: env.coordinator, l10n: l10n)
-      let bannerLabels = zip(built.kinds, built.items).compactMap { kind, item in
-        kind == .errorBanner ? item.label : nil
-      }
       XCTAssertEqual(
-        bannerLabels,
-        [
-          HarnessAdapterPresentation.formattedError(err, l10n: l10n),
-          HarnessAdapterPresentation.formattedError(.httpError(statusCode: 503), l10n: l10n),
-        ],
+        errorBannerLabels(in: built),
+        [HarnessAdapterPresentation.formattedError(err, l10n: l10n), opFormatted],
         "実解決エラー \(err) と操作エラーを 2 軸併記する")
       XCTAssertFalse(built.kinds.contains(.noticeBanner), "実解決エラー顕在時は完了通知を抑止: \(err)")
     }
 
+    // 1b. 実解決エラー＋registryError（操作エラー不在時）は 2 行併記、同一値重複時は 1 行へ重複排除。
+    verifyDualAxisRegistryAndDeduplication(
+      failedEntrySnap: failedEntrySnap, coordinator: env.coordinator, l10n: l10n)
+
     // 2. 未導入 (.adapterNotInstalled) 時は操作エラー → Registry 全体エラー → 個別失敗の順で表示し、通知も残る。
+    env.coordinator.applyPreviewState(
+      registrySnapshot: failedEntrySnap, registryError: .networkError("offline"),
+      errorByKind: [.claude: .httpError(statusCode: 503)],
+      noticeByKind: [.claude: .installed(installedV1, autoRetried: false)])
     let opBuilt = buildClaudeDetail(
       managed: .notInstalled, error: .adapterNotInstalled(.claude),
       coordinator: env.coordinator, l10n: l10n)
-    XCTAssertEqual(
-      opBuilt.items[try XCTUnwrap(opBuilt.kinds.firstIndex(of: .errorBanner))].label,
-      HarnessAdapterPresentation.formattedError(.httpError(statusCode: 503), l10n: l10n))
+    XCTAssertEqual(errorBannerLabels(in: opBuilt), [opFormatted])
     XCTAssertTrue(opBuilt.kinds.contains(.noticeBanner), "未導入のみでは完了通知を抑止しない")
 
     env.coordinator.applyPreviewState(
@@ -126,16 +128,50 @@ extension HarnessAdaptersSubpaletteTests {
       managed: .notInstalled, error: .adapterNotInstalled(.claude),
       coordinator: env.coordinator, l10n: l10n)
     XCTAssertEqual(
-      regBuilt.items[try XCTUnwrap(regBuilt.kinds.firstIndex(of: .errorBanner))].label,
-      HarnessAdapterPresentation.formattedError(.networkError("offline"), l10n: l10n))
+      errorBannerLabels(in: regBuilt),
+      [HarnessAdapterPresentation.formattedError(.networkError("offline"), l10n: l10n)])
 
     env.coordinator.applyPreviewState(registrySnapshot: failedEntrySnap)
     let entryBuilt = buildClaudeDetail(
       managed: .notInstalled, error: .adapterNotInstalled(.claude),
       coordinator: env.coordinator, l10n: l10n)
     XCTAssertEqual(
-      entryBuilt.items[try XCTUnwrap(entryBuilt.kinds.firstIndex(of: .errorBanner))].label,
-      HarnessAdapterPresentation.formattedError(.missingRegistryEntry("claude-acp"), l10n: l10n))
+      errorBannerLabels(in: entryBuilt),
+      [HarnessAdapterPresentation.formattedError(.missingRegistryEntry("claude-acp"), l10n: l10n)])
+  }
+
+  private func verifyDualAxisRegistryAndDeduplication(
+    failedEntrySnap: HarnessRegistrySnapshot,
+    coordinator: HarnessAdapterCoordinator,
+    l10n: LocalizationStore
+  ) {
+    let corruptErr = HarnessAdapterError.corruptManagedAdapter(.claude, "broken")
+    coordinator.applyPreviewState(
+      registrySnapshot: failedEntrySnap, registryError: .networkError("offline"))
+    let corruptWithReg = buildClaudeDetail(
+      managed: .corrupt(corruptErr), error: corruptErr, coordinator: coordinator, l10n: l10n)
+    XCTAssertEqual(
+      errorBannerLabels(in: corruptWithReg),
+      [
+        HarnessAdapterPresentation.formattedError(corruptErr, l10n: l10n),
+        HarnessAdapterPresentation.formattedError(.networkError("offline"), l10n: l10n),
+      ],
+      "破損エラーと Registry 全体エラーを 2 行併記する")
+
+    let symlinkErr = HarnessAdapterError.unsafeManagedPath("symlink")
+    coordinator.applyPreviewState(errorByKind: [.claude: symlinkErr])
+    let sameAxisBuilt = buildClaudeDetail(
+      managed: .corrupt(symlinkErr), error: symlinkErr, coordinator: coordinator, l10n: l10n)
+    XCTAssertEqual(
+      errorBannerLabels(in: sameAxisBuilt),
+      [HarnessAdapterPresentation.formattedError(symlinkErr, l10n: l10n)],
+      "2 軸が同一エラー値のときは 1 行へ重複排除する")
+  }
+
+  private func errorBannerLabels(in built: HarnessAdapterRows.DetailBuildResult) -> [String] {
+    zip(built.kinds, built.items).compactMap { kind, item in
+      kind == .errorBanner ? item.label : nil
+    }
   }
 
   private func buildClaudeDetail(
@@ -212,7 +248,7 @@ extension HarnessAdaptersSubpaletteTests {
     try verifyInstallErrorAutoExpiryVsAvailableFailure(env: env, gateBox: gateBox)
   }
 
-  private func makeReopenedPalette(env: Env) -> SettingsPaletteModel {
+  func makeReopenedPalette(env: Env) -> SettingsPaletteModel {
     let ctx = HarnessSettingsContext(
       configStore: env.configStore, workspaceId: UUID(), workspaceName: "main",
       workspaceRootPath: env.rootDir.path, tabCwd: env.rootDir.path, repositoryTarget: nil,

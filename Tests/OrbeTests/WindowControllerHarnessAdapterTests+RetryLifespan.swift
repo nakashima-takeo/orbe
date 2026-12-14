@@ -252,10 +252,87 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertNotNil(sourceBody.pendingFirstInput, "背景タブの初回入力が誤送信されない")
   }
 
-  /// `applySetting` でカスタムコマンドを保存・解除すると対象 CLI のみ `errorByKind` がクリアされる。
+  /// パレット開中（`model.overlay == .settingsPalette`）に操作が失敗で 0 件になっても、
+  /// `onOperationsBecameIdle` ガードが `pendingAdapterRetryTab === sourceTab` を保持する対の検証。
+  func testOpenPaletteOperationFailurePreservesPendingRetry() throws {
+    try verifyOpenPaletteOperationIdlePreservesPendingRetry(cancelInsteadOfFail: false)
+  }
+
+  /// パレット開中（`model.overlay == .settingsPalette`）に操作がキャンセルで 0 件になっても、
+  /// `onOperationsBecameIdle` ガードが `pendingAdapterRetryTab === sourceTab` を保持する対の検証。
+  func testOpenPaletteOperationCancelPreservesPendingRetry() throws {
+    try verifyOpenPaletteOperationIdlePreservesPendingRetry(cancelInsteadOfFail: true)
+  }
+
+  private func verifyOpenPaletteOperationIdlePreservesPendingRetry(
+    cancelInsteadOfFail: Bool
+  ) throws {
+    let dlGate = AsyncGate()
+    let shouldFail = LockedBox(!cancelInsteadOfFail)
+    let transport = makeCodexFakeACPTransport(
+      downloadGate: dlGate, shouldFailDownload: shouldFail)
+    let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
+    HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
+    defer {
+      dlGate.release()
+      HarnessAdapterHTTPTransportFactory.makeOverride = prevFactory
+    }
+
+    var global = SettingsLayer()
+    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
+    let wc = try restoreWorkspaces(
+      [
+        WorkspaceState(
+          name: "main", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: repo.root)])
+      ],
+      global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    let opened = try XCTUnwrap(
+      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: true))
+    let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
+    pumpMain(
+      until: {
+        !sourceBody.isConnecting && sourceBody.connectFailure == .adapterNotInstalled(.codex)
+      }, "codex 未導入停止")
+
+    wc.harnessAdapterCoordinator.fetchRegistry()
+    pumpMain(until: { wc.harnessAdapterCoordinator.registrySnapshot != nil }, "registry 取得")
+    wc.openHarnessAdapterSettings(focusing: .codex, sourceTab: sourceTab)
+    wc.harnessAdapterCoordinator.install(kind: .codex)
+    pumpMain(
+      until: { dlGate.hasEntered && wc.harnessAdapterCoordinator.hasActiveOperations }, "導入進行中")
+
+    if cancelInsteadOfFail {
+      wc.harnessAdapterCoordinator.cancel(kind: .codex)
+    }
+    dlGate.release()
+    pumpMain(until: { !wc.harnessAdapterCoordinator.hasActiveOperations }, "開中操作が 0 件へ戻る")
+    XCTAssertEqual(wc.presentedOverlay, .settingsPalette)
+    XCTAssertTrue(
+      wc.pendingAdapterRetryTab === sourceTab,
+      "パレット開中は失敗／キャンセルで操作 0 件になっても pendingAdapterRetryTab を保持")
+    if cancelInsteadOfFail {
+      XCTAssertEqual(wc.harnessAdapterCoordinator.noticeByKind[.codex], .cancelled)
+    } else {
+      XCTAssertEqual(
+        wc.harnessAdapterCoordinator.errorByKind[.codex], .httpError(statusCode: 500))
+    }
+  }
+
+  /// `applySetting` でアクティブ workspace に効くカスタムコマンドを保存・解除すると対象 CLI のみ
+  /// `errorByKind` がクリアされ `onMilestoneChange` が存在時のみ 1 回発火し、`harnessDefaultAgent` 変更や
+  /// 非アクティブ workspace 対象変更ではアクティブ面の `errorByKind` を消さないことを守る。
   func testApplySettingCustomCommandClearsCoordinatorErrorForTargetKindOnly() throws {
+    let otherDir = TestScratch.caseDir.appendingPathComponent("ws-err-other", isDirectory: true)
+    try FileManager.default.createDirectory(at: otherDir, withIntermediateDirectories: true)
     let wc = try restoreWorkspaces([
-      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: []),
+      WorkspaceState(name: "other", rootPath: otherDir.path, activeTab: 0, tabs: []),
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -263,23 +340,49 @@ extension WindowControllerHarnessAdapterTests {
     }
 
     let coord = wc.harnessAdapterCoordinator
-    coord.applyPreviewState(
-      errorByKind: [.claude: .httpError(statusCode: 500), .codex: .httpError(statusCode: 502)])
+    var milestones = 0
+    coord.onMilestoneChange = { milestones += 1 }
+    let seedErrors: ([HarnessAgentKind: HarnessAdapterError]) -> Void = { errors in
+      coord.applyPreviewState(errorByKind: errors)
+      milestones = 0
+    }
+
+    // 1. 対象 CLI エラー存在時の保存で 1 回発火、不在時と harnessDefaultAgent 変更時は非発火・非クリア。
+    seedErrors([.claude: .httpError(statusCode: 500), .codex: .httpError(statusCode: 502)])
     wc.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
       scope: .global)
     XCTAssertNil(coord.errorByKind[.claude], "カスタムコマンド保存で対象 CLI の操作エラーをクリア")
-    XCTAssertEqual(
-      coord.errorByKind[.codex], .httpError(statusCode: 502), "他 CLI の操作エラーには干渉しない")
+    XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 502), "他 CLI に干渉しない")
+    XCTAssertEqual(milestones, 1, "clearError はエラー存在時に 1 回だけ onMilestoneChange を発火")
 
-    coord.applyPreviewState(errorByKind: [.claude: .httpError(statusCode: 500)])
+    coord.clearError(for: .claude)
+    XCTAssertEqual(milestones, 1, "clearError はエラー不在時に onMilestoneChange を発火しない")
+
+    wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "codex"), scope: .global)
+    XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 502), "既定 CLI 変更では非クリア")
+    XCTAssertEqual(milestones, 1, "既定 CLI 変更では onMilestoneChange 非発火")
+
+    // 2. グローバル解除でもクリア＋1 回発火。
+    seedErrors([.claude: .httpError(statusCode: 500)])
     wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandClaude, nil), scope: .global)
     XCTAssertNil(coord.errorByKind[.claude], "カスタムコマンド解除でも操作エラーをクリア")
+    XCTAssertEqual(milestones, 1)
 
-    coord.applyPreviewState(errorByKind: [.claude: .httpError(statusCode: 503)])
+    // 3. 非アクティブ workspace 対象はアクティブ面の errorByKind を消さず、アクティブ WS 対象のみ消す。
+    seedErrors([.claude: .httpError(statusCode: 503)])
     wc.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
-      scope: .workspace)
-    XCTAssertNil(coord.errorByKind[.claude], "workspace スコープのカスタムコマンド保存でも操作エラーをクリア")
+      scope: .workspace, target: wc.workspaces[1])
+    XCTAssertEqual(
+      coord.errorByKind[.claude], .httpError(statusCode: 503),
+      "非アクティブ workspace 対象の変更ではアクティブ面の操作エラーを消さない")
+    XCTAssertEqual(milestones, 0)
+
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
+      scope: .workspace, target: wc.workspaces[0])
+    XCTAssertNil(coord.errorByKind[.claude], "アクティブ workspace 対象の保存で操作エラーをクリア")
+    XCTAssertEqual(milestones, 1)
   }
 }

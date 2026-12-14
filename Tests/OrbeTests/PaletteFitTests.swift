@@ -176,12 +176,14 @@ final class PaletteFitTests: OrbeTestCase {
   }
 
   /// 面の chrome 高の実測。行やカスタム本文の高さを 0 に落とせばカードは chrome そのものになる。
-  /// customBody 面では `model.customBody != nil` を保ったまま高さを 0 にし、セグメント余白の切替を維持する。
+  /// `isCustomOnly`（`customBody != nil && rows.isEmpty`）の面だけ `customBody` を残して高さを 0 にし、
+  /// `rows`＋`customBody` 併存面では `customBody = nil` にしてセグメント余白条件を本番と一致させる。
   private func measuredChromeHeight(_ model: PaletteModel) -> CGFloat {
     let rows = model.rows
     let customBody = model.customBody
+    let isCustomOnly = customBody != nil && rows.isEmpty
     model.rows = []
-    if customBody != nil { model.customBody = AnyView(Color.clear.frame(height: 0)) }
+    model.customBody = isCustomOnly ? AnyView(Color.clear.frame(height: 0)) : nil
     defer {
       model.rows = rows
       model.customBody = customBody
@@ -210,12 +212,35 @@ final class PaletteFitTests: OrbeTestCase {
   /// 背の高い順に代表を並べる。
   private func fitCases() -> [(String, PaletteModel)] {
     [
+      ("combined_detail", combinedDetailModel()),
       ("agent_launch_commands", settingsModel { drill($0, into: "エージェントの起動コマンド") }),
       ("sound", settingsModel { drill($0, into: "通知音") }),
       ("font", settingsModel { drill($0, into: "フォント ") }),
       ("settings_root", settingsModel { _ in }),
       ("rename", renameModel()),
     ]
+  }
+
+  /// セグメント・キャプション・行リスト・`customBody` をすべて備えた併存面（ACP アダプタ詳細と同型）。
+  private func combinedDetailModel() -> PaletteModel {
+    let model = PaletteModel()
+    model.fieldVisible = false
+    model.breadcrumb = "‹ ACP アダプタ › claude"
+    model.segments = [
+      .init(label: "claude", indicator: .saved, active: true),
+      .init(label: "codex", indicator: .none, active: false),
+      .init(label: "agy", indicator: .none, active: false),
+    ]
+    model.caption = "管理導入 v1.0.0 · Registry v1.0.0（最新）"
+    model.rows = [
+      .init(label: "操作", chevron: false, enabled: false, sectionHeader: true),
+      .init(label: "公式 Registry を再確認"),
+      .init(label: "カスタムコマンドを編集", chevron: true),
+      .init(label: "管理導入を削除"),
+    ]
+    model.customBody = AnyView(Color.clear.frame(height: 360))
+    model.hint = "↑↓ 選択   ↵ 実行   tab 切替   esc 戻る"
+    return model
   }
 
   /// 面へは行ラベルで潜る（添字だと設定行が 1 本増えただけで別の面を測り始め、テストが黙って嘘をつく）。

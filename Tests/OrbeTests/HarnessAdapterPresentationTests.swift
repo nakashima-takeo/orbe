@@ -317,7 +317,7 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     XCTAssertEqual(HarnessAdapterPresentation.shortCommand(exact64), exact64)
     let over64 = exact64 + "Z"
     XCTAssertEqual(HarnessAdapterPresentation.shortCommand(over64), exact64 + "…")
-    let hiddenOnly = String(repeating: "\u{202E}", count: 80)
+    let hiddenOnly = String(repeating: "\u{202E}", count: 600)
     XCTAssertEqual(HarnessAdapterPresentation.shortCommand(hiddenOnly), "", "空落ち時は単独 … を付けない")
 
     let longClean = String(repeating: "x", count: 120)

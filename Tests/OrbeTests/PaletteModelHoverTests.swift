@@ -90,12 +90,22 @@ final class PaletteModelHoverTests: OrbeTestCase {
     XCTAssertEqual(m.selected, 2, "customBodyTop からの ↑ は端要求をクリアして末尾有効行へ戻す")
     XCTAssertNil(m.scrollEdgeRequest)
 
+    m.move(-1)
+    XCTAssertEqual(m.selected, 1, "端要求クリア後の ↑ で 1 つ上の有効行へ戻る")
+    XCTAssertNil(m.scrollEdgeRequest)
+
     m.jump(-1)
     XCTAssertEqual(m.selected, 1)
     XCTAssertEqual(m.scrollEdgeRequest?.edge, .top)
     m.jump(1)
     XCTAssertEqual(m.selected, 2)
     XCTAssertEqual(m.scrollEdgeRequest?.edge, .bottom)
+
+    // hoverSelect による選択変更でも scrollEdgeRequest をクリアする。
+    m.inputModality = .pointer
+    m.hoverSelect(1)
+    XCTAssertEqual(m.selected, 1)
+    XCTAssertNil(m.scrollEdgeRequest, "hoverSelect で選択が動いたら端スクロール要求をクリア")
 
     // 対の検証: customBody == nil では端でラップし scrollEdgeRequest を発火しない。
     let plain = PaletteModel()
@@ -104,5 +114,54 @@ final class PaletteModelHoverTests: OrbeTestCase {
     plain.move(-1)
     XCTAssertEqual(plain.selected, 2, "通常リストは先頭から ↑ で末尾へラップする")
     XCTAssertNil(plain.scrollEdgeRequest)
+  }
+
+  /// `isCustomBodyOnly` の 4 組合せ契約と、全行無効＋`customBody` 併存時の `move` / `jump` 段階スクロール要求を守る。
+  func testIsCustomBodyOnlyAndAllDisabledCombinedScrollRequests() {
+    let m = PaletteModel()
+    XCTAssertFalse(m.isCustomBodyOnly, "rows 空・customBody nil は false")
+
+    m.customBody = AnyView(EmptyView())
+    XCTAssertTrue(m.isCustomBodyOnly, "rows 空・customBody 非 nil のみ true")
+
+    m.rows = [
+      .init(label: "error-banner", enabled: false, failure: true),
+      .init(label: "info-row", enabled: false),
+    ]
+    XCTAssertFalse(m.isCustomBodyOnly, "rows 非空の併存面は false")
+
+    // 全行無効の併存面: move(1) で customBodyTop → bottom → bottom(トークン更新)。
+    m.move(1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .customBodyTop)
+    m.move(1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .bottom)
+    let bottomToken = m.scrollEdgeRequest?.token
+    m.move(1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .bottom)
+    XCTAssertNotEqual(m.scrollEdgeRequest?.token, bottomToken)
+
+    // move(-1) で bottom → customBodyTop → top → top(トークン更新)。
+    m.move(-1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .customBodyTop)
+    m.move(-1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .top)
+    let topToken = m.scrollEdgeRequest?.token
+    m.move(-1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .top)
+    XCTAssertNotEqual(m.scrollEdgeRequest?.token, topToken)
+
+    // jump は全行無効でも両端スクロールを要求する。
+    m.jump(1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .bottom)
+    m.jump(-1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .top)
+
+    // 対の検証: customBody == nil の全行無効リストでは move / jump とも no-op。
+    m.customBody = nil
+    m.clearScrollEdgeRequest()
+    XCTAssertFalse(m.isCustomBodyOnly)
+    m.move(1)
+    m.jump(1)
+    XCTAssertNil(m.scrollEdgeRequest)
   }
 }
