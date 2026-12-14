@@ -102,12 +102,14 @@ extension WindowControllerHarnessAdapterTests {
     let savedBody = try XCTUnwrap(wc.current.tabs[1].harnessBody)
     waitForAdapterSetupRequired(body: savedBody, kind: .codex, ".saved タブが管理導入破損停止")
 
-    // .saved の failedKind == nil（例: missingNodeToolchain）でも s1.kind == .codex へフォールバックする。
+    // .saved の failedKind == nil（.unsafeManagedPath 経由）でも s1.kind == .codex へフォールバックする。
     guard case .saved(let savedConv, _) = savedBody.binding else {
       return XCTFail(".saved 状態を期待: \(savedBody.binding)")
     }
     savedBody.applySavedConversation(
-      savedConv, failure: .adapterSetupRequired(kind: nil, message: "missing node toolchain"))
+      savedConv,
+      failure: HarnessConnectFailure.from(
+        HarnessAdapterError.unsafeManagedPath("payload のディレクトリ名表記不一致")))
 
     wc.openHarnessAdapterSettings(focusing: .codex, sourceTab: freshTab)
     wc.harnessAdapterCoordinator.fetchRegistry()

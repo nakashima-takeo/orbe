@@ -283,7 +283,7 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     palette.render.selected = corruptDelIdx
     palette.render.onActivate()
     pumpMain(until: { !env.coordinator.isOperationActive(for: .claude) }, "破損削除完了")
-    XCTAssertEqual(env.coordinator.noticeByKind[.claude], .uninstalled)
+    XCTAssertEqual(env.coordinator.noticeByKind[.claude], .uninstalled(autoRetried: false))
     XCTAssertEqual(
       env.resolver.inspect(for: .claude, settings: EffectiveSettings(.init())).managedState,
       .notInstalled)

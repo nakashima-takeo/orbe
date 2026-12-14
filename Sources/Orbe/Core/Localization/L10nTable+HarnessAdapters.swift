@@ -104,6 +104,10 @@ extension L10n {
       "管理導入を削除しました（稼働中セッションがある場合は終了後に旧世代を回収します）",
       "Removed managed adapter (running sessions keep the old generation until exit)"
     ),
+    .harnessAdapterNoticeUninstalledRetry: (
+      "管理導入を削除しました・待機中タブへ再接続を開始しました（稼働中セッションがある場合は終了後に旧世代を回収します）",
+      "Removed managed adapter · Retrying waiting tab (running sessions keep the old generation until exit)"
+    ),
     .harnessAdapterNoticeCancelled: ("操作をキャンセルしました", "Operation cancelled"),
 
     // MARK: 進捗フェーズ

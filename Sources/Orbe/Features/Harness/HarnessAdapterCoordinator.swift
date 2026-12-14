@@ -10,7 +10,7 @@ final class HarnessAdapterCoordinator {
   enum Notice: Equatable {
     case installed(HarnessSemVer, autoRetried: Bool)
     case updated(HarnessSemVer, autoRetried: Bool)
-    case uninstalled
+    case uninstalled(autoRetried: Bool)
     case cancelled
   }
 
@@ -154,9 +154,9 @@ final class HarnessAdapterCoordinator {
       kind: kind,
       work: { try await manager.uninstall(kind) },
       onSuccess: { [weak self] removed in
-        if removed {
-          self?.noticeByKind[kind] = .uninstalled
-        }
+        guard let self, removed else { return }
+        let retried = self.onAdapterAvailable?(kind) ?? false
+        self.noticeByKind[kind] = .uninstalled(autoRetried: retried)
       })
   }
 

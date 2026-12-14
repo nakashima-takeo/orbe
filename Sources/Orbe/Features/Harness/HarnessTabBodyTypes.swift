@@ -37,7 +37,7 @@ enum HarnessConnectFailure: Equatable, Sendable {
       case .invalidCustomCommand(let kind, _), .corruptManagedAdapter(let kind, _),
         .missingNodeRuntime(let kind):
         return .adapterSetupRequired(kind: kind, message: sanitized)
-      case .missingNodeToolchain:
+      case .unsafeManagedPath:
         return .adapterSetupRequired(kind: nil, message: sanitized)
       default:
         break

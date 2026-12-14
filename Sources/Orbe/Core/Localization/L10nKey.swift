@@ -964,6 +964,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessAdapterNoticeUpdated
   case harnessAdapterNoticeUpdatedRetry
   case harnessAdapterNoticeUninstalled
+  case harnessAdapterNoticeUninstalledRetry
   case harnessAdapterNoticeCancelled
   case harnessAdapterProgPreparing
   case harnessAdapterProgDlDet

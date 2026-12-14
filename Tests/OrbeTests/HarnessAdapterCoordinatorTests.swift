@@ -215,18 +215,18 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
       .updated(HarnessSemVer(major: 2, minor: 0, patch: 0), autoRetried: false))
   }
 
-  /// `uninstall` は対象なし（`false`）で完了通知を抑止し、削除成功（`true`）では
-  /// `.uninstalled` のみ立てて `onAdapterAvailable` を発火しない。
-  func testUninstallNoticeContractAndNoHook() throws {
+  /// `uninstall` は対象なし（`false`）で完了通知・自動再接続評価を抑止し、削除成功（`true`）では
+  /// `onAdapterAvailable` を評価して `.uninstalled(autoRetried:)` を立てる。
+  func testUninstallNoticeContractAndAutoRetryHook() throws {
     let adaptersDir = try harnessAdaptersFolder()
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
     let manager = Support.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, pathProvider: { "/usr/bin:/bin" })
     let coord = HarnessAdapterCoordinator(manager: manager)
 
-    var hookCount = 0
-    coord.onAdapterAvailable = { _ in
-      hookCount += 1
+    var hookedKinds: [HarnessAgentKind] = []
+    coord.onAdapterAvailable = { kind in
+      hookedKinds.append(kind)
       return true
     }
 
@@ -234,12 +234,12 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
     pumpMain(until: { !coord.isOperationActive(for: .agy) }, "未導入 uninstall 完了")
     XCTAssertNil(coord.noticeByKind[.agy], "戻り値 false では完了通知を出さない")
     XCTAssertNil(coord.errorByKind[.agy])
-    XCTAssertEqual(hookCount, 0)
+    XCTAssertTrue(hookedKinds.isEmpty, "未導入 uninstall では onAdapterAvailable 非発火")
 
     coord.uninstall(kind: .claude)
     pumpMain(until: { !coord.isOperationActive(for: .claude) }, "導入済み uninstall 完了")
-    XCTAssertEqual(coord.noticeByKind[.claude], .uninstalled)
-    XCTAssertEqual(hookCount, 0, "uninstall では onAdapterAvailable 非発火")
+    XCTAssertEqual(coord.noticeByKind[.claude], .uninstalled(autoRetried: true))
+    XCTAssertEqual(hookedKinds, [.claude], "削除成功時は onAdapterAvailable を評価する")
   }
 
   /// `markTerminating()` 後の新規操作・`onAdapterAvailable` 遮断を守る。

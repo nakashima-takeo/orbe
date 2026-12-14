@@ -123,7 +123,8 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     send(kReturn, "\r", to: window)
     pumpMain(
       until: {
-        !coord.isOperationActive(for: .codex) && coord.noticeByKind[.codex] == .uninstalled
+        !coord.isOperationActive(for: .codex)
+          && coord.noticeByKind[.codex] == .uninstalled(autoRetried: false)
       },
       "削除行 Enter で管理導入が削除される")
     XCTAssertEqual(

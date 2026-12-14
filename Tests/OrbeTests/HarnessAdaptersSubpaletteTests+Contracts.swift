@@ -215,7 +215,7 @@ extension HarnessAdaptersSubpaletteTests {
       errorByKind: [.claude: .httpError(statusCode: 502), .codex: .httpError(statusCode: 503)],
       noticeByKind: [
         .claude: .installed(v1, autoRetried: false),
-        .codex: .uninstalled,
+        .codex: .uninstalled(autoRetried: false),
         .agy: .cancelled,
       ])
     palette.openHarnessAdapters(focusing: .claude)

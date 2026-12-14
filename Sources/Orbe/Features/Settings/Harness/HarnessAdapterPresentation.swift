@@ -156,8 +156,9 @@ enum HarnessAdapterPresentation {
       return l10n.format(
         autoRetried ? .harnessAdapterNoticeUpdatedRetry : .harnessAdapterNoticeUpdated,
         version.description)
-    case .uninstalled:
-      return l10n.string(.harnessAdapterNoticeUninstalled)
+    case .uninstalled(let autoRetried):
+      return l10n.string(
+        autoRetried ? .harnessAdapterNoticeUninstalledRetry : .harnessAdapterNoticeUninstalled)
     case .cancelled:
       return l10n.string(.harnessAdapterNoticeCancelled)
     }

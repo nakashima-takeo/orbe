@@ -96,7 +96,7 @@ extension HarnessAdaptersSubpaletteTests {
     // 2. 3 段目からの focus(kind:) 別 CLI 直接遷移でも閲覧済み (notice, error) を消費する。
     env.coordinator.applyPreviewState(
       errorByKind: [.claude: .httpError(statusCode: 502)],
-      noticeByKind: [.claude: .uninstalled])
+      noticeByKind: [.claude: .uninstalled(autoRetried: false)])
     let p2 = makeReopenedPalette(env: env)
     try enterCustomCommand(kind: .claude, in: p2)
     p2.openHarnessAdapters(focusing: .codex)
@@ -119,12 +119,12 @@ extension HarnessAdaptersSubpaletteTests {
     // 4. 片方だけ新規結果へ差し替わった場合: 一致する閲覧済み notice のみ消費し、新規 error は保護する。
     env.coordinator.applyPreviewState(
       errorByKind: [.claude: .httpError(statusCode: 500)],
-      noticeByKind: [.claude: .uninstalled])
+      noticeByKind: [.claude: .uninstalled(autoRetried: false)])
     let p4 = makeReopenedPalette(env: env)
     try enterCustomCommand(kind: .claude, in: p4)
     env.coordinator.applyPreviewState(
       errorByKind: [.claude: .httpError(statusCode: 504)],
-      noticeByKind: [.claude: .uninstalled])
+      noticeByKind: [.claude: .uninstalled(autoRetried: false)])
     p4.openHarnessAdapters(focusing: .codex)
     XCTAssertNil(env.coordinator.noticeByKind[.claude], "閲覧済みと一致する通知は消費する")
     XCTAssertEqual(

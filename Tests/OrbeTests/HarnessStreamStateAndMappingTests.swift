@@ -276,18 +276,18 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     let nodeFailure = HarnessConnectFailure.from(HarnessAdapterError.missingNodeRuntime(.claude))
     let cmdFailure = HarnessConnectFailure.from(
       HarnessAdapterError.invalidCustomCommand(.codex, "syntax"))
-    let toolchainFailure = HarnessConnectFailure.from(
-      HarnessAdapterError.missingNodeToolchain(missing: ["node", "npm"]))
+    let unsafePathFailure = HarnessConnectFailure.from(
+      HarnessAdapterError.unsafeManagedPath("/bad/link"))
     guard
       case .adapterSetupRequired(let nodeKind, let nodeMsg) = nodeFailure,
       case .adapterSetupRequired(let cmdKind, _) = cmdFailure,
-      case .adapterSetupRequired(let toolKind, _) = toolchainFailure
+      case .adapterSetupRequired(let unsafeKind, _) = unsafePathFailure
     else {
       return XCTFail("非未導入アダプタ解決エラーは .adapterSetupRequired へ写像される")
     }
     XCTAssertEqual(nodeKind, .claude)
     XCTAssertEqual(cmdKind, .codex)
-    XCTAssertNil(toolKind)
+    XCTAssertNil(unsafeKind)
     body.applySavedConversation(saved, failure: nodeFailure)
     XCTAssertEqual(
       model.screenMode,
@@ -296,14 +296,14 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
           tone: .warning, isConnecting: false, message: .raw(nodeMsg),
           primaryAction: .configureAdapter(.claude), secondaryAction: .retryConnect)))
 
-    // 回復不能な I/O・安全境界エラーは .adapterSetupRequired ではなく .other に留める。
+    // 解決経路で発生しない導入専用エラーや I/O 失敗は .adapterSetupRequired ではなく .other に留める。
     for nonSetup in [
       HarnessAdapterError.ioFailure("disk full"),
-      HarnessAdapterError.unsafeManagedPath("/bad/link"),
+      HarnessAdapterError.missingNodeToolchain(missing: ["node", "npm"]),
     ] {
       if case .other = HarnessConnectFailure.from(nonSetup) {
       } else {
-        XCTFail("回復不能エラーは .other に留める: \(nonSetup)")
+        XCTFail("非解決・回復不能エラーは .other に留める: \(nonSetup)")
       }
     }
   }

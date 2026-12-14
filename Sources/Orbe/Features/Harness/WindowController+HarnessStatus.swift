@@ -183,7 +183,7 @@ extension WindowController {
     refreshChrome()
   }
 
-  /// アダプタ導入・更新・カスタムコマンド変更・既定 CLI 変更後に、待機中の対象ハーネスタブへ自動再接続する。
+  /// アダプタ導入・更新・削除・カスタムコマンド変更・既定 CLI 変更後に、待機中の対象ハーネスタブへ自動再接続する。
   @MainActor
   @discardableResult
   func retryEligibleHarnessTabsAfterAdapterChange(
