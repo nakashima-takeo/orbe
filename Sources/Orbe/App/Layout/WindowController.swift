@@ -166,6 +166,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     wireOptionHold()
     wireBrowser()
     wireHarnessWindowEvents()
+    wireHarnessAdapterCoordinator()
 
     // タイトルバーは表示しない。chrome（StatusRow）がその領域を占め、
     // 信号機ボタンだけがコンテンツ上に残る。

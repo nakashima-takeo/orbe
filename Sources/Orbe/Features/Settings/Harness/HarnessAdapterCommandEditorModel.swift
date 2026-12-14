@@ -256,12 +256,9 @@ extension HarnessAdapterCommandEditorModel {
       }
     }
     if let error = fallbackStatus.resolutionError {
-      switch error {
-      case .adapterNotInstalled, .noAdapterInstalled:
-        return l10n.string(.harnessAdapterSourceMissing)
-      default:
-        return HarnessAdapterPresentation.errorMessage(error, l10n: l10n)
-      }
+      return error.isMissingAdapter
+        ? l10n.string(.harnessAdapterSourceMissing)
+        : HarnessAdapterPresentation.errorMessage(error, l10n: l10n)
     }
     return l10n.string(.harnessAdapterSourceMissing)
   }

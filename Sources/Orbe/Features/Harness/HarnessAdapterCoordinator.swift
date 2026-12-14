@@ -7,12 +7,6 @@ import Observation
 @MainActor
 @Observable
 final class HarnessAdapterCoordinator {
-  enum OperationKind: Equatable {
-    case install
-    case update
-    case uninstall
-  }
-
   enum Notice: Equatable {
     case installed(HarnessSemVer, autoRetried: Bool)
     case updated(HarnessSemVer, autoRetried: Bool)
@@ -21,13 +15,12 @@ final class HarnessAdapterCoordinator {
   }
 
   let manager: HarnessAdapterManager
-  @ObservationIgnored private let isKindInUseProvider: @MainActor (HarnessAgentKind) -> Bool
 
   private(set) var registrySnapshot: HarnessRegistrySnapshot?
   private(set) var isFetchingRegistry = false
   private(set) var isCancellingRegistryFetch = false
   private(set) var registryError: HarnessAdapterError?
-  private(set) var operationByKind: [HarnessAgentKind: OperationKind] = [:]
+  private(set) var activeOperationKinds: Set<HarnessAgentKind> = []
   private(set) var cancellingKinds: Set<HarnessAgentKind> = []
   private(set) var progressByKind: [HarnessAgentKind: HarnessAdapterProgress] = [:]
   private(set) var errorByKind: [HarnessAgentKind: HarnessAdapterError] = [:]
@@ -35,19 +28,21 @@ final class HarnessAdapterCoordinator {
   private(set) var isTerminating = false
 
   @ObservationIgnored var onAdapterAvailable: (@MainActor (HarnessAgentKind) -> Bool)?
+  @ObservationIgnored var onOperationsBecameIdle: (@MainActor () -> Void)?
   @ObservationIgnored var onMilestoneChange: (@MainActor () -> Void)?
   @ObservationIgnored private var fetchTask: Task<Void, Never>?
   @ObservationIgnored private var operationTasks: [HarnessAgentKind: Task<Void, Never>] = [:]
+  @ObservationIgnored private var autoExpiringErrorKinds: Set<HarnessAgentKind> = []
 
-  init(
-    manager: HarnessAdapterManager,
-    isKindInUse: @escaping @MainActor (HarnessAgentKind) -> Bool
-  ) {
+  init(manager: HarnessAdapterManager) {
     self.manager = manager
-    self.isKindInUseProvider = isKindInUse
     manager.onStateChange = { [weak self] kind in
       self?.syncProgress(for: kind)
     }
+  }
+
+  var hasActiveOperations: Bool {
+    !activeOperationKinds.isEmpty
   }
 
   var hasPendingWork: Bool {
@@ -55,12 +50,28 @@ final class HarnessAdapterCoordinator {
   }
 
   func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
-    isKindInUseProvider(kind)
+    manager.isKindInUse(kind)
   }
 
   func isOperationActive(for kind: HarnessAgentKind) -> Bool {
-    operationByKind[kind] != nil || operationTasks[kind] != nil
-      || manager.isOperationInProgress(for: kind)
+    activeOperationKinds.contains(kind)
+  }
+
+  func consumeResult(for kind: HarnessAgentKind) {
+    noticeByKind[kind] = nil
+    errorByKind[kind] = nil
+    autoExpiringErrorKinds.remove(kind)
+  }
+
+  func clearError(for kind: HarnessAgentKind) {
+    autoExpiringErrorKinds.remove(kind)
+    guard errorByKind.removeValue(forKey: kind) != nil else { return }
+    onMilestoneChange?()
+  }
+
+  func expireResolvedErrorIfNeeded(for kind: HarnessAgentKind, isAvailable: Bool) {
+    guard isAvailable, autoExpiringErrorKinds.remove(kind) != nil else { return }
+    errorByKind[kind] = nil
   }
 
   func fetchRegistry() {
@@ -97,39 +108,25 @@ final class HarnessAdapterCoordinator {
     onMilestoneChange?()
   }
 
-  func install(kind: HarnessAgentKind) {
-    startInstallOrUpdate(kind: kind, isUpdate: false)
+  func install(kind: HarnessAgentKind, wasUnavailable: Bool = true) {
+    startInstallOrUpdate(kind: kind, isUpdate: false, autoExpireErrorOnAvailability: wasUnavailable)
   }
 
   func update(kind: HarnessAgentKind) {
-    startInstallOrUpdate(kind: kind, isUpdate: true)
+    startInstallOrUpdate(kind: kind, isUpdate: true, autoExpireErrorOnAvailability: false)
   }
 
   func uninstall(kind: HarnessAgentKind) {
     guard !isTerminating, !isOperationActive(for: kind) else { return }
-    prepareOperationSlot(for: kind, operation: .uninstall)
-    operationTasks[kind] = Task { @MainActor [weak self] in
-      guard let self else { return }
-      do {
-        let removed = try await self.manager.uninstall(kind)
-        self.clearOperationSlot(for: kind)
+    let manager = self.manager
+    runOperation(
+      kind: kind,
+      work: { try await manager.uninstall(kind) },
+      onSuccess: { [weak self] removed in
         if removed {
-          self.noticeByKind[kind] = .uninstalled
+          self?.noticeByKind[kind] = .uninstalled
         }
-      } catch {
-        let normalized = Self.normalizeError(error)
-        let cancelled =
-          normalized == .cancelled || Task.isCancelled || self.cancellingKinds.contains(kind)
-        self.clearOperationSlot(for: kind)
-        if cancelled {
-          self.noticeByKind[kind] = .cancelled
-        } else {
-          self.errorByKind[kind] = normalized
-        }
-      }
-      self.onMilestoneChange?()
-    }
-    onMilestoneChange?()
+      })
   }
 
   func cancel(kind: HarnessAgentKind) {
@@ -164,52 +161,83 @@ final class HarnessAdapterCoordinator {
     await manager.cancelAllAndWait()
   }
 
-  private func startInstallOrUpdate(kind: HarnessAgentKind, isUpdate: Bool) {
+  private func startInstallOrUpdate(
+    kind: HarnessAgentKind,
+    isUpdate: Bool,
+    autoExpireErrorOnAvailability: Bool
+  ) {
     guard !isTerminating, !isOperationActive(for: kind),
       let entry = registrySnapshot?.entry(for: kind)
     else { return }
-    prepareOperationSlot(for: kind, operation: isUpdate ? .update : .install)
+    let manager = self.manager
+    runOperation(
+      kind: kind,
+      autoExpireErrorOnAvailability: autoExpireErrorOnAvailability,
+      work: {
+        isUpdate
+          ? try await manager.update(using: entry)
+          : try await manager.install(entry)
+      },
+      onSuccess: { [weak self] manifest in
+        guard let self else { return }
+        let retried = self.onAdapterAvailable?(kind) ?? false
+        self.noticeByKind[kind] =
+          isUpdate
+          ? .updated(manifest.version, autoRetried: retried)
+          : .installed(manifest.version, autoRetried: retried)
+      })
+  }
+
+  private func runOperation<T: Sendable>(
+    kind: HarnessAgentKind,
+    autoExpireErrorOnAvailability: Bool = false,
+    work: @escaping @MainActor () async throws -> T,
+    onSuccess: @escaping @MainActor (T) -> Void
+  ) {
+    prepareOperationSlot(for: kind)
     operationTasks[kind] = Task { @MainActor [weak self] in
       guard let self else { return }
       do {
-        let manifest =
-          isUpdate
-          ? try await self.manager.update(using: entry)
-          : try await self.manager.install(entry)
+        let result = try await work()
         self.clearOperationSlot(for: kind)
         if !self.isTerminating {
-          let retried = self.onAdapterAvailable?(kind) ?? false
-          self.noticeByKind[kind] =
-            isUpdate
-            ? .updated(manifest.version, autoRetried: retried)
-            : .installed(manifest.version, autoRetried: retried)
+          onSuccess(result)
         }
       } catch {
         let normalized = Self.normalizeError(error)
         let cancelled =
           normalized == .cancelled || Task.isCancelled || self.cancellingKinds.contains(kind)
         self.clearOperationSlot(for: kind)
-        if cancelled {
-          self.noticeByKind[kind] = .cancelled
-        } else {
-          self.errorByKind[kind] = normalized
+        if !self.isTerminating {
+          if cancelled {
+            self.noticeByKind[kind] = .cancelled
+          } else {
+            self.errorByKind[kind] = normalized
+            if autoExpireErrorOnAvailability {
+              self.autoExpiringErrorKinds.insert(kind)
+            }
+          }
         }
+      }
+      if !self.hasActiveOperations {
+        self.onOperationsBecameIdle?()
       }
       self.onMilestoneChange?()
     }
     onMilestoneChange?()
   }
 
-  private func prepareOperationSlot(for kind: HarnessAgentKind, operation: OperationKind) {
-    operationByKind[kind] = operation
+  private func prepareOperationSlot(for kind: HarnessAgentKind) {
+    activeOperationKinds.insert(kind)
     cancellingKinds.remove(kind)
     errorByKind[kind] = nil
+    autoExpiringErrorKinds.remove(kind)
     noticeByKind[kind] = nil
     progressByKind[kind] = nil
   }
 
   private func clearOperationSlot(for kind: HarnessAgentKind) {
-    operationByKind[kind] = nil
+    activeOperationKinds.remove(kind)
     cancellingKinds.remove(kind)
     progressByKind[kind] = nil
     operationTasks[kind] = nil
@@ -217,11 +245,6 @@ final class HarnessAdapterCoordinator {
 
   private func syncProgress(for kind: HarnessAgentKind) {
     progressByKind[kind] = manager.latestProgress(for: kind)
-    if operationTasks[kind] == nil, !manager.isOperationInProgress(for: kind),
-      cancellingKinds.remove(kind) != nil
-    {
-      onMilestoneChange?()
-    }
   }
 
   private static func normalizeError(_ error: Error) -> HarnessAdapterError {
@@ -235,7 +258,7 @@ final class HarnessAdapterCoordinator {
       registrySnapshot: HarnessRegistrySnapshot? = nil,
       isFetchingRegistry: Bool = false,
       registryError: HarnessAdapterError? = nil,
-      operationByKind: [HarnessAgentKind: OperationKind] = [:],
+      activeOperationKinds: Set<HarnessAgentKind> = [],
       progressByKind: [HarnessAgentKind: HarnessAdapterProgress] = [:],
       errorByKind: [HarnessAgentKind: HarnessAdapterError] = [:],
       noticeByKind: [HarnessAgentKind: Notice] = [:]
@@ -243,9 +266,10 @@ final class HarnessAdapterCoordinator {
       self.registrySnapshot = registrySnapshot
       self.isFetchingRegistry = isFetchingRegistry
       self.registryError = registryError
-      self.operationByKind = operationByKind
+      self.activeOperationKinds = activeOperationKinds
       self.progressByKind = progressByKind
       self.errorByKind = errorByKind
+      self.autoExpiringErrorKinds.removeAll()
       self.noticeByKind = noticeByKind
       onMilestoneChange?()
     }

@@ -74,7 +74,7 @@ extension HarnessPromptPreviewSettingsTests {
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: wsId, workspaceName: "main",
       workspaceRootPath: repo.path, tabCwd: repo.path, repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot,
+      userRoot: userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     return CorruptiblePreviewFixture(
       store: store, raw: raw, dbFile: dbFile, context: ctx, repoRoleId: repoRoleId)

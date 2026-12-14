@@ -82,7 +82,7 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
     })
     let manager = Support.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, transport: transport, pathProvider: { "/usr/bin:/bin" })
-    let coord = HarnessAdapterCoordinator(manager: manager, isKindInUse: { _ in false })
+    let coord = HarnessAdapterCoordinator(manager: manager)
     defer { gate.release() }
 
     XCTAssertEqual(fetchCalls.get(), 0, "init で外部通信しない")
@@ -142,7 +142,7 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
       })
     let manager = Support.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, transport: transport, pathProvider: { "/usr/bin:/bin" })
-    let coord = HarnessAdapterCoordinator(manager: manager, isKindInUse: { _ in false })
+    let coord = HarnessAdapterCoordinator(manager: manager)
     defer { dlGate.release() }
 
     coord.fetchRegistry()
@@ -222,7 +222,7 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
     try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
     let manager = Support.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, pathProvider: { "/usr/bin:/bin" })
-    let coord = HarnessAdapterCoordinator(manager: manager, isKindInUse: { _ in false })
+    let coord = HarnessAdapterCoordinator(manager: manager)
 
     var hookCount = 0
     coord.onAdapterAvailable = { _ in
@@ -261,7 +261,7 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
       })
     let manager = Support.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, transport: transport, pathProvider: { "/usr/bin:/bin" })
-    let coord = HarnessAdapterCoordinator(manager: manager, isKindInUse: { _ in false })
+    let coord = HarnessAdapterCoordinator(manager: manager)
     defer { dlGate.release() }
 
     var availableFired = 0

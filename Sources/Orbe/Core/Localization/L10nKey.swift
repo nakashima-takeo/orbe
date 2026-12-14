@@ -791,7 +791,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessAdapterRegistrySection
   case harnessAdapterListHint
   case harnessAdapterDetailHint
-  case harnessAdapterDetailHintDel
   case harnessAdapterCmdHint
   case harnessAdapterBadgeUpdate
   case harnessAdapterBadgeUpToDate
@@ -864,7 +863,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessAdapterBreakdownNodeWarn
   case harnessAdapterBreakdownInUse
   case harnessAdapterBreakdownAheadNote
-  case harnessAdapterScopeGlobalTag
   case harnessAdapterScopeWsOverrideTag
   case harnessAdapterRegDetail
   case harnessAdapterRegStateUpdate
@@ -878,16 +876,17 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessAdapterManualURLNote
   case harnessAdapterCmdHeading
   case harnessAdapterCmdResetGlobal
-  case harnessAdapterCmdResetWs
   case harnessAdapterCmdBadgeCleared
   case harnessAdapterCmdPlaceholderGl
-  case harnessAdapterCmdPlaceholderWs
   case harnessAdapterCmdPreviewTitle
   case harnessAdapterCmdPreviewExec
   case harnessAdapterCmdPreviewFallback
   case harnessAdapterCmdPreviewFooter
   case harnessAdapterCmdPreviewCodexEnv
+  case harnessAdapterCmdPreviewHiddenWarn
   case harnessAdapterCmdWarnCompound
+
+  // MARK: - ACP アダプタエラー・回復案内（L10nTable+HarnessAdapterErrors）
   case harnessAdapterErrStateDir
   case harnessAdapterErrTestBlocked
   case harnessAdapterErrCancelled

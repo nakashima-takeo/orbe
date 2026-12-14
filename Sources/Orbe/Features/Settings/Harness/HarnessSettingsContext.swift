@@ -18,8 +18,6 @@ struct HarnessSettingsContext {
   let workspaceRootPath: String
   let tabCwd: String?
   let repositoryTarget: HarnessRepositoryTarget?
-  /// アクティブ workspace の実効 `harness-default-agent`（ルートスコープ非依存）。
-  let effectiveHarnessDefaultAgent: HarnessAgentKind?
   let adapterResolver: HarnessAdapterResolver
   let adapterCoordinator: HarnessAdapterCoordinator
   let userRoot: URL
@@ -35,7 +33,6 @@ struct HarnessSettingsContext {
     workspaceRootPath: String,
     tabCwd: String?,
     repositoryTarget: HarnessRepositoryTarget?,
-    effectiveHarnessDefaultAgent: HarnessAgentKind? = nil,
     adapterResolver: HarnessAdapterResolver = HarnessAdapterResolver(),
     adapterCoordinator: HarnessAdapterCoordinator? = nil,
     userRoot: URL = HomeFolder.url,
@@ -49,13 +46,11 @@ struct HarnessSettingsContext {
     self.workspaceRootPath = workspaceRootPath
     self.tabCwd = tabCwd
     self.repositoryTarget = repositoryTarget
-    self.effectiveHarnessDefaultAgent = effectiveHarnessDefaultAgent
     self.adapterResolver = adapterResolver
     self.adapterCoordinator =
       adapterCoordinator
       ?? HarnessAdapterCoordinator(
-        manager: HarnessAdapterManager(isKindInUse: { _ in false }),
-        isKindInUse: { _ in false }
+        manager: HarnessAdapterManager(isKindInUse: { _ in false })
       )
     self.userRoot = userRoot
     self.scheduleDebounce = scheduleDebounce

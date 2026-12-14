@@ -57,7 +57,7 @@ extension DesignFlowSnapshotTests {
     let env = try makeAdaptersFlowEnv()
     defer { env.configStore.close() }
 
-    let stage = NSSize(width: 540, height: 520)
+    let stage = NSSize(width: 540, height: 620)
     let emptyModel = makeAdapterMissingStreamModel(cwd: env.repoDir.path)
     var showingEmptyState = true
 
@@ -123,7 +123,7 @@ extension DesignFlowSnapshotTests {
         {
           env.coordinator.applyPreviewState(
             registrySnapshot: env.coordinator.registrySnapshot,
-            operationByKind: [.claude: .install],
+            activeOperationKinds: [.claude],
             progressByKind: [
               .claude: HarnessAdapterProgress(
                 kind: .claude, phase: .extracting(entriesProcessed: 18, totalEntries: nil))
@@ -187,7 +187,7 @@ extension DesignFlowSnapshotTests {
     let transport = makeClaudeInstallTransport()
     let manager = HarnessAdapterTestSupport.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, transport: transport, pathProvider: { pathDir.path })
-    let coordinator = HarnessAdapterCoordinator(manager: manager, isKindInUse: { _ in false })
+    let coordinator = HarnessAdapterCoordinator(manager: manager)
     let resolver = HarnessAdapterResolver(
       adaptersFolder: { adaptersDir }, pathProvider: { pathDir.path })
     let configStore = HarnessConfigStore.open(folder: dbDir)

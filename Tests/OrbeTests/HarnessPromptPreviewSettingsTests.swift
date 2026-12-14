@@ -115,7 +115,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
       workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
-      effectiveHarnessDefaultAgent: .claude, userRoot: fx.userRoot,
+      userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
 
     let model = HarnessPromptPreviewModel(context: ctx)
@@ -173,18 +173,20 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
       workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
-      effectiveHarnessDefaultAgent: .codex, userRoot: fx.userRoot,
+      userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} },
       copyToClipboard: { copiedTexts.append($0) })
 
+    var global = SettingsLayer()
+    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
     let palette = SettingsPaletteModel(
-      values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
+      values: ScopedSettingsValues(scope: .global, global: global),
       fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
       localization: LocalizationStore(language: .ja), harnessContext: ctx)
     palette.openSubpalette(.harnessPromptPreview)
     let ctrl = try XCTUnwrap(palette.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
 
-    XCTAssertEqual(ctrl.previewModel.activeAgent, .codex, "初期 CLI は effectiveHarnessDefaultAgent")
+    XCTAssertEqual(ctrl.previewModel.activeAgent, .codex, "初期 CLI はアクティブ workspace 実効設定")
     XCTAssertTrue(palette.render.customBodyFocusesCard)
     XCTAssertEqual(palette.render.segments.map(\.label), ["claude", "codex", "agy"])
     XCTAssertTrue(palette.render.segments[1].active)
@@ -235,7 +237,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
       workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
-      effectiveHarnessDefaultAgent: .claude, userRoot: fx.userRoot,
+      userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
 
     let model = HarnessPromptPreviewModel(context: ctx)
@@ -282,7 +284,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
       workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
-      effectiveHarnessDefaultAgent: .claude, userRoot: fx.userRoot,
+      userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { copied.append($0) })
 
     let model = HarnessPromptPreviewModel(context: ctx)

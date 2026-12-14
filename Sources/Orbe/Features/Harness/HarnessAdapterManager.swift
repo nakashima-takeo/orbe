@@ -96,6 +96,10 @@ final class HarnessAdapterManager {
     !activeOperations.isEmpty || !activePrunes.isEmpty || !activeRegistryFetches.isEmpty
   }
 
+  func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
+    deps.isKindInUse(kind)
+  }
+
   func isOperationInProgress(for kind: HarnessAgentKind) -> Bool {
     activeOperations[kind] != nil
   }

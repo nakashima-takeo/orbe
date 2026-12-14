@@ -26,13 +26,7 @@ final class HarnessRuntime {
     self.adapterResolver = adapterResolver
     self.adapterManager = adapterManager
     self.adapterCoordinator =
-      adapterCoordinator
-      ?? HarnessAdapterCoordinator(
-        manager: adapterManager,
-        isKindInUse: { [weak hubRegistry] kind in
-          hubRegistry?.isKindInUse(kind) ?? true
-        }
-      )
+      adapterCoordinator ?? HarnessAdapterCoordinator(manager: adapterManager)
   }
 
   static func open(for outcome: WorkspacePersistence.LoadOutcome) -> HarnessRuntime {

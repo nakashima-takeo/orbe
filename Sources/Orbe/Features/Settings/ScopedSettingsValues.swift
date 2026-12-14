@@ -62,16 +62,6 @@ struct ScopedSettingsValues {
     effective[SettingKeys.harnessDefaultAgent].flatMap(HarnessAgentKind.init(rawValue:))
   }
 
-  /// global 層に保存された指定 CLI の ACP アダプタカスタムコマンド（未設定は nil）。
-  func globalHarnessAdapterCommand(for kind: HarnessAgentKind) -> String? {
-    global[SettingKeys.harnessAdapterCommand(for: kind)]
-  }
-
-  /// アクティブ workspace 上書き層に保存された指定 CLI の ACP アダプタカスタムコマンド（未設定は nil）。
-  func workspaceHarnessAdapterCommand(for kind: HarnessAgentKind) -> String? {
-    override[SettingKeys.harnessAdapterCommand(for: kind)]
-  }
-
   /// 現在スコープでの指定エージェントの実効カスタム起動コマンド（未設定は nil）。
   func effAgentLaunchCommand(for command: String) -> String? {
     effective.agentLaunchCommand(for: command)

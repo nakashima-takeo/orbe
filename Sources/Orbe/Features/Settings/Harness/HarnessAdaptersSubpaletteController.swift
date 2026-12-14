@@ -11,17 +11,18 @@ final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
     case customCommand(HarnessAgentKind)
   }
 
-  private let context: HarnessSettingsContext
-  private let host: SettingsSubpaletteHost
+  let context: HarnessSettingsContext
+  let host: SettingsSubpaletteHost
 
   private(set) var page: Page = .list
-  private(set) var listRows: [HarnessAdapterRows.ListRowKind] = []
-  private(set) var detailRows: [HarnessAdapterRows.DetailRowKind] = []
-  private(set) var commandEditor: HarnessAdapterCommandEditorModel?
+  var listRows: [HarnessAdapterRows.ListRowKind] = []
+  var detailRows: [HarnessAdapterRows.DetailRowKind] = []
+  var detailInfo: HarnessAdapterRows.DetailInfoModel?
+  var commandEditor: HarnessAdapterCommandEditorModel?
 
-  private var pendingSelectListRow: HarnessAdapterRows.ListRowKind?
-  private var pendingSelectDetailRow: HarnessAdapterRows.DetailRowKind?
-  private var copiedGuideText: String?
+  var pendingSelectListRow: HarnessAdapterRows.ListRowKind?
+  var pendingSelectDetailRow: HarnessAdapterRows.DetailRowKind?
+  var copiedGuideText: String?
 
   init(context: HarnessSettingsContext, host: SettingsSubpaletteHost) {
     self.context = context
@@ -32,11 +33,16 @@ final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
   }
 
   func willLeave() {
+    if case .detail(let kind) = page {
+      context.adapterCoordinator.consumeResult(for: kind)
+    }
     context.adapterCoordinator.onMilestoneChange = nil
     commandEditor = nil
   }
 
   func focus(kind: HarnessAgentKind?) {
+    let nextPage: Page = kind.map { .detail($0) } ?? .list
+    consumeDetailResultIfLeaving(to: nextPage)
     commandEditor = nil
     copiedGuideText = nil
     if let kind {
@@ -124,15 +130,6 @@ final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
     }
   }
 
-  func handleDelete() {
-    guard case .detail(let kind) = page else { return }
-    let coordinator = context.adapterCoordinator
-    guard !coordinator.isOperationActive(for: kind) else { return }
-    let status = inspectStatus(for: kind)
-    guard status.managedState != .notInstalled else { return }
-    coordinator.uninstall(kind: kind)
-  }
-
   func handleTab(forward: Bool) -> Bool {
     switch page {
     case .list:
@@ -153,9 +150,11 @@ final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
     switch page {
     case .list:
       break
-    case .detail:
+    case .detail(let current):
       guard HarnessAgentKind.allCases.indices.contains(index) else { return }
-      openDetail(HarnessAgentKind.allCases[index])
+      let target = HarnessAgentKind.allCases[index]
+      guard target != current else { return }
+      openDetail(target)
     case .customCommand:
       let scopes = HarnessAdapterCommandEditorModel.scopes
       guard scopes.indices.contains(index) else { return }
@@ -166,117 +165,6 @@ final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
 
 @MainActor
 private extension HarnessAdaptersSubpaletteController {
-  func renderList(into palette: PaletteModel) -> Int? {
-    let l10n = host.localization
-    let coordinator = context.adapterCoordinator
-    let statuses = inspectAllStatuses()
-    palette.breadcrumb = l10n.string(.harnessAdapterBreadcrumb)
-    palette.headerPills = [
-      PaletteModel.HeaderPill(label: l10n.string(.harnessAdapterAppWidePill))
-    ]
-    palette.segments = []
-    palette.caption = ""
-    palette.customBody = nil
-    palette.customBodyFocusesCard = false
-    palette.hint = l10n.string(.harnessAdapterListHint)
-
-    let built = HarnessAdapterRows.buildList(
-      statuses: statuses,
-      workspaceOverrides: host.workspaceOverrideSettings,
-      coordinator: coordinator,
-      l10n: l10n)
-    listRows = built.kinds
-    detailRows = []
-    palette.rows = built.items
-
-    let target = pendingSelectListRow
-    pendingSelectListRow = nil
-    if let target, let index = listRows.firstIndex(of: target), built.items[index].enabled {
-      return index
-    }
-    return built.items.firstIndex(where: \.enabled)
-  }
-
-  func renderDetail(kind: HarnessAgentKind, into palette: PaletteModel) -> Int? {
-    let l10n = host.localization
-    let coordinator = context.adapterCoordinator
-    let statuses = inspectAllStatuses()
-    let status = statuses[kind] ?? inspectStatus(for: kind)
-    let wsOverride = host.workspaceOverrideSettings[SettingKeys.harnessAdapterCommand(for: kind)]
-
-    palette.breadcrumb = l10n.format(.harnessAdapterDetailBreadcrumb, kind.rawValue)
-    palette.headerPills = [
-      PaletteModel.HeaderPill(label: l10n.string(.harnessAdapterAppWidePill))
-    ]
-    palette.segments = HarnessAdapterRows.buildDetailSegments(
-      activeKind: kind, statuses: statuses, coordinator: coordinator)
-    palette.caption = HarnessAdapterPresentation.detailCaption(
-      kind: kind, status: status, workspaceHasOverride: wsOverride != nil,
-      coordinator: coordinator, l10n: l10n)
-    palette.customBody = nil
-    palette.customBodyFocusesCard = false
-    let canDelete =
-      !coordinator.isOperationActive(for: kind) && status.managedState != .notInstalled
-    palette.hint = l10n.string(
-      canDelete ? .harnessAdapterDetailHintDel : .harnessAdapterDetailHint)
-
-    let built = HarnessAdapterRows.buildDetail(
-      HarnessAdapterRows.DetailInput(
-        kind: kind,
-        status: status,
-        globalSettings: host.globalSettings,
-        workspaceOverrides: host.workspaceOverrideSettings,
-        coordinator: coordinator,
-        copiedGuideText: copiedGuideText,
-        l10n: l10n))
-    detailRows = built.kinds
-    listRows = []
-    palette.rows = built.items
-
-    let target = pendingSelectDetailRow
-    pendingSelectDetailRow = nil
-    if let target, let index = detailRows.firstIndex(of: target), built.items[index].enabled {
-      return index
-    }
-    return built.items.firstIndex(where: \.enabled)
-  }
-
-  func renderCustomCommand(kind: HarnessAgentKind, into palette: PaletteModel) {
-    let editor = ensureCommandEditor(for: kind)
-    palette.breadcrumb = host.localization.format(.harnessAdapterCmdBreadcrumb, kind.rawValue)
-    palette.caption = ""
-    palette.rows = []
-    palette.customBody = AnyView(HarnessAdapterCommandEditorView(editor: editor))
-    palette.customBodyFocusesCard = false
-    syncChrome(into: palette)
-  }
-
-  func ensureCommandEditor(for kind: HarnessAgentKind) -> HarnessAdapterCommandEditorModel {
-    if let existing = commandEditor, existing.kind == kind {
-      return existing
-    }
-    let key = SettingKeys.harnessAdapterCommand(for: kind)
-    let editor = HarnessAdapterCommandEditorModel(
-      kind: kind,
-      globalSaved: host.globalSettings[key],
-      workspaceSaved: host.workspaceOverrideSettings[key],
-      adapterResolver: context.adapterResolver)
-    editor.onApply = { [weak self] change, scope in
-      self?.host.applySetting(change, scope: scope)
-    }
-    editor.onStateChanged = { [weak self] in
-      self?.host.requestChromeSync()
-    }
-    editor.onRequestFocus = { [weak self] in
-      self?.host.focus()
-    }
-    editor.onDismiss = { [weak self] in
-      _ = self?.handleEscape()
-    }
-    commandEditor = editor
-    return editor
-  }
-
   func activateListRow() {
     guard let row = selectedListRow else { return }
     let coordinator = context.adapterCoordinator
@@ -305,7 +193,8 @@ private extension HarnessAdaptersSubpaletteController {
     case .fetchRegistry:
       coordinator.fetchRegistry()
     case .install:
-      coordinator.install(kind: kind)
+      let status = inspectStatus(for: kind)
+      coordinator.install(kind: kind, wasUnavailable: !status.isAvailable)
     case .update:
       coordinator.update(kind: kind)
     case .editCustomCommand:
@@ -317,12 +206,13 @@ private extension HarnessAdaptersSubpaletteController {
       copiedGuideText = text
       pendingSelectDetailRow = .copyManualGuide(text)
       host.requestRebuild(refocus: false)
-    case .errorBanner, .noticeBanner, .sectionHeader, .info:
+    case .errorBanner, .noticeBanner, .sectionHeader:
       break
     }
   }
 
   func openDetail(_ kind: HarnessAgentKind) {
+    consumeDetailResultIfLeaving(to: .detail(kind))
     commandEditor = nil
     copiedGuideText = nil
     page = .detail(kind)
@@ -331,12 +221,14 @@ private extension HarnessAdaptersSubpaletteController {
   }
 
   func openCustomCommand(_ kind: HarnessAgentKind) {
+    consumeDetailResultIfLeaving(to: .customCommand(kind))
     commandEditor = nil
     page = .customCommand(kind)
     host.requestRebuild(refocus: true)
   }
 
   func returnToList(selecting kind: HarnessAgentKind) {
+    consumeDetailResultIfLeaving(to: .list)
     commandEditor = nil
     copiedGuideText = nil
     page = .list
@@ -351,6 +243,13 @@ private extension HarnessAdaptersSubpaletteController {
     page = .detail(kind)
     pendingSelectDetailRow = row
     host.requestRebuild(refocus: true)
+  }
+
+  func consumeDetailResultIfLeaving(to nextPage: Page) {
+    guard case .detail(let current) = page else { return }
+    if case .detail(let next) = nextPage, next == current { return }
+    if case .customCommand(let next) = nextPage, next == current { return }
+    context.adapterCoordinator.consumeResult(for: current)
   }
 
   func handleMilestoneChange() {
@@ -376,24 +275,5 @@ private extension HarnessAdaptersSubpaletteController {
     let index = host.selectedIndex
     guard detailRows.indices.contains(index) else { return nil }
     return detailRows[index]
-  }
-
-  func inspectAllStatuses() -> [HarnessAgentKind: HarnessAdapterStatus] {
-    let settings = host.effectiveWorkspaceSettings
-    let registry = context.adapterCoordinator.registrySnapshot
-    let path = context.adapterResolver.pathProvider()
-    var result: [HarnessAgentKind: HarnessAdapterStatus] = [:]
-    for kind in HarnessAgentKind.allCases {
-      result[kind] = context.adapterResolver.inspect(
-        for: kind, settings: settings, path: path, registry: registry)
-    }
-    return result
-  }
-
-  func inspectStatus(for kind: HarnessAgentKind) -> HarnessAdapterStatus {
-    context.adapterResolver.inspect(
-      for: kind,
-      settings: host.effectiveWorkspaceSettings,
-      registry: context.adapterCoordinator.registrySnapshot)
   }
 }

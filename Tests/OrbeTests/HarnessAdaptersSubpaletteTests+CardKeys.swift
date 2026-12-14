@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `OrbeWindow` + `PaletteCard` 上で、ACP アダプタ詳細面（`⇥`/`←`/`⌫`）および 3 段目
+/// 実 `OrbeWindow` + `PaletteCard` 上で、ACP アダプタ詳細面（`⇥`/`←`）および 3 段目
 /// カスタムコマンド編集（`CommandTextField` の `←`/`↵`/`⇥`/`Esc`）がカード器と衝突せず配送されることを守る。
 ///
 /// 壊れると何が起きるか: カスタムコマンド編集欄で `←` がカード器に奪われてキャレット移動できない、
@@ -31,7 +31,7 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     defer { store.close() }
     let manager = HarnessAdapterTestSupport.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, pathProvider: { pathDir.path })
-    let coord = HarnessAdapterCoordinator(manager: manager, isKindInUse: { _ in false })
+    let coord = HarnessAdapterCoordinator(manager: manager)
     let resolver = HarnessAdapterResolver(
       adaptersFolder: { adaptersDir }, pathProvider: { pathDir.path })
     let ctx = HarnessSettingsContext(
@@ -71,7 +71,7 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(ctrl.page, .customCommand(.codex), "← で詳細へ戻らない")
 
     send(kReturn, "\r", to: window)
-    XCTAssertEqual(settings.values.globalHarnessAdapterCommand(for: .codex), "ab")
+    XCTAssertEqual(settings.values.global[SettingKeys.harnessAdapterCommand(for: .codex)], "ab")
 
     send(kTab, "\t", to: window)
     XCTAssertEqual(ctrl.commandEditor?.activeScope, .workspace, "Tab でスコープ切替")

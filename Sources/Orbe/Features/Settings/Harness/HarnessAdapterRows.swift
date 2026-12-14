@@ -5,7 +5,7 @@ import SwiftUI
 enum HarnessAdapterRows {
   enum ListRowKind: Equatable {
     case registryError
-    case sectionHeader(String)
+    case sectionHeader
     case adapter(HarnessAgentKind)
     case registryCheck
   }
@@ -13,7 +13,7 @@ enum HarnessAdapterRows {
   enum DetailRowKind: Equatable {
     case errorBanner
     case noticeBanner
-    case sectionHeader(String)
+    case sectionHeader
     case cancelOperation
     case cancelRegistryFetch
     case fetchRegistry
@@ -22,7 +22,19 @@ enum HarnessAdapterRows {
     case editCustomCommand
     case uninstall
     case copyManualGuide(String)
-    case info(Int)
+  }
+
+  struct BreakdownItem: Equatable {
+    let label: String
+    let value: String
+  }
+
+  struct DetailInfoModel: Equatable {
+    let breakdownTitle: String
+    let breakdownItems: [BreakdownItem]
+    let breakdownNotes: [String]
+    let manualTitle: String
+    let manualNotes: [String]
   }
 
   struct ListBuildResult {
@@ -33,6 +45,7 @@ enum HarnessAdapterRows {
   struct DetailBuildResult {
     let kinds: [DetailRowKind]
     let items: [PaletteModel.RowItem]
+    let info: DetailInfoModel
   }
 
   struct DetailInput {
@@ -62,7 +75,7 @@ enum HarnessAdapterRows {
           enabled: false, failure: true))
     }
 
-    kinds.append(.sectionHeader("adapters"))
+    kinds.append(.sectionHeader)
     items.append(
       PaletteModel.RowItem(
         label: sectionHeaderLabel(.harnessAdapterListSection, l10n: l10n),
@@ -81,7 +94,7 @@ enum HarnessAdapterRows {
               coordinator: coordinator))))
     }
 
-    kinds.append(.sectionHeader("registry"))
+    kinds.append(.sectionHeader)
     items.append(
       PaletteModel.RowItem(
         label: sectionHeaderLabel(.harnessAdapterRegistrySection, l10n: l10n),
@@ -127,7 +140,9 @@ enum HarnessAdapterRows {
           enabled: false, failure: true))
     }
 
-    if let notice = input.coordinator.noticeByKind[input.kind] {
+    let hasRealResolutionError =
+      input.status.resolutionError.map { !$0.isMissingAdapter } ?? false
+    if !hasRealResolutionError, let notice = input.coordinator.noticeByKind[input.kind] {
       kinds.append(.noticeBanner)
       items.append(
         PaletteModel.RowItem(
@@ -139,23 +154,20 @@ enum HarnessAdapterRows {
       kind: input.kind, registrySnapshot: input.coordinator.registrySnapshot, l10n: input.l10n)
 
     appendActionRows(input, manualGuide: manualGuide, kinds: &kinds, items: &items)
-    appendBreakdownRows(input, kinds: &kinds, items: &items)
-    appendManualRows(input, manualGuide: manualGuide, kinds: &kinds, items: &items)
+    let info = buildDetailInfo(input, manualGuide: manualGuide)
 
-    return DetailBuildResult(kinds: kinds, items: items)
+    return DetailBuildResult(kinds: kinds, items: items, info: info)
   }
 }
 
 @MainActor
 private extension HarnessAdapterRows {
   static func primaryDisplayError(for input: DetailInput) -> HarnessAdapterError? {
+    if let resolutionError = input.status.resolutionError, !resolutionError.isMissingAdapter {
+      return resolutionError
+    }
     if let opError = input.coordinator.errorByKind[input.kind] {
       return opError
-    }
-    if let resolutionError = input.status.resolutionError,
-      !isMissingOnlyError(resolutionError)
-    {
-      return resolutionError
     }
     if let regError = input.coordinator.registryError {
       return regError
@@ -166,13 +178,6 @@ private extension HarnessAdapterRows {
     return nil
   }
 
-  static func isMissingOnlyError(_ error: HarnessAdapterError) -> Bool {
-    switch error {
-    case .adapterNotInstalled, .noAdapterInstalled: true
-    default: false
-    }
-  }
-
   static func appendActionRows(
     _ input: DetailInput,
     manualGuide: HarnessAdapterPresentation.ManualGuide,
@@ -180,7 +185,7 @@ private extension HarnessAdapterRows {
     items: inout [PaletteModel.RowItem]
   ) {
     let l10n = input.l10n
-    kinds.append(.sectionHeader("actions"))
+    kinds.append(.sectionHeader)
     items.append(
       PaletteModel.RowItem(
         label: sectionHeaderLabel(.harnessAdapterSectionActions, l10n: l10n),
@@ -197,16 +202,17 @@ private extension HarnessAdapterRows {
       return
     }
 
-    let entry = input.coordinator.registrySnapshot?.entry(for: input.kind)
-    appendPrimaryActionRow(input, entry: entry, kinds: &kinds, items: &items)
+    let snapshot = input.coordinator.registrySnapshot
+    let entry = snapshot?.entry(for: input.kind)
+    appendPrimaryActionRow(input, snapshot: snapshot, entry: entry, kinds: &kinds, items: &items)
 
-    if entry != nil && !input.coordinator.isFetchingRegistry {
+    if let snapshot, !input.coordinator.isFetchingRegistry {
       kinds.append(.fetchRegistry)
       items.append(
         PaletteModel.RowItem(
           label: l10n.string(.harnessAdapterRegRecheck),
           chevron: false,
-          detail: UpdateLastCheckText.string(input.coordinator.registrySnapshot?.fetchedAt, l10n)))
+          detail: UpdateLastCheckText.string(snapshot.fetchedAt, l10n)))
     }
 
     appendEditCustomCommandRow(input, kinds: &kinds, items: &items)
@@ -238,6 +244,7 @@ private extension HarnessAdapterRows {
 
   static func appendPrimaryActionRow(
     _ input: DetailInput,
+    snapshot: HarnessRegistrySnapshot?,
     entry: HarnessRegistryEntry?,
     kinds: inout [DetailRowKind],
     items: inout [PaletteModel.RowItem]
@@ -255,7 +262,7 @@ private extension HarnessAdapterRows {
           leading: AnyView(StatusGlyphView(kind: .working, size: 10))))
       return
     }
-    guard let entry else {
+    guard snapshot != nil else {
       kinds.append(.fetchRegistry)
       items.append(
         PaletteModel.RowItem(
@@ -264,6 +271,7 @@ private extension HarnessAdapterRows {
           detail: l10n.string(.harnessAdapterRegCheckDetail)))
       return
     }
+    guard let entry else { return }
     appendRegistryPrimaryAction(input, entry: entry, kinds: &kinds, items: &items)
   }
 
@@ -290,15 +298,11 @@ private extension HarnessAdapterRows {
           label: l10n.format(.harnessAdapterActionRepair, entry.version.description),
           chevron: false, detail: distDetail))
     case (.installed(let manifest), .updateAvailable(_, let latest)):
-      let switchesToNPX: Bool
       if case .binary = manifest.distribution, case .npx = entry.distribution {
-        switchesToNPX = true
-      } else {
-        switchesToNPX = false
+        break
       }
       let detail = l10n.format(
-        switchesToNPX ? .harnessAdapterUpdateDistSwitch : .harnessAdapterUpdateDetail,
-        manifest.version.description, latest.description)
+        .harnessAdapterUpdateDetail, manifest.version.description, latest.description)
       kinds.append(.update)
       items.append(
         PaletteModel.RowItem(

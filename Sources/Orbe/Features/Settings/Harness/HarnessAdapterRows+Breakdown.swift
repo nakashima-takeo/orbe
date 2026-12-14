@@ -44,50 +44,37 @@ extension HarnessAdapterRows {
     return l10n.language == .en ? text.uppercased() : text
   }
 
-  static func appendBreakdownRows(
+  static func buildDetailInfo(
     _ input: DetailInput,
-    kinds: inout [DetailRowKind],
-    items: inout [PaletteModel.RowItem]
-  ) {
+    manualGuide: HarnessAdapterPresentation.ManualGuide
+  ) -> DetailInfoModel {
     let l10n = input.l10n
-    kinds.append(.sectionHeader("breakdown"))
-    items.append(
-      PaletteModel.RowItem(
-        label: sectionHeaderLabel(.harnessAdapterSectionBreakdown, l10n: l10n),
-        chevron: false, enabled: false, sectionHeader: true))
-
-    var lines: [String] = [
-      l10n.format(.harnessAdapterRowCustom, customBreakdownText(input)),
-      l10n.format(.harnessAdapterRowManaged, managedBreakdownText(input)),
-      l10n.format(.harnessAdapterRowPath, pathBreakdownText(input)),
-      l10n.format(.harnessAdapterRowRegistry, registryBreakdownText(input)),
+    let items: [BreakdownItem] = [
+      .init(label: l10n.string(.harnessAdapterRowCustom), value: customBreakdownText(input)),
+      .init(label: l10n.string(.harnessAdapterRowManaged), value: managedBreakdownText(input)),
+      .init(label: l10n.string(.harnessAdapterRowPath), value: pathBreakdownText(input)),
+      .init(label: l10n.string(.harnessAdapterRowRegistry), value: registryBreakdownText(input)),
     ]
+    var breakdownNotes: [String] = []
     if case .aheadOfRegistry = input.status.updateState {
-      lines.append(l10n.string(.harnessAdapterBreakdownAheadNote))
+      breakdownNotes.append(l10n.string(.harnessAdapterBreakdownAheadNote))
     }
-    for (offset, text) in lines.enumerated() {
-      kinds.append(.info(offset))
-      items.append(PaletteModel.RowItem(label: text, chevron: false, enabled: false))
+    if case .installed(let manifest) = input.status.managedState,
+      case .updateAvailable(_, let latest) = input.status.updateState,
+      case .binary = manifest.distribution,
+      let entry = input.coordinator.registrySnapshot?.entry(for: input.kind),
+      case .npx = entry.distribution
+    {
+      breakdownNotes.append(
+        l10n.format(
+          .harnessAdapterUpdateDistSwitch, manifest.version.description, latest.description))
     }
-  }
-
-  static func appendManualRows(
-    _ input: DetailInput,
-    manualGuide: HarnessAdapterPresentation.ManualGuide,
-    kinds: inout [DetailRowKind],
-    items: inout [PaletteModel.RowItem]
-  ) {
-    let l10n = input.l10n
-    kinds.append(.sectionHeader("manual"))
-    items.append(
-      PaletteModel.RowItem(
-        label: sectionHeaderLabel(.harnessAdapterSectionManual, l10n: l10n),
-        chevron: false, enabled: false, sectionHeader: true))
-
-    for (offset, note) in manualGuide.notes.enumerated() {
-      kinds.append(.info(100 + offset))
-      items.append(PaletteModel.RowItem(label: note, chevron: false, enabled: false))
-    }
+    return DetailInfoModel(
+      breakdownTitle: l10n.string(.harnessAdapterSectionBreakdown),
+      breakdownItems: items,
+      breakdownNotes: breakdownNotes,
+      manualTitle: l10n.string(.harnessAdapterSectionManual),
+      manualNotes: manualGuide.notes)
   }
 
   static func distributionDetail(
@@ -116,7 +103,7 @@ extension HarnessAdapterRows {
       return l10n.format(
         .harnessAdapterCmdDetailScoped,
         HarnessAdapterPresentation.shortCommand(globalCmd),
-        l10n.string(.harnessAdapterScopeGlobalTag))
+        l10n.string(.settingsScopeGlobal))
     }
     return l10n.string(.harnessAdapterBreakdownUnset)
   }

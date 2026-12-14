@@ -55,7 +55,6 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
       workspaceRootPath: repoDir.path,
       tabCwd: repoDir.path,
       repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude,
       userRoot: TestScratch.caseDir,
       scheduleDebounce: { _, _ in {} },
       copyToClipboard: { _ in }

@@ -51,7 +51,7 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main",
       workspaceRootPath: dir.path, tabCwd: dir.path, repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot,
+      userRoot: userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: copyToClipboard)
     let settings = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),

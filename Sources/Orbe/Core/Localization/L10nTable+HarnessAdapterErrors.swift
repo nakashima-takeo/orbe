@@ -125,8 +125,8 @@ extension L10n {
       "Fix the syntax in Edit custom command, or clear the custom command."
     ),
     .harnessAdapterRecPlatform: (
-      "Apple Silicon（darwin-aarch64）以外では管理導入に対応していません。手動導入またはカスタムコマンドを利用してください。",
-      "Managed installs are supported only on Apple Silicon (darwin-aarch64). "
+      "管理導入は Apple Silicon（darwin-aarch64）向け配布がある場合のみ対応しています。手動導入またはカスタムコマンドを利用してください。",
+      "Managed installs require Apple Silicon (darwin-aarch64) with a matching distribution. "
         + "Use manual installation or a custom command."
     ),
     .harnessAdapterRecRetryNetwork: (

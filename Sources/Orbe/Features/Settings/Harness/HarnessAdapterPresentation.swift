@@ -46,13 +46,8 @@ enum HarnessAdapterPresentation {
       }
     }
     if let error = status.resolutionError {
-      if case .adapterNotInstalled = error {
-        return l10n.string(.harnessAdapterSourceMissing)
-      }
-      if case .noAdapterInstalled = error {
-        return l10n.string(.harnessAdapterSourceMissing)
-      }
-      return l10n.string(.harnessAdapterSourceError)
+      return l10n.string(
+        error.isMissingAdapter ? .harnessAdapterSourceMissing : .harnessAdapterSourceError)
     }
     return l10n.string(.harnessAdapterSourceMissing)
   }
@@ -172,8 +167,24 @@ enum HarnessAdapterPresentation {
     return "\(abbreviated) \(kind.pathArguments.joined(separator: " "))"
   }
 
+  static let maxCommandPreviewScalars = 4_096
+
   static func shortCommand(_ raw: String) -> String {
-    HarnessTextSanitizer.sanitizeTitle(raw, limit: 64)
+    let result = HarnessTextSanitizer.sanitizeTitleResult(raw, limit: 64)
+    guard result.truncated, !result.text.isEmpty else { return result.text }
+    return result.text + "…"
+  }
+
+  static func formatCommandForPreview(
+    _ raw: String,
+    maxScalars: Int = maxCommandPreviewScalars
+  ) -> HarnessSettingsContext.UntrustedDisplayPreview {
+    let preview = HarnessSettingsContext.formatForUntrustedDisplay(raw, maxScalars: maxScalars)
+    guard preview.truncated else { return preview }
+    return HarnessSettingsContext.UntrustedDisplayPreview(
+      text: preview.text + "…",
+      truncated: true,
+      containsHiddenCharacters: preview.containsHiddenCharacters)
   }
 
   static func manualGuide(
@@ -192,8 +203,11 @@ enum HarnessAdapterPresentation {
       notes.append(l10n.string(.harnessAdapterManualCodexEnvNote))
     }
 
-    guard let entry = registrySnapshot?.entry(for: kind) else {
+    guard let registrySnapshot else {
       notes.append(l10n.string(.harnessAdapterManualUncheckedNote))
+      return ManualGuide(copyGuide: nil, notes: notes)
+    }
+    guard let entry = registrySnapshot.entry(for: kind) else {
       return ManualGuide(copyGuide: nil, notes: notes)
     }
 
@@ -237,10 +251,7 @@ extension HarnessAdapterPresentation {
   }
 
   static func errorMessage(_ error: HarnessAdapterError, l10n: LocalizationStore) -> String {
-    if let message = primaryErrorMessage(error, l10n: l10n) {
-      return message
-    }
-    return transferOrPackageErrorMessage(error, l10n: l10n)
+    error.localizedMessage(l10n.language)
   }
 
   static func recoveryHint(_ error: HarnessAdapterError, l10n: LocalizationStore) -> String? {
@@ -267,98 +278,12 @@ extension HarnessAdapterPresentation {
       l10n.string(.harnessAdapterRecNpmFailed)
     case .ioFailure, .stateDirectoryUnavailable:
       l10n.string(.harnessAdapterRecIO)
-    default:
+    case .networkBlockedInTest, .cancelled, .operationInProgress, .noAdapterInstalled,
+      .adapterNotInstalled, .alreadyUpToDate, .unsupportedDistribution, .duplicateRegistryEntry,
+      .missingRegistryEntry, .invalidRegistryFormat, .insecureURL, .invalidChecksum,
+      .invalidArchive, .invalidRelativePath, .invalidEnvironmentVariable, .invalidPackageSpec:
       nil
     }
-  }
-
-  private static func primaryErrorMessage(
-    _ error: HarnessAdapterError, l10n: LocalizationStore
-  ) -> String? {
-    switch error {
-    case .stateDirectoryUnavailable:
-      l10n.string(.harnessAdapterErrStateDir)
-    case .networkBlockedInTest:
-      l10n.string(.harnessAdapterErrTestBlocked)
-    case .cancelled:
-      l10n.string(.harnessAdapterErrCancelled)
-    case .operationInProgress(let kind):
-      l10n.format(.harnessAdapterErrInProgress, kind.rawValue)
-    case .invalidCustomCommand(let kind, let detail):
-      l10n.format(.harnessAdapterErrInvalidCmd, kind.rawValue, sanitizeDetail(detail))
-    case .unsafeManagedPath(let detail):
-      l10n.format(.harnessAdapterErrUnsafePath, sanitizeDetail(detail))
-    case .corruptManagedAdapter(let kind, let detail):
-      l10n.format(.harnessAdapterErrCorrupt, kind.rawValue, sanitizeDetail(detail))
-    case .missingNodeRuntime(let kind):
-      l10n.format(.harnessAdapterErrMissingNode, kind.rawValue)
-    case .missingNodeToolchain(let missing):
-      l10n.format(.harnessAdapterErrMissingTools, sanitizeDetail(missing.joined(separator: ", ")))
-    case .noAdapterInstalled:
-      l10n.string(.harnessAdapterErrNoneInstalled)
-    case .adapterNotInstalled(let kind):
-      l10n.format(.harnessAdapterErrNotInstalled, kind.rawValue)
-    case .alreadyUpToDate(let kind, let installed, _):
-      l10n.format(.harnessAdapterErrAlreadyUpToDate, kind.rawValue, installed.description)
-    case .downgradeNotAllowed(let kind, let installed, let requested):
-      l10n.format(
-        .harnessAdapterErrDowngrade, kind.rawValue, installed.description, requested.description)
-    case .unsupportedPlatform(let detail):
-      l10n.format(.harnessAdapterErrPlatform, sanitizeDetail(detail))
-    case .unsupportedDistribution(let kind):
-      l10n.format(.harnessAdapterErrDist, kind.rawValue)
-    case .unsupportedDistributionSwitch(let kind):
-      l10n.format(.harnessAdapterErrDistSwitch, kind.rawValue)
-    default:
-      nil
-    }
-  }
-
-  private static func transferOrPackageErrorMessage(
-    _ error: HarnessAdapterError, l10n: LocalizationStore
-  ) -> String {
-    switch error {
-    case .duplicateRegistryEntry(let id):
-      l10n.format(.harnessAdapterErrDupRegistry, sanitizeDetail(id))
-    case .missingRegistryEntry(let id):
-      l10n.format(.harnessAdapterErrMissingRegistry, sanitizeDetail(id))
-    case .invalidRegistryFormat(let detail):
-      l10n.format(.harnessAdapterErrBadRegistry, sanitizeDetail(detail))
-    case .insecureURL(let raw):
-      l10n.format(.harnessAdapterErrInsecureURL, redactURL(raw))
-    case .tooManyRedirects(let limit):
-      l10n.format(.harnessAdapterErrRedirects, limit)
-    case .httpError(let statusCode):
-      l10n.format(.harnessAdapterErrHTTP, statusCode)
-    case .responseTooLarge(let limitBytes):
-      l10n.format(.harnessAdapterErrTooLarge, UpdateByteText.string(UInt64(max(0, limitBytes))))
-    case .networkError(let detail):
-      l10n.format(.harnessAdapterErrNetwork, sanitizeDetail(detail))
-    case .checksumMismatch(let expected, let actual):
-      l10n.format(.harnessAdapterErrChecksum, sanitizeDetail(expected), sanitizeDetail(actual))
-    case .invalidChecksum(let detail):
-      l10n.format(.harnessAdapterErrBadChecksum, sanitizeDetail(detail))
-    case .invalidArchive(let detail):
-      l10n.format(.harnessAdapterErrBadArchive, sanitizeDetail(detail))
-    case .invalidRelativePath(let path):
-      l10n.format(.harnessAdapterErrBadRelPath, sanitizeDetail(path))
-    case .invalidEnvironmentVariable(let detail):
-      l10n.format(.harnessAdapterErrBadEnv, sanitizeDetail(detail))
-    case .invalidPackageSpec(let spec):
-      l10n.format(.harnessAdapterErrBadPkgSpec, sanitizeDetail(spec))
-    case .packageInstallFailed(let detail):
-      l10n.format(.harnessAdapterErrNpmFailed, sanitizeDetail(detail))
-    case .invalidInstalledPackage(let detail):
-      l10n.format(.harnessAdapterErrBadInstalledPkg, sanitizeDetail(detail))
-    case .ioFailure(let detail):
-      l10n.format(.harnessAdapterErrIO, sanitizeDetail(detail))
-    default:
-      l10n.format(.harnessAdapterErrIO, sanitizeDetail(error.localizedDescription))
-    }
-  }
-
-  private static func sanitizeDetail(_ raw: String) -> String {
-    HarnessTextSanitizer.sanitizeTitle(raw, limit: HarnessTextSanitizer.maxToolTitleLimit)
   }
 
   private static func redactURL(_ raw: String) -> String {

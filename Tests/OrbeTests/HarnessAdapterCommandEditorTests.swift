@@ -199,7 +199,7 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
     let resolver = makeResolver(adaptersDir: adaptersDir, pathDir: pathDir)
     let manager = Support.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, pathProvider: { pathDir.path })
-    let coord = HarnessAdapterCoordinator(manager: manager, isKindInUse: { _ in false })
+    let coord = HarnessAdapterCoordinator(manager: manager)
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main",
       workspaceRootPath: rootDir.path, tabCwd: rootDir.path, repositoryTarget: nil,
@@ -224,8 +224,9 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
     palette.render.onActivate()
     XCTAssertEqual(applied.last?.1, .workspace, "root スコープ .global に引きずられず .workspace へ保存")
     XCTAssertEqual(
-      palette.values.workspaceHarnessAdapterCommand(for: .codex), "ws-codex-acp --stdio")
-    XCTAssertNil(palette.values.globalHarnessAdapterCommand(for: .codex))
+      palette.values.override[SettingKeys.harnessAdapterCommand(for: .codex)],
+      "ws-codex-acp --stdio")
+    XCTAssertNil(palette.values.global[SettingKeys.harnessAdapterCommand(for: .codex)])
 
     // 未保存の下書きを編集して Esc → 破棄して詳細のカスタム編集行へ復帰。
     ctrl.commandEditor?.currentDraft = "unsaved-trash"
@@ -233,7 +234,8 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
     XCTAssertEqual(ctrl.page, .detail(.codex))
     XCTAssertNil(ctrl.commandEditor)
     XCTAssertEqual(
-      palette.values.workspaceHarnessAdapterCommand(for: .codex), "ws-codex-acp --stdio")
+      palette.values.override[SettingKeys.harnessAdapterCommand(for: .codex)],
+      "ws-codex-acp --stdio")
     XCTAssertEqual(
       palette.render.selected, ctrl.detailRows.firstIndex(of: .editCustomCommand),
       "Esc 復帰時は詳細のカスタムコマンド編集行へ選択復元")

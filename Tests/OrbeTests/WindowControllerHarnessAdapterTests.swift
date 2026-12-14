@@ -102,12 +102,17 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       XCTAssertEqual(ctrl.page, .detail(.codex))
       XCTAssertTrue(wc.pendingAdapterRetryTab === harnessTab)
 
-      // 3. 弱参照保持: 遷移元タブを閉じてスコープ外へ抜けると pendingAdapterRetryTab が自動 nil になる。
+      // 3. パレット閉鎖（操作 0 件）で pendingAdapterRetryTab がクリアされ、
+      //    パレット開中での遷移元タブ閉鎖でも弱参照解放によりリークしない。
       wc.dismissPalette()
+      XCTAssertNil(wc.pendingAdapterRetryTab, "操作 0 件のパレット閉鎖で遷移元タブをクリア")
+      wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: harnessTab)
+      XCTAssertTrue(wc.pendingAdapterRetryTab === harnessTab)
       wc.closeTab(harnessTab, origin: .controlAPI)
     }
     nextTurn()
     XCTAssertNil(wc.pendingAdapterRetryTab, "閉鎖済みタブを強参照保持してリークさせない")
+    wc.dismissPalette()
   }
 
   private func makeCodexFakeACPTransport() -> StubHarnessAdapterHTTPTransport {

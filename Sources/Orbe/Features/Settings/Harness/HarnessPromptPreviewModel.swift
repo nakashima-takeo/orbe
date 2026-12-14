@@ -29,7 +29,7 @@ final class HarnessPromptPreviewModel {
       repositoryPath: effectivePath,
       workspaceId: context.workspaceId,
       config: configSnapshot)
-    let resolvedAgent = initialAgent ?? context.effectiveHarnessDefaultAgent ?? .claude
+    let resolvedAgent = initialAgent ?? .claude
     let initialPreview = HarnessPromptComposer.previewRuntime(
       kind: resolvedAgent,
       target: .root,

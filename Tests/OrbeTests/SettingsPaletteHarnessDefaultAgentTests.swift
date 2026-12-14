@@ -13,8 +13,7 @@ import XCTest
 @MainActor
 final class SettingsPaletteHarnessDefaultAgentTests: OrbeTestCase {
   private func makeContext(
-    store: HarnessConfigStore,
-    fallbackDefault: HarnessAgentKind? = nil
+    store: HarnessConfigStore
   ) throws -> HarnessSettingsContext {
     let repoDir = TestScratch.caseDir.appendingPathComponent(
       "default-agent-\(UUID().uuidString)", isDirectory: true)
@@ -29,7 +28,6 @@ final class SettingsPaletteHarnessDefaultAgentTests: OrbeTestCase {
       workspaceRootPath: repoDir.path,
       tabCwd: repoDir.path,
       repositoryTarget: target,
-      effectiveHarnessDefaultAgent: fallbackDefault,
       userRoot: TestScratch.caseDir,
       scheduleDebounce: { _, _ in {} },
       copyToClipboard: { _ in }
@@ -147,28 +145,28 @@ final class SettingsPaletteHarnessDefaultAgentTests: OrbeTestCase {
   }
 
   /// パレットを閉じずに `harness-default-agent` を変更・上書き・`nil` 解除してから
-  /// 「合成プレビュー」を開くと、最新実効 CLI（未設定時はフォールバック）が初期タブに反映される。
+  /// 「合成プレビュー」を開くと、最新実効 CLI（未設定時は `.claude`）が初期タブに反映される。
   func testPromptPreviewTracksLiveDefaultAgent() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
-    let ctx = try makeContext(store: store, fallbackDefault: .agy)
+    let ctx = try makeContext(store: store)
     let palette = makePalette(context: ctx)
     let rowIdx = try XCTUnwrap(palette.rootRowIndex(for: .harnessDefaultAgent))
 
-    // 1. values 未設定時は context.effectiveHarnessDefaultAgent 互換フォールバックを使う。
-    XCTAssertEqual(try openPreviewAgent(in: palette), .agy)
+    // 1. 未設定時は既定 .claude を使う。
+    XCTAssertEqual(try openPreviewAgent(in: palette), .claude)
 
     // 2. パレットを閉じずに global を codex に変更 → 合成プレビューへ即反映。
     selectDefaultAgent(in: palette, rowIdx: rowIdx, optionIndex: 2)
     XCTAssertEqual(try openPreviewAgent(in: palette), .codex)
 
-    // 3. workspace スコープで claude へ上書き → root を global に戻しても WS 実効値 claude が勝つ。
+    // 3. workspace スコープで agy へ上書き → root を global に戻しても WS 実効値 agy が勝つ。
     palette.render.selected = 0
     palette.render.onActivate()  // workspace
-    selectDefaultAgent(in: palette, rowIdx: rowIdx, optionIndex: 1)
+    selectDefaultAgent(in: palette, rowIdx: rowIdx, optionIndex: 3)
     palette.render.selected = 0
     palette.render.onActivate()  // global に戻す
-    XCTAssertEqual(try openPreviewAgent(in: palette), .claude)
+    XCTAssertEqual(try openPreviewAgent(in: palette), .agy)
 
     // 4. workspace 上書きを ⌫ 解除 → global 実効値 codex へ戻る。
     palette.render.selected = 0
@@ -177,15 +175,11 @@ final class SettingsPaletteHarnessDefaultAgentTests: OrbeTestCase {
     palette.render.onDelete()
     XCTAssertEqual(try openPreviewAgent(in: palette), .codex)
 
-    // 5. 本番相当（fallbackDefault == nil）で global を自動解除 → 既定 .claude へ戻る。
-    let prodCtx = try makeContext(store: store, fallbackDefault: nil)
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
-    let prodPalette = makePalette(global: global, context: prodCtx)
-    let prodRowIdx = try XCTUnwrap(prodPalette.rootRowIndex(for: .harnessDefaultAgent))
-    XCTAssertEqual(try openPreviewAgent(in: prodPalette), .codex)
-    selectDefaultAgent(in: prodPalette, rowIdx: prodRowIdx, optionIndex: 0)
-    XCTAssertEqual(try openPreviewAgent(in: prodPalette), .claude)
+    // 5. global を自動解除 → 既定 .claude へ戻る。
+    palette.render.selected = 0
+    palette.render.onActivate()  // global
+    selectDefaultAgent(in: palette, rowIdx: rowIdx, optionIndex: 0)
+    XCTAssertEqual(try openPreviewAgent(in: palette), .claude)
   }
 
   private func selectDefaultAgent(

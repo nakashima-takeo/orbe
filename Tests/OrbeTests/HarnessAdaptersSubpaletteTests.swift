@@ -42,7 +42,7 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     let manager = Support.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, transport: transport, pathProvider: { pathDir.path },
       isKindInUse: isKindInUse)
-    let coord = HarnessAdapterCoordinator(manager: manager, isKindInUse: isKindInUse)
+    let coord = HarnessAdapterCoordinator(manager: manager)
     let resolver = HarnessAdapterResolver(
       adaptersFolder: { adaptersDir }, pathProvider: { pathDir.path })
     let store = HarnessConfigStore.open()
@@ -146,8 +146,10 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     XCTAssertFalse(ctrl.detailRows.contains(.install), ".aheadOfRegistry では install 行を出さない")
     XCTAssertFalse(ctrl.detailRows.contains(.update), ".aheadOfRegistry では update 行を出さない")
     XCTAssertTrue(ctrl.detailRows.contains(.uninstall), "管理導入ありなら削除行は出る")
+    XCTAssertNotNil(palette.render.customBody, "内訳・手動案内は customBody カードへ投影する")
+    XCTAssertTrue(palette.render.customBodyFocusesCard)
     XCTAssertTrue(
-      palette.render.rows.contains { $0.label.contains("更新・ダウングレード対象外") })
+      ctrl.detailInfo?.breakdownNotes.contains { $0.contains("更新・ダウングレード対象外") } == true)
 
     // 2. .corrupt(.unsafeManagedPath) / .corrupt(.ioFailure): 主操作なし・削除行あり・エラーバナーあり。
     let unsafeStatus = HarnessAdapterStatus(
@@ -183,7 +185,7 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     // 3. 操作進行中: 進捗キャンセル行（enabled:true）＋カスタム編集行のみ、削除・導入行なし。
     env.coordinator.applyPreviewState(
       registrySnapshot: makeSnapshot(claudeVer: "1.0.0"),
-      operationByKind: [.claude: .install],
+      activeOperationKinds: [.claude],
       progressByKind: [
         .claude: HarnessAdapterProgress(
           kind: .claude, phase: .extracting(entriesProcessed: 5, totalEntries: nil))
@@ -226,21 +228,25 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     let delIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .uninstall))
     XCTAssertTrue(palette.render.rows[delIdx].detail?.contains("稼働中") == true)
 
-    // 2. 通常破損（.corruptManagedAdapter）で削除行が出て ⌫ で撤去・回復する。
+    // 2. 通常破損（.corruptManagedAdapter）で無修飾 ⌫ は誤削除せず、削除行 Enter で撤去・回復する。
     inUse.set(false)
     let badPointer = env.adaptersDir.appendingPathComponent("claude/current.json")
     try Data("{bad-json".utf8).write(to: badPointer)
     palette.openHarnessAdapters(focusing: .claude)
     XCTAssertTrue(ctrl.detailRows.contains(.install), "corruptManagedAdapter は修復導入行あり")
-    XCTAssertTrue(ctrl.detailRows.contains(.uninstall), "corruptManagedAdapter も削除行あり")
+    let corruptDelIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .uninstall))
     palette.render.onDelete()
+    nextTurn()
+    XCTAssertFalse(env.coordinator.isOperationActive(for: .claude), "詳細面で無修飾 ⌫ は削除しない")
+    palette.render.selected = corruptDelIdx
+    palette.render.onActivate()
     pumpMain(until: { !env.coordinator.isOperationActive(for: .claude) }, "破損削除完了")
     XCTAssertEqual(env.coordinator.noticeByKind[.claude], .uninstalled)
     XCTAssertEqual(
       env.resolver.inspect(for: .claude, settings: EffectiveSettings(.init())).managedState,
       .notInstalled)
 
-    // 3. 骨格 symlink 異常（.unsafeManagedPath）: 削除行から ⌫ で Persistence.uninstall へ委譲し、
+    // 3. 骨格 symlink 異常（.unsafeManagedPath）: 削除行の Enter で Persistence.uninstall へ委譲し、
     //    リンク先原本を一切削除せず .unsafeManagedPath エラーバナーへ着地する。
     let externalDir = env.rootDir.appendingPathComponent("outside-keep", isDirectory: true)
     try FileManager.default.createDirectory(at: externalDir, withIntermediateDirectories: true)
@@ -250,8 +256,9 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
       at: env.adaptersDir.appendingPathComponent("codex"), withDestinationURL: externalDir)
 
     palette.openHarnessAdapters(focusing: .codex)
-    XCTAssertTrue(ctrl.detailRows.contains(.uninstall))
-    palette.render.onDelete()
+    let symlinkDelIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .uninstall))
+    palette.render.selected = symlinkDelIdx
+    palette.render.onActivate()
     pumpMain(until: { !env.coordinator.isOperationActive(for: .codex) }, "symlink 削除拒否完了")
     XCTAssertTrue(FileManager.default.fileExists(atPath: sentinel.path), "外部原本を保護")
     if case .unsafeManagedPath = env.coordinator.errorByKind[.codex] {

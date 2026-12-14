@@ -17,11 +17,8 @@ struct HarnessAdapterListRowView: View {
   }
 
   private var hasErrorState: Bool {
-    if coordinator.errorByKind[kind] != nil { return true }
-    guard let error = status.resolutionError else { return false }
-    if case .adapterNotInstalled = error { return false }
-    if case .noAdapterInstalled = error { return false }
-    return true
+    coordinator.errorByKind[kind] != nil
+      || (status.resolutionError.map { !$0.isMissingAdapter } ?? false)
   }
 
   private var subtitleText: String {
@@ -64,10 +61,10 @@ struct HarnessAdapterListRowView: View {
   @ViewBuilder private var leadingGlyph: some View {
     if isActive {
       StatusGlyphView(kind: .working, size: 12)
-    } else if status.isAvailable {
-      MarkGlyph(kind: .success, width: 11, color: Color.theme.success)
     } else if hasErrorState {
       MarkGlyph(kind: .errorCircle, width: 11, color: Color.theme.danger)
+    } else if status.isAvailable {
+      MarkGlyph(kind: .success, width: 11, color: Color.theme.success)
     } else {
       MarkGlyph(kind: .warning, width: 11, color: Color.theme.stateWaiting)
     }
@@ -76,6 +73,11 @@ struct HarnessAdapterListRowView: View {
   @ViewBuilder private var trailingBadge: some View {
     if isActive {
       EmptyView()
+    } else if hasErrorState {
+      badge(
+        l10n.string(.harnessAdapterBadgeCheck),
+        foreground: Color.theme.danger,
+        background: Color.theme.tintRed)
     } else if case .updateAvailable(_, let latest) = status.updateState {
       badge(
         l10n.format(.harnessAdapterBadgeUpdate, latest.description),
@@ -86,11 +88,6 @@ struct HarnessAdapterListRowView: View {
         l10n.string(.harnessAdapterBadgeUpToDate),
         foreground: Color.theme.textMuted,
         background: Color.theme.smallPillFill)
-    } else if hasErrorState {
-      badge(
-        l10n.string(.harnessAdapterBadgeCheck),
-        foreground: Color.theme.danger,
-        background: Color.theme.tintRed)
     } else if !status.isAvailable {
       badge(
         l10n.string(.harnessAdapterBadgeMissing),

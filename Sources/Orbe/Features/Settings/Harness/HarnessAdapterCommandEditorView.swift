@@ -32,7 +32,7 @@ struct HarnessAdapterCommandEditorView: View {
         l10n.string(
           editor.activeScope == .global
             ? .harnessAdapterCmdResetGlobal
-            : .harnessAdapterCmdResetWs)
+            : .settingsAgentCmdResetInherited)
       ) {
         editor.reset()
       }
@@ -98,7 +98,7 @@ struct HarnessAdapterCommandEditorView: View {
         placeholder: l10n.string(
           editor.activeScope == .global
             ? .harnessAdapterCmdPlaceholderGl
-            : .harnessAdapterCmdPlaceholderWs),
+            : .settingsAgentCmdPlaceholderWs),
         focusToken: focusToken,
         activeTabKey:
           "\(editor.kind.rawValue):\(editor.activeScope == .global ? "global" : "workspace")",
@@ -133,6 +133,17 @@ struct HarnessAdapterCommandEditorView: View {
 
   private var previewCard: some View {
     let hasError = editor.displayedError != nil
+    let execPreview = editor.previewCustomCommand.map {
+      HarnessAdapterPresentation.formatCommandForPreview($0)
+    }
+    let globalPreview =
+      editor.activeScope == .workspace
+      ? editor.globalSaved.map { HarnessAdapterPresentation.formatCommandForPreview($0) }
+      : nil
+    let hasHiddenChars =
+      (execPreview?.containsHiddenCharacters ?? false)
+      || (globalPreview?.containsHiddenCharacters ?? false)
+
     return VStack(alignment: .leading, spacing: Theme.Space.step) {
       HStack {
         Text(l10n.string(.harnessAdapterCmdPreviewTitle))
@@ -146,15 +157,20 @@ struct HarnessAdapterCommandEditorView: View {
         }
       }
 
+      if hasHiddenChars {
+        HarnessSettingsBanner(
+          style: .warning, message: l10n.string(.harnessAdapterCmdPreviewHiddenWarn))
+      }
+
       VStack(alignment: .leading, spacing: Theme.Space.note) {
-        previewContent
+        previewContent(execPreview: execPreview)
 
         Rectangle()
           .fill(Color.theme.surface1)
           .frame(height: Theme.Stroke.hairline)
           .padding(.vertical, Theme.Space.hair)
 
-        previewFooter
+        previewFooter(globalPreview: globalPreview)
       }
       .opacity(hasError ? Theme.Opacity.disabled : 1)
     }
@@ -167,52 +183,38 @@ struct HarnessAdapterCommandEditorView: View {
         .strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline))
   }
 
-  @ViewBuilder private var previewContent: some View {
-    if let custom = editor.previewCustomCommand {
-      Grid(
-        alignment: .leadingFirstTextBaseline,
-        horizontalSpacing: Theme.Space.beat, verticalSpacing: Theme.Space.note
-      ) {
-        GridRow {
-          Text(l10n.string(.harnessAdapterCmdPreviewExec))
-            .font(Font.theme.meta)
-            .foregroundStyle(Color.theme.textMuted)
-          Text(HarnessAdapterPresentation.shortCommand(custom))
-            .font(Font.theme.codeSmall)
-            .foregroundStyle(Color.theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-      }
-    } else {
-      Grid(
-        alignment: .leadingFirstTextBaseline,
-        horizontalSpacing: Theme.Space.beat, verticalSpacing: Theme.Space.note
-      ) {
-        GridRow {
-          Text(l10n.string(.harnessAdapterCmdPreviewFallback))
-            .font(Font.theme.meta)
-            .foregroundStyle(Color.theme.textMuted)
-          Text(editor.fallbackSummary(l10n))
-            .font(Font.theme.codeSmall)
-            .foregroundStyle(Color.theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+  private func previewContent(
+    execPreview: HarnessSettingsContext.UntrustedDisplayPreview?
+  ) -> some View {
+    let labelKey: L10nKey =
+      execPreview != nil ? .harnessAdapterCmdPreviewExec : .harnessAdapterCmdPreviewFallback
+    let value = execPreview?.text ?? editor.fallbackSummary(l10n)
+    return Grid(
+      alignment: .leadingFirstTextBaseline,
+      horizontalSpacing: Theme.Space.beat, verticalSpacing: Theme.Space.note
+    ) {
+      GridRow {
+        Text(l10n.string(labelKey))
+          .font(Font.theme.meta)
+          .foregroundStyle(Color.theme.textMuted)
+        Text(value)
+          .font(Font.theme.codeSmall)
+          .foregroundStyle(Color.theme.textSecondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
   }
 
-  private var previewFooter: some View {
+  private func previewFooter(
+    globalPreview: HarnessSettingsContext.UntrustedDisplayPreview?
+  ) -> some View {
     VStack(alignment: .leading, spacing: Theme.Space.hair) {
-      if editor.activeScope == .workspace, let globalCmd = editor.globalSaved {
-        Text(
-          l10n.format(
-            .settingsAgentCmdPreviewGlobal, HarnessAdapterPresentation.shortCommand(globalCmd))
-        )
-        .font(Font.theme.meta)
-        .foregroundStyle(Color.theme.textMuted)
-        .fixedSize(horizontal: false, vertical: true)
+      if let globalPreview {
+        Text(l10n.format(.settingsAgentCmdPreviewGlobal, globalPreview.text))
+          .font(Font.theme.meta)
+          .foregroundStyle(Color.theme.textMuted)
+          .fixedSize(horizontal: false, vertical: true)
       }
       Text(l10n.format(.harnessAdapterCmdPreviewFooter, editor.kind.defaultAdapterCommand))
         .font(Font.theme.meta)

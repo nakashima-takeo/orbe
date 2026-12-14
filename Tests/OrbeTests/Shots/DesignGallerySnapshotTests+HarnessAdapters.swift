@@ -22,12 +22,16 @@ extension DesignGallerySnapshotTests {
 
     let l10n = LocalizationStore(language: .ja)
     let rootStage = NSSize(width: 500, height: 520)
-    let detailStage = NSSize(width: 520, height: 520)
+    let listStage = NSSize(width: 520, height: 520)
+    let detailStage = NSSize(width: 520, height: 640)
+    let errorDetailStage = NSSize(width: 520, height: 700)
 
     try renderDefaultAgentGallery(env: env, l10n: l10n, rootStage: rootStage, dir: dir)
-    try renderAdaptersListAndDetailGallery(env: env, l10n: l10n, stage: detailStage, dir: dir)
-    try renderAdaptersProgressAndErrorGallery(env: env, l10n: l10n, stage: detailStage, dir: dir)
-    try renderAdapterCommandEditorGallery(env: env, l10n: l10n, stage: detailStage, dir: dir)
+    try renderAdaptersListAndDetailGallery(
+      env: env, l10n: l10n, listStage: listStage, detailStage: detailStage, dir: dir)
+    try renderAdaptersProgressAndErrorGallery(
+      env: env, l10n: l10n, progressStage: detailStage, errorStage: errorDetailStage, dir: dir)
+    try renderAdapterCommandEditorGallery(env: env, l10n: l10n, stage: listStage, dir: dir)
   }
 
   private func renderDefaultAgentGallery(
@@ -59,7 +63,8 @@ extension DesignGallerySnapshotTests {
   }
 
   private func renderAdaptersListAndDetailGallery(
-    env: AdaptersGalleryEnv, l10n: LocalizationStore, stage: NSSize, dir: URL
+    env: AdaptersGalleryEnv, l10n: LocalizationStore, listStage: NSSize, detailStage: NSSize,
+    dir: URL
   ) throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = "env CLAUDE_ACP=1 claude-agent-acp --stdio"
@@ -70,28 +75,29 @@ extension DesignGallerySnapshotTests {
       env: env, scope: .global, global: global, override: override)
     listPalette.openHarnessAdapters(focusing: nil)
     try writePNG(
-      paletteSnapshot(listPalette.render, canvas: stage).environment(\.localization, l10n),
-      size: stage,
+      paletteSnapshot(listPalette.render, canvas: listStage).environment(\.localization, l10n),
+      size: listStage,
       name: "palette_settings_harness_adapters_list.png", dir: dir)
 
     let detailPalette = makeAdaptersGalleryPalette(
       env: env, scope: .global, global: global, override: override)
     detailPalette.openHarnessAdapters(focusing: .codex)
     try writePNG(
-      paletteSnapshot(detailPalette.render, canvas: stage).environment(\.localization, l10n),
-      size: stage,
+      paletteSnapshot(detailPalette.render, canvas: detailStage).environment(\.localization, l10n),
+      size: detailStage,
       name: "palette_settings_harness_adapter_detail_ready.png", dir: dir)
   }
 
   private func renderAdaptersProgressAndErrorGallery(
-    env: AdaptersGalleryEnv, l10n: LocalizationStore, stage: NSSize, dir: URL
+    env: AdaptersGalleryEnv, l10n: LocalizationStore, progressStage: NSSize, errorStage: NSSize,
+    dir: URL
   ) throws {
     let snapshot = makeGalleryRegistrySnapshot()
 
     let progressCoord = makeGalleryCoordinator(adaptersDir: env.adaptersDir, pathDir: env.pathDir)
     progressCoord.applyPreviewState(
       registrySnapshot: snapshot,
-      operationByKind: [.claude: .install],
+      activeOperationKinds: [.claude],
       progressByKind: [
         .claude: HarnessAdapterProgress(
           kind: .claude, phase: .extracting(entriesProcessed: 18, totalEntries: nil))
@@ -101,8 +107,9 @@ extension DesignGallerySnapshotTests {
       global: SettingsLayer(), override: SettingsLayer())
     progressPalette.openHarnessAdapters(focusing: .claude)
     try writePNG(
-      paletteSnapshot(progressPalette.render, canvas: stage).environment(\.localization, l10n),
-      size: stage,
+      paletteSnapshot(progressPalette.render, canvas: progressStage)
+        .environment(\.localization, l10n),
+      size: progressStage,
       name: "palette_settings_harness_adapter_detail_progress_indeterminate.png", dir: dir)
 
     let errorAdaptersDir = env.adaptersDir.deletingLastPathComponent()
@@ -115,14 +122,14 @@ extension DesignGallerySnapshotTests {
     let errorCoord = makeGalleryCoordinator(adaptersDir: errorAdaptersDir, pathDir: env.pathDir)
     errorCoord.applyPreviewState(
       registrySnapshot: snapshot,
-      errorByKind: [.codex: .unsupportedDistributionSwitch(.codex)])
+      errorByKind: [.codex: .networkError("connection timed out")])
     let errorPalette = makeAdaptersGalleryPalette(
       env: env, resolverOverride: errorResolver, coordinatorOverride: errorCoord, scope: .global,
       global: SettingsLayer(), override: SettingsLayer())
     errorPalette.openHarnessAdapters(focusing: .codex)
     try writePNG(
-      paletteSnapshot(errorPalette.render, canvas: stage).environment(\.localization, l10n),
-      size: stage,
+      paletteSnapshot(errorPalette.render, canvas: errorStage).environment(\.localization, l10n),
+      size: errorStage,
       name: "palette_settings_harness_adapter_detail_error.png", dir: dir)
   }
 
@@ -187,7 +194,7 @@ extension DesignGallerySnapshotTests {
   ) -> HarnessAdapterCoordinator {
     let manager = HarnessAdapterTestSupport.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, pathProvider: { pathDir.path })
-    return HarnessAdapterCoordinator(manager: manager, isKindInUse: { _ in false })
+    return HarnessAdapterCoordinator(manager: manager)
   }
 
   private func makeGalleryRegistrySnapshot() -> HarnessRegistrySnapshot {

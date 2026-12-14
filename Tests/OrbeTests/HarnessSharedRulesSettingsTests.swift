@@ -39,7 +39,6 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
       workspaceRootPath: dir?.path ?? "/nonexistent/orbe-unresolved",
       tabCwd: dir?.path,
       repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude,
       userRoot: TestScratch.caseDir,
       scheduleDebounce: { _, _ in {} },
       copyToClipboard: { _ in }

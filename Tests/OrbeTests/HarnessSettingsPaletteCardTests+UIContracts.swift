@@ -232,7 +232,7 @@ extension HarnessSettingsPaletteCardTests {
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: wsId, workspaceName: "main",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot,
+      userRoot: userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let model = HarnessPromptPreviewModel(context: ctx)
     model.selectTarget(.role(.init(name: "blank", source: .user)))

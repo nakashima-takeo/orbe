@@ -6,10 +6,21 @@ import UniformTypeIdentifiers
 extension WindowController {
   /// Cmd+,。設定パレットを開く（既に開いていれば再フォーカス）。
   func showSettingsPalette() {
+    presentSettingsPalette(preservePendingAdapterRetry: false)
+  }
+
+  private func presentSettingsPalette(preservePendingAdapterRetry: Bool) {
     guard !model.overlay.isModal else { return }
     if model.overlay == .settingsPalette {
       model.settingsPalette?.focus()
       return
+    }
+    if !preservePendingAdapterRetry {
+      MainActor.assumeIsolated {
+        if !harnessRuntime.adapterCoordinator.hasActiveOperations {
+          pendingAdapterRetryTab = nil
+        }
+      }
     }
     let values = ScopedSettingsValues(
       scope: .global,  // 開始は global スコープ
@@ -26,6 +37,14 @@ extension WindowController {
       cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
       hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
       harnessContext: harnessContext)
+    wireSettingsPaletteCallbacks(p)
+    model.settingsPalette = p
+    model.overlay = .settingsPalette
+    p.focus()
+    reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
+  }
+
+  private func wireSettingsPaletteCallbacks(_ p: SettingsPaletteModel) {
     p.onApply = { [weak self] change, scope in self?.applySetting(change, scope: scope) }
     // グローバル ⌘⌘ の権限状態行 → System Settings（プライバシーとセキュリティ › アクセシビリティ）。
     p.onOpenAccessibilitySettings = {
@@ -70,10 +89,6 @@ extension WindowController {
     // 取り込み（デコード→10 秒打ち切り→正規化→`sounds/` へ保存）。値の保存と GC は `onApply` 側。
     p.importSoundFile = { SoundFileImporter.importFile(at: $0) }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
-    model.settingsPalette = p
-    model.overlay = .settingsPalette
-    p.focus()
-    reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
   }
 
   /// ハーネスタブの未導入空状態・バナーから「ACP アダプタ」サブパレットへ直接遷移する。
@@ -83,7 +98,7 @@ extension WindowController {
   ) {
     guard !model.overlay.isModal else { return }
     pendingAdapterRetryTab = sourceTab
-    showSettingsPalette()
+    presentSettingsPalette(preservePendingAdapterRetry: true)
     model.settingsPalette?.openHarnessAdapters(focusing: kind)
   }
 
@@ -142,6 +157,9 @@ extension WindowController {
       settingID: change.id, scope: scope, workspaceId: target.id)
     {
       MainActor.assumeIsolated {
+        if case .adapterCommandChanged(let kind, _, _) = trigger {
+          harnessRuntime.adapterCoordinator.clearError(for: kind)
+        }
         _ = retryEligibleHarnessTabsAfterAdapterChange(trigger)
       }
     }

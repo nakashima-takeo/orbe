@@ -14,7 +14,7 @@ final class HarnessPromptPreviewSubpaletteController: SettingsSubpaletteControll
     self.host = host
     let initialAgent =
       host.effectiveWorkspaceSettings[SettingKeys.harnessDefaultAgent]
-      .flatMap(HarnessAgentKind.init(rawValue:)) ?? context.effectiveHarnessDefaultAgent
+      .flatMap(HarnessAgentKind.init(rawValue:))
     self.previewModel = HarnessPromptPreviewModel(context: context, initialAgent: initialAgent)
   }
 

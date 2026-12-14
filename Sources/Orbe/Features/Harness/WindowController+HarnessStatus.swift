@@ -87,7 +87,6 @@ extension WindowController {
 
   /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` と `.leftMouseDown` 押下前後フックを配線する。
   func wireHarnessWindowEvents() {
-    wireHarnessAdapterCoordinator()
     window.onKeyDown = { [weak self] event in
       guard let self, self.activeHarnessOwnsKeyRouting else { return false }
       return self.activeTab?.harnessBody?.hostView.handleLocalKeyDown(event) ?? false

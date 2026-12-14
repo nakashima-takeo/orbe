@@ -24,10 +24,6 @@ extension L10n {
     .harnessAdapterDetailHint: (
       "↑↓ 選択   ↵ 実行   ⇥ CLI 切替   ←/esc 一覧", "↑↓ Select   ↵ Run   ⇥ Switch CLI   ←/esc List"
     ),
-    .harnessAdapterDetailHintDel: (
-      "↑↓ 選択   ↵ 実行   ⌫ 管理導入削除   ⇥ CLI 切替   ←/esc 一覧",
-      "↑↓ Select   ↵ Run   ⌫ Remove managed   ⇥ Switch CLI   ←/esc List"
-    ),
     .harnessAdapterCmdHint: (
       "↵ 保存（空で解除）   ⇥ スコープ切替   esc 戻る",
       "↵ Save (empty resets)   ⇥ Switch scope   esc Back"
@@ -79,7 +75,11 @@ extension L10n {
     .harnessAdapterActionCancel: ("キャンセル", "Cancel"),
     .harnessAdapterDistMissingTools: ("%@ · 不足: %@", "%@ · Missing: %@"),
     .harnessAdapterUpdateDetail: ("v%@ → v%@", "v%@ → v%@"),
-    .harnessAdapterUpdateDistSwitch: ("v%@ → v%@ · binary → npx", "v%@ → v%@ · binary → npx"),
+    .harnessAdapterUpdateDistSwitch: (
+      "v%@（binary）から v%@（npx）への自動更新には対応していません。管理導入を削除してから再導入してください。",
+      "Automatic updates from v%@ (binary) to v%@ (npx) are not supported. "
+        + "Remove the managed adapter and reinstall."
+    ),
     .harnessAdapterCmdDetailUnset: (
       "未設定（グローバル / この workspace）", "Not set (Global / This workspace)"
     ),
@@ -118,12 +118,10 @@ extension L10n {
     .harnessAdapterProgRemoving: ("管理導入を削除中…", "Removing managed adapter…"),
 
     // MARK: 検出と版の内訳・手動導入案内
-    .harnessAdapterRowCustom: (
-      "優先 1 · カスタム（この workspace 実効）: %@", "1. Custom (workspace effective): %@"
-    ),
-    .harnessAdapterRowManaged: ("優先 2 · 管理導入（アプリ全体）: %@", "2. Managed (app-wide): %@"),
-    .harnessAdapterRowPath: ("優先 3 · PATH: %@", "3. PATH: %@"),
-    .harnessAdapterRowRegistry: ("公式 Registry: %@", "Official Registry: %@"),
+    .harnessAdapterRowCustom: ("優先 1 · カスタム", "1. Custom"),
+    .harnessAdapterRowManaged: ("優先 2 · 管理導入", "2. Managed"),
+    .harnessAdapterRowPath: ("優先 3 · PATH", "3. PATH"),
+    .harnessAdapterRowRegistry: ("公式 Registry", "Official Registry"),
     .harnessAdapterBreakdownUnset: ("未設定", "Not set"),
     .harnessAdapterBreakdownMissing: ("未導入", "Not installed"),
     .harnessAdapterBreakdownNotFound: ("未検出", "Not found"),
@@ -135,7 +133,6 @@ extension L10n {
       "導入済み版は Registry より新しいため更新・ダウングレード対象外です",
       "Installed version is newer than Registry; updates and downgrades are disabled"
     ),
-    .harnessAdapterScopeGlobalTag: ("グローバル", "Global"),
     .harnessAdapterScopeWsOverrideTag: ("この workspace 上書き", "This workspace override"),
     .harnessAdapterRegDetail: ("v%@（%@・%@）", "v%@ (%@ · %@)"),
     .harnessAdapterRegStateUpdate: ("更新あり", "update available"),
@@ -163,14 +160,10 @@ extension L10n {
     // MARK: カスタムコマンド編集
     .harnessAdapterCmdHeading: ("%@ の ACP アダプタコマンド", "%@ ACP adapter command"),
     .harnessAdapterCmdResetGlobal: ("設定を解除", "Clear command"),
-    .harnessAdapterCmdResetWs: ("グローバル継承に戻す", "Reset to inherited"),
     .harnessAdapterCmdBadgeCleared: ("解除しました", "Cleared"),
     .harnessAdapterCmdPlaceholderGl: (
       "空のまま確定すると自動解決（管理導入 → PATH）に戻ります",
       "Confirm empty to fall back to managed / PATH resolution"
-    ),
-    .harnessAdapterCmdPlaceholderWs: (
-      "空のまま確定するとグローバル継承に戻ります", "Confirm empty to reset to inherited"
     ),
     .harnessAdapterCmdPreviewTitle: ("解決プレビュー", "Resolution preview"),
     .harnessAdapterCmdPreviewExec: ("実行", "Exec"),
@@ -182,6 +175,10 @@ extension L10n {
     .harnessAdapterCmdPreviewCodexEnv: (
       "codex 実行時は DISABLE_MCP_CONFIG_FILTERING=true を自動付与",
       "codex automatically receives DISABLE_MCP_CONFIG_FILTERING=true"
+    ),
+    .harnessAdapterCmdPreviewHiddenWarn: (
+      "不可視文字または制御文字が含まれるため、\\u{XXXX} 形式で可視表示しています。",
+      "Contains invisible or control characters, shown as \\u{XXXX}."
     ),
     .harnessAdapterCmdWarnCompound: (
       "複合コマンド（; / && / || / | / &）が含まれています。引数は末尾のコマンドにだけ渡されます（このまま保存できます）。",
