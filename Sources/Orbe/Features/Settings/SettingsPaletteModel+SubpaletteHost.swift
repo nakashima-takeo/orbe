@@ -4,8 +4,6 @@ import Foundation
 extension SettingsPaletteModel {
   var subpaletteSelectedIndex: Int { render.selected }
 
-  var subpaletteQuery: String { render.query }
-
   func isSubpaletteRowEnabled(at index: Int) -> Bool {
     render.rows.indices.contains(index) && render.rows[index].enabled
   }
@@ -137,10 +135,5 @@ extension SettingsPaletteModel {
   func queryChangedSubpalette() {
     guard let controller = activeSubpalette else { return }
     MainActor.assumeIsolated { controller.handleQueryChange() }
-  }
-
-  func selectionChangedSubpalette(_ index: Int) {
-    guard let controller = activeSubpalette else { return }
-    MainActor.assumeIsolated { controller.handleSelectionChanged(index) }
   }
 }

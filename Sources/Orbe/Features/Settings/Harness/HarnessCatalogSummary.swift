@@ -212,8 +212,8 @@ final class HarnessSettingsSession {
       SettingsSubpaletteEntry(
         id: .harnessSkills,
         labelKey: .settingsHarnessSkillsLabel,
-        detail: { l10n in
-          MainActor.assumeIsolated { summary.summary?.skillsRootDetail(l10n: l10n) }
+        detail: Self.makeCatalogDetail(summary: summary, configStore: ctx.configStore) {
+          $0.skillsRootDetail(l10n: $1)
         },
         makeController: { host in
           HarnessSkillsSubpaletteController(
@@ -223,8 +223,8 @@ final class HarnessSettingsSession {
       SettingsSubpaletteEntry(
         id: .harnessRoles,
         labelKey: .settingsHarnessRolesLabel,
-        detail: { l10n in
-          MainActor.assumeIsolated { summary.summary?.rolesRootDetail(l10n: l10n) }
+        detail: Self.makeCatalogDetail(summary: summary, configStore: ctx.configStore) {
+          $0.rolesRootDetail(l10n: $1)
         },
         makeController: { host in
           HarnessRolesSubpaletteController(
@@ -246,5 +246,19 @@ final class HarnessSettingsSession {
         }
       ),
     ]
+  }
+
+  private static func makeCatalogDetail(
+    summary: HarnessCatalogSummarySession,
+    configStore: HarnessConfigStore,
+    format: @escaping (HarnessCatalogSummary, LocalizationStore) -> String?
+  ) -> (LocalizationStore) -> String? {
+    { l10n in
+      MainActor.assumeIsolated {
+        guard let loaded = summary.summary else { return nil }
+        guard configStore.isAvailable else { return l10n.string(.settingsHarnessCatDbUnavailShort) }
+        return format(loaded, l10n)
+      }
+    }
   }
 }

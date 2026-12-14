@@ -266,14 +266,6 @@ extension SettingsPaletteModel {
     rebuild()
   }
 
-  func handleSelectionChanged(_ index: Int) {
-    if case .subpalette = mode {
-      selectionChangedSubpalette(index)
-    } else {
-      previewSelectedRow()
-    }
-  }
-
   /// direction は ±1。範囲・刻みは descriptor の domain から読む。現在値は実効値（スコープ依存）。
   private func adjustStepper(_ d: SettingDescriptor, _ direction: Int) {
     guard case .intRange(let range, let step, _) = d.domain,

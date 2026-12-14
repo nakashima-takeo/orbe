@@ -48,10 +48,6 @@ final class SettingsSubpaletteHost {
     owner?.subpaletteSelectedIndex ?? 0
   }
 
-  var query: String {
-    owner?.subpaletteQuery ?? ""
-  }
-
   var globalSettings: SettingsLayer {
     owner?.values.global ?? SettingsLayer()
   }
@@ -113,7 +109,6 @@ protocol SettingsSubpaletteController: AnyObject {
   func handleTab(forward: Bool) -> Bool
   func handleTapSegment(_ index: Int)
   func handleQueryChange()
-  func handleSelectionChanged(_ index: Int)
 
   /// 画面離脱・オーバーレイ差し替え・アプリ終了時の同期フラッシュ口（冪等）。
   func willLeave()
@@ -129,6 +124,5 @@ extension SettingsSubpaletteController {
   func handleTab(forward: Bool) -> Bool { false }
   func handleTapSegment(_ index: Int) {}
   func handleQueryChange() {}
-  func handleSelectionChanged(_ index: Int) {}
   func willLeave() {}
 }

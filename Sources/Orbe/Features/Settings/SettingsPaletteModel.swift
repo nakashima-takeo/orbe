@@ -222,7 +222,7 @@ import SwiftUI
     render.onEscape = { [weak self] in self?.escape() }
     render.onDelete = { [weak self] in self?.deleteKey() }
     render.onQueryChange = { [weak self] in self?.queryChanged() }
-    render.onSelectionChanged = { [weak self] index in self?.handleSelectionChanged(index) }
+    render.onSelectionChanged = { [weak self] _ in self?.previewSelectedRow() }
     render.onTab = { [weak self] in self?.handleTab(forward: true) ?? false }
     render.onBacktab = { [weak self] in self?.handleTab(forward: false) ?? false }
     render.onTapSegment = { [weak self] i in self?.tapSegment(i) }

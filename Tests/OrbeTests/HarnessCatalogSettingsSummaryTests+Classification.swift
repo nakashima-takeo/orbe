@@ -120,4 +120,38 @@ extension HarnessCatalogSettingsSummaryTests {
         source: .repository, badge: okBadge, overrideStatus: okRepo.overrideStatus, l10n: ja
       ).contains("上書き候補"))
   }
+
+  /// 初回走査の着地前は DB 利用不可でも root 補足は `nil` を保ち、
+  /// 走査着地後に設定 DB が利用不可へ落ちた場合は root 補足が「DB 利用不可」へ切り替わることを検証する。
+  func testRootCatalogBadgesReflectLiveConfigDbUnavailabilityAfterScanCompletes() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let repoDir = try makeDir("live-db-unavail-repo", git: true)
+    let userRoot = try makeDir("live-db-unavail-user", git: false)
+    let ctx = makeContext(
+      store: store, dir: repoDir, userRoot: userRoot,
+      loadCatalogSummaryAsync: { _ in
+        HarnessCatalogSummary(
+          isConfigAvailable: true, untrustedSkillCount: 1, untrustedRoleCount: 2)
+      })
+    let palette = makePalette(context: ctx)
+    let skillIdx = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessSkills)))
+    let roleIdx = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessRoles)))
+    XCTAssertNil(palette.render.rows[skillIdx].detail, "初回走査前は nil 契約を維持")
+    XCTAssertNil(palette.render.rows[roleIdx].detail, "初回走査前は nil 契約を維持")
+
+    palette.startHarnessCatalogScan()
+    pumpMain(
+      until: { palette.harnessSession?.catalogSummary.summary != nil },
+      "初回走査が完了")
+
+    XCTAssertEqual(palette.render.rows[skillIdx].detail, "未信頼 1")
+    XCTAssertEqual(palette.render.rows[roleIdx].detail, "未信頼 2")
+
+    // 初回走査後に設定 DB が利用不可へ落ちたら、root の再構築時に即座に「DB 利用不可」へ切り替わる。
+    store.close()
+    palette.refreshRootHarnessBadges()
+    XCTAssertEqual(palette.render.rows[skillIdx].detail, "DB 利用不可")
+    XCTAssertEqual(palette.render.rows[roleIdx].detail, "DB 利用不可")
+  }
 }
