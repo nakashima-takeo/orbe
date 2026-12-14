@@ -71,6 +71,8 @@ import SwiftUI
   /// 状態一覧からアイコン候補へ潜る前にいた状態行の index（agentIcon から agentStates へ戻る復元用）。
   var stateRowBeforeDrill = 0
 
+  /// パレット 1 開封ごとのハーネス可変セッション（非同期件数集計と入口配列を専有）。
+  @ObservationIgnored let harnessSession: HarnessSettingsSession?
   /// ルートのハーネスセクションへ登録する委譲サブパレット入口。
   let harnessEntries: [SettingsSubpaletteEntry]
   /// 現在開いている委譲サブパレットのコントローラ（単一スロット）。
@@ -193,14 +195,17 @@ import SwiftUI
     self.hasResolvedCatalog = hasResolvedCatalog
     self.localization = localization
     self.cmdTapPermissionGranted = cmdTapPermissionGranted
+    let session = harnessContext.map { ctx in MainActor.assumeIsolated { ctx.makeSession() } }
+    self.harnessSession = session
     self.harnessEntries =
-      harnessEntries
-      ?? harnessContext.map { ctx in MainActor.assumeIsolated { ctx.makeEntries() } }
-      ?? []
+      harnessEntries ?? session.map { s in MainActor.assumeIsolated { s.entries } } ?? []
     render.onScrimTap = { [weak self] in self?.dismissFromSubpalette() }
     render.onTapRow = { [weak self] i in
-      self?.render.selected = i
-      self?.activate()
+      guard let self, self.render.rows.indices.contains(i), self.render.rows[i].enabled else {
+        return
+      }
+      self.render.selected = i
+      self.activate()
     }
     render.onUp = { [weak self] in self?.render.move(-1) }
     render.onDown = { [weak self] in self?.render.move(1) }
@@ -216,6 +221,7 @@ import SwiftUI
     render.onTab = { [weak self] in self?.handleTab(forward: true) ?? false }
     render.onBacktab = { [weak self] in self?.handleTab(forward: false) ?? false }
     render.onTapSegment = { [weak self] i in self?.tapSegment(i) }
+    bindHarnessCatalogSummary()
     rebuild()
     render.place(rootRowIndex(for: .setting(.fontSize)) ?? 0)
     render.clampSelection()
