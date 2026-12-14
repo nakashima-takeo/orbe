@@ -148,6 +148,16 @@ struct HarnessStreamBanner: Equatable {
 enum HarnessStreamScreenMode: Equatable {
   case statePanel(HarnessStatePanelKind)
   case stream(banner: HarnessStreamBanner?)
+
+  var isStream: Bool {
+    if case .stream = self { return true }
+    return false
+  }
+
+  var hasBanner: Bool {
+    if case .stream(let banner) = self { return banner != nil }
+    return false
+  }
 }
 
 struct HarnessSessionMeta: Equatable {

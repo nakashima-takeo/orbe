@@ -3,32 +3,36 @@ import Foundation
 /// `HarnessStreamModel` の状態投影・確定／進行中分離更新・分離キャッシュ・パンくず算出。
 extension HarnessStreamModel {
   func reloadAll() {
+    let before = captureRuntimeSyncBefore()
     if let preview = previewSource {
       screenMode = preview.screenMode
       sessions = preview.sessions.sorted { $0.seq < $1.seq }
       inquiries = preview.inquiries
+      applyRuntimeFlagsAndChildModels()
       _ = resetInspectedSessionIfMissing()
       pendingMarkdownSlot = nil
       rebuildDisplayedSession()
-      syncRuntimeSnapshot()
+      finishRuntimeSync(from: before)
       return
     }
     guard let body = boundBody, !body.isClosed else {
+      applyRuntimeFlagsAndChildModels()
       clearStreamContent()
-      syncRuntimeSnapshot()
+      finishRuntimeSync(from: before)
       return
     }
     screenMode = deriveScreenMode(from: body)
     sessions = deriveSessions(from: body)
     inquiries = liveHub?.inquiries ?? []
+    applyRuntimeFlagsAndChildModels()
     _ = resetInspectedSessionIfMissing()
     pendingMarkdownSlot = nil
-    if case .stream = screenMode {
+    if screenMode.isStream {
       rebuildDisplayedSession()
     } else {
       clearStreamContent()
     }
-    syncRuntimeSnapshot()
+    finishRuntimeSync(from: before)
   }
 
   func handleHubEvent(_ event: HarnessHubEvent) {
@@ -84,6 +88,9 @@ extension HarnessStreamModel {
     let sid = activeDisplayedSessionId
     let pending = pendingEntries(for: sid)
     if pending.isEmpty {
+      if !displayedPendingItems.isEmpty {
+        focusCoordinator.evacuateOtherInStream(in: boundBody?.hostView, isLive: isLive)
+      }
       displayedPendingItems = []
       pendingMarkdownSlot = nil
       return

@@ -16,10 +16,13 @@ struct HarnessInquiryDockView: View {
         .padding(.horizontal, Theme.Layout.harnessStreamPadX)
         .frame(maxWidth: .infinity)
         .background {
-          HarnessInquiryFocusHost(
-            focusCoordinator: stream.focusCoordinator,
-            onWindow: { stream.handleDockFocusViewAttached() }
-          )
+          ZStack {
+            HarnessInquiryFocusHost(
+              focusCoordinator: stream.focusCoordinator,
+              onWindow: { stream.handleDockFocusViewAttached() }
+            )
+            HarnessFocusRegionAnchor(region: .dock, focusCoordinator: stream.focusCoordinator)
+          }
         }
         .onChange(of: stream.inquiryFocusRequest, initial: true) { _, _ in
           stream.handleDockFocusViewAttached()

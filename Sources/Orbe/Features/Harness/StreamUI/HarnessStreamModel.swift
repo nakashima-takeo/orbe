@@ -90,6 +90,7 @@ final class HarnessStreamModel {
   @ObservationIgnored var currentSessionDiffReuse: [HarnessDiffCacheKey: HarnessDiffResult] = [:]
   @ObservationIgnored var pendingMarkdownSlot: (text: String, blocks: [PrCommentBlock])?
   @ObservationIgnored var serialCounter: UInt64 = 0
+  @ObservationIgnored var lastSyncedScreenMode: HarnessStreamScreenMode = .statePanel(.dormant)
 
   var activeDisplayedSessionId: String { inspectedSessionId ?? rootSessionId }
 
@@ -213,12 +214,18 @@ final class HarnessStreamModel {
     let sid = sessionId ?? activeDisplayedSessionId
     var state = sessionStates[sid] ?? HarnessSessionViewState()
     let current = state.expandedOverrides[logId] ?? expandAllLogs
+    if current, sid == activeDisplayedSessionId {
+      focusCoordinator.evacuateOtherInStream(in: boundBody?.hostView, isLive: isLive)
+    }
     state.expandedOverrides[logId] = !current
     sessionStates[sid] = state
   }
 
   func toggleExpandAllLogs() {
-    guard case .stream = screenMode else { return }
+    guard screenMode.isStream else { return }
+    if expandAllLogs {
+      focusCoordinator.evacuateOtherInStream(in: boundBody?.hostView, isLive: isLive)
+    }
     expandAllLogs.toggle()
     for sid in sessionStates.keys {
       sessionStates[sid]?.expandedOverrides.removeAll()
@@ -343,7 +350,7 @@ final class HarnessStreamModel {
   }
 
   private func applyDisplayedSessionSwitch(to normalized: String?) {
-    focusCoordinator.evacuateOtherForStreamSwitch(in: boundBody?.hostView, isLive: isLive)
+    focusCoordinator.evacuateOtherInStream(in: boundBody?.hostView, isLive: isLive)
     let previousId = activeDisplayedSessionId
     sessionStates[previousId]?.scrollRequest = nil
     inspectedSessionId = normalized

@@ -22,19 +22,27 @@ extension HarnessStreamModel {
     }
   }
 
-  func syncRuntimeSnapshot() {
-    let wasLive = isLive
-    let hadInquiries = !inquiryDock.inquiries.isEmpty
-    let previousActiveInquiryId = inquiryDock.activeInquiryId
-    let wasOtherAvailable = inquiryDock.isOtherInputAvailable
+  struct RuntimeSyncBefore {
+    let wasLive: Bool
+    let previousScreenMode: HarnessStreamScreenMode
+    let hadInquiries: Bool
+    let previousActiveInquiryId: String?
+    let wasOtherAvailable: Bool
+  }
+
+  func captureRuntimeSyncBefore() -> RuntimeSyncBefore {
+    RuntimeSyncBefore(
+      wasLive: isLive,
+      previousScreenMode: lastSyncedScreenMode,
+      hadInquiries: !inquiryDock.inquiries.isEmpty,
+      previousActiveInquiryId: inquiryDock.activeInquiryId,
+      wasOtherAvailable: inquiryDock.isOtherInputAvailable
+    )
+  }
+
+  func applyRuntimeFlagsAndChildModels() {
     if let preview = previewSource {
-      let defaultLive: Bool
-      if case .stream(let banner) = screenMode {
-        defaultLive = banner == nil
-      } else {
-        defaultLive = false
-      }
-      isLive = preview.isLiveOverride ?? defaultLive
+      isLive = preview.isLiveOverride ?? (screenMode.isStream && !screenMode.hasBanner)
       hasRunningTurn = preview.hasRunningTurn
       isModelSwitching = preview.isModelSwitching
       queuedHumanInputs = preview.queuedHumanInputs
@@ -51,46 +59,48 @@ extension HarnessStreamModel {
     }
     inquiryDock.sync(inquiries: isLive ? inquiries : [])
     composer.sync(
-      cwd: resolvedCwdPath(),
-      isLive: isLive,
-      hasRunningTurn: hasRunningTurn,
-      hasInquiries: !inquiries.isEmpty
-    )
-    reconcileFocusAfterRuntimeSync(
-      wasLive: wasLive,
-      hadInquiries: hadInquiries,
-      previousActiveInquiryId: previousActiveInquiryId,
-      wasOtherAvailable: wasOtherAvailable
-    )
+      cwd: resolvedCwdPath(), isLive: isLive,
+      hasRunningTurn: hasRunningTurn, hasInquiries: !inquiries.isEmpty)
+  }
+
+  func finishRuntimeSync(from before: RuntimeSyncBefore) {
+    reconcileFocusAfterRuntimeSync(from: before)
+    lastSyncedScreenMode = screenMode
     actions.onStreamStateChanged()
   }
 
-  private func reconcileFocusAfterRuntimeSync(
-    wasLive: Bool,
-    hadInquiries: Bool,
-    previousActiveInquiryId: String?,
-    wasOtherAvailable: Bool
-  ) {
-    if !wasLive, isLive {
+  func syncRuntimeSnapshot() {
+    let before = captureRuntimeSyncBefore()
+    applyRuntimeFlagsAndChildModels()
+    finishRuntimeSync(from: before)
+  }
+
+  private func reconcileFocusAfterRuntimeSync(from before: RuntimeSyncBefore) {
+    let hostView = boundBody?.hostView
+    if !before.previousScreenMode.isStream, screenMode.isStream {
+      focusCoordinator.evacuateOtherInStatePanel(in: hostView)
+    }
+    if before.previousScreenMode.hasBanner, screenMode.isStream, !screenMode.hasBanner {
+      focusCoordinator.evacuateOtherInBanner(in: hostView, isLive: isLive)
+    }
+    if !before.wasLive, isLive {
       focusCoordinator.applyLiveLandingIfOwned(
-        in: boundBody?.hostView,
+        in: hostView,
         isLive: isLive,
         hasInquiries: !inquiries.isEmpty,
         isOtherInputAvailable: inquiryDock.isOtherInputAvailable
       )
     }
-    if hadInquiries, inquiryDock.inquiries.isEmpty {
-      focusCoordinator.handleInquiriesEmptied(in: boundBody?.hostView, isLive: isLive)
-    } else if isLive, !inquiryDock.inquiries.isEmpty,
-      inquiryDock.activeInquiryId != previousActiveInquiryId
-        || (wasOtherAvailable && !inquiryDock.isOtherInputAvailable)
+    if before.hadInquiries, inquiryDock.inquiries.isEmpty {
+      focusCoordinator.handleInquiriesEmptied(in: hostView, isLive: isLive)
+    } else if isLive, before.hadInquiries, !inquiryDock.inquiries.isEmpty,
+      inquiryDock.activeInquiryId != before.previousActiveInquiryId
+        || (before.wasOtherAvailable && !inquiryDock.isOtherInputAvailable)
     {
-      focusCoordinator.handleInquirySubtreeChanged(in: boundBody?.hostView)
+      focusCoordinator.handleInquirySubtreeChanged(in: hostView)
     }
-    let isStreamMode: Bool
-    if case .stream = screenMode { isStreamMode = true } else { isStreamMode = false }
-    if !isLive || !isStreamMode {
-      focusCoordinator.evacuateToHostIfNeeded(in: boundBody?.hostView)
+    if !isLive || !screenMode.isStream {
+      focusCoordinator.evacuateToHostIfNeeded(in: hostView)
     }
   }
 

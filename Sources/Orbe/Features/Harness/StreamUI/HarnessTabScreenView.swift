@@ -24,9 +24,16 @@ struct HarnessTabScreenView<Dock: View, Footer: View>: View {
       switch model.screenMode {
       case .statePanel(let panelKind):
         HarnessTabStateView(kind: panelKind, actions: model.actions)
+          .background {
+            HarnessFocusRegionAnchor(
+              region: .statePanel, focusCoordinator: model.focusCoordinator)
+          }
       case .stream(let banner):
         if let banner {
           HarnessStreamBannerView(banner: banner, actions: model.actions)
+            .background {
+              HarnessFocusRegionAnchor(region: .banner, focusCoordinator: model.focusCoordinator)
+            }
         }
         if !model.breadcrumbs.isEmpty {
           HarnessBreadcrumbBar(crumbs: model.breadcrumbs) { target in
@@ -35,6 +42,9 @@ struct HarnessTabScreenView<Dock: View, Footer: View>: View {
         }
         HarnessSessionStreamView(data: model.makeSessionStreamData())
           .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background {
+            HarnessFocusRegionAnchor(region: .stream, focusCoordinator: model.focusCoordinator)
+          }
       }
       dock()
       footer()

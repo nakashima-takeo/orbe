@@ -259,6 +259,9 @@ final class HarnessInquiryDockModel {
   func togglePermissionRawInput() {
     guard let inquiry = activeInquiry, inquiry.isPermission else { return }
     var draft = permissionDraft(for: inquiry.id)
+    if draft.isRawInputExpanded, let stream {
+      stream.focusCoordinator.evacuateOtherInDock(in: stream.boundBody?.hostView)
+    }
     draft.isRawInputExpanded.toggle()
     permissionDraftsById[inquiry.id] = draft
   }
@@ -270,11 +273,6 @@ final class HarnessInquiryDockModel {
     {
       return
     }
-    submitPermission(inquiryId: inquiryId, optionId: optionId)
-  }
-
-  private func submitPermission(inquiryId: String, optionId: String) {
-    guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
     submitAnswer(inquiryId: inquiry.id, answer: .permission(optionId: optionId))
   }
 
