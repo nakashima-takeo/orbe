@@ -17,7 +17,7 @@ private struct SummaryScanEntry {
   var cancelled: Bool
 }
 
-private final class SummaryScanGate: @unchecked Sendable {
+final class SummaryScanGate: @unchecked Sendable {
   private var entries: [SummaryScanEntry] = []
   private(set) var callCount = 0
   private(set) var cancelledCount = 0

@@ -82,8 +82,12 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     var busyKinds: [HarnessCloseGate.QuitBusyKind] = []
     var replies: [Bool] = []
     delegate.replyToShouldTerminate = { replies.append($0) }
+    ControlServer.shared.start(target: wc)
+    ControlServer.shared.queue.sync {}
+    defer { ControlServer.shared.stop() }
+    assertControlServerAlive(for: wc)
 
-    // 1. 未保存キャンセル → busy 確認は出ず .terminateCancel。
+    // 1. 未保存キャンセル → busy 確認は出ず .terminateCancel、ControlServer は停止しない。
     let doc = try wc.current.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)
     delegate.confirmUnsaved = { _, _ in
@@ -97,20 +101,18 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertEqual(unsavedCalls, 1)
     XCTAssertTrue(busyKinds.isEmpty)
     XCTAssertEqual(delegate.terminationState, .idle)
+    assertControlServerAlive(for: wc)
 
-    // 2. 統合確認の 3 種（terminalOnly / both / harnessOnly）が 1 回だけ呼ばれる。
+    // 2. 統合確認の 3 種（terminalOnly / both / harnessOnly）が 1 回だけ呼ばれ、キャンセルで停止しない。
     delegate.confirmUnsaved = { _, _ in true }
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
-    XCTAssertEqual(busyKinds, [.terminalOnly])
-
     let (hub, inquiry) = try attachBusyHub(
       to: wc.current.tabs[0], in: wc, workspace: wc.current, permissionTitle: "quit-gate")
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
-    XCTAssertEqual(busyKinds, [.terminalOnly, .both])
-
     delegate.hasTerminalProcessForQuit = { false }
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
     XCTAssertEqual(busyKinds, [.terminalOnly, .both, .harnessOnly])
+    assertControlServerAlive(for: wc)
 
     // 3. .idle 常駐親のみなら confirmBusy 未呼出のまま .terminateLater → 回収完了で reply(true) 1 回。
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
@@ -120,6 +122,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
     XCTAssertTrue(busyKinds.isEmpty, ".idle 常駐親では確認を出さない")
     XCTAssertTrue(wc.isTerminatingHarness)
+    assertControlServerStoppedSynchronously()
     XCTAssertEqual(delegate.terminationState, .shuttingDown)
     // .shuttingDown 中の再入は再確認せず .terminateLater。
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
@@ -133,11 +136,31 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
       "アプリ終了では DB に閉鎖マークを付けない")
 
     // 4. 生存ハブ 0 件の別 AppDelegate は即時 .terminateNow。
+    assertImmediateTerminateNow(for: wc)
+  }
+
+  private func assertImmediateTerminateNow(for wc: WindowController) {
     let immediate = AppDelegate()
     immediate.confirmUnsaved = { _, _ in true }
     immediate.hasTerminalProcessForQuit = { false }
     XCTAssertEqual(immediate.handleShouldTerminate(windowController: wc), .terminateNow)
     XCTAssertEqual(immediate.terminationState, .readyToTerminate)
+  }
+
+  private func assertControlServerAlive(
+    for wc: WindowController, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertTrue(
+      ControlServer.shared.target === wc, "確認キャンセル時は ControlServer を維持", file: file, line: line)
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: ControlServer.shared.socketPath),
+      file: file, line: line)
+  }
+
+  private func assertControlServerStoppedSynchronously() {
+    XCTAssertNil(ControlServer.shared.target, "終了確定直後に ControlServer を同期停止する")
+    ControlServer.shared.queue.sync {}
+    XCTAssertFalse(FileManager.default.fileExists(atPath: ControlServer.shared.socketPath))
   }
 
   /// `WindowController.deinit` が子プロセスへ同期 `SIGTERM` を送り、回収未完のままでも SQLite `EXCLUSIVE` ロックを即解放する。

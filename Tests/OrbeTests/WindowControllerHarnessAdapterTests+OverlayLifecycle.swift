@@ -55,7 +55,10 @@ extension WindowControllerHarnessAdapterTests {
       wc.harnessAdapterCoordinator.noticeByKind[.codex], expectedNotice,
       "別オーバーレイ閉鎖で裏完了の未確認結果を誤消去しない")
 
-    // 別オーバーレイ差し替え後に .updateChanges を開閉しても旧設定パレットへ誤復帰しない。
+    // 別オーバーレイ差し替え後に dismissPalette() を挟まず直接 .updateChanges を開閉しても旧設定パレットへ誤復帰しない。
+    wc.openHarnessAdapterSettings(focusing: .codex)
+    wc.showWorkspacePalette()
+    XCTAssertNil(wc.model.settingsPalette)
     wc.updateState.markReady(.init(version: "9.9.9", notes: "notes", date: nil, size: 1))
     wc.showUpdateChanges()
     XCTAssertEqual(wc.presentedOverlay, .updateChanges)
@@ -86,6 +89,12 @@ extension WindowControllerHarnessAdapterTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
+
+    let skillDir = URL(fileURLWithPath: repo.root)
+      .appendingPathComponent(".orbe/skills/check", isDirectory: true)
+    try FileManager.default.createDirectory(at: skillDir, withIntermediateDirectories: true)
+    try Data("---\nname: check\ndescription: check\n---\nbody\n".utf8)
+      .write(to: skillDir.appendingPathComponent("SKILL.md"))
 
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: true))
@@ -123,6 +132,23 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(wc.model.settingsPalette === palette)
     XCTAssertTrue(ctrl.detailRows.contains(.errorBanner), "ライブ更新が維持されエラーバナーが反映済み")
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab)
+
+    try assertInitialCatalogScanSurvivesUpdateChanges(in: wc)
+  }
+
+  private func assertInitialCatalogScanSurvivesUpdateChanges(in wc: WindowController) throws {
+    // 開封直後の初期カタログ集計も .updateChanges 往復で破壊されず root 補足へ着地する。
+    wc.dismissPalette()
+    wc.showSettingsPalette()
+    let freshPalette = try XCTUnwrap(wc.model.settingsPalette)
+    wc.showUpdateChanges()
+    wc.dismissUpdateChanges()
+    XCTAssertTrue(wc.model.settingsPalette === freshPalette)
+    pumpMain(
+      until: { freshPalette.harnessSession?.catalogSummary.summary != nil },
+      ".updateChanges 往復後も初期カタログ集計が完了する")
+    let skillIdx = try XCTUnwrap(freshPalette.rootRowIndex(for: .subpalette(.harnessSkills)))
+    XCTAssertEqual(freshPalette.render.rows[skillIdx].detail, "未信頼 1")
   }
 
   /// 設定パレット開封後にアクティブ workspace が別 WS へ切り替わっても、workspace スコープの
@@ -170,9 +196,11 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertNil(wsB.settingsOverride?[SettingKeys.harnessAdapterCommandCodex])
     XCTAssertEqual(bodyB.connectFailure, .adapterNotInstalled(.codex), "WS-B へ誤自動再接続しない")
 
-    // 開封時 WS-A 削除後は同じ onApply を呼んでも無視され WS-B を汚さない。
+    // 開封時 WS-A 削除後は同じ onApply を呼んでも無視され、削除済み WS-A も WS-B も汚さない。
     wc.closeWorkspace(0, origin: .controlAPI)
     palette.onApply(SettingChange(SettingKeys.harnessAdapterCommandClaude, cmd), .workspace)
+    XCTAssertNil(
+      wsA.settingsOverride?[SettingKeys.harnessAdapterCommandClaude], "削除済み WS-A へ書き込まない")
     XCTAssertNil(wsB.settingsOverride?[SettingKeys.harnessAdapterCommandClaude])
   }
 
@@ -182,19 +210,22 @@ extension WindowControllerHarnessAdapterTests {
   func testCloseWorkspaceSettlesFrontAndBackgroundSettingsPaletteBeforeDeletingConfig() throws {
     let dirB = TestScratch.caseDir.appendingPathComponent("ws-close-b", isDirectory: true)
     let dirC = TestScratch.caseDir.appendingPathComponent("ws-close-c", isDirectory: true)
+    let dirD = TestScratch.caseDir.appendingPathComponent("ws-close-d", isDirectory: true)
     try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: dirC, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: dirD, withIntermediateDirectories: true)
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "ws-a", rootPath: repo.root, activeTab: 0, tabs: []),
       WorkspaceState(name: "ws-b", rootPath: dirB.path, activeTab: 0, tabs: []),
       WorkspaceState(name: "ws-c", rootPath: dirC.path, activeTab: 0, tabs: []),
+      WorkspaceState(name: "ws-d", rootPath: dirD.path, activeTab: 0, tabs: []),
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. 前面 .settingsPalette で workspace 層の未フラッシュ下書き保持中に制御 API で削除。
+    // 1. 無関係な別 WS の削除では前面設定パレットを維持し、紐づく WS 削除時のみ清算・閉鎖する。
     let wsAId = wc.workspaces[0].id
     wc.showSettingsPalette()
     let pA = try XCTUnwrap(wc.model.settingsPalette)
@@ -202,6 +233,10 @@ extension WindowControllerHarnessAdapterTests {
     let ctrlA = try XCTUnwrap(pA.activeSubpalette as? HarnessInstructionsSubpaletteController)
     ctrlA.editor.selectLayer(.workspace)
     ctrlA.editor.currentDraft = "orphan-front"
+
+    wc.closeWorkspace(wc.workspaces.count - 1, origin: .controlAPI)
+    XCTAssertEqual(wc.presentedOverlay, .settingsPalette, "無関係な別 WS 削除では設定パレットを閉じない")
+    XCTAssertTrue(wc.model.settingsPalette === pA)
 
     wc.closeWorkspace(0, origin: .controlAPI)
     XCTAssertEqual(wc.presentedOverlay, .none, "削除対象 WS に紐づく前面設定パレットを閉じる")

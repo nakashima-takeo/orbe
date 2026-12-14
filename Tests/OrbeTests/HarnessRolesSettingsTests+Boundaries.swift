@@ -119,6 +119,9 @@ extension HarnessRolesSettingsTests {
 
     XCTAssertEqual(ctrl.page, .list(expectedList), "\(subdir): DB 破損で一覧面へ fail-closed 復帰")
     XCTAssertFalse(ctrl.catalog.full.isConfigAvailable)
+    XCTAssertEqual(
+      palette.harnessSession?.catalogSummary.summary?.isConfigAvailable, false,
+      "\(subdir): 運転中 DB 破損が catalogSummary へ即同期される")
     XCTAssertNotNil(ctrl.overviewError)
     XCTAssertNil(ctrl.detailError)
     XCTAssertNil(ctrl.assignmentError)
@@ -130,6 +133,11 @@ extension HarnessRolesSettingsTests {
         ctrl.catalogRows[palette.render.selected], expectedCatalogRow,
         "\(subdir): カタログ一覧の元の役割行へ選択復元する")
     }
+    palette.render.onLeft()
+    let roleIdx = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessRoles)))
+    let skillIdx = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessSkills)))
+    XCTAssertEqual(palette.render.rows[roleIdx].detail, "DB 利用不可", "\(subdir): root 役割行も DB 利用不可")
+    XCTAssertEqual(palette.render.rows[skillIdx].detail, "DB 利用不可", "\(subdir): root スキル行も DB 利用不可")
   }
 
   /// 設定パレットからのスキル信頼・改ざん・取消および役割信頼・割り当て変更（グローバル／workspace 上書き・リセット）が

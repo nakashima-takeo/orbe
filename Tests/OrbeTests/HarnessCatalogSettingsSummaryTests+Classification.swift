@@ -140,6 +140,15 @@ extension HarnessCatalogSettingsSummaryTests {
     XCTAssertNil(palette.render.rows[skillIdx].detail, "初回走査前は nil 契約を維持")
     XCTAssertNil(palette.render.rows[roleIdx].detail, "初回走査前は nil 契約を維持")
 
+    // 初回走査着地前は DB がすでに利用不可でも root 補足は nil のまま保つ（summary == nil 優先）。
+    let closedStore = HarnessConfigStore.open()
+    closedStore.close()
+    XCTAssertFalse(closedStore.isAvailable)
+    let closedPalette = makePalette(
+      context: makeContext(store: closedStore, dir: repoDir, userRoot: userRoot))
+    XCTAssertNil(closedPalette.render.rows[skillIdx].detail, "未走査時は DB 利用不可でも nil を維持")
+    XCTAssertNil(closedPalette.render.rows[roleIdx].detail, "未走査時は DB 利用不可でも nil を維持")
+
     palette.startHarnessCatalogScan()
     pumpMain(
       until: { palette.harnessSession?.catalogSummary.summary != nil },
@@ -153,5 +162,67 @@ extension HarnessCatalogSettingsSummaryTests {
     palette.refreshRootHarnessBadges()
     XCTAssertEqual(palette.render.rows[skillIdx].detail, "DB 利用不可")
     XCTAssertEqual(palette.render.rows[roleIdx].detail, "DB 利用不可")
+  }
+
+  /// `HarnessRolesSubpaletteController` の入場・信頼操作で `HarnessCatalogSummarySession` が同期され、
+  /// 先行非同期走査の古い結果が破棄されて root の「役割」行補足が巻き戻らないこと、
+  /// および走査着地前に DB が利用不可へ落ちた場合も「DB 利用不可」が反映されることを検証する。
+  func testRoleSubpaletteSummarySyncDiscardsStaleScanAndReflectsLiveDbUnavailability() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let repoDir = try makeDir("summary-roles-gen", git: true)
+    let userRoot = try makeDir("summary-roles-gen-user", git: false)
+    try writeRole(at: repoDir.appendingPathComponent(".orbe/roles/reviewer.md"))
+
+    let staleGate = SummaryScanGate()
+    let ctx1 = makeContext(
+      store: store, dir: repoDir, userRoot: userRoot,
+      loadCatalogSummaryAsync: { _ in
+        await staleGate.scan(
+          fallback: HarnessCatalogSummary(isConfigAvailable: true, untrustedRoleCount: 9))
+      })
+    let p1 = makePalette(context: ctx1)
+    p1.startHarnessCatalogScan()
+    pumpMain(until: { staleGate.pendingCount == 1 }, "先行走査が待機中")
+
+    p1.openSubpalette(.harnessRoles)
+    let roleCtrl = try XCTUnwrap(p1.activeSubpalette as? HarnessRolesSubpaletteController)
+    let reviewerIdx = try XCTUnwrap(
+      roleCtrl.catalogRows.firstIndex(
+        of: .role(HarnessRoleIdentity(name: "reviewer", source: .repository))))
+    p1.render.selected = reviewerIdx
+    p1.render.onActivate()  // 詳細へ
+    p1.render.onActivate()  // 信頼付与 → untrustedRoleCount == 0
+    p1.render.onLeft()  // 一覧へ
+    p1.render.onLeft()  // root へ
+
+    pumpMain(
+      until: { staleGate.cancelledCount == 1 && staleGate.completedCount == 1 },
+      "役割サブパレット入場で先行タスクがキャンセル・終了される")
+    nextTurn()
+    let roleRootIdx = try XCTUnwrap(p1.rootRowIndex(for: .subpalette(.harnessRoles)))
+    XCTAssertEqual(p1.harnessSession?.catalogSummary.summary?.untrustedRoleCount, 0)
+    XCTAssertNil(
+      p1.render.rows[roleRootIdx].detail, "信頼済みの最新結果（0 件）が古い先行走査で巻き戻らない")
+
+    // 走査開始後〜着地前に設定 DB が利用不可へ落ちても、着地後に root 補足は「DB 利用不可」へ切り替わる。
+    let midSummary = HarnessCatalogSummary(
+      isConfigAvailable: true, untrustedSkillCount: 1, untrustedRoleCount: 3)
+    let midGate = SummaryScanGate()
+    let ctx2 = makeContext(
+      store: store, dir: repoDir, userRoot: userRoot,
+      loadCatalogSummaryAsync: { _ in
+        await midGate.scan(fallback: midSummary)
+      })
+    let p2 = makePalette(context: ctx2)
+    p2.startHarnessCatalogScan()
+    pumpMain(until: { midGate.pendingCount == 1 })
+    store.close()
+    midGate.resolveAll(with: midSummary)
+    pumpMain(until: { p2.harnessSession?.catalogSummary.summary != nil })
+    let skillIdx2 = try XCTUnwrap(p2.rootRowIndex(for: .subpalette(.harnessSkills)))
+    let roleIdx2 = try XCTUnwrap(p2.rootRowIndex(for: .subpalette(.harnessRoles)))
+    XCTAssertEqual(p2.render.rows[skillIdx2].detail, "DB 利用不可")
+    XCTAssertEqual(p2.render.rows[roleIdx2].detail, "DB 利用不可")
   }
 }

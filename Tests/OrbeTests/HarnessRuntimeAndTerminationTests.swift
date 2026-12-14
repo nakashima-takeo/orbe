@@ -197,15 +197,15 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
       wc.harnessConfigStore.roleAssignment(for: "reviewer", scope: .global), assignment)
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .global), "global-rule")
 
-    // 削除が拒否される場合（範囲外）は残存 workspace の設定が消えない。
-    wc.closeWorkspace(99, origin: .controlAPI)
-    XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .workspace(keepId)), "keep-rule")
+    // 削除が拒否される場合（範囲外・Home workspace・最後の通常 workspace）は設定が誤回収されない。
+    try assertRemovalBlockerPreservesWorkspaceConfig(in: wc, assignment: assignment)
 
     // DB 利用不可でも workspace 削除自体は失敗しない。
+    _ = wc.createWorkspace(name: "extra", rootPath: dirB.path)
     wc.harnessConfigStore.close()
     XCTAssertFalse(wc.harnessConfigStore.isAvailable)
     let countBefore = wc.workspaces.count
-    wc.closeWorkspace(1, origin: .controlAPI)
+    wc.closeWorkspace(wc.workspaces.count - 1, origin: .controlAPI)
     XCTAssertEqual(wc.workspaces.count, countBefore - 1, "config DB 不達でも workspace 削除は完走する")
   }
 }
@@ -334,6 +334,11 @@ extension HarnessRuntimeAndTerminationTests {
 
     let entryV2 = AdapterSupport.makeBinaryEntry(
       kind: .claude, version: "2.0.0", sha256: String(repeating: "a", count: 64))
+    let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
+    HarnessAdapterHTTPTransportFactory.makeOverride = {
+      StubHarnessAdapterHTTPTransport(fetch: { _, _ in Data(#"{"agents":[]}"#.utf8) })
+    }
+    defer { HarnessAdapterHTTPTransportFactory.makeOverride = prevFactory }
 
     for holdConversationDB in [true, false] {
       let convBlocker = holdConversationDB ? HarnessConversationStore.open(pruneOnOpen: false) : nil
@@ -350,6 +355,9 @@ extension HarnessRuntimeAndTerminationTests {
       assertThrowsMutationUnavailable { try await runtime.adapterManager.install(entryV2) }
       assertThrowsMutationUnavailable { try await runtime.adapterManager.update(using: entryV2) }
       assertThrowsMutationUnavailable { try await runtime.adapterManager.uninstall(.claude) }
+      let snapshot = try Support.awaitMain { try await runtime.adapterManager.fetchRegistry() }
+      XCTAssertEqual(
+        snapshot.entries.count, HarnessAgentKind.allCases.count, "読み取り専用 fetchRegistry は維持")
       Support.awaitMainVoid {
         await runtime.adapterManager.pruneUnusedGenerations(for: [.claude])
       }

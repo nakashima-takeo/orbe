@@ -229,7 +229,8 @@ extension HarnessAdaptersSubpaletteTests {
   /// 導入・更新・再導入・削除行を非活性（`enabled == false`, `customContent == nil`）にしつつ、
   /// 読み取り専用の公式 Registry 確認・カスタムコマンド編集は維持する。
   func testMutationUnavailableDisablesMutationRowsAndKeepsReadOnlyAndCustomCommand() throws {
-    let env = try makeEnv(canMutateAdapters: { false })
+    var copiedText: String?
+    let env = try makeEnv(canMutateAdapters: { false }, copyToClipboard: { copiedText = $0 })
     defer { env.configStore.close() }
     _ = try Support.seedManagedBinary(
       in: env.adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
@@ -245,7 +246,8 @@ extension HarnessAdaptersSubpaletteTests {
     let regCheckIdx = try XCTUnwrap(ctrl.listRows.firstIndex(of: .registryCheck))
     XCTAssertTrue(env.palette.render.rows[regCheckIdx].enabled)
 
-    // 2. 詳細面（更新可能＋削除可能状態）: 理由バナーが出、update/uninstall は非活性、再確認・カスタム編集は有効。
+    // 2. 詳細面（更新可能＋削除可能状態）: 理由バナーが出、update/uninstall は非活性で押下しても起動せず、
+    //    再確認・カスタム編集は有効で実動作する。
     env.palette.openHarnessAdapters(focusing: .claude)
     assertNoDisabledCustomContent(in: env.palette.render.rows)
     XCTAssertEqual(ctrl.detailRows.first, .errorBanner)
@@ -258,12 +260,27 @@ extension HarnessAdaptersSubpaletteTests {
     XCTAssertFalse(env.palette.render.rows[uninstallIdx].enabled, "削除行は非活性")
     XCTAssertTrue(env.palette.render.rows[fetchIdx].enabled, "公式 Registry 再確認は有効")
     XCTAssertTrue(env.palette.render.rows[editIdx].enabled, "カスタムコマンド編集は有効")
+    env.palette.render.selected = updateIdx
+    env.palette.render.onActivate()
+    XCTAssertFalse(env.coordinator.hasActiveOperations, "非活性の更新行を押下しても操作が始まらない")
+    env.palette.render.selected = editIdx
+    env.palette.render.onActivate()
+    XCTAssertEqual(ctrl.page, .customCommand(.claude), "カスタムコマンド編集面へ遷移できる")
+    env.palette.render.onLeft()
 
-    // 3. 詳細面（未導入状態）: install 行も非活性。
+    // 3. 詳細面（未導入状態）: install 行は非活性だが手動導入コピー行は有効でコピー実行できる。
     env.palette.openHarnessAdapters(focusing: .codex)
     assertNoDisabledCustomContent(in: env.palette.render.rows)
     let installIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .install))
     XCTAssertFalse(env.palette.render.rows[installIdx].enabled, "導入行は非活性")
+    let copyIdx = try XCTUnwrap(
+      ctrl.detailRows.firstIndex {
+        if case .copyManualGuide = $0 { true } else { false }
+      })
+    XCTAssertTrue(env.palette.render.rows[copyIdx].enabled, "手動導入コピー行は有効")
+    env.palette.render.selected = copyIdx
+    env.palette.render.onActivate()
+    XCTAssertNotNil(copiedText, "読み取り専用の手動導入コピーが実行できる")
   }
 
   /// `willLeave()` および `settleSubpalette()` の 2 回目呼び出しは完全 no-op であり、
@@ -327,11 +344,15 @@ extension HarnessAdaptersSubpaletteTests {
     XCTAssertLessThan(palette.render.selected, selectedAfterRebuild, "↑ が逆スクロールせず上移動")
     XCTAssertNil(palette.render.scrollEdgeRequest)
 
-    // 3. .bottom 滞在から直接別モード遷移・サブパレット離脱しても scrollEdgeRequest は残留しない。
+    // 3. .bottom 滞在から直接別モード遷移・非サブパレット間 setMode・サブパレット離脱で残留しない。
     palette.render.jump(1)
     XCTAssertEqual(palette.render.scrollEdgeRequest?.edge, .bottom)
     palette.setMode(.root)
     XCTAssertNil(palette.render.scrollEdgeRequest, "setMode で scrollEdgeRequest をクリア")
+    palette.render.requestScrollEdge(.top)
+    XCTAssertEqual(palette.render.scrollEdgeRequest?.edge, .top)
+    palette.setMode(.agent)
+    XCTAssertNil(palette.render.scrollEdgeRequest, "非サブパレット間 setMode でもクリア")
 
     palette.openHarnessAdapters(focusing: .codex)
     palette.render.jump(1)
