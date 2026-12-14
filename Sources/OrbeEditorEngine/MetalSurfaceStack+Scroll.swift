@@ -141,8 +141,7 @@ extension MetalSurfaceStack {
     let stopped = place.scroll.stopGlide(at: now)
     if stopped || hadPending {
       if stopped { place.wake() }
-      for surface in mounted { surface.refreshViewport() }
-      refreshSections()
+      place.refreshScrolledViewports()
     }
     notifyGlideEndedIfNeeded(at: now)
   }

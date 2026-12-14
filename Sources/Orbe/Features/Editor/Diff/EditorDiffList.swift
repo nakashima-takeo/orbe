@@ -95,7 +95,7 @@ final class EditorDiffList {
   var lineSelection: DiffLineSelection?
   /// 区画ごとの直近の進捗リング進捗比キャッシュ（変化したときだけ見出しを描き直す）。
   var progressCache: [EditorDiff.Key: DiffStageProgress] = [:]
-  /// 誤破棄防止が張りうる直近の見出し（スクロール・非表示時に O(1) で解除する）。
+  /// 誤破棄防止が張りうる直近の見出し（非表示・終了時に O(1) で解除する）。
   weak var guardedHeader: DiffHeaderZone?
 
   /// 載っている面と面の並びを載せる側（右クリックのメニュー・ファイルを落とす・URL・Esc を受ける pane）。
@@ -254,6 +254,10 @@ final class EditorDiffList {
   func setWatching(_ on: Bool) {
     guard watching != on else { return }
     watching = on
+    if !on {
+      guardedHeader?.cancelDiscardGuard()
+      guardedHeader = nil
+    }
     lead?.setWatching(on)
     for diff in prepared.values {
       if on { diff.beginWatching() } else { diff.endWatching() }

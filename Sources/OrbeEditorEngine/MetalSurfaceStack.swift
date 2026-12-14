@@ -149,12 +149,6 @@ final class MetalSurfaceStack: SurfaceStack {
     delegate?.stackDidReceiveUserInput(self)
   }
 
-  /// ホイール（スクロール）操作を受けた（利用者操作とホイール通知を載せる側へ知らせる）。
-  func scrollWheelDidOccur() {
-    userDidInput()
-    delegate?.stackDidScrollWheel(self)
-  }
-
   /// 載っている面 `surface` の本文を操作した（載せる側へ知らせる）。
   func bodyDidInteract(on surface: MetalTextSurface) {
     delegate?.stack(self, didInteractWithBodyOf: surface)

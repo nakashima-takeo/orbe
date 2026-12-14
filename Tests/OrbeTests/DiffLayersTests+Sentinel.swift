@@ -54,9 +54,9 @@ extension DiffLayersTests {
     let expectedUnstageLines: [Set<Int>]
   }
 
-  /// `AM` で最終実体行を含む複数行編集や空ファイル化を行っても、`.overlap` 上段のステージ済みハンクが偽分裂せず
-  /// 単一ハンク・単一解除ボタン・正確な進捗比を保つ。
-  func testAMMultiLineEditIncludingLastLineAndEmptyWorktreeDoNotSplitUpperOverlap() throws {
+  /// `AM` の複数行編集・先頭行境界編集・空ファイル化で、`.overlap` 上段の偽分裂や未編集最終行の巻き込みを起こさず
+  /// 正確な分割・解除対象行・進捗比を保つ。
+  func testAMMultiLineAndBoundaryEditsPreserveSplitAndUpperOverlap() throws {
     let cases = [
       MultiLineAMCase(
         name: "AM 全2行編集", index: "a\nb\n", work: "A\nB\n", expectedKinds: ["O"],
@@ -68,6 +68,10 @@ extension DiffLayersTests {
         name: "AM 3行中後半2行編集", index: "a\nb\nc\n", work: "a\nB\nC\n", expectedKinds: ["S", "O"],
         expectedProgress: DiffStageProgress(staged: 2, total: 3),
         expectedUnstageLines: [[0], [1, 2]]),
+      MultiLineAMCase(
+        name: "AM 2行中先頭1行編集", index: "a\nb\n", work: "A\nb\n", expectedKinds: ["O", "S"],
+        expectedProgress: DiffStageProgress(staged: 2, total: 3),
+        expectedUnstageLines: [[0], [1]]),
     ]
     for sample in cases { try verifyMultiLineAMCase(sample) }
   }

@@ -15,7 +15,7 @@ extension EditorDiff {
     if changed { planChanged = true }
     let notes = comments?.notes(shown: shownRevisionTexts) ?? DiffRows.Notes()
     let folds = foldRows(plan.changeHunks, newSide: plan.newSide, notes: notes)
-    let stage = stageContext(mode: nextStageMode, clearingSelection: changed || planChanged)
+    let stage = stageContext(mode: nextStageMode, clearingSelection: planChanged)
     gutterActions = []
     var left: (any TextSurface)?
     let context = ApplyContext(

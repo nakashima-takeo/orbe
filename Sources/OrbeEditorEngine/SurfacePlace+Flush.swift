@@ -84,8 +84,7 @@ extension SurfacePlace {
     else {
       if wasGliding {
         stack.pruneGlideTarget(at: now)
-        for surface in stack.mounted { surface.refreshViewport() }
-        stack.refreshSections()
+        refreshScrolledViewports()
         stack.notifyGlideEndedIfNeeded(at: now)
       }
       return
@@ -124,12 +123,14 @@ extension SurfacePlace {
     }
     precondition(written == revision, "置き場の箱を書くのは main の出す 1 か所だけ")
     wake()
-    if shift != 0 || resolved.position != nil || resolved.retargetGlideY != nil || reshaped
+    let scrolled =
+      shift != 0 || resolved.position != nil || resolved.retargetGlideY != nil || reshaped
       || wasGliding
-    {
-      for surface in stack.mounted { surface.refreshViewport() }
+    let refreshedPointer = scrolled ? refreshMountedViewports() : false
+    let headersChanged = stack.refreshSections()
+    if scrolled {
+      refreshStackPointerAfterScroll(alreadyRefreshed: refreshedPointer && !headersChanged)
     }
-    stack.refreshSections()
     stack.notifyGlideEndedIfNeeded()
   }
 

@@ -82,8 +82,9 @@ extension MetalSurfaceStack {
     }
   }
 
-  /// 近くの区画の見出しの絵を問い（まだ問うていないものだけ）、近くの区画の外の見出しの絵を手放す。問うたか手放した見出しがあれば、置き場の材料へ書く。
-  func paintHeaders(at y: Double) {
+  /// 近くの区画の見出しの絵を問い（まだ問うていないものだけ）、近くの区画の外の見出しの絵を手放す。問うたか手放した見出しがあれば、置き場の材料へ書き true を返す。
+  @discardableResult
+  func paintHeaders(at y: Double) -> Bool {
     let range = ranges(at: y).nearby
     var changed = false
     for index in range {
@@ -96,12 +97,13 @@ extension MetalSurfaceStack {
     }
     let count = headers.count
     headers = headers.filter { range.contains($0.key) }
-    guard changed || headers.count != count else { return }
+    guard changed || headers.count != count else { return false }
     if headers.count != count {
       dropTextSelectionIfRemoved()
       keepImages()
     }
     isDirty = true
+    return true
   }
 
   /// 描いている見出しの絵の材料（区画の番号で引く）。
@@ -140,23 +142,26 @@ extension MetalSurfaceStack {
   }
 
   /// 今の位置で、近くの区画の見出しの絵を問い、見えている区画か近くの区画が変わっていれば載せる側へ知らせる。
-  func refreshSections() {
+  /// 描いている見出しの登録が変わっていれば true を返す。
+  @discardableResult
+  func refreshSections() -> Bool {
     let y = shownPosition.y
-    paintHeaders(at: y)
+    let headersChanged = paintHeaders(at: y)
     if isDirty { place.flushLater() }
     let (visible, nearby) = ranges(at: y)
     let previous = announced
     if previous.list == listRevision, previous.visible == visible, previous.nearby == nearby {
-      return
+      return headersChanged
     }
     let next = AnnouncedSections(
       list: listRevision, visible: visible, nearby: nearby,
       visibleIDs: visible.map { sections[$0].id }, nearbyIDs: nearby.map { sections[$0].id })
     announced = next
     if previous.visibleIDs == next.visibleIDs, previous.nearbyIDs == next.nearbyIDs {
-      return
+      return headersChanged
     }
     delegate?.stackDidChangeSections(self)
+    return headersChanged
   }
 
   func scroll(toSection id: AnyHashable, motion: ScrollMotion) {

@@ -131,8 +131,8 @@ extension GitRepoPartialTests {
     }
   }
 
-  /// `.git`（大小無視・入れ子・linked worktree）・NUL バイト・`.`/`..`・空パスは全 3 入口で拒否し内容を変えない。
-  func testForbiddenPathsAndLinkedWorktreeDotGitAreRejected() throws {
+  /// `.git`（大小無視・入れ子）・NUL バイト・`.`/`..`・空パスは全 3 入口で拒否し内容を変えない。
+  func testForbiddenPathsAreRejected() throws {
     let git = try repo.open()
     let sel = LinePatch.Selection(newLines: [0])
     let configBefore = try Data(contentsOf: repo.url(".git/config"))

@@ -267,11 +267,10 @@ extension MetalSurfaceStack {
     return true
   }
 
-  /// 押している間に窓から外れた（mouse-up が届かない）。
+  /// 押している間に窓から外れた（mouse-up が届かない）。ポインタとホバーも外す。
   func cancelPress() {
     press = nil
-    pointer = nil
-    dividerHighlighted = false
+    hover(at: nil)
     invalidate()
   }
 
@@ -296,6 +295,12 @@ extension MetalSurfaceStack {
   }
 
   // MARK: - ホバーとポインタの形
+
+  /// 並び側に描いている見出し・絵区画・ホバー中ボタンがあり、かつポインタまたはホバー中ボタンがあるか。
+  var needsStackPointerRefreshOnScroll: Bool {
+    (!headers.isEmpty || !pictureIndices.isEmpty || hoveredButton != nil)
+      && (pointer != nil || hoveredButton != nil)
+  }
 
   /// ポインタ（並びの view の座標。外なら nil）の下へ、見出しと絵だけの区画の押せる場所・境の強調・並列中央の畳み帯と
   /// 操作ガターボタンのホバーを移す。並列中央のホバーを左面へ直接適用したときは、その左面を返す。

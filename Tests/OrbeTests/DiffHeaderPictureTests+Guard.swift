@@ -66,6 +66,22 @@ extension DiffHeaderPictureTests {
     rig.pressUnstageAndSwapToUnstaged()
     XCTAssertEqual(rig.zone.hovered, .discardFile, ".staged からの別スロット遷移では誤発動しない")
     XCTAssertEqual(rig.discardCursor(), NSCursor.pointingHand)
+
+    // 4. `.armed` 中（差し替え前）に `.exited(.unstageFile)` で離脱済みならガード解除され、差し替え後も通常通りホバー・押下できる
+    rig.pointerOnSlot = true
+    rig.zone.update(rig.value(.partial(DiffStageProgress(staged: 1, total: 2), canStage: true)))
+    rig.currentControl = .unstageFile
+    rig.zone.zone(.entered(AnyHashable(DiffHeaderControl.unstageFile)))
+    rig.zone.zone(.pressed(AnyHashable(DiffHeaderControl.unstageFile)))
+    rig.currentControl = nil
+    rig.zone.zone(.exited(AnyHashable(DiffHeaderControl.unstageFile)))
+    rig.zone.update(rig.value(.unstaged(canStage: true, canDiscard: true)))
+    XCTAssertEqual(rig.discardCursor(), NSCursor.pointingHand, "差し替え前に離脱済みなら抑止しない")
+    XCTAssertEqual(rig.zone.hovered, .discardFile, "差し替え前に離脱済みなら通常通りホバーできる")
+    let pressedBefore = rig.pressed.count
+    rig.zone.zone(.pressed(AnyHashable(DiffHeaderControl.discardFile)))
+    XCTAssertEqual(rig.pressed.count, pressedBefore + 1, "差し替え前に離脱済みなら初回押下が通る")
+    XCTAssertEqual(rig.pressed.last, .discardFile)
   }
 
   @MainActor

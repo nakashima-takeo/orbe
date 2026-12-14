@@ -11,8 +11,7 @@ extension EditorDiffList {
       guard let self, let zone, let window = stack.view.window,
         let frame = stack.buttonFrame(of: AnyHashable(control), in: zone)
       else { return nil }
-      return DiffHeaderZone.GuardHost(
-        window: window, view: stack.view, windowFrame: stack.view.convert(frame, to: nil))
+      return DiffHeaderZone.GuardHost(window: window, view: stack.view, viewFrame: frame)
     }
     return zone
   }

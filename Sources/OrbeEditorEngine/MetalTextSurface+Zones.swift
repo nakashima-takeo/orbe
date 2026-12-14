@@ -258,10 +258,13 @@ extension MetalTextSurface {
   }
 
   /// 窓の今のポインタの位置でホバーとポインタの形を引き直す（スクロール・並び・載せる側が描いた絵が変わり、押せる場所が
-  /// ポインタの下を動いた）。
-  func refreshPointer(force: Bool = false) {
-    guard !hovering else { return }
-    guard force || hasInteractivePointerTargets else { return }
-    place?.viewIfLoaded?.refreshPointer()
+  /// ポインタの下を動いた）。引き直しを実行したら true を返す。
+  @discardableResult
+  func refreshPointer(force: Bool = false) -> Bool {
+    guard !hovering else { return false }
+    guard force || hasInteractivePointerTargets else { return false }
+    guard let view = place?.viewIfLoaded else { return false }
+    view.refreshPointer()
+    return true
   }
 }

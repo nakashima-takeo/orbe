@@ -59,11 +59,11 @@ enum DiffHeaderControl: Hashable {
 /// ホバーは見出しが持って描き直させ、押下は差分の並びへ知らせる。
 @MainActor
 final class DiffHeaderZone: SurfaceZone {
-  /// 誤破棄防止の監視先（載せている窓・view・対象ボタンの窓座標矩形）。
+  /// 誤破棄防止の監視先（載せている窓・view・対象ボタンの view 座標矩形）。
   struct GuardHost {
     let window: NSWindow
     let view: NSView
-    let windowFrame: CGRect
+    let viewFrame: CGRect
   }
 
   /// `−`（`.unstageFile`）押下直後に同一スロットへ出現する `↶`（`.discardFile`）の連続押下誤破棄を防ぐ守り。
@@ -82,7 +82,7 @@ final class DiffHeaderZone: SurfaceZone {
   /// ポインタが現在乗っている押せる場所（抑止中でも `.discardFile` 在枠を追跡し、キー・ホイール解除時にホバーを復帰させる）。
   private var pointerControl: DiffHeaderControl?
   private var discardGuard: DiscardGuard?
-  private var guardWatcher: DiscardGuardWatcher?
+  private(set) var guardWatcher: DiscardGuardWatcher?
   /// 並びが絵を問うた（並びが絵を持っている。値を導けず空の絵を返したときも）。
   private var asked = false
   /// 値を導く（差分の並びが置く）。
@@ -118,13 +118,7 @@ final class DiffHeaderZone: SurfaceZone {
     pointerControl = nil
   }
 
-  /// 並びのホイール（スクロール）操作で誤破棄防止を解除する。
-  func scrollWheelDidOccur() {
-    guard discardGuard != nil else { return }
-    releaseDiscardGuard(restoreHover: true)
-  }
-
-  /// 並びが本体から外れるときに誤破棄防止の監視を終了する。
+  /// 並びが本体から外れる・非表示になるときに誤破棄防止の監視を終了する。
   func cancelDiscardGuard() {
     guard discardGuard != nil else { return }
     releaseDiscardGuard(restoreHover: false)
@@ -239,6 +233,7 @@ final class DiffHeaderZone: SurfaceZone {
     guardWatcher = DiscardGuardWatcher(
       window: host.window,
       isInside: { [weak self] event in self?.isInsideGuardedButton(event) ?? false },
+      swallowsInsideDown: { [weak self] in self?.isDiscardBlocked ?? false },
       onEnd: { [weak self] restoreHover in self?.releaseDiscardGuard(restoreHover: restoreHover) })
   }
 
@@ -249,7 +244,8 @@ final class DiffHeaderZone: SurfaceZone {
     guard
       host.window.contentView?.hitTest(event.locationInWindow)?.isDescendant(of: host.view) == true
     else { return false }
-    return host.windowFrame.contains(event.locationInWindow)
+    let viewPoint = host.view.convert(event.locationInWindow, from: nil)
+    return host.viewFrame.contains(viewPoint)
   }
 
   private func clearDiscardGuard() {
@@ -293,11 +289,18 @@ final class DiffHeaderZone: SurfaceZone {
   }
 }
 
-/// 見出し誤破棄防止の窓イベント監視——左列 `RowListPressGuard` と同じく、枠外離脱・枠外押下・キー・ホイール・窓非アクティブで解除する。
+/// 見出し誤破棄防止の窓イベント監視——左列 `RowListPressGuard` と同じく、枠外離脱・枠外押下・キー・ホイール・窓非アクティブで解除し、
+/// 抑止中の枠内押下は消費して下層への通り抜けを防ぐ。
 @MainActor
-private final class DiscardGuardWatcher {
+final class DiscardGuardWatcher {
+  static let monitoredEvents: NSEvent.EventTypeMask = [
+    .leftMouseDown, .mouseMoved, .leftMouseDragged, .mouseEntered, .mouseExited, .keyDown,
+    .scrollWheel,
+  ]
+
   private(set) weak var window: NSWindow?
   private let isInside: (NSEvent) -> Bool
+  private let swallowsInsideDown: () -> Bool
   private let onEnd: (_ restoreHover: Bool) -> Void
   private var monitor: Any?
   private var resignObserver: NSObjectProtocol?
@@ -305,21 +308,17 @@ private final class DiscardGuardWatcher {
   init(
     window: NSWindow,
     isInside: @escaping (NSEvent) -> Bool,
+    swallowsInsideDown: @escaping () -> Bool,
     onEnd: @escaping (_ restoreHover: Bool) -> Void
   ) {
     self.window = window
     self.isInside = isInside
+    self.swallowsInsideDown = swallowsInsideDown
     self.onEnd = onEnd
     monitor = NSEvent.addLocalMonitorForEvents(
-      matching: [
-        .leftMouseDown, .mouseMoved, .leftMouseDragged, .mouseEntered, .mouseExited, .keyDown,
-        .scrollWheel,
-      ]
+      matching: Self.monitoredEvents
     ) { [weak self] event in
-      MainActor.assumeIsolated {
-        self?.handle(event)
-        return event
-      }
+      MainActor.assumeIsolated { self.map { $0.handle(event) } ?? event }
     }
     resignObserver = NotificationCenter.default.addObserver(
       forName: NSWindow.didResignKeyNotification, object: window, queue: nil
@@ -345,15 +344,30 @@ private final class DiscardGuardWatcher {
     onEnd(restoreHover)
   }
 
-  private func handle(_ event: NSEvent) {
-    guard let window, event.window === window else { return }
+  @discardableResult
+  func handle(_ event: NSEvent) -> NSEvent? {
+    guard let window, event.window === window else { return event }
+    return handleInWindow(event)
+  }
+
+  /// 監視対象の窓に届いたイベントを処理し、消費する場合は nil を返す。
+  @discardableResult
+  func handleInWindow(_ event: NSEvent) -> NSEvent? {
     switch event.type {
     case .keyDown, .scrollWheel:
       finish(restoreHover: true)
-    case .leftMouseDown, .mouseMoved, .leftMouseDragged, .mouseEntered, .mouseExited:
+      return event
+    case .leftMouseDown:
+      guard isInside(event) else {
+        finish(restoreHover: false)
+        return event
+      }
+      return swallowsInsideDown() ? nil : event
+    case .mouseMoved, .leftMouseDragged, .mouseEntered, .mouseExited:
       if !isInside(event) { finish(restoreHover: false) }
+      return event
     default:
-      break
+      return event
     }
   }
 }
