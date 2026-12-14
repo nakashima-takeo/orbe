@@ -83,6 +83,8 @@ final class MetalSurfaceStack: SurfaceStack {
   /// 押している並びのもの（見出しと絵の押せる場所・選べる文・境・つまみ）と、ポインタの下の押せる場所。
   var press: StackPress?
   var hoveredButton: StackButton?
+  /// `hover(at:)` の実行中（絵の描き直しが `refreshPointer()` へ再帰するのを防ぐ）。
+  var hovering = false
   /// 境を強調表示するか（ドラッグ中またはポインタが `.divider` 当たり上にある間）。
   var dividerHighlighted = false
   /// ポインタの位置（並びの view の座標。並びの外なら nil）。
@@ -145,6 +147,12 @@ final class MetalSurfaceStack: SurfaceStack {
   /// 利用者の操作を受けた（載せる側へ知らせる）。
   func userDidInput() {
     delegate?.stackDidReceiveUserInput(self)
+  }
+
+  /// ホイール（スクロール）操作を受けた（利用者操作とホイール通知を載せる側へ知らせる）。
+  func scrollWheelDidOccur() {
+    userDidInput()
+    delegate?.stackDidScrollWheel(self)
   }
 
   /// 載っている面 `surface` の本文を操作した（載せる側へ知らせる）。

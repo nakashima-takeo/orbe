@@ -46,6 +46,7 @@ extension MetalSurfaceStack {
     }
     keepImages()
     invalidate()
+    if !hovering { place.viewIfLoaded?.refreshPointer() }
   }
 
   /// 並びの幅が変わった——絵だけの区画と、描いている見出しの絵を問い直す。

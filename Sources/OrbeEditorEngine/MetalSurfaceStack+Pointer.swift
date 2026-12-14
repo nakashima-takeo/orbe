@@ -117,6 +117,26 @@ extension MetalSurfaceStack {
     return (entry, button)
   }
 
+  /// 並びが描いている絵 `zone` の押せる場所 `id` の、並びの view 座標での矩形（描いていなければ nil）。
+  func buttonFrame(of id: AnyHashable, in zone: SurfaceZone) -> CGRect? {
+    guard let index = indexByZone[ObjectIdentifier(zone)] else { return nil }
+    let section = sections[index]
+    let placed = geometry.placement(of: index, header: section.band, position: shownPosition.y)
+    let entry: ZoneEntry
+    let originY: CGFloat
+    if let header = section.header, header.zone === zone, let drawn = headers[index] {
+      entry = drawn
+      originY = CGFloat(placed.headerTop)
+    } else if case .picture(let drawn) = section.body, drawn.zone === zone {
+      entry = drawn
+      originY = CGFloat(placed.top + section.band)
+    } else {
+      return nil
+    }
+    guard let frame = entry.hits.buttonFrame(of: id) else { return nil }
+    return frame.offsetBy(dx: 0, dy: originY)
+  }
+
   // MARK: - 押す・引く・離す
 
   /// 押してからこれ以上動けば、選べる文に重なる押せる場所から選択へ切り替える（`MouseSelection` と同じ 4pt）。
@@ -281,6 +301,9 @@ extension MetalSurfaceStack {
   /// 操作ガターボタンのホバーを移す。並列中央のホバーを左面へ直接適用したときは、その左面を返す。
   @discardableResult
   func hover(at point: CGPoint?) -> MetalTextSurface? {
+    let wasHovering = hovering
+    hovering = true
+    defer { hovering = wasHovering }
     if point != pointer {
       pointer = point
       invalidate()

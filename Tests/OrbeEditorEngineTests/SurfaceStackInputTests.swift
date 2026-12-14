@@ -137,4 +137,69 @@ final class SurfaceStackInputTests: EngineTestCase {
     XCTAssertNil(s.stack.keySurfaceIfMounted)
     XCTAssertFalse(s.b.surface.focused)
   }
+
+  /// `redrawZone` がボタン差し替え後のホバーとカーソルを同期再評価し、
+  /// `hover(at:)` 内の `redrawZone` 呼び出しでは `hovering` 再入ガードにより直接ホバーを消さない。
+  func testRedrawZoneResyncsHoverAndGuardsHoverReentrancy() throws {
+    final class KeyPointerWindow: NSWindow {
+      var pointer = NSPoint(x: -10_000, y: -10_000)
+      override var isKeyWindow: Bool { true }
+      override var mouseLocationOutsideOfEventStream: NSPoint { pointer }
+    }
+
+    @MainActor
+    final class SwappableZone: SurfaceZone {
+      var buttonID = "a"
+      var cursor: NSCursor = .pointingHand
+      var events: [ZoneEvent] = []
+      var redraw: ((SurfaceZone) -> Void)?
+
+      func picture(width: CGFloat) -> ZonePicture {
+        let layer = ZoneLayer(elements: [
+          .button(
+            ZoneButton(
+              id: buttonID, frame: CGRect(x: 10, y: 4, width: 24, height: 22), cursor: cursor))
+        ])
+        return ZonePicture(height: 36, layers: [(.zero, layer)])
+      }
+
+      func zone(_ event: ZoneEvent) {
+        events.append(event)
+        redraw?(self)
+      }
+    }
+
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let zone = SwappableZone()
+    zone.redraw = { stack.redrawZone($0) }
+    let window = KeyPointerWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = stack.view
+    addTeardownBlock { @MainActor in
+      window.contentView = nil
+      stack.close()
+    }
+    stack.setSections(
+      [StackSection(id: "s", header: .init(zone: zone, height: 36), body: .none)],
+      layout: StackLayout())
+    stack.flush()
+
+    // 直接 stack.hover(at:) の内部で redrawZone が呼ばれても window.pointer（枠外）へ上書きされない
+    let pt = CGPoint(x: 22, y: 15)
+    stack.hover(at: pt)
+    XCTAssertEqual(zone.events, [.entered("a")], "hovering ガードにより直接ホバーが維持される")
+
+    // window.pointer がボタン上にある状態で redrawZone するとボタン切替を同期再評価する
+    window.pointer = stack.view.convert(pt, to: nil)
+    zone.events.removeAll()
+    zone.buttonID = "b"
+    zone.cursor = .arrow
+    stack.redrawZone(zone)
+    XCTAssertEqual(zone.events, [.exited("a"), .entered("b")], "redrawZone 後にホバーが同期再評価される")
+    XCTAssertEqual(stack.cursor(at: pt), NSCursor.arrow)
+    XCTAssertEqual(
+      stack.buttonFrame(of: "b", in: zone), CGRect(x: 10, y: 4, width: 24, height: 22))
+  }
 }

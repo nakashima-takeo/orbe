@@ -15,7 +15,10 @@ private typealias Fonts = Theme.Typography
 /// 一覧の先頭でない見出しと、概要の絵の直後の先頭見出しは、上端にも罫線を引く。
 @MainActor
 enum DiffHeaderPicture {
-  static func compose(_ value: DiffHeaderValue, hovered: DiffHeaderControl?, width: CGFloat)
+  static func compose(
+    _ value: DiffHeaderValue, hovered: DiffHeaderControl?, width: CGFloat,
+    discardBlocked: Bool = false
+  )
     -> ZonePicture
   {
     let height = Size.editorDiffHeader
@@ -39,8 +42,8 @@ enum DiffHeaderPicture {
     }
     let top = value.rulesTop ? line : 0
     var row = DiffHeaderRow(
-      top: top, height: height - line - top, hovered: hovered, language: value.language,
-      elements: elements)
+      top: top, height: height - line - top, hovered: hovered, discardBlocked: discardBlocked,
+      language: value.language, elements: elements)
     row.x =
       value.isPullRequest ? Size.editorDiffHeaderLeadingPullRequest : Size.editorDiffHeaderLeading
     row.compose(value, right: width - Size.editorDiffHeaderTrailing)
@@ -77,6 +80,7 @@ struct DiffHeaderRow {
   let top: CGFloat
   let height: CGFloat
   let hovered: DiffHeaderControl?
+  let discardBlocked: Bool
   let language: Language
   var elements: [ZoneElement]
   var x: CGFloat = 0

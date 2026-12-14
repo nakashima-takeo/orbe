@@ -80,6 +80,9 @@ public protocol SurfaceStack: AnyObject {
   /// 並びが描いている絵（見出し・絵だけの区画）を、今の幅で問い直す。
   func redrawZone(_ zone: SurfaceZone)
 
+  /// 並びが描いている絵 `zone` の押せる場所 `id` の、並びの view 座標での矩形（描いていなければ nil）。
+  func buttonFrame(of id: AnyHashable, in zone: SurfaceZone) -> CGRect?
+
   /// 閉じる。載っている面を外す。
   func close()
 }
@@ -232,9 +235,12 @@ public protocol SurfaceStackDelegate: AnyObject {
   func stackDidEndGlide(_ stack: any SurfaceStack)
   /// 載っている面の本文へ利用者操作（本文・未変更行番号の押下、本文の編集・選択変更・IME 変換）があった。
   func stack(_ stack: any SurfaceStack, didInteractWithBodyOf surface: any TextSurface)
+  /// 並びの view でホイール（スクロール）操作があった。
+  func stackDidScrollWheel(_ stack: any SurfaceStack)
 }
 
 extension SurfaceStackDelegate {
   public func stackDidEndGlide(_ stack: any SurfaceStack) {}
   public func stack(_ stack: any SurfaceStack, didInteractWithBodyOf surface: any TextSurface) {}
+  public func stackDidScrollWheel(_ stack: any SurfaceStack) {}
 }

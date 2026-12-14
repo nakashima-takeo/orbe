@@ -138,7 +138,8 @@ extension DiffHeaderRow {
     let width = Size.editorDiffHeaderIconButtonWidth
     let height = Size.editorDiffHeaderIconButtonHeight
     let rect = CGRect(x: x, y: mid - height / 2, width: width, height: height)
-    let lit = enabled && hovered == control
+    let blocked = control == .discardFile && discardBlocked
+    let lit = enabled && !blocked && hovered == control
     let look = Self.iconButtonLook(kind: kind, enabled: enabled, lit: lit)
     if look.fill != nil || look.stroke != nil {
       elements.append(
@@ -154,7 +155,10 @@ extension DiffHeaderRow {
           frame: CGRect(
             x: rect.midX - glyph / 2, y: rect.midY - glyph / 2, width: glyph, height: glyph),
           image: look.image)))
-    if enabled { elements.append(.button(ZoneButton(id: control, frame: rect))) }
+    if enabled {
+      elements.append(
+        .button(ZoneButton(id: control, frame: rect, cursor: blocked ? .arrow : .pointingHand)))
+    }
     x += width
   }
 

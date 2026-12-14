@@ -59,18 +59,30 @@ enum DiffHeaderControl: Hashable {
 /// ホバーは見出しが持って描き直させ、押下は差分の並びへ知らせる。
 @MainActor
 final class DiffHeaderZone: SurfaceZone {
-  /// `−`（`.unstageFile`）押下直後に同一座標へ出現する `↶`（`.discardFile`）の連続押下誤破棄を防ぐ守り。
+  /// 誤破棄防止の監視先（載せている窓・view・対象ボタンの窓座標矩形）。
+  struct GuardHost {
+    let window: NSWindow
+    let view: NSView
+    let windowFrame: CGRect
+  }
+
+  /// `−`（`.unstageFile`）押下直後に同一スロットへ出現する `↶`（`.discardFile`）の連続押下誤破棄を防ぐ守り。
   /// `.armed`: `.unstageFile` を押した直後（まだ `.discardFile` へ差し替わっていない）。
-  /// `.blocking`: `.discardFile` へ差し替わった後（ポインタが枠から離脱するまでホバー強調と押下を抑止）。
-  private enum DiscardGuard {
-    case armed
-    case blocking
+  /// `.awaitingSyncEnter`: 同一スロットの `.discardFile` へ差し替えた直後の `redraw(self)` 内で同期 `.entered(.discardFile)` を待っている間。
+  /// `.blocking`: 同期 `.entered(.discardFile)` で確定した抑止中（解除条件までホバー強調・押下を抑止しポインタ形を `.arrow` にする）。
+  private enum DiscardGuard: Equatable {
+    case armed(slot: Int)
+    case awaitingSyncEnter(slot: Int)
+    case blocking(slot: Int)
   }
 
   /// 見出しの値（まだ導いていなければ nil。並びが絵を問うたときに `derive` で導く）。
   private(set) var value: DiffHeaderValue?
   private(set) var hovered: DiffHeaderControl?
+  /// ポインタが現在乗っている押せる場所（抑止中でも `.discardFile` 在枠を追跡し、キー・ホイール解除時にホバーを復帰させる）。
+  private var pointerControl: DiffHeaderControl?
   private var discardGuard: DiscardGuard?
+  private var guardWatcher: DiscardGuardWatcher?
   /// 並びが絵を問うた（並びが絵を持っている。値を導けず空の絵を返したときも）。
   private var asked = false
   /// 値を導く（差分の並びが置く）。
@@ -78,6 +90,8 @@ final class DiffHeaderZone: SurfaceZone {
   /// 絵を描き直させる処理と、押せる場所が押されたときの処理（どちらも差分の並びが置く）。
   var redraw: (DiffHeaderZone) -> Void = { _ in }
   var onPress: (DiffHeaderControl) -> Void = { _ in }
+  /// 誤破棄防止の窓・ボタン矩形を問う口（差分の並びが置く）。
+  var guardHost: (DiffHeaderControl) -> GuardHost? = { _ in nil }
 
   init(derive: @escaping () -> DiffHeaderValue?) {
     self.derive = derive
@@ -86,88 +100,260 @@ final class DiffHeaderZone: SurfaceZone {
   /// 値を `next` にする。並びが絵を問うたことのある見出しで値が変われば描き直させる。
   func update(_ next: DiffHeaderValue?) {
     guard next != value else { return }
-    updateDiscardGuard(for: next?.stageState)
+    let waitingSyncEnter = advanceDiscardGuard(for: next?.stageState)
     value = next
     if asked { redraw(self) }
+    if waitingSyncEnter, case .awaitingSyncEnter = discardGuard {
+      clearDiscardGuard()
+      if asked { redraw(self) }
+    }
   }
 
   /// 値を忘れる（近くの区画から外れた。次に絵を問われたときに導き直す）。
   func forget() {
+    clearDiscardGuard()
     value = nil
     asked = false
     hovered = nil
-    discardGuard = nil
+    pointerControl = nil
+  }
+
+  /// 並びのホイール（スクロール）操作で誤破棄防止を解除する。
+  func scrollWheelDidOccur() {
+    guard discardGuard != nil else { return }
+    releaseDiscardGuard(restoreHover: true)
+  }
+
+  /// 並びが本体から外れるときに誤破棄防止の監視を終了する。
+  func cancelDiscardGuard() {
+    guard discardGuard != nil else { return }
+    releaseDiscardGuard(restoreHover: false)
   }
 
   func picture(width: CGFloat) -> ZonePicture {
     asked = true
     if value == nil { value = derive() }
     guard let value else { return ZonePicture(height: Theme.Layout.editorDiffHeader) }
-    return DiffHeaderPicture.compose(value, hovered: hovered, width: width)
+    return DiffHeaderPicture.compose(
+      value, hovered: hovered, width: width, discardBlocked: isDiscardBlocked)
   }
 
   func zone(_ event: ZoneEvent) {
     switch event {
     case .entered(let id):
-      let control = id.base as? DiffHeaderControl
-      switch discardGuard {
-      case .blocking:
-        if control == .discardFile {
-          hover(nil)
-          return
-        }
-        discardGuard = nil
-      case .armed:
-        if control != .unstageFile { discardGuard = nil }
-      case nil:
-        break
-      }
-      hover(control)
+      handleEntered(id.base as? DiffHeaderControl)
     case .exited(let id):
-      let control = id.base as? DiffHeaderControl
-      switch discardGuard {
-      case .blocking:
-        // 差し替え直後の同期 `.exited(.unstageFile)` では解除せず、`.discardFile` 枠からの離脱で解除する。
-        if control == .discardFile { discardGuard = nil }
-      case .armed:
-        if control == .unstageFile { discardGuard = nil }
-      case nil:
-        break
-      }
-      if hovered == control { hover(nil) }
+      handleExited(id.base as? DiffHeaderControl)
     case .pressed(let id):
       guard let control = id.base as? DiffHeaderControl else { return }
-      if control == .discardFile, discardGuard == .blocking { return }
-      if control == .unstageFile { discardGuard = .armed }
+      if control == .discardFile, isDiscardBlocked { return }
+      if control == .unstageFile, let slot = Self.unstageSlot(for: value?.stageState) {
+        discardGuard = .armed(slot: slot)
+        installGuardWatcher()
+      }
       onPress(control)
     }
   }
 
-  private func updateDiscardGuard(for nextState: DiffHeaderStageState?) {
-    let showsDiscard = if case .unstaged(_, canDiscard: true) = nextState { true } else { false }
-    let hasUnstage =
-      switch nextState {
-      case .staged, .partial: true
-      case .unstaged, nil: false
-      }
+  private var isDiscardBlocked: Bool {
     switch discardGuard {
-    case .armed:
-      if showsDiscard {
-        discardGuard = .blocking
-        hovered = nil
-      } else if !hasUnstage {
-        discardGuard = nil
+    case .awaitingSyncEnter, .blocking: true
+    case .armed, nil: false
+    }
+  }
+
+  private var activeGuardControl: DiffHeaderControl? {
+    switch discardGuard {
+    case .armed: .unstageFile
+    case .awaitingSyncEnter, .blocking: .discardFile
+    case nil: nil
+    }
+  }
+
+  private func handleEntered(_ control: DiffHeaderControl?) {
+    pointerControl = control
+    switch discardGuard {
+    case .awaitingSyncEnter(let slot):
+      if control == .discardFile {
+        discardGuard = .blocking(slot: slot)
+        installGuardWatcher()
+        hover(nil)
+        return
       }
+      clearDiscardGuard()
     case .blocking:
-      if !showsDiscard { discardGuard = nil }
+      if control == .discardFile {
+        hover(nil)
+        return
+      }
+      releaseDiscardGuard(restoreHover: false)
+    case .armed:
+      if control != .unstageFile { clearDiscardGuard() }
     case nil:
       break
     }
+    hover(control)
+  }
+
+  private func handleExited(_ control: DiffHeaderControl?) {
+    if pointerControl == control { pointerControl = nil }
+    switch discardGuard {
+    case .awaitingSyncEnter:
+      // `redraw(self)` 内の同期遷移中 `.exited(.unstageFile)` は直後の `.entered(.discardFile)` を待つ。
+      if control != .unstageFile { clearDiscardGuard() }
+    case .blocking:
+      releaseDiscardGuard(restoreHover: false)
+    case .armed:
+      if control == .unstageFile { clearDiscardGuard() }
+    case nil:
+      break
+    }
+    if hovered == control { hover(nil) }
+  }
+
+  private func advanceDiscardGuard(for nextState: DiffHeaderStageState?) -> Bool {
+    switch discardGuard {
+    case .armed(let slot):
+      if Self.discardSlot(for: nextState) == slot {
+        discardGuard = .awaitingSyncEnter(slot: slot)
+        hovered = nil
+        return true
+      }
+      if Self.unstageSlot(for: nextState) != slot { clearDiscardGuard() }
+      return false
+    case .awaitingSyncEnter:
+      clearDiscardGuard()
+      return false
+    case .blocking(let slot):
+      if Self.discardSlot(for: nextState) != slot { clearDiscardGuard() }
+      return false
+    case nil:
+      return false
+    }
+  }
+
+  private func installGuardWatcher() {
+    guard let control = activeGuardControl, let host = guardHost(control) else { return }
+    if guardWatcher?.window === host.window { return }
+    guardWatcher?.end()
+    guardWatcher = DiscardGuardWatcher(
+      window: host.window,
+      isInside: { [weak self] event in self?.isInsideGuardedButton(event) ?? false },
+      onEnd: { [weak self] restoreHover in self?.releaseDiscardGuard(restoreHover: restoreHover) })
+  }
+
+  private func isInsideGuardedButton(_ event: NSEvent) -> Bool {
+    guard let control = activeGuardControl, let host = guardHost(control),
+      host.window === event.window, host.view.window === host.window
+    else { return false }
+    guard
+      host.window.contentView?.hitTest(event.locationInWindow)?.isDescendant(of: host.view) == true
+    else { return false }
+    return host.windowFrame.contains(event.locationInWindow)
+  }
+
+  private func clearDiscardGuard() {
+    guardWatcher?.end()
+    guardWatcher = nil
+    discardGuard = nil
+  }
+
+  private func releaseDiscardGuard(restoreHover: Bool) {
+    let wasBlocked = isDiscardBlocked
+    clearDiscardGuard()
+    var needsRedraw = wasBlocked
+    if restoreHover, wasBlocked, pointerControl == .discardFile, hovered != .discardFile {
+      hovered = .discardFile
+      needsRedraw = true
+    }
+    if needsRedraw, asked { redraw(self) }
+  }
+
+  /// 右端区切り線の手前で `.unstageFile` が占めるスロット番号（右から 0 始まり）。
+  private static func unstageSlot(for state: DiffHeaderStageState?) -> Int? {
+    switch state {
+    case .staged: 0
+    case .partial(_, let canStage): canStage ? 1 : 0
+    case .unstaged, nil: nil
+    }
+  }
+
+  /// 右端区切り線の手前で `.discardFile` が占めるスロット番号（右から 0 始まり）。
+  private static func discardSlot(for state: DiffHeaderStageState?) -> Int? {
+    if case .unstaged(let canStage, canDiscard: true) = state {
+      return canStage ? 1 : 0
+    }
+    return nil
   }
 
   private func hover(_ control: DiffHeaderControl?) {
     guard hovered != control else { return }
     hovered = control
     redraw(self)
+  }
+}
+
+/// 見出し誤破棄防止の窓イベント監視——左列 `RowListPressGuard` と同じく、枠外離脱・枠外押下・キー・ホイール・窓非アクティブで解除する。
+@MainActor
+private final class DiscardGuardWatcher {
+  private(set) weak var window: NSWindow?
+  private let isInside: (NSEvent) -> Bool
+  private let onEnd: (_ restoreHover: Bool) -> Void
+  private var monitor: Any?
+  private var resignObserver: NSObjectProtocol?
+
+  init(
+    window: NSWindow,
+    isInside: @escaping (NSEvent) -> Bool,
+    onEnd: @escaping (_ restoreHover: Bool) -> Void
+  ) {
+    self.window = window
+    self.isInside = isInside
+    self.onEnd = onEnd
+    monitor = NSEvent.addLocalMonitorForEvents(
+      matching: [
+        .leftMouseDown, .mouseMoved, .leftMouseDragged, .mouseEntered, .mouseExited, .keyDown,
+        .scrollWheel,
+      ]
+    ) { [weak self] event in
+      MainActor.assumeIsolated {
+        self?.handle(event)
+        return event
+      }
+    }
+    resignObserver = NotificationCenter.default.addObserver(
+      forName: NSWindow.didResignKeyNotification, object: window, queue: nil
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.finish(restoreHover: false) }
+    }
+  }
+
+  deinit {
+    MainActor.assumeIsolated { end() }
+  }
+
+  func end() {
+    if let monitor { NSEvent.removeMonitor(monitor) }
+    monitor = nil
+    if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+    resignObserver = nil
+  }
+
+  private func finish(restoreHover: Bool) {
+    guard monitor != nil || resignObserver != nil else { return }
+    end()
+    onEnd(restoreHover)
+  }
+
+  private func handle(_ event: NSEvent) {
+    guard let window, event.window === window else { return }
+    switch event.type {
+    case .keyDown, .scrollWheel:
+      finish(restoreHover: true)
+    case .leftMouseDown, .mouseMoved, .leftMouseDragged, .mouseEntered, .mouseExited:
+      if !isInside(event) { finish(restoreHover: false) }
+    default:
+      break
+    }
   }
 }

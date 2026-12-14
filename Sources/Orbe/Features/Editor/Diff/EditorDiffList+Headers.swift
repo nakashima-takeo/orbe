@@ -7,6 +7,13 @@ extension EditorDiffList {
     let zone = DiffHeaderZone { [weak self] in self?.deriveHeader(key) }
     zone.redraw = { [weak self] zone in self?.stack.redrawZone(zone) }
     zone.onPress = { [weak self] control in self?.headerDidPress(key, control) }
+    zone.guardHost = { [weak self, weak zone] control in
+      guard let self, let zone, let window = stack.view.window,
+        let frame = stack.buttonFrame(of: AnyHashable(control), in: zone)
+      else { return nil }
+      return DiffHeaderZone.GuardHost(
+        window: window, view: stack.view, windowFrame: stack.view.convert(frame, to: nil))
+    }
     return zone
   }
 
@@ -41,7 +48,10 @@ extension EditorDiffList {
         handingOver.insert(ObjectIdentifier(document))
       }
       onHeaderPress?(key, control)
-    case .back, .path, .check, .viewed, .stageFile, .unstageFile, .discardFile:
+    case .unstageFile:
+      guardedHeader = headers[key]
+      onHeaderPress?(key, control)
+    case .back, .path, .check, .viewed, .stageFile, .discardFile:
       onHeaderPress?(key, control)
     }
   }

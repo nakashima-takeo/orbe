@@ -142,5 +142,8 @@ private final class StackRecorder: SurfaceStack {
     inner.viewY(of: row, group: group, in: surface)
   }
   func redrawZone(_ zone: SurfaceZone) { inner.redrawZone(zone) }
+  func buttonFrame(of id: AnyHashable, in zone: SurfaceZone) -> CGRect? {
+    inner.buttonFrame(of: id, in: zone)
+  }
   func close() { inner.close() }
 }

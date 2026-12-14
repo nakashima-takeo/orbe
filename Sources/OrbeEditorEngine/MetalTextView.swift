@@ -287,7 +287,7 @@ final class MetalTextView: TextSurfaceInputView {
 
   override func scrollWheel(with event: NSEvent) {
     surface?.userDidInput()
-    place?.stack.userDidInput()
+    place?.stack.scrollWheelDidOccur()
     place?.scrollWheel(event)
   }
 

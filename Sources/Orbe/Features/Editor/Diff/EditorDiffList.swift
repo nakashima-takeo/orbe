@@ -95,6 +95,8 @@ final class EditorDiffList {
   var lineSelection: DiffLineSelection?
   /// 区画ごとの直近の進捗リング進捗比キャッシュ（変化したときだけ見出しを描き直す）。
   var progressCache: [EditorDiff.Key: DiffStageProgress] = [:]
+  /// 誤破棄防止が張りうる直近の見出し（スクロール・非表示時に O(1) で解除する）。
+  weak var guardedHeader: DiffHeaderZone?
 
   /// 載っている面と面の並びを載せる側（右クリックのメニュー・ファイルを落とす・URL・Esc を受ける pane）。
   weak var surfaceHost: (any TextSurfaceHost)? {
@@ -211,6 +213,8 @@ final class EditorDiffList {
   /// 位置と区画の高さは面の並びに残る）、用意している差分 1 つを見せるのをやめさせる。
   func dismiss() {
     guard presented != nil else { return }
+    guardedHeader?.cancelDiscardGuard()
+    guardedHeader = nil
     let hadSelection = lineSelection != nil
     lineSelection = nil
     perform {
@@ -281,7 +285,7 @@ final class EditorDiffList {
       perform {
         for key in files where !kept.contains(key) {
           if let diff = prepared.removeValue(forKey: key) { pendingDetach.append(diff) }
-          headers[key] = nil
+          headers.removeValue(forKey: key)?.forget()
           notices[key] = nil
           states[key] = nil
           progressCache[key] = nil

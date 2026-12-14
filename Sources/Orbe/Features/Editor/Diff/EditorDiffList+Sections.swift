@@ -235,4 +235,9 @@ extension EditorDiffList: SurfaceStackDelegate {
   func stack(_ stack: any SurfaceStack, didInteractWithBodyOf surface: any TextSurface) {
     if lineSelection != nil { clearLineSelection() }
   }
+
+  /// 並びの view でホイール（スクロール）操作があった——見出しの誤破棄防止を解除する。
+  func stackDidScrollWheel(_ stack: any SurfaceStack) {
+    guardedHeader?.scrollWheelDidOccur()
+  }
 }
