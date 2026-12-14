@@ -72,8 +72,8 @@ extension SurfaceBodyInteractAndScrollTests {
       "frame 拡大と同時に -32 しても先にクランプされて二重減算（568）にならない")
   }
 
-  /// [バグ疑い B4] 同一ターン（`flush()` 前）に `frame` 縮小＋`adjustScroll(+32)` に続けて
-  /// `frame` 拡大＋`adjustScroll(-32)` を呼んだとき、古い `limits` によるクランプで二重減算されないべき。
+  /// 同一ターン（`flush()` 前）に `frame` 縮小＋`adjustScroll(+32)` に続けて
+  /// `frame` 拡大＋`adjustScroll(-32)` を呼んだとき、古い `limits` によるクランプで二重減算されない。
   func testAdjustScrollBeforeFlushDoesNotClampPendingPositionToStaleLimits() {
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
@@ -86,7 +86,7 @@ extension SurfaceBodyInteractAndScrollTests {
     stack.flush()
     XCTAssertEqual(stack.verticalPosition, 600, accuracy: 0.001, "前提: 下端 600")
 
-    // flush 前に縮小＋+32（pending = 632）→ 続けて拡大＋-32（元の 600 へ戻るべき）
+    // flush 前に縮小＋+32（pending = 632）→ 続けて拡大＋-32（元の 600 へ戻る）
     stack.viewStateDidChange(
       size: CGSize(width: 300, height: 368), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
@@ -97,12 +97,7 @@ extension SurfaceBodyInteractAndScrollTests {
       visible: false)
     stack.adjustScroll(by: -32)
     stack.flush()
-    XCTExpectFailure(
-      "バグ疑い B4: MetalSurfaceStack.adjustScroll が limits: nil の peek で"
-        + " resolvedPendingPosition を渡すため古い s.limits(600) でクランプされ 568 へ二重減算される"
-    ) {
-      XCTAssertEqual(stack.verticalPosition, 600, accuracy: 0.001)
-    }
+    XCTAssertEqual(stack.verticalPosition, 600, accuracy: 0.001)
   }
 
   /// `SurfaceStack.viewY(of:group:in:)` が複数区画・見出し高さ・スクロール後の文書行と差し込み行の

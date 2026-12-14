@@ -16,7 +16,9 @@ extension MetalTextSurface {
     let placesRows = !holds(rows)
     if !placesRows { retarget(rows) }
     guard placesPresentation || placesRows else { return }
+    let hadInteractiveTargets = hasInteractivePointerTargets
     transact {
+      if hadInteractiveTargets { transaction?.refreshesPointer = true }
       if placesPresentation { placePresentation(presentation, willReplaceRows: placesRows) }
       if placesRows { placeRows(rows) }
     }

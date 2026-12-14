@@ -248,17 +248,20 @@ extension MetalTextSurface {
     if let next { zones[next.zone]?.zone.zone(.entered(next.id)) }
   }
 
+  /// ポインタの位置でホバーやカーソル形が変わる要素を持っている、またはホバー中か。
+  var hasInteractivePointerTargets: Bool {
+    rows.hasZones || hoveredButton != nil || showsLeadingMarks || leadingMarkHover != nil
+      || rows.hasBands || foldBandHover != nil || rows.hasRowBands
+      || presentation.actionGutter != nil || gutterButtonHover != nil
+      || rows.hasNumberSelect || numberSelectHover != nil
+      || (stack?.layout.divider.highlight != nil && stack?.pointer != nil)
+  }
+
   /// 窓の今のポインタの位置でホバーとポインタの形を引き直す（スクロール・並び・載せる側が描いた絵が変わり、押せる場所が
   /// ポインタの下を動いた）。
-  func refreshPointer() {
+  func refreshPointer(force: Bool = false) {
     guard !hovering else { return }
-    guard
-      rows.hasZones || hoveredButton != nil || showsLeadingMarks || leadingMarkHover != nil
-        || rows.hasBands || foldBandHover != nil || rows.hasRowBands
-        || presentation.actionGutter != nil || gutterButtonHover != nil
-        || rows.hasNumberSelect || numberSelectHover != nil
-        || (stack?.layout.divider.highlight != nil && stack?.pointer != nil)
-    else { return }
+    guard force || hasInteractivePointerTargets else { return }
     place?.viewIfLoaded?.refreshPointer()
   }
 }

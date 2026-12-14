@@ -240,6 +240,7 @@ extension MetalSurfaceStack {
     guard let press else { return false }
     switch press {
     case .divider(let grab):
+      pointer = CGRect(origin: .zero, size: size).contains(point) ? point : nil
       delegate?.stack(self, didDragDividerToLeft: point.x - grab)
     case .thumb(let axis, let geometry, let from):
       var position = shownPosition
@@ -293,8 +294,10 @@ extension MetalSurfaceStack {
     case .thumb:
       invalidate()
     case .divider:
+      pointer = CGRect(origin: .zero, size: size).contains(point) ? point : nil
       updateDividerHighlight()
       invalidate()
+      place.viewIfLoaded?.refreshPointer()
     case .text, .idle:
       break
     }
@@ -342,15 +345,19 @@ extension MetalSurfaceStack {
       invalidate()
     }
     let stackHovered: MetalTextSurface?
-    switch currentHit {
-    case .pairFold(let left, let index):
-      left.hoverFromPairDivider(fold: index, gutterButton: nil)
-      stackHovered = left
-    case .pairGutterButton(let left, let id):
-      left.hoverFromPairDivider(fold: nil, gutterButton: id)
-      stackHovered = left
-    default:
+    if press?.isDivider == true {
       stackHovered = nil
+    } else {
+      switch currentHit {
+      case .pairFold(let left, let index):
+        left.hoverFromPairDivider(fold: index, gutterButton: nil)
+        stackHovered = left
+      case .pairGutterButton(let left, let id):
+        left.hoverFromPairDivider(fold: nil, gutterButton: id)
+        stackHovered = left
+      default:
+        stackHovered = nil
+      }
     }
     let next = point.flatMap(button(at:)).map {
       StackButton(zone: ObjectIdentifier($0.0.zone), id: $0.1.id)
@@ -380,6 +387,7 @@ extension MetalSurfaceStack {
   /// 点の下が並びのものなら、そのポインタの形（押せる場所は載せる側が決めた形、絵の選べる文は I ビーム、境は左右の矢印、
   /// 並列中央の畳み帯・ガターボタンは指、ほかは矢印）。区画の中身の面の上なら nil。
   func cursor(at point: CGPoint) -> NSCursor? {
+    if press?.isDivider == true { return .resizeLeftRight }
     switch hit(at: point) {
     case .surface: return nil
     case .pairFold, .pairGutterButton: return .pointingHand

@@ -260,13 +260,15 @@ extension MetalSurfaceStack {
   }
 
   /// 現在の縦スクロール位置へ `deltaY`（pt）を加え、現在の範囲（`0...max(0, lastTop)`）へ収めて同一取引の `flush` に載せる。
+  /// 未反映の置いた位置があればそのまま起点に使い（古い `ScrollBox` の範囲によるクランプを避ける）、無ければ今の範囲を当てずに
+  /// 確定済み位置とずらしから起点を読む。
   func adjustScroll(by deltaY: CGFloat) {
     guard deltaY != 0 else { return }
     let t = CACurrentMediaTime()
     let currentLimits = limits()
-    let base = place.scroll.peek(
-      at: t, shift: anchorShift(at: t), limits: nil, place: resolvedPendingPosition
-    ).position
+    let base =
+      resolvedPendingPosition
+      ?? place.scroll.peek(at: t, shift: anchorShift(at: t), limits: nil, place: nil).position
     let nextY = currentLimits.clampY(base.y + Double(deltaY))
     placePosition(SIMD2(base.x, nextY))
   }
@@ -281,7 +283,7 @@ extension MetalSurfaceStack {
 
   private func scrollBy(_ dy: Double) {
     let now = shownPosition
-    placePosition(SIMD2(now.x, now.y + dy))
+    placePosition(SIMD2(now.x, limits().clampY(now.y + dy)))
   }
 
   /// 見えている先頭を保つずらし——最後に出した区画の列で、見えている上端に掛かっていた区画（基準）を、今の列で同じ所に

@@ -47,6 +47,8 @@ struct Transaction {
   var foldsSettled = false
   /// この取引で本文の場への有効な操作（押下着地・IME 変換）が起きた。
   var bodyInteracted = false
+  /// この取引で構成・並びの差し替え前にポインタ応答要素があった（除去後もカーソルとホバーを引き直す）。
+  var refreshesPointer = false
   /// 取引の前の焦点と主。
   let focused: Bool
   let primary: Primary
@@ -169,7 +171,8 @@ extension MetalTextSurface {
     return Announcement(
       selectionChanged: selectionChanged,
       composing: composing || primarySite?.editor.isComposing == true,
-      bodyInteracted: bodyInteracted)
+      bodyInteracted: bodyInteracted,
+      refreshesPointer: finished.refreshesPointer)
   }
 
   /// 本文の場の確定を材料へ書く 1 つの書き込み——取引の書き込み・写し・行の印・変わった行・打鍵の時刻・横の「見えるところ
@@ -284,7 +287,7 @@ extension MetalTextSurface {
   /// 確定した取引を知らせる——選択（変わったとき）・見えている範囲・変換中なら文字の座標・本文操作。
   func announce(_ announcement: Announcement) {
     if announcement.selectionChanged { delegate?.surfaceDidChangeSelection(self) }
-    refreshViewport()
+    refreshViewport(forcePointer: announcement.refreshesPointer)
     if announcement.composing { inputMethodCoordinatesDidChange() }
     if announcement.bodyInteracted { stack?.bodyDidInteract(on: self) }
   }
@@ -303,11 +306,12 @@ struct PartnerRows {
   let now: RowLayout
 }
 
-/// 確定した取引が、載せる側と入力の仕組みへ知らせること——選択が変わったか・変換中か・本文を操作したか。
+/// 確定した取引が、載せる側と入力の仕組みへ知らせること——選択が変わったか・変換中か・本文を操作したか・ポインタの引き直しが要るか。
 struct Announcement {
   var selectionChanged: Bool
   var composing: Bool
   var bodyInteracted: Bool
+  var refreshesPointer: Bool
 }
 
 /// 絵の差し込み `zone` の中の縦の範囲（絵の座標、pt）。

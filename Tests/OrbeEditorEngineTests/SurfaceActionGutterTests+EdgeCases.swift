@@ -6,7 +6,7 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 操作ガターの境界ケース（`actionGutter == nil` フォールバック罫線・単一面差し込み行のみ・
-/// 不動再評価）と既知バグ再現（B3 リサイズ離し強調残留・B7 ガター除去カーソル残留）。
+/// 不動再評価・リサイズ離し後の強調／カーソル解除・ガター除去後のカーソル解除）。
 extension SurfaceActionGutterTests {
   /// 並列 `.gutter` で左面が `actionGutter == nil`（サブモジュール等）でも、中央 52pt の左右 1px 罫線が
   /// 帯の区間（`holes`）を除いて描かれる。
@@ -90,7 +90,7 @@ extension SurfaceActionGutterTests {
     XCTAssertEqual(target.pressed, [60])
   }
 
-  /// [バグ疑い B3] 並列リサイズドラッグで余白外（RowBand 上など）へ動かして離したとき、強調線が消えるべき。
+  /// 並列リサイズドラッグで余白外（RowBand 上）へ動かして離したとき、強調線とリサイズカーソルが解除される。
   func testPairedDividerDragReleaseOutsideMarginClearsHighlight() throws {
     let pairSize = CGSize(width: 200, height: 260)
     let env = try makePriorityPairStack(pairSize: pairSize, target: ActionGutterRecorder())
@@ -109,17 +109,13 @@ extension SurfaceActionGutterTests {
     setup.stack.flush()
 
     let shot = try setup.stack.pixelShot()
-    XCTExpectFailure(
-      "バグ疑い B3: MetalSurfaceStack.mouseUp(.divider) が refreshPointer() を呼ばず"
-        + " 旧 pointer で再評価するため強調が固着する"
-    ) {
-      XCTAssertNotEqual(
-        shot.rgb(pairSize.width + 0.5, lineH * 0.5), [255, 0, 0],
-        "RowBand 上でリサイズドラッグを離した後は強調線が消えるべき")
-    }
+    XCTAssertNotEqual(
+      shot.rgb(pairSize.width + 0.5, lineH * 0.5), [255, 0, 0],
+      "RowBand 上でリサイズドラッグを離した後は強調線が消える")
+    XCTAssertEqual(NSCursor.current, NSCursor.arrow, "RowBand 上で離した後は通常カーソルへ戻る")
   }
 
-  /// [バグ疑い B7] 単一面でガターボタンホバー中に `actionGutter` を外したとき、ポインタが再評価されるべき。
+  /// 単一面でガターボタンホバー中に `actionGutter` を外したとき、ポインタが再評価されて指カーソルが解除される。
   func testRemovingActionGutterRefreshesPointerCursor() throws {
     let size = CGSize(width: 320, height: 140)
     let opened = try open("a0\na1\n", name: "a.txt", size: size)
@@ -147,11 +143,6 @@ extension SurfaceActionGutterTests {
     opened.surface.setPresentation(
       SurfacePresentation(showsMinimap: false, showsMarks: false, actionGutter: nil),
       rows: SurfaceRows())
-    XCTExpectFailure(
-      "バグ疑い B7: placePresentation が先に gutterButtonHover=nil するため"
-        + " refreshPointer の guard が false になりカーソルが戻らない"
-    ) {
-      XCTAssertNotEqual(NSCursor.current, NSCursor.pointingHand, "ガター除去後に指カーソルが解除されるべき")
-    }
+    XCTAssertNotEqual(NSCursor.current, NSCursor.pointingHand, "ガター除去後に指カーソルが解除される")
   }
 }
