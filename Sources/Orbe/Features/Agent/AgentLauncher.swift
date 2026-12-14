@@ -35,7 +35,7 @@ final class AgentLauncher {
     catalog.refresh()  // アプリ起動時の 1 回
   }
 
-  /// Cmd+Shift+C。デフォルトエージェントを起動（利用可能なエージェントがゼロならパレットの空状態を見せる）。
+  /// Cmd+Shift+C。デフォルトエージェントを起動（初回検出待ちで既定が未確定なら検出中パレットを開く）。
   func launchDefault() {
     guard let agent = resolvedDefault() else {
       showPalette()

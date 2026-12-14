@@ -25,14 +25,16 @@ extension WindowController {
             message: "task \(task.id) has no workspace; attach one with update_task first")))
     }
     let settings = settingsStore.effective(override: workspace.settingsOverride)
-    let available = availableAgents(in: workspace)
-    let command =
-      request.agent
-      ?? AgentLauncher.resolveDefault(
-        configured: settings[SettingKeys.defaultAgent], available: available.map(\.command))
-    guard let agent = available.first(where: { $0.command == command }) else {
+    let resolved: ResolvedAgent? =
+      if let command = request.agent {
+        availableAgents(in: workspace).first(where: { $0.command == command })
+      } else {
+        resolveDefaultAgent(in: workspace)
+      }
+    guard let agent = resolved else {
       return completion(
-        .failure(ControlError(code: -32602, message: "agent not detected: \(command ?? "none")")))
+        .failure(
+          ControlError(code: -32602, message: "agent not detected: \(request.agent ?? "none")")))
     }
     let begin = { [weak self] (result: Result<TaskWorkplace, TaskStartFailure>, input: String?) in
       guard let self else { return }

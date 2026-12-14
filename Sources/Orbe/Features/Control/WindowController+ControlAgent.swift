@@ -87,8 +87,8 @@ extension WindowController {
     }
 
     let ws = workspaces[index]
-    let available = availableAgents(in: ws)
     if let command {
+      let available = availableAgents(in: ws)
       guard let agent = available.first(where: { $0.command == command }) else {
         return .failure(
           ControlError(code: -32602, message: "agent not detected: \(command)"))

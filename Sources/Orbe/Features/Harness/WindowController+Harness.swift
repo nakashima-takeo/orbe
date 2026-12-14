@@ -65,7 +65,7 @@ extension WindowController {
         explicitTitle: explicitTitle
       ))
     return place(
-      tab, workspaceIndex: workspaceIndex, selection: selects ? .terminal : .unselected)
+      tab, workspaceIndex: workspaceIndex, selection: selects ? .tab : .unselected)
   }
 
   @discardableResult

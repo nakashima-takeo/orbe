@@ -10,10 +10,10 @@ extension WindowController {
   }
 
   /// `openTab` が起こしたタブの見せ方。ウィンドウは、エディターを開いているかを前面の workspace の分だけ持つので、`.editor` が
-  /// 効くのは前面の workspace に足すときだけ（前面でなければ `.terminal` と同じ）。
+  /// 効くのは前面の workspace に足すときだけ（前面でなければ `.tab` と同じ）。
   enum NewTabSelection {
     /// 選んでタブ面（端末／ハーネス）で見せる。
-    case terminal
+    case tab
     /// 選んでエディターで見せる（⌘E）。
     case editor
     /// 選ばずに起こす（`wakeUnselected`）。人が見ている workspace とタブを変えずに、裏でタブを起こす経路
@@ -30,7 +30,7 @@ extension WindowController {
   @discardableResult
   func openTab(
     workspaceIndex: Int, cwd: String?, command: String? = nil, env: [String: String] = [:],
-    selection: NewTabSelection = .terminal
+    selection: NewTabSelection = .tab
   ) -> OpenedTab? {
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex) else { return nil }
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
@@ -53,7 +53,7 @@ extension WindowController {
     let ws = workspaces[workspaceIndex]
     let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
     if let firstInput { tab.terminalBody?.addWakeInput(firstInput) }
-    let opened = place(tab, workspaceIndex: workspaceIndex, selection: .terminal)
+    let opened = place(tab, workspaceIndex: workspaceIndex, selection: .tab)
     refreshAgentSessionTabs()
     return opened
   }

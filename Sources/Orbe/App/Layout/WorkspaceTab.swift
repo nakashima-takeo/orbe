@@ -92,9 +92,6 @@ final class WorkspaceTab {
     return nil
   }
 
-  var terminal: SurfaceScrollView? { terminalBody?.terminal }
-  var surface: SurfaceView? { terminalBody?.surface }
-
   /// 端末・ハーネス両形態のエージェント状態スナップショット（単一読み口）。
   var agentStatus: TabAgentStatus? {
     switch body {

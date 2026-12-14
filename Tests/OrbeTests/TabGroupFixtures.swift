@@ -4,6 +4,9 @@ import Foundation
 
 /// 連を問わないテストのタブ。自分だけの連に属する。同じ連のタブを並べるテストは `WorkspaceTab(cwd:group:)` に同じ連を渡す。
 extension WorkspaceTab {
+  var terminal: SurfaceScrollView? { terminalBody?.terminal }
+  var surface: SurfaceView? { terminalBody?.surface }
+
   /// 端末をその連の器に差して見せる（器を窓に付ければ surface が生まれる）。
   static func alone(cwd: String, editorSurfaces: EditorSurfaces = .shared) -> WorkspaceTab {
     let group = TabGroup(key: GitWorktreeRoot.root(of: cwd), editorSurfaces: editorSurfaces)

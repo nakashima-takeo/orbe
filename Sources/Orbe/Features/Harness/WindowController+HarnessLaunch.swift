@@ -26,7 +26,7 @@ extension WindowController {
     tab.harnessBody?.setPendingFirstInput(firstInput)
     _ = wire(tab)
     let opened = place(
-      tab, workspaceIndex: workspaceIndex, selection: selects ? .terminal : .unselected)
+      tab, workspaceIndex: workspaceIndex, selection: selects ? .tab : .unselected)
     if let body = tab.harnessBody {
       MainActor.assumeIsolated {
         startNewHarnessIfNeeded(body: body, tab: tab, workspace: ws)
