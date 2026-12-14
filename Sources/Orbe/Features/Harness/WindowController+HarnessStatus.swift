@@ -223,7 +223,7 @@ extension WindowController {
     settings: EffectiveSettings
   ) -> Bool {
     switch binding {
-    case .fresh(failure: .adapterNotInstalled):
+    case .fresh(failure: .adapterNotInstalled), .fresh(failure: .adapterSetupRequired):
       guard
         case .success(let resolvedKind) = harnessAdapterResolver.resolveDefaultKind(
           settings: settings),
@@ -237,13 +237,24 @@ extension WindowController {
       }
     case .saved(_, failure: .adapterNotInstalled(let missingKind)):
       guard let requiredKind = missingKind else { return false }
-      switch trigger {
-      case .adapterAvailable(let changed) where changed == requiredKind,
-        .adapterCommandChanged(let changed, _, _) where changed == requiredKind:
-        break
-      default:
-        return false
-      }
+      return canAutoRetrySavedKind(requiredKind, trigger: trigger, settings: settings)
+    case .saved(let saved, failure: .adapterSetupRequired(let failedKind, _)):
+      guard let requiredKind = failedKind ?? saved.sessions.first(where: { $0.id == "s1" })?.kind
+      else { return false }
+      return canAutoRetrySavedKind(requiredKind, trigger: trigger, settings: settings)
+    default:
+      return false
+    }
+  }
+
+  private func canAutoRetrySavedKind(
+    _ requiredKind: HarnessAgentKind,
+    trigger: HarnessAdapterAutoRetryTrigger,
+    settings: EffectiveSettings
+  ) -> Bool {
+    switch trigger {
+    case .adapterAvailable(let changed) where changed == requiredKind,
+      .adapterCommandChanged(let changed, _, _) where changed == requiredKind:
       return (try? harnessAdapterResolver.resolveCommand(for: requiredKind, settings: settings))
         != nil
     default:

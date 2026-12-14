@@ -43,7 +43,7 @@ struct HarnessTabStateView: View {
       StatusGlyphView(kind: .working, size: Theme.Space.bar)
     case .freshDisconnected:
       StatusGlyphView(kind: .idle, size: Theme.Space.bar)
-    case .adapterMissing:
+    case .adapterMissing, .adapterSetupRequired:
       MarkGlyph(kind: .warning, width: Theme.Space.bar, color: Color.theme.conflict)
     case .connectFailed, .fatal, .unavailable:
       MarkGlyph(kind: .errorCircle, width: Theme.Space.bar, color: Color.theme.danger)
@@ -61,7 +61,7 @@ struct HarnessTabStateView: View {
     case .adapterMissing(let kind, _):
       kind.map { localization.format(.harnessStateKindAdapterMissingTitle, $0.rawValue) }
         ?? localization.string(.harnessStateNoAdapterTitle)
-    case .connectFailed:
+    case .adapterSetupRequired, .connectFailed:
       localization.string(.harnessStateConnectFailedTitle)
     case .fatal:
       localization.string(.harnessStateFatalTitle)
@@ -85,7 +85,7 @@ struct HarnessTabStateView: View {
     case .adapterMissing(let kind, _):
       kind.map { localization.format(.harnessStateKindAdapterMissingDetail, $0.rawValue) }
         ?? localization.string(.harnessStateNoAdapterDetail)
-    case .connectFailed(let message, _):
+    case .adapterSetupRequired(_, let message, _), .connectFailed(let message, _):
       message
     case .fatal(let reason):
       reason
@@ -101,7 +101,7 @@ struct HarnessTabStateView: View {
   private var pendingFirstInput: String? {
     switch kind {
     case .connecting(let text), .freshDisconnected(let text), .adapterMissing(_, let text),
-      .connectFailed(_, let text):
+      .adapterSetupRequired(_, _, let text), .connectFailed(_, let text):
       text
     case .dormant, .fatal, .unavailable:
       nil
@@ -117,7 +117,7 @@ struct HarnessTabStateView: View {
       HarnessActionButton(
         title: localization.string(.harnessActionConnect), isPrimary: true,
         action: actions.onRetryConnect)
-    case .adapterMissing(let agentKind, _):
+    case .adapterMissing(let agentKind, _), .adapterSetupRequired(let agentKind, _, _):
       HStack(spacing: Theme.Space.step) {
         HarnessActionButton(
           title: localization.string(.harnessActionConfigureAdapter), isPrimary: true,

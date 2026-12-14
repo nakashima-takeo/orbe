@@ -267,4 +267,61 @@ extension WindowControllerHarnessAdapterTests {
       scope: .global)
     XCTAssertNil(coord.errorByKind[.claude])
   }
+
+  /// 管理導入物破損（`.adapterSetupRequired`）で停止した `.fresh`・`.saved` タブが、
+  /// 設定遷移後の修復（カスタムコマンド設定）で自動再接続することを守る。
+  func testAdapterSetupRequiredAutoRetriesForFreshAndSavedTabs() throws {
+    let claudeDir = try harnessAdaptersFolder().appendingPathComponent("claude", isDirectory: true)
+    try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+    try Data("{broken".utf8).write(to: claudeDir.appendingPathComponent("current.json"))
+
+    let savedId = UUID()
+    seedSavedConversation(id: savedId, cwd: repo.root, kind: .claude)
+
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "main", rootPath: repo.root, activeTab: 0,
+        tabs: [.terminal(cwd: repo.root), .harness(cwd: repo.root, conversationId: savedId)])
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    let opened = try XCTUnwrap(
+      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "修復後送信"))
+    let freshTab = try XCTUnwrap(wc.current.tabs.first { $0.id == opened.tabId })
+    let freshBody = try XCTUnwrap(freshTab.harnessBody)
+    pumpMain(
+      until: {
+        if case .adapterSetupRequired(kind: .claude, _) = freshBody.connectFailure {
+          return !freshBody.isConnecting
+        }
+        return false
+      }, ".fresh で破損管理導入エラーが .adapterSetupRequired へ着地")
+    XCTAssertEqual(freshBody.pendingFirstInput, "修復後送信")
+
+    let savedTab = wc.current.tabs[1]
+    let savedBody = try XCTUnwrap(savedTab.harnessBody)
+    wc.select(.tab(savedTab))
+    pumpMain(
+      until: {
+        if case .adapterSetupRequired(kind: .claude, _) = savedBody.connectFailure {
+          return !savedBody.isConnecting
+        }
+        return false
+      }, ".saved で破損管理導入エラーが .adapterSetupRequired へ着地")
+
+    wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: freshTab)
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
+      scope: .workspace, target: wc.workspaces[0])
+    pumpMain(
+      until: {
+        if case .live = freshBody.binding, case .live = savedBody.binding {
+          return freshBody.pendingFirstInput == nil
+        }
+        return false
+      }, "修復後に .fresh（初回入力自動送信含む）と .saved が自動再接続")
+  }
 }

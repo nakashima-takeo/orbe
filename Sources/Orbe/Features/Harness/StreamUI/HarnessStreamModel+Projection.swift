@@ -270,6 +270,10 @@ extension HarnessStreamModel {
       case .adapterNotInstalled(let kind):
         return .statePanel(
           .adapterMissing(kind: kind, pendingFirstInput: body.pendingFirstInput))
+      case .adapterSetupRequired(let kind, let message):
+        return .statePanel(
+          .adapterSetupRequired(
+            kind: kind, message: message, pendingFirstInput: body.pendingFirstInput))
       case .other(let message):
         return .statePanel(
           .connectFailed(message: message, pendingFirstInput: body.pendingFirstInput))
@@ -319,6 +323,10 @@ extension HarnessStreamModel {
         ?? .key(.harnessBannerAdapterMissingAll)
       return HarnessStreamBanner(
         tone: .warning, isConnecting: false, message: message,
+        primaryAction: .configureAdapter(kind), secondaryAction: .retryConnect)
+    case .adapterSetupRequired(let kind, let detail):
+      return HarnessStreamBanner(
+        tone: .warning, isConnecting: false, message: .raw(detail),
         primaryAction: .configureAdapter(kind), secondaryAction: .retryConnect)
     case .other(let detail):
       return HarnessStreamBanner(

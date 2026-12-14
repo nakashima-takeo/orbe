@@ -120,6 +120,7 @@ enum HarnessStatePanelKind: Equatable {
   case connecting(pendingFirstInput: String?)
   case freshDisconnected(pendingFirstInput: String?)
   case adapterMissing(kind: HarnessAgentKind?, pendingFirstInput: String?)
+  case adapterSetupRequired(kind: HarnessAgentKind?, message: String, pendingFirstInput: String?)
   case connectFailed(message: String, pendingFirstInput: String?)
   case fatal(reason: String)
   case unavailable(HarnessTabUnavailableReason)

@@ -116,6 +116,20 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     XCTAssertEqual(
       model.screenMode, .statePanel(.adapterMissing(kind: .codex, pendingFirstInput: "最初の依頼")))
 
+    let setupFailure = HarnessConnectFailure.from(
+      HarnessAdapterError.corruptManagedAdapter(.claude, "broken"))
+    guard case .adapterSetupRequired(let setupKind, let setupMessage) = setupFailure else {
+      return XCTFail("corruptManagedAdapter は .adapterSetupRequired へ写像される")
+    }
+    XCTAssertEqual(setupKind, .claude)
+    XCTAssertFalse(setupMessage.isEmpty)
+    body.binding = .fresh(failure: setupFailure)
+    XCTAssertEqual(
+      model.screenMode,
+      .statePanel(
+        .adapterSetupRequired(
+          kind: .claude, message: setupMessage, pendingFirstInput: "最初の依頼")))
+
     body.binding = .fresh(failure: .other("起動失敗"))
     XCTAssertEqual(
       model.screenMode,
@@ -169,6 +183,8 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
           tone: .warning, isConnecting: false,
           message: .formatString(.harnessBannerAdapterMissingKind, "agy"),
           primaryAction: .configureAdapter(.agy), secondaryAction: .retryConnect)))
+
+    verifySavedAdapterSetupBanner(saved: saved, body: body, model: model)
 
     body.applySavedConversation(saved, failure: .other("再開エラー"))
     XCTAssertEqual(
@@ -251,5 +267,32 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       XCTAssertEqual(freshModel.screenMode, .statePanel(.unavailable(reason)))
       XCTAssertTrue(freshModel.displayedCommittedItems.isEmpty)
     }
+  }
+
+  private func verifySavedAdapterSetupBanner(
+    saved: HarnessSavedConversation, body: HarnessTabBody, model: HarnessStreamModel
+  ) {
+    let nodeFailure = HarnessConnectFailure.from(HarnessAdapterError.missingNodeRuntime(.claude))
+    let cmdFailure = HarnessConnectFailure.from(
+      HarnessAdapterError.invalidCustomCommand(.codex, "syntax"))
+    let toolchainFailure = HarnessConnectFailure.from(
+      HarnessAdapterError.missingNodeToolchain(missing: ["node", "npm"]))
+    guard
+      case .adapterSetupRequired(let nodeKind, let nodeMsg) = nodeFailure,
+      case .adapterSetupRequired(let cmdKind, _) = cmdFailure,
+      case .adapterSetupRequired(let toolKind, _) = toolchainFailure
+    else {
+      return XCTFail("非未導入アダプタ解決エラーは .adapterSetupRequired へ写像される")
+    }
+    XCTAssertEqual(nodeKind, .claude)
+    XCTAssertEqual(cmdKind, .codex)
+    XCTAssertNil(toolKind)
+    body.applySavedConversation(saved, failure: nodeFailure)
+    XCTAssertEqual(
+      model.screenMode,
+      .stream(
+        banner: HarnessStreamBanner(
+          tone: .warning, isConnecting: false, message: .raw(nodeMsg),
+          primaryAction: .configureAdapter(.claude), secondaryAction: .retryConnect)))
   }
 }

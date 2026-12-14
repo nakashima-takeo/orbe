@@ -8,6 +8,7 @@ enum HarnessTabUnavailableReason: Equatable {
 
 enum HarnessConnectFailure: Equatable, Sendable {
   case adapterNotInstalled(HarnessAgentKind?)
+  case adapterSetupRequired(kind: HarnessAgentKind?, message: String)
   case other(String)
 
   var localizedMessage: String {
@@ -18,25 +19,31 @@ enum HarnessConnectFailure: Equatable, Sendable {
       } else {
         HarnessAdapterError.noAdapterInstalled.localizedDescription
       }
-    case .other(let message):
+    case .adapterSetupRequired(_, let message), .other(let message):
       message
     }
   }
 
   static func from(_ error: Error) -> Self {
+    let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    let sanitized = HarnessTextSanitizer.sanitizeErrorMessage(
+      detail, fallback: "接続に失敗しました。")
     if let adapterError = error as? HarnessAdapterError {
       switch adapterError {
       case .adapterNotInstalled(let kind):
         return .adapterNotInstalled(kind)
       case .noAdapterInstalled:
         return .adapterNotInstalled(nil)
+      case .invalidCustomCommand(let kind, _), .corruptManagedAdapter(let kind, _),
+        .missingNodeRuntime(let kind):
+        return .adapterSetupRequired(kind: kind, message: sanitized)
+      case .missingNodeToolchain:
+        return .adapterSetupRequired(kind: nil, message: sanitized)
       default:
         break
       }
     }
-    let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-    return .other(
-      HarnessTextSanitizer.sanitizeErrorMessage(detail, fallback: "接続に失敗しました。"))
+    return .other(sanitized)
   }
 }
 
