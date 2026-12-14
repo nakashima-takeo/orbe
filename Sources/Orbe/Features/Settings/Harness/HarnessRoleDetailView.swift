@@ -8,7 +8,7 @@ struct HarnessRoleDetailModel {
   let errorMessage: String?
   let badge: HarnessCatalogEntryBadge
   let descriptionDisplay: HarnessCatalogDescriptionDisplay?
-  let bodyPreview: HarnessSettingsContext.UntrustedDisplayPreview?
+  let bodyPreview: HarnessTextSanitizer.UntrustedDisplayPreview?
 
   init(
     entry: HarnessRoleCatalogEntry,
@@ -24,7 +24,7 @@ struct HarnessRoleDetailModel {
     self.badge = HarnessCatalogEntryBadge.classify(
       role: entry, isConfigAvailable: isConfigAvailable)
     self.descriptionDisplay = entry.description.map(HarnessCatalogDescriptionDisplay.init(raw:))
-    self.bodyPreview = entry.body.map { HarnessSettingsContext.formatForUntrustedDisplay($0) }
+    self.bodyPreview = entry.body.map { HarnessTextSanitizer.formatForUntrustedDisplay($0) }
   }
 
   var isRepoBlockedByDb: Bool { !isConfigAvailable && entry.source == .repository }

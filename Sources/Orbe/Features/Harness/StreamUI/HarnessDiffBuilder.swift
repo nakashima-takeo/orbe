@@ -152,8 +152,8 @@ enum HarnessDiffBuilder {
     output.reserveCapacity(min(raw.utf8.count, maxScalars))
     var emitted = 0
     for scalar in raw.unicodeScalars {
-      if shouldEscapeDiffScalar(scalar) {
-        let escaped = formatEscapedScalar(scalar)
+      if HarnessTextSanitizer.isHiddenOrSpoofingScalar(scalar, mode: .multilineStrict) {
+        let escaped = HarnessTextSanitizer.formatEscapedScalar(scalar)
         let length = escaped.unicodeScalars.count
         if emitted + length > maxScalars {
           output.append("…")
@@ -339,23 +339,5 @@ enum HarnessDiffBuilder {
     }
     lines.append(String(text[lineStart..<utf8.endIndex]))
     return lines
-  }
-
-  private static func shouldEscapeDiffScalar(_ scalar: UnicodeScalar) -> Bool {
-    if HarnessTextSanitizer.isTagScalar(scalar) { return true }
-    let value = scalar.value
-    if scalar == "\r" || value == 0x0085 || value == 0x2028 || value == 0x2029 {
-      return true
-    }
-    let props = scalar.properties
-    if props.isBidiControl { return true }
-    if props.generalCategory == .control, scalar != "\t" { return true }
-    return false
-  }
-
-  private static func formatEscapedScalar(_ scalar: UnicodeScalar) -> String {
-    let hex = String(scalar.value, radix: 16, uppercase: true)
-    let padded = hex.count < 4 ? String(repeating: "0", count: 4 - hex.count) + hex : hex
-    return "\\u{\(padded)}"
   }
 }

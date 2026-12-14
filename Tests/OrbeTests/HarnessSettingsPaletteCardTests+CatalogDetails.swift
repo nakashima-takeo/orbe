@@ -129,7 +129,7 @@ extension HarnessSettingsPaletteCardTests {
           model: wsModel, onTrust: {}, onInsert: {}, onRevoke: {}, onCopyRawText: { _ in })))
     XCTAssertTrue(wsTexts.contains(l10n.string(.settingsHarnessCatEffectiveDescEmpty)))
 
-    let cleanPreview = HarnessSettingsContext.formatForUntrustedDisplay("通常の本文")
+    let cleanPreview = HarnessTextSanitizer.formatForUntrustedDisplay("通常の本文")
     let bodyNodes = try renderDetailAXNodes(
       HarnessUntrustedBodyPreview(
         rawBody: "通常の本文", bodyPreview: cleanPreview, resetKey: "k", onCopyRawBody: { _ in }))

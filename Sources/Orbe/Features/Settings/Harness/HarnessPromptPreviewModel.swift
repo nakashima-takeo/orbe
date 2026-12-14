@@ -16,7 +16,7 @@ final class HarnessPromptPreviewModel {
   private(set) var selectedTarget: HarnessPromptPreviewTarget = .root
   private(set) var preview: HarnessSystemPromptPreview
   private(set) var totalCharacterCount: Int
-  private(set) var displayPreview: HarnessSettingsContext.UntrustedDisplayPreview
+  private(set) var displayPreview: HarnessTextSanitizer.UntrustedDisplayPreview
   private(set) var copiedFeedback = false
 
   init(context: HarnessSettingsContext, initialAgent: HarnessAgentKind? = nil) {
@@ -41,7 +41,7 @@ final class HarnessPromptPreviewModel {
     self.activeAgent = resolvedAgent
     self.preview = initialPreview
     self.totalCharacterCount = initialPreview.text.count
-    self.displayPreview = HarnessSettingsContext.formatForUntrustedDisplay(
+    self.displayPreview = HarnessTextSanitizer.formatForUntrustedDisplay(
       initialPreview.text, maxScalars: Self.maxDisplayScalars)
   }
 
@@ -101,7 +101,7 @@ final class HarnessPromptPreviewModel {
       config: configSnapshot)
     preview = updated
     totalCharacterCount = updated.text.count
-    displayPreview = HarnessSettingsContext.formatForUntrustedDisplay(
+    displayPreview = HarnessTextSanitizer.formatForUntrustedDisplay(
       updated.text, maxScalars: Self.maxDisplayScalars)
   }
 }

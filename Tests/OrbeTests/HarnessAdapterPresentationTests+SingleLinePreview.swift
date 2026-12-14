@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessSettingsContext.formatForUntrustedDisplay(..., mode: .singleLineCommand)` と
+/// `HarnessTextSanitizer.formatForUntrustedDisplay(..., mode: .singleLineCommand)` と
 /// `HarnessAdapterPresentation.formatCommandForPreview` の 1 行コマンド向け不可視・制御・非 ASCII 空白
 /// 可視化契約、および `.multilineDocument` 既定モードの既存挙動非変更を守る。
 extension HarnessAdapterPresentationTests {
@@ -25,7 +25,7 @@ extension HarnessAdapterPresentationTests {
     ]
 
     for item in cases {
-      let direct = HarnessSettingsContext.formatForUntrustedDisplay(
+      let direct = HarnessTextSanitizer.formatForUntrustedDisplay(
         item.raw, mode: .singleLineCommand)
       XCTAssertTrue(direct.containsHiddenCharacters, "singleLineCommand 検知: \(item.expected)")
       XCTAssertEqual(direct.text, item.expected, "singleLineCommand 出力: \(item.expected)")
@@ -45,7 +45,7 @@ extension HarnessAdapterPresentationTests {
 
     // 対の検証: 既定モード (.multilineDocument) は CRLF 正規化と \t/\n/ZWJ/VS15/VS16/非 ASCII 空白の非エスケープを維持する。
     let docRaw = "a\r\n\tb\nc\u{200D}\u{FE0E}\u{FE0F}\u{00A0}\u{3000}d"
-    let docPreview = HarnessSettingsContext.formatForUntrustedDisplay(docRaw)
+    let docPreview = HarnessTextSanitizer.formatForUntrustedDisplay(docRaw)
     XCTAssertFalse(docPreview.containsHiddenCharacters, "既定 multilineDocument モードの挙動を変えない")
     XCTAssertEqual(docPreview.text, "a\n\tb\nc\u{200D}\u{FE0E}\u{FE0F}\u{00A0}\u{3000}d")
   }

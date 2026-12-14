@@ -14,6 +14,12 @@ extension HarnessRolesSettingsTests {
       HarnessACPSelectOption(value: "", name: "empty"),
       HarnessACPSelectOption(value: " leading-space", name: "spaced"),
       HarnessACPSelectOption(value: "bad\u{202E}id", name: "bidi"),
+      HarnessACPSelectOption(value: "tag\u{E0041}id", name: "tag"),
+      HarnessACPSelectOption(value: "\u{E0041}\u{E0042}", name: "tag-only"),
+      HarnessACPSelectOption(value: "zwsp\u{200B}id", name: "zwsp"),
+      HarnessACPSelectOption(value: "annot\u{FFF9}id", name: "annot"),
+      HarnessACPSelectOption(value: "nbsp\u{00A0}id", name: "nbsp"),
+      HarnessACPSelectOption(value: "full\u{3000}id", name: "full-space"),
       HarnessACPSelectOption(value: String(repeating: "x", count: 257), name: "too-long"),
       HarnessACPSelectOption(value: "dup-model", name: "First\u{202E}\nTitle"),
       HarnessACPSelectOption(value: "dup-model", name: "Second Title"),
@@ -34,6 +40,20 @@ extension HarnessRolesSettingsTests {
     XCTAssertEqual(sanitized[1].displayName, "fallback-model", "name 空落ち時は value へフォールバック")
     XCTAssertFalse(sanitized.contains { $0.value == "" || $0.value == " leading-space" })
     XCTAssertFalse(sanitized.contains { $0.value.contains("\u{202E}") })
+    for forbidden in [
+      "tag\u{E0041}id", "\u{E0041}", "zwsp\u{200B}id", "zwj\u{200D}id",
+      "annot\u{FFF9}id", "nbsp\u{00A0}id", "full\u{3000}id", "fill\u{3164}id",
+    ] {
+      XCTAssertFalse(
+        HarnessCatalogIdentifier.isValidModelName(forbidden),
+        "不可視・偽装・非 ASCII 空白モデル ID を拒否する: \(forbidden)")
+    }
+    XCTAssertFalse(
+      sanitized.contains {
+        $0.value.contains("\u{E0041}") || $0.value.contains("\u{200B}")
+          || $0.value.contains("\u{FFF9}") || $0.value.contains("\u{00A0}")
+          || $0.value.contains("\u{3000}")
+      })
   }
 
   /// モデル選択面の前方一致優先フィルタ、未一致有効 ID への `createStyle` 行提示、

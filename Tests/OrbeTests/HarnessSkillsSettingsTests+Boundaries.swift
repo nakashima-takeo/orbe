@@ -281,16 +281,17 @@ extension HarnessSkillsSettingsTests {
     XCTAssertTrue(zwsp.needsEffectivePreview)
     XCTAssertTrue(zwsp.hasHiddenCharacters)
     XCTAssertTrue(zwsp.rawPreview.containsHiddenCharacters)
-    XCTAssertTrue(zwsp.effectivePreview.containsHiddenCharacters)
+    XCTAssertFalse(zwsp.effectivePreview.containsHiddenCharacters)
     XCTAssertFalse(zwsp.rawPreview.truncated)
     XCTAssertFalse(zwsp.effectivePreview.truncated)
     XCTAssertEqual(
       zwsp.effectivePreview.text,
-      HarnessSettingsContext.formatForUntrustedDisplay(
+      HarnessTextSanitizer.formatForUntrustedDisplay(
         HarnessPromptComposer.sanitizeDescription(zwspRaw),
         maxScalars: HarnessCatalogPresentation.maxEffectiveDescriptionDisplayScalars
       ).text)
-    XCTAssertEqual(zwsp.effectivePreview.text, "安全\\u{200B}説明")
+    XCTAssertEqual(zwsp.rawPreview.text, "安全\\u{200B}説明")
+    XCTAssertEqual(zwsp.effectivePreview.text, "安全説明")
 
     let cleanRaw = "安全な説明文"
     let clean = HarnessCatalogDescriptionDisplay(raw: cleanRaw)

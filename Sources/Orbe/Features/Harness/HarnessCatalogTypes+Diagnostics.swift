@@ -53,15 +53,7 @@ enum HarnessCatalogIdentifier {
   }
 
   private static func isForbiddenModelScalar(_ scalar: UnicodeScalar) -> Bool {
-    if scalar.value == 0 || scalar.value == 0x7F { return true }
-    let props = scalar.properties
-    if props.isBidiControl { return true }
-    switch props.generalCategory {
-    case .control, .lineSeparator, .paragraphSeparator:
-      return true
-    default:
-      return false
-    }
+    HarnessTextSanitizer.isHiddenOrSpoofingScalar(scalar, mode: .singleLineCommand)
   }
 
   private static func isASCIIAlphaLowerOrDigit(_ byte: UInt8) -> Bool {

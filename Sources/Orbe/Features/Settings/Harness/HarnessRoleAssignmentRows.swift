@@ -85,6 +85,7 @@ enum HarnessRoleAssignmentRows {
       guard HarnessCatalogIdentifier.isValidModelName(option.value) else { continue }
       guard seen.insert(option.value).inserted else { continue }
       let safeValue = HarnessTextSanitizer.sanitizeTitle(option.value, limit: 120)
+      guard !safeValue.isEmpty else { continue }
       let safeName = HarnessTextSanitizer.sanitizeTitle(option.name, limit: 120)
       let displayName = safeName.isEmpty ? safeValue : safeName
       result.append(

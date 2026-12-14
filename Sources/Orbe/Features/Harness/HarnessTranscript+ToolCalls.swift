@@ -94,6 +94,19 @@ extension HarnessTranscript {
       ?? "tool"
   }
 
+  /// ツール実行承認 UI 用のタイトル解決。制御・不可視文字を除去せず `\u{XXXX}` 形式で可視化する。
+  static func resolvedApprovalTitle(
+    merged: HarnessACPToolCallInfo,
+    fallbackTitle: String? = nil
+  ) -> String {
+    let limit = HarnessTextSanitizer.maxToolTitleLimit
+    return HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(merged.title, limit: limit)
+      ?? HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(merged.name, limit: limit)
+      ?? HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(fallbackTitle, limit: limit)
+      ?? HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(merged.toolCallId, limit: limit)
+      ?? "tool"
+  }
+
   static func mergeToolCall(
     existing: HarnessACPToolCallInfo?,
     incoming: HarnessACPToolCallInfo

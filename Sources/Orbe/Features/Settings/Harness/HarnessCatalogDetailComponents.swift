@@ -201,7 +201,7 @@ struct HarnessCatalogDiagnosticsCard: View {
 /// 不可視文字可視化・切り詰め警告・復号本文全文コピーを備えた未信頼本文プレビュー部品。
 struct HarnessUntrustedBodyPreview: View {
   let rawBody: String
-  let bodyPreview: HarnessSettingsContext.UntrustedDisplayPreview
+  let bodyPreview: HarnessTextSanitizer.UntrustedDisplayPreview
   let resetKey: String
   let onCopyRawBody: (String) -> Void
 

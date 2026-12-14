@@ -192,7 +192,7 @@ struct HarnessAdapterCommandEditorView: View {
   }
 
   private func previewContent(
-    execPreview: HarnessSettingsContext.UntrustedDisplayPreview?
+    execPreview: HarnessTextSanitizer.UntrustedDisplayPreview?
   ) -> some View {
     let labelKey: L10nKey =
       execPreview != nil ? .harnessAdapterCmdPreviewExec : .harnessAdapterCmdPreviewFallback
@@ -215,7 +215,7 @@ struct HarnessAdapterCommandEditorView: View {
   }
 
   private func previewFooter(
-    globalPreview: HarnessSettingsContext.UntrustedDisplayPreview?
+    globalPreview: HarnessTextSanitizer.UntrustedDisplayPreview?
   ) -> some View {
     VStack(alignment: .leading, spacing: Theme.Space.hair) {
       if let globalPreview {

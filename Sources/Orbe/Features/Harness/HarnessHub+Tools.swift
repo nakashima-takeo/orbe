@@ -41,7 +41,6 @@ extension HarnessHub {
     guard !closing, session.acceptsTools, !Task.isCancelled else { return .cancelled }
     let merged = session.transcript.mergedToolCall(for: request.toolCall)
     let fallbackTitle = session.transcript.harnessCallTitles[request.toolCall.toolCallId]
-    let title = HarnessTranscript.resolvedToolTitle(merged: merged, fallbackTitle: fallbackTitle)
     let isSelfTool =
       session.transcript.isHarnessCall(request.toolCall.toolCallId)
       || session.kind.isPermissionOfServer(
@@ -56,16 +55,20 @@ extension HarnessHub {
         session.transcript.markHarnessCall(request.toolCall.toolCallId, merged: merged)
       )
       if let autoOption = request.options.first(where: { $0.kind == .allowOnce }) {
-        session.appendCommitted(.autoApproved(title: title))
+        let historyTitle = HarnessTranscript.resolvedToolTitle(
+          merged: merged, fallbackTitle: fallbackTitle)
+        session.appendCommitted(.autoApproved(title: historyTitle))
         return .selected(optionId: autoOption.optionId)
       }
     }
 
+    let approvalTitle = HarnessTranscript.resolvedApprovalTitle(
+      merged: merged, fallbackTitle: fallbackTitle)
     let previewOptions = HarnessTextSanitizer.sanitizePermissionOptions(request.options)
     let previewContent = HarnessTextSanitizer.sanitizePermissionContent(merged.content)
     let previewInput = HarnessTextSanitizer.formatPermissionRawInput(merged.rawInput)
     let inquiry = HarnessPermissionInquiry(
-      toolCallId: request.toolCall.toolCallId, title: title, kind: merged.kind,
+      toolCallId: request.toolCall.toolCallId, title: approvalTitle, kind: merged.kind,
       options: previewOptions, content: previewContent.items,
       contentTruncated: previewContent.truncated, rawInput: previewInput.text,
       rawInputTruncated: previewInput.truncated

@@ -70,10 +70,9 @@ enum HarnessTextSanitizer {
   }
 
   private static func classifyTitleScalar(_ scalar: UnicodeScalar) -> TitleScalarAction {
-    if isTagScalar(scalar) { return .ignore }
     let props = scalar.properties
-    if props.isBidiControl { return .ignore }
     if isInlineBreak(scalar, category: props.generalCategory) { return .space }
+    if isDocumentHiddenScalar(scalar) { return .ignore }
     if props.generalCategory == .control { return .ignore }
     return .keep(scalar)
   }
@@ -144,10 +143,8 @@ enum HarnessTextSanitizer {
   }
 
   private static func filteredOutputScalar(_ scalar: UnicodeScalar) -> UnicodeScalar? {
-    if isTagScalar(scalar) { return nil }
-    let props = scalar.properties
-    if props.isBidiControl { return nil }
-    switch props.generalCategory {
+    if isDocumentHiddenScalar(scalar) { return nil }
+    switch scalar.properties.generalCategory {
     case .control:
       return (scalar == "\n" || scalar == "\t") ? scalar : nil
     case .lineSeparator, .paragraphSeparator:
@@ -172,7 +169,8 @@ enum HarnessTextSanitizer {
     maxScanned: Int
   ) -> String.UnicodeScalarView.Index {
     let next = scalars.index(after: start)
-    guard next < scalars.endIndex else { return next }
+    guard next < scalars.endIndex, scanned < maxScanned else { return next }
+    let scannedAfterESC = scanned
     scanned += 1
     let lead = scalars[next].value
     switch lead {
@@ -180,13 +178,23 @@ enum HarnessTextSanitizer {
       return skipCSI(
         in: scalars, from: scalars.index(after: next), scanned: &scanned, maxScanned: maxScanned)
     case 0x5D:  // OSC: ESC ]
-      return skipStringTerminated(
+      if let end = skipStringTerminated(
         in: scalars, from: scalars.index(after: next), allowBEL: true,
         scanned: &scanned, maxScanned: maxScanned)
+      {
+        return end
+      }
+      scanned = scannedAfterESC
+      return next
     case 0x50, 0x58, 0x5E, 0x5F:  // DCS, SOS, PM, APC
-      return skipStringTerminated(
+      if let end = skipStringTerminated(
         in: scalars, from: scalars.index(after: next), allowBEL: false,
         scanned: &scanned, maxScanned: maxScanned)
+      {
+        return end
+      }
+      scanned = scannedAfterESC
+      return next
     case 0x20...0x2F:
       var cursor = scalars.index(after: next)
       while cursor < scalars.endIndex, scanned < maxScanned,
@@ -226,35 +234,43 @@ enum HarnessTextSanitizer {
       cursor = scalars.index(after: cursor)
       scanned += 1
     }
-    if cursor < scalars.endIndex, (0x40...0x7E).contains(scalars[cursor].value) {
+    if cursor < scalars.endIndex, scanned < maxScanned,
+      (0x40...0x7E).contains(scalars[cursor].value)
+    {
       scanned += 1
       return scalars.index(after: cursor)
     }
     return cursor
   }
 
+  /// ECMA-48 に準拠し、`CAN`/`SUB`/単独 `ESC`/改行で中断する。正当終端（`allowBEL` 時 BEL または ST `ESC \`）が
+  /// 見つからないまま中断・EOF・`maxScanned` に達した場合は `nil` を返し、呼出元で開始 `ESC` 単体のみスキップする。
   private static func skipStringTerminated(
     in scalars: String.UnicodeScalarView,
     from start: String.UnicodeScalarView.Index,
     allowBEL: Bool,
     scanned: inout Int,
     maxScanned: Int
-  ) -> String.UnicodeScalarView.Index {
+  ) -> String.UnicodeScalarView.Index? {
     var cursor = start
     while cursor < scalars.endIndex, scanned < maxScanned {
       let value = scalars[cursor].value
       scanned += 1
       if allowBEL, value == 0x07 { return scalars.index(after: cursor) }
       if value == 0x1B {
-        let next = scalars.index(after: cursor)
-        if next < scalars.endIndex, scalars[next].value == 0x5C {
+        let afterESC = scalars.index(after: cursor)
+        if afterESC < scalars.endIndex, scanned < maxScanned, scalars[afterESC].value == 0x5C {
           scanned += 1
-          return scalars.index(after: next)
+          return scalars.index(after: afterESC)
         }
+        return nil
+      }
+      if value == 0x18 || value == 0x1A || value == 0x0A || value == 0x0D {
+        return nil
       }
       cursor = scalars.index(after: cursor)
     }
-    return cursor
+    return nil
   }
 }
 

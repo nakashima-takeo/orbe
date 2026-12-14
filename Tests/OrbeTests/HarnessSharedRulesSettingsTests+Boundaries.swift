@@ -214,37 +214,37 @@ extension HarnessSharedRulesSettingsTests {
       ("\u{034F}", "\\u{034F}"), ("\u{180E}", "\\u{180E}"),
     ]
     for (scalar, expectedEscape) in spoofingScalars {
-      let preview = HarnessSettingsContext.formatForUntrustedDisplay("a\(scalar)b")
+      let preview = HarnessTextSanitizer.formatForUntrustedDisplay("a\(scalar)b")
       XCTAssertTrue(preview.containsHiddenCharacters, "U+\(String(scalar.value, radix: 16)) を検知する")
       XCTAssertEqual(preview.text, "a\(expectedEscape)b")
       XCTAssertFalse(preview.truncated)
     }
 
     let benign = "line1\r\n\tline2\n👨‍👩‍👧‍👦\u{26A0}\u{FE0F}\u{26A0}\u{FE0E}日本語"
-    let benignPreview = HarnessSettingsContext.formatForUntrustedDisplay(benign)
+    let benignPreview = HarnessTextSanitizer.formatForUntrustedDisplay(benign)
     XCTAssertFalse(benignPreview.containsHiddenCharacters, "CRLF・タブ・ZWJ/VS15/VS16 絵文字を誤検知しない")
     XCTAssertFalse(benignPreview.truncated)
     XCTAssertEqual(benignPreview.text, "line1\n\tline2\n👨‍👩‍👧‍👦\u{26A0}\u{FE0F}\u{26A0}\u{FE0E}日本語")
 
     let exact = String(repeating: "あ", count: HarnessSettingsContext.maxPreviewDisplayScalars)
-    let exactRes = HarnessSettingsContext.formatForUntrustedDisplay(exact)
+    let exactRes = HarnessTextSanitizer.formatForUntrustedDisplay(exact)
     XCTAssertFalse(exactRes.truncated)
     XCTAssertFalse(exactRes.containsHiddenCharacters)
     XCTAssertEqual(exactRes.text.unicodeScalars.count, 32_768)
 
-    let overRes = HarnessSettingsContext.formatForUntrustedDisplay(exact + "い")
+    let overRes = HarnessTextSanitizer.formatForUntrustedDisplay(exact + "い")
     XCTAssertTrue(overRes.truncated)
     XCTAssertFalse(overRes.containsHiddenCharacters)
     XCTAssertEqual(overRes.text.unicodeScalars.count, 32_768)
 
-    let boundaryEscape = HarnessSettingsContext.formatForUntrustedDisplay(
+    let boundaryEscape = HarnessTextSanitizer.formatForUntrustedDisplay(
       "12345\u{202E}", maxScalars: 10)
     XCTAssertEqual(boundaryEscape.text, "12345", "上限をまたぐエスケープ断片を出力しない")
     XCTAssertTrue(boundaryEscape.truncated)
     XCTAssertTrue(boundaryEscape.containsHiddenCharacters)
 
     let trailingHidden = exact + "後続" + "\u{E0041}"
-    let trailingRes = HarnessSettingsContext.formatForUntrustedDisplay(trailingHidden)
+    let trailingRes = HarnessTextSanitizer.formatForUntrustedDisplay(trailingHidden)
     XCTAssertTrue(trailingRes.truncated)
     XCTAssertTrue(trailingRes.containsHiddenCharacters, "32,768 スカラー超の後半にある不可視文字も検知する")
     XCTAssertEqual(trailingRes.text.unicodeScalars.count, 32_768)
@@ -264,24 +264,50 @@ extension HarnessSharedRulesSettingsTests {
     XCTAssertEqual(entry.content, trailingHidden, "保持される原本内容も無加工のまま")
   }
 
-  /// `sanitizedWorkspaceName` の空落ち `"-"` 固定と、`abbreviateHomePath` の Bidi・改行・制御文字除去を守る。
+  /// `sanitizedWorkspaceName` の空落ち `"-"` 固定（`Default_Ignorable`/`U+FFF9` 含む）と、
+  /// 信頼承認対象識別子（`targetHeaderPill`・`sanitizedTargetName`・`abbreviateHomePath`）の
+  /// `.singleLineCommand` 可視化契約を守る。
   func testSingleLineContextSanitizersFallbackAndStripControlCharacters() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     let repoDir = try makeDir("shared-sanitize", git: true)
 
-    let controlWsCtx = makeContext(
-      store: store, dir: repoDir, workspaceName: "\u{202E}\u{0007}\n\t")
-    XCTAssertEqual(controlWsCtx.sanitizedWorkspaceName, "-", "空落ち時は生文字列へ落とさず \"-\" 固定")
-    let normalWsCtx = makeContext(store: store, dir: repoDir, workspaceName: "dev\u{202E}\nws")
+    for invisibleWs in ["\u{202E}\u{0007}\n\t", "\u{200B}\u{2060}\u{FFF9}\u{FEFF}"] {
+      let controlWsCtx = makeContext(store: store, dir: repoDir, workspaceName: invisibleWs)
+      XCTAssertEqual(controlWsCtx.sanitizedWorkspaceName, "-", "空落ち時は生文字列へ落とさず \"-\" 固定")
+    }
+    let normalWsCtx = makeContext(
+      store: store, dir: repoDir, workspaceName: "dev\u{202E}\u{200B}\nws")
     XCTAssertEqual(normalWsCtx.sanitizedWorkspaceName, "dev ws")
 
+    let l10n = LocalizationStore(language: .ja)
+    let spoofedScope = try XCTUnwrap(
+      HarnessRepositoryScope.directory("/tmp/prod-app\u{200B}\u{202E}"))
+    let spoofedTarget = HarnessRepositoryTarget(
+      worktreeRoot: "/tmp/prod-app\u{200B}\u{202E}", scope: spoofedScope)
+    let spoofedCtx = HarnessSettingsContext(
+      configStore: store, workspaceId: UUID(), workspaceName: "ws",
+      workspaceRootPath: "/tmp", tabCwd: nil, repositoryTarget: spoofedTarget)
+    XCTAssertEqual(spoofedCtx.sanitizedTargetName, "prod-app\\u{200B}\\u{202E}")
+    XCTAssertEqual(spoofedCtx.targetHeaderPill(l10n: l10n).label, "prod-app\\u{200B}\\u{202E}")
+
+    let spaceOnlyScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/   "))
+    let spaceOnlyTarget = HarnessRepositoryTarget(worktreeRoot: "/tmp/   ", scope: spaceOnlyScope)
+    let spaceOnlyCtx = HarnessSettingsContext(
+      configStore: store, workspaceId: UUID(), workspaceName: "ws",
+      workspaceRootPath: "/tmp", tabCwd: nil, repositoryTarget: spaceOnlyTarget)
+    XCTAssertEqual(spaceOnlyCtx.sanitizedTargetName, "/")
+    XCTAssertEqual(spaceOnlyCtx.targetHeaderPill(l10n: l10n).label, "/")
+
     let home = FileManager.default.homeDirectoryForCurrentUser.path
-    let dirtyHomePath = "\(home)/proj\u{202E}evil\nline2\u{0007}/CLAUDE.md"
+    let dirtyHomePath = "\(home)/proj\u{202E}\u{200B}evil\nline2\u{0007}\u{00A0}/CLAUDE.md"
     let sanitizedPath = HarnessSettingsContext.abbreviateHomePath(dirtyHomePath)
     XCTAssertTrue(sanitizedPath.hasPrefix("~/"), "ホーム配下は ~ 短縮される")
-    XCTAssertFalse(sanitizedPath.contains("\u{202E}"), "Bidi 制御文字を除去する")
-    XCTAssertFalse(sanitizedPath.contains("\n"), "改行を単一行化する")
-    XCTAssertFalse(sanitizedPath.contains("\u{0007}"), "制御文字を除去する")
+    XCTAssertFalse(sanitizedPath.contains("\u{202E}"))
+    XCTAssertFalse(sanitizedPath.contains("\u{200B}"))
+    XCTAssertFalse(sanitizedPath.contains("\n"))
+    XCTAssertFalse(sanitizedPath.contains("\u{0007}"))
+    XCTAssertEqual(
+      sanitizedPath, "~/proj\\u{202E}\\u{200B}evil\\u{000A}line2\\u{0007}\\u{00A0}/CLAUDE.md")
   }
 }

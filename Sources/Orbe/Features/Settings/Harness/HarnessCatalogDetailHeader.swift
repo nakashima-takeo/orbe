@@ -3,15 +3,15 @@ import SwiftUI
 /// 詳細画面の説明文表示データ。表示用プレビューと実行時システムプロンプトへ注入される実効説明を保持する。
 struct HarnessCatalogDescriptionDisplay: Equatable, Sendable {
   let raw: String
-  let rawPreview: HarnessSettingsContext.UntrustedDisplayPreview
-  let effectivePreview: HarnessSettingsContext.UntrustedDisplayPreview
+  let rawPreview: HarnessTextSanitizer.UntrustedDisplayPreview
+  let effectivePreview: HarnessTextSanitizer.UntrustedDisplayPreview
 
   init(raw: String) {
     self.raw = raw
-    self.rawPreview = HarnessSettingsContext.formatForUntrustedDisplay(
+    self.rawPreview = HarnessTextSanitizer.formatForUntrustedDisplay(
       raw, maxScalars: HarnessCatalogPresentation.maxDescriptionDisplayScalars)
     let effective = HarnessPromptComposer.sanitizeDescription(raw)
-    self.effectivePreview = HarnessSettingsContext.formatForUntrustedDisplay(
+    self.effectivePreview = HarnessTextSanitizer.formatForUntrustedDisplay(
       effective, maxScalars: HarnessCatalogPresentation.maxEffectiveDescriptionDisplayScalars)
   }
 

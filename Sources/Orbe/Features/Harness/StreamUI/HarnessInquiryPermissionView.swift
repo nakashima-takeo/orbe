@@ -17,7 +17,7 @@ struct HarnessInquiryPermissionView: View {
       if hasMaterial {
         materialContainer(draft: draft)
       } else {
-        let fullTitle = HarnessTextSanitizer.sanitizeTitle(
+        let fullTitle = HarnessTextSanitizer.sanitizeApprovalSingleLine(
           permission.title, limit: HarnessTextSanitizer.maxToolTitleLimit)
         if !fullTitle.isEmpty {
           Text(verbatim: fullTitle)

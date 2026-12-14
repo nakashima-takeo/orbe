@@ -6,7 +6,7 @@ struct HarnessSharedRuleDetailModel {
   let trustedDigest: String?
   let isConfigAvailable: Bool
   let errorMessage: String?
-  let contentPreview: HarnessSettingsContext.UntrustedDisplayPreview?
+  let contentPreview: HarnessTextSanitizer.UntrustedDisplayPreview?
 
   init(
     entry: HarnessSharedInstructionEntry,
@@ -20,7 +20,7 @@ struct HarnessSharedRuleDetailModel {
     self.errorMessage = errorMessage
     self.contentPreview =
       isConfigAvailable
-      ? entry.content.map { HarnessSettingsContext.formatForUntrustedDisplay($0) }
+      ? entry.content.map { HarnessTextSanitizer.formatForUntrustedDisplay($0) }
       : nil
   }
 
@@ -222,7 +222,7 @@ struct HarnessSharedRuleDetailView: View {
   }
 
   private func previewBodyBox(
-    display: HarnessSettingsContext.UntrustedDisplayPreview, isEmpty: Bool
+    display: HarnessTextSanitizer.UntrustedDisplayPreview, isEmpty: Bool
   ) -> some View {
     VStack(alignment: .leading, spacing: Theme.Space.note) {
       if isEmpty && !display.containsHiddenCharacters {

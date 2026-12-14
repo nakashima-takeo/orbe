@@ -297,8 +297,8 @@ extension HarnessEngineTests {
     let inquiry = try Support.waitForPermission(in: hub, title: "Skill", sessionId: "s1")
     guard case .permission(let perm) = inquiry.kind else { return XCTFail("permission を期待") }
     XCTAssertEqual(perm.options.map(\.optionId), ["always"])
-    XCTAssertEqual(perm.options.map(\.name), ["Always ok"])
-    XCTAssertEqual(perm.content, [.text("line1\nline2")])
+    XCTAssertEqual(perm.options.map(\.name), ["Always\\u{000D}\\u{000A}\\u{202E}ok"])
+    XCTAssertEqual(perm.content, [.text("line1\n\\u{202E}line2")])
     XCTAssertFalse(perm.contentTruncated)
     XCTAssertEqual(perm.rawInput?.contains("\\u202E"), true, "rawInput の Bidi は可視エスケープ")
     XCTAssertTrue(

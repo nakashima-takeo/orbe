@@ -146,17 +146,21 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     }
     XCTAssertTrue(urlMsg.contains("evil.example"))
 
-    // 2. エラー詳細・短縮コマンドから ANSI / 制御文字 / Bidi / 改行を除去。
-    let dirty = "\u{1B}[31m赤エラー\u{1B}[0m\u{0007}\u{202E}bidi\n改行"
+    // 2. エラー詳細は制御文字・ANSI・Bidi を除去し、短縮コマンドは .singleLineCommand で \u{XXXX} 可視化する。
+    let dirty = "\u{1B}[31m赤エラー\u{1B}[0m\u{0007}\u{202E}bidi\n改行\u{200B}\u{00A0}"
     let cleanedErr = HarnessAdapterPresentation.errorMessage(.networkError(dirty), l10n: ja)
     let cleanedCmd = HarnessAdapterPresentation.shortCommand(dirty)
     for text in [cleanedErr, cleanedCmd] {
-      for bad in ["\u{1B}", "\u{0007}", "\u{202E}", "\n"] {
-        XCTAssertFalse(text.contains(bad), "禁止制御文字を除去")
+      for bad in ["\u{1B}", "\u{0007}", "\u{202E}", "\n", "\u{200B}"] {
+        XCTAssertFalse(text.contains(bad), "生の危険スカラーを残さない")
       }
       XCTAssertTrue(text.contains("赤エラー"))
       XCTAssertTrue(text.contains("bidi"))
     }
+    XCTAssertTrue(cleanedCmd.contains("\\u{001B}"), "shortCommand は ESC を可視化する")
+    XCTAssertTrue(cleanedCmd.contains("\\u{202E}"), "shortCommand は Bidi を可視化する")
+    let shortInvisible = HarnessAdapterPresentation.shortCommand("a\u{200B}b\u{00A0}c")
+    XCTAssertEqual(shortInvisible, "a\\u{200B}b\\u{00A0}c", "shortCommand は ZWSP/NBSP を可視化する")
 
     // 3. formattedPath は実ホームディレクトリを `~` 短縮し、`agy` のみ `acp` 引数を付与。
     let home = NSHomeDirectory()
@@ -319,7 +323,10 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     let over64 = exact64 + "Z"
     XCTAssertEqual(HarnessAdapterPresentation.shortCommand(over64), exact64 + "…")
     let hiddenOnly = String(repeating: "\u{202E}", count: 600)
-    XCTAssertEqual(HarnessAdapterPresentation.shortCommand(hiddenOnly), "", "空落ち時は単独 … を付けない")
+    XCTAssertEqual(
+      HarnessAdapterPresentation.shortCommand(hiddenOnly),
+      String(repeating: "\\u{202E}", count: 8) + "…",
+      "不可視文字のみのコマンドも隠蔽せず 64 スカラー上限で \\u{XXXX} 可視化＋省略記号にする")
 
     let longClean = String(repeating: "x", count: 120)
     let cleanPreview = HarnessAdapterPresentation.formatCommandForPreview(longClean)

@@ -25,8 +25,8 @@ extension HarnessTextSanitizer {
   ) -> [HarnessACPPermissionOption] {
     options.map { option in
       let name =
-        sanitizeOptionalTitle(option.name, limit: defaultTitleLimit)
-        ?? sanitizeOptionalTitle(option.optionId, limit: defaultTitleLimit)
+        sanitizeOptionalApprovalSingleLine(option.name, limit: defaultTitleLimit)
+        ?? sanitizeOptionalApprovalSingleLine(option.optionId, limit: defaultTitleLimit)
         ?? "option"
       return HarnessACPPermissionOption(optionId: option.optionId, name: name, kind: option.kind)
     }
@@ -81,7 +81,7 @@ extension HarnessTextSanitizer {
     return (writer.buffer, writer.truncated)
   }
 
-  private static func sanitizeMultilinePreview(
+  static func sanitizeMultilinePreview(
     _ raw: String,
     maxBytes: Int,
     maxScanned: Int
@@ -99,25 +99,19 @@ extension HarnessTextSanitizer {
     var scanned = 0
 
     while index < scalars.endIndex {
-      if scanned >= maxScanned {
+      guard scanned < maxScanned else {
         return SanitizedPreviewText(
           text: String(output), bytes: usedBytes, scanned: scanned, truncated: true)
       }
       let scalar = scalars[index]
-      scanned += 1
-      if scalar.value == 0x1B {
-        index = skipEscapeSequence(
-          in: scalars, from: index, scanned: &scanned, maxScanned: maxScanned)
-        continue
-      }
-      if scalar == "\r" {
-        let next = scalars.index(after: index)
-        if next < scalars.endIndex, scalars[next] == "\n" {
-          scanned += 1
-          index = scalars.index(after: next)
-        } else {
-          index = next
+      let next = scalars.index(after: index)
+      if scalar == "\r", next < scalars.endIndex, scalars[next] == "\n" {
+        guard scanned + 2 <= maxScanned else {
+          return SanitizedPreviewText(
+            text: String(output), bytes: usedBytes, scanned: scanned, truncated: true)
         }
+        scanned += 2
+        index = scalars.index(after: next)
         guard usedBytes + 1 <= maxBytes else {
           return SanitizedPreviewText(
             text: String(output), bytes: usedBytes, scanned: scanned, truncated: true)
@@ -126,33 +120,39 @@ extension HarnessTextSanitizer {
         usedBytes += 1
         continue
       }
-      index = scalars.index(after: index)
-      guard let normalized = previewScalar(scalar) else { continue }
-      let len = normalized.utf8.count
-      guard usedBytes + len <= maxBytes else {
+      scanned += 1
+      index = next
+      guard
+        appendStrictMultilineScalar(
+          scalar, maxBytes: maxBytes, output: &output, usedBytes: &usedBytes)
+      else {
         return SanitizedPreviewText(
           text: String(output), bytes: usedBytes, scanned: scanned, truncated: true)
       }
-      output.append(normalized)
-      usedBytes += len
     }
     return SanitizedPreviewText(
       text: String(output), bytes: usedBytes, scanned: scanned, truncated: false)
   }
 
-  private static func previewScalar(_ scalar: UnicodeScalar) -> UnicodeScalar? {
-    if isTagScalar(scalar) { return nil }
-    if scalar == "\r" { return "\n" }
-    let props = scalar.properties
-    if props.isBidiControl { return nil }
-    switch props.generalCategory {
-    case .control:
-      return (scalar == "\n" || scalar == "\t") ? scalar : nil
-    case .lineSeparator, .paragraphSeparator:
-      return "\n"
-    default:
-      return scalar
+  private static func appendStrictMultilineScalar(
+    _ scalar: UnicodeScalar,
+    maxBytes: Int,
+    output: inout String.UnicodeScalarView,
+    usedBytes: inout Int
+  ) -> Bool {
+    if isHiddenOrSpoofingScalar(scalar, mode: .multilineStrict) {
+      let escaped = formatEscapedScalar(scalar)
+      let len = escaped.utf8.count
+      guard usedBytes + len <= maxBytes else { return false }
+      output.append(contentsOf: escaped.unicodeScalars)
+      usedBytes += len
+      return true
     }
+    let len = scalar.utf8.count
+    guard usedBytes + len <= maxBytes else { return false }
+    output.append(scalar)
+    usedBytes += len
+    return true
   }
 }
 
@@ -200,11 +200,7 @@ private struct BoundedJSONWriter {
     default:
       if scalar.value == 0x08 { return appendAtom("\\b") }
       if scalar.value == 0x0C { return appendAtom("\\f") }
-      let props = scalar.properties
-      if HarnessTextSanitizer.isTagScalar(scalar)
-        || props.isBidiControl || props.generalCategory == .control
-        || props.generalCategory == .lineSeparator || props.generalCategory == .paragraphSeparator
-      {
+      if HarnessTextSanitizer.isHiddenOrSpoofingScalar(scalar, mode: .singleLineCommand) {
         for unit in scalar.utf16 where !appendAtom(Self.unicodeEscape(unit)) {
           return false
         }

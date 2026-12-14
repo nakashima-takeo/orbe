@@ -173,19 +173,17 @@ enum HarnessAdapterPresentation {
   static let maxCommandPreviewScalars = 4_096
 
   static func shortCommand(_ raw: String) -> String {
-    let result = HarnessTextSanitizer.sanitizeTitleResult(raw, limit: 64)
-    guard result.truncated, !result.text.isEmpty else { return result.text }
-    return result.text + "…"
+    formatCommandForPreview(raw, maxScalars: 64).text
   }
 
   static func formatCommandForPreview(
     _ raw: String,
     maxScalars: Int = maxCommandPreviewScalars
-  ) -> HarnessSettingsContext.UntrustedDisplayPreview {
-    let preview = HarnessSettingsContext.formatForUntrustedDisplay(
+  ) -> HarnessTextSanitizer.UntrustedDisplayPreview {
+    let preview = HarnessTextSanitizer.formatForUntrustedDisplay(
       raw, maxScalars: maxScalars, mode: .singleLineCommand)
     guard preview.truncated else { return preview }
-    return HarnessSettingsContext.UntrustedDisplayPreview(
+    return HarnessTextSanitizer.UntrustedDisplayPreview(
       text: preview.text + "…",
       truncated: true,
       containsHiddenCharacters: preview.containsHiddenCharacters)

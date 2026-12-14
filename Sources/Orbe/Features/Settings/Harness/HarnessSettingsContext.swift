@@ -4,18 +4,8 @@ import Foundation
 /// ハーネス系設定サブパレットが共有する依存コンテキスト。
 @MainActor
 struct HarnessSettingsContext {
-  struct UntrustedDisplayPreview: Equatable, Sendable {
-    let text: String
-    let truncated: Bool
-    let containsHiddenCharacters: Bool
-  }
-
-  enum UntrustedDisplayMode: Sendable {
-    case multilineDocument
-    case singleLineCommand
-  }
-
-  nonisolated static let maxPreviewDisplayScalars = 32_768
+  nonisolated static let maxPreviewDisplayScalars =
+    HarnessTextSanitizer.defaultUntrustedDisplayScalars
 
   let configStore: HarnessConfigStore
   let workspaceId: UUID
@@ -137,11 +127,10 @@ struct HarnessSettingsContext {
 
   /// サブパレット共通のヘッダ右端ピル（解決済み対象名、または未解決ラベル）。
   func targetHeaderPill(l10n: LocalizationStore) -> PaletteModel.HeaderPill {
-    guard let target = repositoryTarget else {
+    guard let name = sanitizedTargetName else {
       return PaletteModel.HeaderPill(label: l10n.string(.settingsHarnessTargetUnresolved))
     }
-    let sanitized = HarnessTextSanitizer.sanitizeTitle(target.displayName, limit: 80)
-    return PaletteModel.HeaderPill(label: sanitized.isEmpty ? "/" : sanitized)
+    return PaletteModel.HeaderPill(label: name)
   }
 
   var sanitizedWorkspaceName: String {
@@ -151,131 +140,13 @@ struct HarnessSettingsContext {
 
   var sanitizedTargetName: String? {
     guard let target = repositoryTarget else { return nil }
-    let sanitized = HarnessTextSanitizer.sanitizeTitle(target.displayName, limit: 80)
+    let sanitized = HarnessTextSanitizer.sanitizeApprovalSingleLine(target.displayName, limit: 80)
     return sanitized.isEmpty ? "/" : sanitized
-  }
-
-  /// 未信頼・長文テキストを 1 パス走査で表示整形する。
-  /// 出力スカラー数を `maxScalars` 以内で打ち切りつつ、全文内の不可視・偽装文字の有無も検出する。
-  nonisolated static func formatForUntrustedDisplay(
-    _ raw: String,
-    maxScalars: Int = maxPreviewDisplayScalars,
-    mode: UntrustedDisplayMode = .multilineDocument
-  ) -> UntrustedDisplayPreview {
-    guard !raw.isEmpty else {
-      return UntrustedDisplayPreview(text: "", truncated: false, containsHiddenCharacters: false)
-    }
-    let scalars = raw.unicodeScalars
-    var output = String.UnicodeScalarView()
-    output.reserveCapacity(min(raw.utf8.count, max(maxScalars, 0)))
-    var emitted = 0
-    var truncated = false
-    var containsHidden = false
-    var index = scalars.startIndex
-
-    while index < scalars.endIndex {
-      let step = nextDisplayStep(in: scalars, at: index, mode: mode)
-      index = step.nextIndex
-      if step.piece.isHidden { containsHidden = true }
-      if !truncated,
-        !appendDisplayPiece(step.piece, maxScalars: maxScalars, to: &output, emitted: &emitted)
-      {
-        truncated = true
-      }
-      if truncated && containsHidden { break }
-    }
-    return UntrustedDisplayPreview(
-      text: String(output), truncated: truncated, containsHiddenCharacters: containsHidden)
-  }
-
-  private enum DisplayPiece {
-    case scalar(UnicodeScalar)
-    case hidden(UnicodeScalar)
-
-    var isHidden: Bool {
-      if case .hidden = self { return true }
-      return false
-    }
-  }
-
-  private nonisolated static func nextDisplayStep(
-    in scalars: String.UnicodeScalarView,
-    at index: String.UnicodeScalarView.Index,
-    mode: UntrustedDisplayMode
-  ) -> (piece: DisplayPiece, nextIndex: String.UnicodeScalarView.Index) {
-    let scalar = scalars[index]
-    let next = scalars.index(after: index)
-    if mode == .multilineDocument, scalar == "\r", next < scalars.endIndex, scalars[next] == "\n" {
-      return (.scalar("\n"), scalars.index(after: next))
-    }
-    return (
-      isHiddenOrSpoofingScalar(scalar, mode: mode) ? .hidden(scalar) : .scalar(scalar), next
-    )
-  }
-
-  private nonisolated static func appendDisplayPiece(
-    _ piece: DisplayPiece,
-    maxScalars: Int,
-    to output: inout String.UnicodeScalarView,
-    emitted: inout Int
-  ) -> Bool {
-    switch piece {
-    case .scalar(let scalar):
-      guard emitted + 1 <= maxScalars else { return false }
-      output.append(scalar)
-      emitted += 1
-      return true
-    case .hidden(let scalar):
-      let escaped = String(format: "\\u{%04X}", scalar.value)
-      let count = escaped.unicodeScalars.count
-      guard emitted + count <= maxScalars else { return false }
-      output.append(contentsOf: escaped.unicodeScalars)
-      emitted += count
-      return true
-    }
-  }
-
-  private nonisolated static func isHiddenOrSpoofingScalar(
-    _ scalar: UnicodeScalar, mode: UntrustedDisplayMode
-  ) -> Bool {
-    switch mode {
-    case .multilineDocument:
-      if scalar == "\n" || scalar == "\t" { return false }
-      // 絵文字合成（ZWJ / VS15 / VS16）の誤検知を避けて除外し、Default_Ignorable 外の注釈書式を捕捉する。
-      switch scalar.value {
-      case 0x200D, 0xFE0E, 0xFE0F:
-        return false
-      case 0xFFF9...0xFFFB:
-        return true
-      default:
-        break
-      }
-      let props = scalar.properties
-      if props.isDefaultIgnorableCodePoint || props.isBidiControl { return true }
-      switch props.generalCategory {
-      case .control, .lineSeparator, .paragraphSeparator:
-        return true
-      default:
-        return false
-      }
-    case .singleLineCommand:
-      if (0xFFF9...0xFFFB).contains(scalar.value) { return true }
-      let props = scalar.properties
-      if props.isDefaultIgnorableCodePoint || props.isBidiControl { return true }
-      switch props.generalCategory {
-      case .control, .format, .lineSeparator, .paragraphSeparator:
-        return true
-      case .spaceSeparator:
-        return scalar.value != 0x20
-      default:
-        return false
-      }
-    }
   }
 
   nonisolated static func abbreviateHomePath(_ path: String) -> String {
     let abbreviated = (path as NSString).abbreviatingWithTildeInPath
-    return HarnessTextSanitizer.sanitizeTitle(abbreviated, limit: 1024)
+    return HarnessTextSanitizer.sanitizeApprovalSingleLine(abbreviated, limit: 1_024)
   }
 
   static func sanitizedStoreError(_ error: Error, l10n: LocalizationStore) -> String {

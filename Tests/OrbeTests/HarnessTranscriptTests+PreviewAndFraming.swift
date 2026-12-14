@@ -21,7 +21,7 @@ extension HarnessTranscriptTests {
     assertPermissionMultibyteAndPathTruncation()
 
     let clean = HarnessTextSanitizer.sanitizePermissionContent([
-      .text("l1\r\nl2\rl3\t\u{202E}\u{E0041}\u{0007}ok"),
+      .text("l1\r\nl2\rl3\t\u{202E}\u{E0041}\u{0007}\u{200B}\u{00A0}ok"),
       .diff(
         path: "trojan.swift",
         oldText: "ok\n",
@@ -30,13 +30,13 @@ extension HarnessTranscriptTests {
     XCTAssertEqual(
       clean.items,
       [
-        .text("l1\nl2\nl3\tok"),
+        .text("l1\nl2\\u{000D}l3\t\\u{202E}\\u{E0041}\\u{0007}\\u{200B}\\u{00A0}ok"),
         .diff(
           path: "trojan.swift",
           oldText: "ok\n",
           newText: "ok\u{202E}\u{E0041}\u{0007}\r\u{2028}\n"),
       ],
-      "text は制御・Bidi・Tag を除去し、diff 本文は可視化のため原本文字を保持する")
+      "承認 .text は .multilineStrict で危険・不可視スカラーを可視化し、diff 本文は原本を保持する")
     XCTAssertFalse(clean.truncated)
 
     assertPermissionRawInputFormatting()
@@ -56,7 +56,7 @@ extension HarnessTranscriptTests {
     guard case .diff(let path, let oldOut?, let newOut)? = split.items.first else {
       return XCTFail("diff が返っていない")
     }
-    XCTAssertEqual(path, "a b.swift")
+    XCTAssertEqual(path, "a\\u{202E}\\u{000A}b.swift")
     XCTAssertEqual(oldOut.utf8.count, maxBytes / 2)
     XCTAssertEqual(newOut.utf8.count, maxBytes - maxBytes / 2)
 
@@ -146,11 +146,17 @@ extension HarnessTranscriptTests {
     XCTAssertTrue(scanCut.truncated)
     XCTAssertEqual(scanCut.items, [.diff(path: "", oldText: "o", newText: "n")])
 
-    let exactPathWithIgnored = String(repeating: "p", count: maxPath) + " \n\u{202E}\u{0007}"
+    let exactPathWithSpaces = String(repeating: "p", count: maxPath) + "   "
     let notCut = HarnessTextSanitizer.sanitizePermissionContent([
-      .diff(path: exactPathWithIgnored, oldText: "o", newText: "n")
+      .diff(path: exactPathWithSpaces, oldText: "o", newText: "n")
     ])
-    XCTAssertFalse(notCut.truncated)
+    XCTAssertFalse(notCut.truncated, "末尾 ASCII 空白のみは切り詰め扱いにしない")
+
+    let exactPathWithHidden = String(repeating: "p", count: maxPath) + "\u{202E}"
+    let hiddenCut = HarnessTextSanitizer.sanitizePermissionContent([
+      .diff(path: exactPathWithHidden, oldText: "o", newText: "n")
+    ])
+    XCTAssertTrue(hiddenCut.truncated, "末尾の不可視文字は可視化対象のため上限超過で truncated にする")
   }
 
   private func assertPermissionRawInputFormatting() {
@@ -162,14 +168,15 @@ extension HarnessTranscriptTests {
         "arr": .array([
           .null, .bool(true), .bool(false), .int(-42), .double(1.5), .array([]), .object([:]),
         ]),
-        "a": .string("hi\"\\\r\t\u{0008}\u{000C}\u{202E}\u{0007}\u{2028}\u{E0041}\n"),
+        "a": .string(
+          "hi\"\\\r\t\u{0008}\u{000C}\u{202E}\u{0007}\u{2028}\u{E0041}\u{200B}\u{FFF9}\u{00A0}\n"),
       ]))
     XCTAssertFalse(formatted.truncated)
     XCTAssertEqual(
       formatted.text,
       """
       {
-        "a": "hi\\"\\\\\\r\\t\\b\\f\\u202E\\u0007\\u2028\\uDB40\\uDC41\\n",
+        "a": "hi\\"\\\\\\r\\t\\b\\f\\u202E\\u0007\\u2028\\uDB40\\uDC41\\u200B\\uFFF9\\u00A0\\n",
         "arr": [
           null,
           true,
@@ -196,14 +203,19 @@ extension HarnessTranscriptTests {
     let opts = HarnessTextSanitizer.sanitizePermissionOptions([
       .init(optionId: "allow\n1", name: "Allow\r\n\u{202E}\u{0007}once", kind: .allowOnce),
       .init(optionId: "long", name: String(repeating: "a", count: limit + 10), kind: .allowAlways),
-      .init(optionId: "fb\u{202E}\nid", name: " \n\u{202E}\u{0007} ", kind: .rejectOnce),
-      .init(optionId: " \u{202E}\n ", name: "", kind: .rejectAlways),
+      .init(optionId: "fb\u{202E}\nid", name: "   ", kind: .rejectOnce),
+      .init(optionId: "   ", name: "", kind: .rejectAlways),
     ])
-    XCTAssertEqual(opts.map(\.optionId), ["allow\n1", "long", "fb\u{202E}\nid", " \u{202E}\n "])
+    XCTAssertEqual(opts.map(\.optionId), ["allow\n1", "long", "fb\u{202E}\nid", "   "])
     XCTAssertEqual(opts.map(\.kind), [.allowOnce, .allowAlways, .rejectOnce, .rejectAlways])
     XCTAssertEqual(
       opts.map(\.name),
-      ["Allow once", String(repeating: "a", count: limit), "fb id", "option"])
+      [
+        "Allow\\u{000D}\\u{000A}\\u{202E}\\u{0007}once",
+        String(repeating: "a", count: limit),
+        "fb\\u{202E}\\u{000A}id",
+        "option",
+      ])
   }
 
   /// 配信メッセージはヘッダ補間値を単一行無害化し、`childFailed` は理由を独立ブロックへ分離する。

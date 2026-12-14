@@ -211,14 +211,14 @@ struct HarnessInquiryDockView: View {
       }
       return localization.string(.harnessInquiryDefaultTitle)
     case .permission(let permission):
-      return HarnessTextSanitizer.sanitizeTitle(
+      return HarnessTextSanitizer.sanitizeApprovalSingleLine(
         permission.title, limit: HarnessTextSanitizer.maxToolTitleLimit)
     }
   }
 
   private func permissionKindTag(for inquiry: HarnessInquiry) -> String? {
     guard case .permission(let permission) = inquiry.kind else { return nil }
-    return HarnessTextSanitizer.sanitizeOptionalTitle(permission.kind)
+    return HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(permission.kind)
   }
 
   private func sessionDisplayLabel(for sessionId: String) -> String {

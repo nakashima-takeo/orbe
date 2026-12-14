@@ -99,6 +99,8 @@ extension HarnessInquiryDockTests {
     XCTAssertTrue(overCapStrings.contains(String(repeating: "z", count: 500)))
     XCTAssertFalse(overCapStrings.contains(title520))
 
+    try assertPermissionDockShowsSpoofedTitle()
+
     // 405 行の新規ファイル diff を許可ドックへ載せると省略案内から ⌘E が除外される。
     let diff405 = (1...405).map { "line-\($0)" }.joined(separator: "\n") + "\n"
     let withDiff = HarnessInquiry(
@@ -114,6 +116,39 @@ extension HarnessInquiryDockTests {
       diffStrings.contains { $0.contains("⌘E") },
       "未適用 diff を扱う許可ドックでは ⌘E 案内を出さない")
     try assertPermissionDockTruncatedSameDiffShowsTooLargePreview()
+  }
+
+  private func assertPermissionDockShowsSpoofedTitle() throws {
+    // 直接 fixture 渡しでも permission.title 内の ESC/OSC ペイロードを消さず \u{XXXX} 可視化する。
+    let spoofedTitle = "echo ok\u{1B}]0;evil\u{07}done"
+    let expectedVisible = "echo ok\\u{001B}]0;evil\\u{0007}done"
+    let spoofed = HarnessInquiry(
+      id: "p-spoof", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(
+          toolCallId: "t-spoof", title: spoofedTitle,
+          options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])))
+    let spoofedStrings = try renderedDockStrings(inquiries: [spoofed], language: .en)
+    XCTAssertGreaterThanOrEqual(
+      spoofedStrings.filter { $0 == expectedVisible }.count, 2,
+      "ヘッダと確認材料なし本文の双方で ESC/OSC を消さず \\u{XXXX} 可視表示する")
+    XCTAssertFalse(
+      spoofedStrings.contains { $0.contains("echo okdone") || $0.contains("\u{1B}") },
+      "OSC ペイロード除去後の文字列や生 ESC を描画しない")
+
+    let spoofedWithMat = HarnessInquiry(
+      id: "p-spoof-mat", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(
+          toolCallId: "t-spoof-mat", title: spoofedTitle,
+          options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
+          rawInput: "{\"cmd\":\"ok\"}")))
+    let spoofedWithMatStrings = try renderedDockStrings(inquiries: [spoofedWithMat], language: .en)
+    XCTAssertTrue(
+      spoofedWithMatStrings.contains(expectedVisible),
+      "確認材料あり許可ドックのヘッダでも ESC/OSC を消さず \\u{XXXX} 可視表示する")
+    XCTAssertFalse(
+      spoofedWithMatStrings.contains { $0.contains("echo okdone") || $0.contains("\u{1B}") })
   }
 
   private func assertPermissionDockTruncatedSameDiffShowsTooLargePreview() throws {
