@@ -157,15 +157,17 @@ enum HarnessCatalogPresentation {
     source: HarnessRoleSource,
     badge: HarnessCatalogEntryBadge,
     overrideStatus: HarnessOverrideStatus,
+    isProtectedByTrustableCandidate: Bool = false,
     l10n: LocalizationStore
   ) -> String {
     var parts = [layerLabel(source, l10n: l10n), l10n.string(badge.listStatusKey)]
     switch overrideStatus {
     case .overrideCandidate where badge == .untrusted || badge == .changed:
       parts.append(l10n.string(.settingsHarnessCatNoteCandidate))
-    case .protectedFromCandidate:
+    case .protectedFromCandidate where isProtectedByTrustableCandidate:
       parts.append(l10n.string(.settingsHarnessCatNoteProtected))
-    case .none, .overrideCandidate, .overridesUser, .overriddenByRepository:
+    case .none, .overrideCandidate, .protectedFromCandidate, .overridesUser,
+      .overriddenByRepository:
       break
     }
     return parts.joined(separator: " · ")

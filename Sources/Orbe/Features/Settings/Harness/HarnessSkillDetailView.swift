@@ -156,10 +156,20 @@ enum HarnessSkillRows {
       items.append(item)
     }
 
+    let protectedCandidateNames: Set<String> =
+      full.isConfigAvailable
+      ? Set(full.skills.filter { $0.source == .repository && $0.canTrust }.map(\.name))
+        .union(full.skippedRepositorySkills)
+      : []
+
     for entry in full.skills {
       kinds.append(.skill(entry.identity))
       items.append(
-        makeSkillRow(entry: entry, isConfigAvailable: full.isConfigAvailable, l10n: l10n))
+        makeSkillRow(
+          entry: entry, isConfigAvailable: full.isConfigAvailable,
+          isProtectedByTrustableCandidate: entry.source == .user
+            && protectedCandidateNames.contains(entry.name),
+          l10n: l10n))
     }
 
     let absentNames = HarnessCatalogPresentation.absentTrustNames(
@@ -191,13 +201,15 @@ enum HarnessSkillRows {
   private static func makeSkillRow(
     entry: HarnessSkillCatalogEntry,
     isConfigAvailable: Bool,
+    isProtectedByTrustableCandidate: Bool,
     l10n: LocalizationStore
   ) -> PaletteModel.RowItem {
     let badge = HarnessCatalogEntryBadge.classify(
       skill: entry, isConfigAvailable: isConfigAvailable)
     let safeName = HarnessCatalogPresentation.safeDisplayName(entry.name)
     let meta = HarnessCatalogPresentation.listMeta(
-      source: entry.source, badge: badge, overrideStatus: entry.overrideStatus, l10n: l10n)
+      source: entry.source, badge: badge, overrideStatus: entry.overrideStatus,
+      isProtectedByTrustableCandidate: isProtectedByTrustableCandidate, l10n: l10n)
     let content = HarnessCatalogRowContent(
       leading: AnyView(
         MarkGlyph(kind: badge.glyphKind, width: badge.glyphWidth, color: badge.glyphColor)),

@@ -100,23 +100,31 @@ struct HarnessCatalogDetailHeader: View {
 
   private func descriptionSection(_ desc: HarnessCatalogDescriptionDisplay) -> some View {
     VStack(alignment: .leading, spacing: Theme.Space.note) {
-      if !desc.rawPreview.text.isEmpty {
+      if desc.needsEffectivePreview {
+        if desc.hasHiddenCharacters {
+          HarnessSettingsBanner(
+            style: .warning, message: l10n.string(.settingsHarnessCatHiddenWarn))
+        }
+        if desc.rawPreview.truncated {
+          HarnessSettingsBanner(
+            style: .warning, message: l10n.string(.settingsHarnessCatDescTruncWarn))
+        }
+        effectiveDescriptionCard(desc)
+        if !desc.rawPreview.text.isEmpty {
+          Text(desc.rawPreview.text)
+            .font(Font.theme.bodySmall)
+            .foregroundStyle(Color.theme.textSecondary)
+            .lineLimit(5)
+            .truncationMode(.tail)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      } else if !desc.rawPreview.text.isEmpty {
         Text(desc.rawPreview.text)
           .font(Font.theme.bodySmall)
           .foregroundStyle(Color.theme.textSecondary)
           .textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
-      }
-      if desc.hasHiddenCharacters {
-        HarnessSettingsBanner(
-          style: .warning, message: l10n.string(.settingsHarnessCatHiddenWarn))
-      }
-      if desc.rawPreview.truncated {
-        HarnessSettingsBanner(
-          style: .warning, message: l10n.string(.settingsHarnessCatDescTruncWarn))
-      }
-      if desc.needsEffectivePreview {
-        effectiveDescriptionCard(desc)
       }
     }
   }

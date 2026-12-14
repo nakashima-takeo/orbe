@@ -74,10 +74,8 @@ final class HarnessSkillsSubpaletteController: SettingsSubpaletteController {
       guard let entry = skillEntry(for: identity) else { return }
       if catalog.full.isConfigAvailable && entry.canTrust {
         trustSkill(entry)
-      } else if canInsertSkill(entry) {
+      } else {
         insertSkill(entry)
-      } else if lastRenderedCanInsert {
-        host.requestRebuild(refocus: true)
       }
     case .absentTrust:
       break

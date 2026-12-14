@@ -172,6 +172,9 @@ extension HarnessRolesSubpaletteController {
         {
           return idx
         }
+        if let idx = catalogRows.firstIndex(of: .absentTrust(roleName)) {
+          return idx
+        }
       }
       return items.firstIndex(where: \.enabled)
     default:
@@ -189,11 +192,12 @@ extension HarnessRolesSubpaletteController {
     {
       return idx
     }
-    return items.firstIndex(where: \.enabled)
+    return items.firstIndex(where: \.enabled) ?? 0
   }
 
   private func selectedListRoleName(for tab: ListTab) -> String? {
     let idx = host.selectedIndex
+    guard host.isRowEnabled(at: idx) else { return nil }
     switch tab {
     case .catalog:
       guard catalogRows.indices.contains(idx) else { return nil }

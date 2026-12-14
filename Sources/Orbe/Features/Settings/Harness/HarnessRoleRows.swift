@@ -75,11 +75,20 @@ enum HarnessRoleRows {
       items.append(item)
     }
 
+    let protectedCandidateNames: Set<String> =
+      full.isConfigAvailable
+      ? Set(full.roles.filter { $0.source == .repository && $0.canTrust }.map(\.name))
+        .union(full.skippedRepositoryRoles)
+      : []
+
     for entry in full.roles {
       kinds.append(.role(entry.identity))
       items.append(
         makeCatalogRoleRow(
-          entry: entry, isConfigAvailable: full.isConfigAvailable, l10n: l10n))
+          entry: entry, isConfigAvailable: full.isConfigAvailable,
+          isProtectedByTrustableCandidate: entry.source == .user
+            && protectedCandidateNames.contains(entry.name),
+          l10n: l10n))
     }
 
     let absentNames = HarnessCatalogPresentation.absentTrustNames(
@@ -204,15 +213,20 @@ extension HarnessRoleRows {
   private static func makeCatalogRoleRow(
     entry: HarnessRoleCatalogEntry,
     isConfigAvailable: Bool,
+    isProtectedByTrustableCandidate: Bool,
     l10n: LocalizationStore
   ) -> PaletteModel.RowItem {
     let badge = HarnessCatalogEntryBadge.classify(
       role: entry, isConfigAvailable: isConfigAvailable)
     let safeName = HarnessCatalogPresentation.safeDisplayName(entry.name)
     let meta = HarnessCatalogPresentation.listMeta(
-      source: entry.source, badge: badge, overrideStatus: entry.overrideStatus, l10n: l10n)
-    let assignmentSummary = HarnessCatalogPresentation.formatAssignmentCompact(
-      entry.assignmentResolution.assignment, l10n: l10n)
+      source: entry.source, badge: badge, overrideStatus: entry.overrideStatus,
+      isProtectedByTrustableCandidate: isProtectedByTrustableCandidate, l10n: l10n)
+    let assignmentSummary: String? =
+      isConfigAvailable && HarnessCatalogIdentifier.isValidRoleName(entry.name)
+      ? HarnessCatalogPresentation.formatAssignmentCompact(
+        entry.assignmentResolution.assignment, l10n: l10n)
+      : nil
     let content = HarnessCatalogRowContent(
       leading: AnyView(
         MarkGlyph(kind: badge.glyphKind, width: badge.glyphWidth, color: badge.glyphColor)),
@@ -248,13 +262,18 @@ extension HarnessRoleRows {
     ctx: AssignmentRowContext
   ) -> PaletteModel.RowItem {
     let safeName = HarnessCatalogPresentation.safeDisplayName(name)
-    let resolved = ctx.configSnapshot.resolveRoleAssignment(
-      for: name, workspaceId: ctx.workspaceId)
-    let summary = HarnessCatalogPresentation.formatAssignment(resolved.assignment, l10n: ctx.l10n)
+    let resolved: HarnessResolvedRoleAssignment? =
+      ctx.full.isConfigAvailable
+      ? ctx.configSnapshot.resolveRoleAssignment(for: name, workspaceId: ctx.workspaceId)
+      : nil
+    let leading = resolved.map { assignmentLeadingDot(source: $0.source) }
+    let summary = resolved.map {
+      HarnessCatalogPresentation.formatAssignment($0.assignment, l10n: ctx.l10n)
+    }
     let note = assignmentRowNote(
       name: name, resolved: resolved, isSkipped: isSkipped, ctx: ctx)
     let content = HarnessCatalogRowContent(
-      leading: assignmentLeadingDot(source: resolved.source),
+      leading: leading,
       title: safeName, meta: summary, trailingMeta: note, showsChevron: true,
       isEnabled: ctx.full.isConfigAvailable)
     return PaletteModel.RowItem(
@@ -276,18 +295,20 @@ extension HarnessRoleRows {
 
   private static func assignmentRowNote(
     name: String,
-    resolved: HarnessResolvedRoleAssignment,
+    resolved: HarnessResolvedRoleAssignment?,
     isSkipped: Bool,
     ctx: AssignmentRowContext
   ) -> String? {
     var parts: [String] = []
-    switch resolved.source {
-    case .workspaceOverride:
-      parts.append(ctx.l10n.string(.settingsHarnessRoleWsOverride))
-    case .global:
-      parts.append(ctx.l10n.string(.settingsHarnessRoleGlobalLabel))
-    case .inherited:
-      break
+    if let resolved {
+      switch resolved.source {
+      case .workspaceOverride:
+        parts.append(ctx.l10n.string(.settingsHarnessRoleWsOverride))
+      case .global:
+        parts.append(ctx.l10n.string(.settingsHarnessRoleGlobalLabel))
+      case .inherited:
+        break
+      }
     }
     let matching = ctx.full.roles.filter { $0.name == name }
     if isSkipped && matching.isEmpty {
