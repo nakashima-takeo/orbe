@@ -137,9 +137,7 @@ final class SurfaceEditor {
   /// ⌘U——最後に積んだカーソルの列とスクロールの位置へ戻す。
   func undoCursors() {
     site.transact {
-      let wasComposing = isComposing
-      finishComposition(.commit)
-      if wasComposing { site.markBodyInteracted() }
+      finishComposition(.commit, interacted: true)
       guard let last = cursorHistory.popLast() else { return }
       site.markBodyInteracted()
       site.transact(scrollTo: last.scroll) {
@@ -218,9 +216,9 @@ final class SurfaceEditor {
   }
 
   /// IME 以外の入口が変換を終える。終えたら IME にも知らせる（IME の古い未確定の範囲を残さない）。
-  func finishComposition(_ how: CompositionEnd) {
+  func finishComposition(_ how: CompositionEnd, interacted: Bool = false) {
     guard composition != nil else { return }
-    end(how)
+    end(how, interacted: interacted)
     discarding = true
     site.inputContext?.discardMarkedText()
     discarding = false
@@ -285,9 +283,10 @@ final class SurfaceEditor {
   /// 変換を終える。確定なら変換の中の変化の正味を 1 回だけ undo に記録し、重なったカーソルをまとめる。取り消しなら変換が
   /// 無かったことにする——正味の変化の逆を文書へ渡し（再変換で置き換えた元の字も戻る）、カーソルを変換の前へ戻し、undo
   /// には触れない。
-  private func end(_ how: CompositionEnd) {
+  private func end(_ how: CompositionEnd, interacted: Bool = false) {
     guard let finished = composition else { return }
     site.transact {
+      if interacted { site.markBodyInteracted() }
       composition = nil
       let net = CompositionRules.net(finished.changes, before: finished.textBefore)
       switch how {
@@ -304,9 +303,9 @@ final class SurfaceEditor {
       }
     }
   }
-
-  // MARK: - undo
 }
+
+// MARK: - undo
 
 extension SurfaceEditor {
   /// 束を文書へ渡し、undo に積む。中身を変えない編集（同じ字での上書き・大文字の語の大文字化・空のヤンク）は落とし、何も

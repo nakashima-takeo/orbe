@@ -197,6 +197,7 @@ final class EditingSite {
 
   /// 本文の場への利用者操作を記録する（取引の中）。
   func markBodyInteracted() {
+    precondition(surface.transaction != nil, "本文操作の記録は取引の中だけで行う")
     if isBody { surface.transaction?.bodyInteracted = true }
   }
 

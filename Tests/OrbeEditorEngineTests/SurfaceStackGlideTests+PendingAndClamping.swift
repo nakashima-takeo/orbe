@@ -264,4 +264,67 @@ extension SurfaceStackGlideTests {
       visibleLines: surface.viewportLines.visible, height: bar.height)
     return shot.rgb(bar.midX, bar.minY + geometry.sliderPosition + geometry.sliderLength / 2)
   }
+
+  /// 進行中の `.glide` がある状態で別区画への `.glide` を積んだ直後に後者区画が列から消えても、
+  /// 進行中の目的地へのリターゲット・保持と相対縦補正の合成が落ちないこと。
+  func testRemovedPendingGlideSectionPreservesRunningGlideTargetAndDelta() throws {
+    let glided = try makeStack()
+    let (stack, lead, mid, b) = (glided.stack, glided.lead, glided.mid, glided.b)
+    let extra = BoxZone(height: 100)
+    stack.setSections(
+      [
+        StackSection(id: "lead", body: .picture(lead)),
+        StackSection(id: "gap", body: .space(estimatedHeight: 2000)),
+        StackSection(id: "mid", body: .picture(mid)),
+        StackSection(id: "b", body: .surface(b.surface)),
+        StackSection(id: "extra", body: .picture(extra)),
+      ], layout: StackLayout())
+    stack.flush()
+
+    // b への .glide を開始。
+    stack.scroll(toSection: "b", motion: .smooth(glide))
+    stack.flush()
+    XCTAssertTrue(stack.place.scroll.isGliding(at: CACurrentMediaTime()))
+
+    // 同一ターンで extra への .glide を積んでから extra を削除し、mid を +300 伸ばす（delta == 0）。
+    stack.scroll(toSection: "extra", motion: .smooth(glide))
+    mid.height = 400
+    stack.redrawZone(mid)
+    stack.setSections(
+      [
+        StackSection(id: "lead", body: .picture(lead)),
+        StackSection(id: "gap", body: .space(estimatedHeight: 2000)),
+        StackSection(id: "mid", body: .picture(mid)),
+        StackSection(id: "b", body: .surface(b.surface)),
+      ], layout: StackLayout())
+    stack.flush()
+    let t1 = CACurrentMediaTime()
+    XCTAssertTrue(stack.place.scroll.isGliding(at: t1), "進行中の b への送りが継続する")
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: t1 + 1).position.y, 2500, accuracy: 0.001,
+      "b の新しい上端 2500 へリターゲットされ glideTarget も保持される")
+
+    // 続けて同じ条件に adjustScroll(+32) が重なっても即時ワープへ落ちずアニメーション継続＋+32 合成。
+    stack.setSections(
+      [
+        StackSection(id: "lead", body: .picture(lead)),
+        StackSection(id: "gap", body: .space(estimatedHeight: 2000)),
+        StackSection(id: "mid", body: .picture(mid)),
+        StackSection(id: "b", body: .surface(b.surface)),
+        StackSection(id: "extra", body: .picture(extra)),
+      ], layout: StackLayout())
+    stack.scroll(toSection: "extra", motion: .smooth(glide))
+    stack.adjustScroll(by: 32)
+    stack.setSections(
+      [
+        StackSection(id: "lead", body: .picture(lead)),
+        StackSection(id: "gap", body: .space(estimatedHeight: 2000)),
+        StackSection(id: "mid", body: .picture(mid)),
+        StackSection(id: "b", body: .surface(b.surface)),
+      ], layout: StackLayout())
+    stack.flush()
+    let t2 = CACurrentMediaTime()
+    XCTAssertTrue(stack.place.scroll.isGliding(at: t2), "delta != 0 でも進行中アニメーションを殺さない")
+    XCTAssertEqual(stack.place.scroll.peek(at: t2 + 1).position.y, 2532, accuracy: 0.001)
+  }
 }

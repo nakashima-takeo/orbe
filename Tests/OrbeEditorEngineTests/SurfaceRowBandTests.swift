@@ -30,12 +30,11 @@ final class SurfaceRowBandTests: EngineTestCase {
 
   /// 1 色で塗った `NSImage` を作る（アイコン描画の検証用）。
   func solidImage(size side: CGFloat, color: NSColor) -> NSImage {
-    let image = NSImage(size: NSSize(width: side, height: side))
-    image.lockFocus()
-    color.setFill()
-    NSRect(x: 0, y: 0, width: side, height: side).fill()
-    image.unlockFocus()
-    return image
+    NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+      color.setFill()
+      rect.fill()
+      return true
+    }
   }
 
   /// テスト用の `RowBand` を組む。

@@ -41,8 +41,7 @@ extension MetalTextView {
     guard let surface, let site = surface.primarySite else { return }
     let editor = site.editor
     surface.input {
-      if editor.isComposing { site.markBodyInteracted() }
-      editor.finishComposition(.commit)
+      editor.finishComposition(.commit, interacted: true)
       if let host = surface.host, let urls = fileURLs(on: pasteboard) {
         editor.perform(.paste(host.insertionText(forFiles: urls), entireLine: false))
         return
@@ -67,12 +66,7 @@ extension MetalTextView {
 
   private func writeCopy() {
     guard let surface, let site = surface.primarySite else { return }
-    if site.editor.isComposing {
-      site.transact {
-        site.markBodyInteracted()
-        site.editor.finishComposition(.commit)
-      }
-    }
+    site.editor.finishComposition(.commit, interacted: true)
     guard let content = site.currentContent else { return }
     let copied = ClipboardText.copy(
       site.editor.state.cursors, content.text, lineBreak: site.lineBreak)
@@ -243,12 +237,7 @@ extension MetalTextView: @preconcurrency NSServicesMenuRequestor {
       let text = site.currentContent?.text
     else { return false }
     if site.editor.isComposing {
-      surface.inputScope {
-        site.transact {
-          site.markBodyInteracted()
-          site.editor.finishComposition(.commit)
-        }
-      }
+      surface.inputScope { site.editor.finishComposition(.commit, interacted: true) }
     }
     let selection = site.editor.state.cursors.primary.selection
     guard selection.length > 0 else { return false }

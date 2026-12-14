@@ -166,10 +166,13 @@ extension MetalTextView {
     }
   }
 
-  /// ドラッグ中の面が生存して並びに載っていれば返し、外れていればポインタ操作を打ち切る。
+  /// ドラッグ中の面が生存してこの view の置き場に載っていれば返し、外れていればポインタと俯瞰の操作を打ち切る。
   private func activePointerSurface() -> MetalTextSurface? {
-    guard let surface = pointer.surface, surface.stack != nil, !surface.isClosed else {
+    guard let surface = pointer.surface, let place, surface.place === place, !surface.isClosed
+    else {
       pointer.cancel()
+      pointer.surface = nil
+      overview.cancel()
       return nil
     }
     return surface

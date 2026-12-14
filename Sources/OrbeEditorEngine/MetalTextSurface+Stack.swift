@@ -11,13 +11,7 @@ extension MetalTextSurface {
     guard next !== stack else { return }
     precondition(next == nil || stack == nil, "ほかの並びに載っている面は、外してから載せる")
     primarySite?.editor.finishComposition(.commit)
-    if next == nil {
-      if let pointer = place?.viewIfLoaded?.pointer, pointer.surface === self {
-        pointer.cancel()
-      }
-      releaseLeadingMark()
-      releaseNumberSelect()
-    }
+    if next == nil { releasePointerInteractions() }
     flush()
     stack = next
     stackedLimits = nil
@@ -86,11 +80,7 @@ extension MetalTextSurface {
     guard !isClosed else { return }
     isClosed = true
     SurfaceTransactions.forget(self)
-    if let pointer = place?.viewIfLoaded?.pointer, pointer.surface === self {
-      pointer.cancel()
-    }
-    releaseLeadingMark()
-    releaseNumberSelect()
+    releasePointerInteractions()
     guard let other = partner else { return }
     other.transact {
       partner = nil
@@ -99,6 +89,20 @@ extension MetalTextSurface {
       other.leadsPair = false
       other.partnerDidClose()
     }
+  }
+
+  /// 並びから外れる・閉じる前に、この面へ紐づくポインタ・俯瞰・並列中央押下・行頭ドラッグを打ち切る。
+  private func releasePointerInteractions() {
+    if let view = place?.viewIfLoaded {
+      if view.pointer.surface === self {
+        view.pointer.cancel()
+        view.pointer.surface = nil
+      }
+      if view.overview.surface === self { view.overview.cancel() }
+    }
+    stack?.cancelPress(for: self)
+    releaseLeadingMark()
+    releaseNumberSelect()
   }
 
   /// 点（載っている置き場の view の座標）を、面の座標にしたもの（描く矩形の左上を引いたもの）。

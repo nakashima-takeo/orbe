@@ -93,8 +93,9 @@ extension SurfacePlace {
     stack.paintHeaders(at: stack.shownPosition.y)
     // 並びの高さは面のまだ出していない本文の行の数で数えるので、面の出す前の状態を引き取る前に求める。
     let limits = stack.limits()
-    let shift = stack.anchorShift(at: now)
-    let resolved = stack.resolveScroll(at: now, shift: shift, limits: limits)
+    let scrollNow = CACurrentMediaTime()
+    let shift = stack.anchorShift(at: scrollNow)
+    let resolved = stack.resolveScroll(at: scrollNow, shift: shift, limits: limits)
     let reshaped = limits != stack.committedLimits
     let write = stack.didFlush(limits: limits, glideTarget: resolved.nextGlideTarget)
     // `paintHeaders` が近くから外れた見出しを破棄する際に選択解除で `keySurface` の出す前の状態と `flushLater()` を起こし

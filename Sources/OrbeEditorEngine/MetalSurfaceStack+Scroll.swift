@@ -89,15 +89,16 @@ extension MetalSurfaceStack {
           nextGlideTarget: target)
       }
     case nil:
-      if let current = glideTarget, place.scroll.isGliding(at: t),
-        let next = resolvedGlideTarget(
-          id: current.id, offset: current.offset, delta: delta, limits: limits)
-      {
-        let retarget =
-          (next.committedY != current.committedY || shift != 0 || delta != 0)
-          ? next.committedY : nil
-        return ResolvedScroll(retargetGlideY: retarget, nextGlideTarget: next)
-      }
+      break
+    }
+    if let current = glideTarget, place.scroll.isGliding(at: t),
+      let next = resolvedGlideTarget(
+        id: current.id, offset: current.offset, delta: delta, limits: limits)
+    {
+      let retarget =
+        (next.committedY != current.committedY || shift != 0 || delta != 0)
+        ? next.committedY : nil
+      return ResolvedScroll(retargetGlideY: retarget, nextGlideTarget: next)
     }
     guard delta != 0 else { return ResolvedScroll() }
     let base = place.scroll.peek(at: t, shift: shift, limits: nil, place: nil).position

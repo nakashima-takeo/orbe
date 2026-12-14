@@ -285,10 +285,13 @@ struct ScrollPhysics: Sendable {
   }
 
   /// 送っている途中の、縦の目的地だけを `y`（範囲に収める）へ替える（横の位置・始まりの時刻・始まりの位置は保つ）。
-  mutating func retargetGlide(toY y: Double) {
-    guard case .gliding(let from, var to, let start, let glide) = mode else { return }
+  /// 送り中なら適用して true、既に送り中でなければ false を返す。
+  @discardableResult
+  mutating func retargetGlide(toY y: Double) -> Bool {
+    guard case .gliding(let from, var to, let start, let glide) = mode else { return false }
     to.y = min(max(0, y), max(0, maximum.y))
     mode = .gliding(from: from, to: to, start: start, glide: glide)
+    return true
   }
 
   /// 横の位置だけを `x`（範囲に収める）にする（描画スレッドの横の寄せ）。送っている途中なら、縦の動きを保って横を置く。

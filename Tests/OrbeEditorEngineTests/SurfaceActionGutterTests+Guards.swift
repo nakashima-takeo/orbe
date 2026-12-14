@@ -111,14 +111,22 @@ extension SurfaceActionGutterTests {
     let numPt = CGPoint(x: left.surface.surfaceLayout.gutter.numbersStart + 6, y: 36 + lineH * 0.5)
     let foldPt = CGPoint(x: 100, y: 36 + CGFloat(left.surface.rows.top(ofBand: 0)) + 11)
 
+    let probePoints: [(CGFloat) -> CGPoint] = [
+      { _ in headerBtnPt },
+      { _ in numPt },
+      { _ in foldPt },
+      { leftW in CGPoint(x: leftW + 14, y: 36 + lineH * 0.5) },
+      { leftW in CGPoint(x: leftW + 26, y: 36 + CGFloat(left.surface.rows.top(ofBand: 0)) + 11) },
+    ]
     try dispatchMouse(view: view, window: window, type: .leftMouseDown, at: dividerPt)
     XCTAssertTrue(stack.press?.isDivider == true)
-    for (index, pt) in [headerBtnPt, numPt, foldPt].enumerated() {
+    for (index, makePt) in probePoints.enumerated() {
+      let nextLeftWidth = pairSize.width + CGFloat(index + 1)
+      let pt = makePt(nextLeftWidth)
       window.pointer = view.convert(pt, to: nil)
       try dispatchMouse(view: view, window: window, type: .leftMouseDragged, at: pt)
       stack.updateSections(
-        [section],
-        layout: StackLayout(leftWidth: pairSize.width + CGFloat(index + 1), divider: divider))
+        [section], layout: StackLayout(leftWidth: nextLeftWidth, divider: divider))
       view.refreshPointer()
       stack.flush()
       XCTAssertNil(left.surface.drawn.foldHover, "ドラッグ中は FoldBand ホバーが貫通しない")

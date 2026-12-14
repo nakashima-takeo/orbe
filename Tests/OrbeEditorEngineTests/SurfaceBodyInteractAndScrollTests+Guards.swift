@@ -192,19 +192,78 @@ extension SurfaceBodyInteractAndScrollTests {
     view.redo(nil)
     XCTAssertEqual(recorder.count, 2, "redo で発火")
 
-    // 4. .foldBand の右クリック（#82）: メニュー nil・焦点非奪取・変換非確定・bodyInteracted 非発火。
+    // 4. .foldBand の右クリック: メニュー nil・変換非確定・焦点非奪取・bodyInteracted 非発火。
+    let foldPt = CGPoint(
+      x: surface.surfaceLayout.text.minX + 20,
+      y: surface.topInset + CGFloat(surface.rows.top(ofBand: 0)) + 10)
+    // 4a. 変換中のまま右クリックしても変換が確定されず通知も出ない。
+    XCTAssertTrue(window.makeFirstResponder(view))
+    view.setMarkedText(
+      "あ", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertTrue(view.hasMarkedText(), "前提: IME 変換中")
+    recorder.count = 0
+    XCTAssertNil(
+      view.menu(for: try rightClickEvent(in: view, window: window, at: foldPt)),
+      ".foldBand の右クリックはメニューを出さない")
+    XCTAssertTrue(view.hasMarkedText(), ".foldBand の右クリックは変換を確定しない")
+    XCTAssertEqual(recorder.count, 0, ".foldBand の右クリックで bodyInteracted は発火しない")
+
+    // 4b. 他 view が焦点を持つ状態で右クリックしても焦点を奪わない。
     let other = BodyFocusProbeView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
     window.contentView?.addSubview(other)
     XCTAssertTrue(window.makeFirstResponder(other))
     recorder.count = 0
-    let foldPt = CGPoint(
-      x: surface.surfaceLayout.text.minX + 20,
-      y: surface.topInset + CGFloat(surface.rows.top(ofBand: 0)) + 10)
-    XCTAssertNil(
-      view.menu(for: try rightClickEvent(in: view, window: window, at: foldPt)),
-      ".foldBand の右クリックはメニューを出さない")
+    XCTAssertNil(view.menu(for: try rightClickEvent(in: view, window: window, at: foldPt)))
     XCTAssertTrue(window.firstResponder === other, ".foldBand の右クリックは焦点を奪わない")
-    XCTAssertEqual(recorder.count, 0, ".foldBand の右クリックで bodyInteracted は発火しない")
+    XCTAssertEqual(recorder.count, 0)
+  }
+
+  /// IME 変換中（`isComposing`）に `undo`・`copy`・空ペーストボードの `paste`・履歴空の `cursorUndo`・
+  /// `writeSelection` を呼んだとき、いずれも変換を終えて `didInteractWithBodyOf` を発火すること。
+  func testComposingUndoCopyPasteCursorUndoAndWriteSelectionFireBodyInteract() throws {
+    let opened = try open("alpha\nbeta\n", name: "a.txt", size: size)
+    let surface = opened.surface
+    let view = surface.placed.view
+    _ = host(opened, size: size)
+    let board = privatePasteboard(opened)
+    let recorder = BodyInteractRecorder()
+    opened.stack.delegate = recorder
+
+    func beginComposition() {
+      view.setMarkedText(
+        "あ", selectedRange: NSRange(location: 1, length: 0),
+        replacementRange: NSRange(location: NSNotFound, length: 0))
+      XCTAssertTrue(view.hasMarkedText(), "前提: IME 変換中")
+      recorder.count = 0
+    }
+
+    beginComposition()
+    view.undo(nil)
+    XCTAssertFalse(view.hasMarkedText())
+    XCTAssertEqual(recorder.count, 1, "変換中の undo で発火")
+
+    beginComposition()
+    view.copy(nil)
+    XCTAssertFalse(view.hasMarkedText())
+    XCTAssertEqual(recorder.count, 1, "変換中の copy で発火")
+
+    board.clearContents()
+    beginComposition()
+    view.paste(nil)
+    XCTAssertFalse(view.hasMarkedText())
+    XCTAssertEqual(recorder.count, 1, "変換中の空ペーストボード paste で発火")
+
+    // 本文変更により cursorHistory は空の状態。
+    beginComposition()
+    view.cursorUndo(nil)
+    XCTAssertFalse(view.hasMarkedText())
+    XCTAssertEqual(recorder.count, 1, "変換中の履歴空 cursorUndo で発火")
+
+    beginComposition()
+    _ = view.writeSelection(to: board, types: [.string])
+    XCTAssertFalse(view.hasMarkedText())
+    XCTAssertEqual(recorder.count, 1, "変換中の writeSelection で発火")
   }
 
   private func sendLeftClick(in view: NSView, window: NSWindow, at pt: CGPoint) throws {

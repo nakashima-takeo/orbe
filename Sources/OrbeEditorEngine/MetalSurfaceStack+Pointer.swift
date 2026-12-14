@@ -1,65 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// 点の下の並びのもの。見出し（上端に留まっているものを含む）・つまみ・境の当たりが、区画の中身より先に当たる。
-enum StackHit {
-  case surface(MetalTextSurface)
-  /// 区画 `index` の見出しか絵だけの区画の絵と、絵の中の点。
-  case header(Int, CGPoint)
-  case picture(Int, CGPoint)
-  /// 並列区画の境上の畳み帯（左面と畳みの添字）。
-  case pairFold(MetalTextSurface, Int)
-  /// 並列区画の中央操作ガターのボタン（左面とボタン id）。
-  case pairGutterButton(MetalTextSurface, Int)
-  /// 並列区画の中央操作ガター上の飾り帯（非インタラクティブ）。
-  case pairRowBand
-  case divider
-  case thumb(StackThumb.Axis)
-  /// 空き・見出しだけの区画の下・区画の無い所。
-  case none
-}
-
-/// 見出しか絵だけの区画の押せる場所（絵と id で引く）。
-struct StackButton: Equatable {
-  let zone: ObjectIdentifier
-  let id: AnyHashable
-}
-
-/// 押している押せる場所——絵・id・押した位置（並びの view の座標）と、重なる選べる文（まとまりと位置）。
-struct StackButtonPress {
-  let zone: ObjectIdentifier
-  let id: AnyHashable
-  let down: CGPoint
-  let text: (AnyHashable, Int)?
-}
-
-/// 押している並びのもの——押せる場所（選べる文に重なれば 4pt を越えてドラッグしたときに選択へ切り替わる）、絵の選べる文
-/// （引けば選択を伸ばす）、境（押した点から左の面の右端までの距離を保って引く）、つまみ（押したときの位置と点のその向きの
-/// 座標 `from` から引く）。
-enum StackPress {
-  case button(StackButtonPress)
-  case text
-  /// 並列区画の境上の畳み帯を押している（左面・畳みの添字・押したときの行範囲）。
-  case pairFold(MetalTextSurface, Int, Range<Int>)
-  /// 並列区画の中央操作ガターのボタンを押している（左面・ボタン id・押したときの並びの版）。
-  case pairGutterButton(MetalTextSurface, Int, rowsVersion: Int)
-  case divider(grab: CGFloat)
-  case thumb(StackThumb.Axis, ScrollbarGeometry, from: CGFloat)
-  /// 何も受けない所（離すまで何もしない）。
-  case idle
-
-  /// 引いているつまみの向き。
-  var thumbAxis: StackThumb.Axis? {
-    if case .thumb(let axis, _, _) = self { return axis }
-    return nil
-  }
-
-  var isDivider: Bool {
-    if case .divider = self { return true }
-    return false
-  }
-}
-
 /// 並びの当たり——押す・引く・離す・ホバー・ポインタの形。区画の中身の面への出来事は、面が受ける（→ `MetalTextView`）。
 extension MetalSurfaceStack {
   /// 向き `axis` のつまみ（その向きにスクロールできないか、文書の形なら nil）。位置は描画スレッドが描いた位置と同じ式で
@@ -280,15 +221,15 @@ extension MetalSurfaceStack {
         entry.zone.zone(.pressed(pressed.id))
       }
     case .pairFold(let left, let index, let lines):
-      if case .pairFold(let upLeft, let upIndex) = hit(at: point), upLeft === left,
+      if !left.isClosed, case .pairFold(let upLeft, let upIndex) = hit(at: point), upLeft === left,
         upIndex == index, left.rows.fold(index) == lines
       {
         left.pressFoldBand(index)
       }
       place.viewIfLoaded?.refreshPointer()
     case .pairGutterButton(let left, let id, let rowsVersion):
-      if case .pairGutterButton(let upLeft, let upID) = hit(at: point), upLeft === left,
-        upID == id, left.rows.version == rowsVersion
+      if !left.isClosed, case .pairGutterButton(let upLeft, let upID) = hit(at: point),
+        upLeft === left, upID == id, left.rows.version == rowsVersion
       {
         left.pressGutterButton(id)
       }
@@ -312,6 +253,17 @@ extension MetalSurfaceStack {
     pointer = nil
     dividerHighlighted = false
     invalidate()
+  }
+
+  /// 面 `surface` が外れた・閉じられたときに、その面を参照する並列中央の押下を解除する。
+  func cancelPress(for surface: MetalTextSurface) {
+    switch press {
+    case .pairFold(let left, _, _) where left === surface,
+      .pairGutterButton(let left, _, _) where left === surface:
+      press = nil
+    default:
+      break
+    }
   }
 
   /// つまみの操作の状態（描画スレッドが、つまみの濃さと色を決める）。
