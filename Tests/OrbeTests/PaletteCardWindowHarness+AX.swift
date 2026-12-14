@@ -1,9 +1,9 @@
 import AppKit
 import XCTest
 
-/// 実 `NSWindow` 上の SwiftUI ビューを AX ツリーで検査する共有補助（`PaletteCardWindowTestCase` 拡張）。
+/// 実 `NSWindow` 上の SwiftUI ビューを AX ツリーで検査する共有補助（`OrbeTestCase` 拡張）。
 @MainActor
-extension PaletteCardWindowTestCase {
+extension OrbeTestCase {
   struct AXNode {
     let raw: NSObject
 
@@ -34,6 +34,7 @@ extension PaletteCardWindowTestCase {
     let selector = NSSelectorFromString("setAccessibilityEnhancedUserInterface:")
     guard NSApp.responds(to: selector) else { return }
     let previous = (NSApp.value(forKey: "accessibilityEnhancedUserInterface") as? Bool) ?? false
+    guard !previous else { return }
     NSApp.setValue(true, forKey: "accessibilityEnhancedUserInterface")
     addTeardownBlock {
       MainActor.assumeIsolated {

@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import OrbeTestSupport
-import PDFKit
 import SwiftUI
 import XCTest
 
@@ -76,7 +75,7 @@ extension HarnessInquiryDockTests {
 
   /// 許可ドックの `permission.title` は 201〜500 スカラを切り捨てず保持し、
   /// 許可ドック内 diff では `allowsEditorInspect: false` により `⌘E` を案内しない。
-  func testPermissionDockKeeps500ScalarTitleAndOmitsCommandEInDiffNotice() {
+  func testPermissionDockKeeps500ScalarTitleAndOmitsCommandEInDiffNotice() throws {
     let title350 = String(repeating: "c", count: 342) + "-END-CMD"
     let noMaterial = HarnessInquiry(
       id: "p-title", sessionId: "s1",
@@ -84,7 +83,7 @@ extension HarnessInquiryDockTests {
         HarnessPermissionInquiry(
           toolCallId: "t1", title: title350,
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])))
-    let noMatStrings = renderedDockStrings(inquiries: [noMaterial], language: .en)
+    let noMatStrings = try renderedDockStrings(inquiries: [noMaterial], language: .en)
     XCTAssertTrue(
       noMatStrings.contains(title350),
       "確認材料なし許可ドックで 201〜500 スカラのタイトル全文が 200 文字で切られない")
@@ -96,7 +95,7 @@ extension HarnessInquiryDockTests {
         HarnessPermissionInquiry(
           toolCallId: "t2", title: title520,
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])))
-    let overCapStrings = renderedDockStrings(inquiries: [overCap], language: .en)
+    let overCapStrings = try renderedDockStrings(inquiries: [overCap], language: .en)
     XCTAssertTrue(overCapStrings.contains(String(repeating: "z", count: 500)))
     XCTAssertFalse(overCapStrings.contains(title520))
 
@@ -109,15 +108,15 @@ extension HarnessInquiryDockTests {
           toolCallId: "t3", title: "Edit big file",
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
           content: [.diff(path: "big.swift", oldText: nil, newText: diff405)])))
-    let diffStrings = renderedDockStrings(inquiries: [withDiff], language: .en)
+    let diffStrings = try renderedDockStrings(inquiries: [withDiff], language: .en)
     XCTAssertTrue(diffStrings.contains("5 more lines omitted."))
     XCTAssertFalse(
       diffStrings.contains { $0.contains("⌘E") },
       "未適用 diff を扱う許可ドックでは ⌘E 案内を出さない")
-    assertPermissionDockTruncatedSameDiffShowsTooLargePreview()
+    try assertPermissionDockTruncatedSameDiffShowsTooLargePreview()
   }
 
-  private func assertPermissionDockTruncatedSameDiffShowsTooLargePreview() {
+  private func assertPermissionDockTruncatedSameDiffShowsTooLargePreview() throws {
     // 1 行 40 KiB の後半変更が切り詰め後に一致しても「差分はありません。」ではなく省略案内を出す（#23）。
     let prefix40k = String(repeating: "x", count: 40 * 1024)
     let sanitized = HarnessTextSanitizer.sanitizePermissionContent([
@@ -131,7 +130,7 @@ extension HarnessInquiryDockTests {
           toolCallId: "t4", title: "Edit minified",
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
           content: sanitized.items, contentTruncated: sanitized.truncated)))
-    let truncStrings = renderedDockStrings(inquiries: [truncatedSame], language: .ja)
+    let truncStrings = try renderedDockStrings(inquiries: [truncatedSame], language: .ja)
     XCTAssertTrue(
       truncStrings.contains(L10n.string(.harnessDiffInputTooLargePreview, .ja)),
       "切り詰め後一致の許可 diff は .harnessDiffInputTooLargePreview を表示する")
@@ -148,7 +147,7 @@ extension HarnessInquiryDockTests {
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
           content: [.diff(path: "same.swift", oldText: "same\n", newText: "same\n")],
           contentTruncated: false)))
-    let cleanStrings = renderedDockStrings(inquiries: [cleanUnchanged], language: .ja)
+    let cleanStrings = try renderedDockStrings(inquiries: [cleanUnchanged], language: .ja)
     XCTAssertTrue(
       cleanStrings.contains(L10n.string(.harnessDiffEmpty, .ja)),
       "対照: 未切り詰めの無変更 diff では「差分はありません。」を出す")
@@ -161,7 +160,7 @@ extension HarnessInquiryDockTests {
     // 1. 120 行質問 → 100 行目で打ち切り、省略通知を出し、本文スクロール枠は最大高 140pt に収まる。
     let lines120 = (1...120).map { "Q-LINE-\($0)" }.joined(separator: "\n")
     let lineInquiry = makeSingleQuestionInquiry(id: "q-lines", body: lines120)
-    let lineRender = renderedDockSnapshot(inquiries: [lineInquiry], language: .ja)
+    let lineRender = try renderedDockSnapshot(inquiries: [lineInquiry], language: .ja)
     let bodyText = try XCTUnwrap(lineRender.strings.first { $0.contains("Q-LINE-1") })
     XCTAssertTrue(bodyText.contains("Q-LINE-100"), "100 行目までは保持する")
     XCTAssertFalse(bodyText.contains("Q-LINE-101"), "101 行目以降は切り詰める")
@@ -181,14 +180,14 @@ extension HarnessInquiryDockTests {
     // 2. 8 KiB 超の単一行質問 → 8 KiB 以内へ切り詰め、省略通知を出す。
     let bytesOver = String(repeating: "q", count: 9_000)
     let byteInquiry = makeSingleQuestionInquiry(id: "q-bytes", body: bytesOver)
-    let byteStrings = renderedDockStrings(inquiries: [byteInquiry], language: .ja)
+    let byteStrings = try renderedDockStrings(inquiries: [byteInquiry], language: .ja)
     let truncatedBody = try XCTUnwrap(byteStrings.first { $0.hasPrefix("qqqq") })
     XCTAssertEqual(truncatedBody.utf8.count, 8 * 1024, "8 KiB 上限で切り詰める")
     XCTAssertTrue(byteStrings.contains(notice), "バイト超過時は省略通知を表示する")
 
     // 3. 対照: 短い 3 行質問では省略通知を出さない。
     let shortInquiry = makeSingleQuestionInquiry(id: "q-short", body: "行1\n行2\n行3")
-    let shortStrings = renderedDockStrings(inquiries: [shortInquiry], language: .ja)
+    let shortStrings = try renderedDockStrings(inquiries: [shortInquiry], language: .ja)
     XCTAssertFalse(shortStrings.contains(notice), "上限内の質問本文では省略通知を出さない")
   }
 
@@ -219,14 +218,15 @@ extension HarnessInquiryDockTests {
   private func renderedDockStrings(
     inquiries: [HarnessInquiry],
     language: Language
-  ) -> [String] {
-    renderedDockSnapshot(inquiries: inquiries, language: language).strings
+  ) throws -> [String] {
+    try renderedDockSnapshot(inquiries: inquiries, language: language).strings
   }
 
   private func renderedDockSnapshot(
     inquiries: [HarnessInquiry],
     language: Language
-  ) -> DockRenderSnapshot {
+  ) throws -> DockRenderSnapshot {
+    enableSwiftUIAccessibility()
     let stream = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: inquiries, hasRunningTurn: true)
     let window = OrbeWindowFake(
@@ -240,9 +240,8 @@ extension HarnessInquiryDockTests {
     window.contentView = hosting
     defer { window.contentView = nil }
     hosting.layoutSubtreeIfNeeded()
-    flush(window)
+    let strings = try accessibilityStaticTexts(in: window)
 
-    var collected: [String] = []
     var scrollMetrics: [DockScrollMetric] = []
     var viewStack: [NSView] = [hosting]
     while let view = viewStack.popLast() {
@@ -252,39 +251,9 @@ extension HarnessInquiryDockTests {
             frameHeight: sv.frame.height,
             documentHeight: sv.documentView?.bounds.height ?? 0))
       }
-      if let value = view.accessibilityValue() as? String, !value.isEmpty {
-        collected.append(value)
-      }
       viewStack.append(contentsOf: view.subviews)
     }
-    if let rootLayer = hosting.layer {
-      collected.append(contentsOf: extractDockLayerPDFStrings(from: rootLayer))
-    }
     return DockRenderSnapshot(
-      strings: collected, scrollMetrics: scrollMetrics, fittingHeight: hosting.fittingSize.height)
-  }
-
-  private func extractDockLayerPDFStrings(from rootLayer: CALayer) -> [String] {
-    let data = NSMutableData()
-    var box = CGRect(x: 0, y: 0, width: 2_000, height: 2_000)
-    guard let consumer = CGDataConsumer(data: data as CFMutableData),
-      let ctx = CGContext(consumer: consumer, mediaBox: &box, nil)
-    else { return [] }
-    var stack: [CALayer] = [rootLayer]
-    while let layer = stack.popLast() {
-      if layer.bounds.width > 0, layer.bounds.height > 0 {
-        ctx.beginPDFPage(nil)
-        ctx.saveGState()
-        layer.draw(in: ctx)
-        ctx.restoreGState()
-        ctx.endPDFPage()
-      }
-      if let subs = layer.sublayers { stack.append(contentsOf: subs) }
-    }
-    ctx.closePDF()
-    guard let doc = PDFDocument(data: data as Data) else { return [] }
-    return (0..<doc.pageCount).compactMap {
-      doc.page(at: $0)?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
-    }.filter { !$0.isEmpty }
+      strings: strings, scrollMetrics: scrollMetrics, fittingHeight: hosting.fittingSize.height)
   }
 }

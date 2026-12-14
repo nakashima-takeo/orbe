@@ -1,5 +1,4 @@
 import AppKit
-import PDFKit
 import SwiftUI
 import XCTest
 
@@ -202,7 +201,7 @@ extension HarnessDiffAndMarkdownTests {
 
   /// `HarnessDiffBlockView` は `allowsEditorInspect: false` で単数・複数・超過とも `⌘E` 案内を出さず、
   /// 201〜500 スカラの長いパスを 200 文字で切らず保持する。
-  func testDiffBlockViewPreviewNoticeOmitsCommandEAndKeeps500ScalarPath() {
+  func testDiffBlockViewPreviewNoticeOmitsCommandEAndKeeps500ScalarPath() throws {
     let en = LocalizationStore(language: .en)
     let longPath = String(repeating: "a", count: 340) + "/tail-file.swift"
     let truncatedOne = HarnessDiffResult(
@@ -212,41 +211,41 @@ extension HarnessDiffAndMarkdownTests {
       rows: [.added(lineNumber: 1, text: "x")], addedCount: 3, removedCount: 0,
       truncatedRowCount: 2)
 
-    let previewOne = renderedDiffBlockStrings(
+    let previewOne = try renderedDiffBlockStrings(
       path: longPath, result: truncatedOne, allowsEditorInspect: false, localization: en)
     XCTAssertTrue(previewOne.contains(longPath), "201〜500 スカラのパスを 200 スカラで切らない: \(previewOne)")
     XCTAssertTrue(previewOne.contains("1 more line omitted."), "got: \(previewOne)")
     XCTAssertFalse(previewOne.contains { $0.contains("⌘E") })
 
-    let previewTwo = renderedDiffBlockStrings(
+    let previewTwo = try renderedDiffBlockStrings(
       path: "p.swift", result: truncatedTwo, allowsEditorInspect: false, localization: en)
     XCTAssertTrue(previewTwo.contains("2 more lines omitted."))
     XCTAssertFalse(previewTwo.contains { $0.contains("⌘E") })
 
-    let previewLarge = renderedDiffBlockStrings(
+    let previewLarge = try renderedDiffBlockStrings(
       path: "p.swift", result: .inputTooLarge, allowsEditorInspect: false, localization: en)
     XCTAssertTrue(previewLarge.contains("Diff is too large to display inline."))
     XCTAssertFalse(previewLarge.contains { $0.contains("⌘E") })
 
     // 対照: allowsEditorInspect == true のストリームログ展開では ⌘E 案内を含む。
-    let editorOne = renderedDiffBlockStrings(
+    let editorOne = try renderedDiffBlockStrings(
       path: "p.swift", result: truncatedOne, allowsEditorInspect: true, localization: en)
     XCTAssertTrue(editorOne.contains("1 more line omitted. Press ⌘E to view the full diff."))
-    let editorLarge = renderedDiffBlockStrings(
+    let editorLarge = try renderedDiffBlockStrings(
       path: "p.swift", result: .inputTooLarge, allowsEditorInspect: true, localization: en)
     let expectedLarge =
       "Diff is too large to display inline. Open in the editor (⌘E) to inspect."
     XCTAssertTrue(editorLarge.contains(expectedLarge))
 
     // 切り詰め後 empty (isTruncatedSource: true) は「差分はありません。」ではなく省略案内を出す。
-    let truncatedEmpty = renderedDiffBlockStrings(
+    let truncatedEmpty = try renderedDiffBlockStrings(
       path: "single.txt", result: .empty, allowsEditorInspect: false, isTruncatedSource: true,
       localization: en)
     XCTAssertTrue(truncatedEmpty.contains("Diff is too large to display inline."))
     XCTAssertFalse(truncatedEmpty.contains("No changes."))
     XCTAssertFalse(truncatedEmpty.contains { $0.contains("⌘E") })
 
-    let plainEmpty = renderedDiffBlockStrings(
+    let plainEmpty = try renderedDiffBlockStrings(
       path: "same.txt", result: .empty, allowsEditorInspect: false, isTruncatedSource: false,
       localization: en)
     XCTAssertTrue(plainEmpty.contains("No changes."))
@@ -259,7 +258,8 @@ extension HarnessDiffAndMarkdownTests {
     allowsEditorInspect: Bool,
     isTruncatedSource: Bool = false,
     localization: LocalizationStore
-  ) -> [String] {
+  ) throws -> [String] {
+    enableSwiftUIAccessibility()
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 640, height: 240),
       styleMask: [.borderless], backing: .buffered, defer: false)
@@ -276,46 +276,6 @@ extension HarnessDiffAndMarkdownTests {
     window.contentView = hosting
     defer { window.contentView = nil }
     hosting.layoutSubtreeIfNeeded()
-    flush(window)
-    return collectRenderedStrings(from: hosting)
-  }
-
-  private func collectRenderedStrings(from root: NSView) -> [String] {
-    var collected: [String] = []
-    var viewStack: [NSView] = [root]
-    while let view = viewStack.popLast() {
-      if let value = view.accessibilityValue() as? String, !value.isEmpty {
-        collected.append(value)
-      }
-      viewStack.append(contentsOf: view.subviews)
-    }
-    if let rootLayer = root.layer {
-      collected.append(contentsOf: extractLayerPDFStrings(from: rootLayer))
-    }
-    return collected
-  }
-
-  private func extractLayerPDFStrings(from rootLayer: CALayer) -> [String] {
-    let data = NSMutableData()
-    var box = CGRect(x: 0, y: 0, width: 2_000, height: 2_000)
-    guard let consumer = CGDataConsumer(data: data as CFMutableData),
-      let ctx = CGContext(consumer: consumer, mediaBox: &box, nil)
-    else { return [] }
-    var stack: [CALayer] = [rootLayer]
-    while let layer = stack.popLast() {
-      if layer.bounds.width > 0, layer.bounds.height > 0 {
-        ctx.beginPDFPage(nil)
-        ctx.saveGState()
-        layer.draw(in: ctx)
-        ctx.restoreGState()
-        ctx.endPDFPage()
-      }
-      if let subs = layer.sublayers { stack.append(contentsOf: subs) }
-    }
-    ctx.closePDF()
-    guard let doc = PDFDocument(data: data as Data) else { return [] }
-    return (0..<doc.pageCount).compactMap {
-      doc.page(at: $0)?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
-    }.filter { !$0.isEmpty }
+    return try accessibilityStaticTexts(in: window)
   }
 }
