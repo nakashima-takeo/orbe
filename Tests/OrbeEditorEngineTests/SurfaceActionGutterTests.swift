@@ -7,6 +7,9 @@ import XCTest
 
 /// 操作ガター（`ActionGutter`）の単一面・並列中央 52pt の描画層順・折り返し 1 段目配置・2 スロット固定幾何・
 /// ホバーと押下の契約を確かめる。
+///
+/// 壊れると何が起きるか。行背景や overlay が操作ガターへ滲む、畳み帯や飾り帯を罫線が貫通する、
+/// 折り返し行の 2 段目にボタンが重複したり塗りが途切れたりする、ガター押下でフォーカスや本文選択が奪われる。
 @MainActor
 final class SurfaceActionGutterTests: EngineTestCase {
   let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
@@ -117,14 +120,16 @@ final class SurfaceActionGutterTests: EngineTestCase {
       actionGutter: makeGutter())
   }
 
-  /// 折り返し行と差し込んだ行: ボタンは 1 段目にのみ描かれ、ガター背景塗りは折り返し全段に掛かる。
+  /// 折り返し行と折り返し差し込み行: ボタンは 1 段目にのみ描かれて反応し、2 段目はガター塗りと右 1px 線のみ続く。
   func testWrappedRowAndInsertedLinePlaceButtonsOnFirstSegmentAndFillAllSegments() throws {
-    let size = CGSize(width: 240, height: 260)
-    let long = String(repeating: "abcdef ", count: 14)
+    let size = CGSize(width: 240, height: 420)
+    let long = String(repeating: "abcdef ", count: 6)
     let opened = try open("\(long)\nshort\n", name: "a.txt", size: size, wraps: true)
+    _ = host(opened, size: size)
     let old = InsertedText()
-    _ = old.lines(["removed line"])
+    _ = old.lines([String(repeating: "removed ", count: 6)])
     let surface = opened.surface
+    let target = ActionGutterRecorder()
     let lineH = surface.config.lineHeight
     let presentation = SurfacePresentation(
       showsMinimap: false, numberColumns: 2, showsMarks: false, actionGutter: makeGutter())
@@ -144,35 +149,38 @@ final class SurfaceActionGutterTests: EngineTestCase {
           gutterButtons: GutterButtons(trailing: GutterButton(id: 2, style: 1))),
         LineSpan(line: 1),
       ],
-      sources: [old])
+      sources: [old], actionGutterTarget: target)
     surface.setPresentation(presentation, rows: rows)
 
-    let segments = surface.rows.segments(ofLine: 0)
-    XCTAssertGreaterThan(segments, 1, "前提: 文書行 0 が折り返している")
+    XCTAssertGreaterThan(
+      surface.rows.height(ofInserted: 0, inBlock: 0), 1, "前提: 差し込み行が折り返している")
+    XCTAssertGreaterThan(surface.rows.segments(ofLine: 0), 1, "前提: 文書行 0 が折り返している")
 
     let shot = try pixelShot(opened)
-    let insertedMid = surface.topInset + lineH * 0.5
+    let insSeg0Mid = surface.topInset + lineH * 0.5
+    let insSeg1Mid = surface.topInset + lineH * 1.5
     let docSeg0Mid = surface.topInset + CGFloat(surface.rows.y(ofLine: 0)) + lineH * 0.5
     let docSeg1Mid = surface.topInset + CGFloat(surface.rows.y(ofLine: 0)) + lineH * 1.5
 
-    // 差し込んだ行: ガター塗り 1（紫）＋ leading ボタン（赤）。
-    XCTAssertEqual(shot.rgb(1, insertedMid), [153, 0, 204], "差し込み行のガター塗り")
-    XCTAssertEqual(shot.rgb(6, insertedMid), [255, 0, 0], "差し込み行 1 段目の leading ボタン")
+    // 折り返した差し込み行: 1 段目に leading ボタン、2 段目はボタンなしで紫塗りのみ。
+    XCTAssertEqual(shot.rgb(1, insSeg0Mid), [153, 0, 204], "差し込み行 1 段目のガター塗り")
+    XCTAssertEqual(shot.rgb(6, insSeg0Mid), [255, 0, 0], "差し込み行 1 段目の leading ボタン")
+    XCTAssertEqual(shot.rgb(6, insSeg1Mid), [153, 0, 204], "差し込み行 2 段目にボタンはなく紫塗りが続く")
 
-    // 折り返した文書行 0: 1 段目に trailing ボタン、2 段目はボタンなしで青塗りのみ。
+    // 折り返した文書行 0: 1 段目に trailing ボタン、2 段目はボタンなしで青塗りと右 1px 線のみ。
     XCTAssertEqual(shot.rgb(30, docSeg0Mid), [255, 0, 255], "折り返し行 1 段目の trailing ボタン")
     XCTAssertEqual(shot.rgb(30, docSeg1Mid), [0, 0, 255], "折り返し行 2 段目にはボタンがなくガター塗りが続く")
     XCTAssertEqual(shot.rgb(51.5, docSeg1Mid), [0, 255, 255], "折り返し行 2 段目にも右 1px 線が続く")
 
-    // 2 段目のボタン座標は .gutterSpace であり .gutterButton ではない。
-    if case .gutterButton(2) = surface.target(at: CGPoint(x: 38, y: docSeg0Mid)) {
-    } else {
-      XCTFail("1 段目の trailing は .gutterButton(2)")
+    // クリック反応は 1 段目のみ（2 段目では反応しない）。
+    for pt in [
+      CGPoint(x: 14, y: insSeg0Mid), CGPoint(x: 14, y: insSeg1Mid),
+      CGPoint(x: 38, y: docSeg0Mid), CGPoint(x: 38, y: docSeg1Mid),
+    ] {
+      try mouse(opened, .leftMouseDown, at: pt)
+      try mouse(opened, .leftMouseUp, at: pt)
     }
-    if case .gutterSpace = surface.target(at: CGPoint(x: 38, y: docSeg1Mid)) {
-    } else {
-      XCTFail("2 段目の同 x は .gutterSpace")
-    }
+    XCTAssertEqual(target.pressed, [1, 2], "差し込み行・文書行とも 1 段目クリックのみ発火する")
   }
 
   /// 単一面の操作ガターボタン: ホバーで色・アイコンが変わり、同一ボタン離しのみ通知され、別位置離しでは通知されない。
@@ -203,21 +211,21 @@ final class SurfaceActionGutterTests: EngineTestCase {
 
     XCTAssertTrue(view.takesNoFocus(at: leadingPt), "ガターボタンは焦点を奪わない")
     XCTAssertTrue(view.takesNoFocus(at: spacePt), "ガター余白は焦点を奪わない")
-    let other = NSTextField(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+    let other = GutterFocusableProbeView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
     window.contentView?.addSubview(other)
-    window.makeFirstResponder(other)
+    XCTAssertTrue(window.makeFirstResponder(other))
 
     // ホバーで hoverBackground（緑）・hoverIcon（黄）へ切り替わる。
     surface.hover(at: leadingPt)
-    XCTAssertEqual(surface.drawn.gutterButtonHover, 7)
     let hoveredShot = try pixelShot(opened)
     XCTAssertEqual(hoveredShot.rgb(6, leadingPt.y), [0, 255, 0], "ホバー時のボタン背景（緑）")
     XCTAssertEqual(hoveredShot.rgb(14, leadingPt.y), [255, 255, 0], "ホバー時のボタンアイコン（黄）")
 
-    // 押して同じボタン上で離せば 1 回通知。
+    // 押して同じボタン上で離せば 1 回通知し、firstResponder も本文選択も変わらない。
     try mouse(opened, .leftMouseDown, at: leadingPt)
     try mouse(opened, .leftMouseUp, at: leadingPt)
     XCTAssertEqual(target.pressed, [7])
+    XCTAssertTrue(window.firstResponder === other, "ガターボタン押下で焦点を奪わない")
     XCTAssertEqual(surface.selectedRange, NSRange(location: 2, length: 0), "本文選択は変わらない")
 
     // 押して別ボタン上で離せば通知されない。
@@ -355,4 +363,8 @@ final class PairStackDelegateRecorder: SurfaceStackDelegate {
   func stack(_ stack: any SurfaceStack, didInteractWithBodyOf surface: any TextSurface) {
     bodyInteracted.append(ObjectIdentifier(surface))
   }
+}
+
+private final class GutterFocusableProbeView: NSView {
+  override var acceptsFirstResponder: Bool { true }
 }
