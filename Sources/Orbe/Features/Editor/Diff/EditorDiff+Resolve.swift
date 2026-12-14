@@ -108,7 +108,9 @@ extension EditorDiff {
     } else {
       stagedHunks = obtainStagedHunks(head: spec.head, index: index, previous: previousStaged)
     }
-    guard let stagedHunks, let document, spec.unstagedReplaces || document.hunksBase == index else {
+    guard let stagedHunks, let document,
+      spec.unstagedReplaces || utf8Equal(document.hunksBase, index)
+    else {
       pending = true
       return waiting
     }
@@ -160,7 +162,9 @@ extension EditorDiff {
     head: String?, index: String, previous computing: SideTexts?
   ) -> [LineHunk]? {
     let pair = SideTexts(old: head, new: index)
-    if case .layeredDocument(let h, let i, let hunks, _, _) = resolved, h == head, i == index {
+    if case .layeredDocument(let h, let i, let hunks, _, _) = resolved,
+      utf8Equal(h, head), utf8Equal(i, index)
+    {
       return hunks
     }
     if let cached = stagedHunksCache, cached.texts == pair {
@@ -246,7 +250,7 @@ extension EditorDiff {
   }
 
   private func applyLayeredRevisions(_ spec: LayeredRevisions, segments: [DiffLayers.Segment]) {
-    let keepsOld = oldSource == .some(spec.head)
+    let keepsOld = utf8Equal(oldSource, .some(spec.head))
     setOld(spec.head)
     setNewRevision(spec.worktree, keepsOld: keepsOld)
     setResolved(.layeredRevisions(spec, segments: segments))
@@ -274,7 +278,7 @@ extension EditorDiff {
     _ texts: SideTexts, lineDiff: Bool, isSubmodule: Bool,
     hunks: (_ old: TextRope?, _ new: TextRope?) -> [LineHunk]
   ) {
-    let keepsOld = oldSource == .some(texts.old)
+    let keepsOld = utf8Equal(oldSource, .some(texts.old))
     setOld(texts.old)
     setNewRevision(texts.new, keepsOld: keepsOld)
     let made = hunks(

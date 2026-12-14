@@ -47,7 +47,7 @@ public final class EditorDocument {
   /// 比べる底の本文（index 版など）。無ければハンクは空。置くと裏へ行差分を頼む。
   public var baseline: String? {
     didSet {
-      guard baseline != oldValue else { return }
+      guard !utf8Equal(baseline, oldValue) else { return }
       restartHunks()
     }
   }
@@ -292,7 +292,7 @@ public final class EditorDocument {
 
   /// ハンクとその底を置く。値が変われば行の印を面へ押して知らせ、変わらずに追いついていれば追いついたことを知らせる。
   private func settleHunks(_ next: [LineHunk], base: String?) {
-    guard next != hunks || base != hunksBase else {
+    guard next != hunks || !utf8Equal(base, hunksBase) else {
       if hunksAreCurrent { onHunksChange?(.caughtUp) }
       return
     }

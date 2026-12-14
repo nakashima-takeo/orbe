@@ -1,4 +1,5 @@
 import Foundation
+import OrbeEditorCore
 
 /// 版の本文の語彙——関心の単位と版の状態、作業ツリーのサブモジュールが取り出しているコミット。
 extension RootFiles {
@@ -33,6 +34,17 @@ extension RootFiles {
       if case .text(let text) = self { return text }
       return nil
     }
+
+    static func == (lhs: VersionState, rhs: VersionState) -> Bool {
+      switch (lhs, rhs) {
+      case (.text(let a), .text(let b)): a.utf8Equals(b)
+      case (.intentToAdd, .intentToAdd), (.absent, .absent), (.notText, .notText),
+        (.failed, .failed):
+        true
+      case (.submodule(let a), .submodule(let b)): a == b
+      default: false
+      }
+    }
   }
 
   /// 確定した 1 版の本文と OID の組（部分操作の期待値構築用）。
@@ -41,6 +53,14 @@ extension RootFiles {
     case intentToAdd
     case text(String, oid: String)
     case unsupported
+
+    static func == (lhs: VersionSnapshot, rhs: VersionSnapshot) -> Bool {
+      switch (lhs, rhs) {
+      case (.absent, .absent), (.intentToAdd, .intentToAdd), (.unsupported, .unsupported): true
+      case (.text(let a, let aOid), .text(let b, let bOid)): aOid == bOid && a.utf8Equals(b)
+      default: false
+      }
+    }
   }
 
   /// 取り終えた版。blob 解決済みの状態だけが blob OID を持つ。

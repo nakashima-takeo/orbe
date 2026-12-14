@@ -146,6 +146,10 @@ extension EditorDiff {
   struct SideTexts: Equatable, Sendable {
     let old: String?
     let new: String?
+
+    static func == (lhs: SideTexts, rhs: SideTexts) -> Bool {
+      utf8Equal(lhs.old, rhs.old) && utf8Equal(lhs.new, rhs.new)
+    }
   }
 
   /// 2 層版の裏計算対象（両側本文とサブモジュール由来フラグ）。
@@ -194,6 +198,13 @@ extension EditorDiff {
       self.unstagedReplaces = unstagedReplaces
       self.isSubmodule = isSubmodule
     }
+
+    static func == (lhs: LayeredDocument, rhs: LayeredDocument) -> Bool {
+      utf8Equal(lhs.head, rhs.head) && utf8Equal(lhs.index, rhs.index)
+        && lhs.stagedReplaces == rhs.stagedReplaces
+        && lhs.unstagedReplaces == rhs.unstagedReplaces
+        && lhs.isSubmodule == rhs.isSubmodule
+    }
   }
 
   /// 3 層版 diff の入力組——HEAD・index・作業ツリーの本文と、ファイル⇄サブモジュール置換フラグ・サブモジュール由来フラグ。
@@ -216,6 +227,14 @@ extension EditorDiff {
       self.stagedReplaces = stagedReplaces
       self.unstagedReplaces = unstagedReplaces
       self.isSubmodule = isSubmodule
+    }
+
+    static func == (lhs: LayeredRevisions, rhs: LayeredRevisions) -> Bool {
+      utf8Equal(lhs.head, rhs.head) && utf8Equal(lhs.index, rhs.index)
+        && utf8Equal(lhs.worktree, rhs.worktree)
+        && lhs.stagedReplaces == rhs.stagedReplaces
+        && lhs.unstagedReplaces == rhs.unstagedReplaces
+        && lhs.isSubmodule == rhs.isSubmodule
     }
   }
 

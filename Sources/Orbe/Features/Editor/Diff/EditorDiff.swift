@@ -172,7 +172,7 @@ final class EditorDiff {
   func setResolved(_ next: ResolvedState) {
     resolved = next
     if let index = next.layeredIndex {
-      if middleSource != index { dropMiddle() }
+      if !utf8Equal(middleSource, index) { dropMiddle() }
     } else {
       dropMiddle()
       stagedHunksCache = nil
@@ -268,7 +268,7 @@ final class EditorDiff {
 
   /// 古い側を本文 `text`（その版に無ければ nil——空の本文の文書で、大きさは 0 行）にする。変われば作り直す。
   func setOld(_ text: String?) {
-    guard oldSource != .some(text) else { return }
+    guard !utf8Equal(oldSource, .some(text)) else { return }
     oldSource = .some(text)
     appliedPlan = nil
     dropOldSurface()
@@ -287,7 +287,7 @@ final class EditorDiff {
   /// 重なりがあるときだけ呼ぶ、中間（`index` 版）の遅延生成。`index` 本文が変わるまで使い回す。
   func ensureMiddle() -> RevisionDocument? {
     guard let indexText = resolved.layeredIndex else { return nil }
-    if let middle, middleSource == indexText { return middle }
+    if let middle, utf8Equal(middleSource, indexText) { return middle }
     let revision = RevisionDocument(text: indexText, name: id.url, registry: surfaces.registry)
     revision.onRolesChange = { [weak self] ranges in
       guard let self else { return }
@@ -315,7 +315,7 @@ final class EditorDiff {
 
   /// 新しい側を版の本文 `text` にする。作り直す前に今の `appliedPlan` から錨を退避し、作り直し後に `appliedPlan` を空にする。
   func setNewRevision(_ text: String?, keepsOld: Bool) {
-    guard newSource != .some(text) else { return }
+    guard !utf8Equal(newSource, .some(text)) else { return }
     newSource = .some(text)
     if let previous = newRevisionSurface {
       let top = hiddenTop ?? previous.viewport.top

@@ -85,7 +85,7 @@ public enum LinePatch {
     case (.absent, .absent):
       return true
     case (.present(let a), .present(let b)):
-      return a.utf8.elementsEqual(b.utf8)
+      return a.utf8Equals(b)
     default:
       return false
     }
@@ -120,7 +120,7 @@ public enum LinePatch {
     limit: LineDiff.Limit
   ) -> Content {
     let base: Content = .present(direction == .forward ? oldText : newText)
-    if oldText.utf8.elementsEqual(newText.utf8) { return base }
+    if oldText.utf8Equals(newText) { return base }
     if oldText.isEmpty {
       return .present(
         applyAgainstEmpty(

@@ -141,17 +141,17 @@ final class EditorDiffAllChanges: EditorDiffSource {
       case .text(let indexText)? = files.state(
         of: RootFiles.Version(path: id.path, revision: .index))
     else { return true }
-    return document.hunksAreCurrent && document.hunksBase == indexText
+    return document.hunksAreCurrent && utf8Equal(document.hunksBase, indexText)
   }
 
   // MARK: - 作業ツリーの姿ごとの解決
 
   private func textsEqual(_ head: String, _ index: String) -> Bool {
-    // 同一 String ストレージの O(1) 一致で毎回の O(N) 比較を避ける。
-    if let cached = cachedEqual, cached.head == head, cached.index == index {
+    // 同一 String ストレージの O(1) 一致で毎回の O(N) 比較を避けつつ、NFC/NFD を UTF-8 バイト列で区別する。
+    if let cached = cachedEqual, cached.head.utf8Equals(head), cached.index.utf8Equals(index) {
       return cached.equal
     }
-    let equal = head == index
+    let equal = head.utf8Equals(index)
     cachedEqual = EqualCheck(head: head, index: index, equal: equal)
     return equal
   }
@@ -175,7 +175,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
     let isSubmodule = head.isSubmodule || index.isSubmodule
     if versionsEqual(head, index) {
       if case .text(let indexText) = index {
-        guard document.hunksBase == indexText else { return .wait }
+        guard utf8Equal(document.hunksBase, indexText) else { return .wait }
         return .document(base: indexText)
       }
       return .documentReplacing(old: head.sideText, isSubmodule: isSubmodule)

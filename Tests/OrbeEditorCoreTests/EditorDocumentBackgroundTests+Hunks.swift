@@ -23,4 +23,35 @@ extension EditorDocumentBackgroundTests {
     XCTAssertEqual(changes, [.caughtUp, .changed], "行の数を変える打鍵では、ずらしたハンクを知らせる")
     XCTAssertTrue(document.waitUntilCaughtUp())
   }
+
+  /// `utf8Equals` / `utf8Equal` と `EditorDocument.baseline` は NFC と NFD を UTF-8 バイト列で厳密に区別する。
+  func testBaselineAndUTF8EqualDistinguishNFCAndNFD() throws {
+    let nfc = "caf\u{E9}\n"
+    let nfd = "cafe\u{301}\n"
+    XCTAssertEqual(nfc, nfd, "前提: String.== は正準等価で true")
+    XCTAssertFalse(nfc.utf8Equals(nfd))
+    XCTAssertTrue(nfc.utf8Equals(nfc))
+    XCTAssertTrue(utf8Equal(Optional(nfc), Optional("caf\u{E9}\n")))
+    XCTAssertFalse(utf8Equal(Optional(nfc), Optional(nfd)))
+    XCTAssertFalse(utf8Equal(String??.some(nfc), String??.some(nfd)))
+    XCTAssertFalse(utf8Equal(String??.none, String??.some(nil)))
+    // 非連続 NSString ブリッジ経由でも UTF-8 厳密比較が成立する。
+    let bridgedNFD = NSString(string: nfd) as String
+    XCTAssertFalse(nfc.utf8Equals(bridgedNFD))
+    XCTAssertTrue(nfd.utf8Equals(bridgedNFD))
+
+    let (document, _) = try open("nfc.txt", nfd)
+    document.baseline = nfc
+    XCTAssertTrue(document.waitUntilCaughtUp())
+    XCTAssertEqual(document.hunks.count, 1)
+    XCTAssertTrue(utf8Equal(document.hunksBase, nfc))
+
+    var changes: [EditorDocument.HunksChange] = []
+    document.onHunksChange = { changes.append($0) }
+    document.baseline = nfd
+    XCTAssertTrue(document.waitUntilCaughtUp())
+    XCTAssertEqual(document.hunks, [])
+    XCTAssertTrue(utf8Equal(document.hunksBase, nfd))
+    XCTAssertEqual(changes, [.changed])
+  }
 }

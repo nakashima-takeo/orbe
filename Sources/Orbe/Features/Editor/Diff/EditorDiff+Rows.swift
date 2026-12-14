@@ -260,7 +260,7 @@ extension EditorDiff {
       case .new: kept.new.insert(zone.line)
       }
     }
-    if folding.old != oldSource { folding = Folding(old: oldSource) }
+    if !utf8Equal(folding.old, oldSource) { folding = Folding(old: oldSource) }
     folding.placed = DiffFolds.folds(
       hunks, old: oldSide, new: newSide, opened: folding.opened, kept: kept)
     return folding.placed
@@ -324,7 +324,7 @@ extension EditorDiff {
     case .none:
       return nil
     case .document(let base):
-      guard let document, document.hunksBase == base else { return nil }
+      guard let document, utf8Equal(document.hunksBase, base) else { return nil }
       return .twoWay(hunks: document.hunks, newSide: DiffRows.Side(document.text))
     case .documentReplacing:
       guard let document else { return nil }
@@ -340,7 +340,7 @@ extension EditorDiff {
         if unstagedReplaces {
           unstagedHunks = [LineHunk(old: 0..<Self.lineCount(of: index), new: 0..<side.lines)]
         } else {
-          guard document.hunksBase == index else { return nil }
+          guard utf8Equal(document.hunksBase, index) else { return nil }
           unstagedHunks = document.hunks
         }
       } else {

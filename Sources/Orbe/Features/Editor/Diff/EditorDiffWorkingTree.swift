@@ -98,7 +98,7 @@ final class EditorDiffWorkingTree: EditorDiffSource {
     guard let document,
       case .text(let base)? = files.state(of: RootFiles.Version(path: id.path, revision: .index))
     else { return true }
-    return document.hunksAreCurrent && document.hunksBase == base
+    return document.hunksAreCurrent && utf8Equal(document.hunksBase, base)
   }
 }
 

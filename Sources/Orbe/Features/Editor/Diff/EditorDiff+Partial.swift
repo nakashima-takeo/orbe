@@ -213,7 +213,7 @@ extension EditorDiff {
       guard shownText == nil else { return .failed(.notReady) }
       return .matched(.intentToAdd)
     case .text(let snapshotText, let oid):
-      guard let shownText, snapshotText.utf8.elementsEqual(shownText.utf8) else {
+      guard let shownText, snapshotText.utf8Equals(shownText) else {
         return .failed(.notReady)
       }
       return .matched(.blob(oid: oid))

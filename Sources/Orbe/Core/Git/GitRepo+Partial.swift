@@ -360,7 +360,7 @@ extension GitRepo {
       let base = direction == .forward ? old : new
       let other = direction == .forward ? new : old
       if old.body.isEmpty || new.body.isEmpty {
-        if resultBody.utf8.elementsEqual(other.body.utf8) { return other.hasBOM }
+        if resultBody.utf8Equals(other.body) { return other.hasBOM }
         let touchedFirstLine =
           old.body.isEmpty
           ? (new.body.utf8.first != 0x0A && selection.newLines.contains(0))
