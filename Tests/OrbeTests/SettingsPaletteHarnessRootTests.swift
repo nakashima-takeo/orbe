@@ -149,6 +149,26 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
       "ルートセクション見出しは生成時に大文字化される")
   }
 
+  /// ハーネスセクションの 6 入口が仕様どおりの順序で連続配置される。
+  func testHarnessSectionOrdersAllSixEntries() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let palette = makePalette(harnessContext: try makeContext(store: store))
+
+    let expectedIDs: [SettingsSubpaletteID] = [
+      .harnessInstructions, .harnessSharedRules, .harnessSkills, .harnessRoles,
+      .harnessAdapters, .harnessPromptPreview,
+    ]
+    XCTAssertEqual(palette.harnessEntries.map(\.id), expectedIDs)
+    let indices = try expectedIDs.map {
+      try XCTUnwrap(palette.rootRowIndex(for: .subpalette($0)))
+    }
+    XCTAssertEqual(indices, Array(indices[0]..<(indices[0] + expectedIDs.count)))
+    XCTAssertEqual(
+      indices.map { palette.render.rows[$0].label },
+      ["ローカル指示", "チーム共有ルール", "スキル", "役割", "ACP アダプタ", "合成プレビュー"])
+  }
+
   /// `openSubpalette(_:)` で直接遷移でき、絞り込み経由の潜りでも復帰時に `RootRowIdentity` で
   /// 該当ハーネス行へ選択復元する。未登録 ID は no-op。
   func testOpenSubpaletteAndRootRowIdentityRestoration() throws {
