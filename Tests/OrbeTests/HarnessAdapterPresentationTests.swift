@@ -53,45 +53,83 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     ]
   }
 
-  /// 全 33 ケースが日英とも非空の固有メッセージを持ち（`default` 非落下）、回復対象のみ回復案内を含む。
+  /// 全 33 ケースが `errorDescription == localizedMessage(.ja)` で単一 SSOT 一致し、
+  /// 日英とも 33 件ユニークな固有メッセージを持ち、回復対象 17 種・非対象 16 種が過不足なく整合する。
   func testAll33ErrorsLocalizedAndRecovery() {
     let errors = all33Errors()
     XCTAssertEqual(errors.count, 33, "HarnessAdapterError 全 33 ケースを網羅")
 
     let ja = LocalizationStore(language: .ja)
     let en = LocalizationStore(language: .en)
+    var jaMessages: Set<String> = []
+    var enMessages: Set<String> = []
+    var recoverableCount = 0
+
     for error in errors {
       let jaMsg = HarnessAdapterPresentation.errorMessage(error, l10n: ja)
       let enMsg = HarnessAdapterPresentation.errorMessage(error, l10n: en)
+      XCTAssertEqual(jaMsg, error.localizedMessage(.ja))
+      XCTAssertEqual(enMsg, error.localizedMessage(.en))
+      XCTAssertEqual(
+        error.errorDescription, error.localizedMessage(.ja), "errorDescription と単一 SSOT 一致")
       XCTAssertFalse(jaMsg.isEmpty, "ja 非空: \(error)")
       XCTAssertFalse(enMsg.isEmpty, "en 非空: \(error)")
+      jaMessages.insert(jaMsg)
+      enMessages.insert(enMsg)
 
-      if case .ioFailure = error {
-        XCTAssertTrue(jaMsg.contains("ファイル操作に失敗しました"))
-        XCTAssertTrue(enMsg.contains("File operation failed"))
-      } else {
-        XCTAssertFalse(jaMsg.contains("ファイル操作に失敗しました"), "default 落ち禁止(ja): \(error)")
-        XCTAssertFalse(enMsg.contains("File operation failed"), "default 落ち禁止(en): \(error)")
-      }
-
+      let expectRecoverable = expectsRecoveryHint(for: error)
       let jaHint = HarnessAdapterPresentation.recoveryHint(error, l10n: ja)
       let enHint = HarnessAdapterPresentation.recoveryHint(error, l10n: en)
       let formatted = HarnessAdapterPresentation.formattedError(error, l10n: ja)
-      if let jaHint {
-        XCTAssertFalse(jaHint.isEmpty)
-        XCTAssertFalse((enHint ?? "").isEmpty)
-        XCTAssertEqual(formatted, "\(jaMsg)\n\(jaHint)")
+      if expectRecoverable {
+        recoverableCount += 1
+        XCTAssertFalse((jaHint ?? "").isEmpty, "回復案内あり(ja): \(error)")
+        XCTAssertFalse((enHint ?? "").isEmpty, "回復案内あり(en): \(error)")
+        XCTAssertEqual(formatted, "\(jaMsg)\n\(jaHint ?? "")")
       } else {
-        XCTAssertNil(enHint)
+        XCTAssertNil(jaHint, "回復案内なし(ja): \(error)")
+        XCTAssertNil(enHint, "回復案内なし(en): \(error)")
         XCTAssertEqual(formatted, jaMsg)
       }
     }
 
-    XCTAssertNotNil(
-      HarnessAdapterPresentation.recoveryHint(.unsupportedDistributionSwitch(.codex), l10n: ja))
-    XCTAssertNotNil(HarnessAdapterPresentation.recoveryHint(.unsafeManagedPath("x"), l10n: ja))
-    XCTAssertNil(HarnessAdapterPresentation.recoveryHint(.cancelled, l10n: ja))
-    XCTAssertNil(HarnessAdapterPresentation.recoveryHint(.adapterNotInstalled(.claude), l10n: ja))
+    XCTAssertEqual(jaMessages.count, 33, "全 33 ケースの日本語文言が一意（ioFailure 落下なし）")
+    XCTAssertEqual(enMessages.count, 33, "全 33 ケースの英語文言が一意（ioFailure 落下なし）")
+    XCTAssertEqual(recoverableCount, 17, "回復案内対象 17 種・非対象 16 種で全 33 ケース整合")
+
+    // .responseTooLarge は UpdateByteText と統一表記し、.unsupportedPlatform 回復案内は配布欠落とも矛盾しない。
+    let byteText = UpdateByteText.string(1_048_576)
+    XCTAssertTrue(
+      HarnessAdapterPresentation.errorMessage(.responseTooLarge(limitBytes: 1_048_576), l10n: ja)
+        .contains(byteText))
+    XCTAssertTrue(
+      HarnessAdapterPresentation.errorMessage(.responseTooLarge(limitBytes: 1_048_576), l10n: en)
+        .contains(byteText))
+    XCTAssertEqual(
+      HarnessAdapterPresentation.recoveryHint(.unsupportedPlatform("x86_64"), l10n: ja),
+      ja.string(.harnessAdapterRecPlatform))
+    XCTAssertTrue(
+      HarnessAdapterPresentation.recoveryHint(.unsupportedPlatform("x86_64"), l10n: ja)?
+        .contains("darwin-aarch64") == true)
+    XCTAssertTrue(
+      HarnessAdapterPresentation.recoveryHint(.unsupportedPlatform("x86_64"), l10n: en)?
+        .contains("matching distribution") == true)
+  }
+
+  private func expectsRecoveryHint(for error: HarnessAdapterError) -> Bool {
+    switch error {
+    case .unsupportedDistributionSwitch, .downgradeNotAllowed, .missingNodeRuntime,
+      .missingNodeToolchain, .corruptManagedAdapter, .unsafeManagedPath, .invalidCustomCommand,
+      .unsupportedPlatform, .networkError, .httpError, .tooManyRedirects, .responseTooLarge,
+      .checksumMismatch, .packageInstallFailed, .invalidInstalledPackage, .ioFailure,
+      .stateDirectoryUnavailable:
+      true
+    case .networkBlockedInTest, .cancelled, .operationInProgress, .noAdapterInstalled,
+      .adapterNotInstalled, .alreadyUpToDate, .unsupportedDistribution, .duplicateRegistryEntry,
+      .missingRegistryEntry, .invalidRegistryFormat, .insecureURL, .invalidChecksum,
+      .invalidArchive, .invalidRelativePath, .invalidEnvironmentVariable, .invalidPackageSpec:
+      false
+    }
   }
 
   /// 生 URL クエリ・資格情報・フラグメント伏字、制御文字/ANSI/Bidi 無害化、
@@ -135,12 +173,15 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
   func testManualGuideUsesRegistryFactsOnly() {
     let ja = LocalizationStore(language: .ja)
 
-    // 1. Registry 未取得: 全 3 CLI で copyGuide == nil、CLI 固有の一次仕様注記のみ。
+    // 1. Registry 未取得: 全 3 CLI で copyGuide == nil、未確認注記を含む CLI 固有の一次仕様注記のみ。
     for kind in HarnessAgentKind.allCases {
       let guide = HarnessAdapterPresentation.manualGuide(
         kind: kind, registrySnapshot: nil, l10n: ja)
       XCTAssertNil(guide.copyGuide, "Registry 未取得時にコピーコマンドを捏造しない: \(kind)")
       XCTAssertFalse(guide.notes.joined().contains("npm install"))
+      XCTAssertTrue(
+        guide.notes.contains(ja.string(.harnessAdapterManualUncheckedNote)),
+        "Registry 未取得時は未確認注記を含む: \(kind)")
     }
     let agyNotes = HarnessAdapterPresentation.manualGuide(
       kind: .agy, registrySnapshot: nil, l10n: ja
@@ -171,11 +212,19 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
 
     let failedSnap = HarnessRegistrySnapshot(
       schemaVersion: "1", fetchedAt: Date(),
-      entries: [.claude: .failure(.missingRegistryEntry("claude-acp"))])
-    XCTAssertNil(
-      HarnessAdapterPresentation.manualGuide(
-        kind: .claude, registrySnapshot: failedSnap, l10n: ja
-      ).copyGuide)
+      entries: [
+        .claude: .failure(.missingRegistryEntry("claude-acp")),
+        .codex: .failure(.unsupportedPlatform("x86_64")),
+      ])
+    let en = LocalizationStore(language: .en)
+    for (kind, l10n) in [(HarnessAgentKind.claude, ja), (.codex, ja), (.claude, en), (.codex, en)] {
+      let failedGuide = HarnessAdapterPresentation.manualGuide(
+        kind: kind, registrySnapshot: failedSnap, l10n: l10n)
+      XCTAssertNil(failedGuide.copyGuide)
+      XCTAssertFalse(
+        failedGuide.notes.contains(l10n.string(.harnessAdapterManualUncheckedNote)),
+        "Registry 取得済み個別失敗では未確認注記を混入させない: \(kind)/\(l10n.language)")
+    }
   }
 
   private func makeManualGuideSnapshot() -> HarnessRegistrySnapshot {
@@ -259,5 +308,46 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
       XCTAssertFalse(HarnessAdapterPresentation.progressText(for: phase, l10n: ja).isEmpty)
       XCTAssertFalse(HarnessAdapterPresentation.progressText(for: phase, l10n: en).isEmpty)
     }
+  }
+
+  /// `shortCommand` の 64 スカラー省略記号付与と、`formatCommandForPreview` の 64 文字超全文保持・
+  /// 4,096 スカラー上限 `…`・Bidi/Tag/制御文字の `\u{XXXX}` 可視化＋検出フラグを守る。
+  func testShortCommandAndPreviewCommandFormattingBoundaries() {
+    let exact64 = String(repeating: "a", count: 64)
+    XCTAssertEqual(HarnessAdapterPresentation.shortCommand(exact64), exact64)
+    let over64 = exact64 + "Z"
+    XCTAssertEqual(HarnessAdapterPresentation.shortCommand(over64), exact64 + "…")
+    let hiddenOnly = String(repeating: "\u{202E}", count: 80)
+    XCTAssertEqual(HarnessAdapterPresentation.shortCommand(hiddenOnly), "", "空落ち時は単独 … を付けない")
+
+    let longClean = String(repeating: "x", count: 120)
+    let cleanPreview = HarnessAdapterPresentation.formatCommandForPreview(longClean)
+    XCTAssertEqual(cleanPreview.text, longClean, "64 文字超でも解決プレビューは全文を保持する")
+    XCTAssertFalse(cleanPreview.truncated)
+    XCTAssertFalse(cleanPreview.containsHiddenCharacters)
+
+    let exactMax = String(
+      repeating: "m", count: HarnessAdapterPresentation.maxCommandPreviewScalars)
+    let exactPreview = HarnessAdapterPresentation.formatCommandForPreview(exactMax)
+    XCTAssertEqual(exactPreview.text, exactMax)
+    XCTAssertFalse(exactPreview.truncated)
+
+    let overMax = exactMax + "Z"
+    let overPreview = HarnessAdapterPresentation.formatCommandForPreview(overMax)
+    XCTAssertTrue(overPreview.truncated)
+    XCTAssertEqual(overPreview.text, exactMax + "…", "4,096 スカラー超過時は省略記号を付す")
+
+    let spoofed = "claude-acp \u{202E}bidi\u{E0041}tag\u{0007}bell"
+    let hiddenPreview = HarnessAdapterPresentation.formatCommandForPreview(spoofed)
+    XCTAssertTrue(hiddenPreview.containsHiddenCharacters)
+    XCTAssertFalse(hiddenPreview.truncated)
+    XCTAssertTrue(hiddenPreview.text.contains("\\u{202E}"))
+    XCTAssertTrue(hiddenPreview.text.contains("\\u{E0041}"))
+    XCTAssertTrue(hiddenPreview.text.contains("\\u{0007}"))
+
+    let hiddenAfterLimit = exactMax + "tail\u{202E}"
+    let tailPreview = HarnessAdapterPresentation.formatCommandForPreview(hiddenAfterLimit)
+    XCTAssertTrue(tailPreview.truncated)
+    XCTAssertTrue(tailPreview.containsHiddenCharacters, "上限超過後の不可視文字も検出する")
   }
 }

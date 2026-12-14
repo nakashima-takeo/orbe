@@ -113,9 +113,11 @@ extension DesignFlowSnapshotTests {
         "registry_checked",
         {
           env.palette.render.onActivate()
-          self.pumpUntil {
-            !env.coordinator.isFetchingRegistry && env.coordinator.registrySnapshot != nil
-          }
+          pumpMain(
+            until: {
+              !env.coordinator.isFetchingRegistry && env.coordinator.registrySnapshot != nil
+            },
+            timeout: 5, "公式 Registry 取得完了")
         }
       ),
       (
@@ -135,7 +137,9 @@ extension DesignFlowSnapshotTests {
         {
           env.coordinator.applyPreviewState(registrySnapshot: env.coordinator.registrySnapshot)
           env.coordinator.install(kind: .claude)
-          self.pumpUntil { !env.coordinator.isOperationActive(for: .claude) }
+          pumpMain(
+            until: { !env.coordinator.isOperationActive(for: .claude) },
+            timeout: 5, "claude アダプタ導入完了")
         }
       ),
       ("custom_cmd_error", { self.enterCustomCommandWithError(env.palette) }),
@@ -239,12 +243,5 @@ extension DesignFlowSnapshotTests {
         onProgress(.init(bytesReceived: Int64(archive.count), totalBytes: Int64(archive.count)))
         return Int64(archive.count)
       })
-  }
-
-  private func pumpUntil(_ condition: () -> Bool, timeout: TimeInterval = 5.0) {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !condition(), Date() < deadline {
-      RunLoop.current.run(until: Date().addingTimeInterval(0.02))
-    }
   }
 }

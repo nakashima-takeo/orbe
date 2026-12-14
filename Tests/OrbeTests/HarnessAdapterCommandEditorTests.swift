@@ -74,6 +74,21 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
     XCTAssertEqual(editor.feedback, .saved)
     XCTAssertEqual(editor.indicator(for: .global), .saved)
 
+    // 非空保存済み値への前後 ASCII スペース付与は非 dirty 維持・onApply 非呼出・入力欄正規化＋syncRevision 更新。
+    applied.removeAll()
+    editor.currentDraft = "  direnv allow && codex-acp  "
+    XCTAssertFalse(editor.isDirty(for: .global))
+    XCTAssertEqual(editor.indicator(for: .global), .saved)
+    let revBeforeNormalize = editor.syncRevision
+    editor.confirm()
+    XCTAssertTrue(applied.isEmpty, "前後 ASCII スペースのみの無変更確定は onApply を呼ばない")
+    XCTAssertEqual(editor.currentDraft, "direnv allow && codex-acp", "確定で入力欄を基準値へ正規化する")
+    XCTAssertNotEqual(editor.syncRevision, revBeforeNormalize, "正規化で syncRevision を進める")
+
+    // 保存済み値の編集では .saved より .dirty が優先される。
+    editor.currentDraft = "codex-acp --edited"
+    XCTAssertEqual(editor.indicator(for: .global), .dirty, "保存済み編集時は dirty > saved")
+
     // Tab 切替で両スコープを往復でき、編集中の下書きが独立保持される。
     editor.cycleScope(forward: true)
     XCTAssertEqual(editor.activeScope, .workspace)
@@ -171,7 +186,10 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
     XCTAssertTrue(applied.isEmpty, "保存値なしでの空確定は onApply を呼ばない")
     XCTAssertEqual(editor.currentDraft, "g-agy")
 
-    // 2. 下位解決プレビュー: 未導入 → PATH (agy acp) → 管理導入済み へ refreshFallbackStatus で追従。
+    // 2. canReset（保存済み / dirty / 未保存 clean）と reset()（nil 適用・基準値復帰・focus 要求・clean 時 no-op）。
+    try verifyCanResetAndResetBehavior(resolver: resolver)
+
+    // 3. 下位解決プレビュー: 未導入 → PATH (agy acp) → 管理導入済み へ refreshFallbackStatus で追従。
     let plainEditor = HarnessAdapterCommandEditorModel(
       kind: .agy, globalSaved: nil, workspaceSaved: nil, adapterResolver: resolver)
     XCTAssertNil(plainEditor.previewCustomCommand)
@@ -186,16 +204,120 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
     XCTAssertTrue(plainEditor.fallbackSummary(ja).contains("1.2.3"))
   }
 
-  /// パレット 3 段目統合で root スコープと混線せず明示スコープへ書き込み、`Esc` で下書き破棄して詳細へ戻る。
+  private func verifyCanResetAndResetBehavior(resolver: HarnessAdapterResolver) throws {
+    let editor = HarnessAdapterCommandEditorModel(
+      kind: .agy, globalSaved: "g-agy", workspaceSaved: "ws-agy", adapterResolver: resolver)
+    var applied: [(SettingChange, SettingsScope)] = []
+    var focusCount = 0
+    editor.onApply = { applied.append(($0, $1)) }
+    editor.onRequestFocus = { focusCount += 1 }
+
+    // 保存済み workspace で canReset == true → reset() で nil 適用・global 継承復帰・focus 発火。
+    XCTAssertTrue(editor.canReset)
+    editor.reset()
+    XCTAssertEqual(applied.last?.0, SettingChange(SettingKeys.harnessAdapterCommandAgy, nil))
+    XCTAssertEqual(applied.last?.1, .workspace)
+    XCTAssertEqual(editor.feedback, .resetToInherited)
+    XCTAssertEqual(editor.currentDraft, "g-agy")
+    XCTAssertEqual(focusCount, 1)
+    XCTAssertFalse(editor.canReset, "未保存かつ clean なら canReset == false")
+
+    // clean 時の reset() は完全 no-op（onApply / onRequestFocus / syncRevision いずれも不変）。
+    applied.removeAll()
+    let cleanRev = editor.syncRevision
+    editor.reset()
+    XCTAssertTrue(applied.isEmpty)
+    XCTAssertEqual(focusCount, 1, "clean 時の reset() は onRequestFocus を発火しない")
+    XCTAssertEqual(editor.syncRevision, cleanRev)
+
+    // 未保存 dirty 時は canReset == true → reset() は onApply せず基準値へ復帰し focus 発火。
+    editor.currentDraft = "dirty-ws-agy"
+    XCTAssertTrue(editor.canReset)
+    editor.reset()
+    XCTAssertTrue(applied.isEmpty, "未保存 dirty の reset() は onApply を呼ばない")
+    XCTAssertEqual(editor.currentDraft, "g-agy")
+    XCTAssertNil(editor.feedback)
+    XCTAssertEqual(focusCount, 2)
+    XCTAssertFalse(editor.canReset)
+
+    // global 保存済みでの reset() は nil 適用・空復帰・focus 発火・未上書き workspace 基準値追従。
+    editor.selectScope(.global)
+    XCTAssertTrue(editor.canReset)
+    editor.reset()
+    XCTAssertEqual(applied.last?.0, SettingChange(SettingKeys.harnessAdapterCommandAgy, nil))
+    XCTAssertEqual(applied.last?.1, .global)
+    XCTAssertEqual(editor.feedback, .clearedGlobal)
+    XCTAssertEqual(editor.currentDraft, "")
+    XCTAssertEqual(editor.baselines[.workspace], "")
+    XCTAssertEqual(focusCount, 4, "selectScope(+1) と reset(+1) で focus 要求")
+    XCTAssertFalse(editor.canReset)
+  }
+
+  /// パレット 3 段目統合で root スコープと混線せず明示スコープへ書き込み、
+  /// `segments` / `headerPills` 同期・`onBacktab()`・`onTapSegment`・`Esc` 破棄を守る。
   func testExplicitScopeApplyAndEscapeDiscard() throws {
-    let store = HarnessConfigStore.open()
+    let (palette, store) = try makeCommandEditorPalette()
     defer { store.close() }
+    var applied: [(SettingChange, SettingsScope)] = []
+    palette.onApply = { applied.append(($0, $1)) }
+
+    // root スコープは .global のまま、3 段目で .workspace へ明示保存し chrome（segments / headerPills）を追従させる。
+    palette.openHarnessAdapters(focusing: .codex)
+    let ctrl = try XCTUnwrap(palette.activeSubpalette as? HarnessAdaptersSubpaletteController)
+    palette.render.selected = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .editCustomCommand))
+    XCTAssertTrue(palette.render.onRight())
+    XCTAssertEqual(ctrl.page, .customCommand(.codex))
+    XCTAssertEqual(palette.render.segments.map(\.active), [true, false])
+    XCTAssertEqual(palette.render.segments.map(\.indicator), [.none, .none])
+    XCTAssertEqual(palette.render.headerPills.map(\.accent), [false])
+
+    XCTAssertTrue(palette.render.onTab(), "Tab で .workspace へ切替")
+    XCTAssertEqual(palette.render.segments.map(\.active), [false, true])
+    XCTAssertEqual(palette.render.headerPills.map(\.accent), [false], "未上書き WS は強調なし")
+    ctrl.commandEditor?.currentDraft = "ws-codex-acp --stdio"
+    XCTAssertEqual(palette.render.segments.map(\.indicator), [.none, .dirty])
+    palette.render.onActivate()
+    XCTAssertEqual(applied.last?.1, .workspace, "root スコープ .global に引きずられず .workspace へ保存")
+    XCTAssertEqual(
+      palette.values.override[SettingKeys.harnessAdapterCommand(for: .codex)],
+      "ws-codex-acp --stdio")
+    XCTAssertNil(palette.values.global[SettingKeys.harnessAdapterCommand(for: .codex)])
+    XCTAssertEqual(palette.render.segments.map(\.indicator), [.none, .saved])
+    XCTAssertEqual(palette.render.headerPills.map(\.accent), [true], "WS 上書き保存後はヘッダピル強調")
+
+    // Shift+Tab・onTapSegment（範囲外含む）でスコープ切替と chrome 同期が守られる。
+    XCTAssertTrue(palette.render.onBacktab(), "Shift+Tab で .global へ戻る")
+    XCTAssertEqual(ctrl.commandEditor?.activeScope, .global)
+    XCTAssertEqual(palette.render.segments.map(\.active), [true, false])
+    XCTAssertEqual(palette.render.headerPills.map(\.accent), [false])
+    palette.render.onTapSegment(-1)
+    palette.render.onTapSegment(99)
+    XCTAssertEqual(ctrl.commandEditor?.activeScope, .global, "範囲外セグメントタップは無視")
+    palette.render.onTapSegment(1)
+    XCTAssertEqual(ctrl.commandEditor?.activeScope, .workspace)
+    XCTAssertEqual(palette.render.headerPills.map(\.accent), [true])
+
+    // 未保存の下書きを編集して Esc → 破棄して詳細のカスタム編集行へ復帰。
+    ctrl.commandEditor?.currentDraft = "unsaved-trash"
+    XCTAssertEqual(palette.render.segments.map(\.indicator), [.none, .dirty])
+    palette.render.onEscape()
+    XCTAssertEqual(ctrl.page, .detail(.codex))
+    XCTAssertNil(ctrl.commandEditor)
+    XCTAssertEqual(
+      palette.values.override[SettingKeys.harnessAdapterCommand(for: .codex)],
+      "ws-codex-acp --stdio")
+    XCTAssertEqual(
+      palette.render.selected, ctrl.detailRows.firstIndex(of: .editCustomCommand),
+      "Esc 復帰時は詳細のカスタムコマンド編集行へ選択復元")
+  }
+
+  private func makeCommandEditorPalette() throws -> (SettingsPaletteModel, HarnessConfigStore) {
+    let store = HarnessConfigStore.open()
     let rootDir = TestScratch.caseDir.appendingPathComponent("cmd-int", isDirectory: true)
     let adaptersDir = rootDir.appendingPathComponent("adapters", isDirectory: true)
     let pathDir = rootDir.appendingPathComponent("bin", isDirectory: true)
     try FileManager.default.createDirectory(at: adaptersDir, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: pathDir, withIntermediateDirectories: true)
-
     let resolver = makeResolver(adaptersDir: adaptersDir, pathDir: pathDir)
     let manager = Support.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, pathProvider: { pathDir.path })
@@ -208,36 +330,6 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
       localization: LocalizationStore(language: .ja), harnessContext: ctx)
-
-    var applied: [(SettingChange, SettingsScope)] = []
-    palette.onApply = { applied.append(($0, $1)) }
-
-    // root スコープは .global のまま、3 段目で .workspace へ明示保存する。
-    palette.openHarnessAdapters(focusing: .codex)
-    let ctrl = try XCTUnwrap(palette.activeSubpalette as? HarnessAdaptersSubpaletteController)
-    palette.render.selected = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .editCustomCommand))
-    XCTAssertTrue(palette.render.onRight())
-    XCTAssertEqual(ctrl.page, .customCommand(.codex))
-
-    XCTAssertTrue(palette.render.onTab(), "Tab で .workspace へ切替")
-    ctrl.commandEditor?.currentDraft = "ws-codex-acp --stdio"
-    palette.render.onActivate()
-    XCTAssertEqual(applied.last?.1, .workspace, "root スコープ .global に引きずられず .workspace へ保存")
-    XCTAssertEqual(
-      palette.values.override[SettingKeys.harnessAdapterCommand(for: .codex)],
-      "ws-codex-acp --stdio")
-    XCTAssertNil(palette.values.global[SettingKeys.harnessAdapterCommand(for: .codex)])
-
-    // 未保存の下書きを編集して Esc → 破棄して詳細のカスタム編集行へ復帰。
-    ctrl.commandEditor?.currentDraft = "unsaved-trash"
-    palette.render.onEscape()
-    XCTAssertEqual(ctrl.page, .detail(.codex))
-    XCTAssertNil(ctrl.commandEditor)
-    XCTAssertEqual(
-      palette.values.override[SettingKeys.harnessAdapterCommand(for: .codex)],
-      "ws-codex-acp --stdio")
-    XCTAssertEqual(
-      palette.render.selected, ctrl.detailRows.firstIndex(of: .editCustomCommand),
-      "Esc 復帰時は詳細のカスタムコマンド編集行へ選択復元")
+    return (palette, store)
   }
 }

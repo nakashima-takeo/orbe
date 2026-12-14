@@ -306,8 +306,9 @@ extension HarnessLaunchAndFirstInputTests {
       until: { body.connectFailure == .adapterNotInstalled(.claude) && !body.isConnecting },
       "明示 claude 未導入で .saved(failure: .adapterNotInstalled(.claude)) に着地")
 
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
+    wc.settingsStore.applyGlobal(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
+    XCTAssertFalse(body.isConnecting, "前提: 手動 retryHarnessConnect 前に自動再接続が走っていない")
     wc.retryHarnessConnect(for: tab)
     pumpMain(
       until: {

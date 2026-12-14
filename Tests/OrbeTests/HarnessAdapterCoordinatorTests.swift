@@ -13,10 +13,10 @@ import XCTest
 /// 削除対象なしの `uninstall` で嘘の完了通知が出る、または進行中操作が終了待機から漏れて破損する。
 @MainActor
 final class HarnessAdapterCoordinatorTests: OrbeTestCase {
-  private typealias Support = HarnessAdapterTestSupport
-  private typealias TarGz = HarnessAdapterTarGzBuilder
+  typealias Support = HarnessAdapterTestSupport
+  typealias TarGz = HarnessAdapterTarGzBuilder
 
-  private func makeRegistryJSON(
+  func makeRegistryJSON(
     claudeVer: String,
     claudeSHA: String,
     claudeAsNPX: Bool = false
@@ -49,7 +49,7 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
     return Data(json.utf8)
   }
 
-  private func makeBinaryTarGz(_ body: String = "#!/bin/sh\nexit 0\n") -> (Data, String) {
+  func makeBinaryTarGz(_ body: String = "#!/bin/sh\nexit 0\n") -> (Data, String) {
     let entries = [
       TarGz.file("bin/claude-acp", content: Data(body.utf8), mode: 0o755),
       TarGz.file("share/readme.txt", content: Data("ok".utf8), mode: 0o644),
@@ -286,62 +286,5 @@ final class HarnessAdapterCoordinatorTests: OrbeTestCase {
     coord.uninstall(kind: .claude)
     XCTAssertFalse(coord.hasPendingWork)
     XCTAssertEqual(fetchCount.get(), callsBefore)
-  }
-
-  /// `HarnessRuntime` の `needsDeferredShutdown` / `beginShutdownAll()` / `finalizeForTermination()`
-  /// が `adapterCoordinator` の進行中タスクを正しく検知し並列・同期キャンセル回収する。
-  func testRuntimeShutdownMergesCoordinatorWork() throws {
-    let adaptersDir = try harnessAdaptersFolder()
-    let (_, sha) = makeBinaryTarGz()
-    let regData = makeRegistryJSON(claudeVer: "1.0.0", claudeSHA: sha)
-    let gate1 = AsyncGate()
-    let gate2 = AsyncGate()
-
-    let rt1 = makeRuntime(adaptersDir: adaptersDir, gate: gate1, regData: regData)
-    defer { gate1.release() }
-    rt1.adapterCoordinator.fetchRegistry()
-    pumpMain(until: { gate1.hasEntered }, "rt1 fetch 開始")
-    XCTAssertTrue(rt1.needsDeferredShutdown, "coordinator 作業中は遅延終了対象")
-
-    let shutdownTask = rt1.beginShutdownAll()
-    XCTAssertTrue(gate1.wasCancelled, "beginShutdownAll が同期でキャンセルを伝播")
-    XCTAssertTrue(rt1.adapterCoordinator.isTerminating)
-    gate1.release()
-    HarnessEngineTestSupport.awaitMainVoid { await shutdownTask.value }
-    XCTAssertFalse(rt1.needsDeferredShutdown)
-    XCTAssertFalse(rt1.adapterCoordinator.hasPendingWork)
-    rt1.finalizeForTermination()
-
-    // finalizeForTermination でも同期キャンセルが伝播する。
-    let rt2 = makeRuntime(adaptersDir: adaptersDir, gate: gate2, regData: regData)
-    defer {
-      gate2.release()
-      rt2.finalizeForTermination()
-    }
-    rt2.adapterCoordinator.fetchRegistry()
-    pumpMain(until: { gate2.hasEntered }, "rt2 fetch 開始")
-    rt2.finalizeForTermination()
-    XCTAssertTrue(gate2.wasCancelled, "finalizeForTermination が同期でキャンセルを伝播")
-    gate2.release()
-    pumpMain(until: { !rt2.adapterCoordinator.hasPendingWork }, "rt2 回収完了")
-  }
-
-  private func makeRuntime(
-    adaptersDir: URL, gate: AsyncGate, regData: Data
-  ) -> HarnessRuntime {
-    let transport = StubHarnessAdapterHTTPTransport(fetch: { _, _ in
-      _ = await gate.wait(resumeOnCancel: false)
-      try Task.checkCancellation()
-      return regData
-    })
-    let convStore = HarnessConversationStore.open(pruneOnOpen: false)
-    let cfgStore = HarnessConfigStore.open()
-    let hubRegistry = HarnessHubRegistry(store: convStore, configStore: cfgStore)
-    let manager = Support.makeTestAdapterManager(
-      adaptersFolder: { adaptersDir }, transport: transport, pathProvider: { "/usr/bin:/bin" })
-    return HarnessRuntime(
-      conversationStore: convStore, configStore: cfgStore, hubRegistry: hubRegistry,
-      adapterResolver: HarnessAdapterResolver(adaptersFolder: { adaptersDir }),
-      adapterManager: manager)
   }
 }

@@ -14,10 +14,10 @@ import XCTest
 /// 外部原本を誤削除する、またはパレットを閉じた瞬間にダウンロードが破棄される。
 @MainActor
 final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
-  private typealias Support = HarnessAdapterTestSupport
-  private typealias TarGz = HarnessAdapterTarGzBuilder
+  typealias Support = HarnessAdapterTestSupport
+  typealias TarGz = HarnessAdapterTarGzBuilder
 
-  private struct Env {
+  struct Env {
     let rootDir: URL
     let adaptersDir: URL
     let pathDir: URL
@@ -27,7 +27,7 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     let palette: SettingsPaletteModel
   }
 
-  private func makeEnv(
+  func makeEnv(
     transport: (any HarnessAdapterHTTPTransport)? = nil,
     isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool = { _ in false },
     copyToClipboard: @escaping (String) -> Void = { _ in }
@@ -59,9 +59,8 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
       resolver: resolver, coordinator: coord, palette: palette)
   }
 
-  private func makeSnapshot(
+  func makeSnapshot(
     claudeVer: String = "1.0.0",
-    codexVer: String = "1.0.0",
     claudeNPX: Bool = false
   ) -> HarnessRegistrySnapshot {
     let sha = String(repeating: "a", count: 64)
@@ -70,7 +69,7 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
       ? Support.makeNPXEntry(kind: .claude, version: claudeVer, packageName: "@anthropic/claude")
       : Support.makeBinaryEntry(kind: .claude, version: claudeVer, sha256: sha)
     let codex = Support.makeNPXEntry(
-      kind: .codex, version: codexVer, packageName: "@openai/codex-acp")
+      kind: .codex, version: "1.0.0", packageName: "@openai/codex-acp")
     let agy = Support.makeBinaryEntry(kind: .agy, version: "1.0.0", sha256: sha)
     return HarnessRegistrySnapshot(
       schemaVersion: "1", fetchedAt: Date(),
@@ -79,6 +78,8 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
 
   /// 3 階層ドリル・`Tab`/`⇧Tab`・`←`/`Esc` 階層復帰・`openHarnessAdapters(focusing:)` 直接遷移と、
   /// 開封・入場・遷移で外部通信が一切発生しないことを守る。
+  /// 前提: `fetchRegistry()` は呼出直後に同期で `isFetchingRegistry` / `hasPendingWork` を立てる。
+  /// 経路を非同期遅延起動へ変えた場合は本テストの無通信検証を確かめ直すこと。
   func testThreeLevelNavigationAndZeroNetwork() throws {
     let fetchCalls = LockedBox(0)
     let transport = StubHarnessAdapterHTTPTransport(fetch: { _, _ in
@@ -89,12 +90,12 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     defer { env.configStore.close() }
     let palette = env.palette
 
-    // 1. focusing: nil は一覧先頭（.claude）へ開き通信ゼロ。
+    // 1. focusing: nil は一覧先頭（.claude）へ開き、同期確定状態でも通信・待機タスクゼロ。
     palette.openHarnessAdapters(focusing: nil)
     let ctrl = try XCTUnwrap(palette.activeSubpalette as? HarnessAdaptersSubpaletteController)
     XCTAssertEqual(ctrl.page, .list)
     XCTAssertEqual(palette.render.selected, ctrl.listRows.firstIndex(of: .adapter(.claude)))
-    XCTAssertEqual(fetchCalls.get(), 0)
+    assertCoordinatorIdleWithoutNetwork(env.coordinator, fetchCalls: fetchCalls)
 
     // 2. 既開のまま focusing: .agy で同一コントローラが詳細へ直接遷移。
     palette.openHarnessAdapters(focusing: .agy)
@@ -125,7 +126,24 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     XCTAssertNil(palette.activeSubpalette)
     XCTAssertEqual(
       palette.render.selected, palette.rootRowIndex(for: .subpalette(.harnessAdapters)))
-    XCTAssertEqual(fetchCalls.get(), 0, "明示操作なしで外部通信しない")
+    assertCoordinatorIdleWithoutNetwork(env.coordinator, fetchCalls: fetchCalls)
+    nextTurn()
+    XCTAssertEqual(fetchCalls.get(), 0, "次ターン経過後も明示操作なしで外部通信しない")
+    XCTAssertFalse(env.coordinator.hasPendingWork)
+  }
+
+  private func assertCoordinatorIdleWithoutNetwork(
+    _ coordinator: HarnessAdapterCoordinator,
+    fetchCalls: LockedBox<Int>,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    XCTAssertFalse(coordinator.isFetchingRegistry, file: file, line: line)
+    XCTAssertFalse(coordinator.hasPendingWork, file: file, line: line)
+    XCTAssertFalse(coordinator.manager.hasActiveTasks, file: file, line: line)
+    XCTAssertNil(coordinator.registrySnapshot, file: file, line: line)
+    XCTAssertNil(coordinator.registryError, file: file, line: line)
+    XCTAssertEqual(fetchCalls.get(), 0, file: file, line: line)
   }
 
   /// 全状態（`.aheadOfRegistry` / `.unsafeManagedPath` / `.ioFailure` / 進行中 / 破損 / 更新）で
@@ -151,38 +169,61 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(
       ctrl.detailInfo?.breakdownNotes.contains { $0.contains("更新・ダウングレード対象外") } == true)
 
-    // 2. .corrupt(.unsafeManagedPath) / .corrupt(.ioFailure): 主操作なし・削除行あり・エラーバナーあり。
-    let unsafeStatus = HarnessAdapterStatus(
-      kind: .codex, customCommand: nil,
-      managedState: .corrupt(.unsafeManagedPath("symlink")),
-      detectedPath: nil, nodeToolchain: .init(node: nil, npm: nil),
-      activeSource: nil, updateState: nil, resolutionError: .unsafeManagedPath("symlink"))
-    let unsafeBuilt = HarnessAdapterRows.buildDetail(
-      .init(
-        kind: .codex, status: unsafeStatus, globalSettings: SettingsLayer(),
-        workspaceOverrides: SettingsLayer(), coordinator: env.coordinator,
-        copiedGuideText: nil, l10n: l10n))
-    assertNoDisabledCustomContent(in: unsafeBuilt.items)
-    XCTAssertFalse(unsafeBuilt.kinds.contains(.install))
-    XCTAssertFalse(unsafeBuilt.kinds.contains(.update))
-    XCTAssertTrue(unsafeBuilt.kinds.contains(.uninstall))
-    XCTAssertTrue(unsafeBuilt.kinds.contains(.errorBanner))
+    // 2. .corrupt 3 種（.unsafeManagedPath / .ioFailure / .corruptManagedAdapter）と .updateAvailable。
+    verifyCorruptDetailRows(coordinator: env.coordinator, l10n: l10n)
+    verifyUpdateAndInProgressDetailRows(env: env, ctrl: ctrl)
+  }
 
-    let ioStatus = HarnessAdapterStatus(
-      kind: .codex, customCommand: nil,
-      managedState: .corrupt(.ioFailure("EACCES")),
-      detectedPath: nil, nodeToolchain: .init(node: nil, npm: nil),
-      activeSource: nil, updateState: nil, resolutionError: .ioFailure("EACCES"))
-    let ioBuilt = HarnessAdapterRows.buildDetail(
-      .init(
-        kind: .codex, status: ioStatus, globalSettings: SettingsLayer(),
-        workspaceOverrides: SettingsLayer(), coordinator: env.coordinator,
-        copiedGuideText: nil, l10n: l10n))
-    assertNoDisabledCustomContent(in: ioBuilt.items)
-    XCTAssertFalse(ioBuilt.kinds.contains(.install))
-    XCTAssertTrue(ioBuilt.kinds.contains(.uninstall))
+  private func verifyCorruptDetailRows(
+    coordinator: HarnessAdapterCoordinator, l10n: LocalizationStore
+  ) {
+    let cases: [(HarnessAdapterError, Bool)] = [
+      (.unsafeManagedPath("symlink"), false),
+      (.ioFailure("EACCES"), false),
+      (.corruptManagedAdapter(.codex, "broken"), true),
+    ]
+    for (error, expectsInstall) in cases {
+      let status = HarnessAdapterStatus(
+        kind: .codex, customCommand: nil, managedState: .corrupt(error),
+        detectedPath: nil, nodeToolchain: .init(node: nil, npm: nil),
+        activeSource: nil, updateState: nil, resolutionError: error)
+      let built = HarnessAdapterRows.buildDetail(
+        .init(
+          kind: .codex, status: status, globalSettings: SettingsLayer(),
+          workspaceOverrides: SettingsLayer(), coordinator: coordinator,
+          copiedGuideText: nil, l10n: l10n))
+      assertNoDisabledCustomContent(in: built.items)
+      XCTAssertEqual(built.kinds.contains(.install), expectsInstall, "\(error)")
+      XCTAssertFalse(built.kinds.contains(.update))
+      XCTAssertTrue(built.kinds.contains(.uninstall))
+      XCTAssertTrue(built.kinds.contains(.errorBanner))
+    }
+  }
 
-    // 3. 操作進行中: 進捗キャンセル行（enabled:true）＋カスタム編集行のみ、削除・導入行なし。
+  private func verifyUpdateAndInProgressDetailRows(
+    env: Env, ctrl: HarnessAdaptersSubpaletteController
+  ) {
+    let palette = env.palette
+    // 通常更新: .update 行を生成し事前案内注記なし。
+    env.coordinator.applyPreviewState(
+      registrySnapshot: makeSnapshot(claudeVer: "3.0.0", claudeNPX: false))
+    assertNoDisabledCustomContent(in: palette.render.rows)
+    XCTAssertTrue(ctrl.detailRows.contains(.update), "通常更新では .update 行を生成する")
+    XCTAssertFalse(ctrl.detailRows.contains(.install))
+    XCTAssertTrue(ctrl.detailInfo?.breakdownNotes.isEmpty == true)
+
+    // binary → npx 更新: 失敗確定の .update 行を出さず内訳カードへ削除→再導入の事前案内を出す。
+    env.coordinator.applyPreviewState(
+      registrySnapshot: makeSnapshot(claudeVer: "3.0.0", claudeNPX: true))
+    assertNoDisabledCustomContent(in: palette.render.rows)
+    XCTAssertFalse(ctrl.detailRows.contains(.update), "binary → npx 更新では .update 行を出さない")
+    XCTAssertFalse(ctrl.detailRows.contains(.install))
+    XCTAssertTrue(ctrl.detailRows.contains(.uninstall))
+    XCTAssertTrue(
+      ctrl.detailInfo?.breakdownNotes.contains { $0.contains("binary") && $0.contains("npx") }
+        == true)
+
+    // 操作進行中: 進捗キャンセル行（enabled:true）＋カスタム編集行のみ、削除・導入行なし。
     env.coordinator.applyPreviewState(
       registrySnapshot: makeSnapshot(claudeVer: "1.0.0"),
       activeOperationKinds: [.claude],
@@ -196,7 +237,7 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     XCTAssertFalse(ctrl.detailRows.contains(.uninstall))
   }
 
-  private func assertNoDisabledCustomContent(
+  func assertNoDisabledCustomContent(
     in rows: [PaletteModel.RowItem],
     file: StaticString = #filePath,
     line: UInt = #line

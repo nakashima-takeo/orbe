@@ -14,11 +14,11 @@ import XCTest
 /// 関係ない背景タブや別 workspace タブで勝手に ACP が走り出す、または導入完了でパレットが勝手に閉じる。
 @MainActor
 final class WindowControllerHarnessAdapterTests: OrbeTestCase {
-  private typealias Support = HarnessEngineTestSupport
-  private typealias AdapterSupport = HarnessAdapterTestSupport
-  private typealias TarGz = HarnessAdapterTarGzBuilder
+  typealias Support = HarnessEngineTestSupport
+  typealias AdapterSupport = HarnessAdapterTestSupport
+  typealias TarGz = HarnessAdapterTarGzBuilder
 
-  private var repo: TempGitRepo!
+  var repo: TempGitRepo!
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -28,11 +28,11 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     try Support.stageBundledOrbeMcp()
   }
 
-  private func fakeACPCommand(cliStyle: String = "claude") -> String {
+  func fakeACPCommand(cliStyle: String = "claude") -> String {
     "'\(HarnessTestSupport.fakeACPPath)' --cli-style \(cliStyle)"
   }
 
-  private func restoreWorkspaces(
+  func restoreWorkspaces(
     _ workspaces: [WorkspaceState],
     active: Int = 0,
     global: SettingsLayer = SettingsLayer()
@@ -44,7 +44,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     return WindowController(window: OrbeWindowFake())
   }
 
-  private func seedSavedConversation(id: UUID, cwd: String, kind: HarnessAgentKind = .claude) {
+  func seedSavedConversation(id: UUID, cwd: String, kind: HarnessAgentKind = .claude) {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }
     let now = Date(timeIntervalSince1970: 1_760_000_000)
@@ -115,7 +115,10 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     wc.dismissPalette()
   }
 
-  private func makeCodexFakeACPTransport() -> StubHarnessAdapterHTTPTransport {
+  func makeCodexFakeACPTransport(
+    downloadGate: AsyncGate? = nil,
+    shouldFailDownload: LockedBox<Bool>? = nil
+  ) -> StubHarnessAdapterHTTPTransport {
     let script = "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style codex \"$@\"\n"
     let archive = TarGz.buildTarGz([
       TarGz.file("bin/codex-acp", content: Data(script.utf8), mode: 0o755)
@@ -145,6 +148,13 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     return StubHarnessAdapterHTTPTransport(
       fetch: { _, _ in Data(regJSON.utf8) },
       download: { _, dest, _, _ in
+        if let downloadGate {
+          _ = await downloadGate.wait(resumeOnCancel: false)
+          try Task.checkCancellation()
+        }
+        if shouldFailDownload?.get() == true {
+          throw HarnessAdapterError.httpError(statusCode: 500)
+        }
         try archive.write(to: dest)
         return Int64(archive.count)
       })
@@ -304,6 +314,9 @@ extension WindowControllerHarnessAdapterTests {
       "codex 未導入停止")
 
     wc.beginTerminationGuard()
+    XCTAssertTrue(
+      wc.harnessAdapterCoordinator.isTerminating,
+      "beginTerminationGuard が adapterCoordinator へ終了ガードを伝播する")
     wc.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
       scope: .global)

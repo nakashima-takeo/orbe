@@ -1,9 +1,11 @@
+import SwiftUI
 import XCTest
 
 @testable import Orbe
 
-/// ホバー選択追従と入力モダリティ・ガードの検証。ガードは「選択を置いた側が意図を持っている間は
-/// 実マウス移動があるまでホバーに奪わせない」で、`selected` への代入経路が増えても効き続ける必要がある。
+/// ホバー選択追従と入力モダリティ・ガード、および `rows`＋`customBody` 併存時の端到達スクロール要求を検証する。
+/// ガードは「選択を置いた側が意図を持っている間は実マウス移動があるまでホバーに奪わせない」で、`selected` への
+/// 代入経路が増えても効き続ける必要がある。併存面では先頭・末尾有効行からラップせず上端バナー・下端カードへ到達させる。
 @MainActor
 final class PaletteModelHoverTests: OrbeTestCase {
   private func model() -> PaletteModel {
@@ -46,5 +48,49 @@ final class PaletteModelHoverTests: OrbeTestCase {
     m.selected = 0  // 行集合の入れ替え時にパレットモデルが置く選択
     m.hoverSelect(4)
     XCTAssertEqual(m.selected, 0)
+  }
+
+  /// `rows`＋`customBody` 併存時は先頭／末尾有効行でラップせず端到達スクロール要求を出し、
+  /// `jump` も両端到達要求を発火する（対: `customBody == nil` では従来どおりラップし要求しない）。
+  func testCombinedCustomBodyMoveAndJumpRequestScrollEdgesWithoutWrapping() {
+    let m = PaletteModel()
+    m.rows = [
+      .init(label: "banner", enabled: false, failure: true),
+      .init(label: "action-1", enabled: true),
+      .init(label: "action-2", enabled: true),
+    ]
+    m.customBody = AnyView(EmptyView())
+    m.place(1)
+
+    m.move(-1)
+    XCTAssertEqual(m.selected, 1, "先頭有効行からの ↑ はラップしない")
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .top)
+    let firstTopToken = try? XCTUnwrap(m.scrollEdgeRequest?.token)
+
+    m.move(1)
+    XCTAssertEqual(m.selected, 2, "内側移動では端要求を追加発火しない")
+    XCTAssertEqual(m.scrollEdgeRequest?.token, firstTopToken)
+
+    m.move(1)
+    XCTAssertEqual(m.selected, 2, "末尾有効行からの ↓ はラップしない")
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .bottom)
+    let firstBottomToken = m.scrollEdgeRequest?.token
+    m.move(1)
+    XCTAssertNotEqual(m.scrollEdgeRequest?.token, firstBottomToken, "再度の端押しでトークン更新")
+
+    m.jump(-1)
+    XCTAssertEqual(m.selected, 1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .top)
+    m.jump(1)
+    XCTAssertEqual(m.selected, 2)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .bottom)
+
+    // 対の検証: customBody == nil では端でラップし scrollEdgeRequest を発火しない。
+    let plain = PaletteModel()
+    plain.rows = m.rows
+    plain.place(1)
+    plain.move(-1)
+    XCTAssertEqual(plain.selected, 2, "通常リストは先頭から ↑ で末尾へラップする")
+    XCTAssertNil(plain.scrollEdgeRequest)
   }
 }

@@ -145,6 +145,21 @@ final class PaletteFitTests: OrbeTestCase {
       "customBody 面は行リスト上限 320pt で切られない")
   }
 
+  /// 行リストと `customBody` を併存させる面も固定上限 320pt ではなく `customBodyMaxHeight` を適用する。
+  func testCombinedRowsAndCustomBodyUsesWindowMaxHeightInsteadOfListCap() {
+    let model = PaletteModel()
+    model.breadcrumb = "‹ ACP アダプタ › claude"
+    model.hint = "↑↓ 選択   ↵ 実行"
+    model.rows = (0..<4).map { PaletteModel.RowItem(label: "操作 \($0)") }
+    model.customBody = AnyView(Color.clear.frame(height: 360))
+    let chrome = measuredChromeHeight(model)
+    let height = renderedHeight(model, maxHeight: 800)
+    XCTAssertGreaterThan(
+      height, chrome + PaletteCard.capHeight + 50,
+      "rows + customBody 併存面は行リスト上限 320pt で切られない")
+    XCTAssertLessThanOrEqual(height, 800, "窓上限を超えない")
+  }
+
   // MARK: - 補助
 
   /// カード高の組み立て（実描画の逆——`fittingSize` は上限で丸めた値しか返さないため、
