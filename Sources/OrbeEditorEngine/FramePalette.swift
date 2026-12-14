@@ -89,6 +89,8 @@ struct FramePalette: Equatable, Sendable {
   var gap: LineFill?
   /// 帯の色（構成が帯を持たなければ nil）。
   var foldBand: FoldBandInk?
+  /// 行の境の飾り帯の色（構成の `rowBands` の番号で引く）。
+  var rowBands: [RowBandInk]
 
   /// 役割 `role` の字の色（役割が無ければ本文の色）。
   func ink(_ role: SyntaxRole?) -> InkColor { role.map { roles[$0.rawValue] } ?? text }
@@ -145,20 +147,44 @@ struct FramePalette: Equatable, Sendable {
           case .hatch(let color, let width, let spacing):
             LineFill.hatch(resolve(color), width: width, spacing: spacing, scale: scale)
           }
-        }, sign: line.sign, signInk: line.signColor.map(ink) ?? gutterText)
+        },
+        underlay: line.underlay.map(resolve),
+        leadingBar: line.leadingBar.map {
+          LeadingBarInk(width: $0.width, color: resolve($0.color))
+        },
+        sign: line.sign, signInk: line.signColor.map(ink) ?? gutterText)
     }
     lineOverrides = presentation.lineOverrides.map { line in
       OverrideInk(background: line.background.map(resolve), mark: line.markColor.map(resolve))
     }
     leadingMark = presentation.leadingMark.map { resolve($0.lineColor) }
-    gap = lineStyle(presentation.gapStyle)?.background
     foldBand = presentation.foldBand.map { band in
       FoldBandInk(
         background: resolve(band.background), hoverBackground: resolve(band.hoverBackground),
         line: resolve(band.lineColor), text: band.label.map { ink($0.color) },
         hoverText: band.label.map { ink($0.hoverColor) })
     }
+    rowBands = presentation.rowBands.map { band in
+      RowBandInk(
+        background: resolve(band.background),
+        topLine: band.topLine.map { resolve($0.color) },
+        leadingBar: band.leadingBar.map { resolve($0.color) },
+        title: band.leading.map { ink($0.title.color) },
+        subtitle: band.leading?.subtitle.map { ink($0.label.color) },
+        trailing: band.trailing.map { ink($0.label.color) })
+    }
+    gap = lineStyle(presentation.gapStyle)?.background
   }
+}
+
+/// 行の境の飾り帯を外観で解いた色。
+struct RowBandInk: Equatable, Sendable {
+  var background: FrameColor
+  var topLine: FrameColor?
+  var leadingBar: FrameColor?
+  var title: InkColor?
+  var subtitle: InkColor?
+  var trailing: InkColor?
 }
 
 /// 帯の色を外観で解いたもの——地・ポインタが乗った帯の地・線・字（字が無ければ nil）・ポインタが乗った帯の字。
@@ -195,9 +221,17 @@ enum LineFill: Equatable, Sendable {
   }
 }
 
-/// 行の型を外観で解いた色——行の地・記号の字とその色。
+/// 行または帯の左端の縦バーを外観で解いた値。
+struct LeadingBarInk: Equatable, Sendable {
+  var width: CGFloat
+  var color: FrameColor
+}
+
+/// 行の型を外観で解いた色——行の地・下地・左端の縦バー・記号の字とその色。
 struct LineInk: Equatable, Sendable {
   var background: LineFill?
+  var underlay: FrameColor?
+  var leadingBar: LeadingBarInk?
   var sign: String?
   var signInk: InkColor
 }

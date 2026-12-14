@@ -7,10 +7,10 @@ import SwiftUI
 
   /// 一覧のソース。書くのは `setSource(_:)` だけ。
   private(set) var source: WorktreePaletteSource = .loading
-  /// 左レールで選んでいるカテゴリ。書くのはカテゴリの操作だけ。
-  private(set) var category: WorktreePaletteCategory = .all
-  /// 操作しているペイン。切り替えをロックしている間は `activePane` が一覧として読む。
-  private(set) var pane: WorktreePalettePane = .list
+  /// 左レールで選んでいるカテゴリ。書くのはモデル（拡張を含む）のカテゴリの操作だけ。
+  var category: WorktreePaletteCategory = .all
+  /// 操作しているペイン。切り替えをロックしている間は `activePane` が一覧として読む。書くのはモデル（拡張を含む）だけ。
+  var pane: WorktreePalettePane = .list
   /// 最新の分類結果（provider が組み直しのたびに更新）。nil は掃除の分類の取得が未完了。カテゴリに依らず掃除のモデルへ
   /// 渡す（選べるかは行ごとの `isReady` が決める）。
   var classification: [CleanRow]? {
@@ -30,7 +30,7 @@ import SwiftUI
   }
   /// 選択が入力の規則（`defaultSelection`）に従っている。入力・カテゴリ・チップが変わると true になり、ユーザーが選択を
   /// 動かすと false になる——git の事実の到着や有効性の答えで選択を動かしてよいのは、true の間だけ。
-  private var selectionFollowsInput = true
+  var selectionFollowsInput = true
   /// パレットを開いた時刻（仮の名前の生成に使う。開いている間は動かさない）。
   let openedAt: Date
   /// クイック作成で作る仮の名前。作成行の規則が変わったときだけ作り直す——下部プレビューに出す名前と、↵ で
@@ -99,9 +99,9 @@ import SwiftUI
   /// Issue・PR から agent を起動するとき、その番号と URL を最初の入力として渡すか（`⌘I`）。開いている間はすべての
   /// Issue・PR に共通。
   private(set) var passesFirstInput = true
-  /// オンの絞り込みチップ（Issues 用と PRs 用。開いている間だけ保つ）。
-  private(set) var issueFilters: Set<GitHubItemFilter> = []
-  private(set) var pullRequestFilters: Set<GitHubItemFilter> = []
+  /// オンの絞り込みチップ（Issues 用と PRs 用。開いている間だけ保つ）。書くのはモデル（拡張を含む）だけ。
+  var issueFilters: Set<GitHubItemFilter> = []
+  var pullRequestFilters: Set<GitHubItemFilter> = []
   /// 選んでいる Issue・PR の行で、↵ でどのブランチをどう用意するか（開く・作る・決まらない・扱えない）。PR は一覧の
   /// ソースを組んだ時点の値を読む。Issue は選択か一覧のソースが変わったときに、一覧のソースが持つ決め方の材料
   /// （`WorktreeBranchPlanner`）で 1 回計算する（作成先のディレクトリの確認を含むので、描画のたびに計算しない）。
@@ -181,7 +181,7 @@ import SwiftUI
     settlePendingActivation()
   }
 
-  private func refreshVisible() {
+  func refreshVisible() {
     queryKind = source.repository.map {
       WorktreeQueryClassifier.classify(query, rules: $0.rules, gitAnswer: branchNameAnswer)
     }
@@ -246,8 +246,14 @@ import SwiftUI
     selected = index
   }
 
-  /// 行を巡回する選択移動（端で wrap）。
+  /// 行を巡回する選択移動（端で wrap）。絞り込みチップがある画面の先頭行または 0 件時の `↑` は先頭チップへ移る。
   func move(_ direction: Int) {
+    if direction < 0, let first = listSummary.chipBar?.chips.first?.filter,
+      items.isEmpty || selected == 0
+    {
+      focusFilter(first)
+      return
+    }
     guard !items.isEmpty else { return }
     selectionFollowsInput = false
     selected = (selected + direction + items.count) % items.count
@@ -305,7 +311,7 @@ import SwiftUI
   }
 
   /// 入力の規則による選択（→ `WorktreePaletteSelectionRule`）。
-  private var defaultSelection: Int {
+  var defaultSelection: Int {
     WorktreePaletteSelectionRule.index(
       in: items, query: query, category: category, queryKind: queryKind)
   }
@@ -319,6 +325,12 @@ import SwiftUI
     settlePendingActivation()
   }
 
+  /// `⌘I`。一覧を操作していて、選んでいる行で最初の入力を渡すかを選べるときだけ、それを切り替える。
+  func toggleFirstInput() {
+    guard !isLocked, mode == .list, activePane == .list, offersFirstInput else { return }
+    passesFirstInput.toggle()
+  }
+
   /// 事実か選んだ名前が変わった。列を組み直し、選んだ役割が消えたら未選択へ戻す。
   private func reconcileBase() {
     baseChoices = WorktreeBaseChoices.build(
@@ -326,72 +338,5 @@ import SwiftUI
     if let role = selectedBaseRole, !baseChoices.contains(where: { $0.role == role }) {
       selectedBaseRole = nil
     }
-  }
-
-  // MARK: - カテゴリとペイン
-
-  /// 左レールの切り替えをロックしている（作成中・保留した ↵ の待ち・最新化の確認・ベースを選ぶ画面・掃除の削除中
-  /// と一部失敗）。git の外ではカテゴリが無い。
-  var isCategoryLocked: Bool {
-    isLocked || subscreen != nil
-      || (category == .clean && clean.phase != .selecting) || source.repository == nil
-  }
-
-  /// 実効のペイン。切り替えをロックしている間は一覧として扱う（ロック中の左レールにフォーカスを残さない）。
-  var activePane: WorktreePalettePane { isCategoryLocked ? .list : pane }
-
-  /// 左レールのクリック。カテゴリを替え、ペインを一覧へ移す。
-  func selectCategory(_ category: WorktreePaletteCategory) {
-    guard !isCategoryLocked else { return }
-    pane = .list
-    setCategory(category)
-  }
-
-  /// 絞り込みチップのクリック。今のカテゴリ（Issues・PRs）のチップを切り替え、ペインを一覧へ移し、選択を入力の規則へ戻す。
-  func toggleFilter(_ filter: GitHubItemFilter) {
-    guard !isLocked else { return }
-    switch category {
-    case .issues: issueFilters.formSymmetricDifference([filter])
-    case .pullRequests: pullRequestFilters.formSymmetricDifference([filter])
-    case .all, .branches, .clean: return
-    }
-    pane = .list
-    refreshVisible()
-    selectionFollowsInput = true
-    selected = defaultSelection
-  }
-
-  /// `⌘I`。一覧を操作していて、選んでいる行で最初の入力を渡すかを選べるときだけ、それを切り替える。
-  func toggleFirstInput() {
-    guard !isLocked, mode == .list, activePane == .list, offersFirstInput else { return }
-    passesFirstInput.toggle()
-  }
-
-  /// 前／次のカテゴリ（端で回る）。
-  func moveCategory(_ direction: Int) {
-    guard !isCategoryLocked else { return }
-    let all = WorktreePaletteCategory.allCases
-    guard let index = all.firstIndex(of: category) else { return }
-    setCategory(all[(index + direction + all.count) % all.count])
-  }
-
-  /// 左レールへ移る。
-  func focusRail() {
-    guard !isCategoryLocked else { return }
-    pane = .rail
-  }
-
-  /// 一覧へ移る。
-  func focusList() { pane = .list }
-
-  /// カテゴリを替え、一覧の選択を入力の規則へ戻す。掃除への出入りではフォーカス先（入力欄かカードか）が替わる。
-  private func setCategory(_ new: WorktreePaletteCategory) {
-    guard new != category else { return }
-    let crossesClean = (category == .clean) != (new == .clean)
-    category = new
-    refreshVisible()
-    selectionFollowsInput = true
-    selected = defaultSelection
-    if crossesClean { focus() }
   }
 }

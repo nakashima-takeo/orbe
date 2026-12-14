@@ -34,6 +34,11 @@ final class PrCommentLayer {
   var revealRequest: RevealRequest?
   /// 見せるよう頼まれた・頼まれたスレッドの、組み終えるのを待っていた絵の本文を組み終えた（diff が見せる）。
   var onRevealChange: () -> Void = {}
+  /// 見せる頼みが、スレッドを置けずに終わった（載せる側が、キーの行き先を揃え、なめらかな頼みなら代わりの所へ同じ送り方で送る）。
+  var onRevealFail: (ScrollMotion) -> Void = { _ in }
+  /// 強調しているスレッドと、強調を下ろすタイマー（→ `PrCommentLayer+Reveal`）。
+  var highlighted: String?
+  var highlightTimer: Timer?
   /// 最後に並びへ注記を渡した回に載せたスレッドの絵と、その側と行（スレッドの id ごと。行を追う絵は、その回の置き場）。
   private(set) var shownThreads: [String: DiffRows.Zone] = [:]
   /// 求めた（求めている）コメントできる行のまとまりの、両端と結果。
@@ -53,11 +58,12 @@ final class PrCommentLayer {
   /// 絵の差し込みと、その中の欄 1 つ。
   typealias Field = (zone: PrCommentZone, composer: PrCommentComposer)
 
-  /// 並びを置いている間の、注記に載せた絵の差し込みと、主のまま別の面へ移った欄と、主が外れた欄（→ `placing`）。
+  /// 並びを置いている間の、注記に載せた絵の差し込みと、主のまま別の面へ移った欄と、主が外れた欄と、失敗した見せる頼み（→ `placing`）。
   struct Placing {
     var zones: [PrCommentZone]
     var moved: [Field]
     var lost: [Field]
+    var failedReveal: ScrollMotion?
   }
 
   /// diff の両端と両側の本文。
@@ -83,6 +89,7 @@ final class PrCommentLayer {
   deinit {
     let state = pullRequest.state
     clock?.invalidate()
+    highlightTimer?.invalidate()
     MainActor.assumeIsolated { state.removeCommentDraftsObserver(self) }
   }
 
@@ -120,11 +127,11 @@ final class PrCommentLayer {
   /// 両端で置く（出どころが新しい両端の本文を読み終えても、diff がそれを見せるまでは前の両端）。両端が分からなければ何も
   /// 置かない。
   func notes(shown: EditorDiff.SideTexts?) -> DiffRows.Notes {
-    let notes = compose(shown: shown)
-    // 面が確定する前にもう一度置き直すなら、前の回に移った・外れた主を持ち越す（行き先を決めるのは、確定の後の 1 回）。
+    let (notes, failedReveal) = compose(shown: shown)
+    // 面が確定する前にもう一度置き直すなら、前の回に移った・外れた主と失敗した見せる頼みを持ち越す（確定の後の 1 回で扱う）。
     placing = Placing(
       zones: notes.zones.compactMap { $0.zone as? PrCommentZone }, moved: placing?.moved ?? [],
-      lost: placing?.lost ?? [])
+      lost: placing?.lost ?? [], failedReveal: failedReveal ?? placing?.failedReveal)
     shownThreads = Dictionary(
       notes.zones.compactMap { placed in
         (placed.zone as? PrCommentZone)?.threadID.map { ($0, placed) }
@@ -132,12 +139,14 @@ final class PrCommentLayer {
     return notes
   }
 
-  private func compose(shown: EditorDiff.SideTexts?) -> DiffRows.Notes {
+  private func compose(shown: EditorDiff.SideTexts?) -> (
+    notes: DiffRows.Notes, failedReveal: ScrollMotion?
+  ) {
     guard let shown,
       let ends = pullRequest.ends(of: shown) ?? (placed?.shown == shown ? placed?.ends : nil)
     else {
       placed = nil
-      return DiffRows.Notes()
+      return (DiffRows.Notes(), nil)
     }
     let current = Placed(ends: ends, shown: shown)
     placed = current
@@ -154,7 +163,7 @@ final class PrCommentLayer {
     // diff が見せている両端が PR の今の両端でない間（PR への push・ベースの付け替えを読んで、両端を求め直し、diff が
     // 新しい両端の本文を読み終えるまで）は、古い側の行のスレッドを前の並びに置かない（GitHub は古い側の行を今の
     // マージベースの diff の行として読む）——置き方の決まりが答える（→ `PullRequestState.placement`・`kept`）。
-    settleRevealRequest(ends: ends)
+    let failedReveal = settleRevealRequest(ends: ends, deferringFail: true)
     if let read = state.threads(at: ends.head) {
       let ids = Set(read.map(\.id))
       for (id, zone) in threads where !ids.contains(id) { forget(id, zone) }
@@ -185,7 +194,7 @@ final class PrCommentLayer {
       keepPlaced(current, language: language, in: &notes)
     }
     placeFollowing(current, commentable: markable, language: language, in: &notes)
-    return notes
+    return (notes, failedReveal)
   }
 
   /// 行を追う欄（書きかけを持ったまま置けなくなったスレッドと、新しいコメントの欄）を、diff が見せている両端と本文

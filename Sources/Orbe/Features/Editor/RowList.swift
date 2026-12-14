@@ -23,6 +23,9 @@ protocol RowListSource: AnyObject {
   /// 行ごとの高さ（行の組の行の数と同じ長さ）。nil なら、どの行も列の行の高さ（`RowList` に渡した高さ）。列は組を読み直す
   /// たびに 1 回だけ問う。
   func rowHeights(in rows: Rows) -> [CGFloat]?
+  /// 行の並びの寸法（行の組と一緒に作り置いたもの）。nil なら、列が `rowHeights` から作る。行が数万になりうる列は、組と一緒に裏で
+  /// 作って渡す（読み直すたびの main の仕事を、行の数に比例させない）。
+  func rowMetrics(in rows: Rows) -> RowListMetrics?
   /// 枠 `view` に行 `row` の中身を写す。列は並べるたび（送るたびを含む）に見えている全行について呼ぶので、中身が
   /// 前と同じなら描き直さない。
   /// `emoji` は chrome の絵文字の字体（ユーザー由来の名前に充てる）。
@@ -60,6 +63,7 @@ protocol RowListSource: AnyObject {
 extension RowListSource {
   var acceptsFocus: Bool { true }
   func rowHeights(in rows: Rows) -> [CGFloat]? { nil }
+  func rowMetrics(in rows: Rows) -> RowListMetrics? { nil }
   func press(_ row: Int, control: Int, in rows: Rows) -> RowListAnchor<Selection>? { nil }
 }
 
@@ -117,6 +121,8 @@ final class RowList<Source: RowListSource>: NSScrollView {
   private var rowsVersion: Int?
   /// 最後に写した選択。選択が変わったときだけ、その行を見せる（行の番号がずれただけ・列が出ただけでは送らない）。
   private var selection: Source.Selection?
+  /// 最後に写した、選んだ行を見える所へ送る要求の版（版で送る列だけ）。
+  private var revealVersion: Int?
   /// 大きさが決まる前に見せると決めた選択と、中ほどへ送るか。大きさの無い列で送ると、後で大きさが付いても送った位置が
   /// 残るので、大きさが付いた最初の `tile` で見せる。
   private var pendingReveal: (selection: Source.Selection, centered: Bool)?
@@ -148,19 +154,26 @@ final class RowList<Source: RowListSource>: NSScrollView {
   }
   required init?(coder: NSCoder) { fatalError("not supported") }
 
-  /// 行の版が変わった（か絵文字の字体が変わった）ときだけ行を読み直し、選択の行を写す。選択が変わったときだけ、
-  /// その行を見えるところまで最小限だけ送る。
-  func update(rowsVersion: Int, selection: Source.Selection?, emoji: NSFont?, wantsFocus: Bool) {
+  /// 行の版が変わった（か絵文字の字体が変わった）ときだけ行を読み直し、選択の行を写す。選んだ行は、見えるところまで
+  /// 最小限だけ送る——送るのは、`revealVersion` が nil なら選択が変わったとき、版を渡す列なら版が進んだときだけ（選択を
+  /// 合わせることと、選んだ行へ送ることを分ける列）。
+  func update(
+    rowsVersion: Int, selection: Source.Selection?, revealVersion: Int? = nil, emoji: NSFont?,
+    wantsFocus: Bool
+  ) {
     if rowsVersion != self.rowsVersion || emoji !== list.emoji {
       self.rowsVersion = rowsVersion
       list.emoji = emoji
       list.reloadRows()
     }
     list.selectedRow = selection.flatMap(list.row(of:))
-    if selection != self.selection {
+    let reveals =
+      revealVersion.map { $0 != self.revealVersion } ?? (selection != self.selection)
+    self.revealVersion = revealVersion
+    if selection != self.selection || reveals {
       self.selection = selection
       pendingReveal = nil
-      if let selection { reveal(selection, centered: false) }
+      if reveals, let selection { reveal(selection, centered: false) }
     }
     if wantsFocus {
       // 焦点を移すと載せている SwiftUI の焦点も変わるので、この更新の外で当てる。

@@ -39,6 +39,7 @@ final class OverviewPointer {
   /// 押下のままドラッグへ移る。
   func mouseDown(at point: CGPoint) -> Bool {
     guard let surface, let area = area(at: point) else { return false }
+    place?.stack.stopGlide()
     let layout = surface.surfaceLayout
     switch area {
     case .minimap:
@@ -115,13 +116,6 @@ final class OverviewPointer {
     update(point: nil)
   }
 
-  /// 動きを減らす設定。
-  func setReduceMotion(_ reduce: Bool) {
-    guard reduce != input.reduceMotion else { return }
-    input.reduceMotion = reduce
-    write()
-  }
-
   /// 操作の状態を材料に書く（変わったときだけ。ポインタの位置は俯瞰の上にあるときだけ持つ）。
   private func update(point: CGPoint?) {
     input.pointer = point.flatMap { area(at: $0) != nil ? $0 : nil }
@@ -135,10 +129,16 @@ final class OverviewPointer {
     write()
   }
 
-  private var written = OverviewInput()
+  private var written: OverviewInput?
+  private weak var writtenSurface: MetalTextSurface?
 
   private func write() {
-    guard input != written, let surface else { return }
+    guard let surface else { return }
+    if writtenSurface !== surface {
+      written = nil
+      writtenSurface = surface
+    }
+    guard input != written else { return }
     written = input
     let input = input
     surface.write { $0.overview = input }

@@ -25,7 +25,8 @@ extension EditorDiffTests {
     let scrolled = try scrolledSideways()
     let editor = scrolled.tab.group.editor
     editor.selectScreen(.changes)
-    let list = try editor.openDiffList([id("a.txt", .workingTree)], lead: nil, on: .changes)
+    let list = try editor.showDiffList(
+      .section(.changes), files: [id("a.txt", .workingTree)], lead: nil)
     scrolled.tab.group.view.editor.layoutSubtreeIfNeeded()
     pumpMain(
       until: { list.diff(of: self.id("a.txt", .workingTree))?.content == .ready }, "区画の差分が揃う")

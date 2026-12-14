@@ -105,6 +105,11 @@ private final class StackRecorder: SurfaceStack {
     set { inner.delegate = newValue }
   }
 
+  var host: (any TextSurfaceHost)? {
+    get { inner.host }
+    set { inner.host = newValue }
+  }
+
   func setSections(_ sections: [StackSection], layout: StackLayout) {
     wholeLists += 1
     inner.setSections(sections, layout: layout)
@@ -120,9 +125,15 @@ private final class StackRecorder: SurfaceStack {
     set { inner.keySurface = newValue }
   }
 
+  var isBodyPrimary: Bool { inner.isBodyPrimary }
+  func focusBody(of surface: (any TextSurface)?) { inner.focusBody(of: surface) }
+
   var visibleSections: [AnyHashable] { inner.visibleSections }
   var nearbySections: [AnyHashable] { inner.nearbySections }
-  func scroll(toSection id: AnyHashable) { inner.scroll(toSection: id) }
+  func scroll(toSection id: AnyHashable, motion: ScrollMotion) {
+    inner.scroll(toSection: id, motion: motion)
+  }
+  var isGliding: Bool { inner.isGliding }
   var horizontalPosition: CGFloat { inner.horizontalPosition }
   func scroll(toX x: CGFloat) { inner.scroll(toX: x) }
   func redrawZone(_ zone: SurfaceZone) { inner.redrawZone(zone) }

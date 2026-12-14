@@ -39,3 +39,30 @@ struct WorktreePaletteOverlay: View {
       })
   }
 }
+
+#if DEBUG
+  #Preview("worktree パレット — sample") {
+    let model = WorktreePaletteModel()
+    model.setTargets(
+      agents: [ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude"))],
+      defaultCommand: "claude")
+    model.setSource(.designSample)
+    return ZStack {
+      BackgroundGlow()
+      WorktreePaletteOverlay(model: model)
+    }
+    .frame(width: 820, height: 620)
+  }
+
+  #Preview("worktree パレット — skeleton") {
+    let model = WorktreePaletteModel()
+    model.setTargets(
+      agents: [ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude"))],
+      defaultCommand: "claude")
+    return ZStack {
+      BackgroundGlow()
+      WorktreePaletteOverlay(model: model)
+    }
+    .frame(width: 820, height: 620)
+  }
+#endif

@@ -92,8 +92,8 @@ extension ScmPanelTests {
         until: { $0.changes.staged.count == scene.staged.count && $0.changes.changes.count >= 1 },
         "\(name): 行")
       panel.control.message = "m"
-      let row = try XCTUnwrap(
-        panel.layout.index[ScmRowID(section: scene.section, path: scene.path)], name)
+      let rowID: ScmRowID = scene.path.map { .file(scene.section, $0) } ?? .section(scene.section)
+      let row = try XCTUnwrap(panel.layout.index[rowID], name)
       let press = { (panel: ScmPanel) in _ = panel.press(row, scene.control, in: panel.layout) }
       if scene.afterFinish {
         let staged = panel.changes.staged.count
@@ -117,7 +117,7 @@ extension ScmPanelTests {
     try repo.write("a.txt", "edited\n")
     try repo.write("n.txt", "new\n")
     show(until: { $0.changes.staged.isEmpty && $0.changes.changes.count == 2 }, "変更の行")
-    let row = try XCTUnwrap(panel.layout.index[ScmRowID(section: .changes, path: "n.txt")])
+    let row = try XCTUnwrap(panel.layout.index[.file(.changes, "n.txt")])
     panel.press(row, .stage, in: panel.layout)
     panel.isLive = false
     idle("隠している間のステージ")
@@ -136,7 +136,7 @@ extension ScmPanelTests {
     try repo.write("a.txt", "edited\n")
     try repo.write("n.txt", "new\n")
     show(until: { $0.changes.staged.isEmpty && $0.changes.changes.count == 2 }, "変更の行")
-    let row = try XCTUnwrap(panel.layout.index[ScmRowID(section: .changes, path: "n.txt")])
+    let row = try XCTUnwrap(panel.layout.index[.file(.changes, "n.txt")])
     panel.press(row, .stage, in: panel.layout)
     idle("ステージ")
     pumpMain(until: { self.panel.changes.staged.map(\.path) == ["n.txt"] }, "n.txt がステージ済みに出る")

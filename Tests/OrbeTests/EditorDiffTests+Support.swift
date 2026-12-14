@@ -39,6 +39,12 @@ extension EditorDiffTests {
     window.contentView?.layoutSubtreeIfNeeded()
   }
 
+  /// pane が区分の中身の差し替えに本体を合わせる（区分を移ったファイルの個別を開き直す・変更が無くなったら閉じる）のを止める。
+  /// 開いた diff 自体が index と作業ツリーに追従するのを、区分を移る操作のまま確かめるテストが使う。
+  func detachBodyFromChanges(_ tab: TerminalTab) {
+    tab.group.view.editor.scm.onChangesDidApply = { _, _ in }
+  }
+
   func id(_ path: String, _ kind: EditorDiff.Kind) -> EditorDiff.Key {
     EditorDiff.Key(root: repo.root, path: path, kind: kind)
   }

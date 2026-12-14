@@ -77,59 +77,19 @@ struct PrPanelView: View {
   }
 }
 
-/// 切り替え（padding 8 8 6・間 2）: 「変更ファイル N」「コミット N」。ボタンは高さ 24・左右 9・角丸 6・sans 12.5 medium と
-/// 数 mono 10.5。出している側は地 editorListSelection・字 primary、ほかは字 muted。
+/// 切り替え（左の列のタブ）: 「変更ファイル N」「コミット N」。
 private struct PrPanelTabs: View {
   let panel: PrPanel
   let content: GitHubPullRequestContent
   @Environment(\.localization) private var l10n
 
   var body: some View {
-    HStack(spacing: 2) {
-      tab(.files, title: l10n.string(.editorPrFiles), count: content.files.count)
-      tab(.commits, title: l10n.string(.editorPrCommits), count: content.commitCount)
-      Spacer(minLength: 0)
-    }
-    .padding(.top, 8)
-    .padding(.horizontal, 8)
-    .padding(.bottom, 6)
-  }
-
-  private func tab(_ tab: PrPanel.Tab, title: String, count: Int) -> some View {
-    let isOn = panel.tab == tab
-    return PrPanelTab(title: title, count: count, isOn: isOn) { panel.show(tab) }
-  }
-}
-
-private struct PrPanelTab: View {
-  let title: String
-  let count: Int
-  let isOn: Bool
-  let action: () -> Void
-  @State private var hovering = false
-
-  var body: some View {
-    HStack(spacing: 6) {
-      Text(title).font(Font.theme.editorPrTab)
-      Text(count.formatted()).font(Font.theme.editorPrTabCount)
-    }
-    .lineLimit(1)
-    .fixedSize()
-    .foregroundStyle(
-      isOn
-        ? Color.theme.textPrimary : hovering ? Color.theme.textSecondary : Color.theme.editorMuted
-    )
-    .padding(.horizontal, Theme.Layout.editorPrTabPadX)
-    .frame(height: Theme.Layout.editorPrTab)
-    .background(
-      RoundedRectangle(cornerRadius: Theme.Layout.editorPrTabRadius)
-        .fill(isOn ? Color.theme.editorListSelection : .clear)
-    )
-    .contentShape(Rectangle())
-    .onHover { hovering = $0 }
-    .onTapGesture(perform: action)
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+    EditorSidebarTabs(
+      items: [
+        .init(tab: .files, title: l10n.string(.editorPrFiles), count: content.files.count),
+        .init(tab: .commits, title: l10n.string(.editorPrCommits), count: content.commitCount),
+      ], selected: panel.tab, select: panel.show
+    ) { EmptyView() }
   }
 }
 

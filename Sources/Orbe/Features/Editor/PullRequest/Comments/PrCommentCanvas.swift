@@ -50,23 +50,41 @@ struct PrCommentCanvas {
     elements = []
   }
 
-  /// 箱（地・枠・影）と、`headLine` なら頭の下縁の線を下に敷き、絵にする。`bottom` は箱の下端。
+  /// 箱（地・枠・影）と、`headLine` なら頭の下縁の線を下に敷き、絵にする。`bottom` は箱の下端。強調している間は、箱の外側に
+  /// 輪を足し、枠を内側の強調の枠に、影を強調の影に替える。
   mutating func finish(_ frame: CGRect, bottom: CGFloat, headLine: Bool)
     -> PrCommentPicture.Composed
   {
     close()
+    typealias Size = Theme.Layout
+    typealias Ink = Theme.Color
     let outer = CGRect(
       x: frame.minX, y: frame.minY, width: frame.width, height: bottom - frame.minY)
-    var ground: [ZoneElement] = [
+    let lit = state.isHighlighted
+    var ground: [ZoneElement] = []
+    if lit {
+      let ring = Size.editorPrThreadHighlightRing
+      ground.append(
+        .box(
+          ZoneBox(
+            frame: outer.insetBy(dx: -ring, dy: -ring),
+            radius: .init(Size.editorPrThreadRadius + ring),
+            stroke: .init(color: Ink.editorPrThreadHighlightRing, width: ring))))
+    }
+    ground.append(
       .box(
         ZoneBox(
-          frame: outer, radius: .init(Theme.Layout.editorPrThreadRadius),
-          fill: Theme.Color.editorPrThreadGround,
-          stroke: .init(color: Theme.Color.editorPrThreadBorder, width: 1),
-          shadow: .init(
-            color: Theme.Color.editorPrThreadShadow, offset: Theme.Layout.editorPrThreadShadowY,
-            blur: Theme.Layout.editorPrThreadShadowBlur)))
-    ]
+          frame: outer, radius: .init(Size.editorPrThreadRadius), fill: Ink.editorPrThreadGround,
+          stroke: lit
+            ? .init(color: Ink.accentBright, width: Size.editorPrThreadHighlightStroke)
+            : .init(color: Ink.editorPrThreadBorder, width: 1),
+          shadow: lit
+            ? .init(
+              color: Ink.editorPrThreadHighlightShadow, offset: Size.editorPrThreadHighlightShadowY,
+              blur: Size.editorPrThreadHighlightShadowBlur)
+            : .init(
+              color: Ink.editorPrThreadShadow, offset: Size.editorPrThreadShadowY,
+              blur: Size.editorPrThreadShadowBlur))))
     if headLine {
       let inner = outer.insetBy(dx: 1, dy: 1)
       ground.append(

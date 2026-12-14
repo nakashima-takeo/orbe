@@ -79,6 +79,14 @@ final class PrCommentBodiesTests: OrbeTestCase {
     XCTAssertEqual(labels(deletion), [L10n.string(.editorPrSuggestionDelete, .ja)])
   }
 
+  /// 提案の段の材料が nil（PR の説明）のときは、suggestion コードブロックを提案 UI ではなく通常のコードブロックとして組む。
+  func testSuggestionBlockRendersAsPlainCodeWhenSuggestionMaterialIsNil() {
+    let body = PrCommentBody.make(
+      suggested.body, comment: "description", suggestion: nil, width: 400)
+    XCTAssertTrue(labels(body).isEmpty, "「提案」の見出しや + 行番号を出さない")
+    XCTAssertEqual(body.layer.texts.map(\.typeset.content.string), ["let b = 2\nlet c = 3"])
+  }
+
   /// 提案の最初の行の番号が変わったら（スレッドの付く行が動いた）、提案を持つ本文は、古い行番号で組んだものを返さずに
   /// 組み直す。提案の無い本文は、組み直さずに返す。
   func testAMovedSuggestionLineRetypesetsOnlyBodiesWithASuggestion() throws {

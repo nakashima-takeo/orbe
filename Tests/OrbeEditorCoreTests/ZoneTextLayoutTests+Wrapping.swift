@@ -139,4 +139,50 @@ extension ZoneTextLayoutTests {
     }
     XCTAssertEqual(next, source.utf16.count, "段落を覆う")
   }
+
+  /// 字間（`kern`）は負で狭まり正で広がり、行幅・グリフ位置・キャレット位置・折り返し幅のすべてに反映される。
+  func testKernAdjustsLineWidthGlyphPositionsAndWrapping() throws {
+    let string = "Spell request title"
+    let plain = try XCTUnwrap(
+      ZoneTextLayout.typeset(
+        ZoneStyledText([(string, ZoneTextStyle(font: font, color: .white))]), width: 500
+      ).lines.first)
+    let tight = try XCTUnwrap(
+      ZoneTextLayout.typeset(
+        ZoneStyledText([(string, ZoneTextStyle(font: font, color: .white, kern: -0.5))]),
+        width: 500
+      ).lines.first)
+    let wide = try XCTUnwrap(
+      ZoneTextLayout.typeset(
+        ZoneStyledText([(string, ZoneTextStyle(font: font, color: .white, kern: 2.0))]),
+        width: 500
+      ).lines.first)
+
+    XCTAssertLessThan(tight.width, plain.width, "負の kern は行幅を縮める")
+    XCTAssertGreaterThan(wide.width, plain.width, "正の kern は行幅を広げる")
+    let plainXs = plain.runs.flatMap(\.xs)
+    let tightXs = tight.runs.flatMap(\.xs)
+    let wideXs = wide.runs.flatMap(\.xs)
+    XCTAssertEqual(tightXs.count, plainXs.count)
+    XCTAssertEqual(wideXs.count, plainXs.count)
+    XCTAssertLessThan(
+      try XCTUnwrap(tightXs.last), try XCTUnwrap(plainXs.last), "負の kern は後続グリフを左へ寄せる")
+    XCTAssertGreaterThan(
+      try XCTUnwrap(wideXs.last), try XCTUnwrap(plainXs.last), "正の kern は後続グリフを右へ寄せる")
+    XCTAssertLessThan(tight.x(of: 10), plain.x(of: 10), "選択やキャレットの x にも反映される")
+    XCTAssertGreaterThan(wide.x(of: 10), plain.x(of: 10))
+
+    // 通常の幅では 1 行に収まる幅でも、正の kern で広がると折り返される（bare にも kern が引き継がれる）。
+    let boundary = plain.width + 1
+    let plainWrapped = ZoneTextLayout.typeset(
+      ZoneStyledText([(string, ZoneTextStyle(font: font, color: .white))]), width: boundary
+    ).lines
+    let wideWrapped = ZoneTextLayout.typeset(
+      ZoneStyledText([(string, ZoneTextStyle(font: font, color: .white, kern: 2.0))]),
+      width: boundary
+    ).lines
+    XCTAssertEqual(plainWrapped.count, 1)
+    XCTAssertGreaterThan(wideWrapped.count, 1, "正の kern が折り返し判定にも反映される")
+    XCTAssertTrue(wideWrapped.allSatisfy { $0.width <= boundary }, "折り返した各行も幅に収まる")
+  }
 }

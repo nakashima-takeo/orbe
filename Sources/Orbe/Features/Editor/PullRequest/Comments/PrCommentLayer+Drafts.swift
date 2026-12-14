@@ -18,6 +18,7 @@ extension PrCommentLayer {
     zone.pendingReview = state.knownPendingReview
     zone.isCollapsed =
       thread.isResolved && !zone.composer.hasText && revealRequest?.thread != thread.id
+    zone.isHighlighted = highlighted == thread.id
     zone.onPress = { [weak self] zone, control in self?.press(control, in: zone) }
     zone.onTextChange = { [weak self] zone in self?.replyDidChange(zone) }
     zone.onEditChange = { [weak self] zone, comment in self?.editDidChange(zone, comment) }

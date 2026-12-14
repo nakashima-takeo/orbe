@@ -4,6 +4,7 @@ import SwiftUI
 /// 地 .11。中身は今の項目の種類ごとの view。押してもフォーカスを求めない（上のバーの host は first responder を受けない）。
 struct EditorItemButton<Label: View>: View {
   let isOpen: Bool
+  var isEnabled = true
   let help: String
   let action: () -> Void
   @ViewBuilder let label: () -> Label
@@ -30,8 +31,10 @@ struct EditorItemButton<Label: View>: View {
           Color.theme.surfaceInk.opacity(Theme.Opacity.editorItemButtonBorder),
           lineWidth: Theme.Stroke.hairline)
     )
+    .opacity(isEnabled ? 1 : Theme.Opacity.disabled)
     .contentShape(Rectangle())
     .onTapGesture(perform: action)
+    .disabled(!isEnabled)
     .help(help)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(help)

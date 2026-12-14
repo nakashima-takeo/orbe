@@ -26,6 +26,8 @@ enum SurfaceTarget {
   case leadingMark(LeadingMarkSpot)
   /// 畳みの帯（畳みの添字）。
   case foldBand(Int)
+  /// 行の境に置く非インタラクティブな飾り帯。
+  case rowBand
 }
 
 /// 行き先を決める 1 段——並びの view の入口が、点の下の面を決めた後に最初に通る。点を持つ入口（押す・ドラッグ・右クリック・落とす・字の位置・
@@ -37,7 +39,7 @@ extension MetalTextSurface {
   /// 点（面の座標、pt）の下の行き先。
   func target(at point: CGPoint) -> SurfaceTarget {
     if let spot = leadingMarkTarget(at: point) { return .leadingMark(spot) }
-    guard rows.hasZones || rows.hasBands, overviewArea(at: point) == nil,
+    guard rows.hasZones || rows.hasBands || rows.hasRowBands, overviewArea(at: point) == nil,
       point.y >= topInset
     else { return .body }
     let y = Double(point.y - topInset) + scrollPosition.y
@@ -45,22 +47,28 @@ extension MetalTextSurface {
     if case .band(let index) = item {
       return point.x >= 0 && point.x < surfaceLayout.text.maxX ? .foldBand(index) : .body
     }
-    guard case .block(let index) = item, case .zone(let id) = rows.contents[index],
-      let entry = zones[id]
-    else { return .body }
-    let left = surfaceLayout.text.minX
-    guard point.x >= left, point.x < surfaceLayout.text.maxX else { return .body }
-    let local = CGPoint(x: point.x - left, y: CGFloat(y - rows.top(ofBlock: index)))
-    if let field = entry.hits.field(at: local), let site = fields[field.field.id] {
-      return .field(site)
+    guard case .block(let index) = item else { return .body }
+    switch rows.contents[index] {
+    case .rowBand:
+      return point.x >= 0 && point.x < surfaceLayout.text.maxX ? .rowBand : .body
+    case .zone(let id):
+      guard let entry = zones[id] else { return .body }
+      let left = surfaceLayout.text.minX
+      guard point.x >= left, point.x < surfaceLayout.text.maxX else { return .body }
+      let local = CGPoint(x: point.x - left, y: CGFloat(y - rows.top(ofBlock: index)))
+      if let field = entry.hits.field(at: local), let site = fields[field.field.id] {
+        return .field(site)
+      }
+      if let button = entry.hits.button(at: local) {
+        return .button(entry, button)
+      }
+      if let (text, offset) = entry.hits.text(at: local) {
+        return .zoneText(entry, text: text, offset: offset)
+      }
+      return .zoneSpace(entry)
+    case .lines, .gap:
+      return .body
     }
-    if let button = entry.hits.button(at: local) {
-      return .button(entry, button)
-    }
-    if let (text, offset) = entry.hits.text(at: local) {
-      return .zoneText(entry, text: text, offset: offset)
-    }
-    return .zoneSpace(entry)
   }
 
   /// 点（面の座標）の、絵の差し込み `zone` の中の座標（並びに無ければ nil）。`position` はスクロールの位置。
@@ -84,8 +92,10 @@ extension MetalTextSurface {
   }
 
   /// 主を `next` にする（取引の中）。離れる場の変換を確定し、⌘D の続きを終え、AppKit に入力の文脈を取り直させる。
-  /// 絵の差し込みの文から離れれば、その選択を解く。入力欄には主になった・外れたを知らせる。
+  /// 絵の差し込みの文から離れれば、その選択を解く。入力欄には主になった・外れたを知らせる。面の並びのキーの行き先の面なら、
+  /// 同じ主を置き直すときも、主を並びの絵の文から面へ戻す（→ `SurfacePlace.returnPrimaryToKeySurface`）。
   func setPrimary(_ next: Primary) {
+    if let place, place.keySurface === self { place.returnPrimaryToKeySurface() }
     guard next != primary else { return }
     transact {
       let leaving = primarySite
@@ -94,9 +104,7 @@ extension MetalTextSurface {
       let before = primary
       primary = next
       if next != .zoneText { clearZoneSelection() }
-      // AppKit は今の文脈を読まれたとき、first responder の inputContext と食い違えば前の文脈を deactivate・新しい
-      // 文脈を activate する。activate・deactivate はシステムが呼ぶ口なので直に呼ばない。
-      if place?.isFirstResponder == true { _ = NSTextInputContext.current }
+      place?.syncInputContext()
       if case .field(let id) = before, let field = fields[id]?.field {
         field.didChangePrimary?(field, false)
       }

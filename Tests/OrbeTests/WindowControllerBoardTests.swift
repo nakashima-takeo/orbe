@@ -99,14 +99,14 @@ final class WindowControllerBoardTests: OrbeTestCase {
 
   // MARK: - キー
 
-  /// ボードに焦点がある間（入ったときの依頼の欄にあっても）、タブに効くキー（⌘W・⌘R・⌘E・⌘F・⌘+）はボードで止まり、
+  /// ボードに焦点がある間（入ったときの依頼の欄にあっても）、タブに効くキー（⌘W・⌘R・⌘F・⌘+）はボードで止まり、
   /// どのタブにも何も起こさない。
   @MainActor func testTabKeysStopAtTheFocusedBoard() throws {
     let wc = try homeOnBoard(tabs: 2)
     awaitRequestField(wc)
     let tabs = wc.current.tabs
 
-    for key in ["w", "r", "e", "f", "+"] {
+    for key in ["w", "r", "f", "+"] {
       XCTAssertTrue(wc.window.performKeyEquivalent(with: .key(key)), "⌘\(key) はボードで止まる")
     }
     nextTurn()  // ⌘W でタブを閉じる処理は、main のキューを 1 回経る
@@ -114,7 +114,6 @@ final class WindowControllerBoardTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.count, 2, "⌘W でタブは閉じない")
     XCTAssertEqual(wc.current.selection, .board, "ボードのまま")
     XCTAssertNil(wc.statusModel.editingIndex, "⌘R で隠れたタブの改名は始まらない")
-    XCTAssertTrue(tabs.allSatisfy { !$0.group.view.isEditorOpen }, "⌘E でエディターは開かない")
     XCTAssertTrue(tabs.allSatisfy { $0.surface.searchBar == nil }, "⌘F で検索は開かない")
   }
 

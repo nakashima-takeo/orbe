@@ -1,22 +1,32 @@
 import AppKit
 
-/// 変更の列の 1 行（子の見出し・ファイル行）を描く。子の区分は親「ソース管理」より 1 段字下げする。文字は CoreText の
-/// 行で持ち、中身が変わったときだけ組み直す。行の中のボタンは位置を `control(at:)` で答え、ポインタが乗ったボタンに地を付ける。
+/// 変更の列の 1 行（区分の見出し・ファイルの行・注記の行）を描く。文字は CoreText の行で持ち、中身が変わったときだけ組み直す。
+/// 行の中のボタンは位置を `control(at:)` で答え、ポインタが乗ったボタンに地を付ける。区分の見出しの行は上下の間隔を含む高さを
+/// 持ち、地と中身は間隔を除いた帯（`band`）に描く。
 final class ScmRowView: ListRowView {
   struct Button {
     let control: ScmControl
     let glyph: RowGlyphShape
     let isEnabled: Bool
     let help: String
+    /// ポインタが行に乗っているときと、行を選んでいるときだけ見せる（見せない間も場所は取る）。
+    var hoverOnly = false
   }
 
   enum Content {
+    case allChanges(AllChanges)
     case header(Header)
     case file(File)
+    case note(TextLine)
+  }
+
+  struct AllChanges {
+    let label: TextLine
+    let count: TextLine
   }
 
   struct Header {
-    let isOpen: Bool
+    let section: ScmSection
     let label: TextLine
     let count: TextLine
     let buttons: [Button]
@@ -42,8 +52,8 @@ final class ScmRowView: ListRowView {
     _ = ScmRowColors.of(appearance)
     TextLine.prepare([
       Theme.Typography.editorScmSection, Theme.Typography.editorScmCount,
-      Theme.Typography.editorScmFile, Theme.Typography.editorScmDirectory,
-      Theme.Typography.editorBadge,
+      Theme.Typography.editorScmFile, Theme.Typography.editorScmPath,
+      Theme.Typography.editorScmBadge, Theme.Typography.editorScmNote,
     ])
   }
 
@@ -58,70 +68,113 @@ final class ScmRowView: ListRowView {
 
   // MARK: - 寸法
 
-  /// ボタンの枠（右から左へ並べた順に返す——左から並べ直して返す）。
-  func buttonRects() -> [(Button, NSRect)] {
-    switch content {
+  /// 地と中身を描く帯——左右に `editorScmListInset`（6）の余白を取り、「すべての変更」は下の間隔を除いた高さ 20、
+  /// 区分の見出しは上下の間隔を除いた高さ 22、ほかは行の全高。
+  var band: NSRect {
+    let inset = Theme.Layout.editorScmListInset
+    let width = max(0, bounds.width - inset * 2)
+    return switch content {
+    case .allChanges:
+      NSRect(x: inset, y: 0, width: width, height: Theme.Layout.editorRow)
     case .header(let header):
-      let tool = Theme.Layout.editorScmTool
-      var right = bounds.width - 12 - countWidth(header.count) - Theme.Space.tick
-      var rects: [(Button, NSRect)] = []
-      for button in header.buttons.reversed() {
-        rects.append(
-          (button, NSRect(x: right - tool, y: bounds.midY - tool / 2, width: tool, height: tool)))
-        right -= tool + Theme.Layout.editorScmToolGap
-      }
-      return rects.reversed()
-    case .file(let file):
-      let size = Theme.Layout.editorScmRowButton
-      var right = bounds.width - 12 - snap(file.badge.width, .up) - Theme.Space.note
-      var rects: [(Button, NSRect)] = []
-      for button in file.buttons.reversed() {
-        rects.append(
-          (button, NSRect(x: right - size, y: bounds.midY - size / 2, width: size, height: size)))
-        right -= size + Theme.Space.hair
-      }
-      return rects.reversed()
-    case nil:
-      return []
+      NSRect(
+        x: inset, y: header.section == .changes ? Theme.Layout.editorScmSectionSpace : 0,
+        width: width, height: Theme.Layout.editorScmSectionHead)
+    case .file, .note, nil:
+      NSRect(x: inset, y: 0, width: width, height: bounds.height)
     }
   }
 
-  func countWidth(_ count: TextLine) -> CGFloat {
-    max(Theme.Layout.editorSearchCountWidth, snap(count.width, .up) + 10)
+  /// ボタンの枠（左から並べた順）。見出しは右の余白 4 の内側に右から、ファイルの行は状態の字の列とその前の間 4 の左に右から
+  /// 並べる。
+  func buttonRects() -> [(Button, NSRect)] {
+    let band = self.band
+    let buttons: [Button]
+    let size: NSSize
+    var x: CGFloat
+    switch content {
+    case .header(let header):
+      buttons = header.buttons
+      size = NSSize(
+        width: Theme.Layout.editorScmBulkWidth, height: Theme.Layout.editorScmBulkHeight)
+      x = band.maxX - Theme.Layout.editorScmSectionTrailing
+    case .file(let file):
+      buttons = file.buttons
+      size = NSSize(width: Theme.Layout.editorScmRowButton, height: Theme.Layout.editorScmRowButton)
+      x =
+        band.maxX - Theme.Layout.editorScmFilePadX - Theme.Layout.editorScmBadge
+        - Theme.Layout.editorScmBadgeGap
+    case .allChanges, .note, nil:
+      return []
+    }
+    var rects: [(Button, NSRect)] = []
+    for button in buttons.reversed() {
+      x -= size.width
+      rects.append(
+        (button, NSRect(origin: NSPoint(x: x, y: band.midY - size.height / 2), size: size)))
+      x -= Theme.Layout.editorScmRowButtonGap
+    }
+    return rects.reversed()
+  }
+
+  /// 見せているボタン（ホバーか選択のときだけ見せるボタンは、その間だけ）。
+  private func shownButtonRects() -> [(Button, NSRect)] {
+    let lit = isHovered || isSelected
+    return buttonRects().filter { lit || !$0.0.hoverOnly }
   }
 
   override func control(at point: NSPoint) -> ListRowControl? {
-    buttonRects().first { $0.1.contains(point) }.map {
+    shownButtonRects().first { $0.1.contains(point) }.map {
       ListRowControl(id: $0.0.control.rawValue, frame: $0.1, isEnabled: $0.0.isEnabled)
     }
   }
 
   override func help(at point: NSPoint) -> String? {
-    buttonRects().first { $0.1.contains(point) }?.0.help
+    shownButtonRects().first { $0.1.contains(point) }?.0.help
   }
 
-  /// ポインタが乗っている部分が変わったときだけ描き直す（行の地・ボタンの地）。
+  /// ポインタが乗っている部分が変わったときだけ描き直す（帯の地・ボタンの地）。
   override func pointerDidChange(from old: NSPoint?) {
     let hovered = { (point: NSPoint?) -> (row: Bool, button: Int?) in
       guard let point else { return (false, nil) }
-      return (self.bounds.contains(point), self.buttonRects().firstIndex { $0.1.contains(point) })
+      return (self.band.contains(point), self.buttonRects().firstIndex { $0.1.contains(point) })
     }
     if hovered(old) != hovered(pointer) { needsDisplay = true }
   }
 
+  /// ポインタが帯に乗っている。
   var isHovered: Bool {
     guard let pointer else { return false }
-    return bounds.contains(pointer)
+    return band.contains(pointer)
   }
 
   // MARK: - 描画
 
+  /// 選択の地は帯に角丸 6 で描く。注記の行は選べない。
+  override func drawSelection(_ color: CGColor, in context: CGContext) {
+    fill(band, radius: Theme.Layout.editorTreeRowRadius, color, in: context)
+  }
+
   override func drawContent(_ colors: RowColors, in context: CGContext) {
     let scm = ScmRowColors.of(effectiveAppearance)
+    if isHovered, !isSelected, content.map(Self.hovers) == true {
+      fill(band, radius: Theme.Layout.editorTreeRowRadius, scm.rowHover, in: context)
+    }
     switch content {
+    case .allChanges(let all): draw(all, colors, scm, in: context)
     case .header(let header): draw(header, colors, scm, in: context)
     case .file(let file): draw(file, colors, scm, in: context)
+    case .note(let text):
+      let band = self.band
+      text.draw(
+        at: band.minX + Theme.Layout.editorScmNoteLeading, top: snap(Theme.Layout.editorScmNoteTop),
+        width: max(0, band.width - Theme.Layout.editorScmNoteLeading), colors.muted, context)
     case nil: break
     }
+  }
+
+  private static func hovers(_ content: Content) -> Bool {
+    if case .note = content { return false }
+    return true
   }
 }

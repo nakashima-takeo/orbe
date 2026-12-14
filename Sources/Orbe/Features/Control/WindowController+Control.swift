@@ -111,7 +111,10 @@ extension WindowController: ControlTarget {
       }
       index = found
     }
-    guard let opened = openTab(workspaceIndex: index, cwd: cwd, command: command, selects: selects)
+    guard
+      let opened = openTab(
+        workspaceIndex: index, cwd: cwd, command: command,
+        selection: selects ? .terminal : .unselected)
     else { return .failure(ControlError(code: -32000, message: "spawn failed")) }
     return .success(opened.tabId)
   }

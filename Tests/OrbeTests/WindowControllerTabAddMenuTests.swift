@@ -74,7 +74,8 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
   private func openBackgroundAgentTab(
     _ wc: WindowController, in workspace: Int, id: String
   ) throws -> TerminalTab {
-    let opened = try XCTUnwrap(wc.openTab(workspaceIndex: workspace, cwd: "/tmp", selects: false))
+    let opened = try XCTUnwrap(
+      wc.openTab(workspaceIndex: workspace, cwd: "/tmp", selection: .unselected))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
     return tab

@@ -17,12 +17,12 @@ extension EditorPaneView {
   }
 
   /// 焦点の行き先。文書の本体なら文書の並び、差分の本体なら差分の面の並び（キーはその行き先の面が受ける）、面が無ければ
-  /// （概要・空を含む）自分。
+  /// （PR の案内・空を含む）自分。
   var focusTarget: NSView {
     switch body {
     case .document(let shown): shown.responder
     case .diff(let list): list.stack.responder
-    case .overview, .empty: self
+    case .pullRequestNotice, .empty: self
     }
   }
 
@@ -38,8 +38,8 @@ extension EditorPaneView {
     return super.resignFirstResponder()
   }
 
-  /// 空の器の中身は静止しているので、本体のどこを押しても面自身が受ける（焦点を取る）。骨の host と PR の概要の host
-  /// は自分で受ける（概要は、ボタンの外の押下で面が焦点を取る）。
+  /// 空の器の中身は静止しているので、本体のどこを押しても面自身が受ける（焦点を取る）。骨の host と PR の案内の host
+  /// は自分で受ける（PR の案内は、ボタンの外の押下で面が焦点を取る）。
   override func hitTest(_ point: NSPoint) -> NSView? {
     let hit = super.hitTest(point)
     guard !faceHost.isHidden, let hit, hit.isDescendant(of: faceHost) else { return hit }
@@ -92,7 +92,7 @@ extension EditorPaneView {
     }
   }
 
-  /// 面の中の確認にフォーカスがある間の ⌘ つきのキー。窓のキー（⌘E・タブの切り替えなど）は今までどおり連経由で上位へ
+  /// 面の中の確認にフォーカスがある間の ⌘ つきのキー。窓のキー（タブの切り替え・⌘W など）は今までどおり連経由で上位へ
   /// 渡す——面が隠れれば確認はキャンセルで閉じ、ほかへフォーカスが移れば見張りが閉じる。エディターのキー（⌘S・⌘⇧B・⌘P）と、
   /// 端末のキー・ブラウザのキー・両面のキー（⌘F・⌘↑↓）は、幕の裏で働かないよう何もせずに消費する。chrome キーでないキーは扱わない
   /// （メニューへ。宛先は確認の host から辿るので、幕の裏の面には届かない）。

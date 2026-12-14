@@ -109,7 +109,7 @@ extension Renderer {
         caretVisible: built.contains(where: \.caretVisible),
         shaped: assembled.surfaces.contains { $0.slot.lines.shapedInFrame > 0 },
         mismatch: texture.width != pixels.width || texture.height != pixels.height,
-        atlasDirty: pass.atlas.isFull || place.decor.dropped
+        atlasDirty: pass.atlas.isFull || place.pictures(device).images.isFull
           || assembled.surfaces.contains { $0.slot.zones.images.isFull },
         moved: widened || revealed,
         fieldRevealed: assembled.surfaces.contains { $0.slot.builder.fieldRevealed }),
@@ -127,7 +127,7 @@ extension Renderer {
   /// 俯瞰の濃さ（俯瞰を描く面だけ）。
   func stackChanged(_ place: PlaceSlot, at t: Double) -> Bool {
     place.box.revision != place.drawnPlace || place.scroll.revision != place.drawnScroll
-      || place.returning || place.atlasDirty || place.motion.due(at: t)
+      || place.advancing || place.atlasDirty || place.motion.due(at: t)
       || place.drawnSurfaces.contains { id in
         guard let slot = slot(id) else { return true }
         return slot.material.revision != slot.drawnMaterial
@@ -183,7 +183,7 @@ extension Renderer {
         material,
         scroll: FrameScroll(
           position: SIMD2(x, frame.scroll.position.y - surface.top), limits: limits,
-          baselines: place.scroll.baselines),
+          baselines: place.scroll.baselines, reduceMotion: frame.material.reduceMotion),
         moment: (caretVisible, moment.time),
         target: (Self.pixelSize(size: material.size, scale: material.scale), target.atlas),
         fonts: fonts)
@@ -194,7 +194,7 @@ extension Renderer {
       StackDecor.Target(
         width: Double(target.pixels.width), height: Double(target.pixels.height),
         scale: Double(frame.material.scale), atlas: target.atlas, fonts: fonts,
-        images: place.pictures(device).images))
+        resources: pictures))
     return built
   }
 
@@ -259,11 +259,11 @@ extension Renderer {
     let pictures = place.pictures(device).images.pages
     for piece in decor.pieces {
       encoder.setScissorRect(piece.clip)
-      instances.boxes(piece.boxes, encoder, pass)
-      instances.glyphs(piece.images, pictures, pass.pipelines.color, encoder)
-      instances.glyphs(piece.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
-      instances.glyphs(piece.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
-      instances.shapes(piece.shapes, encoder, pass)
+      instances.boxes(piece.layers.boxes, encoder, pass)
+      instances.shapes(piece.layers.shapes, encoder, pass)
+      instances.glyphs(piece.layers.images, pictures, pass.pipelines.color, encoder)
+      instances.glyphs(piece.layers.text, pass.atlas.monoPages, pass.pipelines.mono, encoder)
+      instances.glyphs(piece.layers.color, pass.atlas.colorPages, pass.pipelines.color, encoder)
     }
     encoder.endEncoding()
     return index
@@ -287,7 +287,7 @@ extension Renderer {
     var assembled = assemble(place) { _ in
       let shown = place.scroll.peek(at: time)
       return ScrollBox.Frame(
-        position: shown.position, limits: shown.limits, returning: false, events: [],
+        position: shown.position, limits: shown.limits, advancing: false, events: [],
         gesture: 0, revision: place.scroll.revision)
     }
     let revealed = beginStack(place, &assembled, at: time)

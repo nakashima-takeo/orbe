@@ -71,6 +71,10 @@ final class PrCommentZone: SurfaceZone {
   var isCollapsed = false {
     didSet { if isCollapsed != oldValue { redraw() } }
   }
+  /// 見せるよう頼まれて強調している。
+  var isHighlighted = false {
+    didSet { if isHighlighted != oldValue { redraw() } }
+  }
   /// 書き込みの最中（ボタンと欄を押せない姿にする）。
   var isWriting = false {
     didSet { if isWriting != oldValue { redraw() } }
@@ -261,7 +265,8 @@ final class PrCommentZone: SurfaceZone {
 
   func picture(width: CGFloat) -> ZonePicture {
     let state = PrCommentPicture.State(
-      lines: lines, hovered: hovered, isWriting: isWriting, band: band, notice: notice,
+      lines: lines, hovered: hovered, isHighlighted: isHighlighted, isWriting: isWriting,
+      band: band, notice: notice,
       route: route, sendingReply: isWriting ? sendingReply : nil, canSend: canSend,
       canCollapse: canCollapse, language: language)
     let composed: PrCommentPicture.Composed

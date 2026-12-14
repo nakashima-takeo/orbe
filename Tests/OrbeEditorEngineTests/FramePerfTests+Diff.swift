@@ -194,7 +194,7 @@ extension FramePerfTests {
       old += 3
       spans.append(LineSpan(line: start + 6, style: 0))
     }
-    return SurfaceRows(insertions: insertions, spans: spans, source: source)
+    return SurfaceRows(insertions: insertions, spans: spans, sources: [source])
   }
 
   /// 段落と空の行が交互に並ぶ文書（→ `paragraphs`）の 16 行ごとに、12 行の文脈の区間と、出どころの段落 2 つ（と、その間の
@@ -212,7 +212,7 @@ extension FramePerfTests {
       old += 4
       spans.append(LineSpan(line: start + 12, style: 0))
     }
-    return SurfaceRows(insertions: insertions, spans: spans, source: source)
+    return SurfaceRows(insertions: insertions, spans: spans, sources: [source])
   }
 
   /// 消したファイルの並び——先頭の境に、出どころの全部の行を指す削除行の塊 1 つ。
@@ -222,7 +222,7 @@ extension FramePerfTests {
       insertions: [
         RowInsertion(
           line: 0, content: .lines((0..<count).map { InsertedLine(line: $0, style: 1) }))
-      ], source: source)
+      ], sources: [source])
   }
 
   /// 12 行ごとに 3 行の詰め物（`odd` なら 6 行ずらす）。

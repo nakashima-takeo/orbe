@@ -26,6 +26,12 @@ extension Theme.Layout {
   static let editorDiffHeaderToggleRadius: CGFloat = 4
   static let editorDiffHeaderChevron: CGFloat = 14
   static let editorDiffHeaderChevronStroke: CGFloat = 1.4
+  /// 個別の見出しの「一覧」の左右の余白と、一覧の見出しのパスに乗ったときのファイル名の下線の、基線からの距離。
+  static let editorDiffHeaderBackPadX: CGFloat = 6
+  static let editorDiffHeaderUnderlineOffset: CGFloat = 2
+  /// PR の見出しの「未解決 N」の吹き出しの印の一辺と、印と字の間。
+  static let editorDiffHeaderUnresolvedGlyph: CGFloat = 12
+  static let editorDiffHeaderUnresolvedGap: CGFloat = 3
 }
 
 extension Theme.Opacity {

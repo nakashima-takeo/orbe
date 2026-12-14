@@ -4,57 +4,81 @@ import OrbeEditorCore
 /// 頼まれた行とスレッドを見せる——見せるよう頼まれた行（`lineReveal`）と、コメントの層が置いたスレッドの絵を、見える位置まで
 /// スクロールする。
 extension EditorDiff {
-  /// 行 `line` を見せるよう頼む（今の頼みを置き換える）。初めて見せる位置を決め終えて（`placement == .placed`）、行の並びが
-  /// 面に載っていれば今スクロールし、まだなら載せたときにスクロールする。
-  func requestReveal(_ line: DiffLine) {
-    lineReveal = line
+  /// 行 `line` を送り方 `motion` で見せるよう頼む（今の頼みを置き換える）。初めて見せる位置を決め終えて
+  /// （`placement == .placed`）、行の並びが面に載っていれば今スクロールし、まだなら載せたときにスクロールする。
+  func requestReveal(_ line: DiffLine, motion: ScrollMotion = .instant) {
+    lineReveal = (line, motion)
     revealRequested()
   }
 
+  /// 見せる頼み（行またはスレッド）を預かっている。
+  var hasPendingReveal: Bool {
+    lineReveal != nil || comments?.revealRequest != nil
+  }
+
   /// 頼まれた行と、コメントの層が預かる、見せる要求の対象のスレッドが見える位置までスクロールする（初めて見せる位置を決め終えた後で、
-  /// 見せている面に見えている行がある間だけ）。
+  /// 見せている面が大きさを持っている間だけ。一覧の区画の面は、並びの見えている範囲の外に在っても送る）。差分を表示できなければ、
+  /// 頼みを失敗として終わらせる。
   func revealRequested() {
-    guard placement == .placed, newSurface?.viewport.visibleLines ?? 0 > 0,
-      let (hunks, newSide) = currentRows
-    else { return }
-    if let line = lineReveal {
+    guard presented != nil else { return }
+    if case .unavailable = content {
+      failReveals()
+      return
+    }
+    guard placement == .placed, isListed || surfacesAreSized, let plan = appliedPlan else { return }
+    if let (line, motion) = lineReveal {
       lineReveal = nil
       let surface =
         line.version == .old && presented == .side ? oldSurface ?? newSurface : newSurface
-      if let surface { revealLine(line, on: surface, hunks: hunks, newSide: newSide) }
+      if let surface {
+        revealLine(line, on: surface, plan: plan, motion: motion)
+        onRevealSurface?(surface)
+      }
     }
     guard let comments, let target = comments.takeRevealTarget() else { return }
     revealLine(
-      DiffLine(version: target.version, line: target.line), on: target.surface,
-      hunks: hunks, newSide: newSide)
+      DiffLine(version: target.version, line: target.line), on: target.surface, plan: plan,
+      motion: target.motion)
     if let span = target.comment {
       target.surface.reveal(
-        target.zone, from: span.lowerBound, to: span.upperBound, policy: .minimal)
+        target.zone, from: span.lowerBound, to: span.upperBound, policy: .minimal,
+        motion: target.motion)
     }
+    onRevealSurface?(target.surface)
   }
 
-  /// 面 `surface` で、行 `line` の上端から次の行の上端まで（行の下に置いたスレッドの絵を含む）を、行を中央に置いて見せ、
-  /// その範囲が画面に収まらなければ行を上端に置く。インラインの古い側の行は、差し込んだ削除行の位置に変換する（並列の古い側の行は、左の面の
-  /// その行）。
+  /// 面 `surface` で、行 `target` の上端から次の行の上端まで（行の下に置いたスレッドの絵を含む）を中央に置いて見せる。
   private func revealLine(
-    _ target: DiffLine, on surface: any TextSurface, hunks: [LineHunk], newSide: DiffRows.Side
+    _ target: DiffLine, on surface: any TextSurface, plan: RowPlan, motion: ScrollMotion
   ) {
     let old = target.version == .old
-    let lines = old ? oldSide.lines : newSide.lines
+    let lines = old ? oldSide.lines : plan.newSide.lines
     let line = min(target.line, max(0, lines - 1))
     let inlineOld = old && presented != .side
     let row = { (line: Int) -> LineRow in
-      inlineOld
-        ? DiffRows.lineRow(of: DiffRows.Anchor(line: line, added: 0), hunks, side: false)
-        : LineRow(line: line)
+      guard inlineOld else { return LineRow(line: line) }
+      let anchor = DiffRows.Anchor(line: line, added: 0)
+      switch plan {
+      case .twoWay(let hunks, _):
+        return DiffRows.lineRow(of: anchor, hunks, side: false)
+      case .layered(let segments, _):
+        return DiffRows.layeredLineRow(of: anchor, segments, side: false)
+      }
     }
     surface.reveal(
       from: surface.position(ofLineRow: row(line)), to: surface.position(ofLineRow: row(line + 1)),
-      policy: .center)
+      policy: .center, motion: motion)
   }
 
-  /// 利用者が diff の面を操作した（スクロール・押下・打鍵）。行とスレッドを見せるという頼みを破棄する——読んでいる最中・
-  /// 返信を打っている最中に、後から置かれたスレッドへ画面を動かさない。
+  /// 差分を表示できないため、預かっている行とスレッドの見せる頼みを失敗として終わらせる。
+  func failReveals() {
+    let lineMotion = lineReveal?.motion
+    lineReveal = nil
+    if let lineMotion { onRevealFail?(lineMotion) }
+    comments?.failRevealIfPending()
+  }
+
+  /// 利用者が diff の面を操作した（スクロール・押下・打鍵）。行とスレッドを見せるという頼みを破棄する。
   func userDidInput() {
     lineReveal = nil
     comments?.userDidOperate()

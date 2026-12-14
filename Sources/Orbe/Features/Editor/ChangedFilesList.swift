@@ -1,22 +1,27 @@
 import Foundation
 
-/// Changes の変更ファイルの一覧の行の組——ソース管理パネルの状態の 2 区分（どちらもパス順）の写し。区分ごとに見出しの行
-/// （「ステージされている変更 N」「変更 N」）を置き、0 件の区分は見出しごと出さない。行の番号から、見出しの行か、どの区分の
-/// 何番目のファイルかを計算で答える。同一性は、その行の diff の識別（`EditorDiff.Key`）。
+/// Changes の変更ファイルの一覧の行の組——先頭に「すべての変更」の親の行（件数 0 では出さない）を置き、続けてソース管理
+/// パネルの状態の 2 区分（どちらもパス順）を並べる。区分ごとに親の行（区分の名前と件数。選ぶとその区分の一覧）を置き、その下に
+/// ファイルの行を並べる。0 件の区分は親の行ごと出さない。行の番号から、親の行か、どの区分の何番目のファイルかを計算で答える。
+/// 同一性は、親の行はその一覧の識別（`DiffListID`）、ファイルの行はその行の diff の識別（`EditorDiff.Key`）。
 struct ScmChangedFilesRows: EditorItemListRows {
   let root: String
   let changes: ScmChanges
+  private let allTitle: String
   private let titles: [ScmSection: String]
-  /// 出す区分と、その見出しの行の番号。
-  private let sections: [(section: ScmSection, heading: Int)]
+  /// 出す区分と、その親の行の番号。
+  private let sections: [(section: ScmSection, parent: Int)]
   let count: Int
 
-  init(root: String, changes: ScmChanges, titles: [ScmSection: String]) {
+  init(
+    root: String, changes: ScmChanges, allTitle: String, titles: [ScmSection: String]
+  ) {
     self.root = root
     self.changes = changes
+    self.allTitle = allTitle
     self.titles = titles
-    var sections: [(section: ScmSection, heading: Int)] = []
-    var next = 0
+    var sections: [(section: ScmSection, parent: Int)] = []
+    var next = changes.all.isEmpty ? 0 : 1
     for section in [ScmSection.staged, .changes] {
       let files = changes.files(in: section).count
       guard files > 0 else { continue }
@@ -28,55 +33,52 @@ struct ScmChangedFilesRows: EditorItemListRows {
   }
 
   func row(at index: Int) -> EditorItemListRow {
+    if !changes.all.isEmpty, index == 0 {
+      return .parent(title: allTitle, count: changes.count)
+    }
     let (section, offset) = locate(index)
     let files = changes.files(in: section)
-    guard let offset else {
-      return .heading(title: titles[section] ?? "", count: files.count, key: nil)
-    }
+    guard let offset else { return .parent(title: titles[section] ?? "", count: files.count) }
     let file = files[offset]
     return .file(.changed(file.path, badge: file.badge))
   }
 
   func id(at index: Int) -> AnyHashable? {
+    if !changes.all.isEmpty, index == 0 { return DiffListID.allChanges }
     let (section, offset) = locate(index)
-    guard let offset else { return nil }
+    guard let offset else { return DiffListID.section(section) }
     return EditorDiff.Key(
-      root: root, path: changes.files(in: section)[offset].path,
-      kind: section == .staged ? .staged : .workingTree)
+      root: root, path: changes.files(in: section)[offset].path, kind: section.diffKind)
   }
 
   func index(of id: AnyHashable) -> Int? {
-    guard let key = id.base as? EditorDiff.Key, key.root == root else { return nil }
-    let section: ScmSection
-    switch key.kind {
-    case .staged: section = .staged
-    case .workingTree: section = .changes
-    case .pullRequest: return nil
+    if let list = id.base as? DiffListID {
+      switch list {
+      case .allChanges: return changes.all.isEmpty ? nil : 0
+      case .section(let section): return sections.first { $0.section == section }?.parent
+      case .pullRequestOverview: return nil
+      }
     }
-    guard let heading = sections.first(where: { $0.section == section })?.heading else {
-      return nil
-    }
-    return changes.index(in: section, path: key.path).map { heading + 1 + $0 }
+    guard let key = id.base as? EditorDiff.Key, key.root == root,
+      let section = ScmSection(key.kind),
+      let parent = sections.first(where: { $0.section == section })?.parent
+    else { return nil }
+    return changes.index(in: section, path: key.path).map { parent + 1 + $0 }
   }
 
-  /// 行 `index` の区分と、区分の中の番号（見出しの行なら nil）。
+  /// 行 `index` の区分と、区分の中の番号（親の行なら nil）。
   private func locate(_ index: Int) -> (ScmSection, Int?) {
-    let part = sections.last { $0.heading <= index } ?? sections[0]
-    let offset = index - part.heading - 1
+    let part = sections.last { $0.parent <= index } ?? sections[0]
+    let offset = index - part.parent - 1
     return (part.section, offset < 0 ? nil : offset)
   }
 }
 
-/// PR の変更ファイルの一覧の行の組——「概要」の行、見出しの行（「変更ファイル N」）と、変更ファイルを PR のパネルの今の表示
-/// （ツリーかリスト）の並びに置いた列。行 0 が「概要」、行 1 が見出し、行 i + 2 がファイル i。確認済みは作った時点の写しで、
-/// 確認済みのファイルは名前を弱い色にする。同一性は、「概要」の行は `overview`、ファイルの行はその行の PR の diff の識別
-/// （`EditorDiff.Key`）。
+/// PR の変更ファイルの一覧の行の組——先頭に親の行「概要（すべての変更）」、見出しの行（「変更ファイル N」）と、変更ファイルを
+/// PR のパネルの今の表示（ツリーかリスト）の並びに置いた列。行 0 が親の行、行 1 が見出し、行 i + 2 がファイル i。確認済みは
+/// 作った時点の写しで、確認済みのファイルは名前を弱い色にする。同一性は、親の行はその概要の一覧の識別
+/// （`DiffListID.pullRequestOverview`）、ファイルの行はその行の PR の diff の識別（`EditorDiff.Key`）。
 struct PrChangedFilesRows: EditorItemListRows {
-  /// 「概要」の行の同一性。
-  struct Overview: Hashable {}
-
-  static let overview = AnyHashable(Overview())
-
   let root: String
   let state: PullRequestState
   /// 変更ファイルの並び（PR ごとの状態が持つ、ツリーかリストの並び）。
@@ -89,7 +91,7 @@ struct PrChangedFilesRows: EditorItemListRows {
 
   func row(at index: Int) -> EditorItemListRow {
     switch index {
-    case 0: return .action(overviewTitle)
+    case 0: return .parent(title: overviewTitle, count: nil, icon: .overview)
     case 1: return .heading(title: title, count: order.files.count, key: nil)
     default:
       let file = order.files[index - 2]
@@ -102,7 +104,7 @@ struct PrChangedFilesRows: EditorItemListRows {
 
   func id(at index: Int) -> AnyHashable? {
     switch index {
-    case 0: return Self.overview
+    case 0: return DiffListID.pullRequestOverview(state)
     case 1: return nil
     default:
       return EditorDiff.Key(
@@ -111,7 +113,9 @@ struct PrChangedFilesRows: EditorItemListRows {
   }
 
   func index(of id: AnyHashable) -> Int? {
-    if id == Self.overview { return 0 }
+    if case .pullRequestOverview(let other)? = id.base as? DiffListID {
+      return other === state ? 0 : nil
+    }
     guard let key = id.base as? EditorDiff.Key, key.root == root,
       key.kind == .pullRequest(state)
     else { return nil }
@@ -131,9 +135,10 @@ extension EditorItemListRow.File {
 }
 
 /// 変更ファイルの一覧を一覧の器に載せる側。中身は、今の画面で決まる——Changes はソース管理パネルの状態の 2 区分、PR は
-/// 「概要」と PR の変更ファイル。ファイルの行を決めたら（↵・クリック）、その diff を開いて本文へフォーカスを
-/// 移し（左の列の一覧でも、その行が選ばれる）、「概要」の行を決めたら、本体を概要にする（左の列の一覧でも「概要」の行が
-/// 選ばれる）。詳細は持たない。
+/// 「概要（すべての変更）」と PR の変更ファイル。ファイルの行を決めたら（↵・クリック）、その diff を開いて本文へフォーカスを
+/// 移す（左の列の一覧でも、その行が選ばれる）。区分の親の行を決めたら、その区分の一覧を出して本文へフォーカスを移す（左の列の
+/// 一覧でも、その区分の見出しが選ばれる）。「概要（すべての変更）」の行を決めたら、本体を概要の一覧にして本文へフォーカスを移す
+/// （左の列の一覧でも「概要」の行が選ばれる）。詳細は持たない。
 @MainActor
 final class ChangedFilesList: EditorItemListOwner {
   private unowned let pane: EditorPaneView
@@ -142,11 +147,11 @@ final class ChangedFilesList: EditorItemListOwner {
     self.pane = pane
   }
 
-  /// 開いたときに選ぶ行は、本体の diff の行（一覧に無ければ選ばない）か、本体が概要なら「概要」の行。PR の行は worktree の
-  /// 今の PR の状態から組み、今の PR を読み直している間は、本体の PR の diff の状態から組む。
+  /// 開いたときに選ぶ行は、本体の diff の行（一覧に無ければ選ばない）か、本体が一覧ならその親の行。PR の行は worktree の
+  /// 今の PR の状態から組み、今の PR を読み直している間は、本体の PR の一覧や個別の状態から組む。
   func itemListContent() -> EditorItemListContent {
     let language = pane.localization.language
-    var shown = pane.diff.map { AnyHashable($0.id) }
+    let shown = pane.diff.map { AnyHashable($0.id) } ?? pane.shownDiffList.map { AnyHashable($0) }
     let rows: any EditorItemListRows
     if pane.group?.editor.screen == .pullRequest,
       let state = pane.pullRequest.state ?? shownPullRequestState
@@ -155,12 +160,12 @@ final class ChangedFilesList: EditorItemListOwner {
         root: pane.pullRequest.root, state: state,
         order: state.changedFiles.order(asTree: pane.pullRequest.asTree),
         viewed: state.viewedSnapshot,
-        overviewTitle: L10n.string(.editorPrOverview, language),
+        overviewTitle: L10n.string(.editorPrOverviewAllChanges, language),
         title: L10n.string(.editorPrFiles, language))
-      if case .overview = pane.body { shown = PrChangedFilesRows.overview }
     } else {
       rows = ScmChangedFilesRows(
         root: pane.scm.root, changes: pane.scm.changes,
+        allTitle: L10n.string(.editorScmAllChanges, language),
         titles: [
           .staged: L10n.string(.editorScmStaged, language),
           .changes: L10n.string(.editorScmChanges, language),
@@ -177,17 +182,21 @@ final class ChangedFilesList: EditorItemListOwner {
       ])
   }
 
-  /// 本体の PR の diff の PR ごとの状態。
+  /// 本体の PR の個別または概要の一覧の PR ごとの状態。
   private var shownPullRequestState: PullRequestState? {
-    guard case .pullRequest(let state)? = pane.diff?.id.kind else { return nil }
-    return state
+    if case .pullRequest(let state)? = pane.diff?.id.kind { return state }
+    if case .pullRequestOverview(let state)? = pane.shownDiffList { return state }
+    return nil
   }
 
   func itemListDetail(of id: AnyHashable) -> EditorItemListContent? { nil }
 
   func itemListCommit(_ id: AnyHashable) -> EditorItemListOutcome {
-    if id == PrChangedFilesRows.overview {
-      pane.showOverview()
+    if let list = id.base as? DiffListID {
+      switch list {
+      case .allChanges, .section: pane.openScmList(list, .commit)
+      case .pullRequestOverview(let state): pane.openPullRequestOverview(state, .commit)
+      }
     } else if let key = id.base as? EditorDiff.Key {
       pane.openScmDiff(key, .commit)
     }

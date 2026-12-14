@@ -29,7 +29,7 @@ extension EditorDiffTests {
   }
 
   /// パスは最後の `/` でフォルダとファイル名に分かれ、Changes の状態の字と「ファイルを開く」を押せるかは、その区分の行が決める。
-  /// 行が無ければ状態の字を出さず、新しい側に文書を使っていれば押せる。印の丸は作業ツリー diff だけ。
+  /// 行が無ければ状態の字を出さず、新しい側に文書を使っていれば押せる。印の丸は作業ツリー diff と「すべての変更」だけ。
   func testTheChangesHeaderComesFromTheRow() {
     let header = DiffFileHeader(
       key("Sources/App/a.swift", .workingTree),
@@ -41,6 +41,12 @@ extension EditorDiffTests {
     XCTAssertEqual(header.mark, .diskChanged)
     XCTAssertTrue(header.canOpenFile)
     XCTAssertNil(header.viewed, "Changes に確認済みは無い")
+
+    let allChanges = DiffFileHeader(
+      key("Sources/App/a.swift", .allChanges),
+      facts: .changes(file("Sources/App/a.swift", .added, opens: true), usesDocument: true),
+      mark: .unsaved)
+    XCTAssertEqual(allChanges.mark, .unsaved, "「すべての変更」も未保存・ディスク変更の印を出す")
 
     let removed = DiffFileHeader(
       key("gone.txt", .staged),
@@ -77,8 +83,12 @@ extension EditorDiffTests {
   /// ソース管理の区分の列から、パスでファイルを引く（列はパス順——同じ階層ではファイルがフォルダより先。区分が違えば
   /// 引かない）。
   func testTheChangesListFindsAFileByPath() {
-    let files = ["b.txt", "z.txt", "a/b.txt", "a/c/d.txt"].map { file($0, .modified, opens: true) }
-    let changes = ScmChanges(staged: [], changes: files, head: nil, stagedVersions: [:])
+    let entries = Dictionary(
+      uniqueKeysWithValues: ["b.txt", "z.txt", "a/b.txt", "a/c/d.txt"].map {
+        ($0, GitStatus.Entry(staged: nil, unstaged: .modified))
+      })
+    let changes = ScmChanges.build(
+      GitStatus(entries: entries, untrackedDirectories: [], branch: nil, stagedVersions: [:]))
     for path in ["a/b.txt", "a/c/d.txt", "b.txt", "z.txt"] {
       XCTAssertEqual(changes.file(in: .changes, path: path)?.path, path)
     }
@@ -240,12 +250,8 @@ extension EditorDiffTests {
     let draft = try XCTUnwrap(layer.draft(at: .at(.new, 1)))
 
     let body = pane.bodyRect
-    try click(
-      pane,
-      at: NSPoint(
-        x: body.minX + Theme.Layout.editorDiffHeaderLeadingPullRequest
-          + Theme.Layout.editorPrCheckbox / 2,
-        y: body.minY + Theme.Layout.editorDiffHeader / 2))
+    let check = try headerButtonFrame(.check, in: list, of: diff.id, width: body.width)
+    try click(pane, at: NSPoint(x: body.minX + check.midX, y: body.minY + check.midY))
     pumpMain(until: { state.isViewed("a.txt") }, "確認済みが付く")
     XCTAssertTrue(window.firstResponder === list.stack.responder, "焦点は差分の面の並びのまま")
     XCTAssertTrue(list.stack.keySurface === surface, "キーの行き先は面のまま")
@@ -266,13 +272,23 @@ extension EditorDiffTests {
     XCTAssertTrue(window.firstResponder === list, "前提: 列に焦点")
 
     let body = pane.bodyRect
-    try click(
-      pane,
-      at: NSPoint(
-        x: body.minX + Theme.Layout.editorDiffHeaderLeadingPullRequest
-          + Theme.Layout.editorPrCheckbox / 2,
-        y: body.minY + Theme.Layout.editorDiffHeader / 2))
+    let diffList = try XCTUnwrap(pane.diffList)
+    let check = try headerButtonFrame(.check, in: diffList, of: diff.id, width: body.width)
+    try click(pane, at: NSPoint(x: body.minX + check.midX, y: body.minY + check.midY))
     pumpMain(until: { state.isViewed("a.txt") }, "確認済みが付く")
     XCTAssertTrue(window.firstResponder === list, "焦点は列のまま")
+  }
+
+  private func headerButtonFrame(
+    _ control: DiffHeaderControl, in list: EditorDiffList, of key: EditorDiff.Key, width: CGFloat
+  ) throws -> CGRect {
+    let zone = try XCTUnwrap(list.headers[key])
+    let picture = zone.picture(width: width)
+    return try XCTUnwrap(
+      picture.layers.flatMap(\.layer.elements).compactMap { element -> CGRect? in
+        guard case .button(let button) = element, button.id.base as? DiffHeaderControl == control
+        else { return nil }
+        return button.frame
+      }.first)
   }
 }

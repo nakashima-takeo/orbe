@@ -51,7 +51,8 @@ final class EditorDiffTests: OrbeTestCase {
       tab.group.editor.documents.map(\.url.lastPathComponent), ["a.txt"],
       "diff は開いている文書の列に入らない")
 
-    XCTAssertTrue(try tab.group.editor.openDiff(id("a.txt", .workingTree)) === diff, "開き直さない")
+    XCTAssertTrue(
+      try tab.group.editor.openDiff(id("a.txt", .workingTree)) === diff, "開き直さない")
 
     tab.group.editor.show(document)
     XCTAssertTrue(pane.document === document)

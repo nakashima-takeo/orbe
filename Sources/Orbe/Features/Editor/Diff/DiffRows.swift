@@ -240,7 +240,7 @@ enum DiffRows {
   }
 
   /// 区間の始まりの昇順の列。同じ行に重ねて置けば後の方を残し、面の行の外（`limit` 以上）は置かない。
-  private struct Spans {
+  struct Spans {
     let limit: Int
     private(set) var items: [LineSpan] = []
 

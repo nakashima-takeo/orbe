@@ -296,7 +296,7 @@ extension FramePerfTests {
       old += 3
       spans.append(LineSpan(line: start + 6, style: 0, markGroup: group))
     }
-    return SurfaceRows(insertions: insertions, spans: spans, source: source)
+    return SurfaceRows(insertions: insertions, spans: spans, sources: [source])
   }
 
   /// 並列の左右——12 行ごとの周期の 6 行目から 3 行の詰め物を、左は奇数、右は偶数の周期に置き（→ `paddedRows`）、4 周期の

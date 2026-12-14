@@ -78,11 +78,17 @@ enum Shaders {
 
     // kind 0: 角の丸い矩形。kind 1: 右向きの三角（左辺が底辺）。kind 2: 右上がりの斜線で塗る矩形——pattern は下位から
     // 起点のずれ 12 ビット・横の周期 12 ビット・線の横の幅 8 ビット（どれも装置の画素）で、矩形の左上からの画素 (x, y) は
-    // (x + y + 起点のずれ) を周期で割った余りが幅より小さければ線。
+    // (x + y + 起点のずれ) を周期で割った余りが幅より小さければ線。kind 3: 水平破線——pattern の並びは kind 2 と同じで、
+    // (x + 起点のずれ) を周期で割った余りが幅より小さければ線。
     fragment float4 shape_fragment(ShapeOut in [[stage_in]]) {
       if (in.kind == 2) {
         uint2 p = uint2(in.local);
         uint phase = (p.x + p.y + (in.pattern & 0xFFF)) % ((in.pattern >> 12) & 0xFFF);
+        float on = phase < (in.pattern >> 24) ? in.color.a : 0.0;
+        return float4(in.color.rgb * on, on);
+      }
+      if (in.kind == 3) {
+        uint phase = (uint(in.local.x) + (in.pattern & 0xFFF)) % ((in.pattern >> 12) & 0xFFF);
         float on = phase < (in.pattern >> 24) ? in.color.a : 0.0;
         return float4(in.color.rgb * on, on);
       }

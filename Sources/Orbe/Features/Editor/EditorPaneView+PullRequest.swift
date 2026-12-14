@@ -1,9 +1,32 @@
 import AppKit
+import OrbeEditorCore
 import SwiftUI
 
-/// PR のパネルとレビューのポップアップの結線——行から PR の diff か概要を本体に出す・ツリーかリストかのアプリ全体の選択・
+/// PR のパネルとレビューのポップアップの結線——行から PR の diff か概要の一覧を本体に出す・ツリーかリストかのアプリ全体の選択・
 /// 焦点・パネルの中のキー（列の ⌘↑）・未送信のコメントの行と、概要の未解決のスレッドの行からその場所へ移る。
 extension EditorPaneView {
+  /// PR の概要の一覧へ最後に同期させた一覧・PR の状態とファイル列・確認済みの版。
+  /// `list`・`state` を弱参照で持ち、解放後のアドレス再利用による新規一覧との誤一致を防ぐ。
+  struct PullRequestOverviewSync {
+    weak var list: EditorDiffList?
+    weak var state: PullRequestState?
+    var filesVersion: Int
+    var asTree: Bool
+    var root: String
+    var viewedVersion: Int
+
+    func matchesFiles(
+      list: EditorDiffList, state: PullRequestState, filesVersion: Int, asTree: Bool, root: String
+    ) -> Bool {
+      self.list === list && self.state === state && self.filesVersion == filesVersion
+        && self.asTree == asTree && self.root == root
+    }
+
+    func matchesViewed(list: EditorDiffList, state: PullRequestState, viewedVersion: Int) -> Bool {
+      self.list === list && self.state === state && self.viewedVersion == viewedVersion
+    }
+  }
+
   static func pullRequestList(_ panel: PrPanel) -> RowList<PrListSource> {
     RowList(source: PrListSource(panel: panel), rowHeight: Theme.Layout.editorRow)
   }
@@ -12,23 +35,23 @@ extension EditorPaneView {
     RowList(source: PrCommitListSource(panel: panel), rowHeight: Theme.Layout.editorPrCommitNoteRow)
   }
 
-  /// 概要の host（中身は `wirePullRequest` と環境を配るたびに、今の PR のパネルと環境で作り直す）。
-  static func overviewHost(_ panel: PrPanel) -> NSHostingView<PrOverviewRoot> {
+  /// PR の案内の host（中身は `wirePullRequest` と環境を配るたびに、今の PR のパネルと環境で作り直す）。
+  static func pullRequestNoticeHost(_ panel: PrPanel) -> NSHostingView<PrNoticeRoot> {
     NSHostingView(
-      rootView: PrOverviewRoot(
+      rootView: PrNoticeRoot(
         panel: panel, localization: LocalizationStore(language: .systemDefault),
         fontResolver: ChromeFontResolver()))
   }
 
-  /// 概要の host の中身。ボタンの外を押すと、面が焦点を取る。
-  func overviewRoot() -> PrOverviewRoot {
-    PrOverviewRoot(
+  /// PR の案内の host の中身。ボタンの外を押すと、面が焦点を取る。
+  func pullRequestNoticeRoot() -> PrNoticeRoot {
+    PrNoticeRoot(
       panel: pullRequest, localization: localization, fontResolver: fontResolver,
       onPress: { [weak self] in self?.focusEditor() })
   }
 
   func wirePullRequest() {
-    overviewHost.rootView = overviewRoot()
+    pullRequestNoticeHost.rootView = pullRequestNoticeRoot()
     pullRequest.onOpenDiff = { [weak self] key, opening in self?.openScmDiff(key, opening) }
     pullRequest.onShowOverview = { [weak self] in self?.showOverview() }
     pullRequest.onRevealThread = { [weak self] in
@@ -38,6 +61,7 @@ extension EditorPaneView {
       self?.syncPullRequestDiffPath()
       self?.reviewPopup.pullRequestDidChange()
       self?.reconcileWithLists()
+      self?.syncPullRequestOverviewList()
       self?.refreshCurrentItem()
       self?.onPullRequestChange()
     }
@@ -49,6 +73,7 @@ extension EditorPaneView {
     pullRequest.filesAsTree = { [weak self] in self?.sidebar.pullRequestFilesAsTree ?? true }
     pullRequest.onViewAsTree = { [weak self] asTree in
       self?.sidebar.setPullRequestFilesAsTree(asTree)
+      self?.syncPullRequestOverviewList()
     }
     reviewPopup.onReveal = { [weak self] in
       self?.reveal(path: $0.path, thread: $0.thread, comment: $0.id)
@@ -69,7 +94,7 @@ extension EditorPaneView {
     return true
   }
 
-  /// PR のパネルへ、本体の PR の diff のファイル（worktree の今の PR の diff のときだけ）を写す——絞り込みに掛けずに残す行。
+  /// PR のパネルへ、本体の PR の個別の diff のファイル（worktree の今の PR の diff のときだけ）を写す——絞り込みに掛けずに残す行。
   func syncPullRequestDiffPath() {
     let diff = group?.editor.diff(on: .pullRequest)
     guard case .pullRequest(let state)? = diff?.id.kind, state === pullRequest.state else {
@@ -79,10 +104,123 @@ extension EditorPaneView {
     pullRequest.diffPath = diff?.id.path
   }
 
-  /// 本体を PR の概要にし（PR の diff を閉じる）、左の列で「概要」の行を選ぶ。焦点は動かさない。
+  /// PR `state` の概要と全変更ファイルの一覧を本体に出す（画面は選ばない）。同じ PR の一覧を保持していれば位置と区画ごとの
+  /// 状態を残したまま出し直し、無ければ先頭に概要の絵を添えて作る。中身がまだ読めていなければ何もしない。
+  @discardableResult
+  func showPullRequestOverviewList(of state: PullRequestState) throws -> EditorDiffList? {
+    guard let session = group?.editor, state.content != nil else { return nil }
+    let id = DiffListID.pullRequestOverview(state)
+    let lead: (any EditorDiffLead)? =
+      session.heldDiffList(on: .pullRequest)?.id == id
+      ? nil : PrOverviewZone(panel: pullRequest, state: state, language: session.surfaces.language)
+    return try session.showDiffList(id, files: pullRequestOverviewFiles(of: state), lead: lead)
+  }
+
+  /// PR `state` の概要の一覧を本体に出し、左の列で「概要」の行を選び、PR の画面を選ぶ（列の外から開く入口）。出せなければ
+  /// beep し、画面を選ばない。
+  func openPullRequestOverview(_ state: PullRequestState, _ opening: ScmPanel.Opening) {
+    guard let group else { return }
+    do {
+      guard try showPullRequestOverviewList(of: state) != nil else { return }
+    } catch {
+      NSSound.beep()
+      return
+    }
+    revealListRow(.pullRequestOverview(state))
+    group.editor.selectScreen(.pullRequest)
+    focusBodyIfAsked(opening)
+  }
+
+  /// 本体を PR の概要の一覧にし（中身が無ければ差分の表示を閉じて案内へ）、左の列で「概要」の行を選ぶ。焦点は動かさない。
   func showOverview() {
     pullRequest.select(.overview)
-    group?.editor.closeDiff(on: .pullRequest)
+    guard let state = pullRequest.state, state.content != nil else {
+      group?.editor.closeDiff(on: .pullRequest)
+      return
+    }
+    if (try? showPullRequestOverviewList(of: state)) == nil { NSSound.beep() }
+  }
+
+  /// 本体に出ている PR の概要の一覧を、変更ファイルの列・ツリーかリストかの順・確認済みに追従させる。
+  func syncPullRequestOverviewList() {
+    guard let session = group?.editor,
+      let held = session.heldDiffList(on: .pullRequest),
+      case .pullRequestOverview(let state) = held.id,
+      diffList === held.list
+    else { return }
+    syncPullRequestOverviewList(held.list, of: state)
+  }
+
+  /// 概要の一覧 `list` を PR `state` の変更ファイルの列・並び順・確認済みへ同期させ、無効になった保留中の見せる頼みを
+  /// 破棄してから、列に入った保留を再開する。ファイル列と確認済みの元が前回と同じなら再同期を O(1) で省く。
+  func syncPullRequestOverviewList(_ list: EditorDiffList, of state: PullRequestState) {
+    let filesChanged =
+      trackedPullRequestOverview?.matchesFiles(
+        list: list, state: state, filesVersion: state.filesVersion, asTree: pullRequest.asTree,
+        root: pullRequest.root) != true
+    let viewedChanged =
+      filesChanged
+      || trackedPullRequestOverview?.matchesViewed(
+        list: list, state: state, viewedVersion: state.viewedVersion) != true
+    if filesChanged || viewedChanged {
+      list.perform {
+        if filesChanged {
+          let files = pullRequestOverviewFiles(of: state)
+          if list.files != files { list.setFiles(files) }
+        }
+        if viewedChanged {
+          list.followMarks { state.isViewed($0.path) }
+        }
+      }
+      trackedPullRequestOverview = PullRequestOverviewSync(
+        list: list, state: state, filesVersion: state.filesVersion, asTree: pullRequest.asTree,
+        root: pullRequest.root, viewedVersion: state.viewedVersion)
+    }
+    if pullRequest.state !== state || !state.isOpenPullRequest {
+      list.endReveal()
+    }
+    prunePendingReveal(on: list, of: state)
+    list.resumePendingRevealIfPresent()
+  }
+
+  /// 概要の一覧 `list` に保留中の見せる頼みが残っているとき、PR が今の open な PR でなくなった・対象スレッドが置けないと
+  /// 確定した・揃える読みをやめた・両端を求められなかった・版が揃っているのに変更ファイルに含まれないパスであれば破棄する。
+  private func prunePendingReveal(on list: EditorDiffList, of state: PullRequestState) {
+    guard let pending = list.pendingReveal else { return }
+    guard pullRequest.state === state, state.isOpenPullRequest else {
+      list.endReveal()
+      return
+    }
+    if state.stoppedAligning || state.boundsFailedForCurrentContent {
+      list.endReveal()
+      return
+    }
+    let headsMatched =
+      state.content != nil && state.review != nil
+      && state.content?.headCommit == state.review?.headCommit
+    switch pending.target {
+    case .thread(let threadID, _, _):
+      if let thread = state.review?.threads.first(where: { $0.id == threadID }) {
+        if state.currentPlacement(of: thread) == .unplaceable {
+          list.endReveal()
+        }
+      } else if headsMatched {
+        list.endReveal()
+      }
+    case .line:
+      if headsMatched, !state.isReading, !state.isReadingReview,
+        !state.changedFiles.contains(pending.key.path)
+      {
+        list.endReveal()
+      }
+    }
+  }
+
+  /// PR `state` の概要の一覧に並べるファイルの列（左の列の表示と同じ順）。
+  private func pullRequestOverviewFiles(of state: PullRequestState) -> [EditorDiff.Key] {
+    state.changedFiles.order(asTree: pullRequest.asTree).files.map {
+      EditorDiff.Key(root: pullRequest.root, path: $0.path, kind: .pullRequest(state))
+    }
   }
 
   /// 焦点が PR のパネルの列にあるか（列のために面が預かっている焦点を含む）。
@@ -91,17 +229,27 @@ extension EditorPaneView {
       && (pullRequest.isListFocused || heldListFocus == .pullRequest)
   }
 
-  /// ファイル `path` のスレッド `thread` のコメント `comment` の場所へ移る——そのパスの PR の diff を、左の列の行を Enter で
-  /// 開くのと同じ口で開き（行を選び、本文へ焦点を移す）、コメントの層に、そのスレッドを開いて、置いたらその行と
-  /// コメント `comment` を見せるよう頼む。
+  /// ファイル `path` のスレッド `thread` のコメント `comment` の場所へ移る——概要の一覧を出し、「概要」の行を選び、確認済みへの
+  /// 追従を当ててから本文へ焦点を移し、そのファイルのスレッドをなめらかに見せてしばらく強調する。版を揃える読みの途中などで
+  /// 一覧にそのファイルがまだ無いときは、一覧の保留として覚え、列に入った時点で送る。
   private func reveal(path: String, thread: String, comment: String) {
-    guard let key = pullRequest.diffKey(of: path) else { return }
-    if pullRequest.reveal(file: path) {
-      pullRequest.openSelection(.commit)
-    } else {
-      openScmDiff(key, .commit)
+    guard let state = pullRequest.state, state.content != nil,
+      let key = pullRequest.diffKey(of: path)
+    else { return }
+    do {
+      guard try showPullRequestOverviewList(of: state) != nil else { return }
+    } catch {
+      NSSound.beep()
+      return
     }
-    guard let diffList, diffList.files.contains(key) else { return }
-    diffList.reveal(.thread(thread, comment: comment), in: key)
+    revealListRow(.pullRequestOverview(state))
+    group?.editor.selectScreen(.pullRequest)
+    syncPullRequestOverviewList()
+    layoutSubtreeIfNeeded()
+    focusEditor()
+    guard let diffList else { return }
+    diffList.reveal(
+      .thread(thread, comment: comment, highlight: true), in: key, motion: .editorSmooth)
+    prunePendingReveal(on: diffList, of: state)
   }
 }

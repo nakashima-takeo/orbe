@@ -85,9 +85,12 @@ final class FakeTextSurface: TextSurface {
     RowPosition(line: row.line, offset: row.offset < 0 ? row.offset : row.segment)
   }
 
-  func reveal(from: RowPosition, to: RowPosition, policy: TextReveal) {}
+  func reveal(from: RowPosition, to: RowPosition, policy: TextReveal, motion: ScrollMotion) {}
 
-  func reveal(_ zone: SurfaceZone, from top: CGFloat, to bottom: CGFloat, policy: TextReveal) {}
+  func reveal(
+    _ zone: SurfaceZone, from top: CGFloat, to bottom: CGFloat, policy: TextReveal,
+    motion: ScrollMotion
+  ) {}
 
   func rowSourceRolesDidChange(_ ranges: IndexSet) {}
 
