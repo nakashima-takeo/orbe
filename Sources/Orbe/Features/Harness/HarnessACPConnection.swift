@@ -176,6 +176,9 @@ final class HarnessACPConnection: @unchecked Sendable {
       defaultName: options.kind.rawValue
     )
     sessionId = try await openSession(options: options, delivery: initResult.systemPromptDelivery)
+    let initialApprovalMode = try await applyApprovalMode(
+      preferredModes: options.preferredApprovalModes
+    )
     let initialModel: HarnessACPInitialModelOutcome?
     if let requested = options.initialModel {
       initialModel = try await applyInitialModel(
@@ -189,7 +192,8 @@ final class HarnessACPConnection: @unchecked Sendable {
       name: initResult.agentName,
       version: initResult.agentVersion,
       systemPromptDelivery: initResult.systemPromptDelivery,
-      initialModel: initialModel
+      initialModel: initialModel,
+      initialApprovalMode: initialApprovalMode
     )
     try markEstablished()
   }
@@ -227,7 +231,8 @@ final class HarnessACPConnection: @unchecked Sendable {
             reason: .rejected(detail)
           )
         case .executableNotFound, .spawnFailed, .unsupportedProtocolVersion,
-          .unsupportedCapability, .invalidResponse, .processExited, .connectionClosed:
+          .unsupportedCapability, .invalidResponse, .approvalModeUnavailable,
+          .processExited, .connectionClosed:
           throw acpError
         }
       }

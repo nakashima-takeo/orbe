@@ -1,6 +1,6 @@
 import Foundation
 
-/// 確定履歴（22 種）および進行中エントリ（3 種）をストリーム表示アイテムへ変換する純関数群。
+/// 確定履歴（23 種）および進行中エントリ（3 種）をストリーム表示アイテムへ変換する純関数群。
 enum HarnessStreamEntryMapper {
   static let maxBodyBlocks = 16
   static let maxBodyTextBytes = 64 * 1024
@@ -235,8 +235,8 @@ enum HarnessStreamEntryMapper {
             child: child, childKind: kind, group: group, cursor: cursor, context: context))
       ]
     case .askParentAccepted, .askUserAccepted, .userAnswered, .toolRejected, .autoApproved,
-      .groupHeld, .groupDelivered, .model, .deadlock, .outcome, .cancelled, .connected,
-      .released, .undelivered:
+      .groupHeld, .groupDelivered, .model, .approvalPolicy, .deadlock, .outcome, .cancelled,
+      .connected, .released, .undelivered:
       return mapSystemLogEntry(entry, id: baseId, at: index, scan: scan, context: context)
     }
   }
@@ -274,6 +274,8 @@ enum HarnessStreamEntryMapper {
       return [.log(mapGroupDelivered(id: id, group: group, children: children, context: context))]
     case .model(let modelEntry):
       return [.log(mapModel(id: id, entry: modelEntry))]
+    case .approvalPolicy(let policyEntry):
+      return [.log(mapApprovalPolicy(id: id, entry: policyEntry))]
     case .deadlock(let waitingChildren):
       return [.log(mapDeadlock(id: id, waitingChildren: waitingChildren, context: context))]
     case .outcome(let outcome):
@@ -308,5 +310,52 @@ enum HarnessStreamEntryMapper {
       return .working
     }
     return .idle
+  }
+}
+
+extension HarnessStreamEntryMapper {
+  static func mapApprovalPolicy(
+    id: String,
+    entry: HarnessApprovalPolicyEntry
+  ) -> HarnessStreamLogItem {
+    let safeRequested = HarnessTextSanitizer.sanitizeOptionalTitle(entry.requestedMode)
+    let safeApplied = HarnessTextSanitizer.sanitizeOptionalTitle(entry.appliedMode)
+    let dot: HarnessStreamLogItem.DotKind
+    let main: HarnessDisplayText
+    let note: HarnessDisplayText
+    switch entry.result {
+    case .switched:
+      dot = .done
+      if let safeApplied, let safeRequested, safeApplied != safeRequested {
+        main = .joined(separator: " · ", [.key(entry.policy.labelKey), .raw(safeApplied)])
+      } else {
+        main = .key(entry.policy.labelKey)
+      }
+      note = .key(.harnessLogNoteModelSwitched)
+    case .fallback:
+      dot = .warning
+      let arrow = [safeRequested, safeApplied].compactMap { $0 }.joined(separator: " → ")
+      main =
+        arrow.isEmpty
+        ? .key(entry.policy.labelKey)
+        : .joined(separator: " · ", [.key(entry.policy.labelKey), .raw(arrow)])
+      note = .key(.harnessLogNoteModelFallback)
+    case .rejected:
+      dot = .failure
+      main = .key(entry.policy.labelKey)
+      note = .key(.harnessLogNoteModelRejected)
+    }
+    var body = BodyBuilder()
+    if let err = entry.error { body.appendCode(err) }
+    body.appendDetailLine(.formatKey(.harnessLogDetailApprovalPolicy, entry.policy.labelKey))
+    if let safeRequested {
+      body.appendDetailLine(.formatString(.harnessLogDetailRequestedMode, safeRequested))
+    }
+    if let safeApplied {
+      body.appendDetailLine(.formatString(.harnessLogDetailAppliedMode, safeApplied))
+    }
+    return makeLog(
+      id: id, dot: dot, verb: .key(.harnessLogVerbApprovalPolicy), main: main, note: note,
+      bodyBlocks: body.build())
   }
 }

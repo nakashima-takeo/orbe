@@ -59,7 +59,18 @@ enum HarnessTabBinding {
 /// 致命終了直前に切り離し対象ハブから採取する読み取り専用の確定履歴スナップショット。
 struct HarnessConversationSnapshot: Equatable, Sendable {
   let cwd: String
+  let approvalPolicy: HarnessApprovalPolicy
   let sessions: [HarnessFrozenSession]
+
+  init(
+    cwd: String,
+    approvalPolicy: HarnessApprovalPolicy = .auto,
+    sessions: [HarnessFrozenSession]
+  ) {
+    self.cwd = cwd
+    self.approvalPolicy = approvalPolicy
+    self.sessions = sessions
+  }
 }
 
 struct HarnessFrozenSession: Equatable, Sendable {

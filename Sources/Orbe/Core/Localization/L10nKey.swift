@@ -1929,6 +1929,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogVerbAnswer
   case harnessLogVerbNotice
   case harnessLogVerbAutoApproved
+  case harnessLogVerbApprovalPolicy
   case harnessLogVerbWarning
   case harnessLogVerbCancelled
   case harnessLogVerbConnected
@@ -1992,6 +1993,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogDetailRequestedModel
   case harnessLogDetailCurrentModel
   case harnessLogDetailModelOptions
+  case harnessLogDetailApprovalPolicy
+  case harnessLogDetailRequestedMode
+  case harnessLogDetailAppliedMode
   case harnessLogDetailWaitChild
   case harnessLogDetailWaitParent
   case harnessLogDetailWaitUser
