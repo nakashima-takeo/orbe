@@ -237,12 +237,27 @@ extension HarnessDiffAndMarkdownTests {
     let expectedLarge =
       "Diff is too large to display inline. Open in the editor (⌘E) to inspect."
     XCTAssertTrue(editorLarge.contains(expectedLarge))
+
+    // 切り詰め後 empty (isTruncatedSource: true) は「差分はありません。」ではなく省略案内を出す。
+    let truncatedEmpty = renderedDiffBlockStrings(
+      path: "single.txt", result: .empty, allowsEditorInspect: false, isTruncatedSource: true,
+      localization: en)
+    XCTAssertTrue(truncatedEmpty.contains("Diff is too large to display inline."))
+    XCTAssertFalse(truncatedEmpty.contains("No changes."))
+    XCTAssertFalse(truncatedEmpty.contains { $0.contains("⌘E") })
+
+    let plainEmpty = renderedDiffBlockStrings(
+      path: "same.txt", result: .empty, allowsEditorInspect: false, isTruncatedSource: false,
+      localization: en)
+    XCTAssertTrue(plainEmpty.contains("No changes."))
+    XCTAssertFalse(plainEmpty.contains("Diff is too large to display inline."))
   }
 
   private func renderedDiffBlockStrings(
     path: String,
     result: HarnessDiffResult,
     allowsEditorInspect: Bool,
+    isTruncatedSource: Bool = false,
     localization: LocalizationStore
   ) -> [String] {
     let window = OrbeWindowFake(
@@ -250,7 +265,10 @@ extension HarnessDiffAndMarkdownTests {
       styleMask: [.borderless], backing: .buffered, defer: false)
     let hosting = NSHostingView(
       rootView: HarnessDiffBlockView(
-        path: path, result: result, allowsEditorInspect: allowsEditorInspect
+        path: path,
+        result: result,
+        allowsEditorInspect: allowsEditorInspect,
+        isTruncatedSource: isTruncatedSource
       )
       .frame(width: 640)
       .environment(\.localization, localization)
