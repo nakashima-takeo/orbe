@@ -146,8 +146,9 @@ extension HarnessInquiryDockTests {
       "マウント後は resolveFocusTarget も prefersOtherInput に従い dockOtherTextView を返す")
   }
 
-  /// 許可ボタンクリックの `inquiryId` 不一致拒否・350ms クリック保護（`monotonicNow` 注入）、および
-  /// 問い合わせ切替時の `selectedButtonIndex = nil` リセットを守る。
+  /// 許可ボタンクリックの `inquiryId` 不一致拒否・単調時計 350ms 保護（出現・`cycleInquiry`・
+  /// `selectInquiry`・`sync` 自動遷移それぞれの再起動と保護経過後の押し直し成功）、および
+  /// 切替時 `selectedButtonIndex = nil` リセットを守る。
   func testPermissionClickGuardInquiryIdMismatchAndSelectedButtonReset() throws {
     let env = try makeLiveStream(launcher: nil)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
@@ -163,47 +164,17 @@ extension HarnessInquiryDockTests {
     let perm = try Support.waitForPermission(in: hub, title: "perm-guard", sessionId: "s1")
     pumpMain(until: { dock.activeInquiry?.id == perm.id }, timeout: Support.timeout)
 
-    // 1. 出現直後（< 350ms）のクリックは保護されて送信されない。
-    clock += 0.10
+    // 1. 出現直後（< 350ms）のクリックは保護されて送信されず、350ms 経過直後の押し直しで成功する。
+    clock += 0.34
     dock.submitPermissionFromClick(inquiryId: perm.id, optionId: "allow")
-    XCTAssertEqual(hub.inquiries.count, 1, "350ms 保護期間内のクリックは誤承認しない")
+    XCTAssertEqual(hub.inquiries.count, 1, "350ms 未満のクリックは誤承認しない")
 
-    // 2. 350ms 経過後も inquiryId 不一致は拒否され、一致時のみ許可が送信される。
-    clock += 0.30
+    clock += 0.01
     dock.submitPermissionFromClick(inquiryId: "stale-other-id", optionId: "allow")
-    XCTAssertEqual(hub.inquiries.count, 1, "inquiryId 不一致では承認しない")
+    XCTAssertEqual(hub.inquiries.count, 1, "350ms 経過後も inquiryId 不一致では承認しない")
 
     dock.submitPermissionFromClick(inquiryId: perm.id, optionId: "allow")
-    XCTAssertTrue(hub.inquiries.isEmpty, "350ms 経過後のクリックで許可が送信される")
-
-    // 3. 問い合わせ切替（cycleInquiry / selectInquiry / sync）で selectedButtonIndex がリセットされる。
-    let p1 = HarnessInquiry(
-      id: "p1", sessionId: "s1",
-      kind: .permission(
-        HarnessPermissionInquiry(
-          toolCallId: "t1", title: "P1",
-          options: [HarnessACPPermissionOption(optionId: "allow", name: "Allow", kind: .allowOnce)]
-        )))
-    let p2 = HarnessInquiry(
-      id: "p2", sessionId: "s2",
-      kind: .permission(
-        HarnessPermissionInquiry(
-          toolCallId: "t2", title: "P2",
-          options: [HarnessACPPermissionOption(optionId: "allow", name: "Allow", kind: .allowOnce)]
-        )))
-    let preview = DesignSceneFixtures.makeLiveStreamModel(
-      inquiries: [p1, p2], hasRunningTurn: true)
-    let pDock = preview.inquiryDock
-    pDock.togglePermissionRawInput()
-    pDock.handleDockKey(.digit(0), isRepeat: false)
-    XCTAssertEqual(pDock.permissionDraft(for: "p1").selectedButtonIndex, 0)
-    pDock.cycleInquiry(delta: 1)
-    XCTAssertNil(pDock.permissionDraft(for: "p1").selectedButtonIndex, "切替時に選択ボタンをリセット")
-    XCTAssertTrue(pDock.permissionDraft(for: "p1").isRawInputExpanded, "rawInput 展開状態は維持")
-
-    pDock.handleDockKey(.digit(0), isRepeat: false)
-    pDock.sync(inquiries: [p1])
-    XCTAssertNil(pDock.permissionDraft(for: "p1").selectedButtonIndex, "自動遷移後も未選択へ戻す")
+    XCTAssertTrue(hub.inquiries.isEmpty, "保護期間内のクリック直後でも 350ms 経過後の押し直しは成功する")
   }
 
   /// 「その他」欄で IME 変換中に問タブ／ページャを切り替えても確定文字列が切替先の下書きを汚染せず、

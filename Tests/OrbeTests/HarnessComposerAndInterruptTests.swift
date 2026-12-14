@@ -135,6 +135,11 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     XCTAssertEqual(byName["shared"]?.kind, .skill(source: .repository, overridesUser: true))
     XCTAssertEqual(byName["repo-trusted"]?.kind, .skill(source: .repository, overridesUser: false))
     XCTAssertEqual(byName["user-only"]?.kind, .skill(source: .user, overridesUser: false))
+    let expectedUserDesc =
+      "line1 " + String(repeating: "d", count: HarnessTextSanitizer.defaultTitleLimit - 6)
+    XCTAssertEqual(
+      byName["user-only"]?.description, expectedUserDesc,
+      "実 SKILL.md の複数行・200 スカラ超の description が単一行化・200 スカラへ切り詰められる")
     XCTAssertNil(byName["repo-untrusted"], "未信頼リポジトリスキルは `/` 補完に出さない")
     XCTAssertNil(byName["Invalid Name"], "不正スキルは `/` 補完に出さない")
 
@@ -182,9 +187,10 @@ extension HarnessComposerAndInterruptTests {
     let userRoot = base.appendingPathComponent("home", isDirectory: true)
     let repoRoot = base.appendingPathComponent("repo", isDirectory: true)
 
+    let longMultiDesc = "|\n  line1\n  " + String(repeating: "d", count: 220)
     try writeSkill(
       at: userRoot.appendingPathComponent("skills/user-only/SKILL.md"), name: "user-only",
-      desc: "user")
+      desc: longMultiDesc)
     try writeSkill(
       at: userRoot.appendingPathComponent("skills/shared/SKILL.md"), name: "shared",
       desc: "u-shared")
@@ -315,7 +321,8 @@ extension HarnessComposerAndInterruptTests {
       description: "stale", source: .user, overridesUser: false)
     let freshSkill = HarnessRuntimeSkill(
       definition: HarnessSkillDefinition(name: "fresh-new", directory: "/new", body: ""),
-      description: "fresh", source: .user, overridesUser: false)
+      description: "\u{1B}[31mfresh\u{202E}\nline2\u{E0041}\u{1B}[0m", source: .user,
+      overridesUser: false)
 
     let actions = HarnessStreamActions(loadTrustedSkills: { _ in
       callCount += 1
@@ -348,9 +355,9 @@ extension HarnessComposerAndInterruptTests {
     firstGate.release()
     pumpMain(until: { firstReturned }, "遅着した旧世代ロードが完了する")
     nextTurn()
-    XCTAssertTrue(
-      composer.slashCandidates.contains { $0.name == "fresh-new" },
-      "新世代候補が維持される")
+    XCTAssertEqual(
+      composer.slashCandidates.first { $0.name == "fresh-new" }?.description, "fresh line2",
+      "注入スキルの説明文も ANSI・Bidi・Tag・改行を無害化して単一行にする")
     XCTAssertFalse(
       composer.slashCandidates.contains { $0.name == "stale-old" },
       "遅着した旧世代ロード結果が新世代候補を上書きしない")

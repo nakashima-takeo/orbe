@@ -132,11 +132,47 @@ extension HarnessEngineTests {
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= s1Outcomes + 2
-          && Support.outcomeCount(in: hub, sessionId: "s2") >= 1
+          && Support.outcomeCount(in: hub, sessionId: "s3") >= 1
           && !hub.deadlockedChildIds.isEmpty
       },
       timeout: Support.timeout, "親待ち膠着に到達")
     XCTAssertTrue(hub.hasActiveOrWaitingWork)
     XCTAssertFalse(hub.hasRunningTurn, "静止した膠着中はキーボード中断条件 hasRunningTurn == false")
+  }
+
+  /// `setModel(_:)` の選択肢不在拒否経路で、未無害化の `value` を無害化・有界化し、
+  /// 無害化後空文字を `"（空）"` へフォールバックして返り値と永続履歴の双方へ記録する。
+  func testSetModelRejectsUnknownValueWithSanitizationAndEmptyFallback() throws {
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(Support.makeOptions())
+    }
+    defer { Support.shutdown(hub) }
+
+    let dirtyResult = try Support.awaitMain {
+      await hub.setModel("\u{1B}[31mbad\u{202E}\nval\u{E0041}\u{1B}[0m")
+    }
+    let expectedDirty = "モデル「bad val」は現在の選択肢に存在しません。"
+    XCTAssertEqual(dirtyResult, .rejected(expectedDirty))
+    XCTAssertEqual(latestRejectedModelError(in: hub), expectedDirty)
+
+    let blankResult = try Support.awaitMain {
+      await hub.setModel(" \u{202E}\u{001B}[31m\n\u{0007}\u{E0041} ")
+    }
+    let expectedBlank = "モデル「（空）」は現在の選択肢に存在しません。"
+    XCTAssertEqual(blankResult, .rejected(expectedBlank))
+    XCTAssertEqual(latestRejectedModelError(in: hub), expectedBlank)
+
+    let longValue = String(repeating: "m", count: HarnessTextSanitizer.defaultTitleLimit + 50)
+    let longResult = try Support.awaitMain { await hub.setModel(longValue) }
+    let capped = String(repeating: "m", count: HarnessTextSanitizer.defaultTitleLimit)
+    let expectedLong = "モデル「\(capped)」は現在の選択肢に存在しません。"
+    XCTAssertEqual(longResult, .rejected(expectedLong))
+    XCTAssertEqual(latestRejectedModelError(in: hub), expectedLong)
+  }
+
+  private func latestRejectedModelError(in hub: HarnessHub) -> String? {
+    hub.entries(forSession: "s1").compactMap { entry -> String? in
+      if case .model(let model) = entry, model.result == .rejected { model.error } else { nil }
+    }.last
   }
 }

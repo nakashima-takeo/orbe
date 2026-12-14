@@ -68,10 +68,11 @@ extension HarnessComposerAndInterruptTests {
       stream: stream, textView: textView, hosting: hosting, window: window)
   }
 
-  /// `Esc` 後の非同期スキル到着でポップアップが復活しないこと、同一クエリ非同期到着時の明示選択維持、
+  /// `Esc` 後の非同期スキル到着でポップアップが復活しないこと、同一クエリ非同期到着時の明示／未操作選択、
   /// 履歴ブラウズ中の `/` 補完抑止、およびフォーカス離脱→復帰での補完候補再読込を守る。
   func testSlashEscAsyncNoResurrectExplicitAnchorHistorySuppressionAndFocusReload() {
-    verifyEscAsyncNoResurrectAndExplicitAnchorOnSameQuery()
+    verifyEscAsyncNoResurrect()
+    verifySameQueryAsyncExplicitAndImplicitSelection()
     verifyHistorySlashSuppressionAndFocusBlurReload()
   }
 
@@ -122,27 +123,19 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertEqual(h10, h6, accuracy: 0.5, "maxLines: 6 を超える行数では高さが頭打ちになる")
   }
 
-  private func verifyEscAsyncNoResurrectAndExplicitAnchorOnSameQuery() {
+  private func verifyEscAsyncNoResurrect() {
     let escGate = AsyncGate()
-    let anchorGate = AsyncGate()
-    defer {
-      escGate.release()
-      anchorGate.release()
-    }
-    var callCount = 0
-    var escFinished = false
+    defer { escGate.release() }
+    var started = false
+    var finished = false
     let deploy = HarnessRuntimeSkill(
       definition: HarnessSkillDefinition(name: "deploy", directory: "/d", body: ""),
       description: "deploy", source: .user, overridesUser: false)
 
     let actions = HarnessStreamActions(loadTrustedSkills: { _ in
-      callCount += 1
-      if callCount == 1 {
-        _ = await escGate.wait(resumeOnCancel: false)
-        escFinished = true
-        return [deploy]
-      }
-      _ = await anchorGate.wait(resumeOnCancel: false)
+      started = true
+      _ = await escGate.wait(resumeOnCancel: false)
+      finished = true
       return [deploy]
     })
     let stream = HarnessStreamModel.preview(
@@ -151,28 +144,64 @@ extension HarnessComposerAndInterruptTests {
     stream.focusCoordinator.setSimulatedFocus(.composer)
     let composer = stream.composer
 
-    // 1. Esc で閉じた直後に非同期ロードが完了しても同一トークンのままポップアップが復活しない。
     composer.updateDraftFromUser("/d")
-    pumpMain(until: { callCount == 1 })
+    pumpMain(until: { started })
     composer.dismissSlashPopup()
     XCTAssertFalse(composer.isSlashPopupOpen)
     escGate.release()
-    pumpMain(until: { escFinished })
+    pumpMain(until: { finished })
     nextTurn()
     XCTAssertFalse(composer.isSlashPopupOpen, "Esc 後の非同期完了で同一トークンの補完を復活させない")
+  }
 
-    // 2. 同一クエリ "/d" で明示選択済み（model）のまま非同期到着すると model の錨を維持する。
-    composer.updateDraftFromUser("plain")
+  private func verifySameQueryAsyncExplicitAndImplicitSelection() {
+    let explicitGate = AsyncGate()
+    let implicitGate = AsyncGate()
+    defer {
+      explicitGate.release()
+      implicitGate.release()
+    }
+    var callCount = 0
+    let deploy = HarnessRuntimeSkill(
+      definition: HarnessSkillDefinition(name: "deploy", directory: "/d", body: ""),
+      description: "deploy", source: .user, overridesUser: false)
+
+    let actions = HarnessStreamActions(loadTrustedSkills: { _ in
+      callCount += 1
+      let gate = callCount == 1 ? explicitGate : implicitGate
+      _ = await gate.wait(resumeOnCancel: false)
+      return [deploy]
+    })
+    let stream = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), cwd: "/repo", actions: actions)
+    stream.configurePreviewInteraction(isLive: true)
+    stream.focusCoordinator.setSimulatedFocus(.composer)
+    let composer = stream.composer
+
+    // 1. 同一クエリ "/d" で明示選択済み（model）のまま非同期到着すると model の錨（index 1）を維持する。
     composer.updateDraftFromUser("/d")
-    pumpMain(until: { callCount == 2 })
+    pumpMain(until: { callCount == 1 })
     XCTAssertEqual(composer.slashCandidates.map(\.name), ["model"])
     composer.moveSlashSelection(delta: 1)
-    anchorGate.release()
+    explicitGate.release()
     pumpMain(until: { composer.slashCandidates.count == 2 })
     XCTAssertEqual(composer.slashCandidates.map(\.name), ["deploy", "model"])
     XCTAssertEqual(
       composer.slashSelectedIndex, 1,
       "同一クエリの非同期到着時は明示選択済みの model 錨を維持する")
+
+    // 2. 対照: "/d" 入力後に moveSlashSelection 未呼出（isSlashSelectionExplicit == false）で非同期到着すると
+    // 先頭一致 deploy（index 0）を選ぶ。
+    composer.updateDraftFromUser("plain")
+    composer.updateDraftFromUser("/d")
+    pumpMain(until: { callCount == 2 })
+    XCTAssertEqual(composer.slashCandidates.map(\.name), ["model"])
+    implicitGate.release()
+    pumpMain(until: { composer.slashCandidates.count == 2 })
+    XCTAssertEqual(composer.slashCandidates.map(\.name), ["deploy", "model"])
+    XCTAssertEqual(
+      composer.slashSelectedIndex, 0,
+      "未操作のまま同一クエリへ非同期スキルが先頭到着したときは index 0（deploy）を選ぶ")
 
     // 3. クエリ変化（"/" で初期選択 model → "/d" 絞り込み）時は名前錨で model へ張り付かず deploy (0) を選ぶ。
     composer.updateDraftFromUser("/")
