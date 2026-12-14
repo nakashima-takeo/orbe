@@ -58,7 +58,9 @@ extension MetalTextSurface {
     let area: PointerArea =
       overviewArea(at: point) != nil
       ? .overview
-      : point.x < column - gutter.numbersInset ? .numbers : point.x < column ? .marks : .text
+      : point.x < gutter.action
+        ? .marks
+        : point.x < column - gutter.numbersInset ? .numbers : point.x < column ? .marks : .text
     let y = Double(point.y - topInset) + p.y
     let item = rows.item(atY: y)
     if let line = rows.line(below: item) {

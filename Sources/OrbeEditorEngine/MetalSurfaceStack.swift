@@ -62,7 +62,9 @@ final class MetalSurfaceStack: SurfaceStack {
   private(set) var committedLimits: LimitsUpdate?
   /// 出す前の、並びに置いた位置（→ `placePosition` / `placeGlide`）。
   var pendingPosition: PendingPosition?
-  /// なめらかに送っている目的地（→ `retargetGlide`）。
+  /// 出す前の相対縦スクロール補正量（→ `adjustScroll(by:)`）。
+  var pendingScrollDeltaY: Double = 0
+  /// なめらかに送っている目的地（→ `resolveScroll`）。
   var glideTarget: GlideTarget?
   /// なめらかな送りの開始後、終了をまだ載せる側へ知らせていない。
   var activeGlide = false
@@ -81,6 +83,10 @@ final class MetalSurfaceStack: SurfaceStack {
   /// 押している並びのもの（見出しと絵の押せる場所・選べる文・境・つまみ）と、ポインタの下の押せる場所。
   var press: StackPress?
   var hoveredButton: StackButton?
+  /// `hover(at:)` の実行中（絵の描き直しが `refreshPointer()` へ再帰するのを防ぐ）。
+  var hovering = false
+  /// 境を強調表示するか（ドラッグ中またはポインタが `.divider` 当たり上にある間）。
+  var dividerHighlighted = false
   /// ポインタの位置（並びの view の座標。並びの外なら nil）。
   var pointer: CGPoint?
   /// 並びの view の大きさ（pt）・倍率・描く色空間・見えているか。
@@ -143,9 +149,15 @@ final class MetalSurfaceStack: SurfaceStack {
     delegate?.stackDidReceiveUserInput(self)
   }
 
+  /// 載っている面 `surface` の本文を操作した（載せる側へ知らせる）。
+  func bodyDidInteract(on surface: MetalTextSurface) {
+    delegate?.stack(self, didInteractWithBodyOf: surface)
+  }
+
   func close() {
     guard !isClosed else { return }
     pendingPosition = nil
+    pendingScrollDeltaY = 0
     glideTarget = nil
     activeGlide = false
     setSections([], layout: layout)
@@ -280,8 +292,10 @@ final class MetalSurfaceStack: SurfaceStack {
     indexBySurface[ObjectIdentifier(surface)].map { geometry.top($0) }
   }
 
-  /// 出した——出した区画の列と範囲を覚え、置いた位置を手放し、置き場の材料へ書く変化を返す（変わっていなければ nil）。
-  func didFlush(limits: LimitsUpdate) -> (@Sendable (inout PlaceMaterial) -> Void)? {
+  /// 出した——出した区画の列と範囲を覚え、置いた位置と相対補正量を手放し、置き場の材料へ書く変化を返す（変わっていなければ nil）。
+  func didFlush(limits: LimitsUpdate, glideTarget nextGlideTarget: GlideTarget?) -> (
+    @Sendable (inout PlaceMaterial) -> Void
+  )? {
     let key = geometryKey
     if committed?.key != key {
       let ids = committed.flatMap { $0.list == listRevision ? $0.ids : nil } ?? sections.map(\.id)
@@ -289,19 +303,9 @@ final class MetalSurfaceStack: SurfaceStack {
         key: key, list: listRevision, ids: ids, sections: placeList, geometry: geometry)
     }
     committedLimits = limits
-    switch pendingPosition {
-    case .instant:
-      glideTarget = nil
-    case .glide(let pending):
-      if let index = indexByID[pending.id] {
-        glideTarget = GlideTarget(
-          id: pending.id, offset: pending.offset,
-          committedY: limits.clampY(geometry.top(index) + pending.offset))
-      }
-    case nil:
-      break
-    }
+    glideTarget = nextGlideTarget
     pendingPosition = nil
+    pendingScrollDeltaY = 0
     guard isDirty else { return nil }
     isDirty = false
     let list = listDirty ? placeSections() : nil
@@ -315,13 +319,14 @@ final class MetalSurfaceStack: SurfaceStack {
     let thumb = thumbInput
     let reduceMotion = place.reduceMotion
     let overview = overview
-    let reach = Double(split.reach(hitWidth: layout.divider.hitWidth))
-    let dragging = press?.isDivider == true
+    let dividerStyle = layout.divider.style
+    let highlighted = computeDividerHighlighted()
+    dividerHighlighted = highlighted
     return { material in
       if let list { material.sections = list }
       material.split = (Double(split.left), Double(split.right))
-      material.dividerReach = reach
-      material.dividerDragging = dragging
+      material.dividerStyle = dividerStyle
+      material.dividerHighlighted = highlighted
       material.size = size
       material.scale = scale
       material.space = space
@@ -375,23 +380,4 @@ extension MetalSurfaceStack.Section {
     guard case .pair(let left, let right) = body else { return nil }
     return StackPairKey(left: ObjectIdentifier(left), right: ObjectIdentifier(right))
   }
-}
-
-/// 左右の面の組（同一性で比べる）。
-struct StackPairKey: Hashable {
-  let left: ObjectIdentifier
-  let right: ObjectIdentifier
-}
-
-/// 左右の面の区画の、左の面の幅と、右の面の左端と幅（pt）。
-struct StackSplit {
-  let left: CGFloat
-  let right: CGFloat
-  let rightWidth: CGFloat
-
-  /// 境の線の中央。
-  var center: CGFloat { (left + right) / 2 }
-
-  /// 当たりの幅 `hitWidth` の境の当たりの、線の中央から左右への広がり（線より狭くはしない）。
-  func reach(hitWidth: CGFloat) -> CGFloat { max(hitWidth, right - left) / 2 }
 }

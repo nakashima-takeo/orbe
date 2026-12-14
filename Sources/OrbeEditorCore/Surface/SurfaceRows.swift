@@ -24,12 +24,18 @@ public struct SurfaceRows {
   /// 畳みの知らせを受けるもの（面は弱く持つ。最後に置いた並びの受け手だけが受ける——中身が今と同じ並びを置けば、面は
   /// 並びを置き直さず、受け手だけを付け替える）。
   public var foldTarget: (any SurfaceFoldTarget)?
+  /// 操作ガターのボタン押下の知らせを受けるもの（面は弱く持つ）。
+  public var actionGutterTarget: (any SurfaceActionGutterTarget)?
+  /// 変更行の行番号選択の知らせを受けるもの（面は弱く持つ）。
+  public var numberSelectTarget: (any SurfaceNumberSelectTarget)?
 
   public init(
     insertions: [RowInsertion] = [], spans: [LineSpan] = [],
     sources: [any SurfaceRowSource] = [],
     leadingMarkTarget: (any SurfaceLeadingMarkTarget)? = nil, folds: [Range<Int>] = [],
-    foldTarget: (any SurfaceFoldTarget)? = nil
+    foldTarget: (any SurfaceFoldTarget)? = nil,
+    actionGutterTarget: (any SurfaceActionGutterTarget)? = nil,
+    numberSelectTarget: (any SurfaceNumberSelectTarget)? = nil
   ) {
     self.insertions = insertions
     self.spans = spans
@@ -37,6 +43,8 @@ public struct SurfaceRows {
     self.leadingMarkTarget = leadingMarkTarget
     self.folds = folds
     self.foldTarget = foldTarget
+    self.actionGutterTarget = actionGutterTarget
+    self.numberSelectTarget = numberSelectTarget
   }
 }
 
@@ -78,6 +86,57 @@ public protocol SurfaceRowSource: AnyObject {
   var rowSourceContent: SurfaceContent { get }
 }
 
+/// 操作ガターのボタン 1 つ。
+public struct GutterButton: Equatable, Sendable {
+  public var id: Int
+  public var style: Int
+
+  public init(id: Int, style: Int) {
+    self.id = id
+    self.style = style
+  }
+}
+
+/// 操作ガターの左右 2 スロットのボタン組。
+public struct GutterButtons: Equatable, Sendable {
+  /// 左スロット。
+  public var leading: GutterButton?
+  /// 右スロット。
+  public var trailing: GutterButton?
+
+  public init(leading: GutterButton? = nil, trailing: GutterButton? = nil) {
+    self.leading = leading
+    self.trailing = trailing
+  }
+}
+
+/// 操作ガターのボタン押下の知らせを受けるもの。
+@MainActor
+public protocol SurfaceActionGutterTarget: AnyObject {
+  func surface(_ surface: any TextSurface, didPressGutterButton id: Int)
+}
+
+/// 行番号選択の対象行（文書の行か、差し込んだ行の出どころと行。どちらも 0 始まり）。
+public enum NumberSelectRow: Equatable, Hashable, Sendable {
+  case document(Int)
+  case inserted(source: Int, line: Int)
+}
+
+/// 行番号選択の操作。
+public enum NumberSelectEvent: Equatable, Sendable {
+  case toggle(NumberSelectRow, group: Int)
+  case extend(to: NumberSelectRow, group: Int)
+  case drag(from: NumberSelectRow, to: NumberSelectRow, group: Int, selecting: Bool)
+}
+
+/// 変更行の行番号選択の知らせを受けるもの。
+@MainActor
+public protocol SurfaceNumberSelectTarget: AnyObject {
+  func surface(_ surface: any TextSurface, isNumberRowSelected row: NumberSelectRow, group: Int)
+    -> Bool
+  func surface(_ surface: any TextSurface, didSelectNumbers event: NumberSelectEvent)
+}
+
 /// 文書の行の区間 1 つの見え方——行 `line` から次の区間の始まりの前まで（最後の区間は最終行まで）。区間の始まりは差し込みの
 /// 境と同じ規則で、面自身の編集で上の行に付いて動く。
 public struct LineSpan: Equatable, Sendable {
@@ -91,16 +150,26 @@ public struct LineSpan: Equatable, Sendable {
   public var markGroup: Int?
   /// 行の上書き（`SurfacePresentation.lineOverrides` の番号。nil なら上書きなし）。
   public var override: Int?
+  /// 操作ガターの塗り（`ActionGutter.fills` の番号。nil なら通常）。
+  public var gutterFill: Int?
+  /// 操作ガターのボタン組（区間の先頭行 `line` の 1 段目にのみ描く）。
+  public var gutterButtons: GutterButtons?
+  /// 行番号選択の組（nil なら通常のテキスト行選択）。
+  public var numberSelectGroup: Int?
 
   public init(
     line: Int, style: Int? = nil, otherNumber: Int? = nil, markGroup: Int? = nil,
-    override: Int? = nil
+    override: Int? = nil, gutterFill: Int? = nil, gutterButtons: GutterButtons? = nil,
+    numberSelectGroup: Int? = nil
   ) {
     self.line = line
     self.style = style
     self.otherNumber = otherNumber
     self.markGroup = markGroup
     self.override = override
+    self.gutterFill = gutterFill
+    self.gutterButtons = gutterButtons
+    self.numberSelectGroup = numberSelectGroup
   }
 }
 
@@ -158,10 +227,17 @@ public struct InsertedLine: Equatable, Sendable {
   public var markGroup: Int?
   /// 行の上書き（`SurfacePresentation.lineOverrides` の番号。nil なら上書きなし）。
   public var override: Int?
+  /// 操作ガターの塗り（`ActionGutter.fills` の番号。nil なら通常）。
+  public var gutterFill: Int?
+  /// 操作ガターのボタン組（その差し込み行の 1 段目に描く）。
+  public var gutterButtons: GutterButtons?
+  /// 行番号選択の組（nil なら選択不可。出どころの行を指す行だけが選択可能）。
+  public var numberSelectGroup: Int?
 
   public init(
     line: Int? = nil, source: Int = 0, showsNumber: Bool = true, style: Int? = nil,
-    markGroup: Int? = nil, override: Int? = nil
+    markGroup: Int? = nil, override: Int? = nil, gutterFill: Int? = nil,
+    gutterButtons: GutterButtons? = nil, numberSelectGroup: Int? = nil
   ) {
     self.line = line
     self.source = source
@@ -169,5 +245,8 @@ public struct InsertedLine: Equatable, Sendable {
     self.style = style
     self.markGroup = markGroup
     self.override = override
+    self.gutterFill = gutterFill
+    self.gutterButtons = gutterButtons
+    self.numberSelectGroup = numberSelectGroup
   }
 }

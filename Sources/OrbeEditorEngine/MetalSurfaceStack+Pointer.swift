@@ -1,55 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// 点の下の並びのもの。見出し（上端に留まっているものを含む）・つまみ・境の当たりが、区画の中身より先に当たる。
-enum StackHit {
-  case surface(MetalTextSurface)
-  /// 区画 `index` の見出しか絵だけの区画の絵と、絵の中の点。
-  case header(Int, CGPoint)
-  case picture(Int, CGPoint)
-  case divider
-  case thumb(StackThumb.Axis)
-  /// 空き・見出しだけの区画の下・区画の無い所。
-  case none
-}
-
-/// 見出しか絵だけの区画の押せる場所（絵と id で引く）。
-struct StackButton: Equatable {
-  let zone: ObjectIdentifier
-  let id: AnyHashable
-}
-
-/// 押している押せる場所——絵・id・押した位置（並びの view の座標）と、重なる選べる文（まとまりと位置）。
-struct StackButtonPress {
-  let zone: ObjectIdentifier
-  let id: AnyHashable
-  let down: CGPoint
-  let text: (AnyHashable, Int)?
-}
-
-/// 押している並びのもの——押せる場所（選べる文に重なれば 4pt を越えてドラッグしたときに選択へ切り替わる）、絵の選べる文
-/// （引けば選択を伸ばす）、境（押した点から左の面の右端までの距離を保って引く）、つまみ（押したときの位置と点のその向きの
-/// 座標 `from` から引く）。
-enum StackPress {
-  case button(StackButtonPress)
-  case text
-  case divider(grab: CGFloat)
-  case thumb(StackThumb.Axis, ScrollbarGeometry, from: CGFloat)
-  /// 何も受けない所（離すまで何もしない）。
-  case idle
-
-  /// 引いているつまみの向き。
-  var thumbAxis: StackThumb.Axis? {
-    if case .thumb(let axis, _, _) = self { return axis }
-    return nil
-  }
-
-  var isDivider: Bool {
-    if case .divider = self { return true }
-    return false
-  }
-}
-
 /// 並びの当たり——押す・引く・離す・ホバー・ポインタの形。区画の中身の面への出来事は、面が受ける（→ `MetalTextView`）。
 extension MetalSurfaceStack {
   /// 向き `axis` のつまみ（その向きにスクロールできないか、文書の形なら nil）。位置は描画スレッドが描いた位置と同じ式で
@@ -70,7 +21,7 @@ extension MetalSurfaceStack {
     for axis in StackThumb.Axis.allCases where thumb(axis)?.rect.contains(point) == true {
       return .thumb(axis)
     }
-    let position = place.scroll.peek(at: CACurrentMediaTime()).position.y
+    let position = shownPosition.y
     let geometry = geometry
     let y = Double(point.y) + position
     let index = min(geometry.sections(from: y, to: y).lowerBound, sections.count - 1)
@@ -87,15 +38,57 @@ extension MetalSurfaceStack {
       return .surface(surface)
     case .pair(let left, let right):
       let split = split
-      if Double(point.y) >= placed.bodyTop,
-        abs(point.x - split.center) <= split.reach(hitWidth: layout.divider.hitWidth)
-      {
-        return .divider
+      if Double(point.y) >= placed.bodyTop {
+        let onDivider =
+          layout.divider.style == .gutter
+          ? (point.x >= split.left && point.x < split.right)
+          : (abs(point.x - split.center) <= split.reach(hitWidth: layout.divider.hitWidth))
+        if onDivider {
+          return hitPairDivider(
+            at: point, left: left, sectionTop: placed.top, band: band, split: split)
+        }
       }
       return point.x < split.center ? .surface(left) : .surface(right)
     case .none, .space:
       return .none
     }
+  }
+
+  /// 並列区画の境（`.line` / `.gutter`）上の当たり。優先順: 畳み帯 → 飾り帯（`.gutter` のみ非インタラクティブ）→
+  /// 操作ガターボタン（`.gutter` のみ）→ リサイズ境。
+  private func hitPairDivider(
+    at point: CGPoint, left: MetalTextSurface, sectionTop: Double, band: Double, split: StackSplit
+  ) -> StackHit {
+    let contentY = Double(point.y) - (sectionTop + band)
+    let item = left.rows.item(atY: contentY)
+    if case .band(let index) = item, left.rows.hasBand(index) {
+      return .pairFold(left, index)
+    }
+    if layout.divider.style == .gutter {
+      if case .block(let index) = item, case .rowBand = left.rows.contents[index] {
+        return .pairRowBand
+      }
+      if let id = left.gutterButton(atGutterX: point.x - split.left, contentY: contentY) {
+        return .pairGutterButton(left, id)
+      }
+    }
+    return .divider
+  }
+
+  /// 境を強調表示するか（ドラッグ中、またはポインタが `.divider` 当たり上にある間）。
+  func computeDividerHighlighted() -> Bool {
+    if press?.isDivider == true { return true }
+    guard let pointer else { return false }
+    if case .divider = hit(at: pointer) { return true }
+    return false
+  }
+
+  /// 境の強調状態を更新し、変化があれば再描画を予約する。
+  private func updateDividerHighlight() {
+    let next = computeDividerHighlighted()
+    guard next != dividerHighlighted else { return }
+    dividerHighlighted = next
+    invalidate()
   }
 
   /// 点の下の区画の面（区画の中身が面でなければ nil）。
@@ -112,7 +105,7 @@ extension MetalSurfaceStack {
     case .picture(let index, let point):
       guard case .picture(let entry) = sections[index].body else { return nil }
       return (entry, point)
-    case .surface, .divider, .thumb, .none:
+    case .surface, .pairFold, .pairGutterButton, .pairRowBand, .divider, .thumb, .none:
       return nil
     }
   }
@@ -122,6 +115,26 @@ extension MetalSurfaceStack {
     guard let (entry, local) = entry(of: hit(at: point)), let button = entry.hits.button(at: local)
     else { return nil }
     return (entry, button)
+  }
+
+  /// 並びが描いている絵 `zone` の押せる場所 `id` の、並びの view 座標での矩形（描いていなければ nil）。
+  func buttonFrame(of id: AnyHashable, in zone: SurfaceZone) -> CGRect? {
+    guard let index = indexByZone[ObjectIdentifier(zone)] else { return nil }
+    let section = sections[index]
+    let placed = geometry.placement(of: index, header: section.band, position: shownPosition.y)
+    let entry: ZoneEntry
+    let originY: CGFloat
+    if let header = section.header, header.zone === zone, let drawn = headers[index] {
+      entry = drawn
+      originY = CGFloat(placed.headerTop)
+    } else if case .picture(let drawn) = section.body, drawn.zone === zone {
+      entry = drawn
+      originY = CGFloat(placed.top + section.band)
+    } else {
+      return nil
+    }
+    guard let frame = entry.hits.buttonFrame(of: id) else { return nil }
+    return frame.offsetBy(dx: 0, dy: originY)
   }
 
   // MARK: - 押す・引く・離す
@@ -137,12 +150,23 @@ extension MetalSurfaceStack {
     switch hit {
     case .surface:
       return false
+    case .pairFold(let left, let index):
+      press =
+        event.modifierFlags.contains(.control)
+        ? .idle : .pairFold(left, index, left.rows.fold(index))
+    case .pairGutterButton(let left, let id):
+      press =
+        event.modifierFlags.contains(.control)
+        ? .idle : .pairGutterButton(left, id, rowsVersion: left.rows.version)
+    case .pairRowBand:
+      press = .idle
     case .divider:
       if event.clickCount == 2 {
         press = .idle
         delegate?.stackDidDoubleClickDivider(self)
       } else {
         press = .divider(grab: point.x - split.left)
+        updateDividerHighlight()
         invalidate()
       }
     case .thumb(let axis):
@@ -179,6 +203,7 @@ extension MetalSurfaceStack {
     guard let press else { return false }
     switch press {
     case .divider(let grab):
+      pointer = CGRect(origin: .zero, size: size).contains(point) ? point : nil
       delegate?.stack(self, didDragDividerToLeft: point.x - grab)
     case .thumb(let axis, let geometry, let from):
       var position = shownPosition
@@ -198,7 +223,7 @@ extension MetalSurfaceStack {
       extendTextSelection(to: point)
     case .text:
       extendTextSelection(to: point)
-    case .idle:
+    case .pairFold, .pairGutterButton, .idle:
       break
     }
     return true
@@ -215,19 +240,49 @@ extension MetalSurfaceStack {
       {
         entry.zone.zone(.pressed(pressed.id))
       }
-    case .thumb, .divider:
+    case .pairFold(let left, let index, let lines):
+      if !left.isClosed, case .pairFold(let upLeft, let upIndex) = hit(at: point), upLeft === left,
+        upIndex == index, left.rows.fold(index) == lines
+      {
+        left.pressFoldBand(index)
+      }
+      place.viewIfLoaded?.refreshPointer()
+    case .pairGutterButton(let left, let id, let rowsVersion):
+      if !left.isClosed, case .pairGutterButton(let upLeft, let upID) = hit(at: point),
+        upLeft === left, upID == id, left.rows.version == rowsVersion
+      {
+        left.pressGutterButton(id)
+      }
+      place.viewIfLoaded?.refreshPointer()
+    case .thumb:
       invalidate()
+    case .divider:
+      pointer = CGRect(origin: .zero, size: size).contains(point) ? point : nil
+      updateDividerHighlight()
+      invalidate()
+      place.viewIfLoaded?.refreshPointer()
     case .text, .idle:
       break
     }
     return true
   }
 
-  /// 押している間に窓から外れた（mouse-up が届かない）。
+  /// 押している間に窓から外れた（mouse-up が届かない）。ポインタとホバーも外す。
   func cancelPress() {
     press = nil
-    pointer = nil
+    hover(at: nil)
     invalidate()
+  }
+
+  /// 面 `surface` が外れた・閉じられたときに、その面を参照する並列中央の押下を解除する。
+  func cancelPress(for surface: MetalTextSurface) {
+    switch press {
+    case .pairFold(let left, _, _) where left === surface,
+      .pairGutterButton(let left, _, _) where left === surface:
+      press = nil
+    default:
+      break
+    }
   }
 
   /// つまみの操作の状態（描画スレッドが、つまみの濃さと色を決める）。
@@ -241,25 +296,61 @@ extension MetalSurfaceStack {
 
   // MARK: - ホバーとポインタの形
 
-  /// ポインタ（並びの view の座標。外なら nil）の下へ、見出しと絵だけの区画の押せる場所のホバーを移し、出入りを載せる側へ
-  /// 知らせる。つまみの操作の状態へポインタの位置を書く。
-  func hover(at point: CGPoint?) {
+  /// 並び側に描いている見出し・絵区画・ホバー中ボタンがあり、かつポインタまたはホバー中ボタンがあるか。
+  var needsStackPointerRefreshOnScroll: Bool {
+    (!headers.isEmpty || !pictureIndices.isEmpty || hoveredButton != nil)
+      && (pointer != nil || hoveredButton != nil)
+  }
+
+  /// ポインタ（並びの view の座標。外なら nil）の下へ、見出しと絵だけの区画の押せる場所・境の強調・並列中央の畳み帯と
+  /// 操作ガターボタンのホバーを移す。並列中央のホバーを左面へ直接適用したときは、その左面を返す。
+  @discardableResult
+  func hover(at point: CGPoint?) -> MetalTextSurface? {
+    let wasHovering = hovering
+    hovering = true
+    defer { hovering = wasHovering }
     if point != pointer {
       pointer = point
       invalidate()
     }
-    let next = point.flatMap(button(at:)).map {
-      StackButton(zone: ObjectIdentifier($0.0.zone), id: $0.1.id)
+    let currentHit = point.map(hit(at:))
+    let dividing = press?.isDivider == true
+    let dividerHit = if case .divider = currentHit { true } else { false }
+    let nextHighlight = dividing || dividerHit
+    if nextHighlight != dividerHighlighted {
+      dividerHighlighted = nextHighlight
+      invalidate()
     }
-    guard next != hoveredButton else { return }
-    let previous = hoveredButton
-    hoveredButton = next
-    if let previous, let index = indexByZone[previous.zone] {
-      zone(previous.zone, at: index)?.zone(.exited(previous.id))
+    var stackHovered: MetalTextSurface?
+    if !dividing {
+      switch currentHit {
+      case .pairFold(let left, let index):
+        left.hoverFromPairDivider(fold: index, gutterButton: nil)
+        stackHovered = left
+      case .pairGutterButton(let left, let id):
+        left.hoverFromPairDivider(fold: nil, gutterButton: id)
+        stackHovered = left
+      default:
+        break
+      }
     }
-    if let next, let index = indexByZone[next.zone] {
-      zone(next.zone, at: index)?.zone(.entered(next.id))
+    let next =
+      dividing
+      ? nil
+      : point.flatMap(button(at:)).map {
+        StackButton(zone: ObjectIdentifier($0.0.zone), id: $0.1.id)
+      }
+    if next != hoveredButton {
+      let previous = hoveredButton
+      hoveredButton = next
+      if let previous, let index = indexByZone[previous.zone] {
+        zone(previous.zone, at: index)?.zone(.exited(previous.id))
+      }
+      if let next, let index = indexByZone[next.zone] {
+        zone(next.zone, at: index)?.zone(.entered(next.id))
+      }
     }
+    return stackHovered
   }
 
   private func zone(_ id: ObjectIdentifier, at index: Int) -> SurfaceZone? {
@@ -272,71 +363,16 @@ extension MetalSurfaceStack {
   }
 
   /// 点の下が並びのものなら、そのポインタの形（押せる場所は載せる側が決めた形、絵の選べる文は I ビーム、境は左右の矢印、
-  /// ほかは矢印）。区画の中身の面の上なら nil。
+  /// 並列中央の畳み帯・ガターボタンは指、ほかは矢印）。区画の中身の面の上なら nil。
   func cursor(at point: CGPoint) -> NSCursor? {
+    if press?.isDivider == true { return .resizeLeftRight }
     switch hit(at: point) {
     case .surface: return nil
+    case .pairFold, .pairGutterButton: return .pointingHand
     case .divider: return .resizeLeftRight
-    case .thumb, .none: return .arrow
+    case .pairRowBand, .thumb, .none: return .arrow
     case .header, .picture:
       return button(at: point)?.1.cursor ?? (text(at: point) != nil ? .iBeam : .arrow)
     }
-  }
-}
-
-/// 並びのつまみ——縦は右端に縦のスクロールバーの幅で、横は下端に横のスクロールバーの高さで（右端の縦のつまみの列を除いた
-/// 幅を動く）、並びの見えている大きさに対する比例で置く。横は、横に送る面（折り返さない面）の行が並びの幅を超えるときだけ
-/// 出る。
-enum StackThumb {
-  enum Axis: CaseIterable {
-    case vertical, horizontal
-
-    /// この向きのつまみを引いている操作の状態。
-    var drag: OverviewInput.Drag {
-      switch self {
-      case .vertical: .vertical
-      case .horizontal: .horizontal
-      }
-    }
-
-    /// 点のこの向きの座標。
-    func coordinate(of point: CGPoint) -> CGFloat {
-      switch self {
-      case .vertical: point.y
-      case .horizontal: point.x
-      }
-    }
-  }
-
-  /// 大きさ `size` の並びの、向き `axis` のつまみ（その向きにスクロールできなければ nil）。`thickness` は縦のつまみの幅と
-  /// 横のつまみの高さ、`position` は並びの位置、`maximum` は位置の上限。
-  static func make(
-    _ axis: Axis, size: CGSize, thickness: (vertical: CGFloat, horizontal: CGFloat),
-    position: SIMD2<Double>, maximum: SIMD2<Double>
-  ) -> (geometry: ScrollbarGeometry, rect: CGRect)? {
-    let (visible, track, limit, at, across) =
-      switch axis {
-      case .vertical:
-        (size.height, size.height, maximum.y, position.y, thickness.vertical)
-      case .horizontal:
-        (size.width, size.width - thickness.vertical, maximum.x, position.x, thickness.horizontal)
-      }
-    guard limit > 0, visible > 0, track > 0, across > 0 else { return nil }
-    let geometry = ScrollbarGeometry(
-      visible: visible, total: CGFloat(limit) + visible,
-      position: CGFloat(min(max(0, at), limit)), trackLength: track)
-    guard geometry.isNeeded else { return nil }
-    let rect =
-      switch axis {
-      case .vertical:
-        CGRect(
-          x: size.width - across, y: geometry.sliderPosition, width: across,
-          height: geometry.sliderLength)
-      case .horizontal:
-        CGRect(
-          x: geometry.sliderPosition, y: size.height - across, width: geometry.sliderLength,
-          height: across)
-      }
-    return (geometry, rect)
   }
 }

@@ -171,6 +171,68 @@ extension EditorDiffList {
     }
   }
 
+  /// 利用者の操作により、未完了の見せる頼みを捨てる（強調は時間まで残す）。
+  func cancelPendingReveal() {
+    revealing = nil
+    pendingReveal = nil
+    for diff in prepared.values { diff.userDidInput() }
+  }
+
+  /// キーの行き先の区画と補助状態を消す。
+  func clearKeySection() {
+    keySection = nil
+    keyIsLeft = false
+    keyComposer = nil
+  }
+
   /// 先頭の絵の区画の id。
   private struct LeadSection: Hashable {}
+}
+
+extension EditorDiffList: SurfaceStackDelegate {
+  /// 見えている区画か近くの区画が変わった——用意する区画を合わせ、近くの区画の外の見出しの値を忘れる（描き直すときに導く）。
+  func stackDidChangeSections(_ stack: any SurfaceStack) {
+    let nearby = Set(stack.nearbySections.compactMap { $0.base as? EditorDiff.Key })
+    for key in derivedHeaders.subtracting(nearby) { headers[key]?.forget() }
+    derivedHeaders.formIntersection(nearby)
+    perform { update() }
+    refreshHeaders()
+  }
+
+  /// キーの行き先の面が変わった——その面の区画と、並列の左の面かを覚える。
+  func stackDidChangeKeySurface(_ stack: any SurfaceStack) {
+    guard let surface = stack.keySurface else { return }
+    for (key, diff) in prepared {
+      if diff.newSurface === surface || diff.oldSurface === surface {
+        keySection = key
+        keyIsLeft = diff.oldSurface === surface
+        if diff.document != nil || shape == .files { onChange?() }
+        return
+      }
+    }
+  }
+
+  /// 利用者が並びを操作した——見せる頼みを捨てる（読んでいる最中・返信を打っている最中に、後から置かれたスレッドへ画面を
+  /// 動かさない）。
+  func stackDidReceiveUserInput(_ stack: any SurfaceStack) {
+    cancelPendingReveal()
+  }
+
+  func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat) {
+    onDividerDrag?(left)
+  }
+
+  func stackDidDoubleClickDivider(_ stack: any SurfaceStack) {
+    onDividerReset?()
+  }
+
+  /// なめらかな送りが着地または中断で終わった——送り中に抑えていたキーの行き先の自動選定を、止まった位置で決め直す。
+  func stackDidEndGlide(_ stack: any SurfaceStack) {
+    perform { update() }
+  }
+
+  /// 載っている面の本文へ利用者操作があった——変更行選択を解除する。
+  func stack(_ stack: any SurfaceStack, didInteractWithBodyOf surface: any TextSurface) {
+    if lineSelection != nil { clearLineSelection() }
+  }
 }

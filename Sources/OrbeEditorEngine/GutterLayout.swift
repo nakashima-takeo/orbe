@@ -8,7 +8,9 @@ import OrbeEditorCore
 /// 行の下端）に右向きの三角。
 extension FrameBuilder {
   /// 番号 `number` を、右端が行番号の列の右端から `inset`（pt）の所に来るよう置く。
-  func drawNumber(_ number: Int, rowTop: Double, inset: CGFloat, font: UInt16, _ c: Context) {
+  func drawNumber(
+    _ number: Int, rowTop: Double, inset: CGFloat, font: UInt16, ink: InkColor? = nil, _ c: Context
+  ) {
     let g = c.g
     let config = c.config
     let trailing = Double(inset) * g.scale
@@ -22,10 +24,11 @@ extension FrameBuilder {
       n /= 10
     } while n > 0
     var x = g.column - trailing - width
+    let color = ink ?? c.palette.gutterText
     for digit in digits.reversed() {
       place(
         Glyph(font: font, glyph: config.digitGlyphs[digit], x: x, baseline: baseline),
-        c.palette.gutterText, .gutter, c)
+        color, .gutter, c)
       x += Double(config.digitAdvances[digit]) * g.scale
     }
   }

@@ -54,7 +54,9 @@ struct ScrollState: Sendable {
         physics.place(p)
       }
     } else if let y = commit.retargetGlideY {
-      physics.retargetGlide(toY: y)
+      if !physics.retargetGlide(toY: y), !physics.isActive {
+        physics.place(SIMD2(physics.shown(at: now).x, y))
+      }
     }
     moved()
   }

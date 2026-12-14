@@ -43,7 +43,8 @@ extension EditorDiffTests {
       let (left, right) = (try engine(diff.oldSurface), try engine(diff.newSurface))
       let widths = (left.size.width, right.size.width)
       XCTAssertEqual(widths.0, widths.1, "窓の幅 \(width)")
-      let rest = pane.bodyRect.width - widths.0 - Theme.Stroke.hairline - widths.1
+      let divider = pane.diffList?.layout.divider.width ?? Theme.Stroke.hairline
+      let rest = pane.bodyRect.width - widths.0 - divider - widths.1
       XCTAssertTrue((0...1).contains(rest), "余りは右端の 1pt まで")
       pane.needsLayout = true
       pane.layoutSubtreeIfNeeded()

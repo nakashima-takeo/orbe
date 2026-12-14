@@ -39,6 +39,12 @@ public struct SurfacePresentation: Equatable {
   public var foldBand: FoldBand?
   /// 行の境に置く非インタラクティブな全幅の飾り帯（`RowInsertion.Content.rowBand` が番号で指す）。
   public var rowBands: [RowBand]
+  /// 操作ガターの見え方（nil なら持たない）。
+  public var actionGutter: ActionGutter?
+  /// 選択可能な行番号列のホバー背景色（nil ならホバー背景を出さない）。
+  public var numberSelectHover: NSColor?
+  /// 行番号ドラッグ選択中のプレビューに当てる行の上書き（`lineOverrides` の番号。nil なら番号列のホバー色のみ）。
+  public var numberSelectDragOverride: Int?
 
   public init(
     showsMinimap: Bool = true, numberColumns: Int = 1, numbersOwnLines: Bool = true,
@@ -46,7 +52,8 @@ public struct SurfacePresentation: Equatable {
     numberTrailing: CGFloat? = nil, signWidth: CGFloat = 0, showsMarks: Bool = true,
     lineStyles: [LineStyle] = [], lineOverrides: [LineOverride] = [],
     leadingMark: LeadingMark? = nil, gapStyle: Int? = nil, foldBand: FoldBand? = nil,
-    rowBands: [RowBand] = []
+    rowBands: [RowBand] = [], actionGutter: ActionGutter? = nil,
+    numberSelectHover: NSColor? = nil, numberSelectDragOverride: Int? = nil
   ) {
     precondition(numberColumns == 1 || numberColumns == 2, "番号の列は 1 か 2")
     self.showsMinimap = showsMinimap
@@ -62,6 +69,9 @@ public struct SurfacePresentation: Equatable {
     self.gapStyle = gapStyle
     self.foldBand = foldBand
     self.rowBands = rowBands
+    self.actionGutter = actionGutter
+    self.numberSelectHover = numberSelectHover
+    self.numberSelectDragOverride = numberSelectDragOverride
   }
 
   /// コードの面の構成。
@@ -113,16 +123,28 @@ public enum LineBackground: Equatable {
   case hatch(color: NSColor, width: CGFloat, spacing: CGFloat)
 }
 
-/// 行の上書き——行の型（地と記号）とは別に、行の地と頭の線の色だけを替える（記号は行の型のまま）。色は名前つき
-/// （dynamic）の NSColor を渡す。どちらも nil なら、その見え方は行の型と頭の印のまま。
+/// 行の上書き——行の型（地と記号）とは別に、行の地・重ね塗り・行番号列の背景と文字色・頭の線の色を替える（記号は行の型のまま）。
+/// 色は名前つき（dynamic）の NSColor を渡す。nil の欄は行の型と既定のまま。
 public struct LineOverride: Equatable {
   /// 行の地（行の型の地の代わり）。
   public var background: NSColor?
+  /// 行の地の上に重ねる背景色（行の型の地を消さずに重ねる）。
+  public var overlay: NSColor?
+  /// 行番号列全面の背景色。
+  public var numberBackground: NSColor?
+  /// 行番号の文字色。
+  public var numberColor: NSColor?
   /// 頭の線の色（印を出せる行の線の、頭の印の色の代わり）。
   public var markColor: NSColor?
 
-  public init(background: NSColor? = nil, markColor: NSColor? = nil) {
+  public init(
+    background: NSColor? = nil, overlay: NSColor? = nil, numberBackground: NSColor? = nil,
+    numberColor: NSColor? = nil, markColor: NSColor? = nil
+  ) {
     self.background = background
+    self.overlay = overlay
+    self.numberBackground = numberBackground
+    self.numberColor = numberColor
     self.markColor = markColor
   }
 }

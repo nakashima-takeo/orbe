@@ -188,4 +188,38 @@ extension ScrollPhysicsTests {
     XCTAssertFalse(returning.isReturning, "端への戻りを打ち切る")
     XCTAssertEqual(returning.shown(at: 2.0), SIMD2(40, 0), "端へ収めつつ横を範囲内に置く")
   }
+
+  /// `retargetGlide(toY:)` は送り中だけ true を返し、`ScrollState.commit` は着地済み（`.idle`）なら
+  /// 縦位置を新目的地へ `place` で補完し、操作中（`.tracking`）は割り込まない。
+  func testRetargetGlideReturnsBoolAndScrollStateFallsBackWhenSettled() {
+    var p = resting(at: 100)
+    XCTAssertFalse(p.retargetGlide(toY: 400), "待機中は false")
+    p.glide(to: SIMD2(0, 300), glide, at: 1.0)
+    XCTAssertTrue(p.retargetGlide(toY: 360), "送り中は true")
+    p.settle(at: 1.3)
+    XCTAssertEqual(p.shown(at: 1.3).y, 360, accuracy: 1e-9)
+    XCTAssertFalse(p.retargetGlide(toY: 420), "着地後は false")
+
+    // ScrollState: 着地直後の TOCTOU（.idle へ遷移済み）では retargetGlideY を place へフォールバックし横位置を保つ。
+    var state = ScrollState()
+    state.limits = p.limits
+    state.syncLimits()
+    state.physics.place(SIMD2(55, 300))
+    state.commit(
+      ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, retargetGlideY: 332))
+    XCTAssertEqual(state.physics.shown(at: 2.0), SIMD2(55, 332), "着地済みなら横位置を保って縦を補正")
+
+    // ScrollState: 範囲超過の retargetGlideY も上限へクランプして補完する。
+    state.commit(
+      ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, retargetGlideY: 99_999))
+    XCTAssertEqual(state.physics.shown(at: 2.0).y, state.limits.maximum.y, accuracy: 1e-9)
+
+    // ScrollState: 利用者のトラックパッド操作中（.tracking）は retargetGlideY で奪わない。
+    _ = state.physics.apply(
+      ScrollInput(timestamp: 3.0, delta: SIMD2(0, 20), precise: true, phase: .began))
+    let tracked = state.physics.shown(at: 3.0)
+    state.commit(
+      ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, retargetGlideY: 100))
+    XCTAssertEqual(state.physics.shown(at: 3.0), tracked, "操作中の位置を奪わない")
+  }
 }

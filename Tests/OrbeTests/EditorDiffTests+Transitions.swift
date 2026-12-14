@@ -195,11 +195,20 @@ extension EditorDiffTests {
       guard case .twoWay(let actualHunks, _)? = shown.appliedPlan, actualHunks == hunks else {
         return "並び \(String(describing: shown.appliedPlan))・期待 \(hunks)"
       }
+      let expectedSubmodule =
+        shown.id.kind == .staged
+        ? truth.indexIsSubmodule : (truth.indexIsSubmodule || truth.treeIsSubmodule)
+      guard shown.isSubmodule == expectedSubmodule else {
+        return "サブモジュール \(shown.isSubmodule)・期待 \(expectedSubmodule)"
+      }
       guard mode == .inline, let surface = shown.newSurface as? MetalTextSurface else { return nil }
       let removed = hunks.flatMap { Array($0.oldLines) }
       let added = hunks.flatMap { Array($0.newLines) }
       let lines = DiffRows.Side(new.map(TextRope.init)).lines
-      let actualAdded = (0..<lines).filter { surface.rows.style(ofLine: $0) == DiffStyle.added }
+      let expectedAddedStyle =
+        shown.id.kind == .staged && !expectedSubmodule
+        ? DiffStyle.stagedAdded : DiffStyle.added
+      let actualAdded = (0..<lines).filter { surface.rows.style(ofLine: $0) == expectedAddedStyle }
       guard removedLines(surface.rows) == removed, actualAdded == added else {
         return "面の並び 削除 \(removedLines(surface.rows))・追加 \(actualAdded)・期待 \(removed)・\(added)"
       }
@@ -217,7 +226,9 @@ extension EditorDiffTests {
   private struct Truth {
     let conflicted: Bool
     let index: String?
+    let indexIsSubmodule: Bool
     let tree: String?
+    let treeIsSubmodule: Bool
   }
 
   /// 期待を作るための git の読みの失敗（git を起動できない・答えが読めない）。並びの食い違いとは分けて出す。
@@ -240,23 +251,27 @@ extension EditorDiffTests {
     let staged = try read(["ls-files", "-s", "--", "a.txt"]).split(separator: "\n")
     let entries = staged.map { $0.split(separator: " ", maxSplits: 2).map(String.init) }
     var index: String?
+    var indexIsSubmodule = false
     if let fields = entries.first, fields.count == 3 {
+      indexIsSubmodule = fields[0] == "160000"
       index =
-        fields[0] == "160000"
+        indexIsSubmodule
         ? EditorDiff.subproject(fields[1]) : try read(["cat-file", "blob", fields[1]])
     }
     var tree: String?
+    var treeIsSubmodule = false
     var isDirectory: ObjCBool = false
     if FileManager.default.fileExists(atPath: entry.path, isDirectory: &isDirectory) {
+      treeIsSubmodule = isDirectory.boolValue
       tree =
-        isDirectory.boolValue
+        treeIsSubmodule
         ? EditorDiff.subproject(
           try read(["-C", entry.path, "rev-parse", "HEAD"]).trimmingCharacters(in: .newlines))
         : try String(contentsOf: entry, encoding: .utf8)
     }
     return Truth(
       conflicted: entries.contains { $0.count == 3 && !$0[2].hasPrefix("0") }, index: index,
-      tree: tree)
+      indexIsSubmodule: indexIsSubmodule, tree: tree, treeIsSubmodule: treeIsSubmodule)
   }
 
   /// 姿 `truth` で、種類 `kind` の diff が出すべきもの。

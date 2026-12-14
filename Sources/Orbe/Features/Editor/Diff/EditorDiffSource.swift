@@ -47,6 +47,7 @@ extension EditorDiffSource {
 
 extension EditorDiff {
   /// 出どころの答え——今の材料で両側をどうするか。
+  /// 解決結果がサブモジュール由来かどうかは `Resolution` に載せて返す（裏計算待ち中に旧表示とずれない）。
   enum Resolution {
     /// まだ決められない（材料が揃っていない）。前の両側と並びのまま待つ。裏で取っている行差分は捨て、出どころが次に
     /// `.revisions` と答えたときに頼み直す。出どころがこう答えるのは、両側の本文が変わりうるときだけ——材料を読み直して
@@ -56,14 +57,14 @@ extension EditorDiff {
     /// 両側とも版の本文で、並びは行差分。diff が行差分をその場で取るか裏で揃えるかを本文から決め（→
     /// `EditorDiff.diffsInPlace`）、両側と並びを一緒に入れ替える。同じ本文の行差分を裏で取っていれば、頼み直さずに
     /// その結果を待つ。
-    case revisions(SideTexts)
+    case revisions(SideTexts, isSubmodule: Bool = false)
     /// 両側とも版の本文で、ファイルとサブモジュールの置き換え（片側がファイルの本文、もう片側が「Subproject commit」の
     /// 行）。並びは丸ごとの置き換えで、diff は行差分を取らずにその場で入れ替える。
-    case revisionsReplacing(SideTexts)
+    case revisionsReplacing(SideTexts, isSubmodule: Bool = false)
     /// 新しい側は出どころの文書、古い側は文書の行差分が比べた底の本文 `base`。並びは文書の行差分。
     case document(base: String)
     /// 新しい側は出どころの文書、古い側は文書の底ではない本文 `old`（無ければ nil）。並びは丸ごとの置き換え。
-    case documentReplacing(old: String?)
+    case documentReplacing(old: String?, isSubmodule: Bool = false)
     /// 3 層文書——古い側は HEAD（無ければ nil）、中間は index（無ければ nil：`DU`）、新しい側は出どころの文書。
     case layeredDocument(LayeredDocument)
     /// 3 層版——古い側は HEAD、中間は index、新しい側は作業ツリーの版（無ければ nil：`AD`・`MD` 等）。
@@ -112,7 +113,10 @@ extension EditorDiff {
 
   /// 版の状態の、diff の側の本文（ファイルは本文、サブモジュールは「Subproject commit」の 1 行、その版に無ければ nil）。
   static func sideText(_ state: RootFiles.VersionState) -> String? {
-    if case .submodule(let commit) = state { return subproject(commit) }
-    return state.text
+    switch state {
+    case .text(let text): text
+    case .submodule(let commit): subproject(commit)
+    case .intentToAdd, .absent, .notText, .failed: nil
+    }
   }
 }

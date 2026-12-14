@@ -88,6 +88,7 @@ extension MetalSurfaceStack {
     sectionsRevision += 1
     listDirty = true
     invalidate()
+    place.viewIfLoaded?.refreshPointer()
   }
 
   /// 区画 `sections` に載っている面と、左右の面の対。
@@ -260,4 +261,23 @@ extension MetalSurfaceStack.Section {
       }
     return PlaceSection(band: band, header: header?.shadow, body: body)
   }
+}
+
+/// 左右の面の組（同一性で比べる）。
+struct StackPairKey: Hashable {
+  let left: ObjectIdentifier
+  let right: ObjectIdentifier
+}
+
+/// 左右の面の区画の、左の面の幅と、右の面の左端と幅（pt）。
+struct StackSplit {
+  let left: CGFloat
+  let right: CGFloat
+  let rightWidth: CGFloat
+
+  /// 境の線の中央。
+  var center: CGFloat { (left + right) / 2 }
+
+  /// 当たりの幅 `hitWidth` の境の当たりの、線の中央から左右への広がり（線より狭くはしない）。
+  func reach(hitWidth: CGFloat) -> CGFloat { max(hitWidth, right - left) / 2 }
 }

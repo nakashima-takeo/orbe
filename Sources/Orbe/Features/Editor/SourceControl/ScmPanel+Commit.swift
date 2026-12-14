@@ -22,7 +22,10 @@ extension ScmPanel {
   /// （見えている字で決めた可否）と写しの可否が揃う。
   func commitSnapshot() -> ScmCommitSnapshot {
     confirmComposition()
-    return ScmCommitSnapshot(panel: self, state: commitState, seen: ownWrites.content(changes))
+    return ScmCommitSnapshot(
+      panel: self, state: commitState, seen: ownWrites.content(changes),
+      rejectsCommit: ownWrites.hasFailedPartialIndexWrite,
+      requiredPartials: ownWrites.pendingPartialTokens)
   }
 
   /// メッセージ欄のキー——↵ はコミット、⌘↵ はコミットしてプッシュ。押した時点の写しで押せなければ音で断る。
@@ -62,6 +65,22 @@ extension ScmPanel {
     ownWrites.record(.discard(content.rows), control.discard(content))
   }
 
+  /// 指定したハンク・行だけをステージする。結果が行に出るまで、コミットの範囲に数える。
+  func stagePartial(_ request: GitPartialStage) {
+    ownWrites.record(.partialStage(request.path), control.stagePartial(request))
+  }
+
+  /// 指定したハンク・行だけのステージを解除する。
+  func unstagePartial(_ request: GitPartialUnstage) {
+    ownWrites.record(.partialUnstage(request.path), control.unstagePartial(request))
+  }
+
+  /// 指定したハンク・行だけの作業ツリー変更を破棄する（確認は呼ぶ側）。
+  func discardPartial(_ request: GitPartialDiscard, trashesFile: Bool) {
+    ownWrites.record(
+      .partialDiscard(request.path, trashesFile: trashesFile), control.discardPartial(request))
+  }
+
   /// 自分の書き込みが終わった（根のサービスの status はもう書き込み後の姿）。
   func sourceControl(
     _ control: SourceControl, firstStepDidFinish operation: SourceControl.Operation,
@@ -87,20 +106,33 @@ struct ScmCommitSnapshot {
   let panel: ScmPanel
   let state: ScmCommitState
   let seen: GitCommitContent
+  /// 最新 status 反映前に失敗した部分ステージ・部分解除が残っており、この写しに基づくコミットを拒否すべきか。
+  let rejectsCommit: Bool
+  /// 写しを取った時点で未完了だった部分ステージ・部分解除の成否トークン。
+  let requiredPartials: [SourceControl.PartialWriteToken]
 
   /// コミットする。
   func commit() {
-    panel.startCommit(seen, panel.control.commit)
+    panel.startCommit(seen) {
+      panel.control.commit(
+        $0, rejectingAsMismatch: rejectsCommit, requiredPartials: requiredPartials)
+    }
   }
 
   /// 直前のコミットを差し替える（コミットと同じ範囲）。
   func amend() {
-    panel.startCommit(seen, panel.control.amend)
+    panel.startCommit(seen) {
+      panel.control.amend(
+        $0, rejectingAsMismatch: rejectsCommit, requiredPartials: requiredPartials)
+    }
   }
 
   /// コミットしてプッシュ（コミットと同じ範囲）。
   func commitAndPush() {
-    panel.startCommit(seen, panel.control.commitAndPush)
+    panel.startCommit(seen) {
+      panel.control.commitAndPush(
+        $0, rejectingAsMismatch: rejectsCommit, requiredPartials: requiredPartials)
+    }
   }
 
   /// 最後のコミットを取り消す（見えていた HEAD のときだけ）。

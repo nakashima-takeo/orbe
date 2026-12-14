@@ -34,7 +34,7 @@ extension GitRepo {
           completion(data.map(GitVersionText.present) ?? .failed)
         }
       case .submodule(let commit)?: completion(.submodule(commit))
-      case nil: completion(.absent)
+      case .intentToAdd?, nil: completion(.absent)
       }
     }
   }

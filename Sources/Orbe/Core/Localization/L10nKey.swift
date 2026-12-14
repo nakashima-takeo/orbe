@@ -1103,6 +1103,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffStepReadOnly
   case editorDiffStepEditableSide
   case editorDiffStepEditableInline
+  case editorDiffSelectionBannerOne
+  case editorDiffSelectionBannerOther
+  case editorDiffStageSelectedOne
+  case editorDiffStageSelectedOther
+  case editorDiffUnstageSelectedOne
+  case editorDiffUnstageSelectedOther
+  case editorDiffClearSelection
 
   // MARK: - Editor 面（PR）
   case editorPrRefresh
@@ -1316,7 +1323,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmPush
   case editorScmFetch
   case editorScmRefresh
-  case editorScmOpenFile
   case editorScmStage
   case editorScmUnstage
   case editorScmDiscard
@@ -1345,6 +1351,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmDiscardToTrashOne
   case editorScmDiscardToTrashOther
   case editorScmDiscardConfirm
+  case editorScmDiscardPartialTitleOne
+  case editorScmDiscardPartialTitleOther
+  case editorScmDiscardPartialMessage
+  case editorScmDiscardPartialTrashMessage
   case editorScmFailureCard
   case editorScmFailureAuthentication
   case editorScmFailureHostKey
@@ -1360,6 +1370,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmFailureShallow
   case editorScmFailureConflictsRemain
   case editorScmFailureContentMismatch
+  case editorScmFailureUnsupportedForPartial
+  case editorScmFailureUnsavedForPartial
+  case editorScmFailureDiskChangedForPartial
   case editorScmFailureNetworkBusy
   case editorScmFailureRewriteDuringNetwork
   case editorScmFailurePushDuringRewrite

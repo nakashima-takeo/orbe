@@ -195,6 +195,12 @@ final class EditingSite {
     change?.restoresCursors = true
   }
 
+  /// 本文の場への利用者操作を記録する（取引の中）。
+  func markBodyInteracted() {
+    precondition(surface.transaction != nil, "本文操作の記録は取引の中だけで行う")
+    if isBody { surface.transaction?.bodyInteracted = true }
+  }
+
   /// 変換の文字の座標が変わった（候補窓を追従させる）。
   func inputMethodCoordinatesDidChange() {
     inputContext?.invalidateCharacterCoordinates()

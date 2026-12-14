@@ -72,6 +72,13 @@ public enum LineDiff {
     return hunks(old.contiguousUnits(), new.contiguousUnits(), limit: limit)
   }
 
+  /// 2 つの本文の行差分（`old` が底）。
+  public static func hunks(old: String, new: String, limit: Limit = gutter) -> [LineHunk] {
+    if old.isEmpty { return againstEmpty(Ends(new), isNew: true) }
+    if new.isEmpty { return againstEmpty(Ends(old), isNew: false) }
+    return hunks(ContiguousArray(old.utf16), ContiguousArray(new.utf16), limit: limit)
+  }
+
   /// 本文の端——先頭と末尾の単位と、行の数（空の本文には無い）。
   private struct Ends {
     let first: UInt16

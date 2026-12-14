@@ -91,6 +91,7 @@ final class SourceControl {
     @ObservationIgnored let files: RootFiles
     /// 人のネット操作を届け出た、そのリポジトリの裏の fetch の係（始まりと終わりを 1 組で届ける）。
     @ObservationIgnored var autoFetch: ScmAutoFetch?
+    @ObservationIgnored var partialToken: PartialWriteToken?
     @ObservationIgnored fileprivate let longDelay = EditorDelay()
 
     fileprivate init(kind: Kind, step: Step, files: RootFiles) {
@@ -102,6 +103,7 @@ final class SourceControl {
     /// 今の段を止め、次の段を起こさない。裏の fetch に譲って待っていれば、その終わりを待たずに終える。
     func stop() {
       isStopped = true
+      partialToken?.markFailed()
       if let withdraw {
         self.withdraw = nil
         return withdraw()
@@ -145,6 +147,10 @@ final class SourceControl {
     case rewriteDuringNetwork
     /// 同じ worktree で HEAD の書き換えが列にあったので、送らなかった（書き換える前のコミットを送りうる）。
     case pushDuringRewrite
+    /// 未保存の編集があるファイルへの未ステージ部分操作を拒否した。
+    case unsavedForPartial
+    /// 未保存の編集とディスク上の外部変更が衝突しているため、未ステージ部分操作を拒否した。
+    case diskChangedForPartial
   }
 
   /// 走り始めてから実行中の札に出すまでの遅れ（短い操作で札が点滅しない）。
@@ -200,6 +206,11 @@ final class SourceControl {
   /// 消せば同じ失敗は出ず、次に起きた失敗はまた出る。
   func clearFailure() {
     failure = nil
+  }
+
+  /// 操作を始める前のガード等で断った失敗を記録する（失敗の札へ出す）。
+  func reportFailure(_ kind: Kind, cause: FailureCause) {
+    failure = Failure(kind: kind, cause: cause)
   }
 
   // MARK: - 列（`SourceControl+Operations` が使う）
@@ -288,6 +299,7 @@ final class SourceControl {
   func finish(_ operation: Operation, _ outcome: GitWriteFailure?) {
     operation.isRunning = false
     operation.longDelay.cancel()
+    operation.partialToken?.markFinished(outcome)
     operations.removeAll { $0 === operation }
     finishFirstStep(operation, FirstStepOutcome(outcome))
     operation.autoFetch?.humanDidFinish()

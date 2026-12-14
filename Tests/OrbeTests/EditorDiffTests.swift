@@ -44,7 +44,7 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertEqual(surface.rows.style(ofLine: 1), DiffStyle.added)
     XCTAssertNil(surface.rows.style(ofLine: 2))
     XCTAssertEqual(surface.rows.style(ofLine: 4), DiffStyle.added)
-    XCTAssertEqual(surface.presentation, Self.banded(DiffStyle.inline, Self.labeledBand))
+    XCTAssertEqual(surface.presentation, Self.banded(DiffStyle.changesInline, Self.labeledBand))
     XCTAssertTrue(pane.focusTarget === pane.diffList?.stack.responder, "焦点の行き先は差分の面の並び")
     XCTAssertTrue(pane.diffList?.stack.keySurface === surface, "キーの行き先は diff の面")
     XCTAssertEqual(
@@ -143,14 +143,14 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["rm", "-q", "a.txt"]).isSuccess)
     let (tab, window) = tab()
     let added = try tab.group.editor.openDiff(id("n.txt", .staged))
-    waitRows(added, "+ aaa") { $0.style(ofLine: 0) == DiffStyle.added }
+    waitRows(added, "+ aaa") { $0.style(ofLine: 0) == DiffStyle.stagedAdded }
     XCTAssertEqual(removedLines(try engine(added.newSurface).rows), [], "− 空の行は出ない")
     let removed = try tab.group.editor.openDiff(id("a.txt", .staged))
     waitRows(removed, "全部の行が削除") { self.removedLines($0) == [0, 1, 2, 3, 4] }
     XCTAssertFalse(try engine(removed.newSurface).presentation.numbersOwnLines)
 
     let reopened = try tab.group.editor.openDiff(id("n.txt", .staged))
-    waitRows(reopened, "+ aaa") { $0.style(ofLine: 0) == DiffStyle.added }
+    waitRows(reopened, "+ aaa") { $0.style(ofLine: 0) == DiffStyle.stagedAdded }
     resize(window, width: Self.sideWidth)
     pumpMain(until: { reopened.oldSurface != nil }, "並列")
     let left = try engine(reopened.oldSurface)
@@ -205,7 +205,7 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["add", "b.txt"]).isSuccess)
     let (tab, _) = tab()
     let staged = try tab.group.editor.openDiff(id("b.txt", .staged))
-    waitRows(staged, "追加の 1 行") { $0.style(ofLine: 4) == DiffStyle.added }
+    waitRows(staged, "追加の 1 行") { $0.style(ofLine: 4) == DiffStyle.stagedAdded }
     XCTAssertEqual(staged.old?.text.lineCount, 5, "古い側は a.txt の HEAD の版")
     XCTAssertEqual(staged.newRevision?.text.lineCount, 6)
     XCTAssertTrue(try engine(staged.newSurface).rows.boundaries.isEmpty, "削除行は無い")
@@ -246,7 +246,8 @@ final class EditorDiffTests: OrbeTestCase {
     try {
       let left = try XCTUnwrap(held)
       XCTAssertTrue(left.partner === right, "左右の面は相手どうし")
-      XCTAssertEqual(right.presentation, Self.banded(DiffStyle.side, DiffFoldBand.plain))
+      XCTAssertEqual(
+        right.presentation, Self.banded(DiffStyle.changesSideRight, DiffFoldBand.plain))
       XCTAssertEqual(left.presentation.foldBand, Self.labeledBand, "字とアイコンは左の面の帯だけ")
       XCTAssertEqual(left.rows.style(ofLine: 120), DiffStyle.removed)
       XCTAssertEqual(right.rows.style(ofLine: 150), DiffStyle.added)
@@ -260,7 +261,7 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertNil(right.partner, "共有が外れる")
     held = nil
     pumpMain(until: { released == nil }, "古い側の面は手放される")
-    XCTAssertEqual(right.presentation, Self.banded(DiffStyle.inline, Self.labeledBand))
+    XCTAssertEqual(right.presentation, Self.banded(DiffStyle.changesInline, Self.labeledBand))
     right.flush()
     XCTAssertEqual(right.viewport.top, first)
   }

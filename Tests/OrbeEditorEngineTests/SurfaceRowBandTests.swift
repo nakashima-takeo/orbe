@@ -30,12 +30,11 @@ final class SurfaceRowBandTests: EngineTestCase {
 
   /// 1 色で塗った `NSImage` を作る（アイコン描画の検証用）。
   func solidImage(size side: CGFloat, color: NSColor) -> NSImage {
-    let image = NSImage(size: NSSize(width: side, height: side))
-    image.lockFocus()
-    color.setFill()
-    NSRect(x: 0, y: 0, width: side, height: side).fill()
-    image.unlockFocus()
-    return image
+    NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+      color.setFill()
+      rect.fill()
+      return true
+    }
   }
 
   /// テスト用の `RowBand` を組む。
@@ -223,12 +222,23 @@ final class SurfaceRowBandTests: EngineTestCase {
     try mouse(opened, .leftMouseUp, at: bandPoint)
     XCTAssertEqual(surface.selectedRange, NSRange(location: 2, length: 0), "帯クリックで選択は動かない")
 
+    let hostSide = RecordingHost()
+    surface.host = hostSide
     let rightEvent = try XCTUnwrap(
       NSEvent.mouseEvent(
         with: .rightMouseDown, location: view.convert(bandPoint, to: nil), modifierFlags: [],
         timestamp: CACurrentMediaTime(), windowNumber: view.window?.windowNumber ?? 0,
         context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     XCTAssertNil(view.menu(for: rightEvent), "帯の右クリックはメニューを出さない")
+    let bodyRightPt = CGPoint(
+      x: surface.surfaceLayout.text.minX + 12,
+      y: surface.topInset + CGFloat(surface.rows.y(ofLine: 0)) + 0.5 * surface.config.lineHeight)
+    let bodyRightEvent = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .rightMouseDown, location: view.convert(bodyRightPt, to: nil), modifierFlags: [],
+        timestamp: CACurrentMediaTime(), windowNumber: view.window?.windowNumber ?? 0,
+        context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    XCTAssertNotNil(view.menu(for: bodyRightEvent), "前提: 本文の右クリックはメニューを返す")
 
     let config = surface.config
     let start = CGPoint(
