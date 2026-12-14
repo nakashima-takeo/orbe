@@ -45,12 +45,17 @@ final class ScmOwnWritesTests: OrbeTestCase {
       content.matches(["old.sh": .absent, "new.sh": .entry(mode: "100755", object: "aaaa")]))
     XCTAssertTrue(content.matches(["old.sh": .absent]), "path が HEAD と一致して消えても matches が通る")
 
-    // 失敗で終わっても安全側（unknown に保持）で originalPath は維持される
+    // 失敗で終わったら元の staged 版を維持して unknown へ入れない（外部変更の素通りを防ぐ）。
     writes.firstStepDidFinish(op, .failed, status: status, seesStatus: false)
     let afterFail = writes.content(changes)
     XCTAssertEqual(afterFail.staged["old.sh"], .absent)
-    XCTAssertEqual(afterFail.unknown, ["new.sh"])
+    XCTAssertEqual(afterFail.staged["new.sh"], .entry(mode: "100755", object: "bbbb"))
+    XCTAssertTrue(afterFail.unknown.isEmpty)
     XCTAssertTrue(afterFail.stagingFirst.isEmpty)
+    XCTAssertFalse(
+      afterFail.matches(["old.sh": .absent, "new.sh": .entry(mode: "100755", object: "eeee")]),
+      "外部で別版へ書き換わった index は matches で拒否される")
+    XCTAssertFalse(writes.hasFailedPartialStage)
 
     // staged が 1 件のみのファイルでも unknown 単独で hasStaged を保ち、differing 空でも matches が通る
     let singleText =
@@ -102,6 +107,21 @@ final class ScmOwnWritesTests: OrbeTestCase {
     XCTAssertEqual(
       Set(afterCommit.stagingFirst.map(\.path)), ["new.txt", "other.txt"],
       "partialStage は committable[path] を消さないため、部分コミット後も未ステージ残存分が対象に残る")
+
+    // 部分ステージ失敗時は unknown へ入れず元の staged 照合を維持し、最新 status 反映まで hasFailedPartialStage が立つ。
+    var failedStageWrites = ScmOwnWrites()
+    let failOp = try XCTUnwrap(control.enqueue(.stage, .stage))
+    defer { control.finish(failOp, .cancelled) }
+    failedStageWrites.record(.partialStage("new.txt"), failOp)
+    XCTAssertFalse(failedStageWrites.hasFailedPartialStage)
+    failedStageWrites.firstStepDidFinish(failOp, .failed, status: nil, seesStatus: false)
+    XCTAssertTrue(failedStageWrites.hasFailedPartialStage)
+    let afterFailStage = failedStageWrites.content(changes)
+    XCTAssertEqual(afterFailStage.staged["new.txt"], .entry(mode: "100644", object: "bbbb"))
+    XCTAssertTrue(afterFailStage.unknown.isEmpty)
+    failedStageWrites.statusDidArrive()
+    failedStageWrites.rowsDidApply(builtFrom: failedStageWrites.statusNumber)
+    XCTAssertFalse(failedStageWrites.hasFailedPartialStage, "最新 status が行へ反映されれば解除")
   }
 
   /// `partialDiscard(path, trashesFile:)` は `trashesFile == true` かつ成功（または実行中）時のみ `committable[path]` を除去し、

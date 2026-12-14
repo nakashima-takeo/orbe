@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// 面の側が知らせを受ける者（同じ worktree を見ているソース管理パネル）。
 @MainActor
@@ -91,6 +92,7 @@ final class SourceControl {
     @ObservationIgnored let files: RootFiles
     /// 人のネット操作を届け出た、そのリポジトリの裏の fetch の係（始まりと終わりを 1 組で届ける）。
     @ObservationIgnored var autoFetch: ScmAutoFetch?
+    @ObservationIgnored var partialToken: PartialWriteToken?
     @ObservationIgnored fileprivate let longDelay = EditorDelay()
 
     fileprivate init(kind: Kind, step: Step, files: RootFiles) {
@@ -102,6 +104,7 @@ final class SourceControl {
     /// 今の段を止め、次の段を起こさない。裏の fetch に譲って待っていれば、その終わりを待たずに終える。
     func stop() {
       isStopped = true
+      partialToken?.markFailed()
       if let withdraw {
         self.withdraw = nil
         return withdraw()
@@ -161,6 +164,8 @@ final class SourceControl {
   private(set) var failure: Failure?
   @ObservationIgnored private var observers: [WeakObserver] = []
   @ObservationIgnored private var nextOrder = 0
+  /// 完了前の部分ステージ／部分解除の成否トークン（実行中連続コミットの開始直前検査に使う）。
+  @ObservationIgnored var activePartialTokens: [PartialWriteToken] = []
 
   private struct WeakObserver {
     weak var value: SourceControlObserver?
@@ -297,6 +302,11 @@ final class SourceControl {
   func finish(_ operation: Operation, _ outcome: GitWriteFailure?) {
     operation.isRunning = false
     operation.longDelay.cancel()
+    if let token = operation.partialToken {
+      token.markFinished(outcome)
+      activePartialTokens.removeAll { $0 === token }
+      operation.partialToken = nil
+    }
     operations.removeAll { $0 === operation }
     finishFirstStep(operation, FirstStepOutcome(outcome))
     operation.autoFetch?.humanDidFinish()

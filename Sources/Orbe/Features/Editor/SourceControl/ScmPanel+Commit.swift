@@ -22,7 +22,9 @@ extension ScmPanel {
   /// （見えている字で決めた可否）と写しの可否が揃う。
   func commitSnapshot() -> ScmCommitSnapshot {
     confirmComposition()
-    return ScmCommitSnapshot(panel: self, state: commitState, seen: ownWrites.content(changes))
+    return ScmCommitSnapshot(
+      panel: self, state: commitState, seen: ownWrites.content(changes),
+      rejectsCommit: ownWrites.hasFailedPartialStage)
   }
 
   /// メッセージ欄のキー——↵ はコミット、⌘↵ はコミットしてプッシュ。押した時点の写しで押せなければ音で断る。
@@ -103,20 +105,22 @@ struct ScmCommitSnapshot {
   let panel: ScmPanel
   let state: ScmCommitState
   let seen: GitCommitContent
+  /// 最新 status 反映前に失敗した部分ステージが残っており、この写しに基づくコミットを拒否すべきか。
+  let rejectsCommit: Bool
 
   /// コミットする。
   func commit() {
-    panel.startCommit(seen, panel.control.commit)
+    panel.startCommit(seen) { panel.control.commit($0, rejectingAsMismatch: rejectsCommit) }
   }
 
   /// 直前のコミットを差し替える（コミットと同じ範囲）。
   func amend() {
-    panel.startCommit(seen, panel.control.amend)
+    panel.startCommit(seen) { panel.control.amend($0, rejectingAsMismatch: rejectsCommit) }
   }
 
   /// コミットしてプッシュ（コミットと同じ範囲）。
   func commitAndPush() {
-    panel.startCommit(seen, panel.control.commitAndPush)
+    panel.startCommit(seen) { panel.control.commitAndPush($0, rejectingAsMismatch: rejectsCommit) }
   }
 
   /// 最後のコミットを取り消す（見えていた HEAD のときだけ）。

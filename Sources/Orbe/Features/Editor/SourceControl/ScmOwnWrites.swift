@@ -78,6 +78,14 @@ struct ScmOwnWrites {
     entries.removeAll { $0.finish.map { $0.statusNumber <= rowsNumber } ?? false }
   }
 
+  /// 失敗した未反映の部分ステージが残っているか（最新 status が行へ反映されるまでコミットを拒否する）。
+  var hasFailedPartialStage: Bool {
+    entries.contains { entry in
+      guard case .partialStage = entry.kind, let finish = entry.finish else { return false }
+      return finish.outcome != .passed
+    }
+  }
+
   /// コミット・amend の中身（取り消しはその HEAD で照らす）——ステージ済みがあればそれだけ、無ければ「変更」の入る行を先に
   /// ステージ。自分のステージが入れる版は押した時点には分からないので問わない。
   func content(_ changes: ScmChanges) -> GitCommitContent {
@@ -130,7 +138,14 @@ struct ScmOwnWrites {
       case .discard(let rows):
         guard !failed else { return }
         for row in rows { committable[row.path] = nil }
-      case .partialStage(let path), .partialUnstage(let path):
+      case .partialStage(let path):
+        // 部分ステージは原子的 CAS 更新のため、失敗時は 1 バイトも書かず元の staged 照合を維持する。
+        guard !failed else { return }
+        staged[path] = nil
+        unknown.insert(path)
+      case .partialUnstage(let path):
+        // 部分解除も原子的 CAS 更新のため、失敗時は元の staged 照合を維持し unknown へ逃がさない。
+        guard !failed else { return }
         staged[path] = nil
         unknown.insert(path)
       case .partialDiscard(let path, let trashesFile):

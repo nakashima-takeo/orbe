@@ -1,4 +1,11 @@
 import Foundation
+import os
+
+private enum PartialWriteState: Sendable {
+  case pending
+  case succeeded
+  case failed
+}
 
 /// 操作の始め方と 2 段の連結。どれも始めたときの根のサービスの口を呼ぶ——前提の判定・順番・止め方・失敗の分類は根のサービスが
 /// 持つ。2 段の操作は 1 段目が通ったときだけ 2 段目を起こし、止められていれば起こさない（止める手の状態を段の間で見る）。
@@ -20,16 +27,43 @@ extension SourceControl {
     run(.discard, .discard) { files, done in files.discard(content, completion: done) }
   }
 
+  /// 進行中の部分ステージ／部分解除の git 書き込み成否をスレッドセーフに共有するトークン。
+  final class PartialWriteToken: Sendable {
+    private let state = OSAllocatedUnfairLock(initialState: PartialWriteState.pending)
+
+    func markFinished(_ failure: GitWriteFailure?) {
+      state.withLock { current in
+        guard current == .pending else { return }
+        current = failure == nil ? .succeeded : .failed
+      }
+    }
+
+    func markFailed() {
+      state.withLock { current in
+        guard current == .pending else { return }
+        current = .failed
+      }
+    }
+
+    var didSucceed: Bool {
+      state.withLock { $0 == .succeeded }
+    }
+  }
+
   /// 指定したハンク・行だけをステージする。
   @discardableResult
   func stagePartial(_ request: GitPartialStage) -> Operation? {
-    run(.stage, .stage) { files, done in files.stagePartial(request, completion: done) }
+    runPartial(.stage, .stage) { files, onWriteFinish, done in
+      files.stagePartial(request, onWriteFinish: onWriteFinish, completion: done)
+    }
   }
 
   /// 指定したハンク・行だけのステージを解除する。
   @discardableResult
   func unstagePartial(_ request: GitPartialUnstage) -> Operation? {
-    run(.unstage, .unstage) { files, done in files.unstagePartial(request, completion: done) }
+    runPartial(.unstage, .unstage) { files, onWriteFinish, done in
+      files.unstagePartial(request, onWriteFinish: onWriteFinish, completion: done)
+    }
   }
 
   /// 指定したハンク・行だけの作業ツリー変更を破棄する（確認は呼ぶ側）。
@@ -40,22 +74,27 @@ extension SourceControl {
 
   /// `content` をコミットする。通ればメッセージを空にする（コミットの間に打ち足していれば残す）。
   @discardableResult
-  func commit(_ content: GitCommitContent) -> Operation? {
-    commit(content, amend: false)
+  func commit(_ content: GitCommitContent, rejectingAsMismatch: Bool = false) -> Operation? {
+    commit(content, amend: false, rejectingAsMismatch: rejectingAsMismatch)
   }
 
   /// `content` で直前のコミットを差し替える（メッセージが空なら前のメッセージのまま）。
   @discardableResult
-  func amend(_ content: GitCommitContent) -> Operation? {
-    commit(content, amend: true)
+  func amend(_ content: GitCommitContent, rejectingAsMismatch: Bool = false) -> Operation? {
+    commit(content, amend: true, rejectingAsMismatch: rejectingAsMismatch)
   }
 
-  private func commit(_ content: GitCommitContent, amend: Bool) -> Operation? {
+  private func commit(
+    _ content: GitCommitContent, amend: Bool, rejectingAsMismatch: Bool
+  ) -> Operation? {
     let message = self.message
     let step: Step = amend ? .amend : .commit
+    let preflight = makeCommitPreflight(rejectingAsMismatch: rejectingAsMismatch)
     return run(amend ? .amend : .commit, step) { [weak self] files, done, operation in
       self?.attach(
-        files.commit(message: message, content: content, amend: amend) { outcome in
+        files.commit(
+          message: message, content: content, amend: amend, beforeWrite: preflight
+        ) { outcome in
           self?.commitDidFinish(operation, outcome, message: message)
           done(outcome.failure)
         }, step: step, to: operation)
@@ -109,16 +148,54 @@ extension SourceControl {
 
   /// `content` をコミット → プッシュ。コミットが通ればメッセージを空にしてから送る。
   @discardableResult
-  func commitAndPush(_ content: GitCommitContent) -> Operation? {
+  func commitAndPush(_ content: GitCommitContent, rejectingAsMismatch: Bool = false) -> Operation? {
     let message = self.message
+    let preflight = makeCommitPreflight(rejectingAsMismatch: rejectingAsMismatch)
     return run(.commitAndPush, .commit) { [weak self] files, done, operation in
       self?.attach(
-        files.commit(message: message, content: content) { outcome in
+        files.commit(message: message, content: content, beforeWrite: preflight) { outcome in
           self?.commitDidFinish(operation, outcome, message: message)
           self?.continueStep(operation, after: outcome.failure, done) {
             self?.push(files, operation, done)
           }
         }, step: .commit, to: operation)
+    }
+  }
+
+  /// コミット投入時点で未完了の先行部分操作が 1 つでも失敗したとき、または未反映の失敗部分ステージがあるときは
+  /// git を起動せず `.contentMismatch` で即中断する事前検査クロージャを作る。
+  private func makeCommitPreflight(rejectingAsMismatch: Bool) -> (() -> GitWriteFailure?)? {
+    let pendingPartials = activePartialTokens
+    guard rejectingAsMismatch || !pendingPartials.isEmpty else { return nil }
+    return {
+      if rejectingAsMismatch || pendingPartials.contains(where: { !$0.didSucceed }) {
+        return .contentMismatch
+      }
+      return nil
+    }
+  }
+
+  private func runPartial(
+    _ kind: Kind, _ step: Step,
+    _ write:
+      @escaping (
+        RootFiles, @escaping (GitWriteFailure?) -> Void, @escaping (GitWriteFailure?) -> Void
+      ) -> RootFiles.Write
+  ) -> Operation? {
+    run(kind, step) { [weak self] files, done, operation in
+      guard let self else { return }
+      let token = PartialWriteToken()
+      operation.partialToken = token
+      activePartialTokens.append(token)
+      attach(
+        write(
+          files,
+          { token.markFinished($0) },
+          { failure in
+            token.markFinished(failure)
+            done(failure)
+          }),
+        step: step, to: operation)
     }
   }
 

@@ -42,7 +42,7 @@ extension EditorDiff {
   }
 
   private enum WorktreeMatch {
-    case matched(GitPartialExpectedWorktree, text: String?)
+    case matched(GitPartialExpectedWorktree)
     case failed(PartialPreparation)
   }
 
@@ -51,7 +51,7 @@ extension EditorDiff {
     case failed(PartialPreparation)
   }
 
-  private enum BlobMatch {
+  enum BlobMatch: Equatable {
     case matched(GitPartialExpectedBlob)
     case failed(PartialPreparation)
   }
@@ -60,11 +60,9 @@ extension EditorDiff {
     _ action: DiffStageAction, files: RootFiles, isDiscard: Bool
   ) -> PartialPreparation {
     let expectedWorktree: GitPartialExpectedWorktree
-    let worktreeText: String?
     switch resolveExpectedWorktree() {
-    case .matched(let expected, let text):
+    case .matched(let expected):
       expectedWorktree = expected
-      worktreeText = text
     case .failed(let failure):
       return failure
     }
@@ -86,7 +84,7 @@ extension EditorDiff {
 
     if isDiscard {
       let trashesFile = Self.discardMovesToTrash(
-        expectedIndex: expectedIndex, worktreeText: worktreeText, selection: action.selection)
+        expectedIndex: expectedIndex, worktree: document?.text, selection: action.selection)
       return .ready(
         .discard(
           GitPartialDiscard(
@@ -151,11 +149,10 @@ extension EditorDiff {
         return .failed(.rejected(.unsavedForPartial))
       }
       guard document.hunksAreCurrent else { return .failed(.notReady) }
-      let text = String(decoding: document.text.contiguousUnits(), as: UTF16.self)
-      return .matched(.digest(document.diskDigest), text: text)
+      return .matched(.digest(document.diskDigest))
     }
     if newSource == .some(nil) {
-      return .matched(.absent, text: nil)
+      return .matched(.absent)
     }
     return .failed(.rejected(.git(.unsupportedForPartial)))
   }
@@ -186,19 +183,20 @@ extension EditorDiff {
     }
   }
 
-  /// 未追跡・`git add -N` の部分破棄がゴミ箱移動になるかを u7 `LinePatch.apply` と同一判定で決める。
+  /// 未追跡・`git add -N` の部分破棄がゴミ箱移動になるかを `LinePatch.apply` と同一判定で決める。
   private static func discardMovesToTrash(
-    expectedIndex: GitPartialExpectedBlob, worktreeText: String?, selection: LinePatch.Selection
+    expectedIndex: GitPartialExpectedBlob, worktree: TextRope?, selection: LinePatch.Selection
   ) -> Bool {
-    guard expectedIndex == .absent || expectedIndex == .intentToAdd, let worktreeText else {
+    guard expectedIndex == .absent || expectedIndex == .intentToAdd, let worktree else {
       return false
     }
+    let worktreeText = String(decoding: worktree.contiguousUnits(), as: UTF16.self)
     return LinePatch.apply(
       old: .absent, new: .present(worktreeText), selection: selection, direction: .reverse
     ).content == .absent
   }
 
-  private static func matchExpectedBlob(
+  static func matchExpectedBlob(
     snapshot: RootFiles.VersionSnapshot?, shownText: String?, allowsIntentToAdd: Bool
   ) -> BlobMatch {
     guard let snapshot else { return .failed(.notReady) }

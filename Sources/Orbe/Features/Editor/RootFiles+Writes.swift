@@ -84,17 +84,33 @@ extension RootFiles {
   /// 指定したハンク・行だけを index へステージする（ディスク基準・原子的 CAS 更新）。
   @discardableResult
   func stagePartial(
-    _ request: GitPartialStage, completion: @escaping (GitWriteFailure?) -> Void
+    _ request: GitPartialStage,
+    onWriteFinish: ((GitWriteFailure?) -> Void)? = nil,
+    completion: @escaping (GitWriteFailure?) -> Void
   ) -> Write {
-    enqueue({ $0.stagePartial(request, handle: $1, completion: $2) }, completion)
+    enqueue(
+      { repo, handle, done in
+        repo.stagePartial(request, handle: handle) { failure in
+          onWriteFinish?(failure)
+          done(failure)
+        }
+      }, completion)
   }
 
   /// 指定したハンク・行だけのステージを解除する（HEAD と index 基準・原子的 CAS 更新）。
   @discardableResult
   func unstagePartial(
-    _ request: GitPartialUnstage, completion: @escaping (GitWriteFailure?) -> Void
+    _ request: GitPartialUnstage,
+    onWriteFinish: ((GitWriteFailure?) -> Void)? = nil,
+    completion: @escaping (GitWriteFailure?) -> Void
   ) -> Write {
-    enqueue({ $0.unstagePartial(request, handle: $1, completion: $2) }, completion)
+    enqueue(
+      { repo, handle, done in
+        repo.unstagePartial(request, handle: handle) { failure in
+          onWriteFinish?(failure)
+          done(failure)
+        }
+      }, completion)
   }
 
   /// 指定したハンク・行だけの作業ツリー変更を破棄する（直前再照合・権限保持置換／未追跡全行はゴミ箱へ）。
@@ -122,10 +138,19 @@ extension RootFiles {
   @discardableResult
   func commit(
     message: String, content: GitCommitContent, amend: Bool = false,
+    beforeWrite: (() -> GitWriteFailure?)? = nil,
     completion: @escaping (GitCommitOutcome) -> Void
   ) -> Write {
     enqueue(
-      { $0.commit(message: message, content: content, amend: amend, handle: $1, completion: $2) },
+      { repo, handle, done in
+        if let failure = beforeWrite?() {
+          return DispatchQueue.main.async {
+            done(.failed(handle.isCancelled ? .cancelled : failure, stagedFirst: false))
+          }
+        }
+        repo.commit(
+          message: message, content: content, amend: amend, handle: handle, completion: done)
+      },
       completion, refused: { .failed($0, stagedFirst: false) })
   }
 

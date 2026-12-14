@@ -310,4 +310,79 @@ extension EditorDiffStageTests {
       }, "D. の部分解除で index に戻る")
     XCTAssertNil(pane.scm.control.failure)
   }
+
+  /// `matchExpectedBlob` の不一致分岐（版未取得・不在・`intentToAdd`・本文／NFC-NFD 不一致）と一致分岐を検証する。
+  func testMatchExpectedBlobMismatches() {
+    XCTAssertEqual(
+      EditorDiff.matchExpectedBlob(snapshot: nil, shownText: "a\n", allowsIntentToAdd: true),
+      .failed(.notReady))
+    XCTAssertEqual(
+      EditorDiff.matchExpectedBlob(
+        snapshot: .unsupported, shownText: "a\n", allowsIntentToAdd: true),
+      .failed(.rejected(.git(.unsupportedForPartial))))
+    XCTAssertEqual(
+      EditorDiff.matchExpectedBlob(snapshot: .absent, shownText: "a\n", allowsIntentToAdd: true),
+      .failed(.notReady))
+    XCTAssertEqual(
+      EditorDiff.matchExpectedBlob(
+        snapshot: .intentToAdd, shownText: nil, allowsIntentToAdd: false),
+      .failed(.rejected(.git(.unsupportedForPartial))))
+    XCTAssertEqual(
+      EditorDiff.matchExpectedBlob(
+        snapshot: .intentToAdd, shownText: "a\n", allowsIntentToAdd: true),
+      .failed(.notReady))
+    XCTAssertEqual(
+      EditorDiff.matchExpectedBlob(
+        snapshot: .text("a\n", oid: "abc"), shownText: nil, allowsIntentToAdd: true),
+      .failed(.notReady))
+    XCTAssertEqual(
+      EditorDiff.matchExpectedBlob(
+        snapshot: .text("a\n", oid: "abc"), shownText: "b\n", allowsIntentToAdd: true),
+      .failed(.notReady))
+    XCTAssertEqual(
+      EditorDiff.matchExpectedBlob(
+        snapshot: .text("caf\u{E9}\n", oid: "abc"), shownText: "cafe\u{301}\n",
+        allowsIntentToAdd: true),
+      .failed(.notReady))
+    XCTAssertEqual(
+      EditorDiff.matchExpectedBlob(
+        snapshot: .text("a\n", oid: "abc"), shownText: "a\n", allowsIntentToAdd: true),
+      .matched(.blob(oid: "abc")))
+  }
+
+  /// 裏計算未完了（`pending == true`）時は `.notReady` となり、`.contentMismatch` を出して一切書き込まない。
+  func testPendingNotReadyRefusesPartialWrite() throws {
+    var lines = (0..<12).map { "line \($0)" }
+    lines[1] = "STAGED 1"
+    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
+    lines[9] = "UNSTAGED 9"
+    let worktreeText = lines.joined(separator: "\n") + "\n"
+    try repo.write("a.txt", worktreeText)
+    let indexBefore = repo.git(["rev-parse", ":a.txt"]).stdoutText
+
+    let (tab, _) = makeTab(width: 1280, height: 540)
+    let pane = tab.group.view.editor
+    let opened = try openAllChangesPane(pane, path: "a.txt", waitForSide: true)
+    let diff = opened.diff
+    pumpMain(until: { diff.stageProgress == DiffStageProgress(staged: 1, total: 2) }, "3 層準備")
+    let leftSurface = try XCTUnwrap(diff.oldSurface)
+    let stageID = try XCTUnwrap(diff.gutterActions.firstIndex { $0.operation == .stage })
+    let discardID = try XCTUnwrap(diff.gutterActions.firstIndex { $0.operation == .discard })
+    let unstageID = try XCTUnwrap(diff.gutterActions.firstIndex { $0.operation == .unstage })
+
+    diff.pending = true
+    for (id, kind) in [
+      (stageID, SourceControl.Kind.stage), (discardID, .discard), (unstageID, .unstage),
+    ] {
+      XCTAssertEqual(diff.preparePartial(diff.gutterActions[id]), .notReady)
+      diff.surface(leftSurface, didPressGutterButton: id)
+      XCTAssertEqual(
+        pane.scm.control.failure, SourceControl.Failure(kind: kind, cause: .git(.contentMismatch)))
+      XCTAssertFalse(pane.confirm.isShown)
+    }
+    XCTAssertTrue(pane.scm.control.operations.isEmpty)
+    XCTAssertEqual(repo.git(["rev-parse", ":a.txt"]).stdoutText, indexBefore)
+    XCTAssertEqual(try String(contentsOf: repo.url("a.txt"), encoding: .utf8), worktreeText)
+  }
 }

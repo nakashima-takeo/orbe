@@ -47,7 +47,7 @@ final class RootFiles {
   /// git dir（gitDir・commonDir）の監視。管理下と分かったときに足す。
   private var gitWatcher: RepoWatcher?
   /// 関心のある版 → OID と本文の状態。
-  var versions: [Version: Settled] = [:]
+  private(set) var versions: [Version: Settled] = [:]
   /// 関心のある差分の行数（→ `RootFiles+LineCounts`）。
   let lineCounts = LineCounts()
   private var statusJob = RefreshJob()

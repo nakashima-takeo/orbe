@@ -211,11 +211,12 @@ extension RootFilesWritesTests {
       files.fetch(attended: false, onProgress: { _ in }, completion: $0)
     }
     XCTAssertNil(fetched.failure)
-    let nextTurn = expectation(description: "fetch 完了後の main 1 周")
-    DispatchQueue.main.async { nextTurn.fulfill() }
-    wait(for: [nextTurn], timeout: 2)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.started))
-    XCTAssertEqual(files.state(of: indexVer), .failed)
+    XCTAssertTrue(
+      holds(for: 1) {
+        !FileManager.default.fileExists(atPath: fixture.started)
+          && files.state(of: indexVer) == .failed
+      },
+      "fetch 完了後も版取得（smudge）を起動せず .failed のまま維持する")
 
     // 対の陽性確認: enqueue 経由の書き込み（index/作業ツリー不変で FSEvents ゼロ）は smudge 完了を待たずに返り、
     // 直後に版取得を起動する。
