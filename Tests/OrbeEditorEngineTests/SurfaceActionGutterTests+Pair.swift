@@ -297,6 +297,40 @@ extension SurfaceActionGutterTests {
       "setSections 後の不動ポインタが余白 .divider として再評価される")
   }
 
+  /// 並列中央ガターボタンへのホバー更新中の取引確定で `refreshPointer()` が再入し、
+  /// 非 key 窓のホバーが即座に消されないことを検証する。
+  func testPairGutterHoverDoesNotReenterRefreshPointer() throws {
+    let pairSize = CGSize(width: 240, height: 120)
+    let left = try open("line0\nline1\n", name: "a.txt", size: pairSize, placed: false)
+    let right = try open("line0\nline1\n", name: "b.txt", size: pairSize, placed: false)
+    left.surface.setPresentation(
+      SurfacePresentation(showsMinimap: false, showsMarks: false, actionGutter: makeGutter()),
+      rows: SurfaceRows(
+        spans: [
+          LineSpan(
+            line: 0, gutterFill: 0,
+            gutterButtons: GutterButtons(trailing: GutterButton(id: 100, style: 0))),
+          LineSpan(line: 1),
+        ]))
+    right.surface.setPresentation(
+      SurfacePresentation(showsMinimap: false, showsMarks: false), rows: SurfaceRows())
+
+    let setup = makePairStack(
+      left: left.surface, right: right.surface, pairSize: pairSize,
+      divider: StackLayout.Divider(
+        width: 52, color: yellow, hitWidth: 52,
+        highlight: StackLayout.DividerHighlight(color: red, width: 1), style: .gutter))
+    // 窓の外部ポインタ位置は別点に置いた状態で `stack.hover(at: trailingPt)` を呼ぶ。
+    // 再入 `refreshPointer()` が走ると外部ポインタ位置で上書きされてホバーが消える。
+    setup.window.pointer = NSPoint(x: -100, y: -100)
+    let trailingPt = CGPoint(x: pairSize.width + 38, y: left.surface.config.lineHeight * 0.5)
+    let hovered = setup.stack.hover(at: trailingPt)
+    setup.stack.flush()
+    XCTAssertTrue(hovered === left.surface)
+    XCTAssertEqual(left.surface.gutterButtonHover, 100, "ホバー更新中の再入で消えない")
+    XCTAssertEqual(left.surface.drawn.gutterButtonHover, 100)
+  }
+
   private func dispatchMouse(
     view: MetalTextView, window: NSWindow, type: NSEvent.EventType, at point: CGPoint,
     clickCount: Int = 1, flags: NSEvent.ModifierFlags = []

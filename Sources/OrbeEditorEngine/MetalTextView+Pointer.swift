@@ -81,6 +81,9 @@ extension MetalTextView {
   /// 呼び手が決める——出来事の入口はポインタの形・下線とまとめて処理の終わり、Orbe から始まる `refreshPointer` は runloop の
   /// 1 周の終わり。
   private func hover(at windowPoint: NSPoint, inside: Bool) {
+    let wasRefreshing = refreshingPointer
+    refreshingPointer = true
+    defer { refreshingPointer = wasRefreshing }
     let point = convert(windowPoint, from: nil)
     overview.pointerMoved(to: point, inside: inside)
     let stackHovered = place?.stack.hover(at: inside ? point : nil)

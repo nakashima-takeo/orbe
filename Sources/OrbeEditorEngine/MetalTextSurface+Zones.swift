@@ -251,6 +251,7 @@ extension MetalTextSurface {
   /// 窓の今のポインタの位置でホバーとポインタの形を引き直す（スクロール・並び・載せる側が描いた絵が変わり、押せる場所が
   /// ポインタの下を動いた）。
   func refreshPointer() {
+    guard !hovering else { return }
     guard
       rows.hasZones || hoveredButton != nil || showsLeadingMarks || leadingMarkHover != nil
         || rows.hasBands || foldBandHover != nil || rows.hasRowBands

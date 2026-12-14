@@ -52,7 +52,11 @@ extension MetalTextSurface {
   }
 
   /// 並列中央ガター上のポインタから、左面の畳み帯・操作ガターボタンのホバーを直接更新する。
+  /// 移す間に起きた確定はポインタを引き直さない（今のポインタで引いている最中なので）。
   func hoverFromPairDivider(fold: Int?, gutterButton: Int?) {
+    guard !hovering else { return }
+    hovering = true
+    defer { hovering = false }
     hoverLeadingMark(at: nil)
     hoverNumberSelect(at: nil)
     hoverFoldBand(fold)
