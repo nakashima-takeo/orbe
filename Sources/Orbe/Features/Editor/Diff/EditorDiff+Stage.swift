@@ -36,8 +36,8 @@ extension EditorDiff {
   }
 
   /// 並び構築へ渡すステージ文脈（このファイル自身の選択状態だけを渡す。並び計画が変わった直後は選択が解除されるため空で組む）。
-  func stageContext(for plan: RowPlan, clearingSelection: Bool = false) -> DiffStage.Context? {
-    guard let mode = stageMode(for: plan) else { return nil }
+  func stageContext(mode: DiffStage.Mode?, clearingSelection: Bool = false) -> DiffStage.Context? {
+    guard let mode else { return nil }
     if clearingSelection { return DiffStage.Context(mode: mode, selection: nil) }
     let current = currentLineSelection()
     let own = current?.key == id ? current : nil

@@ -8,11 +8,14 @@ extension EditorDiff {
     guard let mode = presented, content == .ready, let surface = newSurface, let old,
       let plan = buildRowPlan()
     else { return }
-    let planChanged = appliedPlan != plan
+    let nextStageMode = stageMode(for: plan)
+    let changed = appliedPlan != plan || appliedStageMode != nextStageMode
     appliedPlan = plan
+    appliedStageMode = nextStageMode
+    if changed { planChanged = true }
     let notes = comments?.notes(shown: shownRevisionTexts) ?? DiffRows.Notes()
     let folds = foldRows(plan.changeHunks, newSide: plan.newSide, notes: notes)
-    let stage = stageContext(for: plan, clearingSelection: planChanged)
+    let stage = stageContext(mode: nextStageMode, clearingSelection: changed)
     gutterActions = []
     var left: (any TextSurface)?
     let context = ApplyContext(
@@ -33,9 +36,9 @@ extension EditorDiff {
         revealRequested()
         sendVisibleRemovedLines(on: surface)
       }
+      settlePlanChange()
       settled?()
     }
-    if planChanged { onPlanChange?() }
   }
 
   private struct ApplyContext {
@@ -295,8 +298,10 @@ extension EditorDiff {
 
   /// 並びが開いた時点に追いついている。
   var isCaughtUp: Bool {
-    guard content == .ready, let appliedPlan, !pending, source.isCaughtUp else { return false }
-    return appliedPlan == buildRowPlan()
+    guard content == .ready, let appliedPlan, !pending, source.isCaughtUp,
+      let plan = buildRowPlan()
+    else { return false }
+    return appliedPlan == plan && appliedStageMode == stageMode(for: plan)
   }
 
   private func carryTop(to surface: any TextSurface) {

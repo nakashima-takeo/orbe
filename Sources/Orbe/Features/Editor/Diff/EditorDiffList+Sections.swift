@@ -171,6 +171,20 @@ extension EditorDiffList {
     }
   }
 
+  /// 利用者の操作により、未完了の見せる頼みを捨てる（強調は時間まで残す）。
+  func cancelPendingReveal() {
+    revealing = nil
+    pendingReveal = nil
+    for diff in prepared.values { diff.userDidInput() }
+  }
+
+  /// キーの行き先の区画と補助状態を消す。
+  func clearKeySection() {
+    keySection = nil
+    keyIsLeft = false
+    keyComposer = nil
+  }
+
   /// 先頭の絵の区画の id。
   private struct LeadSection: Hashable {}
 }

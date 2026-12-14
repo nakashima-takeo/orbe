@@ -103,13 +103,24 @@ extension EditorDiffStageTests {
       fixture.surface,
       didSelectNumbers: .toggle(.document(22), group: DiffStageBucket.unstaged.rawValue))
     XCTAssertEqual(stack.verticalPosition, beforeAtHeader, accuracy: 0.5, "見出し上では逆スクロールしない")
+    XCTAssertEqual(fixture.pane.selectionScrollAmount, 0)
+    fixture.list.clearLineSelection()
 
-    // 4. 別差分へ切り替えるとバナー非表示になり前一覧の補正を引き継がない
+    // 4. +32pt 補正が掛かった状態から別差分へ切り替えると記憶がリセットされ前一覧の補正を引き継がない
+    stack.placePosition(SIMD2(0, max(60, row22ContentY - 100)))
+    stack.place.flush()
+    fixture.diff.surface(
+      fixture.surface,
+      didSelectNumbers: .toggle(.document(22), group: DiffStageBucket.unstaged.rawValue))
+    XCTAssertEqual(
+      fixture.pane.selectionScrollAmount, Theme.Layout.editorDiffSelectionBanner,
+      "前提: +32pt 補正が記憶されている")
     try repo.write("b.txt", "b1\nb2\n")
     let otherDiff = try fixture.tab.group.editor.openDiff(key("b.txt", .workingTree))
-    pumpMain(until: { otherDiff.content == .ready && otherDiff.appliedPlan != nil }, "別差分")
+    pumpMain(until: { otherDiff.isCaughtUp }, "別差分")
     XCTAssertTrue(fixture.pane.selectionBannerHost.isHidden)
     XCTAssertNil(fixture.pane.diffList?.lineSelection)
+    XCTAssertNil(fixture.pane.selectionScrollAmount, "別差分切替でスクロール補正記憶を忘れる")
   }
 
   private struct LongScrollDiffFixture {

@@ -113,8 +113,8 @@ final class EditorDiffList {
   var onHeaderPress: ((EditorDiff.Key, DiffHeaderControl) -> Void)?
   /// 操作ガターまたは選択バナーから部分操作が要求された。
   var onStageAction: ((EditorDiff.Key, DiffStageAction) -> Void)?
-  /// 変更行選択が変わった（前状態・次状態・起点行のビュー内 Y 座標）。
-  var onLineSelectionChange: ((DiffLineSelection?, DiffLineSelection?, CGFloat?) -> Void)?
+  /// 変更行選択が変わった。
+  var onLineSelectionChange: ((LineSelectionChange) -> Void)?
   /// 境が引かれた（ポインタの位置から出した左の面の幅）・ダブルクリックされた。
   var onDividerDrag: ((CGFloat) -> Void)?
   var onDividerReset: (() -> Void)?
@@ -212,12 +212,15 @@ final class EditorDiffList {
   func dismiss() {
     guard presented != nil else { return }
     let hadSelection = lineSelection != nil
-    if hadSelection { clearLineSelection(redraw: false, updatesWanted: false) }
+    lineSelection = nil
     perform {
       presented = nil
       if hadSelection { update() }
     }
     for diff in prepared.values { diff.dismiss() }
+    if hadSelection {
+      onLineSelectionChange?(.cleared(compensateScroll: false))
+    }
   }
 
   /// 手放す——pane 向けの通知を解き、見せるのをやめ、用意している差分 1 つを全部手放し、面の並びを閉じる。
@@ -273,27 +276,36 @@ final class EditorDiffList {
   func setFiles(_ next: [EditorDiff.Key]) {
     guard shape == .files, next != files else { return }
     let kept = Set(next)
-    perform {
-      for key in files where !kept.contains(key) {
-        if let diff = prepared.removeValue(forKey: key) { pendingDetach.append(diff) }
-        headers[key] = nil
-        notices[key] = nil
-        states[key] = nil
-        progressCache[key] = nil
-        failed.remove(key)
-        unsettled.remove(key)
-        derivedHeaders.remove(key)
-        if revealing == key { revealing = nil }
-        if keySection == key { keySection = nil }
-        if lineSelection?.key == key { clearLineSelection(redraw: false, updatesWanted: false) }
+    var clearedSelection = false
+    surfaces.transact {
+      perform {
+        for key in files where !kept.contains(key) {
+          if let diff = prepared.removeValue(forKey: key) { pendingDetach.append(diff) }
+          headers[key] = nil
+          notices[key] = nil
+          states[key] = nil
+          progressCache[key] = nil
+          failed.remove(key)
+          unsettled.remove(key)
+          derivedHeaders.remove(key)
+          if revealing == key { revealing = nil }
+          if keySection == key { keySection = nil }
+          if lineSelection?.key == key {
+            lineSelection = nil
+            clearedSelection = true
+          }
+        }
+        let nextMarks = next.map { key in index[key].map { marks[$0] } ?? nil }
+        files = next
+        marks = nextMarks
+        index = Dictionary(uniqueKeysWithValues: next.enumerated().map { ($1, $0) })
+        for key in next where headers[key] == nil { headers[key] = makeHeader(key) }
+        stack.setSections(sections(), layout: layout)
+        update()
       }
-      let nextMarks = next.map { key in index[key].map { marks[$0] } ?? nil }
-      files = next
-      marks = nextMarks
-      index = Dictionary(uniqueKeysWithValues: next.enumerated().map { ($1, $0) })
-      for key in next where headers[key] == nil { headers[key] = makeHeader(key) }
-      stack.setSections(sections(), layout: layout)
-      update()
+      if clearedSelection {
+        onLineSelectionChange?(.cleared(compensateScroll: true))
+      }
     }
   }
 
@@ -305,20 +317,33 @@ final class EditorDiffList {
   /// 区画 `key` の差分 1 つを手放して作り直す（新しい側の文書を捨てたとき）。個別で作り直せなければ false。
   func remake(_ key: EditorDiff.Key) -> Bool {
     guard let diff = prepared[key] else { return true }
-    if lineSelection?.key == key { clearLineSelection(redraw: false, updatesWanted: false) }
-    progressCache[key] = nil
-    perform {
-      prepared[key] = nil
-      unsettled.insert(key)
-      pendingDetach.append(diff)
+    var clearedSelection = false
+    var succeeded = true
+    surfaces.transact {
+      if lineSelection?.key == key {
+        lineSelection = nil
+        clearedSelection = true
+      }
+      progressCache[key] = nil
+      perform {
+        prepared[key] = nil
+        unsettled.insert(key)
+        pendingDetach.append(diff)
+      }
+      if shape == .single {
+        if let next = try? makeDiff(key) {
+          perform { attach(next, key) }
+        } else {
+          succeeded = false
+        }
+      } else {
+        perform { update() }
+      }
+      if clearedSelection {
+        onLineSelectionChange?(.cleared(compensateScroll: false))
+      }
     }
-    guard shape == .single else {
-      perform { update() }
-      return true
-    }
-    guard let next = try? makeDiff(key) else { return false }
-    perform { attach(next, key) }
-    return true
+    return succeeded
   }
 
   /// 初めて画面に出す前に、上限の時間まで色付けを待つ（pane が、面の並びの枠を置いた後に呼ぶ）。個別は区画の差分 1 つに任せる
@@ -345,28 +370,22 @@ final class EditorDiffList {
   /// 区画 `key` を畳む・開く（畳んだ区画は見出しだけ）。
   func setCollapsed(_ collapsed: Bool, of key: EditorDiff.Key) {
     guard shape == .files, index[key] != nil, isCollapsed(key) != collapsed else { return }
-    if collapsed, lineSelection?.key == key {
-      clearLineSelection(redraw: false, updatesWanted: false)
+    var clearedSelection = false
+    surfaces.transact {
+      if collapsed, lineSelection?.key == key {
+        lineSelection = nil
+        clearedSelection = true
+      }
+      perform {
+        states[key, default: SectionState()].collapsed = collapsed
+        unsettled.insert(key)
+        if collapsed, revealing == key { revealing = nil }
+        update()
+      }
+      refreshHeader(key)
+      if clearedSelection {
+        onLineSelectionChange?(.cleared(compensateScroll: true))
+      }
     }
-    perform {
-      states[key, default: SectionState()].collapsed = collapsed
-      unsettled.insert(key)
-      if collapsed, revealing == key { revealing = nil }
-      update()
-    }
-    refreshHeader(key)
-  }
-  /// 利用者の操作により、未完了の見せる頼みを捨てる（強調は時間まで残す）。
-  func cancelPendingReveal() {
-    revealing = nil
-    pendingReveal = nil
-    for diff in prepared.values { diff.userDidInput() }
-  }
-
-  /// キーの行き先の区画と補助状態を消す。
-  func clearKeySection() {
-    keySection = nil
-    keyIsLeft = false
-    keyComposer = nil
   }
 }

@@ -24,7 +24,9 @@ extension EditorDiff {
     guard usesStageGutter, !isSubmodule else {
       return .rejected(.git(.unsupportedForPartial))
     }
-    guard content == .ready, !pending, let appliedPlan, appliedPlan == buildRowPlan() else {
+    guard content == .ready, !pending, let appliedPlan, let plan = buildRowPlan(),
+      appliedPlan == plan, appliedStageMode == stageMode(for: plan)
+    else {
       return .notReady
     }
     let files = RootFiles.shared(for: id.root)

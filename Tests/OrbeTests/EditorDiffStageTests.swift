@@ -41,14 +41,14 @@ final class EditorDiffStageTests: OrbeTestCase {
 
     // 2. 作業ツリーのみ（.twoWay）→ nil
     let working = try tab.group.editor.openDiff(key("a.txt", .workingTree))
-    pumpMain(until: { working.content == .ready && working.appliedPlan != nil }, "2 層準備")
+    pumpMain(until: { working.isCaughtUp }, "2 層準備")
     XCTAssertNil(working.stageProgress, "2 層では進捗比を出さない")
 
     // 3. ステージ済みのみ（unstaged == 0）→ nil
     try repo.write("staged_only.txt", "only\n")
     XCTAssertTrue(repo.git(["add", "staged_only.txt"]).isSuccess)
     let stagedOnly = try tab.group.editor.openDiff(key("staged_only.txt", .allChanges))
-    pumpMain(until: { stagedOnly.content == .ready && stagedOnly.appliedPlan != nil }, "片側のみ準備")
+    pumpMain(until: { stagedOnly.isCaughtUp }, "片側のみ準備")
     XCTAssertNil(stagedOnly.stageProgress, "未ステージ 0 件では進捗比を出さない")
 
     // 4. 純粋リネームのみステージ（.twoWay 相当 / 内容差 0）→ nil
@@ -57,7 +57,11 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["commit", "-qm", "ren"]).isSuccess)
     XCTAssertTrue(repo.git(["mv", "ren.txt", "ren2.txt"]).isSuccess)
     let renamed = try tab.group.editor.openDiff(key("ren2.txt", .allChanges))
-    pumpMain(until: { renamed.content == .ready && renamed.appliedPlan != nil }, "リネーム準備")
+    pumpMain(until: { renamed.isCaughtUp }, "リネーム準備")
+    guard case .twoWay(let renamedHunks, _)? = renamed.appliedPlan else {
+      return XCTFail("純粋リネームは .twoWay になる")
+    }
+    XCTAssertTrue(renamedHunks.isEmpty, "純粋リネームはテキスト変更 0 件")
     XCTAssertNil(renamed.stageProgress, "テキスト変更 0 件の純粋リネームは nil")
 
     // 5. バイナリ（.unavailable(.notText)）→ nil
@@ -92,7 +96,7 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["add", "mode.sh"]).isSuccess)
     try repo.write("mode.sh", "m0\nM1\n")
     let modeOnly = try tab.group.editor.openDiff(key("mode.sh", .allChanges))
-    pumpMain(until: { modeOnly.content == .ready && modeOnly.appliedPlan != nil }, "mode 混在準備")
+    pumpMain(until: { modeOnly.isCaughtUp }, "mode 混在準備")
     XCTAssertNil(modeOnly.stageProgress, "実行権限のみステージの .partial はテキスト片側 0 件のため nil")
   }
 
@@ -104,24 +108,40 @@ final class EditorDiffStageTests: OrbeTestCase {
     detachBody(tab)
 
     let diff = try tab.group.editor.openDiff(key("sub", .workingTree))
-    pumpMain(until: { diff.content == .ready && diff.appliedPlan != nil }, "サブモジュール準備")
+    pumpMain(until: { diff.isCaughtUp }, "サブモジュール準備")
+    guard case .twoWay(let twoWayHunks, _)? = diff.appliedPlan else {
+      return XCTFail("2 層サブモジュールは .twoWay")
+    }
+    XCTAssertFalse(twoWayHunks.isEmpty, "前提: サブモジュールに非空変更がある")
     XCTAssertTrue(diff.isSubmodule, "一次事実でサブモジュール判定")
     XCTAssertTrue(diff.gutterActions.isEmpty, "サブモジュールにはガターボタンを出さない")
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
     XCTAssertFalse(surface.rows.hasNumberSelect, "サブモジュールには行番号選択を付けない")
     XCTAssertNil(diff.stageProgress)
 
-    // 3 層（A → B → C）の並列でもサブモジュールは進捗比 nil・ガター／選択抑止
+    // 3 層（A → B → C）の並列でもサブモジュールは進捗比 nil・ガター／両面の行番号選択抑止
     XCTAssertTrue(repo.git(["-C", "sub", "add", "t.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["-C", "sub", "commit", "-qm", "b"]).isSuccess)
     XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
     try repo.write("sub/t.txt", "c\n")
     let layeredSub = try tab.group.editor.openDiff(key("sub", .allChanges))
     pumpMain(
-      until: { layeredSub.content == .ready && layeredSub.oldSurface != nil }, "3 層サブモジュール並列")
+      until: { layeredSub.isCaughtUp && layeredSub.oldSurface != nil }, "3 層サブモジュール並列")
+    guard case .layered(let segments, _)? = layeredSub.appliedPlan else {
+      return XCTFail("3 層サブモジュールは .layered")
+    }
+    XCTAssertTrue(
+      segments.contains {
+        if case .overlap = $0.kind { return true }
+        return false
+      }, "前提: A → B → C サブモジュールは .overlap を含む")
     XCTAssertTrue(layeredSub.isSubmodule)
     XCTAssertTrue(layeredSub.gutterActions.isEmpty)
     XCTAssertNil(layeredSub.stageProgress)
+    let leftSubSurface = try XCTUnwrap(layeredSub.oldSurface as? MetalTextSurface)
+    let rightSubSurface = try XCTUnwrap(layeredSub.newSurface as? MetalTextSurface)
+    XCTAssertFalse(leftSubSurface.rows.hasNumberSelect, "3 層並列サブモジュール左面に行番号選択を付けない")
+    XCTAssertFalse(rightSubSurface.rows.hasNumberSelect, "3 層並列サブモジュール右面に行番号選択を付けない")
   }
 
   /// 一覧の単一 `lineSelection` 排他所有と、スクロールアウトしても選択区画が `wanted` に保たれることを検証する。
@@ -161,14 +181,26 @@ final class EditorDiffStageTests: OrbeTestCase {
     // 遠くへスクロールアウトして nearby から外れても選択区画 keys[1] は wanted・prepared に残る
     stack.scroll(toSection: AnyHashable(keys[39]))
     stack.place.flush()
-    pumpMain(until: { !list.stack.nearbySections.contains(AnyHashable(keys[1])) })
+    pumpMain(until: {
+      !list.stack.nearbySections.contains(AnyHashable(keys[1]))
+        && list.prepared[keys[39]]?.appliedPlan != nil
+    })
     XCTAssertTrue(list.wanted.contains(keys[1]), "選択中区画はスクロールアウトしても wanted に残る")
     XCTAssertNotNil(list.prepared[keys[1]], "選択中区画は破棄されない")
 
-    // 解除すると wanted から外れて手放される
-    list.clearLineSelection()
-    XCTAssertFalse(list.wanted.contains(keys[1]))
-    XCTAssertNil(list.prepared[keys[1]])
+    // 画面外の選択保持区画 keys[1] から現在表示中の keys[39] へ直接排他切替すると keys[1] が即解放される
+    let diff39 = try XCTUnwrap(list.prepared[keys[39]])
+    let surf39 = try XCTUnwrap(diff39.newSurface)
+    diff39.surface(
+      surf39, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.staged.rawValue))
+    XCTAssertEqual(list.lineSelection?.key, keys[39])
+    XCTAssertFalse(list.wanted.contains(keys[1]), "排他切替で画面外の旧選択区画は wanted から外れる")
+    XCTAssertNil(list.prepared[keys[1]], "排他切替直後に画面外の旧選択区画が prepared から解放される")
+
+    // トグル全解除で空になる
+    diff39.surface(
+      surf39, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.staged.rawValue))
+    XCTAssertNil(list.lineSelection)
   }
 
   /// `stack(_:didInteractWithBodyOf:)` で並列左面・非 `keySection` 区画から選択が解除され、

@@ -33,6 +33,8 @@ final class EditorDiff {
   private(set) var layeredIndexSide: DiffStage.SideText = .absent
   /// 直近に `applyRows()` で面へ置いた並び計画（可視行・位置引き継ぎ・行の移動・追いつき判定が共有する）。
   var appliedPlan: RowPlan?
+  /// 直近に `applyRows()` で面へ置いたステージ構成（`ValidLines` や `isSubmodule` 変化の検知に使う）。
+  var appliedStageMode: DiffStage.Mode?
   var content: Content = .loading
   /// 面の焦点が変わった（古い側・新しい側の版の本文の面。作り直した文書にも結び直す）。
   var onFocusChange: ((Bool) -> Void)?
@@ -80,6 +82,8 @@ final class EditorDiff {
   var onRevealSurface: ((any TextSurface) -> Void)?
   /// 面を置き換えた・外した（pane が本体を置き直す）。
   var surfacesChanged = false
+  /// 並び計画またはステージ構成が変わった（取引確定後に `onPlanChange` を遅延発火する）。
+  var planChanged = false
   /// 新しい側の版の面を作り直したとき、新しい面で先頭に置く所。
   var carried: Carried?
   /// PR の diff のコメントの層（ほかの種類の diff には無い）。
@@ -164,8 +168,9 @@ final class EditorDiff {
     if presented != nil, let previous { release(previous) }
     let hadPlan = appliedPlan != nil
     appliedPlan = nil
+    appliedStageMode = nil
     gutterActions = []
-    if hadPlan { onPlanChange?() }
+    if hadPlan { planChanged = true }
     guard presented != nil, let document else { return }
     follow(document)
   }
@@ -174,6 +179,9 @@ final class EditorDiff {
   func setResolved(_ next: ResolvedState, indexSide: DiffStage.SideText? = nil) {
     let previousIndex = resolved.layeredIndex
     resolved = next
+    if !utf8Equal(previousIndex, next.layeredIndex) {
+      appliedPlan = nil
+    }
     if let index = next.layeredIndex {
       if !utf8Equal(previousIndex, index) {
         layeredIndexSide = indexSide ?? DiffStage.SideText(index)
@@ -222,6 +230,7 @@ final class EditorDiff {
     guard presented != nil else { return }
     presented = nil
     stale = true
+    planChanged = false
     revisionsComputing = nil
     stagedComputing = nil
     layeredRevisionsComputing = nil
@@ -250,10 +259,24 @@ final class EditorDiff {
     onPresentationChange?()
   }
 
-  /// 底を持たない文書 diff（丸ごと置換・`DU`）は `onHunksChange` が来ないため、本文変化で再構築を駆動する。
+  /// 保留していた並び計画変化通知を、面確定・`settleSurfaces()` 完了後に発火する。
+  func settlePlanChange() {
+    guard planChanged, presented != nil else { return }
+    planChanged = false
+    onPlanChange?()
+  }
+
+  /// 底を持たない文書 diff（丸ごと置換・`DU`）および行選択保持中の同ハンク書き換えは本文変化で再構築を駆動する。
   private func documentTextDidChange() {
-    guard presented != nil, needsTextEditRefresh else { return }
-    sourcesDidChange()
+    guard presented != nil else { return }
+    let hasSelection = currentLineSelection()?.key == id
+    guard needsTextEditRefresh || hasSelection else { return }
+    if hasSelection { appliedPlan = nil }
+    if needsTextEditRefresh {
+      sourcesDidChange()
+    } else {
+      applyRows()
+    }
   }
 
   private var needsTextEditRefresh: Bool {
@@ -278,6 +301,7 @@ final class EditorDiff {
     guard !utf8Equal(oldSource, .some(text)) else { return }
     oldSource = .some(text)
     appliedPlan = nil
+    appliedStageMode = nil
     dropOldSurface()
     let revision = RevisionDocument(text: text ?? "", name: id.url, registry: surfaces.registry)
     revision.onRolesChange = { [weak self] ranges in
@@ -333,6 +357,7 @@ final class EditorDiff {
       surfacesChanged = true
     }
     appliedPlan = nil
+    appliedStageMode = nil
     let revision = RevisionDocument(text: text ?? "", name: id.url, registry: surfaces.registry)
     newRevision?.detach()
     revision.onViewportChange = { [weak self] in self?.viewportDidChange() }

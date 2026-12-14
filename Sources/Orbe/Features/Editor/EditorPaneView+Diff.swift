@@ -1,19 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// 選択バナー出現・消失時の同一取引スクロール補正状態。
-struct DiffSelectionScrollState {
-  enum Pending {
-    case appear(list: ObjectIdentifier, clickedY: CGFloat?)
-    case disappear(list: ObjectIdentifier)
-  }
-
-  /// 出現時に適用した `(一覧識別, 補正量 pt)`。
-  var applied: (list: ObjectIdentifier, amount: CGFloat)?
-  /// 次の `layoutDiff`（`transactSurfaces` 内）で `stack.view.frame` 更新直後に適用する保留補正。
-  var pending: Pending?
-}
-
 /// 差分の本体——差分の並び（`EditorDiffList`）の面の並びを本体の矩形いっぱいに置く。区画の見出し・中身・境の線は並びが描き、
 /// pane は見せ方（本体の幅で決まる）と左右の面の幅を置き、見出しの押下と境のドラッグを受ける。見え方の付け外しは並びの
 /// `present` / `dismiss`。
@@ -52,9 +39,9 @@ extension EditorPaneView {
       guard let self, let list, diffList === list else { return }
       stageActionDidOccur(key, action, in: list)
     }
-    list.onLineSelectionChange = { [weak self, weak list] previous, next, clickedY in
+    list.onLineSelectionChange = { [weak self, weak list] change in
       guard let self, let list, diffList === list else { return }
-      diffLineSelectionDidChange(in: list, from: previous, to: next, clickedY: clickedY)
+      diffLineSelectionDidChange(in: list, change: change)
     }
     list.onDividerDrag = { [weak self] left in self?.moveDiffDivider(toLeft: left) }
     list.onDividerReset = { [weak self] in self?.evenDiffSides() }
@@ -92,7 +79,7 @@ extension EditorPaneView {
     list.onDividerDrag = nil
     list.onDividerReset = nil
     list.headerFacts = nil
-    selectionScroll = DiffSelectionScrollState()
+    selectionScrollAmount = nil
     list.endReveal()
     list.stack.view.removeFromSuperview()
     list.dismiss()
@@ -106,15 +93,22 @@ extension EditorPaneView {
     needsLayout = true
   }
 
-  /// 面の並びを本体の矩形（バナー表示時は上端を押し下げた矩形）に置き、保留中のスクロール補正を同一取引内で適用する。
-  func layoutDiff(_ list: EditorDiffList) {
+  /// 選択バナー出現・消失に伴う 1 回の縦スクロール補正指示。
+  enum SelectionScrollTransition {
+    case appear(clickedY: CGFloat?)
+    case disappear
+    case reset
+  }
+
+  /// 面の並びを本体の矩形（バナー表示時は上端を押し下げた矩形）に置き、必要ならスクロール補正を同一取引内で適用する。
+  func layoutDiff(_ list: EditorDiffList, selectionScroll: SelectionScrollTransition? = nil) {
     let banner = selectionBannerHeight
     selectionBannerHost.isHidden = banner <= 0
     selectionBannerHost.frame = NSRect(
       x: bodyRect.minX, y: bodyRect.minY, width: bodyRect.width, height: banner)
     let previousScrollY = list.stack.verticalPosition
     list.stack.view.frame = diffStackRect
-    applyPendingSelectionScroll(for: list, previousScrollY: previousScrollY)
+    applySelectionScroll(selectionScroll, for: list, previousScrollY: previousScrollY)
     list.setWidths(diffWidths(for: list))
   }
 
@@ -160,37 +154,32 @@ extension EditorPaneView {
     selectionBanner.count = selection.count
   }
 
-  /// 同一 `EditorDiffList` での行選択変化——バナー内容を更新し、空⇄非空遷移時だけスクロール補正を保留して同期反映する。
+  /// 同一 `EditorDiffList` での行選択変化——バナー内容を更新し、空⇄非空遷移時だけスクロール補正を同期反映する。
   /// `EditorDocument.receive()` 内の `onPlanChange` からも呼ばれるため、pane 全体の `layoutSubtreeIfNeeded()`
   /// （末尾で `prepareBodyIfVisible()` を呼ぶ）は通さず、バナー・面の並びの枠と補正・`dock` の帯高さだけを確定させる。
   private func diffLineSelectionDidChange(
-    in list: EditorDiffList, from previous: DiffLineSelection?, to next: DiffLineSelection?,
-    clickedY: CGFloat?
+    in list: EditorDiffList, change: EditorDiffList.LineSelectionChange
   ) {
     syncSelectionBanner(for: list)
-    let id = ObjectIdentifier(list)
-    if previous == nil, next != nil {
-      selectionScroll.pending = .appear(list: id, clickedY: clickedY)
-    } else if previous != nil, next == nil {
-      selectionScroll.pending = .disappear(list: id)
-    } else {
+    let transition: SelectionScrollTransition
+    switch change {
+    case .appeared(let clickedY):
+      transition = .appear(clickedY: clickedY)
+    case .cleared(let compensateScroll):
+      transition = compensateScroll ? .disappear : .reset
+    case .updated:
       return
     }
-    transactSurfaces { layoutDiff(list) }
+    transactSurfaces { layoutDiff(list, selectionScroll: transition) }
     layoutDock()
   }
 
-  /// 保留中のバナー出現・消失スクロール補正を `stack.view.frame` 更新直後の同一取引内で適用する。
-  private func applyPendingSelectionScroll(for list: EditorDiffList, previousScrollY: CGFloat) {
-    guard let pending = selectionScroll.pending else { return }
-    selectionScroll.pending = nil
-    let id = ObjectIdentifier(list)
-    switch pending {
-    case .appear(let target, let clickedY):
-      guard target == id else {
-        selectionScroll.applied = nil
-        return
-      }
+  /// バナー出現・消失スクロール補正を `stack.view.frame` 更新直後の同一取引内で適用する。
+  private func applySelectionScroll(
+    _ transition: SelectionScrollTransition?, for list: EditorDiffList, previousScrollY: CGFloat
+  ) {
+    switch transition {
+    case .appear(let clickedY):
       let amount: CGFloat
       if previousScrollY > 0 {
         let header = list.hasStickyHeaderAtTop ? Theme.Layout.editorDiffHeader : 0
@@ -200,15 +189,18 @@ extension EditorPaneView {
       } else {
         amount = 0
       }
-      selectionScroll.applied = (list: id, amount: amount)
+      selectionScrollAmount = amount
       if amount > 0 { list.stack.adjustScroll(by: amount) }
-    case .disappear(let target):
-      let remembered = selectionScroll.applied
-      selectionScroll.applied = nil
-      guard target == id, let remembered, remembered.list == id, remembered.amount > 0 else {
-        return
+    case .disappear:
+      let remembered = selectionScrollAmount
+      selectionScrollAmount = nil
+      if let remembered, remembered > 0 {
+        list.stack.adjustScroll(by: -remembered)
       }
-      list.stack.adjustScroll(by: -remembered.amount)
+    case .reset:
+      selectionScrollAmount = nil
+    case nil:
+      break
     }
   }
 

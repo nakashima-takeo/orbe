@@ -3,6 +3,13 @@ import OrbeEditorCore
 
 /// 差分の並びの変更行選択・ガター配置・進捗比更新。
 extension EditorDiffList {
+  /// 変更行選択の変化種別（バナーとスクロール補正の扱いを含む）。
+  enum LineSelectionChange {
+    case appeared(clickedY: CGFloat?)
+    case updated
+    case cleared(compensateScroll: Bool)
+  }
+
   /// 並列区画の境の構成（Changes は幅 52pt の操作ガター、PR 画面は 1px 罫線）。
   static func makeDivider(usesActionGutter: Bool) -> StackLayout.Divider {
     if usesActionGutter {
@@ -40,26 +47,32 @@ extension EditorDiffList {
     let clickedY = anchor.flatMap { stack.viewY(of: $0.row, group: $0.group, in: surface) }
     lineSelection = next
     if let prevKey = previous?.key, prevKey != next?.key {
+      if shape == .files { perform { update() } }
       prepared[prevKey]?.refreshLineSelection()
     }
     if let nextKey = next?.key {
       prepared[nextKey]?.refreshLineSelection()
-    } else if let prevKey = previous?.key {
-      prepared[prevKey]?.refreshLineSelection()
     }
-    if previous != nil, next == nil, shape == .files {
-      perform { update() }
-    }
-    onLineSelectionChange?(previous, next, clickedY)
+    let change: LineSelectionChange =
+      if previous == nil, next != nil {
+        .appeared(clickedY: clickedY)
+      } else if previous != nil, next == nil {
+        .cleared(compensateScroll: true)
+      } else {
+        .updated
+      }
+    onLineSelectionChange?(change)
   }
 
   /// 変更行選択を解除する。
-  func clearLineSelection(redraw: Bool = true, updatesWanted: Bool = true) {
+  func clearLineSelection(
+    redraw: Bool = true, updatesWanted: Bool = true, compensateScroll: Bool = true
+  ) {
     guard let previous = lineSelection else { return }
     lineSelection = nil
     if redraw { prepared[previous.key]?.refreshLineSelection() }
     if updatesWanted, shape == .files { perform { update() } }
-    onLineSelectionChange?(previous, nil, nil)
+    onLineSelectionChange?(.cleared(compensateScroll: compensateScroll))
   }
 
   /// 選択バナーのボタンから選択行全体に対する操作を発行する。

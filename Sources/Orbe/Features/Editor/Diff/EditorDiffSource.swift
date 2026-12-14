@@ -23,7 +23,6 @@ protocol EditorDiffSource: AnyObject {
   /// あり、出どころが待つと答えておらず、裏の行差分も待っていないことを確かめる。
   var isCaughtUp: Bool { get }
 
-  /// 今の解決結果がサブモジュール由来かどうかは `Resolution` に載せて返す（裏計算待ち中に旧表示とずれない）。
   /// 新しい側を、同じ実体の文書 `next` にした（替えたら true。前の文書は手放さない）。
   func replaceDocument(with next: EditorDocument) -> Bool
   /// 新しい側の文書の未保存が変わった。
@@ -48,6 +47,7 @@ extension EditorDiffSource {
 
 extension EditorDiff {
   /// 出どころの答え——今の材料で両側をどうするか。
+  /// 解決結果がサブモジュール由来かどうかは `Resolution` に載せて返す（裏計算待ち中に旧表示とずれない）。
   enum Resolution {
     /// まだ決められない（材料が揃っていない）。前の両側と並びのまま待つ。裏で取っている行差分は捨て、出どころが次に
     /// `.revisions` と答えたときに頼み直す。出どころがこう答えるのは、両側の本文が変わりうるときだけ——材料を読み直して

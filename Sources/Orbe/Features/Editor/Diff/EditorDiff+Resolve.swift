@@ -15,12 +15,14 @@ extension EditorDiff {
         surfacesChanged = true
       }
       if case .unavailable = content {
-        if hadPlan { onPlanChange?() }
+        if hadPlan { planChanged = true }
       } else {
         applyRows()
       }
       settleSurfaces()
       if case .unavailable = content { failReveals() }
+    } then: { [weak self] in
+      self?.settlePlanChange()
     }
   }
 
@@ -42,6 +44,7 @@ extension EditorDiff {
     case .unavailable(let reason):
       setResolved(.none)
       appliedPlan = nil
+      appliedStageMode = nil
       gutterActions = []
       return .unavailable(reason)
     case .document(let base):
