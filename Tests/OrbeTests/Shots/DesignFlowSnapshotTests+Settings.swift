@@ -215,8 +215,8 @@ extension DesignFlowSnapshotTests {
     return settings
   }
 
-  /// Settings パレット agent 空状態: agent 検出ゼロでサブリストへ潜り、情報行（選択不可・text.muted）が
-  /// 起動パレットの CLI 検出ゼロと同じ様式で出るかを撮る。テーマ行と違い ● も実行対象も無い。
+  /// Settings パレット agent 初回検出待ち: `hasResolvedCatalog: false` でサブリストへ潜り、
+  /// 選択不可の情報行（text.muted・● なし）が起動パレットの検出待ちと同じ様式で出るかを撮る。
   func testSettingsPaletteAgentEmpty() throws {
     var global = SettingsLayer()
     global[SettingKeys.fontSize] = 14
@@ -225,7 +225,8 @@ extension DesignFlowSnapshotTests {
     global[SettingKeys.cursorStyleBlink] = false
     let settings = SettingsPaletteModel(
       values: ScopedSettingsValues(global: global), fontNames: [], agents: [],
-      localization: LocalizationStore(language: .ja))
+      localization: LocalizationStore(language: .ja),
+      hasResolvedCatalog: false)
     try flow(
       "settings_palette_agent_empty", size: settingsFlowCardSize,
       render: { paletteSnapshot(settings.render, canvas: settingsFlowCardSize) },
@@ -233,7 +234,7 @@ extension DesignFlowSnapshotTests {
         ("root", {}),
         (
           "agent_empty",
-          {  // エージェント行で潜る → 検出ゼロの情報行のみ
+          {  // エージェント行で潜る → 初回 CLI 検出待ちの選択不可情報行のみ
             settings.render.selected = settings.rootRowIndex(for: .defaultAgent) ?? 0
             settings.render.onActivate()
           }
