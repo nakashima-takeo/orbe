@@ -204,6 +204,11 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertNil(wsB.settingsOverride?[SettingKeys.harnessAdapterCommandCodex])
     XCTAssertEqual(bodyB.connectFailure, .adapterNotInstalled(.codex), "WS-B へ誤自動再接続しない")
 
+    // WS-A 上書きあり・WS-B 上書きなしの状態でグローバル変更しても、基準は開封時 WS-A のためエラーは消えない。
+    coord.applyPreviewState(errorByKind: [.codex: .httpError(statusCode: 502)])
+    wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandCodex, cmd), scope: .global)
+    XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 502))
+
     // 開封時 WS-A 削除後は同じ onApply を呼んでも無視され、削除済み WS-A も WS-B も汚さない。
     wc.closeWorkspace(0, origin: .controlAPI)
     palette.onApply(SettingChange(SettingKeys.harnessAdapterCommandClaude, cmd), .workspace)
@@ -269,10 +274,13 @@ extension WindowControllerHarnessAdapterTests {
     wc.dismissUpdateChanges()
     XCTAssertEqual(wc.presentedOverlay, .none, "解放済み設定パレットへ誤復帰しない")
 
-    // デバウンス（300ms）経過後も削除済み WS 2 件の孤児行が書き戻されていないことを確認する。
-    RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-    XCTAssertNil(wc.harnessConfigStore.instruction(scope: .workspace(wsAId)))
-    XCTAssertNil(wc.harnessConfigStore.instruction(scope: .workspace(wsBId)))
+    // デバウンス経過後も削除済み WS 2 件の孤児行が書き戻されていないことを確認する。
+    XCTAssertTrue(
+      holds(for: HarnessInstructionsEditorModel.debounceDelay + 0.1) {
+        wc.harnessConfigStore.instruction(scope: .workspace(wsAId)) == nil
+          && wc.harnessConfigStore.instruction(scope: .workspace(wsBId)) == nil
+      },
+      "デバウンス経過後も削除済み WS の孤児行が書き戻されない")
   }
 
   /// アクティブ workspace にカスタムコマンド上書きがある状態でのグローバル変更では

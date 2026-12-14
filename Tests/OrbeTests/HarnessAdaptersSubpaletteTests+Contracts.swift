@@ -361,4 +361,36 @@ extension HarnessAdaptersSubpaletteTests {
         "取得済み個別失敗では manualNotes に未確認注記を混ぜない: \(kind)")
     }
   }
+
+  /// 運転中に `canMutateAdapters` が `false` へ転落した後、詳細面で変更行（更新・削除・導入）を押下すると
+  /// 操作を起動せず即座に再描画して理由バナー表示と変更行非活性へ収束することを守る。
+  func testRuntimeMutationFalloffRebuildsDetailWithBannerAndDisabledRows() throws {
+    let canMutate = LockedBox(true)
+    let env = try makeEnv(canMutateAdapters: { canMutate.get() })
+    defer { env.configStore.close() }
+    _ = try Support.seedManagedBinary(
+      in: env.adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
+    env.coordinator.applyPreviewState(registrySnapshot: makeSnapshot(claudeVer: "2.0.0"))
+    let palette = env.palette
+
+    for (kind, row): (HarnessAgentKind, HarnessAdapterRows.DetailRowKind) in [
+      (.claude, .update), (.claude, .uninstall), (.codex, .install),
+    ] {
+      canMutate.set(true)
+      palette.openHarnessAdapters(focusing: kind)
+      let ctrl = try XCTUnwrap(palette.activeSubpalette as? HarnessAdaptersSubpaletteController)
+      let targetIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: row))
+      XCTAssertTrue(palette.render.rows[targetIdx].enabled, "転落前は \(row) が活性")
+      XCTAssertNotEqual(ctrl.detailRows.first, .errorBanner)
+
+      canMutate.set(false)
+      palette.render.selected = targetIdx
+      palette.render.onActivate()
+      XCTAssertFalse(env.coordinator.hasActiveOperations, "転落後は \(row) を起動しない")
+      XCTAssertEqual(ctrl.detailRows.first, .errorBanner, "即座に再描画して理由バナーを表示する")
+      XCTAssertTrue(palette.render.rows[0].failure)
+      let rebuiltIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: row))
+      XCTAssertFalse(palette.render.rows[rebuiltIdx].enabled, "再描画後に \(row) が非活性へ収束")
+    }
+  }
 }

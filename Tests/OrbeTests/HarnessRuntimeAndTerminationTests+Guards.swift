@@ -1,4 +1,5 @@
 import Foundation
+import OrbeSessionLog
 import OrbeTestSupport
 import XCTest
 
@@ -114,19 +115,135 @@ extension HarnessRuntimeAndTerminationTests {
     delegate.confirmUnsaved = { _, _ in true }
     delegate.hasTerminalProcessForQuit = { false }
 
-    wc.pruneUnusedHarnessAdaptersOnLaunch()
+    let pruneTask = try XCTUnwrap(wc.pruneUnusedHarnessAdaptersOnLaunch())
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateNow)
+    XCTAssertTrue(
+      pruneTask.isCancelled, ".terminateNow 経路でも起動時旧世代回収タスクを同期キャンセルする")
     XCTAssertEqual(delegate.terminationState, .readyToTerminate)
     XCTAssertTrue(wc.isTerminatingHarness)
     XCTAssertNil(ControlServer.shared.target, ".terminateNow でも ControlServer を同期停止する")
     ControlServer.shared.queue.sync {}
     XCTAssertFalse(FileManager.default.fileExists(atPath: ControlServer.shared.socketPath))
 
-    nextTurn()
-    wc.finalizeHarnessForTermination()
+    Support.awaitMainVoid { await pruneTask.value }
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: staleGen.path),
       ".terminateNow 経路でも起動時旧世代回収タスクが同期キャンセルされ旧世代が残存する")
+    wc.finalizeHarnessForTermination()
+  }
+
+  /// `.shuttingDown`（終了ガード）中は `WorktreePalette` の `onExecute`・`onSettleStale`・
+  /// `onCleanExecute` 入口、および `ClosedAgents` `.terminal` 復元・`restoreDormantTab`・
+  /// `controlRestoreSessions` のすべてを遮断することを守る。
+  func testTerminatingGuardBlocksWorktreeEntriesClosedAgentsAndRestoreSessions() throws {
+    repo.addOrigin()
+    XCTAssertTrue(repo.git(["branch", "feat/stale-guard"]).isSuccess)
+    XCTAssertTrue(repo.git(["push", "-q", "-u", "origin", "feat/stale-guard"]).isSuccess)
+    try repo.advanceOrigin(writing: "stale.txt", "ahead\n", onto: "feat/stale-guard")
+    let staleHeadBefore = repo.git(["rev-parse", "feat/stale-guard"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+
+    let cleanWtPath = TestScratch.caseDir.appendingPathComponent("clean-guard-wt").path
+    XCTAssertTrue(
+      repo.git(["worktree", "add", "-q", cleanWtPath, "-b", "feat/clean-target"]).isSuccess)
+    let cleanHead = repo.git(["rev-parse", "feat/clean-target"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    defer { wc.finalizeHarnessForTermination() }
+
+    wc.sessionLog.record(
+      SessionEvent(
+        ts: Date(), kind: .closed(origin: .process, reason: nil, title: nil),
+        workspace: .init(name: "main", rootPath: repo.root), cwd: repo.root,
+        agent: .init(command: "orbe-test-agent", sessionId: "term-guard-1")))
+
+    wc.showWorktreePalette()
+    pumpMain(
+      until: { wc.model.worktreePaletteProvider?.facts.repo != nil }, "WorktreePalette repo 準備")
+    let palette = try XCTUnwrap(wc.model.worktreePalette)
+    let worktreeBase = try XCTUnwrap(wc.model.worktreePaletteProvider?.facts.worktreeBase)
+    let staleWtPath = WorktreePathTemplate.resolve(
+      template: WorktreePathTemplate.defaultTemplate,
+      repoPath: worktreeBase,
+      slug: WorktreePathTemplate.slug(forBranch: "feat/stale-guard"))
+
+    wc.beginTerminationGuard()
+
+    try assertWorktreePaletteEntriesBlocked(
+      palette: palette, staleWtPath: staleWtPath, staleHeadBefore: staleHeadBefore,
+      cleanWtPath: cleanWtPath, cleanHead: cleanHead)
+    try assertSessionRestorationsBlocked(in: wc)
+  }
+
+  private func assertWorktreePaletteEntriesBlocked(
+    palette: WorktreePaletteModel,
+    staleWtPath: String,
+    staleHeadBefore: String,
+    cleanWtPath: String,
+    cleanHead: String
+  ) throws {
+    // 1. onExecute 入口: .newBranch でも isPreparing == false のまま prepareDirectory へ進まない。
+    palette.onExecute(.newBranch(name: "feat/blocked-entry", base: .defaultBranch), nil)
+    XCTAssertFalse(palette.isPreparing, "onExecute 入口ガードが prepareDirectory 起動前に遮断する")
+
+    // 2. onSettleStale 入口: .asIs（worktree 作成）・.refreshed（fast-forward）とも実行しない。
+    let upstream = GitUpstream(
+      short: "origin/feat/stale-guard", ref: "refs/remotes/origin/feat/stale-guard",
+      remote: "origin", remoteRef: "refs/heads/feat/stale-guard",
+      track: .counts(ahead: 0, behind: 1))
+    let sync = try XCTUnwrap(
+      WorktreeBranchSync(
+        GitBranch(name: "feat/stale-guard", relativeDate: "1m", upstream: upstream, pushRemote: nil)
+      ))
+    palette.enterRefresh(sync: sync, relativeDate: "1m", firstInput: nil)
+    palette.onSettleStale(.asIs, sync)
+    palette.onSettleStale(.refreshed, sync)
+    XCTAssertTrue(
+      holds(for: 0.3) {
+        !FileManager.default.fileExists(atPath: staleWtPath) && palette.refresh?.phase == .choosing
+      }, "onSettleStale 入口ガードが worktree 作成・fast-forward を遮断する")
+    let staleHeadAfter = repo.git(["rev-parse", "feat/stale-guard"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    XCTAssertEqual(staleHeadAfter, staleHeadBefore, "終了ガード中は fast-forward で ref を進めない")
+
+    // 3. onCleanExecute 入口: 同期で WorktreeCleaner 起動前に遮断され .pending のまま worktree を保護。
+    let cleanReq = CleanDeleteRequest(
+      path: cleanWtPath, branch: "feat/clean-target", head: cleanHead, deleteBranch: true)
+    let token = palette.clean.beginRun([cleanReq])
+    palette.onCleanExecute([cleanReq], token)
+    XCTAssertEqual(
+      palette.clean.run?.states, [.pending], "onCleanExecute 入口ガードが WorktreeCleaner 起動前に遮断する")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: cleanWtPath), "掃除対象 worktree を削除しない")
+  }
+
+  private func assertSessionRestorationsBlocked(in wc: WindowController) throws {
+    // 1. ClosedAgents .terminal 復元はパレット閉鎖のみで新規タブを起動しない。
+    wc.showClosedAgentsPalette()
+    let closedPalette = try XCTUnwrap(wc.model.closedAgentsPalette)
+    XCTAssertEqual(closedPalette.items.map(\.anchorKey), ["terminal:term-guard-1"])
+    closedPalette.activate()
+    XCTAssertEqual(wc.presentedOverlay, .none)
+    XCTAssertTrue(wc.workspaces[0].tabs.isEmpty, "ClosedAgents の .terminal 復元を遮断")
+
+    // 2. restoreDormantTab は nil を返してタブを追加しない。
+    XCTAssertNil(
+      wc.restoreDormantTab(
+        TabState(cwd: repo.root, agent: nil, explicitTitle: nil), intoWorkspaceAt: 0),
+      "終了ガード中は restoreDormantTab が nil を返す")
+    XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
+
+    // 3. controlRestoreSessions は -32000 "application is terminating" で拒否しタブ・WS を増やさない。
+    let restoreResult = wc.controlRestoreSessions(sessionIds: ["term-guard-1"])
+    if case .failure(let error) = restoreResult {
+      XCTAssertEqual(error.code, ControlServer.applicationTerminating.code)
+      XCTAssertEqual(error.message, ControlServer.applicationTerminating.message)
+    } else {
+      XCTFail("applicationTerminating を期待: \(restoreResult)")
+    }
+    XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
   }
 
   /// Home workspace および最後の通常 workspace の `removalBlocker` 拒否時に、

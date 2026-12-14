@@ -1,4 +1,6 @@
 import AppKit
+import Foundation
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -132,21 +134,54 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
       [.text(id.uuidString)])
   }
 
-  /// 軽量ヘッダ照会は DB エラー時にも `faultIfBroken` / `onFault` を発火せず `nil` を返す。
+  /// 軽量ヘッダ照会は実 `SQLITE_NOTADB` 発生時にも `faultIfBroken` / `onFault` を発火せず `nil` を返す。
   @MainActor
   func testReadOnlyCanonicalCwdReturnsNilWithoutFaultingStoreOnDbError() throws {
-    guard case .opened(let opened) = HarnessConversationPersistence.open() else {
-      return XCTFail("初期オープンに失敗した")
-    }
+    let folder = TestScratch.caseDir.appendingPathComponent(
+      "corrupt/conversations", isDirectory: true)
+    let convId = UUID()
+    let expectedCwd = "/tmp/wt/corrupt-read-only"
+    let seed = HarnessConversationStore.open(folder: folder, pruneOnOpen: false)
+    let now = Date(timeIntervalSince1970: 1_760_000_000)
+    XCTAssertTrue(
+      seed.syncConversation(
+        .init(
+          conversationId: convId.uuidString, cwd: expectedCwd, workspaceId: UUID(),
+          workspaceRootPath: expectedCwd, title: "破損耐性", createdAt: now, updatedAt: now,
+          clearClosure: false,
+          sessions: [
+            .init(
+              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              model: nil, agentSessionId: "agent-s1", startSeq: 0, newEntries: [])
+          ])))
+    seed.close()
+
+    let dbFile = folder.appendingPathComponent("db.sqlite")
+    let raw = try SQLiteDatabase(url: dbFile)
+    try raw.exec("PRAGMA journal_mode = DELETE; PRAGMA cache_size = 0;")
+    let caches = try HarnessConversationDatabase.verifyAndLoadInitial(raw)
     var faults: [String] = []
-    let store = HarnessConversationStore(opening: .opened(opened), onFault: { faults.append($0) })
+    let store = HarnessConversationStore(
+      opening: .opened(.init(database: HarnessConversationDatabase(raw), modelCaches: caches)),
+      onFault: { faults.append($0) })
     defer { store.close() }
+    XCTAssertEqual(store.readOnlyCanonicalCwd(for: convId.uuidString), expectedCwd)
 
-    try opened.database.db.run("PRAGMA foreign_keys = OFF", [])
-    try opened.database.db.run("DROP TABLE conversations", [])
+    let size =
+      (try FileManager.default.attributesOfItem(atPath: dbFile.path)[.size] as? Int) ?? 4096
+    let handle = try FileHandle(forUpdating: dbFile)
+    try handle.seek(toOffset: 0)
+    try handle.write(contentsOf: Data(repeating: 0xFF, count: size))
+    try handle.close()
+    try raw.exec("PRAGMA shrink_memory;")
 
-    XCTAssertNil(store.readOnlyCanonicalCwd(for: UUID().uuidString))
-    XCTAssertTrue(store.isAvailable, "読み取り専用照会の失敗で DB 接続を遮断しない")
-    XCTAssertEqual(faults, [], "読み取り専用照会の失敗で onFault を発火しない")
+    XCTAssertNil(store.readOnlyCanonicalCwd(for: convId.uuidString))
+    XCTAssertTrue(store.isAvailable, "SQLITE_NOTADB でも読み取り専用照会は DB 接続を遮断しない")
+    XCTAssertEqual(faults, [], "SQLITE_NOTADB でも読み取り専用照会は onFault を発火しない")
+
+    // 対の検証: 同じ破損 DB へ通常照会を行うと SQLITE_NOTADB で isAvailable == false・onFault 1 回。
+    XCTAssertThrowsError(try store.listConversations())
+    XCTAssertFalse(store.isAvailable)
+    XCTAssertEqual(faults.count, 1)
   }
 }

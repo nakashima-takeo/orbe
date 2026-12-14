@@ -79,16 +79,22 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     onceRuntime.finalizeForTermination()
     var ownedRuntime: HarnessRuntime? = HarnessRuntime.open(for: .absentOrEmpty)
     let leakedManager = try XCTUnwrap(ownedRuntime).adapterManager
+    XCTAssertFalse(leakedManager.isKindInUse(.claude), "解放前は未使用なので false")
+    XCTAssertTrue(leakedManager.canMutateAdapters)
     ownedRuntime?.finalizeForTermination()
     ownedRuntime = nil
+    XCTAssertTrue(
+      leakedManager.isKindInUse(.claude), "hubRegistry 弱参照失効後は isKindInUse が fail-closed で true")
+    XCTAssertFalse(leakedManager.canMutateAdapters, "終了後は canMutateAdapters も false")
     Support.awaitMainVoid { await leakedManager.pruneUnusedGenerations(for: [.claude]) }
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: secondStale.path),
       "hubRegistry 失効時は fail-closed（true）で旧世代を保護する")
 
-    // 対の検証: 生存中 hubRegistry なら同じ stale 世代を回収できる。
+    // 対の検証: 生存中 hubRegistry なら未使用 false となり同じ stale 世代を回収できる。
     let liveRuntime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { liveRuntime.finalizeForTermination() }
+    XCTAssertFalse(liveRuntime.adapterManager.isKindInUse(.claude))
     Support.awaitMainVoid {
       await liveRuntime.adapterManager.pruneUnusedGenerations(for: [.claude])
     }

@@ -124,6 +124,75 @@ extension WindowControllerHarnessAdapterTests {
       }, "failedKind == nil の .saved も s1.kind フォールバックで自動再接続する")
   }
 
+  /// 破損管理導入物を `uninstall` で削除して `ShellPATH` 解決へ回復すると自動再接続と
+  /// `Notice.uninstalled(autoRetried: true)` が発火し、未解決のままなら再接続せず `autoRetried: false` を立てる。
+  func testUninstallRecoveryAutoRetriesWhenShellPATHResolvesAndSkipsWhenUnresolved() throws {
+    let pathDir = TestScratch.caseDir.appendingPathComponent("uninstall-path", isDirectory: true)
+    try FileManager.default.createDirectory(at: pathDir, withIntermediateDirectories: true)
+    let claudeBody =
+      "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style claude \"$@\"\n"
+    _ = try AdapterSupport.makeExecutable(
+      in: pathDir, name: HarnessAgentKind.claude.pathExecutable, body: claudeBody)
+    let testPath = "\(pathDir.path):/usr/bin:/bin"
+    AppStatePersistence.save(AppStateFile(cachedShellPath: testPath, preferredLanguage: "ja"))
+    ShellPATH.shared = ShellPATH(probe: { testPath })
+
+    for kind: HarnessAgentKind in [.claude, .codex] {
+      let dir = try harnessAdaptersFolder().appendingPathComponent(kind.rawValue, isDirectory: true)
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      try Data("{broken".utf8).write(to: dir.appendingPathComponent("current.json"))
+    }
+
+    var global = SettingsLayer()
+    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.claude.rawValue
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
+      global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    // 1. claude: 破損管理導入を削除して ShellPATH 解決へ回復 → 自動再接続・初回入力送信・autoRetried == true。
+    let claudeOpened = try XCTUnwrap(
+      wc.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say uninstall-recovered", selects: true))
+    let claudeTab = try XCTUnwrap(wc.controlResolveTab(claudeOpened.tabId))
+    let claudeBodyState = try XCTUnwrap(claudeTab.harnessBody)
+    waitForAdapterSetupRequired(body: claudeBodyState, kind: .claude, "claude 破損停止")
+
+    wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: claudeTab)
+    wc.harnessAdapterCoordinator.uninstall(kind: .claude)
+    waitForDeliveredLive(
+      body: claudeBodyState, contains: "uninstall-recovered",
+      "uninstall 後の ShellPATH 回復で自動再接続と初回入力送信が完了する")
+    XCTAssertEqual(
+      wc.harnessAdapterCoordinator.noticeByKind[.claude], .uninstalled(autoRetried: true))
+
+    // 2. codex: ShellPATH に実行体が無く未解決のまま → 再接続せず autoRetried == false。
+    wc.dismissPalette()
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessDefaultAgent, HarnessAgentKind.codex.rawValue),
+      scope: .global)
+    let codexOpened = try XCTUnwrap(
+      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: true))
+    let codexTab = try XCTUnwrap(wc.controlResolveTab(codexOpened.tabId))
+    let codexBodyState = try XCTUnwrap(codexTab.harnessBody)
+    waitForAdapterSetupRequired(body: codexBodyState, kind: .codex, "codex 破損停止")
+
+    wc.openHarnessAdapterSettings(focusing: .codex, sourceTab: codexTab)
+    wc.harnessAdapterCoordinator.uninstall(kind: .codex)
+    pumpMain(
+      until: { !wc.harnessAdapterCoordinator.isOperationActive(for: .codex) }, "codex uninstall 完了")
+    XCTAssertEqual(
+      wc.harnessAdapterCoordinator.noticeByKind[.codex], .uninstalled(autoRetried: false))
+    XCTAssertFalse(codexBodyState.isConnecting)
+    if case .adapterSetupRequired(kind: .codex, _) = codexBodyState.connectFailure {
+    } else {
+      XCTFail("未解決のままなら再接続せず停止を維持: \(codexBodyState.binding)")
+    }
+  }
+
   private func waitForAdapterSetupRequired(
     body: HarnessTabBody, kind: HarnessAgentKind, _ message: String
   ) {
