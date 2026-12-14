@@ -59,9 +59,18 @@ enum DiffHeaderControl: Hashable {
 /// ホバーは見出しが持って描き直させ、押下は差分の並びへ知らせる。
 @MainActor
 final class DiffHeaderZone: SurfaceZone {
+  /// `−`（`.unstageFile`）押下直後に同一座標へ出現する `↶`（`.discardFile`）の連続押下誤破棄を防ぐ守り。
+  /// `.armed`: `.unstageFile` を押した直後（まだ `.discardFile` へ差し替わっていない）。
+  /// `.blocking`: `.discardFile` へ差し替わった後（ポインタが枠から離脱するまでホバー強調と押下を抑止）。
+  private enum DiscardGuard {
+    case armed
+    case blocking
+  }
+
   /// 見出しの値（まだ導いていなければ nil。並びが絵を問うたときに `derive` で導く）。
   private(set) var value: DiffHeaderValue?
   private(set) var hovered: DiffHeaderControl?
+  private var discardGuard: DiscardGuard?
   /// 並びが絵を問うた（並びが絵を持っている。値を導けず空の絵を返したときも）。
   private var asked = false
   /// 値を導く（差分の並びが置く）。
@@ -77,6 +86,7 @@ final class DiffHeaderZone: SurfaceZone {
   /// 値を `next` にする。並びが絵を問うたことのある見出しで値が変われば描き直させる。
   func update(_ next: DiffHeaderValue?) {
     guard next != value else { return }
+    updateDiscardGuard(for: next?.stageState)
     value = next
     if asked { redraw(self) }
   }
@@ -85,6 +95,8 @@ final class DiffHeaderZone: SurfaceZone {
   func forget() {
     value = nil
     asked = false
+    hovered = nil
+    discardGuard = nil
   }
 
   func picture(width: CGFloat) -> ZonePicture {
@@ -97,11 +109,59 @@ final class DiffHeaderZone: SurfaceZone {
   func zone(_ event: ZoneEvent) {
     switch event {
     case .entered(let id):
-      hover(id.base as? DiffHeaderControl)
+      let control = id.base as? DiffHeaderControl
+      switch discardGuard {
+      case .blocking:
+        if control == .discardFile {
+          hover(nil)
+          return
+        }
+        discardGuard = nil
+      case .armed:
+        if control != .unstageFile { discardGuard = nil }
+      case nil:
+        break
+      }
+      hover(control)
     case .exited(let id):
-      if hovered == id.base as? DiffHeaderControl { hover(nil) }
+      let control = id.base as? DiffHeaderControl
+      switch discardGuard {
+      case .blocking:
+        // 差し替え直後の同期 `.exited(.unstageFile)` では解除せず、`.discardFile` 枠からの離脱で解除する。
+        if control == .discardFile { discardGuard = nil }
+      case .armed:
+        if control == .unstageFile { discardGuard = nil }
+      case nil:
+        break
+      }
+      if hovered == control { hover(nil) }
     case .pressed(let id):
-      if let control = id.base as? DiffHeaderControl { onPress(control) }
+      guard let control = id.base as? DiffHeaderControl else { return }
+      if control == .discardFile, discardGuard == .blocking { return }
+      if control == .unstageFile { discardGuard = .armed }
+      onPress(control)
+    }
+  }
+
+  private func updateDiscardGuard(for nextState: DiffHeaderStageState?) {
+    let showsDiscard = if case .unstaged(_, canDiscard: true) = nextState { true } else { false }
+    let hasUnstage =
+      switch nextState {
+      case .staged, .partial: true
+      case .unstaged, nil: false
+      }
+    switch discardGuard {
+    case .armed:
+      if showsDiscard {
+        discardGuard = .blocking
+        hovered = nil
+      } else if !hasUnstage {
+        discardGuard = nil
+      }
+    case .blocking:
+      if !showsDiscard { discardGuard = nil }
+    case nil:
+      break
     }
   }
 

@@ -19,13 +19,39 @@ struct DiffSelectionBanner: View {
   let onClear: () -> Void
 
   var body: some View {
+    content
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+      .background(Color.theme.editorDiffSelectionBannerGround)
+      .overlay(alignment: .bottom) {
+        Rectangle()
+          .fill(Color.theme.editorDiffSelectionBannerLine)
+          .frame(height: Theme.Stroke.hairline)
+      }
+      .environment(\.localization, localization)
+      .environment(\.chromeFontResolver, fontResolver)
+  }
+
+  /// 提案幅に応じて「件数＋全ボタン → 件数省略＋全ボタン → 件数省略＋主ボタン末尾省略」へ縮退する中身。
+  var content: some View {
+    ViewThatFits(in: .horizontal) {
+      bannerRow(showsSummary: true, truncatesPrimary: false)
+      bannerRow(showsSummary: false, truncatesPrimary: false)
+      bannerRow(showsSummary: false, truncatesPrimary: true)
+    }
+    .padding(.horizontal, Theme.Layout.editorDiffSelectionBannerPadX)
+  }
+
+  @ViewBuilder
+  private func bannerRow(showsSummary: Bool, truncatesPrimary: Bool) -> some View {
     HStack(spacing: Theme.Layout.editorDiffSelectionBannerGap) {
-      Text(summaryTitle)
-        .font(Font.theme.editorDiffSelectionBanner)
-        .foregroundStyle(Color.theme.textPrimary)
-        .lineLimit(1)
-        .fixedSize()
-      DiffSelectionPrimaryButton(title: primaryTitle) {
+      if showsSummary {
+        Text(summaryTitle)
+          .font(Font.theme.editorDiffSelectionBanner)
+          .foregroundStyle(Color.theme.textPrimary)
+          .lineLimit(1)
+          .fixedSize()
+      }
+      DiffSelectionPrimaryButton(title: primaryTitle, truncates: truncatesPrimary) {
         onAction(state.bucket == .staged ? .unstage : .stage)
       }
       if state.bucket == .unstaged {
@@ -34,21 +60,13 @@ struct DiffSelectionBanner: View {
         ) {
           onAction(.discard)
         }
+        .layoutPriority(1)
       }
       EditorTextButton(
-        title: localization.string(.editorDiffClearSelection), style: .plain, action: onClear)
-      Spacer(minLength: 0)
+        title: localization.string(.editorDiffClearSelection), style: .plain, action: onClear
+      )
+      .layoutPriority(1)
     }
-    .padding(.horizontal, Theme.Layout.editorDiffSelectionBannerPadX)
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    .background(Color.theme.editorDiffSelectionBannerGround)
-    .overlay(alignment: .bottom) {
-      Rectangle()
-        .fill(Color.theme.editorDiffSelectionBannerLine)
-        .frame(height: Theme.Stroke.hairline)
-    }
-    .environment(\.localization, localization)
-    .environment(\.chromeFontResolver, fontResolver)
   }
 
   private var summaryTitle: String {
@@ -72,6 +90,7 @@ struct DiffSelectionBanner: View {
 /// 選択バナーの紫塗り主ボタン（高さ 22・角丸 6・semibold・非フォーカス）。
 private struct DiffSelectionPrimaryButton: View {
   let title: String
+  let truncates: Bool
   let action: () -> Void
   @State private var hovering = false
 
@@ -80,7 +99,8 @@ private struct DiffSelectionPrimaryButton: View {
       .font(Font.theme.editorDiffSelectionBannerPrimary)
       .foregroundStyle(Color.theme.onAccent)
       .lineLimit(1)
-      .fixedSize()
+      .truncationMode(.tail)
+      .fixedSize(horizontal: !truncates, vertical: true)
       .padding(.horizontal, Theme.Layout.editorTextButtonPadX)
       .frame(height: Theme.Layout.editorTextButton)
       .background(

@@ -178,12 +178,12 @@ extension EditorPaneView {
   }
 
   /// 差分の変更行選択を `Esc` で解除する。
-  /// 優先順: 確認ダイアログ ＞ IME 変換中 ＞ ポップアップ・一覧の器 ＞ ファイル内検索欄 ＞ 変更行選択 ＞ テキスト面キャレット解除。
+  /// 優先順: 確認ダイアログ ＞ IME 変換中 ＞ ポップアップ・一覧の器 ＞ 左列の絞り込み欄 ＞ 変更行選択 ＞ テキスト面キャレット解除。
   func handleDiffEscapeKey(_ event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard event.keyCode == 53, flags.isEmpty, focusIsInside, !confirm.isShown,
       (window?.firstResponder as? NSTextInputClient)?.hasMarkedText() != true,
-      !popup.isOpen, !itemList.isOpen, findField.model == nil,
+      !popup.isOpen, !itemList.isOpen, !scm.isFilterFocused,
       let diffList, diffList.lineSelection != nil
     else { return false }
     guard !event.isARepeat else { return true }

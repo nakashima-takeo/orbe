@@ -14,11 +14,11 @@ import XCTest
 /// 部品が重なる。Changes の見出しで進捗リングが 0 件や全件で誤表示・クラッシュする・操作不能ファイルにボタンが出る。
 @MainActor
 final class DiffHeaderPictureTests: OrbeTestCase {
-  private func key(_ path: String) -> EditorDiff.Key {
+  fileprivate func key(_ path: String) -> EditorDiff.Key {
     EditorDiff.Key(root: "/r", path: path, kind: .workingTree)
   }
 
-  private func file(_ path: String, _ badge: GitStatus.Badge, opens: Bool) -> ScmChanges.File {
+  fileprivate func file(_ path: String, _ badge: GitStatus.Badge, opens: Bool) -> ScmChanges.File {
     ScmChanges.File(
       row: GitStatus.Row(path: path, originalPath: nil), badge: badge, opensAsFile: opens,
       discardMovesToTrash: false)
@@ -121,8 +121,11 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     }
     let unstagedButtons = headerButtons(in: unstaged)
     XCTAssertTrue(texts.contains(L10n.string(.editorDiffBack, .ja)), "Changes の戻りは「一覧」")
-    XCTAssertFalse(
-      texts.contains(L10n.string(.editorScmOpenFile, .ja)), "Changes のファイルを開くはアイコンのみ")
+    let trailingTexts = unstaged.layers.flatMap(\.layer.elements).compactMap { element -> String? in
+      guard case .text(let line) = element, line.origin.x >= width / 2 else { return nil }
+      return line.runs.map(\.string).joined()
+    }
+    XCTAssertTrue(trailingTexts.isEmpty, "Changes の右側操作列はアイコンのみでテキストを出さない")
     XCTAssertFalse(
       texts.contains(L10n.format(.editorPrHeaderUnresolved, .ja, 3)), "Changes に未解決数は出さない")
     let open = try XCTUnwrap(unstagedButtons[.openFile])
@@ -319,5 +322,57 @@ final class DiffHeaderPictureTests: OrbeTestCase {
       if case .image(let img) = element { return img.frame.minX >= minX }
       return false
     }.count
+  }
+}
+
+extension DiffHeaderPictureTests {
+  /// `.partial` 見出しの `−`（`.unstageFile`）押下直後に `.unstaged` の `↶`（`.discardFile`）へ差し替わったとき、
+  /// 同期 `.exited(.unstageFile)` → `.entered(.discardFile)` で即解除されずホバー強調と押下を抑止し、
+  /// ポインタ離脱後に通常通り復帰する。
+  func testUnstagePressGuardsSameSlotDiscardUntilPointerExits() {
+    let header = DiffFileHeader(
+      key("Sources/a.swift"),
+      facts: .changes(file("Sources/a.swift", .modified, opens: true), usesDocument: true),
+      mark: .none)
+    func makeValue(_ stageState: DiffHeaderStageState?) -> DiffHeaderValue {
+      DiffHeaderValue(
+        header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
+        stageState: stageState, isPullRequest: false, collapsed: false, rulesTop: false,
+        language: .ja)
+    }
+
+    var pressed: [DiffHeaderControl] = []
+    let zone = DiffHeaderZone(derive: {
+      makeValue(.partial(DiffStageProgress(staged: 1, total: 2), canStage: true))
+    })
+    zone.onPress = { pressed.append($0) }
+    _ = zone.picture(width: 900)
+
+    zone.zone(.entered(AnyHashable(DiffHeaderControl.unstageFile)))
+    XCTAssertEqual(zone.hovered, .unstageFile)
+    zone.zone(.pressed(AnyHashable(DiffHeaderControl.unstageFile)))
+    XCTAssertEqual(pressed, [.unstageFile])
+    zone.update(makeValue(.unstaged(canStage: true, canDiscard: true)))
+    XCTAssertNil(zone.hovered, "差し替え直後はホバー強調を落とす")
+
+    zone.zone(.exited(AnyHashable(DiffHeaderControl.unstageFile)))
+    zone.zone(.entered(AnyHashable(DiffHeaderControl.discardFile)))
+    XCTAssertNil(zone.hovered, "ポインタ離脱前は `.discardFile` のホバー強調を抑止")
+    zone.zone(.pressed(AnyHashable(DiffHeaderControl.discardFile)))
+    XCTAssertEqual(pressed, [.unstageFile], "ポインタ離脱前の連打 `.discardFile` を抑止")
+
+    zone.zone(.exited(AnyHashable(DiffHeaderControl.discardFile)))
+    zone.zone(.entered(AnyHashable(DiffHeaderControl.discardFile)))
+    XCTAssertEqual(zone.hovered, .discardFile, "離脱後の再進入でホバー強調が復帰")
+    zone.zone(.pressed(AnyHashable(DiffHeaderControl.discardFile)))
+    XCTAssertEqual(pressed, [.unstageFile, .discardFile], "離脱後は破棄操作が通る")
+
+    zone.update(makeValue(.partial(DiffStageProgress(staged: 1, total: 2), canStage: true)))
+    zone.zone(.entered(AnyHashable(DiffHeaderControl.unstageFile)))
+    zone.zone(.pressed(AnyHashable(DiffHeaderControl.unstageFile)))
+    zone.zone(.exited(AnyHashable(DiffHeaderControl.unstageFile)))
+    zone.update(makeValue(.unstaged(canStage: true, canDiscard: true)))
+    zone.zone(.entered(AnyHashable(DiffHeaderControl.discardFile)))
+    XCTAssertEqual(zone.hovered, .discardFile, "差し替わり前に離脱済みなら通常通りホバーできる")
   }
 }

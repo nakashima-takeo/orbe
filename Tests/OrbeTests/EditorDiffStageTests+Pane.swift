@@ -197,7 +197,7 @@ extension EditorDiffStageTests {
     diff.surface(
       surface, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
 
-    // 3. popup・itemList（⌘P）・findField 表示中は消費しない
+    // 3. popup・itemList（⌘P）・ソース管理パネルの絞り込み欄フォーカス中は消費しない
     pane.commitPopup.open()
     XCTAssertFalse(pane.handleDiffEscapeKey(esc), "ポップアップ優先")
     pane.popup.close(.escape)
@@ -210,13 +210,26 @@ extension EditorDiffStageTests {
     XCTAssertFalse(pane.handleDiffEscapeKey(esc), "一覧の器（⌘P）優先")
     pane.itemList.close(.escape)
 
-    _ = pane.findField.open()
-    XCTAssertFalse(pane.handleDiffEscapeKey(esc), "検索欄優先")
-    pane.findField.close()
+    pane.sidebar.setOpen(true)
+    pumpMain(until: { pane.sideWidth > 0 }, "左列を開く")
+    pane.layoutSubtreeIfNeeded()
+    let filterField = try findScmFilterField(in: pane.sideHost)
+    window.makeFirstResponder(filterField)
+    pumpMain(until: { pane.scm.isFilterFocused }, "左列絞り込み欄へフォーカス")
+    XCTAssertFalse(pane.handleDiffEscapeKey(esc), "左列絞り込み欄フォーカス中は Esc を横取りしない")
     XCTAssertNotNil(list.lineSelection, "上位優先の間は行選択が維持される")
+    window.makeFirstResponder(list.stack.responder)
+    pumpMain(until: { !pane.scm.isFilterFocused }, "絞り込み欄からフォーカス解除")
 
     try verifyEscapeClearsBeforeCaretFromSidebarAndSwallowsRepeat(
       pane: pane, list: list, diff: diff, surface: surface, window: window)
+  }
+
+  private func findScmFilterField(in root: NSView) throws -> NSView {
+    func collect(_ view: NSView) -> [NSView] {
+      (view is EditorTextField.Field ? [view] : []) + view.subviews.flatMap(collect)
+    }
+    return try XCTUnwrap(collect(root).first, "ソース管理パネルの絞り込み欄が見つかる")
   }
 
   private func verifyEscapeClearsBeforeCaretFromSidebarAndSwallowsRepeat(
@@ -236,9 +249,6 @@ extension EditorDiffStageTests {
     XCTAssertFalse(pane.keyRepeatIsSwallowed(esc), "非リピート Esc で消費状態が解ける")
 
     // 左列（scmList）フォーカス中でも focusIsInside == true のため Esc で解除できる
-    pane.sidebar.setOpen(true)
-    pumpMain(until: { pane.sideWidth > 0 }, "左列を開く")
-    pane.layoutSubtreeIfNeeded()
     window.makeFirstResponder(pane.scmList.list)
     XCTAssertTrue(pane.focusIsInSourceControl)
     diff.surface(

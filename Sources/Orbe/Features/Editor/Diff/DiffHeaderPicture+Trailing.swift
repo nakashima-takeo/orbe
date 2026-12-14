@@ -21,11 +21,10 @@ struct DiffHeaderTrailing {
     case button(
       DiffHeaderControl, title: String, glyph: DiffHeaderGlyphs.Set?, keyCap: String?,
       enabled: Bool)
-    case progressRing(DiffStageProgress)
+    case progressRing(NSImage)
     case iconButton(DiffHeaderControl, kind: DiffHeaderIconKind, enabled: Bool)
   }
 
-  let alignRight: Bool
   let gap: CGFloat
   let items: [Item]
 }
@@ -50,7 +49,7 @@ extension DiffHeaderRow {
       .button(
         .openFile, title: L10n.string(.editorPrOpenFile, language),
         glyph: DiffHeaderGlyphs.openExternal, keyCap: nil, enabled: header.canOpenFile))
-    return DiffHeaderTrailing(alignRight: true, gap: Size.editorDiffHeaderGap, items: items)
+    return DiffHeaderTrailing(gap: Size.editorDiffHeaderGap, items: items)
   }
 
   private func changesTrailingItems(for value: DiffHeaderValue) -> DiffHeaderTrailing {
@@ -59,8 +58,8 @@ extension DiffHeaderRow {
     case .staged:
       stageItems.append(.iconButton(.unstageFile, kind: .stagedToggle, enabled: true))
     case .partial(let progress, let canStage):
-      if let progress, DiffHeaderGlyphs.progressRing(for: progress) != nil {
-        stageItems.append(.progressRing(progress))
+      if let progress, let image = DiffHeaderGlyphs.progressRing(for: progress) {
+        stageItems.append(.progressRing(image))
       }
       stageItems.append(
         .iconButton(.unstageFile, kind: .neutral(DiffHeaderGlyphs.headerStageMinus), enabled: true))
@@ -85,7 +84,7 @@ extension DiffHeaderRow {
       .iconButton(
         .openFile, kind: .neutral(DiffHeaderGlyphs.headerOpenExternal),
         enabled: value.header.canOpenFile))
-    return DiffHeaderTrailing(alignRight: true, gap: Size.editorDiffHeaderActionGap, items: items)
+    return DiffHeaderTrailing(gap: Size.editorDiffHeaderActionGap, items: items)
   }
 
   func trailingWidth(_ trailing: DiffHeaderTrailing) -> CGFloat {
@@ -98,7 +97,7 @@ extension DiffHeaderRow {
     guard !trailing.items.isEmpty else { return }
     let leadingGap = Size.editorDiffHeaderGap
     let needed = trailingWidth(trailing)
-    x = trailing.alignRight ? max(x + leadingGap, right - needed) : x + leadingGap
+    x = max(x + leadingGap, right - needed)
     for (index, item) in trailing.items.enumerated() {
       if index > 0 { x += trailing.gap }
       switch item {
@@ -106,7 +105,7 @@ extension DiffHeaderRow {
       case .unresolved(let text): unresolved(text)
       case .button(let control, let title, let glyph, let keyCap, let enabled):
         textButton(control, title, glyph: glyph, keyCap: keyCap, enabled: enabled)
-      case .progressRing(let progress): progressRing(progress)
+      case .progressRing(let image): progressRing(image)
       case .iconButton(let control, let kind, let enabled):
         iconButton(control, kind: kind, enabled: enabled)
       }
@@ -125,13 +124,11 @@ extension DiffHeaderRow {
     x += DiffHeaderPicture.width(text, Fonts.editorPrCount)
   }
 
-  private mutating func progressRing(_ progress: DiffStageProgress) {
+  private mutating func progressRing(_ image: NSImage) {
     let box = Size.editorDiffHeaderProgressBox
     let ring = Size.editorDiffHeaderProgressSize
-    if let image = DiffHeaderGlyphs.progressRing(for: progress) {
-      let frame = CGRect(x: x + (box - ring) / 2, y: mid - ring / 2, width: ring, height: ring)
-      elements.append(.image(ZoneImage(frame: frame, image: image)))
-    }
+    let frame = CGRect(x: x + (box - ring) / 2, y: mid - ring / 2, width: ring, height: ring)
+    elements.append(.image(ZoneImage(frame: frame, image: image)))
     x += box + Size.editorDiffHeaderProgressTrailing
   }
 

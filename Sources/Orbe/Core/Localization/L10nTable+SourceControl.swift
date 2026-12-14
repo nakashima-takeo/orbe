@@ -39,7 +39,6 @@ extension L10n {
     .editorScmPush: ("プッシュ", "Push"),
     .editorScmFetch: ("フェッチ", "Fetch"),
     .editorScmRefresh: ("再読込", "Refresh"),
-    .editorScmOpenFile: ("ファイルを開く", "Open File"),
     .editorScmStage: ("変更をステージ", "Stage Changes"),
     .editorScmUnstage: ("ステージを解除", "Unstage Changes"),
     .editorScmDiscard: ("変更を破棄", "Discard Changes"),

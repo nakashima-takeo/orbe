@@ -931,7 +931,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmPush
   case editorScmFetch
   case editorScmRefresh
-  case editorScmOpenFile
   case editorScmStage
   case editorScmUnstage
   case editorScmDiscard

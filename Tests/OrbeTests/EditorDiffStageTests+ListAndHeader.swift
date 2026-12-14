@@ -1,6 +1,7 @@
 import AppKit
 import OrbeEditorCore
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -143,6 +144,150 @@ extension EditorDiffStageTests {
       "未追跡ファイルがゴミ箱へ移動")
   }
 
+  /// マージ競合ファイルは全種別で `stageState == nil` となり、`headerDidPress(.stageFile)` も抑止される。
+  func testConflictedFileHeaderSuppressesStageStateAndStageAction() throws {
+    XCTAssertTrue(repo.git(["checkout", "-qb", "side"]).isSuccess)
+    try repo.write("a.txt", "SIDE\nline 1\n")
+    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "side"]).isSuccess)
+    XCTAssertTrue(repo.git(["checkout", "-q", "main"]).isSuccess)
+    try repo.write("a.txt", "MAIN\nline 1\n")
+    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "main"]).isSuccess)
+    _ = repo.git(["merge", "side"])
+
+    let (tab, _) = makeTab(width: 900, height: 500)
+    let pane = tab.group.view.editor
+    pane.scm.isLive = true
+    pane.scm.isShown = true
+    pumpMain(
+      until: { pane.scm.changes.file(in: .changes, path: "a.txt")?.isConflicted == true },
+      "競合ファイル検知")
+
+    XCTAssertNil(pane.stageState(for: key("a.txt", .allChanges), diff: nil))
+    XCTAssertNil(pane.stageState(for: key("a.txt", .workingTree), diff: nil))
+    XCTAssertNil(pane.stageState(for: key("a.txt", .staged), diff: nil))
+
+    pane.headerDidPress(key("a.txt", .allChanges), .stageFile)
+    pumpMain(until: { pane.scm.control.operations.isEmpty }, "操作開始なし")
+    XCTAssertTrue(
+      pane.scm.changes.file(in: .changes, path: "a.txt")?.isConflicted == true,
+      "競合ファイルへの .stageFile は抑止されステージされない")
+    XCTAssertNil(pane.scm.changes.file(in: .staged, path: "a.txt"))
+  }
+
+  /// `MetalSurfaceStack` 結合: `.partial` 見出しの `−` を押下直後に `.unstaged` の `↶` が同座標へ現れても、
+  /// ポインタ離脱前はホバー強調・連打押下を抑止し、枠外離脱後に復帰する。
+  func testHeaderUnstageGuardBlocksRapidClickOnSwappedDiscardInStack() throws {
+    let base = EditorSurfaces(queriesRoot: nil)
+    let fileKey = EditorDiff.Key(root: "/work", path: "a.swift", kind: .allChanges)
+    var stageState: DiffHeaderStageState = .partial(
+      DiffStageProgress(staged: 1, total: 2), canStage: true)
+    let header = DiffFileHeader(
+      fileKey, facts: .changes(nil, usesDocument: true), mark: .none)
+    var pressed: [DiffHeaderControl] = []
+    let zone = DiffHeaderZone {
+      DiffHeaderValue(
+        header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
+        stageState: stageState, isPullRequest: false, collapsed: false, rulesTop: false,
+        language: .ja)
+    }
+    let stack = try XCTUnwrap(base.makeStack(.thumbs) as? MetalSurfaceStack)
+    defer { stack.close() }
+    zone.redraw = { stack.redrawZone($0) }
+    zone.onPress = { pressed.append($0) }
+    stack.viewStateDidChange(
+      size: CGSize(width: 900, height: 300), scale: 2, space: FrameMaterial.defaultSpace,
+      visible: false)
+    stack.setSections(
+      [
+        StackSection(
+          id: AnyHashable(fileKey),
+          header: StackSection.Header(zone: zone, height: Theme.Layout.editorDiffHeader),
+          body: .none)
+      ], layout: StackLayout())
+    stack.place.flush()
+
+    // `−` ボタンの中心座標を取得しホバー＆押下
+    let unstageFrame = try XCTUnwrap(
+      zone.picture(width: 900).layers.flatMap(\.layer.elements).compactMap { element -> CGRect? in
+        guard case .button(let b) = element, b.id == AnyHashable(DiffHeaderControl.unstageFile)
+        else { return nil }
+        return b.frame
+      }.first)
+    let point = CGPoint(x: unstageFrame.midX, y: unstageFrame.midY)
+    stack.hover(at: point)
+    XCTAssertEqual(zone.hovered, .unstageFile)
+    let dummyEvent = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    XCTAssertTrue(stack.mouseDown(dummyEvent, at: point))
+    XCTAssertTrue(stack.mouseUp(at: point))
+    XCTAssertEqual(pressed, [.unstageFile])
+
+    // 見出しを `.unstaged(canDiscard: true)` へ差し替え（`↶` が同一座標へ出現）
+    stageState = .unstaged(canStage: true, canDiscard: true)
+    zone.update(zone.derive())
+    stack.hover(at: point)
+    XCTAssertNil(zone.hovered, "同座標の `↶` に差し替わっても離脱前はホバー強調しない")
+    XCTAssertTrue(stack.mouseDown(dummyEvent, at: point))
+    XCTAssertTrue(stack.mouseUp(at: point))
+    XCTAssertEqual(pressed, [.unstageFile], "同座標での連続クリックで誤破棄しない")
+
+    // ポインタを枠外へ移してから戻すと通常通りホバー・押下できる
+    stack.hover(at: CGPoint(x: 10, y: 10))
+    stack.hover(at: point)
+    XCTAssertEqual(zone.hovered, .discardFile)
+    XCTAssertTrue(stack.mouseDown(dummyEvent, at: point))
+    XCTAssertTrue(stack.mouseUp(at: point))
+    XCTAssertEqual(pressed, [.unstageFile, .discardFile])
+  }
+
+  /// 行選択バナーは狭幅ウィンドウで `summaryTitle` 省略→主ボタン末尾省略へ段階縮退し、
+  /// 「破棄」「選択を解除」を含む操作ボタンが幅を超過・クリップせず収まる。
+  func testSelectionBannerDegradesInNarrowWidthWithoutClippingButtons() throws {
+    let state = DiffSelectionBannerState()
+    state.bucket = .unstaged
+    state.count = 12
+    let l10n = LocalizationStore(language: .ja)
+    let fontResolver = ChromeFontResolver()
+    let height = Theme.Layout.editorDiffSelectionBanner
+
+    func fittedWidth(proposed: CGFloat, bucket: DiffStageBucket) -> CGFloat {
+      state.bucket = bucket
+      let banner = DiffSelectionBanner(
+        state: state, localization: l10n, fontResolver: fontResolver,
+        onAction: { _ in }, onClear: {})
+      let measured = banner.content
+        .environment(\.localization, l10n)
+        .environment(\.chromeFontResolver, fontResolver)
+      return NSHostingController(rootView: measured)
+        .sizeThatFits(in: NSSize(width: proposed, height: height)).width
+    }
+
+    // 1. 通常幅（600pt）→ 第 1 候補（件数＋主ボタン＋破棄＋選択を解除）の自然幅
+    let wideWidth = fittedWidth(proposed: 600, bucket: .unstaged)
+    XCTAssertLessThan(wideWidth, 600)
+
+    // 2. 中幅（通常自然幅より少し狭い）→ 第 2 候補（件数省略）へ縮退し提案幅内に収まる
+    let mediumProposed = wideWidth - 20
+    let mediumWidth = fittedWidth(proposed: mediumProposed, bucket: .unstaged)
+    XCTAssertLessThanOrEqual(mediumWidth, mediumProposed + 0.5, "中幅で件数省略へ縮退し右端超過しない")
+    XCTAssertLessThan(mediumWidth, wideWidth - 10, "件数省略で実際に幅が縮んでいる")
+
+    // 3. 極狭幅（第 2 候補よりさらに狭い 230pt）→ 第 3 候補（主ボタン末尾省略）へ縮退し、
+    // 「破棄」「選択を解除」を保持したまま提案幅内に収まる
+    let narrowProposed: CGFloat = 230
+    let narrowWidth = fittedWidth(proposed: narrowProposed, bucket: .unstaged)
+    XCTAssertLessThanOrEqual(narrowWidth, narrowProposed + 0.5, "極狭幅 230pt でも右端超過・クリップしない")
+    XCTAssertLessThan(narrowWidth, mediumWidth - 5, "主ボタン末尾省略でさらに縮退する")
+
+    // 4. staged（破棄ボタンなし）でも狭幅 200pt で超過しない
+    let stagedNarrow = fittedWidth(proposed: 200, bucket: .staged)
+    XCTAssertLessThanOrEqual(stagedNarrow, 200.5, "staged バナーも狭幅 200pt で右端超過しない")
+  }
+
   /// PR 画面（概要一覧＋並列 1px `.line` 境・操作ガターなし）と Files 画面（選択バナー非表示・コード見え方維持）の非退行。
   func testPullRequestAndFilesHaveNoStageGutterBannerOrSelectionRegression() throws {
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -165,6 +310,9 @@ extension EditorDiffStageTests {
     XCTAssertFalse(prList.usesActionGutter, "PR 一覧は操作ガターを使わない")
     XCTAssertEqual(prList.layout.divider.style, .line, "PR 並列境は 1px .line 様式を維持")
     XCTAssertEqual(prList.layout.divider.width, Theme.Stroke.hairline)
+    XCTAssertEqual(prList.layout.divider.hitWidth, Theme.Layout.editorDiffDividerHandle)
+    XCTAssertEqual(prList.layout.divider.highlight?.width, Theme.Layout.editorResizeHighlight)
+    XCTAssertEqual(prList.layout.divider.highlight?.color, Theme.Color.accentPrimary)
     let firstFile = try XCTUnwrap(prList.files.first)
     XCTAssertNil(scene.pane.stageState(for: firstFile, diff: nil), "PR 見出しの stageState は常に nil")
     try scene.pane.openDiff(firstFile)
