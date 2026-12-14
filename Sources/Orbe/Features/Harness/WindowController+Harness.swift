@@ -15,7 +15,7 @@ extension WindowController {
   var harnessAdapterCoordinator: HarnessAdapterCoordinator { harnessRuntime.adapterCoordinator }
 
   var isTerminatingHarness: Bool {
-    MainActor.assumeIsolated { harnessHubRegistry.isTerminating }
+    MainActor.assumeIsolated { harnessRuntime.isTerminating }
   }
 
   var hasAnyLiveHarnessEntries: Bool {
@@ -180,12 +180,10 @@ extension WindowController {
 
   func beginTerminationGuard() {
     MainActor.assumeIsolated {
-      harnessRuntime.cancelLaunchPrune()
-      harnessAdapterCoordinator.markTerminating()
+      harnessRuntime.markTerminating()
       for ref in store.allTabs() {
         ref.tab.harnessBody?.cancelResumeTask()
       }
-      harnessHubRegistry.markTerminating()
     }
   }
 

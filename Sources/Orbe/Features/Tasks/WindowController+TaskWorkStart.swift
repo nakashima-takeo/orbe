@@ -8,6 +8,9 @@ extension WindowController {
   func controlStartTask(
     _ request: TaskStartRequest, completion: @escaping (Result<Any, ControlError>) -> Void
   ) {
+    guard !isTerminatingHarness else {
+      return completion(.failure(ControlServer.applicationTerminating))
+    }
     guard let task = taskStore.tasks.first(where: { $0.id == request.taskId }) else {
       return completion(.failure(Self.taskNotFound(request.taskId)))
     }
@@ -103,6 +106,9 @@ extension WindowController {
     _ taskId: Int, in workspaceId: UUID, at workplace: TaskWorkplace, agent: ResolvedAgent,
     firstInput: String?
   ) -> Result<Any, ControlError> {
+    guard !isTerminatingHarness else {
+      return .failure(ControlServer.applicationTerminating)
+    }
     guard let worktree = TaskWorktree(directory: workplace.path) else {
       return .failure(ControlError(code: -32000, message: "not a directory: \(workplace.path)"))
     }
@@ -111,29 +117,19 @@ extension WindowController {
     }
     // begin も同じ確認をするが、ほかのタスクの作業場であることを理由に、作業中の agent の案内より
     // 先に拒むため、ここで確かめる。
-    do throws(TaskStoreError) {
-      try TaskStore.checkWorktree(worktree, of: taskId, against: taskStore.tasks)
-    } catch .invalid(let message) {
-      return .failure(ControlError(code: -32602, message: message))
-    } catch {
-      return .failure(Self.taskNotFound(taskId))
+    if let error = runTaskStoreAction(
+      { try TaskStore.checkWorktree(worktree, of: taskId, against: taskStore.tasks) },
+      taskId: taskId)
+    {
+      return .failure(error)
     }
-    if let busy = busyAgentTab(in: worktree) {
-      let message =
-        switch busy.kind {
-        case .terminal:
-          "an agent is \(busy.state) in \(worktree.path) (tab \(busy.tabId)); use prompt_agent"
-        case .harness:
-          "a harness agent is \(busy.state) in \(worktree.path) (tab \(busy.tabId)); operate it in the GUI"
-        }
-      return .failure(ControlError(code: -32602, message: message))
+    if let error = busyAgentError(in: worktree) {
+      return .failure(error)
     }
-    do throws(TaskStoreError) {
-      try taskStore.begin(taskId, worktree: worktree)
-    } catch .invalid(let message) {
-      return .failure(ControlError(code: -32602, message: message))
-    } catch {
-      return .failure(Self.taskNotFound(taskId))
+    if let error = runTaskStoreAction(
+      { try taskStore.begin(taskId, worktree: worktree) }, taskId: taskId)
+    {
+      return .failure(error)
     }
     guard
       let task = taskStore.tasks.first(where: { $0.id == taskId }),
@@ -156,6 +152,18 @@ extension WindowController {
     let tabId: Int
     let state: String
     let kind: TabState.Kind
+  }
+
+  private func busyAgentError(in worktree: TaskWorktree) -> ControlError? {
+    guard let busy = busyAgentTab(in: worktree) else { return nil }
+    let message =
+      switch busy.kind {
+      case .terminal:
+        "an agent is \(busy.state) in \(worktree.path) (tab \(busy.tabId)); use prompt_agent"
+      case .harness:
+        "a harness agent is \(busy.state) in \(worktree.path) (tab \(busy.tabId)); operate it in the GUI"
+      }
+    return ControlError(code: -32602, message: message)
   }
 
   /// 作業場で作業中・入力待ちの agent のタブ（その場で全タブから引く。索引は合流点まで古いことがある）。
@@ -182,6 +190,17 @@ extension WindowController {
         return BusyAgentTab(tabId: tab.id, state: "working", kind: .harness)
       }
     }.first
+  }
+
+  private func runTaskStoreAction(_ body: () throws -> Void, taskId: Int) -> ControlError? {
+    do {
+      try body()
+      return nil
+    } catch TaskStoreError.invalid(let message) {
+      return ControlError(code: -32602, message: message)
+    } catch {
+      return Self.taskNotFound(taskId)
+    }
   }
 
   private static func taskNotFound(_ id: Int) -> ControlError {

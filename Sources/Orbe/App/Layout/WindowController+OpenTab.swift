@@ -32,7 +32,7 @@ extension WindowController {
     workspaceIndex: Int, cwd: String?, command: String? = nil, env: [String: String] = [:],
     selection: NewTabSelection = .terminal
   ) -> OpenedTab? {
-    guard workspaces.indices.contains(workspaceIndex) else { return nil }
+    guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex) else { return nil }
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
     let group = group(for: initialCwd, in: workspaces[workspaceIndex])
     let tab = wire(WorkspaceTab(cwd: initialCwd, group: group, command: command, env: env))
@@ -46,7 +46,7 @@ extension WindowController {
   func openResumedTab(
     _ session: AgentSession, workspaceIndex: Int, cwd: String?, firstInput: String? = nil
   ) -> OpenedTab? {
-    guard workspaces.indices.contains(workspaceIndex) else { return nil }
+    guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex) else { return nil }
     let state = TabState(
       cwd: cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex), agent: session,
       explicitTitle: nil)

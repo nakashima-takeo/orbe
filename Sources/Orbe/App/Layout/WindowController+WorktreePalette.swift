@@ -42,7 +42,9 @@ extension WindowController {
       p.errorMessage = nil
       p.isPreparing = true  // 進捗表示 ON。非同期 worktree 作成の待機中だけフッターにスピナが出る。
       provider.facts.prepareDirectory(for: destination) { [weak self] outcome in
-        guard let self, let p = self.model.worktreePalette else { return }
+        guard let self, !self.isTerminatingHarness, let p = self.model.worktreePalette else {
+          return
+        }
         switch outcome {
         case .resolved(let resolution):
           self.settleWorktreePalette(resolution, launch)
@@ -82,6 +84,7 @@ extension WindowController {
     _ dir: String, target: WorktreePaletteTarget,
     firstInput: WorktreePaletteFirstInput.Subject? = nil, in workspace: Workspace?
   ) {
+    guard !isTerminatingHarness else { return }
     dismissPalette()
     guard let index = workspaces.firstIndex(where: { $0 === workspace }) else { return }
     switch target {
@@ -108,7 +111,7 @@ extension WindowController {
   private func settleWorktreePalette(
     _ resolution: WorktreeRepoFacts.DirectoryResolution, _ launch: WorktreePaletteLaunch
   ) {
-    guard let p = model.worktreePalette else { return }
+    guard !isTerminatingHarness, let p = model.worktreePalette else { return }
     switch resolution {
     case .ready(let dir):
       // 同期 .ready（既存 worktree 等）では true→dismiss が 1 tick で走り palette が破棄され無描画。
@@ -138,7 +141,7 @@ extension WindowController {
         provider.facts.refreshAndCreate(
           sync, creating: { [weak self] in self?.model.worktreePalette?.refresh?.beginCreating() },
           completion: { [weak self] result in
-            guard let self else { return }
+            guard let self, !self.isTerminatingHarness else { return }
             switch result {
             case .failure(let failure): self.model.worktreePalette?.refresh?.fail(failure)
             case .success(let resolution):

@@ -73,6 +73,10 @@ final class HarnessRuntime {
     )
   }
 
+  var isTerminating: Bool {
+    hubRegistry.isTerminating || adapterCoordinator.isTerminating
+  }
+
   var needsDeferredShutdown: Bool {
     hubRegistry.hasAnyLiveEntries || adapterManager.hasActiveTasks
       || adapterCoordinator.hasPendingWork
@@ -82,7 +86,7 @@ final class HarnessRuntime {
   /// 同一 `StateDir` 多重起動に対する fail-closed 排他条件として実行する。
   @discardableResult
   func pruneUnusedAdaptersOnLaunch() -> Task<Void, Never>? {
-    guard !hubRegistry.isTerminating, !didStartLaunchPrune,
+    guard !isTerminating, !didStartLaunchPrune,
       conversationStore.isAvailable, configStore.isAvailable
     else { return nil }
     didStartLaunchPrune = true
@@ -100,10 +104,15 @@ final class HarnessRuntime {
     adapterPruneTask = nil
   }
 
+  func markTerminating() {
+    cancelLaunchPrune()
+    hubRegistry.markTerminating()
+    adapterCoordinator.cancelAll()
+  }
+
   @discardableResult
   func beginShutdownAll() -> Task<Void, Never> {
-    cancelLaunchPrune()
-    adapterCoordinator.cancelAll()
+    markTerminating()
     let hubTask = hubRegistry.beginShutdownAll()
     let coordinator = adapterCoordinator
     return Task { @MainActor in
@@ -115,8 +124,7 @@ final class HarnessRuntime {
   }
 
   func finalizeForTermination() {
-    cancelLaunchPrune()
-    adapterCoordinator.cancelAll()
+    markTerminating()
     hubRegistry.forceImmediateShutdownForExit()
     conversationStore.close()
     configStore.close()

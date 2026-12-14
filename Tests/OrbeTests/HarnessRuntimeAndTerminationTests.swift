@@ -15,10 +15,10 @@ import XCTest
 /// ハーネスタブを閉じた後に workspace を消すと孤立設定行が DB に永久残留し、DB 不達で workspace 削除まで詰まる。
 @MainActor
 final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
-  private typealias Support = HarnessEngineTestSupport
-  private typealias AdapterSupport = HarnessAdapterTestSupport
+  typealias Support = HarnessEngineTestSupport
+  typealias AdapterSupport = HarnessAdapterTestSupport
 
-  private var repo: TempGitRepo!
+  var repo: TempGitRepo!
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -27,7 +27,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  private func restoreWorkspaces(_ workspaces: [WorkspaceState], active: Int = 0) throws
+  func restoreWorkspaces(_ workspaces: [WorkspaceState], active: Int = 0) throws
     -> WindowController
   {
     let file = WorkspacesFile(
