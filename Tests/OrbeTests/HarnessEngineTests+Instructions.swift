@@ -68,6 +68,8 @@ extension HarnessEngineTests {
     XCTAssertTrue(resumedPrompt.contains("ws-a-only"))
     XCTAssertFalse(resumedPrompt.contains("global-v1"))
 
+    try assertSharedRuleTamperAndRevokeExcludeFromLivePrompt(fx: fx, registry: registry)
+
     try assertExplicitAndEmptyProviderPrecedence(
       registry: registry, cwd: fx.mainRepo.path, workspaceId: fx.wsA)
   }
@@ -193,7 +195,7 @@ extension HarnessEngineTests {
     return LiveSkillFixture(userRoot: userRoot, repo: repo, refFile: refFile)
   }
 
-  private func openLiveHub(
+  func openLiveHub(
     registry: HarnessHubRegistry,
     cwd: String,
     workspaceId: UUID,
@@ -207,6 +209,30 @@ extension HarnessEngineTests {
           relayBinaryPath: HarnessTestSupport.orbeMcpPath,
           processTiming: HarnessTestSupport.shortTiming))
     }
+  }
+
+  private func assertSharedRuleTamperAndRevokeExcludeFromLivePrompt(
+    fx: LiveWorktreeFixture, registry: HarnessHubRegistry
+  ) throws {
+    let claudeMd = fx.mainRepo.appendingPathComponent("CLAUDE.md")
+    try Data("team-rule-v2".utf8).write(to: claudeMd)
+    let tamperedHub = try openLiveHub(
+      registry: registry, cwd: fx.mainRepo.path, workspaceId: fx.wsA)
+    let tamperedPrompt = try XCTUnwrap(
+      fetchSystemPromptText(in: tamperedHub, sessionId: "s1", turn: 1))
+    XCTAssertFalse(tamperedPrompt.contains("team-rule-v1"), "改変後は旧 CLAUDE.md 本文が含まれない")
+    XCTAssertFalse(tamperedPrompt.contains("team-rule-v2"), "1 バイト改変された CLAUDE.md は即除外される")
+
+    try Data("team-rule-v1".utf8).write(to: claudeMd)
+    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: fx.mainRepo.path))
+    XCTAssertTrue(
+      try fx.configStore.revokeTrust(scope: target.scope, kind: .instructionFile, name: "CLAUDE.md")
+    )
+    let revokedHub = try openLiveHub(
+      registry: registry, cwd: fx.mainRepo.path, workspaceId: fx.wsA)
+    let revokedPrompt = try XCTUnwrap(
+      fetchSystemPromptText(in: revokedHub, sessionId: "s1", turn: 1))
+    XCTAssertFalse(revokedPrompt.contains("team-rule-v1"), "信頼取消後は CLAUDE.md が即除外される")
   }
 
   private func assertExplicitAndEmptyProviderPrecedence(
@@ -275,15 +301,23 @@ extension HarnessEngineTests {
   }
 
   private func assertSkillBlockedNow(hub: HarnessHub, startTurn: Int, label: String) throws {
-    let beforeRejects = countRejectedTools(in: hub, tool: "Skill", reason: .skillUnavailable)
+    let beforeSkill = countRejectedTools(in: hub, tool: "Skill", reason: .skillUnavailable)
+    let beforeAgent = countRejectedTools(in: hub, tool: "Agent", reason: .roleSkillUnavailable)
     hub.submitHuman("/check\n!echo")
     Support.waitForOutcomes(in: hub, atLeast: startTurn + 1)
     XCTAssertEqual(lastMessage(in: hub, sessionId: "s1"), "/check\n!echo", "\(label): /check 非展開")
-    hub.submitHuman(try Support.toolLine("Skill", ["skill": "check"]))
+    let blocked = [
+      try Support.toolLine("Skill", ["skill": "check"]),
+      try Support.toolLine("Agent", ["role": "worker", "skill": "check", "prompt": "!say no"]),
+    ].joined(separator: "\n")
+    hub.submitHuman(blocked)
     Support.waitForOutcomes(in: hub, atLeast: startTurn + 2)
     XCTAssertEqual(
       countRejectedTools(in: hub, tool: "Skill", reason: .skillUnavailable),
-      beforeRejects + 1, "\(label): Skill ツール拒否")
+      beforeSkill + 1, "\(label): Skill ツール拒否")
+    XCTAssertEqual(
+      countRejectedTools(in: hub, tool: "Agent", reason: .roleSkillUnavailable),
+      beforeAgent + 1, "\(label): Agent(skill:) 拒否")
   }
 
   private func fetchSystemPromptText(
@@ -294,7 +328,7 @@ extension HarnessEngineTests {
     return try extractLastSessionPrompt(from: hub, sessionId: sessionId)
   }
 
-  private func extractLastSessionPrompt(from hub: HarnessHub, sessionId: String) throws -> String? {
+  func extractLastSessionPrompt(from hub: HarnessHub, sessionId: String) throws -> String? {
     try parseSystemPromptJSON(lastMessage(in: hub, sessionId: sessionId))
   }
 
@@ -304,14 +338,14 @@ extension HarnessEngineTests {
     return json["systemPrompt"]?["content"]?.arrayValue?.first?["text"]?.stringValue
   }
 
-  private func lastMessage(in hub: HarnessHub, sessionId: String) -> String {
+  func lastMessage(in hub: HarnessHub, sessionId: String) -> String {
     for entry in hub.entries(forSession: sessionId).reversed() {
       if case .message(let text) = entry { return text }
     }
     return ""
   }
 
-  private func countRejectedTools(
+  func countRejectedTools(
     in hub: HarnessHub, tool: String, reason: HarnessToolRejectReason
   ) -> Int {
     hub.entries(forSession: "s1").reduce(into: 0) { count, entry in

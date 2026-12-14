@@ -37,6 +37,83 @@ extension HarnessEngineTests {
     try assertLateSelfPermissionCancelled(label: "shutdown") { $0.prepareShutdown() }
   }
 
+  /// `interrupt()` 後の遅延 MCP `tools/call`（`Agent`・`AskUserQuestion`）は `acceptsTools` で拒否され、
+  /// 子セッション生成や問い合わせ追加などの副作用を起こさず `.toolRejected(.interrupted)` を記録し、
+  /// ストリーム投影で `.harnessLogRejectInterrupted` へ写像される。
+  func testLateMcpToolCallAfterInterruptIsRejectedWithoutSideEffectsAndMapsInterruptedNote() throws
+  {
+    let promptFlag = TestScratch.caseDir.appendingPathComponent("late-mcp-prompt.flag").path
+    let outcomePath = TestScratch.caseDir.appendingPathComponent("late-mcp-results.json").path
+    let script = try HarnessTestSupport.makePythonScript(
+      named: "late_mcp_after_interrupt.py",
+      body: Self.lateCancelAdapterPython(
+        mode: "mcp", promptFlag: promptFlag, outcomePath: outcomePath)
+    )
+    let provider = StubHarnessContextProvider()
+    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(
+        Support.makeOptions(
+          kind: .claude,
+          launcher: { _ in HarnessAdapterCommand(executable: script) },
+          contextProvider: provider))
+    }
+    defer { Support.shutdown(hub) }
+
+    hub.submitHuman("start")
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: promptFlag) },
+      timeout: Support.timeout, "session/prompt がアダプタへ届く")
+    _ = hub.interrupt()
+
+    var recorded: HarnessJSONValue?
+    pumpMain(
+      until: {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: outcomePath)) else {
+          return false
+        }
+        recorded = HarnessJSONValue.parse(line: data)
+        return recorded != nil && hub.sessionSnapshot(id: "s1")?.state == .cancelled
+      },
+      timeout: Support.timeout, "中断後遅延 MCP 応答の原子書込とターン終了")
+
+    for key in ["agent", "ask"] {
+      let result = recorded?[key]?["result"]
+      XCTAssertEqual(result?["isError"], .bool(true), "\(key): 中断後は MCP isError: true で拒否")
+      let text = result?["content"]?.arrayValue?.first?["text"]?.stringValue
+      XCTAssertEqual(text, HarnessMessages.interruptedToolError, "\(key): 中断拒否文言が返る")
+    }
+    XCTAssertNil(hub.sessionSnapshot(id: "s2"), "中断後 Agent は子セッションを生成しない")
+    XCTAssertTrue(hub.inquiries.isEmpty, "中断後 AskUserQuestion は問い合わせを追加しない")
+    assertInterruptedRejectEntriesAndMapping(in: hub)
+  }
+
+  private func assertInterruptedRejectEntriesAndMapping(in hub: HarnessHub) {
+    let entries = hub.entries(forSession: "s1")
+    let rejected = entries.compactMap { entry -> (String, HarnessToolRejectReason?)? in
+      guard case .toolRejected(let tool, let error, let reason) = entry else { return nil }
+      XCTAssertEqual(error, HarnessMessages.interruptedToolError)
+      return (tool, reason)
+    }
+    XCTAssertEqual(rejected.map(\.0), ["Agent", "AskUserQuestion"])
+    XCTAssertEqual(rejected.map(\.1), [.interrupted, .interrupted])
+
+    let emptyDiff = HarnessDiffResult(
+      rows: [], addedCount: 0, removedCount: 0, truncatedRowCount: 0)
+    let mapped = HarnessStreamEntryMapper.mapCommitted(
+      entries,
+      context: .init(
+        isRootSession: true, sessionsById: [:], activeGroups: [], activeInquiries: [],
+        sessionWaits: [], markdownBlocks: { _ in [] }, diffResult: { _, _ in emptyDiff }))
+    let notes: [HarnessDisplayText] = mapped.items.compactMap { item in
+      if case .log(let log) = item.kind, log.dot == .failure { return log.note }
+      return nil
+    }
+    XCTAssertEqual(notes, [.key(.harnessLogRejectInterrupted), .key(.harnessLogRejectInterrupted)])
+    XCTAssertFalse(L10n.string(.harnessLogRejectInterrupted, .ja).isEmpty)
+    XCTAssertFalse(L10n.string(.harnessLogRejectInterrupted, .en).isEmpty)
+  }
+
   private func assertLateSelfPermissionCancelled(
     label: String, trigger: (HarnessHub) -> Void
   ) throws {
@@ -44,7 +121,8 @@ extension HarnessEngineTests {
     let outcomePath = TestScratch.caseDir.appendingPathComponent("late-perm-\(label).json").path
     let script = try HarnessTestSupport.makePythonScript(
       named: "late_perm_\(label).py",
-      body: Self.lateSelfPermissionPython(promptFlag: promptFlag, outcomePath: outcomePath)
+      body: Self.lateCancelAdapterPython(
+        mode: "perm", promptFlag: promptFlag, outcomePath: outcomePath)
     )
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
@@ -224,56 +302,68 @@ extension HarnessEngineTests {
     XCTAssertEqual(store.modelChoice(for: .claude)?.currentValue, "fake-large")
   }
 
-  private static func lateSelfPermissionPython(promptFlag: String, outcomePath: String) -> String {
+  private static func lateCancelAdapterPython(
+    mode: String, promptFlag: String, outcomePath: String
+  ) -> String {
     """
-    import json, os, sys
+    import json, os, signal, socket, sys
+    signal.alarm(30)
+    mode = \(jsonLiteral(mode))
     prompt_flag = \(jsonLiteral(promptFlag))
     outcome_path = \(jsonLiteral(outcomePath))
-    pending_prompt_id = None
+    pending_prompt_id, mcp_sock = None, None
+    def send(obj): print(json.dumps(obj), flush=True)
     def atomic_write(path, text):
       tmp = path + ".tmp"
-      with open(tmp, "w") as f:
-        f.write(text)
+      with open(tmp, "w") as f: f.write(text)
       os.replace(tmp, path)
+    def call_mcp(sock_path, reqs):
+      s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+      s.settimeout(5); s.connect(sock_path)
+      out = []
+      for req in reqs:
+        s.sendall((json.dumps(req) + "\\n").encode())
+        buf = b""
+        while not buf.endswith(b"\\n"):
+          c = s.recv(4096)
+          if not c: break
+          buf += c
+        out.append(json.loads(buf.decode()))
+      s.close(); return out
     for line in sys.stdin:
       msg = json.loads(line)
-      method = msg.get("method")
-      mid = msg.get("id")
+      method, mid = msg.get("method"), msg.get("id")
       if method == "initialize":
-        print(json.dumps({
-          "jsonrpc": "2.0", "id": mid,
-          "result": {
-            "protocolVersion": 1,
-            "agentInfo": {"name": "py-fake", "version": "0.1"},
-            "agentCapabilities": {"sessionCapabilities": {"resume": {}, "systemPrompt": {}}}
-          }
-        }), flush=True)
+        send({"jsonrpc": "2.0", "id": mid, "result": {
+          "protocolVersion": 1, "agentInfo": {"name": "py-fake", "version": "0.1"},
+          "agentCapabilities": {"sessionCapabilities": {"resume": {}, "systemPrompt": {}}}}})
       elif method == "session/new":
-        print(json.dumps({
-          "jsonrpc": "2.0", "id": mid,
-          "result": {"sessionId": "s-py", "configOptions": []}
-        }), flush=True)
+        servers = msg.get("params", {}).get("mcpServers", [])
+        if servers: mcp_sock = servers[0]["args"][1]
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s-py", "configOptions": []}})
       elif method == "session/prompt":
-        pending_prompt_id = mid
-        atomic_write(prompt_flag, "1")
-      elif method == "session/cancel":
-        print(json.dumps({
-          "jsonrpc": "2.0", "id": 99, "method": "session/request_permission",
-          "params": {
-            "sessionId": "s-py",
-            "toolCall": {
-              "toolCallId": "tc1", "title": "Skill",
-              "rawInput": {"server": "orbeharness", "tool": "Skill"}
-            },
-            "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}]
-          }
-        }), flush=True)
+        pending_prompt_id = mid; atomic_write(prompt_flag, "1")
+      elif method == "session/cancel" and mode == "perm":
+        send({"jsonrpc": "2.0", "id": 99, "method": "session/request_permission", "params": {
+          "sessionId": "s-py",
+          "toolCall": {"toolCallId": "tc1", "title": "Skill",
+                       "rawInput": {"server": "orbeharness", "tool": "Skill"}},
+          "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}]}})
+      elif method == "session/cancel" and mode == "mcp":
+        q = {"question": "q?", "header": "h",
+             "options": [{"label": "A", "description": "d"}], "multiSelect": False}
+        res = call_mcp(mcp_sock, [
+          {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+           "params": {"name": "Agent", "arguments": {"role": "worker", "prompt": "!say never"}}},
+          {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+           "params": {"name": "AskUserQuestion", "arguments": {"questions": [q]}}}])
+        atomic_write(outcome_path, json.dumps({"agent": res[0], "ask": res[1]}))
+        if pending_prompt_id is not None:
+          send({"jsonrpc": "2.0", "id": pending_prompt_id, "result": {"stopReason": "cancelled"}})
       elif mid == 99 and "result" in msg:
         atomic_write(outcome_path, json.dumps(msg["result"]))
         if pending_prompt_id is not None:
-          print(json.dumps({
-            "jsonrpc": "2.0", "id": pending_prompt_id, "result": {"stopReason": "cancelled"}
-          }), flush=True)
+          send({"jsonrpc": "2.0", "id": pending_prompt_id, "result": {"stopReason": "cancelled"}})
     """
   }
 

@@ -165,6 +165,87 @@ extension HarnessMCPServerTests {
     XCTAssertTrue(outClient.waitForEOF(), "16 MiB 超の応答出力で即切断される")
   }
 
+  /// `HarnessMCPConnection` が送信バッファ超過時に `EAGAIN` → `writeSource` で 384 KiB 応答を
+  /// 欠損なく分割送出し、half-close を全量 drain して切断し、suspended / active 双方の
+  /// `writeSource` 状態で安全に `close()` できることを守る。
+  func testMcpConnectionBackpressureSplitsLargeResponseDrainsHalfCloseAndClosesWriteSourceSafely()
+    throws
+  {
+    let payload = String(repeating: "0123456789abcdef", count: 24 * 1024)  // 384 KiB
+    let bigSent = LockedBox(false)
+    let server = try HarnessMCPServer(
+      exposure: HarnessTestSupport.makeRootExposure(skill: { input in
+        if input.skill == "big" {
+          bigSent.set(true)
+          return payload
+        }
+        return "ok"
+      }),
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath
+    )
+    defer { server.close() }
+
+    // 1. 遅延読取（小受信バッファ + half-close）で EAGAIN 分割送出がバイト完全一致で完走し EOF 切断する。
+    let drainClient = try RawUnixSocketClient(path: server.socketPath)
+    defer { drainClient.close() }
+    var smallBuf: Int32 = 8192
+    _ = setsockopt(
+      drainClient.fd, SOL_SOCKET, SO_RCVBUF, &smallBuf, socklen_t(MemoryLayout<Int32>.size))
+    try sendToolCall(drainClient, id: .int(1), name: "Skill", argsJSON: #"{"skill":"big"}"#)
+    XCTAssertEqual(Darwin.shutdown(drainClient.fd, SHUT_WR), 0, "送信側を half-close する")
+    pumpMain(until: { bigSent.get() && drainClient.hasReadableData() }, "大応答が送出開始される")
+    let drained = try XCTUnwrap(try drainClient.readJSON(timeout: 10))
+    XCTAssertEqual(firstText(drained), payload, "EAGAIN 分割送出で 384 KiB 応答に欠損・ズレがない")
+    XCTAssertTrue(drainClient.waitForEOF(), "half-close 済み接続は大応答 drain 後に EOF で閉じる")
+
+    // 2. 分割送出完了後（writeSource suspended 状態）の server.close() がクラッシュせず切断する。
+    bigSent.set(false)
+    let suspendedClient = try RawUnixSocketClient(path: server.socketPath)
+    defer { suspendedClient.close() }
+    _ = setsockopt(
+      suspendedClient.fd, SOL_SOCKET, SO_RCVBUF, &smallBuf, socklen_t(MemoryLayout<Int32>.size))
+    try sendToolCall(suspendedClient, id: .int(2), name: "Skill", argsJSON: #"{"skill":"big"}"#)
+    pumpMain(until: { bigSent.get() && suspendedClient.hasReadableData() })
+    XCTAssertEqual(firstText(try XCTUnwrap(try suspendedClient.readJSON(timeout: 10))), payload)
+    try sendToolCall(suspendedClient, id: .int(3), name: "Skill", argsJSON: #"{"skill":"ping"}"#)
+    XCTAssertEqual(firstText(try XCTUnwrap(try suspendedClient.readJSON())), "ok")
+    server.close()
+    XCTAssertTrue(suspendedClient.waitForEOF(), "suspended writeSource 状態でも安全に切断される")
+
+    // 3. 未読滞留中（writeSource active 状態）の server.close() で安全終了し進行中呼び出しもキャンセルする。
+    try assertActiveWriteSourceClosesSafelyAndCancelsInFlight(payload: payload)
+  }
+
+  private func assertActiveWriteSourceClosesSafelyAndCancelsInFlight(payload: String) throws {
+    let bigSent = LockedBox(false)
+    let gate = AsyncGate()
+    let server = try HarnessMCPServer(
+      exposure: HarnessTestSupport.makeRootExposure(skill: { input in
+        if input.skill == "big" {
+          bigSent.set(true)
+          return payload
+        }
+        _ = await gate.wait()
+        return "never"
+      }),
+      relayBinaryPath: HarnessTestSupport.orbeMcpPath
+    )
+    defer { server.close() }
+
+    let client = try RawUnixSocketClient(path: server.socketPath)
+    defer { client.close() }
+    var smallBuf: Int32 = 8192
+    _ = setsockopt(client.fd, SOL_SOCKET, SO_RCVBUF, &smallBuf, socklen_t(MemoryLayout<Int32>.size))
+    try sendToolCall(client, id: .int(1), name: "Skill", argsJSON: #"{"skill":"big"}"#)
+    try sendToolCall(client, id: .int(2), name: "Skill", argsJSON: #"{"skill":"hold"}"#)
+    pumpMain(
+      until: { bigSent.get() && gate.hasEntered && client.hasReadableData() },
+      "active writeSource 滞留かつ進行中呼び出し待機に到達する")
+    server.close()
+    pumpMain(until: { gate.wasCancelled }, "active writeSource の close() で進行中呼び出しがキャンセルされる")
+    XCTAssertTrue(client.waitForEOF(), "active writeSource 状態でも安全に切断される")
+  }
+
   private struct RunningRelay {
     let proc: Process
     let outBox: LockedBox<Data?>
