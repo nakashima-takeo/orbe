@@ -22,8 +22,6 @@ struct PaletteCard: View {
   /// （CompletionList.capHeight と同流儀。グローバルトークンは足さない）。
   static let capHeight: CGFloat = 320
 
-  private static let customBodyScrollID = "palette-custom-body"
-
   /// 行リスト帯の内側余白。**帯の高さ＝スクロール域＋この 2 倍**なので、窓の残りから同じ分を引かないと
   /// カードが上限を 12pt 超えて下端（ヒント）が切れる。引く側と敷く側で 1 つの値を共有する。
   static let listPadding: CGFloat = Theme.Space.note
@@ -81,7 +79,7 @@ struct PaletteCard: View {
         }
 
         if let customBody = model.customBody, !model.rows.isEmpty, customBodyMaxHeight > 0 {
-          combinedBodyView(customBody)
+          combinedBodyView(customBody, maxHeight: customBodyMaxHeight)
         } else if let customBody = model.customBody, customBodyMaxHeight > 0 {
           ScrollView {
             customBody
@@ -152,7 +150,7 @@ struct PaletteCard: View {
     // `simultaneousGesture` は子のジェスチャと競合せず同時に成立するため、行のタップ挙動は変わらない。
     .simultaneousGesture(TapGesture().onEnded { model.focus() })
     .onChange(of: model.focusToken, initial: true) {
-      if model.customBody != nil {
+      if model.isCustomBodyOnly {
         if model.customBodyFocusesCard {
           focus = .card
         } else if focus == .field {
@@ -181,7 +179,7 @@ struct PaletteCard: View {
 
   /// リスト直上の全幅セグメント（共有 `PaletteSegmentBar` を利用）。
   private var segmentBar: some View {
-    let isCustom = model.customBody != nil && model.rows.isEmpty
+    let isCustom = model.isCustomBodyOnly
     return PaletteSegmentBar(
       items: model.segments,
       isActive: { $0.active },
@@ -326,41 +324,12 @@ struct PaletteCard: View {
       }
   }
 
-  private var rowStackView: some View {
+  var rowStackView: some View {
     VStack(spacing: 0) {
       ForEach(Array(model.rows.enumerated()), id: \.offset) { i, row in
         rowView(i, row)
           .id(i)
       }
-    }
-  }
-
-  private func combinedBodyView(_ customBody: AnyView) -> some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        VStack(alignment: .leading, spacing: 0) {
-          rowStackView
-            .padding(.horizontal, Self.listPadding)
-            .padding(.top, Self.listPadding)
-          customBody
-            .environment(\.paletteFocusToken, model.focusToken)
-            .id(Self.customBodyScrollID)
-        }
-      }
-      .frame(maxHeight: customBodyMaxHeight)
-      .fixedSize(horizontal: false, vertical: true)
-      .clipped()
-      .scrollIndicators(.automatic)
-      .onChange(of: model.selected) { proxy.scrollTo(model.selected) }
-      .onChange(of: customBodyMaxHeight) { proxy.scrollTo(model.selected) }
-      .onChange(of: model.scrollEdgeRequest) { _, request in
-        guard let request else { return }
-        switch request.edge {
-        case .top: proxy.scrollTo(0, anchor: .top)
-        case .bottom: proxy.scrollTo(Self.customBodyScrollID, anchor: .bottom)
-        }
-      }
-      .onAppear { proxy.scrollTo(model.selected) }
     }
   }
 

@@ -51,7 +51,10 @@ import SwiftUI
     set {
       let previous = selection.value
       selection.value = newValue
-      if newValue != previous { onSelectionChanged?(newValue) }
+      if newValue != previous {
+        scrollEdgeRequest = nil
+        onSelectionChanged?(newValue)
+      }
     }
   }
 
@@ -70,7 +73,10 @@ import SwiftUI
   func hoverSelect(_ i: Int) {
     let previous = selection.value
     selection.hoverSelect(i)
-    if selection.value != previous { onSelectionChanged?(selection.value) }
+    if selection.value != previous {
+      scrollEdgeRequest = nil
+      onSelectionChanged?(selection.value)
+    }
   }
   /// 面の組み立てによる選択の配置（モード遷移の初期選択・行差し替え後の収め直し）。
   /// 開いた直後の初期選択を hover に奪われないようモダリティは `.keyboard` へ戻すが、ユーザが
@@ -124,10 +130,14 @@ import SwiftUI
   var caption = ""
   /// 行リストの代わりに（または行リストの下段に併存させて）カード本文へ差し込むカスタムビュー。
   /// 非 nil の間は行リスト用の固定上限 `capHeight` を適用せず窓高基準の `customBodyMaxHeight` を使う。
-  /// `rows` が空のときは矢印/フォーカスをカスタム本文へ委譲し、`rows` が非空のときは単一スクロール域に縦積みする。
+  /// `rows` が空（`isCustomBodyOnly`）のときは矢印/フォーカスをカスタム本文へ委譲し、
+  /// `rows` が非空の併存面（`fieldVisible == false` 前提）では `rows` 側へフォーカス・キー捕捉を優先して単一スクロール域に縦積みする。
   var customBody: AnyView?
-  /// `customBody` 表示中に入力欄を持たない面（確認面・プレビュー・編集不可案内）がカード器へフォーカスを
-  /// 立て、←/→/↵/⌫ をカード器で捕捉するか。`SettingsPaletteModel.rebuild()` 冒頭で毎回 false へ戻す。
+  /// `customBody` 単体表示（`rows` が空）か。
+  var isCustomBodyOnly: Bool { customBody != nil && rows.isEmpty }
+  private var isCombinedCustomBody: Bool { customBody != nil && !rows.isEmpty }
+  /// `isCustomBodyOnly` 表示中に入力欄を持たない面（確認面・プレビュー・編集不可案内）がカード器へ
+  /// フォーカスを立て、←/→/↵/⌫ をカード器で捕捉するか。`SettingsPaletteModel.rebuild()` 冒頭で毎回 false へ戻す。
   var customBodyFocusesCard = false
   var hint = ""
 
@@ -193,6 +203,7 @@ import SwiftUI
 
   enum ScrollEdge: Equatable {
     case top
+    case customBodyTop
     case bottom
   }
 
@@ -201,8 +212,8 @@ import SwiftUI
     var token: Int
   }
 
-  /// 行リスト＋`customBody` 併存面で先頭/末尾有効行のさらに端（上端バナー・下端 `customBody`）へ
-  /// スクロール到達させる要求。`requestScrollEdge(_:)` だけが更新する。
+  /// 行リスト＋`customBody` 併存面で先頭/末尾有効行のさらに端（上端バナー・`customBody` 上端・下端）へ
+  /// スクロール到達させる要求。`requestScrollEdge(_:)` と `clearScrollEdgeRequest()` だけが更新する。
   private(set) var scrollEdgeRequest: ScrollEdgeRequest?
   private var scrollEdgeSequence = 0
 
@@ -211,35 +222,80 @@ import SwiftUI
     scrollEdgeRequest = ScrollEdgeRequest(edge: edge, token: scrollEdgeSequence)
   }
 
+  func clearScrollEdgeRequest() {
+    scrollEdgeRequest = nil
+  }
+
   /// enabled な行だけを巡る選択移動（情報行は飛ばす）。
-  /// `customBody` 併存面では先頭／末尾有効行でラップせず、上端／下端スクロールを要求する。
+  /// `rows`＋`customBody` 併存面ではラップせず、上端・`customBody` 上端・下端の段階スクロールを要求する。
   func move(_ d: Int) {
-    guard let first = firstEnabledRowIndex, let last = lastEnabledRowIndex else { return }
-    if customBody != nil {
-      if d > 0 && selected >= last {
-        selected = last
-        requestScrollEdge(.bottom)
-        return
-      }
-      if d < 0 && selected <= first {
-        selected = first
-        requestScrollEdge(.top)
-        return
-      }
+    guard d != 0 else { return }
+    if isCombinedCustomBody {
+      moveCombined(d)
+      return
     }
+    guard firstEnabledRowIndex != nil else { return }
     var i = selected
     repeat { i = (i + d + rows.count) % rows.count } while !rows[i].enabled
     selected = i
   }
 
-  /// enabled な先頭/末尾行へ選択をジャンプ（d<0=先頭・d>=0=末尾。有効行ゼロ/空は no-op）。
+  /// enabled な先頭/末尾行へ選択をジャンプ（d<0=先頭・d>=0=末尾。併存面の全行無効時は端スクロールのみ）。
   func jump(_ d: Int) {
+    if isCombinedCustomBody {
+      if let target = d < 0 ? firstEnabledRowIndex : lastEnabledRowIndex {
+        selected = target
+      }
+      requestScrollEdge(d < 0 ? .top : .bottom)
+      return
+    }
     let i = d < 0 ? firstEnabledRowIndex : lastEnabledRowIndex
     guard let i else { return }
     selected = i
-    if customBody != nil {
-      requestScrollEdge(d < 0 ? .top : .bottom)
+  }
+
+  private func moveCombined(_ d: Int) {
+    guard let first = firstEnabledRowIndex, let last = lastEnabledRowIndex else {
+      let currentEdge = scrollEdgeRequest?.edge
+      if d > 0 {
+        let next: ScrollEdge =
+          (currentEdge == .customBodyTop || currentEdge == .bottom) ? .bottom : .customBodyTop
+        requestScrollEdge(next)
+      } else {
+        requestScrollEdge(currentEdge == .bottom ? .customBodyTop : .top)
+      }
+      return
     }
+
+    let currentEdge = scrollEdgeRequest?.edge
+    if d > 0 {
+      if selected >= last {
+        selected = last
+        let next: ScrollEdge =
+          (currentEdge == .customBodyTop || currentEdge == .bottom) ? .bottom : .customBodyTop
+        requestScrollEdge(next)
+        return
+      }
+    } else {
+      if currentEdge == .bottom {
+        requestScrollEdge(.customBodyTop)
+        return
+      }
+      if currentEdge == .customBodyTop {
+        clearScrollEdgeRequest()
+        return
+      }
+      if selected <= first {
+        selected = first
+        requestScrollEdge(.top)
+        return
+      }
+    }
+
+    var i = selected
+    repeat { i = (i + d + rows.count) % rows.count } while !rows[i].enabled
+    clearScrollEdgeRequest()
+    selected = i
   }
 
   /// 先頭の有効行の index（全行無効・空なら nil）。

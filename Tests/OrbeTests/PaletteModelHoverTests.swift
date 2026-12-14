@@ -65,18 +65,30 @@ final class PaletteModelHoverTests: OrbeTestCase {
     m.move(-1)
     XCTAssertEqual(m.selected, 1, "先頭有効行からの ↑ はラップしない")
     XCTAssertEqual(m.scrollEdgeRequest?.edge, .top)
-    let firstTopToken = try? XCTUnwrap(m.scrollEdgeRequest?.token)
 
     m.move(1)
-    XCTAssertEqual(m.selected, 2, "内側移動では端要求を追加発火しない")
-    XCTAssertEqual(m.scrollEdgeRequest?.token, firstTopToken)
+    XCTAssertEqual(m.selected, 2, "通常移動で端要求をクリアする")
+    XCTAssertNil(m.scrollEdgeRequest)
 
     m.move(1)
-    XCTAssertEqual(m.selected, 2, "末尾有効行からの ↓ はラップしない")
+    XCTAssertEqual(m.selected, 2, "末尾有効行からの 1 回目 ↓ は customBodyTop へ進む")
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .customBodyTop)
+
+    m.move(1)
+    XCTAssertEqual(m.selected, 2, "customBodyTop からの 2 回目 ↓ は bottom へ進む")
     XCTAssertEqual(m.scrollEdgeRequest?.edge, .bottom)
     let firstBottomToken = m.scrollEdgeRequest?.token
     m.move(1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .bottom)
     XCTAssertNotEqual(m.scrollEdgeRequest?.token, firstBottomToken, "再度の端押しでトークン更新")
+
+    m.move(-1)
+    XCTAssertEqual(m.selected, 2, "bottom からの ↑ は selected を維持して customBodyTop へ戻す")
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .customBodyTop)
+
+    m.move(-1)
+    XCTAssertEqual(m.selected, 2, "customBodyTop からの ↑ は端要求をクリアして末尾有効行へ戻す")
+    XCTAssertNil(m.scrollEdgeRequest)
 
     m.jump(-1)
     XCTAssertEqual(m.selected, 1)

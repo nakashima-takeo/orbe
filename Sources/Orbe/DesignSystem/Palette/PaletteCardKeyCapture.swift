@@ -24,7 +24,7 @@ struct PaletteCardKeyCapture: ViewModifier {
   let focus: FocusState<PaletteFocus?>.Binding
 
   private var handlesCardKeys: Bool {
-    !model.fieldVisible && (model.customBody == nil || model.customBodyFocusesCard)
+    !model.fieldVisible && (!model.isCustomBodyOnly || model.customBodyFocusesCard)
   }
 
   func body(content: Content) -> some View {
