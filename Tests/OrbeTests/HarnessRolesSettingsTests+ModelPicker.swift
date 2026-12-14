@@ -18,6 +18,7 @@ extension HarnessRolesSettingsTests {
       HarnessACPSelectOption(value: "\u{E0041}\u{E0042}", name: "tag-only"),
       HarnessACPSelectOption(value: "zwsp\u{200B}id", name: "zwsp"),
       HarnessACPSelectOption(value: "annot\u{FFF9}id", name: "annot"),
+      HarnessACPSelectOption(value: "fmt\u{0600}id", name: "fmt"),
       HarnessACPSelectOption(value: "nbsp\u{00A0}id", name: "nbsp"),
       HarnessACPSelectOption(value: "full\u{3000}id", name: "full-space"),
       HarnessACPSelectOption(value: String(repeating: "x", count: 257), name: "too-long"),
@@ -42,7 +43,7 @@ extension HarnessRolesSettingsTests {
     XCTAssertFalse(sanitized.contains { $0.value.contains("\u{202E}") })
     for forbidden in [
       "tag\u{E0041}id", "\u{E0041}", "zwsp\u{200B}id", "zwj\u{200D}id",
-      "annot\u{FFF9}id", "nbsp\u{00A0}id", "full\u{3000}id", "fill\u{3164}id",
+      "annot\u{FFF9}id", "fmt\u{0600}id", "nbsp\u{00A0}id", "full\u{3000}id", "fill\u{3164}id",
     ] {
       XCTAssertFalse(
         HarnessCatalogIdentifier.isValidModelName(forbidden),
@@ -51,8 +52,8 @@ extension HarnessRolesSettingsTests {
     XCTAssertFalse(
       sanitized.contains {
         $0.value.contains("\u{E0041}") || $0.value.contains("\u{200B}")
-          || $0.value.contains("\u{FFF9}") || $0.value.contains("\u{00A0}")
-          || $0.value.contains("\u{3000}")
+          || $0.value.contains("\u{FFF9}") || $0.value.contains("\u{0600}")
+          || $0.value.contains("\u{00A0}") || $0.value.contains("\u{3000}")
       })
   }
 
