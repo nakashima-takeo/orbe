@@ -1,0 +1,221 @@
+import AppKit
+import OrbeEditorCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+@testable import OrbeEditorEngine
+
+/// 差分一覧の見出し進捗キャッシュ更新・画面外選択区画の手放し（B6）・見出し状態導出とファイル単位操作・
+/// PR / Files 画面の非退行を検証する。
+extension EditorDiffStageTests {
+  /// [バグ疑い B6] 画面外で選択保持中の区画が `onPlanChange` で解除された直後、`wanted`/`prepared` から手放されるべき。
+  func testOffscreenSelectedSectionIsReleasedWhenPlanChangeClearsSelection() throws {
+    let base = EditorSurfaces(queriesRoot: nil)
+    let keys = (0..<40).map { EditorDiff.Key(root: "/work", path: "f\($0).swift", kind: .staged) }
+    let source0 = MutableStageSource(old: "a\nb\n", new: "A\nB\n")
+    let list = try EditorDiffList(
+      shape: .files, files: keys, usesActionGutter: true, surfaces: base,
+      documentStack: { _ in preconditionFailure("staged") },
+      makeDiff: {
+        EditorDiff(id: $0, source: $0 == keys[0] ? source0 : FixedStageSource(), surfaces: base)
+      })
+    defer { list.close() }
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    stack.viewStateDidChange(
+      size: CGSize(width: 800, height: 300), scale: 2, space: FrameMaterial.defaultSpace,
+      visible: false)
+    list.present(.inline, widths: DiffSideSplit.Widths(left: 374, right: 374))
+    list.prepareToShow()
+    pumpMain(until: { list.prepared[keys[0]]?.appliedPlan != nil })
+
+    let diff0 = try XCTUnwrap(list.prepared[keys[0]])
+    diff0.surface(
+      try XCTUnwrap(diff0.newSurface),
+      didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.staged.rawValue))
+    stack.scroll(toSection: AnyHashable(keys[39]))
+    stack.place.flush()
+    pumpMain(until: { !list.stack.nearbySections.contains(AnyHashable(keys[0])) })
+    XCTAssertNotNil(list.prepared[keys[0]], "前提: 選択中は画面外でも保持")
+
+    source0.update(old: "a\nb\n", new: "A\nB\nC\n")
+    pumpMain(until: { list.lineSelection == nil }, "RowPlan 変化で選択解除")
+    XCTExpectFailure(
+      "バグ疑い B6: diffPlanDidChange が clearLineSelection(updatesWanted: false)"
+        + " を呼んだまま update() しないため画面外区画が残留する"
+    ) {
+      XCTAssertNil(list.prepared[keys[0]], "選択解除された画面外区画は prepared から手放されるべき")
+    }
+  }
+
+  /// `onPlanChange` 時に進捗比キャッシュを比較し、変化したときだけ見出しを更新することを検証する。
+  func testDiffListRefreshesHeaderOnlyWhenStageProgressChanges() throws {
+    let base = EditorSurfaces(queriesRoot: nil)
+    let key = EditorDiff.Key(root: "/work", path: "mix.swift", kind: .allChanges)
+    let source = MutableLayeredSource(
+      head: "0\n1\n2\n3\n4\n5\n6\n7\n", index: "0\nS\n2\n3\n4\n5\n6\n7\n",
+      work: "0\nS\n2\n3\n4\n5\nU\n7\n")
+    let list = try EditorDiffList(
+      shape: .files, files: [key], usesActionGutter: true, surfaces: base,
+      documentStack: { _ in preconditionFailure("revisions") },
+      makeDiff: { EditorDiff(id: $0, source: source, surfaces: base) })
+    defer { list.close() }
+    var deriveCount = 0
+    list.headerFacts = { fileKey, diff, _ in
+      deriveCount += 1
+      return DiffHeaderFacts(
+        header: DiffFileHeader(fileKey, facts: .changes(nil, usesDocument: true), mark: .none),
+        lineCounts: nil, navigation: nil, unresolvedCount: 0,
+        stageState: .partial(diff?.stageProgress, canStage: true))
+    }
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    stack.viewStateDidChange(
+      size: CGSize(width: 800, height: 400), scale: 2, space: FrameMaterial.defaultSpace,
+      visible: false)
+    list.present(.inline, widths: DiffSideSplit.Widths(left: 374, right: 374))
+    list.prepareToShow()
+    pumpMain(until: { list.prepared[key]?.stageProgress == DiffStageProgress(staged: 1, total: 2) })
+    XCTAssertEqual(
+      list.headers[key]?.value?.stageState,
+      .partial(DiffStageProgress(staged: 1, total: 2), canStage: true))
+    let countAfterFirst = deriveCount
+
+    // ハンク数が 1/2 のまま行長が変わって RowPlan が変化しても、進捗比不変のため見出し再導出しない
+    let firstPlan = list.prepared[key]?.appliedPlan
+    source.update(
+      head: "0\n1\n2\n3\n4\n5\n6\n7\n", index: "0\nS\n2\n3\n4\n5\n6\n7\n",
+      work: "0\nS\n2\n3\n4\n5\nU2\nU3\n7\n")
+    pumpMain(until: { list.prepared[key]?.appliedPlan != firstPlan })
+    XCTAssertEqual(list.prepared[key]?.stageProgress, DiffStageProgress(staged: 1, total: 2))
+    XCTAssertEqual(deriveCount, countAfterFirst, "進捗比が不変なら見出しを更新しない")
+
+    // 未ステージハンクが増えて 1/3 へ変わると見出しが再導出される
+    source.update(
+      head: "0\n1\n2\n3\n4\n5\n6\n7\n", index: "0\nS\n2\n3\n4\n5\n6\n7\n",
+      work: "0\nS\n2\n3\nU1\n5\nU2\nU3\n7\n")
+    pumpMain(until: {
+      list.headers[key]?.value?.stageState
+        == .partial(DiffStageProgress(staged: 1, total: 3), canStage: true)
+    })
+    XCTAssertEqual(deriveCount, countAfterFirst + 1)
+  }
+
+  /// 見出し `stageState(for:diff:)` の全画面・競合・サブモジュール導出と、`headerDidPress` の
+  /// `.stageFile` / `.unstageFile` / `.discardFile`（ゴミ箱確認なし vs index 戻し確認あり）を検証する。
+  func testHeaderStageStateDerivationAndFileActions() throws {
+    try repo.write("untracked.txt", "u\n")
+    try repo.write("a.txt", "CHANGED\nline 1\n")
+    try repo.addSubmodule("sub")
+    try repo.write("sub/dirty.txt", "d\n")
+    let (tab, _) = makeTab(width: 900, height: 500)
+    let pane = tab.group.view.editor
+    pane.scm.isLive = true
+    pane.scm.isShown = true
+    pumpMain(
+      until: {
+        Set(pane.scm.changes.changes.map(\.path)).isSuperset(of: ["a.txt", "untracked.txt", "sub"])
+      }, "変更検知")
+
+    // サブモジュール（中身のみ変更）: canStage == false, canDiscard == false
+    XCTAssertEqual(
+      pane.stageState(for: key("sub", .allChanges), diff: nil),
+      .unstaged(canStage: false, canDiscard: false))
+    XCTAssertEqual(
+      pane.stageState(for: key("a.txt", .workingTree), diff: nil),
+      .unstaged(canStage: true, canDiscard: true))
+    XCTAssertNil(pane.stageState(for: key("a.txt", .staged), diff: nil), "未ステージのみの staged 画面は nil")
+    XCTAssertNil(pane.stageState(for: key("nonexistent.txt", .allChanges), diff: nil))
+
+    // 見出しのファイル単位操作: stageFile → staged 状態、unstageFile → unstaged 状態
+    pane.headerDidPress(key("a.txt", .allChanges), .stageFile)
+    pumpMain(until: { pane.scm.changes.staged.map(\.path) == ["a.txt"] }, "見出しからファイルステージ")
+    XCTAssertEqual(pane.stageState(for: key("a.txt", .staged), diff: nil), .staged)
+    pane.headerDidPress(key("a.txt", .allChanges), .unstageFile)
+    pumpMain(until: { pane.scm.changes.staged.isEmpty }, "見出しからファイル解除")
+
+    // 見出しのファイル単位破棄: 追跡ファイルは確認あり、未追跡（ゴミ箱行きのみ）は確認なしで実行
+    pane.headerDidPress(key("a.txt", .allChanges), .discardFile)
+    XCTAssertTrue(pane.confirm.isShown, "追跡ファイルのファイル単位破棄は確認ダイアログを出す")
+    pane.confirm.close(.escape)
+
+    pane.headerDidPress(key("untracked.txt", .allChanges), .discardFile)
+    XCTAssertFalse(pane.confirm.isShown, "未追跡のみのファイル単位破棄は確認なしでゴミ箱へ移す")
+    pumpMain(
+      until: { !FileManager.default.fileExists(atPath: self.repo.url("untracked.txt").path) },
+      "未追跡ファイルがゴミ箱へ移動")
+  }
+
+  /// PR 画面（概要一覧＋並列 1px `.line` 境・操作ガターなし）と Files 画面（選択バナー非表示・コード見え方維持）の非退行。
+  func testPullRequestAndFilesHaveNoStageGutterBannerOrSelectionRegression() throws {
+    let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
+    let scene = try PrFixtures.scene(queriesRoot: queries, in: TestScratch.caseDir)
+    let prWindow = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 1400, height: 700), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    prWindow.contentView = scene.pane
+    defer {
+      prWindow.contentView = nil
+      scene.cleanup()
+      scene.group.editor.closeDiff(on: .pullRequest)
+    }
+    scene.pane.configure(
+      translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
+      fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
+    scene.pane.layoutSubtreeIfNeeded()
+    pumpMain(until: { scene.isReady && scene.pane.diffList != nil }, "PR 概要一覧準備")
+    let prList = try XCTUnwrap(scene.pane.diffList)
+    XCTAssertFalse(prList.usesActionGutter, "PR 一覧は操作ガターを使わない")
+    XCTAssertEqual(prList.layout.divider.style, .line, "PR 並列境は 1px .line 様式を維持")
+    XCTAssertEqual(prList.layout.divider.width, Theme.Stroke.hairline)
+    let firstFile = try XCTUnwrap(prList.files.first)
+    XCTAssertNil(scene.pane.stageState(for: firstFile, diff: nil), "PR 見出しの stageState は常に nil")
+    try scene.pane.openDiff(firstFile)
+    pumpMain(until: { scene.pane.diff?.appliedPlan != nil }, "PR 個別 diff 準備")
+    let prDiff = try XCTUnwrap(scene.pane.diff)
+    let prSingleList = try XCTUnwrap(scene.pane.diffList)
+    XCTAssertFalse(prSingleList.usesActionGutter)
+    XCTAssertEqual(prSingleList.layout.divider.style, .line)
+    XCTAssertFalse(prDiff.usesStageGutter)
+    XCTAssertTrue(prDiff.gutterActions.isEmpty)
+    XCTAssertNil(prDiff.stageProgress)
+    let prSurface = try XCTUnwrap(prDiff.newSurface as? MetalTextSurface)
+    XCTAssertNil(prSurface.presentation.actionGutter)
+    XCTAssertFalse(prSurface.rows.hasNumberSelect)
+
+    // Files 画面へ切り替えたとき、選択バナーは非表示でコード面の actionGutter は nil のまま
+    try repo.write("a.txt", "CHANGED\nline 1\n")
+    let (tab, _) = makeTab(width: 900, height: 500)
+    let pane = tab.group.view.editor
+    let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
+    tab.group.editor.selectScreen(.changes)
+    pumpMain(until: { diff.content == .ready && diff.appliedPlan != nil })
+    diff.surface(
+      try XCTUnwrap(diff.newSurface),
+      didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
+    XCTAssertFalse(pane.selectionBannerHost.isHidden, "前提: Changes でバナー表示中")
+    let doc = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    tab.group.editor.selectScreen(.files)
+    pane.layoutSubtreeIfNeeded()
+    XCTAssertTrue(pane.selectionBannerHost.isHidden, "Files 画面では選択バナーを出さない")
+    let docSurface = try XCTUnwrap(doc.surface as? MetalTextSurface)
+    XCTAssertNil(docSurface.presentation.actionGutter, "Files のコード面へ操作ガターが漏れない")
+  }
+}
+
+@MainActor
+private final class MutableLayeredSource: EditorDiffSource {
+  var onChange: ((EditorDiff.SourceChange) -> Void)?
+  var isCaughtUp: Bool { true }
+  private var spec: EditorDiff.LayeredRevisions
+
+  init(head: String?, index: String?, work: String?) {
+    spec = EditorDiff.LayeredRevisions(head: head, index: index, worktree: work)
+  }
+
+  func update(head: String?, index: String?, work: String?) {
+    spec = EditorDiff.LayeredRevisions(head: head, index: index, worktree: work)
+    onChange?(.material)
+  }
+
+  func resolve() -> EditorDiff.Resolution { .layeredRevisions(spec) }
+}

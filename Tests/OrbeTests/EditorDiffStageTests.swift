@@ -6,8 +6,11 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差分のステージ操作統合テスト——`EditorDiff.stageProgress` 境界・サブモジュール抑止・進捗リングキャッシュ・
+/// 差分のステージ操作統合テスト——`EditorDiff.stageProgress` 境界・サブモジュール抑止・
 /// `EditorDiffList` の単一選択所有と各種解除条件を検証する。
+///
+/// 壊れると何が起きるか。メタデータ変更混在やバイナリで進捗リングが誤表示・クラッシュする、サブモジュールで
+/// 押せないガター操作が出る、スクロールアウトで選択バナー操作が空振りする、折りたたみ・脱落後に古い選択が残る。
 @MainActor
 final class EditorDiffStageTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -64,13 +67,40 @@ final class EditorDiffStageTests: OrbeTestCase {
     let binary = try tab.group.editor.openDiff(key("bin.dat", .allChanges))
     pumpMain(until: { binary.content == .unavailable(.notText) }, "バイナリ表示不可")
     XCTAssertNil(binary.stageProgress, "バイナリでは nil")
+
+    // 6. .overlap を含む 3 層（上段 1 ＋ 下段 1 ＋ 別未ステージ 1）→ 1/3
+    var overlapLines = (0..<12).map { "line \($0)" }
+    overlapLines[1] = "OVERLAP_INDEX"
+    try repo.write("ov.txt", (0..<12).map { "line \($0)" }.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["add", "ov.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "ov"]).isSuccess)
+    try repo.write("ov.txt", overlapLines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["add", "ov.txt"]).isSuccess)
+    overlapLines[1] = "OVERLAP_WORK"
+    overlapLines[9] = "UNSTAGED_9"
+    try repo.write("ov.txt", overlapLines.joined(separator: "\n") + "\n")
+    let overlap = try tab.group.editor.openDiff(key("ov.txt", .allChanges))
+    pumpMain(
+      until: { overlap.stageProgress == DiffStageProgress(staged: 1, total: 3) }, "overlap 進捗 1/3")
+
+    // 7. 実行権限のみステージ＋本文編集（inStaged && inChanges だが HEAD==index で .twoWay）→ nil
+    try repo.write("mode.sh", "m0\nm1\n")
+    XCTAssertTrue(repo.git(["add", "mode.sh"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "mode"]).isSuccess)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: repo.url("mode.sh").path)
+    XCTAssertTrue(repo.git(["add", "mode.sh"]).isSuccess)
+    try repo.write("mode.sh", "m0\nM1\n")
+    let modeOnly = try tab.group.editor.openDiff(key("mode.sh", .allChanges))
+    pumpMain(until: { modeOnly.content == .ready && modeOnly.appliedPlan != nil }, "mode 混在準備")
+    XCTAssertNil(modeOnly.stageProgress, "実行権限のみステージの .partial はテキスト片側 0 件のため nil")
   }
 
-  /// サブモジュール区画（`Subproject commit` 仮想テキスト）はガターボタン・行番号選択を抑止する。
+  /// サブモジュール区画（`Subproject commit` 仮想テキスト）は 2 層・3 層（並列含む）ともガター・行番号選択・進捗比を抑止する。
   func testSubmoduleDiffSuppressesStageGutterAndSelection() throws {
     try repo.addSubmodule("sub")
     try repo.write("sub/t.txt", "dirty\n")
-    let (tab, _) = makeTab()
+    let (tab, _) = makeTab(width: 1280, height: 500)
     detachBody(tab)
 
     let diff = try tab.group.editor.openDiff(key("sub", .workingTree))
@@ -80,22 +110,18 @@ final class EditorDiffStageTests: OrbeTestCase {
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
     XCTAssertFalse(surface.rows.hasNumberSelect, "サブモジュールには行番号選択を付けない")
     XCTAssertNil(diff.stageProgress)
-  }
 
-  /// 進捗リングの 60 段階量子化・境界保護・同一バケット `NSImage` キャッシュ参照同一性を検証する。
-  func testProgressRingQuantizationAndCaching() throws {
-    XCTAssertNil(DiffHeaderGlyphs.progressRingBucket(for: .init(staged: 0, total: 0)))
-    XCTAssertNil(DiffHeaderGlyphs.progressRingBucket(for: .init(staged: 0, total: 3)))
-    XCTAssertNil(DiffHeaderGlyphs.progressRingBucket(for: .init(staged: 3, total: 3)))
-    XCTAssertEqual(DiffHeaderGlyphs.progressRingBucket(for: .init(staged: 1, total: 1000)), 1)
-    XCTAssertEqual(DiffHeaderGlyphs.progressRingBucket(for: .init(staged: 999, total: 1000)), 59)
-    XCTAssertEqual(DiffHeaderGlyphs.progressRingBucket(for: .init(staged: 1, total: 2)), 30)
-
-    let imgA = try XCTUnwrap(DiffHeaderGlyphs.progressRing(for: .init(staged: 1, total: 2)))
-    let imgB = try XCTUnwrap(DiffHeaderGlyphs.progressRing(for: .init(staged: 2, total: 4)))
-    XCTAssertTrue(imgA === imgB, "同じ量子化バケットは同一 NSImage 参照を返す")
-    XCTAssertEqual(imgA.size, NSSize(width: 16, height: 16))
-    XCTAssertNil(DiffHeaderGlyphs.progressRing(for: .init(staged: 0, total: 2)))
+    // 3 層（A → B → C）の並列でもサブモジュールは進捗比 nil・ガター／選択抑止
+    XCTAssertTrue(repo.git(["-C", "sub", "add", "t.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["-C", "sub", "commit", "-qm", "b"]).isSuccess)
+    XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
+    try repo.write("sub/t.txt", "c\n")
+    let layeredSub = try tab.group.editor.openDiff(key("sub", .allChanges))
+    pumpMain(
+      until: { layeredSub.content == .ready && layeredSub.oldSurface != nil }, "3 層サブモジュール並列")
+    XCTAssertTrue(layeredSub.source.isSubmodule)
+    XCTAssertTrue(layeredSub.gutterActions.isEmpty)
+    XCTAssertNil(layeredSub.stageProgress)
   }
 
   /// 一覧の単一 `lineSelection` 排他所有と、スクロールアウトしても選択区画が `wanted` に保たれることを検証する。
@@ -206,60 +232,26 @@ final class EditorDiffStageTests: OrbeTestCase {
       try XCTUnwrap(reopenedA.newSurface),
       didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.staged.rawValue))
     XCTAssertNotNil(fixture.list.lineSelection)
+    XCTAssertTrue(fixture.list.remake(fixture.keyA))
+    XCTAssertNil(fixture.list.lineSelection, "remake で解除")
+    pumpMain(until: { fixture.list.prepared[fixture.keyA]?.newSurface != nil })
+
+    let remadeA = try XCTUnwrap(fixture.list.prepared[fixture.keyA])
+    remadeA.surface(
+      try XCTUnwrap(remadeA.newSurface),
+      didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.staged.rawValue))
+    XCTAssertNotNil(fixture.list.lineSelection)
+    fixture.sourceA.setUnavailable(.notText)
+    pumpMain(until: { fixture.list.lineSelection == nil }, ".unavailable 化で解除")
+
+    fixture.sourceA.update(old: "o0\no1\n", new: "n0\nn1\n")
+    pumpMain(until: { remadeA.content == .ready && remadeA.appliedPlan != nil })
+    remadeA.surface(
+      try XCTUnwrap(remadeA.newSurface),
+      didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.staged.rawValue))
+    XCTAssertNotNil(fixture.list.lineSelection)
     fixture.list.setFiles([fixture.keyB])
     XCTAssertNil(fixture.list.lineSelection, "setFiles からの脱落で解除")
-  }
-
-  /// `onPlanChange` 時に進捗比キャッシュを比較し、変化したときだけ見出しを更新することを検証する。
-  func testDiffListRefreshesHeaderOnlyWhenStageProgressChanges() throws {
-    let base = EditorSurfaces(queriesRoot: nil)
-    let key = EditorDiff.Key(root: "/work", path: "mix.swift", kind: .allChanges)
-    let source = MutableLayeredSource(
-      head: "0\n1\n2\n3\n4\n5\n6\n7\n", index: "0\nS\n2\n3\n4\n5\n6\n7\n",
-      work: "0\nS\n2\n3\n4\n5\nU\n7\n")
-    let list = try EditorDiffList(
-      shape: .files, files: [key], usesActionGutter: true, surfaces: base,
-      documentStack: { _ in preconditionFailure("revisions") },
-      makeDiff: { EditorDiff(id: $0, source: source, surfaces: base) })
-    defer { list.close() }
-    var deriveCount = 0
-    list.headerFacts = { fileKey, diff, _ in
-      deriveCount += 1
-      return DiffHeaderFacts(
-        header: DiffFileHeader(fileKey, facts: .changes(nil, usesDocument: true), mark: .none),
-        lineCounts: nil, navigation: nil, unresolvedCount: 0,
-        stageState: .partial(diff?.stageProgress, canStage: true))
-    }
-    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
-    stack.viewStateDidChange(
-      size: CGSize(width: 800, height: 400), scale: 2, space: FrameMaterial.defaultSpace,
-      visible: false)
-    list.present(.inline, widths: DiffSideSplit.Widths(left: 374, right: 374))
-    list.prepareToShow()
-    pumpMain(until: { list.prepared[key]?.stageProgress == DiffStageProgress(staged: 1, total: 2) })
-    XCTAssertEqual(
-      list.headers[key]?.value?.stageState,
-      .partial(DiffStageProgress(staged: 1, total: 2), canStage: true))
-    let countAfterFirst = deriveCount
-
-    // ハンク数が 1/2 のまま行長が変わって RowPlan が変化しても、進捗比不変のため見出し再導出しない
-    let firstPlan = list.prepared[key]?.appliedPlan
-    source.update(
-      head: "0\n1\n2\n3\n4\n5\n6\n7\n", index: "0\nS\n2\n3\n4\n5\n6\n7\n",
-      work: "0\nS\n2\n3\n4\n5\nU2\nU3\n7\n")
-    pumpMain(until: { list.prepared[key]?.appliedPlan != firstPlan })
-    XCTAssertEqual(list.prepared[key]?.stageProgress, DiffStageProgress(staged: 1, total: 2))
-    XCTAssertEqual(deriveCount, countAfterFirst, "進捗比が不変なら見出しを更新しない")
-
-    // 未ステージハンクが増えて 1/3 へ変わると見出しが再導出される
-    source.update(
-      head: "0\n1\n2\n3\n4\n5\n6\n7\n", index: "0\nS\n2\n3\n4\n5\n6\n7\n",
-      work: "0\nS\n2\n3\nU1\n5\nU2\nU3\n7\n")
-    pumpMain(until: {
-      list.headers[key]?.value?.stageState
-        == .partial(DiffStageProgress(staged: 1, total: 3), canStage: true)
-    })
-    XCTAssertEqual(deriveCount, countAfterFirst + 1)
   }
 
   private struct TwoSectionSideFixture {
@@ -318,7 +310,7 @@ final class EditorDiffStageTests: OrbeTestCase {
 }
 
 @MainActor
-private final class FixedStageSource: EditorDiffSource {
+final class FixedStageSource: EditorDiffSource {
   var onChange: ((EditorDiff.SourceChange) -> Void)?
   var isCaughtUp: Bool { true }
   func resolve() -> EditorDiff.Resolution {
@@ -327,11 +319,12 @@ private final class FixedStageSource: EditorDiffSource {
 }
 
 @MainActor
-private final class MutableStageSource: EditorDiffSource {
+final class MutableStageSource: EditorDiffSource {
   var onChange: ((EditorDiff.SourceChange) -> Void)?
   var isCaughtUp: Bool { true }
   private var old: String?
   private var new: String?
+  private var unavailable: EditorDiff.Unavailable?
 
   init(old: String?, new: String?) {
     self.old = old
@@ -341,28 +334,17 @@ private final class MutableStageSource: EditorDiffSource {
   func update(old: String?, new: String?) {
     self.old = old
     self.new = new
+    unavailable = nil
+    onChange?(.material)
+  }
+
+  func setUnavailable(_ reason: EditorDiff.Unavailable) {
+    unavailable = reason
     onChange?(.material)
   }
 
   func resolve() -> EditorDiff.Resolution {
-    .revisionsReplacing(EditorDiff.SideTexts(old: old, new: new))
+    if let unavailable { return .unavailable(unavailable) }
+    return .revisionsReplacing(EditorDiff.SideTexts(old: old, new: new))
   }
-}
-
-@MainActor
-private final class MutableLayeredSource: EditorDiffSource {
-  var onChange: ((EditorDiff.SourceChange) -> Void)?
-  var isCaughtUp: Bool { true }
-  private var spec: EditorDiff.LayeredRevisions
-
-  init(head: String?, index: String?, work: String?) {
-    spec = EditorDiff.LayeredRevisions(head: head, index: index, worktree: work)
-  }
-
-  func update(head: String?, index: String?, work: String?) {
-    spec = EditorDiff.LayeredRevisions(head: head, index: index, worktree: work)
-    onChange?(.material)
-  }
-
-  func resolve() -> EditorDiff.Resolution { .layeredRevisions(spec) }
 }

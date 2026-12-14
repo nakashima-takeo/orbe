@@ -6,10 +6,14 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// `EditorPaneView` の行選択バナー配置・同一取引スクロール補正・`Esc` 優先順の統合テスト。
+/// `EditorPaneView` の行選択バナー配置・同一取引スクロール補正・`Esc` 優先順・見出し `stageState` 導出と
+/// ファイル単位操作配線・PR/Files 非退行の統合テスト。
+///
+/// 壊れると何が起きるか。選択バナーが張り付き見出しや失敗札と重なる、スクロール補正でクリック行が見出し裏に潜る、
+/// `Esc` が確認ダイアログ・IME・⌘P・検索欄を飛び越えて行選択を消す、見出しのファイル操作が誤作動する、PR/Files に退行する。
 extension EditorDiffStageTests {
-  /// `scrollY == 0` での選択バナー出現は `stack.view.frame` を 32pt 押し下げ、`bodyBandHeight` に加算し、
-  /// スクロール補正を 0 に抑える。
+  /// `scrollY == 0` での選択バナー出現は `stack.view.frame` を 32pt 押し下げ、`shell.bodyBandHeight` に加算し、
+  /// 非フォーカス性を保ちつつスクロール補正を 0 に抑える。
   func testSelectionBannerLayoutAndZeroScrollPosition() throws {
     let fixture = try makeLongScrollDiff()
     let stack = fixture.stack
@@ -21,67 +25,91 @@ extension EditorDiffStageTests {
       fixture.surface,
       didSelectNumbers: .toggle(.document(2), group: DiffStageBucket.unstaged.rawValue))
     XCTAssertFalse(fixture.pane.selectionBannerHost.isHidden, "選択バナーが表示される")
+    XCTAssertFalse(fixture.pane.selectionBannerHost.acceptsFirstResponder, "選択バナーは非フォーカス")
+    XCTAssertEqual(fixture.pane.selectionBanner.bucket, .unstaged)
+    XCTAssertEqual(fixture.pane.selectionBanner.count, 1)
     XCTAssertEqual(
       fixture.pane.selectionBannerHost.frame.height, Theme.Layout.editorDiffSelectionBanner)
     XCTAssertEqual(
       stack.view.frame.minY, fixture.pane.bodyRect.minY + Theme.Layout.editorDiffSelectionBanner,
       "SurfaceStack 上端が 32pt 押し下がる")
     XCTAssertEqual(
-      fixture.pane.bodyBandHeight,
+      stack.view.frame.height,
+      fixture.pane.bodyRect.height - Theme.Layout.editorDiffSelectionBanner,
+      "SurfaceStack 高さが 32pt 縮む")
+    XCTAssertEqual(
+      fixture.pane.shell.bodyBandHeight,
       Theme.Layout.editorDiffSelectionBanner + Theme.Layout.editorDiffHeader,
-      "bodyBandHeight に選択バナー高さを加算")
+      "実消費者 shell.bodyBandHeight に選択バナー高さを加算")
     XCTAssertEqual(stack.verticalPosition, 0, accuracy: 0.5, "scrollY == 0 ではスクロール補正しない")
 
     fixture.list.clearLineSelection()
     XCTAssertTrue(fixture.pane.selectionBannerHost.isHidden)
     XCTAssertEqual(stack.view.frame, fixture.pane.bodyRect)
+    XCTAssertEqual(
+      fixture.pane.shell.bodyBandHeight, Theme.Layout.editorDiffHeader,
+      "解除後は shell.bodyBandHeight が見出し高さへ戻る")
     XCTAssertEqual(stack.verticalPosition, 0, accuracy: 0.5)
   }
 
-  /// `scrollY > 0` での選択バナー出現・消失は同一取引内でスクロール補正し、張り付き見出し直下では上限で抑え、
-  /// 別差分への切替時は補正記憶を忘れる。
+  /// `scrollY > 0` での選択バナー出現・消失のスクロール補正不変条件（十分下は +32 戻り、2 行目追加は二重補正しない、
+  /// 張り付き見出し直下では補正後 `viewY >= 36`・`clickedY <= 36` は逆スクロールしない、別差分切替で補正記憶を忘れる）。
   func testSelectionBannerCompensatesScrollWithHeaderCapAndForgetsOnSwitch() throws {
     let fixture = try makeLongScrollDiff()
     let stack = fixture.stack
     let row22ContentY = try XCTUnwrap(
       fixture.surface.contentTop(of: .document(22), group: DiffStageBucket.unstaged.rawValue))
 
+    // 1. 十分下の行: +32 補正、2 行目追加で二重補正しない、解除で元の scrollY へ戻る
     stack.placePosition(SIMD2(0, max(60, row22ContentY - 100)))
     stack.place.flush()
     let beforeScrollY = stack.verticalPosition
-    XCTAssertGreaterThan(beforeScrollY, 0)
-
     fixture.diff.surface(
       fixture.surface,
       didSelectNumbers: .toggle(.document(22), group: DiffStageBucket.unstaged.rawValue))
+    XCTAssertEqual(
+      stack.verticalPosition, beforeScrollY + Theme.Layout.editorDiffSelectionBanner, accuracy: 1.0)
+    fixture.diff.surface(
+      fixture.surface,
+      didSelectNumbers: .toggle(.document(23), group: DiffStageBucket.unstaged.rawValue))
     XCTAssertEqual(
       stack.verticalPosition, beforeScrollY + Theme.Layout.editorDiffSelectionBanner, accuracy: 1.0,
-      "十分下の行はバナー高さ 32pt ぶんスクロール補正")
+      "選択追加（非空→非空）では二重補正しない")
     fixture.list.clearLineSelection()
-    XCTAssertEqual(
-      stack.verticalPosition, beforeScrollY, accuracy: 1.0, "解除時は同一一覧のため補正量だけ戻る")
+    XCTAssertEqual(stack.verticalPosition, beforeScrollY, accuracy: 1.0, "解除時は元の位置へ戻る")
 
-    stack.placePosition(SIMD2(0, max(40, row22ContentY - 10)))
+    // 2. 張り付き見出し直下（36 < viewY < 68）: 補正後も行 22 が見出し裏（y < 36）へ潜らない
+    stack.placePosition(SIMD2(0, max(40, row22ContentY - 16)))
     stack.place.flush()
     let beforeNear = stack.verticalPosition
-    let expectedClickY = try XCTUnwrap(
-      stack.viewY(of: .document(22), group: DiffStageBucket.unstaged.rawValue, in: fixture.surface))
-    let expectedApplied = min(
-      Theme.Layout.editorDiffSelectionBanner,
-      max(0, expectedClickY - Theme.Layout.editorDiffHeader))
     fixture.diff.surface(
       fixture.surface,
       didSelectNumbers: .toggle(.document(22), group: DiffStageBucket.unstaged.rawValue))
-    XCTAssertEqual(
-      stack.verticalPosition, beforeNear + expectedApplied, accuracy: 1.0,
-      "張り付き見出し直下では見出し裏に潜らない上限で補正")
-    XCTAssertLessThan(expectedApplied, Theme.Layout.editorDiffSelectionBanner)
+    let viewYAfterNear = try XCTUnwrap(
+      stack.viewY(of: .document(22), group: DiffStageBucket.unstaged.rawValue, in: fixture.surface))
+    XCTAssertGreaterThanOrEqual(
+      viewYAfterNear, Theme.Layout.editorDiffHeader - 0.5, "補正後もクリック行が見出し裏に潜らない")
+    XCTAssertGreaterThan(stack.verticalPosition, beforeNear, "見出しに余裕がある分だけは補正する")
+    XCTAssertLessThan(
+      stack.verticalPosition - beforeNear, Theme.Layout.editorDiffSelectionBanner,
+      "32pt まるごと引かずに上限で抑える")
+    fixture.list.clearLineSelection()
 
+    // 3. clickedY <= 36（すでに見出し境界上）では逆スクロールせず補正 0
+    stack.placePosition(SIMD2(0, max(40, row22ContentY + 6)))
+    stack.place.flush()
+    let beforeAtHeader = stack.verticalPosition
+    fixture.diff.surface(
+      fixture.surface,
+      didSelectNumbers: .toggle(.document(22), group: DiffStageBucket.unstaged.rawValue))
+    XCTAssertEqual(stack.verticalPosition, beforeAtHeader, accuracy: 0.5, "見出し上では逆スクロールしない")
+
+    // 4. 別差分へ切り替えるとバナー非表示になり前一覧の補正を引き継がない
     try repo.write("b.txt", "b1\nb2\n")
     let otherDiff = try fixture.tab.group.editor.openDiff(key("b.txt", .workingTree))
     pumpMain(until: { otherDiff.content == .ready && otherDiff.appliedPlan != nil }, "別差分")
-    XCTAssertNil(fixture.pane.selectionScroll.applied, "別一覧・個別へ切替時に記憶を忘れる")
     XCTAssertTrue(fixture.pane.selectionBannerHost.isHidden)
+    XCTAssertNil(fixture.pane.diffList?.lineSelection)
   }
 
   private struct LongScrollDiffFixture {
@@ -99,7 +127,7 @@ extension EditorDiffStageTests {
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "many"]).isSuccess)
     var changed = lines
-    for i in [2, 20, 21, 22, 23, 24] { changed[i] = "CHANGED \(i)" }
+    for i in [2, 20, 21, 22, 23, 24, 118] { changed[i] = "CHANGED \(i)" }
     try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
 
     let (tab, _) = makeTab(width: 900, height: 420)
@@ -116,7 +144,8 @@ extension EditorDiffStageTests {
       tab: tab, pane: pane, diff: diff, list: list, stack: stack, surface: surface)
   }
 
-  /// `Esc` 優先順: `confirm` ＞ `popup` / `itemList` ＞ `findField` ＞ `diffList.lineSelection` を検証する。
+  /// `Esc` 優先順: `confirm` ＞ IME 変換中 ＞ `popup` / `itemList` ＞ `findField` ＞ `diffList.lineSelection` ＞ キャレット解除、
+  /// 左列フォーカス中の `Esc` 解除、および `keyRepeatIsSwallowed` による押し続けリピート消費を検証する。
   func testEscapePriorityOrder() throws {
     try repo.write("a.txt", "CHANGED 0\nline 1\n")
     let (tab, window) = makeTab()
@@ -125,47 +154,153 @@ extension EditorDiffStageTests {
     tab.group.editor.selectScreen(.changes)
     pumpMain(until: { diff.content == .ready && diff.appliedPlan != nil }, "diff 準備")
     let list = try XCTUnwrap(pane.diffList)
-    let surface = try XCTUnwrap(diff.newSurface)
+    let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
     window.makeFirstResponder(list.stack.responder)
     XCTAssertTrue(pane.focusIsInside)
 
     diff.surface(
       surface, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
-    XCTAssertNotNil(list.lineSelection, "前提: 変更行を選択中")
-
-    let esc = try XCTUnwrap(
-      NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-        windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
-        charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+    let esc = try makeEscapeEvent(window: window, isRepeat: false)
 
     // 1. 確認ダイアログ表示中は消費しない
     pane.confirm.show(
       EditorConfirmContent(title: "確認", message: "本文", confirmTitle: "破棄", label: "破棄"),
       confirm: {})
     XCTAssertFalse(pane.handleDiffEscapeKey(esc), "確認ダイアログ優先")
-    XCTAssertNotNil(list.lineSelection)
     pane.confirm.close(.escape)
 
-    // 2. ポップアップ表示中は消費しない
+    // 2. IME 変換中（hasMarkedText == true）かつ行選択ありの同時状態では消費しない
+    surface.placed.view.setMarkedText(
+      "あ", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    diff.surface(
+      surface, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
+    XCTAssertTrue(
+      (window.firstResponder as? NSTextInputClient)?.hasMarkedText() == true,
+      "前提: firstResponder が IME 変換中")
+    XCTAssertNotNil(list.lineSelection, "前提: IME 変換中かつ行選択あり")
+    XCTAssertFalse(pane.handleDiffEscapeKey(esc), "IME 変換中優先")
+    XCTAssertNotNil(list.lineSelection, "IME 変換中は行選択が維持される")
+    surface.placed.view.unmarkText()
+    // IME 確定で本文操作解除が走ったため行選択を再設定
+    diff.surface(
+      surface, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
+
+    // 3. popup・itemList（⌘P）・findField 表示中は消費しない
     pane.commitPopup.open()
-    XCTAssertTrue(pane.popup.isOpen)
     XCTAssertFalse(pane.handleDiffEscapeKey(esc), "ポップアップ優先")
-    XCTAssertNotNil(list.lineSelection)
     pane.popup.close(.escape)
 
-    // 3. ファイル内検索欄が開いている間は消費しない
-    _ = pane.findField.open()
-    XCTAssertNotNil(pane.findField.model)
-    XCTAssertFalse(pane.handleDiffEscapeKey(esc), "検索欄優先")
-    XCTAssertNotNil(list.lineSelection)
-    pane.findField.close()
+    pane.sidebar.setOpen(false)
+    pumpMain(until: { pane.sideWidth == 0 }, "左列を閉じる")
+    pane.layoutSubtreeIfNeeded()
+    XCTAssertTrue(pane.performKeyEquivalent(with: .key("p")))
+    XCTAssertTrue(pane.itemList.isOpen)
+    XCTAssertFalse(pane.handleDiffEscapeKey(esc), "一覧の器（⌘P）優先")
+    pane.itemList.close(.escape)
 
-    // 4. 上位がすべて閉じていれば Esc で選択を解除し swallowedRepeat を立てる
-    pane.swallowedRepeat = nil
+    _ = pane.findField.open()
+    XCTAssertFalse(pane.handleDiffEscapeKey(esc), "検索欄優先")
+    pane.findField.close()
+    XCTAssertNotNil(list.lineSelection, "上位優先の間は行選択が維持される")
+
+    try verifyEscapeClearsBeforeCaretFromSidebarAndSwallowsRepeat(
+      pane: pane, list: list, diff: diff, surface: surface, window: window)
+  }
+
+  private func verifyEscapeClearsBeforeCaretFromSidebarAndSwallowsRepeat(
+    pane: EditorPaneView, list: EditorDiffList, diff: EditorDiff, surface: MetalTextSurface,
+    window: NSWindow
+  ) throws {
+    let esc = try makeEscapeEvent(window: window, isRepeat: false)
+    let escRepeat = try makeEscapeEvent(window: window, isRepeat: true)
+
+    // 本文選択が残る状態で Esc → 本文選択より先に lineSelection だけが解除される
+    surface.selectedRange = NSRange(location: 0, length: 4)
     window.makeFirstResponder(list.stack.responder)
-    XCTAssertTrue(pane.handleDiffEscapeKey(esc), "行選択を Esc で解除")
+    XCTAssertTrue(pane.handleDiffEscapeKey(esc), "行選択を本文選択より先に消費")
     XCTAssertNil(list.lineSelection)
-    XCTAssertEqual(pane.swallowedRepeat, "\u{1b}")
+    XCTAssertEqual(surface.selectedRange, NSRange(location: 0, length: 4), "本文選択は消えない")
+    XCTAssertTrue(pane.keyRepeatIsSwallowed(escRepeat), "押し続け Esc リピートを消費する")
+    XCTAssertFalse(pane.keyRepeatIsSwallowed(esc), "非リピート Esc で消費状態が解ける")
+
+    // 左列（scmList）フォーカス中でも focusIsInside == true のため Esc で解除できる
+    pane.sidebar.setOpen(true)
+    pumpMain(until: { pane.sideWidth > 0 }, "左列を開く")
+    pane.layoutSubtreeIfNeeded()
+    window.makeFirstResponder(pane.scmList.list)
+    XCTAssertTrue(pane.focusIsInSourceControl)
+    diff.surface(
+      surface, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
+    XCTAssertTrue(pane.handleDiffEscapeKey(esc), "左列フォーカス中でも行選択を解除できる")
+    XCTAssertNil(list.lineSelection)
+  }
+
+  private func makeEscapeEvent(window: NSWindow, isRepeat: Bool) throws -> NSEvent {
+    try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+        charactersIgnoringModifiers: "\u{1b}", isARepeat: isRepeat, keyCode: 53))
+  }
+
+  /// 一覧で最後の区画が畳まれて下端が本体下端に着いた状態でも、画面下部の変更行選択→解除で
+  /// 同一取引の `frame` 縮小／拡大と `adjustScroll` が噛み合い、上へ跳ばず元の位置へ戻る。
+  func testSelectionBannerAtCollapsedBottomEndReturnsToExactPositionOnClear() throws {
+    let lines = (0..<60).map { "line \($0)" }
+    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
+    try repo.write("z.txt", "z0\n")
+    XCTAssertTrue(repo.git(["add", "a.txt", "z.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "two"]).isSuccess)
+    var changed = lines
+    changed[55] = "CHANGED 55"
+    try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
+    try repo.write("z.txt", "Z0\n")
+
+    let (tab, _) = makeTab(width: 900, height: 420)
+    let pane = tab.group.view.editor
+    let opened = try openAllChangesPane(pane, path: "a.txt")
+    opened.diff.openFolds(opened.diff.folding.placed.map(\.old))
+    opened.list.setCollapsed(true, of: key("z.txt", .allChanges))
+    pane.layoutSubtreeIfNeeded()
+    let stack = try XCTUnwrap(opened.list.stack as? MetalSurfaceStack)
+    let surface = try XCTUnwrap(opened.diff.newSurface as? MetalTextSurface)
+    let maxY = max(0, stack.limits().lastTop)
+    stack.placePosition(SIMD2(0, maxY))
+    stack.place.flush()
+    let bottomY = stack.verticalPosition
+    XCTAssertGreaterThan(bottomY, 100, "前提: 畳まれた末尾区画の下端までスクロールしている")
+
+    opened.diff.surface(
+      surface, didSelectNumbers: .toggle(.document(55), group: DiffStageBucket.unstaged.rawValue))
+    stack.place.flush()
+    XCTAssertEqual(
+      stack.verticalPosition, bottomY + Theme.Layout.editorDiffSelectionBanner, accuracy: 1.0,
+      "同一取引で frame が 32pt 縮むため最下端でも +32pt 補正がクランプされない")
+    opened.list.clearLineSelection()
+    stack.place.flush()
+    XCTAssertEqual(
+      stack.verticalPosition, bottomY, accuracy: 1.0, "解除時は元の最下端位置へ正確に戻る")
+  }
+
+  /// [バグ疑い B5] 一覧で行選択中に見出しパスから個別 diff へ移り「一覧」で戻ったとき、古い選択は解除されているべき。
+  func testSwitchingDiffTargetClearsHeldListLineSelection() throws {
+    try repo.write("a.txt", "CHANGED\nline 1\n")
+    let (tab, _) = makeTab(width: 900, height: 500)
+    let pane = tab.group.view.editor
+    let opened = try openAllChangesPane(pane, path: "a.txt")
+    opened.diff.surface(
+      try XCTUnwrap(opened.diff.newSurface),
+      didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
+    XCTAssertNotNil(opened.list.lineSelection, "前提: 一覧で行選択中")
+
+    // 見出しパスを押して個別 diff へ遷移 → 一覧へ戻る
+    pane.headerDidPress(opened.key, .path)
+    XCTAssertNotNil(pane.diff, "前提: 個別 diff へ切り替わった")
+    XCTExpectFailure(
+      "バグ疑い B5: hideDiff / EditorDiffList.dismiss が lineSelection を解除しないため保持一覧に選択が残存する"
+    ) {
+      XCTAssertNil(opened.list.lineSelection, "表示対象切替時に元の保持一覧の行選択も自動解除されるべき")
+    }
   }
 }
