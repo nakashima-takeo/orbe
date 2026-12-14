@@ -12,6 +12,7 @@ extension WindowController {
   var harnessHubRegistry: HarnessHubRegistry { harnessRuntime.hubRegistry }
   var harnessAdapterResolver: HarnessAdapterResolver { harnessRuntime.adapterResolver }
   var harnessAdapterManager: HarnessAdapterManager { harnessRuntime.adapterManager }
+  var harnessAdapterCoordinator: HarnessAdapterCoordinator { harnessRuntime.adapterCoordinator }
 
   var isTerminatingHarness: Bool {
     MainActor.assumeIsolated { harnessHubRegistry.isTerminating }
@@ -27,6 +28,14 @@ extension WindowController {
 
   func pruneUnusedHarnessAdaptersOnLaunch() {
     MainActor.assumeIsolated { _ = harnessRuntime.pruneUnusedAdaptersOnLaunch() }
+  }
+
+  func wireHarnessAdapterCoordinator() {
+    MainActor.assumeIsolated {
+      harnessAdapterCoordinator.onAdapterAvailable = { [weak self] kind in
+        self?.retryEligibleHarnessTabsAfterAdapterChange(.adapterAvailable(kind)) ?? false
+      }
+    }
   }
 
   @discardableResult
@@ -167,6 +176,7 @@ extension WindowController {
   func beginTerminationGuard() {
     MainActor.assumeIsolated {
       harnessRuntime.cancelLaunchPrune()
+      harnessAdapterCoordinator.markTerminating()
       for ref in store.allTabs() {
         ref.tab.harnessBody?.cancelResumeTask()
       }

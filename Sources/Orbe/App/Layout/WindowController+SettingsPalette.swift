@@ -76,6 +76,17 @@ extension WindowController {
     reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
   }
 
+  /// ハーネスタブの未導入空状態・バナーから「ACP アダプタ」サブパレットへ直接遷移する。
+  func openHarnessAdapterSettings(
+    focusing kind: HarnessAgentKind?,
+    sourceTab: WorkspaceTab? = nil
+  ) {
+    guard !model.overlay.isModal else { return }
+    pendingAdapterRetryTab = sourceTab
+    showSettingsPalette()
+    model.settingsPalette?.openHarnessAdapters(focusing: kind)
+  }
+
   /// 設定パレット内の委譲サブ画面で編集中の未フラッシュ内容を同期確定する（終了時・離脱時の保護）。
   func settleSettingsPaletteEditing() {
     model.settingsPalette?.settleSubpalette()
@@ -86,8 +97,6 @@ extension WindowController {
     let activeCwd = activeTab.map { resolveControlLocation(for: $0).cwd }
     let target = HarnessRepositoryTarget.resolve(
       tabCwd: activeCwd, workspaceRootPath: current.rootPath)
-    let effectiveDefaultAgent = activeEffectiveSettings()[SettingKeys.harnessDefaultAgent]
-      .flatMap(HarnessAgentKind.init(rawValue:))
     return MainActor.assumeIsolated {
       HarnessSettingsContext(
         configStore: harnessRuntime.configStore,
@@ -96,7 +105,8 @@ extension WindowController {
         workspaceRootPath: current.rootPath,
         tabCwd: activeCwd,
         repositoryTarget: target,
-        effectiveHarnessDefaultAgent: effectiveDefaultAgent)
+        adapterResolver: harnessRuntime.adapterResolver,
+        adapterCoordinator: harnessRuntime.adapterCoordinator)
     }
   }
 
@@ -128,6 +138,13 @@ extension WindowController {
     // カスタム音源の参照集合が変わったので、参照されなくなったファイルを回収する
     // （順序は「新ファイルを書く → ここで設定値を保存 → GC」。パレット・`orb config`・control が共有）。
     if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
+    if let trigger = HarnessAdapterAutoRetryTrigger.from(
+      settingID: change.id, scope: scope, workspaceId: target.id)
+    {
+      MainActor.assumeIsolated {
+        _ = retryEligibleHarnessTabsAfterAdapterChange(trigger)
+      }
+    }
   }
 
   /// ドメインA のライブ反映（hard reload）を trailing debounce で 1 回へ畳む。reloadConfig は

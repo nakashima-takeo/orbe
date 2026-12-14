@@ -24,6 +24,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let store: SessionStore
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
+  weak var pendingAdapterRetryTab: WorkspaceTab?
   /// タブ閉鎖・workspace 削除の `.gesture` 確認シート多重起動を抑止する単一フラグ。
   var isConfirmingClose = false
   // chrome 各面（StatusRow・パレットのカード・端末上に浮く検索バー／補完 popup）へ背景透過/ブラーを
