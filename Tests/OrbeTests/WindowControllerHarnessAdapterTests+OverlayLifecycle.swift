@@ -188,10 +188,18 @@ extension WindowControllerHarnessAdapterTests {
     wc.switchWorkspace(to: 1)
     XCTAssertTrue(wc.current === wsB)
 
-    // パレットの workspace スコープ適用は WS-A へ保存され、WS-B へ誤適用・自動再接続しない。
+    // clearError の基準もパレット表示中は開封時 WS-A に固定される（WS-B 変更では消えず WS-A 変更で消える）。
+    let coord = wc.harnessAdapterCoordinator
     let cmd = fakeACPCommand(cliStyle: "codex")
+    coord.applyPreviewState(errorByKind: [.codex: .httpError(statusCode: 500)])
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandCodex, nil), scope: .workspace, target: wsB)
+    XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 500))
+
+    // パレットの workspace スコープ適用は WS-A へ保存され、WS-B へ誤適用・自動再接続しない。
     palette.onApply(SettingChange(SettingKeys.harnessAdapterCommandCodex, cmd), .workspace)
     nextTurn()
+    XCTAssertNil(coord.errorByKind[.codex], "開封時 WS-A への保存でパレット表示中の操作エラーが消える")
     XCTAssertEqual(wsA.settingsOverride?[SettingKeys.harnessAdapterCommandCodex], cmd)
     XCTAssertNil(wsB.settingsOverride?[SettingKeys.harnessAdapterCommandCodex])
     XCTAssertEqual(bodyB.connectFailure, .adapterNotInstalled(.codex), "WS-B へ誤自動再接続しない")

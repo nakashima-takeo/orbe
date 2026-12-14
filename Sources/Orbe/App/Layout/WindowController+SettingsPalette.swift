@@ -27,7 +27,7 @@ extension WindowController {
       scope: .global,  // 開始は global スコープ
       global: settingsStore.global,
       override: openingWorkspace.settingsOverride ?? SettingsLayer())
-    let harnessContext = makeHarnessSettingsContext()
+    let harnessContext = makeHarnessSettingsContext(for: openingWorkspace)
     let p = SettingsPaletteModel(
       values: values,
       fontNames: FontCatalog.names(),
@@ -123,17 +123,18 @@ extension WindowController {
     model.settingsPalette?.settleSubpalette()
   }
 
-  /// 設定パレット開封時点のアクティブタブ基準でハーネス設定コンテキストを組み立てる。
-  private func makeHarnessSettingsContext() -> HarnessSettingsContext {
+  /// 設定パレット開封時点のアクティブタブ・workspace 基準でハーネス設定コンテキストを組み立てる。
+  private func makeHarnessSettingsContext(for openingWorkspace: Workspace) -> HarnessSettingsContext
+  {
     let activeCwd = activeTab.map { resolveControlLocation(for: $0).cwd }
     let target = HarnessRepositoryTarget.resolve(
-      tabCwd: activeCwd, workspaceRootPath: current.rootPath)
+      tabCwd: activeCwd, workspaceRootPath: openingWorkspace.rootPath)
     return MainActor.assumeIsolated {
       HarnessSettingsContext(
         configStore: harnessRuntime.configStore,
-        workspaceId: current.id,
-        workspaceName: current.name,
-        workspaceRootPath: current.rootPath,
+        workspaceId: openingWorkspace.id,
+        workspaceName: openingWorkspace.name,
+        workspaceRootPath: openingWorkspace.rootPath,
         tabCwd: activeCwd,
         repositoryTarget: target,
         adapterResolver: harnessRuntime.adapterResolver,
@@ -141,11 +142,17 @@ extension WindowController {
         cachedModelChoice: { [weak self] kind in
           self?.harnessRuntime.hubRegistry.cachedModelChoice(for: kind)
         },
-        canInsertIntoComposer: { [weak self] in
-          self?.canInsertIntoActiveHarnessComposer ?? false
+        canInsertIntoComposer: { [weak self, weak openingWorkspace] in
+          guard let self, let openingWorkspace, self.current === openingWorkspace else {
+            return false
+          }
+          return self.canInsertIntoActiveHarnessComposer
         },
-        insertIntoComposer: { [weak self] text in
-          self?.insertIntoActiveHarnessComposer(text) ?? false
+        insertIntoComposer: { [weak self, weak openingWorkspace] text in
+          guard let self, let openingWorkspace, self.current === openingWorkspace else {
+            return false
+          }
+          return self.insertIntoActiveHarnessComposer(text)
         })
     }
   }
@@ -183,17 +190,29 @@ extension WindowController {
     {
       MainActor.assumeIsolated {
         if case .adapterCommandChanged(let kind, _, _) = trigger {
-          let affectsCurrent =
+          let referenceWorkspace = adapterErrorReferenceWorkspace
+          let affectsReference =
             scope == .workspace
-            ? target === current
-            : current.settingsOverride?[SettingKeys.harnessAdapterCommand(for: kind)] == nil
-          if affectsCurrent {
+            ? target === referenceWorkspace
+            : referenceWorkspace.settingsOverride?[SettingKeys.harnessAdapterCommand(for: kind)]
+              == nil
+          if affectsReference {
             harnessRuntime.adapterCoordinator.clearError(for: kind)
           }
         }
         _ = retryEligibleHarnessTabsAfterAdapterChange(trigger)
       }
     }
+  }
+
+  private var adapterErrorReferenceWorkspace: Workspace {
+    if model.overlay == .settingsPalette,
+      let paletteWorkspaceId = model.settingsPalette?.workspaceId,
+      let bound = workspaces.first(where: { $0.id == paletteWorkspaceId })
+    {
+      return bound
+    }
+    return current
   }
 
   /// ドメインA のライブ反映（hard reload）を trailing debounce で 1 回へ畳む。reloadConfig は

@@ -333,4 +333,44 @@ extension WindowControllerHarnessAdapterTests {
       "終了ガード後は自動再接続を遮断")
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
   }
+
+  /// 設定パレット表示中に別 workspace へ切り替えた場合、開封時 workspace に固定されたスキル入力欄挿入は
+  /// 切替先のライブハーネスタブへ越境挿入しない。
+  func testSettingsPaletteBlocksCrossWorkspaceComposerInsertion() throws {
+    let dirB = TestScratch.caseDir.appendingPathComponent("ws-insert-b", isDirectory: true)
+    try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand(cliStyle: "claude")
+    let wc = try restoreWorkspaces(
+      [
+        WorkspaceState(name: "ws-a", rootPath: repo.root, activeTab: 0, tabs: []),
+        WorkspaceState(name: "ws-b", rootPath: dirB.path, activeTab: 0, tabs: []),
+      ],
+      global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let tabA = try XCTUnwrap(
+      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
+    let tabB = try XCTUnwrap(
+      wc.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: nil))
+    let bodyA = try XCTUnwrap(wc.controlResolveTab(tabA.tabId)?.harnessBody)
+    let bodyB = try XCTUnwrap(wc.controlResolveTab(tabB.tabId)?.harnessBody)
+    pumpMain(
+      until: {
+        if case .live = bodyA.binding, case .live = bodyB.binding { true } else { false }
+      }, "両 WS のハーネスタブが接続完了")
+
+    wc.switchWorkspace(to: 0)
+    wc.showSettingsPalette()
+    let ctx = try XCTUnwrap(wc.model.settingsPalette?.harnessSession?.context)
+    XCTAssertTrue(ctx.canInsertIntoComposer())
+
+    wc.switchWorkspace(to: 1)
+    XCTAssertTrue(wc.canInsertIntoActiveHarnessComposer, "前提: 切替先 WS-B もライブ入力可能")
+    XCTAssertFalse(ctx.canInsertIntoComposer(), "開封時 WS-A 以外へ切り替わったら挿入不可")
+    XCTAssertFalse(ctx.insertIntoComposer("/skill "))
+    XCTAssertEqual(bodyB.hostView.streamModel?.composer.draft, "")
+  }
 }
