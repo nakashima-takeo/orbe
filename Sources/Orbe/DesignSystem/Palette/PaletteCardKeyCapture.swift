@@ -33,9 +33,9 @@ struct PaletteCardKeyCapture: ViewModifier {
       .focusEffectDisabled()
       .focused(focus, equals: .card)
       // 矢印は単一の catch-all に集約し ⌘ 有無で先頭/末尾ジャンプと 1 行移動を分岐する。
-      // customBody が載っている間は上下矢印もカスタム本文内の入力欄・スクロールへ素通しする。
+      // 行リストを持たない面（customBody のみの入力欄等）では上下矢印を本文へ素通しする。
       .onKeyPress { press in
-        guard model.customBody == nil else { return .ignored }
+        guard !model.rows.isEmpty else { return .ignored }
         switch press.key {
         case .upArrow:
           if press.modifiers.contains(.command) { model.onJumpTop() } else { model.onUp() }

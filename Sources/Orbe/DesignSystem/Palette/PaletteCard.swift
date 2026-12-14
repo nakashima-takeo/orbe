@@ -22,6 +22,8 @@ struct PaletteCard: View {
   /// （CompletionList.capHeight と同流儀。グローバルトークンは足さない）。
   static let capHeight: CGFloat = 320
 
+  private static let customBodyScrollID = "palette-custom-body"
+
   /// 行リスト帯の内側余白。**帯の高さ＝スクロール域＋この 2 倍**なので、窓の残りから同じ分を引かないと
   /// カードが上限を 12pt 超えて下端（ヒント）が切れる。引く側と敷く側で 1 つの値を共有する。
   static let listPadding: CGFloat = Theme.Space.note
@@ -78,7 +80,9 @@ struct PaletteCard: View {
           captionLine.background(chromeProbe)
         }
 
-        if let customBody = model.customBody, customBodyMaxHeight > 0 {
+        if let customBody = model.customBody, !model.rows.isEmpty, customBodyMaxHeight > 0 {
+          combinedBodyView(customBody)
+        } else if let customBody = model.customBody, customBodyMaxHeight > 0 {
           ScrollView {
             customBody
               .environment(\.paletteFocusToken, model.focusToken)
@@ -89,25 +93,18 @@ struct PaletteCard: View {
           .scrollIndicators(.automatic)
         } else if !model.rows.isEmpty, listMaxHeight > 0 {
           ScrollViewReader { proxy in
-            ScrollView {
-              VStack(spacing: 0) {
-                ForEach(Array(model.rows.enumerated()), id: \.offset) { i, row in
-                  rowView(i, row)
-                    .id(i)
-                }
-              }
-            }
-            .frame(maxHeight: listMaxHeight)
-            // ScrollView は走査軸に greedy で、上位（PaletteOverlay の全画面提案）から高さを目一杯
-            // 取り上限まで伸びる。content 高でハグさせ上限未満では余白を作らないため、垂直方向だけ
-            // 内容サイズに固定する（超過時は maxHeight が頭打ちし内部スクロールに入る）。
-            .fixedSize(horizontal: false, vertical: true)
-            .scrollIndicators(.automatic)
-            .onChange(of: model.selected) { proxy.scrollTo(model.selected) }
-            // 窓を縮めてリストが縮んだ瞬間も選択行を可視域へ引き戻す。
-            .onChange(of: listMaxHeight) { proxy.scrollTo(model.selected) }
-            .onAppear { proxy.scrollTo(model.selected) }
-            .padding(Self.listPadding)
+            ScrollView { rowStackView }
+              .frame(maxHeight: listMaxHeight)
+              // ScrollView は走査軸に greedy で、上位（PaletteOverlay の全画面提案）から高さを目一杯
+              // 取り上限まで伸びる。content 高でハグさせ上限未満では余白を作らないため、垂直方向だけ
+              // 内容サイズに固定する（超過時は maxHeight が頭打ちし内部スクロールに入る）。
+              .fixedSize(horizontal: false, vertical: true)
+              .scrollIndicators(.automatic)
+              .onChange(of: model.selected) { proxy.scrollTo(model.selected) }
+              // 窓を縮めてリストが縮んだ瞬間も選択行を可視域へ引き戻す。
+              .onChange(of: listMaxHeight) { proxy.scrollTo(model.selected) }
+              .onAppear { proxy.scrollTo(model.selected) }
+              .padding(Self.listPadding)
           }
         }
 
@@ -184,7 +181,7 @@ struct PaletteCard: View {
 
   /// リスト直上の全幅セグメント（共有 `PaletteSegmentBar` を利用）。
   private var segmentBar: some View {
-    let isCustom = model.customBody != nil
+    let isCustom = model.customBody != nil && model.rows.isEmpty
     return PaletteSegmentBar(
       items: model.segments,
       isActive: { $0.active },
@@ -329,6 +326,44 @@ struct PaletteCard: View {
       }
   }
 
+  private var rowStackView: some View {
+    VStack(spacing: 0) {
+      ForEach(Array(model.rows.enumerated()), id: \.offset) { i, row in
+        rowView(i, row)
+          .id(i)
+      }
+    }
+  }
+
+  private func combinedBodyView(_ customBody: AnyView) -> some View {
+    ScrollViewReader { proxy in
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          rowStackView
+            .padding(.horizontal, Self.listPadding)
+            .padding(.top, Self.listPadding)
+          customBody
+            .environment(\.paletteFocusToken, model.focusToken)
+            .id(Self.customBodyScrollID)
+        }
+      }
+      .frame(maxHeight: customBodyMaxHeight)
+      .fixedSize(horizontal: false, vertical: true)
+      .clipped()
+      .scrollIndicators(.automatic)
+      .onChange(of: model.selected) { proxy.scrollTo(model.selected) }
+      .onChange(of: customBodyMaxHeight) { proxy.scrollTo(model.selected) }
+      .onChange(of: model.scrollEdgeRequest) { _, request in
+        guard let request else { return }
+        switch request.edge {
+        case .top: proxy.scrollTo(0, anchor: .top)
+        case .bottom: proxy.scrollTo(Self.customBodyScrollID, anchor: .bottom)
+        }
+      }
+      .onAppear { proxy.scrollTo(model.selected) }
+    }
+  }
+
   /// 1 行の描画。`customContent` があれば器（`SelectableRow`）へ直接流す（WS切替行・dormant 減光も乗せる）。無ければ `PaletteRow`。
   @ViewBuilder private func rowView(_ i: Int, _ row: PaletteModel.RowItem) -> some View {
     let selected = i == model.selected && row.enabled
@@ -355,38 +390,3 @@ struct PaletteCard: View {
     return row.dimmed ? .dormant : .normal
   }
 }
-
-#if DEBUG
-  /// cap＋内部スクロール＋行を狭めた見た目の検証用。18 行・チップ付き・選択は下方（onAppear の scrollTo 追従）。
-  private func capPreviewModel(fieldVisible: Bool) -> PaletteModel {
-    let model = PaletteModel()
-    model.fieldVisible = fieldVisible
-    model.placeholder = fieldVisible ? "Switch workspace" : ""
-    model.hint =
-      fieldVisible ? "↵ Switch/Create   → Details   esc Close" : "↵ Launch   → Details   esc Close"
-    let rollups: [[(state: String, count: Int)]] = [
-      [("working", 2), ("waiting", 1)], [("done", 4)], [], [("idle", 1)],
-    ]
-    model.rows = (0..<18).map { i in
-      let name = "workspace-\(String(format: "%02d", i))"
-      return .init(
-        label: name, dimmed: i % 7 == 6,
-        customContent: AnyView(
-          WorkspaceSwitcherRow(
-            name: name, rollup: rollups[i % rollups.count], path: "~/dev/\(name)")))
-    }
-    model.selected = 14
-    return model
-  }
-
-  #Preview("PaletteCard — cap / scroll / slim") {
-    // ステージ 560 − 上下 padding 24×2 ＝ カードが使える高さ（呼び出し側が窓を見る契約）。
-    HStack(alignment: .top, spacing: Theme.Space.phrase) {
-      PaletteCard(model: capPreviewModel(fieldVisible: true), maxHeight: 512)
-      PaletteCard(model: capPreviewModel(fieldVisible: false), maxHeight: 512)
-    }
-    .padding(Theme.Space.phrase)
-    .frame(width: 820, height: 560)
-    .background(Color.theme.bgSunken)
-  }
-#endif

@@ -122,9 +122,9 @@ import SwiftUI
 
   /// リスト直上の一文（`segments` があればその下）。面の前提を言い切る補足。空で出さない＝opt-in。
   var caption = ""
-  /// 行リストの代わりにカード本文へ差し込むカスタムビュー。非 nil の間、`PaletteCard` と
-  /// `PaletteCardKeyCapture` はフォーカス・矢印/↵ キー捕捉・高さ上限（行リスト用 `capHeight` 非適用）を
-  /// カスタム本文へ委譲する。nil で通常の行リスト。
+  /// 行リストの代わりに（または行リストの下段に併存させて）カード本文へ差し込むカスタムビュー。
+  /// 非 nil の間は行リスト用の固定上限 `capHeight` を適用せず窓高基準の `customBodyMaxHeight` を使う。
+  /// `rows` が空のときは矢印/フォーカスをカスタム本文へ委譲し、`rows` が非空のときは単一スクロール域に縦積みする。
   var customBody: AnyView?
   /// `customBody` 表示中に入力欄を持たない面（確認面・プレビュー・編集不可案内）がカード器へフォーカスを
   /// 立て、←/→/↵/⌫ をカード器で捕捉するか。`SettingsPaletteModel.rebuild()` 冒頭で毎回 false へ戻す。
@@ -191,9 +191,42 @@ import SwiftUI
   /// ⇧⇥ の意味。true を返すとキーを消費。既定は非消費。
   var onBacktab: () -> Bool = { false }
 
+  enum ScrollEdge: Equatable {
+    case top
+    case bottom
+  }
+
+  struct ScrollEdgeRequest: Equatable {
+    var edge: ScrollEdge
+    var token: Int
+  }
+
+  /// 行リスト＋`customBody` 併存面で先頭/末尾有効行のさらに端（上端バナー・下端 `customBody`）へ
+  /// スクロール到達させる要求。`requestScrollEdge(_:)` だけが更新する。
+  private(set) var scrollEdgeRequest: ScrollEdgeRequest?
+  private var scrollEdgeSequence = 0
+
+  func requestScrollEdge(_ edge: ScrollEdge) {
+    scrollEdgeSequence &+= 1
+    scrollEdgeRequest = ScrollEdgeRequest(edge: edge, token: scrollEdgeSequence)
+  }
+
   /// enabled な行だけを巡る選択移動（情報行は飛ばす）。
+  /// `customBody` 併存面では先頭／末尾有効行でラップせず、上端／下端スクロールを要求する。
   func move(_ d: Int) {
-    guard rows.contains(where: { $0.enabled }) else { return }
+    guard let first = firstEnabledRowIndex, let last = lastEnabledRowIndex else { return }
+    if customBody != nil {
+      if d > 0 && selected >= last {
+        selected = last
+        requestScrollEdge(.bottom)
+        return
+      }
+      if d < 0 && selected <= first {
+        selected = first
+        requestScrollEdge(.top)
+        return
+      }
+    }
     var i = selected
     repeat { i = (i + d + rows.count) % rows.count } while !rows[i].enabled
     selected = i
@@ -201,13 +234,19 @@ import SwiftUI
 
   /// enabled な先頭/末尾行へ選択をジャンプ（d<0=先頭・d>=0=末尾。有効行ゼロ/空は no-op）。
   func jump(_ d: Int) {
-    let i = d < 0 ? rows.firstIndex(where: { $0.enabled }) : rows.lastIndex(where: { $0.enabled })
+    let i = d < 0 ? firstEnabledRowIndex : lastEnabledRowIndex
     guard let i else { return }
     selected = i
+    if customBody != nil {
+      requestScrollEdge(d < 0 ? .top : .bottom)
+    }
   }
 
   /// 先頭の有効行の index（全行無効・空なら nil）。
   var firstEnabledRowIndex: Int? { rows.firstIndex(where: \.enabled) }
+
+  /// 末尾の有効行の index（全行無効・空なら nil）。
+  var lastEnabledRowIndex: Int? { rows.lastIndex(where: \.enabled) }
 
   /// rows 差し替え後に選択を範囲内・有効行へ収める（ユーザ操作ではないので `place` 経由）。
   func clampSelection() {
