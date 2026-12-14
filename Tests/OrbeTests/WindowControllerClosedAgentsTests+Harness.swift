@@ -75,9 +75,9 @@ extension WindowControllerClosedAgentsTests {
     let restoreResults = try XCTUnwrap(restoreRes["results"] as? [[String: Any]])
     XCTAssertEqual(restoreResults.first?["status"] as? String, "unknown", "restore_sessions に非混在")
 
-    // ⌘⇧T で一覧に表示され、Enter で dirA 連の右端（index 1・dirB の手前）へ戻って .live 再開する。
-    wc.showClosedAgentsPalette()
-    let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
+    // タブ追加メニューの「会話を再開」行がハーネス閉鎖会話で有効になり、起動で ⌘⇧T パレットへ移る。
+    // Enter で dirA 連の右端（index 1・dirB の手前）へ戻って .live 再開する。
+    let palette = try openClosedAgentsFromTabAddMenu(wc)
     XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(convId.uuidString)"])
     let closedItem = try XCTUnwrap(palette.items.first)
     let restoreAction = try XCTUnwrap(palette.onRestore)
@@ -300,5 +300,18 @@ extension WindowControllerClosedAgentsTests {
     pumpMain(until: { hub.sessionSnapshot(id: "s2") != nil }, "子セッション起動")
     XCTAssertEqual(
       hub.sessionSnapshot(id: "s2")?.kind, .codex, "現在 WS の役割割当（.codex）を適用する")
+  }
+
+  private func openClosedAgentsFromTabAddMenu(_ wc: WindowController) throws
+    -> ClosedAgentsPaletteModel
+  {
+    wc.showTabAddMenu()
+    let menu = try XCTUnwrap(wc.model.tabAddMenu)
+    XCTAssertTrue(menu.isEnabled(.resumeSession), "ハーネス閉鎖会話でも「会話を再開」行が有効になる")
+    let resumeIndex = try XCTUnwrap(menu.rows.firstIndex(of: .resumeSession))
+    menu.activate(at: resumeIndex)
+    XCTAssertEqual(wc.presentedOverlay, .closedAgentsPalette)
+    XCTAssertNil(wc.model.tabAddMenu)
+    return try XCTUnwrap(wc.model.closedAgentsPalette)
   }
 }

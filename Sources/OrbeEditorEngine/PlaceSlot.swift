@@ -26,7 +26,8 @@ final class PlaceSlot {
   /// 最後に描いたコマのスクロールの版と位置。
   var drawnScroll = -1
   var drawnPosition: SIMD2<Double>?
-  var returning = false
+  /// 最後に描いたコマで、描画スレッドだけが進める動き（端への戻り・目的地へ送る動き）の途中だった。
+  var advancing = false
   var drawnCaretVisible = false
   /// 字のアトラスか絵の差し込みの画像の地図が埋まって、字か画像を落としたコマを描いた（作り直してもう一度描く）。
   var atlasDirty = false

@@ -138,7 +138,9 @@ extension HarnessTabShellTests {
     editor.unmarkText()
     XCTAssertFalse(window.performKeyEquivalent(with: .key("w")), "全面ブラウザ中は背後 ⌘W を奪わない")
     XCTAssertFalse(window.performKeyEquivalent(with: .key("r")), "全面ブラウザ中は背後 ⌘R を奪わない")
-    XCTAssertFalse(window.performKeyEquivalent(with: .key("e")), "全面ブラウザ中は背後 ⌘E を奪わない")
+    XCTAssertFalse(
+      window.performKeyEquivalent(with: .key("f", [.command, .shift])),
+      "全面ブラウザ中は背後 ⌘⇧F を奪わない")
     XCTAssertFalse(window.performKeyEquivalent(with: .key("f")), "全面ブラウザ中は背後 .block ⌘F を奪わない")
     XCTAssertEqual(wc.current.tabs.count, 1)
     XCTAssertNil(wc.statusModel.editingIndex)

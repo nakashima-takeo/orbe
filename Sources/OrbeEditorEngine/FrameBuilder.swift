@@ -11,7 +11,7 @@ struct GlyphInstance {
   var pad: UInt32 = 0
 }
 
-/// 図形 1 つ（px）。`kind` は 0 が角の丸い矩形、1 が右向きの三角、2 が斜線で塗る矩形。`pattern` は斜線の模様（→ `hatch`）。
+/// 図形 1 つ（px）。`kind` は 0 が角の丸い矩形、1 が右向きの三角、2 が斜線で塗る矩形、3 が水平破線。`pattern` は斜線・水平破線の模様（→ `hatch`・`dash`）。
 /// シェーダの `Shape` と同じ並び。
 struct ShapeInstance {
   var rect: SIMD4<Float>
@@ -104,8 +104,8 @@ final class FrameBuilder {
     }
     return
       ([
-        lineBackgrounds, shapes, decorShapes, overlays.under, highlightShapes, overlays.over,
-        minimap.decorations,
+        lineBackgrounds, wide.shapes, shapes, decorShapes, overlays.under, highlightShapes,
+        overlays.over, minimap.decorations,
         shadowShapes, overviewShapes, zoneSelectionShapes,
       ] + fields.flatMap { [$0.overlays.under, $0.overlays.over] })
       .reduce(boxes + glyphs + cells + ((MemoryLayout<GlyphInstance>.stride + 255) & ~255)) {
@@ -212,9 +212,10 @@ final class FrameBuilder {
     let config: SurfaceConfig
     let minimapCells: MinimapCells
     let rulerRows: RulerRows
-    /// 帯とつまみの濃さの時間の動きと、このコマの時刻。
+    /// 帯とつまみの濃さの時間の動きと、このコマの時刻、動きを減らす設定。
     let motion: OverviewMotion
     let time: Double
+    let reduceMotion: Bool
     /// 横の範囲の基準を取り直した測定の回数（`ScrollBox.baselines`）。
     let baselines: Int
     /// 前のコマのミニマップの配置（揺れ止め）。

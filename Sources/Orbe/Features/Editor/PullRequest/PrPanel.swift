@@ -26,8 +26,6 @@ final class PrPanel {
   /// 概要の「説明を表示」と「すべて表示」（チェックの一覧）が開いている。
   var isDescriptionOpen = false
   var isChecksOpen = false
-  /// 概要の説明を段の列にしたもの（PR が替わると作り直す）。
-  private(set) var pullRequestDescription = PrDescription()
   private(set) var filter = PrFilter()
   /// フォルダの開閉——絞り込んでいない間の畳んだフォルダと、絞り込みの間だけの畳んだフォルダ（条件が変わると空になる）。
   private(set) var closedFolders: Set<String> = []
@@ -195,7 +193,6 @@ final class PrPanel {
     selection = nil
     isDescriptionOpen = false
     isChecksOpen = false
-    pullRequestDescription = PrDescription()
     return true
   }
 

@@ -25,7 +25,7 @@ extension WindowController {
     model.closedAgentsPalette?.setItems(currentClosedAgentItems())
   }
 
-  private func currentClosedAgentItems() -> [ClosedAgentItem] {
+  func currentClosedAgentItems() -> [ClosedAgentItem] {
     let closedConversations: [HarnessConversationSummary] = MainActor.assumeIsolated {
       do {
         return try harnessConversationStore.listConversations(closedOnly: true)

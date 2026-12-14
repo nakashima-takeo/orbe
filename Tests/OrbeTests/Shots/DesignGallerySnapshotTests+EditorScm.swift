@@ -23,7 +23,7 @@ extension DesignGallerySnapshotTests {
     defer { scene.cleanup() }
     scene.warmUp()
     pumpMain(until: { scene.isReady }, "行・グラフ・HEAD の push 済みが揃う")
-    scene.panel.click(ScmRowID(section: .changes, path: "src/agent/StateHooks.swift"))
+    scene.panel.click(.file(.changes, "src/agent/StateHooks.swift"))
     try writePNG(
       scene.view, size: NSSize(width: 1100, height: 640), name: "editor_scm.png", dir: dir,
       until: { scene.isReady && scene.pane.showsDiff(of: "src/agent/StateHooks.swift") })
@@ -34,7 +34,10 @@ extension DesignGallerySnapshotTests {
       until: { scene.panel.count == 0 && scene.panel.changes.staged.isEmpty }, "変更が無くなる")
     try writePNG(
       scene.view, size: NSSize(width: 1100, height: 640), name: "editor_scm_empty.png", dir: dir,
-      until: { scene.panel.count == 0 && scene.panel.listState == .none })
+      until: {
+        scene.panel.count == 0 && scene.panel.changes.count == 0 && scene.panel.listState == .rows
+          && scene.pane.diffList == nil
+      })
 
     let plain = try ScmFixtures.unmanagedScene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
     defer { plain.cleanup() }

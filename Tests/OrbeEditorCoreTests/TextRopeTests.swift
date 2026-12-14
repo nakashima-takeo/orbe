@@ -98,7 +98,29 @@ final class TextRopeTests: XCTestCase {
       rope.utf8Starts(ofAscendingRows: rows), rows.map { rope.utf8Length(ofRows: 0..<$0) },
       "昇順の行の列の行頭の UTF-8 の位置（同じ行の重なり・塊の境目の行・最後の行・行の数を越える行）",
       file: file, line: line)
+    let sparse = [
+      0, utf8Starts.count / 2, utf8Starts.count / 2, max(0, utf8Starts.count - 1),
+      utf8Starts.count + 1,
+    ]
+    XCTAssertEqual(
+      rope.utf8Starts(ofAscendingRows: sparse), sparse.map { rope.utf8Length(ofRows: 0..<$0) },
+      "疎な昇順の行の列の行頭の UTF-8 の位置（木探索経路）", file: file, line: line)
     XCTAssertEqual(rope.utf8Starts(ofAscendingRows: []), [], "空の列", file: file, line: line)
+  }
+
+  /// 多数の塊にまたがる本文への疎な昇順問い合わせ（木探索経路）で、同一塊内の別行・重複行・塊境界跨ぎ・範囲外行が
+  /// 頭からの累積と一致する。
+  func testSparseUTF8StartsAcrossManyChunksMatchesFullScan() {
+    let lines = (0..<2_000).map { "line-\($0)-あいうえお-😀-\($0 * 17)" }
+    let text = lines.joined(separator: "\n") + "\n"
+    let rope = TextRope(text)
+    let total = rope.lineCount
+    let queries = [0, 1, 2, total / 3, total / 3, total / 3 + 1, total / 2, total - 1, total + 5]
+    XCTAssertLessThan(queries.count * 4, rope.chunks.count, "前提: 木探索経路を通る")
+    XCTAssertEqual(
+      rope.utf8Starts(ofAscendingRows: queries),
+      queries.map { rope.utf8Length(ofRows: 0..<$0) },
+      "木探索経路で同一塊内の別行・重複行・境界跨ぎ・範囲外行が一致する")
   }
 
   /// 乱択の置換（挿入・削除・置換・大きな貼り付け・改行と CRLF とサロゲートを含む）を NSString と同じに追う。

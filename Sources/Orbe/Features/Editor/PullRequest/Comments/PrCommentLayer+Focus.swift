@@ -24,7 +24,8 @@ extension PrCommentLayer {
 
   /// 並びを置いた面が確定した後に呼ぶ（前の面が、並びから外れた入力欄の場を閉じ終えている）。並びに載せた絵の入力欄は、主の
   /// まま別の面へ移った場合も、置く間に主が外れた場合も、置いた面で主にする（push を読んだ面の作り直し・見せ方の切り替え）。
-  /// 並びに載らなかった絵と、絵から外れた欄の、置く間に外れた主は、ここで外れたものとして扱う。
+  /// 並びに載らなかった絵と、絵から外れた欄の、置く間に外れた主は、ここで外れたものとして扱う。並びを組む中で失敗と決まった
+  /// 見せる頼みも、面が確定したここで載せる側へ知らせる。
   func settlePlacing() {
     guard let placing else { return }
     self.placing = nil
@@ -35,6 +36,7 @@ extension PrCommentLayer {
         fieldDidLoseFocus(zone, composer)
       }
     }
+    if let motion = placing.failedReveal { onRevealFail(motion) }
   }
 
   /// 主の入力欄を持つ欄の部品と、それが居る面（主の入力欄が無いか、絵が面に置かれていなければ nil）。

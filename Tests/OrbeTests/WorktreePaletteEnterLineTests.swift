@@ -35,6 +35,7 @@ final class WorktreePaletteEnterLineTests: OrbeTestCase {
       (.worktreePaletteEnterQuickCreate, 2),
       (.worktreePaletteEnterPickBase, 0),
       (.worktreePaletteRailExec, 2),
+      (.worktreePaletteFilterExec, 3),
       (.worktreePaletteBasePickEnter, 1),
     ]
     for (key, count) in valueCounts {

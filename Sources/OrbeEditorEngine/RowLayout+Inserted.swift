@@ -4,12 +4,20 @@ import OrbeEditorCore
 /// 差し込んだ行の高さと段——塊の中の行の上端・y にある行と段・行の折り返し。どれも折り返しの状態の差し込んだ行の木を引く
 /// （木の深さに比例）。折り返さない面では、差し込んだ行はどれも 1 段で高さ 1。
 extension RowLayout {
-  /// 差し込んだ行（塊をまたいで上から）が指す出どころの行（何も指さない行は −1）。
-  var insertedSources: [Int] {
-    var sources: [Int] = []
+  /// 差し込んだ行が指す出どころの添字と行。
+  struct InsertedRef: Equatable, Sendable {
+    var source: Int
+    var line: Int
+  }
+
+  /// 差し込んだ行（塊をまたいで上から）が指す出どころの添字と行（何も指さない行は nil）。
+  var insertedSources: [InsertedRef?] {
+    var sources: [InsertedRef?] = []
     sources.reserveCapacity(insertedCount)
     for case .lines(let lines) in contents {
-      for line in lines { sources.append(line.line ?? -1) }
+      for line in lines {
+        sources.append(line.line.map { InsertedRef(source: line.source, line: $0) })
+      }
     }
     return sources
   }

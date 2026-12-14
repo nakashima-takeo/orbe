@@ -15,6 +15,7 @@ extension EngineTestCase {
       defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = opened.surface.placed.view
+    opened.surface.placed.reduceMotion = false
     window.makeFirstResponder(opened.surface.placed.view)
     opened.surface.placeStateDidChange(size: size, scale: 2, visible: false)
     addTeardownBlock { @MainActor in window.contentView = nil }
@@ -27,7 +28,7 @@ extension EngineTestCase {
   ) throws -> Opened {
     let opened = try open(text, size: size, wraps: wraps)
     _ = host(opened, size: size)
-    opened.surface.inputScope { opened.surface.placed.view.overview.setReduceMotion(true) }
+    opened.surface.placed.reduceMotion = true
     _ = opened.surface.snapshot()
     return opened
   }

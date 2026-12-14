@@ -14,7 +14,7 @@ extension WindowController {
       !store.containsHarnessConversation(conversationId)
     else { return nil }
     let ws = workspaces[workspaceIndex]
-    let initialCwd = cwd ?? store.newTabCwd(inWorkspaceAt: workspaceIndex)
+    let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
     let tabGroup = group(for: initialCwd, in: ws)
     let tab = WorkspaceTab(
       harnessConversationId: conversationId,
@@ -25,7 +25,8 @@ extension WindowController {
     )
     tab.harnessBody?.setPendingFirstInput(firstInput)
     _ = wire(tab)
-    let opened = place(tab, workspaceIndex: workspaceIndex, selects: selects)
+    let opened = place(
+      tab, workspaceIndex: workspaceIndex, selection: selects ? .terminal : .unselected)
     if let body = tab.harnessBody {
       MainActor.assumeIsolated {
         startNewHarnessIfNeeded(body: body, tab: tab, workspace: ws)

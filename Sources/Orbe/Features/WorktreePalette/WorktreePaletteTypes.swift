@@ -32,7 +32,7 @@ enum WorktreePaletteCategory: CaseIterable, Equatable {
 
 /// 操作しているペイン。AppKit のフォーカス（入力欄かカードか）とは別の値。
 enum WorktreePalettePane: Equatable {
-  case list, rail
+  case list, rail, filter(GitHubItemFilter)
 }
 
 /// ⇥ 巡回で選ぶ起動先。解決したディレクトリで agent を実行するか、素の shell を開くか。

@@ -299,7 +299,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     return tab
   }
 
-  /// 今の workspace に shell のタブを開く（場所は選んでいるタブの cwd、無ければ workspace の root）。
+  /// 今の workspace の基点（選んでいるタブの cwd、無ければ workspace の root）に shell のタブを開く。
   /// 初回起動・⌘T・タブ追加メニューの `shell` の行が呼ぶ。
   func newTab() {
     openTab(workspaceIndex: activeWorkspace, cwd: nil)
@@ -335,6 +335,7 @@ final class WindowController: NSObject, NSWindowDelegate {
         rollup: AgentRollup.ordered(AgentRollup.grandTotal(of: workspaces))))
     refreshAttentionSnapshot()  // Attention 一覧も同じ coalesce 契機で追従（WindowController+Attention）
     refreshClosedAgentsPalette()  // ⇧⌘T の一覧も同じ契機で追従（WindowController+ClosedAgents）
+    refreshTabAddMenuClosedAgents()  // タブ追加メニューの「会話を再開」有効状態も同じ契機で追従
     refreshWorkspacePaletteLiveStates()  // 表示中の workspace パレットの行チップも同じ契機で追従
     refreshWorktreeAgents()  // タスク画面の agent の札も同じ契機で追従
     refreshAgentSessionTabs()  // タスク画面の会話の行と解けた待ちの ⌘↵ も同じ契機で追従

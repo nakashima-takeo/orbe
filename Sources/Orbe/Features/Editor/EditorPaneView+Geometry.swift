@@ -87,6 +87,7 @@ extension EditorPaneView {
     }
     updatePanelsShown()
     pullRequest.rebuild()
+    syncPullRequestOverviewList()
     pushFindGround()
     refreshCurrentItem()
   }
@@ -103,7 +104,7 @@ extension EditorPaneView {
     }
   }
 
-  /// 本体（文書の並び・差分の面の並び・空の器・PR の概要）の矩形——バーの下、左の列の右。面の幅が左の列の線の幅にも
+  /// 本体（文書の並び・差分の面の並び・空の器・PR の案内）の矩形——バーの下、左の列の右。面の幅が左の列の線の幅にも
   /// 満たなければ、面の右端に幅 0 で置く（面の外に置かない）。
   var bodyRect: NSRect {
     let top = Theme.Layout.editorBar
@@ -123,12 +124,12 @@ extension EditorPaneView {
       height: max(0, bounds.height - top - Theme.Layout.editorDockBottom))
   }
 
-  /// 本体の上端の帯（差分の並びの上端に留まる見出し）の高さ。本体が差分の並びでなければ 0。
+  /// 本体の上端の帯（差分の並びの上端に留まる見出し）の高さ。本体が差分の並びでないか、並びの上端に概要の絵が見えている間は 0。
   var bodyBandHeight: CGFloat {
-    diffList == nil ? 0 : min(Theme.Layout.editorDiffHeader, bodyRect.height)
+    diffList?.hasStickyHeaderAtTop == true ? min(Theme.Layout.editorDiffHeader, bodyRect.height) : 0
   }
 
-  /// 骨の view を重ねる——下から、バーの地・バーより下（その地・左の列・空の器・PR の概要・左の列の境の当たり・置き場。本体の
+  /// 骨の view を重ねる——下から、バーの地・バーより下（その地・左の列・空の器・PR の案内・左の列の境の当たり・置き場。本体の
   /// 面と差分の面の並びは境の当たりの下に足す）・上のバー・面の中の確認（面いっぱい。出ている間だけ見せる）。
   func assembleViews() {
     for view in [barGround, belowGround, belowBar] {
@@ -138,7 +139,7 @@ extension EditorPaneView {
     addSubview(barGround)
     addSubview(belowBar)
     belowBar.addSubview(belowGround)
-    for host in [sideHost, faceHost, overviewHost, barHost] as [NSView] {
+    for host in [sideHost, faceHost, pullRequestNoticeHost, barHost] as [NSView] {
       // SwiftUI 背景の alpha を窓まで通す（透過時に不透明ラスタで塞がない）。
       host.wantsLayer = true
       host.layer?.isOpaque = false
@@ -147,7 +148,7 @@ extension EditorPaneView {
     }
     // 左の列と本体の host は、中身を自分の枠の中だけに描く（NSView は既定で枠の外へも描く）——中身の最小の幅が枠より
     // 広くても、隣の区画の上に描かない。
-    for host in [sideHost, faceHost, overviewHost] as [NSView] {
+    for host in [sideHost, faceHost, pullRequestNoticeHost] as [NSView] {
       host.clipsToBounds = true
     }
     sidebarHandle.autoresizingMask = []
@@ -181,7 +182,7 @@ extension EditorPaneView {
     belowGround.frame = NSRect(x: 0, y: bar, width: bounds.width, height: below)
     sideHost.frame = NSRect(x: 0, y: bar, width: min(sideWidth, bounds.width), height: below)
     faceHost.frame = bodyRect
-    overviewHost.frame = bodyRect
+    pullRequestNoticeHost.frame = bodyRect
     // 当たりは境を動かせるときだけ（`resizeSidebar` の guard と同じ条件）——動かない面に出すと本体の左端を
     // 覆ってリサイズカーソルだけが出る。当たりの中央は hairline の中央。
     sidebarHandle.isHidden =
@@ -207,7 +208,7 @@ extension EditorPaneView {
     switch body {
     case .document(let shown): shown.document.prepareToShow()
     case .diff(let list): list.prepareToShow()
-    case .overview, .empty: break
+    case .pullRequestNotice, .empty: break
     }
   }
 

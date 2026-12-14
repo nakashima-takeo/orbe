@@ -23,7 +23,7 @@ extension MouseSelection {
         ZonePress(
           zone: zone, id: button.id, down: event.locationInWindow,
           text: surface.zonePoint(point, in: zone).flatMap { entry.hits.text(at: $0) }))
-    case .body, .zoneSpace, .field: break
+    case .body, .zoneSpace, .field, .rowBand: break
     }
   }
 
@@ -46,6 +46,9 @@ extension MouseSelection {
       case .leadingMark, .foldBand:
         surface.setLinkPointer(nil)
         return NSCursor.pointingHand.set()
+      case .rowBand:
+        surface.setLinkPointer(nil)
+        return NSCursor.arrow.set()
       case .field, .zoneText, .zoneSpace:
         surface.setLinkPointer(nil)
         return NSCursor.iBeam.set()

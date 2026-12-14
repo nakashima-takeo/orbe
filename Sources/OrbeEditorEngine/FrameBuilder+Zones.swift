@@ -34,6 +34,8 @@ final class ZoneResources {
   /// 帯の字を組んだもの（畳んだ行の数ごと）と、組んだ字の置き場。置き場が変われば捨てる。
   private var bandLabels: [Int: [ZoneTextLayout.GlyphRun]] = [:]
   private var bandLabel: FoldBandArrangement.Label?
+  /// 行の境の飾り帯（`RowBand`）のラベル組版キャッシュ。
+  var rowBandLabels: [RowBandLabelKey: RowBandTypeset] = [:]
 
   init(device: MTLDevice) {
     images = ImageAtlas(device: device)
@@ -372,9 +374,10 @@ extension FrameBuilder {
   }
 }
 
-/// 面の幅の層（畳みの帯）の 1 コマの材料——箱・画像（画像の地図の頁ごと）・字・色付きの字（字の地図の頁ごと）。
+/// 面の幅の層（畳みの帯・飾り帯・並びの切れ端）の 1 コマの材料——箱 → 図形 → 画像 → 字 → 色付きの字。
 struct WideFrame {
   var boxes: [BoxInstance] = []
+  var shapes: [ShapeInstance] = []
   var images: [[GlyphInstance]] = []
   var text: [[GlyphInstance]] = []
   var color: [[GlyphInstance]] = []
@@ -382,6 +385,7 @@ struct WideFrame {
   /// 空にする（配列の容量は残す）。
   mutating func removeAll() {
     boxes.removeAll(keepingCapacity: true)
+    shapes.removeAll(keepingCapacity: true)
     for i in images.indices { images[i].removeAll(keepingCapacity: true) }
     for i in text.indices { text[i].removeAll(keepingCapacity: true) }
     for i in color.indices { color[i].removeAll(keepingCapacity: true) }

@@ -28,7 +28,7 @@ final class SurfaceRowsTests: EngineTestCase {
 
   /// 差し込み `insertions`（字の出どころは `inserted`）の並び。
   func placed(_ insertions: [RowInsertion]) -> SurfaceRows {
-    SurfaceRows(insertions: insertions, source: inserted)
+    SurfaceRows(insertions: insertions, sources: [inserted])
   }
 
   /// 文書に無い行は本文の色で描かれ、行番号を持たない。下の文書の行（本文・行番号・git の印・選択の地・強調の地）は差し込みの

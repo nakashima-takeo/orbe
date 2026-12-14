@@ -25,13 +25,9 @@ extension WindowController {
     }
   }
 
-  /// アクティブタブの cwd を GUI エディタでフォルダとして開く（Cmd+Shift+E）。
-  /// cwd 不明はビープ、エディタ未検出は NSAlert（現在言語）。
+  /// 基点（選んでいるタブの cwd、無ければ workspace の root）を GUI エディタでフォルダとして開く（⌘⇧E）。
+  /// エディタ未検出は NSAlert（現在言語）。
   private func openEditor() {
-    guard let cwd = store.activeTabCwd() else {
-      NSSound.beep()
-      return
-    }
     guard let editor = EditorLauncher.resolve() else {
       let alert = NSAlert()
       alert.messageText = localization.string(.editorNotFoundTitle)
@@ -39,7 +35,7 @@ extension WindowController {
       alert.runModal()
       return
     }
-    EditorLauncher.open(cwd, editor: editor)
+    EditorLauncher.open(store.baseDirectory(inWorkspaceAt: store.activeWorkspace), editor: editor)
   }
 
   /// window レベルのタブ非依存コマンドのハンドラ。overlay 表示中・タブのインライン改名中は不活性

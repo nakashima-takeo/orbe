@@ -215,6 +215,10 @@ extension ControlWireTests {
       (
         ["tabId": 8, "path": "a.swift", "kind": "head"], "invalid kind: pass workingTree or staged"
       ),
+      (
+        ["tabId": 8, "path": "a.swift", "kind": "allChanges"],
+        "invalid kind: pass workingTree or staged"
+      ),
       (["tabId": 8, "path": "", "kind": "staged"], "missing path"),
     ]
     for (index, entry) in refused.enumerated() {

@@ -24,10 +24,16 @@ extension WorktreePaletteModel {
     case .deleting:
       break
     case .failed:
-      let requests = clean.retryRequests()
-      guard !requests.isEmpty, let token = clean.runToken else { return }
-      onCleanExecute(requests, token)
+      retryClean()
     }
+  }
+
+  /// 一部失敗画面の再試行。`path` が nil なら全失敗行、指定時はその 1 行だけを再試行する。
+  func retryClean(at path: String? = nil) {
+    guard clean.phase == .failed else { return }
+    let requests = clean.retryRequests(path: path)
+    guard !requests.isEmpty, let token = clean.runToken else { return }
+    onCleanExecute(requests, token)
   }
 
   /// 掃除の ⇧⇥。カーソル行のブランチの扱いを `残す` ⇄ `削除` で切り替える。
@@ -49,6 +55,12 @@ extension WorktreePaletteModel {
   func openCleanFailure() {
     guard clean.phase == .failed, let path = clean.openableFailurePath else { return }
     onOpenWorktree(path)
+  }
+
+  /// 指定パスの失敗行にカーソルを移してからタブで開く（非失敗パスでは開かない）。
+  func openCleanFailure(at path: String) {
+    guard clean.phase == .failed, clean.selectFailure(path: path) else { return }
+    openCleanFailure()
   }
 
   /// 削除後の git の列挙の再取得が完了した（中断も同じ終端を通る）。**失敗が 1 件も無ければ選択画面へ戻り、

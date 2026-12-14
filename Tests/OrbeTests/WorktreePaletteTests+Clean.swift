@@ -192,6 +192,78 @@ extension WorktreePaletteTests {
     XCTAssertEqual(opened, ["/wt/a"])
   }
 
+  /// 行指定の `retryClean(at:)` はその失敗行だけを新しいトークンで実行側へ渡し、非失敗パスや削除中は発火しない。
+  func testRetryCleanAtPathHandsOnlyThatRowToExecutor() {
+    let p = makeModel()
+    p.classification = cleanRows()
+    p.selectCategory(.clean)
+    var handed: [(paths: [String], token: CleanRunToken)] = []
+    p.onCleanExecute = { requests, token in handed.append((requests.map(\.path), token)) }
+    let failure = CleanFailure(step: .worktree, log: "fatal: nope")
+    p.clean.beginRun([
+      CleanDeleteRequest(path: "/wt/a", branch: "a", head: "x", deleteBranch: false),
+      CleanDeleteRequest(path: "/wt/b", branch: "b", head: "y", deleteBranch: false),
+      CleanDeleteRequest(path: "/wt/c", branch: "c", head: "z", deleteBranch: false),
+    ])
+    p.clean.markFinished(path: "/wt/a", outcome: .failed(failure))
+    p.clean.markFinished(path: "/wt/b", outcome: .failed(failure))
+    p.clean.markFinished(path: "/wt/c", outcome: .succeeded(branch: nil, pruned: false))
+    p.settleCleanRun()
+    let staleToken = p.clean.runToken
+
+    p.retryClean(at: "/wt/c")
+    p.retryClean(at: "/wt/missing")
+    XCTAssertTrue(handed.isEmpty, "成功行・不在パスでは実行しない")
+    XCTAssertEqual(p.clean.phase, .failed)
+
+    p.retryClean(at: "/wt/b")
+    XCTAssertEqual(handed.map(\.paths), [["/wt/b"]], "クリックした 1 行だけを撃ち直す")
+    XCTAssertFalse(handed.first?.token === staleToken)
+
+    p.retryClean(at: "/wt/a")
+    XCTAssertEqual(handed.count, 1, "削除中は受け付けない")
+  }
+
+  /// 行指定の `openCleanFailure(at:)` は指定の失敗行へカーソルを移して開く。非失敗パス・不在パスではカーソルを
+  /// 動かさず既存のカーソル行も開かない。worktree 削除済みの `.branch` 失敗行や削除中も開かない。
+  func testOpenCleanFailureAtPathMovesCursorAndIgnoresNonFailures() {
+    let p = makeModel()
+    p.classification = cleanRows()
+    p.selectCategory(.clean)
+    var opened: [String] = []
+    p.onOpenWorktree = { opened.append($0) }
+    let worktreeFailure = CleanFailure(step: .worktree, log: "fatal: nope")
+    let branchFailure = CleanFailure(step: .branch, log: "error: not merged")
+    p.clean.beginRun([
+      CleanDeleteRequest(path: "/wt/a", branch: "a", head: "x", deleteBranch: false),
+      CleanDeleteRequest(path: "/wt/b", branch: "b", head: "y", deleteBranch: false),
+      CleanDeleteRequest(path: "/wt/c", branch: "c", head: "z", deleteBranch: true),
+      CleanDeleteRequest(path: "/wt/d", branch: "d", head: "w", deleteBranch: false),
+    ])
+    p.clean.markFinished(path: "/wt/a", outcome: .failed(worktreeFailure))
+    p.clean.markFinished(path: "/wt/b", outcome: .failed(worktreeFailure))
+    p.clean.markFinished(path: "/wt/c", outcome: .failed(branchFailure))
+    p.clean.markFinished(path: "/wt/d", outcome: .succeeded(branch: nil, pruned: false))
+    p.settleCleanRun()
+    XCTAssertEqual(p.clean.failureTargetPath, "/wt/a", "前提: 先頭失敗行にカーソル")
+
+    p.openCleanFailure(at: "/wt/d")
+    p.openCleanFailure(at: "/wt/missing")
+    XCTAssertEqual(p.clean.failureTargetPath, "/wt/a", "非失敗パスではカーソルを動かさない")
+    XCTAssertTrue(opened.isEmpty, "既存のカーソル行を誤って開かない")
+
+    p.openCleanFailure(at: "/wt/b")
+    XCTAssertEqual(p.clean.failureTargetPath, "/wt/b")
+    XCTAssertEqual(opened, ["/wt/b"])
+
+    p.openCleanFailure(at: "/wt/c")
+    XCTAssertEqual(opened, ["/wt/b"], "worktree が無い .branch 失敗行は開かない")
+
+    p.retryClean(at: "/wt/b")
+    p.openCleanFailure(at: "/wt/b")
+    XCTAssertEqual(opened, ["/wt/b"], "削除中は開かない")
+  }
+
   /// 削除後の列挙の着地までは削除中の画面に留まり、**失敗が 1 件も無ければ選択画面へ戻り、掃除に留まる**（中断も
   /// 同じ終端を通る）。
   func testSettleReturnsToSelectionAndStaysInCleanWhenNothingFailed() {

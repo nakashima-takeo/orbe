@@ -11,7 +11,7 @@ extension WindowController {
       return
     }
     // GitHub タブのリポジトリは worktree パレットと同じ基点で決める（「タスクにして開く」が同じリポジトリの worktree パレットを開くため）。
-    let base = store.newTabCwd(inWorkspaceAt: store.activeWorkspace)
+    let base = store.baseDirectory(inWorkspaceAt: store.activeWorkspace)
     let p = TaskPaletteModel(
       store: taskStore, githubItems: .shared, viewer: .shared, openLists: .shared,
       root: base, agents: worktreeAgents, sessionTabs: agentSessionTabs,

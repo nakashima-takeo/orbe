@@ -71,7 +71,7 @@ extension SurfaceZonesTests {
         spans: [
           LineSpan(line: 0), LineSpan(line: 3, markGroup: 0), LineSpan(line: 8),
           LineSpan(line: 9, markGroup: 1), LineSpan(line: 12),
-        ], source: source, leadingMarkTarget: target))
+        ], sources: [source], leadingMarkTarget: target))
     return Marked(opened: opened, target: target, thread: thread)
   }
 
@@ -231,7 +231,7 @@ extension SurfaceZonesTests {
     surface.setRows(
       SurfaceRows(
         insertions: [RowInsertion(line: lineCount, content: .lines(inserted))],
-        spans: [LineSpan(line: 0), LineSpan(line: lineCount - 2, markGroup: 0)], source: source,
+        spans: [LineSpan(line: 0), LineSpan(line: lineCount - 2, markGroup: 0)], sources: [source],
         leadingMarkTarget: target))
     let blank = CGPoint(x: 200, y: surface.size.height - 10)
     XCTAssertGreaterThan(

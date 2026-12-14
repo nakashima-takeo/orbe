@@ -240,14 +240,15 @@ extension FrameBuilder {
       state: OverviewMotion.ScrollState(
         first: lines.first, visible: lines.visible, contentLines: contentLines, x: x,
         width: limits.viewport.x, range: limits.maximum.x),
-      baselines: source.baselines, input: input, motion: c.config.overview)
+      baselines: source.baselines, input: input, reduceMotion: source.reduceMotion,
+      motion: c.config.overview)
     let pointer = input.pointer
     if let placement = minimap.placement {
       let area = layout.minimap
       let over = pointer.map { area.contains($0) } ?? false
       let opacity = motion.sliderOpacity(
         at: source.time, shown: (over || input.drag == .minimap) && placement.sliderNeeded,
-        input: input, motion: c.config.overview)
+        reduceMotion: source.reduceMotion, motion: c.config.overview)
       let hover = pointer.map { over && placement.sliderContains(y: $0.y - area.minY) } ?? false
       let ink =
         input.drag == .minimap

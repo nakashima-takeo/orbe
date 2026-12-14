@@ -174,10 +174,16 @@ private struct CommentSteps {
   private func settle() {
     let scene = scene
     pumpMain(until: { scene.isDiffReady }, "PR の diff が揃う")
-    diff?.old?.waitUntilCaughtUp()
-    diff?.newRevision?.waitUntilCaughtUp()
-    for surface in scene.pane.diff?.shownSurfaces ?? [] {
-      (surface as? MetalTextSurface)?.flush()
+    if let diff {
+      diff.old?.waitUntilCaughtUp()
+      diff.newRevision?.waitUntilCaughtUp()
+      for surface in diff.shownSurfaces { (surface as? MetalTextSurface)?.flush() }
+    } else if let list = scene.pane.diffList {
+      for diff in list.prepared.values {
+        diff.old?.waitUntilCaughtUp()
+        diff.newRevision?.waitUntilCaughtUp()
+      }
+      (list.stack as? MetalSurfaceStack)?.place.flush()
     }
   }
 
@@ -269,13 +275,15 @@ private struct CommentSteps {
     scene.panel.state?.chooseReviewEvent(event)
   }
 
-  /// 未送信のコメントの行（既定のスレッドの行 12。畳んである）を押す。
+  /// 未送信のコメントの行（既定のスレッドの行 12）を押す（概要の一覧へ移り、スレッドが見えて強調される）。
   func revealPending() {
     guard
       let comment = scene.panel.state?.pendingComments.first(where: { $0.thread == "T_coalesce" })
     else { return XCTFail("前提: 既定のスレッドの未送信のコメント") }
     scene.pane.reviewPopup.onOpenURL = { XCTFail("置ける行ではブラウザを開かない: \($0)") }
     scene.pane.reviewPopup.press(comment)
+    DesignFlowSnapshotTests.waitForThreadRevealSettled(
+      in: scene, path: comment.path, thread: comment.thread)
     settle()
   }
 
@@ -298,6 +306,8 @@ private struct CommentSteps {
 
   /// 行 7 に新しいコメントの欄を開いて打ち、行 7 を書き換える push を起こす。
   func rewriteDraftLine() {
+    scene.openDiff()
+    settle()
     surface?.scroll(toFirstLine: 2)
     diff?.comments?.openDraft(.at(.new, 6))
     settle()

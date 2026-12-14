@@ -17,24 +17,27 @@ extension EditorDiffList {
   /// 手放さない。
   func update() {
     guard shape == .files else { return }
-    if let revealing, prepared[revealing]?.lineReveal == nil,
+    if let revealing, let diff = prepared[revealing], !diff.hasPendingReveal,
       stack.visibleSections.contains(AnyHashable(revealing))
     {
       self.revealing = nil
     }
     let wanted = Set(wanted)
-    var released: [EditorDiff] = []
     for (key, diff) in prepared where !wanted.contains(key) {
       prepared[key] = nil
       unsettled.insert(key)
-      released.append(diff)
-    }
-    if !released.isEmpty {
-      DispatchQueue.main.async { [weak self] in
-        for diff in released { self?.detach(diff) }
-      }
+      pendingDetach.append(diff)
     }
     schedulePreparing()
+  }
+
+  /// 手放しを保留している差分を同期で後始末する（区画の置き直し直後・トランザクション確定前と `close()` で呼ぶ）。
+  func drainPendingDetach() {
+    while !pendingDetach.isEmpty {
+      let released = pendingDetach
+      pendingDetach = []
+      for diff in released { detach(diff) }
+    }
   }
 
   /// 見えている区画がみな用意済みになるまで、見えている区画を今用意し、見えていた区画を返す（用意した区画が見積もりの高さより
@@ -95,6 +98,81 @@ extension EditorDiffList {
     attach(diff, key)
   }
 
+  /// 区画 `key` の行またはスレッドを見せる——畳みを解き、区画を範囲の外でも用意し、その差分 1 つが行の並びを面へ載せた後に、
+  /// 行またはスレッドを見える位置へ送り方 `motion` で送る。一瞬なら先に区画の頭を上端へ送る。なめらかなら区画の頭へは送らず、
+  /// 見せられないと決まったときだけ、区画の頭へ同じ送り方で送る。一覧で `key` がまだ列に無いときは保留として覚え、列に
+  /// 入った時点で送る。頼みは 1 つだけ覚え、利用者が操作したら捨てる。
+  func reveal(_ target: RevealTarget, in key: EditorDiff.Key, motion: ScrollMotion = .instant) {
+    guard index[key] != nil else {
+      guard shape == .files else { return }
+      endReveal()
+      stack.focusBody(of: stack.keySurface)
+      pendingReveal = PendingReveal(key: key, target: target, motion: motion)
+      return
+    }
+    endReveal()
+    stack.focusBody(of: stack.keySurface)
+    let wasCollapsed = isCollapsed(key)
+    perform {
+      if wasCollapsed {
+        states[key, default: SectionState()].collapsed = false
+        unsettled.insert(key)
+      }
+      revealing = key
+      if presented != nil, prepared[key] == nil { prepare(key) }
+      if shape == .files, motion == .instant { stack.scroll(toSection: AnyHashable(key)) }
+    }
+    if wasCollapsed { refreshHeader(key) }
+    guard let diff = prepared[key] else { return revealDidFail(in: key, motion: motion) }
+    switch target {
+    case .line(let line): diff.requestReveal(line, motion: motion)
+    case .thread(let thread, let comment, let highlight):
+      guard let comments = diff.comments else { return revealDidFail(in: key, motion: motion) }
+      comments.requestReveal(
+        thread: thread, comment: comment, motion: motion, highlight: highlight)
+    }
+  }
+
+  /// 保留中の見せる頼みの宛先が列に入っていれば、通常の見せる頼みとして実行する。
+  func resumePendingRevealIfPresent() {
+    guard let pending = pendingReveal, index[pending.key] != nil else { return }
+    pendingReveal = nil
+    reveal(pending.target, in: pending.key, motion: pending.motion)
+  }
+
+  /// 見せる頼みを捨てる（面が隠れた・新しい見せる頼みへ切り替えた・保留が無効と確定した）。
+  func endReveal() {
+    revealing = nil
+    pendingReveal = nil
+    for diff in prepared.values {
+      diff.lineReveal = nil
+      diff.comments?.endReveal()
+    }
+  }
+
+  /// 区画 `key` の見せる頼みを、見せられずに終えた。区画の差分が面を持っていればその面の本文へキーの行き先と主を揃える。
+  /// 面が無ければ（表示不可区画・準備失敗）今のキーの行き先を外し、なめらかな送り途中は行き先を無しに保ち、着地時（中断時は
+  /// 止まった位置）に見えている先頭の面を持てる区画へ移す（無ければ行き先無し）。なめらかな頼みなら、区画の頭へ同じ送り方で
+  /// 送る（一瞬の頼みは、頼んだときに区画の頭へ送ってある）。
+  func revealDidFail(in key: EditorDiff.Key, motion: ScrollMotion) {
+    if revealing == key { revealing = nil }
+    guard revealing == nil else { return }
+    let surface = prepared[key].flatMap { $0.newSurface ?? $0.oldSurface }
+    if let surface {
+      stack.focusBody(of: surface)
+    } else {
+      clearKeySection()
+      stack.focusBody(of: nil)
+    }
+    if shape == .files, motion != .instant {
+      stack.scroll(toSection: AnyHashable(key), motion: motion)
+    }
+    if surface == nil {
+      settleKey()
+      onChange?()
+    }
+  }
+
   /// 差分 1 つ `diff` を区画 `key` の中身にする——区画の軽い状態を渡し、知らせを結び、見ていれば見させ、見せていれば見せる。
   func attach(_ diff: EditorDiff, _ key: EditorDiff.Key) {
     diff.isListed = shape == .files
@@ -106,6 +184,12 @@ extension EditorDiffList {
     diff.onPresentationChange = { [weak self] in self?.diffDidChange() }
     diff.onFocusChange = { [weak self] _ in self?.onFocusChange?() }
     diff.onConfirm = { [weak self] content, action in self?.onConfirm?(content, action) }
+    diff.onRevealFail = { [weak self] motion in
+      self?.revealDidFail(in: key, motion: motion)
+    }
+    diff.onRevealSurface = { [weak self] surface in
+      self?.stack.focusBody(of: surface)
+    }
     prepared[key] = diff
     if watching { diff.beginWatching() }
     if let mode = presented { diff.present(mode) }
@@ -119,6 +203,8 @@ extension EditorDiffList {
     diff.onFocusChange = nil
     diff.onConfirm = nil
     diff.onFoldsOpen = nil
+    diff.onRevealFail = nil
+    diff.onRevealSurface = nil
     onRelease?(diff)
   }
 

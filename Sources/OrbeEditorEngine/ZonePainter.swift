@@ -14,9 +14,9 @@ final class ZonePainter {
     let appearance: NSAppearance.Name
   }
 
-  /// 描いた画像（鍵の画像を持って、同一性の使い回しを防ぐ）。
+  /// 描いた画像（鍵の画像を持って、同一性の使い回しを防ぐ）。鍵はプロセス内で一意にし、面と面の並びの `ImageAtlas` 間で衝突させない。
   private var images: [ImageKey: (image: NSImage, pixels: ZonePixels)] = [:]
-  private var nextImage = 0
+  private static var nextImage = 0
   private var imageScale: CGFloat = 0
   private var imageSpace: CGColorSpace?
   /// 組んだ字のフォントを名前と大きさで 1 つの値に揃える（描画スレッドがフォントを値の同一性で引けるように）。
@@ -63,11 +63,7 @@ final class ZonePainter {
     reusing previous: (material: ZoneMaterial, hits: ZoneHits) = (ZoneMaterial(), ZoneHits()),
     serial: (ZoneTextField) -> Int
   ) -> Painted {
-    if look.scale != imageScale || look.space != imageSpace {
-      images.removeAll()
-      imageScale = look.scale
-      imageSpace = look.space
-    }
+    syncImageCache(for: look)
     let key = look.key
     var known: [ObjectIdentifier: Int] = [:]
     if previous.hits.look == key {
@@ -205,8 +201,22 @@ final class ZonePainter {
     images = images.filter { keys.contains($0.value.pixels.key) }
   }
 
+  /// 画像 `image` を大きさ `size`（pt）・外観 `look` で画素に描く（覚えていれば使い回す）。
+  func pixels(_ image: NSImage, size: CGSize, _ look: Look) -> ZonePixels? {
+    pixels(ZoneImage(frame: CGRect(origin: .zero, size: size), image: image), look)
+  }
+
+  /// 倍率または色空間が変わっていれば、旧条件で描いた画素キャッシュを破棄して揃える。
+  private func syncImageCache(for look: Look) {
+    guard look.scale != imageScale || look.space != imageSpace else { return }
+    images.removeAll()
+    imageScale = look.scale
+    imageSpace = look.space
+  }
+
   /// 画像を矩形の大きさ × 倍率の画素に、外観で描く（覚えていれば使い回す。辺が地図に置ける上限を超えれば描かない）。
   private func pixels(_ image: ZoneImage, _ look: Look) -> ZonePixels? {
+    syncImageCache(for: look)
     let (appearance, space, scale) = (look.appearance, look.space, look.scale)
     let width = Int((image.frame.width * scale).rounded())
     let height = Int((image.frame.height * scale).rounded())
@@ -233,8 +243,8 @@ final class ZonePainter {
       return true
     }
     guard drawn else { return nil }
-    nextImage += 1
-    let pixels = ZonePixels(key: nextImage, width: width, height: height, bytes: bytes)
+    Self.nextImage += 1
+    let pixels = ZonePixels(key: Self.nextImage, width: width, height: height, bytes: bytes)
     images[key] = (image.image, pixels)
     return pixels
   }

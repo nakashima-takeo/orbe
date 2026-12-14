@@ -213,6 +213,39 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
   }
 
+  /// 数万文字の 1 行・結合記号連打・RTL／双方向制御文字を含む長大文字列でも、高速かつ幅超過なく省略され書記素境界を壊さない。
+  func testTruncatedHandlesHugeSingleLinesAndRTLQuicklyAndAccurately() {
+    let font = Theme.Typography.editorPrTodoText
+    let limit: CGFloat = 200
+    let hugeASCII = String(repeating: "a", count: 65_536)
+    let combiningAttack = "e" + String(repeating: "\u{0301}", count: 5_000)
+    let rtlHuge = "\u{202E}" + String(repeating: "مرحبا بالعالم ", count: 2_000)
+    let start = Date()
+    let asciiCut = PrCommentPicture.truncated(hugeASCII, font: font, width: limit)
+    let combiningCut = PrCommentPicture.truncated(combiningAttack, font: font, width: limit)
+    let rtlCut = PrCommentPicture.truncated(rtlHuge, font: font, width: limit)
+    XCTAssertLessThan(Date().timeIntervalSince(start), 2.0, "長大 1 行・RTL でもメインスレッドを止めない")
+
+    for (name, input, cut) in [
+      ("ASCII 65536", hugeASCII, asciiCut),
+      ("結合記号連打", combiningAttack, combiningCut),
+      ("RTL 長大行", rtlHuge, rtlCut),
+    ] {
+      XCTAssertTrue(cut.hasSuffix("…"), "\(name): 末尾に「…」が付く")
+      XCTAssertLessThanOrEqual(
+        PrCommentStyle.width(cut, font), limit, "\(name): 幅 \(limit) を超えない")
+      let prefix = cut.dropLast()
+      XCTAssertTrue(input.hasPrefix(prefix), "\(name): 元の書記素境界を壊さない")
+    }
+    let asciiPrefix = asciiCut.dropLast()
+    XCTAssertFalse(asciiPrefix.isEmpty, "ASCII 65536: プレフィックスが空退化しない")
+    XCTAssertGreaterThan(
+      PrCommentStyle.width(String(hugeASCII.prefix(asciiPrefix.count + 1)) + "…", font), limit,
+      "ASCII 65536: +1 文字では幅上限を超える")
+    XCTAssertFalse(rtlCut.dropLast().isEmpty, "RTL 長大行: プレフィックスが空退化しない")
+    XCTAssertEqual(combiningCut, "…", "結合記号連打: 1 書記素が上限を超えるため「…」のみになる")
+  }
+
   /// 畳んだスレッドの幅を、頭の要約（最初のコメントの書いた人と本文の先頭 1 行）の全部が出る幅から 1 ずつ狭めていくと、
   /// 要約の残る字の数は、減るだけで増えない（途中の幅でだけ消えて、それより狭い幅でまた出ることがない）。出なくなると
   /// したら、残る字が 1 字まで減った後だけ。どの幅でも、要約は頭のほかの字（「行 N」・状態・「解決」）に重ならない。
@@ -260,7 +293,9 @@ final class PrCommentPictureTests: OrbeTestCase {
     }
     XCTAssertLessThan(wider, summary.count, "前提: いちばん狭い幅では、要約の末尾を省いている")
   }
+}
 
+extension PrCommentPictureTests {
   /// コメントの相対時刻の文は、覚えを通しても、経った長さから組み立てた文と同じ——分・時間・日の境の前後でも、言語を
   /// 替えても。壊れると、コメントの時刻が、別の長さや別の言語の文で出る。
   func testARememberedRelativeTimeMatchesTheElapsedText() {

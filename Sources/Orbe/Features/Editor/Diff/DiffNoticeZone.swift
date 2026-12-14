@@ -51,6 +51,7 @@ extension EditorDiff.Unavailable {
       switch kind {
       case .workingTree: .editorDiffNowhereInWorkingTree
       case .staged: .editorDiffNowhereStaged
+      case .allChanges: .editorDiffNowhereAllChanges
       case .pullRequest: .editorDiffNowherePullRequest
       }
     case .pullRequestCommitsMissing: .editorDiffPullRequestCommitsMissing

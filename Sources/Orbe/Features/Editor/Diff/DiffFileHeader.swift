@@ -31,7 +31,10 @@ struct DiffFileHeader: Equatable {
     switch facts {
     case .changes(let file, let usesDocument):
       badge = file?.badge
-      self.mark = key.kind == .workingTree ? mark : .none
+      switch key.kind {
+      case .workingTree, .allChanges: self.mark = mark
+      case .staged, .pullRequest: self.mark = .none
+      }
       canOpenFile = file?.opensAsFile ?? usesDocument
       viewed = nil
     case .pullRequest(let change, let isViewed):
@@ -83,14 +86,14 @@ extension DiffFileHeader {
     /// 数えた値（ソース管理パネルの状態から引く）、PR は PR の中身の変更ファイルの値。まだ数えていなければ nil。
     @MainActor func lineCounts(scm: ScmPanel) -> GitLineCounts? {
       switch key.kind {
-      case .workingTree, .staged: scm.lineCounts(of: key)
+      case .workingTree, .staged, .allChanges: scm.lineCounts(of: key)
       case .pullRequest(let state): state.changedFiles.lineCounts(of: key.path)
       }
     }
 
     @MainActor private func facts(scm: ScmPanel) -> DiffFileHeader.Facts {
       switch key.kind {
-      case .workingTree, .staged:
+      case .workingTree, .staged, .allChanges:
         return .changes(scm.file(of: key), usesDocument: usesDocument)
       case .pullRequest(let state):
         return .pullRequest(

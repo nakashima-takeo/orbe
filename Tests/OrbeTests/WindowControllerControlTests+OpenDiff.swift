@@ -33,7 +33,7 @@ extension WindowControllerControlTests {
     pumpMain(
       until: {
         MainActor.assumeIsolated {
-          pane.scm.selection == ScmRowID(section: .changes, path: "a.txt")
+          pane.scm.selection == .file(.changes, "a.txt")
         }
       }, "左の列でその行を選ぶ")
     _ = wc.controlOpenDiff(tabId: tabId, path: repo.url("a.txt").path, kind: .workingTree)

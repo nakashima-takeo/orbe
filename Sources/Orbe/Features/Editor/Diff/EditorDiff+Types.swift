@@ -36,6 +36,7 @@ extension EditorDiff {
   enum Kind: Hashable {
     case workingTree
     case staged
+    case allChanges
     /// PR。PR ごとの状態そのものを持ち、識別は状態の key（手元のリポジトリと PR の同一性）——状態を手にしている者
     /// だけが開ける。コミットは識別に入れない——PR に push があっても同じ diff のまま。
     case pullRequest(PullRequestState)
@@ -48,14 +49,14 @@ extension EditorDiff {
     /// この種類の diff を出す画面。
     var screen: EditorScreen {
       switch self {
-      case .workingTree, .staged: .changes
+      case .workingTree, .staged, .allChanges: .changes
       case .pullRequest: .pullRequest
       }
     }
 
     static func == (lhs: Kind, rhs: Kind) -> Bool {
       switch (lhs, rhs) {
-      case (.workingTree, .workingTree), (.staged, .staged): true
+      case (.workingTree, .workingTree), (.staged, .staged), (.allChanges, .allChanges): true
       case (.pullRequest(let a), .pullRequest(let b)): a.key == b.key
       default: false
       }
@@ -68,6 +69,7 @@ extension EditorDiff {
       case .pullRequest(let state):
         hasher.combine(2)
         hasher.combine(state.key)
+      case .allChanges: hasher.combine(3)
       }
     }
   }
@@ -144,5 +146,84 @@ extension EditorDiff {
   struct SideTexts: Equatable {
     let old: String?
     let new: String?
+  }
+
+  /// 今の並びの計画——2 層（作業ツリー・ステージ済み・PR・`HEAD == index` のすべての変更）か 3 層（すべての変更）。
+  /// 並びの適用・可視行・位置引き継ぎ・行の移動・最初の変更への移動・追いつき判定のすべてがこの型を網羅 `switch` する。
+  enum RowPlan: Equatable {
+    case twoWay(hunks: [LineHunk], newSide: DiffRows.Side)
+    case layered(segments: [DiffLayers.Segment], newSide: DiffRows.Side)
+
+    var newSide: DiffRows.Side {
+      switch self {
+      case .twoWay(_, let side), .layered(_, let side): side
+      }
+    }
+
+    /// 畳み計算・最初の変更への移動に使う、古い側 ↔ 新しい側の変更区間列。
+    var changeHunks: [LineHunk] {
+      switch self {
+      case .twoWay(let hunks, _): hunks
+      case .layered(let segments, _):
+        segments.map { LineHunk(old: $0.head, new: $0.worktree) }
+      }
+    }
+  }
+
+  /// 3 層文書 diff の入力組——HEAD・index の本文と、ファイル⇄サブモジュール置換フラグ。
+  struct LayeredDocument: Equatable {
+    let head: String?
+    let index: String?
+    let stagedReplaces: Bool
+    let unstagedReplaces: Bool
+
+    init(
+      head: String?, index: String?, stagedReplaces: Bool = false, unstagedReplaces: Bool = false
+    ) {
+      self.head = head
+      self.index = index
+      self.stagedReplaces = stagedReplaces
+      self.unstagedReplaces = unstagedReplaces
+    }
+  }
+
+  /// 3 層版 diff の入力組——HEAD・index・作業ツリーの本文と、ファイル⇄サブモジュール置換フラグ。
+  struct LayeredRevisions: Equatable, Sendable {
+    let head: String?
+    let index: String?
+    let worktree: String?
+    let stagedReplaces: Bool
+    let unstagedReplaces: Bool
+
+    init(
+      head: String?, index: String?, worktree: String?,
+      stagedReplaces: Bool = false, unstagedReplaces: Bool = false
+    ) {
+      self.head = head
+      self.index = index
+      self.worktree = worktree
+      self.stagedReplaces = stagedReplaces
+      self.unstagedReplaces = unstagedReplaces
+    }
+  }
+
+  /// 解決済みの両側・3 層状態の排他表現（2 層⇄3 層遷移時に旧状態が残らないように 1 箇所で持つ）。
+  enum ResolvedState {
+    case none
+    case document(base: String)
+    case documentReplacing
+    case revisions(texts: SideTexts, hunks: [LineHunk], lineDiff: Bool)
+    case layeredDocument(
+      head: String?, index: String?, stagedHunks: [LineHunk], unstagedReplaces: Bool)
+    case layeredRevisions(LayeredRevisions, segments: [DiffLayers.Segment])
+
+    /// 3 層状態で使う中間（`index` 版）の本文。2 層状態・index 不在・未解決では nil。
+    var layeredIndex: String? {
+      switch self {
+      case .layeredDocument(_, let index, _, _): index
+      case .layeredRevisions(let spec, _): spec.index
+      default: nil
+      }
+    }
   }
 }

@@ -313,7 +313,7 @@ final class WindowControllerControlTests: OrbeTestCase {
           name: "main", rootPath: "/private/tmp/ws-root", activeTab: 0,
           tabs: [TabState(cwd: "/private/tmp", agent: nil, explicitTitle: nil)])
       ])
-    XCTAssertEqual(wc.store.activeTabCwd(), "/private/tmp", "前提: アクティブタブの cwd はホームと別")
+    XCTAssertEqual(wc.activeTab?.cwd, "/private/tmp", "前提: アクティブタブの cwd はホームと別")
     guard case .success(let value) = wc.controlCreateWorkspace(name: "proj", rootPath: nil) else {
       return XCTFail("rootPath 省略の作成は success")
     }
@@ -325,7 +325,7 @@ final class WindowControllerControlTests: OrbeTestCase {
   // MARK: - controlSpawn の cwd フォールバック（spawn）
 
   /// cwd 省略の spawn は対象 workspace の rootPath で開く（0タブ＝タブ不在のフォールバック）。
-  /// GUI（Cmd+T）の newTabCwd と同一意味論で、従来の「常にホーム」ギャップの是正。
+  /// GUI（Cmd+T）の baseDirectory と同一意味論で、従来の「常にホーム」ギャップの是正。
   func testSpawnWithoutCwdFallsBackToWorkspaceRootPath() throws {
     let wc = try restore(
       activeWorkspace: 0,
