@@ -289,6 +289,35 @@ extension EditorDiffStageTests {
       }, "同じ座標の 2 回目クリックで即座に解除")
   }
 
+  /// リネーム済みファイル（`R.` / `RM`）で `EditorDiff+Partial` が `originalPath` の HEAD と照合して
+  /// ガターから部分解除を実行できることを検証する。
+  func testRenamePartialUnstageResolvesOriginalPathThroughEditorDiff() throws {
+    XCTAssertTrue(repo.git(["mv", "a.txt", "renamed.txt"]).isSuccess)
+    var lines = (0..<12).map { "line \($0)" }
+    lines[1] = "STAGED_RENAME_1"
+    lines[9] = "STAGED_RENAME_9"
+    try repo.write("renamed.txt", lines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["add", "renamed.txt"]).isSuccess)
+
+    let (tab, _) = makeTab(width: 900, height: 500)
+    let pane = tab.group.view.editor
+    let opened = try openAllChangesPane(pane, path: "renamed.txt")
+    let unstageFirst = try XCTUnwrap(
+      opened.diff.gutterActions.firstIndex {
+        $0.operation == .unstage && $0.selection.oldLines == [1]
+      })
+    opened.diff.surface(try XCTUnwrap(opened.diff.newSurface), didPressGutterButton: unstageFirst)
+    pumpMain(
+      until: {
+        pane.scm.control.operations.isEmpty
+          && !self.repo.git(["show", ":renamed.txt"]).stdoutText.contains("STAGED_RENAME_1")
+      }, "リネーム済みファイルの 1 ハンクだけ部分解除")
+    XCTAssertNil(pane.scm.control.failure)
+    XCTAssertTrue(
+      repo.git(["show", ":renamed.txt"]).stdoutText.contains("STAGED_RENAME_9"),
+      "解除しなかった 2 つ目のハンクは index に残る")
+  }
+
   func openAllChangesPane(
     _ pane: EditorPaneView, path: String, waitForSide: Bool = false
   ) throws -> OpenedAllChanges {

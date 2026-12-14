@@ -39,9 +39,10 @@ extension EditorDiffStageTests {
     diff.surface(leftSurface, didPressGutterButton: unstagedStageID)
     XCTAssertEqual(
       pane.scm.control.failure, SourceControl.Failure(kind: .stage, cause: .unsavedForPartial))
-    XCTAssertTrue(
-      ScmFailureText.card(try XCTUnwrap(pane.scm.control.failure), .ja)?.contains("未保存の変更があります")
-        == true)
+    XCTAssertEqual(
+      ScmFailureText.text(try XCTUnwrap(pane.scm.control.failure), .ja),
+      L10n.string(.editorScmFailureUnsavedForPartial, .ja))
+    XCTAssertNotNil(ScmFailureText.card(try XCTUnwrap(pane.scm.control.failure), .ja))
     diff.surface(leftSurface, didPressGutterButton: unstagedDiscardID)
     XCTAssertFalse(pane.confirm.isShown, "未保存ガードで破棄確認は開かない")
     XCTAssertEqual(
@@ -70,15 +71,26 @@ extension EditorDiffStageTests {
     XCTAssertTrue(document.isDirty)
     let stageAfterConflict = try XCTUnwrap(
       diff.gutterActions.firstIndex { $0.operation == .stage })
+    let discardAfterConflict = try XCTUnwrap(
+      diff.gutterActions.firstIndex { $0.operation == .discard })
     diff.surface(leftSurface, didPressGutterButton: stageAfterConflict)
     XCTAssertEqual(
       pane.scm.control.failure,
       SourceControl.Failure(kind: .stage, cause: .diskChangedForPartial))
-    XCTAssertTrue(
-      ScmFailureText.card(try XCTUnwrap(pane.scm.control.failure), .ja)?.contains("外部で変更されています")
-        == true)
+    XCTAssertEqual(
+      ScmFailureText.text(try XCTUnwrap(pane.scm.control.failure), .ja),
+      L10n.string(.editorScmFailureDiskChangedForPartial, .ja))
+    XCTAssertNotNil(ScmFailureText.card(try XCTUnwrap(pane.scm.control.failure), .ja))
+    diff.surface(leftSurface, didPressGutterButton: discardAfterConflict)
+    XCTAssertFalse(pane.confirm.isShown, "外部変更衝突時は破棄確認を開かない")
+    XCTAssertEqual(
+      pane.scm.control.failure,
+      SourceControl.Failure(kind: .discard, cause: .diskChangedForPartial))
+    XCTAssertEqual(
+      try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "external change on disk\n",
+      "衝突拒否でディスクへ書き込まない")
 
-    // 未編集（保存済み）でディスクが非 UTF-8 化 → .unsupportedForPartial（保存を促さない）
+    // 未編集（保存済み）でディスクが非 UTF-8 化 → ガター経由の stage/discard 両方で .unsupportedForPartial
     try document.save(force: true)
     XCTAssertFalse(document.isDirty)
     XCTAssertFalse(document.isDiskChanged)
@@ -86,8 +98,17 @@ extension EditorDiffStageTests {
     document.reconcileWithDisk()
     XCTAssertTrue(document.isDiskChanged)
     XCTAssertFalse(document.isDirty)
-    let action = try XCTUnwrap(diff.gutterActions.first { $0.operation == .stage })
-    XCTAssertEqual(diff.preparePartial(action), .rejected(.git(.unsupportedForPartial)))
+    let stageNonUTF8 = try XCTUnwrap(diff.gutterActions.firstIndex { $0.operation == .stage })
+    let discardNonUTF8 = try XCTUnwrap(diff.gutterActions.firstIndex { $0.operation == .discard })
+    diff.surface(leftSurface, didPressGutterButton: stageNonUTF8)
+    XCTAssertEqual(
+      pane.scm.control.failure,
+      SourceControl.Failure(kind: .stage, cause: .git(.unsupportedForPartial)))
+    diff.surface(leftSurface, didPressGutterButton: discardNonUTF8)
+    XCTAssertFalse(pane.confirm.isShown, "非 UTF-8 化ガードで破棄確認を開かない")
+    XCTAssertEqual(
+      pane.scm.control.failure,
+      SourceControl.Failure(kind: .discard, cause: .git(.unsupportedForPartial)))
   }
 
   /// 常時確認破棄: 通常追跡・末尾 `\n` 終端の未追跡・末尾 `\n` 終端の `git add -N` ファイルで、
@@ -180,5 +201,113 @@ extension EditorDiffStageTests {
         pane.scm.control.operations.isEmpty
           && !FileManager.default.fileExists(atPath: self.repo.url(path).path)
       }, "\(path): 全行破棄でゴミ箱移動")
+  }
+
+  /// 通常追跡ファイルの全行破棄は書き換え（ゴミ箱ではない）、0 バイト未追跡と `DU`（`git rm --cached`）の
+  /// 全行破棄はゴミ箱行きになり、`ScmDiscardGate.partialConfirmation` がファイル名と単複タイトルを切り替える。
+  func testPartialDiscardTrashBoundariesForFullTrackedEmptyUntrackedAndDU() throws {
+    // 1. 通常追跡ファイル全行書き換え → 全行破棄しても書き換え確認文言（trashesFile == false）
+    try repo.write("a.txt", "only-one-replaced\n")
+    // 2. 0 バイト空の未追跡ファイル → 行 0 の破棄でゴミ箱移動（trashesFile == true）
+    try repo.write("empty.txt", "")
+    // 3. DU（git rm --cached で作業ツリー残存）→ 未ステージ全行破棄でゴミ箱移動（trashesFile == true）
+    try repo.write("du.txt", "d1\nd2\n")
+    XCTAssertTrue(repo.git(["add", "du.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "du"]).isSuccess)
+    XCTAssertTrue(repo.git(["rm", "--cached", "-q", "du.txt"]).isSuccess)
+
+    let (tab, _) = makeTab(width: 900, height: 500)
+    let pane = tab.group.view.editor
+    pane.scm.isLive = true
+    pane.scm.isShown = true
+    pumpMain(until: { pane.scm.changes.changes.count == 3 }, "3 ファイルの変更検知")
+    tab.group.editor.selectScreen(.changes)
+
+    let tracked = try tab.group.editor.openDiff(key("a.txt", .workingTree))
+    pumpMain(until: { tracked.isCaughtUp }, "通常追跡準備")
+    let trackedDiscard = try XCTUnwrap(
+      tracked.gutterActions.first { $0.operation == .discard })
+    guard case .ready(.discard(_, let trackedTrashes)) = tracked.preparePartial(trackedDiscard)
+    else { return XCTFail("通常追跡の全行破棄は ready(.discard)") }
+    XCTAssertFalse(trackedTrashes, "通常追跡ファイルの全行破棄はゴミ箱行きにならない")
+
+    let empty = try tab.group.editor.openDiff(key("empty.txt", .workingTree))
+    pumpMain(until: { empty.isCaughtUp }, "0 バイト未追跡準備")
+    let emptyDiscard = try XCTUnwrap(empty.gutterActions.firstIndex { $0.operation == .discard })
+    empty.surface(try XCTUnwrap(empty.newSurface), didPressGutterButton: emptyDiscard)
+    XCTAssertEqual(
+      pane.confirm.content?.message, L10n.string(.editorScmDiscardPartialTrashMessage, .ja))
+    pane.confirm.confirm()
+    pumpMain(
+      until: {
+        pane.scm.control.operations.isEmpty
+          && !FileManager.default.fileExists(atPath: self.repo.url("empty.txt").path)
+      }, "0 バイト未追跡がゴミ箱へ移動")
+
+    let du = try tab.group.editor.openDiff(key("du.txt", .workingTree))
+    pumpMain(until: { du.isCaughtUp }, "DU 準備")
+    let duDiscard = try XCTUnwrap(du.gutterActions.firstIndex { $0.operation == .discard })
+    du.surface(try XCTUnwrap(du.newSurface), didPressGutterButton: duDiscard)
+    XCTAssertEqual(
+      pane.confirm.content?.message, L10n.string(.editorScmDiscardPartialTrashMessage, .ja),
+      "DU の全行破棄はゴミ箱移動確認")
+    pane.confirm.close(.escape)
+
+    // 確認タイトルのパス短縮（lastPathComponent）と単複切替
+    let single = ScmDiscardGate.partialConfirmation(
+      path: "dir/sub/file.swift", lineCount: 1, trashesFile: false, language: .en)
+    let plural = ScmDiscardGate.partialConfirmation(
+      path: "dir/sub/file.swift", lineCount: 3, trashesFile: true, language: .en)
+    XCTAssertEqual(
+      single.title, L10n.format(.editorScmDiscardPartialTitleOne, .en, "file.swift", 1))
+    XCTAssertEqual(
+      plural.title, L10n.format(.editorScmDiscardPartialTitleOther, .en, "file.swift", 3))
+    XCTAssertFalse(single.title.contains("dir/sub"))
+    XCTAssertNotEqual(single.title, plural.title)
+    XCTAssertNotEqual(single.message, plural.message)
+  }
+
+  /// 作業ツリー欠損（`.D`）での部分破棄によるファイル復元＋即時文書復帰、および `.allChanges` の
+  /// ステージ済み削除（`D.`）での `.layered(.staged)` 末尾センチネル除外＋部分解除を検証する。
+  func testMissingWorktreePartialDiscardRestoreAndStagedDeletionUnstage() throws {
+    // 1. 作業ツリー削除（.D）を部分破棄で確認実行 → ファイルが作業ツリーへ復元され diff が文書へ戻る
+    try FileManager.default.removeItem(at: repo.url("a.txt"))
+    let (tab, _) = makeTab(width: 900, height: 500)
+    let pane = tab.group.view.editor
+    pane.scm.isLive = true
+    pane.scm.isShown = true
+    pumpMain(until: { pane.scm.changes.changes.map(\.path) == ["a.txt"] }, "作業ツリー削除検知")
+    let missingDiff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
+    tab.group.editor.selectScreen(.changes)
+    pumpMain(until: { missingDiff.isCaughtUp }, "欠損 diff 準備")
+    XCTAssertNil(missingDiff.document, "前提: 作業ツリー欠損では文書なし")
+    let discardID = try XCTUnwrap(missingDiff.gutterActions.firstIndex { $0.operation == .discard })
+    missingDiff.surface(try XCTUnwrap(missingDiff.newSurface), didPressGutterButton: discardID)
+    XCTAssertTrue(pane.confirm.isShown)
+    XCTAssertEqual(
+      pane.confirm.content?.message, L10n.string(.editorScmDiscardPartialMessage, .ja),
+      "追跡削除の復元はゴミ箱移動確認ではない")
+    pane.confirm.confirm()
+    pumpMain(
+      until: {
+        pane.scm.control.operations.isEmpty
+          && FileManager.default.fileExists(atPath: self.repo.url("a.txt").path)
+          && missingDiff.document != nil
+      }, "部分破棄でファイル復元・文書即時復帰")
+    XCTAssertNil(pane.scm.control.failure)
+
+    // 2. ステージ済み削除（D.）を .allChanges で開く → 末尾センチネル除外された全実体行 12 行の解除ボタンで復元
+    XCTAssertTrue(repo.git(["rm", "-q", "a.txt"]).isSuccess)
+    let opened = try openAllChangesPane(pane, path: "a.txt")
+    XCTAssertNil(opened.diff.stageProgress, "D. は片側 0 件のため進捗比 nil")
+    let unstageID = try XCTUnwrap(opened.diff.gutterActions.firstIndex { $0.operation == .unstage })
+    XCTAssertEqual(opened.diff.gutterActions[unstageID].lineCount, 12, "末尾センチネル行は件数から除外")
+    opened.diff.surface(try XCTUnwrap(opened.diff.newSurface), didPressGutterButton: unstageID)
+    pumpMain(
+      until: {
+        pane.scm.control.operations.isEmpty && pane.scm.changes.staged.isEmpty
+          && pane.scm.changes.changes.map(\.path) == ["a.txt"]
+      }, "D. の部分解除で index に戻る")
+    XCTAssertNil(pane.scm.control.failure)
   }
 }
