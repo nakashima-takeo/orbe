@@ -8,9 +8,11 @@ struct EditorFaceRoot: View {
   var screen = EditorEmptyView.Screen.files
   /// 空・使えないときの表示が読む、ソース管理パネルの状態（根が替われば pane が root ごと作り直す）。
   let scm: ScmPanel
+  /// エディター面の直下に重なるタブ面の種別（端末／ハーネス）。
+  var underlayKind = EditorUnderlayKind.terminal
 
   var body: some View {
-    EditorEmptyView(screen: screen, scm: scm)
+    EditorEmptyView(screen: screen, scm: scm, underlayKind: underlayKind)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .environment(\.localization, localization)
   }

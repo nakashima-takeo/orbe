@@ -46,7 +46,8 @@ struct EditorBarRoot: View {
       .fixedSize()
       if let item = shell.currentItem { currentItem(item) }
       middle
-      EditorPeekHint(isPeeking: shell.isPeeking).editorBarPart(.trailing, drops: .hint)
+      EditorPeekHint(isPeeking: shell.isPeeking, underlayKind: shell.underlayKind)
+        .editorBarPart(.trailing, drops: .hint)
       trailing
     }
     .environment(\.editorBarActionFrame, shell.actionButtonFrameDidChange)
@@ -268,11 +269,19 @@ private struct EditorScreenItem: View {
   }
 }
 
-/// 右寄せの案内「⌥ 端末を表示」（gap 7・mono 11・editorMuted）。⌥ はキーの札。押せない。⌥ で透かしている間は押している間の姿
-/// （字を textPrimary、札を地 accent・印 onAccent）。
+/// 右寄せの ⌥ 案内（「⌥ 端末を表示」／「⌥ ハーネスを表示」。gap 7・mono 11・editorMuted）。⌥ はキーの札。押せない。
+/// ⌥ で透かしている間は押している間の姿（字を textPrimary、札を地 accent・印 onAccent）。
 struct EditorPeekHint: View {
   let isPeeking: Bool
+  var underlayKind: EditorUnderlayKind = .terminal
   @Environment(\.localization) private var l10n
+
+  var labelKey: L10nKey {
+    switch underlayKind {
+    case .terminal: .editorBarShowTerminal
+    case .harness: .editorBarShowHarness
+    }
+  }
 
   var body: some View {
     HStack(spacing: 7) {
@@ -283,7 +292,7 @@ struct EditorPeekHint: View {
       } else {
         EditorKeyCap(content: .glyph(EditorGlyphs.optionKey))
       }
-      Text(l10n.string(.editorBarShowTerminal))
+      Text(l10n.string(labelKey))
         .font(Font.theme.editorBarHint)
         .foregroundStyle(isPeeking ? Color.theme.textPrimary : Color.theme.editorMuted)
         .lineLimit(1)

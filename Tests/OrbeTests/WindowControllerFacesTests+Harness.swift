@@ -116,4 +116,64 @@ extension WindowControllerFacesTests {
     XCTAssertFalse(dormant.activated, "休眠ハーネスタブは休眠のまま維持する")
     XCTAssertEqual(wc.current.tabs.count, 2)
   }
+
+  /// 同じ連に混在する端末タブとハーネスタブを切り替えると、エディター面の `underlayKind` が
+  /// 上のバーの写しと Files 空状態ルートへ即時同期される。
+  func testEditorUnderlayKindTracksTerminalAndHarnessTabsInSharedGroup() throws {
+    let root = TestScratch.caseDir.path
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(
+          name: "main", rootPath: root, activeTab: 0,
+          tabs: [
+            .terminal(cwd: root),
+            .harness(cwd: root, conversationId: UUID()),
+          ])
+      ])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.finalizeHarnessForTermination() }
+
+    let terminal = wc.current.tabs[0]
+    let harness = wc.current.tabs[1]
+    XCTAssertTrue(terminal.group === harness.group, "前提: 同じ連")
+    let editor = terminal.group.view.editor
+
+    wc.toggleEditorFace()
+    XCTAssertEqual(editor.underlayKind, .terminal)
+    XCTAssertEqual(editor.shell.underlayKind, .terminal)
+    XCTAssertEqual(editor.faceHost.rootView.underlayKind, .terminal)
+
+    wc.select(1)
+    wc.toggleEditorFace()
+    XCTAssertEqual(editor.underlayKind, .harness)
+    XCTAssertEqual(editor.shell.underlayKind, .harness)
+    XCTAssertEqual(editor.faceHost.rootView.underlayKind, .harness)
+
+    wc.showInEditor(terminal)
+    XCTAssertEqual(editor.underlayKind, .terminal)
+    XCTAssertEqual(editor.shell.underlayKind, .terminal)
+    XCTAssertEqual(editor.faceHost.rootView.underlayKind, .terminal)
+  }
+
+  /// エディター面の ⌥ 案内と Files 空状態の ⌘E 案内が直下タブ種別と日英 L10n で出し分けられる。
+  func testEditorPeekHintAndEmptyViewSelectLocalizedLabelsForUnderlayKind() {
+    let scm = ScmPanel(root: TestScratch.caseDir.path)
+    XCTAssertEqual(
+      EditorPeekHint(isPeeking: false, underlayKind: .terminal).labelKey, .editorBarShowTerminal)
+    XCTAssertEqual(
+      EditorPeekHint(isPeeking: false, underlayKind: .harness).labelKey, .editorBarShowHarness)
+    XCTAssertEqual(
+      EditorEmptyView(screen: .files, scm: scm, underlayKind: .terminal).backLabelKey,
+      .editorEmptyBackToTerminal)
+    XCTAssertEqual(
+      EditorEmptyView(screen: .files, scm: scm, underlayKind: .harness).backLabelKey,
+      .editorEmptyBackToHarness)
+
+    XCTAssertEqual(L10n.string(.editorBarShowHarness, .ja), "ハーネスを表示")
+    XCTAssertEqual(L10n.string(.editorBarShowHarness, .en), "Show Harness")
+    XCTAssertEqual(L10n.string(.editorEmptyBackToHarness, .ja), "ハーネスへ戻る")
+    XCTAssertEqual(L10n.string(.editorEmptyBackToHarness, .en), "Back to harness")
+  }
 }

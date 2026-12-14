@@ -34,12 +34,16 @@ final class EditorPaneView: NSView {
   /// 地の veil——上のバーの分と、バーより下の分（`belowBar` の中。透かしの間はバーより下と一緒に見えなくなる）。
   let barGround = NSView()
   let belowGround = NSView()
-  /// 器が透かしている（上のバーの「⌥ 端末を表示」を押している間の姿にする）。
+  /// 器が透かしている（上のバーの ⌥ 案内を押している間の姿にする）。
   var isPeeking = false {
     didSet {
       shell.isPeeking = isPeeking
       confirmHost.alphaValue = isPeeking ? 0 : 1
     }
+  }
+  /// エディター面（Z=1）の直下に重なるタブ面の種別（端末／ハーネス）。
+  var underlayKind = EditorUnderlayKind.terminal {
+    didSet { syncUnderlayKind(from: oldValue) }
   }
   /// 上位層（Z=2 ブラウザ層）が `⌥` 透かし中か。真の間はローカル監視の押下副作用を抑止する。
   var isPeekingOverlay: () -> Bool = { false }

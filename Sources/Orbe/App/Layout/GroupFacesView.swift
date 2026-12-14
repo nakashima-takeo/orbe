@@ -16,6 +16,13 @@ final class GroupFacesView: NSView {
       }
     }
 
+    var underlayKind: EditorUnderlayKind {
+      switch self {
+      case .terminal: .terminal
+      case .harness: .harness
+      }
+    }
+
     func isSame(as other: TabFace?) -> Bool {
       guard let other else { return false }
       return view === other.view
@@ -123,7 +130,7 @@ final class GroupFacesView: NSView {
     }
   }
 
-  /// 見せるタブの面を替える。frame・見せ方・エディターには触れない。
+  /// 見せるタブの面を替え、エディター面の直下タブ種別を同期する。frame・見せ方には触れない。
   func show(face: TabFace) {
     guard !face.isSame(as: shownFace), tabFaces.contains(where: { $0.isSame(as: face) }) else {
       return
@@ -131,6 +138,7 @@ final class GroupFacesView: NSView {
     shownFace?.view.isHidden = true
     shownFace = face
     face.view.isHidden = false
+    editor.underlayKind = face.underlayKind
     syncRendering()
   }
 

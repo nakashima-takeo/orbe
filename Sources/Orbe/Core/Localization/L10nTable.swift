@@ -170,6 +170,7 @@ enum L10n {
     .editorEmptyLead: ("ファイルを開いて編集を開始", "Open a file to start editing"),
     .editorEmptySearchProject: ("プロジェクト全体を検索", "Search the whole project"),
     .editorEmptyBackToTerminal: ("ターミナルへ戻る", "Back to terminal"),
+    .editorEmptyBackToHarness: ("ハーネスへ戻る", "Back to harness"),
     .editorUnavailable: ("表示できません", "Unavailable"),
     .editorScmUnavailableTitle: ("変更を表示できません", "Can’t Show Changes"),
     .editorScmNoChanges: ("変更なし", "No Changes"),
@@ -187,6 +188,7 @@ enum L10n {
     .editorBarHideSidebar: ("サイドバーを閉じる", "Hide Sidebar"),
     .editorBarShowSidebar: ("サイドバーを開く", "Show Sidebar"),
     .editorBarShowTerminal: ("端末を表示", "Show Terminal"),
+    .editorBarShowHarness: ("ハーネスを表示", "Show Harness"),
     .editorFindPlaceholder: ("ファイル内を検索", "Find in File"),
 
     // MARK: Editor 面（プロジェクト検索）

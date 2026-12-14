@@ -1072,6 +1072,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorEmptyLead
   case editorEmptySearchProject
   case editorEmptyBackToTerminal
+  case editorEmptyBackToHarness
   case editorUnavailable
   case editorScmUnavailableTitle
   case editorScmNoChanges
@@ -1227,6 +1228,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorBarHideSidebar
   case editorBarShowSidebar
   case editorBarShowTerminal
+  case editorBarShowHarness
   case editorFindPlaceholder
   case editorBarOpenFiles
   case editorBarChangedFiles
