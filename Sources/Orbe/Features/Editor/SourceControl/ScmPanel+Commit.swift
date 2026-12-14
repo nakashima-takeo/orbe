@@ -24,7 +24,8 @@ extension ScmPanel {
     confirmComposition()
     return ScmCommitSnapshot(
       panel: self, state: commitState, seen: ownWrites.content(changes),
-      rejectsCommit: ownWrites.hasFailedPartialStage)
+      rejectsCommit: ownWrites.hasFailedPartialIndexWrite,
+      requiredPartials: ownWrites.pendingPartialTokens)
   }
 
   /// メッセージ欄のキー——↵ はコミット、⌘↵ はコミットしてプッシュ。押した時点の写しで押せなければ音で断る。
@@ -105,22 +106,33 @@ struct ScmCommitSnapshot {
   let panel: ScmPanel
   let state: ScmCommitState
   let seen: GitCommitContent
-  /// 最新 status 反映前に失敗した部分ステージが残っており、この写しに基づくコミットを拒否すべきか。
+  /// 最新 status 反映前に失敗した部分ステージ・部分解除が残っており、この写しに基づくコミットを拒否すべきか。
   let rejectsCommit: Bool
+  /// 写しを取った時点で未完了だった部分ステージ・部分解除の成否トークン。
+  let requiredPartials: [SourceControl.PartialWriteToken]
 
   /// コミットする。
   func commit() {
-    panel.startCommit(seen) { panel.control.commit($0, rejectingAsMismatch: rejectsCommit) }
+    panel.startCommit(seen) {
+      panel.control.commit(
+        $0, rejectingAsMismatch: rejectsCommit, requiredPartials: requiredPartials)
+    }
   }
 
   /// 直前のコミットを差し替える（コミットと同じ範囲）。
   func amend() {
-    panel.startCommit(seen) { panel.control.amend($0, rejectingAsMismatch: rejectsCommit) }
+    panel.startCommit(seen) {
+      panel.control.amend(
+        $0, rejectingAsMismatch: rejectsCommit, requiredPartials: requiredPartials)
+    }
   }
 
   /// コミットしてプッシュ（コミットと同じ範囲）。
   func commitAndPush() {
-    panel.startCommit(seen) { panel.control.commitAndPush($0, rejectingAsMismatch: rejectsCommit) }
+    panel.startCommit(seen) {
+      panel.control.commitAndPush(
+        $0, rejectingAsMismatch: rejectsCommit, requiredPartials: requiredPartials)
+    }
   }
 
   /// 最後のコミットを取り消す（見えていた HEAD のときだけ）。

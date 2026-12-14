@@ -179,10 +179,22 @@ extension GitRepoPartialTests {
     XCTAssertTrue(lsAfterCompat.range(of: Data(compatName.utf8)) != nil)
     XCTAssertNil(lsAfterCompat.range(of: Data(canonicalName.utf8)))
     XCTAssertFalse(repo.git(["status", "--porcelain"]).stdoutText.contains("?? \(compatName)"))
+  }
 
-    // 4 バイト絵文字で UTF-8-MAC が EILSEQ を返すときは元パスへフォールバックし、ステージも成立する。
+  /// 4 バイト絵文字で `UTF-8-MAC` が `EILSEQ` を返す成分のみ元成分を維持し、別成分の NFD は個別に NFC 化する。
+  func testPrecomposeUTF8MacNormalizesPerComponentWithEmojiAndNFDDir() throws {
+    let git = try repo.open()
+    XCTAssertTrue(repo.git(["config", "core.precomposeunicode", "true"]).isSuccess)
+
     let emojiName = "\u{304B}\u{3099}\u{1F600}.txt"
-    XCTAssertEqual(GitRepo.precomposeUTF8Mac(emojiName), emojiName)
+    XCTAssertTrue(GitRepo.precomposeUTF8Mac(emojiName).utf8Equals(emojiName))
+    let nfdDirEmojiFile = "\u{304B}\u{3099}/\u{1F600}.txt"
+    let nfcDirEmojiFile = "\u{304C}/\u{1F600}.txt"
+    XCTAssertTrue(GitRepo.precomposeUTF8Mac(nfdDirEmojiFile).utf8Equals(nfcDirEmojiFile))
+    let emojiDirNfdFile = "\u{1F600}/\u{304B}\u{3099}.txt"
+    let emojiDirNfcFile = "\u{1F600}/\u{304C}.txt"
+    XCTAssertTrue(GitRepo.precomposeUTF8Mac(emojiDirNfdFile).utf8Equals(emojiDirNfcFile))
+
     try repo.write(emojiName, "hi\n")
     XCTAssertNil(
       runStage(
@@ -192,6 +204,21 @@ extension GitRepoPartialTests {
           expectedWorktree: .digest(try fileDigest(emojiName)),
           selection: .init(newLines: [0]))))
     XCTAssertTrue(repo.git(["ls-files", "-s", "-z"]).stdout.range(of: Data(emojiName.utf8)) != nil)
+
+    try repo.write(nfdDirEmojiFile, "one\ntwo\n")
+    XCTAssertNil(
+      runStage(
+        git,
+        GitPartialStage(
+          path: nfdDirEmojiFile, expectedIndex: .absent,
+          expectedWorktree: .digest(try fileDigest(nfdDirEmojiFile)),
+          selection: .init(newLines: [0]))))
+    XCTAssertTrue(
+      repo.git(["ls-files", "-s", "-z"]).stdout.range(of: Data(nfcDirEmojiFile.utf8)) != nil)
+    let statusZ = repo.git(["status", "--porcelain", "-z", "-uall"]).stdout
+    XCTAssertNotNil(statusZ.range(of: Data("AM \(nfcDirEmojiFile)".utf8)))
+    XCTAssertNil(statusZ.range(of: Data("?? \(nfcDirEmojiFile)".utf8)))
+    XCTAssertNil(statusZ.range(of: Data("?? \(nfdDirEmojiFile)".utf8)))
   }
 
   func testUnsupportedTypesConflictsAndInitialMismatchesAreRejectedWithoutTouchingState() throws {

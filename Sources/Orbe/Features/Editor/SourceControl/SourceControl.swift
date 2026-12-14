@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 /// 面の側が知らせを受ける者（同じ worktree を見ているソース管理パネル）。
 @MainActor
@@ -164,8 +163,6 @@ final class SourceControl {
   private(set) var failure: Failure?
   @ObservationIgnored private var observers: [WeakObserver] = []
   @ObservationIgnored private var nextOrder = 0
-  /// 完了前の部分ステージ／部分解除の成否トークン（実行中連続コミットの開始直前検査に使う）。
-  @ObservationIgnored var activePartialTokens: [PartialWriteToken] = []
 
   private struct WeakObserver {
     weak var value: SourceControlObserver?
@@ -302,11 +299,7 @@ final class SourceControl {
   func finish(_ operation: Operation, _ outcome: GitWriteFailure?) {
     operation.isRunning = false
     operation.longDelay.cancel()
-    if let token = operation.partialToken {
-      token.markFinished(outcome)
-      activePartialTokens.removeAll { $0 === token }
-      operation.partialToken = nil
-    }
+    operation.partialToken?.markFinished(outcome)
     operations.removeAll { $0 === operation }
     finishFirstStep(operation, FirstStepOutcome(outcome))
     operation.autoFetch?.humanDidFinish()

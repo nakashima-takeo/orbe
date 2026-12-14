@@ -19,11 +19,6 @@ extension String {
   }
 }
 
-/// Unicode 正準等価ではなく UTF-8 バイト列の厳密一致。
-public func utf8Equal(_ lhs: String, _ rhs: String) -> Bool {
-  lhs.utf8Equals(rhs)
-}
-
 /// Optional 文字列の UTF-8 バイト列厳密一致。
 public func utf8Equal(_ lhs: String?, _ rhs: String?) -> Bool {
   switch (lhs, rhs) {

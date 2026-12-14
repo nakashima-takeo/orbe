@@ -54,15 +54,39 @@ extension GitRepo {
     }
   }
 
-  /// macOS の git（`compat/precompose_utf8.c`）と同一の `libiconv`（`UTF-8-MAC` → `UTF-8`）で正規化する。
-  /// 4 バイト絵文字等で `iconv` が変換失敗したときは元パスをそのまま返す。
+  /// macOS の git（`compat/precompose_utf8.c`）と同一の `libiconv`（`UTF-8-MAC` → `UTF-8`）で
+  /// UTF-8 バイト `/` 区切りの成分ごとに正規化する。4 バイト絵文字等で `iconv` が変換失敗した成分のみ元成分を保つ。
   static func precomposeUTF8Mac(_ path: String) -> String {
     guard !path.isEmpty else { return path }
-    let cd = iconv_open("UTF-8", "UTF-8-MAC")
-    guard cd != iconv_t(bitPattern: -1) else { return path }
+    guard let cd = iconv_open("UTF-8", "UTF-8-MAC"), cd != iconv_t(bitPattern: -1) else {
+      return path
+    }
     defer { iconv_close(cd) }
 
-    var input = Array(path.utf8).map { CChar(bitPattern: $0) }
+    let components = path.utf8.split(
+      separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
+    var result: [UInt8] = []
+    result.reserveCapacity(path.utf8.count)
+    for (index, component) in components.enumerated() {
+      if index > 0 { result.append(UInt8(ascii: "/")) }
+      guard component.contains(where: { $0 >= 0x80 }) else {
+        result.append(contentsOf: component)
+        continue
+      }
+      if let converted = precomposeUTF8MacComponent(component, descriptor: cd) {
+        result.append(contentsOf: converted)
+      } else {
+        result.append(contentsOf: component)
+      }
+      _ = iconv(cd, nil, nil, nil, nil)
+    }
+    return String(bytes: result, encoding: .utf8) ?? path
+  }
+
+  private static func precomposeUTF8MacComponent(
+    _ component: Substring.UTF8View, descriptor cd: iconv_t
+  ) -> [UInt8]? {
+    var input = component.map { CChar(bitPattern: $0) }
     var output = [CChar](repeating: 0, count: max(input.count * 2, 32))
     var inOffset = 0
     var outOffset = 0
@@ -89,11 +113,10 @@ extension GitRepo {
           output.append(contentsOf: repeatElement(0, count: output.count))
           continue
         }
-        return path
+        return nil
       }
     }
-    let bytes = output.prefix(outOffset).map { UInt8(bitPattern: $0) }
-    return String(bytes: bytes, encoding: .utf8) ?? path
+    return output.prefix(outOffset).map { UInt8(bitPattern: $0) }
   }
 
   private func resolveUntrackedMode(
@@ -200,7 +223,9 @@ extension GitRepo {
       return value == "unspecified" || value == "unset"
     }
     guard isNone("filter"), isNone("ident"), isNone("working-tree-encoding") else { return false }
-    if values["text"] == "auto" { return true }
+    if values["text"] == "auto" || (values["text"] == "unspecified" && values["crlf"] == "auto") {
+      return true
+    }
     return values["text"] == "unspecified" && isNone("eol") && isNone("crlf")
   }
 

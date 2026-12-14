@@ -36,9 +36,13 @@ extension EditorDocumentBackgroundTests {
     XCTAssertFalse(utf8Equal(String??.some(nfc), String??.some(nfd)))
     XCTAssertFalse(utf8Equal(String??.none, String??.some(nil)))
     // 非連続 NSString ブリッジ経由でも UTF-8 厳密比較が成立する。
-    let bridgedNFD = NSString(string: nfd) as String
+    let units = Array(nfd.utf16)
+    let bridgedNFD = NSString(characters: units, length: units.count) as String
+    XCTAssertFalse(bridgedNFD.isContiguousUTF8)
     XCTAssertFalse(nfc.utf8Equals(bridgedNFD))
+    XCTAssertFalse(bridgedNFD.utf8Equals(nfc))
     XCTAssertTrue(nfd.utf8Equals(bridgedNFD))
+    XCTAssertTrue(bridgedNFD.utf8Equals(nfd))
 
     let (document, _) = try open("nfc.txt", nfd)
     document.baseline = nfc

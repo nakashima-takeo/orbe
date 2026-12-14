@@ -22,6 +22,13 @@ struct ScmOwnWrites {
     case undo
     /// プル・同期。HEAD を動かし、ステージ済みは新しい HEAD との差のまま残るとみなす（残らなければコミットの照合が断る）。
     case pull
+
+    var isPartialIndexWrite: Bool {
+      switch self {
+      case .partialStage, .partialUnstage: true
+      default: false
+      }
+    }
   }
 
   private struct Entry {
@@ -78,11 +85,19 @@ struct ScmOwnWrites {
     entries.removeAll { $0.finish.map { $0.statusNumber <= rowsNumber } ?? false }
   }
 
-  /// 失敗した未反映の部分ステージが残っているか（最新 status が行へ反映されるまでコミットを拒否する）。
-  var hasFailedPartialStage: Bool {
+  /// 失敗した未反映の部分ステージまたは部分解除が残っているか（最新 status が行へ反映されるまでコミットを拒否する）。
+  var hasFailedPartialIndexWrite: Bool {
     entries.contains { entry in
-      guard case .partialStage = entry.kind, let finish = entry.finish else { return false }
+      guard entry.kind.isPartialIndexWrite, let finish = entry.finish else { return false }
       return finish.outcome != .passed
+    }
+  }
+
+  /// 未完了の部分ステージ・部分解除に紐づく成否トークン（写しを取った時点で捕捉し、以後の失敗完了でも拒否する）。
+  var pendingPartialTokens: [SourceControl.PartialWriteToken] {
+    entries.compactMap { entry in
+      guard entry.kind.isPartialIndexWrite, entry.finish == nil else { return nil }
+      return entry.operation.partialToken
     }
   }
 
@@ -138,13 +153,8 @@ struct ScmOwnWrites {
       case .discard(let rows):
         guard !failed else { return }
         for row in rows { committable[row.path] = nil }
-      case .partialStage(let path):
-        // 部分ステージは原子的 CAS 更新のため、失敗時は 1 バイトも書かず元の staged 照合を維持する。
-        guard !failed else { return }
-        staged[path] = nil
-        unknown.insert(path)
-      case .partialUnstage(let path):
-        // 部分解除も原子的 CAS 更新のため、失敗時は元の staged 照合を維持し unknown へ逃がさない。
+      case .partialStage(let path), .partialUnstage(let path):
+        // 部分ステージ・部分解除は原子的 CAS 更新のため、失敗時は元の staged 照合を維持し unknown へ逃がさない。
         guard !failed else { return }
         staged[path] = nil
         unknown.insert(path)

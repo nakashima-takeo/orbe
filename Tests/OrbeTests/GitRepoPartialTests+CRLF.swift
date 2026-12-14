@@ -169,14 +169,17 @@ extension GitRepoPartialTests {
     XCTAssertTrue(repo.git(["diff", "--cached", "--", "da.dat"]).stdoutText.isEmpty)
   }
 
-  /// 旧 `crlf` / `crlf=input` 属性が設定されているときは `has_crlf_in_index` で無変換バイパスせず LF 正規化する。
+  /// 旧 `crlf` / `crlf=input` 属性は `has_crlf_in_index` で無変換バイパスせず LF 正規化し、
+  /// `text` 未指定かつ `crlf=auto` は `text=auto` と同じく既存 index の生 CRLF を保つ。
   func testLegacyCRLFGitAttributeDoesNotBypassFilterNormalization() throws {
     XCTAssertTrue(repo.git(["config", "core.autocrlf", "false"]).isSuccess)
     try repo.write("legacy.oldcrlf", "a\r\nb\r\n")
     try repo.write("input.oldin", "a\r\nb\r\n")
+    try repo.write("auto.oldauto", "a\r\nb\r\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "raw"]).isSuccess)
-    try repo.write(".gitattributes", "*.oldcrlf crlf\n*.oldin crlf=input\n")
+    try repo.write(
+      ".gitattributes", "*.oldcrlf crlf\n*.oldin crlf=input\n*.oldauto crlf=auto\n")
 
     let git = try repo.open()
     for file in ["legacy.oldcrlf", "input.oldin"] {
@@ -190,5 +193,15 @@ extension GitRepoPartialTests {
             selection: .init(oldLines: [0], newLines: [0]))))
       XCTAssertEqual(indexRawBytes(file), Data("A\nb\n".utf8), file)
     }
+
+    try repo.write("auto.oldauto", "A\r\nb\r\n")
+    XCTAssertNil(
+      runStage(
+        git,
+        GitPartialStage(
+          path: "auto.oldauto", expectedIndex: .blob(oid: indexOid("auto.oldauto")),
+          expectedWorktree: .digest(try fileDigest("auto.oldauto")),
+          selection: .init(oldLines: [0], newLines: [0]))))
+    XCTAssertEqual(indexRawBytes("auto.oldauto"), Data("A\r\nb\r\n".utf8))
   }
 }
