@@ -49,6 +49,15 @@ extension DiffStageTests {
       delInline.actions[1].selection, LinePatch.Selection(oldLines: [0, 1], newLines: []))
     XCTAssertEqual(delInline.actions[1].lineCount, 2)
 
+    let delSide = DiffRows.stagedSide(
+      delHunks, old: DiffRows.Side(contentRope), new: DiffRows.Side(emptyRope),
+      stage: .init(mode: .twoWay(bucket: .unstaged, valid: validDel), selection: nil))
+    XCTAssertEqual(effectiveSpan(ofLine: 0, in: delSide.left.spans)?.numberSelectGroup, 1)
+    XCTAssertNotNil(effectiveSpan(ofLine: 0, in: delSide.left.spans)?.gutterButtons)
+    XCTAssertNil(effectiveSpan(ofLine: 0, in: delSide.right.spans)?.numberSelectGroup)
+    XCTAssertEqual(
+      delSide.actions[1].selection, LinePatch.Selection(oldLines: [0, 1], newLines: []))
+
     // 3 層（String 版 index）でも両側実在の空側上限 0 が一致する
     XCTAssertEqual(
       DiffStage.ValidLines(old: DiffStage.SideText(""), new: DiffStage.SideText("a\nb")),
@@ -94,5 +103,41 @@ extension DiffStageTests {
       DiffStage.intersects(
         selection: sentinelSel, bucket: .unstaged, old: 0..<0, new: 0..<(lineCount + 1),
         valid: valid))
+  }
+
+  /// 大規模非交差ハンクの並列左右（`emitNonIntersectingSideLeftDocument` / `RightDocument`）も
+  /// 境界点のみに O(1) 畳みされ、削除側・追加側ともにセンチネル境界で属性が正しく切り替わる。
+  func testLargeNonIntersectingSideHunkFoldsSpansAtBoundaries() {
+    let lineCount = 10_000
+    let rope = TextRope(String(repeating: "x\n", count: lineCount))
+
+    let delHunks = DiffRows.hunks(old: rope, new: nil, limit: EditorDiff.hunkLimit)
+    let delValid = DiffStage.ValidLines(old: rope, new: nil)
+    let delSide = DiffRows.stagedSide(
+      delHunks, old: DiffRows.Side(rope), new: DiffRows.Side(nil),
+      stage: .init(mode: .twoWay(bucket: .staged, valid: delValid), selection: nil))
+    XCTAssertEqual(delSide.left.spans.count, 2, "削除側並列左面も先頭と末尾センチネル境界の 2 件のみ")
+    XCTAssertEqual(delSide.left.spans[0].line, 0)
+    XCTAssertEqual(delSide.left.spans[0].numberSelectGroup, 0)
+    XCTAssertEqual(delSide.left.spans[0].gutterFill, DiffActionGutter.stagedFill)
+    XCTAssertNotNil(delSide.left.spans[0].gutterButtons)
+    XCTAssertEqual(delSide.left.spans[1].line, lineCount)
+    XCTAssertNil(delSide.left.spans[1].numberSelectGroup)
+    XCTAssertNil(delSide.left.spans[1].gutterFill)
+    XCTAssertNil(delSide.left.spans[1].gutterButtons)
+    XCTAssertEqual(delSide.actions[0].target, .hunk(old: 0..<lineCount, new: 0..<0))
+    XCTAssertEqual(delSide.actions[0].lineCount, lineCount)
+
+    let addHunks = DiffRows.hunks(old: nil, new: rope, limit: EditorDiff.hunkLimit)
+    let addValid = DiffStage.ValidLines(old: nil, new: rope)
+    let addSide = DiffRows.stagedSide(
+      addHunks, old: DiffRows.Side(nil), new: DiffRows.Side(rope),
+      stage: .init(mode: .twoWay(bucket: .unstaged, valid: addValid), selection: nil))
+    XCTAssertEqual(addSide.right.spans.count, 2, "追加側並列右面も先頭と末尾センチネル境界の 2 件のみ")
+    XCTAssertEqual(addSide.right.spans[0].line, 0)
+    XCTAssertEqual(addSide.right.spans[0].numberSelectGroup, 1)
+    XCTAssertEqual(addSide.right.spans[1].line, lineCount)
+    XCTAssertNil(addSide.right.spans[1].numberSelectGroup)
+    XCTAssertEqual(addSide.actions[1].target, .hunk(old: 0..<0, new: 0..<lineCount))
   }
 }

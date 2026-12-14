@@ -43,6 +43,59 @@ extension DiffStageTests {
           LinePatch.Selection(oldLines: [], newLines: [0]),
           LinePatch.Selection(oldLines: [], newLines: [1]),
         ], "\(name): 並列でも上段に有効行 1 の解除ボタンが付く")
+      try assertAMOverlapRowAttributes(
+        name: name, appended: work == "a\nb\nc\n", inlineBuilt: inlineBuilt, sideBuilt: sideBuilt)
+    }
+  }
+
+  private func assertAMOverlapRowAttributes(
+    name: String, appended: Bool, inlineBuilt: DiffRows.StagedInline, sideBuilt: DiffRows.StagedSide
+  ) throws {
+    let inlineLines = inlineBuilt.rows.insertions.flatMap { ins -> [InsertedLine] in
+      if case .lines(let lines) = ins.content { return lines }
+      return []
+    }
+    let inlineUpper = inlineLines.filter { $0.style == DiffStyle.stepStagedAdded }
+    XCTAssertEqual(inlineUpper.map(\.line), [1, 2], "\(name): インライン上段は行 1＋センチネル行 2")
+    XCTAssertEqual(inlineUpper[0].gutterFill, DiffActionGutter.stagedFill, "\(name): 上段有効行のガター塗り")
+    XCTAssertNotNil(inlineUpper[0].gutterButtons, "\(name): 上段有効行の解除ボタン")
+    XCTAssertEqual(inlineUpper[0].numberSelectGroup, 0, "\(name): 上段有効行の選択グループ")
+    XCTAssertNil(inlineUpper[1].gutterFill, "\(name): 上段センチネル行にガター塗りなし")
+    XCTAssertNil(inlineUpper[1].gutterButtons, "\(name): 上段センチネル行にボタンなし")
+    XCTAssertNil(inlineUpper[1].numberSelectGroup, "\(name): 上段センチネル行は選択不可")
+
+    let sideLeftLines = sideBuilt.left.insertions.flatMap { ins -> [InsertedLine] in
+      if case .lines(let lines) = ins.content { return lines }
+      return []
+    }
+    let sideRightLines = sideBuilt.right.insertions.flatMap { ins -> [InsertedLine] in
+      if case .lines(let lines) = ins.content { return lines }
+      return []
+    }
+    let upperLeftPads = sideLeftLines.filter { $0.style == DiffStyle.stepStagedPad }
+    XCTAssertEqual(upperLeftPads.count, 2, "\(name): 並列上段の左詰め物は有効 1＋センチネル 1")
+    XCTAssertEqual(upperLeftPads[0].gutterFill, DiffActionGutter.stagedFill)
+    XCTAssertNotNil(upperLeftPads[0].gutterButtons)
+    XCTAssertNil(upperLeftPads[1].gutterFill)
+    XCTAssertNil(upperLeftPads[1].gutterButtons)
+    let upperRight = sideRightLines.filter { $0.style == DiffStyle.stepStagedAdded }
+    XCTAssertEqual(upperRight.map(\.line), [1, 2])
+    XCTAssertEqual(upperRight.map(\.numberSelectGroup), [0, nil])
+
+    if appended {
+      let lowerPads = sideLeftLines.filter { $0.style == DiffStyle.stepUnstagedPad }
+      XCTAssertEqual(lowerPads.count, 1, "\(name): 並列下段追記の左詰め物にボタンが付く")
+      XCTAssertNotNil(lowerPads[0].gutterButtons)
+      XCTAssertNil(lowerPads[0].gutterFill)
+      let addedSpan = try XCTUnwrap(effectiveSpan(ofLine: 2, in: sideBuilt.right.spans))
+      XCTAssertEqual(addedSpan.style, DiffStyle.stepUnstagedAdded)
+      XCTAssertEqual(addedSpan.numberSelectGroup, 1)
+    } else {
+      let lowerRemoved = sideLeftLines.filter { $0.style == DiffStyle.stepUnstagedRemoved }
+      XCTAssertEqual(lowerRemoved.map(\.line), [2], "\(name): 並列下段の末尾改行削除行")
+      XCTAssertEqual(lowerRemoved[0].numberSelectGroup, 1)
+      XCTAssertNotNil(lowerRemoved[0].gutterButtons)
+      XCTAssertNil(lowerRemoved[0].gutterFill)
     }
   }
 

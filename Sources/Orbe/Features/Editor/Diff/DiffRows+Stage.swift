@@ -349,25 +349,18 @@ extension DiffRows {
     private mutating func makeSelectionButtons(
       for bucket: DiffStageBucket, selection: LinePatch.Selection
     ) -> GutterButtons {
-      let count = selection.oldLines.count + selection.newLines.count
       switch bucket {
       case .unstaged:
         let discardId = appendAction(
-          DiffStageAction(
-            bucket: .unstaged, operation: .discard, selection: selection,
-            isSelectedLines: true, lineCount: count))
+          DiffStageAction(bucket: .unstaged, operation: .discard, selection: selection))
         let stageId = appendAction(
-          DiffStageAction(
-            bucket: .unstaged, operation: .stage, selection: selection,
-            isSelectedLines: true, lineCount: count))
+          DiffStageAction(bucket: .unstaged, operation: .stage, selection: selection))
         return GutterButtons(
           leading: GutterButton(id: discardId, style: DiffActionGutter.discard),
           trailing: GutterButton(id: stageId, style: DiffActionGutter.stageSelected))
       case .staged:
         let unstageId = appendAction(
-          DiffStageAction(
-            bucket: .staged, operation: .unstage, selection: selection,
-            isSelectedLines: true, lineCount: count))
+          DiffStageAction(bucket: .staged, operation: .unstage, selection: selection))
         return GutterButtons(
           leading: nil,
           trailing: GutterButton(id: unstageId, style: DiffActionGutter.unstage))

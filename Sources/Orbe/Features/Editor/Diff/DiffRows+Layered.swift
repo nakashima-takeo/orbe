@@ -67,13 +67,13 @@ extension DiffRows {
 
   private struct LayeredInlineBuilder {
     let stage: LayeredStage?
-    var builder: StageGutterBuilder?
+    var builder: StageGutterBuilder
     var insertions = InsertionWriter()
     var spans: SpanWriter
 
     init(limit: Int, stage: LayeredStage?) {
       self.stage = stage
-      self.builder = stage.map { StageGutterBuilder(selection: $0.selection) }
+      self.builder = StageGutterBuilder(selection: stage?.selection)
       self.spans = SpanWriter(limit: limit)
     }
 
@@ -99,20 +99,19 @@ extension DiffRows {
       return StagedInline(
         rows: SurfaceRows(
           insertions: insertions.finish(), spans: spans.items, folds: folds.map(\.new)),
-        actions: builder?.actions ?? [])
+        actions: builder.actions)
     }
 
     private mutating func appendNonOverlap(
       _ seg: DiffLayers.Segment, bucket: DiffStageBucket, model: (old: Range<Int>, new: Range<Int>)
     ) {
-      if let stage, var gutter = builder {
+      if let stage {
         let valid = bucket == .staged ? stage.stagedValid : stage.unstagedValid
         let map = StageHunkMap(
           bucket: bucket, valid: valid, oldDisplay: seg.head, newDisplay: seg.worktree,
           model: model)
-        gutter.appendInlineHunk(
+        builder.appendInlineHunk(
           map, styles: .forTwoWay(bucket), source: 0, insertions: &insertions, spans: &spans)
-        builder = gutter
         return
       }
       if !seg.head.isEmpty {
@@ -163,13 +162,13 @@ extension DiffRows {
     }
 
     private mutating func appendStagedHunk(_ hunk: LineHunk, boundary: Int) {
-      if let stage, var gutter = builder {
+      if let stage {
         let map = StageHunkMap(
           bucket: .staged, valid: stage.stagedValid, oldDisplay: hunk.oldLines,
           newDisplay: hunk.newLines)
-        var state = gutter.beginHunk(map)
+        var state = builder.beginHunk(map)
         for line in hunk.oldLines {
-          let row = gutter.inlineRowState(side: .old, modelLine: line, map: map, state: &state)
+          let row = builder.inlineRowState(side: .old, modelLine: line, map: map, state: &state)
           insertions.appendLine(
             at: boundary,
             InsertedLine(
@@ -178,7 +177,7 @@ extension DiffRows {
               gutterButtons: row.gutter.buttons, numberSelectGroup: row.gutter.selectGroup))
         }
         for line in hunk.newLines {
-          let row = gutter.inlineRowState(side: .new, modelLine: line, map: map, state: &state)
+          let row = builder.inlineRowState(side: .new, modelLine: line, map: map, state: &state)
           insertions.appendLine(
             at: boundary,
             InsertedLine(
@@ -186,7 +185,6 @@ extension DiffRows {
               override: row.override, gutterFill: row.gutter.fill,
               gutterButtons: row.gutter.buttons, numberSelectGroup: row.gutter.selectGroup))
         }
-        builder = gutter
         return
       }
       if !hunk.oldLines.isEmpty {
@@ -211,13 +209,12 @@ extension DiffRows {
         if hunk.newLines.lowerBound > wPos {
           spans.emit(wPos, style: DiffStyle.stepUnstagedContext)
         }
-        if let stage, var gutter = builder {
+        if let stage {
           let map = StageHunkMap(
             bucket: .unstaged, valid: stage.unstagedValid, oldDisplay: hunk.oldLines,
             newDisplay: hunk.newLines)
-          gutter.appendInlineHunk(
+          builder.appendInlineHunk(
             map, styles: .overlapUnstaged, source: 1, insertions: &insertions, spans: &spans)
-          builder = gutter
         } else {
           if !hunk.oldLines.isEmpty {
             insertions.appendLines(

@@ -45,6 +45,75 @@ extension DiffLayersTests {
     XCTAssertEqual(bigSegs[1].worktree, 99..<100)
   }
 
+  private struct MultiLineAMCase {
+    let name: String
+    let index: String
+    let work: String
+    let expectedKinds: [String]
+    let expectedProgress: DiffStageProgress
+    let expectedUnstageLines: [Set<Int>]
+  }
+
+  /// `AM` で最終実体行を含む複数行編集や空ファイル化を行っても、`.overlap` 上段のステージ済みハンクが偽分裂せず
+  /// 単一ハンク・単一解除ボタン・正確な進捗比を保つ。
+  func testAMMultiLineEditIncludingLastLineAndEmptyWorktreeDoNotSplitUpperOverlap() throws {
+    let cases = [
+      MultiLineAMCase(
+        name: "AM 全2行編集", index: "a\nb\n", work: "A\nB\n", expectedKinds: ["O"],
+        expectedProgress: DiffStageProgress(staged: 1, total: 2), expectedUnstageLines: [[0, 1]]),
+      MultiLineAMCase(
+        name: "AM 作業ツリー空ファイル化", index: "a\nb\n", work: "", expectedKinds: ["O"],
+        expectedProgress: DiffStageProgress(staged: 1, total: 2), expectedUnstageLines: [[0, 1]]),
+      MultiLineAMCase(
+        name: "AM 3行中後半2行編集", index: "a\nb\nc\n", work: "a\nB\nC\n", expectedKinds: ["S", "O"],
+        expectedProgress: DiffStageProgress(staged: 2, total: 3),
+        expectedUnstageLines: [[0], [1, 2]]),
+    ]
+    for sample in cases { try verifyMultiLineAMCase(sample) }
+  }
+
+  private func verifyMultiLineAMCase(_ sample: MultiLineAMCase) throws {
+    let limit = LineDiff.Limit.edits(10_000)
+    let indexRope = TextRope(sample.index)
+    let workRope = TextRope(sample.work)
+    let stagedValid = DiffStage.ValidLines(old: nil, new: indexRope)
+    let unstagedValid = DiffStage.ValidLines(old: indexRope, new: workRope)
+    let segments = DiffLayers.merge(
+      staged: DiffRows.hunks(old: nil, new: indexRope, limit: limit),
+      unstaged: DiffRows.hunks(old: indexRope, new: workRope, limit: limit),
+      stagedIndexValidLimit: stagedValid.newLimit)
+    let kinds = segments.map { seg -> String in
+      switch seg.kind {
+      case .staged: "S"
+      case .unstaged: "U"
+      case .overlap: "O"
+      }
+    }
+    XCTAssertEqual(kinds, sample.expectedKinds, sample.name)
+    let overlap = try XCTUnwrap(
+      segments.compactMap { seg -> [LineHunk]? in
+        if case .overlap(let sHunks, _) = seg.kind { return sHunks }
+        return nil
+      }.first, sample.name)
+    XCTAssertEqual(overlap.count, 1, "\(sample.name): .overlap 上段ハンクが偽分裂しない")
+    XCTAssertEqual(
+      DiffStage.stageProgress(
+        segments: segments, stagedValid: stagedValid, unstagedValid: unstagedValid),
+      sample.expectedProgress, sample.name)
+    let mode = DiffStage.Mode.layered(stagedValid: stagedValid, unstagedValid: unstagedValid)
+    let inlineBuilt = DiffRows.stagedLayeredInline(
+      segments, new: DiffRows.Side(workRope), stage: .init(mode: mode, selection: nil))
+    let sideBuilt = DiffRows.stagedLayeredSide(
+      segments, old: DiffRows.Side(nil), new: DiffRows.Side(workRope),
+      stage: .init(mode: mode, selection: nil))
+    XCTAssertEqual(
+      inlineBuilt.actions.filter { $0.operation == .unstage }.map(\.selection.newLines),
+      sample.expectedUnstageLines, "\(sample.name): インライン解除対象行")
+    XCTAssertEqual(
+      sideBuilt.actions.filter { $0.operation == .unstage }.map(\.selection.newLines),
+      sample.expectedUnstageLines, "\(sample.name): 並列解除対象行")
+  }
+
   private func verifySentinelCase(_ sample: SentinelCase) {
     let limit = LineDiff.Limit.edits(10_000)
     let indexRope = TextRope(sample.index)

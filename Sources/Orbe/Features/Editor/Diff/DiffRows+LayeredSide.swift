@@ -13,13 +13,13 @@ extension DiffRows {
 
   private struct LayeredSideBuilder {
     let stage: LayeredStage?
-    var builder: StageGutterBuilder?
+    var builder: StageGutterBuilder
     var left: SideWriter
     var right: SideWriter
 
     init(oldLimit: Int, newLimit: Int, stage: LayeredStage?) {
       self.stage = stage
-      self.builder = stage.map { StageGutterBuilder(selection: $0.selection) }
+      self.builder = StageGutterBuilder(selection: stage?.selection)
       self.left = SideWriter(limit: oldLimit)
       self.right = SideWriter(limit: newLimit)
     }
@@ -42,19 +42,18 @@ extension DiffRows {
           insertions: left.insertions.finish(), spans: left.spans.items, folds: folds.map(\.old)),
         right: SurfaceRows(
           insertions: right.insertions.finish(), spans: right.spans.items, folds: folds.map(\.new)),
-        actions: builder?.actions ?? [])
+        actions: builder.actions)
     }
 
     private mutating func appendNonOverlap(
       _ seg: DiffLayers.Segment, bucket: DiffStageBucket, model: (old: Range<Int>, new: Range<Int>)
     ) {
-      if let stage, var gutter = builder {
+      if let stage {
         let valid = bucket == .staged ? stage.stagedValid : stage.unstagedValid
         let map = StageHunkMap(
           bucket: bucket, valid: valid, oldDisplay: seg.head, newDisplay: seg.worktree,
           model: model)
-        gutter.appendSideDocumentHunk(map, styles: .forTwoWay(bucket), left: &left, right: &right)
-        builder = gutter
+        builder.appendSideDocumentHunk(map, styles: .forTwoWay(bucket), left: &left, right: &right)
         return
       }
       if !seg.head.isEmpty { left.spans.emit(seg.head.lowerBound, style: DiffStyle.removed) }
@@ -110,23 +109,21 @@ extension DiffRows {
     }
 
     private mutating func appendStagedHunk(_ hunk: LineHunk, rightBoundary: Int) {
-      guard let stage, var gutter = builder else {
+      guard let stage else {
         appendPlainStagedHunk(hunk, rightBoundary: rightBoundary)
         return
       }
       let map = StageHunkMap(
         bucket: .staged, valid: stage.stagedValid, oldDisplay: hunk.oldLines,
         newDisplay: hunk.newLines)
-      var state = gutter.beginHunk(map)
+      var state = builder.beginHunk(map)
       if !state.intersects {
-        appendNonIntersectingSideStagedHunk(
-          map, rightBoundary: rightBoundary, state: &state, gutter: &gutter)
-        builder = gutter
+        appendNonIntersectingSideStagedHunk(map, rightBoundary: rightBoundary, state: &state)
         return
       }
       let count = max(hunk.oldLines.count, hunk.newLines.count)
       for k in 0..<count {
-        let row = gutter.sideRowState(k: k, map: map, state: &state)
+        let row = builder.sideRowState(k: k, map: map, state: &state)
         if k < hunk.oldLines.count {
           left.spans.emit(
             hunk.oldLines.lowerBound + k, style: DiffStyle.stepStagedRemoved,
@@ -151,16 +148,14 @@ extension DiffRows {
             at: rightBoundary, InsertedLine(style: DiffStyle.stepStagedPad))
         }
       }
-      builder = gutter
     }
 
     private mutating func appendNonIntersectingSideStagedHunk(
-      _ map: StageHunkMap, rightBoundary: Int, state: inout StageHunkState,
-      gutter: inout StageGutterBuilder
+      _ map: StageHunkMap, rightBoundary: Int, state: inout StageHunkState
     ) {
-      gutter.emitNonIntersectingSideLeftDocument(
+      builder.emitNonIntersectingSideLeftDocument(
         map, style: DiffStyle.stepStagedRemoved, state: &state, spans: &left.spans)
-      gutter.emitNonIntersectingSideLeftPads(
+      builder.emitNonIntersectingSideLeftPads(
         map, style: DiffStyle.stepStagedPad, boundary: map.oldDisplay.upperBound, state: &state,
         insertions: &left.insertions)
       let newValid = state.validNew.count
@@ -223,23 +218,21 @@ extension DiffRows {
     }
 
     private mutating func appendUnstagedHunk(_ hunk: LineHunk, leftBoundary: Int) {
-      guard let stage, var gutter = builder else {
+      guard let stage else {
         appendPlainUnstagedHunk(hunk, leftBoundary: leftBoundary)
         return
       }
       let map = StageHunkMap(
         bucket: .unstaged, valid: stage.unstagedValid, oldDisplay: hunk.oldLines,
         newDisplay: hunk.newLines)
-      var state = gutter.beginHunk(map)
+      var state = builder.beginHunk(map)
       if !state.intersects {
-        appendNonIntersectingSideUnstagedHunk(
-          map, leftBoundary: leftBoundary, state: &state, gutter: &gutter)
-        builder = gutter
+        appendNonIntersectingSideUnstagedHunk(map, leftBoundary: leftBoundary, state: &state)
         return
       }
       let count = max(hunk.oldLines.count, hunk.newLines.count)
       for k in 0..<count {
-        let row = gutter.sideRowState(k: k, map: map, state: &state)
+        let row = builder.sideRowState(k: k, map: map, state: &state)
         if k < hunk.oldLines.count {
           left.insertions.appendLine(
             at: leftBoundary,
@@ -264,15 +257,13 @@ extension DiffRows {
             at: hunk.newLines.upperBound, InsertedLine(style: DiffStyle.stepUnstagedPad))
         }
       }
-      builder = gutter
     }
 
     private mutating func appendNonIntersectingSideUnstagedHunk(
-      _ map: StageHunkMap, leftBoundary: Int, state: inout StageHunkState,
-      gutter: inout StageGutterBuilder
+      _ map: StageHunkMap, leftBoundary: Int, state: inout StageHunkState
     ) {
       for k in 0..<map.oldDisplay.count {
-        let row = gutter.sideRowState(k: k, map: map, state: &state)
+        let row = builder.sideRowState(k: k, map: map, state: &state)
         left.insertions.appendLine(
           at: leftBoundary,
           InsertedLine(
@@ -280,10 +271,10 @@ extension DiffRows {
             gutterFill: row.gutterFill, gutterButtons: row.gutterButtons,
             numberSelectGroup: row.leftSelectGroup))
       }
-      gutter.emitNonIntersectingSideLeftPads(
+      builder.emitNonIntersectingSideLeftPads(
         map, style: DiffStyle.stepUnstagedPad, boundary: leftBoundary, state: &state,
         insertions: &left.insertions)
-      gutter.emitNonIntersectingSideRightDocument(
+      builder.emitNonIntersectingSideRightDocument(
         map, style: DiffStyle.stepUnstagedAdded, state: state, spans: &right.spans)
       right.insertions.appendPads(
         at: map.newDisplay.upperBound, count: map.oldDisplay.count - map.newDisplay.count,

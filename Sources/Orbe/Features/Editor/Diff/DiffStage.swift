@@ -79,8 +79,6 @@ struct DiffStageAction: Equatable, Sendable {
   let bucket: DiffStageBucket
   let operation: Operation
   let target: Target
-  let isSelectedLines: Bool
-  let lineCount: Int
 
   init(
     bucket: DiffStageBucket, operation: Operation, oldRange: Range<Int>, newRange: Range<Int>
@@ -88,19 +86,25 @@ struct DiffStageAction: Equatable, Sendable {
     self.bucket = bucket
     self.operation = operation
     self.target = .hunk(old: oldRange, new: newRange)
-    self.isSelectedLines = false
-    self.lineCount = oldRange.count + newRange.count
   }
 
-  init(
-    bucket: DiffStageBucket, operation: Operation, selection: LinePatch.Selection,
-    isSelectedLines: Bool, lineCount: Int
-  ) {
+  init(bucket: DiffStageBucket, operation: Operation, selection: LinePatch.Selection) {
     self.bucket = bucket
     self.operation = operation
     self.target = .lines(selection)
-    self.isSelectedLines = isSelectedLines
-    self.lineCount = lineCount
+  }
+
+  var isSelectedLines: Bool {
+    if case .lines = target { true } else { false }
+  }
+
+  var lineCount: Int {
+    switch target {
+    case .hunk(let old, let new):
+      old.count + new.count
+    case .lines(let selection):
+      selection.oldLines.count + selection.newLines.count
+    }
   }
 
   var selection: LinePatch.Selection {

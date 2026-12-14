@@ -79,8 +79,7 @@ extension EditorDiffList {
   func performSelectedAction(_ operation: DiffStageAction.Operation) {
     guard let selection = lineSelection, !selection.isEmpty else { return }
     let action = DiffStageAction(
-      bucket: selection.bucket, operation: operation, selection: selection.patchSelection,
-      isSelectedLines: true, lineCount: selection.count)
+      bucket: selection.bucket, operation: operation, selection: selection.patchSelection)
     onStageAction?(selection.key, action)
   }
 

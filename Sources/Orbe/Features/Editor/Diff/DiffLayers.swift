@@ -45,13 +45,14 @@ enum DiffLayers {
         continue
       }
       let range = hunk.newLines
-      // 片側不在の末尾改行センチネル領域（limit..<upperBound）だけを独立片にしないための上限。
-      let maxCut: Int? =
+      // 片側不在の末尾改行センチネル領域（sentinelLimit..<upperBound）だけを独立片にしないための境界。
+      let sentinelLimit: Int? =
         if let limit = indexValidLimit, range.lowerBound < limit, limit < range.upperBound {
-          limit - 1
+          limit
         } else {
           nil
         }
+      let upperLimit = sentinelLimit ?? range.upperBound
       while ui < unstaged.count, unstaged[ui].oldLines.upperBound <= range.lowerBound {
         ui += 1
       }
@@ -59,12 +60,14 @@ enum DiffLayers {
       var k = ui
       while k < unstaged.count, unstaged[k].oldLines.lowerBound < range.upperBound {
         let uRange = unstaged[k].oldLines
-        for rawCut in [uRange.lowerBound, uRange.upperBound] where rawCut < range.upperBound {
-          let cut = maxCut.map { min(rawCut, $0) } ?? rawCut
-          if cut > cursor {
-            result.append(LineHunk(old: hunk.oldLines, new: cursor..<cut))
-            cursor = cut
-          }
+        let lowerCut = sentinelLimit.map { min(uRange.lowerBound, $0 - 1) } ?? uRange.lowerBound
+        if lowerCut > cursor {
+          result.append(LineHunk(old: hunk.oldLines, new: cursor..<lowerCut))
+          cursor = lowerCut
+        }
+        if uRange.upperBound < upperLimit, uRange.upperBound > cursor {
+          result.append(LineHunk(old: hunk.oldLines, new: cursor..<uRange.upperBound))
+          cursor = uRange.upperBound
         }
         if uRange.upperBound <= range.upperBound { ui = k + 1 }
         k += 1
