@@ -62,6 +62,22 @@ extension ScmPanel {
     ownWrites.record(.discard(content.rows), control.discard(content))
   }
 
+  /// 指定したハンク・行だけをステージする。結果が行に出るまで、コミットの範囲に数える。
+  func stagePartial(_ request: GitPartialStage) {
+    ownWrites.record(.partialStage(request.path), control.stagePartial(request))
+  }
+
+  /// 指定したハンク・行だけのステージを解除する。
+  func unstagePartial(_ request: GitPartialUnstage) {
+    ownWrites.record(.partialUnstage(request.path), control.unstagePartial(request))
+  }
+
+  /// 指定したハンク・行だけの作業ツリー変更を破棄する（確認は呼ぶ側）。
+  func discardPartial(_ request: GitPartialDiscard, trashesFile: Bool) {
+    ownWrites.record(
+      .partialDiscard(request.path, trashesFile: trashesFile), control.discardPartial(request))
+  }
+
   /// 自分の書き込みが終わった（根のサービスの status はもう書き込み後の姿）。
   func sourceControl(
     _ control: SourceControl, firstStepDidFinish operation: SourceControl.Operation,

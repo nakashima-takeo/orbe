@@ -19,6 +19,8 @@ enum ScmFailureText {
     case .networkBusy: L10n.string(.editorScmFailureNetworkBusy, language)
     case .rewriteDuringNetwork: L10n.string(.editorScmFailureRewriteDuringNetwork, language)
     case .pushDuringRewrite: L10n.string(.editorScmFailurePushDuringRewrite, language)
+    case .unsavedForPartial: L10n.string(.editorScmFailureUnsavedForPartial, language)
+    case .diskChangedForPartial: L10n.string(.editorScmFailureDiskChangedForPartial, language)
     }
   }
 

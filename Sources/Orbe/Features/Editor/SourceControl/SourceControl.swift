@@ -145,6 +145,10 @@ final class SourceControl {
     case rewriteDuringNetwork
     /// 同じ worktree で HEAD の書き換えが列にあったので、送らなかった（書き換える前のコミットを送りうる）。
     case pushDuringRewrite
+    /// 未保存の編集があるファイルへの未ステージ部分操作を拒否した。
+    case unsavedForPartial
+    /// 未保存の編集とディスク上の外部変更が衝突しているため、未ステージ部分操作を拒否した。
+    case diskChangedForPartial
   }
 
   /// 走り始めてから実行中の札に出すまでの遅れ（短い操作で札が点滅しない）。
@@ -200,6 +204,11 @@ final class SourceControl {
   /// 消せば同じ失敗は出ず、次に起きた失敗はまた出る。
   func clearFailure() {
     failure = nil
+  }
+
+  /// 操作を始める前のガード等で断った失敗を記録する（失敗の札へ出す）。
+  func reportFailure(_ kind: Kind, cause: FailureCause) {
+    failure = Failure(kind: kind, cause: cause)
   }
 
   // MARK: - 列（`SourceControl+Operations` が使う）

@@ -11,6 +11,12 @@ struct ScmOwnWrites {
     case stage([GitStatus.Row])
     case unstage([GitStatus.Row])
     case discard([GitStatus.Row])
+    /// ハンク・行単位の部分ステージ（単一パス）。
+    case partialStage(String)
+    /// ハンク・行単位の部分解除（単一パス）。
+    case partialUnstage(String)
+    /// ハンク・行単位の部分破棄（単一パス、ゴミ箱へ移る全行破棄か）。
+    case partialDiscard(String, trashesFile: Bool)
     /// コミット・amend・コミットしてプッシュ（`stagingFirst` は先にステージする行）。
     case commit(stagingFirst: [GitStatus.Row])
     case undo
@@ -120,17 +126,16 @@ struct ScmOwnWrites {
       case .stage(let rows):
         stage(rows)
       case .unstage(let rows):
-        for row in rows {
-          for path in row.paths {
-            staged[path] = nil
-            // 解除は index を今の HEAD の版へ戻す。取り消しの後は、基準（取り消す前の HEAD）と違いうる。
-            if failed || hasUndone { unknown.insert(path) } else { unknown.remove(path) }
-          }
-          committable[row.path] = row
-        }
+        unstage(rows, failed: failed)
       case .discard(let rows):
         guard !failed else { return }
         for row in rows { committable[row.path] = nil }
+      case .partialStage(let path), .partialUnstage(let path):
+        staged[path] = nil
+        unknown.insert(path)
+      case .partialDiscard(let path, let trashesFile):
+        guard !failed, trashesFile else { return }
+        committable[path] = nil
       case .commit(let first):
         if outcome == .failedAfterStaging { return stage(first) }
         guard !failed else { return }
@@ -154,6 +159,17 @@ struct ScmOwnWrites {
           unknown.insert(path)
         }
         committable[row.path] = nil
+      }
+    }
+
+    private mutating func unstage(_ rows: [GitStatus.Row], failed: Bool) {
+      for row in rows {
+        for path in row.paths {
+          staged[path] = nil
+          // 解除は index を今の HEAD の版へ戻す。取り消しの後は、基準（取り消す前の HEAD）と違いうる。
+          if failed || hasUndone { unknown.insert(path) } else { unknown.remove(path) }
+        }
+        committable[row.path] = row
       }
     }
   }

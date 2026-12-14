@@ -54,7 +54,7 @@ final class EditorDiff {
   /// 今の古い側・中間・新しい側の本文の元と大きさ。
   private(set) var oldSource: String??
   var middleSource: String?
-  private var newSource: String??
+  private(set) var newSource: String??
   private(set) var oldSide = DiffRows.Side(nil)
   private(set) var newRevisionSide = DiffRows.Side(nil)
   /// 裏で計算中の 2 層版・3 層ステージ済み・3 層版の行差分と、計算済みの 3 層ステージ済み行差分キャッシュ。

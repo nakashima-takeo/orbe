@@ -48,6 +48,10 @@ extension EditorPaneView {
       confirm.show(content, confirm: action)
     }
     list.onHeaderPress = { [weak self] key, control in self?.headerDidPress(key, control) }
+    list.onStageAction = { [weak self, weak list] key, action in
+      guard let self, let list, diffList === list else { return }
+      stageActionDidOccur(key, action, in: list)
+    }
     list.onLineSelectionChange = { [weak self, weak list] previous, next, clickedY in
       guard let self, let list, diffList === list else { return }
       diffLineSelectionDidChange(in: list, from: previous, to: next, clickedY: clickedY)
@@ -83,6 +87,7 @@ extension EditorPaneView {
     list.onFocusChange = nil
     list.onConfirm = nil
     list.onHeaderPress = nil
+    list.onStageAction = nil
     list.onLineSelectionChange = nil
     list.onDividerDrag = nil
     list.onDividerReset = nil
@@ -119,6 +124,34 @@ extension EditorPaneView {
       state: selectionBanner, localization: localization, fontResolver: fontResolver,
       onAction: { [weak self] operation in self?.diffList?.performSelectedAction(operation) },
       onClear: { [weak self] in self?.diffList?.clearLineSelection() })
+  }
+
+  /// 操作ガターまたは選択バナーからの部分操作——期待値構築とガードを行い、破棄は常に面内確認を挟んで実行する。
+  private func stageActionDidOccur(
+    _ key: EditorDiff.Key, _ action: DiffStageAction, in list: EditorDiffList
+  ) {
+    let kind = action.operation.scmKind
+    guard let diff = list.diff(of: key) else {
+      scm.control.reportFailure(kind, cause: .git(.contentMismatch))
+      return
+    }
+    switch diff.preparePartial(action) {
+    case .notReady:
+      scm.control.reportFailure(kind, cause: .git(.contentMismatch))
+    case .rejected(let cause):
+      scm.control.reportFailure(kind, cause: cause)
+    case .ready(.stage(let request)):
+      scm.stagePartial(request)
+    case .ready(.unstage(let request)):
+      scm.unstagePartial(request)
+    case .ready(.discard(let request, let trashesFile)):
+      let content = ScmDiscardGate.partialConfirmation(
+        path: key.path, lineCount: action.lineCount, trashesFile: trashesFile,
+        language: localization.language)
+      confirm.show(content) { [weak self] in
+        self?.scm.discardPartial(request, trashesFile: trashesFile)
+      }
+    }
   }
 
   private func syncSelectionBanner(for list: EditorDiffList) {
