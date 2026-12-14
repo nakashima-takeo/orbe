@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 /// 確認・許可ドックの独立状態モデル（ID 錨による問い合わせ追従・問別下書き・2 段確定・diff キャッシュ）。
@@ -25,8 +24,10 @@ final class HarnessInquiryDockModel {
   static let permissionClickGuardInterval: TimeInterval = 0.35
 
   @ObservationIgnored weak var stream: HarnessStreamModel?
-  @ObservationIgnored var now: () -> Date = { Date() }
-  @ObservationIgnored private var activeInquiryActivatedAt: Date?
+  @ObservationIgnored var monotonicNow: () -> TimeInterval = {
+    ProcessInfo.processInfo.systemUptime
+  }
+  @ObservationIgnored private var activeInquiryActivatedAt: TimeInterval?
   @ObservationIgnored private var permissionDiffCache = HarnessBoundedCache<
     HarnessDiffCacheKey, HarnessDiffResult
   >(limit: 32)
@@ -130,7 +131,7 @@ final class HarnessInquiryDockModel {
     guard activeInquiryId != previousId else { return }
     errorMessage = nil
     otherTextProgrammaticSerial &+= 1
-    activeInquiryActivatedAt = activeInquiryId == nil ? nil : now()
+    activeInquiryActivatedAt = activeInquiryId == nil ? nil : monotonicNow()
     for targetId in [previousId, activeInquiryId].compactMap({ $0 }) {
       if var draft = permissionDraftsById[targetId], draft.selectedButtonIndex != nil {
         draft.selectedButtonIndex = nil
@@ -262,28 +263,19 @@ final class HarnessInquiryDockModel {
     permissionDraftsById[inquiry.id] = draft
   }
 
-  func submitPermission(inquiryId: String, optionId: String) {
-    guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
-    submitAnswer(inquiryId: inquiry.id, answer: .permission(optionId: optionId))
-  }
-
   func submitPermissionFromClick(inquiryId: String, optionId: String) {
     guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
-    if let event = NSApp.currentEvent {
-      switch event.type {
-      case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown,
-        .otherMouseUp:
-        if event.clickCount > 1 { return }
-      default:
-        break
-      }
-    }
     if let activatedAt = activeInquiryActivatedAt,
-      now().timeIntervalSince(activatedAt) < Self.permissionClickGuardInterval
+      monotonicNow() - activatedAt < Self.permissionClickGuardInterval
     {
       return
     }
     submitPermission(inquiryId: inquiryId, optionId: optionId)
+  }
+
+  private func submitPermission(inquiryId: String, optionId: String) {
+    guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
+    submitAnswer(inquiryId: inquiry.id, answer: .permission(optionId: optionId))
   }
 
   /// 主窓単一関門（`firstResponder === dockFocusView`）から届くドック操作キーを処理する。

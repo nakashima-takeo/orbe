@@ -77,7 +77,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
   }
 
   /// 許可型は `options` 順序と `optionId` 完全一致を保ち、キーボードは初期未選択 2 段確定＋リピート抑止、
-  /// クリック（`submitPermission`）は 1 打即送信、例外時はエラー行を表示してクラッシュしない。
+  /// クリック（`submitPermissionFromClick`）は保護時間経過後に 1 打即送信、例外時はエラー行を表示してクラッシュしない。
   func testPermissionOptionsOrderExactOptionIdTwoStepVsClickAndErrorHandling() throws {
     let answerLog = TestScratch.caseDir.appendingPathComponent("perm-answers.log").path
     let script = try HarnessTestSupport.makePythonScript(
@@ -91,6 +91,8 @@ final class HarnessInquiryDockTests: OrbeTestCase {
       Support.shutdown(hub)
     }
     let dock = stream.inquiryDock
+    var uptime: TimeInterval = 1_000
+    dock.monotonicNow = { uptime }
 
     hub.submitHuman("start-two-perms")
     pumpMain(until: { dock.activeInquiry?.isPermission == true }, timeout: Support.timeout)
@@ -102,7 +104,8 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     XCTAssertEqual(hub.inquiries.count, 1, "初期未選択の Enter で誤送信しない")
 
     // 不正 optionId 送信はエラー表示に留まりクラッシュしない。
-    dock.submitPermission(inquiryId: first.id, optionId: "nonexistent_option")
+    uptime += 0.5
+    dock.submitPermissionFromClick(inquiryId: first.id, optionId: "nonexistent_option")
     XCTAssertNotNil(dock.errorMessage, "例外時はドック内へエラーを表示する")
     XCTAssertEqual(hub.inquiries.count, 1)
 
@@ -118,13 +121,14 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     dock.handleDockKey(.confirm, isRepeat: false)
     XCTAssertNil(dock.errorMessage)
 
-    // 2 件目到着: 未選択のままクリック（submitPermission）で 1 打即送信。
+    // 2 件目到着: 未選択のまま保護時間経過後のクリック（submitPermissionFromClick）で 1 打即送信。
     pumpMain(
       until: { dock.activeInquiry != nil && dock.activeInquiry?.id != first.id },
       timeout: Support.timeout, "2 件目の許可要求到着")
     let second = try XCTUnwrap(dock.activeInquiry)
     XCTAssertNil(dock.permissionDraft(for: second.id).selectedButtonIndex)
-    dock.submitPermission(inquiryId: second.id, optionId: "opt_reject_custom")
+    uptime += 0.5
+    dock.submitPermissionFromClick(inquiryId: second.id, optionId: "opt_reject_custom")
     Support.waitForOutcomes(in: hub, atLeast: 1)
 
     let lines = try String(contentsOfFile: answerLog, encoding: .utf8)
@@ -378,21 +382,16 @@ extension HarnessInquiryDockTests {
         send({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1","configOptions":[]}})
       elif m == "session/prompt":
         prompt_id = mid
-        send({"jsonrpc":"2.0","id":"perm1","method":"session/request_permission",
-          "params":{"sessionId":"s1",
-            "toolCall":{"toolCallId":"t1","title":"Bash 1","kind":"execute",
-              "rawInput":{"cmd":"echo 1"}},
-            "options": perm_options()}})
+        send({"jsonrpc":"2.0","id":"perm1","method":"session/request_permission","params":{
+          "sessionId":"s1","toolCall":{"toolCallId":"t1","title":"Bash 1","kind":"execute",
+          "rawInput":{"cmd":"echo 1"}},"options":perm_options()}})
       elif mid == "perm1" and "result" in msg:
-        with open(log_path, "a") as f:
-          f.write(msg["result"]["outcome"]["optionId"] + "\\n")
-        send({"jsonrpc":"2.0","id":"perm2","method":"session/request_permission",
-          "params":{"sessionId":"s1",
-            "toolCall":{"toolCallId":"t2","title":"Bash 2","kind":"execute"},
-            "options": perm_options()}})
+        open(log_path, "a").write(msg["result"]["outcome"]["optionId"] + "\\n")
+        send({"jsonrpc":"2.0","id":"perm2","method":"session/request_permission","params":{
+          "sessionId":"s1","toolCall":{"toolCallId":"t2","title":"Bash 2","kind":"execute"},
+          "options":perm_options()}})
       elif mid == "perm2" and "result" in msg:
-        with open(log_path, "a") as f:
-          f.write(msg["result"]["outcome"]["optionId"] + "\\n")
+        open(log_path, "a").write(msg["result"]["outcome"]["optionId"] + "\\n")
         send({"jsonrpc":"2.0","id":prompt_id,"result":{"stopReason":"end_turn"}})
     """
   }

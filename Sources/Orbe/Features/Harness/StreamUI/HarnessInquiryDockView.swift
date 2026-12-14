@@ -208,7 +208,8 @@ struct HarnessInquiryDockView: View {
       }
       return localization.string(.harnessInquiryDefaultTitle)
     case .permission(let permission):
-      return HarnessTextSanitizer.sanitizeTitle(permission.title)
+      return HarnessTextSanitizer.sanitizeTitle(
+        permission.title, limit: HarnessTextSanitizer.maxToolTitleLimit)
     }
   }
 

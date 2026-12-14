@@ -146,7 +146,7 @@ extension HarnessInquiryDockTests {
       "マウント後は resolveFocusTarget も prefersOtherInput に従い dockOtherTextView を返す")
   }
 
-  /// 許可ボタンクリックの `inquiryId` 不一致拒否・350ms クリック保護（`now` 注入）、および
+  /// 許可ボタンクリックの `inquiryId` 不一致拒否・350ms クリック保護（`monotonicNow` 注入）、および
   /// 問い合わせ切替時の `selectedButtonIndex = nil` リセットを守る。
   func testPermissionClickGuardInquiryIdMismatchAndSelectedButtonReset() throws {
     let env = try makeLiveStream(launcher: nil)
@@ -156,23 +156,23 @@ extension HarnessInquiryDockTests {
       Support.shutdown(hub)
     }
     let dock = stream.inquiryDock
-    var clock = Date(timeIntervalSince1970: 10_000)
-    dock.now = { clock }
+    var clock: TimeInterval = 10_000
+    dock.monotonicNow = { clock }
 
     hub.submitHuman("!permission perm-guard")
     let perm = try Support.waitForPermission(in: hub, title: "perm-guard", sessionId: "s1")
     pumpMain(until: { dock.activeInquiry?.id == perm.id }, timeout: Support.timeout)
 
-    // 1. inquiryId 不一致は拒否され送信されない。
-    dock.submitPermission(inquiryId: "stale-other-id", optionId: "allow")
-    XCTAssertEqual(hub.inquiries.count, 1, "inquiryId 不一致では承認しない")
-
-    // 2. 出現直後（< 350ms）のクリックは保護されて送信されず、350ms 経過後に送信される。
-    clock = clock.addingTimeInterval(0.10)
+    // 1. 出現直後（< 350ms）のクリックは保護されて送信されない。
+    clock += 0.10
     dock.submitPermissionFromClick(inquiryId: perm.id, optionId: "allow")
     XCTAssertEqual(hub.inquiries.count, 1, "350ms 保護期間内のクリックは誤承認しない")
 
-    clock = clock.addingTimeInterval(0.30)
+    // 2. 350ms 経過後も inquiryId 不一致は拒否され、一致時のみ許可が送信される。
+    clock += 0.30
+    dock.submitPermissionFromClick(inquiryId: "stale-other-id", optionId: "allow")
+    XCTAssertEqual(hub.inquiries.count, 1, "inquiryId 不一致では承認しない")
+
     dock.submitPermissionFromClick(inquiryId: perm.id, optionId: "allow")
     XCTAssertTrue(hub.inquiries.isEmpty, "350ms 経過後のクリックで許可が送信される")
 

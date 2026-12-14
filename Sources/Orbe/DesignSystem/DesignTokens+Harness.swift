@@ -139,6 +139,7 @@ extension Theme.Layout {
   static let harnessInquiryOptionNumWidth: CGFloat = 14
   static let harnessInquiryCheckboxSize: CGFloat = 14
   static let harnessInquiryCheckboxRadius: CGFloat = 3.5
+  static let harnessInquiryQuestionMaxHeight: CGFloat = 140
   static let harnessInquiryOptionsMaxHeight: CGFloat = 200
   static let harnessInquiryMaterialMaxHeight: CGFloat = 220
   static let harnessInquiryOtherLineHeight: CGFloat = 18

@@ -11,6 +11,9 @@ struct HarnessInquiryQuestionView: View {
   @Environment(\.chromeFontResolver) private var fontResolver
   @State private var hoveredRowIndex: Int?
 
+  private static let maxQuestionBytes = 8 * 1024
+  private static let maxQuestionLines = 100
+
   private static let otherFieldMetrics = MessageTextView.Metrics(
     font: Theme.Typography.harnessInquiryDescription,
     height: Theme.Layout.harnessInquiryOtherHeight,
@@ -28,16 +31,7 @@ struct HarnessInquiryQuestionView: View {
         if questions.count > 1 {
           questionTabsRow(currentIndex: draft.currentQuestionIndex)
         }
-        let safeQuestion = HarnessTextSanitizer.sanitizeOutput(question.question)
-        fontResolver.text(safeQuestion, base: Theme.Typography.harnessInquiryBody)
-          .font(Font.theme.harnessInquiryBody)
-          .lineSpacing(
-            Theme.Typography.harnessInquiryBody.extraLeading(lineHeight: Theme.Typography.lineBody)
-          )
-          .foregroundStyle(Color.theme.textPrimary)
-          .textSelection(.enabled)
-          .fixedSize(horizontal: false, vertical: true)
-          .padding(.leading, Theme.Layout.harnessInquiryIndent)
+        questionBodyView(question.question, questionIndex: draft.currentQuestionIndex)
 
         optionsList(
           question: question,
@@ -125,6 +119,13 @@ struct HarnessInquiryQuestionView: View {
             questionIndex: questionIndex
           )
           .id(otherIdx)
+        }
+      }
+      .onChange(of: questionIndex) { _, _ in
+        if let highlightedIndex {
+          proxy.scrollTo(highlightedIndex)
+        } else {
+          proxy.scrollTo(0, anchor: .top)
         }
       }
       .onChange(of: highlightedIndex) { _, target in
@@ -270,6 +271,36 @@ struct HarnessInquiryQuestionView: View {
 }
 
 extension HarnessInquiryQuestionView {
+  private func questionBodyView(_ rawQuestion: String, questionIndex: Int) -> some View {
+    let safeQuestion = HarnessTextSanitizer.sanitizeOutputResult(
+      rawQuestion,
+      maxBytes: Self.maxQuestionBytes,
+      maxLines: Self.maxQuestionLines
+    )
+    return ScrollView(.vertical) {
+      VStack(alignment: .leading, spacing: Theme.Space.tick) {
+        fontResolver.text(safeQuestion.text, base: Theme.Typography.harnessInquiryBody)
+          .font(Font.theme.harnessInquiryBody)
+          .lineSpacing(
+            Theme.Typography.harnessInquiryBody.extraLeading(lineHeight: Theme.Typography.lineBody)
+          )
+          .foregroundStyle(Color.theme.textPrimary)
+          .textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
+        if safeQuestion.truncated {
+          Text(localization.string(.harnessInquiryTruncatedContent))
+            .font(Font.theme.harnessMeta)
+            .foregroundStyle(Color.theme.harnessTextSubtle)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .id(questionIndex)
+    .frame(maxHeight: Theme.Layout.harnessInquiryQuestionMaxHeight)
+    .fixedSize(horizontal: false, vertical: true)
+    .padding(.leading, Theme.Layout.harnessInquiryIndent)
+  }
+
   @ViewBuilder
   private func rowLeadingIndicator(
     index: Int,
