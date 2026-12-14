@@ -31,6 +31,7 @@ enum L10n {
     .merging(harnessTable) { a, _ in a }
     .merging(harnessInteractionTable) { a, _ in a }
     .merging(harnessSettingsTable) { a, _ in a }
+    .merging(harnessCatalogSettingsTable) { a, _ in a }
 
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
     // MARK: Menu
