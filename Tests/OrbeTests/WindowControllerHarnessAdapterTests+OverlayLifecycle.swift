@@ -124,4 +124,147 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(ctrl.detailRows.contains(.errorBanner), "ライブ更新が維持されエラーバナーが反映済み")
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab)
   }
+
+  /// 設定パレット開封後にアクティブ workspace が別 WS へ切り替わっても、workspace スコープの
+  /// `onApply` は開封時 WS へ適用され、切替先 WS への誤書込・誤自動再接続が起きないこと、
+  /// および開封時 WS が削除済みなら無視されることを守る。
+  func testSettingsPalettePinsOpeningWorkspaceOnWorkspaceApplyAndIgnoresDeleted() throws {
+    let dirB = TestScratch.caseDir.appendingPathComponent("ws-pin-b", isDirectory: true)
+    try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
+    var global = SettingsLayer()
+    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
+    let wc = try restoreWorkspaces(
+      [
+        WorkspaceState(name: "ws-a", rootPath: repo.root, activeTab: 0, tabs: []),
+        WorkspaceState(name: "ws-b", rootPath: dirB.path, activeTab: 0, tabs: []),
+      ],
+      global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    let wsA = wc.workspaces[0]
+    let wsB = wc.workspaces[1]
+    wc.switchWorkspace(to: 1)
+    let openedB = try XCTUnwrap(
+      wc.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: nil, selects: true))
+    let bodyB = try XCTUnwrap(wc.controlResolveTab(openedB.tabId)?.harnessBody)
+    pumpMain(
+      until: { !bodyB.isConnecting && bodyB.connectFailure == .adapterNotInstalled(.codex) },
+      "WS-B のハーネスタブが codex 未導入で停止")
+
+    // WS-A で設定パレットを開き、表示中にアクティブ WS を WS-B へ切り替える。
+    wc.switchWorkspace(to: 0)
+    wc.showSettingsPalette()
+    let palette = try XCTUnwrap(wc.model.settingsPalette)
+    XCTAssertEqual(palette.workspaceId, wsA.id)
+    wc.switchWorkspace(to: 1)
+    XCTAssertTrue(wc.current === wsB)
+
+    // パレットの workspace スコープ適用は WS-A へ保存され、WS-B へ誤適用・自動再接続しない。
+    let cmd = fakeACPCommand(cliStyle: "codex")
+    palette.onApply(SettingChange(SettingKeys.harnessAdapterCommandCodex, cmd), .workspace)
+    nextTurn()
+    XCTAssertEqual(wsA.settingsOverride?[SettingKeys.harnessAdapterCommandCodex], cmd)
+    XCTAssertNil(wsB.settingsOverride?[SettingKeys.harnessAdapterCommandCodex])
+    XCTAssertEqual(bodyB.connectFailure, .adapterNotInstalled(.codex), "WS-B へ誤自動再接続しない")
+
+    // 開封時 WS-A 削除後は同じ onApply を呼んでも無視され WS-B を汚さない。
+    wc.closeWorkspace(0, origin: .controlAPI)
+    palette.onApply(SettingChange(SettingKeys.harnessAdapterCommandClaude, cmd), .workspace)
+    XCTAssertNil(wsB.settingsOverride?[SettingKeys.harnessAdapterCommandClaude])
+  }
+
+  /// `performCloseWorkspace` で削除対象 workspace に紐づく設定パレットが、前面表示中は閉鎖され、
+  /// `.updateChanges` 背面保持中は前面シートを維持したまま解放され、いずれも未フラッシュ下書きが
+  /// `deleteWorkspaceData` 後に孤児行として書き戻されないことを守る。
+  func testCloseWorkspaceSettlesFrontAndBackgroundSettingsPaletteBeforeDeletingConfig() throws {
+    let dirB = TestScratch.caseDir.appendingPathComponent("ws-close-b", isDirectory: true)
+    let dirC = TestScratch.caseDir.appendingPathComponent("ws-close-c", isDirectory: true)
+    try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: dirC, withIntermediateDirectories: true)
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "ws-a", rootPath: repo.root, activeTab: 0, tabs: []),
+      WorkspaceState(name: "ws-b", rootPath: dirB.path, activeTab: 0, tabs: []),
+      WorkspaceState(name: "ws-c", rootPath: dirC.path, activeTab: 0, tabs: []),
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    // 1. 前面 .settingsPalette で workspace 層の未フラッシュ下書き保持中に制御 API で削除。
+    let wsAId = wc.workspaces[0].id
+    wc.showSettingsPalette()
+    let pA = try XCTUnwrap(wc.model.settingsPalette)
+    pA.openSubpalette(.harnessInstructions)
+    let ctrlA = try XCTUnwrap(pA.activeSubpalette as? HarnessInstructionsSubpaletteController)
+    ctrlA.editor.selectLayer(.workspace)
+    ctrlA.editor.currentDraft = "orphan-front"
+
+    wc.closeWorkspace(0, origin: .controlAPI)
+    XCTAssertEqual(wc.presentedOverlay, .none, "削除対象 WS に紐づく前面設定パレットを閉じる")
+    XCTAssertNil(wc.model.settingsPalette)
+
+    // 2. .updateChanges 背面保持中に制御 API で削除 → 前面シートは維持、背面設定パレットのみ解放。
+    let wsBIndex = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "ws-b" })
+    let wsBId = wc.workspaces[wsBIndex].id
+    wc.switchWorkspace(to: wsBIndex)
+    wc.showSettingsPalette()
+    let pB = try XCTUnwrap(wc.model.settingsPalette)
+    pB.openSubpalette(.harnessInstructions)
+    let ctrlB = try XCTUnwrap(pB.activeSubpalette as? HarnessInstructionsSubpaletteController)
+    ctrlB.editor.selectLayer(.workspace)
+    ctrlB.editor.currentDraft = "orphan-bg"
+    wc.updateState.markReady(.init(version: "9.9.9", notes: "notes", date: nil, size: 1))
+    wc.showUpdateChanges()
+
+    wc.closeWorkspace(wsBIndex, origin: .controlAPI)
+    XCTAssertEqual(wc.presentedOverlay, .updateChanges, "前面の .updateChanges シートは閉じない")
+    XCTAssertNil(wc.model.settingsPalette, "背面保持していた設定パレットは即時解放する")
+    wc.dismissUpdateChanges()
+    XCTAssertEqual(wc.presentedOverlay, .none, "解放済み設定パレットへ誤復帰しない")
+
+    // デバウンス（300ms）経過後も削除済み WS 2 件の孤児行が書き戻されていないことを確認する。
+    RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+    XCTAssertNil(wc.harnessConfigStore.instruction(scope: .workspace(wsAId)))
+    XCTAssertNil(wc.harnessConfigStore.instruction(scope: .workspace(wsBId)))
+  }
+
+  /// アクティブ workspace にカスタムコマンド上書きがある状態でのグローバル変更では
+  /// `errorByKind` をクリアせず、上書き解除後のグローバル変更でのみクリアすることを守る。
+  func testGlobalCustomCommandDoesNotClearErrorWhenActiveWorkspaceOverridesIt() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    let coord = wc.harnessAdapterCoordinator
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
+      scope: .workspace, target: wc.workspaces[0])
+    coord.applyPreviewState(errorByKind: [.claude: .httpError(statusCode: 500)])
+
+    // アクティブ WS 上書きがあるためグローバル保存・解除とも実効設定に効かずエラーは残る。
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
+      scope: .global)
+    XCTAssertEqual(coord.errorByKind[.claude], .httpError(statusCode: 500))
+    wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandClaude, nil), scope: .global)
+    XCTAssertEqual(coord.errorByKind[.claude], .httpError(statusCode: 500))
+
+    // WS 上書きを解除した後のグローバル保存は実効設定に効くためクリアされる。
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, nil),
+      scope: .workspace, target: wc.workspaces[0])
+    coord.applyPreviewState(errorByKind: [.claude: .httpError(statusCode: 502)])
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
+      scope: .global)
+    XCTAssertNil(coord.errorByKind[.claude])
+  }
 }

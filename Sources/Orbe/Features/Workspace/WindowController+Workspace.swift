@@ -114,6 +114,7 @@ extension WindowController {
     }
     let outcome = store.closeWorkspace(index, origin: origin)
     guard outcome != .invalid else { return }
+    dismissSettingsPaletteIfBound(to: removedId)
     if !harnessClosures.isEmpty {
       MainActor.assumeIsolated {
         for item in harnessClosures {
@@ -148,5 +149,16 @@ extension WindowController {
     reloadPalette()
     scheduleSave()
     collectCustomSoundGarbage()
+  }
+
+  /// 削除対象 workspace に紐づく設定パレットを `deleteWorkspaceData` より前に清算する。
+  private func dismissSettingsPaletteIfBound(to removedId: UUID) {
+    guard model.settingsPalette?.workspaceId == removedId else { return }
+    if model.overlay == .settingsPalette {
+      dismissPalette()
+    } else {
+      model.settingsPalette?.settleSubpalette()
+      model.settingsPalette = nil
+    }
   }
 }

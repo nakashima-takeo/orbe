@@ -71,6 +71,9 @@ import SwiftUI
   /// 状態一覧からアイコン候補へ潜る前にいた状態行の index（agentIcon から agentStates へ戻る復元用）。
   var stateRowBeforeDrill = 0
 
+  /// 開封時点に紐づく workspace の ID。削除時の設定パレット清算判定に使う。
+  let workspaceId: UUID
+
   /// パレット 1 開封ごとのハーネス可変セッション（非同期件数集計と入口配列を専有）。
   @ObservationIgnored let harnessSession: HarnessSettingsSession?
   /// ルートのハーネスセクションへ登録する委譲サブパレット入口。
@@ -185,8 +188,10 @@ import SwiftUI
     agents: [String], localization: LocalizationStore, update: UpdateState? = nil,
     cmdTapPermissionGranted: (() -> Bool)? = nil, hasResolvedCatalog: Bool = true,
     harnessContext: HarnessSettingsContext? = nil,
-    harnessEntries: [SettingsSubpaletteEntry]? = nil
+    harnessEntries: [SettingsSubpaletteEntry]? = nil,
+    workspaceId: UUID? = nil
   ) {
+    self.workspaceId = workspaceId ?? harnessContext?.workspaceId ?? UUID()
     self.values = values
     self.update = update
     self.fontNames = fontNames

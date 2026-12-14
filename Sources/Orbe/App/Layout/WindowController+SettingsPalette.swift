@@ -22,10 +22,11 @@ extension WindowController {
         }
       }
     }
+    let openingWorkspace = current
     let values = ScopedSettingsValues(
       scope: .global,  // 開始は global スコープ
       global: settingsStore.global,
-      override: current.settingsOverride ?? SettingsLayer())
+      override: openingWorkspace.settingsOverride ?? SettingsLayer())
     let harnessContext = makeHarnessSettingsContext()
     let p = SettingsPaletteModel(
       values: values,
@@ -36,8 +37,9 @@ extension WindowController {
       update: updateState,  // アップデートセクション（状態カード・トグル・今すぐ確認）
       cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
       hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
-      harnessContext: harnessContext)
-    wireSettingsPaletteCallbacks(p)
+      harnessContext: harnessContext,
+      workspaceId: openingWorkspace.id)
+    wireSettingsPaletteCallbacks(p, workspace: openingWorkspace)
     model.settingsPalette = p
     model.overlay = .settingsPalette
     p.focus()
@@ -45,8 +47,21 @@ extension WindowController {
     p.startHarnessCatalogScan()
   }
 
-  private func wireSettingsPaletteCallbacks(_ p: SettingsPaletteModel) {
-    p.onApply = { [weak self] change, scope in self?.applySetting(change, scope: scope) }
+  private func wireSettingsPaletteCallbacks(
+    _ p: SettingsPaletteModel, workspace openingWorkspace: Workspace
+  ) {
+    p.onApply = { [weak self, weak openingWorkspace] change, scope in
+      guard let self else { return }
+      switch scope {
+      case .global:
+        self.applySetting(change, scope: .global)
+      case .workspace:
+        guard let openingWorkspace,
+          self.workspaces.contains(where: { $0 === openingWorkspace })
+        else { return }
+        self.applySetting(change, scope: .workspace, target: openingWorkspace)
+      }
+    }
     // グローバル ⌘⌘ の権限状態行 → System Settings（プライバシーとセキュリティ › アクセシビリティ）。
     p.onOpenAccessibilitySettings = {
       guard
@@ -167,10 +182,14 @@ extension WindowController {
       settingID: change.id, scope: scope, workspaceId: target.id)
     {
       MainActor.assumeIsolated {
-        if case .adapterCommandChanged(let kind, _, _) = trigger,
-          trigger.matchesWorkspace(current.id)
-        {
-          harnessRuntime.adapterCoordinator.clearError(for: kind)
+        if case .adapterCommandChanged(let kind, _, _) = trigger {
+          let affectsCurrent =
+            scope == .workspace
+            ? target === current
+            : current.settingsOverride?[SettingKeys.harnessAdapterCommand(for: kind)] == nil
+          if affectsCurrent {
+            harnessRuntime.adapterCoordinator.clearError(for: kind)
+          }
         }
         _ = retryEligibleHarnessTabsAfterAdapterChange(trigger)
       }
