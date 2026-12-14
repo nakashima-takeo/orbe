@@ -15,6 +15,7 @@ extension GitRepo {
     let normalizedPath: String
     let mode: String
     let indexState: PartialIndexState
+    let crlfReferenceOid: String?
     let targetWorktreeBytes: Data
   }
 
@@ -49,8 +50,50 @@ extension GitRepo {
       return completion(.success(path))
     }
     readBoolConfig("core.precomposeunicode", defaultValue: true, handle: handle) { result in
-      completion(result.map { $0 ? path.precomposedStringWithCanonicalMapping : path })
+      completion(result.map { $0 ? Self.precomposeUTF8Mac(path) : path })
     }
+  }
+
+  /// macOS の git（`compat/precompose_utf8.c`）と同一の `libiconv`（`UTF-8-MAC` → `UTF-8`）で正規化する。
+  /// 4 バイト絵文字等で `iconv` が変換失敗したときは元パスをそのまま返す。
+  static func precomposeUTF8Mac(_ path: String) -> String {
+    guard !path.isEmpty else { return path }
+    let cd = iconv_open("UTF-8", "UTF-8-MAC")
+    guard cd != iconv_t(bitPattern: -1) else { return path }
+    defer { iconv_close(cd) }
+
+    var input = Array(path.utf8).map { CChar(bitPattern: $0) }
+    var output = [CChar](repeating: 0, count: max(input.count * 2, 32))
+    var inOffset = 0
+    var outOffset = 0
+
+    while inOffset < input.count {
+      var inLeft = input.count - inOffset
+      var outLeft = output.count - outOffset
+      let status: Int = input.withUnsafeMutableBufferPointer { inBuf in
+        output.withUnsafeMutableBufferPointer { outBuf in
+          var inPtr = inBuf.baseAddress?.advanced(by: inOffset)
+          var outPtr = outBuf.baseAddress?.advanced(by: outOffset)
+          let rc = iconv(cd, &inPtr, &inLeft, &outPtr, &outLeft)
+          if let base = inBuf.baseAddress, let ptr = inPtr {
+            inOffset = base.distance(to: ptr)
+          }
+          if let base = outBuf.baseAddress, let ptr = outPtr {
+            outOffset = base.distance(to: ptr)
+          }
+          return rc
+        }
+      }
+      if status == Int(bitPattern: ~0) {
+        if errno == E2BIG {
+          output.append(contentsOf: repeatElement(0, count: output.count))
+          continue
+        }
+        return path
+      }
+    }
+    let bytes = output.prefix(outOffset).map { UInt8(bitPattern: $0) }
+    return String(bytes: bytes, encoding: .utf8) ?? path
   }
 
   private func resolveUntrackedMode(
@@ -112,17 +155,17 @@ extension GitRepo {
     }
   }
 
-  /// 書き換え前の現在 index に生 CRLF が格納されているとき、`git add` の `has_crlf_in_index` と同じく
-  /// 無変換（`--no-filters`）にすべきかを判定する。
+  /// 書き換え前の現在 index（ステージ済み削除・`git add -N` の部分解除時は復活元 HEAD）に生 CRLF が格納されているとき、
+  /// `git add` の `has_crlf_in_index` と同じく無変換（`--no-filters`）にすべきかを判定する。
   private func shouldBypassFiltersForCRLFInIndex(
     _ write: IndexBlobWrite, handle: GitRunner.Handle,
     completion: @escaping (Result<Bool, GitWriteFailure>) -> Void
   ) {
     guard write.targetWorktreeBytes.range(of: Self.crlfBytes) != nil,
-      case .blob(_, let currentIndexOid, _) = write.indexState
+      let referenceOid = write.crlfReferenceOid
     else { return completion(.success(false)) }
 
-    runner.run(["cat-file", "blob", currentIndexOid], cwd: root, handle: handle) { [self] raw in
+    runner.run(["cat-file", "blob", referenceOid], cwd: root, handle: handle) { [self] raw in
       if let failure = GitWriteFailure.of(raw) { return completion(.failure(failure)) }
       guard raw.stdout.range(of: Self.crlfBytes) != nil else {
         return completion(.success(false))
@@ -130,6 +173,7 @@ extension GitRepo {
       runner.run(
         [
           "check-attr", "-z", "--stdin", "filter", "ident", "working-tree-encoding", "text", "eol",
+          "crlf",
         ],
         cwd: root, stdin: Data((write.normalizedPath + "\0").utf8), handle: handle
       ) { attrOut in
@@ -157,7 +201,7 @@ extension GitRepo {
     }
     guard isNone("filter"), isNone("ident"), isNone("working-tree-encoding") else { return false }
     if values["text"] == "auto" { return true }
-    return values["text"] == "unspecified" && isNone("eol")
+    return values["text"] == "unspecified" && isNone("eol") && isNone("crlf")
   }
 
   func applyBinaryPatch(

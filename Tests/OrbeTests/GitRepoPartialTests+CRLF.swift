@@ -129,4 +129,66 @@ extension GitRepoPartialTests {
           selection: .init(oldLines: [2], newLines: [2]))))
     XCTAssertEqual(indexRawBytes("head_crlf.dat"), Data("A\nb\nc\n".utf8))
   }
+
+  /// ステージ済み削除（`D.`）および `HEAD` あり＋`git add -N`（`DA`）で生 CRLF の HEAD ファイルを部分解除しても、
+  /// 復活元 HEAD の生 CRLF を引き継ぎ LF 化による 0 ハンク膠着を起こさない。
+  func testHasCRLFInIndexPreservesRawCRLFOnUnstageOfDeletedAndIntentToAdd() throws {
+    XCTAssertTrue(repo.git(["config", "core.autocrlf", "false"]).isSuccess)
+    try repo.write("del.dat", "a\r\nb\r\n")
+    try repo.write("da.dat", "x\r\ny\r\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "raw-crlf-head"]).isSuccess)
+    try repo.write(".gitattributes", "*.dat text=auto eol=crlf\n")
+    let delHeadOid = headOid("del.dat")
+    let daHeadOid = headOid("da.dat")
+
+    // D.: ステージ済み削除の全行部分解除で HEAD と同一の生 CRLF blob へ戻り staged 差分ゼロ。
+    XCTAssertTrue(repo.git(["rm", "-q", "del.dat"]).isSuccess)
+    let git = try repo.open()
+    XCTAssertNil(
+      runUnstage(
+        git,
+        GitPartialUnstage(
+          path: "del.dat", originalPath: nil, expectedHead: .blob(oid: delHeadOid),
+          expectedIndex: .absent, selection: .init(oldLines: [0, 1]))))
+    XCTAssertEqual(indexRawBytes("del.dat"), Data("a\r\nb\r\n".utf8))
+    XCTAssertEqual(indexOid("del.dat"), delHeadOid)
+    XCTAssertTrue(repo.git(["diff", "--cached", "--", "del.dat"]).stdoutText.isEmpty)
+
+    // DA: ステージ済み削除後に作業ツリーへ再作成＋`git add -N` の全行部分解除も生 CRLF を保つ。
+    XCTAssertTrue(repo.git(["rm", "--cached", "-q", "da.dat"]).isSuccess)
+    XCTAssertTrue(repo.git(["add", "-N", "da.dat"]).isSuccess)
+    XCTAssertNil(
+      runUnstage(
+        git,
+        GitPartialUnstage(
+          path: "da.dat", originalPath: nil, expectedHead: .blob(oid: daHeadOid),
+          expectedIndex: .intentToAdd, selection: .init(oldLines: [0, 1]))))
+    XCTAssertEqual(indexRawBytes("da.dat"), Data("x\r\ny\r\n".utf8))
+    XCTAssertEqual(indexOid("da.dat"), daHeadOid)
+    XCTAssertTrue(repo.git(["diff", "--cached", "--", "da.dat"]).stdoutText.isEmpty)
+  }
+
+  /// 旧 `crlf` / `crlf=input` 属性が設定されているときは `has_crlf_in_index` で無変換バイパスせず LF 正規化する。
+  func testLegacyCRLFGitAttributeDoesNotBypassFilterNormalization() throws {
+    XCTAssertTrue(repo.git(["config", "core.autocrlf", "false"]).isSuccess)
+    try repo.write("legacy.oldcrlf", "a\r\nb\r\n")
+    try repo.write("input.oldin", "a\r\nb\r\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "raw"]).isSuccess)
+    try repo.write(".gitattributes", "*.oldcrlf crlf\n*.oldin crlf=input\n")
+
+    let git = try repo.open()
+    for file in ["legacy.oldcrlf", "input.oldin"] {
+      try repo.write(file, "A\r\nb\r\n")
+      XCTAssertNil(
+        runStage(
+          git,
+          GitPartialStage(
+            path: file, expectedIndex: .blob(oid: indexOid(file)),
+            expectedWorktree: .digest(try fileDigest(file)),
+            selection: .init(oldLines: [0], newLines: [0]))))
+      XCTAssertEqual(indexRawBytes(file), Data("A\nb\n".utf8), file)
+    }
+  }
 }

@@ -58,6 +58,18 @@ final class GitBinaryPatchTests: OrbeTestCase {
       // 不在パスへの delete は CAS 不一致（.contentMismatch）
       let missing = run(["apply", "--cached", "-p1", "--whitespace=nowarn"], delete)
       XCTAssertEqual(GitBinaryPatch.classifyApplyFailure(missing), .contentMismatch)
+
+      // index が symlink（120000）へ変わった状態への通常ファイル modify（": wrong type"）も .contentMismatch。
+      let symOid = run(["hash-object", "-w", "--stdin"], Data("target".utf8)).stdoutText
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      XCTAssertTrue(
+        run(["update-index", "--add", "--cacheinfo", "120000,\(symOid),sym.txt"], nil).isSuccess)
+      let wrongTypePatch = GitBinaryPatch.encode(
+        path: "sym.txt",
+        operation: .modify(mode: "100644", oldOid: symOid, newOid: oid2, newRawBytes: Data()))
+      let wrongTypeOut = run(["apply", "--cached", "-p1", "--whitespace=nowarn"], wrongTypePatch)
+      XCTAssertTrue(wrongTypeOut.stderrText.contains(": wrong type"), wrongTypeOut.stderrText)
+      XCTAssertEqual(GitBinaryPatch.classifyApplyFailure(wrongTypeOut), .contentMismatch)
     }
   }
 }

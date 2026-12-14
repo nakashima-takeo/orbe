@@ -50,10 +50,10 @@ extension GitRepo {
     _ request: GitPartialStage, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
   ) {
-    inspectIndex(
-      path: request.path, expectingIntentToAdd: request.expectedIndex == .intentToAdd,
-      handle: handle
-    ) { indexResult in
+    guard Self.isValidPartialPath(request.path) else {
+      return DispatchQueue.main.async { completion(.unsupportedForPartial) }
+    }
+    inspectIndex(path: request.path, handle: handle) { indexResult in
       guard case .success(let indexState) = indexResult else {
         return completion(Self.extractFailure(indexResult))
       }
@@ -96,10 +96,12 @@ extension GitRepo {
     _ request: GitPartialUnstage, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
   ) {
-    inspectIndex(
-      path: request.path, expectingIntentToAdd: request.expectedIndex == .intentToAdd,
-      handle: handle
-    ) { indexResult in
+    guard Self.isValidPartialPath(request.path),
+      request.originalPath.map(Self.isValidPartialPath) ?? true
+    else {
+      return DispatchQueue.main.async { completion(.unsupportedForPartial) }
+    }
+    inspectIndex(path: request.path, handle: handle) { indexResult in
       guard case .success(let indexState) = indexResult else {
         return completion(Self.extractFailure(indexResult))
       }
@@ -136,10 +138,10 @@ extension GitRepo {
     _ request: GitPartialDiscard, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
   ) {
-    inspectIndex(
-      path: request.path, expectingIntentToAdd: request.expectedIndex == .intentToAdd,
-      handle: handle
-    ) { indexResult in
+    guard Self.isValidPartialPath(request.path) else {
+      return DispatchQueue.main.async { completion(.unsupportedForPartial) }
+    }
+    inspectIndex(path: request.path, handle: handle) { indexResult in
       guard case .success(let indexState) = indexResult else {
         return completion(Self.extractFailure(indexResult))
       }
@@ -168,9 +170,7 @@ extension GitRepo {
             old: indexDecoded, new: worktreeDecoded, selection: request.selection,
             direction: .reverse)
           guard synthesized.changed else { return completion(nil) }
-          let plan = DiscardPlan(
-            request: request, indexState: indexState, worktreeState: worktreeState,
-            target: synthesized.target)
+          let plan = DiscardPlan(request: request, target: synthesized.target)
           self.applyDiscardedTarget(plan, handle: handle, completion: completion)
         }
       }
@@ -188,8 +188,6 @@ extension GitRepo {
 
   private struct DiscardPlan {
     let request: GitPartialDiscard
-    let indexState: PartialIndexState
-    let worktreeState: PartialWorktreeState
     let target: PartialSynthesized
   }
 
@@ -212,9 +210,11 @@ extension GitRepo {
         guard case .success(let info) = resolved else {
           return completion(Self.extractFailure(resolved))
         }
+        let crlfReferenceOid: String? =
+          if case .blob(_, let oid, _) = plan.indexState { oid } else { nil }
         let write = IndexBlobWrite(
           normalizedPath: info.path, mode: info.mode, indexState: plan.indexState,
-          targetWorktreeBytes: bytes)
+          crlfReferenceOid: crlfReferenceOid, targetWorktreeBytes: bytes)
         self.writeIndexBlobAndPatch(write, handle: handle, completion: completion)
       }
     }
@@ -235,20 +235,27 @@ extension GitRepo {
     case .present(let bytes):
       let normalizedPath: String
       let mode: String
+      let crlfReferenceOid: String?
       switch indexState {
-      case .blob(let indexMode, _, let indexPath), .intentToAdd(let indexMode, _, let indexPath):
+      case .blob(let indexMode, let indexOid, let indexPath):
         normalizedPath = indexPath
         mode = indexMode
+        crlfReferenceOid = indexOid
+      case .intentToAdd(let indexMode, _, let indexPath):
+        normalizedPath = indexPath
+        mode = indexMode
+        crlfReferenceOid = if case .blob(_, let headOid, _) = headState { headOid } else { nil }
       case .absent:
-        guard case .blob(let headMode, _, let treePath) = headState else {
+        guard case .blob(let headMode, let headOid, let treePath) = headState else {
           return completion(.contentMismatch)
         }
         normalizedPath = treePath
         mode = headMode
+        crlfReferenceOid = headOid
       }
       let write = IndexBlobWrite(
         normalizedPath: normalizedPath, mode: mode, indexState: indexState,
-        targetWorktreeBytes: bytes)
+        crlfReferenceOid: crlfReferenceOid, targetWorktreeBytes: bytes)
       writeIndexBlobAndPatch(write, handle: handle, completion: completion)
     }
   }
@@ -258,10 +265,7 @@ extension GitRepo {
   ) {
     let request = plan.request
     // smudge 完了後の直前再照合（index と作業ツリーの双方が変わっていないことを確認）。
-    inspectIndex(
-      path: request.path, expectingIntentToAdd: request.expectedIndex == .intentToAdd,
-      handle: handle
-    ) { latestIndexResult in
+    inspectIndex(path: request.path, handle: handle) { latestIndexResult in
       guard case .success(let latestIndex) = latestIndexResult else {
         return completion(Self.extractFailure(latestIndexResult))
       }
@@ -289,7 +293,7 @@ extension GitRepo {
           }
         case .present(let bytes):
           let permissions = Self.discardPermissions(
-            indexState: plan.indexState, worktreeState: plan.worktreeState)
+            indexState: latestIndex, worktreeState: latestWorktree)
           self.replaceWorktreeFileAtomically(
             path: request.path, bytes: bytes, permissions: permissions, handle: handle,
             completion: completion)
@@ -328,20 +332,24 @@ extension GitRepo {
     let newContent: LinePatch.Content = new.map { .present($0.body) } ?? .absent
     let patched = LinePatch.apply(
       old: oldContent, new: newContent, selection: selection, direction: direction)
-    let baseBytes = direction == .forward ? old?.rawBytes : new?.rawBytes
+    let base = direction == .forward ? old : new
+    guard patched.changed else {
+      return (base.map { .present($0.rawBytes) } ?? .absent, false)
+    }
+    let baseBytes = base?.rawBytes
     switch patched.content {
     case .absent:
       return (.absent, baseBytes != nil)
     case .present(let resultBody):
       let hasBOM = resolveResultBOM(
-        old: old, new: new, selection: selection, direction: direction)
+        old: old, new: new, resultBody: resultBody, selection: selection, direction: direction)
       let bytes = (hasBOM ? DecodedText.bom : Data()) + Data(resultBody.utf8)
       return (.present(bytes), baseBytes != bytes)
     }
   }
 
   private static func resolveResultBOM(
-    old: DecodedText?, new: DecodedText?, selection: LinePatch.Selection,
+    old: DecodedText?, new: DecodedText?, resultBody: String, selection: LinePatch.Selection,
     direction: LinePatch.Direction
   ) -> Bool {
     switch (old, new) {
@@ -349,11 +357,22 @@ extension GitRepo {
     case (nil, let new?): return new.hasBOM
     case (let old?, let new?):
       if old.hasBOM == new.hasBOM { return old.hasBOM }
-      let touchedFirstLine = selection.oldLines.contains(0) || selection.newLines.contains(0)
-      if touchedFirstLine {
-        return direction == .forward ? new.hasBOM : old.hasBOM
+      let base = direction == .forward ? old : new
+      let other = direction == .forward ? new : old
+      if old.body.isEmpty || new.body.isEmpty {
+        if resultBody.utf8.elementsEqual(other.body.utf8) { return other.hasBOM }
+        let touchedFirstLine =
+          old.body.isEmpty
+          ? (new.body.utf8.first != 0x0A && selection.newLines.contains(0))
+          : (old.body.utf8.first != 0x0A && selection.oldLines.contains(0))
+        return touchedFirstLine ? other.hasBOM : base.hasBOM
       }
-      return direction == .forward ? old.hasBOM : new.hasBOM
+      let hunks = LineDiff.hunks(old: old.body, new: new.body, limit: .edits(10_000))
+      let touchedFirstLine = hunks.contains { hunk in
+        (hunk.oldLines.contains(0) && selection.oldLines.contains(0))
+          || (hunk.newLines.contains(0) && selection.newLines.contains(0))
+      }
+      return touchedFirstLine ? other.hasBOM : base.hasBOM
     case (nil, nil):
       return false
     }

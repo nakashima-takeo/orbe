@@ -18,6 +18,7 @@ enum GitBinaryPatch {
     "does not match the current contents",
     "already exists in index",
     "does not exist in index",
+    ": wrong type",
   ]
 
   static func encode(path: String, operation: Operation) -> Data {

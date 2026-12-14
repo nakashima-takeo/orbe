@@ -144,6 +144,7 @@ let package = Package(
         .linkedFramework("Carbon"),
         .linkedFramework("JavaScriptCore"),
         .linkedFramework("WebKit"),
+        .linkedLibrary("iconv"),
         .linkedLibrary("stdc++"),
       ]
     ),

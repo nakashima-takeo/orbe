@@ -253,7 +253,7 @@ extension GitRepo {
     ) { completion(.of($0)) }
   }
 
-  func url(of relativePath: String) -> URL {
+  private func url(of relativePath: String) -> URL {
     URL(fileURLWithPath: root).appendingPathComponent(relativePath)
   }
 

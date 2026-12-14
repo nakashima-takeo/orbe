@@ -240,6 +240,12 @@ final class LinePatchTests: XCTestCase {
         old: .present("a\r\nb\r"), new: .present("a\r\nc\r"),
         selection: .init(oldLines: [1], newLines: [1]), direction: .forward),
       .init(content: .present("a\r\nc\r"), changed: true))
+    // CRLF 末尾の `\n` 削除（最終トークンが元改行ありかつ `\r` 終端）でも `allowBareCR` で `\n` を足し戻さない。
+    XCTAssertEqual(
+      LinePatch.apply(
+        old: .present("a\r\n"), new: .present("a\r"), selection: .init(oldLines: [1]),
+        direction: .forward),
+      .init(content: .present("a\r"), changed: true))
   }
 
   func testByteExactComparisonDistinguishesNFCAndNFD() {

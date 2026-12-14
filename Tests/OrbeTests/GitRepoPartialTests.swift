@@ -35,13 +35,21 @@ final class GitRepoPartialTests: OrbeTestCase {
     Data(SHA256.hash(data: try Data(contentsOf: repo.url(path))))
   }
 
-  func indexText(_ path: String) -> String {
+  func indexText(_ path: String, file: StaticString = #filePath, line: UInt = #line) -> String {
     let oid = indexOid(path)
-    return repo.git(["cat-file", "--filters", "--path=" + path, oid]).stdoutText
+    XCTAssertFalse(oid.isEmpty, "index に \(path) の blob が存在する", file: file, line: line)
+    let out = repo.git(["cat-file", "--filters", "--path=" + path, oid])
+    XCTAssertTrue(
+      out.isSuccess, "cat-file --filters が成功する: \(out.stderrText)", file: file, line: line)
+    return out.stdoutText
   }
 
-  func indexRawBytes(_ path: String) -> Data {
-    repo.git(["cat-file", "blob", indexOid(path)]).stdout
+  func indexRawBytes(_ path: String, file: StaticString = #filePath, line: UInt = #line) -> Data {
+    let oid = indexOid(path)
+    XCTAssertFalse(oid.isEmpty, "index に \(path) の blob が存在する", file: file, line: line)
+    let out = repo.git(["cat-file", "blob", oid])
+    XCTAssertTrue(out.isSuccess, "cat-file blob が成功する: \(out.stderrText)", file: file, line: line)
+    return out.stdout
   }
 
   func runStage(

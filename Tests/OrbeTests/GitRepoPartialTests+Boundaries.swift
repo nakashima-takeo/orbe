@@ -162,6 +162,36 @@ extension GitRepoPartialTests {
           path: nfd, expectedIndex: .absent, expectedWorktree: .digest(try fileDigest(nfd)),
           selection: .init(newLines: [0]))))
     XCTAssertTrue(repo.git(["ls-files", "-s", "-z"]).stdout.range(of: Data(nfd.utf8)) != nil)
+
+    // precomposeunicode=true: CJK 互換漢字（U+FA19 `神`）は UTF-8-MAC 変換で `神`（U+795E）へ化けず分裂しない。
+    XCTAssertTrue(repo.git(["config", "core.precomposeunicode", "true"]).isSuccess)
+    let compatName = "\u{FA19}.txt"
+    let canonicalName = "\u{795E}.txt"
+    try repo.write(compatName, "one\ntwo\n")
+    XCTAssertNil(
+      runStage(
+        git,
+        GitPartialStage(
+          path: compatName, expectedIndex: .absent,
+          expectedWorktree: .digest(try fileDigest(compatName)),
+          selection: .init(newLines: [0]))))
+    let lsAfterCompat = repo.git(["ls-files", "-s", "-z"]).stdout
+    XCTAssertTrue(lsAfterCompat.range(of: Data(compatName.utf8)) != nil)
+    XCTAssertNil(lsAfterCompat.range(of: Data(canonicalName.utf8)))
+    XCTAssertFalse(repo.git(["status", "--porcelain"]).stdoutText.contains("?? \(compatName)"))
+
+    // 4 バイト絵文字で UTF-8-MAC が EILSEQ を返すときは元パスへフォールバックし、ステージも成立する。
+    let emojiName = "\u{304B}\u{3099}\u{1F600}.txt"
+    XCTAssertEqual(GitRepo.precomposeUTF8Mac(emojiName), emojiName)
+    try repo.write(emojiName, "hi\n")
+    XCTAssertNil(
+      runStage(
+        git,
+        GitPartialStage(
+          path: emojiName, expectedIndex: .absent,
+          expectedWorktree: .digest(try fileDigest(emojiName)),
+          selection: .init(newLines: [0]))))
+    XCTAssertTrue(repo.git(["ls-files", "-s", "-z"]).stdout.range(of: Data(emojiName.utf8)) != nil)
   }
 
   func testUnsupportedTypesConflictsAndInitialMismatchesAreRejectedWithoutTouchingState() throws {
