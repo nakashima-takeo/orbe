@@ -67,6 +67,11 @@ final class EditorPaneView: NSView {
   var treeMarkPressGuard: RowListPressGuard?
   /// 並列の diff の左右の面の分け方（Changes と PR の差分の並びが共有する。保存しない）。
   var diffSplit = DiffSideSplit.even
+  /// 差分の変更行選択バナーの状態・host・出現消失時の同一取引スクロール補正状態。
+  let selectionBanner = DiffSelectionBannerState()
+  private(set) lazy var selectionBannerHost = DiffSelectionBannerHost(
+    rootView: selectionBannerRoot())
+  var selectionScroll = DiffSelectionScrollState()
   /// 知らせを結んでいる文書（本体で編集する文書を結んだもの——`bindEditedDocument`）。
   weak var boundDocument: EditorDocument?
   /// ファイル内検索の状態と、上のバーの欄の持ち主（pane ごと）。欄の状態は出している間だけある。
@@ -238,6 +243,7 @@ final class EditorPaneView: NSView {
       sidebar: sidebar, localization: localization, fontResolver: fontResolver)
     faceHost.rootView = faceRoot()
     pullRequestNoticeHost.rootView = pullRequestNoticeRoot()
+    selectionBannerHost.rootView = selectionBannerRoot()
     diffList?.refreshHeaders()
     itemListHost.rootView = EditorItemListRoot(
       itemList: itemList, localization: localization, fontResolver: fontResolver,

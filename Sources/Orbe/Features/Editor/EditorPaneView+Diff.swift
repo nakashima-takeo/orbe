@@ -1,6 +1,19 @@
 import AppKit
 import OrbeEditorCore
 
+/// 選択バナー出現・消失時の同一取引スクロール補正状態。
+struct DiffSelectionScrollState {
+  enum Pending {
+    case appear(list: ObjectIdentifier, clickedY: CGFloat?)
+    case disappear(list: ObjectIdentifier)
+  }
+
+  /// 出現時に適用した `(一覧識別, 補正量 pt)`。
+  var applied: (list: ObjectIdentifier, amount: CGFloat)?
+  /// 次の `layoutDiff`（`transactSurfaces` 内）で `stack.view.frame` 更新直後に適用する保留補正。
+  var pending: Pending?
+}
+
 /// 差分の本体——差分の並び（`EditorDiffList`）の面の並びを本体の矩形いっぱいに置く。区画の見出し・中身・境の線は並びが描き、
 /// pane は見せ方（本体の幅で決まる）と左右の面の幅を置き、見出しの押下と境のドラッグを受ける。見え方の付け外しは並びの
 /// `present` / `dismiss`。
@@ -35,6 +48,10 @@ extension EditorPaneView {
       confirm.show(content, confirm: action)
     }
     list.onHeaderPress = { [weak self] key, control in self?.headerDidPress(key, control) }
+    list.onLineSelectionChange = { [weak self, weak list] previous, next, clickedY in
+      guard let self, let list, diffList === list else { return }
+      diffLineSelectionDidChange(in: list, from: previous, to: next, clickedY: clickedY)
+    }
     list.onDividerDrag = { [weak self] left in self?.moveDiffDivider(toLeft: left) }
     list.onDividerReset = { [weak self] in self?.evenDiffSides() }
     list.headerFacts = { [weak self] key, diff, shape in self?.headerFacts(key, diff, shape) }
@@ -43,6 +60,7 @@ extension EditorPaneView {
     {
       syncPullRequestOverviewList(list, of: state)
     }
+    syncSelectionBanner(for: list)
     installBody(list.stack.view)
     list.present(fittingDiffMode, widths: diffWidths(for: list))
     list.refreshHeaders()
@@ -65,9 +83,11 @@ extension EditorPaneView {
     list.onFocusChange = nil
     list.onConfirm = nil
     list.onHeaderPress = nil
+    list.onLineSelectionChange = nil
     list.onDividerDrag = nil
     list.onDividerReset = nil
     list.headerFacts = nil
+    selectionScroll = DiffSelectionScrollState()
     list.endReveal()
     list.stack.view.removeFromSuperview()
     list.dismiss()
@@ -81,10 +101,80 @@ extension EditorPaneView {
     needsLayout = true
   }
 
-  /// 面の並びを本体の矩形に置き、左右の面の幅を本体の幅での分け方にする。
+  /// 面の並びを本体の矩形（バナー表示時は上端を押し下げた矩形）に置き、保留中のスクロール補正を同一取引内で適用する。
   func layoutDiff(_ list: EditorDiffList) {
-    list.stack.view.frame = bodyRect
+    let banner = selectionBannerHeight
+    selectionBannerHost.isHidden = banner <= 0
+    selectionBannerHost.frame = NSRect(
+      x: bodyRect.minX, y: bodyRect.minY, width: bodyRect.width, height: banner)
+    let previousScrollY = list.stack.verticalPosition
+    list.stack.view.frame = diffStackRect
+    applyPendingSelectionScroll(for: list, previousScrollY: previousScrollY)
     list.setWidths(diffWidths(for: list))
+  }
+
+  /// 行選択バナーの SwiftUI ルート。
+  func selectionBannerRoot() -> DiffSelectionBanner {
+    DiffSelectionBanner(
+      state: selectionBanner, localization: localization, fontResolver: fontResolver,
+      onAction: { [weak self] operation in self?.diffList?.performSelectedAction(operation) },
+      onClear: { [weak self] in self?.diffList?.clearLineSelection() })
+  }
+
+  private func syncSelectionBanner(for list: EditorDiffList) {
+    guard let selection = list.lineSelection else { return }
+    selectionBanner.bucket = selection.bucket
+    selectionBanner.count = selection.count
+  }
+
+  /// 同一 `EditorDiffList` での行選択変化——バナー内容を更新し、空⇄非空遷移時だけスクロール補正を保留して同期配置する。
+  private func diffLineSelectionDidChange(
+    in list: EditorDiffList, from previous: DiffLineSelection?, to next: DiffLineSelection?,
+    clickedY: CGFloat?
+  ) {
+    syncSelectionBanner(for: list)
+    let id = ObjectIdentifier(list)
+    if previous == nil, next != nil {
+      selectionScroll.pending = .appear(list: id, clickedY: clickedY)
+      needsLayout = true
+      layoutSubtreeIfNeeded()
+    } else if previous != nil, next == nil {
+      selectionScroll.pending = .disappear(list: id)
+      needsLayout = true
+      layoutSubtreeIfNeeded()
+    }
+  }
+
+  /// 保留中のバナー出現・消失スクロール補正を `stack.view.frame` 更新直後の同一取引内で適用する。
+  private func applyPendingSelectionScroll(for list: EditorDiffList, previousScrollY: CGFloat) {
+    guard let pending = selectionScroll.pending else { return }
+    selectionScroll.pending = nil
+    let id = ObjectIdentifier(list)
+    switch pending {
+    case .appear(let target, let clickedY):
+      guard target == id else {
+        selectionScroll.applied = nil
+        return
+      }
+      let amount: CGFloat
+      if previousScrollY > 0 {
+        let header = list.hasStickyHeaderAtTop ? Theme.Layout.editorDiffHeader : 0
+        amount =
+          clickedY.map { min(Theme.Layout.editorDiffSelectionBanner, max(0, $0 - header)) }
+          ?? Theme.Layout.editorDiffSelectionBanner
+      } else {
+        amount = 0
+      }
+      selectionScroll.applied = (list: id, amount: amount)
+      if amount > 0 { list.stack.adjustScroll(by: amount) }
+    case .disappear(let target):
+      let remembered = selectionScroll.applied
+      selectionScroll.applied = nil
+      guard target == id, let remembered, remembered.list == id, remembered.amount > 0 else {
+        return
+      }
+      list.stack.adjustScroll(by: -remembered.amount)
+    }
   }
 
   /// ドラッグ中の左の面の幅。境が動いたときだけ分け方を書き換え、その場で置き直す（次の描画を待たない）。
