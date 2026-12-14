@@ -1,9 +1,13 @@
+import AppKit
+import PDFKit
+import SwiftUI
 import XCTest
 
 @testable import Orbe
 
 /// `HarnessDiffBuilder` の純削除＋行ズレ・末尾コンテキスト打ち切り・CRLF／混在改行・
-/// 入力サイズ／行数安全上限・1 行スカラ上限・Bidi／制御文字可視化置換の境界を守る。
+/// NFC/NFD 差分検出・入力サイズ／行数安全上限・1 行スカラ上限・Bidi／制御文字可視化置換、
+/// `.harnessStream` 脚注保護、および `HarnessDiffBlockView` の `allowsEditorInspect` / 500 スカラパスを守る。
 extension HarnessDiffAndMarkdownTests {
   /// 純削除ハンクで行数ズレが生じた後のハンク間文脈・後続ハンク行番号と、
   /// 最終ハンク後の末尾コンテキスト打ち切り（`contextLines` 超過分を出さない）を守る。
@@ -115,5 +119,185 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertEqual(
       HarnessDiffBuilder.build(oldText: nil, newText: dirty).rows,
       [.added(lineNumber: 1, text: expected)])
+  }
+
+  /// `.harnessStream` の脚注定義前処理保護は行頭・引用内・リスト内の空白なし脚注定義
+  /// （日本語・URL・パス）を消失させず、フェンス（`` ` ``/`~`・引用内含む）および 4 スペース
+  /// インデントコードブロック内の `[^1]:` にはバックスラッシュを混入させない。
+  func testHarnessStreamFootnoteProtectionOutsideCodeAndNoBackslashInsideCode() {
+    let outside = """
+      [^1]: 日本語注釈
+
+      > [^2]: https://example.com/path
+      >
+      > > [^3]: /usr/local/bin/orbe
+
+      - [^4]: リスト内の注釈
+
+      1. [^5]: 番号付き注釈
+
+      本文[^1][^2]
+      """
+    let outsideTexts = PrCommentMarkdown.blocks(outside, style: .harnessStream).map(\.text.string)
+    XCTAssertEqual(
+      outsideTexts,
+      [
+        "[^1]: 日本語注釈",
+        "[^2]: https://example.com/path",
+        "[^3]: /usr/local/bin/orbe",
+        "[^4]: リスト内の注釈",
+        "[^5]: 番号付き注釈",
+        "本文[^1][^2]",
+      ],
+      "行頭・引用・リスト内の空白なし脚注定義が消失せず参照も欠損しない")
+
+    let fencedAndIndented = """
+      ```
+      [^1]: https://example.com/backtick
+      ```
+
+      ~~~
+      [^2]: 日本語チルダ
+      ~~~
+
+      > ```
+      > [^3]: /quoted/fence/path
+      > ```
+
+      > ```
+      > inside-unclosed
+      [^4]: 引用終了後の保護
+
+          [^5]: https://example.com/indented
+      """
+    let codeBlocks = PrCommentMarkdown.blocks(fencedAndIndented, style: .harnessStream)
+    let codeTexts = codeBlocks.filter { $0.kind == .code }.map(\.text.string)
+    XCTAssertEqual(
+      codeTexts,
+      [
+        "[^1]: https://example.com/backtick",
+        "[^2]: 日本語チルダ",
+        "[^3]: /quoted/fence/path",
+        "inside-unclosed",
+        "[^5]: https://example.com/indented",
+      ],
+      "バッククォート・チルダ・引用内フェンスおよび 4 スペースコード内にバックスラッシュを混入しない")
+    XCTAssertTrue(
+      codeBlocks.contains { $0.kind == .text && $0.text.string == "[^4]: 引用終了後の保護" },
+      "引用脱出でフェンスが閉じた後の行頭脚注定義は保護されて残る")
+  }
+
+  /// NFC/NFD の正準等価文字列同士でも UTF-8 バイト列が異なれば `.empty` に潰さず差分検出する。
+  func testDiffBuilderDetectsNfcNfdDifferences() {
+    let nfc = "\u{304C}\n"  // が (NFC)
+    let nfd = "\u{304B}\u{3099}\n"  // か + 濁点 (NFD)
+    XCTAssertEqual(nfc, nfd, "前提: Swift の == は NFC と NFD を等価とみなす")
+    XCTAssertEqual(HarnessDiffBuilder.build(oldText: nfc, newText: nfc), .empty)
+
+    let diff = HarnessDiffBuilder.build(oldText: nfc, newText: nfd)
+    XCTAssertNotEqual(diff, .empty, "NFC/NFD のみのバイト改変を無変更へ潰さない")
+    XCTAssertEqual(diff.removedCount, 1)
+    XCTAssertEqual(diff.addedCount, 1)
+  }
+
+  /// `HarnessDiffBlockView` は `allowsEditorInspect: false` で単数・複数・超過とも `⌘E` 案内を出さず、
+  /// 201〜500 スカラの長いパスを 200 文字で切らず保持する。
+  func testDiffBlockViewPreviewNoticeOmitsCommandEAndKeeps500ScalarPath() {
+    let en = LocalizationStore(language: .en)
+    let longPath = String(repeating: "a", count: 340) + "/tail-file.swift"
+    let truncatedOne = HarnessDiffResult(
+      rows: [.added(lineNumber: 1, text: "x")], addedCount: 2, removedCount: 0,
+      truncatedRowCount: 1)
+    let truncatedTwo = HarnessDiffResult(
+      rows: [.added(lineNumber: 1, text: "x")], addedCount: 3, removedCount: 0,
+      truncatedRowCount: 2)
+
+    let previewOne = renderedDiffBlockStrings(
+      path: longPath, result: truncatedOne, allowsEditorInspect: false, localization: en)
+    XCTAssertTrue(previewOne.contains(longPath), "201〜500 スカラのパスを 200 スカラで切らない: \(previewOne)")
+    XCTAssertTrue(previewOne.contains("1 more line omitted."), "got: \(previewOne)")
+    XCTAssertFalse(previewOne.contains { $0.contains("⌘E") })
+
+    let previewTwo = renderedDiffBlockStrings(
+      path: "p.swift", result: truncatedTwo, allowsEditorInspect: false, localization: en)
+    XCTAssertTrue(previewTwo.contains("2 more lines omitted."))
+    XCTAssertFalse(previewTwo.contains { $0.contains("⌘E") })
+
+    let previewLarge = renderedDiffBlockStrings(
+      path: "p.swift", result: .inputTooLarge, allowsEditorInspect: false, localization: en)
+    XCTAssertTrue(previewLarge.contains("Diff is too large to display inline."))
+    XCTAssertFalse(previewLarge.contains { $0.contains("⌘E") })
+
+    // 対照: allowsEditorInspect == true のストリームログ展開では ⌘E 案内を含む。
+    let editorOne = renderedDiffBlockStrings(
+      path: "p.swift", result: truncatedOne, allowsEditorInspect: true, localization: en)
+    XCTAssertTrue(editorOne.contains("1 more line omitted. Press ⌘E to view the full diff."))
+    let editorLarge = renderedDiffBlockStrings(
+      path: "p.swift", result: .inputTooLarge, allowsEditorInspect: true, localization: en)
+    let expectedLarge =
+      "Diff is too large to display inline. Open in the editor (⌘E) to inspect."
+    XCTAssertTrue(editorLarge.contains(expectedLarge))
+  }
+
+  private func renderedDiffBlockStrings(
+    path: String,
+    result: HarnessDiffResult,
+    allowsEditorInspect: Bool,
+    localization: LocalizationStore
+  ) -> [String] {
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 240),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: HarnessDiffBlockView(
+        path: path, result: result, allowsEditorInspect: allowsEditorInspect
+      )
+      .frame(width: 640)
+      .environment(\.localization, localization)
+    )
+    window.contentView = hosting
+    defer { window.contentView = nil }
+    hosting.layoutSubtreeIfNeeded()
+    flush(window)
+    return collectRenderedStrings(from: hosting)
+  }
+
+  private func collectRenderedStrings(from root: NSView) -> [String] {
+    var collected: [String] = []
+    var viewStack: [NSView] = [root]
+    while let view = viewStack.popLast() {
+      if let value = view.accessibilityValue() as? String, !value.isEmpty {
+        collected.append(value)
+      }
+      viewStack.append(contentsOf: view.subviews)
+    }
+    if let rootLayer = root.layer {
+      collected.append(contentsOf: extractLayerPDFStrings(from: rootLayer))
+    }
+    return collected
+  }
+
+  private func extractLayerPDFStrings(from rootLayer: CALayer) -> [String] {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 2_000, height: 2_000)
+    guard let consumer = CGDataConsumer(data: data as CFMutableData),
+      let ctx = CGContext(consumer: consumer, mediaBox: &box, nil)
+    else { return [] }
+    var stack: [CALayer] = [rootLayer]
+    while let layer = stack.popLast() {
+      if layer.bounds.width > 0, layer.bounds.height > 0 {
+        ctx.beginPDFPage(nil)
+        ctx.saveGState()
+        layer.draw(in: ctx)
+        ctx.restoreGState()
+        ctx.endPDFPage()
+      }
+      if let subs = layer.sublayers { stack.append(contentsOf: subs) }
+    }
+    ctx.closePDF()
+    guard let doc = PDFDocument(data: data as Data) else { return [] }
+    return (0..<doc.pageCount).compactMap {
+      doc.page(at: $0)?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }.filter { !$0.isEmpty }
   }
 }

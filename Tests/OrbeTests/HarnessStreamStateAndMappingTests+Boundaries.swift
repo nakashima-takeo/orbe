@@ -18,7 +18,7 @@ extension HarnessStreamStateAndMappingTests {
       parentId: "s1", name: "g", isOpen: false, members: ["s3"], pendingMembers: ["s3"])
     let liveCtx = makeMapperContext(isRoot: true, sessions: sessions, activeGroups: [activeGroup])
 
-    // 1. 同一ライブ組の連続 groupHeld は最新行のみ .working、旧行は .idle。
+    // 1. 同一ライブ組の連続 groupHeld は最新行のみ .working、旧行は .idle。非ライブ時も .idle。
     let consecutive = HarnessStreamEntryMapper.mapCommitted(
       [
         .groupHeld(group: "g", waitingFor: .turnEnd),
@@ -28,6 +28,15 @@ extension HarnessStreamStateAndMappingTests {
     ).items
     XCTAssertEqual(try unwrapLog(consecutive[0]).dot, .idle, "旧 groupHeld は同時回転しない")
     XCTAssertEqual(try unwrapLog(consecutive[1]).dot, .working, "最新ライブ groupHeld のみ working")
+
+    let nonLiveCtx = makeMapperContext(isRoot: true, sessions: sessions, activeGroups: [])
+    let nonLiveHeld = HarnessStreamEntryMapper.mapCommitted(
+      [.groupHeld(group: "g", waitingFor: .sessions(["s3"]))],
+      context: nonLiveCtx
+    ).items
+    XCTAssertEqual(
+      try unwrapLog(nonLiveHeld[0]).dot, .idle,
+      "activeGroups が空の非ライブ時は単独最新 groupHeld でも .idle になる")
 
     // 2. .cancelled / .outcome(.cancelled) / 非ルート .outcome(.failed) は破棄境界となる。
     let discardCases: [(isRoot: Bool, boundary: HarnessEntry)] = [
@@ -40,7 +49,10 @@ extension HarnessStreamStateAndMappingTests {
       try assertGroupDiscardBoundary(boundary, context: ctx)
     }
 
-    // 3. 対照: ルート .outcome(.failed) は組を破棄しないため activeGroup の最新行は .working を保つ。
+    // 3. 単独弁別: 破棄境界なしでの children 非含有旧子、および members 含有＋破棄境界後の旧行。
+    try assertIsolatedGroupGenerationGuards(sessions: sessions)
+
+    // 4. 対照: ルート .outcome(.failed) は組を破棄しないため activeGroup の最新行は .working を保つ。
     let rootBeforeFail = HarnessStreamEntryMapper.mapCommitted(
       [
         .groupHeld(group: "g", waitingFor: .sessions(["s3"])),
@@ -51,6 +63,52 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(
       try unwrapLog(rootBeforeFail[0]).dot, .working,
       "ルート親の .outcome(.failed) は組を破棄しない")
+  }
+
+  private func assertIsolatedGroupGenerationGuards(
+    sessions: [HarnessStreamSessionSummary]
+  ) throws {
+    let startS2 = HarnessEntry.agentStarted(
+      .init(
+        child: "s2", childKind: .claude, role: "r1", roleSource: .user, skill: nil,
+        group: "g", model: nil, assigned: true))
+
+    // 破棄境界なしで後続 groupDelivered.children に s2 が含まれない場合は配送済み誤判定しない。
+    let nonLiveCtx = makeMapperContext(isRoot: true, sessions: sessions, activeGroups: [])
+    let otherChildDelivered = HarnessStreamEntryMapper.mapCommitted(
+      [startS2, .groupDelivered(group: "g", children: ["s3"])],
+      context: nonLiveCtx
+    ).items
+    XCTAssertEqual(
+      try unwrapLog(otherChildDelivered[0]).note,
+      .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "g")]),
+      "children に含まれない旧子は破棄境界なしでも配送済みにならない")
+    let sameChildDelivered = HarnessStreamEntryMapper.mapCommitted(
+      [startS2, .groupDelivered(group: "g", children: ["s2", "s3"])],
+      context: nonLiveCtx
+    ).items
+    XCTAssertEqual(
+      try unwrapLog(sameChildDelivered[0]).note,
+      .joined(separator: " · ", [.formatString(.harnessLogNoteGroupDelivered, "g")]),
+      "対照: children に含まれる子は配送済みになる")
+
+    // activeGroups.members に s2 が含まれていても、破棄境界前の旧行はライブ進捗にならない。
+    let s2Active = HarnessGroupTracker.GroupSnapshot(
+      parentId: "s1", name: "g", isOpen: false, members: ["s2"], pendingMembers: ["s2"])
+    let s2LiveCtx = makeMapperContext(isRoot: true, sessions: sessions, activeGroups: [s2Active])
+    let afterDiscard = HarnessStreamEntryMapper.mapCommitted(
+      [startS2, .cancelled(cause: .interrupt, waits: [])],
+      context: s2LiveCtx
+    ).items
+    XCTAssertEqual(
+      try unwrapLog(afterDiscard[0]).note,
+      .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "g")]),
+      "members に含まれていても破棄境界前の参加行はライブ進捗にならない")
+    let withoutDiscard = HarnessStreamEntryMapper.mapCommitted([startS2], context: s2LiveCtx).items
+    XCTAssertEqual(
+      try unwrapLog(withoutDiscard[0]).note,
+      .joined(separator: " · ", [.formatGroupProgress(.harnessLogNoteGroupProgress, "g", 0, 1)]),
+      "対照: 破棄境界がなければ同一 activeGroup でライブ進捗になる")
   }
 
   private func assertGroupDiscardBoundary(
@@ -131,6 +189,13 @@ extension HarnessStreamStateAndMappingTests {
         context: ctx
       ).items[0])
     XCTAssertEqual(bytesLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
+    if case .code(let byteText) = bytesLog.bodyBlocks.first {
+      XCTAssertEqual(
+        byteText.utf8.count, HarnessStreamEntryMapper.maxBodyTextBytes,
+        "先頭コードブロックが 64 KiB バイト上限内に切り詰められる")
+    } else {
+      XCTFail("bytesLog の先頭は code ブロックが期待される")
+    }
 
     let manyLines = (1...420).map { "line-\($0)" }.joined(separator: "\n")
     let linesLog = try unwrapLog(
@@ -182,20 +247,17 @@ extension HarnessStreamStateAndMappingTests {
     let toolLog = try unwrapLog(dirtyItems[1])
     let agentLog = try unwrapLog(dirtyItems[2])
     let loc = LocalizationStore(language: .ja)
-    for resolved in [
-      connLog.main.resolve(with: loc),
-      toolLog.main.resolve(with: loc),
-      agentLog.main.resolve(with: loc),
-      agentLog.note?.resolve(with: loc) ?? "",
-    ] {
-      XCTAssertFalse(resolved.contains("\u{202E}"), "Bidi 制御文字を除去する: \(resolved)")
-      XCTAssertFalse(resolved.contains("\n"), "単一行ヘッダに改行を残さない: \(resolved)")
-      XCTAssertFalse(resolved.contains("\u{001B}"), "ANSI エスケープを除去する: \(resolved)")
-    }
+    XCTAssertEqual(connLog.main.resolve(with: loc), "acp 1 / mod")
+    XCTAssertEqual(toolLog.main.resolve(with: loc), "edit  src/evil .swift")
+    XCTAssertEqual(agentLog.main.resolve(with: loc), "s2  r · claude / claude-opus-4-6")
+    XCTAssertEqual(
+      agentLog.note,
+      .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "grp red")]),
+      "グループ名から ANSI パラメータ（[31m / [0m）・Bidi・改行を完全に除去する")
     if case .code(let sanitizedOut) = toolLog.bodyBlocks[1] {
-      XCTAssertFalse(sanitizedOut.contains("\u{001B}"))
-      XCTAssertFalse(sanitizedOut.contains("\u{202E}"))
-      XCTAssertTrue(sanitizedOut.contains("out") && sanitizedOut.contains("line2"))
+      XCTAssertEqual(
+        sanitizedOut, "out\nline2",
+        "展開ボディから ANSI パラメータ・Bidi・CR を完全に除去し本文のみ残す")
     } else {
       XCTFail("無害化済みテキストブロックが期待される")
     }
