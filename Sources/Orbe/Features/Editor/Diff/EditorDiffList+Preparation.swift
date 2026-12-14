@@ -26,6 +26,7 @@ extension EditorDiffList {
     let wanted = Set(wanted)
     for (key, diff) in prepared where !wanted.contains(key) {
       prepared[key] = nil
+      progressCache[key] = nil
       unsettled.insert(key)
       pendingDetach.append(diff)
     }

@@ -207,11 +207,16 @@ final class EditorDiffList {
     perform { (layout.leftWidth, layout.rightWidth) = (widths.left, widths.right) }
   }
 
-  /// 見せるのをやめる——全部の区画の中身を空きにして面を並びから外し（借りた文書の面は文書の並びへ返す。位置と区画の
-  /// 高さは面の並びに残る）、用意している差分 1 つを見せるのをやめさせる。
+  /// 見せるのをやめる——変更行選択を解除し、全部の区画の中身を空きにして面を並びから外し（借りた文書の面は文書の並びへ返す。
+  /// 位置と区画の高さは面の並びに残る）、用意している差分 1 つを見せるのをやめさせる。
   func dismiss() {
     guard presented != nil else { return }
-    perform { presented = nil }
+    let hadSelection = lineSelection != nil
+    if hadSelection { clearLineSelection(redraw: false, updatesWanted: false) }
+    perform {
+      presented = nil
+      if hadSelection { update() }
+    }
     for diff in prepared.values { diff.dismiss() }
   }
 

@@ -6,19 +6,19 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 差分一覧の見出し進捗キャッシュ更新・画面外選択区画の手放し（B6）・見出し状態導出とファイル単位操作・
+/// 差分一覧の見出し進捗キャッシュ更新・画面外選択区画の手放し・見出し状態導出とファイル単位操作・
 /// PR / Files 画面の非退行を検証する。
 extension EditorDiffStageTests {
-  /// [バグ疑い B6] 画面外で選択保持中の区画が `onPlanChange` で解除された直後、`wanted`/`prepared` から手放されるべき。
+  /// 画面外で選択保持中の区画が `onPlanChange` で解除された直後、`wanted`/`prepared` から手放される。
   func testOffscreenSelectedSectionIsReleasedWhenPlanChangeClearsSelection() throws {
     let base = EditorSurfaces(queriesRoot: nil)
     let keys = (0..<40).map { EditorDiff.Key(root: "/work", path: "f\($0).swift", kind: .staged) }
-    let source0 = MutableStageSource(old: "a\nb\n", new: "A\nB\n")
+    let source1 = MutableStageSource(old: "a\nb\n", new: "A\nB\n")
     let list = try EditorDiffList(
       shape: .files, files: keys, usesActionGutter: true, surfaces: base,
       documentStack: { _ in preconditionFailure("staged") },
       makeDiff: {
-        EditorDiff(id: $0, source: $0 == keys[0] ? source0 : FixedStageSource(), surfaces: base)
+        EditorDiff(id: $0, source: $0 == keys[1] ? source1 : FixedStageSource(), surfaces: base)
       })
     defer { list.close() }
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
@@ -27,25 +27,23 @@ extension EditorDiffStageTests {
       visible: false)
     list.present(.inline, widths: DiffSideSplit.Widths(left: 374, right: 374))
     list.prepareToShow()
-    pumpMain(until: { list.prepared[keys[0]]?.appliedPlan != nil })
+    pumpMain(until: {
+      list.prepared[keys[0]]?.appliedPlan != nil && list.prepared[keys[1]]?.appliedPlan != nil
+    })
+    XCTAssertNotEqual(list.keySection, keys[1], "前提: keys[1] は keySection ではなく行選択のみで保持される")
 
-    let diff0 = try XCTUnwrap(list.prepared[keys[0]])
-    diff0.surface(
-      try XCTUnwrap(diff0.newSurface),
+    let diff1 = try XCTUnwrap(list.prepared[keys[1]])
+    diff1.surface(
+      try XCTUnwrap(diff1.newSurface),
       didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.staged.rawValue))
     stack.scroll(toSection: AnyHashable(keys[39]))
     stack.place.flush()
-    pumpMain(until: { !list.stack.nearbySections.contains(AnyHashable(keys[0])) })
-    XCTAssertNotNil(list.prepared[keys[0]], "前提: 選択中は画面外でも保持")
+    pumpMain(until: { !list.stack.nearbySections.contains(AnyHashable(keys[1])) })
+    XCTAssertNotNil(list.prepared[keys[1]], "前提: 選択中は画面外でも保持")
 
-    source0.update(old: "a\nb\n", new: "A\nB\nC\n")
+    source1.update(old: "a\nb\n", new: "A\nB\nC\n")
     pumpMain(until: { list.lineSelection == nil }, "RowPlan 変化で選択解除")
-    XCTExpectFailure(
-      "バグ疑い B6: diffPlanDidChange が clearLineSelection(updatesWanted: false)"
-        + " を呼んだまま update() しないため画面外区画が残留する"
-    ) {
-      XCTAssertNil(list.prepared[keys[0]], "選択解除された画面外区画は prepared から手放されるべき")
-    }
+    XCTAssertNil(list.prepared[keys[1]], "選択解除された画面外区画は prepared から手放される")
   }
 
   /// `onPlanChange` 時に進捗比キャッシュを比較し、変化したときだけ見出しを更新することを検証する。

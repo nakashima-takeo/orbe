@@ -22,7 +22,7 @@ extension DiffStage {
   }
 
   /// 同一区分の選択可能な全変更行を表示順に並べた列を返す。
-  /// 並列のドラッグ選択では押した面だけを対象にするため `sideFilter` で片側へ絞る。
+  /// 並列の範囲選択・ドラッグ選択では押した面だけを対象にするため `sideFilter` で片側へ絞る。
   static func selectableRows(
     for bucket: DiffStageBucket, in layout: Layout, sideFilter: DiffLineSide? = nil
   ) -> [DiffLineSelection.SelectableRow] {
@@ -74,8 +74,7 @@ extension DiffStage {
         let end = mapRow(to, group: group, in: layout),
         start.bucket == end.bucket
       else { return current }
-      let filter: DiffLineSide? = layout.isSide ? (layout.isLeft ? .old : .new) : nil
-      let ordered = selectableRows(for: start.bucket, in: layout, sideFilter: filter)
+      let ordered = selectableRows(for: start.bucket, in: layout, sideFilter: layout.sideFilter)
       guard let i = ordered.firstIndex(of: start.target),
         let j = ordered.firstIndex(of: end.target)
       else { return current }
@@ -98,7 +97,7 @@ extension DiffStage {
     current: DiffLineSelection?, key: EditorDiff.Key, in layout: Layout
   ) -> DiffLineSelection? {
     var next = baseSelection(current, key: key, bucket: bucket)
-    let ordered = selectableRows(for: bucket, in: layout)
+    let ordered = selectableRows(for: bucket, in: layout, sideFilter: layout.sideFilter)
     if let anchor = next.anchor, let i = ordered.firstIndex(of: anchor),
       let j = ordered.firstIndex(of: target)
     {
@@ -326,5 +325,12 @@ extension DiffStage {
         for line in validNew { rows.append(.init(side: .new, line: line)) }
       }
     }
+  }
+}
+
+private extension DiffStage.Layout {
+  /// 並列表示では押した側の面だけを対象にし、インライン表示では両側を含める。
+  var sideFilter: DiffLineSide? {
+    isSide ? (isLeft ? .old : .new) : nil
   }
 }

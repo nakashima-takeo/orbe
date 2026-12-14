@@ -7,13 +7,18 @@ extension EditorDiff {
   func refresh() {
     surfaces.transact {
       stale = false
+      let hadPlan = appliedPlan != nil
       let next = resolve()
       if next != content {
         content = next
         if next != .ready { dropOldSurface() }
         surfacesChanged = true
       }
-      applyRows()
+      if case .unavailable = content {
+        if hadPlan { onPlanChange?() }
+      } else {
+        applyRows()
+      }
       settleSurfaces()
       if case .unavailable = content { failReveals() }
     }
@@ -36,10 +41,8 @@ extension EditorDiff {
       return waiting
     case .unavailable(let reason):
       setResolved(.none)
-      let hadPlan = appliedPlan != nil
       appliedPlan = nil
       gutterActions = []
-      if hadPlan { onPlanChange?() }
       return .unavailable(reason)
     case .document(let base):
       setOld(base)

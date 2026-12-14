@@ -283,7 +283,7 @@ extension EditorDiffStageTests {
       stack.verticalPosition, bottomY, accuracy: 1.0, "解除時は元の最下端位置へ正確に戻る")
   }
 
-  /// [バグ疑い B5] 一覧で行選択中に見出しパスから個別 diff へ移り「一覧」で戻ったとき、古い選択は解除されているべき。
+  /// 一覧で行選択中に見出しパスから個別 diff へ移り「一覧」で戻ったとき、古い選択とバナーは解除されている。
   func testSwitchingDiffTargetClearsHeldListLineSelection() throws {
     try repo.write("a.txt", "CHANGED\nline 1\n")
     let (tab, _) = makeTab(width: 900, height: 500)
@@ -293,14 +293,86 @@ extension EditorDiffStageTests {
       try XCTUnwrap(opened.diff.newSurface),
       didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
     XCTAssertNotNil(opened.list.lineSelection, "前提: 一覧で行選択中")
+    XCTAssertFalse(pane.selectionBannerHost.isHidden, "前提: バナー表示中")
 
-    // 見出しパスを押して個別 diff へ遷移 → 一覧へ戻る
+    // 見出しパスを押して個別 diff へ遷移 → 「一覧」で戻る
     pane.headerDidPress(opened.key, .path)
-    XCTAssertNotNil(pane.diff, "前提: 個別 diff へ切り替わった")
-    XCTExpectFailure(
-      "バグ疑い B5: hideDiff / EditorDiffList.dismiss が lineSelection を解除しないため保持一覧に選択が残存する"
-    ) {
-      XCTAssertNil(opened.list.lineSelection, "表示対象切替時に元の保持一覧の行選択も自動解除されるべき")
-    }
+    let singleDiff = try XCTUnwrap(pane.diff, "前提: 個別 diff へ切り替わった")
+    XCTAssertNil(opened.list.lineSelection, "表示対象切替時に元の保持一覧の行選択が解除される")
+    XCTAssertTrue(pane.selectionBannerHost.isHidden)
+
+    pane.headerDidPress(singleDiff.id, .back)
+    pane.layoutSubtreeIfNeeded()
+    XCTAssertTrue(pane.diffList === opened.list, "保持一覧へ戻る")
+    XCTAssertNil(opened.list.lineSelection, "一覧へ戻っても古い選択は復活しない")
+    XCTAssertTrue(pane.selectionBannerHost.isHidden, "一覧へ戻っても古いバナーは復活しない")
+  }
+
+  /// 行選択中に `EditorDocument.receive()` 経由のハンク更新が届いても `prepareToShow()` 再入でクラッシュせず、
+  /// 行選択・バナー・`bodyBandHeight`・スクロール位置が整合する。
+  func testDocumentReceiveHunkUpdateDuringLineSelectionDoesNotCrashAndClearsBanner() throws {
+    let lines = (0..<60).map { "line \($0)" }
+    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "many"]).isSuccess)
+    // 畳み帯が入らない密度で変更行を置き、ハンク更新後も折り返し・畳み高の変動抜きでスクロール復帰を確かめる。
+    var changed = lines
+    for i in stride(from: 0, to: lines.count, by: 4) { changed[i] = "CHANGED \(i)" }
+    try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
+
+    let (tab, _) = makeTab(width: 900, height: 420)
+    let pane = tab.group.view.editor
+    // 初回表示の `prepareToShow()` を済ませないまま diff を配置して行選択し、可視化直後に `receive()` を起こす。
+    pane.isHidden = true
+    let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
+    tab.group.editor.selectScreen(.changes)
+    pane.layoutSubtreeIfNeeded()
+    pumpMain(
+      until: { diff.content == .ready && diff.appliedPlan != nil && diff.placement == .placed },
+      "非表示 pane で diff 準備完了")
+    let list = try XCTUnwrap(pane.diffList)
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
+    let document = try XCTUnwrap(diff.document)
+    XCTAssertFalse(diff.hasBeenShown, "前提: 初回 prepareToShow 未実行")
+
+    let row24ContentY = try XCTUnwrap(
+      surface.contentTop(of: .document(24), group: DiffStageBucket.unstaged.rawValue))
+    stack.placePosition(SIMD2(0, max(60, row24ContentY - 100)))
+    stack.place.flush()
+    let beforeScrollY = stack.verticalPosition
+
+    diff.surface(
+      surface, didSelectNumbers: .toggle(.document(24), group: DiffStageBucket.unstaged.rawValue))
+    XCTAssertNotNil(list.lineSelection, "前提: 行選択あり")
+    XCTAssertFalse(pane.selectionBannerHost.isHidden, "前提: バナー表示中")
+    XCTAssertEqual(
+      stack.verticalPosition, beforeScrollY + Theme.Layout.editorDiffSelectionBanner, accuracy: 1.0)
+    XCTAssertFalse(diff.hasBeenShown, "前提: まだ非表示なので hasBeenShown は false")
+
+    // pane を可視化（次の `layout()` 前なので `hasBeenShown == false` かつ `isFaceVisible == true`）
+    pane.isHidden = false
+    XCTAssertTrue(pane.isFaceVisible)
+    XCTAssertFalse(diff.hasBeenShown)
+
+    // `baseline` 更新 → `waitUntilCaughtUp()` が `EditorDocument.receive()`（`isReceiving == true`）内で
+    // `settleHunks` → `onPlanChange` → `clearLineSelection` → `diffLineSelectionDidChange` を駆動する。
+    // 末尾側の行だけ差を変えることで、表示中の上端より上の行高を保ったまま `RowPlan` を変化させる。
+    var updatedBase = lines
+    updatedBase[58] = "BASE 58"
+    document.baseline = updatedBase.joined(separator: "\n") + "\n"
+    XCTAssertTrue(document.waitUntilCaughtUp(), "receive() 内でクラッシュせず追いつく")
+
+    XCTAssertNil(list.lineSelection, "ハンク更新で行選択が解除される")
+    XCTAssertTrue(pane.selectionBannerHost.isHidden, "選択バナーが閉じる")
+    XCTAssertEqual(stack.view.frame, pane.bodyRect, "SurfaceStack の枠が本体全体へ戻る")
+    XCTAssertEqual(
+      pane.shell.bodyBandHeight, Theme.Layout.editorDiffHeader,
+      "bodyBandHeight が見出し高さへ戻る")
+    XCTAssertEqual(stack.verticalPosition, beforeScrollY, accuracy: 1.0, "スクロール補正が元に戻る")
+
+    // `receive()` の外での通常配置で初めて `prepareToShow()` が完了する。
+    pane.layoutSubtreeIfNeeded()
+    XCTAssertTrue(diff.hasBeenShown)
   }
 }

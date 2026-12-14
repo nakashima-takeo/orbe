@@ -140,25 +140,51 @@ extension DiffStageTests {
       built.left.spans.first(where: { $0.line == 9 })?.gutterButtons, "非交差ハンク 2 は通常ボタン維持")
   }
 
-  /// [バグ疑い B2] 並列表示での ⇧ クリック（`.extend`）は左右独立選択を保ち、押した側の面だけを範囲選択すべき。
+  /// 並列表示での ⇧ クリック（`.extend`）は押した側の面だけを範囲選択し、インライン表示では同一区分内で連続選択する。
   func testParallelShiftExtendStaysWithinClickedSide() {
     let hunks = [LineHunk(old: 1..<4, new: 1..<4)]
     let side = DiffRows.Side(TextRope(String(repeating: "x\n", count: 6)))
     let mode = DiffStage.Mode.twoWay(bucket: .unstaged, valid: .unrestricted)
-    let rightLayout = DiffStage.Layout(
-      plan: .twoWay(hunks: hunks, newSide: side), mode: mode, isSide: true, isLeft: false)
+    let plan = EditorDiff.RowPlan.twoWay(hunks: hunks, newSide: side)
+    let rightLayout = DiffStage.Layout(plan: plan, mode: mode, isSide: true, isLeft: false)
+    let leftLayout = DiffStage.Layout(plan: plan, mode: mode, isSide: true, isLeft: true)
+    let inlineLayout = DiffStage.Layout(plan: plan, mode: mode, isSide: false)
 
-    let first = DiffStage.applyEvent(
+    // 並列右面の ⇧ クリックは右面のみを範囲選択し、左面を巻き込まない
+    let firstRight = DiffStage.applyEvent(
       .toggle(.document(1), group: DiffStageBucket.unstaged.rawValue),
       to: nil, key: key, in: rightLayout)
-    let extended = DiffStage.applyEvent(
+    let extendedRight = DiffStage.applyEvent(
       .extend(to: .document(3), group: DiffStageBucket.unstaged.rawValue),
-      to: first, key: key, in: rightLayout)
-    XCTAssertEqual(extended?.newLines, [1, 2, 3])
-    XCTExpectFailure(
-      "バグ疑い B2: DiffStage.applyExtend が sideFilter を渡さず左右交互列で範囲選択するため、右面 ⇧ クリックで左面行が巻き込まれる"
-    ) {
-      XCTAssertEqual(extended?.oldLines, [], "並列右面の ⇧ クリックは左面（削除行）を巻き込まないべき")
-    }
+      to: firstRight, key: key, in: rightLayout)
+    XCTAssertEqual(extendedRight?.newLines, [1, 2, 3])
+    XCTAssertEqual(extendedRight?.oldLines, [], "並列右面の ⇧ クリックは左面（削除行）を巻き込まない")
+
+    // 並列左面の ⇧ クリックは左面のみを範囲選択し、右面を巻き込まない
+    let firstLeft = DiffStage.applyEvent(
+      .toggle(.document(1), group: DiffStageBucket.unstaged.rawValue),
+      to: nil, key: key, in: leftLayout)
+    let extendedLeft = DiffStage.applyEvent(
+      .extend(to: .document(3), group: DiffStageBucket.unstaged.rawValue),
+      to: firstLeft, key: key, in: leftLayout)
+    XCTAssertEqual(extendedLeft?.oldLines, [1, 2, 3])
+    XCTAssertEqual(extendedLeft?.newLines, [], "並列左面の ⇧ クリックは右面（追加行）を巻き込まない")
+
+    // 並列でアンカーと反対側の面を ⇧ クリックしたときは、反対側の途中行を巻き込まず押した行だけを追加する
+    let crossSide = DiffStage.applyEvent(
+      .extend(to: .document(3), group: DiffStageBucket.unstaged.rawValue),
+      to: firstLeft, key: key, in: rightLayout)
+    XCTAssertEqual(crossSide?.oldLines, [1])
+    XCTAssertEqual(crossSide?.newLines, [3])
+
+    // インライン表示の ⇧ クリックは同一区分内で削除行→追加行を連続選択できる
+    let firstInline = DiffStage.applyEvent(
+      .toggle(.inserted(source: 0, line: 2), group: DiffStageBucket.unstaged.rawValue),
+      to: nil, key: key, in: inlineLayout)
+    let extendedInline = DiffStage.applyEvent(
+      .extend(to: .document(2), group: DiffStageBucket.unstaged.rawValue),
+      to: firstInline, key: key, in: inlineLayout)
+    XCTAssertEqual(extendedInline?.oldLines, [2, 3])
+    XCTAssertEqual(extendedInline?.newLines, [1, 2])
   }
 }

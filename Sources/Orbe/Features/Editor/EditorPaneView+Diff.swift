@@ -160,7 +160,9 @@ extension EditorPaneView {
     selectionBanner.count = selection.count
   }
 
-  /// 同一 `EditorDiffList` での行選択変化——バナー内容を更新し、空⇄非空遷移時だけスクロール補正を保留して同期配置する。
+  /// 同一 `EditorDiffList` での行選択変化——バナー内容を更新し、空⇄非空遷移時だけスクロール補正を保留して同期反映する。
+  /// `EditorDocument.receive()` 内の `onPlanChange` からも呼ばれるため、pane 全体の `layoutSubtreeIfNeeded()`
+  /// （末尾で `prepareBodyIfVisible()` を呼ぶ）は通さず、バナー・面の並びの枠と補正・`dock` の帯高さだけを確定させる。
   private func diffLineSelectionDidChange(
     in list: EditorDiffList, from previous: DiffLineSelection?, to next: DiffLineSelection?,
     clickedY: CGFloat?
@@ -169,13 +171,13 @@ extension EditorPaneView {
     let id = ObjectIdentifier(list)
     if previous == nil, next != nil {
       selectionScroll.pending = .appear(list: id, clickedY: clickedY)
-      needsLayout = true
-      layoutSubtreeIfNeeded()
     } else if previous != nil, next == nil {
       selectionScroll.pending = .disappear(list: id)
-      needsLayout = true
-      layoutSubtreeIfNeeded()
+    } else {
+      return
     }
+    transactSurfaces { layoutDiff(list) }
+    layoutDock()
   }
 
   /// 保留中のバナー出現・消失スクロール補正を `stack.view.frame` 更新直後の同一取引内で適用する。

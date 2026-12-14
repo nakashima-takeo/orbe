@@ -10,10 +10,9 @@ extension EditorDiff {
     else { return }
     let planChanged = appliedPlan != plan
     appliedPlan = plan
-    if planChanged { onPlanChange?() }
     let notes = comments?.notes(shown: shownRevisionTexts) ?? DiffRows.Notes()
     let folds = foldRows(plan.changeHunks, newSide: plan.newSide, notes: notes)
-    let stage = stageContext(for: plan)
+    let stage = stageContext(for: plan, clearingSelection: planChanged)
     gutterActions = []
     var left: (any TextSurface)?
     let context = ApplyContext(
@@ -36,6 +35,7 @@ extension EditorDiff {
       }
       settled?()
     }
+    if planChanged { onPlanChange?() }
   }
 
   private struct ApplyContext {

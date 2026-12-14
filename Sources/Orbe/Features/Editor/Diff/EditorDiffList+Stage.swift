@@ -74,9 +74,13 @@ extension EditorDiffList {
   /// 区画 `key` の `RowPlan` が変化した（選択行の解除と進捗リング比キャッシュの比較更新）。
   func diffPlanDidChange(_ key: EditorDiff.Key) {
     if lineSelection?.key == key {
-      clearLineSelection(redraw: false, updatesWanted: false)
+      clearLineSelection(redraw: false)
     }
-    let next = prepared[key]?.stageProgress
+    guard let diff = prepared[key] else {
+      progressCache[key] = nil
+      return
+    }
+    let next = diff.stageProgress
     if progressCache[key] != next {
       progressCache[key] = next
       refreshHeader(key)

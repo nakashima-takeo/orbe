@@ -156,11 +156,11 @@ final class EditorDiff {
     surfacesChanged = true
     content = .loading
     setResolved(.none)
+    if presented != nil, let previous { release(previous) }
     let hadPlan = appliedPlan != nil
     appliedPlan = nil
     gutterActions = []
     if hadPlan { onPlanChange?() }
-    if presented != nil, let previous { release(previous) }
     guard presented != nil, let document else { return }
     follow(document)
   }
