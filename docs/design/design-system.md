@@ -38,7 +38,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 
 | token | 役割 | dark | light |
 |---|---|---|---|
-| `bg.base` | 不透明ベース | `#1a1721` | `#fcfbfe` |
+| `bg.base` | 不透明ベース | `#171420` | `#fcfbfe` |
 | `bg.sunken` | 行地・gutter・淡い面 | `rgba(255,255,255,.03)` | `rgba(58,49,81,.05)` |
 | `bg.deepest` | 最深・トグル溝 | `rgba(255,255,255,.04)` | `rgba(58,49,81,.04)` |
 | `surface.0` | 面 | `rgba(255,255,255,.03)` | `rgba(58,49,81,.05)` |
@@ -52,7 +52,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `accent.primary` | 選択・自分の出番・プロンプト | `#9068f0` | `#6d43d8` |
 | `accent.focus` | フォーカス | `#9068f0` | `#6d43d8` |
 | `accent.bright` | accent の明色変種（tint(accent) 面上の強調文字・タブ行の挿入キャレット） | `#b18aff` | `#6d43d8` |
-| `on.accent` | accent 塗り上のインク＝地色 | `#1a1721` | `#fcfbfe` |
+| `on.accent` | accent 塗り上のインク＝地色 | `#171420` | `#fcfbfe` |
 | `success` | 成功（青） | `#85adff` | `#1f66c9` |
 | `danger` | エラー（赤） | `#d16969` | `#b4144a` |
 | `conflict` | 競合＝注意色（黄・ANSI黄） | `#e2cd6d` | `#b17b00` |
@@ -75,7 +75,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `worktree.tint[0…47]` | グループの地に重ねる識別色の淡塗り | `WorktreePalette.dark` の各色 .12 | `WorktreePalette.light` の各色 .14 |
 | `worktree.frame[0…47]` | グループの器の外側 1px 枠 | `WorktreePalette.dark` の各色 .38 | `WorktreePalette.light` の各色 .45 |
 | `tab.divider` | グループ内セルの区切り線（識別色を敷いた地の上でも読める濃さ） | `rgba(255,255,255,.14)` | `rgba(58,49,81,.16)` |
-| `tab.activeText` | 選択セグメント（反転面）の文字 | `#1a1721` | `#f3f0fa` |
+| `tab.activeText` | 選択セグメント（反転面）の文字 | `#171420` | `#f3f0fa` |
 | `tab.activeBgInactive` | 窓が main でない間の選択セルの地（反転をやめた控えめな地。§5.1） | `rgba(255,255,255,.16)` | `rgba(58,49,81,.12)` |
 | `editor.ghost` | 沈んだ塗り（アバターの地など） | `#3d3752` | `#d9d3e6` |
 | `editor.sidebarGround` | 左の列のパネルの地（沈み面。エクスプローラー・検索・ソース管理・PR のパネルで共通） | `rgba(8,6,12,.32)` | `rgba(58,49,81,.05)` |
@@ -110,11 +110,11 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `editor.diffGutterStagedFill` / `SelectedFill` / `AccentLine` | 操作ガターのステージ済み帯・選択帯の塗りと左右 1px 罫線（`accent.primary` の α `.14` / `.22` / `.28`） | `rgba(144,104,240,.14)` / `.22` / `.28` | `rgba(109,67,216,.14)` / `.22` / `.28` |
 | `editor.diffGutterStageFill` / `StageBorder` | 操作ガターの未ステージ ＋ ボタンの通常塗り・枠（`surfaceInk` の α `.09` / `.08`） | `rgba(255,255,255,.09)` / `.08` | `rgba(58,49,81,.09)` / `.08` |
 | `editor.diffGutterDiscardIcon` / `DiscardHover` | 操作ガターの破棄ボタンの通常アイコン色（`editor.muted` `.72`）・ホバー塗り（`danger` `.16`） | `rgba(139,131,151,.72)` / `rgba(209,105,105,.16)` | `rgba(115,107,137,.72)` / `rgba(180,20,74,.16)` |
-| `editor.diffGutterUnstageHover` / `Border` | 操作ガターのステージ解除ボタンのホバー塗り（`bg.base` と `accent.primary` の `.28` 混色）・枠（`accent.primary` `.55`） | `#3b2e5b` / `rgba(144,104,240,.55)` | `#d4c7f3` / `rgba(109,67,216,.55)` |
+| `editor.diffGutterUnstageHover` / `Border` | 操作ガターのステージ解除ボタンのホバー塗り（`bg.base` と `accent.primary` の `.28` 混色）・枠（`accent.primary` `.55`） | `#392c5a` / `rgba(144,104,240,.55)` | `#d4c7f3` / `rgba(109,67,216,.55)` |
 | `editor.diffNumberSelectHover` / `SelectedRowOverlay` | 変更行の番号ホバー地（`accent.primary` `.14`）・選択中行全体の重ね塗り（`.16`） | `rgba(144,104,240,.14)` / `.16` | `rgba(109,67,216,.14)` / `.16` |
-| `editor.diffSelectedNumberBackground` / `Text` | 変更行選択中の行番号背景（`accent.primary` の別名）・文字色（`on.accent` の別名） | `#9068f0` / `#1a1721` | `#6d43d8` / `#fcfbfe` |
-| `editor.diffSelectionBannerGround` / `Line` | 行選択バナーの背景（`bg.base` と `accent.primary` の `.18` 混色）・下端 1px 罫線（`accent.primary` `.45`） | `#2f2646` / `rgba(144,104,240,.45)` | `#e2daf7` / `rgba(109,67,216,.45)` |
-| `editor.diffHeaderStagedGround` / `Line` | 全ステージ済みファイル見出しの背景（`bg.base` と `accent.primary` の `.14` 混色）・上下罫線（`accent.primary` `.34`） | `#2b223e` / `rgba(144,104,240,.34)` | `#e8e1f9` / `rgba(109,67,216,.34)` |
+| `editor.diffSelectedNumberBackground` / `Text` | 変更行選択中の行番号背景（`accent.primary` の別名）・文字色（`on.accent` の別名） | `#9068f0` / `#171420` | `#6d43d8` / `#fcfbfe` |
+| `editor.diffSelectionBannerGround` / `Line` | 行選択バナーの背景（`bg.base` と `accent.primary` の `.18` 混色）・下端 1px 罫線（`accent.primary` `.45`） | `#2d2345` / `rgba(144,104,240,.45)` | `#e2daf7` / `rgba(109,67,216,.45)` |
+| `editor.diffHeaderStagedGround` / `Line` | 全ステージ済みファイル見出しの背景（`bg.base` と `accent.primary` の `.14` 混色）・上下罫線（`accent.primary` `.34`） | `#28203d` / `rgba(144,104,240,.34)` | `#e8e1f9` / `rgba(109,67,216,.34)` |
 | `editor.diffHeaderButtonHover` / `StageFill` / `StageHover` / `StagedHoverBorder` | Changes 見出しアイコンボタンのホバー・＋ 塗り・ステージホバー・✓ 解除ホバー枠 | `rgba(255,255,255,.10)` / `.08` / `rgba(144,104,240,.26)` / `.45` | `rgba(58,49,81,.10)` / `.08` / `rgba(109,67,216,.26)` / `.45` |
 | `editor.diffHeaderDiscardIcon` / `DiscardHover` / `ProgressTrack` | Changes 見出しの破棄アイコン・ホバー塗り・一部ステージ進捗リングの未完了トラック | `rgba(139,131,151,.72)` / `rgba(209,105,105,.16)` / `rgba(255,255,255,.18)` | `rgba(115,107,137,.72)` / `rgba(180,20,74,.16)` / `rgba(58,49,81,.18)` |
 | `editor.selection` | 本文の選択の地・ミニマップの選択 | `#264f78` | `#add6ff` |

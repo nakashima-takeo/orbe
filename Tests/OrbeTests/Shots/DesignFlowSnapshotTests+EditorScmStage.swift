@@ -52,7 +52,7 @@ extension DesignFlowSnapshotTests {
         let url = dir.appendingPathComponent(
           String(format: "%@_%02d_%@%@.png", name, idx, step.label, dark ? "" : "_light"))
         try data.write(to: url)
-        print("[shot] wrote \(url.path)")
+        print("[flow] wrote \(url.path)")
       }
     }
   }
