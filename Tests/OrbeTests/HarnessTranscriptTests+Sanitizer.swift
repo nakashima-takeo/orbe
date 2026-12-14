@@ -17,38 +17,38 @@ extension HarnessTranscriptTests {
   private func assertSanitizeOutputResultCapsAndNewlineTrim() {
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeOutputResult("", maxBytes: 10, maxLines: 5),
-      .init(text: "", bytes: 0, lines: 0, truncated: false))
+      .init(text: "", bytes: 0, lines: 0, truncated: false, scanned: 0))
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeOutputResult("abc", maxBytes: 0, maxLines: 5),
-      .init(text: "", bytes: 0, lines: 0, truncated: true))
+      .init(text: "", bytes: 0, lines: 0, truncated: true, scanned: 0))
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeOutputResult("abc", maxBytes: -1, maxLines: 5),
-      .init(text: "", bytes: 0, lines: 0, truncated: true))
+      .init(text: "", bytes: 0, lines: 0, truncated: true, scanned: 0))
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeOutputResult("abc", maxBytes: 10, maxLines: 0),
-      .init(text: "", bytes: 0, lines: 0, truncated: true))
+      .init(text: "", bytes: 0, lines: 0, truncated: true, scanned: 0))
 
     // マルチバイト文字（3B）は上限 5B で分割せず 1 文字（3B）で切り詰める。
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeOutputResult("あい", maxBytes: 5, maxLines: 5),
-      .init(text: "あ", bytes: 3, lines: 1, truncated: true),
+      .init(text: "あ", bytes: 3, lines: 1, truncated: true, scanned: 2),
       "マルチバイト文字の途中で UTF-8 を分割しない")
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeOutputResult("あい", maxBytes: 6, maxLines: 5),
-      .init(text: "あい", bytes: 6, lines: 1, truncated: false))
+      .init(text: "あい", bytes: 6, lines: 1, truncated: false, scanned: 2))
 
     // maxLines 境界と finish(truncated: true) の末尾 \n 除去。
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeOutputResult("a\nb\n", maxBytes: 64, maxLines: 2),
-      .init(text: "a\nb\n", bytes: 4, lines: 2, truncated: false),
+      .init(text: "a\nb\n", bytes: 4, lines: 2, truncated: false, scanned: 4),
       "未切り詰め時は末尾改行を保持する")
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeOutputResult("a\nb\nc", maxBytes: 64, maxLines: 2),
-      .init(text: "a\nb", bytes: 3, lines: 2, truncated: true),
+      .init(text: "a\nb", bytes: 3, lines: 2, truncated: true, scanned: 5),
       "行数超過の切り詰め時は末尾 \\n を除去してバイト数も減算する")
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeOutputResult("a\nb", maxBytes: 2, maxLines: 5),
-      .init(text: "a", bytes: 1, lines: 1, truncated: true),
+      .init(text: "a", bytes: 1, lines: 1, truncated: true, scanned: 3),
       "バイト超過で末尾 \\n が残る場合も finish(truncated: true) で除去する")
   }
 
@@ -57,14 +57,14 @@ extension HarnessTranscriptTests {
     let noisy = String(repeating: "\u{0007}", count: 40) + "tail"
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeOutputResult(noisy, maxBytes: 4, maxLines: 5),
-      .init(text: "", bytes: 0, lines: 0, truncated: true),
+      .init(text: "", bytes: 0, lines: 0, truncated: true, scanned: 32),
       "maxScanned 到達で後続テキストまで走査せず早期打ち切りする")
 
     // Unicode Tag 全域の端点（U+E0000 / U+E0041 / U+E007F）を除去する。
     let tagged = "ok\u{E0000}\u{E0041}\u{E007F}!"
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeOutputResult(tagged, maxBytes: 64, maxLines: 5),
-      .init(text: "ok!", bytes: 3, lines: 1, truncated: false))
+      .init(text: "ok!", bytes: 3, lines: 1, truncated: false, scanned: 6))
     XCTAssertEqual(HarnessTextSanitizer.sanitizeTitle(tagged), "ok!")
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeTitle("\u{1B}[31mA\u{1B}[0m\u{1B}]0;osc\u{07}B"),

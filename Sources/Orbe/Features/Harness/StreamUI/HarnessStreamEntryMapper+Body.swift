@@ -6,6 +6,7 @@ extension HarnessStreamEntryMapper {
     private var blocks: [HarnessStreamLogItem.BodyBlock] = []
     private var usedTextBytes = 0
     private var usedTextLines = 0
+    private var usedScannedScalars = 0
     private var isTextExhausted = false
     private var truncated = false
 
@@ -17,6 +18,7 @@ extension HarnessStreamEntryMapper {
       canAcceptBlock && !isTextExhausted
         && usedTextBytes < HarnessStreamEntryMapper.maxBodyTextBytes
         && usedTextLines < HarnessStreamEntryMapper.maxBodyTextLines
+        && usedScannedScalars < HarnessStreamEntryMapper.maxBodyScanScalars
     }
 
     var remainingTextBytes: Int {
@@ -27,12 +29,33 @@ extension HarnessStreamEntryMapper {
       max(0, HarnessStreamEntryMapper.maxBodyTextLines - usedTextLines)
     }
 
+    var remainingScanScalars: Int {
+      max(0, HarnessStreamEntryMapper.maxBodyScanScalars - usedScannedScalars)
+    }
+
     mutating func markTruncated() {
       truncated = true
     }
 
     mutating func appendProse(_ raw: String) {
       appendText(raw, isCode: false)
+    }
+
+    mutating func appendProse(
+      _ build: (inout HarnessTextSanitizer.BoundedOutputBuilder) -> Void
+    ) {
+      guard canAcceptText else {
+        isTextExhausted = true
+        truncated = true
+        return
+      }
+      var writer = HarnessTextSanitizer.BoundedOutputBuilder(
+        maxBytes: remainingTextBytes,
+        maxLines: remainingTextLines,
+        maxScanned: remainingScanScalars
+      )
+      build(&writer)
+      commitTextResult(writer.finish(), isCode: false)
     }
 
     mutating func appendCode(_ raw: String) {
@@ -101,6 +124,7 @@ extension HarnessStreamEntryMapper {
       path: String,
       oldText: String?,
       newText: String,
+      allowsEditorInspect: Bool,
       diffResult: (String?, String) -> HarnessDiffResult
     ) -> HarnessDiffResult? {
       guard canAcceptBlock else {
@@ -108,7 +132,7 @@ extension HarnessStreamEntryMapper {
         return nil
       }
       let result = diffResult(oldText, newText)
-      blocks.append(.diff(path: path, result: result))
+      blocks.append(.diff(path: path, result: result, allowsEditorInspect: allowsEditorInspect))
       return result
     }
 
@@ -120,16 +144,28 @@ extension HarnessStreamEntryMapper {
     private mutating func appendText(_ raw: String, isCode: Bool) {
       guard !raw.isEmpty else { return }
       guard canAcceptText else {
+        isTextExhausted = true
         truncated = true
         return
       }
       let result = HarnessTextSanitizer.sanitizeOutputResult(
         raw,
         maxBytes: remainingTextBytes,
-        maxLines: remainingTextLines
+        maxLines: remainingTextLines,
+        maxScanned: remainingScanScalars
       )
+      commitTextResult(result, isCode: isCode)
+    }
+
+    private mutating func commitTextResult(
+      _ result: HarnessTextSanitizer.BoundedOutputResult,
+      isCode: Bool
+    ) {
+      usedScannedScalars += result.scanned
       if result.truncated {
         truncated = true
+        isTextExhausted = true
+      } else if usedScannedScalars >= HarnessStreamEntryMapper.maxBodyScanScalars {
         isTextExhausted = true
       }
       guard !result.text.isEmpty else { return }

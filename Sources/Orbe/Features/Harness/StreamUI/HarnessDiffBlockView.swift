@@ -5,6 +5,7 @@ struct HarnessDiffBlockView: View {
   let path: String
   let result: HarnessDiffResult
   var allowsEditorInspect = true
+  var isTruncatedSource = false
 
   @Environment(\.localization) private var localization
   @State private var viewportWidth: CGFloat = 0
@@ -22,7 +23,7 @@ struct HarnessDiffBlockView: View {
           .textSelection(.enabled)
           .padding(.bottom, Theme.Space.hair)
       }
-      if result.isInputTooLarge {
+      if result.isInputTooLarge || (result.rows.isEmpty && isTruncatedSource) {
         Text(
           localization.string(
             allowsEditorInspect ? .harnessDiffInputTooLarge : .harnessDiffInputTooLargePreview)

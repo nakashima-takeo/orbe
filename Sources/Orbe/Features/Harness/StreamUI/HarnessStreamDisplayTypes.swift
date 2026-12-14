@@ -186,7 +186,7 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   enum BodyBlock: Equatable {
     case prose(String)
     case code(String)
-    case diff(path: String, result: HarnessDiffResult)
+    case diff(path: String, result: HarnessDiffResult, allowsEditorInspect: Bool)
     case detailLine(HarnessDisplayText)
     case sessionLink(sessionId: String, label: HarnessDisplayText)
   }

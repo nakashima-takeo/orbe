@@ -297,7 +297,9 @@ extension HarnessStreamLifecycleTests {
     guard case .log(let hugeLog)? = model.displayedCommittedItems.last?.kind else {
       return XCTFail("巨大 diff のログ項目が返っていない")
     }
-    XCTAssertEqual(hugeLog.bodyBlocks, [.diff(path: "huge.txt", result: .inputTooLarge)])
+    XCTAssertEqual(
+      hugeLog.bodyBlocks,
+      [.diff(path: "huge.txt", result: .inputTooLarge, allowsEditorInspect: true)])
     XCTAssertEqual(
       Array(model.currentSessionDiffReuse.keys), [smallKey],
       "1 MiB 超 diff を currentSessionDiffReuse へ格納しない")

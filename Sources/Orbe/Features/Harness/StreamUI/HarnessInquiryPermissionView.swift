@@ -77,7 +77,8 @@ struct HarnessInquiryPermissionView: View {
       HarnessDiffBlockView(
         path: path,
         result: model.cachedDiff(oldText: oldText, newText: newText),
-        allowsEditorInspect: false
+        allowsEditorInspect: false,
+        isTruncatedSource: permission.contentTruncated
       )
     case .text(let text):
       codeBlock(text)

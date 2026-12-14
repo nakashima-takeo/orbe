@@ -33,11 +33,6 @@ struct HarnessBoundedCache<Key: Hashable, Value> {
   }
 }
 
-struct HarnessDiffCacheKey: Hashable {
-  let oldText: String?
-  let newText: String
-}
-
 /// ハーネスタブの単一ストリーム画面状態・セッション別展開状態・ターンジャンプ・キャッシュを統括する。
 /// 所有方向を一方向に固定するため `HarnessTabBody` への参照は `weak` とする。
 @MainActor

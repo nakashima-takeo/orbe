@@ -34,16 +34,28 @@ extension HarnessStreamEntryMapper {
         body.markTruncated()
         break
       }
-      let maxLines = body.remainingTextLines
-      var lines: [String] = []
-      if !q.header.isEmpty { lines.append(q.header) }
-      if !q.question.isEmpty { lines.append(q.question) }
-      for option in q.options {
-        if lines.count > maxLines { break }
-        let desc = option.description.isEmpty ? "" : " — \(option.description)"
-        lines.append("• \(option.label)\(desc)")
+      body.appendProse { writer in
+        var hasLine = false
+        func writeLine(_ segments: String...) {
+          guard !writer.truncated else { return }
+          if hasLine { writer.feed("\n") }
+          hasLine = true
+          for segment in segments where !segment.isEmpty {
+            writer.feed(segment)
+            if writer.truncated { return }
+          }
+        }
+        if !q.header.isEmpty { writeLine(q.header) }
+        if !q.question.isEmpty { writeLine(q.question) }
+        for option in q.options {
+          if writer.truncated { break }
+          if option.description.isEmpty {
+            writeLine("• ", option.label)
+          } else {
+            writeLine("• ", option.label, " — ", option.description)
+          }
+        }
       }
-      body.appendProse(lines.joined(separator: "\n"))
     }
     return makeLog(
       id: id, dot: isWaiting ? .waiting : .done, verb: .raw("AskUser"),

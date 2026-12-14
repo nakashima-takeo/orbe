@@ -35,6 +35,47 @@ struct HarnessDiffResult: Equatable, Sendable {
     rows: [], addedCount: 0, removedCount: 0, truncatedRowCount: 0, isInputTooLarge: true)
 }
 
+struct HarnessDiffCacheKey: Hashable {
+  let oldText: String?
+  let newText: String
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    let oldMatches: Bool
+    switch (lhs.oldText, rhs.oldText) {
+    case (nil, nil):
+      oldMatches = true
+    case (let lhsOld?, let rhsOld?):
+      oldMatches = lhsOld.utf8.elementsEqual(rhsOld.utf8)
+    default:
+      oldMatches = false
+    }
+    return oldMatches && lhs.newText.utf8.elementsEqual(rhs.newText.utf8)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    if let oldText {
+      hasher.combine(true)
+      Self.combineUTF8(oldText, into: &hasher)
+    } else {
+      hasher.combine(false)
+    }
+    Self.combineUTF8(newText, into: &hasher)
+  }
+
+  private static func combineUTF8(_ text: String, into hasher: inout Hasher) {
+    let utf8 = text.utf8
+    hasher.combine(utf8.count)
+    let didHash =
+      utf8.withContiguousStorageIfAvailable { buffer -> Bool in
+        hasher.combine(bytes: UnsafeRawBufferPointer(buffer))
+        return true
+      } ?? false
+    if !didHash {
+      Array(utf8).withUnsafeBytes { hasher.combine(bytes: $0) }
+    }
+  }
+}
+
 /// `OrbeEditorCore.LineDiff` からハーネスログ展開用の行差分モデルを生成する純関数。
 enum HarnessDiffBuilder {
   static let defaultContextLines = 2

@@ -5,6 +5,7 @@ enum HarnessStreamEntryMapper {
   static let maxBodyBlocks = 16
   static let maxBodyTextBytes = 64 * 1024
   static let maxBodyTextLines = 400
+  static let maxBodyScanScalars = maxBodyTextBytes * 8
 
   struct Context {
     let isRootSession: Bool

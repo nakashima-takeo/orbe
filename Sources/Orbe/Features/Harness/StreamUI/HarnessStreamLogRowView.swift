@@ -209,8 +209,9 @@ struct HarnessStreamLogRowView: View {
         .foregroundStyle(Color.theme.textMuted)
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
-    case .diff(let path, let result):
-      HarnessDiffBlockView(path: path, result: result)
+    case .diff(let path, let result, let allowsEditorInspect):
+      HarnessDiffBlockView(
+        path: path, result: result, allowsEditorInspect: allowsEditorInspect)
     case .detailLine(let text):
       Text(text.resolve(with: localization))
         .font(Font.theme.harnessLogBodyCode)

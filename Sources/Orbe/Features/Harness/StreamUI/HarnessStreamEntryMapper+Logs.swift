@@ -85,7 +85,9 @@ extension HarnessStreamEntryMapper {
     isPending: Bool,
     context: Context
   ) -> HarnessStreamLogItem {
-    let projection = buildToolContent(tool.content, output: tool.output, context: context)
+    let allowsEditorInspect = !isPending && tool.status == .completed
+    let projection = buildToolContent(
+      tool.content, output: tool.output, allowsEditorInspect: allowsEditorInspect, context: context)
     let dot: HarnessStreamLogItem.DotKind
     let note: HarnessDisplayText?
     if isPending {
@@ -123,7 +125,8 @@ extension HarnessStreamEntryMapper {
     content: [HarnessACPToolContent],
     context: Context
   ) -> HarnessStreamLogItem {
-    let projection = buildToolContent(content, output: "", context: context)
+    let projection = buildToolContent(
+      content, output: "", allowsEditorInspect: false, context: context)
     let verb = projection.hasDiff ? "Edit" : "Tool"
     let rawMain = title.isEmpty ? toolId : title
     let main = HarnessTextSanitizer.sanitizeTitle(
@@ -229,6 +232,7 @@ extension HarnessStreamEntryMapper {
   private static func buildToolContent(
     _ content: [HarnessACPToolContent],
     output: String,
+    allowsEditorInspect: Bool,
     context: Context
   ) -> ToolContentProjection {
     var body = BodyBuilder()
@@ -246,15 +250,12 @@ extension HarnessStreamEntryMapper {
       switch piece {
       case .diff(let path, let oldText, let newText):
         hasDiff = true
-        guard body.canAcceptBlock || diffPaths.count < 2 else {
-          body.markTruncated()
-          continue
-        }
         let safePath = HarnessTextSanitizer.sanitizeTitle(
           path, limit: HarnessTextSanitizer.maxToolTitleLimit)
         if diffPaths.count < 2 { diffPaths.append(safePath) }
         if let result = body.appendDiff(
-          path: safePath, oldText: oldText, newText: newText, diffResult: context.diffResult)
+          path: safePath, oldText: oldText, newText: newText,
+          allowsEditorInspect: allowsEditorInspect, diffResult: context.diffResult)
         {
           totalAdded += result.addedCount
           totalRemoved += result.removedCount

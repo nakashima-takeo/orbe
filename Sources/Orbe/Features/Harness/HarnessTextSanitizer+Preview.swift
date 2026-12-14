@@ -3,15 +3,17 @@ import Foundation
 extension HarnessTextSanitizer {
   static let maxPermissionContentItems = 16
   static let maxPermissionContentBytes = 64 * 1024
+  static let maxPermissionScanScalars = maxPermissionContentBytes * 8
   static let maxPermissionRawInputBytes = 16 * 1024
 
-  private struct SanitizedPreviewText {
+  struct SanitizedPreviewText {
     let text: String
     let bytes: Int
+    let scanned: Int
     let truncated: Bool
   }
 
-  private struct SanitizedDiff {
+  struct SanitizedDiff {
     let item: HarnessACPToolContent
     let usedBytes: Int
     let bodyTruncated: Bool
@@ -36,6 +38,7 @@ extension HarnessTextSanitizer {
     guard let items, !items.isEmpty else { return ([], false) }
     var result: [HarnessACPToolContent] = []
     var remaining = maxPermissionContentBytes
+    var remainingScan = maxPermissionScanScalars
     var pathTruncated = false
 
     for item in items {
@@ -44,7 +47,9 @@ extension HarnessTextSanitizer {
       }
       switch item {
       case .text(let raw):
-        let safe = sanitizeMultilinePreview(raw, maxBytes: remaining)
+        let safe = sanitizeMultilinePreview(
+          raw, maxBytes: remaining, maxScanned: remainingScan)
+        remainingScan = max(0, remainingScan - safe.scanned)
         if safe.text.isEmpty, safe.truncated {
           return (result, true)
         }
@@ -76,118 +81,63 @@ extension HarnessTextSanitizer {
     return (writer.buffer, writer.truncated)
   }
 
-  private static func sanitizePermissionDiff(
-    path: String,
-    oldText: String?,
-    newText: String,
-    remaining: Int
-  ) -> SanitizedDiff? {
-    let safePath = sanitizeTitleResult(path, limit: maxToolTitleLimit)
-    guard let oldText else {
-      let safeNew = truncateUTF8Scalars(newText, maxBytes: remaining)
-      if safeNew.text.isEmpty, safeNew.truncated { return nil }
-      return SanitizedDiff(
-        item: .diff(path: safePath.text, oldText: nil, newText: safeNew.text),
-        usedBytes: safeNew.bytes,
-        bodyTruncated: safeNew.truncated,
-        pathTruncated: safePath.truncated
-      )
-    }
-
-    let (safeOld, safeNew) = splitDiffTexts(oldText: oldText, newText: newText, budget: remaining)
-    if (safeOld.text.isEmpty && safeOld.truncated)
-      || (safeNew.text.isEmpty && safeNew.truncated)
-    {
-      return nil
-    }
-    return SanitizedDiff(
-      item: .diff(path: safePath.text, oldText: safeOld.text, newText: safeNew.text),
-      usedBytes: safeOld.bytes + safeNew.bytes,
-      bodyTruncated: safeOld.truncated || safeNew.truncated,
-      pathTruncated: safePath.truncated
-    )
-  }
-
-  private static func splitDiffTexts(
-    oldText: String,
-    newText: String,
-    budget: Int
-  ) -> (SanitizedPreviewText, SanitizedPreviewText) {
-    let oldBytes = oldText.utf8.count
-    let newBytes = newText.utf8.count
-    if oldBytes + newBytes <= budget {
-      return (
-        SanitizedPreviewText(text: oldText, bytes: oldBytes, truncated: false),
-        SanitizedPreviewText(text: newText, bytes: newBytes, truncated: false)
-      )
-    }
-    let halfOld = budget / 2
-    let halfNew = budget - halfOld
-    let oldBudget: Int
-    let newBudget: Int
-    if oldBytes <= halfOld {
-      oldBudget = oldBytes
-      newBudget = budget - oldBudget
-    } else if newBytes <= halfNew {
-      newBudget = newBytes
-      oldBudget = budget - newBudget
-    } else {
-      oldBudget = halfOld
-      newBudget = halfNew
-    }
-    return (
-      truncateUTF8Scalars(oldText, maxBytes: oldBudget),
-      truncateUTF8Scalars(newText, maxBytes: newBudget)
-    )
-  }
-
-  /// diff 本文は Trojan Source 等の可視化を `HarnessDiffBuilder` へ委ねるため文字を削らず UTF-8 スカラ境界で切り詰める。
-  private static func truncateUTF8Scalars(
-    _ raw: String,
-    maxBytes: Int
-  ) -> SanitizedPreviewText {
-    guard !raw.isEmpty else { return SanitizedPreviewText(text: "", bytes: 0, truncated: false) }
-    if raw.utf8.count <= maxBytes {
-      return SanitizedPreviewText(text: raw, bytes: raw.utf8.count, truncated: false)
-    }
-    var usedBytes = 0
-    let scalars = raw.unicodeScalars
-    var index = scalars.startIndex
-    while index < scalars.endIndex {
-      let len = scalars[index].utf8.count
-      if usedBytes + len > maxBytes {
-        return SanitizedPreviewText(text: String(raw[..<index]), bytes: usedBytes, truncated: true)
-      }
-      usedBytes += len
-      index = scalars.index(after: index)
-    }
-    return SanitizedPreviewText(text: raw, bytes: usedBytes, truncated: false)
-  }
-
   private static func sanitizeMultilinePreview(
     _ raw: String,
-    maxBytes: Int
+    maxBytes: Int,
+    maxScanned: Int
   ) -> SanitizedPreviewText {
-    guard !raw.isEmpty else { return SanitizedPreviewText(text: "", bytes: 0, truncated: false) }
+    guard !raw.isEmpty else {
+      return SanitizedPreviewText(text: "", bytes: 0, scanned: 0, truncated: false)
+    }
+    guard maxBytes > 0, maxScanned > 0 else {
+      return SanitizedPreviewText(text: "", bytes: 0, scanned: 0, truncated: true)
+    }
+    let scalars = raw.unicodeScalars
+    var index = scalars.startIndex
     var output = String.UnicodeScalarView()
     var usedBytes = 0
-    var prevWasCR = false
+    var scanned = 0
 
-    for scalar in raw.unicodeScalars {
-      if scalar == "\n", prevWasCR {
-        prevWasCR = false
+    while index < scalars.endIndex {
+      if scanned >= maxScanned {
+        return SanitizedPreviewText(
+          text: String(output), bytes: usedBytes, scanned: scanned, truncated: true)
+      }
+      let scalar = scalars[index]
+      scanned += 1
+      if scalar.value == 0x1B {
+        index = skipEscapeSequence(
+          in: scalars, from: index, scanned: &scanned, maxScanned: maxScanned)
         continue
       }
-      prevWasCR = scalar == "\r"
+      if scalar == "\r" {
+        let next = scalars.index(after: index)
+        if next < scalars.endIndex, scalars[next] == "\n" {
+          scanned += 1
+          index = scalars.index(after: next)
+        } else {
+          index = next
+        }
+        guard usedBytes + 1 <= maxBytes else {
+          return SanitizedPreviewText(
+            text: String(output), bytes: usedBytes, scanned: scanned, truncated: true)
+        }
+        output.append("\n")
+        usedBytes += 1
+        continue
+      }
+      index = scalars.index(after: index)
       guard let normalized = previewScalar(scalar) else { continue }
       let len = normalized.utf8.count
-      if usedBytes + len > maxBytes {
-        return SanitizedPreviewText(text: String(output), bytes: usedBytes, truncated: true)
+      guard usedBytes + len <= maxBytes else {
+        return SanitizedPreviewText(
+          text: String(output), bytes: usedBytes, scanned: scanned, truncated: true)
       }
       output.append(normalized)
       usedBytes += len
     }
-    return SanitizedPreviewText(text: String(output), bytes: usedBytes, truncated: false)
+    return SanitizedPreviewText(
+      text: String(output), bytes: usedBytes, scanned: scanned, truncated: false)
   }
 
   private static func previewScalar(_ scalar: UnicodeScalar) -> UnicodeScalar? {
