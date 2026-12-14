@@ -24,39 +24,14 @@ struct HarnessStreamLogRowView: View {
 
   private var headerRow: some View {
     HStack(spacing: Theme.Layout.harnessLogRowGap) {
-      Button {
-        if item.isExpandable { onToggle() }
-      } label: {
-        HStack(spacing: Theme.Layout.harnessLogRowGap) {
-          dotGlyph
-            .frame(width: Theme.Layout.harnessLogDotWidth, alignment: .center)
-          Text(item.verb.resolve(with: localization))
-            .font(Font.theme.harnessLogRow)
-            .foregroundStyle(verbColor)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(minWidth: Theme.Layout.harnessLogVerbMinWidth, alignment: .leading)
-          Text(item.main.resolve(with: localization))
-            .font(Font.theme.harnessLogRow)
-            .foregroundStyle(mainColor)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .frame(maxWidth: .infinity, alignment: .leading)
-          if let stats = item.diffStats {
-            diffStatsView(stats)
-          }
-          if let note = item.note {
-            Text(note.resolve(with: localization))
-              .font(Font.theme.harnessMeta)
-              .foregroundStyle(Color.theme.harnessTextSubtle)
-              .lineLimit(1)
-              .truncationMode(.tail)
-          }
+      if item.isExpandable {
+        Button(action: onToggle) {
+          headerLabel
         }
-        .contentShape(Rectangle())
+        .buttonStyle(.plain)
+      } else {
+        headerLabel
       }
-      .buttonStyle(.plain)
-      .disabled(!item.isExpandable)
 
       if let openId = item.openSessionId {
         openSessionButton(openId)
@@ -68,6 +43,36 @@ struct HarnessStreamLogRowView: View {
     .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessLogRowRadius))
     .padding(.leading, -Theme.Layout.harnessLogRowPadX)
     .onHover { isHovered = $0 }
+  }
+
+  private var headerLabel: some View {
+    HStack(spacing: Theme.Layout.harnessLogRowGap) {
+      dotGlyph
+        .frame(width: Theme.Layout.harnessLogDotWidth, alignment: .center)
+      Text(item.verb.resolve(with: localization))
+        .font(Font.theme.harnessLogRow)
+        .foregroundStyle(verbColor)
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(minWidth: Theme.Layout.harnessLogVerbMinWidth, alignment: .leading)
+      Text(item.main.resolve(with: localization))
+        .font(Font.theme.harnessLogRow)
+        .foregroundStyle(mainColor)
+        .lineLimit(1)
+        .truncationMode(.tail)
+      Spacer(minLength: 0)
+      if let stats = item.diffStats {
+        diffStatsView(stats)
+      }
+      if let note = item.note {
+        Text(note.resolve(with: localization))
+          .font(Font.theme.harnessMeta)
+          .foregroundStyle(Color.theme.harnessTextSubtle)
+          .lineLimit(1)
+          .truncationMode(.tail)
+      }
+    }
+    .contentShape(Rectangle())
   }
 
   private var rowBackground: Color {

@@ -72,9 +72,10 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
       ".prComment は脚注定義を末尾へ出力する")
     let harnessFootnoteTexts = PrCommentMarkdown.blocks(footnoteSource, style: .harnessStream)
       .map(\.text.string)
-    XCTAssertFalse(
-      harnessFootnoteTexts.contains("[^1]: 注"),
-      ".harnessStream では CMARK_OPT_FOOTNOTES を無効化し脚注定義展開を行わない")
+    XCTAssertEqual(
+      harnessFootnoteTexts,
+      ["[^1]: 注", "後", "本文[^1]"],
+      ".harnessStream は脚注拡張を無効にしつつ前処理で脚注定義の消失を防ぐ")
 
     // 描画層 2 プリセットが NSHostingView 上で有限サイズへレイアウトできる。
     let harnessHost = NSHostingView(

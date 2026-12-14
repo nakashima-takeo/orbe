@@ -6,7 +6,30 @@ extension HarnessStreamEntryMapper {
     private var blocks: [HarnessStreamLogItem.BodyBlock] = []
     private var usedTextBytes = 0
     private var usedTextLines = 0
+    private var isTextExhausted = false
     private var truncated = false
+
+    var canAcceptBlock: Bool {
+      blocks.count < HarnessStreamEntryMapper.maxBodyBlocks
+    }
+
+    var canAcceptText: Bool {
+      canAcceptBlock && !isTextExhausted
+        && usedTextBytes < HarnessStreamEntryMapper.maxBodyTextBytes
+        && usedTextLines < HarnessStreamEntryMapper.maxBodyTextLines
+    }
+
+    var remainingTextBytes: Int {
+      max(0, HarnessStreamEntryMapper.maxBodyTextBytes - usedTextBytes)
+    }
+
+    var remainingTextLines: Int {
+      max(0, HarnessStreamEntryMapper.maxBodyTextLines - usedTextLines)
+    }
+
+    mutating func markTruncated() {
+      truncated = true
+    }
 
     mutating func appendProse(_ raw: String) {
       appendText(raw, isCode: false)
@@ -24,15 +47,50 @@ extension HarnessStreamEntryMapper {
     }
 
     mutating func appendDetailLine(_ text: HarnessDisplayText) {
-      guard blocks.count < HarnessStreamEntryMapper.maxBodyBlocks else {
+      guard canAcceptBlock else {
         truncated = true
         return
       }
       blocks.append(.detailLine(text))
     }
 
+    mutating func appendJoinedTitles<S: Sequence>(
+      _ rawItems: S,
+      key: L10nKey,
+      separator: String = ", ",
+      limit: Int = HarnessTextSanitizer.maxToolTitleLimit
+    ) where S.Element == String {
+      guard canAcceptBlock else {
+        truncated = true
+        return
+      }
+      var parts: [String] = []
+      var accumulatedScalars = 0
+      let separatorScalars = separator.unicodeScalars.count
+      var scannedItems = 0
+      let maxItems = max(limit * 2, 64)
+      for raw in rawItems {
+        if scannedItems >= maxItems { break }
+        scannedItems += 1
+        let itemBudget = min(
+          HarnessTextSanitizer.defaultTitleLimit,
+          max(1, limit - accumulatedScalars)
+        )
+        let safe = HarnessTextSanitizer.sanitizeTitle(raw, limit: itemBudget)
+        if !parts.isEmpty {
+          accumulatedScalars += separatorScalars
+        }
+        parts.append(safe)
+        accumulatedScalars += safe.unicodeScalars.count
+        if accumulatedScalars >= limit { break }
+      }
+      let joined = HarnessTextSanitizer.sanitizeTitle(
+        parts.joined(separator: separator), limit: limit)
+      blocks.append(.detailLine(.formatString(key, joined)))
+    }
+
     mutating func appendSessionLink(sessionId: String, label: HarnessDisplayText) {
-      guard blocks.count < HarnessStreamEntryMapper.maxBodyBlocks else {
+      guard canAcceptBlock else {
         truncated = true
         return
       }
@@ -45,7 +103,7 @@ extension HarnessStreamEntryMapper {
       newText: String,
       diffResult: (String?, String) -> HarnessDiffResult
     ) -> HarnessDiffResult? {
-      guard blocks.count < HarnessStreamEntryMapper.maxBodyBlocks else {
+      guard canAcceptBlock else {
         truncated = true
         return nil
       }
@@ -61,19 +119,19 @@ extension HarnessStreamEntryMapper {
 
     private mutating func appendText(_ raw: String, isCode: Bool) {
       guard !raw.isEmpty else { return }
-      guard blocks.count < HarnessStreamEntryMapper.maxBodyBlocks,
-        usedTextBytes < HarnessStreamEntryMapper.maxBodyTextBytes,
-        usedTextLines < HarnessStreamEntryMapper.maxBodyTextLines
-      else {
+      guard canAcceptText else {
         truncated = true
         return
       }
       let result = HarnessTextSanitizer.sanitizeOutputResult(
         raw,
-        maxBytes: HarnessStreamEntryMapper.maxBodyTextBytes - usedTextBytes,
-        maxLines: HarnessStreamEntryMapper.maxBodyTextLines - usedTextLines
+        maxBytes: remainingTextBytes,
+        maxLines: remainingTextLines
       )
-      if result.truncated { truncated = true }
+      if result.truncated {
+        truncated = true
+        isTextExhausted = true
+      }
       guard !result.text.isEmpty else { return }
       usedTextBytes += result.bytes
       usedTextLines += result.lines

@@ -238,12 +238,21 @@ extension HarnessStreamEntryMapper {
     var hasDiff = false
 
     for piece in content {
+      if !body.canAcceptBlock, diffPaths.count >= 2 {
+        if case .text(let text) = piece, text.isEmpty { continue }
+        body.markTruncated()
+        break
+      }
       switch piece {
       case .diff(let path, let oldText, let newText):
         hasDiff = true
+        guard body.canAcceptBlock || diffPaths.count < 2 else {
+          body.markTruncated()
+          continue
+        }
         let safePath = HarnessTextSanitizer.sanitizeTitle(
           path, limit: HarnessTextSanitizer.maxToolTitleLimit)
-        diffPaths.append(safePath)
+        if diffPaths.count < 2 { diffPaths.append(safePath) }
         if let result = body.appendDiff(
           path: safePath, oldText: oldText, newText: newText, diffResult: context.diffResult)
         {

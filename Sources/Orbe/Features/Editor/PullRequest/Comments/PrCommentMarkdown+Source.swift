@@ -103,4 +103,189 @@ extension PrCommentMarkdown {
     CTFontCreateCopyWithSymbolicTraits(font as CTFont, 0, nil, .traitItalic, .traitItalic)
       .map { $0 as NSFont } ?? font
   }
+
+  // MARK: - 脚注定義の前処理保護（parseFootnotes == false 用）
+
+  private struct FenceState {
+    let marker: UInt8
+    let count: Int
+    let quoteDepth: Int
+    let indent: Int
+  }
+
+  /// 脚注拡張を無効にして解析する際、コードブロック外の行頭脚注定義（`[^label]:`）が CommonMark の
+  /// リンク参照定義として消費・消失しないよう `[` をエスケープする。
+  static func escapeFootnoteDefinitions(_ source: String) -> String {
+    guard source.contains("[^") else { return source }
+    var lines = source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    var activeFence: FenceState?
+
+    for idx in lines.indices {
+      let bytes = Array(lines[idx].utf8)
+      if let fence = activeFence {
+        let (afterQuotes, quoteDepth) = stripLeadingQuotes(in: bytes, from: 0)
+        if quoteDepth < fence.quoteDepth {
+          activeFence = nil
+        } else if isClosingFence(in: bytes, from: afterQuotes, fence: fence) {
+          activeFence = nil
+          continue
+        } else {
+          continue
+        }
+      }
+
+      let prefix = stripContainerPrefixes(in: bytes)
+      if let opened = openingFence(
+        in: bytes, from: prefix.offset, quoteDepth: prefix.quoteDepth, indent: prefix.indent)
+      {
+        activeFence = opened
+        continue
+      }
+      if let bracketOffset = footnoteDefinitionBracketOffset(in: bytes, from: prefix.offset) {
+        let insertAt = lines[idx].utf8.index(lines[idx].utf8.startIndex, offsetBy: bracketOffset)
+        lines[idx].insert("\\", at: insertAt)
+      }
+    }
+    return lines.joined(separator: "\n")
+  }
+
+  private static func stripLeadingQuotes(
+    in bytes: [UInt8],
+    from start: Int
+  ) -> (offset: Int, count: Int) {
+    var cursor = start
+    var count = 0
+    while let next = consumeBlockQuote(in: bytes, from: cursor) {
+      cursor = next
+      count += 1
+    }
+    return (cursor, count)
+  }
+
+  private struct ContainerPrefix {
+    let offset: Int
+    let quoteDepth: Int
+    let indent: Int
+  }
+
+  private static func stripContainerPrefixes(in bytes: [UInt8]) -> ContainerPrefix {
+    var cursor = 0
+    var quoteDepth = 0
+    var indent = 0
+    while cursor < bytes.count {
+      if let afterQuote = consumeBlockQuote(in: bytes, from: cursor) {
+        cursor = afterQuote
+        quoteDepth += 1
+        indent = 0
+      } else if let afterList = consumeListMarker(in: bytes, from: cursor) {
+        indent += afterList - cursor
+        cursor = afterList
+      } else {
+        break
+      }
+    }
+    return ContainerPrefix(offset: cursor, quoteDepth: quoteDepth, indent: indent)
+  }
+
+  private static func consumeBlockQuote(in bytes: [UInt8], from start: Int) -> Int? {
+    let cursor = skipUpToThreeSpaces(in: bytes, from: start)
+    guard cursor < bytes.count, bytes[cursor] == 0x3E else { return nil }  // '>'
+    let after = cursor + 1
+    if after < bytes.count, bytes[after] == 0x20 { return after + 1 }
+    return after
+  }
+
+  private static func consumeListMarker(in bytes: [UInt8], from start: Int) -> Int? {
+    let cursor = skipUpToThreeSpaces(in: bytes, from: start)
+    guard cursor < bytes.count else { return nil }
+    let byte = bytes[cursor]
+    let afterMarker: Int
+    if byte == 0x2D || byte == 0x2B || byte == 0x2A {  // '-', '+', '*'
+      afterMarker = cursor + 1
+    } else if (0x30...0x39).contains(byte) {
+      var digitsEnd = cursor
+      while digitsEnd < bytes.count, digitsEnd - cursor < 9,
+        (0x30...0x39).contains(bytes[digitsEnd])
+      {
+        digitsEnd += 1
+      }
+      guard digitsEnd < bytes.count,
+        bytes[digitsEnd] == 0x2E || bytes[digitsEnd] == 0x29  // '.', ')'
+      else { return nil }
+      afterMarker = digitsEnd + 1
+    } else {
+      return nil
+    }
+    guard afterMarker == bytes.count || bytes[afterMarker] == 0x20 || bytes[afterMarker] == 0x09
+    else { return nil }
+    if afterMarker < bytes.count, bytes[afterMarker] == 0x20 { return afterMarker + 1 }
+    return afterMarker
+  }
+
+  private static func openingFence(
+    in bytes: [UInt8],
+    from start: Int,
+    quoteDepth: Int,
+    indent: Int
+  ) -> FenceState? {
+    let cursor = skipUpToThreeSpaces(in: bytes, from: start)
+    guard cursor < bytes.count else { return nil }
+    let marker = bytes[cursor]
+    guard marker == 0x60 || marker == 0x7E else { return nil }  // '`' or '~'
+    var end = cursor
+    while end < bytes.count, bytes[end] == marker { end += 1 }
+    let count = end - cursor
+    guard count >= 3 else { return nil }
+    if marker == 0x60, bytes[end...].contains(0x60) { return nil }
+    return FenceState(marker: marker, count: count, quoteDepth: quoteDepth, indent: indent)
+  }
+
+  private static func isClosingFence(
+    in bytes: [UInt8],
+    from start: Int,
+    fence: FenceState
+  ) -> Bool {
+    let maxLeadSpaces = fence.indent + 3
+    var cursor = start
+    while cursor < bytes.count, cursor - start < maxLeadSpaces, bytes[cursor] == 0x20 {
+      cursor += 1
+    }
+    var end = cursor
+    while end < bytes.count, bytes[end] == fence.marker { end += 1 }
+    guard end - cursor >= fence.count else { return false }
+    while end < bytes.count {
+      guard bytes[end] == 0x20 || bytes[end] == 0x09 else { return false }
+      end += 1
+    }
+    return true
+  }
+
+  private static func footnoteDefinitionBracketOffset(in bytes: [UInt8], from start: Int) -> Int? {
+    let cursor = skipUpToThreeSpaces(in: bytes, from: start)
+    guard cursor + 3 < bytes.count,
+      bytes[cursor] == 0x5B, bytes[cursor + 1] == 0x5E  // "[^"
+    else { return nil }
+    var scan = cursor + 2
+    while scan < bytes.count {
+      let byte = bytes[scan]
+      if byte == 0x5C, scan + 1 < bytes.count {  // '\\'
+        scan += 2
+        continue
+      }
+      if byte == 0x5B { return nil }  // '['
+      if byte == 0x5D {  // ']'
+        guard scan + 1 < bytes.count, bytes[scan + 1] == 0x3A else { return nil }  // ':'
+        return cursor
+      }
+      scan += 1
+    }
+    return nil
+  }
+
+  private static func skipUpToThreeSpaces(in bytes: [UInt8], from start: Int) -> Int {
+    var cursor = start
+    let limit = min(bytes.count, start + 3)
+    while cursor < limit, bytes[cursor] == 0x20 { cursor += 1 }
+    return cursor
+  }
 }

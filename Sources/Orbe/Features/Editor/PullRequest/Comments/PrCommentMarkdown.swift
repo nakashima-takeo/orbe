@@ -49,8 +49,9 @@ struct PrCommentBlock: Sendable, Equatable {
 /// コメントの本文（GitHub の Markdown）を段の列に変換する（純関数。どのスレッドからも呼べる）。描くのは段落・インライン
 /// コード・太字・斜体・取り消し線・リンク（本文に直接書いた http(s) の URL を含む）・コードブロック・提案・箇条書き・引用・見出し
 /// までで、ほかの記法（表・画像・HTML・脚注など）は書かれた字のまま段落かインラインの字にする——GitHub が見せる
-/// 字は欠けない。HTML のコメントは GitHub でも見えないので出さない。脚注は cmark-gfm が見せる形で出す——参照は書かれた
-/// ラベルのまま、定義は本文の末尾に参照された順で出し、参照されない定義と同じラベルの 2 つ目の定義は出さない。
+/// 字は欠けない。HTML のコメントは GitHub でも見えないので出さない。脚注拡張が有効なときは cmark-gfm が見せる形で出し
+/// （参照は書かれたラベルのまま、定義は本文の末尾に参照された順で出し、参照されない定義と同じラベルの 2 つ目の定義は出さない）、
+/// 無効なときはコードブロック外の脚注定義を前処理で保護して書かれた字のまま段落として出す。
 ///
 /// 解析は cmark-gfm（GitHub と同じ表・取り消し線の拡張。smart punctuation は付けない）で、木は cmark の走査で平らに
 /// たどる——仕事も stack の深さも、入れ子の深さに依らない（深い引用の本文 1 つでスレッドの stack が溢れない）。字下げは
@@ -140,10 +141,12 @@ enum PrCommentMarkdown {
 
   static func blocks(_ source: String, style: Style = .prComment) -> [PrCommentBlock] {
     // 改行を LF にそろえる（cmark は CR と CRLF も行の終わりに数えるが、書かれた字を切り出す行は LF で数える）。
-    let source = source.replacingOccurrences(of: "\r\n", with: "\n")
+    let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
       .replacingOccurrences(of: "\r", with: "\n")
+    // 脚注拡張を無効にするスタイルでは、コードブロック外の脚注定義がリンク参照定義として消費されないよう前処理で保護する。
+    let source =
+      style.parseFootnotes ? normalized : escapeFootnoteDefinitions(normalized)
     cmark_gfm_core_extensions_ensure_registered()
-    // 脚注を脚注として読む（読まないと、脚注の定義の行を参照の定義として取り込み、字が出ない）。描くのは書かれた字のまま。
     let options = CMARK_OPT_DEFAULT | (style.parseFootnotes ? CMARK_OPT_FOOTNOTES : 0)
     guard let parser = cmark_parser_new(options) else { return [] }
     defer { cmark_parser_free(parser) }

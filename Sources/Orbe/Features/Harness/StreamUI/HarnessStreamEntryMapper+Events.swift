@@ -28,10 +28,18 @@ extension HarnessStreamEntryMapper {
       questions.count > 1 ? .formatCount(.harnessLogNoteQuestionCount, questions.count) : nil
     var body = BodyBuilder()
     for q in questions {
+      let hasContent = !q.header.isEmpty || !q.question.isEmpty || !q.options.isEmpty
+      guard hasContent else { continue }
+      guard body.canAcceptText else {
+        body.markTruncated()
+        break
+      }
+      let maxLines = body.remainingTextLines
       var lines: [String] = []
       if !q.header.isEmpty { lines.append(q.header) }
       if !q.question.isEmpty { lines.append(q.question) }
       for option in q.options {
+        if lines.count > maxLines { break }
         let desc = option.description.isEmpty ? "" : " — \(option.description)"
         lines.append("• \(option.label)\(desc)")
       }
@@ -151,11 +159,7 @@ extension HarnessStreamEntryMapper {
       note = .key(.harnessLogNoteModelSwitched)
     case .fallback:
       dot = .warning
-      if let safeCurrent {
-        main = "\(safeRequested ?? "") → \(safeCurrent)"
-      } else {
-        main = safeRequested ?? ""
-      }
+      main = [safeRequested, safeCurrent].compactMap { $0 }.joined(separator: " → ")
       note = .key(.harnessLogNoteModelFallback)
     case .rejected:
       dot = .failure
@@ -178,10 +182,8 @@ extension HarnessStreamEntryMapper {
       body.appendDetailLine(.formatString(.harnessLogDetailCurrentModel, safeCurrent))
     }
     if !entry.options.isEmpty {
-      let opts = HarnessTextSanitizer.sanitizeTitle(
-        entry.options.map { HarnessTextSanitizer.sanitizeTitle($0.value) }.joined(separator: ", "),
-        limit: HarnessTextSanitizer.maxToolTitleLimit)
-      body.appendDetailLine(.formatString(.harnessLogDetailModelOptions, opts))
+      body.appendJoinedTitles(
+        entry.options.lazy.map(\.value), key: .harnessLogDetailModelOptions)
     }
     return makeLog(
       id: id, dot: dot, verb: .raw("Model"), main: .raw(main), note: note, bodyBlocks: body.build())
@@ -268,22 +270,13 @@ extension HarnessStreamEntryMapper {
     let delivery = info.systemPromptDelivery == .standard ? "standard" : "antigravityMeta"
     body.appendDetailLine(.formatString(.harnessLogDetailSystemPrompt, delivery))
     if !info.tools.isEmpty {
-      let tools = HarnessTextSanitizer.sanitizeTitle(
-        info.tools.map { HarnessTextSanitizer.sanitizeTitle($0) }.joined(separator: ", "),
-        limit: HarnessTextSanitizer.maxToolTitleLimit)
-      body.appendDetailLine(.formatString(.harnessLogDetailTools, tools))
+      body.appendJoinedTitles(info.tools, key: .harnessLogDetailTools)
     }
     if let skills = info.allowedSkills, !skills.isEmpty {
-      let joined = HarnessTextSanitizer.sanitizeTitle(
-        skills.map { HarnessTextSanitizer.sanitizeTitle($0) }.joined(separator: ", "),
-        limit: HarnessTextSanitizer.maxToolTitleLimit)
-      body.appendDetailLine(.formatString(.harnessLogDetailAllowedSkills, joined))
+      body.appendJoinedTitles(skills, key: .harnessLogDetailAllowedSkills)
     }
     if let roles = info.allowedRoles, !roles.isEmpty {
-      let joined = HarnessTextSanitizer.sanitizeTitle(
-        roles.map { HarnessTextSanitizer.sanitizeTitle($0) }.joined(separator: ", "),
-        limit: HarnessTextSanitizer.maxToolTitleLimit)
-      body.appendDetailLine(.formatString(.harnessLogDetailAllowedRoles, joined))
+      body.appendJoinedTitles(roles, key: .harnessLogDetailAllowedRoles)
     }
     return makeLog(
       id: id, dot: .chevron, verb: .key(.harnessLogVerbConnected),
