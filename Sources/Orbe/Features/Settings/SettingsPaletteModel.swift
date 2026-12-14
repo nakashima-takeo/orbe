@@ -267,6 +267,7 @@ import SwiftUI
         leaveActiveSubpalette()
       }
     }
+    render.clearScrollEdgeRequest()
     // 通知音の面へ入るたび試聴対象を「完了」へ戻す（前回の対象を持ち越さない）。
     if case .notificationSound = m { previewEvent = .done }
     cancelPreviewIndicator()  // 面を移るときは EQ を必ず畳む（予約中の消灯も無効化する）

@@ -299,6 +299,47 @@ extension HarnessAdaptersSubpaletteTests {
     XCTAssertEqual(env.coordinator.registryError, .networkError("arrived-after-leave"))
   }
 
+  /// 詳細面の下端滞在中に Registry 確認完了で行が増え非末尾化したとき `.bottom` がクリアされ、
+  /// `↑` で逆スクロールせず上移動すること、および `setMode` / `leaveActiveSubpalette` で
+  /// `scrollEdgeRequest` が残留しないことを守る。
+  func testDetailAsyncAppendAndModeLeaveClearStaleBottomScrollEdge() throws {
+    let env = try makeEnv()
+    defer { env.configStore.close() }
+    let palette = env.palette
+
+    // 1. Registry 未取得で .codex 詳細を開き、末尾行から .bottom まで下端到達する。
+    palette.openHarnessAdapters(focusing: .codex)
+    let ctrl = try XCTUnwrap(palette.activeSubpalette as? HarnessAdaptersSubpaletteController)
+    palette.render.jump(1)
+    let beforeIdx = palette.render.selected
+    let beforeRow = ctrl.detailRows[beforeIdx]
+    XCTAssertEqual(palette.render.scrollEdgeRequest?.edge, .bottom)
+
+    // 2. Registry 到着で末尾の下に手動コピー行が追加されると選択行は非末尾化し .bottom が消える。
+    env.coordinator.applyPreviewState(registrySnapshot: makeSnapshot())
+    XCTAssertEqual(ctrl.detailRows[palette.render.selected], beforeRow)
+    let lastIdx = try XCTUnwrap(palette.render.lastEnabledRowIndex)
+    XCTAssertLessThan(palette.render.selected, lastIdx, "下にコピー行が追加され非末尾化")
+    XCTAssertNil(palette.render.scrollEdgeRequest, "非末尾化で残留 .bottom をクリア")
+
+    let selectedAfterRebuild = palette.render.selected
+    palette.render.move(-1)
+    XCTAssertLessThan(palette.render.selected, selectedAfterRebuild, "↑ が逆スクロールせず上移動")
+    XCTAssertNil(palette.render.scrollEdgeRequest)
+
+    // 3. .bottom 滞在から直接別モード遷移・サブパレット離脱しても scrollEdgeRequest は残留しない。
+    palette.render.jump(1)
+    XCTAssertEqual(palette.render.scrollEdgeRequest?.edge, .bottom)
+    palette.setMode(.root)
+    XCTAssertNil(palette.render.scrollEdgeRequest, "setMode で scrollEdgeRequest をクリア")
+
+    palette.openHarnessAdapters(focusing: .codex)
+    palette.render.jump(1)
+    XCTAssertEqual(palette.render.scrollEdgeRequest?.edge, .bottom)
+    palette.leaveActiveSubpalette()
+    XCTAssertNil(palette.render.scrollEdgeRequest, "leaveActiveSubpalette でクリア")
+  }
+
   private func enterCustomCommand(
     kind: HarnessAgentKind, in palette: SettingsPaletteModel
   ) throws {

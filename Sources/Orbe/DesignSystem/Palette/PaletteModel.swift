@@ -81,11 +81,23 @@ import SwiftUI
   /// 面の組み立てによる選択の配置（モード遷移の初期選択・行差し替え後の収め直し）。
   /// 開いた直後の初期選択を hover に奪われないようモダリティは `.keyboard` へ戻すが、ユーザが
   /// 選んだのではないので `onSelectionChanged` は通さない（→ `restoreSelection` と同じ理由）。
-  func place(_ i: Int) { selection.value = i }
+  func place(_ i: Int) {
+    let previous = selection.value
+    selection.value = i
+    if i != previous {
+      clearBottomScrollEdgeRequest()
+    }
+  }
   /// 裏の再取得で行がずれたときの選択の追い直し。ユーザの意図ではないのでモダリティを奪わない
   /// （→ `ModalSelection.restore`）。`selected` の setter で代入すると `.keyboard` へ戻り、
   /// ポインタ操作中の追従が切れる。
-  func restoreSelection(_ i: Int) { selection.restore(i) }
+  func restoreSelection(_ i: Int) {
+    let previous = selection.value
+    selection.restore(i)
+    if selection.value != previous {
+      clearBottomScrollEdgeRequest()
+    }
+  }
   /// ヘッダ左のテキスト（サブメニューの「‹ 親」等）。nil で非表示。入力欄も無ければヘッダ行ごと描かれない。
   var breadcrumb: String?
   /// ヘッダ右端の表示専用ピル 1 件。**`ForEach` へ値で渡すために `Identifiable`** にしてある
@@ -226,6 +238,12 @@ import SwiftUI
     scrollEdgeRequest = nil
   }
 
+  private func clearBottomScrollEdgeRequest() {
+    if let edge = scrollEdgeRequest?.edge, edge == .customBodyTop || edge == .bottom {
+      scrollEdgeRequest = nil
+    }
+  }
+
   /// enabled な行だけを巡る選択移動（情報行は飛ばす）。
   /// `rows`＋`customBody` 併存面ではラップせず、上端・`customBody` 上端・下端の段階スクロールを要求する。
   func move(_ d: Int) {
@@ -277,13 +295,15 @@ import SwiftUI
         return
       }
     } else {
-      if currentEdge == .bottom {
-        requestScrollEdge(.customBodyTop)
-        return
-      }
-      if currentEdge == .customBodyTop {
-        clearScrollEdgeRequest()
-        return
+      if selected >= last {
+        if currentEdge == .bottom {
+          requestScrollEdge(.customBodyTop)
+          return
+        }
+        if currentEdge == .customBodyTop {
+          clearScrollEdgeRequest()
+          return
+        }
       }
       if selected <= first {
         selected = first
@@ -308,6 +328,7 @@ import SwiftUI
   func clampSelection() {
     guard !rows.isEmpty else {
       place(0)
+      clearBottomScrollEdgeRequest()
       return
     }
     if selected >= rows.count {
@@ -317,6 +338,9 @@ import SwiftUI
     }
     if !rows[selected].enabled, let first = firstEnabledRowIndex {
       place(first)
+    }
+    if let last = lastEnabledRowIndex, selected < last {
+      clearBottomScrollEdgeRequest()
     }
   }
 }

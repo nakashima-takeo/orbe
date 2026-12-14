@@ -72,8 +72,10 @@ final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
     copiedGuideText = nil
     if let kind {
       page = .detail(kind)
-      pendingSelectDetailRow = nil
-      if previousPage != .detail(kind) {
+      if previousPage == .detail(kind) {
+        pendingSelectDetailRow = selectedDetailRow
+      } else {
+        pendingSelectDetailRow = nil
         pendingScrollToTop = true
       }
     } else {

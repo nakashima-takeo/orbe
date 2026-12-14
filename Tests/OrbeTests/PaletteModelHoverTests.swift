@@ -164,4 +164,48 @@ final class PaletteModelHoverTests: OrbeTestCase {
     m.jump(1)
     XCTAssertNil(m.scrollEdgeRequest)
   }
+
+  /// 選択不変かつ末尾維持では下端系 `scrollEdgeRequest` を維持する一方、
+  /// 末尾の下へ行が追加されて非末尾化した場合や選択変化時は下端系要求をクリアし、
+  /// `move(-1)` が逆スクロールせず即座に上の有効行へ移動することを守る。
+  func testCombinedBottomEdgeClearsOnNonLastOrSelectionChangeAndPreservesTop() {
+    let m = PaletteModel()
+    m.rows = [
+      .init(label: "row-0", enabled: true),
+      .init(label: "row-1", enabled: true),
+    ]
+    m.customBody = AnyView(EmptyView())
+    m.place(1)
+    m.jump(1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .bottom)
+
+    // 選択不変かつ末尾維持の place / clampSelection では下端系要求を維持する。
+    m.place(1)
+    m.clampSelection()
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .bottom)
+
+    // 末尾の下に有効行が追加されて非末尾化すると clampSelection が下端系要求をクリアする。
+    m.rows.append(.init(label: "row-2", enabled: true))
+    m.clampSelection()
+    XCTAssertEqual(m.selected, 1)
+    XCTAssertNil(m.scrollEdgeRequest, "非末尾化で下端系 scrollEdgeRequest をクリア")
+
+    // 仮に非末尾行で .bottom が残っていても move(-1) は段階戻りせず即座に上の行へ移る。
+    m.requestScrollEdge(.bottom)
+    m.move(-1)
+    XCTAssertEqual(m.selected, 0, "非末尾からの ↑ は下段へ逆スクロールせず上の行へ移動")
+    XCTAssertNil(m.scrollEdgeRequest)
+
+    // .top は place / clampSelection で消えないが、選択変化時の .customBodyTop はクリアされる。
+    m.place(2)
+    m.move(1)
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .customBodyTop)
+    m.place(0)
+    XCTAssertNil(m.scrollEdgeRequest, "選択変化で下端系要求をクリア")
+
+    m.requestScrollEdge(.top)
+    m.place(1)
+    m.clampSelection()
+    XCTAssertEqual(m.scrollEdgeRequest?.edge, .top, "上端復帰要求は place/clampSelection で維持")
+  }
 }

@@ -50,6 +50,7 @@ extension SettingsPaletteModel {
 
   /// 内部遷移時にアクティブな委譲サブパレットを同期フラッシュして解放する。
   func leaveActiveSubpalette() {
+    render.clearScrollEdgeRequest()
     guard let controller = activeSubpalette else { return }
     activeSubpalette = nil
     MainActor.assumeIsolated {
