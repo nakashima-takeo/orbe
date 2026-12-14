@@ -322,4 +322,76 @@ extension HarnessSettingsPaletteCardTests {
       label: "zwsp-newline-400",
       rawDescription: "\u{200B}" + String(repeating: "\n", count: 400) + "INJECT", l10n: l10n)
   }
+
+  /// 乖離時の説明文原文プレビューが初期 5 行表示から画面内トグルで展開・折りたたみでき、
+  /// `resetKey` 変化で折りたたみに戻り、通常説明文ではトグルを出さないことを実描画で検証する。
+  func testDetailHeaderRawDescriptionToggleExpandsCollapsesAndResetsOnKeyChange() throws {
+    enableSwiftUIAccessibility()
+    let l10n = LocalizationStore(language: .ja)
+    let expandTitle = l10n.string(.settingsHarnessCatDescExpandRaw)
+    let collapseTitle = l10n.string(.settingsHarnessCatDescCollapseRaw)
+    let rawDesc =
+      (1...5).map { "line\($0)" }.joined(separator: "\n")
+      + "\n\u{E0001}hidden\n"
+      + (7...14).map { "line\($0)" }.joined(separator: "\n")
+    let display = HarnessCatalogDescriptionDisplay(raw: rawDesc)
+    XCTAssertTrue(display.needsEffectivePreview)
+    XCTAssertTrue(display.rawPreview.text.contains("\\u{E0001}"))
+
+    func makeBody(description: String, resetKey: String) -> AnyView {
+      AnyView(
+        HarnessCatalogDetailHeader(
+          title: "/check", source: .repository, badge: .untrusted,
+          descriptionDisplay: HarnessCatalogDescriptionDisplay(raw: description),
+          path: "/tmp/check", resetKey: resetKey, onCopyRawText: { _ in }
+        )
+        .padding(Theme.Space.bar))
+    }
+
+    let model = PaletteModel()
+    model.fieldVisible = false
+    model.breadcrumb = "/check"
+    model.customBodyFocusesCard = true
+    model.customBody = makeBody(description: rawDesc, resetKey: "repo:check:a")
+    let (window, initialNodes) = try renderCardAXNodes(model: model, maxHeight: 500, l10n: l10n)
+
+    let collapsedHeight = try XCTUnwrap(
+      findTextNode(display.rawPreview.text, in: initialNodes)?.node.frame.height)
+    XCTAssertGreaterThan(collapsedHeight, 0)
+    XCTAssertLessThan(collapsedHeight, 120, "初期状態は 5 行相当へ有界化")
+    let expandBtn = try XCTUnwrap(findButton(titled: expandTitle, in: initialNodes))
+    XCTAssertNil(findButton(titled: collapseTitle, in: initialNodes))
+
+    XCTAssertTrue(expandBtn.performPress())
+    let expandedNodes = try accessibilityNodes(in: window)
+    let expandedHeight = try XCTUnwrap(
+      findTextNode(display.rawPreview.text, in: expandedNodes)?.node.frame.height)
+    XCTAssertGreaterThan(expandedHeight, collapsedHeight * 2, "展開後は 5 行上限を外れ全量表示へ伸びる")
+    let collapseBtn = try XCTUnwrap(findButton(titled: collapseTitle, in: expandedNodes))
+    XCTAssertNil(findButton(titled: expandTitle, in: expandedNodes))
+
+    XCTAssertTrue(collapseBtn.performPress())
+    let recollapsedNodes = try accessibilityNodes(in: window)
+    let recollapsedHeight = try XCTUnwrap(
+      findTextNode(display.rawPreview.text, in: recollapsedNodes)?.node.frame.height)
+    XCTAssertEqual(recollapsedHeight, collapsedHeight, accuracy: 1.0, "折りたたみ後は初期 5 行高へ戻る")
+    let expandAgain = try XCTUnwrap(findButton(titled: expandTitle, in: recollapsedNodes))
+
+    XCTAssertTrue(expandAgain.performPress())
+    model.customBody = makeBody(description: rawDesc, resetKey: "repo:check:a")
+    XCTAssertNotNil(
+      findButton(titled: collapseTitle, in: try accessibilityNodes(in: window)),
+      "同一 resetKey の再投影では展開状態を維持する")
+    model.customBody = makeBody(description: rawDesc, resetKey: "repo:check:b")
+    let resetNodes = try accessibilityNodes(in: window)
+    let resetHeight = try XCTUnwrap(
+      findTextNode(display.rawPreview.text, in: resetNodes)?.node.frame.height)
+    XCTAssertEqual(resetHeight, collapsedHeight, accuracy: 1.0, "resetKey 変化で初期 5 行表示へ戻る")
+    XCTAssertNotNil(findButton(titled: expandTitle, in: resetNodes))
+
+    model.customBody = makeBody(description: "通常の説明", resetKey: "repo:check:c")
+    let normalNodes = try accessibilityNodes(in: window)
+    XCTAssertNil(findButton(titled: expandTitle, in: normalNodes))
+    XCTAssertNil(findButton(titled: collapseTitle, in: normalNodes))
+  }
 }

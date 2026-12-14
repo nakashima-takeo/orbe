@@ -808,6 +808,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessCatEffectiveDescTitle
   case settingsHarnessCatCopyRawDesc
   case settingsHarnessCatEffectiveDescEmpty
+  case settingsHarnessCatDescExpandRaw
+  case settingsHarnessCatDescCollapseRaw
   case settingsHarnessCatTruncatedWarn
   case settingsHarnessCatEmptyBody
   case settingsHarnessCatMoreItems

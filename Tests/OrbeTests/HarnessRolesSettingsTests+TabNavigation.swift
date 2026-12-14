@@ -186,4 +186,44 @@ extension HarnessRolesSettingsTests {
     palette.render.onTapSegment(0)
     XCTAssertEqual(ctrl.catalogRows[palette.render.selected], .absentTrust("gone-assigned"))
   }
+
+  /// カタログ役割 0 件・不在信頼 0 件かつ警告バナーあり（`定義・信頼` タブが 2 行以上の全行非活性）のとき、
+  /// `割り当て` タブの 2 件目以降からの復路（`.catalogTabAnchor`）および存在しない行指定復帰（`.catalogRow`）でも
+  /// 旧画面の生 index を残留させず `0` へクリアすることを検証する。
+  func testRoleListResolveCatalogSelectionClearsRawIndexWhenAllCatalogRowsDisabled() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let userRoot = try makeDir("role-tab-all-disabled-user", git: false)
+    try store.setRoleAssignment(
+      HarnessRoleAssignment(kind: .claude, model: nil), for: "outside-a", scope: .global)
+    try store.setRoleAssignment(
+      HarnessRoleAssignment(kind: .codex, model: nil), for: "outside-b", scope: .global)
+
+    let (palette, ctrl) = try openRoles(
+      context: makeContext(store: store, dir: nil, userRoot: userRoot))
+    XCTAssertGreaterThanOrEqual(
+      palette.render.rows.count, 2, "前提: 対象未解決バナー＋空行で 2 行以上")
+    XCTAssertTrue(palette.render.rows.allSatisfy { !$0.enabled }, "前提: 定義・信頼タブは全行非活性")
+
+    // 1. 割り当てタブの 2 件目以降を選択 → ⇧Tab 復路（.catalogTabAnchor）で生 index を残留させない。
+    XCTAssertTrue(palette.render.onTab())
+    let secondAssignIdx = try assignListRowIndex(of: "outside-b", in: ctrl)
+    XCTAssertGreaterThan(secondAssignIdx, 1)
+    palette.render.selected = secondAssignIdx
+    XCTAssertTrue(palette.render.onBacktab())
+    XCTAssertEqual(ctrl.page, .list(.catalog))
+    XCTAssertEqual(
+      palette.render.selected, 0,
+      "定義・信頼タブが全行非活性でも復路で旧タブの生 index を残留させない")
+
+    // 2. .catalogRow フォールバック経路でも非 0 の生 index を残留させない。
+    palette.render.selected = palette.render.rows.count - 1
+    XCTAssertGreaterThan(palette.render.selected, 0)
+    ctrl.returnToList(
+      tab: .catalog,
+      selectingCatalog: .role(HarnessRoleIdentity(name: "missing", source: .repository)))
+    XCTAssertEqual(
+      palette.render.selected, 0,
+      ".catalogRow のフォールバックでも全行非活性時に 0 へクリアする")
+  }
 }

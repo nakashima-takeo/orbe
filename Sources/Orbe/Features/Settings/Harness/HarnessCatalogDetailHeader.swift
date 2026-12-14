@@ -72,6 +72,7 @@ struct HarnessCatalogDetailHeader: View {
 
   @Environment(\.localization) private var l10n
   @State private var copiedDescription = false
+  @State private var rawDescriptionExpanded = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.tick) {
@@ -95,7 +96,10 @@ struct HarnessCatalogDetailHeader: View {
         .truncationMode(.middle)
         .textSelection(.enabled)
     }
-    .onChange(of: resetKey) { copiedDescription = false }
+    .onChange(of: resetKey) {
+      copiedDescription = false
+      rawDescriptionExpanded = false
+    }
   }
 
   private func descriptionSection(_ desc: HarnessCatalogDescriptionDisplay) -> some View {
@@ -111,13 +115,28 @@ struct HarnessCatalogDetailHeader: View {
         }
         effectiveDescriptionCard(desc)
         if !desc.rawPreview.text.isEmpty {
-          Text(desc.rawPreview.text)
-            .font(Font.theme.bodySmall)
-            .foregroundStyle(Color.theme.textSecondary)
-            .lineLimit(5)
-            .truncationMode(.tail)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
+          VStack(alignment: .leading, spacing: Theme.Space.tick) {
+            Text(desc.rawPreview.text)
+              .font(Font.theme.bodySmall)
+              .foregroundStyle(Color.theme.textSecondary)
+              .lineLimit(rawDescriptionExpanded ? nil : 5)
+              .truncationMode(.tail)
+              .textSelection(.enabled)
+              .fixedSize(horizontal: false, vertical: true)
+            Button {
+              rawDescriptionExpanded.toggle()
+            } label: {
+              Text(
+                l10n.string(
+                  rawDescriptionExpanded
+                    ? .settingsHarnessCatDescCollapseRaw : .settingsHarnessCatDescExpandRaw)
+              )
+              .font(Font.theme.codeSmall)
+              .foregroundStyle(Color.theme.accentPrimary)
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+          }
         }
       } else if !desc.rawPreview.text.isEmpty {
         Text(desc.rawPreview.text)

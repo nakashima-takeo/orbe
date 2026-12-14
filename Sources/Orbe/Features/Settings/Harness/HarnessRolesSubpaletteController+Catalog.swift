@@ -159,7 +159,7 @@ extension HarnessRolesSubpaletteController {
   ) -> Int? {
     switch pending {
     case .catalogRow(let target):
-      return catalogRows.firstIndex(of: target) ?? items.firstIndex(where: \.enabled)
+      return catalogRows.firstIndex(of: target) ?? items.firstIndex(where: \.enabled) ?? 0
     case .catalogTabAnchor(let roleName):
       if let roleName {
         if let active = catalog.full.roles.first(where: { $0.name == roleName && $0.isActive }),
@@ -176,7 +176,7 @@ extension HarnessRolesSubpaletteController {
           return idx
         }
       }
-      return items.firstIndex(where: \.enabled)
+      return items.firstIndex(where: \.enabled) ?? 0
     default:
       return nil
     }

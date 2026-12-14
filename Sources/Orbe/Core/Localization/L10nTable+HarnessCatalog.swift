@@ -56,6 +56,8 @@ extension L10n {
     .settingsHarnessCatEffectiveDescEmpty: (
       "（空：システムプロンプトには含まれません）", "(Empty: omitted from system prompt)"
     ),
+    .settingsHarnessCatDescExpandRaw: ("原文プレビューを展開", "Expand raw description"),
+    .settingsHarnessCatDescCollapseRaw: ("原文プレビューを折りたたむ", "Collapse raw description"),
     .settingsHarnessCatTruncatedWarn: (
       "先頭 32,768 文字のみを表示しています。未表示の後半を含む全文が対象になります。",
       "Showing only the first 32,768 characters. "
