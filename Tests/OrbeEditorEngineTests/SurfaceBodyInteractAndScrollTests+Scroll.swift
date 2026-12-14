@@ -160,4 +160,108 @@ extension SurfaceBodyInteractAndScrollTests {
     XCTAssertNil(
       stack.viewY(of: .document(0), group: 2, in: unmounted.surface), "未マウント面は nil")
   }
+
+  /// `flush()` 前の連続 `adjustScroll(by:)`、および同一ターンで `adjustScroll(by:)` 直後に
+  /// 上側区画の縮小・削除（`anchorShift` 発生）が起きた場合に、古い絶対位置へ焼き込まれず合成されること。
+  func testAdjustScrollComposesMultipleCallsAndSameTurnAnchorShift() {
+    let topZone = BoxZone(height: 500)
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    stack.view.appearance = NSAppearance(named: .darkAqua)
+    stack.viewStateDidChange(
+      size: CGSize(width: 320, height: 300), scale: 2, space: FrameMaterial.defaultSpace,
+      visible: false)
+    stack.setSections(
+      [
+        StackSection(id: "top", body: .picture(topZone)),
+        StackSection(id: "body", body: .space(estimatedHeight: 1500)),
+      ], layout: StackLayout())
+    stack.adjustScroll(by: 600)
+    stack.flush()
+    XCTAssertEqual(stack.verticalPosition, 600, accuracy: 0.001)
+
+    // 1. flush 前の連続 adjustScroll(by:) は合算される。
+    stack.adjustScroll(by: 20)
+    stack.adjustScroll(by: 30)
+    stack.adjustScroll(by: -10)
+    stack.flush()
+    XCTAssertEqual(stack.verticalPosition, 640, accuracy: 0.001, "連続 adjustScroll が合算される")
+
+    // 2. 同一ターンで adjustScroll(-32) 直後に上側区画縮小（500 -> 200, anchorShift = -300）。
+    stack.adjustScroll(by: -32)
+    topZone.height = 200
+    stack.redrawZone(topZone)
+    stack.flush()
+    XCTAssertEqual(
+      stack.verticalPosition, 308, accuracy: 0.001,
+      "anchorShift(-300) と adjustScroll(-32) が両方合成される（640 - 300 - 32 = 308）")
+
+    // 3. 同一ターンで adjustScroll(-32) 直後に上側区画削除（anchorShift = -200）。
+    stack.adjustScroll(by: -32)
+    stack.setSections(
+      [StackSection(id: "body", body: .space(estimatedHeight: 1500))], layout: StackLayout())
+    stack.flush()
+    XCTAssertEqual(
+      stack.verticalPosition, 76, accuracy: 0.001,
+      "上側区画削除の anchorShift(-200) と adjustScroll(-32) が両方合成される（308 - 200 - 32 = 76）")
+  }
+
+  /// 保留中・進行中の `.glide` がある状態で `adjustScroll(by:)` を呼ぶと、アニメーションをワープで殺さず
+  /// 目的地側へ相対補正量が合成・クランプされ、後続の区画高さ変化でも補正込みの目的地へ追従すること。
+  func testAdjustScrollComposesIntoPendingAndActiveGlideWithoutCancellingAnimation() {
+    let glide = ScrollGlide(
+      duration: 0.24, control1: CGPoint(x: 0.2, y: 0), control2: CGPoint(x: 0, y: 1))
+    let mid = BoxZone(height: 100)
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    stack.place.reduceMotion = false
+    stack.view.appearance = NSAppearance(named: .darkAqua)
+    stack.viewStateDidChange(
+      size: CGSize(width: 400, height: 300), scale: 2, space: FrameMaterial.defaultSpace,
+      visible: false)
+    stack.setSections(
+      [
+        StackSection(id: "lead", body: .space(estimatedHeight: 1000)),
+        StackSection(id: "mid", body: .picture(mid)),
+        StackSection(id: "target", body: .space(estimatedHeight: 1000)),
+      ], layout: StackLayout())
+    stack.flush()
+
+    // 1. 保留中 .glide に adjustScroll(+32) を合成: ワープせずアニメーション継続し目的地が 1100 + 32 = 1132。
+    stack.scroll(toSection: "target", motion: .smooth(glide))
+    stack.adjustScroll(by: 32)
+    XCTAssertEqual(stack.verticalPosition, 1132, accuracy: 0.001, "flush 前の読み取りも補正後目的地を返す")
+    stack.flush()
+    let t1 = CACurrentMediaTime()
+    XCTAssertTrue(stack.place.scroll.isGliding(at: t1), "保留中 .glide のアニメーションを殺さない")
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: t1 + 1).position.y, 1132, accuracy: 0.001,
+      "目的地へ +32 が合成されている")
+
+    // 2. 進行中 .glide の間に上の区画が +100 伸びても +32 込みの目的地（1232）へ追従する。
+    mid.height = 200
+    stack.redrawZone(mid)
+    stack.flush()
+    let t2 = CACurrentMediaTime()
+    XCTAssertTrue(stack.place.scroll.isGliding(at: t2))
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: t2 + 1).position.y, 1232, accuracy: 0.001,
+      "高さ変化後も補正込みの目的地（1232）へ追従")
+
+    // 3. 進行中 .glide に adjustScroll(-24) を重ねてもアニメーション継続し目的地が 1208 になる。
+    stack.adjustScroll(by: -24)
+    stack.flush()
+    let t3 = CACurrentMediaTime()
+    XCTAssertTrue(stack.place.scroll.isGliding(at: t3), "進行中 .glide のアニメーションを殺さない")
+    XCTAssertEqual(stack.place.scroll.peek(at: t3 + 1).position.y, 1208, accuracy: 0.001)
+
+    // 4. 保留中 .glide + 範囲超過 adjustScroll は目的地が limits.maximum.y にクランプされつつアニメーション継続。
+    stack.scroll(toSection: "lead")
+    stack.flush()
+    stack.scroll(toSection: "target", motion: .smooth(glide))
+    stack.adjustScroll(by: 100_000)
+    stack.flush()
+    let t4 = CACurrentMediaTime()
+    let maxY = max(0, stack.limits().lastTop)
+    XCTAssertTrue(stack.place.scroll.isGliding(at: t4))
+    XCTAssertEqual(stack.place.scroll.peek(at: t4 + 1).position.y, maxY, accuracy: 0.001)
+  }
 }

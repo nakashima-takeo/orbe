@@ -78,7 +78,10 @@ extension SurfacePlace {
     let now = CACurrentMediaTime()
     let hasSurfaceChanges = stack.mounted.contains { !$0.pending.isEmpty }
     let wasGliding = stack.glideTarget != nil || stack.activeGlide
-    guard hasSurfaceChanges || stack.isDirty || stack.pendingPosition != nil else {
+    guard
+      hasSurfaceChanges || stack.isDirty || stack.pendingPosition != nil
+        || stack.pendingScrollDeltaY != 0
+    else {
       if wasGliding {
         stack.pruneGlideTarget(at: now)
         for surface in stack.mounted { surface.refreshViewport() }
@@ -91,16 +94,9 @@ extension SurfacePlace {
     // 並びの高さは面のまだ出していない本文の行の数で数えるので、面の出す前の状態を引き取る前に求める。
     let limits = stack.limits()
     let shift = stack.anchorShift(at: now)
-    let retargetY = stack.retargetGlide(shift: shift, limits: limits, at: now)
-    let placed = stack.resolvedPendingPosition
-    let glide: ScrollGlide? =
-      if case .glide(let pending) = stack.pendingPosition, placed != nil {
-        pending.glide
-      } else {
-        nil
-      }
+    let resolved = stack.resolveScroll(at: now, shift: shift, limits: limits)
     let reshaped = limits != stack.committedLimits
-    let write = stack.didFlush(limits: limits)
+    let write = stack.didFlush(limits: limits, glideTarget: resolved.nextGlideTarget)
     // `paintHeaders` が近くから外れた見出しを破棄する際に選択解除で `keySurface` の出す前の状態と `flushLater()` を起こし
     // うるため、見出しを問い終えたこの時点で変更のある面を集め直し、予約も取り消す。
     let changed = stack.mounted.filter { !$0.pending.isEmpty }
@@ -115,8 +111,8 @@ extension SurfacePlace {
     scroll.commit(
       ScrollBox.Commit(
         material: revision, remeasure: outs.contains { $0.remeasure != nil } ? revision : nil,
-        shift: shift, limits: reshaped ? limits : nil, position: placed, glide: glide,
-        retargetGlideY: retargetY))
+        shift: shift, limits: reshaped ? limits : nil, position: resolved.position,
+        glide: resolved.glide, retargetGlideY: resolved.retargetGlideY))
     let written = box.update { material in
       write?(&material)
       for (surface, out) in zip(changed, outs) where !out.writes.isEmpty {
@@ -127,7 +123,9 @@ extension SurfacePlace {
     }
     precondition(written == revision, "置き場の箱を書くのは main の出す 1 か所だけ")
     wake()
-    if shift != 0 || placed != nil || retargetY != nil || reshaped || wasGliding {
+    if shift != 0 || resolved.position != nil || resolved.retargetGlideY != nil || reshaped
+      || wasGliding
+    {
       for surface in stack.mounted { surface.refreshViewport() }
     }
     stack.refreshSections()

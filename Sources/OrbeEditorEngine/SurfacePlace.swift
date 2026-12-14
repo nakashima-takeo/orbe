@@ -216,7 +216,7 @@ final class SurfacePlace {
   /// まだ出していない位置と範囲があれば、出来事より前のことなので先に出す。
   func scroll(_ input: ScrollInput) {
     inputScope {
-      if stack.pendingPosition != nil || stack.isDirty
+      if stack.pendingPosition != nil || stack.pendingScrollDeltaY != 0 || stack.isDirty
         || surfaces.contains(where: { $0.pending.limits != nil })
       {
         flush()

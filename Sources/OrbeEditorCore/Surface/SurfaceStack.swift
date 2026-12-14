@@ -71,7 +71,7 @@ public protocol SurfaceStack: AnyObject {
   /// この横の位置は、呼んだ順に依らず、どちらも残る。
   func scroll(toX x: CGFloat)
 
-  /// 現在の縦スクロール位置へ `deltaY`（pt）を相対加算し、`0 ... limits.maximum.y` に収めて同一取引の確定へ載せる。
+  /// 縦スクロール位置への相対補正量 `deltaY`（pt）を積み、確定時のずらし・範囲・置いた位置（なめらかな送りを含む）へ合成して収める。
   func adjustScroll(by deltaY: CGFloat)
 
   /// 載っている面 `surface` 内の行番号選択行 `row`（組 `group`）の上端の、並びの view 座標での Y 位置（pt）。
@@ -85,12 +85,6 @@ public protocol SurfaceStack: AnyObject {
 }
 
 extension SurfaceStack {
-  public var verticalPosition: CGFloat { 0 }
-
-  public func viewY(of row: NumberSelectRow, group: Int, in surface: any TextSurface) -> CGFloat? {
-    nil
-  }
-
   /// 区画 `id` の頭を一瞬で上端に置く（→ `scroll(toSection:motion:)`）。
   public func scroll(toSection id: AnyHashable) {
     scroll(toSection: id, motion: .instant)
