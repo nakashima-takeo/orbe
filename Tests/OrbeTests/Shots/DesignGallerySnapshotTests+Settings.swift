@@ -65,6 +65,7 @@ extension DesignGallerySnapshotTests {
     try renderAgentLaunchCommandSnapshots(dir: dir)
     try renderHarnessSettingsSnapshots(dir: dir)
     try renderHarnessCatalogGallerySnapshots(dir: dir)
+    try renderHarnessAdaptersGallerySnapshots(dir: dir)
     try renderPaletteFitSnapshots(dir: dir)
   }
 

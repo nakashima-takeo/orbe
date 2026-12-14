@@ -10,6 +10,12 @@ extension SettingsPaletteModel {
     render.rows.indices.contains(index) && render.rows[index].enabled
   }
 
+  /// 明示スコープを指定して単一代入を `values` へ反映し、提示元へ通知する。
+  func assign(_ change: SettingChange, scope targetScope: SettingsScope) {
+    values.apply(change, scope: targetScope)
+    onApply(change, targetScope)
+  }
+
   /// 委譲サブパレットの全体再投影。返却された初期選択を `currentRowIndex` へ渡す。
   func rebuildSubpalette() {
     guard let controller = activeSubpalette else {

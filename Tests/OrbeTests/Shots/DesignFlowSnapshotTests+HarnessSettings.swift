@@ -29,7 +29,7 @@ extension DesignFlowSnapshotTests {
     let gitContext = HarnessSettingsContext(
       configStore: configStore, workspaceId: workspaceId, workspaceName: "orbe-dev",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
-      effectiveHarnessDefaultAgent: .claude, userRoot: rootDir,
+      userRoot: rootDir,
       scheduleDebounce: { _, action in
         pendingSave = action
         return { pendingSave = nil }
@@ -37,7 +37,7 @@ extension DesignFlowSnapshotTests {
     let nonGitContext = HarnessSettingsContext(
       configStore: configStore, workspaceId: workspaceId, workspaceName: "notes",
       workspaceRootPath: nonGitDir.path, tabCwd: nonGitDir.path, repositoryTarget: nonGitTarget,
-      effectiveHarnessDefaultAgent: .claude, userRoot: rootDir)
+      userRoot: rootDir)
 
     let settings = makeHarnessFlowPalette(context: gitContext)
     let nonGitSettings = makeHarnessFlowPalette(context: nonGitContext)
@@ -92,7 +92,7 @@ extension DesignFlowSnapshotTests {
     let context = HarnessSettingsContext(
       configStore: configStore, workspaceId: UUID(), workspaceName: "orbe-dev",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
-      effectiveHarnessDefaultAgent: .claude, userRoot: rootDir)
+      userRoot: rootDir)
 
     let settings = makeHarnessFlowPalette(context: context)
     let stage = NSSize(width: 520, height: 500)
@@ -174,7 +174,7 @@ extension DesignFlowSnapshotTests {
     let context = HarnessSettingsContext(
       configStore: configStore, workspaceId: UUID(), workspaceName: "orbe-dev",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
-      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot)
+      userRoot: userRoot)
 
     let settings = makeHarnessFlowPalette(context: context)
     let stage = NSSize(width: 540, height: 540)

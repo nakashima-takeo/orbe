@@ -1,6 +1,6 @@
 import Foundation
 
-/// `WindowController` が所有するハーネス実行基盤 5 部品と起動時旧世代回収タスクの寿命コンテナ。
+/// `WindowController` が所有するハーネス実行基盤と起動時旧世代回収タスクの寿命コンテナ。
 @MainActor
 final class HarnessRuntime {
   nonisolated let conversationStore: HarnessConversationStore
@@ -8,6 +8,7 @@ final class HarnessRuntime {
   nonisolated let hubRegistry: HarnessHubRegistry
   nonisolated let adapterResolver: HarnessAdapterResolver
   nonisolated let adapterManager: HarnessAdapterManager
+  nonisolated let adapterCoordinator: HarnessAdapterCoordinator
   private var adapterPruneTask: Task<Void, Never>?
   private var didStartLaunchPrune = false
 
@@ -16,13 +17,16 @@ final class HarnessRuntime {
     configStore: HarnessConfigStore,
     hubRegistry: HarnessHubRegistry,
     adapterResolver: HarnessAdapterResolver,
-    adapterManager: HarnessAdapterManager
+    adapterManager: HarnessAdapterManager,
+    adapterCoordinator: HarnessAdapterCoordinator? = nil
   ) {
     self.conversationStore = conversationStore
     self.configStore = configStore
     self.hubRegistry = hubRegistry
     self.adapterResolver = adapterResolver
     self.adapterManager = adapterManager
+    self.adapterCoordinator =
+      adapterCoordinator ?? HarnessAdapterCoordinator(manager: adapterManager)
   }
 
   static func open(for outcome: WorkspacePersistence.LoadOutcome) -> HarnessRuntime {
@@ -68,6 +72,7 @@ final class HarnessRuntime {
 
   var needsDeferredShutdown: Bool {
     hubRegistry.hasAnyLiveEntries || adapterManager.hasActiveTasks
+      || adapterCoordinator.hasPendingWork
   }
 
   /// 会話 DB・設定 DB 双方の SQLite `EXCLUSIVE` ロック取得済み（`isAvailable`）を
@@ -95,20 +100,20 @@ final class HarnessRuntime {
   @discardableResult
   func beginShutdownAll() -> Task<Void, Never> {
     cancelLaunchPrune()
-    adapterManager.cancelAll()
+    adapterCoordinator.cancelAll()
     let hubTask = hubRegistry.beginShutdownAll()
-    let manager = adapterManager
+    let coordinator = adapterCoordinator
     return Task { @MainActor in
       await withTaskGroup(of: Void.self) { group in
         group.addTask { await hubTask.value }
-        group.addTask { @MainActor in await manager.cancelAllAndWait() }
+        group.addTask { @MainActor in await coordinator.cancelAllAndWait() }
       }
     }
   }
 
   func finalizeForTermination() {
     cancelLaunchPrune()
-    adapterManager.cancelAll()
+    adapterCoordinator.cancelAll()
     hubRegistry.forceImmediateShutdownForExit()
     conversationStore.close()
     configStore.close()

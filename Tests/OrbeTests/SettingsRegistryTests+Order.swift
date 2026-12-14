@@ -12,7 +12,7 @@ extension SettingsRegistryTests {
       [
         .fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
         .fontFamily, .tabTitleFontFamily, .emojiFont,
-        .defaultAgent, .agentStateIcons,
+        .defaultAgent, .harnessDefaultAgent, .agentStateIcons,
         .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
         .menuBarNotificationDuration,
         .worktreeDir, .scmAutoFetch, .browserLiveAutoOpen,
@@ -49,7 +49,6 @@ extension SettingsRegistryTests {
       [
         .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
         .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
-        .harnessDefaultAgent,
         .notificationSoundCustomDone, .notificationSoundCustomWaiting,
         .notificationSoundCustomWaitingSameAsDone,
       ], "root に出さないのは、集約・奥のサブ面でだけ編集する項目だけ")

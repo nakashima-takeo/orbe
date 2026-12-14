@@ -6,6 +6,7 @@ enum SettingsSubpaletteID: Hashable, Sendable {
   case harnessSharedRules
   case harnessSkills
   case harnessRoles
+  case harnessAdapters
   case harnessPromptPreview
 }
 
@@ -49,6 +50,22 @@ final class SettingsSubpaletteHost {
 
   var query: String {
     owner?.subpaletteQuery ?? ""
+  }
+
+  var globalSettings: SettingsLayer {
+    owner?.values.global ?? SettingsLayer()
+  }
+
+  var workspaceOverrideSettings: SettingsLayer {
+    owner?.values.override ?? SettingsLayer()
+  }
+
+  var effectiveWorkspaceSettings: EffectiveSettings {
+    owner?.values.activeWorkspaceEffective ?? EffectiveSettings(SettingsLayer())
+  }
+
+  func applySetting(_ change: SettingChange, scope: SettingsScope) {
+    owner?.assign(change, scope: scope)
   }
 
   func isRowEnabled(at index: Int) -> Bool {

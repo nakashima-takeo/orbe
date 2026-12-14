@@ -132,8 +132,9 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     XCTAssertEqual(body.pendingFirstInput, "!say retry-input", "失敗時は firstInput を保持する")
 
     // 2. アダプタ設定後に retryHarnessConnect → 接続成功して保持済み firstInput が送信される。
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
+    wc.settingsStore.applyGlobal(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
+    XCTAssertFalse(body.isConnecting, "前提: 手動 retryHarnessConnect 前に自動再接続が走っていない")
     wc.retryHarnessConnect(for: tab)
     pumpMain(
       until: {

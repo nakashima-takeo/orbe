@@ -6,10 +6,21 @@ import UniformTypeIdentifiers
 extension WindowController {
   /// Cmd+,。設定パレットを開く（既に開いていれば再フォーカス）。
   func showSettingsPalette() {
+    presentSettingsPalette(preservePendingAdapterRetry: false)
+  }
+
+  private func presentSettingsPalette(preservePendingAdapterRetry: Bool) {
     guard !model.overlay.isModal else { return }
     if model.overlay == .settingsPalette {
       model.settingsPalette?.focus()
       return
+    }
+    if !preservePendingAdapterRetry {
+      MainActor.assumeIsolated {
+        if !harnessRuntime.adapterCoordinator.hasActiveOperations {
+          pendingAdapterRetryTab = nil
+        }
+      }
     }
     let values = ScopedSettingsValues(
       scope: .global,  // 開始は global スコープ
@@ -26,6 +37,15 @@ extension WindowController {
       cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
       hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
       harnessContext: harnessContext)
+    wireSettingsPaletteCallbacks(p)
+    model.settingsPalette = p
+    model.overlay = .settingsPalette
+    p.focus()
+    reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
+    p.startHarnessCatalogScan()
+  }
+
+  private func wireSettingsPaletteCallbacks(_ p: SettingsPaletteModel) {
     p.onApply = { [weak self] change, scope in self?.applySetting(change, scope: scope) }
     // グローバル ⌘⌘ の権限状態行 → System Settings（プライバシーとセキュリティ › アクセシビリティ）。
     p.onOpenAccessibilitySettings = {
@@ -70,11 +90,17 @@ extension WindowController {
     // 取り込み（デコード→10 秒打ち切り→正規化→`sounds/` へ保存）。値の保存と GC は `onApply` 側。
     p.importSoundFile = { SoundFileImporter.importFile(at: $0) }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
-    model.settingsPalette = p
-    model.overlay = .settingsPalette
-    p.focus()
-    reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
-    p.startHarnessCatalogScan()
+  }
+
+  /// ハーネスタブの未導入空状態・バナーから「ACP アダプタ」サブパレットへ直接遷移する。
+  func openHarnessAdapterSettings(
+    focusing kind: HarnessAgentKind?,
+    sourceTab: WorkspaceTab? = nil
+  ) {
+    guard !model.overlay.isModal else { return }
+    pendingAdapterRetryTab = sourceTab
+    presentSettingsPalette(preservePendingAdapterRetry: true)
+    model.settingsPalette?.openHarnessAdapters(focusing: kind)
   }
 
   /// 設定パレット内の委譲サブ画面で編集中の未フラッシュ内容を同期確定する（終了時・離脱時の保護）。
@@ -87,8 +113,6 @@ extension WindowController {
     let activeCwd = activeTab.map { resolveControlLocation(for: $0).cwd }
     let target = HarnessRepositoryTarget.resolve(
       tabCwd: activeCwd, workspaceRootPath: current.rootPath)
-    let effectiveDefaultAgent = activeEffectiveSettings()[SettingKeys.harnessDefaultAgent]
-      .flatMap(HarnessAgentKind.init(rawValue:))
     return MainActor.assumeIsolated {
       HarnessSettingsContext(
         configStore: harnessRuntime.configStore,
@@ -97,7 +121,8 @@ extension WindowController {
         workspaceRootPath: current.rootPath,
         tabCwd: activeCwd,
         repositoryTarget: target,
-        effectiveHarnessDefaultAgent: effectiveDefaultAgent,
+        adapterResolver: harnessRuntime.adapterResolver,
+        adapterCoordinator: harnessRuntime.adapterCoordinator,
         cachedModelChoice: { [weak self] kind in
           self?.harnessRuntime.hubRegistry.cachedModelChoice(for: kind)
         },
@@ -138,6 +163,18 @@ extension WindowController {
     // カスタム音源の参照集合が変わったので、参照されなくなったファイルを回収する
     // （順序は「新ファイルを書く → ここで設定値を保存 → GC」。パレット・`orb config`・control が共有）。
     if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
+    if let trigger = HarnessAdapterAutoRetryTrigger.from(
+      settingID: change.id, scope: scope, workspaceId: target.id)
+    {
+      MainActor.assumeIsolated {
+        if case .adapterCommandChanged(let kind, _, _) = trigger,
+          trigger.matchesWorkspace(current.id)
+        {
+          harnessRuntime.adapterCoordinator.clearError(for: kind)
+        }
+        _ = retryEligibleHarnessTabsAfterAdapterChange(trigger)
+      }
+    }
   }
 
   /// ドメインA のライブ反映（hard reload）を trailing debounce で 1 回へ畳む。reloadConfig は

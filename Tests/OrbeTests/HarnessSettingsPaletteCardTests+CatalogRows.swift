@@ -63,7 +63,7 @@ extension HarnessSettingsPaletteCardTests {
     return HarnessSettingsContext(
       configStore: store, workspaceId: workspaceId, workspaceName: "main",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot,
+      userRoot: userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
   }
 

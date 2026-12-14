@@ -36,7 +36,7 @@ extension DesignFlowSnapshotTests {
     let context = HarnessSettingsContext(
       configStore: configStore, workspaceId: UUID(), workspaceName: "orbe-dev",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
-      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot,
+      userRoot: userRoot,
       canInsertIntoComposer: { true },
       insertIntoComposer: { text in
         insertedTexts.append(text)
@@ -101,7 +101,7 @@ extension DesignFlowSnapshotTests {
     let context = HarnessSettingsContext(
       configStore: configStore, workspaceId: UUID(), workspaceName: "orbe-dev",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
-      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot,
+      userRoot: userRoot,
       cachedModelChoice: { kind in kind == .claude ? cachedChoice : nil })
 
     let settings = makeCatalogFlowPalette(context: context)

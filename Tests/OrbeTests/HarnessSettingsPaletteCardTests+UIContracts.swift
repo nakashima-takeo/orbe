@@ -10,73 +10,6 @@ import XCTest
 /// `PaletteRow` の見出し大小文字維持、長い役割名での合成プレビュー上部収まり、チーム共有詳細面の
 /// 副ボタン内側余白クリックと生原本コピー）を実ウィンドウ上で守る。
 extension HarnessSettingsPaletteCardTests {
-  struct AXNode {
-    let raw: NSObject
-
-    var role: NSAccessibility.Role? {
-      if let role = readValue(forKey: "accessibilityRole") as? NSAccessibility.Role {
-        return role
-      }
-      return (readValue(forKey: "accessibilityRole") as? String).map(NSAccessibility.Role.init)
-    }
-
-    var label: String? { readValue(forKey: "accessibilityLabel") as? String }
-    var title: String? { readValue(forKey: "accessibilityTitle") as? String }
-    var stringValue: String? { readValue(forKey: "accessibilityValue") as? String }
-    var frame: NSRect { (readValue(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero }
-    var children: [Any] { (readValue(forKey: "accessibilityChildren") as? [Any]) ?? [] }
-
-    func performPress() -> Bool {
-      (raw as AnyObject).accessibilityPerformPress?() == true
-    }
-
-    private func readValue(forKey key: String) -> Any? {
-      guard raw.responds(to: NSSelectorFromString(key)) else { return nil }
-      return raw.value(forKey: key)
-    }
-  }
-
-  func enableSwiftUIAccessibility() {
-    let selector = NSSelectorFromString("setAccessibilityEnhancedUserInterface:")
-    guard NSApp.responds(to: selector) else { return }
-    let previous = (NSApp.value(forKey: "accessibilityEnhancedUserInterface") as? Bool) ?? false
-    NSApp.setValue(true, forKey: "accessibilityEnhancedUserInterface")
-    addTeardownBlock {
-      MainActor.assumeIsolated {
-        NSApp.setValue(previous, forKey: "accessibilityEnhancedUserInterface")
-      }
-    }
-  }
-
-  func accessibilityNodes(in window: NSWindow) throws -> [AXNode] {
-    flush(window)
-    let root = try XCTUnwrap(window.contentView)
-    var result: [AXNode] = []
-    var queue: [NSObject] = [root]
-    var visited: Set<ObjectIdentifier> = []
-    while !queue.isEmpty {
-      let current = queue.removeFirst()
-      guard visited.insert(ObjectIdentifier(current)).inserted else { continue }
-      let node = AXNode(raw: current)
-      result.append(node)
-      for child in node.children {
-        if let object = child as? NSObject {
-          queue.append(object)
-        }
-      }
-      if let view = current as? NSView {
-        for subview in view.subviews {
-          queue.append(subview)
-        }
-      }
-    }
-    return result
-  }
-
-  func findButton(titled title: String, in nodes: [AXNode]) -> AXNode? {
-    nodes.first { $0.role == .button && ($0.label == title || $0.title == title) }
-  }
-
   /// `TopBarSettingsButton` が `MarkGlyph` の `.accessibilityHidden(true)` に隠されず AX ボタン要素として
   /// 現れ、`accessibilityPerformPress()` で `onTap` が発火する。
   func testTopBarSettingsButtonExposesAccessibleButtonAndPerformsPress() throws {
@@ -232,7 +165,7 @@ extension HarnessSettingsPaletteCardTests {
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: wsId, workspaceName: "main",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot,
+      userRoot: userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let model = HarnessPromptPreviewModel(context: ctx)
     model.selectTarget(.role(.init(name: "blank", source: .user)))

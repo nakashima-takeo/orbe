@@ -8,6 +8,9 @@ extension WindowController {
     MainActor.assumeIsolated {
       if model.overlay != .settingsPalette {
         model.settingsPalette?.settleSubpalette()
+        if !harnessRuntime.adapterCoordinator.hasActiveOperations {
+          pendingAdapterRetryTab = nil
+        }
       }
       if model.overlay != .none {
         browserView.prepareForHostOverlay()

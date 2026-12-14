@@ -60,11 +60,11 @@ extension DesignGallerySnapshotTests {
     let gitContext = HarnessSettingsContext(
       configStore: configStore, workspaceId: workspaceId, workspaceName: "orbe-dev",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
-      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot)
+      userRoot: userRoot)
     let nonGitContext = HarnessSettingsContext(
       configStore: configStore, workspaceId: workspaceId, workspaceName: "notes",
       workspaceRootPath: nonGitDir.path, tabCwd: nonGitDir.path, repositoryTarget: nonGitTarget,
-      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot)
+      userRoot: userRoot)
 
     let l10n = LocalizationStore(language: .ja)
     let rootStage = NSSize(width: 500, height: 520)
@@ -120,7 +120,7 @@ extension DesignGallerySnapshotTests {
       configStore: unavailableStore, workspaceId: gitContext.workspaceId,
       workspaceName: gitContext.workspaceName, workspaceRootPath: gitContext.workspaceRootPath,
       tabCwd: gitContext.tabCwd, repositoryTarget: gitContext.repositoryTarget,
-      effectiveHarnessDefaultAgent: .claude, userRoot: gitContext.userRoot)
+      userRoot: gitContext.userRoot)
     let unavailable = makeHarnessPalette(context: unavailableContext)
     unavailable.openSubpalette(.harnessInstructions)
     try writePNG(

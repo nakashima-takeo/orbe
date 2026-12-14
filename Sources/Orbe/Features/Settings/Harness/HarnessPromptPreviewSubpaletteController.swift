@@ -12,7 +12,10 @@ final class HarnessPromptPreviewSubpaletteController: SettingsSubpaletteControll
   init(context: HarnessSettingsContext, host: SettingsSubpaletteHost) {
     self.context = context
     self.host = host
-    self.previewModel = HarnessPromptPreviewModel(context: context)
+    let initialAgent =
+      host.effectiveWorkspaceSettings[SettingKeys.harnessDefaultAgent]
+      .flatMap(HarnessAgentKind.init(rawValue:))
+    self.previewModel = HarnessPromptPreviewModel(context: context, initialAgent: initialAgent)
   }
 
   func render(into palette: PaletteModel) -> Int? {

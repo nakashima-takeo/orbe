@@ -52,7 +52,6 @@ final class HarnessSkillsSettingsTests: OrbeTestCase {
       workspaceRootPath: dir?.path ?? "",
       tabCwd: dir?.path,
       repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude,
       userRoot: resolvedUserRoot,
       scheduleDebounce: { _, _ in {} },
       copyToClipboard: { _ in },

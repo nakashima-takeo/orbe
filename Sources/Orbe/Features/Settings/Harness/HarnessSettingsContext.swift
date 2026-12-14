@@ -10,6 +10,11 @@ struct HarnessSettingsContext {
     let containsHiddenCharacters: Bool
   }
 
+  enum UntrustedDisplayMode: Sendable {
+    case multilineDocument
+    case singleLineCommand
+  }
+
   nonisolated static let maxPreviewDisplayScalars = 32_768
 
   let configStore: HarnessConfigStore
@@ -18,8 +23,8 @@ struct HarnessSettingsContext {
   let workspaceRootPath: String
   let tabCwd: String?
   let repositoryTarget: HarnessRepositoryTarget?
-  /// アクティブ workspace の実効 `harness-default-agent`（ルートスコープ非依存）。
-  let effectiveHarnessDefaultAgent: HarnessAgentKind?
+  let adapterResolver: HarnessAdapterResolver
+  let adapterCoordinator: HarnessAdapterCoordinator
   let userRoot: URL
   /// デバウンス予約 seam（返り値のクロージャでキャンセル可能）。既定は DispatchWorkItem(main)。
   let scheduleDebounce: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
@@ -41,7 +46,8 @@ struct HarnessSettingsContext {
     workspaceRootPath: String,
     tabCwd: String?,
     repositoryTarget: HarnessRepositoryTarget?,
-    effectiveHarnessDefaultAgent: HarnessAgentKind? = nil,
+    adapterResolver: HarnessAdapterResolver = HarnessAdapterResolver(),
+    adapterCoordinator: HarnessAdapterCoordinator? = nil,
     userRoot: URL = HomeFolder.url,
     scheduleDebounce: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void =
       HarnessSettingsContext.defaultScheduleDebounce,
@@ -60,7 +66,12 @@ struct HarnessSettingsContext {
     self.workspaceRootPath = workspaceRootPath
     self.tabCwd = tabCwd
     self.repositoryTarget = repositoryTarget
-    self.effectiveHarnessDefaultAgent = effectiveHarnessDefaultAgent
+    self.adapterResolver = adapterResolver
+    self.adapterCoordinator =
+      adapterCoordinator
+      ?? HarnessAdapterCoordinator(
+        manager: HarnessAdapterManager(isKindInUse: { _ in false })
+      )
     self.userRoot = userRoot
     self.scheduleDebounce = scheduleDebounce
     self.copyToClipboard = copyToClipboard
@@ -147,7 +158,9 @@ struct HarnessSettingsContext {
   /// 未信頼・長文テキストを 1 パス走査で表示整形する。
   /// 出力スカラー数を `maxScalars` 以内で打ち切りつつ、全文内の不可視・偽装文字の有無も検出する。
   nonisolated static func formatForUntrustedDisplay(
-    _ raw: String, maxScalars: Int = maxPreviewDisplayScalars
+    _ raw: String,
+    maxScalars: Int = maxPreviewDisplayScalars,
+    mode: UntrustedDisplayMode = .multilineDocument
   ) -> UntrustedDisplayPreview {
     guard !raw.isEmpty else {
       return UntrustedDisplayPreview(text: "", truncated: false, containsHiddenCharacters: false)
@@ -161,7 +174,7 @@ struct HarnessSettingsContext {
     var index = scalars.startIndex
 
     while index < scalars.endIndex {
-      let step = nextDisplayStep(in: scalars, at: index)
+      let step = nextDisplayStep(in: scalars, at: index, mode: mode)
       index = step.nextIndex
       if step.piece.isHidden { containsHidden = true }
       if !truncated,
@@ -186,14 +199,18 @@ struct HarnessSettingsContext {
   }
 
   private nonisolated static func nextDisplayStep(
-    in scalars: String.UnicodeScalarView, at index: String.UnicodeScalarView.Index
+    in scalars: String.UnicodeScalarView,
+    at index: String.UnicodeScalarView.Index,
+    mode: UntrustedDisplayMode
   ) -> (piece: DisplayPiece, nextIndex: String.UnicodeScalarView.Index) {
     let scalar = scalars[index]
     let next = scalars.index(after: index)
-    if scalar == "\r", next < scalars.endIndex, scalars[next] == "\n" {
+    if mode == .multilineDocument, scalar == "\r", next < scalars.endIndex, scalars[next] == "\n" {
       return (.scalar("\n"), scalars.index(after: next))
     }
-    return (isHiddenOrSpoofingScalar(scalar) ? .hidden(scalar) : .scalar(scalar), next)
+    return (
+      isHiddenOrSpoofingScalar(scalar, mode: mode) ? .hidden(scalar) : .scalar(scalar), next
+    )
   }
 
   private nonisolated static func appendDisplayPiece(
@@ -218,24 +235,41 @@ struct HarnessSettingsContext {
     }
   }
 
-  private nonisolated static func isHiddenOrSpoofingScalar(_ scalar: UnicodeScalar) -> Bool {
-    if scalar == "\n" || scalar == "\t" { return false }
-    // 絵文字合成（ZWJ / VS15 / VS16）の誤検知を避けて除外し、Default_Ignorable 外の注釈書式を捕捉する。
-    switch scalar.value {
-    case 0x200D, 0xFE0E, 0xFE0F:
-      return false
-    case 0xFFF9...0xFFFB:
-      return true
-    default:
-      break
-    }
-    let props = scalar.properties
-    if props.isDefaultIgnorableCodePoint || props.isBidiControl { return true }
-    switch props.generalCategory {
-    case .control, .lineSeparator, .paragraphSeparator:
-      return true
-    default:
-      return false
+  private nonisolated static func isHiddenOrSpoofingScalar(
+    _ scalar: UnicodeScalar, mode: UntrustedDisplayMode
+  ) -> Bool {
+    switch mode {
+    case .multilineDocument:
+      if scalar == "\n" || scalar == "\t" { return false }
+      // 絵文字合成（ZWJ / VS15 / VS16）の誤検知を避けて除外し、Default_Ignorable 外の注釈書式を捕捉する。
+      switch scalar.value {
+      case 0x200D, 0xFE0E, 0xFE0F:
+        return false
+      case 0xFFF9...0xFFFB:
+        return true
+      default:
+        break
+      }
+      let props = scalar.properties
+      if props.isDefaultIgnorableCodePoint || props.isBidiControl { return true }
+      switch props.generalCategory {
+      case .control, .lineSeparator, .paragraphSeparator:
+        return true
+      default:
+        return false
+      }
+    case .singleLineCommand:
+      if (0xFFF9...0xFFFB).contains(scalar.value) { return true }
+      let props = scalar.properties
+      if props.isDefaultIgnorableCodePoint || props.isBidiControl { return true }
+      switch props.generalCategory {
+      case .control, .format, .lineSeparator, .paragraphSeparator:
+        return true
+      case .spaceSeparator:
+        return scalar.value != 0x20
+      default:
+        return false
+      }
     }
   }
 

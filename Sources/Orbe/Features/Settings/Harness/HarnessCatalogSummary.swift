@@ -232,6 +232,13 @@ final class HarnessSettingsSession {
         }
       ),
       SettingsSubpaletteEntry(
+        id: .harnessAdapters,
+        labelKey: .harnessAdapterLabel,
+        makeController: { host in
+          HarnessAdaptersSubpaletteController(context: ctx, host: host)
+        }
+      ),
+      SettingsSubpaletteEntry(
         id: .harnessPromptPreview,
         labelKey: .settingsHarnessPreviewLabel,
         makeController: { host in

@@ -79,7 +79,6 @@ final class HarnessInstructionsSettingsTests: OrbeTestCase {
       workspaceRootPath: dir?.path ?? "/nonexistent/orbe-missing",
       tabCwd: dir?.path,
       repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude,
       userRoot: TestScratch.caseDir,
       scheduleDebounce: { delay, action in debounce.schedule(delay: delay, action: action) },
       copyToClipboard: { _ in }

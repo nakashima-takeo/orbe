@@ -115,7 +115,7 @@ final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
     return HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main-ws",
       workspaceRootPath: effectiveRoot, tabCwd: tabCwd ?? dir?.path, repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude, userRoot: effectiveUserRoot,
+      userRoot: effectiveUserRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in },
       loadCatalogSummaryAsync: loadCatalogSummaryAsync ?? {
         await HarnessSettingsContext.defaultLoadCatalogSummary($0)

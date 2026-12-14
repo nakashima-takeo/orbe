@@ -36,74 +36,65 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
   case invalidInstalledPackage(String)
   case ioFailure(String)
 
-  var errorDescription: String? {
+  var isMissingAdapter: Bool {
     switch self {
-    case .stateDirectoryUnavailable:
-      "状態ディレクトリの場所を解決できません。"
-    case .networkBlockedInTest:
-      "テスト環境では外部ネットワーク通信およびパッケージ導入が遮断されています。"
-    case .cancelled:
-      "操作はキャンセルされました。"
-    case .operationInProgress(let kind):
-      "\(kind.rawValue) のアダプタ操作が進行中です。"
-    case .invalidCustomCommand(let kind, let detail):
-      "\(kind.rawValue) のカスタムアダプタコマンド構文が不正です: \(Self.sanitizeErrorDetail(detail))"
-    case .unsafeManagedPath(let detail):
-      "管理導入先のパスが安全ではありません: \(Self.sanitizeErrorDetail(detail))"
-    case .corruptManagedAdapter(let kind, let detail):
-      "\(kind.rawValue) の管理導入済みアダプタが破損しています: \(Self.sanitizeErrorDetail(detail))"
-    case .missingNodeRuntime(let kind):
-      "\(kind.rawValue) の管理導入済みアダプタ起動に必要な node が PATH に見つかりません。"
-    case .missingNodeToolchain(let missing):
-      "npx 配布アダプタの導入に必要なツールが見つかりません: \(Self.sanitizeErrorDetail(missing.joined(separator: ", ")))"
-    case .noAdapterInstalled:
-      "利用可能な ACP アダプタが見つかりません。"
-    case .adapterNotInstalled(let kind):
-      "\(kind.rawValue) の ACP アダプタが見つかりません。"
-    case .alreadyUpToDate(let kind, let installed, _):
-      "\(kind.rawValue) は最新版（\(installed)）が導入済みです。"
-    case .downgradeNotAllowed(let kind, let installed, let requested):
-      "\(kind.rawValue) は導入済み版（\(installed)）より古い版（\(requested)）へ更新できません。"
-    case .unsupportedPlatform(let detail):
-      "非対応のプラットフォームです: \(Self.sanitizeErrorDetail(detail))"
-    case .unsupportedDistribution(let kind):
-      "\(kind.rawValue) に対応する配布形式がありません。"
-    case .unsupportedDistributionSwitch(let kind):
-      "\(kind.rawValue) は binary 配布から npx 配布へ自動切替できません。"
-    case .duplicateRegistryEntry(let id):
-      "Registry に対象エントリが重複しています: \(Self.sanitizeErrorDetail(id))"
-    case .missingRegistryEntry(let id):
-      "Registry に対象エントリが見つかりません: \(Self.sanitizeErrorDetail(id))"
-    case .invalidRegistryFormat(let detail):
-      "Registry の形式が不正です: \(Self.sanitizeErrorDetail(detail))"
+    case .adapterNotInstalled, .noAdapterInstalled: true
+    default: false
+    }
+  }
+
+  var errorDescription: String? {
+    localizedMessage(.ja)
+  }
+
+  func localizedMessage(_ language: Language) -> String {
+    let str: (L10nKey) -> String = { L10n.string($0, language) }
+    let fmt: (L10nKey, [CVarArg]) -> String = {
+      String(format: L10n.string($0, language), arguments: $1)
+    }
+    let s = Self.sanitizeErrorDetail
+    switch self {
+    case .stateDirectoryUnavailable: return str(.harnessAdapterErrStateDir)
+    case .networkBlockedInTest: return str(.harnessAdapterErrTestBlocked)
+    case .cancelled: return str(.harnessAdapterErrCancelled)
+    case .operationInProgress(let k): return fmt(.harnessAdapterErrInProgress, [k.rawValue])
+    case .invalidCustomCommand(let k, let d):
+      return fmt(.harnessAdapterErrInvalidCmd, [k.rawValue, s(d)])
+    case .unsafeManagedPath(let d): return fmt(.harnessAdapterErrUnsafePath, [s(d)])
+    case .corruptManagedAdapter(let k, let d):
+      return fmt(.harnessAdapterErrCorrupt, [k.rawValue, s(d)])
+    case .missingNodeRuntime(let k): return fmt(.harnessAdapterErrMissingNode, [k.rawValue])
+    case .missingNodeToolchain(let m):
+      return fmt(.harnessAdapterErrMissingTools, [s(m.joined(separator: ", "))])
+    case .noAdapterInstalled: return str(.harnessAdapterErrNoneInstalled)
+    case .adapterNotInstalled(let k): return fmt(.harnessAdapterErrNotInstalled, [k.rawValue])
+    case .alreadyUpToDate(let k, let i, _):
+      return fmt(.harnessAdapterErrAlreadyUpToDate, [k.rawValue, i.description])
+    case .downgradeNotAllowed(let k, let i, let r):
+      return fmt(.harnessAdapterErrDowngrade, [k.rawValue, i.description, r.description])
+    case .unsupportedPlatform(let d): return fmt(.harnessAdapterErrPlatform, [s(d)])
+    case .unsupportedDistribution(let k): return fmt(.harnessAdapterErrDist, [k.rawValue])
+    case .unsupportedDistributionSwitch(let k):
+      return fmt(.harnessAdapterErrDistSwitch, [k.rawValue])
+    case .duplicateRegistryEntry(let id): return fmt(.harnessAdapterErrDupRegistry, [s(id)])
+    case .missingRegistryEntry(let id): return fmt(.harnessAdapterErrMissingRegistry, [s(id)])
+    case .invalidRegistryFormat(let d): return fmt(.harnessAdapterErrBadRegistry, [s(d)])
     case .insecureURL(let raw):
-      "HTTPS 以外の URL または資格情報付き URL は許可されていません: \(Self.redactURLDetail(raw))"
-    case .tooManyRedirects(let limit):
-      "HTTP リダイレクト回数が上限（\(limit)）を超えました。"
-    case .httpError(let statusCode):
-      "HTTP 応答エラーが発生しました（ステータス \(statusCode)）。"
-    case .responseTooLarge(let limitBytes):
-      "応答サイズが上限（\(limitBytes) バイト）を超えました。"
-    case .networkError(let detail):
-      "ネットワーク通信に失敗しました: \(Self.sanitizeErrorDetail(detail))"
-    case .checksumMismatch(let expected, let actual):
-      "SHA-256 チェックサムが一致しません（期待: \(Self.sanitizeErrorDetail(expected))、実際: \(Self.sanitizeErrorDetail(actual))）。"
-    case .invalidChecksum(let detail):
-      "SHA-256 チェックサムの指定が不正です: \(Self.sanitizeErrorDetail(detail))"
-    case .invalidArchive(let detail):
-      "アーカイブの検証に失敗しました: \(Self.sanitizeErrorDetail(detail))"
-    case .invalidRelativePath(let path):
-      "相対パスが不正です: \(Self.sanitizeErrorDetail(path))"
-    case .invalidEnvironmentVariable(let detail):
-      "環境変数の指定が不正です: \(Self.sanitizeErrorDetail(detail))"
-    case .invalidPackageSpec(let spec):
-      "npm パッケージ指定が不正です: \(Self.sanitizeErrorDetail(spec))"
-    case .packageInstallFailed(let detail):
-      "npm パッケージの導入に失敗しました: \(Self.sanitizeErrorDetail(detail))"
-    case .invalidInstalledPackage(let detail):
-      "導入済み npm パッケージの検証に失敗しました: \(Self.sanitizeErrorDetail(detail))"
-    case .ioFailure(let detail):
-      "ファイル操作に失敗しました: \(Self.sanitizeErrorDetail(detail))"
+      return fmt(.harnessAdapterErrInsecureURL, [Self.redactURLDetail(raw)])
+    case .tooManyRedirects(let n): return fmt(.harnessAdapterErrRedirects, [n])
+    case .httpError(let code): return fmt(.harnessAdapterErrHTTP, [code])
+    case .responseTooLarge(let n):
+      return fmt(.harnessAdapterErrTooLarge, [UpdateByteText.string(UInt64(max(0, n)))])
+    case .networkError(let d): return fmt(.harnessAdapterErrNetwork, [s(d)])
+    case .checksumMismatch(let e, let a): return fmt(.harnessAdapterErrChecksum, [s(e), s(a)])
+    case .invalidChecksum(let d): return fmt(.harnessAdapterErrBadChecksum, [s(d)])
+    case .invalidArchive(let d): return fmt(.harnessAdapterErrBadArchive, [s(d)])
+    case .invalidRelativePath(let p): return fmt(.harnessAdapterErrBadRelPath, [s(p)])
+    case .invalidEnvironmentVariable(let d): return fmt(.harnessAdapterErrBadEnv, [s(d)])
+    case .invalidPackageSpec(let p): return fmt(.harnessAdapterErrBadPkgSpec, [s(p)])
+    case .packageInstallFailed(let d): return fmt(.harnessAdapterErrNpmFailed, [s(d)])
+    case .invalidInstalledPackage(let d): return fmt(.harnessAdapterErrBadInstalledPkg, [s(d)])
+    case .ioFailure(let d): return fmt(.harnessAdapterErrIO, [s(d)])
     }
   }
 

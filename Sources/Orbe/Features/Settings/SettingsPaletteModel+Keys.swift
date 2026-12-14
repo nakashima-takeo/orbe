@@ -28,6 +28,8 @@ extension SettingsPaletteModel {
       guard !isDetectingAgent, agents.indices.contains(render.selected) else { return }
       assign(SettingChange(SettingKeys.defaultAgent, agents[render.selected]))
       returnToRoot()
+    case .harnessDefaultAgent:
+      confirmHarnessDefaultAgent()
     case .agentLaunchCommands:
       agentLaunchCommandEditor?.confirm()
     case .agentStates:
@@ -111,8 +113,8 @@ extension SettingsPaletteModel {
       case .sectionHeader, .agentLaunchCommands, .subpalette, .language, .update, .cmdTapPermission:
         break
       }
-    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .agentStates, .worktreeDirPresets,
-      .language, .update, .notificationSound:
+    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessDefaultAgent, .agentStates,
+      .worktreeDirPresets, .language, .update, .notificationSound:
       returnToRoot()
     case .worktreeDirCustom, .agentLaunchCommands:
       break  // editor 入力欄の ← はカーソル移動（ここへは届かない）。戻るは esc
@@ -227,8 +229,8 @@ extension SettingsPaletteModel {
     case .root:
       settleSubpalette()
       onDismiss()
-    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .agentStates, .worktreeDirPresets,
-      .language, .update, .notificationSound:
+    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessDefaultAgent, .agentStates,
+      .worktreeDirPresets, .language, .update, .notificationSound:
       returnToRoot()
     case .agentLaunchCommands:
       agentLaunchCommandEditor = nil

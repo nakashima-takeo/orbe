@@ -11,6 +11,7 @@ extension SettingsPaletteModel {
     case .emojiFont: return .emojiFont
     case .theme: return .theme
     case .defaultAgent: return .agent
+    case .harnessDefaultAgent: return .harnessDefaultAgent
     case .agentStateIcons: return .agentStates
     case .worktreeDir: return .worktreeDirPresets
     case .notificationSound: return .notificationSound
@@ -21,7 +22,6 @@ extension SettingsPaletteModel {
       .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays:
       return .root  // stepper/toggle であって drillIn でない
     case .notificationSoundCustomDone, .notificationSoundCustomWaiting,
-      .harnessDefaultAgent,
       .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
       .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy:
       // root に行を持たない（`SettingsRegistry.nonRootIDs`）。
@@ -62,6 +62,20 @@ extension SettingsPaletteModel {
     }
     activeSubpalette = controller
     setMode(.subpalette)
+  }
+
+  /// ACP アダプタ設定サブパレットへ直接遷移する（`nil` は一覧先頭、`.some(kind)` は該当 CLI 詳細）。
+  func openHarnessAdapters(focusing kind: HarnessAgentKind?) {
+    if case .subpalette = mode,
+      let controller = activeSubpalette as? HarnessAdaptersSubpaletteController
+    {
+      MainActor.assumeIsolated { controller.focus(kind: kind) }
+      return
+    }
+    openSubpalette(.harnessAdapters)
+    if let controller = activeSubpalette as? HarnessAdaptersSubpaletteController {
+      MainActor.assumeIsolated { controller.focus(kind: kind) }
+    }
   }
 
   /// worktreeDir のプリセット一覧から「カスタム…」でテキスト入力へ潜る（テキスト入力は最終手段）。

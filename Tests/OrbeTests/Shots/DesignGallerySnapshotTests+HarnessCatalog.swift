@@ -181,7 +181,7 @@ extension DesignGallerySnapshotTests {
     let context = HarnessSettingsContext(
       configStore: store, workspaceId: workspaceId, workspaceName: "orbe-dev",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude, userRoot: userRoot,
+      userRoot: userRoot,
       cachedModelChoice: { kind in kind == .claude ? cachedChoice : nil },
       canInsertIntoComposer: { true },
       insertIntoComposer: { _ in true })
