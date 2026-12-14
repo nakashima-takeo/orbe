@@ -5,8 +5,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 共有 `PrCommentMarkdown` / `PrMarkdownView` の 2 層スタイル（`.prComment` 非退行と `.harnessStream` の
-/// `parseSuggestions: false`・`parseFootnotes: false`・`inlineCodes` 記録）および `HarnessDiffBuilder` の全境界を守る。
+/// 共有変換層 `PrCommentMarkdown`（`.prComment` 非退行と `.harnessStream` の
+/// `parseSuggestions: false`・`parseFootnotes: false`・`inlineCodes` 記録）・ハーネス描画
+/// `HarnessMarkdownView` および `HarnessDiffBuilder` の全境界を守る。
 ///
 /// 壊れると何が起きるか。ハーネスの Assistant 本文中の `suggestion` コードブロックが PR 提案 UI へ化ける、
 /// インラインコードの背景判定が外れて無地になる。ツール展開の行差分で新規ファイルや無変更・ハンク境界・
@@ -52,7 +53,7 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
     )
     XCTAssertTrue(
       firstParagraph.inlineCodes.contains(inlineCodeIndex),
-      "PrMarkdownView のインラインコード背景判定用に inlineCodes へスタイル番号を記録する")
+      "HarnessMarkdownView のインラインコード背景判定用に inlineCodes へスタイル番号を記録する")
     XCTAssertEqual(firstParagraph.text.styles[inlineCodeIndex].leadingPadding, 0)
 
     let prFirst = try XCTUnwrap(prBlocks.first)
@@ -77,12 +78,10 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
       ["[^1]: 注", "後", "本文[^1]"],
       ".harnessStream は脚注拡張を無効にしつつ前処理で脚注定義の消失を防ぐ")
 
-    // 描画層 2 プリセットが NSHostingView 上で有限サイズへレイアウトできる。
+    // ハーネス用描画ビューが NSHostingView 上で有限サイズへレイアウトできる。
     let harnessHost = NSHostingView(
-      rootView: PrMarkdownView(blocks: harnessBlocks, style: .harnessStream).frame(width: 480))
-    let prHost = NSHostingView(rootView: PrMarkdownView(blocks: prBlocks).frame(width: 480))
+      rootView: HarnessMarkdownView(blocks: harnessBlocks).frame(width: 480))
     XCTAssertGreaterThan(harnessHost.fittingSize.height, 0)
-    XCTAssertGreaterThan(prHost.fittingSize.height, 0)
   }
 
   /// 新規ファイル（`oldText == nil`）・無変更（`oldText == newText`）・末尾改行番兵の非露出を守る。

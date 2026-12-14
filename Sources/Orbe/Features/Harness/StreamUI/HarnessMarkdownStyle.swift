@@ -1,7 +1,6 @@
 import AppKit
-import SwiftUI
 
-/// ハーネス単一ストリーム向けの共有 Markdown プリセット（変換層・描画層の 2 層分離）。
+/// ハーネス単一ストリーム向けの共有 Markdown 変換プリセット（`PrCommentMarkdown` 変換層のみ共用）。
 extension PrCommentMarkdown.Style {
   static let harnessStream = PrCommentMarkdown.Style(
     bodyFont: Theme.Typography.harnessAssistantBody,
@@ -19,20 +18,5 @@ extension PrCommentMarkdown.Style {
     quoteGap: Theme.Layout.harnessMarkdownQuoteGap,
     parseSuggestions: false,
     parseFootnotes: false
-  )
-}
-
-extension PrMarkdownView.Style {
-  static let harnessStream = PrMarkdownView.Style(
-    bodyFont: Theme.Typography.harnessAssistantBody,
-    bodyLineHeight: Theme.Typography.harnessAssistantBodyLineHeight,
-    blockGap: Theme.Layout.harnessMarkdownBlockGap,
-    codePadding: Theme.Layout.harnessMarkdownCodePad,
-    codeCornerRadius: Theme.Layout.harnessMarkdownCodeRadius,
-    codeBackground: Color.theme.harnessCodeBg,
-    inlineCodeBackground: Color.theme.harnessCodeBg,
-    markerColor: Color.theme.textMuted,
-    quoteBarColor: Color.theme.harnessLogGuide,
-    quoteBarWidth: Theme.Layout.harnessMarkdownQuoteBar
   )
 }

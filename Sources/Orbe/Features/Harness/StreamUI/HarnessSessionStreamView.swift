@@ -186,7 +186,7 @@ private struct HarnessSessionScrollContentView: View {
   }
 
   private func assistantMessageView(_ blocks: [PrCommentBlock]) -> some View {
-    PrMarkdownView(blocks: blocks, style: .harnessStream)
+    HarnessMarkdownView(blocks: blocks)
       .padding(.leading, Theme.Layout.harnessStreamIndent)
       .padding(.vertical, Theme.Layout.harnessAssistantGapY)
   }
