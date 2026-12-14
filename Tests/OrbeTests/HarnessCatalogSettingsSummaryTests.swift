@@ -17,71 +17,60 @@ private struct SummaryScanEntry {
   var cancelled: Bool
 }
 
-@MainActor
-final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
-  final class SummaryScanGate: @unchecked Sendable {
-    private var entries: [SummaryScanEntry] = []
-    private(set) var callCount = 0
-    private(set) var cancelledCount = 0
+private final class SummaryScanGate: @unchecked Sendable {
+  private var entries: [SummaryScanEntry] = []
+  private(set) var callCount = 0
+  private(set) var cancelledCount = 0
+  private(set) var completedCount = 0
 
-    func scan(fallback: HarnessCatalogSummary) async -> HarnessCatalogSummary {
-      let id = UUID()
-      return await withTaskCancellationHandler {
-        await MainActor.run {
-          self.callCount += 1
-        }
-        return await withCheckedContinuation { cont in
-          Task { @MainActor in
-            if let idx = self.entries.firstIndex(where: { $0.id == id }),
-              self.entries[idx].cancelled
-            {
-              cont.resume(returning: fallback)
-            } else {
-              self.entries.append(SummaryScanEntry(id: id, continuation: cont, cancelled: false))
-            }
+  func scan(fallback: HarnessCatalogSummary) async -> HarnessCatalogSummary {
+    let id = UUID()
+    let result = await withTaskCancellationHandler {
+      await MainActor.run { self.callCount += 1 }
+      return await withCheckedContinuation { cont in
+        Task { @MainActor in
+          if let idx = self.entries.firstIndex(where: { $0.id == id }),
+            self.entries[idx].cancelled
+          {
+            cont.resume(returning: fallback)
+          } else {
+            self.entries.append(SummaryScanEntry(id: id, continuation: cont, cancelled: false))
           }
         }
-      } onCancel: {
-        Task { @MainActor in
-          self.markCancelled(id: id, fallback: fallback)
-        }
       }
+    } onCancel: {
+      Task { @MainActor in self.markCancelled(id: id, fallback: fallback) }
     }
+    await MainActor.run { self.completedCount += 1 }
+    return result
+  }
 
-    private func markCancelled(id: UUID, fallback: HarnessCatalogSummary) {
-      cancelledCount += 1
-      if let idx = entries.firstIndex(where: { $0.id == id }) {
-        entries[idx].cancelled = true
-        if let cont = entries[idx].continuation {
-          entries[idx].continuation = nil
-          cont.resume(returning: fallback)
-        }
-      } else {
-        entries.append(SummaryScanEntry(id: id, continuation: nil, cancelled: true))
+  private func markCancelled(id: UUID, fallback: HarnessCatalogSummary) {
+    cancelledCount += 1
+    if let idx = entries.firstIndex(where: { $0.id == id }) {
+      entries[idx].cancelled = true
+      if let cont = entries[idx].continuation {
+        entries[idx].continuation = nil
+        cont.resume(returning: fallback)
       }
-    }
-
-    var pendingCount: Int {
-      entries.filter { $0.continuation != nil }.count
-    }
-
-    func resolveAll(with summary: HarnessCatalogSummary) {
-      for idx in entries.indices {
-        if let cont = entries[idx].continuation {
-          entries[idx].continuation = nil
-          cont.resume(returning: summary)
-        }
-      }
+    } else {
+      entries.append(SummaryScanEntry(id: id, continuation: nil, cancelled: true))
     }
   }
 
-  func drainMainActorTasks() {
-    var drained = false
-    Task { @MainActor in drained = true }
-    pumpMain(until: { drained }, "MainActor キューの残タスク完了")
-    nextTurn()
-  }
+  var pendingCount: Int { entries.filter { $0.continuation != nil }.count }
 
+  func resolveAll(with summary: HarnessCatalogSummary) {
+    for idx in entries.indices where entries[idx].continuation != nil {
+      let cont = entries[idx].continuation
+      entries[idx].continuation = nil
+      cont?.resume(returning: summary)
+    }
+  }
+}
+
+@MainActor
+final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
   func makeDir(_ name: String, git: Bool) throws -> URL {
     let dir = TestScratch.caseDir.appendingPathComponent(
       "\(name)-\(UUID().uuidString)", isDirectory: true)
@@ -124,20 +113,13 @@ final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
       ?? TestScratch.caseDir.appendingPathComponent(
         "user-\(UUID().uuidString)", isDirectory: true)
     return HarnessSettingsContext(
-      configStore: store,
-      workspaceId: UUID(),
-      workspaceName: "main-ws",
-      workspaceRootPath: effectiveRoot,
-      tabCwd: tabCwd ?? dir?.path,
-      repositoryTarget: target,
-      effectiveHarnessDefaultAgent: .claude,
-      userRoot: effectiveUserRoot,
-      scheduleDebounce: { _, _ in {} },
-      copyToClipboard: { _ in },
+      configStore: store, workspaceId: UUID(), workspaceName: "main-ws",
+      workspaceRootPath: effectiveRoot, tabCwd: tabCwd ?? dir?.path, repositoryTarget: target,
+      effectiveHarnessDefaultAgent: .claude, userRoot: effectiveUserRoot,
+      scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in },
       loadCatalogSummaryAsync: loadCatalogSummaryAsync ?? {
         await HarnessSettingsContext.defaultLoadCatalogSummary($0)
-      }
-    )
+      })
   }
 
   func makePalette(
@@ -145,10 +127,8 @@ final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
   ) -> SettingsPaletteModel {
     SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
-      fontNames: ["Menlo"],
-      agents: ["claude", "codex", "agy"],
-      localization: LocalizationStore(language: language),
-      harnessContext: context)
+      fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
+      localization: LocalizationStore(language: language), harnessContext: context)
   }
 
   /// root 表示中の非同期件数完了が最大 1 回のみ起動し、絞り込みクエリと選択位置を維持したまま
@@ -183,13 +163,15 @@ final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
       palette.render.rows.firstIndex(where: { $0.label == "役割" }))
     palette.render.selected = filteredRoleIdx
 
-    gate.resolveAll(
-      with: HarnessCatalogSummary(
-        isConfigAvailable: true,
-        untrustedSkillCount: 2, invalidSkillCount: 1, skippedSkillCount: 3,
-        untrustedRoleCount: 0, invalidRoleCount: 0, skippedRoleCount: 0,
-        hasIncompleteRoles: true))
-    drainMainActorTasks()
+    let expected = HarnessCatalogSummary(
+      isConfigAvailable: true,
+      untrustedSkillCount: 2, invalidSkillCount: 1, skippedSkillCount: 3,
+      untrustedRoleCount: 0, invalidRoleCount: 0, skippedRoleCount: 0,
+      hasIncompleteRoles: true)
+    gate.resolveAll(with: expected)
+    pumpMain(
+      until: { palette.harnessSession?.catalogSummary.summary == expected },
+      "非同期サマリがセッションと root 行へ反映される")
 
     XCTAssertEqual(palette.render.query, "役割", "非同期反映でクエリをリセットしない")
     XCTAssertEqual(palette.render.selected, filteredRoleIdx, "非同期反映で選択位置を維持する")
@@ -248,8 +230,10 @@ final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
     p1.render.onLeft()  // root へ
 
     // キャンセル済み＋世代不一致になった先行ゲートを完了させても最新結果（nil）が巻き戻らない。
-    pumpMain(until: { staleGate.cancelledCount == 1 }, "サブパレット入場で先行タスクがキャンセルされる")
-    drainMainActorTasks()
+    pumpMain(
+      until: { staleGate.cancelledCount == 1 && staleGate.completedCount == 1 },
+      "サブパレット入場で先行タスクがキャンセル・終了される")
+    nextTurn()
     let skillRootIdx = try XCTUnwrap(p1.rootRowIndex(for: .subpalette(.harnessSkills)))
     XCTAssertNil(
       p1.render.rows[skillRootIdx].detail, "信頼済みの最新結果（0 件）が古い先行結果で巻き戻らない")
@@ -267,8 +251,10 @@ final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
     pumpMain(until: { cancelGate.pendingCount == 1 }, "スキャンが進行中")
 
     p2.settleSubpalette()
-    pumpMain(until: { cancelGate.cancelledCount == 1 }, "settleSubpalette で走査タスクがキャンセルされる")
-    drainMainActorTasks()
+    pumpMain(
+      until: { cancelGate.cancelledCount == 1 && cancelGate.completedCount == 1 },
+      "settleSubpalette で走査タスクがキャンセル・終了される")
+    nextTurn()
     let skillRootIdx2 = try XCTUnwrap(p2.rootRowIndex(for: .subpalette(.harnessSkills)))
     XCTAssertNil(p2.render.rows[skillRootIdx2].detail, "キャンセル後は完了結果が root へ反映されない")
   }
@@ -298,9 +284,11 @@ final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
     // パレット A のみ非同期集計を完了させてもパレット B の root 補足は空のまま。
     paletteA.startHarnessCatalogScan()
     pumpMain(until: { sharedGate.pendingCount == 1 })
-    sharedGate.resolveAll(
-      with: HarnessCatalogSummary(isConfigAvailable: true, untrustedSkillCount: 3))
-    drainMainActorTasks()
+    let expectedA = HarnessCatalogSummary(isConfigAvailable: true, untrustedSkillCount: 3)
+    sharedGate.resolveAll(with: expectedA)
+    pumpMain(
+      until: { paletteA.harnessSession?.catalogSummary.summary == expectedA },
+      "パレット A の非同期サマリが反映される")
 
     let idxA = try XCTUnwrap(paletteA.rootRowIndex(for: .subpalette(.harnessSkills)))
     let idxB = try XCTUnwrap(paletteB.rootRowIndex(for: .subpalette(.harnessSkills)))
@@ -347,10 +335,12 @@ extension HarnessCatalogSettingsSummaryTests {
     let themeChanged = OSAllocatedUnfairLock(initialState: false)
     withObservationTracking(
       { _ = palette.render.rows }, onChange: { themeChanged.withLock { $0 = true } })
-    gate.resolveAll(
-      with: HarnessCatalogSummary(
-        isConfigAvailable: true, untrustedSkillCount: 2, invalidRoleCount: 1))
-    drainMainActorTasks()
+    let expectedTheme = HarnessCatalogSummary(
+      isConfigAvailable: true, untrustedSkillCount: 2, invalidRoleCount: 1)
+    gate.resolveAll(with: expectedTheme)
+    pumpMain(
+      until: { palette.harnessSession?.catalogSummary.summary == expectedTheme },
+      "他サブパレット滞在中の非同期サマリがセッションへ保存される")
     XCTAssertFalse(themeChanged.withLock { $0 }, "他サブパレット（.theme）滞在中は render を再描画しない")
     XCTAssertEqual(palette.render.rows.map(\.label), themeRows)
     XCTAssertEqual(palette.render.selected, themeSel)
@@ -366,8 +356,11 @@ extension HarnessCatalogSettingsSummaryTests {
     let instChanged = OSAllocatedUnfairLock(initialState: false)
     withObservationTracking(
       { _ = p2.render.customBody }, onChange: { instChanged.withLock { $0 = true } })
-    gate2.resolveAll(with: HarnessCatalogSummary(isConfigAvailable: true, untrustedRoleCount: 4))
-    drainMainActorTasks()
+    let expectedInst = HarnessCatalogSummary(isConfigAvailable: true, untrustedRoleCount: 4)
+    gate2.resolveAll(with: expectedInst)
+    pumpMain(
+      until: { p2.harnessSession?.catalogSummary.summary == expectedInst },
+      "委譲サブパレット滞在中の非同期サマリがセッションへ保存される")
     XCTAssertFalse(instChanged.withLock { $0 }, "委譲サブパレット滞在中は customBody を再生成しない")
     XCTAssertEqual(p2.render.breadcrumb, instCrumb)
     p2.render.onEscape()
@@ -389,8 +382,9 @@ extension HarnessCatalogSettingsSummaryTests {
       weakSession = pair.0.harnessSession?.catalogSummary
       gate = pair.1
     }
-    pumpMain(until: { gate.cancelledCount == 1 }, "deinit で進行中走査タスクがキャンセルされる")
-    drainMainActorTasks()
+    pumpMain(
+      until: { gate.cancelledCount == 1 && gate.completedCount == 1 },
+      "deinit で進行中走査タスクがキャンセル・終了される")
     XCTAssertNil(weakPalette, "SettingsPaletteModel が循環参照なく解放される")
     XCTAssertNil(weakSession, "HarnessCatalogSummarySession が循環参照なく解放される")
   }

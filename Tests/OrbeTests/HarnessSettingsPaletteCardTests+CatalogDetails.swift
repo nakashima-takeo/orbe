@@ -252,9 +252,26 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertFalse(missingTexts.contains(emptyText), "未知参照のみを『指定なし』と偽らない")
   }
 
-  /// `HarnessRoleDetailView` で `!isValidRoleName` 時は担当割り当てカードが非表示、DB 利用不可時は
-  /// リポジトリ層・ユーザー層とも「親を継承」ではなく DB 利用不可表示となり、ユーザー層有効役割でも
-  /// 上部 DB 利用不可通知が出ることを実描画で検証する。
+  private func renderRoleDetailNodes(
+    name: String,
+    source: HarnessRoleSource,
+    validity: HarnessEntryValidity = .valid,
+    canTrust: Bool = true,
+    isConfigAvailable: Bool,
+    onOpenAssignment: @escaping () -> Void = {}
+  ) throws -> [AXNode] {
+    let model = HarnessRoleDetailModel(
+      entry: makeRoleEntry(name: name, source: source, validity: validity, canTrust: canTrust),
+      trustedDigest: nil, isConfigAvailable: isConfigAvailable, errorMessage: nil)
+    return try renderDetailAXNodes(
+      HarnessRoleDetailView(
+        model: model, onTrust: {}, onRevoke: {}, onOpenAssignment: onOpenAssignment,
+        onCopyRawText: { _ in }))
+  }
+
+  /// `HarnessRoleDetailView` で有効名＋DB 利用可能時の陽性対照（カード・継承表示・割り当てボタン）、
+  /// `!isValidRoleName` 時の担当割り当てカード非表示（DB 利用可／不可とも）、および DB 利用不可時の
+  /// リポジトリ層・ユーザー層双方の DB 利用不可表示（フォールバック「親を継承」なし）を実描画で検証する。
   func testRoleDetailAssignmentCardHidesForInvalidNameAndShowsDbUnavailableForBothLayers() throws {
     enableSwiftUIAccessibility()
     let l10n = LocalizationStore(language: .ja)
@@ -264,42 +281,45 @@ extension HarnessSettingsPaletteCardTests {
     let assignDbMsg = l10n.string(.settingsHarnessRoleAssignDbUnavail)
     let assignBtnLabel = l10n.string(.settingsHarnessRoleActionAssign)
 
-    // 1. 不正役割名（!isValidRoleName）では担当割り当てカード自体を非表示。
-    let badNameModel = HarnessRoleDetailModel(
-      entry: makeRoleEntry(name: "BadName", source: .user, validity: .invalid, canTrust: false),
-      trustedDigest: nil, isConfigAvailable: false, errorMessage: nil)
-    let badNameTexts = axTexts(
-      in: try renderDetailAXNodes(
-        HarnessRoleDetailView(
-          model: badNameModel, onTrust: {}, onRevoke: {}, onOpenAssignment: {},
-          onCopyRawText: { _ in })))
-    XCTAssertFalse(badNameTexts.contains(assignCardTitle))
-    XCTAssertFalse(badNameTexts.contains(inheritParent))
-    XCTAssertFalse(badNameTexts.contains(assignDbMsg))
+    // 1. 陽性対照: DB 利用可能 + 有効名では担当割り当てカード・親を継承・割り当てボタンが表示される。
+    var openedAssign = 0
+    let okNodes = try renderRoleDetailNodes(
+      name: "reviewer", source: .repository, isConfigAvailable: true,
+      onOpenAssignment: { openedAssign += 1 })
+    let okTexts = axTexts(in: okNodes)
+    XCTAssertTrue(okTexts.contains(assignCardTitle))
+    XCTAssertTrue(okTexts.contains(inheritParent))
+    XCTAssertFalse(okTexts.contains(assignDbMsg))
+    let assignBtn = try XCTUnwrap(findButton(titled: assignBtnLabel, in: okNodes))
+    XCTAssertTrue(assignBtn.performPress())
+    XCTAssertEqual(openedAssign, 1)
 
-    // 2. DB 利用不可 + リポジトリ層有効名: 上部 repoDbBanner + 割り当てカード内 assignDbMsg（親を継承なし）。
-    let repoDbOffModel = HarnessRoleDetailModel(
-      entry: makeRoleEntry(name: "reviewer", source: .repository),
-      trustedDigest: nil, isConfigAvailable: false, errorMessage: nil)
-    let repoNodes = try renderDetailAXNodes(
-      HarnessRoleDetailView(
-        model: repoDbOffModel, onTrust: {}, onRevoke: {}, onOpenAssignment: {},
-        onCopyRawText: { _ in }))
+    // 2. 不正役割名（!isValidRoleName）では DB 利用可・不可とも担当割り当てカード自体を非表示。
+    for dbAvailable in [true, false] {
+      let badNodes = try renderRoleDetailNodes(
+        name: "BadName", source: .user, validity: .invalid, canTrust: false,
+        isConfigAvailable: dbAvailable)
+      let badTexts = axTexts(in: badNodes)
+      XCTAssertFalse(badTexts.contains(assignCardTitle), "db=\(dbAvailable)")
+      XCTAssertFalse(badTexts.contains(inheritParent), "db=\(dbAvailable)")
+      XCTAssertFalse(badTexts.contains(assignDbMsg), "db=\(dbAvailable)")
+      XCTAssertNil(findButton(titled: assignBtnLabel, in: badNodes), "db=\(dbAvailable)")
+    }
+
+    // 3. DB 利用不可 + リポジトリ層／ユーザー層有効名: カード見出し＋DB 不可文言（親を継承・ボタンなし）。
+    let repoNodes = try renderRoleDetailNodes(
+      name: "reviewer", source: .repository, isConfigAvailable: false)
     let repoTexts = axTexts(in: repoNodes)
+    XCTAssertTrue(repoTexts.contains(assignCardTitle))
     XCTAssertTrue(repoTexts.contains(repoDbBanner))
     XCTAssertTrue(repoTexts.contains(assignDbMsg))
     XCTAssertFalse(repoTexts.contains(inheritParent))
     XCTAssertNil(findButton(titled: assignBtnLabel, in: repoNodes))
 
-    // 3. DB 利用不可 + ユーザー層有効名: 上部通知と割り当てカード内の双方に assignDbMsg（計 2 件）。
-    let userDbOffModel = HarnessRoleDetailModel(
-      entry: makeRoleEntry(name: "reviewer", source: .user, canTrust: false),
-      trustedDigest: nil, isConfigAvailable: false, errorMessage: nil)
-    let userNodes = try renderDetailAXNodes(
-      HarnessRoleDetailView(
-        model: userDbOffModel, onTrust: {}, onRevoke: {}, onOpenAssignment: {},
-        onCopyRawText: { _ in }))
+    let userNodes = try renderRoleDetailNodes(
+      name: "reviewer", source: .user, canTrust: false, isConfigAvailable: false)
     let userTexts = axTexts(in: userNodes)
+    XCTAssertTrue(userTexts.contains(assignCardTitle))
     XCTAssertEqual(
       userTexts.filter { $0 == assignDbMsg }.count, 2,
       "ユーザー層有効役割でも上部通知バナーと担当割り当てカード内の双方に DB 利用不可を表示する")
@@ -333,12 +353,17 @@ extension HarnessSettingsPaletteCardTests {
         insertedCount += 1
         return true
       })
+    let l10n = LocalizationStore(language: .ja)
     let settings = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"], agents: ["claude"],
-      localization: LocalizationStore(language: .ja), harnessContext: ctx)
-    let window = mount(settings.render)
-    let l10n = LocalizationStore(language: .ja)
+      localization: l10n, harnessContext: ctx)
+    let window = host(
+      NSHostingView(
+        rootView: PaletteCard(model: settings.render, maxHeight: 500)
+          .frame(width: 560)
+          .environment(\.localization, l10n)),
+      size: NSSize(width: 600, height: 500))
 
     settings.openSubpalette(.harnessSkills)
     let ctrl = try XCTUnwrap(settings.activeSubpalette as? HarnessSkillsSubpaletteController)

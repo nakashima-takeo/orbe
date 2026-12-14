@@ -195,7 +195,7 @@ extension HarnessSettingsPaletteCardTests {
 
   /// `PaletteCard` の `enabled: false, dimmed: false` カスタム行（`UpdateVersionRow` 相当）で
   /// 一律減光退行が起きず、`HarnessCatalogRowContent(isEnabled: false)` の非活性役割行では
-  /// 減光とタップ遮断の両契約を満たすことを実描画で検証する。
+  /// 減光契約を満たすことを実描画で検証する。
   func testPaletteCardPreservesDisabledInfoRowOpacityAndDimsDisabledHarnessRoleRow() throws {
     let greenSwatch = Color(nsColor: NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1))
     func makeCustomModel(enabled: Bool, content: AnyView) -> PaletteModel {
@@ -248,5 +248,78 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertLessThan(
       disabledRoleSignal, activeRoleSignal * 0.65,
       "HarnessCatalogRowContent(isEnabled: false) は Theme.Opacity.disabled 相当へ減光する")
+  }
+
+  private func assertHeaderLayoutForAttack(
+    label: String, rawDescription: String, l10n: LocalizationStore
+  ) throws {
+    let entry = HarnessSkillCatalogEntry(
+      identity: HarnessSkillIdentity(name: "check", source: .repository),
+      directoryPath: "/tmp/check", filePath: "/tmp/check/SKILL.md",
+      description: rawDescription, body: "本文",
+      digestSHA256: String(repeating: "a", count: 64),
+      trustState: .untrusted, untrustedReason: .notRecorded, validity: .valid,
+      diagnostics: [], isActive: false, canTrust: true, overrideStatus: .none)
+    let detailModel = HarnessSkillDetailModel(
+      entry: entry, trustedDigest: nil, isConfigAvailable: true,
+      canInsertIntoComposer: false, errorMessage: nil)
+    let desc = try XCTUnwrap(detailModel.descriptionDisplay)
+    XCTAssertTrue(desc.needsEffectivePreview, "\(label): 実効プレビュー表示対象")
+
+    let paletteModel = PaletteModel()
+    paletteModel.fieldVisible = false
+    paletteModel.breadcrumb = "/check"
+    paletteModel.hint = l10n.string(.settingsHarnessSharedDetailHintTrustOnly)
+    paletteModel.customBodyFocusesCard = true
+    paletteModel.customBody = AnyView(
+      HarnessSkillDetailView(
+        model: detailModel, onTrust: {}, onInsert: {}, onRevoke: {}, onCopyRawText: { _ in }))
+
+    let (window, nodes) = try renderCardAXNodes(model: paletteModel, maxHeight: 500, l10n: l10n)
+    let effTitle = try XCTUnwrap(
+      findTextNode(l10n.string(.settingsHarnessCatEffectiveDescTitle), in: nodes))
+    let effText = try XCTUnwrap(findTextNode(desc.effectivePreview.text, in: nodes))
+    let rawHit = try XCTUnwrap(findTextNode(desc.rawPreview.text, in: nodes))
+    let pathHit = try XCTUnwrap(findTextNode("/tmp/check", in: nodes))
+
+    for warnKey: L10nKey in [
+      desc.hasHiddenCharacters ? .settingsHarnessCatHiddenWarn : nil,
+      desc.rawPreview.truncated ? .settingsHarnessCatDescTruncWarn : nil,
+    ].compactMap({ $0 }) {
+      let warn = try XCTUnwrap(findTextNode(l10n.string(warnKey), in: nodes))
+      XCTAssertGreaterThanOrEqual(warn.node.frame.minY, window.frame.minY - 1, "\(label): 警告可視")
+      XCTAssertGreaterThanOrEqual(
+        warn.node.frame.minY, effTitle.node.frame.maxY - 2, "\(label): 警告が実効説明より上")
+      XCTAssertLessThan(warn.index, rawHit.index, "\(label): AX 順序で警告が原文より前")
+    }
+
+    XCTAssertGreaterThanOrEqual(effTitle.node.frame.minY, window.frame.minY - 1, "\(label): 可視域内")
+    XCTAssertLessThanOrEqual(effTitle.node.frame.maxY, window.frame.maxY + 1, "\(label): 窓上端以内")
+    XCTAssertGreaterThanOrEqual(effText.node.frame.minY, window.frame.minY - 1, "\(label): 実効可視")
+    XCTAssertGreaterThanOrEqual(
+      effText.node.frame.minY, rawHit.node.frame.maxY - 2, "\(label): 実効説明が原文より上")
+    XCTAssertLessThan(effTitle.index, rawHit.index, "\(label): AX 順序で実効説明が原文より前")
+
+    XCTAssertGreaterThan(rawHit.node.frame.height, 0, "\(label): 原文プレビュー高が正")
+    XCTAssertLessThan(rawHit.node.frame.height, 120, "\(label): 原文プレビューが 5 行相当へ有界化")
+    XCTAssertGreaterThanOrEqual(
+      pathHit.node.frame.minY, window.frame.minY - 1, "\(label): 直下のパスが押し出されない")
+  }
+
+  /// `HarnessCatalogDetailHeader` の実描画（有限高さ `PaletteCard`）で、`\n * 400`・`\t * 1,024`・
+  /// 不可視文字＋改行洪水に対し警告バナーと実効説明カードが原文プレビューより上（初期ビューポート内）に
+  /// 配置され、原文プレビュー縦高が 5 行相当へ有界化されることを検証する。
+  func testDetailHeaderPlacesWarningsAndEffectiveDescriptionAboveBoundedRawPreview() throws {
+    enableSwiftUIAccessibility()
+    let l10n = LocalizationStore(language: .ja)
+    try assertHeaderLayoutForAttack(
+      label: "newline-400", rawDescription: String(repeating: "\n", count: 400) + "INJECT",
+      l10n: l10n)
+    try assertHeaderLayoutForAttack(
+      label: "tab-1024", rawDescription: String(repeating: "\t", count: 1_024) + "INJECT",
+      l10n: l10n)
+    try assertHeaderLayoutForAttack(
+      label: "zwsp-newline-400",
+      rawDescription: "\u{200B}" + String(repeating: "\n", count: 400) + "INJECT", l10n: l10n)
   }
 }
