@@ -84,7 +84,7 @@ extension HarnessTextSanitizer {
   ) -> SanitizedDiff? {
     let safePath = sanitizeTitleResult(path, limit: maxToolTitleLimit)
     guard let oldText else {
-      let safeNew = sanitizeMultilinePreview(newText, maxBytes: remaining)
+      let safeNew = truncateUTF8Scalars(newText, maxBytes: remaining)
       if safeNew.text.isEmpty, safeNew.truncated { return nil }
       return SanitizedDiff(
         item: .diff(path: safePath.text, oldText: nil, newText: safeNew.text),
@@ -113,32 +113,55 @@ extension HarnessTextSanitizer {
     newText: String,
     budget: Int
   ) -> (SanitizedPreviewText, SanitizedPreviewText) {
-    let oldTrial = sanitizeMultilinePreview(oldText, maxBytes: budget)
-    let newTrial = sanitizeMultilinePreview(newText, maxBytes: budget)
-    if oldTrial.bytes + newTrial.bytes <= budget {
-      return (oldTrial, newTrial)
+    let oldBytes = oldText.utf8.count
+    let newBytes = newText.utf8.count
+    if oldBytes + newBytes <= budget {
+      return (
+        SanitizedPreviewText(text: oldText, bytes: oldBytes, truncated: false),
+        SanitizedPreviewText(text: newText, bytes: newBytes, truncated: false)
+      )
     }
     let halfOld = budget / 2
     let halfNew = budget - halfOld
     let oldBudget: Int
     let newBudget: Int
-    if oldTrial.bytes <= halfOld {
-      oldBudget = oldTrial.bytes
+    if oldBytes <= halfOld {
+      oldBudget = oldBytes
       newBudget = budget - oldBudget
-    } else if newTrial.bytes <= halfNew {
-      newBudget = newTrial.bytes
+    } else if newBytes <= halfNew {
+      newBudget = newBytes
       oldBudget = budget - newBudget
     } else {
       oldBudget = halfOld
       newBudget = halfNew
     }
-    let safeOld =
-      oldTrial.bytes <= oldBudget
-      ? oldTrial : sanitizeMultilinePreview(oldTrial.text, maxBytes: oldBudget)
-    let safeNew =
-      newTrial.bytes <= newBudget
-      ? newTrial : sanitizeMultilinePreview(newTrial.text, maxBytes: newBudget)
-    return (safeOld, safeNew)
+    return (
+      truncateUTF8Scalars(oldText, maxBytes: oldBudget),
+      truncateUTF8Scalars(newText, maxBytes: newBudget)
+    )
+  }
+
+  /// diff 本文は Trojan Source 等の可視化を `HarnessDiffBuilder` へ委ねるため文字を削らず UTF-8 スカラ境界で切り詰める。
+  private static func truncateUTF8Scalars(
+    _ raw: String,
+    maxBytes: Int
+  ) -> SanitizedPreviewText {
+    guard !raw.isEmpty else { return SanitizedPreviewText(text: "", bytes: 0, truncated: false) }
+    if raw.utf8.count <= maxBytes {
+      return SanitizedPreviewText(text: raw, bytes: raw.utf8.count, truncated: false)
+    }
+    var usedBytes = 0
+    let scalars = raw.unicodeScalars
+    var index = scalars.startIndex
+    while index < scalars.endIndex {
+      let len = scalars[index].utf8.count
+      if usedBytes + len > maxBytes {
+        return SanitizedPreviewText(text: String(raw[..<index]), bytes: usedBytes, truncated: true)
+      }
+      usedBytes += len
+      index = scalars.index(after: index)
+    }
+    return SanitizedPreviewText(text: raw, bytes: usedBytes, truncated: false)
   }
 
   private static func sanitizeMultilinePreview(
@@ -168,6 +191,7 @@ extension HarnessTextSanitizer {
   }
 
   private static func previewScalar(_ scalar: UnicodeScalar) -> UnicodeScalar? {
+    if isTagScalar(scalar) { return nil }
     if scalar == "\r" { return "\n" }
     let props = scalar.properties
     if props.isBidiControl { return nil }
@@ -227,7 +251,8 @@ private struct BoundedJSONWriter {
       if scalar.value == 0x08 { return appendAtom("\\b") }
       if scalar.value == 0x0C { return appendAtom("\\f") }
       let props = scalar.properties
-      if props.isBidiControl || props.generalCategory == .control
+      if HarnessTextSanitizer.isTagScalar(scalar)
+        || props.isBidiControl || props.generalCategory == .control
         || props.generalCategory == .lineSeparator || props.generalCategory == .paragraphSeparator
       {
         for unit in scalar.utf16 where !appendAtom(Self.unicodeEscape(unit)) {

@@ -6,6 +6,10 @@ enum HarnessTextSanitizer {
   static let defaultTitleLimit = 200
   static let maxToolTitleLimit = 500
 
+  static func isTagScalar(_ scalar: UnicodeScalar) -> Bool {
+    (0xE0000...0xE007F).contains(scalar.value)
+  }
+
   static func sanitizeTitle(_ raw: String, limit: Int = defaultTitleLimit) -> String {
     sanitizeTitleResult(raw, limit: limit).text
   }
@@ -20,12 +24,21 @@ enum HarnessTextSanitizer {
     var scalars: [UnicodeScalar] = []
     let estimatedCount = raw.utf8.withContiguousStorageIfAvailable(\.count) ?? raw.utf16.count
     scalars.reserveCapacity(min(estimatedCount, limit))
+    let view = raw.unicodeScalars
+    var index = view.startIndex
     var scanned = 0
     var pendingSpace = false
 
-    for scalar in raw.unicodeScalars {
+    while index < view.endIndex {
       if scanned >= maxScanned { return (trimmedTitle(scalars), true) }
+      let scalar = view[index]
       scanned += 1
+      if scalar.value == 0x1B {
+        index = skipEscapeSequence(
+          in: view, from: index, scanned: &scanned, maxScanned: maxScanned)
+        continue
+      }
+      index = view.index(after: index)
       if scalars.isEmpty && CharacterSet.whitespacesAndNewlines.contains(scalar) { continue }
       switch classifyTitleScalar(scalar) {
       case .ignore:
@@ -56,7 +69,7 @@ enum HarnessTextSanitizer {
   }
 
   private static func classifyTitleScalar(_ scalar: UnicodeScalar) -> TitleScalarAction {
-    if (0xE0000...0xE007F).contains(scalar.value) { return .ignore }
+    if isTagScalar(scalar) { return .ignore }
     let props = scalar.properties
     if props.isBidiControl { return .ignore }
     if isInlineBreak(scalar, category: props.generalCategory) { return .space }
@@ -189,7 +202,7 @@ enum HarnessTextSanitizer {
   }
 
   private static func filteredOutputScalar(_ scalar: UnicodeScalar) -> UnicodeScalar? {
-    if (0xE0000...0xE007F).contains(scalar.value) { return nil }
+    if isTagScalar(scalar) { return nil }
     let props = scalar.properties
     if props.isBidiControl { return nil }
     switch props.generalCategory {

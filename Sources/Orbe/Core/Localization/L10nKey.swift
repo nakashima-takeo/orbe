@@ -1579,7 +1579,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessDiffHunkSkippedOther
   case harnessDiffTruncatedNoticeOne
   case harnessDiffTruncatedNoticeOther
+  case harnessDiffTruncatedPreviewOne
+  case harnessDiffTruncatedPreviewOther
   case harnessDiffInputTooLarge
+  case harnessDiffInputTooLargePreview
   case harnessDiffEmpty
   // MARK: Harness Interaction（確認ドック・入力欄・補完・パレット）
   case harnessInquiryDefaultTitle

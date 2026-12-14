@@ -4,12 +4,14 @@ import SwiftUI
 struct HarnessDiffBlockView: View {
   let path: String
   let result: HarnessDiffResult
+  var allowsEditorInspect = true
 
   @Environment(\.localization) private var localization
   @State private var viewportWidth: CGFloat = 0
 
   var body: some View {
-    let displayPath = HarnessTextSanitizer.sanitizeTitle(path)
+    let displayPath = HarnessTextSanitizer.sanitizeTitle(
+      path, limit: HarnessTextSanitizer.maxToolTitleLimit)
     VStack(alignment: .leading, spacing: Theme.Space.hair) {
       if !displayPath.isEmpty {
         Text(verbatim: displayPath)
@@ -21,9 +23,12 @@ struct HarnessDiffBlockView: View {
           .padding(.bottom, Theme.Space.hair)
       }
       if result.isInputTooLarge {
-        Text(localization.string(.harnessDiffInputTooLarge))
-          .font(Font.theme.harnessMeta)
-          .foregroundStyle(Color.theme.textMuted)
+        Text(
+          localization.string(
+            allowsEditorInspect ? .harnessDiffInputTooLarge : .harnessDiffInputTooLargePreview)
+        )
+        .font(Font.theme.harnessMeta)
+        .foregroundStyle(Color.theme.textMuted)
       } else if result.rows.isEmpty {
         Text(localization.string(.harnessDiffEmpty))
           .font(Font.theme.harnessMeta)
@@ -48,8 +53,10 @@ struct HarnessDiffBlockView: View {
           Text(
             localization.plural(
               result.truncatedRowCount,
-              one: .harnessDiffTruncatedNoticeOne,
-              other: .harnessDiffTruncatedNoticeOther
+              one: allowsEditorInspect
+                ? .harnessDiffTruncatedNoticeOne : .harnessDiffTruncatedPreviewOne,
+              other: allowsEditorInspect
+                ? .harnessDiffTruncatedNoticeOther : .harnessDiffTruncatedPreviewOther
             )
           )
           .font(Font.theme.harnessMeta)

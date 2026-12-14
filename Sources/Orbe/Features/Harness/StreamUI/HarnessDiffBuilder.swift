@@ -81,7 +81,7 @@ enum HarnessDiffBuilder {
     guard let old = oldText else {
       return buildNewFile(newText: newText, maxDisplayRows: safeMaxRows)
     }
-    if old == newText { return .empty }
+    if old.utf8.elementsEqual(newText.utf8) { return .empty }
 
     let hunks = LineDiff.hunks(base: old, current: TextRope(newText), limit: .edits(editLimit))
     guard !hunks.isEmpty else { return .empty }
@@ -132,9 +132,12 @@ enum HarnessDiffBuilder {
     return String(output)
   }
 
+  static func exceedsByteLimit(oldText: String?, newText: String) -> Bool {
+    (oldText?.utf8.count ?? 0) + newText.utf8.count > maxInputBytes
+  }
+
   private static func isInputTooLarge(oldText: String?, newText: String) -> Bool {
-    let totalBytes = (oldText?.utf8.count ?? 0) + newText.utf8.count
-    if totalBytes > maxInputBytes { return true }
+    if exceedsByteLimit(oldText: oldText, newText: newText) { return true }
     if let oldText, exceedsLineLimit(oldText) { return true }
     return exceedsLineLimit(newText)
   }
@@ -298,8 +301,8 @@ enum HarnessDiffBuilder {
   }
 
   private static func shouldEscapeDiffScalar(_ scalar: UnicodeScalar) -> Bool {
+    if HarnessTextSanitizer.isTagScalar(scalar) { return true }
     let value = scalar.value
-    if (0xE0000...0xE007F).contains(value) { return true }
     if scalar == "\r" || value == 0x0085 || value == 0x2028 || value == 0x2029 {
       return true
     }

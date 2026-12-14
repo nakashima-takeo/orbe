@@ -168,7 +168,10 @@ extension HarnessHub {
     guard let choice = root.currentModelChoice,
       choice.options.contains(where: { $0.value == value })
     else {
-      return rejectModel(requested: value, reason: "モデル「\(value)」は現在の選択肢に存在しません。")
+      let safeValue =
+        HarnessTextSanitizer.sanitizeOptionalTitle(
+          value, limit: HarnessTextSanitizer.defaultTitleLimit) ?? "（空）"
+      return rejectModel(requested: value, reason: "モデル「\(safeValue)」は現在の選択肢に存在しません。")
     }
 
     let context = ModelSwitchContext(

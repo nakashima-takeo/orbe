@@ -240,9 +240,21 @@ extension L10n {
       "残り %lld 行を省略しました。⌘E で全体を確認できます。",
       "%lld more lines omitted. Press ⌘E to view the full diff."
     ),
+    .harnessDiffTruncatedPreviewOne: (
+      "残り %lld 行を省略しました。",
+      "%lld more line omitted."
+    ),
+    .harnessDiffTruncatedPreviewOther: (
+      "残り %lld 行を省略しました。",
+      "%lld more lines omitted."
+    ),
     .harnessDiffInputTooLarge: (
       "差分が大きいため表示を省略しました。全体は ⌘E で確認してください。",
       "Diff is too large to display inline. Open in the editor (⌘E) to inspect."
+    ),
+    .harnessDiffInputTooLargePreview: (
+      "差分が大きいため表示を省略しました。",
+      "Diff is too large to display inline."
     ),
     .harnessDiffEmpty: ("差分はありません。", "No changes."),
   ]

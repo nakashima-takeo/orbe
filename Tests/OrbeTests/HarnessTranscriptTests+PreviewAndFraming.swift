@@ -21,9 +21,22 @@ extension HarnessTranscriptTests {
     assertPermissionMultibyteAndPathTruncation()
 
     let clean = HarnessTextSanitizer.sanitizePermissionContent([
-      .text("l1\r\nl2\rl3\t\u{202E}\u{0007}ok")
+      .text("l1\r\nl2\rl3\t\u{202E}\u{E0041}\u{0007}ok"),
+      .diff(
+        path: "trojan.swift",
+        oldText: "ok\n",
+        newText: "ok\u{202E}\u{E0041}\u{0007}\r\u{2028}\n"),
     ])
-    XCTAssertEqual(clean.items, [.text("l1\nl2\nl3\tok")])
+    XCTAssertEqual(
+      clean.items,
+      [
+        .text("l1\nl2\nl3\tok"),
+        .diff(
+          path: "trojan.swift",
+          oldText: "ok\n",
+          newText: "ok\u{202E}\u{E0041}\u{0007}\r\u{2028}\n"),
+      ],
+      "text は制御・Bidi・Tag を除去し、diff 本文は可視化のため原本文字を保持する")
     XCTAssertFalse(clean.truncated)
 
     assertPermissionRawInputFormatting()
@@ -149,14 +162,14 @@ extension HarnessTranscriptTests {
         "arr": .array([
           .null, .bool(true), .bool(false), .int(-42), .double(1.5), .array([]), .object([:]),
         ]),
-        "a": .string("hi\"\\\r\t\u{0008}\u{000C}\u{202E}\u{0007}\u{2028}\n"),
+        "a": .string("hi\"\\\r\t\u{0008}\u{000C}\u{202E}\u{0007}\u{2028}\u{E0041}\n"),
       ]))
     XCTAssertFalse(formatted.truncated)
     XCTAssertEqual(
       formatted.text,
       """
       {
-        "a": "hi\\"\\\\\\r\\t\\b\\f\\u202E\\u0007\\u2028\\n",
+        "a": "hi\\"\\\\\\r\\t\\b\\f\\u202E\\u0007\\u2028\\uDB40\\uDC41\\n",
         "arr": [
           null,
           true,

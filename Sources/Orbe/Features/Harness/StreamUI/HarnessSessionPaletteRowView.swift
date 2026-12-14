@@ -60,7 +60,7 @@ struct HarnessSessionPaletteRowView: View {
   }
 
   private var modelLabel: String {
-    if let model = HarnessTextSanitizer.sanitizeOptionalTitle(row.summary.model) {
+    if let model = row.summary.model {
       return "\(row.summary.kind.rawValue) · \(model)"
     }
     return row.summary.kind.rawValue
