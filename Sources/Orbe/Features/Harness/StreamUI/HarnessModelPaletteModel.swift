@@ -30,8 +30,6 @@ final class HarnessModelPaletteModel {
     case preserveAnchor
   }
 
-  private static let errorFallback = "モデルの切り替えに失敗しました。"
-
   let workspaceId: UUID
   let tabId: Int
   let render = PaletteModel()
@@ -99,7 +97,8 @@ final class HarnessModelPaletteModel {
 
   func setError(_ message: String?) {
     if let message, !message.isEmpty {
-      lastError = HarnessTextSanitizer.sanitizeErrorMessage(message, fallback: Self.errorFallback)
+      lastError = HarnessTextSanitizer.sanitizeErrorMessage(
+        message, fallback: localization.string(.harnessModelPaletteErrorFallback))
     } else {
       lastError = nil
     }
@@ -128,7 +127,7 @@ final class HarnessModelPaletteModel {
         self.onDismiss?()
       case .rejected(let reason):
         self.lastError = HarnessTextSanitizer.sanitizeErrorMessage(
-          reason, fallback: Self.errorFallback)
+          reason, fallback: self.localization.string(.harnessModelPaletteErrorFallback))
         self.rebuild(mode: .preserveAnchor)
       }
     }

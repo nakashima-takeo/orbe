@@ -24,13 +24,6 @@ final class HarnessComposerModel {
     case click
   }
 
-  fileprivate struct LoadedSlashSkill {
-    let name: String
-    let description: String
-    let source: HarnessRoleSource
-    let overridesUser: Bool
-  }
-
   static let defaultInterruptArmDuration: TimeInterval = 1.5
 
   @ObservationIgnored fileprivate weak var stream: HarnessStreamModel?
@@ -51,7 +44,7 @@ final class HarnessComposerModel {
   @ObservationIgnored fileprivate var historyEntries: [String] = []
   @ObservationIgnored fileprivate var stashedDraft: String?
   @ObservationIgnored fileprivate var isSlashSessionActive = false
-  @ObservationIgnored fileprivate var loadedSlashSkills: [LoadedSlashSkill] = []
+  @ObservationIgnored fileprivate var loadedSlashSkills: [HarnessSlashCandidate] = []
   @ObservationIgnored fileprivate var dismissedSlashToken: String?
   @ObservationIgnored fileprivate var lastSlashQuery: String?
   @ObservationIgnored fileprivate var isSlashSelectionExplicit = false
@@ -338,12 +331,11 @@ extension HarnessComposerModel {
         self.isSlashSessionActive
       else { return }
       self.loadedSlashSkills = skills.map { skill in
-        LoadedSlashSkill(
+        HarnessSlashCandidate(
           name: skill.name,
           description: HarnessTextSanitizer.sanitizeTitle(
             skill.description, limit: HarnessTextSanitizer.defaultTitleLimit),
-          source: skill.source,
-          overridesUser: skill.overridesUser
+          kind: .skill(source: skill.source, overridesUser: skill.overridesUser)
         )
       }
       self.refreshSlashState()
@@ -364,15 +356,7 @@ extension HarnessComposerModel {
     var all: [HarnessSlashCandidate] = [
       HarnessSlashCandidate(name: "model", description: "", kind: .command)
     ]
-    all.append(
-      contentsOf: loadedSlashSkills.map { skill in
-        HarnessSlashCandidate(
-          name: skill.name,
-          description: skill.description,
-          kind: .skill(source: skill.source, overridesUser: skill.overridesUser)
-        )
-      }
-    )
+    all.append(contentsOf: loadedSlashSkills)
 
     let filtered: [HarnessSlashCandidate]
     if query.isEmpty {

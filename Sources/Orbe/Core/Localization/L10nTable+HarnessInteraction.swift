@@ -82,6 +82,10 @@ extension L10n {
       "一致するモデルがありません。",
       "No matching models."
     ),
+    .harnessModelPaletteErrorFallback: (
+      "モデルの切り替えに失敗しました。",
+      "Failed to switch the model."
+    ),
     .harnessModelBlockerClosing: (
       "会話が終了処理中のためモデルを切り替えられません。",
       "Cannot switch models while the conversation is closing."
