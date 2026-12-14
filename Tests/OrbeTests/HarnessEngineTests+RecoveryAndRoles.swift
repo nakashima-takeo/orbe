@@ -206,7 +206,8 @@ extension HarnessEngineTests {
         options: Support.makeResumeOptions(
           launcher: { kind in
             kind == .codex
-              ? HarnessAdapterCommand(executable: waiterScript)
+              ? HarnessAdapterCommand(
+                executable: waiterScript, arguments: ["--cli-style", "codex"])
               : try Support.fakeLauncher()(kind)
           },
           contextProvider: provider

@@ -41,7 +41,8 @@ extension HarnessHub {
       updatedAt: now,
       isMaterialized: false,
       recorderAttached: options.store != nil,
-      sessionSeq: 1
+      sessionSeq: 1,
+      approvalPolicy: options.approvalPolicy
     )
     let runtime = RuntimeDependencies(
       defaultModels: options.defaultModels,
@@ -92,7 +93,8 @@ extension HarnessHub {
       updatedAt: saved.updatedAt,
       isMaterialized: true,
       recorderAttached: false,
-      sessionSeq: maxSessionSeq
+      sessionSeq: maxSessionSeq,
+      approvalPolicy: saved.approvalPolicy
     )
     let runtime = RuntimeDependencies(
       defaultModels: options.defaultModels,
@@ -156,6 +158,9 @@ extension HarnessHub {
     let root = rootSession
     guard !root.isModelSwitching else {
       return rejectModel(requested: value, reason: "モデル切替を実行中のため切り替えられません。")
+    }
+    guard !isApprovalPolicySwitching else {
+      return rejectModel(requested: value, reason: "承認ポリシーの切替を実行中のためモデルを切り替えられません。")
     }
     guard root.process == .ready, let conn = root.connection else {
       return rejectModel(

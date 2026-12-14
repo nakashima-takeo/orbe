@@ -301,7 +301,8 @@ extension HarnessEngineTests {
             print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"protocolVersion":1,
               "agentCapabilities":{"sessionCapabilities":{"resume":{},"systemPrompt":{}}}}}), flush=True)
           elif m == "session/new":
-            print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1"}}), flush=True)
+            mo = \(HarnessTestSupport.defaultModeConfigOptionPython)
+            print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1","configOptions":[mo]}}), flush=True)
           elif m == "session/prompt":
             prompt_count += 1
             if prompt_count == 1:

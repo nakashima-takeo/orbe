@@ -314,25 +314,22 @@ extension HarnessEngineTests {
     pending_prompt_id, mcp_sock = None, None
     def send(obj): print(json.dumps(obj), flush=True)
     def atomic_write(path, text):
-      tmp = path + ".tmp"
-      with open(tmp, "w") as f: f.write(text)
-      os.replace(tmp, path)
+      with open(path + ".tmp", "w") as f: f.write(text)
+      os.replace(path + ".tmp", path)
     def call_mcp(sock_path, reqs):
-      s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-      s.settimeout(5); s.connect(sock_path)
+      s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(5); s.connect(sock_path)
       out = []
       for req in reqs:
-        s.sendall((json.dumps(req) + "\\n").encode())
-        buf = b""
+        s.sendall((json.dumps(req) + "\\n").encode()); buf = b""
         while not buf.endswith(b"\\n"):
           c = s.recv(4096)
           if not c: break
           buf += c
         out.append(json.loads(buf.decode()))
       s.close(); return out
+    mode_opt = \(HarnessTestSupport.defaultModeConfigOptionPython)
     for line in sys.stdin:
-      msg = json.loads(line)
-      method, mid = msg.get("method"), msg.get("id")
+      msg = json.loads(line); method, mid = msg.get("method"), msg.get("id")
       if method == "initialize":
         send({"jsonrpc": "2.0", "id": mid, "result": {
           "protocolVersion": 1, "agentInfo": {"name": "py-fake", "version": "0.1"},
@@ -340,7 +337,10 @@ extension HarnessEngineTests {
       elif method == "session/new":
         servers = msg.get("params", {}).get("mcpServers", [])
         if servers: mcp_sock = servers[0]["args"][1]
-        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s-py", "configOptions": []}})
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s-py", "configOptions": [mode_opt]}})
+      elif method == "session/set_config_option":
+        mode_opt["currentValue"] = msg["params"]["value"]
+        send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": [mode_opt]}})
       elif method == "session/prompt":
         pending_prompt_id = mid; atomic_write(prompt_flag, "1")
       elif method == "session/cancel" and mode == "perm":

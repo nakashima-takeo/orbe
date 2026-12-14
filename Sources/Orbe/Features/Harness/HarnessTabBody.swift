@@ -373,6 +373,7 @@ extension HarnessTabBody {
   fileprivate static func makeFatalSnapshot(from hub: HarnessHub) -> HarnessConversationSnapshot {
     HarnessConversationSnapshot(
       cwd: hub.cwd,
+      approvalPolicy: hub.approvalPolicy,
       sessions: hub.sessionList.map { session in
         HarnessFrozenSession(
           id: session.id,

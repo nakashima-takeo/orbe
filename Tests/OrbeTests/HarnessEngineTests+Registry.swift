@@ -320,8 +320,13 @@ extension HarnessEngineTests {
             }}), flush=True)
           elif method in ("session/new", "session/resume"):
             sid = msg.get("params", {}).get("sessionId", "s")
+            mode_opt = \(HarnessTestSupport.defaultModeConfigOptionPython)
             print(json.dumps({"jsonrpc": "2.0", "id": mid,
-              "result": {"sessionId": sid, "configOptions": []}}), flush=True)
+              "result": {"sessionId": sid, "configOptions": [mode_opt]}}), flush=True)
+          elif method == "session/set_config_option":
+            mode_opt["currentValue"] = msg["params"]["value"]
+            print(json.dumps({"jsonrpc": "2.0", "id": mid,
+              "result": {"configOptions": [mode_opt]}}), flush=True)
           elif method == "session/prompt":
             print(json.dumps({"jsonrpc": "2.0", "id": mid,
               "result": {"stopReason": "end_turn"}}), flush=True)
@@ -350,7 +355,8 @@ extension HarnessEngineTests {
           print(json.dumps(obj), flush=True)
       opts = [{"id": "model", "name": "Model", "category": "model", "type": "select",
                "currentValue": "fake-small",
-               "options": [{"value": "fake-small", "name": "S"}, {"value": "fake-large", "name": "L"}]}]
+               "options": [{"value": "fake-small", "name": "S"}, {"value": "fake-large", "name": "L"}]},
+              \(HarnessTestSupport.defaultModeConfigOptionPython)]
       for line in sys.stdin:
         msg = json.loads(line)
         method, mid = msg.get("method"), msg.get("id")
@@ -367,6 +373,10 @@ extension HarnessEngineTests {
           send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
         elif method == "session/set_config_option":
           target = msg["params"]["value"]
+          if msg["params"].get("configId") == "mode":
+            opts[1]["currentValue"] = target
+            send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": opts}})
+            continue
           def handle_set(req_id, val):
             tmp = req_flag + ".tmp"
             with open(tmp, "w") as f: f.write("1")

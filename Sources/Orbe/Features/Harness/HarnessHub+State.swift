@@ -18,9 +18,18 @@ extension HarnessHub {
   var modelSwitchBlocker: HarnessModelSwitchBlocker? {
     if closing { return .closing }
     let root = rootSession
-    if root.isModelSwitching { return .switching }
+    if root.isModelSwitching || isApprovalPolicySwitching { return .switching }
     if root.process != .ready || root.connection == nil { return .notReady }
     if root.turn != nil || root.hasStartingInbox { return .turnActive }
+    return nil
+  }
+
+  var approvalPolicySwitchBlocker: HarnessApprovalPolicySwitchBlocker? {
+    if closing { return .closing }
+    if isApprovalPolicySwitching { return .switching }
+    let root = rootSession
+    if root.isModelSwitching { return .modelSwitching }
+    if root.process != .ready || root.connection == nil { return .notReady }
     return nil
   }
 
@@ -33,11 +42,14 @@ extension HarnessHub {
     }
   }
 
-  /// 親セッションのターン実行中・モデル切替中・未準備中に受信箱へ待機している利用者入力（表示原文）。
+  /// 親セッションのターン実行中・モデル／承認ポリシー切替中・未準備中に受信箱へ待機している利用者入力（表示原文）。
   var queuedHumanInputs: [String] {
     guard !closing else { return [] }
     let root = rootSession
-    guard root.turn != nil || root.isModelSwitching || root.process != .ready else { return [] }
+    guard
+      root.turn != nil || root.isModelSwitching || isApprovalPolicySwitching
+        || root.process != .ready
+    else { return [] }
     return root.inbox.compactMap { item in
       switch item.delivery.kind {
       case .human, .skill: item.delivery.shown

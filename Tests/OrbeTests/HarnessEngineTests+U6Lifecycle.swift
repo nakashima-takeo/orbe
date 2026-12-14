@@ -59,7 +59,11 @@ extension HarnessEngineTests {
       "        if '--relay' in args:",
       "          write_atomic(mcp_path, args[args.index('--relay') + 1])",
       "    sid = msg.get('params', {}).get('sessionId', 's1')",
-      "    print(json.dumps({'jsonrpc':'2.0','id':mid,'result':{'sessionId':sid,'configOptions':[]}}), flush=True)",
+      "    mo = \(HarnessTestSupport.defaultModeConfigOptionPython)",
+      "    print(json.dumps({'jsonrpc':'2.0','id':mid,'result':{'sessionId':sid,'configOptions':[mo]}}), flush=True)",
+      "  elif method == 'session/set_config_option':",
+      "    mo['currentValue'] = msg['params']['value']",
+      "    print(json.dumps({'jsonrpc':'2.0','id':mid,'result':{'configOptions':[mo]}}), flush=True)",
       "  elif method == 'session/prompt':",
       "    print(json.dumps({'jsonrpc':'2.0','id':mid,'result':{'stopReason':'end_turn'}}), flush=True)",
     ]

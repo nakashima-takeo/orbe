@@ -14,6 +14,7 @@ struct HarnessInboxItem: Equatable, Sendable {
 
 final class HarnessTurnState {
   var cancelled: HarnessCancelCause?
+  var forcedFailureReason: String?
 }
 
 enum HarnessTurnResult: Equatable {
@@ -26,6 +27,9 @@ enum HarnessTurnResult: Equatable {
 protocol HarnessSessionHost: AnyObject {
   var isClosing: Bool { get }
   var cwd: String { get }
+  var approvalPolicy: HarnessApprovalPolicy { get }
+  var approvalPolicyRevision: UInt64 { get }
+  var isApprovalPolicySwitching: Bool { get }
   var adapterLauncher: HarnessAdapterLauncher { get }
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
@@ -47,6 +51,7 @@ protocol HarnessSessionHost: AnyObject {
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
   func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult)
   func onChildConnectFailed(_ session: HarnessSession, reason: String)
+  func onChildApprovalPolicySyncFailed(_ session: HarnessSession, reason: String)
   func onTopSessionExited(_ reason: HarnessACPExitReason)
   func onRootStartingInboxEnqueued()
 }
@@ -86,6 +91,7 @@ final class HarnessSession {
   var opening = false
   var openCancelled = false
   var isModelSwitching = false
+  var appliedApprovalRevision: UInt64 = 0
   var stopped = false
   var hasFailedInitialConnect = false
   var connection: HarnessACPConnection?

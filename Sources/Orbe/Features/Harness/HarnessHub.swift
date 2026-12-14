@@ -16,6 +16,7 @@ final class HarnessHub: HarnessSessionHost {
     let isMaterialized: Bool
     let recorderAttached: Bool
     let sessionSeq: Int
+    let approvalPolicy: HarnessApprovalPolicy
   }
 
   struct RuntimeDependencies {
@@ -49,6 +50,9 @@ final class HarnessHub: HarnessSessionHost {
 
   private(set) var title: String
   private(set) var updatedAt: Date
+  var approvalPolicy: HarnessApprovalPolicy
+  var approvalPolicyRevision: UInt64 = 0
+  var isApprovalPolicySwitching = false
   private(set) var hasUnreadCompletion = false
   private(set) var isMaterialized: Bool
   private(set) var hasEstablishedConnection = false
@@ -83,6 +87,7 @@ final class HarnessHub: HarnessSessionHost {
     self.isMaterialized = metadata.isMaterialized
     self.recorderAttached = metadata.recorderAttached
     self.sessionSeq = metadata.sessionSeq
+    self.approvalPolicy = metadata.approvalPolicy
     self.defaultModels = runtime.defaultModels
     self.adapterLauncher = runtime.adapterLauncher
     self.contextProvider = runtime.contextProvider
@@ -304,6 +309,7 @@ final class HarnessHub: HarnessSessionHost {
       createdAt: createdAt,
       updatedAt: now,
       clearClosure: pendingClearClosure,
+      approvalPolicy: approvalPolicy,
       sessions: syncItems
     )
     if store.syncConversation(batch) {

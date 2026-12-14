@@ -71,7 +71,7 @@ final class FakeACPServer {
     return Self.models.contains(resolved) ? resolved : nil
   }
 
-  func makeConfigOptions(currentModel: String) -> [[String: Any]] {
+  func makeConfigOptions(currentModel: String, currentMode: String) -> [[String: Any]] {
     let flat = Self.models.map { ["value": $0, "name": $0] }
     let options: [[String: Any]]
     if config.groupedModels {
@@ -79,7 +79,16 @@ final class FakeACPServer {
     } else {
       options = flat
     }
+    let modeOptions = config.cliStyle.modeOptions.map { ["value": $0, "name": $0] }
     return [
+      [
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": currentMode,
+        "options": modeOptions,
+      ],
       [
         "id": "model",
         "name": "Model",
@@ -87,7 +96,7 @@ final class FakeACPServer {
         "type": "select",
         "currentValue": currentModel,
         "options": options,
-      ]
+      ],
     ]
   }
 
@@ -184,13 +193,16 @@ final class FakeACPServer {
       id: sessionId,
       resumed: resumed,
       params: params,
-      initialModel: Self.models[0]
+      initialModel: Self.models[0],
+      initialMode: config.cliStyle.initialMode
     )
     stateLock.lock()
     sessions[sessionId] = session
     stateLock.unlock()
 
-    var result: [String: Any] = ["configOptions": makeConfigOptions(currentModel: session.model)]
+    var result: [String: Any] = [
+      "configOptions": makeConfigOptions(currentModel: session.model, currentMode: session.mode)
+    ]
     if !resumed { result["sessionId"] = sessionId }
     sendResult(id: id, result: result)
   }
@@ -198,17 +210,38 @@ final class FakeACPServer {
   private func handleSetConfigOption(id: Any, params: [String: Any]) {
     guard let sessionId = params["sessionId"] as? String,
       let session = session(for: sessionId),
-      let rawValue = params["value"] as? String,
-      let resolved = resolveModel(rawValue)
+      let rawValue = params["value"] as? String
     else {
       let requested = params["value"].map { String(describing: $0) } ?? "nil"
-      sendError(id: id, code: -32602, message: "unknown model: \(requested)")
+      sendError(id: id, code: -32602, message: "invalid config option: \(requested)")
+      return
+    }
+    let configId = params["configId"] as? String ?? "model"
+    if configId == "mode" {
+      guard config.cliStyle.modeOptions.contains(rawValue) else {
+        sendError(id: id, code: -32602, message: "unknown mode: \(rawValue)")
+        return
+      }
+      stateLock.lock()
+      session.mode = rawValue
+      let model = session.model
+      stateLock.unlock()
+      sendResult(
+        id: id,
+        result: ["configOptions": makeConfigOptions(currentModel: model, currentMode: rawValue)])
+      return
+    }
+    guard let resolved = resolveModel(rawValue) else {
+      sendError(id: id, code: -32602, message: "unknown model: \(rawValue)")
       return
     }
     stateLock.lock()
     session.model = resolved
+    let mode = session.mode
     stateLock.unlock()
-    sendResult(id: id, result: ["configOptions": makeConfigOptions(currentModel: resolved)])
+    sendResult(
+      id: id,
+      result: ["configOptions": makeConfigOptions(currentModel: resolved, currentMode: mode)])
   }
 
   private func handlePrompt(id: Any, params: [String: Any]) {
@@ -232,6 +265,12 @@ final class FakeACPServer {
     stateLock.lock()
     defer { stateLock.unlock() }
     return session.model
+  }
+
+  func currentMode(of session: FakeSession) -> String {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return session.mode
   }
 
   func setSessionModel(_ session: FakeSession, to model: String) {

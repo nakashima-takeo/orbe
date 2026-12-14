@@ -21,6 +21,15 @@ enum HarnessApprovalPolicy: String, CaseIterable, Codable, Equatable, Sendable {
     case .never: .harnessApprovalPolicyNeverDesc
     }
   }
+
+  /// 履歴・エラー文言に記録する日本語表示名。
+  var jaLabel: String {
+    switch self {
+    case .ask: "確認あり"
+    case .auto: "自動判定"
+    case .never: "確認なし"
+    }
+  }
 }
 
 extension HarnessApprovalPolicy: SettingConvertible {

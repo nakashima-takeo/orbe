@@ -65,8 +65,16 @@ final class HarnessInquiryQueue {
     case question(([String]) -> Void)
   }
 
+  struct DrainedPermission {
+    let sessionId: String
+    let historyTitle: String
+    let optionId: String
+    let continuation: CheckedContinuation<HarnessACPPermissionOutcome, Never>
+  }
+
   private struct Entry {
     let inquiry: HarnessInquiry
+    let historyTitle: String?
     let resolver: Resolver
   }
 
@@ -89,6 +97,7 @@ final class HarnessInquiryQueue {
   func enqueuePermission(
     sessionId: String,
     inquiry permission: HarnessPermissionInquiry,
+    historyTitle: String? = nil,
     onChanged: @escaping @MainActor () -> Void
   ) async -> HarnessACPPermissionOutcome {
     permissionSeq += 1
@@ -98,6 +107,7 @@ final class HarnessInquiryQueue {
       sessionId: sessionId,
       kind: .permission(permission)
     )
+    let resolvedHistoryTitle = historyTitle ?? permission.title
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         // 登録直前のキャンセル競合で永久待機になるのを防ぐためボディ内で再確認する。
@@ -105,7 +115,13 @@ final class HarnessInquiryQueue {
           continuation.resume(returning: .cancelled)
           return
         }
-        entries.append(Entry(inquiry: inquiry, resolver: .permission(continuation)))
+        entries.append(
+          Entry(
+            inquiry: inquiry,
+            historyTitle: resolvedHistoryTitle,
+            resolver: .permission(continuation)
+          )
+        )
         onChanged()
       }
     } onCancel: {
@@ -129,7 +145,7 @@ final class HarnessInquiryQueue {
       sessionId: sessionId,
       kind: .question(questions: questions)
     )
-    entries.append(Entry(inquiry: inquiry, resolver: .question(onAnswer)))
+    entries.append(Entry(inquiry: inquiry, historyTitle: nil, resolver: .question(onAnswer)))
     return id
   }
 
@@ -172,6 +188,33 @@ final class HarnessInquiryQueue {
     entries.removeAll()
     cancelResolvers(removed)
     return true
+  }
+
+  /// 質問型を除外し、自動許可できる保留許可要求だけをキューから回収する（継続の再開は呼び出し元が DB 同期後に行う）。
+  func drainResolvablePermissions(
+    selectOption: ([HarnessACPPermissionOption]) -> String?
+  ) -> [DrainedPermission] {
+    var kept: [Entry] = []
+    var drained: [DrainedPermission] = []
+    for entry in entries {
+      if case .permission(let permission) = entry.inquiry.kind,
+        case .permission(let continuation) = entry.resolver,
+        let optionId = selectOption(permission.options)
+      {
+        drained.append(
+          DrainedPermission(
+            sessionId: entry.inquiry.sessionId,
+            historyTitle: entry.historyTitle ?? permission.title,
+            optionId: optionId,
+            continuation: continuation
+          )
+        )
+      } else {
+        kept.append(entry)
+      }
+    }
+    entries = kept
+    return drained
   }
 
   @discardableResult

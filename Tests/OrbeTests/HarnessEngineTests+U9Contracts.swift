@@ -298,7 +298,8 @@ extension HarnessEngineTests {
         return [{"id": "model", "name": "Model", "category": "model", "type": "select",
           "currentValue": current_model,
           "options": [{"value": "fake-small", "name": "Fake Small"},
-                      {"value": "fake-large", "name": "Fake Large"}]}]
+                      {"value": "fake-large", "name": "Fake Large"}]},
+          \(HarnessTestSupport.defaultModeConfigOptionPython)]
       for line in sys.stdin:
         msg = json.loads(line)
         m, mid = msg.get("method"), msg.get("id")
