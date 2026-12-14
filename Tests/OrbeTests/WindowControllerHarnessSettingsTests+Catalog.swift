@@ -36,6 +36,11 @@ extension WindowControllerHarnessSettingsTests {
     try Data("---\ndescription: role\n---\nbody\n".utf8).write(to: file)
   }
 
+  private func readAXValue(from object: NSObject, forKey key: String) -> Any? {
+    guard object.responds(to: NSSelectorFromString(key)) else { return nil }
+    return object.value(forKey: key)
+  }
+
   private func findGearButtonLabel(in window: NSWindow) throws -> String? {
     let selector = NSSelectorFromString("setAccessibilityEnhancedUserInterface:")
     let previous =
@@ -56,12 +61,15 @@ extension WindowControllerHarnessSettingsTests {
     while !queue.isEmpty {
       let current = queue.removeFirst()
       guard visited.insert(ObjectIdentifier(current)).inserted else { continue }
-      let role = current.value(forKey: "accessibilityRole") as? String
-      let label = current.value(forKey: "accessibilityLabel") as? String
-      if role == NSAccessibility.Role.button.rawValue, let label, label.contains("⌘,") {
+      let rawRole = readAXValue(from: current, forKey: "accessibilityRole")
+      let role =
+        (rawRole as? NSAccessibility.Role)
+        ?? (rawRole as? String).map(NSAccessibility.Role.init)
+      let label = readAXValue(from: current, forKey: "accessibilityLabel") as? String
+      if role == .button, let label, label.contains("⌘,") {
         return label
       }
-      if let children = current.value(forKey: "accessibilityChildren") as? [Any] {
+      if let children = readAXValue(from: current, forKey: "accessibilityChildren") as? [Any] {
         for child in children {
           if let obj = child as? NSObject { queue.append(obj) }
         }

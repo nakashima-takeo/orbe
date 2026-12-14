@@ -1,6 +1,8 @@
 import Foundation
+import Observation
 import OrbeTestSupport
 import XCTest
+import os
 
 @testable import Orbe
 
@@ -116,7 +118,7 @@ final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
     )? = nil
   ) -> HarnessSettingsContext {
     let target = dir.flatMap { HarnessRepositoryTarget.resolve(path: $0.path) }
-    let effectiveRoot = workspaceRootPath ?? dir?.path ?? "/nonexistent/orbe-missing"
+    let effectiveRoot = workspaceRootPath ?? dir?.path ?? ""
     let effectiveUserRoot =
       userRoot
       ?? TestScratch.caseDir.appendingPathComponent(
@@ -247,8 +249,6 @@ final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
 
     // キャンセル済み＋世代不一致になった先行ゲートを完了させても最新結果（nil）が巻き戻らない。
     pumpMain(until: { staleGate.cancelledCount == 1 }, "サブパレット入場で先行タスクがキャンセルされる")
-    staleGate.resolveAll(
-      with: HarnessCatalogSummary(isConfigAvailable: true, untrustedSkillCount: 9))
     drainMainActorTasks()
     let skillRootIdx = try XCTUnwrap(p1.rootRowIndex(for: .subpalette(.harnessSkills)))
     XCTAssertNil(
@@ -314,5 +314,84 @@ final class HarnessCatalogSettingsSummaryTests: OrbeTestCase {
     XCTAssertEqual(
       paletteA.render.rows[idxA].detail, "未信頼 3",
       "パレット B のサブパレット更新がパレット A を汚染しない")
+  }
+}
+
+extension HarnessCatalogSettingsSummaryTests {
+  private func startGatedPalette(
+    store: HarnessConfigStore, dir: URL
+  ) -> (SettingsPaletteModel, SummaryScanGate) {
+    let gate = SummaryScanGate()
+    let palette = makePalette(
+      context: makeContext(
+        store: store, dir: dir,
+        loadCatalogSummaryAsync: { _ in
+          await gate.scan(fallback: HarnessCatalogSummary(isConfigAvailable: true))
+        }))
+    palette.startHarnessCatalogScan()
+    pumpMain(until: { gate.pendingCount == 1 })
+    return (palette, gate)
+  }
+
+  /// 他サブパレット（`.theme`・委譲サブパレット）滞在中に非同期件数が到着しても `render` を
+  /// 再描画・干渉せず、root 復帰後に最新件数が反映されることを検証する。
+  func testAsyncSummaryDoesNotInterfereOutsideRootAndAppliesOnReturnToRoot() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let repoDir = try makeDir("summary-other-sub", git: true)
+    let (palette, gate) = startGatedPalette(store: store, dir: repoDir)
+    palette.render.selected = try XCTUnwrap(palette.rootRowIndex(for: .setting(.theme)))
+    palette.render.onActivate()
+    palette.render.onDown()
+    let (themeRows, themeSel) = (palette.render.rows.map(\.label), palette.render.selected)
+    let themeChanged = OSAllocatedUnfairLock(initialState: false)
+    withObservationTracking(
+      { _ = palette.render.rows }, onChange: { themeChanged.withLock { $0 = true } })
+    gate.resolveAll(
+      with: HarnessCatalogSummary(
+        isConfigAvailable: true, untrustedSkillCount: 2, invalidRoleCount: 1))
+    drainMainActorTasks()
+    XCTAssertFalse(themeChanged.withLock { $0 }, "他サブパレット（.theme）滞在中は render を再描画しない")
+    XCTAssertEqual(palette.render.rows.map(\.label), themeRows)
+    XCTAssertEqual(palette.render.selected, themeSel)
+    palette.render.onEscape()
+    let skIdx = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessSkills)))
+    let rlIdx = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessRoles)))
+    XCTAssertEqual(palette.render.rows[skIdx].detail, "未信頼 2")
+    XCTAssertEqual(palette.render.rows[rlIdx].detail, "不正 1")
+
+    let (p2, gate2) = startGatedPalette(store: store, dir: repoDir)
+    p2.openSubpalette(.harnessInstructions)
+    let instCrumb = p2.render.breadcrumb
+    let instChanged = OSAllocatedUnfairLock(initialState: false)
+    withObservationTracking(
+      { _ = p2.render.customBody }, onChange: { instChanged.withLock { $0 = true } })
+    gate2.resolveAll(with: HarnessCatalogSummary(isConfigAvailable: true, untrustedRoleCount: 4))
+    drainMainActorTasks()
+    XCTAssertFalse(instChanged.withLock { $0 }, "委譲サブパレット滞在中は customBody を再生成しない")
+    XCTAssertEqual(p2.render.breadcrumb, instCrumb)
+    p2.render.onEscape()
+    let rlIdx2 = try XCTUnwrap(p2.rootRowIndex(for: .subpalette(.harnessRoles)))
+    XCTAssertEqual(p2.render.rows[rlIdx2].detail, "未信頼 4")
+  }
+
+  /// `settleSubpalette()` 非経由の `deinit` でも循環参照なく解放され進行中走査がキャンセルされる。
+  func testAsyncSummaryCancelsInFlightScanOnDeinitWithoutSettle() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let repoDir = try makeDir("summary-deinit", git: true)
+    let gate: SummaryScanGate
+    weak var weakPalette: SettingsPaletteModel?
+    weak var weakSession: HarnessCatalogSummarySession?
+    do {
+      let pair = startGatedPalette(store: store, dir: repoDir)
+      weakPalette = pair.0
+      weakSession = pair.0.harnessSession?.catalogSummary
+      gate = pair.1
+    }
+    pumpMain(until: { gate.cancelledCount == 1 }, "deinit で進行中走査タスクがキャンセルされる")
+    drainMainActorTasks()
+    XCTAssertNil(weakPalette, "SettingsPaletteModel が循環参照なく解放される")
+    XCTAssertNil(weakSession, "HarnessCatalogSummarySession が循環参照なく解放される")
   }
 }

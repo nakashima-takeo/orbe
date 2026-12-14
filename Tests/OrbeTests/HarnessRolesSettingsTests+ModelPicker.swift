@@ -64,6 +64,14 @@ extension HarnessRolesSettingsTests {
     palette.render.selected = try assignEditRowIndex(of: .model, in: ctrl)
     palette.render.onActivate()
 
+    // 入力欄は自由入力モード（fieldIsFilter == false）で、←/→ でモデル選択面から離脱しない。
+    let pickerPage: HarnessRolesSubpaletteController.Page = .assignmentModelPicker(
+      roleName: "reviewer", scopeTab: .global, kind: .claude, returnTo: .list)
+    XCTAssertTrue(palette.render.fieldVisible && !palette.render.fieldIsFilter)
+    XCTAssertFalse(palette.render.onRight())
+    palette.render.onLeft()
+    XCTAssertEqual(ctrl.page, pickerPage)
+
     // 初期選択は現在モデル claude-opus-4-6 に着地する。
     XCTAssertEqual(ctrl.modelPickerRows[palette.render.selected], .cachedOption("claude-opus-4-6"))
 
@@ -103,8 +111,9 @@ extension HarnessRolesSettingsTests {
     palette.render.onEscape()
     XCTAssertEqual(
       ctrl.page, .assignment(roleName: "reviewer", scopeTab: .global, returnTo: .list))
-    XCTAssertEqual(palette.render.query, "", "Esc 復帰時に query がクリアされる")
-    XCTAssertEqual(store.roleAssignment(for: "reviewer", scope: .global)?.model, "claude-opus-4-6")
+    XCTAssertTrue(
+      palette.render.query.isEmpty
+        && store.roleAssignment(for: "reviewer", scope: .global)?.model == "claude-opus-4-6")
   }
 
   /// 未接続（キャッシュ空）環境で未接続案内を出しつつ任意有効モデル ID を自由入力保存でき、
@@ -156,5 +165,42 @@ extension HarnessRolesSettingsTests {
     XCTAssertEqual(
       store.roleAssignment(for: "builder", scope: .global),
       HarnessRoleAssignment(kind: .codex, model: nil))
+  }
+
+  /// モデル選択面の `breadcrumb` が役割名を含まない固定短文に留まり、`caption` へ無害化済み役割名
+  /// （長名・制御文字混入名を含む）が表示されることを日英両言語で検証する。
+  func testModelPickerKeepsFixedBreadcrumbAndShowsSanitizedRoleNameInCaption() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let repoDir = try makeDir("role-picker-crumb", git: true)
+    let longRole = String(repeating: "r", count: 64)
+    try writeRole(at: repoDir.appendingPathComponent(".orbe/roles/\(longRole).md"))
+    try store.setRoleAssignment(
+      HarnessRoleAssignment(kind: .claude, model: nil), for: longRole, scope: .global)
+
+    let ctx = makeContext(store: store, dir: repoDir)
+    for (lang, expectedCrumb, expectedCaption) in [
+      (Language.ja, "‹ モデル (claude)", "役割: \(longRole)"),
+      (Language.en, "‹ Model (claude)", "Role: \(longRole)"),
+    ] {
+      let (palette, ctrl) = try openRoles(context: ctx, language: lang)
+      palette.render.onTapSegment(1)
+      palette.render.selected = try assignListRowIndex(of: longRole, in: ctrl)
+      palette.render.onActivate()
+      palette.render.selected = try assignEditRowIndex(of: .model, in: ctrl)
+      palette.render.onActivate()
+
+      XCTAssertEqual(palette.render.breadcrumb, expectedCrumb, "breadcrumb に役割名を埋め込まない")
+      XCTAssertFalse(palette.render.breadcrumb?.contains(longRole) ?? false)
+      XCTAssertEqual(palette.render.caption, expectedCaption, "長名役割は caption へ表示する")
+    }
+
+    // 制御文字・Bidi を含む役割名でも caption 側で無害化され breadcrumb には混入しない。
+    let (palette, ctrl) = try openRoles(context: ctx, language: .ja)
+    ctrl.page = .assignmentModelPicker(
+      roleName: "rev\u{202E}\nname", scopeTab: .workspace, kind: .codex, returnTo: .list)
+    palette.rebuildFromSubpalette(refocus: false)
+    XCTAssertEqual(palette.render.breadcrumb, "‹ モデル (codex)")
+    XCTAssertEqual(palette.render.caption, "役割: rev name")
   }
 }

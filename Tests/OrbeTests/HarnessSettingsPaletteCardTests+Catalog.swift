@@ -9,69 +9,10 @@ import XCTest
 /// `queryField` の `.onSubmitIgnoringKeyRepeat` リピート貫通遮断、スキル詳細の不可視文字警告・
 /// 復号 `body` 全文コピー、および遷移直後の `Enter`/`⌫` キーリピート抑止を守る。
 extension HarnessSettingsPaletteCardTests {
-  private struct CatalogAXNode {
-    let raw: NSObject
-
-    var role: NSAccessibility.Role? {
-      if let role = readValue(forKey: "accessibilityRole") as? NSAccessibility.Role {
-        return role
-      }
-      return (readValue(forKey: "accessibilityRole") as? String).map(NSAccessibility.Role.init)
-    }
-
-    var label: String? { readValue(forKey: "accessibilityLabel") as? String }
-    var title: String? { readValue(forKey: "accessibilityTitle") as? String }
-    var stringValue: String? { readValue(forKey: "accessibilityValue") as? String }
-    var frame: NSRect { (readValue(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero }
-    var children: [Any] { (readValue(forKey: "accessibilityChildren") as? [Any]) ?? [] }
-
-    func performPress() -> Bool {
-      (raw as AnyObject).accessibilityPerformPress?() == true
-    }
-
-    private func readValue(forKey key: String) -> Any? {
-      guard raw.responds(to: NSSelectorFromString(key)) else { return nil }
-      return raw.value(forKey: key)
-    }
-  }
-
-  private func enableCatalogAX() {
-    let selector = NSSelectorFromString("setAccessibilityEnhancedUserInterface:")
-    guard NSApp.responds(to: selector) else { return }
-    let previous = (NSApp.value(forKey: "accessibilityEnhancedUserInterface") as? Bool) ?? false
-    NSApp.setValue(true, forKey: "accessibilityEnhancedUserInterface")
-    addTeardownBlock {
-      MainActor.assumeIsolated {
-        NSApp.setValue(previous, forKey: "accessibilityEnhancedUserInterface")
-      }
-    }
-  }
-
-  private func catalogAXNodes(in window: NSWindow) throws -> [CatalogAXNode] {
-    flush(window)
-    let root = try XCTUnwrap(window.contentView)
-    var result: [CatalogAXNode] = []
-    var queue: [NSObject] = [root]
-    var visited: Set<ObjectIdentifier> = []
-    while !queue.isEmpty {
-      let current = queue.removeFirst()
-      guard visited.insert(ObjectIdentifier(current)).inserted else { continue }
-      let node = CatalogAXNode(raw: current)
-      result.append(node)
-      for child in node.children {
-        if let object = child as? NSObject { queue.append(object) }
-      }
-      if let view = current as? NSView {
-        for subview in view.subviews { queue.append(subview) }
-      }
-    }
-    return result
-  }
-
   /// 実窓 `PaletteCard` の `customContent` 行で、`enabled == false` の行への実マウスクリックが
   /// `onTapRow` を一切呼ばず遮断される一方、`enabled == true` の行は正常に反応することを検証する。
   func testPaletteCardBlocksDisabledCustomRowTapAndAllowsEnabledCustomRowTap() throws {
-    enableCatalogAX()
+    enableSwiftUIAccessibility()
     let model = PaletteModel()
     model.fieldVisible = false
     var tappedIndices: [Int] = []
@@ -80,7 +21,8 @@ extension HarnessSettingsPaletteCardTests {
       PaletteModel.RowItem(
         label: "disabled-custom", enabled: false,
         customContent: AnyView(
-          HarnessCatalogRowContent(leading: nil, title: "DISABLED_CUSTOM_ROW", showsChevron: true)
+          HarnessCatalogRowContent(
+            leading: nil, title: "DISABLED_CUSTOM_ROW", showsChevron: true, isEnabled: false)
         )),
       PaletteModel.RowItem(
         label: "enabled-custom", enabled: true,
@@ -91,7 +33,7 @@ extension HarnessSettingsPaletteCardTests {
 
     let window = mount(model)
     placeOffscreen(window)
-    let nodes = try catalogAXNodes(in: window)
+    let nodes = try accessibilityNodes(in: window)
 
     let disabledText = try XCTUnwrap(
       nodes.first { $0.stringValue == "DISABLED_CUSTOM_ROW" || $0.title == "DISABLED_CUSTOM_ROW" })
@@ -165,7 +107,7 @@ extension HarnessSettingsPaletteCardTests {
   /// スキル詳細面の実窓キーリピート抑止（遷移直後の `Enter`・信頼直後の `⌫`）と、
   /// 不可視文字警告バナー表示・復号 `body` 全文コピーを実描画で検証する。
   func testSkillDetailSuppressesRepeatKeysAndCopiesRawBodyWithHiddenWarning() throws {
-    enableCatalogAX()
+    enableSwiftUIAccessibility()
     let store = HarnessConfigStore.open()
     defer { store.close() }
     let repoDir = try makeDir("card-skill-detail", git: true)
@@ -216,19 +158,95 @@ extension HarnessSettingsPaletteCardTests {
     .environment(\.localization, l10n)
     let detailWin = host(NSHostingView(rootView: detailView), size: NSSize(width: 520, height: 500))
 
-    let nodes = try catalogAXNodes(in: detailWin)
+    let nodes = try accessibilityNodes(in: detailWin)
     let texts = nodes.compactMap { $0.stringValue ?? $0.title }
     XCTAssertTrue(
       texts.contains(l10n.string(.settingsHarnessCatHiddenWarn)),
       "不可視文字警告バナーが表示される")
     let copyButton = try XCTUnwrap(
-      nodes.first {
-        $0.role == .button
-          && ($0.label == l10n.string(.settingsHarnessSharedCopyRaw)
-            || $0.title == l10n.string(.settingsHarnessSharedCopyRaw))
-      })
+      findButton(titled: l10n.string(.settingsHarnessSharedCopyRaw), in: nodes))
     XCTAssertTrue(copyButton.performPress())
     XCTAssertEqual(copied, [try XCTUnwrap(entry.body)], "原文をコピーは復号済み body 全文を渡す")
     XCTAssertTrue(copied[0].contains("\u{202E}"))
+  }
+
+  private func measureGreenProbeSignal(in model: PaletteModel) throws -> CGFloat {
+    let dark = NSAppearance(named: .darkAqua)
+    let card = PaletteCard(model: model, maxHeight: 140)
+      .frame(width: 240)
+      .background(Color.black)
+    let view = NSHostingView(rootView: card)
+    view.frame = NSRect(x: 0, y: 0, width: 240, height: 140)
+    view.appearance = dark
+    let window = host(view, size: view.frame.size)
+    window.appearance = dark
+    flush(window)
+    let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: rep)
+    var maxSignal: CGFloat = 0
+    for y in stride(from: 0, to: rep.pixelsHigh, by: 3) {
+      for x in stride(from: 0, to: rep.pixelsWide, by: 3) {
+        guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+        maxSignal = max(maxSignal, c.greenComponent - c.redComponent)
+      }
+    }
+    return maxSignal
+  }
+
+  /// `PaletteCard` の `enabled: false, dimmed: false` カスタム行（`UpdateVersionRow` 相当）で
+  /// 一律減光退行が起きず、`HarnessCatalogRowContent(isEnabled: false)` の非活性役割行では
+  /// 減光とタップ遮断の両契約を満たすことを実描画で検証する。
+  func testPaletteCardPreservesDisabledInfoRowOpacityAndDimsDisabledHarnessRoleRow() throws {
+    let greenSwatch = Color(nsColor: NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1))
+    func makeCustomModel(enabled: Bool, content: AnyView) -> PaletteModel {
+      let model = PaletteModel()
+      model.fieldVisible = false
+      model.rows = [
+        PaletteModel.RowItem(
+          label: "probe", enabled: enabled, dimmed: false, customContent: content),
+        PaletteModel.RowItem(label: "selected-anchor", enabled: true),
+      ]
+      model.selected = 1
+      return model
+    }
+
+    // 1. UpdateVersionRow 相当（enabled: false, dimmed: false）は enabled: true と同輝度で減光しない。
+    let infoProbe = AnyView(Rectangle().fill(greenSwatch).frame(width: 44, height: 16))
+    let enabledInfoSignal = try measureGreenProbeSignal(
+      in: makeCustomModel(enabled: true, content: infoProbe))
+    let disabledInfoSignal = try measureGreenProbeSignal(
+      in: makeCustomModel(enabled: false, content: infoProbe))
+    XCTAssertGreaterThan(enabledInfoSignal, 0.35, "前提: 純緑プローブが描画される")
+    XCTAssertEqual(
+      disabledInfoSignal, enabledInfoSignal, accuracy: 0.02,
+      "PaletteCard は enabled: false, dimmed: false のカスタム行を減光しない")
+
+    // 実 Update サブパレットのバージョン行も enabled == false && dimmed == false の契約を保つ。
+    let updatePalette = SettingsPaletteModel(
+      values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
+      fontNames: ["Menlo"], agents: ["claude"],
+      localization: LocalizationStore(language: .ja),
+      update: UpdateState(currentVersion: "1.0.0"))
+    updatePalette.rebuildUpdate()
+    XCTAssertFalse(updatePalette.render.rows[1].enabled)
+    XCTAssertFalse(updatePalette.render.rows[1].dimmed)
+
+    // 2. HarnessCatalogRowContent(isEnabled: false) の非活性ハーネス役割行は明確に減光する。
+    let activeRoleContent = AnyView(
+      HarnessCatalogRowContent(
+        leading: AnyView(Rectangle().fill(greenSwatch).frame(width: 12, height: 12)),
+        title: "ROLE_ACTIVE", showsChevron: false, isEnabled: true))
+    let disabledRoleContent = AnyView(
+      HarnessCatalogRowContent(
+        leading: AnyView(Rectangle().fill(greenSwatch).frame(width: 12, height: 12)),
+        title: "ROLE_DISABLED", showsChevron: false, isEnabled: false))
+    let activeRoleSignal = try measureGreenProbeSignal(
+      in: makeCustomModel(enabled: true, content: activeRoleContent))
+    let disabledRoleSignal = try measureGreenProbeSignal(
+      in: makeCustomModel(enabled: false, content: disabledRoleContent))
+    XCTAssertGreaterThan(activeRoleSignal, 0.35)
+    XCTAssertLessThan(
+      disabledRoleSignal, activeRoleSignal * 0.65,
+      "HarnessCatalogRowContent(isEnabled: false) は Theme.Opacity.disabled 相当へ減光する")
   }
 }

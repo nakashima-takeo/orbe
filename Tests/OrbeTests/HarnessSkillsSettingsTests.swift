@@ -49,7 +49,7 @@ final class HarnessSkillsSettingsTests: OrbeTestCase {
       configStore: store,
       workspaceId: UUID(),
       workspaceName: "main-ws",
-      workspaceRootPath: dir?.path ?? "/nonexistent/orbe-missing",
+      workspaceRootPath: dir?.path ?? "",
       tabCwd: dir?.path,
       repositoryTarget: target,
       effectiveHarnessDefaultAgent: .claude,

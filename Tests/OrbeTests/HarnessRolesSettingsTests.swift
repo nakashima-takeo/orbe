@@ -54,7 +54,7 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
       configStore: store,
       workspaceId: workspaceId,
       workspaceName: "orbe-ws",
-      workspaceRootPath: dir?.path ?? "/nonexistent/orbe-missing",
+      workspaceRootPath: dir?.path ?? "",
       tabCwd: dir?.path,
       repositoryTarget: target,
       effectiveHarnessDefaultAgent: .claude,
@@ -65,13 +65,14 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
   }
 
   func openRoles(
-    context: HarnessSettingsContext
+    context: HarnessSettingsContext,
+    language: Language = .ja
   ) throws -> (SettingsPaletteModel, HarnessRolesSubpaletteController) {
     let palette = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"],
       agents: ["claude", "codex", "agy"],
-      localization: LocalizationStore(language: .ja),
+      localization: LocalizationStore(language: language),
       harnessContext: context)
     palette.openSubpalette(.harnessRoles)
     let ctrl = try XCTUnwrap(palette.activeSubpalette as? HarnessRolesSubpaletteController)

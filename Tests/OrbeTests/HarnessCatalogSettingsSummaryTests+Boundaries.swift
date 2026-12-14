@@ -222,4 +222,167 @@ extension HarnessCatalogSettingsSummaryTests {
       assignmentResolution: HarnessResolvedRoleAssignment(
         assignment: nil, source: .inherited, globalAssignment: nil, workspaceOverride: nil))
   }
+
+  private func makeSyntheticFullView(
+    target: HarnessRepositoryTarget?,
+    isConfigAvailable: Bool = true,
+    skippedSkills: [String] = [],
+    skippedRoles: [String] = [],
+    layerDiagnostics: [HarnessCatalogLayerDiagnostic] = [],
+    skillsIncomplete: Bool = false,
+    rolesIncomplete: Bool = false,
+    skillsContentIncomplete: Bool = false,
+    rolesContentIncomplete: Bool = false
+  ) -> HarnessCatalogFullView {
+    HarnessCatalogFullView(
+      repositoryTarget: target, isConfigAvailable: isConfigAvailable,
+      configUnavailableReason: isConfigAvailable ? nil : "locked",
+      skills: [], roles: [],
+      skippedRepositorySkills: skippedSkills, skippedRepositoryRoles: skippedRoles,
+      layerDiagnostics: layerDiagnostics,
+      userSkillsIncomplete: false, userRolesIncomplete: false,
+      repositorySkillsIncomplete: skillsIncomplete, repositoryRolesIncomplete: rolesIncomplete,
+      repositorySkillsContentIncomplete: skillsContentIncomplete,
+      repositoryRolesContentIncomplete: rolesContentIncomplete)
+  }
+
+  /// `buildCatalogWarningItems` のスキル 64 MiB／役割 16 MiB・1 件／6 件＋英語単複形・
+  /// `contentIncomplete` 重複抑止を合成 `HarnessCatalogFullView` で直接検証する。
+  func testBuildCatalogWarningItemsCoversSizeLimitsPluralsAndContentIncompleteSuppression() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let repoDir = try makeDir("warn-limits", git: true)
+    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
+    let ctx = makeContext(store: store, dir: repoDir)
+    let ja = LocalizationStore(language: .ja)
+    let en = LocalizationStore(language: .en)
+    let six = ["s1", "s2", "s3", "s4", "s5", "s6"]
+
+    let one = makeSyntheticFullView(
+      target: target, skippedSkills: ["alpha"], skippedRoles: ["beta"],
+      skillsContentIncomplete: true, rolesContentIncomplete: true)
+    let skOneEn = HarnessCatalogPresentation.buildCatalogWarningItems(
+      layerKind: .skills, full: one, context: ctx, overviewError: nil, l10n: en)
+    XCTAssertEqual(
+      skOneEn.map(\.label),
+      ["1 untrusted repository skill was skipped due to the 64 MiB limit (alpha)."],
+      "contentIncomplete でも skipped 非空なら汎用不完全行を抑止し単数形＋64 MiB を出す")
+    let rlOneEn = HarnessCatalogPresentation.buildCatalogWarningItems(
+      layerKind: .roles, full: one, context: ctx, overviewError: nil, l10n: en)
+    XCTAssertEqual(
+      rlOneEn.map(\.label),
+      ["1 untrusted repository role was skipped due to the 16 MiB limit (beta)."],
+      "役割層は 16 MiB（64 MiB 誤記なし）＋単数形")
+    let rlOneJa = HarnessCatalogPresentation.buildCatalogWarningItems(
+      layerKind: .roles, full: one, context: ctx, overviewError: nil, l10n: ja)
+    XCTAssertTrue(rlOneJa[0].label.contains("16 MiB") && !rlOneJa[0].label.contains("64 MiB"))
+
+    let many = makeSyntheticFullView(target: target, skippedSkills: six, skippedRoles: six)
+    let skSixEn = HarnessCatalogPresentation.buildCatalogWarningItems(
+      layerKind: .skills, full: many, context: ctx, overviewError: nil, l10n: en)
+    XCTAssertEqual(
+      skSixEn.map(\.label),
+      [
+        "6 untrusted repository skills were skipped due to the 64 MiB limit "
+          + "(s1, s2, s3, s4, s5, +1 more)."
+      ])
+    let rlSixEn = HarnessCatalogPresentation.buildCatalogWarningItems(
+      layerKind: .roles, full: many, context: ctx, overviewError: nil, l10n: en)
+    XCTAssertEqual(
+      rlSixEn.map(\.label),
+      [
+        "6 untrusted repository roles were skipped due to the 16 MiB limit "
+          + "(s1, s2, s3, s4, s5, +1 more)."
+      ])
+
+    let contentOnly = makeSyntheticFullView(
+      target: target, skillsContentIncomplete: true, rolesContentIncomplete: true)
+    XCTAssertEqual(
+      HarnessCatalogPresentation.buildCatalogWarningItems(
+        layerKind: .skills, full: contentOnly, context: ctx, overviewError: nil, l10n: ja
+      ).map(\.label), [ja.string(.settingsHarnessSkillIncomplete)])
+    XCTAssertEqual(
+      HarnessCatalogPresentation.buildCatalogWarningItems(
+        layerKind: .roles, full: contentOnly, context: ctx, overviewError: nil, l10n: ja
+      ).map(\.label), [ja.string(.settingsHarnessRoleIncomplete)])
+  }
+
+  /// `buildCatalogWarningItems` の層診断フィルタ＋`failure` 分離を直接検証する。
+  func testBuildCatalogWarningItemsFiltersLayerDiagnosticsAndSeparatesFailures() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let ja = LocalizationStore(language: .ja)
+    let diags: [HarnessCatalogLayerDiagnostic] = [
+      HarnessCatalogLayerDiagnostic(
+        source: .repository, kind: .root, path: "/repo",
+        diagnostic: .error(.unreadable, "root-err")),
+      HarnessCatalogLayerDiagnostic(
+        source: .repository, kind: .skills, path: "/repo/.orbe/skills",
+        diagnostic: HarnessCatalogDiagnostic(
+          severity: .warning, code: .unreadable, message: "sk-warn")),
+      HarnessCatalogLayerDiagnostic(
+        source: .repository, kind: .roles, path: "/repo/.orbe/roles",
+        diagnostic: .error(.permissionDenied, "rl-err")),
+    ]
+    let diagFull = makeSyntheticFullView(
+      target: nil, isConfigAvailable: false, layerDiagnostics: diags)
+    let unresolvedCtx = makeContext(store: store, dir: nil)
+    let skItems = HarnessCatalogPresentation.buildCatalogWarningItems(
+      layerKind: .skills, full: diagFull, context: unresolvedCtx,
+      overviewError: "save-err", l10n: ja)
+    XCTAssertEqual(skItems.map(\.failure), [true, true, false, true, false])
+    XCTAssertTrue(skItems.contains { $0.label == "/repo: root-err" && $0.failure })
+    XCTAssertTrue(skItems.contains { $0.label == "/repo/.orbe/skills: sk-warn" && !$0.failure })
+    XCTAssertFalse(skItems.contains { $0.label.contains("rl-err") }, "役割層診断はスキルへ混ぜない")
+    let rlItems = HarnessCatalogPresentation.buildCatalogWarningItems(
+      layerKind: .roles, full: diagFull, context: unresolvedCtx, overviewError: nil, l10n: ja)
+    XCTAssertTrue(rlItems.contains { $0.label == "/repo/.orbe/roles: rl-err" && $0.failure })
+    XCTAssertFalse(rlItems.contains { $0.label.contains("sk-warn") }, "スキル層診断は役割へ混ぜない")
+  }
+
+  /// `formatSkippedNames`・`formatLayerDiagnostic`・`safeDisplayName`・空一覧行 3 種を直接検証する。
+  func testFormatSkippedNamesLayerDiagnosticSafeDisplayNameAndEmptyRows() throws {
+    let ja = LocalizationStore(language: .ja)
+    let en = LocalizationStore(language: .en)
+    XCTAssertEqual(
+      HarnessCatalogPresentation.formatSkippedNames(["a\u{202E}b", "c"], l10n: ja), "ab, c")
+    XCTAssertEqual(
+      HarnessCatalogPresentation.formatSkippedNames(
+        ["n1", "n2", "n3", "n4", "n5", "n6", "n7"], l10n: ja), "n1, n2, n3, n4, n5, 他 2 件")
+    XCTAssertEqual(
+      HarnessCatalogPresentation.formatSkippedNames(
+        ["n1", "n2", "n3", "n4", "n5", "n6"], l10n: en), "n1, n2, n3, n4, n5, +1 more")
+    let homeSub = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent(".orbe/skills").path
+    let layerDiag = HarnessCatalogLayerDiagnostic(
+      source: .user, kind: .skills, path: homeSub,
+      diagnostic: .error(.unreadable, "bad\u{202E}\nmsg\u{0007}"))
+    XCTAssertEqual(
+      HarnessCatalogPresentation.formatLayerDiagnostic(layerDiag), "~/.orbe/skills: bad msg")
+    XCTAssertEqual(HarnessCatalogPresentation.safeDisplayName("\u{202E}\u{0007}\n"), "-")
+    XCTAssertEqual(
+      HarnessCatalogPresentation.safeDisplayName(String(repeating: "a", count: 150)).count, 120)
+
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let repoDir = try makeDir("empty-rows", git: true)
+    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
+    let ctx = makeContext(store: store, dir: repoDir)
+    let emptyFull = makeSyntheticFullView(target: target)
+    let emptySkills = HarnessSkillRows.buildList(
+      full: emptyFull, configSnapshot: store.snapshot(), context: ctx, overviewError: nil, l10n: ja)
+    let emptyRoles = HarnessRoleRows.buildCatalogList(
+      full: emptyFull, configSnapshot: store.snapshot(), context: ctx, overviewError: nil, l10n: ja)
+    let emptyAssigns = HarnessRoleRows.buildAssignmentsList(
+      full: emptyFull, configSnapshot: store.snapshot(), context: ctx, overviewError: nil, l10n: ja)
+    XCTAssertEqual(emptySkills.kinds, [.empty])
+    XCTAssertFalse(emptySkills.items[0].enabled)
+    XCTAssertTrue(emptySkills.items[0].label.contains(".orbe/skills/"))
+    XCTAssertEqual(emptyRoles.kinds, [.empty])
+    XCTAssertFalse(emptyRoles.items[0].enabled)
+    XCTAssertTrue(emptyRoles.items[0].label.contains(".orbe/roles/"))
+    XCTAssertEqual(emptyAssigns.kinds, [.empty])
+    XCTAssertFalse(emptyAssigns.items[0].enabled)
+    XCTAssertEqual(emptyAssigns.items[0].label, ja.string(.settingsHarnessRoleAssignEmpty))
+  }
 }

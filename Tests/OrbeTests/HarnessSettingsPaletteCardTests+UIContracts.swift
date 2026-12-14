@@ -10,7 +10,7 @@ import XCTest
 /// `PaletteRow` の見出し大小文字維持、長い役割名での合成プレビュー上部収まり、チーム共有詳細面の
 /// 副ボタン内側余白クリックと生原本コピー）を実ウィンドウ上で守る。
 extension HarnessSettingsPaletteCardTests {
-  private struct AXNode {
+  struct AXNode {
     let raw: NSObject
 
     var role: NSAccessibility.Role? {
@@ -36,7 +36,7 @@ extension HarnessSettingsPaletteCardTests {
     }
   }
 
-  private func enableSwiftUIAccessibility() {
+  func enableSwiftUIAccessibility() {
     let selector = NSSelectorFromString("setAccessibilityEnhancedUserInterface:")
     guard NSApp.responds(to: selector) else { return }
     let previous = (NSApp.value(forKey: "accessibilityEnhancedUserInterface") as? Bool) ?? false
@@ -48,7 +48,7 @@ extension HarnessSettingsPaletteCardTests {
     }
   }
 
-  private func accessibilityNodes(in window: NSWindow) throws -> [AXNode] {
+  func accessibilityNodes(in window: NSWindow) throws -> [AXNode] {
     flush(window)
     let root = try XCTUnwrap(window.contentView)
     var result: [AXNode] = []
@@ -73,7 +73,7 @@ extension HarnessSettingsPaletteCardTests {
     return result
   }
 
-  private func findButton(titled title: String, in nodes: [AXNode]) -> AXNode? {
+  func findButton(titled title: String, in nodes: [AXNode]) -> AXNode? {
     nodes.first { $0.role == .button && ($0.label == title || $0.title == title) }
   }
 

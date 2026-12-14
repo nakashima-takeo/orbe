@@ -37,7 +37,7 @@ extension HarnessRolesSettingsTests {
     try raw.exec("PRAGMA shrink_memory;")
   }
 
-  private struct RoleCorruptionEnv {
+  struct RoleCorruptionEnv {
     let palette: SettingsPaletteModel
     let ctrl: HarnessRolesSubpaletteController
     let repoDir: URL
@@ -100,9 +100,10 @@ extension HarnessRolesSettingsTests {
     }
   }
 
-  private func verifyRoleCorruption(
+  func verifyRoleCorruption(
     subdir: String,
     expectedList: HarnessRolesSubpaletteController.ListTab,
+    expectedCatalogRow: HarnessRoleRows.CatalogRowKind? = nil,
     prepare: (RoleCorruptionEnv) throws -> () -> Void
   ) throws {
     let fx = try openCorruptibleStore(subdir: subdir)
@@ -122,7 +123,13 @@ extension HarnessRolesSettingsTests {
     XCTAssertNil(ctrl.detailError)
     XCTAssertNil(ctrl.assignmentError)
     XCTAssertNil(ctrl.pickerError)
+    XCTAssertNil(ctrl.pendingSelection, "\(subdir): 復帰後に pendingSelection が残留しない")
     XCTAssertEqual(palette.render.query, "", "一覧復帰時にモデル検索クエリもクリアされる")
+    if let expectedCatalogRow {
+      XCTAssertEqual(
+        ctrl.catalogRows[palette.render.selected], expectedCatalogRow,
+        "\(subdir): カタログ一覧の元の役割行へ選択復元する")
+    }
   }
 
   /// 設定パレットからのスキル信頼・改ざん・取消および役割信頼・割り当て変更（グローバル／workspace 上書き・リセット）が
@@ -237,5 +244,146 @@ extension HarnessRolesSettingsTests {
     XCTAssertEqual(
       reverted.assignment, HarnessRoleAssignment(kind: .claude, model: "claude-opus-4-6"))
     XCTAssertEqual(reverted.source, .global)
+  }
+
+  private func installAssignmentWriteTriggers(on raw: SQLiteDatabase, includeDelete: Bool) throws {
+    try raw.exec(
+      """
+      CREATE TRIGGER block_assign_ins BEFORE INSERT ON global_role_assignments
+      BEGIN SELECT RAISE(ABORT, 'assign-blocked'); END;
+      CREATE TRIGGER block_assign_upd BEFORE UPDATE ON global_role_assignments
+      BEGIN SELECT RAISE(ABORT, 'assign-blocked'); END;
+      """)
+    if includeDelete {
+      try raw.exec(
+        """
+        CREATE TRIGGER block_assign_del BEFORE DELETE ON global_role_assignments
+        BEGIN SELECT RAISE(ABORT, 'delete-blocked'); END;
+        """)
+    }
+  }
+
+  /// 非破損 SQLite 書込失敗（`RAISE(ABORT)` トリガー）で役割詳細・割り当て編集が現在面に留まり、
+  /// 先頭 `failure: true` バナー挿入後も対象行の選択を維持（再試行で誤操作しない）してクリアされることを検証する。
+  func testRoleDetailAndAssignmentNonCorruptWriteFailurePreservesSelectionAndClears() throws {
+    let fx = try openCorruptibleStore(subdir: "role-trig-detail-assign")
+    defer { fx.store.close() }
+    let repoDir = try makeDir("role-trig-repo", git: true)
+    try writeRole(at: repoDir.appendingPathComponent(".orbe/roles/reviewer.md"))
+    try fx.store.setRoleAssignment(
+      HarnessRoleAssignment(kind: .claude, model: "m-keep"), for: "reviewer", scope: .global)
+    try fx.raw.exec(
+      """
+      CREATE TRIGGER block_role_trust BEFORE INSERT ON repository_trust
+      BEGIN SELECT RAISE(ABORT, 'trust-blocked'); END;
+      """)
+    try installAssignmentWriteTriggers(on: fx.raw, includeDelete: true)
+
+    let (palette, ctrl) = try openRoles(context: makeContext(store: fx.store, dir: repoDir))
+    let revId = HarnessRoleIdentity(name: "reviewer", source: .repository)
+
+    // 1. 役割詳細: 非破損失敗で .detail に留まり detailError 表示、一覧復帰でクリア。
+    palette.render.selected = try catalogRowIndex(of: .role(revId), in: ctrl)
+    palette.render.onActivate()
+    palette.render.onActivate()
+    XCTAssertEqual(ctrl.page, .detail(revId))
+    XCTAssertTrue(ctrl.catalog.full.isConfigAvailable && ctrl.detailError != nil)
+    palette.render.onLeft()
+    XCTAssertNil(ctrl.detailError, "一覧復帰で detailError をクリア")
+
+    // 2. 割り当て編集: index 0 バナー挿入後も .cli(.codex) 選択を維持し、Enter 再試行で誤削除しない。
+    palette.render.onTapSegment(1)
+    palette.render.selected = try assignListRowIndex(of: "reviewer", in: ctrl)
+    palette.render.onActivate()
+    palette.render.selected = try assignEditRowIndex(of: .cli(.codex), in: ctrl)
+    palette.render.onActivate()
+    XCTAssertEqual(ctrl.page, .assignment(roleName: "reviewer", scopeTab: .global, returnTo: .list))
+    XCTAssertTrue(ctrl.assignmentError != nil && ctrl.assignmentEditRows.first == .banner)
+    XCTAssertEqual(palette.render.rows.first?.failure, true)
+    XCTAssertEqual(ctrl.assignmentEditRows[palette.render.selected], .cli(.codex))
+    palette.render.onActivate()
+    XCTAssertEqual(
+      fx.store.roleAssignment(for: "reviewer", scope: .global),
+      HarnessRoleAssignment(kind: .claude, model: "m-keep"))
+
+    try fx.raw.exec("DROP TRIGGER block_assign_ins; DROP TRIGGER block_assign_upd;")
+    palette.render.onActivate()
+    XCTAssertNil(ctrl.assignmentError)
+    XCTAssertEqual(
+      fx.store.roleAssignment(for: "reviewer", scope: .global),
+      HarnessRoleAssignment(kind: .codex, model: nil))
+
+    palette.render.selected = try assignEditRowIndex(of: .inheritOrReset, in: ctrl)
+    palette.render.onActivate()
+    XCTAssertNotNil(ctrl.assignmentError)
+    XCTAssertEqual(ctrl.assignmentEditRows[palette.render.selected], .inheritOrReset)
+    XCTAssertTrue(palette.render.onTab())
+    XCTAssertNil(ctrl.assignmentError, "スコープタブ切替で assignmentError をクリア")
+    XCTAssertTrue(palette.render.onBacktab())
+    palette.render.onDelete()
+    XCTAssertNotNil(ctrl.assignmentError)
+    palette.render.onEscape()
+    XCTAssertNil(ctrl.assignmentError, "離脱で assignmentError をクリア")
+  }
+
+  /// モデル選択面の非破損 SQLite 書込失敗で先頭 `failure: true` バナー挿入後も対象行選択・クエリを維持し、
+  /// そのまま `Enter` 再試行しても別モデルが誤保存されず、入力変更・離脱でクリアされることを検証する。
+  func testRoleModelPickerNonCorruptWriteFailurePreservesSelectionQueryAndClears() throws {
+    let fx = try openCorruptibleStore(subdir: "role-trig-picker")
+    defer { fx.store.close() }
+    let repoDir = try makeDir("role-trig-picker-repo", git: true)
+    try writeRole(at: repoDir.appendingPathComponent(".orbe/roles/builder.md"))
+    try fx.store.setRoleAssignment(
+      HarnessRoleAssignment(kind: .claude, model: nil), for: "builder", scope: .global)
+    try installAssignmentWriteTriggers(on: fx.raw, includeDelete: false)
+
+    let cached = HarnessModelChoice(
+      configId: "model", currentValue: "model-a",
+      options: [
+        HarnessACPSelectOption(value: "model-a", name: "Model A"),
+        HarnessACPSelectOption(value: "model-b", name: "Model B"),
+      ])
+    let (palette, ctrl) = try openRoles(
+      context: makeContext(
+        store: fx.store, dir: repoDir, cachedModelChoice: { $0 == .claude ? cached : nil }))
+
+    palette.render.onTapSegment(1)
+    palette.render.selected = try assignListRowIndex(of: "builder", in: ctrl)
+    palette.render.onActivate()
+    palette.render.selected = try assignEditRowIndex(of: .model, in: ctrl)
+    palette.render.onActivate()
+
+    // 1. 2 件目 model-b で失敗 → index 0 バナー挿入後も model-b を維持し model-a を誤保存しない。
+    palette.render.selected = try XCTUnwrap(
+      ctrl.modelPickerRows.firstIndex(of: .cachedOption("model-b")))
+    palette.render.onActivate()
+    XCTAssertEqual(
+      ctrl.page,
+      .assignmentModelPicker(roleName: "builder", scopeTab: .global, kind: .claude, returnTo: .list)
+    )
+    XCTAssertTrue(ctrl.pickerError != nil && ctrl.modelPickerRows.first == .banner)
+    XCTAssertEqual(palette.render.rows.first?.failure, true)
+    XCTAssertEqual(ctrl.modelPickerRows[palette.render.selected], .cachedOption("model-b"))
+
+    try fx.raw.exec("DROP TRIGGER block_assign_ins; DROP TRIGGER block_assign_upd;")
+    palette.render.onActivate()
+    XCTAssertEqual(fx.store.roleAssignment(for: "builder", scope: .global)?.model, "model-b")
+
+    // 2. 自由入力保存失敗でクエリ・選択を維持し、入力変更・Esc 離脱で pickerError をクリア。
+    try installAssignmentWriteTriggers(on: fx.raw, includeDelete: false)
+    palette.render.selected = try assignEditRowIndex(of: .model, in: ctrl)
+    palette.render.onActivate()
+    palette.render.query = "custom-keep"
+    palette.render.onQueryChange()
+    palette.render.onActivate()
+    XCTAssertTrue(ctrl.pickerError != nil && palette.render.query == "custom-keep")
+    XCTAssertEqual(ctrl.modelPickerRows[palette.render.selected], .createCustom("custom-keep"))
+    palette.render.query = "custom-next"
+    palette.render.onQueryChange()
+    XCTAssertNil(ctrl.pickerError, "入力変更で pickerError をクリア")
+    palette.render.onActivate()
+    XCTAssertNotNil(ctrl.pickerError)
+    palette.render.onEscape()
+    XCTAssertTrue(ctrl.pickerError == nil && palette.render.query.isEmpty)
   }
 }
