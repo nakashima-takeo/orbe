@@ -198,8 +198,6 @@ final class HarnessInquiryDockTests: OrbeTestCase {
 }
 
 extension HarnessInquiryDockTests {
-  // MARK: - Helpers
-
   func mountDockWindow(
     dock: HarnessInquiryDockModel,
     stream: HarnessStreamModel
@@ -344,10 +342,12 @@ extension HarnessInquiryDockTests {
     let stream: HarnessStreamModel
   }
 
-  func makeLiveStream(launcher: HarnessAdapterLauncher?) throws -> LiveStreamFixture {
-    let hub = try Support.awaitMain {
-      try await HarnessHub.start(Support.makeOptions(launcher: launcher))
-    }
+  func makeLiveStream(
+    launcher: HarnessAdapterLauncher? = nil,
+    contextProvider: HarnessContextProvider = HarnessEmptyContextProvider()
+  ) throws -> LiveStreamFixture {
+    let options = Support.makeOptions(launcher: launcher, contextProvider: contextProvider)
+    let hub = try Support.awaitMain { try await HarnessHub.start(options) }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
       cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())

@@ -279,10 +279,11 @@ extension HarnessStreamLifecycleTests {
       entriesBySession: ["s1": [smallTool]]
     )
 
-    // 128 枠のキャッシュを先頭カナリア＋ダミーで満たし、1 MiB 超 diff 再投影で追い出されないことを確認。
+    // 128 枠のキャッシュを先頭カナリア＋ダミーで満たし（smallKey を追い出して canaryKey を最古へ）、
+    // 1 MiB 超 diff 再投影で canaryKey が追い出されないことを確認する。
     let canaryKey = HarnessDiffCacheKey(oldText: "canary-old", newText: "canary-new")
     _ = model.committedDiffCache.value(for: canaryKey) { .empty }
-    for idx in 0..<126 {
+    for idx in 0..<127 {
       let dummy = HarnessDiffCacheKey(oldText: "d-\(idx)", newText: "n-\(idx)")
       _ = model.committedDiffCache.value(for: dummy) { .empty }
     }

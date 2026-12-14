@@ -306,13 +306,24 @@ extension HarnessPalettesTests {
         blocker: nil))
     XCTAssertEqual(palette.render.selected, 1, "有効状態で選択モデルが消えたら先頭有効行（failure 除外）へ")
 
+    // 空一覧更新前に 4 行・選択 3 へ戻し、rows.count == 2 への縮小で render.clampSelection() が効くことを弁別する。
+    palette.update(
+      snapshot: .init(
+        kind: .claude, currentModel: "m0",
+        choice: HarnessModelChoice(configId: "model", currentValue: "m0", options: baseOptions),
+        blocker: nil))
+    palette.render.place(3)
+    XCTAssertEqual(palette.render.rows.count, 4)
+    XCTAssertEqual(palette.render.selected, 3)
+
     palette.update(
       snapshot: .init(
         kind: .claude, currentModel: "m0",
         choice: HarnessModelChoice(configId: "model", currentValue: "m0", options: []),
         blocker: nil))
-    XCTAssertTrue(
-      palette.render.rows.indices.contains(palette.render.selected),
-      "候補空化時は有効インデックスへ安全にクランプする")
+    XCTAssertEqual(palette.render.rows.count, 2)
+    XCTAssertEqual(
+      palette.render.selected, 1,
+      "候補空化時は範囲外インデックス（3）を有効末尾（1）へクランプする")
   }
 }

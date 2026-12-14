@@ -117,8 +117,8 @@ extension HarnessStreamNavigationAndKeyTests {
       timeout: Support.timeout, "ビューの onChange でワンショット scrollRequest が消費される")
   }
 
-  /// 実 `NSHostingView` で「下端ピン成立 → 非ユーザー成長でピン維持 → 直後の手動スクロールでピン解除」
-  /// の一貫経路を守り、非ユーザー geometry 変化後の同値キャッシュ脱同期を防ぐ。
+  /// 実 `NSHostingView` で「下端ピン成立 → 非ユーザー成長でピン維持 → 手動スクロールでピン解除 →
+  /// 手動スクロールで下端復帰（`wasUser && newPhase == .idle`）」の一貫経路を守る。
   func testBottomPinNonUserGrowthPreservesPinThenManualScrollUnpins() throws {
     let sessions = [
       HarnessStreamSessionSummary(
@@ -135,6 +135,42 @@ extension HarnessStreamNavigationAndKeyTests {
     defer { window.contentView = nil }
 
     // 1. 下端ピンを成立させる（scrollRequest で下端到達 → isAtBottom == true）。
+    try pinStreamToBottom(model: model, scrollView: scrollView, window: window)
+    XCTAssertTrue(tracker.isPinnedToBottom)
+
+    // 2. 非ユーザー成長で contentSize が伸長し非下端へ移っても下端ピンを維持する。
+    growStreamEntriesNonUser(
+      model: model, sessions: sessions, initialEntries: initialEntries,
+      scrollView: scrollView, window: window)
+    XCTAssertTrue(tracker.isPinnedToBottom, "非ユーザー成長だけでは下端ピンを解除しない")
+
+    // 3. 非ユーザー成長直後の手動スクロール開始（.interacting 突入時点）で下端ピンが即座に解除される。
+    tracker.lastJumpedTurnIndex = 0
+    sendTrackpadScroll(to: scrollView, dy: 40, phase: .began)
+    pumpMain(
+      until: { tracker.lastJumpedTurnIndex == nil }, timeout: Support.timeout,
+      "手動スクロール開始（.interacting）で onUserScrollStart が呼ばれる")
+    XCTAssertFalse(
+      tracker.isPinnedToBottom,
+      "非ユーザー成長直後の手動スクロール開始時点で下端ピンが即座に解除される")
+    sendTrackpadScroll(to: scrollView, dy: 40, phase: .changed)
+    sendTrackpadScroll(to: scrollView, dy: 0, phase: .ended)
+    flush(window)
+    XCTAssertFalse(tracker.isPinnedToBottom)
+
+    // 4. ピン解除後に下端方向へ手動スクロールして終了すると wasUser && newPhase == .idle で再ピンする。
+    scrollManuallyToBottom(scrollView: scrollView, window: window)
+    pumpMain(
+      until: { tracker.isPinnedToBottom }, timeout: Support.timeout,
+      "下端方向への手動スクロール終了（wasUser && newPhase == .idle）で下端ピンへ復帰する")
+    XCTAssertTrue(isAtBottom(scrollView))
+  }
+
+  private func pinStreamToBottom(
+    model: HarnessStreamModel,
+    scrollView: NSScrollView,
+    window: NSWindow
+  ) throws {
     let tailId = try XCTUnwrap(model.displayedCommittedItems.last?.id)
     model.requestScroll(to: tailId, anchor: .bottom, animated: false, in: "s1")
     pumpMain(
@@ -143,9 +179,15 @@ extension HarnessStreamNavigationAndKeyTests {
         return model.sessionStates["s1"]?.scrollRequest == nil && self.isAtBottom(scrollView)
       },
       timeout: Support.timeout, "初期下端ピンが成立する")
-    XCTAssertTrue(tracker.isPinnedToBottom)
+  }
 
-    // 2. 非ユーザー成長で contentSize が伸長し非下端へ移っても下端ピンを維持する。
+  private func growStreamEntriesNonUser(
+    model: HarnessStreamModel,
+    sessions: [HarnessStreamSessionSummary],
+    initialEntries: [HarnessEntry],
+    scrollView: NSScrollView,
+    window: NSWindow
+  ) {
     let heightBefore = scrollView.documentView?.bounds.height ?? 0
     let grownEntries =
       initialEntries
@@ -163,20 +205,24 @@ extension HarnessStreamNavigationAndKeyTests {
       },
       timeout: Support.timeout, "非ユーザー成長により非下端へ移る")
     flush(window)
-    XCTAssertTrue(tracker.isPinnedToBottom, "非ユーザー成長だけでは下端ピンを解除しない")
+  }
 
-    // 3. 非ユーザー成長直後の手動スクロール開始（.interacting 突入時点）で下端ピンが即座に解除される。
-    //    onScrollGeometryChange のキャッシュが非ユーザー成長時に false へ寄っていても
-    //    onScrollPhaseChange 側の isUser && !isAtBottom で確実に unpin されることを守る。
-    tracker.lastJumpedTurnIndex = 0
-    sendTrackpadScroll(to: scrollView, dy: 40, phase: .began)
-    pumpMain(
-      until: { tracker.lastJumpedTurnIndex == nil }, timeout: Support.timeout,
-      "手動スクロール開始（.interacting）で onUserScrollStart が呼ばれる")
-    XCTAssertFalse(
-      tracker.isPinnedToBottom,
-      "非ユーザー成長直後の手動スクロール開始時点で下端ピンが即座に解除される")
-    sendTrackpadScroll(to: scrollView, dy: 40, phase: .changed)
+  private func scrollManuallyToBottom(scrollView: NSScrollView, window: NSWindow) {
+    sendTrackpadScroll(to: scrollView, dy: 0, phase: .began)
+    for _ in 0..<24 {
+      guard let doc = scrollView.documentView else { break }
+      let beforeY = scrollView.documentVisibleRect.origin.y
+      let remaining = doc.bounds.height - scrollView.documentVisibleRect.maxY
+      if remaining <= Theme.Layout.harnessScrollBottomPinThreshold { break }
+      let step = Int32(min(200, max(1, ceil(remaining))))
+      sendTrackpadScroll(to: scrollView, dy: -step, phase: .changed)
+      pumpMain(
+        until: {
+          window.contentView?.layoutSubtreeIfNeeded()
+          return scrollView.documentVisibleRect.origin.y > beforeY
+        },
+        timeout: Support.timeout, "下方向スクロールが次フレームで反映される")
+    }
     sendTrackpadScroll(to: scrollView, dy: 0, phase: .ended)
     flush(window)
   }
@@ -276,10 +322,18 @@ extension HarnessStreamNavigationAndKeyTests {
         scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0,
         wheel3: 0)
     else { return }
+    let cgPhase: Int64 =
+      switch phase {
+      case .began: 1
+      case .changed: 2
+      case .ended: 4
+      case .cancelled: 8
+      case .mayBegin: 128
+      default: 0
+      }
     cgEvent.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-    cgEvent.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
-    cgEvent.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: Double(dy))
-    cgEvent.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Double(dy))
+    cgEvent.setIntegerValueField(.scrollWheelEventScrollPhase, value: cgPhase)
+    cgEvent.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(dy))
     if let nsEvent = NSEvent(cgEvent: cgEvent) {
       scrollView.scrollWheel(with: nsEvent)
     }

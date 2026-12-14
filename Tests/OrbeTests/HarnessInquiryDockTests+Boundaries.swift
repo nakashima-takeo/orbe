@@ -7,7 +7,7 @@ import XCTest
 @testable import Orbe
 
 /// 確認・許可ドックのキー境界・空 `options`・非先頭 `selectInquiry`・複数選択「その他」遅延着地・
-/// `prefersOtherInput` 維持・許可 `inquiryId` 照合＆350ms クリック保護・切替時 `selectedButtonIndex` リセット・
+/// `prefersOtherInput` 維持・許可初回出現時の 350ms クリック保護＆`inquiryId` 照合・
 /// IME 変換中のタブ／ページャ切替確定と束縛 `updateOtherText` を守る。
 extension HarnessInquiryDockTests {
   /// ドックキー境界（`handleOtherTextMoveUp` 1/2 行目、質問型 `←→`/単一 `↑↓`/`Space`/`.space` リピート抑止、
@@ -146,10 +146,9 @@ extension HarnessInquiryDockTests {
       "マウント後は resolveFocusTarget も prefersOtherInput に従い dockOtherTextView を返す")
   }
 
-  /// 許可ボタンクリックの `inquiryId` 不一致拒否・単調時計 350ms 保護（出現・`cycleInquiry`・
-  /// `selectInquiry`・`sync` 自動遷移それぞれの再起動と保護経過後の押し直し成功）、および
-  /// 切替時 `selectedButtonIndex = nil` リセットを守る。
-  func testPermissionClickGuardInquiryIdMismatchAndSelectedButtonReset() throws {
+  /// 許可ドック初回出現時の 350ms 単調時計クリック保護、`inquiryId` 不一致拒否、および
+  /// 保護経過後の押し直し成功を守る。
+  func testPermissionInitialClickGuardInquiryIdMismatchAndRetryAfterInterval() throws {
     let env = try makeLiveStream(launcher: nil)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
     defer {
