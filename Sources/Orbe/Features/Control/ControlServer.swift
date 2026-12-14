@@ -9,9 +9,15 @@ final class ControlServer {
 
   weak var target: ControlTarget?
 
+  private struct SocketID: Equatable {
+    let dev: dev_t
+    let ino: ino_t
+  }
+
   let queue = DispatchQueue(label: "dev.orbe.control")
   private var listenFD: Int32 = -1
   private var acceptSource: DispatchSourceRead?
+  private var ownedSocketID: SocketID?
   private var connections: Set<Connection> = []
   /// イベント履歴と seq の所有者は queue。接続の有無に依らず seq は進む（start 前 / stop 後も積む）。
   private var history = EventHistory(capacity: EventHistory.retainedRecords)
@@ -48,7 +54,9 @@ final class ControlServer {
       // listener fd を閉じるのは source の cancel handler 1 箇所だけ（`Connection` と同じ規律）。
       // fd ベースの source は cancel handler での close が libdispatch の要求。
       listenFD = -1
-      if !socketPath.isEmpty { unlink(socketPath) }
+      let owned = ownedSocketID
+      ownedSocketID = nil
+      unlinkOwnedSocket(owned)
     }
   }
 
@@ -100,10 +108,17 @@ final class ControlServer {
     let bound = withUnsafePointer(to: &addr) {
       $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) }
     }
-    guard bound == 0, listen(fd, 8) == 0 else {
+    guard bound == 0 else {
       Darwin.close(fd)
       return
     }
+    let socketID = Self.socketFileID(at: socketPath)
+    guard listen(fd, 8) == 0 else {
+      Darwin.close(fd)
+      unlinkOwnedSocket(socketID)
+      return
+    }
+    ownedSocketID = socketID
     chmod(socketPath, 0o600)  // 所有ユーザーのみ（ディレクトリも 0700 相当）
     listenFD = fd
 
@@ -112,6 +127,19 @@ final class ControlServer {
     source.setCancelHandler { Darwin.close(fd) }
     acceptSource = source
     source.resume()
+  }
+
+  private static func socketFileID(at path: String) -> SocketID? {
+    var st = stat()
+    guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFSOCK else { return nil }
+    return SocketID(dev: st.st_dev, ino: st.st_ino)
+  }
+
+  private func unlinkOwnedSocket(_ expected: SocketID?) {
+    guard let expected, !socketPath.isEmpty, Self.socketFileID(at: socketPath) == expected else {
+      return
+    }
+    unlink(socketPath)
   }
 
   private func acceptOne() {

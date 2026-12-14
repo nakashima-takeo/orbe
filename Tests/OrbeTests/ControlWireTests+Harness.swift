@@ -167,4 +167,71 @@ extension ControlWireTests {
     nextTurn()
     XCTAssertEqual(runningFake.spawns.count, 1, "対: stop() なしでは同じ時点で spawn が実行される")
   }
+
+  /// `ControlServer.stop()` は自身が `bind` した `(st_dev, st_ino)` かつ `S_ISSOCK` のソケットだけを
+  /// 1 回だけ `unlink` し、2 回目の `stop()` や別インスタンスが張り直したソケットを誤削除しないことを守る。
+  func testControlServerStopUnlinksOnlyOwnedSocketIdentity() throws {
+    let server = ControlServer.shared
+    let path = server.socketPath
+    XCTAssertFalse(path.isEmpty)
+    server.stop()
+    defer {
+      server.stop()
+      unlink(path)
+    }
+
+    let fake = FakeControlTarget()
+    server.start(target: fake)
+    server.queue.sync {}
+    XCTAssertTrue(FileManager.default.fileExists(atPath: path), "start 後にソケットが作られる")
+
+    // 1 回目の stop() は自身が bind したソケットを削除し所有権を消費する。
+    server.stop()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: path), "初回 stop() で所有ソケットを削除")
+
+    // 待機中に後継インスタンスが同一パスへ別ソケットを bind した場合、2 回目の stop() は消さない。
+    let otherFD = try bindUnixSocket(at: path)
+    defer { Darwin.close(otherFD) }
+    server.stop()
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: path),
+      "所有権消費後の 2 回目 stop() は後継インスタンスのソケットを削除しない")
+    unlink(path)
+
+    // 稼働中に同一パスが別ソケットへ差し替わった場合も、(st_dev, st_ino) 不一致のため削除しない。
+    server.start(target: fake)
+    server.queue.sync {}
+    XCTAssertTrue(FileManager.default.fileExists(atPath: path))
+    unlink(path)
+    let replacementFD = try bindUnixSocket(at: path)
+    defer { Darwin.close(replacementFD) }
+    server.stop()
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: path),
+      "inode 不一致の差し替わりソケットは stop() で削除しない")
+  }
+
+  private func bindUnixSocket(at path: String) throws -> Int32 {
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    guard fd >= 0 else { throw POSIXError(.EMFILE) }
+    var addr = sockaddr_un()
+    addr.sun_family = sa_family_t(AF_UNIX)
+    let bytes = path.utf8CString
+    withUnsafeMutablePointer(to: &addr.sun_path) { raw in
+      raw.withMemoryRebound(to: CChar.self, capacity: 104) { dst in
+        bytes.withUnsafeBufferPointer { src in
+          dst.update(from: src.baseAddress!, count: min(src.count, 104))
+        }
+      }
+    }
+    let len = socklen_t(MemoryLayout<sockaddr_un>.size)
+    let rc = withUnsafePointer(to: &addr) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, len) }
+    }
+    guard rc == 0 else {
+      Darwin.close(fd)
+      throw POSIXError(.EADDRINUSE)
+    }
+    return fd
+  }
 }
