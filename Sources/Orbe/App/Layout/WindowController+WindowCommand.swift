@@ -59,7 +59,7 @@ extension WindowController {
     return true
   }
 
-  private var activeHarnessOwnsKeyRouting: Bool {
+  var activeHarnessOwnsKeyRouting: Bool {
     guard case .tab(let tab) = presentation else { return false }
     return tab.harnessBody?.hostView.ownsKeyRouting == true
   }

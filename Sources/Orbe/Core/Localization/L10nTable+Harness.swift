@@ -1,8 +1,13 @@
 import Foundation
 
-/// ハーネスの表示名・Attention 文言・終了／閉鎖確認の文言分冊。本体 `L10n.table` が結合する。
+/// ハーネスの表示名・Attention 文言・終了／閉鎖確認・ストリーム UI の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
-  static let harnessTable: [L10nKey: (ja: String, en: String)] = [
+  static let harnessTable: [L10nKey: (ja: String, en: String)] =
+    harnessShellTable
+    .merging(harnessStreamStateTable) { a, _ in a }
+    .merging(harnessStreamLogTable) { a, _ in a }
+
+  private static let harnessShellTable: [L10nKey: (ja: String, en: String)] = [
     .harnessAgentName: ("ハーネス", "Harness"),
     .harnessAttentionDeadlock: (
       "子セッションが親の応答待ちで停止しています",
@@ -48,5 +53,209 @@ extension L10n {
       "Removing this workspace will interrupt active or waiting work. History up to this point will be saved."
     ),
     .harnessCloseConfirmRemoveWorkspace: ("削除", "Remove"),
+  ]
+
+  private static let harnessStreamStateTable: [L10nKey: (ja: String, en: String)] = [
+    .harnessStateDormantTitle: ("休眠中の会話", "Dormant conversation"),
+    .harnessStateDormantDetail: (
+      "タブを選択すると前回の会話を読み込みます。",
+      "Select this tab to load the previous conversation."
+    ),
+    .harnessStateConnectingTitle: ("接続中", "Connecting"),
+    .harnessStateConnectingDetail: (
+      "ACP エージェントへ接続しています。",
+      "Connecting to the ACP agent."
+    ),
+    .harnessStateDisconnectedTitle: ("未接続", "Disconnected"),
+    .harnessStateDisconnectedDetail: (
+      "ACP エージェントに接続すると会話を開始できます。",
+      "Connect to an ACP agent to start the conversation."
+    ),
+    .harnessStateNoAdapterTitle: ("ACP アダプタ未導入", "No ACP adapter installed"),
+    .harnessStateNoAdapterDetail: (
+      "利用可能な ACP アダプタが見つかりません。設定画面からアダプタを導入または設定してください。",
+      "No available ACP adapter was found. Install or configure an adapter in Settings."
+    ),
+    .harnessStateKindAdapterMissingTitle: (
+      "%@ 用 ACP アダプタ未導入",
+      "%@ ACP adapter not installed"
+    ),
+    .harnessStateKindAdapterMissingDetail: (
+      "%@ の ACP アダプタが見つかりません。設定画面からアダプタを導入または設定してください。",
+      "The ACP adapter for %@ was not found. Install or configure it in Settings."
+    ),
+    .harnessStateConnectFailedTitle: ("接続失敗", "Connection failed"),
+    .harnessStateFatalTitle: ("ACP プロセス終了", "ACP process exited"),
+    .harnessStateDbUnavailableTitle: (
+      "会話データベース利用不可",
+      "Conversation database unavailable"
+    ),
+    .harnessStateDbUnavailableDetail: (
+      "保存先の会話データベースを開けませんでした。他の Orbe プロセスや権限設定を確認してください。",
+      "The conversation database could not be opened. Check other Orbe processes and file permissions."
+    ),
+    .harnessStateCorruptTitle: ("会話データ破損", "Corrupted conversation data"),
+    .harnessStateCorruptDetail: (
+      "この会話の保存データが破損しているため読み込めません。",
+      "This conversation cannot be loaded because its saved data is corrupted."
+    ),
+    .harnessStateLoadFailedTitle: ("会話読込失敗", "Failed to load conversation"),
+    .harnessStateLoadFailedDetail: (
+      "保存済みの会話を読み込めませんでした。",
+      "The saved conversation could not be loaded."
+    ),
+    .harnessPendingFirstInputLabel: ("初回送信待機", "Queued first message"),
+    .harnessPendingFirstInputHint: (
+      "接続が完了すると自動で送信されます。",
+      "This message will be sent automatically once connected."
+    ),
+    .harnessActionConnect: ("接続", "Connect"),
+    .harnessActionReconnect: ("再接続", "Reconnect"),
+    .harnessActionRetry: ("再試行", "Retry"),
+    .harnessActionConfigureAdapter: ("ACP アダプタを設定", "Configure ACP adapters"),
+    .harnessActionOpenSession: ("開く", "Open"),
+    .harnessBannerResuming: (
+      "前回の会話を再開しています…",
+      "Resuming previous conversation…"
+    ),
+    .harnessBannerSavedDisconnected: (
+      "未接続（過去ログ閲覧中）",
+      "Disconnected (viewing saved history)"
+    ),
+    .harnessBannerAdapterMissingAll: (
+      "ACP アダプタ未導入（過去ログ閲覧中）",
+      "No ACP adapter installed (viewing saved history)"
+    ),
+    .harnessBannerAdapterMissingKind: (
+      "%@ 用 ACP アダプタ未導入（過去ログ閲覧中）",
+      "%@ ACP adapter not installed (viewing saved history)"
+    ),
+    .harnessBannerResumeFailed: ("再開失敗: %@", "Resume failed: %@"),
+    .harnessBannerFatal: ("ACP プロセス終了: %@", "ACP process exited: %@"),
+    .harnessBreadcrumbRootLabel: ("親", "Parent"),
+    .harnessBreadcrumbInputHint: ("入力は s1 へ届きます", "Input goes to s1"),
+    .harnessBreadcrumbDormant: ("休止", "Suspended"),
+    .harnessStreamEmpty: ("まだ履歴はありません。", "No messages yet."),
+  ]
+
+  private static let harnessStreamLogTable: [L10nKey: (ja: String, en: String)] = [
+    .harnessLogVerbReport: ("報告", "Report"),
+    .harnessLogVerbFailed: ("失敗", "Failed"),
+    .harnessLogVerbAnswer: ("回答", "Answer"),
+    .harnessLogVerbNotice: ("通知", "Notice"),
+    .harnessLogVerbAutoApproved: ("自動許可", "Auto-allow"),
+    .harnessLogVerbWarning: ("注意", "Warning"),
+    .harnessLogVerbCancelled: ("中断", "Interrupted"),
+    .harnessLogVerbConnected: ("接続", "Connected"),
+    .harnessLogVerbReleased: ("休止", "Suspended"),
+    .harnessLogVerbUndelivered: ("未配信", "Undelivered"),
+    .harnessLogNoteRunning: ("実行中", "Running"),
+    .harnessLogNoteUnknownStatus: ("状態不明", "Unknown"),
+    .harnessLogNoteFailed: ("失敗", "Failed"),
+    .harnessLogNoteSuspended: ("休止", "Suspended"),
+    .harnessLogNoteDoneSuspended: ("完了 · 休止", "Done · Suspended"),
+    .harnessLogNoteResumed: ("継続", "Resumed"),
+    .harnessLogNoteAskParent: ("親へ質問", "Ask parent"),
+    .harnessLogNoteQuestionCount: ("%lld 問", "%lld questions"),
+    .harnessLogNoteAuto: ("自動", "Auto"),
+    .harnessLogNoteGroupOnly: ("組 %@", "Group %@"),
+    .harnessLogNoteGroupDelivered: ("組 %@ · 配送済み", "Group %@ · Delivered"),
+    .harnessLogNoteGroupHeld: ("組 %@ · 保留", "Group %@ · Held"),
+    .harnessLogNoteGroupProgress: ("組 %@ · %lld/%lld", "Group %@ · %lld/%lld"),
+    .harnessLogNoteGroupBatchDelivered: ("一括配送", "Batch delivered"),
+    .harnessLogNoteGroupWaitingTurnEnd: ("ターン終了待ち・保留", "Waiting turn end · Held"),
+    .harnessLogNoteGroupWaitingSessions: ("%@ 待ち・保留", "Waiting %@ · Held"),
+    .harnessLogNoteModelSwitched: ("切替", "Switched"),
+    .harnessLogNoteModelFallback: ("フォールバック", "Fallback"),
+    .harnessLogNoteModelRejected: ("拒否", "Rejected"),
+    .harnessLogNoteCountOne: ("%lld 件", "%lld item"),
+    .harnessLogNoteCountOther: ("%lld 件", "%lld items"),
+    .harnessLogNoteDeadlock: ("膠着", "Deadlock"),
+    .harnessLogNoteReportDeferred: ("先送り", "Deferred"),
+    .harnessLogNoteWaitsCountOne: ("待ち %lld", "%lld wait"),
+    .harnessLogNoteWaitsCountOther: ("待ち %lld", "%lld waits"),
+    .harnessLogNoteRemainingWaitsOne: ("残存待ち %lld", "%lld remaining wait"),
+    .harnessLogNoteRemainingWaitsOther: ("残存待ち %lld", "%lld remaining waits"),
+    .harnessLogNoteReconnected: ("再開", "Resumed"),
+    .harnessLogNoteConnected: ("接続", "Connected"),
+    .harnessLogRejectInterrupted: ("中断", "Interrupted"),
+    .harnessLogRejectSkillUnavailable: ("スキル利用不可", "Skill unavailable"),
+    .harnessLogRejectRoleUnavailable: ("役割利用不可", "Role unavailable"),
+    .harnessLogRejectGeneric: ("拒否", "Rejected"),
+    .harnessLogDeadlockMain: (
+      "%@ が親の応答待ちで停止",
+      "%@ waiting for parent response"
+    ),
+    .harnessLogDeadlockGuidance: (
+      "待機中の子セッションの内容を確認し、親セッションへ次の指示を送ってください。",
+      "Check the waiting child sessions and send the next instruction to the parent session."
+    ),
+    .harnessLogReportDeferredMain: (
+      "次ターン完了まで親への報告を保留",
+      "Parent report deferred until next turn completes"
+    ),
+    .harnessLogCancelByInterrupt: ("利用者により中断", "Interrupted by user"),
+    .harnessLogCancelByExit: ("終了に伴い中断", "Interrupted on exit"),
+    .harnessLogReleasedExited: ("プロセス終了", "Process exited"),
+    .harnessLogReleasedSuspended: ("セッション休止", "Session suspended"),
+    .harnessRoleSourceUser: ("ユーザー", "User"),
+    .harnessRoleSourceRepository: ("リポジトリ", "Repository"),
+    .harnessLogDetailRoleLayer: ("役割層: %@", "Role layer: %@"),
+    .harnessLogDetailSkill: ("スキル: %@", "Skill: %@"),
+    .harnessLogDetailAssignment: ("割当: %@", "Assignment: %@"),
+    .harnessLogDetailAssignmentAssigned: ("役割割当", "Role assignment"),
+    .harnessLogDetailAssignmentInherited: ("親継承", "Inherited from parent"),
+    .harnessLogDetailGroup: ("組: %@", "Group: %@"),
+    .harnessLogDetailModel: ("モデル: %@", "Model: %@"),
+    .harnessLogDetailSystemPrompt: ("システムプロンプト: %@", "System prompt: %@"),
+    .harnessLogDetailTools: ("公開ツール: %@", "Tools: %@"),
+    .harnessLogDetailAllowedSkills: ("許可スキル: %@", "Allowed skills: %@"),
+    .harnessLogDetailAllowedRoles: ("許可役割: %@", "Allowed roles: %@"),
+    .harnessLogDetailGroupHeldTurnEnd: (
+      "親のターン終了を待って一括配送されます。",
+      "Reports will be delivered together when the parent turn ends."
+    ),
+    .harnessLogDetailGroupHeldSessions: (
+      "未完了メンバー（%@）の完了を待って一括配送されます。",
+      "Reports will be delivered together once remaining members (%@) finish."
+    ),
+    .harnessLogDetailRequestedModel: ("要求モデル: %@", "Requested model: %@"),
+    .harnessLogDetailCurrentModel: ("現在モデル: %@", "Current model: %@"),
+    .harnessLogDetailModelOptions: ("選択可能モデル: %@", "Available models: %@"),
+    .harnessLogDetailWaitChild: ("子 %@ の完了待ち", "Waiting for child %@"),
+    .harnessLogDetailWaitParent: ("親の応答待ち", "Waiting for parent response"),
+    .harnessLogDetailWaitUser: ("質問 %@ の回答待ち", "Waiting for answer to %@"),
+    .harnessLogDetailOpenChild: ("%@ を開く", "Open %@"),
+    .harnessLogBodyTruncated: (
+      "表示上限を超えたため残りの内容を省略しました。",
+      "Remaining content omitted due to display limit."
+    ),
+    .harnessDiffHunkSkippedOne: ("⋯ %lld 行省略", "⋯ %lld line hidden"),
+    .harnessDiffHunkSkippedOther: ("⋯ %lld 行省略", "⋯ %lld lines hidden"),
+    .harnessDiffTruncatedNoticeOne: (
+      "残り %lld 行を省略しました。⌘E で全体を確認できます。",
+      "%lld more line omitted. Press ⌘E to view the full diff."
+    ),
+    .harnessDiffTruncatedNoticeOther: (
+      "残り %lld 行を省略しました。⌘E で全体を確認できます。",
+      "%lld more lines omitted. Press ⌘E to view the full diff."
+    ),
+    .harnessDiffTruncatedPreviewOne: (
+      "残り %lld 行を省略しました。",
+      "%lld more line omitted."
+    ),
+    .harnessDiffTruncatedPreviewOther: (
+      "残り %lld 行を省略しました。",
+      "%lld more lines omitted."
+    ),
+    .harnessDiffInputTooLarge: (
+      "差分が大きいため表示を省略しました。全体は ⌘E で確認してください。",
+      "Diff is too large to display inline. Open in the editor (⌘E) to inspect."
+    ),
+    .harnessDiffInputTooLargePreview: (
+      "差分が大きいため表示を省略しました。",
+      "Diff is too large to display inline."
+    ),
+    .harnessDiffEmpty: ("差分はありません。", "No changes."),
   ]
 }

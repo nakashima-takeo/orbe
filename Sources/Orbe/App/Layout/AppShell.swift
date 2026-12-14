@@ -14,7 +14,7 @@ import SwiftUI
   enum Overlay {
     case none, languageSelect, workspacePalette, workspaceCreate, agentPalette, worktreePalette,
       taskPalette, settingsPalette, onboarding, updateChanges, attentionPalette,
-      closedAgentsPalette, help, tabAddMenu
+      closedAgentsPalette, help, tabAddMenu, harnessModelPalette, harnessSessionsPalette
 
     /// 外からの入口（メニューバーのピル・ドロップダウン・⌘⌘）が差し替えてはならない画面。言語選択・
     /// オンボーディング・更新内容は、応えるまで前面に居続ける真のモーダル。ピルやドロップダウンの
@@ -24,7 +24,8 @@ import SwiftUI
       case .languageSelect, .onboarding, .updateChanges:
         true
       case .none, .workspacePalette, .workspaceCreate, .agentPalette, .worktreePalette,
-        .taskPalette, .settingsPalette, .attentionPalette, .closedAgentsPalette, .help, .tabAddMenu:
+        .taskPalette, .settingsPalette, .attentionPalette, .closedAgentsPalette, .help, .tabAddMenu,
+        .harnessModelPalette, .harnessSessionsPalette:
         false
       }
     }
@@ -43,10 +44,12 @@ import SwiftUI
   var windowIsMain = false
 
   /// 前面 overlay の種別と、その描画状態（@Observable モデル）。提示元が立て下げる。
-  /// タブ追加メニューのモデルだけは種別に結び、種別が `.tabAddMenu` を離れた時点で解放する（モデルがある＝メニューが前面）。
+  /// タブ追加メニュー（モデルがある＝メニューが前面）とハーネス補助パレットのモデルは種別に結び、それぞれの種別を離れた時点で解放する。
   var overlay: Overlay = .none {
     didSet {
       if overlay != .tabAddMenu { tabAddMenu = nil }
+      if overlay != .harnessModelPalette { harnessModelPalette = nil }
+      if overlay != .harnessSessionsPalette { harnessSessionsPalette = nil }
       if overlay != oldValue { onOverlayChange?() }
     }
   }
@@ -66,6 +69,8 @@ import SwiftUI
   var onboarding: OnboardingModel?
   var help: HelpModel?
   var tabAddMenu: TabAddMenuModel?
+  var harnessModelPalette: HarnessModelPaletteModel?
+  var harnessSessionsPalette: HarnessSessionsPaletteModel?
   /// アップデートの状態モデル（トースト層・変更内容シート・設定パレットが共有する唯一の情報源）。
   /// 提示元（WindowController）が起動時に据える。nil＝アップデート面なし（テスト等）。
   var update: UpdateState?
@@ -96,6 +101,8 @@ import SwiftUI
     case .updateChanges: update?.focusChanges()
     case .help: help?.focus()
     case .tabAddMenu: tabAddMenu?.focus()
+    case .harnessModelPalette: MainActor.assumeIsolated { harnessModelPalette?.focus() }
+    case .harnessSessionsPalette: MainActor.assumeIsolated { harnessSessionsPalette?.focus() }
     }
   }
 }
@@ -199,6 +206,10 @@ struct AppShell: View {
       if let help = model.help { HelpOverlay(model: help) }
     case .tabAddMenu:
       EmptyView()
+    case .harnessModelPalette:
+      if let palette = model.harnessModelPalette { PaletteOverlay(model: palette.render) }
+    case .harnessSessionsPalette:
+      if let palette = model.harnessSessionsPalette { PaletteOverlay(model: palette.render) }
     }
   }
 }

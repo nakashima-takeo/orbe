@@ -1,0 +1,290 @@
+import AppKit
+import Foundation
+import OrbeTestSupport
+import PDFKit
+import SwiftUI
+import XCTest
+
+@testable import Orbe
+
+/// 許可ドックの切替・自動遷移ごとの 350ms 単調時計保護再起動・`selectInquiry` 選択リセット、
+/// 許可タイトル 500 スカラ維持・未適用 diff の `⌘E` 非案内、および質問本文の 8 KiB／100 行上限と
+/// 高さ有界スクロールを守る。
+extension HarnessInquiryDockTests {
+  /// `cycleInquiry`・`selectInquiry`・`sync` 自動遷移のそれぞれで 350ms 単調時計保護が再起動し、
+  /// `selectInquiry` でも残存 `selectedButtonIndex` がリセットされることを実 `HarnessHub` で検証する。
+  func testPermissionSwitchAndSyncRestartMonotonicGuardAndResetSelection() throws {
+    let provider = StubHarnessContextProvider()
+    provider.registerRole(
+      HarnessRoleDefinition(identity: HarnessRoleIdentity(name: "worker", source: .user)))
+    let env = try makeLiveStream(launcher: nil, contextProvider: provider)
+    let (hub, body, stream) = (env.hub, env.body, env.stream)
+    defer {
+      body.detachForClose()
+      Support.shutdown(hub)
+    }
+    let dock = stream.inquiryDock
+    var clock: TimeInterval = 20_000
+    dock.monotonicNow = { clock }
+
+    let c1 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission p-one"])
+    let c2 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission p-two"])
+    hub.submitHuman("\(c1)\n\(c2)")
+    let p1 = try Support.waitForPermission(in: hub, title: "p-one")
+    let p2 = try Support.waitForPermission(in: hub, title: "p-two")
+    pumpMain(until: { dock.inquiries.count == 2 }, timeout: Support.timeout)
+    let first = try XCTUnwrap(dock.activeInquiry)
+    let second = first.id == p1.id ? p2 : p1
+
+    // 1. cycleInquiry: 残存 selectedButtonIndex をリセットしつつ rawInput 維持、350ms 保護を再起動。
+    clock += 1.0
+    dock.togglePermissionRawInput()
+    dock.handleDockKey(.digit(0), isRepeat: false)
+    XCTAssertEqual(dock.permissionDraft(for: first.id).selectedButtonIndex, 0)
+    dock.cycleInquiry(delta: 1)
+    XCTAssertEqual(dock.activeInquiryId, second.id)
+    XCTAssertNil(dock.permissionDraft(for: first.id).selectedButtonIndex)
+    XCTAssertTrue(dock.permissionDraft(for: first.id).isRawInputExpanded)
+    clock += 0.10
+    dock.submitPermissionFromClick(inquiryId: second.id, optionId: "allow")
+    XCTAssertEqual(hub.inquiries.count, 2, "cycleInquiry 直後は 350ms 保護が再起動される")
+
+    // 2. selectInquiry: 残存 selectedButtonIndex をリセットし、350ms 保護を再起動。
+    clock += 1.0
+    dock.handleDockKey(.digit(0), isRepeat: false)
+    XCTAssertEqual(dock.permissionDraft(for: second.id).selectedButtonIndex, 0)
+    dock.selectInquiry(forSession: first.sessionId)
+    XCTAssertEqual(dock.activeInquiryId, first.id)
+    XCTAssertNil(
+      dock.permissionDraft(for: second.id).selectedButtonIndex,
+      "selectInquiry で切替元の残存 selectedButtonIndex をリセットする")
+    clock += 0.10
+    dock.submitPermissionFromClick(inquiryId: first.id, optionId: "allow")
+    XCTAssertEqual(hub.inquiries.count, 2, "selectInquiry 直後は 350ms 保護が再起動される")
+
+    // 3. 350ms 経過後に first を承認 → sync 自動遷移で second へ移り、保護が再起動され押し直しで成功。
+    clock += 0.30
+    dock.submitPermissionFromClick(inquiryId: first.id, optionId: "allow")
+    pumpMain(until: { dock.activeInquiryId == second.id }, timeout: Support.timeout)
+    clock += 0.10
+    dock.submitPermissionFromClick(inquiryId: second.id, optionId: "allow")
+    XCTAssertEqual(hub.inquiries.count, 1, "sync 自動遷移直後は 350ms 保護が再起動される")
+    clock += 0.30
+    dock.submitPermissionFromClick(inquiryId: second.id, optionId: "allow")
+    XCTAssertTrue(hub.inquiries.isEmpty, "sync 保護経過後の押し直しで second が承認される")
+  }
+
+  /// 許可ドックの `permission.title` は 201〜500 スカラを切り捨てず保持し、
+  /// 許可ドック内 diff では `allowsEditorInspect: false` により `⌘E` を案内しない。
+  func testPermissionDockKeeps500ScalarTitleAndOmitsCommandEInDiffNotice() {
+    let title350 = String(repeating: "c", count: 342) + "-END-CMD"
+    let noMaterial = HarnessInquiry(
+      id: "p-title", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(
+          toolCallId: "t1", title: title350,
+          options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])))
+    let noMatStrings = renderedDockStrings(inquiries: [noMaterial], language: .en)
+    XCTAssertTrue(
+      noMatStrings.contains(title350),
+      "確認材料なし許可ドックで 201〜500 スカラのタイトル全文が 200 文字で切られない")
+
+    let title520 = String(repeating: "z", count: 520)
+    let overCap = HarnessInquiry(
+      id: "p-cap", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(
+          toolCallId: "t2", title: title520,
+          options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])))
+    let overCapStrings = renderedDockStrings(inquiries: [overCap], language: .en)
+    XCTAssertTrue(overCapStrings.contains(String(repeating: "z", count: 500)))
+    XCTAssertFalse(overCapStrings.contains(title520))
+
+    // 405 行の新規ファイル diff を許可ドックへ載せると省略案内から ⌘E が除外される。
+    let diff405 = (1...405).map { "line-\($0)" }.joined(separator: "\n") + "\n"
+    let withDiff = HarnessInquiry(
+      id: "p-diff", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(
+          toolCallId: "t3", title: "Edit big file",
+          options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
+          content: [.diff(path: "big.swift", oldText: nil, newText: diff405)])))
+    let diffStrings = renderedDockStrings(inquiries: [withDiff], language: .en)
+    XCTAssertTrue(diffStrings.contains("5 more lines omitted."))
+    XCTAssertFalse(
+      diffStrings.contains { $0.contains("⌘E") },
+      "未適用 diff を扱う許可ドックでは ⌘E 案内を出さない")
+    assertPermissionDockTruncatedSameDiffShowsTooLargePreview()
+  }
+
+  private func assertPermissionDockTruncatedSameDiffShowsTooLargePreview() {
+    // 1 行 40 KiB の後半変更が切り詰め後に一致しても「差分はありません。」ではなく省略案内を出す（#23）。
+    let prefix40k = String(repeating: "x", count: 40 * 1024)
+    let sanitized = HarnessTextSanitizer.sanitizePermissionContent([
+      .diff(path: "minified.js", oldText: prefix40k + "OLD", newText: prefix40k + "NEW")
+    ])
+    XCTAssertTrue(sanitized.truncated)
+    let truncatedSame = HarnessInquiry(
+      id: "p-trunc-same", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(
+          toolCallId: "t4", title: "Edit minified",
+          options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
+          content: sanitized.items, contentTruncated: sanitized.truncated)))
+    let truncStrings = renderedDockStrings(inquiries: [truncatedSame], language: .ja)
+    XCTAssertTrue(
+      truncStrings.contains(L10n.string(.harnessDiffInputTooLargePreview, .ja)),
+      "切り詰め後一致の許可 diff は .harnessDiffInputTooLargePreview を表示する")
+    XCTAssertFalse(
+      truncStrings.contains(L10n.string(.harnessDiffEmpty, .ja)),
+      "切り詰め後一致の許可 diff で「差分はありません。」を出さない")
+    XCTAssertFalse(truncStrings.contains { $0.contains("⌘E") })
+
+    let cleanUnchanged = HarnessInquiry(
+      id: "p-unchanged", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(
+          toolCallId: "t5", title: "No-op edit",
+          options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
+          content: [.diff(path: "same.swift", oldText: "same\n", newText: "same\n")],
+          contentTruncated: false)))
+    let cleanStrings = renderedDockStrings(inquiries: [cleanUnchanged], language: .ja)
+    XCTAssertTrue(
+      cleanStrings.contains(L10n.string(.harnessDiffEmpty, .ja)),
+      "対照: 未切り詰めの無変更 diff では「差分はありません。」を出す")
+  }
+
+  /// 質問本文の 100 行／8 KiB 上限・超過時省略通知・最大高付き縦スクロール枠を守る。
+  func testQuestionDockCapsQuestionBodyAt100LinesAnd8KiBWithTruncationNotice() throws {
+    let notice = L10n.string(.harnessInquiryTruncatedContent, .ja)
+
+    // 1. 120 行質問 → 100 行目で打ち切り、省略通知を出し、本文スクロール枠は最大高 140pt に収まる。
+    let lines120 = (1...120).map { "Q-LINE-\($0)" }.joined(separator: "\n")
+    let lineInquiry = makeSingleQuestionInquiry(id: "q-lines", body: lines120)
+    let lineRender = renderedDockSnapshot(inquiries: [lineInquiry], language: .ja)
+    let bodyText = try XCTUnwrap(lineRender.strings.first { $0.contains("Q-LINE-1") })
+    XCTAssertTrue(bodyText.contains("Q-LINE-100"), "100 行目までは保持する")
+    XCTAssertFalse(bodyText.contains("Q-LINE-101"), "101 行目以降は切り詰める")
+    XCTAssertTrue(lineRender.strings.contains(notice), "行数超過時は省略通知を表示する")
+    XCTAssertEqual(lineRender.scrollMetrics.count, 2, "質問本文と選択肢一覧の 2 つのスクロール枠が存在する")
+    let maxQuestionHeight = Theme.Layout.harnessInquiryQuestionMaxHeight
+    let bodyScrolls = lineRender.scrollMetrics.filter { $0.documentHeight > maxQuestionHeight }
+    XCTAssertEqual(bodyScrolls.count, 1, "本文スクロール枠のみが最大高を超える本文を持つ")
+    let bodyScroll = try XCTUnwrap(bodyScrolls.first)
+    XCTAssertGreaterThan(bodyScroll.frameHeight, 0, "本文スクロール枠が正の高さでレイアウトされる")
+    XCTAssertLessThanOrEqual(
+      bodyScroll.frameHeight, maxQuestionHeight + 1,
+      "質問本文の縦スクロール枠が最大高 \(maxQuestionHeight)pt に収まる")
+    XCTAssertLessThanOrEqual(
+      lineRender.fittingHeight, 600, "120 行質問でもドック全体がウィンドウ高内に収まる")
+
+    // 2. 8 KiB 超の単一行質問 → 8 KiB 以内へ切り詰め、省略通知を出す。
+    let bytesOver = String(repeating: "q", count: 9_000)
+    let byteInquiry = makeSingleQuestionInquiry(id: "q-bytes", body: bytesOver)
+    let byteStrings = renderedDockStrings(inquiries: [byteInquiry], language: .ja)
+    let truncatedBody = try XCTUnwrap(byteStrings.first { $0.hasPrefix("qqqq") })
+    XCTAssertEqual(truncatedBody.utf8.count, 8 * 1024, "8 KiB 上限で切り詰める")
+    XCTAssertTrue(byteStrings.contains(notice), "バイト超過時は省略通知を表示する")
+
+    // 3. 対照: 短い 3 行質問では省略通知を出さない。
+    let shortInquiry = makeSingleQuestionInquiry(id: "q-short", body: "行1\n行2\n行3")
+    let shortStrings = renderedDockStrings(inquiries: [shortInquiry], language: .ja)
+    XCTAssertFalse(shortStrings.contains(notice), "上限内の質問本文では省略通知を出さない")
+  }
+
+  // MARK: - Helpers
+
+  private func makeSingleQuestionInquiry(id: String, body: String) -> HarnessInquiry {
+    HarnessInquiry(
+      id: id, sessionId: "s1",
+      kind: .question(questions: [
+        HarnessUserQuestion(
+          question: body, header: "確認",
+          options: [HarnessUserQuestionOption(label: "A", description: "")],
+          multiSelect: false)
+      ]))
+  }
+
+  private struct DockScrollMetric {
+    let frameHeight: CGFloat
+    let documentHeight: CGFloat
+  }
+
+  private struct DockRenderSnapshot {
+    let strings: [String]
+    let scrollMetrics: [DockScrollMetric]
+    let fittingHeight: CGFloat
+  }
+
+  private func renderedDockStrings(
+    inquiries: [HarnessInquiry],
+    language: Language
+  ) -> [String] {
+    renderedDockSnapshot(inquiries: inquiries, language: language).strings
+  }
+
+  private func renderedDockSnapshot(
+    inquiries: [HarnessInquiry],
+    language: Language
+  ) -> DockRenderSnapshot {
+    let stream = DesignSceneFixtures.makeLiveStreamModel(
+      inquiries: inquiries, hasRunningTurn: true)
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 700, height: 600),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: HarnessInquiryDockView(model: stream.inquiryDock, stream: stream)
+        .frame(width: 700)
+        .environment(\.localization, LocalizationStore(language: language))
+        .environment(\.chromeFontResolver, ChromeFontResolver()))
+    window.contentView = hosting
+    defer { window.contentView = nil }
+    hosting.layoutSubtreeIfNeeded()
+    flush(window)
+
+    var collected: [String] = []
+    var scrollMetrics: [DockScrollMetric] = []
+    var viewStack: [NSView] = [hosting]
+    while let view = viewStack.popLast() {
+      if let sv = view as? NSScrollView {
+        scrollMetrics.append(
+          DockScrollMetric(
+            frameHeight: sv.frame.height,
+            documentHeight: sv.documentView?.bounds.height ?? 0))
+      }
+      if let value = view.accessibilityValue() as? String, !value.isEmpty {
+        collected.append(value)
+      }
+      viewStack.append(contentsOf: view.subviews)
+    }
+    if let rootLayer = hosting.layer {
+      collected.append(contentsOf: extractDockLayerPDFStrings(from: rootLayer))
+    }
+    return DockRenderSnapshot(
+      strings: collected, scrollMetrics: scrollMetrics, fittingHeight: hosting.fittingSize.height)
+  }
+
+  private func extractDockLayerPDFStrings(from rootLayer: CALayer) -> [String] {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 2_000, height: 2_000)
+    guard let consumer = CGDataConsumer(data: data as CFMutableData),
+      let ctx = CGContext(consumer: consumer, mediaBox: &box, nil)
+    else { return [] }
+    var stack: [CALayer] = [rootLayer]
+    while let layer = stack.popLast() {
+      if layer.bounds.width > 0, layer.bounds.height > 0 {
+        ctx.beginPDFPage(nil)
+        ctx.saveGState()
+        layer.draw(in: ctx)
+        ctx.restoreGState()
+        ctx.endPDFPage()
+      }
+      if let subs = layer.sublayers { stack.append(contentsOf: subs) }
+    }
+    ctx.closePDF()
+    guard let doc = PDFDocument(data: data as Data) else { return [] }
+    return (0..<doc.pageCount).compactMap {
+      doc.page(at: $0)?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }.filter { !$0.isEmpty }
+  }
+}

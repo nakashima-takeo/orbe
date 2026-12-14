@@ -198,19 +198,25 @@ final class HarnessTranscriptTests: OrbeTestCase {
     XCTAssertEqual(closed.output, "ok\nprogdone")
   }
 
-  /// タイトルは制御文字・Bidi を除いて単一行・上限内に収め、端末出力は ANSI/CR/Bidi を除きつつ
-  /// `\n`/`\t` を保持する。本文メッセージと diff の前後テキストは原本のまま保持する。
+  /// タイトルは制御文字・Bidi・Tag・ANSI/OSC を除いて単一行・上限内に収め、端末出力は
+  /// ANSI/CR/Bidi/Tag を除きつつ `\n`/`\t` を保持する。本文と diff 前後テキストは原本のまま保持する。
   func testTextSanitizerStripsControlsBidiAndAnsiWhileKeepingDiffRaw() {
-    let dirtyTitle = "a\u{202E}b\n\r\t\u{2028}\u{2029}c\u{0007}d"
+    let dirtyTitle = "a\u{202E}b\n\r\t\u{2028}\u{2029}c\u{0007}\u{E0041}d"
     XCTAssertEqual(HarnessTextSanitizer.sanitizeTitle(dirtyTitle), "ab cd")
+    XCTAssertEqual(
+      HarnessTextSanitizer.sanitizeTitle(
+        "\u{1B}[1;31mred\u{1B}[0m \u{1B}]0;title\u{07}\u{1B}]8;;u\u{1B}\\ok\u{E0041}"),
+      "red ok",
+      "sanitizeTitle は ANSI/OSC パラメータと Unicode Tag 文字を残さず除去する")
     XCTAssertEqual(HarnessTextSanitizer.sanitizeTitle("abcdef", limit: 4), "abcd")
     XCTAssertEqual(HarnessTextSanitizer.sanitizeTitle("   \n\tabcd", limit: 4), "abcd")
     XCTAssertEqual(
       HarnessTextSanitizer.sanitizeTitle(String(repeating: " ", count: 32) + "x", limit: 4), "")
-    XCTAssertNil(HarnessTextSanitizer.sanitizeOptionalTitle(" \u{202E}\u{0000}\n "))
+    XCTAssertNil(HarnessTextSanitizer.sanitizeOptionalTitle(" \u{202E}\u{E0041}\u{0000}\n "))
 
     let dirtyOutput =
-      "\u{1B}[1;31merr\u{1B}[0m\u{1B}]0;title\u{07}\u{1B}]8;;u\u{1B}\\x\u{1B}Pdcs\u{1B}\\\r\n\t\u{202E}y\rz"
+      "\u{1B}[1;31merr\u{1B}[0m\u{1B}]0;title\u{07}\u{1B}]8;;u\u{1B}\\x\u{1B}Pdcs\u{1B}\\"
+      + "\r\n\t\u{202E}\u{E0041}y\rz"
     XCTAssertEqual(HarnessTextSanitizer.sanitizeOutput(dirtyOutput), "errx\n\tyz")
 
     let rawCode = "\u{1B}[31mraw\u{202E}\r\n"

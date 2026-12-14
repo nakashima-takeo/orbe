@@ -83,19 +83,20 @@ extension WindowControllerHarnessStatusTests {
     try hub.answer(inquiryId: inq.id, with: .permission(optionId: "allow"))
     pumpMain(until: { harnessTab.agentState == "idle" }, "idle 復帰")
 
+    let streamModel = try XCTUnwrap(body.hostView.streamModel)
+    let tokenBefore = streamModel.inquiryFocusRequest
     wc.focusAttentionRow(staleRow)
     XCTAssertNil(
       body.pendingFocusInquirySessionId,
       "非 waiting タブへの古い問い合わせジャンプで pendingFocusInquirySessionId が残留してはならない")
-    var focused: [String] = []
-    body.onFocusInquiry = { focused.append($0) }
-    wc.focusAttentionRow(staleRow)
-    XCTAssertTrue(focused.isEmpty, "非 waiting タブへの古い問い合わせジャンプで onFocusInquiry が誤発火しない")
+    XCTAssertEqual(
+      streamModel.inquiryFocusRequest, tokenBefore,
+      "非 waiting タブへの古い問い合わせジャンプでフォーカストークンが誤発行されない")
   }
 
   /// 複数問い合わせの `waiting → waiting` 繰り上がり時に、`requestFocusInquiry(preferredSessionId:)` の
-  /// 非先頭一致・解消済み先頭フォールバック・閉鎖済みタブ拒否と `pendingFocusInquirySessionId` 掃除を検証する。
-  func testWaitingRolloverClearsResolvedPendingInquiryAndFocusFallsBackToHead() throws {
+  /// 非先頭一致・解消済み先頭フォールバック・閉鎖済みタブ拒否を検証する。
+  func testWaitingRolloverFocusMatchesNonHeadFallsBackToHeadAndRejectsClosed() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
         name: "main", rootPath: repo.root, activeTab: 0,
@@ -123,11 +124,15 @@ extension WindowControllerHarnessStatusTests {
     let headInquiry = try XCTUnwrap(hub.inquiries.first { $0.sessionId == headSessionId })
     let nextInquiry = try XCTUnwrap(hub.inquiries.first { $0.sessionId != headSessionId })
 
-    // 2 件待ち中に非先頭の問い合わせ ID を指定した場合は先頭へ潰さず一致セッションを採用する。
+    let streamModel = try XCTUnwrap(body.hostView.streamModel)
+
+    // 2 件待ち中に非先頭の問い合わせ ID を指定した場合は先頭へ潰さず一致セッションへ切り替わる。
     body.requestFocusInquiry(preferredSessionId: nextInquiry.sessionId)
-    XCTAssertEqual(body.pendingFocusInquirySessionId, nextInquiry.sessionId)
+    XCTAssertEqual(streamModel.activeDisplayedSessionId, nextInquiry.sessionId)
+    XCTAssertEqual(streamModel.inquiryFocusRequest?.sessionId, nextInquiry.sessionId)
     wc.focusAttentionRow(staleRow)
-    XCTAssertEqual(body.pendingFocusInquirySessionId, headSessionId, "前提: 先頭問い合わせが保留される")
+    XCTAssertEqual(streamModel.activeDisplayedSessionId, headSessionId)
+    XCTAssertEqual(streamModel.inquiryFocusRequest?.sessionId, headSessionId)
 
     // 先頭問い合わせを回答して waiting → waiting 繰り上がり。
     try hub.answer(inquiryId: headInquiry.id, with: .permission(optionId: "allow"))
@@ -137,19 +142,17 @@ extension WindowControllerHarnessStatusTests {
           && body.projectedStatus?.inquirySessionId == nextInquiry.sessionId
       },
       "先頭解消で次問い合わせへ繰り上がり")
-    XCTAssertNil(body.pendingFocusInquirySessionId, "解消済み保留が recomputeProjection で掃除される")
 
-    // 解消済み行は最新先頭へフォールバックし、閉鎖済みタブでは保留も配送も行わない。
+    // 解消済み行は最新先頭へフォールバックし、閉鎖済みタブでは保留もトークン発行も行わない。
     wc.focusAttentionRow(staleRow)
-    XCTAssertEqual(body.pendingFocusInquirySessionId, nextInquiry.sessionId)
-    var delivered: [String] = []
-    body.onFocusInquiry = { delivered.append($0) }
-    wc.focusAttentionRow(staleRow)
-    XCTAssertEqual(delivered, [nextInquiry.sessionId], "ハンドラ接続済みでも最新先頭へ届く")
+    XCTAssertEqual(streamModel.activeDisplayedSessionId, nextInquiry.sessionId)
+    let tokenBeforeClose = try XCTUnwrap(streamModel.inquiryFocusRequest)
+    XCTAssertEqual(tokenBeforeClose.sessionId, nextInquiry.sessionId)
     wc.closeTab(harnessTab, origin: .controlAPI)
+    XCTAssertNil(body.onFocusInquiry, "閉鎖後は onFocusInquiry が解除される")
     body.requestFocusInquiry(preferredSessionId: nextInquiry.sessionId)
     XCTAssertNil(body.pendingFocusInquirySessionId, "閉鎖済みタブでは保留を残さない")
-    XCTAssertEqual(delivered, [nextInquiry.sessionId], "閉鎖済みタブではハンドラを再発火しない")
+    XCTAssertEqual(streamModel.inquiryFocusRequest, tokenBeforeClose, "閉鎖済みタブではトークンを再発行しない")
   }
 
   /// `start_task` の `busyAgentTab` は未投影起動中（`isConnecting` 単独・`isStarting` 単独）を

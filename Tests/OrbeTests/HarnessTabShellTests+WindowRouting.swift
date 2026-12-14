@@ -9,13 +9,19 @@ import XCTest
 extension HarnessTabShellTests {
   private func makeHarnessWindow(
     dir: String,
-    tabs: [TabState]
+    tabs: [TabState],
+    offscreenClickCapable: Bool = false
   ) throws -> (WindowController, OrbeWindowFake) {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [WorkspaceState(name: "main", rootPath: dir, activeTab: 0, tabs: tabs)])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    let window = OrbeWindowFake()
+    let window: OrbeWindowFake =
+      offscreenClickCapable
+      ? OffscreenOrbeWindowFake(
+        contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+      : OrbeWindowFake()
     window.isKey = true
     let wc = WindowController(window: window)
     wc.browserView.reduceMotion = true
@@ -156,12 +162,14 @@ extension HarnessTabShellTests {
   }
 
   /// ハーネス単独連が content に載ってエディター開閉でき、全面ブラウザの Peek 直下表示が `.harness`、
-  /// 右シート焦点中のプレースホルダクリックでハーネス面へ焦点復帰する。
+  /// 右シート焦点中のハーネス面クリックで `OrbeWindow.sendEvent` 経由の 1 クリック焦点復帰が成立する。
   func testHarnessAloneGroupEditorBrowserPeekUnderlayAndSheetFocusReturn() throws {
     let dir = TestScratch.caseDir.path
     let (wc, window) = try makeHarnessWindow(
-      dir: dir, tabs: [.harness(cwd: dir, conversationId: UUID())])
+      dir: dir, tabs: [.harness(cwd: dir, conversationId: UUID())], offscreenClickCapable: true)
     defer { wc.finalizeHarnessForTermination() }
+    placeOffscreen(window)
+    _ = holdUntilTestEnds(window)
 
     let tab = try XCTUnwrap(wc.activeTab)
     let host = try XCTUnwrap(tab.harnessBody?.hostView)
@@ -177,9 +185,12 @@ extension HarnessTabShellTests {
 
     wc.setBrowserMode(.sheet, animated: false, focusingBrowser: true)
     wc.window.contentView?.layoutSubtreeIfNeeded()
-    let hit = host.hitTest(NSPoint(x: host.frame.midX, y: host.frame.midY))
-    XCTAssertTrue(hit === host)
-    hit?.mouseDown(with: host.mouseEvent(.leftMouseDown, at: NSPoint(x: 10, y: 10)))
-    XCTAssertTrue(window.firstResponder === host, "クリックでハーネスへ焦点が戻る")
+    XCTAssertFalse(host.focusIsInside, "前提: 右シートブラウザに焦点がある")
+    let clickPoint = host.convert(NSPoint(x: 40, y: host.bounds.midY), to: nil)
+    let hit = window.contentView?.hitTest(clickPoint)
+    XCTAssertTrue(hit === host || hit?.isDescendant(of: host) == true, "左側の露出ハーネス面へ命中する")
+    deliverClick(at: clickPoint, in: window)
+    XCTAssertTrue(host.focusIsInside, "クリックでハーネスへ焦点が戻る")
+    XCTAssertFalse(wc.browserWasFocused, "焦点復帰に伴いブラウザ焦点記憶が解除される")
   }
 }

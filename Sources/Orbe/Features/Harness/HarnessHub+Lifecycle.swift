@@ -168,47 +168,74 @@ extension HarnessHub {
     guard let choice = root.currentModelChoice,
       choice.options.contains(where: { $0.value == value })
     else {
-      return rejectModel(requested: value, reason: "モデル「\(value)」は現在の選択肢に存在しません。")
+      let safeValue =
+        HarnessTextSanitizer.sanitizeOptionalTitle(
+          value, limit: HarnessTextSanitizer.defaultTitleLimit) ?? "（空）"
+      return rejectModel(requested: value, reason: "モデル「\(safeValue)」は現在の選択肢に存在しません。")
     }
 
-    let token = root.connectionToken
+    let context = ModelSwitchContext(
+      conn: conn, token: root.connectionToken, requested: value, choice: choice)
     root.isModelSwitching = true
-    defer {
-      root.isModelSwitching = false
-      root.reconcile()
-    }
+    notify(.sessionsChanged)
     do {
       let actual = try await conn.setModel(value)
-      guard !closing, root.connection === conn, root.connectionToken == token else {
-        return .rejected("会話は終了しています。")
-      }
+      return finishModelSwitch(context: context, outcome: .success(actual))
+    } catch {
+      return finishModelSwitch(context: context, outcome: .failure(error))
+    }
+  }
+
+  private struct ModelSwitchContext {
+    let conn: HarnessACPConnection
+    let token: UInt64
+    let requested: String
+    let choice: HarnessModelChoice
+  }
+
+  private func finishModelSwitch(
+    context: ModelSwitchContext,
+    outcome: Result<String, Error>
+  ) -> HarnessSetModelResult {
+    let root = rootSession
+    root.isModelSwitching = false
+    guard !closing, root.connection === context.conn, root.connectionToken == context.token else {
+      if !closing { notify(.sessionsChanged) }
+      root.reconcile()
+      return .rejected("会話は終了しています。")
+    }
+    switch outcome {
+    case .success(let actual):
       let updatedChoice = HarnessModelChoice(
-        configId: choice.configId,
+        configId: context.choice.configId,
         currentValue: actual,
-        options: conn.modelChoice()?.options ?? choice.options
+        options: context.conn.modelChoice()?.options ?? context.choice.options
       )
       withDatabaseBatch {
         root.applyModelSwitch(actual: actual, choice: updatedChoice)
         root.appendCommitted(
           .model(
             HarnessModelEntry(
-              result: .switched,
-              requested: value,
-              current: actual,
-              options: updatedChoice.options,
-              error: nil
-            )
-          )
-        )
+              result: .switched, requested: context.requested, current: actual,
+              options: updatedChoice.options, error: nil
+            )))
       }
       recordModelChoice(updatedChoice, for: root.kind)
       notify(.sessionsChanged)
+      root.reconcile()
       return .switched(actual)
-    } catch {
-      guard !closing, root.connection === conn, root.connectionToken == token else {
+    case .failure(let error):
+      if case HarnessACPError.processExited(let reason) = error, reason.cause != .requested {
+        onTopSessionExited(reason)
         return .rejected("会話は終了しています。")
       }
-      return rejectModel(requested: value, reason: HarnessSession.describeError(error))
+      let reason = HarnessTextSanitizer.sanitizeErrorMessage(
+        HarnessSession.describeError(error),
+        fallback: "モデルの切り替えに失敗しました。"
+      )
+      let result = rejectModel(requested: context.requested, reason: reason)
+      root.reconcile()
+      return result
     }
   }
 

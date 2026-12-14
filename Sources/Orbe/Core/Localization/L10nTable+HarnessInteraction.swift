@@ -1,0 +1,114 @@
+import Foundation
+
+/// ハーネスの確認・許可ドック、入力欄、`/` 補完、1 行ステータス行、`model`/`sessions` パレットの文言分冊。
+extension L10n {
+  static let harnessInteractionTable: [L10nKey: (ja: String, en: String)] = [
+    .harnessInquiryDefaultTitle: ("確認", "Confirmation"),
+    .harnessInquiryFromQuestion: ("%@ からの確認", "Question from %@"),
+    .harnessInquiryFromPermission: ("%@ からの許可要求", "Permission request from %@"),
+    .harnessInquiryOtherLabel: ("その他（自由入力）", "Other (custom input)"),
+    .harnessInquiryOtherPlaceholder: ("回答を入力…", "Enter response…"),
+    .harnessInquiryHintSingle: (
+      "↑↓ / 1-9 選択 · ↵ 確定 · Esc 入力欄",
+      "↑↓ / 1-9 Select · ↵ Confirm · Esc Input"
+    ),
+    .harnessInquiryHintMulti: (
+      "↑↓ 移動 · Space 切替 · ↵ 確定 · Esc 入力欄",
+      "↑↓ Move · Space Toggle · ↵ Confirm · Esc Input"
+    ),
+    .harnessInquiryHintPermission: (
+      "←→ / 1-9 選択 · ↵ 実行 · Esc 入力欄",
+      "←→ / 1-9 Select · ↵ Confirm · Esc Input"
+    ),
+    .harnessInquiryHintTabCycle: ("Tab 切替", "Tab Switch"),
+    .harnessInquiryNext: ("次へ", "Next"),
+    .harnessInquirySubmit: ("回答", "Submit"),
+    .harnessInquiryTruncatedContent: (
+      "表示上限を超えたため一部の内容を省略しました。",
+      "Some content was omitted due to the display limit."
+    ),
+    .harnessInquiryShowRawInput: ("引数 JSON を表示", "Show arguments JSON"),
+    .harnessInquiryHideRawInput: ("引数 JSON を隠す", "Hide arguments JSON"),
+    .harnessInquiryNoPermissionOptions: (
+      "応答可能な選択肢がありません。下の停止ボタンから会話を中断できます。",
+      "No response options are available. You can interrupt the conversation using the stop button below."
+    ),
+    .harnessInquiryCounter: ("%lld / %lld", "%lld / %lld"),
+    .harnessInquiryPreviousLabel: ("前の問い合わせ", "Previous inquiry"),
+    .harnessInquiryNextLabel: ("次の問い合わせ", "Next inquiry"),
+    .harnessComposerPlaceholderLive: (
+      "指示を入力（/ でスキル）",
+      "Enter instructions (/ for skills)"
+    ),
+    .harnessComposerPlaceholderOffline: (
+      "接続後に入力できます",
+      "Available after connecting"
+    ),
+    .harnessComposerQueuedHeader: ("送信待ち %lld 件", "%lld queued"),
+    .harnessComposerQueuedMore: ("ほか %lld 件", "+%lld more"),
+    .harnessComposerStop: ("停止", "Stop"),
+    .harnessComposerInterruptArmHint: (
+      "もう一度 Esc で中断",
+      "Press Esc again to interrupt"
+    ),
+    .harnessSlashCommandLayer: ("コマンド", "Command"),
+    .harnessSlashModelDesc: (
+      "親セッションのモデルを切り替える",
+      "Switch the parent session model"
+    ),
+    .harnessStatusModelSwitching: ("切替中…", "Switching…"),
+    .harnessStatusModelUnset: ("既定", "Default"),
+    .harnessStatusSessionCount: ("%lld セッション", "%lld sessions"),
+    .harnessStatusSessionCountOne: ("1 セッション", "1 session"),
+    .harnessStatusSessionRunning: (
+      "%lld セッション（稼働 %@）",
+      "%lld sessions (running %@)"
+    ),
+    .harnessStatusSessionRunningOne: (
+      "1 セッション（稼働 %@）",
+      "1 session (running %@)"
+    ),
+    .harnessStatusSessionRunningMore: ("%@ ほか %lld", "%@ +%lld"),
+    .harnessStatusWaitingCount: ("待ち %lld", "%lld waiting"),
+    .harnessModelPalettePlaceholder: ("モデルを絞り込み", "Filter models"),
+    .harnessModelPaletteHintSwitch: ("切替", "Switch"),
+    .harnessModelPaletteHintSelect: ("選択", "Select"),
+    .harnessModelPaletteHintClose: ("閉じる", "Close"),
+    .harnessModelPaletteEmpty: (
+      "選択可能なモデル候補がありません。",
+      "No model options available."
+    ),
+    .harnessModelPaletteNoMatch: (
+      "一致するモデルがありません。",
+      "No matching models."
+    ),
+    .harnessModelPaletteErrorFallback: (
+      "モデルの切り替えに失敗しました。",
+      "Failed to switch the model."
+    ),
+    .harnessModelBlockerClosing: (
+      "会話が終了処理中のためモデルを切り替えられません。",
+      "Cannot switch models while the conversation is closing."
+    ),
+    .harnessModelBlockerSwitching: (
+      "モデルを切り替えています…",
+      "Switching model…"
+    ),
+    .harnessModelBlockerNotReady: (
+      "親セッションが接続完了状態ではないためモデルを切り替えられません。",
+      "Cannot switch models while the parent session is not ready."
+    ),
+    .harnessModelBlockerTurnActive: (
+      "ターン進行中または開始待ち中のためモデルを切り替えられません。",
+      "Cannot switch models while a turn is active or queued."
+    ),
+    .harnessSessionsPaletteHintOpen: ("表示", "View"),
+    .harnessSessionsPaletteHintSelect: ("選択", "Select"),
+    .harnessSessionsPaletteHintClose: ("閉じる", "Close"),
+    .harnessSessionsPaletteEmpty: ("セッションはありません。", "No sessions."),
+    .harnessSessionRunning: ("稼働", "Active"),
+    .harnessSessionSuspended: ("休止", "Suspended"),
+    .harnessSessionCurrentTag: ("閲覧中", "Viewing"),
+    .harnessSessionWaitingBadge: ("待ち %lld", "%lld waiting"),
+  ]
+}

@@ -184,7 +184,7 @@ extension HarnessLaunchAndFirstInputTests {
         return false
       },
       "異常終了で onFatal / .fatal / HarnessTabBody.failed へ着地")
-    guard case .failed(let bodyMessage) = body.binding else { return XCTFail(".failed を期待") }
+    guard case .failed(let bodyMessage, _) = body.binding else { return XCTFail(".failed を期待") }
     for msg in [try XCTUnwrap(callbackFatals.first), try XCTUnwrap(eventFatals.first), bodyMessage]
     {
       assertSanitizedError(msg, forbiddenTokens: ["osc-fatal"], expectedTokens: ["赤異常", "bidi"])
@@ -201,7 +201,9 @@ extension HarnessLaunchAndFirstInputTests {
       .fatal(
         "\u{1B}[31m直異常\u{1B}[0m\u{1B}]0;osc-fatal\u{07}\u{202E}\u{0007}\n"
           + String(repeating: "い", count: 600)))
-    guard case .failed(let directCleaned) = dirtyBody.binding else { return XCTFail(".failed を期待") }
+    guard case .failed(let directCleaned, _) = dirtyBody.binding else {
+      return XCTFail(".failed を期待")
+    }
     assertSanitizedError(directCleaned, forbiddenTokens: ["osc-fatal"], expectedTokens: ["直異常"])
 
     let emptyBody = HarnessTabBody(
@@ -209,7 +211,7 @@ extension HarnessLaunchAndFirstInputTests {
     defer { emptyBody.detachForClose() }
     emptyBody.attachHub(directHub)
     directHub.notify(.fatal("\u{1B}[31m\u{202E}\u{0007}   \n\t"))
-    guard case .failed(let fallbackMessage) = emptyBody.binding else {
+    guard case .failed(let fallbackMessage, _) = emptyBody.binding else {
       return XCTFail(".failed を期待")
     }
     XCTAssertEqual(fallbackMessage, "ACP プロセスが終了しました。", "空落ち時は汎用文言へフォールバック")
