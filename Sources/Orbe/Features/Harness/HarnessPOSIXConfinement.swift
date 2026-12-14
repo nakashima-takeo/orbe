@@ -1,5 +1,4 @@
 import Darwin
-import Foundation
 
 /// `(st_dev, st_ino)` による POSIX カーネル同一性キー（case-insensitive APFS の表記差を吸収する）。
 struct HarnessPOSIXFileID: Equatable, Hashable, Comparable, Sendable {

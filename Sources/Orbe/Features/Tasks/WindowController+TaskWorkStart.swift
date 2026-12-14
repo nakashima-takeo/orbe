@@ -119,18 +119,17 @@ extension WindowController {
     }
     // begin も同じ確認をするが、ほかのタスクの作業場であることを理由に、作業中の agent の案内より
     // 先に拒むため、ここで確かめる。
-    if let error = runTaskStoreAction(
-      { try TaskStore.checkWorktree(worktree, of: taskId, against: taskStore.tasks) },
-      taskId: taskId)
-    {
+    if let error = runTaskStoreAction({ () throws(TaskStoreError) in
+      try TaskStore.checkWorktree(worktree, of: taskId, against: taskStore.tasks)
+    }) {
       return .failure(error)
     }
     if let error = busyAgentError(in: worktree) {
       return .failure(error)
     }
-    if let error = runTaskStoreAction(
-      { try taskStore.begin(taskId, worktree: worktree) }, taskId: taskId)
-    {
+    if let error = runTaskStoreAction({ () throws(TaskStoreError) in
+      try taskStore.begin(taskId, worktree: worktree)
+    }) {
       return .failure(error)
     }
     guard
@@ -194,14 +193,17 @@ extension WindowController {
     }.first
   }
 
-  private func runTaskStoreAction(_ body: () throws -> Void, taskId: Int) -> ControlError? {
-    do {
+  private func runTaskStoreAction(_ body: () throws(TaskStoreError) -> Void) -> ControlError? {
+    do throws(TaskStoreError) {
       try body()
       return nil
-    } catch TaskStoreError.invalid(let message) {
-      return ControlError(code: -32602, message: message)
     } catch {
-      return Self.taskNotFound(taskId)
+      switch error {
+      case .notFound(let id):
+        return Self.taskNotFound(id)
+      case .invalid(let message):
+        return ControlError(code: -32602, message: message)
+      }
     }
   }
 

@@ -83,17 +83,16 @@ extension HarnessCatalogResolver {
   }
 
   static func formatInactiveReason(
-    kind: String, name: String, repo: RepoEntry<EntryStatusSummary>?, user: EntryStatusSummary?,
-    preferUntrusted: Bool
+    kind: String, name: String, repo: RepoEntry<EntryStatusSummary>?, user: EntryStatusSummary?
   ) -> String {
     switch repo {
     case .evaluated(let summary):
-      return formatSingleInactiveReason(summary, preferUntrusted: preferUntrusted)
+      return formatSingleInactiveReason(summary)
     case .unverified(let repoName, let reason):
       return formatUnverifiedReason(kind: kind, name: repoName, untrustedReason: reason)
     case nil:
       if let user {
-        return formatSingleInactiveReason(user, preferUntrusted: preferUntrusted)
+        return formatSingleInactiveReason(user)
       }
       return "\(kind)「\(HarnessCatalogDiagnostic.safeLabel(name))」は利用できません。"
     }
@@ -106,12 +105,10 @@ extension HarnessCatalogResolver {
       kind: kind, safeName: HarnessCatalogDiagnostic.safeLabel(name), reason: untrustedReason)
   }
 
-  static func formatSingleInactiveReason(
-    _ summary: EntryStatusSummary, preferUntrusted: Bool
-  ) -> String {
+  static func formatSingleInactiveReason(_ summary: EntryStatusSummary) -> String {
     let safe = HarnessCatalogDiagnostic.safeLabel(summary.name)
     let showUntrustedFirst =
-      preferUntrusted && summary.source == .repository && summary.trustState == .untrusted
+      summary.source == .repository && summary.trustState == .untrusted
       && !(summary.hasSavedTrust && summary.untrustedReason == .digestUnavailable)
     if showUntrustedFirst {
       return formatUntrustedReason(

@@ -225,16 +225,16 @@ private extension HarnessAdaptersSubpaletteController {
     case .fetchRegistry:
       coordinator.fetchRegistry()
     case .install:
-      guard coordinator.canMutateAdapters else { return }
+      guard ensureCanMutateAdapters() else { return }
       let status = inspectStatus(for: kind)
       coordinator.install(kind: kind, wasUnavailable: !status.isAvailable)
     case .update:
-      guard coordinator.canMutateAdapters else { return }
+      guard ensureCanMutateAdapters() else { return }
       coordinator.update(kind: kind)
     case .editCustomCommand:
       openCustomCommand(kind)
     case .uninstall:
-      guard coordinator.canMutateAdapters else { return }
+      guard ensureCanMutateAdapters() else { return }
       coordinator.uninstall(kind: kind)
     case .copyManualGuide(let text):
       context.copyToClipboard(text)
@@ -244,6 +244,14 @@ private extension HarnessAdaptersSubpaletteController {
     case .errorBanner, .noticeBanner, .sectionHeader:
       break
     }
+  }
+
+  func ensureCanMutateAdapters() -> Bool {
+    guard context.adapterCoordinator.canMutateAdapters else {
+      host.requestRebuild(refocus: false)
+      return false
+    }
+    return true
   }
 
   func openDetail(_ kind: HarnessAgentKind) {

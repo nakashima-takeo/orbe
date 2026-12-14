@@ -121,7 +121,7 @@ extension HarnessCatalogResolver {
         result.inactiveReasons[name] = formatInactiveReason(
           kind: "スキル", name: name,
           repo: repo?.mapEvaluated { $0.statusSummary(kind: "スキル") },
-          user: user?.statusSummary(kind: "スキル"), preferUntrusted: true)
+          user: user?.statusSummary(kind: "スキル"))
       }
     }
     return result
@@ -207,7 +207,7 @@ extension HarnessCatalogResolver {
         result.inactiveReasons[name] = formatInactiveReason(
           kind: "役割", name: name,
           repo: repo?.mapEvaluated { $0.statusSummary(kind: "役割") },
-          user: user?.statusSummary(kind: "役割"), preferUntrusted: true)
+          user: user?.statusSummary(kind: "役割"))
       }
     }
     return result
@@ -255,7 +255,7 @@ extension HarnessCatalogResolver {
         ))
     } else if options.recordIdentityReason {
       result.inactiveIdentityReasons[identity] = formatSingleInactiveReason(
-        entry.statusSummary(kind: "役割"), preferUntrusted: true)
+        entry.statusSummary(kind: "役割"))
     }
   }
 
