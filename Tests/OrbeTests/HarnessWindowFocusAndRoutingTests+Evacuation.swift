@@ -23,11 +23,26 @@ extension HarnessWindowFocusAndRoutingTests {
     let otherView = makeUnregisteredOtherView(in: body.hostView)
     defer { otherView.removeFromSuperview() }
 
-    // 1. ライブ中のセッション切替: .other → composer へ同期退避。
+    // 0. 問い合わせ 0→1 件初回到着ではアンカー外 .other でも before.hadInquiries ガードで奪わない（#9）。
+    stream.focusCoordinator.preferComposer()
+    window.makeFirstResponder(otherView)
+    XCTAssertNil(
+      stream.focusCoordinator.otherResponderRegion(otherView, in: body.hostView),
+      "前提: アンカー外 .other は領域未解決（フォールバック経路）")
     let askLine = try makeSingleChoiceAskLine()
+    hub.submitHuman(askLine)
+    pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
+    _ = try awaitMountedComposerAndDock(stream: stream, window: window)
+    nextTurn()
+    XCTAssertTrue(
+      window.firstResponder === otherView,
+      "0→1 初回到着ではアンカー外 .other でも焦点を奪わない")
+    XCTAssertEqual(stream.focusCoordinator.preferredRegion, .composer)
+
+    // 1. ライブ中のセッション切替: .other → composer へ同期退避。
     let permLine = try Support.toolLine(
       "Agent", ["role": "worker", "prompt": "!permission gate-other"])
-    hub.submitHuman("\(askLine)\n\(permLine)")
+    hub.submitHuman(permLine)
     pumpMain(
       until: { stream.inquiries.count == 2 && stream.sessions.contains { $0.id == "s2" } },
       timeout: Support.timeout)
