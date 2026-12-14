@@ -5,15 +5,15 @@ import OrbeEditorCore
 @MainActor
 enum DiffActionGutter {
   /// ガター塗りの添字（`ActionGutter.fills`）。
-  static let stagedFill = 0
-  static let selectedFill = 1
+  nonisolated static let stagedFill = 0
+  nonisolated static let selectedFill = 1
 
   /// ガターボタンスタイルの添字（`ActionGutter.buttons`）。
-  static let discard = 0
-  static let stage = 1
-  static let stageSelected = 2
-  static let unstage = 3
-  static let unstageSelected = 4
+  nonisolated static let discard = 0
+  nonisolated static let stage = 1
+  nonisolated static let stageSelected = 2
+  nonisolated static let unstage = 3
+  nonisolated static let unstageSelected = 4
 
   /// 操作ガター構成。アイコン参照を固定するため 1 度だけ生成する。
   static let gutter = ActionGutter(

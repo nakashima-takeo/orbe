@@ -14,6 +14,7 @@ final class EditorDiffWorkingTree: EditorDiffSource {
   var onChange: ((EditorDiff.SourceChange) -> Void)?
   private let workingTree: WorkingTreeSide
   private var catchUp: RootFilesCatchUp?
+  private(set) var isSubmodule = false
 
   /// テキスト面を作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
   init(id: EditorDiff.Key, documents: EditorDiff.Documents) throws {
@@ -50,15 +51,19 @@ final class EditorDiffWorkingTree: EditorDiffSource {
     if case .unavailable(let reason) = workingTree.side { return .unavailable(reason) }
     let index = files.state(of: RootFiles.Version(path: id.path, revision: .index))
     var newText: String?
+    var directorySubmodule = false
     if let index, case .directory(let hasRepository) = workingTree.side {
       var indexCommit: String?
       if case .submodule(let commit) = index { indexCommit = commit }
       switch workingTree.submoduleSide(fallbackCommit: indexCommit, hasRepository: hasRepository) {
-      case .text(let text): newText = text
+      case .text(let text):
+        newText = text
+        directorySubmodule = true
       case .decided(let decided): return decided
       }
     }
     let old: String?
+    var indexSubmodule = false
     switch index {
     case nil: return .wait
     case .notText?: return .unavailable(.notText)
@@ -68,16 +73,20 @@ final class EditorDiffWorkingTree: EditorDiffSource {
       old = nil
     case .submodule(let commit)?:
       old = EditorDiff.subproject(commit)
+      indexSubmodule = true
     case .text(let text)?:
       guard let document else {
+        isSubmodule = directorySubmodule
         let texts = EditorDiff.SideTexts(old: text, new: newText)
         // 作業ツリーのディレクトリをサブモジュールの行で見せるなら、ファイルとサブモジュールの置き換え。
         return newText == nil ? .revisions(texts) : .revisionsReplacing(texts)
       }
       // 文書の行差分が新しい底に対する結果になるまでは、前の底とその行差分の組のまま。
       guard let base = document.hunksBase else { return .wait }
+      isSubmodule = false
       return .document(base: base)
     }
+    isSubmodule = indexSubmodule || directorySubmodule
     // 古い側が文書の底ではない（index の版に無い・サブモジュールの行）。このとき文書は底を持たず、行差分もその知らせも無い。
     if document != nil { return .documentReplacing(old: old) }
     return .revisions(EditorDiff.SideTexts(old: old, new: newText))

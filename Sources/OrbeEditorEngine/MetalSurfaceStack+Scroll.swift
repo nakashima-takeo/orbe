@@ -253,6 +253,8 @@ extension MetalSurfaceStack {
 
   var horizontalPosition: CGFloat { CGFloat(shownPosition.x) }
 
+  var verticalPosition: CGFloat { CGFloat(shownPosition.y) }
+
   func scroll(toX x: CGFloat) {
     placePosition(SIMD2(Double(x), shownPosition.y))
   }
@@ -267,6 +269,14 @@ extension MetalSurfaceStack {
     ).position
     let nextY = currentLimits.clampY(base.y + Double(deltaY))
     placePosition(SIMD2(base.x, nextY))
+  }
+
+  func viewY(of row: NumberSelectRow, group: Int, in surface: any TextSurface) -> CGFloat? {
+    guard let metal = surface as? MetalTextSurface,
+      let index = indexBySurface[ObjectIdentifier(metal)],
+      let contentY = metal.contentTop(of: row, group: group)
+    else { return nil }
+    return CGFloat(geometry.top(index) + sections[index].band + contentY - shownPosition.y)
   }
 
   private func scrollBy(_ dy: Double) {

@@ -139,4 +139,27 @@ extension MetalTextSurface {
       $0.numberSelectDrag = drag
     }
   }
+
+  /// 行番号選択行 `target`（組 `group`）の上端の面内 Y 座標（pt、スクロール前）。
+  func contentTop(of target: NumberSelectRow, group: Int) -> Double? {
+    guard let text = currentContent?.text else { return nil }
+    switch target {
+    case .document(let line):
+      guard (0..<text.lineCount).contains(line),
+        rows.lineSpan(ofLine: line)?.numberSelectGroup == group
+      else { return nil }
+      return rows.extent(of: .document(line)).top
+    case .inserted(let source, let line):
+      for block in rows.contents.indices {
+        guard case .lines(let run) = rows.contents[block] else { continue }
+        for offset in run.indices
+        where run[offset].source == source && run[offset].line == line
+          && run[offset].numberSelectGroup == group
+        {
+          return rows.extent(of: .inserted(block: block, line: offset)).top
+        }
+      }
+      return nil
+    }
+  }
 }

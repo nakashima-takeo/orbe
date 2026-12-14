@@ -3,10 +3,11 @@ import OrbeEditorCore
 
 /// 差分の並びの区画の差分 1 つの用意と手放し。
 extension EditorDiffList {
-  /// 用意したい区画——近くの区画と、キーの行き先の区画と、見せる頼みの宛先の区画（畳んだ区画と、作れなかった区画を除く）。
+  /// 用意したい区画——近くの区画と、キーの行き先の区画と、見せる頼みの宛先の区画と、行選択中の区画（畳んだ区画と、作れなかった区画を除く）。
   var wanted: [EditorDiff.Key] {
     var keys = stack.nearbySections.compactMap { $0.base as? EditorDiff.Key }
-    for key in [keySection, revealing].compactMap({ $0 }) where !keys.contains(key) {
+    for key in [keySection, revealing, lineSelection?.key].compactMap({ $0 })
+    where !keys.contains(key) {
       keys.append(key)
     }
     return keys.filter { !isCollapsed($0) && !failed.contains($0) }
@@ -182,6 +183,14 @@ extension EditorDiffList {
       self?.states[key, default: SectionState()].folding = folding
     }
     diff.onPresentationChange = { [weak self] in self?.diffDidChange() }
+    diff.onPlanChange = { [weak self] in self?.diffPlanDidChange(key) }
+    diff.currentLineSelection = { [weak self] in self?.lineSelection }
+    diff.onNumberSelect = { [weak self] event, surface in
+      self?.numberSelectDidOccur(event, key: key, surface: surface)
+    }
+    diff.onStageAction = { [weak self] action in
+      self?.onStageAction?(key, action)
+    }
     diff.onFocusChange = { [weak self] _ in self?.onFocusChange?() }
     diff.onConfirm = { [weak self] content, action in self?.onConfirm?(content, action) }
     diff.onRevealFail = { [weak self] motion in
@@ -200,6 +209,10 @@ extension EditorDiffList {
     diff.dismiss()
     if watching { diff.endWatching() }
     diff.onPresentationChange = nil
+    diff.onPlanChange = nil
+    diff.currentLineSelection = { nil }
+    diff.onNumberSelect = nil
+    diff.onStageAction = nil
     diff.onFocusChange = nil
     diff.onConfirm = nil
     diff.onFoldsOpen = nil

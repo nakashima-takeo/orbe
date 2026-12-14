@@ -23,6 +23,8 @@ protocol EditorDiffSource: AnyObject {
   /// あり、出どころが待つと答えておらず、裏の行差分も待っていないことを確かめる。
   var isCaughtUp: Bool { get }
 
+  /// 今の解決結果がサブモジュール由来（`Subproject commit` 仮想テキスト）か。
+  var isSubmodule: Bool { get }
   /// 新しい側を、同じ実体の文書 `next` にした（替えたら true。前の文書は手放さない）。
   func replaceDocument(with next: EditorDocument) -> Bool
   /// 新しい側の文書の未保存が変わった。
@@ -35,6 +37,7 @@ protocol EditorDiffSource: AnyObject {
 /// 新しい側に文書を使わない出どころ——文書の知らせでは何もしない。
 extension EditorDiffSource {
   var document: EditorDocument? { nil }
+  var isSubmodule: Bool { false }
   func replaceDocument(with next: EditorDocument) -> Bool { false }
   func documentDirtyDidChange() {}
 }

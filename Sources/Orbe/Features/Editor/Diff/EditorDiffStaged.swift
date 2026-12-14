@@ -9,6 +9,7 @@ final class EditorDiffStaged: EditorDiffSource {
   let files: RootFiles
   var onChange: ((EditorDiff.SourceChange) -> Void)?
   private var catchUp: RootFilesCatchUp?
+  private(set) var isSubmodule = false
 
   init(id: EditorDiff.Key) {
     self.id = id
@@ -51,9 +52,15 @@ final class EditorDiffStaged: EditorDiffSource {
     let headAbsent = head == .absent || head == .intentToAdd
     let indexAbsent = index == .absent || index == .intentToAdd
     if headAbsent, indexAbsent { return .unavailable(.nowhere) }
+    isSubmodule = Self.isSubmoduleState(head) || Self.isSubmoduleState(index)
     let texts = EditorDiff.SideTexts(
       old: EditorDiff.sideText(head), new: EditorDiff.sideText(index))
     return Self.replaces(head, index) ? .revisionsReplacing(texts) : .revisions(texts)
+  }
+
+  private static func isSubmoduleState(_ state: RootFiles.VersionState) -> Bool {
+    if case .submodule = state { return true }
+    return false
   }
 
   /// 片側がファイルの本文で、もう片側がサブモジュール（ファイルとサブモジュールの置き換え）。

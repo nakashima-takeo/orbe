@@ -17,8 +17,10 @@ extension EditorPaneView {
   /// 本体の今の幅での見せ方。
   var fittingDiffMode: EditorDiff.Mode { EditorDiff.Mode(bodyWidth: bodyRect.width) }
 
-  /// 本体の今の幅での、並列の左右の面の幅。
-  private var diffWidths: DiffSideSplit.Widths { diffSplit.widths(in: bodyRect.width) }
+  /// 本体の今の幅での、並列の左右の面の幅（並びの境幅を差し引く）。
+  func diffWidths(for list: EditorDiffList) -> DiffSideSplit.Widths {
+    diffSplit.widths(in: bodyRect.width, dividerWidth: list.layout.divider.width)
+  }
 
   /// 差分の並びを本体に載せる——通知を結び、面の並びの view を本体に置き、本体の幅で決まる見せ方で見せる。
   func showDiff(_ list: EditorDiffList) {
@@ -42,7 +44,7 @@ extension EditorPaneView {
       syncPullRequestOverviewList(list, of: state)
     }
     installBody(list.stack.view)
-    list.present(fittingDiffMode, widths: diffWidths)
+    list.present(fittingDiffMode, widths: diffWidths(for: list))
     list.refreshHeaders()
   }
 
@@ -53,7 +55,7 @@ extension EditorPaneView {
     guard let diffList, isFaceVisible, let presented = diffList.presented, presented != mode else {
       return
     }
-    diffList.present(mode, widths: diffWidths)
+    diffList.present(mode, widths: diffWidths(for: diffList))
   }
 
   /// 差分の並びを本体から外す——通知を解き、行とスレッドを見せる要求を取り消し、面の並びの view を外し、見せるのをやめる（文書の面の見え方は、
@@ -82,12 +84,15 @@ extension EditorPaneView {
   /// 面の並びを本体の矩形に置き、左右の面の幅を本体の幅での分け方にする。
   func layoutDiff(_ list: EditorDiffList) {
     list.stack.view.frame = bodyRect
-    list.setWidths(diffWidths)
+    list.setWidths(diffWidths(for: list))
   }
 
   /// ドラッグ中の左の面の幅。境が動いたときだけ分け方を書き換え、その場で置き直す（次の描画を待たない）。
   func moveDiffDivider(toLeft left: CGFloat) {
-    guard diffSplit.moveDivider(toLeft: left, in: bodyRect.width) else { return }
+    let dividerWidth = diffList?.layout.divider.width ?? Theme.Stroke.hairline
+    guard diffSplit.moveDivider(toLeft: left, in: bodyRect.width, dividerWidth: dividerWidth) else {
+      return
+    }
     needsLayout = true
     layoutSubtreeIfNeeded()
   }

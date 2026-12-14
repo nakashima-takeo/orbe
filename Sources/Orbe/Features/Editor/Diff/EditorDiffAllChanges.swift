@@ -18,6 +18,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
   private let workingTree: WorkingTreeSide
   private var catchUp: RootFilesCatchUp?
   private var cachedEqual: EqualCheck?
+  private(set) var isSubmodule = false
 
   /// テキスト面を作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。
   init(id: EditorDiff.Key, documents: EditorDiff.Documents) throws {
@@ -179,10 +180,13 @@ final class EditorDiffAllChanges: EditorDiffSource {
     if versionsEqual(head, index) {
       if case .text(let indexText) = index {
         guard document.hunksBase == indexText else { return .wait }
+        isSubmodule = false
         return .document(base: indexText)
       }
+      isSubmodule = head.isSubmodule || index.isSubmodule
       return .documentReplacing(old: head.sideText)
     }
+    isSubmodule = head.isSubmodule || index.isSubmodule
     return .layeredDocument(
       EditorDiff.LayeredDocument(
         head: head.sideText, index: index.sideText,
@@ -193,6 +197,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
     head: ResolvedVersion, index: ResolvedVersion
   ) -> EditorDiff.Resolution {
     if case (.absent, .absent) = (head, index) { return .unavailable(.nowhere) }
+    isSubmodule = head.isSubmodule || index.isSubmodule
     if versionsEqual(head, index) {
       return .revisions(EditorDiff.SideTexts(old: head.sideText, new: nil))
     }
@@ -210,6 +215,7 @@ final class EditorDiffAllChanges: EditorDiffSource {
     case .decided(let decided):
       return decided
     case .text(let newText):
+      isSubmodule = true
       if versionsEqual(head, index) {
         let texts = EditorDiff.SideTexts(old: head.sideText, new: newText)
         return head.isText ? .revisionsReplacing(texts) : .revisions(texts)

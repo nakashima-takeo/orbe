@@ -38,6 +38,16 @@ final class EditorDiff {
   private(set) var presented: Mode?
   /// 中身・面・並びが変わった・初めての位置を決めた（見せている間だけ。差分の並びが区画の中身を置き直す）。
   var onPresentationChange: (() -> Void)?
+  /// 並び計画（`appliedPlan`）が変わった軽量通知（進捗比の更新・行選択の解除に使う）。
+  var onPlanChange: (() -> Void)?
+  /// 一覧が所有する単一の変更行選択を問う口。
+  var currentLineSelection: () -> DiffLineSelection? = { nil }
+  /// 変更行の番号列で選択操作があった（一覧が選択状態を更新する）。
+  var onNumberSelect: ((NumberSelectEvent, any TextSurface) -> Void)?
+  /// 操作ガターのボタンが押された。
+  var onStageAction: ((DiffStageAction) -> Void)?
+  /// 直近の並びへ載せたガターボタン ID → 部分操作の対応列。
+  var gutterActions: [DiffStageAction] = []
   /// 一覧の区画として見せる（個別の差分でない）。
   var isListed = false
   var isAtTop: () -> Bool = { true }
@@ -146,7 +156,10 @@ final class EditorDiff {
     surfacesChanged = true
     content = .loading
     setResolved(.none)
+    let hadPlan = appliedPlan != nil
     appliedPlan = nil
+    gutterActions = []
+    if hadPlan { onPlanChange?() }
     if presented != nil, let previous { release(previous) }
     guard presented != nil, let document else { return }
     follow(document)

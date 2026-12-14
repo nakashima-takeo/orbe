@@ -43,7 +43,7 @@ extension EditorSession {
       if releaseHeldList(on: screen, unless: kept) || pinChanged { onChange?() }
       return current
     }
-    let made = try makeDiffList(.single, lead: nil, files: [id])
+    let made = try makeDiffList(.single, lead: nil, files: [id], screen: screen)
     setSingle(made, on: screen, pinnedReturnList: pinned)
     releaseHeldList(on: screen, unless: kept)
     onChange?()
@@ -63,7 +63,7 @@ extension EditorSession {
       list = held.list
       list.setFiles(files)
     } else {
-      list = try makeDiffList(.files, lead: lead, files: files)
+      list = try makeDiffList(.files, lead: lead, files: files, screen: id.screen)
       let previous = heldDiffList(on: id.screen)?.list
       setHeldList((id, list), on: id.screen)
       previous?.close()
@@ -153,10 +153,12 @@ extension EditorSession {
   }
 
   func makeDiffList(
-    _ shape: EditorDiffList.Shape, lead: (any EditorDiffLead)?, files: [EditorDiff.Key]
+    _ shape: EditorDiffList.Shape, lead: (any EditorDiffLead)?, files: [EditorDiff.Key],
+    screen: EditorScreen
   ) throws -> EditorDiffList {
     let list = try EditorDiffList(
-      shape: shape, lead: lead, files: files, surfaces: surfaces,
+      shape: shape, lead: lead, files: files, usesActionGutter: screen == .changes,
+      surfaces: surfaces,
       documentStack: { [unowned self] in documentStack(of: $0) },
       makeDiff: { [unowned self] id in
         try EditorDiff(id: id, documents: diffSideDocuments, surfaces: surfaces)

@@ -63,6 +63,9 @@ public protocol SurfaceStack: AnyObject {
   /// 横の位置（pt。左端が 0）。並び全体で 1 つで、まだ確定していない置いた位置を当てた値。
   var horizontalPosition: CGFloat { get }
 
+  /// 縦の位置（pt。先頭が 0）。まだ確定していない置いた位置を当てた値。
+  var verticalPosition: CGFloat { get }
+
   /// 横の位置を `x` にする（縦は動かさない）。置いた値は並びの横の範囲に収まり、ほかの操作と同じ取引で確定する——同じ
   /// 確定の中で範囲が変われば、範囲が先、位置が後に当たる。同じ取引の中で載っている面が縦の位置を置けば、その縦の位置と
   /// この横の位置は、呼んだ順に依らず、どちらも残る。
@@ -70,6 +73,9 @@ public protocol SurfaceStack: AnyObject {
 
   /// 現在の縦スクロール位置へ `deltaY`（pt）を相対加算し、`0 ... limits.maximum.y` に収めて同一取引の確定へ載せる。
   func adjustScroll(by deltaY: CGFloat)
+
+  /// 載っている面 `surface` 内の行番号選択行 `row`（組 `group`）の上端の、並びの view 座標での Y 位置（pt）。
+  func viewY(of row: NumberSelectRow, group: Int, in surface: any TextSurface) -> CGFloat?
 
   /// 並びが描いている絵（見出し・絵だけの区画）を、今の幅で問い直す。
   func redrawZone(_ zone: SurfaceZone)
@@ -79,6 +85,12 @@ public protocol SurfaceStack: AnyObject {
 }
 
 extension SurfaceStack {
+  public var verticalPosition: CGFloat { 0 }
+
+  public func viewY(of row: NumberSelectRow, group: Int, in surface: any TextSurface) -> CGFloat? {
+    nil
+  }
+
   /// 区画 `id` の頭を一瞬で上端に置く（→ `scroll(toSection:motion:)`）。
   public func scroll(toSection id: AnyHashable) {
     scroll(toSection: id, motion: .instant)

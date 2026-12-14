@@ -36,7 +36,10 @@ extension EditorDiff {
       return waiting
     case .unavailable(let reason):
       setResolved(.none)
+      let hadPlan = appliedPlan != nil
       appliedPlan = nil
+      gutterActions = []
+      if hadPlan { onPlanChange?() }
       return .unavailable(reason)
     case .document(let base):
       setOld(base)

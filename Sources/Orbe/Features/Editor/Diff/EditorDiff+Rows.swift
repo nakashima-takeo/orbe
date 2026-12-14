@@ -8,12 +8,16 @@ extension EditorDiff {
     guard let mode = presented, content == .ready, let surface = newSurface, let old,
       let plan = buildRowPlan()
     else { return }
+    let planChanged = appliedPlan != plan
     appliedPlan = plan
+    if planChanged { onPlanChange?() }
     let notes = comments?.notes(shown: shownRevisionTexts) ?? DiffRows.Notes()
     let folds = foldRows(plan.changeHunks, newSide: plan.newSide, notes: notes)
+    let stage = stageContext(for: plan)
+    gutterActions = []
     var left: (any TextSurface)?
     let context = ApplyContext(
-      mode: mode, notes: notes, folds: folds, old: old, surface: surface)
+      mode: mode, notes: notes, folds: folds, stage: stage, old: old, surface: surface)
     surfaces.transact {
       switch plan {
       case .twoWay(let hunks, let newSide):
@@ -38,6 +42,7 @@ extension EditorDiff {
     let mode: Mode
     let notes: DiffRows.Notes
     let folds: [DiffFolds.Fold]
+    let stage: DiffStage.Context?
     let old: RevisionDocument
     let surface: any TextSurface
   }
@@ -47,37 +52,75 @@ extension EditorDiff {
   ) -> (any TextSurface)? {
     switch c.mode {
     case .inline:
-      var rows = DiffRows.inline(hunks, new: newSide, notes: c.notes, folds: c.folds)
-      rows.sources = [c.old]
-      rows.leadingMarkTarget = comments
-      rows.foldTarget = self
-      look(
-        comments == nil ? DiffStyle.inline : DiffStyle.pullRequestInline, rows,
-        band: DiffFoldBand.labeled(surfaces.language()), absent: newSide.isAbsent
-      ).apply(to: c.surface)
+      applyTwoWayInline(hunks: hunks, newSide: newSide, c)
       return nil
     case .side:
-      var rows = DiffRows.side(hunks, old: oldSide, new: newSide, notes: c.notes, folds: c.folds)
-      rows.left.leadingMarkTarget = comments
-      rows.right.leadingMarkTarget = comments
-      rows.left.foldTarget = self
-      rows.right.foldTarget = self
-      let presentation = comments == nil ? DiffStyle.side : DiffStyle.pullRequestSide
-      let left = oldSurface ?? makeOldSurface()
-      if let left {
-        look(
-          presentation, rows.left, band: DiffFoldBand.labeled(surfaces.language()),
-          absent: oldSide.isAbsent
-        ).apply(to: left)
-      }
-      look(presentation, rows.right, band: DiffFoldBand.plain, absent: newSide.isAbsent)
-        .apply(to: c.surface)
-      if let left, oldSurface == nil {
-        oldSurface = left
-        surfacesChanged = true
-      }
-      return left
+      return applyTwoWaySide(hunks: hunks, newSide: newSide, c)
     }
+  }
+
+  private func applyTwoWayInline(hunks: [LineHunk], newSide: DiffRows.Side, _ c: ApplyContext) {
+    var rows: SurfaceRows
+    if let stage = c.stage {
+      let built = DiffRows.stagedInline(hunks, new: newSide, folds: c.folds, stage: stage)
+      rows = built.rows
+      gutterActions = built.actions
+      rows.actionGutterTarget = self
+      rows.numberSelectTarget = self
+    } else {
+      rows = DiffRows.inline(hunks, new: newSide, notes: c.notes, folds: c.folds)
+    }
+    rows.sources = [c.old]
+    rows.leadingMarkTarget = comments
+    rows.foldTarget = self
+    let presentation =
+      comments != nil
+      ? DiffStyle.pullRequestInline : (usesStageGutter ? DiffStyle.changesInline : DiffStyle.inline)
+    look(
+      presentation, rows, band: DiffFoldBand.labeled(surfaces.language()),
+      absent: newSide.isAbsent
+    ).apply(to: c.surface)
+  }
+
+  private func applyTwoWaySide(hunks: [LineHunk], newSide: DiffRows.Side, _ c: ApplyContext)
+    -> (any TextSurface)?
+  {
+    var rows: (left: SurfaceRows, right: SurfaceRows)
+    if let stage = c.stage {
+      let built = DiffRows.stagedSide(
+        hunks, old: oldSide, new: newSide, folds: c.folds, stage: stage)
+      rows = (built.left, built.right)
+      gutterActions = built.actions
+      rows.left.actionGutterTarget = self
+      rows.left.numberSelectTarget = self
+      rows.right.numberSelectTarget = self
+    } else {
+      rows = DiffRows.side(hunks, old: oldSide, new: newSide, notes: c.notes, folds: c.folds)
+    }
+    rows.left.leadingMarkTarget = comments
+    rows.right.leadingMarkTarget = comments
+    rows.left.foldTarget = self
+    rows.right.foldTarget = self
+    let leftStyle =
+      comments != nil
+      ? DiffStyle.pullRequestSide : (usesStageGutter ? DiffStyle.changesSideLeft : DiffStyle.side)
+    let rightStyle =
+      comments != nil
+      ? DiffStyle.pullRequestSide : (usesStageGutter ? DiffStyle.changesSideRight : DiffStyle.side)
+    let left = oldSurface ?? makeOldSurface()
+    if let left {
+      look(
+        leftStyle, rows.left, band: DiffFoldBand.labeled(surfaces.language()),
+        absent: oldSide.isAbsent
+      ).apply(to: left)
+    }
+    look(rightStyle, rows.right, band: DiffFoldBand.plain, absent: newSide.isAbsent)
+      .apply(to: c.surface)
+    if let left, oldSurface == nil {
+      oldSurface = left
+      surfacesChanged = true
+    }
+    return left
   }
 
   private func applyLayered(
@@ -88,44 +131,80 @@ extension EditorDiff {
       return false
     }
     let middle = hasOverlap ? ensureMiddle() : self.middle
-    let editable = document != nil
-    let language = surfaces.language()
     switch c.mode {
     case .inline:
-      var rows = DiffRows.layeredInline(segments, new: newSide, folds: c.folds)
-      rows.sources = middle.map { [c.old, $0] } ?? [c.old]
-      rows.foldTarget = self
-      look(
-        DiffStyle.layeredInline, rows, band: DiffFoldBand.labeled(language),
-        rowBands: DiffStepBand.bands(language: language, mode: .inline, editable: editable),
-        absent: newSide.isAbsent
-      ).apply(to: c.surface)
+      applyLayeredInline(segments: segments, newSide: newSide, middle: middle, c)
       return nil
     case .side:
-      var rows = DiffRows.layeredSide(segments, old: oldSide, new: newSide, folds: c.folds)
-      let sources: [any SurfaceRowSource] = middle.map { [$0] } ?? []
-      rows.left.sources = sources
-      rows.right.sources = sources
-      rows.left.foldTarget = self
-      rows.right.foldTarget = self
-      let left = oldSurface ?? makeOldSurface()
-      if let left {
-        look(
-          DiffStyle.layeredSideLeft, rows.left, band: DiffFoldBand.labeled(language),
-          rowBands: DiffStepBand.bands(language: language, mode: .side, editable: editable),
-          absent: oldSide.isAbsent
-        ).apply(to: left)
-      }
-      look(
-        DiffStyle.layeredSideRight, rows.right, band: DiffFoldBand.plain,
-        rowBands: DiffStepBand.plain, absent: newSide.isAbsent
-      ).apply(to: c.surface)
-      if let left, oldSurface == nil {
-        oldSurface = left
-        surfacesChanged = true
-      }
-      return left
+      return applyLayeredSide(segments: segments, newSide: newSide, middle: middle, c)
     }
+  }
+
+  private func applyLayeredInline(
+    segments: [DiffLayers.Segment], newSide: DiffRows.Side, middle: RevisionDocument?,
+    _ c: ApplyContext
+  ) {
+    var rows: SurfaceRows
+    if let stage = c.stage {
+      let built = DiffRows.stagedLayeredInline(segments, new: newSide, folds: c.folds, stage: stage)
+      rows = built.rows
+      gutterActions = built.actions
+      rows.actionGutterTarget = self
+      rows.numberSelectTarget = self
+    } else {
+      rows = DiffRows.layeredInline(segments, new: newSide, folds: c.folds)
+    }
+    rows.sources = middle.map { [c.old, $0] } ?? [c.old]
+    rows.foldTarget = self
+    let language = surfaces.language()
+    look(
+      usesStageGutter ? DiffStyle.changesLayeredInline : DiffStyle.layeredInline, rows,
+      band: DiffFoldBand.labeled(language),
+      rowBands: DiffStepBand.bands(language: language, mode: .inline, editable: document != nil),
+      absent: newSide.isAbsent
+    ).apply(to: c.surface)
+  }
+
+  private func applyLayeredSide(
+    segments: [DiffLayers.Segment], newSide: DiffRows.Side, middle: RevisionDocument?,
+    _ c: ApplyContext
+  ) -> (any TextSurface)? {
+    var rows: (left: SurfaceRows, right: SurfaceRows)
+    if let stage = c.stage {
+      let built = DiffRows.stagedLayeredSide(
+        segments, old: oldSide, new: newSide, folds: c.folds, stage: stage)
+      rows = (built.left, built.right)
+      gutterActions = built.actions
+      rows.left.actionGutterTarget = self
+      rows.left.numberSelectTarget = self
+      rows.right.numberSelectTarget = self
+    } else {
+      rows = DiffRows.layeredSide(segments, old: oldSide, new: newSide, folds: c.folds)
+    }
+    let sources: [any SurfaceRowSource] = middle.map { [$0] } ?? []
+    rows.left.sources = sources
+    rows.right.sources = sources
+    rows.left.foldTarget = self
+    rows.right.foldTarget = self
+    let language = surfaces.language()
+    let left = oldSurface ?? makeOldSurface()
+    if let left {
+      look(
+        usesStageGutter ? DiffStyle.changesLayeredSideLeft : DiffStyle.layeredSideLeft, rows.left,
+        band: DiffFoldBand.labeled(language),
+        rowBands: DiffStepBand.bands(language: language, mode: .side, editable: document != nil),
+        absent: oldSide.isAbsent
+      ).apply(to: left)
+    }
+    look(
+      usesStageGutter ? DiffStyle.changesLayeredSideRight : DiffStyle.layeredSideRight, rows.right,
+      band: DiffFoldBand.plain, rowBands: DiffStepBand.plain, absent: newSide.isAbsent
+    ).apply(to: c.surface)
+    if let left, oldSurface == nil {
+      oldSurface = left
+      surfacesChanged = true
+    }
+    return left
   }
 
   /// 見せている面の見えている範囲が変わった（インラインでは古い側、3 層では中間の見えている行も先に色付けする）。
