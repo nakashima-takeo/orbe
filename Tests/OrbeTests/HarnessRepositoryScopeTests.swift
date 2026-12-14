@@ -223,6 +223,37 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertEqual(try resolveKind(validWt), .git, "3 点すべて一致すれば git スコープ")
   }
 
+  /// 実在する symlink 祖先の配下に不在リーフがある場合でも、祖先 symlink を先行正規化してから
+  /// git ルート探索を行い、外部向け symlink での誤帰属とリポジトリ向け symlink でのスコープ消失を防ぐ。
+  func testResolveNormalizesExistingAncestorSymlinksBeforeMissingLeaf() throws {
+    let root = TestScratch.caseDir.appendingPathComponent("ancestor-symlink", isDirectory: true)
+    let repoDir = root.appendingPathComponent("repo", isDirectory: true)
+    let repoSubDir = repoDir.appendingPathComponent("sub", isDirectory: true)
+    let outsideDir = root.appendingPathComponent("outside", isDirectory: true)
+    try TempGitRepo.place(at: repoDir)
+    try FileManager.default.createDirectory(at: repoSubDir, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+
+    let linkToOutside = repoDir.appendingPathComponent("link-outside")
+    try FileManager.default.createSymbolicLink(
+      atPath: linkToOutside.path, withDestinationPath: outsideDir.path)
+    let missingUnderOutside = linkToOutside.appendingPathComponent("missing/leaf").path
+    let outsideTarget = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: missingUnderOutside))
+    let expectedOutside = HarnessRepositoryTarget.resolve(
+      path: outsideDir.appendingPathComponent("missing/leaf").path)
+    XCTAssertEqual(outsideTarget.scope.kind, .directory, "外部向け symlink 配下の不在パスは repo へ誤帰属しない")
+    XCTAssertEqual(outsideTarget, expectedOutside)
+
+    let linkToRepoSub = outsideDir.appendingPathComponent("link-repo-sub")
+    try FileManager.default.createSymbolicLink(
+      atPath: linkToRepoSub.path, withDestinationPath: repoSubDir.path)
+    let missingUnderRepo = linkToRepoSub.appendingPathComponent("missing/leaf").path
+    let repoTarget = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
+    let resolvedViaLink = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: missingUnderRepo))
+    XCTAssertEqual(resolvedViaLink.scope, repoTarget.scope, "リポジトリ向け symlink 配下の不在パスは git スコープを維持")
+    XCTAssertEqual(resolvedViaLink.worktreeRoot, repoTarget.worktreeRoot)
+  }
+
   /// linked worktree の `gitdir` 逆参照が末尾 `/` を持つ場合は `directory` へフォールバックする。
   func testResolveRejectsTrailingSlashInGitDirBackPointer() throws {
     let root = TestScratch.caseDir.appendingPathComponent("trailing-back", isDirectory: true)

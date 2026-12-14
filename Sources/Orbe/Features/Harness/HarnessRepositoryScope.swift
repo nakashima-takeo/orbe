@@ -98,9 +98,9 @@ struct HarnessRepositoryTarget: Equatable, Hashable, Sendable {
 
   static func resolve(path: String) -> HarnessRepositoryTarget? {
     guard path.utf8.first == 0x2F, !path.utf8.contains(0x00) else { return nil }
-    let located =
-      GitWorktreeRoot.locate(cwd: path)
-      ?? (GitWorktreeRoot.normalizedPath(evenIfMissing: path) as NSString).standardizingPath
+    let normalized = (GitWorktreeRoot.normalizedPath(evenIfMissing: path) as NSString)
+      .standardizingPath
+    let located = GitWorktreeRoot.locate(cwd: normalized) ?? normalized
     let worktreeRoot = HarnessRepositoryScope.canonicalizeMacOSPrefix(located)
     guard let fallbackScope = HarnessRepositoryScope.directory(worktreeRoot) else { return nil }
     let fallback = HarnessRepositoryTarget(worktreeRoot: worktreeRoot, scope: fallbackScope)
