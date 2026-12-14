@@ -1,7 +1,7 @@
 import Foundation
 
-/// 設定パレットのドリル遷移（root ⇄ サブパレット、状態一覧 ⇄ アイコン候補）。本体（状態機械）から分離する。
-/// mode の切替そのものは `setMode` が担い、ここは「どこへ潜り・どこへ戻るか」と選択復元 index の管理だけを持つ。
+/// 設定パレットのドリル遷移（root ⇄ サブパレット、状態一覧 ⇄ アイコン候補、委譲サブパレット）。
+/// mode の切替そのものは `setMode` が担い、ここは遷移先と選択復元識別子の管理だけを持つ。
 extension SettingsPaletteModel {
   /// SettingID（App 層）→ サブモード（Layout 内部）の semantic マップ。
   private func drillMode(for id: SettingID) -> Mode {
@@ -29,30 +29,39 @@ extension SettingsPaletteModel {
     }
   }
 
-  /// 全行 `rootRows` の中で指定した設定項目の index を返す。
-  func rootRowIndex(for id: SettingID) -> Int? {
-    rootRows.firstIndex {
-      if case .setting(let d) = $0 { return d.id == id }
-      return false
-    }
+  /// 全行 `rootRows` の中で指定した識別子の index を返す。
+  func rootRowIndex(for identity: RootRowIdentity) -> Int? {
+    rootRows.firstIndex { $0.identity == identity }
   }
 
-  /// root 設定行からサブパレットへ潜る。戻り時に選択を復元するため、
-  /// 潜った設定の全行 `rootRows` 上の index を行の同一性（SettingID）から引く。
+  /// 全行 `rootRows` の中で指定した設定項目の index を返す。
+  func rootRowIndex(for id: SettingID) -> Int? {
+    rootRowIndex(for: .setting(id))
+  }
+
+  /// root 設定行からサブパレットへ潜る。戻り時の選択復元用に設定 ID を記憶する。
   func drillIn(_ id: SettingID) {
-    rootRowBeforeDrill = rootRowIndex(for: id) ?? rootRowBeforeDrill
+    rootRowBeforeDrill = .setting(id)
     setMode(drillMode(for: id))
   }
 
   /// root の「エージェントの起動コマンド」行から編集画面へ潜る。
   func drillIntoAgentLaunchCommands() {
-    rootRowBeforeDrill =
-      rootRows.firstIndex {
-        if case .agentLaunchCommands = $0 { return true }
-        return false
-      } ?? rootRowBeforeDrill
+    rootRowBeforeDrill = .agentLaunchCommands
     prepareAgentLaunchCommandEditor()
     setMode(.agentLaunchCommands)
+  }
+
+  /// 指定 ID のハーネス系委譲サブパレットへ直接遷移する（ルート行および外部導線の共通口）。
+  func openSubpalette(_ id: SettingsSubpaletteID) {
+    guard let entry = harnessEntries.first(where: { $0.id == id }) else { return }
+    leaveActiveSubpalette()
+    rootRowBeforeDrill = .subpalette(id)
+    let controller: any SettingsSubpaletteController = MainActor.assumeIsolated {
+      entry.makeController(subpaletteHost)
+    }
+    activeSubpalette = controller
+    setMode(.subpalette)
   }
 
   /// worktreeDir のプリセット一覧から「カスタム…」でテキスト入力へ潜る（テキスト入力は最終手段）。
@@ -83,7 +92,7 @@ extension SettingsPaletteModel {
 
   /// サブパレットから root へ戻る（`←`・`Esc`・確定のいずれでも）。潜った行へ選択を復元する。
   func returnToRoot() {
-    setMode(.root, select: rootRowBeforeDrill)
+    setMode(.root, select: rootRowIndex(for: rootRowBeforeDrill))
   }
 
   /// 状態一覧からその状態のアイコン候補へ潜る。戻り時に状態行の選択を復元するため index を覚える。
@@ -97,20 +106,15 @@ extension SettingsPaletteModel {
     setMode(.agentStates, select: stateRowBeforeDrill)
   }
 
-  /// root の言語行（末尾固定）から言語サブパレットへ潜る。戻り時の選択復元用に index を覚える。
-  /// `drillIn` と同じく行の同一性から全行 index を引く（`rootRows` は scope 込みなので +1 は不要）。
+  /// root の言語行から言語サブパレットへ潜る。戻り時の選択復元用に識別子を記憶する。
   func drillIntoLanguage() {
-    rootRowBeforeDrill =
-      rootRows.firstIndex { if case .language = $0 { return true } else { return false } }
-      ?? rootRowBeforeDrill
+    rootRowBeforeDrill = .language
     setMode(.language)
   }
 
-  /// root のアップデート行（言語の次・末尾固定）からアップデートサブパレットへ潜る。
+  /// root のアップデート行からアップデートサブパレットへ潜る。
   func drillIntoUpdate() {
-    rootRowBeforeDrill =
-      rootRows.firstIndex { if case .update = $0 { return true } else { return false } }
-      ?? rootRowBeforeDrill
+    rootRowBeforeDrill = .update
     setMode(.update)
   }
 }

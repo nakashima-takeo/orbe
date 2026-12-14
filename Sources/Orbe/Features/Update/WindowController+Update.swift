@@ -40,6 +40,7 @@ extension WindowController {
   /// App メニュー「更新を確認…」。設定パレットのアップデートセクションを開いて確認を走らせる
   /// （設定の「今すぐ確認」と同一導線。結果は状態カードに現れる）。
   func showUpdateCheck() {
+    guard !model.overlay.isModal else { return }
     showSettingsPalette()
     model.settingsPalette?.drillIntoUpdate()
     updateState.onCheckNow()

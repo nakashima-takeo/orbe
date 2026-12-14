@@ -12,9 +12,9 @@ extension SettingsPaletteTests {
   /// root のフォント行 index（エージェントの起動コマンド行の直後）。
   private var fontRow: Int { rootRow(.fontFamily) }
 
-  /// root からフォント行まで ↓ で降りる。
+  /// root からフォント行まで移動する。
   private func moveToFontRow(_ p: SettingsPaletteModel) {
-    for _ in 0..<(fontRow - 1) { p.render.onDown() }
+    p.render.selected = fontRow
   }
 
   /// font サブの既定行ラベル（既定の実フォント名が読める）。ja ストアで本番と同じ文字列を組む。

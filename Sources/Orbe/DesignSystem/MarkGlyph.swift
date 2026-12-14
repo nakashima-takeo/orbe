@@ -51,6 +51,8 @@ enum MarkGlyphKind: Equatable {
   case chevronRight
   /// 下向きのシェブロン（折りたたみ開）。viewBox 12×12。
   case chevronDown
+  /// 設定（歯車）。viewBox 16×16。
+  case gear
 
   fileprivate var box: CGSize {
     switch self {
@@ -62,7 +64,7 @@ enum MarkGlyphKind: Equatable {
     case .arrowUp: CGSize(width: 8, height: 10)
     case .warning, .errorCircle, .plus, .chevronLeft, .chevronRight, .chevronDown:
       CGSize(width: 12, height: 12)
-    case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository:
+    case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .gear:
       CGSize(width: 16, height: 16)
     }
   }
@@ -75,7 +77,7 @@ enum MarkGlyphKind: Equatable {
     case .openOut, .arrowLeft, .arrowUp: 1.2
     case .plus, .branch, .terminal, .issue: 1.5
     case .list, .remote, .pullRequest, .trash, .repository, .chevronLeft, .chevronRight,
-      .chevronDown:
+      .chevronDown, .gear:
       1.4
     }
   }
@@ -122,7 +124,7 @@ enum MarkGlyphKind: Equatable {
       return [[p(4.5, 2.5), p(8, 6), p(4.5, 9.5)]]
     case .chevronDown:
       return [[p(2.5, 4.5), p(6, 8), p(9.5, 4.5)]]
-    case .warning, .errorCircle, .branch, .issue, .pullRequest: return []
+    case .warning, .errorCircle, .branch, .issue, .pullRequest, .gear: return []
     }
   }
 
@@ -176,6 +178,8 @@ enum MarkGlyphKind: Equatable {
       path.move(to: CGPoint(x: 9.4 * k, y: 2.3 * k))
       path.addLine(to: CGPoint(x: 7.8 * k, y: 3.8 * k))
       path.addLine(to: CGPoint(x: 9.4 * k, y: 5.3 * k))
+    case .gear:
+      path = Self.gearPath(scale: k)
     default:
       for line in strokes {
         guard let first = line.first else { continue }
@@ -184,6 +188,27 @@ enum MarkGlyphKind: Equatable {
       }
     }
     return (path, StrokeStyle(lineWidth: lineWidth * k, lineCap: .round, lineJoin: .round))
+  }
+
+  private static func gearPath(scale k: CGFloat) -> Path {
+    var path = Path()
+    path.addEllipse(in: CGRect(x: 5.8 * k, y: 5.8 * k, width: 4.4 * k, height: 4.4 * k))
+    path.addEllipse(in: CGRect(x: 3.3 * k, y: 3.3 * k, width: 9.4 * k, height: 9.4 * k))
+    let spokes: [(CGPoint, CGPoint)] = [
+      (CGPoint(x: 8, y: 3.3), CGPoint(x: 8, y: 1.3)),
+      (CGPoint(x: 8, y: 12.7), CGPoint(x: 8, y: 14.7)),
+      (CGPoint(x: 3.3, y: 8), CGPoint(x: 1.3, y: 8)),
+      (CGPoint(x: 12.7, y: 8), CGPoint(x: 14.7, y: 8)),
+      (CGPoint(x: 4.68, y: 4.68), CGPoint(x: 3.26, y: 3.26)),
+      (CGPoint(x: 11.32, y: 4.68), CGPoint(x: 12.74, y: 3.26)),
+      (CGPoint(x: 4.68, y: 11.32), CGPoint(x: 3.26, y: 12.74)),
+      (CGPoint(x: 11.32, y: 11.32), CGPoint(x: 12.74, y: 12.74)),
+    ]
+    for (start, end) in spokes {
+      path.move(to: CGPoint(x: start.x * k, y: start.y * k))
+      path.addLine(to: CGPoint(x: end.x * k, y: end.y * k))
+    }
+    return path
   }
 
   /// 文の中に置く印。文の 1 字として並ぶので、文の色に染まり、幅に収まらなければ文の末尾と一緒に省かれる。`font` の大文字の

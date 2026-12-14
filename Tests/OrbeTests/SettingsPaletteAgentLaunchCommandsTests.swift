@@ -53,8 +53,10 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     // ラベル絞り込みでヒットし、現在値文字列ではヒットしない。
     globalPalette.render.query = "起動コマンド"
     globalPalette.render.onQueryChange()
-    XCTAssertEqual(globalPalette.render.rows.count, 1)
-    XCTAssertTrue(globalPalette.render.rows[0].label.contains("エージェントの起動コマンド"))
+    XCTAssertEqual(globalPalette.render.rows.count, 2)
+    XCTAssertTrue(globalPalette.render.rows[0].sectionHeader)
+    XCTAssertEqual(globalPalette.render.selected, 1)
+    XCTAssertTrue(globalPalette.render.rows[1].label.contains("エージェントの起動コマンド"))
 
     for valueText in ["カスタム", "G=1"] {
       globalPalette.render.query = valueText
@@ -65,7 +67,7 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
   }
 
   /// 潜り→未保存下書き→Esc 戻りで下書きと chrome 装飾が破棄され、元の行へ選択が戻る。
-  /// 絞り込み後の潜り・戻りや、集約行より後ろの設定行（例: フォント）からの戻り位置もずれない。
+  /// 絞り込み後の潜り・戻りや、集約行より後ろの設定行（例: エージェント状態アイコン）からの戻り位置もずれない。
   func testDrillInAndEscapeDiscardDraftsAndRestoreSelectionAcrossRootRows() {
     let p = makePalette()
     let totalRootRows = p.render.rows.count
@@ -85,11 +87,11 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertTrue(p.render.segments.isEmpty, "root 復帰後はセグメントを消す")
     XCTAssertEqual(p.render.selected, cmdIdx, "元の起動コマンド行へ選択を復元する")
 
-    // 絞り込み中（selected = 0）から潜って Esc で戻ると、クエリ解除後の元の起動コマンド行へ選択が戻る。
+    // 絞り込み中（selected = 1・見出し直下）から潜って Esc で戻ると、クエリ解除後の元の起動コマンド行へ選択が戻る。
     p.render.query = "起動コマンド"
     p.render.onQueryChange()
-    XCTAssertEqual(p.render.rows.count, 1)
-    p.render.selected = 0
+    XCTAssertEqual(p.render.rows.count, 2)
+    XCTAssertEqual(p.render.selected, 1)
     p.render.onActivate()
     XCTAssertNotNil(p.agentLaunchCommandEditor)
     p.render.onEscape()
@@ -97,12 +99,13 @@ final class SettingsPaletteAgentLaunchCommandsTests: OrbeTestCase {
     XCTAssertEqual(p.render.rows.count, totalRootRows, "全 root 行が復元される")
     XCTAssertEqual(p.render.selected, cmdIdx, "絞り込み前インデックスではなく起動コマンド行へ戻る")
 
-    // 集約行の後ろにあるフォント行でも戻り位置がずれない。
-    let fontIdx = p.rootRowIndex(for: .fontFamily)!
-    p.render.selected = fontIdx
+    // 集約行の後ろにあるエージェント状態アイコン行でも戻り位置がずれない。
+    let trailingIdx = p.rootRowIndex(for: .agentStateIcons)!
+    XCTAssertGreaterThan(trailingIdx, cmdIdx, "前提: 集約行より後ろに並ぶ設定行を対象にする")
+    p.render.selected = trailingIdx
     p.render.onActivate()
     p.render.onEscape()
-    XCTAssertEqual(p.render.selected, fontIdx, "集約行より後ろの設定行でも戻り位置が一致する")
+    XCTAssertEqual(p.render.selected, trailingIdx, "集約行より後ろの設定行でも戻り位置が一致する")
   }
 
   /// workspace スコープの root で `⌫` を押すと上書き中の全エージェントを一括解除する。

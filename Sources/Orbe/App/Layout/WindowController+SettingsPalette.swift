@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 extension WindowController {
   /// Cmd+,。設定パレットを開く（既に開いていれば再フォーカス）。
   func showSettingsPalette() {
+    guard !model.overlay.isModal else { return }
     if model.overlay == .settingsPalette {
       model.settingsPalette?.focus()
       return
@@ -14,6 +15,7 @@ extension WindowController {
       scope: .global,  // 開始は global スコープ
       global: settingsStore.global,
       override: current.settingsOverride ?? SettingsLayer())
+    let harnessContext = makeHarnessSettingsContext()
     let p = SettingsPaletteModel(
       values: values,
       fontNames: FontCatalog.names(),
@@ -22,7 +24,8 @@ extension WindowController {
       localization: localization,
       update: updateState,  // アップデートセクション（状態カード・トグル・今すぐ確認）
       cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
-      hasResolvedCatalog: agentLauncher.hasResolvedCatalog)
+      hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
+      harnessContext: harnessContext)
     p.onApply = { [weak self] change, scope in self?.applySetting(change, scope: scope) }
     // グローバル ⌘⌘ の権限状態行 → System Settings（プライバシーとセキュリティ › アクセシビリティ）。
     p.onOpenAccessibilitySettings = {
@@ -71,6 +74,30 @@ extension WindowController {
     model.overlay = .settingsPalette
     p.focus()
     reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
+  }
+
+  /// 設定パレット内の委譲サブ画面で編集中の未フラッシュ内容を同期確定する（終了時・離脱時の保護）。
+  func settleSettingsPaletteEditing() {
+    model.settingsPalette?.settleSubpalette()
+  }
+
+  /// 設定パレット開封時点のアクティブタブ基準でハーネス設定コンテキストを組み立てる。
+  private func makeHarnessSettingsContext() -> HarnessSettingsContext {
+    let activeCwd = activeTab.map { resolveControlLocation(for: $0).cwd }
+    let target = HarnessRepositoryTarget.resolve(
+      tabCwd: activeCwd, workspaceRootPath: current.rootPath)
+    let effectiveDefaultAgent = activeEffectiveSettings()[SettingKeys.harnessDefaultAgent]
+      .flatMap(HarnessAgentKind.init(rawValue:))
+    return MainActor.assumeIsolated {
+      HarnessSettingsContext(
+        configStore: harnessRuntime.configStore,
+        workspaceId: current.id,
+        workspaceName: current.name,
+        workspaceRootPath: current.rootPath,
+        tabCwd: activeCwd,
+        repositoryTarget: target,
+        effectiveHarnessDefaultAgent: effectiveDefaultAgent)
+    }
   }
 
   /// 単一代入を、スコープに応じ global（settings.json）か workspace 上書き層へ保存し、実効設定で生成 conf を

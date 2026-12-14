@@ -371,7 +371,7 @@ extension HarnessPromptComposerTests {
       .write(to: dir.appendingPathComponent("SKILL.md"))
   }
 
-  private func writeRole(at file: URL, yaml: String, body: String) throws {
+  func writeRole(at file: URL, yaml: String, body: String) throws {
     try FileManager.default.createDirectory(
       at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data("---\n\(yaml)---\n\(body)".utf8).write(to: file)

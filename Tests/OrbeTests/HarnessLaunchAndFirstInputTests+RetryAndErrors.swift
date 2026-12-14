@@ -245,11 +245,12 @@ extension HarnessLaunchAndFirstInputTests {
 
     wc.showSettingsPalette()
     let palette = try XCTUnwrap(wc.model.settingsPalette)
+    let agentRow = try XCTUnwrap(palette.rootRowIndex(for: .defaultAgent))
     XCTAssertTrue(palette.isDetectingAgent)
     XCTAssertNil(palette.resolvedAgent, "初回検出完了前はハーネスへ自動確定しない")
-    XCTAssertTrue(palette.render.rows[6].label.contains("CLI を検出中…"))
+    XCTAssertTrue(palette.render.rows[agentRow].label.contains("CLI を検出中…"))
 
-    palette.render.selected = 6
+    palette.render.selected = agentRow
     palette.render.onActivate()
     XCTAssertEqual(palette.render.rows.map(\.label), ["CLI を検出中…"])
     XCTAssertEqual(palette.render.rows.map(\.enabled), [false])
@@ -271,7 +272,7 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(palette.render.rows.map(\.enabled), [true])
     XCTAssertEqual(palette.render.selected, 0)
     palette.render.onEscape()
-    XCTAssertTrue(palette.render.rows[6].label.contains("ハーネス"))
+    XCTAssertTrue(palette.render.rows[agentRow].label.contains("ハーネス"))
     wc.dismissPalette()
   }
 
