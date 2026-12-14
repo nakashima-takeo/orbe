@@ -14,6 +14,11 @@ final class HarnessAdapterCoordinator {
     case cancelled
   }
 
+  private struct RecordedError {
+    let error: HarnessAdapterError
+    let expiresOnAvailability: Bool
+  }
+
   let manager: HarnessAdapterManager
 
   private(set) var registrySnapshot: HarnessRegistrySnapshot?
@@ -23,7 +28,7 @@ final class HarnessAdapterCoordinator {
   private(set) var activeOperationKinds: Set<HarnessAgentKind> = []
   private(set) var cancellingKinds: Set<HarnessAgentKind> = []
   private(set) var progressByKind: [HarnessAgentKind: HarnessAdapterProgress] = [:]
-  private(set) var errorByKind: [HarnessAgentKind: HarnessAdapterError] = [:]
+  private var recordedErrors: [HarnessAgentKind: RecordedError] = [:]
   private(set) var noticeByKind: [HarnessAgentKind: Notice] = [:]
   private(set) var isTerminating = false
 
@@ -32,7 +37,10 @@ final class HarnessAdapterCoordinator {
   @ObservationIgnored var onMilestoneChange: (@MainActor () -> Void)?
   @ObservationIgnored private var fetchTask: Task<Void, Never>?
   @ObservationIgnored private var operationTasks: [HarnessAgentKind: Task<Void, Never>] = [:]
-  @ObservationIgnored private var autoExpiringErrorKinds: Set<HarnessAgentKind> = []
+
+  var errorByKind: [HarnessAgentKind: HarnessAdapterError] {
+    recordedErrors.mapValues(\.error)
+  }
 
   init(manager: HarnessAdapterManager) {
     self.manager = manager
@@ -57,21 +65,42 @@ final class HarnessAdapterCoordinator {
     activeOperationKinds.contains(kind)
   }
 
+  /// 詳細面からの離脱時に該当 CLI の通知・操作エラーを消費する（遷移側で再描画するため `onMilestoneChange` は発火しない）。
   func consumeResult(for kind: HarnessAgentKind) {
     noticeByKind[kind] = nil
-    errorByKind[kind] = nil
-    autoExpiringErrorKinds.remove(kind)
+    recordedErrors[kind] = nil
   }
 
+  /// 3 段目からの直接離脱時に、2 段目で表示済みだった結果と一致する項目だけを消費する（`onMilestoneChange` は発火しない）。
+  func consumeResultIfMatching(
+    for kind: HarnessAgentKind,
+    notice: Notice?,
+    error: HarnessAdapterError?
+  ) {
+    if let notice, noticeByKind[kind] == notice {
+      noticeByKind[kind] = nil
+    }
+    if let error, recordedErrors[kind]?.error == error {
+      recordedErrors[kind] = nil
+    }
+  }
+
+  /// サブパレット離脱時に、一覧・詳細面で表示済みだった Registry 取得エラーと一致する場合だけ消費する（`onMilestoneChange` は発火しない）。
+  func consumeRegistryErrorIfMatching(_ error: HarnessAdapterError?) {
+    guard let error, registryError == error else { return }
+    registryError = nil
+  }
+
+  /// カスタムコマンド保存・解除時に該当 CLI の操作エラーを消去する（開中バナーの即時反映のため変更時のみ `onMilestoneChange` を発火する）。
   func clearError(for kind: HarnessAgentKind) {
-    autoExpiringErrorKinds.remove(kind)
-    guard errorByKind.removeValue(forKey: kind) != nil else { return }
+    guard recordedErrors.removeValue(forKey: kind) != nil else { return }
     onMilestoneChange?()
   }
 
+  /// 描画時の状態検査で自動失効対象の操作エラーを回収する（描画途中の再入を防ぐため `onMilestoneChange` は発火しない）。
   func expireResolvedErrorIfNeeded(for kind: HarnessAgentKind, isAvailable: Bool) {
-    guard isAvailable, autoExpiringErrorKinds.remove(kind) != nil else { return }
-    errorByKind[kind] = nil
+    guard isAvailable, recordedErrors[kind]?.expiresOnAvailability == true else { return }
+    recordedErrors[kind] = nil
   }
 
   func fetchRegistry() {
@@ -212,10 +241,8 @@ final class HarnessAdapterCoordinator {
           if cancelled {
             self.noticeByKind[kind] = .cancelled
           } else {
-            self.errorByKind[kind] = normalized
-            if autoExpireErrorOnAvailability {
-              self.autoExpiringErrorKinds.insert(kind)
-            }
+            self.recordedErrors[kind] = RecordedError(
+              error: normalized, expiresOnAvailability: autoExpireErrorOnAvailability)
           }
         }
       }
@@ -230,8 +257,7 @@ final class HarnessAdapterCoordinator {
   private func prepareOperationSlot(for kind: HarnessAgentKind) {
     activeOperationKinds.insert(kind)
     cancellingKinds.remove(kind)
-    errorByKind[kind] = nil
-    autoExpiringErrorKinds.remove(kind)
+    recordedErrors[kind] = nil
     noticeByKind[kind] = nil
     progressByKind[kind] = nil
   }
@@ -268,8 +294,9 @@ final class HarnessAdapterCoordinator {
       self.registryError = registryError
       self.activeOperationKinds = activeOperationKinds
       self.progressByKind = progressByKind
-      self.errorByKind = errorByKind
-      self.autoExpiringErrorKinds.removeAll()
+      self.recordedErrors = errorByKind.mapValues {
+        RecordedError(error: $0, expiresOnAvailability: false)
+      }
       self.noticeByKind = noticeByKind
       onMilestoneChange?()
     }

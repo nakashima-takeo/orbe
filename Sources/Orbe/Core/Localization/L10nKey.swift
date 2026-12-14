@@ -809,6 +809,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessAdapterRegSummaryUpToDate
   case harnessAdapterRegSummaryAhead
   case harnessAdapterRegSummaryAvail
+  case harnessAdapterRegCachedRecheckFail
   case harnessAdapterRegCheck
   case harnessAdapterRegCheckDetail
   case harnessAdapterRegRecheck
@@ -884,6 +885,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessAdapterCmdPreviewFooter
   case harnessAdapterCmdPreviewCodexEnv
   case harnessAdapterCmdPreviewHiddenWarn
+  case harnessAdapterCmdPreviewTruncWarn
   case harnessAdapterCmdWarnCompound
 
   // MARK: - ACP アダプタエラー・回復案内（L10nTable+HarnessAdapterErrors）

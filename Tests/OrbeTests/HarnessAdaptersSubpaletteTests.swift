@@ -165,7 +165,7 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     XCTAssertFalse(ctrl.detailRows.contains(.update), ".aheadOfRegistry では update 行を出さない")
     XCTAssertTrue(ctrl.detailRows.contains(.uninstall), "管理導入ありなら削除行は出る")
     XCTAssertNotNil(palette.render.customBody, "内訳・手動案内は customBody カードへ投影する")
-    XCTAssertTrue(palette.render.customBodyFocusesCard)
+    XCTAssertFalse(palette.render.isCustomBodyOnly, "rows 併存面では customBodyFocusesCard 手動指定不要")
     XCTAssertTrue(
       ctrl.detailInfo?.breakdownNotes.contains { $0.contains("更新・ダウングレード対象外") } == true)
 

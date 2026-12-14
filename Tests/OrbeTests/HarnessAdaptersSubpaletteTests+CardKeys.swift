@@ -132,8 +132,8 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(ctrl.page, .list)
   }
 
-  /// CLI 詳細面（`rows`＋`customBody` 併存・`customBodyFocusesCard == true`）で、
-  /// 実 `NSEvent` の `↑`/`↓` 端到達と `⌘↑`/`⌘↓` が `scrollEdgeRequest` を発火することを守る。
+  /// CLI 詳細面（`rows`＋`customBody` 併存・`isCustomBodyOnly == false`）で、
+  /// 実 `NSEvent` の `↑`/`↓` 段階端到達と `⌘↑`/`⌘↓` が `scrollEdgeRequest` を発火することを守る。
   func testDetailPageArrowsAndCommandArrowsFireScrollEdgeRequests() throws {
     let fx = try makeCardFixture(seedKind: .claude)
     defer { fx.store.close() }
@@ -146,7 +146,7 @@ final class HarnessAdaptersPaletteCardKeyTests: PaletteCardWindowTestCase {
     let first = try XCTUnwrap(settings.render.firstEnabledRowIndex)
     let last = try XCTUnwrap(settings.render.lastEnabledRowIndex)
     XCTAssertNotNil(settings.render.customBody)
-    XCTAssertTrue(settings.render.customBodyFocusesCard)
+    XCTAssertFalse(settings.render.isCustomBodyOnly)
     XCTAssertGreaterThan(last, first, "前提: 複数有効行がある")
     XCTAssertEqual(settings.render.selected, first)
 

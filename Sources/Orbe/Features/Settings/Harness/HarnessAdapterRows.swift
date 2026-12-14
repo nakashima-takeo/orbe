@@ -132,7 +132,7 @@ enum HarnessAdapterRows {
     var kinds: [DetailRowKind] = []
     var items: [PaletteModel.RowItem] = []
 
-    if let error = primaryDisplayError(for: input) {
+    for error in displayErrors(for: input) {
       kinds.append(.errorBanner)
       items.append(
         PaletteModel.RowItem(
@@ -162,10 +162,18 @@ enum HarnessAdapterRows {
 
 @MainActor
 private extension HarnessAdapterRows {
-  static func primaryDisplayError(for input: DetailInput) -> HarnessAdapterError? {
+  static func displayErrors(for input: DetailInput) -> [HarnessAdapterError] {
+    var errors: [HarnessAdapterError] = []
     if let resolutionError = input.status.resolutionError, !resolutionError.isMissingAdapter {
-      return resolutionError
+      errors.append(resolutionError)
     }
+    if let transientError = transientDisplayError(for: input), !errors.contains(transientError) {
+      errors.append(transientError)
+    }
+    return errors
+  }
+
+  static func transientDisplayError(for input: DetailInput) -> HarnessAdapterError? {
     if let opError = input.coordinator.errorByKind[input.kind] {
       return opError
     }

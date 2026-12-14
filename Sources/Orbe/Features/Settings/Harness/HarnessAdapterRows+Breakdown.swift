@@ -154,10 +154,12 @@ extension HarnessAdapterRows {
       case .aheadOfRegistry: .harnessAdapterRegStateAhead
       case nil: .harnessAdapterRegStateAvailable
       }
-    return l10n.format(
+    let base = l10n.format(
       .harnessAdapterRegDetail,
       entry.version.description,
       l10n.string(stateKey),
       HarnessAdapterPresentation.distributionLabel(entry.distribution))
+    guard input.coordinator.registryError != nil else { return base }
+    return "\(base) · \(l10n.string(.harnessAdapterRegCachedRecheckFail))"
   }
 }

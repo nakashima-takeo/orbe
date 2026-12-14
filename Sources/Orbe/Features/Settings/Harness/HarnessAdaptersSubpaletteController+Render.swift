@@ -8,6 +8,9 @@ extension HarnessAdaptersSubpaletteController {
     let coordinator = context.adapterCoordinator
     let statuses = inspectAllStatuses()
     reconcileResolvedErrors(statuses: statuses)
+    viewedRegistryError = coordinator.registryError
+    lastRenderedDetailBannerSignature = []
+    palette.clearScrollEdgeRequest()
     palette.breadcrumb = l10n.string(.harnessAdapterBreadcrumb)
     palette.headerPills = [
       PaletteModel.HeaderPill(label: l10n.string(.harnessAdapterAppWidePill))
@@ -41,6 +44,7 @@ extension HarnessAdaptersSubpaletteController {
     let coordinator = context.adapterCoordinator
     let statuses = inspectAllStatuses()
     reconcileResolvedErrors(statuses: statuses)
+    viewedRegistryError = coordinator.registryError
     let status = statuses[kind] ?? inspectStatus(for: kind)
     let wsOverride = host.workspaceOverrideSettings[SettingKeys.harnessAdapterCommand(for: kind)]
 
@@ -69,7 +73,16 @@ extension HarnessAdaptersSubpaletteController {
     listRows = []
     palette.rows = built.items
     palette.customBody = AnyView(HarnessAdapterDetailInfoView(model: built.info))
-    palette.customBodyFocusesCard = true
+
+    let bannerSignature = Self.detailBannerSignature(kinds: built.kinds, items: built.items)
+    let shouldScrollToTop =
+      pendingScrollToTop
+      || (!bannerSignature.isEmpty && bannerSignature != lastRenderedDetailBannerSignature)
+    pendingScrollToTop = false
+    lastRenderedDetailBannerSignature = bannerSignature
+    if shouldScrollToTop {
+      palette.requestScrollEdge(.top)
+    }
 
     let target = pendingSelectDetailRow
     pendingSelectDetailRow = nil
@@ -81,6 +94,7 @@ extension HarnessAdaptersSubpaletteController {
 
   func renderCustomCommand(kind: HarnessAgentKind, into palette: PaletteModel) {
     let editor = ensureCommandEditor(for: kind)
+    palette.clearScrollEdgeRequest()
     palette.breadcrumb = host.localization.format(.harnessAdapterCmdBreadcrumb, kind.rawValue)
     palette.caption = ""
     palette.rows = []
@@ -140,5 +154,18 @@ extension HarnessAdaptersSubpaletteController {
       for: kind,
       settings: host.effectiveWorkspaceSettings,
       registry: context.adapterCoordinator.registrySnapshot)
+  }
+
+  private static func detailBannerSignature(
+    kinds: [HarnessAdapterRows.DetailRowKind],
+    items: [PaletteModel.RowItem]
+  ) -> [String] {
+    zip(kinds, items).compactMap { kind, item in
+      switch kind {
+      case .errorBanner: "err:\(item.label)"
+      case .noticeBanner: "notice:\(item.label)"
+      default: nil
+      }
+    }
   }
 }

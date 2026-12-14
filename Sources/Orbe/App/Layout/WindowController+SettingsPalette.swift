@@ -157,7 +157,9 @@ extension WindowController {
       settingID: change.id, scope: scope, workspaceId: target.id)
     {
       MainActor.assumeIsolated {
-        if case .adapterCommandChanged(let kind, _, _) = trigger {
+        if case .adapterCommandChanged(let kind, _, _) = trigger,
+          trigger.matchesWorkspace(current.id)
+        {
           harnessRuntime.adapterCoordinator.clearError(for: kind)
         }
         _ = retryEligibleHarnessTabsAfterAdapterChange(trigger)

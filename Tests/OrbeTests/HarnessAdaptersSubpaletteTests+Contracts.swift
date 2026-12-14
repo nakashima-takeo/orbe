@@ -86,7 +86,7 @@ extension HarnessAdaptersSubpaletteTests {
       errorByKind: [.claude: .httpError(statusCode: 503)],
       noticeByKind: [.claude: .installed(installedV1, autoRetried: false)])
 
-    // 1. 実解決エラー 3 種は過去の errorByKind より優先され、完了通知も抑止する。
+    // 1. 実解決エラー 3 種と直近の操作エラーが異なる場合は 2 軸併記し、完了通知は抑止する。
     let realErrors: [(HarnessManagedAdapterState, HarnessAdapterError)] = [
       (
         .corrupt(.corruptManagedAdapter(.claude, "broken")),
@@ -98,10 +98,16 @@ extension HarnessAdaptersSubpaletteTests {
     for (managed, err) in realErrors {
       let built = buildClaudeDetail(
         managed: managed, error: err, coordinator: env.coordinator, l10n: l10n)
-      let errIdx = try XCTUnwrap(built.kinds.firstIndex(of: .errorBanner))
+      let bannerLabels = zip(built.kinds, built.items).compactMap { kind, item in
+        kind == .errorBanner ? item.label : nil
+      }
       XCTAssertEqual(
-        built.items[errIdx].label, HarnessAdapterPresentation.formattedError(err, l10n: l10n),
-        "実解決エラー \(err) が過去 errorByKind を覆い隠されない")
+        bannerLabels,
+        [
+          HarnessAdapterPresentation.formattedError(err, l10n: l10n),
+          HarnessAdapterPresentation.formattedError(.httpError(statusCode: 503), l10n: l10n),
+        ],
+        "実解決エラー \(err) と操作エラーを 2 軸併記する")
       XCTAssertFalse(built.kinds.contains(.noticeBanner), "実解決エラー顕在時は完了通知を抑止: \(err)")
     }
 

@@ -47,6 +47,7 @@ extension L10n {
     .harnessAdapterRegSummaryUpToDate: ("Registry v%@（最新）", "Registry v%@ (up to date)"),
     .harnessAdapterRegSummaryAhead: ("Registry v%@（導入版が新しい）", "Registry v%@ (installed newer)"),
     .harnessAdapterRegSummaryAvail: ("Registry v%@", "Registry v%@"),
+    .harnessAdapterRegCachedRecheckFail: ("前回取得・再確認失敗", "cached, recheck failed"),
 
     // MARK: 公式 Registry 確認行
     .harnessAdapterRegCheck: ("公式 Registry を確認", "Check Official Registry"),
@@ -179,6 +180,10 @@ extension L10n {
     .harnessAdapterCmdPreviewHiddenWarn: (
       "不可視文字または制御文字が含まれるため、\\u{XXXX} 形式で可視表示しています。",
       "Contains invisible or control characters, shown as \\u{XXXX}."
+    ),
+    .harnessAdapterCmdPreviewTruncWarn: (
+      "先頭 4,096 文字のみを表示しています。未表示の後半を含む全体が実行されます。",
+      "Showing only the first 4,096 characters. The full command including trailing content will run."
     ),
     .harnessAdapterCmdWarnCompound: (
       "複合コマンド（; / && / || / | / &）が含まれています。引数は末尾のコマンドにだけ渡されます（このまま保存できます）。",

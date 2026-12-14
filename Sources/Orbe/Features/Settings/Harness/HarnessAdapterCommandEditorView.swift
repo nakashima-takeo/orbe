@@ -143,6 +143,9 @@ struct HarnessAdapterCommandEditorView: View {
     let hasHiddenChars =
       (execPreview?.containsHiddenCharacters ?? false)
       || (globalPreview?.containsHiddenCharacters ?? false)
+    let isTruncated =
+      (execPreview?.truncated ?? false)
+      || (globalPreview?.truncated ?? false)
 
     return VStack(alignment: .leading, spacing: Theme.Space.step) {
       HStack {
@@ -160,6 +163,11 @@ struct HarnessAdapterCommandEditorView: View {
       if hasHiddenChars {
         HarnessSettingsBanner(
           style: .warning, message: l10n.string(.harnessAdapterCmdPreviewHiddenWarn))
+      }
+
+      if isTruncated {
+        HarnessSettingsBanner(
+          style: .warning, message: l10n.string(.harnessAdapterCmdPreviewTruncWarn))
       }
 
       VStack(alignment: .leading, spacing: Theme.Space.note) {

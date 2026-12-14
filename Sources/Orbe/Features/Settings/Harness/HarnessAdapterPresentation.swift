@@ -67,16 +67,19 @@ enum HarnessAdapterPresentation {
     guard case .success(let entry) = snapshot.result(for: kind) else {
       return l10n.string(.harnessAdapterRegSummaryError)
     }
-    switch status.updateState {
-    case .updateAvailable(_, let latest):
-      return l10n.format(.harnessAdapterRegSummaryUpdate, latest.description)
-    case .upToDate(let version):
-      return l10n.format(.harnessAdapterRegSummaryUpToDate, version.description)
-    case .aheadOfRegistry(_, let latest):
-      return l10n.format(.harnessAdapterRegSummaryAhead, latest.description)
-    case nil:
-      return l10n.format(.harnessAdapterRegSummaryAvail, entry.version.description)
-    }
+    let base: String =
+      switch status.updateState {
+      case .updateAvailable(_, let latest):
+        l10n.format(.harnessAdapterRegSummaryUpdate, latest.description)
+      case .upToDate(let version):
+        l10n.format(.harnessAdapterRegSummaryUpToDate, version.description)
+      case .aheadOfRegistry(_, let latest):
+        l10n.format(.harnessAdapterRegSummaryAhead, latest.description)
+      case nil:
+        l10n.format(.harnessAdapterRegSummaryAvail, entry.version.description)
+      }
+    guard coordinator.registryError != nil else { return base }
+    return "\(base) · \(l10n.string(.harnessAdapterRegCachedRecheckFail))"
   }
 
   @MainActor
@@ -179,7 +182,8 @@ enum HarnessAdapterPresentation {
     _ raw: String,
     maxScalars: Int = maxCommandPreviewScalars
   ) -> HarnessSettingsContext.UntrustedDisplayPreview {
-    let preview = HarnessSettingsContext.formatForUntrustedDisplay(raw, maxScalars: maxScalars)
+    let preview = HarnessSettingsContext.formatForUntrustedDisplay(
+      raw, maxScalars: maxScalars, mode: .singleLineCommand)
     guard preview.truncated else { return preview }
     return HarnessSettingsContext.UntrustedDisplayPreview(
       text: preview.text + "…",

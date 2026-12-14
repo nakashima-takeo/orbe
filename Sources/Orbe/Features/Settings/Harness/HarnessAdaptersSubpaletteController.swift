@@ -11,6 +11,12 @@ final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
     case customCommand(HarnessAgentKind)
   }
 
+  struct ViewedDetailResult {
+    let kind: HarnessAgentKind
+    let notice: HarnessAdapterCoordinator.Notice?
+    let error: HarnessAdapterError?
+  }
+
   let context: HarnessSettingsContext
   let host: SettingsSubpaletteHost
 
@@ -23,6 +29,10 @@ final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
   var pendingSelectListRow: HarnessAdapterRows.ListRowKind?
   var pendingSelectDetailRow: HarnessAdapterRows.DetailRowKind?
   var copiedGuideText: String?
+  var viewedResultBeforeCustomCommand: ViewedDetailResult?
+  var viewedRegistryError: HarnessAdapterError?
+  var pendingScrollToTop = false
+  var lastRenderedDetailBannerSignature: [String] = []
 
   init(context: HarnessSettingsContext, host: SettingsSubpaletteHost) {
     self.context = context
@@ -33,24 +43,41 @@ final class HarnessAdaptersSubpaletteController: SettingsSubpaletteController {
   }
 
   func willLeave() {
-    if case .detail(let kind) = page {
+    switch page {
+    case .list:
+      break
+    case .detail(let kind):
       context.adapterCoordinator.consumeResult(for: kind)
+    case .customCommand(let kind):
+      consumeViewedCustomCommandResult(for: kind)
     }
+    context.adapterCoordinator.consumeRegistryErrorIfMatching(viewedRegistryError)
+    viewedRegistryError = nil
+    viewedResultBeforeCustomCommand = nil
+    pendingScrollToTop = false
+    lastRenderedDetailBannerSignature = []
     context.adapterCoordinator.onMilestoneChange = nil
     commandEditor = nil
   }
 
   func focus(kind: HarnessAgentKind?) {
     let nextPage: Page = kind.map { .detail($0) } ?? .list
+    let previousPage = page
     consumeDetailResultIfLeaving(to: nextPage)
+    viewedResultBeforeCustomCommand = nil
     commandEditor = nil
     copiedGuideText = nil
     if let kind {
       page = .detail(kind)
       pendingSelectDetailRow = nil
+      if previousPage != .detail(kind) {
+        pendingScrollToTop = true
+      }
     } else {
       page = .list
       pendingSelectListRow = .adapter(.claude)
+      pendingScrollToTop = false
+      lastRenderedDetailBannerSignature = []
     }
     host.requestRebuild(refocus: true)
   }
@@ -212,16 +239,28 @@ private extension HarnessAdaptersSubpaletteController {
   }
 
   func openDetail(_ kind: HarnessAgentKind) {
+    let previousPage = page
     consumeDetailResultIfLeaving(to: .detail(kind))
+    viewedResultBeforeCustomCommand = nil
     commandEditor = nil
     copiedGuideText = nil
     page = .detail(kind)
     pendingSelectDetailRow = nil
+    if previousPage != .detail(kind) {
+      pendingScrollToTop = true
+    }
     host.requestRebuild(refocus: true)
   }
 
   func openCustomCommand(_ kind: HarnessAgentKind) {
     consumeDetailResultIfLeaving(to: .customCommand(kind))
+    if case .detail(let current) = page, current == kind {
+      let coordinator = context.adapterCoordinator
+      viewedResultBeforeCustomCommand = ViewedDetailResult(
+        kind: kind,
+        notice: coordinator.noticeByKind[kind],
+        error: coordinator.errorByKind[kind])
+    }
     commandEditor = nil
     page = .customCommand(kind)
     host.requestRebuild(refocus: true)
@@ -229,16 +268,20 @@ private extension HarnessAdaptersSubpaletteController {
 
   func returnToList(selecting kind: HarnessAgentKind) {
     consumeDetailResultIfLeaving(to: .list)
+    viewedResultBeforeCustomCommand = nil
     commandEditor = nil
     copiedGuideText = nil
     page = .list
     pendingSelectListRow = .adapter(kind)
+    pendingScrollToTop = false
+    lastRenderedDetailBannerSignature = []
     host.requestRebuild(refocus: true)
   }
 
   func returnToDetail(
     kind: HarnessAgentKind, selecting row: HarnessAdapterRows.DetailRowKind
   ) {
+    viewedResultBeforeCustomCommand = nil
     commandEditor = nil
     page = .detail(kind)
     pendingSelectDetailRow = row
@@ -246,10 +289,28 @@ private extension HarnessAdaptersSubpaletteController {
   }
 
   func consumeDetailResultIfLeaving(to nextPage: Page) {
-    guard case .detail(let current) = page else { return }
-    if case .detail(let next) = nextPage, next == current { return }
-    if case .customCommand(let next) = nextPage, next == current { return }
-    context.adapterCoordinator.consumeResult(for: current)
+    switch page {
+    case .list:
+      break
+    case .detail(let current):
+      if case .detail(let next) = nextPage, next == current { return }
+      if case .customCommand(let next) = nextPage, next == current { return }
+      context.adapterCoordinator.consumeResult(for: current)
+    case .customCommand(let current):
+      if case .detail(let next) = nextPage, next == current { return }
+      if case .customCommand(let next) = nextPage, next == current { return }
+      consumeViewedCustomCommandResult(for: current)
+    }
+  }
+
+  func consumeViewedCustomCommandResult(for kind: HarnessAgentKind) {
+    guard let viewed = viewedResultBeforeCustomCommand, viewed.kind == kind else {
+      viewedResultBeforeCustomCommand = nil
+      return
+    }
+    viewedResultBeforeCustomCommand = nil
+    context.adapterCoordinator.consumeResultIfMatching(
+      for: kind, notice: viewed.notice, error: viewed.error)
   }
 
   func handleMilestoneChange() {
