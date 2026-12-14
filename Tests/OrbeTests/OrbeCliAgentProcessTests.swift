@@ -164,7 +164,7 @@ final class OrbeCliAgentProcessTests: OrbeTestCase {
     let surface = try XCTUnwrap(
       control.target.controlResolveTab(tab)?.surface, "返った tabId がタブに解決できない")
     let foreground = try XCTUnwrap(
-      control.target.current.tabs.first?.surface.bounds.size, "前面 WS にタブが無い")
+      control.target.current.tabs.first?.surface?.bounds.size, "前面 WS にタブが無い")
     // 相対比較なので、先に基準側が非ゼロであることを言う——0 同士の一致は、まさにここで
     // 検出したい失敗（ゼロ面積で生まれた surface）と区別がつかない。
     XCTAssertGreaterThan(foreground.width, 0, "前提: 前面の端末面が実サイズを持つ")

@@ -169,7 +169,7 @@ final class UnsavedGateTests: OrbeTestCase {
   // MARK: - 入口: 文書を閉じる
 
   func testFileTabCloseAsksOnlyWhenDirty() throws {
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
     let pane = tab.group.view.editor
@@ -194,7 +194,7 @@ final class UnsavedGateTests: OrbeTestCase {
   /// 印の立った文書の ⌘S は上書き確認を sheet で出し、キャンセルならディスクを触らず、上書きなら本文で置き換えて
   /// 印が落ちる。上書きされるのは確認を出した文書——sheet の間に別の文書を開いて焦点が移っても変わらない。
   func testCommandSOverwritesOnlyTheDocumentThatWasConfirmed() throws {
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
     let pane = tab.group.view.editor

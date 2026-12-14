@@ -6,8 +6,10 @@ import Foundation
 /// `L10nTable+Attention.swift`＋`L10nTable+WorktreePalette.swift`＋`L10nTable+ClosedAgents.swift`＋
 /// `L10nTable+Tasks.swift`＋`L10nTable+Automation.swift`＋`L10nTable+Secretary.swift`＋`L10nTable+Board.swift`＋
 /// `L10nTable+PullRequest.swift`＋`L10nTable+SourceControl.swift`＋`L10nTable+ItemList.swift`＋
-/// `L10nTable+Explorer.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Browser.swift`＋`L10nTable+Diff.swift`）を
-/// `table` が結合する。
+/// `L10nTable+Explorer.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Browser.swift`＋`L10nTable+Diff.swift`＋
+/// `L10nTable+Harness.swift`＋`L10nTable+HarnessInteraction.swift`＋`L10nTable+HarnessSettings.swift`＋
+/// `L10nTable+HarnessCatalog.swift`＋`L10nTable+HarnessAdapters.swift`＋
+/// `L10nTable+HarnessAdapterErrors.swift`）を `table` が結合する。
 enum L10n {
   static let table: [L10nKey: (ja: String, en: String)] =
     baseTable
@@ -27,6 +29,12 @@ enum L10n {
     .merging(tabAddMenuTable) { a, _ in a }
     .merging(browserTable) { a, _ in a }
     .merging(diffTable) { a, _ in a }
+    .merging(harnessTable) { a, _ in a }
+    .merging(harnessInteractionTable) { a, _ in a }
+    .merging(harnessSettingsTable) { a, _ in a }
+    .merging(harnessCatalogSettingsTable) { a, _ in a }
+    .merging(harnessAdaptersTable) { a, _ in a }
+    .merging(harnessAdapterErrorsTable) { a, _ in a }
 
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
     // MARK: Menu
@@ -162,6 +170,7 @@ enum L10n {
     .editorEmptyLead: ("ファイルを開いて編集を開始", "Open a file to start editing"),
     .editorEmptySearchProject: ("プロジェクト全体を検索", "Search the whole project"),
     .editorEmptyBackToTerminal: ("ターミナルへ戻る", "Back to terminal"),
+    .editorEmptyBackToHarness: ("ハーネスへ戻る", "Back to harness"),
     .editorUnavailable: ("表示できません", "Unavailable"),
     .editorScmUnavailableTitle: ("変更を表示できません", "Can’t Show Changes"),
     .editorScmNoChanges: ("変更なし", "No Changes"),
@@ -179,6 +188,7 @@ enum L10n {
     .editorBarHideSidebar: ("サイドバーを閉じる", "Hide Sidebar"),
     .editorBarShowSidebar: ("サイドバーを開く", "Show Sidebar"),
     .editorBarShowTerminal: ("端末を表示", "Show Terminal"),
+    .editorBarShowHarness: ("ハーネスを表示", "Show Harness"),
     .editorFindPlaceholder: ("ファイル内を検索", "Find in File"),
 
     // MARK: Editor 面（プロジェクト検索）

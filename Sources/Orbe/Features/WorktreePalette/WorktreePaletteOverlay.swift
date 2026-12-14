@@ -44,7 +44,7 @@ struct WorktreePaletteOverlay: View {
   #Preview("worktree パレット — sample") {
     let model = WorktreePaletteModel()
     model.setTargets(
-      agents: [ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude"))],
+      agents: [.cli(ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude")))],
       defaultCommand: "claude")
     model.setSource(.designSample)
     return ZStack {
@@ -57,7 +57,7 @@ struct WorktreePaletteOverlay: View {
   #Preview("worktree パレット — skeleton") {
     let model = WorktreePaletteModel()
     model.setTargets(
-      agents: [ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude"))],
+      agents: [.cli(ResolvedAgent(command: "claude", source: .detected(path: "/usr/bin/claude")))],
       defaultCommand: "claude")
     return ZStack {
       BackgroundGlow()

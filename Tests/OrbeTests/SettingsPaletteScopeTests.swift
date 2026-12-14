@@ -39,28 +39,32 @@ extension SettingsPaletteTests {
   /// workspace スコープで上書きの無い行は global 値を「（継承）」付き・inherited フラグで示す。
   func testWorkspaceScopeShowsInheritance() {
     let p = model(fontSize: 14, theme: .dark)
-    XCTAssertFalse(p.render.rows[1].inherited, "global スコープでは継承表示しない")
+    let fontIdx = rootRow(.fontSize)
+    let themeIdx = rootRow(.theme)
+    XCTAssertFalse(p.render.rows[fontIdx].inherited, "global スコープでは継承表示しない")
     p.render.selected = 0
     p.render.onActivate()  // workspace スコープへ
-    XCTAssertTrue(p.render.rows[1].label.contains("14pt"))
-    XCTAssertEqual(p.render.rows[1].detail, "（継承）", "上書き無しは global 値を継承表示（muted 補足）")
-    XCTAssertTrue(p.render.rows[1].inherited)
-    XCTAssertTrue(p.render.rows[5].label.contains("Dark"), "テーマも global を継承表示")
-    XCTAssertTrue(p.render.rows[5].inherited)
+    XCTAssertTrue(p.render.rows[fontIdx].label.contains("14pt"))
+    XCTAssertEqual(
+      p.render.rows[fontIdx].detail, "（継承）", "上書き無しは global 値を継承表示（muted 補足）")
+    XCTAssertTrue(p.render.rows[fontIdx].inherited)
+    XCTAssertTrue(p.render.rows[themeIdx].label.contains("Dark"), "テーマも global を継承表示")
+    XCTAssertTrue(p.render.rows[themeIdx].inherited)
   }
 
   /// workspace スコープでの変更は onApply へ .workspace スコープで届き、行は上書き値（継承マーク無し）になる。
   func testWorkspaceScopeApplyRoutesToWorkspace() {
     let p = model(fontSize: 12)
+    let fontIdx = rootRow(.fontSize)
     let applies = captureScoped(p)
     p.render.selected = 0
     p.render.onActivate()  // workspace スコープへ
-    p.render.selected = 1  // フォントサイズ行
+    p.render.selected = fontIdx  // フォントサイズ行
     _ = p.render.onRight()  // +1 上書き
     XCTAssertEqual(applies().last?.0, SettingChange(SettingKeys.fontSize, 13))
     XCTAssertEqual(applies().last?.1, .workspace)
-    XCTAssertTrue(p.render.rows[1].label.contains("13pt"), "上書き値を表示")
-    XCTAssertFalse(p.render.rows[1].inherited, "上書き中は継承マーク無し")
+    XCTAssertTrue(p.render.rows[fontIdx].label.contains("13pt"), "上書き値を表示")
+    XCTAssertFalse(p.render.rows[fontIdx].inherited, "上書き中は継承マーク無し")
   }
 
   /// global スコープでの変更は onApply へ .global スコープで届く（既存挙動）。
@@ -75,26 +79,28 @@ extension SettingsPaletteTests {
   /// delete で workspace 上書きを解除し、global 継承へ戻る（onApply に nil 代入が届く）。
   func testDeleteClearsWorkspaceOverride() {
     let p = model(fontSize: 12)
+    let fontIdx = rootRow(.fontSize)
     let applies = captureScoped(p)
     p.render.selected = 0
     p.render.onActivate()  // workspace スコープへ
-    p.render.selected = 1  // フォントサイズ行
+    p.render.selected = fontIdx  // フォントサイズ行
     _ = p.render.onRight()  // 13 へ上書き
-    XCTAssertFalse(p.render.rows[1].inherited)
+    XCTAssertFalse(p.render.rows[fontIdx].inherited)
     p.render.onDelete()  // 上書き解除
     XCTAssertEqual(applies().last?.0, SettingChange(id: .fontSize, value: nil))
     XCTAssertEqual(applies().last?.1, .workspace)
-    XCTAssertTrue(p.render.rows[1].label.contains("12pt"), "global 値へ継承")
-    XCTAssertTrue(p.render.rows[1].inherited)
+    XCTAssertTrue(p.render.rows[fontIdx].label.contains("12pt"), "global 値へ継承")
+    XCTAssertTrue(p.render.rows[fontIdx].inherited)
   }
 
   /// 上書きの無い行での delete は no-op（継承のまま・onApply を呼ばない）。
   func testDeleteOnInheritedRowIsNoop() {
     let p = model(fontSize: 12)
+    let fontIdx = rootRow(.fontSize)
     p.render.selected = 0
     p.render.onActivate()  // workspace スコープへ
     let applies = captureScoped(p)
-    p.render.selected = 1  // 継承中のフォントサイズ行
+    p.render.selected = fontIdx  // 継承中のフォントサイズ行
     p.render.onDelete()
     XCTAssertTrue(applies().isEmpty, "上書きが無ければ delete は何もしない")
   }
@@ -103,7 +109,7 @@ extension SettingsPaletteTests {
   func testDeleteInGlobalScopeIsNoop() {
     let p = model(fontSize: 12)
     let applies = captureScoped(p)
-    p.render.selected = 1
+    p.render.selected = rootRow(.fontSize)
     p.render.onDelete()
     XCTAssertTrue(applies().isEmpty)
   }
@@ -116,14 +122,17 @@ extension SettingsPaletteTests {
         $0[SettingKeys.fontSize] = 16
         $0[SettingKeys.theme] = .dark
       })
-    XCTAssertTrue(p.render.rows[1].label.contains("14pt"), "現在値は global 値（Enter の着地点）")
+    let fontIdx = rootRow(.fontSize)
+    let opacityIdx = rootRow(.backgroundOpacity)
+    let themeIdx = rootRow(.theme)
+    XCTAssertTrue(p.render.rows[fontIdx].label.contains("14pt"), "現在値は global 値（Enter の着地点）")
     XCTAssertEqual(
-      p.render.rows[1].detail, "（この WS では 16pt）", "画面に効いている上書き値を muted 補足で注記")
-    XCTAssertFalse(p.render.rows[1].label.contains("この WS では"), "注記は主値のラベルへ混ぜない")
-    XCTAssertFalse(p.render.rows[1].inherited, "global スコープの注記行は淡色にしない")
-    XCTAssertTrue(p.render.rows[5].label.contains("Light"))
-    XCTAssertEqual(p.render.rows[5].detail, "（この WS では Dark）", "テーマ行も同じ書式で注記")
-    XCTAssertNil(p.render.rows[2].detail, "上書きの無い行には注記を出さない")
+      p.render.rows[fontIdx].detail, "（この WS では 16pt）", "画面に効いている上書き値を muted 補足で注記")
+    XCTAssertFalse(p.render.rows[fontIdx].label.contains("この WS では"), "注記は主値のラベルへ混ぜない")
+    XCTAssertFalse(p.render.rows[fontIdx].inherited, "global スコープの注記行は淡色にしない")
+    XCTAssertTrue(p.render.rows[themeIdx].label.contains("Light"))
+    XCTAssertEqual(p.render.rows[themeIdx].detail, "（この WS では Dark）", "テーマ行も同じ書式で注記")
+    XCTAssertNil(p.render.rows[opacityIdx].detail, "上書きの無い行には注記を出さない")
   }
 
   /// global スコープで WS が上書き中でも、サブパレットの ●/ハイライトは global 値に乗る。
@@ -141,11 +150,13 @@ extension SettingsPaletteTests {
     let p = model(
       fontSize: 14, theme: .light, scope: .workspace,
       override: ov { $0[SettingKeys.fontSize] = 16 })
-    XCTAssertTrue(p.render.rows[1].label.contains("16pt"), "上書き値そのものが現在値")
-    XCTAssertNil(p.render.rows[1].detail, "注記を二重に出さない")
-    XCTAssertFalse(p.render.rows[1].inherited)
-    XCTAssertTrue(p.render.rows[5].label.contains("Light"), "テーマは global 継承")
-    XCTAssertTrue(p.render.rows[5].inherited)
+    let fontIdx = rootRow(.fontSize)
+    let themeIdx = rootRow(.theme)
+    XCTAssertTrue(p.render.rows[fontIdx].label.contains("16pt"), "上書き値そのものが現在値")
+    XCTAssertNil(p.render.rows[fontIdx].detail, "注記を二重に出さない")
+    XCTAssertFalse(p.render.rows[fontIdx].inherited)
+    XCTAssertTrue(p.render.rows[themeIdx].label.contains("Light"), "テーマは global 継承")
+    XCTAssertTrue(p.render.rows[themeIdx].inherited)
   }
 
 }

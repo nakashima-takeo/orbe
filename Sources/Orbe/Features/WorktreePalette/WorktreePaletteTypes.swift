@@ -37,13 +37,21 @@ enum WorktreePalettePane: Equatable {
 
 /// ⇥ 巡回で選ぶ起動先。解決したディレクトリで agent を実行するか、素の shell を開くか。
 enum WorktreePaletteTarget: Equatable {
-  case agent(ResolvedAgent)
+  case agent(AgentLaunchOption)
   case shell
 
-  /// ボタン・フッターに出す名前。agent は raw command、shell はリテラル（技術語で日英同一）。
+  /// 識別子名。agent は command、shell はリテラル。
   var name: String {
     switch self {
-    case .agent(let agent): agent.command
+    case .agent(let option): option.command
+    case .shell: "shell"
+    }
+  }
+
+  /// ボタン・フッターに出すローカライズ済み表示名。
+  func displayName(l10n: LocalizationStore) -> String {
+    switch self {
+    case .agent(let option): option.displayName(l10n: l10n)
     case .shell: "shell"
     }
   }

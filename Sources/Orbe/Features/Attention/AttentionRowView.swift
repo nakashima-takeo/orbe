@@ -10,6 +10,7 @@ struct AttentionRowView: View {
 
   @Environment(\.agentIconResolver) private var iconResolver
   @Environment(\.chromeFontResolver) private var fontResolver
+  @Environment(\.localization) private var l10n
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -31,6 +32,9 @@ struct AttentionRowView: View {
           .lineLimit(1)
           .truncationMode(.tail)
         Spacer(minLength: Theme.Space.step)
+        if row.inquiryCount > 1 {
+          PaletteTag(text: l10n.format(.harnessAttentionInquiryCount, row.inquiryCount))
+        }
         TimelineView(.periodic(from: .now, by: 1)) { context in
           Text(AttentionSnapshot.elapsedLabel(from: row.stateChangedAt, to: context.date))
             .font(Font.theme.meta)

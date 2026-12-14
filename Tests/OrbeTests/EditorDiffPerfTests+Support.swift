@@ -98,9 +98,9 @@ extension EditorDiffPerfTests {
 
   /// 根 `repo` の連のタブを、幅 `width`・高さ 800 の、左の列を開いた窓のエディターで開く。面に描く文言の言語は日本語に
   /// 固定する（エディターの言語と同じ。OS の既定の言語を引く `Language.systemDefault` は、引くたびに重い）。
-  func diffWindow(_ repo: TempGitRepo, width: CGFloat) -> (tab: TerminalTab, window: NSWindow) {
+  func diffWindow(_ repo: TempGitRepo, width: CGFloat) -> (tab: WorkspaceTab, window: NSWindow) {
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: queries, language: { .ja }))
     let window = mountEditor(tab, width: width, height: 800)
     tab.group.view.editor.configure(

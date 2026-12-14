@@ -1,0 +1,330 @@
+import Foundation
+
+/// プロセス内で生存中の `HarnessHub` を正規大文字 UUID で 3 状態管理し、
+/// 同一会話の二重起動・削除を防ぎつつ CLI 別モデル候補キャッシュと一括終了を共有する。
+@MainActor
+final class HarnessHubRegistry {
+  enum Entry {
+    case starting(HarnessHub)
+    case active(HarnessHub)
+    case stopping(hub: HarnessHub, task: Task<Void, Never>)
+  }
+
+  let store: HarnessConversationStore?
+  let configStore: HarnessConfigStore?
+  private let userRoot: () -> URL
+  var entries: [String: Entry] = [:]
+  var orphanedStoppingHubs: [ObjectIdentifier: (hub: HarnessHub, task: Task<Void, Never>)] = [:]
+  private var modelCaches: [HarnessAgentKind: HarnessModelChoice] = [:]
+  var shutdownAllCount = 0
+  private(set) var isTerminating = false
+
+  var isShuttingDown: Bool { isTerminating || shutdownAllCount > 0 }
+  var hasAnyLiveEntries: Bool { !entries.isEmpty || !orphanedStoppingHubs.isEmpty }
+
+  /// 終了確定を不可逆に記録する。一度立てたら戻さない。
+  func markTerminating() {
+    isTerminating = true
+  }
+
+  init(
+    store: HarnessConversationStore? = nil,
+    configStore: HarnessConfigStore? = nil,
+    userRoot: @escaping () -> URL = { HomeFolder.url }
+  ) {
+    self.store = store
+    self.configStore = configStore
+    self.userRoot = userRoot
+    if let store {
+      for (kind, record) in store.modelCaches {
+        modelCaches[kind] = record.choice
+      }
+    }
+  }
+
+  var activeHubs: [HarnessHub] {
+    entries.values.compactMap { entry in
+      if case .active(let hub) = entry { return hub }
+      return nil
+    }
+  }
+
+  var openConversationIds: Set<String> {
+    Set(entries.keys)
+  }
+
+  func activeHub(for conversationId: String) -> HarnessHub? {
+    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId)
+    else {
+      return nil
+    }
+    if case .active(let hub) = entries[canonical] { return hub }
+    return nil
+  }
+
+  func cachedModelChoice(for kind: HarnessAgentKind) -> HarnessModelChoice? {
+    modelCaches[kind]
+  }
+
+  func updateModelCache(kind: HarnessAgentKind, choice: HarnessModelChoice) {
+    guard !choice.configId.isEmpty else { return }
+    guard store?.updateModelCache(kind: kind, choice: choice) != false else { return }
+    modelCaches[kind] = choice
+  }
+
+  func openNew(_ options: HarnessHubOptions) async throws -> HarnessHub {
+    guard !isShuttingDown else { throw HarnessHubError.registryShuttingDown }
+    let canonicalId: String
+    if let raw = options.conversationId {
+      guard let parsed = HarnessConversationPersistence.canonicalUUIDString(raw) else {
+        throw HarnessHubError.invalidConversationId(raw)
+      }
+      canonicalId = parsed
+    } else {
+      canonicalId = UUID().uuidString
+    }
+    guard entries[canonicalId] == nil else {
+      throw HarnessHubError.conversationAlreadyOpen(canonicalId)
+    }
+
+    let resolvedProvider =
+      options.contextProvider
+      ?? makeContextProvider(
+        tabCwd: options.cwd,
+        workspaceRootPath: options.workspaceRootPath ?? options.cwd,
+        workspaceId: options.workspaceId
+      )
+    let wiredOptions = HarnessHubOptions(
+      conversationId: canonicalId,
+      cwd: options.cwd,
+      workspaceId: options.workspaceId,
+      workspaceRootPath: options.workspaceRootPath,
+      kind: options.kind,
+      model: options.model,
+      defaultModels: options.defaultModels,
+      adapterLauncher: options.adapterLauncher,
+      contextProvider: resolvedProvider,
+      store: options.store ?? store,
+      relayBinaryPath: options.relayBinaryPath,
+      processTiming: options.processTiming,
+      cancelGrace: options.cancelGrace,
+      onModelChoiceUpdated: makeModelCacheCallback(forward: options.onModelChoiceUpdated),
+      onFatal: options.onFatal
+    )
+    let hub = try HarnessHub.makeNew(wiredOptions)
+    return try await registerAndOpen(hub: hub, id: canonicalId) {
+      try await hub.startRootSession()
+    }
+  }
+
+  func openResumed(
+    conversationId: String,
+    options: HarnessHubResumeOptions
+  ) async throws -> HarnessHub {
+    guard !isShuttingDown else { throw HarnessHubError.registryShuttingDown }
+    guard let canonicalId = HarnessConversationPersistence.canonicalUUIDString(conversationId)
+    else {
+      throw HarnessHubError.invalidConversationId(conversationId)
+    }
+    guard entries[canonicalId] == nil else {
+      throw HarnessHubError.conversationAlreadyOpen(canonicalId)
+    }
+    let resolvedStore = options.store ?? store
+    guard let resolvedStore else {
+      throw HarnessStoreError.databaseUnavailable("no store attached")
+    }
+    let saved = try resolvedStore.loadConversation(id: canonicalId)
+    return try await openResumed(saved: saved, options: options)
+  }
+
+  func openResumed(
+    saved: HarnessSavedConversation,
+    options: HarnessHubResumeOptions
+  ) async throws -> HarnessHub {
+    guard !isShuttingDown else { throw HarnessHubError.registryShuttingDown }
+    guard let canonicalId = HarnessConversationPersistence.canonicalUUIDString(saved.id),
+      canonicalId == saved.id
+    else {
+      throw HarnessHubError.invalidConversationId(saved.id)
+    }
+    guard entries[canonicalId] == nil else {
+      throw HarnessHubError.conversationAlreadyOpen(canonicalId)
+    }
+
+    let effectiveWorkspaceRootPath =
+      options.contextWorkspaceRootPath.flatMap { $0.isEmpty ? nil : $0 }
+      ?? saved.workspaceRootPath
+    let resolvedProvider =
+      options.contextProvider
+      ?? makeContextProvider(
+        tabCwd: saved.cwd,
+        workspaceRootPath: effectiveWorkspaceRootPath,
+        workspaceId: options.contextWorkspaceId ?? saved.workspaceId
+      )
+    let wiredOptions = HarnessHubResumeOptions(
+      model: options.model,
+      defaultModels: options.defaultModels,
+      adapterLauncher: options.adapterLauncher,
+      contextProvider: resolvedProvider,
+      contextWorkspaceId: options.contextWorkspaceId,
+      contextWorkspaceRootPath: options.contextWorkspaceRootPath,
+      store: options.store ?? store,
+      relayBinaryPath: options.relayBinaryPath,
+      processTiming: options.processTiming,
+      cancelGrace: options.cancelGrace,
+      onModelChoiceUpdated: makeModelCacheCallback(forward: options.onModelChoiceUpdated),
+      onFatal: options.onFatal
+    )
+    let hub = try HarnessHub.makeResumed(saved: saved, options: wiredOptions)
+    return try await registerAndOpen(hub: hub, id: canonicalId) {
+      try await hub.openResumedRootSession()
+    }
+  }
+
+  func deleteConversation(id: String) throws {
+    guard let canonicalId = HarnessConversationPersistence.canonicalUUIDString(id) else {
+      throw HarnessHubError.invalidConversationId(id)
+    }
+    guard entries[canonicalId] == nil else {
+      throw HarnessHubError.conversationCurrentlyOpen(canonicalId)
+    }
+    guard let store else {
+      throw HarnessStoreError.databaseUnavailable("no store attached")
+    }
+    try store.deleteConversation(id: canonicalId)
+  }
+
+  private func registerAndOpen(
+    hub: HarnessHub,
+    id: String,
+    open: () async throws -> Void
+  ) async throws -> HarnessHub {
+    wireFatalShutdown(hub: hub, id: id)
+    entries[id] = .starting(hub)
+    do {
+      try await open()
+    } catch {
+      if hub.hasAnyAdapterInUse || (hub.shutdownTask != nil && !hub.isShutdownComplete) {
+        _ = beginShutdown(hub: hub)
+      } else {
+        removeIfSameStarting(id: id, hub: hub)
+      }
+      throw error
+    }
+    guard !isShuttingDown, !hub.isClosing,
+      case .starting(let current) = entries[id], current === hub
+    else {
+      if let task = beginShutdown(hub: hub) {
+        await task.value
+      }
+      throw HarnessHubError.hubClosed
+    }
+    entries[id] = .active(hub)
+    return hub
+  }
+
+  private func wireFatalShutdown(hub: HarnessHub, id: String) {
+    hub.onFatalShutdownStarted = { [weak self, weak hub] task in
+      guard let self, let hub else { return }
+      switch self.entries[id] {
+      case .starting(let current) where current === hub,
+        .active(let current) where current === hub:
+        self.entries[id] = .stopping(hub: hub, task: task)
+      case .stopping(let current, _) where current === hub:
+        return
+      default:
+        _ = self.trackOrphanedStopping(hub, task: task)
+        return
+      }
+      Task { @MainActor [weak self, weak hub] in
+        await task.value
+        guard let self, let hub else { return }
+        self.removeIfSameStopping(id: id, hub: hub)
+      }
+    }
+  }
+
+  private func makeModelCacheCallback(
+    forward: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  ) -> (HarnessAgentKind, HarnessModelChoice) -> Void {
+    { [weak self] kind, choice in
+      self?.modelCaches[kind] = choice
+      forward?(kind, choice)
+    }
+  }
+
+  private func removeIfSameStarting(id: String, hub: HarnessHub) {
+    if case .starting(let current) = entries[id], current === hub {
+      entries.removeValue(forKey: id)
+    }
+  }
+
+  func removeIfSameStopping(id: String, hub: HarnessHub) {
+    if case .stopping(let current, _) = entries[id], current === hub {
+      entries.removeValue(forKey: id)
+    }
+  }
+
+  @discardableResult
+  func trackOrphanedStopping(
+    _ hub: HarnessHub,
+    task: Task<Void, Never>
+  ) -> Task<Void, Never> {
+    let key = ObjectIdentifier(hub)
+    let trackedTask: Task<Void, Never>
+    if let existing = orphanedStoppingHubs[key], existing.hub === hub {
+      trackedTask = existing.task
+    } else {
+      orphanedStoppingHubs[key] = (hub: hub, task: task)
+      trackedTask = task
+    }
+    return Task { @MainActor [weak self] in
+      await trackedTask.value
+      self?.removeIfSameOrphaned(key: key, hub: hub)
+    }
+  }
+
+  func removeIfSameOrphaned(key: ObjectIdentifier, hub: HarnessHub) {
+    if let current = orphanedStoppingHubs[key], current.hub === hub {
+      orphanedStoppingHubs.removeValue(forKey: key)
+    }
+  }
+}
+
+extension HarnessHubRegistry {
+  func applyClosureIfNeeded(
+    id: String,
+    hub: HarnessHub,
+    closure: HarnessConversationClosure?,
+    workspaceRootPath: String?,
+    matchingWorkspaceId: UUID? = nil
+  ) {
+    guard let closure, hub.isMaterialized, !hub.didRecordClosure else { return }
+    let targetStore = hub.store ?? store
+    let onlyIfOpen = !hub.hasEstablishedConnection
+    if targetStore?.markClosed(
+      id: id,
+      closure: closure,
+      workspaceRootPath: workspaceRootPath,
+      matchingWorkspaceId: matchingWorkspaceId,
+      onlyIfOpen: onlyIfOpen
+    ) == true {
+      hub.didRecordClosure = true
+    }
+  }
+
+  private func makeContextProvider(
+    tabCwd: String?,
+    workspaceRootPath: String,
+    workspaceId: UUID
+  ) -> HarnessContextProvider {
+    guard let configStore else { return HarnessEmptyContextProvider() }
+    return HarnessLiveContextProvider(
+      tabCwd: tabCwd,
+      workspaceRootPath: workspaceRootPath,
+      workspaceId: workspaceId,
+      configStore: configStore,
+      userRoot: userRoot
+    )
+  }
+}

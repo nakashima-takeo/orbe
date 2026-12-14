@@ -25,9 +25,11 @@ extension SettingsPaletteModel {
       assign(SettingChange(SettingKeys.theme, Self.themeModes[render.selected]))
       returnToRoot()
     case .agent:
-      guard agents.indices.contains(render.selected) else { return }
+      guard !isDetectingAgent, agents.indices.contains(render.selected) else { return }
       assign(SettingChange(SettingKeys.defaultAgent, agents[render.selected]))
       returnToRoot()
+    case .harnessDefaultAgent:
+      confirmHarnessDefaultAgent()
     case .agentLaunchCommands:
       agentLaunchCommandEditor?.confirm()
     case .agentStates:
@@ -54,6 +56,8 @@ extension SettingsPaletteModel {
       activateNotificationSoundRow()
     case .notificationSoundCustom:
       activateNotificationSoundCustomRow()
+    case .subpalette:
+      activateSubpalette()
     }
   }
 
@@ -62,6 +66,7 @@ extension SettingsPaletteModel {
     guard visibleRootRows.indices.contains(render.selected) else { return }
     switch visibleRootRows[render.selected] {
     case .scope: toggleScope()
+    case .sectionHeader: break
     case .setting(let d):
       switch d.activation {
       case .stepper: break  // stepper 行の Enter は no-op（現状維持）
@@ -69,6 +74,7 @@ extension SettingsPaletteModel {
       case .drillIn: drillIn(d.id)
       }
     case .agentLaunchCommands: drillIntoAgentLaunchCommands()
+    case .subpalette(let entry): openSubpalette(entry.id)
     case .language: drillIntoLanguage()
     case .update: drillIntoUpdate()
     case .cmdTapPermission: onOpenAccessibilitySettings()  // 権限あり時も System Settings を開くだけ
@@ -104,20 +110,26 @@ extension SettingsPaletteModel {
         case .toggle: toggleValue(d)
         case .drillIn: break
         }
-      case .agentLaunchCommands, .language, .update, .cmdTapPermission: break
+      case .sectionHeader, .agentLaunchCommands, .subpalette, .language, .update, .cmdTapPermission:
+        break
       }
-    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .agentStates, .worktreeDirPresets,
-      .language, .update, .notificationSound:
+    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessDefaultAgent, .agentStates,
+      .worktreeDirPresets, .language, .update, .notificationSound:
       returnToRoot()
     case .worktreeDirCustom, .agentLaunchCommands:
       break  // editor 入力欄の ← はカーソル移動（ここへは届かない）。戻るは esc
     case .agentIcon: returnToStates()  // 1 段ずつ浅く（アイコン候補→状態一覧）
     case .notificationSoundCustom: returnToNotificationSound()  // 同上（カスタム設定→通知音一覧）
+    case .subpalette:
+      leftArrowSubpalette()
     }
   }
 
   /// → の意味。true を返すとキーを消費。root のスコープ行/toggle 行は反転、stepper 行は増算、drillIn 行は潜る。
   func rightArrow() -> Bool {
+    if case .subpalette = mode {
+      return rightArrowSubpalette()
+    }
     if case .agentStates = mode {
       activate()  // → は状態一覧からアイコン候補へ潜る（↵ と同義）
       return true
@@ -145,6 +157,7 @@ extension SettingsPaletteModel {
     guard case .root = mode, visibleRootRows.indices.contains(render.selected) else { return false }
     switch visibleRootRows[render.selected] {
     case .scope: toggleScope()
+    case .sectionHeader: return false
     case .setting(let d):
       switch d.activation {
       case .stepper: adjustStepper(d, 1)
@@ -152,6 +165,7 @@ extension SettingsPaletteModel {
       case .drillIn: drillIn(d.id)
       }
     case .agentLaunchCommands: drillIntoAgentLaunchCommands()
+    case .subpalette(let entry): openSubpalette(entry.id)
     case .language: drillIntoLanguage()
     case .update: drillIntoUpdate()
     case .cmdTapPermission: onOpenAccessibilitySettings()
@@ -159,9 +173,13 @@ extension SettingsPaletteModel {
     return true
   }
 
-  /// ⌫＝workspace スコープの上書き行を解除して global 継承へ戻す（root のみ）。
+  /// ⌫＝workspace スコープの上書き行を解除して global 継承へ戻す（root）、または委譲サブパレットの削除操作。
   /// 「エージェントの起動コマンド」行では、その workspace で上書き中の全エージェントを一括解除する。
   func deleteKey() {
+    if case .subpalette = mode {
+      deleteKeySubpalette()
+      return
+    }
     guard case .root = mode, values.scope == .workspace,
       visibleRootRows.indices.contains(render.selected)
     else { return }
@@ -179,12 +197,12 @@ extension SettingsPaletteModel {
         }
       }
       rebuild()
-    case .scope, .language, .update, .cmdTapPermission:
+    case .scope, .sectionHeader, .subpalette, .language, .update, .cmdTapPermission:
       break
     }
   }
 
-  /// ⇥ / ⇧⇥ の分岐（通知音サブの試聴対象反転・エージェント起動コマンド編集のタブ切替）。
+  /// ⇥ / ⇧⇥ の分岐（通知音サブの試聴対象反転・エージェント起動コマンド編集・委譲サブパレット）。
   func handleTab(forward: Bool) -> Bool {
     switch mode {
     case .notificationSound:
@@ -192,6 +210,8 @@ extension SettingsPaletteModel {
     case .agentLaunchCommands:
       agentLaunchCommandEditor?.cycleTab(forward: forward)
       return true
+    case .subpalette:
+      return handleTabSubpalette(forward: forward)
     default:
       return false
     }
@@ -206,9 +226,11 @@ extension SettingsPaletteModel {
   /// Esc。root では閉じ、サブモードでは 1 段ずつ浅くなる。worktreeDir のカスタム入力は保存せず一覧へ戻る。
   func escape() {
     switch mode {
-    case .root: onDismiss()
-    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .agentStates, .worktreeDirPresets,
-      .language, .update, .notificationSound:
+    case .root:
+      settleSubpalette()
+      onDismiss()
+    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessDefaultAgent, .agentStates,
+      .worktreeDirPresets, .language, .update, .notificationSound:
       returnToRoot()
     case .agentLaunchCommands:
       agentLaunchCommandEditor = nil
@@ -216,6 +238,10 @@ extension SettingsPaletteModel {
     case .agentIcon: returnToStates()  // 1 段ずつ浅く
     case .worktreeDirCustom: returnToWorktreeDirPresets()  // 同上（カスタム入力→プリセット一覧）
     case .notificationSoundCustom: returnToNotificationSound()  // 同上（カスタム設定→通知音一覧）
+    case .subpalette:
+      if !escapeSubpalette() {
+        leaveSubpaletteToRoot()
+      }
     }
   }
 
@@ -227,6 +253,9 @@ extension SettingsPaletteModel {
       // 入力へ追従させる。行はすべて選択不可の情報行なので選択は動かさない。
       worktreeDirError = nil
       rebuild()
+      return
+    case .subpalette:
+      queryChangedSubpalette()
       return
     default: return
     }

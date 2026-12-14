@@ -7,7 +7,7 @@ import XCTest
 /// 分割した拡張ファイル（+StateEmit）からも使うため internal。
 struct DormantTicketFixture {
   let wc: WindowController
-  let tab: TerminalTab
+  let tab: WorkspaceTab
   let ticket: AgentSession
   /// 起床で再開する CLI として PATH に置いた偽の実行体。
   let cli: FakeAgent
@@ -50,7 +50,7 @@ extension WindowControllerReportAgentTests {
     let workspace = try XCTUnwrap(wc.workspaces.first { $0.name == "sleeping" })
     XCTAssertFalse(workspace.activated, "前提: 未 activate の workspace はタブを mount しない")
     let tab = try XCTUnwrap(workspace.tabs.first)
-    XCTAssertEqual(tab.agentSlot, .dormant(ticket), "前提: 復元直後は未消費のチケット")
+    XCTAssertEqual(tab.terminalBody!.agentSlot, .dormant(ticket), "前提: 復元直後は未消費のチケット")
     return DormantTicketFixture(wc: wc, tab: tab, ticket: ticket, cli: cli)
   }
 
@@ -61,7 +61,7 @@ extension WindowControllerReportAgentTests {
 
   /// 復元単位が持つ agent セッション。cwd は実 surface だと `currentPwd` が入って
   /// 実行環境に依存するため、比べるのは agent だけにする。
-  private func snapshotAgent(_ tab: TerminalTab) -> AgentSession? { tab.tabState().agent }
+  private func snapshotAgent(_ tab: WorkspaceTab) -> AgentSession? { tab.tabState().agent }
 
   // MARK: - .dormant × report（破棄）
 
@@ -77,7 +77,7 @@ extension WindowControllerReportAgentTests {
         agent: "codex", state: "waiting", sessionId: "forged",
         message: AgentMessage(text: "synthetic")))
 
-    XCTAssertEqual(f.tab.agentSlot, .dormant(f.ticket), "報告は破棄され slot は完全に不変")
+    XCTAssertEqual(f.tab.terminalBody!.agentSlot, .dormant(f.ticket), "報告は破棄され slot は完全に不変")
     let row = try XCTUnwrap(listTabRow(f.wc, tabId: f.tab.id))
     XCTAssertTrue(row["agentState"] is NSNull, "休眠タブに報告状態は載らない")
     XCTAssertEqual(row["agentSessionId"] as? String, "resume-1", "偽の sessionId が resume の鍵を潰さない")
@@ -93,12 +93,13 @@ extension WindowControllerReportAgentTests {
     f.tab.recordMaterializationStarted()
 
     XCTAssertEqual(
-      f.tab.agentSlot, .live(session: f.ticket, report: nil), "チケットの同一性がそのまま live へ移る")
+      f.tab.terminalBody!.agentSlot, .live(session: f.ticket, report: nil), "チケットの同一性がそのまま live へ移る"
+    )
     XCTAssertEqual(
-      f.tab.surface.initialCommand, "\(ShellWord.quoted(f.cli.path)) --resume resume-1",
+      f.tab.surface!.initialCommand, "\(ShellWord.quoted(f.cli.path)) --resume resume-1",
       "解決した resume 指示が spawn に効く（CLI はタブの PATH で絶対パスへ解く）")
     XCTAssertNotNil(
-      f.tab.surface.initialEnv["PATH"], "起動環境には PATH が入る")
+      f.tab.surface!.initialEnv["PATH"], "起動環境には PATH が入る")
   }
 
   // MARK: - .dormant × clear（破棄）
@@ -111,7 +112,7 @@ extension WindowControllerReportAgentTests {
 
     f.wc.controlReportAgent(tab: f.tab, report: AgentHookReport(agent: "claude", state: "clear"))
 
-    XCTAssertEqual(f.tab.agentSlot, .dormant(f.ticket), "clear も破棄され slot は完全に不変")
+    XCTAssertEqual(f.tab.terminalBody!.agentSlot, .dormant(f.ticket), "clear も破棄され slot は完全に不変")
     let row = try XCTUnwrap(listTabRow(f.wc, tabId: f.tab.id))
     XCTAssertTrue(row["agentState"] is NSNull)
     XCTAssertEqual(row["agentSessionId"] as? String, "resume-1")
@@ -123,12 +124,12 @@ extension WindowControllerReportAgentTests {
   func testClearDoesNotDivertUnresolvableTicketFromFallingBackToShell() throws {
     let f = try makeControllerAndDormantTicket(command: "unknown", sessionId: "x")
     f.wc.controlReportAgent(tab: f.tab, report: AgentHookReport(agent: "unknown", state: "clear"))
-    XCTAssertEqual(f.tab.agentSlot, .dormant(f.ticket), "clear はチケットを消費も破壊もしない")
+    XCTAssertEqual(f.tab.terminalBody!.agentSlot, .dormant(f.ticket), "clear はチケットを消費も破壊もしない")
 
     f.tab.recordMaterializationStarted()
 
-    XCTAssertEqual(f.tab.agentSlot, .none, "resume 非対応は消費で素のシェルへ落ちる")
-    XCTAssertNil(f.tab.surface.initialCommand, "起動指示は立たない")
+    XCTAssertEqual(f.tab.terminalBody!.agentSlot, .none, "resume 非対応は消費で素のシェルへ落ちる")
+    XCTAssertNil(f.tab.surface!.initialCommand, "起動指示は立たない")
   }
 
   // MARK: - .none × clear（no-op）
@@ -140,7 +141,7 @@ extension WindowControllerReportAgentTests {
 
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
 
-    XCTAssertEqual(tab.agentSlot, .none)
+    XCTAssertEqual(tab.terminalBody!.agentSlot, .none)
     let row = try XCTUnwrap(listTabRow(wc, tabId: tab.id))
     XCTAssertTrue(row["agentState"] is NSNull)
     XCTAssertTrue(row["agentSessionId"] is NSNull)
@@ -157,7 +158,7 @@ extension WindowControllerReportAgentTests {
       tab: tab, report: AgentHookReport(agent: "claude", state: "working", sessionId: "s-1"))
 
     let session = AgentSession(command: "claude", sessionId: "s-1")
-    XCTAssertEqual(tab.agentSlot.session, session, "報告した CLI 名と sessionId が同一性になる")
+    XCTAssertEqual(tab.terminalBody!.agentSlot.session, session, "報告した CLI 名と sessionId が同一性になる")
     XCTAssertEqual(tab.agentState, "working", "報告が live の report として載る")
     XCTAssertEqual(
       listTabRow(wc, tabId: tab.id)?["agentSessionId"] as? String, "s-1")
@@ -172,7 +173,8 @@ extension WindowControllerReportAgentTests {
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
 
     XCTAssertEqual(
-      tab.agentSlot.session, AgentSession(command: "claude", sessionId: nil), "CLI 名だけが立つ")
+      tab.terminalBody!.agentSlot.session, AgentSession(command: "claude", sessionId: nil),
+      "CLI 名だけが立つ")
     XCTAssertEqual(tab.agentState, "working")
     XCTAssertTrue(listTabRow(wc, tabId: tab.id)?["agentSessionId"] is NSNull)
     XCTAssertNil(snapshotAgent(wc.current.tabs[0]), "sessionId 未確定の同一性は永続化しない")
@@ -189,17 +191,17 @@ extension WindowControllerReportAgentTests {
     wc.controlReportAgent(
       tab: tab, report: AgentHookReport(agent: "claude", state: "working", sessionId: "a"))
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "waiting"))
-    XCTAssertEqual(tab.agentSlot.session?.sessionId, "a", "同一 CLI なら運ばない報告でも鍵は生き残る")
+    XCTAssertEqual(tab.terminalBody!.agentSlot.session?.sessionId, "a", "同一 CLI なら運ばない報告でも鍵は生き残る")
     XCTAssertEqual(listTabRow(wc, tabId: tab.id)?["agentSessionId"] as? String, "a")
 
     wc.controlReportAgent(
       tab: tab, report: AgentHookReport(agent: "claude", state: "waiting", sessionId: "b"))
-    XCTAssertEqual(tab.agentSlot.session?.sessionId, "b", "新値が来れば上書きする")
+    XCTAssertEqual(tab.terminalBody!.agentSlot.session?.sessionId, "b", "新値が来れば上書きする")
 
     // state は直前と同値（同値枝）のまま CLI だけ入れ替える。
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "codex", state: "waiting"))
     XCTAssertEqual(
-      tab.agentSlot.session, AgentSession(command: "codex", sessionId: nil),
+      tab.terminalBody!.agentSlot.session, AgentSession(command: "codex", sessionId: nil),
       "CLI が変われば command を上書きしたうえで旧 id を捨てる")
     XCTAssertTrue(listTabRow(wc, tabId: tab.id)?["agentSessionId"] is NSNull)
     XCTAssertNil(snapshotAgent(wc.current.tabs[0]), "鍵を失った同一性は永続化しない")
@@ -211,11 +213,12 @@ extension WindowControllerReportAgentTests {
   func testFirstHookAfterTicketConsumptionKeepsTheResumeKey() throws {
     let f = try makeControllerAndDormantTicket(command: "claude", sessionId: "resume-1")
     f.tab.recordMaterializationStarted()
-    XCTAssertEqual(f.tab.agentSlot, .live(session: f.ticket, report: nil), "前提: 消費済み・初回報告前")
+    XCTAssertEqual(
+      f.tab.terminalBody!.agentSlot, .live(session: f.ticket, report: nil), "前提: 消費済み・初回報告前")
 
     f.wc.controlReportAgent(tab: f.tab, report: AgentHookReport(agent: "claude", state: "working"))
 
-    XCTAssertEqual(f.tab.agentSlot.session, f.ticket, "同一 CLI の初回報告はチケットの鍵を残す")
+    XCTAssertEqual(f.tab.terminalBody!.agentSlot.session, f.ticket, "同一 CLI の初回報告はチケットの鍵を残す")
     XCTAssertEqual(
       listTabRow(f.wc, tabId: f.tab.id)?["agentSessionId"] as? String, "resume-1")
     XCTAssertEqual(snapshotAgent(f.tab), f.ticket, "永続記録も鍵を保つ")
@@ -235,13 +238,13 @@ extension WindowControllerReportAgentTests {
 
     f.wc.controlReportAgent(tab: f.tab, report: AgentHookReport(agent: "claude", state: "working"))
     f.wc.controlReportAgent(tab: f.tab, report: AgentHookReport(agent: "claude", state: "clear"))
-    XCTAssertEqual(f.tab.agentSlot, .none, "clear は無へ戻す（休眠へは戻さない）")
+    XCTAssertEqual(f.tab.terminalBody!.agentSlot, .none, "clear は無へ戻す（休眠へは戻さない）")
     XCTAssertEqual(workspace.dormantAgentCount(), 0)
 
     f.wc.controlReportAgent(
       tab: f.tab, report: AgentHookReport(agent: "claude", state: "working", sessionId: "new"))
     XCTAssertEqual(
-      f.tab.agentSlot.session, AgentSession(command: "claude", sessionId: "new"),
+      f.tab.terminalBody!.agentSlot.session, AgentSession(command: "claude", sessionId: "new"),
       "再報告は休眠を経ずに live 化する")
     XCTAssertEqual(workspace.dormantAgentCount(), 0)
   }

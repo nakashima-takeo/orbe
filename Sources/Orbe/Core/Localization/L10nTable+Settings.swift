@@ -199,9 +199,19 @@ extension L10n {
     .settingsTabTitleFontSystemName: ("システム等幅", "System monospace"),
     .settingsTheme: ("テーマ", "Theme"),
     .settingsDefaultAgent: ("デフォルトエージェント", "Default Agent"),
+    .settingsHarnessDefaultAgent: ("ハーネスの既定 CLI", "Harness Default CLI"),
     .settingsAgentCommandClaude: ("claude の起動コマンド", "claude Launch Command"),
     .settingsAgentCommandCodex: ("codex の起動コマンド", "codex Launch Command"),
     .settingsAgentCommandAgy: ("agy の起動コマンド", "agy Launch Command"),
+    .settingsHarnessAdapterCommandClaude: (
+      "claude の ACP アダプタコマンド", "claude ACP Adapter Command"
+    ),
+    .settingsHarnessAdapterCommandCodex: (
+      "codex の ACP アダプタコマンド", "codex ACP Adapter Command"
+    ),
+    .settingsHarnessAdapterCommandAgy: (
+      "agy の ACP アダプタコマンド", "agy ACP Adapter Command"
+    ),
     .settingsBackgroundOpacity: ("背景の不透明度", "Background Opacity"),
     .settingsBackgroundBlur: ("背景のブラー", "Background Blur"),
     .settingsCursorBlink: ("カーソルの点滅", "Cursor Blink"),

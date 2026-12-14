@@ -4,17 +4,17 @@ import XCTest
 
 @testable import Orbe
 
-/// 同一性（command + sessionId）の寿命の遷移が `TerminalTab` の 3 メソッドからどう出るかを固定する。
+/// 同一性（command + sessionId）の寿命の遷移が `WorkspaceTab` の 3 メソッドからどう出るかを固定する。
 ///
 /// 壊れると何が起きるか: 記録漏れは `agent-sessions.jsonl` に「生きている」ままの同一性を残し、
 /// 閉じたエージェント一覧に生きているセッションが出るか、閉じたものが永久に出ない。
 /// 逆に余計な遷移は、同じ 1 つの opened に closed を 2 つ付ける。
 final class TerminalTabIdentityTests: OrbeTestCase {
-  private typealias Transition = TerminalTab.IdentityTransition
+  private typealias Transition = WorkspaceTab.IdentityTransition
 
-  private func recording(_ tab: TerminalTab) -> () -> [Transition] {
+  private func recording(_ tab: WorkspaceTab) -> () -> [Transition] {
     var log: [Transition] = []
-    tab.onIdentityTransition = { log.append($0) }
+    tab.terminalBody!.onIdentityTransition = { log.append($0) }
     return { log }
   }
 
@@ -23,21 +23,22 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   // MARK: applyReport
 
   func testFirstReportWithSessionIdOpens() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     let log = recording(tab)
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle"))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle"))
     XCTAssertEqual(log(), [], "sessionId を運ぶ前の稼働はまだ同一性ではない")
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
     XCTAssertEqual(log(), [.opened(claude)], "sessionId が付いた瞬間に opened")
-    tab.applyReport(AgentHookReport(agent: "claude", state: "working", sessionId: "s-1"))
+    tab.terminalBody!.applyReport(
+      AgentHookReport(agent: "claude", state: "working", sessionId: "s-1"))
     XCTAssertEqual(log(), [.opened(claude)], "同じ同一性の続報では何も出ない")
   }
 
   func testSessionSwitchClosesThenOpens() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
     let log = recording(tab)
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-2"))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-2"))
     XCTAssertEqual(
       log(),
       [
@@ -47,51 +48,52 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   }
 
   func testClearClosesWithReason() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
     let log = recording(tab)
-    tab.applyReport(
+    tab.terminalBody!.applyReport(
       AgentHookReport(
         agent: "claude", state: "clear", sessionId: nil, message: nil, reason: "logout"))
     XCTAssertEqual(log(), [.closed(claude, origin: .agent, reason: "logout")])
-    XCTAssertEqual(tab.agentSlot, .none)
-    tab.applyReport(
+    XCTAssertEqual(tab.terminalBody!.agentSlot, .none)
+    tab.terminalBody!.applyReport(
       AgentHookReport(
         agent: "claude", state: "clear", sessionId: nil, message: nil, reason: "other"))
     XCTAssertEqual(log().count, 1, "既に無い同一性の clear では何も出ない")
   }
 
   func testDormantDiscardsReportsWithoutTransition() {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
       resumeSpawn: { _, _ in nil })
     let log = recording(tab)
     XCTAssertFalse(
-      tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-9")))
+      tab.terminalBody!.applyReport(
+        AgentHookReport(agent: "claude", state: "idle", sessionId: "s-9")))
     XCTAssertEqual(log(), [], "未消費チケット宛の報告は破棄＝同一性も動かない")
-    XCTAssertTrue(tab.isDormant)
+    XCTAssertTrue(tab.terminalBody!.isDormant)
   }
 
   func testReturnValueIsTheRealStateChange() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
     XCTAssertTrue(
-      tab.applyReport(AgentHookReport(agent: "claude", state: "working")))
+      tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "working")))
     XCTAssertFalse(
-      tab.applyReport(AgentHookReport(agent: "claude", state: "working")),
+      tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "working")),
       "同値の連続報告は実変化でない")
     XCTAssertTrue(
-      tab.applyReport(AgentHookReport(agent: "claude", state: "done")))
+      tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "done")))
     XCTAssertTrue(
-      tab.applyReport(AgentHookReport(agent: "claude", state: "clear")))
+      tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "clear")))
     XCTAssertFalse(
-      tab.applyReport(AgentHookReport(agent: "claude", state: "clear")))
+      tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "clear")))
   }
 
   // MARK: recordMaterializationStarted
 
   func testWakingResolvedTicketOpens() {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
       resumeSpawn: { _, _ in ("claude --resume s-1", [:]) })
@@ -103,14 +105,14 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   }
 
   func testWakingUnresolvedTicketClosesAsUnresolved() {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
       resumeSpawn: { _, _ in nil })
     let log = recording(tab)
     tab.recordMaterializationStarted()
     XCTAssertEqual(log(), [.closed(claude, origin: .unresolved, reason: nil)])
-    XCTAssertEqual(tab.agentSlot, .none, "素シェル化")
+    XCTAssertEqual(tab.terminalBody!.agentSlot, .none, "素シェル化")
   }
 
   // MARK: recordDetached
@@ -120,21 +122,22 @@ final class TerminalTabIdentityTests: OrbeTestCase {
       (TabCloseOrigin.gesture, SessionEvent.CloseOrigin.gesture), (.process, .process),
       (.controlAPI, .controlAPI),
     ] {
-      let tab = TerminalTab.alone(cwd: "/tmp")
-      tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
+      let tab = WorkspaceTab.alone(cwd: "/tmp")
+      tab.terminalBody!.applyReport(
+        AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
       let log = recording(tab)
       tab.recordDetached(origin: origin)
       XCTAssertEqual(log(), [.closed(claude, origin: expected, reason: nil)])
-      XCTAssertEqual(tab.agentSlot.session?.sessionId, "s-1", "slot は触らない")
+      XCTAssertEqual(tab.terminalBody!.agentSlot.session?.sessionId, "s-1", "slot は触らない")
     }
   }
 
   func testDetachWithoutIdentityIsSilent() {
-    let plain = TerminalTab.alone(cwd: "/tmp")
+    let plain = WorkspaceTab.alone(cwd: "/tmp")
     let plainLog = recording(plain)
     plain.recordDetached(origin: .gesture)
-    let unnamed = TerminalTab.alone(cwd: "/tmp")
-    unnamed.applyReport(AgentHookReport(agent: "claude", state: "working"))
+    let unnamed = WorkspaceTab.alone(cwd: "/tmp")
+    unnamed.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "working"))
     let unnamedLog = recording(unnamed)
     unnamed.recordDetached(origin: .process)
     XCTAssertEqual(plainLog(), [], "素のシェルは記録しない")
@@ -142,9 +145,9 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   }
 
   func testDetachAfterIdentityEndedIsSilent() {
-    let tab = TerminalTab.alone(cwd: "/tmp")
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
-    tab.applyReport(
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
+    tab.terminalBody!.applyReport(
       AgentHookReport(
         agent: "claude", state: "clear", sessionId: nil, message: nil, reason: "clear"))
     let log = recording(tab)

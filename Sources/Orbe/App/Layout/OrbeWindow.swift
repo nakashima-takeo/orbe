@@ -19,6 +19,12 @@ class OrbeWindow: NSWindow {
   /// 非 `nil` の間（前面ホストオーバーレイ表示中など）は、そのサブツリー配下へ移動するキービュー遷移を抑止する。
   var keyViewBlockedSubtree: (() -> NSView?)?
 
+  /// 非変換時の `.keyDown` を `super.sendEvent` より前に受ける最小フック。`true` で消費する。
+  var onKeyDown: ((NSEvent) -> Bool)?
+
+  /// `.leftMouseDown` の `super.sendEvent` 直前に呼ばれ、完了後に実行する後処理クロージャを返す最小フック。
+  var onWillLeftMouseDown: ((NSEvent) -> (() -> Void)?)?
+
   private var makeFirstResponderDepth = 0
   private weak var outerPreviousResponder: NSResponder?
   private weak var outerPreviousFieldEditorHost: NSView?
@@ -116,8 +122,19 @@ class OrbeWindow: NSWindow {
   }
 
   override func sendEvent(_ event: NSEvent) {
-    if event.type == .keyDown, let composing = IMEComposition.composingTextView(in: self) {
-      composing.keyDown(with: event)
+    if event.type == .keyDown {
+      if let composing = IMEComposition.composingTextView(in: self) {
+        composing.keyDown(with: event)
+        return
+      }
+      if onKeyDown?(event) == true {
+        return
+      }
+    }
+    if event.type == .leftMouseDown {
+      let postAction = onWillLeftMouseDown?(event)
+      super.sendEvent(event)
+      postAction?()
       return
     }
     super.sendEvent(event)

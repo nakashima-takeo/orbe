@@ -95,21 +95,60 @@ extension SettingsPaletteModel {
       ]
   }
 
-  /// agent: 検出済み CLI の行（絞り込み欄なし・検出ゼロは情報行 1 つ）。
-  /// 現在値は解決済みデフォルト＝実際に起動される agent（起動パレットの ● と同じキー）。
+  /// 初回 CLI 検出待ちでデフォルトエージェントが未確定の過渡状態か。
+  var isDetectingAgent: Bool { guiAgentState.isDetecting }
+
+  /// 裏で進んだ CLI 検出結果を反映し、root またはデフォルトエージェント面を開いたまま追随させる。
+  func updateDetectedAgents(_ commands: [String], hasResolved: Bool) {
+    guard detectedAgents != commands || hasResolvedCatalog != hasResolved else { return }
+    let wasDetecting = isDetectingAgent
+    let selectedCommand: String?
+    if case .agent = mode, !wasDetecting, agents.indices.contains(render.selected) {
+      selectedCommand = agents[render.selected]
+    } else {
+      selectedCommand = nil
+    }
+    detectedAgents = commands
+    hasResolvedCatalog = hasResolved
+    switch mode {
+    case .root:
+      rebuild()
+    case .agent:
+      rebuild()
+      if wasDetecting, !isDetectingAgent {
+        render.place(currentRowIndex ?? 0)
+        render.clampSelection()
+      } else if !wasDetecting, !isDetectingAgent {
+        let nextRow = selectedCommand.flatMap { agents.firstIndex(of: $0) }
+        render.place(nextRow ?? currentRowIndex ?? 0)
+        render.clampSelection()
+      }
+    default:
+      break
+    }
+  }
+
+  /// agent: 利用可能な外部 CLI と末尾のハーネス（絞り込み欄なし）。
+  /// 初回 CLI 検出待ちの間は選択不可の情報行 1 件を出し、解決後に候補一覧と `●` を表示する。
   func rebuildAgent() {
     render.fieldVisible = false
     render.fieldIsFilter = false
     render.breadcrumb = localization.string(.settingsAgentBreadcrumb)
     render.placeholder = ""
+    guard !isDetectingAgent else {
+      currentRowIndex = nil
+      render.hint = localization.string(.onboardingHintDetecting)
+      render.rows = [
+        PaletteModel.RowItem(label: localization.string(.onboardingDetecting), enabled: false)
+      ]
+      return
+    }
     render.hint = localization.string(.settingsSubHintApply)
     currentRowIndex = resolvedAgent.flatMap { agents.firstIndex(of: $0) }
-    render.rows =
-      agents.isEmpty
-      ? [
-        PaletteModel.RowItem(label: localization.string(.agentNotFoundCLI), enabled: false)
-      ]
-      : agents.indices.map { PaletteModel.RowItem(label: marker($0) + agents[$0]) }
+    render.rows = agents.indices.map {
+      PaletteModel.RowItem(
+        label: marker($0) + AgentLaunchOption.displayName(for: agents[$0], l10n: localization))
+    }
   }
 
   /// font: 絞り込み欄あり。クエリ空のときだけ先頭に解除行（`fontFamily(nil)`＝その ↵ がそのスコープで

@@ -73,7 +73,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     let sleepers = try XCTUnwrap(wc.workspaces.first { $0.name == "sleepers" })
     let stamp = Date(timeIntervalSinceReferenceDate: 7_000)
     sleepers.lastUsedAt = stamp
-    let agent = try XCTUnwrap(sleepers.tabs.first { $0.isDormant })
+    let agent = try XCTUnwrap(sleepers.tabs.first { $0.terminalBody!.isDormant })
 
     guard case .success = wc.controlCloseTab(tabId: agent.id) else {
       return XCTFail("dormant agent tab close")

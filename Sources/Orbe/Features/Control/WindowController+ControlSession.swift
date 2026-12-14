@@ -11,26 +11,38 @@ extension WindowController {
   /// workspace に足した分は次の選択で他の未 mount タブと順次、背景 workspace の分はそのアクティブ化で）。
   /// ただし空表示だったアクティブ workspace に足したタブは、描いて見せる（`restoreDormantTab`）。
   func controlRestoreSessions(sessionIds: [String]) -> Result<Any, ControlError> {
+    guard !isTerminatingHarness else {
+      return .failure(ControlServer.applicationTerminating)
+    }
     var present = store.presentSessionIds
-    let results: [[String: Any]] = sessionIds.map { id in
+    var results: [[String: Any]] = []
+    for id in sessionIds {
       guard let last = sessionLog.lastEvent(sessionId: id) else {
-        return ["sessionId": id, "status": "unknown"]
+        results.append(["sessionId": id, "status": "unknown"])
+        continue
       }
-      guard !present.contains(id) else { return ["sessionId": id, "status": "already-present"] }
+      guard !present.contains(id) else {
+        results.append(["sessionId": id, "status": "already-present"])
+        continue
+      }
       let index =
         workspaces.firstIndex { $0.rootPath == last.workspace.rootPath }
         ?? store.appendWorkspace(name: last.workspace.name, rootPath: last.workspace.rootPath)
-      let restored = restoreDormantTab(
-        TabState(
-          cwd: last.cwd,
-          agent: AgentSession(command: last.agent.command, sessionId: last.agent.sessionId),
-          explicitTitle: nil),
-        intoWorkspaceAt: index)
+      guard
+        let restored = restoreDormantTab(
+          TabState(
+            cwd: last.cwd,
+            agent: AgentSession(command: last.agent.command, sessionId: last.agent.sessionId),
+            explicitTitle: nil),
+          intoWorkspaceAt: index)
+      else {
+        return .failure(ControlServer.applicationTerminating)
+      }
       present.insert(id)  // 同一リクエスト内の重複 id は 2 枚目を already-present にする
-      return [
+      results.append([
         "sessionId": id, "status": "restored", "workspaceId": workspaces[index].id.uuidString,
         "tabId": restored.tab.id,
-      ]
+      ])
     }
     return .success(["results": results])
   }

@@ -289,7 +289,7 @@ extension EditorDiffTests {
 
   /// 200 行の `a.txt` の 3 行目を書き換えた PR（`withSecondFile` なら `b.txt` も足す）を開く。
   private func longCommentedTab(_ remote: Remote, withSecondFile: Bool = false) throws -> (
-    diff: EditorDiff, tab: TerminalTab
+    diff: EditorDiff, tab: WorkspaceTab
   ) {
     var lines = (1...200).map { "line \($0)" }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")

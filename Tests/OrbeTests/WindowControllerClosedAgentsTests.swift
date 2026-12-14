@@ -37,7 +37,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
   ) throws {
     let opened = try XCTUnwrap(wc.openTab(workspaceIndex: workspace, cwd: "/tmp"))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
     wc.closeTab(tab, origin: origin)
   }
 
@@ -49,14 +49,14 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     XCTAssertTrue(wc.handleWindowKeyCommand(.showClosedAgentsPalette))
     XCTAssertEqual(wc.presentedOverlay, .closedAgentsPalette)
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.sessionId), ["m-1"])
+    XCTAssertEqual(palette.items.map(\.anchorKey), ["terminal:m-1"])
     XCTAssertEqual(palette.items.first?.origin, .gesture)
 
     wc.dismissPalette()
     wc.switchWorkspace(to: 1)
     wc.showClosedAgentsPalette()
     XCTAssertEqual(
-      wc.model.closedAgentsPalette?.items.map(\.sessionId), ["o-1"], "別 workspace では別の一覧")
+      wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["terminal:o-1"], "別 workspace では別の一覧")
   }
 
   func testEnterRestoresTheChosenOneAtItsRunsEndSelectsItAndRemovesItFromTheList() throws {
@@ -68,13 +68,14 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
 
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.sessionId), ["m-2", "m-1"], "同じ事故の 2 件も平らに新しい順")
+    XCTAssertEqual(
+      palette.items.map(\.anchorKey), ["terminal:m-2", "terminal:m-1"], "同じ事故の 2 件も平らに新しい順")
     palette.render.selected = 1  // m-1
     palette.activate()
 
     XCTAssertEqual(wc.presentedOverlay, .none, "復元でパレットは閉じる")
     XCTAssertEqual(
-      wc.current.tabs.map { $0.agentSlot.session?.sessionId }, [nil, "m-1", nil],
+      wc.current.tabs.map { $0.terminalBody!.agentSlot.session?.sessionId }, [nil, "m-1", nil],
       "戻るのは選んだ 1 件だけで、末尾ではなく同じ cwd の連（/tmp）の右端に足す")
     XCTAssertEqual(wc.current.selectedTabIndex, 1, "復元したタブを選択して起こす")
     XCTAssertEqual(wc.sessionLog.lastEvent(sessionId: "m-1")?.kind, .opened, "起床で opened が付く")
@@ -82,7 +83,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
 
     wc.showClosedAgentsPalette()
     XCTAssertEqual(
-      wc.model.closedAgentsPalette?.items.map(\.sessionId), ["m-2"], "戻ったものは一覧から消える")
+      wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["terminal:m-2"], "戻ったものは一覧から消える")
   }
 
   /// 最後の 1 枚を閉じて 0 タブになった workspace でも ⇧⌘T → ↵ で戻る（`availableWithoutTabs`）。
@@ -95,11 +96,11 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
 
     XCTAssertTrue(wc.handleWindowKeyCommand(.showClosedAgentsPalette), "0 タブでも開く")
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.sessionId), ["m-1"])
+    XCTAssertEqual(palette.items.map(\.anchorKey), ["terminal:m-1"])
     palette.activate()
 
     XCTAssertEqual(
-      wc.current.tabs.map { $0.agentSlot.session?.sessionId }, ["m-1"], "0 タブからも戻る")
+      wc.current.tabs.map { $0.terminalBody!.agentSlot.session?.sessionId }, ["m-1"], "0 タブからも戻る")
     XCTAssertEqual(wc.current.selectedTabIndex, 0, "唯一のタブを指す")
     XCTAssertTrue(wc.current.tabs[0].activated, "選択して起こす")
   }
@@ -108,7 +109,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     let wc = try restore()
     let opened = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: "/tmp"))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "m-1"))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "m-1"))
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
     XCTAssertTrue(palette.items.isEmpty, "前提: 生きている同一性は出ない")
@@ -117,7 +118,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     wc.flushChrome()
 
     XCTAssertEqual(wc.presentedOverlay, .closedAgentsPalette, "開いたまま")
-    XCTAssertEqual(palette.items.map(\.sessionId), ["m-1"], "閉じた分が一覧に増える")
+    XCTAssertEqual(palette.items.map(\.anchorKey), ["terminal:m-1"], "閉じた分が一覧に増える")
     XCTAssertEqual(palette.items.first?.origin, .process)
   }
 }

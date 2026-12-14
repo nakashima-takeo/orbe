@@ -16,7 +16,7 @@ import XCTest
 ///
 /// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**
 /// （GhosttyKit 必須）。ただし surface（＝実シェル）が起きるのはアクティブ workspace に
-/// タブがある fixture だけ——非アクティブ workspace の `TerminalTab` はオブジェクトとして
+/// タブがある fixture だけ——非アクティブ workspace の `WorkspaceTab` はオブジェクトとして
 /// 生きるが window に載らないので surface は生まれない。等値で見たい検証はこの休眠側に寄せる。
 final class WindowControllerRestoreTests: OrbeTestCase {
 

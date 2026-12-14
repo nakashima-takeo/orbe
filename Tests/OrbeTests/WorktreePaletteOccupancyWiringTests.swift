@@ -1,4 +1,6 @@
 import AppKit
+import Foundation
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -35,7 +37,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
   func testWorktreePaletteReceivesOccupancyOfEveryTabIncludingDormantWorkspaces() throws {
     let wc = try restore()
     let viewed = try XCTUnwrap(wc.current.tabs.first)
-    viewed.surface.currentPwd = "/tmp/wt/a/reported"
+    viewed.surface!.currentPwd = "/tmp/wt/a/reported"
     setReportedState(viewed, "working")
     XCTAssertFalse(try XCTUnwrap(wc.regularWorkspaces.last).activated, "前提: 背景 workspace は休眠")
 
@@ -52,5 +54,134 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     XCTAssertEqual(
       wc.model.worktreePaletteProvider?.tabs.map(\.isActive), [true, false],
       "アクティブなのは前面 workspace で選ばれているタブだけ")
+  }
+
+  /// 休眠ハーネスタブはエントリ復号・起床を伴わずに会話 DB の正本 cwd を占有判定へ載せ、
+  /// DB 未存在時はキャッシュ cwd へフォールバックする。
+  @MainActor
+  func testDormantHarnessOccupancyUsesCanonicalDbCwdWithoutWakingAndFallsBackWhenMissing() throws {
+    let brokenEntryConvId = UUID()
+    let missingConvId = UUID()
+    try seedBrokenEntryConversation(id: brokenEntryConvId, cwd: "/tmp/wt/canonical-harness")
+
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(
+          name: "main", rootPath: "/tmp", activeTab: 0,
+          tabs: [
+            .terminal(cwd: "/tmp/wt/active"),
+            .harness(cwd: "/tmp/wt/stale-cache", conversationId: brokenEntryConvId),
+            .harness(cwd: "/tmp/wt/missing-in-db", conversationId: missingConvId),
+          ])
+      ])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.finalizeHarnessForTermination() }
+
+    let dormantCanonical = wc.current.tabs[1]
+    let dormantMissing = wc.current.tabs[2]
+    XCTAssertFalse(dormantCanonical.activated)
+    XCTAssertFalse(dormantMissing.activated)
+
+    wc.showWorktreePalette()
+    let occupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.tabOccupancies)
+    XCTAssertEqual(
+      occupancies.map(\.cwd),
+      ["/tmp/wt/active", "/tmp/wt/canonical-harness", "/tmp/wt/missing-in-db"])
+    XCTAssertFalse(dormantCanonical.activated, "占有判定で休眠ハーネスタブを起こさない")
+    XCTAssertFalse(dormantMissing.activated, "フォールバック時も休眠ハーネスタブを起こさない")
+    XCTAssertTrue(wc.harnessConversationStore.isAvailable)
+    wc.dismissPalette()
+
+    // 会話 DB が利用不可のときはキャッシュ cwd へフォールバックし、休眠ハーネスタブも起こさない。
+    wc.harnessConversationStore.close()
+    XCTAssertFalse(wc.harnessConversationStore.isAvailable)
+    wc.showWorktreePalette()
+    defer { wc.dismissPalette() }
+    let fallbackOccupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.tabOccupancies)
+    XCTAssertEqual(
+      fallbackOccupancies.map(\.cwd),
+      ["/tmp/wt/active", "/tmp/wt/stale-cache", "/tmp/wt/missing-in-db"],
+      "DB 利用不可時は休眠ハーネスタブのキャッシュ cwd へフォールバックする")
+    XCTAssertFalse(dormantCanonical.activated)
+    XCTAssertFalse(dormantMissing.activated)
+  }
+
+  @MainActor
+  private func seedBrokenEntryConversation(id: UUID, cwd: String) throws {
+    guard case .opened(let opened) = HarnessConversationPersistence.open() else {
+      return XCTFail("初期オープンに失敗した")
+    }
+    let store = HarnessConversationStore(opening: .opened(opened))
+    defer { store.close() }
+    let now = Date(timeIntervalSince1970: 1_760_000_000)
+    XCTAssertTrue(
+      store.syncConversation(
+        .init(
+          conversationId: id.uuidString, cwd: cwd, workspaceId: UUID(), workspaceRootPath: cwd,
+          title: "正本会話", createdAt: now, updatedAt: now, clearClosure: false,
+          sessions: [
+            .init(
+              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              model: nil, agentSessionId: "agent-s1", startSeq: 0,
+              newEntries: [.message(text: "hello")])
+          ])))
+    // エントリ JSON が壊れていてもヘッダ照会（SELECT cwd）は復号しないため正本 cwd を取得できる。
+    try opened.database.db.run(
+      "UPDATE entries SET payload_json = '{broken' WHERE conversation_id = ?",
+      [.text(id.uuidString)])
+  }
+
+  /// 軽量ヘッダ照会は実 `SQLITE_NOTADB` 発生時にも `faultIfBroken` / `onFault` を発火せず `nil` を返す。
+  @MainActor
+  func testReadOnlyCanonicalCwdReturnsNilWithoutFaultingStoreOnDbError() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent(
+      "corrupt/conversations", isDirectory: true)
+    let convId = UUID()
+    let expectedCwd = "/tmp/wt/corrupt-read-only"
+    let seed = HarnessConversationStore.open(folder: folder, pruneOnOpen: false)
+    let now = Date(timeIntervalSince1970: 1_760_000_000)
+    XCTAssertTrue(
+      seed.syncConversation(
+        .init(
+          conversationId: convId.uuidString, cwd: expectedCwd, workspaceId: UUID(),
+          workspaceRootPath: expectedCwd, title: "破損耐性", createdAt: now, updatedAt: now,
+          clearClosure: false,
+          sessions: [
+            .init(
+              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              model: nil, agentSessionId: "agent-s1", startSeq: 0, newEntries: [])
+          ])))
+    seed.close()
+
+    let dbFile = folder.appendingPathComponent("db.sqlite")
+    let raw = try SQLiteDatabase(url: dbFile)
+    try raw.exec("PRAGMA journal_mode = DELETE; PRAGMA cache_size = 0;")
+    let caches = try HarnessConversationDatabase.verifyAndLoadInitial(raw)
+    var faults: [String] = []
+    let store = HarnessConversationStore(
+      opening: .opened(.init(database: HarnessConversationDatabase(raw), modelCaches: caches)),
+      onFault: { faults.append($0) })
+    defer { store.close() }
+    XCTAssertEqual(store.readOnlyCanonicalCwd(for: convId.uuidString), expectedCwd)
+
+    let size =
+      (try FileManager.default.attributesOfItem(atPath: dbFile.path)[.size] as? Int) ?? 4096
+    let handle = try FileHandle(forUpdating: dbFile)
+    try handle.seek(toOffset: 0)
+    try handle.write(contentsOf: Data(repeating: 0xFF, count: size))
+    try handle.close()
+    try raw.exec("PRAGMA shrink_memory;")
+
+    XCTAssertNil(store.readOnlyCanonicalCwd(for: convId.uuidString))
+    XCTAssertTrue(store.isAvailable, "SQLITE_NOTADB でも読み取り専用照会は DB 接続を遮断しない")
+    XCTAssertEqual(faults, [], "SQLITE_NOTADB でも読み取り専用照会は onFault を発火しない")
+
+    // 対の検証: 同じ破損 DB へ通常照会を行うと SQLITE_NOTADB で isAvailable == false・onFault 1 回。
+    XCTAssertThrowsError(try store.listConversations())
+    XCTAssertFalse(store.isAvailable)
+    XCTAssertEqual(faults.count, 1)
   }
 }

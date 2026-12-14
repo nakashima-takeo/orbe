@@ -29,7 +29,9 @@ extension WindowController {
     let caller = callerTabId.flatMap(controlResolveTab)
     // agent が自分のターンの中で足したときだけ、そのタブの agent は working を報告している。人がシェルから
     // 打った追加や、終了を報告しない agent（codex / agy）が去った後のタブからの追加を agent の名で残さない。
-    if let caller, caller.agentState == "working", let session = caller.agentSlot.session {
+    if let terminal = caller?.terminalBody, terminal.agentState == "working",
+      let session = terminal.agentSlot.session
+    {
       draft.createdBy = session.command
     }
     switch workspaceId {
@@ -107,13 +109,14 @@ extension WindowController {
   /// agent が作業中を報告しているとき（agent が自分のターンの中で付けた）だけ——人がシェルから打った条件や、終了を報告
   /// しない agent が去った後のタブからの条件を、その会話のものとして残さない（追加者と同じ規則）。agent が自分で書いた
   /// 値は使わない。
-  private func locate(_ request: WaitConditionRequest, caller: TerminalTab?)
+  private func locate(_ request: WaitConditionRequest, caller: WorkspaceTab?)
     -> WaitConditionRequest
   {
     var request = request
     guard let caller else { return request }
     request.directory = caller.cwd
-    if caller.agentState == "working", let session = caller.agentSlot.session,
+    if let terminal = caller.terminalBody, terminal.agentState == "working",
+      let session = terminal.agentSlot.session,
       let sessionId = session.sessionId, AgentCatalog.isSafeSessionId(sessionId)
     {
       request.conversation = WaitConversation(

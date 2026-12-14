@@ -6,11 +6,11 @@ import XCTest
 /// live 集計され、最後の live タブを閉じても workspace が起床済みと誤報する。
 @MainActor
 final class WorkspaceActivationTests: OrbeTestCase {
-  private let noResume: TerminalTab.ResumeSpawn = { _, _ in nil }
+  private let noResume: WorkspaceTab.ResumeSpawn = { _, _ in nil }
 
   /// resume 未対応 agent の復元タブ（消費時に素シェル化するが休眠チケットには数える）。
-  private func restoredTab(agentId: String) -> TerminalTab {
-    TerminalTab.alone(
+  private func restoredTab(agentId: String) -> WorkspaceTab {
+    WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/tmp", agent: AgentSession(command: "unknown", sessionId: agentId),
         explicitTitle: nil),
@@ -19,31 +19,31 @@ final class WorkspaceActivationTests: OrbeTestCase {
 
   func testRestoredAgentProvenanceSurvivesResumeResolutionUntilMaterialization() throws {
     let session = AgentSession(command: "claude", sessionId: "resume-1")
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       restoring: TabState(cwd: "/tmp", agent: session, explicitTitle: nil),
       resumeSpawn: { _, _ in (command: "claude --resume resume-1", env: ["PROBE": "1"]) })
 
     XCTAssertFalse(tab.activated)
-    XCTAssertTrue(tab.isDormant)
+    XCTAssertTrue(tab.terminalBody!.isDormant)
     XCTAssertEqual(
-      tab.agentSlot, .dormant(AgentSession(command: "claude", sessionId: "resume-1")),
+      tab.terminalBody!.agentSlot, .dormant(AgentSession(command: "claude", sessionId: "resume-1")),
       "復元チケットは同一性ごと凍結され、消費まで resume を解決しない")
 
     tab.recordMaterializationStarted()
     XCTAssertTrue(tab.activated)
-    XCTAssertFalse(tab.isDormant)
+    XCTAssertFalse(tab.terminalBody!.isDormant)
     XCTAssertEqual(
-      tab.agentSlot,
+      tab.terminalBody!.agentSlot,
       .live(session: AgentSession(command: "claude", sessionId: "resume-1"), report: nil),
       "消費で同一性を引き継いで live 化する（報告はまだ無い）")
   }
 
   func testRestoredPlainAndNewTabsDoNotCreateDormantAgentProvenance() {
-    let restoredPlain = TerminalTab.alone(
+    let restoredPlain = WorkspaceTab.alone(
       restoring: TabState(cwd: "/tmp", agent: nil, explicitTitle: nil), resumeSpawn: noResume)
-    let new = TerminalTab.alone(cwd: "/tmp")
-    XCTAssertFalse(restoredPlain.isDormant)
-    XCTAssertFalse(new.isDormant)
+    let new = WorkspaceTab.alone(cwd: "/tmp")
+    XCTAssertFalse(restoredPlain.terminalBody!.isDormant)
+    XCTAssertFalse(new.terminalBody!.isDormant)
   }
 
   func testRecordMaterializationValidatesOwnershipAndIsIdempotent() {
@@ -61,9 +61,9 @@ final class WorkspaceActivationTests: OrbeTestCase {
     XCTAssertTrue(store.recordMaterialization(of: target, in: owned))
     XCTAssertTrue(target.activated)
     XCTAssertTrue(owned.activated)
-    XCTAssertFalse(target.isDormant)
+    XCTAssertFalse(target.terminalBody!.isDormant)
     XCTAssertFalse(sibling.activated)
-    XCTAssertTrue(sibling.isDormant)
+    XCTAssertTrue(sibling.terminalBody!.isDormant)
     XCTAssertEqual(owned.selectedTabIndex, 1)
     XCTAssertEqual(owned.lastUsedAt, Date(timeIntervalSinceReferenceDate: 123))
 
@@ -76,13 +76,13 @@ final class WorkspaceActivationTests: OrbeTestCase {
     XCTAssertFalse(store.recordMaterialization(of: outsideTab, in: outside), "store 外は変更しない")
     XCTAssertFalse(foreignTab.activated)
     XCTAssertFalse(outsideTab.activated)
-    XCTAssertTrue(foreignTab.isDormant)
-    XCTAssertTrue(outsideTab.isDormant)
+    XCTAssertTrue(foreignTab.terminalBody!.isDormant)
+    XCTAssertTrue(outsideTab.terminalBody!.isDormant)
   }
 
   func testSelectionAndWorkspaceUseDoNotMaterializeTabs() throws {
     let ws = Workspace(name: "w", rootPath: "/tmp")
-    ws.tabs = [TerminalTab.alone(cwd: "/tmp"), TerminalTab.alone(cwd: "/tmp")]
+    ws.tabs = [WorkspaceTab.alone(cwd: "/tmp"), WorkspaceTab.alone(cwd: "/tmp")]
     ws.lastUsedAt = Date(timeIntervalSinceReferenceDate: 1)
     let store = SessionStore(workspaces: [ws], activeWorkspace: 0)
 
@@ -109,7 +109,7 @@ final class WorkspaceActivationTests: OrbeTestCase {
 
     liveA.recordMaterializationStarted()
     liveB.recordMaterializationStarted()
-    XCTAssertFalse(liveA.isDormant)
+    XCTAssertFalse(liveA.terminalBody!.isDormant)
     XCTAssertEqual(ws.dormantAgentCount(), 1)
     XCTAssertEqual(ws.agentCounts(), [:], "hook 報告前は live 状態も 0")
 
@@ -127,7 +127,7 @@ final class WorkspaceActivationTests: OrbeTestCase {
   func testLiveRollupCountsEachTabAndUsesCanonicalOrder() {
     let ws = Workspace(name: "live", rootPath: "/tmp")
     for state in ["idle", "done", "working", "waiting", "working"] {
-      let tab = TerminalTab.alone(cwd: "/tmp")
+      let tab = WorkspaceTab.alone(cwd: "/tmp")
       tab.recordMaterializationStarted()
       setReportedState(tab, state)
       ws.tabs.append(tab)
@@ -141,12 +141,12 @@ final class WorkspaceActivationTests: OrbeTestCase {
 
   func testRemovingTabsImmediatelyRecomputesActivationAndDormantCount() {
     let active = Workspace(name: "front", rootPath: "/tmp")
-    active.tabs = [TerminalTab.alone(cwd: "/tmp")]
+    active.tabs = [WorkspaceTab.alone(cwd: "/tmp")]
     active.tabs[0].recordMaterializationStarted()
 
     let background = Workspace(name: "back", rootPath: "/tmp")
-    let liveA = TerminalTab.alone(cwd: "/tmp")
-    let liveB = TerminalTab.alone(cwd: "/tmp")
+    let liveA = WorkspaceTab.alone(cwd: "/tmp")
+    let liveB = WorkspaceTab.alone(cwd: "/tmp")
     liveA.recordMaterializationStarted()
     liveB.recordMaterializationStarted()
     let dormant = restoredTab(agentId: "sleeping")
@@ -182,7 +182,7 @@ final class WorkspaceActivationTests: OrbeTestCase {
     ws.lastUsedAt = Date(timeIntervalSinceReferenceDate: 789)
     let store = SessionStore(workspaces: [ws], activeWorkspace: 0)
 
-    guard case .notFound = store.removeTab(TerminalTab.alone(cwd: "/tmp"), origin: .controlAPI)
+    guard case .notFound = store.removeTab(WorkspaceTab.alone(cwd: "/tmp"), origin: .controlAPI)
     else {
       return XCTFail("unknown tab")
     }

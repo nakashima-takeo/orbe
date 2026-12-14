@@ -124,7 +124,7 @@ extension EditorDiffStageTests {
   }
 
   private struct LongScrollDiffFixture {
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let pane: EditorPaneView
     let diff: EditorDiff
     let list: EditorDiffList

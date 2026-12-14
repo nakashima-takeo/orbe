@@ -9,10 +9,10 @@ extension WindowController {
   func showTabAddMenu() {
     guard model.overlay == .none, let tab = activeTab else { return }
     let menu = TabAddMenuModel(workspaceId: current.id, tabId: tab.id)
-    menu.onLaunch = { [weak self] agent in
+    menu.onLaunch = { [weak self] option in
       guard let self else { return }
       self.dismissPalette()
-      self.launchAgent(agent, env: self.agentLauncher.launchEnvironment)
+      self.launchGUIAgent(option, env: self.agentLauncher.launchEnvironment)
     }
     menu.onShell = { [weak self] in
       self?.dismissPalette()
@@ -32,10 +32,10 @@ extension WindowController {
     reconfirmFocusNextTick()
   }
 
-  /// 開いているメニューの agent の行を、アクティブ workspace の利用可能な agent と実効の既定から組み直す。
+  /// 開いているメニューの agent の行を、アクティブ workspace の GUI 起動候補と実効の既定から組み直す。
   func reloadTabAddMenu() {
-    model.tabAddMenu?.setAgents(
-      availableAgents(in: current), defaultCommand: resolveDefaultAgent(in: current)?.command)
+    let state = resolveGUIAgentState(in: current)
+    model.tabAddMenu?.setAgents(state.options, defaultCommand: state.defaultCommand)
   }
 
   /// `flushChrome` から呼ぶ追従（既存 coalesce に相乗り）。表示中だけ「会話を再開」行の有効状態を更新する。

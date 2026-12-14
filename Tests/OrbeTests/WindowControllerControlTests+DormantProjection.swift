@@ -59,8 +59,8 @@ extension WindowControllerControlTests {
       Set(rows.compactMap { $0["workspaceName"] as? String }), ["main", "dormant"],
       "休眠 workspace のタブも列挙する")
     let required = [
-      "tabId", "workspaceId", "workspaceName", "title", "cwd", "agentState", "agentSessionId",
-      "active",
+      "tabId", "workspaceId", "workspaceName", "kind", "title", "cwd", "agentState",
+      "agentSessionId", "active",
     ]
     for tab in rows {
       for key in required { XCTAssertNotNil(tab[key], "list_tabs は \(key) を保つ") }

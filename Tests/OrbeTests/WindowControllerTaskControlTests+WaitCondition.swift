@@ -36,7 +36,7 @@ extension WindowControllerTaskControlTests {
     return try XCTUnwrap(waiting["condition"] as? [String: Any])
   }
 
-  private func report(_ wc: WindowController, _ tab: TerminalTab, _ agent: String, _ state: String)
+  private func report(_ wc: WindowController, _ tab: WorkspaceTab, _ agent: String, _ state: String)
   {
     wc.controlReportAgent(
       tab: tab,

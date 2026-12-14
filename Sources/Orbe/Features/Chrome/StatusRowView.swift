@@ -136,6 +136,10 @@ struct StatusRowView: View {
           .contentShape(Rectangle())
           .onTapGesture { model.onAttentionTap() }
       }
+
+      TopBarSettingsButton(
+        tooltip: l10n.string(.chromeSettingsTooltip), windowIsMain: windowIsMain,
+        onTap: model.onOpenSettings)
     }
     .padding(.leading, headerLayout.leading)
     .padding(.trailing, Chrome.edgePad)
@@ -287,7 +291,7 @@ struct StatusRowView: View {
       Button(l10n.string(.tabMenuResetAgentState)) {
         if let tabId { model.onResetAgentState(tabId) }
       }
-      .disabled(cell.glyph == nil || tabId == nil)
+      .disabled(!cell.canResetAgentState || tabId == nil)
     }
     .frame(width: width)
     // 掴んだセルは指に追従（セグメントの中に収める）・前面へ・わずかに透かして浮きを示す。

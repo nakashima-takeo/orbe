@@ -147,7 +147,7 @@ extension EditorDiffTests {
     remote.threads = [replyable]
     remote.holds = true
     weak var closed: PrCommentLayer?
-    let (state, tab) = try { () throws -> (PullRequestState, TerminalTab) in
+    let (state, tab) = try { () throws -> (PullRequestState, WorkspaceTab) in
       let (diff, tab) = try commentedTab(remote)
       let layer = try XCTUnwrap(diff.comments)
       closed = layer

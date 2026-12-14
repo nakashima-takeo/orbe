@@ -42,14 +42,31 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     return WindowController()
   }
 
+  private enum TargetKind {
+    case cli
+    case harness
+    case shell
+  }
+
   /// パレットを開き、git の一覧が着地するまで待って、起動先を選ぶ。
-  private func openPalette(_ wc: WindowController, agent: Bool) throws -> WorktreePaletteModel {
+  private func openPalette(_ wc: WindowController, target kind: TargetKind) throws
+    -> WorktreePaletteModel
+  {
     wc.showWorktreePalette()
     let palette = try XCTUnwrap(wc.model.worktreePalette)
     XCTAssertTrue(waitUntil(20) { palette.items.contains(where: \.isMain) }, "前提: 一覧が着地する")
-    let target: WorktreePaletteTarget? = agent ? palette.targets.first : .shell
-    palette.chooseTarget(at: try XCTUnwrap(palette.targets.firstIndex { $0 == target }))
-    if agent { XCTAssertNotEqual(palette.selectedTarget, .shell, "前提: agent を選んでいる") }
+    let index: Int? =
+      switch kind {
+      case .cli:
+        palette.targets.firstIndex {
+          if case .agent(.cli) = $0 { true } else { false }
+        }
+      case .harness:
+        palette.targets.firstIndex(of: .agent(.harness))
+      case .shell:
+        palette.targets.firstIndex(of: .shell)
+      }
+    palette.chooseTarget(at: try XCTUnwrap(index, "起動先 \(kind) が一覧にある"))
     return palette
   }
 
@@ -61,34 +78,55 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     return destination
   }
 
-  /// 最初の入力は、起動先が agent のときだけ起動コマンドに載る。shell のタブには何も渡さない。
+  /// 最初の入力は、起動先が CLI agent または harness のときだけ届き、shell のタブには何も渡さない。
   func testTheFirstInputReachesOnlyAnAgent() throws {
     let wc = try launch()
+    defer {
+      HarnessEngineTestSupport.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
 
-    let agentPalette = try openPalette(wc, agent: true)
+    let agentPalette = try openPalette(wc, target: .cli)
     agentPalette.onExecute(try XCTUnwrap(mainDirectory(agentPalette)), issue)
-    XCTAssertTrue(waitUntil(20) { wc.current.tabs.count == 1 }, "agent のタブが開く")
-    let agentCommand = try XCTUnwrap(wc.current.tabs.last?.surface.initialCommand)
+    XCTAssertTrue(waitUntil(20) { wc.current.tabs.count == 1 }, "CLI agent のタブが開く")
+    let agentCommand = try XCTUnwrap(wc.current.tabs.last?.surface?.initialCommand)
     XCTAssertTrue(agentCommand.contains(issueURL), agentCommand)
 
-    let shellPalette = try openPalette(wc, agent: false)
+    let harnessPalette = try openPalette(wc, target: .harness)
+    harnessPalette.onExecute(try XCTUnwrap(mainDirectory(harnessPalette)), issue)
+    XCTAssertTrue(waitUntil(20) { wc.current.tabs.count == 2 }, "ハーネスタブが開く")
+    let harnessTab = try XCTUnwrap(wc.current.tabs.last)
+    XCTAssertFalse(harnessTab.isTerminal, "WorktreePalette .agent(.harness) がハーネスタブを開く")
+    XCTAssertEqual(
+      URL(fileURLWithPath: harnessTab.cwd).standardizedFileURL,
+      URL(fileURLWithPath: local).standardizedFileURL)
+    let harnessBody = try XCTUnwrap(harnessTab.harnessBody)
+    let expectedFirstInput = WorktreePaletteFirstInput.text(for: issue, l10n: wc.localization)
+    XCTAssertEqual(harnessBody.pendingFirstInput, expectedFirstInput)
+    XCTAssertTrue(harnessBody.pendingFirstInput?.contains(issueURL) == true)
+
+    let shellPalette = try openPalette(wc, target: .shell)
     shellPalette.onExecute(try XCTUnwrap(mainDirectory(shellPalette)), issue)
-    XCTAssertTrue(waitUntil(20) { wc.current.tabs.count == 2 }, "shell のタブが開く")
-    let shellCommand = wc.current.tabs.last?.surface.initialCommand ?? ""
+    XCTAssertTrue(waitUntil(20) { wc.current.tabs.count == 3 }, "shell のタブが開く")
+    let shellCommand = wc.current.tabs.last?.surface?.initialCommand ?? ""
     XCTAssertFalse(shellCommand.contains(issueURL), shellCommand)
   }
 
   /// 遅れたブランチで最新化の画面を挟んでも、決定の時点の最初の入力で agent が起動する。
   func testTheFirstInputSurvivesTheRefreshScreen() throws {
     let wc = try launch()
-    let palette = try openPalette(wc, agent: true)
+    defer {
+      HarnessEngineTestSupport.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let palette = try openPalette(wc, target: .cli)
 
     palette.onExecute(.localBranch(name: "stale"), issue)
     XCTAssertTrue(waitUntil(30) { palette.refresh != nil }, "前提: 最新化の画面へ入る")
     palette.confirmRefresh(.asIs)
 
     XCTAssertTrue(waitUntil(30) { wc.current.tabs.count == 1 }, "stale の worktree でタブが開く")
-    let command = try XCTUnwrap(wc.current.tabs.last?.surface.initialCommand)
+    let command = try XCTUnwrap(wc.current.tabs.last?.surface?.initialCommand)
     XCTAssertTrue(command.contains(issueURL), command)
   }
 }

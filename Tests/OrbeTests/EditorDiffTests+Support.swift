@@ -18,9 +18,9 @@ extension EditorDiffTests {
   func tab(
     width: CGFloat = 900, height: CGFloat = 400,
     style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
-  ) -> (TerminalTab, NSWindow) {
+  ) -> (WorkspaceTab, NSWindow) {
     let surfaces = EditorSurfaces(queriesRoot: nil, language: { Self.language }, style: style)
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: surfaces)
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: surfaces)
     let window = hostEditor(tab, width: width, height: height)
     tab.group.view.editor.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: Self.language),
@@ -41,7 +41,7 @@ extension EditorDiffTests {
 
   /// pane が区分の中身の差し替えに本体を合わせる（区分を移ったファイルの個別を開き直す・変更が無くなったら閉じる）のを止める。
   /// 開いた diff 自体が index と作業ツリーに追従するのを、区分を移る操作のまま確かめるテストが使う。
-  func detachBodyFromChanges(_ tab: TerminalTab) {
+  func detachBodyFromChanges(_ tab: WorkspaceTab) {
     tab.group.view.editor.scm.onChangesDidApply = { _, _ in }
   }
 

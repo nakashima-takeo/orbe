@@ -321,9 +321,9 @@ final class EditorDiffStageTests: OrbeTestCase {
 
   // MARK: - 足場
 
-  func makeTab(width: CGFloat = 900, height: CGFloat = 500) -> (TerminalTab, NSWindow) {
+  func makeTab(width: CGFloat = 900, height: CGFloat = 500) -> (WorkspaceTab, NSWindow) {
     let surfaces = EditorSurfaces(queriesRoot: nil, language: { .ja }, style: EditorStyle.make)
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: surfaces)
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: surfaces)
     let window = hostEditor(tab, width: width, height: height)
     tab.group.view.editor.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
@@ -332,7 +332,7 @@ final class EditorDiffStageTests: OrbeTestCase {
     return (tab, window)
   }
 
-  func detachBody(_ tab: TerminalTab) {
+  func detachBody(_ tab: WorkspaceTab) {
     tab.group.view.editor.scm.onChangesDidApply = { _, _ in }
   }
 

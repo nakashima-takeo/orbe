@@ -15,6 +15,12 @@ final class MessageScrollView: NSScrollView {
 /// 求め、ほかの改行の命令（`onCommit` が無ければ ↵ も）は `\n` を入れる。字体・1 行のときの欄の高さ・行の高さ・左右の余白は
 /// 欄ごとに渡す。
 final class MessageTextView: NSTextView {
+  /// 非変換時の方向キー移動コマンド（履歴ナビゲーション・補完選択用）。
+  enum KeyCommand: Equatable {
+    case moveUp
+    case moveDown
+  }
+
   /// 欄の寸法。
   struct Metrics {
     var font: NSFont
@@ -43,6 +49,8 @@ final class MessageTextView: NSTextView {
   var onComposition: ((String) -> Void)?
   /// 変換中でない esc を押した。無ければ esc は標準の命令のまま。
   var onEscape: (() -> Void)?
+  /// 変換中でない ↑ / ↓ の移動命令。true を返すと既定のカーソル移動を抑止する。
+  var onKeyCommand: ((KeyCommand) -> Bool)?
   /// 解釈中の押下（`interpretKeyEvents` が同期に呼ぶ命令へ添える）。改行の命令は ↵ と ⇧↵ で同じなので、押下から読み分ける。
   private var interpreting: NSEvent?
   /// 手で組んだ文字の系の根（テキスト面はこれを持たないので、自分で持つ）。
@@ -55,7 +63,7 @@ final class MessageTextView: NSTextView {
   /// 1 行のときに欄の高さが `metrics.height` になる上下の余白。
   private let verticalInset: CGFloat
   /// 欄の文の属性（字体・段落・色）。
-  private let attributes: [NSAttributedString.Key: Any]
+  fileprivate let attributes: [NSAttributedString.Key: Any]
   /// 行の高さを決めた欄の行の組み方（2 つの組みの両方に当てる。組みは持ち主を弱く持つので、ここで持つ）。
   private let lineLayout: MessageLineLayout?
 
@@ -125,7 +133,7 @@ final class MessageTextView: NSTextView {
   /// 表示の組みの幅の持ち主はテキスト面の枠だけ（高さの問いは別の組みで答える）。
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
-    textContainer?.containerSize = NSSize(
+    textContainer?.size = NSSize(
       width: max(0, newSize.width - metrics.leading - metrics.trailing),
       height: CGFloat.greatestFiniteMagnitude)
   }
@@ -137,7 +145,7 @@ final class MessageTextView: NSTextView {
     guard let layout = measuring.layoutManager else { return metrics.height }
     let size = NSSize(
       width: max(0, width - metrics.leading - metrics.trailing), height: .greatestFiniteMagnitude)
-    if measuring.containerSize != size { measuring.containerSize = size }
+    if measuring.size != size { measuring.size = size }
     layout.ensureLayout(
       forBoundingRect: NSRect(x: 0, y: 0, width: size.width, height: limit), in: measuring)
     let used = max(layout.usedRect(for: measuring).height, textLineHeight)
@@ -226,10 +234,20 @@ final class MessageTextView: NSTextView {
   /// 標準の処理のまま（テキスト面は esc の命令を処理しないので、次の responder へ渡る）。
   override func doCommand(by selector: Selector) {
     if selector == #selector(NSResponder.cancelOperation(_:)), let onEscape, !hasMarkedText() {
-      onEscape()
+      if interpreting?.isARepeat != true { onEscape() }
       return
     }
     super.doCommand(by: selector)
+  }
+
+  override func moveUp(_ sender: Any?) {
+    if !hasMarkedText(), onKeyCommand?(.moveUp) == true { return }
+    super.moveUp(sender)
+  }
+
+  override func moveDown(_ sender: Any?) {
+    if !hasMarkedText(), onKeyCommand?(.moveDown) == true { return }
+    super.moveDown(sender)
   }
 
   /// ⌃↵。標準の行区切り（U+2028）はメッセージに見えない字を入れるので、改行にする。
@@ -279,8 +297,55 @@ final class MessageTextView: NSTextView {
   /// 中身の高さが変わりうる（打鍵・貼り付け・取り消し・IME の確定・外からの差し替え）。SwiftUI は欄の大きさ
   /// （`sizeThatFits`）を入力が変わったときだけ聞き直し、AppKit の中の打鍵では聞き直さないので、表現の view から知らせる。
   /// 幅の変化は SwiftUI の提案が変わるので、ここでは知らせない。
-  private func contentHeightMayHaveChanged() {
+  fileprivate func contentHeightMayHaveChanged() {
     enclosingScrollView?.invalidateIntrinsicContentSize()
+  }
+}
+
+extension MessageTextView {
+  /// キャレットが先頭の視覚行にあるか（空欄・未レイアウト時は論理改行で判定）。
+  var isCaretAtFirstVisualLine: Bool {
+    let text = string as NSString
+    let length = text.length
+    guard length > 0 else { return true }
+    let pos = min(selectedRange().location, length)
+    guard let layout = layoutManager, let container = textContainer,
+      container.size.width > 0
+    else {
+      return !text.substring(to: pos).contains("\n")
+    }
+    layout.ensureLayout(for: container)
+    let glyphCount = layout.numberOfGlyphs
+    guard glyphCount > 0 else { return true }
+    if pos == length, layout.extraLineFragmentRect.height > 0 { return false }
+    let glyphIndex =
+      pos >= length ? glyphCount - 1 : min(layout.glyphIndexForCharacter(at: pos), glyphCount - 1)
+    var effectiveRange = NSRange(location: 0, length: 0)
+    _ = layout.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &effectiveRange)
+    return effectiveRange.location == 0
+  }
+
+  /// IME 変換確定・属性適用・高さ再計算・キャレット末尾配置を束ねるプログラム置換。
+  func applyProgrammaticText(_ message: String, discardUndo: Bool) {
+    confirmComposition()
+    if discardUndo {
+      replaceDiscardingUndo(with: message)
+    } else {
+      let fullRange = NSRange(location: 0, length: (string as NSString).length)
+      breakUndoCoalescing()
+      if shouldChangeText(in: fullRange, replacementString: message) {
+        textStorage?.replaceCharacters(
+          in: fullRange, with: NSAttributedString(string: message, attributes: attributes))
+        didChangeText()
+      } else {
+        string = message
+        contentHeightMayHaveChanged()
+      }
+    }
+    let end = (string as NSString).length
+    let caret = NSRange(location: end, length: 0)
+    setSelectedRange(caret)
+    scrollRangeToVisible(caret)
   }
 }
 

@@ -41,7 +41,7 @@ extension EditorDiffTests {
 
   /// 横へ送った文書と、その横の位置。
   private struct Scrolled {
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let document: EditorDocument
     let x: Double
   }

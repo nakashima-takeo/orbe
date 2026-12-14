@@ -25,10 +25,11 @@ extension WindowControllerReportAgentTests {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "Claude needs your permission", source: "notification")))
-    XCTAssertEqual(tab.agentReport?.message?.text, "赤と青どちらが好きですか")
+    XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, "赤と青どちらが好きですか")
     // 文言を載せない報告もツール由来を落とせない（守る相手は通知由来に限らない）。
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "waiting"))
-    XCTAssertEqual(tab.agentReport?.message?.text, "赤と青どちらが好きですか", "文言なしの報告でもツール由来は残る")
+    XCTAssertEqual(
+      tab.terminalBody!.agentReport?.message?.text, "赤と青どちらが好きですか", "文言なしの報告でもツール由来は残る")
   }
 
   /// 完了条件4: ツール由来の文言を持たない待ちは、同 state の通知由来の報告が埋める
@@ -38,17 +39,18 @@ extension WindowControllerReportAgentTests {
     let (wc, tab) = try makeControllerAndTab()
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "waiting"))
-    XCTAssertNil(tab.agentReport?.message, "文言を載せない報告では文言なし")
+    XCTAssertNil(tab.terminalBody!.agentReport?.message, "文言を載せない報告では文言なし")
     wc.controlReportAgent(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(
           text: "Claude Code needs your approval for the plan", source: "notification")))
-    XCTAssertEqual(tab.agentReport?.message?.text, "Claude Code needs your approval for the plan")
+    XCTAssertEqual(
+      tab.terminalBody!.agentReport?.message?.text, "Claude Code needs your approval for the plan")
     // 埋めた文言は通知由来なので、同 state の文言なしの報告で落ちる（stale にならない）。
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "waiting"))
-    XCTAssertNil(tab.agentReport?.message, "通知由来は文言なしの報告で落ちる")
+    XCTAssertNil(tab.terminalBody!.agentReport?.message, "通知由来は文言なしの報告で落ちる")
   }
 
   /// 完了条件2・3: state の遷移は文言を確定し直す。前の待ちの文言は working への遷移で消え、
@@ -61,19 +63,19 @@ extension WindowControllerReportAgentTests {
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "赤と青どちらが好きですか", source: "tool")))
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
-    XCTAssertNil(tab.agentReport?.message, "working は文言を持たない")
+    XCTAssertNil(tab.terminalBody!.agentReport?.message, "working は文言を持たない")
     wc.controlReportAgent(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "Claude needs your permission", source: "notification")))
-    XCTAssertEqual(tab.agentReport?.message?.text, "Claude needs your permission")
+    XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, "Claude needs your permission")
     wc.controlReportAgent(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil,
         message: AgentMessage(text: "PR #142 を作成しました", source: "tool")))
-    XCTAssertEqual(tab.agentReport?.message?.text, "PR #142 を作成しました")
+    XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, "PR #142 を作成しました")
   }
 
   /// 完了条件5: teammate の worker 承認要求が先に waiting を占めた状態でリーダー自身が質問する経路。
@@ -91,7 +93,7 @@ extension WindowControllerReportAgentTests {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "赤と青どちらが好きですか", source: "tool")))
-    XCTAssertEqual(tab.agentReport?.message?.text, "赤と青どちらが好きですか")
+    XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, "赤と青どちらが好きですか")
   }
 
   /// 通知由来どうしは上書きし合う。連続する worker 承認要求では待ちの主体が入れ替わっており、
@@ -108,6 +110,7 @@ extension WindowControllerReportAgentTests {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "agent-b needs permission for Write", source: "notification")))
-    XCTAssertEqual(tab.agentReport?.message?.text, "agent-b needs permission for Write")
+    XCTAssertEqual(
+      tab.terminalBody!.agentReport?.message?.text, "agent-b needs permission for Write")
   }
 }

@@ -78,7 +78,9 @@ struct PaletteCard: View {
           captionLine.background(chromeProbe)
         }
 
-        if let customBody = model.customBody, customBodyMaxHeight > 0 {
+        if let customBody = model.customBody, !model.rows.isEmpty, customBodyMaxHeight > 0 {
+          combinedBodyView(customBody, maxHeight: customBodyMaxHeight)
+        } else if let customBody = model.customBody, customBodyMaxHeight > 0 {
           ScrollView {
             customBody
               .environment(\.paletteFocusToken, model.focusToken)
@@ -89,25 +91,18 @@ struct PaletteCard: View {
           .scrollIndicators(.automatic)
         } else if !model.rows.isEmpty, listMaxHeight > 0 {
           ScrollViewReader { proxy in
-            ScrollView {
-              VStack(spacing: 0) {
-                ForEach(Array(model.rows.enumerated()), id: \.offset) { i, row in
-                  rowView(i, row)
-                    .id(i)
-                }
-              }
-            }
-            .frame(maxHeight: listMaxHeight)
-            // ScrollView は走査軸に greedy で、上位（PaletteOverlay の全画面提案）から高さを目一杯
-            // 取り上限まで伸びる。content 高でハグさせ上限未満では余白を作らないため、垂直方向だけ
-            // 内容サイズに固定する（超過時は maxHeight が頭打ちし内部スクロールに入る）。
-            .fixedSize(horizontal: false, vertical: true)
-            .scrollIndicators(.automatic)
-            .onChange(of: model.selected) { proxy.scrollTo(model.selected) }
-            // 窓を縮めてリストが縮んだ瞬間も選択行を可視域へ引き戻す。
-            .onChange(of: listMaxHeight) { proxy.scrollTo(model.selected) }
-            .onAppear { proxy.scrollTo(model.selected) }
-            .padding(Self.listPadding)
+            ScrollView { rowStackView }
+              .frame(maxHeight: listMaxHeight)
+              // ScrollView は走査軸に greedy で、上位（PaletteOverlay の全画面提案）から高さを目一杯
+              // 取り上限まで伸びる。content 高でハグさせ上限未満では余白を作らないため、垂直方向だけ
+              // 内容サイズに固定する（超過時は maxHeight が頭打ちし内部スクロールに入る）。
+              .fixedSize(horizontal: false, vertical: true)
+              .scrollIndicators(.automatic)
+              .onChange(of: model.selected) { proxy.scrollTo(model.selected) }
+              // 窓を縮めてリストが縮んだ瞬間も選択行を可視域へ引き戻す。
+              .onChange(of: listMaxHeight) { proxy.scrollTo(model.selected) }
+              .onAppear { proxy.scrollTo(model.selected) }
+              .padding(Self.listPadding)
           }
         }
 
@@ -155,11 +150,15 @@ struct PaletteCard: View {
     // `simultaneousGesture` は子のジェスチャと競合せず同時に成立するため、行のタップ挙動は変わらない。
     .simultaneousGesture(TapGesture().onEnded { model.focus() })
     .onChange(of: model.focusToken, initial: true) {
-      if model.customBody != nil {
-        // 非表示になったヘッダ入力欄が焦点を握ったままのときだけ手放す。
-        // customBody 内の入力欄が first responder のとき SwiftUI は祖先 .focused(..., equals: .card) も
-        // .card にするため、.card や nil で focus = nil を代入すると入力欄の first responder を奪う。
-        if focus == .field { focus = nil }
+      if model.isCustomBodyOnly {
+        if model.customBodyFocusesCard {
+          focus = .card
+        } else if focus == .field {
+          // 非表示になったヘッダ入力欄が焦点を握ったままのときだけ手放す。
+          // customBody 内の入力欄が first responder のとき SwiftUI は祖先 .focused(..., equals: .card) も
+          // .card にするため、.card や nil で focus = nil を代入すると入力欄の first responder を奪う。
+          focus = nil
+        }
       } else {
         focus = model.fieldVisible ? .field : .card
       }
@@ -180,7 +179,7 @@ struct PaletteCard: View {
 
   /// リスト直上の全幅セグメント（共有 `PaletteSegmentBar` を利用）。
   private var segmentBar: some View {
-    let isCustom = model.customBody != nil
+    let isCustom = model.isCustomBodyOnly
     return PaletteSegmentBar(
       items: model.segments,
       isActive: { $0.active },
@@ -260,6 +259,8 @@ struct PaletteCard: View {
             Text(pill.label)
               .font(Font.theme.meta)
               .foregroundStyle(pill.accent ? Color.theme.accentBright : Color.theme.textMuted)
+              .lineLimit(1)
+              .truncationMode(.tail)
               .padding(.horizontal, Theme.Space.step)
               .padding(.vertical, Theme.Space.hair)
               .background(
@@ -302,8 +303,8 @@ struct PaletteCard: View {
         font: Font.theme.title, color: Color.theme.textMuted
       )
       .frame(maxWidth: .infinity)
-      // 確定＝onSubmit（IME 変換確定の Enter では発火しない＝誤爆しない）。
-      .onSubmit { model.onActivate() }
+      // 確定＝onSubmit（IME 変換確定の Enter とキーリピート貫通では発火しない）。
+      .onSubmitIgnoringKeyRepeat { model.onActivate() }
       // ↑↓・esc はカード器（祖先）が先に受ける。→＝ドリルイン（改名中はカーソルに委ねる）。
       // ←＝filter 入力欄では戻る（onLeft）、editor 入力欄（改名）ではカーソル移動。
       .onKeyPress(.rightArrow) { model.onRight() ? .handled : .ignored }
@@ -323,10 +324,19 @@ struct PaletteCard: View {
       }
   }
 
+  var rowStackView: some View {
+    VStack(spacing: 0) {
+      ForEach(Array(model.rows.enumerated()), id: \.offset) { i, row in
+        rowView(i, row)
+          .id(i)
+      }
+    }
+  }
+
   /// 1 行の描画。`customContent` があれば器（`SelectableRow`）へ直接流す（WS切替行・dormant 減光も乗せる）。無ければ `PaletteRow`。
   @ViewBuilder private func rowView(_ i: Int, _ row: PaletteModel.RowItem) -> some View {
     let selected = i == model.selected && row.enabled
-    let tap: () -> Void = { model.onTapRow(i) }
+    let tap: () -> Void = { if row.enabled { model.onTapRow(i) } }
     // ホバー開始で選択をその行へ追従（着色行を常に 1 つに）。モダリティ判定は hoverSelect が握る。
     let hoverEnter: () -> Void = { if row.enabled { model.hoverSelect(i) } }
     if let customContent = row.customContent {
@@ -334,51 +344,18 @@ struct PaletteCard: View {
         .opacity(row.dimmed && !selected ? Theme.Opacity.dormant : 1)
     } else {
       PaletteRow(
-        title: row.label, selected: selected, showsChevron: row.chevron, kind: rowKind(row),
+        title: row.label, selected: selected, showsChevron: row.chevron,
+        kind: rowKind(row, isFirst: i == 0),
         inherited: row.inherited, leading: row.leading, detail: row.detail,
         trailing: model.rowAccessory.flatMap { $0.row == i ? $0.view : nil },
         action: tap, onHoverEnter: hoverEnter)
     }
   }
 
-  private func rowKind(_ row: PaletteModel.RowItem) -> PaletteRow.Kind {
+  private func rowKind(_ row: PaletteModel.RowItem, isFirst: Bool) -> PaletteRow.Kind {
+    if row.sectionHeader { return .sectionHeader(isFirst: isFirst) }
     if row.createStyle { return .createAction }
     if !row.enabled { return row.failure ? .failure : .info }
     return row.dimmed ? .dormant : .normal
   }
 }
-
-#if DEBUG
-  /// cap＋内部スクロール＋行を狭めた見た目の検証用。18 行・チップ付き・選択は下方（onAppear の scrollTo 追従）。
-  private func capPreviewModel(fieldVisible: Bool) -> PaletteModel {
-    let model = PaletteModel()
-    model.fieldVisible = fieldVisible
-    model.placeholder = fieldVisible ? "Switch workspace" : ""
-    model.hint =
-      fieldVisible ? "↵ Switch/Create   → Details   esc Close" : "↵ Launch   → Details   esc Close"
-    let rollups: [[(state: String, count: Int)]] = [
-      [("working", 2), ("waiting", 1)], [("done", 4)], [], [("idle", 1)],
-    ]
-    model.rows = (0..<18).map { i in
-      let name = "workspace-\(String(format: "%02d", i))"
-      return .init(
-        label: name, dimmed: i % 7 == 6,
-        customContent: AnyView(
-          WorkspaceSwitcherRow(
-            name: name, rollup: rollups[i % rollups.count], path: "~/dev/\(name)")))
-    }
-    model.selected = 14
-    return model
-  }
-
-  #Preview("PaletteCard — cap / scroll / slim") {
-    // ステージ 560 − 上下 padding 24×2 ＝ カードが使える高さ（呼び出し側が窓を見る契約）。
-    HStack(alignment: .top, spacing: Theme.Space.phrase) {
-      PaletteCard(model: capPreviewModel(fieldVisible: true), maxHeight: 512)
-      PaletteCard(model: capPreviewModel(fieldVisible: false), maxHeight: 512)
-    }
-    .padding(Theme.Space.phrase)
-    .frame(width: 820, height: 560)
-    .background(Color.theme.bgSunken)
-  }
-#endif

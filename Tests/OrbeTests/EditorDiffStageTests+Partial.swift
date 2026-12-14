@@ -161,7 +161,7 @@ extension EditorDiffStageTests {
   }
 
   private func verifyBOMDiscardAndStagedUnstage(
-    tab: TerminalTab, pane: EditorPaneView, allDiff: EditorDiff, bom: Data
+    tab: WorkspaceTab, pane: EditorPaneView, allDiff: EditorDiff, bom: Data
   ) throws {
     let discard3 = try XCTUnwrap(
       allDiff.gutterActions.firstIndex { $0.operation == .discard && $0.selection.oldLines == [3] })

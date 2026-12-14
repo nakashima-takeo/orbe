@@ -146,6 +146,7 @@ let package = Package(
         .linkedFramework("WebKit"),
         .linkedLibrary("iconv"),
         .linkedLibrary("stdc++"),
+        .linkedLibrary("z"),
       ]
     ),
     // 外部 → Orbe 制御チャネルの MCP ブリッジ（control.sock へ転送する薄い層）。
@@ -185,6 +186,12 @@ let package = Package(
       path: "Tests/OrbeTestSupport",
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
+    // テスト用の決定論的フェイク ACP エージェント。.app には同梱しない。
+    .executableTarget(
+      name: "orbe-fake-acp",
+      path: "Tests/OrbeFakeACP",
+      swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
     .testTarget(
       name: "OrbeSoundTests",
       dependencies: ["OrbeSound", "OrbeTestSupport"],
@@ -219,7 +226,8 @@ let package = Package(
     .testTarget(
       name: "OrbeTests",
       dependencies: [
-        "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeAutomationReference", "OrbeTestSupport",
+        "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeAutomationReference",
+        "OrbeTestSupport", "orbe-fake-acp",
       ],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),

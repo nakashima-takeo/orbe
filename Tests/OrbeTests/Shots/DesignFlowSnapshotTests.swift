@@ -51,10 +51,10 @@ final class DesignFlowSnapshotTests: ShotTestCase {
   /// AgentPalette ドリルイン: 一覧 → drillIn() で submenu（breadcrumb 付き）→ goBack() で一覧。
   /// 状態は本物のアクションが生む（render は AgentPaletteModel.render を撮る）。
   func testPaletteDrill() throws {
-    let agents = [
-      ResolvedAgent(command: "claude", source: .detected(path: "/usr/local/bin/claude")),
-      ResolvedAgent(command: "codex", source: .detected(path: "/usr/local/bin/codex")),
-      ResolvedAgent(command: "agy", source: .detected(path: "/usr/local/bin/agy")),
+    let agents: [AgentLaunchOption] = [
+      .cli(ResolvedAgent(command: "claude", source: .detected(path: "/usr/local/bin/claude"))),
+      .cli(ResolvedAgent(command: "codex", source: .detected(path: "/usr/local/bin/codex"))),
+      .cli(ResolvedAgent(command: "agy", source: .detected(path: "/usr/local/bin/agy"))),
     ]
     let palette = AgentPaletteModel()
     try flow(

@@ -39,7 +39,7 @@ final class WorkspaceOverridePersistenceTests: OrbeTestCase {
   private func writeOverrideJSON(_ override: String) throws {
     let file = """
       {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
-      {"name":"a","rootPath":"/","activeTab":0,"tabs":[{"cwd":"/"}],\
+      {"name":"a","rootPath":"/","activeTab":0,"tabs":[{"kind":"terminal","cwd":"/"}],\
       "settingsOverride":\(override)}]}
       """
     try Data(file.utf8).write(to: workspacesFile())

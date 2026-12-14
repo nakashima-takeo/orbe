@@ -9,9 +9,9 @@ final class WorktreePaletteTests: OrbeTestCase {
 
   func makeModel(
     _ source: WorktreePaletteSource = .designSample,
-    agents: [ResolvedAgent] = [
-      ResolvedAgent(command: "claude", source: .detected(path: "/bin/claude")),
-      ResolvedAgent(command: "codex", source: .detected(path: "/bin/codex")),
+    agents: [AgentLaunchOption] = [
+      .cli(ResolvedAgent(command: "claude", source: .detected(path: "/bin/claude"))),
+      .cli(ResolvedAgent(command: "codex", source: .detected(path: "/bin/codex"))),
     ]
   ) -> WorktreePaletteModel {
     let model = WorktreePaletteModel()
@@ -47,9 +47,12 @@ final class WorktreePaletteTests: OrbeTestCase {
 
   /// 並びは既定の agent、残りの agent（検出順）、shell。初期は既定の agent。
   func testTargetsPutDefaultFirstThenOtherAgentsThenShell() {
-    let codex = ResolvedAgent(command: "codex", source: .detected(path: "/bin/codex"))
-    let claude = ResolvedAgent(command: "claude", source: .detected(path: "/bin/claude"))
-    let agy = ResolvedAgent(command: "agy", source: .detected(path: "/bin/agy"))
+    let codex = AgentLaunchOption.cli(
+      ResolvedAgent(command: "codex", source: .detected(path: "/bin/codex")))
+    let claude = AgentLaunchOption.cli(
+      ResolvedAgent(command: "claude", source: .detected(path: "/bin/claude")))
+    let agy = AgentLaunchOption.cli(
+      ResolvedAgent(command: "agy", source: .detected(path: "/bin/agy")))
     let p = WorktreePaletteModel()
     p.setTargets(agents: [codex, claude, agy], defaultCommand: "claude")
     XCTAssertEqual(p.targets, [.agent(claude), .agent(codex), .agent(agy), .shell])
@@ -61,8 +64,8 @@ final class WorktreePaletteTests: OrbeTestCase {
     let p = WorktreePaletteModel()
     p.setTargets(
       agents: [
-        ResolvedAgent(command: "codex", source: .detected(path: "/bin/codex")),
-        ResolvedAgent(command: "claude", source: .detected(path: "/bin/claude")),
+        .cli(ResolvedAgent(command: "codex", source: .detected(path: "/bin/codex"))),
+        .cli(ResolvedAgent(command: "claude", source: .detected(path: "/bin/claude"))),
       ], defaultCommand: "missing")
     XCTAssertEqual(p.selectedTargetName, "codex", "既定が検出に無ければ検出順の先頭")
   }
@@ -239,5 +242,30 @@ final class WorktreePaletteTests: OrbeTestCase {
     XCTAssertEqual(p.selectedItem?.label, "perf/scroll", "本体が無ければ作成でない最初の行")
     p.setSource(.designSample)
     XCTAssertEqual(p.selectedItem?.label, "main")
+  }
+
+  /// worktree パレットの `.harness` ターゲットは Issue/PR 行で最初の入力を許容し日英表示名を返し、
+  /// 既定未確定（`defaultCommand: nil`）では既定印を抑止する。
+  func testHarnessTargetOffersFirstInputHidesDefaultBadgeWhenPendingAndLocalizes() {
+    let repo = WorktreePaletteRepository.designSample().withDesignGitHub(
+      now: Date(timeIntervalSince1970: 1_780_000_000))
+    let p = makeModel(.repository(repo))
+    p.query = "#221"
+    p.onQueryChanged()
+    p.setTargets(agents: [.harness], defaultCommand: nil)
+    XCTAssertEqual(p.selectedTarget, .agent(.harness))
+    XCTAssertTrue(p.offersFirstInput, "harness ターゲットは Issue/PR の最初の入力を受け取る")
+    XCTAssertNil(p.defaultTarget, "既定未確定（defaultCommand == nil）は既定印を出さない")
+    XCTAssertEqual(
+      p.selectedTargetDisplayName(l10n: LocalizationStore(language: .ja)), "ハーネス")
+    XCTAssertEqual(
+      p.selectedTargetDisplayName(l10n: LocalizationStore(language: .en)), "Harness")
+
+    p.cycleTarget()
+    XCTAssertEqual(p.selectedTarget, .shell)
+    XCTAssertFalse(p.offersFirstInput, "対の検証: shell では offersFirstInput が偽になる")
+
+    p.setTargets(agents: [.harness], defaultCommand: "harness")
+    XCTAssertEqual(p.defaultTarget, .agent(.harness))
   }
 }

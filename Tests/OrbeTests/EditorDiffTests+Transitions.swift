@@ -30,7 +30,7 @@ extension EditorDiffTests {
   private func runTransitions(seeds: some Sequence<UInt64>, steps: Int) throws {
     // 種ごとに別のリポジトリで回し、前の種のタブはテストの終わりまで持つ（窓がタブより長く生きるので、タブを先に
     // 手放すと、窓に残った diff がテストにしか無い順で解放済みのセッションを引く）。
-    var tabs: [TerminalTab] = []
+    var tabs: [WorkspaceTab] = []
     for seed in seeds {
       if !tabs.isEmpty { try setUpWithError() }
       let tab = tab()
@@ -41,7 +41,7 @@ extension EditorDiffTests {
 
   /// 種 `seed` で `steps` 手を当てる。食い違えば記録して false を返す。
   private func runTransitions(
-    seed: UInt64, steps: Int, in tab: TerminalTab, window: NSWindow
+    seed: UInt64, steps: Int, in tab: WorkspaceTab, window: NSWindow
   ) throws -> Bool {
     let session = tab.group.editor
     let pane = tab.group.view.editor

@@ -21,6 +21,8 @@ enum MarkGlyphKind: Equatable {
   case openOut
   /// 左向きの矢印。viewBox 10×8。
   case arrowLeft
+  /// 上向きの矢印（スキル上書きインジケータ）。viewBox 8×10。
+  case arrowUp
   /// 警告（三角＋感嘆符）。viewBox 12×12。
   case warning
   /// エラー（円＋斜めの十字）。viewBox 12×12。
@@ -43,6 +45,14 @@ enum MarkGlyphKind: Equatable {
   case trash
   /// リポジトリ（綴じた本）。viewBox 16×16。
   case repository
+  /// 左向きのシェブロン（複数問い合わせの戻る操作）。viewBox 12×12。
+  case chevronLeft
+  /// 右向きのシェブロン（折りたたみ閉・パンくず区切り）。viewBox 12×12。
+  case chevronRight
+  /// 下向きのシェブロン（折りたたみ開）。viewBox 12×12。
+  case chevronDown
+  /// 設定（歯車）。viewBox 16×16。
+  case gear
   /// 履歴（戻る矢印の円弧と時計の針）。viewBox 16×16。
   case history
 
@@ -53,8 +63,11 @@ enum MarkGlyphKind: Equatable {
     case .tray: CGSize(width: 12, height: 18)
     case .openOut: CGSize(width: 9, height: 9)
     case .arrowLeft: CGSize(width: 10, height: 8)
-    case .warning, .errorCircle, .plus: CGSize(width: 12, height: 12)
-    case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .history:
+    case .arrowUp: CGSize(width: 8, height: 10)
+    case .warning, .errorCircle, .plus, .chevronLeft, .chevronRight, .chevronDown:
+      CGSize(width: 12, height: 12)
+    case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .gear,
+      .history:
       CGSize(width: 16, height: 16)
     }
   }
@@ -64,9 +77,11 @@ enum MarkGlyphKind: Equatable {
     case .success, .failure, .paused, .bandFailure: 1.6
     case .tray: 1.3
     case .warning, .errorCircle: 1.25
-    case .openOut, .arrowLeft: 1.2
+    case .openOut, .arrowLeft, .arrowUp: 1.2
     case .plus, .branch, .terminal, .issue: 1.5
-    case .list, .remote, .pullRequest, .trash, .repository, .history: 1.4
+    case .list, .remote, .pullRequest, .trash, .repository, .chevronLeft, .chevronRight,
+      .chevronDown, .gear, .history:
+      1.4
     }
   }
 
@@ -85,6 +100,7 @@ enum MarkGlyphKind: Equatable {
       ]
     case .openOut: return [[p(2.5, 6.5), p(6.5, 2.5)], [p(3.3, 2.5), p(6.5, 2.5), p(6.5, 5.7)]]
     case .arrowLeft: return [[p(9, 4), p(1, 4)], [p(4, 1), p(1, 4), p(4, 7)]]
+    case .arrowUp: return [[p(4, 9), p(4, 1)], [p(1, 4), p(4, 1), p(7, 4)]]
     case .plus: return [[p(6, 2.2), p(6, 9.8)], [p(2.2, 6), p(9.8, 6)]]
     case .terminal:
       return [[p(3.5, 5.5), p(6.5, 8), p(3.5, 10.5)], [p(8.5, 10.5), p(12.5, 10.5)]]
@@ -105,7 +121,13 @@ enum MarkGlyphKind: Equatable {
         [p(3.5, 2.5), p(12.5, 2.5), p(12.5, 13.5), p(3.5, 13.5), p(3.5, 2.5)],
         [p(3.5, 10.5), p(12.5, 10.5)],
       ]
-    case .warning, .errorCircle, .branch, .issue, .pullRequest, .history: return []
+    case .chevronLeft:
+      return [[p(7.5, 2.5), p(4, 6), p(7.5, 9.5)]]
+    case .chevronRight:
+      return [[p(4.5, 2.5), p(8, 6), p(4.5, 9.5)]]
+    case .chevronDown:
+      return [[p(2.5, 4.5), p(6, 8), p(9.5, 4.5)]]
+    case .warning, .errorCircle, .branch, .issue, .pullRequest, .gear, .history: return []
     }
   }
 
@@ -159,6 +181,8 @@ enum MarkGlyphKind: Equatable {
       path.move(to: CGPoint(x: 9.4 * k, y: 2.3 * k))
       path.addLine(to: CGPoint(x: 7.8 * k, y: 3.8 * k))
       path.addLine(to: CGPoint(x: 9.4 * k, y: 5.3 * k))
+    case .gear:
+      path = Self.gearPath(scale: k)
     case .history:
       Self.addHistory(to: &path, scale: k)
     default:
@@ -169,6 +193,27 @@ enum MarkGlyphKind: Equatable {
       }
     }
     return (path, StrokeStyle(lineWidth: lineWidth * k, lineCap: .round, lineJoin: .round))
+  }
+
+  private static func gearPath(scale k: CGFloat) -> Path {
+    var path = Path()
+    path.addEllipse(in: CGRect(x: 5.8 * k, y: 5.8 * k, width: 4.4 * k, height: 4.4 * k))
+    path.addEllipse(in: CGRect(x: 3.3 * k, y: 3.3 * k, width: 9.4 * k, height: 9.4 * k))
+    let spokes: [(CGPoint, CGPoint)] = [
+      (CGPoint(x: 8, y: 3.3), CGPoint(x: 8, y: 1.3)),
+      (CGPoint(x: 8, y: 12.7), CGPoint(x: 8, y: 14.7)),
+      (CGPoint(x: 3.3, y: 8), CGPoint(x: 1.3, y: 8)),
+      (CGPoint(x: 12.7, y: 8), CGPoint(x: 14.7, y: 8)),
+      (CGPoint(x: 4.68, y: 4.68), CGPoint(x: 3.26, y: 3.26)),
+      (CGPoint(x: 11.32, y: 4.68), CGPoint(x: 12.74, y: 3.26)),
+      (CGPoint(x: 4.68, y: 11.32), CGPoint(x: 3.26, y: 12.74)),
+      (CGPoint(x: 11.32, y: 11.32), CGPoint(x: 12.74, y: 12.74)),
+    ]
+    for (start, end) in spokes {
+      path.move(to: CGPoint(x: start.x * k, y: start.y * k))
+      path.addLine(to: CGPoint(x: end.x * k, y: end.y * k))
+    }
+    return path
   }
 
   private static func addHistory(to path: inout Path, scale k: CGFloat) {

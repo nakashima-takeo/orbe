@@ -28,7 +28,7 @@ extension EditorDiffListPullRequestTests {
     let source = makeSwitchableSource(box: box, gitHub1: gitHub1, gitHub2: gitHub2)
     let pr2 = try cachePullRequest(number: 2, root: root, source: source)
     _ = BranchPullRequest.shared(for: root, source: source)
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     pane.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
@@ -113,7 +113,7 @@ private final class ActiveNumberBox {
   let repo: TempGitRepo
   let base: String
   let head: String
-  let tab: TerminalTab
+  let tab: WorkspaceTab
   let pane: EditorPaneView
   let window: NSWindow
   let gitHub1: PullRequestFakeGitHub

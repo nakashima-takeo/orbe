@@ -142,7 +142,7 @@ extension EditorDiffStageTests {
   }
 
   private func verifyReverseSingleLineToEmptyAndNumberSelectReentryGuard(
-    tab: TerminalTab, pane: EditorPaneView
+    tab: WorkspaceTab, pane: EditorPaneView
   ) throws {
     // 非空 1 行（"b"）→ 空ファイル（""）の逆遷移でも appliedStageMode 追従＋選択解除
     try repo.write("no_nl_rev.txt", "old")

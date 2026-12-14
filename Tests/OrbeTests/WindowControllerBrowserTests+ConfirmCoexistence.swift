@@ -67,7 +67,7 @@ extension WindowControllerBrowserTests {
 
   @MainActor
   private func assertConfirmAllowsResizeDoubleClickAndEditorPeek(
-    wc: WindowController, tab: TerminalTab,
+    wc: WindowController, tab: WorkspaceTab,
     window: BorderlessMouseTrackingWindow, option: OptionHoldDriver, point: NSPoint
   ) {
     let pane = tab.group.view.editor

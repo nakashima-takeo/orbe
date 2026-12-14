@@ -151,7 +151,7 @@ enum DesignSceneFixtures {
   private static func setDesignTargets(_ model: WorktreePaletteModel) {
     model.setTargets(
       agents: ["claude", "codex", "agy"].map {
-        ResolvedAgent(command: $0, source: .detected(path: "/usr/bin/\($0)"))
+        .cli(ResolvedAgent(command: $0, source: .detected(path: "/usr/bin/\($0)")))
       },
       defaultCommand: "claude")
   }

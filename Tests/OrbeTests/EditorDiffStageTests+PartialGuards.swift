@@ -162,7 +162,7 @@ extension EditorDiffStageTests {
   }
 
   private func verifyOneSidedDiscard(
-    path: String, afterPartial: String, tab: TerminalTab, pane: EditorPaneView
+    path: String, afterPartial: String, tab: WorkspaceTab, pane: EditorPaneView
   ) throws {
     let diff = try tab.group.editor.openDiff(key(path, .workingTree))
     pumpMain(until: { diff.isCaughtUp }, "\(path) diff 準備")

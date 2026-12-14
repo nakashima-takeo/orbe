@@ -49,8 +49,8 @@ let tools: [[String: Any]] =
       readOnlyAnnotation,
       (
         "description",
-        "Orbe の全 workspace を列挙する（id・名前・root path・タブ数・アクティブか・休眠 agent 数 dormantAgentCount・"
-          + "ボードを持つか hasBoard）。"
+        "Orbe の全 workspace を列挙する（id・名前・root path・タブ数・アクティブか・休眠 agent 数 dormantAgentCount"
+          + "〔休眠端末エージェントと休眠ハーネスタブの合算〕・ボードを持つか hasBoard）。"
       ),
       ("inputSchema", schema([:])),
     ]),
@@ -59,8 +59,10 @@ let tools: [[String: Any]] =
       readOnlyAnnotation,
       (
         "description",
-        "タブを列挙する（workspaceId を省けば全 workspace）。tabId（操作の宛先）・所属 workspace・タイトル・cwd・エージェント状態・"
-          + "その workspace で選択中か（active）を返す。応答の seq はこの時点のイベント履歴位置（他の成功応答も同じく seq を持つ）。"
+        "タブを列挙する（workspaceId を省けば全 workspace）。tabId（操作の宛先）・所属 workspace・kind（terminal / harness）・"
+          + "タイトル・cwd（休眠ハーネスタブは保存時のキャッシュ値）・agentState（接続済みハーネスも投影、未接続／休眠は null）・"
+          + "agentSessionId（ハーネスは常に null）・その workspace で選択中か（active）を返す。"
+          + "応答の seq はこの時点のイベント履歴位置（他の成功応答も同じく seq を持つ）。"
       ),
       ("inputSchema", schema(["workspaceId": strProp("この workspace のタブだけに絞る（未知 id はエラー）")])),
     ]),
@@ -80,7 +82,11 @@ let tools: [[String: Any]] =
     ]),
     obj([
       ("name", "get_tab_text"),
-      ("description", "タブの画面テキストを平文で取得する。scrollback=true で履歴全体、false で可視範囲のみ。"),
+      (
+        "description",
+        "端末タブの画面テキストを平文で取得する（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
+          + "scrollback=true で履歴全体、false で可視範囲のみ。"
+      ),
       (
         "inputSchema",
         schema(
@@ -92,7 +98,8 @@ let tools: [[String: Any]] =
       ("name", "send_text"),
       (
         "description",
-        "タブへテキストをペースト相当で送る（生の入力）。bracketed paste 下では改行を含めても"
+        "端末タブへテキストをペースト相当で送る（生の入力。端末専用で、ハーネスタブでは tab is not a terminal エラー）。"
+          + "bracketed paste 下では改行を含めても"
           + "自己実行せずプロンプトに留まる。コマンドを実行するには送信後に send_key で enter を送る。"
           + "エージェントに問うなら prompt_agent を使う。応答の seq はこの送信以前の履歴位置で、"
           + "wait_for_event の after に渡せる。"
@@ -108,7 +115,8 @@ let tools: [[String: Any]] =
       ("name", "send_key"),
       (
         "description",
-        "タブへキーを送る。名前付きキー: enter / return / tab / escape / esc / space / backspace / "
+        "端末タブへキーを送る（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
+          + "名前付きキー: enter / return / tab / escape / esc / space / backspace / "
           + "delete / up / down / left / right / home / end / pageup / pagedown。単一の Unicode 文字"
           + "（制御文字と '+' は不可）にも ctrl / alt / shift を付けられる（'ctrl+c' / 'ctrl+l' / "
           + "'alt+b'）。shift は大文字化（'shift+a' は A）。cmd は名前付きキーにだけ付けられる"
@@ -141,7 +149,8 @@ let tools: [[String: Any]] =
         "description",
         "対象 workspace で利用可能なエージェント（PATH 検出またはカスタム起動コマンド設定済み）を新タブで起こす。"
           + "GUI の起動と同じ経路（未設定時は解決済み絶対パス、カスタム設定時は /bin/sh -c・login shell の PATH 注入）"
-          + "を通るので、シェルの PATH に依存する子プロセスも動く。command 省略時は対象 workspace の実効デフォルト。"
+          + "を通るので、シェルの PATH に依存する子プロセスも動く。command 省略時は対象 workspace の実効デフォルト"
+          + "（起動対象・既定解決は外部 CLI claude / codex / agy 限定。default-agent が harness のときは外部 CLI 先頭へフォールバック）。"
           + "workspaceId を指定してもその workspace は**前面化しない**（手元の画面は動かない）。"
           + "戻り値は tabId / workspaceId / agent{command,path,launchCommand?} / ready / seq。idle を報告できる"
           + "agent（claude）は準備できた（最初の idle）まで待ち ready:true と agentSessionId（実 session ID）を"
@@ -194,62 +203,22 @@ let tools: [[String: Any]] =
       ("name", "activate_workspace"),
       (
         "description",
-        "休眠/背景 workspace をアクティブ化して全タブを mount する。戻り値は activeWorkspaceId と mount された"
-          + "タブの tabId 群。0タブ WS は空状態を表示（シェルは自動起動せず tabIds は空配列）。既にアクティブなら no-op で成功。"
+        "休眠/背景 workspace をアクティブ化して選択タブを即時 mount／再結合し、隠れ端末タブを順次 mount する"
+          + "（隠れハーネスタブは休眠維持）。戻り値は activeWorkspaceId と全タブの tabId 群（隠れハーネスも含む）。"
+          + "0タブ WS は空状態を表示（シェルは自動起動せず tabIds は空配列）。既にアクティブなら no-op で成功。"
       ),
       (
         "inputSchema",
         schema(["workspaceId": strProp("アクティブにする workspace の id")], required: ["workspaceId"])
       ),
     ]),
-    obj([
-      ("name", "session_log"),
-      readOnlyAnnotation,
-      (
-        "description",
-        "エージェントセッションの寿命ログ（event=opened / closed）を時刻昇順で返す。各行は ts・workspace"
-          + "{name,rootPath}・cwd・agent{command,sessionId}、closed は origin（agent / gesture / process / "
-          + "controlAPI / unresolved）と任意の reason・title（閉じた時点のタブ表示名）を持つ。閉じたまま"
-          + "戻っていないものは、sessionId ごとに"
-          + "最後のイベントが event=closed で、かつ list_tabs の agentSessionId に居ない id。同時刻に "
-          + "origin=process で閉じた群（5 秒以内）が事故の署名。復元は restore_sessions。limit 既定 1000"
-          + "（上限 10000。超えた分は古い側が落ち truncated=true）。"
-      ),
-      (
-        "inputSchema",
-        schema([
-          "since": strProp("この時刻以降（ISO 8601。例 2026-09-06T10:32:37Z）"),
-          "until": strProp("この時刻以前（ISO 8601）"),
-          "limit": intProp("返す件数の上限（既定 1000・上限 10000。超えた分は古い側が落ちる）"),
-          "sessionId": strProp("この sessionId のイベントだけ"),
-        ])
-      ),
-    ]),
-    obj([
-      ("name", "restore_sessions"),
-      (
-        "description",
-        "閉じたセッションを休眠チケットとして該当 workspace（rootPath 一致。無ければログの名前で作る）へ"
-          + "戻す（位置は新規タブと同じ規則＝同じ worktree の連の右端、無ければ末尾）。resume_agent と違い"
-          + "起動しない——選択も前面化もせず、タブが mount されたとき resume で起きる（アクティブ workspace に"
-          + "戻した分は次にいずれかのタブを選んだとき他の未 mount タブと順次、背景 workspace の分はその "
-          + "workspace のアクティブ化で）。復元先が背景 workspace のとき、話しかけるには先に focus_tab / "
-          + "activate_workspace で起こす（起こす前の prompt_agent は tab not mounted）。結果は id ごとに "
-          + "restored / already-present / unknown（部分成功も成功・冪等）。多数を一度に戻すときはこのツール"
-          + "（または orb session restore）を使う——Orbe の ⇧⌘T パレットは 1 件ずつしか戻さない。"
-      ),
-      (
-        "inputSchema",
-        schema(
-          ["sessionIds": strArrayProp("戻す sessionId の列挙（1〜100 件。session_log の agent.sessionId）")],
-          required: ["sessionIds"])
-      ),
-    ]),
+  ] + sessionTools + [
     obj([
       ("name", "prompt_agent"),
       (
         "description",
-        "タブのエージェントに text を送って enter を押し、エージェントが止まるまで待つ。"
+        "端末タブのエージェントに text を送って enter を押し、エージェントが止まるまで待つ"
+          + "（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
           + "戻り値は state（done=応答を終えた / waiting=質問か承認を求めている / clear=セッションが終わった）・"
           + "message（その時点の文言。done なら最終応答、waiting なら質問文。無ければキー欠落）・seq。"
           + "送信直後に済んだ遷移も取りこぼさない。エージェントに問う用途はこれを使い、send_text＋send_key は"
@@ -279,7 +248,8 @@ let tools: [[String: Any]] =
       (
         "description",
         "状態変化イベントを待つ（長ポーリング）。扱える kind: agent_state / title / pwd / "
-          + "tab_closed（libghostty が host に出す OSC シグナル）。生のシェル出力は待てない"
+          + "tab_closed（ハーネスタブは agent_state / title / tab_closed のみ発火し、pwd は発火しない。"
+          + "ハーネス固定文言の message は現在 UI 言語）。生のシェル出力は待てない"
           + "（その用途は get_tab_text をポーリング）。エージェントの応答を待つなら prompt_agent を使う。"
           + "spawn_agent に prompt を添えて起こしたときの結果待ちはこれを使う（手順は spawn_agent の説明）。"
           + "全イベントに 1 本の単調増加 seq が付く。after を渡すと、その seq より後に既に起きた一致イベントも"

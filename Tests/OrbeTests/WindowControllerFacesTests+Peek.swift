@@ -78,7 +78,7 @@ extension WindowControllerFacesTests {
     XCTAssertEqual(mode(wc), .peek, "前提")
 
     wc.select(0)
-    XCTAssertEqual(mode(wc), .terminal, "タブ行のクリックで端末")
+    XCTAssertEqual(mode(wc), .tab, "タブ行のクリックで端末")
     wc.showInEditor(tab)
 
     XCTAssertEqual(mode(wc), .editor, "⌥ を押したままの open_file でもエディター")

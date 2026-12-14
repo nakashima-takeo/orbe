@@ -11,10 +11,15 @@ import XCTest
 /// 中身は「開発者のマシンの状態」を測るものへ変質し、CI と挙動が食い違う。
 final class TestIsolationTests: OrbeTestCase {
 
-  /// 端末のクリップボードはシステム全域の general ではなく、テストごとの一意名の pasteboard。
+  /// 端末およびハーネス設定のクリップボードはシステム全域の general ではなく、テストごとの一意名の pasteboard。
   /// 外れると `swift test` のたびに開発者のクリップボードが置き換わり、履歴アプリへ流れる。
   func testTerminalPasteboardIsNotTheGeneralPasteboard() {
     XCTAssertNotEqual(Ghostty.pasteboard.name, NSPasteboard.general.name)
+    XCTAssertNotEqual(HarnessSettingsContext.defaultPasteboard.name, NSPasteboard.general.name)
+    XCTAssertEqual(HarnessSettingsContext.defaultPasteboard.name, Ghostty.pasteboard.name)
+    HarnessSettingsContext.defaultCopyToClipboard("isolated-harness-copy")
+    XCTAssertEqual(
+      HarnessSettingsContext.defaultPasteboard.string(forType: .string), "isolated-harness-copy")
   }
 
   /// テストの中では、SwiftUI のホバーが読むポインタの非表示（`+[NSCursor _isHidden]`）が、利用者の実際の状態に依らず
@@ -64,6 +69,36 @@ final class TestIsolationTests: OrbeTestCase {
       let url = try XCTUnwrap(url, "per-test の override が張られていない")
       XCTAssertEqual(url.deletingLastPathComponent().path, dir.path)
     }
+    // ハーネス会話 DB・設定 DB は退避先名と兄弟分離を本番に合わせるため `harness/{conversations,config}` の 2 階層に置く。
+    let harnessConversations = try XCTUnwrap(
+      HarnessConversationPersistence.folderOverride,
+      "ハーネス会話 DB の override が張られていない")
+    let harnessConfig = try XCTUnwrap(
+      HarnessConfigPersistence.folderOverride,
+      "ハーネス設定 DB の override が張られていない")
+    let harnessParent = harnessConversations.deletingLastPathComponent()
+    XCTAssertEqual(harnessConversations.lastPathComponent, "conversations")
+    XCTAssertEqual(harnessConfig.lastPathComponent, "config")
+    XCTAssertEqual(harnessConfig.deletingLastPathComponent().path, harnessParent.path)
+    XCTAssertEqual(harnessParent.lastPathComponent, "harness")
+    XCTAssertEqual(harnessParent.deletingLastPathComponent().path, dir.path)
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: harnessParent.path),
+      "ハーネス DB のフォルダは開始時点で事前作成しない")
+    let harnessAdapters = try XCTUnwrap(
+      HarnessAdapterPersistence.folderOverride,
+      "ハーネスアダプタの override が張られていない")
+    XCTAssertEqual(harnessAdapters.lastPathComponent, "adapters")
+    XCTAssertEqual(harnessAdapters.deletingLastPathComponent().path, harnessParent.path)
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: harnessAdapters.path),
+      "ハーネスアダプタのフォルダは開始時点で事前作成しない")
+    XCTAssertTrue(
+      HarnessAdapterHTTPTransportFactory.make() is BlockedHarnessAdapterHTTPTransport,
+      "ハーネスアダプタ HTTP 転送は毎テスト遮断 seam へ差し替えられている")
+    XCTAssertTrue(
+      HarnessAdapterNPXRunnerFactory.make() is BlockedHarnessAdapterNPXRunner,
+      "ハーネスアダプタ npx 導入ランナーは毎テスト遮断 seam へ差し替えられている")
     MainActor.assumeIsolated {
       XCTAssertTrue(
         BrowserToolsServices.make() is BrowserToolsServicesFake,
@@ -118,5 +153,18 @@ final class TestIsolationTests: OrbeTestCase {
       Set(try FileManager.default.contentsOfDirectory(atPath: dir.path)),
       ["resources", "gh-config"],
       "配られた直後のディレクトリは、ハーネスが用意する空の同梱リソース根と gh の設定ディレクトリだけを持つ")
+  }
+
+  /// ハーネス用 Unix ソケットの配置先は `sun_path`（104 バイト）対策で `TestScratch.root` 直下へ向けられている。
+  /// 外れるとテストが本番のユーザー一時領域へ `oh-XXXXXX` を作り、`verify-test-isolation.sh` を壊す。
+  func testHarnessSocketDirectoryPointsToScratchRoot() throws {
+    let base = try XCTUnwrap(HarnessSocketDirectory.baseOverride)
+    XCTAssertEqual(base.path, TestScratch.root.path)
+    let alloc = try HarnessSocketDirectory.allocate()
+    defer { HarnessSocketDirectory.cleanup(alloc) }
+    XCTAssertNil(alloc.ownedDirectory)
+    XCTAssertEqual(
+      URL(fileURLWithPath: alloc.socketPath).deletingLastPathComponent().path, base.path)
+    XCTAssertLessThanOrEqual(alloc.socketPath.utf8.count, HarnessSocketDirectory.maxSunPathBytes)
   }
 }

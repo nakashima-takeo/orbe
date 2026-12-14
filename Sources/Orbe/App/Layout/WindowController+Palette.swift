@@ -6,6 +6,13 @@ extension WindowController {
   /// 前面 overlay の開閉・種別変化に伴うウィンドウ横断同期の単一ハブ。
   func overlayDidChange() {
     MainActor.assumeIsolated {
+      if model.overlay != .settingsPalette && model.overlay != .updateChanges {
+        model.settingsPalette?.settleSubpalette()
+        model.settingsPalette = nil
+        if !harnessRuntime.adapterCoordinator.hasActiveOperations {
+          pendingAdapterRetryTab = nil
+        }
+      }
       if model.overlay != .none {
         browserView.prepareForHostOverlay()
       }
@@ -53,6 +60,7 @@ extension WindowController {
       self.localization.language = language  // @Observable が全 chrome を再描画
       AppStatePersistence.update { $0.preferredLanguage = language.rawValue }  // 確定を永続化
       self.onLanguageChanged?()  // AppKit メインメニューを新言語で再構築
+      self.refreshChrome()
       self.model.languageSelect = nil
       self.model.overlay = .none
       continuation()

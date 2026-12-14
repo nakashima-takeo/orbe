@@ -5,7 +5,7 @@ import Foundation
 /// `WindowController` はそのどちらかが今と違えば閉じる。描画は `TabAddMenuLayer`。
 @Observable final class TabAddMenuModel {
   enum Row: Equatable {
-    case agent(ResolvedAgent)
+    case agent(AgentLaunchOption)
     case shell
     case resumeSession
   }
@@ -15,8 +15,8 @@ import Foundation
   /// 開いた時点で選んでいたタブの id。
   let tabId: Int
   /// 起動できる agent（既定が先頭）。
-  private(set) var agents: [ResolvedAgent] = []
-  /// 実効の既定 agent の command。agent が 1 つも無ければ nil。
+  private(set) var agents: [AgentLaunchOption] = []
+  /// 実効の既定 agent の command。未確定または agent が無ければ nil。
   private(set) var defaultCommand: String?
   /// アクティブ workspace に復元可能な閉じたエージェントセッションがあるか。
   private(set) var canResumeSession = false
@@ -24,10 +24,10 @@ import Foundation
   private(set) var selected = 0
   /// focus トリガ。`WindowController` が進め、`TabAddMenuLayer` が監視して first responder を確定する。
   var focusToken = 0
-  var onLaunch: (ResolvedAgent) -> Void = { _ in }
+  var onLaunch: (AgentLaunchOption) -> Void = { _ in }
   var onShell: () -> Void = {}
   var onResumeSession: () -> Void = {}
-  var onSetDefault: (ResolvedAgent) -> Void = { _ in }
+  var onSetDefault: (AgentLaunchOption) -> Void = { _ in }
   var onDismiss: () -> Void = {}
 
   init(workspaceId: UUID, tabId: Int) {
@@ -37,7 +37,7 @@ import Foundation
 
   var rows: [Row] { agents.map(Row.agent) + [.shell, .resumeSession] }
 
-  func isDefault(_ agent: ResolvedAgent) -> Bool { agent.command == defaultCommand }
+  func isDefault(_ agent: AgentLaunchOption) -> Bool { agent.command == defaultCommand }
 
   func isEnabled(_ row: Row) -> Bool {
     switch row {
@@ -47,7 +47,7 @@ import Foundation
   }
 
   /// 起動できる agent と実効の既定を入れ直し、既定を先頭へ並べ、選択を先頭へ戻す。
-  func setAgents(_ available: [ResolvedAgent], defaultCommand: String?) {
+  func setAgents(_ available: [AgentLaunchOption], defaultCommand: String?) {
     self.defaultCommand = defaultCommand
     agents = available.filter(isDefault) + available.filter { !isDefault($0) }
     selected = 0

@@ -23,15 +23,19 @@ struct PaletteCardKeyCapture: ViewModifier {
   @Bindable var model: PaletteModel
   let focus: FocusState<PaletteFocus?>.Binding
 
+  private var handlesCardKeys: Bool {
+    !model.fieldVisible && (!model.isCustomBodyOnly || model.customBodyFocusesCard)
+  }
+
   func body(content: Content) -> some View {
     content
       .focusable()
       .focusEffectDisabled()
       .focused(focus, equals: .card)
       // 矢印は単一の catch-all に集約し ⌘ 有無で先頭/末尾ジャンプと 1 行移動を分岐する。
-      // customBody が載っている間は上下矢印もカスタム本文内の入力欄へ素通しする。
+      // 行リストを持たない面（customBody のみの入力欄等）では上下矢印を本文へ素通しする。
       .onKeyPress { press in
-        guard model.customBody == nil else { return .ignored }
+        guard !model.rows.isEmpty else { return .ignored }
         switch press.key {
         case .upArrow:
           if press.modifiers.contains(.command) { model.onJumpTop() } else { model.onUp() }
@@ -44,16 +48,27 @@ struct PaletteCardKeyCapture: ViewModifier {
         }
       }
       .onKeyPress(.leftArrow) {
-        guard !model.fieldVisible, model.customBody == nil else { return .ignored }
-        model.onLeft(); return .handled
+        guard handlesCardKeys else { return .ignored }
+        model.onLeft()
+        return .handled
       }
-      .onKeyPress(.rightArrow) {
-        guard !model.fieldVisible, model.customBody == nil else { return .ignored }
-        _ = model.onRight(); return .handled
+      .onKeyPress(keys: [.rightArrow]) { press in
+        guard handlesCardKeys else { return .ignored }
+        if KeyInput(press).isRepeat { return .handled }
+        _ = model.onRight()
+        return .handled
       }
-      .onKeyPress(.return) {
-        guard !model.fieldVisible, model.customBody == nil else { return .ignored }
-        model.onActivate(); return .handled
+      .onKeyPress(keys: [.return]) { press in
+        guard handlesCardKeys else { return .ignored }
+        if KeyInput(press).isRepeat { return .handled }
+        model.onActivate()
+        return .handled
+      }
+      .onKeyPress(keys: [.backspace]) { press in
+        guard handlesCardKeys, KeyInput(press).modifiers.isEmpty else { return .ignored }
+        if KeyInput(press).isRepeat { return .handled }
+        model.onDelete()
+        return .handled
       }
       // ⇥ / ⇧⇥ は受け手のあるモードだけが消費し、それ以外は .ignored で AppKit へ返す。
       .onKeyPress(keys: [.tab]) { press in
@@ -62,7 +77,8 @@ struct PaletteCardKeyCapture: ViewModifier {
       }
       .onKeyPress(.backtab) { model.onBacktab() ? .handled : .ignored }
       .onKeyPress(.escape) {
-        model.onEscape(); return .handled
+        model.onEscape()
+        return .handled
       }
   }
 }

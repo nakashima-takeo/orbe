@@ -13,7 +13,8 @@ extension DesignFlowSnapshotTests {
     model.windowIsMain = true
     var language: Language = .ja
     let agents = ["claude", "codex", "agy"].map {
-      ResolvedAgent(command: $0, source: .detected(path: "/usr/local/bin/\($0)"))
+      AgentLaunchOption.cli(
+        ResolvedAgent(command: $0, source: .detected(path: "/usr/local/bin/\($0)")))
     }
     let open = {
       let menu = TabAddMenuModel(workspaceId: UUID(), tabId: 0)

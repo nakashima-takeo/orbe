@@ -222,6 +222,13 @@ extension EditorPaneView {
     layoutSubtreeIfNeeded()
   }
 
+  /// 直下のタブ種別変化を上のバーと空状態の root へ反映する。
+  func syncUnderlayKind(from previous: EditorUnderlayKind) {
+    guard underlayKind != previous else { return }
+    shell.underlayKind = underlayKind
+    refreshFace()
+  }
+
   /// 本体が空のときの器と、PR の案内の host の見え隠れと中身。
   func refreshFace() {
     let isEmpty = if case .empty = body { true } else { false }
@@ -231,12 +238,15 @@ extension EditorPaneView {
       pullRequestNoticeHost.isHidden = !showsNotice
     }
     let screen = emptyScreen
-    if faceHost.rootView.screen != screen { faceHost.rootView = faceRoot() }
+    if faceHost.rootView.screen != screen || faceHost.rootView.underlayKind != underlayKind {
+      faceHost.rootView = faceRoot()
+    }
   }
 
-  /// 空の器の root。空・使えないときの表示は今のソース管理パネルの状態を読む。
+  /// 空の器の root。空・使えないときの表示は今のソース管理パネルの状態と直下のタブ種別を読む。
   func faceRoot() -> EditorFaceRoot {
-    EditorFaceRoot(localization: localization, screen: emptyScreen, scm: scm)
+    EditorFaceRoot(
+      localization: localization, screen: emptyScreen, scm: scm, underlayKind: underlayKind)
   }
 
   /// 空の器に出す画面（Files か Changes）。

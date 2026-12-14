@@ -214,7 +214,7 @@ extension WindowControllerTaskStartTests {
 
     XCTAssertEqual(wc.activeTab?.id, front, "見ているタブは変わらない")
     let opened = try XCTUnwrap(tab(wc, result["tabId"] as? Int))
-    XCTAssertTrue(waitUntil { opened.surface.surfacePtr != nil }, "開いたタブは起きる")
+    XCTAssertTrue(waitUntil { opened.surface!.surfacePtr != nil }, "開いたタブは起きる")
   }
 
   /// 前面の workspace が 0 タブなら、開いたタブを選んで見せる（隠すと、選んでいるタブが見えない）。

@@ -1,5 +1,11 @@
 import Foundation
 
+/// エディター面（Z=1）の直下に重なるタブ面の種別。
+enum EditorUnderlayKind: Equatable {
+  case terminal
+  case harness
+}
+
 /// 骨（上のバー・左の列）の写し。pane が所有し、セッションと文書から導いて書く。SwiftUI は `EditorSession` /
 /// `EditorDocument` を直接観測せず、この写しか観測できる持ち主（ツリー・各パネルの状態・一覧の器・左の列の開閉）を読む。
 /// 操作は閉包で pane へ戻り、pane が連経由でセッションに書く。
@@ -55,8 +61,10 @@ final class EditorShellModel {
 
   /// 左の列に出している中身（pane が画面から決めて写す）。
   var panel = Panel.files
-  /// 器が透かしている（上のバーの「⌥ 端末を表示」を押している間の姿にする）。
+  /// 器が透かしている（上のバーの ⌥ 案内を押している間の姿にする）。
   var isPeeking = false
+  /// エディター面の直下に重なるタブ面の種別（端末／ハーネス）。
+  var underlayKind = EditorUnderlayKind.terminal
   /// 本体の上端の帯（差分の見出し）の高さ。帯が無ければ 0。書くのは pane だけ（置き直すたびに）。置き場は、札を帯の下から
   /// 並べるために、これを読む。
   var bodyBandHeight: CGFloat = 0
