@@ -254,6 +254,76 @@ final class HarnessRepositoryScopeTests: OrbeTestCase {
     XCTAssertEqual(resolvedViaLink.worktreeRoot, repoTarget.worktreeRoot)
   }
 
+  /// dangling symlink のリンク先展開、循環 symlink・不在セグメント配下の `..`・非ディレクトリ配下・
+  /// `EACCES` の fail-closed `nil`、および実在ディレクトリ経由 `..` 後の symlink 展開を守る。
+  func testResolveHandlesDanglingCircularSymlinksAndDotDotFailClosed() throws {
+    let root = TestScratch.caseDir.appendingPathComponent("posix-expand", isDirectory: true)
+    let repoDir = root.appendingPathComponent("repo", isDirectory: true)
+    let repoSub = repoDir.appendingPathComponent("sub", isDirectory: true)
+    let outsideDir = root.appendingPathComponent("outside", isDirectory: true)
+    try TempGitRepo.place(at: repoDir)
+    try FileManager.default.createDirectory(at: repoSub, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+
+    let repoTarget = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
+
+    // 1. 外部向け dangling symlink はリンク先へ展開し repo へ誤帰属しない。
+    let danglingOut = repoDir.appendingPathComponent("dangling-out")
+    let outsideDeleted = outsideDir.appendingPathComponent("deleted")
+    try FileManager.default.createSymbolicLink(
+      atPath: danglingOut.path, withDestinationPath: outsideDeleted.path)
+    let resolvedOut = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: danglingOut.path))
+    XCTAssertEqual(resolvedOut.scope.kind, .directory)
+    XCTAssertEqual(resolvedOut, HarnessRepositoryTarget.resolve(path: outsideDeleted.path))
+
+    // 2. リポジトリ向け dangling symlink はリンク先へ展開し git スコープを維持する。
+    let danglingRepo = outsideDir.appendingPathComponent("dangling-repo")
+    let repoDeletedSub = repoDir.appendingPathComponent("deleted-sub")
+    try FileManager.default.createSymbolicLink(
+      atPath: danglingRepo.path, withDestinationPath: repoDeletedSub.path)
+    let resolvedRepo = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: danglingRepo.path))
+    XCTAssertEqual(resolvedRepo.scope, repoTarget.scope)
+    XCTAssertEqual(resolvedRepo.worktreeRoot, repoTarget.worktreeRoot)
+
+    // 3. 循環 symlink はホップ上限で fail-closed nil。
+    let selfLoop = repoDir.appendingPathComponent("selfloop")
+    try FileManager.default.createSymbolicLink(
+      atPath: selfLoop.path, withDestinationPath: "selfloop")
+    XCTAssertNil(
+      HarnessRepositoryTarget.resolve(path: selfLoop.appendingPathComponent("missing").path))
+
+    // 4. 不在セグメント配下の .. は fail-closed nil、実在ディレクトリ配下の .. は畳み込み後 symlink 展開。
+    let linkOut = repoDir.appendingPathComponent("link-out")
+    try FileManager.default.createSymbolicLink(
+      atPath: linkOut.path, withDestinationPath: outsideDir.path)
+    XCTAssertNil(
+      HarnessRepositoryTarget.resolve(path: "\(repoDir.path)/missing/../link-out/leaf"),
+      "不在セグメント配下の .. は fail-closed nil")
+    let validDotDot = try XCTUnwrap(
+      HarnessRepositoryTarget.resolve(path: "\(repoDir.path)/sub/../link-out/leaf"))
+    XCTAssertEqual(validDotDot.scope.kind, .directory)
+    XCTAssertEqual(validDotDot, HarnessRepositoryTarget.resolve(path: "\(outsideDir.path)/leaf"))
+
+    try assertNonDirectoryAndPermissionDeniedFailClosed(in: repoDir)
+  }
+
+  private func assertNonDirectoryAndPermissionDeniedFailClosed(in repoDir: URL) throws {
+    let regularFile = repoDir.appendingPathComponent("plain.txt")
+    try Data("ok".utf8).write(to: regularFile)
+    XCTAssertNil(HarnessRepositoryTarget.resolve(path: "\(regularFile.path)/child"))
+    XCTAssertNil(HarnessRepositoryTarget.resolve(path: "\(regularFile.path)/.."))
+    XCTAssertNil(HarnessRepositoryTarget.resolve(path: "\(regularFile.path)/"))
+
+    let locked = repoDir.appendingPathComponent("locked", isDirectory: true)
+    try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+    XCTAssertEqual(chmod(locked.path, 0o000), 0)
+    defer { _ = chmod(locked.path, 0o755) }
+    if geteuid() != 0 {
+      XCTAssertNil(
+        HarnessRepositoryTarget.resolve(path: locked.appendingPathComponent("child").path))
+    }
+  }
+
   /// linked worktree の `gitdir` 逆参照が末尾 `/` を持つ場合は `directory` へフォールバックする。
   func testResolveRejectsTrailingSlashInGitDirBackPointer() throws {
     let root = TestScratch.caseDir.appendingPathComponent("trailing-back", isDirectory: true)
