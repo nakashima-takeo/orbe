@@ -210,7 +210,7 @@ extension HarnessSettingsPaletteCardTests {
     let l10n = LocalizationStore(language: .ja)
     let detailView = HarnessSkillDetailView(
       model: detailModel, onTrust: {}, onInsert: {}, onRevoke: {},
-      onCopyRawBody: { copied.append($0) }
+      onCopyRawText: { copied.append($0) }
     )
     .frame(width: 520)
     .environment(\.localization, l10n)

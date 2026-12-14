@@ -804,10 +804,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessCatDiagTitle
   case settingsHarnessCatPreviewTitle
   case settingsHarnessCatHiddenWarn
+  case settingsHarnessCatDescTruncWarn
+  case settingsHarnessCatEffectiveDescTitle
+  case settingsHarnessCatCopyRawDesc
+  case settingsHarnessCatEffectiveDescEmpty
   case settingsHarnessCatTruncatedWarn
   case settingsHarnessCatEmptyBody
   case settingsHarnessCatMoreItems
-  case settingsHarnessCatRevokeOnlyHint
   case settingsHarnessSkillBreadcrumb
   case settingsHarnessSkillDetailCrumb
   case settingsHarnessSkillListHint
@@ -849,12 +852,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessRoleRefsSkills
   case settingsHarnessRoleRefsRoles
   case settingsHarnessRoleRefsEmpty
+  case settingsHarnessRoleRefsUnresolved
   case settingsHarnessRoleHoldUntrusted
   case settingsHarnessRoleHoldInvRepo
   case settingsHarnessRoleHoldInvUser
   case settingsHarnessRoleHoldRepoLayer
   case settingsHarnessRoleHoldUserLayer
   case settingsHarnessRoleAssignCard
+  case settingsHarnessRoleAssignDbUnavail
   case settingsHarnessRoleEffective
   case settingsHarnessRoleGlobalLabel
   case settingsHarnessRoleWsLabel
@@ -884,9 +889,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessAssignHint
   case settingsHarnessAssignHintReset
   case settingsHarnessModelCrumb
+  case settingsHarnessModelCaption
   case settingsHarnessModelPlaceholder
   case settingsHarnessModelCustomTag
-  case settingsHarnessModelFreeInput
   case settingsHarnessModelCreateFmt
   case settingsHarnessModelUnconnInfo
   case settingsHarnessModelErrTooLong

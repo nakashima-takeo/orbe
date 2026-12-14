@@ -44,6 +44,18 @@ extension L10n {
       "Contains invisible or control characters, shown as \\u{XXXX}. "
         + "Review the full text carefully."
     ),
+    .settingsHarnessCatDescTruncWarn: (
+      "説明文は先頭 1,024 文字のみを表示しています。システムプロンプトへ反映される内容と原文を確認してください。",
+      "Showing only the first 1,024 characters of the description. "
+        + "Review the effective prompt text and raw text."
+    ),
+    .settingsHarnessCatEffectiveDescTitle: (
+      "システムプロンプトへ反映される説明", "Effective description in system prompt"
+    ),
+    .settingsHarnessCatCopyRawDesc: ("説明の原文をコピー", "Copy raw description"),
+    .settingsHarnessCatEffectiveDescEmpty: (
+      "（空：システムプロンプトには含まれません）", "(Empty: omitted from system prompt)"
+    ),
     .settingsHarnessCatTruncatedWarn: (
       "先頭 32,768 文字のみを表示しています。未表示の後半を含む全文が対象になります。",
       "Showing only the first 32,768 characters. "
@@ -51,9 +63,6 @@ extension L10n {
     ),
     .settingsHarnessCatEmptyBody: ("本文が空です。", "Body is empty."),
     .settingsHarnessCatMoreItems: ("他 %lld 件", "+%lld more"),
-    .settingsHarnessCatRevokeOnlyHint: (
-      "⌫ 信頼を取り消す   ←/esc 一覧へ戻る", "⌫ Revoke Trust   ←/esc Back to list"
-    ),
 
     // MARK: スキル
     .settingsHarnessSkillBreadcrumb: ("‹ スキル", "‹ Skills"),
@@ -125,12 +134,12 @@ extension L10n {
         + "and trust or assignment actions are paused."
     ),
     .settingsHarnessRoleSkippedOne: (
-      "サイズ上限（64 MiB）により未読込の未信頼リポジトリ役割が %lld 件あります（%@）。",
-      "%lld untrusted repository role was skipped due to the 64 MiB limit (%@)."
+      "サイズ上限（16 MiB）により未読込の未信頼リポジトリ役割が %lld 件あります（%@）。",
+      "%lld untrusted repository role was skipped due to the 16 MiB limit (%@)."
     ),
     .settingsHarnessRoleSkippedOther: (
-      "サイズ上限（64 MiB）により未読込の未信頼リポジトリ役割が %lld 件あります（%@）。",
-      "%lld untrusted repository roles were skipped due to the 64 MiB limit (%@)."
+      "サイズ上限（16 MiB）により未読込の未信頼リポジトリ役割が %lld 件あります（%@）。",
+      "%lld untrusted repository roles were skipped due to the 16 MiB limit (%@)."
     ),
     .settingsHarnessRoleIncomplete: (
       "役割一覧の読み込みが一部不完全です。権限やファイル構造を確認してください。",
@@ -176,6 +185,10 @@ extension L10n {
       "許可スキル・役割の指定なし（子セッションへ Skill / Agent ツールは未公開）",
       "No allowed skills or roles specified (Skill / Agent tools are not exposed to child sessions)"
     ),
+    .settingsHarnessRoleRefsUnresolved: (
+      "指定されたスキル・役割を解決できません（上の診断を確認してください）。",
+      "Declared skills or roles could not be resolved (see diagnostics above)."
+    ),
     .settingsHarnessRoleHoldUntrusted: (
       "未信頼のリポジトリ定義のため保留", "Held: untrusted repository definition"
     ),
@@ -188,6 +201,10 @@ extension L10n {
     ),
     .settingsHarnessRoleHoldUserLayer: ("ユーザー層が不完全なため保留", "Held: user layer incomplete"),
     .settingsHarnessRoleAssignCard: ("現在の担当割り当て", "Current Assignment"),
+    .settingsHarnessRoleAssignDbUnavail: (
+      "設定データベースを利用できないため、保存済みの担当割り当てを参照・変更できません。",
+      "Settings database is unavailable; saved role assignments cannot be viewed or changed."
+    ),
     .settingsHarnessRoleEffective: ("実効", "Effective"),
     .settingsHarnessRoleGlobalLabel: ("グローバル", "Global"),
     .settingsHarnessRoleWsLabel: ("この workspace", "This workspace"),
@@ -239,12 +256,12 @@ extension L10n {
     .settingsHarnessAssignHintReset: (
       "↵ 選択   ⌫ リセット   ⇥ スコープ   ←/esc 戻る", "↵ Select   ⌫ Reset   ⇥ Scope   ←/esc Back"
     ),
-    .settingsHarnessModelCrumb: ("‹ %@ — モデル (%@)", "‹ %@ — Model (%@)"),
+    .settingsHarnessModelCrumb: ("‹ モデル (%@)", "‹ Model (%@)"),
+    .settingsHarnessModelCaption: ("役割: %@", "Role: %@"),
     .settingsHarnessModelPlaceholder: (
       "モデルを検索または ID を自由入力", "Search models or enter a model ID"
     ),
     .settingsHarnessModelCustomTag: ("カスタム指定", "Custom"),
-    .settingsHarnessModelFreeInput: ("自由入力", "Custom input"),
     .settingsHarnessModelCreateFmt: ("「%@」を指定して保存", "Save custom model \"%@\""),
     .settingsHarnessModelUnconnInfo: (
       "未接続のためモデル候補は未取得です。モデル ID を入力して指定できます。",

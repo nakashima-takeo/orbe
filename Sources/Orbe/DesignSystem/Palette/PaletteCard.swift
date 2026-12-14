@@ -337,10 +337,7 @@ struct PaletteCard: View {
     let hoverEnter: () -> Void = { if row.enabled { model.hoverSelect(i) } }
     if let customContent = row.customContent {
       SelectableRow(selected: selected, action: tap, onHoverEnter: hoverEnter) { customContent }
-        .opacity(
-          !row.enabled
-            ? Theme.Opacity.disabled
-            : (row.dimmed && !selected ? Theme.Opacity.dormant : 1))
+        .opacity(row.dimmed && !selected ? Theme.Opacity.dormant : 1)
     } else {
       PaletteRow(
         title: row.label, selected: selected, showsChevron: row.chevron,

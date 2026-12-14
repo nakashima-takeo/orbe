@@ -240,8 +240,9 @@ final class HarnessSkillsSettingsTests: OrbeTestCase {
     let openModel = HarnessSkillDetailModel(
       entry: hiddenDescEntry, trustedDigest: digest, isConfigAvailable: true,
       canInsertIntoComposer: true, errorMessage: nil)
-    XCTAssertTrue(openModel.hasHiddenCharacters, "description のみの不可視文字も検知する")
-    XCTAssertEqual(openModel.descriptionPreview?.text, "安全\\u{202E}偽装")
+    XCTAssertEqual(
+      openModel.descriptionDisplay?.hasHiddenCharacters, true, "description のみの不可視文字も検知する")
+    XCTAssertEqual(openModel.descriptionDisplay?.rawPreview.text, "安全\\u{202E}偽装")
     XCTAssertFalse(openModel.bodyPreview?.containsHiddenCharacters ?? true)
     XCTAssertEqual(openModel.entry.body, "通常の本文")
 
@@ -254,9 +255,10 @@ final class HarnessSkillsSettingsTests: OrbeTestCase {
     let userModel = HarnessSkillDetailModel(
       entry: longDescEntry, trustedDigest: nil, isConfigAvailable: false,
       canInsertIntoComposer: true, errorMessage: nil)
-    XCTAssertEqual(userModel.descriptionPreview?.truncated, true)
-    XCTAssertEqual(userModel.descriptionPreview?.text.unicodeScalars.count, 1_024)
-    XCTAssertTrue(userModel.hasHiddenCharacters, "body 側の不可視文字も検知する")
+    XCTAssertEqual(userModel.descriptionDisplay?.rawPreview.truncated, true)
+    XCTAssertEqual(userModel.descriptionDisplay?.rawPreview.text.unicodeScalars.count, 1_024)
+    XCTAssertEqual(
+      userModel.bodyPreview?.containsHiddenCharacters, true, "body 側の不可視文字も検知する")
     XCTAssertFalse(userModel.isRepoBlockedByDb)
     XCTAssertTrue(userModel.canInsert, "ユーザー層スキルは DB 利用不可でも挿入可能")
 

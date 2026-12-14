@@ -113,8 +113,7 @@ struct HarnessCatalogSummary: Equatable, Sendable {
 /// 設定パレット 1 開封につき最大 1 回のバックグラウンド件数集計と世代管理を担うセッション。
 @MainActor
 final class HarnessCatalogSummarySession {
-  // deinit から安全にキャンセルするため Task 参照のみ nonisolated(unsafe) とする。
-  nonisolated(unsafe) private var activeTask: Task<Void, Never>?
+  private var activeTask: Task<Void, Never>?
   private var hasStarted = false
   private var generation: UInt64 = 0
   private(set) var summary: HarnessCatalogSummary?

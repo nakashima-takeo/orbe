@@ -59,9 +59,11 @@ enum HarnessCatalogEntryBadge: Equatable {
     }
     if input.validity == .invalid || input.untrustedReason == .digestUnavailable {
       let isReadOnlyFailure =
-        input.untrustedReason == .digestUnavailable
-        && (input.diagnostics.isEmpty
-          || input.diagnostics.allSatisfy { $0.code == .permissionDenied || $0.code == .unreadable })
+        (!input.diagnostics.isEmpty
+          && input.diagnostics.allSatisfy {
+            $0.code == .permissionDenied || $0.code == .unreadable
+          })
+        || (input.untrustedReason == .digestUnavailable && input.diagnostics.isEmpty)
       return isReadOnlyFailure ? .unreadable : .invalid
     }
     if input.canTrust && input.untrustedReason == .digestChanged {
@@ -124,14 +126,7 @@ enum HarnessCatalogEntryBadge: Equatable {
     }
   }
 
-  var badgeForeground: Color {
-    switch self {
-    case .active, .activeOverriding: Color.theme.success
-    case .untrusted, .changed: Color.theme.stateWaiting
-    case .invalid, .unreadable, .dbUnavailable: Color.theme.danger
-    case .overridden, .absentTrust: Color.theme.textMuted
-    }
-  }
+  var badgeForeground: Color { glyphColor }
 
   var badgeBackground: Color {
     switch self {
@@ -147,6 +142,7 @@ enum HarnessCatalogEntryBadge: Equatable {
 enum HarnessCatalogPresentation {
   static let maxSkippedPreviewNames = 5
   static let maxDescriptionDisplayScalars = 1_024
+  static let maxEffectiveDescriptionDisplayScalars = HarnessTextSanitizer.maxToolTitleLimit * 10
 
   static func safeDisplayName(_ raw: String) -> String {
     let cleaned = HarnessTextSanitizer.sanitizeTitle(raw, limit: 120)
@@ -165,11 +161,11 @@ enum HarnessCatalogPresentation {
   ) -> String {
     var parts = [layerLabel(source, l10n: l10n), l10n.string(badge.listStatusKey)]
     switch overrideStatus {
-    case .overrideCandidate:
+    case .overrideCandidate where badge == .untrusted || badge == .changed:
       parts.append(l10n.string(.settingsHarnessCatNoteCandidate))
     case .protectedFromCandidate:
       parts.append(l10n.string(.settingsHarnessCatNoteProtected))
-    case .none, .overridesUser, .overriddenByRepository:
+    case .none, .overrideCandidate, .overridesUser, .overriddenByRepository:
       break
     }
     return parts.joined(separator: " · ")

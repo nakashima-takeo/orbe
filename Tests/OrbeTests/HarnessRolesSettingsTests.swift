@@ -192,7 +192,7 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
 
     let open = HarnessRoleDetailModel(
       entry: entry, trustedDigest: nil, isConfigAvailable: true, errorMessage: nil)
-    XCTAssertTrue(open.hasHiddenCharacters, "description 側の不可視文字も検知する")
+    XCTAssertEqual(open.descriptionDisplay?.hasHiddenCharacters, true, "description 側の不可視文字も検知する")
 
     let l10n = LocalizationStore(language: .ja)
     let reasons: [HarnessReferenceHoldReason] = [

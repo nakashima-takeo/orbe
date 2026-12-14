@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// スキル・役割一覧および割り当て編集用のカスタム行コンテンツ。
-/// 非活性行でもアイコン・補足・シェブロンを落とさず、`PaletteCard` 側で淡色＋タップ遮断する。
+/// 非活性行でもアイコン・補足・シェブロンを落とさず、本ビュー側で淡色化し `PaletteCard` 側でタップ遮断する。
 struct HarnessCatalogRowContent: View {
   let leading: AnyView?
   let title: String
@@ -10,6 +10,7 @@ struct HarnessCatalogRowContent: View {
   var trailingMeta: String?
   var inherited = false
   var showsChevron = true
+  var isEnabled = true
 
   @Environment(\.chromeFontResolver) private var fontResolver
 
@@ -48,6 +49,7 @@ struct HarnessCatalogRowContent: View {
           .foregroundStyle(Color.theme.textMuted)
       }
     }
+    .opacity(isEnabled ? 1 : Theme.Opacity.disabled)
   }
 }
 
@@ -65,6 +67,8 @@ struct HarnessCatalogBadgeView: View {
     }
     .font(Font.theme.meta)
     .foregroundStyle(badge.badgeForeground)
+    .lineLimit(1)
+    .fixedSize()
     .padding(.horizontal, Theme.Space.note)
     .padding(.vertical, Theme.Space.hair)
     .background(RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(badge.badgeBackground))
@@ -80,6 +84,8 @@ struct HarnessCatalogLayerPill: View {
     Text(HarnessCatalogPresentation.layerLabel(source, l10n: l10n))
       .font(Font.theme.meta)
       .foregroundStyle(Color.theme.textSecondary)
+      .lineLimit(1)
+      .fixedSize()
       .padding(.horizontal, Theme.Space.note)
       .padding(.vertical, Theme.Space.hair)
       .background(
@@ -196,7 +202,6 @@ struct HarnessCatalogDiagnosticsCard: View {
 struct HarnessUntrustedBodyPreview: View {
   let rawBody: String
   let bodyPreview: HarnessSettingsContext.UntrustedDisplayPreview
-  let hasHiddenCharacters: Bool
   let resetKey: String
   let onCopyRawBody: (String) -> Void
 
@@ -207,7 +212,7 @@ struct HarnessUntrustedBodyPreview: View {
     let isEmpty = HarnessInstructionText.trimUnicodeWhitespace(rawBody).isEmpty
     VStack(alignment: .leading, spacing: Theme.Space.step) {
       headerRow
-      if hasHiddenCharacters {
+      if bodyPreview.containsHiddenCharacters {
         HarnessSettingsBanner(
           style: .warning, message: l10n.string(.settingsHarnessCatHiddenWarn))
       }

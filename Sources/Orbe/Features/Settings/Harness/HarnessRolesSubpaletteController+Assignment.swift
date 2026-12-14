@@ -8,10 +8,10 @@ extension HarnessRolesSubpaletteController {
     detailError = nil
     assignmentError = nil
     pickerError = nil
-    let scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab = .global
+    let scopeTab: ScopeTab = .global
     page = .assignment(roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
-    pendingSelectAssignmentEditRow = defaultAssignmentSelection(
-      roleName: roleName, scopeTab: scopeTab)
+    pendingSelection = .assignmentEditRow(
+      defaultAssignmentSelection(roleName: roleName, scopeTab: scopeTab))
     host.requestRebuild(refocus: true)
   }
 
@@ -21,7 +21,7 @@ extension HarnessRolesSubpaletteController {
     switch returnTo {
     case .list:
       page = .list(.assignments)
-      pendingSelectAssignmentListRole = roleName
+      pendingSelection = .assignmentListRole(roleName)
     case .detail(let identity):
       page = .detail(identity)
     }
@@ -30,19 +30,19 @@ extension HarnessRolesSubpaletteController {
 
   func leaveModelPicker(
     roleName: String,
-    scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab,
+    scopeTab: ScopeTab,
     returnTo: AssignmentReturnTarget
   ) {
     pickerError = nil
     pendingClearQuery = true
     page = .assignment(roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
-    pendingSelectAssignmentEditRow = .model
+    pendingSelection = .assignmentEditRow(.model)
     host.requestRebuild(refocus: true)
   }
 
   func switchAssignmentScope(
     roleName: String,
-    nextScope: HarnessRoleAssignmentRows.AssignmentScopeTab,
+    nextScope: ScopeTab,
     returnTo: AssignmentReturnTarget
   ) {
     guard case .assignment(_, let currentScope, _) = page, currentScope != nextScope else {
@@ -50,22 +50,23 @@ extension HarnessRolesSubpaletteController {
     }
     assignmentError = nil
     page = .assignment(roleName: roleName, scopeTab: nextScope, returnTo: returnTo)
-    pendingSelectAssignmentEditRow = defaultAssignmentSelection(
-      roleName: roleName, scopeTab: nextScope)
+    pendingSelection = .assignmentEditRow(
+      defaultAssignmentSelection(roleName: roleName, scopeTab: nextScope))
     host.requestRebuild(refocus: true)
   }
 
   func renderAssignment(
     roleName: String,
-    scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab,
+    scopeTab: ScopeTab,
     into palette: PaletteModel
   ) -> Int? {
+    let pending = pendingSelection
+    pendingSelection = nil
     let l10n = host.localization
     let safeRole = HarnessCatalogPresentation.safeDisplayName(roleName)
     let resolved = configSnapshot.resolveRoleAssignment(
       for: roleName, workspaceId: context.workspaceId)
-    let currentAssignment =
-      scopeTab == .global ? resolved.globalAssignment : resolved.workspaceOverride
+    let currentAssignment = scopeTab.assignment(in: resolved)
 
     palette.fieldVisible = false
     palette.fieldIsFilter = false
@@ -95,8 +96,7 @@ extension HarnessRolesSubpaletteController {
     assignmentEditRows = built.kinds
     palette.rows = built.items
 
-    if let preferred = pendingSelectAssignmentEditRow {
-      pendingSelectAssignmentEditRow = nil
+    if case .assignmentEditRow(let preferred) = pending {
       return assignmentEditRows.firstIndex(of: preferred)
     }
     return nil
@@ -104,16 +104,17 @@ extension HarnessRolesSubpaletteController {
 
   func renderModelPicker(
     roleName: String,
-    scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab,
+    scopeTab: ScopeTab,
     kind: HarnessAgentKind,
     into palette: PaletteModel
   ) -> Int? {
+    let pending = pendingSelection
+    pendingSelection = nil
     let l10n = host.localization
     let safeRole = HarnessCatalogPresentation.safeDisplayName(roleName)
     let resolved = configSnapshot.resolveRoleAssignment(
       for: roleName, workspaceId: context.workspaceId)
-    let currentAssignment =
-      scopeTab == .global ? resolved.globalAssignment : resolved.workspaceOverride
+    let currentAssignment = scopeTab.assignment(in: resolved)
     let currentModel = currentAssignment?.kind == kind ? currentAssignment?.model : nil
     let options = HarnessRoleAssignmentRows.sanitizedCachedOptions(
       from: context.cachedModelChoice(kind))
@@ -122,10 +123,10 @@ extension HarnessRolesSubpaletteController {
     palette.fieldIsFilter = false
     palette.placeholder = l10n.string(.settingsHarnessModelPlaceholder)
     palette.segments = []
-    palette.caption = ""
+    palette.caption = l10n.format(.settingsHarnessModelCaption, safeRole)
     palette.customBody = nil
     palette.customBodyFocusesCard = false
-    palette.breadcrumb = l10n.format(.settingsHarnessModelCrumb, safeRole, kind.rawValue)
+    palette.breadcrumb = l10n.format(.settingsHarnessModelCrumb, kind.rawValue)
     let scopeLabel = l10n.string(
       scopeTab == .global ? .settingsHarnessRoleGlobalLabel : .settingsHarnessRoleWsLabel)
     palette.headerPills = [
@@ -143,20 +144,21 @@ extension HarnessRolesSubpaletteController {
     modelPickerRows = built.kinds
     palette.rows = built.items
 
-    if pendingSelectPickerInitial {
-      pendingSelectPickerInitial = false
+    switch pending {
+    case .modelPickerInitial:
       return initialPickerSelection(currentModel: currentModel)
-    }
-    if pendingSelectPickerFirstEnabled {
-      pendingSelectPickerFirstEnabled = false
+    case .modelPickerFirstEnabled:
       return built.items.firstIndex(where: \.enabled)
+    case .modelPickerRow(let rowKind):
+      return modelPickerRows.firstIndex(of: rowKind) ?? built.items.firstIndex(where: \.enabled)
+    default:
+      return nil
     }
-    return nil
   }
 
   func activateAssignmentRow(
     roleName: String,
-    scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab,
+    scopeTab: ScopeTab,
     returnTo: AssignmentReturnTarget
   ) {
     let idx = host.selectedIndex
@@ -175,7 +177,7 @@ extension HarnessRolesSubpaletteController {
 
   func rightArrowAssignmentRow(
     roleName: String,
-    scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab,
+    scopeTab: ScopeTab,
     returnTo: AssignmentReturnTarget
   ) -> Bool {
     let idx = host.selectedIndex
@@ -189,42 +191,44 @@ extension HarnessRolesSubpaletteController {
 
   func resetAssignment(
     roleName: String,
-    scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab,
+    scopeTab: ScopeTab,
     returnTo: AssignmentReturnTarget
   ) {
     guard catalog.full.isConfigAvailable else { return }
     let resolved = configSnapshot.resolveRoleAssignment(
       for: roleName, workspaceId: context.workspaceId)
-    let existing = scopeTab == .global ? resolved.globalAssignment : resolved.workspaceOverride
-    guard existing != nil else { return }
+    guard scopeTab.assignment(in: resolved) != nil else { return }
+    let retryRow: HarnessRoleAssignmentRows.AssignmentEditRowKind =
+      assignmentEditRows.indices.contains(host.selectedIndex)
+      ? assignmentEditRows[host.selectedIndex] : .inheritOrReset
     assignmentError = nil
-    let scope: HarnessRoleAssignmentScope =
-      scopeTab == .global ? .global : .workspace(context.workspaceId)
     do {
-      try context.configStore.removeRoleAssignment(for: roleName, scope: scope)
+      try context.configStore.removeRoleAssignment(
+        for: roleName, scope: scopeTab.storeScope(workspaceId: context.workspaceId))
       reloadCatalog()
-      pendingSelectAssignmentEditRow = .inheritOrReset
+      pendingSelection = .assignmentEditRow(.inheritOrReset)
     } catch {
-      handleAssignmentWriteFailure(error, roleName: roleName, returnTo: returnTo)
+      handleAssignmentWriteFailure(
+        error, roleName: roleName, retryRow: retryRow, returnTo: returnTo)
     }
     host.requestRebuild(refocus: true)
   }
 
   func activateModelPickerRow(
     roleName: String,
-    scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab,
+    scopeTab: ScopeTab,
     kind: HarnessAgentKind,
     returnTo: AssignmentReturnTarget
   ) {
     let idx = host.selectedIndex
     guard catalog.full.isConfigAvailable, modelPickerRows.indices.contains(idx) else { return }
-    switch modelPickerRows[idx] {
-    case .cliDefault:
-      saveModel(nil, kind: kind, roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
+    let rowKind = modelPickerRows[idx]
+    switch rowKind {
+    case .cliDefault, .cachedOption, .createCustom:
+      saveModel(
+        for: rowKind, kind: kind, roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
     case .currentCustom:
       leaveModelPicker(roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
-    case .cachedOption(let value), .createCustom(let value):
-      saveModel(value, kind: kind, roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
     case .banner, .info:
       break
     }
@@ -233,115 +237,117 @@ extension HarnessRolesSubpaletteController {
   private func selectCLI(
     _ kind: HarnessAgentKind,
     roleName: String,
-    scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab,
+    scopeTab: ScopeTab,
     returnTo: AssignmentReturnTarget
   ) {
     let resolved = configSnapshot.resolveRoleAssignment(
       for: roleName, workspaceId: context.workspaceId)
-    let existing = scopeTab == .global ? resolved.globalAssignment : resolved.workspaceOverride
-    guard existing?.kind != kind else { return }
+    guard scopeTab.assignment(in: resolved)?.kind != kind else { return }
     assignmentError = nil
-    let scope: HarnessRoleAssignmentScope =
-      scopeTab == .global ? .global : .workspace(context.workspaceId)
     do {
       try context.configStore.setRoleAssignment(
-        HarnessRoleAssignment(kind: kind, model: nil), for: roleName, scope: scope)
+        HarnessRoleAssignment(kind: kind, model: nil), for: roleName,
+        scope: scopeTab.storeScope(workspaceId: context.workspaceId))
       reloadCatalog()
-      pendingSelectAssignmentEditRow = .cli(kind)
+      pendingSelection = .assignmentEditRow(.cli(kind))
     } catch {
-      handleAssignmentWriteFailure(error, roleName: roleName, returnTo: returnTo)
+      handleAssignmentWriteFailure(
+        error, roleName: roleName, retryRow: .cli(kind), returnTo: returnTo)
     }
     host.requestRebuild(refocus: true)
   }
 
   private func openModelPicker(
     roleName: String,
-    scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab,
+    scopeTab: ScopeTab,
     returnTo: AssignmentReturnTarget
   ) {
     let resolved = configSnapshot.resolveRoleAssignment(
       for: roleName, workspaceId: context.workspaceId)
-    let current = scopeTab == .global ? resolved.globalAssignment : resolved.workspaceOverride
-    guard let kind = current?.kind else { return }
+    guard let kind = scopeTab.assignment(in: resolved)?.kind else { return }
     assignmentError = nil
     pickerError = nil
     pendingClearQuery = true
-    pendingSelectPickerInitial = true
+    pendingSelection = .modelPickerInitial
     page = .assignmentModelPicker(
       roleName: roleName, scopeTab: scopeTab, kind: kind, returnTo: returnTo)
     host.requestRebuild(refocus: true)
   }
 
   private func saveModel(
-    _ model: String?,
+    for rowKind: HarnessRoleAssignmentRows.ModelPickerRowKind,
     kind: HarnessAgentKind,
     roleName: String,
-    scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab,
+    scopeTab: ScopeTab,
     returnTo: AssignmentReturnTarget
   ) {
+    let model: String?
+    switch rowKind {
+    case .cliDefault:
+      model = nil
+    case .cachedOption(let value), .createCustom(let value):
+      model = value
+    case .currentCustom, .banner, .info:
+      return
+    }
     let resolved = configSnapshot.resolveRoleAssignment(
       for: roleName, workspaceId: context.workspaceId)
-    let existing = scopeTab == .global ? resolved.globalAssignment : resolved.workspaceOverride
+    let existing = scopeTab.assignment(in: resolved)
     if existing?.kind == kind && existing?.model == model {
       leaveModelPicker(roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
       return
     }
     pickerError = nil
-    let scope: HarnessRoleAssignmentScope =
-      scopeTab == .global ? .global : .workspace(context.workspaceId)
     do {
       try context.configStore.setRoleAssignment(
-        HarnessRoleAssignment(kind: kind, model: model), for: roleName, scope: scope)
+        HarnessRoleAssignment(kind: kind, model: model), for: roleName,
+        scope: scopeTab.storeScope(workspaceId: context.workspaceId))
       reloadCatalog()
       leaveModelPicker(roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
     } catch {
-      handlePickerWriteFailure(error, roleName: roleName, returnTo: returnTo)
+      handlePickerWriteFailure(
+        error, roleName: roleName, retryRow: rowKind, returnTo: returnTo)
     }
   }
 
   private func handleAssignmentWriteFailure(
-    _ error: Error, roleName: String, returnTo: AssignmentReturnTarget
+    _ error: Error,
+    roleName: String,
+    retryRow: HarnessRoleAssignmentRows.AssignmentEditRowKind,
+    returnTo: AssignmentReturnTarget
   ) {
     let message = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
     if !context.configStore.isAvailable {
-      reloadCatalog()
-      overviewError = message
-      assignmentError = nil
-      pickerError = nil
-      pendingClearQuery = true
-      page = .list(returnTo == .list ? .assignments : .catalog)
-      pendingSelectAssignmentListRole = roleName
+      recoverFromBrokenDatabase(message: message, roleName: roleName, returnTo: returnTo)
     } else {
       assignmentError = message
+      pendingSelection = .assignmentEditRow(retryRow)
     }
   }
 
   private func handlePickerWriteFailure(
-    _ error: Error, roleName: String, returnTo: AssignmentReturnTarget
+    _ error: Error,
+    roleName: String,
+    retryRow: HarnessRoleAssignmentRows.ModelPickerRowKind,
+    returnTo: AssignmentReturnTarget
   ) {
     let message = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
     if !context.configStore.isAvailable {
-      reloadCatalog()
-      overviewError = message
-      assignmentError = nil
-      pickerError = nil
-      pendingClearQuery = true
-      page = .list(returnTo == .list ? .assignments : .catalog)
-      pendingSelectAssignmentListRole = roleName
+      recoverFromBrokenDatabase(message: message, roleName: roleName, returnTo: returnTo)
       host.requestRebuild(refocus: true)
     } else {
       pickerError = message
+      pendingSelection = .modelPickerRow(retryRow)
       host.requestRebuild(refocus: false)
     }
   }
 
   private func defaultAssignmentSelection(
-    roleName: String, scopeTab: HarnessRoleAssignmentRows.AssignmentScopeTab
+    roleName: String, scopeTab: ScopeTab
   ) -> HarnessRoleAssignmentRows.AssignmentEditRowKind {
     let resolved = configSnapshot.resolveRoleAssignment(
       for: roleName, workspaceId: context.workspaceId)
-    let current = scopeTab == .global ? resolved.globalAssignment : resolved.workspaceOverride
-    if let kind = current?.kind {
+    if let kind = scopeTab.assignment(in: resolved)?.kind {
       return .cli(kind)
     }
     return .inheritOrReset

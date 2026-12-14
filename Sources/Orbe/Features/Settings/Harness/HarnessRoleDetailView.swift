@@ -7,7 +7,7 @@ struct HarnessRoleDetailModel {
   let isConfigAvailable: Bool
   let errorMessage: String?
   let badge: HarnessCatalogEntryBadge
-  let descriptionPreview: HarnessSettingsContext.UntrustedDisplayPreview?
+  let descriptionDisplay: HarnessCatalogDescriptionDisplay?
   let bodyPreview: HarnessSettingsContext.UntrustedDisplayPreview?
 
   init(
@@ -23,10 +23,7 @@ struct HarnessRoleDetailModel {
     self.errorMessage = errorMessage
     self.badge = HarnessCatalogEntryBadge.classify(
       role: entry, isConfigAvailable: isConfigAvailable)
-    self.descriptionPreview = entry.description.map {
-      HarnessSettingsContext.formatForUntrustedDisplay(
-        $0, maxScalars: HarnessCatalogPresentation.maxDescriptionDisplayScalars)
-    }
+    self.descriptionDisplay = entry.description.map(HarnessCatalogDescriptionDisplay.init(raw:))
     self.bodyPreview = entry.body.map { HarnessSettingsContext.formatForUntrustedDisplay($0) }
   }
 
@@ -34,13 +31,8 @@ struct HarnessRoleDetailModel {
   var loadedDigest: String? { isRepoBlockedByDb ? nil : entry.digestSHA256 }
   var canTrust: Bool { isConfigAvailable && entry.canTrust }
   var canRevoke: Bool { isConfigAvailable && entry.source == .repository && trustedDigest != nil }
-  var canEditAssignment: Bool {
-    isConfigAvailable && HarnessCatalogIdentifier.isValidRoleName(entry.name)
-  }
-  var hasHiddenCharacters: Bool {
-    (descriptionPreview?.containsHiddenCharacters ?? false)
-      || (bodyPreview?.containsHiddenCharacters ?? false)
-  }
+  var hasValidRoleName: Bool { HarnessCatalogIdentifier.isValidRoleName(entry.name) }
+  var canEditAssignment: Bool { isConfigAvailable && hasValidRoleName }
 
   var detailHintKey: L10nKey {
     switch (canTrust, canEditAssignment, canRevoke) {
@@ -50,7 +42,7 @@ struct HarnessRoleDetailModel {
     case (true, false, false): .settingsHarnessSharedDetailHintTrustOnly
     case (false, true, true): .settingsHarnessRoleHintAssignRev
     case (false, true, false): .settingsHarnessRoleHintAssign
-    case (false, false, true): .settingsHarnessCatRevokeOnlyHint
+    case (false, false, true): .settingsHarnessSharedDetailHintRevoke
     case (false, false, false): .settingsHarnessSharedDetailHintBackOnly
     }
   }
@@ -62,14 +54,42 @@ struct HarnessRoleDetailView: View {
   let onTrust: () -> Void
   let onRevoke: () -> Void
   let onOpenAssignment: () -> Void
-  let onCopyRawBody: (String) -> Void
+  let onCopyRawText: (String) -> Void
 
   @Environment(\.localization) private var l10n
 
+  private var resetKey: String {
+    "\(model.entry.source.rawValue):\(model.entry.name):\(model.loadedDigest ?? "")"
+  }
+
+  private var dbUnavailableMessage: String? {
+    if model.isRepoBlockedByDb {
+      return l10n.string(.settingsHarnessRoleDbUnavail)
+    }
+    if !model.isConfigAvailable && model.hasValidRoleName {
+      return l10n.string(.settingsHarnessRoleAssignDbUnavail)
+    }
+    return nil
+  }
+
   var body: some View {
+    let safeName = HarnessCatalogPresentation.safeDisplayName(model.entry.name)
     VStack(alignment: .leading, spacing: Theme.Space.beat) {
-      topBanners
-      headerSection
+      HarnessCatalogDetailBanners(
+        dbUnavailableMessage: dbUnavailableMessage,
+        errorMessage: model.errorMessage,
+        overrideWarningMessage: model.canTrust && model.entry.overrideStatus == .overrideCandidate
+          ? l10n.string(.settingsHarnessRoleOverrideWarn) : nil,
+        overriddenMessage: model.entry.overrideStatus == .overriddenByRepository
+          ? l10n.string(.settingsHarnessRoleOverridden) : nil)
+      HarnessCatalogDetailHeader(
+        title: safeName,
+        source: model.entry.source,
+        badge: model.badge,
+        descriptionDisplay: model.descriptionDisplay,
+        path: model.entry.filePath,
+        resetKey: resetKey,
+        onCopyRawText: onCopyRawText)
       if model.entry.source == .repository {
         HarnessCatalogDigestCard(
           digestLabel: l10n.string(.settingsHarnessRoleDigestLabel),
@@ -78,16 +98,18 @@ struct HarnessRoleDetailView: View {
           footnote: l10n.string(.settingsHarnessRoleDigestNote))
       }
       HarnessCatalogDiagnosticsCard(diagnostics: model.entry.diagnostics)
-      referencesCard
-      assignmentCard
+      if model.entry.body != nil {
+        referencesCard
+      }
+      if model.hasValidRoleName {
+        assignmentCard
+      }
       if let rawBody = model.entry.body, let bodyPreview = model.bodyPreview {
         HarnessUntrustedBodyPreview(
           rawBody: rawBody,
           bodyPreview: bodyPreview,
-          hasHiddenCharacters: model.hasHiddenCharacters,
-          resetKey:
-            "\(model.entry.source.rawValue):\(model.entry.name):\(model.loadedDigest ?? "")",
-          onCopyRawBody: onCopyRawBody)
+          resetKey: resetKey,
+          onCopyRawBody: onCopyRawText)
       }
       if model.canTrust || model.canRevoke {
         actionRow
@@ -98,65 +120,6 @@ struct HarnessRoleDetailView: View {
     .padding(.bottom, Theme.Space.bar)
   }
 
-  @ViewBuilder private var topBanners: some View {
-    if model.isRepoBlockedByDb {
-      HarnessSettingsBanner(
-        style: .danger, message: l10n.string(.settingsHarnessRoleDbUnavail))
-    }
-    if let errorMessage = model.errorMessage {
-      HarnessSettingsBanner(style: .danger, message: errorMessage)
-    }
-    if model.entry.overrideStatus == .overrideCandidate {
-      HarnessSettingsBanner(
-        style: .warning, message: l10n.string(.settingsHarnessRoleOverrideWarn))
-    }
-    if model.entry.overrideStatus == .overriddenByRepository {
-      Text(l10n.string(.settingsHarnessRoleOverridden))
-        .font(Font.theme.bodySmall)
-        .foregroundStyle(Color.theme.textMuted)
-        .padding(.vertical, Theme.Space.step)
-        .padding(.horizontal, Theme.Space.beat)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.bgSunken))
-        .overlay(
-          RoundedRectangle(cornerRadius: Theme.Radius.md)
-            .strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline))
-    }
-  }
-
-  private var headerSection: some View {
-    let safeName = HarnessCatalogPresentation.safeDisplayName(model.entry.name)
-    return VStack(alignment: .leading, spacing: Theme.Space.tick) {
-      HStack(spacing: Theme.Space.step) {
-        Text(safeName)
-          .font(Font.theme.labelStrong)
-          .foregroundStyle(Color.theme.textPrimary)
-          .lineLimit(1)
-          .truncationMode(.tail)
-        HarnessCatalogLayerPill(source: model.entry.source)
-        HarnessCatalogBadgeView(badge: model.badge)
-        Spacer(minLength: 0)
-      }
-      if let desc = model.descriptionPreview, !desc.text.isEmpty {
-        Text(desc.text)
-          .font(Font.theme.bodySmall)
-          .foregroundStyle(Color.theme.textSecondary)
-          .textSelection(.enabled)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      if model.entry.body == nil, model.descriptionPreview?.containsHiddenCharacters == true {
-        HarnessSettingsBanner(
-          style: .warning, message: l10n.string(.settingsHarnessCatHiddenWarn))
-      }
-      Text(HarnessSettingsContext.abbreviateHomePath(model.entry.filePath))
-        .font(Font.theme.meta)
-        .foregroundStyle(Color.theme.textMuted)
-        .lineLimit(1)
-        .truncationMode(.middle)
-        .textSelection(.enabled)
-    }
-  }
-
   private var referencesCard: some View {
     let hasSkills = !model.entry.resolvedSkills.isEmpty || !model.entry.heldSkills.isEmpty
     let hasRoles = !model.entry.resolvedRoles.isEmpty || !model.entry.heldRoles.isEmpty
@@ -165,7 +128,11 @@ struct HarnessRoleDetailView: View {
         .font(Font.theme.meta)
         .foregroundStyle(Color.theme.textMuted)
       if !hasSkills && !hasRoles {
-        Text(l10n.string(.settingsHarnessRoleRefsEmpty))
+        let emptyKey: L10nKey =
+          model.entry.allowedSkillNames.isEmpty && model.entry.allowedRoleNames.isEmpty
+          ? .settingsHarnessRoleRefsEmpty
+          : .settingsHarnessRoleRefsUnresolved
+        Text(l10n.string(emptyKey))
           .font(Font.theme.bodySmall)
           .foregroundStyle(Color.theme.textMuted)
           .fixedSize(horizontal: false, vertical: true)
@@ -247,21 +214,29 @@ struct HarnessRoleDetailView: View {
             .buttonStyle(DSSecondaryButtonStyle())
         }
       }
-      Grid(
-        alignment: .leadingFirstTextBaseline,
-        horizontalSpacing: Theme.Space.beat, verticalSpacing: Theme.Space.tick
-      ) {
-        assignmentSummaryRow(
-          label: l10n.string(.settingsHarnessRoleEffective),
-          value: HarnessCatalogPresentation.formatAssignment(resolved.assignment, l10n: l10n))
-        assignmentSummaryRow(
-          label: l10n.string(.settingsHarnessRoleGlobalLabel),
-          value: HarnessCatalogPresentation.formatAssignment(resolved.globalAssignment, l10n: l10n))
-        assignmentSummaryRow(
-          label: l10n.string(.settingsHarnessRoleWsLabel),
-          value: resolved.workspaceOverride.map {
-            HarnessCatalogPresentation.formatAssignment($0, l10n: l10n)
-          } ?? l10n.string(.settingsHarnessRoleInheritGlobal))
+      if model.isConfigAvailable {
+        Grid(
+          alignment: .leadingFirstTextBaseline,
+          horizontalSpacing: Theme.Space.beat, verticalSpacing: Theme.Space.tick
+        ) {
+          assignmentSummaryRow(
+            label: l10n.string(.settingsHarnessRoleEffective),
+            value: HarnessCatalogPresentation.formatAssignment(resolved.assignment, l10n: l10n))
+          assignmentSummaryRow(
+            label: l10n.string(.settingsHarnessRoleGlobalLabel),
+            value: HarnessCatalogPresentation.formatAssignment(
+              resolved.globalAssignment, l10n: l10n))
+          assignmentSummaryRow(
+            label: l10n.string(.settingsHarnessRoleWsLabel),
+            value: resolved.workspaceOverride.map {
+              HarnessCatalogPresentation.formatAssignment($0, l10n: l10n)
+            } ?? l10n.string(.settingsHarnessRoleInheritGlobal))
+        }
+      } else {
+        Text(l10n.string(.settingsHarnessRoleAssignDbUnavail))
+          .font(Font.theme.bodySmall)
+          .foregroundStyle(Color.theme.textMuted)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
     .padding(.vertical, Theme.Space.step)

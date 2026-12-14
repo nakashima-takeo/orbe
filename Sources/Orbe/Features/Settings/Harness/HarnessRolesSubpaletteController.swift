@@ -24,6 +24,16 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
       returnTo: AssignmentReturnTarget)
   }
 
+  enum PendingSelection: Equatable {
+    case catalogRow(HarnessRoleRows.CatalogRowKind)
+    case catalogTabAnchor(String?)
+    case assignmentListRole(String?)
+    case assignmentEditRow(HarnessRoleAssignmentRows.AssignmentEditRowKind)
+    case modelPickerInitial
+    case modelPickerFirstEnabled
+    case modelPickerRow(HarnessRoleAssignmentRows.ModelPickerRowKind)
+  }
+
   let context: HarnessSettingsContext
   let summarySession: HarnessCatalogSummarySession
   let host: SettingsSubpaletteHost
@@ -39,12 +49,8 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
   var detailError: String?
   var assignmentError: String?
   var pickerError: String?
-  var pendingSelectCatalogRow: HarnessRoleRows.CatalogRowKind?
-  var pendingSelectAssignmentListRole: String?
-  var pendingSelectAssignmentEditRow: HarnessRoleAssignmentRows.AssignmentEditRowKind?
+  var pendingSelection: PendingSelection?
   var pendingClearQuery = false
-  var pendingSelectPickerInitial = false
-  var pendingSelectPickerFirstEnabled = false
 
   init(
     context: HarnessSettingsContext,
@@ -191,7 +197,7 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
   func handleQueryChange() {
     guard case .assignmentModelPicker = page else { return }
     pickerError = nil
-    pendingSelectPickerFirstEnabled = true
+    pendingSelection = .modelPickerFirstEnabled
     host.requestRebuild(refocus: false)
   }
 
@@ -214,185 +220,30 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
   func canEditAssignment(for entry: HarnessRoleCatalogEntry) -> Bool {
     catalog.full.isConfigAvailable && HarnessCatalogIdentifier.isValidRoleName(entry.name)
   }
-}
 
-extension HarnessRolesSubpaletteController {
-  private func resetNonInputChrome(into palette: PaletteModel) {
-    palette.fieldVisible = false
-    palette.fieldIsFilter = false
-    palette.placeholder = ""
-    palette.segments = []
-    palette.caption = ""
-    palette.headerPills = [context.targetHeaderPill(l10n: host.localization)]
-  }
-
-  private func renderList(tab: ListTab, into palette: PaletteModel) -> Int? {
-    let l10n = host.localization
-    let full = catalog.full
-    resetNonInputChrome(into: palette)
-    palette.customBody = nil
-    palette.customBodyFocusesCard = false
-    palette.breadcrumb = l10n.string(.settingsHarnessRoleBreadcrumb)
-    palette.segments = HarnessRoleRows.buildListSegments(
-      full: full, configSnapshot: configSnapshot,
-      workspaceId: context.workspaceId, activeTab: tab, l10n: l10n)
-
-    switch tab {
-    case .catalog:
-      palette.hint = l10n.string(.settingsHarnessRoleListHint)
-      let built = HarnessRoleRows.buildCatalogList(
-        full: full, configSnapshot: configSnapshot, context: context,
-        overviewError: overviewError, l10n: l10n)
-      catalogRows = built.kinds
-      assignmentListRows = []
-      palette.rows = built.items
-      defer { pendingSelectCatalogRow = nil }
-      return pendingSelectCatalogRow.flatMap { catalogRows.firstIndex(of: $0) }
-    case .assignments:
-      palette.hint = l10n.string(.settingsHarnessRoleAssignHint)
-      let built = HarnessRoleRows.buildAssignmentsList(
-        full: full, configSnapshot: configSnapshot, context: context,
-        overviewError: overviewError, l10n: l10n)
-      assignmentListRows = built.kinds
-      catalogRows = []
-      palette.rows = built.items
-      defer { pendingSelectAssignmentListRole = nil }
-      return pendingSelectAssignmentListRole.flatMap {
-        assignmentListRows.firstIndex(of: .roleName($0))
-      }
-    }
-  }
-
-  private func prepareDetailChrome(displayName: String, into palette: PaletteModel) {
-    resetNonInputChrome(into: palette)
-    palette.rows = []
-    palette.breadcrumb = host.localization.format(.settingsHarnessRoleDetailCrumb, displayName)
-    palette.customBodyFocusesCard = true
-  }
-
-  private func renderDetail(entry: HarnessRoleCatalogEntry, into palette: PaletteModel) {
-    let safeName = HarnessCatalogPresentation.safeDisplayName(entry.name)
-    let recorded = entry.source == .repository ? trustedDigest(for: entry.name) : nil
-    let detailModel = HarnessRoleDetailModel(
-      entry: entry, trustedDigest: recorded,
-      isConfigAvailable: catalog.full.isConfigAvailable, errorMessage: detailError)
-
-    prepareDetailChrome(displayName: safeName, into: palette)
-    palette.customBody = AnyView(
-      HarnessRoleDetailView(
-        model: detailModel,
-        onTrust: { [weak self] in self?.trustRole(entry) },
-        onRevoke: { [weak self] in
-          self?.revokeTrust(name: entry.name, returnToListOnSuccess: false)
-        },
-        onOpenAssignment: { [weak self] in
-          self?.openAssignment(roleName: entry.name, returnTo: .detail(entry.identity))
-        },
-        onCopyRawBody: { [context] raw in context.copyToClipboard(raw) }))
-    palette.hint = host.localization.string(detailModel.detailHintKey)
-  }
-
-  private func renderAbsentTrust(
-    name: String, recordedDigest: String, into palette: PaletteModel
+  func recoverFromBrokenDatabase(
+    message: String, targetTab: ListTab, selection: PendingSelection
   ) {
-    let l10n = host.localization
-    let safeName = HarnessCatalogPresentation.safeDisplayName(name)
-    prepareDetailChrome(displayName: safeName, into: palette)
-    palette.customBody = AnyView(
-      HarnessAbsentTrustDetailView(
-        displayName: safeName, note: l10n.string(.settingsHarnessRoleAbsentNote),
-        recordedDigest: recordedDigest, errorMessage: detailError,
-        onRevoke: { [weak self] in self?.revokeTrust(name: name, returnToListOnSuccess: true) }))
-    palette.hint = l10n.string(.settingsHarnessCatRevokeOnlyHint)
-  }
-
-  private func switchListTab(_ next: ListTab) {
-    guard case .list(let current) = page, current != next else { return }
-    overviewError = nil
-    page = .list(next)
-    host.requestRebuild(refocus: true)
-  }
-
-  private func openSelectedListRow(tab: ListTab) -> Bool {
-    let idx = host.selectedIndex
-    switch tab {
-    case .catalog:
-      guard catalogRows.indices.contains(idx) else { return false }
-      switch catalogRows[idx] {
-      case .role(let id): openCatalogPage(.detail(id))
-      case .absentTrust(let name): openCatalogPage(.absentTrust(name))
-      case .banner, .sectionHeader, .empty: return false
-      }
-      return true
-    case .assignments:
-      guard assignmentListRows.indices.contains(idx), host.isRowEnabled(at: idx),
-        case .roleName(let roleName) = assignmentListRows[idx]
-      else { return false }
-      openAssignment(roleName: roleName, returnTo: .list)
-      return true
-    }
-  }
-
-  private func openCatalogPage(_ next: Page) {
-    overviewError = nil
+    reloadCatalog()
+    overviewError = message
     detailError = nil
-    page = next
-    host.requestRebuild(refocus: true)
+    assignmentError = nil
+    pickerError = nil
+    pendingClearQuery = true
+    page = .list(targetTab)
+    pendingSelection = selection
   }
 
-  private func trustRole(_ entry: HarnessRoleCatalogEntry) {
-    guard catalog.full.isConfigAvailable, entry.canTrust,
-      let scope = catalog.full.repositoryTarget?.scope, let digest = entry.digestSHA256
-    else { return }
-    performTrustMutation(fallbackRow: .role(entry.identity)) {
-      try context.configStore.setTrust(
-        scope: scope, kind: .role, name: entry.name, digestSHA256: digest)
-    }
-  }
-
-  private func revokeTrust(name: String, returnToListOnSuccess: Bool) {
-    guard catalog.full.isConfigAvailable,
-      let scope = catalog.full.repositoryTarget?.scope, trustedDigest(for: name) != nil
-    else { return }
-    let fallback: HarnessRoleRows.CatalogRowKind =
-      returnToListOnSuccess
-      ? .absentTrust(name) : .role(HarnessRoleIdentity(name: name, source: .repository))
-    performTrustMutation(fallbackRow: fallback, returnToListOnSuccess: returnToListOnSuccess) {
-      try context.configStore.revokeTrust(scope: scope, kind: .role, name: name)
-    }
-  }
-
-  private func performTrustMutation(
-    fallbackRow: HarnessRoleRows.CatalogRowKind,
-    returnToListOnSuccess: Bool = false,
-    operation: () throws -> Void
+  func recoverFromBrokenDatabase(
+    message: String, roleName: String, returnTo: AssignmentReturnTarget
   ) {
-    detailError = nil
-    do {
-      try operation()
-      reloadCatalog()
-      if returnToListOnSuccess { page = .list(.catalog) }
-    } catch {
-      let message = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
-      if !context.configStore.isAvailable {
-        reloadCatalog()
-        overviewError = message
-        detailError = nil
-        page = .list(.catalog)
-        pendingSelectCatalogRow = fallbackRow
-      } else {
-        detailError = message
-      }
+    switch returnTo {
+    case .list:
+      recoverFromBrokenDatabase(
+        message: message, targetTab: .assignments, selection: .assignmentListRole(roleName))
+    case .detail(let identity):
+      recoverFromBrokenDatabase(
+        message: message, targetTab: .catalog, selection: .catalogRow(.role(identity)))
     }
-    host.requestRebuild(refocus: true)
-  }
-
-  private func returnToList(
-    tab: ListTab, selectingCatalog row: HarnessRoleRows.CatalogRowKind? = nil
-  ) {
-    detailError = nil
-    page = .list(tab)
-    pendingSelectCatalogRow = row
-    host.requestRebuild(refocus: true)
   }
 }

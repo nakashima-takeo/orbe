@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// ハーネス系設定サブパレットが共有する依存コンテキストと入口定義。
+/// ハーネス系設定サブパレットが共有する依存コンテキスト。
 @MainActor
 struct HarnessSettingsContext {
   struct UntrustedDisplayPreview: Equatable, Sendable {
@@ -73,11 +73,6 @@ struct HarnessSettingsContext {
   /// パレット 1 開封ごとの可変セッション（非同期件数集計＋入口配列）を生成する。
   func makeSession() -> HarnessSettingsSession {
     HarnessSettingsSession(context: self)
-  }
-
-  /// ルートのハーネスセクションへ並べるサブパレット入口を生成する。
-  func makeEntries() -> [SettingsSubpaletteEntry] {
-    makeSession().entries
   }
 
   /// 非同期集計とスキル・役割サブパレットで共用する全件カタログ読込。

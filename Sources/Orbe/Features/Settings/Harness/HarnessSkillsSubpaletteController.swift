@@ -22,6 +22,7 @@ final class HarnessSkillsSubpaletteController: SettingsSubpaletteController {
   private(set) var overviewError: String?
   private(set) var detailError: String?
   private var pendingSelectRow: HarnessSkillRows.RowKind?
+  private var lastRenderedCanInsert = false
 
   init(
     context: HarnessSettingsContext,
@@ -75,6 +76,8 @@ final class HarnessSkillsSubpaletteController: SettingsSubpaletteController {
         trustSkill(entry)
       } else if canInsertSkill(entry) {
         insertSkill(entry)
+      } else if lastRenderedCanInsert {
+        host.requestRebuild(refocus: true)
       }
     case .absentTrust:
       break
@@ -123,6 +126,7 @@ final class HarnessSkillsSubpaletteController: SettingsSubpaletteController {
   }
 
   private func renderList(into palette: PaletteModel) -> Int? {
+    lastRenderedCanInsert = false
     let l10n = host.localization
     palette.breadcrumb = l10n.string(.settingsHarnessSkillBreadcrumb)
     palette.customBody = nil
@@ -151,6 +155,7 @@ final class HarnessSkillsSubpaletteController: SettingsSubpaletteController {
       isConfigAvailable: catalog.full.isConfigAvailable,
       canInsertIntoComposer: context.canInsertIntoComposer(),
       errorMessage: detailError)
+    lastRenderedCanInsert = detailModel.canInsert
 
     palette.breadcrumb = l10n.format(.settingsHarnessSkillDetailCrumb, safeName)
     palette.rows = []
@@ -163,16 +168,14 @@ final class HarnessSkillsSubpaletteController: SettingsSubpaletteController {
         onRevoke: { [weak self] in
           self?.revokeTrust(name: entry.name, returnToListOnSuccess: false)
         },
-        onCopyRawBody: { [context] raw in context.copyToClipboard(raw) }))
-    palette.hint = detailHint(
-      canTrust: detailModel.canTrust,
-      canInsert: detailModel.canInsert,
-      canRevoke: detailModel.canRevoke)
+        onCopyRawText: { [context] raw in context.copyToClipboard(raw) }))
+    palette.hint = l10n.string(detailModel.detailHintKey)
   }
 
   private func renderAbsentTrust(
     name: String, recordedDigest: String, into palette: PaletteModel
   ) {
+    lastRenderedCanInsert = false
     let l10n = host.localization
     let safeName = HarnessCatalogPresentation.safeDisplayName(name)
     palette.breadcrumb = l10n.format(.settingsHarnessSkillDetailCrumb, safeName)
@@ -187,20 +190,7 @@ final class HarnessSkillsSubpaletteController: SettingsSubpaletteController {
         onRevoke: { [weak self] in
           self?.revokeTrust(name: name, returnToListOnSuccess: true)
         }))
-    palette.hint = l10n.string(.settingsHarnessCatRevokeOnlyHint)
-  }
-
-  private func detailHint(canTrust: Bool, canInsert: Bool, canRevoke: Bool) -> String {
-    let key: L10nKey =
-      switch (canTrust, canInsert, canRevoke) {
-      case (true, _, true): .settingsHarnessSharedDetailHintBoth
-      case (true, _, false): .settingsHarnessSharedDetailHintTrustOnly
-      case (false, true, true): .settingsHarnessSkillHintInsertRev
-      case (false, true, false): .settingsHarnessSkillHintInsert
-      case (false, false, true): .settingsHarnessCatRevokeOnlyHint
-      case (false, false, false): .settingsHarnessSharedDetailHintBackOnly
-      }
-    return host.localization.string(key)
+    palette.hint = l10n.string(.settingsHarnessSharedDetailHintRevoke)
   }
 
   private func openSelectedRow() -> Bool {
@@ -262,7 +252,12 @@ final class HarnessSkillsSubpaletteController: SettingsSubpaletteController {
   }
 
   private func insertSkill(_ entry: HarnessSkillCatalogEntry) {
-    guard canInsertSkill(entry) else { return }
+    guard canInsertSkill(entry) else {
+      if lastRenderedCanInsert {
+        host.requestRebuild(refocus: true)
+      }
+      return
+    }
     if context.insertIntoComposer("/\(entry.name) ") {
       host.dismissPalette()
     } else {

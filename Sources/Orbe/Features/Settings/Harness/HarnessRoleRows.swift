@@ -255,7 +255,8 @@ extension HarnessRoleRows {
       name: name, resolved: resolved, isSkipped: isSkipped, ctx: ctx)
     let content = HarnessCatalogRowContent(
       leading: assignmentLeadingDot(source: resolved.source),
-      title: safeName, meta: summary, trailingMeta: note, showsChevron: true)
+      title: safeName, meta: summary, trailingMeta: note, showsChevron: true,
+      isEnabled: ctx.full.isConfigAvailable)
     return PaletteModel.RowItem(
       label: safeName, chevron: true, enabled: ctx.full.isConfigAvailable,
       customContent: AnyView(content))
