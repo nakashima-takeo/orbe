@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 enum HarnessAdapterRows {
   enum ListRowKind: Equatable {
+    case mutationUnavailable
     case registryError
     case sectionHeader
     case adapter(HarnessAgentKind)
@@ -66,6 +67,14 @@ enum HarnessAdapterRows {
   ) -> ListBuildResult {
     var kinds: [ListRowKind] = []
     var items: [PaletteModel.RowItem] = []
+
+    if !coordinator.canMutateAdapters {
+      kinds.append(.mutationUnavailable)
+      items.append(
+        PaletteModel.RowItem(
+          label: HarnessAdapterPresentation.formattedError(.mutationUnavailable, l10n: l10n),
+          enabled: false, failure: true))
+    }
 
     if let regError = coordinator.registryError {
       kinds.append(.registryError)
@@ -164,6 +173,9 @@ enum HarnessAdapterRows {
 private extension HarnessAdapterRows {
   static func displayErrors(for input: DetailInput) -> [HarnessAdapterError] {
     var errors: [HarnessAdapterError] = []
+    if !input.coordinator.canMutateAdapters {
+      errors.append(.mutationUnavailable)
+    }
     if let resolutionError = input.status.resolutionError, !resolutionError.isMissingAdapter {
       errors.append(resolutionError)
     }
@@ -227,12 +239,16 @@ private extension HarnessAdapterRows {
 
     if input.status.managedState != .notInstalled {
       let inUse = input.coordinator.isKindInUse(input.kind)
+      let canMutate = input.coordinator.canMutateAdapters
       kinds.append(.uninstall)
       items.append(
         PaletteModel.RowItem(
           label: l10n.string(.harnessAdapterActionUninstall),
           chevron: false,
-          leading: AnyView(MarkGlyph(kind: .trash, width: 12, color: Color.theme.textSecondary)),
+          enabled: canMutate,
+          leading: canMutate
+            ? AnyView(MarkGlyph(kind: .trash, width: 12, color: Color.theme.textSecondary))
+            : nil,
           detail: l10n.string(
             inUse ? .harnessAdapterUninstallInUse : .harnessAdapterUninstallDetail)))
     }
@@ -290,6 +306,7 @@ private extension HarnessAdapterRows {
     items: inout [PaletteModel.RowItem]
   ) {
     let l10n = input.l10n
+    let canMutate = input.coordinator.canMutateAdapters
     let distDetail = distributionDetail(
       entry: entry, toolchain: input.status.nodeToolchain, l10n: l10n)
     switch (input.status.managedState, input.status.updateState) {
@@ -298,13 +315,13 @@ private extension HarnessAdapterRows {
       items.append(
         PaletteModel.RowItem(
           label: l10n.format(.harnessAdapterActionInstall, entry.version.description),
-          chevron: false, detail: distDetail))
+          chevron: false, enabled: canMutate, detail: distDetail))
     case (.corrupt(.corruptManagedAdapter), _):
       kinds.append(.install)
       items.append(
         PaletteModel.RowItem(
           label: l10n.format(.harnessAdapterActionRepair, entry.version.description),
-          chevron: false, detail: distDetail))
+          chevron: false, enabled: canMutate, detail: distDetail))
     case (.installed(let manifest), .updateAvailable(_, let latest)):
       if case .binary = manifest.distribution, case .npx = entry.distribution {
         break
@@ -315,13 +332,13 @@ private extension HarnessAdapterRows {
       items.append(
         PaletteModel.RowItem(
           label: l10n.format(.harnessAdapterActionUpdate, latest.description),
-          chevron: false, detail: detail))
+          chevron: false, enabled: canMutate, detail: detail))
     case (.installed, .upToDate):
       kinds.append(.install)
       items.append(
         PaletteModel.RowItem(
           label: l10n.format(.harnessAdapterActionReinstall, entry.version.description),
-          chevron: false, detail: l10n.string(.harnessAdapterBadgeUpToDate)))
+          chevron: false, enabled: canMutate, detail: l10n.string(.harnessAdapterBadgeUpToDate)))
     case (.installed, .aheadOfRegistry), (.installed, nil), (.corrupt, _):
       break
     }

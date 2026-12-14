@@ -225,6 +225,47 @@ extension HarnessAdaptersSubpaletteTests {
     }
   }
 
+  /// `canMutateAdapters == false` のときは一覧面・詳細面へ理由バナーを表示し、
+  /// 導入・更新・再導入・削除行を非活性（`enabled == false`, `customContent == nil`）にしつつ、
+  /// 読み取り専用の公式 Registry 確認・カスタムコマンド編集は維持する。
+  func testMutationUnavailableDisablesMutationRowsAndKeepsReadOnlyAndCustomCommand() throws {
+    let env = try makeEnv(canMutateAdapters: { false })
+    defer { env.configStore.close() }
+    _ = try Support.seedManagedBinary(
+      in: env.adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
+    env.coordinator.applyPreviewState(registrySnapshot: makeSnapshot(claudeVer: "2.0.0"))
+
+    // 1. 一覧面: 先頭に理由バナーが出て、CLI 詳細遷移と Registry 確認行は有効のまま。
+    env.palette.openHarnessAdapters(focusing: nil)
+    let ctrl = try XCTUnwrap(env.palette.activeSubpalette as? HarnessAdaptersSubpaletteController)
+    assertNoDisabledCustomContent(in: env.palette.render.rows)
+    XCTAssertEqual(ctrl.listRows.first, .mutationUnavailable)
+    XCTAssertTrue(env.palette.render.rows[0].failure)
+    XCTAssertFalse(env.palette.render.rows[0].enabled)
+    let regCheckIdx = try XCTUnwrap(ctrl.listRows.firstIndex(of: .registryCheck))
+    XCTAssertTrue(env.palette.render.rows[regCheckIdx].enabled)
+
+    // 2. 詳細面（更新可能＋削除可能状態）: 理由バナーが出、update/uninstall は非活性、再確認・カスタム編集は有効。
+    env.palette.openHarnessAdapters(focusing: .claude)
+    assertNoDisabledCustomContent(in: env.palette.render.rows)
+    XCTAssertEqual(ctrl.detailRows.first, .errorBanner)
+    XCTAssertTrue(env.palette.render.rows[0].failure)
+    let updateIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .update))
+    let uninstallIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .uninstall))
+    let fetchIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .fetchRegistry))
+    let editIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .editCustomCommand))
+    XCTAssertFalse(env.palette.render.rows[updateIdx].enabled, "更新行は非活性")
+    XCTAssertFalse(env.palette.render.rows[uninstallIdx].enabled, "削除行は非活性")
+    XCTAssertTrue(env.palette.render.rows[fetchIdx].enabled, "公式 Registry 再確認は有効")
+    XCTAssertTrue(env.palette.render.rows[editIdx].enabled, "カスタムコマンド編集は有効")
+
+    // 3. 詳細面（未導入状態）: install 行も非活性。
+    env.palette.openHarnessAdapters(focusing: .codex)
+    assertNoDisabledCustomContent(in: env.palette.render.rows)
+    let installIdx = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .install))
+    XCTAssertFalse(env.palette.render.rows[installIdx].enabled, "導入行は非活性")
+  }
+
   private func enterCustomCommand(
     kind: HarnessAgentKind, in palette: SettingsPaletteModel
   ) throws {

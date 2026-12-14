@@ -243,14 +243,16 @@ enum HarnessAdapterTestSupport {
     transport: (any HarnessAdapterHTTPTransport)? = nil,
     npxRunner: (any HarnessAdapterNPXRunner)? = nil,
     pathProvider: @escaping @Sendable () -> String = { ShellPATH.shared.value(wait: .settled) },
-    isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool = { _ in false }
+    isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool = { _ in false },
+    canMutateAdapters: @escaping @MainActor @Sendable () -> Bool = { true }
   ) -> HarnessAdapterManager {
     HarnessAdapterManager(
       adaptersFolder: adaptersFolder,
       transport: transport,
       npxRunner: npxRunner,
       pathProvider: pathProvider,
-      isKindInUse: isKindInUse
+      isKindInUse: isKindInUse,
+      canMutateAdapters: canMutateAdapters
     )
   }
 

@@ -1013,6 +1013,7 @@ enum L10nKey: String, CaseIterable, Sendable {
 
   // MARK: - ACP アダプタエラー・回復案内（L10nTable+HarnessAdapterErrors）
   case harnessAdapterErrStateDir
+  case harnessAdapterErrMutationUnavail
   case harnessAdapterErrTestBlocked
   case harnessAdapterErrCancelled
   case harnessAdapterErrInProgress
@@ -1056,6 +1057,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessAdapterRecRetryNetwork
   case harnessAdapterRecNpmFailed
   case harnessAdapterRecIO
+  case harnessAdapterRecMutationUnavail
   // MARK: - Search バー
   case searchPlaceholder
   case searchNoMatch

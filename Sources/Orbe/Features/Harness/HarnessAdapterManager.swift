@@ -24,6 +24,7 @@ final class HarnessAdapterManager {
     ///    `cancelReconnecting` 待ちを含む）も `true` を返す。
     /// 3. 親セッションだけでなく、同一会話内で別 CLI 種別を使う子・孫セッションも含める。
     let isKindInUse: @MainActor @Sendable (HarnessAgentKind) -> Bool
+    let canMutateAdapters: @MainActor @Sendable () -> Bool
     let now: @Sendable () -> Date
   }
 
@@ -74,6 +75,7 @@ final class HarnessAdapterManager {
     maxDownloadBytes: Int64 = URLSessionHarnessAdapterHTTPTransport.defaultMaxDownloadBytes,
     archiveLimits: HarnessArchiveLimits = .default,
     isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool,
+    canMutateAdapters: @escaping @MainActor @Sendable () -> Bool = { true },
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.deps = Dependencies(
@@ -88,9 +90,12 @@ final class HarnessAdapterManager {
       maxDownloadBytes: maxDownloadBytes,
       archiveLimits: archiveLimits,
       isKindInUse: isKindInUse,
+      canMutateAdapters: canMutateAdapters,
       now: now
     )
   }
+
+  var canMutateAdapters: Bool { deps.canMutateAdapters() }
 
   var hasActiveTasks: Bool {
     !activeOperations.isEmpty || !activePrunes.isEmpty || !activeRegistryFetches.isEmpty
@@ -152,6 +157,7 @@ final class HarnessAdapterManager {
     _ entry: HarnessRegistryEntry,
     onProgress: (@MainActor (HarnessAdapterProgress) -> Void)? = nil
   ) async throws -> HarnessManagedAdapterManifest {
+    guard canMutateAdapters else { throw HarnessAdapterError.mutationUnavailable }
     let deps = self.deps
     return try await runOperation(kind: entry.kind, onProgress: onProgress) { emitter in
       try await Self.executeInstall(
@@ -163,6 +169,7 @@ final class HarnessAdapterManager {
     using entry: HarnessRegistryEntry,
     onProgress: (@MainActor (HarnessAdapterProgress) -> Void)? = nil
   ) async throws -> HarnessManagedAdapterManifest {
+    guard canMutateAdapters else { throw HarnessAdapterError.mutationUnavailable }
     let deps = self.deps
     return try await runOperation(kind: entry.kind, onProgress: onProgress) { emitter in
       try await Self.executeInstall(
@@ -174,6 +181,7 @@ final class HarnessAdapterManager {
     _ kind: HarnessAgentKind,
     onProgress: (@MainActor (HarnessAdapterProgress) -> Void)? = nil
   ) async throws -> Bool {
+    guard canMutateAdapters else { throw HarnessAdapterError.mutationUnavailable }
     let deps = self.deps
     return try await runOperation(kind: kind, onProgress: onProgress) { emitter in
       try Task.checkCancellation()
@@ -192,7 +200,7 @@ final class HarnessAdapterManager {
   /// 非稼働・非操作中の種別について、現行ポインタ以外の旧世代と孤立 `.staging` を回収する。
   /// 公開操作スロット（`isOperationInProgress` / `latestProgress` / `onStateChange`）には影響しない。
   func pruneUnusedGenerations(for kinds: [HarnessAgentKind] = HarnessAgentKind.allCases) async {
-    guard !Task.isCancelled,
+    guard canMutateAdapters, !Task.isCancelled,
       let root = HarnessAdapterPersistence.resolveRootLocation(
         customProvider: deps.customAdaptersFolder)
     else { return }

@@ -3,6 +3,7 @@ import Foundation
 /// ACP アダプタの解決・Registry 取得・検証・導入・削除エラー。
 enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
   case stateDirectoryUnavailable
+  case mutationUnavailable
   case networkBlockedInTest
   case cancelled
   case operationInProgress(HarnessAgentKind)
@@ -55,6 +56,7 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
     let s = Self.sanitizeErrorDetail
     switch self {
     case .stateDirectoryUnavailable: return str(.harnessAdapterErrStateDir)
+    case .mutationUnavailable: return str(.harnessAdapterErrMutationUnavail)
     case .networkBlockedInTest: return str(.harnessAdapterErrTestBlocked)
     case .cancelled: return str(.harnessAdapterErrCancelled)
     case .operationInProgress(let k): return fmt(.harnessAdapterErrInProgress, [k.rawValue])

@@ -59,6 +59,9 @@ final class HarnessRuntime {
     let adapterManager = HarnessAdapterManager(
       isKindInUse: { [weak hubRegistry] kind in
         hubRegistry?.isKindInUse(kind) ?? true
+      },
+      canMutateAdapters: { [weak conversationStore, weak configStore] in
+        (conversationStore?.isAvailable ?? false) && (configStore?.isAvailable ?? false)
       }
     )
     return HarnessRuntime(

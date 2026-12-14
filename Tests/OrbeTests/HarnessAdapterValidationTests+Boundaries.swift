@@ -262,7 +262,8 @@ extension HarnessAdapterValidationTests {
       npxRunner: StubHarnessAdapterNPXRunner { _ in }, pathProvider: { "/usr/bin:/bin" },
       baseEnvironment: nil, registryURL: URL(string: "https://example.com/registry.json")!,
       targetPlatform: "darwin-aarch64", maxRegistryBytes: 1_024, maxDownloadBytes: 1_024,
-      archiveLimits: .default, isKindInUse: { _ in false }, now: { Date() })
+      archiveLimits: .default, isKindInUse: { _ in false }, canMutateAdapters: { true },
+      now: { Date() })
     let emitter = HarnessAdapterManager.Emitter(emitChunk: { _ in }, emitBoundary: { _ in })
 
     let gate = AsyncGate()

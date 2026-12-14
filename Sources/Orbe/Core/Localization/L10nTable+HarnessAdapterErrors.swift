@@ -1,10 +1,15 @@
 import Foundation
 
-/// ACP アダプタエラー全 33 種と回復案内の日英辞書。
+/// ACP アダプタエラー全 34 種と回復案内の日英辞書。
 extension L10n {
   static let harnessAdapterErrorsTable: [L10nKey: (ja: String, en: String)] = [
     .harnessAdapterErrStateDir: (
       "状態ディレクトリの場所を解決できません。", "Unable to resolve the state directory."
+    ),
+    .harnessAdapterErrMutationUnavail: (
+      "別プロセスの Orbe が同じデータ領域を使用中、またはデータベースを利用できないため、ACP アダプタを導入・更新・削除できません。",
+      "Cannot install, update, or remove ACP adapters while another Orbe instance "
+        + "uses this state directory or the databases are unavailable."
     ),
     .harnessAdapterErrTestBlocked: (
       "テスト環境では外部ネットワーク通信およびパッケージ導入が遮断されています。",
@@ -140,6 +145,10 @@ extension L10n {
     .harnessAdapterRecIO: (
       "保存先ディレクトリの権限や空き容量を確認してから再試行してください。",
       "Check permissions and available disk space for the state directory, then retry."
+    ),
+    .harnessAdapterRecMutationUnavail: (
+      "他の Orbe インスタンスを終了して再起動するか、カスタムコマンド設定または手動導入を利用してください。",
+      "Quit other Orbe instances and relaunch, or use a custom command or manual installation."
     ),
   ]
 }

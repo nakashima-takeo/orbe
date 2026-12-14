@@ -316,4 +316,64 @@ extension HarnessRuntimeAndTerminationTests {
       FileManager.default.fileExists(atPath: staleGen.path),
       "同期キャンセルされた起動時回収は旧世代を削除しない")
   }
+
+  /// 会話 DB または設定 DB の排他ロックを取得できない後発 `HarnessRuntime` では、
+  /// `canMutateAdapters == false` となり `install`・`update`・`uninstall`・`pruneUnusedGenerations`
+  /// がすべて `.mutationUnavailable` / スキップで fail-closed され既存世代・`.staging` を破壊しない。
+  func testAdapterMutationsFailClosedWhenEitherDatabaseLockIsUnavailable() throws {
+    let adaptersDir = try harnessAdaptersFolder()
+    try AdapterSupport.seedManagedBinary(
+      in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
+    let activeGen = try AdapterSupport.currentGenerationDir(for: .claude, in: adaptersDir)
+    let staleGen = adaptersDir.appendingPathComponent(
+      "claude/versions/\(UUID().uuidString)", isDirectory: true)
+    let stagingEntry = adaptersDir.appendingPathComponent(
+      ".staging/claude-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: staleGen, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: stagingEntry, withIntermediateDirectories: true)
+
+    let entryV2 = AdapterSupport.makeBinaryEntry(
+      kind: .claude, version: "2.0.0", sha256: String(repeating: "a", count: 64))
+
+    for holdConversationDB in [true, false] {
+      let convBlocker = holdConversationDB ? HarnessConversationStore.open(pruneOnOpen: false) : nil
+      let configBlocker = holdConversationDB ? nil : HarnessConfigStore.open()
+      defer {
+        convBlocker?.close()
+        configBlocker?.close()
+      }
+      let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+      defer { runtime.finalizeForTermination() }
+
+      XCTAssertFalse(runtime.adapterManager.canMutateAdapters)
+      XCTAssertFalse(runtime.adapterCoordinator.canMutateAdapters)
+      assertThrowsMutationUnavailable { try await runtime.adapterManager.install(entryV2) }
+      assertThrowsMutationUnavailable { try await runtime.adapterManager.update(using: entryV2) }
+      assertThrowsMutationUnavailable { try await runtime.adapterManager.uninstall(.claude) }
+      Support.awaitMainVoid {
+        await runtime.adapterManager.pruneUnusedGenerations(for: [.claude])
+      }
+      XCTAssertTrue(FileManager.default.fileExists(atPath: activeGen.path), "現行世代を破壊しない")
+      XCTAssertTrue(FileManager.default.fileExists(atPath: staleGen.path), "旧世代を破壊しない")
+      XCTAssertTrue(
+        FileManager.default.fileExists(atPath: stagingEntry.path), "進行中 .staging を破壊しない")
+    }
+
+    // 対の検証: 両 DB ロック取得可能なら canMutateAdapters == true。
+    let liveRuntime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { liveRuntime.finalizeForTermination() }
+    XCTAssertTrue(liveRuntime.adapterManager.canMutateAdapters)
+    XCTAssertTrue(liveRuntime.adapterCoordinator.canMutateAdapters)
+  }
+
+  private func assertThrowsMutationUnavailable<T: Sendable>(
+    _ work: @escaping @MainActor () async throws -> T,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    XCTAssertThrowsError(try Support.awaitMain(work), file: file, line: line) { error in
+      XCTAssertEqual(
+        error as? HarnessAdapterError, .mutationUnavailable, file: file, line: line)
+    }
+  }
 }

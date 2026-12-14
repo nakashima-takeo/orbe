@@ -30,6 +30,7 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
   func makeEnv(
     transport: (any HarnessAdapterHTTPTransport)? = nil,
     isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool = { _ in false },
+    canMutateAdapters: @escaping @MainActor @Sendable () -> Bool = { true },
     copyToClipboard: @escaping (String) -> Void = { _ in }
   ) throws -> Env {
     let rootDir = TestScratch.caseDir.appendingPathComponent(
@@ -41,7 +42,7 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
 
     let manager = Support.makeTestAdapterManager(
       adaptersFolder: { adaptersDir }, transport: transport, pathProvider: { pathDir.path },
-      isKindInUse: isKindInUse)
+      isKindInUse: isKindInUse, canMutateAdapters: canMutateAdapters)
     let coord = HarnessAdapterCoordinator(manager: manager)
     let resolver = HarnessAdapterResolver(
       adaptersFolder: { adaptersDir }, pathProvider: { pathDir.path })

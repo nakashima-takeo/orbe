@@ -204,7 +204,7 @@ private extension HarnessAdaptersSubpaletteController {
       } else {
         coordinator.fetchRegistry()
       }
-    case .registryError, .sectionHeader:
+    case .mutationUnavailable, .registryError, .sectionHeader:
       break
     }
   }
@@ -220,13 +220,16 @@ private extension HarnessAdaptersSubpaletteController {
     case .fetchRegistry:
       coordinator.fetchRegistry()
     case .install:
+      guard coordinator.canMutateAdapters else { return }
       let status = inspectStatus(for: kind)
       coordinator.install(kind: kind, wasUnavailable: !status.isAvailable)
     case .update:
+      guard coordinator.canMutateAdapters else { return }
       coordinator.update(kind: kind)
     case .editCustomCommand:
       openCustomCommand(kind)
     case .uninstall:
+      guard coordinator.canMutateAdapters else { return }
       coordinator.uninstall(kind: kind)
     case .copyManualGuide(let text):
       context.copyToClipboard(text)

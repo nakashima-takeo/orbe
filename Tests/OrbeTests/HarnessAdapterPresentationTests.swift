@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessAdapterPresentation` の全 33 エラー日英ローカライズ・回復案内、URL クエリ/資格情報伏字・
+/// `HarnessAdapterPresentation` の全 34 エラー日英ローカライズ・回復案内、URL クエリ/資格情報伏字・
 /// 制御文字無害化・ホームパス短縮、手動導入案内の実データ限定生成（非捏造）、および確定/不定進捗整形を守る。
 ///
 /// 壊れると何が起きるか: 新規・既存エラーが汎用 `ioFailure` に落ちて回復手段が伝わらない、
@@ -15,9 +15,10 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
   private let v1 = HarnessSemVer(major: 1, minor: 0, patch: 0)
   private let v2 = HarnessSemVer(major: 2, minor: 0, patch: 0)
 
-  private func all33Errors() -> [HarnessAdapterError] {
+  private func allErrors() -> [HarnessAdapterError] {
     [
       .stateDirectoryUnavailable,
+      .mutationUnavailable,
       .networkBlockedInTest,
       .cancelled,
       .operationInProgress(.claude),
@@ -53,11 +54,11 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
     ]
   }
 
-  /// 全 33 ケースが `errorDescription == localizedMessage(.ja)` で単一 SSOT 一致し、
-  /// 日英とも 33 件ユニークな固有メッセージを持ち、回復対象 17 種・非対象 16 種が過不足なく整合する。
-  func testAll33ErrorsLocalizedAndRecovery() {
-    let errors = all33Errors()
-    XCTAssertEqual(errors.count, 33, "HarnessAdapterError 全 33 ケースを網羅")
+  /// 全 34 ケースが `errorDescription == localizedMessage(.ja)` で単一 SSOT 一致し、
+  /// 日英とも 34 件ユニークな固有メッセージを持ち、回復対象 18 種・非対象 16 種が過不足なく整合する。
+  func testAllErrorsLocalizedAndRecovery() {
+    let errors = allErrors()
+    XCTAssertEqual(errors.count, 34, "HarnessAdapterError 全 34 ケースを網羅")
 
     let ja = LocalizationStore(language: .ja)
     let en = LocalizationStore(language: .en)
@@ -93,9 +94,9 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
       }
     }
 
-    XCTAssertEqual(jaMessages.count, 33, "全 33 ケースの日本語文言が一意（ioFailure 落下なし）")
-    XCTAssertEqual(enMessages.count, 33, "全 33 ケースの英語文言が一意（ioFailure 落下なし）")
-    XCTAssertEqual(recoverableCount, 17, "回復案内対象 17 種・非対象 16 種で全 33 ケース整合")
+    XCTAssertEqual(jaMessages.count, 34, "全 34 ケースの日本語文言が一意（ioFailure 落下なし）")
+    XCTAssertEqual(enMessages.count, 34, "全 34 ケースの英語文言が一意（ioFailure 落下なし）")
+    XCTAssertEqual(recoverableCount, 18, "回復案内対象 18 種・非対象 16 種で全 34 ケース整合")
 
     // .responseTooLarge は UpdateByteText と統一表記し、.unsupportedPlatform 回復案内は配布欠落とも矛盾しない。
     let byteText = UpdateByteText.string(1_048_576)
@@ -122,7 +123,7 @@ final class HarnessAdapterPresentationTests: OrbeTestCase {
       .missingNodeToolchain, .corruptManagedAdapter, .unsafeManagedPath, .invalidCustomCommand,
       .unsupportedPlatform, .networkError, .httpError, .tooManyRedirects, .responseTooLarge,
       .checksumMismatch, .packageInstallFailed, .invalidInstalledPackage, .ioFailure,
-      .stateDirectoryUnavailable:
+      .stateDirectoryUnavailable, .mutationUnavailable:
       true
     case .networkBlockedInTest, .cancelled, .operationInProgress, .noAdapterInstalled,
       .adapterNotInstalled, .alreadyUpToDate, .unsupportedDistribution, .duplicateRegistryEntry,

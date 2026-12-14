@@ -1,6 +1,6 @@
 import Foundation
 
-/// ACP アダプタ画面の表示整形・全 33 エラー日英ローカライズ・回復案内・手動導入案内。
+/// ACP アダプタ画面の表示整形・全 34 エラー日英ローカライズ・回復案内・手動導入案内。
 enum HarnessAdapterPresentation {
   struct CopyGuide: Equatable {
     let title: String
@@ -282,6 +282,8 @@ extension HarnessAdapterPresentation {
       l10n.string(.harnessAdapterRecNpmFailed)
     case .ioFailure, .stateDirectoryUnavailable:
       l10n.string(.harnessAdapterRecIO)
+    case .mutationUnavailable:
+      l10n.string(.harnessAdapterRecMutationUnavail)
     case .networkBlockedInTest, .cancelled, .operationInProgress, .noAdapterInstalled,
       .adapterNotInstalled, .alreadyUpToDate, .unsupportedDistribution, .duplicateRegistryEntry,
       .missingRegistryEntry, .invalidRegistryFormat, .insecureURL, .invalidChecksum,
