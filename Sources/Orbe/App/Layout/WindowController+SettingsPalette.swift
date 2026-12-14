@@ -42,6 +42,7 @@ extension WindowController {
     model.overlay = .settingsPalette
     p.focus()
     reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
+    p.startHarnessCatalogScan()
   }
 
   private func wireSettingsPaletteCallbacks(_ p: SettingsPaletteModel) {
@@ -121,7 +122,16 @@ extension WindowController {
         tabCwd: activeCwd,
         repositoryTarget: target,
         adapterResolver: harnessRuntime.adapterResolver,
-        adapterCoordinator: harnessRuntime.adapterCoordinator)
+        adapterCoordinator: harnessRuntime.adapterCoordinator,
+        cachedModelChoice: { [weak self] kind in
+          self?.harnessRuntime.hubRegistry.cachedModelChoice(for: kind)
+        },
+        canInsertIntoComposer: { [weak self] in
+          self?.canInsertIntoActiveHarnessComposer ?? false
+        },
+        insertIntoComposer: { [weak self] text in
+          self?.insertIntoActiveHarnessComposer(text) ?? false
+        })
     }
   }
 

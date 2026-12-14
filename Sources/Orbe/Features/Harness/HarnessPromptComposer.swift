@@ -394,7 +394,7 @@ extension HarnessPromptComposer {
     return "\(base)（指定できるスキル: \(skillNames.joined(separator: ", "))）"
   }
 
-  private static func sanitizeDescription(_ raw: String) -> String {
+  static func sanitizeDescription(_ raw: String) -> String {
     HarnessTextSanitizer.sanitizeTitle(raw, limit: HarnessTextSanitizer.maxToolTitleLimit)
   }
 }

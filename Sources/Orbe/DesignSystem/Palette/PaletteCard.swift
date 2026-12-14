@@ -303,8 +303,8 @@ struct PaletteCard: View {
         font: Font.theme.title, color: Color.theme.textMuted
       )
       .frame(maxWidth: .infinity)
-      // 確定＝onSubmit（IME 変換確定の Enter では発火しない＝誤爆しない）。
-      .onSubmit { model.onActivate() }
+      // 確定＝onSubmit（IME 変換確定の Enter とキーリピート貫通では発火しない）。
+      .onSubmitIgnoringKeyRepeat { model.onActivate() }
       // ↑↓・esc はカード器（祖先）が先に受ける。→＝ドリルイン（改名中はカーソルに委ねる）。
       // ←＝filter 入力欄では戻る（onLeft）、editor 入力欄（改名）ではカーソル移動。
       .onKeyPress(.rightArrow) { model.onRight() ? .handled : .ignored }
@@ -336,7 +336,7 @@ struct PaletteCard: View {
   /// 1 行の描画。`customContent` があれば器（`SelectableRow`）へ直接流す（WS切替行・dormant 減光も乗せる）。無ければ `PaletteRow`。
   @ViewBuilder private func rowView(_ i: Int, _ row: PaletteModel.RowItem) -> some View {
     let selected = i == model.selected && row.enabled
-    let tap: () -> Void = { model.onTapRow(i) }
+    let tap: () -> Void = { if row.enabled { model.onTapRow(i) } }
     // ホバー開始で選択をその行へ追従（着色行を常に 1 つに）。モダリティ判定は hoverSelect が握る。
     let hoverEnter: () -> Void = { if row.enabled { model.hoverSelect(i) } }
     if let customContent = row.customContent {

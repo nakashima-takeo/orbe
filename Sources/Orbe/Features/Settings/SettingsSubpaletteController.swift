@@ -4,6 +4,8 @@ import Foundation
 enum SettingsSubpaletteID: Hashable, Sendable {
   case harnessInstructions
   case harnessSharedRules
+  case harnessSkills
+  case harnessRoles
   case harnessAdapters
   case harnessPromptPreview
 }
