@@ -102,6 +102,18 @@ extension HarnessConversationDatabase {
     )
   }
 
+  /// 対象会話の DB 正本 `cwd` のみを軽量照会する（エントリ JSON 復号や全表走査を行わない）。
+  func readOnlyCanonicalCwd(for conversationId: String) throws -> String? {
+    let rows = try db.select(
+      "SELECT cwd FROM conversations WHERE id = ? LIMIT 1",
+      [.text(conversationId)]
+    ) { statement in
+      statement.text(at: 0)
+    }
+    guard let cwd = rows.first ?? nil, !cwd.isEmpty else { return nil }
+    return cwd
+  }
+
   /// 対象会話のみ `entries.payload_json` を復号する。個別破損は `corruptConversation` として閉じ込める。
   func loadConversation(id: String) throws -> HarnessSavedConversation? {
     guard let header = try readConversationHeader(id: id) else { return nil }

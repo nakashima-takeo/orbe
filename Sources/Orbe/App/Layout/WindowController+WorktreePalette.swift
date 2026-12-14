@@ -178,14 +178,28 @@ extension WindowController {
 
   /// 全 workspace × 全タブ（休眠 workspace も含む）の、開いた時点の値（cwd・表示名・agent の状態・アクティブか）。
   /// 「そのパスをタブが開いている worktree は消せない」の判定材料で、Branches の一覧のタブの割り当ての材料でもある。
+  /// 休眠ハーネスタブはエントリ復号・`faultIfBroken` 副作用なしの軽量照会で DB 正本 `cwd` を優先し、
+  /// 取得できない場合のみキャッシュ `cwd` へフォールバックする。
   private func worktreeTabSnapshots() -> [WorktreeTabSnapshot] {
     let active = activeTab
     return store.allTabs().map { ref in
       WorktreeTabSnapshot(
-        cwd: ref.tab.cwd,
+        cwd: worktreeSnapshotCwd(for: ref.tab),
         title: ref.tab.displayTitle(workspaceRoot: workspaces[ref.workspaceIndex].rootPath),
         agentState: ref.tab.agentState, isActive: ref.tab === active)
     }
+  }
+
+  private func worktreeSnapshotCwd(for tab: WorkspaceTab) -> String {
+    guard !isTerminatingHarness, !tab.activated, let body = tab.harnessBody,
+      case .dormant = body.binding
+    else {
+      return tab.cwd
+    }
+    let canonical: String? = MainActor.assumeIsolated {
+      harnessConversationStore.readOnlyCanonicalCwd(for: body.conversationId.uuidString)
+    }
+    return canonical ?? tab.cwd
   }
 }
 

@@ -199,6 +199,17 @@ final class HarnessConversationStore {
     }
   }
 
+  /// 休眠ハーネスタブの占有判定向けに、エントリ復号や `faultIfBroken` 副作用を伴わず
+  /// 会話 DB の正本 `cwd` のみを読み取り専用で軽量参照する。DB 不可・未存在・エラー時は `nil`。
+  func readOnlyCanonicalCwd(for conversationId: String) -> String? {
+    guard let database,
+      let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId)
+    else {
+      return nil
+    }
+    return try? database.readOnlyCanonicalCwd(for: canonical)
+  }
+
   func loadConversation(id: String) throws -> HarnessSavedConversation {
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(id) else {
       throw HarnessStoreError.invalidConversationId(id)
