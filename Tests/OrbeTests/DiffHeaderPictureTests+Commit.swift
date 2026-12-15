@@ -1,5 +1,6 @@
 import AppKit
 import OrbeEditorCore
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -76,5 +77,42 @@ extension DiffHeaderPictureTests {
         language: .ja),
       hovered: nil, width: 900)
     XCTAssertNil(headerButtons(in: picture)[.openFile], "削除ファイルは「開く」を押せない")
+  }
+
+  /// コミット見出しの行数（`DiffFileHeader.Subject.lineCounts`）はテキストファイルでは数値を返し、バイナリ・未取得では nil を返す。
+  func testCommitSubjectLineCountsOmitsBinaryAndReturnsTextCounts() throws {
+    let repo = try TempGitRepo()
+    let parentOid = repo.head()
+    try repo.write("text.txt", "line 1\nline 2\n")
+    try Data([0x00, 0xFF, 0x10]).write(to: repo.url("bin.dat"))
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "text and binary"]).isSuccess)
+    let commitOid = repo.head()
+
+    let store = CommitDetailStore(root: repo.root)
+    defer { store.invalidate() }
+    store.load(commitOid)
+    pumpMain(until: { store.detail(oid: commitOid) != nil }, "コミット詳細を読み込む")
+
+    let scm = ScmPanel(root: repo.root, commitDetails: store)
+    let commit = EditorDiff.CommitDiff(
+      oid: commitOid, parent: parentOid, originalPath: nil, origin: .changes)
+    let textSubject = DiffFileHeader.Subject(
+      key: EditorDiff.Key(root: repo.root, path: "text.txt", kind: .commit(commit)),
+      usesDocument: false, mark: .none)
+    let binarySubject = DiffFileHeader.Subject(
+      key: EditorDiff.Key(root: repo.root, path: "bin.dat", kind: .commit(commit)),
+      usesDocument: false, mark: .none)
+    let missingCommit = EditorDiff.CommitDiff(
+      oid: "0000000000000000000000000000000000000000", parent: nil, originalPath: nil,
+      origin: .changes)
+    let missingSubject = DiffFileHeader.Subject(
+      key: EditorDiff.Key(root: repo.root, path: "text.txt", kind: .commit(missingCommit)),
+      usesDocument: false, mark: .none)
+
+    XCTAssertEqual(
+      textSubject.lineCounts(scm: scm, commitDetails: store), GitLineCounts(added: 2, deleted: 0))
+    XCTAssertNil(binarySubject.lineCounts(scm: scm, commitDetails: store), "バイナリは行数を出さない")
+    XCTAssertNil(missingSubject.lineCounts(scm: scm, commitDetails: store), "詳細未取得は nil")
   }
 }

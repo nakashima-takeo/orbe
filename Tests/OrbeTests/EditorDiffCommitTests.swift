@@ -4,7 +4,6 @@ import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
-@testable import OrbeEditorEngine
 
 /// コミット差分の出どころ（`EditorDiffCommit`）と `EditorDiffList.prepareToShow()` のファイル区画基準ガード。
 ///
@@ -115,6 +114,68 @@ final class EditorDiffCommitTests: OrbeTestCase {
     }
   }
 
+  /// `RootFiles` の git 判定が未完了のまま要求されても `.wait` で待ち、解決後に自動で読み込みまたは失敗へ確定する。
+  func testCommitDiffWaitsForRootFilesResolutionAndFailsOutsideGit() throws {
+    let repo = try TempGitRepo()
+    let oid = repo.head()
+    let files = RootFiles(root: repo.root)
+    XCTAssertFalse(files.isResolved, "前提: 初期状態では RootFiles 未解決")
+
+    let commit = EditorDiff.CommitDiff(oid: oid, parent: nil, originalPath: nil, origin: .changes)
+    let source = EditorDiffCommit(
+      id: EditorDiff.Key(root: repo.root, path: "a.txt", kind: .commit(commit)),
+      commit: commit, files: files)
+    var changes = 0
+    source.onChange = { _ in changes += 1 }
+    guard case .wait = source.resolve() else {
+      return XCTFail("RootFiles 未解決のうちは .wait を返す")
+    }
+    XCTAssertFalse(source.isCaughtUp)
+
+    pumpMain(until: { source.isCaughtUp }, "RootFiles 解決後にコミット版が自動で読み込まれる")
+    XCTAssertGreaterThanOrEqual(changes, 1)
+    guard case .revisions(let texts, _) = source.resolve() else {
+      return XCTFail("解決後は .revisions になる")
+    }
+    XCTAssertNil(texts.old)
+    XCTAssertEqual(texts.new, "one\n")
+
+    // 壊れた .git ファイルでは非同期の GitRepo.open が nil を返し、rootFilesDidResolve で失敗へ確定する。
+    let brokenGitDir = TestScratch.caseDir.appendingPathComponent(
+      "commit-broken-git-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: brokenGitDir, withIntermediateDirectories: true)
+    try Data("not a gitdir\n".utf8).write(to: brokenGitDir.appendingPathComponent(".git"))
+    let brokenFiles = RootFiles(root: brokenGitDir.path)
+    XCTAssertFalse(brokenFiles.isResolved, "前提: .git があれば非同期解決になる")
+
+    let brokenSource = EditorDiffCommit(
+      id: EditorDiff.Key(root: brokenGitDir.path, path: "a.txt", kind: .commit(commit)),
+      commit: commit, files: brokenFiles)
+    var brokenChanges = 0
+    brokenSource.onChange = { _ in brokenChanges += 1 }
+    guard case .wait = brokenSource.resolve() else {
+      return XCTFail("非同期解決の完了前は .wait を返す")
+    }
+    pumpMain(until: { brokenSource.isCaughtUp }, "GitRepo.open 失敗後に .unavailable(.failed) で確定する")
+    XCTAssertEqual(brokenChanges, 1)
+    guard case .unavailable(.failed) = brokenSource.resolve() else {
+      return XCTFail("GitRepo.open 失敗後は .unavailable(.failed) になる")
+    }
+
+    // 非 git ディレクトリは同期に解決済みとなり、初回 resolve() で即座に .unavailable(.failed) になる。
+    let nonGitDir = TestScratch.caseDir.appendingPathComponent("commit-nongit-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: nonGitDir, withIntermediateDirectories: true)
+    let nonGitFiles = RootFiles(root: nonGitDir.path)
+    XCTAssertTrue(nonGitFiles.isResolved)
+    let nonGitSource = EditorDiffCommit(
+      id: EditorDiff.Key(root: nonGitDir.path, path: "a.txt", kind: .commit(commit)),
+      commit: commit, files: nonGitFiles)
+    guard case .unavailable(.failed) = nonGitSource.resolve() else {
+      return XCTFail("非 git では同期に .unavailable(.failed) になる")
+    }
+    XCTAssertTrue(nonGitSource.isCaughtUp)
+  }
+
   /// 未キャッシュコミット展開時（`files: []`＋先頭 `lead` → 非同期 `setFiles`）に、`prepareToShow()` が
   /// 先頭 `lead` だけの間は `firstShow` を確定せず、ファイル区画が入った初回に一括用意と色待ちを確定する。
   func testPrepareToShowWaitsUntilFileSectionIsVisible() throws {
@@ -138,12 +199,16 @@ final class EditorDiffCommitTests: OrbeTestCase {
           surfaces: surfaces)
       })
     defer { list.close() }
-    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
-    stack.viewStateDidChange(
-      size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,
-      visible: false)
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.contentView = list.stack.view
+    holdUntilTestEnds(window)
+    list.stack.view.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    list.stack.view.layoutSubtreeIfNeeded()
     list.present(.inline, widths: DiffSideSplit.Widths(left: 400, right: 400))
     list.prepareToShow()
+    XCTAssertFalse(list.stack.visibleSections.isEmpty, "前提: 先頭 lead は見えている")
     XCTAssertNil(list.firstShow, "先頭 lead のみ見えている間は firstShow を確定しない")
 
     let fileKey = EditorDiff.Key(
@@ -153,7 +218,7 @@ final class EditorDiffCommitTests: OrbeTestCase {
     list.setFiles([fileKey])
     list.prepareToShow()
     XCTAssertNotNil(list.firstShow, "ファイル区画が入って見えた初回で firstShow が確定する")
-    XCTAssertTrue(list.firstShow?.keys.contains(fileKey) == true)
+    XCTAssertEqual(list.firstShow?.keys, [fileKey])
     XCTAssertFalse(list.usesActionGutter)
     XCTAssertEqual(list.prepared[fileKey]?.usesStageGutter, false)
   }

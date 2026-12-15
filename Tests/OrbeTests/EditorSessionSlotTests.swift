@@ -91,4 +91,60 @@ final class EditorSessionSlotTests: OrbeTestCase {
     XCTAssertNil(session.diffList(in: .changesCommit))
     XCTAssertEqual(session.diffMode(on: .changes), .primary)
   }
+
+  func testPullRequestCommitSlotIsIndependentAndCloseDiffOnScreenClearsBothSlots() throws {
+    let repo = try TempGitRepo()
+    let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .changes)
+    defer { session.releaseDiffs() }
+    let oid = repo.head()
+
+    let prKey = PullRequestState.Key(
+      commonDir: TestScratch.caseDir.appendingPathComponent("pr-slot-\(UUID().uuidString)").path,
+      id: try XCTUnwrap(GitHubItemID(repo: "o/r", number: 7)))
+    let prState = PullRequestState.shared(for: prKey, source: PullRequestFakeGitHub().source)
+
+    let changeKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
+    let changesCommitKey = EditorDiff.Key(
+      root: repo.root, path: "a.txt",
+      kind: .commit(
+        EditorDiff.CommitDiff(oid: oid, parent: nil, originalPath: nil, origin: .changes)))
+    let prFileKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .pullRequest(prState))
+    let prCommit = EditorDiff.CommitDiff(
+      oid: oid, parent: nil, originalPath: nil, origin: .pullRequest(prState))
+    let prCommitKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .commit(prCommit))
+
+    _ = try session.showDiffList(.allChanges, files: [changeKey], lead: nil)
+    _ = try session.showDiffList(
+      .commit(oid: oid, origin: .changes), files: [changesCommitKey], lead: nil)
+    let prOverview = try session.showDiffList(
+      .pullRequestOverview(prState), files: [prFileKey], lead: nil)
+    let prCommitList = try session.showDiffList(
+      .commit(oid: oid, origin: .pullRequest(prState)), files: [prCommitKey], lead: nil)
+
+    XCTAssertFalse(prCommitList.usesActionGutter)
+    XCTAssertEqual(session.diffMode(on: .pullRequest), .commits)
+    XCTAssertEqual(session.activeSlot(on: .pullRequest), .pullRequestCommit)
+    XCTAssertTrue(session.diffList(on: .pullRequest) === prCommitList)
+    XCTAssertEqual(session.commitOid(in: .pullRequestCommit), oid)
+    XCTAssertNil(session.commitOid(in: .pullRequest))
+
+    // PR 画面のモード往復で .pullRequest と .pullRequestCommit が独立に維持される
+    session.selectDiffMode(.primary, on: .pullRequest)
+    XCTAssertTrue(session.diffList(on: .pullRequest) === prOverview)
+    XCTAssertTrue(session.heldDiffList(in: .pullRequestCommit)?.list === prCommitList)
+
+    session.selectDiffMode(.commits, on: .pullRequest)
+    let prSingle = try session.openDiff(
+      prCommitKey, returnTo: .dynamic(keeping: .commit(oid: oid, origin: .pullRequest(prState))))
+    XCTAssertEqual(prSingle.id, prCommitKey)
+    XCTAssertTrue(session.heldDiffList(in: .pullRequest)?.list === prOverview)
+    XCTAssertTrue(session.heldDiffList(in: .pullRequestCommit)?.list === prCommitList)
+
+    // closeDiff(on: .pullRequest) は PR 側の 2 スロットだけを閉じ、Changes 側の 2 スロットは残す
+    session.closeDiff(on: .pullRequest)
+    XCTAssertNil(session.diffList(in: .pullRequest))
+    XCTAssertNil(session.diffList(in: .pullRequestCommit))
+    XCTAssertNotNil(session.heldDiffList(in: .changes))
+    XCTAssertNotNil(session.heldDiffList(in: .changesCommit))
+  }
 }
