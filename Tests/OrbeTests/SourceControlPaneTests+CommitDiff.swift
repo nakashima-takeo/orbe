@@ -172,6 +172,96 @@ extension SourceControlPaneTests {
     XCTAssertEqual(hosted.pane.diff?.id, workingKey)
   }
 
+  /// 複数コミット展開中に別コミットの子ファイル行をクリックすると、その子ファイルの親コミットの個別差分が開き、
+  /// 見出しの戻りボタンで子ファイルの親コミット一覧へ切り替わる。
+  func testCrossCommitChildFileClickAndBackSwitchesToChildCommitList() throws {
+    let repo = try TempGitRepo()
+    let firstOid = repo.head()
+    try commitFile(repo, path: "b.txt", content: "added\n", message: "second commit")
+    let secondOid = repo.head()
+
+    let hosted = host(repo)
+    let tree = hosted.scm.commitTree
+    hosted.scm.onSelectTab(.graph)
+    pumpMain(
+      until: {
+        hosted.pane.diffList?.files.map(\.path) == ["b.txt"]
+          && tree.layout.index[.commit(oid: firstOid)] != nil
+      }, "先頭コミットが展開・表示される")
+
+    // 1 つ目のコミットも展開した上で先頭コミットの一覧を表示中にしておく。
+    tree.expand(firstOid)
+    pumpMain(
+      until: { tree.layout.index[.file(oid: firstOid, path: "a.txt")] != nil }, "古いコミットの子行が出る")
+    XCTAssertEqual(hosted.tab.group.editor.commitOid(in: .changesCommit), secondOid)
+
+    // 先頭コミット一覧を表示中に古いコミットの子ファイル a.txt をクリックする。
+    let firstFileRow = try XCTUnwrap(tree.layout.index[.file(oid: firstOid, path: "a.txt")])
+    tree.click(firstFileRow, in: tree.layout)
+    let single = try XCTUnwrap(hosted.pane.diffList)
+    let singleKey = try XCTUnwrap(hosted.pane.diff?.id)
+    XCTAssertEqual(singleKey.path, "a.txt")
+    XCTAssertEqual(hosted.tab.group.editor.commitOid(in: .changesCommit), firstOid)
+    XCTAssertEqual(
+      single.headerValue(singleKey)?.navigation, .back(.commit(String(firstOid.prefix(7)))),
+      "別コミットの子ファイルを開いた見出しの戻り先は子ファイルの親コミット")
+
+    // 戻りボタンを押すと子ファイルの親コミット一覧へ切り替わり、左列の選択も親コミットへ戻る。
+    try XCTUnwrap(single.headers[singleKey]).zone(.pressed(DiffHeaderControl.back))
+    XCTAssertNil(hosted.pane.diff)
+    XCTAssertEqual(hosted.pane.diffList?.files.map(\.path), ["a.txt"])
+    XCTAssertEqual(hosted.tab.group.editor.commitOid(in: .changesCommit), firstOid)
+    XCTAssertEqual(tree.selection, .commit(oid: firstOid))
+  }
+
+  /// グラフ更新で表示中コミットが履歴から消えると `.changesCommit` だけを閉じ（`.changes` は維持）、
+  /// 新先頭があれば自動展開し、0 コミットになれば空状態へ戻る。
+  func testGraphUpdateClosingRemovedCommitAutoOpensNewHeadOrShowsEmpty() throws {
+    let repo = try TempGitRepo()
+    let oldHead = repo.head()
+    try repo.write("working.txt", "dirty\n")
+
+    let hosted = host(repo)
+    let editor = hosted.tab.group.editor
+    pumpMain(until: { hosted.pane.diffList?.files.map(\.path) == ["working.txt"] }, "前提: 変更一覧")
+    let changesList = try XCTUnwrap(hosted.pane.diffList)
+
+    hosted.scm.onSelectTab(.graph)
+    pumpMain(
+      until: {
+        editor.commitOid(in: .changesCommit) == oldHead
+          && hosted.pane.diffList?.files.map(\.path) == ["a.txt"]
+      }, "前提: グラフタブで oldHead を表示")
+
+    // HEAD を amend で差し替えてグラフを更新すると、消えた oldHead を閉じて新 HEAD が自動展開される。
+    try repo.write("amended.txt", "amended\n")
+    XCTAssertTrue(repo.git(["add", "amended.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "--amend", "-qm", "amended head"]).isSuccess)
+    let newHead = repo.head()
+    XCTAssertNotEqual(newHead, oldHead)
+    hosted.scm.refresh()
+
+    pumpMain(
+      until: {
+        editor.commitOid(in: .changesCommit) == newHead
+          && hosted.pane.diffList?.files.map(\.path) == ["a.txt", "amended.txt"]
+      }, "消えた oldHead を閉じて新先頭 newHead が自動展開・表示される")
+    XCTAssertTrue(editor.heldDiffList(in: .changes)?.list === changesList, "変更タブのスロットは壊れない")
+    XCTAssertFalse(hosted.scm.commitTree.expanded.contains(oldHead), "消えた OID の展開状態は掃除される")
+
+    // ブランチ ref を消して 0 コミットにすると `.changesCommit` が閉じ、グラフタブは空表示へ戻る。
+    XCTAssertTrue(repo.git(["update-ref", "-d", "refs/heads/main"]).isSuccess)
+    hosted.scm.refresh()
+    pumpMain(
+      until: {
+        hosted.scm.graph == GitCommitGraph(commits: [], hasMore: false)
+          && hosted.pane.diffList == nil
+      }, "0 コミット化でコミット一覧が閉じる")
+    XCTAssertEqual(hosted.scm.listState, .none)
+    XCTAssertFalse(hosted.pane.faceHost.isHidden)
+    XCTAssertTrue(editor.heldDiffList(in: .changes)?.list === changesList, "0 コミット化でも変更スロットは残る")
+  }
+
   // MARK: - 補助
 
   func commitFile(

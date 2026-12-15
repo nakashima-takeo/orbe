@@ -156,4 +156,150 @@ extension SourceControlPaneTests {
       }, "続きが無くなれば、さらに表示は消える")
     XCTAssertEqual(scm.selection, selected)
   }
+
+  /// グラフタブで ↓ を押し続けている間（または離して窓が閉じる前）に変更タブへ切り替えると、
+  /// `willChangeTab()` が待っていたコミット開きを捨て、隠れたグラフタブで遅延開きが暴発しない。
+  /// 逆（変更タブで ↓ を押し続けている間にグラフタブへ切替）でも変更タブの遅延開きは暴発しない。
+  func testSwitchingTabDropsPendingThrottledNavigationInBothTabs() throws {
+    let repo = try TempGitRepo()
+    let firstOid = repo.head()
+    try commitFile(repo, path: "second.txt", content: "two\n", message: "second commit")
+    let secondOid = repo.head()
+    try repo.write("a.txt", "edited\n")
+    try repo.write("b.txt", "new\n")
+
+    let hosted = host(repo, showsPanel: false)
+    hosted.pane.switchScreen(.changes)
+    let editor = hosted.tab.group.editor
+    let scm = hosted.scm
+    pumpMain(
+      until: { scm.changes.changes.count == 2 && scm.commitTree.commits.count == 2 },
+      "前提: 変更 2 件とコミット 2 件")
+
+    // 対照の陽性確認: タブを替えずに ↓ リピートを離して窓を閉じると 2 件目のコミットが開く。
+    hosted.pane.selectScmTab(.graph)
+    pumpMain(
+      until: {
+        hosted.pane.scmGraphList.list.window != nil
+          && editor.commitOid(in: .changesCommit) == secondOid
+      }, "前提: グラフタブで先頭コミット表示")
+    scm.commitTree.collapse(secondOid)
+    let firePositive = holdGraphArrow(hosted, released: true, targetOid: firstOid, up: false)
+    firePositive()
+    XCTAssertEqual(editor.commitOid(in: .changesCommit), firstOid, "陽性対照: 離して窓が閉じると開く")
+
+    // グラフタブで ↑ 待機中かつ焦点要求が残った状態で変更タブへ切り替えると、
+    // willChangeTab() が間引きと焦点要求を捨て、古い窓が閉じても .changesCommit が変わらない。
+    let fireGraph = holdGraphArrow(hosted, released: true, targetOid: secondOid, up: true)
+    scm.requestListFocus()
+    XCTAssertTrue(scm.commitTree.wantsFocus, "前提: グラフ列の焦点要求が立っている")
+    hosted.pane.selectScmTab(.changes)
+    XCTAssertFalse(scm.commitTree.wantsFocus, "タブ切替でグラフ列の未適用な焦点要求を消す")
+    pumpMain(until: { hosted.pane.scmList.list.window != nil }, "変更タブへ切り替わる")
+    fireGraph()
+    XCTAssertEqual(scm.tab, .changes)
+    XCTAssertEqual(editor.commitOid(in: .changesCommit), firstOid, "隠れたグラフタブの遅延開きは発火しない")
+
+    // 変更タブで ↓ 待機中かつ焦点要求が残った状態でグラフタブへ切り替えると、
+    // willChangeTab() が間引きと焦点要求を捨て、古い窓が閉じても .changes スロットが開かない。
+    let changesList = hosted.pane.scmList.list
+    hosted.window.makeFirstResponder(changesList)
+    var changesWindow: (() -> Void)?
+    scm.navigation.delay.schedule = { _, fire in changesWindow = fire }
+    let down = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
+    scm.select(.file(.changes, "a.txt"))
+    changesList.keyDown(with: .key(down, [], isRepeat: true))
+    XCTAssertEqual(scm.selection, .file(.changes, "b.txt"), "前提: b.txt の遅延開きを待っている")
+    changesList.keyUp(with: .keyRelease(down))
+    scm.requestListFocus()
+    XCTAssertTrue(scm.wantsListFocus, "前提: 変更列の焦点要求が立っている")
+
+    hosted.pane.selectScmTab(.graph)
+    XCTAssertFalse(scm.wantsChangesListFocus, "タブ切替で変更列の未適用な焦点要求を消す")
+    pumpMain(until: { hosted.pane.scmGraphList.list.window != nil }, "グラフタブへ切り替わる")
+    changesWindow?()
+    XCTAssertEqual(scm.tab, .graph)
+    XCTAssertNil(editor.diff(in: .changes), "隠れた変更タブの遅延開きは発火しない")
+  }
+
+  /// グラフのコミット列で ↓ を押し続けている間（および離した直後）に列の外（左列の境のハンドル）を押すと、
+  /// 列に焦点が残る押下であっても `pressWillArrive` が待っていたコミット開きを捨て、窓が閉じても元のコミットから入れ替わらない。
+  func testPressingOutsideGraphListDropsPendingCommitOpen() throws {
+    for released in [false, true] {
+      let repo = try TempGitRepo()
+      let firstOid = repo.head()
+      try commitFile(repo, path: "second.txt", content: "two\n", message: "second commit")
+      let secondOid = repo.head()
+
+      let hosted = host(repo, showsPanel: false)
+      hosted.pane.switchScreen(.changes)
+      let editor = hosted.tab.group.editor
+      hosted.pane.selectScmTab(.graph)
+      pumpMain(
+        until: {
+          hosted.pane.scmGraphList.list.window != nil
+            && editor.commitOid(in: .changesCommit) == secondOid
+            && hosted.scm.commitTree.commits.count == 2
+        }, "前提: グラフタブで先頭コミット表示")
+      hosted.scm.commitTree.collapse(secondOid)
+
+      let closeWindow = holdGraphArrow(hosted, released: released, targetOid: firstOid, up: false)
+      placeOffscreen(hosted.window)
+      let handle = hosted.pane.sidebarHandle
+      XCTAssertFalse(handle.isHidden, "前提: 左列の境のハンドルが見えている")
+      try click(handle, at: NSPoint(x: handle.bounds.midX, y: handle.bounds.midY))
+      XCTAssertTrue(
+        hosted.scm.commitTree.isFocused,
+        "前提: 押下後も焦点はコミット列に残る（focusDidChange ではなく pressWillArrive で間引きを捨てる）")
+
+      closeWindow()
+      hosted.scm.commitTree.navigation.keyDidRelease()
+      closeWindow()
+      XCTAssertEqual(
+        editor.commitOid(in: .changesCommit), secondOid,
+        released ? "離した直後の列外押下で遅延開きを捨てる" : "押しっぱなしの列外押下で遅延開きを捨てる")
+    }
+  }
+
+  /// グラフタブのコミット列に焦点があるときの ⌘↑ はコミットのポップアップを開かない（仕様上 ⌘↑ は変更の列限定）。
+  func testCommandUpInGraphListDoesNotOpenCommitPopup() throws {
+    let repo = try TempGitRepo()
+    try repo.write("a.txt", "edited\n")
+    let hosted = host(repo, showsPanel: false)
+    let pane = hosted.pane
+    pane.switchScreen(.changes)
+    pane.selectScmTab(.graph)
+    let graph = pane.scmGraphList.list
+    pumpMain(
+      until: { graph.window != nil && !hosted.scm.commitTree.commits.isEmpty },
+      "前提: グラフの列が出る")
+    hosted.window.makeFirstResponder(graph)
+    pumpMain(until: { hosted.scm.commitTree.isFocused }, "前提: グラフの列に焦点")
+    XCTAssertFalse(pane.commitPopup.isOpen, "前提: ポップアップは閉じている")
+
+    let upArrow = String(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!)
+    XCTExpectFailure(
+      "仕様では ⌘↑ は変更の列限定だが、handleSourceControlKey がタブを確認せず ScmPanel.isListFocused を見ているためグラフ列でも開く"
+    ) {
+      XCTAssertFalse(pane.performKeyEquivalent(with: .key(upArrow)))
+      XCTAssertFalse(pane.commitPopup.isOpen)
+    }
+  }
+
+  private func holdGraphArrow(
+    _ hosted: Hosted, released: Bool, targetOid: String, up: Bool
+  ) -> () -> Void {
+    let graph = hosted.pane.scmGraphList.list
+    hosted.window.makeFirstResponder(graph)
+    pumpMain(until: { hosted.scm.commitTree.isFocused }, "前提: グラフの列に焦点")
+    var window: (() -> Void)?
+    hosted.scm.commitTree.navigation.delay.schedule = { _, fire in window = fire }
+    let key = String(
+      UnicodeScalar((up ? NSEvent.SpecialKey.upArrow : NSEvent.SpecialKey.downArrow).rawValue)!)
+    graph.keyDown(with: .key(key, [], isRepeat: true))
+    XCTAssertEqual(hosted.scm.commitTree.selection, .commit(oid: targetOid))
+    if released { graph.keyUp(with: .keyRelease(key)) }
+    hosted.pane.layoutSubtreeIfNeeded()
+    return { window?() }
+  }
 }

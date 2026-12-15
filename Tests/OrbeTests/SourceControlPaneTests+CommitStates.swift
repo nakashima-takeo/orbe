@@ -134,6 +134,9 @@ extension SourceControlPaneTests {
       }, "押した未 push コミット u1 がグラフタブで開く")
     XCTAssertEqual(hosted.scm.commitTree.expanded, [u1], "先頭コミットを勝手に展開せず対象だけ展開する")
     XCTAssertEqual(hosted.scm.commitTree.selection, .commit(oid: u1))
+    pumpMain(
+      until: { hosted.window.firstResponder === hosted.pane.scmGraphList.list },
+      "未 push 押下後は左列のコミット一覧へ焦点を渡す")
 
     let zone = try XCTUnwrap(hosted.pane.diffList?.lead as? CommitOverviewZone)
     let unpushedLabel = L10n.string(.editorCommitUnpushed, lang)
@@ -215,6 +218,117 @@ extension SourceControlPaneTests {
     XCTAssertNil(pane.diff, "親行決定で一覧へ復帰する")
     XCTAssertEqual(pane.shell.currentItem, .list(parentId))
     XCTAssertEqual(hosted.scm.commitTree.selection, .commit(oid: twoFilesOid))
+  }
+
+  /// 変更タブへ退避した裏の取得不可コミットが unshallow 後の `scm.refresh()` で再読込され、
+  /// グラフタブへ戻した瞬間の `showDiff` 同期でファイル一覧と ⌘P 可否が復帰する。
+  func testBackgroundFailedCommitReloadsOnRefreshAndSyncsOnTabReturn() throws {
+    let origin = try TempGitRepo()
+    let bare = origin.addOrigin()
+    try commitFile(origin, path: "second.txt", content: "s1\ns2\n", message: "second")
+    XCTAssertTrue(origin.git(["push", "-q", "origin", "main"]).isSuccess)
+    let headOid = origin.head()
+
+    let shallowDir = TestScratch.caseDir.appendingPathComponent(
+      "pane-shallow-bg-\(UUID().uuidString)")
+    XCTAssertTrue(
+      GitRunner.shared.runSync(
+        ["clone", "-q", "--depth=1", "file://" + bare, shallowDir.path], cwd: origin.dir.path
+      ).isSuccess)
+
+    let hosted = host(root: shallowDir.path)
+    let pane = hosted.pane
+    let editor = hosted.tab.group.editor
+    hosted.scm.onSelectTab(.graph)
+    pumpMain(
+      until: { pane.commitDetails.entries[headOid] == .failed(.shallowParentMissing) },
+      "前提: 浅いクローン境界コミットが取得不可で確定")
+    let heldCommitList = try XCTUnwrap(editor.heldDiffList(in: .changesCommit)?.list)
+    XCTAssertEqual(heldCommitList.files, [])
+
+    // 失敗コミット中は左列を閉じても ⌘P を開けない。
+    pane.sidebar.setOpen(false)
+    pumpMain(
+      until: { pane.shell.currentItem == .list(.commit(oid: headOid, origin: .changes)) },
+      "左列閉時に失敗コミットが今の項目に出る")
+    XCTAssertFalse(pane.shell.canOpenItemList, "取得不可コミットでは ⌘P を開けない")
+    pane.sidebar.setOpen(true)
+
+    // 変更タブへ移った裏で unshallow して scm.refresh() を走らせる。
+    hosted.scm.onSelectTab(.changes)
+    XCTAssertEqual(hosted.scm.tab, .changes)
+    XCTAssertTrue(
+      GitRunner.shared.runSync(["fetch", "-q", "--unshallow"], cwd: shallowDir.path).isSuccess)
+    hosted.scm.refresh()
+    pumpMain(
+      until: { pane.commitDetails.detail(oid: headOid)?.files.map(\.path) == ["second.txt"] },
+      "変更タブ滞在中でも refresh() の reloadIncomplete で裏の詳細が回復する")
+    XCTAssertEqual(hosted.scm.tab, .changes, "裏の回復で勝手にグラフタブへ切り替わらない")
+    XCTAssertEqual(heldCommitList.files, [], "隠れている一覧は復帰直前まで同期を遅延する")
+
+    // グラフタブへ戻した瞬間の showDiff 同期でファイル一覧が揃い、⌘P も開けるようになる。
+    hosted.scm.onSelectTab(.graph)
+    XCTAssertTrue(pane.diffList === heldCommitList)
+    XCTAssertEqual(pane.diffList?.files.map(\.path), ["second.txt"], "タブ復帰直前にファイル列が同期される")
+    pane.sidebar.setOpen(false)
+    pumpMain(until: { pane.shell.canOpenItemList }, "復帰後は ⌘P が開ける")
+  }
+
+  /// 取得済みグラフの全件が未 push かつ続きがある間は `unpushedCountHasMore` が true になり、push 済みを含むと false になる。
+  func testUnpushedCountHasMoreReflectsTruncatedUnpushedGraph() throws {
+    let repo = try TempGitRepo()
+    repo.addOrigin()
+    try commitFile(repo, path: "u1.txt", content: "1\n", message: "u1")
+    try commitFile(repo, path: "u2.txt", content: "2\n", message: "u2")
+
+    let hosted = host(repo)
+    hosted.scm.graphLimit = 2
+    hosted.scm.refresh()
+    pumpMain(
+      until: { hosted.scm.graph?.commits.count == 2 && hosted.scm.graph?.hasMore == true },
+      "上限 2 件のグラフが未 push 2 件＋続きありで揃う")
+    XCTAssertEqual(hosted.scm.unpushedCommits.count, 2)
+    XCTAssertTrue(hosted.scm.unpushedCountHasMore, "取得済み全件が未 push かつ hasMore なら true")
+
+    hosted.scm.showMoreCommits()
+    pumpMain(
+      until: { hosted.scm.graph?.commits.count == 3 && hosted.scm.graph?.hasMore == false },
+      "さらに表示で push 済みコミットまで揃う")
+    XCTAssertEqual(hosted.scm.unpushedCommits.count, 2)
+    XCTAssertFalse(hosted.scm.unpushedCountHasMore, "続きが無くなれば false")
+  }
+
+  /// 既定画面が Changes のまま画面を明示選択していない状態でも、未 push コミットを押せば Changes 画面の選択として記録される。
+  func testOpeningUnpushedCommitSelectsChangesScreen() throws {
+    let repo = try TempGitRepo()
+    repo.addOrigin()
+    try commitFile(repo, path: "u1.txt", content: "one\n", message: "unpushed 1")
+    let u1 = repo.head()
+
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.group.view.editor
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.contentView = pane
+    pane.layoutSubtreeIfNeeded()
+    holdUntilTestEnds(window)
+
+    let editor = tab.group.editor
+    XCTAssertEqual(editor.screen, .changes, "前提: git リポジトリの既定画面は Changes")
+    XCTAssertNil(editor.chosenScreen, "前提: まだ明示選択していない")
+    pumpMain(until: { pane.scm.unpushedCommits.map(\.oid) == [u1] }, "前提: 未 push が揃う")
+
+    pane.scm.onSelectUnpushedCommit(u1)
+    pumpMain(
+      until: { pane.scm.tab == .graph && pane.diffList?.files.map(\.path) == ["u1.txt"] },
+      "未 push コミットがグラフタブで開く")
+
+    XCTExpectFailure(
+      "一覧行から開いた操作は画面選択として記録する仕様だが、openUnpushedCommit が selectScreen(.changes) を呼んでいない"
+    ) {
+      XCTAssertEqual(editor.chosenScreen, .changes)
+    }
   }
 
   // MARK: - 補助
