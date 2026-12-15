@@ -12,6 +12,9 @@ struct GitCommitGraph: Equatable {
 struct GitGraphCommit: Equatable {
   let oid: String
   let subject: String
+  let author: String
+  let authoredAt: Date?
+  let isMerge: Bool
   /// 指しているローカルブランチ（`refs/heads/` を除いた名前）。
   let localBranches: [String]
   /// 指している remote 追跡ブランチ（`refs/remotes/` を除いた名前。`<remote>/HEAD` は含まない）。
@@ -30,18 +33,34 @@ extension GitRepo {
   func commitGraph(limit: Int, completion: @escaping (GitCommitGraph?) -> Void) {
     runner.run(["rev-parse", "--symbolic-full-name", "@{upstream}"], cwd: root) { output in
       let upstream = output.stdoutText.trimmingCharacters(in: .newlines)
-      let refs = ["HEAD"] + (output.isSuccess && !upstream.isEmpty ? [upstream] : [])
+      let hasUpstream = output.isSuccess && !upstream.isEmpty
+      let refs = ["HEAD"] + (hasUpstream ? [upstream] : [])
       self.runner.run(
         [
           "log", "--topo-order", "--no-color", "--no-show-signature", "--encoding=UTF-8", "-z",
-          "--format=%H%x00%s", "--max-count=\(limit + 1)", "--ignore-missing",
+          "--format=%H%x00%an%x00%at%x00%P%x00%s", "--max-count=\(limit + 1)", "--ignore-missing",
           "--end-of-options",
         ] + refs + ["--"], cwd: self.root,
         transform: { $0.isSuccess ? Self.parseLog($0.stdout) : nil },
         completion: { listed in
-          guard let listed else { return completion(nil) }
+          guard let listed else {
+            guard !hasUpstream else { return completion(nil) }
+            self.probeEmptyGraph(completion: completion)
+            return
+          }
           self.decorate(listed, limit: limit, completion: completion)
         })
+    }
+  }
+
+  /// `git log` が失敗したとき、初回コミット前の 0 件か読み取り失敗かを `HEAD^{commit}` の有無で分ける。
+  private func probeEmptyGraph(completion: @escaping (GitCommitGraph?) -> Void) {
+    runner.run(["rev-parse", "-q", "--verify", "HEAD^{commit}"], cwd: root) { probe in
+      if probe.exited && probe.status == 1 {
+        completion(GitCommitGraph(commits: [], hasMore: false))
+      } else {
+        completion(nil)
+      }
     }
   }
 
@@ -71,7 +90,7 @@ extension GitRepo {
     }
   }
 
-  /// 読んだコミットに、指しているブランチと push 済みかを添える（その先があるかの判定に 1 件多く読んである）。
+  /// 読んだコミットに、指しているブランチと push 済みかと、浅い境界の `isMerge` 補完を添える（その先があるかの判定に 1 件多く読んである）。
   private func decorate(
     _ listed: [LoggedCommit], limit: Int, completion: @escaping (GitCommitGraph?) -> Void
   ) {
@@ -80,34 +99,86 @@ extension GitRepo {
       let shown = Array(listed.prefix(limit))
       self.unpushed(shown.map(\.oid), hasRemotes: !tips.remote.isEmpty) { unpushed in
         guard let unpushed else { return completion(nil) }
-        let commits = shown.map {
-          GitGraphCommit(
-            oid: $0.oid, subject: $0.subject,
-            localBranches: tips.local[$0.oid] ?? [], remoteBranches: tips.remote[$0.oid] ?? [],
-            isPushed: !unpushed.contains($0.oid))
+        self.shallowBoundaryMerges(in: shown) { shallowMerges in
+          let commits = shown.map {
+            GitGraphCommit(
+              oid: $0.oid, subject: $0.subject, author: $0.author, authoredAt: $0.authoredAt,
+              isMerge: shallowMerges[$0.oid] ?? $0.isMerge,
+              localBranches: tips.local[$0.oid] ?? [], remoteBranches: tips.remote[$0.oid] ?? [],
+              isPushed: !unpushed.contains($0.oid))
+          }
+          completion(GitCommitGraph(commits: commits, hasMore: listed.count > limit))
         }
-        completion(GitCommitGraph(commits: commits, hasMore: listed.count > limit))
       }
     }
   }
 
+  /// 浅いクローン境界に含まれる表示対象 OID だけ `cat-file --batch` で生ヘッダの親数を確かめる（通常の非 shallow リポジトリではプロセスを起こさない）。
+  private func shallowBoundaryMerges(
+    in shown: [LoggedCommit], completion: @escaping ([String: Bool]) -> Void
+  ) {
+    let boundaries = shallowBoundaries()
+    guard !boundaries.isEmpty else { return completion([:]) }
+    let targets = shown.map(\.oid).filter { boundaries.contains($0) }
+    guard !targets.isEmpty else { return completion([:]) }
+    runner.run(
+      ["cat-file", "--batch"], cwd: root,
+      stdin: Data(targets.map { $0 + "\n" }.joined().utf8),
+      transform: { $0.isSuccess ? Self.parseBatchCommitMerges($0.stdout) : [:] },
+      completion: completion)
+  }
+
+  /// `git cat-file --batch` の出力から、各コミットの生ヘッダの `parent ` 行数が 2 以上かを引く。
+  static func parseBatchCommitMerges(_ data: Data) -> [String: Bool] {
+    var result: [String: Bool] = [:]
+    var offset = data.startIndex
+    while offset < data.endIndex {
+      guard let lineEnd = data[offset...].firstIndex(of: 0x0A) else { break }
+      let header = String(bytes: data[offset..<lineEnd], encoding: .utf8) ?? ""
+      offset = data.index(after: lineEnd)
+      let fields = header.split(separator: " ")
+      if fields.count == 2 && fields[1] == "missing" { continue }
+      guard fields.count == 3, let size = Int(fields[2]), size >= 0,
+        let contentEnd = data.index(offset, offsetBy: size, limitedBy: data.endIndex)
+      else { break }
+      if fields[1] == "commit" {
+        result[String(fields[0])] =
+          rawCommitParents(from: Data(data[offset..<contentEnd])).count >= 2
+      }
+      offset = contentEnd
+      if offset < data.endIndex && data[offset] == 0x0A {
+        offset = data.index(after: offset)
+      }
+    }
+    return result
+  }
+
   private struct LoggedCommit {
     let oid: String
+    let author: String
+    let authoredAt: Date?
+    let isMerge: Bool
     let subject: String
   }
 
-  /// `-z` と `%H%x00%s`: 1 コミット 2 欄が NUL で続く。
+  /// `-z` と `%H%x00%an%x00%at%x00%P%x00%s`: 1 コミット 5 欄が NUL で続く。
   private static func parseLog(_ data: Data) -> [LoggedCommit] {
     let fields = data.split(separator: 0, omittingEmptySubsequences: false)
-    return stride(from: 0, to: fields.count - 1, by: 2).map {
+    guard fields.count >= 5 else { return [] }
+    return stride(from: 0, to: fields.count - 4, by: 5).map {
       LoggedCommit(
-        oid: String(bytes: fields[$0], encoding: .utf8) ?? "", subject: subject(fields[$0 + 1]))
+        oid: String(bytes: fields[$0], encoding: .utf8) ?? "",
+        author: lossyUTF8(fields[$0 + 1]),
+        authoredAt: String(bytes: fields[$0 + 2], encoding: .utf8)
+          .flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:)),
+        isMerge: fields[$0 + 3].split(separator: 0x20).count >= 2,
+        subject: lossyUTF8(fields[$0 + 4]))
     }
   }
 
-  /// 題は不正なバイトを U+FFFD へ落として読む。encoding ヘッダの無い非 UTF-8 の題（古い git・他の VCS から取り込んだ
-  /// 履歴）は `--encoding=UTF-8` でも変換されずに出るので、厳密に読むと無題になる。
-  private static func subject(_ bytes: Data) -> String {
+  /// 不正なバイトを U+FFFD へ落として読む。encoding ヘッダの無い非 UTF-8 の題・著者（古い git・他の VCS から取り込んだ
+  /// 履歴）は `--encoding=UTF-8` でも変換されずに出るので、厳密に読むと空になる。
+  static func lossyUTF8(_ bytes: Data) -> String {
     // swiftlint:disable:next optional_data_string_conversion
     String(decoding: bytes, as: UTF8.self)
   }

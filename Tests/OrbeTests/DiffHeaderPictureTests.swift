@@ -39,7 +39,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     let single = DiffHeaderPicture.compose(
       DiffHeaderValue(
         header: header, lineCounts: GitLineCounts(added: 3, deleted: 1),
-        navigation: .back(.overview), unresolvedCount: 2, isPullRequest: true, collapsed: nil,
+        navigation: .back(.overview), unresolvedCount: 2, style: .review, collapsed: nil,
         rulesTop: false, language: .ja),
       hovered: nil, width: width)
     let elements = single.layers.flatMap(\.layer.elements)
@@ -81,7 +81,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
       DiffHeaderValue(
         header: DiffFileHeader(
           key("Sources/a.swift"), facts: .pullRequest(.deleted, isViewed: false), mark: .none),
-        lineCounts: nil, navigation: .path, unresolvedCount: 0, isPullRequest: true,
+        lineCounts: nil, navigation: .path, unresolvedCount: 0, style: .review,
         collapsed: false, rulesTop: true, language: .ja),
       hovered: nil, width: width)
     let cleanTexts = clean.layers.flatMap(\.layer.elements).compactMap { element -> String? in
@@ -99,7 +99,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
       DiffHeaderValue(
         header: DiffFileHeader(
           key("Sources/a.swift"), facts: .pullRequest(nil, isViewed: false), mark: .none),
-        lineCounts: nil, navigation: .path, unresolvedCount: 0, isPullRequest: true,
+        lineCounts: nil, navigation: .path, unresolvedCount: 0, style: .review,
         collapsed: false, rulesTop: false, language: .ja),
       hovered: nil, width: width)
     XCTAssertNil(headerButtons(in: unlisted)[.viewed], "変更ファイルに無い PR ファイルは確認済みボタンを出さない")
@@ -118,7 +118,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
       DiffHeaderValue(
         header: header, lineCounts: GitLineCounts(added: 1, deleted: 0),
         navigation: .back(.list), unresolvedCount: 3,
-        stageState: .unstaged(canStage: true, canDiscard: true), isPullRequest: false,
+        stageState: .unstaged(canStage: true, canDiscard: true), style: .changes,
         collapsed: nil, rulesTop: false, language: .ja),
       hovered: nil, width: width)
     let texts = unstaged.layers.flatMap(\.layer.elements).compactMap { element -> String? in
@@ -145,7 +145,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     let stageOnly = DiffHeaderPicture.compose(
       DiffHeaderValue(
         header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
-        stageState: .unstaged(canStage: true, canDiscard: false), isPullRequest: false,
+        stageState: .unstaged(canStage: true, canDiscard: false), style: .changes,
         collapsed: false, rulesTop: false, language: .ja),
       hovered: nil, width: width)
     XCTAssertNil(headerButtons(in: stageOnly)[.discardFile], "canDiscard == false は破棄ボタン省略")
@@ -155,7 +155,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     let neither = DiffHeaderPicture.compose(
       DiffHeaderValue(
         header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
-        stageState: .unstaged(canStage: false, canDiscard: false), isPullRequest: false,
+        stageState: .unstaged(canStage: false, canDiscard: false), style: .changes,
         collapsed: false, rulesTop: false, language: .ja),
       hovered: nil, width: width)
     XCTAssertNil(headerButtons(in: neither)[.discardFile])
@@ -171,7 +171,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     let partial = DiffHeaderPicture.compose(
       DiffHeaderValue(
         header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
-        stageState: .partial(.init(staged: 1, total: 2), canStage: true), isPullRequest: false,
+        stageState: .partial(.init(staged: 1, total: 2), canStage: true), style: .changes,
         collapsed: false, rulesTop: false, language: .ja),
       hovered: nil, width: width)
     let partialButtons = headerButtons(in: partial)
@@ -189,7 +189,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
       let pic = DiffHeaderPicture.compose(
         DiffHeaderValue(
           header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
-          stageState: .partial(progress, canStage: false), isPullRequest: false,
+          stageState: .partial(progress, canStage: false), style: .changes,
           collapsed: false, rulesTop: false, language: .ja),
         hovered: nil, width: width)
       XCTAssertNotNil(headerButtons(in: pic)[.unstageFile])
@@ -211,7 +211,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
 
     let stagedValue = DiffHeaderValue(
       header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
-      stageState: .staged, isPullRequest: false, collapsed: false, rulesTop: true, language: .ja)
+      stageState: .staged, style: .changes, collapsed: false, rulesTop: true, language: .ja)
     let staged = DiffHeaderPicture.compose(stagedValue, hovered: nil, width: width)
     let stagedHovered = DiffHeaderPicture.compose(stagedValue, hovered: .unstageFile, width: width)
     let stagedBoxes = staged.layers.flatMap(\.layer.elements).compactMap { element -> ZoneBox? in
@@ -239,7 +239,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     let noStage = DiffHeaderPicture.compose(
       DiffHeaderValue(
         header: noOpenHeader, lineCounts: nil, navigation: .path, unresolvedCount: 0,
-        stageState: nil, isPullRequest: false, collapsed: false, rulesTop: false, language: .ja),
+        stageState: nil, style: .changes, collapsed: false, rulesTop: false, language: .ja),
       hovered: nil, width: width)
     let noStageButtons = headerButtons(in: noStage)
     XCTAssertNil(noStageButtons[.openFile], "canOpenFile == false は開くボタンにヒット領域を置かない")
@@ -273,7 +273,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     let picture = DiffHeaderPicture.compose(
       DiffHeaderValue(
         header: header, lineCounts: GitLineCounts(added: 12, deleted: 4),
-        navigation: .path, unresolvedCount: 2, isPullRequest: true, collapsed: false,
+        navigation: .path, unresolvedCount: 2, style: .review, collapsed: false,
         rulesTop: true, language: .ja),
       hovered: nil, width: width)
     let texts = picture.layers.flatMap(\.layer.elements).compactMap { element -> String? in
@@ -291,7 +291,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(open.maxX, width - Theme.Layout.editorDiffHeaderTrailing + 0.5)
   }
 
-  private func headerButtons(in picture: ZonePicture) -> [DiffHeaderControl: CGRect] {
+  func headerButtons(in picture: ZonePicture) -> [DiffHeaderControl: CGRect] {
     Dictionary(
       uniqueKeysWithValues: picture.layers.flatMap(\.layer.elements).compactMap { element in
         guard case .button(let button) = element,
@@ -308,7 +308,7 @@ final class DiffHeaderPictureTests: OrbeTestCase {
     }
   }
 
-  private func trailingDividers(in picture: ZonePicture, minX: CGFloat) -> Int {
+  func trailingDividers(in picture: ZonePicture, minX: CGFloat) -> Int {
     picture.layers.flatMap(\.layer.elements).filter { element in
       guard case .box(let box) = element else { return false }
       return box.frame.minX >= minX && box.frame.width == Theme.Stroke.hairline

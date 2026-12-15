@@ -56,7 +56,7 @@ struct ScmChangedFilesRows: EditorItemListRows {
       switch list {
       case .allChanges: return changes.all.isEmpty ? nil : 0
       case .section(let section): return sections.first { $0.section == section }?.parent
-      case .pullRequestOverview: return nil
+      case .pullRequestOverview, .commit: return nil
       }
     }
     guard let key = id.base as? EditorDiff.Key, key.root == root,
@@ -123,6 +123,83 @@ struct PrChangedFilesRows: EditorItemListRows {
   }
 }
 
+/// コミットの変更ファイルの一覧の行の組——先頭に親の行「コミット `<shortSha>`（すべて一覧）」、
+/// 見出しの行（「変更ファイル N」）、続けてそのコミットの変更ファイルの行を並べる。
+struct CommitChangedFilesRows: EditorItemListRows {
+  let root: String
+  let oid: String
+  let parent: String?
+  let origin: CommitOrigin
+  let files: [GitCommitDetail.File]
+  let parentTitle: String
+  let headingTitle: String
+  private let pathIndex: [String: Int]
+
+  init(
+    root: String, oid: String, parent: String?, origin: CommitOrigin,
+    files: [GitCommitDetail.File], parentTitle: String, headingTitle: String
+  ) {
+    self.root = root
+    self.oid = oid
+    self.parent = parent
+    self.origin = origin
+    self.files = files
+    self.parentTitle = parentTitle
+    self.headingTitle = headingTitle
+    var index: [String: Int] = [:]
+    index.reserveCapacity(files.count)
+    for (offset, file) in files.enumerated() where index[file.path] == nil {
+      index[file.path] = offset
+    }
+    pathIndex = index
+  }
+
+  var count: Int { files.isEmpty ? 0 : files.count + 2 }
+
+  func row(at index: Int) -> EditorItemListRow {
+    switch index {
+    case 0: return .parent(title: parentTitle, count: files.count)
+    case 1: return .heading(title: headingTitle, count: files.count, key: nil)
+    default:
+      let file = files[index - 2]
+      return .file(.changed(file.path, badge: GitStatus.Badge(commitStatus: file.status)))
+    }
+  }
+
+  func id(at index: Int) -> AnyHashable? {
+    switch index {
+    case 0: return DiffListID.commit(oid: oid, origin: origin)
+    case 1: return nil
+    default:
+      let file = files[index - 2]
+      return EditorDiff.Key(
+        root: root, path: file.path,
+        kind: .commit(
+          EditorDiff.CommitDiff(
+            oid: oid, parent: parent, originalPath: file.originalPath, origin: origin)))
+    }
+  }
+
+  func index(of id: AnyHashable) -> Int? {
+    guard !files.isEmpty else { return nil }
+    if case .commit(let otherOid, let otherOrigin)? = id.base as? DiffListID {
+      return otherOid == oid && otherOrigin == origin ? 0 : nil
+    }
+    guard let key = id.base as? EditorDiff.Key, key.root == root,
+      case .commit(let commit) = key.kind,
+      commit.oid == oid, commit.origin == origin
+    else { return nil }
+    return pathIndex[key.path].map { $0 + 2 }
+  }
+}
+
+private struct EmptyChangedFilesRows: EditorItemListRows {
+  var count: Int { 0 }
+  func row(at index: Int) -> EditorItemListRow { preconditionFailure("empty") }
+  func id(at index: Int) -> AnyHashable? { nil }
+  func index(of id: AnyHashable) -> Int? { nil }
+}
+
 extension EditorItemListRow.File {
   /// 変更ファイル（根からの相対パス `path`）の行。ディレクトリは根からの相対（根の直下なら空）。右の印（× と丸）は
   /// 出さない。
@@ -152,8 +229,23 @@ final class ChangedFilesList: EditorItemListOwner {
   func itemListContent() -> EditorItemListContent {
     let language = pane.localization.language
     let shown = pane.diff.map { AnyHashable($0.id) } ?? pane.shownDiffList.map { AnyHashable($0) }
+    let session = pane.group?.editor
+    let screen = session?.screen ?? .changes
     let rows: any EditorItemListRows
-    if pane.group?.editor.screen == .pullRequest,
+    if session?.diffMode(on: screen) == .commits {
+      if let commit = shownCommit, let detail = pane.commitDetails.detail(oid: commit.oid),
+        !detail.files.isEmpty
+      {
+        let root = commit.origin.screen == .pullRequest ? pane.pullRequest.root : pane.scm.root
+        rows = CommitChangedFilesRows(
+          root: root, oid: commit.oid, parent: detail.firstParent, origin: commit.origin,
+          files: detail.files,
+          parentTitle: L10n.format(.editorCommitAllFiles, language, String(commit.oid.prefix(7))),
+          headingTitle: L10n.string(.editorCommitChangedFilesHeading, language))
+      } else {
+        rows = EmptyChangedFilesRows()
+      }
+    } else if screen == .pullRequest,
       let state = pane.pullRequest.state ?? shownPullRequestState
     {
       rows = PrChangedFilesRows(
@@ -182,6 +274,13 @@ final class ChangedFilesList: EditorItemListOwner {
       ])
   }
 
+  /// 本体のコミット個別または一覧の OID と出自。
+  private var shownCommit: (oid: String, origin: CommitOrigin)? {
+    if case .commit(let commit)? = pane.diff?.id.kind { return (commit.oid, commit.origin) }
+    if case .commit(let oid, let origin)? = pane.shownDiffList { return (oid, origin) }
+    return nil
+  }
+
   /// 本体の PR の個別または概要の一覧の PR ごとの状態。
   private var shownPullRequestState: PullRequestState? {
     if case .pullRequest(let state)? = pane.diff?.id.kind { return state }
@@ -196,6 +295,8 @@ final class ChangedFilesList: EditorItemListOwner {
       switch list {
       case .allChanges, .section: pane.openScmList(list, .commit)
       case .pullRequestOverview(let state): pane.openPullRequestOverview(state, .commit)
+      case .commit(let oid, let origin):
+        pane.openCommitList(oid: oid, origin: origin, opening: .commit, revealsRow: true)
       }
     } else if let key = id.base as? EditorDiff.Key {
       pane.openScmDiff(key, .commit)

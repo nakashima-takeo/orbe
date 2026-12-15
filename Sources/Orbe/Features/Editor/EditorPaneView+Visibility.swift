@@ -42,6 +42,7 @@ extension EditorPaneView {
     tree.isLive = live
     projectSearch.isLive = live
     scm.isLive = live
+    commitDetails.isLive = live
     updatePanelsShown()
     updateDiffWatching()
     // 隠れた面の差分は、見せるよう頼まれた行とスレッドを後から見せない（出し直したときに画面を動かさない）。

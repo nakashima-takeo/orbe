@@ -1,10 +1,10 @@
 import Foundation
 import OrbeEditorCore
 
-/// 差分の並び——Changes と PR の画面の本体に出す差分の並びを開き、入れ替え、閉じる。どちらの画面も、保持している一覧
-/// （識別つき）と個別の 2 つを持ち、本体に出るのは個別があれば個別、無ければ一覧。
+/// 差分の並び——画面とモードごとのスロット（`DiffSlot`）に保持している一覧（識別つき）と個別の 2 つを持ち、
+/// 画面ごとの表示モード（`DiffMode`）で本体に出すスロットを決める。
 extension EditorSession {
-  /// Changes の個別の差分の戻り先の決め方。
+  /// Changes 変更タブの個別の差分の戻り先の決め方。
   enum DiffReturn: Equatable {
     /// 一覧の見出しパスから入った個別——常に入った一覧へ戻る（その一覧を保持する）。
     case fixed(DiffListID)
@@ -25,139 +25,198 @@ extension EditorSession {
     }
   }
 
-  /// diff `id` を、その種類の画面の個別の差分として開く（作業ツリー・ステージ済みは Changes、PR は PR）。同じ対象の個別の差分が
-  /// 開いていればそれを返し、違えば前の個別を手放して入れ替える。保持している一覧は、`returnTo` の残す識別と同じなら残し、
-  /// 違えば手放す（nil は残さない）。固定の戻り先は `.fixed` のときだけ覚え、`.dynamic` では外す。作業ツリー diff の新しい側は
-  /// その実体の文書——開いていればそれを使い、無ければ開いて持つ（列には出ない）。どの文書を使うかは diff が作業ツリーの姿から
-  /// 決め直す。テキスト面か面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗し、前の差分の並びは変わらない。
+  /// 画面 `screen` の今の表示モード（既定は `.primary`）。
+  func diffMode(on screen: EditorScreen) -> DiffMode {
+    activeModes[screen] ?? .primary
+  }
+
+  /// 画面 `screen` で現在アクティブな差分スロット（Files は nil）。
+  func activeSlot(on screen: EditorScreen) -> DiffSlot? {
+    switch (screen, diffMode(on: screen)) {
+    case (.changes, .primary): .changes
+    case (.changes, .commits): .changesCommit
+    case (.pullRequest, .primary): .pullRequest
+    case (.pullRequest, .commits): .pullRequestCommit
+    case (.files, _): nil
+    }
+  }
+
+  /// 画面 `screen` の表示モードを `mode` に替える（変化時のみ通知する）。
+  func selectDiffMode(_ mode: DiffMode, on screen: EditorScreen) {
+    guard screen != .files, diffMode(on: screen) != mode else { return }
+    activeModes[screen] = mode
+    onChange?()
+  }
+
+  /// diff `id` を、対象スロットの個別の差分として開く。`activatesMode` が真なら、そのスロットの表示モードも同時に有効化する。
+  /// 同じ対象の個別の差分が開いていればそれを返し、違えば前の個別を手放して入れ替える。保持している一覧は、`returnTo` の残す
+  /// 識別と同じなら残し、違えば手放す（nil は残さない）。固定の戻り先は `.changes` スロットで `.fixed` のときだけ覚え、
+  /// `.dynamic` では外す。テキスト面か面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗し、前の状態は変わらない。
   @discardableResult
-  func openDiff(_ id: EditorDiff.Key, returnTo target: DiffReturn = .dynamic(keeping: nil)) throws
-    -> EditorDiff
-  {
-    let screen = id.kind.screen
-    let pinned = screen == .changes ? target.pinnedList : nil
+  func openDiff(
+    _ id: EditorDiff.Key, returnTo target: DiffReturn = .dynamic(keeping: nil),
+    activatesMode: Bool = true
+  ) throws -> EditorDiff {
+    let slot = id.kind.slot
+    let pinned = slot == .changes ? target.pinnedList : nil
     let kept = target.keptList
-    if let current = diff(on: screen), current.id == id {
-      let pinChanged = screen == .changes && changesPinnedReturnList != pinned
-      if screen == .changes { changesPinnedReturnList = pinned }
-      if releaseHeldList(on: screen, unless: kept) || pinChanged { onChange?() }
+    let modeChanged = activatesMode && diffMode(on: slot.screen) != slot.mode
+    if let current = diff(in: slot), current.id == id {
+      let pinChanged = slot == .changes && pinnedReturnList(in: slot) != pinned
+      if slot == .changes { slots[slot, default: DiffSlotState()].pinnedReturnList = pinned }
+      let released = releaseHeldList(in: slot, unless: kept)
+      if activatesMode { activeModes[slot.screen] = slot.mode }
+      if released || pinChanged || modeChanged { onChange?() }
       return current
     }
-    let made = try makeDiffList(.single, lead: nil, files: [id], screen: screen)
-    setSingle(made, on: screen, pinnedReturnList: pinned)
-    releaseHeldList(on: screen, unless: kept)
+    let made = try makeDiffList(.single, lead: nil, files: [id], slot: slot)
+    setSingle(made, in: slot, pinnedReturnList: pinned)
+    releaseHeldList(in: slot, unless: kept)
+    if activatesMode { activeModes[slot.screen] = slot.mode }
     onChange?()
     guard let diff = made.single else { preconditionFailure("個別の差分の並びは区画の差分を持つ") }
     return diff
   }
 
-  /// 一覧 `id` を、その画面の本体に出し、個別を手放す。同じ識別の一覧を保持していれば、ファイルの列を `files` に替えてそれを
-  /// 出す（位置と区画ごとの状態は残る）。違えば前の一覧を手放し、先頭の絵の区画 `lead` を添えて作る。面の並びを作れなければ
-  /// `EditorSurfaceError.noMetalDevice` で失敗し、前の差分の並びは変わらない。
+  /// 一覧 `id` を対象スロットの本体に出し、個別を手放す。`activatesMode` が真なら、そのスロットの表示モードも同時に有効化する。
+  /// 同じ識別の一覧を保持していれば、ファイルの列を `files` に替えてそれを出す（位置と区画ごとの状態は残る）。違えば前の一覧を
+  /// 手放し、先頭の絵の区画 `lead` を添えて作る。面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗し、前の状態は変わらない。
   @discardableResult
-  func showDiffList(_ id: DiffListID, files: [EditorDiff.Key], lead: (any EditorDiffLead)?) throws
-    -> EditorDiffList
-  {
+  func showDiffList(
+    _ id: DiffListID, files: [EditorDiff.Key], lead: (any EditorDiffLead)?,
+    activatesMode: Bool = true
+  ) throws -> EditorDiffList {
+    let slot = id.slot
     let list: EditorDiffList
-    if let held = heldDiffList(on: id.screen), held.id == id {
+    if let held = heldDiffList(in: slot), held.id == id {
       list = held.list
       list.setFiles(files)
     } else {
-      list = try makeDiffList(.files, lead: lead, files: files, screen: id.screen)
-      let previous = heldDiffList(on: id.screen)?.list
-      setHeldList((id, list), on: id.screen)
+      list = try makeDiffList(.files, lead: lead, files: files, slot: slot)
+      let previous = heldDiffList(in: slot)?.list
+      setHeldList((id, list), in: slot)
       previous?.close()
     }
-    setSingle(nil, on: id.screen)
+    setSingle(nil, in: slot)
+    if activatesMode { activeModes[slot.screen] = slot.mode }
     onChange?()
     return list
   }
 
-  /// 画面 `screen` の、保持している一覧の識別と並び（Changes と PR）。
+  // MARK: - スロット参照
+
+  /// スロット `slot` の、保持している一覧の識別と並び。
+  func heldDiffList(in slot: DiffSlot) -> (id: DiffListID, list: EditorDiffList)? {
+    slots[slot]?.heldList
+  }
+
+  /// 画面 `screen` のアクティブなスロットの、保持している一覧の識別と並び。
   func heldDiffList(on screen: EditorScreen) -> (id: DiffListID, list: EditorDiffList)? {
-    switch screen {
-    case .changes: changesHeldList
-    case .pullRequest: pullRequestHeldList
-    case .files: nil
-    }
+    activeSlot(on: screen).flatMap(heldDiffList(in:))
   }
 
-  /// 画面 `screen` の、一覧の見出しパスから入った個別の固定の戻り先（一覧以外から開いた個別や個別が無い間は nil）。
+  /// スロット `slot` の、一覧の見出しパスから入った個別の固定の戻り先。
+  func pinnedReturnList(in slot: DiffSlot) -> DiffListID? {
+    slots[slot]?.pinnedReturnList
+  }
+
+  /// 画面 `screen` のアクティブなスロットの固定の戻り先。
   func pinnedReturnList(on screen: EditorScreen) -> DiffListID? {
-    screen == .changes ? changesPinnedReturnList : nil
+    activeSlot(on: screen).flatMap(pinnedReturnList(in:))
   }
 
-  /// 画面 `screen` の本体に出る差分の並び——個別があれば個別、無ければ保持している一覧（Files には無いので nil）。
+  /// スロット `slot` の本体に出る差分の並び——個別があれば個別、無ければ保持している一覧。
+  func diffList(in slot: DiffSlot) -> EditorDiffList? {
+    slots[slot]?.single ?? slots[slot]?.heldList?.list
+  }
+
+  /// 画面 `screen` のアクティブなスロットの本体に出る差分の並び（Files は nil）。
   func diffList(on screen: EditorScreen) -> EditorDiffList? {
-    switch screen {
-    case .changes: changesSingle ?? changesHeldList?.list
-    case .pullRequest: pullRequestSingle ?? pullRequestHeldList?.list
-    case .files: nil
-    }
+    activeSlot(on: screen).flatMap(diffList(in:))
   }
 
-  /// 画面 `screen` の個別の差分（本体に出ているのが個別でなければ nil）。
+  /// スロット `slot` の個別の差分（個別でなければ nil）。
+  func diff(in slot: DiffSlot) -> EditorDiff? { diffList(in: slot)?.single }
+
+  /// 画面 `screen` のアクティブなスロットの個別の差分（個別でなければ nil）。
   func diff(on screen: EditorScreen) -> EditorDiff? { diffList(on: screen)?.single }
 
-  /// 画面 `screen` の差分の並びを、保持している一覧と個別の両方とも閉じる。
-  func closeDiff(on screen: EditorScreen) {
-    guard diffList(on: screen) != nil else { return }
-    setSingle(nil, on: screen)
-    releaseHeldList(on: screen, unless: nil)
+  /// スロット `slot` で現在開いているコミットの OID（個別または保持一覧がコミットでなければ nil）。
+  func commitOid(in slot: DiffSlot) -> String? {
+    if case .commit(let commit)? = diff(in: slot)?.id.kind { return commit.oid }
+    if case .commit(let oid, _)? = heldDiffList(in: slot)?.id { return oid }
+    return nil
+  }
+
+  // MARK: - 閉じと解放
+
+  /// 指定スロット `slot` の差分の並び（保持している一覧と個別）だけを閉じる。
+  func closeDiff(in slot: DiffSlot) {
+    guard diffList(in: slot) != nil else { return }
+    setSingle(nil, in: slot)
+    releaseHeldList(in: slot, unless: nil)
     onChange?()
   }
 
-  /// 画面 `screen` の個別を `list` に替え、前の個別を手放す（区画が使っていた文書は、持ち主が無くなれば閉じる）。
+  /// 画面 `screen` の全スロットの差分の並びを閉じる。
+  func closeDiff(on screen: EditorScreen) {
+    let targets: [DiffSlot] =
+      switch screen {
+      case .changes: [.changes, .changesCommit]
+      case .pullRequest: [.pullRequest, .pullRequestCommit]
+      case .files: []
+      }
+    var closed = false
+    for slot in targets where diffList(in: slot) != nil {
+      setSingle(nil, in: slot)
+      releaseHeldList(in: slot, unless: nil)
+      closed = true
+    }
+    if closed { onChange?() }
+  }
+
+  /// スロット `slot` の個別を `list` に替え、前の個別を手放す（区画が使っていた文書は、持ち主が無くなれば閉じる）。
   func setSingle(
-    _ list: EditorDiffList?, on screen: EditorScreen, pinnedReturnList: DiffListID? = nil
+    _ list: EditorDiffList?, in slot: DiffSlot, pinnedReturnList: DiffListID? = nil
   ) {
-    let previous: EditorDiffList?
-    switch screen {
-    case .changes:
-      previous = changesSingle
-      changesSingle = list
-      changesPinnedReturnList = list == nil ? nil : pinnedReturnList
-    case .pullRequest:
-      previous = pullRequestSingle
-      pullRequestSingle = list
-    case .files: return
+    let previous = slots[slot]?.single
+    slots[slot, default: DiffSlotState()].single = list
+    if slot == .changes {
+      slots[slot, default: DiffSlotState()].pinnedReturnList =
+        list == nil ? nil : pinnedReturnList
     }
     previous?.close()
   }
 
-  /// 画面 `screen` の保持している一覧を、識別が `kept` でなければ手放す。手放したら true。
+  /// スロット `slot` の保持している一覧を `entry` に差し替える。
+  func setHeldList(_ entry: (id: DiffListID, list: EditorDiffList)?, in slot: DiffSlot) {
+    slots[slot, default: DiffSlotState()].heldList = entry
+  }
+
+  /// スロット `slot` の保持している一覧を、識別が `kept` でなければ手放す。手放したら true。
   @discardableResult
-  func releaseHeldList(on screen: EditorScreen, unless kept: DiffListID?) -> Bool {
-    guard let held = heldDiffList(on: screen), held.id != kept else { return false }
-    setHeldList(nil, on: screen)
+  func releaseHeldList(in slot: DiffSlot, unless kept: DiffListID?) -> Bool {
+    guard let held = heldDiffList(in: slot), held.id != kept else { return false }
+    setHeldList(nil, in: slot)
     held.list.close()
     return true
   }
 
-  /// 差分の並びを全部手放す（通知しない）。
+  /// 全スロットの差分の並びを手放し、全画面の表示モードを `.primary` へ戻す（通知しない）。
   func releaseDiffs() {
-    setSingle(nil, on: .changes)
-    releaseHeldList(on: .changes, unless: nil)
-    setSingle(nil, on: .pullRequest)
-    releaseHeldList(on: .pullRequest, unless: nil)
-  }
-
-  private func setHeldList(
-    _ entry: (id: DiffListID, list: EditorDiffList)?, on screen: EditorScreen
-  ) {
-    switch screen {
-    case .changes: changesHeldList = entry
-    case .pullRequest: pullRequestHeldList = entry
-    case .files: break
+    for slot in [DiffSlot.changes, .changesCommit, .pullRequest, .pullRequestCommit] {
+      setSingle(nil, in: slot)
+      releaseHeldList(in: slot, unless: nil)
     }
+    activeModes = [:]
   }
 
   func makeDiffList(
     _ shape: EditorDiffList.Shape, lead: (any EditorDiffLead)?, files: [EditorDiff.Key],
-    screen: EditorScreen
+    slot: DiffSlot
   ) throws -> EditorDiffList {
     let list = try EditorDiffList(
-      shape: shape, lead: lead, files: files, usesActionGutter: screen == .changes,
+      shape: shape, lead: lead, files: files, usesActionGutter: slot == .changes,
       surfaces: surfaces,
       documentStack: { [unowned self] in documentStack(of: $0) },
       makeDiff: { [unowned self] id in

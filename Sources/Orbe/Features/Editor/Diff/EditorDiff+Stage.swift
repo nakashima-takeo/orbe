@@ -3,8 +3,8 @@ import OrbeEditorCore
 
 /// 差分のステージ操作（ガター構成・進捗比算出・行番号選択ターゲット・ガター押下ターゲット）。
 extension EditorDiff {
-  /// Changes 画面の操作ガターを使う差分か（PR 画面は false）。
-  var usesStageGutter: Bool { !id.kind.isPullRequest }
+  /// 変更タブの操作ガターを使う差分か（PR・コミットは false）。
+  var usesStageGutter: Bool { id.kind.usesStageGutter }
 
   /// 3 層差分の有効ハンク進捗比（`.layered` かつ `!isSubmodule` かつ `staged > 0 && unstaged > 0` のときだけ返す）。
   var stageProgress: DiffStageProgress? {

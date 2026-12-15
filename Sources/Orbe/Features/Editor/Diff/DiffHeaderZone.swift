@@ -1,6 +1,12 @@
 import AppKit
 import OrbeEditorCore
 
+/// 差分のファイルの見出しの見た目（変更タブのステージ操作列付きか、PR・コミット共通の右寄せ型か）。
+enum DiffHeaderStyle: Equatable {
+  case changes
+  case review
+}
+
 /// 差分のファイルの見出しの値——絵に組むものの全部。左の列の一覧の持ち主が持つ事実と、文書の印と、並びの中の置き方から導く
 /// （見出しのための状態は持たない）。
 struct DiffHeaderValue: Equatable {
@@ -11,9 +17,9 @@ struct DiffHeaderValue: Equatable {
   let navigation: DiffHeaderNavigation?
   /// PR のそのファイルの未解決のスレッドの数（PR 以外は 0）。
   let unresolvedCount: Int
-  /// Changes 見出しのステージ状態（PR・競合・変更なしは nil）。
+  /// Changes 見出しのステージ状態（PR・コミット・競合・変更なしは nil）。
   var stageState: DiffHeaderStageState?
-  let isPullRequest: Bool
+  let style: DiffHeaderStyle
   /// 一覧の折りたたみのトグル（畳んでいれば true。個別の差分はトグルを出さないので nil）。
   let collapsed: Bool?
   /// 上の罫線を引く（一覧の先頭でない区画、または概要の絵の直後の先頭区画）。
@@ -30,12 +36,13 @@ struct DiffHeaderFacts: Equatable {
   var stageState: DiffHeaderStageState?
 }
 
-/// 一覧と個別を行き来する部品——個別の差分の左端の戻りボタン（「一覧」または「概要」）と、一覧の見出しのパス（そのファイルの
-/// 個別を開く）。
+/// 一覧と個別を行き来する部品——個別の差分の左端の戻りボタン（「一覧」「概要」「`<sha>` 一覧」）と、一覧の見出しのパス
+/// （そのファイルの個別を開く）。
 enum DiffHeaderNavigation: Equatable {
   enum Back: Equatable {
     case list
     case overview
+    case commit(String)
   }
 
   case back(Back)

@@ -31,7 +31,7 @@ struct DiffHeaderTrailing {
 
 extension DiffHeaderRow {
   func trailingItems(for value: DiffHeaderValue) -> DiffHeaderTrailing {
-    guard value.isPullRequest else { return changesTrailingItems(for: value) }
+    guard value.style == .review else { return changesTrailingItems(for: value) }
     let header = value.header
     var items: [DiffHeaderTrailing.Item] = []
     if value.unresolvedCount > 0 {

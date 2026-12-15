@@ -40,10 +40,10 @@ extension PrFixtures.Scene {
       pane?.reviewPopup.pullRequestDidChange()
       pane?.refreshCurrentItem()
     }
-    let previous = session.pullRequestHeldList?.list
-    session.pullRequestHeldList = (.pullRequestOverview(state), list)
+    let previous = session.heldDiffList(in: .pullRequest)?.list
+    session.setHeldList((.pullRequestOverview(state), list), in: .pullRequest)
     previous?.close()
-    session.setSingle(nil, on: .pullRequest)
+    session.setSingle(nil, in: .pullRequest)
     session.onChange?()
     return list
   }

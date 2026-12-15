@@ -35,6 +35,10 @@ extension L10n {
       "このパスは HEAD・index・作業ツリーのいずれにもないため、差分を表示できません",
       "Can't show the diff: the path is not in HEAD, the index, or the working tree"
     ),
+    .editorDiffNowhereCommit: (
+      "このパスはこのコミットにも親コミットにもないため、差分を表示できません",
+      "Can't show the diff: the path is neither in this commit nor in its parent"
+    ),
     .editorDiffFoldOne: ("未変更の %lld 行を表示", "Show %lld unchanged line"),
     .editorDiffFoldOther: ("未変更の %lld 行を表示", "Show %lld unchanged lines"),
     .editorDiffStepStagedRange: ("HEAD → index", "HEAD → index"),

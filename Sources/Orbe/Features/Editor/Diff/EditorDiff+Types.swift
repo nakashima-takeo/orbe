@@ -1,7 +1,60 @@
 import Foundation
 import OrbeEditorCore
 
+/// コミット差分の出自（Changes のグラフか、PR のコミットタブか）。
+enum CommitOrigin: Hashable {
+  case changes
+  case pullRequest(PullRequestState)
+
+  var screen: EditorScreen {
+    switch self {
+    case .changes: .changes
+    case .pullRequest: .pullRequest
+    }
+  }
+
+  var slot: DiffSlot {
+    switch self {
+    case .changes: .changesCommit
+    case .pullRequest: .pullRequestCommit
+    }
+  }
+
+  var pullRequestState: PullRequestState? {
+    if case .pullRequest(let state) = self { return state }
+    return nil
+  }
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    switch (lhs, rhs) {
+    case (.changes, .changes): true
+    case (.pullRequest(let a), .pullRequest(let b)): a.key == b.key
+    default: false
+    }
+  }
+
+  func hash(into hasher: inout Hasher) {
+    switch self {
+    case .changes:
+      hasher.combine(0)
+    case .pullRequest(let state):
+      hasher.combine(1)
+      hasher.combine(state.key)
+    }
+  }
+}
+
 extension EditorDiff {
+  /// 1 コミットの 1 ファイル差分を特定する値（1 つ目の親 ↔ コミット。初回コミットでは `parent` が nil）。
+  struct CommitDiff: Hashable {
+    let oid: String
+    let parent: String?
+    let originalPath: String?
+    let origin: CommitOrigin
+
+    var shortSha: String { String(oid.prefix(7)) }
+  }
+
   /// 畳みの状態——利用者が開いた未変更行（古い側の行）と、最後に置いた畳み（古い側の区間の昇順。面は畳みをこの並びの
   /// 添字で指す）。どれも古い側の本文 `old`（その版に無ければ内側の nil）の行で数え、古い側の本文が替われば捨てる——古い側は
   /// 作業ツリーの編集で動かないので、それまでは行をずらさずに持てる。
@@ -40,17 +93,34 @@ extension EditorDiff {
     /// PR。PR ごとの状態そのものを持ち、識別は状態の key（手元のリポジトリと PR の同一性）——状態を手にしている者
     /// だけが開ける。コミットは識別に入れない——PR に push があっても同じ diff のまま。
     case pullRequest(PullRequestState)
+    /// コミットの 1 つ目の親との読むだけの差分。
+    case commit(CommitDiff)
 
-    var isPullRequest: Bool {
-      if case .pullRequest = self { return true }
-      return false
-    }
-
-    /// この種類の diff を出す画面。
-    var screen: EditorScreen {
+    /// この種類の diff を保持するスロット。
+    var slot: DiffSlot {
       switch self {
       case .workingTree, .staged, .allChanges: .changes
       case .pullRequest: .pullRequest
+      case .commit(let commit): commit.origin.slot
+      }
+    }
+
+    /// この種類の diff を出す画面。
+    var screen: EditorScreen { slot.screen }
+
+    /// 変更タブの操作ガターを使う差分か（PR・コミットは false）。
+    var usesStageGutter: Bool {
+      switch self {
+      case .workingTree, .staged, .allChanges: true
+      case .pullRequest, .commit: false
+      }
+    }
+
+    /// ファイル見出しのスタイル（変更タブは `.changes`、PR・コミットは `.review`）。
+    var headerStyle: DiffHeaderStyle {
+      switch self {
+      case .workingTree, .staged, .allChanges: .changes
+      case .pullRequest, .commit: .review
       }
     }
 
@@ -58,6 +128,7 @@ extension EditorDiff {
       switch (lhs, rhs) {
       case (.workingTree, .workingTree), (.staged, .staged), (.allChanges, .allChanges): true
       case (.pullRequest(let a), .pullRequest(let b)): a.key == b.key
+      case (.commit(let a), .commit(let b)): a == b
       default: false
       }
     }
@@ -70,6 +141,9 @@ extension EditorDiff {
         hasher.combine(2)
         hasher.combine(state.key)
       case .allChanges: hasher.combine(3)
+      case .commit(let commit):
+        hasher.combine(4)
+        hasher.combine(commit)
       }
     }
   }

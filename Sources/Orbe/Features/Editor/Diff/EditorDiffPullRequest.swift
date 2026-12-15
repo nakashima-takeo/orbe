@@ -74,16 +74,17 @@ final class EditorDiffPullRequest: EditorDiffSource {
       repo.version(of: path, atCommit: ends.head) { [weak self] new in
         guard let self, reading == ends else { return }
         reading = nil
-        read = (ends, Self.resolution(old: old, new: new))
+        read = (ends, EditorDiff.resolution(old: old, new: new))
         onChange?(.material)
       }
     }
   }
+}
 
-  /// 両側の版から答えを決める。サブモジュールは「Subproject commit」の行で見せ（作業ツリー diff・ステージ済み diff と
-  /// 同じ）、ファイルとサブモジュールの置き換えは丸ごとの置き換え。
-  private static func resolution(old: GitVersionText, new: GitVersionText) -> EditorDiff.Resolution
-  {
+extension EditorDiff {
+  /// 両側の版（PR・コミット共通）から答えを決める。サブモジュールは「Subproject commit」の行で見せ、
+  /// ファイルとサブモジュールの置き換えは丸ごとの置き換えにする。
+  static func resolution(old: GitVersionText, new: GitVersionText) -> Resolution {
     var texts: [String?] = []
     var isSubmodule = false
     for version in [old, new] {
@@ -92,14 +93,14 @@ final class EditorDiffPullRequest: EditorDiffSource {
       case .absent: texts.append(nil)
       case .submodule(let commit):
         isSubmodule = true
-        texts.append(EditorDiff.subproject(commit))
+        texts.append(subproject(commit))
       case .present(let data):
         guard let text = String(data: data, encoding: .utf8) else { return .unavailable(.notText) }
         texts.append(text)
       }
     }
     guard texts[0] != nil || texts[1] != nil else { return .unavailable(.nowhere) }
-    let sides = EditorDiff.SideTexts(old: texts[0], new: texts[1])
+    let sides = SideTexts(old: texts[0], new: texts[1])
     return replaces(old, new)
       ? .revisionsReplacing(sides, isSubmodule: isSubmodule)
       : .revisions(sides, isSubmodule: isSubmodule)

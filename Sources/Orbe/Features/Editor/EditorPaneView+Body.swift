@@ -1,0 +1,70 @@
+import AppKit
+import OrbeEditorCore
+
+/// 本体の差し替えと解放——文書の並びと差分の並びの付け外し、検索・出現強調の結び直し、本体フォーカスの引き継ぎ。
+extension EditorPaneView {
+  /// 本体が文書なら、その文書（ファイル内検索・出現の強調・一致の地の相手）。
+  var document: EditorDocument? {
+    if case .document(let shown) = body { return shown.document }
+    return nil
+  }
+
+  /// 本体で編集する文書——文書の本体ならその文書、差分の本体ならキーの行き先の区画の新しい側の文書（無ければ nil）。
+  var editedDocument: EditorDocument? { document ?? diffList?.editedDocument }
+
+  /// 本体を置き換える 1 か所——前の本体を外し、新しい本体を載せて面への 1 つの取引にまとめる。
+  /// 焦点が本体にあれば新しい行き先へ移す（判定は前の面を外す前に取る）。
+  func show(_ next: EditorBody) {
+    guard !next.isSame(as: body) else { return }
+    let hadFocusInside = focusIsInBody
+    transactSurfaces {
+      unbind(body)
+      body = next
+      switch next {
+      case .document(let shown):
+        documentLook.apply(to: shown.document.surface)
+        shown.placeReturnedPosition()
+        shown.document.surface.host = self
+        installBody(shown.view)
+      case .diff(let list):
+        showDiff(list)
+      case .pullRequestNotice, .empty: break
+      }
+      placeBodySurfaces()
+    }
+    if document == nil { closeSearch() }
+    search.bind(document)
+    occurrences.bind(document, focused: window?.firstResponder === focusTarget)
+    bindEditedDocument()
+    pushFindGround()
+    refreshFace()
+    needsLayout = true
+    if hadFocusInside, window?.firstResponder !== focusTarget {
+      window?.makeFirstResponder(focusTarget)
+    }
+    updateDiffWatching()
+  }
+
+  /// 見せている本体を、セッションに告げずに手放す（連の統合や終了の前に呼ぶ）。焦点は動かさない。
+  func releaseBody() {
+    unbind(body)
+    body = .empty
+    search.bind(nil)
+    occurrences.bind(nil, focused: false)
+    bindEditedDocument()
+    updateDiffWatching()
+  }
+
+  /// 本体を外す——文書の並びは外すだけで文書と一緒に生き続け、差分の並びは見せるのをやめる。
+  private func unbind(_ body: EditorBody) {
+    switch body {
+    case .document(let shown):
+      shown.view.removeFromSuperview()
+      shown.document.surface.setHighlights([], for: .findMatch)
+      shown.document.surface.setHighlights([], for: .currentFindMatch)
+    case .diff(let list):
+      hideDiff(list)
+    case .pullRequestNotice, .empty: break
+    }
+  }
+}
