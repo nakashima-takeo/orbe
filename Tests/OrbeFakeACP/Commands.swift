@@ -255,6 +255,7 @@ private func handleSessionInfo(server: FakeACPServer, session: FakeSession) {
     "sessionId": session.id,
     "resumed": session.resumed,
     "model": server.currentModel(of: session),
+    "mode": server.currentMode(of: session),
     "cwd": session.cwd,
   ]
   if let systemPrompt = session.systemPrompt { info["systemPrompt"] = systemPrompt }

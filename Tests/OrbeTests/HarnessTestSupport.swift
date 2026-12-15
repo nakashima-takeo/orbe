@@ -78,6 +78,7 @@ enum HarnessTestSupport {
     mcpServers: [HarnessACPMCPServer] = [],
     initialModel: String? = nil,
     initialModelMode: HarnessACPInitialModelMode = .required,
+    preferredApprovalModes: [String] = [],
     resumeSessionId: String? = nil,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default
@@ -92,6 +93,7 @@ enum HarnessTestSupport {
       mcpServers: mcpServers,
       initialModel: initialModel,
       initialModelMode: initialModelMode,
+      preferredApprovalModes: preferredApprovalModes,
       resumeSessionId: resumeSessionId,
       deliveryQueue: deliveryQueue,
       timing: timing
