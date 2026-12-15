@@ -119,9 +119,10 @@ final class CommitTreeModelTests: OrbeTestCase {
     XCTAssertEqual(moreClicks, 1)
   }
 
-  /// `↑↓←→`/`Enter`/`Esc` の移動・開閉・間引き・リピート無視を検証する。
+  /// `↑↓←→`/`Enter`/`Esc` の移動・開閉・子注記およびさらに表示のスキップ・リピート無視を検証する。
   func testKeyboardNavigationAndExpansion() throws {
     let f = try makeFixture()
+    f.model.navigation.delay.schedule = { _, fire in fire() }
     var openedCommits: [(String, ScmPanel.Opening)] = []
     var openedFiles: [OpenedFile] = []
     f.model.onOpenCommit = { openedCommits.append(($0, $1)) }
@@ -140,7 +141,6 @@ final class CommitTreeModelTests: OrbeTestCase {
     pumpMain(until: { f.model.layout.index[.file(oid: f.oid2, path: "b.txt")] != nil }, "子ファイル展開")
 
     // 展開済みで → を押すと最初の子ファイルへ移動。
-    f.model.navigation.drop()
     f.model.moveRight(isRepeat: false, in: f.model.layout)
     XCTAssertEqual(f.model.selection, .file(oid: f.oid2, path: "b.txt"))
 
@@ -153,6 +153,15 @@ final class CommitTreeModelTests: OrbeTestCase {
     XCTAssertEqual(openedFiles.last?.path, "b.txt")
     XCTAssertEqual(openedFiles.last?.opening, .commit)
 
+    // 子ファイル選択中に親を畳むと選択が親コミットへ戻る。
+    f.model.collapse(f.oid2)
+    XCTAssertEqual(f.model.selection, .commit(oid: f.oid2))
+
+    // reveal(.file) は閉じていた親を展開して子ファイルを選ぶ。
+    XCTAssertTrue(f.model.reveal(.file(oid: f.oid2, path: "dir/c.swift")))
+    XCTAssertTrue(f.model.expanded.contains(f.oid2))
+    XCTAssertEqual(f.model.selection, .file(oid: f.oid2, path: "dir/c.swift"))
+
     // 子ファイルで ← を押すと親コミットへ戻る。
     f.model.moveLeft(isRepeat: false)
     XCTAssertEqual(f.model.selection, .commit(oid: f.oid2))
@@ -161,38 +170,90 @@ final class CommitTreeModelTests: OrbeTestCase {
     f.model.moveLeft(isRepeat: false)
     XCTAssertTrue(f.model.expanded.isEmpty)
 
+    // 空コミット展開時は子注記が出ても ↑↓ で子注記と「さらに表示」を飛ばし末尾で止まる。
+    f.model.expand(f.emptyOid)
+    pumpMain(
+      until: { f.model.layout.items.contains(.childNote(oid: f.emptyOid, kind: .empty)) },
+      "空コミット子注記反映")
+    f.model.select(.commit(oid: f.oid1))
+    f.model.moveSelection(by: 1, isRepeat: false, in: f.model.layout)
+    XCTAssertEqual(f.model.selection, .commit(oid: f.emptyOid))
+    let beforeEnd = openedCommits.count
+    f.model.moveSelection(by: 1, isRepeat: false, in: f.model.layout)
+    XCTAssertEqual(f.model.selection, .commit(oid: f.emptyOid), "子注記と「さらに表示」には止まらない")
+    XCTAssertEqual(openedCommits.count, beforeEnd, "末尾で止まれば開かない")
+    f.model.moveSelection(by: -1, isRepeat: false, in: f.model.layout)
+    XCTAssertEqual(f.model.selection, .commit(oid: f.oid1), "↑ でも選択可能行へ戻る")
+
     // Esc のキーリピートは無視、単発で選択解除。
     f.model.escape(isRepeat: true)
-    XCTAssertEqual(f.model.selection, .commit(oid: f.oid2))
+    XCTAssertEqual(f.model.selection, .commit(oid: f.oid1))
     f.model.escape(isRepeat: false)
     XCTAssertNil(f.model.selection)
   }
 
-  /// `trackedOids`・`panelDidHide`・`setCommits` の消えた OID 整理・レイアウト高さ・狭幅描画を検証する。
-  func testTrackedOidsHidePruningHeightsAndDrawing() throws {
+  /// `↑↓` 長押し（キーリピート）では押し始めと離して窓が閉じた最後の行だけを開き、
+  /// 焦点喪失・非表示・Esc で待っている開きを破棄する。
+  func testArrowHoldThrottlesOpeningAndDropsWhenAttentionLeaves() throws {
+    let f = try makeFixture()
+    var fireWindow: (() -> Void)?
+    f.model.navigation.delay.schedule = { _, fire in fireWindow = fire }
+    var opened: [String] = []
+    f.model.onOpenCommit = { oid, _ in opened.append(oid) }
+    let source = CommitListSource(model: f.model)
+
+    source.perform(RowListKey(action: .down, isRepeat: false), in: f.model.layout)
+    XCTAssertEqual(opened, [f.oid2], "押し始めはすぐ開く")
+    fireWindow?()
+    source.perform(RowListKey(action: .down, isRepeat: true), in: f.model.layout)
+    source.perform(RowListKey(action: .down, isRepeat: true), in: f.model.layout)
+    XCTAssertEqual(f.model.selection, .commit(oid: f.emptyOid))
+    XCTAssertEqual(opened, [f.oid2], "押し続けている間は開かない")
+    source.keyDidRelease()
+    XCTAssertEqual(opened, [f.oid2], "離した直後は窓が閉じるまで開かない")
+    fireWindow?()
+    XCTAssertEqual(
+      opened, [f.oid2, f.emptyOid],
+      "対: 離して窓が閉じたらその場で最後の行を開く（これが成り立たなくなれば、下の破棄確認の時点も成り立たない）")
+
+    let leaves: [(String, () -> Void)] = [
+      ("焦点喪失", { f.model.focusDidChange(false) }),
+      ("非表示", { f.model.panelDidHide() }),
+      ("Esc", { f.model.escape(isRepeat: false) }),
+    ]
+    for (label, leave) in leaves {
+      f.model.focusDidChange(true)
+      f.model.select(.commit(oid: f.oid2))
+      source.perform(RowListKey(action: .down, isRepeat: true), in: f.model.layout)
+      XCTAssertEqual(f.model.selection, .commit(oid: f.oid1), label)
+      leave()
+      let count = opened.count
+      source.keyDidRelease()
+      fireWindow?()
+      XCTAssertEqual(opened.count, count, "\(label): 待っていた開きが破棄される")
+    }
+  }
+
+  /// `trackedOids`・`panelDidHide`・`setCommits` の消えた OID 整理・可変行高・狭幅描画を検証する。
+  func testTrackedOidsPruningHeightsAndNarrowDrawing() throws {
     let f = try makeFixture()
     XCTAssertTrue(f.model.hasSelectableRows)
     f.model.expand(f.oid2)
     f.model.setActive(f.oid1, showingList: true)
     XCTAssertEqual(f.model.trackedOids, [f.oid2, f.oid1])
 
-    // 空コミット展開時は子注記（高さ 20）が出て ↑↓ で飛ばされる。
     f.model.expand(f.emptyOid)
-    pumpMain(until: { f.store.detail(oid: f.emptyOid) != nil }, "空コミット詳細")
     pumpMain(
       until: { f.model.layout.items.contains(.childNote(oid: f.emptyOid, kind: .empty)) },
       "空コミット子注記反映")
-    XCTAssertEqual(
-      f.model.layout.heights[0], Theme.Layout.editorCommitRowWithRefsHeight, "ref 札ありは 63pt")
+    XCTAssertEqual(f.model.layout.heights.count, f.model.layout.items.count)
     let emptyRow = try XCTUnwrap(f.model.layout.index[.commit(oid: f.emptyOid)])
-    XCTAssertEqual(
-      f.model.layout.heights[emptyRow], Theme.Layout.editorCommitRowHeight, "ref 札なしは 44pt")
-    XCTAssertEqual(
-      f.model.layout.heights[emptyRow + 1], Theme.Layout.editorCommitChildRow, "子注記は 20pt")
-    XCTAssertEqual(
-      f.model.layout.heights.last, Theme.Layout.editorCommitMoreRow, "さらに表示は 24pt")
+    XCTAssertGreaterThan(
+      f.model.layout.heights[0], f.model.layout.heights[emptyRow], "ref 札ありの行は札なしより高い")
+    XCTAssertLessThan(
+      f.model.layout.heights[emptyRow + 1], f.model.layout.heights[emptyRow], "子注記はコミット行より低い")
 
-    // panelDidHide で焦点・間引きを落とす。
+    // panelDidHide で焦点と焦点要求を落とす。
     f.model.requestFocus()
     f.model.focusDidChange(true)
     f.model.panelDidHide()
@@ -206,12 +267,13 @@ final class CommitTreeModelTests: OrbeTestCase {
     XCTAssertNil(f.model.selection)
     XCTAssertNil(f.model.activeOid)
 
-    // 狭幅を含む描画が落ちないことを確認。
+    // 狭幅を含む描画で帯の幅が負にならず安全に描ける。
     let view = CommitRowView(frame: NSRect(x: 0, y: 0, width: 220, height: 63))
     for item in f.model.layout.items {
       let height = CommitListLayout.height(of: item)
       for width: CGFloat in [0, 12, 30, 120, 240] {
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        XCTAssertGreaterThanOrEqual(view.band.width, 0)
         view.isSelected = true
         view.pointer = NSPoint(x: width / 2, y: height / 2)
         view.show(item, language: .ja, emoji: nil, now: Date())

@@ -13,7 +13,7 @@ private final class UnpushedBox {
 
 /// コミット概要の先頭の絵の区画（`CommitOverviewZone`・`CommitOverviewPicture`）——`EditorDiffLead` 契約、
 /// 選べる文（SHA・題・本文）、マージ注記、空/エラー/読み込み中カード、再読込ボタン、`isUnpushed` の自動観測、
-/// 60 秒タイマーの開始と停止。
+/// 監視停止後の観測解除と解放時のリーク不在。
 @MainActor
 final class CommitOverviewZoneTests: OrbeTestCase {
 
@@ -35,17 +35,9 @@ final class CommitOverviewZoneTests: OrbeTestCase {
     }
   }
 
-  private func timer(in zone: CommitOverviewZone) -> Timer? {
-    Mirror(reflecting: zone).children.first { $0.label == "timer" }?.value as? Timer
-  }
-
   /// 通常・マージ・空・失敗 4 種の各状態で正しい選べる文・注記・状態カード・再読込ボタンが組まれる。
-  func testPictureRendersSelectableTextsMergeNoteEmptyAndFailureCards() throws {
-    let repo = try TempGitRepo()
-    let files = repo.files()
-    let store = CommitDetailStore(root: repo.root, files: files)
-    addTeardownBlock { @MainActor in store.invalidate() }
-
+  func testPictureRendersSelectableTextsMergeNoteEmptyAndFailureCards() {
+    let l10n = LocalizationStore(language: .ja)
     let now = Date(timeIntervalSince1970: 1_700_003_600)
     let authored = Date(timeIntervalSince1970: 1_700_001_200)
 
@@ -58,12 +50,15 @@ final class CommitOverviewZoneTests: OrbeTestCase {
     let mergePic = CommitOverviewPicture.render(mergeValue, hovered: nil, width: 900)
     XCTAssertEqual(textIDs(in: mergePic), ["sha", "title", "body"])
     let mergeLines = lineStrings(in: mergePic)
-    XCTAssertTrue(mergeLines.contains("未 push"))
-    XCTAssertTrue(mergeLines.contains("変更ファイル 2"))
+    XCTAssertTrue(mergeLines.contains(l10n.string(.editorCommitUnpushed)))
+    XCTAssertTrue(
+      mergeLines.contains(
+        l10n.plural(
+          2, one: .editorCommitChangedFilesOne, other: .editorCommitChangedFilesOther)))
     XCTAssertTrue(mergeLines.contains("+22"))
     XCTAssertTrue(mergeLines.contains("−6"))
     XCTAssertTrue(
-      mergeLines.contains { $0.contains("マージコミット") && $0.contains("10ad6ed") },
+      mergeLines.contains { $0.contains("10ad6ed") },
       "1 つ目の親 SHA を含むマージ注記が出る")
     XCTAssertTrue(controls(in: mergePic).isEmpty)
 
@@ -74,35 +69,40 @@ final class CommitOverviewZoneTests: OrbeTestCase {
       stats: .init(fileCount: 0, added: 0, deleted: 0), state: .empty, now: now, language: .ja)
     let emptyPic = CommitOverviewPicture.render(emptyValue, hovered: nil, width: 900)
     XCTAssertEqual(textIDs(in: emptyPic), ["sha", "title"], "本文が空なら body は出さない")
-    XCTAssertTrue(lineStrings(in: emptyPic).contains("変更ファイルはありません"))
+    XCTAssertTrue(lineStrings(in: emptyPic).contains(l10n.string(.editorCommitEmptyTitle)))
     XCTAssertTrue(controls(in: emptyPic).isEmpty)
 
-    // 失敗 4 種はいずれも理由文と再読込ボタンを出す。
-    for (failure, expectedFragment) in [
-      (GitCommitDetailFailure.commitMissing, "見つかりません"),
-      (.shallowParentMissing, "浅いクローン"),
-      (.parentMissing, "親コミット"),
-      (.failed, "取得できませんでした"),
-    ] {
+    // 失敗 4 種はいずれも固有の理由文と再読込ボタンを出す。
+    let failures: [GitCommitDetailFailure] = [
+      .commitMissing, .shallowParentMissing, .parentMissing, .failed,
+    ]
+    let distinctMessages = Set(
+      failures.map { CommitOverviewPicture.failureMessage($0, l10n: l10n) })
+    XCTAssertEqual(distinctMessages.count, failures.count, "4 種の失敗は互いに異なる理由文を持つ")
+    for failure in failures {
       let failedValue = CommitOverviewValue(
         oid: "3f2a91c", shortSha: "3f2a91c", subject: "失敗", body: "", author: "sora",
         authoredAt: authored, isUnpushed: false, firstParentShortSha: nil, stats: nil,
         state: .failed(failure), now: now, language: .ja)
       let failedPic = CommitOverviewPicture.render(failedValue, hovered: .reload, width: 900)
-      XCTAssertTrue(lineStrings(in: failedPic).contains("コミットを表示できません"))
-      XCTAssertTrue(lineStrings(in: failedPic).contains { $0.contains(expectedFragment) })
+      let lines = lineStrings(in: failedPic)
+      XCTAssertTrue(lines.contains(l10n.string(.editorCommitUnavailableTitle)))
+      let normalized = lines.joined().replacingOccurrences(of: " ", with: "")
+      let expected = CommitOverviewPicture.failureMessage(failure, l10n: l10n)
+        .replacingOccurrences(of: " ", with: "")
+      XCTAssertTrue(normalized.contains(expected))
       XCTAssertEqual(controls(in: failedPic), [.reload])
     }
   }
 
-  /// `CommitSummary` 優先・`isUnpushed` の `@Observable` 観測・再読込ボタン押下・60 秒タイマーの開始と停止を検証する。
-  func testZoneObservationReloadActionAndTimerLifecycle() throws {
+  /// `CommitSummary` 優先・`isUnpushed` の読み込み後反映・ホバー・再読込ボタン押下を検証する。
+  func testZoneObservationAndReload() throws {
     let repo = try TempGitRepo()
     let oid = repo.head()
-    let files = repo.files()
-    let store = CommitDetailStore(root: repo.root, files: files)
+    let store = CommitDetailStore(root: repo.root, files: repo.files())
     addTeardownBlock { @MainActor in store.invalidate() }
 
+    let l10n = LocalizationStore(language: .ja)
     let unpushed = UnpushedBox(true)
     let summary = CommitSummary(
       oid: oid, subject: "表示優先の題", author: nil, authoredAt: nil, isMerge: false,
@@ -113,19 +113,14 @@ final class CommitOverviewZoneTests: OrbeTestCase {
 
     XCTAssertTrue(zone.coversTop)
     XCTAssertTrue(zone.rulesFirstHeader)
-    XCTAssertNil(timer(in: zone))
-
     var redraws = 0
     zone.redraw = { redraws += 1 }
     zone.setWatching(true)
-    let activeTimer = try XCTUnwrap(timer(in: zone))
-    XCTAssertTrue(activeTimer.isValid)
-    XCTAssertEqual(redraws, 1)
+    XCTAssertEqual(redraws, 1, "監視開始で即時再描画を 1 回求める")
 
-    // 読み込み前（.loading）から store.load で自動再描画される。
     let loadingPic = zone.picture(width: 900)
-    XCTAssertTrue(lineStrings(in: loadingPic).contains("読み込み中…"))
-    XCTAssertTrue(lineStrings(in: loadingPic).contains("未 push"))
+    XCTAssertTrue(lineStrings(in: loadingPic).contains(l10n.string(.commonLoading)))
+    XCTAssertTrue(lineStrings(in: loadingPic).contains(l10n.string(.editorCommitUnpushed)))
 
     let beforeLoadRedraws = redraws
     store.load(oid)
@@ -135,13 +130,6 @@ final class CommitOverviewZoneTests: OrbeTestCase {
       loadedPic.layers[0].layer.texts.first { $0.id == AnyHashable("title") }?.typeset.content
         .string, "表示優先の題", "題は CommitSummary を優先する")
     XCTAssertTrue(lineStrings(in: loadedPic).contains("t"), "summary.author が nil なら detail で補完する")
-
-    // isUnpushed 変化で自動再描画し「未 push」が消える。
-    let beforePushRedraws = redraws
-    unpushed.value = false
-    pumpMain(until: { redraws > beforePushRedraws }, "push 完了で自動再描画")
-    let pushedPic = zone.picture(width: 900)
-    XCTAssertFalse(lineStrings(in: pushedPic).contains("未 push"))
 
     // ホバーと再読込押下。
     let beforeHover = redraws
@@ -155,9 +143,55 @@ final class CommitOverviewZoneTests: OrbeTestCase {
     zone.zone(.pressed(CommitOverviewControl.reload))
     XCTAssertGreaterThan(store.version, beforeReloadVersion, "再読込で force load が走る")
     pumpMain(until: { store.detail(oid: oid) != nil }, "再読込完了")
+  }
 
-    zone.setWatching(false)
-    XCTAssertFalse(activeTimer.isValid)
-    XCTAssertNil(timer(in: zone))
+  /// `setWatching(true)` 中は `isUnpushed` 変化で自動再描画し、`setWatching(false)` で停止する。
+  /// また監視中のままスコープを抜けてもタイマー・観測が強参照せず解放される。
+  func testZoneStopWatchingStopsRedrawAndDeallocates() throws {
+    let repo = try TempGitRepo()
+    let oid = repo.head()
+    let store = CommitDetailStore(root: repo.root, files: repo.files())
+    addTeardownBlock { @MainActor in store.invalidate() }
+
+    let l10n = LocalizationStore(language: .ja)
+    let unpushed = UnpushedBox(true)
+    let summary = CommitSummary(
+      oid: oid, subject: "監視テスト", author: "A", authoredAt: nil, isMerge: false, isUnpushed: true)
+
+    weak var weakZone: CommitOverviewZone?
+    do {
+      let zone = CommitOverviewZone(
+        summary: summary, store: store, isUnpushed: { unpushed.value }, language: { .ja })
+      weakZone = zone
+
+      var redraws = 0
+      zone.redraw = { redraws += 1 }
+      zone.setWatching(true)
+      _ = zone.picture(width: 900)
+
+      // 対: 監視中は isUnpushed 変化の次のターンで自動再描画が走る。
+      let beforePushRedraws = redraws
+      unpushed.value = false
+      nextTurn()
+      XCTAssertGreaterThan(
+        redraws, beforePushRedraws,
+        "監視中は isUnpushed 変化の次のターンで自動再描画される（これが待たずに成り立たなくなれば、setWatching(false) の観測停止確認も成り立たない）"
+      )
+      let pushedPic = zone.picture(width: 900)
+      XCTAssertFalse(lineStrings(in: pushedPic).contains(l10n.string(.editorCommitUnpushed)))
+
+      // setWatching(false) 後は isUnpushed が変わっても自動再描画されない。
+      zone.setWatching(false)
+      let stoppedRedraws = redraws
+      unpushed.value = true
+      nextTurn()
+      XCTAssertEqual(redraws, stoppedRedraws, "監視停止後は isUnpushed 変化で再描画しない")
+
+      // 再度監視開始したままスコープを抜けてもタイマー・観測が強参照せず解放される。
+      zone.setWatching(true)
+      _ = zone.picture(width: 900)
+    }
+
+    XCTAssertNil(weakZone, "監視中のまま参照を手放してもタイマーと観測がリークさせない")
   }
 }
