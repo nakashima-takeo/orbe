@@ -124,9 +124,30 @@ extension EditorPaneView {
       height: max(0, bounds.height - top - Theme.Layout.editorDockBottom))
   }
 
-  /// 本体の上端の帯（差分の並びの上端に留まる見出し）の高さ。本体が差分の並びでないか、並びの上端に概要の絵が見えている間は 0。
+  /// 本体上端の行選択バナーを出しているか。
+  var showsSelectionBanner: Bool { diffList?.lineSelection != nil }
+
+  /// 行選択バナーの高さ（出していない間は 0）。
+  var selectionBannerHeight: CGFloat {
+    showsSelectionBanner ? min(Theme.Layout.editorDiffSelectionBanner, bodyRect.height) : 0
+  }
+
+  /// 差分の面の並びの矩形（行選択バナーが出ている間は上端をバナー分だけ押し下げる）。
+  var diffStackRect: NSRect {
+    let banner = selectionBannerHeight
+    return NSRect(
+      x: bodyRect.minX, y: bodyRect.minY + banner, width: bodyRect.width,
+      height: max(0, bodyRect.height - banner))
+  }
+
+  /// 本体の上端の帯（行選択バナー＋差分の並びの上端に留まる見出し）の高さ。
   var bodyBandHeight: CGFloat {
-    diffList?.hasStickyHeaderAtTop == true ? min(Theme.Layout.editorDiffHeader, bodyRect.height) : 0
+    guard let diffList else { return 0 }
+    let banner = selectionBannerHeight
+    let header =
+      diffList.hasStickyHeaderAtTop
+      ? min(Theme.Layout.editorDiffHeader, max(0, bodyRect.height - banner)) : 0
+    return banner + header
   }
 
   /// 骨の view を重ねる——下から、バーの地・バーより下（その地・左の列・空の器・PR の案内・左の列の境の当たり・置き場。本体の
@@ -155,6 +176,12 @@ extension EditorPaneView {
     sidebarHandle.highlight = ColumnResizeHandle.Highlight(
       color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight)
     belowBar.addSubview(sidebarHandle)
+    selectionBannerHost.wantsLayer = true
+    selectionBannerHost.layer?.isOpaque = false
+    selectionBannerHost.autoresizingMask = []
+    selectionBannerHost.clipsToBounds = true
+    selectionBannerHost.isHidden = true
+    belowBar.addSubview(selectionBannerHost, positioned: .below, relativeTo: sidebarHandle)
     dockHost.wantsLayer = true
     dockHost.layer?.isOpaque = false
     dockHost.autoresizingMask = []
@@ -223,7 +250,11 @@ extension EditorPaneView {
   /// どちらもここを通る（枠の式が食い違うと、配置のたびに面が折り返し直す）。
   func placeBodySurfaces() {
     if case .document(let shown) = body { shown.view.frame = bodyRect }
-    if let diffList { layoutDiff(diffList) }
+    if let diffList {
+      layoutDiff(diffList)
+    } else if !selectionBannerHost.isHidden {
+      selectionBannerHost.isHidden = true
+    }
   }
 
   /// 今のエディター面の幅で文書に載せる見え方——エディター面の幅が `editorMinimapHiddenWidth` 以下ならミニマップを

@@ -113,7 +113,7 @@ extension FrameBuilder {
     drawPicture(
       look,
       at: (
-        ((Double(lead) - Double(mark.size.width)) / 2 * s).rounded(),
+        ((Double(c.gutter.action) + (Double(lead) - Double(mark.size.width)) / 2) * s).rounded(),
         top + ((g.lineHeight - Double(mark.size.height) * s) / 2).rounded()
       ), layer: .mark, source, c)
   }
@@ -146,10 +146,9 @@ extension FrameBuilder {
     }
   }
 
-  /// 絵を積む層——絵の差し込み（本文の区画の切り取りの中）か、畳みの帯（面の幅の切り取りの中）か、行の頭の印の絵（行番号
-  /// の列の切り取りの中）。
+  /// 絵を積む層——絵の差し込み（本文の区画の切り取りの中）か、行の頭の印の絵（行番号の列の切り取りの中）。
   enum PictureLayer {
-    case zone, wide, mark
+    case zone, mark
   }
 
   /// 絵の箱・画像・字を、左上 `origin`（px）に置く（層ごとに、層の原点の分ずらす）。画像は層 `layer` の画像の列（画像の地図の
@@ -176,8 +175,7 @@ extension FrameBuilder {
     let g = c.g
     let s = g.scale
     for box in layer.boxes {
-      let instance = Self.instance(box, left: left, top: top, scale: s)
-      if target == .wide { wide.boxes.append(instance) } else { zoneBoxes.append(instance) }
+      zoneBoxes.append(Self.instance(box, left: left, top: top, scale: s))
     }
     for image in layer.images {
       let x = (left + Double(image.frame.minX) * s).rounded()
@@ -186,7 +184,6 @@ extension FrameBuilder {
       let columns: Range<Double>
       switch target {
       case .zone: columns = g.column..<g.textRight
-      case .wide: columns = 0..<g.width
       case .mark: columns = 0..<g.column
       }
       guard x < columns.upperBound, x + Double(image.pixels.width) > columns.lowerBound,
@@ -199,7 +196,6 @@ extension FrameBuilder {
         uv: SIMD2(Float(entry.x), Float(entry.y)), color: 0xFFFF_FFFF)
       switch target {
       case .zone: Self.append(instance, to: &zoneImages, page: entry.page)
-      case .wide: Self.append(instance, to: &wide.images, page: entry.page)
       case .mark: Self.append(instance, to: &markImages, page: entry.page)
       }
     }
@@ -216,7 +212,7 @@ extension FrameBuilder {
         place(
           Glyph(
             font: font, glyph: run.glyphs[i], x: left + (x + Double(run.xs[i])) * s, baseline: y),
-          run.ink, target == .wide ? .wide : .text, c)
+          run.ink, .text, c)
       }
     }
   }

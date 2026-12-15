@@ -12,6 +12,9 @@ extension Theme.Typography {
   static let editorDiffStepTitle = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
   static let editorDiffStepSubtitle = NSFont.systemFont(ofSize: 10.5, weight: .regular)
   static let editorDiffStepTrailing = NSFont.systemFont(ofSize: 10, weight: .regular)
+  /// 行選択バナーの文（sans 11.5 medium）と主ボタン（sans 11.5 semibold）。
+  static let editorDiffSelectionBanner = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+  static let editorDiffSelectionBannerPrimary = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
 }
 
 extension Theme.Layout {
@@ -51,6 +54,16 @@ extension Theme.Layout {
   static let editorDiffStepSubtitleGap: CGFloat = 8
   static let editorDiffStepDashOn: CGFloat = 3
   static let editorDiffStepDashOff: CGFloat = 3
+  /// 操作ガター（幅・ボタン寸法・間隔・角丸・アイコン一辺）と行選択バナー（高さ・左右余白・部品間隔）。
+  static let editorDiffActionGutter: CGFloat = 52
+  static let editorDiffGutterButtonWidth: CGFloat = 20
+  static let editorDiffGutterButtonHeight: CGFloat = 18
+  static let editorDiffGutterButtonGap: CGFloat = 4
+  static let editorDiffGutterButtonRadius: CGFloat = 4
+  static let editorDiffGutterIcon: CGFloat = 14
+  static let editorDiffSelectionBanner: CGFloat = 32
+  static let editorDiffSelectionBannerPadX: CGFloat = 14
+  static let editorDiffSelectionBannerGap: CGFloat = 8
 }
 
 extension Theme.Opacity {
@@ -69,6 +82,22 @@ extension Theme.Opacity {
   /// 3 層差分の重なり下段（未ステージ）の見出し地と左バー（`surfaceInk` の α）。
   static let editorDiffStepUnstagedCap: CGFloat = 0.035
   static let editorDiffStepUnstagedBar: CGFloat = 0.22
+  /// ステージ済みハンクの微かな下地・操作ガター各状態・変更行選択・選択バナーの不透明度と混合比。
+  static let editorDiffStagedHunk: CGFloat = 0.024
+  static let editorDiffGutterStagedFill: CGFloat = 0.14
+  static let editorDiffGutterSelectedFill: CGFloat = 0.22
+  static let editorDiffGutterAccentLine: CGFloat = 0.28
+  static let editorDiffGutterResizeHighlight: CGFloat = 0.55
+  static let editorDiffGutterStageFill: CGFloat = 0.09
+  static let editorDiffGutterStageBorder: CGFloat = 0.08
+  static let editorDiffGutterDiscardIcon: CGFloat = 0.72
+  static let editorDiffGutterDiscardHover: CGFloat = 0.16
+  static let editorDiffGutterUnstageHoverMix: CGFloat = 0.28
+  static let editorDiffGutterUnstageHoverBorder: CGFloat = 0.55
+  static let editorDiffNumberSelectHover: CGFloat = 0.14
+  static let editorDiffSelectedRowOverlay: CGFloat = 0.16
+  static let editorDiffSelectionBannerMix: CGFloat = 0.18
+  static let editorDiffSelectionBannerLine: CGFloat = 0.45
 }
 
 extension Theme.Color {
@@ -96,4 +125,42 @@ extension Theme.Color {
     light: borderInk.withAlphaComponent(
       Theme.Opacity.editorDiffHeaderLine * Theme.Opacity.editorHairlineLight),
     dark: borderInk.withAlphaComponent(Theme.Opacity.editorDiffHeaderLine))
+  /// ステージ済みハンクの微かな面下地。
+  static let editorDiffStagedHunkGround = accentPrimary.withAlphaComponent(
+    Theme.Opacity.editorDiffStagedHunk)
+  /// 操作ガターの罫線・並列リサイズ強調・ステージ済み塗り・選択塗り・アクセント罫線。
+  static let editorDiffGutterLine = surface1
+  static let editorDiffGutterResizeHighlight = accentPrimary.withAlphaComponent(
+    Theme.Opacity.editorDiffGutterResizeHighlight)
+  static let editorDiffGutterStagedFill = accentPrimary.withAlphaComponent(
+    Theme.Opacity.editorDiffGutterStagedFill)
+  static let editorDiffGutterSelectedFill = accentPrimary.withAlphaComponent(
+    Theme.Opacity.editorDiffGutterSelectedFill)
+  static let editorDiffGutterAccentLine = accentPrimary.withAlphaComponent(
+    Theme.Opacity.editorDiffGutterAccentLine)
+  /// 操作ガターボタンの色（ステージ・破棄・ステージ解除ホバー）。
+  static let editorDiffGutterStageFill = surfaceInk.withAlphaComponent(
+    Theme.Opacity.editorDiffGutterStageFill)
+  static let editorDiffGutterStageBorder = surfaceInk.withAlphaComponent(
+    Theme.Opacity.editorDiffGutterStageBorder)
+  static let editorDiffGutterDiscardIcon = editorMuted.withAlphaComponent(
+    Theme.Opacity.editorDiffGutterDiscardIcon)
+  static let editorDiffGutterDiscardHover = danger.withAlphaComponent(
+    Theme.Opacity.editorDiffGutterDiscardHover)
+  static let editorDiffGutterUnstageHover = editorMix(
+    bgBase, accentPrimary, ratio: Theme.Opacity.editorDiffGutterUnstageHoverMix)
+  static let editorDiffGutterUnstageHoverBorder = accentPrimary.withAlphaComponent(
+    Theme.Opacity.editorDiffGutterUnstageHoverBorder)
+  /// 変更行の番号ホバー・選択行の重ね塗りと番号背景・番号文字色。
+  static let editorDiffNumberSelectHover = accentPrimary.withAlphaComponent(
+    Theme.Opacity.editorDiffNumberSelectHover)
+  static let editorDiffSelectedRowOverlay = accentPrimary.withAlphaComponent(
+    Theme.Opacity.editorDiffSelectedRowOverlay)
+  static let editorDiffSelectedNumberBackground = accentPrimary
+  static let editorDiffSelectedNumberText = onAccent
+  /// 行選択バナーの背景と下端線。
+  static let editorDiffSelectionBannerGround = editorMix(
+    bgBase, accentPrimary, ratio: Theme.Opacity.editorDiffSelectionBannerMix)
+  static let editorDiffSelectionBannerLine = accentPrimary.withAlphaComponent(
+    Theme.Opacity.editorDiffSelectionBannerLine)
 }

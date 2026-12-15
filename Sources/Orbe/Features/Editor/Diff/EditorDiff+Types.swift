@@ -143,9 +143,19 @@ extension EditorDiff {
   }
 
   /// 古い側と新しい側の本文（その版に無い側は nil）。
-  struct SideTexts: Equatable {
+  struct SideTexts: Equatable, Sendable {
     let old: String?
     let new: String?
+
+    static func == (lhs: SideTexts, rhs: SideTexts) -> Bool {
+      utf8Equal(lhs.old, rhs.old) && utf8Equal(lhs.new, rhs.new)
+    }
+  }
+
+  /// 2 層版の裏計算対象（両側本文とサブモジュール由来フラグ）。
+  struct RevisionSpec: Equatable, Sendable {
+    let texts: SideTexts
+    let isSubmodule: Bool
   }
 
   /// 今の並びの計画——2 層（作業ツリー・ステージ済み・PR・`HEAD == index` のすべての変更）か 3 層（すべての変更）。
@@ -170,40 +180,61 @@ extension EditorDiff {
     }
   }
 
-  /// 3 層文書 diff の入力組——HEAD・index の本文と、ファイル⇄サブモジュール置換フラグ。
+  /// 3 層文書 diff の入力組——HEAD・index の本文と、ファイル⇄サブモジュール置換フラグ・サブモジュール由来フラグ。
   struct LayeredDocument: Equatable {
     let head: String?
     let index: String?
     let stagedReplaces: Bool
     let unstagedReplaces: Bool
+    let isSubmodule: Bool
 
     init(
-      head: String?, index: String?, stagedReplaces: Bool = false, unstagedReplaces: Bool = false
+      head: String?, index: String?, stagedReplaces: Bool = false, unstagedReplaces: Bool = false,
+      isSubmodule: Bool = false
     ) {
       self.head = head
       self.index = index
       self.stagedReplaces = stagedReplaces
       self.unstagedReplaces = unstagedReplaces
+      self.isSubmodule = isSubmodule
+    }
+
+    static func == (lhs: LayeredDocument, rhs: LayeredDocument) -> Bool {
+      utf8Equal(lhs.head, rhs.head) && utf8Equal(lhs.index, rhs.index)
+        && lhs.stagedReplaces == rhs.stagedReplaces
+        && lhs.unstagedReplaces == rhs.unstagedReplaces
+        && lhs.isSubmodule == rhs.isSubmodule
     }
   }
 
-  /// 3 層版 diff の入力組——HEAD・index・作業ツリーの本文と、ファイル⇄サブモジュール置換フラグ。
+  /// 3 層版 diff の入力組——HEAD・index・作業ツリーの本文と、ファイル⇄サブモジュール置換フラグ・サブモジュール由来フラグ。
   struct LayeredRevisions: Equatable, Sendable {
     let head: String?
     let index: String?
     let worktree: String?
     let stagedReplaces: Bool
     let unstagedReplaces: Bool
+    let isSubmodule: Bool
 
     init(
       head: String?, index: String?, worktree: String?,
-      stagedReplaces: Bool = false, unstagedReplaces: Bool = false
+      stagedReplaces: Bool = false, unstagedReplaces: Bool = false,
+      isSubmodule: Bool = false
     ) {
       self.head = head
       self.index = index
       self.worktree = worktree
       self.stagedReplaces = stagedReplaces
       self.unstagedReplaces = unstagedReplaces
+      self.isSubmodule = isSubmodule
+    }
+
+    static func == (lhs: LayeredRevisions, rhs: LayeredRevisions) -> Bool {
+      utf8Equal(lhs.head, rhs.head) && utf8Equal(lhs.index, rhs.index)
+        && utf8Equal(lhs.worktree, rhs.worktree)
+        && lhs.stagedReplaces == rhs.stagedReplaces
+        && lhs.unstagedReplaces == rhs.unstagedReplaces
+        && lhs.isSubmodule == rhs.isSubmodule
     }
   }
 
@@ -211,18 +242,30 @@ extension EditorDiff {
   enum ResolvedState {
     case none
     case document(base: String)
-    case documentReplacing
-    case revisions(texts: SideTexts, hunks: [LineHunk], lineDiff: Bool)
+    case documentReplacing(isSubmodule: Bool)
+    case revisions(texts: SideTexts, hunks: [LineHunk], lineDiff: Bool, isSubmodule: Bool)
     case layeredDocument(
-      head: String?, index: String?, stagedHunks: [LineHunk], unstagedReplaces: Bool)
+      head: String?, index: String?, stagedHunks: [LineHunk], unstagedReplaces: Bool,
+      isSubmodule: Bool)
     case layeredRevisions(LayeredRevisions, segments: [DiffLayers.Segment])
 
     /// 3 層状態で使う中間（`index` 版）の本文。2 層状態・index 不在・未解決では nil。
     var layeredIndex: String? {
       switch self {
-      case .layeredDocument(_, let index, _, _): index
+      case .layeredDocument(_, let index, _, _, _): index
       case .layeredRevisions(let spec, _): spec.index
       default: nil
+      }
+    }
+
+    /// 適用済みの解決結果がサブモジュール由来（`Subproject commit` 仮想テキスト）か。
+    var isSubmodule: Bool {
+      switch self {
+      case .none, .document: false
+      case .documentReplacing(let isSubmodule): isSubmodule
+      case .revisions(_, _, _, let isSubmodule): isSubmodule
+      case .layeredDocument(_, _, _, _, let isSubmodule): isSubmodule
+      case .layeredRevisions(let spec, _): spec.isSubmodule
       }
     }
   }

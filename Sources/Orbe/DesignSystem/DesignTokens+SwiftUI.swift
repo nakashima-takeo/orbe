@@ -107,6 +107,9 @@ struct ThemeColors {
   let diffAdded = Color(nsColor: Theme.Color.diffAdded)
   let diffRemoved = Color(nsColor: Theme.Color.diffRemoved)
   let diffModified = Color(nsColor: Theme.Color.diffModified)
+  // 差分の行選択バナー
+  let editorDiffSelectionBannerGround = Color(nsColor: Theme.Color.editorDiffSelectionBannerGround)
+  let editorDiffSelectionBannerLine = Color(nsColor: Theme.Color.editorDiffSelectionBannerLine)
 }
 
 extension Font {
@@ -168,6 +171,9 @@ struct ThemeFonts {
   let editorDiffHeaderName = Font(Theme.Typography.editorDiffHeaderName as CTFont)
   let editorDiffHeaderBadge = Font(Theme.Typography.editorDiffHeaderBadge as CTFont)
   let editorDiffHeaderLines = Font(Theme.Typography.editorDiffHeaderLines as CTFont)
+  let editorDiffSelectionBanner = Font(Theme.Typography.editorDiffSelectionBanner as CTFont)
+  let editorDiffSelectionBannerPrimary = Font(
+    Theme.Typography.editorDiffSelectionBannerPrimary as CTFont)
   let editorItemButtonPath = Font(Theme.Typography.editorItemButtonPath as CTFont)
   let editorItemButtonName = Font(Theme.Typography.editorItemButtonName as CTFont)
   let editorTag = Font(Theme.Typography.editorTag as CTFont)

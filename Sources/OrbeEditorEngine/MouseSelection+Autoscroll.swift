@@ -43,7 +43,10 @@ extension MouseSelection {
   /// 行のポインタの桁（最終行の最後の段が見えればその行末）、横ならポインタの行（左は行頭、右は行末）まで伸ばす。スクロールと
   /// 選択は 1 つの取引で置く。
   func frame(now: CFTimeInterval) {
-    guard let edge, let surface, let view else { return }
+    guard let edge, let surface, let view, surface.place?.viewIfLoaded === view, !surface.isClosed
+    else {
+      return cancel()
+    }
     defer { lastFrame = now }
     guard let lastFrame else { return }
     let elapsed = CGFloat(now - lastFrame)
@@ -71,7 +74,7 @@ extension MouseSelection {
     }
     p = surface.clampedScroll(p)
     switch drag {
-    case .zoneText, .leadingMark:
+    case .zoneText, .leadingMark, .numberSelect:
       return extendVertically(edge, at: p, in: view)
     default: break
     }
@@ -112,9 +115,12 @@ extension MouseSelection {
 
   /// 縦にだけ伸ばすドラッグを、点 `point`（面の座標）まで伸ばす。`position` はスクロールの位置（省けば今の位置）。
   func extendVerticalDrag(to point: CGPoint, position: SIMD2<Double>? = nil) {
-    if case .leadingMark = drag {
+    switch drag {
+    case .leadingMark:
       surface?.extendLeadingMarkDrag(to: point, position: position)
-    } else {
+    case .numberSelect:
+      surface?.extendNumberSelectDrag(to: point, position: position)
+    default:
       surface?.extendZoneSelection(to: point, position: position)
     }
   }

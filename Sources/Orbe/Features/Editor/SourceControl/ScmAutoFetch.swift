@@ -259,7 +259,7 @@ struct ScmAutoFetchRules {
       integrated = false
     case .cancelled?, .notManaged?, .authentication?, .unknownHostKey?, .operationInProgress?,
       .noUpstream?, .upstreamGone?, .noPushDestination?, .detached?, .conflictsRemain?,
-      .contentMismatch?, .headPushed?, .shallowBoundary?, .reason?:
+      .contentMismatch?, .headPushed?, .shallowBoundary?, .unsupportedForPartial?, .reason?:
       talked = false
       integrated = false
     }

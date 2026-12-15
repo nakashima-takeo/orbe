@@ -59,7 +59,9 @@ final class EditorDiffPullRequest: EditorDiffSource {
 
   /// 両側の本文 `texts` を読んだ両端（最後に読んだ両端の本文でなければ nil）。
   func ends(of texts: EditorDiff.SideTexts) -> PullRequestState.DiffEnds? {
-    guard let read, case .revisions(let sides) = read.resolution, sides == texts else { return nil }
+    guard let read, case .revisions(let sides, _) = read.resolution, sides == texts else {
+      return nil
+    }
     return read.ends
   }
 
@@ -83,11 +85,14 @@ final class EditorDiffPullRequest: EditorDiffSource {
   private static func resolution(old: GitVersionText, new: GitVersionText) -> EditorDiff.Resolution
   {
     var texts: [String?] = []
+    var isSubmodule = false
     for version in [old, new] {
       switch version {
       case .failed: return .unavailable(.failed)
       case .absent: texts.append(nil)
-      case .submodule(let commit): texts.append(EditorDiff.subproject(commit))
+      case .submodule(let commit):
+        isSubmodule = true
+        texts.append(EditorDiff.subproject(commit))
       case .present(let data):
         guard let text = String(data: data, encoding: .utf8) else { return .unavailable(.notText) }
         texts.append(text)
@@ -95,7 +100,9 @@ final class EditorDiffPullRequest: EditorDiffSource {
     }
     guard texts[0] != nil || texts[1] != nil else { return .unavailable(.nowhere) }
     let sides = EditorDiff.SideTexts(old: texts[0], new: texts[1])
-    return replaces(old, new) ? .revisionsReplacing(sides) : .revisions(sides)
+    return replaces(old, new)
+      ? .revisionsReplacing(sides, isSubmodule: isSubmodule)
+      : .revisions(sides, isSubmodule: isSubmodule)
   }
 
   /// 片側がファイルの本文で、もう片側がサブモジュール（ファイルとサブモジュールの置き換え）。

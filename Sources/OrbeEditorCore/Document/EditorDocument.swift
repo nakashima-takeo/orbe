@@ -33,6 +33,8 @@ public final class EditorDocument {
   public var version: Int { log.version }
   /// 本文が保存時の本文と違う（または同じかを裏で確かめている）。
   public var isDirty: Bool { diskSync.isDirty }
+  /// 最後にディスクと揃えた生バイト列（BOM を含む）の SHA-256 ダイジェスト。
+  public var diskDigest: Data { Data(diskSync.snapshot.digest) }
   public var onDirtyChange: ((Bool) -> Void)?
   /// ディスクの内容が最後に読んだ／書いたものと違い、差し替えられていない（未保存の本文がある、または
   /// UTF-8 として読めない内容が書かれている）。照合のたびに導出し直す（消えた・同じ・差し替えたなら false）。
@@ -45,7 +47,7 @@ public final class EditorDocument {
   /// 比べる底の本文（index 版など）。無ければハンクは空。置くと裏へ行差分を頼む。
   public var baseline: String? {
     didSet {
-      guard baseline != oldValue else { return }
+      guard !utf8Equal(baseline, oldValue) else { return }
       restartHunks()
     }
   }
@@ -290,7 +292,7 @@ public final class EditorDocument {
 
   /// ハンクとその底を置く。値が変われば行の印を面へ押して知らせ、変わらずに追いついていれば追いついたことを知らせる。
   private func settleHunks(_ next: [LineHunk], base: String?) {
-    guard next != hunks || base != hunksBase else {
+    guard next != hunks || !utf8Equal(base, hunksBase) else {
       if hunksAreCurrent { onHunksChange?(.caughtUp) }
       return
     }

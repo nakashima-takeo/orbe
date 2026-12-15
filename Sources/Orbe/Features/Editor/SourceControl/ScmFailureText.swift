@@ -19,6 +19,8 @@ enum ScmFailureText {
     case .networkBusy: L10n.string(.editorScmFailureNetworkBusy, language)
     case .rewriteDuringNetwork: L10n.string(.editorScmFailureRewriteDuringNetwork, language)
     case .pushDuringRewrite: L10n.string(.editorScmFailurePushDuringRewrite, language)
+    case .unsavedForPartial: L10n.string(.editorScmFailureUnsavedForPartial, language)
+    case .diskChangedForPartial: L10n.string(.editorScmFailureDiskChangedForPartial, language)
     }
   }
 
@@ -41,6 +43,7 @@ enum ScmFailureText {
     case .contentMismatch: L10n.string(.editorScmFailureContentMismatch, language)
     case .headPushed: L10n.string(.editorScmFailureHeadPushed, language)
     case .shallowBoundary: L10n.string(.editorScmFailureShallow, language)
+    case .unsupportedForPartial: L10n.string(.editorScmFailureUnsupportedForPartial, language)
     case .remoteRefused(let reason), .reason(let reason): reason
     }
   }

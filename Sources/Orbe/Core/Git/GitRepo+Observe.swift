@@ -2,9 +2,10 @@ import Foundation
 
 // MARK: - 観測（status・index の読み）
 
-/// 版（index・HEAD）の木の項目——ファイル（blob の OID）か、サブモジュール（gitlink が指すコミット）。
+/// 版（index・HEAD）の木の項目——ファイル（blob の OID）・作業ツリーに存在する intent-to-add・サブモジュール（gitlink が指すコミット）。
 enum GitVersionEntry: Equatable {
   case file(String)
+  case intentToAdd(String)
   case submodule(String)
 }
 
@@ -42,8 +43,14 @@ extension GitRepo {
       }, completion: completion)
   }
 
-  /// index にある項目（相対パス → ファイルの blob の OID かサブモジュールのコミット。stage 0 だけ＝競合中のパスは含まない）。
-  /// 空の問い合わせは git を起こさない。git が失敗したら nil。
+  /// 空 blob の OID（SHA-1・SHA-256）。`git add -N` は空 blob として index に載る。
+  static let emptyBlobOIDs: Set<String> = [
+    "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813",
+  ]
+
+  /// index にある項目（相対パス → ファイルの blob の OID・作業ツリーに存在する intent-to-add・サブモジュールのコミット。
+  /// stage 0 だけ＝競合中のパスは含まない）。空の問い合わせは git を起こさない。git が失敗したら nil。
   ///
   /// パスはファイル名そのもの（ユーザーのデータ）なので pathspec として解釈させない——`:` 始まりは magic、
   /// `*` `[` は glob で、`:(` 始まりは fatal になって根の全 baseline が凍る。`:(literal)` を前置し、
@@ -57,25 +64,59 @@ extension GitRepo {
     }
     runner.run(
       ["ls-files", "-s", "-z", "--"] + relativePaths.map { ":(literal)" + $0 }, cwd: root
-    ) { output in
+    ) { [runner, root] output in
       guard output.isSuccess else {
         completion(nil)
         return
       }
-      var entries: [String: GitVersionEntry] = [:]
-      for record in output.stdout.split(separator: 0) {
-        // `<mode> <oid> <stage>\t<path>`
-        guard let line = String(bytes: record, encoding: .utf8),
-          let tab = line.firstIndex(of: "\t")
-        else { continue }
-        let fields = line[..<tab].split(separator: " ")
-        guard fields.count == 3, fields[2] == "0" else { continue }
-        let oid = String(fields[1])
-        entries[String(line[line.index(after: tab)...])] =
-          fields[0] == "160000" ? .submodule(oid) : .file(oid)
+      var (entries, emptyBlobPaths) = Self.parseIndexEntries(output.stdout)
+      guard !emptyBlobPaths.isEmpty else {
+        completion(entries)
+        return
       }
-      completion(entries)
+      runner.run(
+        ["diff-files", "-z", "--name-only", "--diff-filter=A", "--"]
+          + emptyBlobPaths.map { ":(literal)" + $0 },
+        cwd: root
+      ) { diff in
+        guard diff.isSuccess else {
+          completion(nil)
+          return
+        }
+        for record in diff.stdout.split(separator: 0) {
+          guard let path = String(bytes: record, encoding: .utf8),
+            case .file(let oid)? = entries[path]
+          else { continue }
+          entries[path] = .intentToAdd(oid)
+        }
+        completion(entries)
+      }
     }
+  }
+
+  /// `ls-files -s -z` の出力から stage 0 エントリと、空 blob を指す通常ファイルパスを取り出す。
+  private static func parseIndexEntries(
+    _ stdout: Data
+  ) -> (entries: [String: GitVersionEntry], emptyBlobPaths: [String]) {
+    var entries: [String: GitVersionEntry] = [:]
+    var emptyBlobPaths: [String] = []
+    for record in stdout.split(separator: 0) {
+      // `<mode> <oid> <stage>\t<path>`
+      guard let line = String(bytes: record, encoding: .utf8),
+        let tab = line.firstIndex(of: "\t")
+      else { continue }
+      let fields = line[..<tab].split(separator: " ")
+      guard fields.count == 3, fields[2] == "0" else { continue }
+      let oid = String(fields[1])
+      let path = String(line[line.index(after: tab)...])
+      if fields[0] == "160000" {
+        entries[path] = .submodule(oid)
+      } else {
+        entries[path] = .file(oid)
+        if emptyBlobOIDs.contains(oid) { emptyBlobPaths.append(path) }
+      }
+    }
+    return (entries, emptyBlobPaths)
   }
 
   /// HEAD のツリーにある項目（相対パス → ファイルの blob の OID かサブモジュールのコミット。無いもの・ディレクトリは含まない。

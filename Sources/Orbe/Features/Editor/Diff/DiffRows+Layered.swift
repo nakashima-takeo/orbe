@@ -2,297 +2,237 @@ import Foundation
 import OrbeEditorCore
 
 /// 3 層差分（HEAD・index・作業ツリー）の並びの純関数。
-/// 同一境に `.lines` と `.rowBand` が複数並ぶ順を厳密に保つため、境の昇順ビルダーで直接構築する。
+/// 同一境に `.lines` と `.rowBand` が複数並ぶ順を厳密に保つため、ステージ有無を 1 本のビルダーで構築する。
 extension DiffRows {
-  /// 3 層インライン——出どころは呼び手が `[old]`（重なりありなら `[old, middle]`）を添える。
+  /// 3 層インライン（操作ガターなし）——出どころは呼び手が `[old]`（重なりありなら `[old, middle]`）を添える。
   /// 上段の `HEAD` 行は `source: 0, showsNumber: true`、`index` 行は `source: 1, showsNumber: false`。
   static func layeredInline(
     _ segments: [DiffLayers.Segment], new: Side, folds: [DiffFolds.Fold] = []
   ) -> SurfaceRows {
-    var insertions = InsertionBuilder()
-    var spans = Spans(limit: new.lines)
-    var oldNext = 0
-    var newNext = 0
-    for seg in segments {
-      if seg.worktree.lowerBound > newNext {
-        spans.add(newNext, otherNumber: oldNext + 1)
-      }
-      switch seg.kind {
-      case .staged, .unstaged:
-        if !seg.head.isEmpty {
-          insertions.appendLines(
-            at: seg.worktree.lowerBound,
-            seg.head.map {
-              InsertedLine(line: $0, source: 0, showsNumber: true, style: DiffStyle.removed)
-            }
-          )
-        }
-        if !seg.worktree.isEmpty {
-          spans.add(seg.worktree.lowerBound, style: DiffStyle.added)
-        }
-      case .overlap(let sHunks, let uHunks):
-        appendInlineOverlap(
-          seg, staged: sHunks, unstaged: uHunks, insertions: &insertions, spans: &spans)
-      }
-      oldNext = seg.head.upperBound
-      newNext = seg.worktree.upperBound
-    }
-    if newNext < new.lines {
-      spans.add(newNext, otherNumber: oldNext + 1)
-    }
-    return SurfaceRows(
-      insertions: insertions.finish(), spans: spans.items, folds: folds.map(\.new))
+    buildLayeredInline(segments, new: new, folds: folds, stage: nil).rows
   }
 
-  private static func appendInlineOverlap(
-    _ seg: DiffLayers.Segment, staged sHunks: [LineHunk], unstaged uHunks: [LineHunk],
-    insertions: inout InsertionBuilder, spans: inout Spans
-  ) {
-    let headBoundary = seg.worktree.lowerBound
-    insertions.appendBand(at: headBoundary, DiffStepBand.stagedCap)
-    var hPos = seg.head.lowerBound
-    for hunk in sHunks {
-      if hunk.oldLines.lowerBound > hPos {
+  /// 3 層インライン（Changes 用——操作ガターと行番号選択属性を付与する）。
+  static func stagedLayeredInline(
+    _ segments: [DiffLayers.Segment], new: Side, folds: [DiffFolds.Fold] = [],
+    stage: DiffStage.Context
+  ) -> StagedInline {
+    guard case .layered(let stagedValid, let unstagedValid) = stage.mode else {
+      return StagedInline(rows: layeredInline(segments, new: new, folds: folds), actions: [])
+    }
+    return buildLayeredInline(
+      segments, new: new, folds: folds,
+      stage: LayeredStage(
+        stagedValid: stagedValid, unstagedValid: unstagedValid, selection: stage.selection))
+  }
+
+  /// 3 層並列（操作ガターなし）——左面は `HEAD` 文書（重なりありなら出どころ `[middle]`）、右面は `作業ツリー` 文書（同 `[middle]`）。
+  /// 左右の実在行＋差し込み行の項目数と帯の位置は全ケースで 1 対 1 一致する。
+  static func layeredSide(
+    _ segments: [DiffLayers.Segment], old: Side, new: Side, folds: [DiffFolds.Fold] = []
+  ) -> (left: SurfaceRows, right: SurfaceRows) {
+    let built = buildLayeredSide(segments, old: old, new: new, folds: folds, stage: nil)
+    return (built.left, built.right)
+  }
+
+  /// 3 層並列（Changes 用——操作ガター情報を左面へ転写し、左右へ選択属性を付与する）。
+  static func stagedLayeredSide(
+    _ segments: [DiffLayers.Segment], old: Side, new: Side, folds: [DiffFolds.Fold] = [],
+    stage: DiffStage.Context
+  ) -> StagedSide {
+    guard case .layered(let stagedValid, let unstagedValid) = stage.mode else {
+      let plain = layeredSide(segments, old: old, new: new, folds: folds)
+      return StagedSide(left: plain.left, right: plain.right, actions: [])
+    }
+    return buildLayeredSide(
+      segments, old: old, new: new, folds: folds,
+      stage: LayeredStage(
+        stagedValid: stagedValid, unstagedValid: unstagedValid, selection: stage.selection))
+  }
+
+  struct LayeredStage {
+    let stagedValid: DiffStage.ValidLines
+    let unstagedValid: DiffStage.ValidLines
+    let selection: DiffLineSelection?
+  }
+
+  private static func buildLayeredInline(
+    _ segments: [DiffLayers.Segment], new: Side, folds: [DiffFolds.Fold], stage: LayeredStage?
+  ) -> StagedInline {
+    var emitter = LayeredInlineBuilder(limit: new.lines, stage: stage)
+    return emitter.build(segments, folds: folds)
+  }
+
+  // MARK: - 3 層インライン統一ビルダー
+
+  private struct LayeredInlineBuilder {
+    let stage: LayeredStage?
+    var builder: StageGutterBuilder
+    var insertions = InsertionWriter()
+    var spans: SpanWriter
+
+    init(limit: Int, stage: LayeredStage?) {
+      self.stage = stage
+      self.builder = StageGutterBuilder(selection: stage?.selection)
+      self.spans = SpanWriter(limit: limit)
+    }
+
+    mutating func build(_ segments: [DiffLayers.Segment], folds: [DiffFolds.Fold]) -> StagedInline {
+      var oldNext = 0
+      var newNext = 0
+      for seg in segments {
+        if seg.worktree.lowerBound > newNext {
+          spans.emit(newNext, otherNumber: oldNext + 1)
+        }
+        switch seg.kind {
+        case .staged:
+          appendNonOverlap(seg, bucket: .staged, model: (seg.head, seg.index))
+        case .unstaged:
+          appendNonOverlap(seg, bucket: .unstaged, model: (seg.index, seg.worktree))
+        case .overlap(let sHunks, let uHunks):
+          appendOverlap(seg, staged: sHunks, unstaged: uHunks)
+        }
+        oldNext = seg.head.upperBound
+        newNext = seg.worktree.upperBound
+      }
+      if newNext < spans.limit { spans.emit(newNext, otherNumber: oldNext + 1) }
+      return StagedInline(
+        rows: SurfaceRows(
+          insertions: insertions.finish(), spans: spans.items, folds: folds.map(\.new)),
+        actions: builder.actions)
+    }
+
+    private mutating func appendNonOverlap(
+      _ seg: DiffLayers.Segment, bucket: DiffStageBucket, model: (old: Range<Int>, new: Range<Int>)
+    ) {
+      if let stage {
+        let valid = bucket == .staged ? stage.stagedValid : stage.unstagedValid
+        let map = StageHunkMap(
+          bucket: bucket, valid: valid, oldDisplay: seg.head, newDisplay: seg.worktree,
+          model: model)
+        builder.appendInlineHunk(
+          map, styles: .forTwoWay(bucket), source: 0, insertions: &insertions, spans: &spans)
+        return
+      }
+      if !seg.head.isEmpty {
         insertions.appendLines(
-          at: headBoundary,
-          (hPos..<hunk.oldLines.lowerBound).map {
+          at: seg.worktree.lowerBound,
+          seg.head.map {
+            InsertedLine(line: $0, source: 0, showsNumber: true, style: DiffStyle.removed)
+          })
+      }
+      if !seg.worktree.isEmpty {
+        spans.emit(seg.worktree.lowerBound, style: DiffStyle.added)
+      }
+    }
+
+    private mutating func appendOverlap(
+      _ seg: DiffLayers.Segment, staged sHunks: [LineHunk], unstaged uHunks: [LineHunk]
+    ) {
+      let headBoundary = seg.worktree.lowerBound
+      insertions.appendBand(at: headBoundary, DiffStepBand.stagedCap)
+      appendStagedStep(seg, hunks: sHunks)
+      insertions.appendBand(at: headBoundary, DiffStepBand.unstagedCap)
+      appendUnstagedStep(seg, hunks: uHunks)
+      insertions.appendBand(at: seg.worktree.upperBound, DiffStepBand.blockEnd)
+    }
+
+    private mutating func appendStagedStep(_ seg: DiffLayers.Segment, hunks: [LineHunk]) {
+      let boundary = seg.worktree.lowerBound
+      var hPos = seg.head.lowerBound
+      for hunk in hunks {
+        if hunk.oldLines.lowerBound > hPos {
+          insertions.appendLines(
+            at: boundary,
+            (hPos..<hunk.oldLines.lowerBound).map {
+              InsertedLine(
+                line: $0, source: 0, showsNumber: true, style: DiffStyle.stepStagedContext)
+            })
+        }
+        appendStagedHunk(hunk, boundary: boundary)
+        hPos = hunk.oldLines.upperBound
+      }
+      if seg.head.upperBound > hPos {
+        insertions.appendLines(
+          at: boundary,
+          (hPos..<seg.head.upperBound).map {
             InsertedLine(line: $0, source: 0, showsNumber: true, style: DiffStyle.stepStagedContext)
           })
       }
+    }
+
+    private mutating func appendStagedHunk(_ hunk: LineHunk, boundary: Int) {
+      if let stage {
+        let map = StageHunkMap(
+          bucket: .staged, valid: stage.stagedValid, oldDisplay: hunk.oldLines,
+          newDisplay: hunk.newLines)
+        var state = builder.beginHunk(map)
+        for line in hunk.oldLines {
+          let row = builder.inlineRowState(side: .old, modelLine: line, map: map, state: &state)
+          insertions.appendLine(
+            at: boundary,
+            InsertedLine(
+              line: line, source: 0, showsNumber: true, style: DiffStyle.stepStagedRemoved,
+              override: row.override, gutterFill: row.gutter.fill,
+              gutterButtons: row.gutter.buttons, numberSelectGroup: row.gutter.selectGroup))
+        }
+        for line in hunk.newLines {
+          let row = builder.inlineRowState(side: .new, modelLine: line, map: map, state: &state)
+          insertions.appendLine(
+            at: boundary,
+            InsertedLine(
+              line: line, source: 1, showsNumber: false, style: DiffStyle.stepStagedAdded,
+              override: row.override, gutterFill: row.gutter.fill,
+              gutterButtons: row.gutter.buttons, numberSelectGroup: row.gutter.selectGroup))
+        }
+        return
+      }
       if !hunk.oldLines.isEmpty {
         insertions.appendLines(
-          at: headBoundary,
+          at: boundary,
           hunk.oldLines.map {
             InsertedLine(line: $0, source: 0, showsNumber: true, style: DiffStyle.stepStagedRemoved)
           })
       }
       if !hunk.newLines.isEmpty {
         insertions.appendLines(
-          at: headBoundary,
+          at: boundary,
           hunk.newLines.map {
             InsertedLine(line: $0, source: 1, showsNumber: false, style: DiffStyle.stepStagedAdded)
           })
       }
-      hPos = hunk.oldLines.upperBound
     }
-    if seg.head.upperBound > hPos {
-      insertions.appendLines(
-        at: headBoundary,
-        (hPos..<seg.head.upperBound).map {
-          InsertedLine(line: $0, source: 0, showsNumber: true, style: DiffStyle.stepStagedContext)
-        })
-    }
-    insertions.appendBand(at: headBoundary, DiffStepBand.unstagedCap)
-    var wPos = seg.worktree.lowerBound
-    for hunk in uHunks {
-      if hunk.newLines.lowerBound > wPos {
-        spans.add(wPos, style: DiffStyle.stepUnstagedContext)
-      }
-      if !hunk.oldLines.isEmpty {
-        insertions.appendLines(
-          at: hunk.newLines.lowerBound,
-          hunk.oldLines.map {
-            InsertedLine(
-              line: $0, source: 1, showsNumber: false, style: DiffStyle.stepUnstagedRemoved)
-          })
-      }
-      if !hunk.newLines.isEmpty {
-        spans.add(hunk.newLines.lowerBound, style: DiffStyle.stepUnstagedAdded)
-      }
-      wPos = hunk.newLines.upperBound
-    }
-    if seg.worktree.upperBound > wPos {
-      spans.add(wPos, style: DiffStyle.stepUnstagedContext)
-    }
-    insertions.appendBand(at: seg.worktree.upperBound, DiffStepBand.blockEnd)
-  }
 
-  /// 3 層並列——左面は `HEAD` 文書（重なりありなら出どころ `[middle]`）、右面は `作業ツリー` 文書（同 `[middle]`）。
-  /// 左右の実在行＋差し込み行の項目数と帯の位置は全ケースで 1 対 1 一致する。
-  static func layeredSide(
-    _ segments: [DiffLayers.Segment], old: Side, new: Side, folds: [DiffFolds.Fold] = []
-  ) -> (left: SurfaceRows, right: SurfaceRows) {
-    var left = SideBuilder(limit: old.lines)
-    var right = SideBuilder(limit: new.lines)
-    for seg in segments {
-      switch seg.kind {
-      case .staged, .unstaged:
-        if !seg.head.isEmpty { left.spans.add(seg.head.lowerBound, style: DiffStyle.removed) }
-        if !seg.worktree.isEmpty {
-          right.spans.add(seg.worktree.lowerBound, style: DiffStyle.added)
+    private mutating func appendUnstagedStep(_ seg: DiffLayers.Segment, hunks: [LineHunk]) {
+      var wPos = seg.worktree.lowerBound
+      for hunk in hunks {
+        if hunk.newLines.lowerBound > wPos {
+          spans.emit(wPos, style: DiffStyle.stepUnstagedContext)
         }
-        let difference = seg.worktree.count - seg.head.count
-        if difference > 0 {
-          left.insertions.appendPads(
-            at: seg.head.upperBound, count: difference, style: DiffStyle.pad)
-        } else if difference < 0 {
-          right.insertions.appendPads(
-            at: seg.worktree.upperBound, count: -difference, style: DiffStyle.pad)
+        if let stage {
+          let map = StageHunkMap(
+            bucket: .unstaged, valid: stage.unstagedValid, oldDisplay: hunk.oldLines,
+            newDisplay: hunk.newLines)
+          builder.appendInlineHunk(
+            map, styles: .overlapUnstaged, source: 1, insertions: &insertions, spans: &spans)
+        } else {
+          if !hunk.oldLines.isEmpty {
+            insertions.appendLines(
+              at: hunk.newLines.lowerBound,
+              hunk.oldLines.map {
+                InsertedLine(
+                  line: $0, source: 1, showsNumber: false, style: DiffStyle.stepUnstagedRemoved)
+              })
+          }
+          if !hunk.newLines.isEmpty {
+            spans.emit(hunk.newLines.lowerBound, style: DiffStyle.stepUnstagedAdded)
+          }
         }
-      case .overlap(let sHunks, let uHunks):
-        appendSideOverlap(seg, staged: sHunks, unstaged: uHunks, left: &left, right: &right)
+        wPos = hunk.newLines.upperBound
       }
-      left.spans.add(seg.head.upperBound)
-      right.spans.add(seg.worktree.upperBound)
-    }
-    return (
-      SurfaceRows(
-        insertions: left.insertions.finish(), spans: left.spans.items, folds: folds.map(\.old)),
-      SurfaceRows(
-        insertions: right.insertions.finish(), spans: right.spans.items, folds: folds.map(\.new))
-    )
-  }
-
-  private static func appendSideOverlap(
-    _ seg: DiffLayers.Segment, staged sHunks: [LineHunk], unstaged uHunks: [LineHunk],
-    left: inout SideBuilder, right: inout SideBuilder
-  ) {
-    left.insertions.appendBand(at: seg.head.lowerBound, DiffStepBand.stagedCap)
-    right.insertions.appendBand(at: seg.worktree.lowerBound, DiffStepBand.stagedCap)
-    appendSideStagedStep(seg, hunks: sHunks, left: &left, right: &right)
-    left.insertions.appendBand(at: seg.head.upperBound, DiffStepBand.unstagedCap)
-    right.insertions.appendBand(at: seg.worktree.lowerBound, DiffStepBand.unstagedCap)
-    appendSideUnstagedStep(seg, hunks: uHunks, left: &left, right: &right)
-    left.insertions.appendBand(at: seg.head.upperBound, DiffStepBand.blockEnd)
-    right.insertions.appendBand(at: seg.worktree.upperBound, DiffStepBand.blockEnd)
-  }
-
-  private static func appendSideStagedStep(
-    _ seg: DiffLayers.Segment, hunks: [LineHunk],
-    left: inout SideBuilder, right: inout SideBuilder
-  ) {
-    let rightBoundary = seg.worktree.lowerBound
-    var hPos = seg.head.lowerBound
-    var iPos = seg.index.lowerBound
-    for hunk in hunks {
-      if hunk.oldLines.lowerBound > hPos {
-        left.spans.add(hPos, style: DiffStyle.stepStagedContext)
-        right.insertions.appendLines(
-          at: rightBoundary,
-          (iPos..<hunk.newLines.lowerBound).map {
-            InsertedLine(line: $0, source: 0, style: DiffStyle.stepStagedContext)
-          })
+      if seg.worktree.upperBound > wPos {
+        spans.emit(wPos, style: DiffStyle.stepUnstagedContext)
       }
-      if !hunk.oldLines.isEmpty {
-        left.spans.add(hunk.oldLines.lowerBound, style: DiffStyle.stepStagedRemoved)
-      }
-      if !hunk.newLines.isEmpty {
-        right.insertions.appendLines(
-          at: rightBoundary,
-          hunk.newLines.map { InsertedLine(line: $0, source: 0, style: DiffStyle.stepStagedAdded) })
-      }
-      let diff = hunk.newLines.count - hunk.oldLines.count
-      if diff > 0 {
-        left.insertions.appendPads(
-          at: hunk.oldLines.upperBound, count: diff, style: DiffStyle.stepStagedPad)
-      } else if diff < 0 {
-        right.insertions.appendPads(
-          at: rightBoundary, count: -diff, style: DiffStyle.stepStagedPad)
-      }
-      hPos = hunk.oldLines.upperBound
-      iPos = hunk.newLines.upperBound
-    }
-    if seg.head.upperBound > hPos {
-      left.spans.add(hPos, style: DiffStyle.stepStagedContext)
-      right.insertions.appendLines(
-        at: rightBoundary,
-        (iPos..<seg.index.upperBound).map {
-          InsertedLine(line: $0, source: 0, style: DiffStyle.stepStagedContext)
-        })
-    }
-  }
-
-  private static func appendSideUnstagedStep(
-    _ seg: DiffLayers.Segment, hunks: [LineHunk],
-    left: inout SideBuilder, right: inout SideBuilder
-  ) {
-    let leftBoundary = seg.head.upperBound
-    var iPos = seg.index.lowerBound
-    var wPos = seg.worktree.lowerBound
-    for hunk in hunks {
-      if hunk.newLines.lowerBound > wPos {
-        left.insertions.appendLines(
-          at: leftBoundary,
-          (iPos..<hunk.oldLines.lowerBound).map {
-            InsertedLine(line: $0, source: 0, style: DiffStyle.stepUnstagedContext)
-          })
-        right.spans.add(wPos, style: DiffStyle.stepUnstagedContext)
-      }
-      if !hunk.oldLines.isEmpty {
-        left.insertions.appendLines(
-          at: leftBoundary,
-          hunk.oldLines.map {
-            InsertedLine(line: $0, source: 0, style: DiffStyle.stepUnstagedRemoved)
-          })
-      }
-      if !hunk.newLines.isEmpty {
-        right.spans.add(hunk.newLines.lowerBound, style: DiffStyle.stepUnstagedAdded)
-      }
-      let diff = hunk.newLines.count - hunk.oldLines.count
-      if diff > 0 {
-        left.insertions.appendPads(
-          at: leftBoundary, count: diff, style: DiffStyle.stepUnstagedPad)
-      } else if diff < 0 {
-        right.insertions.appendPads(
-          at: hunk.newLines.upperBound, count: -diff, style: DiffStyle.stepUnstagedPad)
-      }
-      iPos = hunk.oldLines.upperBound
-      wPos = hunk.newLines.upperBound
-    }
-    if seg.worktree.upperBound > wPos {
-      left.insertions.appendLines(
-        at: leftBoundary,
-        (iPos..<seg.index.upperBound).map {
-          InsertedLine(line: $0, source: 0, style: DiffStyle.stepUnstagedContext)
-        })
-      right.spans.add(wPos, style: DiffStyle.stepUnstagedContext)
-    }
-  }
-
-  /// 境昇順に差し込みを積むビルダー。同じ境に連続する `.lines` だけ 1 ブロックへまとめる。
-  private struct InsertionBuilder {
-    private var items: [RowInsertion] = []
-    private var pendingBoundary: Int?
-    private var pendingLines: [InsertedLine] = []
-
-    mutating func appendLines(at boundary: Int, _ lines: [InsertedLine]) {
-      guard !lines.isEmpty else { return }
-      if pendingBoundary != boundary { flush() }
-      pendingBoundary = boundary
-      pendingLines.append(contentsOf: lines)
-    }
-
-    mutating func appendPads(at boundary: Int, count: Int, style: Int) {
-      guard count > 0 else { return }
-      if pendingBoundary != boundary { flush() }
-      pendingBoundary = boundary
-      pendingLines.append(contentsOf: repeatElement(InsertedLine(style: style), count: count))
-    }
-
-    mutating func appendBand(at boundary: Int, _ band: Int) {
-      flush()
-      items.append(RowInsertion(line: boundary, content: .rowBand(band)))
-    }
-
-    mutating func finish() -> [RowInsertion] {
-      flush()
-      return items
-    }
-
-    private mutating func flush() {
-      guard let boundary = pendingBoundary else { return }
-      items.append(RowInsertion(line: boundary, content: .lines(pendingLines)))
-      pendingBoundary = nil
-      pendingLines = []
-    }
-  }
-
-  private struct SideBuilder {
-    var insertions = InsertionBuilder()
-    var spans: Spans
-
-    init(limit: Int) {
-      spans = Spans(limit: limit)
     }
   }
 }

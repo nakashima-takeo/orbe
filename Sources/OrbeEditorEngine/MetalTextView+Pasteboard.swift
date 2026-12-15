@@ -38,9 +38,10 @@ extension MetalTextView {
   /// 平文を貼る（Finder でコピーしたファイルならパス）。改行は文書の作法へ揃え、行ごと写した文字列は条件が揃えば行の上へ
   /// 入れ、写した断片か行の数がカーソルの数と同じなら 1 つずつ配る。RTF と HTML は読まない。
   @objc func paste(_ sender: Any?) {
-    guard let surface, let editor = surface.primarySite?.editor else { return }
+    guard let surface, let site = surface.primarySite else { return }
+    let editor = site.editor
     surface.input {
-      editor.finishComposition(.commit)
+      editor.finishComposition(.commit, interacted: true)
       if let host = surface.host, let urls = fileURLs(on: pasteboard) {
         editor.perform(.paste(host.insertionText(forFiles: urls), entireLine: false))
         return
@@ -65,7 +66,7 @@ extension MetalTextView {
 
   private func writeCopy() {
     guard let surface, let site = surface.primarySite else { return }
-    site.editor.finishComposition(.commit)
+    site.editor.finishComposition(.commit, interacted: true)
     guard let content = site.currentContent else { return }
     let copied = ClipboardText.copy(
       site.editor.state.cursors, content.text, lineBreak: site.lineBreak)
@@ -129,8 +130,10 @@ extension MetalTextView {
     let point = surface.local(viewPoint)
     let target = surface.target(at: point)
     switch target {
-    case .button, .leadingMark, .rowBand: return nil
-    default: break
+    case .button, .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace, .numberSelect:
+      return nil
+    case .body, .field, .zoneText, .zoneSpace:
+      break
     }
     surface.input {
       self.surface?.primarySite?.editor.finishComposition(.commit)
@@ -152,7 +155,7 @@ extension MetalTextView {
         surface.setPrimary(.zoneText)
       case .zoneSpace:
         surface.setPrimary(.body)
-      case .button, .leadingMark, .foldBand, .rowBand:
+      case .button, .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace, .numberSelect:
         break
       }
     }
@@ -197,6 +200,7 @@ extension MetalTextView {
   /// 右クリックの点が場の選択の外なら、キャレットをそこへ動かす。
   private func placeCaret(at point: CGPoint, in site: EditingSite) {
     guard let hit = site.hit(point), hit.area == .text else { return }
+    site.markBodyInteracted()
     let selection = site.editor.state.cursors.primary.selection
     let inside =
       selection.length > 0 && hit.offset >= selection.location
@@ -232,7 +236,9 @@ extension MetalTextView: @preconcurrency NSServicesMenuRequestor {
     guard let surface, let site = surface.primarySite, types.contains(.string),
       let text = site.currentContent?.text
     else { return false }
-    surface.inputScope { site.editor.finishComposition(.commit) }
+    if site.editor.isComposing {
+      surface.inputScope { site.editor.finishComposition(.commit, interacted: true) }
+    }
     let selection = site.editor.state.cursors.primary.selection
     guard selection.length > 0 else { return false }
     pboard.declareTypes([.string], owner: nil)

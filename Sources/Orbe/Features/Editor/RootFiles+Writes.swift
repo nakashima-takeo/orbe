@@ -81,6 +81,56 @@ extension RootFiles {
     enqueue({ $0.discard(content, handle: $1, completion: $2) }, completion)
   }
 
+  /// 指定したハンク・行だけを index へステージする（ディスク基準・原子的 CAS 更新）。
+  @discardableResult
+  func stagePartial(
+    _ request: GitPartialStage,
+    onWriteFinish: ((GitWriteFailure?) -> Void)? = nil,
+    completion: @escaping (GitWriteFailure?) -> Void
+  ) -> Write {
+    enqueue(
+      { repo, handle, done in
+        repo.stagePartial(request, handle: handle) { failure in
+          onWriteFinish?(failure)
+          done(failure)
+        }
+      }, completion)
+  }
+
+  /// 指定したハンク・行だけのステージを解除する（HEAD と index 基準・原子的 CAS 更新）。
+  @discardableResult
+  func unstagePartial(
+    _ request: GitPartialUnstage,
+    onWriteFinish: ((GitWriteFailure?) -> Void)? = nil,
+    completion: @escaping (GitWriteFailure?) -> Void
+  ) -> Write {
+    enqueue(
+      { repo, handle, done in
+        repo.unstagePartial(request, handle: handle) { failure in
+          onWriteFinish?(failure)
+          done(failure)
+        }
+      }, completion)
+  }
+
+  /// 指定したハンク・行だけの作業ツリー変更を破棄する（直前再照合・権限保持置換／未追跡全行はゴミ箱へ）。
+  @discardableResult
+  func discardPartial(
+    _ request: GitPartialDiscard, completion: @escaping (GitWriteFailure?) -> Void
+  ) -> Write {
+    let fullPath = GitWorktreeRoot.normalizedPath(
+      evenIfMissing: (root as NSString).appendingPathComponent(request.path))
+    return enqueue(
+      { [weak self] repo, handle, done in
+        repo.discardPartial(request, handle: handle) { failure in
+          if failure == nil, let self {
+            self.notify { $0.rootFiles(self, filesDidChange: .paths([fullPath])) }
+          }
+          done(failure)
+        }
+      }, completion)
+  }
+
   /// `content` をコミットする（`amend` なら直前のコミットを差し替える）。先にステージする行は、ステージとコミットを 1 つの
   /// 書き込みとして続けて走らせる（間に別の書き込みが割り込まない）。index に競合が残っていれば何も書かずに
   /// `conflictsRemain`、コミットに入るものが `content` と違えば何も書かずに `contentMismatch`。amend でメッセージが空
@@ -88,10 +138,19 @@ extension RootFiles {
   @discardableResult
   func commit(
     message: String, content: GitCommitContent, amend: Bool = false,
+    beforeWrite: (() -> GitWriteFailure?)? = nil,
     completion: @escaping (GitCommitOutcome) -> Void
   ) -> Write {
     enqueue(
-      { $0.commit(message: message, content: content, amend: amend, handle: $1, completion: $2) },
+      { repo, handle, done in
+        if let failure = beforeWrite?() {
+          return DispatchQueue.main.async {
+            done(.failed(handle.isCancelled ? .cancelled : failure, stagedFirst: false))
+          }
+        }
+        repo.commit(
+          message: message, content: content, amend: amend, handle: handle, completion: done)
+      },
       completion, refused: { .failed($0, stagedFirst: false) })
   }
 
@@ -165,7 +224,7 @@ extension RootFiles {
       QueuedWrite(write: write) { [self] repo, handle, finished in
         body(repo, handle) { outcome in
           finished()
-          self.complete { completion(outcome) }
+          self.complete(refreshesVersions: true) { completion(outcome) }
         }
       })
     startNextWrite()
@@ -190,7 +249,9 @@ extension RootFiles {
   ) -> Write {
     guard let repo else { return reject(write, completion) }
     write.markStarted()
-    body(repo, write.handle) { [self] failure in complete { completion(failure) } }
+    body(repo, write.handle) { [self] failure in
+      complete(refreshesVersions: false) { completion(failure) }
+    }
     return write
   }
 
@@ -200,8 +261,13 @@ extension RootFiles {
   }
 
   /// 書き込みの後の status の取り直しが済んでから、`completion` を main で返す。
-  private func complete(_ completion: @escaping () -> Void) {
-    requestStatusRefresh { [self] in withExtendedLifetime(self) { completion() } }
+  /// index／HEAD を変える書き込み（`refreshesVersions == true`）では、status の公開（rename の関心更新を含む）の直後に
+  /// 版の本文の取り直しを完了を待たずに 1 回起動する。
+  private func complete(refreshesVersions: Bool, _ completion: @escaping () -> Void) {
+    requestStatusRefresh { [self] in
+      if refreshesVersions { requestVersionRefresh() }
+      withExtendedLifetime(self) { completion() }
+    }
   }
 
   /// 前提（upstream・detached）の判定は、取り直した status のブランチで行う（打ってすぐの外の変化を読み落とさない）。

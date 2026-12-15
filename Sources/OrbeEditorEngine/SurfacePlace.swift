@@ -113,7 +113,8 @@ final class SurfacePlace {
   func press(_ surface: MetalTextSurface, _ target: SurfaceTarget) {
     switch target {
     case .body, .field, .zoneText, .zoneSpace: stack.makeKey(surface)
-    case .button, .leadingMark, .foldBand, .rowBand: break
+    case .button, .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace, .numberSelect:
+      break
     }
   }
 
@@ -215,7 +216,7 @@ final class SurfacePlace {
   /// まだ出していない位置と範囲があれば、出来事より前のことなので先に出す。
   func scroll(_ input: ScrollInput) {
     inputScope {
-      if stack.pendingPosition != nil || stack.isDirty
+      if stack.pendingPosition != nil || stack.pendingScrollDeltaY != 0 || stack.isDirty
         || surfaces.contains(where: { $0.pending.limits != nil })
       {
         flush()
@@ -223,8 +224,7 @@ final class SurfacePlace {
       guard scroll.apply(input) else { return }
       stack.glideTarget = nil
       wake()
-      for surface in surfaces { surface.refreshViewport() }
-      stack.refreshSections()
+      refreshScrolledViewports()
       stack.notifyGlideEndedIfNeeded()
     }
   }
@@ -240,14 +240,36 @@ final class SurfacePlace {
   func scrollDidAdvance() {
     let now = CACurrentMediaTime()
     stack.pruneGlideTarget(at: now)
-    for surface in surfaces { surface.refreshViewport() }
-    stack.refreshSections()
+    refreshScrolledViewports()
     stack.notifyGlideEndedIfNeeded(at: now)
     for surface in surfaces {
       if let site = surface.primarySite, !site.isBody, site.editor.isComposing {
         site.inputMethodCoordinatesDidChange()
       }
     }
+  }
+
+  /// 載っている全画面の見えている範囲を同期し、いずれかの面がポインタを再同期したかを返す。
+  func refreshMountedViewports() -> Bool {
+    var refreshedPointer = false
+    for surface in surfaces {
+      refreshedPointer = surface.refreshViewport() || refreshedPointer
+    }
+    return refreshedPointer
+  }
+
+  /// スクロール後の見えている範囲・区画・並び側のポインタ（見出し・絵区画）を同期する。
+  func refreshScrolledViewports() {
+    let refreshedPointer = refreshMountedViewports()
+    let headersChanged = stack.refreshSections()
+    refreshStackPointerAfterScroll(alreadyRefreshed: refreshedPointer && !headersChanged)
+  }
+
+  /// 並び側に描いている見出し・絵区画・ホバー中ボタンがあり、かつポインタまたはホバー中ボタンがあるときにポインタを再同期する
+  /// （既に `mounted` 側で再同期済みなら重複を避け、Files の `DocumentStack` へ毎フレーム波及させない）。
+  func refreshStackPointerAfterScroll(alreadyRefreshed: Bool) {
+    guard !alreadyRefreshed, !stack.hovering, stack.needsStackPointerRefreshOnScroll else { return }
+    viewIfLoaded?.refreshPointer()
   }
 
   // MARK: - 撮影

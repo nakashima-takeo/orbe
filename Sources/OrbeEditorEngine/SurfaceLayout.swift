@@ -108,7 +108,9 @@ extension SurfaceConfig {
     let width = { (number: Int) in
       max(minimum, ceil(self.numberWidth(max(1, number))) + trailing)
     }
+    let action = arrangement.placing.isPaired ? 0 : (arrangement.actionGutter?.width ?? 0)
     return GutterColumns(
+      action: action,
       lead: arrangement.leadingMark?.width ?? 0, own: width(lineCount),
       other: arrangement.numberColumns == 2
         ? width(rows.otherNumberMax(lineCount: lineCount)) : nil,
@@ -129,6 +131,8 @@ struct SurfaceArrangement: Equatable, Sendable {
   var leadingMark: LeadingMarkArrangement?
   var foldBand: FoldBandArrangement?
   var rowBands: [RowBandArrangement] = []
+  var actionGutter: ActionGutterArrangement?
+  var numberSelectDragOverride: Int?
   /// 置き場が渡す配置（表示の構成を置き直しても変わらない）。
   var placing = PlacingArrangement()
 
@@ -148,6 +152,8 @@ struct SurfaceArrangement: Equatable, Sendable {
     }
     foldBand = presentation.foldBand.map(FoldBandArrangement.init)
     rowBands = presentation.rowBands.map(RowBandArrangement.init)
+    actionGutter = presentation.actionGutter.map(ActionGutterArrangement.init)
+    numberSelectDragOverride = presentation.numberSelectDragOverride
   }
 }
 
@@ -267,9 +273,57 @@ struct LeadingMarkArrangement: Equatable, Sendable {
   var dragOverride: Int?
 }
 
-/// 行番号の列の中の配置（pt）。左から 頭の列｜番号の列（2 列ならもう一方の番号・文書の行の番号）｜git の印の列｜記号の列。
-/// 頭の列は左端から、ほかの列の位置は列の右端からの距離で持つ（行番号の数字は右寄せ）。
+/// 操作ガターの、配置と描き方に効く寸法（pt。色は `FramePalette.actionGutter`、アイコンは `FrameMaterial.gutterButtonIcons`）。
+struct ActionGutterArrangement: Equatable, Sendable {
+  var width: CGFloat
+  var buttonSize: CGSize
+  var buttonGap: CGFloat
+  var buttonRadius: CGFloat
+
+  init(_ gutter: ActionGutter) {
+    width = max(0, gutter.width)
+    buttonSize = gutter.buttonSize
+    buttonGap = gutter.buttonGap
+    buttonRadius = gutter.buttonRadius
+  }
+
+  /// 左右余白（pt）。`leading`・`trailing` の 2 スロットを中央寄せする。
+  var padX: CGFloat { (width - (buttonSize.width * 2 + buttonGap)) / 2 }
+
+  /// 左スロットの横範囲（ガター左端からの pt）。
+  var leadingX: Range<CGFloat> {
+    let x = padX
+    return x..<(x + buttonSize.width)
+  }
+
+  /// 右スロットの横範囲（ガター左端からの pt）。
+  var trailingX: Range<CGFloat> {
+    let x = padX + buttonSize.width + buttonGap
+    return x..<(x + buttonSize.width)
+  }
+
+  /// 行 1 段目の上端からボタン上端までの縦オフセット（pt）。
+  func buttonOffsetY(lineHeight: CGFloat) -> CGFloat {
+    floor((lineHeight - buttonSize.height) / 2)
+  }
+
+  /// ガター内ローカル座標に対する当たりボタン（該当しなければ nil）。
+  func hitButton(
+    in buttons: GutterButtons, localX: CGFloat, offsetFromRowTop: CGFloat, lineHeight: CGFloat
+  ) -> GutterButton? {
+    let topY = buttonOffsetY(lineHeight: lineHeight)
+    guard offsetFromRowTop >= topY, offsetFromRowTop < topY + buttonSize.height else { return nil }
+    if let leading = buttons.leading, leadingX.contains(localX) { return leading }
+    if let trailing = buttons.trailing, trailingX.contains(localX) { return trailing }
+    return nil
+  }
+}
+
+/// 行番号の列の中の配置（pt）。左から 操作ガター｜頭の列｜番号の列（2 列ならもう一方の番号・文書の行の番号）｜git の印の列｜記号の列。
+/// 操作ガターと頭の列は左端から、ほかの列の位置は列の右端からの距離で持つ（行番号の数字は右寄せ）。
 struct GutterColumns: Equatable, Sendable {
+  /// 操作ガターの幅（単一面で `actionGutter` を持つときだけ > 0。並列 `.pair` や未設定時は 0）。
+  let action: CGFloat
   /// 頭の列の幅（持たなければ 0）。
   let lead: CGFloat
   /// 文書の行の番号の列と、もう一方の番号の列（1 列なら nil）の幅。
@@ -282,7 +336,10 @@ struct GutterColumns: Equatable, Sendable {
   let trailing: CGFloat
 
   /// 行番号の列の幅。
-  var width: CGFloat { lead + (other ?? 0) + own + marks + sign }
+  var width: CGFloat { action + lead + (other ?? 0) + own + marks + sign }
+
+  /// 番号の列の左端（`action + lead`）。
+  var numbersStart: CGFloat { action + lead }
 
   /// 番号の列の右端（印の列の左端）の、列の右端からの距離。
   var numbersInset: CGFloat { marks + sign }

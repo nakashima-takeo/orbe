@@ -109,6 +109,16 @@ struct ZoneHits {
     return nil
   }
 
+  /// 絵の差し込みの中の押せる場所 `id` の矩形（絵の差し込みの座標）。
+  func buttonFrame(of id: AnyHashable) -> CGRect? {
+    for placed in layers.reversed() {
+      if let button = placed.hits.buttons.last(where: { $0.id == id }) {
+        return button.frame.offsetBy(dx: placed.origin.x, dy: placed.origin.y)
+      }
+    }
+    return nil
+  }
+
   /// 絵の差し込みの中の点の下の選べる文（まとまりと、いちばん近い位置）。字の行の帯と、その左右に少しの余白の上だけ。
   func text(at point: CGPoint) -> (AnyHashable, Int)? {
     let slop: CGFloat = 4

@@ -17,13 +17,19 @@ extension MouseSelection {
       surface.beginLeadingMarkDrag(spot)
     case .foldBand(let index):
       drag = .foldBand(index, surface.rows.fold(index))
+    case .gutterButton(let id):
+      drag = .gutterButton(id, rowsVersion: surface.rows.version)
+    case .numberSelect(let spot):
+      if surface.pressNumberSelect(spot, extending: event.modifierFlags.contains(.shift)) {
+        drag = .numberSelect
+      }
     case .button(let entry, let button):
       let zone = ObjectIdentifier(entry.zone)
       drag = .button(
         ZonePress(
           zone: zone, id: button.id, down: event.locationInWindow,
           text: surface.zonePoint(point, in: zone).flatMap { entry.hits.text(at: $0) }))
-    case .body, .zoneSpace, .field, .rowBand: break
+    case .body, .zoneSpace, .field, .rowBand, .gutterSpace: break
     }
   }
 
@@ -43,10 +49,10 @@ extension MouseSelection {
       case .button(_, let button):
         surface.setLinkPointer(nil)
         return button.cursor.set()
-      case .leadingMark, .foldBand:
+      case .leadingMark, .foldBand, .gutterButton, .numberSelect:
         surface.setLinkPointer(nil)
         return NSCursor.pointingHand.set()
-      case .rowBand:
+      case .rowBand, .gutterSpace:
         surface.setLinkPointer(nil)
         return NSCursor.arrow.set()
       case .field, .zoneText, .zoneSpace:
@@ -86,6 +92,14 @@ extension MouseSelection {
       guard case .foldBand(index) = surface.target(at: up), surface.rows.fold(index) == lines
       else { return true }
       surface.pressFoldBand(index)
+      return true
+    case .gutterButton(let id, let rowsVersion):
+      if case .gutterButton(id) = surface.target(at: up), surface.rows.version == rowsVersion {
+        surface.pressGutterButton(id)
+      }
+      return true
+    case .numberSelect:
+      surface.finishNumberSelectDrag()
       return true
     default:
       return false

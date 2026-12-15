@@ -39,7 +39,6 @@ extension L10n {
     .editorScmPush: ("プッシュ", "Push"),
     .editorScmFetch: ("フェッチ", "Fetch"),
     .editorScmRefresh: ("再読込", "Refresh"),
-    .editorScmOpenFile: ("ファイルを開く", "Open File"),
     .editorScmStage: ("変更をステージ", "Stage Changes"),
     .editorScmUnstage: ("ステージを解除", "Unstage Changes"),
     .editorScmDiscard: ("変更を破棄", "Discard Changes"),
@@ -71,6 +70,14 @@ extension L10n {
     .editorScmDiscardToTrashOne: ("%lld 件はゴミ箱へ移します。", "%lld file goes to the Trash."),
     .editorScmDiscardToTrashOther: ("%lld 件はゴミ箱へ移します。", "%lld files go to the Trash."),
     .editorScmDiscardConfirm: ("破棄", "Discard"),
+    .editorScmDiscardPartialTitleOne: ("%1$@ の %2$lld 行を破棄", "Discard %2$lld line in %1$@"),
+    .editorScmDiscardPartialTitleOther: ("%1$@ の %2$lld 行を破棄", "Discard %2$lld lines in %1$@"),
+    .editorScmDiscardPartialMessage: (
+      "選択した箇所の変更は元に戻せません。", "Changes in the selected range can't be undone."
+    ),
+    .editorScmDiscardPartialTrashMessage: (
+      "すべての行を破棄すると、このファイルはゴミ箱へ移ります。", "Discarding all lines moves this file to the Trash."
+    ),
     .editorScmFailureCard: ("%@　%@", "%@: %@"),
     .editorScmFailureAuthentication: (
       "認証できませんでした。端末で git の認証（ssh の鍵・資格情報）を設定してください。",
@@ -125,6 +132,18 @@ extension L10n {
     .editorScmFailureContentMismatch: (
       "画面の表示とまだ食い違う変更があったため、何も書き込みませんでした。表示が追いつくのを待ってから、もう一度押してください。",
       "Something changed that the list doesn't show yet, so nothing was written. Wait for it to update, then retry."
+    ),
+    .editorScmFailureUnsupportedForPartial: (
+      "このファイルは行や変更箇所ごとの操作に対応していません。ファイル単位で操作してください。",
+      "This file doesn't support partial staging or discarding. Use file-level actions instead."
+    ),
+    .editorScmFailureUnsavedForPartial: (
+      "未保存の変更があります。先に保存（⌘S）してください。",
+      "This file has unsaved changes. Save first (⌘S) and try again."
+    ),
+    .editorScmFailureDiskChangedForPartial: (
+      "ディスク上のファイルが外部で変更されています。衝突を解消してからもう一度試してください。",
+      "This file was changed on disk outside Orbe. Resolve the conflict before retrying."
     ),
     .editorScmFailureNetworkBusy: (
       "この worktree で別のプル・プッシュ・フェッチが走っていたため、始めませんでした。終わってからもう一度試してください。",

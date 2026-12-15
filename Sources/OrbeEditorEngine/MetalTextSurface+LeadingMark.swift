@@ -41,7 +41,8 @@ extension MetalTextSurface {
 
   /// 点（面の座標）が、印を出せる行の頭の列の上なら、その行（印の当たり）。
   func leadingMarkTarget(at point: CGPoint) -> LeadingMarkSpot? {
-    guard point.x >= 0, point.x < surfaceLayout.gutter.lead else { return nil }
+    let gutter = surfaceLayout.gutter
+    guard point.x >= gutter.action, point.x < gutter.numbersStart else { return nil }
     return leadingMarkSpot(at: point)
   }
 

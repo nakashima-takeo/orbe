@@ -154,4 +154,31 @@ final class LineDiffTests: XCTestCase {
       [hunk(4, n - 3, 4, n - 2)],
       "編集の上限を越えると 1 区間に畳む")
   }
+
+  /// `String` 同士の行差分は `TextRope` 版と完全に一致する（空・末尾改行・CRLF・NFC/NFD・上限）。
+  func testStringPairMatchesTextRopeDiff() {
+    struct Pair {
+      let old: String
+      let new: String
+      let limit: LineDiff.Limit
+    }
+    let pairs: [Pair] = [
+      Pair(old: "", new: "", limit: .edits(10)),
+      Pair(old: "", new: "a\nb\n", limit: .edits(10)),
+      Pair(old: "a\nb\n", new: "", limit: .edits(10)),
+      Pair(old: "", new: "\na", limit: .edits(10)),
+      Pair(old: "", new: "a\n\nb", limit: .edits(10)),
+      Pair(old: "a\nb\nc\n", new: "a\nB\nx\nc\n", limit: .edits(10)),
+      Pair(old: "a\r\nb\r\n", new: "a\nb\n", limit: .edits(10)),
+      Pair(old: "caf\u{E9}\n", new: "cafe\u{301}\n", limit: .edits(10)),
+      Pair(old: "a\nb\n", new: "a\nb", limit: .edits(10)),
+      Pair(old: "a\nb\nc\nd\ne\n", new: "A\nb\nc\nd\nE\n", limit: .edits(2)),
+    ]
+    for pair in pairs {
+      XCTAssertEqual(
+        LineDiff.hunks(old: pair.old, new: pair.new, limit: pair.limit),
+        LineDiff.hunks(old: TextRope(pair.old), new: TextRope(pair.new), limit: pair.limit),
+        "\(pair.old.debugDescription) -> \(pair.new.debugDescription)")
+    }
+  }
 }

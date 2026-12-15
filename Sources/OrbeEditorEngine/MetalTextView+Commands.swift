@@ -232,7 +232,7 @@ extension MetalTextView {
   ]
 
   private func cancelComposition() {
-    surface?.primarySite?.editor.finishComposition(.cancel)
+    surface?.primarySite?.editor.finishComposition(.cancel, interacted: true)
   }
 }
 

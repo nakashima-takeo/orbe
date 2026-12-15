@@ -72,7 +72,8 @@ extension SurfaceStackGlideTests {
     right.surface.reveal(
       from: RowPosition(line: 30), to: RowPosition(line: 31), policy: .center,
       motion: .smooth(glide))
-    let beforeGrow = try XCTUnwrap(stack.resolvedPendingPosition?.y)
+    let beforeGrow = try XCTUnwrap(
+      stack.resolveScroll(at: CACurrentMediaTime(), shift: 0, limits: stack.limits()).position?.y)
     zonePair.height = 140
     right.surface.redrawZone(zonePair)
     stack.flush()

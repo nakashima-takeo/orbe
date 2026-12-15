@@ -1,10 +1,10 @@
 import AppKit
 import OrbeEditorCore
 
-/// 帯のアイコンを外観・色空間・倍率で描いた材料（通常と、ポインタが乗った帯）。アイコンは帯の左上を原点に置く。
+/// 帯のアイコンを外観・色空間・倍率で描いた画素（通常と、ポインタが乗った帯）。
 struct FoldBandIcons: Sendable {
-  var normal: ZoneMaterial
-  var hover: ZoneMaterial
+  var normal: ZonePixels?
+  var hover: ZonePixels?
 }
 
 /// 畳みの帯（→ `FoldBand`）——帯の高さは縦の並び（`RowLayout`）が持ち、地・線・アイコン・字は描画スレッドが見えている
@@ -50,27 +50,19 @@ extension MetalTextSurface {
 
   /// 帯のアイコンを外観・色空間・倍率で描き直して材料に書く（帯が字とアイコンを持たなければ外す）。
   func paintFoldBand() {
-    let icons = presentation.foldBand.flatMap { band in
-      band.label.map { label in
-        let look = ZonePainter.Look(
-          appearance: appearance, space: space, scale: scale)
-        let frame = CGRect(
-          x: label.leading, y: (band.height - label.imageSize) / 2, width: label.imageSize,
-          height: label.imageSize)
-        let paint = { (image: NSImage) in
-          self.painter.paint(
-            ZonePicture(
-              height: band.height,
-              layers: [
-                (.zero, ZoneLayer(elements: [.image(ZoneImage(frame: frame, image: image))]))
-              ]
-            ), look, serial: { _ in 0 }
-          ).material
+    transact {
+      let icons = presentation.foldBand.flatMap { band in
+        band.label.map { label in
+          let look = ZonePainter.Look(appearance: appearance, space: space, scale: scale)
+          let size = CGSize(width: label.imageSize, height: label.imageSize)
+          return FoldBandIcons(
+            normal: painter.pixels(label.image, size: size, look),
+            hover: painter.pixels(label.hoverImage, size: size, look))
         }
-        return FoldBandIcons(normal: paint(label.image), hover: paint(label.hoverImage))
       }
+      foldBandIcons = icons
+      zoneImagesChanged = true
+      write { $0.foldBandIcons = icons }
     }
-    foldBandIcons = icons
-    write { $0.foldBandIcons = icons }
   }
 }

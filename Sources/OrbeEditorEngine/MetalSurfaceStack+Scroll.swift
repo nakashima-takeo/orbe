@@ -33,18 +33,28 @@ struct GlideTarget {
   var committedY: Double
 }
 
+/// 出す前の置いた位置・相対縦補正・進行中のなめらかな送りを、確定時のずらしと範囲へ合成した結果。
+struct ResolvedScroll {
+  var position: SIMD2<Double>?
+  var glide: ScrollGlide?
+  var retargetGlideY: Double?
+  var nextGlideTarget: GlideTarget?
+}
+
 /// 並びの位置——載っている面から見た位置、面が置いた位置、量で動かすキー、見えている先頭を保つずらし、なめらかに送る
 /// 目的地。
 extension MetalSurfaceStack {
   /// 位置 `p` を一瞬で置く（出す 1 か所が出す）。
   func placePosition(_ p: SIMD2<Double>) {
     pendingPosition = .instant(p)
+    pendingScrollDeltaY = 0
     place.flushLater()
   }
 
   /// 目的地 `target` へなめらかに送る頼みを置く（出す 1 か所が出す）。
   func placeGlide(_ target: PendingGlide) {
     pendingPosition = .glide(target)
+    pendingScrollDeltaY = 0
     activeGlide = true
     place.flushLater()
   }
@@ -64,17 +74,44 @@ extension MetalSurfaceStack {
     delegate?.stackDidEndGlide(self)
   }
 
-  /// 出す前の、並びに置いた位置の実効値。なめらかな送りの目的地なら、最新の区画の上端と `offset` から常に計算する。
-  var resolvedPendingPosition: SIMD2<Double>? {
+  /// 出す前の置いた位置・相対縦補正量・進行中のなめらかな送りを、確定時のずらし `shift` と範囲 `limits` へ合成する。
+  func resolveScroll(at t: Double, shift: Double, limits: LimitsUpdate) -> ResolvedScroll {
+    let delta = pendingScrollDeltaY
     switch pendingPosition {
-    case nil:
-      return nil
     case .instant(let p):
-      return p
+      return ResolvedScroll(position: SIMD2(p.x, delta != 0 ? limits.clampY(p.y + delta) : p.y))
     case .glide(let pending):
-      guard let index = indexByID[pending.id] else { return nil }
-      return SIMD2(pending.x, geometry.top(index) + pending.offset)
+      if let target = resolvedGlideTarget(
+        id: pending.id, offset: pending.offset, delta: delta, limits: limits)
+      {
+        return ResolvedScroll(
+          position: SIMD2(pending.x, target.committedY), glide: pending.glide,
+          nextGlideTarget: target)
+      }
+    case nil:
+      break
     }
+    if let current = glideTarget, place.scroll.isGliding(at: t),
+      let next = resolvedGlideTarget(
+        id: current.id, offset: current.offset, delta: delta, limits: limits)
+    {
+      let retarget =
+        (next.committedY != current.committedY || shift != 0 || delta != 0)
+        ? next.committedY : nil
+      return ResolvedScroll(retargetGlideY: retarget, nextGlideTarget: next)
+    }
+    guard delta != 0 else { return ResolvedScroll() }
+    let base = place.scroll.peek(at: t, shift: shift, limits: nil, place: nil).position
+    return ResolvedScroll(position: SIMD2(base.x, limits.clampY(base.y + delta)))
+  }
+
+  private func resolvedGlideTarget(
+    id: AnyHashable, offset: Double, delta: Double, limits: LimitsUpdate
+  ) -> GlideTarget? {
+    guard let index = indexByID[id] else { return nil }
+    let top = geometry.top(index)
+    let y = limits.clampY(top + offset + delta)
+    return GlideTarget(id: id, offset: delta != 0 ? y - top : offset, committedY: y)
   }
 
   /// 出す前の、なめらかな送りの頼みがあるか。
@@ -87,20 +124,6 @@ extension MetalSurfaceStack {
   var hasPendingInstantPosition: Bool {
     if case .instant = pendingPosition { return true }
     return false
-  }
-
-  /// なめらかに送っている間に、範囲に収めた目的地の縦の位置か見えている先頭のずらし `shift` が変わっていれば、新しい縦の
-  /// 目的地を返す（動きの続きとして縦の目的地だけを替える）。着いたか止まったか、区画が列から消えたなら、目的地を捨てる。
-  func retargetGlide(shift: Double, limits: LimitsUpdate, at t: Double) -> Double? {
-    guard resolvedPendingPosition == nil, let target = glideTarget else { return nil }
-    guard place.scroll.isGliding(at: t), let index = indexByID[target.id] else {
-      glideTarget = nil
-      return nil
-    }
-    let nextY = limits.clampY(geometry.top(index) + target.offset)
-    guard nextY != target.committedY || shift != 0 else { return nil }
-    glideTarget = GlideTarget(id: target.id, offset: target.offset, committedY: nextY)
-    return nextY
   }
 
   /// 着いたか止まったか、区画が列から消えたなめらかな送りの目的地を捨てる。
@@ -118,8 +141,7 @@ extension MetalSurfaceStack {
     let stopped = place.scroll.stopGlide(at: now)
     if stopped || hadPending {
       if stopped { place.wake() }
-      for surface in mounted { surface.refreshViewport() }
-      refreshSections()
+      place.refreshScrolledViewports()
     }
     notifyGlideEndedIfNeeded(at: now)
   }
@@ -156,11 +178,15 @@ extension MetalSurfaceStack {
     of surface: MetalTextSurface, at t: Double, applyingPendingPlace: Bool
   ) -> (shown: (position: SIMD2<Double>, limits: ScrollPhysics.Limits), top: Double) {
     let top = top(of: surface) ?? 0
-    let pending = applyingPendingPlace ? resolvedPendingPosition : nil
+    let shift = anchorShift(at: t)
+    let currentLimits = limits()
+    let pending =
+      applyingPendingPlace
+      ? resolveScroll(at: t, shift: shift, limits: currentLimits).position : nil
     var placed = pending
     if let request = surface.transaction?.scrollTo, !request.isEmpty {
       let now = place.scroll.peek(
-        at: t, shift: anchorShift(at: t), limits: limits(), place: pending
+        at: t, shift: shift, limits: currentLimits, place: pending
       ).position
       let p = surface.position(
         request, over: SIMD2(now.x, now.y - top),
@@ -168,7 +194,7 @@ extension MetalSurfaceStack {
       placed = SIMD2(p.x, p.y + top)
     }
     let shown = place.scroll.peek(
-      at: t, shift: anchorShift(at: t), limits: limits(), place: placed)
+      at: t, shift: shift, limits: currentLimits, place: placed)
     return (shown, top)
   }
 
@@ -225,11 +251,14 @@ extension MetalSurfaceStack {
     }
   }
 
-  /// 出す前のずらし・範囲・置いた位置を当てた、今の並びの位置。
+  /// 出す前のずらし・範囲・置いた位置・相対縦補正量を当てた、今の並びの位置。
   var shownPosition: SIMD2<Double> {
     let t = CACurrentMediaTime()
+    let shift = anchorShift(at: t)
+    let currentLimits = limits()
+    let resolved = resolveScroll(at: t, shift: shift, limits: currentLimits)
     return place.scroll.peek(
-      at: t, shift: anchorShift(at: t), limits: limits(), place: resolvedPendingPosition
+      at: t, shift: shift, limits: currentLimits, place: resolved.position
     ).position
   }
 
@@ -253,13 +282,30 @@ extension MetalSurfaceStack {
 
   var horizontalPosition: CGFloat { CGFloat(shownPosition.x) }
 
+  var verticalPosition: CGFloat { CGFloat(shownPosition.y) }
+
   func scroll(toX x: CGFloat) {
     placePosition(SIMD2(Double(x), shownPosition.y))
   }
 
+  /// 相対縦スクロール補正量 `deltaY`（pt）を未反映補正として積み、`flush` 時に最終のずらし・範囲・置いた位置へ合成する。
+  func adjustScroll(by deltaY: CGFloat) {
+    guard deltaY != 0 else { return }
+    pendingScrollDeltaY += Double(deltaY)
+    place.flushLater()
+  }
+
+  func viewY(of row: NumberSelectRow, group: Int, in surface: any TextSurface) -> CGFloat? {
+    guard let metal = surface as? MetalTextSurface,
+      let index = indexBySurface[ObjectIdentifier(metal)],
+      let contentY = metal.contentTop(of: row, group: group)
+    else { return nil }
+    return CGFloat(geometry.top(index) + sections[index].band + contentY - shownPosition.y)
+  }
+
   private func scrollBy(_ dy: Double) {
     let now = shownPosition
-    placePosition(SIMD2(now.x, now.y + dy))
+    placePosition(SIMD2(now.x, limits().clampY(now.y + dy)))
   }
 
   /// 見えている先頭を保つずらし——最後に出した区画の列で、見えている上端に掛かっていた区画（基準）を、今の列で同じ所に

@@ -19,18 +19,22 @@ enum DiffLayers {
 
   /// ステージ済み行差分 `staged`（`HEAD → index`）と未ステージ行差分 `unstaged`（`index → 作業ツリー`）を
   /// O(|staged| + |unstaged|) で分解する。
-  static func merge(staged: [LineHunk], unstaged: [LineHunk]) -> [Segment] {
+  /// `HEAD` 不在時の `index` 有効行上限 `stagedIndexValidLimit`（末尾 `\n` センチネル行を除いた行数）を与えると、
+  /// センチネル行だけの単独 `.staged` セグメントや上段ステージ済みハンクを切り出さず直前の有効行とまとめる。
+  static func merge(
+    staged: [LineHunk], unstaged: [LineHunk], stagedIndexValidLimit: Int? = nil
+  ) -> [Segment] {
     var merger = Merger(
-      staged: splitPureAdditions(staged, by: unstaged),
+      staged: splitPureAdditions(staged, by: unstaged, indexValidLimit: stagedIndexValidLimit),
       unstaged: unstaged)
     return merger.run()
   }
 
   /// 純粋追加ハンク（`HEAD` 側が空で `index` 側が非空）を、その厳密内部に掛かる未ステージハンクの端点で分割する。
   /// 新規ファイル（`AM`）や新規追加ブロックで手元編集が重なった行だけを `.overlap` にし、触っていない行を `.staged` のまま保つ。
-  private static func splitPureAdditions(_ staged: [LineHunk], by unstaged: [LineHunk])
-    -> [LineHunk]
-  {
+  private static func splitPureAdditions(
+    _ staged: [LineHunk], by unstaged: [LineHunk], indexValidLimit: Int?
+  ) -> [LineHunk] {
     guard !staged.isEmpty, !unstaged.isEmpty else { return staged }
     var result: [LineHunk] = []
     result.reserveCapacity(staged.count)
@@ -41,6 +45,14 @@ enum DiffLayers {
         continue
       }
       let range = hunk.newLines
+      // 片側不在の末尾改行センチネル領域（sentinelLimit..<upperBound）だけを独立片にしないための境界。
+      let sentinelLimit: Int? =
+        if let limit = indexValidLimit, range.lowerBound < limit, limit < range.upperBound {
+          limit
+        } else {
+          nil
+        }
+      let upperLimit = sentinelLimit ?? range.upperBound
       while ui < unstaged.count, unstaged[ui].oldLines.upperBound <= range.lowerBound {
         ui += 1
       }
@@ -48,10 +60,14 @@ enum DiffLayers {
       var k = ui
       while k < unstaged.count, unstaged[k].oldLines.lowerBound < range.upperBound {
         let uRange = unstaged[k].oldLines
-        for cut in [uRange.lowerBound, uRange.upperBound]
-        where cut > cursor && cut < range.upperBound {
-          result.append(LineHunk(old: hunk.oldLines, new: cursor..<cut))
-          cursor = cut
+        let lowerCut = sentinelLimit.map { min(uRange.lowerBound, $0 - 1) } ?? uRange.lowerBound
+        if lowerCut > cursor {
+          result.append(LineHunk(old: hunk.oldLines, new: cursor..<lowerCut))
+          cursor = lowerCut
+        }
+        if uRange.upperBound < upperLimit, uRange.upperBound > cursor {
+          result.append(LineHunk(old: hunk.oldLines, new: cursor..<uRange.upperBound))
+          cursor = uRange.upperBound
         }
         if uRange.upperBound <= range.upperBound { ui = k + 1 }
         k += 1

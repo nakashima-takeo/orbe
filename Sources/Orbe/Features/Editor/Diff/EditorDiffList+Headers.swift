@@ -7,6 +7,12 @@ extension EditorDiffList {
     let zone = DiffHeaderZone { [weak self] in self?.deriveHeader(key) }
     zone.redraw = { [weak self] zone in self?.stack.redrawZone(zone) }
     zone.onPress = { [weak self] control in self?.headerDidPress(key, control) }
+    zone.guardHost = { [weak self, weak zone] control in
+      guard let self, let zone, let window = stack.view.window,
+        let frame = stack.buttonFrame(of: AnyHashable(control), in: zone)
+      else { return nil }
+      return DiffHeaderZone.GuardHost(window: window, view: stack.view, viewFrame: frame)
+    }
     return zone
   }
 
@@ -22,7 +28,8 @@ extension EditorDiffList {
     guard let facts = headerFacts?(key, prepared[key], shape) ?? nil else { return nil }
     return DiffHeaderValue(
       header: facts.header, lineCounts: facts.lineCounts, navigation: facts.navigation,
-      unresolvedCount: facts.unresolvedCount, isPullRequest: key.kind.isPullRequest,
+      unresolvedCount: facts.unresolvedCount, stageState: facts.stageState,
+      isPullRequest: key.kind.isPullRequest,
       collapsed: shape == .files ? isCollapsed(key) : nil,
       rulesTop: shape == .files && (index[key] != 0 || lead?.rulesFirstHeader == true),
       language: surfaces.language())
@@ -40,7 +47,11 @@ extension EditorDiffList {
         handingOver.insert(ObjectIdentifier(document))
       }
       onHeaderPress?(key, control)
-    case .back, .path, .check, .viewed: onHeaderPress?(key, control)
+    case .unstageFile:
+      guardedHeader = headers[key]
+      onHeaderPress?(key, control)
+    case .back, .path, .check, .viewed, .stageFile, .discardFile:
+      onHeaderPress?(key, control)
     }
   }
 

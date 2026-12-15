@@ -56,6 +56,8 @@ struct RowLayout: Sendable {
   private(set) var hasRowBands = false
   /// 行の頭の印を出せる行（区間か差し込んだ行）を持つか。
   private(set) var hasLeadingMarks = false
+  /// 行番号選択できる行（区間か差し込んだ行）を持つか。
+  private(set) var hasNumberSelect = false
   /// 絵の差し込みの同一性 → 塊の番号。
   private var zoneBlocks: [ObjectIdentifier: Int] = [:]
   /// 文書の行の区間（始まりの行の昇順）。
@@ -133,6 +135,12 @@ struct RowLayout: Sendable {
       || contents.contains {
         guard case .lines(let lines) = $0 else { return false }
         return lines.contains { $0.markGroup != nil && $0.line != nil }
+      }
+    hasNumberSelect =
+      spans.contains { $0.numberSelectGroup != nil }
+      || contents.contains {
+        guard case .lines(let lines) = $0 else { return false }
+        return lines.contains { $0.numberSelectGroup != nil && $0.line != nil }
       }
     settleNumbers()
     let lines = self.wrapping?.lines
@@ -355,13 +363,9 @@ extension RowLayout {
     for height in heights { prefix.append(prefix[prefix.count - 1] + height) }
   }
 
-  /// 編集 `changes`（編集前の本文 `before` の座標。昇順）が掛かる行を 1 段の行に置き換え、折り返しを待つ行として返す。同じ
-  /// 行に掛かる編集は 1 つにまとめる。1 段の行だけに掛かり行の数を変えない編集（打鍵の多く）は、木を変えない。本文と
-  /// 食い違う折り返しは捨てて nil を返す（取引の確定で全部を計算し直す）。木は持ち場で書き換える——手元に写しを持つと、
-  /// 木の経路を写し直す。
   private mutating func unwrap(_ changes: [LineChange], in before: TextRope) -> Unwrapped? {
     guard let lineCount = wrapping?.lines.lineCount else { return nil }
-    guard lineCount == before.lineCount else {
+    if lineCount != before.lineCount {
       setWrapping(nil)
       return nil
     }

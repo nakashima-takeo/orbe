@@ -165,8 +165,9 @@ extension MetalTextSurface {
 
   /// 見えている範囲を出し直し、変わっていれば文書へ知らせる（同期）。本文が動いていれば、変換中の IME にも知らせる
   /// （候補窓が追従する）。絵の差し込みの押せる場所がポインタの下を動いたかもしれないので、ホバーとポインタの形も引き
-  /// 直す。
-  func refreshViewport() {
+  /// 直す。ポインタの再同期を実行したら true を返す。
+  @discardableResult
+  func refreshViewport(forcePointer: Bool = false) -> Bool {
     let t = CACurrentMediaTime()
     let (position, limits) = scrollState(at: t)
     let y = stack?.viewportY(of: self, at: t) ?? position.y
@@ -175,7 +176,7 @@ extension MetalTextSurface {
       delegate?.surfaceDidChangeViewport(self)
     }
     inputMethodScrollDidChange(position)
-    refreshPointer()
+    return refreshPointer(force: forcePointer)
   }
 
   /// 見せている位置（端を越えて見せている分を含む）が前回から動いたら、変換中の IME へ文字の座標が変わったと知らせる。

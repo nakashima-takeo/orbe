@@ -124,16 +124,15 @@ extension EditorDiffTests {
     waitRows(diff, "追跡編集中は文書を開いて 2 層差分を出す") { !$0.isEmpty }
     XCTAssertNotNil(diff.document, "前提: 初期は wasIgnoredRemoval == false で文書を持つ")
 
-    // 1. false → true: 開いたまま git rm --cached すると文書を手放して作業ツリー不在の 2 層削除へ遷移する。
+    // 1. false → true: 開いたまま git rm --cached すると文書を手放して作業ツリー不在の 3 層ステージ済み削除へ遷移する。
     XCTAssertTrue(repo.git(["rm", "--cached", "-q", "ign.txt"]).isSuccess)
     pumpMain(
       until: {
-        diff.document == nil && diff.newRevisionSide.isAbsent && diff.content == .ready
-          && diff.isCaughtUp
+        guard diff.document == nil, diff.newRevisionSide.isAbsent, diff.content == .ready,
+          diff.isCaughtUp, case .layered(let segs, _)? = diff.appliedPlan
+        else { return false }
+        return segs.count == 1 && segs[0].kind == .staged
       }, "git rm --cached で無視削除へ動的遷移して文書を閉じる")
-    guard case .twoWay? = diff.appliedPlan else {
-      return XCTFail("無視削除は 2 層: \(String(describing: diff.appliedPlan))")
-    }
     XCTAssertNil(diff.middle)
 
     // 2. true → false: .gitignore から外すと DU エントリが立ち、文書を開き直して 3 層 DU へ復帰する。
