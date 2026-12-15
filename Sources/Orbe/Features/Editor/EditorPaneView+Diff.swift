@@ -202,6 +202,7 @@ extension EditorPaneView {
           showAll: { [weak self] in self?.openScmList(.allChanges, .browse) })
       case .section: nil
       }
+    changesListPendingSync = nil
     _ = try session.showDiffList(
       id, files: ScmBodyRules.files(of: id, root: scm.root, in: scm.changes), lead: lead)
   }

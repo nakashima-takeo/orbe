@@ -59,11 +59,12 @@ extension EditorPaneView {
     guard let session = group?.editor else { return }
     let changes = scm.changes
     if let held = session.heldDiffList(in: .changes) {
-      if session.diffMode(on: .changes) == .primary,
-        session.diff(in: .changes) == nil,
-        previous.fileSetKey(for: held.id) != changes.fileSetKey(for: held.id)
-      {
-        held.list.setFiles(ScmBodyRules.files(of: held.id, root: scm.root, in: changes))
+      if previous.fileSetKey(for: held.id) != changes.fileSetKey(for: held.id) {
+        if diffList === held.list {
+          held.list.setFiles(ScmBodyRules.files(of: held.id, root: scm.root, in: changes))
+        } else {
+          changesListPendingSync = held.list
+        }
       }
       held.list.redrawLead()
     }

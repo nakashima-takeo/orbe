@@ -55,6 +55,8 @@ final class EditorPaneView: NSView {
   var body = EditorBody.empty
   /// PR の概要の一覧へ最後に同期させた一覧・PR の状態とファイル列・確認済みの版（一致すれば再同期を O(1) で省く）。
   var trackedPullRequestOverview: PullRequestOverviewSync?
+  /// 変更タブの一覧が裏にある間に区分の中身が変わり、次に本体へ載せるときに同期が要る一覧。
+  weak var changesListPendingSync: EditorDiffList?
   /// ツリーで最後に選択表示した Files の今の文書（替わったときだけツリーを追従させる）。
   private var revealedDocument: URL?
   /// 見ている（本体に出ていて、面が見えている）差分の並び。
@@ -303,6 +305,7 @@ final class EditorPaneView: NSView {
     wireTree()
     // パネルは作り直されて列が窓から外れるので、外れる前に焦点を面の行き先へ移す。
     if focusIsInSourceControl { reclaimSidebarFocus() }
+    changesListPendingSync = nil
     scm.isShown = false
     scm.isLive = false
     commitDetails.invalidate()

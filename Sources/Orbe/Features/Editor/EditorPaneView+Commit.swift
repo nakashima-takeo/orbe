@@ -83,7 +83,7 @@ extension EditorPaneView {
       NSSound.beep()
       return
     }
-    _ = scm.commitTree.reveal(.commit(oid: oid))
+    revealListRow(.commit(oid: oid, origin: .changes))
     returnFocus(to: .list)
   }
 
@@ -134,30 +134,30 @@ extension EditorPaneView {
     }
   }
 
-  /// `showDiff(_:)` の `present` 直前で、保持済み一覧を最新のファイル列と先頭絵へ同期する。
+  /// `showDiff(_:)` の `present` 直前で、裏にいる間に更新された保持済み一覧を最新のファイル列と先頭絵へ同期する。
   func syncHeldDiffListBeforePresent(_ list: EditorDiffList) {
-    guard let session = group?.editor else { return }
-    if let held = session.heldDiffList(in: .changes), held.list === list {
-      list.setFiles(ScmBodyRules.files(of: held.id, root: scm.root, in: scm.changes))
-      list.redrawLead()
-    } else if let held = session.heldDiffList(in: .changesCommit), held.list === list,
-      case .commit(let oid, let origin) = held.id
-    {
-      if commitDetails.detail(oid: oid) != nil {
-        list.setFiles(commitFileKeys(oid: oid, origin: origin))
+    let slots: [DiffSlot] = [.changes, .changesCommit, .pullRequest, .pullRequestCommit]
+    guard let session = group?.editor,
+      let held = slots.compactMap({ session.heldDiffList(in: $0) }).first(where: {
+        $0.list === list
+      })
+    else { return }
+    switch held.id {
+    case .allChanges, .section:
+      if changesListPendingSync === list {
+        changesListPendingSync = nil
+        let files = ScmBodyRules.files(of: held.id, root: scm.root, in: scm.changes)
+        if list.files != files { list.setFiles(files) }
       }
       list.redrawLead()
-    } else if let held = session.heldDiffList(in: .pullRequest), held.list === list,
-      case .pullRequestOverview(let state) = held.id
-    {
+    case .commit(let oid, let origin):
+      if commitDetails.detail(oid: oid) != nil {
+        let files = commitFileKeys(oid: oid, origin: origin)
+        if list.files != files { list.setFiles(files) }
+      }
+      list.redrawLead()
+    case .pullRequestOverview(let state):
       syncPullRequestOverviewList(list, of: state)
-    } else if let held = session.heldDiffList(in: .pullRequestCommit), held.list === list,
-      case .commit(let oid, let origin) = held.id
-    {
-      if commitDetails.detail(oid: oid) != nil {
-        list.setFiles(commitFileKeys(oid: oid, origin: origin))
-      }
-      list.redrawLead()
     }
   }
 

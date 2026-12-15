@@ -101,6 +101,7 @@ final class CommitOverviewZone: EditorDiffLead {
     let detail: GitCommitDetail? =
       if case .loaded(let loaded)? = entry { loaded } else { nil }
     let fallbackAuthor = detail.flatMap { $0.author.isEmpty ? nil : $0.author }
+    let subject = summary.subject.isEmpty ? (detail?.subject ?? "") : summary.subject
     let author = summary.author ?? fallbackAuthor
     let authoredAt = summary.authoredAt ?? detail?.authoredAt
     let body = detail?.body ?? ""
@@ -120,7 +121,7 @@ final class CommitOverviewZone: EditorDiffLead {
         .loading
       }
     return CommitOverviewValue(
-      oid: summary.oid, shortSha: summary.shortSha, subject: summary.subject, body: body,
+      oid: summary.oid, shortSha: summary.shortSha, subject: subject, body: body,
       author: author, authoredAt: authoredAt, isUnpushed: isUnpushed(),
       firstParentShortSha: firstParentShortSha, stats: stats, state: state, now: now,
       language: language())
