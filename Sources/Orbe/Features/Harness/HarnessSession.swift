@@ -92,6 +92,8 @@ final class HarnessSession {
   var openCancelled = false
   var isModelSwitching = false
   var appliedApprovalRevision: UInt64 = 0
+  var isPreTurnApprovalSyncing = false
+  var preTurnApprovalSyncWaiters: [CheckedContinuation<Void, Never>] = []
   var stopped = false
   var hasFailedInitialConnect = false
   var connection: HarnessACPConnection?

@@ -327,7 +327,7 @@ extension HarnessHub {
     }
   }
 
-  private func collectDescendants(of rootId: String) -> [HarnessSession] {
+  func collectDescendants(of rootId: String) -> [HarnessSession] {
     var included: Set<String> = [rootId]
     var result: [HarnessSession] = []
     for session in sessionList where session.id != rootId {

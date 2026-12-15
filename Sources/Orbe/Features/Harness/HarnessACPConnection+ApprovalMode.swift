@@ -15,7 +15,8 @@ extension HarnessACPConnection {
     preferredModes: [String]
   ) async throws -> HarnessACPModeApplyOutcome? {
     guard let primary = preferredModes.first else { return nil }
-    guard ioQueue.sync(execute: { Self.modeOption(from: configOptions) }) != nil else {
+    guard var knownModeOption = ioQueue.sync(execute: { Self.modeOption(from: configOptions) })
+    else {
       throw HarnessACPError.approvalModeUnavailable(preferred: preferredModes, detail: nil)
     }
 
@@ -23,15 +24,16 @@ extension HarnessACPConnection {
     var lastFailureDetail: String?
 
     for (index, candidate) in preferredModes.enumerated() {
-      guard let option = ioQueue.sync(execute: { Self.modeOption(from: configOptions) }) else {
-        throw HarnessACPError.approvalModeUnavailable(
-          preferred: preferredModes, detail: lastFailureDetail)
+      let liveOption = ioQueue.sync(execute: { Self.modeOption(from: configOptions) })
+      if let liveOption {
+        knownModeOption = liveOption
       }
+      let option = liveOption ?? knownModeOption
       guard option.options.contains(where: { $0.value == candidate }) else {
         if index == 0 { primaryFailureReason = .notInOptions }
         continue
       }
-      if option.currentValue == candidate {
+      if let liveOption, liveOption.currentValue == candidate {
         return Self.makeModeApplyOutcome(
           index: index, primary: primary, actual: candidate,
           fallbackReason: primaryFailureReason)

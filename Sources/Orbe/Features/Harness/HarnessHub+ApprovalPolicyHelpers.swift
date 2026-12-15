@@ -60,10 +60,7 @@ extension HarnessHub {
         failed.append((target.session, reason))
       }
     }
-    for (child, reason) in failed {
-      guard !closing else { return }
-      await isolateChildForApprovalPolicyMismatch(child, reason: reason)
-    }
+    await isolateFailedChildren(failed)
   }
 
   func classifyChildApprovalResults(
@@ -139,10 +136,7 @@ extension HarnessHub {
       withDatabaseBatch {
         recordChildApprovalOutcomes(childOutcomes, policy: policy, revision: targetRevision)
       }
-      for failed in childOutcomes.failed {
-        guard !closing else { return }
-        await isolateChildForApprovalPolicyMismatch(failed.session, reason: failed.reason)
-      }
+      await isolateFailedChildren(childOutcomes.failed.map { ($0.session, $0.reason) })
     }
   }
 
@@ -166,6 +160,18 @@ extension HarnessHub {
     }
   }
 
+  func isolateFailedChildren(_ failed: [(HarnessSession, String)]) async {
+    for (child, reason) in failed {
+      if let turn = child.turn, turn.forcedFailureReason == nil {
+        turn.forcedFailureReason = reason
+      }
+    }
+    for (child, reason) in failed {
+      guard !closing else { return }
+      await isolateChildForApprovalPolicyMismatch(child, reason: reason)
+    }
+  }
+
   func isolateChildForApprovalPolicyMismatch(
     _ child: HarnessSession,
     reason: String
@@ -177,10 +183,21 @@ extension HarnessHub {
         notify(.inquiriesChanged)
       }
       child.cancelConnection()
-      await child.releaseConnection(exited: false)
       if let pump = child.pumpTask {
-        await pump.value
+        await HarnessSession.waitForTask(pump, grace: cancelGrace)
       }
+      if child.pumpTask != nil {
+        let detached = await child.detachAndCloseConnection()
+        if let pump = child.pumpTask {
+          await pump.value
+        }
+        if detached {
+          child.finalizeConnectionRelease(exited: false)
+        }
+        return
+      }
+      guard !closing else { return }
+      await child.releaseConnection(exited: false)
       return
     }
     if child.hasStartingInbox {
@@ -195,7 +212,7 @@ extension HarnessHub {
   func resolvePendingPermissionsForNever() {
     var drainedToResume: [(HarnessInquiryQueue.DrainedPermission, HarnessACPPermissionOutcome)] = []
     withDatabaseBatch {
-      drainedToResume = drainPermissionsInBatch(isolatingIds: [])
+      drainedToResume = drainPermissionsInBatch(excludingSessionIds: [], isolatingIds: [])
     }
     resumeDrainedPermissions(drainedToResume)
     if !drainedToResume.isEmpty {
@@ -204,9 +221,12 @@ extension HarnessHub {
   }
 
   func drainPermissionsInBatch(
+    excludingSessionIds: Set<String> = [],
     isolatingIds: Set<String>
   ) -> [(HarnessInquiryQueue.DrainedPermission, HarnessACPPermissionOutcome)] {
-    let drained = inquiryQueue.drainResolvablePermissions { options in
+    let drained = inquiryQueue.drainResolvablePermissions(
+      excludingSessionIds: excludingSessionIds
+    ) { options in
       Self.selectAutoApproveOption(from: options)?.optionId
     }
     var outcomes: [(HarnessInquiryQueue.DrainedPermission, HarnessACPPermissionOutcome)] = []

@@ -190,14 +190,16 @@ final class HarnessInquiryQueue {
     return true
   }
 
-  /// 質問型を除外し、自動許可できる保留許可要求だけをキューから回収する（継続の再開は呼び出し元が DB 同期後に行う）。
+  /// 質問型と除外対象セッションを除き、自動許可できる保留許可要求だけをキューから回収する（継続の再開は呼び出し元が DB 同期後に行う）。
   func drainResolvablePermissions(
+    excludingSessionIds: Set<String> = [],
     selectOption: ([HarnessACPPermissionOption]) -> String?
   ) -> [DrainedPermission] {
     var kept: [Entry] = []
     var drained: [DrainedPermission] = []
     for entry in entries {
-      if case .permission(let permission) = entry.inquiry.kind,
+      if !excludingSessionIds.contains(entry.inquiry.sessionId),
+        case .permission(let permission) = entry.inquiry.kind,
         case .permission(let continuation) = entry.resolver,
         let optionId = selectOption(permission.options)
       {

@@ -56,9 +56,14 @@ extension HarnessSession {
   }
 
   func releaseConnection(exited: Bool) async {
+    guard await detachAndCloseConnection() else { return }
+    finalizeConnectionRelease(exited: exited)
+  }
+
+  func detachAndCloseConnection() async -> Bool {
     guard let conn = connection else {
       process = .none
-      return
+      return false
     }
     let server = mcpServer
     connection = nil
@@ -66,12 +71,18 @@ extension HarnessSession {
     connectionToken &+= 1
     process = .closing
     await closeConnection(conn, server: server)
-    transcript.resetConnectionToolTracking()
+    return true
+  }
+
+  func finalizeConnectionRelease(exited: Bool) {
     process = .none
     if let host, !host.isClosing {
       emitEffect(transcript.closeRunning())
+      transcript.resetConnectionToolTracking()
       appendCommitted(.released(exited: exited))
       host.onSessionStateChanged(self)
+    } else {
+      transcript.resetConnectionToolTracking()
     }
   }
 
@@ -147,6 +158,36 @@ extension HarnessSession {
     }
   }
 
+  func waitForPreTurnApprovalSyncToFinish() async {
+    guard isPreTurnApprovalSyncing else { return }
+    await withCheckedContinuation { continuation in
+      preTurnApprovalSyncWaiters.append(continuation)
+    }
+  }
+
+  private func finishPreTurnApprovalSync() {
+    isPreTurnApprovalSyncing = false
+    guard !preTurnApprovalSyncWaiters.isEmpty else { return }
+    let waiters = preTurnApprovalSyncWaiters
+    preTurnApprovalSyncWaiters.removeAll()
+    for waiter in waiters {
+      waiter.resume()
+    }
+  }
+
+  private func runPreTurnApprovalSyncRPC(
+    conn: HarnessACPConnection,
+    preferred: [String]
+  ) async -> Result<HarnessACPModeApplyOutcome?, Error> {
+    isPreTurnApprovalSyncing = true
+    defer { finishPreTurnApprovalSync() }
+    do {
+      return .success(try await conn.applyApprovalMode(preferredModes: preferred))
+    } catch {
+      return .failure(error)
+    }
+  }
+
   /// ターン開始直前に承認ポリシー世代のずれを収束させる。失敗時は旧モードのままターンへ進まない。
   func syncApprovalPolicyBeforeTurnIfNeeded() async -> Bool {
     while let host, appliedApprovalRevision != host.approvalPolicyRevision {
@@ -157,21 +198,25 @@ extension HarnessSession {
       let targetRevision = host.approvalPolicyRevision
       let token = connectionToken
       let preferred = kind.preferredACPModes(for: targetPolicy)
-      do {
-        let outcome = try await conn.applyApprovalMode(preferredModes: preferred)
-        guard !stopped, !host.isClosing, connection === conn, connectionToken == token else {
-          return false
+      let result = await runPreTurnApprovalSyncRPC(conn: conn, preferred: preferred)
+      guard !stopped, !host.isClosing, connection === conn, connectionToken == token else {
+        return false
+      }
+      if host.isApprovalPolicySwitching || host.approvalPolicyRevision != targetRevision {
+        if case .failure(HarnessACPError.processExited(let reason)) = result,
+          isRoot, reason.cause != .requested
+        {
+          host.onTopSessionExited(reason)
         }
-        if host.approvalPolicyRevision == targetRevision {
-          appliedApprovalRevision = targetRevision
-        }
+        return false
+      }
+      switch result {
+      case .success(let outcome):
+        appliedApprovalRevision = targetRevision
         if let fallback = Self.makeApprovalFallbackEntry(outcome, policy: targetPolicy) {
           appendCommitted(.approvalPolicy(fallback))
         }
-      } catch {
-        guard !stopped, !host.isClosing, connection === conn, connectionToken == token else {
-          return false
-        }
+      case .failure(let error):
         await handlePreTurnApprovalSyncError(
           error, host: host, policy: targetPolicy, requestedMode: preferred.first)
         return false
