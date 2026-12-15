@@ -25,6 +25,7 @@ extension HarnessEngineTests {
     var modeLogPath: String?
     var promptLogPath: String?
     var permLogPath: String?
+    var mcpLogPath: String?
   }
 
   func makeApprovalStubCommand(
@@ -107,6 +108,7 @@ extension HarnessEngineTests {
       ]
     def call_mcp(tool, arguments):
       s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(10); s.connect(state["mcp_sock"])
+      last = None
       for req in [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": arguments}},
@@ -116,7 +118,11 @@ extension HarnessEngineTests {
           c = s.recv(4096)
           if not c: break
           buf += c
+        last = json.loads(buf.decode())
       s.close()
+      is_err = bool(last and (last.get("error") or last.get("result", {}).get("isError")))
+      append_line(cfg.get("mcpLogPath"), f"{tool}:{'error' if is_err else 'ok'}")
+      return last
     def request_perm(req_id, title, kinds):
       ev = threading.Event()
       state["perm_events"][req_id] = ev
@@ -139,7 +145,7 @@ extension HarnessEngineTests {
           request_perm(f"p-{mid}-{title}", title, [k for k in kinds.split(",") if k])
         elif line.startswith("spawn:"):
           _, role, body = line.split(":", 2)
-          call_mcp("Agent", {"role": role, "prompt": body.replace("|", "\\n")})
+          call_mcp("Agent", {"role": role, "prompt": body.replace("|", "\\n").replace(";", "|")})
         elif line.startswith("ask:"):
           q = line.split(":", 1)[1]
           call_mcp("AskUserQuestion", {"questions": [{"question": q, "header": "Q",
@@ -147,6 +153,10 @@ extension HarnessEngineTests {
         elif line == "wait-cancel":
           cancel_ev.wait(15)
           if cancel_ev.is_set(): stop = "cancelled"
+        elif line.startswith("wait-flag:"):
+          wait_flag(line.split(":", 1)[1])
+        elif line.startswith("signal-flag:"):
+          write_flag(line.split(":", 1)[1])
         elif line == "info":
           send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s",
             "update": {"sessionUpdate": "agent_message_chunk",
