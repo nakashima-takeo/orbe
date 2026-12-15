@@ -21,22 +21,29 @@ extension ScmPanel {
   /// グラフをいつも先頭から今の件数で読む（続きを継ぎ足さない——読みの間に HEAD が動くと重複・欠落する）。読めなければ
   /// 前の結果を保つ。
   private func readGraph() {
-    guard isShown, let repo = liveFiles?.repo else { return }
+    guard isShown, let repo = liveFiles?.repo else {
+      isReadingGraph = false
+      return
+    }
     if graphJob.isRunning {
       graphJob.again = true
       return
     }
     graphJob.isRunning = true
+    isReadingGraph = true
     repo.commitGraph(limit: graphLimit) { [weak self] graph in
       guard let self else { return }
       graphJob.isRunning = false
       if let graph, graph != self.graph {
         self.graph = graph
-        if isShown { updateGraphRows() }
+        updateGraphRows()
+        onGraphDidApply()
       }
       if graphJob.again {
         graphJob.again = false
         readGraph()
+      } else {
+        isReadingGraph = false
       }
     }
   }
@@ -67,12 +74,10 @@ extension ScmPanel {
     }
   }
 
-  /// グラフの列の行の組を今のブランチとグラフから作り、変わっていれば差し替えて列に読み直させる。
+  /// グラフの列（`commitTree`）のコミット一覧を今のグラフから差し替える。
   func updateGraphRows() {
-    let next = ScmGraphLayout.build(branch: ScmBranch(branch), graph: graph)
-    guard next != graphLayout else { return }
-    graphLayout = next
-    graphRowsVersion &+= 1
+    let summaries = (graph?.commits ?? []).map(CommitSummary.init)
+    commitTree.setCommits(summaries, hasMore: graph?.hasMore ?? false)
   }
 
   /// 「さらに表示」: 件数を増やして頭から読み直す。
@@ -81,10 +86,11 @@ extension ScmPanel {
     readGraph()
   }
 
-  /// 再読込: status を取り直し、グラフと HEAD の push 済みを読み直す。
+  /// 再読込: status・グラフ・HEAD の push 済みと、追跡中の未完了コミット詳細を読み直す。
   func refresh() {
     liveFiles?.requestStatusRefresh()
     readGraphAndHead(remoteRefsMayHaveMoved: true)
+    commitTree.reloadIncomplete()
   }
 
   // MARK: - ステージ済みの行数

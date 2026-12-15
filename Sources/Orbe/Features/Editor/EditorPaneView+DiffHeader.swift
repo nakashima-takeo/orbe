@@ -36,9 +36,10 @@ extension EditorPaneView {
         0
       }
     return DiffHeaderFacts(
-      header: subject.header(scm: scm),
-      lineCounts: unavailable ? nil : subject.lineCounts(scm: scm), navigation: navigation,
-      unresolvedCount: unresolved, stageState: stageState(for: key, diff: diff))
+      header: subject.header(scm: scm, commitDetails: commitDetails),
+      lineCounts: unavailable ? nil : subject.lineCounts(scm: scm, commitDetails: commitDetails),
+      navigation: navigation, unresolvedCount: unresolved,
+      stageState: stageState(for: key, diff: diff))
   }
 
   /// Changes 見出し右端のステージ状態（PR・コミット・競合・変更なしは nil）。
@@ -108,9 +109,9 @@ extension EditorPaneView {
 
   private func backToList(from key: EditorDiff.Key) {
     guard let session = group?.editor else { return }
-    let screen = key.kind.screen
-    guard let id = session.pinnedReturnList(on: screen) ?? returnList(of: key) else {
-      return session.closeDiff(on: screen)
+    let slot = key.kind.slot
+    guard let id = session.pinnedReturnList(in: slot) ?? returnList(of: key) else {
+      return session.closeDiff(in: slot)
     }
     switch id {
     case .allChanges, .section:
@@ -119,8 +120,9 @@ extension EditorPaneView {
     case .pullRequestOverview(let state):
       guard (try? showPullRequestOverviewList(of: state)) != nil else { return NSSound.beep() }
       revealListRow(id)
-    case .commit:
-      break
+    case .commit(let oid, let origin):
+      guard (try? showCommitList(oid: oid, origin: origin)) != nil else { return NSSound.beep() }
+      revealListRow(id)
     }
   }
 

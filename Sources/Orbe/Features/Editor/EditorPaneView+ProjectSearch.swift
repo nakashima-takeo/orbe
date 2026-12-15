@@ -157,6 +157,7 @@ extension EditorPaneView {
     if popup.isOpen, !isPeeking, !pressIsOnDock(event) { popup.close(.outsidePress) }
     if !press(event, isIn: searchResults) { projectSearch.navigation.drop() }
     if !press(event, isIn: scmList) { scm.navigation.drop() }
+    if !press(event, isIn: scmGraphList) { scm.commitTree.navigation.drop() }
     if !press(event, isIn: pullRequestList) { pullRequest.navigation.drop() }
   }
 

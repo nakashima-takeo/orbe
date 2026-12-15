@@ -43,6 +43,10 @@ struct EditorEmptyView: View {
     if scm.isManaged == false {
       EditorMessage(
         title: l10n.string(.editorScmUnavailableTitle), lead: l10n.string(.editorScmNotManaged))
+    } else if scm.tab == .graph {
+      if scm.isManaged == true, scm.graph?.commits.isEmpty == true {
+        EditorMessage(title: l10n.string(.editorScmNoCommits))
+      }
     } else if scm.isManaged == true, scm.rowsVersion > 0, scm.count == 0 {
       EditorMessage(
         title: l10n.string(.editorScmNoChanges), lead: l10n.string(.editorScmNoChangesLead))

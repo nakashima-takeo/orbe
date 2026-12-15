@@ -12,7 +12,7 @@ struct EditorSideRoot: View {
   let scm: ScmPanel
   /// ソース管理の変更の列とグラフの列（検索結果の列と同じく pane が持つ）。
   let scmList: RowList<ScmListSource>
-  let scmGraphList: RowList<ScmGraphSource>
+  let scmGraphList: RowList<CommitListSource>
   /// PR のパネルの状態と、変更ファイルの列とコミットの列（ソース管理と同じく pane が持つ）。
   let pullRequest: PrPanel
   let pullRequestList: RowList<PrListSource>

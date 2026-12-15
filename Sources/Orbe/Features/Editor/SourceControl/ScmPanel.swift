@@ -19,6 +19,8 @@ final class ScmPanel {
   let root: String
   /// worktree の状態（メッセージ・操作・失敗）。
   let control: SourceControl
+  /// グラフタブの共有コミットツリーモデル。
+  let commitTree: CommitTreeModel
   /// 件数（変更のあるファイルの数。git 管理外・未取得は 0）。
   private(set) var count = 0
   /// git 管理下か（nil = まだ分からない）。
@@ -29,14 +31,13 @@ final class ScmPanel {
   private(set) var layout = ScmLayout.empty
   /// 変更の列の行の組が変わるたびに進む（列はこれを見て読み直す）。
   private(set) var rowsVersion = 0
-  /// グラフと、その列の行の組と、行の組が変わるたびに進む版。変えるのは `ScmPanel+Reads` の読みだけ。
+  /// グラフとその読み込み中状態。変えるのは `ScmPanel+Reads` の読みだけ。
   var graph: GitCommitGraph?
-  var graphLayout = ScmGraphLayout.empty
-  var graphRowsVersion = 0
+  var isReadingGraph = false
   /// ステージ済みの行数と、それを読んだ時点のステージ済みの中身の鍵（`ScmChanges.stagedKey`）。ステージ済みが空なら nil。
   /// 変えるのは `ScmPanel+Reads` の読みだけ。
   var stagedLines: (key: Int, counts: GitLineCounts)?
-  /// 左の列のタブ（変更かグラフ）。
+  /// 左の列のタブ（変更かグラフ。pane が `applyTab(_:)` で写す）。
   private(set) var tab = Tab.changes
   /// 変更の列の絞り込みの文字列。
   private(set) var filter = ""
@@ -44,11 +45,15 @@ final class ScmPanel {
   /// 選んだ行を見える所へ送る要求の版（選択を合わせることと、選んだ行へ送ることを分ける。送るのは版が進んだときだけ）。
   private(set) var revealVersion = 0
   /// 変更の列に焦点がある。
-  private(set) var isListFocused = false
+  private(set) var isChangesListFocused = false
   /// 絞り込みの欄に焦点がある（欄が写す）。
   var isFilterFocused = false
   /// 変更の列へ焦点を入れる要求。当てた後に残すと、列が次に現れたときに古い要求が焦点を奪う。当てずに隠れた要求も捨てる。
-  private(set) var wantsListFocus = false
+  private(set) var wantsChangesListFocus = false
+  /// アクティブなタブの列（変更の列またはグラフのコミット列）に焦点がある。
+  var isListFocused: Bool { tab == .graph ? commitTree.isFocused : isChangesListFocused }
+  /// アクティブなタブの列へ焦点を入れる要求がある。
+  var wantsListFocus: Bool { tab == .graph ? commitTree.wantsFocus : wantsChangesListFocus }
   /// コミットのメッセージ欄に見えている変換中の字（変換中でなければ空）。欄の見せ方なので、worktree のメッセージには確定する
   /// まで入れない。
   var composition = ""
@@ -72,9 +77,13 @@ final class ScmPanel {
   /// 欄の変換を確定する（載っている欄が登録する。欄が無い・変換中でなければ何もしない）。確定した字は、返る前に worktree
   /// のメッセージに入る。
   @ObservationIgnored var confirmComposition: () -> Void = {}
-  /// 変更の列と絞り込みの欄が隠れる直前（グラフのタブへ替える。まだ窓に居るうち）。焦点がそこにあれば、面の本文へ移す。
-  @ObservationIgnored var onListWillHide: () -> Void = {}
-  /// 変更の列の状態（`listState`）が変わった（変わった後の main の回で知らせる）。
+  /// UI からタブの切替が要求された（pane がセッションへ反映する）。
+  @ObservationIgnored var onSelectTab: (Tab) -> Void = { _ in }
+  /// グラフを読み終えて `commitTree` へ反映した直後に呼ばれる。
+  @ObservationIgnored var onGraphDidApply: () -> Void = {}
+  /// 変更タブ下部の「未 push のコミット」行が押された（グラフタブへ移って該当コミットを開く）。
+  @ObservationIgnored var onSelectUnpushedCommit: (String) -> Void = { _ in }
+  /// 列の状態（`listState`）が変わった（変わった後の main の回で知らせる）。
   @ObservationIgnored var onListStateChange: () -> Void = {}
   /// 面の workspace の実効設定で、裏の fetch がオンか（使う時点で読む）。
   @ObservationIgnored var autoFetchEnabled: () -> Bool = { true }
@@ -144,12 +153,29 @@ final class ScmPanel {
     }
   }
 
-  init(root: String) {
+  init(root: String, commitDetails: CommitDetailStore? = nil) {
     self.root = root
     control = SourceControl.shared(for: root)
+    commitTree = CommitTreeModel(details: commitDetails ?? CommitDetailStore(root: root))
     control.addObserver(self)
     navigation.open = { [weak self] in self?.openSelection(.browse) }
     observeListState(listState)
+  }
+
+  /// 取得済みグラフに含まれる未 push のコミット。
+  var unpushedCommits: [GitGraphCommit] {
+    graph?.commits.filter { !$0.isPushed } ?? []
+  }
+
+  /// 取得済みグラフの全件が未 push かつさらに過去のコミットがあるか（「N+」表記に使う）。
+  var unpushedCountHasMore: Bool {
+    guard let graph, graph.hasMore, !graph.commits.isEmpty else { return false }
+    return graph.commits.allSatisfy { !$0.isPushed }
+  }
+
+  /// コミット `oid` が未 push か（観測可能な `graph` から導く）。
+  func isCommitUnpushed(_ oid: String) -> Bool {
+    graph?.commits.first { $0.oid == oid }.map { !$0.isPushed } ?? false
   }
 
   // MARK: - 観測
@@ -262,7 +288,6 @@ final class ScmPanel {
       }
       self.layout = layout
       rowsVersion &+= 1
-      updateGraphRows()
       stagedDidChange()
     }
     onChangesDidApply(previous, emptied)
@@ -279,17 +304,19 @@ final class ScmPanel {
 
   // MARK: - タブ・絞り込み・選択
 
-  /// 左の列のタブを `tab` にする。グラフへ替えるときは、変更の列と絞り込みの欄が窓から外れる前に、そこにある焦点を本文へ
-  /// 移させ（外れてからでは AppKit が焦点を窓へ落とし、キーがどこにも届かない）、まだ列に届いていない焦点の要求と、待っている
-  /// 開きを捨てる。選択は残す。
-  func show(_ tab: Tab) {
-    guard tab != self.tab else { return }
-    if tab == .graph {
-      onListWillHide()
-      wantsListFocus = false
-      navigation.drop()
-    }
-    self.tab = tab
+  /// pane からタブの反映を受ける（切替直前の状態クリアは `willChangeTab()` が先に済ませる）。
+  func applyTab(_ next: Tab) {
+    guard next != tab else { return }
+    tab = next
+  }
+
+  /// タブ切替直前およびパネル非表示時に、両タブの間引き・焦点状態・焦点要求を一括クリアする。
+  func willChangeTab() {
+    navigation.drop()
+    isChangesListFocused = false
+    isFilterFocused = false
+    wantsChangesListFocus = false
+    commitTree.panelDidHide()
   }
 
   /// 絞り込みの文字列を `text` にする（区分の中身は作り直さず、行の組だけを組み直す）。
@@ -309,29 +336,31 @@ final class ScmPanel {
   // MARK: - 焦点
 
   func requestListFocus() {
-    wantsListFocus = true
+    if tab == .graph {
+      commitTree.requestFocus()
+    } else {
+      wantsChangesListFocus = true
+    }
   }
 
   func listFocusRequestDidApply() {
-    wantsListFocus = false
+    wantsChangesListFocus = false
   }
 
   /// 列へ焦点を入れる要求が残っていれば取り消す。
   func cancelListFocusRequest() {
-    if wantsListFocus { wantsListFocus = false }
+    wantsChangesListFocus = false
+    commitTree.cancelFocusRequest()
   }
 
-  /// 列の焦点が入った・抜けた。抜けたら待っている開きを捨てる。
+  /// 変更の列の焦点が入った・抜けた。抜けたら待っている開きを捨てる。
   func listFocusDidChange(_ focused: Bool) {
     if !focused { navigation.drop() }
-    isListFocused = focused
+    isChangesListFocused = focused
   }
 
   /// パネルが隠れた（隠れた view は焦点が抜けたことを知らせない）。
   func panelDidHide() {
-    navigation.drop()
-    isListFocused = false
-    isFilterFocused = false
-    wantsListFocus = false
+    willChangeTab()
   }
 }

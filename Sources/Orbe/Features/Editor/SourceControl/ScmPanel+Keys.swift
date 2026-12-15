@@ -2,11 +2,14 @@ import Foundation
 
 /// 変更の列の選択・キー・押下（検索結果の列と同じ型。→ `ScmListSource`）。
 extension ScmPanel {
-  /// 変更の列の状態。入力は status とタブ。git 管理外か、グラフのタブを出している（列が左の列に出ていない）なら無い
-  /// （`.none`）。git 管理下かの判定の前と、区分の中身が今の status にまだ追いついていない間（`changesArePending`）は、前の行が
-  /// 見えていてもこれから来る（`.coming`）。追いついていれば、区分の見出しがいつも在るので、ある（`.rows`）。
+  /// アクティブなタブの列の状態。git 管理外は `.none`、グラフタブは `commitTree.hasSelectableRows` に応じて
+  /// `.rows` / `.coming` / `.none` を返し、変更タブは status と行の組で決まる。
   var listState: EditorListState {
-    if isManaged == false || tab == .graph { return .none }
+    if isManaged == false { return .none }
+    if tab == .graph {
+      if commitTree.hasSelectableRows { return .rows }
+      return (isManaged == nil || isReadingGraph) ? .coming : .none
+    }
     if isManaged == nil || changesArePending { return .coming }
     return layout.items.isEmpty ? .none : .rows
   }

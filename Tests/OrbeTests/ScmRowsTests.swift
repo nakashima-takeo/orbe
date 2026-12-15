@@ -306,30 +306,16 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(emptyLayout.index[.allChanges], 0)
   }
 
-  /// グラフの列は頭にブランチの行、コミット（縦の線の端は最初と最後）、続きがあれば「さらに表示」。ブランチが無ければ空。
-  func testTheGraphRowsStartWithTheBranchAndEndWithMoreOnlyWhenThereIsMore() throws {
-    let branch = ScmBranch(status.branch)
-    func commit(_ oid: String) -> GitGraphCommit {
-      GitGraphCommit(
-        oid: oid, subject: oid, author: "", authoredAt: nil, isMerge: false, localBranches: [],
-        remoteBranches: [], isPushed: false)
-    }
-    let commits = [commit("c2"), commit("c1")]
-    let layout = ScmGraphLayout.build(
-      branch: branch, graph: GitCommitGraph(commits: commits, hasMore: true))
-    XCTAssertEqual(
-      layout.items,
-      [
-        .branch(try XCTUnwrap(branch)),
-        .commit(commits[0], isFirst: true, isLast: false),
-        .commit(commits[1], isFirst: false, isLast: true), .more,
-      ])
-    XCTAssertEqual(
-      ScmGraphLayout.build(branch: branch, graph: nil).items, [.branch(try XCTUnwrap(branch))],
-      "読む前もブランチの行は出る")
-    XCTAssertEqual(
-      ScmGraphLayout.build(branch: nil, graph: GitCommitGraph(commits: commits, hasMore: false)),
-      .empty)
+  /// ブランチ表示は名前（detached 時は短縮 SHA）と先行/遅れを写し、情報不足時は nil になる。
+  func testScmBranchExtractsNameOrDetachedSha() {
+    let named = ScmBranch(status.branch)
+    XCTAssertEqual(named?.label, "main")
+    XCTAssertEqual(named?.divergence, status.branch?.upstream?.divergence)
+    let detached = ScmBranch(
+      GitStatus.Branch(name: nil, commit: "1234567890abcdef", upstream: nil))
+    XCTAssertEqual(detached?.label, "1234567")
+    XCTAssertNil(ScmBranch(GitStatus.Branch(name: nil, commit: nil, upstream: nil)))
+    XCTAssertNil(ScmBranch(nil))
   }
 }
 

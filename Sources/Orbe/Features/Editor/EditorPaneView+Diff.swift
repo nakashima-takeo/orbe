@@ -46,11 +46,7 @@ extension EditorPaneView {
     list.onDividerDrag = { [weak self] left in self?.moveDiffDivider(toLeft: left) }
     list.onDividerReset = { [weak self] in self?.evenDiffSides() }
     list.headerFacts = { [weak self] key, diff, shape in self?.headerFacts(key, diff, shape) }
-    if let held = group?.editor.heldDiffList(on: .pullRequest), held.list === list,
-      case .pullRequestOverview(let state) = held.id
-    {
-      syncPullRequestOverviewList(list, of: state)
-    }
+    syncHeldDiffListBeforePresent(list)
     syncSelectionBanner(for: list)
     installBody(list.stack.view)
     list.present(fittingDiffMode, widths: diffWidths(for: list))
@@ -192,7 +188,7 @@ extension EditorPaneView {
     guard let group else { return }
     let session = group.editor
     guard ScmBodyRules.canShow(id, in: scm.changes) else {
-      session.closeDiff(on: id.screen)
+      session.closeDiff(in: id.slot)
       return
     }
     let lead: ScmListLead? =
@@ -218,8 +214,11 @@ extension EditorPaneView {
       case .allChanges: false
       case .pullRequest(let state):
         pullRequest.state === state && pullRequest.reveal(file: key.path)
-      case .commit:
-        false
+      case .commit(let commit):
+        switch commit.origin {
+        case .changes: scm.commitTree.reveal(.file(oid: commit.oid, path: key.path))
+        case .pullRequest: false
+        }
       }
     diffAwaitingRow = revealed ? nil : .diff(key)
   }
@@ -237,8 +236,11 @@ extension EditorPaneView {
       } else {
         revealed = false
       }
-    case .commit:
-      revealed = false
+    case .commit(let oid, let origin):
+      switch origin {
+      case .changes: revealed = scm.commitTree.reveal(.commit(oid: oid))
+      case .pullRequest: revealed = false
+      }
     }
     diffAwaitingRow = revealed ? nil : .list(id)
   }
@@ -256,41 +258,80 @@ extension EditorPaneView {
     advanceListFocusHold()
     guard let group else { return }
     let session = group.editor
-    let shownPullRequest: PullRequestState? =
-      if case .pullRequestOverview(let state)? = session.heldDiffList(on: .pullRequest)?.id {
-        state
-      } else if case .pullRequest(let state)? = session.diff(on: .pullRequest)?.id.kind {
-        state
-      } else {
-        nil
-      }
-    if let state = shownPullRequest, hasPullRequestAnswer, pullRequest.state !== state {
+    if let state = shownPullRequestState(in: session), hasPullRequestAnswer,
+      pullRequest.state !== state
+    {
       session.closeDiff(on: .pullRequest)
       return
     }
-    if let awaiting = diffAwaitingRow {
-      switch awaiting {
-      case .diff(let key):
-        if session.diff(on: key.kind.screen)?.id == key {
-          revealRow(of: key)
-        } else {
-          diffAwaitingRow = nil
-        }
-      case .list(let id):
-        if session.diff(on: id.screen) == nil, session.heldDiffList(on: id.screen)?.id == id {
+    if !scm.changesArePending, let held = session.heldDiffList(in: .changes),
+      !ScmBodyRules.canShow(held.id, in: scm.changes)
+    {
+      session.closeDiff(in: .changes)
+      return
+    }
+    reconcileAwaitingRow(in: session)
+    reconcileAutoOpenedLists(in: session)
+  }
+
+  private func shownPullRequestState(in session: EditorSession) -> PullRequestState? {
+    if case .pullRequestOverview(let state)? = session.heldDiffList(in: .pullRequest)?.id {
+      return state
+    }
+    if case .pullRequest(let state)? = session.diff(in: .pullRequest)?.id.kind {
+      return state
+    }
+    if case .commit(_, .pullRequest(let state))? = session.heldDiffList(in: .pullRequestCommit)?.id
+    {
+      return state
+    }
+    if case .commit(let commit)? = session.diff(in: .pullRequestCommit)?.id.kind {
+      return commit.origin.pullRequestState
+    }
+    return nil
+  }
+
+  private func reconcileAwaitingRow(in session: EditorSession) {
+    guard let awaiting = diffAwaitingRow else { return }
+    switch awaiting {
+    case .diff(let key):
+      if session.diff(in: key.kind.slot)?.id == key {
+        revealRow(of: key)
+      } else {
+        diffAwaitingRow = nil
+      }
+    case .list(let id):
+      if session.diff(in: id.slot) == nil, session.heldDiffList(in: id.slot)?.id == id {
+        revealListRow(id)
+      } else {
+        diffAwaitingRow = nil
+      }
+    }
+  }
+
+  private func reconcileAutoOpenedLists(in session: EditorSession) {
+    guard isFaceVisible else { return }
+    if session.screen == .changes {
+      switch session.diffMode(on: .changes) {
+      case .primary:
+        if session.diffList(in: .changes) == nil, !scm.changesArePending,
+          let id = ScmBodyRules.defaultList(scm.changes),
+          (try? showScmList(id)) != nil
+        {
           revealListRow(id)
-        } else {
-          diffAwaitingRow = nil
+        }
+      case .commits:
+        if session.diffList(in: .changesCommit) == nil, let first = scm.graph?.commits.first {
+          commitDetails.load(first.oid)
+          scm.commitTree.expand(first.oid)
+          if (try? showCommitList(oid: first.oid, origin: .changes)) != nil {
+            revealListRow(.commit(oid: first.oid, origin: .changes))
+          }
         }
       }
     }
-    if isFaceVisible, session.screen == .changes, session.diffList(on: .changes) == nil,
-      !scm.changesArePending, let id = ScmBodyRules.defaultList(scm.changes),
-      (try? showScmList(id)) != nil
-    {
-      revealListRow(id)
-    }
-    if isFaceVisible, session.screen == .pullRequest, session.diffList(on: .pullRequest) == nil,
+    if session.screen == .pullRequest, session.diffMode(on: .pullRequest) == .primary,
+      session.diffList(in: .pullRequest) == nil,
       let state = pullRequest.state, state.content != nil,
       (try? showPullRequestOverviewList(of: state)) != nil
     {

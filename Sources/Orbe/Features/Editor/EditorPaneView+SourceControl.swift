@@ -8,8 +8,10 @@ extension EditorPaneView {
     RowList(source: ScmListSource(panel: scm), rowHeight: Theme.Layout.editorRow)
   }
 
-  static func scmGraphList(_ scm: ScmPanel) -> RowList<ScmGraphSource> {
-    RowList(source: ScmGraphSource(panel: scm), rowHeight: Theme.Layout.editorScmRow)
+  static func scmGraphList(_ scm: ScmPanel) -> RowList<CommitListSource> {
+    RowList(
+      source: CommitListSource(model: scm.commitTree),
+      rowHeight: Theme.Layout.editorCommitRowHeight)
   }
 
   func wireSourceControl() {
@@ -19,33 +21,46 @@ extension EditorPaneView {
     }
     scm.onDiscard = { [weak self] files in self?.confirmDiscard(files) }
     scm.onListStateChange = { [weak self] in self?.reconcileWithLists() }
-    scm.onListWillHide = { [weak self] in
-      guard let self, focusIsInSourceControl else { return }
-      reclaimSidebarFocus()
+    scm.onSelectTab = { [weak self] tab in self?.selectScmTab(tab) }
+    scm.onGraphDidApply = { [weak self] in self?.graphDidApply() }
+    scm.onSelectUnpushedCommit = { [weak self] oid in self?.openUnpushedCommit(oid) }
+    scm.commitTree.onOpenCommit = { [weak self] oid, opening in
+      self?.openCommitList(oid: oid, origin: .changes, opening: opening)
     }
+    scm.commitTree.onOpenFile = { [weak self] oid, file, opening in
+      self?.openCommitFile(oid: oid, file: file, origin: .changes, opening: opening)
+    }
+    scm.commitTree.onShowMore = { [weak self] in self?.scm.showMoreCommits() }
     scm.autoFetchEnabled = { [weak self] in self?.settings()[SettingKeys.scmAutoFetch] ?? false }
     commitPopup.language = { [weak self] in self?.localization.language ?? .systemDefault }
     commitPopup.menuDidClose = { [weak self] dismissal in self?.containerDidClose(dismissal) }
   }
 
-  /// ソース管理の件数と行の組が差し替わった。件数が 1 以上から 0 になったら Changes の差分の表示を閉じ、区分の中身を作り
-  /// 直していれば本体を追わせ、本体の差分を整合させ、開いている変更ファイルの一覧の中身を作り直す。
+  /// 左列のタブ（「変更」↔「グラフ」）を切り替える要求をセッションへ書く。
+  func selectScmTab(_ tab: ScmPanel.Tab) {
+    guard let session = group?.editor else { return }
+    session.selectDiffMode(tab == .graph ? .commits : .primary, on: .changes)
+  }
+
+  /// ソース管理の件数と行の組が差し替わった。件数が 1 以上から 0 になったら変更タブスロットだけを閉じ（グラフタブのコミットは維持）、
+  /// 区分の中身を作り直していれば本体を追わせ、本体の差分を整合させ、開いている変更ファイルの一覧の中身を作り直す。
   private func changesDidApply(previous: ScmChanges?, emptied: Bool) {
-    if emptied { group?.editor.closeDiff(on: .changes) }
+    if emptied { group?.editor.closeDiff(in: .changes) }
     if let previous { followChanges(from: previous) }
     reconcileWithLists()
     refreshCurrentItem()
   }
 
-  /// 区分の中身が `previous` から作り直された。本体に出ている一覧には、その区分のファイルの集合が変わったときだけファイルの
-  /// 並びを渡し（見せていない一覧には渡さず、出すときに合わせる）、先頭の帯を描き直させる。個別のファイルが区分を移っていれば、
-  /// 移った先の同じファイルの個別を開き（保持している一覧は残す）、左の列でその行を選ぶ（列は動かさない——続けて押す働きの錨を
-  /// 外さない）。
+  /// 区分の中身が `previous` から作り直された。変更タブで本体に出ている一覧には、その区分のファイルの集合が変わったときだけ
+  /// ファイルの並びを渡し（見せていない一覧には渡さず、出すときに合わせる）、先頭の帯を描き直させる。個別のファイルが区分を
+  /// 移っていれば、移った先の同じファイルの個別を開き（裏スロットの追従では表示モードを変えず、保持している一覧は残す）、
+  /// 左の列でその行を選ぶ（列は動かさない——続けて押す働きの錨を外さない）。
   private func followChanges(from previous: ScmChanges) {
     guard let session = group?.editor else { return }
     let changes = scm.changes
-    if let held = session.heldDiffList(on: .changes) {
-      if session.diff(on: .changes) == nil,
+    if let held = session.heldDiffList(in: .changes) {
+      if session.diffMode(on: .changes) == .primary,
+        session.diff(in: .changes) == nil,
         previous.fileSetKey(for: held.id) != changes.fileSetKey(for: held.id)
       {
         held.list.setFiles(ScmBodyRules.files(of: held.id, root: scm.root, in: changes))
@@ -53,11 +68,11 @@ extension EditorPaneView {
       held.list.redrawLead()
     }
     let target: EditorSession.DiffReturn =
-      session.pinnedReturnList(on: .changes).map(EditorSession.DiffReturn.fixed)
-      ?? .dynamic(keeping: session.heldDiffList(on: .changes)?.id)
-    guard let key = session.diff(on: .changes)?.id,
+      session.pinnedReturnList(in: .changes).map(EditorSession.DiffReturn.fixed)
+      ?? .dynamic(keeping: session.heldDiffList(in: .changes)?.id)
+    guard let key = session.diff(in: .changes)?.id,
       let next = ScmBodyRules.follow(key, from: previous, to: changes),
-      (try? session.openDiff(next, returnTo: target)) != nil
+      (try? session.openDiff(next, returnTo: target, activatesMode: false)) != nil
     else { return }
     if let row = ScmBodyRules.row(of: next, in: changes) { scm.select(row, reveals: false) }
   }
@@ -136,9 +151,9 @@ extension EditorPaneView {
     return session.heldDiffList(on: session.screen)?.id
   }
 
-  /// 本体に出ている Changes の一覧の識別（本体が個別か、一覧を出していなければ nil）。
+  /// 本体に出ている Changes 変更タブの一覧の識別（本体が個別か、変更タブの一覧を出していなければ nil）。
   var shownScmList: DiffListID? {
-    shownDiffList.flatMap { $0.screen == .changes ? $0 : nil }
+    shownDiffList.flatMap { $0.slot == .changes ? $0 : nil }
   }
 
   /// 本文へ焦点を移す開き方なら、配置を済ませて本文へ焦点を移す。

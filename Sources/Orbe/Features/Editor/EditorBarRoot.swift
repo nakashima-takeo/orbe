@@ -87,7 +87,12 @@ struct EditorBarRoot: View {
       }
     case .diff(let subject):
       itemButton(help: .editorBarChangedFiles) {
-        EditorCurrentDiffLabel(header: subject.header(scm: scm))
+        if case .commit(let commit) = subject.key.kind {
+          EditorCurrentCommitDiffLabel(
+            shortSha: commit.shortSha, name: DiffFileHeader.fileName(of: subject.key.path))
+        } else {
+          EditorCurrentDiffLabel(header: subject.header(scm: scm))
+        }
       }
     case .list(let list):
       itemButton(help: .editorBarChangedFiles) {

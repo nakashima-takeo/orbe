@@ -27,13 +27,13 @@ extension EditorPaneView {
       switch subject.key.kind {
       case .pullRequest: true
       case .workingTree, .staged, .allChanges: !scm.changes.all.isEmpty
-      case .commit: false
+      case .commit(let commit): commitDetails.hasFiles(oid: commit.oid)
       }
     case .list(let id):
       switch id {
       case .pullRequestOverview: true
       case .allChanges, .section: !scm.changes.all.isEmpty
-      case .commit: false
+      case .commit(let oid, _): commitDetails.hasFiles(oid: oid)
       }
     }
   }
