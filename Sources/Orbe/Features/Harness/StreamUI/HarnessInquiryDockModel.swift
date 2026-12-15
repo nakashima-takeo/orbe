@@ -38,6 +38,11 @@ final class HarnessInquiryDockModel {
   private(set) var permissionDraftsById: [String: PermissionInquiryDraft] = [:]
   private(set) var errorMessage: String?
   private(set) var otherTextProgrammaticSerial: UInt64 = 0
+  private(set) var isElevatingApprovalPolicy = false
+
+  var isApprovalPolicyBusy: Bool {
+    stream?.isApprovalPolicySwitching == true || isElevatingApprovalPolicy
+  }
 
   func attach(stream: HarnessStreamModel) {
     self.stream = stream
@@ -267,6 +272,7 @@ final class HarnessInquiryDockModel {
   }
 
   func submitPermissionFromClick(inquiryId: String, optionId: String) {
+    guard !isApprovalPolicyBusy else { return }
     guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
     if let activatedAt = activeInquiryActivatedAt,
       monotonicNow() - activatedAt < Self.permissionClickGuardInterval
@@ -316,6 +322,32 @@ final class HarnessInquiryDockModel {
       errorMessage = failure
     } else {
       errorMessage = nil
+    }
+  }
+}
+
+extension HarnessInquiryDockModel {
+  /// 許可確認ドックから「この会話は確認なしで続ける」へ昇格する（350ms 誤クリック保護・切替中一元抑止・ID 錨エラー帰属）。
+  func elevateToNoConfirmationFromClick(inquiryId: String) {
+    guard !isApprovalPolicyBusy, let stream, stream.isLive, stream.approvalPolicy != .never else {
+      return
+    }
+    guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
+    if let activatedAt = activeInquiryActivatedAt,
+      monotonicNow() - activatedAt < Self.permissionClickGuardInterval
+    {
+      return
+    }
+    isElevatingApprovalPolicy = true
+    errorMessage = nil
+    Task { @MainActor [weak self] in
+      defer { self?.isElevatingApprovalPolicy = false }
+      let result = await stream.elevateApprovalPolicyToNever()
+      guard let self, self.activeInquiryId == inquiryId, self.stream?.isLive == true else { return }
+      if case .rejected(let reason) = result {
+        self.errorMessage = HarnessTextSanitizer.sanitizeErrorMessage(
+          reason, fallback: "承認ポリシーを切り替えられませんでした。")
+      }
     }
   }
 }

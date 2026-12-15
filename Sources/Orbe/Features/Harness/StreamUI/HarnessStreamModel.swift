@@ -50,6 +50,8 @@ final class HarnessStreamModel {
     var isLiveOverride: Bool?
     var hasRunningTurn = false
     var isModelSwitching = false
+    var approvalPolicy: HarnessApprovalPolicy = .auto
+    var isApprovalPolicySwitching = false
     var queuedHumanInputs: [String] = []
   }
 
@@ -68,6 +70,8 @@ final class HarnessStreamModel {
   var isLive = false
   var hasRunningTurn = false
   var isModelSwitching = false
+  var approvalPolicy: HarnessApprovalPolicy = .auto
+  var isApprovalPolicySwitching = false
   var queuedHumanInputs: [String] = []
   private(set) var inspectedSessionId: String?
   private(set) var expandAllLogs = false
@@ -141,6 +145,8 @@ final class HarnessStreamModel {
     waitsBySession: [String: [HarnessWait]] = [:],
     inspectedSessionId: String? = nil,
     expandAllLogs: Bool = false,
+    approvalPolicy: HarnessApprovalPolicy = .auto,
+    isApprovalPolicySwitching: Bool = false,
     actions: HarnessStreamActions = .none
   ) -> HarnessStreamModel {
     let source = PreviewSource(
@@ -151,7 +157,9 @@ final class HarnessStreamModel {
       pendingBySession: pendingBySession,
       activeGroupsByParent: activeGroupsByParent,
       inquiries: inquiries,
-      waitsBySession: waitsBySession
+      waitsBySession: waitsBySession,
+      approvalPolicy: approvalPolicy,
+      isApprovalPolicySwitching: isApprovalPolicySwitching
     )
     let model = HarnessStreamModel(preview: source, actions: actions)
     if let inspectedSessionId {

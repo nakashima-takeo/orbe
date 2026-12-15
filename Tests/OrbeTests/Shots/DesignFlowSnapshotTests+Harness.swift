@@ -254,6 +254,69 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
+  /// 承認ポリシーパレット（選択移動・拒否エラー・切替中ブロック）と確認ドックからの `確認なし` 昇格遷移。
+  func testHarnessApprovalPolicyFlow() throws {
+    let paletteSize = NSSize(width: 680, height: 520)
+    let palette = DesignSceneFixtures.harnessApprovalPolicyPaletteModel(currentPolicy: .auto)
+    try flow(
+      "harness_approval_policy_palette_flow", size: paletteSize,
+      render: { harnessPaletteFlowStage(palette.render, canvas: paletteSize) },
+      steps: [
+        ("open_auto", {}),
+        ("select_never", { palette.render.move(1) }),
+        ("rejected_error", { palette.setError("子セッション s2（codex）は承認ポリシー「確認なし」に対応するモードを備えていません。") }),
+        (
+          "blocked_switching",
+          {
+            palette.setError(nil)
+            palette.update(
+              snapshot: .init(kind: .claude, currentPolicy: .auto, blocker: .switching))
+          }
+        ),
+      ])
+
+    let model = DesignSceneFixtures.makeLiveStreamModel(
+      inquiries: [DesignSceneFixtures.harnessSamplePermissionInquiry()],
+      hasRunningTurn: true,
+      approvalPolicy: .ask
+    )
+    try runInteractiveHarnessFlow(
+      name: "harness_approval_policy_dock_flow",
+      model: model,
+      focus: .dock,
+      size: NSSize(width: 920, height: 680),
+      steps: [
+        InteractiveFlowStep(label: "permission_ask", action: {}),
+        InteractiveFlowStep(
+          label: "elevating",
+          action: {
+            model.configurePreviewInteraction(
+              isLive: true, hasRunningTurn: true,
+              approvalPolicy: .ask, isApprovalPolicySwitching: true)
+          }),
+        InteractiveFlowStep(
+          label: "elevated_never",
+          action: {
+            model.previewSource = HarnessStreamModel.PreviewSource(
+              screenMode: .stream(banner: nil),
+              cwd: "/Users/demo/github/orbe",
+              sessions: model.sessions,
+              entriesBySession: DesignSceneFixtures.harnessApprovalPolicyNeverModel()
+                .previewSource?.entriesBySession ?? [:],
+              pendingBySession: [:],
+              activeGroupsByParent: [:],
+              inquiries: [],
+              waitsBySession: [:],
+              isLiveOverride: true,
+              hasRunningTurn: false,
+              approvalPolicy: .never
+            )
+            model.reloadAll()
+          }),
+      ]
+    )
+  }
+
   private func harnessFlowStage(_ model: HarnessStreamModel) -> some View {
     HarnessTabScreenView(model: model)
       .environment(\.chromeTranslucency, ChromeTranslucency())

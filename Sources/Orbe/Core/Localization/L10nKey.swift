@@ -2026,6 +2026,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessInquiryShowRawInput
   case harnessInquiryHideRawInput
   case harnessInquiryNoPermissionOptions
+  case harnessInquiryElevateToNever
   case harnessInquiryCounter
   case harnessInquiryPreviousLabel
   case harnessInquiryNextLabel
@@ -2064,4 +2065,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessSessionSuspended
   case harnessSessionCurrentTag
   case harnessSessionWaitingBadge
+  case harnessApprovalPaletteBreadcrumb
+  case harnessApprovalPaletteErrorFallback
+  case harnessApprovalBlockerClosing
+  case harnessApprovalBlockerSwitching
+  case harnessApprovalBlockerModelSwitching
+  case harnessApprovalBlockerNotReady
 }

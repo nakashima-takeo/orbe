@@ -57,6 +57,7 @@ extension HarnessStreamModel {
       isModelSwitching = false
       queuedHumanInputs = []
     }
+    syncApprovalPolicyRuntimeFlags()
     inquiryDock.sync(inquiries: isLive ? inquiries : [])
     composer.sync(
       cwd: resolvedCwdPath(), isLive: isLive,
@@ -172,12 +173,16 @@ extension HarnessStreamModel {
     isLive: Bool? = nil,
     hasRunningTurn: Bool = false,
     isModelSwitching: Bool = false,
+    approvalPolicy: HarnessApprovalPolicy? = nil,
+    isApprovalPolicySwitching: Bool = false,
     queuedHumanInputs: [String] = []
   ) {
     guard var source = previewSource else { return }
     source.isLiveOverride = isLive
     source.hasRunningTurn = hasRunningTurn
     source.isModelSwitching = isModelSwitching
+    if let approvalPolicy { source.approvalPolicy = approvalPolicy }
+    source.isApprovalPolicySwitching = isApprovalPolicySwitching
     source.queuedHumanInputs = queuedHumanInputs
     previewSource = source
     syncRuntimeSnapshot()

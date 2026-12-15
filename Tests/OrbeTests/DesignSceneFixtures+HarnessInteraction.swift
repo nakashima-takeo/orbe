@@ -177,6 +177,70 @@ extension DesignSceneFixtures {
     return palette
   }
 
+  static func harnessApprovalPolicyPaletteModel(
+    currentPolicy: HarnessApprovalPolicy = .auto,
+    withError: Bool = false,
+    blocker: HarnessApprovalPolicySwitchBlocker? = nil
+  ) -> HarnessApprovalPolicyPaletteModel {
+    let palette = HarnessApprovalPolicyPaletteModel(
+      workspaceId: UUID(),
+      tabId: 1,
+      snapshot: HarnessApprovalPolicyPaletteModel.Snapshot(
+        kind: .claude,
+        currentPolicy: currentPolicy,
+        blocker: blocker
+      ),
+      localization: LocalizationStore(language: .ja)
+    )
+    if withError {
+      palette.setError("子セッション s2（codex）は承認ポリシー「確認なし」に対応するモードを備えていません。")
+    }
+    return palette
+  }
+
+  static func harnessApprovalPolicyNeverModel() -> HarnessStreamModel {
+    let base = harnessRichStreamModel()
+    let entriesBySession: [String: [HarnessEntry]] = [
+      "s1": [
+        .delivered(items: [
+          HarnessDeliveredItem(
+            kind: .human, summary: "テストとビルドを通して確認してください",
+            shown: "テストとビルドを通して確認してください")
+        ]),
+        .approvalPolicy(
+          HarnessApprovalPolicyEntry(
+            result: .switched,
+            policy: .never,
+            requestedMode: "bypassPermissions",
+            appliedMode: "bypassPermissions",
+            error: nil
+          )
+        ),
+        .autoApproved(title: "Bash swift test --filter HarnessEngineTests"),
+        .message(
+          text: """
+            この会話は `確認なし` へ切り替えられ、保留中の許可要求も自動承認して続行しました。
+            - ステータス行に警告アイコン付きの赤系ピルが表示されます。
+            - クリックすると承認ポリシーパレットからいつでも `自動判定` や `確認あり` へ戻せます。
+            """),
+      ]
+    ]
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      cwd: "/Users/demo/github/orbe",
+      sessions: base.sessions,
+      entriesBySession: entriesBySession,
+      inquiries: [],
+      approvalPolicy: .never
+    )
+    model.configurePreviewInteraction(
+      isLive: true,
+      hasRunningTurn: false,
+      approvalPolicy: .never
+    )
+    return model
+  }
+
   static func harnessSessionsPaletteModel(
     activeSessionId: String = "s6"
   ) -> HarnessSessionsPaletteModel {
@@ -196,6 +260,8 @@ extension DesignSceneFixtures {
     inquiries: [HarnessInquiry],
     hasRunningTurn: Bool,
     isModelSwitching: Bool = false,
+    approvalPolicy: HarnessApprovalPolicy = .auto,
+    isApprovalPolicySwitching: Bool = false,
     queuedHumanInputs: [String] = [],
     actions: HarnessStreamActions = .none
   ) -> HarnessStreamModel {
@@ -221,12 +287,16 @@ extension DesignSceneFixtures {
       sessions: base.sessions,
       entriesBySession: entriesBySession,
       inquiries: inquiries,
+      approvalPolicy: approvalPolicy,
+      isApprovalPolicySwitching: isApprovalPolicySwitching,
       actions: actions
     )
     model.configurePreviewInteraction(
       isLive: true,
       hasRunningTurn: hasRunningTurn,
       isModelSwitching: isModelSwitching,
+      approvalPolicy: approvalPolicy,
+      isApprovalPolicySwitching: isApprovalPolicySwitching,
       queuedHumanInputs: queuedHumanInputs
     )
     return model

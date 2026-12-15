@@ -176,6 +176,7 @@ extension HarnessInquiryDockModel {
     inquiryId: String,
     permission: HarnessPermissionInquiry
   ) {
+    guard !isApprovalPolicyBusy else { return }
     let count = permission.options.count
     guard count > 0 else { return }
     var draft = permissionDraft(for: inquiryId)

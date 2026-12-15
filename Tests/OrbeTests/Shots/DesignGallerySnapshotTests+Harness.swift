@@ -75,11 +75,26 @@ extension DesignGallerySnapshotTests {
       ),
       dir: dir)
 
+    try writeInteractiveHarnessPair(
+      InteractiveHarnessShot(
+        name: "harness_approval_policy_never.png",
+        size: size,
+        focus: .composer,
+        makeModel: { DesignSceneFixtures.harnessApprovalPolicyNeverModel() }
+      ),
+      dir: dir)
+
     let paletteSize = NSSize(width: 680, height: 520)
     let modelPalette = DesignSceneFixtures.harnessModelPaletteModel(withError: true)
     try writePNG(
       harnessPaletteStage(modelPalette.render, canvas: paletteSize),
       size: paletteSize, name: "harness_palette_model.png", dir: dir)
+
+    let approvalPalette = DesignSceneFixtures.harnessApprovalPolicyPaletteModel(
+      currentPolicy: .auto, withError: false)
+    try writePNG(
+      harnessPaletteStage(approvalPalette.render, canvas: paletteSize),
+      size: paletteSize, name: "harness_palette_approval_policy.png", dir: dir)
 
     let sessionsPalette = DesignSceneFixtures.harnessSessionsPaletteModel(activeSessionId: "s6")
     try writePNG(

@@ -33,6 +33,10 @@ extension L10n {
       "応答可能な選択肢がありません。下の停止ボタンから会話を中断できます。",
       "No response options are available. You can interrupt the conversation using the stop button below."
     ),
+    .harnessInquiryElevateToNever: (
+      "この会話は確認なしで続ける",
+      "Continue this conversation without confirmation"
+    ),
     .harnessInquiryCounter: ("%lld / %lld", "%lld / %lld"),
     .harnessInquiryPreviousLabel: ("前の問い合わせ", "Previous inquiry"),
     .harnessInquiryNextLabel: ("次の問い合わせ", "Next inquiry"),
@@ -110,5 +114,26 @@ extension L10n {
     .harnessSessionSuspended: ("休止", "Suspended"),
     .harnessSessionCurrentTag: ("閲覧中", "Viewing"),
     .harnessSessionWaitingBadge: ("待ち %lld", "%lld waiting"),
+    .harnessApprovalPaletteBreadcrumb: ("承認ポリシー", "Approval Policy"),
+    .harnessApprovalPaletteErrorFallback: (
+      "承認ポリシーの切り替えに失敗しました。",
+      "Failed to switch the approval policy."
+    ),
+    .harnessApprovalBlockerClosing: (
+      "会話が終了処理中のため承認ポリシーを切り替えられません。",
+      "Cannot switch approval policy while the conversation is closing."
+    ),
+    .harnessApprovalBlockerSwitching: (
+      "承認ポリシーを切り替えています…",
+      "Switching approval policy…"
+    ),
+    .harnessApprovalBlockerModelSwitching: (
+      "モデル切替の実行中は承認ポリシーを切り替えられません。",
+      "Cannot switch approval policy while switching models."
+    ),
+    .harnessApprovalBlockerNotReady: (
+      "親セッションが接続完了状態ではないため承認ポリシーを切り替えられません。",
+      "Cannot switch approval policy while the parent session is not ready."
+    ),
   ]
 }

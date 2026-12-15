@@ -129,6 +129,10 @@ extension WindowController {
         guard let self, let tab else { return }
         self.showHarnessModelPalette(for: tab)
       },
+      onOpenApprovalPolicyPalette: { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        self.showHarnessApprovalPolicyPalette(for: tab)
+      },
       onOpenSessionsPalette: { [weak self, weak tab] in
         guard let self, let tab else { return }
         self.showHarnessSessionsPalette(for: tab)

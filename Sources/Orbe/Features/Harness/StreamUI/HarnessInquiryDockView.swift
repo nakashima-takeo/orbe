@@ -47,7 +47,8 @@ struct HarnessInquiryDockView: View {
         HarnessInquiryPermissionView(
           inquiryId: inquiry.id,
           permission: permission,
-          model: model
+          model: model,
+          stream: stream
         )
         .id(inquiry.id)
       }

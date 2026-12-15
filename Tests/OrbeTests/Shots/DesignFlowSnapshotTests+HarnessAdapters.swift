@@ -53,6 +53,53 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
+  func testSettingsPaletteHarnessApprovalPolicy() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.fontSize] = 14
+    global[SettingKeys.defaultAgent] = "claude"
+    let settings = SettingsPaletteModel(
+      values: ScopedSettingsValues(scope: .global, global: global),
+      fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
+      localization: LocalizationStore(language: .ja))
+    let stage = NSSize(width: 500, height: 500)
+    let rowIdx = try XCTUnwrap(settings.rootRowIndex(for: .harnessApprovalPolicy))
+
+    try flow(
+      "settings_palette_harness_approval_policy", size: stage,
+      render: {
+        paletteSnapshot(settings.render, canvas: stage)
+          .environment(\.localization, LocalizationStore(language: .ja))
+      },
+      steps: [
+        ("root", { settings.render.selected = rowIdx }),
+        ("subpalette", { settings.render.onActivate() }),
+        (
+          "set_global_ask",
+          {
+            settings.render.selected = 0
+            settings.render.onActivate()
+          }
+        ),
+        (
+          "workspace_inherited",
+          {
+            settings.render.selected = 0
+            settings.render.onActivate()
+            settings.render.selected = rowIdx
+          }
+        ),
+        (
+          "workspace_override_never",
+          {
+            settings.render.onActivate()
+            settings.render.selected = 2
+            settings.render.onActivate()
+          }
+        ),
+        ("workspace_reset", { settings.render.onDelete() }),
+      ])
+  }
+
   func testSettingsPaletteHarnessAdapters() throws {
     let env = try makeAdaptersFlowEnv()
     defer { env.configStore.close() }
