@@ -308,6 +308,7 @@ final class EditorPaneView: NSView {
     changesListPendingSync = nil
     scm.isShown = false
     scm.isLive = false
+    commitDetails.isLive = false
     commitDetails.invalidate()
     commitDetails = CommitDetailStore(root: root)
     wireCommitDetails()

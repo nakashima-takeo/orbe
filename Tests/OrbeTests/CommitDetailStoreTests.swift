@@ -149,6 +149,43 @@ final class CommitDetailStoreTests: OrbeTestCase {
     XCTAssertEqual(settledCount, 0)
   }
 
+  /// 待機中は `RootFiles` を握らず、`isLive = false` で解決待ちの `RootFiles` も即手放し、`isLive = true` で再開できる。
+  func testDoesNotRetainRootFilesWhenIdleAndReleasesWaitingFilesWhenNotLive() throws {
+    let repo = try TempGitRepo()
+    let oid = repo.head()
+    let store = CommitDetailStore(root: repo.root)
+    addTeardownBlock { @MainActor in store.invalidate() }
+
+    weak var idleService: RootFiles?
+    autoreleasepool {
+      let strong = RootFiles.shared(for: repo.root)
+      idleService = strong
+      XCTAssertNotNil(idleService)
+    }
+    pumpMain(until: { idleService == nil }, "待機中の CommitDetailStore は RootFiles を保持しない")
+
+    weak var waitingService: RootFiles?
+    autoreleasepool {
+      store.isLive = true
+      store.load(oid)
+      waitingService = RootFiles.shared(for: repo.root)
+      XCTAssertNotNil(waitingService, "前提: 未解決待ちの間は CommitDetailStore が RootFiles を保持する")
+      XCTAssertEqual(store.entries[oid], .loading)
+      store.isLive = false
+    }
+    pumpMain(until: { waitingService == nil }, "isLive = false で解決待ちの RootFiles を手放す")
+
+    store.isLive = true
+    pumpMain(until: { store.detail(oid: oid) != nil }, "isLive = true で未解決の読み込みを再開して完了する")
+    weak var afterLoadService: RootFiles?
+    autoreleasepool {
+      let strong = RootFiles.shared(for: repo.root)
+      afterLoadService = strong
+      XCTAssertNotNil(afterLoadService)
+    }
+    pumpMain(until: { afterLoadService == nil }, "読み込み完了後も RootFiles を保持し続けない")
+  }
+
   /// 進行中 `.loading` への `reloadIncomplete` は新世代で再起動し、後から到着する古い世代の失敗応答は
   /// 世代番号で破棄されて `.loaded` キャッシュを壊さない。
   func testReloadIncompleteRestartsInFlightLoadingAndDropsStaleGenerationResponse() throws {
