@@ -160,50 +160,92 @@ extension HarnessHub {
     }
   }
 
+  enum PendingChildIsolation {
+    case activeTurn(HarnessSession)
+    case releaseOnly(HarnessSession)
+  }
+
   func isolateFailedChildren(_ failed: [(HarnessSession, String)]) async {
-    for (child, reason) in failed {
+    let pending = prepareChildIsolationSync(failed)
+    await finishChildIsolationAsync(pending)
+  }
+
+  /// 失敗子の同期封鎖フェーズ（`await` なし）。
+  /// `forcedFailureReason` 設定・問い合わせ一括閉鎖・`cancelConnection`・開始待ち失敗報告を
+  /// 1 回のメインスレッドターン内で完結させ、隔離待機窓中の遅延許可やツール実行すり抜けを防ぐ。
+  func prepareChildIsolationSync(
+    _ failed: [(HarnessSession, String)]
+  ) -> [PendingChildIsolation] {
+    guard !closing, !failed.isEmpty else { return [] }
+    let targets = failed.filter { !$0.0.isRoot }
+    guard !targets.isEmpty else { return [] }
+
+    for (child, reason) in targets {
       if let turn = child.turn, turn.forcedFailureReason == nil {
         turn.forcedFailureReason = reason
       }
     }
-    for (child, reason) in failed {
-      guard !closing else { return }
-      await isolateChildForApprovalPolicyMismatch(child, reason: reason)
+
+    var activeTurnInquiryIds: Set<String> = []
+    var activeTurnChildren: [HarnessSession] = []
+    for (child, _) in targets where child.turn != nil {
+      activeTurnInquiryIds.insert(child.id)
+      for descendant in collectDescendants(of: child.id) {
+        activeTurnInquiryIds.insert(descendant.id)
+      }
+      activeTurnChildren.append(child)
+    }
+    if inquiryQueue.close(forSessions: activeTurnInquiryIds) {
+      notify(.inquiriesChanged)
+    }
+
+    var pending: [PendingChildIsolation] = []
+    for child in activeTurnChildren {
+      child.cancelConnection()
+      pending.append(.activeTurn(child))
+    }
+
+    for (child, reason) in targets where child.turn == nil {
+      if child.hasStartingInbox, !child.hasForcedFailureInLineage {
+        _ = child.scrubInboxForSubtreeQuiesce()
+        onChildConnectFailed(child, reason: reason)
+      }
+      pending.append(.releaseOnly(child))
+    }
+    return pending
+  }
+
+  func finishChildIsolationAsync(_ pending: [PendingChildIsolation]) async {
+    guard !pending.isEmpty else { return }
+    await withTaskGroup(of: Void.self) { group in
+      for item in pending {
+        group.addTask { @MainActor [weak self] in
+          guard let self else { return }
+          switch item {
+          case .activeTurn(let child):
+            await self.finishActiveTurnChildIsolation(child)
+          case .releaseOnly(let child):
+            guard !self.closing else { return }
+            await child.releaseConnection(exited: false)
+          }
+        }
+      }
     }
   }
 
-  func isolateChildForApprovalPolicyMismatch(
-    _ child: HarnessSession,
-    reason: String
-  ) async {
-    guard !closing, !child.isRoot else { return }
-    if let turn = child.turn {
-      if turn.forcedFailureReason == nil { turn.forcedFailureReason = reason }
-      if inquiryQueue.close(forSessions: [child.id]) {
-        notify(.inquiriesChanged)
-      }
-      child.cancelConnection()
-      if let pump = child.pumpTask {
-        await HarnessSession.waitForTask(pump, grace: cancelGrace)
-      }
-      if child.pumpTask != nil {
-        let detached = await child.detachAndCloseConnection()
-        if let pump = child.pumpTask {
-          await pump.value
-        }
-        if detached {
-          child.finalizeConnectionRelease(exited: false)
-        }
-        return
-      }
-      guard !closing else { return }
-      await child.releaseConnection(exited: false)
-      return
+  private func finishActiveTurnChildIsolation(_ child: HarnessSession) async {
+    if let pump = child.pumpTask {
+      await HarnessSession.waitForTask(pump, grace: cancelGrace)
     }
-    if child.hasStartingInbox {
-      _ = child.scrubInboxForSubtreeQuiesce()
-      onChildConnectFailed(child, reason: reason)
-      await child.releaseConnection(exited: false)
+    guard !closing else { return }
+    if child.pumpTask != nil {
+      let detached = await child.detachAndCloseConnection()
+      if let pump = child.pumpTask {
+        await pump.value
+      }
+      if detached {
+        child.finalizeConnectionRelease(exited: false)
+      }
       return
     }
     await child.releaseConnection(exited: false)

@@ -278,8 +278,10 @@ extension HarnessHub {
       }
     }
 
+    let pendingIsolation = prepareChildIsolationSync(
+      childOutcomes.failed.map { ($0.session, $0.reason) })
     resumeDrainedPermissions(drainedToResume)
-    await isolateFailedChildren(childOutcomes.failed.map { ($0.session, $0.reason) })
+    await finishChildIsolationAsync(pendingIsolation)
     guard !closing else { return .switched(context.newPolicy) }
 
     await convergeUnsyncedReadyChildren(

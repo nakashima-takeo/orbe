@@ -128,7 +128,17 @@ final class HarnessSession {
   var roleSource: HarnessRoleSource? { roleIdentity?.source }
   var isRoot: Bool { parent == nil }
   var hasStartingInbox: Bool { inbox.contains(where: \.startsTurn) }
-  var acceptsTools: Bool { turn != nil && turn?.cancelled == nil && !stopped }
+  var hasForcedFailureInLineage: Bool {
+    var cursor: HarnessSession? = self
+    while let current = cursor {
+      if current.turn?.forcedFailureReason != nil { return true }
+      cursor = current.parent
+    }
+    return false
+  }
+  var acceptsTools: Bool {
+    turn != nil && turn?.cancelled == nil && !stopped && !hasForcedFailureInLineage
+  }
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
   var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
 
