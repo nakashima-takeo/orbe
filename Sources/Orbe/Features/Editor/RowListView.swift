@@ -39,6 +39,8 @@ final class RowListView<Source: RowListSource>: NSView {
   private var pointerIsInside = false
   /// 1 クリック目で当たった部品の番号（2 クリック目以降は同じ部品だけを通し、地や別部品からの誤発火を防ぐ）。
   private var multiClickControl: Int?
+  /// 1 クリック目で当たった行の番号（2 クリック目以降が別行へ落ちたときの `doubleClick` 誤発火を防ぐ）。
+  private var multiClickRow: Int?
   private var slots: [Source.RowView] = []
 
   /// 選んでいる行の番号（源の選択を写したもの）。
@@ -67,7 +69,7 @@ final class RowListView<Source: RowListSource>: NSView {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     endPressGuard()
-    multiClickControl = nil
+    clearMultiClick()
     guard window != nil else { return }
     applyFocusRequest()
     // 列が出た更新そのものには載せず、次の周回で済ませる。
@@ -233,9 +235,14 @@ final class RowListView<Source: RowListSource>: NSView {
   // MARK: - ポインタ
 
   /// ポインタが列に入った・中で動いた（`inside`）、出た・外で動いた・列が窓に載り直した（`!inside`）。
+  private func clearMultiClick() {
+    multiClickControl = nil
+    multiClickRow = nil
+  }
+
   func pointerMoved(inside: Bool) {
     pointerIsInside = inside
-    if !inside { multiClickControl = nil }
+    if !inside { clearMultiClick() }
     updatePointer()
   }
 
@@ -294,11 +301,9 @@ final class RowListView<Source: RowListSource>: NSView {
     pointerIsInside = true
     if source.acceptsFocus { window?.makeFirstResponder(self) }
     let point = convert(event.locationInWindow, from: nil)
-    guard let row = row(at: point) else {
-      multiClickControl = nil
-      return
-    }
+    guard let row = row(at: point) else { return clearMultiClick() }
     if let slot = slot(showing: row), let control = slot.control(at: convert(point, to: slot)) {
+      multiClickRow = nil
       if event.clickCount <= 1 {
         multiClickControl = control.id
       } else if multiClickControl != control.id {
@@ -320,8 +325,9 @@ final class RowListView<Source: RowListSource>: NSView {
     }
     if event.clickCount <= 1 {
       multiClickControl = nil
+      multiClickRow = row
       source.click(row, in: drawn)
-    } else if multiClickControl == nil {
+    } else if multiClickControl == nil, multiClickRow == row {
       source.doubleClick(row, in: drawn)
     }
   }
@@ -333,7 +339,7 @@ final class RowListView<Source: RowListSource>: NSView {
 
   override func keyDown(with event: NSEvent) {
     releaseAnchor()
-    multiClickControl = nil
+    clearMultiClick()
     keyIsRepeat = event.isARepeat
     defer { keyIsRepeat = false }
     interpretKeyEvents([event])
