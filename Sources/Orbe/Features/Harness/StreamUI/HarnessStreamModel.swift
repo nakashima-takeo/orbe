@@ -57,6 +57,7 @@ final class HarnessStreamModel {
 
   let rootSessionId = "s1"
   let actions: HarnessStreamActions
+  let localization: LocalizationStore
   let focusCoordinator = HarnessFocusCoordinator()
   let inquiryDock = HarnessInquiryDockModel()
   let composer = HarnessComposerModel()
@@ -106,9 +107,14 @@ final class HarnessStreamModel {
 
   var boundBody: HarnessTabBody? { body }
 
-  init(body: HarnessTabBody, actions: HarnessStreamActions = .none) {
+  init(
+    body: HarnessTabBody,
+    actions: HarnessStreamActions = .none,
+    localization: LocalizationStore = LocalizationStore(language: .systemDefault)
+  ) {
     self.body = body
     self.actions = actions
+    self.localization = localization
     inquiryDock.attach(stream: self)
     composer.attach(stream: self)
     bindFocusCoordinator()
@@ -118,10 +124,15 @@ final class HarnessStreamModel {
     }
   }
 
-  private init(preview: PreviewSource, actions: HarnessStreamActions) {
+  private init(
+    preview: PreviewSource,
+    actions: HarnessStreamActions,
+    localization: LocalizationStore
+  ) {
     self.body = nil
     self.previewSource = preview
     self.actions = actions
+    self.localization = localization
     inquiryDock.attach(stream: self)
     composer.attach(stream: self)
     bindFocusCoordinator()
@@ -132,43 +143,6 @@ final class HarnessStreamModel {
     focusCoordinator.onActiveFocusChange = { [weak self] focus in
       self?.composer.setComposerFocused(focus == .composer)
     }
-  }
-
-  static func preview(
-    screenMode: HarnessStreamScreenMode,
-    cwd: String = "/Users/demo/orbe",
-    sessions: [HarnessStreamSessionSummary] = [],
-    entriesBySession: [String: [HarnessEntry]] = [:],
-    pendingBySession: [String: [HarnessPendingEntry]] = [:],
-    activeGroupsByParent: [String: [HarnessGroupTracker.GroupSnapshot]] = [:],
-    inquiries: [HarnessInquiry] = [],
-    waitsBySession: [String: [HarnessWait]] = [:],
-    inspectedSessionId: String? = nil,
-    expandAllLogs: Bool = false,
-    approvalPolicy: HarnessApprovalPolicy = .auto,
-    isApprovalPolicySwitching: Bool = false,
-    actions: HarnessStreamActions = .none
-  ) -> HarnessStreamModel {
-    let source = PreviewSource(
-      screenMode: screenMode,
-      cwd: cwd,
-      sessions: sessions,
-      entriesBySession: entriesBySession,
-      pendingBySession: pendingBySession,
-      activeGroupsByParent: activeGroupsByParent,
-      inquiries: inquiries,
-      waitsBySession: waitsBySession,
-      approvalPolicy: approvalPolicy,
-      isApprovalPolicySwitching: isApprovalPolicySwitching
-    )
-    let model = HarnessStreamModel(preview: source, actions: actions)
-    if let inspectedSessionId {
-      model.inspectSession(inspectedSessionId)
-    }
-    if expandAllLogs {
-      model.toggleExpandAllLogs()
-    }
-    return model
   }
 
   func handleBodyChange(_ change: HarnessTabBody.Change) {
@@ -372,5 +346,46 @@ final class HarnessStreamModel {
   func clearCurrentSessionReuseTables() {
     currentSessionMarkdownReuse.removeAll()
     currentSessionDiffReuse.removeAll()
+  }
+}
+
+extension HarnessStreamModel {
+  static func preview(
+    screenMode: HarnessStreamScreenMode,
+    cwd: String = "/Users/demo/orbe",
+    sessions: [HarnessStreamSessionSummary] = [],
+    entriesBySession: [String: [HarnessEntry]] = [:],
+    pendingBySession: [String: [HarnessPendingEntry]] = [:],
+    activeGroupsByParent: [String: [HarnessGroupTracker.GroupSnapshot]] = [:],
+    inquiries: [HarnessInquiry] = [],
+    waitsBySession: [String: [HarnessWait]] = [:],
+    inspectedSessionId: String? = nil,
+    expandAllLogs: Bool = false,
+    approvalPolicy: HarnessApprovalPolicy = .auto,
+    isApprovalPolicySwitching: Bool = false,
+    actions: HarnessStreamActions = .none,
+    localization: LocalizationStore = LocalizationStore(language: .systemDefault)
+  ) -> HarnessStreamModel {
+    let source = PreviewSource(
+      screenMode: screenMode,
+      cwd: cwd,
+      sessions: sessions,
+      entriesBySession: entriesBySession,
+      pendingBySession: pendingBySession,
+      activeGroupsByParent: activeGroupsByParent,
+      inquiries: inquiries,
+      waitsBySession: waitsBySession,
+      approvalPolicy: approvalPolicy,
+      isApprovalPolicySwitching: isApprovalPolicySwitching
+    )
+    let model = HarnessStreamModel(
+      preview: source, actions: actions, localization: localization)
+    if let inspectedSessionId {
+      model.inspectSession(inspectedSessionId)
+    }
+    if expandAllLogs {
+      model.toggleExpandAllLogs()
+    }
+    return model
   }
 }

@@ -18,7 +18,8 @@ extension HarnessHub {
   var modelSwitchBlocker: HarnessModelSwitchBlocker? {
     if closing { return .closing }
     let root = rootSession
-    if root.isModelSwitching || isApprovalPolicySwitching { return .switching }
+    if root.isModelSwitching { return .switching }
+    if isApprovalPolicySwitching { return .approvalPolicySwitching }
     if root.process != .ready || root.connection == nil { return .notReady }
     if root.turn != nil || root.hasStartingInbox { return .turnActive }
     return nil

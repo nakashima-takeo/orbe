@@ -332,7 +332,11 @@ extension HarnessInquiryDockModel {
     guard !isApprovalPolicyBusy, let stream, stream.isLive, stream.approvalPolicy != .never else {
       return
     }
-    guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
+    guard let inquiry = activeInquiry,
+      inquiry.id == inquiryId,
+      case .permission(let permission) = inquiry.kind,
+      !permission.options.isEmpty
+    else { return }
     if let activatedAt = activeInquiryActivatedAt,
       monotonicNow() - activatedAt < Self.permissionClickGuardInterval
     {
@@ -345,8 +349,8 @@ extension HarnessInquiryDockModel {
       let result = await stream.elevateApprovalPolicyToNever()
       guard let self, self.activeInquiryId == inquiryId, self.stream?.isLive == true else { return }
       if case .rejected(let reason) = result {
-        self.errorMessage = HarnessTextSanitizer.sanitizeErrorMessage(
-          reason, fallback: "承認ポリシーを切り替えられませんでした。")
+        let fallback = stream.localization.string(.harnessApprovalPaletteErrorFallback)
+        self.errorMessage = HarnessTextSanitizer.sanitizeErrorMessage(reason, fallback: fallback)
       }
     }
   }

@@ -2055,6 +2055,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPaletteErrorFallback
   case harnessModelBlockerClosing
   case harnessModelBlockerSwitching
+  case harnessModelBlockerApprovalSwitching
   case harnessModelBlockerNotReady
   case harnessModelBlockerTurnActive
   case harnessSessionsPaletteHintOpen

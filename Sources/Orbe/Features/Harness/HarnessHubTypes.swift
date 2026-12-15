@@ -79,6 +79,7 @@ enum HarnessSetModelResult: Equatable, Sendable {
 enum HarnessModelSwitchBlocker: Equatable, Sendable {
   case closing
   case switching
+  case approvalPolicySwitching
   case notReady
   case turnActive
 }

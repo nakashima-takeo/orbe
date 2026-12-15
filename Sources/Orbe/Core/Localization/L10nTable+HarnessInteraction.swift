@@ -98,6 +98,10 @@ extension L10n {
       "モデルを切り替えています…",
       "Switching model…"
     ),
+    .harnessModelBlockerApprovalSwitching: (
+      "承認ポリシーを切り替えています…",
+      "Switching approval policy…"
+    ),
     .harnessModelBlockerNotReady: (
       "親セッションが接続完了状態ではないためモデルを切り替えられません。",
       "Cannot switch models while the parent session is not ready."
