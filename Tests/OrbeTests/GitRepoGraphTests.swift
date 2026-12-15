@@ -129,5 +129,79 @@ final class GitRepoGraphTests: OrbeTestCase {
     let commits = try XCTUnwrap(graph(git)).commits
     XCTAssertEqual(commits.map(\.subject), ["signed é", "init"])
     XCTAssertEqual(commits.first?.oid, repo.head())
+    XCTAssertEqual(commits.first?.author, "t")
+    XCTAssertNotNil(commits.first?.authoredAt)
+    XCTAssertEqual(commits.first?.isMerge, false)
+  }
+
+  /// マージコミットは通常リポジトリでも浅いクローン境界でも `isMerge == true` として返る。
+  func testMergeCommitIsDetectedEvenAtShallowBoundary() throws {
+    let bare = repo.addOrigin()
+    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
+    try repo.write("f.txt", "feat\n")
+    XCTAssertTrue(repo.git(["add", "f.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "feat work"]).isSuccess)
+    XCTAssertTrue(repo.git(["switch", "-q", "main"]).isSuccess)
+    try repo.write("m.txt", "main\n")
+    XCTAssertTrue(repo.git(["add", "m.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "main work"]).isSuccess)
+    XCTAssertTrue(repo.git(["merge", "--no-ff", "-qm", "merge feat", "feat"]).isSuccess)
+    XCTAssertTrue(repo.git(["push", "-q", "origin", "main"]).isSuccess)
+    let mergeOid = repo.head()
+
+    let full = try XCTUnwrap(graph(try repo.open())).commits
+    XCTAssertEqual(full.first?.oid, mergeOid)
+    XCTAssertEqual(full.first?.isMerge, true)
+    XCTAssertEqual(full.dropFirst().first?.isMerge, false)
+
+    // file:// URL 経由で --depth=1 クローンを作り、マージコミットを浅い境界にする。
+    let shallowDir = TestScratch.caseDir.appendingPathComponent(
+      "shallow-merge-\(UUID().uuidString)")
+    XCTAssertTrue(
+      GitRunner.shared.runSync(
+        ["clone", "-q", "--depth=1", "file://" + bare, shallowDir.path], cwd: repo.dir.path
+      ).isSuccess)
+    let shallowGit = try openRepo(at: shallowDir.path)
+    XCTAssertTrue(shallowGit.isShallowBoundary(mergeOid), "前提: マージコミットが浅い境界")
+    let shallowCommits = try XCTUnwrap(graph(shallowGit)).commits
+    XCTAssertEqual(shallowCommits.map(\.oid), [mergeOid])
+    XCTAssertEqual(shallowCommits.first?.isMerge, true, "浅い境界でも生ヘッダからマージを補完する")
+  }
+
+  /// encoding ヘッダ無しの非 UTF-8 著者・題名でも U+FFFD 置換で落ちずに読める。
+  func testNonUTF8AuthorAndSubjectAreDecodedLossily() throws {
+    let tree = repo.git(["rev-parse", "HEAD^{tree}"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let parent = repo.head()
+    var raw = Data("tree \(tree)\nparent \(parent)\nauthor ".utf8)
+    raw.append(contentsOf: [0x61, 0xFF, 0x62])  // 不正 UTF-8 バイトを含む著者
+    raw.append(Data(" <a@example.com> 1700000000 +0000\n".utf8))
+    raw.append(Data("committer t <t@example.com> 1700000000 +0000\n\n".utf8))
+    raw.append(Data("subj ".utf8))
+    raw.append(contentsOf: [0xFE, 0xFF])  // 不正 UTF-8 バイトを含む題名
+    raw.append(Data("\n".utf8))
+    let hashed = GitRunner.shared.runSync(
+      ["hash-object", "-t", "commit", "-w", "--stdin"], cwd: repo.dir.path, stdin: raw)
+    XCTAssertTrue(hashed.isSuccess)
+    let oid = hashed.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+    XCTAssertTrue(repo.git(["reset", "-q", "--hard", oid]).isSuccess)
+
+    let commits = try XCTUnwrap(graph(try repo.open())).commits
+    let head = try XCTUnwrap(commits.first)
+    XCTAssertEqual(head.oid, oid)
+    XCTAssertEqual(head.author, "a\u{FFFD}b")
+    XCTAssertEqual(head.subject, "subj \u{FFFD}\u{FFFD}")
+    XCTAssertEqual(head.authoredAt, Date(timeIntervalSince1970: 1_700_000_000))
+  }
+
+  private func openRepo(at path: String) throws -> GitRepo {
+    var opened: GitRepo?
+    let done = expectation(description: "open \(path)")
+    GitRepo.open(cwd: path) {
+      opened = $0
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 20)
+    return try XCTUnwrap(opened)
   }
 }
