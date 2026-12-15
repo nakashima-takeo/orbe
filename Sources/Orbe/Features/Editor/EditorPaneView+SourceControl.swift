@@ -86,7 +86,7 @@ extension EditorPaneView {
   /// ソース管理パネルが見えている（左の列が開いていて、ソース管理のパネルを出している）。
   var showsSourceControl: Bool { sidebar.isOpen && shell.panel == .sourceControl }
 
-  /// 焦点がソース管理パネルの変更の列（列のために面が預かっている焦点を含む）か絞り込みの欄にあるか。
+  /// 焦点がソース管理パネルの列（変更の列またはグラフのコミット列。列のために面が預かっている焦点を含む）か絞り込みの欄にあるか。
   var focusIsInSourceControl: Bool {
     showsSourceControl
       && (scm.isFilterFocused
@@ -182,7 +182,9 @@ extension EditorPaneView {
   /// 変更の列の ⌘↑——どの行を選んでいても、何も選んでいなくても、コミットのポップアップを開く（開いていれば何もしない）。
   /// 扱ったら true。
   func handleSourceControlKey(_ event: NSEvent) -> Bool {
-    guard focusIsInSourceControl, scm.isListFocused else { return false }
+    guard focusIsInSourceControl, scm.tab == .changes, scm.isChangesListFocused else {
+      return false
+    }
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags == [.command], event.specialKey == .upArrow else { return false }
     commitPopup.open()

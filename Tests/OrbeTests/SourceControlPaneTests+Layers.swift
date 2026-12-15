@@ -278,12 +278,8 @@ extension SourceControlPaneTests {
     XCTAssertFalse(pane.commitPopup.isOpen, "前提: ポップアップは閉じている")
 
     let upArrow = String(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!)
-    XCTExpectFailure(
-      "仕様では ⌘↑ は変更の列限定だが、handleSourceControlKey がタブを確認せず ScmPanel.isListFocused を見ているためグラフ列でも開く"
-    ) {
-      XCTAssertFalse(pane.performKeyEquivalent(with: .key(upArrow)))
-      XCTAssertFalse(pane.commitPopup.isOpen)
-    }
+    XCTAssertFalse(pane.performKeyEquivalent(with: .key(upArrow)))
+    XCTAssertFalse(pane.commitPopup.isOpen)
   }
 
   private func holdGraphArrow(

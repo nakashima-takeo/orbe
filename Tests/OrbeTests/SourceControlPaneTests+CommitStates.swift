@@ -324,11 +324,7 @@ extension SourceControlPaneTests {
       until: { pane.scm.tab == .graph && pane.diffList?.files.map(\.path) == ["u1.txt"] },
       "未 push コミットがグラフタブで開く")
 
-    XCTExpectFailure(
-      "一覧行から開いた操作は画面選択として記録する仕様だが、openUnpushedCommit が selectScreen(.changes) を呼んでいない"
-    ) {
-      XCTAssertEqual(editor.chosenScreen, .changes)
-    }
+    XCTAssertEqual(editor.chosenScreen, .changes)
   }
 
   // MARK: - 補助

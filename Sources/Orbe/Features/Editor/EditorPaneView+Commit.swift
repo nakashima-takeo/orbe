@@ -77,6 +77,7 @@ extension EditorPaneView {
 
   /// 変更タブ下部の「未 push のコミット」押下——対象を展開・読み込みしてグラフタブで開き、左列の該当行へ焦点を渡す。
   func openUnpushedCommit(_ oid: String) {
+    guard let group else { return }
     commitDetails.load(oid)
     scm.commitTree.expand(oid)
     guard (try? showCommitList(oid: oid, origin: .changes)) != nil else {
@@ -84,6 +85,7 @@ extension EditorPaneView {
       return
     }
     revealListRow(.commit(oid: oid, origin: .changes))
+    group.editor.selectScreen(.changes)
     returnFocus(to: .list)
   }
 
