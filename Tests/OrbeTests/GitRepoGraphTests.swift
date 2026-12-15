@@ -166,6 +166,39 @@ final class GitRepoGraphTests: OrbeTestCase {
     let shallowCommits = try XCTUnwrap(graph(shallowGit)).commits
     XCTAssertEqual(shallowCommits.map(\.oid), [mergeOid])
     XCTAssertEqual(shallowCommits.first?.isMerge, true, "浅い境界でも生ヘッダからマージを補完する")
+
+    // 非マージコミットが浅い境界の場合は isMerge == false のまま。
+    try repo.write("plain.txt", "plain\n")
+    XCTAssertTrue(repo.git(["add", "plain.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "plain commit"]).isSuccess)
+    XCTAssertTrue(repo.git(["push", "-q", "origin", "main"]).isSuccess)
+    let plainOid = repo.head()
+
+    let shallowPlainDir = TestScratch.caseDir.appendingPathComponent(
+      "shallow-plain-\(UUID().uuidString)")
+    XCTAssertTrue(
+      GitRunner.shared.runSync(
+        ["clone", "-q", "--depth=1", "file://" + bare, shallowPlainDir.path], cwd: repo.dir.path
+      ).isSuccess)
+    let shallowPlainGit = try openRepo(at: shallowPlainDir.path)
+    XCTAssertTrue(shallowPlainGit.isShallowBoundary(plainOid), "前提: 非マージコミットが浅い境界")
+    let plainCommits = try XCTUnwrap(graph(shallowPlainGit)).commits
+    XCTAssertEqual(plainCommits.map(\.oid), [plainOid])
+    XCTAssertEqual(plainCommits.first?.isMerge, false, "非マージの浅い境界は isMerge == false")
+  }
+
+  /// リポジトリの読み取り自体が失敗した場合は、初回コミット前の確定 0 件と区別して nil を返す。
+  func testReadFailureReturnsNilDistinctFromInitialEmptyGraph() throws {
+    let git = try repo.open()
+    let fresh = try TempGitRepo(initialCommit: false)
+    XCTAssertEqual(
+      graph(try fresh.open()), GitCommitGraph(commits: [], hasMore: false),
+      "対: 初回コミット前は空グラフを返す")
+
+    // HEAD を壊して git log / rev-parse とも管理外扱いのエラー（status 128）にする。
+    let headFile = (git.gitDir as NSString).appendingPathComponent("HEAD")
+    try Data("not-a-valid-head-entry\n".utf8).write(to: URL(fileURLWithPath: headFile))
+    XCTAssertNil(graph(git), "読み取り失敗は空グラフではなく nil を返す")
   }
 
   /// encoding ヘッダ無しの非 UTF-8 著者・題名でも U+FFFD 置換で落ちずに読める。

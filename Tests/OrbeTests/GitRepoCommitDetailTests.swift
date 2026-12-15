@@ -219,4 +219,90 @@ final class GitRepoCommitDetailTests: OrbeTestCase {
     XCTAssertEqual(loaded.body, "body \u{FFFD}")
     XCTAssertEqual(loaded.authoredAt, Date(timeIntervalSince1970: 1_700_000_100))
   }
+
+  /// 削除・バイナリ・内容変更を伴う rename・スペースやタブや先頭 `:` を含むパスを 1 回の `diff-tree` で正しく読み、
+  /// 非 UTF-8 パスが混在しても有効なファイルを落とさず返す。
+  func testDeletionBinaryModifiedRenameSpecialPathsAndNonUTF8Paths() throws {
+    let git = try openRepo()
+    try repo.write("remove.txt", "d1\nd2\n")
+    try repo.write("origin.txt", (1...10).map { "line \($0)\n" }.joined())
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "prepare edge files"]).isSuccess)
+
+    XCTAssertTrue(repo.git(["rm", "-q", "remove.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["mv", "origin.txt", "renamed with space.txt"]).isSuccess)
+    var editedLines = (1...10).map { "line \($0)\n" }
+    editedLines[4] = "line 5 edited\n"
+    editedLines.append("line 11\n")
+    try repo.write("renamed with space.txt", editedLines.joined())
+    try Data([0x00, 0x01, 0x02, 0xFF]).write(to: repo.url("image.bin"))
+    let specialPaths = [
+      "dir name/a\tb\"c.txt",
+      ":colon-start.txt",
+      "日本語 ファイル.txt",
+    ]
+    for path in specialPaths {
+      try repo.write(path, "hello\nworld\n")
+    }
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "edge cases"]).isSuccess)
+
+    let loaded = try detail(git, oid: repo.head()).get()
+    let byPath = Dictionary(uniqueKeysWithValues: loaded.files.map { ($0.path, $0) })
+
+    XCTAssertEqual(byPath["remove.txt"]?.status, .deleted)
+    XCTAssertEqual(byPath["remove.txt"]?.counts, GitLineCounts(added: 0, deleted: 2))
+    XCTAssertEqual(byPath["remove.txt"]?.isBinary, false)
+
+    XCTAssertEqual(byPath["image.bin"]?.status, .added)
+    XCTAssertEqual(byPath["image.bin"]?.counts, GitLineCounts(added: 0, deleted: 0))
+    XCTAssertEqual(byPath["image.bin"]?.isBinary, true)
+
+    XCTAssertEqual(byPath["renamed with space.txt"]?.status, .renamed)
+    XCTAssertEqual(byPath["renamed with space.txt"]?.originalPath, "origin.txt")
+    XCTAssertEqual(byPath["renamed with space.txt"]?.counts, GitLineCounts(added: 2, deleted: 1))
+
+    for path in specialPaths {
+      XCTAssertEqual(byPath[path]?.status, .added, path)
+      XCTAssertEqual(byPath[path]?.counts, GitLineCounts(added: 2, deleted: 0), path)
+    }
+    XCTAssertEqual(loaded.totalAdded, 8, "バイナリは 0 としてテキスト分だけ合算する")
+    XCTAssertEqual(loaded.totalDeleted, 3)
+
+    // 非 UTF-8 パスが混在しても全体を失敗させず、有効な UTF-8 ファイルだけを残す。
+    var mixed = Data(":000000 100644 0000000 1111111 A\0".utf8)
+    mixed.append(contentsOf: [0x62, 0xFF, 0x61, 0x64, 0x00])
+    mixed.append(Data(":000000 100644 0000000 2222222 A\0ok.txt\0".utf8))
+    mixed.append(Data("1\t0\t".utf8))
+    mixed.append(contentsOf: [0x62, 0xFF, 0x61, 0x64, 0x00])
+    mixed.append(Data("3\t0\tok.txt\0".utf8))
+    let parsed = try XCTUnwrap(GitRepo.parseCommitDiffTree(mixed))
+    XCTAssertEqual(parsed.map(\.path), ["ok.txt"])
+    XCTAssertEqual(parsed[0].counts, GitLineCounts(added: 3, deleted: 0))
+  }
+
+  /// コミット本文に `parent <sha>` 行が含まれていても、ヘッダの親と誤認せず初回コミットや単一親として扱う。
+  func testCommitBodyContainingParentHeaderLineIsNotMisreadAsParent() throws {
+    let fakeParent = String(repeating: "f", count: 40)
+    let fresh = try TempGitRepo(initialCommit: false)
+    try fresh.write("first.txt", "root\n")
+    XCTAssertTrue(fresh.git(["add", "first.txt"]).isSuccess)
+    XCTAssertTrue(
+      fresh.git(["commit", "-qm", "root commit\n\nparent \(fakeParent)\n"]).isSuccess)
+    let freshGit = try openRepo(at: fresh.dir.path)
+
+    let rootDetail = try detail(freshGit, oid: fresh.head()).get()
+    XCTAssertEqual(rootDetail.parents, [])
+    XCTAssertFalse(rootDetail.isMerge)
+    XCTAssertEqual(rootDetail.files.map(\.path), ["first.txt"])
+
+    try fresh.write("second.txt", "next\n")
+    XCTAssertTrue(fresh.git(["add", "second.txt"]).isSuccess)
+    XCTAssertTrue(
+      fresh.git(["commit", "-qm", "second\n\nparent \(fakeParent)\nparent \(fakeParent)\n"])
+        .isSuccess)
+    let childDetail = try detail(freshGit, oid: fresh.head()).get()
+    XCTAssertEqual(childDetail.parents.count, 1)
+    XCTAssertFalse(childDetail.isMerge)
+  }
 }
