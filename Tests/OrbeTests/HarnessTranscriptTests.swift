@@ -17,6 +17,27 @@ final class HarnessTranscriptTests: OrbeTestCase {
     "Skill", "Agent", "AskParent", "AskUserQuestion",
   ]
 
+  private static let nonAdvancingEntries: [HarnessEntry] = [
+    .autoApproved(title: "Skill"),
+    .groupHeld(group: "g", waitingFor: .turnEnd),
+    .groupDelivered(group: "g", children: ["s2"]),
+    .model(.init(result: .listed, requested: nil, current: nil, options: [], error: nil)),
+    .approvalPolicy(
+      .init(
+        result: .switched, policy: .never, requestedMode: "bypassPermissions",
+        appliedMode: "bypassPermissions", error: nil)),
+    .approvalPolicy(
+      .init(
+        result: .fallback, policy: .auto, requestedMode: "auto", appliedMode: "acceptEdits",
+        error: "fallback")),
+    .approvalPolicy(
+      .init(
+        result: .rejected, policy: .ask, requestedMode: "default", appliedMode: nil,
+        error: "rejected")),
+    .userAnswered(question: "q1", answers: ["yes"]),
+    .deadlock(waitingChildren: ["s2"]),
+  ]
+
   /// 世代更新契機（ターン開始・非自前ツール開始・6 種のツール受付/拒否）と非更新契機
   /// （思考・ツール完了・遅延差分・自動許可・組通知・モデル・回答）に従い最終発言を抽出し、
   /// 遅延 `.toolContent` では進行中発話を閉じない。
@@ -39,13 +60,9 @@ final class HarnessTranscriptTests: OrbeTestCase {
       kind: .claude,
       exposedTools: Self.allExposedTools
     )
-    transcript.add(.autoApproved(title: "Skill"))
-    transcript.add(.groupHeld(group: "g", waitingFor: .turnEnd))
-    transcript.add(.groupDelivered(group: "g", children: ["s2"]))
-    transcript.add(
-      .model(.init(result: .listed, requested: nil, current: nil, options: [], error: nil)))
-    transcript.add(.userAnswered(question: "q1", answers: ["yes"]))
-    transcript.add(.deadlock(waitingChildren: ["s2"]))
+    for nonAdvancing in Self.nonAdvancingEntries {
+      transcript.add(nonAdvancing)
+    }
     transcript.apply(.agentMessageChunk("後半"), kind: .claude, exposedTools: Self.allExposedTools)
 
     // 完了済みツールへの遅延 tool-content では進行中発話を確定しない。
