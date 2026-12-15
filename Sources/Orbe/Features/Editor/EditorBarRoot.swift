@@ -91,7 +91,7 @@ struct EditorBarRoot: View {
       }
     case .list(let list):
       itemButton(help: .editorBarChangedFiles) {
-        EditorReadableName(localization.string(Self.listTitle(list))) { title in
+        EditorReadableName(listTitle(list)) { title in
           Text(title)
             .font(Font.theme.editorItemButtonName)
             .foregroundStyle(Color.theme.textPrimary)
@@ -100,12 +100,14 @@ struct EditorBarRoot: View {
     }
   }
 
-  private static func listTitle(_ list: DiffListID) -> L10nKey {
+  private func listTitle(_ list: DiffListID) -> String {
     switch list {
-    case .allChanges: .editorScmAllChanges
-    case .section(.staged): .editorScmListTitleStaged
-    case .section(.changes): .editorScmListTitleChanges
-    case .pullRequestOverview: .editorPrOverviewAllChanges
+    case .allChanges: localization.string(.editorScmAllChanges)
+    case .section(.staged): localization.string(.editorScmListTitleStaged)
+    case .section(.changes): localization.string(.editorScmListTitleChanges)
+    case .pullRequestOverview: localization.string(.editorPrOverviewAllChanges)
+    case .commit(let oid, _):
+      localization.format(.editorCommitListTitle, String(oid.prefix(7)))
     }
   }
 

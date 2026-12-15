@@ -29,7 +29,7 @@ extension EditorDiffList {
     return DiffHeaderValue(
       header: facts.header, lineCounts: facts.lineCounts, navigation: facts.navigation,
       unresolvedCount: facts.unresolvedCount, stageState: facts.stageState,
-      isPullRequest: key.kind.isPullRequest,
+      style: key.kind.headerStyle,
       collapsed: shape == .files ? isCollapsed(key) : nil,
       rulesTop: shape == .files && (index[key] != 0 || lead?.rulesFirstHeader == true),
       language: surfaces.language())

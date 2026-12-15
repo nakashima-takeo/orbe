@@ -23,8 +23,18 @@ extension EditorPaneView {
   private func canOpenList(_ item: EditorShellModel.CurrentItem) -> Bool {
     switch item {
     case .file: true
-    case .diff(let subject): subject.key.kind.isPullRequest || !scm.changes.all.isEmpty
-    case .list(let id): id.screen == .pullRequest || !scm.changes.all.isEmpty
+    case .diff(let subject):
+      switch subject.key.kind {
+      case .pullRequest: true
+      case .workingTree, .staged, .allChanges: !scm.changes.all.isEmpty
+      case .commit: false
+      }
+    case .list(let id):
+      switch id {
+      case .pullRequestOverview: true
+      case .allChanges, .section: !scm.changes.all.isEmpty
+      case .commit: false
+      }
     }
   }
 

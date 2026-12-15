@@ -14,7 +14,7 @@ extension DiffHeaderPictureTests {
       mark: .none)
     let value = DiffHeaderValue(
       header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
-      stageState: .unstaged(canStage: true, canDiscard: true), isPullRequest: false,
+      stageState: .unstaged(canStage: true, canDiscard: true), style: .changes,
       collapsed: false, rulesTop: false, language: .ja)
 
     let normal = DiffHeaderPicture.compose(value, hovered: .discardFile, width: 900)
@@ -97,14 +97,14 @@ extension DiffHeaderPictureTests {
       let initial = DiffHeaderValue(
         header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
         stageState: .partial(DiffStageProgress(staged: 1, total: 2), canStage: true),
-        isPullRequest: false, collapsed: false, rulesTop: false, language: .ja)
+        style: .changes, collapsed: false, rulesTop: false, language: .ja)
       self.zone = DiffHeaderZone(derive: { initial })
     }
 
     func value(_ stageState: DiffHeaderStageState?) -> DiffHeaderValue {
       DiffHeaderValue(
         header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
-        stageState: stageState, isPullRequest: false, collapsed: false, rulesTop: false,
+        stageState: stageState, style: .changes, collapsed: false, rulesTop: false,
         language: .ja)
     }
 

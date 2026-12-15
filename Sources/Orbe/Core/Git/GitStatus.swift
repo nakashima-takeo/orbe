@@ -152,7 +152,7 @@ struct GitStatus: Equatable {
   func badge(of relativePath: String) -> Badge? {
     if let entry = entries[relativePath] {
       if entry.isConflicted { return .conflicted }
-      return (entry.unstaged ?? entry.staged).map(Badge.init)
+      return (entry.unstaged ?? entry.staged).map(Badge.init(_:))
     }
     let inside = untrackedDirectories.contains {
       relativePath == $0 || relativePath.hasPrefix($0 + "/")

@@ -93,13 +93,6 @@ extension EditorPaneView {
     needsLayout = true
   }
 
-  /// 選択バナー出現・消失に伴う 1 回の縦スクロール補正指示。
-  enum SelectionScrollTransition {
-    case appear(clickedY: CGFloat?)
-    case disappear
-    case reset
-  }
-
   /// 面の並びを本体の矩形（バナー表示時は上端を押し下げた矩形）に置き、必要ならスクロール補正を同一取引内で適用する。
   func layoutDiff(_ list: EditorDiffList, selectionScroll: SelectionScrollTransition? = nil) {
     let banner = selectionBannerHeight
@@ -110,98 +103,6 @@ extension EditorPaneView {
     list.stack.view.frame = diffStackRect
     applySelectionScroll(selectionScroll, for: list, previousScrollY: previousScrollY)
     list.setWidths(diffWidths(for: list))
-  }
-
-  /// 行選択バナーの SwiftUI ルート。
-  func selectionBannerRoot() -> DiffSelectionBanner {
-    DiffSelectionBanner(
-      state: selectionBanner, localization: localization, fontResolver: fontResolver,
-      onAction: { [weak self] operation in self?.diffList?.performSelectedAction(operation) },
-      onClear: { [weak self] in self?.diffList?.clearLineSelection() })
-  }
-
-  /// 操作ガターまたは選択バナーからの部分操作——期待値構築とガードを行い、破棄は常に面内確認を挟んで実行する。
-  private func stageActionDidOccur(
-    _ key: EditorDiff.Key, _ action: DiffStageAction, in list: EditorDiffList
-  ) {
-    let kind = action.operation.scmKind
-    guard let diff = list.diff(of: key) else {
-      scm.control.reportFailure(kind, cause: .git(.contentMismatch))
-      return
-    }
-    switch diff.preparePartial(action) {
-    case .notReady:
-      scm.control.reportFailure(kind, cause: .git(.contentMismatch))
-    case .rejected(let cause):
-      scm.control.reportFailure(kind, cause: cause)
-    case .ready(.stage(let request)):
-      scm.stagePartial(request)
-    case .ready(.unstage(let request)):
-      scm.unstagePartial(request)
-    case .ready(.discard(let request, let trashesFile)):
-      let content = ScmDiscardGate.partialConfirmation(
-        path: key.path, lineCount: action.lineCount, trashesFile: trashesFile,
-        language: localization.language)
-      confirm.show(content) { [weak self] in
-        self?.scm.discardPartial(request, trashesFile: trashesFile)
-      }
-    }
-  }
-
-  private func syncSelectionBanner(for list: EditorDiffList) {
-    guard let selection = list.lineSelection else { return }
-    selectionBanner.bucket = selection.bucket
-    selectionBanner.count = selection.count
-  }
-
-  /// 同一 `EditorDiffList` での行選択変化——バナー内容を更新し、空⇄非空遷移時だけスクロール補正を同期反映する。
-  /// `EditorDocument.receive()` 内の `onPlanChange` からも呼ばれるため、pane 全体の `layoutSubtreeIfNeeded()`
-  /// （末尾で `prepareBodyIfVisible()` を呼ぶ）は通さず、バナー・面の並びの枠と補正・`dock` の帯高さだけを確定させる。
-  private func diffLineSelectionDidChange(
-    in list: EditorDiffList, change: EditorDiffList.LineSelectionChange
-  ) {
-    syncSelectionBanner(for: list)
-    let transition: SelectionScrollTransition
-    switch change {
-    case .appeared(let clickedY):
-      transition = .appear(clickedY: clickedY)
-    case .cleared(let compensateScroll):
-      transition = compensateScroll ? .disappear : .reset
-    case .updated:
-      return
-    }
-    transactSurfaces { layoutDiff(list, selectionScroll: transition) }
-    layoutDock()
-  }
-
-  /// バナー出現・消失スクロール補正を `stack.view.frame` 更新直後の同一取引内で適用する。
-  private func applySelectionScroll(
-    _ transition: SelectionScrollTransition?, for list: EditorDiffList, previousScrollY: CGFloat
-  ) {
-    switch transition {
-    case .appear(let clickedY):
-      let amount: CGFloat
-      if previousScrollY > 0 {
-        let header = list.hasStickyHeaderAtTop ? Theme.Layout.editorDiffHeader : 0
-        amount =
-          clickedY.map { min(Theme.Layout.editorDiffSelectionBanner, max(0, $0 - header)) }
-          ?? Theme.Layout.editorDiffSelectionBanner
-      } else {
-        amount = 0
-      }
-      selectionScrollAmount = amount
-      if amount > 0 { list.stack.adjustScroll(by: amount) }
-    case .disappear:
-      let remembered = selectionScrollAmount
-      selectionScrollAmount = nil
-      if let remembered, remembered > 0 {
-        list.stack.adjustScroll(by: -remembered)
-      }
-    case .reset:
-      selectionScrollAmount = nil
-    case nil:
-      break
-    }
   }
 
   /// ドラッグ中の左の面の幅。境が動いたときだけ分け方を書き換え、その場で置き直す（次の描画を待たない）。
@@ -268,15 +169,21 @@ extension EditorPaneView {
     guard let group else { return }
     try group.editor.openDiff(key, returnTo: target)
     revealRow(of: key)
-    if diffAwaitingRow != nil, !key.kind.isPullRequest {
-      scm.select(nil)
+    if diffAwaitingRow != nil {
+      switch key.kind {
+      case .workingTree, .staged, .allChanges: scm.select(nil)
+      case .pullRequest, .commit: break
+      }
     }
   }
 
   /// 個別 `key` の戻り先の一覧（PR はその PR の概要の一覧、Changes はソース管理の規則）。
   func returnList(of key: EditorDiff.Key) -> DiffListID? {
-    if case .pullRequest(let state) = key.kind { return .pullRequestOverview(state) }
-    return ScmBodyRules.returnList(of: key, in: scm.changes)
+    switch key.kind {
+    case .pullRequest(let state): .pullRequestOverview(state)
+    case .commit(let commit): .commit(oid: commit.oid, origin: commit.origin)
+    case .workingTree, .staged, .allChanges: ScmBodyRules.returnList(of: key, in: scm.changes)
+    }
   }
 
   /// 一覧 `id` を本体に出す（画面は選ばない）。出せない一覧（変更の総件数が 0 件のとき）なら差分の表示を閉じる。先頭の帯は、
@@ -290,8 +197,8 @@ extension EditorPaneView {
     }
     let lead: ScmListLead? =
       switch id {
-      case .allChanges, .pullRequestOverview: nil
-      case .section(let section) where session.heldDiffList(on: id.screen)?.id != id:
+      case .allChanges, .pullRequestOverview, .commit: nil
+      case .section(let section) where session.heldDiffList(in: id.slot)?.id != id:
         ScmListLead(
           section: section, changes: { [weak self] in self?.scm.changes ?? .empty },
           language: { [weak self] in self?.localization.language ?? .systemDefault },
@@ -311,6 +218,8 @@ extension EditorPaneView {
       case .allChanges: false
       case .pullRequest(let state):
         pullRequest.state === state && pullRequest.reveal(file: key.path)
+      case .commit:
+        false
       }
     diffAwaitingRow = revealed ? nil : .diff(key)
   }
@@ -328,6 +237,8 @@ extension EditorPaneView {
       } else {
         revealed = false
       }
+    case .commit:
+      revealed = false
     }
     diffAwaitingRow = revealed ? nil : .list(id)
   }

@@ -134,7 +134,7 @@ final class EditorDiffList {
   ) throws {
     precondition(shape == .files || files.count == 1, "個別の差分の並びは区画が 1 つ")
     guard let stack = surfaces.makeStack(.thumbs) else { throw EditorSurfaceError.noMetalDevice }
-    let usesGutter = usesActionGutter ?? (files.first?.kind.screen == .changes)
+    let usesGutter = usesActionGutter ?? (files.first?.kind.usesStageGutter ?? false)
     self.shape = shape
     self.lead = shape == .files ? lead : nil
     self.files = files
@@ -365,7 +365,7 @@ final class EditorDiffList {
       return
     }
     if firstShow == nil {
-      guard !stack.visibleSections.isEmpty else { return }
+      guard stack.visibleSections.contains(where: { $0.base is EditorDiff.Key }) else { return }
       let shown = prepareVisibleSections()
       firstShow = (.now() + EditorDocument.firstColorsWait, shown)
     }

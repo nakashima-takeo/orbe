@@ -21,7 +21,12 @@ extension EditorPaneView {
     let unavailable = if case .unavailable? = diff?.content { true } else { false }
     let navigation: DiffHeaderNavigation =
       switch shape {
-      case .single: .back(key.kind.isPullRequest ? .overview : .list)
+      case .single:
+        switch key.kind {
+        case .workingTree, .staged, .allChanges: .back(.list)
+        case .pullRequest: .back(.overview)
+        case .commit(let commit): .back(.commit(commit.shortSha))
+        }
       case .files: .path
       }
     let unresolved =
@@ -36,9 +41,9 @@ extension EditorPaneView {
       unresolvedCount: unresolved, stageState: stageState(for: key, diff: diff))
   }
 
-  /// Changes 見出し右端のステージ状態（PR・競合・変更なしは nil）。
+  /// Changes 見出し右端のステージ状態（PR・コミット・競合・変更なしは nil）。
   func stageState(for key: EditorDiff.Key, diff: EditorDiff?) -> DiffHeaderStageState? {
-    guard !key.kind.isPullRequest else { return nil }
+    guard key.kind.usesStageGutter else { return nil }
     let stagedFile = scm.changes.file(in: .staged, path: key.path)
     let unstagedFile = scm.changes.file(in: .changes, path: key.path)
     if unstagedFile?.isConflicted == true { return nil }
@@ -58,7 +63,7 @@ extension EditorPaneView {
       case (nil, nil):
         return nil
       }
-    case .pullRequest:
+    case .pullRequest, .commit:
       return nil
     }
   }
@@ -73,9 +78,10 @@ extension EditorPaneView {
     case .openFile: open(key.url, as: .pinned)
     case .back: backToList(from: key)
     case .path:
-      if key.kind.isPullRequest {
+      switch key.kind {
+      case .pullRequest, .commit:
         if (try? openDiff(key)) == nil { NSSound.beep() }
-      } else {
+      case .workingTree, .staged, .allChanges:
         let single = ScmBodyRules.singleKey(of: key, in: scm.changes)
         let target: EditorSession.DiffReturn =
           shownScmList.map(EditorSession.DiffReturn.fixed)
@@ -113,6 +119,8 @@ extension EditorPaneView {
     case .pullRequestOverview(let state):
       guard (try? showPullRequestOverviewList(of: state)) != nil else { return NSSound.beep() }
       revealListRow(id)
+    case .commit:
+      break
     }
   }
 

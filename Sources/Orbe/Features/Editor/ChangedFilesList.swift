@@ -56,7 +56,7 @@ struct ScmChangedFilesRows: EditorItemListRows {
       switch list {
       case .allChanges: return changes.all.isEmpty ? nil : 0
       case .section(let section): return sections.first { $0.section == section }?.parent
-      case .pullRequestOverview: return nil
+      case .pullRequestOverview, .commit: return nil
       }
     }
     guard let key = id.base as? EditorDiff.Key, key.root == root,
@@ -196,6 +196,7 @@ final class ChangedFilesList: EditorItemListOwner {
       switch list {
       case .allChanges, .section: pane.openScmList(list, .commit)
       case .pullRequestOverview(let state): pane.openPullRequestOverview(state, .commit)
+      case .commit: break
       }
     } else if let key = id.base as? EditorDiff.Key {
       pane.openScmDiff(key, .commit)

@@ -48,7 +48,7 @@ extension ScmPanel {
     switch key.kind {
     case .workingTree: .file(.changes, key.path)
     case .staged: .file(.staged, key.path)
-    case .allChanges, .pullRequest: nil
+    case .allChanges, .pullRequest, .commit: nil
     }
   }
 
@@ -58,7 +58,7 @@ extension ScmPanel {
     case .workingTree: changes.file(in: .changes, path: key.path)
     case .staged: changes.file(in: .staged, path: key.path)
     case .allChanges: changes.file(inAll: key.path)
-    case .pullRequest: nil
+    case .pullRequest, .commit: nil
     }
   }
 
@@ -69,7 +69,7 @@ extension ScmPanel {
     case .workingTree: kind = .workingTree
     case .staged: kind = .staged
     case .allChanges: kind = .allChanges
-    case .pullRequest: return nil
+    case .pullRequest, .commit: return nil
     }
     return liveFiles?.lineCounts[RootFiles.CountedDiff(path: key.path, kind: kind)]
   }
