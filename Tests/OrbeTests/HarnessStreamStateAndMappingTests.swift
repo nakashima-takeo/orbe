@@ -153,6 +153,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       id: convId.uuidString, cwd: TestScratch.caseDir.path,
       workspaceId: Support.defaultWorkspaceId, workspaceRootPath: TestScratch.caseDir.path,
       title: "保存済み会話", createdAt: stamp, updatedAt: stamp, closure: nil,
+      approvalPolicy: .ask,
       sessions: [
         HarnessSavedSession(
           id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
@@ -167,6 +168,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
           tone: .neutral, isConnecting: false, message: .key(.harnessBannerSavedDisconnected),
           primaryAction: .reconnect, secondaryAction: nil)))
     XCTAssertEqual(model.displayedCommittedItems.count, 1, "未接続でも保存済みログを閲覧できる")
+    XCTAssertEqual(model.approvalPolicy, .ask, ".saved 経路から保存済み承認ポリシーを投影する")
 
     body.applySavedConversation(saved, failure: .adapterNotInstalled(nil))
     XCTAssertEqual(
@@ -214,10 +216,12 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     defer { Support.shutdownAll(registry) }
     let hub = try Support.awaitMain {
       try await registry.openNew(
-        Support.makeOptions(conversationId: convId.uuidString, cwd: TestScratch.caseDir.path))
+        Support.makeOptions(
+          conversationId: convId.uuidString, cwd: TestScratch.caseDir.path, approvalPolicy: .never))
     }
     body.attachHub(hub)
     XCTAssertEqual(model.screenMode, .stream(banner: nil), ".live はバナーなしのストリーム画面")
+    XCTAssertEqual(model.approvalPolicy, .never, ".live 経路から稼働中承認ポリシーを投影する")
 
     // .failed（スナップショットあり）と接頭辞二重付与抑止。
     hub.submitHuman("!crash 1")
@@ -234,6 +238,8 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     XCTAssertEqual(fatalBanner.primaryAction, .reconnect)
 
     let fatalSnapshot = try XCTUnwrap(body.lastFatalSnapshot)
+    XCTAssertEqual(fatalSnapshot.approvalPolicy, .never, "致命終了スナップショットが終了時点の承認ポリシーを採取する")
+    XCTAssertEqual(model.approvalPolicy, .never, ".failed(snapshot) 経路から承認ポリシーを投影する")
     body.binding = .failed("ACP プロセスが異常終了しました。", snapshot: fatalSnapshot)
     guard case .stream(let prefixedBanner?) = model.screenMode else {
       return XCTFail("スナップショット付き .failed はストリームのまま")
