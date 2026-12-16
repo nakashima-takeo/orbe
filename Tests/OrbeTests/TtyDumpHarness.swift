@@ -29,7 +29,7 @@ final class TtyDumpTab {
   /// `kittyWriteUTF16` の本文は BOM 無しの UTF-16LE（ASCII の本文でも NUL 混じりのバイト列になる）。
   /// `focusReport` は focus reporting（`ESC[?1004h`）を有効にし、フォーカスの得失を `ESC[I` / `ESC[O` で受ける。
   /// `mouseReport` は any-event mouse tracking（`ESC[?1003h`）と SGR 座標（`ESC[?1006h`）を有効にし、
-  /// マウスキャプチャ中の移動・クリックの修飾ビットをそのまま観測する。
+  /// マウス移動・クリックの SGR マウスレポートをそのまま観測する。
   enum Mode: String {
     case legacy, paste, kitty, focusReport, mouseReport, osc52Read, osc52Write, kittyRead
     case kittyReadPrimary, kittyWriteCharset, kittyWriteSpacedCharset, kittyWriteUTF16

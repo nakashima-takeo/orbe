@@ -15,7 +15,7 @@ extension SettingsRegistryTests {
         .defaultAgent, .harnessDefaultAgent, .harnessApprovalPolicy, .agentStateIcons,
         .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
         .menuBarNotificationDuration,
-        .worktreeDir, .scmAutoFetch, .browserLiveAutoOpen,
+        .worktreeDir, .scmAutoFetch,
         .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays,
       ])
   }

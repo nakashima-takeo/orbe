@@ -69,7 +69,7 @@ extension WorkspacePersistenceTests {
     let validId = "550E8400-E29B-41D4-A716-446655440000"
     let invalidTabs: [(label: String, json: String)] = [
       ("kind 欠落", #"{"cwd":"/repo"}"#),
-      ("未知 kind", #"{"kind":"browser","cwd":"/repo"}"#),
+      ("未知 kind", #"{"kind":"unknown","cwd":"/repo"}"#),
       (
         "terminal に conversationId 値",
         #"{"kind":"terminal","cwd":"/repo","conversationId":"\#(validId)"}"#

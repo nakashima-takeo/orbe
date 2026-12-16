@@ -61,8 +61,7 @@ final class TestIsolationTests: OrbeTestCase {
       AppStatePersistence.fileURLOverride, GuiConfig.fileURLOverride,
       AgentPluginInstaller.stablePluginDirOverride, BundledResources.root,
       CustomSoundStore.directoryURLOverride, TaskPersistence.fileURLOverride,
-      AutomationPersistence.folderOverride, BrowserPersistence.folderOverride,
-      BrowserDownloadManager.directoryOverride,
+      AutomationPersistence.folderOverride,
       HomeFolder.urlOverride, AgentSessionLog.fileURLOverride, Config.userFileURLOverride,
       GitRepo.trashDirectoryOverride,
     ] {
@@ -99,17 +98,6 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertTrue(
       HarnessAdapterNPXRunnerFactory.make() is BlockedHarnessAdapterNPXRunner,
       "ハーネスアダプタ npx 導入ランナーは毎テスト遮断 seam へ差し替えられている")
-    MainActor.assumeIsolated {
-      XCTAssertTrue(
-        BrowserToolsServices.make() is BrowserToolsServicesFake,
-        "ブラウザ外部窓口は毎テスト隔離フェイクへ差し替えられている")
-      XCTAssertTrue(
-        BrowserAppleHandoffPublisher.make() is BrowserAppleHandoffPublisherFake,
-        "Apple Handoff 公開窓口は毎テスト隔離フェイクへ差し替えられている")
-      XCTAssertTrue(
-        BrowserLiveMonitorFactory.make() is NoopBrowserLiveMonitor,
-        "LIVE 監視器は毎テスト無害な NoopBrowserLiveMonitor へ差し替えられている")
-    }
     // ghostty の user 層は不在ファイル＝開発者の実 user 設定は読まれない。
     let ghosttyUser = try XCTUnwrap(Config.userFileURLOverride)
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")

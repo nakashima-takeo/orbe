@@ -10,7 +10,7 @@ import XCTest
 /// `OrbeWindow.onWillLeftMouseDown` の焦点復帰／非奪取（パレット開放・既存内部焦点）契約を守る。
 extension HarnessStreamNavigationAndKeyTests {
   /// 非変換時は `⌥↑↓`・`⌃O` が `OrbeWindow.onKeyDown`、`⌘⌥↑↓` が `performKeyEquivalent` へ排他配送され、
-  /// IME 変換中・overlay 表示中・全面ブラウザ中はすべて素通しされる。
+  /// IME 変換中・overlay 表示中・エディター面表示中はすべて素通しされる。
   func testWindowKeyRoutingExclusiveDispatchIMEProtectionAndSessionCycling() throws {
     let env = try makeWiredHarnessWindow(multiSession: true)
     let (wc, window, body, model) = (env.wc, env.window, env.body, env.model)
@@ -57,9 +57,9 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(window.performKeyEquivalent(with: .key(down, [.command, .option])))
     wc.dismissHelp()
 
-    wc.setBrowserMode(.full, animated: false, focusingBrowser: false)
+    wc.toggleEditorFace()
     deliverKeyDown(.key("o", .control), to: window)
-    XCTAssertTrue(model.expandAllLogs, "全面ブラウザ表示中は ⌃O を横取りしない")
+    XCTAssertTrue(model.expandAllLogs, "エディター面表示中は ⌃O を横取りしない")
     XCTAssertFalse(window.performKeyEquivalent(with: .key(down, [.command, .option])))
   }
 
@@ -81,15 +81,14 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertNil(model.inspectedSessionId, "1 セッションのみでは ⌘⌥↓ は no-op")
 
     let views = installMouseFocusTargets(on: host, wc: wc, window: window)
-    let openSheet: () -> Void = {
-      wc.setBrowserMode(.closed, animated: false)
-      wc.setBrowserMode(.sheet, animated: false, focusingBrowser: true)
+    let clearFocus: () -> Void = {
+      window.makeFirstResponder(nil)
       window.contentView?.layoutSubtreeIfNeeded()
       XCTAssertFalse(host.focusIsInside)
     }
 
     // 1. クリック中にパレットが開いた場合、postAction は host へ焦点を奪い戻さない。
-    openSheet()
+    clearFocus()
     XCTAssertTrue(
       window.contentView?.hitTest(views.paletteTrigger.centerInWindow) === views.paletteTrigger)
     deliverClick(at: views.paletteTrigger.centerInWindow, in: window)
@@ -99,7 +98,7 @@ extension HarnessStreamNavigationAndKeyTests {
     nextTurn()
 
     // 2. クリック先の内部ビューへ焦点が入った場合および既に focusIsInside の場合は奪い戻さない。
-    openSheet()
+    clearFocus()
     deliverClick(at: views.secondaryDock.centerInWindow, in: window)
     XCTAssertTrue(
       window.firstResponder === views.secondaryDock,
@@ -108,8 +107,8 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertTrue(
       window.firstResponder === views.secondaryDock, "既に focusIsInside のときは焦点を奪い戻さない")
 
-    // 3. 対の確認: 右シート焦点中に通常領域をクリックすると 1 クリックで focusTarget へ復帰する。
-    openSheet()
+    // 3. 対の確認: 非焦点状態で通常領域をクリックすると 1 クリックで focusTarget へ復帰する。
+    clearFocus()
     deliverClick(at: views.plainArea.centerInWindow, in: window)
     XCTAssertTrue(
       window.firstResponder === views.primaryField, "通常領域の 1 クリックで focusTarget へ焦点復帰する")
@@ -211,7 +210,6 @@ extension HarnessStreamNavigationAndKeyTests {
     }
     window.isKey = true
     let wc = WindowController(window: window)
-    wc.browserView.reduceMotion = true
 
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
