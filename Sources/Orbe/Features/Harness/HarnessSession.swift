@@ -13,12 +13,12 @@ struct HarnessInboxItem: Equatable, Sendable {
 }
 
 final class HarnessTurnState {
-  let startedApprovalPolicy: HarnessApprovalPolicy
+  let startedApprovalMode: String?
   var cancelled: HarnessCancelCause?
   var forcedFailureReason: String?
 
-  init(startedApprovalPolicy: HarnessApprovalPolicy) {
-    self.startedApprovalPolicy = startedApprovalPolicy
+  init(startedApprovalMode: String?) {
+    self.startedApprovalMode = startedApprovalMode
   }
 }
 

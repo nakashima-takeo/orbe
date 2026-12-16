@@ -8,7 +8,7 @@ extension HarnessSession {
     guard !batch.isEmpty else { return }
 
     let deliveries = batch.map(\.delivery)
-    let turnState = HarnessTurnState(startedApprovalPolicy: host.approvalPolicy)
+    let turnState = HarnessTurnState(startedApprovalMode: conn.confirmedApprovalMode)
     turn = turnState
     emitEffect(transcript.startTurn())
     appendCommitted(.delivered(items: deliveries.map(HarnessDeliveredItem.init(from:))))

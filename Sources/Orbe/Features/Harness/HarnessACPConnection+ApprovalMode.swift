@@ -1,9 +1,23 @@
 import Foundation
 
 extension HarnessACPConnection {
+  var confirmedApprovalMode: String? {
+    ioQueue.sync { confirmedApprovalModeState }
+  }
+
+  func updateModeObservation(from options: [HarnessACPConfigOption]) {
+    dispatchPrecondition(condition: .onQueue(ioQueue))
+    if let option = Self.modeOption(from: options) {
+      lastKnownModeOption = option
+      confirmedApprovalModeState = option.currentValue
+    } else {
+      confirmedApprovalModeState = nil
+    }
+  }
+
   func hasSupportedApprovalMode(in preferredModes: [String]) -> Bool {
     guard !preferredModes.isEmpty else { return true }
-    guard let option = ioQueue.sync(execute: { Self.modeOption(from: configOptions) }) else {
+    guard let option = ioQueue.sync(execute: { lastKnownModeOption }) else {
       return false
     }
     return preferredModes.contains { candidate in
@@ -13,10 +27,8 @@ extension HarnessACPConnection {
 
   func isCurrentApprovalMode(in preferredModes: [String]) -> Bool {
     guard !preferredModes.isEmpty else { return true }
-    guard let option = ioQueue.sync(execute: { Self.modeOption(from: configOptions) }) else {
-      return false
-    }
-    return preferredModes.contains(option.currentValue)
+    guard let confirmed = confirmedApprovalMode else { return false }
+    return preferredModes.contains(confirmed)
   }
 
   func applyInitialApprovalMode(
@@ -26,12 +38,8 @@ extension HarnessACPConnection {
     outcome: HarnessACPModeApplyOutcome?,
     downgrade: HarnessACPApprovalPolicyDowngrade?
   ) {
-    let initialModeOption = ioQueue.sync { Self.modeOption(from: configOptions) }
     do {
-      let outcome = try await applyApprovalMode(
-        preferredModes: preferredModes,
-        fallbackModeOption: initialModeOption
-      )
+      let outcome = try await applyApprovalMode(preferredModes: preferredModes)
       return (outcome, nil)
     } catch let primaryError as HarnessACPError {
       guard !fallbacks.isEmpty, Self.allowsResumePolicyDowngrade(for: primaryError) else {
@@ -40,10 +48,7 @@ extension HarnessACPConnection {
       let primaryDetail = primaryError.errorDescription ?? String(describing: primaryError)
       for fallback in fallbacks {
         do {
-          if let outcome = try await applyApprovalMode(
-            preferredModes: fallback.preferredModes,
-            fallbackModeOption: initialModeOption
-          ) {
+          if let outcome = try await applyApprovalMode(preferredModes: fallback.preferredModes) {
             let appliedMode: String
             switch outcome {
             case .applied(_, let actual), .fallback(_, let actual, _):
@@ -68,14 +73,11 @@ extension HarnessACPConnection {
   }
 
   func applyApprovalMode(
-    preferredModes: [String],
-    fallbackModeOption: HarnessACPConfigOption? = nil
+    preferredModes: [String]
   ) async throws -> HarnessACPModeApplyOutcome? {
     guard let primary = preferredModes.first else { return nil }
-    guard
-      var knownModeOption =
-        ioQueue.sync(execute: { Self.modeOption(from: configOptions) }) ?? fallbackModeOption
-    else {
+    let initialSnapshot = try approvalModeSnapshot()
+    guard initialSnapshot.option != nil else {
       throw HarnessACPError.approvalModeUnavailable(preferred: preferredModes, detail: nil)
     }
 
@@ -83,16 +85,16 @@ extension HarnessACPConnection {
     var lastFailureDetail: String?
 
     for (index, candidate) in preferredModes.enumerated() {
-      let liveOption = ioQueue.sync(execute: { Self.modeOption(from: configOptions) })
-      if let liveOption {
-        knownModeOption = liveOption
+      let snapshot = try approvalModeSnapshot()
+      guard let option = snapshot.option else {
+        throw HarnessACPError.approvalModeUnavailable(
+          preferred: preferredModes, detail: lastFailureDetail)
       }
-      let option = liveOption ?? knownModeOption
       guard option.options.contains(where: { $0.value == candidate }) else {
         if index == 0 { primaryFailureReason = .notInOptions }
         continue
       }
-      if let liveOption, liveOption.currentValue == candidate {
+      if snapshot.confirmed == candidate {
         return Self.makeModeApplyOutcome(
           index: index, primary: primary, actual: candidate,
           fallbackReason: primaryFailureReason)
@@ -112,6 +114,21 @@ extension HarnessACPConnection {
       preferred: preferredModes,
       detail: lastFailureDetail
     )
+  }
+
+  private func approvalModeSnapshot() throws -> (
+    option: HarnessACPConfigOption?,
+    confirmed: String?
+  ) {
+    try ioQueue.sync {
+      if exited, let reason = exitReason {
+        throw HarnessACPError.processExited(reason)
+      }
+      if closing {
+        throw HarnessACPError.connectionClosed
+      }
+      return (lastKnownModeOption, confirmedApprovalModeState)
+    }
   }
 
   private enum ModeCandidateResult {

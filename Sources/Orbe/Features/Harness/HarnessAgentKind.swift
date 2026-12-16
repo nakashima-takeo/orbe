@@ -150,4 +150,19 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     case (.agy, .never): ["auto", "accept-edits", "default"]
     }
   }
+
+  /// 指定 ACP モード値の実効権限レベルを返す（未知値は `nil`）。
+  func effectiveApprovalPolicy(forACPMode mode: String) -> HarnessApprovalPolicy? {
+    switch (self, mode) {
+    case (.claude, "default"): .ask
+    case (.claude, "auto"), (.claude, "acceptEdits"): .auto
+    case (.claude, "bypassPermissions"): .never
+    case (.codex, "workspace-write"): .ask
+    case (.codex, "agent"): .auto
+    case (.codex, "agent-full-access"): .never
+    case (.agy, "default"): .ask
+    case (.agy, "auto"), (.agy, "accept-edits"): .auto
+    default: nil
+    }
+  }
 }

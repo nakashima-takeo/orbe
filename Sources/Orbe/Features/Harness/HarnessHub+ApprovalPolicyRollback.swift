@@ -23,6 +23,9 @@ extension HarnessHub {
       guard !closing, context.root.connection === context.rootConn,
         context.root.connectionToken == context.rootToken
       else { return .rejected("会話は終了しています。") }
+      if let exitedResult = rejectIfRootExitedDuringSwitch(context.rootConn) {
+        return exitedResult
+      }
 
       if plan.rootNeedsRollback, case .failure(let rollbackError) = rollbackResults[context.root.id]
       {
@@ -40,6 +43,9 @@ extension HarnessHub {
         guard !closing, context.root.connection === context.rootConn,
           context.root.connectionToken == context.rootToken
         else { return .rejected("会話は終了しています。") }
+        if let exitedResult = rejectIfRootExitedDuringSwitch(context.rootConn) {
+          return exitedResult
+        }
       }
     }
 

@@ -132,6 +132,9 @@ extension HarnessHub {
     else {
       return .rejected("会話は終了しています。")
     }
+    if let exitedResult = rejectIfRootExitedDuringSwitch(context.rootConn) {
+      return exitedResult
+    }
     guard let rootResult = results[context.root.id] else {
       return rejectOwnedApprovalSwitch(
         policy: context.newPolicy,
@@ -261,6 +264,16 @@ extension HarnessHub {
     return targets
   }
 
+  func rejectIfRootExitedDuringSwitch(
+    _ conn: HarnessACPConnection
+  ) -> HarnessSetApprovalPolicyResult? {
+    guard conn.hasExited else { return nil }
+    if let reason = conn.currentExitReason, reason.cause != .requested {
+      onTopSessionExited(reason)
+    }
+    return .rejected("会話は終了しています。")
+  }
+
   private func preflightUnsupportedRootApproval(
     root: HarnessSession,
     rootConn: HarnessACPConnection,
@@ -285,7 +298,8 @@ extension HarnessHub {
     let quiescingSubtree = collectQuiescingSubtreeIds(for: childOutcomes.failed)
     let appliesOnNextTurn =
       context.newPolicy != .never
-      && hasSurvivingRunningNextTurnSession(excluding: quiescingSubtree)
+      && hasSurvivingRunningNextTurnSession(
+        excluding: quiescingSubtree, for: context.newPolicy)
 
     var drainedToResume: [(HarnessInquiryQueue.DrainedPermission, HarnessACPPermissionOutcome)] = []
     withDatabaseBatch {
@@ -317,13 +331,19 @@ extension HarnessHub {
     return .switched(context.newPolicy)
   }
 
-  private func hasSurvivingRunningNextTurnSession(excluding excludedIds: Set<String>) -> Bool {
+  private func hasSurvivingRunningNextTurnSession(
+    excluding excludedIds: Set<String>,
+    for newPolicy: HarnessApprovalPolicy
+  ) -> Bool {
     sessionList.contains { session in
-      !excludedIds.contains(session.id)
-        && session.kind.approvalModeAppliesOnNextTurn
-        && session.turn != nil
-        && session.turn?.cancelled == nil
-        && session.turn?.forcedFailureReason == nil
+      guard !excludedIds.contains(session.id),
+        session.kind.approvalModeAppliesOnNextTurn,
+        let turn = session.turn,
+        turn.cancelled == nil,
+        turn.forcedFailureReason == nil
+      else { return false }
+      guard let startedMode = turn.startedApprovalMode else { return true }
+      return !session.kind.preferredACPModes(for: newPolicy).contains(startedMode)
     }
   }
 

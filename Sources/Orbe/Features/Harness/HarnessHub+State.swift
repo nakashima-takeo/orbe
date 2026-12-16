@@ -46,16 +46,17 @@ extension HarnessHub {
     }
   }
 
-  /// `確認なし` から引き下げた後も、旧無確認ターンのまま進行中の `codex` / `agy` セッションが残存しているか。
+  /// `確認なし` から引き下げた後も、実効権限が `確認なし` のまま進行中の `codex` / `agy` セッションが残存しているか。
   var hasUnappliedStrictApprovalDowngrade: Bool {
     guard !closing, approvalPolicy != .never else { return false }
     return sessionList.contains { session in
       guard session.kind.approvalModeAppliesOnNextTurn,
         let turn = session.turn,
         turn.cancelled == nil,
-        turn.forcedFailureReason == nil
+        turn.forcedFailureReason == nil,
+        let startedMode = turn.startedApprovalMode
       else { return false }
-      return turn.startedApprovalPolicy == .never
+      return session.kind.effectiveApprovalPolicy(forACPMode: startedMode) == .never
     }
   }
 

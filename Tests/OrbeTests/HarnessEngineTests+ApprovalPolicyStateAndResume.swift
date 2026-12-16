@@ -337,23 +337,23 @@ extension HarnessEngineTests {
 
   private func verifyAgyNextTurnStateClearsOnInterrupt() throws {
     let readyFlag = TestScratch.caseDir.appendingPathComponent("nt-agy-ready.flag").path
-    let cmd = try makeApprovalStubCommand(
-      named: "nt_agy",
-      config: ApprovalStubConfig(
-        modes: ["default", "auto", "accept-edits"], initialMode: "default"))
+    let agyConfig = ApprovalStubConfig(
+      modes: ["default", "auto", "accept-edits"], initialMode: "default")
+    let cmd = try makeApprovalStubCommand(named: "nt_agy", config: agyConfig)
     let hub = try openHub(
       Support.makeOptions(kind: .agy, approvalPolicy: .never, launcher: { _ in cmd }))
     defer { Support.shutdown(hub) }
-
     hub.submitHuman("signal-flag:\(readyFlag)\nwait-cancel")
     pumpMain(until: { FileManager.default.fileExists(atPath: readyFlag) }, timeout: Support.timeout)
     XCTAssertTrue(hub.hasRunningNextTurnApprovalSession)
-
     XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.ask) }, .switched(.ask))
-    XCTAssertTrue(hub.hasUnappliedStrictApprovalDowngrade)
-
+    XCTAssertFalse(hub.hasUnappliedStrictApprovalDowngrade)
+    XCTAssertTrue(
+      hub.entries(forSession: "s1").contains {
+        if case .approvalPolicy(let e) = $0 { return e.result == .switched && e.appliesOnNextTurn }
+        return false
+      })
     _ = hub.interrupt()
-    XCTAssertFalse(hub.hasUnappliedStrictApprovalDowngrade, "中断で同期的に未反映警告が解除される")
     XCTAssertFalse(hub.hasRunningNextTurnApprovalSession)
     Support.waitForOutcomes(in: hub, atLeast: 1)
   }
