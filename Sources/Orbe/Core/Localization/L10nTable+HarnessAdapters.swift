@@ -14,7 +14,7 @@ extension L10n {
     .settingsHarnessDefaultModelsBreadcrumb: (
       "‹ ハーネスの既定モデル", "‹ Harness Default Models"
     ),
-    .settingsHarnessDefaultModelBreadcrumb: ("‹ 既定モデル (%@)", "‹ Default Model (%@)"),
+    .settingsHarnessDefaultModelBreadcrumb: ("‹ %@", "‹ %@"),
     .settingsHarnessDefaultModelsHintGlobal: (
       "↵/→ 選択   ←/esc 戻る", "↵/→ Select   ←/esc Back"
     ),

@@ -152,7 +152,7 @@ final class SettingsPaletteHarnessDefaultModelsTests: OrbeTestCase {
       palette.harnessDefaultModelPickerRows[palette.render.selected], .option("claude-opus-4-6"))
     palette.render.onLeft()
     XCTAssertFalse(palette.render.onRight())
-    XCTAssertEqual(palette.render.breadcrumb, "‹ 既定モデル (claude)")
+    XCTAssertEqual(palette.render.breadcrumb, "‹ claude")
 
     palette.render.query = "sonnet"
     palette.render.onQueryChange()
