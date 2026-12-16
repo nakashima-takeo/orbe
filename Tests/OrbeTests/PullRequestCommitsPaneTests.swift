@@ -28,6 +28,7 @@ final class PullRequestCommitsPaneTests: OrbeTestCase {
     var files: [String] = []
     var commits: [GitHubPullRequestContent.Commit] = []
     var commitCount: Int?
+    var contentFails = false
     var holdsLookups = false
     var holdsContents = false
     private(set) var held: [() -> Void] = []
@@ -51,6 +52,10 @@ final class PullRequestCommitsPaneTests: OrbeTestCase {
         branchExists: { _, completion in completion(.success(true)) },
         content: { [unowned self] id, completion in
           let answer = { [unowned self] in
+            if contentFails {
+              completion(.failure(.reason("read failed")))
+              return
+            }
             completion(
               .success(
                 GitHubPullRequestContent(

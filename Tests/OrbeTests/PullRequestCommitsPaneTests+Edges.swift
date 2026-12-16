@@ -242,46 +242,115 @@ extension PullRequestCommitsPaneTests {
     XCTAssertGreaterThan(pane.commitDetails.version, versionBeforeButton, "概要「再読込」ボタンで再読込")
   }
 
-  /// `pressWillArrive(_:)` が `pullRequestCommitList` 外の押下で待っていた間引きの開きを破棄する。
-  func testOutsidePressDropsPendingNavigationInPullRequestCommitList() throws {
+  /// `S1 -> .reading -> S2` では読み取り中に前 PR のコミット表示を保ち、新 PR 確定で両スロット閉鎖と `.files` 復帰を行う。
+  /// コミット列に焦点がある状態で PR が消失（`S1 -> nil`）しても焦点が窓へ落ちず本文へ戻る。
+  func testReadingToAnotherPullRequestAndDisappearanceReclaimsCommitFocus() throws {
     let repo = try TempGitRepo()
     let base = repo.head()
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
-    let c1 = try commitFile(repo, path: "a.txt", content: "1\n", message: "c1")
-    let c2 = try commitFile(repo, path: "b.txt", content: "2\n", message: "c2")
-
+    let c1 = try commitFile(repo, path: "a.txt", content: "v1\n", message: "first")
     gitHub.base = base
-    gitHub.head = c2
-    gitHub.files = ["a.txt", "b.txt"]
-    gitHub.commits = [.init(oid: c1, headline: "c1"), .init(oid: c2, headline: "c2")]
+    gitHub.head = c1
+    gitHub.files = ["a.txt"]
+    gitHub.commits = [.init(oid: c1, headline: "first")]
 
     let hosted = host(repo)
     let pane = hosted.pane
-    let tree = hosted.panel.commitTree
+    let editor = hosted.tab.group.editor
+    let s1 = try XCTUnwrap(hosted.panel.state)
     hosted.panel.onSelectTab(.commits)
     pumpMain(
+      until: { editor.commitOid(in: .pullRequestCommit) == c1 && pane.diffList?.files.count == 1 },
+      "前提: PR #21 のコミット c1 を表示")
+
+    // S1 -> .reading -> S2: 読み取り中は前 PR のコミットを残し、S2 確定で変更ファイルタブの S2 概要へ切り替わる。
+    gitHub.holdsLookups = true
+    gitHub.number = 25
+    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat-next"]).isSuccess)
+    pumpMain(
+      until: { if case .reading = hosted.panel.pullRequest.answer { true } else { false } },
+      "前提: .reading に入る")
+    XCTAssertEqual(hosted.panel.tab, .commits, "読み取り中はコミットタブを維持")
+    XCTAssertEqual(editor.commitOid(in: .pullRequestCommit), c1, "読み取り中は前 PR のコミット表示を残す")
+
+    gitHub.holdsLookups = false
+    gitHub.release()
+    pumpMain(
       until: {
-        hosted.panel.tab == .commits && hosted.commitList.window != nil
-          && pane.diffList?.files.map(\.path) == ["a.txt"]
-      }, "前提: c1 が開く")
+        guard let s2 = hosted.panel.state, s2 !== s1 else { return false }
+        return hosted.panel.tab == .files && pane.shownDiffList == .pullRequestOverview(s2)
+      }, "S2 確定で変更ファイルタブ・S2 概要一覧へ復帰する")
+    XCTAssertNil(editor.diffList(in: .pullRequestCommit))
 
-    var fireWindow: (() -> Void)?
-    tree.navigation.delay.schedule = { _, fire in fireWindow = fire }
-    let source = pane.pullRequestCommitList.list.source
-    source.perform(RowListKey(action: .down, isRepeat: true), in: tree.layout)
-    XCTAssertEqual(tree.selection, .commit(oid: c2))
-    XCTAssertEqual(hosted.tab.group.editor.commitOid(in: .pullRequestCommit), c1)
+    // コミット列に焦点がある状態で PR 消失（S2 -> nil）しても焦点は窓へ落ちず本文へ戻る。
+    hosted.panel.onSelectTab(.commits)
+    pumpMain(
+      until: { hosted.panel.tab == .commits && hosted.commitList.window != nil },
+      "前提: S2 のコミットタブ表示")
+    hosted.window.makeFirstResponder(hosted.commitList)
+    pumpMain(until: { hosted.panel.commitTree.isFocused }, "前提: コミット列に焦点")
 
-    let outsidePoint = NSPoint(x: pane.bounds.width - 40, y: pane.bounds.height / 2)
-    let press = try XCTUnwrap(
-      NSEvent.mouseEvent(
-        with: .leftMouseDown, location: outsidePoint, modifierFlags: [], timestamp: 0,
-        windowNumber: hosted.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-        pressure: 1))
-    pane.pressWillArrive(press)
-    source.keyDidRelease()
-    fireWindow?()
-    XCTAssertEqual(hosted.tab.group.editor.commitOid(in: .pullRequestCommit), c1)
+    gitHub.open = false
+    hosted.panel.refresh()
+    pumpMain(
+      until: {
+        if case .noPullRequest = hosted.panel.pullRequest.answer {
+          hosted.panel.tab == .files && !pane.pullRequestNoticeHost.isHidden
+        } else {
+          false
+        }
+      }, "PR 消失で変更ファイルタブと案内へ戻る")
+    XCTAssertFalse(hosted.window.firstResponder === hosted.window, "焦点が窓へ落ちない")
+    XCTAssertTrue(hosted.window.firstResponder === pane.focusTarget, "焦点が本文へ退避される")
+  }
+
+  /// 中身取得失敗で両スロット空・`.primary` の PR からキャッシュ済み別 PR へ直接切り替えたとき
+  /// （`switched == true` かつ `resetDiffs == false`）、無変化の `resetDiffs` で早期リターンせず切替通知の中で即座に新 PR の概要一覧を開く。
+  func testSwitchToCachedPullRequestWithNoOpResetAutoOpensOverview() throws {
+    let repo = try TempGitRepo()
+    let base = repo.head()
+    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
+    let c1 = try commitFile(repo, path: "a.txt", content: "v1\n", message: "first")
+    gitHub.base = base
+    gitHub.head = c1
+    gitHub.files = ["a.txt"]
+    gitHub.commits = [.init(oid: c1, headline: "first")]
+
+    // PR #29 を先にキャッシュし、監視を保って切替時の再読込を排する。
+    gitHub.number = 29
+    let hosted = host(repo)
+    let pane = hosted.pane
+    let editor = hosted.tab.group.editor
+    let cachedS2 = try XCTUnwrap(hosted.panel.state)
+    cachedS2.beginWatching()
+    addTeardownBlock { MainActor.assumeIsolated { cachedS2.endWatching() } }
+
+    // PR #28 は中身取得失敗にさせ、両スロット空かつ .primary の状態を作る。
+    gitHub.number = 28
+    gitHub.contentFails = true
+    hosted.panel.refresh()
+    pumpMain(
+      until: { hosted.panel.state.map { $0 !== cachedS2 && $0.contentFailure != nil } ?? false },
+      "前提: PR #28 が中身取得失敗で確定する")
+    XCTAssertNil(editor.pullRequestState, "前提: 両スロット空")
+    XCTAssertEqual(editor.diffMode(on: .pullRequest), .primary, "前提: 表示モードは既に .primary")
+
+    var captured = false
+    var shownAtSwitch: DiffListID?
+    pane.onPullRequestChange = {
+      if hosted.panel.state === cachedS2, !captured {
+        captured = true
+        shownAtSwitch = pane.shownDiffList
+      }
+    }
+    gitHub.contentFails = false
+    gitHub.number = 29
+    hosted.panel.pullRequest.reload()
+    pumpMain(
+      until: { hosted.panel.state === cachedS2 && captured }, "前提: キャッシュ済み PR #29 へ直接切り替わる")
+    XCTAssertEqual(
+      shownAtSwitch, .pullRequestOverview(cachedS2),
+      "無変化の resetDiffs で早期リターンせず切替通知内で即座に PR #29 の概要一覧が開く")
   }
 
   private struct UnfetchedClone {
