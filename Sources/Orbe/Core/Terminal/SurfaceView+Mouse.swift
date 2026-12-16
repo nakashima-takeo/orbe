@@ -15,7 +15,13 @@ extension SurfaceView {
   }
 
   override func mouseMoved(with event: NSEvent) {
-    guard ownsPointer(at: event.locationInWindow) else { return }
+    guard ownsPointer(at: event.locationInWindow) else {
+      // 前面ビューへ移ったときは mouseExited が発火しないため、非押下なら範囲外を伝えてホバー状態を解除する。
+      if NSEvent.pressedMouseButtons == 0, let surface = surfacePtr {
+        ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
+      }
+      return
+    }
     mousePos(event)
   }
 
