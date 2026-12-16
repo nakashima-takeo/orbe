@@ -8,12 +8,6 @@ extension EditorPaneView {
     RowList(source: ScmListSource(panel: scm), rowHeight: Theme.Layout.editorRow)
   }
 
-  static func scmGraphList(_ scm: ScmPanel) -> RowList<CommitListSource> {
-    RowList(
-      source: CommitListSource(model: scm.commitTree),
-      rowHeight: Theme.Layout.editorCommitRowHeight)
-  }
-
   func wireSourceControl() {
     scm.onOpenRow = { [weak self] id, opening in self?.openScmRow(id, opening) }
     scm.onChangesDidApply = { [weak self] previous, emptied in

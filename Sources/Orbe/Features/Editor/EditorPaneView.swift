@@ -55,6 +55,8 @@ final class EditorPaneView: NSView {
   var body = EditorBody.empty
   /// PR の概要の一覧へ最後に同期させた一覧・PR の状態とファイル列・確認済みの版（一致すれば再同期を O(1) で省く）。
   var trackedPullRequestOverview: PullRequestOverviewSync?
+  /// PR コミットの自動再読込を最後に走らせた `bounds == .ready` の組（同一 PR・同一両端での重複再読込を防ぐ）。
+  var lastReadyBounds: PullRequestReadyBounds?
   /// 変更タブの一覧が裏にある間に区分の中身が変わり、次に本体へ載せるときに同期が要る一覧。
   weak var changesListPendingSync: EditorDiffList?
   /// ツリーで最後に選択表示した Files の今の文書（替わったときだけツリーを追従させる）。
@@ -102,7 +104,7 @@ final class EditorPaneView: NSView {
   /// PR のパネルの状態と、変更ファイルの列とコミットの列（面ごと。根が変われば作り直す）。
   private(set) var pullRequest: PrPanel
   private(set) var pullRequestList: RowList<PrListSource>
-  private(set) var pullRequestCommitList: RowList<PrCommitListSource>
+  private(set) var pullRequestCommitList: RowList<CommitListSource>
   /// レビューのポップアップの持ち主（面ごと。根が変われば作り直す）。
   private(set) var reviewPopup: PrReviewPopup
   /// 一覧の器（今の項目のボタンに付いて浮く一覧）と、その地と下の案内の host。器の行の列と host は、開いている間だけ
@@ -175,12 +177,12 @@ final class EditorPaneView: NSView {
     self.commitPopup = commitPopup
     let scmList = Self.scmList(scm)
     self.scmList = scmList
-    let scmGraphList = Self.scmGraphList(scm)
+    let scmGraphList = Self.commitList(scm.commitTree)
     self.scmGraphList = scmGraphList
-    let pullRequest = PrPanel(root: root, source: .gh())
+    let pullRequest = PrPanel(root: root, source: .gh(), commitDetails: commitDetails)
     self.pullRequest = pullRequest
     pullRequestList = Self.pullRequestList(pullRequest)
-    pullRequestCommitList = Self.pullRequestCommitList(pullRequest)
+    pullRequestCommitList = Self.commitList(pullRequest.commitTree)
     let reviewPopup = PrReviewPopup(pullRequest: pullRequest.pullRequest, popup: popup)
     self.reviewPopup = reviewPopup
     barHost = EditorBarHost(
@@ -281,7 +283,7 @@ final class EditorPaneView: NSView {
       if let active { tree.reveal(active) }
     }
     syncPullRequestDiffPath()
-    syncCommitTreeActive()
+    syncCommitTrees()
     reconcileWithLists()
     refreshCurrentItem()
     refreshOpenMarks()
@@ -315,14 +317,15 @@ final class EditorPaneView: NSView {
     scm = ScmPanel(root: root, commitDetails: commitDetails)
     commitPopup = ScmCommitPopup(panel: scm, popup: popup)
     scmList = Self.scmList(scm)
-    scmGraphList = Self.scmGraphList(scm)
+    scmGraphList = Self.commitList(scm.commitTree)
     wireSourceControl()
     if focusIsInPullRequest || pullRequest.isFilterFocused { reclaimSidebarFocus() }
+    lastReadyBounds = nil
     pullRequest.isShown = false
     pullRequest.isTracking = false
-    pullRequest = PrPanel(root: root, source: .gh())
+    pullRequest = PrPanel(root: root, source: .gh(), commitDetails: commitDetails)
     pullRequestList = Self.pullRequestList(pullRequest)
-    pullRequestCommitList = Self.pullRequestCommitList(pullRequest)
+    pullRequestCommitList = Self.commitList(pullRequest.commitTree)
     reviewPopup = PrReviewPopup(pullRequest: pullRequest.pullRequest, popup: popup)
     wirePullRequest()
     projectSearch.setRoot(root, searchNow: showsSearchPanel && projectSearch.isLive)

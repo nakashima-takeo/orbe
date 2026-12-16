@@ -59,9 +59,10 @@ extension EditorPaneView {
   }
 
   /// 左の列の中身を、今の画面と Files の左の列の中身に合わせる（セッションの変化と、Files の左の列の中身の変化で呼ぶ）。
-  /// 画面が替われば、面の中の確認をキャンセルで閉じ、ポップアップを閉じる。ソース管理タブは毎回セッションと同期する。
+  /// 画面が替われば、面の中の確認をキャンセルで閉じ、ポップアップを閉じる。ソース管理タブと PR タブは毎回セッションと同期する。
   func syncPanel() {
     syncScmTab()
+    syncPrTab()
     let next = EditorShellModel.Panel(screen: group?.editor.screen ?? .files, files: filesPanel)
     guard next != shell.panel else { return }
     let held = panelHoldingFocus
@@ -82,6 +83,17 @@ extension EditorPaneView {
     if focusIsInSourceControl { reclaimSidebarFocus() }
     scm.willChangeTab()
     scm.applyTab(next)
+  }
+
+  /// セッションの `diffMode(on: .pullRequest)` を `pullRequest.tab` へ一方向反映する。
+  /// 切替時は 焦点退避 → 両タブの焦点・間引きクリア → タブ反映 の順を厳守する。
+  private func syncPrTab() {
+    let next: PrPanel.Tab =
+      group?.editor.diffMode(on: .pullRequest) == .commits ? .commits : .files
+    guard next != pullRequest.tab else { return }
+    if focusIsInPullRequest || pullRequest.isFilterFocused { reclaimSidebarFocus() }
+    pullRequest.willChangeTab()
+    pullRequest.applyTab(next)
   }
 
   /// 左の列の開閉・中身・PR のパネルのツリーかリストかが変わった。置き直し、エクスプローラーが隠れれば行内入力は終わり、

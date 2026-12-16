@@ -49,7 +49,13 @@ private struct PrNoticeContent: View {
         title: l10n.string(.editorPrUnavailableTitle),
         lead: PrPanelText.unavailable(reason, l10n))
     case .pullRequest(let state):
-      if state.content == nil, let failure = PrPanelText.failure(of: panel, state, l10n) {
+      if let content = state.content {
+        if panel.tab == .commits, content.commits.isEmpty {
+          EditorMessage(title: l10n.string(.editorScmNoCommits))
+        } else {
+          Color.clear
+        }
+      } else if let failure = PrPanelText.failure(of: panel, state, l10n) {
         failed(failure)
       } else {
         Color.clear

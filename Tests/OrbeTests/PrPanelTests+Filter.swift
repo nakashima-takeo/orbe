@@ -26,22 +26,31 @@ extension PrPanelTests {
     hide(other)
   }
 
-  /// 「コミット」へ切り替えると、変更ファイルの列が消える前に知らせ、焦点の要求を捨て、一覧の状態は「無い」になる。
-  /// 「変更ファイル」に戻すと、選択が残っている。
-  func testSwitchingToCommitsClosesTheFilesList() throws {
+  /// タブ切替直前の `willChangeTab()` で両タブの焦点と要求を落とし、`applyTab(.commits)` 後は
+  /// `listState` と焦点口が `commitTree` へ委譲される。「変更ファイル」に戻すと、選択が残っている。
+  func testSwitchingToCommitsClearsFocusAndDelegatesToCommitTree() throws {
     _ = try shown()
-    var closings = 0
-    panel.onFocusWillClose = { closings += 1 }
     panel.select(.file("src/b.swift"))
+    panel.focusDidChange(true)
     panel.requestFocus()
+    XCTAssertTrue(panel.isListFocused)
+    XCTAssertTrue(panel.focusRequest)
 
-    panel.show(.commits)
-    XCTAssertEqual(closings, 1)
+    panel.willChangeTab()
+    panel.applyTab(.commits)
+    XCTAssertFalse(panel.isListFocused)
     XCTAssertFalse(panel.focusRequest)
-    XCTAssertEqual(panel.listState, .none)
-    XCTAssertEqual(panel.commitLayout.items.count, 2)
+    XCTAssertEqual(panel.listState, .rows)
+    XCTAssertEqual(panel.commitTree.commits.count, 2)
 
-    panel.show(.files)
+    panel.requestFocus()
+    XCTAssertTrue(panel.commitTree.wantsFocus)
+    XCTAssertTrue(panel.focusRequest)
+    XCTAssertFalse(panel.filesFocusRequest)
+
+    panel.willChangeTab()
+    panel.applyTab(.files)
+    XCTAssertFalse(panel.commitTree.wantsFocus)
     XCTAssertEqual(panel.listState, .rows)
     XCTAssertEqual(panel.selection, .file("src/b.swift"))
   }
@@ -95,8 +104,8 @@ extension PrPanelTests {
     XCTAssertTrue(panel.matchesNothing, "本体のファイルを残しているだけ")
   }
 
-  /// worktree の今の PR が替わると、左の列の切り替え（変更ファイルかコミットか）・絞り込み・フォルダの開閉・説明の開閉・チェックの一覧の開閉は
-  /// 既定に戻り、次の PR の変更ファイルが全部並ぶ。
+  /// worktree の今の PR が替わると、絞り込み・フォルダの開閉・説明の開閉・チェックの一覧の開閉・コミットツリーの展開が
+  /// 既定に戻り、確定済み PR の切替検知が立つ（タブの復帰はセッション側が行う）。
   func testAnotherPullRequestStartsFromTheDefaultView() throws {
     let previous = try shown()
     panel.toggleFolder(at: try row(.folder("src")), in: panel.layout)
@@ -104,7 +113,8 @@ extension PrPanelTests {
     panel.toggleUnviewedOnly()
     panel.isDescriptionOpen = true
     panel.isChecksOpen = true
-    panel.show(.commits)
+    panel.applyTab(.commits)
+    panel.commitTree.expand("c1")
 
     number = 10
     panel.refresh()
@@ -113,7 +123,10 @@ extension PrPanelTests {
         self.panel.state.map { $0 !== previous } ?? false && !self.panel.layout.items.isEmpty
       },
       "前提: 次の PR の行が組まれる")
-    XCTAssertEqual(panel.tab, .files)
+    XCTAssertTrue(panel.consumePullRequestSwitch(), "別 PR への切替を検知する")
+    XCTAssertFalse(panel.consumePullRequestSwitch(), "消費後は false に戻る")
+    XCTAssertEqual(panel.tab, .commits, "タブの正はセッション側が持ち、パネル単体では書き換えない")
+    XCTAssertTrue(panel.commitTree.expanded.isEmpty, "前 PR のコミット展開状態を初期化する")
     XCTAssertEqual(panel.filter, PrFilter())
     XCTAssertEqual(
       Set(

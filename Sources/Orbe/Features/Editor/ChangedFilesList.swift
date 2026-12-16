@@ -254,16 +254,28 @@ final class ChangedFilesList: EditorItemListOwner {
     let session = pane.group?.editor
     let screen = session?.screen ?? .changes
     let rows: any EditorItemListRows
+    var fallbackSelection: AnyHashable?
     if session?.diffMode(on: screen) == .commits {
-      if let commit = shownCommit, let detail = pane.commitDetails.detail(oid: commit.oid),
-        !detail.files.isEmpty
-      {
+      if let commit = shownCommit {
+        let detail = pane.commitDetails.detail(oid: commit.oid)
+        let files = detail?.files ?? []
+        let leadingParent: CommitChangedFilesRows.LeadingParent? =
+          if case .pullRequest(let state) = commit.origin {
+            CommitChangedFilesRows.LeadingParent(
+              id: AnyHashable(DiffListID.pullRequestOverview(state)),
+              title: L10n.string(.editorPrBackToOverview, language),
+              icon: .overview)
+          } else {
+            nil
+          }
         let root = commit.origin.screen == .pullRequest ? pane.pullRequest.root : pane.scm.root
         rows = CommitChangedFilesRows(
-          root: root, oid: commit.oid, parent: detail.firstParent, origin: commit.origin,
-          files: detail.files,
+          root: root, oid: commit.oid, parent: detail?.firstParent, origin: commit.origin,
+          files: files,
           parentTitle: L10n.format(.editorCommitAllFiles, language, String(commit.oid.prefix(7))),
-          headingTitle: L10n.string(.editorCommitChangedFilesHeading, language))
+          headingTitle: L10n.string(.editorCommitChangedFilesHeading, language),
+          leadingParent: leadingParent)
+        fallbackSelection = leadingParent?.id
       } else {
         rows = EmptyChangedFilesRows()
       }
@@ -285,7 +297,9 @@ final class ChangedFilesList: EditorItemListOwner {
           .changes: L10n.string(.editorScmChanges, language),
         ])
     }
-    let selected = shown.flatMap { rows.index(of: $0) == nil ? nil : $0 }
+    let selected =
+      shown.flatMap { rows.index(of: $0) == nil ? nil : $0 }
+      ?? fallbackSelection.flatMap { rows.index(of: $0) == nil ? nil : $0 }
     return EditorItemListContent(
       rows: rows, initialSelection: selected,
       hints: [
@@ -303,11 +317,9 @@ final class ChangedFilesList: EditorItemListOwner {
     return nil
   }
 
-  /// 本体の PR の個別または概要の一覧の PR ごとの状態。
+  /// 本体の PR の 2 スロットが指す PR ごとの状態。
   private var shownPullRequestState: PullRequestState? {
-    if case .pullRequest(let state)? = pane.diff?.id.kind { return state }
-    if case .pullRequestOverview(let state)? = pane.shownDiffList { return state }
-    return nil
+    pane.group?.editor.pullRequestState
   }
 
   func itemListDetail(of id: AnyHashable) -> EditorItemListContent? { nil }

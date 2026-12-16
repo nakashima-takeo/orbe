@@ -2,9 +2,9 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のパネルの変更ファイルの列の行の組（`PrLayout.build`）と、コミットの列の行の組（`PrCommitLayout`）——先頭の「概要」の
-/// 行、変更ファイルのツリーとリストの並び、フォルダの連なり、フォルダの配下のファイル、絞り込みと残すファイル、コミットの
-/// 欠けの行。
+/// PR のパネルの変更ファイルの列の行の組（`PrLayout.build`）と、コミットの列の先頭注記（`CommitListLayout.build`）——
+/// 先頭の「概要」の行、変更ファイルのツリーとリストの並び、フォルダの連なり、フォルダの配下のファイル、絞り込みと残すファイル、
+/// 250 件超過時の先頭注記。
 ///
 /// 壊れると何が起きるか: ツリーでフォルダとファイルが混ざって並ぶ・深いファイルがフォルダの外に出る。1 つしか子の無い
 /// フォルダが 1 段ずつ並んで列が長くなる・連なりの途中の段の開閉や選択が別の行に当たる。フォルダのチェックと「確認済みの
@@ -128,21 +128,27 @@ final class PrLayoutTests: OrbeTestCase {
   /// 見えていないコミットがある）。同じなら置かず、先頭のコミットが最初のコミット。
   func testHiddenCommitsAreAnnouncedFirst() {
     let commits = { (count: Int) in
-      (0..<count).map { GitHubPullRequestContent.Commit(oid: "c\($0)", headline: "コミット \($0)") }
+      (0..<count).map {
+        CommitSummary(
+          oid: "c\($0)", subject: "コミット \($0)", author: "me", authoredAt: nil, isMerge: false,
+          isUnpushed: false)
+      }
     }
-    let content = { (total: Int, shown: Int) in
-      GitHubPullRequestContent(
-        nodeID: "PR_1", number: 7, title: "題", url: "https://github.com/o/r/pull/7",
-        isDraft: false, state: .open, body: "", author: "me", baseRefName: "main",
-        headRefName: "feat", baseCommit: "b", headCommit: "h", commitCount: total,
-        commits: commits(shown), files: [])
-    }
-    let truncated = PrCommitLayout(content(252, 250))
-    XCTAssertEqual(truncated.items[0], .olderCommits(2))
-    XCTAssertEqual(truncated.items[1], .commit(commits(1)[0], isFirst: false))
+    let sample = commits(3)
+    let truncated = CommitListLayout.build(
+      commits: sample, leadingNote: .olderCommits(2), hasMore: false, expanded: [], details: [:],
+      activeOid: nil)
+    XCTAssertEqual(truncated.items[0], .leadingNote(.olderCommits(2)))
+    XCTAssertEqual(
+      truncated.items[1],
+      .commit(sample[0], isFirst: false, isLast: false, isExpanded: false, isActive: false))
 
-    let whole = PrCommitLayout(content(3, 3))
+    let whole = CommitListLayout.build(
+      commits: sample, leadingNote: nil, hasMore: false, expanded: [], details: [:],
+      activeOid: nil)
     XCTAssertEqual(whole.items.count, 3)
-    XCTAssertEqual(whole.items[0], .commit(commits(1)[0], isFirst: true))
+    XCTAssertEqual(
+      whole.items[0],
+      .commit(sample[0], isFirst: true, isLast: false, isExpanded: false, isActive: false))
   }
 }
