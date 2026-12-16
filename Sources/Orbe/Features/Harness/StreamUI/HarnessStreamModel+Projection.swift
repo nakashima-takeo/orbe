@@ -97,7 +97,7 @@ extension HarnessStreamModel {
     let pending = pendingEntries(for: sid)
     if pending.isEmpty {
       if !displayedPendingItems.isEmpty {
-        focusCoordinator.evacuateOtherInStream(in: boundBody?.hostView, isLive: isLive)
+        evacuateOtherInStream()
       }
       displayedPendingItems = []
       pendingMarkdownSlot = nil
@@ -107,14 +107,14 @@ extension HarnessStreamModel {
     displayedPendingItems = HarnessStreamEntryMapper.mapPending(pending, context: context)
   }
 
-  private func clearStreamContent() {
+  func clearStreamContent() {
     displayedSessionMeta = nil
     displayedCommittedItems = []
     displayedPendingItems = []
     displayedTurnAnchorIDs = []
     breadcrumbs = []
     liveProgressById = [:]
-    if liveActivity != .hidden { liveActivity = .hidden }
+    applyLiveActivity(.hidden)
     pendingMarkdownSlot = nil
     clearCurrentSessionReuseTables()
   }
@@ -164,6 +164,7 @@ extension HarnessStreamModel {
         targetSessionId: isRoot ? nil : node.id,
         label: label,
         meta: meta,
+        state: node.state,
         isSuspended: isCurrent && node.isSuspended,
         isCurrent: isCurrent
       )

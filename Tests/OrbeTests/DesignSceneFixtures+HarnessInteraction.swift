@@ -235,7 +235,9 @@ extension DesignSceneFixtures {
       entriesBySession: entriesBySession,
       inquiries: [],
       approvalPolicy: .ask,
-      hasUnappliedStrictApprovalDowngrade: true
+      hasUnappliedStrictApprovalDowngrade: true,
+      previewNow: designOpenedAt,
+      previewTurnStartedAt: harnessPreviewTurnStartedAt
     )
     model.configurePreviewInteraction(
       isLive: true,
@@ -279,7 +281,9 @@ extension DesignSceneFixtures {
       sessions: base.sessions,
       entriesBySession: entriesBySession,
       inquiries: [],
-      approvalPolicy: .never
+      approvalPolicy: .never,
+      previewNow: designOpenedAt,
+      previewTurnStartedAt: harnessPreviewTurnStartedAt
     )
     model.configurePreviewInteraction(
       isLive: true,
@@ -337,6 +341,8 @@ extension DesignSceneFixtures {
       inquiries: inquiries,
       approvalPolicy: approvalPolicy,
       isApprovalPolicySwitching: isApprovalPolicySwitching,
+      previewNow: designOpenedAt,
+      previewTurnStartedAt: harnessPreviewTurnStartedAt,
       actions: actions
     )
     model.configurePreviewInteraction(

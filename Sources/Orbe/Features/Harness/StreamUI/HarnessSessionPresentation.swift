@@ -1,0 +1,91 @@
+import SwiftUI
+
+/// セッション状態（全 10 状態）のグリフ・状態ピル・短縮表示名を 1 箇所で解決する表示ヘルパ。
+/// パンくず・`sessions` パレット・並列子チップ・確認カードの発生元／裏稼働リンクが共有する。
+enum HarnessSessionPresentation {
+  /// 状態ピルの文言と色調。
+  struct StatePill: Equatable {
+    let label: L10nKey
+    let foreground: Color
+    let background: Color
+  }
+
+  /// 状態軸の文言。`.idle` は状態ピルを持たない（休止軸のみで表す）。
+  static func stateLabelKey(_ state: HarnessSessionState) -> L10nKey? {
+    switch state {
+    case .connecting: .harnessSessionStateConnecting
+    case .working: .harnessSessionStateWorking
+    case .waitingChild: .harnessSessionStateWaitingChild
+    case .waitingParent: .harnessSessionStateWaitingParent
+    case .permission: .harnessSessionStatePermission
+    case .waitingUser: .harnessSessionStateWaitingUser
+    case .done: .harnessSessionStateDone
+    case .failed: .harnessSessionStateFailed
+    case .cancelled: .harnessSessionStateCancelled
+    case .idle: nil
+    }
+  }
+
+  static func statePill(for state: HarnessSessionState) -> StatePill? {
+    guard let label = stateLabelKey(state) else { return nil }
+    switch state {
+    case .connecting, .working, .waitingChild, .waitingParent:
+      return StatePill(
+        label: label, foreground: Color.theme.stateWorking, background: Color.theme.tintWorking)
+    case .permission, .waitingUser:
+      return StatePill(
+        label: label, foreground: Color.theme.stateWaiting, background: Color.theme.tintWaiting)
+    case .done:
+      return StatePill(
+        label: label, foreground: Color.theme.textMuted, background: Color.theme.bgSunken)
+    case .failed:
+      return StatePill(
+        label: label, foreground: Color.theme.danger, background: Color.theme.tintRed)
+    case .cancelled:
+      return StatePill(
+        label: label, foreground: Color.theme.conflict,
+        background: Color.theme.harnessBannerWarningBg)
+    case .idle:
+      return nil
+    }
+  }
+
+  /// セッションの短縮表示名。親は「親」、子は無害化済みの役割名、役割が無ければ ID。
+  static func shortName(
+    id: String,
+    isRoot: Bool,
+    role: String?,
+    localization: LocalizationStore
+  ) -> String {
+    if isRoot { return localization.string(.harnessBreadcrumbRootLabel) }
+    if let role = HarnessTextSanitizer.sanitizeOptionalTitle(role), !role.isEmpty {
+      return role
+    }
+    return id
+  }
+}
+
+/// 全 10 状態の Orbe カスタムグリフ。`.cancelled` は中断ログ行と同じ警告記号、
+/// `.idle` は休止（`isSuspended`）のときだけ休止記号にする。
+struct HarnessSessionStateGlyph: View {
+  let state: HarnessSessionState
+  var isSuspended = false
+  let size: CGFloat
+
+  var body: some View {
+    switch state {
+    case .connecting, .working, .waitingChild, .waitingParent:
+      StatusGlyphView(kind: .working, size: size)
+    case .permission, .waitingUser:
+      StatusGlyphView(kind: .waiting, size: size)
+    case .done:
+      StatusGlyphView(kind: .done, size: size)
+    case .failed:
+      MarkGlyph(kind: .failure, width: size, color: Color.theme.danger)
+    case .cancelled:
+      MarkGlyph(kind: .warning, width: size, color: Color.theme.conflict)
+    case .idle:
+      StatusGlyphView(kind: isSuspended ? .dormant : .idle, size: size)
+    }
+  }
+}

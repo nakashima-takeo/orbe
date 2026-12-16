@@ -169,11 +169,13 @@ struct HarnessSessionMeta: Equatable {
   let repoName: String
 }
 
+/// パンくずの 1 ノード。状態（`state`）と休止（`isSuspended`）は直交 2 軸として保持する。
 struct HarnessBreadcrumbCrumb: Identifiable, Equatable {
   let id: String
   let targetSessionId: String?
   let label: HarnessDisplayText
   let meta: String?
+  let state: HarnessSessionState
   let isSuspended: Bool
   let isCurrent: Bool
 }
@@ -221,6 +223,8 @@ struct HarnessStreamItem: Identifiable, Equatable {
     case thought(text: String)
     case assistantMessage(blocks: [PrCommentBlock])
     case log(HarnessStreamLogItem)
+    /// 着地完了ターン末尾の静かな 1 行メタ（`<cli> / <model> · <所要時間>`）。
+    case turnMeta(String)
   }
 
   let id: String
@@ -253,6 +257,10 @@ struct HarnessSessionStreamData {
   let meta: HarnessSessionMeta?
   let committedItems: [HarnessStreamItem]
   let pendingItems: [HarnessStreamItem]
+  /// 表示中セッションが回答を生成中か（進行中末尾の回答へ生成中キャレットを付ける）。
+  let isDisplayedStreaming: Bool
+  /// 固定時刻プレビュー（点滅・光流などの時間変化を静止描画する）か。
+  let isStaticPreview: Bool
   let scrollRequest: HarnessScrollRequest?
   let isLogExpanded: (String) -> Bool
   let onToggleLog: (String) -> Void

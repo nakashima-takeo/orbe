@@ -32,35 +32,45 @@ extension HarnessWindowFocusAndRoutingTests {
     let askLine = try makeSingleChoiceAskLine()
     hub.submitHuman(askLine)
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
-    _ = try awaitMountedComposerAndDock(stream: stream, window: window)
+    _ = try awaitMountedDockFocus(stream: stream, window: window)
     nextTurn()
     XCTAssertTrue(
       window.firstResponder === otherView,
       "0→1 初回到着ではアンカー外 .other でも焦点を奪わない")
     XCTAssertEqual(stream.focusCoordinator.preferredRegion, .composer)
 
-    // 1. ライブ中のセッション切替: .other → composer へ同期退避。
+    // 1. ライブ中のセッション切替: 入力欄が畳まれていれば .other → hostView、予約入力展開中は入力欄へ同期退避。
     let permLine = try Support.toolLine(
       "Agent", ["role": "worker", "prompt": "!permission gate-other"])
     hub.submitHuman(permLine)
     pumpMain(
       until: { stream.inquiries.count == 2 && stream.sessions.contains { $0.id == "s2" } },
       timeout: Support.timeout)
-    let views = try awaitMountedComposerAndDock(stream: stream, window: window)
+    let dock = try awaitMountedDockFocus(stream: stream, window: window)
 
     window.makeFirstResponder(otherView)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .none)
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     stream.inspectSession("s2")
     XCTAssertTrue(
-      window.firstResponder === views.composer,
-      "ライブ中のセッション切替で .other から入力欄へ同期退避する")
+      window.firstResponder === body.hostView,
+      "入力欄が畳まれた確認待ち中のセッション切替で .other から hostView へ同期退避する")
+    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    stream.inspectSession(nil)
+
+    stream.setComposerExpandedDuringInquiry(true)
+    let composer = try awaitMountedComposer(stream: stream, window: window)
+    window.makeFirstResponder(otherView)
+    stream.inspectSession("s2")
+    XCTAssertTrue(
+      window.firstResponder === composer,
+      "予約入力展開中のセッション切替で .other から入力欄へ同期退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     stream.inspectSession(nil)
 
     // 2. 問い合わせ交代・!isOtherInputAvailable・問い合わせ全解消での .other 同期退避。
     try verifyOtherFocusEvacuationAcrossInquiryLifecycle(
-      env: env, otherView: otherView, views: views)
+      env: env, otherView: otherView, views: (composer, dock))
   }
 
   private func verifyOtherFocusEvacuationAcrossInquiryLifecycle(
@@ -189,20 +199,4 @@ extension HarnessWindowFocusAndRoutingTests {
       ])
   }
 
-  private func awaitMountedComposerAndDock(
-    stream: HarnessStreamModel,
-    window: OrbeWindowFake
-  ) throws -> (composer: MessageTextView, dock: HarnessInquiryFocusView) {
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.composerTextView?.window != nil
-          && stream.focusCoordinator.dockFocusView?.window != nil
-      },
-      timeout: Support.timeout)
-    return (
-      try XCTUnwrap(stream.focusCoordinator.composerTextView),
-      try XCTUnwrap(stream.focusCoordinator.dockFocusView)
-    )
-  }
 }

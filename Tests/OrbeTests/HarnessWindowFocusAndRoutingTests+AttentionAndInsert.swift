@@ -66,8 +66,8 @@ extension HarnessWindowFocusAndRoutingTests {
       "次 tick の reconfirmFocusNextTick でも確認ドックから入力欄へ奪い返されない")
   }
 
-  /// 確認ドックに焦点がある状態で最後の問い合わせが解消されたとき、優先焦点と実 `firstResponder` が
-  /// 入力欄へ自動復帰する仕様を固定する。
+  /// 確認カードに焦点がある状態で最後の問い合わせが解消されたとき、畳まれていた入力欄の再マウントを待って
+  /// 優先焦点と実 `firstResponder` が入力欄へ自動復帰する（`pendingComposerFocus` の遅延着地）仕様を固定する。
   func testInquiryEmptiedReturnsFocusToComposer() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, _, _, stream, hub) = (
@@ -80,29 +80,20 @@ extension HarnessWindowFocusAndRoutingTests {
 
     hub.submitHuman("!permission single-perm")
     let inq = try Support.waitForPermission(in: hub, title: "single-perm", sessionId: "s1")
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.composerTextView?.window != nil
-          && stream.focusCoordinator.dockFocusView?.window != nil
-      },
-      timeout: Support.timeout)
-    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
-    let dock = try XCTUnwrap(stream.focusCoordinator.dockFocusView)
+    let dock = try awaitMountedDockFocus(stream: stream, window: window)
+    XCTAssertFalse(stream.showsComposerInput, "空の下書きで確認待ちへ入ると入力欄を畳む")
     window.makeFirstResponder(dock)
     XCTAssertEqual(stream.focusCoordinator.preferredRegion, .inquiryDock)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .dock)
 
     try hub.answer(inquiryId: inq.id, with: .permission(optionId: "allow"))
     pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
-    flush(window)
-
+    _ = try awaitComposerLanding(
+      stream: stream, window: window, "問い合わせ全解消時は再マウントした入力欄へ実 firstResponder を戻す")
     XCTAssertEqual(
       stream.focusCoordinator.preferredRegion, .composer,
       "問い合わせ全解消時は優先焦点を入力欄へ戻す")
-    XCTAssertTrue(
-      window.firstResponder === composer,
-      "問い合わせ全解消時は実 firstResponder を入力欄へ戻す")
+    XCTAssertFalse(stream.focusCoordinator.pendingComposerFocus, "着地後は遅延着地要求を解除する")
   }
 
   /// 入力欄焦点中でも非変換時の `⌥↑` / `⌥↓` ターンジャンプと `⌃O` 全ログ開閉が動作し、

@@ -267,8 +267,8 @@ extension HarnessLiveStateTests {
     }
     XCTAssertEqual(
       logDots,
-      [.working, .working, .working, .waiting, .waiting, .done, .idle, .failure, .idle],
-      "ログ行セッションドットが稼働 4 状態・入力待ち 2 状態・静止 4 状態と一致する")
+      [.working, .working, .working, .waiting, .waiting, .done, .warning, .failure, .idle],
+      "ログ行セッションドットが稼働 4 状態・入力待ち 2 状態・完了・中断（警告）・失敗・休止と一致する")
 
     // liveProgressBySession 未指定のプレビューでも pending から思考フェーズと抜粋をフォールバック導出する。
     model.inspectSession("s2")

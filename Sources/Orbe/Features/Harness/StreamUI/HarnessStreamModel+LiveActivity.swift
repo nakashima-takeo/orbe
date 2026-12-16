@@ -165,7 +165,8 @@ extension HarnessStreamModel {
           mapped[session.id] = Self.previewFallbackProgress(
             for: session,
             pending: preview.pendingBySession[session.id] ?? [],
-            entries: preview.entriesBySession[session.id] ?? []
+            entries: preview.entriesBySession[session.id] ?? [],
+            turnStartedAt: preview.previewTurnStartedAt
           )
         }
       }
@@ -200,9 +201,7 @@ extension HarnessStreamModel {
         displayedThoughtExcerpt: displayedThoughtExcerpt(for: sid)
       )
     )
-    if liveActivity != next {
-      liveActivity = next
-    }
+    applyLiveActivity(next)
   }
 
   func pendingEntries(for sessionId: String) -> [HarnessPendingEntry] {
@@ -236,7 +235,8 @@ extension HarnessStreamModel {
   private static func previewFallbackProgress(
     for session: HarnessStreamSessionSummary,
     pending: [HarnessPendingEntry],
-    entries: [HarnessEntry]
+    entries: [HarnessEntry],
+    turnStartedAt: Date?
   ) -> HarnessSessionLiveProgress {
     let phase: HarnessLivePhase
     var tool: HarnessLiveToolDetail?
@@ -273,7 +273,7 @@ extension HarnessStreamModel {
       sessionId: session.id,
       phase: phase,
       tool: tool,
-      turnStartedAt: nil
+      turnStartedAt: phase.tracksElapsedTime ? turnStartedAt : nil
     )
   }
 
