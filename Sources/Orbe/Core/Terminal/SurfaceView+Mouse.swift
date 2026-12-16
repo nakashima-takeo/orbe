@@ -3,7 +3,7 @@ import GhosttyKit
 
 /// マウス / スクロール入力を libghostty へ橋渡しする。
 extension SurfaceView {
-  private func ownsPointer(at windowPoint: NSPoint) -> Bool {
+  func ownsPointer(at windowPoint: NSPoint) -> Bool {
     window?.contentView?.hitTest(windowPoint) === self
   }
 
@@ -57,8 +57,12 @@ extension SurfaceView {
 
   override func mouseDown(with event: NSEvent) {
     window?.makeFirstResponder(self)
-    mousePos(event)
     guard let surface = surfacePtr else { return }
+    // 無修飾 mouseMoved の座標キャッシュをリセットし、静止 ⌘+左クリックでもリンクを再評価させる。
+    if event.modifierFlags.contains(.command), !ghostty_surface_mouse_captured(surface) {
+      ghostty_surface_mouse_pos(surface, -1, -1, ghosttyMods(event.modifierFlags))
+    }
+    mousePos(event)
     _ = ghostty_surface_mouse_button(
       surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, ghosttyMods(event.modifierFlags))
   }

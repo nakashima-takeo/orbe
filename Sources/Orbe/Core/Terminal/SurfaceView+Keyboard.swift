@@ -52,6 +52,12 @@ extension SurfaceView {
       unshiftedCodepoint: 0,
       mods: ghosttyMods(event.modifierFlags),
       consumedMods: GHOSTTY_MODS_NONE)
+    // ポインタが前面ビューに覆われたまま修飾キーが変化したとき、旧座標による背面リンク誤ホバーを防ぐ。
+    if NSEvent.pressedMouseButtons == 0, let surface = surfacePtr, let window,
+      !ownsPointer(at: window.mouseLocationOutsideOfEventStream)
+    {
+      ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
+    }
     sendKeyInput(input, action: action, composing: false)
   }
 
