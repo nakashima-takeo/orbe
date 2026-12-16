@@ -5,8 +5,8 @@ import XCTest
 @testable import Orbe
 
 /// 許可確認ドックからの「この会話は確認なしで続ける」昇格アクションにおける
-/// 350ms 誤クリック保護・切替中のクリック＆単一関門キーボード一元抑止・
-/// 非同期失敗時の ID 錨＆ライブ照合エラー帰属（英語フォールバック含む）・
+/// 350ms 誤クリック保護・切替中のクリック／重複昇格／単一関門キーボード一元抑止・
+/// 非同期失敗時の ID 錨（ライブ中別問い合わせ切替）＆ライブ照合エラー帰属・
 /// 選択肢 0 件／質問型／`.never` 会話での非昇格を守る。
 extension HarnessInquiryDockTests {
   /// 350ms 保護時間内の抑止、昇格実行中のクリック単発許可・重複昇格・単一関門キーボード操作の一元抑止、
@@ -15,26 +15,15 @@ extension HarnessInquiryDockTests {
     let enteredPath = TestScratch.caseDir.appendingPathComponent("dock-mode-entered.flag").path
     let releasePath = TestScratch.caseDir.appendingPathComponent("dock-mode-release.flag").path
     let answerLog = TestScratch.caseDir.appendingPathComponent("dock-perm-answers.log").path
+    let rpcCountPath = TestScratch.caseDir.appendingPathComponent("dock-mode-rpc.log").path
     let script = try HarnessTestSupport.makePythonScript(
       named: "dock_elevate_gate.py",
       body: Self.gatedElevatePython(
-        enteredPath: enteredPath, releasePath: releasePath, answerLogPath: answerLog))
+        enteredPath: enteredPath, releasePath: releasePath, answerLogPath: answerLog,
+        rpcCountPath: rpcCountPath))
 
-    let registry = HarnessHubRegistry()
-    let hub = try Support.awaitMain {
-      try await registry.openNew(
-        Support.makeOptions(
-          cwd: TestScratch.caseDir.path, approvalPolicy: .ask,
-          launcher: { _ in HarnessAdapterCommand(executable: script) }))
-    }
-    let body = HarnessTabBody(
-      conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())
-    let stream = HarnessStreamModel(body: body, localization: LocalizationStore(language: .ja))
-    body.onChange = { [weak stream] change in
-      MainActor.assumeIsolated { stream?.handleBodyChange(change) }
-    }
-    body.attachHub(hub)
+    let fixture = try openElevateDockFixture(script: script, language: .ja)
+    let (hub, body, stream) = (fixture.hub, fixture.body, fixture.stream)
     defer {
       try? Data("go".utf8).write(to: URL(fileURLWithPath: releasePath))
       body.detachForClose()
@@ -54,7 +43,7 @@ extension HarnessInquiryDockTests {
     dock.elevateToNoConfirmationFromClick(inquiryId: inquiry.id)
     XCTAssertFalse(dock.isElevatingApprovalPolicy, "350ms 保護時間内は昇格を開始しない")
 
-    // 2. 350ms 経過後に昇格開始 → 切替中はクリック単発許可も単一関門キーボード操作もすべて抑止。
+    // 2. 350ms 経過後に昇格開始 → 切替中は重複昇格・クリック単発許可・単一関門キーボードを一元抑止。
     uptime += 0.3
     dock.elevateToNoConfirmationFromClick(inquiryId: inquiry.id)
     pumpMain(
@@ -63,20 +52,27 @@ extension HarnessInquiryDockTests {
       },
       timeout: Support.timeout, "承認ポリシー切替 RPC に入り isApprovalPolicyBusy が立つ")
 
+    dock.elevateToNoConfirmationFromClick(inquiryId: inquiry.id)
     dock.submitPermissionFromClick(inquiryId: inquiry.id, optionId: "opt_reject")
     dock.handleDockKey(.digit(1), isRepeat: false)
     dock.handleDockKey(.confirm, isRepeat: false)
-    XCTAssertNil(
-      dock.permissionDraft(for: inquiry.id).selectedButtonIndex,
-      "切替中は単一関門キーボードの選択操作を抑止する")
+    XCTAssertNil(dock.permissionDraft(for: inquiry.id).selectedButtonIndex)
     XCTAssertEqual(hub.inquiries.count, 1, "切替中は単発許可・拒否が送信されない")
 
-    // 3. ゲート解放で昇格完了し、保留許可が自動承認（allowOnce）で一括解消される。
+    // 3. ゲート解放で昇格完了し、重複昇格による余分な RPC や拒否履歴なしで一括解消される。
     try Data("go".utf8).write(to: URL(fileURLWithPath: releasePath))
     Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertEqual(hub.approvalPolicy, .never)
     XCTAssertEqual(stream.approvalPolicy, .never)
     XCTAssertTrue(hub.inquiries.isEmpty)
+    XCTAssertEqual(
+      try String(contentsOfFile: rpcCountPath, encoding: .utf8).split(separator: "\n").count, 1,
+      "昇格実行中の重複クリックで 2 回目の set_config_option RPC を送信しない")
+    XCTAssertFalse(
+      hub.entries(forSession: "s1").contains {
+        if case .approvalPolicy(let e) = $0 { return e.result == .rejected }
+        return false
+      }, "重複昇格抑止により不要な .rejected 履歴を残さない")
     XCTAssertEqual(
       try String(contentsOfFile: answerLog, encoding: .utf8).trimmingCharacters(
         in: .whitespacesAndNewlines),
@@ -84,7 +80,8 @@ extension HarnessInquiryDockTests {
   }
 
   /// 昇格失敗時のエラーは対象問い合わせがアクティブかつライブのときのみ無害化して反映し、
-  /// 非ライブ化後は `errorMessage` を汚染しない。選択肢 0 件・質問型・`.never` では昇格しない。
+  /// ライブ中の別問い合わせ切替後・非ライブ化後は `errorMessage` を汚染しない。
+  /// 選択肢 0 件・質問型・`.never` では昇格しない。
   func testElevateFailureAnchorAttributionAndNonEligibleGuards() throws {
     try verifyElevateFailureAnchorAttribution()
     try verifyNonEligibleInquiriesDoNotElevate()
@@ -92,15 +89,16 @@ extension HarnessInquiryDockTests {
 
   // MARK: - Helpers
 
-  private func verifyElevateFailureAnchorAttribution() throws {
-    let enteredPath = TestScratch.caseDir.appendingPathComponent("reject-entered.flag").path
-    let releasePath = TestScratch.caseDir.appendingPathComponent("reject-release.flag").path
-    let script = try HarnessTestSupport.makePythonScript(
-      named: "dock_elevate_reject.py",
-      body: Self.gatedElevatePython(
-        enteredPath: enteredPath, releasePath: releasePath, answerLogPath: nil,
-        rejectMessage: "policy\u{202E}denied"))
+  private struct ElevateDockFixture {
+    let hub: HarnessHub
+    let body: HarnessTabBody
+    let stream: HarnessStreamModel
+  }
 
+  private func openElevateDockFixture(
+    script: String,
+    language: Language
+  ) throws -> ElevateDockFixture {
     let registry = HarnessHubRegistry()
     let hub = try Support.awaitMain {
       try await registry.openNew(
@@ -111,11 +109,25 @@ extension HarnessInquiryDockTests {
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
       cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())
-    let stream = HarnessStreamModel(body: body, localization: LocalizationStore(language: .en))
+    let stream = HarnessStreamModel(body: body, localization: LocalizationStore(language: language))
     body.onChange = { [weak stream] change in
       MainActor.assumeIsolated { stream?.handleBodyChange(change) }
     }
     body.attachHub(hub)
+    return ElevateDockFixture(hub: hub, body: body, stream: stream)
+  }
+
+  private func verifyElevateFailureAnchorAttribution() throws {
+    let enteredPath = TestScratch.caseDir.appendingPathComponent("reject-entered.flag").path
+    let releasePath = TestScratch.caseDir.appendingPathComponent("reject-release.flag").path
+    let script = try HarnessTestSupport.makePythonScript(
+      named: "dock_elevate_reject.py",
+      body: Self.gatedElevatePython(
+        enteredPath: enteredPath, releasePath: releasePath, answerLogPath: nil,
+        rejectMessage: "policy\u{202E}denied"))
+
+    let fixture = try openElevateDockFixture(script: script, language: .en)
+    let (hub, body, stream) = (fixture.hub, fixture.body, fixture.stream)
     defer {
       try? Data("go".utf8).write(to: URL(fileURLWithPath: releasePath))
       body.detachForClose()
@@ -125,8 +137,8 @@ extension HarnessInquiryDockTests {
     let dock = stream.inquiryDock
     var uptime: TimeInterval = 500
     dock.monotonicNow = { uptime }
-    hub.submitHuman("start-perm")
-    pumpMain(until: { dock.activeInquiry?.isPermission == true }, timeout: Support.timeout)
+    hub.submitHuman("start-two-perms")
+    pumpMain(until: { hub.inquiries.count == 2 }, timeout: Support.timeout)
     let firstId = try XCTUnwrap(dock.activeInquiry?.id)
 
     // 1. 依然アクティブかつライブのまま拒否されると、無害化された拒否理由が errorMessage に入る。
@@ -138,11 +150,26 @@ extension HarnessInquiryDockTests {
     XCTAssertTrue(err.contains("policydenied"), "Bidi 無害化済みの拒否理由がドックへ反映される: \(err)")
     XCTAssertFalse(err.contains("\u{202E}"))
 
-    // 2. 昇格待機中に非ライブ化すると、遅れて返った拒否結果で errorMessage を書き換えない。
+    // 2. 昇格待機中にライブのまま別問い合わせへ切り替えると、遅れて返った失敗は帰属しない（ID 錨）。
     try FileManager.default.removeItem(atPath: releasePath)
     try? FileManager.default.removeItem(atPath: enteredPath)
     dock.setErrorMessage(nil)
     dock.elevateToNoConfirmationFromClick(inquiryId: firstId)
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: enteredPath) }, timeout: Support.timeout)
+    dock.cycleInquiry(delta: 1)
+    XCTAssertTrue(stream.isLive)
+    XCTAssertNotEqual(dock.activeInquiry?.id, firstId, "ライブのまま別問い合わせへ切り替わっている")
+    try Data("go".utf8).write(to: URL(fileURLWithPath: releasePath))
+    pumpMain(until: { !dock.isElevatingApprovalPolicy }, timeout: Support.timeout)
+    XCTAssertNil(dock.errorMessage, "ライブ中に別問い合わせへ切替後の失敗は errorMessage へ帰属しない")
+
+    // 3. 昇格待機中に非ライブ化すると、遅れて返った拒否結果で errorMessage を書き換えない。
+    let secondId = try XCTUnwrap(dock.activeInquiry?.id)
+    try FileManager.default.removeItem(atPath: releasePath)
+    try? FileManager.default.removeItem(atPath: enteredPath)
+    uptime += 1.0
+    dock.elevateToNoConfirmationFromClick(inquiryId: secondId)
     pumpMain(
       until: { FileManager.default.fileExists(atPath: enteredPath) }, timeout: Support.timeout)
     body.binding = .failed("disconnected")
@@ -203,15 +230,18 @@ extension HarnessInquiryDockTests {
     enteredPath: String,
     releasePath: String,
     answerLogPath: String?,
+    rpcCountPath: String? = nil,
     rejectMessage: String? = nil
   ) -> String {
     let logExpr = answerLogPath.map { HarnessEngineTests.jsonLiteral($0) } ?? "None"
+    let rpcExpr = rpcCountPath.map { HarnessEngineTests.jsonLiteral($0) } ?? "None"
     let rejExpr = rejectMessage.map { HarnessEngineTests.jsonLiteral($0) } ?? "None"
     return """
       import json, os, sys, threading, time
       entered = \(HarnessEngineTests.jsonLiteral(enteredPath))
       release = \(HarnessEngineTests.jsonLiteral(releasePath))
       log_path = \(logExpr)
+      rpc_path = \(rpcExpr)
       reject_msg = \(rejExpr)
       pending_prompt_id = None
       lock = threading.Lock()
@@ -222,6 +252,9 @@ extension HarnessInquiryDockTests {
                 "options":[{"value":"default","name":"default"},{"value":"auto","name":"auto"},
                            {"value":"bypassPermissions","name":"bypassPermissions"}]}
       def handle_set(req_id, val):
+        if rpc_path:
+          with lock:
+            with open(rpc_path, "a") as f: f.write(val + "\\n")
         with open(entered + ".tmp", "w") as f: f.write("in")
         os.replace(entered + ".tmp", entered)
         while not os.path.exists(release):
@@ -230,6 +263,11 @@ extension HarnessInquiryDockTests {
           send({"jsonrpc":"2.0","id":req_id,"error":{"code":-32001,"message":reject_msg}})
         else:
           send({"jsonrpc":"2.0","id":req_id,"result":{"configOptions":[mode_opt(val)]}})
+      def send_perm(pid, tcid, title):
+        send({"jsonrpc":"2.0","id":pid,"method":"session/request_permission",
+          "params":{"sessionId":"s1","toolCall":{"toolCallId":tcid,"title":title},
+            "options":[{"optionId":"opt_reject","name":"Reject","kind":"reject_once"},
+                       {"optionId":"opt_allow_once","name":"Allow","kind":"allow_once"}]}})
       for line in sys.stdin:
         msg = json.loads(line)
         m, mid = msg.get("method"), msg.get("id")
@@ -241,10 +279,10 @@ extension HarnessInquiryDockTests {
             "configOptions":[mode_opt("default")]}})
         elif m == "session/prompt":
           pending_prompt_id = mid
-          send({"jsonrpc":"2.0","id":"perm-1","method":"session/request_permission",
-            "params":{"sessionId":"s1","toolCall":{"toolCallId":"tc-1","title":"run-cmd"},
-              "options":[{"optionId":"opt_reject","name":"Reject","kind":"reject_once"},
-                         {"optionId":"opt_allow_once","name":"Allow","kind":"allow_once"}]}})
+          text = "".join(b.get("text", "") for b in msg["params"].get("prompt", []))
+          send_perm("perm-1", "tc-1", "run-cmd")
+          if "start-two-perms" in text:
+            send_perm("perm-2", "tc-2", "run-cmd-2")
         elif m == "session/set_config_option":
           threading.Thread(target=handle_set, args=(mid, msg["params"]["value"]), daemon=True).start()
         elif mid == "perm-1" and "result" in msg:

@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// `model` パレット（`HarnessModelPaletteModel`）と `sessions` パレット（`HarnessSessionsPaletteModel`）の
-/// 候補絞り込み・現在 `●` 印・`fieldIsFilter == false` の `←` 保護・排他ブロック 4 種・実行時拒否の非閉鎖表示、
+/// 候補絞り込み・現在 `●` 印・`fieldIsFilter == false` の `←` 保護・排他ブロック 5 種・実行時拒否の非閉鎖表示、
 /// および `s1` 根 DFS 先行順（兄弟 `seq` 昇順・孤立末尾・深さ上限 3）・ID 錨追従・閲覧切替を守る。
 ///
 /// 壊れると何が起きるか。`model` パレットの検索欄で `←` カーソル移動が不能になる。
@@ -22,7 +22,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// `model` パレットの絞り込み（先頭一致優先）・現在 `●`・4 種排他ブロック無効化・
+  /// `model` パレットの絞り込み（先頭一致優先）・現在 `●`・5 種排他ブロック無効化・
   /// 同一モデル即閉鎖・実行時拒否エラー表示（パレット非閉鎖）・切替成功閉鎖を守る。
   func testModelPaletteFilteringCurrentMarkerBlockersSameModelAndRejectWithoutDismiss() throws {
     let choice = HarnessModelChoice(

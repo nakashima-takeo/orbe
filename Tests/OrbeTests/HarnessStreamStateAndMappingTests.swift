@@ -8,7 +8,7 @@ import XCTest
 
 /// ハーネスタブの全 6 結合状態（`.dormant`/`.fresh`/`.saved`/`.live`/`.failed`/`.unavailable`）の画面写像、
 /// `WindowController` のアクション結線、`HarnessGroupTracker.GroupSnapshot`、および
-/// `HarnessStreamEntryMapper` 全 22 確定種＋3 進行中種の網羅写像・境界規則を守る。
+/// `HarnessStreamEntryMapper` 全 23 確定種＋3 進行中種の網羅写像・境界規則を守る。
 ///
 /// 壊れると何が起きるか。アダプタ未導入や接続失敗の案内・ボタンが欠落し、接続試行中に過去の失敗表示が
 /// 画面を覆い隠す。過去ログ閲覧や致命終了直後の履歴表示が崩れる。初回接続や通常完了がノイズ行になり、

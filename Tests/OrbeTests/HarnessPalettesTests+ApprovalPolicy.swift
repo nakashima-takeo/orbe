@@ -6,7 +6,8 @@ import XCTest
 @testable import Orbe
 
 /// 承認ポリシーパレット（`HarnessApprovalPolicyPaletteModel`）の固定 3 行・現在 `●` 初期選択・
-/// 排他ブロック 4 種・同一ポリシー即閉鎖・実行時拒否の非閉鎖表示・成功閉鎖、および
+/// 排他ブロック 4 種・同一ポリシー即閉鎖・実行時拒否の非閉鎖表示・成功閉鎖・
+/// 閉鎖後の強参照サイクル不在（`PaletteModel` 解放）・次ターン反映案内行とアンカー保持、および
 /// 実 `WindowController` 上でのライブ追従・離脱／非ライブ自動閉鎖・過去ログ／モーダル抑止を守る。
 extension HarnessPalettesTests {
   /// 検索欄なし固定 3 行・現在値 `●` と初期選択・排他ブロック 4 種の個別理由＆無効化・
@@ -65,6 +66,62 @@ extension HarnessPalettesTests {
     palette.activate()
     pumpMain(until: { dismissed == 2 }, "切替成功でパレットが閉じる")
     XCTAssertEqual(submitted, [.ask, .never])
+  }
+
+  /// `HarnessApprovalPolicyPaletteModel` は `render`（`PaletteModel`）と強参照サイクルを作らず、
+  /// 所有参照の解放と同時にパレット本体と `PaletteModel` の両方が解放される（#10）。
+  /// また `hasRunningNextTurnApprovalSession` 成立時は次ターン反映案内行を挿入しつつポリシー選択アンカーを保つ（#34）。
+  func testApprovalPolicyPaletteReleasesWithoutRetainCycleAndShowsNextTurnNoticeRow() {
+    weak var weakPalette: HarnessApprovalPolicyPaletteModel?
+    weak var weakRender: PaletteModel?
+    let loc = LocalizationStore(language: .ja)
+
+    do {
+      let palette = HarnessApprovalPolicyPaletteModel(
+        workspaceId: UUID(), tabId: 1,
+        snapshot: .init(
+          kind: .codex, currentPolicy: .auto, blocker: nil,
+          hasRunningNextTurnApprovalSession: true),
+        localization: loc)
+      weakPalette = palette
+      weakRender = palette.render
+
+      // 次ターン反映案内行（非活性・非エラー）が先頭に挿入され、初期選択は現在ポリシー .auto（index 2）。
+      XCTAssertEqual(palette.render.rows.count, 4)
+      XCTAssertFalse(palette.render.rows[0].enabled)
+      XCTAssertFalse(palette.render.rows[0].failure)
+      XCTAssertEqual(
+        palette.render.rows[0].label, loc.string(.harnessApprovalPaletteNextTurnNotice))
+      XCTAssertEqual(palette.render.selected, 2, "案内行ではなく現在ポリシー行を初期選択する")
+
+      // 案内行タップは無視され、エラー行挿入後も選択中ポリシー（.ask）アンカーを維持する。
+      var submitted: [HarnessApprovalPolicy] = []
+      palette.onSubmitPolicy = {
+        submitted.append($0)
+        return .switched($0)
+      }
+      palette.render.onTapRow(0)
+      XCTAssertTrue(submitted.isEmpty)
+
+      palette.render.place(1)  // .ask
+      palette.setError("切替拒否")
+      XCTAssertEqual(palette.render.rows.count, 5, "エラー行 + 案内行 + 3 ポリシーの 5 行になる")
+      XCTAssertTrue(palette.render.rows[0].failure)
+      XCTAssertEqual(
+        palette.render.rows[1].label, loc.string(.harnessApprovalPaletteNextTurnNotice))
+      XCTAssertEqual(palette.render.selected, 2, "エラー行挿入後も .ask アンカーを維持する")
+
+      // ライブ更新で次ターン反映案内行が消えても .ask アンカー（index 1）を維持する。
+      palette.update(
+        snapshot: .init(
+          kind: .codex, currentPolicy: .auto, blocker: nil,
+          hasRunningNextTurnApprovalSession: false))
+      XCTAssertEqual(palette.render.rows.count, 4)
+      XCTAssertEqual(palette.render.selected, 1, "案内行消去後も .ask アンカーを維持する")
+    }
+
+    XCTAssertNil(weakPalette, "閉鎖後に HarnessApprovalPolicyPaletteModel が解放される")
+    XCTAssertNil(weakRender, "閉鎖後に PaletteModel（render）が強参照サイクルなく解放される")
   }
 
   /// 実 `WindowController` で承認ポリシーパレットのライブ追従・タブ／workspace／面切替自動閉鎖・
@@ -129,12 +186,16 @@ extension HarnessPalettesTests {
       timeout: Support.timeout, "パレット確定で実ハブが .never へ切り替わり自動閉鎖する")
     XCTAssertEqual(stream.approvalPolicy, .never)
 
-    // タブ切替・エディター面切替・workspace 切替で自動閉鎖・解放される。
+    // タブ切替・エディター面切替・workspace 切替で自動閉鎖・解放される（render も強参照サイクルなく解放）。
     wc.showHarnessApprovalPolicyPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessApprovalPolicyPalette)
+    weak var weakWindowRender: PaletteModel?
+    weakWindowRender = wc.model.harnessApprovalPolicyPalette?.render
+    XCTAssertNotNil(weakWindowRender)
     wc.select(.tab(wc.current.tabs[0]))
     XCTAssertEqual(wc.model.overlay, .none)
     XCTAssertNil(wc.model.harnessApprovalPolicyPalette)
+    XCTAssertNil(weakWindowRender, "WindowController から閉じたパレットの PaletteModel も解放される")
 
     wc.select(.tab(tab))
     wc.showHarnessApprovalPolicyPalette(for: tab)
