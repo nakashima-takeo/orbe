@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// `model` パレット（`HarnessModelPaletteModel`）と `sessions` パレット（`HarnessSessionsPaletteModel`）の
-/// 候補絞り込み・現在 `●` 印・`fieldIsFilter == false` の `←` 保護・排他ブロック 4 種・実行時拒否の非閉鎖表示、
+/// 候補絞り込み・現在 `●` 印・`fieldIsFilter == false` の `←` 保護・排他ブロック 5 種・実行時拒否の非閉鎖表示、
 /// および `s1` 根 DFS 先行順（兄弟 `seq` 昇順・孤立末尾・深さ上限 3）・ID 錨追従・閲覧切替を守る。
 ///
 /// 壊れると何が起きるか。`model` パレットの検索欄で `←` カーソル移動が不能になる。
@@ -22,7 +22,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// `model` パレットの絞り込み（先頭一致優先）・現在 `●`・4 種排他ブロック無効化・
+  /// `model` パレットの絞り込み（先頭一致優先）・現在 `●`・5 種排他ブロック無効化・
   /// 同一モデル即閉鎖・実行時拒否エラー表示（パレット非閉鎖）・切替成功閉鎖を守る。
   func testModelPaletteFilteringCurrentMarkerBlockersSameModelAndRejectWithoutDismiss() throws {
     let choice = HarnessModelChoice(
@@ -67,7 +67,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     palette.render.query = ""
     palette.render.onQueryChange()
 
-    // 排他ブロック 4 種・同一モデル即閉鎖・実行時拒否（非閉鎖）・成功閉鎖を検証する。
+    // 排他ブロック 5 種・同一モデル即閉鎖・実行時拒否（非閉鎖）・成功閉鎖を検証する。
     verifyModelPaletteSubmissionAndBlockers(palette: palette, choice: choice)
   }
 
@@ -82,16 +82,20 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       return target == "claude-opus-4-6" ? .rejected("切替拒否") : .switched(target)
     }
     palette.onDismiss = { dismissed += 1 }
+    var captions: Set<String> = []
     for blocker in [
-      HarnessModelSwitchBlocker.closing, .switching, .notReady, .turnActive,
+      HarnessModelSwitchBlocker.closing, .switching, .approvalPolicySwitching, .notReady,
+      .turnActive,
     ] {
       palette.update(
         snapshot: .init(
           kind: .claude, currentModel: "claude-sonnet-4-6", choice: choice, blocker: blocker))
       XCTAssertFalse(palette.render.caption.isEmpty, "blocker \(blocker) の理由を案内する")
+      captions.insert(palette.render.caption)
       XCTAssertTrue(palette.render.rows.allSatisfy { !$0.enabled })
       palette.activate()
     }
+    XCTAssertEqual(captions.count, 5, "排他ブロック 5 種が個別の理由文言を表示する")
     XCTAssertTrue(submitted.isEmpty)
     XCTAssertEqual(dismissed, 0)
 

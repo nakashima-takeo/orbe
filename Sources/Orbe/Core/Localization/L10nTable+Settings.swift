@@ -200,6 +200,18 @@ extension L10n {
     .settingsTheme: ("テーマ", "Theme"),
     .settingsDefaultAgent: ("デフォルトエージェント", "Default Agent"),
     .settingsHarnessDefaultAgent: ("ハーネスの既定 CLI", "Harness Default CLI"),
+    .settingsHarnessApprovalPolicy: ("ハーネスの承認ポリシー", "Harness Approval Policy"),
+    .settingsHarnessApprovalPolicyBreadcrumb: (
+      "‹ ハーネスの承認ポリシー", "‹ Harness Approval Policy"
+    ),
+    .harnessApprovalPolicyAsk: ("確認あり", "Ask"),
+    .harnessApprovalPolicyAuto: ("自動判定", "Auto"),
+    .harnessApprovalPolicyNever: ("確認なし", "Never"),
+    .harnessApprovalPolicyAskDesc: ("ツール実行ごとに確認", "Ask before running tools"),
+    .harnessApprovalPolicyAutoDesc: (
+      "既定 · 安全な操作は自動許可", "Default · Auto-approve safe actions"
+    ),
+    .harnessApprovalPolicyNeverDesc: ("確認なしで自律実行", "Run tools without confirmation"),
     .settingsAgentCommandClaude: ("claude の起動コマンド", "claude Launch Command"),
     .settingsAgentCommandCodex: ("codex の起動コマンド", "codex Launch Command"),
     .settingsAgentCommandAgy: ("agy の起動コマンド", "agy Launch Command"),
@@ -225,9 +237,6 @@ extension L10n {
     .settingsSoundCustomSameAsDone: ("入力待ちも完了と同じ音", "Waiting Uses the Done Sound"),
     .settingsMenuBarNotificationDuration: ("メニューバー通知の表示時間", "Menu Bar Notification Duration"),
     .settingsScmAutoFetch: ("ソース管理の自動フェッチ", "Source Control Auto Fetch"),
-    .settingsBrowserLiveAutoOpen: (
-      "ブラウザの開発サーバー自動表示", "Auto-Open Dev Servers in Browser"
-    ),
     .settingsSecondsValue: ("%lld秒", "%lld s"),
     .settingsRunsValueOne: ("%lld回", "%lld run"),
     .settingsRunsValueOther: ("%lld回", "%lld runs"),

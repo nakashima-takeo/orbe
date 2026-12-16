@@ -5,11 +5,13 @@ struct HarnessInquiryPermissionView: View {
   let inquiryId: String
   let permission: HarnessPermissionInquiry
   let model: HarnessInquiryDockModel
+  let stream: HarnessStreamModel
 
   private static let optionButtonMaxWidth: CGFloat = 240
 
   @Environment(\.localization) private var localization
   @State private var hoveredOptionIndex: Int?
+  @State private var isElevateHovered = false
 
   var body: some View {
     let draft = model.permissionDraft(for: inquiryId)
@@ -160,6 +162,7 @@ struct HarnessInquiryPermissionView: View {
       let hint =
         model.inquiries.count > 1
         ? "\(baseHint) · \(localization.string(.harnessInquiryHintTabCycle))" : baseHint
+      let isPolicyBusy = model.isApprovalPolicyBusy
       VStack(alignment: .leading, spacing: Theme.Space.note) {
         Text(verbatim: hint)
           .font(Font.theme.harnessMeta)
@@ -171,22 +174,65 @@ struct HarnessInquiryPermissionView: View {
             permissionOptionButton(
               index: idx,
               option: permission.options[idx],
-              isKeyboardSelected: draft.selectedButtonIndex == idx
+              isKeyboardSelected: draft.selectedButtonIndex == idx,
+              isPolicyBusy: isPolicyBusy
             )
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        if stream.isLive, stream.approvalPolicy != .never {
+          elevateToNeverRow(isPolicyBusy: isPolicyBusy)
+            .padding(.top, Theme.Space.tick)
+        }
       }
     }
+  }
+
+  private func elevateToNeverRow(isPolicyBusy: Bool) -> some View {
+    Button {
+      model.elevateToNoConfirmationFromClick(inquiryId: inquiryId)
+    } label: {
+      HStack(spacing: Theme.Space.tick) {
+        if isPolicyBusy {
+          StatusGlyphView(kind: .working, size: Theme.Layout.harnessLogGlyphSize)
+        } else {
+          MarkGlyph(
+            kind: .warning,
+            width: Theme.Layout.harnessInquiryGlyphSize,
+            color: Color.theme.danger
+          )
+        }
+        Text(localization.string(.harnessInquiryElevateToNever))
+          .font(Font.theme.harnessMeta)
+          .foregroundStyle(Color.theme.danger)
+          .lineLimit(1)
+      }
+      .padding(.horizontal, Theme.Space.step)
+      .padding(.vertical, Theme.Space.tick)
+      .background(
+        isElevateHovered && !isPolicyBusy
+          ? Color.theme.tintRed : Color.theme.harnessBannerDangerBg
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: Theme.Radius.sm)
+          .stroke(Color.theme.danger.opacity(0.35), lineWidth: Theme.Stroke.hairline)
+      )
+      .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
+      .opacity(isPolicyBusy ? 0.72 : 1)
+    }
+    .buttonStyle(.plain)
+    .disabled(isPolicyBusy)
+    .onHover { isElevateHovered = $0 }
   }
 
   private func permissionOptionButton(
     index: Int,
     option: HarnessACPPermissionOption,
-    isKeyboardSelected: Bool
+    isKeyboardSelected: Bool,
+    isPolicyBusy: Bool
   ) -> some View {
-    let isHovered = hoveredOptionIndex == index
-    let style = buttonStyle(for: option.kind, isHovered: isHovered)
+    let isHovered = !isPolicyBusy && hoveredOptionIndex == index
+    let style = buttonStyle(for: option.kind, isHovered: isHovered, isPolicyBusy: isPolicyBusy)
     return Button {
       model.submitPermissionFromClick(inquiryId: inquiryId, optionId: option.optionId)
     } label: {
@@ -210,19 +256,23 @@ struct HarnessInquiryPermissionView: View {
       .overlay(
         RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius)
           .stroke(
-            isKeyboardSelected ? Color.theme.accentFocus : style.border,
-            lineWidth: isKeyboardSelected ? Theme.Stroke.focusRing : Theme.Stroke.hairline
+            !isPolicyBusy && isKeyboardSelected ? Color.theme.accentFocus : style.border,
+            lineWidth: !isPolicyBusy && isKeyboardSelected
+              ? Theme.Stroke.focusRing : Theme.Stroke.hairline
           )
       )
       .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius))
     }
     .buttonStyle(.plain)
+    .disabled(isPolicyBusy)
     .help(option.name)
     .onHover {
       hoveredOptionIndex = $0 ? index : (hoveredOptionIndex == index ? nil : hoveredOptionIndex)
     }
   }
+}
 
+extension HarnessInquiryPermissionView {
   private struct OptionButtonStyle {
     let isPrimary: Bool
     let textColor: Color
@@ -233,9 +283,19 @@ struct HarnessInquiryPermissionView: View {
 
   private func buttonStyle(
     for kind: HarnessACPPermissionOptionKind,
-    isHovered: Bool
+    isHovered: Bool,
+    isPolicyBusy: Bool
   ) -> OptionButtonStyle {
-    switch kind {
+    if isPolicyBusy {
+      return OptionButtonStyle(
+        isPrimary: false,
+        textColor: Color.theme.textMuted,
+        indexColor: Color.theme.harnessTextSubtle,
+        background: Color.theme.bgSunken,
+        border: Color.theme.surface1
+      )
+    }
+    return switch kind {
     case .allowOnce:
       OptionButtonStyle(
         isPrimary: true,

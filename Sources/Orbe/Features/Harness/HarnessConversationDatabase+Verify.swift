@@ -32,7 +32,7 @@ extension HarnessConversationDatabase {
     _ = try db.select(
       """
       SELECT id, cwd, workspace_id, workspace_root_path, title,
-             closed_at, close_origin, closed_title
+             closed_at, close_origin, closed_title, approval_policy
       FROM conversations
       """,
       []
@@ -43,7 +43,9 @@ extension HarnessConversationDatabase {
         statement.text(at: 1) != nil,
         HarnessConversationPersistence.decodeCanonicalUUID(statement.text(at: 2)) != nil,
         let rootPath = statement.text(at: 3), !rootPath.isEmpty,
-        statement.text(at: 4) != nil
+        statement.text(at: 4) != nil,
+        let rawPolicy = statement.text(at: 8),
+        HarnessApprovalPolicy(rawValue: rawPolicy) != nil
       else {
         throw Self.corrupt("invalid conversation row")
       }

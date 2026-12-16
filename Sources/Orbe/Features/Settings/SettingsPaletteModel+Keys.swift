@@ -30,6 +30,8 @@ extension SettingsPaletteModel {
       returnToRoot()
     case .harnessDefaultAgent:
       confirmHarnessDefaultAgent()
+    case .harnessApprovalPolicy:
+      confirmHarnessApprovalPolicy()
     case .agentLaunchCommands:
       agentLaunchCommandEditor?.confirm()
     case .agentStates:
@@ -113,7 +115,8 @@ extension SettingsPaletteModel {
       case .sectionHeader, .agentLaunchCommands, .subpalette, .language, .update, .cmdTapPermission:
         break
       }
-    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessDefaultAgent, .agentStates,
+    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessDefaultAgent,
+      .harnessApprovalPolicy, .agentStates,
       .worktreeDirPresets, .language, .update, .notificationSound:
       returnToRoot()
     case .worktreeDirCustom, .agentLaunchCommands:
@@ -229,7 +232,8 @@ extension SettingsPaletteModel {
     case .root:
       settleSubpalette()
       onDismiss()
-    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessDefaultAgent, .agentStates,
+    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessDefaultAgent,
+      .harnessApprovalPolicy, .agentStates,
       .worktreeDirPresets, .language, .update, .notificationSound:
       returnToRoot()
     case .agentLaunchCommands:

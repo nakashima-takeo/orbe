@@ -26,6 +26,7 @@ final class HarnessConversationStore {
     let createdAt: Date
     let updatedAt: Date
     let clearClosure: Bool
+    var approvalPolicy: HarnessApprovalPolicy = .auto
     let sessions: [SessionSyncItem]
   }
 
@@ -326,7 +327,8 @@ extension HarnessConversationStore {
       .init(
         id: canonicalId, cwd: batch.cwd, workspaceId: batch.workspaceId,
         workspaceRootPath: batch.workspaceRootPath, title: batch.title,
-        createdAt: batch.createdAt, updatedAt: batch.updatedAt
+        createdAt: batch.createdAt, updatedAt: batch.updatedAt,
+        approvalPolicy: batch.approvalPolicy
       ))
     if batch.clearClosure { try database.markOpened(id: canonicalId) }
     for session in orderedSessions {

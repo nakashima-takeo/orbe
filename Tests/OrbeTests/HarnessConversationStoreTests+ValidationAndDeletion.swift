@@ -244,6 +244,19 @@ extension HarnessConversationStoreTests {
       .init(name: "entry-seq-gap", viaList: false) { db, id in
         try db.run("UPDATE entries SET seq = 2 WHERE conversation_id = ? AND seq = 0", [.text(id)])
       },
+    ] + approvalPolicyCorruptionCases()
+  }
+
+  private static func approvalPolicyCorruptionCases() -> [TierOneCorruptionCase] {
+    [
+      .init(name: "load-invalid-approval-policy", viaList: false) { db, id in
+        try db.run("PRAGMA ignore_check_constraints = ON", [])
+        try db.run("UPDATE conversations SET approval_policy = 'none' WHERE id = ?", [.text(id)])
+      },
+      .init(name: "list-invalid-approval-policy", viaList: true) { db, id in
+        try db.run("PRAGMA ignore_check_constraints = ON", [])
+        try db.run("UPDATE conversations SET approval_policy = 'none' WHERE id = ?", [.text(id)])
+      },
     ]
   }
 

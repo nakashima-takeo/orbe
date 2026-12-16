@@ -71,9 +71,10 @@ extension HarnessSession {
   private func needsPumpStep() -> Bool {
     if process == .ready, stopped || (connection?.hasExited ?? true) { return true }
     if stopped { return false }
+    let switchingApproval = host?.isApprovalPolicySwitching ?? false
     if process == .none, opening || (!isRoot && hasStartingInbox) { return true }
-    if process == .ready, !isModelSwitching, hasStartingInbox { return true }
-    if process == .ready, !isRoot, waits.isEmpty { return true }
+    if process == .ready, !isModelSwitching, !switchingApproval, hasStartingInbox { return true }
+    if process == .ready, !isRoot, !switchingApproval, waits.isEmpty { return true }
     return false
   }
 
@@ -95,15 +96,17 @@ extension HarnessSession {
         continue
       }
       if stopped { return }
+      let switchingApproval = host?.isApprovalPolicySwitching ?? false
       if process == .none, opening || (!isRoot && hasStartingInbox) {
         await connectConnection()
         continue
       }
-      if process == .ready, !isModelSwitching, hasStartingInbox {
+      if process == .ready, !isModelSwitching, !switchingApproval, hasStartingInbox {
+        guard await syncApprovalPolicyBeforeTurnIfNeeded() else { continue }
         await runTurn()
         continue
       }
-      if process == .ready, !isRoot, waits.isEmpty {
+      if process == .ready, !isRoot, !switchingApproval, waits.isEmpty {
         await releaseConnection(exited: false)
         continue
       }
@@ -115,6 +118,8 @@ extension HarnessSession {
     let role: HarnessRoleDefinition?
     let server: HarnessMCPServer
     let options: HarnessACPStartOptions
+    let approvalPolicy: HarnessApprovalPolicy
+    let approvalPolicyRevision: UInt64
   }
 
   private func connectConnection() async {
@@ -184,6 +189,14 @@ extension HarnessSession {
     )
     let systemPrompt = host.contextProvider.composeSystemPrompt(kind: kind, role: roleDef)
     let initialModel = resumed ? currentModel : requestedInitialModel
+    let approvalPolicy = host.approvalPolicy
+    let approvalPolicyRevision = host.approvalPolicyRevision
+    let fallbackApprovalModes: [HarnessACPApprovalModeFallback] =
+      (resumed && isRoot)
+      ? approvalPolicy.saferFallbackPolicies.map {
+        HarnessACPApprovalModeFallback(policy: $0, preferredModes: kind.preferredACPModes(for: $0))
+      }
+      : []
     let options = HarnessACPStartOptions(
       kind: kind,
       executable: command.executable,
@@ -194,11 +207,16 @@ extension HarnessSession {
       mcpServers: [server.mcpServerSpec],
       initialModel: initialModel,
       initialModelMode: resumed ? .fallbackToCurrent : .required,
+      preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
+      fallbackApprovalModes: fallbackApprovalModes,
       resumeSessionId: agentSessionId,
       deliveryQueue: .main,
       timing: host.processTiming
     )
-    return PreparedConnection(role: roleDef, server: server, options: options)
+    return PreparedConnection(
+      role: roleDef, server: server, options: options,
+      approvalPolicy: approvalPolicy, approvalPolicyRevision: approvalPolicyRevision
+    )
   }
 
   private func resolveRoleForConnect(
@@ -255,6 +273,17 @@ extension HarnessSession {
     let choice = conn.modelChoice()
     latestModelChoice = choice
     let fallbackEntry = resolveInitialModelOutcome(conn.info.initialModel, choice: choice)
+    let approvalFallbackEntry: HarnessApprovalPolicyEntry?
+    if let downgrade = conn.info.approvalPolicyDowngrade {
+      host.onRootApprovalPolicyDowngraded(to: downgrade.policy)
+      appliedApprovalRevision = host.approvalPolicyRevision
+      approvalFallbackEntry = Self.makeApprovalPolicyDowngradeEntry(
+        downgrade, from: prepared.approvalPolicy)
+    } else {
+      appliedApprovalRevision = prepared.approvalPolicyRevision
+      approvalFallbackEntry = Self.makeApprovalFallbackEntry(
+        conn.info.initialApprovalMode, policy: prepared.approvalPolicy)
+    }
     process = .ready
     opening = false
 
@@ -271,6 +300,9 @@ extension HarnessSession {
       model: currentModel
     )
     appendCommitted(.connected(connectedEntry))
+    if let approvalFallbackEntry {
+      appendCommitted(.approvalPolicy(approvalFallbackEntry))
+    }
     if let fallbackEntry {
       appendCommitted(.model(fallbackEntry))
     }

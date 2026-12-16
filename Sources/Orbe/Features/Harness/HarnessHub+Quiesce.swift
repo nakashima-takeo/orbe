@@ -136,12 +136,16 @@ extension HarnessHub {
   }
 
   func onTopSessionExited(_ reason: HarnessACPExitReason) {
+    let message = HarnessTextSanitizer.sanitizeErrorMessage(
+      reason.description, fallback: "ACP プロセスが終了しました。")
+    triggerFatalShutdown(message: message)
+  }
+
+  func triggerFatalShutdown(message: String) {
     guard !closing else { return }
     prepareShutdown()
     let task = startShutdownTask()
     onFatalShutdownStarted?(task)
-    let message = HarnessTextSanitizer.sanitizeErrorMessage(
-      reason.description, fallback: "ACP プロセスが終了しました。")
     onFatal?(message)
     notify(.fatal(message))
   }
@@ -214,7 +218,7 @@ extension HarnessHub {
 
   /// 子失敗時の単一報告不変条件を守るため、配下サブツリーを局所停止する。
   /// `root` 自身の `heldReports` は直後の `childFailed` へ連結するため移送しない。
-  private func quiesceSubtree(root: HarnessSession) {
+  func quiesceSubtree(root: HarnessSession) {
     let descendants = collectDescendants(of: root.id)
     let descendantIds = Set(descendants.map(\.id))
     let subtreeIds = descendantIds.union([root.id])
@@ -327,7 +331,7 @@ extension HarnessHub {
     }
   }
 
-  private func collectDescendants(of rootId: String) -> [HarnessSession] {
+  func collectDescendants(of rootId: String) -> [HarnessSession] {
     var included: Set<String> = [rootId]
     var result: [HarnessSession] = []
     for session in sessionList where session.id != rootId {

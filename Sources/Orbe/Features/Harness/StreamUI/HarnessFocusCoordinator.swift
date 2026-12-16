@@ -118,7 +118,7 @@ final class HarnessFocusCoordinator {
     activeFocus == .dock || activeFocus == .dockOther
   }
 
-  /// `WindowController.firstResponderDidChange` または `dismantleNSView` から呼ばれる唯一の同期口。
+  /// `WindowController.syncActiveHarnessFocus` または `dismantleNSView` から呼ばれる唯一の同期口。
   func sync(firstResponder: NSResponder?) {
     let nextFocus: ActiveFocus
     if let responder = firstResponder, composerViews.contains(responder) {

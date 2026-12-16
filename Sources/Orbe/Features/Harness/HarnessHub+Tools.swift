@@ -50,31 +50,38 @@ extension HarnessHub {
         exposedTools: session.currentExposedTools
       )
 
+    let historyTitle = HarnessTranscript.resolvedToolTitle(
+      merged: merged, fallbackTitle: fallbackTitle)
     if isSelfTool {
       session.emitEffect(
         session.transcript.markHarnessCall(request.toolCall.toolCallId, merged: merged)
       )
       if let autoOption = request.options.first(where: { $0.kind == .allowOnce }) {
-        let historyTitle = HarnessTranscript.resolvedToolTitle(
-          merged: merged, fallbackTitle: fallbackTitle)
         session.appendCommitted(.autoApproved(title: historyTitle))
         return .selected(optionId: autoOption.optionId)
       }
     }
+    let isStricteningFromNever = approvalPolicySwitchTarget.map { $0 != .never } ?? false
+    if approvalPolicy == .never, !isStricteningFromNever,
+      let autoOption = Self.selectAutoApproveOption(from: request.options)
+    {
+      session.appendCommitted(.autoApproved(title: historyTitle))
+      return .selected(optionId: autoOption.optionId)
+    }
 
-    let approvalTitle = HarnessTranscript.resolvedApprovalTitle(
-      merged: merged, fallbackTitle: fallbackTitle)
     let previewOptions = HarnessTextSanitizer.sanitizePermissionOptions(request.options)
     let previewContent = HarnessTextSanitizer.sanitizePermissionContent(merged.content)
     let previewInput = HarnessTextSanitizer.formatPermissionRawInput(merged.rawInput)
     let inquiry = HarnessPermissionInquiry(
-      toolCallId: request.toolCall.toolCallId, title: approvalTitle, kind: merged.kind,
-      options: previewOptions, content: previewContent.items,
+      toolCallId: request.toolCall.toolCallId,
+      title: HarnessTranscript.resolvedApprovalTitle(merged: merged, fallbackTitle: fallbackTitle),
+      kind: merged.kind, options: previewOptions, content: previewContent.items,
       contentTruncated: previewContent.truncated, rawInput: previewInput.text,
       rawInputTruncated: previewInput.truncated
     )
-    let sid = session.id
-    return await inquiryQueue.enqueuePermission(sessionId: sid, inquiry: inquiry) { [weak self] in
+    return await inquiryQueue.enqueuePermission(
+      sessionId: session.id, inquiry: inquiry, historyTitle: historyTitle
+    ) { [weak self] in
       guard let self, !self.closing else { return }
       self.notify(.inquiriesChanged)
       self.notify(.sessionsChanged)
@@ -216,16 +223,9 @@ extension HarnessHub {
     let childId = "s\(seq)"
     let child = HarnessSession(
       config: .init(
-        id: childId,
-        seq: seq,
-        kind: target.kind,
-        parent: parent,
-        roleIdentity: roleDef.identity,
-        requestedInitialModel: target.model,
-        restoredModel: nil,
-        restoredAgentSessionId: nil,
-        restoredEntries: [],
-        initialRoleDefinition: roleDef
+        id: childId, seq: seq, kind: target.kind, parent: parent, roleIdentity: roleDef.identity,
+        requestedInitialModel: target.model, restoredModel: nil, restoredAgentSessionId: nil,
+        restoredEntries: [], initialRoleDefinition: roleDef
       ),
       host: self
     )

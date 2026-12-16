@@ -1545,6 +1545,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsTheme
   case settingsDefaultAgent
   case settingsHarnessDefaultAgent
+  case settingsHarnessApprovalPolicy
+  case settingsHarnessApprovalPolicyBreadcrumb
+  case harnessApprovalPolicyAsk
+  case harnessApprovalPolicyAuto
+  case harnessApprovalPolicyNever
+  case harnessApprovalPolicyAskDesc
+  case harnessApprovalPolicyAutoDesc
+  case harnessApprovalPolicyNeverDesc
   case settingsAgentCommandClaude
   case settingsAgentCommandCodex
   case settingsAgentCommandAgy
@@ -1564,7 +1572,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsSoundCustomSameAsDone
   case settingsMenuBarNotificationDuration
   case settingsScmAutoFetch
-  case settingsBrowserLiveAutoOpen
   case settingsSecondsValue
   case settingsRunsValueOne
   case settingsRunsValueOther
@@ -1679,7 +1686,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpCatWorkspaceTabs
   case helpCatAgents
   case helpCatTerminal
-  case helpCatBrowser
   case helpTopSubtitle
   case helpLegendTitle
   case helpLegendWorking
@@ -1694,7 +1700,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutSettings
   case helpShortcutOpenEditor
   case helpShortcutToggleEditorFace
-  case helpShortcutToggleBrowser
   case helpShortcutPeekTerminal
   case helpShortcutSaveDocument
   case helpShortcutToggleEditorSidebar
@@ -1724,185 +1729,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFontLarger
   case helpShortcutFontSmaller
   case helpShortcutFontReset
-  case helpShortcutBrowserFocusAddressBar
-  case helpShortcutBrowserDownloads
-  case helpShortcutBrowserOpenExternal
-  case helpShortcutBrowserToggleConsole
-
-  // MARK: - Browser（内蔵ブラウザ・L10nTable+Browser）
-  case browserBarToggleSidebar
-  case browserBarBack
-  case browserBarForward
-  case browserBarReload
-  case browserBarStop
-  case browserBarURLPlaceholder
-  case browserBarSwitchToFull
-  case browserBarSwitchToSheet
-  case browserResizeTooltip
-  case browserSnapFull
-  case browserSnapClose
-  case browserPeekShowTerminal
-  case browserPeekShowHarness
-  case browserPeekShowEditor
-  case browserPeekShowBoard
-  case browserPeekShowWindow
-  case browserDefaultSpacePersonal
-  case browserDefaultSpaceWork
-  case browserDefaultSpaceResearch
-  case browserSidebarLocalTag
-  case browserSidebarLocalFallback
-  case browserSidebarProfileTooltip
-  case browserSidebarSectionLive
-  case browserSidebarLiveAutoCount
-  case browserSidebarLiveStopped
-  case browserSidebarLiveRemoveTooltip
-  case browserSidebarSectionPinned
-  case browserSidebarSectionToday
-  case browserSidebarClearToday
-  case browserSidebarClearTodayTooltip
-  case browserSidebarNewTab
-  case browserSidebarCloseTabTooltip
-  case browserSidebarAddSpaceTooltip
-  case browserSidebarLocalTooltip
-  case browserSidebarLocalTooltipLive
-  case browserSidebarSpaceTooltip
-  case browserMenuPin
-  case browserMenuAddFavorite
-  case browserMenuUnpin
-  case browserMenuMoveToPinned
-  case browserMenuMoveToToday
-  case browserMenuCloseTab
-  case browserMenuEditSpace
-  case browserMenuDeleteSpace
-  case browserMenuLiveOpen
-  case browserMenuLiveOpenExternal
-  case browserMenuLiveClose
-  case browserMenuLiveRemove
-  case browserProfileHeading
-  case browserProfileCookieNote
-  case browserProfileMCPAllowed
-  case browserProfileMCPBlocked
-  case browserProfileMCPAllowedNote
-  case browserProfileMCPBlockedNote
-  case browserProfileSectionSpace
-  case browserProfileCreateAction
-  case browserProfileEditTooltip
-  case browserProfileCreateTitle
-  case browserProfileEditTitle
-  case browserProfileNameLabel
-  case browserProfileNamePlaceholder
-  case browserProfileColorLabel
-  case browserProfileDeleteAction
-  case browserProfileDeleteTitle
-  case browserProfileDeleteMessage
-  case browserProfileReassignLabel
-  case browserProfileReassignMCPExposeWarning
-  case browserSpaceCreateTitle
-  case browserSpaceEditTitle
-  case browserSpaceNameLabel
-  case browserSpaceNamePlaceholder
-  case browserSpaceIconLabel
-  case browserSpaceProfileLabel
-  case browserSpaceDeleteAction
-  case browserSpaceDeleteTitle
-  case browserSpaceDeleteMessageOne
-  case browserSpaceDeleteMessageOther
-  case browserActionSave
-  case browserActionCreate
-  case browserActionCancel
-  case browserActionDelete
-  case browserActionBack
-  case browserNewTabTitle
-  case browserNewTabQuickAccess
-  case browserNewTabRecentlyClosed
-  case browserBarConsole
-  case browserBarMore
-  case browserMoreZoomLabel
-  case browserMoreZoomOutTooltip
-  case browserMoreZoomResetTooltip
-  case browserMoreZoomInTooltip
-  case browserMoreCopyURL
-  case browserMoreFindInPage
-  case browserMorePin
-  case browserMoreUnpin
-  case browserMoreAlreadyFavorite
-  case browserMorePrint
-  case browserMoreSiteSection
-  case browserMoreClearSiteData
-  case browserMoreClearSiteDataNote
-  case browserMoreAlwaysExternal
-  case browserMoreAlwaysExternalOnNamed
-  case browserMoreAlwaysExternalOnGeneric
-  case browserMoreAlwaysExternalOff
-  case browserMoreOpenInNamedBrowser
-  case browserMoreOpenInExternalBrowser
-  case browserMoreDownloads
-  case browserMoreSettings
-  case browserHandoffBadge
-  case browserHandoffTitleOpenedNamed
-  case browserHandoffTitleOpenedGeneric
-  case browserHandoffTitleWaitingNamed
-  case browserHandoffTitleWaitingGeneric
-  case browserHandoffTitleDisabled
-  case browserHandoffDescOpenedOn
-  case browserHandoffDescOpenedOff
-  case browserHandoffDescWaitingNamed
-  case browserHandoffDescWaitingGeneric
-  case browserHandoffDescDisabled
-  case browserHandoffRuleSubtitle
-  case browserHandoffOpenInAppOnce
-  case browserHandoffOpenInApp
-  case browserHandoffReturnToPage
-  case browserFindPlaceholder
-  case browserFindNoMatch
-  case browserFindPreviousTooltip
-  case browserFindNextTooltip
-  case browserFindCloseTooltip
-  case browserConsoleTabConsole
-  case browserConsoleTabNetwork
-  case browserConsoleFilterAll
-  case browserConsoleFilterErrors
-  case browserConsoleFilterWarnings
-  case browserConsoleClearTooltip
-  case browserConsoleInspector
-  case browserConsoleCloseTooltip
-  case browserConsoleEmpty
-  case browserNetworkEmpty
-  case browserConsoleEvalPlaceholder
-  case browserConsoleMCPAllowed
-  case browserConsoleMCPBlocked
-  case browserNetworkAborted
-  case browserDownloadsTitle
-  case browserDownloadsEmpty
-  case browserDownloadsClearCompleted
-  case browserDownloadsOpenFolder
-  case browserDownloadsRevealTooltip
-  case browserDownloadsCancelTooltip
-  case browserDownloadsStateCompleted
-  case browserDownloadsStateCancelled
-  case browserDownloadsStateFailed
-  case browserDownloadsCardMore
-  case browserDialogTitleAlert
-  case browserDialogTitleAlertGeneric
-  case browserDialogTitleConfirm
-  case browserDialogTitleConfirmGeneric
-  case browserDialogTitlePrompt
-  case browserDialogTitlePromptGeneric
-  case browserDialogSuppress
-  case browserDialogOK
-  case browserToastCopiedURL
-  case browserToastPinned
-  case browserToastUnpinned
-  case browserToastClearedSiteData
-  case browserToastOpenedExternalNamed
-  case browserToastOpenedExternal
-  case browserToastAlwaysExternalEnabledNamed
-  case browserToastAlwaysExternalEnabledGeneric
-  case browserToastAlwaysExternalDisabled
-  case browserToastInspectorGuide
-  case browserToastDownloadStarted
-  case browserToastDownloadCompleted
-  case browserToastDownloadFailed
 
   // MARK: Harness
   case harnessAgentName
@@ -1956,6 +1782,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogVerbAnswer
   case harnessLogVerbNotice
   case harnessLogVerbAutoApproved
+  case harnessLogVerbApprovalPolicy
   case harnessLogVerbWarning
   case harnessLogVerbCancelled
   case harnessLogVerbConnected
@@ -1978,6 +1805,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogNoteGroupWaitingTurnEnd
   case harnessLogNoteGroupWaitingSessions
   case harnessLogNoteModelSwitched
+  case harnessLogNoteApprovalSwitchedNextTurn
   case harnessLogNoteModelFallback
   case harnessLogNoteModelRejected
   case harnessLogNoteCountOne
@@ -2019,6 +1847,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogDetailRequestedModel
   case harnessLogDetailCurrentModel
   case harnessLogDetailModelOptions
+  case harnessLogDetailApprovalPolicy
+  case harnessLogDetailRequestedMode
+  case harnessLogDetailAppliedMode
+  case harnessLogDetailApprovalNextTurn
   case harnessLogDetailWaitChild
   case harnessLogDetailWaitParent
   case harnessLogDetailWaitUser
@@ -2049,6 +1881,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessInquiryShowRawInput
   case harnessInquiryHideRawInput
   case harnessInquiryNoPermissionOptions
+  case harnessInquiryElevateToNever
   case harnessInquiryCounter
   case harnessInquiryPreviousLabel
   case harnessInquiryNextLabel
@@ -2068,6 +1901,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStatusSessionRunningOne
   case harnessStatusSessionRunningMore
   case harnessStatusWaitingCount
+  case harnessStatusApprovalNextTurn
+  case harnessStatusApprovalNextTurnHelp
   case harnessModelPalettePlaceholder
   case harnessModelPaletteHintSwitch
   case harnessModelPaletteHintSelect
@@ -2077,6 +1912,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPaletteErrorFallback
   case harnessModelBlockerClosing
   case harnessModelBlockerSwitching
+  case harnessModelBlockerApprovalSwitching
   case harnessModelBlockerNotReady
   case harnessModelBlockerTurnActive
   case harnessSessionsPaletteHintOpen
@@ -2087,4 +1923,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessSessionSuspended
   case harnessSessionCurrentTag
   case harnessSessionWaitingBadge
+  case harnessApprovalPaletteBreadcrumb
+  case harnessApprovalPaletteNextTurnNotice
+  case harnessApprovalPaletteErrorFallback
+  case harnessApprovalBlockerClosing
+  case harnessApprovalBlockerSwitching
+  case harnessApprovalBlockerModelSwitching
+  case harnessApprovalBlockerNotReady
 }

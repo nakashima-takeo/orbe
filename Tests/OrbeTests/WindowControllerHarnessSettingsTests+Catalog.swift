@@ -19,7 +19,8 @@ extension WindowControllerHarnessSettingsTests {
         print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"protocolVersion":1,
           "agentCapabilities":{"sessionCapabilities":{"resume":{},"systemPrompt":{}}}}}), flush=True)
       elif m == "session/new":
-        print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s-live","configOptions":[]}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s-live",
+          "configOptions":[\(HarnessTestSupport.defaultModeConfigOptionPython)]}}), flush=True)
       elif m == "session/prompt":
         print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"stopReason":"end_turn"}}), flush=True)
     """
@@ -150,7 +151,7 @@ extension WindowControllerHarnessSettingsTests {
   }
 
   /// 実 `WindowController` で前面ライブハーネスタブの入力欄へスキル詳細から `/<name> ` を前置挿入し
-  /// パレットが自動で閉じること、および被上書きユーザー層・全面ブラウザ・端末タブ・非ライブでは挿入不可を検証する。
+  /// パレットが自動で閉じること、および被上書きユーザー層・エディター表示中・端末タブ・非ライブでは挿入不可を検証する。
   func testSkillDetailInsertsIntoLiveHarnessComposerAndGuardsNonEligibleStates() throws {
     let repo = try TempGitRepo(name: "wc-skill-insert")
     try writeCatalogSkill(
@@ -171,7 +172,6 @@ extension WindowControllerHarnessSettingsTests {
     let window = OrbeWindowFake()
     window.isKey = true
     let wc = WindowController(window: window)
-    wc.browserView.reduceMotion = true
     defer {
       HarnessEngineTestSupport.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -199,7 +199,7 @@ extension WindowControllerHarnessSettingsTests {
     XCTAssertEqual(live.stream.composer.draft, "/deploy リリース確認")
     XCTAssertEqual(wc.presentedOverlay, .none, "挿入成功で設定パレットが自動で閉じる")
 
-    // 2. 非対象 4 状態（被上書きユーザー層・全面ブラウザ・端末タブ・非ライブ）では挿入も閉鎖も起きない。
+    // 2. 非対象 4 状態（被上書きユーザー層・エディター表示中・端末タブ・非ライブ）では挿入も閉鎖も起きない。
     try verifyNonEligibleSkillInsertBlocked(
       wc: wc, tab: live.tab, body: live.body, stream: live.stream)
   }
@@ -266,13 +266,13 @@ extension WindowControllerHarnessSettingsTests {
     XCTAssertEqual(stream.composer.draft, "元の下書き")
     wc.dismissPalette()
 
-    // 全面ブラウザ表示中
-    wc.setBrowserMode(.full, animated: false, focusingBrowser: true)
+    // エディター表示中
+    wc.toggleEditorFace()
     try openSkillDetailAndPressEnter(in: wc, identity: repoDeploy)
-    XCTAssertEqual(wc.presentedOverlay, .settingsPalette, "全面ブラウザ中は挿入・閉鎖しない")
+    XCTAssertEqual(wc.presentedOverlay, .settingsPalette, "エディター表示中は挿入・閉鎖しない")
     XCTAssertEqual(stream.composer.draft, "元の下書き")
     wc.dismissPalette()
-    wc.setBrowserMode(.closed, animated: false, focusingBrowser: false)
+    wc.toggleEditorFace()
 
     // 非ハーネス端末タブ前面
     wc.select(.tab(wc.current.tabs[0]))

@@ -79,8 +79,21 @@ enum HarnessSetModelResult: Equatable, Sendable {
 enum HarnessModelSwitchBlocker: Equatable, Sendable {
   case closing
   case switching
+  case approvalPolicySwitching
   case notReady
   case turnActive
+}
+
+enum HarnessSetApprovalPolicyResult: Equatable, Sendable {
+  case switched(HarnessApprovalPolicy)
+  case rejected(String)
+}
+
+enum HarnessApprovalPolicySwitchBlocker: Equatable, Sendable {
+  case closing
+  case switching
+  case modelSwitching
+  case notReady
 }
 
 struct HarnessHubOptions {
@@ -91,6 +104,7 @@ struct HarnessHubOptions {
   let kind: HarnessAgentKind
   let model: String?
   let defaultModels: [HarnessAgentKind: String]
+  let approvalPolicy: HarnessApprovalPolicy
   let adapterLauncher: HarnessAdapterLauncher
   let contextProvider: HarnessContextProvider?
   let store: HarnessConversationStore?
@@ -108,6 +122,7 @@ struct HarnessHubOptions {
     kind: HarnessAgentKind,
     model: String? = nil,
     defaultModels: [HarnessAgentKind: String] = [:],
+    approvalPolicy: HarnessApprovalPolicy = .auto,
     adapterLauncher: @escaping HarnessAdapterLauncher,
     contextProvider: HarnessContextProvider? = nil,
     store: HarnessConversationStore? = nil,
@@ -124,6 +139,7 @@ struct HarnessHubOptions {
     self.kind = kind
     self.model = model
     self.defaultModels = defaultModels
+    self.approvalPolicy = approvalPolicy
     self.adapterLauncher = adapterLauncher
     self.contextProvider = contextProvider
     self.store = store
@@ -132,6 +148,32 @@ struct HarnessHubOptions {
     self.cancelGrace = cancelGrace
     self.onModelChoiceUpdated = onModelChoiceUpdated
     self.onFatal = onFatal
+  }
+
+  func withResolvedRegistryWiring(
+    conversationId: String,
+    contextProvider: HarnessContextProvider,
+    store: HarnessConversationStore?,
+    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  ) -> HarnessHubOptions {
+    HarnessHubOptions(
+      conversationId: conversationId,
+      cwd: cwd,
+      workspaceId: workspaceId,
+      workspaceRootPath: workspaceRootPath,
+      kind: kind,
+      model: model,
+      defaultModels: defaultModels,
+      approvalPolicy: approvalPolicy,
+      adapterLauncher: adapterLauncher,
+      contextProvider: contextProvider,
+      store: store,
+      relayBinaryPath: relayBinaryPath,
+      processTiming: processTiming,
+      cancelGrace: cancelGrace,
+      onModelChoiceUpdated: onModelChoiceUpdated,
+      onFatal: onFatal
+    )
   }
 }
 

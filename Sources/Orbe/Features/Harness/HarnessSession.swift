@@ -13,7 +13,13 @@ struct HarnessInboxItem: Equatable, Sendable {
 }
 
 final class HarnessTurnState {
+  let startedApprovalMode: String?
   var cancelled: HarnessCancelCause?
+  var forcedFailureReason: String?
+
+  init(startedApprovalMode: String?) {
+    self.startedApprovalMode = startedApprovalMode
+  }
 }
 
 enum HarnessTurnResult: Equatable {
@@ -26,6 +32,9 @@ enum HarnessTurnResult: Equatable {
 protocol HarnessSessionHost: AnyObject {
   var isClosing: Bool { get }
   var cwd: String { get }
+  var approvalPolicy: HarnessApprovalPolicy { get }
+  var approvalPolicyRevision: UInt64 { get }
+  var isApprovalPolicySwitching: Bool { get }
   var adapterLauncher: HarnessAdapterLauncher { get }
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
@@ -47,6 +56,8 @@ protocol HarnessSessionHost: AnyObject {
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
   func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult)
   func onChildConnectFailed(_ session: HarnessSession, reason: String)
+  func onChildApprovalPolicySyncFailed(_ session: HarnessSession, reason: String)
+  func onRootApprovalPolicyDowngraded(to policy: HarnessApprovalPolicy)
   func onTopSessionExited(_ reason: HarnessACPExitReason)
   func onRootStartingInboxEnqueued()
 }
@@ -86,12 +97,16 @@ final class HarnessSession {
   var opening = false
   var openCancelled = false
   var isModelSwitching = false
+  var appliedApprovalRevision: UInt64 = 0
+  var isPreTurnApprovalSyncing = false
+  var preTurnApprovalSyncWaiters: [CheckedContinuation<Void, Never>] = []
   var stopped = false
   var hasFailedInitialConnect = false
   var connection: HarnessACPConnection?
   var mcpServer: HarnessMCPServer?
-  var closingConnection: HarnessACPConnection?
-  var closingMCPServer: HarnessMCPServer?
+  var closingConnections: [HarnessACPConnection] = []
+  var closingMCPServers: [HarnessMCPServer] = []
+  var closeConnectionWaiters: [CheckedContinuation<Void, Never>] = []
   var connectionToken: UInt64 = 0
   var activeConnectCount = 0
   var connectTask: Task<HarnessACPConnection, Error>?
@@ -120,13 +135,23 @@ final class HarnessSession {
   var roleSource: HarnessRoleSource? { roleIdentity?.source }
   var isRoot: Bool { parent == nil }
   var hasStartingInbox: Bool { inbox.contains(where: \.startsTurn) }
-  var acceptsTools: Bool { turn != nil && turn?.cancelled == nil && !stopped }
+  var hasForcedFailureInLineage: Bool {
+    var cursor: HarnessSession? = self
+    while let current = cursor {
+      if current.turn?.forcedFailureReason != nil { return true }
+      cursor = current.parent
+    }
+    return false
+  }
+  var acceptsTools: Bool {
+    turn != nil && turn?.cancelled == nil && !stopped && !hasForcedFailureInLineage
+  }
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
   var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
 
   /// 起動・稼働・終了処理（`cancelReconnecting` 後の `conn.close()` 待機を含む）でアダプタを使用中か。
   var isAdapterInUse: Bool {
-    process != .none || opening || connection != nil || closingConnection != nil
+    process != .none || opening || connection != nil || !closingConnections.isEmpty
       || connectTask != nil || activeConnectCount > 0
   }
 
@@ -323,33 +348,5 @@ final class HarnessSession {
   private static func isUserWait(_ wait: HarnessWait) -> Bool {
     if case .user = wait { return true }
     return false
-  }
-}
-
-extension HarnessSession {
-  func closeConnection(_ conn: HarnessACPConnection, server: HarnessMCPServer?) async {
-    closingConnection = conn
-    closingMCPServer = server
-    defer {
-      if closingConnection === conn { closingConnection = nil }
-      if closingMCPServer === server { closingMCPServer = nil }
-    }
-    await conn.close()
-    server?.close()
-  }
-
-  func signalImmediateStop() {
-    stopped = true
-    connectTask?.cancel()
-    connection?.terminateSignalSync()
-    closingConnection?.terminateSignalSync()
-    if let server = mcpServer {
-      mcpServer = nil
-      server.close()
-    }
-    if let server = closingMCPServer {
-      closingMCPServer = nil
-      server.close()
-    }
   }
 }

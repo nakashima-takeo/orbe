@@ -15,6 +15,8 @@ extension HarnessConversationDatabase {
         close_origin IN ('agent', 'gesture', 'process', 'controlAPI', 'unresolved')
       ),
       closed_title TEXT,
+      approval_policy TEXT NOT NULL DEFAULT 'auto'
+        CHECK (approval_policy IN ('ask', 'auto', 'never')),
       CHECK (
         (closed_at IS NULL AND close_origin IS NULL AND closed_title IS NULL)
         OR (

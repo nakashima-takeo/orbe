@@ -40,12 +40,12 @@ extension SettingsPaletteModel {
     case .fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
       .fontFamily, .tabTitleFontFamily, .emojiFont:
       .appearance
-    case .defaultAgent, .harnessDefaultAgent, .agentStateIcons:
+    case .defaultAgent, .harnessDefaultAgent, .harnessApprovalPolicy, .agentStateIcons:
       .agents
     case .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
       .menuBarNotificationDuration:
       .notifications
-    case .worktreeDir, .scmAutoFetch, .browserLiveAutoOpen,
+    case .worktreeDir, .scmAutoFetch,
       .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays:
       .workflow
     case .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,

@@ -7,12 +7,23 @@ private struct PaletteFocusTokenKey: EnvironmentKey {
   static let defaultValue = 0
 }
 
+private struct PaletteRowSelectedKey: EnvironmentKey {
+  static let defaultValue = false
+}
+
 extension EnvironmentValues {
   /// `PaletteCard` が `customBody` へ届けるフォーカス確定トークン。
   /// `customBody` 側から `PaletteModel` を強参照せず循環参照を避けるため Environment で渡す。
   var paletteFocusToken: Int {
     get { self[PaletteFocusTokenKey.self] }
     set { self[PaletteFocusTokenKey.self] = newValue }
+  }
+
+  /// `SelectableRow` が `customContent` へ届ける選択状態。
+  /// 行ビュー側から `PaletteModel` を強参照せず循環参照を避けるため Environment で渡す。
+  var paletteRowSelected: Bool {
+    get { self[PaletteRowSelectedKey.self] }
+    set { self[PaletteRowSelectedKey.self] = newValue }
   }
 }
 

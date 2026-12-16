@@ -30,7 +30,6 @@ extension HarnessPalettesTests {
     let window = OrbeWindowFake()
     window.isKey = true
     let wc = WindowController(window: window)
-    wc.browserView.reduceMotion = true
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -192,7 +191,8 @@ extension HarnessPalettesTests {
         print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"protocolVersion":1,
           "agentCapabilities":{"sessionCapabilities":{"resume":{},"systemPrompt":{}}}}}), flush=True)
       elif m == "session/new":
-        print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s-empty","configOptions":[]}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s-empty",
+          "configOptions":[\(HarnessTestSupport.defaultModeConfigOptionPython)]}}), flush=True)
       elif m == "session/prompt":
         print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"stopReason":"end_turn"}}), flush=True)
     """

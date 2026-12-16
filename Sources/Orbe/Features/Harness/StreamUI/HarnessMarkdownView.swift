@@ -3,7 +3,7 @@ import SwiftUI
 
 /// ハーネス単一ストリームの Assistant 本文を、PR コメント・概要と共通の変換層（`PrCommentMarkdown`）が
 /// 組み立てた段列 `blocks` から描画する SwiftUI ビュー。本文は選択コピーでき、変換時に許可された
-/// `http`/`https`/`mailto` リンクは共通 URL ルータ非経由で OS 既定アプリで開く。
+/// `http`/`https`/`mailto` リンクは OS 既定アプリで開く。
 struct HarnessMarkdownView: View {
   let blocks: [PrCommentBlock]
 

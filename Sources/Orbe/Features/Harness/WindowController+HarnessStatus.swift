@@ -6,7 +6,7 @@ extension WindowController {
   func wireHarnessBody(_ body: HarnessTabBody, for tab: WorkspaceTab) {
     body.hostView.isHostOverlayPresented = { [weak self] in
       guard let self else { return false }
-      return self.model.overlay != .none || self.browserMode == .full
+      return self.model.overlay != .none
     }
     body.onCwdSync = { [weak self, weak tab] in self?.syncHarnessCwd(tab) }
     body.onProjectionChange = { [weak self, weak tab] change in
@@ -16,7 +16,7 @@ extension WindowController {
 
     let actions = makeHarnessStreamActions(for: tab)
     let streamModel = MainActor.assumeIsolated {
-      HarnessStreamModel(body: body, actions: actions)
+      HarnessStreamModel(body: body, actions: actions, localization: localization)
     }
     body.onChange = { [weak streamModel] change in
       MainActor.assumeIsolated { streamModel?.handleBodyChange(change) }
@@ -50,21 +50,20 @@ extension WindowController {
 
   /// 前面ハーネスタブの入力欄へスキル等テキストを挿入可能か（`u11` 公開口）。
   var canInsertIntoActiveHarnessComposer: Bool {
-    guard browserMode != .full, case .tab(let tab) = presentation,
+    guard case .tab(let tab) = presentation,
       let streamModel = tab.harnessBody?.hostView.streamModel
     else { return false }
     return MainActor.assumeIsolated { streamModel.canAcceptComposerInsertion }
   }
 
-  /// 前面ハーネスタブの入力欄へテキストを前置挿入し、右シートブラウザの焦点記憶を下層へ譲る（`u11` 公開口）。
+  /// 前面ハーネスタブの入力欄へテキストを前置挿入する（`u11` 公開口）。
   @discardableResult
   func insertIntoActiveHarnessComposer(_ text: String) -> Bool {
-    guard browserMode != .full, case .tab(let tab) = presentation,
+    guard case .tab(let tab) = presentation,
       let streamModel = tab.harnessBody?.hostView.streamModel
     else { return false }
     let canAccept = MainActor.assumeIsolated { streamModel.canAcceptComposerInsertion }
     guard canAccept else { return false }
-    yieldBrowserToUnderlay(animated: false)
     MainActor.assumeIsolated { streamModel.insertIntoComposer(text) }
     if model.overlay == .none { focusSelection() }
     return true
@@ -85,8 +84,11 @@ extension WindowController {
     }
   }
 
-  /// `OrbeWindow.sendEvent` の非変換時 `.keyDown` と `.leftMouseDown` 押下前後フックを配線する。
+  /// `OrbeWindow` の焦点変更通知・非変換時 `.keyDown`・`.leftMouseDown` 押下前後フックを配線する。
   func wireHarnessWindowEvents() {
+    window.onFirstResponderChange = { [weak self] responder in
+      self?.syncActiveHarnessFocus(firstResponder: responder)
+    }
     window.onKeyDown = { [weak self] event in
       guard let self, self.activeHarnessOwnsKeyRouting else { return false }
       return self.activeTab?.harnessBody?.hostView.handleLocalKeyDown(event) ?? false
@@ -94,7 +96,6 @@ extension WindowController {
     window.onWillLeftMouseDown = { [weak self] event in
       guard let self,
         self.model.overlay == .none,
-        self.browserMode != .full,
         case .tab(let tab) = self.presentation,
         let host = tab.harnessBody?.hostView,
         !host.isHiddenOrHasHiddenAncestor,
@@ -104,7 +105,6 @@ extension WindowController {
       return { [weak self, weak tab, weak host] in
         guard let self, let tab, let host,
           self.model.overlay == .none,
-          self.browserMode != .full,
           case .tab(let active) = self.presentation,
           active === tab,
           !host.isHiddenOrHasHiddenAncestor,
@@ -128,6 +128,10 @@ extension WindowController {
       onOpenModelPalette: { [weak self, weak tab] in
         guard let self, let tab else { return }
         self.showHarnessModelPalette(for: tab)
+      },
+      onOpenApprovalPolicyPalette: { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        self.showHarnessApprovalPolicyPalette(for: tab)
       },
       onOpenSessionsPalette: { [weak self, weak tab] in
         guard let self, let tab else { return }

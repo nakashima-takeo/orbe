@@ -17,6 +17,7 @@ final class HarnessConversationDatabase {
     let title: String
     let createdAt: Date
     let updatedAt: Date
+    let approvalPolicy: HarnessApprovalPolicy
   }
 
   struct SessionRowInput {
@@ -53,12 +54,13 @@ final class HarnessConversationDatabase {
       """
       INSERT INTO conversations (
         id, cwd, workspace_id, workspace_root_path, title, created_at, updated_at,
-        closed_at, close_origin, closed_title
+        closed_at, close_origin, closed_title, approval_policy
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title,
-        updated_at = excluded.updated_at
+        updated_at = excluded.updated_at,
+        approval_policy = excluded.approval_policy
       """,
       [
         .text(input.id),
@@ -68,6 +70,7 @@ final class HarnessConversationDatabase {
         .text(sanitizedTitle),
         Self.instant(input.createdAt),
         Self.instant(input.updatedAt),
+        .text(input.approvalPolicy.rawValue),
       ]
     )
   }

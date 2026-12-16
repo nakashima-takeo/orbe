@@ -97,7 +97,7 @@ final class SettingsResolutionTests: OrbeTestCase {
       empty[SettingKeys.automationEventRetentionDays], 30, "palette/settings: 追記の保持日数は既定 30 日")
     XCTAssertEqual(empty[SettingKeys.scmAutoFetch], true, "editor/source-control: 自動 fetch は既定オン")
     XCTAssertEqual(
-      empty[SettingKeys.browserLiveAutoOpen], true, "browser/routing: 開発サーバー自動表示は既定オン")
+      empty[SettingKeys.harnessApprovalPolicy], .auto, "agent/harness: 承認ポリシーは既定 auto")
     var layer = SettingsLayer()
     layer[SettingKeys.theme] = .dark
     XCTAssertEqual(EffectiveSettings(layer)[SettingKeys.theme], .dark, "明示値が既定に勝つ")
@@ -121,9 +121,6 @@ final class SettingsResolutionTests: OrbeTestCase {
     XCTAssertEqual(
       SettingChange(key: "cursor-style-blink", jsonValue: false),
       SettingChange(SettingKeys.cursorStyleBlink, false))
-    XCTAssertEqual(
-      SettingChange(key: "browser-live-auto-open", jsonValue: false),
-      SettingChange(SettingKeys.browserLiveAutoOpen, false))
 
     XCTAssertEqual(
       SettingChange(key: "theme", jsonValue: "dark"), SettingChange(SettingKeys.theme, .dark))
@@ -155,6 +152,18 @@ final class SettingsResolutionTests: OrbeTestCase {
       SettingChange(key: "emoji-font", jsonValue: "apple"),
       SettingChange(SettingKeys.emojiFont, .apple))
     XCTAssertNil(SettingChange(key: "emoji-font", jsonValue: "twemoji"), "不正 enum")
+    // harness-approval-policy は閉じた列挙（ask/auto/never のみ受理、未設定と紛らわしい none は拒否）。
+    XCTAssertEqual(
+      SettingChange(key: "harness-approval-policy", jsonValue: "ask"),
+      SettingChange(SettingKeys.harnessApprovalPolicy, .ask))
+    XCTAssertEqual(
+      SettingChange(key: "harness-approval-policy", jsonValue: "auto"),
+      SettingChange(SettingKeys.harnessApprovalPolicy, .auto))
+    XCTAssertEqual(
+      SettingChange(key: "harness-approval-policy", jsonValue: "never"),
+      SettingChange(SettingKeys.harnessApprovalPolicy, .never))
+    XCTAssertNil(
+      SettingChange(key: "harness-approval-policy", jsonValue: "none"), "値域外 enum は拒否")
   }
 
   /// null 解除: 任意 key の JSON null は value=nil の SettingChange（継承へ戻す一様な契約）。
@@ -167,6 +176,9 @@ final class SettingsResolutionTests: OrbeTestCase {
     XCTAssertEqual(
       SettingChange(key: "font-size", jsonValue: NSNull()),
       SettingChange(id: .fontSize, value: nil))
+    XCTAssertEqual(
+      SettingChange(key: "harness-approval-policy", jsonValue: NSNull()),
+      SettingChange(id: .harnessApprovalPolicy, value: nil))
   }
 
   /// 拒否系（nil）: 未知 key・型不一致・値域外・不正 enum・catalog 外 family・空文字 theme。
@@ -175,7 +187,6 @@ final class SettingsResolutionTests: OrbeTestCase {
 
     XCTAssertNil(SettingChange(key: "font-size", jsonValue: "12"), "Int 期待に String")
     XCTAssertNil(SettingChange(key: "background-blur", jsonValue: 1), "Bool 期待に Int")
-    XCTAssertNil(SettingChange(key: "browser-live-auto-open", jsonValue: 1), "Bool 期待に Int")
     XCTAssertNil(SettingChange(key: "theme", jsonValue: 1), "String 期待に Int")
     XCTAssertNil(SettingChange(key: "font-family", jsonValue: 1), "String 期待に Int")
     XCTAssertNil(SettingChange(key: "agent-state-icons", jsonValue: "notamap"), "map 期待に String")

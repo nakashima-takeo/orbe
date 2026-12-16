@@ -1,16 +1,15 @@
 ---
 title: Orbe デザインシステム
 description: 外観の思想・契約を記す自由記述ドキュメント。値の正は DesignSystem/ の Swift、思想・契約の正は本書
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Orbe デザインシステム
 
-> ステータス: v0.28.0 · 2026-12-15
+> ステータス: v0.30.0 · 2026-12-16
 > 値の正（SSOT）: chrome/semantic は `Sources/Orbe/DesignSystem/DesignTokens.swift`（機械可読ミラー `docs/design/tokens.json`）／ 識別色（端末 ANSI 16 色・chrome 共有アンカー）は `Sources/Orbe/DesignSystem/OrbePalette.swift`（端末 conf を生成し、chrome アンカーへ定数を供給）／ worktree 識別色 48 色（24 色相 × 2 トーン）を dark / light 別に持つ表は `Sources/Orbe/DesignSystem/WorktreePalette.swift`（`scripts/gen-worktree-palette.py` が oklch から生成・手で編集しない）。
 > ガラス質感・elevation・glow は `Sources/Orbe/DesignSystem/DesignTokens+Glass.swift` が所有（本書は再定義しない）。
 > エディター面のトークン（`editor.*` / `diff.*` / `syntax.*` / `type.editor*` / `layout.editor*` / `opacity.editor*` / `stroke.editor*` / `editorSlider*` `editorScrollbar*`）は `Sources/Orbe/DesignSystem/DesignTokens+Editor.swift` が所有。ただし PR のパネル・PR の概要・PR のコメントの色・字・寸法・モーション（§5 の PR panel・PR overview・PR comments・PR bar parts・PR review popup が使うものと、§2.3 の type の `editorPr…` の行・`motion.editorPrThreadHighlight`）は `Sources/Orbe/DesignSystem/DesignTokens+PullRequest.swift` が所有。上のバーの共通の部品（§5 の Editor bar の札・アイコンのボタン・右端の主な操作のボタン）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorBar.swift`、上のバーの右下の置き場（§5 の Editor dock）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorDock.swift`、1 行の入力欄の枠（§5 の Field frame）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorField.swift`、面の中の確認（§5 の Editor confirm）の字と寸法は `Sources/Orbe/DesignSystem/DesignTokens+EditorConfirm.swift`（幕の色 `editor.confirmVeil` は `DesignTokens+Editor.swift`）、Changes の上のバーの部品とコミットのポップアップ（§5 の Changes bar parts・Commit popup）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorCommit.swift`、ソース管理パネルと区分の一覧の先頭の帯（§5 の Source control panel。§2.3 の type の `editorScm…` の行）の字と寸法は `Sources/Orbe/DesignSystem/DesignTokens+SourceControl.swift`、コミット一覧・コミット概要・変更タブ下部の未 push コミット（§5 の Commit list・Commit overview・Source control panel）の色・字・寸法・不透明度は `Sources/Orbe/DesignSystem/DesignTokens+Commit.swift`、差分のファイルの見出し（§5 の Diff file header）の字・寸法・不透明度・見出し状態色は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiffHeader.swift`、diff の本体・畳んだ未変更行の帯・3 層差分の重なりステップ見出し・操作ガター・変更行選択と選択バナー（§5 の Diff body・Diff fold band・Diff selection banner）の字・寸法・不透明度・各状態色は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiff.swift` が所有（基本の diff 色は `DesignTokens+Editor.swift`）。
-> 内蔵ブラウザ層（Z=2）のトークン（`browser.*` / `type.browser*` / `layout.browser*` / `opacity.browser*`）は `Sources/Orbe/DesignSystem/DesignTokens+Browser.swift` が所有。
 > ハーネスストリーム UI（Z=0）のトークン（`harness.*` / `type.harness*` / `layout.harness*`）は `Sources/Orbe/DesignSystem/DesignTokens+Harness.swift` が所有。
 > 本書は思想・契約を記す自由記述ドキュメントで、**思想・契約の正は本書、値の正は上記 Swift**。Orbe の外観の**正**はこのリポジトリの中で閉じている。ただしコード中の一部コメントは、値が決まった経緯の記録として設計見本（リポジトリ外）を引用する——それは出所の記録であって、正ではない。
 
@@ -140,30 +139,6 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `syntax.comment` | 構文: コメント | `#7a7387` | `#8d87a0` |
 | `syntax.variable` | 構文: 変数・引数・プロパティ | `#9cdcfe` | `#2a7bbd` |
 | `syntax.punctuation` | 構文: 記号・演算子・区切り | `#d4d4d4` | `#4a4658` |
-| `browser.barBorder` | ブラウザツールバー下端・サイドバー右端・区切り線の 1px 線（`borderInk`） | `rgba(199,185,235,.08)` | `rgba(110,90,170,.12)` |
-| `browser.sheetBorderFocus` | 右シート左端の 1px 境界線（フォーカス / ホバー時） | `rgba(199,185,235,.18)` | `rgba(110,90,170,.22)` |
-| `browser.sheetBorderSoft` | 右シート左端の 1px 境界線（非フォーカス時） | `rgba(199,185,235,.12)` | `rgba(110,90,170,.14)` |
-| `browser.leftVeil` | 右シート＋ブラウザ焦点＋非 Peek 時の左層ベール（`sunkInk`） | `rgba(10,8,14,.22)` | `rgba(58,49,81,.06)` |
-| `browser.shadowTint` | 右シート左落ち影（フォーカス dark .62 offset `-28,0` r32 / light .22 offset `-22,0` r27、非フォーカス dark .34 offset `-14,0` r18 / light .12 offset `-10,0` r14）および狭幅オーバーレイサイドバー右落ち影（dark .45 offset `14,0` r20 / light .18 offset `10,0` r16）の基色 | `#000000` | `#463278` |
-| `browser.peekRail` | 右シート Peek 時の右端 2pt ライン（`accent.primary` .65） | `rgba(144,104,240,.65)` | `rgba(109,67,216,.65)` |
-| `browser.resizeLine` | 左端ドラッグハンドルの 2pt 強調線（`accent.primary` .85） | `rgba(144,104,240,.85)` | `rgba(109,67,216,.85)` |
-| `browser.sidebarBg` | ブラウザサイドバーの不透明地（100% 不透明、`ChromeTranslucency` 非適用） | `#14111b` | `#f3effa` |
-| `browser.sidebarScrim` | 狭幅オーバーレイサイドバー背面の暗幕 | `rgba(10,8,14,.36)` | `rgba(58,49,81,.14)` |
-| `browser.localBadge` / `browser.localBadgeInk` | ローカルスペースのティール角丸バッジ地と文字色 | `#7fd0c3` / `#14111b` | `#178a76` / `#fcfbfe` |
-| `browser.liveDot` | LIVE 自動検知の稼働中ドット（塗り円＋穏やかな発光影） | `#82d894` | `#279a4d` |
-| `browser.liveBadgeText` | LIVE セクション見出し（稼働あり時）・下端ピル件数文字 | `#7fd0c3` | `#178a76` |
-| `browser.livePillBg` | 下端ローカルスペースボタンの稼働件数ピル地 | `rgba(127,208,195,.14)` | `rgba(23,138,118,.14)` |
-| `browser.profile.{green,blue,amber,purple,pink,teal}` | ブラウザプロファイル識別色 6 色 | `#82d894` / `#85adff` / `#e0a97c` / `#b18aff` / `#e06c75` / `#7fd0c3` | `#279a4d` / `#2563c9` / `#bf6a2e` / `#6d43d8` / `#c8323e` / `#178a76` |
-| `browser.sunken` | Find バー・Console フッタ・倍率セグメント溝の沈み地 | `rgba(8,6,12,.36)` | `rgba(58,49,81,.05)` |
-| `browser.consoleBadgeBg` | ツールバー Console エラー件数バッジ地 | `rgba(209,105,105,.20)` | `rgba(224,45,51,.16)` |
-| `browser.consoleRowErrorBg` | Console / Network エラー行の淡塗り | `rgba(209,105,105,.11)` | `rgba(224,45,51,.10)` |
-| `browser.consoleRowWarnBg` | Console / Network 警告行の淡塗り | `rgba(226,205,109,.10)` | `rgba(160,127,12,.10)` |
-| `browser.consoleWarn` | Console / Network 警告の印と文字 | `#e2cd6d` | `#a07f0c` |
-| `browser.dialogScrim` | ビュー内 JS ダイアログ背面の暗幕 | `rgba(10,8,14,.48)` | `rgba(58,49,81,.22)` |
-| `browser.handoffCardBg` | 外部転送案内カードの地 | `#1e1a26` | `#ffffff` |
-| `browser.handoffCardBorder` | 外部転送案内カードの 1px 枠 | `rgba(199,185,235,.15)` | `rgba(110,90,170,.22)` |
-| `browser.handoffBadgeBg` | 外部転送案内カードバッジの地 | `rgba(226,205,109,.15)` | `rgba(160,127,12,.14)` |
-| `browser.handoffRuleFill` | 外部転送案内カード内ルール切替行の淡塗り | `rgba(255,255,255,.045)` | `rgba(58,49,81,.045)` |
 | `harness.codeBg` | ハーネスストリーム内のインラインコード・コードブロック・待機プレビューの淡地 | `rgba(255,255,255,.048)` | `rgba(58,49,81,.055)` |
 | `harness.diffAddedBg` | ハーネスログ展開 diff 追加行の淡地（`diff.added` 基調） | `rgba(94,168,255,.10)` | `rgba(9,105,218,.09)` |
 | `harness.diffRemovedBg` | ハーネスログ展開 diff 削除行の淡地（`diff.removed` 基調） | `rgba(240,136,62,.10)` | `rgba(188,76,0,.09)` |
@@ -295,31 +270,6 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `type.editorPrPopupField` | 12.5 / regular / sans（1 行の高さ 20） | レビューのポップアップの全体へのコメント欄 |
 | `type.editorPrPopupRow` / `editorPrPopupRef` | 12・11.5 / regular / sans・mono | 未送信のコメントの行の本文とその場所の札 |
 | `type.editorPrPopupEvent` / `editorPrPopupEventSelected` | 12 / regular・semibold / sans | 種類（選んだ種類は semibold） |
-| `type.browserURL` | 12 / regular / mono | ブラウザ URL 欄の表示・入力 |
-| `type.browserPeekPill` | 11 / regular / mono | 全面ブラウザ Peek ピルの文言 |
-| `type.browserSnapBadge` | 11 / regular / mono | ブラウザ幅ドラッグ中のスナップバッジ |
-| `type.browserSidebarSpaceTitle` | 13 / semibold / sans | サイドバーヘッダのスペース名 |
-| `type.browserSidebarMeta` | 10 / regular / mono | サイドバーのローカルタグ・セクション見出し・整理ボタン |
-| `type.browserSidebarProfilePill` | 10.5 / regular / mono | プロファイルピル・ポップオーバー補足・新タブ相対時刻 |
-| `type.browserSidebarTab` | 12.5 / regular / sans | サイドバータブ行・ポップオーバー項目・新タブ最近閉じたタブ行 |
-| `type.browserSidebarAction` | 12 / regular / sans | サイドバー `+ 新しいタブ` 行・ポップオーバー副ボタン |
-| `type.browserPopoverTitle` | 12 / semibold / sans | ポップオーバー見出し・フォーム保存ボタン |
-| `type.browserPopoverSection` | 9.5 / regular / mono | ポップオーバー小セクション見出し |
-| `type.browserSidebarFavLabel` | 9.5 / regular / sans | Favorites タイル下の短いラベル |
-| `type.browserSidebarChip` / `browserSidebarFavChip` | 9.5・10.5 / bold / sans | モノグラムチップ（17×17 行用 / 20×20 Favorites・24×24 新タブ用） |
-| `type.browserLocalBadge` | 8.5 / bold / mono | ローカルスペース角丸バッジの文字 |
-| `type.browserSwitcherLocal` | 11.5 / medium / mono | 下端スペース切替バーのローカルスペース名 |
-| `type.browserNewTabInput` | 13.5 / regular / mono | 新タブ中央 URL 入力欄 |
-| `type.browserNewTabTile` | 11 / regular / sans | 新タブクイックアクセスタイルラベル |
-| `type.browserConsoleBadge` | 9.5 / semibold / mono | Console 赤エラー件数バッジ |
-| `type.browserConsoleLog` | 11.5 / regular / mono | Console / Network ログ本文・評価欄 |
-| `type.browserConsoleTab` | 11.5 / regular / sans | Console タブ・フィルタ・小ボタン |
-| `type.browserZoomValue` | 11 / medium / mono | 表示倍率セグメントの数値 |
-| `type.browserDialogTitle` | 13 / semibold / sans | ビュー内 JS ダイアログ見出し |
-| `type.browserHandoffTitle` | 16 / semibold / sans | 外部転送案内カード見出し |
-| `type.browserHandoffBadge` | 10.5 / medium / mono | 外部転送案内カードバッジ |
-| `type.browserLiveHost` | 10.5 / semibold / mono | LIVE カードのホスト:ポート表記 |
-| `type.browserLiveCount` | 9.5 / medium / mono-digit | 下端ローカルスペースボタンの LIVE 稼働件数 |
 | `type.harnessMeta` | 10.5 / regular / mono | メタ行・ログ補足・diff 行番号と省略行 |
 | `type.harnessBreadcrumb` | 11 / regular / mono | 子・孫セッション閲覧時のパンくずバー |
 | `type.harnessUserBody` | 13.5 / regular / sans | 利用者および親依頼の発話本文 |
@@ -458,7 +408,6 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 - **Diff selection banner**（Changes の変更行選択中だけ本体上端に差し込む操作帯。→ [editor/diff](../spec/editor/diff.md#ガターと見出しのステージ操作)）: 高さ `layout.editorDiffSelectionBanner` 32・左右余白 `PadX` 14・間 `Gap` 8・地 `editor.diffSelectionBannerGround`・下端 1px 罫線 `editor.diffSelectionBannerLine`。左から選択件数 `type.editorDiffSelectionBanner` `text.primary`・主ボタン（高さ `editorTextButton` 22・左右 `editorTextButtonPadX` 7・角丸 `Radius` 6・地 `accent.primary`〔ホバー `accent.bright`〕・字 `type.editorDiffSelectionBannerPrimary` `on.accent`）・（未ステージ選択時だけ）Text button「破棄」・Text button「選択を解除」。幅が足りないときは「破棄」と「選択を解除」を保護しつつ、件数省略 → 主ボタン末尾省略の順に 3 段階で縮退する。押してもフォーカスを取らない。
 - **Diff fold band**（diff の畳んだ未変更行の帯。見本の `.ex`。→ [editor/diff](../spec/editor/diff.md#未変更行の畳み)）: 面の幅いっぱい（行番号の列の左端から面の右端まで。並列では左右の面と中央境・中央ガターを跨ぐ全幅 1 本）・高さ `layout.editorDiffFold` 22（上下の 1px `editor.diffFoldLine` を含む）・地 `editor.diffFoldGround`。左から `layout.editorDiffFoldLeading` 22 の所にアイコン（上下へ開く 2 つの山形。`layout.editorDiffFoldGlyph` 14 角・線 `layout.editorDiffFoldGlyphStroke` 1.4・`editor.muted`）、その右 `layout.editorDiffFoldLabelInset` 13（見本の間 6 と字のボタンの左の余白 7）に「未変更の N 行を表示」（`type.editorDiffFold`・`text.secondary`）。帯の全体が 1 つの押せる場所で、ホバーで地が `editor.diffFoldHover`、アイコンと字が `text.primary`。並列でも左面・中央境・右面のどの横位置でも 1 本の帯としてホバーと押下が連続する。
 - **Board（自動化のウィジェット）**: 画面の構成と契約は [chrome/board](../spec/chrome/board.md) が持ち、寸法・トークンの値はボードのビュー（`Sources/Orbe/Features/Board/`）が持つ。
-- **Browser layer（内蔵ブラウザ Z=2。→ [browser/core](../spec/browser/core.md)・[browser/chrome](../spec/browser/chrome.md)）**: ツールバー地と本体地は常に不透明度 100% の `bg.base`、サイドバー地は不透明度 100% の `browser.sidebarBg`（いずれも `ChromeTranslucency` 非適用）。ツールバーは高さ `layout.browserBar` 36（下端 1px `browser.barBorder` を含む）・左 8 / 右 10・gap 4 で、左から サイドバー開閉（開時 ON）・戻る・進む・再読込/停止（各 26 角 radius 7・無効時 `opacity.browserButtonDisabled` .35・ホバー `surfaceInk` .07・ON `surfaceInk` .09）・URL 欄（高さ 26・幅可変で狭幅時は 0 まで縮小し主要ボタン 6 つを切らない・編集中は他ボタンを 0×0 へ畳み左右余白 8 で全幅展開・radius 7・左右 4・地 `surfaceInk` .055 / ホバー・編集 .08・枠 `surfaceInk` .05 / 編集 `accent.primary` .65・等幅 12pt でホスト `text.primary` / パス `text.muted`・HTTPS 鍵 12・底面 2pt 進捗バー `accent.primary`）・全面 Peek ピル（`⌥` Key cap 地 `accent.primary` / 印 `on.accent`＋`type.browserPeekPill` `text.primary`。URL 欄へ `layout.browserURLPeekMinWidth` 120 を確保できない狭幅では省略）・Console ボタン（`>_` アイコン＋エラー件数 1 件以上時のみ `danger` / `browser.consoleBadgeBg` 赤バッジ上限 `99+`。URL 欄へ `layout.browserURLConsoleMinWidth` 72 を確保できない狭幅では省略）・全面⇄右シート切替ボタン（右シート時 ON）・`⋯` メニューボタン（開時 ON）。**サイドバー**は幅 `layout.browserSidebarWidth` 256・右端 1px `browser.barBorder` で、ブラウザ幅 `layout.browserSidebarInlineThreshold` 520 以上は本文と横並び、未満は暗幕 `browser.sidebarScrim` と右落ち影（`browser.shadowTint`）を伴うオーバーレイ配置。ヘッダ 40（スペース名 `type.browserSidebarSpaceTitle`＋右端プロファイルピル高さ 20 最大幅 104）・最上部スロット（自由スペース＝4 列 Favorites タイル高さ 44 radius 9・アクティブ `selectionFill`＋`accent.primary` .55 1.5pt 枠／ローカルスペース＝Worktree localhost `LIVE` セクション。0 件時は非表示、1 件以上時は見出し高さ 20〔`layout.browserLiveHeaderDot` 5・`LIVE` `browser.liveBadgeText`〔全停止時 `text.muted`〕・1px `browser.barBorder`・`AUTO · N`〕＋1 列コンパクトカード高さ `layout.browserLiveCardHeight` 44 radius `layout.browserLiveCardRadius` 9。1 行目に状態ドット `layout.browserLiveDot` 6〔稼働中＝`browser.liveDot` 塗り円＋発光影／停止中＝`text.muted` 中抜きリングで色と形の双方で識別〕＋`type.browserLiveHost` ホスト:ポート LTR 固定＋停止中のみ右端に「停止」ラベルまたはホバー時 18 角削除ボタン、2 行目に `type.browserSidebarMeta` worktree 名。停止カード全体は `opacity.browserLiveStopped` .55 で沈め、選択中は Favorites と同体系の `selectionFill`＋`accent.primary` .55 1.5pt 枠）・`PINNED` / `TODAY` タブ行（高さ 30 radius 7・モノグラムチップ 17 角・選択 `selectionFill`・ホバー `surfaceInk` .06）・進行中ダウンロードがある間だけ下端切替バー直上に出る進捗カード・下端スペース切替バー高さ 42（自由スペース 30×28＋右下 6pt プロファイル色ドット・追加 26×28〔最大 3 枠＋追加ボタンを押し出さない最小幅を確保〕・右端ローカルスペース最大幅 112。稼働中 `LIVE` が 1 件以上ある間だけ右端に `layout.browserLiveSwitcherDot` 4.5 緑ドット＋`type.browserLiveCount` 件数のカプセルピル `browser.livePillBg` を `.fixedSize()` 保護して添える）。**ページ内検索バー（`⌘F`）**は本文領域上端に高さ `layout.browserFindBarHeight` 32・沈み地 `browser.sunken`・下端 `accent.primary` .45 罫線で配置し、ページ内一致を CSS Custom Highlight API（全一致黄 `#ffe484` / 現在一致橙 `#f59e0b`）で強調する。**Console / Network ドロワー（`⌘⌥I`）**は本文領域幅 `layout.browserConsoleWideThreshold` 680 以上なら右側幅 `layout.browserConsoleRightWidth` 368、未満なら下部高さ `layout.browserConsoleBottomMinHeight` 160〜`layout.browserConsoleBottomMaxHeight` 320 へ配置し、ヘッダ 34・ログ行（エラー `browser.consoleRowErrorBg` / 警告 `browser.consoleRowWarnBg`）・評価欄 32・MCP 公開状態フッタ 28（`browser.sunken`）で構成する。**ビュー内ポップオーバー**は `GlassPanel(.popup)`（角丸 `layout.browserPopoverRadius` 12・プロファイル基準幅 296 / 自由スペース基準幅 272 / `⋯` メニュー基準幅 284 / ダウンロード基準幅 320）をブラウザ本体領域内に収め、自然高さにフィットさせつつ溢れる高さでのみ縦スクロールする。**ビュー内 JS ダイアログ**は `browser.dialogScrim` 暗幕の中央に最大幅 `layout.browserDialogMaxWidth` 420・角丸 `layout.browserDialogRadius` 14 の `GlassPanel(.popup)` カードで提示する。**トースト**は右下に全辺余白 `layout.browserToastMargin` 16・角丸 `layout.browserToastRadius` 10 の非対話（`hitTest = nil`）カードで一時表示する。**外部転送案内カード**は `bg.base` 地の中央に最大幅 `layout.browserHandoffCardMaxWidth` 460・角丸 `layout.browserHandoffCardRadius` 16（地 `browser.handoffCardBg`・枠 `browser.handoffCardBorder`）で配置し、バッジ（地 `browser.handoffBadgeBg`・`type.browserHandoffBadge`）・見出し（`type.browserHandoffTitle`）・URL ボックス（`browser.sunken`）・ルール切替行（地 `browser.handoffRuleFill`・角丸 `layout.browserHandoffRuleRadius` 10）・高さ `layout.browserHandoffButtonHeight` 32 のアクションボタン（収まる幅では横並び、収まらない幅では縦積みへ自動切替、外側余白は `layout.browserHandoffNarrowThreshold` 420 未満で縮める）で構成する。**新しいタブ画面**は `bg.base` 地の中央縦組みで、`OrbeMark` 36・URL 入力欄（最大幅 520×高さ 42 radius 11）・クイックアクセスタイル（72×64 radius 11）・最近閉じたタブ行（高さ 30）で構成する。右シートの左端外側に 1px 線（`browser.sheetBorderFocus` / `Soft`）と左落ち影（`browser.shadowTint`）、左端内側に 9pt ドラッグ当たり（ホバー・ドラッグ中のみ左端 2pt `browser.resizeLine`）。非フォーカス時は左落ち影を浅くし、ツールバー子要素のみ `opacity.browserBarInactive` .68 へ落ち着かせる（シート上ホバーまたはフォーカスで 1.0・通常影へ復帰）。右シートかつ真のブラウザ焦点かつ非 Peek 時のみ、左層へ `browser.leftVeil` を掛ける。右シート Peek 時はシート全体を隠し右端 2pt `browser.peekRail` のみ残す。全面 Peek 時は 36pt バーを 100% 不透明のまま残し、バーより下を透明化する。
 - **Harness stream（ハーネス単一ストリーム Z=0。→ [agent/harness-stream](../spec/agent/harness-stream.md)）**: 透過地はルート 1 箇所のみ `ChromeTranslucency.baseFill` を敷き、二重 veil を避ける。単一カラム最大幅 `layout.harnessStreamMaxWidth` 740・左右余白 24 で中央寄せし、サイドバーを持たない。子・孫セッション閲覧時のみスクロール領域直上にパンくずバーを固定表示する。枠なしの 1 行折りたたみログ（左字下げ 20）は自作グリフ（`StatusGlyph` / `MarkGlyph` の `.chevronRight`・`.chevronDown`・`.failure`・`.warning`）で状態を表し、展開ボディは左端 1px `harness.logGuide` 罫線付きで表示する。展開 diff は追加を `diff.added`＋`harness.diffAddedBg`、削除を `diff.removed`＋`harness.diffRemovedBg` で塗り、コード本文は等幅 `text.primary` とする。**確認・許可ドック**は入力欄直上に最大幅 740 で配置し、上端罫線は非焦点時 1px `harness.logGuide`・ドック焦点時 2px `accent.focus` とする（左 3px バー不使用）。質問型の選択行は `selectionFill`・ホバーは `hoverFill`、複数選択チェックボックスは `accent.primary` 塗り＋`MarkGlyph(.success, color: accentCheckStroke)`、許可型の確認材料コンテナは最大高 220、動的ボタン群は操作ヒント行と分離して折り返し配置（各ボタン最大幅 240・末尾省略）とし、`.allowOnce` 主（`accent.primary` 塗り）・`.allowAlways`/`.unknown` 副（`surface.1` 枠）・`.rejectOnce`/`.rejectAlways` 危険（`danger` 文字・ホバー `tint.red`）、キーボード選択中は 2px `accent.focus` 枠を付ける。**下部入力欄と 1 行ステータス行**は上端 1px `surface.1` の下に `❯`・自動伸縮入力欄（行高 22・最大 6 行）・明示停止ボタン（7×7 角丸四角＋「停止」）・1 行ステータス行（`<kind> / <model>`・セッション数・待ち件数）を配置し、`/` 補完ポップアップは `GlassPanel(.popup)`（角丸 `md`・最大高 230、上書き印は `MarkGlyph(.arrowUp)`）でプロンプト行直上に浮遊させる。`model` と `sessions` パレットは共有 `PaletteOverlay` / `PaletteCard`（`surface = .popup`, `scrimStrength = .normal`）で描画する。
 - **Empty state**: 中央・`type.body`・`text.muted` の一文＋必要なら `type.meta` ヒント。装飾なし。**エディター面**の空・使えないときの表示（→ [editor/faces](../spec/editor/faces.md)）: 本体は、下 60 を除いた範囲の中央に、見出し `type.editorEmptyTitle` `text.secondary`、その 6 下に案内の一文 `type.editorEmptyText` `editor.muted`（中央揃え・左右 padding 16・折り返す）。ボタンは一文の 18 下（高さ 30・padding 0 14・radius 8。主は地 `accent.primary`・字 `type.editorEmptyButton` `on.accent`、主でないものは地 `surfaceInk` .08・字 `type.editorEmptyText` `text.primary`。押せない間は `Opacity.disabled`）。ショートカットの行は見出しの 14 下から行の間 6（案内 `type.editorEmptyText` `editor.muted` と、8 右に Key cap（字））。左の列の一言は、パネルの上端（検索のパネルは題の行の下）に `type.editorSidebarNote` `editor.muted`・中央・padding 22 14。**ボード**の空状態は一文だけで、`type.editorLead`・`text.muted`。
 

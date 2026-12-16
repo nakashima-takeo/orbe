@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// ハーネスストリーム UI のトークン（`DesignTokens+Browser.swift` と同型）。
+/// ハーネスストリーム UI のトークン。
 extension Theme.Color {
   /// Assistant 本文内のインラインコード・コードブロック・待機プレビューの淡地。
   static let harnessCodeBg = harnessDynAB(

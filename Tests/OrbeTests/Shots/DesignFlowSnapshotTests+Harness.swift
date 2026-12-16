@@ -254,6 +254,93 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
+  /// 承認ポリシーパレット（選択移動・次ターン反映案内・拒否エラー・切替中ブロック）。
+  func testHarnessApprovalPolicyPaletteFlow() throws {
+    let paletteSize = NSSize(width: 680, height: 520)
+    let palette = DesignSceneFixtures.harnessApprovalPolicyPaletteModel(currentPolicy: .auto)
+    try flow(
+      "harness_approval_policy_palette_flow", size: paletteSize,
+      render: { harnessPaletteFlowStage(palette.render, canvas: paletteSize) },
+      steps: [
+        ("open_auto", {}),
+        ("select_never", { palette.render.move(1) }),
+        (
+          "next_turn_notice",
+          {
+            palette.update(
+              snapshot: .init(
+                kind: .codex, currentPolicy: .never, blocker: nil,
+                hasRunningNextTurnApprovalSession: true))
+          }
+        ),
+        (
+          "rejected_error",
+          { palette.setError("親セッション（codex）は承認ポリシー「確認なし」に対応するモードを備えていません。") }
+        ),
+        (
+          "blocked_switching",
+          {
+            palette.setError(nil)
+            palette.update(
+              snapshot: .init(
+                kind: .codex, currentPolicy: .auto, blocker: .switching,
+                hasRunningNextTurnApprovalSession: true))
+          }
+        ),
+      ])
+  }
+
+  /// 確認ドックからの `確認なし` 昇格および `codex` 進行中ターン引き下げ時の次ターン反映注意ピル遷移。
+  func testHarnessApprovalPolicyDockFlow() throws {
+    let model = DesignSceneFixtures.makeLiveStreamModel(
+      inquiries: [DesignSceneFixtures.harnessSamplePermissionInquiry()],
+      hasRunningTurn: true,
+      approvalPolicy: .ask
+    )
+    try runInteractiveHarnessFlow(
+      name: "harness_approval_policy_dock_flow",
+      model: model,
+      focus: .dock,
+      size: NSSize(width: 920, height: 680),
+      steps: [
+        InteractiveFlowStep(label: "permission_ask", action: {}),
+        InteractiveFlowStep(
+          label: "elevating",
+          action: {
+            model.configurePreviewInteraction(
+              isLive: true, hasRunningTurn: true,
+              approvalPolicy: .ask, isApprovalPolicySwitching: true)
+          }),
+        InteractiveFlowStep(
+          label: "elevated_never",
+          action: {
+            model.previewSource = HarnessStreamModel.PreviewSource(
+              screenMode: .stream(banner: nil),
+              cwd: "/Users/demo/github/orbe",
+              sessions: model.sessions,
+              entriesBySession: DesignSceneFixtures.harnessApprovalPolicyNeverModel()
+                .previewSource?.entriesBySession ?? [:],
+              pendingBySession: [:],
+              activeGroupsByParent: [:],
+              inquiries: [],
+              waitsBySession: [:],
+              isLiveOverride: true,
+              hasRunningTurn: false,
+              approvalPolicy: .never
+            )
+            model.reloadAll()
+          }),
+        InteractiveFlowStep(
+          label: "downgraded_next_turn",
+          action: {
+            let nextTurn = DesignSceneFixtures.harnessApprovalPolicyNextTurnDowngradeModel()
+            model.previewSource = nextTurn.previewSource
+            model.reloadAll()
+          }),
+      ]
+    )
+  }
+
   private func harnessFlowStage(_ model: HarnessStreamModel) -> some View {
     HarnessTabScreenView(model: model)
       .environment(\.chromeTranslucency, ChromeTranslucency())

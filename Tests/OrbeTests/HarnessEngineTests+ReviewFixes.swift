@@ -366,7 +366,8 @@ extension HarnessEngineTests {
             print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"protocolVersion":1,
               "agentCapabilities":{"sessionCapabilities":{"resume":{},"systemPrompt":{}}}}}), flush=True)
           elif m == "session/new":
-            print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1"}}), flush=True)
+            mo = \(HarnessTestSupport.defaultModeConfigOptionPython); mo["currentValue"] = "agent"
+            print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1","configOptions":[mo]}}), flush=True)
           elif m == "session/prompt":
             prompt_id = mid
             # (a) codex 未相関 MCP 許可要求 (tool 欠落, allow_once)

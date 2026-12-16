@@ -20,6 +20,8 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(
       SettingsRegistry.descriptor(.harnessDefaultAgent).key, "harness-default-agent")
     XCTAssertEqual(
+      SettingsRegistry.descriptor(.harnessApprovalPolicy).key, "harness-approval-policy")
+    XCTAssertEqual(
       SettingsRegistry.descriptor(.agentCommandClaude).key, "agent-command-claude")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandCodex).key, "agent-command-codex")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandAgy).key, "agent-command-agy")
@@ -55,8 +57,6 @@ final class SettingsRegistryTests: OrbeTestCase {
       SettingsRegistry.descriptor(.menuBarNotificationDuration).key, "menubar-notification-duration"
     )
     XCTAssertEqual(SettingsRegistry.descriptor(.scmAutoFetch).key, "scm-auto-fetch")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.browserLiveAutoOpen).key, "browser-live-auto-open")
     XCTAssertEqual(
       SettingsRegistry.descriptor(.automationRunRetentionCount).key,
       "automation-run-retention-count")
@@ -125,6 +125,7 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(SettingsRegistry.descriptor(.backgroundBlur).domain.typeName, "bool")
     XCTAssertEqual(SettingsRegistry.descriptor(.theme).domain.typeName, "enum")
     XCTAssertEqual(SettingsRegistry.descriptor(.harnessDefaultAgent).domain.typeName, "enum")
+    XCTAssertEqual(SettingsRegistry.descriptor(.harnessApprovalPolicy).domain.typeName, "enum")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentStateIcons).domain.typeName, "map")
     XCTAssertEqual(SettingsRegistry.descriptor(.worktreeDir).domain.typeName, "string")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandClaude).domain.typeName, "string")

@@ -76,16 +76,12 @@ final class KeybindingsTests: OrbeTestCase {
     }
     XCTAssertNil(Keybindings.chromeAction(for: .key("D", [.command, .shift])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("H", [.command, .shift])))
-    // Opt / Ctrl 併用。⌘⌥H は macOS の「ほかを隠す」、⌘⌥I のみブラウザ Console 開閉として受理する。
+    // Opt / Ctrl 併用。⌘⌥H は macOS の「ほかを隠す」。
     XCTAssertNil(Keybindings.chromeAction(for: .key("h", [.command, .option])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("e", [.command, .option])))
     XCTAssertNil(Keybindings.chromeAction(for: .key(",", [.command, .option])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("S", [.command, .shift, .option])))
-    XCTAssertNil(Keybindings.chromeAction(for: .key("I", [.command, .shift, .option])))
-    XCTAssertNil(Keybindings.chromeAction(for: .key("i", [.command, .option, .control])))
     XCTAssertNil(Keybindings.chromeAction(for: .key("f", [.command, .control])))
-    XCTAssertEqual(
-      Keybindings.chromeAction(for: .key("i", [.command, .option])), .browserToggleConsole)
   }
 
   /// ChromeHostingView は window レベルでタブ非依存 window コマンド（availableWithoutTabs）だけを
@@ -127,62 +123,6 @@ final class KeybindingsTests: OrbeTestCase {
     XCTAssertEqual(
       handled, [.newTab, .showWorktreePalette, .openEditor],
       "⌘R（renameTab・content 依存）は横取りせず subtree へ流す")
-
-    for browserOnly in [
-      NSEvent.key("l"), .key("j"), .key("O", [.command, .shift]), .key("i", [.command, .option]),
-    ] {
-      _ = view.performKeyEquivalent(with: browserOnly)
-    }
-    XCTAssertEqual(
-      handled, [.newTab, .showWorktreePalette, .openEditor],
-      "ブラウザ所有 4 キーは 0 タブ時でも window レベルで横取りしない")
-  }
-
-  /// ブラウザ所有 4 キー（⌘L・⌘J・⌘⇧O・⌘⌥I）は `owner == .browser` かつ `windowCommand == nil` であり、
-  /// 共有キー 6 種（⌘F・⌘+・⌘-・⌘0・⌘P・⌘⇧C）はブラウザ焦点時のみ `.browser(...)` へ振り分けられる。
-  func testBrowserOwnedKeysAndSharedToolRouting() {
-    struct BrowserOwnedCase {
-      let event: NSEvent
-      let action: ChromeAction
-      let browserAction: BrowserKeyAction
-    }
-    let browserOwned: [BrowserOwnedCase] = [
-      .init(event: .key("l"), action: .browserFocusAddressBar, browserAction: .focusAddressBar),
-      .init(event: .key("j"), action: .browserDownloads, browserAction: .toggleDownloads),
-      .init(
-        event: .key("O", [.command, .shift]), action: .browserOpenExternal,
-        browserAction: .openExternal),
-      .init(
-        event: .key("i", [.command, .option]), action: .browserToggleConsole,
-        browserAction: .toggleConsole),
-    ]
-    for item in browserOwned {
-      let action = Keybindings.chromeAction(for: item.event)
-      XCTAssertEqual(action, item.action)
-      XCTAssertEqual(action?.owner, .browser)
-      XCTAssertNil(action?.windowCommand)
-      XCTAssertEqual(action?.browserRouting, .browser(item.browserAction))
-    }
-
-    let sharedPromoted: [(ChromeAction, BrowserKeyAction)] = [
-      (.find, .find),
-      (.increaseFontSize, .zoomIn),
-      (.decreaseFontSize, .zoomOut),
-      (.resetFontSize, .resetZoom),
-      (.toggleEditorItemList, .printPage),
-      (.launchDefaultAgent, .copyCleanURL),
-    ]
-    for (action, expectedBrowserAction) in sharedPromoted {
-      XCTAssertNotEqual(action.owner, .browser)
-      XCTAssertEqual(action.browserRouting, .browser(expectedBrowserAction))
-    }
-    XCTAssertEqual(ChromeAction.toggleEditorSidebar.browserRouting, .block)
-
-    // ⌘T はブラウザの新しいタブ、⌘⇧X はブラウザに焦点があっても worktree パレット。
-    XCTAssertEqual(Keybindings.chromeAction(for: .key("t"))?.browserRouting, .browser(.newTab))
-    XCTAssertEqual(
-      Keybindings.chromeAction(for: .key("X", [.command, .shift]))?.browserRouting,
-      .window(.showWorktreePalette))
   }
 
   // MARK: - 補助
