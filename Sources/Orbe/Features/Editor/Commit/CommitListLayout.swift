@@ -6,8 +6,12 @@ enum CommitRowID: Hashable {
   case file(oid: String, path: String)
 }
 
-/// コミット一覧の行の組——コミット行・展開中の子ファイル行・子注記行・「さらに表示」と、選択索引・行高配列。
+/// コミット一覧の行の組——先頭注記・コミット行・展開中の子ファイル行・子注記行・「さらに表示」と、選択索引・行高配列。
 struct CommitListLayout: Equatable {
+  enum LeadingNote: Equatable {
+    case olderCommits(Int)
+  }
+
   enum ChildNote: Equatable {
     case loading
     case empty
@@ -15,6 +19,7 @@ struct CommitListLayout: Equatable {
   }
 
   enum Item: Equatable {
+    case leadingNote(LeadingNote)
     case commit(CommitSummary, isFirst: Bool, isLast: Bool, isExpanded: Bool, isActive: Bool)
     case file(oid: String, file: GitCommitDetail.File, shortDirectory: String)
     case childNote(oid: String, kind: ChildNote)
@@ -36,23 +41,30 @@ struct CommitListLayout: Equatable {
         : Theme.Layout.editorCommitRowHeight
     case .file, .childNote:
       return Theme.Layout.editorCommitChildRow
-    case .more:
+    case .leadingNote, .more:
       return Theme.Layout.editorCommitMoreRow
     }
   }
 
   static func build(
-    commits: [CommitSummary], hasMore: Bool, expanded: Set<String>,
-    details: [String: CommitDetailStore.Entry], activeOid: String?
+    commits: [CommitSummary], leadingNote: LeadingNote? = nil, hasMore: Bool,
+    expanded: Set<String>, details: [String: CommitDetailStore.Entry], activeOid: String?
   ) -> CommitListLayout {
     var items: [Item] = []
     var index: [CommitRowID: Int] = [:]
     var heights: [CGFloat] = []
-    items.reserveCapacity(commits.count + (hasMore ? 1 : 0))
-    heights.reserveCapacity(commits.count + (hasMore ? 1 : 0))
+    let capacity = commits.count + (leadingNote != nil ? 1 : 0) + (hasMore ? 1 : 0)
+    items.reserveCapacity(capacity)
+    heights.reserveCapacity(capacity)
+
+    if let leadingNote {
+      let item = Item.leadingNote(leadingNote)
+      items.append(item)
+      heights.append(height(of: item))
+    }
 
     for (offset, commit) in commits.enumerated() {
-      let isFirst = offset == 0
+      let isFirst = offset == 0 && leadingNote == nil
       let isLast = offset == commits.count - 1 && !hasMore
       let isExpanded = expanded.contains(commit.oid)
       let isActive = commit.oid == activeOid
@@ -102,13 +114,13 @@ struct CommitListLayout: Equatable {
     }
   }
 
-  /// 行 `row` の選択 ID（範囲外・子注記・「さらに表示」は nil）。
+  /// 行 `row` の選択 ID（範囲外・先頭注記・子注記・「さらに表示」は nil）。
   func id(at row: Int) -> CommitRowID? {
     guard items.indices.contains(row) else { return nil }
     switch items[row] {
     case .commit(let summary, _, _, _, _): return .commit(oid: summary.oid)
     case .file(let oid, let file, _): return .file(oid: oid, path: file.path)
-    case .childNote, .more: return nil
+    case .leadingNote, .childNote, .more: return nil
     }
   }
 }

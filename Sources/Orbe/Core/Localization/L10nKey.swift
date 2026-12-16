@@ -1132,6 +1132,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrCommentedOnly
   case editorPrOverview
   case editorPrOverviewAllChanges
+  case editorPrBackToOverview
   case editorPrOpenState
   case editorPrDraftState
   case editorPrCommitTotal

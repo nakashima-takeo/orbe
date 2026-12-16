@@ -123,9 +123,16 @@ struct PrChangedFilesRows: EditorItemListRows {
   }
 }
 
-/// コミットの変更ファイルの一覧の行の組——先頭に親の行「コミット `<shortSha>`（すべて一覧）」、
-/// 見出しの行（「変更ファイル N」）、続けてそのコミットの変更ファイルの行を並べる。
+/// コミットの変更ファイルの一覧の行の組——任意の先頭親行（PR コミット時の「PR の概要へ戻る」）、
+/// 親の行「コミット `<shortSha>`（すべて一覧）」、見出しの行（「変更ファイル N」）、続けてそのコミットの変更ファイルの行を並べる。
+/// 変更ファイルが 0 件のときは先頭親行があればその 1 行だけ、無ければ空になる。
 struct CommitChangedFilesRows: EditorItemListRows {
+  struct LeadingParent {
+    let id: AnyHashable
+    let title: String
+    let icon: EditorItemListRow.ParentIcon
+  }
+
   let root: String
   let oid: String
   let parent: String?
@@ -133,11 +140,13 @@ struct CommitChangedFilesRows: EditorItemListRows {
   let files: [GitCommitDetail.File]
   let parentTitle: String
   let headingTitle: String
+  let leadingParent: LeadingParent?
   private let pathIndex: [String: Int]
 
   init(
     root: String, oid: String, parent: String?, origin: CommitOrigin,
-    files: [GitCommitDetail.File], parentTitle: String, headingTitle: String
+    files: [GitCommitDetail.File], parentTitle: String, headingTitle: String,
+    leadingParent: LeadingParent? = nil
   ) {
     self.root = root
     self.oid = oid
@@ -146,6 +155,7 @@ struct CommitChangedFilesRows: EditorItemListRows {
     self.files = files
     self.parentTitle = parentTitle
     self.headingTitle = headingTitle
+    self.leadingParent = leadingParent
     var index: [String: Int] = [:]
     index.reserveCapacity(files.count)
     for (offset, file) in files.enumerated() where index[file.path] == nil {
@@ -154,24 +164,35 @@ struct CommitChangedFilesRows: EditorItemListRows {
     pathIndex = index
   }
 
-  var count: Int { files.isEmpty ? 0 : files.count + 2 }
+  private var commitOffset: Int { leadingParent == nil ? 0 : 1 }
+
+  var count: Int {
+    if files.isEmpty { return leadingParent == nil ? 0 : 1 }
+    return commitOffset + files.count + 2
+  }
 
   func row(at index: Int) -> EditorItemListRow {
-    switch index {
+    if let leadingParent, index == 0 {
+      return .parent(title: leadingParent.title, count: nil, icon: leadingParent.icon)
+    }
+    let local = index - commitOffset
+    switch local {
     case 0: return .parent(title: parentTitle, count: files.count)
     case 1: return .heading(title: headingTitle, count: files.count, key: nil)
     default:
-      let file = files[index - 2]
+      let file = files[local - 2]
       return .file(.changed(file.path, badge: GitStatus.Badge(commitStatus: file.status)))
     }
   }
 
   func id(at index: Int) -> AnyHashable? {
-    switch index {
+    if let leadingParent, index == 0 { return leadingParent.id }
+    let local = index - commitOffset
+    switch local {
     case 0: return DiffListID.commit(oid: oid, origin: origin)
     case 1: return nil
     default:
-      let file = files[index - 2]
+      let file = files[local - 2]
       return EditorDiff.Key(
         root: root, path: file.path,
         kind: .commit(
@@ -181,15 +202,16 @@ struct CommitChangedFilesRows: EditorItemListRows {
   }
 
   func index(of id: AnyHashable) -> Int? {
+    if let leadingParent, id == leadingParent.id { return 0 }
     guard !files.isEmpty else { return nil }
     if case .commit(let otherOid, let otherOrigin)? = id.base as? DiffListID {
-      return otherOid == oid && otherOrigin == origin ? 0 : nil
+      return otherOid == oid && otherOrigin == origin ? commitOffset : nil
     }
     guard let key = id.base as? EditorDiff.Key, key.root == root,
       case .commit(let commit) = key.kind,
       commit.oid == oid, commit.origin == origin
     else { return nil }
-    return pathIndex[key.path].map { $0 + 2 }
+    return pathIndex[key.path].map { $0 + commitOffset + 2 }
   }
 }
 

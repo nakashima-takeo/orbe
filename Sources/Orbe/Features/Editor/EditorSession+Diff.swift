@@ -148,6 +148,19 @@ extension EditorSession {
     return nil
   }
 
+  /// PR の 2 スロット（変更ファイル側・コミット側）の個別または保持一覧が指す PR の状態（無ければ nil）。
+  var pullRequestState: PullRequestState? {
+    if case .pullRequest(let state)? = diff(in: .pullRequest)?.id.kind { return state }
+    if case .pullRequestOverview(let state)? = heldDiffList(in: .pullRequest)?.id { return state }
+    if case .commit(let commit)? = diff(in: .pullRequestCommit)?.id.kind {
+      return commit.origin.pullRequestState
+    }
+    if case .commit(_, let origin)? = heldDiffList(in: .pullRequestCommit)?.id {
+      return origin.pullRequestState
+    }
+    return nil
+  }
+
   // MARK: - 閉じと解放
 
   /// 指定スロット `slot` の差分の並び（保持している一覧と個別）だけを閉じる。
@@ -160,6 +173,23 @@ extension EditorSession {
 
   /// 画面 `screen` の全スロットの差分の並びを閉じる。
   func closeDiff(on screen: EditorScreen) {
+    if closeSlots(on: screen) { onChange?() }
+  }
+
+  /// 画面 `screen` の全スロットの差分の並びを閉じ、表示モードを `.primary` へ戻す。
+  /// 実変化があったときのみ 1 回通知して `true` を返し、変化が無ければ通知せず `false` を返す。
+  @discardableResult
+  func resetDiffs(on screen: EditorScreen) -> Bool {
+    var changed = closeSlots(on: screen)
+    if screen != .files, diffMode(on: screen) != .primary {
+      activeModes[screen] = .primary
+      changed = true
+    }
+    if changed { onChange?() }
+    return changed
+  }
+
+  private func closeSlots(on screen: EditorScreen) -> Bool {
     let targets: [DiffSlot] =
       switch screen {
       case .changes: [.changes, .changesCommit]
@@ -172,7 +202,7 @@ extension EditorSession {
       releaseHeldList(in: slot, unless: nil)
       closed = true
     }
-    if closed { onChange?() }
+    return closed
   }
 
   /// スロット `slot` の個別を `list` に替え、前の個別を手放す（区画が使っていた文書は、持ち主が無くなれば閉じる）。

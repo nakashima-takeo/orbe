@@ -33,6 +33,7 @@ extension L10n {
     .editorPrCommentedOnly: ("コメントのあるファイルだけを表示", "Show Only Files with Comments"),
     .editorPrOverview: ("概要", "Overview"),
     .editorPrOverviewAllChanges: ("概要（すべての変更）", "Overview (All Changes)"),
+    .editorPrBackToOverview: ("PR の概要へ戻る", "Back to PR Overview"),
     .editorPrOpenState: ("オープン", "Open"),
     .editorPrDraftState: ("下書き", "Draft"),
     .editorPrCommitTotal: ("コミット %lld", "%lld commits"),
