@@ -69,17 +69,19 @@ struct HarnessSessionPaletteRowView: View {
   @ViewBuilder
   private var stateGlyph: some View {
     let size = Theme.Layout.harnessSessionPaletteGlyphSize
-    switch row.summary.state {
-    case .connecting, .working, .waitingChild, .waitingParent:
+    if row.summary.state.isWorkingState {
       StatusGlyphView(kind: .working, size: size)
-    case .permission, .waitingUser:
+    } else if row.summary.state.isWaitingInput {
       StatusGlyphView(kind: .waiting, size: size)
-    case .done:
-      StatusGlyphView(kind: .done, size: size)
-    case .failed:
-      MarkGlyph(kind: .failure, width: size, color: Color.theme.danger)
-    case .idle, .cancelled:
-      StatusGlyphView(kind: .idle, size: size)
+    } else {
+      switch row.summary.state {
+      case .done:
+        StatusGlyphView(kind: .done, size: size)
+      case .failed:
+        MarkGlyph(kind: .failure, width: size, color: Color.theme.danger)
+      default:
+        StatusGlyphView(kind: .idle, size: size)
+      }
     }
   }
 }

@@ -54,6 +54,7 @@ final class HarnessStreamModel {
     var isApprovalPolicySwitching = false
     var hasUnappliedStrictApprovalDowngrade = false
     var queuedHumanInputs: [String] = []
+    var liveProgressBySession: [String: HarnessSessionLiveProgress] = [:]
   }
 
   let rootSessionId = "s1"
@@ -86,7 +87,9 @@ final class HarnessStreamModel {
   var displayedPendingItems: [HarnessStreamItem] = []
   var displayedTurnAnchorIDs: [String] = []
   var breadcrumbs: [HarnessBreadcrumbCrumb] = []
+  var liveActivity: HarnessStreamLiveActivity = .hidden
 
+  @ObservationIgnored var liveProgressById: [String: HarnessSessionLiveProgress] = [:]
   @ObservationIgnored var scrollTrackers: [String: HarnessSessionScrollTracker] = [:]
   @ObservationIgnored var committedMarkdownCache = HarnessBoundedCache<String, [PrCommentBlock]>(
     limit: 256)
@@ -361,6 +364,7 @@ extension HarnessStreamModel {
     activeGroupsByParent: [String: [HarnessGroupTracker.GroupSnapshot]] = [:],
     inquiries: [HarnessInquiry] = [],
     waitsBySession: [String: [HarnessWait]] = [:],
+    liveProgressBySession: [String: HarnessSessionLiveProgress] = [:],
     inspectedSessionId: String? = nil,
     expandAllLogs: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
@@ -380,7 +384,8 @@ extension HarnessStreamModel {
       waitsBySession: waitsBySession,
       approvalPolicy: approvalPolicy,
       isApprovalPolicySwitching: isApprovalPolicySwitching,
-      hasUnappliedStrictApprovalDowngrade: hasUnappliedStrictApprovalDowngrade
+      hasUnappliedStrictApprovalDowngrade: hasUnappliedStrictApprovalDowngrade,
+      liveProgressBySession: liveProgressBySession
     )
     let model = HarnessStreamModel(
       preview: source, actions: actions, localization: localization)

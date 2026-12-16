@@ -169,6 +169,7 @@ extension WindowController {
     _ change: HarnessTabBody.ProjectionChange,
     for tab: WorkspaceTab
   ) {
+    guard !isTerminatingHarness else { return }
     let nextState = change.current?.state
     let stateChanged = change.previousState != nextState
     // 前面タブの同期 done 消費が再入するため、emit を先に確定して履歴順（done → idle）を守る。

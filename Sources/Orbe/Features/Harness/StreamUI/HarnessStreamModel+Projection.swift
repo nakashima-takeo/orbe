@@ -11,6 +11,7 @@ extension HarnessStreamModel {
       applyRuntimeFlagsAndChildModels()
       _ = resetInspectedSessionIfMissing()
       pendingMarkdownSlot = nil
+      syncAllLiveProgress()
       rebuildDisplayedSession()
       finishRuntimeSync(from: before)
       return
@@ -27,6 +28,7 @@ extension HarnessStreamModel {
     applyRuntimeFlagsAndChildModels()
     _ = resetInspectedSessionIfMissing()
     pendingMarkdownSlot = nil
+    syncAllLiveProgress()
     if screenMode.isStream {
       rebuildDisplayedSession()
     } else {
@@ -44,7 +46,12 @@ extension HarnessStreamModel {
     case .pendingChanged(let sessionId):
       guard sessionId == activeDisplayedSessionId else { return }
       rebuildPendingForDisplayedSession()
+      if liveProgressById[sessionId]?.phase == .thinking {
+        rebuildLiveActivity()
+      }
       autoScrollToBottomIfPinned(in: sessionId)
+    case .liveProgressChanged(let progress):
+      handleLiveProgressChanged(progress)
     case .sessionsChanged:
       if let body = boundBody { sessions = deriveSessions(from: body) }
       let switchedToRoot = resetInspectedSessionIfMissing()
@@ -67,6 +74,7 @@ extension HarnessStreamModel {
     rebuildDisplayedMetaAndBreadcrumbs()
     rebuildCommittedForDisplayedSession()
     rebuildPendingForDisplayedSession()
+    rebuildLiveActivity()
   }
 
   func rebuildCommittedForDisplayedSession() {
@@ -105,6 +113,8 @@ extension HarnessStreamModel {
     displayedPendingItems = []
     displayedTurnAnchorIDs = []
     breadcrumbs = []
+    liveProgressById = [:]
+    if liveActivity != .hidden { liveActivity = .hidden }
     pendingMarkdownSlot = nil
     clearCurrentSessionReuseTables()
   }
@@ -368,25 +378,11 @@ extension HarnessStreamModel {
     }
   }
 
-  private func pendingEntries(for sessionId: String) -> [HarnessPendingEntry] {
-    if let preview = previewSource {
-      return preview.pendingBySession[sessionId] ?? []
-    }
-    return liveHub?.pendingEntries(forSession: sessionId) ?? []
-  }
-
   private func activeGroups(forParent parentId: String) -> [HarnessGroupTracker.GroupSnapshot] {
     if let preview = previewSource {
       return preview.activeGroupsByParent[parentId] ?? []
     }
     return liveHub?.activeGroups(forParent: parentId) ?? []
-  }
-
-  private func waits(for sessionId: String) -> [HarnessWait] {
-    if let preview = previewSource {
-      return preview.waitsBySession[sessionId] ?? []
-    }
-    return liveHub?.sessionSnapshot(id: sessionId)?.waits ?? []
   }
 
   private func resolvedRepoName() -> String {

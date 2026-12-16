@@ -222,7 +222,7 @@ extension HarnessStreamEntryMapper {
 
   static func mapOutcome(id: String, outcome: HarnessTurnOutcome) -> HarnessStreamLogItem? {
     switch outcome {
-    case .completed(_, _, let held):
+    case .completed(_, _, let held, _):
       guard held else { return nil }
       return makeLog(
         id: id, dot: .idle, verb: .key(.harnessLogVerbReport),

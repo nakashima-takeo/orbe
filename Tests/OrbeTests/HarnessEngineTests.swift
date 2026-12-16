@@ -98,7 +98,7 @@ final class HarnessEngineTests: OrbeTestCase {
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 3)
 
     let heldExists = hub.entries(forSession: "s2").contains {
-      if case .outcome(.completed(waits: [], reportedTo: nil, held: true)) = $0 {
+      if case .outcome(.completed(waits: [], reportedTo: nil, held: true, meta: _)) = $0 {
         true
       } else {
         false
