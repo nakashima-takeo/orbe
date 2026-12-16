@@ -45,8 +45,6 @@ final class EditorPaneView: NSView {
   var underlayKind = EditorUnderlayKind.terminal {
     didSet { syncUnderlayKind(from: oldValue) }
   }
-  /// 上位層（Z=2 ブラウザ層）が `⌥` 透かし中か。真の間はローカル監視の押下副作用を抑止する。
-  var isPeekingOverlay: () -> Bool = { false }
   let sideHost: NSHostingView<EditorSideRoot>
   let faceHost: NSHostingView<EditorFaceRoot>
   /// PR の案内（本体が案内の間だけ見せ、隠すだけで壊さない）。

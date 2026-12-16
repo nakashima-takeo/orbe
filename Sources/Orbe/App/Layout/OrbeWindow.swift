@@ -11,10 +11,6 @@ class OrbeWindow: NSWindow {
   /// 再帰を防ぐため、受け手は見た目と復帰記憶の更新のみを行い `makeFirstResponder` を呼ばない。
   var onFirstResponderChange: ((NSResponder?) -> Void)?
 
-  /// キービュー循環（`Tab` / `Shift+Tab`）を封じ込める境界ビューを返す。
-  /// 非 `nil` の間は、その境界の外側へ抜けるキービュー遷移を抑止する。
-  var keyViewContainmentBoundary: (() -> NSView?)?
-
   /// キービュー循環（`Tab` / `Shift+Tab`）での進入を禁止するサブツリーを返す。
   /// 非 `nil` の間（前面ホストオーバーレイ表示中など）は、そのサブツリー配下へ移動するキービュー遷移を抑止する。
   var keyViewBlockedSubtree: (() -> NSView?)?
@@ -88,21 +84,12 @@ class OrbeWindow: NSWindow {
   }
 
   private func allowKeyViewTransition(from origin: NSView?, following: Bool) -> Bool {
-    let boundary = keyViewContainmentBoundary?()
-    let blocked = keyViewBlockedSubtree?()
-    guard boundary != nil || blocked != nil else { return true }
+    guard let blocked = keyViewBlockedSubtree?() else { return true }
     let start = origin.map { Self.fieldEditorHost(of: $0) ?? $0 }
-    let candidate = nextKeyViewCandidate(from: start, following: following)
-    if let boundary {
-      guard let start, let candidate else { return false }
-      guard candidate === boundary || candidate.isDescendant(of: boundary) else { return false }
-      if start !== boundary && candidate === boundary { return false }
+    guard let candidate = nextKeyViewCandidate(from: start, following: following) else {
+      return false
     }
-    if let blocked {
-      guard let candidate else { return false }
-      if candidate === blocked || candidate.isDescendant(of: blocked) { return false }
-    }
-    return true
+    return candidate !== blocked && !candidate.isDescendant(of: blocked)
   }
 
   private func nextKeyViewCandidate(from start: NSView?, following: Bool) -> NSView? {

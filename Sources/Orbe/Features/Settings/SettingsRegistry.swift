@@ -61,7 +61,7 @@ enum SettingsRegistry {
   /// agent-state-icons〔gui.conf 非経由〕→ worktree-dir〔同〕→
   /// notification-sound〔同〕→ notification-sound-volume〔同〕→ notification-sound-enabled〔同〕→
   /// notification-sound-custom-done / -waiting / -waiting-same-as-done〔いずれも同〕→
-  /// menubar-notification-duration〔同〕→ scm-auto-fetch〔同〕→ browser-live-auto-open〔同〕→
+  /// menubar-notification-duration〔同〕→ scm-auto-fetch〔同〕→
   /// agent-command-claude / -codex / -agy〔同〕→
   /// harness-adapter-command-claude / -codex / -agy〔同〕→
   /// automation-run-retention-count / -days・-event-retention-days〔同〕）。
@@ -294,12 +294,6 @@ enum SettingsRegistry {
         defaultValue: { .bool(true) }, domain: .toggle,
         guiConf: nil,  // gui.conf 非経由（面が裏の fetch を欲しがるか決めるときに面の workspace の実効値を読む）
         display: boolLabel, unsetPlaceholderKey: nil),
-      SettingDescriptor(
-        id: .browserLiveAutoOpen, key: "browser-live-auto-open",
-        labelKey: .settingsBrowserLiveAutoOpen, activation: .toggle,
-        defaultValue: { .bool(true) }, domain: .toggle,
-        guiConf: nil,  // gui.conf 非経由（自動オープン判定時に workspace の実効値を読む）
-        display: boolLabel, unsetPlaceholderKey: nil),
     ] + agentLaunchCommands + harnessAdapterCommands + automationRetention
 
   /// 取り込み済み音源の実体（`sounds/` 配下のファイル）を指す項目。参照集合 GC の契機判定が読む。
@@ -331,7 +325,7 @@ enum SettingsRegistry {
       .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
       .menuBarNotificationDuration,
       // ワークフロー
-      .worktreeDir, .scmAutoFetch, .browserLiveAutoOpen,
+      .worktreeDir, .scmAutoFetch,
       .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays,
     ].map { id in all.first { $0.id == id }! }
 

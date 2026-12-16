@@ -14,14 +14,14 @@ extension SurfaceView {
     // 補完 popup 表示中は popup が ↑/↓/⌘↑/⌘↓/Esc を先取り（端末の chrome キーより優先）。
     // popup 非表示時は completionHandleKey が false を返し、従来どおり chrome→surface へ流れる。
     if completionHandleKey(event) { return }
-    // chrome キーを先取り（surface へ転送しない）。エディター・ブラウザ専用キーは端末には無縁なので
+    // chrome キーを先取り（surface へ転送しない）。エディター専用キーは端末には無縁なので
     // 従来どおり ghostty へ素通しする。
     if let action = Keybindings.chromeAction(for: event) {
       switch action.owner {
       case .window, .terminal, .eachFace:
         perform(action)
         return
-      case .editor, .browser:
+      case .editor:
         break
       }
     }
