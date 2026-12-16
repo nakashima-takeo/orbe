@@ -21,7 +21,9 @@ final class HarnessACPConnection: @unchecked Sendable {
     name: "",
     version: "",
     systemPromptDelivery: .standard,
-    initialModel: nil
+    initialModel: nil,
+    initialApprovalMode: nil,
+    approvalPolicyDowngrade: nil
   )
   private(set) var sessionId = ""
 
@@ -30,6 +32,8 @@ final class HarnessACPConnection: @unchecked Sendable {
   var pendingPermissions: [HarnessJSONRPCID: PendingPermission] = [:]
   var nextPermissionToken: UInt64 = 1
   var configOptions: [HarnessACPConfigOption] = []
+  var lastKnownModeOption: HarnessACPConfigOption?
+  var confirmedApprovalModeState: String?
   var exited = false
   var exitReason: HarnessACPExitReason?
   var established = false
@@ -185,11 +189,17 @@ final class HarnessACPConnection: @unchecked Sendable {
     } else {
       initialModel = nil
     }
+    let (initialApprovalMode, approvalPolicyDowngrade) = try await applyInitialApprovalMode(
+      preferredModes: options.preferredApprovalModes,
+      fallbacks: options.fallbackApprovalModes
+    )
     info = HarnessACPConnectionInfo(
       name: initResult.agentName,
       version: initResult.agentVersion,
       systemPromptDelivery: initResult.systemPromptDelivery,
-      initialModel: initialModel
+      initialModel: initialModel,
+      initialApprovalMode: initialApprovalMode,
+      approvalPolicyDowngrade: approvalPolicyDowngrade
     )
     try markEstablished()
   }
@@ -227,7 +237,8 @@ final class HarnessACPConnection: @unchecked Sendable {
             reason: .rejected(detail)
           )
         case .executableNotFound, .spawnFailed, .unsupportedProtocolVersion,
-          .unsupportedCapability, .invalidResponse, .processExited, .connectionClosed:
+          .unsupportedCapability, .invalidResponse, .approvalModeUnavailable,
+          .processExited, .connectionClosed:
           throw acpError
         }
       }

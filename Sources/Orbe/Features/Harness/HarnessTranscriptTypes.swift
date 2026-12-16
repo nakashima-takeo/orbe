@@ -126,6 +126,37 @@ struct HarnessModelEntry: Equatable, Sendable {
   let error: String?
 }
 
+enum HarnessApprovalPolicyEventResult: String, Codable, Equatable, Sendable {
+  case switched
+  case fallback
+  case rejected
+}
+
+struct HarnessApprovalPolicyEntry: Equatable, Sendable {
+  let result: HarnessApprovalPolicyEventResult
+  let policy: HarnessApprovalPolicy
+  let requestedMode: String?
+  let appliedMode: String?
+  let error: String?
+  let appliesOnNextTurn: Bool
+
+  init(
+    result: HarnessApprovalPolicyEventResult,
+    policy: HarnessApprovalPolicy,
+    requestedMode: String?,
+    appliedMode: String?,
+    error: String?,
+    appliesOnNextTurn: Bool = false
+  ) {
+    self.result = result
+    self.policy = policy
+    self.requestedMode = requestedMode
+    self.appliedMode = appliedMode
+    self.error = error
+    self.appliesOnNextTurn = appliesOnNextTurn
+  }
+}
+
 enum HarnessTurnOutcome: Equatable, Sendable {
   case completed(waits: [HarnessWait], reportedTo: String?, held: Bool)
   case cancelled(cause: HarnessCancelCause)
@@ -137,7 +168,7 @@ enum HarnessBoundary: Equatable, Sendable {
   case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
 }
 
-/// 追記専用の確定トランスクリプトエントリ（22 種）。`entryType` は DB の `entry_type` 列と一致する。
+/// 追記専用の確定トランスクリプトエントリ（23 種）。`entryType` は DB の `entry_type` 列と一致する。
 enum HarnessEntry: Equatable, Sendable {
   case message(text: String)
   case thought(text: String)
@@ -158,6 +189,7 @@ enum HarnessEntry: Equatable, Sendable {
   case groupHeld(group: String, waitingFor: HarnessGroupWaitingFor)
   case groupDelivered(group: String, children: [String])
   case model(HarnessModelEntry)
+  case approvalPolicy(HarnessApprovalPolicyEntry)
   case deadlock(waitingChildren: [String])
   case outcome(HarnessTurnOutcome)
   case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
@@ -183,6 +215,7 @@ enum HarnessEntry: Equatable, Sendable {
     case .groupHeld: "group-held"
     case .groupDelivered: "group-delivered"
     case .model: "model"
+    case .approvalPolicy: "approval-policy"
     case .deadlock: "deadlock"
     case .outcome: "outcome"
     case .cancelled: "cancelled"

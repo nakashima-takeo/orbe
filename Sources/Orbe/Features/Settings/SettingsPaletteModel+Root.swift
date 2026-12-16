@@ -40,7 +40,7 @@ extension SettingsPaletteModel {
     case .fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
       .fontFamily, .tabTitleFontFamily, .emojiFont:
       .appearance
-    case .defaultAgent, .harnessDefaultAgent, .agentStateIcons:
+    case .defaultAgent, .harnessDefaultAgent, .harnessApprovalPolicy, .agentStateIcons:
       .agents
     case .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
       .menuBarNotificationDuration:

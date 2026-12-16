@@ -52,11 +52,36 @@ enum HarnessACPInitialModelOutcome: Equatable, Sendable {
   case fallback(requested: String, actual: String?, reason: HarnessACPInitialModelFallbackReason)
 }
 
+enum HarnessACPModeFallbackReason: Equatable, Sendable {
+  case notInOptions
+  case rejected(String)
+  case valueMismatch(actual: String?)
+}
+
+enum HarnessACPModeApplyOutcome: Equatable, Sendable {
+  case applied(requested: String, actual: String)
+  case fallback(requested: String, actual: String, reason: HarnessACPModeFallbackReason)
+}
+
+struct HarnessACPApprovalModeFallback: Equatable, Sendable {
+  let policy: HarnessApprovalPolicy
+  let preferredModes: [String]
+}
+
+struct HarnessACPApprovalPolicyDowngrade: Equatable, Sendable {
+  let policy: HarnessApprovalPolicy
+  let requestedMode: String?
+  let appliedMode: String
+  let detail: String?
+}
+
 struct HarnessACPConnectionInfo: Equatable, Sendable {
   let name: String
   let version: String
   let systemPromptDelivery: HarnessSystemPromptDelivery
   let initialModel: HarnessACPInitialModelOutcome?
+  let initialApprovalMode: HarnessACPModeApplyOutcome?
+  let approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?
 }
 
 struct HarnessACPStartOptions {
@@ -69,6 +94,8 @@ struct HarnessACPStartOptions {
   let mcpServers: [HarnessACPMCPServer]
   let initialModel: String?
   let initialModelMode: HarnessACPInitialModelMode
+  let preferredApprovalModes: [String]
+  let fallbackApprovalModes: [HarnessACPApprovalModeFallback]
   let resumeSessionId: String?
   let deliveryQueue: DispatchQueue?
   let timing: HarnessProcess.Timing
@@ -83,6 +110,8 @@ struct HarnessACPStartOptions {
     mcpServers: [HarnessACPMCPServer] = [],
     initialModel: String? = nil,
     initialModelMode: HarnessACPInitialModelMode = .required,
+    preferredApprovalModes: [String] = [],
+    fallbackApprovalModes: [HarnessACPApprovalModeFallback] = [],
     resumeSessionId: String? = nil,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default
@@ -96,6 +125,8 @@ struct HarnessACPStartOptions {
     self.mcpServers = mcpServers
     self.initialModel = initialModel
     self.initialModelMode = initialModelMode
+    self.preferredApprovalModes = preferredApprovalModes
+    self.fallbackApprovalModes = fallbackApprovalModes
     self.resumeSessionId = resumeSessionId
     self.deliveryQueue = deliveryQueue
     self.timing = timing
@@ -263,6 +294,7 @@ enum HarnessACPError: Error, LocalizedError, Equatable {
   case invalidResponse(method: String, detail: String)
   case rpcError(method: String, code: Int64, message: String)
   case modelOptionUnavailable(requested: String)
+  case approvalModeUnavailable(preferred: [String], detail: String?)
   case processExited(HarnessACPExitReason)
   case connectionClosed
 
@@ -284,6 +316,12 @@ enum HarnessACPError: Error, LocalizedError, Equatable {
       "ACP RPC エラー（\(method), code \(code)）: \(message)"
     case .modelOptionUnavailable(let requested):
       "モデル設定項目が存在しないため、モデル \(requested) を指定できません。"
+    case .approvalModeUnavailable(let preferred, let detail):
+      if let detail, !detail.isEmpty {
+        "承認モード（\(preferred.joined(separator: ", "))）を適用できません: \(detail)"
+      } else {
+        "承認モード（\(preferred.joined(separator: ", "))）に対応する設定項目または選択肢が存在しません。"
+      }
     case .processExited(let reason):
       reason.description
     case .connectionClosed:

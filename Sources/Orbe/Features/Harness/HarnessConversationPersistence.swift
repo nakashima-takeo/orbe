@@ -3,7 +3,17 @@ import Foundation
 
 /// ハーネス会話 DB の永続入口。state の `harness/conversations/` フォルダの SQLite DB（`StateDatabase`）を開く。
 enum HarnessConversationPersistence {
-  static let version: Int32 = 1
+  static let version: Int32 = 2
+  static let migrations: [StateDatabase.Migration] = [
+    StateDatabase.Migration(from: 1) { db in
+      try db.exec(
+        """
+        ALTER TABLE conversations
+          ADD COLUMN approval_policy TEXT NOT NULL DEFAULT 'auto'
+          CHECK (approval_policy IN ('ask', 'auto', 'never'));
+        """)
+    }
+  ]
 
   struct Retention: Equatable, Sendable {
     let maxClosedConversations: Int
@@ -43,6 +53,7 @@ enum HarnessConversationPersistence {
       folder: target,
       version: version,
       schema: HarnessConversationDatabase.schema,
+      migrations: migrations,
       read: { try HarnessConversationDatabase.verifyAndLoadInitial($0) }
     ) {
     case .opened(let opened):
@@ -134,7 +145,32 @@ struct HarnessSavedConversation: Equatable, Sendable {
   let createdAt: Date
   let updatedAt: Date
   let closure: HarnessConversationClosure?
+  let approvalPolicy: HarnessApprovalPolicy
   let sessions: [HarnessSavedSession]
+
+  init(
+    id: String,
+    cwd: String,
+    workspaceId: UUID,
+    workspaceRootPath: String,
+    title: String,
+    createdAt: Date,
+    updatedAt: Date,
+    closure: HarnessConversationClosure?,
+    approvalPolicy: HarnessApprovalPolicy = .auto,
+    sessions: [HarnessSavedSession]
+  ) {
+    self.id = id
+    self.cwd = cwd
+    self.workspaceId = workspaceId
+    self.workspaceRootPath = workspaceRootPath
+    self.title = title
+    self.createdAt = createdAt
+    self.updatedAt = updatedAt
+    self.closure = closure
+    self.approvalPolicy = approvalPolicy
+    self.sessions = sessions
+  }
 }
 
 struct HarnessModelCacheRecord: Equatable, Sendable {

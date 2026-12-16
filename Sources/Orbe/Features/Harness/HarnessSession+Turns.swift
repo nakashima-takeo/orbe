@@ -8,7 +8,7 @@ extension HarnessSession {
     guard !batch.isEmpty else { return }
 
     let deliveries = batch.map(\.delivery)
-    let turnState = HarnessTurnState()
+    let turnState = HarnessTurnState(startedApprovalMode: conn.confirmedApprovalMode)
     turn = turnState
     emitEffect(transcript.startTurn())
     appendCommitted(.delivered(items: deliveries.map(HarnessDeliveredItem.init(from:))))
@@ -20,10 +20,16 @@ extension HarnessSession {
 
     do {
       let stopReason = try await conn.prompt(promptText)
-      result = Self.turnResult(for: stopReason, cancelled: turnState.cancelled)
+      result = Self.turnResult(
+        for: stopReason,
+        cancelled: turnState.cancelled,
+        forcedFailureReason: turnState.forcedFailureReason
+      )
     } catch {
       if let cause = turnState.cancelled {
         result = .cancelled(cause)
+      } else if let forcedFailure = turnState.forcedFailureReason {
+        result = .failed(forcedFailure)
       } else if case HarnessACPError.processExited(let reason) = error {
         if isRoot, token == connectionToken, !stopped, !host.isClosing, reason.cause != .requested {
           // `turn != nil` のまま呼ぶことで同期整理が 1 件の `cancelled(exit)` を確定できる。
@@ -47,26 +53,6 @@ extension HarnessSession {
     turn = nil
     host.onSessionTurnEnded(self, result: result)
     host.onSessionStateChanged(self)
-  }
-
-  func releaseConnection(exited: Bool) async {
-    guard let conn = connection else {
-      process = .none
-      return
-    }
-    let server = mcpServer
-    connection = nil
-    mcpServer = nil
-    connectionToken &+= 1
-    process = .closing
-    await closeConnection(conn, server: server)
-    transcript.resetConnectionToolTracking()
-    process = .none
-    if let host, !host.isClosing {
-      emitEffect(transcript.closeRunning())
-      appendCommitted(.released(exited: exited))
-      host.onSessionStateChanged(self)
-    }
   }
 
   func makeACPEvents(token: UInt64) -> HarnessACPEvents {
@@ -129,13 +115,174 @@ extension HarnessSession {
 
   private static func turnResult(
     for stopReason: HarnessACPStopReason,
-    cancelled: HarnessCancelCause?
+    cancelled: HarnessCancelCause?,
+    forcedFailureReason: String?
   ) -> HarnessTurnResult {
     if let cancelled { return .cancelled(cancelled) }
+    if let forcedFailureReason { return .failed(forcedFailureReason) }
     switch stopReason {
     case .endTurn: return .completed
     case .cancelled, .maxTokens, .maxTurnRequests, .refusal:
       return .failed("ターンが終了しました（stopReason: \(stopReason.rawValue)）。")
+    }
+  }
+
+  func waitForPreTurnApprovalSyncToFinish() async {
+    guard isPreTurnApprovalSyncing else { return }
+    await withCheckedContinuation { continuation in
+      preTurnApprovalSyncWaiters.append(continuation)
+    }
+  }
+
+  private func finishPreTurnApprovalSync() {
+    isPreTurnApprovalSyncing = false
+    guard !preTurnApprovalSyncWaiters.isEmpty else { return }
+    let waiters = preTurnApprovalSyncWaiters
+    preTurnApprovalSyncWaiters.removeAll()
+    for waiter in waiters {
+      waiter.resume()
+    }
+  }
+
+  private func runPreTurnApprovalSyncRPC(
+    conn: HarnessACPConnection,
+    preferred: [String]
+  ) async -> Result<HarnessACPModeApplyOutcome?, Error> {
+    isPreTurnApprovalSyncing = true
+    defer { finishPreTurnApprovalSync() }
+    do {
+      return .success(try await conn.applyApprovalMode(preferredModes: preferred))
+    } catch {
+      return .failure(error)
+    }
+  }
+
+  /// ターン開始直前に承認ポリシー世代のずれを収束させる。失敗時は旧モードのままターンへ進まない。
+  func syncApprovalPolicyBeforeTurnIfNeeded() async -> Bool {
+    while !isRoot, let host, appliedApprovalRevision != host.approvalPolicyRevision {
+      guard !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,
+        hasStartingInbox, process == .ready, let conn = connection, !conn.hasExited
+      else { return false }
+      let targetPolicy = host.approvalPolicy
+      let targetRevision = host.approvalPolicyRevision
+      let token = connectionToken
+      let preferred = kind.preferredACPModes(for: targetPolicy)
+      let result = await runPreTurnApprovalSyncRPC(conn: conn, preferred: preferred)
+      guard !stopped, !host.isClosing, connection === conn, connectionToken == token else {
+        return false
+      }
+      if host.isApprovalPolicySwitching || host.approvalPolicyRevision != targetRevision {
+        return false
+      }
+      switch result {
+      case .success(let outcome):
+        appliedApprovalRevision = targetRevision
+        if let fallback = Self.makeApprovalFallbackEntry(outcome, policy: targetPolicy) {
+          appendCommitted(.approvalPolicy(fallback))
+        }
+      case .failure(let error):
+        await handlePreTurnApprovalSyncError(
+          error, host: host, policy: targetPolicy, requestedMode: preferred.first)
+        return false
+      }
+    }
+    guard let host, !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,
+      hasStartingInbox, process == .ready, connection != nil
+    else { return false }
+    return true
+  }
+
+  private func handlePreTurnApprovalSyncError(
+    _ error: Error,
+    host: HarnessSessionHost,
+    policy: HarnessApprovalPolicy,
+    requestedMode: String?
+  ) async {
+    if case HarnessACPError.processExited = error {
+      await releaseConnection(exited: true)
+      return
+    }
+    if case HarnessACPError.connectionClosed = error {
+      await releaseConnection(exited: connection?.hasExited ?? false)
+      return
+    }
+    let hadStarting = hasStartingInbox
+    let reason = HarnessTextSanitizer.sanitizeErrorMessage(
+      Self.describeError(error),
+      fallback: "承認ポリシー「\(policy.jaLabel)」を適用できませんでした。"
+    )
+    appendCommitted(
+      .approvalPolicy(
+        HarnessApprovalPolicyEntry(
+          result: .rejected,
+          policy: policy,
+          requestedMode: requestedMode,
+          appliedMode: nil,
+          error: reason
+        )
+      )
+    )
+    if hadStarting {
+      _ = scrubInboxForSubtreeQuiesce()
+      host.onChildApprovalPolicySyncFailed(self, reason: reason)
+    }
+    await releaseConnection(exited: false)
+  }
+
+  static func makeApprovalPolicyDowngradeEntry(
+    _ downgrade: HarnessACPApprovalPolicyDowngrade,
+    from originalPolicy: HarnessApprovalPolicy
+  ) -> HarnessApprovalPolicyEntry {
+    let fromLabel = originalPolicy.jaLabel
+    let toLabel = downgrade.policy.jaLabel
+    let applied = downgrade.appliedMode
+    let base =
+      "保存済み承認ポリシー「\(fromLabel)」を適用できなかったため、「\(toLabel)」（モード「\(applied)」）へ降格して再開しました"
+    let errorText: String
+    if let detail = downgrade.detail, !detail.isEmpty {
+      errorText = "\(base)（\(detail)）。"
+    } else {
+      errorText = "\(base)。"
+    }
+    return HarnessApprovalPolicyEntry(
+      result: .fallback,
+      policy: downgrade.policy,
+      requestedMode: downgrade.requestedMode,
+      appliedMode: downgrade.appliedMode,
+      error: errorText
+    )
+  }
+
+  static func makeApprovalFallbackEntry(
+    _ outcome: HarnessACPModeApplyOutcome?,
+    policy: HarnessApprovalPolicy
+  ) -> HarnessApprovalPolicyEntry? {
+    guard case .fallback(let requested, let actual, let reason) = outcome else { return nil }
+    return HarnessApprovalPolicyEntry(
+      result: .fallback,
+      policy: policy,
+      requestedMode: requested,
+      appliedMode: actual,
+      error: formatApprovalModeFallbackReason(
+        policy: policy, requested: requested, actual: actual, reason: reason)
+    )
+  }
+
+  static func formatApprovalModeFallbackReason(
+    policy: HarnessApprovalPolicy,
+    requested: String,
+    actual: String,
+    reason: HarnessACPModeFallbackReason
+  ) -> String {
+    let prefix = "承認ポリシー「\(policy.jaLabel)」の優先モード「\(requested)」"
+    switch reason {
+    case .notInOptions:
+      return "\(prefix)は選択肢に存在しないため、「\(actual)」へフォールバックしました。"
+    case .valueMismatch(let returned):
+      let returnedText = returned.map { "「\($0)」" } ?? "未設定"
+      return "\(prefix)は確定値が一致しなかったため（応答: \(returnedText)）、「\(actual)」へフォールバックしました。"
+    case .rejected(let detail):
+      return "\(prefix)の適用が拒否されたため、「\(actual)」へフォールバックしました（\(detail)）。"
     }
   }
 

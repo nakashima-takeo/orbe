@@ -103,6 +103,7 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     workspaceId: UUID = defaultWorkspaceId,
     workspaceRootPath: String = "/repo",
     title: String = "初回会話",
+    approvalPolicy: HarnessApprovalPolicy = .auto,
     at time: Date = baseTime,
     entries: [HarnessEntry] = [.message(text: "hello")],
     children: [HarnessConversationStore.SessionSyncItem] = []
@@ -117,6 +118,7 @@ final class HarnessConversationStoreTests: OrbeTestCase {
         createdAt: time,
         updatedAt: time,
         clearClosure: false,
+        approvalPolicy: approvalPolicy,
         sessions: [makeRootItem(entries: entries)] + children
       )
     )
@@ -124,13 +126,13 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     return id
   }
 
-  // MARK: - 22 種エントリ往復・UPSERT・閉鎖連動・入力履歴
+  // MARK: - 23 種エントリ往復・UPSERT・閉鎖連動・入力履歴
 
-  /// 全 22 種 `HarnessEntry` が実 DB 往復で完全一致し、`entry_type` タグ一致・
+  /// 全 23 種 `HarnessEntry` が実 DB 往復で完全一致し、`entry_type` タグ一致・
   /// `delivered` の本文 `text` 除外・`undelivered` の本文 `text` 保持を満たす。
   func testAllEntryTypesRoundTripAndDeliveredOmitsPromptText() throws {
-    let entries = Self.allTwentyTwoEntries()
-    XCTAssertEqual(Set(entries.map(\.entryType)).count, 22, "22 種すべてを網羅する")
+    let entries = Self.allTwentyThreeEntries()
+    XCTAssertEqual(Set(entries.map(\.entryType)).count, 23, "23 種すべてを網羅する")
     let id = UUID().uuidString
     do {
       let store = openStore()
@@ -296,7 +298,7 @@ final class HarnessConversationStoreTests: OrbeTestCase {
 }
 
 extension HarnessConversationStoreTests {
-  fileprivate static func allTwentyTwoEntries() -> [HarnessEntry] {
+  fileprivate static func allTwentyThreeEntries() -> [HarnessEntry] {
     let diff = HarnessACPToolContent.diff(path: "a.swift", oldText: "old", newText: "new")
     let option = HarnessACPSelectOption(value: "fake-large", name: "Large")
     let question = HarnessUserQuestion(
@@ -355,6 +357,23 @@ extension HarnessConversationStoreTests {
       .outcome(.cancelled(cause: .interrupt)),
       .outcome(.failed(reason: "err", waits: [.child("s2")])),
       .cancelled(cause: .exit, waits: [.user("q1")]),
+    ] + approvalPolicyEntries()
+  }
+
+  fileprivate static func approvalPolicyEntries() -> [HarnessEntry] {
+    [
+      .approvalPolicy(
+        .init(
+          result: .switched, policy: .never, requestedMode: "bypassPermissions",
+          appliedMode: "bypassPermissions", error: nil)),
+      .approvalPolicy(
+        .init(
+          result: .fallback, policy: .auto, requestedMode: "auto", appliedMode: "acceptEdits",
+          error: "fallback")),
+      .approvalPolicy(
+        .init(
+          result: .rejected, policy: .ask, requestedMode: "default", appliedMode: nil,
+          error: "rejected")),
     ]
   }
 }

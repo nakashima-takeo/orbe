@@ -162,12 +162,14 @@ extension WindowController {
     case .fresh(let conversationId):
       let settings = settingsStore.effective(override: workspace.settingsOverride)
       let kind = try harnessAdapterResolver.resolveDefaultKind(settings: settings).get()
+      let approvalPolicy = settings[SettingKeys.harnessApprovalPolicy]
       let options = HarnessHubOptions(
         conversationId: conversationId,
         cwd: body.cwd,
         workspaceId: workspace.id,
         workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
         kind: kind,
+        approvalPolicy: approvalPolicy,
         adapterLauncher: makeHarnessAdapterLauncher(for: workspace)
       )
       return .fresh(options)

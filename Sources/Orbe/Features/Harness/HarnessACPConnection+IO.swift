@@ -1,6 +1,10 @@
 import Foundation
 
 extension HarnessACPConnection {
+  var currentExitReason: HarnessACPExitReason? {
+    ioQueue.sync { exitReason }
+  }
+
   func sendRequest(
     method: String,
     params: [String: HarnessJSONValue]
@@ -143,6 +147,7 @@ extension HarnessACPConnection {
       guard let update = HarnessACPDecode.sessionUpdate(params) else { return }
       if case .configOptionUpdate(let options) = update {
         configOptions = options
+        updateModeObservation(from: options)
       }
       guard established else { return }
       let handler = events.onUpdate
@@ -173,6 +178,9 @@ extension HarnessACPConnection {
       applyResponseConfigOptions(method: pending.method, result: result)
       resumeRPC(pending, with: .success(result))
     } else {
+      if pending.method == "session/set_config_option" {
+        confirmedApprovalModeState = nil
+      }
       let err = HarnessACPError.invalidResponse(
         method: pending.method,
         detail: "result または error がありません"
@@ -183,9 +191,19 @@ extension HarnessACPConnection {
 
   private func applyResponseConfigOptions(method: String, result: HarnessJSONValue) {
     switch method {
-    case "session/new", "session/resume", "session/set_config_option":
+    case "session/new", "session/resume":
       if let rawOptions = result["configOptions"]?.arrayValue {
-        configOptions = HarnessACPDecode.configOptions(rawOptions)
+        let decoded = HarnessACPDecode.configOptions(rawOptions)
+        configOptions = decoded
+        updateModeObservation(from: decoded)
+      }
+    case "session/set_config_option":
+      if let rawOptions = result["configOptions"]?.arrayValue {
+        let decoded = HarnessACPDecode.configOptions(rawOptions)
+        configOptions = decoded
+        updateModeObservation(from: decoded)
+      } else {
+        confirmedApprovalModeState = nil
       }
     default:
       break

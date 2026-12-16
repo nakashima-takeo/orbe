@@ -144,6 +144,7 @@ extension L10n {
     .harnessLogVerbAnswer: ("回答", "Answer"),
     .harnessLogVerbNotice: ("通知", "Notice"),
     .harnessLogVerbAutoApproved: ("自動許可", "Auto-allow"),
+    .harnessLogVerbApprovalPolicy: ("承認", "Approval"),
     .harnessLogVerbWarning: ("注意", "Warning"),
     .harnessLogVerbCancelled: ("中断", "Interrupted"),
     .harnessLogVerbConnected: ("接続", "Connected"),
@@ -166,6 +167,7 @@ extension L10n {
     .harnessLogNoteGroupWaitingTurnEnd: ("ターン終了待ち・保留", "Waiting turn end · Held"),
     .harnessLogNoteGroupWaitingSessions: ("%@ 待ち・保留", "Waiting %@ · Held"),
     .harnessLogNoteModelSwitched: ("切替", "Switched"),
+    .harnessLogNoteApprovalSwitchedNextTurn: ("切替（次ターン反映）", "Switched (next turn)"),
     .harnessLogNoteModelFallback: ("フォールバック", "Fallback"),
     .harnessLogNoteModelRejected: ("拒否", "Rejected"),
     .harnessLogNoteCountOne: ("%lld 件", "%lld item"),
@@ -222,6 +224,14 @@ extension L10n {
     .harnessLogDetailRequestedModel: ("要求モデル: %@", "Requested model: %@"),
     .harnessLogDetailCurrentModel: ("現在モデル: %@", "Current model: %@"),
     .harnessLogDetailModelOptions: ("選択可能モデル: %@", "Available models: %@"),
+    .harnessLogDetailApprovalPolicy: ("承認ポリシー: %@", "Approval policy: %@"),
+    .harnessLogDetailRequestedMode: ("要求モード: %@", "Requested mode: %@"),
+    .harnessLogDetailAppliedMode: ("適用モード: %@", "Applied mode: %@"),
+    .harnessLogDetailApprovalNextTurn: (
+      "この変更は次ターンから反映されます（進行中のターンは開始時のモードのまま継続中です。即座に止めるには中断してください）。",
+      "This change takes effect on the next turn "
+        + "(active turns continue under their starting mode; interrupt to stop immediately)."
+    ),
     .harnessLogDetailWaitChild: ("子 %@ の完了待ち", "Waiting for child %@"),
     .harnessLogDetailWaitParent: ("親の応答待ち", "Waiting for parent response"),
     .harnessLogDetailWaitUser: ("質問 %@ の回答待ち", "Waiting for answer to %@"),

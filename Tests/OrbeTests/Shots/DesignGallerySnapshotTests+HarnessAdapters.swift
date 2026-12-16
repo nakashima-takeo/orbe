@@ -60,6 +60,26 @@ extension DesignGallerySnapshotTests {
       paletteSnapshot(subPalette.render, canvas: subStage).environment(\.localization, l10n),
       size: subStage,
       name: "palette_settings_harness_default_agent.png", dir: dir)
+
+    var approvalGlobal = global
+    approvalGlobal[SettingKeys.harnessApprovalPolicy] = .ask
+    var approvalOverride = override
+    approvalOverride[SettingKeys.harnessApprovalPolicy] = .never
+    let approvalRoot = makeAdaptersGalleryPalette(
+      env: env, scope: .workspace, global: approvalGlobal, override: approvalOverride)
+    approvalRoot.render.selected = approvalRoot.rootRowIndex(for: .harnessApprovalPolicy) ?? 0
+    try writePNG(
+      paletteSnapshot(approvalRoot.render, canvas: rootStage).environment(\.localization, l10n),
+      size: rootStage,
+      name: "palette_settings_root_harness_approval_policy.png", dir: dir)
+
+    let approvalSub = makeAdaptersGalleryPalette(
+      env: env, scope: .workspace, global: approvalGlobal, override: approvalOverride)
+    approvalSub.drillIn(.harnessApprovalPolicy)
+    try writePNG(
+      paletteSnapshot(approvalSub.render, canvas: subStage).environment(\.localization, l10n),
+      size: subStage,
+      name: "palette_settings_harness_approval_policy.png", dir: dir)
   }
 
   private func renderAdaptersListAndDetailGallery(

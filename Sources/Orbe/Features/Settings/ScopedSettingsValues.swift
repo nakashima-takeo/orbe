@@ -61,6 +61,9 @@ struct ScopedSettingsValues {
   var effHarnessDefaultAgent: HarnessAgentKind? {
     effective[SettingKeys.harnessDefaultAgent].flatMap(HarnessAgentKind.init(rawValue:))
   }
+  var effHarnessApprovalPolicy: HarnessApprovalPolicy {
+    effective[SettingKeys.harnessApprovalPolicy]
+  }
 
   /// 現在スコープでの指定エージェントの実効カスタム起動コマンド（未設定は nil）。
   func effAgentLaunchCommand(for command: String) -> String? {

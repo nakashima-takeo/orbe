@@ -236,7 +236,8 @@ private func handleConfigUpdate(server: FakeACPServer, session: FakeSession, req
     sessionId: session.id,
     update: [
       "sessionUpdate": "config_option_update",
-      "configOptions": server.makeConfigOptions(currentModel: nextModel),
+      "configOptions": server.makeConfigOptions(
+        currentModel: nextModel, currentMode: server.currentMode(of: session)),
     ]
   )
 }
@@ -254,6 +255,7 @@ private func handleSessionInfo(server: FakeACPServer, session: FakeSession) {
     "sessionId": session.id,
     "resumed": session.resumed,
     "model": server.currentModel(of: session),
+    "mode": server.currentMode(of: session),
     "cwd": session.cwd,
   ]
   if let systemPrompt = session.systemPrompt { info["systemPrompt"] = systemPrompt }

@@ -379,7 +379,8 @@ extension HarnessInquiryDockTests {
         send({"jsonrpc":"2.0","id":mid,"result":{"protocolVersion":1,
           "agentCapabilities":{"sessionCapabilities":{"resume":{},"systemPrompt":{}}}}})
       elif m == "session/new":
-        send({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1","configOptions":[]}})
+        mo = \(HarnessTestSupport.defaultModeConfigOptionPython)
+        send({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1","configOptions":[mo]}})
       elif m == "session/prompt":
         prompt_id = mid
         send({"jsonrpc":"2.0","id":"perm1","method":"session/request_permission","params":{

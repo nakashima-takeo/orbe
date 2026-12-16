@@ -167,6 +167,22 @@ enum SettingsRegistry {
         display: { v, _ in if case .string(let s) = v { return s } else { return "" } },
         unsetPlaceholderKey: .settingsHarnessDefaultAgentAuto),
       SettingDescriptor(
+        id: .harnessApprovalPolicy, key: "harness-approval-policy",
+        labelKey: .settingsHarnessApprovalPolicy, activation: .drillIn,
+        defaultValue: { .string(HarnessApprovalPolicy.auto.rawValue) },
+        domain: .enumeration(
+          values: { HarnessApprovalPolicy.allCases.map(\.rawValue) },
+          dropsInvalidOnDecode: true
+        ),
+        guiConf: nil,
+        display: { v, store in
+          guard case .string(let raw) = v, let policy = HarnessApprovalPolicy(rawValue: raw) else {
+            return ""
+          }
+          return store.string(policy.labelKey)
+        },
+        unsetPlaceholderKey: nil),
+      SettingDescriptor(
         id: .backgroundOpacity, key: "background-opacity", labelKey: .settingsBackgroundOpacity,
         activation: .stepper,
         defaultValue: { .int(95) }, domain: .intRange(20...100, step: 1, unit: "%"),
@@ -310,7 +326,7 @@ enum SettingsRegistry {
       SettingID.fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
       .fontFamily, .tabTitleFontFamily, .emojiFont,
       // エージェント
-      .defaultAgent, .harnessDefaultAgent, .agentStateIcons,
+      .defaultAgent, .harnessDefaultAgent, .harnessApprovalPolicy, .agentStateIcons,
       // 通知
       .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
       .menuBarNotificationDuration,

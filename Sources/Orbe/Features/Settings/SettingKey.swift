@@ -6,7 +6,8 @@ import OrbeSound
 /// 項目追加は descriptor を 1 件・typed key 定数を 1 行書くだけ（鏡像コードは無い）。
 enum SettingID: CaseIterable {
   case fontSize, backgroundOpacity, backgroundBlur, cursorStyleBlink, theme,
-    defaultAgent, harnessDefaultAgent, agentCommandClaude, agentCommandCodex, agentCommandAgy,
+    defaultAgent, harnessDefaultAgent, harnessApprovalPolicy,
+    agentCommandClaude, agentCommandCodex, agentCommandAgy,
     harnessAdapterCommandClaude, harnessAdapterCommandCodex, harnessAdapterCommandAgy,
     fontFamily, tabTitleFontFamily, emojiFont, agentStateIcons,
     worktreeDir, notificationSound, notificationSoundVolume, notificationSoundEnabled,
@@ -59,6 +60,8 @@ enum SettingKeys {
   static let tabTitleFontFamily = SettingKey<String>(.tabTitleFontFamily)  // nil＝システム等幅 11pt
   static let defaultAgent = SettingKey<String>(.defaultAgent)  // nil＝検出先頭へ fallback
   static let harnessDefaultAgent = SettingKey<String>(.harnessDefaultAgent)
+  static let harnessApprovalPolicy = DefaultedSettingKey<HarnessApprovalPolicy>(
+    .harnessApprovalPolicy)
   static let agentCommandClaude = SettingKey<String>(.agentCommandClaude)
   static let agentCommandCodex = SettingKey<String>(.agentCommandCodex)
   static let agentCommandAgy = SettingKey<String>(.agentCommandAgy)

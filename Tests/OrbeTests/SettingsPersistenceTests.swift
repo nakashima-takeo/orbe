@@ -177,4 +177,34 @@ final class SettingsPersistenceTests: OrbeTestCase {
       effective[SettingKeys.harnessDefaultAgent], "codex",
       "WS 不正値の脱落後は global の有効値が継承される")
   }
+
+  /// `harness-approval-policy` は正常値が往復し、手編集の不正値は当該 1 キーのみ脱落して同層の他設定と
+  /// global の有効値継承を壊さない。
+  func testHarnessApprovalPolicyRoundTripDropsOnlyInvalidAndPreservesInheritance() throws {
+    var globalLayer = SettingsLayer()
+    globalLayer[SettingKeys.harnessApprovalPolicy] = .ask
+    SettingsPersistence.saveGlobal(globalLayer)
+    XCTAssertEqual(
+      SettingsPersistence.loadGlobal()[SettingKeys.harnessApprovalPolicy], .ask,
+      "有効値は round-trip で保持される")
+
+    // global の不正値 1 キーのみ脱落し、同層の他キーは残る（実効は既定 .auto へ落ちる）。
+    try Data(
+      #"{"version":1,"values":{"font-size":18,"harness-approval-policy":"none"}}"#.utf8
+    ).write(to: settingsFile())
+    let loadedGlobal = SettingsPersistence.loadGlobal()
+    XCTAssertEqual(loadedGlobal[SettingKeys.fontSize], 18, "同層の健全キーは残る")
+    XCTAssertNil(loadedGlobal[SettingKeys.harnessApprovalPolicy], "値域外は 1 キーだけ脱落する")
+    XCTAssertEqual(EffectiveSettings(loadedGlobal)[SettingKeys.harnessApprovalPolicy], .auto)
+
+    // workspace 上書きの不正値が脱落しても、global の有効値が継承される。
+    let wsRaw = Data(#"{"font-size":20,"harness-approval-policy":123}"#.utf8)
+    let wsOverride = try JSONDecoder().decode(SettingsLayer.self, from: wsRaw)
+    XCTAssertEqual(wsOverride[SettingKeys.fontSize], 20, "WS 層の健全キーは残る")
+    XCTAssertNil(wsOverride[SettingKeys.harnessApprovalPolicy], "WS 層の型不一致のみ脱落する")
+    let effective = EffectiveSettings(globalLayer.overlaid(with: wsOverride))
+    XCTAssertEqual(
+      effective[SettingKeys.harnessApprovalPolicy], .ask,
+      "WS 不正値の脱落後は global の有効値が継承される")
+  }
 }

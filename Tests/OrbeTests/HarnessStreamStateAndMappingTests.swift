@@ -8,7 +8,7 @@ import XCTest
 
 /// ハーネスタブの全 6 結合状態（`.dormant`/`.fresh`/`.saved`/`.live`/`.failed`/`.unavailable`）の画面写像、
 /// `WindowController` のアクション結線、`HarnessGroupTracker.GroupSnapshot`、および
-/// `HarnessStreamEntryMapper` 全 22 確定種＋3 進行中種の網羅写像・境界規則を守る。
+/// `HarnessStreamEntryMapper` 全 23 確定種＋3 進行中種の網羅写像・境界規則を守る。
 ///
 /// 壊れると何が起きるか。アダプタ未導入や接続失敗の案内・ボタンが欠落し、接続試行中に過去の失敗表示が
 /// 画面を覆い隠す。過去ログ閲覧や致命終了直後の履歴表示が崩れる。初回接続や通常完了がノイズ行になり、
@@ -153,6 +153,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       id: convId.uuidString, cwd: TestScratch.caseDir.path,
       workspaceId: Support.defaultWorkspaceId, workspaceRootPath: TestScratch.caseDir.path,
       title: "保存済み会話", createdAt: stamp, updatedAt: stamp, closure: nil,
+      approvalPolicy: .ask,
       sessions: [
         HarnessSavedSession(
           id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
@@ -167,6 +168,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
           tone: .neutral, isConnecting: false, message: .key(.harnessBannerSavedDisconnected),
           primaryAction: .reconnect, secondaryAction: nil)))
     XCTAssertEqual(model.displayedCommittedItems.count, 1, "未接続でも保存済みログを閲覧できる")
+    XCTAssertEqual(model.approvalPolicy, .ask, ".saved 経路から保存済み承認ポリシーを投影する")
 
     body.applySavedConversation(saved, failure: .adapterNotInstalled(nil))
     XCTAssertEqual(
@@ -214,10 +216,12 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     defer { Support.shutdownAll(registry) }
     let hub = try Support.awaitMain {
       try await registry.openNew(
-        Support.makeOptions(conversationId: convId.uuidString, cwd: TestScratch.caseDir.path))
+        Support.makeOptions(
+          conversationId: convId.uuidString, cwd: TestScratch.caseDir.path, approvalPolicy: .never))
     }
     body.attachHub(hub)
     XCTAssertEqual(model.screenMode, .stream(banner: nil), ".live はバナーなしのストリーム画面")
+    XCTAssertEqual(model.approvalPolicy, .never, ".live 経路から稼働中承認ポリシーを投影する")
 
     // .failed（スナップショットあり）と接頭辞二重付与抑止。
     hub.submitHuman("!crash 1")
@@ -234,6 +238,8 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     XCTAssertEqual(fatalBanner.primaryAction, .reconnect)
 
     let fatalSnapshot = try XCTUnwrap(body.lastFatalSnapshot)
+    XCTAssertEqual(fatalSnapshot.approvalPolicy, .never, "致命終了スナップショットが終了時点の承認ポリシーを採取する")
+    XCTAssertEqual(model.approvalPolicy, .never, ".failed(snapshot) 経路から承認ポリシーを投影する")
     body.binding = .failed("ACP プロセスが異常終了しました。", snapshot: fatalSnapshot)
     guard case .stream(let prefixedBanner?) = model.screenMode else {
       return XCTFail("スナップショット付き .failed はストリームのまま")

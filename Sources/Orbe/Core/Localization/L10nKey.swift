@@ -1523,6 +1523,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsTheme
   case settingsDefaultAgent
   case settingsHarnessDefaultAgent
+  case settingsHarnessApprovalPolicy
+  case settingsHarnessApprovalPolicyBreadcrumb
+  case harnessApprovalPolicyAsk
+  case harnessApprovalPolicyAuto
+  case harnessApprovalPolicyNever
+  case harnessApprovalPolicyAskDesc
+  case harnessApprovalPolicyAutoDesc
+  case harnessApprovalPolicyNeverDesc
   case settingsAgentCommandClaude
   case settingsAgentCommandCodex
   case settingsAgentCommandAgy
@@ -1934,6 +1942,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogVerbAnswer
   case harnessLogVerbNotice
   case harnessLogVerbAutoApproved
+  case harnessLogVerbApprovalPolicy
   case harnessLogVerbWarning
   case harnessLogVerbCancelled
   case harnessLogVerbConnected
@@ -1956,6 +1965,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogNoteGroupWaitingTurnEnd
   case harnessLogNoteGroupWaitingSessions
   case harnessLogNoteModelSwitched
+  case harnessLogNoteApprovalSwitchedNextTurn
   case harnessLogNoteModelFallback
   case harnessLogNoteModelRejected
   case harnessLogNoteCountOne
@@ -1997,6 +2007,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogDetailRequestedModel
   case harnessLogDetailCurrentModel
   case harnessLogDetailModelOptions
+  case harnessLogDetailApprovalPolicy
+  case harnessLogDetailRequestedMode
+  case harnessLogDetailAppliedMode
+  case harnessLogDetailApprovalNextTurn
   case harnessLogDetailWaitChild
   case harnessLogDetailWaitParent
   case harnessLogDetailWaitUser
@@ -2027,6 +2041,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessInquiryShowRawInput
   case harnessInquiryHideRawInput
   case harnessInquiryNoPermissionOptions
+  case harnessInquiryElevateToNever
   case harnessInquiryCounter
   case harnessInquiryPreviousLabel
   case harnessInquiryNextLabel
@@ -2046,6 +2061,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStatusSessionRunningOne
   case harnessStatusSessionRunningMore
   case harnessStatusWaitingCount
+  case harnessStatusApprovalNextTurn
+  case harnessStatusApprovalNextTurnHelp
   case harnessModelPalettePlaceholder
   case harnessModelPaletteHintSwitch
   case harnessModelPaletteHintSelect
@@ -2055,6 +2072,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPaletteErrorFallback
   case harnessModelBlockerClosing
   case harnessModelBlockerSwitching
+  case harnessModelBlockerApprovalSwitching
   case harnessModelBlockerNotReady
   case harnessModelBlockerTurnActive
   case harnessSessionsPaletteHintOpen
@@ -2065,4 +2083,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessSessionSuspended
   case harnessSessionCurrentTag
   case harnessSessionWaitingBadge
+  case harnessApprovalPaletteBreadcrumb
+  case harnessApprovalPaletteNextTurnNotice
+  case harnessApprovalPaletteErrorFallback
+  case harnessApprovalBlockerClosing
+  case harnessApprovalBlockerSwitching
+  case harnessApprovalBlockerModelSwitching
+  case harnessApprovalBlockerNotReady
 }

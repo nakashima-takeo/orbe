@@ -12,7 +12,7 @@ extension SettingsRegistryTests {
       [
         .fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
         .fontFamily, .tabTitleFontFamily, .emojiFont,
-        .defaultAgent, .harnessDefaultAgent, .agentStateIcons,
+        .defaultAgent, .harnessDefaultAgent, .harnessApprovalPolicy, .agentStateIcons,
         .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
         .menuBarNotificationDuration,
         .worktreeDir, .scmAutoFetch, .browserLiveAutoOpen,

@@ -33,6 +33,10 @@ extension L10n {
       "応答可能な選択肢がありません。下の停止ボタンから会話を中断できます。",
       "No response options are available. You can interrupt the conversation using the stop button below."
     ),
+    .harnessInquiryElevateToNever: (
+      "この会話は確認なしで続ける",
+      "Continue this conversation without confirmation"
+    ),
     .harnessInquiryCounter: ("%lld / %lld", "%lld / %lld"),
     .harnessInquiryPreviousLabel: ("前の問い合わせ", "Previous inquiry"),
     .harnessInquiryNextLabel: ("次の問い合わせ", "Next inquiry"),
@@ -70,6 +74,11 @@ extension L10n {
     ),
     .harnessStatusSessionRunningMore: ("%@ ほか %lld", "%@ +%lld"),
     .harnessStatusWaitingCount: ("待ち %lld", "%lld waiting"),
+    .harnessStatusApprovalNextTurn: ("%@ · 次ターン反映", "%@ · Next turn"),
+    .harnessStatusApprovalNextTurnHelp: (
+      "進行中のターンは確認なしのまま継続しています。即座に止めるには中断してください。",
+      "An active turn is still running without confirmation. Stop the conversation to interrupt immediately."
+    ),
     .harnessModelPalettePlaceholder: ("モデルを絞り込み", "Filter models"),
     .harnessModelPaletteHintSwitch: ("切替", "Switch"),
     .harnessModelPaletteHintSelect: ("選択", "Select"),
@@ -94,6 +103,10 @@ extension L10n {
       "モデルを切り替えています…",
       "Switching model…"
     ),
+    .harnessModelBlockerApprovalSwitching: (
+      "承認ポリシーを切り替えています…",
+      "Switching approval policy…"
+    ),
     .harnessModelBlockerNotReady: (
       "親セッションが接続完了状態ではないためモデルを切り替えられません。",
       "Cannot switch models while the parent session is not ready."
@@ -110,5 +123,31 @@ extension L10n {
     .harnessSessionSuspended: ("休止", "Suspended"),
     .harnessSessionCurrentTag: ("閲覧中", "Viewing"),
     .harnessSessionWaitingBadge: ("待ち %lld", "%lld waiting"),
+    .harnessApprovalPaletteBreadcrumb: ("承認ポリシー", "Approval Policy"),
+    .harnessApprovalPaletteNextTurnNotice: (
+      "「確認あり」「自動判定」への変更は次ターンから反映されます（「確認なし」は即時自動承認されます。進行中のターンを止めるには中断してください）。",
+      "Changes to Ask or Auto take effect on the next turn "
+        + "(Never auto-approves immediately; interrupt to stop active turns)."
+    ),
+    .harnessApprovalPaletteErrorFallback: (
+      "承認ポリシーの切り替えに失敗しました。",
+      "Failed to switch the approval policy."
+    ),
+    .harnessApprovalBlockerClosing: (
+      "会話が終了処理中のため承認ポリシーを切り替えられません。",
+      "Cannot switch approval policy while the conversation is closing."
+    ),
+    .harnessApprovalBlockerSwitching: (
+      "承認ポリシーを切り替えています…",
+      "Switching approval policy…"
+    ),
+    .harnessApprovalBlockerModelSwitching: (
+      "モデル切替の実行中は承認ポリシーを切り替えられません。",
+      "Cannot switch approval policy while switching models."
+    ),
+    .harnessApprovalBlockerNotReady: (
+      "親セッションが接続完了状態ではないため承認ポリシーを切り替えられません。",
+      "Cannot switch approval policy while the parent session is not ready."
+    ),
   ]
 }

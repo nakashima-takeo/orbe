@@ -14,14 +14,50 @@ extension HarnessSessionState {
 
 extension HarnessHub {
   var isModelSwitching: Bool { !closing && rootSession.isModelSwitching }
+  var isApprovalPolicySwitching: Bool { !closing && approvalPolicySwitchTarget != nil }
 
   var modelSwitchBlocker: HarnessModelSwitchBlocker? {
     if closing { return .closing }
     let root = rootSession
     if root.isModelSwitching { return .switching }
+    if isApprovalPolicySwitching { return .approvalPolicySwitching }
     if root.process != .ready || root.connection == nil { return .notReady }
     if root.turn != nil || root.hasStartingInbox { return .turnActive }
     return nil
+  }
+
+  var approvalPolicySwitchBlocker: HarnessApprovalPolicySwitchBlocker? {
+    if closing { return .closing }
+    if isApprovalPolicySwitching { return .switching }
+    let root = rootSession
+    if root.isModelSwitching { return .modelSwitching }
+    if root.process != .ready || root.connection == nil { return .notReady }
+    return nil
+  }
+
+  /// 承認ポリシー変更が次ターン反映となる CLI（`codex` / `agy`）の進行中ターンが存在するか。
+  var hasRunningNextTurnApprovalSession: Bool {
+    guard !closing else { return false }
+    return sessionList.contains { session in
+      session.kind.approvalModeAppliesOnNextTurn
+        && session.turn != nil
+        && session.turn?.cancelled == nil
+        && session.turn?.forcedFailureReason == nil
+    }
+  }
+
+  /// `確認なし` から引き下げた後も、実効権限が `確認なし` のまま進行中の `codex` / `agy` セッションが残存しているか。
+  var hasUnappliedStrictApprovalDowngrade: Bool {
+    guard !closing, approvalPolicy != .never else { return false }
+    return sessionList.contains { session in
+      guard session.kind.approvalModeAppliesOnNextTurn,
+        let turn = session.turn,
+        turn.cancelled == nil,
+        turn.forcedFailureReason == nil,
+        let startedMode = turn.startedApprovalMode
+      else { return false }
+      return session.kind.effectiveApprovalPolicy(forACPMode: startedMode) == .never
+    }
   }
 
   /// 稼働中ターン・起動中接続・開始待ち受信箱があるか（静止した膠着やターン非実行の質問待ちを除外する中断専用述語）。
@@ -33,11 +69,14 @@ extension HarnessHub {
     }
   }
 
-  /// 親セッションのターン実行中・モデル切替中・未準備中に受信箱へ待機している利用者入力（表示原文）。
+  /// 親セッションのターン実行中・モデル／承認ポリシー切替中・未準備中に受信箱へ待機している利用者入力（表示原文）。
   var queuedHumanInputs: [String] {
     guard !closing else { return [] }
     let root = rootSession
-    guard root.turn != nil || root.isModelSwitching || root.process != .ready else { return [] }
+    guard
+      root.turn != nil || root.isModelSwitching || isApprovalPolicySwitching
+        || root.process != .ready
+    else { return [] }
     return root.inbox.compactMap { item in
       switch item.delivery.kind {
       case .human, .skill: item.delivery.shown

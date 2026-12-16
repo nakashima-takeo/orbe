@@ -3,12 +3,12 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessStreamEntryMapper` の全 22 確定エントリ＋3 進行中エントリの写像・ノイズ抑止・
+/// `HarnessStreamEntryMapper` の全 23 確定エントリ＋3 進行中エントリの写像・ノイズ抑止・
 /// `applyToolContents` 統合・`.delivered` 子報告 ID 抽出境界を守る。
 extension HarnessStreamStateAndMappingTests {
-  /// 全 22 種の確定エントリと 3 種の進行中エントリを写像し、初回接続メタ集約・通常完了非表示・
-  /// 報告先送り（組保留との区別）・遅延ツール差分統合・待機判定の境界を守る。
-  func testEntryMapperCoversAll22CommittedAnd3PendingTypesWithNoiseSuppression() throws {
+  /// 全 23 種の確定エントリと 3 種の進行中エントリを写像し、初回接続メタ集約・通常完了非表示・
+  /// 報告先送り（組保留との区別）・遅延ツール差分統合・承認ポリシー 3 結果・待機判定の境界を守る。
+  func testEntryMapperCoversAll23CommittedAnd3PendingTypesWithNoiseSuppression() throws {
     let context = makeMapperContext(
       sessions: [
         makeSummary(id: "s1", seq: 1, parentId: nil, state: .working, isConnected: true),
@@ -21,21 +21,22 @@ extension HarnessStreamStateAndMappingTests {
       waits: [.parent]
     )
 
-    let entries = buildAll22SampleEntries()
+    let entries = buildAll23SampleEntries()
     let projection = HarnessStreamEntryMapper.mapCommitted(entries, context: context)
     XCTAssertEqual(
-      projection.items.count, 25,
-      "29 入力から初回接続・統合済み toolContent・held:false 通常完了・空 undelivered の 4 件を除いた 25 件")
+      projection.items.count, 29,
+      "33 入力から初回接続・統合済み toolContent・held:false 通常完了・空 undelivered の 4 件を除いた 29 件")
     let logs = projection.items.compactMap { item -> HarnessStreamLogItem? in
       if case .log(let log) = item.kind { return log }
       return nil
     }
-    XCTAssertEqual(logs.count, 22, "非ログ 3 件（userTurn/thought/assistantMessage）＋ログ 22 件")
+    XCTAssertEqual(logs.count, 26, "非ログ 3 件（userTurn/thought/assistantMessage）＋ログ 26 件")
 
     assertNonLogItems(items: projection.items)
     assertConnectedAndOutcomeNoiseSuppression(logs: logs)
     assertToolMergeAndOrphanContent(logs: logs)
     assertSystemAndWaitLogs(logs: logs)
+    assertApprovalPolicyLogs(logs: logs)
     assertOppositeBranches(context: context)
     assertPending3Types(context: context)
   }
@@ -110,7 +111,7 @@ extension HarnessStreamStateAndMappingTests {
 
   // MARK: - Helpers
 
-  private func buildAll22SampleEntries() -> [HarnessEntry] {
+  private func buildAll23SampleEntries() -> [HarnessEntry] {
     let baseConnected = HarnessConnectedEntry(
       resumed: false, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
       systemPromptDelivery: .standard, tools: ["Skill"], allowedSkills: nil, allowedRoles: nil,
@@ -166,6 +167,21 @@ extension HarnessStreamStateAndMappingTests {
       .undelivered(items: [
         HarnessDelivery(kind: .notice, summary: "保留通知", shown: "詳細", text: "詳細")
       ]),
+    ] + buildApprovalPolicySampleEntries()
+  }
+
+  private func buildApprovalPolicySampleEntries() -> [HarnessEntry] {
+    func entry(
+      _ r: HarnessApprovalPolicyEventResult, _ p: HarnessApprovalPolicy, _ req: String?,
+      _ app: String?, _ err: String?
+    ) -> HarnessEntry {
+      .approvalPolicy(.init(result: r, policy: p, requestedMode: req, appliedMode: app, error: err))
+    }
+    return [
+      entry(.switched, .never, "bypassPermissions", "bypassPermissions", nil),
+      entry(.switched, .auto, "auto", "acceptEdits", "親フォールバック詳細"),
+      entry(.fallback, .auto, "auto\u{202E}", "accept-edits", "フォールバック理由"),
+      entry(.rejected, .ask, "default", nil, "拒否理由"),
     ]
   }
 
@@ -251,6 +267,28 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(
       logs.filter { $0.verb == .key(.harnessLogVerbUndelivered) }.count, 1,
       "空の undelivered は非表示、非空のみログ化")
+  }
+
+  private func assertApprovalPolicyLogs(logs: [HarnessStreamLogItem]) {
+    let policyLogs = logs.filter { $0.verb == .key(.harnessLogVerbApprovalPolicy) }
+    XCTAssertEqual(policyLogs.count, 4)
+    XCTAssertEqual(policyLogs[0].dot, .done)
+    XCTAssertEqual(policyLogs[0].main, .key(HarnessApprovalPolicy.never.labelKey))
+    XCTAssertEqual(policyLogs[0].note, .key(.harnessLogNoteModelSwitched))
+    XCTAssertEqual(policyLogs[1].dot, .done)
+    XCTAssertEqual(
+      policyLogs[1].main,
+      .joined(separator: " · ", [.key(HarnessApprovalPolicy.auto.labelKey), .raw("acceptEdits")]))
+    XCTAssertEqual(policyLogs[2].dot, .warning)
+    XCTAssertEqual(
+      policyLogs[2].main,
+      .joined(
+        separator: " · ", [.key(HarnessApprovalPolicy.auto.labelKey), .raw("auto → accept-edits")]))
+    XCTAssertEqual(policyLogs[2].note, .key(.harnessLogNoteModelFallback))
+    XCTAssertEqual(policyLogs[3].dot, .failure)
+    XCTAssertEqual(policyLogs[3].main, .key(HarnessApprovalPolicy.ask.labelKey))
+    XCTAssertEqual(policyLogs[3].note, .key(.harnessLogNoteModelRejected))
+    XCTAssertEqual(policyLogs[3].bodyBlocks.first, .code("拒否理由"))
   }
 
   private func assertOppositeBranches(context: HarnessStreamEntryMapper.Context) {

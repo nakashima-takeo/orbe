@@ -13,7 +13,7 @@ import Foundation
 let allConfigKeys = [
   "font-size", "background-opacity", "background-blur", "cursor-style-blink", "theme",
   "font-family", "tab-title-font-family", "emoji-font", "default-agent",
-  "harness-default-agent",
+  "harness-default-agent", "harness-approval-policy",
   "agent-command-claude", "agent-command-codex", "agent-command-agy",
   "harness-adapter-command-claude", "harness-adapter-command-codex",
   "harness-adapter-command-agy", "agent-state-icons",
@@ -56,6 +56,7 @@ let configSetUsage = """
     browser-live-auto-open   true/false/on/off/1/0
     theme (auto/light/dark), font-family, tab-title-font-family, emoji-font,
     default-agent, harness-default-agent (claude/codex/agy),
+    harness-approval-policy (ask/auto/never),
     agent-command-claude, agent-command-codex, agent-command-agy,
     harness-adapter-command-claude, harness-adapter-command-codex,
     harness-adapter-command-agy,

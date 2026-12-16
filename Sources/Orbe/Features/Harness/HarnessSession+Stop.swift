@@ -45,7 +45,121 @@ extension HarnessSession {
     if let remainingPump = pumpTask {
       await remainingPump.value
     }
+    await waitForActiveCloseConnections()
     process = .none
+  }
+
+  func releaseConnection(exited: Bool, expectedToken: UInt64? = nil) async {
+    guard await detachAndCloseConnection(expectedToken: expectedToken) else { return }
+    finalizeConnectionRelease(exited: exited)
+  }
+
+  /// 失敗子隔離用の単一接続解放口。開始時の `connectionToken`（進行中ターン時は対象 `pumpTask` も）を
+  /// 照合し、再接続済み新接続の誤切断や `.closing` / `.connecting` の上書きを防ぐ。
+  func isolateConnection(
+    expectedToken: UInt64,
+    expectedPump: Task<Void, Never>?,
+    cancelGrace: TimeInterval
+  ) async {
+    guard !stopped, host?.isClosing != true else { return }
+    if let expectedPump {
+      if pumpTask == expectedPump {
+        await Self.waitForTask(expectedPump, grace: cancelGrace)
+      }
+      guard !stopped, host?.isClosing != true else { return }
+      if pumpTask == expectedPump {
+        guard connectionToken == expectedToken else { return }
+        let detached = await detachAndCloseConnection(expectedToken: expectedToken)
+        if pumpTask == expectedPump {
+          await expectedPump.value
+        }
+        if detached {
+          finalizeConnectionRelease(exited: false)
+        }
+        return
+      }
+    }
+    guard !stopped, host?.isClosing != true, connectionToken == expectedToken else { return }
+    await releaseConnection(exited: false, expectedToken: expectedToken)
+  }
+
+  func closeConnection(_ conn: HarnessACPConnection, server: HarnessMCPServer?) async {
+    closingConnections.append(conn)
+    if let server { closingMCPServers.append(server) }
+    defer {
+      closingConnections.removeAll { $0 === conn }
+      if let server { closingMCPServers.removeAll { $0 === server } }
+      if closingConnections.isEmpty, !closeConnectionWaiters.isEmpty {
+        let waiters = closeConnectionWaiters
+        closeConnectionWaiters.removeAll()
+        for waiter in waiters {
+          waiter.resume()
+        }
+      }
+    }
+    await conn.close()
+    server?.close()
+  }
+
+  func signalImmediateStop() {
+    stopped = true
+    connectTask?.cancel()
+    connection?.terminateSignalSync()
+    for conn in closingConnections {
+      conn.terminateSignalSync()
+    }
+    if let server = mcpServer {
+      mcpServer = nil
+      server.close()
+    }
+    if !closingMCPServers.isEmpty {
+      let servers = closingMCPServers
+      closingMCPServers.removeAll()
+      for server in servers {
+        server.close()
+      }
+    }
+  }
+
+  private func waitForActiveCloseConnections() async {
+    while !closingConnections.isEmpty {
+      await withCheckedContinuation { continuation in
+        closeConnectionWaiters.append(continuation)
+      }
+    }
+  }
+
+  private func detachAndCloseConnection(expectedToken: UInt64? = nil) async -> Bool {
+    if let expectedToken, connectionToken != expectedToken {
+      return false
+    }
+    guard let conn = connection else {
+      if expectedToken == nil, process != .connecting, process != .closing {
+        process = .none
+      }
+      return false
+    }
+    let server = mcpServer
+    connection = nil
+    mcpServer = nil
+    connectionToken &+= 1
+    process = .closing
+    await closeConnection(conn, server: server)
+    return true
+  }
+
+  private func finalizeConnectionRelease(exited: Bool) {
+    if process == .closing {
+      process = .none
+    }
+    if let host, !host.isClosing {
+      emitEffect(transcript.closeRunning())
+      transcript.resetConnectionToolTracking()
+      appendCommitted(.released(exited: exited))
+      host.onSessionStateChanged(self)
+    } else {
+      transcript.resetConnectionToolTracking()
+    }
   }
 
   @MainActor

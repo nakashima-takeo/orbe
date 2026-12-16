@@ -57,6 +57,7 @@ extension HarnessStreamModel {
       isModelSwitching = false
       queuedHumanInputs = []
     }
+    syncApprovalPolicyRuntimeFlags()
     inquiryDock.sync(inquiries: isLive ? inquiries : [])
     composer.sync(
       cwd: resolvedCwdPath(), isLive: isLive,
@@ -165,22 +166,6 @@ extension HarnessStreamModel {
   func openSessionsPalette() {
     guard !sessions.isEmpty else { return }
     actions.onOpenSessionsPalette()
-  }
-
-  /// プレビュー・スナップショット向けにライブ稼働・切替中・送信待ち状態を設定する。
-  func configurePreviewInteraction(
-    isLive: Bool? = nil,
-    hasRunningTurn: Bool = false,
-    isModelSwitching: Bool = false,
-    queuedHumanInputs: [String] = []
-  ) {
-    guard var source = previewSource else { return }
-    source.isLiveOverride = isLive
-    source.hasRunningTurn = hasRunningTurn
-    source.isModelSwitching = isModelSwitching
-    source.queuedHumanInputs = queuedHumanInputs
-    previewSource = source
-    syncRuntimeSnapshot()
   }
 
   /// 主窓 `OrbeWindow.sendEvent` 単一関門から届く非変換時 `.keyDown` を優先順に一元裁定する。

@@ -128,4 +128,41 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
       return nil
     }
   }
+
+  /// 進行中ターン途中の承認ポリシー切替が次ターンから反映される CLI か。
+  var approvalModeAppliesOnNextTurn: Bool {
+    switch self {
+    case .codex, .agy: true
+    case .claude: false
+    }
+  }
+
+  func preferredACPModes(for policy: HarnessApprovalPolicy) -> [String] {
+    switch (self, policy) {
+    case (.claude, .ask): ["default"]
+    case (.claude, .auto): ["auto", "acceptEdits"]
+    case (.claude, .never): ["bypassPermissions"]
+    case (.codex, .ask): ["workspace-write"]
+    case (.codex, .auto): ["agent"]
+    case (.codex, .never): ["agent-full-access"]
+    case (.agy, .ask): ["default"]
+    case (.agy, .auto): ["auto", "accept-edits"]
+    case (.agy, .never): ["auto", "accept-edits", "default"]
+    }
+  }
+
+  /// 指定 ACP モード値の実効権限レベルを返す（未知値は `nil`）。
+  func effectiveApprovalPolicy(forACPMode mode: String) -> HarnessApprovalPolicy? {
+    switch (self, mode) {
+    case (.claude, "default"): .ask
+    case (.claude, "auto"), (.claude, "acceptEdits"): .auto
+    case (.claude, "bypassPermissions"): .never
+    case (.codex, "workspace-write"): .ask
+    case (.codex, "agent"): .auto
+    case (.codex, "agent-full-access"): .never
+    case (.agy, "default"): .ask
+    case (.agy, "auto"), (.agy, "accept-edits"): .auto
+    default: nil
+    }
+  }
 }

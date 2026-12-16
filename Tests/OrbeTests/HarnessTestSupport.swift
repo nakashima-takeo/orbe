@@ -78,6 +78,7 @@ enum HarnessTestSupport {
     mcpServers: [HarnessACPMCPServer] = [],
     initialModel: String? = nil,
     initialModelMode: HarnessACPInitialModelMode = .required,
+    preferredApprovalModes: [String] = [],
     resumeSessionId: String? = nil,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default
@@ -92,6 +93,7 @@ enum HarnessTestSupport {
       mcpServers: mcpServers,
       initialModel: initialModel,
       initialModelMode: initialModelMode,
+      preferredApprovalModes: preferredApprovalModes,
       resumeSessionId: resumeSessionId,
       deliveryQueue: deliveryQueue,
       timing: timing
@@ -138,6 +140,13 @@ enum HarnessTestSupport {
   static func drainQueue(_ queue: DispatchQueue) {
     queue.sync {}
   }
+
+  /// インライン Python スタブ向けの最小 `mode` configOption 定義（`auto` 既定一致で不要 RPC を避ける）。
+  static let defaultModeConfigOptionPython: String = [
+    #"{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":"auto","#,
+    #""options":[{"value":"default","name":"default"},{"value":"auto","name":"auto"},"#,
+    #"{"value":"agent","name":"agent"},{"value":"bypassPermissions","name":"bypassPermissions"}]}"#,
+  ].joined()
 }
 
 final class LockedBox<Value>: @unchecked Sendable {

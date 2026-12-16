@@ -94,22 +94,11 @@ final class HarnessHubRegistry {
         workspaceRootPath: options.workspaceRootPath ?? options.cwd,
         workspaceId: options.workspaceId
       )
-    let wiredOptions = HarnessHubOptions(
+    let wiredOptions = options.withResolvedRegistryWiring(
       conversationId: canonicalId,
-      cwd: options.cwd,
-      workspaceId: options.workspaceId,
-      workspaceRootPath: options.workspaceRootPath,
-      kind: options.kind,
-      model: options.model,
-      defaultModels: options.defaultModels,
-      adapterLauncher: options.adapterLauncher,
       contextProvider: resolvedProvider,
       store: options.store ?? store,
-      relayBinaryPath: options.relayBinaryPath,
-      processTiming: options.processTiming,
-      cancelGrace: options.cancelGrace,
-      onModelChoiceUpdated: makeModelCacheCallback(forward: options.onModelChoiceUpdated),
-      onFatal: options.onFatal
+      onModelChoiceUpdated: makeModelCacheCallback(forward: options.onModelChoiceUpdated)
     )
     let hub = try HarnessHub.makeNew(wiredOptions)
     return try await registerAndOpen(hub: hub, id: canonicalId) {

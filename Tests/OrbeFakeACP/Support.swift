@@ -11,6 +11,21 @@ struct FakeACPConfig {
     case claude
     case codex
     case agy
+
+    var modeOptions: [String] {
+      switch self {
+      case .claude: ["default", "acceptEdits", "plan", "auto", "bypassPermissions"]
+      case .codex: ["read-only", "workspace-write", "agent", "agent-full-access"]
+      case .agy: ["default", "accept-edits", "auto", "plan"]
+      }
+    }
+
+    var initialMode: String {
+      switch self {
+      case .claude, .agy: "default"
+      case .codex: "agent"
+      }
+    }
   }
 
   var noConnect = false
@@ -76,17 +91,25 @@ final class FakeSession {
   let meta: Any?
   let mcpServer: MCPServerConfig?
   var model: String
+  var mode: String
 
   private let cancelCondition = NSCondition()
   private var cancelled = false
 
-  init(id: String, resumed: Bool, params: [String: Any], initialModel: String) {
+  init(
+    id: String,
+    resumed: Bool,
+    params: [String: Any],
+    initialModel: String,
+    initialMode: String
+  ) {
     self.id = id
     self.resumed = resumed
     self.cwd = params["cwd"] as? String ?? ""
     self.systemPrompt = params["systemPrompt"]
     self.meta = params["_meta"]
     self.model = initialModel
+    self.mode = initialMode
     if let servers = params["mcpServers"] as? [[String: Any]],
       let first = servers.first,
       let command = first["command"] as? String

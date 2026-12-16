@@ -14,6 +14,7 @@ struct SelectableRow<Content: View>: View {
 
   var body: some View {
     content()
+      .environment(\.paletteRowSelected, selected)
       .padding(.vertical, 5)
       .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
       .frame(maxWidth: .infinity, alignment: .leading)
