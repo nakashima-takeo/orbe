@@ -5,8 +5,9 @@ import XCTest
 @testable import Orbe
 
 /// タブ切替・workspace 切替のフォーカス復元規則（アクティブタブの surface へ戻る）、
-/// surface → WindowController のウィンドウレベル chrome 経路、および前面オーバーレイ表示中の
-/// キービュー循環（`Tab` / `Shift+Tab`）による背面 `model.content` への進入抑止を守る。
+/// surface → WindowController のウィンドウレベル chrome 経路、前面オーバーレイ表示中の
+/// キービュー循環（`Tab` / `Shift+Tab`）による背面 `model.content` への進入抑止、および
+/// `OrbeWindow` 単体の `keyViewBlockedSubtree`・共有 field editor 遷移通知を守る。
 /// WindowControllerWorkspaceTests と同様、実 NSWindow + libghostty ランタイムを使う。
 final class WindowControllerFocusRestoreTests: OrbeTestCase {
   override func setUp() {
@@ -103,6 +104,115 @@ final class WindowControllerFocusRestoreTests: OrbeTestCase {
     XCTAssertNil(window.keyViewBlockedSubtree?(), "オーバーレイ閉鎖後は進入禁止を解除する")
   }
 
+  /// `OrbeWindow.selectNextKeyView` / `selectPreviousKeyView` は `sender` ではなく常に `firstResponder` を
+  /// 判定起点とし、`firstResponder === window` の `initialFirstResponder` 経路でも `keyViewBlockedSubtree`
+  /// への進入を遮断する一方、遮断外への遷移は誤遮断せず通す。
+  @MainActor
+  func testOrbeWindowSelectKeyViewUsesFirstResponderAndBlocksInitialFirstResponderEntry() {
+    let window = OrbeWindowFake()
+    window.isReleasedWhenClosed = false
+    window.isKey = true
+    holdUntilTestEnds(window)
+    addTeardownBlock { MainActor.assumeIsolated { window.contentView = nil } }
+
+    let root = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    let blocked = NSView(frame: NSRect(x: 200, y: 0, width: 200, height: 300))
+    let allowedA = KeyLoopProbeView(frame: NSRect(x: 10, y: 200, width: 100, height: 24))
+    let allowedB = KeyLoopProbeView(frame: NSRect(x: 10, y: 150, width: 100, height: 24))
+    let allowedC = KeyLoopProbeView(frame: NSRect(x: 10, y: 100, width: 100, height: 24))
+    let blockedA = KeyLoopProbeView(frame: NSRect(x: 220, y: 200, width: 100, height: 24))
+    let blockedB = KeyLoopProbeView(frame: NSRect(x: 220, y: 150, width: 100, height: 24))
+    blocked.addSubview(blockedA)
+    blocked.addSubview(blockedB)
+    for view in [allowedA, allowedB, allowedC, blocked] { root.addSubview(view) }
+    window.contentView = root
+    // root.nextValidKeyView / previousValidKeyView を共に遮断外にし、initialFirstResponder 経路が抜けると
+    // AppKit の素通りで遮断内の initialFirstResponder へ進入して必ず落ちる構造にする。
+    root.nextKeyView = allowedA
+    allowedA.nextKeyView = allowedB
+    allowedB.nextKeyView = blockedA
+    blockedA.nextKeyView = blockedB
+    blockedB.nextKeyView = allowedC
+    allowedC.nextKeyView = root
+    window.initialFirstResponder = blockedA
+    window.keyViewBlockedSubtree = { blocked }
+    XCTAssertTrue(root.nextValidKeyView === allowedA, "前提: contentView の次候補は遮断外")
+    XCTAssertTrue(root.previousValidKeyView === allowedC, "前提: contentView の前候補は遮断外")
+    XCTAssertTrue(blockedA.nextValidKeyView === blockedB, "前提: blockedA の次候補は遮断内")
+    XCTAssertTrue(blockedB.previousValidKeyView === blockedA, "前提: blockedB の前候補は遮断内")
+
+    // 1. firstResponder === window では遮断外 sender を渡しても遮断内 initialFirstResponder へ進入しない。
+    XCTAssertTrue(window.makeFirstResponder(nil))
+    XCTAssertTrue(window.firstResponder === window)
+    window.selectNextKeyView(allowedA)
+    XCTAssertTrue(
+      window.firstResponder === window, "selectNextKeyView は initialFirstResponder への進入を遮断する")
+    window.selectPreviousKeyView(allowedB)
+    XCTAssertTrue(
+      window.firstResponder === window, "selectPreviousKeyView も initialFirstResponder への進入を遮断する")
+
+    // 2. firstResponder 起点で遮断外へ移る遷移は、遮断内 sender を渡しても誤遮断しない。
+    XCTAssertTrue(window.makeFirstResponder(allowedA))
+    window.selectNextKeyView(blockedA)
+    XCTAssertTrue(window.firstResponder === allowedB, "遮断外への前方遷移は遮断内 sender で誤遮断しない")
+    window.selectPreviousKeyView(blockedB)
+    XCTAssertTrue(window.firstResponder === allowedA, "遮断外への後方遷移は遮断内 sender で誤遮断しない")
+
+    // 3. firstResponder 起点で遮断内へ進む遷移は遮断外 sender でも遮断し、遮断外 initialFirstResponder は通す。
+    XCTAssertTrue(window.makeFirstResponder(allowedB))
+    window.selectNextKeyView(allowedA)
+    XCTAssertTrue(window.firstResponder === allowedB, "次候補が遮断内なら遮断外 sender でも遮断する")
+    window.initialFirstResponder = allowedA
+    XCTAssertTrue(window.makeFirstResponder(nil))
+    window.selectNextKeyView(blockedA)
+    XCTAssertTrue(window.firstResponder === allowedA, "遮断外の initialFirstResponder 経路は通す")
+  }
+
+  /// 共有 field editor（`isFieldEditor == true`）を使う `NSTextField` 間の直接 `makeFirstResponder` 遷移で
+  /// `onFirstResponderChange` が発火し、同一ホストへの再遷移では重複抑止される。
+  @MainActor
+  func testSharedFieldEditorDirectTransitionNotifiesFirstResponderChangeAndSuppressesSameHost()
+    throws
+  {
+    let window = OrbeWindowFake()
+    window.isReleasedWhenClosed = false
+    window.isKey = true
+    holdUntilTestEnds(window)
+    addTeardownBlock { MainActor.assumeIsolated { window.contentView = nil } }
+
+    let root = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
+    let fieldA = NSTextField(frame: NSRect(x: 20, y: 60, width: 120, height: 24))
+    let fieldB = NSTextField(frame: NSRect(x: 20, y: 20, width: 120, height: 24))
+    root.addSubview(fieldA)
+    root.addSubview(fieldB)
+    window.contentView = root
+
+    XCTAssertTrue(window.makeFirstResponder(fieldA))
+    let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+    XCTAssertTrue(editor.isFieldEditor, "前提: 共有 field editor が使われる")
+
+    var notifiedHosts: [NSView?] = []
+    window.onFirstResponderChange = { responder in
+      notifiedHosts.append((responder as? NSTextView)?.delegate as? NSView)
+    }
+
+    // 1. fieldA → fieldB の直接遷移で共有 field editor のホスト変化を通知する。
+    XCTAssertTrue(window.makeFirstResponder(fieldB))
+    XCTAssertTrue(window.firstResponder === editor, "前提: 共有 field editor が使い回される")
+    XCTAssertEqual(notifiedHosts.count, 1, "共有 field editor のホスト変化で通知が発火する")
+    XCTAssertTrue(notifiedHosts.last.flatMap { $0 } === fieldB)
+
+    // 2. fieldB → fieldA の逆遷移でも発火する。
+    XCTAssertTrue(window.makeFirstResponder(fieldA))
+    XCTAssertTrue(window.firstResponder === editor, "前提: 同一共有 field editor のまま")
+    XCTAssertEqual(notifiedHosts.count, 2, "逆方向の直接遷移でも通知が発火する")
+    XCTAssertTrue(notifiedHosts.last.flatMap { $0 } === fieldA)
+
+    // 3. 同一ホストへの再 makeFirstResponder では重複通知しない。
+    XCTAssertTrue(window.makeFirstResponder(fieldA))
+    XCTAssertEqual(notifiedHosts.count, 2, "同一ホスト維持時は重複通知しない")
+  }
+
   private func keyEvent(
     _ chars: String, keyCode: UInt16, flags: NSEvent.ModifierFlags = [], in window: NSWindow
   ) -> NSEvent {
@@ -167,4 +277,8 @@ final class WindowControllerFocusRestoreTests: OrbeTestCase {
         "\(label): 前面オーバーレイ表示中に背面 content へ進入した")
     }
   }
+}
+
+private final class KeyLoopProbeView: NSView {
+  override var acceptsFirstResponder: Bool { true }
 }

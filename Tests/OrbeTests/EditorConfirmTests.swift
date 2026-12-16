@@ -142,6 +142,46 @@ final class EditorConfirmTests: OrbeTestCase {
     XCTAssertEqual(recorder.clickCounts, [1, 2], "閉じた後は、面の上の連打の押下が届く")
   }
 
+  /// 確認が出ている間でも、確認を覆う最前面ビュー上や ⌥ 透かし中の連打（クリックの数が 2 以上）は
+  /// 背後の確認が奪わず、最前面ビューや窓（`onWillLeftMouseDown`）へそのまま届く。
+  func testWhileShownARepeatedPressOnAFrontViewOrWhilePeekingIsNotDropped() throws {
+    let hosted = try host()
+    let pane = hosted.pane
+    let window = try XCTUnwrap(hosted.window as? OrbeWindow)
+    placeOffscreen(window)
+    show(hosted)
+
+    let point = NSPoint(x: pane.bounds.midX, y: pane.bounds.midY)
+    let windowPoint = pane.convert(point, to: nil)
+    var windowCounts: [Int] = []
+    window.onWillLeftMouseDown = { event in
+      windowCounts.append(event.clickCount)
+      return nil
+    }
+
+    // 対の前提: 確認自身が最前面の座標では連打の 2 回目を遮断する。
+    try click(pane, at: point, count: 2)
+    XCTAssertEqual(windowCounts, [], "前提: 確認が最前面の座標では連打を遮断する")
+
+    // 1. 確認 host を覆う最前面ビュー上の連打は遮断されず届く。
+    let overlay = PressRecorder(frame: hosted.tab.group.view.bounds)
+    hosted.tab.group.view.addSubview(overlay)
+    XCTAssertTrue(window.contentView?.hitTest(windowPoint) === overlay, "前提: 最前面ビューが hitTest を受ける")
+    try click(overlay, at: NSPoint(x: overlay.bounds.midX, y: overlay.bounds.midY), count: 2)
+    XCTAssertEqual(overlay.clickCounts, [2], "最前面ビュー上の連打は確認に奪われず届く")
+    overlay.removeFromSuperview()
+
+    // 2. 透かし中（GroupFacesView が最前面）は確認と重なる座標の連打も遮断されず窓へ届く。
+    hosted.tab.group.view.show(.peek, animated: false)
+    XCTAssertTrue(hosted.confirm.isShown, "前提: 透かし中も確認は閉じず維持される")
+    XCTAssertTrue(
+      window.contentView?.hitTest(windowPoint) === hosted.tab.group.view,
+      "前提: 透かし中は器が最前面で hitTest を受ける")
+    windowCounts.removeAll()
+    try click(pane, at: point, count: 2)
+    XCTAssertEqual(windowCounts, [2], "透かし中の連打は確認に奪われず窓へ届く")
+  }
+
   /// 確認が出ている間、⌘ つきのエディターのキー（⌘B）は消費して何もせず、窓のキー（⌘W）は窓へ渡す。
   /// 確認が無ければ、同じ ⌘B は左の列を開閉する。
   func testWhileShownTheEditorsCommandKeysDoNothingAndTheWindowsKeysPassOn() throws {
