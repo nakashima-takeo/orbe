@@ -1,8 +1,10 @@
 import Foundation
 import OrbeEditorCore
 
-/// 連（`TabGroup`）1 つが持つ、エディターの中身——選んだ画面、Files の開いている文書の列（今の文書・仮の文書）、Changes の
-/// 差分の並び（0〜1）、PR の差分の並び（0〜1）。連のタブはどれも同じセッションを見る。本体は画面から導く（→ `body`）。
+/// 連（`TabGroup`）1 つが持つ、エディターの中身——選んだ画面、Files の開いている文書の列（今の文書・仮の文書）、Changes と
+/// PR の画面ごとに 2 つずつある差分のスロット（Changes は変更タブとグラフタブ、PR は変更ファイルタブとコミットタブ。スロット
+/// ごとに保持している一覧と個別を 0〜1 ずつ持つ）と、画面ごとの表示モード。連のタブはどれも同じセッションを見る。本体は画面と
+/// その表示モードから導く（→ `body`）。
 ///
 /// 文書は実体の URL ごとに 1 つで、テキスト面 1 つを開いてから閉じるまで対で持つ。持ち主は開いている文書の列と、それを新しい
 /// 側に使う Changes の差分の並びの区画（作業ツリー diff）——どちらも手放したら閉じる。同じ文書の本体と diff の新しい側は、同じ面の位置・
@@ -69,8 +71,8 @@ final class EditorSession {
     onChange?()
   }
 
-  /// 本体——画面の中身。Files は今の文書、Changes は Changes の個別か保持している一覧（無ければ空）、PR は PR の個別か
-  /// 保持している一覧（無ければ案内）。
+  /// 本体——画面の中身。Files は今の文書、Changes と PR は表示モードが指すスロットの個別か保持している一覧（コミットの一覧と
+  /// 個別を含む）。無ければ Changes は空、PR は案内。
   var body: EditorBody {
     switch screen {
     case .files: activeDocument.map { .document(documentStack(of: $0)) } ?? .empty

@@ -189,7 +189,7 @@ private struct ScmUnpushedCommitsFooter: View {
           }
           .scrollBounceBehavior(.basedOnSize)
           .scrollIndicators(
-            commits.count > Theme.Layout.editorScmUnpushedMaxVisibleRows ? .automatic : .hidden
+            commits.count > Theme.Layout.editorScmUnpushedMaxVisibleRows ? .automatic : .never
           )
           .frame(maxHeight: listHeight)
         }
@@ -200,7 +200,7 @@ private struct ScmUnpushedCommitsFooter: View {
     }
   }
 
-  private func rows(_ commits: [GitGraphCommit]) -> some View {
+  private func rows(_ commits: [GitUnpushedCommit]) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       ForEach(commits, id: \.oid) { commit in
         ScmUnpushedCommitRow(commit: commit) {
@@ -212,7 +212,7 @@ private struct ScmUnpushedCommitsFooter: View {
 }
 
 private struct ScmUnpushedCommitRow: View {
-  let commit: GitGraphCommit
+  let commit: GitUnpushedCommit
   let action: () -> Void
   @State private var hovering = false
 

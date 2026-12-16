@@ -91,8 +91,11 @@ final class EditorPaneView: NSView {
   let searchResults: RowList<SearchResultsSource>
   /// プロジェクト検索が一致を開いて本文に置いた選択。その文書の選択が動けば忘れる（→ `projectSearchSeed`）。
   var searchPlacedSelection: SearchPlacedSelection?
-  /// 根ごとのコミット詳細の共有キャッシュ（根が変われば破棄して作り直す）。
+  /// コミット詳細の共有キャッシュ。面ごとに 1 つ持ち、根が変われば作り直す（同じ面内の Changes グラフと PR コミットで共有する）。
   private(set) var commitDetails: CommitDetailStore
+  /// 本体に出ているコミットが一覧から外れたときの、履歴（PR はその範囲）から消えたかの確認（Changes のグラフ・PR のコミット）。
+  var graphCommitRemoval = CommitRemovalCheck<GraphCommitRemovalKey>()
+  var pullRequestCommitRemoval = CommitRemovalCheck<PullRequestCommitRemovalKey>()
   /// ソース管理パネルの状態と、コミットのポップアップの持ち主（面ごと。根が変われば組で作り直す）。
   private(set) var scm: ScmPanel
   private(set) var commitPopup: ScmCommitPopup
@@ -310,6 +313,8 @@ final class EditorPaneView: NSView {
     scm.isLive = false
     commitDetails.isLive = false
     commitDetails.invalidate()
+    graphCommitRemoval.clear()
+    pullRequestCommitRemoval.clear()
     commitDetails = CommitDetailStore(root: root)
     wireCommitDetails()
     scm = ScmPanel(root: root, commitDetails: commitDetails)

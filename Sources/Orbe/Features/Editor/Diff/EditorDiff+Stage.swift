@@ -17,7 +17,7 @@ extension EditorDiff {
   }
 
   /// 現在の解決状態と並び計画からステージ構成（区分と片側不在末尾センチネル除外範囲）を導く。
-  /// PR やサブモジュール由来（`Subproject commit`）では nil を返し、ガターボタン・行番号選択を抑止する。
+  /// PR とコミットの差分、サブモジュール由来（`Subproject commit`）では nil を返し、ガターボタン・行番号選択を抑止する。
   func stageMode(for plan: RowPlan) -> DiffStage.Mode? {
     guard usesStageGutter, !isSubmodule else { return nil }
     let oldRope = oldSide.isAbsent ? nil : old?.text

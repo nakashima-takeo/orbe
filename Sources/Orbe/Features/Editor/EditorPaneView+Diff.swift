@@ -53,6 +53,32 @@ extension EditorPaneView {
     list.refreshHeaders()
   }
 
+  /// `showDiff(_:)` の `present` 直前で、裏にいる間に更新された保持済み一覧を最新のファイル列と先頭絵へ同期する。
+  func syncHeldDiffListBeforePresent(_ list: EditorDiffList) {
+    guard let session = group?.editor,
+      let held = DiffSlot.allCases.compactMap({ session.heldDiffList(in: $0) }).first(where: {
+        $0.list === list
+      })
+    else { return }
+    switch held.id {
+    case .allChanges, .section:
+      if changesListPendingSync === list {
+        changesListPendingSync = nil
+        let files = ScmBodyRules.files(of: held.id, root: scm.root, in: scm.changes)
+        if list.files != files { list.setFiles(files) }
+      }
+      list.redrawLead()
+    case .commit(let oid, let origin):
+      if commitDetails.detail(oid: oid) != nil {
+        let files = commitFileKeys(oid: oid, origin: origin)
+        if list.files != files { list.setFiles(files) }
+      }
+      list.redrawLead()
+    case .pullRequestOverview(let state):
+      syncPullRequestOverviewList(list, of: state)
+    }
+  }
+
   /// 見せている差分の並びの見せ方を本体の幅に合わせる（配置の最初に呼ぶ）。面が見えていない間は見せ直さず、見えたときの
   /// 配置で合わせる。
   func fitDiffMode() {
@@ -255,6 +281,8 @@ extension EditorPaneView {
   /// - 焦点を預かっていれば、一覧の状態に合わせて進める（→ `advanceListFocusHold`）。
   /// - PR の保持している一覧や個別の PR が、worktree の今の PR（答えが出ているとき）と違えば閉じる（中身が読めていれば
   ///   続けて新しい PR の概要の一覧を出し直す）。
+  /// - 本体に出ているコミットが一覧から外れていれば、履歴（PR はその範囲）から消えたと確定したときだけ閉じる
+  ///   （→ `closeRemovedCommits`）。
   /// - 開いた diff や一覧の行を待っていれば、行ができたときに選ぶ。
   /// - 面が見えていて、画面が Changes で差分の表示が無く、区分の中身が今の status に追いついていれば、既定の一覧を出し、その
   ///   見出しを選ぶ。画面が PR で差分の表示が無く、PR の中身が読めていれば、概要の一覧を出す。画面は選ばず、焦点も動かさない。
@@ -269,15 +297,8 @@ extension EditorPaneView {
       if stale || orphaned || switched, session.resetDiffs(on: .pullRequest) {
         return
       }
-      if let state = pullRequest.state, let content = state.content,
-        session.pullRequestState === state,
-        let shownOid = session.commitOid(in: .pullRequestCommit),
-        !content.commits.contains(where: { $0.oid == shownOid })
-      {
-        session.closeDiff(in: .pullRequestCommit)
-        return
-      }
     }
+    if closeRemovedCommits(in: session) { return }
     if !scm.changesArePending, let held = session.heldDiffList(in: .changes),
       !ScmBodyRules.canShow(held.id, in: scm.changes)
     {
@@ -318,12 +339,13 @@ extension EditorPaneView {
           revealListRow(id)
         }
       case .commits:
-        if session.diffList(in: .changesCommit) == nil, let first = scm.graph?.commits.first {
+        if session.diffList(in: .changesCommit) == nil, scm.isManaged != false,
+          let first = scm.graph?.commits.first,
+          (try? showCommitList(oid: first.oid, origin: .changes)) != nil
+        {
           commitDetails.load(first.oid)
           scm.commitTree.expand(first.oid)
-          if (try? showCommitList(oid: first.oid, origin: .changes)) != nil {
-            revealListRow(.commit(oid: first.oid, origin: .changes))
-          }
+          revealListRow(.commit(oid: first.oid, origin: .changes))
         }
       }
     }
@@ -338,13 +360,12 @@ extension EditorPaneView {
         }
       case .commits:
         if session.diffList(in: .pullRequestCommit) == nil,
-          let state = pullRequest.state, let first = state.content?.commits.first
+          let state = pullRequest.state, let first = state.content?.commits.first,
+          (try? showCommitList(oid: first.oid, origin: .pullRequest(state))) != nil
         {
           commitDetails.load(first.oid)
           pullRequest.commitTree.expand(first.oid)
-          if (try? showCommitList(oid: first.oid, origin: .pullRequest(state))) != nil {
-            revealListRow(.commit(oid: first.oid, origin: .pullRequest(state)))
-          }
+          revealListRow(.commit(oid: first.oid, origin: .pullRequest(state)))
         }
       }
     }

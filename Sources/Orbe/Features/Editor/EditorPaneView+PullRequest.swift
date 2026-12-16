@@ -108,7 +108,7 @@ extension EditorPaneView {
     guard let state = pullRequest.state, case .ready(let ends, _) = state.bounds else { return }
     guard lastReadyBounds?.matches(state: state, ends: ends) != true else { return }
     lastReadyBounds = PullRequestReadyBounds(state: state, ends: ends)
-    commitDetails.reloadIncomplete(pullRequest.commitTree.trackedOids)
+    pullRequest.commitTree.reloadIncomplete()
   }
 
   /// PR のパネルが見えている（左の列が開いていて、PR のパネルを出している）。

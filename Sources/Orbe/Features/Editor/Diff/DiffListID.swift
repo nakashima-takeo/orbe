@@ -7,7 +7,7 @@ enum DiffMode: Hashable {
 }
 
 /// セッションが保持する差分のスロット（画面とモードの組ごとに独立して一覧と個別を持つ）。
-enum DiffSlot: Hashable {
+enum DiffSlot: Hashable, CaseIterable {
   case changes
   case changesCommit
   case pullRequest

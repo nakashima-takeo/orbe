@@ -153,7 +153,7 @@ final class PrPanel {
   // MARK: - 行
 
   /// 変更ファイル列とコミット列のそれぞれを、元が変わっていれば独立に組み直す。
-  /// 中身が空になるときは列が消える直前に知らせ、両タブの焦点と要求を落とす。PR が替われば見せ方と
+  /// 中身が空になるときは列が消える直前に知らせ、両タブの間引き・焦点と要求を落とす。PR が替われば見せ方と両列の間引きと
   /// `commitTree` のデータだけを初期化し（タブと焦点状態は触れない）、両列の再構築元を無効化する。
   func rebuild() {
     let hadRows = !layout.items.isEmpty || commitTree.hasSelectableRows
@@ -161,10 +161,7 @@ final class PrPanel {
     let content = state?.content
     if content == nil {
       if hadRows { onFocusWillClose() }
-      cancelFocusRequest()
-      if isFilesListFocused { isFilesListFocused = false }
-      if isFilterFocused { isFilterFocused = false }
-      commitTree.panelDidHide()
+      panelDidHide()
     }
     let reset = resetIfPullRequestChanged()
     updateSettledPullRequest()
@@ -239,7 +236,8 @@ final class PrPanel {
       }, keep: key.keep, isClosed: key.closedFolders.contains)
   }
 
-  /// worktree の今の PR の状態が替わっていれば、見せ方と `commitTree` のデータを既定に戻す（タブは変えない）。
+  /// worktree の今の PR の状態が替わっていれば、見せ方と両列の間引きと `commitTree` のデータを既定に戻す（タブは変えない。
+  /// 前の PR の列で待っている開きを新しい PR へ持ち越さない）。
   private func resetIfPullRequestChanged() -> Bool {
     let current = state.map(ObjectIdentifier.init)
     guard current != shownState else { return false }
@@ -252,6 +250,7 @@ final class PrPanel {
     selection = nil
     isDescriptionOpen = false
     isChecksOpen = false
+    navigation.drop()
     commitTree.reset()
     return true
   }

@@ -1,12 +1,10 @@
 import Foundation
 import OrbeEditorCore
 
-/// グラフの先頭のブランチの行の中身。
+/// 上のバーのブランチ名の札に出す名前。
 struct ScmBranch: Equatable {
   /// ブランチ名（detached なら HEAD の短い sha。初回コミット前の detached は無い）。
   let label: String
-  /// 先行/遅れ（upstream があり数が分かるときだけ）。
-  let divergence: GitStatus.Divergence?
 
   init?(_ branch: GitStatus.Branch?) {
     guard let branch else { return nil }
@@ -17,7 +15,6 @@ struct ScmBranch: Equatable {
     } else {
       return nil
     }
-    divergence = branch.upstream?.divergence
   }
 }
 

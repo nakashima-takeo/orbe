@@ -306,11 +306,10 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(emptyLayout.index[.allChanges], 0)
   }
 
-  /// ブランチ表示は名前（detached 時は短縮 SHA）と先行/遅れを写し、情報不足時は nil になる。
+  /// ブランチ表示は名前（detached 時は短縮 SHA）を写し、情報不足時は nil になる。
   func testScmBranchExtractsNameOrDetachedSha() {
     let named = ScmBranch(status.branch)
     XCTAssertEqual(named?.label, "main")
-    XCTAssertEqual(named?.divergence, status.branch?.upstream?.divergence)
     let detached = ScmBranch(
       GitStatus.Branch(name: nil, commit: "1234567890abcdef", upstream: nil))
     XCTAssertEqual(detached?.label, "1234567")

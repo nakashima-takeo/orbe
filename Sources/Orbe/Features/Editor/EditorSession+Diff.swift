@@ -78,13 +78,12 @@ extension EditorSession {
     return diff
   }
 
-  /// 一覧 `id` を対象スロットの本体に出し、個別を手放す。`activatesMode` が真なら、そのスロットの表示モードも同時に有効化する。
+  /// 一覧 `id` を対象スロットの本体に出し、そのスロットの表示モードを有効化して個別を手放す。
   /// 同じ識別の一覧を保持していれば、ファイルの列を `files` に替えてそれを出す（位置と区画ごとの状態は残る）。違えば前の一覧を
   /// 手放し、先頭の絵の区画 `lead` を添えて作る。面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗し、前の状態は変わらない。
   @discardableResult
   func showDiffList(
-    _ id: DiffListID, files: [EditorDiff.Key], lead: (any EditorDiffLead)?,
-    activatesMode: Bool = true
+    _ id: DiffListID, files: [EditorDiff.Key], lead: (any EditorDiffLead)?
   ) throws -> EditorDiffList {
     let slot = id.slot
     let list: EditorDiffList
@@ -98,7 +97,7 @@ extension EditorSession {
       previous?.close()
     }
     setSingle(nil, in: slot)
-    if activatesMode { activeModes[slot.screen] = slot.mode }
+    activeModes[slot.screen] = slot.mode
     onChange?()
     return list
   }
@@ -190,14 +189,8 @@ extension EditorSession {
   }
 
   private func closeSlots(on screen: EditorScreen) -> Bool {
-    let targets: [DiffSlot] =
-      switch screen {
-      case .changes: [.changes, .changesCommit]
-      case .pullRequest: [.pullRequest, .pullRequestCommit]
-      case .files: []
-      }
     var closed = false
-    for slot in targets where diffList(in: slot) != nil {
+    for slot in DiffSlot.allCases where slot.screen == screen && diffList(in: slot) != nil {
       setSingle(nil, in: slot)
       releaseHeldList(in: slot, unless: nil)
       closed = true
@@ -234,7 +227,7 @@ extension EditorSession {
 
   /// 全スロットの差分の並びを手放し、全画面の表示モードを `.primary` へ戻す（通知しない）。
   func releaseDiffs() {
-    for slot in [DiffSlot.changes, .changesCommit, .pullRequest, .pullRequestCommit] {
+    for slot in DiffSlot.allCases {
       setSingle(nil, in: slot)
       releaseHeldList(in: slot, unless: nil)
     }

@@ -45,17 +45,18 @@ extension EditorPaneView {
   }
 
   /// コミット `oid` の一覧を開き、出自の画面を選ぶ。左列からの操作は選択を維持し、⌘P 等列外からは `revealsRow: true` で左列を合わせる。
+  /// 一覧をスロットに出してから詳細を読み込む（読み込みの確定が本体の整合を呼び戻しても、自動で出す一覧と競合しない）。
   func openCommitList(
     oid: String, origin: CommitOrigin, opening: ScmPanel.Opening, revealsRow: Bool = false
   ) {
     guard let group else { return }
-    commitDetails.load(oid)
     do {
       _ = try showCommitList(oid: oid, origin: origin)
     } catch {
       NSSound.beep()
       return
     }
+    commitDetails.load(oid)
     if revealsRow {
       revealListRow(.commit(oid: oid, origin: origin))
     } else {
@@ -88,28 +89,97 @@ extension EditorPaneView {
     focusBodyIfAsked(opening)
   }
 
-  /// 変更タブ下部の「未 push のコミット」押下——対象を展開・読み込みしてグラフタブで開き、左列の該当行へ焦点を渡す。
+  /// 変更タブ下部の「未 push のコミット」押下——グラフタブでそのコミットの一覧を開いて読み込む。グラフの列に行があれば
+  /// その行を展開して選び、焦点を列へ渡す。列に行が無い（グラフの窓の外か、グラフを読み終えていない）なら、列の選択を外して
+  /// 焦点を本体へ移す。
   func openUnpushedCommit(_ oid: String) {
     guard let group else { return }
-    commitDetails.load(oid)
-    scm.commitTree.expand(oid)
     guard (try? showCommitList(oid: oid, origin: .changes)) != nil else {
       NSSound.beep()
       return
     }
-    revealListRow(.commit(oid: oid, origin: .changes))
+    commitDetails.load(oid)
     group.editor.selectScreen(.changes)
+    guard scm.commitTree.commits.contains(where: { $0.oid == oid }) else {
+      scm.commitTree.select(nil)
+      diffAwaitingRow = nil
+      layoutSubtreeIfNeeded()
+      focusEditor()
+      return
+    }
+    scm.commitTree.expand(oid)
+    revealListRow(.commit(oid: oid, origin: .changes))
     returnFocus(to: .list)
   }
 
-  /// グラフ更新後に、消えたコミットの `.changesCommit` スロットを閉じて整合させる。
-  func graphDidApply() {
-    if let session = group?.editor, let graph = scm.graph,
-      let shownOid = session.commitOid(in: .changesCommit),
+  /// 本体に出ているコミットが一覧（Changes のグラフ・PR のコミット）から外れていれば、そのスロットを閉じるか決める。一覧が
+  /// 履歴（PR はその範囲）を全部持っていれば消えたと分かるので閉じ、窓・上限で省いた分があれば押し出されただけかもしれない
+  /// ので git に 1 度だけ問い、消えたと確定したときだけ閉じる（押し出されただけ・分からないなら閲覧を保つ）。閉じたら true。
+  func closeRemovedCommits(in session: EditorSession) -> Bool {
+    closeRemovedPullRequestCommit(in: session) || closeRemovedGraphCommit(in: session)
+  }
+
+  private func closeRemovedGraphCommit(in session: EditorSession) -> Bool {
+    guard let graph = scm.graph, let shownOid = session.commitOid(in: .changesCommit),
       !graph.commits.contains(where: { $0.oid == shownOid })
-    {
+    else {
+      graphCommitRemoval.clear()
+      return false
+    }
+    guard graph.hasMore else {
+      graphCommitRemoval.clear()
+      session.closeDiff(in: .changesCommit)
+      return true
+    }
+    guard let token = graphCommitRemoval.begin(GraphCommitRemovalKey(graph: graph, oid: shownOid))
+    else { return false }
+    scm.checkCommitInGraphScope(shownOid) { [weak self] inScope in
+      guard let self, inScope == false, graphCommitRemoval.isCurrent(token),
+        let session = group?.editor, session.commitOid(in: .changesCommit) == shownOid,
+        let graph = scm.graph, !graph.commits.contains(where: { $0.oid == shownOid })
+      else { return }
+      graphCommitRemoval.clear()
       session.closeDiff(in: .changesCommit)
     }
+    return false
+  }
+
+  private func closeRemovedPullRequestCommit(in session: EditorSession) -> Bool {
+    guard let state = pullRequest.state, let content = state.content,
+      session.pullRequestState === state,
+      let shownOid = session.commitOid(in: .pullRequestCommit),
+      !content.commits.contains(where: { $0.oid == shownOid })
+    else {
+      pullRequestCommitRemoval.clear()
+      return false
+    }
+    guard content.commitCount > content.commits.count else {
+      pullRequestCommitRemoval.clear()
+      session.closeDiff(in: .pullRequestCommit)
+      return true
+    }
+    guard case .ready(_, let ends) = state.bounds, let repo = state.repo else {
+      pullRequestCommitRemoval.clear()
+      return false
+    }
+    let key = PullRequestCommitRemovalKey(
+      state: ObjectIdentifier(state), ends: ends, oid: shownOid)
+    guard let token = pullRequestCommitRemoval.begin(key) else { return false }
+    repo.isCommitInRange(shownOid, after: ends.mergeBase, upTo: ends.head) { [weak self] inRange in
+      guard let self, inRange == false, pullRequestCommitRemoval.isCurrent(token),
+        let session = group?.editor, pullRequest.state === state,
+        session.pullRequestState === state,
+        session.commitOid(in: .pullRequestCommit) == shownOid,
+        let content = state.content, !content.commits.contains(where: { $0.oid == shownOid })
+      else { return }
+      pullRequestCommitRemoval.clear()
+      session.closeDiff(in: .pullRequestCommit)
+    }
+    return false
+  }
+
+  /// グラフを読み終えて列へ反映した——本体を整合させ（消えたコミットの一覧と個別はそこで閉じる）、今の項目を更新する。
+  func graphDidApply() {
     reconcileWithLists()
     refreshCurrentItem()
   }
@@ -117,7 +187,7 @@ extension EditorPaneView {
   /// コミット詳細が確定（`.loaded` / `.failed`）した——表示中の該当コミット一覧へファイル列と概要を反映し、今の項目を更新する。
   func commitDetailDidSettle(_ oid: String) {
     if let session = group?.editor {
-      for slot in [DiffSlot.changesCommit, .pullRequestCommit] {
+      for slot in DiffSlot.allCases where slot.mode == .commits {
         if let held = session.heldDiffList(in: slot),
           case .commit(let heldOid, let origin) = held.id,
           heldOid == oid,
@@ -149,33 +219,6 @@ extension EditorPaneView {
     }
   }
 
-  /// `showDiff(_:)` の `present` 直前で、裏にいる間に更新された保持済み一覧を最新のファイル列と先頭絵へ同期する。
-  func syncHeldDiffListBeforePresent(_ list: EditorDiffList) {
-    let slots: [DiffSlot] = [.changes, .changesCommit, .pullRequest, .pullRequestCommit]
-    guard let session = group?.editor,
-      let held = slots.compactMap({ session.heldDiffList(in: $0) }).first(where: {
-        $0.list === list
-      })
-    else { return }
-    switch held.id {
-    case .allChanges, .section:
-      if changesListPendingSync === list {
-        changesListPendingSync = nil
-        let files = ScmBodyRules.files(of: held.id, root: scm.root, in: scm.changes)
-        if list.files != files { list.setFiles(files) }
-      }
-      list.redrawLead()
-    case .commit(let oid, let origin):
-      if commitDetails.detail(oid: oid) != nil {
-        let files = commitFileKeys(oid: oid, origin: origin)
-        if list.files != files { list.setFiles(files) }
-      }
-      list.redrawLead()
-    case .pullRequestOverview(let state):
-      syncPullRequestOverviewList(list, of: state)
-    }
-  }
-
   private func makeCommitOverviewZone(
     oid: String, origin: CommitOrigin, language: @escaping () -> Language
   ) -> CommitOverviewZone {
@@ -197,6 +240,9 @@ extension EditorPaneView {
       }
     if let found = commits.first(where: { $0.oid == oid }) {
       return found
+    }
+    if origin == .changes, let unpushed = scm.unpushedCommitSummary(of: oid) {
+      return unpushed
     }
     if let detail = commitDetails.detail(oid: oid) {
       return CommitSummary(

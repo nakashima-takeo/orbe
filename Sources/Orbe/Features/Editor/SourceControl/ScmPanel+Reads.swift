@@ -1,10 +1,10 @@
 import Foundation
 
-/// Changes の画面を出している間の読み——グラフ・HEAD の push 済み・ステージ済みの行数。
+/// Changes の画面を出している間の読み——グラフ・未 push のコミット・HEAD の push 済み・ステージ済みの行数。
 extension ScmPanel {
   // MARK: - グラフと HEAD
 
-  /// グラフと HEAD の push 済みを読み直す（パネルを出している間だけ）。`remoteRefsMayHaveMoved` なら、HEAD の push 済みは読み
+  /// グラフと未 push のコミットと HEAD の push 済みを読み直す（パネルを出している間だけ）。`remoteRefsMayHaveMoved` なら、HEAD の push 済みは読み
   /// 終わるまで分からないとする（パネルを出した・再読込・remote 追跡 ref の変化・自分のネット操作の終わり）。git 管理下と
   /// 分かっていなければ（判定の前・管理外）、HEAD の push 済みを分からないにして返る（判定の後に管理下と分かれば、読みは
   /// 判定が済んだ知らせで始まる）。
@@ -15,6 +15,7 @@ extension ScmPanel {
       return
     }
     readGraph()
+    readUnpushed()
     readHead(remoteRefsMayHaveMoved: remoteRefsMayHaveMoved)
   }
 
@@ -48,6 +49,27 @@ extension ScmPanel {
     }
   }
 
+  /// 未 push のコミット（HEAD から届き、どの remote 追跡 ref からも届かないコミット）を新しい側から `unpushedLimit` 件読む。
+  /// グラフの窓は upstream が先に進んでいると上位を upstream が占めるので、グラフの結果から拾わない。読みは 1 本ずつで、
+  /// 走っている間の要求は「終わったらもう 1 回」に畳む。読めなければ前の結果を保つ。
+  private func readUnpushed() {
+    guard isShown, let repo = liveFiles?.repo else { return }
+    if unpushedJob.isRunning {
+      unpushedJob.again = true
+      return
+    }
+    unpushedJob.isRunning = true
+    repo.unpushedCommits(limit: unpushedLimit) { [weak self] read in
+      guard let self else { return }
+      unpushedJob.isRunning = false
+      if let read, read != unpushed { unpushed = read }
+      if unpushedJob.again {
+        unpushedJob.again = false
+        readUnpushed()
+      }
+    }
+  }
+
   /// HEAD のコミットと push 済みか（どれかの remote 追跡ブランチから届くか）を組で読む（グラフの口を通らない）。グラフの
   /// 50 件に HEAD が入る保証は無い（upstream が先に進んでいると上位を upstream が占める）ので、グラフの結果から拾わない。
   ///
@@ -75,7 +97,7 @@ extension ScmPanel {
   }
 
   /// グラフの列（`commitTree`）のコミット一覧を今のグラフから差し替える。
-  func updateGraphRows() {
+  private func updateGraphRows() {
     let summaries = (graph?.commits ?? []).map(CommitSummary.init)
     commitTree.setCommits(summaries, hasMore: graph?.hasMore ?? false)
   }
@@ -86,7 +108,7 @@ extension ScmPanel {
     readGraph()
   }
 
-  /// 再読込: status・グラフ・HEAD の push 済みと、追跡中の未完了コミット詳細を読み直す。
+  /// 再読込: status・グラフ・未 push のコミット・HEAD の push 済みと、追跡中の未完了コミット詳細を読み直す。
   func refresh() {
     liveFiles?.requestStatusRefresh()
     readGraphAndHead(remoteRefsMayHaveMoved: true)

@@ -1,8 +1,8 @@
 import AppKit
 import OrbeEditorCore
 
-/// ソース管理パネルの結線——行から一覧と個別を開く・区分の中身の差し替えに本体を追わせる・破棄の確認・グラフのタブへ切り替える
-/// ときの焦点・列の ⌘↑（コミットのポップアップを開く）。
+/// ソース管理パネルの結線——行から一覧と個別を開く・区分の中身の差し替えに本体を追わせる・破棄の確認・左列のタブの切り替え・
+/// 列（変更の列・グラフの列）の ⌘↑（コミットのポップアップを開く）。
 extension EditorPaneView {
   static func scmList(_ scm: ScmPanel) -> RowList<ScmListSource> {
     RowList(source: ScmListSource(panel: scm), rowHeight: Theme.Layout.editorRow)
@@ -173,12 +173,10 @@ extension EditorPaneView {
     }
   }
 
-  /// 変更の列の ⌘↑——どの行を選んでいても、何も選んでいなくても、コミットのポップアップを開く（開いていれば何もしない）。
-  /// 扱ったら true。
+  /// 列（変更の列・グラフの列）の ⌘↑——どの行を選んでいても、何も選んでいなくても、コミットのポップアップを開く（開いていれば
+  /// 何もしない）。絞り込みの欄では扱わない。扱ったら true。
   func handleSourceControlKey(_ event: NSEvent) -> Bool {
-    guard focusIsInSourceControl, scm.tab == .changes, scm.isChangesListFocused else {
-      return false
-    }
+    guard focusIsInSourceControl, scm.isListFocused else { return false }
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags == [.command], event.specialKey == .upArrow else { return false }
     commitPopup.open()

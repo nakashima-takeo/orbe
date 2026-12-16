@@ -51,7 +51,7 @@ struct PrPanelView: View {
         .padding(.horizontal, Theme.Space.beat)
         .padding(.bottom, Theme.Space.step)
     }
-    PrListHost(
+    RowListHost(
       list: list, rowsVersion: panel.rowsVersion, selection: panel.selection,
       emoji: fontResolver.emojiFont, wantsFocus: panel.filesFocusRequest
     )
@@ -186,28 +186,6 @@ private struct PrProgress: View {
     }
     .padding(.horizontal, 12)
     .padding(.bottom, 10)
-  }
-}
-
-/// PR のパネルの変更ファイルの列を SwiftUI に載せる。
-private struct PrListHost: NSViewRepresentable {
-  let list: RowList<PrListSource>
-  let rowsVersion: Int
-  let selection: PrRowID?
-  let emoji: NSFont?
-  let wantsFocus: Bool
-
-  func makeNSView(context: Context) -> RowList<PrListSource> { list }
-
-  func sizeThatFits(_ proposal: ProposedViewSize, nsView: RowList<PrListSource>, context: Context)
-    -> CGSize?
-  {
-    proposal.replacingUnspecifiedDimensions()
-  }
-
-  func updateNSView(_ list: RowList<PrListSource>, context: Context) {
-    list.update(
-      rowsVersion: rowsVersion, selection: selection, emoji: emoji, wantsFocus: wantsFocus)
   }
 }
 

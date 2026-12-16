@@ -1,19 +1,21 @@
 import Foundation
 
 /// ソース管理パネルの面ごとの状態——根のサービスの観測（status・git の状態）・件数・区分の中身と変更の列の行の組・グラフ・
-/// HEAD が push 済みか・ステージ済みの行数・選んでいるタブ・絞り込みの文字列・選択・変更の列と絞り込みの欄の焦点。worktree の
+/// 未 push のコミット・HEAD が push 済みか・ステージ済みの行数・選んでいるタブ・絞り込みの文字列・選択・変更の列と絞り込みの欄の焦点。worktree の
 /// 事実（メッセージ・操作・失敗）は `SourceControl` が持ち、ここは見せ方と観測だけ。タブと絞り込みは永続せず、根が替われば
 /// 面がパネルごと作り直す（タブは「変更」に戻る）。
 ///
 /// 面が見えている間（`isLive`）は根のサービスを握って status を受け、件数（上のバーの Changes の添え字）を出す。行の組み立て・グラフ・
-/// HEAD の push 済み・ステージ済みの行数の読み（→ `ScmPanel+Reads`）は、Changes の画面を出している間（`isShown`。左の列を閉じていても、
-/// タブに依らず）だけ行う——件数のために行を組ませず、ほかの画面のために git を起こさない。区分の中身と変更の列の行の組の組み立ては
-/// 裏で 1 本ずつ済ませ、main は結果を差し替えて列に行の版を渡すだけ。区分の中身は status が変わったときだけ作り直し、絞り込みの
-/// 打鍵では行の組だけを組み直す。グラフの列の行は高々数百行なので main で作る（→ `ScmRows`）。
+/// 未 push のコミット・HEAD の push 済み・ステージ済みの行数の読み（→ `ScmPanel+Reads`）は、Changes の画面を出している間（`isShown`。
+/// 左の列を閉じていても、タブに依らず）だけ行う——件数のために行を組ませず、ほかの画面のために git を起こさない。区分の中身と変更の列の
+/// 行の組の組み立ては裏で 1 本ずつ済ませ、main は結果を差し替えて列に行の版を渡すだけ。区分の中身は status が変わったときだけ
+/// 作り直し、絞り込みの打鍵では行の組だけを組み直す。グラフの列のコミットは共有のコミット一覧（`commitTree`）へ渡す。
 @MainActor @Observable
 final class ScmPanel {
   /// グラフを読む件数の刻み。
   static let graphPage = 50
+  /// 未 push のコミットを読む件数。
+  static let unpushedPage = 50
 
   /// 根（正準形）。
   let root: String
@@ -34,6 +36,8 @@ final class ScmPanel {
   /// グラフとその読み込み中状態。変えるのは `ScmPanel+Reads` の読みだけ。
   var graph: GitCommitGraph?
   var isReadingGraph = false
+  /// 未 push のコミット（グラフの窓に依らず読む。読めるまでは nil）。変えるのは `ScmPanel+Reads` の読みだけ。
+  var unpushed: GitUnpushedCommits?
   /// ステージ済みの行数と、それを読んだ時点のステージ済みの中身の鍵（`ScmChanges.stagedKey`）。ステージ済みが空なら nil。
   /// 変えるのは `ScmPanel+Reads` の読みだけ。
   var stagedLines: (key: Int, counts: GitLineCounts)?
@@ -101,6 +105,8 @@ final class ScmPanel {
   private var buildsChanges = false
   @ObservationIgnored var graphLimit = ScmPanel.graphPage
   @ObservationIgnored var graphJob = Job()
+  @ObservationIgnored var unpushedLimit = ScmPanel.unpushedPage
+  @ObservationIgnored var unpushedJob = Job()
   @ObservationIgnored var headJob = Job()
   @ObservationIgnored var isReadingStagedLines = false
   var headPush: (commit: String, isPushed: Bool)?
@@ -162,20 +168,35 @@ final class ScmPanel {
     observeListState(listState)
   }
 
-  /// 取得済みグラフに含まれる未 push のコミット。
-  var unpushedCommits: [GitGraphCommit] {
-    graph?.commits.filter { !$0.isPushed } ?? []
+  /// 未 push のコミット（新しい側から高々 `unpushedLimit` 件）。
+  var unpushedCommits: [GitUnpushedCommit] {
+    unpushed?.commits ?? []
   }
 
-  /// 取得済みグラフの全件が未 push かつさらに過去のコミットがあるか（「N+」表記に使う）。
+  /// 未 push のコミットが `unpushedLimit` 件より多い（「N+」表記に使う）。
   var unpushedCountHasMore: Bool {
-    guard let graph, graph.hasMore, !graph.commits.isEmpty else { return false }
-    return graph.commits.allSatisfy { !$0.isPushed }
+    unpushed?.hasMore ?? false
   }
 
-  /// コミット `oid` が未 push か（観測可能な `graph` から導く）。
+  /// コミット `oid` が未 push か（読んだ未 push のコミットに無ければ、グラフのその行から導く）。
   func isCommitUnpushed(_ oid: String) -> Bool {
-    graph?.commits.first { $0.oid == oid }.map { !$0.isPushed } ?? false
+    if unpushed?.commits.contains(where: { $0.oid == oid }) == true { return true }
+    return graph?.commits.first { $0.oid == oid }.map { !$0.isPushed } ?? false
+  }
+
+  /// 読んだ未 push のコミット `oid` の概要（無ければ nil）。グラフの窓の外の未 push のコミットを本体に出すときに使う。
+  func unpushedCommitSummary(of oid: String) -> CommitSummary? {
+    guard let commit = unpushed?.commits.first(where: { $0.oid == oid }) else { return nil }
+    return CommitSummary(
+      oid: commit.oid, subject: commit.subject, author: commit.author,
+      authoredAt: commit.authoredAt, isMerge: commit.isMerge, isUnpushed: true)
+  }
+
+  /// コミット `oid` が HEAD か upstream から届くか（グラフの窓の外へ押し出されただけか、履歴から消えたか）を問う。根の
+  /// サービスを握っていなければ、分からない（nil）と答える。
+  func checkCommitInGraphScope(_ oid: String, completion: @escaping (Bool?) -> Void) {
+    guard let repo = liveFiles?.repo else { return completion(nil) }
+    repo.isCommitInGraphScope(oid, completion: completion)
   }
 
   // MARK: - 観測
@@ -262,7 +283,7 @@ final class ScmPanel {
   /// 裏の結果を差し替え、待っている組み立てがあれば始める。区分の中身を作り直したときは、選んでいたファイルの行が区分の中身から
   /// 無くなっていれば選択を外す（ほかの行へは移さない。絞り込みで隠れているだけの行は、選択を保つ）。置き換えた区分の中身と行の組は
   /// 裏で手放す（数万行の解放を main に載せない。列が握る写しは列が裏で手放す）。行を組んだ（パネルを出している）なら、
-  /// ブランチの変化をグラフの列へ写し、ステージ済みの中身が変わっていれば行数を読み直す。
+  /// ステージ済みの中身が変わっていれば行数を読み直す。
   private func apply(
     branch: GitStatus.Branch?, count: Int, changes: ScmChanges?, layout: ScmLayout?,
     builtFrom: Int
@@ -310,13 +331,9 @@ final class ScmPanel {
     tab = next
   }
 
-  /// タブ切替直前およびパネル非表示時に、両タブの間引き・焦点状態・焦点要求を一括クリアする。
+  /// タブ切替直前に、両タブの間引き・焦点状態・焦点要求を一括クリアする（パネルが隠れたときと同じ）。
   func willChangeTab() {
-    navigation.drop()
-    isChangesListFocused = false
-    isFilterFocused = false
-    wantsChangesListFocus = false
-    commitTree.panelDidHide()
+    panelDidHide()
   }
 
   /// 絞り込みの文字列を `text` にする（区分の中身は作り直さず、行の組だけを組み直す）。
@@ -349,7 +366,7 @@ final class ScmPanel {
 
   /// 列へ焦点を入れる要求が残っていれば取り消す。
   func cancelListFocusRequest() {
-    wantsChangesListFocus = false
+    if wantsChangesListFocus { wantsChangesListFocus = false }
     commitTree.cancelFocusRequest()
   }
 
@@ -359,8 +376,12 @@ final class ScmPanel {
     isChangesListFocused = focused
   }
 
-  /// パネルが隠れた（隠れた view は焦点が抜けたことを知らせない）。
+  /// パネルが隠れた（隠れた view は焦点が抜けたことを知らせない）。両タブの間引き・焦点状態・焦点要求を落とす。
   func panelDidHide() {
-    willChangeTab()
+    navigation.drop()
+    if isChangesListFocused { isChangesListFocused = false }
+    if isFilterFocused { isFilterFocused = false }
+    if wantsChangesListFocus { wantsChangesListFocus = false }
+    commitTree.panelDidHide()
   }
 }
