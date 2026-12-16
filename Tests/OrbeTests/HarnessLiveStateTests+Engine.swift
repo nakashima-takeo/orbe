@@ -4,19 +4,28 @@ import XCTest
 
 @testable import Orbe
 
-/// 実行エンジン（`HarnessHub` / `HarnessSession`）の単調時計による完了メタ計測・全 8 ライブフェーズ導出・
-/// `activityStartedAt` 連続稼働収束・非表示子孫の軽量差分配信・偽イベント抑止・配送順を守る。
+/// 実行エンジン（`HarnessHub` / `HarnessSession`）の単調時計による完了メタ計測（親・子・再開）・
+/// 全ライブフェーズ導出・`activityStartedAt` 連続稼働収束とターン境界リセット・
+/// 非表示子孫の軽量差分配信・偽イベント抑止・配送順を守る。
 extension HarnessLiveStateTests {
-  /// 単調時計差分で `durationMs` を計測し（巻き戻りは 0 クランプ）、モデル原本値を DB へ永続化・再起動復元する。
+  /// 単調時計差分で `durationMs` を計測し（巻き戻りは 0 クランプ）、親・子双方の完了メタを
+  /// DB へ永続化・再読込復元し、`openResumed` 直後の完了フェーズ基準同期も満たす。
   func testTurnMetaMonotonicDurationAndRestartPersistence() throws {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }
+    let provider = StubHarnessContextProvider()
+    provider.registerRole(
+      HarnessRoleDefinition(
+        identity: HarnessRoleIdentity(name: "worker", source: .user),
+        prompt: "work", allowedSkills: [], allowedRoles: [],
+        assignment: HarnessRoleAssignment(kind: .codex, model: nil)))
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
 
     let hub = try Support.awaitMain {
       try await registry.openNew(
-        Support.makeOptions(kind: .claude, model: "fake-small", store: store))
+        Support.makeOptions(
+          kind: .claude, model: "fake-small", contextProvider: provider, store: store))
     }
     var uptime: TimeInterval = 100.0
     var step = 0
@@ -38,30 +47,28 @@ extension HarnessLiveStateTests {
     hub.submitHuman("!say second-meta")
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
-    let outcomes = hub.entries(forSession: "s1").compactMap { entry -> HarnessTurnMeta? in
-      if case .outcome(.completed(_, _, _, let meta)) = entry { return meta }
-      return nil
+    // 子セッション完了（reportedTo != nil）経路にも完了メタが記録される。
+    var childTick: TimeInterval = 900.0
+    hub.monotonicNow = {
+      childTick += 0.5
+      return childTick
     }
-    XCTAssertEqual(outcomes.count, 2)
-    XCTAssertEqual(
-      outcomes[0], HarnessTurnMeta(kind: .claude, model: "fake-small", durationMs: 2_346))
-    XCTAssertEqual(outcomes[1], HarnessTurnMeta(kind: .claude, model: "fake-small", durationMs: 0))
+    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say child-meta"]))
+    Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 4)
 
-    // DB 再読込後も完了メタが欠落なく復元される。
-    let loaded = try store.loadConversation(id: hub.conversationId)
-    let restoredOutcomes = loaded.sessions.first?.entries.compactMap { entry -> HarnessTurnMeta? in
-      if case .outcome(.completed(_, _, _, let meta)) = entry { return meta }
-      return nil
-    }
-    XCTAssertEqual(restoredOutcomes, outcomes)
+    try verifyTurnMetaPersistenceAndResumedBaseline(
+      hub: hub, store: store, registry: registry, provider: provider)
   }
 
-  /// 全ライブフェーズ遷移・許可待ち時の非リセット・子待ち連続保持・`.waitingParent`/`.waitingUser`/中断での `nil` 収束・
-  /// 予約入力連続ターン境界での時刻リセットを検証する。
+  /// 全ライブフェーズ遷移・許可待ち時の非リセット・予約入力連続ターン境界での時刻リセット・
+  /// 子待ち連続保持・`.waitingUser`/`.waitingParent`/`.failed`/中断での `nil` 収束を検証する。
   func testLivePhaseDerivationAndActivityStartedAtConvergence() throws {
     let dir = TestScratch.caseDir
-    let gate = dir.appendingPathComponent("phase-gate").path
-    let script = try makeLiveProgressScript(named: "live_phases.py", gatePath: gate)
+    let gate1 = dir.appendingPathComponent("phase-gate-1").path
+    let gate2 = dir.appendingPathComponent("phase-gate-2").path
+    let script = try makeLiveProgressScript(
+      named: "live_phases.py", gate1Path: gate1, gate2Path: gate2)
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
@@ -70,7 +77,8 @@ extension HarnessLiveStateTests {
 
     let registry = HarnessHubRegistry()
     defer {
-      FileManager.default.createFile(atPath: gate, contents: Data())
+      FileManager.default.createFile(atPath: gate1, contents: Data())
+      FileManager.default.createFile(atPath: gate2, contents: Data())
       Support.shutdownAll(registry)
     }
 
@@ -92,21 +100,23 @@ extension HarnessLiveStateTests {
       hub.liveProgress(forSession: "s1"),
       HarnessSessionLiveProgress(sessionId: "s1", phase: .idle, tool: nil, turnStartedAt: nil))
 
-    try verifyActivePhasesAndPermissionRetention(
-      hub: hub, gate: gate, clock: { clock }, setClock: { clock = $0 })
-    try verifyWaitingChildContinuousAndTerminalResets(
-      hub: hub, provider: provider, registry: registry)
+    try verifyActivePhasesPermissionRetentionAndQueuedTurnReset(
+      hub: hub, gate1: gate1, gate2: gate2, setClock: { clock = $0 })
+    try verifyWaitingChildContinuousAndTerminalResets(provider: provider, registry: registry)
   }
 
   /// 非表示子セッションの無変化チャンク（思考・テキスト・端末出力）で `.liveProgressChanged` が発火せず、
-  /// ツール切替・フェーズ変化でのみ発火すること、`startTurn`/`endTurn` 偽イベント抑止、および
+  /// フェーズ変化・並列ツール切替でのみ発火すること、`startTurn`/`endTurn` 偽イベント抑止、および
   /// `.liveProgressChanged` の `.pendingChanged` 先行配信を守る。
   func testHiddenChildDiffSuppressionNoFakeEndTurnAndEventOrdering() throws {
-    let gate = TestScratch.caseDir.appendingPathComponent("child-diff-gate").path
-    let script = try makeLiveProgressScript(named: "child_diff.py", gatePath: gate)
+    let gate1 = TestScratch.caseDir.appendingPathComponent("child-diff-gate-1").path
+    let gate2 = TestScratch.caseDir.appendingPathComponent("child-diff-gate-2").path
+    let script = try makeLiveProgressScript(
+      named: "child_diff.py", gate1Path: gate1, gate2Path: gate2)
     let registry = HarnessHubRegistry()
     defer {
-      FileManager.default.createFile(atPath: gate, contents: Data())
+      FileManager.default.createFile(atPath: gate1, contents: Data())
+      FileManager.default.createFile(atPath: gate2, contents: Data())
       Support.shutdownAll(registry)
     }
     let hub = try openHubWithScriptedChild(registry: registry, childScript: script)
@@ -134,18 +144,19 @@ extension HarnessLiveStateTests {
     Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
 
-    let progressTransitions = childEvents.compactMap { event -> (HarnessLivePhase, String?)? in
+    let transitions = childEvents.compactMap { event -> (HarnessLivePhase, String?)? in
       if case .liveProgress(_, let phase, let tool) = event {
         return (phase, tool?.summary)
       }
       return nil
     }
-    // 思考3チャンク → ツール1(端末出力3チャンク) → ツール1完了 → メッセージ3チャンク → endTurn(偽イベントなし)。
+    // 思考3チャンク → ツール1(出力3チャンク) → ツール2並列開始 → ツール2完了(ツール1へ復帰) →
+    // ツール1完了 → メッセージ3チャンク → endTurn(偽イベントなし)。
     XCTAssertEqual(
-      progressTransitions.map(\.0),
-      [.thinking, .runningTool, .waitingResponse, .streaming],
-      "無変化チャンクと endTurn で重複・偽の liveProgressChanged を発火しない")
-    XCTAssertEqual(progressTransitions[1].1, "cargo test")
+      transitions.map(\.0),
+      [.thinking, .runningTool, .runningTool, .runningTool, .waitingResponse, .streaming],
+      "無変化チャンクと startTurn/endTurn で重複・偽の liveProgressChanged を発火しない")
+    XCTAssertEqual(transitions.map(\.1), [nil, "cargo test", "README.md", "cargo test", nil, nil])
 
     for (idx, event) in childEvents.enumerated() {
       if case .liveProgress = event {
@@ -157,40 +168,56 @@ extension HarnessLiveStateTests {
     }
   }
 
-  private func openHubWithScriptedChild(
+  // MARK: - Helpers
+
+  private func verifyTurnMetaPersistenceAndResumedBaseline(
+    hub: HarnessHub,
+    store: HarnessConversationStore,
     registry: HarnessHubRegistry,
-    childScript: String
-  ) throws -> HarnessHub {
-    let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
-        identity: HarnessRoleIdentity(name: "scripted", source: .user),
-        prompt: "work", allowedSkills: [], allowedRoles: [],
-        assignment: HarnessRoleAssignment(kind: .claude, model: nil)))
-    return try Support.awaitMain {
-      try await registry.openNew(
-        Support.makeOptions(
-          kind: .codex,
-          launcher: { kind in
-            if kind == .codex {
-              return HarnessAdapterCommand(
-                executable: HarnessTestSupport.fakeACPPath,
-                arguments: ["--cli-style", "codex"],
-                environment: ["PATH": "/usr/bin:/bin"])
-            }
-            return HarnessAdapterCommand(
-              executable: childScript, arguments: [], environment: ["PATH": "/usr/bin:/bin"])
-          },
-          contextProvider: provider))
+    provider: StubHarnessContextProvider
+  ) throws {
+    let rootMetas = completedMetas(in: hub.entries(forSession: "s1"))
+    XCTAssertEqual(rootMetas.count, 4)
+    XCTAssertEqual(
+      rootMetas[0], HarnessTurnMeta(kind: .claude, model: "fake-small", durationMs: 2_346))
+    XCTAssertEqual(rootMetas[1], HarnessTurnMeta(kind: .claude, model: "fake-small", durationMs: 0))
+
+    let childMetas = completedMetas(in: hub.entries(forSession: "s2"))
+    XCTAssertEqual(childMetas.count, 1)
+    XCTAssertEqual(childMetas[0]?.kind, .codex)
+    XCTAssertEqual(childMetas[0]?.durationMs, 500)
+
+    let convId = hub.conversationId
+    // 全セッション停止で DB 同期を確定させた後に再読込・再開（実アプリ再起動と同手順）を検証する。
+    Support.shutdownAll(registry)
+    let loaded = try store.loadConversation(id: convId)
+    XCTAssertEqual(completedMetas(in: loaded.sessions[0].entries), rootMetas)
+    XCTAssertEqual(completedMetas(in: loaded.sessions[1].entries), childMetas)
+
+    let resumed = try Support.awaitMain {
+      try await registry.openResumed(
+        saved: loaded,
+        options: Support.makeResumeOptions(contextProvider: provider, store: store))
+    }
+    XCTAssertEqual(
+      resumed.liveProgress(forSession: "s1"),
+      HarnessSessionLiveProgress(sessionId: "s1", phase: .completed, tool: nil, turnStartedAt: nil))
+    XCTAssertEqual(
+      resumed.liveProgress(forSession: "s2"),
+      HarnessSessionLiveProgress(sessionId: "s2", phase: .completed, tool: nil, turnStartedAt: nil))
+  }
+
+  private func completedMetas(in entries: [HarnessEntry]) -> [HarnessTurnMeta?] {
+    entries.compactMap { entry -> HarnessTurnMeta?? in
+      if case .outcome(.completed(_, _, _, let meta)) = entry { return .some(meta) }
+      return nil
     }
   }
 
-  // MARK: - Helpers
-
-  private func verifyActivePhasesAndPermissionRetention(
+  private func verifyActivePhasesPermissionRetentionAndQueuedTurnReset(
     hub: HarnessHub,
-    gate: String,
-    clock: () -> Date,
+    gate1: String,
+    gate2: String,
     setClock: (Date) -> Void
   ) throws {
     let t1 = Date(timeIntervalSince1970: 2_000)
@@ -220,21 +247,30 @@ extension HarnessLiveStateTests {
       hub.liveProgress(forSession: "s1")?.tool,
       HarnessLiveToolDetail(verb: "Read", summary: "README.md"))
 
-    // 予約入力を積んでゲート解放 → 1 ターン目完了後に 2 ターン目が新時刻で連続開始する。
+    // 予約入力を積んで 1 ターン目を完了 → 2 ターン目稼働中に開始時刻が t2 へリセットされる。
     let t2 = Date(timeIntervalSince1970: 3_000)
     setClock(t2)
-    hub.submitHuman("FAST_DONE")
-    FileManager.default.createFile(atPath: gate, contents: Data())
+    hub.submitHuman("GATE_SECOND")
+    FileManager.default.createFile(atPath: gate1, contents: Data())
+    pumpMain(
+      until: {
+        hub.liveProgress(forSession: "s1")?.tool
+          == HarnessLiveToolDetail(verb: "Bash", summary: "second-turn")
+      },
+      "予約入力による 2 ターン目のツール実行へ到達")
+    XCTAssertEqual(
+      hub.liveProgress(forSession: "s1")?.turnStartedAt, t2,
+      "待ち空のターン完了直後の連続次ターンは旧時刻を引き継がず新時刻 t2 で開始する")
+
+    FileManager.default.createFile(atPath: gate2, contents: Data())
     Support.waitForOutcomes(in: hub, atLeast: 2)
     XCTAssertEqual(
       hub.liveProgress(forSession: "s1"),
       HarnessSessionLiveProgress(sessionId: "s1", phase: .completed, tool: nil, turnStartedAt: nil),
       "親通常完了後は .completed / turnStartedAt == nil")
-    XCTAssertEqual(clock(), t2)
   }
 
   private func verifyWaitingChildContinuousAndTerminalResets(
-    hub: HarnessHub,
     provider: StubHarnessContextProvider,
     registry: HarnessHubRegistry
   ) throws {
@@ -244,7 +280,7 @@ extension HarnessLiveStateTests {
     var clock = Date(timeIntervalSince1970: 4_000)
     hub2.now = { clock }
 
-    // 子が hang 中、親は .waitingChild で連続稼働開始時刻を維持する。
+    // 子が hang 中、親は .waitingChild で連続稼働開始時刻を維持し、中断で .idle / nil 収束。
     let hangChild = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say hi\n!hang"])
     hub2.submitHuman(hangChild)
     pumpMain(until: { hub2.sessionSnapshot(id: "s1")?.state == .waitingChild }, "親 waitingChild")
@@ -252,7 +288,6 @@ extension HarnessLiveStateTests {
     XCTAssertEqual(parentProgress.phase, .waitingChild)
     XCTAssertEqual(parentProgress.turnStartedAt, Date(timeIntervalSince1970: 4_000))
 
-    // 中断で .idle / nil 収束。
     clock = Date(timeIntervalSince1970: 4_500)
     _ = hub2.interrupt()
     pumpMain(until: { hub2.sessionSnapshot(id: "s1")?.state == .cancelled }, "中断完了")
@@ -260,68 +295,54 @@ extension HarnessLiveStateTests {
       hub2.liveProgress(forSession: "s1"),
       HarnessSessionLiveProgress(sessionId: "s1", phase: .idle, tool: nil, turnStartedAt: nil))
 
+    try verifyWaitingUserFailedAndDeadlockResets(hub: hub2, setClock: { clock = $0 })
+  }
+
+  private func verifyWaitingUserFailedAndDeadlockResets(
+    hub: HarnessHub,
+    setClock: (Date) -> Void
+  ) throws {
+    // AskUserQuestion 完了後の .waitingUser は非連続扱いで .idle / turnStartedAt == nil へ収束する。
+    setClock(Date(timeIntervalSince1970: 5_000))
+    let askUser = try Support.toolLine(
+      "AskUserQuestion",
+      [
+        "questions": [
+          [
+            "question": "どちらにしますか", "header": "選択",
+            "options": [["label": "A", "description": "案A"]], "multiSelect": false,
+          ]
+        ]
+      ])
+    hub.submitHuman(askUser)
+    pumpMain(until: { hub.sessionSnapshot(id: "s1")?.state == .waitingUser }, "親 waitingUser")
+    XCTAssertEqual(
+      hub.liveProgress(forSession: "s1"),
+      HarnessSessionLiveProgress(sessionId: "s1", phase: .idle, tool: nil, turnStartedAt: nil),
+      ".waitingUser では .idle / turnStartedAt == nil へ収束する")
+    let qId = try XCTUnwrap(hub.currentInquiry?.id)
+    let outcomesBeforeAnswer = Support.outcomeCount(in: hub)
+    try hub.answer(inquiryId: qId, with: .question(answers: ["A"]))
+    Support.waitForOutcomes(in: hub, atLeast: outcomesBeforeAnswer + 1)
+
+    // 親ターン失敗（.failed）も .idle / turnStartedAt == nil へ収束する。
+    let outcomesBeforeFail = Support.outcomeCount(in: hub)
+    hub.submitHuman("!stop max_tokens")
+    Support.waitForOutcomes(in: hub, atLeast: outcomesBeforeFail + 1)
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.state, .failed)
+    XCTAssertEqual(
+      hub.liveProgress(forSession: "s1"),
+      HarnessSessionLiveProgress(sessionId: "s1", phase: .idle, tool: nil, turnStartedAt: nil))
+
     // AskParent 膠着（.waitingParent）では .idle / turnStartedAt == nil へ収束する。
     let askParent = try Support.toolLine("AskParent", ["question": "help"])
     let startParentWaiter = try Support.toolLine("Agent", ["role": "worker", "prompt": askParent])
-    hub2.submitHuman(startParentWaiter)
-    pumpMain(until: { !hub2.deadlockedChildIds.isEmpty }, "waitingParent 膠着成立")
-    let waitingChildId = try XCTUnwrap(hub2.deadlockedChildIds.first)
+    hub.submitHuman(startParentWaiter)
+    pumpMain(until: { !hub.deadlockedChildIds.isEmpty }, "waitingParent 膠着成立")
+    let waitingChildId = try XCTUnwrap(hub.deadlockedChildIds.first)
     XCTAssertEqual(
-      hub2.liveProgress(forSession: waitingChildId),
+      hub.liveProgress(forSession: waitingChildId),
       HarnessSessionLiveProgress(
         sessionId: waitingChildId, phase: .idle, tool: nil, turnStartedAt: nil))
-  }
-
-  private func makeLiveProgressScript(named name: String, gatePath: String) throws -> String {
-    let gateLit = HarnessEngineTests.jsonLiteral(gatePath)
-    let lines: [String] = [
-      "import json, os, sys, time",
-      HarnessTestSupport.signalSafeStdinReader,
-      "def send(obj): print(json.dumps(obj), flush=True)",
-      "def upd(sid, u): send({'jsonrpc':'2.0','method':'session/update','params':{'sessionId':sid,'update':u}})",
-      "caps = {'sessionCapabilities':{'resume':{},'systemPrompt':{}}}",
-      "init_res = {'protocolVersion':1,'agentInfo':{'name':'live-py','version':'1'},'agentCapabilities':caps}",
-      "mo = \(HarnessTestSupport.defaultModeConfigOptionPython)",
-      "for line in iter_stdin_lines():",
-      "  msg = json.loads(line)",
-      "  m, mid = msg.get('method'), msg.get('id')",
-      "  if m == 'initialize': send({'jsonrpc':'2.0','id':mid,'result':init_res})",
-      "  elif m in ('session/new','session/resume'):",
-      "    sid = msg.get('params',{}).get('sessionId','live-s1')",
-      "    send({'jsonrpc':'2.0','id':mid,'result':{'sessionId':sid,'configOptions':[mo]}})",
-      "  elif m == 'session/prompt':",
-      "    sid = msg['params']['sessionId']",
-      "    txt = ''.join(b.get('text','') for b in msg['params'].get('prompt',[]))",
-      "    if 'GATE_PHASES' in txt:",
-      "      upd(sid, {'sessionUpdate':'agent_thought_chunk','content':{'type':'text','text':'方針を考える'}})",
-      "      tc = {'toolCallId':'tc-p','title':'gate-perm','kind':'execute'}",
-      "      opt = [{'optionId':'allow','name':'Allow','kind':'allow_once'}]",
-      "      send({'jsonrpc':'2.0','id':'p1','method':'session/request_permission',",
-      "            'params':{'sessionId':sid,'toolCall':tc,'options':opt}})",
-      "      for r in iter_stdin_lines():",
-      "        if json.loads(r).get('id') == 'p1': break",
-      "      u_r = {'sessionUpdate':'tool_call','toolCallId':'tc-r','title':'README.md',",
-      "             'kind':'read','status':'in_progress'}",
-      "      upd(sid, u_r)",
-      "      while not os.path.exists(\(gateLit)): time.sleep(0.01)",
-      "      upd(sid, {'sessionUpdate':'tool_call_update','toolCallId':'tc-r','status':'completed'})",
-      "      upd(sid, {'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'done1'}})",
-      "    elif 'MULTI_CHUNK' in txt:",
-      "      for chunk in ('思考1', '思考2', '思考3'):",
-      "        upd(sid, {'sessionUpdate':'agent_thought_chunk','content':{'type':'text','text':chunk}})",
-      "      u_b = {'sessionUpdate':'tool_call','toolCallId':'tc-b','title':'cargo test',",
-      "             'kind':'execute','status':'in_progress'}",
-      "      upd(sid, u_b)",
-      "      for out in ('line1\\n', 'line2\\n', 'line3\\n'):",
-      "        delta = {'terminal_output_delta':{'data':out}}",
-      "        upd(sid, {'sessionUpdate':'tool_call_update','toolCallId':'tc-b','_meta':delta})",
-      "      upd(sid, {'sessionUpdate':'tool_call_update','toolCallId':'tc-b','status':'completed'})",
-      "      for chunk in ('回答1', '回答2', '回答3'):",
-      "        upd(sid, {'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':chunk}})",
-      "    else:",
-      "      upd(sid, {'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'ok'}})",
-      "    send({'jsonrpc':'2.0','id':mid,'result':{'stopReason':'end_turn'}})",
-    ]
-    return try HarnessTestSupport.makePythonScript(named: name, body: lines.joined(separator: "\n"))
   }
 }

@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 単位 `u1`（`live-state-engine`）の純ロジック・永続互換・エンジン進捗・ストリーム導出・タブ接続中投影を守る。
+/// ハーネスのライブ進捗導出・完了メタ互換・非表示子差分配信・確認ドック裏稼働判定・接続中状態投影を守る。
 ///
 /// 壊れると何が起きるか。完了メタが空メタ化や負値で DB 往復を壊し、既存 v2 会話が読めなくなる。
 /// ライブフェーズやツール詳細・思考抜粋がログ行と食い違う。非表示子の無変化チャンクで不要更新が連発する。
@@ -20,7 +20,8 @@ final class HarnessLiveStateTests: OrbeTestCase {
     try Support.stageBundledOrbeMcp()
   }
 
-  /// `HarnessTurnMeta` の非空不変条件・負値クランプ・フラット JSON 書出・既存 v2 欠落互換・部分欠落往復を守る。
+  /// `HarnessTurnMeta` の非空不変条件・負値クランプ・フラット JSON 書出・既存 v2 欠落互換・
+  /// 部分欠落・`durationMs == 0` 境界の往復を守る。
   func testTurnMetaNonEmptyInvariantFlatJSONAndV2BackwardCompatibility() throws {
     XCTAssertNil(
       HarnessTurnMeta(kind: nil, model: nil, durationMs: nil),
@@ -53,11 +54,12 @@ final class HarnessLiveStateTests: OrbeTestCase {
     XCTAssertNil(reencoded["model"])
     XCTAssertNil(reencoded["durationMs"])
 
-    // 部分欠落（model 未取得）も正常復号・往復する。
-    let partialJSON =
-      #"{"durationMs":3200,"held":false,"kind":"codex","outcome":"completed","type":"outcome","waits":[]}"#
-    let decodedPartial = try JSONDecoder().decode(HarnessEntry.self, from: Data(partialJSON.utf8))
-    let expectedPartial = HarnessTurnMeta(kind: .codex, model: nil, durationMs: 3_200)
+    // 部分欠落（model 未取得）と下限境界 durationMs == 0 も正常復号・往復する。
+    let zeroPartialJSON =
+      #"{"durationMs":0,"held":false,"kind":"codex","outcome":"completed","type":"outcome","waits":[]}"#
+    let decodedPartial = try JSONDecoder().decode(
+      HarnessEntry.self, from: Data(zeroPartialJSON.utf8))
+    let expectedPartial = HarnessTurnMeta(kind: .codex, model: nil, durationMs: 0)
     XCTAssertEqual(
       decodedPartial,
       .outcome(.completed(waits: [], reportedTo: nil, held: false, meta: expectedPartial)))
@@ -103,52 +105,60 @@ final class HarnessLiveStateTests: OrbeTestCase {
     }
   }
 
-  /// `HarnessToolEntry` の表示動詞・単一 diff パス補完を守る。
-  func testToolDetailVerbAndSummaryMatchingLogs() {
-    struct VerbCase {
+  /// `HarnessToolEntry.liveDetail`（ライブ帯・チップ）の表示動詞・単一 diff パス補完・無害化が
+  /// `HarnessStreamEntryMapper.mapToolLog`（ログ行）と一致することを守る。
+  func testToolLiveDetailMatchesLogMappingVerbAndDiffSummary() {
+    struct ToolCase {
+      let title: String
       let kind: String?
       let content: [HarnessACPToolContent]
-      let expected: String
+      let verb: String
+      let summary: String
     }
-    let verbCases: [VerbCase] = [
-      .init(kind: "edit", content: [], expected: "Edit"),
-      .init(kind: "READ", content: [], expected: "Read"),
-      .init(kind: "execute", content: [], expected: "Bash"),
-      .init(kind: "search", content: [], expected: "Search"),
-      .init(kind: "fetch", content: [], expected: "Fetch"),
+    let diffA = HarnessACPToolContent.diff(path: "Sources/Foo.swift", oldText: "a", newText: "b")
+    let diffB = HarnessACPToolContent.diff(path: "Sources/Bar.swift", oldText: nil, newText: "c")
+    let dirtyDiff = HarnessACPToolContent.diff(
+      path: "src/\u{202E}a\n.swift", oldText: nil, newText: "x")
+    let cases: [ToolCase] = [
       .init(
-        kind: "other", content: [.diff(path: "a.swift", oldText: "a", newText: "b")],
-        expected: "Edit"),
-      .init(kind: nil, content: [], expected: "Tool"),
+        title: "Write", kind: "edit", content: [diffA], verb: "Edit",
+        summary: "Write  Sources/Foo.swift"),
+      .init(
+        title: "Foo.swift", kind: "READ", content: [diffA], verb: "Read",
+        summary: "Sources/Foo.swift"),
+      .init(
+        title: "Edit Sources/Foo.swift", kind: "edit", content: [diffA], verb: "Edit",
+        summary: "Edit Sources/Foo.swift"),
+      .init(title: "", kind: "other", content: [diffA], verb: "Edit", summary: "Sources/Foo.swift"),
+      .init(
+        title: "Edit files", kind: "edit", content: [diffA, diffB], verb: "Edit",
+        summary: "Edit files"),
+      .init(title: "swift test", kind: "execute", content: [], verb: "Bash", summary: "swift test"),
+      .init(title: "grep", kind: "search", content: [], verb: "Search", summary: "grep"),
+      .init(title: "GET", kind: "fetch", content: [], verb: "Fetch", summary: "GET"),
+      .init(title: "misc", kind: nil, content: [], verb: "Tool", summary: "misc"),
+      .init(
+        title: "edit\n\u{202E}", kind: "edit", content: [dirtyDiff], verb: "Edit",
+        summary: "edit  src/a .swift"),
     ]
-    for item in verbCases {
+    let context = makeToolLogContext()
+    let loc = LocalizationStore(language: .ja)
+    for (idx, item) in cases.enumerated() {
       let entry = HarnessToolEntry(
-        id: "t", title: "run", kind: item.kind, status: .inProgress, content: item.content,
-        output: "")
-      XCTAssertEqual(entry.displayVerb, item.expected)
+        id: "t\(idx)", title: item.title, kind: item.kind, status: .inProgress,
+        content: item.content, output: "")
+      let detail = entry.liveDetail
+      let log = HarnessStreamEntryMapper.mapToolLog(
+        id: "l\(idx)", tool: entry, isPending: true, context: context)
+      XCTAssertEqual(detail, HarnessLiveToolDetail(verb: item.verb, summary: item.summary))
+      XCTAssertEqual(log.verb.resolve(with: loc), detail.verb, "ログ行とライブ詳細の動詞が一致する")
+      XCTAssertEqual(log.main.resolve(with: loc), detail.summary, "ログ行とライブ詳細の要約が一致する")
     }
-
-    let singleDiff = HarnessToolEntry(
-      id: "t1", title: "Write", kind: "edit", status: .inProgress,
-      content: [.diff(path: "Sources/Foo.swift", oldText: nil, newText: "x")], output: "")
-    XCTAssertEqual(singleDiff.displaySummary, "Write  Sources/Foo.swift")
-
-    let suffixMatch = HarnessToolEntry(
-      id: "t2", title: "Foo.swift", kind: "edit", status: .inProgress,
-      content: [.diff(path: "Sources/Foo.swift", oldText: nil, newText: "x")], output: "")
-    XCTAssertEqual(suffixMatch.displaySummary, "Sources/Foo.swift")
-
-    let multiDiff = HarnessToolEntry(
-      id: "t3", title: "Edit files", kind: "edit", status: .inProgress,
-      content: [
-        .diff(path: "a.swift", oldText: nil, newText: "1"),
-        .diff(path: "b.swift", oldText: nil, newText: "2"),
-      ], output: "")
-    XCTAssertEqual(multiDiff.displaySummary, "Edit files")
   }
 
-  /// `HarnessTranscript` の思考抜粋（空行スキップ・上限 120）と `activeWorkingPhase` の優先順を守る。
-  func testThoughtExcerptAndActiveWorkingPhasePriority() {
+  /// `HarnessTranscript` の思考抜粋（空行・制御文字スキップ、分割到着、上限 120）と
+  /// `activeWorkingPhase`・並列実行中ツール切替・完了後遅延更新での非復帰を守る。
+  func testThoughtExcerptAndActiveWorkingPhaseWithParallelToolsAndDelayedUpdates() {
     XCTAssertEqual(
       HarnessTranscript.extractThoughtExcerpt(from: "\n   \n\u{0007}\n  最初の思考行  \n2 行目"),
       "最初の思考行")
@@ -160,52 +170,83 @@ final class HarnessLiveStateTests: OrbeTestCase {
     let transcript = HarnessTranscript()
     transcript.startTurn()
     XCTAssertEqual(transcript.activeWorkingPhase, .waitingResponse)
-    transcript.apply(.agentThoughtChunk("設計を確認"), kind: .claude, exposedTools: [])
+
+    // 空行のみの先頭思考チャンク → 本文 1 行目到着 → 2 行目追加でも 1 行目を維持。
+    transcript.apply(.agentThoughtChunk("\n  \n"), kind: .claude, exposedTools: [])
     XCTAssertEqual(transcript.activeWorkingPhase, .thinking)
+    XCTAssertNil(transcript.activeThoughtExcerpt)
+    transcript.apply(.agentThoughtChunk("設計を確認"), kind: .claude, exposedTools: [])
+    XCTAssertEqual(transcript.activeThoughtExcerpt, "設計を確認")
+    transcript.apply(.agentThoughtChunk("\n2行目の詳細"), kind: .claude, exposedTools: [])
     XCTAssertEqual(transcript.activeThoughtExcerpt, "設計を確認")
 
+    verifyParallelToolDetailAndDelayedUpdate(in: transcript)
+  }
+
+  private func verifyParallelToolDetailAndDelayedUpdate(in transcript: HarnessTranscript) {
     transcript.apply(
       .toolCall(
         HarnessACPToolCallInfo(
-          toolCallId: "t1", title: "swift test", name: nil, kind: "execute",
+          toolCallId: "t1", title: "README.md", name: nil, kind: "read",
           status: .inProgress, content: nil, rawInput: nil, meta: nil)),
       kind: .claude, exposedTools: [])
     XCTAssertEqual(transcript.activeWorkingPhase, .runningTool)
     XCTAssertEqual(
-      transcript.activeToolDetail, HarnessLiveToolDetail(verb: "Bash", summary: "swift test"))
+      transcript.activeToolDetail, HarnessLiveToolDetail(verb: "Read", summary: "README.md"))
     XCTAssertNil(transcript.activeThoughtExcerpt)
 
+    // 2 本目のツール並列開始で最後発へ切り替わり、message 到着時は streaming が最優先。
+    transcript.apply(
+      .toolCall(
+        HarnessACPToolCallInfo(
+          toolCallId: "t2", title: "swift test", name: nil, kind: "execute",
+          status: .inProgress, content: nil, rawInput: nil, meta: nil)),
+      kind: .claude, exposedTools: [])
+    XCTAssertEqual(
+      transcript.activeToolDetail, HarnessLiveToolDetail(verb: "Bash", summary: "swift test"))
     transcript.apply(.agentMessageChunk("回答本文"), kind: .claude, exposedTools: [])
     XCTAssertEqual(transcript.activeWorkingPhase, .streaming, "実行中ツール併存でも message が最優先")
 
+    // 後発 t2 完了で進行中発話が確定し、残存ツール t1 へ戻る。t1 完了で応答待ちへ戻る。
+    transcript.apply(
+      .toolCallUpdate(
+        HarnessACPToolCallInfo(
+          toolCallId: "t2", title: nil, name: nil, kind: nil, status: .completed,
+          content: nil, rawInput: nil, meta: nil)),
+      kind: .claude, exposedTools: [])
+    XCTAssertEqual(transcript.activeWorkingPhase, .runningTool)
+    XCTAssertEqual(
+      transcript.activeToolDetail, HarnessLiveToolDetail(verb: "Read", summary: "README.md"))
     transcript.apply(
       .toolCallUpdate(
         HarnessACPToolCallInfo(
           toolCallId: "t1", title: nil, name: nil, kind: nil, status: .completed,
           content: nil, rawInput: nil, meta: nil)),
       kind: .claude, exposedTools: [])
-    XCTAssertEqual(transcript.activeWorkingPhase, .waitingResponse, "ツール完了直後は応答待ちへ戻る")
+    XCTAssertEqual(transcript.activeWorkingPhase, .waitingResponse, "全ツール完了直後は応答待ちへ戻る")
+    XCTAssertNil(transcript.activeToolDetail)
+
+    // 完了済みツールへの遅延 content 到着で runningTool へ戻らない。
+    transcript.apply(
+      .toolCallUpdate(
+        HarnessACPToolCallInfo(
+          toolCallId: "t1", title: nil, name: nil, kind: nil, status: nil,
+          content: [.text("late output")], rawInput: nil, meta: nil)),
+      kind: .claude, exposedTools: [])
+    XCTAssertEqual(transcript.activeWorkingPhase, .waitingResponse)
+    XCTAssertNil(transcript.activeToolDetail)
   }
 
-  /// `HarnessSessionState` の 4 述語（`isWorkingState`・`isActiveExecution`・`isWaitingInput`・
-  /// `requiresCloseConfirmation`）を 10 値すべてで検証する。
-  func testSessionStateClassificationPredicatesAcrossAllTenStates() {
-    let working: Set<HarnessSessionState> = [.connecting, .working, .waitingChild, .waitingParent]
-    let active: Set<HarnessSessionState> = [.connecting, .working]
-    let waitingInput: Set<HarnessSessionState> = [.permission, .waitingUser]
-    let all: [HarnessSessionState] = [
-      .connecting, .working, .permission, .waitingUser, .waitingParent, .waitingChild,
-      .done, .cancelled, .failed, .idle,
-    ]
-    for state in all {
-      XCTAssertEqual(state.isWorkingState, working.contains(state), state.rawValue)
-      XCTAssertEqual(state.isActiveExecution, active.contains(state), state.rawValue)
-      XCTAssertEqual(state.isWaitingInput, waitingInput.contains(state), state.rawValue)
-      XCTAssertEqual(
-        state.requiresCloseConfirmation,
-        working.contains(state) || waitingInput.contains(state),
-        state.rawValue)
-    }
+  private func makeToolLogContext() -> HarnessStreamEntryMapper.Context {
+    HarnessStreamEntryMapper.Context(
+      isRootSession: true,
+      sessionsById: [:],
+      activeGroups: [],
+      activeInquiries: [],
+      sessionWaits: [],
+      markdownBlocks: { _ in [] },
+      diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) }
+    )
   }
 
   private func seedEntriesForV2Test(_ rows: [(String, [HarnessEntry])]) {

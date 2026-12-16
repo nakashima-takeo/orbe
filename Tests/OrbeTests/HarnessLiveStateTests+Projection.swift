@@ -5,11 +5,11 @@ import XCTest
 @testable import Orbe
 
 /// `HarnessTabBody` の接続中 `"working"` 投影・`batchProjection`・`attachHub`（`firstInput` 有無）・
-/// `detachForClose` 遮断、および `WindowController` 統合（タブバー・TopBar・`list_tabs`・`wait_for_event`・
-/// `finalizeHarnessForTermination` 先行終了ガード）を守る。
+/// `finishConnectTask` 世代保護・`detachForClose` 遮断、および `WindowController` 統合（タブバー・TopBar・
+/// Worktree 集約・`list_tabs`・`wait_for_event`・`finalizeHarnessForTermination` 先行終了ガード）を守る。
 extension HarnessLiveStateTests {
-  /// `HarnessTabBody` の接続開始・連続開始・取消・`attachHub`（`firstInput` あり/なし）・`detachForClose` で
-  /// フリッカーや重複 emit や誤 `clear` が起きないことを検証する。
+  /// `HarnessTabBody` の接続開始・連続開始・`finishConnectTask` トークン保護・`attachHub`（`firstInput` あり/なし）・
+  /// 失敗/取消復帰・`detachForClose` でフリッカーや重複 emit や誤 `clear` が起きないことを検証する。
   func testTabBodyConnectingProjectionBatchingAttachHubAndDetachGuard() throws {
     let convId = UUID()
     let registry = HarnessHubRegistry()
@@ -32,82 +32,49 @@ extension HarnessLiveStateTests {
 
     let gate = AsyncGate()
     defer { gate.release() }
-    body.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
+    var staleToken: UInt64 = 0
+    var activeToken: UInt64 = 0
+    body.beginConnectTask { token in
+      staleToken = token
+      return Task { _ = await gate.wait(resumeOnCancel: true) }
+    }
     XCTAssertEqual(transitions, ["working"])
     let connectingAt = try XCTUnwrap(body.projectedStatus?.stateChangedAt)
 
-    // 連続 beginConnectTask（内部で旧タスク取消）でもフリッカーしない。
+    // 連続 beginConnectTask（内部で旧タスク取消）でもフリッカーせず、旧トークン終了は無視する。
     clock = Date(timeIntervalSince1970: 1_500)
-    body.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
-    XCTAssertEqual(transitions, ["working"], "旧タスク取消＋新タスク開始でフリッカーしない")
+    body.beginConnectTask { token in
+      activeToken = token
+      return Task { _ = await gate.wait(resumeOnCancel: true) }
+    }
+    body.finishConnectTask(token: staleToken)
+    XCTAssertEqual(transitions, ["working"], "旧タスク取消＋新タスク開始・旧トークン終了でフリッカーしない")
     XCTAssertEqual(body.projectedStatus?.stateChangedAt, connectingAt)
 
-    // firstInput ありの attachHub は "working" 継続・stateChangedAt 維持・重複 emit なし。
+    // firstInput ありの attachHub は "working" 継続・stateChangedAt 維持・遅延 finishConnectTask も no-op。
     body.setPendingFirstInput("!say hi\n!hang")
     clock = Date(timeIntervalSince1970: 2_000)
     body.attachHub(hub)
+    body.finishConnectTask(token: activeToken)
     XCTAssertEqual(
-      transitions, ["working"], "firstInput あり attachHub で working → idle → working フリッカーなし")
+      transitions, ["working"], "firstInput あり attachHub と後続 finishConnectTask でフリッカーなし")
     XCTAssertEqual(body.projectedStatus?.stateChangedAt, connectingAt)
     _ = hub.interrupt()
     pumpMain(until: { body.projectedStatus?.state == "idle" }, "interrupt 後の idle 復帰")
 
-    // 別ボディで firstInput なし attachHub: "working" → "idle" へ 1 回で遷移し固着しない。
-    let hub2 = try Support.awaitMain {
-      try await registry.openNew(Support.makeOptions())
-    }
-    let body2 = HarnessTabBody(
-      conversationId: try XCTUnwrap(UUID(uuidString: hub2.conversationId)),
-      cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(), binding: .fresh())
-    var transitions2: [String?] = []
-    body2.onProjectionChange = { transitions2.append($0.current?.state) }
-    body2.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
-    XCTAssertEqual(transitions2, ["working"])
-    body2.attachHub(hub2)
-    XCTAssertEqual(transitions2, ["working", "idle"], "firstInput なし attachHub で idle へ 1 回遷移")
-
-    // cancelResumeTask による未接続復帰、および detachForClose の誤 emit 遮断。
-    let body3 = HarnessTabBody(
-      conversationId: UUID(), cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
-      binding: .fresh())
-    var transitions3: [String?] = []
-    body3.onProjectionChange = { transitions3.append($0.current?.state) }
-    body3.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
-    body3.cancelResumeTask()
-    XCTAssertEqual(transitions3, ["working", nil], "接続取消で clear が 1 回出る")
-    body3.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
-    transitions3.removeAll()
-    body3.detachForClose()
-    XCTAssertTrue(transitions3.isEmpty, "detachForClose では onProjectionChange を発火しない")
-    XCTAssertNil(body3.projectedStatus)
-    body2.detachForClose()
+    try verifySavedAttachFailureCancelAndDetachGuard(registry: registry, gate: gate)
   }
 
-  /// 親の再開接続中（`body.isConnecting`）はタブ・TopBar ロールアップ・`list_tabs`・`wait_for_event` が
-  /// `"working"` を観測し（通知音なし）、接続失敗で `"clear"` へ戻る。
+  /// 親の再開接続中（`body.isConnecting`）はタブ・TopBar ロールアップ・Worktree 集約・`list_tabs`・
+  /// `wait_for_event` が `"working"` を観測し（通知音なし）、接続失敗で `"clear"` へ戻る。
+  /// （対: `testFinalizeHarnessForTerminationSuppressesClearEmitWhileConnecting` の否定条件は、
+  /// ここで失敗時 `clear` が制御キューへ同期配送されて届くことを前提とする）
   func testWindowControllerConnectingProjectsWorkingAcrossSurfacesAndClearsOnFailure() throws {
     let dir = TestScratch.caseDir.path
-    let convId = UUID()
-    seedSavedConversation(id: convId, cwd: dir)
-
     let gate = AsyncGate()
     defer { gate.release() }
-    let file = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "main", rootPath: dir, activeTab: 0,
-          tabs: [
-            .terminal(cwd: dir),
-            .harness(cwd: dir, conversationId: convId),
-          ])
-      ])
-    try JSONEncoder().encode(file).write(to: workspacesFile())
-
-    let wc = WindowController(window: OrbeWindowFake()) { _, _, _, _ in
-      _ = await gate.wait(resumeOnCancel: true)
-      throw HarnessHubError.hubClosed
-    }
+    let wc = try makeGatedResumeWindowController(
+      dir: dir, includeLeadingTerminal: true, gate: gate, errorToThrow: HarnessHubError.hubClosed)
     defer {
       wc.finalizeHarnessForTermination()
       gate.release()
@@ -136,6 +103,7 @@ extension HarnessLiveStateTests {
 
     XCTAssertEqual(harnessTab.agentState, "working", "接続中ハーネスタブは working を投影する")
     XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces)["working"], 1, "TopBar ロールアップへ計上される")
+    XCTAssertEqual(wc.worktreeAgents.agents[dir]?.state, .working, "Worktree 集約も接続中 working を反映する")
     let listed = try wc.controlListTabs(workspaceId: wc.current.id).get()
     let row = try XCTUnwrap(listed.first { $0["tabId"] as? Int == harnessTab.id })
     XCTAssertEqual(row["agentState"] as? String, "working", "list_tabs も接続中 working を返す")
@@ -147,32 +115,25 @@ extension HarnessLiveStateTests {
     // 接続失敗で nil（clear）へ戻る。
     gate.release()
     pumpMain(until: { harnessTab.agentState == nil }, "接続失敗後に投影が消去される")
+    wc.flushChrome()
+    XCTAssertNil(wc.worktreeAgents.agents[dir], "接続失敗後は Worktree 集約からも消える")
     let clearEvt = try XCTUnwrap(
-      (wire.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any])
+      (wire.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any],
+      "接続失敗時は agent_state: clear が制御キューへ同期配送される（これが成り立たなくなれば "
+        + "testFinalizeHarnessForTerminationSuppressesClearEmitWhileConnecting の barrier 判定も成り立たない）"
+    )
     XCTAssertEqual(clearEvt["value"] as? String, "clear")
   }
 
   /// `finalizeHarnessForTermination()` 直接呼出時は冒頭の `markTerminating()` 先行と
   /// `handleHarnessProjectionChange` ガードにより、接続中タブの `cancelResumeTask()` で誤 `clear` を emit しない。
+  /// 否定条件はタイムアウト待機せず、制御キュー順序に基づく `wire.barrier()` で決定論的に検証する。
   func testFinalizeHarnessForTerminationSuppressesClearEmitWhileConnecting() throws {
     let dir = TestScratch.caseDir.path
-    let convId = UUID()
-    seedSavedConversation(id: convId, cwd: dir)
     let gate = AsyncGate()
     defer { gate.release() }
-    let file = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "main", rootPath: dir, activeTab: 0,
-          tabs: [.harness(cwd: dir, conversationId: convId)])
-      ])
-    try JSONEncoder().encode(file).write(to: workspacesFile())
-
-    let wc = WindowController(window: OrbeWindowFake()) { _, _, _, _ in
-      _ = await gate.wait(resumeOnCancel: true)
-      throw CancellationError()
-    }
+    let wc = try makeGatedResumeWindowController(
+      dir: dir, includeLeadingTerminal: false, gate: gate, errorToThrow: CancellationError())
     let tab = try XCTUnwrap(wc.current.tabs.first)
     pumpMain(until: { gate.hasEntered && tab.agentState == "working" }, "接続中 working 到達")
 
@@ -180,18 +141,96 @@ extension HarnessLiveStateTests {
     defer { wire.teardown() }
     wire.send([
       "jsonrpc": "2.0", "id": 9, "method": "wait_for_event",
-      "params": ["kinds": ["agent_state"], "tabId": tab.id, "timeoutMs": 50],
+      "params": ["kinds": ["agent_state"], "tabId": tab.id],
     ])
     wire.barrier()
+
     wc.finalizeHarnessForTermination()
-    let resp = try XCTUnwrap(wire.nextResponse()?["result"] as? [String: Any])
-    XCTAssertEqual(
-      resp["timedOut"] as? Bool, true,
-      "finalizeHarnessForTermination 冒頭の markTerminating() で clear 誤 emit を抑止する")
+    XCTAssertNil(tab.agentState, "前提: cancelResumeTask によりタブ投影自体は消去される")
+    // emit が起きていれば制御キュー上で barrier より先に待機応答が届き barrier が失敗する。
+    wire.barrier()
     gate.release()
   }
 
   // MARK: - Helpers
+
+  private func makeGatedResumeWindowController(
+    dir: String,
+    includeLeadingTerminal: Bool,
+    gate: AsyncGate,
+    errorToThrow: Error
+  ) throws -> WindowController {
+    let convId = UUID()
+    seedSavedConversation(id: convId, cwd: dir)
+    var tabs: [TabState] = []
+    if includeLeadingTerminal { tabs.append(.terminal(cwd: dir)) }
+    tabs.append(.harness(cwd: dir, conversationId: convId))
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [WorkspaceState(name: "main", rootPath: dir, activeTab: 0, tabs: tabs)])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    return WindowController(window: OrbeWindowFake()) { _, _, _, _ in
+      _ = await gate.wait(resumeOnCancel: true)
+      throw errorToThrow
+    }
+  }
+
+  private func verifySavedAttachFailureCancelAndDetachGuard(
+    registry: HarnessHubRegistry,
+    gate: AsyncGate
+  ) throws {
+    let dir = TestScratch.caseDir.path
+    // .saved 結合での接続中投影 → firstInput なし attachHub（1 回 idle 遷移）→ 遅延 finishConnectTask no-op。
+    let hub2 = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions())
+    }
+    let convId2 = try XCTUnwrap(UUID(uuidString: hub2.conversationId))
+    let stamp = Date(timeIntervalSince1970: 1_760_000_000)
+    let saved = HarnessSavedConversation(
+      id: convId2.uuidString, cwd: dir, workspaceId: Support.defaultWorkspaceId,
+      workspaceRootPath: dir, title: "再開", createdAt: stamp, updatedAt: stamp, closure: nil,
+      sessions: [])
+    let body2 = HarnessTabBody(
+      conversationId: convId2, cwd: dir, hostView: HarnessTabHostView(),
+      binding: .saved(saved, failure: nil))
+    defer { body2.detachForClose() }
+    var transitions2: [String?] = []
+    body2.onProjectionChange = { transitions2.append($0.current?.state) }
+    var savedToken: UInt64 = 0
+    body2.beginConnectTask { token in
+      savedToken = token
+      return Task { _ = await gate.wait(resumeOnCancel: true) }
+    }
+    XCTAssertEqual(transitions2, ["working"], ".saved 接続試行中も working を投影する")
+    body2.attachHub(hub2)
+    body2.finishConnectTask(token: savedToken)
+    XCTAssertEqual(transitions2, ["working", "idle"], "firstInput なし attachHub で idle へ 1 回遷移")
+
+    // 失敗後の finishConnectTask、cancelResumeTask、および detachForClose の誤 emit 遮断。
+    let body3 = HarnessTabBody(
+      conversationId: UUID(), cwd: dir, hostView: HarnessTabHostView(), binding: .fresh())
+    var transitions3: [String?] = []
+    body3.onProjectionChange = { transitions3.append($0.current?.state) }
+    var failToken: UInt64 = 0
+    body3.beginConnectTask { token in
+      failToken = token
+      return Task { _ = await gate.wait(resumeOnCancel: true) }
+    }
+    body3.binding = .fresh(failure: .other("connect failed"))
+    body3.finishConnectTask(token: failToken)
+    XCTAssertEqual(transitions3, ["working", nil], "接続失敗後の finishConnectTask で clear が 1 回出る")
+
+    transitions3.removeAll()
+    body3.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
+    body3.cancelResumeTask()
+    XCTAssertEqual(transitions3, ["working", nil], "接続取消で clear が 1 回出る")
+
+    body3.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
+    transitions3.removeAll()
+    body3.detachForClose()
+    XCTAssertTrue(transitions3.isEmpty, "detachForClose では onProjectionChange を発火しない")
+    XCTAssertNil(body3.projectedStatus)
+  }
 
   private func seedSavedConversation(id: UUID, cwd: String) {
     let stamp = Date(timeIntervalSince1970: 1_760_000_000)
