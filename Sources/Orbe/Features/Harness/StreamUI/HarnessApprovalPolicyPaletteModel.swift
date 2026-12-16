@@ -8,10 +8,24 @@ final class HarnessApprovalPolicyPaletteModel {
     let kind: HarnessAgentKind
     let currentPolicy: HarnessApprovalPolicy
     let blocker: HarnessApprovalPolicySwitchBlocker?
+    let hasRunningNextTurnApprovalSession: Bool
+
+    init(
+      kind: HarnessAgentKind,
+      currentPolicy: HarnessApprovalPolicy,
+      blocker: HarnessApprovalPolicySwitchBlocker?,
+      hasRunningNextTurnApprovalSession: Bool = false
+    ) {
+      self.kind = kind
+      self.currentPolicy = currentPolicy
+      self.blocker = blocker
+      self.hasRunningNextTurnApprovalSession = hasRunningNextTurnApprovalSession
+    }
   }
 
   private enum RowEntry {
     case failure
+    case notice
     case policy(HarnessApprovalPolicy)
 
     var policy: HarnessApprovalPolicy? {
@@ -138,10 +152,21 @@ final class HarnessApprovalPolicyPaletteModel {
       rows.append(.init(label: err, chevron: false, enabled: false, failure: true))
       entries.append(.failure)
     }
+    if snapshot.hasRunningNextTurnApprovalSession {
+      let noticeText = localization.string(.harnessApprovalPaletteNextTurnNotice)
+      rows.append(
+        PaletteModel.RowItem(
+          label: noticeText,
+          chevron: false,
+          enabled: false,
+          customContent: AnyView(HarnessApprovalPolicyNextTurnNoticeRow(text: noticeText))
+        )
+      )
+      entries.append(.notice)
+    }
 
     let enabled = effectiveBlocker == nil
     for policy in HarnessApprovalPolicy.allCases {
-      let rowIndex = rows.count
       let isCurrent = policy == snapshot.currentPolicy
       let labelText = localization.string(policy.labelKey)
       let detailText = localization.string(policy.descriptionKey)
@@ -155,9 +180,6 @@ final class HarnessApprovalPolicyPaletteModel {
           detail: detailText,
           customContent: AnyView(
             HarnessApprovalPolicyPaletteRowView(
-              render: render,
-              rowIndex: rowIndex,
-              enabled: enabled,
               policy: policy,
               isCurrent: isCurrent,
               label: labelText,
@@ -216,17 +238,42 @@ final class HarnessApprovalPolicyPaletteModel {
   }
 }
 
+/// 承認ポリシーパレットの次ターン反映案内行（`codex` / `agy` 進行中ターン存在時）。
+private struct HarnessApprovalPolicyNextTurnNoticeRow: View {
+  let text: String
+
+  var body: some View {
+    HStack(alignment: .center, spacing: Theme.Space.note) {
+      MarkGlyph(
+        kind: .warning,
+        width: Theme.Layout.harnessInquiryGlyphSize,
+        color: Color.theme.stateWaiting
+      )
+      Text(verbatim: text)
+        .font(Font.theme.meta)
+        .foregroundStyle(Color.theme.textSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, Theme.Space.step)
+    .padding(.vertical, Theme.Space.note)
+    .background(Color.theme.harnessBannerWarningBg)
+    .overlay(
+      RoundedRectangle(cornerRadius: Theme.Radius.sm)
+        .stroke(Color.theme.stateWaiting.opacity(0.35), lineWidth: Theme.Stroke.hairline)
+    )
+    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
+  }
+}
+
 /// 承認ポリシーパレットの 1 行カスタムビュー（`●` 揃え・`確認なし` の警告グリフと注意色・補足説明）。
 private struct HarnessApprovalPolicyPaletteRowView: View {
-  let render: PaletteModel
-  let rowIndex: Int
-  let enabled: Bool
   let policy: HarnessApprovalPolicy
   let isCurrent: Bool
   let label: String
   let detail: String
 
-  private var isSelected: Bool { enabled && render.selected == rowIndex }
+  @Environment(\.paletteRowSelected) private var isSelected
 
   private var labelColor: Color {
     if policy == .never { return Color.theme.danger }

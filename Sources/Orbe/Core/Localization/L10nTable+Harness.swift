@@ -167,6 +167,7 @@ extension L10n {
     .harnessLogNoteGroupWaitingTurnEnd: ("ターン終了待ち・保留", "Waiting turn end · Held"),
     .harnessLogNoteGroupWaitingSessions: ("%@ 待ち・保留", "Waiting %@ · Held"),
     .harnessLogNoteModelSwitched: ("切替", "Switched"),
+    .harnessLogNoteApprovalSwitchedNextTurn: ("切替（次ターン反映）", "Switched (next turn)"),
     .harnessLogNoteModelFallback: ("フォールバック", "Fallback"),
     .harnessLogNoteModelRejected: ("拒否", "Rejected"),
     .harnessLogNoteCountOne: ("%lld 件", "%lld item"),
@@ -226,6 +227,10 @@ extension L10n {
     .harnessLogDetailApprovalPolicy: ("承認ポリシー: %@", "Approval policy: %@"),
     .harnessLogDetailRequestedMode: ("要求モード: %@", "Requested mode: %@"),
     .harnessLogDetailAppliedMode: ("適用モード: %@", "Applied mode: %@"),
+    .harnessLogDetailApprovalNextTurn: (
+      "進行中のターンは次ターンから反映されます（即座に止めるには中断してください）。",
+      "Active turns will apply this change on the next turn (stop the conversation to interrupt immediately)."
+    ),
     .harnessLogDetailWaitChild: ("子 %@ の完了待ち", "Waiting for child %@"),
     .harnessLogDetailWaitParent: ("親の応答待ち", "Waiting for parent response"),
     .harnessLogDetailWaitUser: ("質問 %@ の回答待ち", "Waiting for answer to %@"),

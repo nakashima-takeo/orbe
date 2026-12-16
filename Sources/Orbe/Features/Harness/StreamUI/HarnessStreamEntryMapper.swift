@@ -325,13 +325,17 @@ extension HarnessStreamEntryMapper {
     let note: HarnessDisplayText
     switch entry.result {
     case .switched:
-      dot = .done
+      dot = entry.appliesOnNextTurn ? .warning : .done
       if let safeApplied, let safeRequested, safeApplied != safeRequested {
         main = .joined(separator: " · ", [.key(entry.policy.labelKey), .raw(safeApplied)])
       } else {
         main = .key(entry.policy.labelKey)
       }
-      note = .key(.harnessLogNoteModelSwitched)
+      note = .key(
+        entry.appliesOnNextTurn
+          ? .harnessLogNoteApprovalSwitchedNextTurn
+          : .harnessLogNoteModelSwitched
+      )
     case .fallback:
       dot = .warning
       let arrow = [safeRequested, safeApplied].compactMap { $0 }.joined(separator: " → ")
@@ -353,6 +357,9 @@ extension HarnessStreamEntryMapper {
     }
     if let safeApplied {
       body.appendDetailLine(.formatString(.harnessLogDetailAppliedMode, safeApplied))
+    }
+    if entry.appliesOnNextTurn {
+      body.appendDetailLine(.key(.harnessLogDetailApprovalNextTurn))
     }
     return makeLog(
       id: id, dot: dot, verb: .key(.harnessLogVerbApprovalPolicy), main: main, note: note,

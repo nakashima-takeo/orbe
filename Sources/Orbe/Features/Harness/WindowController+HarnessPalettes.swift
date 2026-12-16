@@ -177,7 +177,8 @@ extension WindowController {
     return HarnessApprovalPolicyPaletteModel.Snapshot(
       kind: kind,
       currentPolicy: hub.approvalPolicy,
-      blocker: hub.approvalPolicySwitchBlocker
+      blocker: hub.approvalPolicySwitchBlocker,
+      hasRunningNextTurnApprovalSession: hub.hasRunningNextTurnApprovalSession
     )
   }
 }

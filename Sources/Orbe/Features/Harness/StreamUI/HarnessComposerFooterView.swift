@@ -215,33 +215,27 @@ extension HarnessComposerFooterView {
   private var approvalPolicyStatusButton: some View {
     let policy = stream.approvalPolicy
     let label = localization.string(policy.labelKey)
-    return Button {
+    let isNextTurnWarning = policy != .never && stream.hasUnappliedStrictApprovalDowngrade
+    let button = Button {
       stream.openApprovalPolicyPalette()
     } label: {
       HStack(spacing: Theme.Space.tick) {
         if policy == .never {
-          HStack(spacing: Theme.Space.tick) {
-            MarkGlyph(
-              kind: .warning,
-              width: Theme.Layout.harnessInquiryGlyphSize,
-              color: Color.theme.danger
-            )
-            Text(verbatim: label)
-              .font(Font.theme.harnessStatusLine)
-              .foregroundStyle(Color.theme.danger)
-          }
-          .padding(.horizontal, Theme.Space.note)
-          .padding(.vertical, Theme.Space.hair)
-          .background(
-            stream.isLive && isApprovalPolicyHovered
-              ? Color.theme.tintRed : Color.theme.harnessBannerDangerBg
+          approvalPolicyPill(
+            text: label,
+            foreground: Color.theme.danger,
+            background: stream.isLive && isApprovalPolicyHovered
+              ? Color.theme.tintRed : Color.theme.harnessBannerDangerBg,
+            border: Color.theme.danger.opacity(0.35)
           )
-          .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.sm)
-              .stroke(Color.theme.danger.opacity(0.35), lineWidth: Theme.Stroke.hairline)
+        } else if isNextTurnWarning {
+          approvalPolicyPill(
+            text: localization.format(.harnessStatusApprovalNextTurn, label),
+            foreground: Color.theme.stateWaiting,
+            background: Color.theme.harnessBannerWarningBg,
+            border: Color.theme.stateWaiting.opacity(0.45)
           )
-          .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
-          .opacity(stream.isLive ? 1 : Theme.Opacity.dormant)
+          .opacity(stream.isLive && isApprovalPolicyHovered ? Theme.Opacity.pressed : 1)
         } else {
           Text(verbatim: label)
             .font(Font.theme.harnessStatusLine)
@@ -260,6 +254,41 @@ extension HarnessComposerFooterView {
     .buttonStyle(.plain)
     .disabled(!stream.isLive)
     .onHover { isApprovalPolicyHovered = $0 }
+
+    return Group {
+      if isNextTurnWarning {
+        button.help(localization.string(.harnessStatusApprovalNextTurnHelp))
+      } else {
+        button
+      }
+    }
+  }
+
+  private func approvalPolicyPill(
+    text: String,
+    foreground: Color,
+    background: Color,
+    border: Color
+  ) -> some View {
+    HStack(spacing: Theme.Space.tick) {
+      MarkGlyph(
+        kind: .warning,
+        width: Theme.Layout.harnessInquiryGlyphSize,
+        color: foreground
+      )
+      Text(verbatim: text)
+        .font(Font.theme.harnessStatusLine)
+        .foregroundStyle(foreground)
+    }
+    .padding(.horizontal, Theme.Space.note)
+    .padding(.vertical, Theme.Space.hair)
+    .background(background)
+    .overlay(
+      RoundedRectangle(cornerRadius: Theme.Radius.sm)
+        .stroke(border, lineWidth: Theme.Stroke.hairline)
+    )
+    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
+    .opacity(stream.isLive ? 1 : Theme.Opacity.dormant)
   }
 
   private var sessionsStatusButton: some View {

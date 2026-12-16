@@ -254,8 +254,8 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 承認ポリシーパレット（選択移動・拒否エラー・切替中ブロック）と確認ドックからの `確認なし` 昇格遷移。
-  func testHarnessApprovalPolicyFlow() throws {
+  /// 承認ポリシーパレット（選択移動・次ターン反映案内・拒否エラー・切替中ブロック）。
+  func testHarnessApprovalPolicyPaletteFlow() throws {
     let paletteSize = NSSize(width: 680, height: 520)
     let palette = DesignSceneFixtures.harnessApprovalPolicyPaletteModel(currentPolicy: .auto)
     try flow(
@@ -264,17 +264,34 @@ extension DesignFlowSnapshotTests {
       steps: [
         ("open_auto", {}),
         ("select_never", { palette.render.move(1) }),
-        ("rejected_error", { palette.setError("子セッション s2（codex）は承認ポリシー「確認なし」に対応するモードを備えていません。") }),
+        (
+          "next_turn_notice",
+          {
+            palette.update(
+              snapshot: .init(
+                kind: .codex, currentPolicy: .never, blocker: nil,
+                hasRunningNextTurnApprovalSession: true))
+          }
+        ),
+        (
+          "rejected_error",
+          { palette.setError("親セッション（codex）は承認ポリシー「確認なし」に対応するモードを備えていません。") }
+        ),
         (
           "blocked_switching",
           {
             palette.setError(nil)
             palette.update(
-              snapshot: .init(kind: .claude, currentPolicy: .auto, blocker: .switching))
+              snapshot: .init(
+                kind: .codex, currentPolicy: .auto, blocker: .switching,
+                hasRunningNextTurnApprovalSession: true))
           }
         ),
       ])
+  }
 
+  /// 確認ドックからの `確認なし` 昇格および `codex` 進行中ターン引き下げ時の次ターン反映注意ピル遷移。
+  func testHarnessApprovalPolicyDockFlow() throws {
     let model = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: [DesignSceneFixtures.harnessSamplePermissionInquiry()],
       hasRunningTurn: true,
@@ -311,6 +328,13 @@ extension DesignFlowSnapshotTests {
               hasRunningTurn: false,
               approvalPolicy: .never
             )
+            model.reloadAll()
+          }),
+        InteractiveFlowStep(
+          label: "downgraded_next_turn",
+          action: {
+            let nextTurn = DesignSceneFixtures.harnessApprovalPolicyNextTurnDowngradeModel()
+            model.previewSource = nextTurn.previewSource
             model.reloadAll()
           }),
       ]

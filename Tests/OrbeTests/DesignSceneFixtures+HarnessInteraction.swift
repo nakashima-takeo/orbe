@@ -178,24 +178,72 @@ extension DesignSceneFixtures {
   }
 
   static func harnessApprovalPolicyPaletteModel(
+    kind: HarnessAgentKind = .claude,
     currentPolicy: HarnessApprovalPolicy = .auto,
     withError: Bool = false,
-    blocker: HarnessApprovalPolicySwitchBlocker? = nil
+    blocker: HarnessApprovalPolicySwitchBlocker? = nil,
+    hasRunningNextTurnApprovalSession: Bool = false
   ) -> HarnessApprovalPolicyPaletteModel {
     let palette = HarnessApprovalPolicyPaletteModel(
       workspaceId: UUID(),
       tabId: 1,
       snapshot: HarnessApprovalPolicyPaletteModel.Snapshot(
-        kind: .claude,
+        kind: kind,
         currentPolicy: currentPolicy,
-        blocker: blocker
+        blocker: blocker,
+        hasRunningNextTurnApprovalSession: hasRunningNextTurnApprovalSession
       ),
       localization: LocalizationStore(language: .ja)
     )
     if withError {
-      palette.setError("子セッション s2（codex）は承認ポリシー「確認なし」に対応するモードを備えていません。")
+      palette.setError("親セッション（\(kind.rawValue)）は承認ポリシー「確認なし」に対応するモードを備えていません。")
     }
     return palette
+  }
+
+  static func harnessApprovalPolicyNextTurnDowngradeModel() -> HarnessStreamModel {
+    let sessions: [HarnessStreamSessionSummary] = [
+      HarnessStreamSessionSummary(
+        id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
+        model: "gpt-5.4", state: .working, isConnected: true)
+    ]
+    let entriesBySession: [String: [HarnessEntry]] = [
+      "s1": [
+        .delivered(items: [
+          HarnessDeliveredItem(
+            kind: .human, summary: "リファクタリングと全テストの修正を進めてください",
+            shown: "リファクタリングと全テストの修正を進めてください")
+        ]),
+        .approvalPolicy(
+          HarnessApprovalPolicyEntry(
+            result: .switched,
+            policy: .ask,
+            requestedMode: "workspace-write",
+            appliedMode: "workspace-write",
+            error: nil,
+            appliesOnNextTurn: true
+          )
+        ),
+        .message(
+          text: "現在のターンは開始時のモードのまま継続中です。次ターンから `確認あり` が適用されます。"),
+      ]
+    ]
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      cwd: "/Users/demo/github/orbe",
+      sessions: sessions,
+      entriesBySession: entriesBySession,
+      inquiries: [],
+      approvalPolicy: .ask,
+      hasUnappliedStrictApprovalDowngrade: true
+    )
+    model.configurePreviewInteraction(
+      isLive: true,
+      hasRunningTurn: true,
+      approvalPolicy: .ask,
+      hasUnappliedStrictApprovalDowngrade: true
+    )
+    return model
   }
 
   static func harnessApprovalPolicyNeverModel() -> HarnessStreamModel {

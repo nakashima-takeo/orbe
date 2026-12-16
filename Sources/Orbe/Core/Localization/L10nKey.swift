@@ -1965,6 +1965,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogNoteGroupWaitingTurnEnd
   case harnessLogNoteGroupWaitingSessions
   case harnessLogNoteModelSwitched
+  case harnessLogNoteApprovalSwitchedNextTurn
   case harnessLogNoteModelFallback
   case harnessLogNoteModelRejected
   case harnessLogNoteCountOne
@@ -2009,6 +2010,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogDetailApprovalPolicy
   case harnessLogDetailRequestedMode
   case harnessLogDetailAppliedMode
+  case harnessLogDetailApprovalNextTurn
   case harnessLogDetailWaitChild
   case harnessLogDetailWaitParent
   case harnessLogDetailWaitUser
@@ -2059,6 +2061,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStatusSessionRunningOne
   case harnessStatusSessionRunningMore
   case harnessStatusWaitingCount
+  case harnessStatusApprovalNextTurn
+  case harnessStatusApprovalNextTurnHelp
   case harnessModelPalettePlaceholder
   case harnessModelPaletteHintSwitch
   case harnessModelPaletteHintSelect
@@ -2080,6 +2084,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessSessionCurrentTag
   case harnessSessionWaitingBadge
   case harnessApprovalPaletteBreadcrumb
+  case harnessApprovalPaletteNextTurnNotice
   case harnessApprovalPaletteErrorFallback
   case harnessApprovalBlockerClosing
   case harnessApprovalBlockerSwitching

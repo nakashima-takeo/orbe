@@ -74,6 +74,11 @@ extension L10n {
     ),
     .harnessStatusSessionRunningMore: ("%@ ほか %lld", "%@ +%lld"),
     .harnessStatusWaitingCount: ("待ち %lld", "%lld waiting"),
+    .harnessStatusApprovalNextTurn: ("%@ · 次ターン反映", "%@ · Next turn"),
+    .harnessStatusApprovalNextTurnHelp: (
+      "進行中のターンは確認なしのまま継続しています。即座に止めるには中断してください。",
+      "An active turn is still running without confirmation. Stop the conversation to interrupt immediately."
+    ),
     .harnessModelPalettePlaceholder: ("モデルを絞り込み", "Filter models"),
     .harnessModelPaletteHintSwitch: ("切替", "Switch"),
     .harnessModelPaletteHintSelect: ("選択", "Select"),
@@ -119,6 +124,10 @@ extension L10n {
     .harnessSessionCurrentTag: ("閲覧中", "Viewing"),
     .harnessSessionWaitingBadge: ("待ち %lld", "%lld waiting"),
     .harnessApprovalPaletteBreadcrumb: ("承認ポリシー", "Approval Policy"),
+    .harnessApprovalPaletteNextTurnNotice: (
+      "進行中のターンは次ターンから反映されます（即座に止めるには中断してください）。",
+      "Active turns will apply changes on the next turn (stop the conversation to interrupt immediately)."
+    ),
     .harnessApprovalPaletteErrorFallback: (
       "承認ポリシーの切り替えに失敗しました。",
       "Failed to switch the approval policy."

@@ -52,6 +52,7 @@ final class HarnessStreamModel {
     var isModelSwitching = false
     var approvalPolicy: HarnessApprovalPolicy = .auto
     var isApprovalPolicySwitching = false
+    var hasUnappliedStrictApprovalDowngrade = false
     var queuedHumanInputs: [String] = []
   }
 
@@ -73,6 +74,7 @@ final class HarnessStreamModel {
   var isModelSwitching = false
   var approvalPolicy: HarnessApprovalPolicy = .auto
   var isApprovalPolicySwitching = false
+  var hasUnappliedStrictApprovalDowngrade = false
   var queuedHumanInputs: [String] = []
   private(set) var inspectedSessionId: String?
   private(set) var expandAllLogs = false
@@ -363,6 +365,7 @@ extension HarnessStreamModel {
     expandAllLogs: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     isApprovalPolicySwitching: Bool = false,
+    hasUnappliedStrictApprovalDowngrade: Bool = false,
     actions: HarnessStreamActions = .none,
     localization: LocalizationStore = LocalizationStore(language: .systemDefault)
   ) -> HarnessStreamModel {
@@ -376,7 +379,8 @@ extension HarnessStreamModel {
       inquiries: inquiries,
       waitsBySession: waitsBySession,
       approvalPolicy: approvalPolicy,
-      isApprovalPolicySwitching: isApprovalPolicySwitching
+      isApprovalPolicySwitching: isApprovalPolicySwitching,
+      hasUnappliedStrictApprovalDowngrade: hasUnappliedStrictApprovalDowngrade
     )
     let model = HarnessStreamModel(
       preview: source, actions: actions, localization: localization)

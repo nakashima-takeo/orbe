@@ -168,26 +168,6 @@ extension HarnessStreamModel {
     actions.onOpenSessionsPalette()
   }
 
-  /// プレビュー・スナップショット向けにライブ稼働・切替中・送信待ち状態を設定する。
-  func configurePreviewInteraction(
-    isLive: Bool? = nil,
-    hasRunningTurn: Bool = false,
-    isModelSwitching: Bool = false,
-    approvalPolicy: HarnessApprovalPolicy? = nil,
-    isApprovalPolicySwitching: Bool = false,
-    queuedHumanInputs: [String] = []
-  ) {
-    guard var source = previewSource else { return }
-    source.isLiveOverride = isLive
-    source.hasRunningTurn = hasRunningTurn
-    source.isModelSwitching = isModelSwitching
-    if let approvalPolicy { source.approvalPolicy = approvalPolicy }
-    source.isApprovalPolicySwitching = isApprovalPolicySwitching
-    source.queuedHumanInputs = queuedHumanInputs
-    previewSource = source
-    syncRuntimeSnapshot()
-  }
-
   /// 主窓 `OrbeWindow.sendEvent` 単一関門から届く非変換時 `.keyDown` を優先順に一元裁定する。
   func handleLocalKeyDown(_ event: NSEvent) -> Bool {
     if let streamAction = HarnessStreamKeyAction.localKeyDown(for: event) {

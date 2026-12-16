@@ -84,6 +84,19 @@ extension DesignGallerySnapshotTests {
       ),
       dir: dir)
 
+    try writeInteractiveHarnessPair(
+      InteractiveHarnessShot(
+        name: "harness_approval_policy_next_turn.png",
+        size: size,
+        focus: .composer,
+        makeModel: { DesignSceneFixtures.harnessApprovalPolicyNextTurnDowngradeModel() }
+      ),
+      dir: dir)
+
+    try renderHarnessPaletteSnapshots(dir: dir)
+  }
+
+  private func renderHarnessPaletteSnapshots(dir: URL) throws {
     let paletteSize = NSSize(width: 680, height: 520)
     let modelPalette = DesignSceneFixtures.harnessModelPaletteModel(withError: true)
     try writePNG(
@@ -95,6 +108,13 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       harnessPaletteStage(approvalPalette.render, canvas: paletteSize),
       size: paletteSize, name: "harness_palette_approval_policy.png", dir: dir)
+
+    let approvalNextTurnPalette = DesignSceneFixtures.harnessApprovalPolicyPaletteModel(
+      kind: .codex, currentPolicy: .never, withError: false,
+      hasRunningNextTurnApprovalSession: true)
+    try writePNG(
+      harnessPaletteStage(approvalNextTurnPalette.render, canvas: paletteSize),
+      size: paletteSize, name: "harness_palette_approval_policy_next_turn.png", dir: dir)
 
     let sessionsPalette = DesignSceneFixtures.harnessSessionsPaletteModel(activeSessionId: "s6")
     try writePNG(
