@@ -51,7 +51,7 @@ extension EditorPaneView {
   }
 
   /// chrome キーの解決点。first responder が自分か配下のときだけ効く——隠れた連の pane も窓に残るので、
-  /// 焦点が自分か配下に無いときは素通しする。エディターのキーは ⌘S（保存）・⌘⇧B（左の列の開閉）・⌘P（上のバーの今の項目の
+  /// 焦点が自分か配下に無いときは素通しする。エディターのキーは ⌘S（保存）・⌘B（左の列の開閉）・⌘P（上のバーの今の項目の
   /// ボタンを押すのと同じ。ボタンが出ていなければ何もしない）。面の中の確認にフォーカスがある間は、窓のキーだけを上位へ渡し、
   /// ほかの chrome キーは何もせずに消費する（→ `confirmKeyEquivalent`）。フォーカスが置き場の中にある間の ⌘ つきのキーは、まず
   /// ポップアップの中身へ渡す。検索パネル・ソース管理パネル・PR のパネルの中のキーは chrome キーより先に見る。
@@ -83,7 +83,7 @@ extension EditorPaneView {
       default: saveEdited()
       }
       return true
-    case .terminal, .browser:
+    case .terminal:
       return true
     case .eachFace:
       guard action == .find else { return super.performKeyEquivalent(with: event) }
@@ -93,8 +93,8 @@ extension EditorPaneView {
   }
 
   /// 面の中の確認にフォーカスがある間の ⌘ つきのキー。窓のキー（タブの切り替え・⌘W など）は今までどおり連経由で上位へ
-  /// 渡す——面が隠れれば確認はキャンセルで閉じ、ほかへフォーカスが移れば見張りが閉じる。エディターのキー（⌘S・⌘⇧B・⌘P）と、
-  /// 端末のキー・ブラウザのキー・両面のキー（⌘F・⌘↑↓）は、幕の裏で働かないよう何もせずに消費する。chrome キーでないキーは扱わない
+  /// 渡す——面が隠れれば確認はキャンセルで閉じ、ほかへフォーカスが移れば見張りが閉じる。エディターのキー（⌘S・⌘B・⌘P）と、
+  /// 端末のキー・両面のキー（⌘F・⌘↑↓）は、幕の裏で働かないよう何もせずに消費する。chrome キーでないキーは扱わない
   /// （メニューへ。宛先は確認の host から辿るので、幕の裏の面には届かない）。
   private func confirmKeyEquivalent(_ event: NSEvent) -> Bool {
     guard let action = Keybindings.chromeAction(for: event) else { return false }

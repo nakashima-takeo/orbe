@@ -80,7 +80,6 @@ final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
     let window = OrbeWindowFake()
     window.isKey = true
     let wc = WindowController(window: window)
-    wc.browserView.reduceMotion = true
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
