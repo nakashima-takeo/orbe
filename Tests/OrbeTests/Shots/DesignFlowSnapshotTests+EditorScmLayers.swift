@@ -55,7 +55,7 @@ extension DesignFlowSnapshotTests {
             until: {
               let ready =
                 panel.tab == .graph
-                ? pane.group?.editor.commitOid(in: .changesCommit) != nil
+                ? pane.isShownCommitListSettled
                 : pane.showsDiff(of: Self.opened)
               guard panel.isHeadPushed != nil, ready else { return false }
               Self.clearHover(in: pane)

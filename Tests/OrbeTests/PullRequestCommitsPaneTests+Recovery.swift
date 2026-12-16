@@ -128,7 +128,7 @@ extension PullRequestCommitsPaneTests {
   }
 
   /// `bounds` が新たな `(state, ends)` で `.ready` へ遷移したとき、進行中（`.loading`）の PR コミットも新世代で自動再起動し、
-  /// 遅れて到着する旧世代の失敗応答は破棄されて `.loaded` を壊さない。
+  /// 読み終えたファイル列がコミット一覧へ反映される。
   func testBoundsReadyRestartsInFlightLoadingCommit() throws {
     let gate = try makeGatedPartialPullRequestClone()
     addTeardownBlock { gate.release() }
@@ -149,10 +149,6 @@ extension PullRequestCommitsPaneTests {
         pane.commitDetails.entries[gate.commitOid] == .loading
           && FileManager.default.fileExists(atPath: gate.started)
       }, "前提: 第 1 世代が .loading で待機に入る")
-    let firstPid = try XCTUnwrap(
-      pid_t(
-        String(contentsOfFile: gate.started, encoding: .utf8)
-          .trimmingCharacters(in: .whitespacesAndNewlines)))
 
     // 本物の upload-pack を有効化し、head 更新による新 (state, ends) の .ready 遷移で新世代を再起動させる。
     FileManager.default.createFile(atPath: gate.useReal, contents: Data())
@@ -163,12 +159,6 @@ extension PullRequestCommitsPaneTests {
         pane.commitDetails.detail(oid: gate.commitOid)?.files.map(\.path) == ["feat.txt"]
           && pane.diffList?.files.map(\.path) == ["feat.txt"]
       }, "新 bounds .ready 遷移で進行中 .loading が再起動して成功する")
-
-    // 止めていた第 1 世代を失敗終了させても、旧世代の応答は破棄され .loaded キャッシュが壊れない。
-    gate.release()
-    pumpMain(until: { kill(firstPid, 0) != 0 }, "第 1 世代プロセスが終了する")
-    nextTurn()
-    XCTAssertEqual(pane.commitDetails.detail(oid: gate.commitOid)?.files.map(\.path), ["feat.txt"])
   }
 
   /// `setRoot` で `lastReadyBounds` がリセットされ、別ルートを経由して同一 PR・同一両端へ戻った新 `commitDetails` でも

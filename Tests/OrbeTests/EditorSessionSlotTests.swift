@@ -222,3 +222,96 @@ final class EditorSessionSlotTests: OrbeTestCase {
     XCTAssertTrue(session.pullRequestState === prState)
   }
 }
+
+extension EditorSessionSlotTests {
+  /// 一覧の見出しパスから入った個別の固定の戻り先（`.fixed`）は `.changes` スロットだけが覚え、グラフタブへ切り替えても
+  /// 変更タブ側に残り、表示モードを変えない裏の追従でも引き継がれる。ほかの 3 スロットでは覚えない。
+  func testPinnedReturnListStaysInChangesSlot() throws {
+    let repo = try TempGitRepo()
+    let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .changes)
+    defer { session.releaseDiffs() }
+    let oid = repo.head()
+    let prKey = PullRequestState.Key(
+      commonDir: TestScratch.caseDir.appendingPathComponent("pr-pin-\(UUID().uuidString)").path,
+      id: try XCTUnwrap(GitHubItemID(repo: "o/r", number: 9)))
+    let prState = PullRequestState.shared(for: prKey, source: PullRequestFakeGitHub().source)
+
+    let workingKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
+    let stagedKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .staged)
+    let changesCommit = DiffListID.commit(oid: oid, origin: .changes)
+    let commitKey = EditorDiff.Key(
+      root: repo.root, path: "a.txt",
+      kind: .commit(
+        EditorDiff.CommitDiff(oid: oid, parent: nil, originalPath: nil, origin: .changes)))
+    let prFileKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .pullRequest(prState))
+    let prCommit = DiffListID.commit(oid: oid, origin: .pullRequest(prState))
+    let prCommitKey = EditorDiff.Key(
+      root: repo.root, path: "a.txt",
+      kind: .commit(
+        EditorDiff.CommitDiff(
+          oid: oid, parent: nil, originalPath: nil, origin: .pullRequest(prState))))
+
+    _ = try session.showDiffList(.allChanges, files: [workingKey], lead: nil)
+    _ = try session.openDiff(workingKey, returnTo: .fixed(.allChanges))
+    XCTAssertEqual(session.pinnedReturnList(in: .changes), .allChanges)
+    XCTAssertEqual(session.pinnedReturnList(on: .changes), .allChanges)
+
+    // グラフタブへ切り替えると画面の戻り先はグラフ側（無し）になり、変更タブ側の戻り先は残る。
+    _ = try session.showDiffList(changesCommit, files: [commitKey], lead: nil)
+    XCTAssertEqual(session.diffMode(on: .changes), .commits)
+    XCTAssertNil(session.pinnedReturnList(on: .changes))
+    XCTAssertEqual(session.pinnedReturnList(in: .changes), .allChanges)
+
+    // 表示モードを変えない裏の追従は、固定の戻り先を引き継ぐ。
+    let followed = session.pinnedReturnList(in: .changes).map(EditorSession.DiffReturn.fixed)
+    _ = try session.openDiff(
+      stagedKey, returnTo: try XCTUnwrap(followed), activatesMode: false)
+    XCTAssertEqual(session.diffMode(on: .changes), .commits)
+    XCTAssertEqual(session.diff(in: .changes)?.id, stagedKey)
+    XCTAssertEqual(session.pinnedReturnList(in: .changes), .allChanges)
+
+    // ほかの 3 スロットは `.fixed` で開いても覚えない。
+    _ = try session.openDiff(commitKey, returnTo: .fixed(changesCommit))
+    _ = try session.showDiffList(.pullRequestOverview(prState), files: [prFileKey], lead: nil)
+    _ = try session.openDiff(prFileKey, returnTo: .fixed(.pullRequestOverview(prState)))
+    _ = try session.showDiffList(prCommit, files: [prCommitKey], lead: nil)
+    _ = try session.openDiff(prCommitKey, returnTo: .fixed(prCommit))
+    for slot in DiffSlot.allCases where slot != .changes {
+      XCTAssertNil(session.pinnedReturnList(in: slot), "\(slot) は固定の戻り先を覚えない")
+    }
+  }
+
+  /// 同じキーで `.fixed` と `.dynamic` を行き来すると通知し、一覧を出す・スロットを閉じる・画面を戻すと固定の戻り先が外れる。
+  func testPinnedReturnListNotifiesOnChangeAndClears() throws {
+    let repo = try TempGitRepo()
+    let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .changes)
+    defer { session.releaseDiffs() }
+    let workingKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
+    let stagedKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .staged)
+    _ = try session.showDiffList(.allChanges, files: [workingKey], lead: nil)
+
+    // 同じキーで `.fixed` と `.dynamic` を行き来すると、そのたびに 1 回通知する（変わらなければ通知しない）。
+    _ = try session.openDiff(stagedKey, returnTo: .fixed(.allChanges))
+    var notifications = 0
+    session.onChange = { notifications += 1 }
+    _ = try session.openDiff(stagedKey, returnTo: .dynamic(keeping: .allChanges))
+    XCTAssertNil(session.pinnedReturnList(in: .changes))
+    XCTAssertEqual(notifications, 1)
+    _ = try session.openDiff(stagedKey, returnTo: .fixed(.allChanges))
+    XCTAssertEqual(session.pinnedReturnList(in: .changes), .allChanges)
+    XCTAssertEqual(notifications, 2)
+    _ = try session.openDiff(stagedKey, returnTo: .fixed(.allChanges))
+    XCTAssertEqual(notifications, 2, "戻り先が変わらなければ通知しない")
+
+    // 一覧を出す・スロットを閉じる・画面を戻すと外れる。
+    _ = try session.showDiffList(.allChanges, files: [workingKey], lead: nil)
+    XCTAssertNil(session.pinnedReturnList(in: .changes), "一覧を出すと外れる")
+    _ = try session.openDiff(stagedKey, returnTo: .fixed(.allChanges))
+    session.closeDiff(in: .changes)
+    XCTAssertNil(session.pinnedReturnList(in: .changes), "スロットを閉じると外れる")
+    _ = try session.showDiffList(.allChanges, files: [workingKey], lead: nil)
+    _ = try session.openDiff(stagedKey, returnTo: .fixed(.allChanges))
+    XCTAssertTrue(session.resetDiffs(on: .changes))
+    XCTAssertNil(session.pinnedReturnList(in: .changes), "画面を戻すと外れる")
+  }
+}

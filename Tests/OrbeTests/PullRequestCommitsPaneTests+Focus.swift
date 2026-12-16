@@ -132,6 +132,7 @@ extension PullRequestCommitsPaneTests {
     // 陰性検証: 焦点が列に残る左列境ハンドルを押すと、押しっぱなし・離上直後の双方で遅延開きを捨てる。
     placeOffscreen(hosted.window)
     for released in [false, true] {
+      tree.select(.commit(oid: c2))
       let closeWindow = holdPrCommitArrow(hosted, released: released, targetOid: c1, up: true)
       let handle = pane.sidebarHandle
       XCTAssertFalse(handle.isHidden, "前提: 左列の境のハンドルが見えている")
@@ -166,15 +167,22 @@ extension PullRequestCommitsPaneTests {
     _ hosted: Hosted, released: Bool, targetOid: String, up: Bool
   ) -> () -> Void {
     let list = hosted.pane.pullRequestCommitList.list
+    let tree = hosted.panel.commitTree
     hosted.window.makeFirstResponder(list)
-    pumpMain(until: { hosted.panel.commitTree.isFocused }, "前提: コミット列に焦点")
+    pumpMain(
+      until: { tree.isFocused && list.rowCount == tree.layout.items.count },
+      "前提: コミット列に焦点があり、列の行が今の組に揃う")
+    XCTAssertNotEqual(tree.selection, .commit(oid: targetOid), "前提: キーで選択が動く")
     var fireWindow: (() -> Void)?
-    hosted.panel.commitTree.navigation.delay.schedule = { _, fire in fireWindow = fire }
+    tree.navigation.delay.schedule = { _, fire in fireWindow = fire }
     let key = String(
       UnicodeScalar((up ? NSEvent.SpecialKey.upArrow : NSEvent.SpecialKey.downArrow).rawValue)!)
     list.keyDown(with: .key(key, [], isRepeat: true))
-    XCTAssertEqual(hosted.panel.commitTree.selection, .commit(oid: targetOid))
-    if released { list.keyUp(with: .keyRelease(key)) }
+    XCTAssertEqual(tree.selection, .commit(oid: targetOid))
+    if released {
+      list.keyUp(with: .keyRelease(key))
+      XCTAssertNotNil(fireWindow, "前提: 離した時点で遅延開きの窓が予約されている")
+    }
     hosted.pane.layoutSubtreeIfNeeded()
     return { fireWindow?() }
   }

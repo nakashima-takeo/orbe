@@ -81,12 +81,27 @@ extension PullRequestCommitsPaneTests {
     pumpMain(
       until: { panel.tab == .commits && !(pane.diffList?.files.isEmpty ?? true) },
       "コミットタブで先頭コミットの一覧が出る")
-    window.makeFirstResponder(pane.focusTarget)
+    let commitList = try XCTUnwrap(pane.diffList)
+    let firstKey = try XCTUnwrap(commitList.files.first)
+    pumpMain(
+      until: { commitList.diff(of: firstKey)?.content == .ready }, "前提: 先頭ファイルの差分が揃う")
+    let listDiff = try XCTUnwrap(commitList.diff(of: firstKey))
+    let listSurface = try XCTUnwrap(listDiff.newSurface ?? listDiff.oldSurface)
+    pane.focusDiff(listSurface)
+    XCTAssertTrue(commitList.stack.isBodyPrimary, "前提: 本文が主")
+    XCTAssertTrue(commitList.stack.keySurface === listSurface, "前提: キーの行き先は先頭ファイルの面")
+    XCTAssertTrue(commitList.keyDiff === listDiff, "前提: キーの行き先の差分")
     XCTAssertFalse(pane.handleCommentKey(.key("c", [])), "コミット一覧では c 無効")
 
-    let firstKey = try XCTUnwrap(pane.diffList?.files.first)
-    try XCTUnwrap(pane.diffList?.headers[firstKey]).zone(.pressed(DiffHeaderControl.path))
-    window.makeFirstResponder(pane.focusTarget)
+    try XCTUnwrap(commitList.headers[firstKey]).zone(.pressed(DiffHeaderControl.path))
+    let single = try XCTUnwrap(pane.diff)
+    pumpMain(until: { single.content == .ready }, "前提: コミット個別の差分が揃う")
+    let singleList = try XCTUnwrap(pane.diffList)
+    let singleSurface = try XCTUnwrap(single.newSurface ?? single.oldSurface)
+    pane.focusDiff(singleSurface)
+    XCTAssertTrue(singleList.stack.isBodyPrimary, "前提: 本文が主")
+    XCTAssertTrue(singleList.stack.keySurface === singleSurface, "前提: キーの行き先は個別の面")
+    XCTAssertTrue(singleList.keyDiff === single, "前提: キーの行き先の差分")
     XCTAssertFalse(pane.handleViewedKey(.key("v", [])), "コミット個別では v 無効")
     XCTAssertFalse(pane.handleCommentKey(.key("c", [])), "コミット個別では c 無効")
 

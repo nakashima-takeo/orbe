@@ -7,7 +7,7 @@ import XCTest
 
 /// PR コミットタブの境界・復旧・切替シナリオ——キャッシュ済み PR 直接切替でのフォーカス保持、
 /// 両スロット空からの切替・消失、`S1 -> .reading -> S1` 復帰での `activeDisplay` 復元、
-/// force-push 消滅 OID の新先頭切替、未 fetch からの 3 経路復帰、列外押下による間引き破棄。
+/// force-push 消滅 OID の新先頭切替、未 fetch からの 3 経路復帰。
 extension PullRequestCommitsPaneTests {
   /// キャッシュ済み PR（`S2.content != nil`）へコミット列フォーカス中に直接切り替えても焦点が窓へ落ちず本文へ退避され、
   /// 変更ファイルタブの `S2` 概要一覧へ復帰する。

@@ -306,6 +306,7 @@ extension DesignFlowSnapshotTests {
     pumpMain(
       until: {
         guard let list = pane.diffList, !list.preparingScheduled else { return false }
+        if case .commit? = pane.shownDiffList, !pane.isShownCommitListSettled { return false }
         let visible = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
           .filter { !list.isCollapsed($0) }
         return visible.allSatisfy {

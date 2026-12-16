@@ -5,12 +5,13 @@ import XCTest
 
 /// PR のパネルの「概要」の行・切り替え・絞り込み——最初の「概要」の選択、コミットへの切り替えで消える列の焦点、字と
 /// 「未確認だけ」の絞り込みと、本体のファイルの行を残すこと。PR が替わったら、左の列の見せ方（切り替え・絞り込み・
-/// 開閉）を既定に戻すこと。
+/// 開閉）を既定に戻し、押し続けて待っていた開きを捨てること。
 ///
 /// 壊れると何が起きるか: PR の画面を出しても左の列で何も選ばれていない。コミットへ切り替えても、消えた列に焦点が残る。
 /// 絞り込みがディレクトリの名前にも掛かる。合うファイルがあるのに「一致するファイルがありません。」が出る。「未確認だけ」の
 /// 間に `v` を押すと、見ているファイルの行が足元から消え、続けて押したチェックが別の行に当たる。ブランチを切り替えて別の
-/// PR になっても、前の PR の絞り込みやコミットの切り替えが残り、次の PR の変更ファイルが一部しか見えない。
+/// PR になっても、前の PR の絞り込みやコミットの切り替えが残り、次の PR の変更ファイルが一部しか見えない。PR が替わった
+/// 直後に、前の PR の列で待っていた開きが走る。
 extension PrPanelTests {
   /// 行の組が初めてできたとき、本体に PR の diff が無く、何も選んでいなければ「概要」の行を選ぶ。本体に diff があれば選ばない。
   func testTheOverviewRowIsSelectedWhenTheRowsFirstAppear() throws {
@@ -134,5 +135,50 @@ extension PrPanelTests {
       ["src/a/x.swift", "src/a/y.swift", "src/b.swift", "README.md"])
     XCTAssertFalse(panel.isDescriptionOpen)
     XCTAssertFalse(panel.isChecksOpen)
+  }
+
+  /// 押し続けて待っている開きは、読み済みの別 PR へ直接替わったとき・PR が無くなって列が消えたときに捨てる
+  /// （離しても前の PR の行の開きが走らない）。
+  func testAPendingOpenIsDroppedWhenThePullRequestSwitchesOrGoesAway() throws {
+    _ = try shown()
+    number = 12
+    panel.refresh()
+    pumpMain(
+      until: { self.panel.state?.key.id.number == 12 && self.panel.state?.content != nil },
+      "前提: PR #12 を読んでおく")
+    let cached = try XCTUnwrap(panel.state)
+    number = 9
+    panel.refresh()
+    pumpMain(
+      until: { self.panel.state?.key.id.number == 9 && !self.panel.layout.items.isEmpty },
+      "前提: PR #9 へ戻る")
+
+    var opens = 0
+    panel.navigation.open = { opens += 1 }
+    let list = PrListSource(panel: panel)
+    let hold = {
+      self.panel.select(.file("src/b.swift"))
+      list.perform(RowListKey(action: .up, isRepeat: true), in: self.panel.layout)
+    }
+    hold()
+    list.keyDidRelease()
+    XCTAssertEqual(opens, 1, "対: PR が替わらなければ離した後に開く")
+
+    hold()
+    number = 12
+    panel.refresh()
+    pumpMain(until: { self.panel.state === cached }, "前提: 読み済みの別 PR へ直接替わる")
+    XCTAssertNotNil(cached.content, "前提: 替わった先の PR は中身を持っている")
+    list.keyDidRelease()
+    XCTAssertEqual(opens, 1, "別 PR への直接切替で待っていた開きは走らない")
+
+    hold()
+    open = false
+    panel.refresh()
+    pumpMain(
+      until: { self.panel.state?.content == nil && self.panel.layout.items.isEmpty },
+      "前提: PR が無くなり列が消える")
+    list.keyDidRelease()
+    XCTAssertEqual(opens, 1, "PR が無くなったとき待っていた開きは走らない")
   }
 }

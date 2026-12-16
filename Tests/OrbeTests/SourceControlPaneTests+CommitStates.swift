@@ -6,7 +6,8 @@ import XCTest
 @testable import Orbe
 
 /// コミット差分の状態遷移と周辺 UI の結合検証——マージ／空／浅いクローン取得不可→再読込復帰、
-/// 初回コミット前 0 件、未 push 押下遷移・0 件非表示・push 後札自動消去、左列閉時の ⌘P と今の項目。
+/// 初回コミット前 0 件、未 push 押下遷移・0 件非表示・push 後札自動消去、左列閉時の ⌘P と今の項目
+/// （未 push の読みと画面の選択は `+Unpushed`）。
 extension SourceControlPaneTests {
   /// マージコミットは 1 つ目の親との差分注記＋ファイル一覧を出し、空コミットは空状態カードを出す。
   func testMergeAndEmptyCommitRenderExpectedOverviewStates() throws {
@@ -89,8 +90,10 @@ extension SourceControlPaneTests {
     XCTAssertFalse(overviewControls(in: recoveredPicture).contains(.reload), "復帰後は再読込ボタンが消える")
   }
 
-  /// 初回コミット前（0 コミット）のリポジトリでグラフタブを開くと、列状態は `.none`・本体は空で「コミットはありません」表示条件を満たす。
+  /// 初回コミット前（0 コミット）のリポジトリでグラフタブを開くと、列状態は `.none`・本体は空で、空の器に「コミットは
+  /// ありません」が出る（変更タブの「変更なし」は出ない）。
   func testInitialRepositoryBeforeFirstCommitShowsNoCommitsEmptyState() throws {
+    enableSwiftUIAccessibility()
     let dir = TestScratch.caseDir.appendingPathComponent("pane-empty-git-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     XCTAssertTrue(
@@ -109,6 +112,17 @@ extension SourceControlPaneTests {
     XCTAssertNil(hosted.pane.diffList, "本体にコミット一覧は出ない")
     XCTAssertFalse(hosted.pane.faceHost.isHidden, "空表示の器が出ている")
     XCTAssertEqual(hosted.pane.faceHost.rootView.screen, .changes)
+
+    let lang = hosted.pane.localization.language
+    let noCommits = L10n.string(.editorScmNoCommits, lang)
+    let noChanges = L10n.string(.editorScmNoChanges, lang)
+    var texts: [String] = []
+    pumpMain(
+      until: {
+        texts = (try? self.accessibilityStaticTexts(in: hosted.window)) ?? []
+        return texts.contains(noCommits)
+      }, "空の器に「コミットはありません」が出る")
+    XCTAssertFalse(texts.contains(noChanges), "グラフタブでは変更タブの「変更なし」を出さない")
   }
 
   /// 未 push フッター押下で該当コミットだけ展開・表示してグラフタブへ移り、全 push 後は未 push 0 件かつ概要の「未 push」札が自動消去される。
@@ -123,8 +137,10 @@ extension SourceControlPaneTests {
     let hosted = host(repo)
     let lang = hosted.pane.localization.language
     pumpMain(
-      until: { hosted.scm.unpushedCommits.map(\.oid) == [u2, u1] },
-      "変更タブで未 push のコミット 2 件が揃う")
+      until: {
+        hosted.scm.unpushedCommits.map(\.oid) == [u2, u1]
+          && hosted.scm.commitTree.commits.contains { $0.oid == u1 }
+      }, "変更タブで未 push のコミット 2 件と、それを含むグラフが揃う")
 
     hosted.scm.onSelectUnpushedCommit(u1)
     pumpMain(
@@ -272,59 +288,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(pane.diffList?.files.map(\.path), ["second.txt"], "タブ復帰直前にファイル列が同期される")
     pane.sidebar.setOpen(false)
     pumpMain(until: { pane.shell.canOpenItemList }, "復帰後は ⌘P が開ける")
-  }
-
-  /// 取得済みグラフの全件が未 push かつ続きがある間は `unpushedCountHasMore` が true になり、push 済みを含むと false になる。
-  func testUnpushedCountHasMoreReflectsTruncatedUnpushedGraph() throws {
-    let repo = try TempGitRepo()
-    repo.addOrigin()
-    try commitFile(repo, path: "u1.txt", content: "1\n", message: "u1")
-    try commitFile(repo, path: "u2.txt", content: "2\n", message: "u2")
-
-    let hosted = host(repo)
-    hosted.scm.graphLimit = 2
-    hosted.scm.refresh()
-    pumpMain(
-      until: { hosted.scm.graph?.commits.count == 2 && hosted.scm.graph?.hasMore == true },
-      "上限 2 件のグラフが未 push 2 件＋続きありで揃う")
-    XCTAssertEqual(hosted.scm.unpushedCommits.count, 2)
-    XCTAssertTrue(hosted.scm.unpushedCountHasMore, "取得済み全件が未 push かつ hasMore なら true")
-
-    hosted.scm.showMoreCommits()
-    pumpMain(
-      until: { hosted.scm.graph?.commits.count == 3 && hosted.scm.graph?.hasMore == false },
-      "さらに表示で push 済みコミットまで揃う")
-    XCTAssertEqual(hosted.scm.unpushedCommits.count, 2)
-    XCTAssertFalse(hosted.scm.unpushedCountHasMore, "続きが無くなれば false")
-  }
-
-  /// 既定画面が Changes のまま画面を明示選択していない状態でも、未 push コミットを押せば Changes 画面の選択として記録される。
-  func testOpeningUnpushedCommitSelectsChangesScreen() throws {
-    let repo = try TempGitRepo()
-    repo.addOrigin()
-    try commitFile(repo, path: "u1.txt", content: "one\n", message: "unpushed 1")
-    let u1 = repo.head()
-
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
-    let window = OrbeWindowFake(
-      contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: [.borderless],
-      backing: .buffered, defer: false)
-    window.contentView = pane
-    pane.layoutSubtreeIfNeeded()
-    holdUntilTestEnds(window)
-
-    let editor = tab.group.editor
-    XCTAssertEqual(editor.screen, .changes, "前提: git リポジトリの既定画面は Changes")
-    XCTAssertNil(editor.chosenScreen, "前提: まだ明示選択していない")
-    pumpMain(until: { pane.scm.unpushedCommits.map(\.oid) == [u1] }, "前提: 未 push が揃う")
-
-    pane.scm.onSelectUnpushedCommit(u1)
-    pumpMain(
-      until: { pane.scm.tab == .graph && pane.diffList?.files.map(\.path) == ["u1.txt"] },
-      "未 push コミットがグラフタブで開く")
-
-    XCTAssertEqual(editor.chosenScreen, .changes)
   }
 
   // MARK: - 補助
