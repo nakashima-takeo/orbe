@@ -14,8 +14,9 @@ extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
   /// 失敗子 `s2` の `cancelGrace` 待機窓中に届いた `s2` 自身の遅延許可／遅延 MCP ツールおよび
-  /// 配下の稼働中孫 `s3` の既存問い合わせ閉鎖・新規許可／遅延 MCP ツール遮断が `s2` 終了前に完結し、
-  /// `s2` 終了後の `quiesceSubtree` で `s3` のターン中断が記録される。
+  /// 配下の稼働中孫 `s3` の既存問い合わせ閉鎖・新規許可／遅延 MCP ツール遮断・中断確定が同期封鎖で完結し、
+  /// `s2` が `cancelGrace` 内に通常復帰すると `.outcome(.failed)` → `.released(exited: false)` の順で
+  /// 確定して親へ `.childFailed` を配信する。
   func testIsolationGraceWindowBlocksFailedChildAndRunningGrandchildThenQuiesces() throws {
     let dir = TestScratch.caseDir
     let paths = GraceWindowPaths(
@@ -71,12 +72,12 @@ extension HarnessEngineTests {
     XCTAssertNil(switchRes, "前提: 失敗子 s2 はまだ cancelGrace 待機窓に留まっている")
     XCTAssertTrue(
       try XCTUnwrap(hub.sessionSnapshot(id: "s2")).isConnected,
-      "前提: 失敗子 s2 はまだ終了しておらず quiesceSubtree 未到達")
+      "前提: 失敗子 s2 はまだ cancelGrace 待機窓に留まり接続解放前")
     assertGraceWindowBlockedInFlight(hub: hub, paths: paths)
 
     try touchFlag(atPath: paths.childRelease)
     pumpMain(until: { switchRes == .switched(.never) }, timeout: Support.timeout)
-    assertGrandchildQuiescedAfterChildExit(hub: hub)
+    assertGraceWindowChildFailedAndGrandchildInterrupted(hub: hub)
   }
 
   /// 2 体の失敗子（`s2`・`s3`）が同時に隔離対象となったとき、1 体目 `s2` が `cancel` 受信後の
@@ -229,24 +230,16 @@ extension HarnessEngineTests {
 
     let provider = StubHarnessContextProvider()
     provider.registerRole(
-      HarnessRoleDefinition(
+      .init(
         identity: .init(name: "mid", source: .user), prompt: "m",
         allowedRoles: ["leaf"], assignment: .init(kind: .codex)))
     provider.registerRole(
-      HarnessRoleDefinition(
-        identity: .init(name: "leaf", source: .user), prompt: "l",
-        assignment: .init(kind: .agy)))
-
+      .init(
+        identity: .init(name: "leaf", source: .user), prompt: "l", assignment: .init(kind: .agy)))
     return try openHub(
       Support.makeOptions(
         approvalPolicy: .ask,
-        launcher: { kind in
-          switch kind {
-          case .claude: rootCmd
-          case .codex: childCmd
-          case .agy: grandCmd
-          }
-        },
+        launcher: { $0 == .claude ? rootCmd : ($0 == .codex ? childCmd : grandCmd) },
         contextProvider: provider, cancelGrace: 5.0))
   }
 
@@ -262,7 +255,7 @@ extension HarnessEngineTests {
         return false
       })
 
-    // 境界 2（待機窓中）: 孫 s3 の既存質問が同期閉鎖され、遅延許可・遅延 MCP ツールも系譜判定で遮断される。
+    // 境界 2（待機窓中）: 同期 quiesceSubtree により孫 s3 の既存質問が閉鎖され遅延許可・MCP も遮断される。
     XCTAssertTrue(hub.inquiries.isEmpty, "孫の既存質問が同期閉鎖され失敗子・孫の遅延質問も登録されない")
     XCTAssertEqual(readLinesIfPresent(atPath: paths.grandPermLog), ["late-grand-perm:cancelled"])
     XCTAssertEqual(
@@ -271,16 +264,32 @@ extension HarnessEngineTests {
     XCTAssertFalse(hasAutoApprovedEntry(in: hub, sessionId: "s3"))
   }
 
-  private func assertGrandchildQuiescedAfterChildExit(hub: HarnessHub) {
-    // 境界 2（終了後）: s2 終了後の quiesceSubtree により孫 s3 のターン中断が記録される。
+  private func assertGraceWindowChildFailedAndGrandchildInterrupted(hub: HarnessHub) {
+    // 同期 quiesceSubtree により孫 s3 のターン中断が記録される。
     pumpMain(
-      until: {
-        hub.entries(forSession: "s3").contains {
-          if case .outcome(.cancelled(cause: .interrupt)) = $0 { return true }
-          return false
-        }
-      },
-      timeout: Support.timeout, "s2 終了後の quiesceSubtree で孫 s3 の中断 outcome が記録される")
+      until: { self.hasInterruptedOutcome(in: hub, sessionId: "s3") }, timeout: Support.timeout)
+    // cancelGrace 内通常復帰経路で .outcome(.failed(元の拒否理由)) → .released(exited: false) と親通知を保つ。
+    let s2Entries = hub.entries(forSession: "s2")
+    let failedIdx = s2Entries.firstIndex {
+      if case .outcome(.failed(reason: let reason, waits: _)) = $0 {
+        return reason.contains("rejected:agent-full-access")
+      }
+      return false
+    }
+    let releasedIdx = s2Entries.firstIndex {
+      if case .released(exited: false) = $0 { return true }
+      return false
+    }
+    XCTAssertNotNil(failedIdx, "cancelGrace 内通常復帰で元の拒否理由のまま .outcome(.failed) が確定する")
+    XCTAssertNotNil(releasedIdx, "解放時に .released(exited: false) が記録される")
+    if let failedIdx, let releasedIdx {
+      XCTAssertLessThan(failedIdx, releasedIdx, "通常復帰隔離でも .outcome(.failed) が .released より先")
+    }
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
+    XCTAssertTrue(
+      Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }.contains {
+        $0.kind == .childFailed && $0.summary.contains("s2")
+      }, "通常復帰隔離後に親へ .childFailed が配信される")
   }
 
   private func openMultiFailedChildrenHub(paths: MultiFailPaths) throws -> HarnessHub {

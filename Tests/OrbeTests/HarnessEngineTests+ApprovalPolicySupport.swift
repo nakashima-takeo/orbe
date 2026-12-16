@@ -16,6 +16,10 @@ extension HarnessEngineTests {
     var rejectModeOnCall: [String: Int] = [:]
     /// 指定モード要求時に実モードを別値へサイレントクランプして返す（`valueMismatch` 用）。
     var clampModes: [String: String] = [:]
+    /// 指定モード要求時に非配列 `configOptions` 応答を返す（`invalidResponse` 用）。
+    var invalidResponseModes: [String] = []
+    /// 指定モード要求時に `configOptions: []`（`mode` 項目欠落応答）を返す。
+    var emptyOptionsModes: [String] = []
     var gateMode: String?
     var gateEnteredPath: String?
     var gateReleasePath: String?
@@ -204,6 +208,12 @@ extension HarnessEngineTests {
         os._exit(2)
       if cfg.get("gateMode") == val:
         write_flag(cfg.get("gateEnteredPath")); wait_flag(cfg.get("gateReleasePath"))
+      if val in cfg.get("invalidResponseModes", []):
+        send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": "not-an-array"}})
+        return
+      if val in cfg.get("emptyOptionsModes", []):
+        send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": []}})
+        return
       if val in cfg.get("rejectModes", []) or cfg.get("rejectModeOnCall", {}).get(val) == count:
         send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32001, "message": f"rejected:{val}"}})
         return

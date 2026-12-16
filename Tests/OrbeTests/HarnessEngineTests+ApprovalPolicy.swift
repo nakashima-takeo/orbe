@@ -199,7 +199,6 @@ extension HarnessEngineTests {
   }
 
   private func verifyPreflightRejectsWithoutRPCAndModelPolicyMutualExclusion() throws {
-    let modeLog = TestScratch.caseDir.appendingPathComponent("excl-mode.log").path
     let modeEntered = TestScratch.caseDir.appendingPathComponent("excl-mode.in").path
     let modeRelease = TestScratch.caseDir.appendingPathComponent("excl-mode.go").path
     let modelEntered = TestScratch.caseDir.appendingPathComponent("excl-model.in").path
@@ -211,8 +210,8 @@ extension HarnessEngineTests {
       config: ApprovalStubConfig(
         gateMode: "bypassPermissions", gateEnteredPath: modeEntered, gateReleasePath: modeRelease,
         gateModelEnteredPath: modelEntered, gateModelReleasePath: modelRelease,
-        modeLogPath: modeLog, promptLogPath: promptLog))
-    // 子は agent-full-access を持たず事前検証で弾かれる。
+        promptLogPath: promptLog))
+    // 子は agent-full-access を持たず親成功後に隔離される。
     let unsupportedChildCmd = try makeApprovalStubCommand(
       named: "excl_child",
       config: ApprovalStubConfig(
