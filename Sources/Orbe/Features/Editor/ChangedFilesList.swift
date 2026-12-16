@@ -181,7 +181,7 @@ struct CommitChangedFilesRows: EditorItemListRows {
     case 1: return .heading(title: headingTitle, count: files.count, key: nil)
     default:
       let file = files[local - 2]
-      return .file(.changed(file.path, badge: GitStatus.Badge(commitStatus: file.status)))
+      return .file(.changed(file.path, badge: GitStatus.Badge(file.status)))
     }
   }
 
@@ -233,11 +233,11 @@ extension EditorItemListRow.File {
   }
 }
 
-/// 変更ファイルの一覧を一覧の器に載せる側。中身は、今の画面で決まる——Changes はソース管理パネルの状態の 2 区分、PR は
-/// 「概要（すべての変更）」と PR の変更ファイル。ファイルの行を決めたら（↵・クリック）、その diff を開いて本文へフォーカスを
-/// 移す（左の列の一覧でも、その行が選ばれる）。区分の親の行を決めたら、その区分の一覧を出して本文へフォーカスを移す（左の列の
-/// 一覧でも、その区分の見出しが選ばれる）。「概要（すべての変更）」の行を決めたら、本体を概要の一覧にして本文へフォーカスを移す
-/// （左の列の一覧でも「概要」の行が選ばれる）。詳細は持たない。
+/// 変更ファイルの一覧を一覧の器に載せる側。中身は今の画面と表示モードで決まる——Changes 変更タブはソース管理パネルの 2 区分、
+/// PR 変更ファイルタブは「概要（すべての変更）」と PR の変更ファイル、コミット表示中（Changes グラフタブ・PR コミットタブ）は
+/// 表示中コミットの変更ファイル（PR コミットタブは先頭に「PR の概要へ戻る」を置く）。ファイルの行を決めたら（↵・クリック）
+/// その diff を開いて本文へフォーカスを移し、親の行（区分・「概要」・「PR の概要へ戻る」・コミット全ファイル）を決めたら
+/// 対応する一覧を出して本文へフォーカスを移す。詳細は持たない。
 @MainActor
 final class ChangedFilesList: EditorItemListOwner {
   private unowned let pane: EditorPaneView

@@ -41,43 +41,52 @@ extension GitRepo {
   /// 親の判定は `git log %P` ではなく `git cat-file commit` の生ヘッダから行い、浅いクローンの境界コミットを
   /// 初回コミットと誤認しないようにする。
   func commitDetail(
-    _ oid: String, completion: @escaping (Result<GitCommitDetail, GitCommitDetailFailure>) -> Void
+    _ oid: String, handle: GitRunner.Handle = GitRunner.Handle(),
+    completion: @escaping (Result<GitCommitDetail, GitCommitDetailFailure>) -> Void
   ) {
+    guard !handle.isCancelled else { return }
     runner.run(
-      ["cat-file", "commit", "--end-of-options", oid], cwd: root,
+      ["cat-file", "commit", "--end-of-options", oid], cwd: root, handle: handle,
       transform: { $0.isSuccess ? Self.rawCommitParents(from: $0.stdout) : nil },
       completion: { rawParents in
+        guard !handle.isCancelled else { return }
         guard let rawParents else {
-          self.checkObjectMissing("\(oid)^{commit}") { missing in
+          self.checkObjectMissing("\(oid)^{commit}", handle: handle) { missing in
+            guard !handle.isCancelled else { return }
             completion(.failure(missing ? .commitMissing : .failed))
           }
           return
         }
-        self.readCommitMetadata(oid: oid, rawParents: rawParents, completion: completion)
+        self.readCommitMetadata(
+          oid: oid, rawParents: rawParents, handle: handle, completion: completion)
       })
   }
 
   private func readCommitMetadata(
-    oid: String, rawParents: [String],
+    oid: String, rawParents: [String], handle: GitRunner.Handle,
     completion: @escaping (Result<GitCommitDetail, GitCommitDetailFailure>) -> Void
   ) {
+    guard !handle.isCancelled else { return }
     runner.run(
       [
         "log", "-n", "1", "--no-walk", "--no-color", "--no-show-signature", "--encoding=UTF-8",
         "-z", "--format=%an%x00%at%x00%s%x00%b", "--end-of-options", oid, "--",
-      ], cwd: root,
+      ], cwd: root, handle: handle,
       transform: { $0.isSuccess ? Self.parseCommitMetadata($0.stdout) : nil },
       completion: { metadata in
+        guard !handle.isCancelled else { return }
         guard let metadata else { return completion(.failure(.failed)) }
         self.readCommitDiffTree(
-          oid: oid, rawParents: rawParents, metadata: metadata, completion: completion)
+          oid: oid, rawParents: rawParents, metadata: metadata, handle: handle,
+          completion: completion)
       })
   }
 
   private func readCommitDiffTree(
-    oid: String, rawParents: [String], metadata: CommitMetadata,
+    oid: String, rawParents: [String], metadata: CommitMetadata, handle: GitRunner.Handle,
     completion: @escaping (Result<GitCommitDetail, GitCommitDetailFailure>) -> Void
   ) {
+    guard !handle.isCancelled else { return }
     var args = [
       "diff-tree", "-r", "-z", "--no-commit-id", "--no-ext-diff", "--no-textconv",
       "--no-color", "--no-relative", "--ignore-submodules=none",
@@ -89,7 +98,7 @@ extension GitRepo {
       args += ["--root", "--end-of-options", oid, "--"]
     }
     runner.run(
-      args, cwd: root,
+      args, cwd: root, handle: handle,
       transform: { output -> DiffTreeRead in
         guard output.isSuccess else { return .processFailed }
         guard let files = Self.parseCommitDiffTree(output.stdout) else { return .parseFailed }
@@ -102,6 +111,7 @@ extension GitRepo {
             totalAdded: added, totalDeleted: deleted))
       },
       completion: { read in
+        guard !handle.isCancelled else { return }
         switch read {
         case .loaded(let detail):
           completion(.success(detail))
@@ -109,7 +119,8 @@ extension GitRepo {
           completion(.failure(.failed))
         case .processFailed:
           guard let firstParent = rawParents.first else { return completion(.failure(.failed)) }
-          self.checkObjectMissing("\(firstParent)^{tree}") { missing in
+          self.checkObjectMissing("\(firstParent)^{tree}", handle: handle) { missing in
+            guard !handle.isCancelled else { return }
             guard missing else { return completion(.failure(.failed)) }
             completion(
               .failure(self.isShallowBoundary(oid) ? .shallowParentMissing : .parentMissing))
@@ -118,15 +129,22 @@ extension GitRepo {
       })
   }
 
-  private func checkObjectMissing(_ spec: String, completion: @escaping (Bool) -> Void) {
+  private func checkObjectMissing(
+    _ spec: String, handle: GitRunner.Handle, completion: @escaping (Bool) -> Void
+  ) {
+    guard !handle.isCancelled else { return }
     runner.run(
       ["cat-file", "--batch-check"], cwd: root, stdin: Data((spec + "\n").utf8),
+      environment: ["GIT_NO_LAZY_FETCH": "1"], handle: handle,
       transform: { output in
         guard output.isSuccess else { return false }
         let line = output.stdoutText.trimmingCharacters(in: .newlines)
         return line.hasSuffix(" missing")
       },
-      completion: completion)
+      completion: { missing in
+        guard !handle.isCancelled else { return }
+        completion(missing)
+      })
   }
 
   private enum DiffTreeRead {
@@ -165,14 +183,16 @@ extension GitRepo {
   private static func parseCommitMetadata(_ data: Data) -> CommitMetadata? {
     let fields = data.split(separator: 0, omittingEmptySubsequences: false)
     guard fields.count >= 4 else { return nil }
-    var body = lossyUTF8(fields[3])
-    while body.last == "\n" || body.last == "\r" { body.removeLast() }
+    var bodyBytes = fields[3]
+    while let last = bodyBytes.last, last == 0x0A || last == 0x0D {
+      bodyBytes = bodyBytes.dropLast()
+    }
     return CommitMetadata(
       author: lossyUTF8(fields[0]),
       authoredAt: String(bytes: fields[1], encoding: .utf8)
         .flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:)),
       subject: lossyUTF8(fields[2]),
-      body: body)
+      body: lossyUTF8(bodyBytes))
   }
 
   /// `diff-tree -r -z -M --raw --numstat` の出力を解析してファイル一覧へ結合する。

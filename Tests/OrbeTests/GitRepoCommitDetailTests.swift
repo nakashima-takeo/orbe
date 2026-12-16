@@ -7,13 +7,13 @@ import XCTest
 /// コミット詳細読み取り（実 git）——通常・マージ・初回・空・rename・typechange 合算・浅いクローン境界・
 /// 親欠落・存在しない OID・非 UTF-8 著者/題名の各経路を検証する。
 final class GitRepoCommitDetailTests: OrbeTestCase {
-  private var repo: TempGitRepo!
+  var repo: TempGitRepo!
 
   override func setUpWithError() throws {
     repo = try TempGitRepo()
   }
 
-  private func openRepo(at path: String? = nil) throws -> GitRepo {
+  func openRepo(at path: String? = nil) throws -> GitRepo {
     var opened: GitRepo?
     let done = expectation(description: "GitRepo.open")
     GitRepo.open(cwd: path ?? repo.dir.path) {
@@ -24,9 +24,9 @@ final class GitRepoCommitDetailTests: OrbeTestCase {
     return try XCTUnwrap(opened)
   }
 
-  private func detail(
+  func detail(
     _ git: GitRepo, oid: String
-  ) -> Result<GitCommitDetail, GitCommitDetailFailure> {
+  ) throws -> Result<GitCommitDetail, GitCommitDetailFailure> {
     var result: Result<GitCommitDetail, GitCommitDetailFailure>?
     let done = expectation(description: "commitDetail \(oid)")
     git.commitDetail(oid) {
@@ -34,7 +34,7 @@ final class GitRepoCommitDetailTests: OrbeTestCase {
       done.fulfill()
     }
     wait(for: [done], timeout: 20)
-    return result!
+    return try XCTUnwrap(result)
   }
 
   /// 通常コミット（追加・変更・削除・本文複数行・合計行数）と初回コミット（`--root`）を読める。
@@ -169,7 +169,7 @@ final class GitRepoCommitDetailTests: OrbeTestCase {
 
     let fullGit = try openRepo()
     let missingOid = String(repeating: "a", count: 40)
-    XCTAssertEqual(detail(fullGit, oid: missingOid), .failure(.commitMissing))
+    XCTAssertEqual(try detail(fullGit, oid: missingOid), .failure(.commitMissing))
 
     let shallowDir = TestScratch.caseDir.appendingPathComponent(
       "shallow-detail-\(UUID().uuidString)")
@@ -178,13 +178,13 @@ final class GitRepoCommitDetailTests: OrbeTestCase {
         ["clone", "-q", "--depth=1", "file://" + bare, shallowDir.path], cwd: repo.dir.path
       ).isSuccess)
     let shallowGit = try openRepo(at: shallowDir.path)
-    XCTAssertEqual(detail(shallowGit, oid: headOid), .failure(.shallowParentMissing))
+    XCTAssertEqual(try detail(shallowGit, oid: headOid), .failure(.shallowParentMissing))
 
     // shallow ファイルを退避すると非境界の親欠落（`.parentMissing`）として分類される。
     let shallowFile = (shallowGit.commonDir as NSString).appendingPathComponent("shallow")
     let savedShallow = try Data(contentsOf: URL(fileURLWithPath: shallowFile))
     try FileManager.default.removeItem(atPath: shallowFile)
-    XCTAssertEqual(detail(shallowGit, oid: headOid), .failure(.parentMissing))
+    XCTAssertEqual(try detail(shallowGit, oid: headOid), .failure(.parentMissing))
 
     // 戻して unshallow すると詳細が読めるようになる。
     try savedShallow.write(to: URL(fileURLWithPath: shallowFile))
@@ -304,5 +304,76 @@ final class GitRepoCommitDetailTests: OrbeTestCase {
     let childDetail = try detail(freshGit, oid: fresh.head()).get()
     XCTAssertEqual(childDetail.parents.count, 1)
     XCTAssertFalse(childDetail.isMerge)
+  }
+}
+
+extension GitRepoCommitDetailTests {
+  /// CRLF（`\r\n`）末尾のコミット本文から末尾改行が正しく除去され、CRLF のみの本文は空文字列になる。
+  func testCommitBodyStripsTrailingCRLF() throws {
+    let git = try openRepo()
+    let tree = repo.git(["rev-parse", "HEAD^{tree}"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let parent = repo.head()
+
+    func hashCommit(message: String) -> String {
+      let header =
+        "tree \(tree)\nparent \(parent)\n"
+        + "author t <t@example.com> 1700000200 +0000\n"
+        + "committer t <t@example.com> 1700000200 +0000\n\n"
+      let raw = Data((header + message).utf8)
+      let hashed = GitRunner.shared.runSync(
+        ["hash-object", "-t", "commit", "-w", "--stdin"], cwd: repo.dir.path, stdin: raw)
+      XCTAssertTrue(hashed.isSuccess)
+      return hashed.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    let crlfOid = hashCommit(message: "crlf subject\r\n\r\nline 1\r\nline 2\r\n\r\n")
+    let crlfDetail = try detail(git, oid: crlfOid).get()
+    XCTAssertEqual(crlfDetail.subject, "crlf subject")
+    XCTAssertEqual(crlfDetail.body, "line 1\r\nline 2")
+
+    let emptyBodyOid = hashCommit(message: "only crlf body\r\n\r\n\r\n\r\n")
+    let emptyBodyDetail = try detail(git, oid: emptyBodyOid).get()
+    XCTAssertEqual(emptyBodyDetail.body, "")
+  }
+
+  /// `GitRunner.Handle.cancel()` 済みのハンドルでは後続段を起動せず完了クロージャも呼ばれない。
+  func testCancelledHandleSkipsExecutionAndDoesNotComplete() throws {
+    let git = try openRepo()
+    let oid = repo.head()
+
+    // 対: キャンセルしていないハンドルでは同じ OID の詳細が返る。
+    let normalHandle = GitRunner.Handle()
+    var normalCompleted = false
+    let normalDone = expectation(description: "normal commitDetail")
+    git.commitDetail(oid, handle: normalHandle) { _ in
+      normalCompleted = true
+      normalDone.fulfill()
+    }
+    wait(for: [normalDone], timeout: 20)
+    XCTAssertTrue(normalCompleted)
+
+    // キャンセル済みハンドルでは完了クロージャが呼ばれない。
+    let cancelled = GitRunner.Handle()
+    cancelled.cancel()
+    var cancelledCompleted = false
+    git.commitDetail(oid, handle: cancelled) { _ in
+      cancelledCompleted = true
+    }
+
+    // 実行直後にキャンセルしても後続段へ進まず完了しない。
+    let inFlight = GitRunner.Handle()
+    var inFlightCompleted = false
+    git.commitDetail(oid, handle: inFlight) { _ in
+      inFlightCompleted = true
+    }
+    inFlight.cancel()
+
+    // 同キュー上の後続 commitDetail が完了するまで待ってから未完了を確認する。
+    let probeDone = expectation(description: "probe commitDetail")
+    git.commitDetail(oid) { _ in probeDone.fulfill() }
+    wait(for: [probeDone], timeout: 20)
+    XCTAssertFalse(cancelledCompleted)
+    XCTAssertFalse(inFlightCompleted)
   }
 }

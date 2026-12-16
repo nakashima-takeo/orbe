@@ -32,6 +32,7 @@ final class CommitTreeModelTests: OrbeTestCase {
 
     let files = repo.files()
     let store = CommitDetailStore(root: repo.root, files: files)
+    store.isLive = true
     let model = CommitTreeModel(details: store)
     addTeardownBlock { @MainActor in store.invalidate() }
 

@@ -90,6 +90,7 @@ extension DiffHeaderPictureTests {
     let commitOid = repo.head()
 
     let store = CommitDetailStore(root: repo.root)
+    store.isLive = true
     defer { store.invalidate() }
     store.load(commitOid)
     pumpMain(until: { store.detail(oid: commitOid) != nil }, "コミット詳細を読み込む")

@@ -2,29 +2,38 @@ import Foundation
 
 /// コミット diff の出どころ——古い側は 1 つ目の親のコミットの版（初回コミットなら `.absent`、rename なら元のパス）、
 /// 新しい側はそのコミットの版。両側とも読むだけ。
-/// `RootFiles` の git 管理下判定が済む前に要求された場合は `rootFilesDidResolve` で読み始める。
+/// `RootFiles` は未解決の待機中だけ保持・観測し、解決時と非表示化（`endWatching`）で即座に手放す。
 @MainActor
 final class EditorDiffCommit: EditorDiffSource {
   let id: EditorDiff.Key
   let commit: EditorDiff.CommitDiff
   var onChange: ((EditorDiff.SourceChange) -> Void)?
 
-  private let files: RootFiles
+  private let injectedFiles: RootFiles?
+  private var waitingFiles: RootFiles?
   private var result: EditorDiff.Resolution?
   private var isLoading = false
 
   init(id: EditorDiff.Key, commit: EditorDiff.CommitDiff, files: RootFiles? = nil) {
     self.id = id
     self.commit = commit
-    self.files = files ?? RootFiles.shared(for: id.root)
-    self.files.addObserver(self)
+    self.injectedFiles = files
   }
 
   deinit {
-    let files = self.files
-    if Thread.isMainThread {
-      MainActor.assumeIsolated { files.removeObserver(self) }
+    if let waitingFiles, Thread.isMainThread {
+      MainActor.assumeIsolated { waitingFiles.removeObserver(self) }
     }
+  }
+
+  func beginWatching() {
+    guard result == nil, !isLoading else { return }
+    loadIfReady()
+    if result != nil { onChange?(.material) }
+  }
+
+  func endWatching() {
+    stopWaitingForFiles()
   }
 
   func resolve() -> EditorDiff.Resolution {
@@ -35,12 +44,22 @@ final class EditorDiffCommit: EditorDiffSource {
 
   var isCaughtUp: Bool { result != nil }
 
-  private func loadIfReady() {
+  private func loadIfReady(using resolvedFiles: RootFiles? = nil) {
     guard result == nil, !isLoading else { return }
-    guard let repo = files.repo else {
-      if files.isResolved { result = .unavailable(.failed) }
+    let files = resolvedFiles ?? injectedFiles ?? waitingFiles ?? RootFiles.shared(for: id.root)
+    guard files.isResolved else {
+      startWaitingForFiles(files)
       return
     }
+    stopWaitingForFiles()
+    guard let repo = files.repo else {
+      result = .unavailable(.failed)
+      return
+    }
+    startLoad(in: repo)
+  }
+
+  private func startLoad(in repo: GitRepo) {
     isLoading = true
     let newPath = id.path
     guard let parent = commit.parent else {
@@ -67,6 +86,19 @@ final class EditorDiffCommit: EditorDiffSource {
     }
   }
 
+  private func startWaitingForFiles(_ files: RootFiles) {
+    guard waitingFiles !== files else { return }
+    stopWaitingForFiles()
+    waitingFiles = files
+    files.addObserver(self)
+  }
+
+  private func stopWaitingForFiles() {
+    guard let files = waitingFiles else { return }
+    waitingFiles = nil
+    files.removeObserver(self)
+  }
+
   private func finish(old: GitVersionText, new: GitVersionText) {
     isLoading = false
     result = EditorDiff.resolution(old: old, new: new)
@@ -80,8 +112,9 @@ extension EditorDiffCommit: RootFilesObserver {
   func rootFiles(_ files: RootFiles, versionDidChange version: RootFiles.Version) {}
 
   func rootFilesDidResolve(_ files: RootFiles) {
+    stopWaitingForFiles()
     guard result == nil, !isLoading else { return }
-    loadIfReady()
+    loadIfReady(using: files)
     if result != nil { onChange?(.material) }
   }
 }

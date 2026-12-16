@@ -176,6 +176,55 @@ final class EditorDiffCommitTests: OrbeTestCase {
     XCTAssertTrue(nonGitSource.isCaughtUp)
   }
 
+  /// 解決済みの `EditorDiffCommit` および `endWatching()` 後の未解決 `EditorDiffCommit` は `RootFiles` を強参照・観測せず、
+  /// `beginWatching()` で未解決待機を再開できる。
+  func testCommitDiffReleasesRootFilesWhenResolvedOrStoppedWatching() throws {
+    let repo = try TempGitRepo()
+    let oid = repo.head()
+    let commit = EditorDiff.CommitDiff(oid: oid, parent: nil, originalPath: nil, origin: .changes)
+    let source = EditorDiffCommit(
+      id: EditorDiff.Key(root: repo.root, path: "a.txt", kind: .commit(commit)), commit: commit)
+
+    // init 直後は RootFiles を保持しない。
+    weak var initialService: RootFiles?
+    autoreleasepool {
+      let strong = RootFiles.shared(for: repo.root)
+      initialService = strong
+      XCTAssertNotNil(initialService)
+    }
+    XCTAssertNil(initialService, "init 直後の EditorDiffCommit は RootFiles を保持しない")
+
+    // 未解決待ち中に endWatching() すると即座に RootFiles を手放す。
+    weak var waitingService: RootFiles?
+    autoreleasepool {
+      source.beginWatching()
+      guard case .wait = source.resolve() else {
+        return XCTFail("未解決中は .wait を返す")
+      }
+      waitingService = RootFiles.shared(for: repo.root)
+      XCTAssertNotNil(waitingService, "前提: 未解決待ち中は RootFiles を保持する")
+      source.endWatching()
+    }
+    XCTAssertNil(waitingService, "endWatching() で未解決待ちの RootFiles を同期的に即手放す")
+    XCTAssertFalse(source.isCaughtUp)
+
+    // beginWatching() で待機を再開して解決でき、解決後は RootFiles を保持しない。
+    source.beginWatching()
+    pumpMain(until: { source.isCaughtUp }, "beginWatching() で待機再開しコミット版を解決する")
+    guard case .revisions(let texts, _) = source.resolve() else {
+      return XCTFail("解決後は .revisions になる")
+    }
+    XCTAssertEqual(texts.new, "one\n")
+
+    weak var resolvedService: RootFiles?
+    autoreleasepool {
+      let strong = RootFiles.shared(for: repo.root)
+      resolvedService = strong
+      XCTAssertNotNil(resolvedService)
+    }
+    XCTAssertNil(resolvedService, "解決済みの EditorDiffCommit は RootFiles を保持し続けない")
+  }
+
   /// 未キャッシュコミット展開時（`files: []`＋先頭 `lead` → 非同期 `setFiles`）に、`prepareToShow()` が
   /// 先頭 `lead` だけの間は `firstShow` を確定せず、ファイル区画が入った初回に一括用意と色待ちを確定する。
   func testPrepareToShowWaitsUntilFileSectionIsVisible() throws {

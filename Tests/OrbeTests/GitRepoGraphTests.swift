@@ -10,13 +10,13 @@ import XCTest
 /// 壊れると何が起きるか。upstream にだけあるコミットが出ない・push 済みの印が嘘をつく・さらに表示が出ない・
 /// `log.showSignature` の利用者で題が署名の行に化ける・push した直後に amend・取り消しが押せる。
 final class GitRepoGraphTests: OrbeTestCase {
-  private var repo: TempGitRepo!
+  var repo: TempGitRepo!
 
   override func setUpWithError() throws {
     repo = try TempGitRepo()
   }
 
-  private func graph(_ git: GitRepo, limit: Int = 50) -> GitCommitGraph? {
+  func graph(_ git: GitRepo, limit: Int = 50) -> GitCommitGraph? {
     var result: GitCommitGraph?
     let done = expectation(description: "graph")
     git.commitGraph(limit: limit) {
@@ -38,7 +38,7 @@ final class GitRepoGraphTests: OrbeTestCase {
     return result
   }
 
-  private func commit(_ subject: String) {
+  func commit(_ subject: String) {
     XCTAssertTrue(repo.git(["commit", "-q", "--allow-empty", "-m", subject]).isSuccess)
   }
 

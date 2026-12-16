@@ -1,12 +1,18 @@
 import Foundation
 
-/// 根ごとに 1 つ持つコミット詳細の共有キャッシュ。Changes のグラフ・PR のコミット・見出し・一覧の器が同じストアを参照する。
+/// 面ごとに 1 つ持ち、根が変われば作り直すコミット詳細の共有キャッシュ（同じ面内の Changes グラフと PR コミット・
+/// 見出し・一覧の器で共有する）。
 ///
 /// `RootFiles` は未解決の `load` が解決を待つ間だけ握り、解決時・`isLive = false`・`invalidate` で即手放す（非表示の面が
 /// 根のサービスを常時保持しない）。`.loaded` は不変キャッシュとして保ち、一括再読込（`reloadIncomplete`）は `.failed` と
-/// 進行中の `.loading` を新世代で再起動する。
+/// 進行中の `.loading` を旧ハンドルをキャンセルしたうえで新世代で再起動する。
 @MainActor @Observable
 final class CommitDetailStore: RootFilesObserver {
+  typealias Loader = (
+    _ repo: GitRepo, _ oid: String, _ handle: GitRunner.Handle,
+    _ completion: @escaping (Result<GitCommitDetail, GitCommitDetailFailure>) -> Void
+  ) -> Void
+
   enum Entry: Equatable {
     case loading
     case loaded(GitCommitDetail)
@@ -33,26 +39,35 @@ final class CommitDetailStore: RootFilesObserver {
   }
 
   @ObservationIgnored private let injectedFiles: RootFiles?
+  @ObservationIgnored private let loader: Loader
   @ObservationIgnored private var waitingFiles: RootFiles?
+  @ObservationIgnored private var activeHandles: [String: GitRunner.Handle] = [:]
   @ObservationIgnored private var generations: [String: Int] = [:]
   @ObservationIgnored private var pendingLoad: Set<String> = []
   @ObservationIgnored private var invalidated = false
 
-  init(root: String, files: RootFiles? = nil) {
+  init(root: String, files: RootFiles? = nil, loader: Loader? = nil) {
     self.root = root
     self.injectedFiles = files
+    self.loader =
+      loader ?? { repo, oid, handle, completion in
+        repo.commitDetail(oid, handle: handle, completion: completion)
+      }
   }
 
   deinit {
+    for handle in activeHandles.values { handle.cancel() }
     if let waitingFiles, Thread.isMainThread {
       MainActor.assumeIsolated { waitingFiles.removeObserver(self) }
     }
   }
 
-  /// 観測を解除し、以後の応答を破棄する。
+  /// 観測と進行中の実行を解除し、以後の応答を破棄する。
   func invalidate() {
     guard !invalidated else { return }
     invalidated = true
+    for handle in activeHandles.values { handle.cancel() }
+    activeHandles.removeAll()
     pendingLoad.removeAll()
     generations.removeAll()
     onEntryDidSettle = nil
@@ -60,6 +75,7 @@ final class CommitDetailStore: RootFilesObserver {
   }
 
   /// コミット `oid` の詳細を読み込む。`force == false` で既に `.loading` または `.loaded` なら何もしない。
+  /// `isLive == false` の間は `RootFiles` を取得・観測せず、`isLive = true` になった時点で開始する。
   func load(_ oid: String, force: Bool = false) {
     guard !invalidated else { return }
     if !force, let existing = entries[oid] {
@@ -68,22 +84,12 @@ final class CommitDetailStore: RootFilesObserver {
       case .failed: break
       }
     }
+    activeHandles.removeValue(forKey: oid)?.cancel()
+    generations[oid, default: 0] &+= 1
     entries[oid] = .loading
     version &+= 1
-    let files = currentFiles()
-    if let repo = files.repo {
-      pendingLoad.remove(oid)
-      if pendingLoad.isEmpty { stopWaitingForFiles() }
-      startLoad(oid, in: repo)
-    } else if !files.isResolved {
-      pendingLoad.insert(oid)
-      startWaitingForFiles(files)
-    } else {
-      pendingLoad.remove(oid)
-      if pendingLoad.isEmpty { stopWaitingForFiles() }
-      generations[oid, default: 0] &+= 1
-      settle(oid, .failed(.failed))
-    }
+    pendingLoad.insert(oid)
+    if isLive { drainPendingLoad() }
   }
 
   /// 対象 OID 群のうち `.failed` または進行中の `.loading` のものを新世代で再起動する（`.loaded` と未登録は対象外）。
@@ -120,7 +126,7 @@ final class CommitDetailStore: RootFilesObserver {
 
   func rootFilesDidResolve(_ files: RootFiles) {
     stopWaitingForFiles()
-    guard !invalidated, !pendingLoad.isEmpty else { return }
+    guard isLive, !invalidated, !pendingLoad.isEmpty else { return }
     resolvePendingLoad(using: files)
   }
 
@@ -144,9 +150,10 @@ final class CommitDetailStore: RootFilesObserver {
   }
 
   private func drainPendingLoad() {
-    guard !invalidated, !pendingLoad.isEmpty else { return }
+    guard isLive, !invalidated, !pendingLoad.isEmpty else { return }
     let files = currentFiles()
     if files.isResolved {
+      stopWaitingForFiles()
       resolvePendingLoad(using: files)
     } else {
       startWaitingForFiles(files)
@@ -162,17 +169,20 @@ final class CommitDetailStore: RootFilesObserver {
       }
     } else {
       for oid in pending where entries[oid] == .loading {
-        generations[oid, default: 0] &+= 1
+        activeHandles.removeValue(forKey: oid)?.cancel()
         settle(oid, .failed(.failed))
       }
     }
   }
 
   private func startLoad(_ oid: String, in repo: GitRepo) {
-    let generation = (generations[oid] ?? 0) &+ 1
-    generations[oid] = generation
-    repo.commitDetail(oid) { [weak self] result in
+    let generation = generations[oid] ?? 0
+    activeHandles.removeValue(forKey: oid)?.cancel()
+    let handle = GitRunner.Handle()
+    activeHandles[oid] = handle
+    loader(repo, oid, handle) { [weak self] result in
       guard let self, !self.invalidated, self.generations[oid] == generation else { return }
+      self.activeHandles.removeValue(forKey: oid)
       let entry: Entry =
         switch result {
         case .success(let detail): .loaded(detail)

@@ -100,6 +100,7 @@ final class CommitOverviewZoneTests: OrbeTestCase {
     let repo = try TempGitRepo()
     let oid = repo.head()
     let store = CommitDetailStore(root: repo.root, files: repo.files())
+    store.isLive = true
     addTeardownBlock { @MainActor in store.invalidate() }
 
     let l10n = LocalizationStore(language: .ja)
@@ -151,6 +152,7 @@ final class CommitOverviewZoneTests: OrbeTestCase {
     let repo = try TempGitRepo()
     let oid = repo.head()
     let store = CommitDetailStore(root: repo.root, files: repo.files())
+    store.isLive = true
     addTeardownBlock { @MainActor in store.invalidate() }
 
     let l10n = LocalizationStore(language: .ja)

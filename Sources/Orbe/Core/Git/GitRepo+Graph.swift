@@ -23,6 +23,21 @@ struct GitGraphCommit: Equatable {
   let isPushed: Bool
 }
 
+/// remote 追跡ブランチから届かない未 push コミットの列（トポロジー順）と、その先があるか。
+struct GitUnpushedCommits: Equatable {
+  let commits: [GitUnpushedCommit]
+  /// `limit` より先にも未 push コミットがある。
+  let hasMore: Bool
+}
+
+struct GitUnpushedCommit: Equatable {
+  let oid: String
+  let subject: String
+  let author: String
+  let authoredAt: Date?
+  let isMerge: Bool
+}
+
 extension GitRepo {
   /// HEAD と、在れば upstream から届くコミットを、新しい側から最大 `limit` 件。読めなければ nil。
   ///
@@ -55,13 +70,91 @@ extension GitRepo {
 
   /// `git log` が失敗したとき、初回コミット前の 0 件か読み取り失敗かを `HEAD^{commit}` の有無で分ける。
   private func probeEmptyGraph(completion: @escaping (GitCommitGraph?) -> Void) {
+    probeUnbornHead { unborn in
+      completion(unborn ? GitCommitGraph(commits: [], hasMore: false) : nil)
+    }
+  }
+
+  /// `HEAD^{commit}` が存在しないだけの初回コミット前状態（終了コード 1）かを返す。
+  private func probeUnbornHead(completion: @escaping (Bool) -> Void) {
     runner.run(["rev-parse", "-q", "--verify", "HEAD^{commit}"], cwd: root) { probe in
-      if probe.exited && probe.status == 1 {
-        completion(GitCommitGraph(commits: [], hasMore: false))
-      } else {
-        completion(nil)
+      completion(probe.exited && probe.status == 1)
+    }
+  }
+
+  /// HEAD から届き、かつどの remote 追跡ブランチからも届かない未 push コミットを新しい側から最大 `limit` 件読む。
+  /// 初回コミット前は空、読み取り失敗は nil を返す。
+  func unpushedCommits(limit: Int, completion: @escaping (GitUnpushedCommits?) -> Void) {
+    guard limit >= 0 else { return completion(GitUnpushedCommits(commits: [], hasMore: false)) }
+    runner.run(
+      [
+        "log", "--topo-order", "--no-color", "--no-show-signature", "--encoding=UTF-8", "-z",
+        "--format=%H%x00%an%x00%at%x00%P%x00%s", "--max-count=\(limit + 1)", "--ignore-missing",
+        "HEAD", "--not", "--remotes", "--",
+      ], cwd: root,
+      transform: { $0.isSuccess ? Self.parseLog($0.stdout) : nil },
+      completion: { listed in
+        guard let listed else {
+          self.probeUnbornHead { unborn in
+            completion(unborn ? GitUnpushedCommits(commits: [], hasMore: false) : nil)
+          }
+          return
+        }
+        let shown = Array(listed.prefix(limit))
+        self.shallowBoundaryMerges(in: shown) { shallowMerges in
+          let commits = shown.map {
+            GitUnpushedCommit(
+              oid: $0.oid, subject: $0.subject, author: $0.author, authoredAt: $0.authoredAt,
+              isMerge: shallowMerges[$0.oid] ?? $0.isMerge)
+          }
+          completion(GitUnpushedCommits(commits: commits, hasMore: listed.count > limit))
+        }
+      })
+  }
+
+  /// `oid` が `HEAD` または（設定されていれば）`@{upstream}` の祖先かを返す。判定不能時は nil。
+  func isCommitInGraphScope(_ oid: String, completion: @escaping (Bool?) -> Void) {
+    isAncestor(oid, of: "HEAD") { inHead in
+      guard let inHead else { return completion(nil) }
+      if inHead { return completion(true) }
+      let args = ["rev-parse", "--symbolic-full-name", "@{upstream}"]
+      self.runner.run(args, cwd: self.root) { output in
+        guard output.exited else { return completion(nil) }
+        let upstream = output.stdoutText.trimmingCharacters(in: .newlines)
+        guard output.isSuccess, !upstream.isEmpty else { return completion(false) }
+        self.isAncestor(oid, of: upstream, completion: completion)
       }
     }
+  }
+
+  /// `oid` が `base..head`（`head` の祖先かつ `base` の祖先ではない）に属するかを返す。判定不能時は nil。
+  func isCommitInRange(
+    _ oid: String, after base: String, upTo head: String, completion: @escaping (Bool?) -> Void
+  ) {
+    isAncestor(oid, of: head) { inHead in
+      guard let inHead else { return completion(nil) }
+      guard inHead else { return completion(false) }
+      self.isAncestor(oid, of: base) { inBase in
+        guard let inBase else { return completion(nil) }
+        completion(!inBase)
+      }
+    }
+  }
+
+  private func isAncestor(
+    _ oid: String, of target: String, completion: @escaping (Bool?) -> Void
+  ) {
+    runner.run(
+      ["merge-base", "--is-ancestor", "--end-of-options", oid, target], cwd: root,
+      transform: { output -> Bool? in
+        guard output.exited else { return nil }
+        switch output.status {
+        case 0: return true
+        case 1: return false
+        default: return nil
+        }
+      },
+      completion: completion)
   }
 
   /// HEAD のコミットと、それが push 済みか（`isPushed`）。グラフの口を通らないので、グラフの並べ替えの手間を払わない。
