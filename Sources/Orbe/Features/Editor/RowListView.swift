@@ -234,12 +234,12 @@ final class RowListView<Source: RowListSource>: NSView {
 
   // MARK: - ポインタ
 
-  /// ポインタが列に入った・中で動いた（`inside`）、出た・外で動いた・列が窓に載り直した（`!inside`）。
   private func clearMultiClick() {
     multiClickControl = nil
     multiClickRow = nil
   }
 
+  /// ポインタが列に入った・中で動いた（`inside`）、出た・外で動いた・列が窓に載り直した（`!inside`）。
   func pointerMoved(inside: Bool) {
     pointerIsInside = inside
     if !inside { clearMultiClick() }

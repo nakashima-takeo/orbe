@@ -21,7 +21,7 @@ struct CommitListLayout: Equatable {
   enum Item: Equatable {
     case leadingNote(LeadingNote)
     case commit(CommitSummary, isFirst: Bool, isLast: Bool, isExpanded: Bool, isActive: Bool)
-    case file(oid: String, file: GitCommitDetail.File, shortDirectory: String)
+    case file(oid: String, file: GitCommitDetail.File)
     case childNote(oid: String, kind: ChildNote)
     case more
   }
@@ -93,8 +93,7 @@ struct CommitListLayout: Equatable {
     switch entry {
     case .loaded(let detail) where !detail.files.isEmpty:
       for file in detail.files {
-        let directory = (file.path as NSString).deletingLastPathComponent
-        let child = Item.file(oid: oid, file: file, shortDirectory: directory)
+        let child = Item.file(oid: oid, file: file)
         index[.file(oid: oid, path: file.path)] = items.count
         items.append(child)
         heights.append(height(of: child))
@@ -119,7 +118,7 @@ struct CommitListLayout: Equatable {
     guard items.indices.contains(row) else { return nil }
     switch items[row] {
     case .commit(let summary, _, _, _, _): return .commit(oid: summary.oid)
-    case .file(let oid, let file, _): return .file(oid: oid, path: file.path)
+    case .file(let oid, let file): return .file(oid: oid, path: file.path)
     case .leadingNote, .childNote, .more: return nil
     }
   }

@@ -9,7 +9,7 @@ import XCTest
 /// 可変行高、狭幅での描画安全性。
 @MainActor
 final class CommitTreeModelTests: OrbeTestCase {
-  private struct Fixture {
+  struct Fixture {
     let repo: TempGitRepo
     let store: CommitDetailStore
     let model: CommitTreeModel
@@ -19,7 +19,7 @@ final class CommitTreeModelTests: OrbeTestCase {
     let commits: [CommitSummary]
   }
 
-  private func makeFixture() throws -> Fixture {
+  func makeFixture() throws -> Fixture {
     let repo = try TempGitRepo()
     let oid1 = repo.head()  // a.txt
     try repo.write("b.txt", "b1\nb2\n")
@@ -245,8 +245,11 @@ final class CommitTreeModelTests: OrbeTestCase {
 
     f.model.expand(f.emptyOid)
     pumpMain(
-      until: { f.model.layout.items.contains(.childNote(oid: f.emptyOid, kind: .empty)) },
-      "空コミット子注記反映")
+      until: {
+        f.model.layout.index[.file(oid: f.oid2, path: "b.txt")] != nil
+          && f.model.layout.items.contains(.childNote(oid: f.emptyOid, kind: .empty))
+      },
+      "oid2 の子ファイル行と空コミット子注記の両方が反映される")
     XCTAssertEqual(f.model.layout.heights.count, f.model.layout.items.count)
     let emptyRow = try XCTUnwrap(f.model.layout.index[.commit(oid: f.emptyOid)])
     XCTAssertGreaterThan(
@@ -254,23 +257,17 @@ final class CommitTreeModelTests: OrbeTestCase {
     XCTAssertLessThan(
       f.model.layout.heights[emptyRow + 1], f.model.layout.heights[emptyRow], "子注記はコミット行より低い")
 
-    // panelDidHide で焦点と焦点要求を落とす。
-    f.model.requestFocus()
-    f.model.focusDidChange(true)
-    f.model.panelDidHide()
-    XCTAssertFalse(f.model.isFocused)
-    XCTAssertFalse(f.model.wantsFocus)
-
-    // 一覧更新で消えた OID は expanded / selection / activeDisplay から落ちる。
-    f.model.select(.commit(oid: f.emptyOid))
-    f.model.setCommits([f.commits[0]], hasMore: false)
-    XCTAssertEqual(f.model.expanded, [f.oid2])
-    XCTAssertNil(f.model.selection)
-    XCTAssertNil(f.model.activeOid)
-
-    // 狭幅を含む描画で帯の幅が負にならず安全に描ける。
+    // 全行種別（未 push・push 済み中抜き・local/remote ref・.file・.childNote(.empty)・.more）が揃った状態で狭幅描画する。
+    let allItems = f.model.layout.items
+    XCTAssertTrue(
+      allItems.contains {
+        if case .file(oid: f.oid2, _) = $0 { return true }
+        return false
+      }, "前提: 子ファイル行を含む")
+    XCTAssertTrue(allItems.contains(.childNote(oid: f.emptyOid, kind: .empty)), "前提: 空子注記を含む")
+    XCTAssertEqual(allItems.last, .more, "前提: hasMore == true の末尾は .more")
     let view = CommitRowView(frame: NSRect(x: 0, y: 0, width: 220, height: 63))
-    for item in f.model.layout.items {
+    for item in allItems {
       let height = CommitListLayout.height(of: item)
       for width: CGFloat in [0, 12, 30, 120, 240] {
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
@@ -290,108 +287,19 @@ final class CommitTreeModelTests: OrbeTestCase {
         NSGraphicsContext.restoreGraphicsState()
       }
     }
-  }
-}
 
-extension CommitTreeModelTests {
-  /// 先頭注記（250 件超過の `.olderCommits`）は選択不可・高さ 24・直下コミット `isFirst == false`・言語別に描画される。
-  func testLeadingNoteLayoutNavigationAndLocalizedDrawing() throws {
-    let f = try makeFixture()
-    f.model.navigation.delay.schedule = { _, fire in fire() }
-    var opened: [String] = []
-    f.model.onOpenCommit = { oid, _ in opened.append(oid) }
-
-    f.model.setCommits(f.commits, leadingNote: nil, hasMore: false)
-    if case .commit(let first, let isFirst, _, _, _) = f.model.layout.items.first {
-      XCTAssertEqual(first.oid, f.oid2)
-      XCTAssertTrue(isFirst, "先頭注記が無いときは先頭コミットが isFirst == true")
-    } else {
-      XCTFail("注記なし時は行 0 が先頭コミット")
-    }
-
-    f.model.setCommits(f.commits, leadingNote: .olderCommits(12), hasMore: false)
-    XCTAssertEqual(f.model.layout.items.first, .leadingNote(.olderCommits(12)))
-    XCTAssertEqual(f.model.layout.heights.first, Theme.Layout.editorCommitMoreRow)
-    XCTAssertNil(f.model.layout.id(at: 0), "先頭注記は選択不可")
-    if case .commit(let first, let isFirst, _, _, _) = f.model.layout.items[1] {
-      XCTAssertEqual(first.oid, f.oid2)
-      XCTAssertFalse(isFirst, "先頭注記があるとき先頭コミットは上側へ縦線を引くため isFirst == false")
-    } else {
-      XCTFail("行 1 は先頭コミット")
-    }
-
-    // 先頭注記クリックは無操作、↓ は注記を飛ばして先頭コミットを選び、↑ で注記へ移動しない。
-    f.model.click(0, in: f.model.layout)
-    XCTAssertNil(f.model.selection)
-    XCTAssertTrue(opened.isEmpty)
-    f.model.moveSelection(by: 1, isRepeat: false, in: f.model.layout)
-    XCTAssertEqual(f.model.selection, .commit(oid: f.oid2))
-    let openedAfterDown = opened.count
-    f.model.moveSelection(by: -1, isRepeat: false, in: f.model.layout)
-    XCTAssertEqual(f.model.selection, .commit(oid: f.oid2), "先頭注記の上で止まる")
-    XCTAssertEqual(opened.count, openedAfterDown)
-
-    // CommitRowView が言語ごとにローカライズ描画し、狭幅でも安全に描ける。
-    let view = CommitRowView(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
-    view.show(.leadingNote(.olderCommits(12)), language: .ja, emoji: nil, now: Date())
-    XCTAssertEqual(view.accessibilityLabel(), L10n.format(.editorPrOlderCommitsHidden, .ja, 12))
-    view.show(.leadingNote(.olderCommits(12)), language: .en, emoji: nil, now: Date())
-    XCTAssertEqual(view.accessibilityLabel(), L10n.format(.editorPrOlderCommitsHidden, .en, 12))
-    for width: CGFloat in [0, 16, 220] {
-      view.frame = NSRect(x: 0, y: 0, width: width, height: 24)
-      let bitmap = try XCTUnwrap(
-        NSBitmapImageRep(
-          bitmapDataPlanes: nil, pixelsWide: max(1, Int(width)), pixelsHigh: 24,
-          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-      let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
-      NSGraphicsContext.saveGraphicsState()
-      NSGraphicsContext.current = context
-      view.draw(view.bounds)
-      NSGraphicsContext.restoreGraphicsState()
-    }
-  }
-
-  /// `reset()` はデータと間引きだけをクリアし、焦点状態（`isFocused` / `wantsFocus`）には触れない。
-  func testResetClearsDataAndNavigationWithoutDroppingFocusState() throws {
-    let f = try makeFixture()
-    var fireWindow: (() -> Void)?
-    f.model.navigation.delay.schedule = { _, fire in fireWindow = fire }
-    var opened: [String] = []
-    f.model.onOpenCommit = { oid, _ in opened.append(oid) }
-    f.model.setCommits(f.commits, leadingNote: .olderCommits(12), hasMore: true)
-
-    // 陽性対照: reset() せずにリピート離上＋窓閉じすると遅延開きが発火する。
-    f.model.moveSelection(by: 1, isRepeat: false, in: f.model.layout)
-    fireWindow?()
-    f.model.moveSelection(by: 1, isRepeat: true, in: f.model.layout)
-    f.model.navigation.keyDidRelease()
-    fireWindow?()
-    XCTAssertEqual(opened, [f.oid2, f.oid1], "対: reset() が無ければ離上＋窓閉じで開く")
-
-    f.model.expand(f.oid2)
-    f.model.setActive(f.oid2, showingList: true)
-    f.model.focusDidChange(true)
+    // panelDidHide で焦点と焦点要求を落とす。
     f.model.requestFocus()
-    f.model.moveSelection(by: 1, isRepeat: true, in: f.model.layout)
-    let openedBeforeReset = opened.count
+    f.model.focusDidChange(true)
+    f.model.panelDidHide()
+    XCTAssertFalse(f.model.isFocused)
+    XCTAssertFalse(f.model.wantsFocus)
 
-    f.model.reset()
-    XCTAssertTrue(f.model.commits.isEmpty)
-    XCTAssertNil(f.model.leadingNote)
-    XCTAssertFalse(f.model.hasMore)
-    XCTAssertTrue(f.model.expanded.isEmpty)
+    // 一覧更新で消えた OID は expanded / selection / activeDisplay から落ちる。
+    f.model.select(.commit(oid: f.emptyOid))
+    f.model.setCommits([f.commits[0]], hasMore: false)
+    XCTAssertEqual(f.model.expanded, [f.oid2])
     XCTAssertNil(f.model.selection)
-    XCTAssertNil(f.model.activeDisplay)
-    XCTAssertEqual(f.model.layout, .empty)
-    XCTAssertTrue(f.model.isFocused, "reset() は焦点状態を落とさない")
-    XCTAssertTrue(f.model.wantsFocus, "reset() は焦点要求を落とさない")
-
-    // 再設定で新たな選択が入っても、reset() 前の未完了な間引きは破棄されており暴発しない。
-    f.model.setCommits(f.commits, hasMore: false)
-    f.model.select(.commit(oid: f.oid2))
-    f.model.navigation.keyDidRelease()
-    fireWindow?()
-    XCTAssertEqual(opened.count, openedBeforeReset, "reset() は待っていた間引きの開きを破棄する")
+    XCTAssertNil(f.model.activeOid)
   }
 }

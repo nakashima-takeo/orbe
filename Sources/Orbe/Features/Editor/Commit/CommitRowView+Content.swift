@@ -21,7 +21,7 @@ extension CommitRowView {
       return leadingNoteString(note, language: language)
     case .commit(let summary, _, _, _, _):
       return "\(summary.subject), \(meta)"
-    case .file(_, let file, _):
+    case .file(_, let file):
       return file.path
     case .childNote(_, let kind):
       return noteString(kind, language: language)
@@ -58,30 +58,26 @@ extension CommitRowView {
       let titleFont =
         isActive
         ? Theme.Typography.editorCommitRowTitleActive : Theme.Typography.editorCommitRowTitle
-      let refs =
-        summary.localBranches.map {
-          (TextLine($0, Theme.Typography.editorCommitRowRef, glyphs: .chrome(emoji: emoji)), true)
-        }
-        + summary.remoteBranches.map {
-          (TextLine($0, Theme.Typography.editorCommitRowRef, glyphs: .chrome(emoji: emoji)), false)
-        }
+      let refs = makeRefs(
+        local: summary.localBranches, remote: summary.remoteBranches, emoji: emoji)
       return .commit(
         Commit(
           title: TextLine(summary.subject, titleFont, glyphs: .chrome(emoji: emoji)),
           meta: TextLine(meta, Theme.Typography.editorCommitRowMeta, glyphs: .chrome(emoji: emoji)),
           isFirst: isFirst, isLast: isLast, isExpanded: isExpanded, isActive: isActive,
           isUnpushed: summary.isUnpushed, refs: refs))
-    case .file(_, let file, let shortDirectory):
+    case .file(_, let file):
       let name = (file.path as NSString).lastPathComponent
+      let directory = (file.path as NSString).deletingLastPathComponent
       let badge = GitStatus.Badge(file.status)
       return .file(
         File(
           icon: FileIcons.adaptiveImage(forFile: name),
           name: TextLine(name, Theme.Typography.editorCommitRowFile, glyphs: .chrome(emoji: emoji)),
-          directory: shortDirectory.isEmpty
+          directory: directory.isEmpty
             ? nil
             : TextLine(
-              shortDirectory, Theme.Typography.editorCommitRowDirectory,
+              directory, Theme.Typography.editorCommitRowDirectory,
               glyphs: .chrome(emoji: emoji)),
           badge: TextLine(badge.label, Theme.Typography.editorCommitRowBadge),
           badgeKind: badge))
@@ -92,5 +88,39 @@ extension CommitRowView {
       return .more(
         TextLine(L10n.string(.editorScmShowMore, language), Theme.Typography.editorCommitRowMore))
     }
+  }
+
+  /// `localBranches` → `remoteBranches` の順に ref 札の `TextLine` を組む。先頭 1 件は必ず保持し、
+  /// 2 件目以降はサイドバー最大幅を超えた時点で打ち切って多数の ref による過剰な組版を防ぐ。
+  private static func makeRefs(
+    local: [String], remote: [String], emoji: NSFont?
+  ) -> [(label: TextLine, isLocal: Bool)] {
+    guard !local.isEmpty || !remote.isEmpty else { return [] }
+    let chrome =
+      Theme.Layout.editorCommitRefPadX * 2
+      + Theme.Layout.editorCommitRefGlyph
+      + Theme.Layout.editorCommitRefGlyphGap
+    let refGap = Theme.Layout.editorCommitRefGap
+    let budget = Theme.Layout.editorSidebarMaxWidth
+    var refs: [(label: TextLine, isLocal: Bool)] = []
+    var used: CGFloat = 0
+
+    func append(_ names: [String], isLocal: Bool) -> Bool {
+      for name in names {
+        let line = TextLine(
+          name, Theme.Typography.editorCommitRowRef, glyphs: .chrome(emoji: emoji))
+        let pillWidth = chrome + ceil(line.width)
+        if !refs.isEmpty, used + pillWidth > budget { return false }
+        refs.append((line, isLocal))
+        used += pillWidth + refGap
+        if used > budget { return false }
+      }
+      return true
+    }
+
+    if append(local, isLocal: true) {
+      _ = append(remote, isLocal: false)
+    }
+    return refs
   }
 }

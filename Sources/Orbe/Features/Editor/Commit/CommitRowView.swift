@@ -125,10 +125,12 @@ final class CommitRowView: ListRowView {
   override func drawContent(_ colors: RowColors, in context: CGContext) {
     let palette = CommitRowColors.of(effectiveAppearance)
     let band = self.band
-    if isHovered, !isSelected, let content, Self.hovers(content) {
-      if case .more = content {
-      } else {
+    if isHovered, !isSelected, let content {
+      switch content {
+      case .commit, .file:
         fill(band, radius: Theme.Layout.editorTreeRowRadius, palette.rowHover, in: context)
+      case .leadingNote, .note, .more:
+        break
       }
     }
     switch content {

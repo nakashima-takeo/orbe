@@ -36,7 +36,6 @@ final class CommitTreeModel {
   @ObservationIgnored var onOpenCommit: (String, ScmPanel.Opening) -> Void = { _, _ in }
   @ObservationIgnored var onOpenFile: FileOpener = { _, _, _ in }
   @ObservationIgnored var onShowMore: () -> Void = {}
-  @ObservationIgnored var onFocusChange: (Bool) -> Void = { _ in }
 
   init(details: CommitDetailStore) {
     self.details = details
@@ -170,15 +169,11 @@ final class CommitTreeModel {
     guard isFocused != focused else { return }
     isFocused = focused
     if !focused { navigation.drop() }
-    onFocusChange(focused)
   }
 
   func panelDidHide() {
     navigation.drop()
-    if isFocused {
-      isFocused = false
-      onFocusChange(false)
-    }
+    if isFocused { isFocused = false }
     cancelFocusRequest()
   }
 
@@ -201,7 +196,7 @@ final class CommitTreeModel {
         rebuildLayout()
         onOpenCommit(oid, .browse)
       }
-    case .file(let oid, let file, _):
+    case .file(let oid, let file):
       select(.file(oid: oid, path: file.path), reveals: false)
       onOpenFile(oid, file, .browse)
     case .leadingNote, .childNote:
@@ -212,7 +207,7 @@ final class CommitTreeModel {
   }
 
   func doubleClick(_ row: Int, in layout: CommitListLayout) {
-    guard layout.items.indices.contains(row), case .file(let oid, let file, _) = layout.items[row]
+    guard layout.items.indices.contains(row), case .file(let oid, let file) = layout.items[row]
     else { return }
     navigation.drop()
     select(.file(oid: oid, path: file.path), reveals: false)
@@ -243,7 +238,7 @@ final class CommitTreeModel {
     }
     guard let current = layout.index[.commit(oid: oid)],
       layout.items.indices.contains(current + 1),
-      case .file(oid, let file, _) = layout.items[current + 1]
+      case .file(oid, let file) = layout.items[current + 1]
     else { return }
     select(.file(oid: oid, path: file.path))
     navigation.didNavigate(isRepeat: isRepeat)
@@ -290,7 +285,7 @@ final class CommitTreeModel {
 
   // MARK: - 内部
 
-  func rebuildLayout() {
+  private func rebuildLayout() {
     let next = CommitListLayout.build(
       commits: commits, leadingNote: leadingNote, hasMore: hasMore, expanded: expanded,
       details: details.entries, activeOid: activeOid)
