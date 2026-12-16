@@ -256,6 +256,7 @@ extension SourceControlPaneTests {
       until: {
         hosted.scm.graph == GitCommitGraph(commits: [], hasMore: false)
           && hosted.pane.diffList == nil
+          && !hosted.scm.isReadingGraph
       }, "0 コミット化でコミット一覧が閉じる")
     XCTAssertEqual(hosted.scm.listState, .none)
     XCTAssertFalse(hosted.pane.faceHost.isHidden)
