@@ -61,7 +61,8 @@ extension HarnessHub {
         return .selected(optionId: autoOption.optionId)
       }
     }
-    if approvalPolicy == .never,
+    let isStricteningFromNever = approvalPolicySwitchTarget.map { $0 != .never } ?? false
+    if approvalPolicy == .never, !isStricteningFromNever,
       let autoOption = Self.selectAutoApproveOption(from: request.options)
     {
       session.appendCommitted(.autoApproved(title: historyTitle))

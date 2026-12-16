@@ -191,6 +191,12 @@ extension HarnessSession {
     let initialModel = resumed ? currentModel : requestedInitialModel
     let approvalPolicy = host.approvalPolicy
     let approvalPolicyRevision = host.approvalPolicyRevision
+    let fallbackApprovalModes: [HarnessACPApprovalModeFallback] =
+      (resumed && isRoot)
+      ? approvalPolicy.saferFallbackPolicies.map {
+        HarnessACPApprovalModeFallback(policy: $0, preferredModes: kind.preferredACPModes(for: $0))
+      }
+      : []
     let options = HarnessACPStartOptions(
       kind: kind,
       executable: command.executable,
@@ -202,6 +208,7 @@ extension HarnessSession {
       initialModel: initialModel,
       initialModelMode: resumed ? .fallbackToCurrent : .required,
       preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
+      fallbackApprovalModes: fallbackApprovalModes,
       resumeSessionId: agentSessionId,
       deliveryQueue: .main,
       timing: host.processTiming
@@ -266,9 +273,17 @@ extension HarnessSession {
     let choice = conn.modelChoice()
     latestModelChoice = choice
     let fallbackEntry = resolveInitialModelOutcome(conn.info.initialModel, choice: choice)
-    let approvalFallbackEntry = Self.makeApprovalFallbackEntry(
-      conn.info.initialApprovalMode, policy: prepared.approvalPolicy)
-    appliedApprovalRevision = prepared.approvalPolicyRevision
+    let approvalFallbackEntry: HarnessApprovalPolicyEntry?
+    if let downgrade = conn.info.approvalPolicyDowngrade {
+      host.onRootApprovalPolicyDowngraded(to: downgrade.policy)
+      appliedApprovalRevision = host.approvalPolicyRevision
+      approvalFallbackEntry = Self.makeApprovalPolicyDowngradeEntry(
+        downgrade, from: prepared.approvalPolicy)
+    } else {
+      appliedApprovalRevision = prepared.approvalPolicyRevision
+      approvalFallbackEntry = Self.makeApprovalFallbackEntry(
+        conn.info.initialApprovalMode, policy: prepared.approvalPolicy)
+    }
     process = .ready
     opening = false
 

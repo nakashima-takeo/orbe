@@ -8,7 +8,7 @@ extension HarnessSession {
     guard !batch.isEmpty else { return }
 
     let deliveries = batch.map(\.delivery)
-    let turnState = HarnessTurnState()
+    let turnState = HarnessTurnState(startedApprovalPolicy: host.approvalPolicy)
     turn = turnState
     emitEffect(transcript.startTurn())
     appendCommitted(.delivered(items: deliveries.map(HarnessDeliveredItem.init(from:))))
@@ -53,37 +53,6 @@ extension HarnessSession {
     turn = nil
     host.onSessionTurnEnded(self, result: result)
     host.onSessionStateChanged(self)
-  }
-
-  func releaseConnection(exited: Bool) async {
-    guard await detachAndCloseConnection() else { return }
-    finalizeConnectionRelease(exited: exited)
-  }
-
-  func detachAndCloseConnection() async -> Bool {
-    guard let conn = connection else {
-      process = .none
-      return false
-    }
-    let server = mcpServer
-    connection = nil
-    mcpServer = nil
-    connectionToken &+= 1
-    process = .closing
-    await closeConnection(conn, server: server)
-    return true
-  }
-
-  func finalizeConnectionRelease(exited: Bool) {
-    process = .none
-    if let host, !host.isClosing {
-      emitEffect(transcript.closeRunning())
-      transcript.resetConnectionToolTracking()
-      appendCommitted(.released(exited: exited))
-      host.onSessionStateChanged(self)
-    } else {
-      transcript.resetConnectionToolTracking()
-    }
   }
 
   func makeACPEvents(token: UInt64) -> HarnessACPEvents {
@@ -190,9 +159,9 @@ extension HarnessSession {
 
   /// ターン開始直前に承認ポリシー世代のずれを収束させる。失敗時は旧モードのままターンへ進まない。
   func syncApprovalPolicyBeforeTurnIfNeeded() async -> Bool {
-    while let host, appliedApprovalRevision != host.approvalPolicyRevision {
+    while !isRoot, let host, appliedApprovalRevision != host.approvalPolicyRevision {
       guard !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,
-        process == .ready, let conn = connection, !conn.hasExited
+        hasStartingInbox, process == .ready, let conn = connection, !conn.hasExited
       else { return false }
       let targetPolicy = host.approvalPolicy
       let targetRevision = host.approvalPolicyRevision
@@ -203,11 +172,6 @@ extension HarnessSession {
         return false
       }
       if host.isApprovalPolicySwitching || host.approvalPolicyRevision != targetRevision {
-        if case .failure(HarnessACPError.processExited(let reason)) = result,
-          isRoot, reason.cause != .requested
-        {
-          host.onTopSessionExited(reason)
-        }
         return false
       }
       switch result {
@@ -223,7 +187,7 @@ extension HarnessSession {
       }
     }
     guard let host, !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,
-      process == .ready, connection != nil
+      hasStartingInbox, process == .ready, connection != nil
     else { return false }
     return true
   }
@@ -234,20 +198,15 @@ extension HarnessSession {
     policy: HarnessApprovalPolicy,
     requestedMode: String?
   ) async {
-    if case HarnessACPError.processExited(let reason) = error {
-      if isRoot, reason.cause != .requested {
-        host.onTopSessionExited(reason)
-        return
-      }
-      if !isRoot {
-        await releaseConnection(exited: true)
-        return
-      }
+    if case HarnessACPError.processExited = error {
+      await releaseConnection(exited: true)
+      return
     }
-    if !isRoot, case HarnessACPError.connectionClosed = error {
+    if case HarnessACPError.connectionClosed = error {
       await releaseConnection(exited: connection?.hasExited ?? false)
       return
     }
+    let hadStarting = hasStartingInbox
     let reason = HarnessTextSanitizer.sanitizeErrorMessage(
       Self.describeError(error),
       fallback: "承認ポリシー「\(policy.jaLabel)」を適用できませんでした。"
@@ -263,19 +222,35 @@ extension HarnessSession {
         )
       )
     )
-    if isRoot {
-      let pending = nonNoticeInboxDeliveries()
-      inbox.removeAll()
-      if !pending.isEmpty {
-        appendCommitted(.undelivered(items: pending))
-      }
-      host.onSessionTurnEnded(self, result: .failed(reason))
-      host.onSessionStateChanged(self)
-    } else {
+    if hadStarting {
       _ = scrubInboxForSubtreeQuiesce()
       host.onChildApprovalPolicySyncFailed(self, reason: reason)
-      await releaseConnection(exited: false)
     }
+    await releaseConnection(exited: false)
+  }
+
+  static func makeApprovalPolicyDowngradeEntry(
+    _ downgrade: HarnessACPApprovalPolicyDowngrade,
+    from originalPolicy: HarnessApprovalPolicy
+  ) -> HarnessApprovalPolicyEntry {
+    let fromLabel = originalPolicy.jaLabel
+    let toLabel = downgrade.policy.jaLabel
+    let applied = downgrade.appliedMode
+    let base =
+      "保存済み承認ポリシー「\(fromLabel)」を適用できなかったため、「\(toLabel)」（モード「\(applied)」）へ降格して再開しました"
+    let errorText: String
+    if let detail = downgrade.detail, !detail.isEmpty {
+      errorText = "\(base)（\(detail)）。"
+    } else {
+      errorText = "\(base)。"
+    }
+    return HarnessApprovalPolicyEntry(
+      result: .fallback,
+      policy: downgrade.policy,
+      requestedMode: downgrade.requestedMode,
+      appliedMode: downgrade.appliedMode,
+      error: errorText
+    )
   }
 
   static func makeApprovalFallbackEntry(

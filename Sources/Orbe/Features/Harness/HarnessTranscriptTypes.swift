@@ -138,6 +138,23 @@ struct HarnessApprovalPolicyEntry: Equatable, Sendable {
   let requestedMode: String?
   let appliedMode: String?
   let error: String?
+  let appliesOnNextTurn: Bool
+
+  init(
+    result: HarnessApprovalPolicyEventResult,
+    policy: HarnessApprovalPolicy,
+    requestedMode: String?,
+    appliedMode: String?,
+    error: String?,
+    appliesOnNextTurn: Bool = false
+  ) {
+    self.result = result
+    self.policy = policy
+    self.requestedMode = requestedMode
+    self.appliedMode = appliedMode
+    self.error = error
+    self.appliesOnNextTurn = appliesOnNextTurn
+  }
 }
 
 enum HarnessTurnOutcome: Equatable, Sendable {

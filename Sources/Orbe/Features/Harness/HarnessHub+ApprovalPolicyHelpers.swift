@@ -6,6 +6,21 @@ extension HarnessHub {
     let token: UInt64
   }
 
+  private struct ChildIsolationSnapshot {
+    let session: HarnessSession
+    let reason: String
+    let token: UInt64
+    let pump: Task<Void, Never>?
+    let hadTurn: Bool
+    let hadStarting: Bool
+  }
+
+  struct PendingChildIsolation {
+    let session: HarnessSession
+    let token: UInt64
+    let pump: Task<Void, Never>?
+  }
+
   func applyApprovalModesInParallel(
     _ targets: [ApprovalPolicyTarget]
   ) async -> [String: Result<HarnessACPModeApplyOutcome?, Error>] {
@@ -31,36 +46,6 @@ extension HarnessHub {
       }
       return collected
     }
-  }
-
-  func isolateRollbackFailures(
-    targets: [ApprovalPolicyTarget],
-    results: [String: Result<HarnessACPModeApplyOutcome?, Error>],
-    previousPolicy: HarnessApprovalPolicy
-  ) async {
-    var failed: [(HarnessSession, String)] = []
-    withDatabaseBatch {
-      for target in targets {
-        guard target.session.process == .ready,
-          target.session.connection === target.conn,
-          target.session.connectionToken == target.token,
-          case .failure(let error) = results[target.session.id],
-          !Self.isDisconnectError(error),
-          !target.conn.hasExited
-        else { continue }
-        let reason = HarnessTextSanitizer.sanitizeErrorMessage(
-          HarnessSession.describeError(error),
-          fallback: "承認ポリシー「\(previousPolicy.jaLabel)」への復帰に失敗しました。"
-        )
-        target.session.appendCommitted(
-          .approvalPolicy(
-            HarnessApprovalPolicyEntry(
-              result: .rejected, policy: previousPolicy, requestedMode: target.preferred.first,
-              appliedMode: nil, error: reason)))
-        failed.append((target.session, reason))
-      }
-    }
-    await isolateFailedChildren(failed)
   }
 
   func classifyChildApprovalResults(
@@ -160,19 +145,14 @@ extension HarnessHub {
     }
   }
 
-  enum PendingChildIsolation {
-    case activeTurn(HarnessSession)
-    case releaseOnly(HarnessSession)
-  }
-
   func isolateFailedChildren(_ failed: [(HarnessSession, String)]) async {
     let pending = prepareChildIsolationSync(failed)
     await finishChildIsolationAsync(pending)
   }
 
   /// 失敗子の同期封鎖フェーズ（`await` なし）。
-  /// `forcedFailureReason` 設定・問い合わせ一括閉鎖・`cancelConnection`・開始待ち失敗報告を
-  /// 1 回のメインスレッドターン内で完結させ、隔離待機窓中の遅延許可やツール実行すり抜けを防ぐ。
+  /// 最上位の失敗子へ `forcedFailureReason` を設定し `quiesceSubtree` を同期実行することで、
+  /// 失敗子と配下子孫の問い合わせ閉鎖・稼働中ターン取消・接続解放準備を 1 ターンで完結させる。
   func prepareChildIsolationSync(
     _ failed: [(HarnessSession, String)]
   ) -> [PendingChildIsolation] {
@@ -180,81 +160,90 @@ extension HarnessHub {
     let targets = failed.filter { !$0.0.isRoot }
     guard !targets.isEmpty else { return [] }
 
-    for (child, reason) in targets {
-      if let turn = child.turn, turn.forcedFailureReason == nil {
-        turn.forcedFailureReason = reason
+    let snapshots = targets.map { (session, reason) in
+      ChildIsolationSnapshot(
+        session: session,
+        reason: reason,
+        token: session.connectionToken,
+        pump: session.turn != nil ? session.pumpTask : nil,
+        hadTurn: session.turn != nil,
+        hadStarting: session.hasStartingInbox
+      )
+    }
+    let quiescingFailedIds = Set(
+      snapshots.compactMap { ($0.hadTurn || $0.hadStarting) ? $0.session.id : nil })
+    sealActiveTurnSubtrees(in: snapshots, quiescingFailedIds: quiescingFailedIds)
+    sealStartingInboxChildren(in: snapshots, quiescingFailedIds: quiescingFailedIds)
+
+    return snapshots.map {
+      PendingChildIsolation(session: $0.session, token: $0.token, pump: $0.pump)
+    }
+  }
+
+  private func sealActiveTurnSubtrees(
+    in snapshots: [ChildIsolationSnapshot],
+    quiescingFailedIds: Set<String>
+  ) {
+    var topActiveTurn: [HarnessSession] = []
+    for item in snapshots where item.hadTurn {
+      guard !Self.hasAncestor(of: item.session, in: quiescingFailedIds) else { continue }
+      if let turn = item.session.turn, turn.forcedFailureReason == nil {
+        turn.forcedFailureReason = item.reason
+      }
+      topActiveTurn.append(item.session)
+    }
+    guard !topActiveTurn.isEmpty else { return }
+    withDatabaseBatch {
+      for child in topActiveTurn {
+        quiesceSubtree(root: child)
       }
     }
-
-    var activeTurnInquiryIds: Set<String> = []
-    var activeTurnChildren: [HarnessSession] = []
-    for (child, _) in targets where child.turn != nil {
-      activeTurnInquiryIds.insert(child.id)
-      for descendant in collectDescendants(of: child.id) {
-        activeTurnInquiryIds.insert(descendant.id)
-      }
-      activeTurnChildren.append(child)
-    }
-    if inquiryQueue.close(forSessions: activeTurnInquiryIds) {
-      notify(.inquiriesChanged)
-    }
-
-    var pending: [PendingChildIsolation] = []
-    for child in activeTurnChildren {
+    for child in topActiveTurn {
       child.cancelConnection()
-      pending.append(.activeTurn(child))
     }
+  }
 
-    for (child, reason) in targets where child.turn == nil {
-      if child.hasStartingInbox, !child.hasForcedFailureInLineage {
-        _ = child.scrubInboxForSubtreeQuiesce()
-        onChildConnectFailed(child, reason: reason)
-      }
-      pending.append(.releaseOnly(child))
+  private func sealStartingInboxChildren(
+    in snapshots: [ChildIsolationSnapshot],
+    quiescingFailedIds: Set<String>
+  ) {
+    for item in snapshots where !item.hadTurn && item.hadStarting {
+      guard !Self.hasAncestor(of: item.session, in: quiescingFailedIds) else { continue }
+      guard !item.session.hasForcedFailureInLineage else { continue }
+      _ = item.session.scrubInboxForSubtreeQuiesce()
+      onChildConnectFailed(item.session, reason: item.reason)
     }
-    return pending
   }
 
   func finishChildIsolationAsync(_ pending: [PendingChildIsolation]) async {
     guard !pending.isEmpty else { return }
+    let grace = cancelGrace
     await withTaskGroup(of: Void.self) { group in
       for item in pending {
-        group.addTask { @MainActor [weak self] in
-          guard let self else { return }
-          switch item {
-          case .activeTurn(let child):
-            await self.finishActiveTurnChildIsolation(child)
-          case .releaseOnly(let child):
-            guard !self.closing else { return }
-            await child.releaseConnection(exited: false)
-          }
+        group.addTask { @MainActor in
+          await item.session.isolateConnection(
+            expectedToken: item.token,
+            expectedPump: item.pump,
+            cancelGrace: grace
+          )
         }
       }
     }
   }
 
-  private func finishActiveTurnChildIsolation(_ child: HarnessSession) async {
-    if let pump = child.pumpTask {
-      await HarnessSession.waitForTask(pump, grace: cancelGrace)
+  private static func hasAncestor(of session: HarnessSession, in ids: Set<String>) -> Bool {
+    var cursor = session.parent
+    while let current = cursor {
+      if ids.contains(current.id) { return true }
+      cursor = current.parent
     }
-    guard !closing else { return }
-    if child.pumpTask != nil {
-      let detached = await child.detachAndCloseConnection()
-      if let pump = child.pumpTask {
-        await pump.value
-      }
-      if detached {
-        child.finalizeConnectionRelease(exited: false)
-      }
-      return
-    }
-    await child.releaseConnection(exited: false)
+    return false
   }
 
   func resolvePendingPermissionsForNever() {
     var drainedToResume: [(HarnessInquiryQueue.DrainedPermission, HarnessACPPermissionOutcome)] = []
     withDatabaseBatch {
-      drainedToResume = drainPermissionsInBatch(excludingSessionIds: [], isolatingIds: [])
+      drainedToResume = drainPermissionsInBatch()
     }
     resumeDrainedPermissions(drainedToResume)
     if !drainedToResume.isEmpty {
@@ -263,8 +252,7 @@ extension HarnessHub {
   }
 
   func drainPermissionsInBatch(
-    excludingSessionIds: Set<String> = [],
-    isolatingIds: Set<String>
+    excludingSessionIds: Set<String> = []
   ) -> [(HarnessInquiryQueue.DrainedPermission, HarnessACPPermissionOutcome)] {
     let drained = inquiryQueue.drainResolvablePermissions(
       excludingSessionIds: excludingSessionIds
@@ -275,7 +263,9 @@ extension HarnessHub {
     for item in drained {
       if let session = sessionById[item.sessionId],
         session.acceptsTools,
-        !isolatingIds.contains(item.sessionId)
+        session.process == .ready,
+        let conn = session.connection,
+        !conn.hasExited
       {
         session.appendCommitted(.autoApproved(title: item.historyTitle))
         outcomes.append((item, .selected(optionId: item.optionId)))
@@ -312,21 +302,25 @@ extension HarnessHub {
 
   static func makeRootSwitchedEntry(
     policy: HarnessApprovalPolicy,
-    outcome: HarnessACPModeApplyOutcome?
+    outcome: HarnessACPModeApplyOutcome?,
+    appliesOnNextTurn: Bool = false
   ) -> HarnessApprovalPolicyEntry {
     switch outcome {
     case .applied(let requested, let actual):
       HarnessApprovalPolicyEntry(
-        result: .switched, policy: policy, requestedMode: requested, appliedMode: actual, error: nil
+        result: .switched, policy: policy, requestedMode: requested, appliedMode: actual,
+        error: nil, appliesOnNextTurn: appliesOnNextTurn
       )
     case .fallback(let requested, let actual, let reason):
       HarnessApprovalPolicyEntry(
         result: .switched, policy: policy, requestedMode: requested, appliedMode: actual,
         error: HarnessSession.formatApprovalModeFallbackReason(
-          policy: policy, requested: requested, actual: actual, reason: reason))
+          policy: policy, requested: requested, actual: actual, reason: reason),
+        appliesOnNextTurn: appliesOnNextTurn)
     case nil:
       HarnessApprovalPolicyEntry(
-        result: .switched, policy: policy, requestedMode: nil, appliedMode: nil, error: nil)
+        result: .switched, policy: policy, requestedMode: nil, appliedMode: nil, error: nil,
+        appliesOnNextTurn: appliesOnNextTurn)
     }
   }
 

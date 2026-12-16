@@ -122,6 +122,9 @@ extension HarnessEntry {
       try c.encodeIfPresent(entry.requestedMode, forKey: .requestedMode)
       try c.encodeIfPresent(entry.appliedMode, forKey: .appliedMode)
       try c.encodeIfPresent(entry.error, forKey: .error)
+      if entry.appliesOnNextTurn {
+        try c.encode(true, forKey: .appliesOnNextTurn)
+      }
     case .deadlock(let waitingChildren):
       try c.encode(waitingChildren, forKey: .waitingChildren)
     case .outcome(let outcome):

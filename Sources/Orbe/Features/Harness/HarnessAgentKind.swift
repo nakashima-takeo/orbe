@@ -129,6 +129,14 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     }
   }
 
+  /// 進行中ターン途中の承認ポリシー切替が次ターンから反映される CLI か。
+  var approvalModeAppliesOnNextTurn: Bool {
+    switch self {
+    case .codex, .agy: true
+    case .claude: false
+    }
+  }
+
   func preferredACPModes(for policy: HarnessApprovalPolicy) -> [String] {
     switch (self, policy) {
     case (.claude, .ask): ["default"]

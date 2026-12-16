@@ -128,7 +128,7 @@ extension HarnessEntry: Codable {
     case skill, args, child, childKind, group, assigned
     case question, questions, answers, tool, error, reason
     case waitingFor, waitingChildren, children, result, requested, current, options
-    case policy, requestedMode, appliedMode
+    case policy, requestedMode, appliedMode, appliesOnNextTurn
     case outcome, waits, reportedTo, held, cause
   }
 
@@ -305,7 +305,8 @@ extension HarnessEntry: Codable {
           policy: try c.decode(HarnessApprovalPolicy.self, forKey: .policy),
           requestedMode: try c.decodeIfPresent(String.self, forKey: .requestedMode),
           appliedMode: try c.decodeIfPresent(String.self, forKey: .appliedMode),
-          error: try c.decodeIfPresent(String.self, forKey: .error)
+          error: try c.decodeIfPresent(String.self, forKey: .error),
+          appliesOnNextTurn: try c.decodeIfPresent(Bool.self, forKey: .appliesOnNextTurn) ?? false
         )
       )
     case "deadlock":

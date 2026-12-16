@@ -21,7 +21,9 @@ final class HarnessACPConnection: @unchecked Sendable {
     name: "",
     version: "",
     systemPromptDelivery: .standard,
-    initialModel: nil
+    initialModel: nil,
+    initialApprovalMode: nil,
+    approvalPolicyDowngrade: nil
   )
   private(set) var sessionId = ""
 
@@ -176,9 +178,6 @@ final class HarnessACPConnection: @unchecked Sendable {
       defaultName: options.kind.rawValue
     )
     sessionId = try await openSession(options: options, delivery: initResult.systemPromptDelivery)
-    let initialApprovalMode = try await applyApprovalMode(
-      preferredModes: options.preferredApprovalModes
-    )
     let initialModel: HarnessACPInitialModelOutcome?
     if let requested = options.initialModel {
       initialModel = try await applyInitialModel(
@@ -188,12 +187,17 @@ final class HarnessACPConnection: @unchecked Sendable {
     } else {
       initialModel = nil
     }
+    let (initialApprovalMode, approvalPolicyDowngrade) = try await applyInitialApprovalMode(
+      preferredModes: options.preferredApprovalModes,
+      fallbacks: options.fallbackApprovalModes
+    )
     info = HarnessACPConnectionInfo(
       name: initResult.agentName,
       version: initResult.agentVersion,
       systemPromptDelivery: initResult.systemPromptDelivery,
       initialModel: initialModel,
-      initialApprovalMode: initialApprovalMode
+      initialApprovalMode: initialApprovalMode,
+      approvalPolicyDowngrade: approvalPolicyDowngrade
     )
     try markEstablished()
   }

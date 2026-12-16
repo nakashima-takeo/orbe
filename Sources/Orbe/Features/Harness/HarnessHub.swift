@@ -52,7 +52,7 @@ final class HarnessHub: HarnessSessionHost {
   private(set) var updatedAt: Date
   var approvalPolicy: HarnessApprovalPolicy
   var approvalPolicyRevision: UInt64 = 0
-  var isApprovalPolicySwitching = false
+  var approvalPolicySwitchTarget: HarnessApprovalPolicy?
   private(set) var hasUnreadCompletion = false
   private(set) var isMaterialized: Bool
   private(set) var hasEstablishedConnection = false

@@ -234,8 +234,8 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    // 1. 子を質問待ちで稼働接続させた状態で .never 切替 → 事前候補検査で RPC 0 回拒否。
-    try verifyPreflightRejection(hub: hub, modeLog: modeLog)
+    // 1. 親非対応の事前候補検査（RPC 0 回拒否）および親対応＋子非対応時の親成功・子隔離を検証する。
+    try verifyPreflightRejection(hub: hub, modeEntered: modeEntered, modeRelease: modeRelease)
 
     // 2. 承認ポリシー切替とモデル切替の相互排他・queuedHumanInputs 保留と自動再開を検証する。
     try verifyMutualExclusionAndQueueing(
@@ -253,19 +253,46 @@ extension HarnessEngineTests {
     let promptLog: String
   }
 
-  private func verifyPreflightRejection(hub: HarnessHub, modeLog: String) throws {
-    hub.submitHuman("spawn:limited:ask:子質問")
-    pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
-    let logBefore = readLinesIfPresent(atPath: modeLog).count
-    let preflight = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
-    guard case .rejected = preflight else { return XCTFail("非対応子がいれば事前拒否: \(preflight)") }
-    XCTAssertEqual(readLinesIfPresent(atPath: modeLog).count, logBefore, "事前拒否では RPC を送らない")
-    XCTAssertEqual(hub.approvalPolicy, .ask)
+  private func verifyPreflightRejection(
+    hub: HarnessHub, modeEntered: String, modeRelease: String
+  ) throws {
+    // 親が切替先ポリシー非対応なら事前候補検査で RPC 0 回拒否する。
+    let limitedRootLog = TestScratch.caseDir.appendingPathComponent("excl-limited-root.log").path
+    let limitedRootCmd = try makeApprovalStubCommand(
+      named: "excl_limited_root",
+      config: ApprovalStubConfig(
+        modes: ["default"], initialMode: "default", modeLogPath: limitedRootLog))
+    let limitedRootHub = try openHub(
+      Support.makeOptions(approvalPolicy: .ask, launcher: { _ in limitedRootCmd }))
+    defer { Support.shutdown(limitedRootHub) }
+    let logBefore = readLinesIfPresent(atPath: limitedRootLog).count
+    let preflight = try Support.awaitMain { await limitedRootHub.setApprovalPolicy(.never) }
+    guard case .rejected = preflight else { return XCTFail("親非対応なら事前拒否: \(preflight)") }
+    XCTAssertEqual(readLinesIfPresent(atPath: limitedRootLog).count, logBefore, "事前拒否では RPC を送らない")
+    XCTAssertEqual(limitedRootHub.approvalPolicy, .ask)
     XCTAssertTrue(
-      hub.entries(forSession: "s1").contains {
+      limitedRootHub.entries(forSession: "s1").contains {
         if case .approvalPolicy(let e) = $0 { return e.result == .rejected }
         return false
       })
+
+    // 親対応・子非対応時は親の切替を止めず成功させ、非対応子のみ隔離する。
+    hub.submitHuman("spawn:limited:ask:子質問")
+    pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
+    try touchFlag(atPath: modeRelease)
+    let switched = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
+    XCTAssertEqual(switched, .switched(.never))
+    XCTAssertEqual(hub.approvalPolicy, .never)
+    XCTAssertFalse(try XCTUnwrap(hub.sessionSnapshot(id: "s2")).isConnected, "非対応子は隔離・解放される")
+    XCTAssertTrue(
+      hub.entries(forSession: "s2").contains {
+        if case .approvalPolicy(let e) = $0 { return e.result == .rejected }
+        return false
+      })
+    try? FileManager.default.removeItem(atPath: modeEntered)
+    try? FileManager.default.removeItem(atPath: modeRelease)
+    let restored = try Support.awaitMain { await hub.setApprovalPolicy(.ask) }
+    XCTAssertEqual(restored, .switched(.ask))
     let qId = try XCTUnwrap(hub.inquiries.first?.id)
     try hub.answer(inquiryId: qId, with: .question(answers: ["OK"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)

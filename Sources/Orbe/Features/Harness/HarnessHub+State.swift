@@ -14,6 +14,7 @@ extension HarnessSessionState {
 
 extension HarnessHub {
   var isModelSwitching: Bool { !closing && rootSession.isModelSwitching }
+  var isApprovalPolicySwitching: Bool { !closing && approvalPolicySwitchTarget != nil }
 
   var modelSwitchBlocker: HarnessModelSwitchBlocker? {
     if closing { return .closing }
@@ -32,6 +33,30 @@ extension HarnessHub {
     if root.isModelSwitching { return .modelSwitching }
     if root.process != .ready || root.connection == nil { return .notReady }
     return nil
+  }
+
+  /// 承認ポリシー変更が次ターン反映となる CLI（`codex` / `agy`）の進行中ターンが存在するか。
+  var hasRunningNextTurnApprovalSession: Bool {
+    guard !closing else { return false }
+    return sessionList.contains { session in
+      session.kind.approvalModeAppliesOnNextTurn
+        && session.turn != nil
+        && session.turn?.cancelled == nil
+        && session.turn?.forcedFailureReason == nil
+    }
+  }
+
+  /// `確認なし` から引き下げた後も、旧無確認ターンのまま進行中の `codex` / `agy` セッションが残存しているか。
+  var hasUnappliedStrictApprovalDowngrade: Bool {
+    guard !closing, approvalPolicy != .never else { return false }
+    return sessionList.contains { session in
+      guard session.kind.approvalModeAppliesOnNextTurn,
+        let turn = session.turn,
+        turn.cancelled == nil,
+        turn.forcedFailureReason == nil
+      else { return false }
+      return turn.startedApprovalPolicy == .never
+    }
   }
 
   /// 稼働中ターン・起動中接続・開始待ち受信箱があるか（静止した膠着やターン非実行の質問待ちを除外する中断専用述語）。

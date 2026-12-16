@@ -13,8 +13,13 @@ struct HarnessInboxItem: Equatable, Sendable {
 }
 
 final class HarnessTurnState {
+  let startedApprovalPolicy: HarnessApprovalPolicy
   var cancelled: HarnessCancelCause?
   var forcedFailureReason: String?
+
+  init(startedApprovalPolicy: HarnessApprovalPolicy) {
+    self.startedApprovalPolicy = startedApprovalPolicy
+  }
 }
 
 enum HarnessTurnResult: Equatable {
@@ -52,6 +57,7 @@ protocol HarnessSessionHost: AnyObject {
   func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult)
   func onChildConnectFailed(_ session: HarnessSession, reason: String)
   func onChildApprovalPolicySyncFailed(_ session: HarnessSession, reason: String)
+  func onRootApprovalPolicyDowngraded(to policy: HarnessApprovalPolicy)
   func onTopSessionExited(_ reason: HarnessACPExitReason)
   func onRootStartingInboxEnqueued()
 }
@@ -98,8 +104,9 @@ final class HarnessSession {
   var hasFailedInitialConnect = false
   var connection: HarnessACPConnection?
   var mcpServer: HarnessMCPServer?
-  var closingConnection: HarnessACPConnection?
-  var closingMCPServer: HarnessMCPServer?
+  var closingConnections: [HarnessACPConnection] = []
+  var closingMCPServers: [HarnessMCPServer] = []
+  var closeConnectionWaiters: [CheckedContinuation<Void, Never>] = []
   var connectionToken: UInt64 = 0
   var activeConnectCount = 0
   var connectTask: Task<HarnessACPConnection, Error>?
@@ -144,7 +151,7 @@ final class HarnessSession {
 
   /// 起動・稼働・終了処理（`cancelReconnecting` 後の `conn.close()` 待機を含む）でアダプタを使用中か。
   var isAdapterInUse: Bool {
-    process != .none || opening || connection != nil || closingConnection != nil
+    process != .none || opening || connection != nil || !closingConnections.isEmpty
       || connectTask != nil || activeConnectCount > 0
   }
 
@@ -341,33 +348,5 @@ final class HarnessSession {
   private static func isUserWait(_ wait: HarnessWait) -> Bool {
     if case .user = wait { return true }
     return false
-  }
-}
-
-extension HarnessSession {
-  func closeConnection(_ conn: HarnessACPConnection, server: HarnessMCPServer?) async {
-    closingConnection = conn
-    closingMCPServer = server
-    defer {
-      if closingConnection === conn { closingConnection = nil }
-      if closingMCPServer === server { closingMCPServer = nil }
-    }
-    await conn.close()
-    server?.close()
-  }
-
-  func signalImmediateStop() {
-    stopped = true
-    connectTask?.cancel()
-    connection?.terminateSignalSync()
-    closingConnection?.terminateSignalSync()
-    if let server = mcpServer {
-      mcpServer = nil
-      server.close()
-    }
-    if let server = closingMCPServer {
-      closingMCPServer = nil
-      server.close()
-    }
   }
 }

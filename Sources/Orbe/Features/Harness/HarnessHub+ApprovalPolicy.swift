@@ -8,7 +8,7 @@ extension HarnessHub {
     let preferred: [String]
   }
 
-  private struct ApprovalSwitchContext {
+  struct ApprovalSwitchContext {
     let newPolicy: HarnessApprovalPolicy
     let previousPolicy: HarnessApprovalPolicy
     let root: HarnessSession
@@ -38,6 +38,10 @@ extension HarnessHub {
     onChildConnectFailed(session, reason: reason)
   }
 
+  func onRootApprovalPolicyDowngraded(to policy: HarnessApprovalPolicy) {
+    approvalPolicy = policy
+  }
+
   func setApprovalPolicy(
     _ newPolicy: HarnessApprovalPolicy
   ) async -> HarnessSetApprovalPolicyResult {
@@ -57,11 +61,13 @@ extension HarnessHub {
     }
 
     let rootToken = root.connectionToken
-    if sessionList.contains(where: \.isPreTurnApprovalSyncing) {
-      enterApprovalPolicyCriticalSection()
+    var ownsCriticalSection = false
+    defer {
+      if ownsCriticalSection { finishApprovalPolicyCriticalSection() }
     }
-    defer { finishApprovalPolicyCriticalSection() }
-    if isApprovalPolicySwitching {
+    if sessionList.contains(where: \.isPreTurnApprovalSyncing) {
+      enterApprovalPolicyCriticalSection(
+        target: newPolicy, ownsCriticalSection: &ownsCriticalSection)
       await waitForPreTurnApprovalSyncsToSettle()
       guard !closing, root.process == .ready, root.connection === rootConn,
         root.connectionToken == rootToken
@@ -70,18 +76,22 @@ extension HarnessHub {
       }
     }
 
-    let targets = collectReadyApprovalTargets(root: root, rootConn: rootConn, policy: newPolicy)
-    if let unsupported = preflightUnsupportedApprovalTarget(in: targets, policy: newPolicy) {
-      return rejectApprovalPolicy(
+    if let unsupported = preflightUnsupportedRootApproval(
+      root: root, rootConn: rootConn, policy: newPolicy)
+    {
+      return rejectOwnedApprovalSwitch(
         policy: newPolicy,
         requestedMode: root.kind.preferredACPModes(for: newPolicy).first,
-        reason: unsupported
+        reason: unsupported,
+        ownsCriticalSection: &ownsCriticalSection
       )
     }
 
-    if !isApprovalPolicySwitching {
-      enterApprovalPolicyCriticalSection()
+    if !ownsCriticalSection {
+      enterApprovalPolicyCriticalSection(
+        target: newPolicy, ownsCriticalSection: &ownsCriticalSection)
     }
+    let targets = collectReadyApprovalTargets(root: root, rootConn: rootConn, policy: newPolicy)
     let context = ApprovalSwitchContext(
       newPolicy: newPolicy,
       previousPolicy: approvalPolicy,
@@ -90,29 +100,51 @@ extension HarnessHub {
       rootToken: rootToken,
       targets: targets
     )
-    return await executeApprovalPolicySwitch(context)
+    return await executeApprovalPolicySwitch(context, ownsCriticalSection: &ownsCriticalSection)
   }
 
   private func executeApprovalPolicySwitch(
-    _ context: ApprovalSwitchContext
+    _ context: ApprovalSwitchContext,
+    ownsCriticalSection: inout Bool
   ) async -> HarnessSetApprovalPolicyResult {
-    let results = await applyApprovalModesInParallel(context.targets)
+    var supportedTargets: [ApprovalPolicyTarget] = []
+    var unsupportedChildren: [ApprovalPolicyTarget] = []
+    for target in context.targets {
+      if target.session.isRoot || target.conn.hasSupportedApprovalMode(in: target.preferred) {
+        supportedTargets.append(target)
+      } else {
+        unsupportedChildren.append(target)
+      }
+    }
+    var results = await applyApprovalModesInParallel(supportedTargets)
+    let policyLabel = context.newPolicy.jaLabel
+    for child in unsupportedChildren {
+      let childId = child.session.id
+      let kind = child.session.kind.rawValue
+      let detail =
+        "子セッション \(childId)（\(kind)）は承認ポリシー「\(policyLabel)」に対応するモードを備えていません。"
+      results[childId] = .failure(
+        HarnessACPError.approvalModeUnavailable(preferred: child.preferred, detail: detail))
+    }
+
     guard !closing, context.root.connection === context.rootConn,
       context.root.connectionToken == context.rootToken
     else {
       return .rejected("会話は終了しています。")
     }
     guard let rootResult = results[context.root.id] else {
-      return rejectApprovalPolicy(
+      return rejectOwnedApprovalSwitch(
         policy: context.newPolicy,
         requestedMode: context.root.kind.preferredACPModes(for: context.newPolicy).first,
-        reason: "親セッションへの承認ポリシー適用結果を取得できませんでした。"
+        reason: "親セッションへの承認ポリシー適用結果を取得できませんでした。",
+        ownsCriticalSection: &ownsCriticalSection
       )
     }
     switch rootResult {
     case .failure(let error):
       return await handleParentApprovalSwitchFailure(
-        error: error, context: context, results: results)
+        error: error, context: context, results: results,
+        ownsCriticalSection: &ownsCriticalSection)
     case .success(let rootOutcome):
       return await commitParentApprovalSwitchSuccess(
         context: context, rootOutcome: rootOutcome, results: results)
@@ -145,8 +177,12 @@ extension HarnessHub {
     return nil
   }
 
-  private func enterApprovalPolicyCriticalSection() {
-    isApprovalPolicySwitching = true
+  private func enterApprovalPolicyCriticalSection(
+    target: HarnessApprovalPolicy,
+    ownsCriticalSection: inout Bool
+  ) {
+    approvalPolicySwitchTarget = target
+    ownsCriticalSection = true
     notify(.sessionsChanged)
   }
 
@@ -158,13 +194,48 @@ extension HarnessHub {
   }
 
   private func finishApprovalPolicyCriticalSection() {
-    guard isApprovalPolicySwitching else { return }
-    isApprovalPolicySwitching = false
+    guard approvalPolicySwitchTarget != nil else { return }
+    approvalPolicySwitchTarget = nil
     guard !closing else { return }
+    if approvalPolicy == .never {
+      resolvePendingPermissionsForNever()
+    }
     notify(.sessionsChanged)
     for session in sessionList {
       session.reconcile()
     }
+  }
+
+  func rejectOwnedApprovalSwitch(
+    policy: HarnessApprovalPolicy,
+    requestedMode: String? = nil,
+    reason: String,
+    ownsCriticalSection: inout Bool
+  ) -> HarnessSetApprovalPolicyResult {
+    let wasOwning = ownsCriticalSection
+    if wasOwning {
+      ownsCriticalSection = false
+      approvalPolicySwitchTarget = nil
+    }
+    var drainedToResume: [(HarnessInquiryQueue.DrainedPermission, HarnessACPPermissionOutcome)] = []
+    withDatabaseBatch {
+      rootSession.appendCommitted(
+        .approvalPolicy(
+          HarnessApprovalPolicyEntry(
+            result: .rejected, policy: policy, requestedMode: requestedMode,
+            appliedMode: nil, error: reason)))
+      if wasOwning, approvalPolicy == .never {
+        drainedToResume = drainPermissionsInBatch()
+      }
+    }
+    resumeDrainedPermissions(drainedToResume)
+    notify(.sessionsChanged)
+    if wasOwning, !closing {
+      for session in sessionList {
+        session.reconcile()
+      }
+    }
+    return .rejected(reason)
   }
 
   private func collectReadyApprovalTargets(
@@ -190,65 +261,18 @@ extension HarnessHub {
     return targets
   }
 
-  private func preflightUnsupportedApprovalTarget(
-    in targets: [ApprovalPolicyTarget],
+  private func preflightUnsupportedRootApproval(
+    root: HarnessSession,
+    rootConn: HarnessACPConnection,
     policy: HarnessApprovalPolicy
   ) -> String? {
-    for target in targets where !target.conn.hasExited {
-      if !target.conn.hasSupportedApprovalMode(in: target.preferred) {
-        let scope = target.session.isRoot ? "親セッション" : "子セッション \(target.session.id)"
-        return
-          "\(scope)（\(target.session.kind.rawValue)）は承認ポリシー「\(policy.jaLabel)」に対応するモードを備えていません。"
-      }
+    let preferred = root.kind.preferredACPModes(for: policy)
+    guard !rootConn.hasExited else { return nil }
+    if !rootConn.hasSupportedApprovalMode(in: preferred) {
+      return
+        "親セッション（\(root.kind.rawValue)）は承認ポリシー「\(policy.jaLabel)」に対応するモードを備えていません。"
     }
     return nil
-  }
-
-  private func handleParentApprovalSwitchFailure(
-    error: Error,
-    context: ApprovalSwitchContext,
-    results: [String: Result<HarnessACPModeApplyOutcome?, Error>]
-  ) async -> HarnessSetApprovalPolicyResult {
-    if case HarnessACPError.processExited(let reason) = error, reason.cause != .requested {
-      isApprovalPolicySwitching = false
-      onTopSessionExited(reason)
-      return .rejected("会話は終了しています。")
-    }
-
-    let rollbackTargets = context.targets.compactMap { target -> ApprovalPolicyTarget? in
-      guard !target.session.isRoot,
-        case .success = results[target.session.id],
-        target.session.process == .ready,
-        target.session.connection === target.conn,
-        target.session.connectionToken == target.token,
-        !target.conn.hasExited
-      else { return nil }
-      return ApprovalPolicyTarget(
-        session: target.session, conn: target.conn, token: target.token,
-        preferred: target.session.kind.preferredACPModes(for: context.previousPolicy))
-    }
-
-    if !rollbackTargets.isEmpty {
-      let rollbackResults = await applyApprovalModesInParallel(rollbackTargets)
-      guard !closing, context.root.connection === context.rootConn,
-        context.root.connectionToken == context.rootToken
-      else { return .rejected("会話は終了しています。") }
-      await isolateRollbackFailures(
-        targets: rollbackTargets, results: rollbackResults, previousPolicy: context.previousPolicy)
-      guard !closing, context.root.connection === context.rootConn,
-        context.root.connectionToken == context.rootToken
-      else { return .rejected("会話は終了しています。") }
-    }
-
-    let reason = HarnessTextSanitizer.sanitizeErrorMessage(
-      HarnessSession.describeError(error),
-      fallback: "承認ポリシー「\(context.newPolicy.jaLabel)」へ切り替えられませんでした。"
-    )
-    return rejectApprovalPolicy(
-      policy: context.newPolicy,
-      requestedMode: context.root.kind.preferredACPModes(for: context.newPolicy).first,
-      reason: reason
-    )
   }
 
   private func commitParentApprovalSwitchSuccess(
@@ -258,7 +282,10 @@ extension HarnessHub {
   ) async -> HarnessSetApprovalPolicyResult {
     let childOutcomes = classifyChildApprovalResults(
       targets: context.targets, results: results, policy: context.newPolicy)
-    let isolating = collectIsolatingSessionIds(for: childOutcomes.failed)
+    let quiescingSubtree = collectQuiescingSubtreeIds(for: childOutcomes.failed)
+    let appliesOnNextTurn =
+      context.newPolicy != .never
+      && hasSurvivingRunningNextTurnSession(excluding: quiescingSubtree)
 
     var drainedToResume: [(HarnessInquiryQueue.DrainedPermission, HarnessACPPermissionOutcome)] = []
     withDatabaseBatch {
@@ -268,13 +295,14 @@ extension HarnessHub {
       context.root.appliedApprovalRevision = revision
       context.root.appendCommitted(
         .approvalPolicy(
-          Self.makeRootSwitchedEntry(policy: context.newPolicy, outcome: rootOutcome)))
+          Self.makeRootSwitchedEntry(
+            policy: context.newPolicy,
+            outcome: rootOutcome,
+            appliesOnNextTurn: appliesOnNextTurn
+          )))
       recordChildApprovalOutcomes(childOutcomes, policy: context.newPolicy, revision: revision)
       if context.newPolicy == .never {
-        drainedToResume = drainPermissionsInBatch(
-          excludingSessionIds: isolating.quiescingSubtree,
-          isolatingIds: isolating.allIsolating
-        )
+        drainedToResume = drainPermissionsInBatch(excludingSessionIds: quiescingSubtree)
       }
     }
 
@@ -289,21 +317,26 @@ extension HarnessHub {
     return .switched(context.newPolicy)
   }
 
-  private func collectIsolatingSessionIds(
+  private func hasSurvivingRunningNextTurnSession(excluding excludedIds: Set<String>) -> Bool {
+    sessionList.contains { session in
+      !excludedIds.contains(session.id)
+        && session.kind.approvalModeAppliesOnNextTurn
+        && session.turn != nil
+        && session.turn?.cancelled == nil
+        && session.turn?.forcedFailureReason == nil
+    }
+  }
+
+  private func collectQuiescingSubtreeIds(
     for failed: [FailedChildApprovalOutcome]
-  ) -> (quiescingSubtree: Set<String>, allIsolating: Set<String>) {
+  ) -> Set<String> {
     var quiescingSubtree: Set<String> = []
-    var allIsolating: Set<String> = []
-    for item in failed {
-      allIsolating.insert(item.session.id)
-      if item.session.turn != nil || item.session.hasStartingInbox {
-        quiescingSubtree.insert(item.session.id)
-        for descendant in collectDescendants(of: item.session.id) {
-          quiescingSubtree.insert(descendant.id)
-          allIsolating.insert(descendant.id)
-        }
+    for item in failed where item.session.turn != nil || item.session.hasStartingInbox {
+      quiescingSubtree.insert(item.session.id)
+      for descendant in collectDescendants(of: item.session.id) {
+        quiescingSubtree.insert(descendant.id)
       }
     }
-    return (quiescingSubtree, allIsolating)
+    return quiescingSubtree
   }
 }

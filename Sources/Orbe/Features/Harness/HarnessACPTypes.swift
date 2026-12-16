@@ -63,26 +63,25 @@ enum HarnessACPModeApplyOutcome: Equatable, Sendable {
   case fallback(requested: String, actual: String, reason: HarnessACPModeFallbackReason)
 }
 
+struct HarnessACPApprovalModeFallback: Equatable, Sendable {
+  let policy: HarnessApprovalPolicy
+  let preferredModes: [String]
+}
+
+struct HarnessACPApprovalPolicyDowngrade: Equatable, Sendable {
+  let policy: HarnessApprovalPolicy
+  let requestedMode: String?
+  let appliedMode: String
+  let detail: String?
+}
+
 struct HarnessACPConnectionInfo: Equatable, Sendable {
   let name: String
   let version: String
   let systemPromptDelivery: HarnessSystemPromptDelivery
   let initialModel: HarnessACPInitialModelOutcome?
   let initialApprovalMode: HarnessACPModeApplyOutcome?
-
-  init(
-    name: String,
-    version: String,
-    systemPromptDelivery: HarnessSystemPromptDelivery,
-    initialModel: HarnessACPInitialModelOutcome?,
-    initialApprovalMode: HarnessACPModeApplyOutcome? = nil
-  ) {
-    self.name = name
-    self.version = version
-    self.systemPromptDelivery = systemPromptDelivery
-    self.initialModel = initialModel
-    self.initialApprovalMode = initialApprovalMode
-  }
+  let approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?
 }
 
 struct HarnessACPStartOptions {
@@ -96,6 +95,7 @@ struct HarnessACPStartOptions {
   let initialModel: String?
   let initialModelMode: HarnessACPInitialModelMode
   let preferredApprovalModes: [String]
+  let fallbackApprovalModes: [HarnessACPApprovalModeFallback]
   let resumeSessionId: String?
   let deliveryQueue: DispatchQueue?
   let timing: HarnessProcess.Timing
@@ -111,6 +111,7 @@ struct HarnessACPStartOptions {
     initialModel: String? = nil,
     initialModelMode: HarnessACPInitialModelMode = .required,
     preferredApprovalModes: [String] = [],
+    fallbackApprovalModes: [HarnessACPApprovalModeFallback] = [],
     resumeSessionId: String? = nil,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default
@@ -125,6 +126,7 @@ struct HarnessACPStartOptions {
     self.initialModel = initialModel
     self.initialModelMode = initialModelMode
     self.preferredApprovalModes = preferredApprovalModes
+    self.fallbackApprovalModes = fallbackApprovalModes
     self.resumeSessionId = resumeSessionId
     self.deliveryQueue = deliveryQueue
     self.timing = timing

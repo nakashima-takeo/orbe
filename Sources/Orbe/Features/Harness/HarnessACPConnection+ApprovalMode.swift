@@ -11,11 +11,70 @@ extension HarnessACPConnection {
     }
   }
 
+  func isCurrentApprovalMode(in preferredModes: [String]) -> Bool {
+    guard !preferredModes.isEmpty else { return true }
+    guard let option = ioQueue.sync(execute: { Self.modeOption(from: configOptions) }) else {
+      return false
+    }
+    return preferredModes.contains(option.currentValue)
+  }
+
+  func applyInitialApprovalMode(
+    preferredModes: [String],
+    fallbacks: [HarnessACPApprovalModeFallback]
+  ) async throws -> (
+    outcome: HarnessACPModeApplyOutcome?,
+    downgrade: HarnessACPApprovalPolicyDowngrade?
+  ) {
+    let initialModeOption = ioQueue.sync { Self.modeOption(from: configOptions) }
+    do {
+      let outcome = try await applyApprovalMode(
+        preferredModes: preferredModes,
+        fallbackModeOption: initialModeOption
+      )
+      return (outcome, nil)
+    } catch let primaryError as HarnessACPError {
+      guard !fallbacks.isEmpty, Self.allowsResumePolicyDowngrade(for: primaryError) else {
+        throw primaryError
+      }
+      let primaryDetail = primaryError.errorDescription ?? String(describing: primaryError)
+      for fallback in fallbacks {
+        do {
+          if let outcome = try await applyApprovalMode(
+            preferredModes: fallback.preferredModes,
+            fallbackModeOption: initialModeOption
+          ) {
+            let appliedMode: String
+            switch outcome {
+            case .applied(_, let actual), .fallback(_, let actual, _):
+              appliedMode = actual
+            }
+            let downgrade = HarnessACPApprovalPolicyDowngrade(
+              policy: fallback.policy,
+              requestedMode: preferredModes.first,
+              appliedMode: appliedMode,
+              detail: primaryDetail
+            )
+            return (outcome, downgrade)
+          }
+        } catch let fallbackError as HarnessACPError
+          where Self.allowsResumePolicyDowngrade(for: fallbackError)
+        {
+          continue
+        }
+      }
+      throw primaryError
+    }
+  }
+
   func applyApprovalMode(
-    preferredModes: [String]
+    preferredModes: [String],
+    fallbackModeOption: HarnessACPConfigOption? = nil
   ) async throws -> HarnessACPModeApplyOutcome? {
     guard let primary = preferredModes.first else { return nil }
-    guard var knownModeOption = ioQueue.sync(execute: { Self.modeOption(from: configOptions) })
+    guard
+      var knownModeOption =
+        ioQueue.sync(execute: { Self.modeOption(from: configOptions) }) ?? fallbackModeOption
     else {
       throw HarnessACPError.approvalModeUnavailable(preferred: preferredModes, detail: nil)
     }
@@ -115,6 +174,17 @@ extension HarnessACPConnection {
       actual: actual,
       reason: fallbackReason ?? .notInOptions
     )
+  }
+
+  private static func allowsResumePolicyDowngrade(for error: HarnessACPError) -> Bool {
+    switch error {
+    case .approvalModeUnavailable, .rpcError:
+      true
+    case .executableNotFound, .spawnFailed, .unsupportedProtocolVersion,
+      .unsupportedCapability, .invalidResponse, .modelOptionUnavailable,
+      .processExited, .connectionClosed:
+      false
+    }
   }
 
   private static func modeOption(
