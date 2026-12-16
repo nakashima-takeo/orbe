@@ -146,7 +146,7 @@ extension WindowControllerHarnessSettingsTests {
     palette.render.selected = try XCTUnwrap(roleCtrl.assignmentEditRows.firstIndex(of: .model))
     palette.render.onActivate()
     XCTAssertTrue(
-      roleCtrl.modelPickerRows.contains(.cachedOption("claude-opus-4-6")),
+      roleCtrl.modelPickerRows.contains(.option("claude-opus-4-6")),
       "hubRegistry キャッシュ候補がモデル選択面へ配線される")
   }
 

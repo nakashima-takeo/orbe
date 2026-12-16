@@ -49,6 +49,7 @@ extension SettingsRegistryTests {
       [
         .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
         .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
+        .harnessDefaultModelClaude, .harnessDefaultModelCodex, .harnessDefaultModelAgy,
         .notificationSoundCustomDone, .notificationSoundCustomWaiting,
         .notificationSoundCustomWaitingSameAsDone,
       ], "root に出さないのは、集約・奥のサブ面でだけ編集する項目だけ")

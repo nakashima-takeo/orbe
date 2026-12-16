@@ -206,7 +206,7 @@ extension HarnessSession {
       systemPrompt: systemPrompt,
       mcpServers: [server.mcpServerSpec],
       initialModel: initialModel,
-      initialModelMode: resumed ? .fallbackToCurrent : .required,
+      initialModelMode: resumed ? .fallbackToCurrent : requestedInitialModelMode,
       preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
       fallbackApprovalModes: fallbackApprovalModes,
       resumeSessionId: agentSessionId,

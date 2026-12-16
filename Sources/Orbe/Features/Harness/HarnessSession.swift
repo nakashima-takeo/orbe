@@ -72,10 +72,37 @@ final class HarnessSession {
     let parent: HarnessSession?
     let roleIdentity: HarnessRoleIdentity?
     let requestedInitialModel: String?
+    let requestedInitialModelMode: HarnessACPInitialModelMode
     let restoredModel: String?
     let restoredAgentSessionId: String?
     let restoredEntries: [HarnessEntry]
     let initialRoleDefinition: HarnessRoleDefinition?
+
+    init(
+      id: String,
+      seq: Int,
+      kind: HarnessAgentKind,
+      parent: HarnessSession?,
+      roleIdentity: HarnessRoleIdentity?,
+      requestedInitialModel: String?,
+      requestedInitialModelMode: HarnessACPInitialModelMode = .required,
+      restoredModel: String?,
+      restoredAgentSessionId: String?,
+      restoredEntries: [HarnessEntry],
+      initialRoleDefinition: HarnessRoleDefinition?
+    ) {
+      self.id = id
+      self.seq = seq
+      self.kind = kind
+      self.parent = parent
+      self.roleIdentity = roleIdentity
+      self.requestedInitialModel = requestedInitialModel
+      self.requestedInitialModelMode = requestedInitialModelMode
+      self.restoredModel = restoredModel
+      self.restoredAgentSessionId = restoredAgentSessionId
+      self.restoredEntries = restoredEntries
+      self.initialRoleDefinition = initialRoleDefinition
+    }
   }
 
   let id: String
@@ -86,6 +113,7 @@ final class HarnessSession {
   let transcript: HarnessTranscript
 
   var requestedInitialModel: String?
+  let requestedInitialModelMode: HarnessACPInitialModelMode
   var initialRoleDefinition: HarnessRoleDefinition?
   var currentModel: String?
   var agentSessionId: String?
@@ -123,6 +151,7 @@ final class HarnessSession {
     self.parent = config.parent
     self.roleIdentity = config.roleIdentity
     self.requestedInitialModel = config.requestedInitialModel
+    self.requestedInitialModelMode = config.requestedInitialModelMode
     self.initialRoleDefinition = config.initialRoleDefinition
     self.currentModel = config.restoredModel
     self.agentSessionId = config.restoredAgentSessionId

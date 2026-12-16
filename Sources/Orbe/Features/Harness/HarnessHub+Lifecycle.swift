@@ -57,6 +57,8 @@ extension HarnessHub {
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
     let initialModel = options.model ?? options.defaultModels[options.kind]
+    let initialModelMode: HarnessACPInitialModelMode =
+      options.model != nil ? .required : .fallbackToCurrent
     let root = HarnessSession(
       config: .init(
         id: "s1",
@@ -65,6 +67,7 @@ extension HarnessHub {
         parent: nil,
         roleIdentity: nil,
         requestedInitialModel: initialModel,
+        requestedInitialModelMode: initialModelMode,
         restoredModel: nil,
         restoredAgentSessionId: nil,
         restoredEntries: [],
@@ -123,6 +126,7 @@ extension HarnessHub {
           parent: parent,
           roleIdentity: roleIdentity,
           requestedInitialModel: nil,
+          requestedInitialModelMode: .fallbackToCurrent,
           restoredModel: restoredModel,
           restoredAgentSessionId: savedSession.agentSessionId,
           restoredEntries: savedSession.entries,

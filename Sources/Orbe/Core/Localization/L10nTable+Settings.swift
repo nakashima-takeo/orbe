@@ -200,6 +200,10 @@ extension L10n {
     .settingsTheme: ("テーマ", "Theme"),
     .settingsDefaultAgent: ("デフォルトエージェント", "Default Agent"),
     .settingsHarnessDefaultAgent: ("ハーネスの既定 CLI", "Harness Default CLI"),
+    .settingsHarnessDefaultModels: ("ハーネスの既定モデル", "Harness Default Models"),
+    .settingsHarnessDefaultModelClaude: ("claude の既定モデル", "claude Default Model"),
+    .settingsHarnessDefaultModelCodex: ("codex の既定モデル", "codex Default Model"),
+    .settingsHarnessDefaultModelAgy: ("agy の既定モデル", "agy Default Model"),
     .settingsHarnessApprovalPolicy: ("ハーネスの承認ポリシー", "Harness Approval Policy"),
     .settingsHarnessApprovalPolicyBreadcrumb: (
       "‹ ハーネスの承認ポリシー", "‹ Harness Approval Policy"

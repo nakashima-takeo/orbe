@@ -6,7 +6,7 @@ import XCTest
 
 /// `harness-default-agent` と ACP アダプタ設定（一覧・CLI 詳細・不定進捗・エラー・カスタムコマンド編集）の gallery。
 extension DesignGallerySnapshotTests {
-  private struct AdaptersGalleryEnv {
+  struct AdaptersGalleryEnv {
     let adaptersDir: URL
     let pathDir: URL
     let configStore: HarnessConfigStore
@@ -27,6 +27,7 @@ extension DesignGallerySnapshotTests {
     let errorDetailStage = NSSize(width: 520, height: 700)
 
     try renderDefaultAgentGallery(env: env, l10n: l10n, rootStage: rootStage, dir: dir)
+    try renderDefaultModelsGallery(env: env, l10n: l10n, rootStage: rootStage, dir: dir)
     try renderAdaptersListAndDetailGallery(
       env: env, l10n: l10n, listStage: listStage, detailStage: detailStage, dir: dir)
     try renderAdaptersProgressAndErrorGallery(
@@ -260,13 +261,15 @@ extension DesignGallerySnapshotTests {
       entries: [.claude: .success(claude), .codex: .success(codex), .agy: .success(agy)])
   }
 
-  private func makeAdaptersGalleryPalette(
+  func makeAdaptersGalleryPalette(
     env: AdaptersGalleryEnv,
     resolverOverride: HarnessAdapterResolver? = nil,
     coordinatorOverride: HarnessAdapterCoordinator? = nil,
     scope: SettingsScope,
     global: SettingsLayer,
-    override: SettingsLayer
+    override: SettingsLayer,
+    language: Language = .ja,
+    catalog: ((EffectiveSettings) -> HarnessModelCatalogSnapshot)? = nil
   ) -> SettingsPaletteModel {
     let context = HarnessSettingsContext(
       configStore: env.configStore, workspaceId: UUID(), workspaceName: "orbe-dev",
@@ -277,6 +280,7 @@ extension DesignGallerySnapshotTests {
     return SettingsPaletteModel(
       values: ScopedSettingsValues(scope: scope, global: global, override: override),
       fontNames: ["Menlo", "Monaco"], agents: ["claude", "codex", "agy"],
-      localization: LocalizationStore(language: .ja), harnessContext: context)
+      localization: LocalizationStore(language: language), harnessContext: context,
+      harnessModelCatalog: catalog)
   }
 }

@@ -20,8 +20,8 @@ struct HarnessSettingsContext {
   let scheduleDebounce: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
   /// クリップボード書込 seam。既定は `defaultPasteboard`（本番は `NSPasteboard.general`）。
   let copyToClipboard: (String) -> Void
-  /// 直近接続時の CLI 別モデル候補キャッシュ参照 seam。
-  let cachedModelChoice: (HarnessAgentKind) -> HarnessModelChoice?
+  /// CLI 別モデル候補の軽量解決 seam（ライブ優先・キャッシュ補完、I/O ゼロ）。
+  let resolveModelOptions: (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions
   /// 前面ライブハーネス入力欄へスキル挿入可能か判定する seam。
   let canInsertIntoComposer: () -> Bool
   /// 前面ライブハーネス入力欄へテキストを前置挿入する seam。
@@ -42,7 +42,8 @@ struct HarnessSettingsContext {
     scheduleDebounce: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void =
       HarnessSettingsContext.defaultScheduleDebounce,
     copyToClipboard: @escaping (String) -> Void = HarnessSettingsContext.defaultCopyToClipboard,
-    cachedModelChoice: @escaping (HarnessAgentKind) -> HarnessModelChoice? = { _ in nil },
+    resolveModelOptions:
+      @escaping (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions = { _ in .empty },
     canInsertIntoComposer: @escaping () -> Bool = { false },
     insertIntoComposer: @escaping (String) -> Bool = { _ in false },
     loadCatalogSummaryAsync:
@@ -65,7 +66,7 @@ struct HarnessSettingsContext {
     self.userRoot = userRoot
     self.scheduleDebounce = scheduleDebounce
     self.copyToClipboard = copyToClipboard
-    self.cachedModelChoice = cachedModelChoice
+    self.resolveModelOptions = resolveModelOptions
     self.canInsertIntoComposer = canInsertIntoComposer
     self.insertIntoComposer = insertIntoComposer
     self.loadCatalogSummaryAsync = loadCatalogSummaryAsync
@@ -74,6 +75,15 @@ struct HarnessSettingsContext {
   /// パレット 1 開封ごとの可変セッション（非同期件数集計＋入口配列）を生成する。
   func makeSession() -> HarnessSettingsSession {
     HarnessSettingsSession(context: self)
+  }
+
+  /// このコンテキストが所有する `adapterResolver` と `resolveModelOptions` を結合して統合カタログを返す。
+  func modelCatalog(settings: EffectiveSettings) -> HarnessModelCatalogSnapshot {
+    HarnessModelCatalog.snapshot(
+      settings: settings,
+      adapterResolver: adapterResolver,
+      resolveOptions: resolveModelOptions
+    )
   }
 
   /// 非同期集計とスキル・役割サブパレットで共用する全件カタログ読込。

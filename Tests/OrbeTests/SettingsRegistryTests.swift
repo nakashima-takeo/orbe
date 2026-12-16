@@ -11,62 +11,45 @@ final class SettingsRegistryTests: OrbeTestCase {
 
   /// key は全項目で固定文字列（config CLI・control config_* が依存する安定 key のリグレッション防止）。
   func testKeyIsStableForAllSettings() {
-    XCTAssertEqual(SettingsRegistry.descriptor(.fontSize).key, "font-size")
-    XCTAssertEqual(SettingsRegistry.descriptor(.backgroundOpacity).key, "background-opacity")
-    XCTAssertEqual(SettingsRegistry.descriptor(.backgroundBlur).key, "background-blur")
-    XCTAssertEqual(SettingsRegistry.descriptor(.cursorStyleBlink).key, "cursor-style-blink")
-    XCTAssertEqual(SettingsRegistry.descriptor(.theme).key, "theme")
-    XCTAssertEqual(SettingsRegistry.descriptor(.defaultAgent).key, "default-agent")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.harnessDefaultAgent).key, "harness-default-agent")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.harnessApprovalPolicy).key, "harness-approval-policy")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.agentCommandClaude).key, "agent-command-claude")
-    XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandCodex).key, "agent-command-codex")
-    XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandAgy).key, "agent-command-agy")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.harnessAdapterCommandClaude).key,
-      "harness-adapter-command-claude")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.harnessAdapterCommandCodex).key,
-      "harness-adapter-command-codex")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.harnessAdapterCommandAgy).key,
-      "harness-adapter-command-agy")
-    XCTAssertEqual(SettingsRegistry.descriptor(.fontFamily).key, "font-family")
-    XCTAssertEqual(SettingsRegistry.descriptor(.tabTitleFontFamily).key, "tab-title-font-family")
-    XCTAssertEqual(SettingsRegistry.descriptor(.emojiFont).key, "emoji-font")
-    XCTAssertEqual(SettingsRegistry.descriptor(.agentStateIcons).key, "agent-state-icons")
-    XCTAssertEqual(SettingsRegistry.descriptor(.worktreeDir).key, "worktree-dir")
-    XCTAssertEqual(SettingsRegistry.descriptor(.notificationSound).key, "notification-sound")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.notificationSoundVolume).key, "notification-sound-volume")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.notificationSoundEnabled).key, "notification-sound-enabled")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.notificationSoundCustomDone).key,
-      "notification-sound-custom-done")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.notificationSoundCustomWaiting).key,
-      "notification-sound-custom-waiting")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.notificationSoundCustomWaitingSameAsDone).key,
-      "notification-sound-custom-waiting-same-as-done")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.menuBarNotificationDuration).key, "menubar-notification-duration"
-    )
-    XCTAssertEqual(SettingsRegistry.descriptor(.scmAutoFetch).key, "scm-auto-fetch")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.browserLiveAutoOpen).key, "browser-live-auto-open")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.automationRunRetentionCount).key,
-      "automation-run-retention-count")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.automationRunRetentionDays).key, "automation-run-retention-days")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.automationEventRetentionDays).key,
-      "automation-event-retention-days")
+    let expected: [(SettingID, String)] = [
+      (.fontSize, "font-size"),
+      (.backgroundOpacity, "background-opacity"),
+      (.backgroundBlur, "background-blur"),
+      (.cursorStyleBlink, "cursor-style-blink"),
+      (.theme, "theme"),
+      (.defaultAgent, "default-agent"),
+      (.harnessDefaultAgent, "harness-default-agent"),
+      (.harnessApprovalPolicy, "harness-approval-policy"),
+      (.harnessDefaultModelClaude, "harness-default-model-claude"),
+      (.harnessDefaultModelCodex, "harness-default-model-codex"),
+      (.harnessDefaultModelAgy, "harness-default-model-agy"),
+      (.agentCommandClaude, "agent-command-claude"),
+      (.agentCommandCodex, "agent-command-codex"),
+      (.agentCommandAgy, "agent-command-agy"),
+      (.harnessAdapterCommandClaude, "harness-adapter-command-claude"),
+      (.harnessAdapterCommandCodex, "harness-adapter-command-codex"),
+      (.harnessAdapterCommandAgy, "harness-adapter-command-agy"),
+      (.fontFamily, "font-family"),
+      (.tabTitleFontFamily, "tab-title-font-family"),
+      (.emojiFont, "emoji-font"),
+      (.agentStateIcons, "agent-state-icons"),
+      (.worktreeDir, "worktree-dir"),
+      (.notificationSound, "notification-sound"),
+      (.notificationSoundVolume, "notification-sound-volume"),
+      (.notificationSoundEnabled, "notification-sound-enabled"),
+      (.notificationSoundCustomDone, "notification-sound-custom-done"),
+      (.notificationSoundCustomWaiting, "notification-sound-custom-waiting"),
+      (.notificationSoundCustomWaitingSameAsDone, "notification-sound-custom-waiting-same-as-done"),
+      (.menuBarNotificationDuration, "menubar-notification-duration"),
+      (.scmAutoFetch, "scm-auto-fetch"),
+      (.browserLiveAutoOpen, "browser-live-auto-open"),
+      (.automationRunRetentionCount, "automation-run-retention-count"),
+      (.automationRunRetentionDays, "automation-run-retention-days"),
+      (.automationEventRetentionDays, "automation-event-retention-days"),
+    ]
+    for (id, key) in expected {
+      XCTAssertEqual(SettingsRegistry.descriptor(id).key, key)
+    }
     XCTAssertEqual(SettingsRegistry.confKey(.fontSize), "font-size", "confKey は descriptor.key を引く")
     let keys = SettingsRegistry.all.map(\.key)
     XCTAssertEqual(Set(keys).count, SettingsRegistry.all.count, "key は全項目で一意")
@@ -134,6 +117,12 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandCodex).domain.typeName, "string")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandAgy).domain.typeName, "string")
     XCTAssertEqual(
+      SettingsRegistry.descriptor(.harnessDefaultModelClaude).domain.typeName, "string")
+    XCTAssertEqual(
+      SettingsRegistry.descriptor(.harnessDefaultModelCodex).domain.typeName, "string")
+    XCTAssertEqual(
+      SettingsRegistry.descriptor(.harnessDefaultModelAgy).domain.typeName, "string")
+    XCTAssertEqual(
       SettingsRegistry.descriptor(.notificationSoundCustomDone).domain.typeName, "map")
   }
 
@@ -165,10 +154,10 @@ final class SettingsRegistryTests: OrbeTestCase {
         }
       case .drillIn:
         switch d.domain {
-        case .enumeration, .stringMap, .pathTemplate, .launchCommand: break
+        case .enumeration, .stringMap, .pathTemplate, .launchCommand, .modelName: break
         default:
           return XCTFail(
-            "\(d.id): activation=drillIn は domain=enumeration|stringMap|pathTemplate|launchCommand 必須"
+            "\(d.id): activation=drillIn は domain=enumeration|stringMap|pathTemplate|launchCommand|modelName 必須"
           )
         }
       }

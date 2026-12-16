@@ -169,6 +169,7 @@ extension WindowController {
         workspaceId: workspace.id,
         workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
         kind: kind,
+        defaultModels: settings.harnessDefaultModels,
         approvalPolicy: approvalPolicy,
         adapterLauncher: makeHarnessAdapterLauncher(for: workspace)
       )
@@ -221,7 +222,9 @@ extension WindowController {
 
   @MainActor
   private func makeResumeHarnessOptions(for workspace: Workspace) -> HarnessHubResumeOptions {
-    HarnessHubResumeOptions(
+    let settings = settingsStore.effective(override: workspace.settingsOverride)
+    return HarnessHubResumeOptions(
+      defaultModels: settings.harnessDefaultModels,
       adapterLauncher: makeHarnessAdapterLauncher(for: workspace),
       contextWorkspaceId: workspace.id,
       contextWorkspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath
