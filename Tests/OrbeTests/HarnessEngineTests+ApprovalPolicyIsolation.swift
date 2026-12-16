@@ -5,8 +5,9 @@ import XCTest
 @testable import Orbe
 
 /// ハーネス実行エンジンのマルチエージェント承認ポリシー整合境界——
-/// 親失敗時の子ロールバック＆復帰失敗子隔離、親成功・子失敗時の隔離順序（`.outcome` → `.released`）と
-/// 隔離サブツリー配下の孫許可保護、ターン開始前収束と動的切替の並行排他、待機中新規 `.ready` 子収束を守る。
+/// 親失敗時の子ロールバック＆復帰失敗子隔離、親成功・子失敗時の `cancelGrace` 超過強制切断順序
+/// （`.outcome(.failed)` → `.released(exited: false)`）と隔離サブツリー配下の孫許可保護、
+/// ターン開始前収束の失敗隔離・動的切替との並行排他、待機中新規 `.ready` 子収束を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -69,10 +70,12 @@ extension HarnessEngineTests {
       })
   }
 
-  /// 親成功・子失敗時の `.never` 昇格では、失敗子 `s2` の進行中ターンを失敗確定→接続解放（`.outcome` が
-  /// `.released` より先）の順で隔離して親へ失敗報告し、配下の孫 `s3` の保留許可は自動許可せず取消にする。
+  /// 親成功・子失敗時の `.never` 昇格では、`session/cancel` に応答しない失敗子 `s2` が `cancelGrace` 超過で
+  /// 強制切断されても `.outcome(.failed)`（元の適用失敗理由保持）→ `.released(exited: false)` の順で確定し、
+  /// 親へ `.childFailed` を配信しつつ、配下の孫 `s3` の保留許可は自動許可せず取消にする。
   func testParentSuccessIsolatesFailedChildWithOutcomeBeforeReleaseAndProtectsDescendant() throws {
     let permLog = TestScratch.caseDir.appendingPathComponent("iso-desc-perm.log").path
+    let neverFlag = TestScratch.caseDir.appendingPathComponent("iso-never-set.flag").path
     let rootCmd = try makeApprovalStubCommand(named: "iso_root", config: ApprovalStubConfig())
     let failChildCmd = try makeApprovalStubCommand(
       named: "iso_child",
@@ -105,41 +108,80 @@ extension HarnessEngineTests {
           case .agy: grandChildCmd
           }
         },
-        contextProvider: provider))
-    defer { Support.shutdown(hub) }
+        contextProvider: provider, cancelGrace: 0.2))
+    defer {
+      try? touchFlag(atPath: neverFlag)
+      Support.shutdown(hub)
+    }
 
-    // s1 → s2（ターン進行中 wait-cancel）→ s3（保留許可待ち）。
-    hub.submitHuman("spawn:mid:spawn:leaf:perm:grand-perm:allow_once|wait-cancel")
+    // s1 → s2（cancel 無応答の wait-flag で cancelGrace 超過強制切断経路を通す）→ s3（保留許可待ち）。
+    hub.submitHuman("spawn:mid:spawn:leaf:perm:grand-perm:allow_once|wait-flag:\(neverFlag)")
     _ = try Support.waitForPermission(in: hub, title: "grand-perm", sessionId: "s3")
 
     let res = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
     XCTAssertEqual(res, .switched(.never))
+    assertForceIsolatedChildOrderAndDescendantProtection(hub: hub, permLog: permLog)
+  }
 
-    // B2 検証: 隔離対象 s2 配下の孫 s3 の許可は自動許可されず cancelled で閉じられる。
+  /// 旧世代のまま接続完了した子がターン開始直前の承認ポリシー収束 RPC を拒否された場合、
+  /// 旧モードでプロンプトを実行せず `.approvalPolicy(.rejected)` を記録して切断・親へ `.childFailed` を配信する。
+  func testPreTurnApprovalSyncFailureIsolatesChildWithoutRunningTurn() throws {
+    let connectIn = TestScratch.caseDir.appendingPathComponent("sync-fail-conn.in").path
+    let connectGo = TestScratch.caseDir.appendingPathComponent("sync-fail-conn.go").path
+    let childPromptLog = TestScratch.caseDir.appendingPathComponent("sync-fail-prompt.log").path
+
+    let rootCmd = try makeApprovalStubCommand(named: "sync_fail_root", config: ApprovalStubConfig())
+    let childCmd = try makeApprovalStubCommand(
+      named: "sync_fail_child",
+      config: ApprovalStubConfig(
+        modes: ["workspace-write", "agent", "agent-full-access"],
+        initialMode: "workspace-write", rejectModes: ["agent-full-access"],
+        gateConnectEnteredPath: connectIn, gateConnectReleasePath: connectGo,
+        promptLogPath: childPromptLog))
+
+    let provider = StubHarnessContextProvider()
+    provider.registerRole(
+      HarnessRoleDefinition(
+        identity: .init(name: "sync-fail", source: .user), prompt: "f",
+        assignment: .init(kind: .codex)))
+
+    let hub = try openHub(
+      Support.makeOptions(
+        approvalPolicy: .ask, launcher: { $0 == .claude ? rootCmd : childCmd },
+        contextProvider: provider))
+    defer {
+      try? touchFlag(atPath: connectGo)
+      Support.shutdown(hub)
+    }
+
+    hub.submitHuman("spawn:sync-fail:info")
+    pumpMain(until: { FileManager.default.fileExists(atPath: connectIn) }, timeout: Support.timeout)
+    XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.never) }, .switched(.never))
+
+    // 接続完了後のターン開始前収束で agent-full-access が拒否され、プロンプト未実行のまま隔離される。
+    try touchFlag(atPath: connectGo)
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
     pumpMain(
-      until: { self.readLinesIfPresent(atPath: permLog).contains("grand-perm:cancelled") },
-      timeout: Support.timeout, "隔離サブツリー配下の孫許可は .selected ではなく cancelled になる")
-    XCTAssertFalse(
-      hub.entries(forSession: "s3").contains {
-        if case .autoApproved = $0 { return true }
+      until: { hub.sessionById["s2"]?.process == HarnessProcessState.none },
+      timeout: Support.timeout, "収束失敗子の接続解放が完了する")
+    XCTAssertEqual(hub.sessionSnapshot(id: "s2")?.isConnected, false)
+    XCTAssertTrue(
+      readLinesIfPresent(atPath: childPromptLog).isEmpty,
+      "収束失敗時は旧モードのままプロンプトを実行しない")
+    XCTAssertTrue(
+      hub.entries(forSession: "s2").contains {
+        if case .approvalPolicy(let e) = $0 { return e.result == .rejected }
         return false
-      },
-      "隔離されるサブツリーの孫へ .autoApproved を記録してはならない")
-
-    // B3 検証: s2 は失敗確定（.outcome(.failed)）の後に接続解放（.released）が記録される。
-    let s2Entries = hub.entries(forSession: "s2")
-    let failedIdx = try XCTUnwrap(
-      s2Entries.firstIndex {
-        if case .outcome(.failed) = $0 { return true }
+      }, "収束失敗子へ .approvalPolicy(.rejected) を記録する")
+    XCTAssertTrue(
+      hub.entries(forSession: "s2").contains {
+        if case .released(exited: false) = $0 { return true }
         return false
-      }, "s2 に .outcome(.failed) が記録される")
-    let releasedIdx = try XCTUnwrap(
-      s2Entries.firstIndex {
-        if case .released = $0 { return true }
-        return false
-      }, "s2 に .released が記録される")
-    XCTAssertLessThan(failedIdx, releasedIdx, "隔離時は .outcome(.failed) が .released より先に記録される")
-    XCTAssertFalse(try XCTUnwrap(hub.sessionSnapshot(id: "s2")).isConnected)
+      })
+    XCTAssertTrue(
+      Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }.contains {
+        $0.kind == .childFailed && $0.summary.contains("s2")
+      }, "収束失敗後に親へ .childFailed が配信され待ちが解ける")
   }
 
   /// 待機中に新規接続完了した未同期子が排他区間内で最新世代へ収束されること、および
@@ -151,6 +193,43 @@ extension HarnessEngineTests {
   }
 
   // MARK: - Helpers
+
+  private func assertForceIsolatedChildOrderAndDescendantProtection(
+    hub: HarnessHub, permLog: String
+  ) {
+    pumpMain(
+      until: { self.readLinesIfPresent(atPath: permLog).contains("grand-perm:cancelled") },
+      timeout: Support.timeout, "隔離サブツリー配下の孫許可は .selected ではなく cancelled になる")
+    XCTAssertFalse(
+      hub.entries(forSession: "s3").contains {
+        if case .autoApproved = $0 { return true }
+        return false
+      }, "隔離されるサブツリーの孫へ .autoApproved を記録してはならない")
+
+    // 強制切断経由でも .outcome(.failed(元の拒否理由)) → .released(exited: false) の順序と親への報告を保つ。
+    let s2Entries = hub.entries(forSession: "s2")
+    let failedIdx = s2Entries.firstIndex {
+      if case .outcome(.failed(reason: let reason, waits: _)) = $0 {
+        return reason.contains("rejected:agent-full-access")
+      }
+      return false
+    }
+    let releasedIdx = s2Entries.firstIndex {
+      if case .released(exited: false) = $0 { return true }
+      return false
+    }
+    XCTAssertNotNil(failedIdx, "cancelGrace 超過強制切断でも元の適用失敗理由で .outcome(.failed) が確定する")
+    XCTAssertNotNil(releasedIdx, "強制切断後に .released(exited: false) が記録される")
+    if let failedIdx, let releasedIdx {
+      XCTAssertLessThan(failedIdx, releasedIdx, "隔離時は .outcome(.failed) が .released より先に記録される")
+    }
+    XCTAssertEqual(hub.sessionSnapshot(id: "s2")?.isConnected, false)
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
+    XCTAssertTrue(
+      Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }.contains {
+        $0.kind == .childFailed && $0.summary.contains("s2")
+      }, "強制切断隔離後に親へ .childFailed が配信される")
+  }
 
   private func verifyNewlyReadyChildConvergesInsideCriticalSection() throws {
     let rootEntered = TestScratch.caseDir.appendingPathComponent("conv-root.in").path
@@ -259,9 +338,10 @@ extension HarnessEngineTests {
     var switchRes: HarnessSetApprovalPolicyResult?
     Task { @MainActor in switchRes = await hub.setApprovalPolicy(.never) }
     pumpMain(until: { hub.isApprovalPolicySwitching }, timeout: Support.timeout)
-    nextTurn()
-    XCTAssertEqual(
-      readLinesIfPresent(atPath: childModeLog), ["agent"],
+    XCTAssertTrue(
+      holds(for: 0.15) {
+        switchRes == nil && self.readLinesIfPresent(atPath: childModeLog) == ["agent"]
+      },
       "ターン前収束の完了前に動的切替の 2 本目 RPC を並行送信しない")
 
     // 4. ターン前収束を解放 → 直列で .never 適用され、旧モード巻き戻りも誤隔離も起きず最新モードで完走する。

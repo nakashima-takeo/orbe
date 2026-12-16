@@ -4,10 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 承認ポリシー適用失敗子の隔離待機窓（`cancelGrace` 中）における 3 つの退行境界を守る:
+/// 承認ポリシー適用失敗子の隔離待機窓（`cancelGrace` 中）における退行境界を守る:
 /// 1. 失敗子自身からの遅延許可要求・遅延 MCP ツール呼び出しが `acceptsTools == false` で遮断されること
-/// 2. 失敗子配下の稼働中孫からの隔離待機窓中の新規許可が `hasForcedFailureInLineage` で遮断され、
-///    その後の `quiesceSubtree` で孫のターン中断（`.outcome(.cancelled(.interrupt))`）が欠落しないこと
+/// 2. 失敗子配下の稼働中孫に対して同期封鎖で即座に `cancel`・`quiesceSubtree` が走り、
+///    待機窓中の新規許可・遅延 MCP 遮断と `.outcome(.cancelled(.interrupt))` が `s2` 終了前に確定し、
+///    孫完了による `s2.inbox` の `childDone` 汚染や親子同時失敗時の `.failed` / `childFailed` 非決定性が起きないこと
 /// 3. 複数失敗子が同時発生したとき、1 体目が `cancelGrace` 待機に入っていても 2 体目が即座に同期封鎖されること
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
@@ -147,27 +148,69 @@ extension HarnessEngineTests {
     XCTAssertFalse(hasAutoApprovedEntry(in: hub, sessionId: "s3"))
   }
 
+  /// 失敗子 `s2` と配下の孫 `s3`（同時失敗）および `s4`（正常適用・`endTurn` 先行完了）が存在するとき、
+  /// 最上位の失敗子 `s2` の同期封鎖で配下へ即座に `quiesceSubtree` と `cancel` が走り、`s2` の待機窓中に
+  /// `s3` が `.failed` や `childFailed` にならず、`s4` が `.completed` や `childDone` で `s2.inbox` を汚染しない。
+  func testSimultaneousParentChildFailureQuiescesGrandchildrenImmediatelyWithoutInboxPollution()
+    throws
+  {
+    let dir = TestScratch.caseDir
+    let paths = SubtreeQuiescePaths(
+      s3Ready: dir.appendingPathComponent("pc-s3-ready.flag").path,
+      s4Ready: dir.appendingPathComponent("pc-s4-ready.flag").path,
+      s2InGrace: dir.appendingPathComponent("pc-s2-grace.flag").path,
+      s2Release: dir.appendingPathComponent("pc-s2-release.flag").path,
+      s3Cancelled: dir.appendingPathComponent("pc-s3-cancelled.flag").path,
+      s4Finished: dir.appendingPathComponent("pc-s4-finished.flag").path)
+
+    let hub = try openSubtreeQuiesceHub()
+    defer {
+      try? touchFlag(atPath: paths.s2InGrace)
+      try? touchFlag(atPath: paths.s2Release)
+      Support.shutdown(hub)
+    }
+
+    let s3Prompt = [
+      "signal-flag:\(paths.s3Ready)", "wait-cancel", "signal-flag:\(paths.s3Cancelled)",
+    ]
+    .joined(separator: ";")
+    let s4Prompt = [
+      "signal-flag:\(paths.s4Ready)", "wait-flag:\(paths.s2InGrace)",
+      "signal-flag:\(paths.s4Finished)",
+    ].joined(separator: ";")
+    let childPrompt = [
+      "spawn:leaf-fail:\(s3Prompt)", "spawn:leaf-ok:\(s4Prompt)",
+      "wait-cancel", "signal-flag:\(paths.s2InGrace)", "wait-flag:\(paths.s2Release)",
+    ].joined(separator: "|")
+
+    hub.submitHuman("spawn:mid:\(childPrompt)")
+    pumpMain(
+      until: {
+        FileManager.default.fileExists(atPath: paths.s3Ready)
+          && FileManager.default.fileExists(atPath: paths.s4Ready)
+      },
+      timeout: Support.timeout)
+
+    var switchRes: HarnessSetApprovalPolicyResult?
+    Task { @MainActor in switchRes = await hub.setApprovalPolicy(.never) }
+    try assertGrandchildrenQuiescedDuringChildGrace(
+      hub: hub, paths: paths, switchRes: { switchRes })
+
+    try touchFlag(atPath: paths.s2Release)
+    pumpMain(until: { switchRes == .switched(.never) }, timeout: Support.timeout)
+    XCTAssertFalse(try XCTUnwrap(hub.sessionSnapshot(id: "s2")).isConnected)
+    XCTAssertFalse(try XCTUnwrap(hub.sessionSnapshot(id: "s3")).isConnected)
+  }
+
   // MARK: - Helpers
 
   private struct GraceWindowPaths {
-    let childPermLog: String
-    let childMcpLog: String
-    let grandPermLog: String
-    let grandMcpLog: String
-    let grandReady: String
-    let childInGrace: String
-    let childRelease: String
-    let grandProbeDone: String
+    let childPermLog, childMcpLog, grandPermLog, grandMcpLog: String
+    let grandReady, childInGrace, childRelease, grandProbeDone: String
   }
 
   private struct MultiFailPaths {
-    let s2Ready: String
-    let s2InGrace: String
-    let s2Release: String
-    let s3Ready: String
-    let s3PermLog: String
-    let s3McpLog: String
-    let s3ProbeDone: String
+    let s2Ready, s2InGrace, s2Release, s3Ready, s3PermLog, s3McpLog, s3ProbeDone: String
   }
 
   private func openGraceWindowHierarchyHub(paths: GraceWindowPaths) throws -> HarnessHub {
@@ -259,30 +302,86 @@ extension HarnessEngineTests {
 
     let provider = StubHarnessContextProvider()
     provider.registerRole(
-      HarnessRoleDefinition(
+      .init(
         identity: .init(name: "fail-a", source: .user), prompt: "a",
         assignment: .init(kind: .claude)))
     provider.registerRole(
-      HarnessRoleDefinition(
-        identity: .init(name: "fail-b", source: .user), prompt: "b",
-        assignment: .init(kind: .codex)))
-
+      .init(
+        identity: .init(name: "fail-b", source: .user), prompt: "b", assignment: .init(kind: .codex)
+      ))
     return try openHub(
       Support.makeOptions(
         kind: .agy, approvalPolicy: .ask,
-        launcher: { kind in
-          switch kind {
-          case .agy: rootCmd
-          case .claude: s2Cmd
-          case .codex: s3Cmd
-          }
-        },
+        launcher: { $0 == .agy ? rootCmd : ($0 == .claude ? s2Cmd : s3Cmd) },
         contextProvider: provider, cancelGrace: 5.0))
   }
 
-  private func hasAutoApprovedEntry(in hub: HarnessHub, sessionId: String) -> Bool {
+  private struct SubtreeQuiescePaths {
+    let s3Ready, s4Ready, s2InGrace, s2Release, s3Cancelled, s4Finished: String
+  }
+
+  private func openSubtreeQuiesceHub() throws -> HarnessHub {
+    let agyOk = try makeApprovalStubCommand(
+      named: "pc_agy_ok",
+      config: ApprovalStubConfig(
+        modes: ["default", "auto", "accept-edits"], initialMode: "default"))
+    let codexFail = try makeApprovalStubCommand(
+      named: "pc_codex_fail",
+      config: ApprovalStubConfig(
+        modes: ["workspace-write", "agent", "agent-full-access"],
+        initialMode: "workspace-write", rejectModes: ["agent-full-access"]))
+    let claudeFail = try makeApprovalStubCommand(
+      named: "pc_claude_fail",
+      config: ApprovalStubConfig(rejectModes: ["bypassPermissions"]))
+    let provider = StubHarnessContextProvider()
+    provider.registerRole(
+      .init(
+        identity: .init(name: "mid", source: .user), prompt: "m",
+        allowedRoles: ["leaf-fail", "leaf-ok"], assignment: .init(kind: .codex)))
+    provider.registerRole(
+      .init(
+        identity: .init(name: "leaf-fail", source: .user), prompt: "f",
+        assignment: .init(kind: .claude)))
+    provider.registerRole(
+      .init(
+        identity: .init(name: "leaf-ok", source: .user), prompt: "o", assignment: .init(kind: .agy))
+    )
+    return try openHub(
+      Support.makeOptions(
+        kind: .agy, approvalPolicy: .ask,
+        launcher: { $0 == .agy ? agyOk : ($0 == .codex ? codexFail : claudeFail) },
+        contextProvider: provider, cancelGrace: 5.0))
+  }
+
+  private func assertGrandchildrenQuiescedDuringChildGrace(
+    hub: HarnessHub, paths: SubtreeQuiescePaths, switchRes: () -> HarnessSetApprovalPolicyResult?
+  ) throws {
+    pumpMain(
+      until: {
+        FileManager.default.fileExists(atPath: paths.s3Cancelled)
+          && FileManager.default.fileExists(atPath: paths.s4Finished)
+          && self.hasInterruptedOutcome(in: hub, sessionId: "s3")
+          && self.hasInterruptedOutcome(in: hub, sessionId: "s4")
+      },
+      timeout: Support.timeout, "s2 待機窓中に同期 quiesceSubtree により孫 s3・s4 が即座に中断確定する")
+    XCTAssertNil(switchRes(), "前提: 親失敗子 s2 はまだ cancelGrace 待機窓に留まっている")
+    XCTAssertTrue(try XCTUnwrap(hub.sessionSnapshot(id: "s2")).isConnected)
+    for id in ["s3", "s4"] {
+      XCTAssertFalse(
+        hub.entries(forSession: id).contains {
+          if case .outcome(.failed) = $0 { return true }
+          if case .outcome(.completed) = $0 { return true }
+          return false
+        }, "孫 \(id) は .failed / .completed にならず .cancelled(.interrupt) で確定する")
+    }
+    XCTAssertTrue(
+      try XCTUnwrap(hub.sessionById["s2"]).inbox.isEmpty,
+      "待機窓中の孫終了で s2.inbox へ childDone / childFailed が汚染されない")
+  }
+
+  private func hasInterruptedOutcome(in hub: HarnessHub, sessionId: String) -> Bool {
     hub.entries(forSession: sessionId).contains {
-      if case .autoApproved = $0 { return true }
+      if case .outcome(.cancelled(cause: .interrupt)) = $0 { return true }
       return false
     }
   }

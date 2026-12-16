@@ -14,6 +14,8 @@ extension HarnessEngineTests {
     var rejectModes: [String] = []
     /// 指定モードの N 回目（1 始まり）の `set_config_option` のみ拒否する（ロールバック失敗用）。
     var rejectModeOnCall: [String: Int] = [:]
+    /// 指定モード要求時に実モードを別値へサイレントクランプして返す（`valueMismatch` 用）。
+    var clampModes: [String: String] = [:]
     var gateMode: String?
     var gateEnteredPath: String?
     var gateReleasePath: String?
@@ -22,6 +24,9 @@ extension HarnessEngineTests {
     var gateConnectReleasePath: String?
     var gateModelEnteredPath: String?
     var gateModelReleasePath: String?
+    var pidPath: String?
+    var termFlagPath: String?
+    var allowExitPath: String?
     var modeLogPath: String?
     var promptLogPath: String?
     var permLogPath: String?
@@ -56,6 +61,13 @@ extension HarnessEngineTests {
     _ = rename(tmp, path)
   }
 
+  func hasAutoApprovedEntry(in hub: HarnessHub, sessionId: String) -> Bool {
+    hub.entries(forSession: sessionId).contains {
+      if case .autoApproved = $0 { return true }
+      return false
+    }
+  }
+
   func openHub(_ options: HarnessHubOptions) throws -> HarnessHub {
     try Support.awaitMain {
       let hub = try HarnessHub.makeNew(options)
@@ -80,11 +92,15 @@ extension HarnessEngineTests {
   }
 
   private static let approvalStubPython = """
-    import json, os, socket, sys, threading, time
+    import json, os, signal, socket, sys, threading, time
+    \(HarnessTestSupport.signalSafeStdinReader)
     cfg = json.load(open(sys.argv[1]))
     lock = threading.Lock()
     state = {"mode": cfg["initialMode"], "model": "fake-small", "mode_calls": {}, "mcp_sock": None,
              "prompt_id": None, "perm_events": {}, "perm_results": {}, "cancel_ev": None}
+    if cfg.get("pidPath"):
+      with open(cfg["pidPath"] + ".tmp", "w") as f: f.write(str(os.getpid()))
+      os.replace(cfg["pidPath"] + ".tmp", cfg["pidPath"])
     def send(obj):
       with lock: print(json.dumps(obj), flush=True)
     def write_flag(path):
@@ -97,6 +113,12 @@ extension HarnessEngineTests {
         with open(path, "a") as f: f.write(text + "\\n")
     def wait_flag(path):
       while path and not os.path.exists(path): time.sleep(0.005)
+    def on_term(_sig, _frame):
+      write_flag(cfg.get("termFlagPath"))
+      wait_flag(cfg.get("allowExitPath"))
+      os._exit(0)
+    if cfg.get("termFlagPath") or cfg.get("allowExitPath"):
+      signal.signal(signal.SIGTERM, on_term)
     def config_opts():
       return [
         {"id": "model", "name": "Model", "category": "model", "type": "select",
@@ -146,6 +168,9 @@ extension HarnessEngineTests {
         elif line.startswith("spawn:"):
           _, role, body = line.split(":", 2)
           call_mcp("Agent", {"role": role, "prompt": body.replace("|", "\\n").replace(";", "|")})
+        elif line.startswith("resume:"):
+          _, cid, body = line.split(":", 2)
+          call_mcp("Agent", {"resume": cid, "prompt": body.replace("|", "\\n").replace(";", "|")})
         elif line.startswith("ask:"):
           q = line.split(":", 1)[1]
           call_mcp("AskUserQuestion", {"questions": [{"question": q, "header": "Q",
@@ -157,6 +182,8 @@ extension HarnessEngineTests {
           wait_flag(line.split(":", 1)[1])
         elif line.startswith("signal-flag:"):
           write_flag(line.split(":", 1)[1])
+        elif line == "exit":
+          os._exit(2)
         elif line == "info":
           send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s",
             "update": {"sessionUpdate": "agent_message_chunk",
@@ -180,9 +207,10 @@ extension HarnessEngineTests {
       if val in cfg.get("rejectModes", []) or cfg.get("rejectModeOnCall", {}).get(val) == count:
         send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32001, "message": f"rejected:{val}"}})
         return
-      state["mode"] = val
+      clamped = cfg.get("clampModes", {}).get(val)
+      state["mode"] = clamped if clamped is not None else val
       send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": config_opts()}})
-    for line in sys.stdin:
+    for line in iter_stdin_lines():
       msg = json.loads(line)
       m, mid = msg.get("method"), msg.get("id")
       if m == "initialize":
@@ -191,7 +219,7 @@ extension HarnessEngineTests {
       elif m in ("session/new", "session/resume"):
         servers = msg.get("params", {}).get("mcpServers", [])
         if servers: state["mcp_sock"] = servers[0]["args"][1]
-        if m == "session/new" and cfg.get("gateConnectEnteredPath"):
+        if cfg.get("gateConnectEnteredPath"):
           write_flag(cfg["gateConnectEnteredPath"]); wait_flag(cfg.get("gateConnectReleasePath"))
         sid = msg.get("params", {}).get("sessionId", "s-py")
         send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": sid, "configOptions": config_opts()}})
@@ -206,5 +234,9 @@ extension HarnessEngineTests {
         out = msg["result"].get("outcome", {})
         state["perm_results"][mid] = out.get("optionId") or out.get("outcome", "")
         state["perm_events"][mid].set()
+    if cfg.get("allowExitPath"):
+      write_flag(cfg.get("termFlagPath"))
+      wait_flag(cfg.get("allowExitPath"))
+      os._exit(0)
     """
 }
