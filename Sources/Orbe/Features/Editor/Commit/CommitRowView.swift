@@ -1,9 +1,10 @@
 import AppKit
 
-/// コミット一覧の 1 行（コミット行・子ファイル行・子注記行・「さらに表示」）を描く。
+/// コミット一覧の 1 行（先頭注記・コミット行・子ファイル行・子注記行・「さらに表示」）を描く。
 /// 縦線は点の所で切り、不透明塗りを重ねない（半透明の左列地や選択地の上でも浮かない）。
 final class CommitRowView: ListRowView {
   enum Content {
+    case leadingNote(TextLine)
     case commit(Commit)
     case file(File)
     case note(TextLine)
@@ -109,8 +110,10 @@ final class CommitRowView: ListRowView {
   }
 
   private static func hovers(_ content: Content) -> Bool {
-    if case .note = content { return false }
-    return true
+    switch content {
+    case .leadingNote, .note: false
+    case .commit, .file, .more: true
+    }
   }
 
   // MARK: - 描画
@@ -129,6 +132,7 @@ final class CommitRowView: ListRowView {
       }
     }
     switch content {
+    case .leadingNote(let text): drawLeadingNote(text, band: band, colors, in: context)
     case .commit(let commit): draw(commit, band: band, colors, palette, in: context)
     case .file(let file): draw(file, band: band, colors, palette, in: context)
     case .note(let text): drawNote(text, band: band, colors, palette, in: context)
@@ -263,6 +267,15 @@ final class CommitRowView: ListRowView {
     }
   }
 
+  private func drawLeadingNote(
+    _ text: TextLine, band: NSRect, _ colors: RowColors, in context: CGContext
+  ) {
+    let geo = guideGeometry(in: band)
+    let right = band.maxX - Theme.Layout.editorCommitTrailingPad
+    text.draw(
+      at: geo.textX, top: top(text), width: max(0, right - geo.textX), colors.muted, context)
+  }
+
   private func drawNote(
     _ text: TextLine, band: NSRect, _ colors: RowColors, _ palette: CommitRowColors,
     in context: CGContext
@@ -283,88 +296,6 @@ final class CommitRowView: ListRowView {
     text.draw(
       at: geo.textX, top: top(text), width: max(0, right - geo.textX),
       isHovered ? colors.primary : colors.muted, context)
-  }
-}
-
-extension CommitRowView {
-  fileprivate static func metaText(
-    for item: CommitListLayout.Item, language: Language, now: Date
-  ) -> String {
-    switch item {
-    case .commit(let summary, _, _, _, _):
-      return meta(summary, language: language, now: now)
-    case .file, .childNote, .more:
-      return ""
-    }
-  }
-
-  fileprivate static func accessibilityText(
-    _ item: CommitListLayout.Item, meta: String, language: Language
-  ) -> String {
-    switch item {
-    case .commit(let summary, _, _, _, _):
-      return "\(summary.subject), \(meta)"
-    case .file(_, let file, _):
-      return file.path
-    case .childNote(_, let kind):
-      return noteString(kind, language: language)
-    case .more:
-      return L10n.string(.editorScmShowMore, language)
-    }
-  }
-
-  fileprivate static func noteString(_ kind: CommitListLayout.ChildNote, language: Language)
-    -> String
-  {
-    switch kind {
-    case .loading: L10n.string(.commonLoading, language)
-    case .empty: L10n.string(.editorCommitEmptyChildNote, language)
-    case .failed: L10n.string(.editorCommitUnavailableChildNote, language)
-    }
-  }
-
-  fileprivate static func makeContent(
-    _ item: CommitListLayout.Item, meta: String, language: Language, emoji: NSFont?
-  ) -> Content {
-    switch item {
-    case .commit(let summary, let isFirst, let isLast, let isExpanded, let isActive):
-      let titleFont =
-        isActive
-        ? Theme.Typography.editorCommitRowTitleActive : Theme.Typography.editorCommitRowTitle
-      let refs =
-        summary.localBranches.map {
-          (TextLine($0, Theme.Typography.editorCommitRowRef, glyphs: .chrome(emoji: emoji)), true)
-        }
-        + summary.remoteBranches.map {
-          (TextLine($0, Theme.Typography.editorCommitRowRef, glyphs: .chrome(emoji: emoji)), false)
-        }
-      return .commit(
-        Commit(
-          title: TextLine(summary.subject, titleFont, glyphs: .chrome(emoji: emoji)),
-          meta: TextLine(meta, Theme.Typography.editorCommitRowMeta, glyphs: .chrome(emoji: emoji)),
-          isFirst: isFirst, isLast: isLast, isExpanded: isExpanded, isActive: isActive,
-          isUnpushed: summary.isUnpushed, refs: refs))
-    case .file(_, let file, let shortDirectory):
-      let name = (file.path as NSString).lastPathComponent
-      let badge = GitStatus.Badge(file.status)
-      return .file(
-        File(
-          icon: FileIcons.adaptiveImage(forFile: name),
-          name: TextLine(name, Theme.Typography.editorCommitRowFile, glyphs: .chrome(emoji: emoji)),
-          directory: shortDirectory.isEmpty
-            ? nil
-            : TextLine(
-              shortDirectory, Theme.Typography.editorCommitRowDirectory,
-              glyphs: .chrome(emoji: emoji)),
-          badge: TextLine(badge.label, Theme.Typography.editorCommitRowBadge),
-          badgeKind: badge))
-    case .childNote(_, let kind):
-      return .note(
-        TextLine(noteString(kind, language: language), Theme.Typography.editorCommitRowNote))
-    case .more:
-      return .more(
-        TextLine(L10n.string(.editorScmShowMore, language), Theme.Typography.editorCommitRowMore))
-    }
   }
 }
 

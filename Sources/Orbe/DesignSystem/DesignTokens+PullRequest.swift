@@ -1,12 +1,9 @@
 import AppKit
 
 extension Theme.Typography {
-  /// PR のパネル。コミットの題（sans 12.5）・コメントの数、コミットのメタの行、進み具合（mono 10.5）。切り替えは左の列の
-  /// タブ（`editorSidebarTab`）、変更ファイルの列の名前と状態の字は Files のツリーの行と同じ字、ディレクトリはソース管理と
-  /// 同じ字を使う。
-  static let editorPrCommitTitle = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+  /// PR のパネル。コメントの数・進み具合（mono 10.5）。切り替えは左の列のタブ（`editorSidebarTab`）、
+  /// 変更ファイルの列の名前と状態の字は Files のツリーの行と同じ字、ディレクトリはソース管理と同じ字を使う。
   static let editorPrCount = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
-  static let editorPrCommitMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let editorPrProgress = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   /// PR の概要。頭の行とブランチの行（mono 11.5）・状態の札（mono 11 semibold）・追加と削除の行数（mono 11）・題（sans 24
   /// semibold。行の高さ 1.25・字間 −.015em）・頭文字の丸（sans 9 semibold）。説明の本文はコメントの本文と同じ字を使う。
@@ -47,13 +44,6 @@ extension Theme.Layout {
   static let editorPrRowCommentGlyph: CGFloat = 12
   static let editorPrCheckbox: CGFloat = 14
   static let editorPrCheckboxRadius: CGFloat = 4
-  /// コミットの列。行の左右の内側 6、コミットの行の高さ 44（2 段）、「古いコミット N 件は表示していません」の行の高さ 24、
-  /// 線と点の列の幅 14、コミットの点 8。
-  static let editorPrCommitInset: CGFloat = 6
-  static let editorPrCommitRow: CGFloat = 44
-  static let editorPrCommitNoteRow: CGFloat = 24
-  static let editorPrCommitGuide: CGFloat = 14
-  static let editorPrCommitDot: CGFloat = 8
   /// PR の概要。余白（上 20・右 24・下 16・左 22）と最大幅 940、状態の札（高さ 20・左右 9・点 6）、頭文字の丸 16、ブランチの札
   /// （高さ 22・左右 8・角丸 6・印 12）。
   static let editorPrOverviewTop: CGFloat = 20

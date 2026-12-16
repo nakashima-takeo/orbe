@@ -218,7 +218,9 @@ extension EditorPaneView {
       case .commit(let commit):
         switch commit.origin {
         case .changes: scm.commitTree.reveal(.file(oid: commit.oid, path: key.path))
-        case .pullRequest: false
+        case .pullRequest(let state):
+          pullRequest.state === state
+            && pullRequest.commitTree.reveal(.file(oid: commit.oid, path: key.path))
         }
       }
     diffAwaitingRow = revealed ? nil : .diff(key)
@@ -240,7 +242,8 @@ extension EditorPaneView {
     case .commit(let oid, let origin):
       switch origin {
       case .changes: revealed = scm.commitTree.reveal(.commit(oid: oid))
-      case .pullRequest: revealed = false
+      case .pullRequest(let state):
+        revealed = pullRequest.state === state && pullRequest.commitTree.reveal(.commit(oid: oid))
       }
     }
     diffAwaitingRow = revealed ? nil : .list(id)
@@ -259,11 +262,21 @@ extension EditorPaneView {
     advanceListFocusHold()
     guard let group else { return }
     let session = group.editor
-    if let state = shownPullRequestState(in: session), hasPullRequestAnswer,
-      pullRequest.state !== state
-    {
-      session.closeDiff(on: .pullRequest)
-      return
+    if hasPullRequestAnswer {
+      let switched = pullRequest.consumePullRequestSwitch()
+      let stale = session.pullRequestState.map { $0 !== pullRequest.state } ?? false
+      let orphaned = pullRequest.state == nil && session.diffMode(on: .pullRequest) != .primary
+      if stale || orphaned || switched, session.resetDiffs(on: .pullRequest) {
+        return
+      }
+      if let state = pullRequest.state, let content = state.content,
+        session.pullRequestState === state,
+        let shownOid = session.commitOid(in: .pullRequestCommit),
+        !content.commits.contains(where: { $0.oid == shownOid })
+      {
+        session.closeDiff(in: .pullRequestCommit)
+        return
+      }
     }
     if !scm.changesArePending, let held = session.heldDiffList(in: .changes),
       !ScmBodyRules.canShow(held.id, in: scm.changes)
@@ -273,23 +286,6 @@ extension EditorPaneView {
     }
     reconcileAwaitingRow(in: session)
     reconcileAutoOpenedLists(in: session)
-  }
-
-  private func shownPullRequestState(in session: EditorSession) -> PullRequestState? {
-    if case .pullRequestOverview(let state)? = session.heldDiffList(in: .pullRequest)?.id {
-      return state
-    }
-    if case .pullRequest(let state)? = session.diff(in: .pullRequest)?.id.kind {
-      return state
-    }
-    if case .commit(_, .pullRequest(let state))? = session.heldDiffList(in: .pullRequestCommit)?.id
-    {
-      return state
-    }
-    if case .commit(let commit)? = session.diff(in: .pullRequestCommit)?.id.kind {
-      return commit.origin.pullRequestState
-    }
-    return nil
   }
 
   private func reconcileAwaitingRow(in session: EditorSession) {
@@ -331,12 +327,26 @@ extension EditorPaneView {
         }
       }
     }
-    if session.screen == .pullRequest, session.diffMode(on: .pullRequest) == .primary,
-      session.diffList(in: .pullRequest) == nil,
-      let state = pullRequest.state, state.content != nil,
-      (try? showPullRequestOverviewList(of: state)) != nil
-    {
-      revealListRow(.pullRequestOverview(state))
+    if session.screen == .pullRequest {
+      switch session.diffMode(on: .pullRequest) {
+      case .primary:
+        if session.diffList(in: .pullRequest) == nil,
+          let state = pullRequest.state, state.content != nil,
+          (try? showPullRequestOverviewList(of: state)) != nil
+        {
+          revealListRow(.pullRequestOverview(state))
+        }
+      case .commits:
+        if session.diffList(in: .pullRequestCommit) == nil,
+          let state = pullRequest.state, let first = state.content?.commits.first
+        {
+          commitDetails.load(first.oid)
+          pullRequest.commitTree.expand(first.oid)
+          if (try? showCommitList(oid: first.oid, origin: .pullRequest(state))) != nil {
+            revealListRow(.commit(oid: first.oid, origin: .pullRequest(state)))
+          }
+        }
+      }
     }
   }
 

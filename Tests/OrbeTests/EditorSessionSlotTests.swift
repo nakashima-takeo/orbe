@@ -147,4 +147,78 @@ final class EditorSessionSlotTests: OrbeTestCase {
     XCTAssertNotNil(session.heldDiffList(in: .changes))
     XCTAssertNotNil(session.heldDiffList(in: .changesCommit))
   }
+
+  /// `pullRequestState` は両スロットの個別・保持一覧から PR 状態を引き、`resetDiffs(on:)` は全スロット閉鎖と
+  /// `.primary` 復帰を 1 回の通知で完了し、変化が無ければ通知せず `false` を返す。
+  func testPullRequestStateAndAtomicResetDiffs() throws {
+    let repo = try TempGitRepo()
+    let session = EditorSession(
+      surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .pullRequest)
+    defer { session.releaseDiffs() }
+    let oid = repo.head()
+
+    let prKey = PullRequestState.Key(
+      commonDir: TestScratch.caseDir.appendingPathComponent("pr-reset-\(UUID().uuidString)").path,
+      id: try XCTUnwrap(GitHubItemID(repo: "o/r", number: 12)))
+    let prState = PullRequestState.shared(for: prKey, source: PullRequestFakeGitHub().source)
+    let prFileKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .pullRequest(prState))
+    let prCommit = EditorDiff.CommitDiff(
+      oid: oid, parent: nil, originalPath: nil, origin: .pullRequest(prState))
+    let prCommitKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .commit(prCommit))
+    let changeKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
+
+    // 初期状態（全スロット空かつ .primary）での resetDiffs は変化なし（通知 0 回・false）。
+    var notifications = 0
+    session.onChange = { notifications += 1 }
+    XCTAssertNil(session.pullRequestState)
+    XCTAssertFalse(session.resetDiffs(on: .pullRequest))
+    XCTAssertEqual(notifications, 0)
+    XCTAssertFalse(session.resetDiffs(on: .files))
+    XCTAssertEqual(notifications, 0)
+
+    // Changes スロットも開いた上で、PR の両スロットと .commits モードを用意する。
+    _ = try session.showDiffList(.allChanges, files: [changeKey], lead: nil)
+    _ = try session.showDiffList(.pullRequestOverview(prState), files: [prFileKey], lead: nil)
+    _ = try session.showDiffList(
+      .commit(oid: oid, origin: .pullRequest(prState)), files: [prCommitKey], lead: nil)
+    _ = try session.openDiff(
+      prCommitKey, returnTo: .dynamic(keeping: .commit(oid: oid, origin: .pullRequest(prState))))
+    XCTAssertTrue(session.pullRequestState === prState)
+    XCTAssertEqual(session.diffMode(on: .pullRequest), .commits)
+
+    // 両スロット閉鎖と .primary 復帰が 1 回の onChange で原子的に完了し、Changes スロットは残る。
+    notifications = 0
+    var observedDuringChange: (mode: DiffMode, state: PullRequestState?)?
+    session.onChange = {
+      notifications += 1
+      observedDuringChange = (session.diffMode(on: .pullRequest), session.pullRequestState)
+    }
+    XCTAssertTrue(session.resetDiffs(on: .pullRequest))
+    XCTAssertEqual(notifications, 1)
+    XCTAssertEqual(observedDuringChange?.mode, .primary)
+    XCTAssertNil(observedDuringChange?.state)
+    XCTAssertNil(session.diffList(in: .pullRequest))
+    XCTAssertNil(session.diffList(in: .pullRequestCommit))
+    XCTAssertEqual(session.diffMode(on: .pullRequest), .primary)
+    XCTAssertNotNil(session.heldDiffList(in: .changes))
+
+    // 連続呼び出しは無操作で通知しない。
+    XCTAssertFalse(session.resetDiffs(on: .pullRequest))
+    XCTAssertEqual(notifications, 1)
+
+    // スロットが空でも .commits モードに居れば resetDiffs が .primary へ戻して true を返す。
+    session.selectDiffMode(.commits, on: .pullRequest)
+    notifications = 0
+    XCTAssertTrue(session.resetDiffs(on: .pullRequest))
+    XCTAssertEqual(notifications, 1)
+    XCTAssertEqual(session.diffMode(on: .pullRequest), .primary)
+
+    // .pullRequestCommit スロットの保持一覧だけでも、個別だけでも pullRequestState が引ける。
+    _ = try session.showDiffList(
+      .commit(oid: oid, origin: .pullRequest(prState)), files: [prCommitKey], lead: nil)
+    XCTAssertTrue(session.pullRequestState === prState)
+    _ = try session.openDiff(prCommitKey, returnTo: .dynamic(keeping: nil))
+    XCTAssertNil(session.heldDiffList(in: .pullRequestCommit))
+    XCTAssertTrue(session.pullRequestState === prState)
+  }
 }

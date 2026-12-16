@@ -86,11 +86,13 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
       + #""endCursor":"\#(cursor ?? "end")"}}"#
   }
 
-  private func commit(_ oid: String, author: String = #"{"name":"N","user":{"login":"me"}}"#)
-    -> String
-  {
-    #"{"commit":{"oid":"\#(oid)","messageHeadline":"m \#(oid)","#
-      + #""authoredDate":"2026-11-30T10:00:00Z","author":\#(author)}}"#
+  private func commit(
+    _ oid: String, author: String = #"{"name":"N","user":{"login":"me"}}"#,
+    parentsCount: Int? = nil
+  ) -> String {
+    let parents = parentsCount.map { #","parents":{"totalCount":\#($0)}"# } ?? ""
+    return #"{"commit":{"oid":"\#(oid)","messageHeadline":"m \#(oid)","#
+      + #""authoredDate":"2026-11-30T10:00:00Z","author":\#(author)\#(parents)}}"#
   }
 
   private func file(
@@ -238,6 +240,34 @@ final class GitHubCLIPullRequestTests: OrbeTestCase {
     try serve("files-F1.exit", "1")
 
     XCTAssertEqual(read(), .failure(.unreachable))
+  }
+
+  /// クエリはコミットの `parents{totalCount}` を要求し、親が 2 つ以上なら `isMerge == true`、1 つや欠落 JSON では `false` になる。
+  func testCommitParentsDetermineIsMergeAndMissingParentsDefaultsFalse() throws {
+    let firstQuery = GitHubPullRequestQuery.firstPageArguments(id).joined(separator: " ")
+    let nextQuery = GitHubPullRequestQuery.nextPageArguments(
+      id, connection: .commits, after: "C1"
+    ).joined(separator: " ")
+    XCTAssertTrue(firstQuery.contains("parents{totalCount}"))
+    XCTAssertTrue(nextQuery.contains("parents{totalCount}"))
+
+    try serve(
+      "first",
+      firstPage(
+        commits: page(
+          [
+            commit("c_root", parentsCount: 0),
+            commit("c_normal", parentsCount: 1),
+            commit("c_merge", parentsCount: 2),
+            commit("c_octopus", parentsCount: 3),
+            commit("c_missing"),
+          ], next: nil),
+        files: page([], next: nil), commitCount: 5))
+
+    let content = try XCTUnwrap(read()).get()
+    XCTAssertEqual(
+      content.commits.map(\.oid), ["c_root", "c_normal", "c_merge", "c_octopus", "c_missing"])
+    XCTAssertEqual(content.commits.map(\.isMerge), [false, false, true, true, false])
   }
 
   private func setViewed(_ viewed: Bool, _ paths: Set<String>) -> GitHubViewedWrite? {

@@ -118,6 +118,91 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     XCTAssertFalse(state.isWatched, "PR ごとの状態を見ている者は残らない")
   }
 
+  /// `PrPanel` へ `CommitDetailStore` を共有注入して PR のコミットタブを開いた後でも、連を手放せば
+  /// `EditorPaneView`・`PrPanel`・`CommitDetailStore`・`EditorDiffList`・`RootFiles` のいずれもリークしない。
+  func testReleasingGroupAfterPullRequestCommitsFreesPaneStoreAndRootFiles() throws {
+    let repo = try TempGitRepo()
+    let base = repo.head()
+    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
+    try repo.write("pr.txt", "changed\n")
+    XCTAssertTrue(repo.git(["add", "pr.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "pr commit"]).isSuccess)
+    let head = repo.head()
+    let root = GitWorktreeRoot.root(of: repo.root)
+    _ = BranchPullRequest.shared(for: root, source: pullRequestCommitSource(base: base, head: head))
+
+    weak var pane: EditorPaneView?
+    weak var panel: PrPanel?
+    weak var details: CommitDetailStore?
+    weak var diffList: EditorDiffList?
+    weak var service: RootFiles?
+
+    autoreleasepool {
+      let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+      let window = mountEditor(tab, width: 900)
+      let editorPane = tab.group.view.editor
+      editorPane.switchScreen(.pullRequest)
+      pumpMain(until: { !editorPane.pullRequest.layout.items.isEmpty }, "前提: PR の行が揃う")
+      editorPane.selectPullRequestTab(.commits)
+      pumpMain(
+        until: {
+          editorPane.pullRequest.tab == .commits
+            && editorPane.diffList?.files.map(\.path) == ["pr.txt"]
+        }, "前提: PR コミット一覧が開く")
+      pane = editorPane
+      panel = editorPane.pullRequest
+      details = editorPane.commitDetails
+      diffList = editorPane.diffList
+      service = RootFiles.shared(for: root)
+      XCTAssertNotNil(service)
+      window.contentView = nil
+    }
+
+    pumpMain(
+      until: {
+        pane == nil && panel == nil && details == nil && diffList == nil && service == nil
+      }, "連を手放せば PR コミット関連オブジェクトと RootFiles がすべて解放される")
+  }
+
+  private func pullRequestCommitSource(base: String, head: String) -> PullRequestSource {
+    let me = GitHubRepoName(nameWithOwner: "me/r")
+    let ref = GitHubBranchRef(repo: me, branch: "feat")
+    return PullRequestSource(
+      branchPullRequests: { _, branch, completion in
+        let pr = GitHubBranchPR(
+          number: 77, headRefName: "feat", state: "OPEN", baseRefName: "main",
+          headRepository: me, url: "https://github.com/me/r/pull/77")
+        completion(
+          GitHubBranchPullRequests(
+            ledger: nil, branches: [branch: .gitHub(ref, pullRequests: .success([pr]))]))
+      },
+      branchExists: { _, completion in completion(.success(true)) },
+      content: { id, completion in
+        completion(
+          .success(
+            GitHubPullRequestContent(
+              nodeID: "PR_\(id.number)", number: id.number, title: "PR #\(id.number)",
+              url: "https://github.com/me/r/pull/\(id.number)", isDraft: false, state: .open,
+              body: "", author: "me", baseRefName: "main", headRefName: "feat",
+              baseCommit: base, headCommit: head, commitCount: 1,
+              commits: [.init(oid: head, headline: "pr commit", author: "me")],
+              files: [.init(path: "pr.txt", change: .added, isViewed: false)])))
+      },
+      setViewed: { _, paths, _, completion in
+        completion(GitHubViewedWrite(written: paths, failure: nil))
+      },
+      review: { _, completion in
+        completion(
+          .success(
+            GitHubPullRequestReview(
+              viewerIsAuthor: false, headCommit: head, pendingReview: nil, threads: [])))
+      },
+      writeReview: { _, _, pending, _, completion in
+        completion(GitHubReviewWriteResult(pendingReview: pending, failure: nil))
+      },
+      reply: { _, _, _, _, _ in }, results: { _, _ in })
+  }
+
   /// 面だけを載せる窓（テストの終わりまで持ち、テストの終わりに面を外す）。
   private func paneWindow() -> NSWindow {
     let window = holdUntilTestEnds(

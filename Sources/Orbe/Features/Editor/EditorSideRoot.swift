@@ -16,7 +16,7 @@ struct EditorSideRoot: View {
   /// PR のパネルの状態と、変更ファイルの列とコミットの列（ソース管理と同じく pane が持つ）。
   let pullRequest: PrPanel
   let pullRequestList: RowList<PrListSource>
-  let pullRequestCommitList: RowList<PrCommitListSource>
+  let pullRequestCommitList: RowList<CommitListSource>
   /// 開閉の持ち主（pane と同じ 1 つ。写しを挟まない）。
   let sidebar: EditorSidebarState
   let localization: LocalizationStore

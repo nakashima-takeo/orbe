@@ -41,7 +41,7 @@ final class PrListSource: RowListSource {
     PrRowView.prepare(for: appearance)
   }
 
-  var wantsFocus: Bool { panel.focusRequest }
+  var wantsFocus: Bool { panel.filesFocusRequest }
 
   func focusRequestDidApply() { panel.focusRequestDidApply() }
 

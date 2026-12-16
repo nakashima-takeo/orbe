@@ -20,6 +20,7 @@ final class CommitTreeModel {
   @ObservationIgnored let navigation = RowNavigationThrottle()
 
   private(set) var commits: [CommitSummary] = []
+  private(set) var leadingNote: CommitListLayout.LeadingNote?
   private(set) var hasMore = false
   private(set) var expanded: Set<String> = []
   private(set) var selection: CommitRowID?
@@ -64,8 +65,11 @@ final class CommitTreeModel {
   }
 
   /// コミット一覧を差し替える。一覧から消えた OID は展開・選択・表示中状態から除く。
-  func setCommits(_ commits: [CommitSummary], hasMore: Bool) {
+  func setCommits(
+    _ commits: [CommitSummary], leadingNote: CommitListLayout.LeadingNote? = nil, hasMore: Bool
+  ) {
     self.commits = commits
+    self.leadingNote = leadingNote
     self.hasMore = hasMore
     let validOids = Set(commits.map(\.oid))
     expanded = expanded.intersection(validOids)
@@ -80,6 +84,18 @@ final class CommitTreeModel {
     if let activeDisplay, !validOids.contains(activeDisplay.oid) {
       self.activeDisplay = nil
     }
+    rebuildLayout()
+  }
+
+  /// データと間引きだけを初期化する（焦点状態には触れない）。
+  func reset() {
+    navigation.drop()
+    commits = []
+    leadingNote = nil
+    hasMore = false
+    expanded = []
+    selection = nil
+    activeDisplay = nil
     rebuildLayout()
   }
 
@@ -143,7 +159,7 @@ final class CommitTreeModel {
   }
 
   func cancelFocusRequest() {
-    wantsFocus = false
+    if wantsFocus { wantsFocus = false }
   }
 
   func focusRequestDidApply() {
@@ -188,7 +204,7 @@ final class CommitTreeModel {
     case .file(let oid, let file, _):
       select(.file(oid: oid, path: file.path), reveals: false)
       onOpenFile(oid, file, .browse)
-    case .childNote:
+    case .leadingNote, .childNote:
       break
     case .more:
       onShowMore()
@@ -276,7 +292,7 @@ final class CommitTreeModel {
 
   func rebuildLayout() {
     let next = CommitListLayout.build(
-      commits: commits, hasMore: hasMore, expanded: expanded,
+      commits: commits, leadingNote: leadingNote, hasMore: hasMore, expanded: expanded,
       details: details.entries, activeOid: activeOid)
     guard next != layout else { return }
     layout = next

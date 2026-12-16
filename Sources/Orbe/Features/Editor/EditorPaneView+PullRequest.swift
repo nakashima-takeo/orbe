@@ -27,12 +27,18 @@ extension EditorPaneView {
     }
   }
 
-  static func pullRequestList(_ panel: PrPanel) -> RowList<PrListSource> {
-    RowList(source: PrListSource(panel: panel), rowHeight: Theme.Layout.editorRow)
+  /// PR コミットの自動再読込を最後に走らせた `bounds == .ready` の組（`state` は弱参照でアドレス再利用を防ぐ）。
+  struct PullRequestReadyBounds {
+    weak var state: PullRequestState?
+    let ends: PullRequestState.Ends
+
+    func matches(state: PullRequestState, ends: PullRequestState.Ends) -> Bool {
+      self.state === state && self.ends == ends
+    }
   }
 
-  static func pullRequestCommitList(_ panel: PrPanel) -> RowList<PrCommitListSource> {
-    RowList(source: PrCommitListSource(panel: panel), rowHeight: Theme.Layout.editorPrCommitNoteRow)
+  static func pullRequestList(_ panel: PrPanel) -> RowList<PrListSource> {
+    RowList(source: PrListSource(panel: panel), rowHeight: Theme.Layout.editorRow)
   }
 
   /// PR の案内の host（中身は `wirePullRequest` と環境を配るたびに、今の PR のパネルと環境で作り直す）。
@@ -52,6 +58,15 @@ extension EditorPaneView {
 
   func wirePullRequest() {
     pullRequestNoticeHost.rootView = pullRequestNoticeRoot()
+    pullRequest.onSelectTab = { [weak self] tab in self?.selectPullRequestTab(tab) }
+    pullRequest.commitTree.onOpenCommit = { [weak self] oid, opening in
+      guard let self, let state = pullRequest.state else { return }
+      openCommitList(oid: oid, origin: .pullRequest(state), opening: opening)
+    }
+    pullRequest.commitTree.onOpenFile = { [weak self] oid, file, opening in
+      guard let self, let state = pullRequest.state else { return }
+      openCommitFile(oid: oid, file: file, origin: .pullRequest(state), opening: opening)
+    }
     pullRequest.onOpenDiff = { [weak self] key, opening in self?.openScmDiff(key, opening) }
     pullRequest.onShowOverview = { [weak self] in self?.showOverview() }
     pullRequest.onRevealThread = { [weak self] in
@@ -61,7 +76,9 @@ extension EditorPaneView {
       self?.syncPullRequestDiffPath()
       self?.reviewPopup.pullRequestDidChange()
       self?.reconcileWithLists()
+      self?.syncCommitTrees()
       self?.syncPullRequestOverviewList()
+      self?.reloadIncompletePrCommitsIfBoundsReady()
       self?.refreshCurrentItem()
       self?.onPullRequestChange()
     }
@@ -80,6 +97,20 @@ extension EditorPaneView {
     }
   }
 
+  /// 左列のタブ（「変更ファイル」↔「コミット」）を切り替える要求をセッションへ書く。
+  func selectPullRequestTab(_ tab: PrPanel.Tab) {
+    guard let session = group?.editor else { return }
+    session.selectDiffMode(tab == .commits ? .commits : .primary, on: .pullRequest)
+  }
+
+  /// `state.bounds` が新たな `(state, ends)` で `.ready` へ遷移した直後だけ、未完了の PR コミットを手元の git から読み直す。
+  func reloadIncompletePrCommitsIfBoundsReady() {
+    guard let state = pullRequest.state, case .ready(let ends, _) = state.bounds else { return }
+    guard lastReadyBounds?.matches(state: state, ends: ends) != true else { return }
+    lastReadyBounds = PullRequestReadyBounds(state: state, ends: ends)
+    commitDetails.reloadIncomplete(pullRequest.commitTree.trackedOids)
+  }
+
   /// PR のパネルが見えている（左の列が開いていて、PR のパネルを出している）。
   var showsPullRequest: Bool { sidebar.isOpen && shell.panel == .pullRequest }
 
@@ -94,9 +125,9 @@ extension EditorPaneView {
     return true
   }
 
-  /// PR のパネルへ、本体の PR の個別の diff のファイル（worktree の今の PR の diff のときだけ）を写す——絞り込みに掛けずに残す行。
+  /// PR のパネルへ、本体の PR 変更ファイルタブ側の個別の diff のファイル（worktree の今の PR の diff のときだけ）を写す——絞り込みに掛けずに残す行。
   func syncPullRequestDiffPath() {
-    let diff = group?.editor.diff(on: .pullRequest)
+    let diff = group?.editor.diff(in: .pullRequest)
     guard case .pullRequest(let state)? = diff?.id.kind, state === pullRequest.state else {
       pullRequest.diffPath = nil
       return
@@ -111,7 +142,7 @@ extension EditorPaneView {
     guard let session = group?.editor, state.content != nil else { return nil }
     let id = DiffListID.pullRequestOverview(state)
     let lead: (any EditorDiffLead)? =
-      session.heldDiffList(on: .pullRequest)?.id == id
+      session.heldDiffList(in: .pullRequest)?.id == id
       ? nil : PrOverviewZone(panel: pullRequest, state: state, language: session.surfaces.language)
     return try session.showDiffList(id, files: pullRequestOverviewFiles(of: state), lead: lead)
   }
@@ -135,7 +166,7 @@ extension EditorPaneView {
   func showOverview() {
     pullRequest.select(.overview)
     guard let state = pullRequest.state, state.content != nil else {
-      group?.editor.closeDiff(on: .pullRequest)
+      group?.editor.closeDiff(in: .pullRequest)
       return
     }
     if (try? showPullRequestOverviewList(of: state)) == nil { NSSound.beep() }
@@ -144,7 +175,7 @@ extension EditorPaneView {
   /// 本体に出ている PR の概要の一覧を、変更ファイルの列・ツリーかリストかの順・確認済みに追従させる。
   func syncPullRequestOverviewList() {
     guard let session = group?.editor,
-      let held = session.heldDiffList(on: .pullRequest),
+      let held = session.heldDiffList(in: .pullRequest),
       case .pullRequestOverview(let state) = held.id,
       diffList === held.list
     else { return }

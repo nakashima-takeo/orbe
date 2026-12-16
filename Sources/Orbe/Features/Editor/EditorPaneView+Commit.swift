@@ -3,18 +3,30 @@ import OrbeEditorCore
 
 /// コミット詳細キャッシュ・コミット一覧／個別差分・グラフ更新整合・未 push からの遷移。
 extension EditorPaneView {
+  /// Changes のグラフと PR のコミットタブで共通に使うコミット一覧の列。
+  static func commitList(_ model: CommitTreeModel) -> RowList<CommitListSource> {
+    RowList(source: CommitListSource(model: model), rowHeight: Theme.Layout.editorCommitRowHeight)
+  }
+
   func wireCommitDetails() {
     commitDetails.onEntryDidSettle = { [weak self] oid, _ in
       self?.commitDetailDidSettle(oid)
     }
   }
 
-  /// セッションの `.changesCommit` スロット状態を左列の `commitTree` のアクティブ表示へ同期する。
-  func syncCommitTreeActive() {
+  /// セッションの `.changesCommit` / `.pullRequestCommit` スロット状態を両パネルの `commitTree` へ同期する。
+  func syncCommitTrees() {
     guard let session = group?.editor else { return }
-    let oid = session.commitOid(in: .changesCommit)
-    let showingList = oid != nil && session.diff(in: .changesCommit) == nil
-    scm.commitTree.setActive(oid, showingList: showingList)
+    let changesOid = session.commitOid(in: .changesCommit)
+    scm.commitTree.setActive(
+      changesOid, showingList: changesOid != nil && session.diff(in: .changesCommit) == nil)
+    if let state = pullRequest.state, session.pullRequestState === state {
+      let prOid = session.commitOid(in: .pullRequestCommit)
+      pullRequest.commitTree.setActive(
+        prOid, showingList: prOid != nil && session.diff(in: .pullRequestCommit) == nil)
+    } else {
+      pullRequest.commitTree.setActive(nil, showingList: false)
+    }
   }
 
   /// コミット `oid` の概要と全ファイル一覧を本体に出す（画面は選ばない）。同じコミットの一覧を保持していれば
@@ -177,7 +189,12 @@ extension EditorPaneView {
   }
 
   private func commitSummary(oid: String, origin: CommitOrigin) -> CommitSummary {
-    if case .changes = origin, let found = scm.commitTree.commits.first(where: { $0.oid == oid }) {
+    let commits: [CommitSummary] =
+      switch origin {
+      case .changes: scm.commitTree.commits
+      case .pullRequest: pullRequest.commitTree.commits
+      }
+    if let found = commits.first(where: { $0.oid == oid }) {
       return found
     }
     if let detail = commitDetails.detail(oid: oid) {
