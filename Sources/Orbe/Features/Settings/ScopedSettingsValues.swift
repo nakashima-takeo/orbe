@@ -65,6 +65,64 @@ struct ScopedSettingsValues {
     effective[SettingKeys.harnessApprovalPolicy]
   }
 
+  /// 現在スコープでの指定ハーネス CLI の実効既定モデル（未設定は nil）。
+  func effHarnessDefaultModel(for kind: HarnessAgentKind) -> String? {
+    effective[SettingKeys.harnessDefaultModel(for: kind)]
+  }
+
+  /// global 層に保存された指定ハーネス CLI の既定モデル（未設定は nil）。
+  func globalHarnessDefaultModel(for kind: HarnessAgentKind) -> String? {
+    global[SettingKeys.harnessDefaultModel(for: kind)]
+  }
+
+  /// アクティブ workspace 上書き層に保存された指定ハーネス CLI の既定モデル（未設定は nil）。
+  func workspaceHarnessDefaultModel(for kind: HarnessAgentKind) -> String? {
+    override[SettingKeys.harnessDefaultModel(for: kind)]
+  }
+
+  /// アクティブ workspace が既定モデルを上書きしている CLI 一覧（`HarnessAgentKind.allCases` 順）。
+  var workspaceOverriddenHarnessDefaultModels: [HarnessAgentKind] {
+    HarnessAgentKind.allCases.filter { workspaceHarnessDefaultModel(for: $0) != nil }
+  }
+
+  /// root の「ハーネスの既定モデル」行の現在値要約（編集中スコープの実効設定から算出）。
+  func harnessDefaultModelsSummary(_ l10n: LocalizationStore) -> String {
+    let custom = HarnessAgentKind.allCases.filter { effHarnessDefaultModel(for: $0) != nil }
+    guard !custom.isEmpty else { return l10n.string(.settingsHarnessRoleModelDefault) }
+    return l10n.format(.settingsAgentCmdCustom, custom.map(\.rawValue).joined(separator: ", "))
+  }
+
+  /// global スコープでアクティブ WS が既定モデルを上書きしているときの root 注記。
+  func harnessDefaultModelsWorkspaceOverrideNote(_ l10n: LocalizationStore) -> String? {
+    guard scope == .global else { return nil }
+    let overridden = workspaceOverriddenHarnessDefaultModels
+    guard !overridden.isEmpty else { return nil }
+    return l10n.format(
+      .settingsAgentCmdWsOverrideNote, overridden.map(\.rawValue).joined(separator: ", "))
+  }
+
+  /// global スコープでアクティブ WS が特定 CLI の既定モデルを上書きしているときの注記。
+  func harnessDefaultModelWorkspaceOverrideNote(
+    for kind: HarnessAgentKind, _ l10n: LocalizationStore
+  ) -> String? {
+    guard scope == .global, let raw = workspaceHarnessDefaultModel(for: kind) else { return nil }
+    return l10n.format(
+      .settingsWorkspaceOverrideNote, HarnessCatalogPresentation.safeDisplayName(raw))
+  }
+
+  /// CLI 別既定モデル選択面の先頭解除行ラベル。
+  func harnessDefaultModelResetRowLabel(
+    for kind: HarnessAgentKind, _ l10n: LocalizationStore
+  ) -> String {
+    if scope == .global {
+      return l10n.string(.settingsHarnessRoleModelDefLong)
+    }
+    let inherited =
+      globalHarnessDefaultModel(for: kind).map(HarnessCatalogPresentation.safeDisplayName)
+      ?? l10n.string(.settingsHarnessRoleModelDefault)
+    return l10n.format(.settingsInheritGlobal, inherited)
+  }
+
   /// 現在スコープでの指定エージェントの実効カスタム起動コマンド（未設定は nil）。
   func effAgentLaunchCommand(for command: String) -> String? {
     effective.agentLaunchCommand(for: command)

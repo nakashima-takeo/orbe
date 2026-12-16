@@ -64,6 +64,7 @@ enum SettingsRegistry {
   /// menubar-notification-duration〔同〕→ scm-auto-fetch〔同〕→ browser-live-auto-open〔同〕→
   /// agent-command-claude / -codex / -agy〔同〕→
   /// harness-adapter-command-claude / -codex / -agy〔同〕→
+  /// harness-default-model-claude / -codex / -agy〔同〕→
   /// automation-run-retention-count / -days・-event-retention-days〔同〕）。
   /// `rootOrder`（表示順）とは別物——混同すると gui.conf のバイト順が崩れる。
   static let all: [SettingDescriptor] =
@@ -300,7 +301,7 @@ enum SettingsRegistry {
         defaultValue: { .bool(true) }, domain: .toggle,
         guiConf: nil,  // gui.conf 非経由（自動オープン判定時に workspace の実効値を読む）
         display: boolLabel, unsetPlaceholderKey: nil),
-    ] + agentLaunchCommands + harnessAdapterCommands + automationRetention
+    ] + agentLaunchCommands + harnessAdapterCommands + harnessDefaultModels + automationRetention
 
   /// 取り込み済み音源の実体（`sounds/` 配下のファイル）を指す項目。参照集合 GC の契機判定が読む。
   /// 参照集合の収集（`WindowController.collectCustomSoundGarbage`）と同じ `SettingKeys` の 1 列から
@@ -310,11 +311,13 @@ enum SettingsRegistry {
   /// root に**行を持たない**項目（`rootOrder` 非掲載）。カスタム音源の 3 件は通知音サブのさらに
   /// 奥（カスタム設定サブ）で、エージェント起動コマンドの 3 件は root の「エージェントの起動コマンド」
   /// 1 行から、`harness-adapter-command-*` の 3 件は設定パレット「ACP アダプタ」配下のカスタムコマンド
-  /// 編集画面（および `orb config` / `control.sock`）で編集する——`all ⊇ rootOrder` であって等しくはない、
+  /// 編集画面、`harness-default-model-*` の 3 件は root の「ハーネスの既定モデル」1 行から
+  /// （および `orb config` / `control.sock` で）編集する——`all ⊇ rootOrder` であって等しくはない、
   /// という不変条件をこの集合が明示する。
   static let nonRootIDs: Set<SettingID> = [
     .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
     .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
+    .harnessDefaultModelClaude, .harnessDefaultModelCodex, .harnessDefaultModelAgy,
     .notificationSoundCustomDone, .notificationSoundCustomWaiting,
     .notificationSoundCustomWaitingSameAsDone,
   ]

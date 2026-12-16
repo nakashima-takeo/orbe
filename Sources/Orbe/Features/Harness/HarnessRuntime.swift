@@ -82,6 +82,18 @@ final class HarnessRuntime {
       || adapterCoordinator.hasPendingWork
   }
 
+  func modelCatalog(
+    settings: EffectiveSettings,
+    currentHub: HarnessHub? = nil
+  ) -> HarnessModelCatalogSnapshot {
+    HarnessModelCatalog.snapshot(
+      settings: settings,
+      adapterResolver: adapterResolver,
+      hubRegistry: hubRegistry,
+      currentHub: currentHub
+    )
+  }
+
   /// 会話 DB・設定 DB 双方の SQLite `EXCLUSIVE` ロック取得済み（`isAvailable`）を
   /// 同一 `StateDir` 多重起動に対する fail-closed 排他条件として実行する。
   @discardableResult
