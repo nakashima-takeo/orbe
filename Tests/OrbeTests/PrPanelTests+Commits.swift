@@ -146,17 +146,31 @@ final class PrPanelCommitsTests: OrbeTestCase {
     XCTAssertTrue(panel.consumePullRequestSwitch(), "S3 -> nil を検知する")
   }
 
-  /// 変更ファイル列の絞り込み打鍵ではコミット列を組み直さず、別 PR が同じ `(commits, commitCount)` を持っていても
-  /// コミット列が空にならない。250 件超過時は先頭注記、マージコミットは `isMerge == true` を渡す。
+  /// 変更ファイル列の絞り込み打鍵ではコミット列を組み直さず、キャッシュ済み別 PR が同じ `(commits, commitCount)` を
+  /// 持っていても直接切替でコミット列が空にならない。250 件超過時は先頭注記、マージコミットは `isMerge == true` を渡す。
   func testFilesAndCommitsRebuildIndependentlyAndPreserveLeadingNoteAndMerge() throws {
     commits = [
       .init(oid: "c1", headline: "通常コミット", author: "alice", isMerge: false),
       .init(oid: "c2", headline: "マージコミット", author: "bob", isMerge: true),
     ]
     commitCount = 255
+    // 先に PR #12 の中身をキャッシュしておき、PR #9 から直接切替（content != nil のまま reset）させる。
+    number = 12
     panel.refresh()
-    pumpMain(until: { self.panel.commitTree.leadingNote == .olderCommits(253) }, "前提: 255 件 PR 反映")
-    let s1 = try waitForContent()
+    pumpMain(
+      until: {
+        self.panel.state?.key.id.number == 12
+          && self.panel.commitTree.leadingNote == .olderCommits(253)
+      }, "前提: PR #12 をキャッシュ済み")
+    let cachedS2 = try waitForContent()
+
+    number = 9
+    panel.refresh()
+    pumpMain(
+      until: {
+        self.panel.state.map { $0 !== cachedS2 && $0.content != nil } ?? false
+          && self.panel.commitTree.leadingNote == .olderCommits(253)
+      }, "前提: PR #9 へ移る")
 
     XCTAssertEqual(panel.commitTree.commits.map(\.oid), ["c1", "c2"])
     XCTAssertEqual(panel.commitTree.commits.map(\.isMerge), [false, true])
@@ -172,8 +186,8 @@ final class PrPanelCommitsTests: OrbeTestCase {
     number = 12
     panel.refresh()
     pumpMain(
-      until: { self.panel.state.map { $0 !== s1 } ?? false && self.panel.state?.content != nil },
-      "前提: 同じコミット列を持つ別 PR へ切替")
+      until: { self.panel.state === cachedS2 },
+      "前提: 同じコミット列を持つキャッシュ済み別 PR へ直接切替")
     XCTAssertEqual(panel.commitTree.commits.map(\.oid), ["c1", "c2"], "別 PR でも空一覧にならない")
     XCTAssertEqual(panel.commitTree.leadingNote, .olderCommits(253))
   }
@@ -185,6 +199,16 @@ final class PrPanelCommitsTests: OrbeTestCase {
     pumpMain(until: { self.panel.state?.content?.commits.isEmpty == true }, "前提: 0 コミット PR 反映")
     panel.applyTab(.commits)
     XCTAssertEqual(panel.listState, .none)
+
+    holdsLookups = true
+    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat-reading"]).isSuccess)
+    pumpMain(
+      until: { if case .reading = self.panel.pullRequest.answer { true } else { false } },
+      "前提: worktree の PR 問い合わせ中 (.reading)")
+    XCTAssertEqual(panel.listState, .coming)
+    holdsLookups = false
+    releaseLookups()
+    pumpMain(until: { self.panel.state?.content != nil }, "前提: 問い合わせ完了")
 
     holdsContents = true
     number = 15

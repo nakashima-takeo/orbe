@@ -213,9 +213,12 @@ final class EditorSessionSlotTests: OrbeTestCase {
     XCTAssertEqual(notifications, 1)
     XCTAssertEqual(session.diffMode(on: .pullRequest), .primary)
 
-    // .pullRequestCommit スロットの保持一覧だけでも pullRequestState が引ける。
+    // .pullRequestCommit スロットの保持一覧だけでも、個別だけでも pullRequestState が引ける。
     _ = try session.showDiffList(
       .commit(oid: oid, origin: .pullRequest(prState)), files: [prCommitKey], lead: nil)
+    XCTAssertTrue(session.pullRequestState === prState)
+    _ = try session.openDiff(prCommitKey, returnTo: .dynamic(keeping: nil))
+    XCTAssertNil(session.heldDiffList(in: .pullRequestCommit))
     XCTAssertTrue(session.pullRequestState === prState)
   }
 }

@@ -290,15 +290,23 @@ final class CommitTreeModelTests: OrbeTestCase {
       }
     }
   }
+}
 
-  /// 先頭注記（250 件超過の `.olderCommits`）は選択不可・高さ 24・直下コミット `isFirst == false`・言語別に描画され、
-  /// `reset()` はデータと間引きだけをクリアして焦点状態には触れない。
-  func testLeadingNoteLayoutNavigationAndResetPreservesFocusState() throws {
+extension CommitTreeModelTests {
+  /// 先頭注記（250 件超過の `.olderCommits`）は選択不可・高さ 24・直下コミット `isFirst == false`・言語別に描画される。
+  func testLeadingNoteLayoutNavigationAndLocalizedDrawing() throws {
     let f = try makeFixture()
-    var fireWindow: (() -> Void)?
-    f.model.navigation.delay.schedule = { _, fire in fireWindow = fire }
+    f.model.navigation.delay.schedule = { _, fire in fire() }
     var opened: [String] = []
     f.model.onOpenCommit = { oid, _ in opened.append(oid) }
+
+    f.model.setCommits(f.commits, leadingNote: nil, hasMore: false)
+    if case .commit(let first, let isFirst, _, _, _) = f.model.layout.items.first {
+      XCTAssertEqual(first.oid, f.oid2)
+      XCTAssertTrue(isFirst, "先頭注記が無いときは先頭コミットが isFirst == true")
+    } else {
+      XCTFail("注記なし時は行 0 が先頭コミット")
+    }
 
     f.model.setCommits(f.commits, leadingNote: .olderCommits(12), hasMore: false)
     XCTAssertEqual(f.model.layout.items.first, .leadingNote(.olderCommits(12)))
@@ -341,8 +349,25 @@ final class CommitTreeModelTests: OrbeTestCase {
       view.draw(view.bounds)
       NSGraphicsContext.restoreGraphicsState()
     }
+  }
 
-    // reset() はデータと間引きだけをクリアし、isFocused / wantsFocus には触れない。
+  /// `reset()` はデータと間引きだけをクリアし、焦点状態（`isFocused` / `wantsFocus`）には触れない。
+  func testResetClearsDataAndNavigationWithoutDroppingFocusState() throws {
+    let f = try makeFixture()
+    var fireWindow: (() -> Void)?
+    f.model.navigation.delay.schedule = { _, fire in fireWindow = fire }
+    var opened: [String] = []
+    f.model.onOpenCommit = { oid, _ in opened.append(oid) }
+    f.model.setCommits(f.commits, leadingNote: .olderCommits(12), hasMore: true)
+
+    // 陽性対照: reset() せずにリピート離上＋窓閉じすると遅延開きが発火する。
+    f.model.moveSelection(by: 1, isRepeat: false, in: f.model.layout)
+    fireWindow?()
+    f.model.moveSelection(by: 1, isRepeat: true, in: f.model.layout)
+    f.model.navigation.keyDidRelease()
+    fireWindow?()
+    XCTAssertEqual(opened, [f.oid2, f.oid1], "対: reset() が無ければ離上＋窓閉じで開く")
+
     f.model.expand(f.oid2)
     f.model.setActive(f.oid2, showingList: true)
     f.model.focusDidChange(true)
@@ -360,6 +385,11 @@ final class CommitTreeModelTests: OrbeTestCase {
     XCTAssertEqual(f.model.layout, .empty)
     XCTAssertTrue(f.model.isFocused, "reset() は焦点状態を落とさない")
     XCTAssertTrue(f.model.wantsFocus, "reset() は焦点要求を落とさない")
+
+    // 再設定で新たな選択が入っても、reset() 前の未完了な間引きは破棄されており暴発しない。
+    f.model.setCommits(f.commits, hasMore: false)
+    f.model.select(.commit(oid: f.oid2))
+    f.model.navigation.keyDidRelease()
     fireWindow?()
     XCTAssertEqual(opened.count, openedBeforeReset, "reset() は待っていた間引きの開きを破棄する")
   }

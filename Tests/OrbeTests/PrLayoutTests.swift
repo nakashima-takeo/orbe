@@ -2,14 +2,12 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のパネルの変更ファイルの列の行の組（`PrLayout.build`）と、コミットの列の先頭注記（`CommitListLayout.build`）——
-/// 先頭の「概要」の行、変更ファイルのツリーとリストの並び、フォルダの連なり、フォルダの配下のファイル、絞り込みと残すファイル、
-/// 250 件超過時の先頭注記。
+/// PR のパネルの変更ファイルの列の行の組（`PrLayout.build`）——先頭の「概要」の行、変更ファイルのツリーとリストの並び、
+/// フォルダの連なり、フォルダの配下のファイル、絞り込みと残すファイル。
 ///
 /// 壊れると何が起きるか: ツリーでフォルダとファイルが混ざって並ぶ・深いファイルがフォルダの外に出る。1 つしか子の無い
 /// フォルダが 1 段ずつ並んで列が長くなる・連なりの途中の段の開閉や選択が別の行に当たる。フォルダのチェックと「確認済みの
-/// 数」が孫のファイルを数えず、まとめて付けても孫が残る。絞り込みで本体のファイルの行が消える。250 件を超える PR で、
-/// 見えていないコミットがあることが分からない。
+/// 数」が孫のファイルを数えず、まとめて付けても孫が残る。絞り込みで本体のファイルの行が消える。
 final class PrLayoutTests: OrbeTestCase {
   private let paths = [
     "src/b.swift", "README.md", "src/a/x.swift", "docs/z.md", "Z.txt", "src/a/y.swift",
@@ -122,33 +120,5 @@ final class PrLayoutTests: OrbeTestCase {
         "overview", "file 0 README.md", "file 0 Z.txt", "file 0 docs/z.md", "file 0 src/b.swift",
         "file 0 src/a/x.swift", "file 0 src/a/y.swift",
       ])
-  }
-
-  /// 総数が読めたコミットより多ければ、コミットの列の先頭に欠けの行（数は差）を置き、最初のコミットの印を付けない（前に
-  /// 見えていないコミットがある）。同じなら置かず、先頭のコミットが最初のコミット。
-  func testHiddenCommitsAreAnnouncedFirst() {
-    let commits = { (count: Int) in
-      (0..<count).map {
-        CommitSummary(
-          oid: "c\($0)", subject: "コミット \($0)", author: "me", authoredAt: nil, isMerge: false,
-          isUnpushed: false)
-      }
-    }
-    let sample = commits(3)
-    let truncated = CommitListLayout.build(
-      commits: sample, leadingNote: .olderCommits(2), hasMore: false, expanded: [], details: [:],
-      activeOid: nil)
-    XCTAssertEqual(truncated.items[0], .leadingNote(.olderCommits(2)))
-    XCTAssertEqual(
-      truncated.items[1],
-      .commit(sample[0], isFirst: false, isLast: false, isExpanded: false, isActive: false))
-
-    let whole = CommitListLayout.build(
-      commits: sample, leadingNote: nil, hasMore: false, expanded: [], details: [:],
-      activeOid: nil)
-    XCTAssertEqual(whole.items.count, 3)
-    XCTAssertEqual(
-      whole.items[0],
-      .commit(sample[0], isFirst: true, isLast: false, isExpanded: false, isActive: false))
   }
 }

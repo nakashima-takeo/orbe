@@ -1,3 +1,4 @@
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -106,7 +107,8 @@ final class ChangedFilesListTests: OrbeTestCase {
     let oid = String(repeating: "a", count: 40)
     let parent = String(repeating: "b", count: 40)
     let prKey = PullRequestState.Key(
-      commonDir: "/tmp/orbe-pr-rows", id: try XCTUnwrap(GitHubItemID(repo: "o/r", number: 5)))
+      commonDir: TestScratch.caseDir.appendingPathComponent("pr-rows-\(UUID().uuidString)").path,
+      id: try XCTUnwrap(GitHubItemID(repo: "o/r", number: 5)))
     let prState = PullRequestState.shared(for: prKey, source: PullRequestFakeGitHub().source)
     let overviewId = AnyHashable(DiffListID.pullRequestOverview(prState))
     let leading = CommitChangedFilesRows.LeadingParent(
