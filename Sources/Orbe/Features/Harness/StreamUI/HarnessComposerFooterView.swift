@@ -331,14 +331,7 @@ extension HarnessComposerFooterView {
 
   private var sessionsStatusLabel: String {
     let total = stream.sessions.count
-    let runningIds = stream.sessions.compactMap { session -> String? in
-      switch session.state {
-      case .working, .connecting, .permission:
-        session.id
-      default:
-        nil
-      }
-    }
+    let runningIds = stream.workingSessionIds
     if runningIds.isEmpty {
       return total == 1
         ? localization.string(.harnessStatusSessionCountOne)

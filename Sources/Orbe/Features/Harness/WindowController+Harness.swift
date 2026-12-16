@@ -195,6 +195,7 @@ extension WindowController {
 
   @MainActor
   func finalizeHarnessForTermination() {
+    harnessRuntime.markTerminating()
     for ref in store.allTabs() {
       ref.tab.harnessBody?.cancelResumeTask()
     }

@@ -262,3 +262,50 @@ struct HarnessSessionStreamData {
   let onBottomPinChange: (Bool) -> Void
   let onConsumeScrollRequest: (UInt64) -> Void
 }
+
+struct HarnessLiveSessionChip: Identifiable, Equatable, Sendable {
+  let id: String
+  let parentId: String?
+  let role: String?
+  let kind: HarnessAgentKind
+  let model: String?
+  let state: HarnessSessionState
+  let phase: HarnessLivePhase
+  let tool: HarnessLiveToolDetail?
+  let turnStartedAt: Date?
+  let isConnected: Bool
+
+  var isRoot: Bool { parentId == nil }
+}
+
+struct HarnessStreamLiveActivity: Equatable, Sendable {
+  enum Mode: Equatable, Sendable {
+    case hidden
+    case active(
+      phase: HarnessLivePhase,
+      tool: HarnessLiveToolDetail?,
+      thoughtExcerpt: String?,
+      startedAt: Date?
+    )
+    case waitingChildren(children: [HarnessLiveSessionChip], startedAt: Date?)
+    case backgroundWorking(sessions: [HarnessLiveSessionChip], startedAt: Date?)
+  }
+
+  let mode: Mode
+  let displayedPhase: HarnessLivePhase
+  let backgroundWorkingSessions: [HarnessLiveSessionChip]
+
+  static let hidden = Self(mode: .hidden, displayedPhase: .idle, backgroundWorkingSessions: [])
+
+  var showsStrip: Bool { mode != .hidden }
+  var hasBackgroundWork: Bool { !backgroundWorkingSessions.isEmpty }
+  var isDisplayedStreaming: Bool { displayedPhase == .streaming }
+  var startedAt: Date? {
+    switch mode {
+    case .hidden: nil
+    case .active(_, _, _, let startedAt): startedAt
+    case .waitingChildren(_, let startedAt): startedAt
+    case .backgroundWorking(_, let startedAt): startedAt
+    }
+  }
+}

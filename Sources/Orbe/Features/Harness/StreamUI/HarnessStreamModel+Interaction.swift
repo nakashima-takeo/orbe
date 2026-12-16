@@ -73,6 +73,8 @@ extension HarnessStreamModel {
   func syncRuntimeSnapshot() {
     let before = captureRuntimeSyncBefore()
     applyRuntimeFlagsAndChildModels()
+    syncAllLiveProgress()
+    rebuildLiveActivity()
     finishRuntimeSync(from: before)
   }
 

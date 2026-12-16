@@ -14,16 +14,20 @@ struct HarnessInboxItem: Equatable, Sendable {
 
 final class HarnessTurnState {
   let startedApprovalMode: String?
+  let startedAt: Date
+  let startedUptime: TimeInterval
   var cancelled: HarnessCancelCause?
   var forcedFailureReason: String?
 
-  init(startedApprovalMode: String?) {
+  init(startedApprovalMode: String?, startedAt: Date, startedUptime: TimeInterval) {
     self.startedApprovalMode = startedApprovalMode
+    self.startedAt = startedAt
+    self.startedUptime = startedUptime
   }
 }
 
 enum HarnessTurnResult: Equatable {
-  case completed
+  case completed(HarnessTurnMeta)
   case cancelled(HarnessCancelCause)
   case failed(String)
 }
@@ -39,6 +43,8 @@ protocol HarnessSessionHost: AnyObject {
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
   var processTiming: HarnessProcess.Timing { get }
+  var now: () -> Date { get }
+  var monotonicNow: () -> TimeInterval { get }
 
   func makeToolExposure(
     for session: HarnessSession,
@@ -50,7 +56,7 @@ protocol HarnessSessionHost: AnyObject {
     for session: HarnessSession
   ) async -> HarnessACPPermissionOutcome
   func onSessionCommitted(_ session: HarnessSession, entries: [HarnessEntry])
-  func onSessionPendingChanged(_ session: HarnessSession)
+  func onSessionPendingChanged(_ session: HarnessSession, emitsLiveProgress: Bool)
   func onSessionStateChanged(_ session: HarnessSession)
   func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
@@ -94,6 +100,7 @@ final class HarnessSession {
   var waits: [HarnessWait] = []
   var heldReports: [String] = []
   var turn: HarnessTurnState?
+  var activityStartedAt: Date?
   var opening = false
   var openCancelled = false
   var isModelSwitching = false
@@ -179,7 +186,7 @@ final class HarnessSession {
       return .failed
     case .cancelled, .outcome(.cancelled):
       return .cancelled
-    case .outcome(.completed(_, let reportedTo, _)) where !isRoot && reportedTo != nil:
+    case .outcome(.completed(_, let reportedTo, _, _)) where !isRoot && reportedTo != nil:
       return .done
     default:
       return .idle
@@ -335,17 +342,17 @@ final class HarnessSession {
     failOpen(HarnessHubError.hubClosed)
   }
 
-  func emitEffect(_ effect: HarnessTranscript.Effect) {
+  func emitEffect(_ effect: HarnessTranscript.Effect, emitsLiveProgress: Bool = true) {
     guard let host, !host.isClosing else { return }
     if !effect.appended.isEmpty {
       host.onSessionCommitted(self, entries: effect.appended)
     }
     if effect.pendingChanged {
-      host.onSessionPendingChanged(self)
+      host.onSessionPendingChanged(self, emitsLiveProgress: emitsLiveProgress)
     }
   }
 
-  private static func isUserWait(_ wait: HarnessWait) -> Bool {
+  static func isUserWait(_ wait: HarnessWait) -> Bool {
     if case .user = wait { return true }
     return false
   }

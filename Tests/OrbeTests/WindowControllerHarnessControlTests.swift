@@ -58,7 +58,8 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
           ])))
   }
 
-  /// `list_tabs` が `kind`・`reportedTitle`・`null` 端末属性を返し、`list_workspaces`/`activate_workspace` が休眠ハーネスを維持する。
+  /// `list_tabs` が `kind`・`reportedTitle`・接続中 `"working"`／休眠 `null` の `agentState`・
+  /// `null` の `agentSessionId` を返し、`list_workspaces`/`activate_workspace` が休眠ハーネスを維持する。
   func testListTabsWorkspacesAndActivateWorkspaceForMixedTabs() throws {
     let dir = TestScratch.caseDir.path
     let frontHarnessId = UUID()
@@ -86,9 +87,12 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     let rows = try wc.controlListTabs(workspaceId: nil).get()
     let frontHarness = try XCTUnwrap(rows.first { ($0["kind"] as? String) == "harness" })
     XCTAssertEqual(frontHarness["title"] as? String, "仕様検討", "explicitTitle でなく conversationTitle")
-    XCTAssertTrue(frontHarness["agentState"] is NSNull)
+    XCTAssertEqual(frontHarness["agentState"] as? String, "working", "再開接続試行中のハーネスは working を投影する")
     XCTAssertTrue(frontHarness["agentSessionId"] is NSNull)
     XCTAssertEqual(frontHarness["active"] as? Bool, true)
+
+    let bgHiddenHarness = try XCTUnwrap(rows.last { ($0["kind"] as? String) == "harness" })
+    XCTAssertTrue(bgHiddenHarness["agentState"] is NSNull, "休眠ハーネスタブの agentState は null")
 
     let frontTerm = rows[1]
     XCTAssertEqual(frontTerm["kind"] as? String, "terminal")
