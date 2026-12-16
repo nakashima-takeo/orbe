@@ -1,7 +1,7 @@
 ---
 title: chrome
 description: 常駐 StatusRow 2 段 — 上段に現在地・横断エージェント件数・設定入口、下段に全幅セグメント形タブ行。イベント駆動で更新する
-updated: 2026-12-14
+updated: 2026-12-16
 ---
 
 # chrome
@@ -66,7 +66,7 @@ updated: 2026-12-14
 
 ## タブのエージェント状態インジケータ
 
-各materialize済みタブはタイトルの前に、`agentState` の状態グリフを出す（working=円弧スピナー・waiting=吹き出し浮遊・done=チェック・静止）。通常のworkspace切替で隠れタブを順次起こしている途中は、まだ未materializeのタブにグリフを出さない。Reduce Motion 環境ではアニメーションを止め静的な形で残す。`idle`・無し（nil）は出さない。状態の詳細（種別グリフ＋件数）は上段右端の横断ストリップが持つ。
+各materialize済みタブはタイトルの前に、`agentState` の状態グリフを出す（working=円弧スピナー・waiting=吹き出し浮遊・done=チェック・静止）。ハーネスタブは接続済み状態に加え、親の初回接続・再開接続中も `working` として投影・表示する。通常のworkspace切替で隠れタブを順次起こしている途中は、まだ未materializeのタブにグリフを出さない。Reduce Motion 環境ではアニメーションを止め静的な形で残す。`idle`・無し（nil）は出さない。状態の詳細（種別グリフ＋件数）は上段右端の横断ストリップが持つ。
 
 各状態のグリフは既定で自前字形だが、設定パレットの「エージェントアイコン」で状態ごとに SF Symbol へ差し替えられる（[settings](../palette/settings.md)）。差し替えても状態のモーション・Reduce Motion 時の静止・選択タブの対テーマ色は維持する。装飾用途の固定グリフ（worktree パレットの作成中スピナー等）は差し替え対象外。
 
@@ -82,7 +82,7 @@ updated: 2026-12-14
 
 ## 全 workspace 横断エージェント件数（ストリップ）
 
-全 workspace の**activatedタブ**を走査し、`agentState` を `working / waiting / done / idle` ごとに件数集計する（タブ単位。idle は数えるが `error`・nil は数えない）。未materializeタブの復元agentはlive件数へ混ぜない。この状態順で状態色グリフ＋件数を出す（グリフは CLI 非依存。タブと同じく設定で SF Symbol へ差し替え可 → [settings](../palette/settings.md)）。項目は区切り線を持たず間隔で分け、休止（idle）項目は減光する。ラベル文字は持たない。件数 0 の種別・全体 0 は出さない。
+全 workspace の**activatedタブ**を走査し、`agentState` を `working / waiting / done / idle` ごとに件数集計する（タブ単位。ハーネスタブの初回接続・再開接続中も `working` へ計上する。idle は数えるが `error`・nil は数えない）。未materializeタブの復元agentはlive件数へ混ぜない。この状態順で状態色グリフ＋件数を出す（グリフは CLI 非依存。タブと同じく設定で SF Symbol へ差し替え可 → [settings](../palette/settings.md)）。項目は区切り線を持たず間隔で分け、休止（idle）項目は減光する。ラベル文字は持たない。件数 0 の種別・全体 0 は出さない。
 
 上段右端に裸のグリフ列（囲みなし）で固定表示し、**クリックで Attention パレットを開く**（→ [attention](../palette/attention.md)）。⌘⌘ は画面に書けないジェスチャなので、可視の入口をここに対で持つ。同じlive集計を同じ更新契機でWorkspaceパレットにも出し、そこだけは未消費の復元チケット（休眠agent）を持つタブ数を独立したdormant（zzz）チップとして後置する（→ [workspace パレット](../palette/workspace.md)）。
 
