@@ -46,7 +46,7 @@ extension CommitTreeModelTests {
 
     f.model.setCommits(f.commits, leadingNote: .olderCommits(12), hasMore: false)
     XCTAssertEqual(f.model.layout.items.first, .leadingNote(.olderCommits(12)))
-    XCTAssertEqual(f.model.layout.heights.first, Theme.Layout.editorCommitMoreRow)
+    XCTAssertEqual(f.model.layout.heights.first, Theme.Layout.editorCommitListMoreRow)
     XCTAssertNil(f.model.layout.id(at: 0), "先頭注記は選択不可")
     if case .commit(let first, let isFirst, _, _, _) = f.model.layout.items[1] {
       XCTAssertEqual(first.oid, f.oid2)

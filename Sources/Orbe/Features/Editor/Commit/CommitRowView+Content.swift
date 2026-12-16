@@ -53,17 +53,19 @@ extension CommitRowView {
     switch item {
     case .leadingNote(let note):
       return .leadingNote(
-        TextLine(leadingNoteString(note, language: language), Theme.Typography.editorCommitRowNote))
+        TextLine(leadingNoteString(note, language: language), Theme.Typography.editorCommitListNote)
+      )
     case .commit(let summary, let isFirst, let isLast, let isExpanded, let isActive):
       let titleFont =
         isActive
-        ? Theme.Typography.editorCommitRowTitleActive : Theme.Typography.editorCommitRowTitle
+        ? Theme.Typography.editorCommitListTitleActive : Theme.Typography.editorCommitListTitle
       let refs = makeRefs(
         local: summary.localBranches, remote: summary.remoteBranches, emoji: emoji)
       return .commit(
         Commit(
           title: TextLine(summary.subject, titleFont, glyphs: .chrome(emoji: emoji)),
-          meta: TextLine(meta, Theme.Typography.editorCommitRowMeta, glyphs: .chrome(emoji: emoji)),
+          meta: TextLine(
+            meta, Theme.Typography.editorCommitListMeta, glyphs: .chrome(emoji: emoji)),
           isFirst: isFirst, isLast: isLast, isExpanded: isExpanded, isActive: isActive,
           isUnpushed: summary.isUnpushed, refs: refs))
     case .file(_, let file):
@@ -73,20 +75,21 @@ extension CommitRowView {
       return .file(
         File(
           icon: FileIcons.adaptiveImage(forFile: name),
-          name: TextLine(name, Theme.Typography.editorCommitRowFile, glyphs: .chrome(emoji: emoji)),
+          name: TextLine(
+            name, Theme.Typography.editorCommitListFile, glyphs: .chrome(emoji: emoji)),
           directory: directory.isEmpty
             ? nil
             : TextLine(
-              directory, Theme.Typography.editorCommitRowDirectory,
+              directory, Theme.Typography.editorCommitListDirectory,
               glyphs: .chrome(emoji: emoji)),
-          badge: TextLine(badge.label, Theme.Typography.editorCommitRowBadge),
+          badge: TextLine(badge.label, Theme.Typography.editorCommitListBadge),
           badgeKind: badge))
     case .childNote(_, let kind):
       return .note(
-        TextLine(noteString(kind, language: language), Theme.Typography.editorCommitRowNote))
+        TextLine(noteString(kind, language: language), Theme.Typography.editorCommitListNote))
     case .more:
       return .more(
-        TextLine(L10n.string(.editorScmShowMore, language), Theme.Typography.editorCommitRowMore))
+        TextLine(L10n.string(.editorScmShowMore, language), Theme.Typography.editorCommitListMore))
     }
   }
 
@@ -97,10 +100,10 @@ extension CommitRowView {
   ) -> [(label: TextLine, isLocal: Bool)] {
     guard !local.isEmpty || !remote.isEmpty else { return [] }
     let chrome =
-      Theme.Layout.editorCommitRefPadX * 2
-      + Theme.Layout.editorCommitRefGlyph
-      + Theme.Layout.editorCommitRefGlyphGap
-    let refGap = Theme.Layout.editorCommitRefGap
+      Theme.Layout.editorCommitListRefPadX * 2
+      + Theme.Layout.editorCommitListRefGlyph
+      + Theme.Layout.editorCommitListRefGlyphGap
+    let refGap = Theme.Layout.editorCommitListRefGap
     let budget = Theme.Layout.editorSidebarMaxWidth
     var refs: [(label: TextLine, isLocal: Bool)] = []
     var used: CGFloat = 0
@@ -108,7 +111,7 @@ extension CommitRowView {
     func append(_ names: [String], isLocal: Bool) -> Bool {
       for name in names {
         let line = TextLine(
-          name, Theme.Typography.editorCommitRowRef, glyphs: .chrome(emoji: emoji))
+          name, Theme.Typography.editorCommitListRef, glyphs: .chrome(emoji: emoji))
         let pillWidth = chrome + ceil(line.width)
         if !refs.isEmpty, used + pillWidth > budget { return false }
         refs.append((line, isLocal))

@@ -5,7 +5,8 @@ import OrbeEditorCore
 extension EditorPaneView {
   /// Changes のグラフと PR のコミットタブで共通に使うコミット一覧の列。
   static func commitList(_ model: CommitTreeModel) -> RowList<CommitListSource> {
-    RowList(source: CommitListSource(model: model), rowHeight: Theme.Layout.editorCommitRowHeight)
+    RowList(
+      source: CommitListSource(model: model), rowHeight: Theme.Layout.editorCommitListRowHeight)
   }
 
   func wireCommitDetails() {

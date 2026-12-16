@@ -13,6 +13,11 @@ extension Theme.Typography {
   static let editorScmNote = NSFont.systemFont(ofSize: 11, weight: .regular)
   static let editorScmBand = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
   static let editorScmBandCount = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+  /// 変更タブ下部の未 push コミット——見出し（mono 10・字間 0.06em）・題（sans 12）・短縮 SHA（mono 10.5）。
+  static let editorScmUnpushedHeading = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+  static let editorScmUnpushedHeadingTracking: CGFloat = 0.6
+  static let editorScmUnpushedTitle = NSFont.systemFont(ofSize: 12, weight: .regular)
+  static let editorScmUnpushedSha = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
 }
 
 extension Theme.Layout {
@@ -58,4 +63,21 @@ extension Theme.Layout {
   static let editorScmBandTrailing: CGFloat = 12
   static let editorScmBandGap: CGFloat = 8
   static let editorScmBandGlyph: CGFloat = 12
+  /// 変更タブ下部の未 push コミット——余白（上 10・左右 12・下 12）・見出し下 4・行高 22・左右 4・角丸 5・
+  /// 点 7・間 8・最大表示行数 4。
+  static let editorScmUnpushedPadTop: CGFloat = 10
+  static let editorScmUnpushedPadX: CGFloat = 12
+  static let editorScmUnpushedPadBottom: CGFloat = 12
+  static let editorScmUnpushedHeadingBottom: CGFloat = 4
+  static let editorScmUnpushedRow: CGFloat = 22
+  static let editorScmUnpushedRowPadX: CGFloat = 4
+  static let editorScmUnpushedRowRadius: CGFloat = 5
+  static let editorScmUnpushedDot: CGFloat = 7
+  static let editorScmUnpushedRowGap: CGFloat = 8
+  static let editorScmUnpushedMaxVisibleRows = 4
+}
+
+extension Theme.Opacity {
+  /// 変更タブ下部の未 push コミット行のホバー地（`surfaceInk` の α）。
+  static let editorScmUnpushedRowHover: Double = 0.06
 }

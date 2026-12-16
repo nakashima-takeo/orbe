@@ -37,12 +37,12 @@ struct CommitListLayout: Equatable {
     case .commit(let summary, _, _, _, _):
       let hasRefs = !summary.localBranches.isEmpty || !summary.remoteBranches.isEmpty
       return hasRefs
-        ? Theme.Layout.editorCommitRowWithRefsHeight
-        : Theme.Layout.editorCommitRowHeight
+        ? Theme.Layout.editorCommitListRowWithRefsHeight
+        : Theme.Layout.editorCommitListRowHeight
     case .file, .childNote:
-      return Theme.Layout.editorCommitChildRow
+      return Theme.Layout.editorCommitListChildRow
     case .leadingNote, .more:
-      return Theme.Layout.editorCommitMoreRow
+      return Theme.Layout.editorCommitListMoreRow
     }
   }
 

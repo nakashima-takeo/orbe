@@ -59,11 +59,11 @@ final class CommitRowView: ListRowView {
     _ = ScmRowColors.of(appearance)
     _ = CommitRowColors.of(appearance)
     TextLine.prepare([
-      Theme.Typography.editorCommitRowTitle, Theme.Typography.editorCommitRowTitleActive,
-      Theme.Typography.editorCommitRowMeta, Theme.Typography.editorCommitRowRef,
-      Theme.Typography.editorCommitRowFile, Theme.Typography.editorCommitRowDirectory,
-      Theme.Typography.editorCommitRowBadge, Theme.Typography.editorCommitRowNote,
-      Theme.Typography.editorCommitRowMore,
+      Theme.Typography.editorCommitListTitle, Theme.Typography.editorCommitListTitleActive,
+      Theme.Typography.editorCommitListMeta, Theme.Typography.editorCommitListRef,
+      Theme.Typography.editorCommitListFile, Theme.Typography.editorCommitListDirectory,
+      Theme.Typography.editorCommitListBadge, Theme.Typography.editorCommitListNote,
+      Theme.Typography.editorCommitListMore,
     ])
   }
 
@@ -144,10 +144,10 @@ final class CommitRowView: ListRowView {
   }
 
   private func guideGeometry(in band: NSRect) -> GuideGeometry {
-    let column = band.minX + Theme.Layout.editorCommitColumnPad
-    let guide = Theme.Layout.editorCommitGuide
+    let column = band.minX + Theme.Layout.editorCommitListColumnPad
+    let guide = Theme.Layout.editorCommitListGuide
     let lineX = column + (guide - Theme.Stroke.hairline) / 2
-    let textX = column + guide + Theme.Layout.editorCommitColumnPad
+    let textX = column + guide + Theme.Layout.editorCommitListColumnPad
     return GuideGeometry(column: column, lineX: lineX, textX: textX)
   }
 
@@ -156,10 +156,10 @@ final class CommitRowView: ListRowView {
     in context: CGContext
   ) {
     let geo = guideGeometry(in: band)
-    let dot = Theme.Layout.editorCommitDot
+    let dot = Theme.Layout.editorCommitListDot
     let ring = NSRect(
-      x: geo.column + (Theme.Layout.editorCommitGuide - dot) / 2,
-      y: Theme.Layout.editorCommitDotTop, width: dot, height: dot)
+      x: geo.column + (Theme.Layout.editorCommitListGuide - dot) / 2,
+      y: Theme.Layout.editorCommitListDotTop, width: dot, height: dot)
 
     context.setFillColor(palette.line)
     if !commit.isFirst {
@@ -176,23 +176,23 @@ final class CommitRowView: ListRowView {
       context.setFillColor(palette.accent)
       context.fillEllipse(in: ring)
     } else {
-      let stroke = Theme.Layout.editorCommitDotStroke
+      let stroke = Theme.Layout.editorCommitListDotStroke
       context.setStrokeColor(colors.muted)
       context.setLineWidth(stroke)
       context.strokeEllipse(in: ring.insetBy(dx: stroke / 2, dy: stroke / 2))
     }
 
-    let right = band.maxX - Theme.Layout.editorCommitTrailingPad
+    let right = band.maxX - Theme.Layout.editorCommitListTrailingPad
     let width = max(0, right - geo.textX)
-    let titleTop = Theme.Layout.editorCommitTitleTop
+    let titleTop = Theme.Layout.editorCommitListTitleTop
     let titleColor = commit.isActive || isSelected ? colors.primary : colors.secondary
     commit.title.draw(at: geo.textX, top: titleTop, width: width, titleColor, context)
 
-    let metaTop = snap(titleTop + commit.title.height + Theme.Layout.editorCommitMetaGap)
+    let metaTop = snap(titleTop + commit.title.height + Theme.Layout.editorCommitListMetaGap)
     commit.meta.draw(at: geo.textX, top: metaTop, width: width, colors.muted, context)
 
     if !commit.refs.isEmpty {
-      let refTop = snap(metaTop + commit.meta.height + Theme.Layout.editorCommitRefTop)
+      let refTop = snap(metaTop + commit.meta.height + Theme.Layout.editorCommitListRefTop)
       drawRefs(
         commit.refs, in: RefSpan(startX: geo.textX, top: refTop, right: right),
         colors: colors, palette: palette, in: context)
@@ -203,11 +203,11 @@ final class CommitRowView: ListRowView {
     _ refs: [(label: TextLine, isLocal: Bool)], in span: RefSpan,
     colors: RowColors, palette: CommitRowColors, in context: CGContext
   ) {
-    let height = Theme.Layout.editorCommitRefHeight
-    let padX = Theme.Layout.editorCommitRefPadX
-    let glyph = Theme.Layout.editorCommitRefGlyph
-    let glyphGap = Theme.Layout.editorCommitRefGlyphGap
-    let refGap = Theme.Layout.editorCommitRefGap
+    let height = Theme.Layout.editorCommitListRefHeight
+    let padX = Theme.Layout.editorCommitListRefPadX
+    let glyph = Theme.Layout.editorCommitListRefGlyph
+    let glyphGap = Theme.Layout.editorCommitListRefGlyphGap
+    let refGap = Theme.Layout.editorCommitListRefGap
     let chrome = padX * 2 + glyph + glyphGap
     var x = span.startX
 
@@ -224,7 +224,7 @@ final class CommitRowView: ListRowView {
       }
       let rect = NSRect(x: x, y: span.top, width: width, height: height)
       fill(
-        rect, radius: Theme.Layout.editorCommitRefRadius,
+        rect, radius: Theme.Layout.editorCommitListRefRadius,
         ref.isLocal ? palette.localRefGround : palette.remoteRefGround, in: context)
       let ink = ref.isLocal ? palette.accent : colors.secondary
       RowGlyphShape.branch.draw(
@@ -246,16 +246,16 @@ final class CommitRowView: ListRowView {
     context.setFillColor(palette.line)
     context.fill(NSRect(x: geo.lineX, y: 0, width: Theme.Stroke.hairline, height: bounds.height))
 
-    let gap = Theme.Layout.editorCommitFileGap
+    let gap = Theme.Layout.editorCommitListFileGap
     var x = geo.textX
     drawIcon(file.icon, at: x)
     x += Theme.Layout.editorFileIcon + gap
 
     let badgeColumn =
-      band.maxX - Theme.Layout.editorCommitTrailingPad - Theme.Layout.editorCommitFileBadge
+      band.maxX - Theme.Layout.editorCommitListTrailingPad - Theme.Layout.editorCommitListFileBadge
     let scm = ScmRowColors.of(effectiveAppearance)
     file.badge.draw(
-      at: snap(badgeColumn + (Theme.Layout.editorCommitFileBadge - file.badge.width) / 2),
+      at: snap(badgeColumn + (Theme.Layout.editorCommitListFileBadge - file.badge.width) / 2),
       top: top(file.badge), scm.badge(file.badgeKind), context)
 
     let limit = badgeColumn - gap
@@ -273,7 +273,7 @@ final class CommitRowView: ListRowView {
     _ text: TextLine, band: NSRect, _ colors: RowColors, in context: CGContext
   ) {
     let geo = guideGeometry(in: band)
-    let right = band.maxX - Theme.Layout.editorCommitTrailingPad
+    let right = band.maxX - Theme.Layout.editorCommitListTrailingPad
     text.draw(
       at: geo.textX, top: top(text), width: max(0, right - geo.textX), colors.muted, context)
   }
@@ -285,8 +285,10 @@ final class CommitRowView: ListRowView {
     let geo = guideGeometry(in: band)
     context.setFillColor(palette.line)
     context.fill(NSRect(x: geo.lineX, y: 0, width: Theme.Stroke.hairline, height: bounds.height))
-    let x = geo.column + Theme.Layout.editorCommitGuide + Theme.Layout.editorCommitNoteLeadingOffset
-    let right = band.maxX - Theme.Layout.editorCommitTrailingPad
+    let x =
+      geo.column + Theme.Layout.editorCommitListGuide
+      + Theme.Layout.editorCommitListNoteLeadingOffset
+    let right = band.maxX - Theme.Layout.editorCommitListTrailingPad
     text.draw(at: x, top: top(text), width: max(0, right - x), colors.muted, context)
   }
 
@@ -294,7 +296,7 @@ final class CommitRowView: ListRowView {
     _ text: TextLine, band: NSRect, _ colors: RowColors, in context: CGContext
   ) {
     let geo = guideGeometry(in: band)
-    let right = band.maxX - Theme.Layout.editorCommitTrailingPad
+    let right = band.maxX - Theme.Layout.editorCommitListTrailingPad
     text.draw(
       at: geo.textX, top: top(text), width: max(0, right - geo.textX),
       isHovered ? colors.primary : colors.muted, context)
@@ -314,12 +316,14 @@ private struct CommitRowColors {
   @MainActor static func of(_ appearance: NSAppearance) -> CommitRowColors { resolved(appearance) }
 
   private init() {
-    line = EditorStyle.hairline(Theme.Opacity.editorCommitLine).cgColor
-    rowHover = EditorStyle.fill(Theme.Opacity.editorCommitRowHover).cgColor
+    line = EditorStyle.hairline(Theme.Opacity.editorCommitListLine).cgColor
+    rowHover = EditorStyle.fill(Theme.Opacity.editorCommitListRowHover).cgColor
     accent = Theme.Color.accentBright.cgColor
     localRefGround =
-      Theme.Color.accentPrimary.withAlphaComponent(Theme.Opacity.editorCommitLocalRefGround).cgColor
+      Theme.Color.accentPrimary.withAlphaComponent(Theme.Opacity.editorCommitListLocalRefGround)
+      .cgColor
     remoteRefGround =
-      Theme.Color.surfaceInk.withAlphaComponent(Theme.Opacity.editorCommitRemoteRefGround).cgColor
+      Theme.Color.surfaceInk.withAlphaComponent(Theme.Opacity.editorCommitListRemoteRefGround)
+      .cgColor
   }
 }
