@@ -228,8 +228,9 @@ extension L10n {
     .harnessLogDetailRequestedMode: ("要求モード: %@", "Requested mode: %@"),
     .harnessLogDetailAppliedMode: ("適用モード: %@", "Applied mode: %@"),
     .harnessLogDetailApprovalNextTurn: (
-      "進行中のターンは次ターンから反映されます（即座に止めるには中断してください）。",
-      "Active turns will apply this change on the next turn (stop the conversation to interrupt immediately)."
+      "この変更は次ターンから反映されます（進行中のターンは開始時のモードのまま継続中です。即座に止めるには中断してください）。",
+      "This change takes effect on the next turn "
+        + "(active turns continue under their starting mode; interrupt to stop immediately)."
     ),
     .harnessLogDetailWaitChild: ("子 %@ の完了待ち", "Waiting for child %@"),
     .harnessLogDetailWaitParent: ("親の応答待ち", "Waiting for parent response"),

@@ -86,13 +86,13 @@ extension HarnessPalettesTests {
       weakPalette = palette
       weakRender = palette.render
 
-      // 次ターン反映案内行（非活性・非エラー）が先頭に挿入され、初期選択は現在ポリシー .auto（index 2）。
+      // 次ターン反映案内行（非活性・非エラー）が選択肢の下へ配置され、初期選択は現在ポリシー .auto（index 1）。
       XCTAssertEqual(palette.render.rows.count, 4)
-      XCTAssertFalse(palette.render.rows[0].enabled)
-      XCTAssertFalse(palette.render.rows[0].failure)
+      XCTAssertFalse(palette.render.rows[3].enabled)
+      XCTAssertFalse(palette.render.rows[3].failure)
       XCTAssertEqual(
-        palette.render.rows[0].label, loc.string(.harnessApprovalPaletteNextTurnNotice))
-      XCTAssertEqual(palette.render.selected, 2, "案内行ではなく現在ポリシー行を初期選択する")
+        palette.render.rows[3].label, loc.string(.harnessApprovalPaletteNextTurnNotice))
+      XCTAssertEqual(palette.render.selected, 1, "案内行ではなく現在ポリシー行を初期選択する")
 
       // 案内行タップは無視され、エラー行挿入後も選択中ポリシー（.ask）アンカーを維持する。
       var submitted: [HarnessApprovalPolicy] = []
@@ -100,18 +100,18 @@ extension HarnessPalettesTests {
         submitted.append($0)
         return .switched($0)
       }
-      palette.render.onTapRow(0)
+      palette.render.onTapRow(3)
       XCTAssertTrue(submitted.isEmpty)
 
-      palette.render.place(1)  // .ask
+      palette.render.place(0)  // .ask
       palette.setError("切替拒否")
-      XCTAssertEqual(palette.render.rows.count, 5, "エラー行 + 案内行 + 3 ポリシーの 5 行になる")
+      XCTAssertEqual(palette.render.rows.count, 5, "エラー行 + 3 ポリシー + 案内行の 5 行になる")
       XCTAssertTrue(palette.render.rows[0].failure)
       XCTAssertEqual(
-        palette.render.rows[1].label, loc.string(.harnessApprovalPaletteNextTurnNotice))
-      XCTAssertEqual(palette.render.selected, 2, "エラー行挿入後も .ask アンカーを維持する")
+        palette.render.rows[4].label, loc.string(.harnessApprovalPaletteNextTurnNotice))
+      XCTAssertEqual(palette.render.selected, 1, "エラー行挿入後も .ask アンカーを維持する")
 
-      // ライブ更新で次ターン反映案内行が消えても .ask アンカー（index 1）を維持する。
+      // ライブ更新で次ターン反映案内行が消えてもポリシー行添字と .ask アンカー（index 1）が不変のまま保たれる。
       palette.update(
         snapshot: .init(
           kind: .codex, currentPolicy: .auto, blocker: nil,

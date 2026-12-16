@@ -152,18 +152,6 @@ final class HarnessApprovalPolicyPaletteModel {
       rows.append(.init(label: err, chevron: false, enabled: false, failure: true))
       entries.append(.failure)
     }
-    if snapshot.hasRunningNextTurnApprovalSession {
-      let noticeText = localization.string(.harnessApprovalPaletteNextTurnNotice)
-      rows.append(
-        PaletteModel.RowItem(
-          label: noticeText,
-          chevron: false,
-          enabled: false,
-          customContent: AnyView(HarnessApprovalPolicyNextTurnNoticeRow(text: noticeText))
-        )
-      )
-      entries.append(.notice)
-    }
 
     let enabled = effectiveBlocker == nil
     for policy in HarnessApprovalPolicy.allCases {
@@ -189,6 +177,19 @@ final class HarnessApprovalPolicyPaletteModel {
         )
       )
       entries.append(.policy(policy))
+    }
+
+    if snapshot.hasRunningNextTurnApprovalSession {
+      let noticeText = localization.string(.harnessApprovalPaletteNextTurnNotice)
+      rows.append(
+        PaletteModel.RowItem(
+          label: noticeText,
+          chevron: false,
+          enabled: false,
+          customContent: AnyView(HarnessApprovalPolicyNextTurnNoticeRow(text: noticeText))
+        )
+      )
+      entries.append(.notice)
     }
 
     rowEntries = entries

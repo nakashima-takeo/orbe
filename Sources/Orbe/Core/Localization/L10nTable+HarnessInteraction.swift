@@ -125,8 +125,9 @@ extension L10n {
     .harnessSessionWaitingBadge: ("待ち %lld", "%lld waiting"),
     .harnessApprovalPaletteBreadcrumb: ("承認ポリシー", "Approval Policy"),
     .harnessApprovalPaletteNextTurnNotice: (
-      "進行中のターンは次ターンから反映されます（即座に止めるには中断してください）。",
-      "Active turns will apply changes on the next turn (stop the conversation to interrupt immediately)."
+      "「確認あり」「自動判定」への変更は次ターンから反映されます（「確認なし」は即時自動承認されます。進行中のターンを止めるには中断してください）。",
+      "Changes to Ask or Auto take effect on the next turn "
+        + "(Never auto-approves immediately; interrupt to stop active turns)."
     ),
     .harnessApprovalPaletteErrorFallback: (
       "承認ポリシーの切り替えに失敗しました。",

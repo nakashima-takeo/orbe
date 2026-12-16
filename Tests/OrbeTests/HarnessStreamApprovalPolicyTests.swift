@@ -114,7 +114,7 @@ final class HarnessStreamApprovalPolicyTests: PaletteCardWindowTestCase {
     let palette = try XCTUnwrap(wc.model.harnessApprovalPolicyPalette)
     XCTAssertEqual(palette.render.rows.count, 4, "codex 進行中ターンありで次ターン反映案内行が表示される")
     XCTAssertEqual(
-      palette.render.rows[0].label,
+      palette.render.rows[3].label,
       wc.localization.string(.harnessApprovalPaletteNextTurnNotice))
     wc.dismissPalette()
 
