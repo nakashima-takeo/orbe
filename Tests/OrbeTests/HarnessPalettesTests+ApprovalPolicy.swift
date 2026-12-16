@@ -88,11 +88,27 @@ extension HarnessPalettesTests {
 
       // 次ターン反映案内行（非活性・非エラー）が選択肢の下へ配置され、初期選択は現在ポリシー .auto（index 1）。
       XCTAssertEqual(palette.render.rows.count, 4)
+      XCTAssertEqual(palette.render.rows.prefix(3).map(\.label), ["  確認あり", "● 自動判定", "  確認なし"])
       XCTAssertFalse(palette.render.rows[3].enabled)
       XCTAssertFalse(palette.render.rows[3].failure)
       XCTAssertEqual(
         palette.render.rows[3].label, loc.string(.harnessApprovalPaletteNextTurnNotice))
       XCTAssertEqual(palette.render.selected, 1, "案内行ではなく現在ポリシー行を初期選択する")
+
+      // 案内行消滅（true → false）前後で 3 ポリシー選択肢の行添字（0, 1, 2）が一切ずれない。
+      let policyRowsWithNotice = Array(palette.render.rows.prefix(3).map(\.label))
+      palette.update(
+        snapshot: .init(
+          kind: .codex, currentPolicy: .auto, blocker: nil,
+          hasRunningNextTurnApprovalSession: false))
+      XCTAssertEqual(palette.render.rows.map(\.label), policyRowsWithNotice)
+      XCTAssertEqual(palette.render.selected, 1)
+      palette.update(
+        snapshot: .init(
+          kind: .codex, currentPolicy: .auto, blocker: nil,
+          hasRunningNextTurnApprovalSession: true))
+      XCTAssertEqual(palette.render.rows.prefix(3).map(\.label), policyRowsWithNotice)
+      XCTAssertEqual(palette.render.rows.count, 4)
 
       // 案内行タップは無視され、エラー行挿入後も選択中ポリシー（.ask）アンカーを維持する。
       var submitted: [HarnessApprovalPolicy] = []
@@ -107,16 +123,18 @@ extension HarnessPalettesTests {
       palette.setError("切替拒否")
       XCTAssertEqual(palette.render.rows.count, 5, "エラー行 + 3 ポリシー + 案内行の 5 行になる")
       XCTAssertTrue(palette.render.rows[0].failure)
+      XCTAssertEqual(palette.render.rows[1...3].map(\.label), policyRowsWithNotice)
       XCTAssertEqual(
         palette.render.rows[4].label, loc.string(.harnessApprovalPaletteNextTurnNotice))
       XCTAssertEqual(palette.render.selected, 1, "エラー行挿入後も .ask アンカーを維持する")
 
-      // ライブ更新で次ターン反映案内行が消えてもポリシー行添字と .ask アンカー（index 1）が不変のまま保たれる。
+      // エラー表示中に案内行が消えてもポリシー行添字（1, 2, 3）と .ask アンカー（index 1）が不変のまま保たれる。
       palette.update(
         snapshot: .init(
           kind: .codex, currentPolicy: .auto, blocker: nil,
           hasRunningNextTurnApprovalSession: false))
       XCTAssertEqual(palette.render.rows.count, 4)
+      XCTAssertEqual(palette.render.rows[1...3].map(\.label), policyRowsWithNotice)
       XCTAssertEqual(palette.render.selected, 1, "案内行消去後も .ask アンカーを維持する")
     }
 

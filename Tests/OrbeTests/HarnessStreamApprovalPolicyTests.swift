@@ -11,7 +11,7 @@ import XCTest
 /// `HarnessStreamModel` の `hasUnappliedStrictApprovalDowngrade`（`.live` / `.preview` / 非ライブ）、
 /// および `WindowController` 承認ポリシーパレットへの `hasRunningNextTurnApprovalSession` 伝播を守る。
 @MainActor
-final class HarnessStreamApprovalPolicyTests: PaletteCardWindowTestCase {
+final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
 
   override func setUpWithError() throws {
@@ -67,8 +67,9 @@ final class HarnessStreamApprovalPolicyTests: PaletteCardWindowTestCase {
   }
 
   /// `codex` 進行中ターンでの `.never` → `.ask` 引き下げが `HarnessStreamModel` の
-  /// `hasUnappliedStrictApprovalDowngrade` と `WindowController` パレットの次ターン案内行へ投影され、
-  /// 旧ターン終了・非ライブ化で自動解除され、`preview` 経路も一貫投影される。
+  /// `hasUnappliedStrictApprovalDowngrade` と `WindowController` 開中パレットの次ターン案内行へ投影され、
+  /// ライブ接続下での旧ターン完了による UI 投影解除・開中パレットライブ同期、非ライブ化解除、
+  /// および `preview` 経路が一貫投影される。
   func testLiveAndPreviewNextTurnApprovalProjectionAndPaletteNoticePropagation() throws {
     let dir = TestScratch.caseDir
     let readyFlag = dir.appendingPathComponent("ui-nt-ready.flag").path
@@ -105,35 +106,76 @@ final class HarnessStreamApprovalPolicyTests: PaletteCardWindowTestCase {
     }
     body.attachHub(hub)
 
-    hub.submitHuman("run-codex")
-    pumpMain(until: { FileManager.default.fileExists(atPath: readyFlag) }, timeout: Support.timeout)
+    let flags = TurnFlags(ready: readyFlag, done: doneFlag)
+    try verifyLiveTurnCompletionAndOpenPaletteSync(
+      wc: wc, tab: tab, stream: stream, hub: hub, flags: flags)
+    try verifyNonLiveAndPreviewProjection(body: body, stream: stream, hub: hub, flags: flags)
+  }
+
+  private struct TurnFlags {
+    let ready: String
+    let done: String
+  }
+
+  private func verifyLiveTurnCompletionAndOpenPaletteSync(
+    wc: WindowController,
+    tab: WorkspaceTab,
+    stream: HarnessStreamModel,
+    hub: HarnessHub,
+    flags: TurnFlags
+  ) throws {
+    hub.submitHuman("run-codex-1")
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: flags.ready) }, timeout: Support.timeout)
     XCTAssertFalse(stream.hasUnappliedStrictApprovalDowngrade)
 
-    // WindowController のパレット開封へ hasRunningNextTurnApprovalSession == true が伝播し案内行が出る。
+    // パレットを開いたまま .never → .ask 引き下げ → ライブ接続下で警告投影と案内行の下配置を確認。
     wc.showHarnessApprovalPolicyPalette(for: tab)
     let palette = try XCTUnwrap(wc.model.harnessApprovalPolicyPalette)
-    XCTAssertEqual(palette.render.rows.count, 4, "codex 進行中ターンありで次ターン反映案内行が表示される")
+    XCTAssertEqual(palette.render.rows.count, 4, "codex 進行中ターンありで次ターン反映案内行が末尾に出る")
     XCTAssertEqual(
       palette.render.rows[3].label,
       wc.localization.string(.harnessApprovalPaletteNextTurnNotice))
-    wc.dismissPalette()
 
-    // .never → .ask 引き下げで .live の stream.hasUnappliedStrictApprovalDowngrade が true に投影される。
     let switched = try Support.awaitMain { await hub.setApprovalPolicy(.ask) }
     XCTAssertEqual(switched, .switched(.ask))
     XCTAssertEqual(stream.approvalPolicy, .ask)
     XCTAssertTrue(stream.hasUnappliedStrictApprovalDowngrade)
+    XCTAssertEqual(palette.render.rows.count, 4, "開中パレットもライブ追従で現在値印を更新し案内行を維持")
+    XCTAssertEqual(palette.render.rows[0].label, "● 確認あり")
 
-    // 非ライブ化で即 false になり、再接続前に preview 経路の投影も確認する。
+    // パレットを開いたままかつライブ接続のまま旧ターン完了 → UI 投影解除と開中パレット案内行消滅を検証。
+    try Data("1".utf8).write(to: URL(fileURLWithPath: flags.done))
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    pumpMain(
+      until: { !stream.hasUnappliedStrictApprovalDowngrade && palette.render.rows.count == 3 },
+      timeout: Support.timeout, "ライブ接続下の旧ターン完了で UI 警告が解除され開中パレット案内行が消える")
+    XCTAssertEqual(palette.render.rows.map(\.label), ["● 確認あり", "  自動判定", "  確認なし"])
+    wc.dismissPalette()
+  }
+
+  private func verifyNonLiveAndPreviewProjection(
+    body: HarnessTabBody,
+    stream: HarnessStreamModel,
+    hub: HarnessHub,
+    flags: TurnFlags
+  ) throws {
+    // 2 ターン目で未反映警告を立てた状態から非ライブ化し、即 false へ落ちることを検証する。
+    try? FileManager.default.removeItem(atPath: flags.ready)
+    try? FileManager.default.removeItem(atPath: flags.done)
+    let restored = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
+    XCTAssertEqual(restored, .switched(.never))
+    hub.submitHuman("run-codex-2")
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: flags.ready) }, timeout: Support.timeout)
+    let downgraded = try Support.awaitMain { await hub.setApprovalPolicy(.ask) }
+    XCTAssertEqual(downgraded, .switched(.ask))
+    XCTAssertTrue(stream.hasUnappliedStrictApprovalDowngrade)
+
     body.binding = .failed("disconnected")
     XCTAssertFalse(stream.hasUnappliedStrictApprovalDowngrade, "非ライブ化で未反映警告は落ちる")
+    try Data("1".utf8).write(to: URL(fileURLWithPath: flags.done))
 
-    // 旧ターン完了で実ハブ側も自動解除される。
-    try Data("1".utf8).write(to: URL(fileURLWithPath: doneFlag))
-    Support.waitForOutcomes(in: hub, atLeast: 1)
-    XCTAssertFalse(hub.hasUnappliedStrictApprovalDowngrade)
-
-    // preview 経路の投影契約。
     let preview = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), approvalPolicy: .ask)
     XCTAssertFalse(preview.hasUnappliedStrictApprovalDowngrade)
