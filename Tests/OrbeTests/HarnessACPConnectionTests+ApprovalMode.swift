@@ -6,6 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// `HarnessACPConnection` の承認モード適用（現在値一致時の RPC 省略・`id: "mode"` 解決・事前候補検査・
+/// ハンドシェイク時の初期モデル優先順序とモデル切替に伴う `mode` 候補変化への評価・フォールバック、
 /// フォールバック 3 理由［選択肢不在／RPC 拒否／値不一致（丸め・`mode` 欠落応答を含む）］・
 /// 項目不在および全候補不可時の fail-closed・`configOptions` 非配列応答の即失敗）を守る。
 extension HarnessACPConnectionTests {
@@ -55,6 +56,59 @@ extension HarnessACPConnectionTests {
 
     try verifyApprovalModeFallbackCases(script: script, countPath: countPath)
     try verifyApprovalModeFailClosedAndInvalidResponse(script: script, countPath: countPath)
+  }
+
+  /// ハンドシェイクでは初期モデル切替を承認モード適用より先に実行し、
+  /// モデル切替後の最新 `configOptions` に基づいて承認モードの適用・フォールバックを評価する。
+  func testHandshakeAppliesInitialModelBeforeApprovalModeAndReevaluatesModeOptions() throws {
+    let orderLog = TestScratch.caseDir.appendingPathComponent("handshake-order.log").path
+    let script = try makeModelDependentApprovalModeScript(orderLogPath: orderLog)
+
+    // 1. auto 対応モデル → auto 非対応モデル（haiku）への初期モデル切替後、
+    //    最新 configOptions から auto が消えているため acceptEdits へフォールバックする。
+    _ = unlink(orderLog)
+    let toHaiku = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(
+          executable: script, arguments: ["sonnet-initial"],
+          initialModel: "haiku", initialModelMode: .required,
+          preferredApprovalModes: ["auto", "acceptEdits"]),
+        events: HarnessTestSupport.makeEvents()
+      )
+    }
+    defer { HarnessTestSupport.closeConnection(toHaiku) }
+    XCTAssertEqual(toHaiku.info.initialModel, .applied(requested: "haiku", actual: "haiku"))
+    XCTAssertEqual(
+      toHaiku.info.initialApprovalMode,
+      .fallback(requested: "auto", actual: "acceptEdits", reason: .notInOptions))
+    XCTAssertEqual(
+      try String(contentsOfFile: orderLog, encoding: .utf8)
+        .split(separator: "\n").map(String.init),
+      ["model:haiku", "mode:acceptEdits"],
+      "初期モデル切替が承認モード適用より先に送信され、変化後の選択肢で評価される")
+
+    // 2. auto 非対応モデル（haiku）→ auto 対応モデル（sonnet）への初期モデル切替後、
+    //    最新 configOptions に auto が現れるためフォールバックせず auto が直接適用される。
+    _ = unlink(orderLog)
+    let toSonnet = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(
+          executable: script, arguments: ["haiku-initial"],
+          initialModel: "sonnet", initialModelMode: .required,
+          preferredApprovalModes: ["auto", "acceptEdits"]),
+        events: HarnessTestSupport.makeEvents()
+      )
+    }
+    defer { HarnessTestSupport.closeConnection(toSonnet) }
+    XCTAssertEqual(toSonnet.info.initialModel, .applied(requested: "sonnet", actual: "sonnet"))
+    XCTAssertEqual(
+      toSonnet.info.initialApprovalMode,
+      .applied(requested: "auto", actual: "auto"))
+    XCTAssertEqual(
+      try String(contentsOfFile: orderLog, encoding: .utf8)
+        .split(separator: "\n").map(String.init),
+      ["model:sonnet", "mode:auto"],
+      "モデル切替後に現れた auto 候補をそのまま適用できる")
   }
 
   // MARK: - Helpers
@@ -199,6 +253,45 @@ extension HarnessACPConnectionTests {
               cat = None if mode_arg == "id-only" else "mode"
               res = {"configOptions": [opt(val, vals, cat=cat)]}
               print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": res}), flush=True)
+        """
+    )
+  }
+
+  private func makeModelDependentApprovalModeScript(orderLogPath: String) throws -> String {
+    try HarnessTestSupport.makePythonScript(
+      named: "approval_model_order_acp.py",
+      body: """
+        import json, sys
+        mode_arg = sys.argv[1]
+        order_log = \(pythonLiteral(orderLogPath))
+        model = "haiku" if mode_arg == "haiku-initial" else "sonnet"
+        mode = "default"
+        def opts():
+          mode_vals = ["default", "auto", "acceptEdits"] if model == "sonnet" else ["default", "acceptEdits"]
+          return [
+            {"id":"model","name":"Model","category":"model","type":"select","currentValue":model,
+             "options":[{"value":"sonnet","name":"Sonnet"},{"value":"haiku","name":"Haiku"}]},
+            {"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":mode,
+             "options":[{"value":v,"name":v} for v in mode_vals]},
+          ]
+        for line in sys.stdin:
+          msg = json.loads(line)
+          m, mid = msg.get("method"), msg.get("id")
+          if m == "initialize":
+            print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"protocolVersion":1,
+              "agentCapabilities":{"sessionCapabilities":{"resume":{},"systemPrompt":{}}}}}), flush=True)
+          elif m == "session/new":
+            print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1",
+              "configOptions":opts()}}), flush=True)
+          elif m == "session/set_config_option":
+            cid, val = msg["params"]["configId"], msg["params"]["value"]
+            with open(order_log, "a") as f: f.write(f"{cid}:{val}\\n")
+            if cid == "model":
+              model = val
+              if model == "haiku" and mode == "auto": mode = "acceptEdits"
+            elif cid == "mode":
+              mode = val
+            print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"configOptions":opts()}}), flush=True)
         """
     )
   }

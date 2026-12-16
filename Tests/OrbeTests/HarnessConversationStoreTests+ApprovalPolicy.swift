@@ -5,7 +5,8 @@ import XCTest
 @testable import Orbe
 
 /// 会話 DB の v1→v2 無損失移行（既存会話への `approval_policy = 'auto'` 付与）・
-/// `approval_policy` の保存／UPSERT 更新／復元・起動時検証での不正値退避を守る。
+/// `approval_policy` の保存／UPSERT 更新／復元・起動時検証での不正値退避・
+/// `HarnessApprovalPolicyEntry.appliesOnNextTurn` の Codable 後方互換と DB 往復を守る。
 extension HarnessConversationStoreTests {
   /// v1 スキーマの既存会話 DB を v2 で開くと退避せず無損失移行されて `approvalPolicy == .auto` で復元され、
   /// UPSERT によるポリシー更新と新規 `.ask` 会話の保存・復元が成り立つ。
@@ -63,6 +64,56 @@ extension HarnessConversationStoreTests {
     defer { reopened.close() }
     XCTAssertEqual(try quarantinedNames().count, 1, "起動時検査で不正 approval_policy の DB が退避される")
     XCTAssertEqual(try reopened.listConversations(), [])
+  }
+
+  /// `appliesOnNextTurn` は `true` のみ JSON へ出力され、`false` はキー省略でエンコードされる。
+  /// キーを持たない旧 JSON でも後方互換で `appliesOnNextTurn == false` に復号でき、DB 往復も保たれる。
+  func testApprovalPolicyEntryAppliesOnNextTurnCodableBackwardCompatibility() throws {
+    let encoder = JSONEncoder()
+    let decoder = JSONDecoder()
+
+    let nextTurnEntry = HarnessEntry.approvalPolicy(
+      .init(
+        result: .switched, policy: .ask, requestedMode: "workspace-write",
+        appliedMode: "workspace-write", error: nil, appliesOnNextTurn: true))
+    let immediateEntry = HarnessEntry.approvalPolicy(
+      .init(
+        result: .switched, policy: .ask, requestedMode: "default",
+        appliedMode: "default", error: nil, appliesOnNextTurn: false))
+
+    let nextTurnData = try encoder.encode(nextTurnEntry)
+    let nextTurnJSON = try XCTUnwrap(String(data: nextTurnData, encoding: .utf8))
+    XCTAssertTrue(nextTurnJSON.contains("\"appliesOnNextTurn\":true"))
+    XCTAssertEqual(try decoder.decode(HarnessEntry.self, from: nextTurnData), nextTurnEntry)
+
+    let immediateData = try encoder.encode(immediateEntry)
+    let immediateJSON = try XCTUnwrap(String(data: immediateData, encoding: .utf8))
+    XCTAssertFalse(immediateJSON.contains("appliesOnNextTurn"), "false は旧形式互換のため省略する")
+    XCTAssertEqual(try decoder.decode(HarnessEntry.self, from: immediateData), immediateEntry)
+
+    // appliesOnNextTurn キーを持たない旧 JSON も後方互換で false として復号できる。
+    let legacyJSON = """
+      {"type":"approval-policy","result":"switched","policy":"ask","requestedMode":"default","appliedMode":"default"}
+      """
+    XCTAssertEqual(
+      try decoder.decode(HarnessEntry.self, from: Data(legacyJSON.utf8)), immediateEntry)
+
+    // DB 経由でも appliesOnNextTurn: true / false の双方がそのまま往復する。
+    let store = openStore()
+    defer { store.close() }
+    let convId = seedConversation(in: store, title: "次ターン互換", approvalPolicy: .ask)
+    XCTAssertTrue(
+      store.syncConversation(
+        .init(
+          conversationId: convId, cwd: "/repo", workspaceId: Self.defaultWorkspaceId,
+          workspaceRootPath: "/repo", title: "次ターン互換",
+          createdAt: Self.baseTime, updatedAt: Self.baseTime.addingTimeInterval(10),
+          clearClosure: false, approvalPolicy: .ask,
+          sessions: [makeRootItem(startSeq: 1, entries: [nextTurnEntry, immediateEntry])]
+        )))
+    let loaded = try store.loadConversation(id: convId)
+    XCTAssertEqual(
+      loaded.sessions.first?.entries, [.message(text: "hello"), nextTurnEntry, immediateEntry])
   }
 
   // MARK: - Helpers
