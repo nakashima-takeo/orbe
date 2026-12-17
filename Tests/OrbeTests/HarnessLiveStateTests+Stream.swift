@@ -232,8 +232,8 @@ extension HarnessLiveStateTests {
       children[1].tool, HarnessLiveToolDetail(verb: "Read", summary: "A.swift"))
   }
 
-  /// 全 10 状態のセッションに対して、ステータス行の `workingSessionIds`（稼働系 4 状態のみ `seq` 昇順）・
-  /// ログ行のセッションドット（`agentStarted` の状態分類）・プレビューフォールバック導出が一致することを守る。
+  /// 全 10 状態のセッションに対して、ツールバーの `workingSessionIds`（稼働系 4 状態のみ `seq` 昇順）・
+  /// ログ行のセッションドット（`agentStarted` の状態分類）・プレビューの進捗導出が一致することを守る。
   func testStreamModelWorkingSessionIdsAndLogDotsMatchFourWorkingStates() {
     let sessions: [HarnessStreamSessionSummary] = [
       makeSummary(id: "s10", seq: 10, parentId: "s1", state: .idle),
@@ -270,7 +270,7 @@ extension HarnessLiveStateTests {
       [.working, .working, .working, .waiting, .waiting, .done, .warning, .failure, .idle],
       "ログ行セッションドットが稼働 4 状態・入力待ち 2 状態・完了・中断（警告）・失敗・休止と一致する")
 
-    // liveProgressBySession 未指定のプレビューでも pending から思考フェーズと抜粋をフォールバック導出する。
+    // プレビューは pending から思考フェーズと抜粋を導出する。
     model.inspectSession("s2")
     XCTAssertEqual(
       model.liveActivity.mode,

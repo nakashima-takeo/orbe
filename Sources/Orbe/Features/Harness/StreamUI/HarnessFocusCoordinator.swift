@@ -185,15 +185,16 @@ final class HarnessFocusCoordinator {
   }
 
   /// `HarnessTabHostView.focusTarget` から呼ばれる純粋な焦点先解決。
-  /// 確認待ちで入力欄を畳んでいるときは確認カードへ寄せる。着地先が未マウントのときは `nil` を返して
-  /// `preferredRegion` を保つ。
+  /// 確認カードは利用者が確認側を選んでいるときだけ返す。到着で自動的に畳んだ入力欄の焦点復帰では
+  /// `nil` を返してホストへ着地させ、打鍵が意図せず承認にならないようにする。着地先が未マウントのときも
+  /// `nil` を返して `preferredRegion` を保つ。
   func resolveFocusTarget(
     isLive: Bool,
     hasInquiries: Bool,
     isOtherInputAvailable: Bool,
     showsComposerInput: Bool
   ) -> NSResponder? {
-    if isLive, hasInquiries, preferredRegion == .inquiryDock || !showsComposerInput {
+    if isLive, hasInquiries, preferredRegion == .inquiryDock {
       return resolveDockFocusTarget(isOtherInputAvailable: isOtherInputAvailable)
     }
     if isLive, showsComposerInput, let composer = composerTextView, composer.window != nil {

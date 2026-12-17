@@ -45,10 +45,9 @@ final class HarnessStreamModel {
     var isApprovalPolicySwitching = false
     var hasUnappliedStrictApprovalDowngrade = false
     var queuedHumanInputs: [String] = []
-    var liveProgressBySession: [String: HarnessSessionLiveProgress] = [:]
     /// 固定時刻。非 `nil` のとき経過秒・光流・生成中キャレットを時間変化させず静止描画する。
     var previewNow: Date?
-    /// 明示進捗を持たないプレビューセッションのターン開始時刻（経過秒の決定論的描画用）。
+    /// プレビューセッションのターン開始時刻（経過秒の決定論的描画用）。
     var previewTurnStartedAt: Date?
   }
 
@@ -338,7 +337,6 @@ extension HarnessStreamModel {
     activeGroupsByParent: [String: [HarnessGroupTracker.GroupSnapshot]] = [:],
     inquiries: [HarnessInquiry] = [],
     waitsBySession: [String: [HarnessWait]] = [:],
-    liveProgressBySession: [String: HarnessSessionLiveProgress] = [:],
     inspectedSessionId: String? = nil,
     expandAllLogs: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
@@ -361,7 +359,6 @@ extension HarnessStreamModel {
       approvalPolicy: approvalPolicy,
       isApprovalPolicySwitching: isApprovalPolicySwitching,
       hasUnappliedStrictApprovalDowngrade: hasUnappliedStrictApprovalDowngrade,
-      liveProgressBySession: liveProgressBySession,
       previewNow: previewNow,
       previewTurnStartedAt: previewTurnStartedAt
     )

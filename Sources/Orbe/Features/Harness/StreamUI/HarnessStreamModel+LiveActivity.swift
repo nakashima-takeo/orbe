@@ -159,16 +159,12 @@ extension HarnessStreamModel {
       var mapped: [String: HarnessSessionLiveProgress] = [:]
       mapped.reserveCapacity(sessions.count)
       for session in sessions {
-        if let explicit = preview.liveProgressBySession[session.id] {
-          mapped[session.id] = explicit
-        } else {
-          mapped[session.id] = Self.previewFallbackProgress(
-            for: session,
-            pending: preview.pendingBySession[session.id] ?? [],
-            entries: preview.entriesBySession[session.id] ?? [],
-            turnStartedAt: preview.previewTurnStartedAt
-          )
-        }
+        mapped[session.id] = Self.previewDerivedProgress(
+          for: session,
+          pending: preview.pendingBySession[session.id] ?? [],
+          entries: preview.entriesBySession[session.id] ?? [],
+          turnStartedAt: preview.previewTurnStartedAt
+        )
       }
       liveProgressById = mapped
       return
@@ -232,7 +228,7 @@ extension HarnessStreamModel {
     return liveHub?.liveThoughtExcerpt(forSession: sessionId)
   }
 
-  private static func previewFallbackProgress(
+  private static func previewDerivedProgress(
     for session: HarnessStreamSessionSummary,
     pending: [HarnessPendingEntry],
     entries: [HarnessEntry],

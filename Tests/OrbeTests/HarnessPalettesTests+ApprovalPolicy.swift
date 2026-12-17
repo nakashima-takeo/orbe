@@ -193,7 +193,7 @@ extension HarnessPalettesTests {
     stream: HarnessStreamModel,
     hub: HarnessHub
   ) throws {
-    // ステータス行アクションから開き、パレット選択で実ハブのポリシーを切り替える。
+    // ツールバーのアクションから開き、パレット選択で実ハブのポリシーを切り替える。
     stream.openApprovalPolicyPalette()
     XCTAssertEqual(wc.model.overlay, .harnessApprovalPolicyPalette)
     let palette = try XCTUnwrap(wc.model.harnessApprovalPolicyPalette)
