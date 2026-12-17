@@ -361,7 +361,7 @@ extension HarnessStreamEntryMapper {
     from summary: String,
     in sessionsById: [String: HarnessStreamSessionSummary]
   ) -> String? {
-    guard let candidate = extractLeadingSessionId(from: summary),
+    guard let candidate = HarnessMessages.extractLeadingSessionId(from: summary),
       sessionsById[candidate] != nil
     else { return nil }
     return candidate

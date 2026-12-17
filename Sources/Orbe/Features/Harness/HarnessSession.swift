@@ -107,7 +107,8 @@ final class HarnessSession {
 
   let id: String
   let seq: Int
-  let kind: HarnessAgentKind
+  /// 担当 CLI。親 `s1` の親ハンドオフ確定時だけ差し替わる（子・孫は生成時に固定）。
+  var kind: HarnessAgentKind
   weak var parent: HarnessSession?
   let roleIdentity: HarnessRoleIdentity?
   let transcript: HarnessTranscript
@@ -132,10 +133,13 @@ final class HarnessSession {
   var hasFailedInitialConnect = false
   var connection: HarnessACPConnection?
   var mcpServer: HarnessMCPServer?
-  var closingConnections: [HarnessACPConnection] = []
+  var closingConnections: [ClosingConnection] = []
   var closingMCPServers: [HarnessMCPServer] = []
   var closeConnectionWaiters: [CheckedContinuation<Void, Never>] = []
   var connectionToken: UInt64 = 0
+  var lastAllocatedConnectionToken: UInt64 = 0
+  var inFlightHandoff: InFlightHandoff?
+  var handoffSettleWaiters: [CheckedContinuation<Void, Never>] = []
   var activeConnectCount = 0
   var connectTask: Task<HarnessACPConnection, Error>?
   var pumpTask: Task<Void, Never>?
@@ -178,10 +182,9 @@ final class HarnessSession {
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
   var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
 
-  /// 起動・稼働・終了処理（`cancelReconnecting` 後の `conn.close()` 待機を含む）でアダプタを使用中か。
+  /// 起動・稼働・終了処理（`cancelReconnecting` 後の `conn.close()` 待機・親ハンドオフ接続を含む）でアダプタを使用中か。
   var isAdapterInUse: Bool {
-    process != .none || opening || connection != nil || !closingConnections.isEmpty
-      || connectTask != nil || activeConnectCount > 0
+    isPrimaryConnectionInUse || !closingConnections.isEmpty || inFlightHandoff != nil
   }
 
   /// 初回接続の完了前に中断・撤去されるべき未接続の子セッションかどうか。
@@ -195,7 +198,7 @@ final class HarnessSession {
   }
 
   func state(hasPermission: Bool) -> HarnessSessionState {
-    if process == .connecting { return .connecting }
+    if process == .connecting || isHandoffInProgress { return .connecting }
     if turn != nil { return hasPermission ? .permission : .working }
     if !stopped, process == .ready, hasStartingInbox { return .working }
     if !stopped, opening || hasStartingInbox { return .connecting }
@@ -348,11 +351,12 @@ final class HarnessSession {
 
   func cancelConnectTask() {
     connectTask?.cancel()
+    inFlightHandoff?.task.cancel()
   }
 
   func cancelReconnecting() {
     guard !isRoot, agentSessionId != nil, process == .connecting else { return }
-    connectionToken &+= 1
+    advanceConnectionToken()
     connectTask?.cancel()
     connectTask = nil
     process = .none

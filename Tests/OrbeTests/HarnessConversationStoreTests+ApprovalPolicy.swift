@@ -4,18 +4,18 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話 DB の v1→v2 無損失移行（既存会話への `approval_policy = 'auto'` 付与）・
+/// 会話 DB の v1 からの連鎖移行（v2 での既存会話への `approval_policy = 'auto'` 付与を含む無損失移行）・
 /// `approval_policy` の保存／UPSERT 更新／復元・起動時検証での不正値退避・
 /// `HarnessApprovalPolicyEntry.appliesOnNextTurn` の Codable 後方互換と DB 往復を守る。
 extension HarnessConversationStoreTests {
-  /// v1 スキーマの既存会話 DB を v2 で開くと退避せず無損失移行されて `approvalPolicy == .auto` で復元され、
+  /// v1 スキーマの既存会話 DB を現行版で開くと退避せず連鎖移行されて `approvalPolicy == .auto` で復元され、
   /// UPSERT によるポリシー更新と新規 `.ask` 会話の保存・復元が成り立つ。
-  func testV1ToV2MigrationPreservesDataDefaultsToAutoAndUpsertUpdatesPolicy() throws {
+  func testV1MigrationChainPreservesDataDefaultsToAutoAndUpsertUpdatesPolicy() throws {
     let v1Id = UUID().uuidString
     try seedV1Database(conversationId: v1Id)
 
     let store = openStore()
-    XCTAssertEqual(try quarantinedNames(), [], "v1→v2 移行で退避が発生しない")
+    XCTAssertEqual(try quarantinedNames(), [], "v1 からの連鎖移行で退避が発生しない")
 
     let migrated = try store.loadConversation(id: v1Id)
     XCTAssertEqual(migrated.title, "v1既存会話")

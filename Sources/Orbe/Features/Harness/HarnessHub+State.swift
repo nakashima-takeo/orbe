@@ -19,7 +19,7 @@ extension HarnessHub {
   var modelSwitchBlocker: HarnessModelSwitchBlocker? {
     if closing { return .closing }
     let root = rootSession
-    if root.isModelSwitching { return .switching }
+    if root.isModelSwitching || root.isHandoffInProgress { return .switching }
     if isApprovalPolicySwitching { return .approvalPolicySwitching }
     if root.process != .ready || root.connection == nil { return .notReady }
     if root.turn != nil || root.hasStartingInbox { return .turnActive }
@@ -30,8 +30,29 @@ extension HarnessHub {
     if closing { return .closing }
     if isApprovalPolicySwitching { return .switching }
     let root = rootSession
-    if root.isModelSwitching { return .modelSwitching }
+    if root.isModelSwitching || root.isHandoffInProgress { return .modelSwitching }
     if root.process != .ready || root.connection == nil { return .notReady }
+    return nil
+  }
+
+  var isParentHandoffInProgress: Bool { !closing && rootSession.isHandoffInProgress }
+
+  /// 別 CLI への親ハンドオフの拒否理由。同一 CLI のモデル切替の拒否理由を必ず含む上位集合で、
+  /// さらに未回答の問い合わせと、子孫の稼働・待ち・未フラッシュの組・停止処理中セッションを拒否する。
+  /// 開始を伴わない保留項目（中断通知や復元済みの未配信項目）だけが残る休止子はブロックしない。
+  var parentHandoffBlocker: HarnessParentHandoffBlocker? {
+    if let blocker = modelSwitchBlocker { return HarnessParentHandoffBlocker(blocker) }
+    if !inquiryQueue.isEmpty { return .pendingInquiries }
+    let hasNonQuiescentDescendant = sessionList.dropFirst().contains { session in
+      session.turn != nil || session.hasStartingInbox || !session.waits.isEmpty
+        || !session.heldReports.isEmpty || session.isPreTurnApprovalSyncing
+        || session.isAdapterInUse
+    }
+    if !rootSession.waits.isEmpty || !groupTracker.isEmpty || !stoppingSessions.isEmpty
+      || hasNonQuiescentDescendant
+    {
+      return .activeChildrenOrWaits
+    }
     return nil
   }
 
@@ -65,7 +86,7 @@ extension HarnessHub {
     guard !closing else { return false }
     return sessionList.contains { session in
       session.turn != nil || session.opening || session.process == .connecting
-        || session.hasStartingInbox
+        || session.hasStartingInbox || session.isHandoffInProgress
     }
   }
 
@@ -74,8 +95,8 @@ extension HarnessHub {
     guard !closing else { return [] }
     let root = rootSession
     guard
-      root.turn != nil || root.isModelSwitching || isApprovalPolicySwitching
-        || root.process != .ready
+      root.turn != nil || root.isModelSwitching || root.isHandoffInProgress
+        || isApprovalPolicySwitching || root.process != .ready
     else { return [] }
     return root.inbox.compactMap { item in
       switch item.delivery.kind {
@@ -92,9 +113,9 @@ extension HarnessHub {
     return sessions.contains { $0.state.requiresCloseConfirmation }
   }
 
-  /// 親・子・孫および停止処理中セッションのいずれかが指定種別のアダプタを使用中か。
+  /// 親・子・孫および停止処理中セッションの主接続・親ハンドオフ接続・回収中接続のいずれかが指定種別のアダプタを使用中か。
   func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
-    (sessionList + stoppingSessions).contains { $0.kind == kind && $0.isAdapterInUse }
+    (sessionList + stoppingSessions).contains { $0.isKindInUse(kind) }
   }
 
   var hasAnyAdapterInUse: Bool {

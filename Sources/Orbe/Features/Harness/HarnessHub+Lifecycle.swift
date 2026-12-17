@@ -160,7 +160,7 @@ extension HarnessHub {
   func setModel(_ value: String) async -> HarnessSetModelResult {
     guard !closing else { return .rejected("会話は終了しています。") }
     let root = rootSession
-    guard !root.isModelSwitching else {
+    guard !root.isModelSwitching, !root.isHandoffInProgress else {
       return rejectModel(requested: value, reason: "モデル切替を実行中のため切り替えられません。")
     }
     guard !isApprovalPolicySwitching else {
