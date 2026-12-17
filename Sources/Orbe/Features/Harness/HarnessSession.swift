@@ -204,8 +204,11 @@ final class HarnessSession {
       || (!isRoot && agentSessionId == nil && process == .none && !opening && !hasStartingInbox)
   }
 
+  /// 主接続、または親ハンドオフの新 CLI 接続を確立中か（10 値状態の接続中と連続稼働の共通条件）。
+  var isConnecting: Bool { process == .connecting || isHandoffInProgress }
+
   func state(hasPermission: Bool) -> HarnessSessionState {
-    if process == .connecting || isHandoffInProgress { return .connecting }
+    if isConnecting { return .connecting }
     if turn != nil { return hasPermission ? .permission : .working }
     if !stopped, process == .ready, hasStartingInbox { return .working }
     if !stopped, opening || hasStartingInbox { return .connecting }

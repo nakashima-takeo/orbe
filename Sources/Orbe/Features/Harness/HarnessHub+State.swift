@@ -111,8 +111,7 @@ extension HarnessHub {
   var hasRunningTurn: Bool {
     guard !closing else { return false }
     return sessionList.contains { session in
-      session.turn != nil || session.opening || session.process == .connecting
-        || session.hasStartingInbox || session.isHandoffInProgress
+      session.turn != nil || session.opening || session.isConnecting || session.hasStartingInbox
     }
   }
 
