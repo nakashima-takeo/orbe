@@ -72,4 +72,15 @@ struct EffectiveSettings {
   func agentLaunchCommand(for command: String) -> String? {
     SettingKeys.agentLaunchCommand(for: command).flatMap { self[$0] }
   }
+
+  /// CLI ごとの実効ハーネス既定モデル（未設定 CLI は含めない）。
+  var harnessDefaultModels: [HarnessAgentKind: String] {
+    var result: [HarnessAgentKind: String] = [:]
+    for kind in HarnessAgentKind.allCases {
+      if let model = self[SettingKeys.harnessDefaultModel(for: kind)] {
+        result[kind] = model
+      }
+    }
+    return result
+  }
 }

@@ -205,6 +205,7 @@ extension HarnessHub {
   private struct ResolvedChildTarget {
     let kind: HarnessAgentKind
     let model: String?
+    let initialModelMode: HarnessACPInitialModelMode
     let assigned: Bool
   }
 
@@ -224,11 +225,10 @@ extension HarnessHub {
     let child = HarnessSession(
       config: .init(
         id: childId, seq: seq, kind: target.kind, parent: parent, roleIdentity: roleDef.identity,
-        requestedInitialModel: target.model, restoredModel: nil, restoredAgentSessionId: nil,
-        restoredEntries: [], initialRoleDefinition: roleDef
-      ),
-      host: self
-    )
+        requestedInitialModel: target.model, requestedInitialModelMode: target.initialModelMode,
+        restoredModel: nil, restoredAgentSessionId: nil, restoredEntries: [],
+        initialRoleDefinition: roleDef),
+      host: self)
     registerSession(child)
     parent.appendCommitted(
       .agentStarted(
@@ -281,17 +281,16 @@ extension HarnessHub {
   }
 
   private func resolveChildTarget(
-    role: HarnessRoleDefinition,
-    parent: HarnessSession
+    role: HarnessRoleDefinition, parent: HarnessSession
   ) -> ResolvedChildTarget {
     if let assignment = role.assignment {
       return ResolvedChildTarget(
-        kind: assignment.kind,
-        model: assignment.model ?? defaultModels[assignment.kind],
-        assigned: true
-      )
+        kind: assignment.kind, model: assignment.model ?? defaultModels[assignment.kind],
+        initialModelMode: assignment.model != nil ? .required : .fallbackToCurrent, assigned: true)
     }
-    return ResolvedChildTarget(kind: parent.kind, model: parent.currentModel, assigned: false)
+    return ResolvedChildTarget(
+      kind: parent.kind, model: parent.currentModel, initialModelMode: .fallbackToCurrent,
+      assigned: false)
   }
 
   private func resumeChildAgent(

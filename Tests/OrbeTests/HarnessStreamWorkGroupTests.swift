@@ -274,6 +274,14 @@ extension HarnessStreamWorkGroupTests {
             result: .switched, policy: .never, requestedMode: "bypassPermissions",
             appliedMode: "bypassPermissions", error: nil))
       ),
+      (
+        "親 CLI 切替",
+        .parentHandoff(
+          .init(
+            fromKind: .claude, fromModel: nil, toKind: .codex, toModel: nil, recentTurnCount: 0,
+            changedFiles: [], totalChangedFileCount: 0, resumableChildren: [],
+            totalResumableChildCount: 0))
+      ),
       ("非表示の通常完了", .outcome(.completed(waits: [], reportedTo: nil, held: false))),
       ("失敗", .outcome(.failed(reason: "boom", waits: []))),
       ("中断", .cancelled(cause: .interrupt, waits: [])),

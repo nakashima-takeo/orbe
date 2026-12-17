@@ -36,8 +36,13 @@ final class HarnessTranscript {
   init(restored: [HarnessEntry] = []) {
     self.committed = restored
     for entry in restored {
-      if case .tool(let tool) = entry {
+      switch entry {
+      case .tool(let tool):
         finishedToolTitles[tool.id] = tool.title
+      case .parentHandoff:
+        finishedToolTitles.removeAll()
+      default:
+        break
       }
     }
   }
@@ -187,6 +192,25 @@ final class HarnessTranscript {
     runningToolEpochs.removeAll()
   }
 
+  /// 親ハンドオフ確定時に、新 CLI が再利用する `toolCallId` を旧世代の完了済みツールと照合しないよう追跡を空にする。
+  func resetToolTrackingForHandoff() {
+    resetConnectionToolTracking()
+    finishedToolTitles.removeAll()
+  }
+
+  /// 未永続化の空会話で親を置き換えるとき、確定履歴・進行中表示・世代・ツール追跡を初期状態へ戻す。
+  func resetForUnmaterializedHandoff() {
+    committed.removeAll()
+    runningOrder.removeAll()
+    runningById.removeAll()
+    activeSpeech = nil
+    toolEpoch = 0
+    turnEpochBase = 0
+    turnStart = 0
+    committedSpeechEpochs.removeAll()
+    resetToolTrackingForHandoff()
+  }
+
   func rewindToolEpoch(from startedEpoch: Int) {
     guard startedEpoch > turnEpochBase else { return }
     for (index, epoch) in committedSpeechEpochs where epoch >= startedEpoch {
@@ -248,6 +272,7 @@ final class HarnessTranscript {
   }
 
   /// 同一配列内の元 `.tool(id:)` の `content` を `.toolContent` で後勝ち置換し、適用済み行を除去する。
+  /// `.parentHandoff` より前の `.tool` は照合対象から外す（CLI の世代を跨いだ `toolCallId` の再利用で旧ツールを上書きしない）。
   static func applyToolContents(_ entries: [HarnessEntry]) -> [HarnessEntry] {
     var result: [HarnessEntry] = []
     result.reserveCapacity(entries.count)
@@ -257,6 +282,9 @@ final class HarnessTranscript {
       switch entry {
       case .tool(let tool):
         toolIndexById[tool.id] = result.count
+        result.append(entry)
+      case .parentHandoff:
+        toolIndexById.removeAll()
         result.append(entry)
       case .toolContent(let id, _, let content):
         if let index = toolIndexById[id], case .tool(var tool) = result[index] {

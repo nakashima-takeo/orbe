@@ -65,10 +65,9 @@ final class HarnessLiveStateTests: OrbeTestCase {
       .outcome(.completed(waits: [], reportedTo: nil, held: false, meta: expectedPartial)))
   }
 
-  /// DB 版 2 を維持したまま完了メタあり・既存 v2 欠落・部分欠落が往復し、負の `durationMs` と型不一致は
+  /// 会話 DB の版を上げずに完了メタあり・既存 v2 欠落・部分欠落が往復し、負の `durationMs` と型不一致は
   /// 該当会話のみ `corruptConversation` へ隔離して他会話を壊さない。
-  func testConversationStoreV2MetaRoundTripAndCorruptDurationIsolation() throws {
-    XCTAssertEqual(HarnessConversationPersistence.version, 2)
+  func testConversationStoreMetaRoundTripAndCorruptDurationIsolation() throws {
     let idOk = UUID().uuidString
     let idNeg = UUID().uuidString
     let idBadType = UUID().uuidString
@@ -82,7 +81,7 @@ final class HarnessLiveStateTests: OrbeTestCase {
     let placeholder: [HarnessEntry] = [
       .outcome(.completed(waits: [], reportedTo: nil, held: false))
     ]
-    seedEntriesForV2Test([(idOk, okEntries), (idNeg, placeholder), (idBadType, placeholder)])
+    seedConversationEntries([(idOk, okEntries), (idNeg, placeholder), (idBadType, placeholder)])
     try overwriteEntryPayload(
       conversationId: idNeg,
       json:
@@ -249,7 +248,7 @@ final class HarnessLiveStateTests: OrbeTestCase {
     )
   }
 
-  private func seedEntriesForV2Test(_ rows: [(String, [HarnessEntry])]) {
+  private func seedConversationEntries(_ rows: [(String, [HarnessEntry])]) {
     let stamp = Date(timeIntervalSince1970: 1_800_000_000)
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }

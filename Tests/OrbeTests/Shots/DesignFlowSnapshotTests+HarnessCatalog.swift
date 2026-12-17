@@ -98,11 +98,12 @@ extension DesignFlowSnapshotTests {
         HarnessACPSelectOption(value: "claude-opus-4-6", name: "Claude Opus 4.6"),
         HarnessACPSelectOption(value: "claude-sonnet-4-5", name: "Claude Sonnet 4.5"),
       ])
+    let claudeOpts = HarnessModelCatalogResolvedOptions(
+      source: .cached, options: HarnessModelCatalog.sanitizeOptions(from: cachedChoice))
     let context = HarnessSettingsContext(
       configStore: configStore, workspaceId: UUID(), workspaceName: "orbe-dev",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
-      userRoot: userRoot,
-      cachedModelChoice: { kind in kind == .claude ? cachedChoice : nil })
+      userRoot: userRoot, resolveModelOptions: { $0 == .claude ? claudeOpts : .empty })
 
     let settings = makeCatalogFlowPalette(context: context)
     let entryIdx = try XCTUnwrap(settings.rootRowIndex(for: .subpalette(.harnessRoles)))

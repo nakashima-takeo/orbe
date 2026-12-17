@@ -139,8 +139,10 @@ extension WindowController {
         repositoryTarget: target,
         adapterResolver: harnessRuntime.adapterResolver,
         adapterCoordinator: harnessRuntime.adapterCoordinator,
-        cachedModelChoice: { [weak self] kind in
-          self?.harnessRuntime.hubRegistry.cachedModelChoice(for: kind)
+        resolveModelOptions: { [weak self] kind in
+          guard let self else { return .empty }
+          return HarnessModelCatalog.resolveOptions(
+            for: kind, hubRegistry: self.harnessRuntime.hubRegistry)
         },
         canInsertIntoComposer: { [weak self, weak openingWorkspace] in
           guard let self, let openingWorkspace, self.current === openingWorkspace else {

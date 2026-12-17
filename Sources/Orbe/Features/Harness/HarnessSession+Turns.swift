@@ -149,7 +149,7 @@ extension HarnessSession {
   }
 
   var hasContinuousActivity: Bool {
-    if process == .connecting || turn != nil { return true }
+    if isConnecting || turn != nil { return true }
     if !stopped, opening || hasStartingInbox { return true }
     return !waits.isEmpty && !waits.contains(where: Self.isUserWait) && !waits.contains(.parent)
   }
@@ -266,7 +266,7 @@ extension HarnessSession {
       }
     }
     guard let host, !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,
-      hasStartingInbox, process == .ready, connection != nil
+      !isHandoffInProgress, hasStartingInbox, process == .ready, connection != nil
     else { return false }
     return true
   }

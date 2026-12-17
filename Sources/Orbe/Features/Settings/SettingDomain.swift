@@ -17,6 +17,8 @@ enum SettingDomain {
   case pathTemplate
   /// エージェント起動コマンド（1 行のシェルコマンド文字列）。構文検証は `AgentLaunchCommand` に一本化する。
   case launchCommand(defaultCommand: String)
+  /// ハーネス CLI 別既定モデル ID。字句検証は `HarnessCatalogIdentifier.isValidModelName` に一本化する。
+  case modelName
 
   /// control config_list の type 提示。
   var typeName: String {
@@ -25,7 +27,7 @@ enum SettingDomain {
     case .toggle: return "bool"
     case .enumeration: return "enum"
     case .stringMap: return "map"
-    case .pathTemplate, .launchCommand: return "string"
+    case .pathTemplate, .launchCommand, .modelName: return "string"
     }
   }
 
@@ -62,6 +64,11 @@ enum SettingDomain {
         case .success(let normalized) = AgentLaunchCommand.validateForSave(s)
       else { return nil }
       return .string(normalized)
+    case .modelName:
+      guard let s = jsonValue as? String, HarnessCatalogIdentifier.isValidModelName(s) else {
+        return nil
+      }
+      return .string(s)
     }
   }
 
@@ -102,6 +109,13 @@ enum SettingDomain {
           forKey: key, in: c, debugDescription: "invalid agent launch command")
       }
       return .string(normalized)
+    case .modelName:
+      let raw = try c.decode(String.self, forKey: key)
+      guard HarnessCatalogIdentifier.isValidModelName(raw) else {
+        throw DecodingError.dataCorruptedError(
+          forKey: key, in: c, debugDescription: "invalid harness default model")
+      }
+      return .string(raw)
     case .stringMap: return .stringMap(try c.decode([String: String].self, forKey: key))
     }
   }

@@ -82,19 +82,19 @@ extension HarnessDiffAndMarkdownTests {
   /// 表示行の 2,000 スカラ上限（末尾 `"…"`）と Bidi／制御／行内改行の `\u{XXXX}` 可視化を守る。
   func testDiffBuilderEnforcesInputCapsScalarLimitAndVisualEscaping() {
     // 1. バイト上限（単体・合算）超過は LineDiff 前に inputTooLarge を返す。
-    let overBytes = String(repeating: "x", count: HarnessDiffBuilder.maxInputBytes + 1)
+    let overBytes = String(repeating: "x", count: HarnessDiffMetrics.maxInputBytes + 1)
     XCTAssertEqual(HarnessDiffBuilder.build(oldText: nil, newText: overBytes), .inputTooLarge)
-    let halfOver = String(repeating: "x", count: HarnessDiffBuilder.maxInputBytes / 2 + 1)
+    let halfOver = String(repeating: "x", count: HarnessDiffMetrics.maxInputBytes / 2 + 1)
     XCTAssertEqual(
       HarnessDiffBuilder.build(oldText: halfOver, newText: halfOver + "y"), .inputTooLarge)
 
     // 2. 行数上限（20,000 行）超過は inputTooLarge、ちょうど上限は通常処理。
-    let overLines = String(repeating: "a\n", count: HarnessDiffBuilder.maxInputLines + 1)
+    let overLines = String(repeating: "a\n", count: HarnessDiffMetrics.maxInputLines + 1)
     XCTAssertEqual(HarnessDiffBuilder.build(oldText: nil, newText: overLines), .inputTooLarge)
-    let exactLines = String(repeating: "a\n", count: HarnessDiffBuilder.maxInputLines)
+    let exactLines = String(repeating: "a\n", count: HarnessDiffMetrics.maxInputLines)
     let atCap = HarnessDiffBuilder.build(oldText: nil, newText: exactLines)
     XCTAssertFalse(atCap.isInputTooLarge)
-    XCTAssertEqual(atCap.addedCount, HarnessDiffBuilder.maxInputLines)
+    XCTAssertEqual(atCap.addedCount, HarnessDiffMetrics.maxInputLines)
     XCTAssertEqual(atCap.rows.count, HarnessDiffBuilder.defaultMaxDisplayRows)
 
     // 3. 1 行 2,000 スカラ上限と末尾 "…"（エスケープ展開の途中切り防止含む）。

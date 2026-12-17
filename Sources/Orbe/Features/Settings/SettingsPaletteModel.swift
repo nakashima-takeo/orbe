@@ -42,6 +42,7 @@ import SwiftUI
   // ドリル遷移（drillIn/returnTo*）を `SettingsPaletteModel+Navigation` へ分離するため internal。
   enum Mode {
     case root, font, tabTitleFont, emojiFont, theme, agent, harnessDefaultAgent,
+      harnessDefaultModels, harnessDefaultModel(HarnessAgentKind),
       harnessApprovalPolicy,
       agentLaunchCommands, agentStates, agentIcon(AgentStateIcon.Kind), worktreeDirPresets,
       worktreeDirCustom, language, update, notificationSound, notificationSoundCustom, subpalette
@@ -54,6 +55,7 @@ import SwiftUI
     case sectionHeader(RootSection)
     case setting(SettingDescriptor)
     case agentLaunchCommands  // デフォルトエージェント直下の集約行（3 エージェントを起動コマンド編集画面へ）。
+    case harnessDefaultModels  // ハーネスの既定 CLI 直下の集約行（3 CLI の既定モデル設定へ）。
     case subpalette(SettingsSubpaletteEntry)
     case language  // レジストリ非経由の特別行（UI 言語のドリルイン）。
     case update  // レジストリ非経由の特別行（アップデートのドリルイン）。
@@ -77,6 +79,13 @@ import SwiftUI
 
   /// パレット 1 開封ごとのハーネス可変セッション（非同期件数集計と入口配列を専有）。
   @ObservationIgnored let harnessSession: HarnessSettingsSession?
+  /// テスト・プレビュー用の統合モデルカタログ注入 seam（未指定時は `harnessSession?.context.modelCatalog`）。
+  @ObservationIgnored let harnessModelCatalogProvider:
+    ((EffectiveSettings) -> HarnessModelCatalogSnapshot)?
+  /// 既定モデル 2 段ドリル入場時に 1 回だけ取得して保持する統合モデルカタログ（未配線時は nil）。
+  @ObservationIgnored var harnessModelCatalogSnapshot: HarnessModelCatalogSnapshot?
+  /// 既定モデル 2 段目の表示行種別（選択 index → 行種別の対応）。
+  var harnessDefaultModelPickerRows: [HarnessModelPickerRows.RowKind] = []
   /// ルートのハーネスセクションへ登録する委譲サブパレット入口。
   let harnessEntries: [SettingsSubpaletteEntry]
   /// 現在開いている委譲サブパレットのコントローラ（単一スロット）。
@@ -190,6 +199,7 @@ import SwiftUI
     cmdTapPermissionGranted: (() -> Bool)? = nil, hasResolvedCatalog: Bool = true,
     harnessContext: HarnessSettingsContext? = nil,
     harnessEntries: [SettingsSubpaletteEntry]? = nil,
+    harnessModelCatalog: ((EffectiveSettings) -> HarnessModelCatalogSnapshot)? = nil,
     workspaceId: UUID? = nil
   ) {
     self.workspaceId = workspaceId ?? harnessContext?.workspaceId ?? UUID()
@@ -203,6 +213,7 @@ import SwiftUI
     self.cmdTapPermissionGranted = cmdTapPermissionGranted
     let session = harnessContext.map { ctx in MainActor.assumeIsolated { ctx.makeSession() } }
     self.harnessSession = session
+    self.harnessModelCatalogProvider = harnessModelCatalog
     self.harnessEntries =
       harnessEntries ?? session.map { s in MainActor.assumeIsolated { s.entries } } ?? []
     render.onScrimTap = { [weak self] in self?.dismissFromSubpalette() }
@@ -273,6 +284,13 @@ import SwiftUI
         leaveActiveSubpalette()
       }
     }
+    switch m {
+    case .harnessDefaultModels, .harnessDefaultModel:
+      break
+    default:
+      harnessModelCatalogSnapshot = nil
+      harnessDefaultModelPickerRows = []
+    }
     render.clearScrollEdgeRequest()
     // 通知音の面へ入るたび試聴対象を「完了」へ戻す（前回の対象を持ち越さない）。
     if case .notificationSound = m { previewEvent = .done }
@@ -302,6 +320,8 @@ import SwiftUI
     case .theme: rebuildTheme()
     case .agent: rebuildAgent()
     case .harnessDefaultAgent: rebuildHarnessDefaultAgent()
+    case .harnessDefaultModels: rebuildHarnessDefaultModels()
+    case .harnessDefaultModel(let kind): rebuildHarnessDefaultModel(kind: kind)
     case .harnessApprovalPolicy: rebuildHarnessApprovalPolicy()
     case .agentLaunchCommands: rebuildAgentLaunchCommands()
     case .agentStates: rebuildAgentStates()

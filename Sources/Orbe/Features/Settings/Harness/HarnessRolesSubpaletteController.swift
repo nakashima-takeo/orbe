@@ -31,7 +31,7 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
     case assignmentEditRow(HarnessRoleAssignmentRows.AssignmentEditRowKind)
     case modelPickerInitial
     case modelPickerFirstEnabled
-    case modelPickerRow(HarnessRoleAssignmentRows.ModelPickerRowKind)
+    case modelPickerRow(HarnessModelPickerRows.RowKind)
   }
 
   let context: HarnessSettingsContext
@@ -44,7 +44,7 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
   var catalogRows: [HarnessRoleRows.CatalogRowKind] = []
   var assignmentListRows: [HarnessRoleRows.AssignmentListRowKind] = []
   var assignmentEditRows: [HarnessRoleAssignmentRows.AssignmentEditRowKind] = []
-  var modelPickerRows: [HarnessRoleAssignmentRows.ModelPickerRowKind] = []
+  var modelPickerRows: [HarnessModelPickerRows.RowKind] = []
   var overviewError: String?
   var detailError: String?
   var assignmentError: String?

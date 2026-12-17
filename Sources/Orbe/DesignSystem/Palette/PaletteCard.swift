@@ -249,7 +249,13 @@ struct PaletteCard: View {
       }
       queryField
         .padding(.leading, model.fieldVisible ? Theme.Space.beat : 0)
-        .frame(maxWidth: model.fieldVisible ? .infinity : 0)
+        // 右端ピルと併存時に HStack が残り幅を折半してピルを早期省略するのを防ぎつつ、
+        // 長いピルでも入力欄が潰れない最小幅を保つ。
+        .frame(
+          minWidth: model.fieldVisible ? 92 : 0,
+          maxWidth: model.fieldVisible ? .infinity : 0
+        )
+        .layoutPriority(-1)
         .opacity(model.fieldVisible ? 1 : 0)
         .allowsHitTesting(model.fieldVisible)
       // ヘッダ右端の表示専用ピル（Attention の `⌘⌘`・設定編集のスコープ表示）。opt-in。

@@ -43,7 +43,8 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
     dir: URL?,
     userRoot: URL? = nil,
     workspaceId: UUID = UUID(),
-    cachedModelChoice: @escaping (HarnessAgentKind) -> HarnessModelChoice? = { _ in nil }
+    resolveModelOptions:
+      @escaping (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions = { _ in .empty }
   ) -> HarnessSettingsContext {
     let target = dir.flatMap { HarnessRepositoryTarget.resolve(path: $0.path) }
     let resolvedUserRoot =
@@ -60,7 +61,15 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
       userRoot: resolvedUserRoot,
       scheduleDebounce: { _, _ in {} },
       copyToClipboard: { _ in },
-      cachedModelChoice: cachedModelChoice)
+      resolveModelOptions: resolveModelOptions)
+  }
+
+  func cachedModelResolver(
+    _ choice: HarnessModelChoice, for target: HarnessAgentKind
+  ) -> (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions {
+    let resolved = HarnessModelCatalogResolvedOptions(
+      source: .cached, options: HarnessModelCatalog.sanitizeOptions(from: choice))
+    return { kind in kind == target ? resolved : .empty }
   }
 
   func openRoles(

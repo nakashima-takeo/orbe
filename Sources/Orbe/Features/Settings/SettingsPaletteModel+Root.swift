@@ -28,6 +28,7 @@ extension SettingsPaletteModel {
     case scope
     case setting(SettingID)
     case agentLaunchCommands
+    case harnessDefaultModels
     case subpalette(SettingsSubpaletteID)
     case language
     case update
@@ -50,6 +51,7 @@ extension SettingsPaletteModel {
       .workflow
     case .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
       .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
+      .harnessDefaultModelClaude, .harnessDefaultModelCodex, .harnessDefaultModelAgy,
       .notificationSoundCustomDone, .notificationSoundCustomWaiting,
       .notificationSoundCustomWaitingSameAsDone:
       nil
@@ -67,6 +69,7 @@ extension SettingsPaletteModel {
       for descriptor in descriptors {
         rows.append(.setting(descriptor))
         if descriptor.id == .defaultAgent { rows.append(.agentLaunchCommands) }
+        if descriptor.id == .harnessDefaultAgent { rows.append(.harnessDefaultModels) }
       }
     }
     if !harnessEntries.isEmpty {
@@ -153,16 +156,17 @@ extension SettingsPaletteModel {
         label: localization.string(d.labelKey) + "  " + rootValueDisplay(d), chevron: d.isDrillIn,
         inherited: inherited, detail: note)
     case .agentLaunchCommands:
-      let inherited =
-        values.scope == .workspace && values.workspaceOverriddenAgentLaunchCommands.isEmpty
-      let note =
-        inherited
-        ? localization.string(.settingsInheritedNote)
-        : values.agentLaunchCommandsWorkspaceOverrideNote(localization)
-      return PaletteModel.RowItem(
-        label: localization.string(.settingsAgentCmds) + "  "
-          + values.agentLaunchCommandsSummary(localization),
-        chevron: true, inherited: inherited, detail: note)
+      return makeAggregateRootRowItem(
+        labelKey: .settingsAgentCmds,
+        summary: values.agentLaunchCommandsSummary(localization),
+        hasWorkspaceOverride: !values.workspaceOverriddenAgentLaunchCommands.isEmpty,
+        workspaceNote: values.agentLaunchCommandsWorkspaceOverrideNote(localization))
+    case .harnessDefaultModels:
+      return makeAggregateRootRowItem(
+        labelKey: .settingsHarnessDefaultModels,
+        summary: values.harnessDefaultModelsSummary(localization),
+        hasWorkspaceOverride: !values.workspaceOverriddenHarnessDefaultModels.isEmpty,
+        workspaceNote: values.harnessDefaultModelsWorkspaceOverrideNote(localization))
     case .subpalette(let entry):
       return PaletteModel.RowItem(
         label: localization.string(entry.labelKey), chevron: true,
@@ -189,6 +193,16 @@ extension SettingsPaletteModel {
     }
   }
 
+  private func makeAggregateRootRowItem(
+    labelKey: L10nKey, summary: String, hasWorkspaceOverride: Bool, workspaceNote: String?
+  ) -> PaletteModel.RowItem {
+    let inherited = values.scope == .workspace && !hasWorkspaceOverride
+    let note = inherited ? localization.string(.settingsInheritedNote) : workspaceNote
+    return PaletteModel.RowItem(
+      label: localization.string(labelKey) + "  " + summary,
+      chevron: true, inherited: inherited, detail: note)
+  }
+
   /// root 行の絞り込み対象テキスト（ラベル本体のみ。現在値・（継承）は含めず値変動で一致が揺れない）。
   private func rootSearchText(_ row: RootRow) -> String {
     switch row {
@@ -196,6 +210,7 @@ extension SettingsPaletteModel {
     case .sectionHeader: return ""
     case .setting(let d): return localization.string(d.labelKey)
     case .agentLaunchCommands: return localization.string(.settingsAgentCmds)
+    case .harnessDefaultModels: return localization.string(.settingsHarnessDefaultModels)
     case .subpalette(let entry): return localization.string(entry.labelKey)
     case .language: return localization.string(.settingsLanguageLabel)
     case .update: return localization.string(.settingsUpdateLabel)
@@ -232,6 +247,7 @@ extension SettingsPaletteModel.RootRow {
     case .sectionHeader: nil
     case .setting(let d): .setting(d.id)
     case .agentLaunchCommands: .agentLaunchCommands
+    case .harnessDefaultModels: .harnessDefaultModels
     case .subpalette(let entry): .subpalette(entry.id)
     case .language: .language
     case .update: .update
