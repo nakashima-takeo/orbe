@@ -163,7 +163,7 @@ final class HarnessUsageEngineTests: OrbeTestCase {
   }
 
   /// ストリームは表示中セッションの使用量だけを示し、別セッションの変化では表示を変えない。
-  /// 表示セッションを切り替えると、そのセッションの値に追従する。
+  /// 表示セッションを切り替えると、そのセッションの値に追従する。会話がライブでなくなると使用量を示さない。
   func testStreamProjectsDisplayedSessionContextUsage() throws {
     let usageS1 = HarnessContextUsage(usedTokens: 1000, contextWindowSize: 200000, cost: nil)
     let usageS2 = HarnessContextUsage(usedTokens: 5000, contextWindowSize: 400000, cost: nil)
@@ -202,6 +202,13 @@ final class HarnessUsageEngineTests: OrbeTestCase {
     pumpMain(until: { stream.displayedContextUsage?.usedTokens == 2000 })
     stream.handleHubEvent(.contextUsageChanged(sessionId: "s9", usage: usageS2))
     XCTAssertEqual(stream.displayedContextUsage?.usedTokens, 2000, "別セッションの変化は表示に反映しない")
+
+    hub.submitHuman("!crash 1 boom")
+    pumpMain(until: {
+      if case .failed = body.binding { return true }
+      return false
+    })
+    XCTAssertNil(stream.displayedContextUsage, "終了した会話の使用量は示さない")
   }
 
   /// 残量取得中の CLI はアダプタ管理から使用中に見え、取得が終わると解放される。終了待ちの対象にも入る。
