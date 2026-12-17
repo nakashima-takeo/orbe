@@ -6,13 +6,13 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 AppKit `HarnessComposerFooterView` / `HarnessComposerTextField` のマウント統合（履歴・補完確定・
+/// 実 AppKit `HarnessComposerCardView` / `HarnessComposerTextField` のマウント統合（履歴・補完確定・
 /// `isSyncing` 再入抑止・`discardUndo` 別 `undo()`・IME 変換・6 行 `sizeThatFits` 上限）および
 /// `/` 補完の非同期境界（`Esc` 後非復活・同一クエリ明示選択維持・履歴ブラウズ中抑止・フォーカス再読込）を守る。
 extension HarnessComposerAndInterruptTests {
-  /// 実 `HarnessComposerFooterView` マウント経由で、履歴（`isSyncing` 再入抑止＋`discardUndo: true`）・
+  /// 実 `HarnessComposerCardView` マウント経由で、履歴（`isSyncing` 再入抑止＋`discardUndo: true`）・
   /// `/` 補完確定（`onCommit`＋`discardUndo: false` `undo()`）・IME 変換・6 行 `sizeThatFits` 上限を検証する。
-  func testComposerFooterViewAppKitIntegrationHistoryCompletionUndoIMEAndSixLineCap() throws {
+  func testComposerCardViewAppKitIntegrationHistoryCompletionUndoIMEAndSixLineCap() throws {
     let sharedSkill = HarnessRuntimeSkill(
       definition: HarnessSkillDefinition(name: "shared", directory: "/s", body: ""),
       description: "shared", source: .user, overridesUser: false)
@@ -28,10 +28,12 @@ extension HarnessComposerAndInterruptTests {
       contentRect: NSRect(x: 0, y: 0, width: 640, height: 320),
       styleMask: [.borderless], backing: .buffered, defer: false)
     let hosting = NSHostingView(
-      rootView: HarnessComposerFooterView(model: stream.composer, stream: stream)
-        .frame(width: 640)
-        .environment(\.localization, LocalizationStore(language: .ja))
-        .environment(\.chromeFontResolver, ChromeFontResolver())
+      rootView: HarnessComposerCardView(
+        composer: stream.composer, inquiryDock: stream.inquiryDock, stream: stream
+      )
+      .frame(width: 640)
+      .environment(\.localization, LocalizationStore(language: .ja))
+      .environment(\.chromeFontResolver, ChromeFontResolver())
     )
     window.contentView = hosting
     window.onFirstResponderChange = { [weak stream] responder in

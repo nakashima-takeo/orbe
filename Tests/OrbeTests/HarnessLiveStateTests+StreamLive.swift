@@ -9,8 +9,9 @@ import XCTest
 /// 非表示子の無変化チャンク抑止・ツール切替時の Observation 隔離更新・表示中セッションの思考抜粋 1 行目追随を守る。
 extension HarnessLiveStateTests {
   /// 実 `HarnessHub` + `HarnessTabBody` + `HarnessStreamModel` 結合で、非表示子の無変化チャンクでは
-  /// すべての公開プロパティへ更新通知が発火せず、ツール切替時のみ確定履歴・進行中・セッション一覧に触れず
-  /// `liveActivity` だけが差分更新されること、および `inspectSession` 切替時の追随を守る。
+  /// すべての公開プロパティへ更新通知が発火せず、ツール切替時のみ確定履歴・進行中・セッション一覧・
+  /// ライブ表示の粗い真偽（`showsLiveStrip`・`isDisplayedStreaming`）に触れず `liveActivity` だけが
+  /// 差分更新されること、および `inspectSession` 切替時の追随を守る。
   func testStreamModelUpdatesLiveActivityFromHiddenChildWithoutRebuildingCommitted() throws {
     let dir = TestScratch.caseDir
     let gateOut = dir.appendingPathComponent("stream-child-out").path
@@ -150,6 +151,10 @@ extension HarnessLiveStateTests {
     let swapCommitted = trackObservation { _ = stream.displayedCommittedItems }
     let swapPending = trackObservation { _ = stream.displayedPendingItems }
     let swapSessions = trackObservation { _ = stream.sessions }
+    let swapCoarse = trackObservation {
+      _ = stream.showsLiveStrip
+      _ = stream.isDisplayedStreaming
+    }
     FileManager.default.createFile(atPath: gateTool2, contents: Data())
     pumpMain(
       until: {
@@ -163,6 +168,7 @@ extension HarnessLiveStateTests {
     XCTAssertFalse(swapCommitted.get(), "非表示子のツール切替で確定履歴を再構築しない")
     XCTAssertFalse(swapPending.get(), "非表示子のツール切替で親の進行中表示に触れない")
     XCTAssertFalse(swapSessions.get(), "非表示子のツール切替で sessions を再代入しない")
+    XCTAssertFalse(swapCoarse.get(), "詳細だけの更新ではカード外枠・生成中キャレットの粗い真偽へ通知しない")
 
     // 3. 表示中セッションを s2 へ切り替えると .active へ即追随し、親復帰→完了で .hidden になる。
     stream.inspectSession("s2")
@@ -174,11 +180,13 @@ extension HarnessLiveStateTests {
     }
     stream.inspectSession(nil)
     XCTAssertEqual(stream.activeDisplayedSessionId, "s1")
+    XCTAssertTrue(stream.showsLiveStrip)
 
     FileManager.default.createFile(atPath: gateDone, contents: Data())
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
     XCTAssertEqual(stream.liveActivity.displayedPhase, .completed)
     XCTAssertEqual(stream.liveActivity.mode, .hidden)
+    XCTAssertFalse(stream.showsLiveStrip, "ライブ表示が消えればライブキャップも畳む")
   }
 
   private func trackObservation(_ access: () -> Void) -> LockedBox<Bool> {

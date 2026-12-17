@@ -36,14 +36,10 @@ extension WindowController {
     body.hostView.streamModel = streamModel
 
     let hostingView = NSHostingView(
-      rootView: HarnessTabScreenView(
-        model: streamModel,
-        dock: { HarnessInquiryDockView(model: streamModel.inquiryDock, stream: streamModel) },
-        footer: { HarnessComposerFooterView(model: streamModel.composer, stream: streamModel) }
-      )
-      .environment(\.chromeTranslucency, chromeTranslucency)
-      .environment(\.localization, localization)
-      .environment(\.chromeFontResolver, fontResolver)
+      rootView: HarnessTabScreenView(model: streamModel)
+        .environment(\.chromeTranslucency, chromeTranslucency)
+        .environment(\.localization, localization)
+        .environment(\.chromeFontResolver, fontResolver)
     )
     body.hostView.setContent(hostingView)
   }

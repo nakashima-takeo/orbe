@@ -324,6 +324,7 @@ extension HarnessStreamEntryMapper {
     switch state {
     case .done: return .done
     case .failed: return .failure
+    case .cancelled: return .warning
     default: return .idle
     }
   }

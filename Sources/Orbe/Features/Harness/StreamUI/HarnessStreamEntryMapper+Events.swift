@@ -1,6 +1,6 @@
 import Foundation
 
-/// `HarnessStreamEntryMapper` の質問・組・モデル・膠着・結果・中断・接続・休止・未配信ログ写像。
+/// `HarnessStreamEntryMapper` の質問・組・モデル・膠着・中断・接続・休止・未配信ログ写像。
 extension HarnessStreamEntryMapper {
   static func mapAskParentAccepted(
     id: String,
@@ -218,35 +218,6 @@ extension HarnessStreamEntryMapper {
       id: id, dot: .warning, verb: .key(.harnessLogVerbWarning),
       main: .formatString(.harnessLogDeadlockMain, joined),
       note: .key(.harnessLogNoteDeadlock), isWarningEmphasis: true, bodyBlocks: body.build())
-  }
-
-  static func mapOutcome(id: String, outcome: HarnessTurnOutcome) -> HarnessStreamLogItem? {
-    switch outcome {
-    case .completed(_, _, let held, _):
-      guard held else { return nil }
-      return makeLog(
-        id: id, dot: .idle, verb: .key(.harnessLogVerbReport),
-        main: .key(.harnessLogReportDeferredMain), note: .key(.harnessLogNoteReportDeferred))
-    case .cancelled(let cause):
-      return makeLog(
-        id: id, dot: .warning, verb: .key(.harnessLogVerbCancelled),
-        main: .key(cancelCauseKey(cause)))
-    case .failed(let reason, let waits):
-      var body = BodyBuilder()
-      body.appendCode(reason)
-      for wait in waits { body.appendDetailLine(waitDetail(wait)) }
-      let note: HarnessDisplayText? =
-        waits.isEmpty
-        ? nil
-        : .plural(
-          count: waits.count,
-          one: .harnessLogNoteWaitsCountOne,
-          other: .harnessLogNoteWaitsCountOther)
-      return makeLog(
-        id: id, dot: .failure, verb: .key(.harnessLogVerbFailed),
-        main: .raw(HarnessTextSanitizer.sanitizeTitle(reason, limit: 100)),
-        note: note, bodyBlocks: body.build())
-    }
   }
 
   static func mapCancelled(

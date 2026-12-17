@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// ハーネス画面の単一関門キー裁定・フォーカス操作・送信・会話中断＆回収復元・`u11` 入力挿入。
+/// ハーネス画面のフォーカス操作・確認待ち中の予約入力展開・送信・会話中断＆回収復元・`u11` 入力挿入。
 extension HarnessStreamModel {
   var canAcceptComposerInsertion: Bool { isLive }
 
@@ -84,17 +84,24 @@ extension HarnessStreamModel {
       focusCoordinator.evacuateOtherInStatePanel(in: hostView)
     }
     if before.previousScreenMode.hasBanner, screenMode.isStream, !screenMode.hasBanner {
-      focusCoordinator.evacuateOtherInBanner(in: hostView, isLive: isLive)
+      focusCoordinator.evacuateOtherInBanner(
+        in: hostView, isLive: isLive, hasActiveInquiry: hasActiveInquiry,
+        showsComposerInput: showsComposerInput)
+    }
+    if !before.hadInquiries, !inquiryDock.inquiries.isEmpty {
+      collapseComposerOnInquiryArrival(in: hostView)
     }
     if !before.wasLive, isLive {
       focusCoordinator.applyLiveLandingIfOwned(
         in: hostView,
         isLive: isLive,
         hasInquiries: !inquiries.isEmpty,
-        isOtherInputAvailable: inquiryDock.isOtherInputAvailable
+        isOtherInputAvailable: inquiryDock.isOtherInputAvailable,
+        showsComposerInput: showsComposerInput
       )
     }
     if before.hadInquiries, inquiryDock.inquiries.isEmpty {
+      updateComposerExpandedDuringInquiry(false)
       focusCoordinator.handleInquiriesEmptied(in: hostView, isLive: isLive)
     } else if isLive, before.hadInquiries, !inquiryDock.inquiries.isEmpty,
       inquiryDock.activeInquiryId != before.previousActiveInquiryId
@@ -107,6 +114,33 @@ extension HarnessStreamModel {
     }
   }
 
+  /// 問い合わせ 0→1 到着時の入力欄の扱い。下書きが空かつ非変換なら畳み、入力欄に焦点があればホストへ
+  /// 同期退避する（確認カードへは移さない）。下書き入力中・変換中は展開を保って作業を妨げない。
+  private func collapseComposerOnInquiryArrival(in hostView: HarnessTabHostView?) {
+    if composer.draft.isEmpty, !composer.isComposing {
+      focusCoordinator.evacuateComposerToHostOnInquiryArrival(in: hostView)
+      updateComposerExpandedDuringInquiry(false)
+    } else {
+      updateComposerExpandedDuringInquiry(true)
+    }
+  }
+
+  /// 確認待ち中の予約入力欄を開閉する。閉じるときは入力欄の焦点を確認カードへ同期退避してからアンマウントし、
+  /// 開くときに `focus` なら入力欄のマウントを待って着地させる。
+  func setComposerExpandedDuringInquiry(_ expanded: Bool, focus: Bool = false) {
+    guard hasActiveInquiry else { return }
+    let hostView = boundBody?.hostView
+    if expanded {
+      updateComposerExpandedDuringInquiry(true)
+      if focus {
+        focusCoordinator.requestComposerFocus(in: hostView)
+      }
+    } else {
+      focusCoordinator.evacuateComposerToDockOnManualCollapse(in: hostView)
+      updateComposerExpandedDuringInquiry(false)
+    }
+  }
+
   func syncFirstResponder(_ responder: NSResponder?) {
     focusCoordinator.sync(firstResponder: responder)
   }
@@ -115,12 +149,17 @@ extension HarnessStreamModel {
     focusCoordinator.resolveFocusTarget(
       isLive: isLive,
       hasInquiries: !inquiries.isEmpty,
-      isOtherInputAvailable: inquiryDock.isOtherInputAvailable
+      isOtherInputAvailable: inquiryDock.isOtherInputAvailable,
+      showsComposerInput: showsComposerInput
     )
   }
 
+  /// 入力欄へ移る。確認待ちで畳んでいれば展開し、マウントを待って着地させる。
   func focusComposer() {
-    focusCoordinator.focusComposer(in: boundBody?.hostView)
+    if hasActiveInquiry {
+      updateComposerExpandedDuringInquiry(true)
+    }
+    focusCoordinator.requestComposerFocus(in: boundBody?.hostView)
   }
 
   func focusInquiryDock() {
@@ -134,11 +173,15 @@ extension HarnessStreamModel {
   }
 
   func handleComposerTextViewAttached() {
+    let hostView = boundBody?.hostView
+    focusCoordinator.applyPendingComposerFocusIfOwned(
+      in: hostView, isLive: isLive, showsComposerInput: showsComposerInput)
     focusCoordinator.applyLiveLandingIfOwned(
-      in: boundBody?.hostView,
+      in: hostView,
       isLive: isLive,
       hasInquiries: !inquiries.isEmpty,
-      isOtherInputAvailable: inquiryDock.isOtherInputAvailable
+      isOtherInputAvailable: inquiryDock.isOtherInputAvailable,
+      showsComposerInput: showsComposerInput
     )
   }
 
@@ -168,42 +211,6 @@ extension HarnessStreamModel {
   func openSessionsPalette() {
     guard !sessions.isEmpty else { return }
     actions.onOpenSessionsPalette()
-  }
-
-  /// 主窓 `OrbeWindow.sendEvent` 単一関門から届く非変換時 `.keyDown` を優先順に一元裁定する。
-  func handleLocalKeyDown(_ event: NSEvent) -> Bool {
-    if let streamAction = HarnessStreamKeyAction.localKeyDown(for: event) {
-      composer.disarmInterrupt()
-      performKeyAction(streamAction)
-      return true
-    }
-
-    let responder = focusCoordinator.responderKind(for: event, in: boundBody?.hostView)
-
-    if let controlKey = HarnessStreamKeyAction.localControlKey(for: event) {
-      switch controlKey {
-      case .escape:
-        return handleEscapeKey(event, responder: responder)
-      case .controlC:
-        return handleControlCKey(event, responder: responder)
-      case .tab:
-        return handleTabKey(forward: true, responder: responder)
-      case .backtab:
-        return handleTabKey(forward: false, responder: responder)
-      }
-    }
-
-    if responder == .dock {
-      if let dockKey = HarnessStreamKeyAction.dockKey(for: event) {
-        inquiryDock.handleDockKey(dockKey, isRepeat: event.isARepeat)
-      }
-      return true
-    }
-
-    if composer.isInterruptArmed {
-      composer.disarmInterrupt()
-    }
-    return false
   }
 
   func handleComposerMoveCommand(_ command: MessageTextView.KeyCommand) -> Bool {
@@ -273,101 +280,12 @@ extension HarnessStreamModel {
   /// `u11` スキル詳細の「入力欄へ挿入」から呼ばれる公開挿入口。
   func insertIntoComposer(_ text: String) {
     guard canAcceptComposerInsertion else { return }
+    if hasActiveInquiry {
+      updateComposerExpandedDuringInquiry(true)
+    }
     focusCoordinator.composerTextView?.confirmComposition()
     composer.insertPrefix(text)
-    focusCoordinator.preferComposer()
-    focusCoordinator.applyFocusIfOwned(focusCoordinator.composerTextView, in: boundBody?.hostView)
-  }
-
-  // MARK: - Private Key Handlers
-
-  private func isSlashPopupActive(for responder: HarnessFocusCoordinator.ResponderKind) -> Bool {
-    isLive && composer.isSlashPopupOpen && responder == .composer
-  }
-
-  private func handleEscapeKey(
-    _ event: NSEvent,
-    responder: HarnessFocusCoordinator.ResponderKind
-  ) -> Bool {
-    if event.isARepeat { return true }
-    if isSlashPopupActive(for: responder) {
-      composer.dismissSlashPopup()
-      return true
-    }
-    if responder == .dockOther {
-      focusInquiryDock()
-      return true
-    }
-    if responder == .dock {
-      focusComposer()
-      return true
-    }
-    if isLive, inquiries.isEmpty, hasRunningTurn {
-      if composer.handleInterruptEscape() {
-        interruptConversation()
-      }
-      return true
-    }
-    return true
-  }
-
-  private func handleControlCKey(
-    _ event: NSEvent,
-    responder: HarnessFocusCoordinator.ResponderKind
-  ) -> Bool {
-    if event.isARepeat { return true }
-    guard isLive, !isSlashPopupActive(for: responder), inquiries.isEmpty, hasRunningTurn else {
-      return false
-    }
-    switch responder {
-    case .composer:
-      guard (focusCoordinator.composerTextView?.selectedRange().length ?? 0) == 0 else {
-        return false
-      }
-      interruptConversation()
-      return true
-    case .host:
-      interruptConversation()
-      return true
-    case .dock, .dockOther, .other:
-      return false
-    }
-  }
-
-  private func handleTabKey(
-    forward: Bool,
-    responder: HarnessFocusCoordinator.ResponderKind
-  ) -> Bool {
-    let delta = forward ? 1 : -1
-    switch responder {
-    case .composer:
-      if composer.isSlashPopupOpen {
-        composer.completeSlashSelection(via: .tab)
-      } else if isLive, !inquiries.isEmpty {
-        focusInquiryDock()
-      }
-      return true
-    case .dock:
-      if inquiries.count > 1 {
-        inquiryDock.cycleInquiry(delta: delta)
-      } else if inquiries.count == 1 {
-        focusComposer()
-      }
-      return true
-    case .dockOther:
-      if inquiries.count > 1 {
-        inquiryDock.cycleInquiry(delta: delta)
-      }
-      focusInquiryDock()
-      return true
-    case .host, .other:
-      if isLive, !inquiries.isEmpty {
-        focusInquiryDock()
-      } else if isLive {
-        focusComposer()
-      }
-      return true
-    }
+    focusCoordinator.requestComposerFocus(in: boundBody?.hostView)
   }
 
   private func scrollToBottom(in sessionId: String) {
