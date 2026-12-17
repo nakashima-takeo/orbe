@@ -127,7 +127,8 @@ private struct HarnessLiveChildChip: View {
       HStack(spacing: Theme.Space.tick) {
         HarnessSessionStateGlyph(
           state: chip.state,
-          isSuspended: !chip.isConnected,
+          isSuspended: HarnessSessionPresentation.isSuspended(
+            state: chip.state, isConnected: chip.isConnected),
           size: Theme.Layout.harnessLiveChipGlyphSize
         )
         Text(

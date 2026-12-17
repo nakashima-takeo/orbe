@@ -63,20 +63,31 @@ final class HarnessComposerCardTests: OrbeTestCase {
       "報告保留の完了には完了メタを出さない")
   }
 
-  /// 表示内容の消去で、ライブキャップと生成中キャレットの粗い真偽も畳む。
-  func testStreamContentResetClearsLiveCoarseFlags() {
-    let model = HarnessStreamModel.preview(
-      screenMode: .stream(banner: nil),
-      sessions: [Self.rootSession(state: .working)],
-      pendingBySession: ["s1": [.message(text: "生成中の回答")]]
-    )
-    XCTAssertTrue(model.showsLiveStrip)
-    XCTAssertTrue(model.isDisplayedStreaming)
+  /// 生成中のライブ接続が表示不能へ切り替わり表示内容を消去するとき、ライブキャップと生成中キャレットの
+  /// 粗い真偽も畳む。
+  func testUnavailableSwitchFromLiveStreamingClearsLiveCoarseFlags() throws {
+    typealias Support = HarnessEngineTestSupport
+    let hub = try Support.awaitMain { try await HarnessHub.start(Support.makeOptions()) }
+    defer { Support.shutdown(hub) }
+    let body = HarnessTabBody(
+      conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
+      cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())
+    defer { body.detachForClose() }
+    let stream = HarnessStreamModel(body: body)
+    body.onChange = { [weak stream] change in
+      MainActor.assumeIsolated { stream?.handleBodyChange(change) }
+    }
+    body.attachHub(hub)
 
-    model.clearStreamContent()
-    XCTAssertEqual(model.liveActivity, .hidden)
-    XCTAssertFalse(model.showsLiveStrip, "表示内容の消去でライブキャップを畳む")
-    XCTAssertFalse(model.isDisplayedStreaming, "表示内容の消去で生成中キャレットを消す")
+    hub.submitHuman("!say 生成中の回答\n!hang")
+    pumpMain(
+      until: { stream.showsLiveStrip && stream.isDisplayedStreaming }, timeout: Support.timeout,
+      "生成中の回答でライブキャップと生成中キャレットが立つ")
+
+    body.binding = .unavailable(.corruptConversation)
+    XCTAssertEqual(stream.liveActivity, .hidden)
+    XCTAssertFalse(stream.showsLiveStrip, "表示不能への切替でライブキャップを畳む")
+    XCTAssertFalse(stream.isDisplayedStreaming, "表示不能への切替で生成中キャレットを消す")
   }
 
   /// 問い合わせ 0→1 到着時、空の下書きかつ非変換なら入力欄を畳み、下書きがあるか IME 変換中なら展開を保つ。

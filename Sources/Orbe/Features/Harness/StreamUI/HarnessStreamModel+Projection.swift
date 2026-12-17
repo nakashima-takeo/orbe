@@ -107,7 +107,7 @@ extension HarnessStreamModel {
     displayedPendingItems = HarnessStreamEntryMapper.mapPending(pending, context: context)
   }
 
-  func clearStreamContent() {
+  private func clearStreamContent() {
     displayedSessionMeta = nil
     displayedCommittedItems = []
     displayedPendingItems = []
@@ -165,7 +165,7 @@ extension HarnessStreamModel {
         label: label,
         meta: meta,
         state: node.state,
-        isSuspended: isCurrent && node.isSuspended,
+        isSuspended: node.isSuspended,
         isCurrent: isCurrent
       )
     }
