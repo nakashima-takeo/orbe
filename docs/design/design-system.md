@@ -356,7 +356,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `type.harnessInquiryBody` | 12.5 / regular / sans | 確認カードの質問本文と選択肢名 |
 | `type.harnessInquiryDescription` | 11 / regular / sans | 選択肢補足・その他入力欄・送信待ち・補完説明 |
 | `type.harnessInquirySource` | 11.5 / regular / sans | 確認カードの発生元・種別タグ・裏稼働リンク・ヒント・切り詰め通知などの日本語補助文 |
-| `type.harnessInquiryCommand` | 11.5 / regular / mono | 許可型確認カードのコマンド・確認材料・キー案内 |
+| `type.harnessInquiryCommand` | 11.5 / regular / mono | 許可型確認カードのコマンド・確認材料 |
 | `type.harnessSlashCommand` | 11.5 / medium / mono | / 補完候補のコマンド・スキル名 |
 | `type.harnessToolbar` | 11.5 / regular / sans | ツールバーの日本語ラベル |
 | `type.harnessToolbarMono` | 11.5 / regular / mono | ツールバーの <kind> / <model> 表示 |
