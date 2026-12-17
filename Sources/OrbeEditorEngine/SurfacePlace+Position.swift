@@ -18,8 +18,7 @@ extension SurfacePlace {
     let key = PositionKey(shown, in: stack)
     guard key != synced else { return }
     synced = key
-    for surface in stack.mounted {
-      let view = stack.surfaceView(of: surface, in: shown)
+    for (surface, view) in stack.surfaceViews(in: shown) {
       surface.refreshViewport(position: view.position, clampedY: view.clampedY, limits: view.limits)
     }
     stack.refreshSections(at: shown.position.y)

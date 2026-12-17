@@ -29,9 +29,8 @@ extension MetalSurfaceStack {
     return true
   }
 
-  /// 絵だけの区画の絵は、高さが変わったときだけ区画の列を置き直す（高さが同じなら、絵の材料だけを渡す——仕事が区画の数に
-  /// 依らない）。高さか当たりが変われば、その場でポインタを引き直す（絵の持ち主は、描き直させた処理の中でホバーの変化を
-  /// 受け取る）。
+  /// 絵だけの区画の絵は、高さが変わったときだけ、その区画を描画スレッドへ渡し直す（高さが同じなら、絵の材料だけを渡す）。
+  /// 高さか当たりが変われば、その場でポインタを引き直す（絵の持ち主は、描き直させた処理の中でホバーの変化を受け取る）。
   func redrawZone(_ zone: SurfaceZone) {
     guard let index = indexByZone[ObjectIdentifier(zone)] else { return }
     let entry: ZoneEntry
@@ -47,7 +46,7 @@ extension MetalSurfaceStack {
     let resized = repaint(entry, width: entry.width)
     if resized, isPicture {
       unmeasured?.insert(index)
-      listDirty = true
+      unplaced?.insert(index)
     }
     keepImages()
     invalidate()
@@ -58,15 +57,16 @@ extension MetalSurfaceStack {
   func widthDidChange() {
     for index in pictureIndices {
       guard case .picture(let entry) = sections[index].body else { continue }
-      repaint(entry, width: size.width)
+      if repaint(entry, width: size.width) { unplaced?.insert(index) }
       unmeasured?.insert(index)
     }
     for entry in headers.values { repaint(entry, width: size.width) }
     keepImages()
   }
 
-  /// 外観・色空間・倍率が変わった——絵の色と画像を写し直す（絵は問い直さない）。
+  /// 外観・色空間・倍率が変わった——絵の色と画像を写し直し（絵は問い直さない）、並びの色を解き直す。
   func appearanceDidChange() {
+    palette = nil
     for entry in pictureEntries { paint(entry) }
     for entry in headers.values { paint(entry) }
     keepImages()

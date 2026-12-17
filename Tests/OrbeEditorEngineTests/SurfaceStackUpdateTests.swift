@@ -19,6 +19,7 @@ final class SurfaceStackUpdateTests: EngineTestCase {
     XCTAssertGreaterThan(short.hashes, 0, "前提: 1 歩で区画の id を引く")
     XCTAssertEqual(long, short, "1 歩の仕事は列の長さに依らない")
     XCTAssertEqual(short.remeasured, [10, 12], "高さを測り直すのは置き直した区画だけ")
+    XCTAssertEqual(short.placed, [10, 12], "描画スレッドへ渡し直すのは置き直した区画だけ")
   }
 
   func testUpdatingASectionKeepsTheOthersAndTheirPositions() throws {
@@ -116,6 +117,7 @@ final class SurfaceStackUpdateTests: EngineTestCase {
       [section(10, .space(estimatedHeight: 100)), section(12, .surface(b.surface))],
       layout: StackLayout())
     let remeasured = stack.unmeasured
+    let placed = stack.unplaced
     stack.flush()
     XCTAssertTrue(
       stack.visibleSections.first == AnyHashable(CountedID(index: 11, counter: counter)),
@@ -123,16 +125,19 @@ final class SurfaceStackUpdateTests: EngineTestCase {
     XCTAssertTrue(b.surface.place === stack.place, "前提: 区画 12 に面が載る")
     return StepWork(
       hashes: counter.hashes, matches: counter.matches,
-      pictures: zones.map(\.widths.count).reduce(0, +) - painted, remeasured: remeasured)
+      pictures: zones.map(\.widths.count).reduce(0, +) - painted, remeasured: remeasured,
+      placed: placed)
   }
 }
 
-/// 1 歩の仕事——区画の id のハッシュを取った回数と、比べて同じだった回数、絵を問うた回数、高さを測り直す区画（nil なら全部）。
+/// 1 歩の仕事——区画の id のハッシュを取った回数と、比べて同じだった回数、絵を問うた回数、高さを測り直す区画と描画スレッドへ
+/// 渡し直す区画（nil なら全部）。
 private struct StepWork: Equatable {
   let hashes: Int
   let matches: Int
   let pictures: Int
   let remeasured: Set<Int>?
+  let placed: Set<Int>?
 }
 
 /// ハッシュを取った回数と、比べて同じだった回数を数える区画の id。

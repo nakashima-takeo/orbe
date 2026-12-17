@@ -36,7 +36,7 @@ final class MetalTextSurface: TextSurface {
   var stackedLimits: LimitsUpdate?
   /// 載っている並びの置き場。
   var place: SurfacePlace? { stack?.place }
-  /// 配色と絵を解いた外観（→ `appearanceDidChange`。載せ外しで、行き先の外観と違えば解き直す）。
+  /// 配色と絵を解いた外観（→ `appearanceDidChange`。並びに載せるとき、行き先の外観と違えば解き直す）。
   var resolvedAppearance: NSAppearance.Name?
   /// 色を解く外観——載っている置き場の外観（載っていなければアプリの外観）。
   var appearance: NSAppearance { place?.appearance ?? SurfacePlace.applicationAppearance }

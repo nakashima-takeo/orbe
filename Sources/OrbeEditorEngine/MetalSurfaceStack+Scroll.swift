@@ -2,14 +2,14 @@ import AppKit
 import OrbeEditorCore
 import simd
 
-/// 出した区画の列——区画の id・描画スレッドへ渡した区画（見えている先頭を保つずらしに使う面を引く）・上端。
+/// 出した区画の列——区画の列を丸ごと置いた版と区画の版・区画の id・見えている先頭を保つずらしに使う面の番号（面を持つ区画
+/// だけ。区画の番号で引く）・上端と高さ。
 struct CommittedSections {
-  /// 出したときの、区画の上端と高さの覚えの鍵（→ `MetalSurfaceStack.geometryKey`）と、区画の列を丸ごと置いた版。
-  let key: [Int]
   let list: Int
+  let sections: Int
   let ids: [AnyHashable]
-  let sections: [PlaceSection]
-  let geometry: StackGeometry
+  let anchorSurfaces: [Int: Int]
+  var geometry = CommittedGeometry()
 }
 
 /// 出す前の、並びに置いた位置——一瞬で置く位置か、区画の中の目的地へなめらかに送る頼み。
@@ -253,6 +253,30 @@ extension MetalSurfaceStack {
     anchor(at: t, geometry: geometry).shift
   }
 
+  /// 出した——今の区画の列と上端と高さを、見えている先頭を保つずらしの起点として覚える（区画の id と基準の面は、列か区画が
+  /// 変わったときだけ集め直す）。
+  func commitSections() {
+    _ = geometry
+    let ids = committed.flatMap { $0.list == listRevision ? $0.ids : nil } ?? sections.map(\.id)
+    let anchors =
+      committed.flatMap { $0.sections == sectionsRevision ? $0.anchorSurfaces : nil }
+      ?? committedAnchorSurfaces()
+    committed = CommittedSections(
+      list: listRevision, sections: sectionsRevision, ids: ids, anchorSurfaces: anchors)
+  }
+
+  /// 面を持つ区画の、見えている先頭を保つずらしに使う面の番号（区画の番号で引く）。
+  private func committedAnchorSurfaces() -> [Int: Int] {
+    var anchors: [Int: Int] = [:]
+    for surface in mounted {
+      guard let index = indexBySurface[ObjectIdentifier(surface)],
+        sections[index].anchorSurface === surface
+      else { continue }
+      anchors[index] = surface.id
+    }
+    return anchors
+  }
+
   /// 区画の上端と高さ `now` での見えている先頭を保つずらしと、そのずらしに「見えている先頭の行を保つずらし」を足した面（足して
   /// いなければ nil）。
   func anchor(at t: Double, geometry now: StackGeometry) -> (
@@ -261,12 +285,12 @@ extension MetalSurfaceStack {
     guard let committed, !committed.ids.isEmpty else { return (0, nil) }
     let y = place.scroll.peek(at: t, shift: 0, limits: nil, place: nil).position.y
     let old = committed.geometry
-    let anchor = min(old.sections(from: y, to: y).lowerBound, committed.ids.count - 1)
+    let anchor = min(old.section(at: y, now: now), committed.ids.count - 1)
     let same = committed.list == listRevision ? anchor : indexByID[committed.ids[anchor]]
     if let index = same {
-      let offset = y - old.top(anchor)
+      let offset = y - old.top(anchor, now: now)
       if let surface = sections[index].anchorSurface,
-        committed.sections[anchor].anchorSurface == surface.id
+        committed.anchorSurfaces[anchor] == surface.id
       {
         return (now.top(index) + offset + surface.pending.shift - y, surface)
       }
@@ -275,16 +299,5 @@ extension MetalSurfaceStack {
     let after = committed.ids[(anchor + 1)...].lazy.compactMap { self.indexByID[$0] }.first
     let before = committed.ids[..<anchor].reversed().lazy.compactMap { self.indexByID[$0] }.first
     return (((after ?? before).map { now.top($0) } ?? 0) - y, nil)
-  }
-}
-
-extension PlaceSection {
-  /// 見えている先頭を保つずらしに使う面の番号（→ `MetalSurfaceStack.Section.anchorSurface`）。
-  var anchorSurface: Int? {
-    switch body {
-    case .surface(let surface): surface
-    case .pair(_, let right): right
-    case .none, .picture, .space: nil
-    }
   }
 }

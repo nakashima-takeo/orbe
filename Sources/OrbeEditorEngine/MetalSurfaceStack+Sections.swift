@@ -25,6 +25,7 @@ extension MetalSurfaceStack {
     self.layout = layout
     listRevision += 1
     unmeasured = nil
+    unplaced = nil
     reindex()
     headers = [:]
     for (id, entry) in drawn {
@@ -62,6 +63,7 @@ extension MetalSurfaceStack {
     }
     self.layout = layout
     unmeasured?.formUnion(changed.map(\.index))
+    unplaced?.formUnion(changed.map(\.index))
     remount()
     mount(changed.map(\.index), addedTo: before)
     if relaid {
@@ -86,7 +88,6 @@ extension MetalSurfaceStack {
   private func sectionsDidChange() {
     dropTextSelectionIfRemoved()
     sectionsRevision += 1
-    listDirty = true
     invalidate()
   }
 
@@ -200,23 +201,21 @@ extension MetalSurfaceStack {
     }
   }
 
-  /// 区画の列から、区画を引く表・描画スレッドへ渡す列・載っている面を作り直す。
+  /// 区画の列から、区画を引く表と載っている面を作り直す。
   private func reindex() {
     indexByID = Dictionary(uniqueKeysWithValues: sections.enumerated().map { ($1.id, $0) })
     indexBySurface = [:]
     indexByZone = [:]
     pictureIndices = []
-    placeList = sections.map(\.place)
     for (index, section) in sections.enumerated() { register(section, at: index) }
     remount()
   }
 
-  /// 区画 `index` の `section` を、区画を引く表と描画スレッドへ渡す列に入れる。
+  /// 区画 `index` の `section` を、区画を引く表に入れる。
   private func register(_ section: Section, at index: Int) {
     for surface in section.surfaces { indexBySurface[ObjectIdentifier(surface)] = index }
     for zone in section.zones { indexByZone[ObjectIdentifier(zone)] = index }
     if case .picture = section.body { pictureIndices.insert(index) }
-    placeList[index] = section.place
   }
 
   /// 区画 `index` の `section` を、区画を引く表から除く。

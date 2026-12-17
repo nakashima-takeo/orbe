@@ -74,6 +74,22 @@ extension MetalSurfaceStack {
     of surface: MetalTextSurface, in shown: StackShown, applyingPendingPlace: Bool = true
   ) -> SurfaceView {
     let top = top(of: surface) ?? 0
+    return surfaceView(of: surface, top: top, in: shown, applyingPendingPlace: applyingPendingPlace)
+  }
+
+  /// 載っている面それぞれから見た見せ方 `shown`（→ `surfaceView`）。区画の上端は、1 度だけ合わせた覚えから引く。
+  func surfaceViews(in shown: StackShown) -> [(surface: MetalTextSurface, view: SurfaceView)] {
+    let geometry = geometry
+    return mounted.map { surface in
+      let top = indexBySurface[ObjectIdentifier(surface)].map { geometry.top($0) } ?? 0
+      return (surface, surfaceView(of: surface, top: top, in: shown, applyingPendingPlace: true))
+    }
+  }
+
+  /// 区画の上端が `top` の面 `surface` から見た見せ方 `shown`（→ `surfaceView`）。
+  private func surfaceView(
+    of surface: MetalTextSurface, top: Double, in shown: StackShown, applyingPendingPlace: Bool
+  ) -> SurfaceView {
     var view =
       applyingPendingPlace
       ? (position: shown.position, limits: shown.scrollLimits)

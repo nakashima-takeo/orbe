@@ -61,18 +61,24 @@ extension FramePerfTests {
   }
 
   /// スクロールの間に繰り返す道——空きの区画 1 つを面に替える・面の区画 1 つを空きに替える、を id で置き直して出す 1 回と、
-  /// ファイルの集合が変わる道——区画 1 つを抜いた列と元の列を交互に丸ごと置いて出す 1 回の、main の CPU 時間を測る。
+  /// ファイルの集合が変わる道——区画 1 つを抜いた列と元の列を交互に丸ごと置いて出す 1 回の、main の CPU 時間を測る。面を
+  /// 初めて載せる仕事（並びの幅で行を組む）は繰り返す置き直しの仕事でないので、1 往復を測る前に済ませる。
   func testReplacingStackSections() throws {
     let scene = try makeStackScene()
     let spare = try openForStack(Self.swiftSource(bytes: 20_000))
     let index = Self.stackSections / 2 + 1
     let original = scene.sections[index]
-    let updates = measureStackChanges(scene) { k in
+    let replace = { (k: Int) in
       let body: StackSection.Body =
         k % 2 == 0 ? .surface(spare.surface) : .space(estimatedHeight: 40)
       scene.stack.updateSections(
         [StackSection(id: original.id, header: original.header, body: body)], layout: StackLayout())
     }
+    for k in 0..<2 {
+      replace(k)
+      scene.stack.place.flush()
+    }
+    let updates = measureStackChanges(scene, replace)
     print(
       "PERF-FRAMES stack update sections main CPU p50", Self.ms(Self.quantile(updates, 0.5)), "p99",
       Self.ms(Self.quantile(updates, 0.99)), "max", Self.ms((updates.last ?? 0) * 1000))

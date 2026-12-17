@@ -2,13 +2,17 @@ import AppKit
 import OrbeEditorCore
 import os
 
-/// 面の並びの置き場の材料——区画の列・左右の面の区画の割り方・並びの view の大きさ・倍率・描く色空間・見えているか・
+/// 面の並びの置き場の材料——区画の列の変化・左右の面の区画の割り方・並びの view の大きさ・倍率・描く色空間・見えているか・
 /// 並びが描く絵（見出しと絵だけの区画）の材料とその文の選択の地・色・つまみの操作の状態。main の出す 1 か所が置き場の箱に書き、描画スレッドが
 /// コマごとに読む。
 struct PlaceMaterial: @unchecked Sendable {
   /// 版（書くたびに 1 進む。スクロールの箱は、この版と対で位置を覚える）。
   var revision = 0
-  var sections: [PlaceSection] = []
+  /// 描画スレッドがまだ引き取っていない区画の列の変化——列を丸ごと置き換える列と、その後に置き直した区画（番号で引く。同じ
+  /// 区画を何度置き直しても最後の 1 つだけを持つので、引き取られない間も列の長さを超えて溜まらない）。描画スレッドは引き取った
+  /// 変化を自分の持つ列へ当てる（→ `PlaceSlot.receive`）。
+  var replacedSections: [PlaceSection]?
+  var placedSections: [Int: PlaceSection] = [:]
   /// 左右の面の区画の、左の面の幅と、右の面の左端（pt）。
   var split: (left: Double, right: Double) = (0, 0)
   /// 左右の面の間の境の様式と、リサイズ強調を出すか（main の当たり判定 1 か所で決める）。
@@ -29,6 +33,23 @@ struct PlaceMaterial: @unchecked Sendable {
   var reduceMotion = false
   /// 俯瞰の出し方。
   var overview = StackOverview.thumbs
+
+  /// 区画の列の変化 `change` を、描画スレッドがまだ引き取っていない変化に足す（丸ごと置き換えれば、それより前の変化は捨てる）。
+  mutating func place(_ change: PlaceSectionsChange) {
+    switch change {
+    case .whole(let list):
+      replacedSections = list
+      placedSections = [:]
+    case .changed(let changed):
+      for (index, section) in changed { placedSections[index] = section }
+    }
+  }
+}
+
+/// 出す 1 回で描画スレッドへ渡す区画の列の変化——列を丸ごとか、置き直した区画だけ（番号の順）。
+enum PlaceSectionsChange {
+  case whole([PlaceSection])
+  case changed([(index: Int, section: PlaceSection)])
 }
 
 /// 区画 1 つ——上端の帯の高さ（見出しの高さ。文書の形の区画は上端の余白）・見出しの影の出し方（見出しが無ければ nil）・
@@ -46,6 +67,26 @@ struct PlaceSection: Sendable {
   var band: Double
   var header: StackHeaderShadow?
   var body: Body
+
+  /// 区画の高さ（帯の高さ + 中身の高さ）。面の縦の並びの高さは `surface`（面の番号で引く）から読む。
+  func height(surface: (Int) -> Double) -> Double {
+    let body =
+      switch body {
+      case .none: 0.0
+      case .picture(let height), .space(let height): height
+      case .surface(let id): surface(id)
+      case .pair(let left, let right): max(surface(left), surface(right))
+      }
+    return band + body
+  }
+
+  /// 面を持つ（高さが面の縦の並びとともに変わる）。
+  var holdsSurface: Bool {
+    switch body {
+    case .surface, .pair: true
+    case .none, .picture, .space: false
+    }
+  }
 }
 
 /// 並びが描くものの色——つまみ（普段・上にポインタ・引いている間）と縦のつまみの幅・横のつまみの高さ（pt）と現れ・消える
@@ -102,6 +143,12 @@ final class PlaceBox: Sendable {
   func read<T>(_ body: (PlaceMaterial) -> T) -> T {
     state.withLockUnchecked { body($0) }
   }
+
+  /// 鍵の中で読み、描画スレッドがまだ引き取っていない区画の列の変化を引き取る（版は進めない）。`body` の中で載っている面の
+  /// 材料の箱を読み、引き取る。
+  func take<T>(_ body: (inout PlaceMaterial) -> T) -> T {
+    state.withLockUnchecked { body(&$0) }
+  }
 }
 
 /// 区画の上端と全体の高さ（pt）。区画の高さを装置の画素の数に揃えて持ち、区画の上端は、上の区画の画素の数の和を倍率で
@@ -136,11 +183,22 @@ struct StackGeometry {
 
   func height(of index: Int) -> Double { Double(pixels[index]) / scale }
 
-  /// 区画 `index` の高さを `height` にする。
-  mutating func setHeight(_ height: Double, of index: Int) {
-    let delta = Self.pixels(height, scale) - pixels[index]
+  /// 区画 `index` の高さ（装置の画素の数）。
+  func pixels(of index: Int) -> Int { pixels[index] }
+
+  /// 区画 `index` の高さを `height` にし、変える前の高さ（装置の画素の数）を返す。
+  @discardableResult
+  mutating func setHeight(_ height: Double, of index: Int) -> Int {
+    let before = pixels[index]
+    setPixels(Self.pixels(height, scale), of: index)
+    return before
+  }
+
+  /// 区画 `index` の高さを、装置の画素の数 `count` にする。
+  mutating func setPixels(_ count: Int, of index: Int) {
+    let delta = count - pixels[index]
     guard delta != 0 else { return }
-    pixels[index] += delta
+    pixels[index] = count
     var node = index + 1
     while node < tree.count {
       tree[node] += delta
@@ -149,7 +207,7 @@ struct StackGeometry {
   }
 
   /// 区画 `index` より上の区画の画素の数の和。
-  private func sum(below index: Int) -> Int {
+  func sum(below index: Int) -> Int {
     var sum = 0
     var node = index
     while node > 0 {
@@ -162,23 +220,31 @@ struct StackGeometry {
   /// 縦の範囲 `from..<to` に掛かる区画（高さ 0 の区画は含めない）。始まりは、下端が `from` 以下の区画の数を木の上から
   /// 下へ数えて求める。
   func sections(from: Double, to: Double) -> Range<Int> {
-    var low = 0
-    var below = 0
-    var step = count == 0 ? 0 : 1 << (Int.bitWidth - 1 - count.leadingZeroBitCount)
-    while step > 0 {
-      let node = low + step
-      if node <= count, Double(below + tree[node]) / scale <= from {
-        low = node
-        below += tree[node]
-      }
-      step >>= 1
-    }
+    let low = count(endingAtOrAbove: from)
+    var below = sum(below: low)
     var end = low
     while end < count, Double(below) / scale < to {
       below += pixels[end]
       end += 1
     }
     return low..<end
+  }
+
+  /// 下端が縦の位置 `y` 以下の区画の数——上の区画の画素の数の和から `offset` を引いた値で数える（→
+  /// `CommittedGeometry`）。木の上から下へ数える。
+  func count(endingAtOrAbove y: Double, offset: Int = 0) -> Int {
+    var low = 0
+    var below = -offset
+    var step = count == 0 ? 0 : 1 << (Int.bitWidth - 1 - count.leadingZeroBitCount)
+    while step > 0 {
+      let node = low + step
+      if node <= count, Double(below + tree[node]) / scale <= y {
+        low = node
+        below += tree[node]
+      }
+      step >>= 1
+    }
+    return low
   }
 }
 

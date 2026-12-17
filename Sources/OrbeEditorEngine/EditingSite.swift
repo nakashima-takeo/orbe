@@ -127,7 +127,7 @@ final class EditingSite {
   /// 今の文。
   var currentContent: SurfaceContent? {
     guard isBody else { return source.content }
-    return change?.content ?? surface.pending.content ?? surface.material.read().content
+    return change?.content ?? surface.pending.content ?? surface.material.read { $0.content }
   }
 
   var textLength: Int? { currentContent?.text.length }
