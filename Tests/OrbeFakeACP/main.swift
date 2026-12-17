@@ -11,6 +11,7 @@ final class FakeACPServer {
   private var sessions: [String: FakeSession] = [:]
   private var nextClientRequestId = 1
   private var pendingResponses: [Int: (NSCondition, [String: Any]?)] = [:]
+  let deferredQuotaRequests = FakeDeferredQuotaRequests()
 
   init(config: FakeACPConfig) {
     self.config = config
@@ -131,8 +132,8 @@ final class FakeACPServer {
         session(for: sessionId)?.markCancelled()
       }
     case "quota/status":
-      guard let id, !config.quotaHangs else { return }
-      sendResult(id: id, result: quotaStatusBody())
+      guard let id else { return }
+      handleQuotaStatus(id: id)
     default:
       if let id { sendError(id: id, code: -32601, message: "method not found: \(method)") }
     }
@@ -172,15 +173,6 @@ final class FakeACPServer {
       "agentCapabilities": agentCaps,
       "agentInfo": ["name": "fake-agent", "version": "0.1.0"],
     ]
-  }
-
-  func quotaStatusBody() -> [String: Any] {
-    guard let raw = config.quotaJSON,
-      let object = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]
-    else {
-      return ["pools": [Any]()]
-    }
-    return object
   }
 
   private func handleSessionOpen(

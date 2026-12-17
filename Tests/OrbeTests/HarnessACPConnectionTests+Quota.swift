@@ -96,4 +96,37 @@ extension HarnessACPConnectionTests {
     let stop = try HarnessTestSupport.awaitResult { try await conn.prompt("!say 継続") }
     XCTAssertEqual(stop, .endTurn)
   }
+
+  /// 取り消した `quota/status` の応答が後から届いても破棄され、後続の要求の応答として扱われない。
+  func testLateResponseToCancelledQuotaRequestDoesNotAnswerLaterRequest() throws {
+    let received = LockedBox(0)
+    let conn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(arguments: [
+          "--quota-json", Self.planQuotaJSON, "--quota-defer",
+        ]),
+        events: HarnessTestSupport.makeEvents(onQuotaStatusUpdate: { _ in
+          received.mutate { $0 += 1 }
+        }))
+    }
+    defer { HarnessTestSupport.closeConnection(conn) }
+
+    let outcome = LockedBox<Error?>(nil)
+    let fetch = Task {
+      do {
+        _ = try await conn.fetchQuotaStatus()
+      } catch {
+        outcome.set(error)
+      }
+    }
+    pumpMain(until: { received.get() == 1 })
+    fetch.cancel()
+    pumpMain(until: { outcome.get() != nil })
+    XCTAssertTrue(outcome.get() is CancellationError)
+
+    let stop = try HarnessTestSupport.awaitResult {
+      try await conn.prompt("!quota-release\n!say 継続")
+    }
+    XCTAssertEqual(stop, .endTurn)
+  }
 }

@@ -48,6 +48,8 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
       handleClaudeRateLimit(server: server, sessionId: session.id, rest: rest)
     case "!quota-push":
       handleQuotaPush(server: server, json: rest)
+    case "!quota-release":
+      server.releaseDeferredQuota()
     default:
       break
     }
