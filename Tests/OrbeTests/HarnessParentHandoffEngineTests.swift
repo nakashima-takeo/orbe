@@ -28,11 +28,13 @@ final class HarnessParentHandoffEngineTests: OrbeTestCase {
     hub.submitHuman("!say 引き継ぎ前の応答")
     Support.waitForOutcomes(in: hub, atLeast: 1)
     let oldAgentSessionId = hub.rootSession.agentSessionId
+    XCTAssertTrue(hub.hasUnreadCompletion)
 
     let result = try Support.awaitMain {
       await hub.handoffRoot(to: .codex, model: .explicit("fake-large"))
     }
     XCTAssertEqual(result, .switched(kind: .codex, model: "fake-large"))
+    XCTAssertFalse(hub.hasUnreadCompletion, "切替で未読の完了を消費し、完了通知を再発火させない")
     XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, .codex)
     XCTAssertNotEqual(hub.rootSession.agentSessionId, oldAgentSessionId)
 

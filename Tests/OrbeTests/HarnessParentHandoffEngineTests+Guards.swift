@@ -178,6 +178,36 @@ extension HarnessParentHandoffEngineTests {
     XCTAssertFalse(hub.hasAnyAdapterInUse, "終了後に新旧どちらの CLI も残さない")
   }
 
+  /// 新 CLI の起動中に旧親が計画外に終了したら、切替を待たずに致命終了へ合流し、起動中の新 CLI も残さない。
+  func testOldParentCrashDuringHandoffTriggersFatalShutdown() throws {
+    let pidFile = TestScratch.caseDir.appendingPathComponent("old-parent.pid").path
+    let wrapper = try HarnessEngineTests.makePidWrapperScript(pidFile: pidFile)
+    let fake = Support.fakeLauncher(argsByKind: [.codex: ["--no-connect"]])
+    let launcher: HarnessAdapterLauncher = { kind in
+      guard kind == .claude else { return try fake(kind) }
+      return HarnessAdapterCommand(
+        executable: wrapper, arguments: ["--cli-style", "claude"],
+        environment: ["PATH": "/usr/bin:/bin"])
+    }
+    var fatalReason: String?
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(
+        Support.makeOptions(kind: .claude, launcher: launcher, onFatal: { fatalReason = $0 }))
+    }
+    defer { Support.shutdown(hub) }
+    let oldParentPid = try HarnessTestSupport.waitForPid(atPath: pidFile)
+    var result: HarnessParentHandoffResult?
+    Task { @MainActor in result = await hub.handoffRoot(to: .codex) }
+    pumpMain(until: { hub.isParentHandoffInProgress }, timeout: Support.timeout, "切替の開始")
+
+    _ = kill(oldParentPid, SIGKILL)
+    pumpMain(until: { result != nil }, timeout: Support.timeout, "旧親の終了による切替の破棄")
+
+    XCTAssertNotNil(fatalReason, "旧親の計画外の終了は致命終了へ合流する")
+    XCTAssertEqual(result, .rejected(HarnessParentHandoffBlocker.closing.message))
+    pumpMain(until: { !hub.hasAnyAdapterInUse }, timeout: Support.timeout, "新旧 CLI の回収")
+  }
+
   private func handoff(
     _ hub: HarnessHub,
     to kind: HarnessAgentKind
