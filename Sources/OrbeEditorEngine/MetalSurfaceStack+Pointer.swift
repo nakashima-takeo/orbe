@@ -349,29 +349,14 @@ extension MetalSurfaceStack {
       let next =
         dividing
         ? nil
-        : currentHit.flatMap(button(for:)).map {
-          StackButton(zone: ObjectIdentifier($0.0.zone), id: $0.1.id)
-        }
+        : currentHit.flatMap(button(for:)).map { StackButton(zone: $0.0.zone, id: $0.1.id) }
       guard next != hoveredButton else { return }
       let previous = hoveredButton
       hoveredButton = next
-      if let previous, let index = indexByZone[previous.zone] {
-        zone(previous.zone, at: index)?.zone(.exited(previous.id))
-      }
-      if let next, let index = indexByZone[next.zone] {
-        zone(next.zone, at: index)?.zone(.entered(next.id))
-      }
+      if let previous { previous.zone.zone(.exited(previous.id)) }
+      if let next { next.zone.zone(.entered(next.id)) }
     }
     return stackHovered
-  }
-
-  private func zone(_ id: ObjectIdentifier, at index: Int) -> SurfaceZone? {
-    let section = sections[index]
-    if let header = section.header, ObjectIdentifier(header.zone) == id { return header.zone }
-    if case .picture(let entry) = section.body, ObjectIdentifier(entry.zone) == id {
-      return entry.zone
-    }
-    return nil
   }
 
   /// 点の下が並びのものなら、そのポインタの形（→ `cursor(for:)`）。

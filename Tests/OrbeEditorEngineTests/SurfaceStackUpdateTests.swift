@@ -33,7 +33,7 @@ final class SurfaceStackUpdateTests: EngineTestCase {
     stack.updateSections([StackSection(id: 1, body: .surface(a.surface))], layout: StackLayout())
     stack.flush()
     XCTAssertEqual(
-      stack.sections.map(\.id), [0, 1, 2, 3].map(AnyHashable.init), "列の順と、ほかの区画は変わらない")
+      stack.sectionIDs.map(\.id), [0, 1, 2, 3].map(AnyHashable.init), "列の順と、ほかの区画は変わらない")
     XCTAssertTrue(a.surface.place === stack.place, "置き直した区画の面は並びに載る")
     XCTAssertEqual(stack.geometry.top(2), 100 + 30 * 18, accuracy: 0.001, "下の区画は、置き直した区画の高さだけずれる")
     XCTAssertEqual(stack.geometry.total, 100 + 30 * 18 + 200, accuracy: 0.001)
@@ -42,6 +42,37 @@ final class SurfaceStackUpdateTests: EngineTestCase {
       [StackSection(id: 1, body: .space(estimatedHeight: 100))], layout: StackLayout())
     XCTAssertNil(a.surface.place, "空きにした区画の面は並びから外れる")
     XCTAssertEqual(stack.geometry.top(2), 100 + 30 * 18, accuracy: 0.001, "空きは面の最後の高さを保つ")
+  }
+
+  /// 列を丸ごと置く（区画 1 つが抜ける）仕事は、新しい列の区画ごとに id のハッシュを 1 回求める分だけ列の長さに比例し、
+  /// id を比べる回数は列の長さに依らない（前の列と照らすのは、引き継ぐものを持つ区画だけ）。
+  func testReplacingTheListHashesEachIDOnce() throws {
+    let short = try listWork(sections: 50)
+    let long = try listWork(sections: 5_000)
+    XCTAssertEqual(long.hashes - 5_000, short.hashes - 50, "区画ごとに 1 回を除けば、ハッシュの回数は列の長さに依らない")
+    XCTAssertEqual(long.matches, short.matches, "id を比べる回数は列の長さに依らない")
+    XCTAssertEqual(long.pictures, 0, "残る区画の見出しは問い直さない")
+  }
+
+  /// 空きの区画の高さは、その id の区画が列に居続けた間に中身を持っていたときの最後の高さで、列から外れて戻った id は
+  /// 見積もりの高さから始まる。
+  func testASpaceKeepsTheLastHeightOnlyWhileItsIDStaysInTheList() throws {
+    let a = try openForStack((0..<30).map { "let a\($0) = \($0)" }.joined(separator: "\n"))
+    let stack = makeStack()
+    func list(_ body: StackSection.Body?) -> [StackSection] {
+      [StackSection(id: "top", body: .space(estimatedHeight: 50))]
+        + (body.map { [StackSection(id: "a", body: $0)] } ?? [])
+        + [StackSection(id: "end", body: .space(estimatedHeight: 50))]
+    }
+    stack.setSections(list(.surface(a.surface)), layout: StackLayout())
+    stack.flush()
+    stack.setSections(list(StackSection.Body.none), layout: StackLayout())
+    stack.setSections(list(.space(estimatedHeight: 100)), layout: StackLayout())
+    XCTAssertEqual(stack.geometry.top(2), 50 + 30 * 18, accuracy: 0.001, "畳んで戻した空きは面の最後の高さ")
+
+    stack.setSections(list(nil), layout: StackLayout())
+    stack.setSections(list(.space(estimatedHeight: 100)), layout: StackLayout())
+    XCTAssertEqual(stack.geometry.top(2), 150, accuracy: 0.001, "列から外れて戻った空きは見積もりの高さ")
   }
 
   func testGeometryUpdatedSectionBySectionMatchesOneBuiltAtOnce() {
@@ -127,6 +158,32 @@ final class SurfaceStackUpdateTests: EngineTestCase {
       hashes: counter.hashes, matches: counter.matches,
       pictures: zones.map(\.widths.count).reduce(0, +) - painted, remeasured: remeasured,
       placed: placed)
+  }
+
+  /// `count` 個の区画の並びを出してから、区画 `count / 2` を抜いた列を丸ごと置いて出す間の仕事を数える。
+  private func listWork(sections count: Int) throws -> StepWork {
+    let counter = IDCounter()
+    let zones = (0..<count).map { _ in BoxZone(height: 20) }
+    let list = (0..<count).map {
+      StackSection(
+        id: CountedID(index: $0, counter: counter),
+        header: StackSection.Header(zone: zones[$0], height: 20), body: .space(estimatedHeight: 100)
+      )
+    }
+    let stack = makeStack()
+    stack.setSections(list, layout: StackLayout())
+    stack.flush()
+    let painted = zones.map(\.widths.count).reduce(0, +)
+    counter.reset()
+
+    var dropped = list
+    dropped.remove(at: count / 2)
+    stack.setSections(dropped, layout: StackLayout())
+    stack.flush()
+    XCTAssertEqual(stack.sections.count, count - 1, "前提: 区画 1 つが抜ける")
+    return StepWork(
+      hashes: counter.hashes, matches: counter.matches,
+      pictures: zones.map(\.widths.count).reduce(0, +) - painted, remeasured: nil, placed: nil)
   }
 }
 

@@ -15,7 +15,12 @@ struct MeasuredKey {
 extension MetalSurfaceStack {
   /// 区画 `index` の中身の高さ（見出しを除く。閉じた面は 0）。
   func bodyHeight(of index: Int) -> Double {
-    switch sections[index].body {
+    bodyHeight(sections[index].body)
+  }
+
+  /// 中身 `body` の高さ（閉じた面は 0）。
+  private func bodyHeight(_ body: Body) -> Double {
+    switch body {
     case .none: 0
     case .picture(let entry): Double(max(0, entry.picture.height))
     case .surface(let surface): height(of: surface)
@@ -45,8 +50,10 @@ extension MetalSurfaceStack {
       geometry = kept
     } else {
       if let previous { committed?.geometry.keep(previous) }
-      geometry = StackGeometry(
-        heights: sections.indices.lazy.map(sectionHeight(of:)), scale: Double(scale))
+      var heights: [Double] = []
+      heights.reserveCapacity(sections.count)
+      for section in sections { heights.append(section.band + bodyHeight(section.body)) }
+      geometry = StackGeometry(heights: heights, scale: Double(scale))
     }
     measured = geometry
     measuredKey = MeasuredKey(sections: sectionsRevision, surfaces: mounted.map(Self.shape(of:)))

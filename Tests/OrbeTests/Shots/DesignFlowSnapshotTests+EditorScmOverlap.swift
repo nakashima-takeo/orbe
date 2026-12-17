@@ -121,7 +121,7 @@ extension DesignFlowSnapshotTests {
   private static func scrollOverlap(_ pane: EditorPaneView, root: String, to path: String) {
     let key = EditorDiff.Key(root: root, path: path, kind: .allChanges)
     guard let list = pane.diffList, let stack = list.stack as? MetalSurfaceStack,
-      let index = stack.indexByID[AnyHashable(key)]
+      let index = stack.index(of: AnyHashable(key))
     else { return XCTFail("区画 \(path) が無い") }
     let y = stack.geometry.top(index)
     stack.place.scroll.commit(

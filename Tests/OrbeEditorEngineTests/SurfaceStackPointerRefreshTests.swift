@@ -52,6 +52,32 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
     XCTAssertEqual(zones[0].events, [.entered("btn"), .exited("btn")])
   }
 
+  /// ホバー中の見出しが近くの区画から外れて描かれなくなっても、その見出しの絵へ出たことを知らせる。
+  func testAHeaderThatStopsBeingDrawnHearsThePointerLeave() throws {
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let zones = (0..<200).map { _ in ButtonHeader() }
+    let window = CountingPointerWindow(stack.view, width: 400, height: 150)
+    addTeardownBlock { @MainActor in
+      window.contentView = nil
+      stack.close()
+    }
+    stack.setSections(
+      zones.enumerated().map {
+        StackSection(id: "s\($0)", header: .init(zone: $1, height: 36), body: .none)
+      },
+      layout: StackLayout())
+    window.pointer = stack.view.convert(CGPoint(x: 22, y: 15), to: nil)
+    stack.flush()
+    stack.place.view.refreshPointer()
+    XCTAssertEqual(zones[0].events, [.entered("btn")], "前提: 先頭の見出しの押せる場所の上")
+
+    stack.scroll(toSection: "s150")
+    stack.flush()
+    XCTAssertNil(stack.headers[0], "前提: 先頭の見出しは近くの区画の外で描かれない")
+    XCTAssertEqual(zones[0].events, [.entered("btn"), .exited("btn")])
+    XCTAssertEqual(zones[150].events, [.entered("btn")])
+  }
+
   /// 見出しも絵も持たず、ポインタの下で当たりの変わる面も無い文書の並びは、スクロールしてもポインタを引かない。
   func testDocumentStackDoesNotRefreshThePointerWhileScrolling() throws {
     let opened = try open(Self.lines("x", 200), size: CGSize(width: 400, height: 150))

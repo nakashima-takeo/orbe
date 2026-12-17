@@ -220,7 +220,7 @@ extension EditorPaneView {
   /// 本体の個別の差分の区画に、面の並びが描いている、表示できない理由の一文（描いていなければ nil）。
   var diffNotice: L10nKey? {
     guard let key = diff?.id, let stack = diffList?.stack as? MetalSurfaceStack,
-      let index = stack.indexByID[AnyHashable(key)],
+      let index = stack.index(of: AnyHashable(key)),
       case .picture(let entry) = stack.sections[index].body
     else { return nil }
     return (entry.zone as? DiffNoticeZone)?.key

@@ -190,7 +190,7 @@ extension DesignFlowSnapshotTests {
   ) {
     let key = EditorDiff.Key(root: root, path: path, kind: .allChanges)
     guard let list = pane.diffList, let stack = list.stack as? MetalSurfaceStack,
-      let sectionIndex = stack.indexByID[AnyHashable(key)],
+      let sectionIndex = stack.index(of: AnyHashable(key)),
       let diff = list.diff(of: key), let leftSurface = diff.oldSurface as? MetalTextSurface
     else { return XCTFail("\(path) の並列ガター座標を取れない") }
     let x = stack.split.left + (trailing ? 38 : 14)

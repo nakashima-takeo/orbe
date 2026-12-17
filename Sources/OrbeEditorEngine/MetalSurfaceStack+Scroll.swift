@@ -7,7 +7,7 @@ import simd
 struct CommittedSections {
   let list: Int
   let sections: Int
-  let ids: [AnyHashable]
+  let ids: [StackSectionID]
   let anchorSurfaces: [Int: Int]
   var geometry = CommittedGeometry()
 }
@@ -108,7 +108,7 @@ extension MetalSurfaceStack {
   private func resolvedGlideTarget(
     id: AnyHashable, offset: Double, delta: Double, limits: LimitsUpdate
   ) -> GlideTarget? {
-    guard let index = indexByID[id] else { return nil }
+    guard let index = index(of: id) else { return nil }
     let top = geometry.top(index)
     let y = limits.clampY(top + offset + delta)
     return GlideTarget(id: id, offset: delta != 0 ? y - top : offset, committedY: y)
@@ -129,7 +129,7 @@ extension MetalSurfaceStack {
   /// 着いたか止まったか、区画が列から消えたなめらかな送りの目的地を捨てる。
   func pruneGlideTarget(at t: Double) {
     guard let target = glideTarget else { return }
-    if !place.scroll.isGliding(at: t) || indexByID[target.id] == nil { glideTarget = nil }
+    if !place.scroll.isGliding(at: t) || index(of: target.id) == nil { glideTarget = nil }
   }
 
   /// 進行中および出す前のなめらかな送りを今の位置で止める。止めたか、出す前の送りの頼みを捨てたときだけ、位置が変わった後の
@@ -158,7 +158,7 @@ extension MetalSurfaceStack {
     let index = indexBySurface[ObjectIdentifier(surface)]
     let top = index.map { geometry.top($0) } ?? 0
     if let glide, let index {
-      placeGlide(PendingGlide(x: p.x, id: sections[index].id, offset: p.y, glide: glide))
+      placeGlide(PendingGlide(x: p.x, id: sectionIDs[index].id, offset: p.y, glide: glide))
     } else {
       placePosition(SIMD2(p.x, p.y + top))
     }
@@ -187,7 +187,7 @@ extension MetalSurfaceStack {
     guard let index = indexBySurface[ObjectIdentifier(surface)],
       sections[index].anchorSurface === surface
     else { return }
-    let id = sections[index].id
+    let id = sectionIDs[index].id
     if case .glide(var pending) = pendingPosition, pending.id == id, pending.offset > 0 {
       pending.offset = max(0, pending.offset + shift(pending.offset))
       pendingPosition = .glide(pending)
@@ -253,16 +253,15 @@ extension MetalSurfaceStack {
     anchor(at: t, geometry: geometry).shift
   }
 
-  /// 出した——今の区画の列と上端と高さを、見えている先頭を保つずらしの起点として覚える（区画の id と基準の面は、列か区画が
-  /// 変わったときだけ集め直す）。
+  /// 出した——今の区画の列と上端と高さを、見えている先頭を保つずらしの起点として覚える（区画の id は列の id をそのまま
+  /// 覚え、基準の面は区画が変わったときだけ集め直す）。
   func commitSections() {
     _ = geometry
-    let ids = committed.flatMap { $0.list == listRevision ? $0.ids : nil } ?? sections.map(\.id)
     let anchors =
       committed.flatMap { $0.sections == sectionsRevision ? $0.anchorSurfaces : nil }
       ?? committedAnchorSurfaces()
     committed = CommittedSections(
-      list: listRevision, sections: sectionsRevision, ids: ids, anchorSurfaces: anchors)
+      list: listRevision, sections: sectionsRevision, ids: sectionIDs, anchorSurfaces: anchors)
   }
 
   /// 面を持つ区画の、見えている先頭を保つずらしに使う面の番号（区画の番号で引く）。

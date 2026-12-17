@@ -97,13 +97,13 @@ extension MetalSurfaceStack {
       let entry = ZoneEntry(
         zone: header.zone, width: size.width, picture: header.zone.picture(width: size.width))
       paint(entry)
-      headers[index] = entry
+      drawHeader(entry, at: index)
       changed = true
     }
-    let count = headers.count
-    headers = headers.filter { range.contains($0.key) }
-    guard changed || headers.count != count else { return false }
-    if headers.count != count {
+    let leaving = headers.keys.filter { !range.contains($0) }
+    for index in leaving { eraseHeader(at: index) }
+    guard changed || !leaving.isEmpty else { return false }
+    if !leaving.isEmpty {
       dropTextSelectionIfRemoved()
       keepImages()
     }
@@ -139,11 +139,11 @@ extension MetalSurfaceStack {
   }
 
   var visibleSections: [AnyHashable] {
-    ranges(at: shownPosition.y).visible.map { sections[$0].id }
+    ranges(at: shownPosition.y).visible.map { sectionIDs[$0].id }
   }
 
   var nearbySections: [AnyHashable] {
-    ranges(at: shownPosition.y).nearby.map { sections[$0].id }
+    ranges(at: shownPosition.y).nearby.map { sectionIDs[$0].id }
   }
 
   /// 位置 `y` で、近くの区画の見出しの絵を問い、見えている区画か近くの区画が変わっていれば載せる側へ知らせる。
@@ -157,14 +157,14 @@ extension MetalSurfaceStack {
     }
     let next = AnnouncedSections(
       list: listRevision, visible: visible, nearby: nearby,
-      visibleIDs: visible.map { sections[$0].id }, nearbyIDs: nearby.map { sections[$0].id })
+      visibleIDs: visible.map { sectionIDs[$0].id }, nearbyIDs: nearby.map { sectionIDs[$0].id })
     announced = next
     if previous.visibleIDs == next.visibleIDs, previous.nearbyIDs == next.nearbyIDs { return }
     delegate?.stackDidChangeSections(self)
   }
 
   func scroll(toSection id: AnyHashable, motion: ScrollMotion) {
-    guard let index = indexByID[id] else { return }
+    guard let index = index(of: id) else { return }
     let x = shownPosition.x
     if let glide = place.resolveGlide(motion) {
       placeGlide(PendingGlide(x: x, id: id, offset: 0, glide: glide))

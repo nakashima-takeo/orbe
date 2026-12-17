@@ -10,13 +10,14 @@ import OrbeEditorCore
 /// 決まり、面は帯の下から見せ、描く。上端に留まった見出しは、その区画の面の最初に見える行のすぐ上に来る。
 @MainActor
 final class MetalSurfaceStack: SurfaceStack {
-  /// 区画 1 つ（空きの高さは置いたときに決める）。`band` は区画の上端の帯の高さ——見出しの高さ（文書の形では、見出しの
-  /// 代わりに上端の余白）。
+  /// 区画 1 つ（id は `sectionIDs` が区画の順に持つ。空きの高さは置いたときに決める）。`band` は区画の上端の帯の高さ——
+  /// 見出しの高さ（文書の形では、見出しの代わりに上端の余白）。`remembered` は、この id の区画が列に居続けた間に中身を
+  /// 持っていたときの最後の高さ（空きの高さ）。
   struct Section {
-    let id: AnyHashable
     let header: Header?
     let body: Body
     let band: Double
+    let remembered: Double?
   }
 
   struct Header {
@@ -38,9 +39,11 @@ final class MetalSurfaceStack: SurfaceStack {
   weak var delegate: SurfaceStackDelegate?
   weak var host: (any TextSurfaceHost)?
   var sections: [Section] = []
+  /// 区画の id（区画の順）。列を丸ごと置くときだけ替わり、出した区画の id としてそのまま覚える。
+  var sectionIDs: [StackSectionID] = []
   var layout = StackLayout()
-  /// 区画の id と、載っている面と、並びが描く絵から、区画の番号を引く表。
-  var indexByID: [AnyHashable: Int] = [:]
+  /// 区画の id と、載っている面と、並びが描いている絵（絵だけの区画の絵と、描いている見出しの絵）から、区画の番号を引く表。
+  var indexByID: [StackSectionID: Int] = [:]
   var indexBySurface: [ObjectIdentifier: Int] = [:]
   var indexByZone: [ObjectIdentifier: Int] = [:]
   /// 絵だけの区画の番号。
@@ -75,9 +78,8 @@ final class MetalSurfaceStack: SurfaceStack {
   var activeGlide = false
   /// キーと IME の行き先の面。
   weak var key: MetalTextSurface?
-  /// 区画の id ごとの、中身を持っていたときの最後の高さ（空きの高さ）。
-  var lastHeights: [AnyHashable: Double] = [:]
-  /// 描いた見出しの絵（区画の番号で引く。近くの区画の分だけ）と、絵を材料に写す係。
+  /// 描いた見出しの絵（区画の番号で引く。近くの区画の分だけ。出し入れは `drawHeader` / `eraseHeader`）と、絵を材料に
+  /// 写す係。
   var headers: [Int: ZoneEntry] = [:]
   let painter = ZonePainter()
   /// 最後に知らせた、見えている区画と近くの区画。
@@ -120,6 +122,9 @@ final class MetalSurfaceStack: SurfaceStack {
     get { key }
     set { makeKey(newValue as? MetalTextSurface) }
   }
+
+  /// id `id` の区画の番号（列に無ければ nil）。
+  func index(of id: AnyHashable) -> Int? { indexByID[StackSectionID(id)] }
 
   /// 載っていればキーの行き先の面。
   var keySurfaceIfMounted: MetalTextSurface? {
@@ -278,6 +283,26 @@ final class MetalSurfaceStack: SurfaceStack {
     let colors = StackPalette(style: style, divider: layout.divider, appearance, space)
     palette = (key, colors)
     return colors
+  }
+}
+
+/// 区画の id と、一度だけ求めたそのハッシュ。区画を引く表は、ハッシュの違う id とは id を比べずに見分ける（`AnyHashable`
+/// どうしの比較は、中の値を取り出すたびに型を確かめ、大きな値では確保も伴う）。
+struct StackSectionID: Hashable {
+  let id: AnyHashable
+  private let hash: Int
+
+  init(_ id: AnyHashable) {
+    self.id = id
+    hash = id.hashValue
+  }
+
+  static func == (lhs: StackSectionID, rhs: StackSectionID) -> Bool {
+    lhs.hash == rhs.hash && lhs.id == rhs.id
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine(hash)
   }
 }
 
