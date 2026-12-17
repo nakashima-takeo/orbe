@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// 領域アンカー（`.stream`/`.dock`）を用いた領域別フォーカス退避不変条件
-/// （#9 初回問い合わせ非強奪・#21 領域分離・#22 ログ折りたたみ／`rawInput` 折りたたみ／`pendingItems` 消滅）を守る。
+/// （#9 初回問い合わせ非強奪・#21 領域分離・#22 ログ折りたたみ／`rawInput` 折りたたみ／進行中回答の消滅）を守る。
 extension HarnessWindowFocusAndRoutingTests {
   /// 問い合わせ 0→1 初回到着でストリーム `.other` と `preferredRegion` を奪わず（#9）、
   /// ドック側・ストリーム側それぞれの除去契機で該当領域の `.other` のみ退避し別領域を壊さない（#21, #22）。
@@ -92,9 +92,12 @@ extension HarnessWindowFocusAndRoutingTests {
   ) throws {
     let (window, body, stream) = (env.window, env.body, env.stream)
     let logId = try XCTUnwrap(
-      stream.displayedCommittedItems.first { item in
-        if case .log(let log) = item.kind { return log.isExpandable }
-        return false
+      stream.displayedItems.first { item in
+        switch item.kind {
+        case .log(let log): return log.isExpandable
+        case .workGroup(let group): return group.isExpandable
+        default: return false
+        }
       }?.id)
 
     // 1. セッション切替: dock .other は維持、stream .other は composer へ退避。
@@ -136,7 +139,7 @@ extension HarnessWindowFocusAndRoutingTests {
       window.firstResponder === body.hostView, "⌃O 全折りたたみでストリーム .other をホストへ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
-    // 4. pendingItems 非空→空（s2 許可を錨に保ちつつ s1 の進行中出力を完了させる）。
+    // 4. 進行中出力の非空→空（s2 許可を錨に保ちつつ s1 の進行中出力を完了させる）。
     try verifyPendingClearedEvacuatesOnlyStreamOther(
       env: env, others: (streamOther, dockOther), keepDockPermId: keepDockPermId)
   }
@@ -153,27 +156,27 @@ extension HarnessWindowFocusAndRoutingTests {
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
     XCTAssertEqual(stream.inquiryDock.activeInquiryId, keepDockPermId)
 
-    // 4a. dock .other 焦点中に s1 の pendingItems が非空→空になっても dock .other を壊さない。
+    // 4a. dock .other 焦点中に s1 の進行中出力が非空→空になっても dock .other を壊さない。
     hub.submitHuman("!say pending-1\n!permission hold-p1")
     let p1 = try Support.waitForPermission(in: hub, title: "hold-p1", sessionId: "s1")
-    pumpMain(until: { !stream.displayedPendingItems.isEmpty }, timeout: Support.timeout)
+    pumpMain(until: { !stream.pendingProjection.segments.isEmpty }, timeout: Support.timeout)
     XCTAssertEqual(stream.inquiryDock.activeInquiryId, keepDockPermId)
     window.makeFirstResponder(dockOther)
     try hub.answer(inquiryId: p1.id, with: .permission(optionId: "allow"))
-    pumpMain(until: { stream.displayedPendingItems.isEmpty }, timeout: Support.timeout)
-    XCTAssertTrue(window.firstResponder === dockOther, "pendingItems 消滅でドック .other を壊さない")
+    pumpMain(until: { stream.pendingProjection.segments.isEmpty }, timeout: Support.timeout)
+    XCTAssertTrue(window.firstResponder === dockOther, "進行中出力の消滅でドック .other を壊さない")
 
-    // 4b. stream .other 焦点中に s1 の pendingItems が非空→空になると、予約入力を展開していれば入力欄へ同期退避する。
+    // 4b. stream .other 焦点中に s1 の進行中回答が消滅すると、予約入力を展開していれば入力欄へ同期退避する。
     stream.setComposerExpandedDuringInquiry(true)
     let composer = try awaitMountedComposer(stream: stream, window: window)
     hub.submitHuman("!say pending-2\n!permission hold-p2")
     let p2 = try Support.waitForPermission(in: hub, title: "hold-p2", sessionId: "s1")
-    pumpMain(until: { !stream.displayedPendingItems.isEmpty }, timeout: Support.timeout)
+    pumpMain(until: { !stream.pendingProjection.segments.isEmpty }, timeout: Support.timeout)
     window.makeFirstResponder(streamOther)
     try hub.answer(inquiryId: p2.id, with: .permission(optionId: "allow"))
-    pumpMain(until: { stream.displayedPendingItems.isEmpty }, timeout: Support.timeout)
+    pumpMain(until: { stream.pendingProjection.segments.isEmpty }, timeout: Support.timeout)
     XCTAssertTrue(
-      window.firstResponder === composer, "pendingItems 非空→空でストリーム .other を入力欄へ退避する")
+      window.firstResponder === composer, "進行中回答の消滅でストリーム .other を入力欄へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
 

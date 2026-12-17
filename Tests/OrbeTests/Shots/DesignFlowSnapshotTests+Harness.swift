@@ -6,13 +6,12 @@ import XCTest
 
 /// ハーネス単一ストリーム UI の振る舞いスナップショット（ログ開閉・子セッション切替・ターンジャンプ・確認ドック・入力欄・補助パレット）。
 extension DesignFlowSnapshotTests {
-  /// 個別クリックによる diff 展開 → `⌃O` 全展開 → `⌃O` 全折りたたみ。
+  /// 単一 diff ステップの作業まとめ行クリックによる詳細直出し → `⌃O` 全展開 → `⌃O` 全折りたたみ。
   func testHarnessStreamLogs() throws {
     let model = DesignSceneFixtures.harnessRichStreamModel()
     let diffLogId = try XCTUnwrap(
-      model.displayedCommittedItems.first { item in
-        if case .log(let log) = item.kind { return log.diffStats != nil }
-        return false
+      model.displayedItems.workGroups.first {
+        $0.usesSingleStepDirectBody && $0.totalDiffStats != nil
       }?.id)
     try flow(
       "harness_stream_logs", size: NSSize(width: 920, height: 680),

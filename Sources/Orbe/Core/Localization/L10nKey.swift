@@ -1966,6 +1966,19 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogVerbConnected
   case harnessLogVerbReleased
   case harnessLogVerbUndelivered
+  case harnessWorkStepsOne
+  case harnessWorkStepsOther
+  case harnessWorkThought
+  case harnessWorkThoughtCount
+  case harnessWorkThinking
+  case harnessWorkFailedCount
+  case harnessTurnSpineRailLabel
+  case harnessTurnSpineSegmentLabel
+  case harnessTurnSpineOverflowAbove
+  case harnessTurnSpineOverflowBelow
+  case harnessTurnSpineWaitingCount
+  case harnessTurnSpineStepsOne
+  case harnessTurnSpineStepsOther
   case harnessLogNoteRunning
   case harnessLogNoteUnknownStatus
   case harnessLogNoteFailed

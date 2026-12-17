@@ -171,7 +171,7 @@ extension HarnessStreamNavigationAndKeyTests {
     scrollView: NSScrollView,
     window: NSWindow
   ) throws {
-    let tailId = try XCTUnwrap(model.displayedCommittedItems.last?.id)
+    let tailId = try XCTUnwrap(model.displayedItems.last?.id)
     model.requestScroll(to: tailId, anchor: .bottom, animated: false, in: "s1")
     pumpMain(
       until: {
@@ -207,7 +207,7 @@ extension HarnessStreamNavigationAndKeyTests {
     flush(window)
   }
 
-  private func scrollManuallyToBottom(scrollView: NSScrollView, window: NSWindow) {
+  func scrollManuallyToBottom(scrollView: NSScrollView, window: NSWindow) {
     sendTrackpadScroll(to: scrollView, dy: 0, phase: .began)
     for _ in 0..<24 {
       guard let doc = scrollView.documentView else { break }
@@ -243,7 +243,7 @@ extension HarnessStreamNavigationAndKeyTests {
     let (window, scrollView) = try mountStreamScrollWindow(model: model)
     defer { window.contentView = nil }
 
-    let tailId = try XCTUnwrap(model.displayedCommittedItems.last?.id)
+    let tailId = try XCTUnwrap(model.displayedItems.last?.id)
     model.requestScroll(to: tailId, anchor: .bottom, animated: false, in: "s1")
     pumpMain(
       until: {
@@ -278,7 +278,7 @@ extension HarnessStreamNavigationAndKeyTests {
     flush(window)
   }
 
-  private func mountStreamScrollWindow(
+  func mountStreamScrollWindow(
     model: HarnessStreamModel
   ) throws -> (OffscreenOrbeWindowFake, NSScrollView) {
     let window = OffscreenOrbeWindowFake(

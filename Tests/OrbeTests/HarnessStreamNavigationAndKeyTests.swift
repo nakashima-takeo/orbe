@@ -100,9 +100,9 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
 
     // 親 s1 は .human と .skill のみターン起点（.fromParent は非起点）。
     XCTAssertEqual(model.displayedTurnAnchorIDs.count, 2, "親 s1 のターン起点は human + skill の 2 件")
-    let turn1BodyIdx = try XCTUnwrap(
-      model.displayedCommittedItems.first { $0.turnIndex == 1 && !$0.isTurnAnchor }?.displayIndex)
-    model.updateItemVisibility(displayIndex: turn1BodyIdx, isVisible: true, in: "s1")
+    let turn1BodyId = try XCTUnwrap(
+      model.displayedItems.first { $0.turnIndex == 1 && !$0.isTurnAnchor }?.id)
+    model.updateItemVisibility(itemId: turn1BodyId, isVisible: true, in: "s1")
 
     // 連打: 途中から .previous → ターン 1 先頭、続けて .previous → ターン 0 先頭、さらに .previous → 0 クランプ。
     model.jumpTurn(.previous)
@@ -126,7 +126,7 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     model.inspectSession("s2")
     XCTAssertEqual(model.displayedTurnAnchorIDs.count, 2, "子 s2 のターン起点は fromParent の 2 件")
     XCTAssertEqual(
-      model.scrollTracker(for: "s1").visibleDisplayIndices, [turn1BodyIdx],
+      model.scrollTracker(for: "s1").visibleItemIDs, [turn1BodyId],
       "セッション切替後も親 s1 の可視追跡状態が独立保持される")
   }
 
@@ -178,7 +178,9 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     XCTAssertNil(model.inspectedSessionId, "閲覧中セッション消滅時は親 s1 へ戻る")
     XCTAssertNil(model.scrollTracker(for: "s1").lastJumpedTurnIndex, "親復帰時にターンカーソルをクリアする")
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "親復帰時に旧スクロール要求をクリアする")
-    if case .assistantMessage(let blocks)? = model.displayedPendingItems.first?.kind {
+    if case .assistantMessage(let blocks)? = model.displayedItems.first(where: {
+      $0.id == "p-message-0"
+    })?.kind {
       XCTAssertEqual(blocks.first?.text.string, "親の進行中出力", "親復帰時に親の進行中出力を再構築する")
     } else {
       XCTFail("親復帰後に親 s1 の進行中出力が表示されるべき")

@@ -54,7 +54,7 @@ extension HarnessLiveStateTests {
   }
 
   /// 表示中セッションの思考中は 1 行目の更新だけ `liveActivity` へ追随し、2 行目以降の思考チャンクでは
-  /// `displayedPendingItems` が更新されても `liveActivity` への変更通知が再発火しないことを守る。
+  /// 表示列（`displayedItems`）が更新されても `liveActivity` への変更通知が再発火しないことを守る。
   func testStreamModelDisplayedSessionThoughtExcerptUpdatesFirstLineOnly() throws {
     let dir = TestScratch.caseDir
     let gateLine1 = dir.appendingPathComponent("thought-line1").path
@@ -109,7 +109,7 @@ extension HarnessLiveStateTests {
 
     // 2 行目の思考チャンクでは pending 表示は更新される（対照）が、liveActivity は変更通知されない。
     let liveChanged = trackObservation { _ = stream.liveActivity }
-    let pendingChanged = trackObservation { _ = stream.displayedPendingItems }
+    let pendingChanged = trackObservation { _ = stream.displayedItems }
     FileManager.default.createFile(atPath: gateLine2, contents: Data())
     pumpMain(until: { pendingChanged.get() }, "2 行目の思考チャンクが pending へ届く")
     XCTAssertFalse(liveChanged.get(), "2 行目以降の思考継続チャンクでは liveActivity へ再代入しない")
@@ -127,10 +127,9 @@ extension HarnessLiveStateTests {
     gateTool2: String,
     gateDone: String
   ) {
-    // 1. 無変化チャンク（端末出力追記）: s2 の出力到達後でも 4 プロパティすべてに変更通知が起きない。
+    // 1. 無変化チャンク（端末出力追記）: s2 の出力到達後でも 3 プロパティすべてに変更通知が起きない。
     let outLive = trackObservation { _ = stream.liveActivity }
-    let outCommitted = trackObservation { _ = stream.displayedCommittedItems }
-    let outPending = trackObservation { _ = stream.displayedPendingItems }
+    let outItems = trackObservation { _ = stream.displayedItems }
     let outSessions = trackObservation { _ = stream.sessions }
     FileManager.default.createFile(atPath: gateOut, contents: Data())
     pumpMain(
@@ -142,14 +141,12 @@ extension HarnessLiveStateTests {
       },
       "非表示子 s2 の端末出力チャンクがハブへ届く")
     XCTAssertFalse(outLive.get(), "無変化チャンクで liveActivity に更新通知が出ない")
-    XCTAssertFalse(outCommitted.get(), "無変化チャンクで確定履歴を再構築しない")
-    XCTAssertFalse(outPending.get(), "非表示子の無変化チャンクで親の進行中表示に触れない")
+    XCTAssertFalse(outItems.get(), "非表示子の無変化チャンクで親の表示列に触れない")
     XCTAssertFalse(outSessions.get(), "無変化チャンクで sessions を再代入しない")
 
-    // 2. ツール切替: liveActivity のみ通知され、確定履歴・進行中・sessions には通知が出ない。
+    // 2. ツール切替: liveActivity のみ通知され、表示列・sessions には通知が出ない。
     let swapLive = trackObservation { _ = stream.liveActivity }
-    let swapCommitted = trackObservation { _ = stream.displayedCommittedItems }
-    let swapPending = trackObservation { _ = stream.displayedPendingItems }
+    let swapItems = trackObservation { _ = stream.displayedItems }
     let swapSessions = trackObservation { _ = stream.sessions }
     let swapCoarse = trackObservation {
       _ = stream.showsLiveStrip
@@ -165,8 +162,7 @@ extension HarnessLiveStateTests {
       },
       "非表示子 s2 のツール切替が liveActivity へ反映される")
     XCTAssertTrue(swapLive.get(), "ツール切替では liveActivity が更新通知される")
-    XCTAssertFalse(swapCommitted.get(), "非表示子のツール切替で確定履歴を再構築しない")
-    XCTAssertFalse(swapPending.get(), "非表示子のツール切替で親の進行中表示に触れない")
+    XCTAssertFalse(swapItems.get(), "非表示子のツール切替で親の表示列に触れない")
     XCTAssertFalse(swapSessions.get(), "非表示子のツール切替で sessions を再代入しない")
     XCTAssertFalse(swapCoarse.get(), "詳細だけの更新ではカード外枠・生成中キャレットの粗い真偽へ通知しない")
 
