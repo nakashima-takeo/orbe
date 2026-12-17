@@ -2,11 +2,9 @@ import SwiftUI
 
 /// スクロール中の `@Observable` 再描画を避けるためのセッション別スクロール追跡器。
 final class HarnessSessionScrollTracker {
-  var visibleDisplayIndices: Set<Int> = []
+  var visibleItemIDs: Set<String> = []
   var lastJumpedTurnIndex: Int?
   var isPinnedToBottom = true
-
-  var topVisibleDisplayIndex: Int? { visibleDisplayIndices.min() }
 }
 
 /// セッション別のスクロール追跡・ターンジャンプ・スクロール要求。
@@ -15,13 +13,8 @@ extension HarnessStreamModel {
     guard case .stream = screenMode else { return }
     let sid = activeDisplayedSessionId
     let tracker = scrollTracker(for: sid)
-    let topVisible: HarnessTurnNavigator.VisibleItem?
-    if let idx = tracker.topVisibleDisplayIndex, displayedCommittedItems.indices.contains(idx) {
-      let item = displayedCommittedItems[idx]
-      topVisible = HarnessTurnNavigator.VisibleItem(
-        turnIndex: item.turnIndex, isTurnAnchor: item.isTurnAnchor)
-    } else {
-      topVisible = nil
+    let topVisible = displayedItems.first { tracker.visibleItemIDs.contains($0.id) }.map {
+      HarnessTurnNavigator.VisibleItem(turnIndex: $0.turnIndex, isTurnAnchor: $0.isTurnAnchor)
     }
     guard
       let target = HarnessTurnNavigator.nextTarget(
@@ -37,12 +30,12 @@ extension HarnessStreamModel {
     requestScroll(to: target.id, anchor: .top, animated: true, in: sid)
   }
 
-  func updateItemVisibility(displayIndex: Int, isVisible: Bool, in sessionId: String) {
+  func updateItemVisibility(itemId: String, isVisible: Bool, in sessionId: String) {
     let tracker = scrollTracker(for: sessionId)
     if isVisible {
-      tracker.visibleDisplayIndices.insert(displayIndex)
+      tracker.visibleItemIDs.insert(itemId)
     } else {
-      tracker.visibleDisplayIndices.remove(displayIndex)
+      tracker.visibleItemIDs.remove(itemId)
     }
   }
 

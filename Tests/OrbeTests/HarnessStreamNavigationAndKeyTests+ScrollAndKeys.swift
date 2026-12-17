@@ -171,7 +171,7 @@ extension HarnessStreamNavigationAndKeyTests {
     scrollView: NSScrollView,
     window: NSWindow
   ) throws {
-    let tailId = try XCTUnwrap(model.displayedCommittedItems.last?.id)
+    let tailId = try XCTUnwrap(model.displayedItems.last?.id)
     model.requestScroll(to: tailId, anchor: .bottom, animated: false, in: "s1")
     pumpMain(
       until: {
@@ -243,7 +243,7 @@ extension HarnessStreamNavigationAndKeyTests {
     let (window, scrollView) = try mountStreamScrollWindow(model: model)
     defer { window.contentView = nil }
 
-    let tailId = try XCTUnwrap(model.displayedCommittedItems.last?.id)
+    let tailId = try XCTUnwrap(model.displayedItems.last?.id)
     model.requestScroll(to: tailId, anchor: .bottom, animated: false, in: "s1")
     pumpMain(
       until: {

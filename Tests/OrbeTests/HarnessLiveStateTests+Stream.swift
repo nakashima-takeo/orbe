@@ -261,10 +261,7 @@ extension HarnessLiveStateTests {
       pendingBySession: ["s2": [.thought(text: "\nプレビュー思考\n2行目")]])
 
     XCTAssertEqual(model.workingSessionIds, ["s1", "s2", "s3", "s4"])
-    let logDots: [HarnessStreamLogItem.DotKind] = model.displayedCommittedItems.compactMap { item in
-      if case .log(let log) = item.kind { return log.dot }
-      return nil
-    }
+    let logDots = model.displayedItems.standaloneLogs.map(\.dot)
     XCTAssertEqual(
       logDots,
       [.working, .working, .working, .waiting, .waiting, .done, .warning, .failure, .idle],

@@ -219,13 +219,14 @@ extension HarnessDiffAndMarkdownTests {
           tool("t4", old: "", new: nfc),
         ],
       ])
-    XCTAssertEqual(try extractDiffResult(from: model.displayedCommittedItems[0]), .empty)
+    XCTAssertEqual(try extractDiffResult(from: model.displayedItems.flattenedLogs[0]), .empty)
 
     model.inspectSession("s2")
-    let nfcToNfd = try extractDiffResult(from: model.displayedCommittedItems[0])
-    let nfdToNfc = try extractDiffResult(from: model.displayedCommittedItems[1])
-    let nilToNfc = try extractDiffResult(from: model.displayedCommittedItems[2])
-    let emptyToNfc = try extractDiffResult(from: model.displayedCommittedItems[3])
+    let logs = model.displayedItems.flattenedLogs
+    let nfcToNfd = try extractDiffResult(from: logs[0])
+    let nfdToNfc = try extractDiffResult(from: logs[1])
+    let nilToNfc = try extractDiffResult(from: logs[2])
+    let emptyToNfc = try extractDiffResult(from: logs[3])
 
     assertNfcNfdDirection(nfcToNfd, expectedRemoved: "\u{304C}", expectedAdded: "\u{304B}\u{3099}")
     assertNfcNfdDirection(nfdToNfc, expectedRemoved: "\u{304B}\u{3099}", expectedAdded: "\u{304C}")
@@ -272,13 +273,9 @@ extension HarnessDiffAndMarkdownTests {
       "added 側 UTF-8 が期待と一致する")
   }
 
-  private func extractDiffResult(from item: HarnessStreamItem) throws -> HarnessDiffResult {
+  private func extractDiffResult(from log: HarnessStreamLogItem) throws -> HarnessDiffResult {
     let result: HarnessDiffResult? =
-      if case .log(let log) = item.kind, case .diff(_, let diff, _)? = log.bodyBlocks.first {
-        diff
-      } else {
-        nil
-      }
-    return try XCTUnwrap(result, "diff ブロックが取得できない: \(item)")
+      if case .diff(_, let diff, _)? = log.bodyBlocks.first { diff } else { nil }
+    return try XCTUnwrap(result, "diff ブロックが取得できない: \(log)")
   }
 }

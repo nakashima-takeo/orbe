@@ -25,33 +25,25 @@ private struct HarnessSessionScrollContentView: View {
           if let meta = data.meta {
             metaLineView(meta)
           }
-          if data.committedItems.isEmpty, data.pendingItems.isEmpty {
+          if data.items.isEmpty {
             Text(localization.string(.harnessStreamEmpty))
               .font(Font.theme.harnessStateBody)
               .foregroundStyle(Color.theme.textMuted)
               .padding(.top, Theme.Space.step)
           } else {
-            ForEach(data.committedItems) { item in
-              itemView(item, isFirst: item.displayIndex == 0)
-                .id(item.id)
-                .onScrollVisibilityChange(threshold: 0.01) { visible in
-                  if let index = item.displayIndex {
-                    data.onItemVisibilityChange(index, visible)
-                  }
-                }
-                .onDisappear {
-                  if let index = item.displayIndex {
-                    data.onItemVisibilityChange(index, false)
-                  }
-                }
-            }
-            ForEach(data.pendingItems) { item in
+            let firstId = data.items.first?.id
+            ForEach(data.items) { item in
               itemView(
-                item, isFirst: false,
-                showsStreamingCaret: data.isDisplayedStreaming
-                  && item.id == data.pendingItems.last?.id
+                item, isFirst: item.id == firstId,
+                showsStreamingCaret: item.id == data.streamingCaretItemId
               )
               .id(item.id)
+              .onScrollVisibilityChange(threshold: 0.01) { visible in
+                data.onItemVisibilityChange(item.id, visible)
+              }
+              .onDisappear {
+                data.onItemVisibilityChange(item.id, false)
+              }
             }
           }
         }
@@ -120,8 +112,6 @@ private struct HarnessSessionScrollContentView: View {
     switch item.kind {
     case .userTurn(let skill, let text):
       userTurnView(skill: skill, text: text, isFirst: isFirst)
-    case .thought(let text):
-      thoughtView(text)
     case .assistantMessage(let blocks):
       assistantMessageView(blocks, showsStreamingCaret: showsStreamingCaret)
     case .turnMeta(let text):
@@ -131,6 +121,13 @@ private struct HarnessSessionScrollContentView: View {
         item: logItem,
         isExpanded: data.isLogExpanded(logItem.id),
         onToggle: { data.onToggleLog(logItem.id) },
+        onOpenSession: data.onOpenSession
+      )
+    case .workGroup(let group):
+      HarnessWorkGroupRowView(
+        group: group,
+        isLogExpanded: data.isLogExpanded,
+        onToggle: data.onToggleLog,
         onOpenSession: data.onOpenSession
       )
     }
@@ -197,19 +194,6 @@ private struct HarnessSessionScrollContentView: View {
         .foregroundStyle(Color.theme.harnessUserTextStrong)
         .fixedSize(horizontal: false, vertical: true)
     }
-  }
-
-  private func thoughtView(_ text: String) -> some View {
-    Text(verbatim: "✻ \(text)")
-      .font(Font.theme.harnessThought)
-      .lineSpacing(
-        Theme.Typography.harnessThought.extraLeading(lineHeight: Theme.Typography.lineTerminal)
-      )
-      .foregroundStyle(Color.theme.harnessTextSubtle)
-      .textSelection(.enabled)
-      .fixedSize(horizontal: false, vertical: true)
-      .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
-      .padding(.vertical, Theme.Layout.harnessThoughtGapY)
   }
 
   private func assistantMessageView(

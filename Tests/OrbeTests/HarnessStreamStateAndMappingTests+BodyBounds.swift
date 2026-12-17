@@ -61,8 +61,9 @@ extension HarnessStreamStateAndMappingTests {
     let multiTool = HarnessToolEntry(
       id: "tm", title: "multi", kind: nil, status: .completed,
       content: [.text(multiOver), .text("L")], output: "X")
-    let multiLog = try unwrapLog(
-      HarnessStreamEntryMapper.mapCommitted([.tool(multiTool)], context: ctx).items[0])
+    let multiLog = try XCTUnwrap(
+      HarnessStreamEntryMapper.mapCommitted([.tool(multiTool)], context: ctx).items.flattenedLogs
+        .first)
     XCTAssertEqual(multiLog.bodyBlocks.count, 2, "マルチバイト切り詰め後は後続テキストを受け入れない")
     XCTAssertEqual(multiLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
 
@@ -71,8 +72,9 @@ extension HarnessStreamStateAndMappingTests {
     let nlTool = HarnessToolEntry(
       id: "tn", title: "nl", kind: nil, status: .completed,
       content: [.text(newlineEdge), .text("LEAK")], output: "")
-    let nlLog = try unwrapLog(
-      HarnessStreamEntryMapper.mapCommitted([.tool(nlTool)], context: ctx).items[0])
+    let nlLog = try XCTUnwrap(
+      HarnessStreamEntryMapper.mapCommitted([.tool(nlTool)], context: ctx).items.flattenedLogs.first
+    )
     XCTAssertEqual(nlLog.bodyBlocks.count, 2, "末尾 \\n 除去で残余が出ても後続テキストを混入しない")
     XCTAssertEqual(nlLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
   }
@@ -303,7 +305,7 @@ extension HarnessStreamStateAndMappingTests {
     let diffs16 = (0..<HarnessStreamEntryMapper.maxBodyBlocks).map {
       HarnessACPToolContent.diff(path: "f\($0).swift", oldText: "a\n", newText: "b\n")
     }
-    let exactWithEmpty = try unwrapLog(
+    let exactWithEmpty = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted(
         [
           .tool(
@@ -312,7 +314,7 @@ extension HarnessStreamStateAndMappingTests {
               content: diffs16 + [.text("")], output: ""))
         ],
         context: countingCtx
-      ).items[0])
+      ).items.flattenedLogs.first)
     XCTAssertEqual(counter.reads, HarnessStreamEntryMapper.maxBodyBlocks)
     XCTAssertEqual(exactWithEmpty.bodyBlocks.count, HarnessStreamEntryMapper.maxBodyBlocks)
     XCTAssertNotEqual(
@@ -323,7 +325,7 @@ extension HarnessStreamStateAndMappingTests {
     let manyDiffs = (0..<100).map {
       HarnessACPToolContent.diff(path: "f\($0).swift", oldText: "a\n", newText: "b\n")
     }
-    let diffLog = try unwrapLog(
+    let diffLog = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted(
         [
           .tool(
@@ -332,7 +334,7 @@ extension HarnessStreamStateAndMappingTests {
               content: manyDiffs, output: ""))
         ],
         context: countingCtx
-      ).items[0])
+      ).items.flattenedLogs.first)
     XCTAssertEqual(counter.reads, HarnessStreamEntryMapper.maxBodyBlocks)
     XCTAssertEqual(diffLog.bodyBlocks.count, HarnessStreamEntryMapper.maxBodyBlocks + 1)
     XCTAssertEqual(diffLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
@@ -346,7 +348,7 @@ extension HarnessStreamStateAndMappingTests {
     let texts16 = (0..<HarnessStreamEntryMapper.maxBodyBlocks).map {
       HarnessACPToolContent.text("line-\($0)")
     }
-    let tailDiffLog = try unwrapLog(
+    let tailDiffLog = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted(
         [
           .tool(
@@ -356,7 +358,7 @@ extension HarnessStreamStateAndMappingTests {
               output: ""))
         ],
         context: countingCtx
-      ).items[0])
+      ).items.flattenedLogs.first)
     XCTAssertEqual(counter.reads, 0, "ブロック上限超過後の .diff 本体は diff 計算を実行しない")
     XCTAssertEqual(tailDiffLog.verb, .raw("Edit"), "16 .text 後の末尾 .diff でも Edit 動詞を拾う")
     XCTAssertEqual(tailDiffLog.main, .raw("apply  src/Tail.swift"), "末尾 .diff のパスを main へ反映する")

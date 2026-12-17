@@ -53,10 +53,19 @@ extension DesignSceneFixtures {
     "Dark / Light 両方の PNG を撮影して差分を確認してください。",
   ]
 
-  /// 表示中セッションがツールを実行中で、予約入力 2 件を伴う稼働中の画面。
+  /// 表示中セッションがツールを実行中で、予約入力 2 件を伴う稼働中の画面。確定済みの Read と進行中の思考・Bash が
+  /// 1 本の実行中まとめ行へ統合される。
   static func harnessLiveRunningModel() -> HarnessStreamModel {
     harnessLiveStageModel(
       sessions: [harnessLiveSession("s1", seq: 1, state: .working)],
+      entriesBySession: [
+        "s1": harnessLiveConversationEntries() + [
+          .tool(
+            HarnessToolEntry(
+              id: "t-read", title: "HarnessComposerCardTests.swift", kind: "read",
+              status: .completed, content: [], output: "final class HarnessComposerCardTests"))
+        ]
+      ],
       pendingBySession: ["s1": harnessLiveRunningToolPending()],
       hasRunningTurn: true,
       queuedHumanInputs: harnessSampleQueuedInputs)
