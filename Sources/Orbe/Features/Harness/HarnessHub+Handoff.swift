@@ -131,7 +131,8 @@ extension HarnessHub {
 
   private func canCommitHandoff(_ attempt: HandoffAttempt, newConn: HarnessACPConnection) -> Bool {
     let root = rootSession
-    guard let inFlight = root.inFlightHandoff, inFlight.token == attempt.prepared.token else {
+    guard let inFlight = root.inFlightHandoff, inFlight.prepared.token == attempt.prepared.token
+    else {
       return false
     }
     return !Task.isCancelled && !closing && !root.stopped && !inFlight.cancelledByInterrupt

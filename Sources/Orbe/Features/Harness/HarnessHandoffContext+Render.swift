@@ -141,66 +141,34 @@ extension HarnessHandoffContext {
       heading: "## 継続可能な子セッション", lines: lines, total: total, budget: budget)
   }
 
-  /// 新しいターンから予算内に収め、収まらない古いターンを落とす。最新 1 ターンは応答 → 入力の順に切り詰めて残す。
+  /// 新しいターンから予算内に収め、収まらない古いターンを落とす。
   private static func renderTurns(_ turns: [Turn], budget: Int) -> (text: String, count: Int) {
-    guard let latest = turns.last else { return ("", 0) }
+    guard !turns.isEmpty else { return ("", 0) }
     let heading = "## 直近の対話（古い順）"
     var chosen: [String] = []
     var size = heading.utf8.count
     for turn in turns.reversed() {
-      let block = renderTurn(turn, inputLimit: turnInputBytes, responseLimit: turnResponseBytes)
-      guard size + 1 + block.text.utf8.count <= budget else { break }
-      chosen.append(block.text)
-      size += 1 + block.text.utf8.count
-    }
-    if chosen.isEmpty, let fitted = fitTurn(latest, budget: budget - heading.utf8.count - 1) {
-      chosen = [fitted]
+      let block = renderTurn(turn)
+      guard size + 1 + block.utf8.count <= budget else { break }
+      chosen.append(block)
+      size += 1 + block.utf8.count
     }
     guard !chosen.isEmpty else { return ("", 0) }
     return (heading + chosen.reversed().map { "\n" + $0 }.joined(), chosen.count)
   }
 
-  private static func fitTurn(_ turn: Turn, budget: Int) -> String? {
-    var inputLimit = turnInputBytes
-    var responseLimit = turnResponseBytes
-    while true {
-      let rendered = renderTurn(turn, inputLimit: inputLimit, responseLimit: responseLimit)
-      let overflow = rendered.text.utf8.count - budget
-      if overflow <= 0 { return rendered.text }
-      if rendered.responseBytes > 0 {
-        responseLimit = max(0, rendered.responseBytes - overflow)
-      } else if rendered.inputBytes > 0 {
-        inputLimit = max(0, rendered.inputBytes - overflow)
-      } else {
-        return nil
-      }
-    }
-  }
-
-  private struct RenderedTurn {
-    let text: String
-    let inputBytes: Int
-    let responseBytes: Int
-  }
-
-  private static func renderTurn(
-    _ turn: Turn,
-    inputLimit: Int,
-    responseLimit: Int
-  ) -> RenderedTurn {
-    let input = bounded(inputText(turn.items), maxBytes: inputLimit, maxLines: turnInputLines)
+  private static func renderTurn(_ turn: Turn) -> String {
+    let input = bounded(inputText(turn.items), maxBytes: turnInputBytes, maxLines: turnInputLines)
     let response = bounded(
-      finalResponse(of: turn.body), maxBytes: responseLimit, maxLines: turnResponseLines)
+      finalResponse(of: turn.body), maxBytes: turnResponseBytes, maxLines: turnResponseLines)
     let heading = turn.status.map { "### ターン \($0)" } ?? "### ターン"
-    let text = """
+    return """
       \(heading)
       入力:
       \(input.isEmpty ? "（なし）" : input)
       応答:
       \(response.isEmpty ? "（なし）" : response)
       """
-    return RenderedTurn(
-      text: text, inputBytes: input.utf8.count, responseBytes: response.utf8.count)
   }
 
   /// 無害化して上限内に収める。切り詰めたときは省略マーカーを付け、マーカー込みで上限を超えない。

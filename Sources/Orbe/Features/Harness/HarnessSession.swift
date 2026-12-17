@@ -361,7 +361,7 @@ final class HarnessSession {
 
   func cancelConnectTask() {
     connectTask?.cancel()
-    inFlightHandoff?.task.cancel()
+    inFlightHandoff?.prepared.task.cancel()
   }
 
   func cancelReconnecting() {

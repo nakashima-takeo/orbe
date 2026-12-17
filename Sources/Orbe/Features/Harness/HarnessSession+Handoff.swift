@@ -11,10 +11,7 @@ extension HarnessSession {
 
   /// 親ハンドオフで起動中の新 CLI 接続。
   struct InFlightHandoff {
-    let kind: HarnessAgentKind
-    let token: UInt64
-    var mcpServer: HarnessMCPServer?
-    let task: Task<HarnessACPConnection, Error>
+    let prepared: PreparedHandoff
     var cancelledByInterrupt = false
   }
 
@@ -53,7 +50,7 @@ extension HarnessSession {
   /// 主接続・起動中の親ハンドオフ接続・回収中接続のいずれかが指定 CLI のアダプタを使っているか。
   func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
     (self.kind == kind && isPrimaryConnectionInUse)
-      || inFlightHandoff?.kind == kind
+      || inFlightHandoff?.prepared.kind == kind
       || closingConnections.contains { $0.kind == kind }
   }
 
@@ -100,10 +97,11 @@ extension HarnessSession {
     )
     let events = makeACPEvents(token: token)
     let task = Task { try await HarnessACPConnection.start(options, events: events) }
-    inFlightHandoff = InFlightHandoff(kind: targetKind, token: token, mcpServer: server, task: task)
-    return PreparedHandoff(
+    let prepared = PreparedHandoff(
       kind: targetKind, token: token, server: server, task: task,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision)
+    inFlightHandoff = InFlightHandoff(prepared: prepared)
+    return prepared
   }
 
   /// 主接続を新接続へ同一ターン内で差し替え、旧世代のモデル・選択肢・進行中表示を掃き出して旧接続を裏で切断する。
@@ -174,7 +172,7 @@ extension HarnessSession {
   func cancelInFlightHandoff() {
     guard inFlightHandoff != nil else { return }
     inFlightHandoff?.cancelledByInterrupt = true
-    inFlightHandoff?.task.cancel()
+    inFlightHandoff?.prepared.task.cancel()
   }
 
   func clearInFlightHandoff() {

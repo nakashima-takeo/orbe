@@ -9,7 +9,7 @@ extension HarnessSession {
     }
     stopped = true
     connectTask?.cancel()
-    inFlightHandoff?.task.cancel()
+    inFlightHandoff?.prepared.task.cancel()
     connection?.cancel()
     failOpen(HarnessHubError.hubClosed)
 
@@ -137,9 +137,8 @@ extension HarnessSession {
   func signalImmediateStop() {
     stopped = true
     connectTask?.cancel()
-    inFlightHandoff?.task.cancel()
-    inFlightHandoff?.mcpServer?.close()
-    inFlightHandoff?.mcpServer = nil
+    inFlightHandoff?.prepared.task.cancel()
+    inFlightHandoff?.prepared.server.close()
     connection?.terminateSignalSync()
     for closing in closingConnections {
       closing.connection.terminateSignalSync()
