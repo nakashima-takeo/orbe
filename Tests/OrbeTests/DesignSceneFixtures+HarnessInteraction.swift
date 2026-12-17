@@ -2,7 +2,7 @@ import Foundation
 
 @testable import Orbe
 
-/// ハーネス確認・許可ドック、入力欄、`/` 補完、1 行ステータス行、`model`/`sessions` パレット撮影用 fixture。
+/// ハーネス確認カード、入力欄、`/` 補完、ツールバー、`model`/`sessions` パレット撮影用 fixture。
 @MainActor
 extension DesignSceneFixtures {
   private static let permissionOldDiff = """
@@ -235,7 +235,9 @@ extension DesignSceneFixtures {
       entriesBySession: entriesBySession,
       inquiries: [],
       approvalPolicy: .ask,
-      hasUnappliedStrictApprovalDowngrade: true
+      hasUnappliedStrictApprovalDowngrade: true,
+      previewNow: designOpenedAt,
+      previewTurnStartedAt: harnessPreviewTurnStartedAt
     )
     model.configurePreviewInteraction(
       isLive: true,
@@ -268,7 +270,7 @@ extension DesignSceneFixtures {
         .message(
           text: """
             この会話は `確認なし` へ切り替えられ、保留中の許可要求も自動承認して続行しました。
-            - ステータス行に警告アイコン付きの赤系ピルが表示されます。
+            - ツールバーに警告アイコン付きの赤系ピルが表示されます。
             - クリックすると承認ポリシーパレットからいつでも `自動判定` や `確認あり` へ戻せます。
             """),
       ]
@@ -279,7 +281,9 @@ extension DesignSceneFixtures {
       sessions: base.sessions,
       entriesBySession: entriesBySession,
       inquiries: [],
-      approvalPolicy: .never
+      approvalPolicy: .never,
+      previewNow: designOpenedAt,
+      previewTurnStartedAt: harnessPreviewTurnStartedAt
     )
     model.configurePreviewInteraction(
       isLive: true,
@@ -337,6 +341,8 @@ extension DesignSceneFixtures {
       inquiries: inquiries,
       approvalPolicy: approvalPolicy,
       isApprovalPolicySwitching: isApprovalPolicySwitching,
+      previewNow: designOpenedAt,
+      previewTurnStartedAt: harnessPreviewTurnStartedAt,
       actions: actions
     )
     model.configurePreviewInteraction(

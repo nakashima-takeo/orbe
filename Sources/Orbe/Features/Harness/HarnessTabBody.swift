@@ -27,8 +27,8 @@ final class HarnessTabBody {
   private(set) var pendingFirstInput: String? {
     didSet { if pendingFirstInput != oldValue { markBodyChanged() } }
   }
-  private(set) var projectedStatus: TabAgentStatus?
-  private(set) var pendingFocusInquirySessionId: String?
+  var projectedStatus: TabAgentStatus?
+  var pendingFocusInquirySessionId: String?
 
   var lastFatalSnapshot: HarnessConversationSnapshot? {
     if case .failed(_, let snapshot) = binding { return snapshot }
@@ -42,6 +42,9 @@ final class HarnessTabBody {
   private var isConsumingDone = false
   private var suppressBodyChangeCount = 0
   private var hasDeferredBodyChange = false
+  var suppressProjectionCount = 0
+  var hasDeferredProjectionRecompute = false
+  var deferredPreserveTimestampOnDoneToIdle = false
   var resumeTask: Task<Void, Never>? {
     didSet {
       if (oldValue != nil) != (resumeTask != nil) {
@@ -126,19 +129,27 @@ final class HarnessTabBody {
 
   @MainActor
   func beginConnectTask(_ make: (UInt64) -> Task<Void, Never>) {
-    batchBodyChange {
-      rebind = nil
-      cancelResumeTask()
-      connectTaskToken &+= 1
-      let token = connectTaskToken
-      resumeTask = make(token)
+    guard !isClosed else { return }
+    batchProjection {
+      batchBodyChange {
+        rebind = nil
+        cancelResumeTask()
+        connectTaskToken &+= 1
+        let token = connectTaskToken
+        resumeTask = make(token)
+      }
+      recomputeProjection()
     }
   }
 
   @MainActor
   func finishConnectTask(token: UInt64) {
-    if connectTaskToken == token {
-      resumeTask = nil
+    guard connectTaskToken == token else { return }
+    batchProjection {
+      batchBodyChange {
+        resumeTask = nil
+      }
+      recomputeProjection()
     }
   }
 
@@ -162,25 +173,25 @@ final class HarnessTabBody {
   @MainActor
   func attachHub(_ hub: HarnessHub) {
     guard !isClosed, hub.conversationId == conversationId.uuidString else { return }
-    var firstInput: String?
-    batchBodyChange {
-      rebind = nil
-      removeCurrentObserver()
-      binding = .live(hub)
-      syncConversationTitle(hub.title)
-      observedHub = hub
-      observerId = hub.addObserver { [weak self] event in
-        MainActor.assumeIsolated {
-          self?.handleHubEvent(event)
+    batchProjection {
+      var firstInput: String?
+      batchBodyChange {
+        rebind = nil
+        removeCurrentObserver()
+        binding = .live(hub)
+        syncConversationTitle(hub.title)
+        observedHub = hub
+        observerId = hub.addObserver { [weak self] event in
+          MainActor.assumeIsolated {
+            self?.handleHubEvent(event)
+          }
         }
+        firstInput = takePendingFirstInput()
       }
-      firstInput = takePendingFirstInput()
-    }
-    if let firstInput {
-      hub.submitHuman(firstInput)
-    }
-    if projectedStatus == nil {
-      recomputeProjection(from: hub, preserveTimestampOnDoneToIdle: false)
+      if let firstInput {
+        hub.submitHuman(firstInput)
+      }
+      recomputeProjection()
     }
   }
 
@@ -227,10 +238,13 @@ final class HarnessTabBody {
   /// 終了確定時・再接続前の再開接続キャンセル。`isClosed` は立てない。
   @MainActor
   func cancelResumeTask() {
-    batchBodyChange {
-      connectTaskToken &+= 1
-      resumeTask?.cancel()
-      resumeTask = nil
+    batchProjection {
+      batchBodyChange {
+        connectTaskToken &+= 1
+        resumeTask?.cancel()
+        resumeTask = nil
+      }
+      recomputeProjection()
     }
   }
 
@@ -238,6 +252,7 @@ final class HarnessTabBody {
   func detachForClose() {
     onChange = nil
     onFocusInquiry = nil
+    onProjectionChange = nil
     isClosed = true
     rebind = nil
     if case .failed(let reason, let snapshot) = binding, snapshot != nil {
@@ -257,24 +272,24 @@ final class HarnessTabBody {
   private func handleHubEvent(_ event: HarnessHubEvent) {
     switch event {
     case .sessionsChanged, .inquiriesChanged, .unreadCompletionChanged:
-      if case .live(let hub) = binding {
-        recomputeProjection(from: hub, preserveTimestampOnDoneToIdle: isConsumingDone)
-      }
+      recomputeProjection(preserveTimestampOnDoneToIdle: isConsumingDone)
       onChange?(.hubEvent(event))
     case .titleChanged(let next):
       syncConversationTitle(next)
       onChange?(.hubEvent(event))
     case .fatal(let reason):
       let snapshot = observedHub.map(Self.makeFatalSnapshot(from:))
-      batchBodyChange {
-        removeCurrentObserver()
-        binding = .failed(
-          HarnessTextSanitizer.sanitizeErrorMessage(
-            reason, fallback: "ACP プロセスが終了しました。"),
-          snapshot: snapshot)
-        clearProjection()
+      batchProjection {
+        batchBodyChange {
+          removeCurrentObserver()
+          binding = .failed(
+            HarnessTextSanitizer.sanitizeErrorMessage(
+              reason, fallback: "ACP プロセスが終了しました。"),
+            snapshot: snapshot)
+        }
+        recomputeProjection()
       }
-    case .entriesAppended, .pendingChanged:
+    case .entriesAppended, .pendingChanged, .liveProgressChanged:
       onChange?(.hubEvent(event))
     }
   }
@@ -315,60 +330,6 @@ final class HarnessTabBody {
 }
 
 extension HarnessTabBody {
-  @MainActor
-  fileprivate func recomputeProjection(from hub: HarnessHub, preserveTimestampOnDoneToIdle: Bool) {
-    if let pending = pendingFocusInquirySessionId,
-      !hub.inquiries.contains(where: { $0.sessionId == pending })
-    {
-      pendingFocusInquirySessionId = nil
-    }
-    applyProjection(
-      HarnessStatusProjection.derive(from: hub),
-      preserveTimestampOnDoneToIdle: preserveTimestampOnDoneToIdle
-    )
-  }
-
-  @MainActor
-  fileprivate func clearProjection() {
-    applyProjection(nil, preserveTimestampOnDoneToIdle: false)
-  }
-
-  @MainActor
-  private func applyProjection(
-    _ next: HarnessStatusProjection?,
-    preserveTimestampOnDoneToIdle: Bool
-  ) {
-    let previous = projectedStatus
-    let previousState = previous?.state
-    guard let next else {
-      guard previous != nil else { return }
-      projectedStatus = nil
-      pendingFocusInquirySessionId = nil
-      onProjectionChange?(ProjectionChange(previousState: previousState, current: nil))
-      return
-    }
-    let timestamp: Date
-    if let previous, previous.state == next.state {
-      timestamp = previous.stateChangedAt
-    } else if let previous, preserveTimestampOnDoneToIdle,
-      previous.state == "done", next.state == "idle"
-    {
-      timestamp = previous.stateChangedAt
-    } else {
-      timestamp = now()
-    }
-    let updated = TabAgentStatus(
-      state: next.state,
-      message: next.message.map(TabAgentStatus.Message.harness),
-      stateChangedAt: timestamp,
-      inquirySessionId: next.inquirySessionId,
-      inquiryCount: next.inquiryCount
-    )
-    guard updated != previous else { return }
-    projectedStatus = updated
-    onProjectionChange?(ProjectionChange(previousState: previousState, current: updated))
-  }
-
   @MainActor
   fileprivate static func makeFatalSnapshot(from hub: HarnessHub) -> HarnessConversationSnapshot {
     HarnessConversationSnapshot(

@@ -73,6 +73,7 @@ extension HarnessHub {
       host: hub
     )
     hub.registerSession(root)
+    hub.syncLiveProgressBaseline()
     return hub
   }
 
@@ -134,6 +135,7 @@ extension HarnessHub {
       hub.registerSession(session)
       applyResumeRecovery(to: session)
     }
+    hub.syncLiveProgressBaseline()
     return hub
   }
 
@@ -359,7 +361,7 @@ extension HarnessHub {
       let boundary = session.transcript.lastBoundary()
     {
       switch boundary {
-      case .outcome(.completed(let waits, _, _)) where !waits.isEmpty:
+      case .outcome(.completed(let waits, _, _, _)) where !waits.isEmpty:
         _ = session.transcript.add(.cancelled(cause: .exit, waits: waits))
       case .outcome(.failed(_, let waits)) where !waits.isEmpty:
         _ = session.transcript.add(.cancelled(cause: .exit, waits: waits))

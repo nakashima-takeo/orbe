@@ -1,0 +1,73 @@
+import Foundation
+
+/// ターン結果（`outcome`）の表示片と、完了ターンの着地メタ（種別・モデル・所要時間）の整形。
+extension HarnessStreamEntryMapper {
+  /// ターン結果の表示片。報告先送りはログ行、待ち条件なしの着地完了はメタ行、
+  /// 子・質問・親待ちへ入る途中完了とメタ未記録の完了は何も出さない。
+  static func mapOutcome(id: String, outcome: HarnessTurnOutcome) -> [MappedPiece] {
+    switch outcome {
+    case .completed(let waits, _, let held, let meta):
+      if held {
+        return [
+          .log(
+            makeLog(
+              id: id, dot: .idle, verb: .key(.harnessLogVerbReport),
+              main: .key(.harnessLogReportDeferredMain),
+              note: .key(.harnessLogNoteReportDeferred)))
+        ]
+      }
+      guard waits.isEmpty, let meta, let text = turnMetaText(meta) else { return [] }
+      return [MappedPiece(id: id, isTurnAnchor: false, kind: .turnMeta(text))]
+    case .cancelled(let cause):
+      return [
+        .log(
+          makeLog(
+            id: id, dot: .warning, verb: .key(.harnessLogVerbCancelled),
+            main: .key(cancelCauseKey(cause))))
+      ]
+    case .failed(let reason, let waits):
+      var body = BodyBuilder()
+      body.appendCode(reason)
+      for wait in waits { body.appendDetailLine(waitDetail(wait)) }
+      let note: HarnessDisplayText? =
+        waits.isEmpty
+        ? nil
+        : .plural(
+          count: waits.count,
+          one: .harnessLogNoteWaitsCountOne,
+          other: .harnessLogNoteWaitsCountOther)
+      return [
+        .log(
+          makeLog(
+            id: id, dot: .failure, verb: .key(.harnessLogVerbFailed),
+            main: .raw(HarnessTextSanitizer.sanitizeTitle(reason, limit: 100)),
+            note: note, bodyBlocks: body.build()))
+      ]
+    }
+  }
+
+  /// 完了メタの 1 行表記（`<cli> / <model> · <所要時間>`）。表示できる項目が無ければ `nil`。
+  static func turnMetaText(_ meta: HarnessTurnMeta) -> String? {
+    let identity = [meta.kind?.rawValue, HarnessTextSanitizer.sanitizeOptionalTitle(meta.model)]
+      .compactMap { $0 }
+      .joined(separator: " / ")
+    let parts = [identity, meta.durationMs.map(formatTurnDuration(ms:)) ?? ""]
+      .filter { !$0.isEmpty }
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
+  }
+
+  /// ロケール非依存の所要時間表記。1 分未満は 0.1 秒単位、1 時間未満は分秒、それ以上は時分。
+  /// 0.1 秒丸めで 60 秒へ繰り上がる値（59.95 秒以上）は分秒表記へ送り、`60.0s` を出さない。
+  static func formatTurnDuration(ms: Int) -> String {
+    let clamped = max(0, ms)
+    let tenths = (clamped + 50) / 100
+    if tenths < 600 {
+      return "\(tenths / 10).\(tenths % 10)s"
+    }
+    let totalSec = (clamped + 500) / 1000
+    if totalSec < 3_600 {
+      return "\(totalSec / 60)m \(totalSec % 60)s"
+    }
+    return "\(totalSec / 3_600)h \((totalSec % 3_600) / 60)m"
+  }
+}

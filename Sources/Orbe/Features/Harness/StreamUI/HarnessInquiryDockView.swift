@@ -1,20 +1,18 @@
 import AppKit
 import SwiftUI
 
-/// 確認・許可ドックの外枠（上端 1px 罫線・共通ヘッダ・発信元セッション表示・複数問い合わせ巡回・純粋フォーカサー）。
+/// 浮遊コンポーザーカード上段へ変形して入る確認カード（上端 2px 待ち色ライン・発生元リンク・裏稼働 1 リンク・
+/// 複数問い合わせページャ・純粋フォーカサー）。カードの外枠・背景はコンポーザーカードが持つ。
 struct HarnessInquiryDockView: View {
   let model: HarnessInquiryDockModel
   let stream: HarnessStreamModel
 
   @Environment(\.localization) private var localization
-  @Environment(\.chromeFontResolver) private var fontResolver
-  @State private var isOpenHovered = false
+  @State private var isSourceHovered = false
 
   var body: some View {
     if case .stream = stream.screenMode, stream.isLive, let inquiry = model.activeInquiry {
       dockCard(for: inquiry)
-        .padding(.horizontal, Theme.Layout.harnessStreamPadX)
-        .frame(maxWidth: .infinity)
         .background {
           ZStack {
             HarnessInquiryFocusHost(
@@ -32,7 +30,7 @@ struct HarnessInquiryDockView: View {
 
   private func dockCard(for inquiry: HarnessInquiry) -> some View {
     let isFocused = stream.focusCoordinator.isDockFocused
-    return VStack(alignment: .leading, spacing: 0) {
+    return VStack(alignment: .leading, spacing: Theme.Layout.harnessInquiryCardGap) {
       headerRow(for: inquiry)
       switch inquiry.kind {
       case .question(let questions):
@@ -56,14 +54,19 @@ struct HarnessInquiryDockView: View {
         errorRow(error)
       }
     }
-    .padding(.top, Theme.Layout.harnessInquiryPadTop)
-    .padding(.bottom, Theme.Layout.harnessInquiryPadBottom)
-    .frame(maxWidth: Theme.Layout.harnessStreamMaxWidth, alignment: .leading)
+    .padding(.horizontal, Theme.Layout.harnessInquiryCardPadX)
+    .padding(.top, Theme.Layout.harnessInquiryCardPadTop)
+    .padding(.bottom, Theme.Layout.harnessInquiryCardPadBottom)
+    .frame(maxWidth: .infinity, alignment: .leading)
     .overlay(alignment: .top) {
       Rectangle()
-        .fill(isFocused ? Color.theme.accentFocus : Color.theme.harnessLogGuide)
-        .frame(height: isFocused ? Theme.Stroke.focusRing : Theme.Stroke.hairline)
+        .fill(
+          Color.theme.stateWaiting.opacity(
+            isFocused ? 1 : Theme.Opacity.harnessWaitingAccentUnfocused)
+        )
+        .frame(height: Theme.Layout.harnessComposerTopAccentHeight)
     }
+    .clipShape(HarnessComposerCardTopShape())
     .contentShape(Rectangle())
     .onTapGesture {
       if stream.focusCoordinator.activeFocus != .dockOther {
@@ -74,8 +77,8 @@ struct HarnessInquiryDockView: View {
 
   private func headerRow(for inquiry: HarnessInquiry) -> some View {
     let title = titleText(for: inquiry)
-    return HStack(spacing: Theme.Space.step) {
-      StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessInquiryGlyphSize)
+    return HStack(spacing: Theme.Space.note) {
+      StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessInquiryHeaderGlyphSize)
       Text(verbatim: title)
         .font(Font.theme.harnessInquiryHeader)
         .foregroundStyle(Color.theme.textPrimary)
@@ -93,49 +96,56 @@ struct HarnessInquiryDockView: View {
           .background(Color.theme.bgSunken)
           .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
       }
-      sourceBadge(for: inquiry)
+      sourceView(for: inquiry)
         .fixedSize(horizontal: true, vertical: false)
         .layoutPriority(1)
       Spacer(minLength: Theme.Space.step)
+      HarnessInquiryBackgroundWorkLink(stream: stream)
+        .layoutPriority(1)
       if model.inquiries.count > 1, let index = model.activeInquiryIndex {
         inquiryPager(currentIndex: index, total: model.inquiries.count)
       }
     }
-    .padding(.bottom, Theme.Space.note)
   }
 
   @ViewBuilder
-  private func sourceBadge(for inquiry: HarnessInquiry) -> some View {
-    let label = sessionDisplayLabel(for: inquiry.sessionId)
-    if inquiry.sessionId == stream.activeDisplayedSessionId {
-      fontResolver.text(label, base: Theme.Typography.harnessMeta)
-        .font(Font.theme.harnessMeta)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
-        .lineLimit(1)
-    } else {
-      HStack(spacing: Theme.Space.note) {
-        let key: L10nKey =
-          inquiry.isPermission ? .harnessInquiryFromPermission : .harnessInquiryFromQuestion
-        Text(localization.format(key, label))
-          .font(Font.theme.harnessMeta)
-          .foregroundStyle(Color.theme.stateWaiting)
+  private func sourceView(for inquiry: HarnessInquiry) -> some View {
+    let name = sourceName(for: inquiry.sessionId)
+    HStack(spacing: Theme.Space.note) {
+      Text(verbatim: "·")
+        .font(Font.theme.harnessInquirySource)
+        .foregroundStyle(Color.theme.harnessLogGuide)
+      if inquiry.sessionId == stream.activeDisplayedSessionId {
+        Text(verbatim: name)
+          .font(Font.theme.harnessInquirySource)
+          .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
+      } else {
         Button {
           stream.inspectSession(inquiry.sessionId)
         } label: {
           HStack(spacing: Theme.Space.hair) {
-            Text(localization.string(.harnessActionOpenSession))
-              .font(Font.theme.harnessLogAction)
+            Text(verbatim: name)
+              .font(Font.theme.harnessInquirySource)
+              .lineLimit(1)
             MarkGlyph(
               kind: .chevronRight,
-              width: Theme.Layout.harnessLogChevronSize,
-              color: isOpenHovered ? Color.theme.accentBright : Color.theme.accentPrimary
+              width: Theme.Layout.harnessComposerToolbarChevronSize,
+              color: isSourceHovered ? Color.theme.textPrimary : Color.theme.textMuted
             )
           }
-          .foregroundStyle(isOpenHovered ? Color.theme.accentBright : Color.theme.accentPrimary)
+          .foregroundStyle(isSourceHovered ? Color.theme.textPrimary : Color.theme.textMuted)
+          .padding(.horizontal, Theme.Layout.harnessInquirySourcePadX)
+          .padding(.vertical, 1)
+          .background(
+            Color.theme.surfaceInk.opacity(isSourceHovered ? Theme.Opacity.harnessGhostHover : 0)
+          )
+          .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
+          .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { isOpenHovered = $0 }
+        .help(localization.format(.harnessInquiryOpenSourceHelp, name))
+        .onHover { isSourceHovered = $0 }
       }
     }
   }
@@ -197,8 +207,6 @@ struct HarnessInquiryDockView: View {
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
     }
-    .padding(.leading, Theme.Layout.harnessInquiryIndent)
-    .padding(.top, Theme.Space.note)
   }
 
   private func titleText(for inquiry: HarnessInquiry) -> String {
@@ -222,11 +230,71 @@ struct HarnessInquiryDockView: View {
     return HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(permission.kind)
   }
 
-  private func sessionDisplayLabel(for sessionId: String) -> String {
-    guard let session = stream.sessions.first(where: { $0.id == sessionId }),
-      let role = session.role, !role.isEmpty
-    else { return sessionId }
-    return "\(sessionId) \(role)"
+  private func sourceName(for sessionId: String) -> String {
+    let session = stream.sessions.first { $0.id == sessionId }
+    return HarnessSessionPresentation.shortName(
+      id: sessionId,
+      isRoot: session.map { $0.parentId == nil } ?? (sessionId == stream.rootSessionId),
+      role: session?.role,
+      localization: localization
+    )
+  }
+}
+
+/// 確認カードのヘッダ右端の裏稼働 1 リンク。高頻度に変わる `liveActivity` はこの末端だけが購読する。
+/// 表示中以外の稼働セッションがあれば先頭へ移るリンク、表示中セッション自身だけなら移動しない静かな稼働表示。
+struct HarnessInquiryBackgroundWorkLink: View {
+  let stream: HarnessStreamModel
+
+  @Environment(\.localization) private var localization
+  @State private var isHovered = false
+
+  var body: some View {
+    let chips = stream.liveActivity.backgroundWorkingSessions
+    let others = chips.filter { $0.id != stream.activeDisplayedSessionId }
+    if let target = others.first ?? chips.first {
+      let label = linkLabel(target: target, extraCount: max(0, others.count - 1))
+      if others.isEmpty {
+        content(label: label, color: Color.theme.harnessTextSubtle)
+      } else {
+        Button {
+          stream.inspectSession(target.isRoot ? nil : target.id)
+        } label: {
+          content(
+            label: label,
+            color: isHovered ? Color.theme.textPrimary : Color.theme.textMuted
+          )
+          .background(
+            Color.theme.surfaceInk.opacity(isHovered ? Theme.Opacity.harnessGhostHover : 0)
+          )
+          .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessLiveChipRadius))
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+      }
+    }
+  }
+
+  private func content(label: String, color: Color) -> some View {
+    HStack(spacing: Theme.Space.tick) {
+      StatusGlyphView(kind: .working, size: Theme.Layout.harnessLiveChipGlyphSize)
+      Text(verbatim: label)
+        .font(Font.theme.harnessInquirySource)
+        .foregroundStyle(color)
+        .lineLimit(1)
+        .truncationMode(.tail)
+    }
+    .padding(.horizontal, Theme.Layout.harnessInquirySourcePadX)
+    .padding(.vertical, Theme.Space.hair)
+  }
+
+  private func linkLabel(target: HarnessLiveSessionChip, extraCount: Int) -> String {
+    let name = HarnessSessionPresentation.shortName(
+      id: target.id, isRoot: target.isRoot, role: target.role, localization: localization)
+    return extraCount > 0
+      ? localization.format(.harnessInquiryBackgroundWorkingMore, name, extraCount)
+      : localization.format(.harnessInquiryBackgroundWorking, name)
   }
 }
 
@@ -264,4 +332,23 @@ private struct HarnessInquiryFocusHost: NSViewRepresentable {
       self.focusCoordinator = focusCoordinator
     }
   }
+}
+
+/// 確認カードの非テキスト操作域に配置する純粋フォーカサー。
+/// キー裁定は主窓 `OrbeWindow.sendEvent` 単一関門に集約するため自身ではキー処理を行わない。
+final class HarnessInquiryFocusView: NSView {
+  var onWindow: (() -> Void)?
+
+  override var acceptsFirstResponder: Bool { true }
+
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window != nil {
+      DispatchQueue.main.async { [weak self] in self?.onWindow?() }
+    }
+  }
+
+  override func keyDown(with event: NSEvent) {}
 }

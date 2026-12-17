@@ -55,6 +55,39 @@ final class HarnessTranscript {
     return items
   }
 
+  var activeWorkingPhase: HarnessLivePhase {
+    if activeSpeech?.kind == .message { return .streaming }
+    if !runningOrder.isEmpty { return .runningTool }
+    if activeSpeech?.kind == .thought { return .thinking }
+    return .waitingResponse
+  }
+
+  var activeToolDetail: HarnessLiveToolDetail? {
+    guard let lastId = runningOrder.last, let tool = runningById[lastId] else { return nil }
+    return tool.liveDetail
+  }
+
+  var activeThoughtExcerpt: String? {
+    guard let speech = activeSpeech, speech.kind == .thought else { return nil }
+    return Self.extractThoughtExcerpt(from: speech.text)
+  }
+
+  static func extractThoughtExcerpt(from text: String) -> String? {
+    var start = text.startIndex
+    let end = text.endIndex
+    while start < end {
+      let lineEnd = text[start..<end].firstIndex(where: \.isNewline) ?? end
+      if start < lineEnd,
+        let sanitized = HarnessTextSanitizer.sanitizeOptionalTitle(
+          String(text[start..<lineEnd]), limit: 120)
+      {
+        return sanitized
+      }
+      start = lineEnd < end ? text.index(after: lineEnd) : end
+    }
+    return nil
+  }
+
   @discardableResult
   func startTurn() -> Effect {
     var effect = Effect()

@@ -1,11 +1,12 @@
 import Foundation
 
-/// ハーネスの確認・許可ドック、入力欄、`/` 補完、1 行ステータス行、`model`/`sessions` パレットの文言分冊。
+/// ハーネスの確認カード、浮遊コンポーザーカード（入力欄・ツールバー・ライブキャップ）、`/` 補完、`model`/`sessions` パレットの文言分冊。
 extension L10n {
   static let harnessInteractionTable: [L10nKey: (ja: String, en: String)] = [
     .harnessInquiryDefaultTitle: ("確認", "Confirmation"),
-    .harnessInquiryFromQuestion: ("%@ からの確認", "Question from %@"),
-    .harnessInquiryFromPermission: ("%@ からの許可要求", "Permission request from %@"),
+    .harnessInquiryOpenSourceHelp: ("%@ のセッションを開く", "Open the %@ session"),
+    .harnessInquiryBackgroundWorking: ("%@ 稼働中", "%@ running"),
+    .harnessInquiryBackgroundWorkingMore: ("%@ ほか %lld 稼働中", "%@ and %lld more running"),
     .harnessInquiryOtherLabel: ("その他（自由入力）", "Other (custom input)"),
     .harnessInquiryOtherPlaceholder: ("回答を入力…", "Enter response…"),
     .harnessInquiryHintSingle: (
@@ -15,10 +16,6 @@ extension L10n {
     .harnessInquiryHintMulti: (
       "↑↓ 移動 · Space 切替 · ↵ 確定 · Esc 入力欄",
       "↑↓ Move · Space Toggle · ↵ Confirm · Esc Input"
-    ),
-    .harnessInquiryHintPermission: (
-      "←→ / 1-9 選択 · ↵ 実行 · Esc 入力欄",
-      "←→ / 1-9 Select · ↵ Confirm · Esc Input"
     ),
     .harnessInquiryHintTabCycle: ("Tab 切替", "Tab Switch"),
     .harnessInquiryNext: ("次へ", "Next"),
@@ -41,16 +38,45 @@ extension L10n {
     .harnessInquiryPreviousLabel: ("前の問い合わせ", "Previous inquiry"),
     .harnessInquiryNextLabel: ("次の問い合わせ", "Next inquiry"),
     .harnessComposerPlaceholderLive: (
-      "指示を入力（/ でスキル）",
-      "Enter instructions (/ for skills)"
+      "続けて指示を入力…（/ でスキル補完）",
+      "Continue with instructions… (/ for skills)"
+    ),
+    .harnessComposerPlaceholderQueued: (
+      "次の指示を予約入力…",
+      "Queue the next instruction…"
     ),
     .harnessComposerPlaceholderOffline: (
       "接続後に入力できます",
       "Available after connecting"
     ),
-    .harnessComposerQueuedHeader: ("送信待ち %lld 件", "%lld queued"),
+    .harnessComposerQueuedHeader: ("予約 %lld", "Queued %lld"),
     .harnessComposerQueuedMore: ("ほか %lld 件", "+%lld more"),
     .harnessComposerStop: ("停止", "Stop"),
+    .harnessComposerStopHelp: ("会話を中断します（Esc×2）", "Interrupt the conversation (Esc×2)"),
+    .harnessComposerSendHelp: ("送信（Enter）", "Send (Enter)"),
+    .harnessComposerExpandInput: ("予約入力", "Queue input"),
+    .harnessComposerCollapseInput: ("入力を閉じる", "Close input"),
+    .harnessComposerExpandInputHelp: (
+      "確認待ちの間に次の指示を予約入力します（Tab）",
+      "Queue the next instruction while waiting for confirmation (Tab)"
+    ),
+    .harnessComposerDraftRetained: ("入力中の下書きがあります", "A draft is retained"),
+    .harnessLivePhaseConnecting: ("接続中", "Connecting"),
+    .harnessLivePhaseWaitingResponse: ("応答待ち", "Waiting for response"),
+    .harnessLivePhaseThinking: ("思考中", "Thinking"),
+    .harnessLivePhaseRunningTool: ("ツール実行中", "Running tool"),
+    .harnessLivePhaseStreaming: ("生成中", "Generating"),
+    .harnessLivePhaseWaitingChildren: ("子エージェント待機中", "Waiting on subagents"),
+    .harnessLivePhaseBackgroundWorking: ("他セッション稼働中", "Other sessions running"),
+    .harnessLiveDetailConnecting: ("エージェントへ接続しています…", "Connecting to the agent…"),
+    .harnessLiveDetailWaitingResponse: ("応答を待っています…", "Waiting for a response…"),
+    .harnessLiveDetailThinking: ("考えています…", "Thinking…"),
+    .harnessLiveDetailRunningTool: ("ツールを実行しています…", "Running a tool…"),
+    .harnessLiveDetailStreaming: ("回答を生成しています…", "Generating the response…"),
+    .harnessLiveDetailWaitingChildren: (
+      "子エージェントの報告を待っています…",
+      "Waiting for subagent reports…"
+    ),
     .harnessComposerInterruptArmHint: (
       "もう一度 Esc で中断",
       "Press Esc again to interrupt"
@@ -63,17 +89,6 @@ extension L10n {
     .harnessStatusModelSwitching: ("切替中…", "Switching…"),
     .harnessStatusModelUnset: ("既定", "Default"),
     .harnessStatusSessionCount: ("%lld セッション", "%lld sessions"),
-    .harnessStatusSessionCountOne: ("1 セッション", "1 session"),
-    .harnessStatusSessionRunning: (
-      "%lld セッション（稼働 %@）",
-      "%lld sessions (running %@)"
-    ),
-    .harnessStatusSessionRunningOne: (
-      "1 セッション（稼働 %@）",
-      "1 session (running %@)"
-    ),
-    .harnessStatusSessionRunningMore: ("%@ ほか %lld", "%@ +%lld"),
-    .harnessStatusWaitingCount: ("待ち %lld", "%lld waiting"),
     .harnessStatusApprovalNextTurn: ("%@ · 次ターン反映", "%@ · Next turn"),
     .harnessStatusApprovalNextTurnHelp: (
       "進行中のターンは確認なしのまま継続しています。即座に止めるには中断してください。",

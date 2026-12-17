@@ -1,0 +1,116 @@
+import AppKit
+import XCTest
+
+@testable import Orbe
+
+/// 浮遊コンポーザーカードのライブ表示の移り変わり（待機 → 思考 → ツール実行 → 生成 → 子待ち →
+/// 確認待ちの折りたたみ・予約入力展開 → 裏稼働 → 完了）を 1 枚の host と実焦点で撮る。
+extension DesignFlowSnapshotTests {
+  private typealias Fixtures = DesignSceneFixtures
+
+  func testHarnessLiveActivityFlow() throws {
+    let model = Fixtures.harnessLiveStageModel(
+      sessions: [Fixtures.harnessLiveSession("s1", seq: 1, state: .idle)],
+      hasRunningTurn: false)
+    let apply: (HarnessStreamModel) -> Void = { next in
+      model.previewSource = next.previewSource
+      model.reloadAll()
+    }
+    try runInteractiveHarnessFlow(
+      name: "harness_live_activity_flow",
+      model: model,
+      focus: .composer,
+      size: NSSize(width: 920, height: 680),
+      steps: harnessLiveRunSteps(model: model, apply: apply)
+        + harnessLiveSettleSteps(model: model, apply: apply)
+    )
+  }
+
+  /// 待機からターン実行中の各フェーズ（思考・ツール実行・生成・子待ち）までの段。
+  private func harnessLiveRunSteps(
+    model: HarnessStreamModel, apply: @escaping (HarnessStreamModel) -> Void
+  ) -> [InteractiveFlowStep] {
+    let working = [Fixtures.harnessLiveSession("s1", seq: 1, state: .working)]
+    return [
+      InteractiveFlowStep(label: "idle", action: {}),
+      InteractiveFlowStep(
+        label: "thinking",
+        action: {
+          apply(
+            Fixtures.harnessLiveStageModel(
+              sessions: working,
+              pendingBySession: [
+                "s1": [.thought(text: "確認待ちの到着時に入力欄の焦点をどこへ逃がすかを検討する。")]
+              ],
+              hasRunningTurn: true))
+        }),
+      InteractiveFlowStep(
+        label: "running_tool",
+        action: {
+          apply(Fixtures.harnessLiveRunningModel())
+          _ = model.composer.handleInterruptEscape()
+        }),
+      InteractiveFlowStep(
+        label: "streaming",
+        action: {
+          apply(
+            Fixtures.harnessLiveStageModel(
+              sessions: working,
+              pendingBySession: ["s1": Fixtures.harnessLiveStreamingPending()],
+              hasRunningTurn: true))
+        }),
+      InteractiveFlowStep(
+        label: "waiting_children",
+        action: { apply(Fixtures.harnessLiveWaitingChildrenModel()) }),
+    ]
+  }
+
+  /// 確認待ちの折りたたみと予約入力の展開、裏稼働、完了までの段。
+  private func harnessLiveSettleSteps(
+    model: HarnessStreamModel, apply: @escaping (HarnessStreamModel) -> Void
+  ) -> [InteractiveFlowStep] {
+    [
+      InteractiveFlowStep(
+        label: "permission_collapsed",
+        action: {
+          apply(
+            Fixtures.harnessLiveStageModel(
+              sessions: Fixtures.harnessLiveParallelSessions(parentState: .permission),
+              pendingBySession: Fixtures.harnessLiveParallelChildPending(),
+              inquiries: [
+                HarnessInquiry(
+                  id: "p-live", sessionId: "s1",
+                  kind: Fixtures.harnessSamplePermissionInquiry().kind)
+              ],
+              hasRunningTurn: true))
+        },
+        ready: { !model.showsComposerInput }),
+      InteractiveFlowStep(
+        label: "permission_expanded",
+        action: {
+          model.setComposerExpandedDuringInquiry(true, focus: true)
+          model.composer.updateDraftFromUser("許可後に差分のテストも追加してください")
+        },
+        ready: { model.focusCoordinator.activeFocus == .composer }),
+      InteractiveFlowStep(
+        label: "background_working",
+        action: {
+          model.composer.updateDraftFromUser("")
+          apply(
+            Fixtures.harnessLiveStageModel(
+              sessions: Fixtures.harnessLiveParallelSessions(parentState: .idle),
+              pendingBySession: Fixtures.harnessLiveParallelChildPending(),
+              hasRunningTurn: false))
+        }),
+      InteractiveFlowStep(
+        label: "completed",
+        action: {
+          apply(
+            Fixtures.harnessLiveStageModel(
+              sessions: [Fixtures.harnessLiveSession("s1", seq: 1, state: .idle)],
+              entriesBySession: ["s1": Fixtures.harnessLiveCompletedEntries()],
+              hasRunningTurn: false))
+        }),
+    ]
+  }
+}
