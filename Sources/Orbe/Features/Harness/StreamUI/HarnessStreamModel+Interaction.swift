@@ -7,6 +7,7 @@ extension HarnessStreamModel {
 
   func cancelBackgroundWork() {
     composer.cancelBackgroundWork()
+    turnSpine.cancelBackgroundWork()
   }
 
   func resolvedCwdPath() -> String {
@@ -75,6 +76,9 @@ extension HarnessStreamModel {
     applyRuntimeFlagsAndChildModels()
     syncAllLiveProgress()
     rebuildLiveActivity()
+    if screenMode.isStream {
+      syncTurnSpine()
+    }
     finishRuntimeSync(from: before)
   }
 
@@ -294,6 +298,7 @@ extension HarnessStreamModel {
       tracker.isPinnedToBottom = true
       tracker.lastJumpedTurnIndex = nil
       requestScroll(to: tailId, anchor: .bottom, animated: false, in: sessionId)
+      syncActiveTurnIndex()
     }
   }
 }

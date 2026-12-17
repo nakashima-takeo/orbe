@@ -31,6 +31,12 @@ struct HarnessTabScreenView: View {
         }
         HarnessSessionStreamView(data: model.makeSessionStreamData())
           .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .overlay(alignment: .trailing) {
+            HarnessTurnSpineOverlayView(
+              spine: model.turnSpine,
+              isStaticPreview: model.previewNow != nil,
+              onSelectTurn: { model.jumpToTurn(index: $0) })
+          }
           .background {
             HarnessFocusRegionAnchor(region: .stream, focusCoordinator: model.focusCoordinator)
           }

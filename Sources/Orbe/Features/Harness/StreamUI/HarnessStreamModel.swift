@@ -57,6 +57,7 @@ final class HarnessStreamModel {
   let focusCoordinator = HarnessFocusCoordinator()
   let inquiryDock = HarnessInquiryDockModel()
   let composer = HarnessComposerModel()
+  let turnSpine = HarnessTurnSpineModel()
 
   @ObservationIgnored private weak var body: HarnessTabBody?
   @ObservationIgnored var previewSource: PreviewSource?
@@ -249,6 +250,7 @@ final class HarnessStreamModel {
       items: displayedItems,
       streamingCaretItemId: isDisplayedStreaming ? streamingMessageItemId : nil,
       isStaticPreview: previewNow != nil,
+      turnSpine: turnSpine,
       scrollRequest: sessionStates[sid]?.scrollRequest,
       isLogExpanded: { [weak self] logId in self?.isLogExpanded(logId, in: sid) ?? false },
       onToggleLog: { [weak self] logId in self?.toggleLogExpanded(logId, in: sid) },
@@ -258,6 +260,7 @@ final class HarnessStreamModel {
       },
       onUserScrollStart: { [weak self] in self?.markUserScrollStarted(in: sid) },
       onBottomPinChange: { [weak self] pinned in self?.updateBottomPin(pinned, in: sid) },
+      onNearBottomChange: { [weak self] atBottom in self?.updateNearBottom(atBottom, in: sid) },
       onConsumeScrollRequest: { [weak self] serial in
         self?.consumeScrollRequest(serial: serial, in: sid)
       }
@@ -293,7 +296,10 @@ final class HarnessStreamModel {
     pendingMarkdownSlot = nil
     lastProjectedPendingEntries = nil
     clearCurrentSessionReuseTables()
-    scrollTracker(for: nextId).lastJumpedTurnIndex = nil
+    let nextTracker = scrollTracker(for: nextId)
+    nextTracker.lastJumpedTurnIndex = nil
+    nextTracker.isNearBottom = nil
+    turnSpine.clearHighlight()
   }
 
   /// ストリーム領域の `.other` 選択を、入力欄・確認カード・ホストの順で今見えている着地先へ同期退避する。

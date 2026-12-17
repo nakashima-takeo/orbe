@@ -10,6 +10,7 @@ extension DesignGallerySnapshotTests {
     let size = NSSize(width: 920, height: 680)
     try renderHarnessStreamAndStateSnapshots(size: size, dir: dir)
     try renderHarnessInteractiveAndPaletteSnapshots(size: size, dir: dir)
+    try renderHarnessTurnSpineSnapshots(dir: dir)
   }
 
   private func renderHarnessStreamAndStateSnapshots(size: NSSize, dir: URL) throws {

@@ -207,7 +207,7 @@ extension HarnessStreamNavigationAndKeyTests {
     flush(window)
   }
 
-  private func scrollManuallyToBottom(scrollView: NSScrollView, window: NSWindow) {
+  func scrollManuallyToBottom(scrollView: NSScrollView, window: NSWindow) {
     sendTrackpadScroll(to: scrollView, dy: 0, phase: .began)
     for _ in 0..<24 {
       guard let doc = scrollView.documentView else { break }
@@ -278,7 +278,7 @@ extension HarnessStreamNavigationAndKeyTests {
     flush(window)
   }
 
-  private func mountStreamScrollWindow(
+  func mountStreamScrollWindow(
     model: HarnessStreamModel
   ) throws -> (OffscreenOrbeWindowFake, NSScrollView) {
     let window = OffscreenOrbeWindowFake(

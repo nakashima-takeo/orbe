@@ -125,6 +125,23 @@ extension HarnessStreamModel {
       displayedItems = composed.items
     }
     scrollTracker(for: sid).visibleItemIDs.formIntersection(composed.items.map(\.id))
+    syncTurnSpine()
+  }
+
+  /// 確定ターンメタ・表示列・ライブ状態から発言ジャンプバーのターン一覧と現在ターンを同期する。
+  func syncTurnSpine() {
+    let sid = activeDisplayedSessionId
+    let items = HarnessTurnSpineBuilder.build(
+      records: committedProjection.turnRecords,
+      displayedItems: displayedItems,
+      live: HarnessTurnSpineBuilder.LiveContext(
+        isLive: isLive,
+        sessionId: sid,
+        sessions: sessions,
+        inquiries: inquiries,
+        hasPendingItems: !pendingProjection.segments.isEmpty))
+    turnSpine.update(sessionId: sid, items: items)
+    syncActiveTurnIndex()
   }
 
   private func projectPending(_ pending: [HarnessPendingEntry], for sessionId: String) {
@@ -151,6 +168,10 @@ extension HarnessStreamModel {
     applyLiveActivity(.hidden)
     pendingMarkdownSlot = nil
     clearCurrentSessionReuseTables()
+    for tracker in scrollTrackers.values {
+      tracker.isNearBottom = nil
+    }
+    turnSpine.clear()
   }
 
   private func rebuildDisplayedMetaAndBreadcrumbs() {
@@ -211,6 +232,7 @@ extension HarnessStreamModel {
     if let tailId = displayedItems.last?.id {
       tracker.lastJumpedTurnIndex = nil
       requestScroll(to: tailId, anchor: .bottom, animated: false, in: sessionId)
+      syncActiveTurnIndex()
     }
   }
 
