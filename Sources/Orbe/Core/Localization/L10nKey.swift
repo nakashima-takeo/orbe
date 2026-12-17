@@ -1092,6 +1092,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffNowhereInWorkingTree
   case editorDiffNowhereStaged
   case editorDiffNowhereAllChanges
+  case editorDiffNowhereCommit
   case editorDiffNowherePullRequest
   case editorDiffPullRequestCommitsMissing
   case editorDiffPullRequestUnrelated
@@ -1131,6 +1132,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrCommentedOnly
   case editorPrOverview
   case editorPrOverviewAllChanges
+  case editorPrBackToOverview
   case editorPrOpenState
   case editorPrDraftState
   case editorPrCommitTotal
@@ -1330,6 +1332,26 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmUnstageAll
   case editorScmDiscardAll
   case editorScmShowMore
+  case editorScmNoCommits
+  case editorScmUnpushedCommits
+  case editorCommitLabel
+  case editorCommitUnpushed
+  case editorCommitChangedFilesOne
+  case editorCommitChangedFilesOther
+  case editorCommitMergeTag
+  case editorCommitMergeNote
+  case editorCommitEmptyTitle
+  case editorCommitEmptyBody
+  case editorCommitEmptyChildNote
+  case editorCommitUnavailableTitle
+  case editorCommitUnavailableChildNote
+  case editorCommitFailureMissing
+  case editorCommitFailureShallowParent
+  case editorCommitFailureParentMissing
+  case editorCommitFailureRead
+  case editorCommitListTitle
+  case editorCommitAllFiles
+  case editorCommitChangedFilesHeading
   case editorScmStop
   case editorScmRunningStage
   case editorScmRunningUnstage

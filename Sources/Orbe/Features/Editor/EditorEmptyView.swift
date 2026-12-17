@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Files と Changes の本体が空のときの表示。出すものが無い・表示できないときは、中央に見出しと案内の一文と（あれば）
 /// ショートカットの行を出し、出すものがまだ決まらない間（判定の前・読み込み中・diff が自動で開く前）は何も出さない。
-/// Files は文書を開いていないとき、Changes は git 管理外と変更なしで決まる。
+/// Files は文書を開いていないとき、Changes は git 管理外・変更タブの変更なし・グラフタブのコミット 0 件で決まる（グラフを
+/// 読めていない間は何も出さない）。
 struct EditorEmptyView: View {
   /// 空になりうる画面（PR の画面の本体は、diff が無ければ概要）。
   enum Screen: Equatable {
@@ -43,6 +44,10 @@ struct EditorEmptyView: View {
     if scm.isManaged == false {
       EditorMessage(
         title: l10n.string(.editorScmUnavailableTitle), lead: l10n.string(.editorScmNotManaged))
+    } else if scm.tab == .graph {
+      if scm.isManaged == true, scm.graph?.commits.isEmpty == true {
+        EditorMessage(title: l10n.string(.editorScmNoCommits))
+      }
     } else if scm.isManaged == true, scm.rowsVersion > 0, scm.count == 0 {
       EditorMessage(
         title: l10n.string(.editorScmNoChanges), lead: l10n.string(.editorScmNoChangesLead))

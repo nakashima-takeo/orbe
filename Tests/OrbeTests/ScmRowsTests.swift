@@ -2,13 +2,13 @@ import XCTest
 
 @testable import Orbe
 
-/// status → 2 区分の行と、変更の列・グラフの列の行の組。
+/// status → 2 区分の行と、変更の列の行の組。
 ///
 /// 壊れると何が起きるか。ステージした後に編集したファイルが片方の区分にしか出ない・競合がステージ済みに並んで一括で
 /// 解決済みにされる・`git rm --cached` のファイルを解除できない・削除したファイルを「ファイルを開く」で開こうとする・
 /// 未追跡を確認なしで捨てる側に数える・git が何も変えない行を一括操作に数える・ボタンの姿が古い行のまま残る・パスの順に
 /// 並ばない・Changes の件数が変更のあるファイルの数と食い違う（両方の区分に出るファイルを 2 つに数える）・空の区分の見出しが
-/// 消えて一括操作の場所が動く・絞り込みで一致の無い区分が何も言わずに空になる・注記の行に選択が止まる。グラフの列の頭にブランチが出ない・さらに表示が出ない・管理外でも空の枠が出る。
+/// 消えて一括操作の場所が動く・絞り込みで一致の無い区分が何も言わずに空になる・注記の行に選択が止まる。
 final class ScmRowsTests: OrbeTestCase {
   private func entry(
     _ staged: GitStatus.Change?, _ unstaged: GitStatus.Change?, from original: String? = nil
@@ -306,29 +306,15 @@ final class ScmRowsTests: OrbeTestCase {
     XCTAssertEqual(emptyLayout.index[.allChanges], 0)
   }
 
-  /// グラフの列は頭にブランチの行、コミット（縦の線の端は最初と最後）、続きがあれば「さらに表示」。ブランチが無ければ空。
-  func testTheGraphRowsStartWithTheBranchAndEndWithMoreOnlyWhenThereIsMore() throws {
-    let branch = ScmBranch(status.branch)
-    func commit(_ oid: String) -> GitGraphCommit {
-      GitGraphCommit(
-        oid: oid, subject: oid, localBranches: [], remoteBranches: [], isPushed: false)
-    }
-    let commits = [commit("c2"), commit("c1")]
-    let layout = ScmGraphLayout.build(
-      branch: branch, graph: GitCommitGraph(commits: commits, hasMore: true))
-    XCTAssertEqual(
-      layout.items,
-      [
-        .branch(try XCTUnwrap(branch)),
-        .commit(commits[0], isFirst: true, isLast: false),
-        .commit(commits[1], isFirst: false, isLast: true), .more,
-      ])
-    XCTAssertEqual(
-      ScmGraphLayout.build(branch: branch, graph: nil).items, [.branch(try XCTUnwrap(branch))],
-      "読む前もブランチの行は出る")
-    XCTAssertEqual(
-      ScmGraphLayout.build(branch: nil, graph: GitCommitGraph(commits: commits, hasMore: false)),
-      .empty)
+  /// ブランチ表示は名前（detached 時は短縮 SHA）を写し、情報不足時は nil になる。
+  func testScmBranchExtractsNameOrDetachedSha() {
+    let named = ScmBranch(status.branch)
+    XCTAssertEqual(named?.label, "main")
+    let detached = ScmBranch(
+      GitStatus.Branch(name: nil, commit: "1234567890abcdef", upstream: nil))
+    XCTAssertEqual(detached?.label, "1234567")
+    XCTAssertNil(ScmBranch(GitStatus.Branch(name: nil, commit: nil, upstream: nil)))
+    XCTAssertNil(ScmBranch(nil))
   }
 }
 

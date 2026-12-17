@@ -124,8 +124,10 @@ extension EditorDiffListPullRequestTests {
     selectOverviewTitle(overview, in: stack)
     list.reveal(.line(DiffLine(version: .new, line: 0)), in: readme, motion: .editorSmooth)
     pumpMain(
-      until: { self.list.stack.keySurface === self.list.diff(of: readme)?.newSurface },
-      ".line reveal でジャンプ先面がキー行き先になる")
+      until: {
+        guard let surface = self.list.diff(of: readme)?.newSurface else { return false }
+        return self.list.stack.keySurface === surface
+      }, ".line reveal でジャンプ先面がキー行き先になる")
     XCTAssertTrue(stack.isBodyPrimary)
 
     // 用意済み .ready 区画での置けないスレッド（revealDidFail フォールバック）でも対象区画の面がキー行き先になる。
@@ -136,8 +138,9 @@ extension EditorDiffListPullRequestTests {
     pumpMain(
       until: {
         stack.place.flush()
+        guard let surface = self.list.diff(of: readme)?.newSurface else { return false }
         return self.list.stack.visibleSections.contains(AnyHashable(readme))
-          && self.list.stack.keySurface === self.list.diff(of: readme)?.newSurface
+          && self.list.stack.keySurface === surface
       }, "revealDidFail フォールバックでも対象区画の面がキー行き先になる")
     XCTAssertTrue(stack.isBodyPrimary)
   }

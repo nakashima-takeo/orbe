@@ -1,10 +1,10 @@
 import Foundation
 
-/// Changes の画面を出している間の読み——グラフ・HEAD の push 済み・ステージ済みの行数。
+/// Changes の画面を出している間の読み——グラフ・未 push のコミット・HEAD の push 済み・ステージ済みの行数。
 extension ScmPanel {
   // MARK: - グラフと HEAD
 
-  /// グラフと HEAD の push 済みを読み直す（パネルを出している間だけ）。`remoteRefsMayHaveMoved` なら、HEAD の push 済みは読み
+  /// グラフと未 push のコミットと HEAD の push 済みを読み直す（パネルを出している間だけ）。`remoteRefsMayHaveMoved` なら、HEAD の push 済みは読み
   /// 終わるまで分からないとする（パネルを出した・再読込・remote 追跡 ref の変化・自分のネット操作の終わり）。git 管理下と
   /// 分かっていなければ（判定の前・管理外）、HEAD の push 済みを分からないにして返る（判定の後に管理下と分かれば、読みは
   /// 判定が済んだ知らせで始まる）。
@@ -15,34 +15,63 @@ extension ScmPanel {
       return
     }
     readGraph()
+    readUnpushed()
     readHead(remoteRefsMayHaveMoved: remoteRefsMayHaveMoved)
   }
 
   /// グラフをいつも先頭から今の件数で読む（続きを継ぎ足さない——読みの間に HEAD が動くと重複・欠落する）。読めなければ
-  /// 前の結果を保つ。
+  /// 前の結果を保つ。1 回読み終えるたびに、読み直しを続けるかを `isReadingGraph` に写してから知らせる（知らせを受けた側は、
+  /// 読み終えたグラフに行が無いことをそこで確かめる）。
   private func readGraph() {
-    guard isShown, let repo = liveFiles?.repo else { return }
+    guard isShown, let repo = liveFiles?.repo else {
+      isReadingGraph = false
+      return
+    }
     if graphJob.isRunning {
       graphJob.again = true
       return
     }
     graphJob.isRunning = true
+    isReadingGraph = true
     repo.commitGraph(limit: graphLimit) { [weak self] graph in
       guard let self else { return }
       graphJob.isRunning = false
+      let again = graphJob.again
+      graphJob.again = false
+      isReadingGraph = again
       if let graph, graph != self.graph {
         self.graph = graph
-        if isShown { updateGraphRows() }
+        updateGraphRows()
       }
-      if graphJob.again {
-        graphJob.again = false
-        readGraph()
+      onGraphDidRead()
+      if again { readGraph() }
+    }
+  }
+
+  /// 未 push のコミット（HEAD から届き、どの remote 追跡 ref からも届かないコミット）を新しい側から `unpushedLimit` 件読む。
+  /// グラフの窓は upstream が先に進んでいると上位を upstream が占めるので、グラフの結果から拾わない。読みは 1 本ずつで、
+  /// 走っている間の要求は「終わったらもう 1 回」に畳む。読めなければ前の結果を保つ。
+  private func readUnpushed() {
+    guard isShown, let repo = liveFiles?.repo else { return }
+    if unpushedJob.isRunning {
+      unpushedJob.again = true
+      return
+    }
+    unpushedJob.isRunning = true
+    repo.unpushedCommits(limit: unpushedLimit) { [weak self] read in
+      guard let self else { return }
+      unpushedJob.isRunning = false
+      if let read, read != unpushed { unpushed = read }
+      if unpushedJob.again {
+        unpushedJob.again = false
+        readUnpushed()
       }
     }
   }
 
   /// HEAD のコミットと push 済みか（どれかの remote 追跡ブランチから届くか）を組で読む（グラフの口を通らない）。グラフの
   /// 50 件に HEAD が入る保証は無い（upstream が先に進んでいると上位を upstream が占める）ので、グラフの結果から拾わない。
+  /// 読んだ HEAD のコミットが前と違えば知らせる（窓の外での取り消し・amend はグラフを変えないことがある）。
   ///
   /// 分からないとした後は、その後に始めた読みが終わるまで分からないまま（走っている読みはきっかけより前を読んでいるかも
   /// しれないので、終わったらもう 1 回読む）。
@@ -57,6 +86,7 @@ extension ScmPanel {
     repo.headPush { [weak self] read in
       guard let self else { return }
       headJob.isRunning = false
+      let moved = read?.commit != headPush?.commit
       headPush = read
       if headJob.again {
         headJob.again = false
@@ -64,15 +94,14 @@ extension ScmPanel {
       } else {
         headPushIsStale = false
       }
+      if moved { onHeadDidMove() }
     }
   }
 
-  /// グラフの列の行の組を今のブランチとグラフから作り、変わっていれば差し替えて列に読み直させる。
-  func updateGraphRows() {
-    let next = ScmGraphLayout.build(branch: ScmBranch(branch), graph: graph)
-    guard next != graphLayout else { return }
-    graphLayout = next
-    graphRowsVersion &+= 1
+  /// グラフの列（`commitTree`）のコミット一覧を今のグラフから差し替える。
+  private func updateGraphRows() {
+    let summaries = (graph?.commits ?? []).map(CommitSummary.init)
+    commitTree.setCommits(summaries, hasMore: graph?.hasMore ?? false)
   }
 
   /// 「さらに表示」: 件数を増やして頭から読み直す。
@@ -81,10 +110,11 @@ extension ScmPanel {
     readGraph()
   }
 
-  /// 再読込: status を取り直し、グラフと HEAD の push 済みを読み直す。
+  /// 再読込: status・グラフ・未 push のコミット・HEAD の push 済みと、追跡中の未完了コミット詳細を読み直す。
   func refresh() {
     liveFiles?.requestStatusRefresh()
     readGraphAndHead(remoteRefsMayHaveMoved: true)
+    commitTree.reloadIncomplete()
   }
 
   // MARK: - ステージ済みの行数

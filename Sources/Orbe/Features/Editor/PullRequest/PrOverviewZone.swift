@@ -80,7 +80,8 @@ final class PrOverviewZone: EditorDiffLead {
 
   func picture(width: CGFloat) -> ZonePicture {
     let contentWidth = PrOverviewPicture.contentWidth(width)
-    let descriptionSection = resolveDescription(width: contentWidth)
+    // 並びが未配置（幅 0）の間は説明を組まない（幅が決まれば問い直される）。
+    let descriptionSection = width > 0 ? resolveDescription(width: contentWidth) : noDescription()
     tracking += 1
     let generation = tracking
     let value: PrOverviewValue? =
@@ -184,23 +185,13 @@ final class PrOverviewZone: EditorDiffLead {
   /// 開いている説明の本文の区分（組み終えるまでは、ほかの幅で組んだ本文か、書き換える前の本文を残し、無ければ nil）。
   /// 開いて組み終えた結果が空だった本文は空と覚え、開閉状態も閉じた姿へ戻す。
   private func resolveDescription(width: CGFloat) -> PrOverviewPicture.Section? {
-    guard let body = state.content?.body else {
-      lastDescription = nil
-      links = [:]
-      return nil
-    }
+    guard let body = state.content?.body else { return noDescription() }
     if let empty = emptyDescriptionBody, empty != body { emptyDescriptionBody = nil }
     if isDescriptionEmpty(body) {
       if panel.isDescriptionOpen { panel.isDescriptionOpen = false }
-      lastDescription = nil
-      links = [:]
-      return nil
+      return noDescription()
     }
-    guard panel.isDescriptionOpen else {
-      lastDescription = nil
-      links = [:]
-      return nil
-    }
+    guard panel.isDescriptionOpen else { return noDescription() }
     if let composed = bodies.bodies(
       [(PrOverviewPicture.descriptionID, body)], suggestion: nil, width: width)[
         PrOverviewPicture.descriptionID]
@@ -208,18 +199,20 @@ final class PrOverviewZone: EditorDiffLead {
       if composed.isEmpty {
         emptyDescriptionBody = body
         panel.isDescriptionOpen = false
-        lastDescription = nil
-        links = [:]
-        return nil
+        return noDescription()
       }
       lastDescription = composed
     }
-    guard let shown = lastDescription else {
-      links = [:]
-      return nil
-    }
+    guard let shown = lastDescription else { return noDescription() }
     links = shown.links
     return PrOverviewPicture.Section(layer: shown.layer, height: shown.height)
+  }
+
+  /// 説明を出さない（最後に組めた本文とリンクの行き先を捨てる）。
+  private func noDescription() -> PrOverviewPicture.Section? {
+    lastDescription = nil
+    links = [:]
+    return nil
   }
 
   private func bodiesDidFinish() {

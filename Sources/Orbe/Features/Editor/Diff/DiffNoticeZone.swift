@@ -53,6 +53,7 @@ extension EditorDiff.Unavailable {
       case .staged: .editorDiffNowhereStaged
       case .allChanges: .editorDiffNowhereAllChanges
       case .pullRequest: .editorDiffNowherePullRequest
+      case .commit: .editorDiffNowhereCommit
       }
     case .pullRequestCommitsMissing: .editorDiffPullRequestCommitsMissing
     case .pullRequestUnrelated: .editorDiffPullRequestUnrelated

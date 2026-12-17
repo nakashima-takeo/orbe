@@ -1,3 +1,4 @@
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -55,5 +56,100 @@ final class ChangedFilesListTests: OrbeTestCase {
     let empty = rows(staged: [], changes: [])
     XCTAssertEqual(empty.count, 0, "件数 0 では「すべての変更」の親の行も出さない")
     XCTAssertNil(empty.index(of: AnyHashable(DiffListID.allChanges)))
+  }
+
+  /// コミットの変更ファイル一覧は親の行・見出し・各ファイル行を順に並べ、0 件では空（count == 0）になる。
+  func testCommitChangedFilesRowsListsParentHeadingAndFilesAndHidesWhenEmpty() {
+    let oid = String(repeating: "a", count: 40)
+    let parent = String(repeating: "b", count: 40)
+    let files = [
+      GitCommitDetail.File(
+        path: "dir/added.txt", originalPath: nil, status: .added,
+        counts: GitLineCounts(added: 3, deleted: 0), isBinary: false),
+      GitCommitDetail.File(
+        path: "moved.txt", originalPath: "old.txt", status: .renamed,
+        counts: GitLineCounts(added: 1, deleted: 1), isBinary: false),
+    ]
+    let rows = CommitChangedFilesRows(
+      root: Self.root, oid: oid, parent: parent, origin: .changes, files: files,
+      parentTitle: "コミット aaaaaaa（すべて一覧）", headingTitle: "変更ファイル")
+
+    XCTAssertEqual(rows.count, 4)
+    XCTAssertEqual(rows.row(at: 0), .parent(title: "コミット aaaaaaa（すべて一覧）", count: 2))
+    XCTAssertEqual(rows.id(at: 0), AnyHashable(DiffListID.commit(oid: oid, origin: .changes)))
+    XCTAssertEqual(rows.index(of: AnyHashable(DiffListID.commit(oid: oid, origin: .changes))), 0)
+    XCTAssertEqual(rows.row(at: 1), .heading(title: "変更ファイル", count: 2, key: nil))
+    XCTAssertNil(rows.id(at: 1))
+    XCTAssertEqual(rows.row(at: 2), .file(.changed("dir/added.txt", badge: .added)))
+    XCTAssertEqual(rows.row(at: 3), .file(.changed("moved.txt", badge: .modified)))
+
+    let movedKey = EditorDiff.Key(
+      root: Self.root, path: "moved.txt",
+      kind: .commit(
+        EditorDiff.CommitDiff(
+          oid: oid, parent: parent, originalPath: "old.txt", origin: .changes)))
+    XCTAssertEqual(rows.id(at: 3), AnyHashable(movedKey))
+    XCTAssertEqual(rows.index(of: AnyHashable(movedKey)), 3)
+
+    let otherOid = String(repeating: "c", count: 40)
+    XCTAssertNil(rows.index(of: AnyHashable(DiffListID.commit(oid: otherOid, origin: .changes))))
+
+    let empty = CommitChangedFilesRows(
+      root: Self.root, oid: oid, parent: parent, origin: .changes, files: [],
+      parentTitle: "コミット aaaaaaa（すべて一覧）", headingTitle: "変更ファイル")
+    XCTAssertEqual(empty.count, 0)
+    XCTAssertNil(empty.index(of: AnyHashable(DiffListID.commit(oid: oid, origin: .changes))))
+  }
+
+  /// 先頭親行（PR コミットの「PR の概要へ戻る」）は有ファイル時に先頭へ差し込まれ、0 件時は先頭親行 1 行だけを出す。
+  @MainActor
+  func testCommitChangedFilesRowsSupportsLeadingParentForFilesAndEmptyCommit() throws {
+    let oid = String(repeating: "a", count: 40)
+    let parent = String(repeating: "b", count: 40)
+    let prKey = PullRequestState.Key(
+      commonDir: TestScratch.caseDir.appendingPathComponent("pr-rows-\(UUID().uuidString)").path,
+      id: try XCTUnwrap(GitHubItemID(repo: "o/r", number: 5)))
+    let prState = PullRequestState.shared(for: prKey, source: PullRequestFakeGitHub().source)
+    let overviewId = AnyHashable(DiffListID.pullRequestOverview(prState))
+    let leading = CommitChangedFilesRows.LeadingParent(
+      id: overviewId, title: "PR の概要へ戻る", icon: .overview)
+    let file = GitCommitDetail.File(
+      path: "src/a.swift", originalPath: nil, status: .modified,
+      counts: GitLineCounts(added: 2, deleted: 1), isBinary: false)
+
+    let withFiles = CommitChangedFilesRows(
+      root: Self.root, oid: oid, parent: parent, origin: .pullRequest(prState), files: [file],
+      parentTitle: "コミット aaaaaaa（すべて一覧）", headingTitle: "変更ファイル",
+      leadingParent: leading)
+    XCTAssertEqual(withFiles.count, 4)
+    XCTAssertEqual(withFiles.row(at: 0), .parent(title: "PR の概要へ戻る", count: nil, icon: .overview))
+    XCTAssertEqual(withFiles.id(at: 0), overviewId)
+    XCTAssertEqual(withFiles.index(of: overviewId), 0)
+    XCTAssertEqual(withFiles.row(at: 1), .parent(title: "コミット aaaaaaa（すべて一覧）", count: 1))
+    XCTAssertEqual(
+      withFiles.id(at: 1), AnyHashable(DiffListID.commit(oid: oid, origin: .pullRequest(prState))))
+    XCTAssertEqual(
+      withFiles.index(of: AnyHashable(DiffListID.commit(oid: oid, origin: .pullRequest(prState)))),
+      1)
+    XCTAssertEqual(withFiles.row(at: 2), .heading(title: "変更ファイル", count: 1, key: nil))
+    XCTAssertNil(withFiles.id(at: 2))
+    let fileKey = EditorDiff.Key(
+      root: Self.root, path: "src/a.swift",
+      kind: .commit(
+        EditorDiff.CommitDiff(
+          oid: oid, parent: parent, originalPath: nil, origin: .pullRequest(prState))))
+    XCTAssertEqual(withFiles.id(at: 3), AnyHashable(fileKey))
+    XCTAssertEqual(withFiles.index(of: AnyHashable(fileKey)), 3)
+
+    let empty = CommitChangedFilesRows(
+      root: Self.root, oid: oid, parent: parent, origin: .pullRequest(prState), files: [],
+      parentTitle: "コミット aaaaaaa（すべて一覧）", headingTitle: "変更ファイル",
+      leadingParent: leading)
+    XCTAssertEqual(empty.count, 1)
+    XCTAssertEqual(empty.row(at: 0), .parent(title: "PR の概要へ戻る", count: nil, icon: .overview))
+    XCTAssertEqual(empty.id(at: 0), overviewId)
+    XCTAssertEqual(empty.index(of: overviewId), 0)
+    XCTAssertNil(
+      empty.index(of: AnyHashable(DiffListID.commit(oid: oid, origin: .pullRequest(prState)))))
   }
 }

@@ -3,8 +3,8 @@ import OrbeEditorCore
 
 /// 差分のステージ操作（ガター構成・進捗比算出・行番号選択ターゲット・ガター押下ターゲット）。
 extension EditorDiff {
-  /// Changes 画面の操作ガターを使う差分か（PR 画面は false）。
-  var usesStageGutter: Bool { !id.kind.isPullRequest }
+  /// 変更タブの操作ガターを使う差分か（PR・コミットは false）。
+  var usesStageGutter: Bool { id.kind.usesStageGutter }
 
   /// 3 層差分の有効ハンク進捗比（`.layered` かつ `!isSubmodule` かつ `staged > 0 && unstaged > 0` のときだけ返す）。
   var stageProgress: DiffStageProgress? {
@@ -17,7 +17,7 @@ extension EditorDiff {
   }
 
   /// 現在の解決状態と並び計画からステージ構成（区分と片側不在末尾センチネル除外範囲）を導く。
-  /// PR やサブモジュール由来（`Subproject commit`）では nil を返し、ガターボタン・行番号選択を抑止する。
+  /// PR とコミットの差分、サブモジュール由来（`Subproject commit`）では nil を返し、ガターボタン・行番号選択を抑止する。
   func stageMode(for plan: RowPlan) -> DiffStage.Mode? {
     guard usesStageGutter, !isSubmodule else { return nil }
     let oldRope = oldSide.isAbsent ? nil : old?.text

@@ -21,6 +21,8 @@ struct GitHubPullRequestContent: Equatable {
     var author: String?
     /// 作者の時刻（GitHub の authoredDate。rebase や amend で書き直しても変わらない）。
     var authoredAt: Date?
+    /// 親コミットが 2 つ以上あるマージコミットか。
+    var isMerge = false
   }
 
   struct File: Equatable {
@@ -73,7 +75,7 @@ enum GitHubPullRequestQuery {
   }
 
   private static let commitsFields =
-    "nodes{commit{oid messageHeadline authoredDate author{name user{login}}}} "
+    "nodes{commit{oid messageHeadline authoredDate author{name user{login}} parents{totalCount}}} "
     + "pageInfo{hasNextPage endCursor}"
   private static let filesFields =
     "nodes{path changeType viewerViewedState additions deletions} "
@@ -211,23 +213,30 @@ private struct CommitAuthor: Decodable {
   let user: User?
 }
 
-/// PR のコミットの列の 1 項目（`{commit{oid messageHeadline authoredDate author{name user{login}}}}`）。
+/// コミットの親の数（`parents{totalCount}`）。
+private struct CommitParents: Decodable {
+  let totalCount: Int
+}
+
+/// PR のコミットの列の 1 項目（`{commit{oid messageHeadline authoredDate author{name user{login}} parents{totalCount}}}`）。
 extension GitHubPullRequestContent.Commit: Decodable {
   private enum CodingKeys: String, CodingKey {
-    case commit, oid, messageHeadline, authoredDate, author
+    case commit, oid, messageHeadline, authoredDate, author, parents
   }
 
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self).nestedContainer(
       keyedBy: CodingKeys.self, forKey: .commit)
     let author = try c.decodeIfPresent(CommitAuthor.self, forKey: .author)
+    let parents = try c.decodeIfPresent(CommitParents.self, forKey: .parents)
     self.init(
       oid: try c.decode(String.self, forKey: .oid),
       headline: try c.decode(String.self, forKey: .messageHeadline),
       author: author?.user?.login ?? author?.name.flatMap { $0.isEmpty ? nil : $0 },
       authoredAt: try c.decodeIfPresent(String.self, forKey: .authoredDate).flatMap {
         try? Date($0, strategy: .iso8601)
-      })
+      },
+      isMerge: (parents?.totalCount ?? 0) >= 2)
   }
 }
 

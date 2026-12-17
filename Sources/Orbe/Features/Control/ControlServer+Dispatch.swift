@@ -72,7 +72,7 @@ extension ControlServer {
     switch kind {
     case .workingTree: "workingTree"
     case .staged: "staged"
-    case .allChanges, .pullRequest: nil
+    case .allChanges, .pullRequest, .commit: nil
     }
   }
 

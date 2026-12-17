@@ -95,7 +95,7 @@ extension DesignFlowSnapshotTests {
         "commits",
         {
           panel.setFilterText("")
-          panel.show(.commits)
+          pane.selectPullRequestTab(.commits)
         }
       ),
     ]
@@ -109,7 +109,7 @@ extension DesignFlowSnapshotTests {
       (
         "overview",
         {
-          panel.show(.files)
+          pane.selectPullRequestTab(.files)
           panel.click(.overview)
         }
       ),

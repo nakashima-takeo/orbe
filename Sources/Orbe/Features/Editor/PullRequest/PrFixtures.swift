@@ -247,8 +247,7 @@
         deletions: lines.values.reduce(0) { $0 + $1.deleted })
     }
 
-    /// fixture の PR #131 の説明（見出し・段落・インラインコード・太字・リンク・箇条書き・引用・コードブロックを持つ、長い
-    /// 説明）。
+    /// fixture の PR #131 の説明（見出し・段落・インラインコード・太字・リンク・箇条書き・引用・コードブロックを持つ長文）。
     private static let description = """
       ## 概要
 
@@ -360,11 +359,12 @@
 
   extension PrFixtures.Scene {
     /// 開いた PR の個別または一覧の diff の中身・並び・最初の位置・スレッドの絵（本文の測り・印を出せる行）が揃った（表示
-    /// できない diff は、理由が決まった時点で揃った）。
+    /// できない diff は、理由が決まった時点で揃った）。コミット一覧は、詳細と概要も揃うまで待つ。
     var isDiffReady: Bool {
       if let diff = pane.diff { return Self.isReady(diff) }
       guard let list = pane.diffList, list.presented != nil, !list.stack.visibleSections.isEmpty
       else { return false }
+      if case .commit? = pane.shownDiffList, !pane.isShownCommitListSettled { return false }
       let keys = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }.filter {
         !list.isCollapsed($0)
       }

@@ -34,13 +34,13 @@ extension DesignFlowSnapshotTests {
         "graph",
         {
           hover = nil
-          panel.show(.graph)
+          pane.selectScmTab(.graph)
         }
       ),
       (
         "narrow",
         {
-          panel.show(.changes)
+          pane.selectScmTab(.changes)
           pane.sidebar.setWidth(190)
         }
       ),
@@ -53,7 +53,11 @@ extension DesignFlowSnapshotTests {
           renderPNG(
             scene.view, size: size, dark: dark,
             until: {
-              guard panel.isHeadPushed != nil, pane.showsDiff(of: Self.opened) else { return false }
+              let ready =
+                panel.tab == .graph
+                ? pane.isShownCommitListSettled
+                : pane.showsDiff(of: Self.opened)
+              guard panel.isHeadPushed != nil, ready else { return false }
               Self.clearHover(in: pane)
               guard let hover else { return true }
               return Self.hover(hover.id, hover.control, in: pane)

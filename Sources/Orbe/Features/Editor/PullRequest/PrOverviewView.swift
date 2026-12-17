@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// 本体に PR の案内（読み込み中・作成の入口・表示できない理由・最初の読み込みの失敗）を出す SwiftUI ルート（器の中の別 root
-/// なので環境は明示注入する）。PR の中身が読めているときは本体が概要と全変更ファイルの差分の並びになるので、ここは隠れる。
+/// 本体に PR の案内（読み込み中・作成の入口・表示できない理由・最初の読み込みの失敗・コミットタブで PR のコミットが 0 件）を
+/// 出す SwiftUI ルート（器の中の別 root なので環境は明示注入する）。PR の中身が読めているときは、本体が変更ファイルタブでは概要と
+/// 全変更ファイルの差分の並び、コミットタブではコミットの一覧になるので、ここは隠れる（コミットが 0 件のときだけ案内を出す）。
 /// ボタンの外を押すと面が焦点を取る。
 struct PrNoticeRoot: View {
   let panel: PrPanel
@@ -49,7 +50,13 @@ private struct PrNoticeContent: View {
         title: l10n.string(.editorPrUnavailableTitle),
         lead: PrPanelText.unavailable(reason, l10n))
     case .pullRequest(let state):
-      if state.content == nil, let failure = PrPanelText.failure(of: panel, state, l10n) {
+      if let content = state.content {
+        if panel.tab == .commits, content.commits.isEmpty {
+          EditorMessage(title: l10n.string(.editorScmNoCommits))
+        } else {
+          Color.clear
+        }
+      } else if let failure = PrPanelText.failure(of: panel, state, l10n) {
         failed(failure)
       } else {
         Color.clear

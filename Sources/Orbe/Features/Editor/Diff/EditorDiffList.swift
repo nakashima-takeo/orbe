@@ -89,7 +89,7 @@ final class EditorDiffList {
   var headerTracking = 0
   /// 値を導いた見出しの区画（近くの区画から外れたら忘れる）。
   var derivedHeaders: Set<EditorDiff.Key> = []
-  /// Changes の中央 52pt 操作ガターを使う並びか（PR 画面は false）。
+  /// 中央 52pt の操作ガターを使う並びか（Changes 変更タブの並びだけ true。PR とコミットの並びは false）。
   let usesActionGutter: Bool
   /// 一覧全体で単一の変更行選択状態。
   var lineSelection: DiffLineSelection?
@@ -134,7 +134,7 @@ final class EditorDiffList {
   ) throws {
     precondition(shape == .files || files.count == 1, "個別の差分の並びは区画が 1 つ")
     guard let stack = surfaces.makeStack(.thumbs) else { throw EditorSurfaceError.noMetalDevice }
-    let usesGutter = usesActionGutter ?? (files.first?.kind.screen == .changes)
+    let usesGutter = usesActionGutter ?? (files.first?.kind.usesStageGutter ?? false)
     self.shape = shape
     self.lead = shape == .files ? lead : nil
     self.files = files
@@ -365,7 +365,7 @@ final class EditorDiffList {
       return
     }
     if firstShow == nil {
-      guard !stack.visibleSections.isEmpty else { return }
+      guard stack.visibleSections.contains(where: { $0.base is EditorDiff.Key }) else { return }
       let shown = prepareVisibleSections()
       firstShow = (.now() + EditorDocument.firstColorsWait, shown)
     }

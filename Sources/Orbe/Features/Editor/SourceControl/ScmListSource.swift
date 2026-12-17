@@ -36,7 +36,7 @@ final class ScmListSource: RowListSource {
     ScmRowView.prepare(for: appearance)
   }
 
-  var wantsFocus: Bool { panel.wantsListFocus }
+  var wantsFocus: Bool { panel.wantsChangesListFocus }
 
   func focusRequestDidApply() { panel.listFocusRequestDidApply() }
 

@@ -1,8 +1,10 @@
 import Foundation
 import OrbeEditorCore
 
-/// 連（`TabGroup`）1 つが持つ、エディターの中身——選んだ画面、Files の開いている文書の列（今の文書・仮の文書）、Changes の
-/// 差分の並び（0〜1）、PR の差分の並び（0〜1）。連のタブはどれも同じセッションを見る。本体は画面から導く（→ `body`）。
+/// 連（`TabGroup`）1 つが持つ、エディターの中身——選んだ画面、Files の開いている文書の列（今の文書・仮の文書）、Changes と
+/// PR の画面ごとに 2 つずつある差分のスロット（Changes は変更タブとグラフタブ、PR は変更ファイルタブとコミットタブ。スロット
+/// ごとに保持している一覧と個別を 0〜1 ずつ持つ）と、画面ごとの表示モード。連のタブはどれも同じセッションを見る。本体は画面と
+/// その表示モードから導く（→ `body`）。
 ///
 /// 文書は実体の URL ごとに 1 つで、テキスト面 1 つを開いてから閉じるまで対で持つ。持ち主は開いている文書の列と、それを新しい
 /// 側に使う Changes の差分の並びの区画（作業ツリー diff）——どちらも手放したら閉じる。同じ文書の本体と diff の新しい側は、同じ面の位置・
@@ -32,13 +34,17 @@ final class EditorSession {
   private(set) var documents: [EditorDocument] = []
   /// Files の仮の文書（列の中の 1 つか nil）。
   private(set) var previewURL: URL?
-  /// Changes と PR の、保持している一覧（識別つき）と個別の差分の並び。
-  /// `changesPinnedReturnList` は Changes の一覧の見出しパスから入った個別の固定の戻り先（一覧以外から開いた個別は nil）。
-  var changesHeldList: (id: DiffListID, list: EditorDiffList)?
-  var changesSingle: EditorDiffList?
-  var changesPinnedReturnList: DiffListID?
-  var pullRequestHeldList: (id: DiffListID, list: EditorDiffList)?
-  var pullRequestSingle: EditorDiffList?
+  /// スロットごとの差分状態（保持している一覧・個別・一覧の見出しパスから入った個別の固定の戻り先）。
+  struct DiffSlotState {
+    var heldList: (id: DiffListID, list: EditorDiffList)?
+    var single: EditorDiffList?
+    var pinnedReturnList: DiffListID?
+  }
+
+  /// タブの区分ごとの差分スロット（Changes 変更／グラフ、PR 変更ファイル／コミット）。
+  var slots: [DiffSlot: DiffSlotState] = [:]
+  /// 画面ごとの今の表示モード（既定は `.primary`）。
+  var activeModes: [EditorScreen: DiffMode] = [:]
   /// 文書ごとの持ち物。文書と同寿命（閉じれば捨てる）。
   private var held: [ObjectIdentifier: Held] = [:]
   /// 画面・列・今の文書・仮の文書・diff・未保存の有無・「ディスクが変わった」の有無・文書の状態の字が変わった。
@@ -65,8 +71,8 @@ final class EditorSession {
     onChange?()
   }
 
-  /// 本体——画面の中身。Files は今の文書、Changes は Changes の個別か保持している一覧（無ければ空）、PR は PR の個別か
-  /// 保持している一覧（無ければ案内）。
+  /// 本体——画面の中身。Files は今の文書、Changes と PR は表示モードが指すスロットの個別か保持している一覧（コミットの一覧と
+  /// 個別を含む）。無ければ Changes は空、PR は案内。
   var body: EditorBody {
     switch screen {
     case .files: activeDocument.map { .document(documentStack(of: $0)) } ?? .empty
@@ -113,9 +119,10 @@ final class EditorSession {
     documents.contains { $0 === document } || diffDocuments.contains { $0 === document }
   }
 
-  /// Changes の差分の並び（一覧と個別。一覧から先に）。
+  /// Changes 変更タブの差分の並び（一覧と個別。一覧から先に）。
   private var changesDiffLists: [EditorDiffList] {
-    [changesHeldList?.list, changesSingle].compactMap { $0 }
+    guard let state = slots[.changes] else { return [] }
+    return [state.heldList?.list, state.single].compactMap { $0 }
   }
 
   /// Changes の差分の並び（一覧と個別）が用意している区画の新しい側の文書（重ねない）。
@@ -230,7 +237,7 @@ final class EditorSession {
       held[ObjectIdentifier(closed)] = nil
       for list in users {
         guard let diff = list.diff(using: closed), !list.remake(diff.id) else { continue }
-        setSingle(nil, on: .changes)
+        setSingle(nil, in: .changes)
       }
     } else {
       release(closed)

@@ -9,7 +9,7 @@ enum ScmBodyRules {
   static func canShow(_ id: DiffListID, in changes: ScmChanges) -> Bool {
     switch id {
     case .allChanges, .section: !changes.all.isEmpty
-    case .pullRequestOverview: false
+    case .pullRequestOverview, .commit: false
     }
   }
 
@@ -56,7 +56,7 @@ enum ScmBodyRules {
     switch id {
     case .allChanges: .allChanges
     case .section(let section): .section(section)
-    case .pullRequestOverview: nil
+    case .pullRequestOverview, .commit: nil
     }
   }
 
@@ -69,7 +69,7 @@ enum ScmBodyRules {
       changes.files(in: section).map {
         EditorDiff.Key(root: root, path: $0.path, kind: section.diffKind)
       }
-    case .pullRequestOverview: []
+    case .pullRequestOverview, .commit: []
     }
   }
 }

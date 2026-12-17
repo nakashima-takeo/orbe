@@ -263,10 +263,18 @@ extension GitRepo {
     }
   }
 
-  /// HEAD が shallow clone の境界（親が手元に無い）か。境界は共有 git dir の `shallow` に 1 行ずつ載る。
-  private func isShallowBoundary(_ commit: String) -> Bool {
+  /// 共有 git dir の `shallow` に載っている境界コミット OID の集合（ファイルが無ければ空）。
+  func shallowBoundaries() -> Set<String> {
     let shallow = (commonDir as NSString).appendingPathComponent("shallow")
-    guard let text = try? String(contentsOfFile: shallow, encoding: .utf8) else { return false }
-    return text.split(separator: "\n").contains { $0 == commit }
+    guard let text = try? String(contentsOfFile: shallow, encoding: .utf8) else { return [] }
+    return Set(
+      text.split(whereSeparator: \.isNewline).map {
+        $0.trimmingCharacters(in: .whitespaces)
+      }.filter { !$0.isEmpty })
+  }
+
+  /// `commit` が shallow clone の境界（親が手元に無い）か。境界は共有 git dir の `shallow` に 1 行ずつ載る。
+  func isShallowBoundary(_ commit: String) -> Bool {
+    shallowBoundaries().contains(commit)
   }
 }

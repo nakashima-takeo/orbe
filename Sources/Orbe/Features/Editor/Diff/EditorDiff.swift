@@ -130,6 +130,8 @@ final class EditorDiff {
       self.init(
         id: id, source: source, surfaces: surfaces,
         comments: PrCommentLayer(pullRequest: source, language: surfaces.language))
+    case .commit(let commit):
+      self.init(id: id, source: EditorDiffCommit(id: id, commit: commit), surfaces: surfaces)
     }
   }
 

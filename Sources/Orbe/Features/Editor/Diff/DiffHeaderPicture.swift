@@ -7,11 +7,12 @@ private typealias Fonts = Theme.Typography
 
 /// 差分のファイルの見出しの絵（`ZonePicture`。テキスト面が描く描画の値）を、値・ホバー・幅から組む純関数。デザインの見本の
 /// `.fh`——高さ 36（下端の hairline を含む）、背景は `surfaceInk` の α .10（全ステージ済みは薄紫面と薄紫罫線）。左から、
-/// （個別の差分だけ）「一覧」または「概要」と区切り線・（一覧だけ）折りたたみのトグル・（PR だけ）確認済みのチェック・ファイルの
-/// アイコン・パス（フォルダは頭から省く。一覧では押せる）・（新しい側の文書に印があれば）印の丸・状態の文字・追加と削除の行数。
-/// 右側はどちらも右端へ寄せ、Changes はステージ状態に応じたアイコン操作列（全ステージ済みは `✓`/`−`、一部ステージ済みは
-/// 進捗リング〔比があるとき〕・`−`・`＋`、未ステージは `↶`・`＋`）と区切り線・「ファイルを開く」アイコンボタン、PR は
-/// 「未解決 N」（あれば）・「確認済みにする」とそのキーキャップ v・「開く」を並べる。
+/// （個別の差分だけ）戻り先（変更タブは「一覧」、PR は「概要」、コミットは「短縮 sha 一覧」）と区切り線・（一覧だけ）折りたたみの
+/// トグル・（PR だけ）確認済みのチェック・ファイルのアイコン・パス（フォルダは頭から省く。一覧では押せる）・（新しい側の文書に
+/// 印があれば）印の丸・状態の文字・追加と削除の行数。右側はどちらも右端へ寄せ、変更タブ（`.changes`）はステージ状態に応じた
+/// アイコン操作列（全ステージ済みは `✓`/`−`、一部ステージ済みは進捗リング〔比があるとき〕・`−`・`＋`、未ステージは `↶`・`＋`）と
+/// 区切り線・「ファイルを開く」アイコンボタン、PR とコミット（`.review`）は「未解決 N」（あれば）・（PR だけ）「確認済みにする」と
+/// そのキーキャップ v・「開く」を並べる。
 /// 一覧の先頭でない見出しと、概要の絵の直後の先頭見出しは、上端にも罫線を引く。
 @MainActor
 enum DiffHeaderPicture {
@@ -45,7 +46,8 @@ enum DiffHeaderPicture {
       top: top, height: height - line - top, hovered: hovered, discardBlocked: discardBlocked,
       language: value.language, elements: elements)
     row.x =
-      value.isPullRequest ? Size.editorDiffHeaderLeadingPullRequest : Size.editorDiffHeaderLeading
+      value.style == .review
+      ? Size.editorDiffHeaderLeadingPullRequest : Size.editorDiffHeaderLeading
     row.compose(value, right: width - Size.editorDiffHeaderTrailing)
     return ZonePicture(height: height, layers: [(.zero, ZoneLayer(elements: row.elements))])
   }
@@ -133,14 +135,6 @@ struct DiffHeaderRow {
       lineCounts(counts)
     }
     place(trailing, right: right)
-  }
-
-  private mutating func backButton(_ back: DiffHeaderNavigation.Back) {
-    let title: L10nKey = back == .overview ? .editorPrOverview : .editorDiffBack
-    let glyph = back == .overview ? DiffHeaderGlyphs.backOverview : DiffHeaderGlyphs.back
-    textButton(
-      .back, L10n.string(title, language), glyph: glyph, keyCap: nil, enabled: true,
-      padX: Size.editorDiffHeaderBackPadX)
   }
 
   /// 区切り線（左右に空き `inset`）。
@@ -285,74 +279,6 @@ struct DiffHeaderRow {
     let parts = [(counts.added, "+"), (counts.deleted, "−")].filter { $0.0 > 0 }
     return parts.map { DiffHeaderPicture.width($0.1 + $0.0.formatted(), font) }.reduce(0, +)
       + CGFloat(max(0, parts.count - 1)) * Theme.Space.note
-  }
-
-  /// テキストボタン（エディター面の `EditorTextButton` と同じ形——高さ 22・左右の余白 7・角丸 6・フォントサイズ 11.5。前にアイコン 14 と間隔 5、後ろに
-  /// 間隔 11 とキーキャップ）。ホバーで `surfaceInk` の α .08 の背景と primary の文字色。無効状態は全体を薄め、ヒット領域を置かない。
-  mutating func textButton(
-    _ control: DiffHeaderControl, _ title: String, glyph: DiffHeaderGlyphs.Set?, keyCap: String?,
-    enabled: Bool, padX: CGFloat = Size.editorTextButtonPadX
-  ) {
-    let width = Self.buttonWidth(title, glyph: glyph != nil, keyCap: keyCap, padX: padX)
-    let height = Size.editorTextButton
-    let rect = CGRect(x: x, y: mid - height / 2, width: width, height: height)
-    let lit = enabled && hovered == control
-    if lit {
-      elements.append(
-        .box(
-          ZoneBox(
-            frame: rect, radius: .init(Size.editorTextButtonRadius),
-            fill: Ink.surfaceInk.withAlphaComponent(Theme.Opacity.editorTextButtonFill))))
-    }
-    var left = rect.minX + padX
-    if let glyph {
-      let side = Size.editorTextButtonGlyph
-      elements.append(
-        .image(
-          ZoneImage(
-            frame: CGRect(x: left, y: rect.midY - side / 2, width: side, height: side),
-            image: enabled ? (lit ? glyph.lit : glyph.normal) : glyph.disabled)))
-      left += side + Size.editorTextButtonGap
-    }
-    let font = Fonts.editorTextButton
-    let ink = lit ? Ink.textPrimary : Ink.textSecondary
-    label(
-      title, font, enabled ? ink : EditorStyle.scaledAlpha(ink, Theme.Opacity.disabled), x: left)
-    left += DiffHeaderPicture.width(title, font)
-    if let keyCap {
-      left += Size.editorTextButtonKeyGap
-      let capWidth = Self.keyCapWidth(keyCap)
-      let capHeight = Size.editorKeyCap
-      let cap = CGRect(x: left, y: rect.midY - capHeight / 2, width: capWidth, height: capHeight)
-      elements.append(
-        .box(
-          ZoneBox(
-            frame: cap, radius: .init(Size.editorKeyCapRadius),
-            fill: Ink.surfaceInk.withAlphaComponent(Theme.Opacity.editorKeyCap))))
-      let capFont = Fonts.editorKeyCap
-      label(
-        keyCap, capFont, Ink.textSecondary,
-        x: cap.midX - DiffHeaderPicture.width(keyCap, capFont) / 2, top: cap.minY,
-        height: capHeight)
-    }
-    if enabled { elements.append(.button(ZoneButton(id: control, frame: rect))) }
-    x += width
-  }
-
-  static func buttonWidth(
-    _ title: String, glyph: Bool, keyCap: String?, padX: CGFloat = Size.editorTextButtonPadX
-  ) -> CGFloat {
-    var width = padX * 2 + DiffHeaderPicture.width(title, Fonts.editorTextButton)
-    if glyph { width += Size.editorTextButtonGlyph + Size.editorTextButtonGap }
-    if let keyCap { width += Size.editorTextButtonKeyGap + keyCapWidth(keyCap) }
-    return width
-  }
-
-  /// キーキャップの幅（文字と左右の余白 4。最小 18）。
-  private static func keyCapWidth(_ key: String) -> CGFloat {
-    max(
-      Size.editorKeyCap,
-      DiffHeaderPicture.width(key, Fonts.editorKeyCap) + Size.editorKeyCapPadX * 2)
   }
 
   /// テキストの行（縦位置は、指定が無ければ見出しの行の中央）。
