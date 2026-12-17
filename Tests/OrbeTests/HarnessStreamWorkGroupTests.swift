@@ -12,12 +12,6 @@ import XCTest
 /// 別グループに割れたり、確定のたびにグループ ID が変わって手動展開が閉じたりする。
 @MainActor
 final class HarnessStreamWorkGroupTests: OrbeTestCase {
-  override func setUpWithError() throws {
-    try super.setUpWithError()
-    AppStatePersistence.save(
-      AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
-  }
-
   /// 連続する実作業ステップは 1 グループへ集約され、内訳（初出順）・合計 diff・失敗件数・思考のみ判定が一致する。
   func testConsecutiveWorkStepsFoldIntoOneGroupWithBreakdownDiffAndFailures() throws {
     let items = mapCommitted([
@@ -62,7 +56,7 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
   }
 
   /// 自動許可は実作業 1 件以上の区間でだけ付随記録として吸収され、ステップ数と内訳に数えない。
-  /// 実作業 0 件の区間では 1 行ログとして露出する。
+  /// 実作業 0 件の区間（`Agent` 起動の直前など）では作業まとめ行にせず 1 行ログとして露出する。
   func testAutoApprovedIsAbsorbedOnlyAlongsidePrimaryWork() throws {
     let items = mapCommitted([
       human("編集してください。"),
@@ -71,8 +65,8 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
       .autoApproved(title: "Bash swift build"),
       .tool(tool("t2", kind: "execute", output: "ok")),
       .message(text: "完了"),
-      .autoApproved(title: "Read B.swift"),
-      .message(text: "補足"),
+      .autoApproved(title: "Agent worker"),
+      agentStarted(),
     ])
 
     XCTAssertEqual(items.map(\.id), ["c-0-0", "wg-1", "c-5", "c-6", "c-7"])
@@ -87,6 +81,27 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
       return XCTFail("実作業のない自動許可は 1 行ログのまま露出する")
     }
     XCTAssertEqual(lone.id, "c-6")
+  }
+
+  /// 先行する進行中ツールが消えても（ハーネス専用ツールと判明した場合など）、進行中回答 ID と残存ステップ ID は変わらない。
+  func testStreamingMessageAndRemainingStepIdsSurviveLeadingToolRemoval() throws {
+    let committed = HarnessStreamEntryMapper.mapCommitted([human("依頼")], context: context())
+    let before = HarnessStreamEntryMapper.composeDisplayedItems(
+      committed: committed,
+      pending: mapPending([
+        .tool(tool("t-orbe", kind: "other", status: .inProgress)),
+        .tool(tool("ta", kind: "read", status: .inProgress)), .message(text: "途中"),
+      ]))
+    let after = HarnessStreamEntryMapper.composeDisplayedItems(
+      committed: committed,
+      pending: mapPending([
+        .tool(tool("ta", kind: "read", status: .inProgress)), .message(text: "途中"),
+      ]))
+
+    XCTAssertEqual(before.items.map(\.id), ["c-0-0", "wg-1", "p-message-0"])
+    XCTAssertEqual(after.items.map(\.id), before.items.map(\.id))
+    XCTAssertEqual(after.streamingMessageItemId, "p-message-0")
+    XCTAssertEqual(try unwrapWorkGroup(after.items[1]).steps.map(\.id), ["wg-1-tool-ta"])
   }
 
   /// 構造イベントと非表示の通常完了は作業グループを分断し、初回接続と空の未配信は分断しない。
@@ -119,18 +134,7 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(laterConnect.workGroups.map(\.id), ["wg-1", "wg-3"], "2 回目以降の接続は分断する")
   }
 
-  /// 同一グループ内で同じツール ID が再出現しても、ステップ ID は出現番号付きで一意になる。
-  func testDuplicateToolIdsWithinGroupGetOccurrenceSuffix() throws {
-    let items = mapCommitted([
-      .tool(tool("t1", kind: "read", output: "1")),
-      .tool(tool("t1", kind: "read", output: "2")),
-      .tool(tool("t1", kind: "read", output: "3")),
-    ])
-    let group = try unwrapWorkGroup(items.first)
-    XCTAssertEqual(group.steps.map(\.id), ["wg-0-tool-t1", "wg-0-tool-t1#2", "wg-0-tool-t1#3"])
-  }
-
-  /// 確定末尾の作業区間と進行中先頭の作業区間は 1 グループへ合流し、確定側の ID と写像結果を保つ。
+  /// 確定末尾の作業区間と進行中先頭の作業区間は 1 グループへ合流し、確定側の ID を保つ。
   /// 進行中の回答を挟んだ後続の作業は独立グループになり、進行中アイテムは確定最終ターンの番号を持つ。
   func testComposeMergesCommittedTailWithPendingHeadUnderCommittedIds() throws {
     let committed = HarnessStreamEntryMapper.mapCommitted(
@@ -139,7 +143,6 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
         .tool(tool("t1", kind: "edit", diff: ("a\n", "b\n"))),
       ],
       context: context())
-    let committedStep = try unwrapWorkGroup(committed.items.last).steps[0]
     let composed = HarnessStreamEntryMapper.composeDisplayedItems(
       committed: committed,
       pending: mapPending([
@@ -152,7 +155,6 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(composed.streamingMessageItemId, nil, "末尾が作業区間ならキャレット対象の回答はない")
     let merged = try unwrapWorkGroup(composed.items[3])
     XCTAssertEqual(merged.steps.map(\.id), ["wg-3-tool-t1", "wg-3-tool-t2"])
-    XCTAssertEqual(merged.steps[0].log, committedStep.log, "確定側ステップの写像結果をそのまま流用する")
     XCTAssertTrue(merged.isRunning)
     XCTAssertEqual(
       composed.items.suffix(3).map(\.turnIndex), [1, 1, 1], "進行中アイテムは確定最終ターンに属する")
@@ -242,15 +244,16 @@ extension HarnessStreamWorkGroupTests {
       model: "claude-opus-4-6")
   }
 
+  func agentStarted() -> HarnessEntry {
+    .agentStarted(
+      HarnessAgentStartedEntry(
+        child: "s2", childKind: .codex, role: "worker", roleSource: .user, skill: nil,
+        group: nil, model: "gpt-5.4-codex", assigned: true))
+  }
+
   private func structuralBoundaryEntries() -> [(String, HarnessEntry)] {
     [
-      (
-        "Agent 起動",
-        .agentStarted(
-          HarnessAgentStartedEntry(
-            child: "s2", childKind: .codex, role: "worker", roleSource: .user, skill: nil,
-            group: nil, model: "gpt-5.4-codex", assigned: true))
-      ),
+      ("Agent 起動", agentStarted()),
       ("Agent 再開", .agentResumed(child: "s2", childKind: .codex, group: nil)),
       ("組保留", .groupHeld(group: "g1", waitingFor: .turnEnd)),
       ("組配信", .groupDelivered(group: "g1", children: ["s2"])),

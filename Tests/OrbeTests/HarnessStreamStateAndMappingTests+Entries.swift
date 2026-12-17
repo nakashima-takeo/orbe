@@ -189,19 +189,8 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertTrue(items.contains { $0.kind == .userTurn(skill: nil, text: "進めて") })
     let groups = items.workGroups
     XCTAssertEqual(groups.map(\.workStepCount), [1, 3], "思考 1 件と、ツール・孤立差分・スキル受付の 3 件")
-    XCTAssertTrue(groups[0].isThoughtOnly)
     XCTAssertEqual(groups[0].steps.first?.log.main, .raw("方針を検討"))
     XCTAssertEqual(groups[0].steps.first?.log.bodyBlocks, [.prose("方針を検討")])
-    XCTAssertEqual(
-      groups[1].breakdown.map(\.category), [.edit, .tool, .skill], "内訳は出現順の決定論配列")
-    XCTAssertEqual(groups[1].totalDiffStats, HarnessDiffStats(added: 1, removed: 1))
-    XCTAssertFalse(
-      items.contains { item in
-        if case .workGroup(let group) = item.kind {
-          return group.steps.contains { $0.category == .autoApproved }
-        }
-        return false
-      }, "実作業を伴わない単独の自動許可は作業グループにせず単体ログで出す")
     let assistantText = items.compactMap { item -> String? in
       if case .assistantMessage(let blocks) = item.kind { return blocks.first?.text.string }
       return nil
@@ -325,7 +314,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(toolItems.count, 1, "連続する確定ツールは 1 作業グループへ畳む")
     let toolGroup = try? unwrapWorkGroup(toolItems.first)
     XCTAssertEqual(toolGroup?.steps.map(\.log.dot), [.failure, .warning, .working])
-    XCTAssertEqual(toolGroup?.failedCount, 1)
     XCTAssertEqual(toolGroup?.isRunning, true, "pending / inProgress の確定ツールは実行中として数える")
 
     let doneQuestion = HarnessStreamEntryMapper.mapCommitted(

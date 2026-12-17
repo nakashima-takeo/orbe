@@ -26,6 +26,9 @@ extension HarnessStreamWorkGroupTests {
 
     XCTAssertFalse(groups[2].isExpandable, "出力も差分もない単一ステップは展開しない")
     XCTAssertFalse(groups[2].usesSingleStepDirectBody)
+    let running = try unwrapWorkGroup(
+      mapPending([.tool(tool("t5", kind: "execute", status: .inProgress))]).composedItems.first)
+    XCTAssertFalse(running.isExpandable, "実行中でも出力のない単一ステップは展開しない")
 
     XCTAssertTrue(groups[3].usesSingleStepDirectBody, "思考 1 件は全文を直出しする")
     XCTAssertTrue(groups[3].isThoughtOnly)
@@ -69,7 +72,22 @@ extension HarnessStreamWorkGroupTests {
       evacuates(threeRunning, withoutT2, expandedGroupAndStep), "展開していないステップの消滅では退避しない")
   }
 
-  /// 進行中回答の消滅、単体ログの消滅、展開中ログの非展開化で退避する。
+  /// 展開中のグループが消えたとき、直出し中の単一ステップが別のステップに差し替わったときに退避する。
+  func testFocusEvacuationTriggersWhenExpandedGroupVanishesOrDirectStepIsReplaced() {
+    let committed = HarnessStreamEntryMapper.mapCommitted([human("依頼")], context: context())
+    let directT1 = compose(
+      committed, [.tool(tool("t1", kind: "execute", status: .inProgress, output: "出力 1"))])
+    let directT2 = compose(
+      committed, [.tool(tool("t2", kind: "execute", status: .inProgress, output: "出力 2"))])
+    let expandedGroup: (String) -> Bool = { $0 == "wg-1" }
+
+    XCTAssertTrue(
+      evacuates(directT1, committed.items, expandedGroup), "展開中の作業グループの消滅で退避する")
+    XCTAssertTrue(
+      evacuates(directT1, directT2, expandedGroup), "同じグループ ID のまま直出しステップが差し替わると退避する")
+  }
+
+  /// 進行中回答の消滅、単体ログの消滅で退避する。
   func testFocusEvacuationTriggersOnStreamingMessageAndStandaloneLogRemoval() {
     let committed = HarnessStreamEntryMapper.mapCommitted(
       [human("依頼"), .agentResumed(child: "s2", childKind: .codex, group: nil)],
