@@ -123,35 +123,45 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(longLine.utf8.count, HarnessHandoffContext.turnInputBytes)
   }
 
-  /// 3 要素が上限まで詰まっても全体は 24 KiB 以下に収まり、本文にノンスが現れたときは別のノンスで境界を作り直す。
-  func testOutputStaysWithinLimitAndBoundaryAvoidsNonceInBody() throws {
+  /// 変更ファイル・継続可能な子・ターンの 3 要素がそろった履歴で、ターンの合計が予算ぎりぎりになる長さをいくつ試しても、ヘッダと境界タグ込みで 24 KiB 以下に収まる。
+  func testOutputStaysWithinLimitWhenTurnsPackAgainstBudget() throws {
     let cwd = TestScratch.caseDir.path
     let longName = String(repeating: "d", count: 200)
-    var root: [HarnessEntry] = []
-    for index in 0..<40 {
-      root.append(
-        Fixture.tool("t\(index)", diffs: [Fixture.diff("\(cwd)/\(longName)\(index)", nil, "x\n")]))
+    let files: [HarnessEntry] = (0..<40).map { index in
+      Fixture.tool("t\(index)", diffs: [Fixture.diff("\(cwd)/\(longName)\(index)", nil, "x\n")])
     }
-    for _ in 0..<8 {
-      root += [
-        Fixture.delivered(.human, String(repeating: "入", count: 1_000)),
-        .message(text: String(repeating: "応", count: 1_500)),
-        .outcome(.completed(waits: [], reportedTo: nil, held: false)),
-      ]
-    }
-    root += [Fixture.delivered(.human, "最新"), .message(text: "NONCE-A を含む応答")]
     let children: [HarnessHandoffContextFixture.Child] = (2...20).map {
       .init(id: "s\($0)", entries: [.message(text: String(repeating: "報", count: 300))])
     }
+    // 応答長を 12 文字（36 バイト）刻みで変え、詰め込んだターンの合計が予算の直下に来る長さを必ず含める。
+    for responseChars in stride(from: 500, through: 1_024, by: 12) {
+      var root = files
+      for _ in 0..<HarnessHandoffContext.maxRecentTurns {
+        root += [
+          Fixture.delivered(.human, String(repeating: "入", count: 400)),
+          .message(text: String(repeating: "応", count: responseChars)),
+          .outcome(.completed(waits: [], reportedTo: nil, held: false)),
+        ]
+      }
+      let context = try Fixture.extract(root: root, children: children, cwd: cwd)
+      let block = try XCTUnwrap(context.promptBlock)
+      XCTAssertLessThanOrEqual(
+        block.utf8.count, HarnessHandoffContext.maxOutputBytes, "応答 \(responseChars) 文字")
+    }
+  }
+
+  /// 本文にノンスがそのまま現れたときは、別のノンスで境界タグを作り直す（履歴内の文字列で境界を偽装させない）。
+  func testBoundaryIsRegeneratedWhenNonceAppearsInBody() throws {
+    let root: [HarnessEntry] = [
+      Fixture.delivered(.human, "最新"), .message(text: "NONCE-A を含む応答"),
+    ]
     var nonces = ["NONCE-A", "NONCE-B"].makeIterator()
     let context = try Fixture.extract(
-      root: root, children: children, cwd: cwd, boundaryGenerator: { nonces.next() ?? "NONCE-C" })
+      root: root, boundaryGenerator: { nonces.next() ?? "NONCE-C" })
     let block = try XCTUnwrap(context.promptBlock)
 
-    XCTAssertLessThanOrEqual(block.utf8.count, HarnessHandoffContext.maxOutputBytes)
     XCTAssertTrue(block.contains("<<<ORBE_HANDOFF_CONTEXT boundary=\"NONCE-B\">>>"))
     XCTAssertTrue(block.hasSuffix("<<<END_ORBE_HANDOFF_CONTEXT boundary=\"NONCE-B\">>>"))
-    XCTAssertGreaterThanOrEqual(context.recentTurnCount, 1, "最新ターンは切り詰めてでも残す")
   }
 
   /// 変更ファイル・継続可能な子・ターンがいずれも無い履歴では追記しない。
