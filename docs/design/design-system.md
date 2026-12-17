@@ -359,7 +359,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `type.harnessInquiryCommand` | 11.5 / regular / mono | 許可型確認カードのコマンド・確認材料 |
 | `type.harnessSlashCommand` | 11.5 / medium / mono | / 補完候補のコマンド・スキル名 |
 | `type.harnessToolbar` | 11.5 / regular / sans | ツールバーの日本語ラベル |
-| `type.harnessToolbarMono` | 11.5 / regular / mono | ツールバーの <kind> / <model> 表示 |
+| `type.harnessToolbarMono` | 11.5 / regular / mono | ツールバーの <kind> / <model> 表示・許可型確認カードのキー案内 |
 | `type.harnessToolbarBadge` | 11 / medium / sans | ツールバーの警告ピル・停止ボタン・パンくずの状態ピル |
 | `type.harnessLivePhase` | 11.5 / semibold / sans | ライブキャップのフェーズ語 |
 | `type.harnessLiveDetailProse` | 11 / regular / sans | ライブキャップの散文詳細（思考抜粋・案内文） |
