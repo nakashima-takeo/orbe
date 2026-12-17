@@ -212,9 +212,8 @@ extension FramePerfTests {
   }
 }
 
-/// 並びの場面の区画の id——差分の一覧のファイルの識別と同じく、根・根からの相対パス・種類から成る値。
-/// 並びの場面の区画の id——差分の一覧のファイルの識別（`EditorDiff.Key`）と同じく、根とパスを連続した UTF-8 の Swift の
-/// 文字列で持つ。
+/// 並びの場面の区画の id——差分の一覧のファイルの識別（`EditorDiff.Key`）と同じく、根・根からの相対パス・種類から成り、
+/// 根とパスを連続した UTF-8 の Swift の文字列で持つ。
 private struct StackSceneKey: Hashable {
   let root: String
   let path: String
