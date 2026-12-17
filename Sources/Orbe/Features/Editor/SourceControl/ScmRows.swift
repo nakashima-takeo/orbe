@@ -164,10 +164,13 @@ struct ScmChanges {
     let entry: GitStatus.Entry
   }
 
-  /// status から 2 区分と合わせた列を作る（裏で呼ぶ）。
+  /// status から 2 区分と合わせた列を作る（裏で呼ぶ）。パスは Swift の文字列にそろえ、行と差分のキーで同じ文字列を共有する
+  /// （→ `EditorDiff.Key`）。
   static func build(_ status: GitStatus) -> ScmChanges {
     let entries = status.entries.compactMap { path, entry -> IndexedEntry? in
       guard entry.isConflicted || entry.staged != nil || entry.unstaged != nil else { return nil }
+      var path = path
+      path.makeContiguousUTF8()
       return IndexedEntry(key: FileNameOrder.PathKey(path), path: path, entry: entry)
     }.sorted { FileNameOrder.comparePaths($0.key, $1.key) == .orderedAscending }
     var staged: [File] = []

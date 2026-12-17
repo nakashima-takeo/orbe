@@ -363,7 +363,7 @@ extension EditorDiffStageTests {
 
     let initial: DiffHeaderStageState = .partial(
       DiffStageProgress(staged: 1, total: 2), canStage: true)
-    let zone = try XCTUnwrap(list.headers[targetKey])
+    let zone = try XCTUnwrap(list.header(of: targetKey))
     let fixture = HeaderGuardFixture(
       key: targetKey, list: list, stack: stack, zone: zone, window: window, initialState: initial)
     list.headerFacts = { [weak fixture] key, _, _ in

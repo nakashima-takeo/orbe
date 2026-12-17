@@ -231,7 +231,7 @@ extension EditorPaneView {
   /// 本体の個別の差分の見出しが描いている値（本体が個別の差分でなければ nil）。値の元が変わったときに描き直されなければ、
   /// 前の値のまま。
   var diffHeader: DiffHeaderValue? {
-    diff.flatMap { diffList?.headers[$0.id]?.value }
+    diff.flatMap { diffList?.header(of: $0.id)?.value }
   }
 }
 

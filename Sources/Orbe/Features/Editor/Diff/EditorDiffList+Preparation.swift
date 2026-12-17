@@ -33,6 +33,38 @@ extension EditorDiffList {
     schedulePreparing()
   }
 
+  /// 区画 `key` の差分 1 つを手放して作り直す（新しい側の文書を捨てたとき）。個別で作り直せなければ false。
+  func remake(_ key: EditorDiff.Key) -> Bool {
+    guard let diff = prepared[key] else { return true }
+    var clearedSelection = false
+    var succeeded = true
+    surfaces.transact {
+      if lineSelection?.key == key {
+        lineSelection = nil
+        clearedSelection = true
+      }
+      progressCache[key] = nil
+      perform {
+        prepared[key] = nil
+        unsettled.insert(key)
+        pendingDetach.append(diff)
+      }
+      if shape == .single {
+        if let next = try? makeDiff(key) {
+          perform { attach(next, key) }
+        } else {
+          succeeded = false
+        }
+      } else {
+        perform { update() }
+      }
+      if clearedSelection {
+        onLineSelectionChange?(.cleared(compensateScroll: false))
+      }
+    }
+    return succeeded
+  }
+
   /// 手放しを保留している差分を同期で後始末する（区画の置き直し直後・トランザクション確定前と `close()` で呼ぶ）。
   func drainPendingDetach() {
     while !pendingDetach.isEmpty {
@@ -117,7 +149,7 @@ extension EditorDiffList {
     let wasCollapsed = isCollapsed(key)
     perform {
       if wasCollapsed {
-        states[key, default: SectionState()].collapsed = false
+        setCollapsedState(false, of: key)
         unsettled.insert(key)
       }
       revealing = key
@@ -179,10 +211,8 @@ extension EditorDiffList {
   func attach(_ diff: EditorDiff, _ key: EditorDiff.Key) {
     diff.isListed = shape == .files
     diff.isAtTop = { [weak self] in self?.stack.visibleSections.first == AnyHashable(key) }
-    if let state = states[key] { diff.folding = state.folding }
-    diff.onFoldsOpen = { [weak self] folding in
-      self?.states[key, default: SectionState()].folding = folding
-    }
+    if let folding = foldings[key] { diff.folding = folding }
+    diff.onFoldsOpen = { [weak self] folding in self?.foldings[key] = folding }
     diff.onPresentationChange = { [weak self] in self?.diffDidChange() }
     diff.onPlanChange = { [weak self] in self?.diffPlanDidChange(key) }
     diff.currentLineSelection = { [weak self] in self?.lineSelection }

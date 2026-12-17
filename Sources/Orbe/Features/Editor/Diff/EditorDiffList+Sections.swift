@@ -74,24 +74,37 @@ extension EditorDiffList {
     settleKey()
   }
 
-  /// 区画の列。
+  /// 区画の列。用意していない区画の中身は畳んだかどうかだけで決まるので、まずその中身で全部の区画を並べ、用意している区画だけを
+  /// 置き換える。
   func sections() -> [StackSection] {
     var list: [StackSection] = []
-    list.reserveCapacity(files.count + 1)
+    list.reserveCapacity(entries.count + 1)
     if let lead { list.append(StackSection(id: AnyHashable(LeadSection()), body: .picture(lead))) }
-    list.append(contentsOf: files.compactMap(section(of:)))
+    let offset = list.count
+    let space = StackSection.Body.space(estimatedHeight: Theme.Layout.editorDiffEstimate)
+    for entry in entries {
+      list.append(section(of: entry, body: entry.collapsed ? .none : space))
+    }
+    for key in prepared.keys {
+      guard let position = index[key] else { continue }
+      list[offset + position] = section(of: entries[position], body: body(of: key))
+    }
     return list
   }
 
-  /// ファイル `key` の区画。
+  /// ファイル `key` の区画（列に無ければ nil）。
   func section(of key: EditorDiff.Key) -> StackSection? {
-    guard let header = headers[key] else { return nil }
-    return StackSection(
-      id: AnyHashable(key),
+    index[key].map { section(of: entries[$0], body: body(of: key)) }
+  }
+
+  /// ファイル `entry` の、中身が `body` の区画。
+  private func section(of entry: FileEntry, body: StackSection.Body) -> StackSection {
+    StackSection(
+      id: entry.id,
       header: StackSection.Header(
-        zone: header, height: Theme.Layout.editorDiffHeader,
+        zone: entry.header, height: Theme.Layout.editorDiffHeader,
         shadow: shape == .single ? .always : .whenStuck),
-      body: body(of: key))
+      body: body)
   }
 
   /// 区画 `key` の中身——畳んだ: 無し。用意していない・読み込み中・見せていない: 空き。表示できない: 理由の一文の絵。見せられる:
@@ -193,7 +206,7 @@ extension EditorDiffList: SurfaceStackDelegate {
   /// 見えている区画か近くの区画が変わった——用意する区画を合わせ、近くの区画の外の見出しの値を忘れる（描き直すときに導く）。
   func stackDidChangeSections(_ stack: any SurfaceStack) {
     let nearby = Set(stack.nearbySections.compactMap { $0.base as? EditorDiff.Key })
-    for key in derivedHeaders.subtracting(nearby) { headers[key]?.forget() }
+    for key in derivedHeaders.subtracting(nearby) { header(of: key)?.forget() }
     derivedHeaders.formIntersection(nearby)
     perform { update() }
     refreshHeaders()

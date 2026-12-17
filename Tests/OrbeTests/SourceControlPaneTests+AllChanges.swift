@@ -63,12 +63,12 @@ extension SourceControlPaneTests {
     allList.setCollapsed(true, of: bAll)
 
     // パスから個別へ入り、ステージして追従した後に戻っても同一インスタンス＆畳みを保つ。
-    try XCTUnwrap(allList.headers[aAll]).zone(.pressed(DiffHeaderControl.path))
+    try XCTUnwrap(allList.header(of: aAll)).zone(.pressed(DiffHeaderControl.path))
     XCTAssertEqual(hosted.pane.diff?.id.kind, .workingTree)
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     pumpMain(until: { hosted.pane.diff?.id.kind == .staged }, "ステージ済みの個別へ追従")
     let single = try XCTUnwrap(hosted.pane.diffList)
-    try XCTUnwrap(single.headers[single.files[0]]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(single.header(of: single.files[0])).zone(.pressed(DiffHeaderControl.back))
     XCTAssertTrue(hosted.pane.diffList === allList, "同じ「すべての変更」一覧へ戻る")
     XCTAssertTrue(allList.isCollapsed(bAll), "別ファイルの畳みを保つ")
 
@@ -78,7 +78,8 @@ extension SourceControlPaneTests {
       hosted.pane.diff?.id, EditorDiff.Key(root: repo.root, path: "a.txt", kind: .staged))
     XCTAssertNil(editor.heldDiffList(on: .changes), "左列のファイル行は「すべての変更」の保持を手放す")
     let fromSidebar = try XCTUnwrap(hosted.pane.diffList)
-    try XCTUnwrap(fromSidebar.headers[fromSidebar.files[0]]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(fromSidebar.header(of: fromSidebar.files[0])).zone(
+      .pressed(DiffHeaderControl.back))
     XCTAssertEqual(hosted.pane.shownScmList, .section(.staged), "左列ファイル行からは区分一覧へ戻る")
   }
 
@@ -100,7 +101,7 @@ extension SourceControlPaneTests {
     XCTAssertTrue(hosted.pane.faceHost.isHidden, "前提: 個別表示中は空表示を隠す")
 
     let single = try XCTUnwrap(hosted.pane.diffList)
-    try XCTUnwrap(single.headers[key]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(single.header(of: key)).zone(.pressed(DiffHeaderControl.back))
     hosted.pane.layoutSubtreeIfNeeded()
     XCTAssertNil(hosted.pane.diffList, "0 件時は戻り先が無く差分を閉じる")
     XCTAssertFalse(hosted.pane.faceHost.isHidden, "再び「変更なし」を表示する")
@@ -200,7 +201,7 @@ extension SourceControlPaneTests {
     let key = try XCTUnwrap(hosted.pane.diff?.id)
     hosted.scm.statusDidChange()
     XCTAssertTrue(hosted.scm.changesArePending)
-    try XCTUnwrap(single.headers[key]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(single.header(of: key)).zone(.pressed(DiffHeaderControl.back))
     XCTAssertEqual(hosted.pane.shownScmList, .section(.changes))
     XCTAssertEqual(hosted.scm.selection, .section(.changes), "再構築中でも「一覧」で左列が同期する")
     pumpMain(until: { !hosted.scm.changesArePending }, "再構築完了")

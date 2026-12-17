@@ -84,21 +84,24 @@ extension DiffHeaderPictureTests {
     XCTAssertEqual(rig.pressed.last, .discardFile)
   }
 
+  /// 見出しの持ち主の代わり——押下を覚え、描き直しのたびにポインタの乗る押せる場所を差し替え後の絵で引き直して知らせる。
   @MainActor
-  private final class HeaderGuardRig {
+  private final class HeaderGuardRig: DiffHeaderZoneOwner {
+    let key: EditorDiff.Key
     let header: DiffFileHeader
-    let zone: DiffHeaderZone
+    let initial: DiffHeaderValue
+    private(set) lazy var zone = DiffHeaderZone(key: key, owner: self)
     var pressed: [DiffHeaderControl] = []
     var pointerOnSlot = true
     var currentControl: DiffHeaderControl?
 
-    init(header: DiffFileHeader) {
+    init(key: EditorDiff.Key, header: DiffFileHeader) {
+      self.key = key
       self.header = header
-      let initial = DiffHeaderValue(
+      initial = DiffHeaderValue(
         header: header, lineCounts: nil, navigation: .path, unresolvedCount: 0,
         stageState: .partial(DiffStageProgress(staged: 1, total: 2), canStage: true),
         style: .changes, collapsed: false, rulesTop: false, language: .ja)
-      self.zone = DiffHeaderZone(derive: { initial })
     }
 
     func value(_ stageState: DiffHeaderStageState?) -> DiffHeaderValue {
@@ -127,23 +130,16 @@ extension DiffHeaderPictureTests {
         return button
       }.first
     }
-  }
 
-  private func makeGuardRig() -> HeaderGuardRig {
-    let header = DiffFileHeader(
-      headerKey("Sources/a.swift"),
-      facts: .changes(headerFile("Sources/a.swift", .modified, opens: true), usesDocument: true),
-      mark: .none)
-    let rig = HeaderGuardRig(header: header)
-    rig.zone.onPress = { [weak rig] in rig?.pressed.append($0) }
-    rig.zone.redraw = { [weak rig] zone in
-      guard let rig else { return }
+    func deriveValue(of zone: DiffHeaderZone) -> DiffHeaderValue? { initial }
+
+    func redraw(_ zone: DiffHeaderZone) {
       let pic = zone.picture(width: 900)
       let next: DiffHeaderControl? =
-        if rig.pointerOnSlot {
-          if HeaderGuardRig.button(for: .discardFile, in: pic) != nil {
+        if pointerOnSlot {
+          if Self.button(for: .discardFile, in: pic) != nil {
             .discardFile
-          } else if HeaderGuardRig.button(for: .unstageFile, in: pic) != nil {
+          } else if Self.button(for: .unstageFile, in: pic) != nil {
             .unstageFile
           } else {
             nil
@@ -151,13 +147,30 @@ extension DiffHeaderPictureTests {
         } else {
           nil
         }
-      if next != rig.currentControl {
-        let prev = rig.currentControl
-        rig.currentControl = next
+      if next != currentControl {
+        let prev = currentControl
+        currentControl = next
         if let prev { zone.zone(.exited(AnyHashable(prev))) }
         if let next { zone.zone(.entered(AnyHashable(next))) }
       }
     }
+
+    func header(_ zone: DiffHeaderZone, didPress control: DiffHeaderControl) {
+      pressed.append(control)
+    }
+
+    func guardHost(of zone: DiffHeaderZone, for control: DiffHeaderControl)
+      -> DiffHeaderZone.GuardHost?
+    { nil }
+  }
+
+  private func makeGuardRig() -> HeaderGuardRig {
+    let key = headerKey("Sources/a.swift")
+    let header = DiffFileHeader(
+      key,
+      facts: .changes(headerFile("Sources/a.swift", .modified, opens: true), usesDocument: true),
+      mark: .none)
+    let rig = HeaderGuardRig(key: key, header: header)
     _ = rig.zone.picture(width: 900)
     return rig
   }

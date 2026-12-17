@@ -247,7 +247,7 @@ final class PullRequestCommitsPaneTests: OrbeTestCase {
     let firstKey = c1List.files[0]
     let secondKey = c1List.files[1]
     c1List.setCollapsed(true, of: firstKey)
-    try XCTUnwrap(c1List.headers[secondKey]).zone(.pressed(DiffHeaderControl.path))
+    try XCTUnwrap(c1List.header(of: secondKey)).zone(.pressed(DiffHeaderControl.path))
     XCTAssertEqual(hosted.pane.diff?.id, secondKey)
     XCTAssertTrue(tree.expanded.contains(c1))
     XCTAssertEqual(tree.selection, .file(oid: c1, path: "second.txt"))
@@ -256,7 +256,7 @@ final class PullRequestCommitsPaneTests: OrbeTestCase {
       single.headerValue(secondKey)?.navigation, .back(.commit(String(c1.prefix(7)))))
 
     // 戻りボタン `<sha> 一覧` で保持一覧へ戻り、折りたたみが保たれる。
-    try XCTUnwrap(single.headers[secondKey]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(single.header(of: secondKey)).zone(.pressed(DiffHeaderControl.back))
     XCTAssertNil(hosted.pane.diff)
     XCTAssertTrue(hosted.pane.diffList === c1List)
     XCTAssertTrue(c1List.isCollapsed(firstKey))

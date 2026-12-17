@@ -118,14 +118,14 @@ extension EditorDiffTests {
     let opened = diffB.folding.opened
     XCTAssertFalse(opened.isEmpty, "前提: 帯を押して未変更行を開いた")
 
-    try XCTUnwrap(list.headers[b]).zone(.pressed(DiffHeaderControl.toggle))
+    try XCTUnwrap(list.header(of: b)).zone(.pressed(DiffHeaderControl.toggle))
     XCTAssertTrue(list.isCollapsed(b))
     if case .none = list.body(of: b) {} else { XCTFail("畳んだ区画は見出しだけ") }
     XCTAssertFalse(list.isCollapsed(a), "ほかのファイルは畳まれない")
     if case .surface = list.body(of: a) {} else { XCTFail("ほかのファイルは中身を出したまま") }
-    XCTAssertEqual(list.headers[b]?.value?.collapsed, true, "見出しのトグルは畳んだ状態を示す")
+    XCTAssertEqual(list.header(of: b)?.value?.collapsed, true, "見出しのトグルは畳んだ状態を示す")
 
-    try XCTUnwrap(list.headers[b]).zone(.pressed(DiffHeaderControl.toggle))
+    try XCTUnwrap(list.header(of: b)).zone(.pressed(DiffHeaderControl.toggle))
     XCTAssertFalse(list.isCollapsed(b))
     pumpMain(until: { list.diff(of: b)?.content == .ready }, "開き直すと差分を用意する")
     if case .surface = list.body(of: b) {} else { XCTFail("開き直すと中身が出る") }
@@ -247,8 +247,8 @@ extension EditorDiffTests {
     XCTAssertEqual(surface.viewport.top, filesTop, "Files の位置は一覧で動かない")
   }
 
-  /// ファイルの列を替えると、残るファイルは畳んだ状態と用意した差分を保ち、抜けたファイルは区画の状態と差分を手放す。同じ列なら
-  /// 何もしない。
+  /// ファイルの列を替えると、残るファイルは畳んだ状態と用意した差分を保ち、抜けたファイルは区画の状態と差分を手放す。順が
+  /// 替わっても残るファイルの状態は保ち、戻ったファイルは初めての状態から始まる。
   func testSettingTheFilesKeepsTheStayingFilesAndReleasesTheLeavingOnes() throws {
     let paths = try changedFiles(3)
     let (tab, _) = tab()
@@ -256,7 +256,7 @@ extension EditorDiffTests {
     let list = try openList(tab, paths)
     let keys = paths.map { id($0, .workingTree) }
     pumpMain(until: { keys.allSatisfy { list.diff(of: $0)?.content == .ready } }, "3 区画を用意する")
-    try XCTUnwrap(list.headers[keys[1]]).zone(.pressed(DiffHeaderControl.toggle))
+    try XCTUnwrap(list.header(of: keys[1])).zone(.pressed(DiffHeaderControl.toggle))
     let kept = try XCTUnwrap(list.diff(of: keys[0]))
 
     list.setFiles([keys[0], keys[1]])
@@ -264,9 +264,19 @@ extension EditorDiffTests {
     XCTAssertTrue(list.diff(of: keys[0]) === kept, "残るファイルの差分はそのまま")
     XCTAssertTrue(list.isCollapsed(keys[1]), "残るファイルの畳んだ状態はそのまま")
     XCTAssertNil(list.diff(of: keys[2]), "抜けたファイルの差分は手放す")
-    XCTAssertNil(list.headers[keys[2]], "抜けたファイルの見出しは手放す")
+    XCTAssertNil(list.header(of: keys[2]), "抜けたファイルの見出しは手放す")
     XCTAssertFalse(
       list.stack.visibleSections.contains(AnyHashable(keys[2])), "抜けたファイルの区画は出ない")
+
+    let header = try XCTUnwrap(list.header(of: keys[1]))
+    try XCTUnwrap(list.header(of: keys[0])).zone(.pressed(DiffHeaderControl.toggle))
+    list.setFiles([keys[2], keys[1]])
+    XCTAssertEqual(list.files, [keys[2], keys[1]])
+    XCTAssertTrue(list.header(of: keys[1]) === header, "順が替わっても残るファイルの見出しはそのまま")
+    XCTAssertTrue(list.isCollapsed(keys[1]), "順が替わっても畳んだ状態はそのまま")
+    list.setFiles([keys[1], keys[0]])
+    XCTAssertTrue(list.isCollapsed(keys[1]))
+    XCTAssertFalse(list.isCollapsed(keys[0]), "畳んだまま抜けて戻ったファイルは初めての状態から始まる")
   }
 
   /// 同じ識別の一覧を出し直すと、保持していた並びをそのまま使い（区画ごとの状態が残る）、ファイルの列だけを合わせる。個別を
@@ -278,7 +288,7 @@ extension EditorDiffTests {
     let editor = tab.group.editor
     let list = try openList(tab, paths)
     let keys = paths.map { id($0, .workingTree) }
-    try XCTUnwrap(list.headers[keys[1]]).zone(.pressed(DiffHeaderControl.toggle))
+    try XCTUnwrap(list.header(of: keys[1])).zone(.pressed(DiffHeaderControl.toggle))
 
     try editor.openDiff(keys[0], returnTo: .dynamic(keeping: .section(.changes)))
     XCTAssertEqual(editor.diff(on: .changes)?.id, keys[0], "本体は個別")
@@ -320,7 +330,7 @@ extension EditorDiffTests {
     let shown = surface.viewport.top
     XCTAssertGreaterThan(shown.line, 0, "前提: 区画の途中が見えている")
 
-    try XCTUnwrap(list.headers[key]).zone(.pressed(DiffHeaderControl.openFile))
+    try XCTUnwrap(list.header(of: key)).zone(.pressed(DiffHeaderControl.openFile))
     tab.group.view.editor.layoutSubtreeIfNeeded()
     surface.flush()
     XCTAssertTrue(tab.group.editor.activeDocument === document)

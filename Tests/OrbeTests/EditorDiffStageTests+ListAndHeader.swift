@@ -75,7 +75,7 @@ extension EditorDiffStageTests {
     list.prepareToShow()
     pumpMain(until: { list.prepared[key]?.stageProgress == DiffStageProgress(staged: 1, total: 2) })
     XCTAssertEqual(
-      list.headers[key]?.value?.stageState,
+      list.header(of: key)?.value?.stageState,
       .partial(DiffStageProgress(staged: 1, total: 2), canStage: true))
     let countAfterFirst = deriveCount
 
@@ -93,7 +93,7 @@ extension EditorDiffStageTests {
       head: "0\n1\n2\n3\n4\n5\n6\n7\n", index: "0\nS\n2\n3\n4\n5\n6\n7\n",
       work: "0\nS\n2\n3\nU1\n5\nU2\nU3\n7\n")
     pumpMain(until: {
-      list.headers[key]?.value?.stageState
+      list.header(of: key)?.value?.stageState
         == .partial(DiffStageProgress(staged: 1, total: 3), canStage: true)
     })
     XCTAssertEqual(deriveCount, countAfterFirst + 1)

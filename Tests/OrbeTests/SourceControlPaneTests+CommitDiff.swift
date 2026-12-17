@@ -111,7 +111,7 @@ extension SourceControlPaneTests {
     hosted.scm.commitTree.collapse(c2)
     XCTAssertFalse(hosted.scm.commitTree.expanded.contains(c2), "前提: 親を畳んだ状態からパス押下")
 
-    try XCTUnwrap(c2List.headers[bKey]).zone(.pressed(DiffHeaderControl.path))
+    try XCTUnwrap(c2List.header(of: bKey)).zone(.pressed(DiffHeaderControl.path))
     XCTAssertEqual(hosted.pane.diff?.id, bKey, "個別差分へ移る")
     XCTAssertTrue(hosted.scm.commitTree.expanded.contains(c2), "親コミットを展開する")
     XCTAssertEqual(hosted.scm.commitTree.selection, .file(oid: c2, path: "b.txt"))
@@ -120,7 +120,7 @@ extension SourceControlPaneTests {
       single.headerValue(bKey)?.navigation, .back(.commit(String(c2.prefix(7)))),
       "個別見出しに戻りナビゲーションが出る")
 
-    try XCTUnwrap(single.headers[bKey]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(single.header(of: bKey)).zone(.pressed(DiffHeaderControl.back))
     XCTAssertNil(hosted.pane.diff, "個別を閉じる")
     XCTAssertTrue(hosted.pane.diffList === c2List, "保持していた一覧へ復帰する")
     XCTAssertTrue(c2List.isCollapsed(aKey), "復帰後も折りたたみ状態を保持")
@@ -158,7 +158,7 @@ extension SourceControlPaneTests {
     // 通常ファイルの見出しは canOpenFile == true で、押下すると Files 画面で開く。
     let keepHeader = try XCTUnwrap(commitList.headerValue(keepKey))
     XCTAssertTrue(keepHeader.header.canOpenFile)
-    try XCTUnwrap(commitList.headers[keepKey]).zone(.pressed(DiffHeaderControl.openFile))
+    try XCTUnwrap(commitList.header(of: keepKey)).zone(.pressed(DiffHeaderControl.openFile))
     XCTAssertEqual(editor.screen, .files)
     XCTAssertEqual(editor.activeURL?.lastPathComponent, "a.txt")
 
@@ -207,7 +207,7 @@ extension SourceControlPaneTests {
       "別コミットの子ファイルを開いた見出しの戻り先は子ファイルの親コミット")
 
     // 戻りボタンを押すと子ファイルの親コミット一覧へ切り替わり、左列の選択も親コミットへ戻る。
-    try XCTUnwrap(single.headers[singleKey]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(single.header(of: singleKey)).zone(.pressed(DiffHeaderControl.back))
     XCTAssertNil(hosted.pane.diff)
     XCTAssertEqual(hosted.pane.diffList?.files.map(\.path), ["a.txt"])
     XCTAssertEqual(hosted.tab.group.editor.commitOid(in: .changesCommit), firstOid)
