@@ -905,6 +905,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessDefaultAgentAuto
   case settingsHarnessDefaultAgentAutoRow
   case settingsHarnessDefaultAgentBreadcrumb
+  case settingsHarnessDefaultModelsBreadcrumb
+  case settingsHarnessDefaultModelBreadcrumb
+  case settingsHarnessDefaultModelsHintGlobal
+  case settingsHarnessDefaultModelsHintWs
+  case settingsHarnessDefaultModelNoAdapter
   case harnessAdapterLabel
   case harnessAdapterBreadcrumb
   case harnessAdapterDetailBreadcrumb
@@ -1523,6 +1528,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsTheme
   case settingsDefaultAgent
   case settingsHarnessDefaultAgent
+  case settingsHarnessDefaultModels
+  case settingsHarnessDefaultModelClaude
+  case settingsHarnessDefaultModelCodex
+  case settingsHarnessDefaultModelAgy
   case settingsHarnessApprovalPolicy
   case settingsHarnessApprovalPolicyBreadcrumb
   case harnessApprovalPolicyAsk

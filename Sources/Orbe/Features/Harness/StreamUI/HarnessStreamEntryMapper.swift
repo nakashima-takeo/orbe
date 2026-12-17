@@ -1,6 +1,6 @@
 import Foundation
 
-/// 確定履歴（23 種）および進行中エントリ（3 種）をストリーム表示アイテムへ変換する純関数群。
+/// 確定履歴（24 種）および進行中エントリ（3 種）をストリーム表示アイテムへ変換する純関数群。
 enum HarnessStreamEntryMapper {
   static let maxBodyBlocks = 16
   static let maxBodyTextBytes = 64 * 1024
@@ -131,17 +131,6 @@ enum HarnessStreamEntryMapper {
     }
   }
 
-  static func extractLeadingSessionId(from summary: String) -> String? {
-    guard summary.first == "s" else { return nil }
-    let digits = summary.dropFirst().prefix { $0.isASCII && $0.isNumber }
-    guard !digits.isEmpty else { return nil }
-    let remainder = summary.dropFirst(1 + digits.count)
-    if let next = remainder.first, next.isASCII, next.isLetter || next.isNumber || next == "_" {
-      return nil
-    }
-    return "s\(digits)"
-  }
-
   private static func scanEntries(_ entries: [HarnessEntry], isRootSession: Bool) -> ScanInfo {
     var firstConnected: Int?
     var deliveriesByGroup: [String: [GroupDeliveryRecord]] = [:]
@@ -169,7 +158,7 @@ enum HarnessStreamEntryMapper {
         latestAskParent = index
       case .delivered(let items):
         for (subIndex, item) in items.enumerated() where item.kind == .childQuestion {
-          if let childId = extractLeadingSessionId(from: item.summary) {
+          if let childId = HarnessMessages.extractLeadingSessionId(from: item.summary) {
             latestChildQuestions[childId] = "c-\(index)-\(subIndex)"
           }
         }
@@ -235,8 +224,8 @@ enum HarnessStreamEntryMapper {
             child: child, childKind: kind, group: group, cursor: cursor, context: context))
       ]
     case .askParentAccepted, .askUserAccepted, .userAnswered, .toolRejected, .autoApproved,
-      .groupHeld, .groupDelivered, .model, .approvalPolicy, .deadlock, .outcome, .cancelled,
-      .connected, .released, .undelivered:
+      .groupHeld, .groupDelivered, .model, .approvalPolicy, .parentHandoff, .deadlock, .outcome,
+      .cancelled, .connected, .released, .undelivered:
       return mapSystemLogEntry(entry, id: baseId, at: index, scan: scan, context: context)
     }
   }
@@ -276,6 +265,8 @@ enum HarnessStreamEntryMapper {
       return [.log(mapModel(id: id, entry: modelEntry))]
     case .approvalPolicy(let policyEntry):
       return [.log(mapApprovalPolicy(id: id, entry: policyEntry))]
+    case .parentHandoff(let handoff):
+      return [.log(mapParentHandoff(id: id, entry: handoff))]
     case .deadlock(let waitingChildren):
       return [.log(mapDeadlock(id: id, waitingChildren: waitingChildren, context: context))]
     case .outcome(let outcome):
@@ -314,6 +305,18 @@ enum HarnessStreamEntryMapper {
 }
 
 extension HarnessStreamEntryMapper {
+  static func mapParentHandoff(id: String, entry: HarnessParentHandoffEntry) -> HarnessStreamLogItem
+  {
+    func label(_ kind: HarnessAgentKind, _ model: String?) -> String {
+      let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(model)
+      return [kind.rawValue, safeModel].compactMap { $0 }.joined(separator: " · ")
+    }
+    let main = "\(label(entry.fromKind, entry.fromModel)) → \(label(entry.toKind, entry.toModel))"
+    return makeLog(
+      id: id, dot: .done, verb: .raw("Model"), main: .raw(main),
+      note: .key(.harnessLogNoteModelSwitched))
+  }
+
   static func mapApprovalPolicy(
     id: String,
     entry: HarnessApprovalPolicyEntry

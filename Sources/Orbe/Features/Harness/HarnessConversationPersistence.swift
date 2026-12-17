@@ -3,7 +3,8 @@ import Foundation
 
 /// ハーネス会話 DB の永続入口。state の `harness/conversations/` フォルダの SQLite DB（`StateDatabase`）を開く。
 enum HarnessConversationPersistence {
-  static let version: Int32 = 2
+  static let version: Int32 = 3
+  /// v3 はスキーマ不変。`entry_type = "parent-handoff"` を読めない旧版が DB を開かず原本に触れないよう版だけを上げる。
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -12,7 +13,8 @@ enum HarnessConversationPersistence {
           ADD COLUMN approval_policy TEXT NOT NULL DEFAULT 'auto'
           CHECK (approval_policy IN ('ask', 'auto', 'never'));
         """)
-    }
+    },
+    StateDatabase.Migration(from: 2) { _ in },
   ]
 
   struct Retention: Equatable, Sendable {

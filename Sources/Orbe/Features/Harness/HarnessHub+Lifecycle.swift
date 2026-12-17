@@ -16,16 +16,17 @@ extension HarnessHub {
     return hub
   }
 
-  static func makeNew(_ options: HarnessHubOptions) throws -> HarnessHub {
-    let conversationId: String
-    if let raw = options.conversationId {
-      guard let canonical = HarnessConversationPersistence.canonicalUUIDString(raw) else {
-        throw HarnessHubError.invalidConversationId(raw)
-      }
-      conversationId = canonical
-    } else {
-      conversationId = UUID().uuidString
+  /// 指定 ID は正規大文字 UUID へ正規化し、未指定なら新規採番する。
+  static func newConversationId(_ raw: String?) throws -> String {
+    guard let raw else { return UUID().uuidString }
+    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(raw) else {
+      throw HarnessHubError.invalidConversationId(raw)
     }
+    return canonical
+  }
+
+  static func makeNew(_ options: HarnessHubOptions) throws -> HarnessHub {
+    let conversationId = try newConversationId(options.conversationId)
     let rootPath = options.workspaceRootPath ?? options.cwd
     guard !rootPath.isEmpty else {
       throw HarnessHubError.invalidWorkspaceRootPath
@@ -57,6 +58,8 @@ extension HarnessHub {
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
     let initialModel = options.model ?? options.defaultModels[options.kind]
+    let initialModelMode: HarnessACPInitialModelMode =
+      options.model != nil ? .required : .fallbackToCurrent
     let root = HarnessSession(
       config: .init(
         id: "s1",
@@ -65,6 +68,7 @@ extension HarnessHub {
         parent: nil,
         roleIdentity: nil,
         requestedInitialModel: initialModel,
+        requestedInitialModelMode: initialModelMode,
         restoredModel: nil,
         restoredAgentSessionId: nil,
         restoredEntries: [],
@@ -124,6 +128,7 @@ extension HarnessHub {
           parent: parent,
           roleIdentity: roleIdentity,
           requestedInitialModel: nil,
+          requestedInitialModelMode: .fallbackToCurrent,
           restoredModel: restoredModel,
           restoredAgentSessionId: savedSession.agentSessionId,
           restoredEntries: savedSession.entries,
@@ -158,7 +163,7 @@ extension HarnessHub {
   func setModel(_ value: String) async -> HarnessSetModelResult {
     guard !closing else { return .rejected("会話は終了しています。") }
     let root = rootSession
-    guard !root.isModelSwitching else {
+    guard !root.isModelSwitching, !root.isHandoffInProgress else {
       return rejectModel(requested: value, reason: "モデル切替を実行中のため切り替えられません。")
     }
     guard !isApprovalPolicySwitching else {

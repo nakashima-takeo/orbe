@@ -182,7 +182,12 @@ extension DesignGallerySnapshotTests {
       configStore: store, workspaceId: workspaceId, workspaceName: "orbe-dev",
       workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: target,
       userRoot: userRoot,
-      cachedModelChoice: { kind in kind == .claude ? cachedChoice : nil },
+      resolveModelOptions: { kind in
+        kind == .claude
+          ? HarnessModelCatalogResolvedOptions(
+            source: .cached, options: HarnessModelCatalog.sanitizeOptions(from: cachedChoice))
+          : .empty
+      },
       canInsertIntoComposer: { true },
       insertIntoComposer: { _ in true })
     return HarnessCatalogGalleryFixture(

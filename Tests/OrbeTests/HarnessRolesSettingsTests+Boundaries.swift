@@ -353,7 +353,8 @@ extension HarnessRolesSettingsTests {
       ])
     let (palette, ctrl) = try openRoles(
       context: makeContext(
-        store: fx.store, dir: repoDir, cachedModelChoice: { $0 == .claude ? cached : nil }))
+        store: fx.store, dir: repoDir,
+        resolveModelOptions: cachedModelResolver(cached, for: .claude)))
 
     palette.render.onTapSegment(1)
     palette.render.selected = try assignListRowIndex(of: "builder", in: ctrl)
@@ -363,7 +364,7 @@ extension HarnessRolesSettingsTests {
 
     // 1. 2 件目 model-b で失敗 → index 0 バナー挿入後も model-b を維持し model-a を誤保存しない。
     palette.render.selected = try XCTUnwrap(
-      ctrl.modelPickerRows.firstIndex(of: .cachedOption("model-b")))
+      ctrl.modelPickerRows.firstIndex(of: .option("model-b")))
     palette.render.onActivate()
     XCTAssertEqual(
       ctrl.page,
@@ -371,7 +372,7 @@ extension HarnessRolesSettingsTests {
     )
     XCTAssertTrue(ctrl.pickerError != nil && ctrl.modelPickerRows.first == .banner)
     XCTAssertEqual(palette.render.rows.first?.failure, true)
-    XCTAssertEqual(ctrl.modelPickerRows[palette.render.selected], .cachedOption("model-b"))
+    XCTAssertEqual(ctrl.modelPickerRows[palette.render.selected], .option("model-b"))
 
     try fx.raw.exec("DROP TRIGGER block_assign_ins; DROP TRIGGER block_assign_upd;")
     palette.render.onActivate()

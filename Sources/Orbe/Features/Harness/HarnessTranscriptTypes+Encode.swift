@@ -125,6 +125,8 @@ extension HarnessEntry {
       if entry.appliesOnNextTurn {
         try c.encode(true, forKey: .appliesOnNextTurn)
       }
+    case .parentHandoff(let entry):
+      try entry.encode(to: &c)
     case .deadlock(let waitingChildren):
       try c.encode(waitingChildren, forKey: .waitingChildren)
     case .outcome(let outcome):

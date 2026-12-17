@@ -65,6 +65,9 @@ final class HarnessGroupTracker {
   private var groupOrder: [GroupKey] = []
   private var childToGroup: [String: GroupKey] = [:]
 
+  /// 開いている組・未フラッシュの組がひとつも無いか。
+  var isEmpty: Bool { groups.isEmpty }
+
   func assertOpen(parentId: String, name: String) throws {
     let key = GroupKey(parentId: parentId, name: name)
     guard let group = groups[key], !group.open else { return }

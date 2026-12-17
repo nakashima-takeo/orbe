@@ -80,10 +80,7 @@ struct HarnessDiffCacheKey: Hashable {
 enum HarnessDiffBuilder {
   static let defaultContextLines = 2
   static let defaultMaxDisplayRows = 400
-  static let maxInputBytes = 1 * 1024 * 1024
-  static let maxInputLines = 20_000
   static let maxLineScalars = 2_000
-  private static let editLimit = 2_000
 
   private struct LinesContext {
     let oldLines: [String]
@@ -115,7 +112,7 @@ enum HarnessDiffBuilder {
     let safeContext = max(0, contextLines)
     let safeMaxRows = max(0, maxDisplayRows)
 
-    if isInputTooLarge(oldText: oldText, newText: newText) {
+    if HarnessDiffMetrics.isInputTooLarge(oldText: oldText, newText: newText) {
       return .inputTooLarge
     }
 
@@ -124,7 +121,8 @@ enum HarnessDiffBuilder {
     }
     if old.utf8.elementsEqual(newText.utf8) { return .empty }
 
-    let hunks = LineDiff.hunks(base: old, current: TextRope(newText), limit: .edits(editLimit))
+    let hunks = LineDiff.hunks(
+      base: old, current: TextRope(newText), limit: .edits(HarnessDiffMetrics.editLimit))
     guard !hunks.isEmpty else { return .empty }
 
     let totalAdded = hunks.reduce(0) { $0 + $1.newCount }
@@ -171,28 +169,6 @@ enum HarnessDiffBuilder {
       }
     }
     return String(output)
-  }
-
-  static func exceedsByteLimit(oldText: String?, newText: String) -> Bool {
-    (oldText?.utf8.count ?? 0) + newText.utf8.count > maxInputBytes
-  }
-
-  private static func isInputTooLarge(oldText: String?, newText: String) -> Bool {
-    if exceedsByteLimit(oldText: oldText, newText: newText) { return true }
-    if let oldText, exceedsLineLimit(oldText) { return true }
-    return exceedsLineLimit(newText)
-  }
-
-  private static func exceedsLineLimit(_ text: String) -> Bool {
-    let utf8 = text.utf8
-    guard !utf8.isEmpty else { return false }
-    var newlines = 0
-    for byte in utf8 where byte == 0x0A {
-      newlines += 1
-      if newlines > maxInputLines { return true }
-    }
-    let lineCount = utf8.last == 0x0A ? newlines : newlines + 1
-    return lineCount > maxInputLines
   }
 
   private static func buildNewFile(newText: String, maxDisplayRows: Int) -> HarnessDiffResult {

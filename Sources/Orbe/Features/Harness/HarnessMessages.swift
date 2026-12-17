@@ -224,6 +224,18 @@ enum HarnessMessages {
     return "グループ「\(name)」は確定済みです（未報告: \(list)）。全員の報告完了後に再利用してください。"
   }
 
+  /// 子の報告・質問の配信要約（`childDone` / `childFailed` / `childQuestion` が生成する `s<数字>…`）から先頭のセッション ID を取り出す。
+  static func extractLeadingSessionId(from summary: String) -> String? {
+    guard summary.first == "s" else { return nil }
+    let digits = summary.dropFirst().prefix { $0.isASCII && $0.isNumber }
+    guard !digits.isEmpty else { return nil }
+    let remainder = summary.dropFirst(1 + digits.count)
+    if let next = remainder.first, next.isASCII, next.isLetter || next.isNumber || next == "_" {
+      return nil
+    }
+    return "s\(digits)"
+  }
+
   static func conversationTitle(from shown: String) -> String {
     HarnessTextSanitizer.sanitizeTitle(shown)
   }

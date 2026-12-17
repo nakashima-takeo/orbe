@@ -9,6 +9,7 @@ extension HarnessSession {
     }
     stopped = true
     connectTask?.cancel()
+    inFlightHandoff?.prepared.task.cancel()
     connection?.cancel()
     failOpen(HarnessHubError.hubClosed)
 
@@ -31,9 +32,9 @@ extension HarnessSession {
       let server = mcpServer
       connection = nil
       mcpServer = nil
-      connectionToken &+= 1
+      advanceConnectionToken()
       process = .closing
-      await closeConnection(conn, server: server)
+      await closeConnection(conn, kind: kind, server: server)
     }
     if let server = mcpServer {
       mcpServer = nil
@@ -42,6 +43,7 @@ extension HarnessSession {
     if let host, !host.isClosing {
       emitEffect(transcript.closeRunning())
     }
+    await waitForInFlightHandoffToSettle()
     if let remainingPump = pumpTask {
       await remainingPump.value
     }
@@ -83,30 +85,63 @@ extension HarnessSession {
     await releaseConnection(exited: false, expectedToken: expectedToken)
   }
 
-  func closeConnection(_ conn: HarnessACPConnection, server: HarnessMCPServer?) async {
-    closingConnections.append(conn)
-    if let server { closingMCPServers.append(server) }
-    defer {
-      closingConnections.removeAll { $0 === conn }
-      if let server { closingMCPServers.removeAll { $0 === server } }
-      if closingConnections.isEmpty, !closeConnectionWaiters.isEmpty {
-        let waiters = closeConnectionWaiters
-        closeConnectionWaiters.removeAll()
-        for waiter in waiters {
-          waiter.resume()
-        }
-      }
-    }
+  /// 接続を `kind` 付きで回収中に登録し、プロセスグループの回収（`waitpid`）完了まで待つ。
+  func closeConnection(
+    _ conn: HarnessACPConnection,
+    kind: HarnessAgentKind,
+    server: HarnessMCPServer?
+  ) async {
+    registerClosingConnection(conn, kind: kind, server: server)
     await conn.close()
     server?.close()
+    unregisterClosingConnection(conn, server: server)
+  }
+
+  /// 回収中の登録を同期で済ませてから裏で切断する（登録と主接続の差し替えの間に `isKindInUse` の隙間を作らない）。
+  func beginBackgroundCloseConnection(
+    _ conn: HarnessACPConnection,
+    kind: HarnessAgentKind,
+    server: HarnessMCPServer?
+  ) {
+    registerClosingConnection(conn, kind: kind, server: server)
+    Task { @MainActor in
+      await conn.close()
+      server?.close()
+      self.unregisterClosingConnection(conn, server: server)
+    }
+  }
+
+  private func registerClosingConnection(
+    _ conn: HarnessACPConnection,
+    kind: HarnessAgentKind,
+    server: HarnessMCPServer?
+  ) {
+    closingConnections.append(ClosingConnection(connection: conn, kind: kind))
+    if let server { closingMCPServers.append(server) }
+  }
+
+  private func unregisterClosingConnection(
+    _ conn: HarnessACPConnection,
+    server: HarnessMCPServer?
+  ) {
+    closingConnections.removeAll { $0.connection === conn }
+    if let server { closingMCPServers.removeAll { $0 === server } }
+    guard closingConnections.isEmpty, !closeConnectionWaiters.isEmpty else { return }
+    let waiters = closeConnectionWaiters
+    closeConnectionWaiters.removeAll()
+    for waiter in waiters {
+      waiter.resume()
+    }
   }
 
   func signalImmediateStop() {
     stopped = true
     connectTask?.cancel()
+    inFlightHandoff?.prepared.task.cancel()
+    inFlightHandoff?.prepared.server.close()
     connection?.terminateSignalSync()
-    for conn in closingConnections {
-      conn.terminateSignalSync()
+    for closing in closingConnections {
+      closing.connection.terminateSignalSync()
     }
     if let server = mcpServer {
       mcpServer = nil
@@ -142,9 +177,9 @@ extension HarnessSession {
     let server = mcpServer
     connection = nil
     mcpServer = nil
-    connectionToken &+= 1
+    advanceConnectionToken()
     process = .closing
-    await closeConnection(conn, server: server)
+    await closeConnection(conn, kind: kind, server: server)
     return true
   }
 
