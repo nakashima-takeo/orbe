@@ -8,9 +8,15 @@ extension HarnessSession {
     guard !batch.isEmpty else { return }
 
     let deliveries = batch.map(\.delivery)
-    let turnState = HarnessTurnState(startedApprovalMode: conn.confirmedApprovalMode)
+    let startedAt = host.now()
+    let turnState = HarnessTurnState(
+      startedApprovalMode: conn.confirmedApprovalMode,
+      startedAt: startedAt,
+      startedUptime: host.monotonicNow()
+    )
     turn = turnState
-    emitEffect(transcript.startTurn())
+    syncActivityStartedAt(now: startedAt)
+    emitEffect(transcript.startTurn(), emitsLiveProgress: false)
     appendCommitted(.delivered(items: deliveries.map(HarnessDeliveredItem.init(from:))))
     host.onSessionStateChanged(self)
 
@@ -20,39 +26,50 @@ extension HarnessSession {
 
     do {
       let stopReason = try await conn.prompt(promptText)
-      result = Self.turnResult(
-        for: stopReason,
-        cancelled: turnState.cancelled,
-        forcedFailureReason: turnState.forcedFailureReason
-      )
+      result = turnResult(for: stopReason, turnState: turnState, host: host)
     } catch {
-      if let cause = turnState.cancelled {
-        result = .cancelled(cause)
-      } else if let forcedFailure = turnState.forcedFailureReason {
-        result = .failed(forcedFailure)
-      } else if case HarnessACPError.processExited(let reason) = error {
-        if isRoot, token == connectionToken, !stopped, !host.isClosing, reason.cause != .requested {
-          // `turn != nil` のまま呼ぶことで同期整理が 1 件の `cancelled(exit)` を確定できる。
-          host.onTopSessionExited(reason)
-          turn = nil
-          return
-        }
-        result = .failed(reason.description)
-      } else {
-        result = .failed(Self.describeError(error))
+      guard let resolved = resolveTurnError(error, turnState: turnState, token: token, host: host)
+      else {
+        turn = nil
+        activityStartedAt = nil
+        return
       }
+      result = resolved
     }
 
     if host.isClosing {
       turn = nil
+      activityStartedAt = nil
       return
     }
     let closeTools: Bool
     if case .completed = result { closeTools = false } else { closeTools = true }
-    emitEffect(transcript.endTurn(closeRunningTools: closeTools))
+    emitEffect(transcript.endTurn(closeRunningTools: closeTools), emitsLiveProgress: false)
     turn = nil
+    if waits.isEmpty {
+      activityStartedAt = (!stopped && hasStartingInbox) ? host.now() : nil
+    }
     host.onSessionTurnEnded(self, result: result)
     host.onSessionStateChanged(self)
+  }
+
+  private func resolveTurnError(
+    _ error: Error,
+    turnState: HarnessTurnState,
+    token: UInt64,
+    host: HarnessSessionHost
+  ) -> HarnessTurnResult? {
+    if let cause = turnState.cancelled { return .cancelled(cause) }
+    if let forcedFailure = turnState.forcedFailureReason { return .failed(forcedFailure) }
+    if case HarnessACPError.processExited(let reason) = error {
+      if isRoot, token == connectionToken, !stopped, !host.isClosing, reason.cause != .requested {
+        // `turn != nil` のまま呼ぶことで同期整理が 1 件の `cancelled(exit)` を確定できる。
+        host.onTopSessionExited(reason)
+        return nil
+      }
+      return .failed(reason.description)
+    }
+    return .failed(Self.describeError(error))
   }
 
   func makeACPEvents(token: UInt64) -> HarnessACPEvents {
@@ -113,18 +130,80 @@ extension HarnessSession {
     reconcile()
   }
 
-  private static func turnResult(
+  private func turnResult(
     for stopReason: HarnessACPStopReason,
-    cancelled: HarnessCancelCause?,
-    forcedFailureReason: String?
+    turnState: HarnessTurnState,
+    host: HarnessSessionHost
   ) -> HarnessTurnResult {
-    if let cancelled { return .cancelled(cancelled) }
-    if let forcedFailureReason { return .failed(forcedFailureReason) }
+    if let cancelled = turnState.cancelled { return .cancelled(cancelled) }
+    if let forcedFailure = turnState.forcedFailureReason { return .failed(forcedFailure) }
     switch stopReason {
-    case .endTurn: return .completed
+    case .endTurn:
+      let elapsed = max(0, host.monotonicNow() - turnState.startedUptime)
+      let durationMs = elapsed.isFinite ? Int((elapsed * 1000).rounded()) : 0
+      let meta = HarnessTurnMeta(kind: kind, model: currentModel, durationMs: durationMs)
+      return .completed(meta)
     case .cancelled, .maxTokens, .maxTurnRequests, .refusal:
       return .failed("ターンが終了しました（stopReason: \(stopReason.rawValue)）。")
     }
+  }
+
+  var hasContinuousActivity: Bool {
+    if process == .connecting || turn != nil { return true }
+    if !stopped, opening || hasStartingInbox { return true }
+    return !waits.isEmpty && !waits.contains(where: Self.isUserWait) && !waits.contains(.parent)
+  }
+
+  func syncActivityStartedAt(now: Date) {
+    if hasContinuousActivity {
+      if activityStartedAt == nil {
+        activityStartedAt = now
+      }
+    } else {
+      activityStartedAt = nil
+    }
+  }
+
+  func livePhase(hasPermission: Bool) -> HarnessLivePhase {
+    switch state(hasPermission: hasPermission) {
+    case .connecting:
+      return .connecting
+    case .working:
+      return transcript.activeWorkingPhase
+    case .waitingChild:
+      return .waitingChild
+    case .done:
+      return .completed
+    case .idle:
+      if case .outcome(.completed) = transcript.lastBoundary() {
+        return .completed
+      }
+      return .idle
+    case .permission, .waitingUser, .waitingParent, .cancelled, .failed:
+      return .idle
+    }
+  }
+
+  func liveProgress(hasPermission: Bool) -> HarnessSessionLiveProgress {
+    let phase = livePhase(hasPermission: hasPermission)
+    let tool = phase == .runningTool ? transcript.activeToolDetail : nil
+    let turnStartedAt = effectiveTurnStartedAt(phase: phase)
+    return HarnessSessionLiveProgress(
+      sessionId: id,
+      phase: phase,
+      tool: tool,
+      turnStartedAt: turnStartedAt
+    )
+  }
+
+  func liveThoughtExcerpt(hasPermission: Bool) -> String? {
+    guard livePhase(hasPermission: hasPermission) == .thinking else { return nil }
+    return transcript.activeThoughtExcerpt
+  }
+
+  private func effectiveTurnStartedAt(phase: HarnessLivePhase) -> Date? {
+    guard phase.tracksElapsedTime, hasContinuousActivity else { return nil }
+    return activityStartedAt ?? turn?.startedAt
   }
 
   func waitForPreTurnApprovalSyncToFinish() async {

@@ -135,6 +135,15 @@ extension L10n {
     .harnessBreadcrumbRootLabel: ("親", "Parent"),
     .harnessBreadcrumbInputHint: ("入力は s1 へ届きます", "Input goes to s1"),
     .harnessBreadcrumbDormant: ("休止", "Suspended"),
+    .harnessSessionStateConnecting: ("接続中", "Connecting"),
+    .harnessSessionStateWorking: ("稼働中", "Running"),
+    .harnessSessionStateWaitingChild: ("子待ち", "Waiting on child"),
+    .harnessSessionStateWaitingParent: ("親待ち", "Waiting on parent"),
+    .harnessSessionStatePermission: ("許可待ち", "Waiting for approval"),
+    .harnessSessionStateWaitingUser: ("確認待ち", "Waiting for input"),
+    .harnessSessionStateDone: ("完了", "Done"),
+    .harnessSessionStateFailed: ("失敗", "Failed"),
+    .harnessSessionStateCancelled: ("中断", "Cancelled"),
     .harnessStreamEmpty: ("まだ履歴はありません。", "No messages yet."),
   ]
 

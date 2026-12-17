@@ -270,7 +270,7 @@ enum HarnessStreamEntryMapper {
     case .deadlock(let waitingChildren):
       return [.log(mapDeadlock(id: id, waitingChildren: waitingChildren, context: context))]
     case .outcome(let outcome):
-      return mapOutcome(id: id, outcome: outcome).map { [.log($0)] } ?? []
+      return mapOutcome(id: id, outcome: outcome)
     case .cancelled(let cause, let waits):
       return [.log(mapCancelled(id: id, cause: cause, waits: waits))]
     case .connected(let info):

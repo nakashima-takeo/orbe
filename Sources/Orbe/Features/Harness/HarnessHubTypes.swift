@@ -61,9 +61,46 @@ struct HarnessSessionSnapshot: Equatable, Sendable {
   let isConnected: Bool
 }
 
+enum HarnessLivePhase: String, Equatable, Sendable {
+  case idle
+  case connecting
+  case waitingResponse
+  case thinking
+  case runningTool
+  case streaming
+  case waitingChild
+  case completed
+
+  var isActive: Bool {
+    switch self {
+    case .connecting, .waitingResponse, .thinking, .runningTool, .streaming:
+      true
+    case .idle, .waitingChild, .completed:
+      false
+    }
+  }
+
+  var tracksElapsedTime: Bool {
+    isActive || self == .waitingChild
+  }
+}
+
+struct HarnessLiveToolDetail: Equatable, Sendable {
+  let verb: String
+  let summary: String
+}
+
+struct HarnessSessionLiveProgress: Equatable, Sendable {
+  let sessionId: String
+  let phase: HarnessLivePhase
+  let tool: HarnessLiveToolDetail?
+  let turnStartedAt: Date?
+}
+
 enum HarnessHubEvent: Equatable {
   case entriesAppended(sessionId: String, entries: [HarnessEntry])
   case pendingChanged(sessionId: String)
+  case liveProgressChanged(HarnessSessionLiveProgress)
   case sessionsChanged
   case inquiriesChanged
   case unreadCompletionChanged(Bool)

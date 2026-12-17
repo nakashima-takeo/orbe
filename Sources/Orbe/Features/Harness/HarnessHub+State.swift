@@ -1,14 +1,40 @@
 import Foundation
 
 extension HarnessSessionState {
-  /// 終了・タブ閉鎖・workspace 削除時に確認を求める稼働中・待ち中状態か（10 値網羅）。
-  var requiresCloseConfirmation: Bool {
+  /// 稼働系 4 状態（接続・作業・子待ち・親待ち）。
+  var isWorkingState: Bool {
     switch self {
-    case .connecting, .working, .permission, .waitingUser, .waitingParent, .waitingChild:
+    case .connecting, .working, .waitingChild, .waitingParent:
       true
-    case .done, .cancelled, .failed, .idle:
+    case .permission, .waitingUser, .done, .cancelled, .failed, .idle:
       false
     }
+  }
+
+  /// 能動実行 2 状態（接続・作業）。
+  var isActiveExecution: Bool {
+    switch self {
+    case .connecting, .working:
+      true
+    case .permission, .waitingUser, .waitingParent, .waitingChild, .done, .cancelled, .failed,
+      .idle:
+      false
+    }
+  }
+
+  /// 入力待ち 2 状態（許可待ち・質問待ち）。
+  var isWaitingInput: Bool {
+    switch self {
+    case .permission, .waitingUser:
+      true
+    case .connecting, .working, .waitingParent, .waitingChild, .done, .cancelled, .failed, .idle:
+      false
+    }
+  }
+
+  /// 終了・タブ閉鎖・workspace 削除時に確認を求める稼働中・待ち中状態か（10 値網羅）。
+  var requiresCloseConfirmation: Bool {
+    isWorkingState || isWaitingInput
   }
 }
 
@@ -120,5 +146,52 @@ extension HarnessHub {
 
   var hasAnyAdapterInUse: Bool {
     (sessionList + stoppingSessions).contains(where: \.isAdapterInUse)
+  }
+
+  var deadlockedChildIds: [String] {
+    guard inquiryQueue.isEmpty else { return [] }
+    let allQuiescent = sessionList.allSatisfy { session in
+      session.turn == nil && !session.opening && session.process != .connecting
+        && !session.hasStartingInbox
+        && !session.waits.contains { if case .user = $0 { true } else { false } }
+    }
+    guard allQuiescent else { return [] }
+    return sessionList.filter { $0.waits.contains(.parent) }.map(\.id)
+  }
+
+  var liveProgresses: [HarnessSessionLiveProgress] {
+    sessionList.map { session in
+      session.liveProgress(hasPermission: inquiryQueue.hasPermission(forSession: session.id))
+    }
+  }
+
+  func liveProgress(forSession id: String) -> HarnessSessionLiveProgress? {
+    guard let session = sessionById[id] else { return nil }
+    return session.liveProgress(hasPermission: inquiryQueue.hasPermission(forSession: id))
+  }
+
+  func liveThoughtExcerpt(forSession id: String) -> String? {
+    guard let session = sessionById[id] else { return nil }
+    return session.liveThoughtExcerpt(hasPermission: inquiryQueue.hasPermission(forSession: id))
+  }
+
+  func syncLiveProgressBaseline() {
+    let current = now()
+    var next: [String: HarnessSessionLiveProgress] = [:]
+    next.reserveCapacity(sessionList.count)
+    for session in sessionList {
+      session.syncActivityStartedAt(now: current)
+      let hasPermission = inquiryQueue.hasPermission(forSession: session.id)
+      next[session.id] = session.liveProgress(hasPermission: hasPermission)
+    }
+    lastLiveProgressById = next
+  }
+
+  func emitLiveProgressIfChanged(for session: HarnessSession) {
+    let hasPermission = inquiryQueue.hasPermission(forSession: session.id)
+    let progress = session.liveProgress(hasPermission: hasPermission)
+    guard lastLiveProgressById[session.id] != progress else { return }
+    lastLiveProgressById[session.id] = progress
+    notify(.liveProgressChanged(progress))
   }
 }

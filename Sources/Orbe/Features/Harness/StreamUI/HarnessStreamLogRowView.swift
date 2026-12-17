@@ -18,7 +18,7 @@ struct HarnessStreamLogRowView: View {
         expandedBody
       }
     }
-    .padding(.leading, Theme.Layout.harnessStreamIndent)
+    .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
     .padding(.vertical, Theme.Space.hair)
   }
 
@@ -79,14 +79,18 @@ struct HarnessStreamLogRowView: View {
     if item.isWarningEmphasis {
       return isHovered ? Color.theme.harnessBannerWarningBg : Color.theme.tintWaiting
     }
-    return isHovered && item.isExpandable ? Color.theme.bgSunken : .clear
+    return isHovered && item.isExpandable
+      ? Color.theme.surfaceInk.opacity(Theme.Opacity.harnessLogRowHover) : .clear
   }
 
   private var verbColor: Color {
     switch item.dot {
     case .failure: Color.theme.danger
     case .warning: Color.theme.conflict
-    default: Color.theme.textSecondary
+    case .working: Color.theme.stateWorking
+    case .waiting: Color.theme.stateWaiting
+    case .done, .idle: Color.theme.textMuted
+    case .chevron: Color.theme.textSecondary
     }
   }
 
@@ -113,7 +117,11 @@ struct HarnessStreamLogRowView: View {
     case .waiting:
       StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessLogGlyphSize)
     case .done:
-      StatusGlyphView(kind: .done, size: Theme.Layout.harnessLogGlyphSize)
+      MarkGlyph(
+        kind: .success,
+        width: Theme.Layout.harnessLogGlyphSize,
+        color: Color.theme.harnessTextSubtle
+      )
     case .idle:
       StatusGlyphView(kind: .idle, size: Theme.Layout.harnessLogGlyphSize)
     case .failure:

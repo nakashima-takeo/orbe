@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 確認ドックの許可型コンテンツ（diff/`text`/`rawInput` 確認材料・切り詰め通知・動的 `options` ボタン）。
+/// 確認カードの許可型コンテンツ（diff/`text`/`rawInput` 確認材料・切り詰め通知・動的 `options` の 3 段ボタン・キー案内）。
 struct HarnessInquiryPermissionView: View {
   let inquiryId: String
   let permission: HarnessPermissionInquiry
@@ -31,7 +31,6 @@ struct HarnessInquiryPermissionView: View {
       }
       optionsFooter(draft: draft)
     }
-    .padding(.leading, Theme.Layout.harnessInquiryIndent)
   }
 
   private var visibleContent: [HarnessACPToolContent] {
@@ -110,7 +109,7 @@ struct HarnessInquiryPermissionView: View {
               localization.string(
                 expanded ? .harnessInquiryHideRawInput : .harnessInquiryShowRawInput)
             )
-            .font(Font.theme.harnessMeta)
+            .font(Font.theme.harnessInquirySource)
             .foregroundStyle(Color.theme.textMuted)
           }
         }
@@ -128,23 +127,24 @@ struct HarnessInquiryPermissionView: View {
 
   private func codeBlock(_ text: String) -> some View {
     Text(verbatim: text)
-      .font(Font.theme.harnessLogBodyCode)
+      .font(Font.theme.harnessInquiryCommand)
       .lineSpacing(
-        Theme.Typography.harnessLogBodyCode.extraLeading(lineHeight: Theme.Typography.lineTerminal)
+        Theme.Typography.harnessInquiryCommand.extraLeading(
+          lineHeight: Theme.Typography.lineTerminal)
       )
       .foregroundStyle(Color.theme.textPrimary)
       .textSelection(.enabled)
       .fixedSize(horizontal: false, vertical: true)
-      .padding(.horizontal, Theme.Layout.harnessMarkdownCodePad)
-      .padding(.vertical, Theme.Space.note)
+      .padding(.horizontal, Theme.Layout.harnessInquiryCmdPadX)
+      .padding(.vertical, Theme.Layout.harnessInquiryCmdPadY)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(Color.theme.harnessCodeBg)
-      .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessMarkdownCodeRadius))
+      .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessInquiryCmdRadius))
   }
 
   private var truncationNotice: some View {
     Text(localization.string(.harnessInquiryTruncatedContent))
-      .font(Font.theme.harnessMeta)
+      .font(Font.theme.harnessInquirySource)
       .foregroundStyle(Color.theme.harnessTextSubtle)
   }
 
@@ -158,34 +158,40 @@ struct HarnessInquiryPermissionView: View {
         .foregroundStyle(Color.theme.textMuted)
         .fixedSize(horizontal: false, vertical: true)
     } else {
-      let baseHint = localization.string(.harnessInquiryHintPermission)
-      let hint =
-        model.inquiries.count > 1
-        ? "\(baseHint) · \(localization.string(.harnessInquiryHintTabCycle))" : baseHint
       let isPolicyBusy = model.isApprovalPolicyBusy
       VStack(alignment: .leading, spacing: Theme.Space.note) {
-        Text(verbatim: hint)
-          .font(Font.theme.harnessMeta)
-          .foregroundStyle(Color.theme.harnessTextSubtle)
-          .lineLimit(1)
-          .truncationMode(.tail)
-        TaskPaletteWrapLayout(spacing: Theme.Space.note, lineSpacing: Theme.Space.note) {
-          ForEach(permission.options.indices, id: \.self) { idx in
-            permissionOptionButton(
-              index: idx,
-              option: permission.options[idx],
-              isKeyboardSelected: draft.selectedButtonIndex == idx,
-              isPolicyBusy: isPolicyBusy
-            )
+        HStack(alignment: .bottom, spacing: Theme.Space.step) {
+          TaskPaletteWrapLayout(spacing: Theme.Space.note, lineSpacing: Theme.Space.note) {
+            ForEach(permission.options.indices, id: \.self) { idx in
+              permissionOptionButton(
+                index: idx,
+                option: permission.options[idx],
+                isKeyboardSelected: draft.selectedButtonIndex == idx,
+                isPolicyBusy: isPolicyBusy
+              )
+            }
           }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          Text(verbatim: keyHint)
+            .font(Font.theme.harnessToolbarMono)
+            .foregroundStyle(Color.theme.harnessTextSubtle)
+            .lineLimit(1)
+            .fixedSize()
+            .frame(height: Theme.Layout.harnessInquiryButtonHeight)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         if stream.isLive, stream.approvalPolicy != .never {
           elevateToNeverRow(isPolicyBusy: isPolicyBusy)
             .padding(.top, Theme.Space.tick)
         }
       }
     }
+  }
+
+  /// 右端のキー案内（数字キーの範囲・確定キー、複数問い合わせ時は巡回キー）。
+  private var keyHint: String {
+    let count = min(permission.options.count, 9)
+    let range = count > 1 ? "1–\(count)" : "1"
+    return model.inquiries.count > 1 ? "\(range) · ↵ · Tab" : "\(range) · ↵"
   }
 
   private func elevateToNeverRow(isPolicyBusy: Bool) -> some View {
@@ -203,7 +209,7 @@ struct HarnessInquiryPermissionView: View {
           )
         }
         Text(localization.string(.harnessInquiryElevateToNever))
-          .font(Font.theme.harnessMeta)
+          .font(Font.theme.harnessInquirySource)
           .foregroundStyle(Color.theme.danger)
           .lineLimit(1)
       }
@@ -262,6 +268,7 @@ struct HarnessInquiryPermissionView: View {
           )
       )
       .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius))
+      .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .disabled(isPolicyBusy)
@@ -309,16 +316,18 @@ extension HarnessInquiryPermissionView {
         isPrimary: false,
         textColor: Color.theme.textPrimary,
         indexColor: Color.theme.harnessTextSubtle,
-        background: isHovered ? Color.theme.hoverFill : Color.theme.bgSunken,
-        border: Color.theme.surface1
+        background: Color.theme.surfaceInk.opacity(
+          isHovered
+            ? Theme.Opacity.harnessButtonSecondaryHover : Theme.Opacity.harnessButtonSecondary),
+        border: .clear
       )
     case .rejectOnce, .rejectAlways:
       OptionButtonStyle(
         isPrimary: false,
-        textColor: Color.theme.danger,
-        indexColor: Color.theme.danger.opacity(0.75),
+        textColor: isHovered ? Color.theme.danger : Color.theme.textMuted,
+        indexColor: isHovered ? Color.theme.danger.opacity(0.75) : Color.theme.harnessTextSubtle,
         background: isHovered ? Color.theme.tintRed : .clear,
-        border: Color.theme.surface1
+        border: .clear
       )
     }
   }

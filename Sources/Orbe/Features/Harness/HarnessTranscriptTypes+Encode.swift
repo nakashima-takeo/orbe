@@ -144,11 +144,14 @@ extension HarnessEntry {
     to c: inout KeyedEncodingContainer<EntryCodingKeys>
   ) throws {
     switch outcome {
-    case .completed(let waits, let reportedTo, let held):
+    case .completed(let waits, let reportedTo, let held, let meta):
       try c.encode("completed", forKey: .outcome)
       try c.encode(waits, forKey: .waits)
       try c.encodeIfPresent(reportedTo, forKey: .reportedTo)
       try c.encode(held, forKey: .held)
+      try c.encodeIfPresent(meta?.kind, forKey: .kind)
+      try c.encodeIfPresent(meta?.model, forKey: .model)
+      try c.encodeIfPresent(meta?.durationMs, forKey: .durationMs)
     case .cancelled(let cause):
       try c.encode("cancelled", forKey: .outcome)
       try c.encode(cause, forKey: .cause)

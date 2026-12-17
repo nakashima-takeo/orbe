@@ -93,7 +93,39 @@ extension DesignGallerySnapshotTests {
       ),
       dir: dir)
 
+    try renderHarnessLiveSnapshots(size: size, dir: dir)
     try renderHarnessPaletteSnapshots(dir: dir)
+  }
+
+  private func renderHarnessLiveSnapshots(size: NSSize, dir: URL) throws {
+    try writeInteractiveHarnessPair(
+      InteractiveHarnessShot(
+        name: "harness_live_running.png",
+        size: size,
+        focus: .composer,
+        makeModel: { DesignSceneFixtures.harnessLiveRunningModel() },
+        prepare: { _ = $0.composer.handleInterruptEscape() }
+      ),
+      dir: dir)
+    try writeInteractiveHarnessPair(
+      InteractiveHarnessShot(
+        name: "harness_live_waiting_children.png",
+        size: size,
+        focus: .composer,
+        makeModel: { DesignSceneFixtures.harnessLiveWaitingChildrenModel() }
+      ),
+      dir: dir)
+    try writeInteractiveHarnessPair(
+      InteractiveHarnessShot(
+        name: "harness_inquiry_permission_expanded.png",
+        size: size,
+        focus: .composer,
+        makeModel: { DesignSceneFixtures.harnessInquiryPermissionExpandedModel() }
+      ),
+      dir: dir)
+    try writePNG(
+      harnessStage(DesignSceneFixtures.harnessBreadcrumbStatesModel()),
+      size: size, name: "harness_breadcrumb_states.png", dir: dir)
   }
 
   private func renderHarnessPaletteSnapshots(dir: URL) throws {
@@ -138,7 +170,7 @@ extension DesignGallerySnapshotTests {
       let model = shot.makeModel()
       let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
       let host = NSHostingView(
-        rootView: harnessInteractiveStage(model)
+        rootView: harnessStage(model)
           .frame(width: shot.size.width, height: shot.size.height))
       host.frame = NSRect(origin: .zero, size: shot.size)
       host.appearance = appearance
@@ -200,17 +232,6 @@ extension DesignGallerySnapshotTests {
       .environment(\.chromeTranslucency, ChromeTranslucency())
       .environment(\.localization, LocalizationStore(language: .ja))
       .environment(\.chromeFontResolver, ChromeFontResolver())
-  }
-
-  private func harnessInteractiveStage(_ model: HarnessStreamModel) -> some View {
-    HarnessTabScreenView(
-      model: model,
-      dock: { HarnessInquiryDockView(model: model.inquiryDock, stream: model) },
-      footer: { HarnessComposerFooterView(model: model.composer, stream: model) }
-    )
-    .environment(\.chromeTranslucency, ChromeTranslucency())
-    .environment(\.localization, LocalizationStore(language: .ja))
-    .environment(\.chromeFontResolver, ChromeFontResolver())
   }
 
   private func harnessPaletteStage(_ palette: PaletteModel, canvas: NSSize) -> some View {

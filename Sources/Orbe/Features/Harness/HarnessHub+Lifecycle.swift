@@ -16,16 +16,17 @@ extension HarnessHub {
     return hub
   }
 
-  static func makeNew(_ options: HarnessHubOptions) throws -> HarnessHub {
-    let conversationId: String
-    if let raw = options.conversationId {
-      guard let canonical = HarnessConversationPersistence.canonicalUUIDString(raw) else {
-        throw HarnessHubError.invalidConversationId(raw)
-      }
-      conversationId = canonical
-    } else {
-      conversationId = UUID().uuidString
+  /// 指定 ID は正規大文字 UUID へ正規化し、未指定なら新規採番する。
+  static func newConversationId(_ raw: String?) throws -> String {
+    guard let raw else { return UUID().uuidString }
+    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(raw) else {
+      throw HarnessHubError.invalidConversationId(raw)
     }
+    return canonical
+  }
+
+  static func makeNew(_ options: HarnessHubOptions) throws -> HarnessHub {
+    let conversationId = try newConversationId(options.conversationId)
     let rootPath = options.workspaceRootPath ?? options.cwd
     guard !rootPath.isEmpty else {
       throw HarnessHubError.invalidWorkspaceRootPath
@@ -76,6 +77,7 @@ extension HarnessHub {
       host: hub
     )
     hub.registerSession(root)
+    hub.syncLiveProgressBaseline()
     return hub
   }
 
@@ -138,6 +140,7 @@ extension HarnessHub {
       hub.registerSession(session)
       applyResumeRecovery(to: session)
     }
+    hub.syncLiveProgressBaseline()
     return hub
   }
 
@@ -363,7 +366,7 @@ extension HarnessHub {
       let boundary = session.transcript.lastBoundary()
     {
       switch boundary {
-      case .outcome(.completed(let waits, _, _)) where !waits.isEmpty:
+      case .outcome(.completed(let waits, _, _, _)) where !waits.isEmpty:
         _ = session.transcript.add(.cancelled(cause: .exit, waits: waits))
       case .outcome(.failed(_, let waits)) where !waits.isEmpty:
         _ = session.transcript.add(.cancelled(cause: .exit, waits: waits))

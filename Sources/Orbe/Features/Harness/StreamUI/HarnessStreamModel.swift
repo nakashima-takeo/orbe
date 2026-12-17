@@ -1,15 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// スクロール中の `@Observable` 再描画を避けるためのセッション別スクロール追跡器。
-final class HarnessSessionScrollTracker {
-  var visibleDisplayIndices: Set<Int> = []
-  var lastJumpedTurnIndex: Int?
-  var isPinnedToBottom = true
-
-  var topVisibleDisplayIndex: Int? { visibleDisplayIndices.min() }
-}
-
 /// 上限付き挿入順キャッシュ（確定 Markdown・確定 diff 専用）。
 struct HarnessBoundedCache<Key: Hashable, Value> {
   private let limit: Int
@@ -54,6 +45,10 @@ final class HarnessStreamModel {
     var isApprovalPolicySwitching = false
     var hasUnappliedStrictApprovalDowngrade = false
     var queuedHumanInputs: [String] = []
+    /// 固定時刻。非 `nil` のとき経過秒・光流・生成中キャレットを時間変化させず静止描画する。
+    var previewNow: Date?
+    /// プレビューセッションのターン開始時刻（経過秒の決定論的描画用）。
+    var previewTurnStartedAt: Date?
   }
 
   let rootSessionId = "s1"
@@ -86,7 +81,16 @@ final class HarnessStreamModel {
   var displayedPendingItems: [HarnessStreamItem] = []
   var displayedTurnAnchorIDs: [String] = []
   var breadcrumbs: [HarnessBreadcrumbCrumb] = []
+  /// ライブ進捗の詳細。高頻度に変わるため、ライブキャップと確認カードの裏稼働リンクの末端だけが読む。
+  private(set) var liveActivity: HarnessStreamLiveActivity = .hidden
+  /// ライブキャップと稼働中カード外枠を出すか（`liveActivity` から導く粗い真偽）。
+  private(set) var showsLiveStrip = false
+  /// 表示中セッションが回答を生成中か（`liveActivity` から導く粗い真偽）。
+  private(set) var isDisplayedStreaming = false
+  /// 確認待ちの間に予約入力欄を展開しているか。問い合わせが無いときは常に `false`。
+  private(set) var isComposerExpandedDuringInquiry = false
 
+  @ObservationIgnored var liveProgressById: [String: HarnessSessionLiveProgress] = [:]
   @ObservationIgnored var scrollTrackers: [String: HarnessSessionScrollTracker] = [:]
   @ObservationIgnored var committedMarkdownCache = HarnessBoundedCache<String, [PrCommentBlock]>(
     limit: 256)
@@ -100,6 +104,15 @@ final class HarnessStreamModel {
   @ObservationIgnored var lastSyncedScreenMode: HarnessStreamScreenMode = .statePanel(.dormant)
 
   var activeDisplayedSessionId: String { inspectedSessionId ?? rootSessionId }
+
+  /// 確認カードを表示中か（ライブかつ問い合わせあり）。
+  var hasActiveInquiry: Bool { isLive && !inquiries.isEmpty }
+
+  /// 入力欄をマウントするか。確認待ちの間は予約入力を展開したときだけマウントする。
+  var showsComposerInput: Bool { !hasActiveInquiry || isComposerExpandedDuringInquiry }
+
+  /// プレビューの固定時刻（本番では常に `nil`）。
+  var previewNow: Date? { previewSource?.previewNow }
 
   /// 稼働中ハブへの直接参照（非ライブ・閉鎖済み時は `nil`）。
   var liveHub: HarnessHub? {
@@ -199,7 +212,7 @@ final class HarnessStreamModel {
     var state = sessionStates[sid] ?? HarnessSessionViewState()
     let current = state.expandedOverrides[logId] ?? expandAllLogs
     if current, sid == activeDisplayedSessionId {
-      focusCoordinator.evacuateOtherInStream(in: boundBody?.hostView, isLive: isLive)
+      evacuateOtherInStream()
     }
     state.expandedOverrides[logId] = !current
     sessionStates[sid] = state
@@ -208,7 +221,7 @@ final class HarnessStreamModel {
   func toggleExpandAllLogs() {
     guard screenMode.isStream else { return }
     if expandAllLogs {
-      focusCoordinator.evacuateOtherInStream(in: boundBody?.hostView, isLive: isLive)
+      evacuateOtherInStream()
     }
     expandAllLogs.toggle()
     for sid in sessionStates.keys {
@@ -216,80 +229,10 @@ final class HarnessStreamModel {
     }
   }
 
-  func jumpTurn(_ direction: HarnessTurnDirection) {
-    guard case .stream = screenMode else { return }
-    let sid = activeDisplayedSessionId
-    let tracker = scrollTracker(for: sid)
-    let topVisible: HarnessTurnNavigator.VisibleItem?
-    if let idx = tracker.topVisibleDisplayIndex, displayedCommittedItems.indices.contains(idx) {
-      let item = displayedCommittedItems[idx]
-      topVisible = HarnessTurnNavigator.VisibleItem(
-        turnIndex: item.turnIndex, isTurnAnchor: item.isTurnAnchor)
-    } else {
-      topVisible = nil
-    }
-    guard
-      let target = HarnessTurnNavigator.nextTarget(
-        direction: direction,
-        turnAnchorIDs: displayedTurnAnchorIDs,
-        topVisibleItem: topVisible,
-        lastJumpedIndex: tracker.lastJumpedTurnIndex
-      )
-    else { return }
-
-    tracker.lastJumpedTurnIndex = target.index
-    tracker.isPinnedToBottom = false
-    requestScroll(to: target.id, anchor: .top, animated: true, in: sid)
-  }
-
   func handleKeyEquivalent(_ event: NSEvent) -> Bool {
     guard let action = HarnessStreamKeyAction.keyEquivalent(for: event) else { return false }
     performKeyAction(action)
     return true
-  }
-
-  func updateItemVisibility(displayIndex: Int, isVisible: Bool, in sessionId: String) {
-    let tracker = scrollTracker(for: sessionId)
-    if isVisible {
-      tracker.visibleDisplayIndices.insert(displayIndex)
-    } else {
-      tracker.visibleDisplayIndices.remove(displayIndex)
-    }
-  }
-
-  func markUserScrollStarted(in sessionId: String) {
-    scrollTracker(for: sessionId).lastJumpedTurnIndex = nil
-    sessionStates[sessionId]?.scrollRequest = nil
-  }
-
-  func updateBottomPin(_ pinned: Bool, in sessionId: String) {
-    scrollTracker(for: sessionId).isPinnedToBottom = pinned
-  }
-
-  func consumeScrollRequest(serial: UInt64, in sessionId: String) {
-    if sessionStates[sessionId]?.scrollRequest?.serial == serial {
-      sessionStates[sessionId]?.scrollRequest = nil
-    }
-  }
-
-  func scrollTracker(for sessionId: String) -> HarnessSessionScrollTracker {
-    if let existing = scrollTrackers[sessionId] { return existing }
-    let created = HarnessSessionScrollTracker()
-    scrollTrackers[sessionId] = created
-    return created
-  }
-
-  func requestScroll(
-    to targetId: String,
-    anchor: UnitPoint,
-    animated: Bool = false,
-    in sessionId: String
-  ) {
-    serialCounter &+= 1
-    var state = sessionStates[sessionId] ?? HarnessSessionViewState()
-    state.scrollRequest = HarnessScrollRequest(
-      targetId: targetId, anchor: anchor, animated: animated, serial: serialCounter)
-    sessionStates[sessionId] = state
   }
 
   func makeSessionStreamData() -> HarnessSessionStreamData {
@@ -299,6 +242,8 @@ final class HarnessStreamModel {
       meta: displayedSessionMeta,
       committedItems: displayedCommittedItems,
       pendingItems: displayedPendingItems,
+      isDisplayedStreaming: isDisplayedStreaming,
+      isStaticPreview: previewNow != nil,
       scrollRequest: sessionStates[sid]?.scrollRequest,
       isLogExpanded: { [weak self] logId in self?.isLogExpanded(logId, in: sid) ?? false },
       onToggleLog: { [weak self] logId in self?.toggleLogExpanded(logId, in: sid) },
@@ -334,7 +279,7 @@ final class HarnessStreamModel {
   }
 
   private func applyDisplayedSessionSwitch(to normalized: String?) {
-    focusCoordinator.evacuateOtherInStream(in: boundBody?.hostView, isLive: isLive)
+    evacuateOtherInStream()
     let previousId = activeDisplayedSessionId
     sessionStates[previousId]?.scrollRequest = nil
     inspectedSessionId = normalized
@@ -343,6 +288,37 @@ final class HarnessStreamModel {
     pendingMarkdownSlot = nil
     clearCurrentSessionReuseTables()
     scrollTracker(for: nextId).lastJumpedTurnIndex = nil
+  }
+
+  /// ストリーム領域の `.other` 選択を、入力欄・確認カード・ホストの順で今見えている着地先へ同期退避する。
+  func evacuateOtherInStream() {
+    focusCoordinator.evacuateOtherInStream(
+      in: boundBody?.hostView,
+      isLive: isLive,
+      hasActiveInquiry: hasActiveInquiry,
+      showsComposerInput: showsComposerInput
+    )
+  }
+
+  /// ライブ進捗の単一更新口。詳細（`liveActivity`）と、外枠・キャップ有無の粗い真偽（`showsLiveStrip`）、
+  /// 生成中キャレット有無の粗い真偽（`isDisplayedStreaming`）を差分同期し、詳細だけが変わる更新で
+  /// 粗い真偽の購読者（カード外枠・ストリーム）を再評価させない。
+  func applyLiveActivity(_ next: HarnessStreamLiveActivity) {
+    if liveActivity != next {
+      liveActivity = next
+    }
+    if showsLiveStrip != next.showsStrip {
+      showsLiveStrip = next.showsStrip
+    }
+    if isDisplayedStreaming != next.isDisplayedStreaming {
+      isDisplayedStreaming = next.isDisplayedStreaming
+    }
+  }
+
+  func updateComposerExpandedDuringInquiry(_ expanded: Bool) {
+    if isComposerExpandedDuringInquiry != expanded {
+      isComposerExpandedDuringInquiry = expanded
+    }
   }
 
   func clearCurrentSessionReuseTables() {
@@ -366,6 +342,8 @@ extension HarnessStreamModel {
     approvalPolicy: HarnessApprovalPolicy = .auto,
     isApprovalPolicySwitching: Bool = false,
     hasUnappliedStrictApprovalDowngrade: Bool = false,
+    previewNow: Date? = nil,
+    previewTurnStartedAt: Date? = nil,
     actions: HarnessStreamActions = .none,
     localization: LocalizationStore = LocalizationStore(language: .systemDefault)
   ) -> HarnessStreamModel {
@@ -380,7 +358,9 @@ extension HarnessStreamModel {
       waitsBySession: waitsBySession,
       approvalPolicy: approvalPolicy,
       isApprovalPolicySwitching: isApprovalPolicySwitching,
-      hasUnappliedStrictApprovalDowngrade: hasUnappliedStrictApprovalDowngrade
+      hasUnappliedStrictApprovalDowngrade: hasUnappliedStrictApprovalDowngrade,
+      previewNow: previewNow,
+      previewTurnStartedAt: previewTurnStartedAt
     )
     let model = HarnessStreamModel(
       preview: source, actions: actions, localization: localization)

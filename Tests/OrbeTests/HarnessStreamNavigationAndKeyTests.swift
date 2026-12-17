@@ -187,6 +187,34 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     try verifyPendingFocusInquiryConsumedOnModelInit()
   }
 
+  /// パンくずの祖先ノードも閲覧中ノードと同じ休止定義で `isSuspended` を持ち、休止中の親・中間親だけが
+  /// 休止になり、作業中・接続中の祖先は休止にならない。
+  func testBreadcrumbAncestorsKeepSuspendedAxis() {
+    func session(
+      _ id: String, seq: Int, parentId: String?, state: HarnessSessionState, isConnected: Bool
+    ) -> HarnessStreamSessionSummary {
+      HarnessStreamSessionSummary(
+        id: id, seq: seq, kind: .claude, parentId: parentId, role: nil, roleSource: nil,
+        model: nil, state: state, isConnected: isConnected)
+    }
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      sessions: [
+        session("s1", seq: 1, parentId: nil, state: .idle, isConnected: false),
+        session("s2", seq: 2, parentId: "s1", state: .working, isConnected: true),
+        session("s3", seq: 3, parentId: "s2", state: .idle, isConnected: false),
+        session("s4", seq: 4, parentId: "s3", state: .connecting, isConnected: false),
+        session("s5", seq: 5, parentId: "s4", state: .working, isConnected: true),
+      ]
+    )
+    model.inspectSession("s5")
+    XCTAssertEqual(model.breadcrumbs.map(\.id), ["s1", "s2", "s3", "s4", "s5"])
+    XCTAssertEqual(model.breadcrumbs.map(\.isCurrent), [false, false, false, false, true])
+    XCTAssertEqual(
+      model.breadcrumbs.map(\.isSuspended), [true, false, true, false, false],
+      "休止中の親・中間親だけが休止になり、作業中・接続中の祖先と閲覧中ノードは休止にならない")
+  }
+
   /// `HarnessStreamKeyAction` は `keyEquivalent`（`⌘⌥↑↓`）と `localKeyDown`（`⌥↑↓`・`⌃O`）を排他分離し、
   /// 余分な修飾キー付き入力をすべて拒否する。
   func testKeyActionSeparatesKeyEquivalentFromLocalKeyDownAndRejectsExtraModifiers() {

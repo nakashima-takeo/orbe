@@ -131,7 +131,7 @@ extension HarnessEntry: Codable {
     case question, questions, answers, tool, error, reason
     case waitingFor, waitingChildren, children, result, requested, current, options
     case policy, requestedMode, appliedMode, appliesOnNextTurn
-    case outcome, waits, reportedTo, held, cause
+    case outcome, waits, reportedTo, held, cause, durationMs
   }
 
   init(from decoder: Decoder) throws {
@@ -334,10 +334,22 @@ extension HarnessEntry: Codable {
   ) throws -> HarnessTurnOutcome {
     switch try c.decode(String.self, forKey: .outcome) {
     case "completed":
+      let durationMs = try c.decodeIfPresent(Int.self, forKey: .durationMs)
+      if let durationMs, durationMs < 0 {
+        throw DecodingError.dataCorruptedError(
+          forKey: .durationMs, in: c, debugDescription: "negative durationMs: \(durationMs)"
+        )
+      }
+      let meta = HarnessTurnMeta(
+        kind: try c.decodeIfPresent(HarnessAgentKind.self, forKey: .kind),
+        model: try c.decodeIfPresent(String.self, forKey: .model),
+        durationMs: durationMs
+      )
       return .completed(
         waits: try c.decode([HarnessWait].self, forKey: .waits),
         reportedTo: try c.decodeIfPresent(String.self, forKey: .reportedTo),
-        held: try c.decode(Bool.self, forKey: .held)
+        held: try c.decode(Bool.self, forKey: .held),
+        meta: meta
       )
     case "cancelled":
       return .cancelled(cause: try c.decode(HarnessCancelCause.self, forKey: .cause))

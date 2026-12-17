@@ -1945,6 +1945,15 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBreadcrumbRootLabel
   case harnessBreadcrumbInputHint
   case harnessBreadcrumbDormant
+  case harnessSessionStateConnecting
+  case harnessSessionStateWorking
+  case harnessSessionStateWaitingChild
+  case harnessSessionStateWaitingParent
+  case harnessSessionStatePermission
+  case harnessSessionStateWaitingUser
+  case harnessSessionStateDone
+  case harnessSessionStateFailed
+  case harnessSessionStateCancelled
   case harnessStreamEmpty
   case harnessLogVerbReport
   case harnessLogVerbFailed
@@ -2036,13 +2045,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessDiffEmpty
   // MARK: Harness Interaction（確認ドック・入力欄・補完・パレット）
   case harnessInquiryDefaultTitle
-  case harnessInquiryFromQuestion
-  case harnessInquiryFromPermission
+  case harnessInquiryOpenSourceHelp
+  case harnessInquiryBackgroundWorking
+  case harnessInquiryBackgroundWorkingMore
   case harnessInquiryOtherLabel
   case harnessInquiryOtherPlaceholder
   case harnessInquiryHintSingle
   case harnessInquiryHintMulti
-  case harnessInquiryHintPermission
   case harnessInquiryHintTabCycle
   case harnessInquiryNext
   case harnessInquirySubmit
@@ -2055,21 +2064,36 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessInquiryPreviousLabel
   case harnessInquiryNextLabel
   case harnessComposerPlaceholderLive
+  case harnessComposerPlaceholderQueued
   case harnessComposerPlaceholderOffline
   case harnessComposerQueuedHeader
   case harnessComposerQueuedMore
   case harnessComposerStop
+  case harnessComposerStopHelp
+  case harnessComposerSendHelp
+  case harnessComposerExpandInput
+  case harnessComposerCollapseInput
+  case harnessComposerExpandInputHelp
+  case harnessComposerDraftRetained
   case harnessComposerInterruptArmHint
+  case harnessLivePhaseConnecting
+  case harnessLivePhaseWaitingResponse
+  case harnessLivePhaseThinking
+  case harnessLivePhaseRunningTool
+  case harnessLivePhaseStreaming
+  case harnessLivePhaseWaitingChildren
+  case harnessLivePhaseBackgroundWorking
+  case harnessLiveDetailConnecting
+  case harnessLiveDetailWaitingResponse
+  case harnessLiveDetailThinking
+  case harnessLiveDetailRunningTool
+  case harnessLiveDetailStreaming
+  case harnessLiveDetailWaitingChildren
   case harnessSlashCommandLayer
   case harnessSlashModelDesc
   case harnessStatusModelSwitching
   case harnessStatusModelUnset
   case harnessStatusSessionCount
-  case harnessStatusSessionCountOne
-  case harnessStatusSessionRunning
-  case harnessStatusSessionRunningOne
-  case harnessStatusSessionRunningMore
-  case harnessStatusWaitingCount
   case harnessStatusApprovalNextTurn
   case harnessStatusApprovalNextTurnHelp
   case harnessModelPalettePlaceholder

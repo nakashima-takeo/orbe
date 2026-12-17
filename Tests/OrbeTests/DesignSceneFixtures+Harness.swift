@@ -24,6 +24,9 @@ extension DesignSceneFixtures {
     }
     """
 
+  /// 撮影の固定時刻に対するターン開始時刻（経過秒を `0:14` で静止描画する）。
+  static let harnessPreviewTurnStartedAt = designOpenedAt.addingTimeInterval(-14)
+
   static func harnessSampleSessions() -> [HarnessStreamSessionSummary] {
     [
       HarnessStreamSessionSummary(
@@ -84,7 +87,9 @@ extension DesignSceneFixtures {
       pendingBySession: pendingBySession,
       activeGroupsByParent: activeGroups,
       inspectedSessionId: inspectedSessionId,
-      expandAllLogs: expandAllLogs
+      expandAllLogs: expandAllLogs,
+      previewNow: designOpenedAt,
+      previewTurnStartedAt: harnessPreviewTurnStartedAt
     )
   }
 

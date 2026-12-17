@@ -150,13 +150,13 @@ extension DesignFlowSnapshotTests {
     )
   }
 
-  private struct InteractiveFlowStep {
+  struct InteractiveFlowStep {
     let label: String
     let action: () -> Void
     var ready: (() -> Bool)?
   }
 
-  private func runInteractiveHarnessFlow(
+  func runInteractiveHarnessFlow(
     name: String,
     model: HarnessStreamModel,
     focus: HarnessFocusCoordinator.ActiveFocus,
@@ -165,7 +165,7 @@ extension DesignFlowSnapshotTests {
   ) throws {
     let appearance = NSAppearance(named: .darkAqua)
     let host = NSHostingView(
-      rootView: harnessInteractiveFlowStage(model).frame(width: size.width, height: size.height))
+      rootView: harnessFlowStage(model).frame(width: size.width, height: size.height))
     host.frame = NSRect(origin: .zero, size: size)
     host.appearance = appearance
     let window = OrbeWindowFake(
@@ -346,17 +346,6 @@ extension DesignFlowSnapshotTests {
       .environment(\.chromeTranslucency, ChromeTranslucency())
       .environment(\.localization, LocalizationStore(language: .ja))
       .environment(\.chromeFontResolver, ChromeFontResolver())
-  }
-
-  private func harnessInteractiveFlowStage(_ model: HarnessStreamModel) -> some View {
-    HarnessTabScreenView(
-      model: model,
-      dock: { HarnessInquiryDockView(model: model.inquiryDock, stream: model) },
-      footer: { HarnessComposerFooterView(model: model.composer, stream: model) }
-    )
-    .environment(\.chromeTranslucency, ChromeTranslucency())
-    .environment(\.localization, LocalizationStore(language: .ja))
-    .environment(\.chromeFontResolver, ChromeFontResolver())
   }
 
   private func harnessPaletteFlowStage(_ palette: PaletteModel, canvas: NSSize) -> some View {

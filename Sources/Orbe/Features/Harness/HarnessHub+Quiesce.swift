@@ -6,8 +6,8 @@ extension HarnessHub {
     withDatabaseBatch {
       var shouldMarkUnread = false
       switch result {
-      case .completed:
-        shouldMarkUnread = handleTurnCompleted(session)
+      case .completed(let meta):
+        shouldMarkUnread = handleTurnCompleted(session, meta: meta)
       case .cancelled(let cause):
         session.appendCommitted(.outcome(.cancelled(cause: cause)))
       case .failed(let reason):
@@ -151,28 +151,30 @@ extension HarnessHub {
     notify(.fatal(message))
   }
 
-  private func handleTurnCompleted(_ session: HarnessSession) -> Bool {
+  private func handleTurnCompleted(_ session: HarnessSession, meta: HarnessTurnMeta) -> Bool {
     closeOpenGroups(for: session)
     guard let parent = session.parent else {
       session.appendCommitted(
-        .outcome(.completed(waits: session.waits, reportedTo: nil, held: false))
+        .outcome(.completed(waits: session.waits, reportedTo: nil, held: false, meta: meta))
       )
       return session.waits.isEmpty && !session.hasStartingInbox
     }
     if !session.waits.isEmpty {
       session.appendCommitted(
-        .outcome(.completed(waits: session.waits, reportedTo: nil, held: false))
+        .outcome(.completed(waits: session.waits, reportedTo: nil, held: false, meta: meta))
       )
       return false
     }
     if session.hasStartingInbox {
       let message = session.transcript.finalMessage()
       if !message.isEmpty { session.appendHeldReport(message) }
-      session.appendCommitted(.outcome(.completed(waits: [], reportedTo: nil, held: true)))
+      session.appendCommitted(
+        .outcome(.completed(waits: [], reportedTo: nil, held: true, meta: meta)))
       return false
     }
     let body = session.takeJoinedReportBody()
-    session.appendCommitted(.outcome(.completed(waits: [], reportedTo: parent.id, held: false)))
+    session.appendCommitted(
+      .outcome(.completed(waits: [], reportedTo: parent.id, held: false, meta: meta)))
     let delivery = HarnessMessages.childDone(
       childId: session.id,
       role: session.role ?? "",

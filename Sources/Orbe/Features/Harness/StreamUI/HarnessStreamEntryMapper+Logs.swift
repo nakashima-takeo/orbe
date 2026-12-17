@@ -109,10 +109,11 @@ extension HarnessStreamEntryMapper {
         note = .key(.harnessLogNoteRunning)
       }
     }
-    let verb = formattedToolVerb(kind: tool.kind, hasDiff: projection.hasDiff)
+    let verb = HarnessToolEntry.displayVerb(kind: tool.kind, hasDiff: projection.hasDiff)
     let safeTitle = HarnessTextSanitizer.sanitizeTitle(
       tool.title, limit: HarnessTextSanitizer.maxToolTitleLimit)
-    let main = formattedToolMain(title: safeTitle, diffPaths: projection.diffPaths)
+    let main = HarnessToolEntry.formatDisplaySummary(
+      title: safeTitle, diffPaths: projection.diffPaths)
     return makeLog(
       id: id, dot: dot, verb: .raw(verb), main: .raw(main),
       diffStats: projection.stats, note: note, bodyBlocks: projection.blocks)
@@ -290,29 +291,6 @@ extension HarnessStreamEntryMapper {
     return (tag, shown)
   }
 
-  private static func formattedToolVerb(kind: String?, hasDiff: Bool) -> String {
-    switch kind?.lowercased() {
-    case "edit": "Edit"
-    case "read": "Read"
-    case "execute": "Bash"
-    case "search": "Search"
-    case "fetch": "Fetch"
-    default: hasDiff ? "Edit" : "Tool"
-    }
-  }
-
-  private static func formattedToolMain(title: String, diffPaths: [String]) -> String {
-    if diffPaths.count == 1 {
-      let path = diffPaths[0]
-      if title.isEmpty || path == title || path.hasSuffix("/\(title)") { return path }
-      if !title.contains(path) {
-        return HarnessTextSanitizer.sanitizeTitle(
-          "\(title)  \(path)", limit: HarnessTextSanitizer.maxToolTitleLimit)
-      }
-    }
-    return title
-  }
-
   private static func groupNote(
     group: String,
     childId: String,
@@ -340,12 +318,14 @@ extension HarnessStreamEntryMapper {
   }
 
   private static func sessionDot(_ state: HarnessSessionState?) -> HarnessStreamLogItem.DotKind {
+    guard let state else { return .idle }
+    if state.isWorkingState { return .working }
+    if state.isWaitingInput { return .waiting }
     switch state {
-    case .connecting, .working, .waitingChild, .waitingParent: .working
-    case .permission, .waitingUser: .waiting
-    case .done: .done
-    case .failed: .failure
-    case .cancelled, .idle, nil: .idle
+    case .done: return .done
+    case .failed: return .failure
+    case .cancelled: return .warning
+    default: return .idle
     }
   }
 

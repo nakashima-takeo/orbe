@@ -210,7 +210,7 @@ extension DesignFlowSnapshotTests {
       render: {
         Group {
           if showingEmptyState {
-            HarnessTabScreenView(model: emptyModel, dock: { EmptyView() }, footer: { EmptyView() })
+            HarnessTabScreenView(model: emptyModel)
               .frame(width: stage.width, height: stage.height)
               .background(Color.theme.bgBase)
           } else {
