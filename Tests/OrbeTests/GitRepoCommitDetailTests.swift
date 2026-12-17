@@ -7,13 +7,13 @@ import XCTest
 /// コミット詳細読み取り（実 git）——通常・マージ・初回・空・rename・typechange 合算・浅いクローン境界・
 /// 親欠落・存在しない OID・非 UTF-8 著者/題名の各経路を検証する。
 final class GitRepoCommitDetailTests: OrbeTestCase {
-  var repo: TempGitRepo!
+  private var repo: TempGitRepo!
 
   override func setUpWithError() throws {
     repo = try TempGitRepo()
   }
 
-  func openRepo(at path: String? = nil) throws -> GitRepo {
+  private func openRepo(at path: String? = nil) throws -> GitRepo {
     var opened: GitRepo?
     let done = expectation(description: "GitRepo.open")
     GitRepo.open(cwd: path ?? repo.dir.path) {
@@ -24,12 +24,12 @@ final class GitRepoCommitDetailTests: OrbeTestCase {
     return try XCTUnwrap(opened)
   }
 
-  func detail(
+  private func detail(
     _ git: GitRepo, oid: String
   ) throws -> Result<GitCommitDetail, GitCommitDetailFailure> {
     var result: Result<GitCommitDetail, GitCommitDetailFailure>?
     let done = expectation(description: "commitDetail \(oid)")
-    git.commitDetail(oid) {
+    git.commitDetail(oid, handle: GitRunner.Handle()) {
       result = $0
       done.fulfill()
     }
@@ -371,7 +371,7 @@ extension GitRepoCommitDetailTests {
 
     // 同キュー上の後続 commitDetail が完了するまで待ってから未完了を確認する。
     let probeDone = expectation(description: "probe commitDetail")
-    git.commitDetail(oid) { _ in probeDone.fulfill() }
+    git.commitDetail(oid, handle: GitRunner.Handle()) { _ in probeDone.fulfill() }
     wait(for: [probeDone], timeout: 20)
     XCTAssertFalse(cancelledCompleted)
     XCTAssertFalse(inFlightCompleted)

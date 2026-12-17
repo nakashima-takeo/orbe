@@ -98,7 +98,6 @@ extension CommitRowView {
   private static func makeRefs(
     local: [String], remote: [String], emoji: NSFont?
   ) -> [(label: TextLine, isLocal: Bool)] {
-    guard !local.isEmpty || !remote.isEmpty else { return [] }
     let chrome =
       Theme.Layout.editorCommitListRefPadX * 2
       + Theme.Layout.editorCommitListRefGlyph
@@ -107,22 +106,14 @@ extension CommitRowView {
     let budget = Theme.Layout.editorSidebarMaxWidth
     var refs: [(label: TextLine, isLocal: Bool)] = []
     var used: CGFloat = 0
-
-    func append(_ names: [String], isLocal: Bool) -> Bool {
-      for name in names {
-        let line = TextLine(
-          name, Theme.Typography.editorCommitListRef, glyphs: .chrome(emoji: emoji))
-        let pillWidth = chrome + ceil(line.width)
-        if !refs.isEmpty, used + pillWidth > budget { return false }
-        refs.append((line, isLocal))
-        used += pillWidth + refGap
-        if used > budget { return false }
-      }
-      return true
-    }
-
-    if append(local, isLocal: true) {
-      _ = append(remote, isLocal: false)
+    let names = local.map { ($0, true) } + remote.map { ($0, false) }
+    for (name, isLocal) in names {
+      let line = TextLine(name, Theme.Typography.editorCommitListRef, glyphs: .chrome(emoji: emoji))
+      let pillWidth = chrome + ceil(line.width)
+      if !refs.isEmpty, used + pillWidth > budget { break }
+      refs.append((line, isLocal))
+      used += pillWidth + refGap
+      if used > budget { break }
     }
     return refs
   }

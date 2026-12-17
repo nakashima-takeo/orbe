@@ -41,7 +41,7 @@ extension GitRepo {
   /// 親の判定は `git log %P` ではなく `git cat-file commit` の生ヘッダから行い、浅いクローンの境界コミットを
   /// 初回コミットと誤認しないようにする。
   func commitDetail(
-    _ oid: String, handle: GitRunner.Handle = GitRunner.Handle(),
+    _ oid: String, handle: GitRunner.Handle,
     completion: @escaping (Result<GitCommitDetail, GitCommitDetailFailure>) -> Void
   ) {
     guard !handle.isCancelled else { return }

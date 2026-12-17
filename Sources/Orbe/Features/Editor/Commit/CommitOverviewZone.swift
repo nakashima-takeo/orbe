@@ -24,7 +24,6 @@ final class CommitOverviewZone: EditorDiffLead {
   private var footerCache: Cached<FooterKey>?
   private var lastBody: CommitOverviewBody?
   private var lastContentWidth: CGFloat?
-  private var lastAuthoredAgo: String?
 
   private static let tick: TimeInterval = 60
 
@@ -67,12 +66,12 @@ final class CommitOverviewZone: EditorDiffLead {
           timer.invalidate()
           return
         }
-        self.advance(forceRedraw: false)
+        self.advance()
       }
     }
     RunLoop.main.add(timer, forMode: .common)
     self.timer = timer
-    advance(forceRedraw: true)
+    advance()
   }
 
   func picture(width: CGFloat) -> ZonePicture {
@@ -93,14 +92,14 @@ final class CommitOverviewZone: EditorDiffLead {
         derive()
       }
     lastContentWidth = contentWidth
-    lastAuthoredAgo = value.authoredAgo
 
     let head = cached(
       &headCache, HeadKey(head: value.head, width: contentWidth, language: value.language)
     ) { key in
       CommitOverviewPicture.head(key.head, width: key.width, language: key.language)
     }
-    let bodySection = resolveBody(value.body, width: contentWidth)
+    // 並びが未配置（幅 0）の間は本文を組まない（幅が決まれば問い直される）。
+    let bodySection = width > 0 ? resolveBody(value.body, width: contentWidth) : noBody()
     let footerSection: CommitOverviewPicture.Section?
     if let footer = value.footer {
       let footerHovered = hovered == .reload ? hovered : nil
@@ -138,16 +137,15 @@ final class CommitOverviewZone: EditorDiffLead {
   }
 
   private func resolveBody(_ body: String, width: CGFloat) -> CommitOverviewPicture.Section? {
-    guard !body.isEmpty else {
-      lastBody = nil
-      return nil
-    }
-    guard let built = bodies.body(body, width: width) else {
-      lastBody = nil
-      return nil
-    }
+    guard !body.isEmpty, let built = bodies.body(body, width: width) else { return noBody() }
     lastBody = built
     return CommitOverviewPicture.Section(layer: built.layer, height: built.height)
+  }
+
+  /// 本文を出さない（最後に載せた本文を捨てる）。
+  private func noBody() -> CommitOverviewPicture.Section? {
+    lastBody = nil
+    return nil
   }
 
   private func bodiesDidFinish() {
@@ -193,19 +191,10 @@ final class CommitOverviewZone: EditorDiffLead {
     redraw()
   }
 
-  private func advance(forceRedraw: Bool) {
-    let nextNow = Date()
-    let previousAgo = lastAuthoredAgo
-    now = nextNow
-    if forceRedraw {
-      redraw()
-      return
-    }
-    let authoredAt = summary.authoredAt ?? store.detail(oid: summary.oid)?.authoredAt
-    let nextAgo = authoredAt.map { ElapsedText.ago($0, now: nextNow, language: language()) }
-    if nextAgo != previousAgo {
-      redraw()
-    }
+  /// 相対の時刻を進めて描き直させる。
+  private func advance() {
+    now = Date()
+    redraw()
   }
 
   private func cached<Key: Equatable>(
