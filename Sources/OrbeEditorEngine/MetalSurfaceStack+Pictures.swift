@@ -30,23 +30,28 @@ extension MetalSurfaceStack {
   }
 
   /// 絵だけの区画の絵は、高さが変わったときだけ区画の列を置き直す（高さが同じなら、絵の材料だけを渡す——仕事が区画の数に
-  /// 依らない）。
+  /// 依らない）。高さか当たりが変われば、その場でポインタを引き直す（絵の持ち主は、描き直させた処理の中でホバーの変化を
+  /// 受け取る）。
   func redrawZone(_ zone: SurfaceZone) {
     guard let index = indexByZone[ObjectIdentifier(zone)] else { return }
-    let section = sections[index]
-    if case .picture(let entry) = section.body, entry.zone === zone {
-      if repaint(entry, width: entry.width) {
-        unmeasured?.insert(index)
-        listDirty = true
-      }
-    } else if let entry = headers[index] {
-      repaint(entry, width: entry.width)
+    let entry: ZoneEntry
+    let isPicture: Bool
+    if case .picture(let picture) = sections[index].body, picture.zone === zone {
+      (entry, isPicture) = (picture, true)
+    } else if let header = headers[index] {
+      (entry, isPicture) = (header, false)
     } else {
       return
     }
+    let previous = entry.hits
+    let resized = repaint(entry, width: entry.width)
+    if resized, isPicture {
+      unmeasured?.insert(index)
+      listDirty = true
+    }
     keepImages()
     invalidate()
-    if !hovering { place.viewIfLoaded?.refreshPointer() }
+    if resized || !entry.hits.hasSameTargets(as: previous) { place.refreshPointerNow() }
   }
 
   /// 並びの幅が変わった——絵だけの区画と、描いている見出しの絵を問い直す。
@@ -141,27 +146,21 @@ extension MetalSurfaceStack {
     ranges(at: shownPosition.y).nearby.map { sections[$0].id }
   }
 
-  /// 今の位置で、近くの区画の見出しの絵を問い、見えている区画か近くの区画が変わっていれば載せる側へ知らせる。
-  /// 描いている見出しの登録が変わっていれば true を返す。
-  @discardableResult
-  func refreshSections() -> Bool {
-    let y = shownPosition.y
-    let headersChanged = paintHeaders(at: y)
+  /// 位置 `y` で、近くの区画の見出しの絵を問い、見えている区画か近くの区画が変わっていれば載せる側へ知らせる。
+  func refreshSections(at y: Double) {
+    paintHeaders(at: y)
     if isDirty { place.flushLater() }
     let (visible, nearby) = ranges(at: y)
     let previous = announced
     if previous.list == listRevision, previous.visible == visible, previous.nearby == nearby {
-      return headersChanged
+      return
     }
     let next = AnnouncedSections(
       list: listRevision, visible: visible, nearby: nearby,
       visibleIDs: visible.map { sections[$0].id }, nearbyIDs: nearby.map { sections[$0].id })
     announced = next
-    if previous.visibleIDs == next.visibleIDs, previous.nearbyIDs == next.nearbyIDs {
-      return headersChanged
-    }
+    if previous.visibleIDs == next.visibleIDs, previous.nearbyIDs == next.nearbyIDs { return }
     delegate?.stackDidChangeSections(self)
-    return headersChanged
   }
 
   func scroll(toSection id: AnyHashable, motion: ScrollMotion) {

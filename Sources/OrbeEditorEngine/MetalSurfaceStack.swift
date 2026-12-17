@@ -55,11 +55,15 @@ final class MetalSurfaceStack: SurfaceStack {
   var sectionsRevision = 0
   /// 区画の上端と高さ（→ `geometry`）と、それを最後に合わせたときの鍵。
   private var measured: (key: [Int], geometry: StackGeometry)?
+  /// 区画の上端と高さを合わせ直すたびに進む版。
+  private(set) var geometryVersion = 0
   /// 次に合わせるときに高さを測り直す区画（載っている面の区画のほかに。nil なら全部を測り直す）。
   var unmeasured: Set<Int>?
   /// 最後に出した区画の列と上端（見えている先頭を保つずらしの起点）と範囲。
   private(set) var committed: CommittedSections?
   private(set) var committedLimits: LimitsUpdate?
+  /// 出した回数。
+  private(set) var flushes = 0
   /// 出す前の、並びに置いた位置（→ `placePosition` / `placeGlide`）。
   var pendingPosition: PendingPosition?
   /// 出す前の相対縦スクロール補正量（→ `adjustScroll(by:)`）。
@@ -83,8 +87,6 @@ final class MetalSurfaceStack: SurfaceStack {
   /// 押している並びのもの（見出しと絵の押せる場所・選べる文・境・つまみ）と、ポインタの下の押せる場所。
   var press: StackPress?
   var hoveredButton: StackButton?
-  /// `hover(at:)` の実行中（絵の描き直しが `refreshPointer()` へ再帰するのを防ぐ）。
-  var hovering = false
   /// 境を強調表示するか（ドラッグ中またはポインタが `.divider` 当たり上にある間）。
   var dividerHighlighted = false
   /// ポインタの位置（並びの view の座標。並びの外なら nil）。
@@ -182,6 +184,7 @@ final class MetalSurfaceStack: SurfaceStack {
     if looks { appearanceDidChange() }
     listDirty = true
     invalidate()
+    place.markPointerDirty()
   }
 
   /// 面 `surface` へ、区画の中の幅と並びの高さ・倍率・色空間を渡す（`force` でなければ、面の大きさが
@@ -262,6 +265,7 @@ final class MetalSurfaceStack: SurfaceStack {
     }
     measured = (key, geometry)
     unmeasured = []
+    geometryVersion += 1
     return geometry
   }
 
@@ -303,6 +307,7 @@ final class MetalSurfaceStack: SurfaceStack {
         key: key, list: listRevision, ids: ids, sections: placeList, geometry: geometry)
     }
     committedLimits = limits
+    flushes += 1
     glideTarget = nextGlideTarget
     pendingPosition = nil
     pendingScrollDeltaY = 0

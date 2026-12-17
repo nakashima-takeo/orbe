@@ -20,7 +20,7 @@ final class SurfaceStackPositionTests: EngineTestCase {
   private func place(_ stack: MetalSurfaceStack, y: Double) {
     stack.place.scroll.commit(
       ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, position: SIMD2(0, y)))
-    for surface in stack.mounted { surface.refreshViewport() }
+    stack.place.scrollDidAdvance()
   }
 
   func testViewportIsTheIntersectionWithTheStack() throws {

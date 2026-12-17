@@ -86,7 +86,7 @@ extension SurfaceZonesTests {
     XCTAssertEqual(shape(CGPoint(x: 10, y: 10)), .iBeam, "ほかに当たらない所")
   }
 
-  /// Orbe の操作（選択を置く）が引き直したホバーで押せる場所から出ても、変化はその周の終わりに 1 回で出る——出入りが
+  /// Orbe の操作（絵を描き直させる）が引き直したホバーで押せる場所から出ても、変化はその周の終わりに 1 回で出る——出入りが
   /// 並びの途中で箱へ書かせない。
   func testAHoverChangeFromOrbesCallIsFlushedOnceAtTheEndOfTheTurn() throws {
     let opened = try hostedRows()
@@ -98,7 +98,8 @@ extension SurfaceZonesTests {
     pumpMainOnce()
     let before = surface.material.revision
 
-    surface.selectedRange = NSRange(location: 1, length: 2)
+    thread.comment = "描き直した本文"
+    surface.redrawZone(thread)
 
     XCTAssertEqual(
       thread.events.last, .exited(ThreadZone.resolve), "前提: key でない窓ではポインタを持たず、押せる場所から出る")

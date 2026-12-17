@@ -112,9 +112,12 @@ final class MetalTextSurface: TextSurface {
   /// 主（→ `Primary`）と、絵の差し込みの文が主の間の、その文の選択。
   var primary = Primary.body
   var zoneSelection: ZoneTextSelection?
-  /// ポインタの下の押せる場所と、ホバーを知らせている最中か。
+  /// ポインタの下の押せる場所。
   var hoveredButton: HoveredButton?
-  var hovering = false
+  /// 絵の差し込みの当たりか表示の構成が変わるたびに進む版と、最後に確定したときのポインタの下の当たりを決める面の形
+  /// （→ `PointerLayout`）。
+  var pointerTargets = 0
+  var pointerLayout: PointerLayout?
   /// 取引の中で、絵の高さが並びの高さと違う絵の差し込みを写した（取引の終わりに並びを組み直す）。
   var zoneHeightsChanged = false
   /// 取引の中で、絵の差し込みを置いたか外したか、写した絵の高さが変わった（取引の終わりに、相手の面の

@@ -47,8 +47,6 @@ struct Transaction {
   var foldsSettled = false
   /// この取引で本文の場への利用者操作（押下・キーボード操作・IME 入力）が起きた。
   var bodyInteracted = false
-  /// この取引で構成・並びの差し替え前にポインタ応答要素があった（除去後もカーソルとホバーを引き直す）。
-  var refreshesPointer = false
   /// 取引の前の焦点と主。
   let focused: Bool
   let primary: Primary
@@ -128,10 +126,11 @@ extension MetalTextSurface {
   /// 閉じた取引を確定する——縦の並びの差し込みの高さか折り返し（`rewrapped` は、折り返しを置き直したときの、置き直す前の
   /// 並び）が変わっていれば、見えている先頭の行を保つずらし・範囲・見せ方の縦の位置・材料の書き込み（写し・行の印・
   /// 変わった行・縦の並び・カーソル・入力欄・打鍵の時刻・横の「見えるところまで」）を出す前の状態に積む。箱へは出す
-  /// 1 か所（`flush`）が位置を先・材料を後の順で 1 回で書く。面の外は呼ばず、載せる側と入力の仕組みへ知らせること
-  /// （→ `announce`）を返す。
+  /// 1 か所（`flush`）が位置を先・材料を後の順で 1 回で書く。位置は確定の間の並びの見せ方 `shown` から決める。ポインタの下の
+  /// 当たりを動かす変化（縦の並び・行の数・絵の差し込みの当たり・表示の構成）があれば、ポインタを引き直す印を付ける。面の外は
+  /// 呼ばず、載せる側と入力の仕組みへ知らせること（→ `announce`）を返す。
   func settle(
-    _ finished: Transaction, rewrapped: RowLayout?, partner: PartnerRows?
+    _ finished: Transaction, rewrapped: RowLayout?, partner: PartnerRows?, shown: StackShownCache
   ) -> Announcement? {
     guard let change = bodySite.change else { return nil }
     // 見せる区間は、置き直した後の縦の並びの段で求める。
@@ -149,9 +148,13 @@ extension MetalTextSurface {
     let text = change.content?.text ?? currentContent?.text
     if change.remeasure, let content = change.content { pending.remeasure = content.version }
     let lineCount = text?.lineCount ?? 1
-    settleRows(finished, lineCount: lineCount, rewrapped: rewrapped, partner: partner)
+    settleRows(
+      finished, lineCount: lineCount, rewrapped: rewrapped, partner: partner, shown: shown)
     pending.limits = limits(lineCount: lineCount)
-    if let p = position(after: finished, span: span, lineCount: lineCount) {
+    let layout = PointerLayout(rows: rows.version, lineCount: lineCount, targets: pointerTargets)
+    let reshaped = layout != pointerLayout
+    pointerLayout = layout
+    if let p = position(after: finished, span: span, lineCount: lineCount, shown: shown) {
       stack?.place(p, from: self, glide: finished.glide)
     }
     if let content = change.content { pending.content = content }
@@ -167,8 +170,7 @@ extension MetalTextSurface {
     return Announcement(
       selectionChanged: selectionChanged,
       composing: composing || primarySite?.editor.isComposing == true,
-      bodyInteracted: finished.bodyInteracted,
-      refreshesPointer: finished.refreshesPointer)
+      bodyInteracted: finished.bodyInteracted, reshaped: reshaped)
   }
 
   /// 本文の場の確定を材料へ書く 1 つの書き込み——取引の書き込み・写し・行の印・変わった行・打鍵の時刻・横の「見えるところ
@@ -266,10 +268,11 @@ extension MetalTextSurface {
   /// 置き直す前の並び）が変わっていれば（位置を頼んだ取引でなければ）見えている先頭の
   /// 所を同じ位置に保ち、変わった並びを材料への書き込みに積む。
   private func settleRows(
-    _ finished: Transaction, lineCount: Int, rewrapped: RowLayout?, partner: PartnerRows?
+    _ finished: Transaction, lineCount: Int, rewrapped: RowLayout?, partner: PartnerRows?,
+    shown: StackShownCache
   ) {
     if let before = finished.anchor ?? rewrapped, finished.scrollTo.y == nil {
-      keepFirstVisibleLine(from: before, lineCount: lineCount, partner: partner)
+      keepFirstVisibleLine(from: before, lineCount: lineCount, partner: partner, shown: shown)
       stack?.shiftGlideOffset(from: self) { offset in
         rowShift(at: offset, from: before, lineCount: lineCount, partner: partner)
       }
@@ -280,12 +283,15 @@ extension MetalTextSurface {
     pending.writes.append { $0.rows = rows }
   }
 
-  /// 確定した取引を知らせる——選択（変わったとき）・見えている範囲・変換中なら文字の座標・本文操作。
-  func announce(_ announcement: Announcement) {
+  /// 確定した取引を知らせる——選択（変わったとき）・見えている範囲（確定の間の並びの見せ方 `shown` から）・変換中なら文字の
+  /// 座標・本文操作。ポインタの下の当たりを変えたなら、その場でポインタを引き直す（絵の持ち主は、描き直させた取引の中で
+  /// ホバーの変化を受け取る）。
+  func announce(_ announcement: Announcement, shown: StackShownCache) {
     if announcement.selectionChanged { delegate?.surfaceDidChangeSelection(self) }
-    refreshViewport(forcePointer: announcement.refreshesPointer)
+    refreshViewport(in: shown)
     if announcement.composing { inputMethodCoordinatesDidChange() }
     if announcement.bodyInteracted { stack?.bodyDidInteract(on: self) }
+    if announcement.reshaped { place?.refreshPointerNow() }
   }
 
   /// 変換の文字の座標が変わった（候補窓を追従させる）。変換中と変換の終わりだけ知らせる。選択の変化の知らせ
@@ -302,12 +308,21 @@ struct PartnerRows {
   let now: RowLayout
 }
 
-/// 確定した取引が、載せる側と入力の仕組みへ知らせること——選択が変わったか・変換中か・本文を操作したか・ポインタの引き直しが要るか。
+/// 確定した取引が、載せる側と入力の仕組みへ知らせること——選択が変わったか・変換中か・本文を操作したか・ポインタの下の
+/// 当たりを変えたか。
 struct Announcement {
   var selectionChanged: Bool
   var composing: Bool
   var bodyInteracted: Bool
-  var refreshesPointer: Bool
+  var reshaped: Bool
+}
+
+/// ポインタの下の当たりを決める面の形——縦の並びの版・行の数・絵の差し込みの当たりと表示の構成の版。前の確定から変われば、
+/// 確定を知らせるときにポインタを引き直す。
+struct PointerLayout: Equatable {
+  let rows: Int
+  let lineCount: Int
+  let targets: Int
 }
 
 /// 絵の差し込み `zone` の中の縦の範囲（絵の座標、pt）。

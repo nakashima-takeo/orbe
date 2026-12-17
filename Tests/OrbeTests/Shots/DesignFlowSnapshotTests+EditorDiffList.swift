@@ -111,8 +111,7 @@ private final class ListStage {
     let stack = try stack()
     stack.place.scroll.commit(
       ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, position: SIMD2(0, y)))
-    for surface in stack.mounted { surface.refreshViewport() }
-    stack.refreshSections()
+    stack.place.scrollDidAdvance()
     try settle()
   }
 

@@ -22,6 +22,14 @@ final class SurfacePlace {
   private var loadedView: MetalTextView?
   /// 面自身の入力の処理の入れ子の深さ（→ `inputScope`）。
   var inputDepth = 0
+  /// ポインタの処理の入れ子の深さ（→ `pointerScope`）と、出す 1 か所でポインタを引き直す印。
+  var pointerDepth = 0
+  var pointerDirty = false
+  /// 位置が変わった後の道を最後に通したときの鍵と、最後にポインタを引き直した位置と区画の上端（→ `syncAfterPositionChange`）。
+  var synced: PositionKey?
+  var pointerSynced: PointerKey?
+  /// 最後にポインタを引いたとき、ポインタの下で当たりの変わりうるものかホバーの状態を持っていた（→ `refreshPointerIfDirty`）。
+  var pointerTargetsHeld = false
   /// view が窓の key で first responder（キーの行き先の面に焦点がある）。
   private(set) var isFocused = false
   /// 主を持つもの。キー・IME・コマンドのセレクタ・メニューの有効判定・コピーと、キーの行き先の
@@ -210,8 +218,8 @@ final class SurfacePlace {
     }
   }
 
-  /// スクロールの出来事（面自身の入力）をその場で箱の物理へ当てて描画スレッドを起こし、見えている範囲をその場で知らせ、
-  /// それへの反応は処理の終わりで出す。当てた位置は当てた時点で描画スレッドから見えるので、起こすのを処理の終わりまで
+  /// スクロールの出来事（面自身の入力）をその場で箱の物理へ当てて描画スレッドを起こし、位置が変わった後の道をその場で
+  /// 通し、それへの反応は処理の終わりで出す。当てた位置は当てた時点で描画スレッドから見えるので、起こすのを処理の終わりまで
   /// 待たない（待つと、main が詰まった後にまとめて届いた出来事の分だけ、起こされたコマが組む行が増える）。先に置いて
   /// まだ出していない位置と範囲があれば、出来事より前のことなので先に出す。
   func scroll(_ input: ScrollInput) {
@@ -224,7 +232,7 @@ final class SurfacePlace {
       guard scroll.apply(input) else { return }
       stack.glideTarget = nil
       wake()
-      refreshScrolledViewports()
+      syncAfterPositionChange()
       stack.notifyGlideEndedIfNeeded()
     }
   }
@@ -235,41 +243,20 @@ final class SurfacePlace {
   }
 
   /// 描画スレッドだけが変える位置と範囲（端への戻り・目的地への送り・組んだ行で伸びた横の範囲・入力欄の横の送り）が
-  /// 変わった。着地済みの目的地を捨て、見えている範囲・区画を更新し、送りが終わっていれば知らせ、入力欄で変換していれば
-  /// 候補窓を追従させる。
+  /// 変わった。着地済みの目的地を捨て、位置が変わった後の道を通し、送りが終わっていれば知らせ、入力欄で変換していれば
+  /// 候補窓を追従させる。それへの反応は処理の終わりで出す。
   func scrollDidAdvance() {
-    let now = CACurrentMediaTime()
-    stack.pruneGlideTarget(at: now)
-    refreshScrolledViewports()
-    stack.notifyGlideEndedIfNeeded(at: now)
-    for surface in surfaces {
-      if let site = surface.primarySite, !site.isBody, site.editor.isComposing {
-        site.inputMethodCoordinatesDidChange()
+    inputScope {
+      let now = CACurrentMediaTime()
+      stack.pruneGlideTarget(at: now)
+      syncAfterPositionChange()
+      stack.notifyGlideEndedIfNeeded(at: now)
+      for surface in surfaces {
+        if let site = surface.primarySite, !site.isBody, site.editor.isComposing {
+          site.inputMethodCoordinatesDidChange()
+        }
       }
     }
-  }
-
-  /// 載っている全画面の見えている範囲を同期し、いずれかの面がポインタを再同期したかを返す。
-  func refreshMountedViewports() -> Bool {
-    var refreshedPointer = false
-    for surface in surfaces {
-      refreshedPointer = surface.refreshViewport() || refreshedPointer
-    }
-    return refreshedPointer
-  }
-
-  /// スクロール後の見えている範囲・区画・並び側のポインタ（見出し・絵区画）を同期する。
-  func refreshScrolledViewports() {
-    let refreshedPointer = refreshMountedViewports()
-    let headersChanged = stack.refreshSections()
-    refreshStackPointerAfterScroll(alreadyRefreshed: refreshedPointer && !headersChanged)
-  }
-
-  /// 並び側に描いている見出し・絵区画・ホバー中ボタンがあり、かつポインタまたはホバー中ボタンがあるときにポインタを再同期する
-  /// （既に `mounted` 側で再同期済みなら重複を避け、Files の `DocumentStack` へ毎フレーム波及させない）。
-  func refreshStackPointerAfterScroll(alreadyRefreshed: Bool) {
-    guard !alreadyRefreshed, !stack.hovering, stack.needsStackPointerRefreshOnScroll else { return }
-    viewIfLoaded?.refreshPointer()
   }
 
   // MARK: - 撮影

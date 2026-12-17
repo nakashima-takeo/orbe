@@ -16,9 +16,7 @@ extension MetalTextSurface {
     let placesRows = !holds(rows)
     if !placesRows { retarget(rows) }
     guard placesPresentation || placesRows else { return }
-    let hadInteractiveTargets = hasInteractivePointerTargets
     transact {
-      if hadInteractiveTargets { transaction?.refreshesPointer = true }
       if placesPresentation { placePresentation(presentation, willReplaceRows: placesRows) }
       if placesRows { placeRows(rows) }
     }
@@ -209,6 +207,7 @@ extension MetalTextSurface {
     let previousRowBands = self.presentation.rowBands
     transact {
       self.presentation = presentation
+      pointerTargets += 1
       let placing = arrangement.placing
       arrangement = SurfaceArrangement(presentation)
       arrangement.placing = placing
@@ -331,11 +330,13 @@ extension MetalTextSurface {
   /// 段が、項目の高さのうち段の数を超える所（字の無い段）なら、その段の字は、相手の面
   /// （`partner`）の、同じ順番の項目に在る——相手の面の、取引の前の折り返しでその段の頭の字を引き、今の折り返しでその字を
   /// 含む段を引く（引けなければ、同じ段の番号）。
-  func keepFirstVisibleLine(from before: RowLayout, lineCount: Int, partner: PartnerRows?) {
+  func keepFirstVisibleLine(
+    from before: RowLayout, lineCount: Int, partner: PartnerRows?, shown: StackShownCache
+  ) {
     let shiftsPending = stack?.hasPendingInstantPosition == true
-    let (position, limits) = scrollState(applyingPendingPlace: shiftsPending)
-    let top = limits.clampedY(position)
-    guard limits.viewport.y > 0, top > 0 else { return }
+    let view = surfaceView(in: shown, applyingPendingPlace: shiftsPending)
+    let top = view.limits.clampedY(view.position)
+    guard view.limits.viewport.y > 0, top > 0 else { return }
     let dy = rowShift(at: top, from: before, lineCount: lineCount, partner: partner)
     guard dy != 0 else { return }
     if shiftsPending, let stack {

@@ -97,7 +97,7 @@ extension SurfaceFoldsTests {
     XCTAssertEqual(shot.rgb(onRight.x, onRight.y), [0, 0, 255], "地")
 
     window.pointer = stack.place.view.convert(band, to: nil)
-    left.surface.refreshPointer()
+    stack.place.view.refreshPointer()
     XCTAssertEqual(left.surface.drawn.foldHover, 0)
     XCTAssertEqual(right.surface.drawn.foldHover, 0, "相手の面の同じ添字の帯")
     shot = try stack.pixelShot()

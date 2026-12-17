@@ -17,6 +17,12 @@ enum StackHit {
   case thumb(StackThumb.Axis)
   /// 空き・見出しだけの区画の下・区画の無い所。
   case none
+
+  /// 区画の中身の面（面でなければ nil）。
+  var surface: MetalTextSurface? {
+    if case .surface(let surface) = self { return surface }
+    return nil
+  }
 }
 
 /// 見出しか絵だけの区画の押せる場所（絵と id で引く）。

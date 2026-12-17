@@ -126,16 +126,14 @@ extension DesignFlowSnapshotTests {
     let y = stack.geometry.top(index)
     stack.place.scroll.commit(
       ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, position: SIMD2(0, y)))
-    for surface in stack.mounted { surface.refreshViewport() }
-    stack.refreshSections()
+    stack.place.scrollDidAdvance()
     settleOverlap(pane)
     // 上の区画の高さが確定して位置がずれた場合はもう一度頭へ合わせる。
     let aligned = stack.geometry.top(index)
     if abs(aligned - y) > 0.5 {
       stack.place.scroll.commit(
         ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, position: SIMD2(0, aligned)))
-      for surface in stack.mounted { surface.refreshViewport() }
-      stack.refreshSections()
+      stack.place.scrollDidAdvance()
       settleOverlap(pane)
     }
   }

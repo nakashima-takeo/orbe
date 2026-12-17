@@ -262,7 +262,7 @@ extension SurfaceActionGutterTests {
   }
 
   /// ポインタを動かさずに `setPresentation` や `setSections` でボタン構成・区画を差し替えると、
-  /// 取引確定後の `refreshPointer()` でホバーと `dividerHighlighted` が即座に再評価される（不動解除保証）。
+  /// 取引の確定か出す 1 か所の引き直しでホバーと `dividerHighlighted` が再評価される（不動解除保証）。
   func testStationaryPointerReevaluatesHoverAfterPresentationAndSectionReplacement() throws {
     let pairSize = CGSize(width: 200, height: 220)
     let left = try open("line0\nline1\n", name: "a.txt", size: pairSize, placed: false)
@@ -368,8 +368,7 @@ extension SurfaceActionGutterTests {
       movedShot.rgb(pairSize.width + 30, trailingPt.y), [0, 255, 0],
       "mouseMoved 経由のホバーが非 key 窓の再入で消えずホバー色（緑）で描かれる")
 
-    // stack.hover(at:) 直接経路（view.refreshingPointer == false）でも hoverFromPairDivider の再入ガードが
-    // 効き、取引確定の refreshPointer() で非 key 窓のホバー解除に上書きされない。
+    // stack.hover(at:) 直接経路でも、ホバーを移す間の確定は引き直しの印を付けず、非 key 窓のホバー解除に上書きされない。
     setup.stack.hover(at: nil)
     left.surface.hover(at: nil)
     setup.stack.flush()

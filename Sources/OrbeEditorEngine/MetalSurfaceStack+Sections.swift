@@ -88,7 +88,6 @@ extension MetalSurfaceStack {
     sectionsRevision += 1
     listDirty = true
     invalidate()
-    place.viewIfLoaded?.refreshPointer()
   }
 
   /// 区画 `sections` に載っている面と、左右の面の対。
