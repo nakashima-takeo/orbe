@@ -56,7 +56,8 @@ extension HarnessStreamModel {
         }
         collector.nextDiff[key] = result
         return result
-      }
+      },
+      sessionKind: sessionsById[sessionId]?.kind
     )
   }
 

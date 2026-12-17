@@ -265,6 +265,8 @@ struct HarnessSessionStreamData {
   let streamingCaretItemId: String?
   /// 固定時刻プレビュー（点滅・光流などの時間変化を静止描画する）か。
   let isStaticPreview: Bool
+  /// 発話カードの着地ハイライトだけを末端で購読するための参照。
+  let turnSpine: HarnessTurnSpineModel
   let scrollRequest: HarnessScrollRequest?
   let isLogExpanded: (String) -> Bool
   let onToggleLog: (String) -> Void
@@ -272,6 +274,8 @@ struct HarnessSessionStreamData {
   let onItemVisibilityChange: (String, Bool) -> Void
   let onUserScrollStart: () -> Void
   let onBottomPinChange: (Bool) -> Void
+  /// 実測の下端到達状態（初回を含む）。
+  let onNearBottomChange: (Bool) -> Void
   let onConsumeScrollRequest: (UInt64) -> Void
 }
 

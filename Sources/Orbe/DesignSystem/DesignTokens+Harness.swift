@@ -71,7 +71,8 @@ extension Theme.Color {
   static let harnessSendIdleFg = harnessDynAB(
     light: (0x6d43d8, 1), dark: (0xb996ff, 1))
 
-  private static func harnessDynAB(
+  /// ハーネストークンの dark / light 動的色（`DesignTokens+HarnessTurnSpine.swift` も共用）。
+  static func harnessDynAB(
     light: (Int, CGFloat), dark: (Int, CGFloat)
   ) -> NSColor {
     NSColor(name: nil) { ap in

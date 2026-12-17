@@ -15,6 +15,7 @@ enum HarnessStreamEntryMapper {
     let sessionWaits: [HarnessWait]
     let markdownBlocks: (String) -> [PrCommentBlock]
     let diffResult: (String?, String) -> HarnessDiffResult
+    var sessionKind: HarnessAgentKind?
   }
 
   struct CommittedProjection {
@@ -24,9 +25,11 @@ enum HarnessStreamEntryMapper {
     let nextEntryIndex: Int
     /// 確定末尾でまだ閉じていない作業区間（後続の進行中作業ステップと 1 グループへ合流させる）。
     let trailingOpenWorkRun: OpenWorkRun?
+    /// ターンごとの確定メタ（`turnAnchorIDs` と同数・同順）。
+    let turnRecords: [CommittedTurnRecord]
 
     static let empty = CommittedProjection(
-      items: [], turnAnchorIDs: [], nextEntryIndex: 0, trailingOpenWorkRun: nil)
+      items: [], turnAnchorIDs: [], nextEntryIndex: 0, trailingOpenWorkRun: nil, turnRecords: [])
 
     /// 進行中由来のアイテムへ付ける所属ターン番号（確定末尾の最終ターン）。
     var lastTurnIndex: Int? { turnAnchorIDs.isEmpty ? nil : turnAnchorIDs.count - 1 }
@@ -45,6 +48,7 @@ enum HarnessStreamEntryMapper {
     let latestGroupMembershipByChild: [String: Int]
     let latestAskParentIndex: Int?
     let latestChildQuestionIdByChild: [String: String]
+    let firstHandoffFromKind: HarnessAgentKind?
 
     func hasGroupDiscard(after index: Int) -> Bool {
       groupDiscardIndices.contains { $0 > index }
@@ -102,8 +106,10 @@ enum HarnessStreamEntryMapper {
     let scan = scanEntries(entries, isRootSession: context.isRootSession)
     var builder = CommittedItemsBuilder()
     var openRun: OpenWorkRun?
+    var turns = TurnRecordCollector(initialKind: scan.firstHandoffFromKind ?? context.sessionKind)
 
     for (entryIndex, entry) in entries.enumerated() {
+      turns.observe(entry: entry)
       switch mapEntry(entry, at: entryIndex, scan: scan, context: context) {
       case .workStep(let step):
         var run = openRun ?? OpenWorkRun(startEntryIndex: entryIndex)
@@ -117,6 +123,7 @@ enum HarnessStreamEntryMapper {
           openRun = nil
         }
         builder.append(pieces)
+        turns.observe(pieces: pieces)
       }
     }
     if let run = openRun {
@@ -126,7 +133,8 @@ enum HarnessStreamEntryMapper {
       items: builder.items,
       turnAnchorIDs: builder.turnAnchorIDs,
       nextEntryIndex: entries.count,
-      trailingOpenWorkRun: openRun
+      trailingOpenWorkRun: openRun,
+      turnRecords: turns.records
     )
   }
 
@@ -138,11 +146,14 @@ enum HarnessStreamEntryMapper {
     var latestMembership: [String: Int] = [:]
     var latestAskParent: Int?
     var latestChildQuestions: [String: String] = [:]
+    var firstHandoffFromKind: HarnessAgentKind?
 
     for (index, entry) in entries.enumerated() {
       switch entry {
       case .connected:
         if firstConnected == nil { firstConnected = index }
+      case .parentHandoff(let handoff):
+        if firstHandoffFromKind == nil { firstHandoffFromKind = handoff.fromKind }
       case .groupDelivered(let group, let children):
         deliveriesByGroup[group, default: []].append(
           GroupDeliveryRecord(index: index, children: Set(children)))
@@ -178,7 +189,8 @@ enum HarnessStreamEntryMapper {
       latestGroupHeldIndex: latestHeldByGroup,
       latestGroupMembershipByChild: latestMembership,
       latestAskParentIndex: latestAskParent,
-      latestChildQuestionIdByChild: latestChildQuestions
+      latestChildQuestionIdByChild: latestChildQuestions,
+      firstHandoffFromKind: firstHandoffFromKind
     )
   }
 
@@ -316,58 +328,6 @@ extension HarnessStreamEntryMapper {
     return makeLog(
       id: id, dot: .done, verb: .raw("Model"), main: .raw(main),
       note: .key(.harnessLogNoteModelSwitched))
-  }
-
-  static func mapApprovalPolicy(
-    id: String,
-    entry: HarnessApprovalPolicyEntry
-  ) -> HarnessStreamLogItem {
-    let safeRequested = HarnessTextSanitizer.sanitizeOptionalTitle(entry.requestedMode)
-    let safeApplied = HarnessTextSanitizer.sanitizeOptionalTitle(entry.appliedMode)
-    let dot: HarnessStreamLogItem.DotKind
-    let main: HarnessDisplayText
-    let note: HarnessDisplayText
-    switch entry.result {
-    case .switched:
-      dot = entry.appliesOnNextTurn ? .warning : .done
-      if let safeApplied, let safeRequested, safeApplied != safeRequested {
-        main = .joined(separator: " · ", [.key(entry.policy.labelKey), .raw(safeApplied)])
-      } else {
-        main = .key(entry.policy.labelKey)
-      }
-      note = .key(
-        entry.appliesOnNextTurn
-          ? .harnessLogNoteApprovalSwitchedNextTurn
-          : .harnessLogNoteModelSwitched
-      )
-    case .fallback:
-      dot = .warning
-      let arrow = [safeRequested, safeApplied].compactMap { $0 }.joined(separator: " → ")
-      main =
-        arrow.isEmpty
-        ? .key(entry.policy.labelKey)
-        : .joined(separator: " · ", [.key(entry.policy.labelKey), .raw(arrow)])
-      note = .key(.harnessLogNoteModelFallback)
-    case .rejected:
-      dot = .failure
-      main = .key(entry.policy.labelKey)
-      note = .key(.harnessLogNoteModelRejected)
-    }
-    var body = BodyBuilder()
-    if let err = entry.error { body.appendCode(err) }
-    body.appendDetailLine(.formatKey(.harnessLogDetailApprovalPolicy, entry.policy.labelKey))
-    if let safeRequested {
-      body.appendDetailLine(.formatString(.harnessLogDetailRequestedMode, safeRequested))
-    }
-    if let safeApplied {
-      body.appendDetailLine(.formatString(.harnessLogDetailAppliedMode, safeApplied))
-    }
-    if entry.appliesOnNextTurn {
-      body.appendDetailLine(.key(.harnessLogDetailApprovalNextTurn))
-    }
-    return makeLog(
-      id: id, dot: dot, verb: .key(.harnessLogVerbApprovalPolicy), main: main, note: note,
-      bodyBlocks: body.build())
   }
 }
 
