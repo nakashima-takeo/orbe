@@ -125,6 +125,8 @@ extension HarnessEntry: Codable {
     case type, text, id, title, kind, status, content, output
     case resumed, agent, version, role, roleSource, systemPromptDelivery, tools
     case allowedSkills, allowedRoles, model, exited, items
+    case fromKind, fromModel, toKind, toModel, recentTurnCount
+    case changedFiles, totalChangedFileCount, resumableChildren, totalResumableChildCount
     case skill, args, child, childKind, group, assigned
     case question, questions, answers, tool, error, reason
     case waitingFor, waitingChildren, children, result, requested, current, options
@@ -309,6 +311,8 @@ extension HarnessEntry: Codable {
           appliesOnNextTurn: try c.decodeIfPresent(Bool.self, forKey: .appliesOnNextTurn) ?? false
         )
       )
+    case "parent-handoff":
+      return .parentHandoff(try HarnessParentHandoffEntry.decode(from: c))
     case "deadlock":
       return .deadlock(
         waitingChildren: try c.decode([String].self, forKey: .waitingChildren)

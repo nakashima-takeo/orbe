@@ -83,6 +83,7 @@ final class HarnessConversationDatabase {
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(conversation_id, id) DO UPDATE SET
+        kind = CASE WHEN id = 's1' THEN excluded.kind ELSE kind END,
         model = excluded.model,
         agent_session_id = excluded.agent_session_id
       """,

@@ -45,13 +45,13 @@ extension HarnessStreamStateAndMappingTests {
   /// `.skill` は先頭 `/skill` タグと引数を分離する。
   func testDeliveredChildReportsOnlyExposeOpenActionForValidKnownSessionPrefix() throws {
     // 1. 先頭セッション ID 抽出の厳密境界。
-    XCTAssertEqual(HarnessStreamEntryMapper.extractLeadingSessionId(from: "s2（plan）完了"), "s2")
-    XCTAssertEqual(HarnessStreamEntryMapper.extractLeadingSessionId(from: "s12 failed"), "s12")
-    XCTAssertEqual(HarnessStreamEntryMapper.extractLeadingSessionId(from: "s3"), "s3")
-    XCTAssertNil(HarnessStreamEntryMapper.extractLeadingSessionId(from: "s2_extra 完了"))
-    XCTAssertNil(HarnessStreamEntryMapper.extractLeadingSessionId(from: "s2a 完了"))
-    XCTAssertNil(HarnessStreamEntryMapper.extractLeadingSessionId(from: " s2 完了"))
-    XCTAssertNil(HarnessStreamEntryMapper.extractLeadingSessionId(from: "s 完了"))
+    XCTAssertEqual(HarnessMessages.extractLeadingSessionId(from: "s2（plan）完了"), "s2")
+    XCTAssertEqual(HarnessMessages.extractLeadingSessionId(from: "s12 failed"), "s12")
+    XCTAssertEqual(HarnessMessages.extractLeadingSessionId(from: "s3"), "s3")
+    XCTAssertNil(HarnessMessages.extractLeadingSessionId(from: "s2_extra 完了"))
+    XCTAssertNil(HarnessMessages.extractLeadingSessionId(from: "s2a 完了"))
+    XCTAssertNil(HarnessMessages.extractLeadingSessionId(from: " s2 完了"))
+    XCTAssertNil(HarnessMessages.extractLeadingSessionId(from: "s 完了"))
 
     // 2. 既知セッション照合時のみ openSessionId が付き、休止・親待ち状態も反映される。
     let context = makeMapperContext(

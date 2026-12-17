@@ -201,7 +201,7 @@ extension HarnessStreamModel {
       },
       diffResult: { [weak self] oldText, newText in
         guard let self else { return .empty }
-        if HarnessDiffBuilder.exceedsByteLimit(oldText: oldText, newText: newText) {
+        if HarnessDiffMetrics.exceedsByteLimit(oldText: oldText, newText: newText) {
           return .inputTooLarge
         }
         let key = HarnessDiffCacheKey(oldText: oldText, newText: newText)

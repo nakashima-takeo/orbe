@@ -265,7 +265,7 @@ extension HarnessStreamLifecycleTests {
   /// O(1) 短絡で `.inputTooLarge` を返し、既存の正当な diff キャッシュを追い出さない。
   func testOversizedDiffShortCircuitsWithoutPollutingCommittedDiffCache() throws {
     let smallKey = HarnessDiffCacheKey(oldText: "a\n", newText: "b\n")
-    let hugeText = String(repeating: "x", count: HarnessDiffBuilder.maxInputBytes + 1)
+    let hugeText = String(repeating: "x", count: HarnessDiffMetrics.maxInputBytes + 1)
     let smallTool = HarnessEntry.tool(
       HarnessToolEntry(
         id: "t-small", title: "small.swift", kind: "edit", status: .completed,

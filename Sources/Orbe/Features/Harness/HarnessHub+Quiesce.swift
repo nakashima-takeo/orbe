@@ -54,6 +54,7 @@ extension HarnessHub {
     var recoveredHumans: [HarnessDelivery] = []
     var removedInquiries = false
 
+    rootSession.cancelInFlightHandoff()
     withDatabaseBatch {
       interruptedIds.formUnion(cancelActiveTurns(in: sessionList, cause: .interrupt))
       for session in sessionList { session.cancelReconnecting() }

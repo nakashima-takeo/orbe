@@ -126,13 +126,13 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     return id
   }
 
-  // MARK: - 23 種エントリ往復・UPSERT・閉鎖連動・入力履歴
+  // MARK: - 24 種エントリ往復・UPSERT・閉鎖連動・入力履歴
 
-  /// 全 23 種 `HarnessEntry` が実 DB 往復で完全一致し、`entry_type` タグ一致・
+  /// 全 24 種 `HarnessEntry` が実 DB 往復で完全一致し、`entry_type` タグ一致・
   /// `delivered` の本文 `text` 除外・`undelivered` の本文 `text` 保持を満たす。
   func testAllEntryTypesRoundTripAndDeliveredOmitsPromptText() throws {
-    let entries = Self.allTwentyThreeEntries()
-    XCTAssertEqual(Set(entries.map(\.entryType)).count, 23, "23 種すべてを網羅する")
+    let entries = Self.allTwentyFourEntries()
+    XCTAssertEqual(Set(entries.map(\.entryType)).count, 24, "24 種すべてを網羅する")
     let id = UUID().uuidString
     do {
       let store = openStore()
@@ -298,7 +298,7 @@ final class HarnessConversationStoreTests: OrbeTestCase {
 }
 
 extension HarnessConversationStoreTests {
-  fileprivate static func allTwentyThreeEntries() -> [HarnessEntry] {
+  fileprivate static func allTwentyFourEntries() -> [HarnessEntry] {
     let diff = HarnessACPToolContent.diff(path: "a.swift", oldText: "old", newText: "new")
     let option = HarnessACPSelectOption(value: "fake-large", name: "Large")
     let question = HarnessUserQuestion(
@@ -357,7 +357,7 @@ extension HarnessConversationStoreTests {
       .outcome(.cancelled(cause: .interrupt)),
       .outcome(.failed(reason: "err", waits: [.child("s2")])),
       .cancelled(cause: .exit, waits: [.user("q1")]),
-    ] + approvalPolicyEntries()
+    ] + approvalPolicyEntries() + [parentHandoffEntry()]
   }
 
   fileprivate static func approvalPolicyEntries() -> [HarnessEntry] {
