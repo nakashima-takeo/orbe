@@ -99,6 +99,9 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertTrue(
       HarnessAdapterNPXRunnerFactory.make() is BlockedHarnessAdapterNPXRunner,
       "ハーネスアダプタ npx 導入ランナーは毎テスト遮断 seam へ差し替えられている")
+    XCTAssertTrue(
+      HarnessUsageProviderFactory.make(adapterResolver: .init()) is BlockedHarnessUsageProvider,
+      "プラン残量の未接続時取得は毎テスト遮断 seam へ差し替えられている")
     MainActor.assumeIsolated {
       XCTAssertTrue(
         BrowserToolsServices.make() is BrowserToolsServicesFake,

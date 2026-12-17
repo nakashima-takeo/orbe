@@ -87,6 +87,11 @@ extension HarnessSession {
         MainActor.assumeIsolated {
           self?.handleExit(reason, token: token)
         }
+      },
+      onQuotaStatusUpdate: { [weak self] status in
+        MainActor.assumeIsolated {
+          self?.handleQuotaStatusUpdate(status, token: token)
+        }
       }
     )
   }
@@ -102,6 +107,10 @@ extension HarnessSession {
       latestModelChoice = choice
       if let current = choice?.currentValue { currentModel = current }
       host.onSessionConfigUpdated(self, modelChoice: choice)
+      return
+    }
+    if case .usageUpdate(let usage) = update {
+      applyUsageUpdate(usage, host: host)
       return
     }
     emitEffect(transcript.apply(update, kind: kind, exposedTools: currentExposedTools))

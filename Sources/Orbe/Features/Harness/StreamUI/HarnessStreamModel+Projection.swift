@@ -52,6 +52,8 @@ extension HarnessStreamModel {
       autoScrollToBottomIfPinned(in: sessionId)
     case .liveProgressChanged(let progress):
       handleLiveProgressChanged(progress)
+    case .contextUsageChanged(let sessionId, let usage):
+      applyContextUsageChange(sessionId: sessionId, usage: usage)
     case .sessionsChanged:
       if let body = boundBody { sessions = deriveSessions(from: body) }
       let switchedToRoot = resetInspectedSessionIfMissing()
@@ -60,6 +62,7 @@ extension HarnessStreamModel {
       if switchedToRoot {
         rebuildPendingForDisplayedSession()
       }
+      syncDisplayedContextUsage()
       syncRuntimeSnapshot()
     case .inquiriesChanged:
       inquiries = liveHub?.inquiries ?? []
@@ -75,6 +78,7 @@ extension HarnessStreamModel {
     rebuildCommittedForDisplayedSession()
     rebuildPendingForDisplayedSession()
     rebuildLiveActivity()
+    syncDisplayedContextUsage()
   }
 
   func rebuildCommittedForDisplayedSession() {
@@ -117,6 +121,7 @@ extension HarnessStreamModel {
     applyLiveActivity(.hidden)
     pendingMarkdownSlot = nil
     clearCurrentSessionReuseTables()
+    setDisplayedContextUsage(nil)
   }
 
   private func rebuildDisplayedMetaAndBreadcrumbs() {

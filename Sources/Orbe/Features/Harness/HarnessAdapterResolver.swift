@@ -113,7 +113,20 @@ struct HarnessAdapterResolver: Sendable {
     settings: EffectiveSettings,
     path shellPATH: String
   ) throws -> HarnessAdapterCommand {
-    if let rawCustom = settings[SettingKeys.harnessAdapterCommand(for: kind)] {
+    try resolveCommand(
+      for: kind,
+      customCommand: settings[SettingKeys.harnessAdapterCommand(for: kind)],
+      path: shellPATH
+    )
+  }
+
+  /// 設定済みカスタムコマンド（`nil` は未設定）と解決済み `ShellPATH` から起動コマンドを解決する。
+  func resolveCommand(
+    for kind: HarnessAgentKind,
+    customCommand: String?,
+    path shellPATH: String
+  ) throws -> HarnessAdapterCommand {
+    if let rawCustom = customCommand {
       switch AgentLaunchCommand.normalizeAndCheckSyntax(rawCustom) {
       case .failure(let error):
         throw HarnessAdapterError.invalidCustomCommand(kind, String(describing: error))

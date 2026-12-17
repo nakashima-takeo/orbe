@@ -29,6 +29,7 @@ final class HarnessHub: HarnessSessionHost {
     let cancelGrace: TimeInterval
     let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
     let onFatal: ((String) -> Void)?
+    let onUsageSignal: ((HarnessUsageSignal) -> Void)?
   }
 
   let conversationId: String
@@ -46,6 +47,7 @@ final class HarnessHub: HarnessSessionHost {
 
   var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   var onFatal: ((String) -> Void)?
+  var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   var onFatalShutdownStarted: ((Task<Void, Never>) -> Void)?
   var now: () -> Date = { Date() }
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
@@ -100,6 +102,7 @@ final class HarnessHub: HarnessSessionHost {
     self.cancelGrace = runtime.cancelGrace
     self.onModelChoiceUpdated = runtime.onModelChoiceUpdated
     self.onFatal = runtime.onFatal
+    self.onUsageSignal = runtime.onUsageSignal
   }
 
   var rootSession: HarnessSession { sessionList[0] }

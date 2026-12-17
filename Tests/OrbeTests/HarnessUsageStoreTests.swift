@@ -1,0 +1,293 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// 未接続時取得の結果を順に返し、指定回の取得をゲートで止める差し替えプロバイダ。
+final class StubHarnessUsageProvider: HarnessUsageProvider, @unchecked Sendable {
+  let outcomes = LockedBox<[HarnessAgentKind: HarnessUsageFetchOutcome]>([:])
+  let calls = LockedBox<[(kind: HarnessAgentKind, command: String?)]>([])
+  let gates = LockedBox<[AsyncGate]>([])
+  let stopAllCount = LockedBox(0)
+
+  var callCount: Int { calls.get().count }
+
+  func fetchStandaloneQuota(
+    for kind: HarnessAgentKind,
+    customAdapterCommand: String?
+  ) async -> HarnessUsageFetchOutcome {
+    calls.mutate { $0.append((kind, customAdapterCommand)) }
+    let gate = gates.mutate { $0.isEmpty ? nil : $0.removeFirst() }
+    if let gate, await !gate.wait() { return .failed }
+    return outcomes.get()[kind] ?? .unavailable
+  }
+
+  func signalImmediateStopAll() {
+    stopAllCount.mutate { $0 += 1 }
+  }
+}
+
+/// プラン残量ストアの同期前処理・更新間隔・重複抑止・取消・終了回収・通知適用を守る。
+///
+/// 壊れると何が起きるか: タブを開くたびに CLI を起動し続ける。未接続の `claude` や回収中のアダプタで
+/// 読み込み表示が出たまま消えない。設定変更前の古い結果が後から書き戻される。終了時に取得プロセスが残る。
+@MainActor
+final class HarnessUsageStoreTests: OrbeTestCase {
+  private var uptime: TimeInterval = 1_000
+  private let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+  private var wallClock = Date(timeIntervalSince1970: 1_800_000_000)
+
+  private func makeStore(_ provider: StubHarnessUsageProvider) -> HarnessUsageStore {
+    let store = HarnessUsageStore(provider: provider)
+    store.monotonicNow = { [unowned self] in uptime }
+    store.now = { [unowned self] in wallClock }
+    return store
+  }
+
+  private func pool(
+    _ id: String,
+    remaining: Double = 0.5,
+    resetsAt: Date? = nil
+  ) -> HarnessQuotaPool {
+    HarnessQuotaPool(
+      id: id, label: nil,
+      fiveHour: HarnessQuotaWindow(remainingFraction: remaining, resetsAt: resetsAt, status: nil),
+      weekly: nil)
+  }
+
+  private func finish(
+    _ task: Task<Void, Never>?, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    guard let task else { return }
+    HarnessEngineTestSupport.awaitMainVoid(file: file, line: line) { await task.value }
+  }
+
+  /// 手動更新は取得し、確定結果は TTL 内の自動更新で再取得しない。TTL 経過で再取得する。
+  func testManualRefreshLoadsAndStaleAutoRespectsTTL() {
+    let provider = StubHarnessUsageProvider()
+    provider.outcomes.set([.agy: .loaded([pool("gemini")])])
+    let store = makeStore(provider)
+
+    finish(store.refresh(kinds: [.agy]))
+    XCTAssertEqual(store.quota(for: .agy).state, .loaded)
+    XCTAssertEqual(store.quota(for: .agy).pools.map(\.id), ["gemini"])
+    XCTAssertFalse(store.quota(for: .agy).isRefreshing)
+    XCTAssertEqual(store.quota(for: .agy).updatedAt, wallClock)
+
+    uptime += 299
+    XCTAssertNil(store.refreshIfStale(kinds: [.agy]), "TTL 内は取得しない")
+    XCTAssertEqual(provider.callCount, 1)
+
+    uptime += 2
+    finish(store.refreshIfStale(kinds: [.agy]))
+    XCTAssertEqual(provider.callCount, 2, "TTL 経過後は自動更新で再取得する")
+  }
+
+  /// 失効した枠を含む `.loaded` は TTL 内でも自動更新で再取得する。
+  func testExpiredWindowTriggersAutoRefreshWithinTTL() {
+    let provider = StubHarnessUsageProvider()
+    provider.outcomes.set([.codex: .loaded([pool("codex", resetsAt: baseDate + 60)])])
+    let store = makeStore(provider)
+    finish(store.refresh(kinds: [.codex]))
+    XCTAssertNil(store.refreshIfStale(kinds: [.codex]))
+
+    wallClock = baseDate + 61
+    finish(store.refreshIfStale(kinds: [.codex]))
+    XCTAssertEqual(provider.callCount, 2)
+  }
+
+  /// 確定した `.unavailable` は TTL の間キャッシュし、一時失敗は 30 秒後に再試行する。失敗しても既存の残量は残す。
+  func testUnavailableIsCachedAndFailureRetriesAfterCooldown() {
+    let provider = StubHarnessUsageProvider()
+    provider.outcomes.set([.codex: .unavailable])
+    let store = makeStore(provider)
+
+    finish(store.refresh(kinds: [.codex]))
+    XCTAssertEqual(store.quota(for: .codex).state, .unavailable)
+    uptime += 100
+    XCTAssertNil(store.refreshIfStale(kinds: [.codex]), "確定した未提供は TTL 内に再取得しない")
+
+    provider.outcomes.set([.codex: .loaded([pool("codex")])])
+    finish(store.refresh(kinds: [.codex]))
+    XCTAssertEqual(store.quota(for: .codex).state, .loaded)
+
+    provider.outcomes.set([.codex: .failed])
+    finish(store.refresh(kinds: [.codex]))
+    XCTAssertEqual(store.quota(for: .codex).state, .loaded, "一時失敗では既存の残量を消さない")
+    XCTAssertEqual(store.quota(for: .codex).pools.map(\.id), ["codex"])
+
+    uptime += 29
+    XCTAssertNil(store.refreshIfStale(kinds: [.codex]), "一時失敗から 30 秒以内は再試行しない")
+    uptime += 2
+    finish(store.refreshIfStale(kinds: [.codex]))
+    XCTAssertEqual(provider.callCount, 4)
+  }
+
+  /// 取得中の再要求は同じ取得に合流し、プロセスを重ねて起動しない。取得中は `.loading` と `isRefreshing` を示す。
+  func testConcurrentRefreshCoalescesIntoOneProbe() {
+    let provider = StubHarnessUsageProvider()
+    let gate = AsyncGate()
+    provider.gates.set([gate])
+    provider.outcomes.set([.agy: .loaded([pool("gemini")])])
+    let store = makeStore(provider)
+
+    let first = store.refresh(kinds: [.agy])
+    let second = store.refresh(kinds: [.agy])
+    XCTAssertEqual(store.quota(for: .agy).state, .loading)
+    XCTAssertTrue(store.isAnyRefreshing)
+    pumpMain(until: { gate.hasEntered })
+    XCTAssertEqual(provider.callCount, 1)
+
+    gate.release()
+    finish(first)
+    finish(second)
+    XCTAssertEqual(provider.callCount, 1)
+    XCTAssertEqual(store.quota(for: .agy).state, .loaded)
+    XCTAssertFalse(store.isAnyRefreshing)
+  }
+
+  /// 未接続の `claude` は非同期取得を起こさず同期で確定し、`.loading` を経由しない。
+  func testDisconnectedClaudeSettlesSynchronouslyWithoutProbe() {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+
+    store.refresh(kinds: [.claude])
+    XCTAssertEqual(store.quota(for: .claude).state, .unavailable)
+    XCTAssertFalse(store.quota(for: .claude).isRefreshing)
+    XCTAssertEqual(provider.callCount, 0)
+
+    store.handleSignal(
+      .claudeRateLimitReceived(
+        HarnessACPClaudeRateLimit(
+          rateLimitType: "five_hour", status: .ok, utilization: 0.25, resetsAt: baseDate + 60)))
+    store.refresh(kinds: [.claude])
+    XCTAssertEqual(store.quota(for: .claude).state, .loaded, "未失効のキャッシュは残す")
+
+    wallClock = baseDate + 61
+    store.refresh(kinds: [.claude])
+    XCTAssertEqual(store.quota(for: .claude).state, .unavailable, "失効した枠だけのキャッシュは捨てる")
+    XCTAssertEqual(provider.callCount, 0)
+  }
+
+  /// アダプタの導入・削除中は取得を起こさず、`.loading` にも遷移しない。
+  func testAdapterMutationSkipsProbeWithoutLoadingState() {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    store.isAdapterMutating = { $0 == .codex }
+
+    store.refresh(kinds: [.codex])
+    XCTAssertEqual(store.quota(for: .codex).state, .idle)
+    XCTAssertFalse(store.quota(for: .codex).isRefreshing)
+    XCTAssertFalse(store.isKindInUse(.codex))
+    XCTAssertEqual(provider.callCount, 0)
+
+    store.invalidateAdapterConfiguration(for: .codex)
+    XCTAssertEqual(provider.callCount, 0, "変更中は無効化後の再取得も起こさない")
+  }
+
+  /// 構成変更の無効化は進行中の取得を取り消して結果を捨て、新しい構成で取得し直す。
+  func testInvalidateCancelsRunningProbeAndRefetchesWithNewCommand() {
+    let provider = StubHarnessUsageProvider()
+    let stale = AsyncGate()
+    provider.gates.set([stale])
+    provider.outcomes.set([.codex: .unavailable])
+    let store = makeStore(provider)
+    var command = "old-adapter"
+    store.customAdapterCommandProvider = { _ in command }
+
+    store.refresh(kinds: [.codex])
+    pumpMain(until: { stale.hasEntered })
+    XCTAssertTrue(store.isKindInUse(.codex))
+
+    command = "new-adapter"
+    provider.outcomes.set([.codex: .loaded([pool("codex")])])
+    store.invalidateAdapterConfiguration(for: .codex)
+    pumpMain(until: { provider.callCount == 2 && !store.isAnyRefreshing })
+    pumpMain(until: { !store.isKindInUse(.codex) })
+
+    XCTAssertTrue(stale.wasCancelled)
+    XCTAssertEqual(provider.calls.get().map(\.command), ["old-adapter", "new-adapter"])
+    XCTAssertEqual(store.quota(for: .codex).state, .loaded)
+  }
+
+  /// 取得中は `isKindInUse` が真になり、終了時は全取得を取り消して回収を待てる。終了後は取得も通知も受け付けない。
+  func testProbeMarksKindInUseAndTerminationCancelsIt() {
+    let provider = StubHarnessUsageProvider()
+    let gate = AsyncGate()
+    provider.gates.set([gate])
+    let store = makeStore(provider)
+
+    store.refresh(kinds: [.agy])
+    pumpMain(until: { gate.hasEntered })
+    XCTAssertTrue(store.isKindInUse(.agy))
+    XCTAssertTrue(store.hasActiveProbes)
+    XCTAssertFalse(store.isKindInUse(.codex))
+
+    HarnessEngineTestSupport.awaitMainVoid { await store.cancelAllAndWait() }
+    XCTAssertTrue(gate.wasCancelled)
+    XCTAssertFalse(store.hasActiveProbes)
+    XCTAssertTrue(store.isTerminating)
+
+    store.refresh(kinds: [.agy])
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    XCTAssertEqual(provider.callCount, 1)
+
+    store.forceImmediateShutdownForExit()
+    XCTAssertEqual(provider.stopAllCount.get(), 1)
+  }
+
+  /// `quota/status` 通知と `_claude/rateLimit` を即時に反映し、両者は同じ基本枠へ合流する。
+  func testLiveSignalsApplyQuotaStatusAndClaudePatch() {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    let meter = HarnessACPQuotaMeter(
+      meterId: "five_hour", label: nil, usedPercent: 40, window: "PT5H", resetsAt: baseDate + 600,
+      status: .ok)
+    let status = HarnessACPQuotaStatus(pools: [
+      HarnessACPQuotaPool(
+        poolId: "plan", label: nil, description: nil, state: .available, meters: [meter])
+    ])
+    store.handleSignal(.quotaStatusUpdated(kind: .claude, status: status))
+    XCTAssertEqual(store.quota(for: .claude).state, .loaded)
+    XCTAssertEqual(store.quota(for: .claude).pools.first?.fiveHour?.remainingPercent, 60)
+
+    store.handleSignal(
+      .claudeRateLimitReceived(
+        HarnessACPClaudeRateLimit(
+          rateLimitType: "seven_day", status: .warning, utilization: 0.9, resetsAt: baseDate + 900))
+    )
+    let pools = store.quota(for: .claude).pools
+    XCTAssertEqual(pools.map(\.id), ["plan"])
+    XCTAssertEqual(pools.first?.fiveHour?.remainingPercent, 60, "既存の 5 時間枠を保持する")
+    XCTAssertEqual(pools.first?.weekly?.remainingPercent, 10)
+
+    store.handleSignal(.quotaStatusUpdated(kind: .codex, status: HarnessACPQuotaStatus(pools: [])))
+    XCTAssertEqual(store.quota(for: .codex).state, .unavailable)
+    XCTAssertEqual(provider.callCount, 0)
+  }
+
+  /// ターン完了は、`agy` ではルート会話のときだけ間隔を空けて未接続時取得を起こし、
+  /// `claude`・`codex` ではライブ接続が無ければ何もしない。
+  func testTurnCompletedSignalsFollowPerCLIRules() {
+    let provider = StubHarnessUsageProvider()
+    provider.outcomes.set([.agy: .loaded([pool("gemini")])])
+    let store = makeStore(provider)
+
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: false))
+    XCTAssertEqual(provider.callCount, 0, "子会話のターン完了では取得しない")
+
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    pumpMain(until: { store.quota(for: .agy).state == .loaded && !store.isAnyRefreshing })
+    XCTAssertEqual(provider.callCount, 1)
+
+    uptime += 59
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    XCTAssertEqual(provider.callCount, 1, "60 秒以内は再取得しない")
+
+    store.handleSignal(.turnCompleted(kind: .codex, isRoot: true))
+    store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
+    XCTAssertEqual(store.quota(for: .codex).state, .idle, "ライブ接続が無ければ未接続時取得へ切り替えない")
+    XCTAssertEqual(provider.callCount, 1)
+  }
+}

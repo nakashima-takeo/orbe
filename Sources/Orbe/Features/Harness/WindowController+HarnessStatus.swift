@@ -16,7 +16,9 @@ extension WindowController {
 
     let actions = makeHarnessStreamActions(for: tab)
     let streamModel = MainActor.assumeIsolated {
-      HarnessStreamModel(body: body, actions: actions, localization: localization)
+      HarnessStreamModel(
+        body: body, actions: actions, localization: localization,
+        usageStore: harnessRuntime.usageStore)
     }
     body.onChange = { [weak streamModel] change in
       MainActor.assumeIsolated { streamModel?.handleBodyChange(change) }

@@ -77,6 +77,15 @@ enum HarnessJSONValue: Equatable, Sendable {
     return nil
   }
 
+  /// `.int` と有限の `.double` を `Double` として読む（`.bool` は `nil`）。
+  var numberValue: Double? {
+    switch self {
+    case .int(let value): Double(value)
+    case .double(let value): value.isFinite ? value : nil
+    default: nil
+    }
+  }
+
   var stringValue: String? {
     if case .string(let value) = self { return value }
     return nil
