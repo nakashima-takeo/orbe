@@ -104,6 +104,26 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     XCTAssertEqual(items[0].cliMeta, "claude / m")
   }
 
+  /// 現在セッションのモデル（実行中の切替を反映した値）は未完了の最終ターンだけに使い、完了済みターンは実際に使ったモデルを保つ。
+  func testCurrentSessionModelAppliesOnlyToOpenLastTurn() throws {
+    let past: [HarnessEntry] = [
+      human("t0"), completed(kind: .claude, model: "claude-opus-4-6"), human("t1"),
+    ]
+    let switched = [session("s1", model: "claude-sonnet-4-6", state: .working)]
+    func cliMetas(_ entries: [HarnessEntry]) -> [String?] {
+      HarnessTurnSpineBuilder.build(
+        records: map(entries).turnRecords, displayedItems: map(entries).items,
+        live: .init(
+          isLive: true, sessionId: "s1", sessions: switched, inquiries: [],
+          hasPendingItems: false)
+      ).map(\.cliMeta)
+    }
+    XCTAssertEqual(cliMetas(past), ["claude / claude-opus-4-6", "claude / claude-sonnet-4-6"])
+    XCTAssertEqual(
+      cliMetas(past + [completed(kind: .claude, model: "claude-opus-4-6")]).last,
+      "claude / claude-opus-4-6", "完了後の切替は完了済みターンへ遡らない")
+  }
+
   /// ライブ最終ターンの状態は確認待ち＞稼働中の順で、配下の問い合わせだけを数え、ハンドオフ中の接続では過去ターンを青にしない。
   func testLiveStatusPriorityScopedInquiriesAndConnectingGuard() throws {
     let sessions = [
@@ -184,11 +204,11 @@ extension HarnessTurnSpineTests {
 
   func session(
     _ id: String, parent: String? = nil, kind: HarnessAgentKind = .claude,
-    state: HarnessSessionState
+    model: String = "claude-opus-4-6", state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: Int(id.dropFirst()) ?? 1, kind: kind, parentId: parent, role: nil,
-      roleSource: nil, model: "claude-opus-4-6", state: state, isConnected: true)
+      roleSource: nil, model: model, state: state, isConnected: true)
   }
 
   func tool(

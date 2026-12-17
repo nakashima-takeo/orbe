@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -50,7 +51,7 @@ extension HarnessTurnSpineTests {
     XCTAssertEqual(model.turnSpine.activeTurnIndex, 3, "手動スクロールで実測位置へ戻る")
   }
 
-  /// セッション切替で切替先の実測状態とハイライトを消し、切替元の可視集合は保ち、1 ターンの会話はバーを出さない。
+  /// セッション切替でハイライトを消し、戻ってきたセッションは古い実測（下端到達）を捨てて保持していた可視位置から現在ターンを決める。
   func testSessionSwitchResetsMeasurementAndHighlight() throws {
     let entries = (0..<3).flatMap { [human("t\($0)"), HarnessEntry.message(text: "a\($0)")] }
     let model = HarnessStreamModel.preview(
@@ -64,19 +65,19 @@ extension HarnessTurnSpineTests {
       ])
     model.updateItemVisibility(itemId: model.displayedTurnAnchorIDs[1], isVisible: true, in: "s1")
     model.updateNearBottom(true, in: "s1")
-    model.jumpToTurn(index: 1)
-    model.scrollTracker(for: "s2").isNearBottom = true
+    model.jumpToTurn(index: 0)
 
     model.inspectSession("s2")
-    XCTAssertNil(model.scrollTracker(for: "s2").isNearBottom, "切替先の実測状態は未計測へ戻す")
     XCTAssertNil(model.turnSpine.landingHighlight)
     XCTAssertEqual(model.turnSpine.sessionId, "s2")
     XCTAssertEqual(model.turnSpine.items.count, 1, "1 ターンはバーを出さない（描画側で 2 件未満を隠す）")
-    XCTAssertFalse(model.scrollTracker(for: "s1").visibleItemIDs.isEmpty, "切替元の可視集合は保つ")
+
+    model.inspectSession(nil)
+    XCTAssertEqual(model.turnSpine.activeTurnIndex, 1, "再訪時は切替前の下端到達やジャンプ先に引きずられない")
   }
 
-  /// 着地ハイライトは単一タスクで点灯保持 → フェード → 消灯と進み、再ジャンプと解放で前のタスクを止める。
-  func testLandingHighlightSingleStateMachineAndCancellation() throws {
+  /// 着地ハイライトは単一タスクで点灯保持 → フェード → 消灯と進み、同一ターンの連打は点灯からやり直す。
+  func testLandingHighlightSingleStateMachine() throws {
     let model = multiTurnModel(turns: 3)
     model.jumpToTurn(index: 0)
     XCTAssertEqual(model.turnSpine.landingHighlight?.phase, .lit)
@@ -91,18 +92,39 @@ extension HarnessTurnSpineTests {
     XCTAssertGreaterThan(try XCTUnwrap(model.turnSpine.landingHighlight?.serial), firstSerial)
     pump(until: { model.turnSpine.landingHighlight == nil }, timeout: 2.0)
     XCTAssertNil(model.turnSpine.landingHighlight, "合計 1.1 秒で消える")
+  }
 
-    model.jumpToTurn(index: 2)
-    model.cancelBackgroundWork()
-    XCTAssertNil(model.turnSpine.landingHighlight, "タブ閉鎖でタスクとハイライトを解放する")
+  /// セッション切替・タブ閉鎖・タブ本体が無い状態での再読込のどれで消しても、点灯中だったハイライトが保持時間後に復活しない。
+  func testReleasedHighlightIsNotRevivedAfterHoldDuration() {
+    let switched = multiTurnModel(
+      turns: 3, extraSessions: [session("s2", parent: "s1", state: .idle)])
+    let closed = multiTurnModel(turns: 3)
+    let unbound = multiTurnModel(turns: 3)
+    for model in [switched, closed, unbound] {
+      model.jumpToTurn(index: 1)
+    }
+
+    switched.inspectSession("s2")
+    closed.cancelBackgroundWork()
+    unbound.previewSource = nil
+    unbound.reloadAll()
+
+    XCTAssertTrue(unbound.turnSpine.items.isEmpty, "タブ本体が無ければバーも消す")
+    _ = holds(for: HarnessTurnSpineModel.landingHoldDuration + 0.2) {
+      [switched, closed, unbound].allSatisfy { $0.turnSpine.landingHighlight == nil }
+    }
+    XCTAssertNil(switched.turnSpine.landingHighlight, "セッション切替")
+    XCTAssertNil(closed.turnSpine.landingHighlight, "タブ閉鎖")
+    XCTAssertNil(unbound.turnSpine.landingHighlight, "タブ本体が無い状態での再読込")
   }
 
   func multiTurnModel(
-    turns: Int, isLive: Bool = true, previewNow: Date? = nil
+    turns: Int, isLive: Bool = true, previewNow: Date? = nil,
+    extraSessions: [HarnessStreamSessionSummary] = []
   ) -> HarnessStreamModel {
     let entries = (0..<turns).flatMap { [human("t\($0)"), HarnessEntry.message(text: "a\($0)")] }
     let model = HarnessStreamModel.preview(
-      screenMode: .stream(banner: nil), sessions: [session("s1", state: .idle)],
+      screenMode: .stream(banner: nil), sessions: [session("s1", state: .idle)] + extraSessions,
       entriesBySession: ["s1": entries], previewNow: previewNow)
     model.configurePreviewInteraction(isLive: isLive)
     return model

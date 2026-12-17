@@ -20,24 +20,20 @@ extension HarnessTurnSpineTests {
       items: items, activeIndex: nil, previousWindowStart: nil, forcedPreviewIndex: nil,
       maxRailHeight: 120)
     XCTAssertEqual(compressed.slots.count, 6, "最小高さで全件が収まる間はウィンドウ化しない")
-    XCTAssertLessThanOrEqual(compressed.totalHeight, 120)
-    XCTAssertTrue(compressed.slots.allSatisfy { $0.height >= 10 })
     XCTAssertEqual(compressed.slots[3].minY - compressed.slots[2].maxY, 7, "圧縮時は 3pt＋4pt")
   }
 
-  /// 長大会話は高さ内のウィンドウへ収め、ウィンドウ内のターゲット移動では区間を維持し、外れたら組み直す。
-  func testLongConversationWindowKeepsRangeAndIncludesForcedPreview() throws {
+  /// 長大会話は末尾側のウィンドウで始まり、ウィンドウ内のターゲット移動では区間を維持する。
+  func testLongConversationWindowKeepsRangeWhileTargetStaysInside() {
     let items = spineItems(count: 100, handoffAt: [40])
     let bottom = HarnessTurnSpineLayout.compute(
       items: items, activeIndex: 99, previousWindowStart: nil, forcedPreviewIndex: nil,
       maxRailHeight: 400)
-    XCTAssertLessThanOrEqual(bottom.totalHeight, 400)
     XCTAssertEqual(bottom.windowEnd, 99)
     XCTAssertGreaterThan(bottom.windowStart, 0)
     XCTAssertEqual(
       bottom.slots.first?.target,
       .overflowAbove(targetIndex: bottom.windowStart - 1, hiddenCount: bottom.windowStart))
-    XCTAssertTrue(bottom.slots.allSatisfy { $0.height >= 10 })
 
     let inside = bottom.windowStart + 2
     let kept = HarnessTurnSpineLayout.compute(
@@ -45,31 +41,62 @@ extension HarnessTurnSpineTests {
       forcedPreviewIndex: nil, maxRailHeight: 400)
     XCTAssertEqual(kept.windowStart, bottom.windowStart, "ウィンドウ内のクリックで区間が動かない")
     XCTAssertEqual(kept.slot(forTurn: inside), bottom.slot(forTurn: inside), "クリック先がポインタ下から逃げない")
-
-    let forced = HarnessTurnSpineLayout.compute(
-      items: items, activeIndex: 99, previousWindowStart: bottom.windowStart,
-      forcedPreviewIndex: 5, maxRailHeight: 400)
-    XCTAssertNotNil(forced.slot(forTurn: 5), "固定プレビュー対象は必ずウィンドウ内")
-    XCTAssertLessThanOrEqual(forced.totalHeight, 400)
   }
 
-  /// 上端インジケータを押し続けると、毎回半ウィンドウ分ずつ遡って先頭ターンへ到達できる。
-  func testOverflowStepReachesFirstTurn() throws {
-    let items = spineItems(count: 100, handoffAt: [])
-    var active = 99
-    var start: Int?
-    var steps = 0
-    while steps < 20 {
-      let layout = HarnessTurnSpineLayout.compute(
-        items: items, activeIndex: active, previousWindowStart: start, forcedPreviewIndex: nil,
-        maxRailHeight: 300)
-      start = layout.windowStart
-      guard case .overflowAbove(let target, _) = layout.slots.first?.target else { break }
-      active = target
-      steps += 1
+  /// 件数・高さ・現在ターン・前回ウィンドウ・固定プレビューのどの組み合わせでも、レールは高さ内に収まり、
+  /// 各スロットは最小 10pt を保ち、優先ターゲット（固定プレビュー、無ければ現在ターン）は必ずレール上にある。
+  func testRailFitsHeightKeepsMinimumSlotAndShowsTarget() {
+    // ビューがバーを出す最小の面（高さ 140pt）から上下余白を引いた高さが、レールに渡る最小値。
+    let smallestRail =
+      Theme.Layout.harnessTurnSpineMinContainerHeight
+      - 2 * Theme.Layout.harnessTurnSpineVerticalMargin
+    for count in [2, 7, 30, 61, 100, 150] {
+      let items = spineItems(count: count, handoffAt: Set(stride(from: 3, to: count, by: 7)))
+      for maxRailHeight in [smallestRail, 140, 260, 452, 900] {
+        let previous = HarnessTurnSpineLayout.compute(
+          items: items, activeIndex: count - 1, previousWindowStart: nil, forcedPreviewIndex: nil,
+          maxRailHeight: maxRailHeight)
+        let cases: [(active: Int, forced: Int?)] = [
+          (0, nil), (count / 2, nil), (count - 1, nil), (count - 1, 1),
+        ]
+        for (active, forced) in cases {
+          let layout = HarnessTurnSpineLayout.compute(
+            items: items, activeIndex: active, previousWindowStart: previous.windowStart,
+            forcedPreviewIndex: forced, maxRailHeight: maxRailHeight)
+          let label = "count=\(count) rail=\(maxRailHeight) active=\(active) forced=\(forced ?? -1)"
+          XCTAssertLessThanOrEqual(layout.totalHeight, maxRailHeight, label)
+          XCTAssertTrue(layout.slots.allSatisfy { $0.height >= 10 }, label)
+          XCTAssertNotNil(layout.slot(forTurn: forced ?? active), label)
+        }
+      }
     }
-    XCTAssertEqual(start, 0, "上端インジケータの連打で先頭へ届く")
-    XCTAssertLessThan(steps, 10, "半ウィンドウずつ進むので少ない操作で届く")
+  }
+
+  /// 上下端インジケータを押し続けると、毎回半ウィンドウ分ずつ進んで先頭・末尾の両方へ到達できる。
+  func testOverflowStepsReachBothEnds() {
+    let items = spineItems(count: 100, handoffAt: [])
+    func pressEdgeRepeatedly(from first: Int, upward: Bool) -> (HarnessTurnSpineLayout, Int) {
+      var active = first
+      var start: Int?
+      var presses = 0
+      while true {
+        let layout = HarnessTurnSpineLayout.compute(
+          items: items, activeIndex: active, previousWindowStart: start, forcedPreviewIndex: nil,
+          maxRailHeight: 300)
+        start = layout.windowStart
+        let edge = upward ? layout.slots.first?.target : layout.slots.last?.target
+        guard let edge, presses < 20 else { return (layout, presses) }
+        if case .turn = edge { return (layout, presses) }
+        active = edge.jumpIndex
+        presses += 1
+      }
+    }
+    let (top, upPresses) = pressEdgeRepeatedly(from: 99, upward: true)
+    XCTAssertEqual(top.windowStart, 0, "上端インジケータの連打で先頭へ届く")
+    XCTAssertLessThan(upPresses, 10, "半ウィンドウずつ進むので少ない操作で届く")
+    let (bottom, downPresses) = pressEdgeRepeatedly(from: 0, upward: false)
+    XCTAssertEqual(bottom.windowEnd, 99, "下端インジケータの連打で末尾へ届く")
+    XCTAssertLessThan(downPresses, 10)
   }
 
   /// ホバーとタップが共有するヒット写像は、ギャップを隣接スロット間の中央で分け、帯の外側も端のスロットへ寄せる。
