@@ -307,10 +307,13 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === views.dock, "その他欄の Tab でドック選択域へ戻る")
     deliverKeyDown(backtabKey, to: window)
 
+    // 複数問い合わせで入力欄を畳んでいても、ドックの Esc で予約入力を展開して入力欄へ戻る。
+    XCTAssertFalse(stream.showsComposerInput)
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    let composer = try awaitComposerLanding(
+      stream: stream, window: window, "複数問い合わせ時もドックの Esc で予約入力を展開して入力欄へ戻る")
+
     // 予約入力を展開した入力欄で補完展開中の Tab: ドックへ移らず "/model " へ補完展開する。
-    stream.setComposerExpandedDuringInquiry(true)
-    let composer = try awaitMountedComposer(stream: stream, window: window)
-    window.makeFirstResponder(composer)
     stream.composer.updateDraftFromUser("/")
     XCTAssertTrue(stream.composer.isSlashPopupOpen)
     deliverKeyDown(tabKey, to: window)
