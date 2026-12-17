@@ -14,9 +14,7 @@ struct CommitRemovalCheck<Key: Equatable> {
   }
 
   /// 印 `token` の確認の答えを、まだ当ててよいか。
-  func isCurrent(_ token: Int) -> Bool {
-    key != nil && generation == token
-  }
+  func isCurrent(_ token: Int) -> Bool { generation == token }
 
   /// 確認をやめる（走っている確認の答えは捨てる）。
   mutating func clear() {
@@ -26,9 +24,10 @@ struct CommitRemovalCheck<Key: Equatable> {
   }
 }
 
-/// Changes のグラフで確認する組——読んだグラフと、そこに無かった本体のコミット。
+/// Changes のグラフで確認する組——読んだグラフ・HEAD のコミットと、グラフに無かった本体のコミット。
 struct GraphCommitRemovalKey: Equatable {
   let graph: GitCommitGraph
+  let head: String?
   let oid: String
 }
 

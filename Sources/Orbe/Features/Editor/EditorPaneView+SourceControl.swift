@@ -16,7 +16,8 @@ extension EditorPaneView {
     scm.onDiscard = { [weak self] files in self?.confirmDiscard(files) }
     scm.onListStateChange = { [weak self] in self?.reconcileWithLists() }
     scm.onSelectTab = { [weak self] tab in self?.selectScmTab(tab) }
-    scm.onGraphDidApply = { [weak self] in self?.graphDidApply() }
+    scm.onGraphDidRead = { [weak self] in self?.graphDidRead() }
+    scm.onHeadDidMove = { [weak self] in self?.reconcileWithLists() }
     scm.onSelectUnpushedCommit = { [weak self] oid in self?.openUnpushedCommit(oid) }
     scm.commitTree.onOpenCommit = { [weak self] oid, opening in
       self?.openCommitList(oid: oid, origin: .changes, opening: opening)

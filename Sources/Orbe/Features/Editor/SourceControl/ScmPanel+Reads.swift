@@ -20,7 +20,8 @@ extension ScmPanel {
   }
 
   /// グラフをいつも先頭から今の件数で読む（続きを継ぎ足さない——読みの間に HEAD が動くと重複・欠落する）。読めなければ
-  /// 前の結果を保つ。
+  /// 前の結果を保つ。1 回読み終えるたびに、読み直しを続けるかを `isReadingGraph` に写してから知らせる（知らせを受けた側は、
+  /// 読み終えたグラフに行が無いことをそこで確かめる）。
   private func readGraph() {
     guard isShown, let repo = liveFiles?.repo else {
       isReadingGraph = false
@@ -35,17 +36,15 @@ extension ScmPanel {
     repo.commitGraph(limit: graphLimit) { [weak self] graph in
       guard let self else { return }
       graphJob.isRunning = false
+      let again = graphJob.again
+      graphJob.again = false
+      isReadingGraph = again
       if let graph, graph != self.graph {
         self.graph = graph
         updateGraphRows()
-        onGraphDidApply()
       }
-      if graphJob.again {
-        graphJob.again = false
-        readGraph()
-      } else {
-        isReadingGraph = false
-      }
+      onGraphDidRead()
+      if again { readGraph() }
     }
   }
 
@@ -72,6 +71,7 @@ extension ScmPanel {
 
   /// HEAD のコミットと push 済みか（どれかの remote 追跡ブランチから届くか）を組で読む（グラフの口を通らない）。グラフの
   /// 50 件に HEAD が入る保証は無い（upstream が先に進んでいると上位を upstream が占める）ので、グラフの結果から拾わない。
+  /// 読んだ HEAD のコミットが前と違えば知らせる（窓の外での取り消し・amend はグラフを変えないことがある）。
   ///
   /// 分からないとした後は、その後に始めた読みが終わるまで分からないまま（走っている読みはきっかけより前を読んでいるかも
   /// しれないので、終わったらもう 1 回読む）。
@@ -86,6 +86,7 @@ extension ScmPanel {
     repo.headPush { [weak self] read in
       guard let self else { return }
       headJob.isRunning = false
+      let moved = read?.commit != headPush?.commit
       headPush = read
       if headJob.again {
         headJob.again = false
@@ -93,6 +94,7 @@ extension ScmPanel {
       } else {
         headPushIsStale = false
       }
+      if moved { onHeadDidMove() }
     }
   }
 

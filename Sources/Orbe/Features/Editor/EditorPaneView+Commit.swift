@@ -1,7 +1,7 @@
 import AppKit
 import OrbeEditorCore
 
-/// コミット詳細キャッシュ・コミット一覧／個別差分・グラフ更新整合・未 push からの遷移。
+/// コミット詳細キャッシュ・コミット一覧／個別差分・一覧から外れたコミットの閉じ判定（グラフ・PR）・未 push からの遷移。
 extension EditorPaneView {
   /// Changes のグラフと PR のコミットタブで共通に使うコミット一覧の列。
   static func commitList(_ model: CommitTreeModel) -> RowList<CommitListSource> {
@@ -89,9 +89,9 @@ extension EditorPaneView {
     focusBodyIfAsked(opening)
   }
 
-  /// 変更タブ下部の「未 push のコミット」押下——グラフタブでそのコミットの一覧を開いて読み込む。グラフの列に行があれば
-  /// その行を展開して選び、焦点を列へ渡す。列に行が無い（グラフの窓の外か、グラフを読み終えていない）なら、列の選択を外して
-  /// 焦点を本体へ移す。
+  /// 変更タブ下部の「未 push のコミット」押下——グラフタブでそのコミットの一覧を開いて読み込み、グラフの列でその行を展開して
+  /// 選ぶ（→ `revealListRow`）。行があれば焦点を列へ渡す。行が無ければ列の選択を外して焦点を本体へ移す——グラフを読んでいる
+  /// 最中なら、読み終えたグラフに行が現れたときに展開して選ぶ（焦点は動かさない）。
   func openUnpushedCommit(_ oid: String) {
     guard let group else { return }
     guard (try? showCommitList(oid: oid, origin: .changes)) != nil else {
@@ -100,21 +100,20 @@ extension EditorPaneView {
     }
     commitDetails.load(oid)
     group.editor.selectScreen(.changes)
-    guard scm.commitTree.commits.contains(where: { $0.oid == oid }) else {
+    if revealListRow(.commit(oid: oid, origin: .changes), expands: true) {
+      returnFocus(to: .list)
+    } else {
       scm.commitTree.select(nil)
-      diffAwaitingRow = nil
       layoutSubtreeIfNeeded()
       focusEditor()
-      return
     }
-    scm.commitTree.expand(oid)
-    revealListRow(.commit(oid: oid, origin: .changes))
-    returnFocus(to: .list)
   }
 
   /// 本体に出ているコミットが一覧（Changes のグラフ・PR のコミット）から外れていれば、そのスロットを閉じるか決める。一覧が
   /// 履歴（PR はその範囲）を全部持っていれば消えたと分かるので閉じ、窓・上限で省いた分があれば押し出されただけかもしれない
-  /// ので git に 1 度だけ問い、消えたと確定したときだけ閉じる（押し出されただけ・分からないなら閲覧を保つ）。閉じたら true。
+  /// ので git に 1 度だけ問い、消えたと確定したときだけ閉じる（押し出されただけ・分からないなら閲覧を保つ）。グラフは未 push の
+  /// 読みと別に届くので、未 push の読みにあるコミットは全部持つグラフに無くても git に問う（グラフの読みが古いだけかもしれない）。
+  /// 問い直すのは、グラフか HEAD のコミットが替わったとき（窓の外での取り消し・amend はグラフを変えないことがある）。閉じたら true。
   func closeRemovedCommits(in session: EditorSession) -> Bool {
     closeRemovedPullRequestCommit(in: session) || closeRemovedGraphCommit(in: session)
   }
@@ -126,13 +125,13 @@ extension EditorPaneView {
       graphCommitRemoval.clear()
       return false
     }
-    guard graph.hasMore else {
+    if !graph.hasMore, !scm.unpushedCommits.contains(where: { $0.oid == shownOid }) {
       graphCommitRemoval.clear()
       session.closeDiff(in: .changesCommit)
       return true
     }
-    guard let token = graphCommitRemoval.begin(GraphCommitRemovalKey(graph: graph, oid: shownOid))
-    else { return false }
+    let key = GraphCommitRemovalKey(graph: graph, head: scm.headPush?.commit, oid: shownOid)
+    guard let token = graphCommitRemoval.begin(key) else { return false }
     scm.checkCommitInGraphScope(shownOid) { [weak self] inScope in
       guard let self, inScope == false, graphCommitRemoval.isCurrent(token),
         let session = group?.editor, session.commitOid(in: .changesCommit) == shownOid,
@@ -178,8 +177,9 @@ extension EditorPaneView {
     return false
   }
 
-  /// グラフを読み終えて列へ反映した——本体を整合させ（消えたコミットの一覧と個別はそこで閉じる）、今の項目を更新する。
-  func graphDidApply() {
+  /// グラフを 1 回読み終えた——本体を整合させ（消えたコミットの一覧と個別はそこで閉じ、読み終えたグラフに待っている行が
+  /// 無ければ待ちを捨てる）、今の項目を更新する。
+  func graphDidRead() {
     reconcileWithLists()
     refreshCurrentItem()
   }

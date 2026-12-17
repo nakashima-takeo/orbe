@@ -83,8 +83,10 @@ final class ScmPanel {
   @ObservationIgnored var confirmComposition: () -> Void = {}
   /// UI からタブの切替が要求された（pane がセッションへ反映する）。
   @ObservationIgnored var onSelectTab: (Tab) -> Void = { _ in }
-  /// グラフを読み終えて `commitTree` へ反映した直後に呼ばれる。
-  @ObservationIgnored var onGraphDidApply: () -> Void = {}
+  /// グラフを 1 回読み終えた直後に呼ばれる（読めて変わっていれば `commitTree` へ反映し、`isReadingGraph` を更新した後）。
+  @ObservationIgnored var onGraphDidRead: () -> Void = {}
+  /// 読んだ HEAD のコミットが前と替わった直後に呼ばれる。
+  @ObservationIgnored var onHeadDidMove: () -> Void = {}
   /// 変更タブ下部の「未 push のコミット」行が押された（グラフタブへ移って該当コミットを開く）。
   @ObservationIgnored var onSelectUnpushedCommit: (String) -> Void = { _ in }
   /// 列の状態（`listState`）が変わった（変わった後の main の回で知らせる）。
@@ -146,7 +148,7 @@ final class ScmPanel {
     case graph
   }
 
-  /// Changes の画面を出している間 true。出したら行を組み、グラフと HEAD の push 済みを読む。
+  /// Changes の画面を出している間 true。出したら行を組み、グラフと未 push のコミットと HEAD の push 済みを読む。
   @ObservationIgnored var isShown = false {
     didSet {
       guard isShown != oldValue else { return }

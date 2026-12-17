@@ -252,8 +252,11 @@ extension EditorPaneView {
     diffAwaitingRow = revealed ? nil : .diff(key)
   }
 
-  /// 一覧 `id` の行を左の列で選び、見える所へ送る。まだ行の組ができていなければ、できたときに選ぶ。
-  func revealListRow(_ id: DiffListID) {
+  /// 一覧 `id` の行を左の列で選び、見える所へ送る（`expands` ならコミットの行を展開してから）。まだ行の組ができていなければ、
+  /// できたときに選ぶ。グラフのコミットを待つのはグラフを読んでいる間だけで、読み終えたグラフに行が無ければ選択を外す（窓の外の
+  /// コミットを待ち続けると、後の「さらに表示」で現れたときに選択を奪う）。選べたら true。
+  @discardableResult
+  func revealListRow(_ id: DiffListID, expands: Bool = false) -> Bool {
     let revealed: Bool
     switch id {
     case .allChanges, .section:
@@ -267,12 +270,20 @@ extension EditorPaneView {
       }
     case .commit(let oid, let origin):
       switch origin {
-      case .changes: revealed = scm.commitTree.reveal(.commit(oid: oid))
+      case .changes:
+        if expands { scm.commitTree.expand(oid) }
+        revealed = scm.commitTree.reveal(.commit(oid: oid))
+        if !revealed, scm.graph != nil, !scm.isReadingGraph {
+          scm.commitTree.select(nil)
+          diffAwaitingRow = nil
+          return false
+        }
       case .pullRequest(let state):
         revealed = pullRequest.state === state && pullRequest.commitTree.reveal(.commit(oid: oid))
       }
     }
-    diffAwaitingRow = revealed ? nil : .list(id)
+    diffAwaitingRow = revealed ? nil : .list(id, expands: expands)
+    return revealed
   }
 
   /// 一覧の行が揃ったら済ませる用事（本体の diff・一覧のための焦点の預かり）を、画面・面の可視性・一覧の行・worktree の
@@ -283,9 +294,12 @@ extension EditorPaneView {
   ///   続けて新しい PR の概要の一覧を出し直す）。
   /// - 本体に出ているコミットが一覧から外れていれば、履歴（PR はその範囲）から消えたと確定したときだけ閉じる
   ///   （→ `closeRemovedCommits`）。
-  /// - 開いた diff や一覧の行を待っていれば、行ができたときに選ぶ。
+  /// - 開いた diff や一覧の行を待っていれば、行ができたときに選ぶ（グラフを読み終えて行が無ければ待ちを捨てる）。
   /// - 面が見えていて、画面が Changes で差分の表示が無く、区分の中身が今の status に追いついていれば、既定の一覧を出し、その
-  ///   見出しを選ぶ。画面が PR で差分の表示が無く、PR の中身が読めていれば、概要の一覧を出す。画面は選ばず、焦点も動かさない。
+  ///   見出しを選ぶ。画面が PR で差分の表示が無く、PR の中身が読めていれば、概要の一覧を出す。Changes のグラフタブ（git
+  ///   管理外と分かっていれば出さない）と PR のコミットタブでは先頭コミットの一覧を出し、出せたときだけ詳細を読み込んで展開する
+  ///   （読み込みの確定は本体の整合を同期で呼び戻すことがあり、一覧を出す前に読み込むと、呼び戻された整合が同じ一覧をまた
+  ///   出そうとして再入が止まらない）。画面は選ばず、焦点も動かさない。
   func reconcileWithLists() {
     advanceListFocusHold()
     guard let group else { return }
@@ -318,9 +332,9 @@ extension EditorPaneView {
       } else {
         diffAwaitingRow = nil
       }
-    case .list(let id):
+    case .list(let id, let expands):
       if session.diff(in: id.slot) == nil, session.heldDiffList(in: id.slot)?.id == id {
-        revealListRow(id)
+        revealListRow(id, expands: expands)
       } else {
         diffAwaitingRow = nil
       }

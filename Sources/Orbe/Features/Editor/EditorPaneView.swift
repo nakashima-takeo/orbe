@@ -61,10 +61,11 @@ final class EditorPaneView: NSView {
   private var revealedDocument: URL?
   /// 見ている（本体に出ていて、面が見えている）差分の並び。
   var watchedDiffList: EditorDiffList?
-  /// 開いた diff や一覧の行が左の列の一覧にまだ無い間の、その行き先（行ができたら選択表示する）。
+  /// 開いた diff や一覧の行が左の列の一覧にまだ無い間の、その行き先（行ができたら選択表示する。`expands` ならコミットの行を
+  /// 展開してから）。
   enum AwaitingRow {
     case diff(EditorDiff.Key)
-    case list(DiffListID)
+    case list(DiffListID, expands: Bool)
   }
   var diffAwaitingRow: AwaitingRow?
   /// 焦点を預かっている一覧の画面（Changes・PR。行が出たら一覧へ渡す。→ `holdListFocus`）。

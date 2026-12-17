@@ -4,7 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 未 push のコミットの読みと押下——グラフの窓に依らない読み・件数上限の「+」・押下で Changes 画面を選ぶこと。
+/// 未 push のコミットの読みと押下——グラフの窓に依らない読み・件数上限の「+」・押下で Changes 画面を選ぶこと・グラフを
+/// 読んでいる間に押したときの列の選択。
 extension SourceControlPaneTests {
   /// 未 push のコミットはグラフの窓に依らず独立に読む——upstream が先へ進み、グラフの窓（上限 2 件）が未 push の 3 件を
   /// 入れきれない状況でも、未 push の 3 件が新しい順に欠けずに出て、件数に「+」は付かない。
@@ -87,5 +88,91 @@ extension SourceControlPaneTests {
       "未 push コミットがグラフタブで開く")
 
     XCTAssertEqual(editor.chosenScreen, .changes)
+  }
+
+  /// グラフを読み直している最中に未 push のコミットを押すと、焦点を本体へ移して行を待ち、読み終えたグラフに行が現れたら
+  /// 列で展開して選ぶ（焦点は本体に留まる）。
+  func testUnpushedCommitPressedWhileTheGraphIsReadingIsSelectedOnceRead() throws {
+    let repo = try TempGitRepo()
+    repo.addOrigin()
+    let hosted = host(repo, showsPanel: false)
+    let pane = hosted.pane
+    pane.switchScreen(.changes)
+    let scm = hosted.scm
+    pumpMain(until: { scm.graph != nil && !scm.isReadingGraph }, "前提: グラフを読み終える")
+
+    holdGraphReads(scm, reading: true)
+    try commitFile(repo, path: "x.txt", content: "x\n", message: "x")
+    let commitX = repo.head()
+    scm.refresh()
+    pumpMain(until: { scm.unpushedCommits.map(\.oid) == [commitX] }, "前提: 未 push の読みだけが x を含む")
+
+    scm.onSelectUnpushedCommit(commitX)
+    pumpMain(until: { pane.diffList?.files.map(\.path) == ["x.txt"] }, "押した x が本体に開く")
+    XCTAssertNil(scm.commitTree.selection, "読み終えるまでは列で選ばない")
+    XCTAssertNotNil(pane.diffAwaitingRow, "読み終えるまで行を待つ")
+    XCTAssertTrue(hosted.window.firstResponder === pane.focusTarget, "焦点は本体へ移る")
+
+    releaseGraphReads(scm)
+    pumpMain(
+      until: { scm.commitTree.selection == .commit(oid: commitX) }, "読み終えたグラフで x を選ぶ")
+    XCTAssertEqual(scm.commitTree.expanded, [commitX], "押したコミットを展開する")
+    XCTAssertNil(pane.diffAwaitingRow)
+    XCTAssertTrue(hosted.window.firstResponder === pane.focusTarget, "焦点は本体に留まる")
+  }
+
+  /// グラフを読み直している最中に窓（上限 1 件）の外の未 push のコミットを押すと、読み終えたグラフに行が無いので待ちを
+  /// 捨てる。後の「さらに表示」で行が現れても選択を奪わない。
+  func testUnpushedCommitOutsideTheWindowDropsTheWaitOnceRead() throws {
+    let repo = try TempGitRepo()
+    repo.addOrigin()
+    try commitFile(repo, path: "u1.txt", content: "1\n", message: "unpushed 1")
+    let u1 = repo.head()
+    try commitFile(repo, path: "u2.txt", content: "2\n", message: "unpushed 2")
+
+    let hosted = host(repo, showsPanel: false)
+    let pane = hosted.pane
+    pane.switchScreen(.changes)
+    let scm = hosted.scm
+    let editor = hosted.tab.group.editor
+    scm.graphLimit = 1
+    scm.refresh()
+    pumpMain(
+      until: {
+        scm.graph?.commits.count == 1 && scm.graph?.hasMore == true
+          && scm.unpushedCommits.map(\.oid).contains(u1) && !scm.isReadingGraph
+      }, "前提: 上限 1 件のグラフと、窓の外の未 push u1")
+
+    holdGraphReads(scm, reading: true)
+    scm.onSelectUnpushedCommit(u1)
+    pumpMain(until: { pane.diffList?.files.map(\.path) == ["u1.txt"] }, "押した u1 が本体に開く")
+    XCTAssertNotNil(pane.diffAwaitingRow, "前提: 読み終えるまで行を待つ")
+
+    releaseGraphReads(scm)
+    pumpMain(until: { !scm.isReadingGraph && pane.diffAwaitingRow == nil }, "読み終えたグラフに行が無ければ待ちを捨てる")
+    XCTAssertNil(scm.commitTree.selection)
+
+    scm.showMoreCommits()
+    pumpMain(
+      until: { scm.commitTree.commits.contains { $0.oid == u1 } && !scm.isReadingGraph },
+      "さらに表示で u1 の行が現れる")
+    nextTurn()
+    XCTAssertNil(scm.commitTree.selection, "後から現れた行に選択を奪われない")
+    XCTAssertEqual(editor.commitOid(in: .changesCommit), u1)
+  }
+
+  // MARK: - 補助
+
+  /// グラフの読みを止める——走っている読みがある扱いにし、来た読みの要求は「終わったらもう 1 回」に畳ませる。`reading` なら
+  /// 読んでいる最中（`isReadingGraph`）とし、そうでなければ読み終えた古いグラフのままとする。
+  func holdGraphReads(_ scm: ScmPanel, reading: Bool) {
+    scm.graphJob.isRunning = true
+    scm.isReadingGraph = reading
+  }
+
+  /// `holdGraphReads` で止めたグラフの読みを戻し、読み直す。
+  func releaseGraphReads(_ scm: ScmPanel) {
+    scm.graphJob = ScmPanel.Job()
+    scm.refresh()
   }
 }
