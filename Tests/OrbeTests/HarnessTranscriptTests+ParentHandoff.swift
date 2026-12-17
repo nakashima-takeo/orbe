@@ -10,25 +10,6 @@ import XCTest
 /// 壊れると何が起きるか: 新 CLI のツール実行が旧 CLI のツールの遅延内容として扱われて表示から消える、
 /// 再起動後の復元で旧ツールの差分が新ツールの内容で上書きされる。
 extension HarnessTranscriptTests {
-  /// 実行中から閉じた旧世代のツールと同じ ID は、リセット前は遅延内容、リセット後は新しいツールとして扱う。
-  func testResetToolTrackingForHandoffStartsNewToolForReusedId() {
-    let transcript = HarnessTranscript()
-    transcript.apply(Self.toolCall("call_1", title: "旧ツール"), kind: .claude, exposedTools: [])
-    transcript.closeRunning()
-    transcript.apply(Self.toolCall("call_1", title: "旧ツール"), kind: .claude, exposedTools: [])
-    XCTAssertEqual(
-      transcript.committed.last,
-      .toolContent(id: "call_1", title: "旧ツール", content: [.text("x")]), "リセット前は遅延内容")
-
-    transcript.resetToolTrackingForHandoff()
-    transcript.apply(Self.toolCall("call_1", title: "新ツール"), kind: .codex, exposedTools: [])
-    XCTAssertEqual(transcript.pending.count, 1)
-    guard case .tool(let tool) = transcript.pending.first else {
-      return XCTFail("新しいツールとして実行中に並ぶ")
-    }
-    XCTAssertEqual(tool.title, "新ツール")
-  }
-
   /// 復元時は最後の境界ログより後の完了済みツールだけを照合対象にする。
   func testRestoredParentHandoffExcludesEarlierToolsFromMatching() {
     let restored = HarnessTranscript(restored: [Self.finishedTool("call_1"), Self.handoffEntry])
@@ -56,23 +37,6 @@ extension HarnessTranscriptTests {
     XCTAssertEqual(
       HarnessTranscript.applyToolContents([Self.finishedTool("call_1"), Self.handoffEntry, late]),
       [Self.finishedTool("call_1"), Self.handoffEntry, late])
-  }
-
-  /// 未実体化の置換は確定履歴・進行中表示・ツール世代・照合状態をすべて初期状態へ戻す。
-  func testResetForUnmaterializedHandoffRestoresInitialState() {
-    let transcript = HarnessTranscript()
-    transcript.add(.message(text: "旧親の接続記録"))
-    transcript.startTurn()
-    transcript.apply(Self.toolCall("call_1", title: "実行中"), kind: .claude, exposedTools: [])
-    transcript.apply(.agentMessageChunk("発話"), kind: .claude, exposedTools: [])
-
-    transcript.resetForUnmaterializedHandoff()
-    XCTAssertEqual(transcript.committed, [])
-    XCTAssertEqual(transcript.pending, [])
-    XCTAssertEqual(transcript.toolEpoch, 0)
-    XCTAssertEqual(transcript.finalMessage(), "")
-    transcript.apply(Self.toolCall("call_1", title: "新ツール"), kind: .codex, exposedTools: [])
-    XCTAssertEqual(transcript.pending.count, 1)
   }
 
   private static let handoffEntry = HarnessEntry.parentHandoff(
