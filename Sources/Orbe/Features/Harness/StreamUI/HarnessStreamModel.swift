@@ -49,6 +49,7 @@ final class HarnessStreamModel {
     var previewNow: Date?
     /// プレビューセッションのターン開始時刻（経過秒の決定論的描画用）。
     var previewTurnStartedAt: Date?
+    var contextUsageBySession: [String: HarnessContextUsage] = [:]
   }
 
   let rootSessionId = "s1"
@@ -57,6 +58,8 @@ final class HarnessStreamModel {
   let focusCoordinator = HarnessFocusCoordinator()
   let inquiryDock = HarnessInquiryDockModel()
   let composer = HarnessComposerModel()
+  /// 3 CLI のプラン残量（アプリ全体で共有。プレビューでは `nil`）。
+  let usageStore: HarnessUsageStore?
 
   @ObservationIgnored private weak var body: HarnessTabBody?
   @ObservationIgnored var previewSource: PreviewSource?
@@ -89,6 +92,8 @@ final class HarnessStreamModel {
   private(set) var isDisplayedStreaming = false
   /// 確認待ちの間に予約入力欄を展開しているか。問い合わせが無いときは常に `false`。
   private(set) var isComposerExpandedDuringInquiry = false
+  /// 表示中セッションのコンテキスト使用量。高頻度に変わるため確定履歴・進行中表示とは独立に更新する（非ライブ時は `nil`）。
+  private(set) var displayedContextUsage: HarnessContextUsage?
 
   @ObservationIgnored var liveProgressById: [String: HarnessSessionLiveProgress] = [:]
   @ObservationIgnored var scrollTrackers: [String: HarnessSessionScrollTracker] = [:]
@@ -125,11 +130,13 @@ final class HarnessStreamModel {
   init(
     body: HarnessTabBody,
     actions: HarnessStreamActions = .none,
-    localization: LocalizationStore = LocalizationStore(language: .systemDefault)
+    localization: LocalizationStore = LocalizationStore(language: .systemDefault),
+    usageStore: HarnessUsageStore? = nil
   ) {
     self.body = body
     self.actions = actions
     self.localization = localization
+    self.usageStore = usageStore
     inquiryDock.attach(stream: self)
     composer.attach(stream: self)
     bindFocusCoordinator()
@@ -148,6 +155,7 @@ final class HarnessStreamModel {
     self.previewSource = preview
     self.actions = actions
     self.localization = localization
+    self.usageStore = nil
     inquiryDock.attach(stream: self)
     composer.attach(stream: self)
     bindFocusCoordinator()
@@ -325,6 +333,13 @@ final class HarnessStreamModel {
     currentSessionMarkdownReuse.removeAll()
     currentSessionDiffReuse.removeAll()
   }
+
+  /// 表示中セッションのコンテキスト使用量の単一更新口（差分があるときだけ購読者へ通知する）。
+  func setDisplayedContextUsage(_ usage: HarnessContextUsage?) {
+    if displayedContextUsage != usage {
+      displayedContextUsage = usage
+    }
+  }
 }
 
 extension HarnessStreamModel {
@@ -344,6 +359,7 @@ extension HarnessStreamModel {
     hasUnappliedStrictApprovalDowngrade: Bool = false,
     previewNow: Date? = nil,
     previewTurnStartedAt: Date? = nil,
+    contextUsageBySession: [String: HarnessContextUsage] = [:],
     actions: HarnessStreamActions = .none,
     localization: LocalizationStore = LocalizationStore(language: .systemDefault)
   ) -> HarnessStreamModel {
@@ -360,7 +376,8 @@ extension HarnessStreamModel {
       isApprovalPolicySwitching: isApprovalPolicySwitching,
       hasUnappliedStrictApprovalDowngrade: hasUnappliedStrictApprovalDowngrade,
       previewNow: previewNow,
-      previewTurnStartedAt: previewTurnStartedAt
+      previewTurnStartedAt: previewTurnStartedAt,
+      contextUsageBySession: contextUsageBySession
     )
     let model = HarnessStreamModel(
       preview: source, actions: actions, localization: localization)

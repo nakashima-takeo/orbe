@@ -40,6 +40,10 @@ struct FakeACPConfig {
   var exitCode: Int32?
   var startupStderr: String?
   var cliStyle: CLIStyle = .claude
+  /// `quota/status` の応答本体（JSON 文字列）。指定時は `agentCapabilities.quota` を広告する。
+  var quotaJSON: String?
+  /// `quota/status` に応答しない（取消・時間切れの検証用）。
+  var quotaHangs = false
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -69,6 +73,12 @@ struct FakeACPConfig {
       case "--stderr": config.startupStderr = nextValue()
       case "--cli-style":
         if let raw = nextValue(), let style = CLIStyle(rawValue: raw) { config.cliStyle = style }
+      case "--quota-json": config.quotaJSON = nextValue()
+      case "--quota-hang": config.quotaHangs = true
+      case "--quota-file":
+        if let path = nextValue() {
+          config.quotaJSON = try? String(contentsOfFile: path, encoding: .utf8)
+        }
       default:
         break
       }

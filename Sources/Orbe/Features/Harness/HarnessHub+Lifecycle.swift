@@ -54,7 +54,8 @@ extension HarnessHub {
       processTiming: options.processTiming,
       cancelGrace: options.cancelGrace,
       onModelChoiceUpdated: options.onModelChoiceUpdated,
-      onFatal: options.onFatal
+      onFatal: options.onFatal,
+      onUsageSignal: options.onUsageSignal
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
     let initialModel = options.model ?? options.defaultModels[options.kind]
@@ -110,7 +111,8 @@ extension HarnessHub {
       processTiming: options.processTiming,
       cancelGrace: options.cancelGrace,
       onModelChoiceUpdated: options.onModelChoiceUpdated,
-      onFatal: options.onFatal
+      onFatal: options.onFatal,
+      onUsageSignal: options.onUsageSignal
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
     hub.inquiryQueue.restoreQuestionSequence(maxQuestionSeq)

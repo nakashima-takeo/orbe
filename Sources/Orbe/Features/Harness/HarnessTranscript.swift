@@ -136,7 +136,7 @@ final class HarnessTranscript {
       appendSpeech(kind: .thought, text: text, into: &effect)
     case .toolCall(let info), .toolCallUpdate(let info):
       handleToolEvent(info, kind: kind, exposedTools: exposedTools, into: &effect)
-    case .configOptionUpdate:
+    case .configOptionUpdate, .usageUpdate:
       break
     }
     return effect

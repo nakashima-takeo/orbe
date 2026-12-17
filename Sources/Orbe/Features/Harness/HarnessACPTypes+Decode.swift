@@ -5,6 +5,7 @@ enum HarnessACPDecode {
     let agentName: String
     let agentVersion: String
     let systemPromptDelivery: HarnessSystemPromptDelivery
+    let supportsQuota: Bool
   }
 
   static func initializeResult(
@@ -38,7 +39,8 @@ enum HarnessACPDecode {
     return InitializeResult(
       agentName: name,
       agentVersion: version,
-      systemPromptDelivery: delivery
+      systemPromptDelivery: delivery,
+      supportsQuota: capabilities?["quota"]?.objectValue != nil
     )
   }
 
@@ -117,6 +119,8 @@ enum HarnessACPDecode {
     case "config_option_update":
       guard let raw = update["configOptions"]?.arrayValue else { return nil }
       return .configOptionUpdate(configOptions(raw))
+    case "usage_update":
+      return usageUpdate(update).map(HarnessACPSessionUpdate.usageUpdate)
     default:
       return nil
     }

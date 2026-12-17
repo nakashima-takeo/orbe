@@ -20,6 +20,9 @@ extension HarnessHub {
         setUnreadCompletion(true)
       }
     }
+    if case .completed = result {
+      onUsageSignal?(.turnCompleted(kind: session.kind, isRoot: session.isRoot))
+    }
   }
 
   func onChildConnectFailed(_ session: HarnessSession, reason: String) {

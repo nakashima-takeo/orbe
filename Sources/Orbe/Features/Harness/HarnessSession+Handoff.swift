@@ -118,6 +118,10 @@ extension HarnessSession {
     mcpServer = prepared.server
     agentSessionId = newConn.sessionId
     requestedInitialModel = nil
+    contextUsage = nil
+    if let latest = newConn.latestQuotaStatus {
+      host?.onSessionUsageSignal(.quotaStatusUpdated(kind: kind, status: latest))
+    }
     let choice = newConn.modelChoice()
     latestModelChoice = choice
     let modelFallback = resolveHandoffModelOutcome(newConn.info.initialModel, choice: choice)

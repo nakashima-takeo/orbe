@@ -313,6 +313,7 @@ extension HarnessSession {
       appendCommitted(.model(fallbackEntry))
     }
     host.onSessionConnected(self, modelChoice: choice)
+    publishConnectedQuota(conn, host: host)
     succeedOpen()
     host.onSessionStateChanged(self)
   }

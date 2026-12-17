@@ -29,6 +29,8 @@ final class HarnessACPConnection: @unchecked Sendable {
 
   var nextRequestId: Int64 = 1
   var pendingRPC: [Int64: PendingRPC] = [:]
+  var cancelledRequestIds: Set<Int64> = []
+  var lastQuotaStatus: HarnessACPQuotaStatus?
   var pendingPermissions: [HarnessJSONRPCID: PendingPermission] = [:]
   var nextPermissionToken: UInt64 = 1
   var configOptions: [HarnessACPConfigOption] = []
@@ -199,7 +201,8 @@ final class HarnessACPConnection: @unchecked Sendable {
       systemPromptDelivery: initResult.systemPromptDelivery,
       initialModel: initialModel,
       initialApprovalMode: initialApprovalMode,
-      approvalPolicyDowngrade: approvalPolicyDowngrade
+      approvalPolicyDowngrade: approvalPolicyDowngrade,
+      supportsQuota: initResult.supportsQuota
     )
     try markEstablished()
   }

@@ -130,6 +130,9 @@ final class FakeACPServer {
       if let sessionId = params["sessionId"] as? String {
         session(for: sessionId)?.markCancelled()
       }
+    case "quota/status":
+      guard let id, !config.quotaHangs else { return }
+      sendResult(id: id, result: quotaStatusBody())
     default:
       if let id { sendError(id: id, code: -32601, message: "method not found: \(method)") }
     }
@@ -163,11 +166,21 @@ final class FakeACPServer {
       }
     }
     agentCaps["sessionCapabilities"] = sessionCaps
+    if config.quotaJSON != nil { agentCaps["quota"] = [String: Any]() }
     return [
       "protocolVersion": 1,
       "agentCapabilities": agentCaps,
       "agentInfo": ["name": "fake-agent", "version": "0.1.0"],
     ]
+  }
+
+  func quotaStatusBody() -> [String: Any] {
+    guard let raw = config.quotaJSON,
+      let object = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]
+    else {
+      return ["pools": [Any]()]
+    }
+    return object
   }
 
   private func handleSessionOpen(
