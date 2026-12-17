@@ -107,7 +107,7 @@ extension HarnessStreamLifecycleTests {
       entriesBySession: ["s1": [.message(text: committedText), committedTool]],
       pendingBySession: ["s1": [.message(text: "streaming-0")]]
     )
-    let committedBefore = model.displayedCommittedItems
+    let committedBefore = model.committedProjection.items
 
     for step in 1...270 {
       let pendingDiffTool = HarnessPendingEntry.tool(
@@ -135,8 +135,12 @@ extension HarnessStreamLifecycleTests {
     committedText: String,
     committedDiffKey: HarnessDiffCacheKey
   ) {
-    XCTAssertEqual(model.displayedCommittedItems, committedBefore, "pendingChanged では確定列を再投影しない")
-    guard case .assistantMessage(let pendingBlocks)? = model.displayedPendingItems.first?.kind
+    XCTAssertEqual(
+      model.committedProjection.items, committedBefore, "pendingChanged では確定投影を作り直さない")
+    guard
+      case .assistantMessage(let pendingBlocks)? = model.displayedItems.first(where: {
+        $0.id == "p-message-0"
+      })?.kind
     else {
       return XCTFail("進行中メッセージが表示列へ反映される")
     }
@@ -158,7 +162,7 @@ extension HarnessStreamLifecycleTests {
     XCTAssertFalse(
       rebuiltCommittedDiff, "上限 128 を超える進行中 .tool(.diff) でも確定 diff キャッシュが汚染されない")
 
-    let pendingSnapshot = model.displayedPendingItems
+    let displayedSnapshot = model.displayedItems
     model.previewSource = HarnessStreamModel.PreviewSource(
       screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: sessions,
       entriesBySession: ["s1": [.message(text: "ignored")], "s2": [.message(text: "child")]],
@@ -168,8 +172,9 @@ extension HarnessStreamLifecycleTests {
     model.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s2")))
     model.handleBodyChange(
       .hubEvent(.entriesAppended(sessionId: "s2", entries: [.message(text: "child")])))
-    XCTAssertEqual(model.displayedCommittedItems, committedBefore, "他セッションの追記で確定列を変えない")
-    XCTAssertEqual(model.displayedPendingItems, pendingSnapshot, "他セッションの進行中更新で進行中列を変えない")
+    XCTAssertEqual(
+      model.committedProjection.items, committedBefore, "他セッションの追記で確定投影を変えない")
+    XCTAssertEqual(model.displayedItems, displayedSnapshot, "他セッションの進行中更新で表示列を変えない")
   }
 
   /// 表示中セッションの確定 diff が 128 件超、確定 Markdown が 256 件超に達しても
@@ -249,14 +254,14 @@ extension HarnessStreamLifecycleTests {
 
     XCTAssertNotNil(model.liveHub, "前提: .live(hub) 状態で liveHub が非 nil")
     XCTAssertTrue(model.isLive)
-    XCTAssertFalse(model.displayedCommittedItems.isEmpty)
+    XCTAssertFalse(model.displayedItems.isEmpty)
 
     body.detachForClose()
     XCTAssertNil(model.liveHub, "binding が .live のままでも閉鎖済みタブの liveHub は nil")
 
     model.reloadAll()
     XCTAssertFalse(model.isLive, "閉鎖済みタブの reloadAll() で非ライブ化する")
-    XCTAssertTrue(model.displayedCommittedItems.isEmpty, "閉鎖済みタブの reloadAll() で表示列をクリアする")
+    XCTAssertTrue(model.displayedItems.isEmpty, "閉鎖済みタブの reloadAll() で表示列をクリアする")
     XCTAssertNil(model.displayedSessionMeta)
     XCTAssertTrue(model.breadcrumbs.isEmpty)
   }
@@ -295,8 +300,8 @@ extension HarnessStreamLifecycleTests {
     )
     model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
 
-    guard case .log(let hugeLog)? = model.displayedCommittedItems.last?.kind else {
-      return XCTFail("巨大 diff のログ項目が返っていない")
+    guard let hugeLog = model.displayedItems.flattenedLogs.last else {
+      return XCTFail("巨大 diff の作業ステップが返っていない")
     }
     XCTAssertEqual(
       hugeLog.bodyBlocks,
@@ -348,7 +353,7 @@ extension HarnessStreamLifecycleTests {
     }
     XCTAssertEqual(banner.tone, .danger)
     XCTAssertEqual(banner.primaryAction, .reconnect)
-    XCTAssertFalse(model.displayedCommittedItems.isEmpty, "スナップショットから履歴が描画される")
+    XCTAssertFalse(model.displayedItems.isEmpty, "スナップショットから履歴が描画される")
   }
 
   private func assertBoundedCacheFIFOEviction() {

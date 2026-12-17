@@ -77,8 +77,8 @@ final class HarnessStreamModel {
   var sessionStates: [String: HarnessSessionViewState] = [:]
 
   var displayedSessionMeta: HarnessSessionMeta?
-  var displayedCommittedItems: [HarnessStreamItem] = []
-  var displayedPendingItems: [HarnessStreamItem] = []
+  /// 表示中セッションの単一表示列（確定末尾と進行中先頭を継ぎ合わせた唯一の表示状態）。
+  var displayedItems: [HarnessStreamItem] = []
   var displayedTurnAnchorIDs: [String] = []
   var breadcrumbs: [HarnessBreadcrumbCrumb] = []
   /// ライブ進捗の詳細。高頻度に変わるため、ライブキャップと確認カードの裏稼働リンクの末端だけが読む。
@@ -100,6 +100,12 @@ final class HarnessStreamModel {
   @ObservationIgnored var currentSessionMarkdownReuse: [String: [PrCommentBlock]] = [:]
   @ObservationIgnored var currentSessionDiffReuse: [HarnessDiffCacheKey: HarnessDiffResult] = [:]
   @ObservationIgnored var pendingMarkdownSlot: (text: String, blocks: [PrCommentBlock])?
+  /// 確定履歴の投影（確定キャッシュ専用）・進行中出力の投影（非キャッシュ）・直近に投影した生の進行中配列。
+  @ObservationIgnored var committedProjection = HarnessStreamEntryMapper.CommittedProjection.empty
+  @ObservationIgnored var pendingProjection = HarnessStreamEntryMapper.PendingProjection.empty
+  @ObservationIgnored var lastProjectedPendingEntries: [HarnessPendingEntry]?
+  /// 進行中末尾の回答 ID（生成中キャレットの付与先）。
+  @ObservationIgnored var streamingMessageItemId: String?
   @ObservationIgnored var serialCounter: UInt64 = 0
   @ObservationIgnored var lastSyncedScreenMode: HarnessStreamScreenMode = .statePanel(.dormant)
 
@@ -240,16 +246,15 @@ final class HarnessStreamModel {
     return HarnessSessionStreamData(
       sessionId: sid,
       meta: displayedSessionMeta,
-      committedItems: displayedCommittedItems,
-      pendingItems: displayedPendingItems,
-      isDisplayedStreaming: isDisplayedStreaming,
+      items: displayedItems,
+      streamingCaretItemId: isDisplayedStreaming ? streamingMessageItemId : nil,
       isStaticPreview: previewNow != nil,
       scrollRequest: sessionStates[sid]?.scrollRequest,
       isLogExpanded: { [weak self] logId in self?.isLogExpanded(logId, in: sid) ?? false },
       onToggleLog: { [weak self] logId in self?.toggleLogExpanded(logId, in: sid) },
       onOpenSession: { [weak self] targetId in self?.inspectSession(targetId) },
-      onItemVisibilityChange: { [weak self] idx, visible in
-        self?.updateItemVisibility(displayIndex: idx, isVisible: visible, in: sid)
+      onItemVisibilityChange: { [weak self] itemId, visible in
+        self?.updateItemVisibility(itemId: itemId, isVisible: visible, in: sid)
       },
       onUserScrollStart: { [weak self] in self?.markUserScrollStarted(in: sid) },
       onBottomPinChange: { [weak self] pinned in self?.updateBottomPin(pinned, in: sid) },
@@ -286,6 +291,7 @@ final class HarnessStreamModel {
     let nextId = activeDisplayedSessionId
     sessionStates[nextId]?.scrollRequest = nil
     pendingMarkdownSlot = nil
+    lastProjectedPendingEntries = nil
     clearCurrentSessionReuseTables()
     scrollTracker(for: nextId).lastJumpedTurnIndex = nil
   }

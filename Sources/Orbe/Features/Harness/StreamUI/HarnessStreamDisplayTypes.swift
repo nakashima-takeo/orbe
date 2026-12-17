@@ -214,20 +214,26 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   let bodyBlocks: [BodyBlock]
 
   var isExpandable: Bool { !bodyBlocks.isEmpty }
+
+  /// 同じ内容で ID だけを差し替えた複製（作業グループ内のステップ ID 採番用）。
+  func withId(_ newId: String) -> HarnessStreamLogItem {
+    HarnessStreamLogItem(
+      id: newId, dot: dot, verb: verb, main: main, diffStats: diffStats, note: note,
+      openSessionId: openSessionId, isWarningEmphasis: isWarningEmphasis, bodyBlocks: bodyBlocks)
+  }
 }
 
 struct HarnessStreamItem: Identifiable, Equatable {
   enum Kind: Equatable {
     case userTurn(skill: String?, text: String)
-    case thought(text: String)
     case assistantMessage(blocks: [PrCommentBlock])
     case log(HarnessStreamLogItem)
+    case workGroup(HarnessWorkGroup)
     /// 着地完了ターン末尾の静かな 1 行メタ（`<cli> / <model> · <所要時間>`）。
     case turnMeta(String)
   }
 
   let id: String
-  let displayIndex: Int?
   let turnIndex: Int?
   let isTurnAnchor: Bool
   let kind: Kind
@@ -254,17 +260,16 @@ struct HarnessSessionViewState {
 struct HarnessSessionStreamData {
   let sessionId: String
   let meta: HarnessSessionMeta?
-  let committedItems: [HarnessStreamItem]
-  let pendingItems: [HarnessStreamItem]
-  /// 表示中セッションが回答を生成中か（進行中末尾の回答へ生成中キャレットを付ける）。
-  let isDisplayedStreaming: Bool
+  let items: [HarnessStreamItem]
+  /// 生成中キャレットを付ける進行中回答の ID（表示中セッションが回答を生成中のときだけ非 `nil`）。
+  let streamingCaretItemId: String?
   /// 固定時刻プレビュー（点滅・光流などの時間変化を静止描画する）か。
   let isStaticPreview: Bool
   let scrollRequest: HarnessScrollRequest?
   let isLogExpanded: (String) -> Bool
   let onToggleLog: (String) -> Void
   let onOpenSession: (String) -> Void
-  let onItemVisibilityChange: (Int, Bool) -> Void
+  let onItemVisibilityChange: (String, Bool) -> Void
   let onUserScrollStart: () -> Void
   let onBottomPinChange: (Bool) -> Void
   let onConsumeScrollRequest: (UInt64) -> Void
