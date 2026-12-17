@@ -354,7 +354,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `type.harnessComposerInput` | 13.5 / regular / sans（行高 `layout.harnessComposerInputLineHeight` 21） | コンポーザーカードの入力欄本文 |
 | `type.harnessInquiryHeader` | 12 / semibold / sans | 確認カードの見出し |
 | `type.harnessInquiryBody` | 12.5 / regular / sans | 確認カードの質問本文と選択肢名 |
-| `type.harnessInquiryDescription` | 11 / regular / sans | 選択肢補足・その他入力欄・送信待ち・補完説明 |
+| `type.harnessInquiryDescription` | 11 / regular / sans | 選択肢補足・その他入力欄・補完説明 |
 | `type.harnessInquirySource` | 11.5 / regular / sans | 確認カードの発生元・種別タグ・裏稼働リンク・ヒント・切り詰め通知などの日本語補助文 |
 | `type.harnessInquiryCommand` | 11.5 / regular / mono | 許可型確認カードのコマンド・確認材料 |
 | `type.harnessSlashCommand` | 11.5 / medium / mono | / 補完候補のコマンド・スキル名 |
