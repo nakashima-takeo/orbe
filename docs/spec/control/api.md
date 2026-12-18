@@ -199,7 +199,7 @@ JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツール�
 
 環境に `ORBE_RUN_TOKEN`（裏で動く agent の回の札）があれば、`ORBE_RUN_TOOLS` に並んだその回の道具だけを出し、呼び出しを札付きの `run_tool` に渡して、答えの塊をそのまま本文に、断った答えを `isError` にする。普段のツールは出さない（→ [background](../platform/background.md#非対話の-agent)）。
 
-第 1 引数が `--relay` の場合（`orbe-mcp --relay <socketPath>`）は、`control.sock` の解決・`codex` の位置引数判定・`ORBE_RUN_TOKEN`・`ORBE_TAB` を一切評価せず、stdio と指定された Unix ドメインソケット間の常設 1 接続の透過双方向バイト中継として動作する。`stdin` EOF ではソケットの書き込み側を `shutdown(SHUT_WR)` して残りの応答を `stdout` へ書き切り、上流・下流の I/O エラー（`stdout` の `EPIPE` を除く）は stderr へ出して終了コード 1、引数不正は終了コード 2 で終了する。ハーネス実行層の 4 ツール MCP サーバーへの接続に用いる（→ [agent/harness](../agent/harness.md#mcp-透過中継とソケット契約)）。
+第 1 引数が `--relay` の場合（`orbe-mcp --relay <socketPath>`）は、`control.sock` の解決・`codex` の位置引数判定・`ORBE_RUN_TOKEN`・`ORBE_TAB` を一切評価せず、stdio と指定された Unix ドメインソケット間の常設 1 接続の透過双方向バイト中継として動作する。`stdin` EOF ではソケットの書き込み側を `shutdown(SHUT_WR)` して残りの応答を `stdout` へ書き切り、上流・下流の I/O エラー（`stdout` の `EPIPE` を除く）は stderr へ出して終了コード 1、引数不正は終了コード 2 で終了する。ハーネス実行層の 5 ツール MCP サーバーへの接続に用いる（→ [agent/harness](../agent/harness.md#mcp-透過中継とソケット契約)）。
 
 配布は `.app` 同梱とエージェントプラグインで行う。`orbe-mcp` は `.app` に同梱され、タブには `ORBE_MCP_BIN` でその絶対パスが注入される。配布プラグインの MCP 定義が起こすシムが、自分のチャネルの Orbe のタブではこれへ exec し、それ以外ではツール 0 個の空サーバーとして応答する（[agent/plugin-package](../agent/plugin-package.md)）。したがって Orbe のタブで起こした claude / codex / agy には、利用者が何も設定しなくても Orbe のツールが出て（codex はデーモンを使わずに動くものだけ。デーモン経由の codex には出ない——[agent/plugin-package](../agent/plugin-package.md#デーモン経由の呼び出しの判定)）、ブリッジはタブの `ORBE_SOCK` でそのタブの Orbe にだけつながり、`ORBE_TAB` を呼び出し元として封筒に載せる。PATH から探さないのは、利用者の rc が PATH を並べ替えると別の `orbe-mcp` を掴むため。
 

@@ -1,0 +1,41 @@
+import SwiftUI
+
+/// `gpt-5.4 (codex)` を 1 行で描く。幅が足りないときはモデル名だけを末尾省略し、`(cli)` は欠かさない。
+struct HarnessModelPairView: View {
+  let parts: HarnessModelPairParts
+  /// モデル名の等幅フォント（`(cli)` はこれを一回り小さくして添える）。
+  let font: NSFont
+  let modelColor: Color
+  let cliColor: Color
+
+  var body: some View {
+    HStack(spacing: Theme.Layout.harnessModelPairGap) {
+      if let model = parts.model, !model.isEmpty {
+        Text(verbatim: model)
+          .font(Font(font as CTFont))
+          .foregroundStyle(modelColor)
+          .lineLimit(1)
+          .truncationMode(.tail)
+        Text(verbatim: "(\(parts.cli))")
+          .font(Font(cliFont as CTFont))
+          .foregroundStyle(cliColor)
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
+      } else {
+        Text(verbatim: parts.cli)
+          .font(Font(font as CTFont))
+          .foregroundStyle(modelColor)
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
+      }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(parts.plainText)
+  }
+
+  private var cliFont: NSFont {
+    NSFont(
+      descriptor: font.fontDescriptor,
+      size: font.pointSize * Theme.Typography.harnessModelPairCliScale) ?? font
+  }
+}

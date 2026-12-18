@@ -157,8 +157,7 @@ extension HarnessStreamEntryMapper {
     let summary = context.sessionsById[info.child]
     let safeRole = HarnessTextSanitizer.sanitizeTitle(info.role)
     let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(info.model ?? summary?.model)
-    let modelSuffix = safeModel.map { " / \($0)" } ?? ""
-    let main = "\(info.child)  \(safeRole) · \(info.childKind.rawValue)\(modelSuffix)"
+    let main = "\(info.child)  \(safeRole)"
     var noteParts: [HarnessDisplayText] = []
     if let group = info.group {
       noteParts.append(
@@ -185,6 +184,7 @@ extension HarnessStreamEntryMapper {
     }
     return makeLog(
       id: cursor.id, dot: sessionDot(summary?.state), verb: .raw("Agent"), main: .raw(main),
+      modelPair: .modelPair(kind: info.childKind, model: safeModel),
       note: noteParts.isEmpty ? nil : .joined(separator: " · ", noteParts),
       openSessionId: openId, bodyBlocks: body.build())
   }

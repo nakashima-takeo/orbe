@@ -9,48 +9,18 @@ enum HarnessModelPopoverRows {
     let isDraft: Bool
     /// 切替実行中（全モデル行を止める）。
     let isSubmitting: Bool
-  }
-
-  /// 検索語の解釈。`<cli> <語>` は 1 CLI への絞り込み。
-  struct Query: Equatable {
-    let scopedKind: HarnessAgentKind?
-    /// 小文字化した照合語。
-    let term: String
-    /// 照合語の原文（任意モデル ID の指定に使う）。
-    let rawTerm: String
-
-    init(_ text: String) {
-      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      if let space = trimmed.firstIndex(of: " "),
-        let kind = HarnessAgentKind(rawValue: trimmed[..<space].lowercased())
-      {
-        let rest = trimmed[space...].trimmingCharacters(in: .whitespaces)
-        scopedKind = kind
-        rawTerm = rest
-      } else {
-        scopedKind = nil
-        rawTerm = trimmed
-      }
-      term = rawTerm.lowercased()
-    }
-
-    var isEmpty: Bool { scopedKind == nil && term.isEmpty }
-
-    /// CLI 名そのもの（前方一致）を検索しているか。
-    func namesKind(_ kind: HarnessAgentKind) -> Bool {
-      scopedKind == nil && !term.isEmpty && kind.rawValue.hasPrefix(term)
-    }
-
-    func admits(_ kind: HarnessAgentKind) -> Bool {
-      scopedKind == nil || scopedKind == kind
-    }
+    let quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
+    let probeStatuses: [HarnessAgentKind: HarnessModelProbeStatus]
+    let now: Date
   }
 
   static func build(_ input: Input, localization: LocalizationStore) -> HarnessModelPopoverContent {
     let query = Query(input.query)
     let builder = Builder(input: input, query: query, l10n: localization)
     var sections = input.catalog.entries.compactMap(builder.section(for:))
-    let matchCount = sections.reduce(0) { $0 + $1.rows.count(where: { $0.style != .setup }) }
+    let matchCount = sections.reduce(0) {
+      $0 + $1.rows.count(where: { $0.style != .setup && $0.style != .error })
+    }
     var emptyMessage: String?
     if matchCount == 0, !query.isEmpty {
       let fallback = builder.fallbackSections(query: query)
@@ -74,8 +44,9 @@ enum HarnessModelPopoverRows {
     for extra in fallback {
       if let base = byKind[extra.kind] {
         byKind[extra.kind] = HarnessModelPopoverSection(
-          kind: base.kind, blockReason: base.blockReason, showsQuota: base.showsQuota,
-          quotaModel: base.quotaModel, rows: base.rows + extra.rows)
+          kind: base.kind, blockReason: base.blockReason, headerPool: base.headerPool,
+          showsRefreshButton: base.showsRefreshButton, isFetching: base.isFetching,
+          groups: base.groups + extra.groups)
       } else {
         byKind[extra.kind] = extra
       }
@@ -113,25 +84,51 @@ private struct Builder {
 
   func section(for entry: HarnessModelCatalogEntry) -> HarnessModelPopoverSection? {
     guard query.admits(entry.kind) else { return nil }
-    let rows: [HarnessModelPopoverRow]
-    var showsQuota = true
-    var quotaModel = entry.kind == state.currentKind ? state.currentModel : entry.defaultModel
+    let kind = entry.kind
+    let quota = input.quotasByKind[kind] ?? .idle(kind)
+    let quotaModel = kind == state.currentKind ? state.currentModel : entry.defaultModel
+    let primaryPool = quota.primaryPool(forModel: quotaModel, at: input.now)
+    var headerPool = primaryPool
+    let groups: [HarnessModelPopoverGroup]
     // 稼働中の親は起動済みのアダプタで同一 CLI 内の切替ができるため、診断結果より実候補を優先する。
     if entry.requiresAdapterSetup, !entry.isCurrentRoot {
-      rows = setupRows(entry)
-      showsQuota = false
-      quotaModel = nil
+      groups = singleGroup(kind, setupRows(entry))
+      headerPool = nil
     } else if entry.isUncachedAvailable {
-      rows = uncachedRows(entry)
+      let layout = HarnessModelPopoverRows.QuotaLayout(
+        quota: quota, now: input.now, splitsPools: false, headerPool: primaryPool)
+      groups = singleGroup(kind, uncachedRows(entry, layout: layout))
     } else if entry.options.isEmpty {
-      rows = emptyRows(entry)
+      groups = singleGroup(kind, emptyRows(entry))
     } else {
-      rows = optionRows(entry)
+      let activePools = quota.activePools(at: input.now)
+      let layout = HarnessModelPopoverRows.QuotaLayout(
+        quota: quota, now: input.now, splitsPools: kind == .agy && activePools.count >= 2,
+        headerPool: primaryPool)
+      let lines = optionLines(entry, layout: layout)
+      let failures = failureRows(kind)
+      if layout.splitsPools, !lines.isEmpty {
+        headerPool = nil
+        groups = layout.groups(kind, lines: lines, pools: activePools, tail: failures)
+      } else {
+        groups = singleGroup(kind, lines.map(\.row) + failures)
+      }
     }
-    guard !rows.isEmpty else { return nil }
+    guard !groups.isEmpty else { return nil }
     return HarnessModelPopoverSection(
-      kind: entry.kind, blockReason: blockReason(for: entry.kind),
-      showsQuota: showsQuota, quotaModel: quotaModel, rows: rows)
+      kind: kind, blockReason: blockReason(for: kind), headerPool: headerPool,
+      showsRefreshButton: entry.optionSource == .cached && entry.isAdapterAvailable
+        && !entry.isCurrentRoot && !input.isSubmitting
+        && !(kind == .agy && entry.hasAuthoritativeCache),
+      isFetching: input.probeStatuses[kind] == .fetching,
+      groups: groups)
+  }
+
+  private func singleGroup(
+    _ kind: HarnessAgentKind,
+    _ rows: [HarnessModelPopoverRow]
+  ) -> [HarnessModelPopoverGroup] {
+    rows.isEmpty ? [] : [HarnessModelPopoverGroup(id: kind.rawValue, pool: nil, rows: rows)]
   }
 
   private func listsWholeSection(_ kind: HarnessAgentKind) -> Bool {
@@ -158,7 +155,10 @@ private struct Builder {
     ]
   }
 
-  private func uncachedRows(_ entry: HarnessModelCatalogEntry) -> [HarnessModelPopoverRow] {
+  private func uncachedRows(
+    _ entry: HarnessModelCatalogEntry,
+    layout: HarnessModelPopoverRows.QuotaLayout
+  ) -> [HarnessModelPopoverRow] {
     let kind = entry.kind
     let enabled = modelRowsEnabled(kind)
     let isDraftCurrent = input.isDraft && state.currentKind == kind
@@ -166,12 +166,10 @@ private struct Builder {
     if isDraftCurrent, state.currentModelIsExplicit, let current = state.currentModel,
       matches(kind, current)
     {
-      rows.append(
-        HarnessModelPopoverRow(
-          id: "\(kind.rawValue)/current", kind: kind, style: .model,
-          label: HarnessTextSanitizer.sanitizeTitle(current, limit: 120), trailing: nil,
-          isCurrent: true, showsDefaultBadge: false, action: .closeCurrent,
-          isEnabled: enabled, isAutoSelectable: true))
+      let spec = HarnessModelPopoverRows.ModelRowSpec(
+        id: "\(kind.rawValue)/current", kind: kind, modelId: current, isCurrent: true,
+        showsDefaultBadge: false, action: .closeCurrent)
+      rows.append(layout.line(spec, enabled: enabled).row)
     }
     let defaultLabel = l10n.format(
       input.isDraft ? .harnessModelPopoverDraftDefault : .harnessModelPopoverStartDefault,
@@ -188,6 +186,10 @@ private struct Builder {
             ? .closeCurrent
             : .select(.init(kind: kind, model: .defaultModel(entry.defaultModel))),
           isEnabled: enabled, isAutoSelectable: true))
+    }
+    if let fetch = fetchRow(kind) {
+      rows.append(fetch)
+      rows += failureRows(kind)
     }
     if query.scopedKind == kind, !query.rawTerm.isEmpty,
       HarnessCatalogIdentifier.isValidModelName(query.rawTerm)
@@ -207,32 +209,62 @@ private struct Builder {
     ]
   }
 
-  private func optionRows(_ entry: HarnessModelCatalogEntry) -> [HarnessModelPopoverRow] {
+  /// モデル候補を取得する操作行（取得中はスピナーと進行中の文言に替える）。切替を伴わないため切替不可の理由では止めない。
+  private func fetchRow(_ kind: HarnessAgentKind) -> HarnessModelPopoverRow? {
+    let isFetching = input.probeStatuses[kind] == .fetching
+    let label = l10n.string(
+      isFetching ? .harnessModelPopoverFetchingModels : .harnessModelPopoverFetchModels)
+    guard matches(kind, label) else { return nil }
+    return HarnessModelPopoverRow(
+      id: "\(kind.rawValue)/fetch", kind: kind, style: .action, label: label, trailing: nil,
+      isCurrent: false, showsDefaultBadge: false, action: .fetchModels(kind),
+      isEnabled: !isFetching && !input.isSubmitting, isAutoSelectable: false,
+      isFetching: isFetching)
+  }
+
+  private func failureRows(_ kind: HarnessAgentKind) -> [HarnessModelPopoverRow] {
+    guard listsWholeSection(kind), case .failed(let message) = input.probeStatuses[kind] else {
+      return []
+    }
+    return [
+      HarnessModelPopoverRow(
+        id: "\(kind.rawValue)/fetch-error", kind: kind, style: .error,
+        label: HarnessTextSanitizer.sanitizeErrorMessage(
+          message, fallback: l10n.string(.harnessModelPaletteErrorFallback)),
+        trailing: nil, isCurrent: false, showsDefaultBadge: false, action: nil,
+        isEnabled: false, isAutoSelectable: false)
+    ]
+  }
+
+  private func optionLines(
+    _ entry: HarnessModelCatalogEntry,
+    layout: HarnessModelPopoverRows.QuotaLayout
+  ) -> [HarnessModelPopoverRows.ModelLine] {
     let kind = entry.kind
     let enabled = modelRowsEnabled(kind)
     let current = kind == state.currentKind ? state.currentModel : nil
-    var rows = customRows(entry, current: current, enabled: enabled)
+    var lines = customLines(entry, current: current, enabled: enabled, layout: layout)
     for option in filtered(entry.options, kind: kind) {
       let isCurrent = current == option.value
-      rows.append(
-        HarnessModelPopoverRow(
-          id: "\(kind.rawValue)/option/\(option.value)", kind: kind, style: .model,
-          label: option.displayValue, trailing: nil, isCurrent: isCurrent,
-          showsDefaultBadge: entry.isDefaultAgent && entry.defaultModel == option.value,
-          action: isCurrent
-            ? .closeCurrent : .select(.init(kind: kind, model: .explicit(option.value))),
-          isEnabled: enabled, isAutoSelectable: true))
+      let spec = HarnessModelPopoverRows.ModelRowSpec(
+        id: "\(kind.rawValue)/option/\(option.value)", kind: kind, modelId: option.value,
+        label: option.displayValue, isCurrent: isCurrent,
+        showsDefaultBadge: entry.isDefaultAgent && entry.defaultModel == option.value,
+        action: isCurrent
+          ? .closeCurrent : .select(.init(kind: kind, model: .explicit(option.value))))
+      lines.append(layout.line(spec, enabled: enabled))
     }
-    return rows
+    return lines
   }
 
   /// 候補一覧に無い既定モデル（設定由来）と、ドラフトで明示指定した候補外のモデルの行。
   /// 両者が同じ ID なら 1 行にまとめる。既定モデルの行は、ライブ・ドラフトとも既定モデルとして適用する。
-  private func customRows(
+  private func customLines(
     _ entry: HarnessModelCatalogEntry,
     current: String?,
-    enabled: Bool
-  ) -> [HarnessModelPopoverRow] {
+    enabled: Bool,
+    layout: HarnessModelPopoverRows.QuotaLayout
+  ) -> [HarnessModelPopoverRows.ModelLine] {
     let kind = entry.kind
     let isListed = { (id: String) in entry.options.contains { $0.value == id } }
     let customDefaultId = entry.defaultModel.flatMap {
@@ -242,62 +274,35 @@ private struct Builder {
       input.isDraft && state.currentKind == kind && state.currentModelIsExplicit && !isListed($0)
         ? $0 : nil
     }
-    func row(
+    func line(
       _ slot: String, _ modelId: String, _ isCurrent: Bool, _ badge: Bool,
       _ action: HarnessModelPopoverRow.Action
-    ) -> HarnessModelPopoverRow {
-      HarnessModelPopoverRow(
-        id: "\(kind.rawValue)/\(slot)", kind: kind, style: .model,
-        label: HarnessTextSanitizer.sanitizeTitle(modelId, limit: 120), trailing: nil,
-        isCurrent: isCurrent, showsDefaultBadge: badge, action: action,
-        isEnabled: enabled, isAutoSelectable: true)
+    ) -> HarnessModelPopoverRows.ModelLine {
+      let spec = HarnessModelPopoverRows.ModelRowSpec(
+        id: "\(kind.rawValue)/\(slot)", kind: kind, modelId: modelId, isCurrent: isCurrent,
+        showsDefaultBadge: badge, action: action)
+      return layout.line(spec, enabled: enabled)
     }
     if let customDefaultId, customDefaultId == customDraftCurrentId {
       guard matches(kind, customDefaultId) else { return [] }
-      return [row("default", customDefaultId, true, entry.isDefaultAgent, .closeCurrent)]
+      return [line("default", customDefaultId, true, entry.isDefaultAgent, .closeCurrent)]
     }
-    var rows: [HarnessModelPopoverRow] = []
+    var lines: [HarnessModelPopoverRows.ModelLine] = []
     if let customDraftCurrentId, matches(kind, customDraftCurrentId) {
-      rows.append(row("current", customDraftCurrentId, true, false, .closeCurrent))
+      lines.append(line("current", customDraftCurrentId, true, false, .closeCurrent))
     }
     if let customDefaultId, matches(kind, customDefaultId) {
       let isCurrent =
         input.isDraft
         ? state.currentKind == kind && !state.currentModelIsExplicit
         : current == customDefaultId
-      rows.append(
-        row(
+      lines.append(
+        line(
           "default", customDefaultId, isCurrent, entry.isDefaultAgent,
           isCurrent
             ? .closeCurrent : .select(.init(kind: kind, model: .defaultModel(customDefaultId)))))
     }
-    return rows
-  }
-
-  /// どの CLI にも一致しなかった語を、未キャッシュ CLI への任意モデル ID 指定として提示する（初期選択には置かない）。
-  func fallbackSections(query: HarnessModelPopoverRows.Query) -> [HarnessModelPopoverSection] {
-    guard query.scopedKind == nil, isFallbackModelId(query.rawTerm) else { return [] }
-    return input.catalog.entries.filter(\.isUncachedAvailable).map { entry in
-      HarnessModelPopoverSection(
-        kind: entry.kind, blockReason: blockReason(for: entry.kind), showsQuota: true,
-        quotaModel: entry.defaultModel,
-        rows: [customRow(kind: entry.kind, modelId: query.rawTerm, autoSelectable: false)])
-    }
-  }
-
-  func noMatchMessage(query: HarnessModelPopoverRows.Query) -> String {
-    let hasUncached = input.catalog.entries.contains(where: \.isUncachedAvailable)
-    guard hasUncached, query.scopedKind == nil, !isFallbackModelId(query.rawTerm) else {
-      return l10n.string(.harnessModelPaletteNoMatch)
-    }
-    return l10n.format(
-      .harnessModelPopoverInvalidModelId,
-      HarnessTextSanitizer.sanitizeTitle(query.rawTerm, limit: 60))
-  }
-
-  private func isFallbackModelId(_ text: String) -> Bool {
-    HarnessCatalogIdentifier.isValidModelName(text)
-      && HarnessAgentKind(rawValue: text.lowercased()) == nil
+    return lines
   }
 
   private func customRow(
@@ -336,5 +341,40 @@ private struct Builder {
       $0.value.lowercased().hasPrefix(term) || $0.displayName.lowercased().hasPrefix(term)
     }
     return hits.filter(isPrefix) + hits.filter { !isPrefix($0) }
+  }
+}
+
+/// どの CLI にも一致しなかった語の扱い。
+extension Builder {
+  /// どの CLI にも一致しなかった語を、未キャッシュ CLI への任意モデル ID 指定として提示する（初期選択には置かない）。
+  func fallbackSections(query: HarnessModelPopoverRows.Query) -> [HarnessModelPopoverSection] {
+    guard query.scopedKind == nil, isFallbackModelId(query.rawTerm) else { return [] }
+    return input.catalog.entries.filter(\.isUncachedAvailable).map { entry in
+      let quota = input.quotasByKind[entry.kind] ?? .idle(entry.kind)
+      return HarnessModelPopoverSection(
+        kind: entry.kind, blockReason: blockReason(for: entry.kind),
+        headerPool: quota.primaryPool(forModel: entry.defaultModel, at: input.now),
+        showsRefreshButton: false, isFetching: false,
+        groups: [
+          HarnessModelPopoverGroup(
+            id: "\(entry.kind.rawValue)/fallback", pool: nil,
+            rows: [customRow(kind: entry.kind, modelId: query.rawTerm, autoSelectable: false)])
+        ])
+    }
+  }
+
+  func noMatchMessage(query: HarnessModelPopoverRows.Query) -> String {
+    let hasUncached = input.catalog.entries.contains(where: \.isUncachedAvailable)
+    guard hasUncached, query.scopedKind == nil, !isFallbackModelId(query.rawTerm) else {
+      return l10n.string(.harnessModelPaletteNoMatch)
+    }
+    return l10n.format(
+      .harnessModelPopoverInvalidModelId,
+      HarnessTextSanitizer.sanitizeTitle(query.rawTerm, limit: 60))
+  }
+
+  private func isFallbackModelId(_ text: String) -> Bool {
+    HarnessCatalogIdentifier.isValidModelName(text)
+      && HarnessAgentKind(rawValue: text.lowercased()) == nil
   }
 }

@@ -35,17 +35,27 @@ final class HarnessComposerCardTests: OrbeTestCase {
     }
   }
 
-  /// 完了メタ行は待ち条件なし・報告保留なしの着地完了だけに出し、種別・モデル・所要時間を ` / ` と ` · ` で結ぶ。
+  /// 完了メタ行は待ち条件なし・報告保留なしの着地完了だけに出し、モデル・CLI・所要時間を部品に分けて渡す。
   func testTurnMetaAppearsOnlyForLandedCompletionWithRecordedMeta() {
     let meta = HarnessTurnMeta(kind: .claude, model: "claude-opus-4-6", durationMs: 14_240)
     let landed = HarnessStreamEntryMapper.mapOutcome(
       id: "o1", outcome: .completed(waits: [], reportedTo: nil, held: false, meta: meta))
-    XCTAssertEqual(landed.map(\.kind), [.turnMeta("claude / claude-opus-4-6 · 14.2s")])
+    XCTAssertEqual(
+      landed.map(\.kind),
+      [
+        .turnMeta(
+          HarnessTurnMetaDisplay(
+            modelPair: HarnessModelPairParts(model: "opus-4-6", cli: "claude"), modelOnly: nil,
+            duration: "14.2s"))
+      ])
     XCTAssertFalse(landed[0].isTurnAnchor, "完了メタ行はターンジャンプの錨にしない")
     XCTAssertEqual(
-      HarnessStreamEntryMapper.turnMetaText(
+      HarnessStreamEntryMapper.turnMetaDisplay(
         HarnessTurnMeta(kind: .codex, model: nil, durationMs: 900)),
-      "codex · 0.9s", "モデル未記録なら種別と所要時間だけを出す")
+      HarnessTurnMetaDisplay(
+        modelPair: HarnessModelPairParts(model: nil, cli: "codex"), modelOnly: nil,
+        duration: "0.9s"),
+      "モデル未記録なら CLI と所要時間だけを出す")
 
     let waiting = HarnessStreamEntryMapper.mapOutcome(
       id: "o2",

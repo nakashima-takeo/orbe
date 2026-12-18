@@ -88,6 +88,8 @@ extension Theme.Color {
 extension Theme.Typography {
   /// メタ行・ログ補足・diff 省略行（mono 10.5）。
   static let harnessMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
+  /// `gpt-5.4 (codex)` 表記の `(cli)` をモデル名の何倍の大きさで添えるか。
+  static let harnessModelPairCliScale: CGFloat = 0.92
   /// パンくずバーの日本語ラベル・ヒント（sans 11.5）と現在ノード名（sans 11.5 medium）。
   static let harnessBreadcrumb = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessBreadcrumbCurrent = NSFont.systemFont(ofSize: 11.5, weight: .medium)
@@ -207,6 +209,8 @@ extension Theme.Layout {
   static let harnessMarkdownQuoteGap: CGFloat = 8
   static let harnessMarkdownCodePad: CGFloat = 10
   static let harnessMarkdownCodeRadius: CGFloat = 6
+  /// `gpt-5.4 (codex)` 表記のモデル名と `(cli)` の間。
+  static let harnessModelPairGap: CGFloat = 5
   /// パンくず・バナー・状態パネル・ボタン。
   static let harnessBreadcrumbPadY: CGFloat = 8
   static let harnessBreadcrumbItemPadX: CGFloat = 5

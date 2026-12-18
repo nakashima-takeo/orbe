@@ -106,10 +106,14 @@ enum HarnessTestSupport {
   static func makeRootExposure(
     skill: @escaping HarnessToolExposure.SkillHandler = { "skill:\($0.skill)" },
     agent: @escaping HarnessToolExposure.AgentHandler = { "agent:\($0.prompt)" },
+    listModels: @escaping HarnessToolExposure.ListModelsHandler = {
+      "models:\($0.cli?.rawValue ?? "all")"
+    },
     askParent: @escaping HarnessToolExposure.AskParentHandler = { "parent:\($0.question)" },
     askUser: @escaping HarnessToolExposure.AskUserHandler = { "user:\($0.questions.count)" }
   ) -> HarnessToolExposure {
-    .root(skill: skill, agent: agent, askParent: askParent, askUser: askUser)
+    .root(
+      skill: skill, agent: agent, listModels: listModels, askParent: askParent, askUser: askUser)
   }
 
   static func readJSON(atPath path: String) throws -> HarnessJSONValue {

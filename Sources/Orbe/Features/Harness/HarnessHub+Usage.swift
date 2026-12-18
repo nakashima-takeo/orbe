@@ -16,6 +16,28 @@ extension HarnessHub {
     onUsageSignal?(signal)
   }
 
+  /// ターン終了をプラン使用量ストアへ知らせる（完了は再取得の契機、実行時の上限到達は即時反映）。
+  func emitTurnEndedUsageSignal(_ session: HarnessSession, result: HarnessTurnResult) {
+    switch result {
+    case .completed:
+      onUsageSignal?(.turnCompleted(kind: session.kind, isRoot: session.isRoot))
+    case .failed(let failure):
+      // `agy` の裏取り済み超過は取り直した利用枠が既に反映済み。
+      if case .quotaExceeded(let detail) = failure.kind, detail.source == .acpError {
+        onUsageSignal?(
+          .quotaExceeded(kind: session.kind, model: session.currentModel, detail: detail))
+      }
+    case .cancelled:
+      break
+    }
+  }
+
+  func verifyAgyQuotaExhaustion(forModel modelId: String?) async -> HarnessAgyExhaustionVerification
+  {
+    guard !closing, let verify = agyQuotaVerifier else { return .inconclusive }
+    return await verify(modelId)
+  }
+
   /// 親セッションの接続が `quota` 対応なら接続通知を出す。会話レジストリが `.active` への昇格を確定した直後に呼ぶ。
   func emitRootQuotaConnectedSignalIfSupported() {
     let root = rootSession

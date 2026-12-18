@@ -126,8 +126,8 @@ struct HarnessTurnSpineItem: Identifiable, Equatable {
   let turnIndex: Int
   let promptExcerpt: String
   let precededByHandoff: Bool
-  /// `<kind> / <model>` または `<kind>`。
-  let cliMeta: String?
+  /// そのターンを実行したモデルと CLI。
+  let modelPair: HarnessModelPairParts?
   let status: Status
   let workStepCount: Int
   let totalDiffStats: HarnessDiffStats?

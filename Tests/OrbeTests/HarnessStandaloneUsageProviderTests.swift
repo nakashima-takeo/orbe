@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 未接続の `codex` に対する `initialize` → `quota/status` の最小交換（`HarnessQuotaProbeExchange`）を、実プロセスの
+/// 未接続の `codex` に対する `initialize` → `quota/status` の最小交換（`HarnessACPProbeExchange`）を、実プロセスの
 /// Fake ACP で守る。
 ///
 /// 壊れると何が起きるか: 未ログインの `codex` を一時失敗と取り違え、30 秒ごとにアダプタを起動し直す。応答しない
@@ -50,7 +50,7 @@ final class HarnessStandaloneUsageProviderTests: OrbeTestCase {
   func testExchangeLoadsQuotaAndTreatsMissingCapabilityOrEmptyPoolsAsUnavailable() throws {
     let provider = makeProvider()
     guard
-      case .loaded(let pools) = try probe(
+      case .loaded(let pools, _) = try probe(
         provider, command: fakeCommand(["--quota-json", Self.codexQuotaJSON]))
     else {
       return XCTFail("quota/status の応答を使用量として読む")

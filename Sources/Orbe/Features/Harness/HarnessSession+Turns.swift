@@ -26,7 +26,10 @@ extension HarnessSession {
 
     do {
       let stopReason = try await conn.prompt(promptText)
-      result = turnResult(for: stopReason, turnState: turnState, host: host)
+      let agyExhaustion = await verifyAgyQuotaWarningIfNeeded(
+        stopReason: stopReason, turnState: turnState, token: token)
+      result = turnResult(
+        for: stopReason, turnState: turnState, agyExhaustion: agyExhaustion, host: host)
     } catch {
       guard let resolved = resolveTurnError(error, turnState: turnState, token: token, host: host)
       else {
@@ -60,16 +63,16 @@ extension HarnessSession {
     host: HarnessSessionHost
   ) -> HarnessTurnResult? {
     if let cause = turnState.cancelled { return .cancelled(cause) }
-    if let forcedFailure = turnState.forcedFailureReason { return .failed(forcedFailure) }
+    if let forcedFailure = turnState.forcedFailureReason { return .failed(.general(forcedFailure)) }
     if case HarnessACPError.processExited(let reason) = error {
       if isRoot, token == connectionToken, !stopped, !host.isClosing, reason.cause != .requested {
         // `turn != nil` のまま呼ぶことで同期整理が 1 件の `cancelled(exit)` を確定できる。
         host.onTopSessionExited(reason)
         return nil
       }
-      return .failed(reason.description)
+      return .failed(.general(reason.description))
     }
-    return .failed(Self.describeError(error))
+    return .failed(Self.quotaExceededFailure(from: error) ?? .general(Self.describeError(error)))
   }
 
   func makeACPEvents(token: UInt64) -> HarnessACPEvents {
@@ -113,7 +116,11 @@ extension HarnessSession {
       applyUsageUpdate(usage, host: host)
       return
     }
-    emitEffect(transcript.apply(update, kind: kind, exposedTools: currentExposedTools))
+    if case .agentMessageChunk(let chunk) = update {
+      trackAgyQuotaWarning(chunk)
+    }
+    emitEffect(
+      transcript.apply(update, kind: kind, excludedTools: currentTranscriptExcludedTools))
   }
 
   private func handlePermission(
@@ -142,10 +149,14 @@ extension HarnessSession {
   private func turnResult(
     for stopReason: HarnessACPStopReason,
     turnState: HarnessTurnState,
+    agyExhaustion: HarnessAgyExhaustionVerification?,
     host: HarnessSessionHost
   ) -> HarnessTurnResult {
     if let cancelled = turnState.cancelled { return .cancelled(cancelled) }
-    if let forcedFailure = turnState.forcedFailureReason { return .failed(forcedFailure) }
+    if let forcedFailure = turnState.forcedFailureReason { return .failed(.general(forcedFailure)) }
+    if let failure = agyExhaustion.flatMap(Self.agyQuotaExceededFailure) {
+      return .failed(failure)
+    }
     switch stopReason {
     case .endTurn:
       let elapsed = max(0, host.monotonicNow() - turnState.startedUptime)
@@ -153,7 +164,7 @@ extension HarnessSession {
       let meta = HarnessTurnMeta(kind: kind, model: currentModel, durationMs: durationMs)
       return .completed(meta)
     case .cancelled, .maxTokens, .maxTurnRequests, .refusal:
-      return .failed("ターンが終了しました（stopReason: \(stopReason.rawValue)）。")
+      return .failed(.general("ターンが終了しました（stopReason: \(stopReason.rawValue)）。"))
     }
   }
 

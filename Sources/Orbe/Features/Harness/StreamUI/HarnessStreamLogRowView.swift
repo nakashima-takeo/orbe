@@ -60,6 +60,12 @@ struct HarnessStreamLogRowView: View {
         .foregroundStyle(mainColor)
         .lineLimit(1)
         .truncationMode(.tail)
+        .layoutPriority(item.modelPair == nil ? 0 : 1)
+      if let pair = item.modelPair {
+        HarnessModelPairView(
+          parts: pair, font: Theme.Typography.harnessLogRow,
+          modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)
+      }
       Spacer(minLength: 0)
       if let stats = item.diffStats {
         HarnessDiffStatsView(stats: stats)

@@ -102,11 +102,12 @@ extension WindowControllerHarnessSettingsTests {
     let wc = WindowController(window: OrbeWindowFake())
     defer { wc.finalizeHarnessForTermination() }
 
-    wc.harnessHubRegistry.updateModelCache(
+    wc.harnessHubRegistry.commitModelCache(
       kind: .claude,
       choice: HarnessModelChoice(
         configId: "model", currentValue: "claude-opus-4-6",
-        options: [HarnessACPSelectOption(value: "claude-opus-4-6", name: "Claude Opus 4.6")]))
+        options: [HarnessACPSelectOption(value: "claude-opus-4-6", name: "Claude Opus 4.6")]),
+      origin: .acp)
 
     wc.showSettingsPalette()
     let palette = try XCTUnwrap(wc.model.settingsPalette)

@@ -329,10 +329,8 @@ extension HarnessStreamEntryMapper {
   ) -> HarnessParentHandoffItem {
     HarnessParentHandoffItem(
       id: id,
-      fromLabel: HarnessSessionPresentation.compactModelLabel(
-        kind: entry.fromKind, model: entry.fromModel),
-      toLabel: HarnessSessionPresentation.compactModelLabel(
-        kind: entry.toKind, model: entry.toModel),
+      fromPair: .modelPair(kind: entry.fromKind, model: entry.fromModel),
+      toPair: .modelPair(kind: entry.toKind, model: entry.toModel),
       recentTurnCount: entry.recentTurnCount,
       changedFiles: entry.changedFiles.map {
         HarnessHandoffChangedFile(
@@ -343,7 +341,7 @@ extension HarnessStreamEntryMapper {
       resumableChildren: entry.resumableChildren.map {
         HarnessParentHandoffChildItem(
           id: $0.id, role: HarnessTextSanitizer.sanitizeTitle($0.role, limit: 80),
-          modelLabel: HarnessSessionPresentation.compactModelLabel(kind: $0.kind, model: $0.model),
+          modelPair: .modelPair(kind: $0.kind, model: $0.model),
           canOpen: context.sessionsById[$0.id] != nil)
       },
       totalResumableChildCount: entry.totalResumableChildCount

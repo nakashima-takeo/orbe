@@ -38,6 +38,7 @@ final class HarnessModelTargetStub {
       applySelection: isDraft ? .sync(apply) : .async { apply($0) },
       openAdapterSettings: { [self] in openedSettings.append($0) },
       usageStore: nil,
+      modelProbeStore: nil,
       previewNow: nil,
       isDraft: isDraft
     )

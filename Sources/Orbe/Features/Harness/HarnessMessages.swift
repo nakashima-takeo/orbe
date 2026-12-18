@@ -1,6 +1,6 @@
 import Foundation
 
-/// セッション間配信メッセージと 4 ツールの受付・案内文面を生成する。
+/// セッション間配信メッセージと 5 ツールの受付・案内文面を生成する。
 enum HarnessMessages {
   private static let summaryLimit = 120
   private static let deliveryOpenPrefix = "<<<ORBE_DELIVERY"
@@ -200,6 +200,21 @@ enum HarnessMessages {
     "親セッションは AskParent を使用できません。利用者へ質問する場合は AskUserQuestion を使用してください。"
 
   static let interruptedToolError = "ターンが中断されたため、ツール呼び出しを受け付けられません。"
+
+  static let listModelsUnavailableError = "この会話ではモデル一覧を取得できません。"
+
+  static let modelProbeUnavailable = "CLI が見つからないため、モデル候補を取得できません。"
+  static let modelProbeUnsupported = "この CLI はモデル候補の取得に対応していません。"
+  static let modelProbeLaunchFailed = "CLI を起動できないため、モデル候補を取得できません。"
+  static let modelProbeTimedOut = "モデル候補の取得が時間内に完了しませんでした。"
+  static let modelProbeInvalidResponse = "モデル候補の応答を解釈できませんでした。"
+  static let modelProbeExited = "モデル候補の取得中に CLI が終了しました。"
+  static let modelProbeTerminating = "終了処理中のため、モデル候補を取得できません。"
+  static let modelProbeAdapterMutating = "アダプタの更新処理中のため、モデル候補を取得できません。"
+  static let modelProbeCancelled = "モデル候補の取得を取り消しました。"
+  static let modelProbeSaveFailed = "取得したモデル候補を保存できませんでした。"
+
+  static let agyQuotaExceededError = "agy の利用枠が上限に達したため、ターンを完了できませんでした。"
 
   static let agentExclusiveRoleResumeError =
     "Agent ツールでは role と resume のいずれか一方のみを指定してください。"

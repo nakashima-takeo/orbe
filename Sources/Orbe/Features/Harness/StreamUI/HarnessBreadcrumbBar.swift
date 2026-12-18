@@ -21,6 +21,7 @@ struct HarnessBreadcrumbBar: View {
           }
           if crumbs[index].isCurrent {
             HarnessBreadcrumbCurrentNode(crumb: crumbs[index])
+              .layoutPriority(1)
           } else {
             HarnessBreadcrumbAncestorButton(crumb: crumbs[index], onSelect: onSelectSession)
           }
@@ -101,6 +102,8 @@ private struct HarnessBreadcrumbCurrentNode: View {
       )
       .font(Font.theme.harnessBreadcrumbCurrent)
       .foregroundStyle(Color.theme.textPrimary)
+      .lineLimit(1)
+      .layoutPriority(1)
       if let pill = HarnessSessionPresentation.statePill(for: crumb.state) {
         statePill(
           localization.string(pill.label), foreground: pill.foreground,
@@ -109,17 +112,17 @@ private struct HarnessBreadcrumbCurrentNode: View {
           Text(verbatim: "· \(localization.string(.harnessBreadcrumbDormant))")
             .font(Font.theme.harnessBreadcrumb)
             .foregroundStyle(Color.theme.harnessTextSubtle)
+            .fixedSize()
         }
       } else if crumb.isSuspended {
         statePill(
           localization.string(.harnessBreadcrumbDormant),
           foreground: Color.theme.harnessTextSubtle, background: Color.theme.bgSunken)
       }
-      if let meta = crumb.meta {
-        Text(verbatim: meta)
-          .font(Font.theme.harnessMeta)
-          .foregroundStyle(Color.theme.harnessTextSubtle)
-          .truncationMode(.tail)
+      if let pair = crumb.modelPair {
+        HarnessModelPairView(
+          parts: pair, font: Theme.Typography.harnessMeta,
+          modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)
       }
     }
   }

@@ -64,6 +64,7 @@ struct HarnessModelPaletteTarget {
   let applySelection: HarnessModelTargetApply
   let openAdapterSettings: (HarnessAgentKind) -> Void
   let usageStore: HarnessUsageStore?
+  let modelProbeStore: HarnessModelProbeStore?
   let previewNow: Date?
   let isDraft: Bool
 }

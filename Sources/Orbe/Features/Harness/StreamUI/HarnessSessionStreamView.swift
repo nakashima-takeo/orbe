@@ -113,14 +113,24 @@ private struct HarnessSessionScrollContentView: View {
 
   private func metaLineView(_ meta: HarnessSessionMeta) -> some View {
     let idPart = meta.role.map { "\(meta.sessionId) (\($0))" } ?? meta.sessionId
-    let modelPart = meta.model.map { " / \($0)" } ?? ""
-    let repoPart = meta.repoName.isEmpty ? "" : " · \(meta.repoName)"
-    let line = "\(idPart) · \(meta.kind.rawValue)\(modelPart)\(repoPart)"
-    return fontResolver.text(line, base: Theme.Typography.harnessMeta)
-      .font(Font.theme.harnessMeta)
-      .foregroundStyle(Color.theme.harnessTextSubtle)
-      .textSelection(.enabled)
-      .padding(.bottom, Theme.Layout.harnessMetaBottomGap)
+    return HStack(spacing: Theme.Space.note) {
+      fontResolver.text(idPart, base: Theme.Typography.harnessMeta)
+        .lineLimit(1)
+        .layoutPriority(1)
+      Text(verbatim: "·").fixedSize()
+      HarnessModelPairView(
+        parts: .modelPair(kind: meta.kind, model: meta.model), font: Theme.Typography.harnessMeta,
+        modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)
+      if !meta.repoName.isEmpty {
+        Text(verbatim: "· \(meta.repoName)")
+          .lineLimit(1)
+          .fixedSize()
+      }
+    }
+    .font(Font.theme.harnessMeta)
+    .foregroundStyle(Color.theme.harnessTextSubtle)
+    .textSelection(.enabled)
+    .padding(.bottom, Theme.Layout.harnessMetaBottomGap)
   }
 
   @ViewBuilder
@@ -134,8 +144,8 @@ private struct HarnessSessionScrollContentView: View {
         spine: data.turnSpine, isStaticPreview: data.isStaticPreview)
     case .assistantMessage(let blocks):
       assistantMessageView(blocks, showsStreamingCaret: showsStreamingCaret)
-    case .turnMeta(let text):
-      turnMetaView(text)
+    case .turnMeta(let display):
+      turnMetaView(display)
     case .parentHandoff(let handoff):
       HarnessParentHandoffRowView(
         item: handoff,
@@ -172,16 +182,30 @@ private struct HarnessSessionScrollContentView: View {
     .padding(.vertical, Theme.Layout.harnessAssistantGapY)
   }
 
-  /// ターン完了の着地メタ（種別・モデル・所要時間）。等幅・控えめな色で本文と分ける。
-  private func turnMetaView(_ text: String) -> some View {
-    Text(verbatim: text)
-      .font(Font.theme.harnessMeta)
-      .foregroundStyle(Color.theme.harnessTextSubtle.opacity(Theme.Opacity.harnessTurnMeta))
-      .lineLimit(1)
-      .truncationMode(.tail)
-      .textSelection(.enabled)
-      .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
-      .padding(.top, Theme.Layout.harnessTurnMetaTopGap)
+  /// ターン完了の着地メタ（モデル・CLI・所要時間）。等幅・控えめな色で本文と分ける。
+  private func turnMetaView(_ display: HarnessTurnMetaDisplay) -> some View {
+    let color = Color.theme.harnessTextSubtle.opacity(Theme.Opacity.harnessTurnMeta)
+    return HStack(spacing: Theme.Space.note) {
+      if let pair = display.modelPair {
+        HarnessModelPairView(
+          parts: pair, font: Theme.Typography.harnessMeta, modelColor: color, cliColor: color)
+      } else if let model = display.modelOnly {
+        Text(verbatim: model)
+          .lineLimit(1)
+          .truncationMode(.tail)
+      }
+      if let duration = display.duration {
+        if display.modelPair != nil || display.modelOnly != nil {
+          Text(verbatim: "·").fixedSize()
+        }
+        Text(verbatim: duration).fixedSize()
+      }
+    }
+    .font(Font.theme.harnessMeta)
+    .foregroundStyle(color)
+    .textSelection(.enabled)
+    .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
+    .padding(.top, Theme.Layout.harnessTurnMetaTopGap)
   }
 }
 

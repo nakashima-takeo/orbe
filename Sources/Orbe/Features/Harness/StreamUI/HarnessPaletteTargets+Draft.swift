@@ -52,6 +52,7 @@ extension HarnessModelPaletteTarget {
       },
       openAdapterSettings: openAdapterSettings,
       usageStore: runtime.usageStore,
+      modelProbeStore: runtime.modelProbeStore,
       previewNow: nil,
       isDraft: true
     )

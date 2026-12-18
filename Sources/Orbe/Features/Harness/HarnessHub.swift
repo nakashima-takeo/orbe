@@ -49,6 +49,10 @@ final class HarnessHub: HarnessSessionHost {
   var onFatal: ((String) -> Void)?
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   var onFatalShutdownStarted: ((Task<Void, Never>) -> Void)?
+  /// `agy` の警告文言を受けたターンの利用枠裏取り口（会話レジストリが結線する）。
+  var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
+  /// `ListModels` の応答生成口（会話レジストリが呼び出し元 workspace の設定で結線する）。
+  var listModelsProvider: (@MainActor (HarnessListModelsInput) async throws -> String)?
   var now: () -> Date = { Date() }
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 

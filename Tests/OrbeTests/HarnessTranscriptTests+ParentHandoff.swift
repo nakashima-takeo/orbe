@@ -13,11 +13,11 @@ extension HarnessTranscriptTests {
   /// 復元時は最後の境界ログより後の完了済みツールだけを照合対象にする。
   func testRestoredParentHandoffExcludesEarlierToolsFromMatching() {
     let restored = HarnessTranscript(restored: [Self.finishedTool("call_1"), Self.handoffEntry])
-    restored.apply(Self.toolCall("call_1", title: "新ツール"), kind: .codex, exposedTools: [])
+    restored.apply(Self.toolCall("call_1", title: "新ツール"), kind: .codex, excludedTools: [])
     XCTAssertEqual(restored.pending.count, 1, "境界より前のツールとは照合しない")
 
     let withoutBoundary = HarnessTranscript(restored: [Self.finishedTool("call_1")])
-    withoutBoundary.apply(Self.toolCall("call_1", title: "遅延"), kind: .claude, exposedTools: [])
+    withoutBoundary.apply(Self.toolCall("call_1", title: "遅延"), kind: .claude, excludedTools: [])
     XCTAssertTrue(withoutBoundary.pending.isEmpty)
     XCTAssertEqual(
       withoutBoundary.committed.last, .toolContent(id: "call_1", title: "遅延", content: [.text("x")])

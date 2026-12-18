@@ -16,8 +16,8 @@ extension HarnessStreamEntryMapper {
               note: .key(.harnessLogNoteReportDeferred)))
         ]
       }
-      guard waits.isEmpty, let meta, let text = turnMetaText(meta) else { return [] }
-      return [MappedPiece(id: id, isTurnAnchor: false, kind: .turnMeta(text))]
+      guard waits.isEmpty, let meta, let display = turnMetaDisplay(meta) else { return [] }
+      return [MappedPiece(id: id, isTurnAnchor: false, kind: .turnMeta(display))]
     case .cancelled(let cause):
       return [
         .log(
@@ -46,14 +46,17 @@ extension HarnessStreamEntryMapper {
     }
   }
 
-  /// 完了メタの 1 行表記（`<cli> / <model> · <所要時間>`）。表示できる項目が無ければ `nil`。
-  static func turnMetaText(_ meta: HarnessTurnMeta) -> String? {
-    let identity = [meta.kind?.rawValue, HarnessTextSanitizer.sanitizeOptionalTitle(meta.model)]
-      .compactMap { $0 }
-      .joined(separator: " / ")
-    let parts = [identity, meta.durationMs.map(formatTurnDuration(ms:)) ?? ""]
-      .filter { !$0.isEmpty }
-    return parts.isEmpty ? nil : parts.joined(separator: " · ")
+  /// 完了メタの 1 行の部品（`<model> (<cli>) · <所要時間>`）。表示できる項目が無ければ `nil`。
+  static func turnMetaDisplay(_ meta: HarnessTurnMeta) -> HarnessTurnMetaDisplay? {
+    let model = HarnessTextSanitizer.sanitizeOptionalTitle(meta.model).flatMap {
+      $0.isEmpty ? nil : $0
+    }
+    let display = HarnessTurnMetaDisplay(
+      modelPair: meta.kind.map { .modelPair(kind: $0, model: model) },
+      modelOnly: meta.kind == nil ? model : nil,
+      duration: meta.durationMs.map(formatTurnDuration(ms:)))
+    return display.modelPair == nil && display.modelOnly == nil && display.duration == nil
+      ? nil : display
   }
 
   /// ロケール非依存の所要時間表記。1 分未満は 0.1 秒単位、1 時間未満は分秒、それ以上は時分。

@@ -17,6 +17,11 @@ struct HarnessAskParentInput: Equatable, Sendable {
   let question: String
 }
 
+struct HarnessListModelsInput: Equatable, Sendable {
+  let cli: HarnessAgentKind?
+  let refresh: Bool
+}
+
 struct HarnessUserQuestionOption: Codable, Equatable, Sendable {
   let label: String
   let description: String
@@ -33,22 +38,25 @@ struct HarnessAskUserInput: Equatable, Sendable {
   let questions: [HarnessUserQuestion]
 }
 
-/// 親セッションは 4 ツールを常時公開し、子セッションは許可が空の `Skill` / `Agent` のみ未登録にする。
+/// 親セッションは 5 ツールを常時公開し、子セッションは許可が空の `Skill` / `Agent` のみ未登録にする
+/// （`ListModels` は `Agent` と常に対で公開する）。
 enum HarnessToolExposure {
   typealias SkillHandler = (HarnessSkillInput) async throws -> String
   typealias AgentHandler = (HarnessAgentInput) async throws -> String
+  typealias ListModelsHandler = (HarnessListModelsInput) async throws -> String
   typealias AskParentHandler = (HarnessAskParentInput) async throws -> String
   typealias AskUserHandler = (HarnessAskUserInput) async throws -> String
 
   case root(
     skill: SkillHandler,
     agent: AgentHandler,
+    listModels: ListModelsHandler,
     askParent: AskParentHandler,
     askUser: AskUserHandler
   )
   case child(
     skill: SkillHandler?,
-    agent: AgentHandler?,
+    agent: (AgentHandler, ListModelsHandler)?,
     askParent: AskParentHandler,
     askUser: AskUserHandler
   )
@@ -67,24 +75,32 @@ struct HarnessMCPToolRegistry {
     case toolError(String)
   }
 
+  static let listModelsToolName = "ListModels"
+
   let toolDefinitions: [HarnessJSONValue]
   let toolNames: [String]
+  /// 公開中の全ツール（自動許可の対象）。
   let toolNameSet: Set<String>
+  /// 専用の確定エントリを持ち、通常のツール履歴へ記録しないツール（`ListModels` は通常どおり記録する）。
+  let transcriptExcludedToolNameSet: Set<String>
   private let skill: HarnessToolExposure.SkillHandler?
   private let agent: HarnessToolExposure.AgentHandler?
+  private let listModels: HarnessToolExposure.ListModelsHandler?
   private let askParent: HarnessToolExposure.AskParentHandler
   private let askUser: HarnessToolExposure.AskUserHandler
 
   init(exposure: HarnessToolExposure) {
     switch exposure {
-    case .root(let skill, let agent, let askParent, let askUser):
+    case .root(let skill, let agent, let listModels, let askParent, let askUser):
       self.skill = skill
       self.agent = agent
+      self.listModels = listModels
       self.askParent = askParent
       self.askUser = askUser
     case .child(let skill, let agent, let askParent, let askUser):
       self.skill = skill
-      self.agent = agent
+      self.agent = agent?.0
+      self.listModels = agent?.1
       self.askParent = askParent
       self.askUser = askUser
     }
@@ -99,6 +115,10 @@ struct HarnessMCPToolRegistry {
       defs.append(Self.agentDefinition)
       names.append("Agent")
     }
+    if self.listModels != nil {
+      defs.append(Self.listModelsDefinition)
+      names.append(Self.listModelsToolName)
+    }
     defs.append(Self.askParentDefinition)
     names.append("AskParent")
     defs.append(Self.askUserDefinition)
@@ -106,6 +126,7 @@ struct HarnessMCPToolRegistry {
     toolDefinitions = defs
     toolNames = names
     toolNameSet = Set(names)
+    transcriptExcludedToolNameSet = toolNameSet.subtracting([Self.listModelsToolName])
   }
 
   func prepareCall(params: HarnessJSONValue?) -> PreparedCall {
@@ -154,6 +175,12 @@ struct HarnessMCPToolRegistry {
       }
       let input = try Self.validateAgent(arguments)
       return { try await handler(input) }
+    case Self.listModelsToolName:
+      guard let handler = listModels else {
+        throw HarnessMCPValidationError(message: "未登録のツールです: \(name)")
+      }
+      let input = try Self.validateListModels(arguments)
+      return { try await handler(input) }
     case "AskParent":
       let input = try Self.validateAskParent(arguments)
       let handler = askParent
@@ -201,6 +228,28 @@ extension HarnessMCPToolRegistry {
       group: group,
       resume: resume
     )
+  }
+
+  private static func validateListModels(
+    _ args: [String: HarnessJSONValue]
+  ) throws -> HarnessListModelsInput {
+    let context = listModelsToolName
+    try rejectUnknownKeys(in: args, allowed: ["cli", "refresh"], context: context)
+    let cli = try optionalString("cli", in: args, context: context).map { raw in
+      guard let kind = HarnessAgentKind(rawValue: raw) else {
+        throw HarnessMCPValidationError(
+          message: "\(context).cli は claude・codex・agy のいずれかである必要があります。")
+      }
+      return kind
+    }
+    var refresh = false
+    if let raw = args["refresh"] {
+      guard let value = raw.boolValue else {
+        throw HarnessMCPValidationError(message: "\(context).refresh は真偽値である必要があります。")
+      }
+      refresh = value
+    }
+    return HarnessListModelsInput(cli: cli, refresh: refresh)
   }
 
   private static func validateAskParent(

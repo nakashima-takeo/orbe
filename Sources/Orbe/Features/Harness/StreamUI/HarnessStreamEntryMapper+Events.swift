@@ -374,6 +374,7 @@ extension HarnessStreamEntryMapper {
     dot: HarnessStreamLogItem.DotKind,
     verb: HarnessDisplayText,
     main: HarnessDisplayText,
+    modelPair: HarnessModelPairParts? = nil,
     diffStats: HarnessDiffStats? = nil,
     note: HarnessDisplayText? = nil,
     openSessionId: String? = nil,
@@ -381,7 +382,8 @@ extension HarnessStreamEntryMapper {
     bodyBlocks: [HarnessStreamLogItem.BodyBlock] = []
   ) -> HarnessStreamLogItem {
     HarnessStreamLogItem(
-      id: id, dot: dot, verb: verb, main: main, diffStats: diffStats, note: note,
-      openSessionId: openSessionId, isWarningEmphasis: isWarningEmphasis, bodyBlocks: bodyBlocks)
+      id: id, dot: dot, verb: verb, main: main, modelPair: modelPair, diffStats: diffStats,
+      note: note, openSessionId: openSessionId, isWarningEmphasis: isWarningEmphasis,
+      bodyBlocks: bodyBlocks)
   }
 }

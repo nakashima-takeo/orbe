@@ -139,7 +139,9 @@ extension HarnessTurnSpineTests {
     (0..<count).map { index in
       HarnessTurnSpineItem(
         id: "c-\(index)", turnIndex: index, promptExcerpt: "t\(index)",
-        precededByHandoff: handoffAt.contains(index), cliMeta: "claude", status: .normal,
+        precededByHandoff: handoffAt.contains(index),
+        modelPair: .modelPair(kind: .claude, model: nil),
+        status: .normal,
         workStepCount: index % 4, totalDiffStats: nil, failedStepCount: 0, durationMs: nil,
         weight: 1.0 + Double(index % 4) * 0.25)
     }

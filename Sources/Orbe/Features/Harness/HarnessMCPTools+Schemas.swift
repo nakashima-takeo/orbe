@@ -50,6 +50,34 @@ extension HarnessMCPToolRegistry {
     ])
   }
 
+  static var listModelsDefinition: HarnessJSONValue {
+    .object([
+      "name": .string(listModelsToolName),
+      "description": .string(
+        "各 CLI（claude・codex・agy）の利用可否・選べるモデル・利用枠の残量を JSON で返します。"
+          + "モデル一覧が未取得の CLI は取得してから返します。"
+      ),
+      "inputSchema": .object([
+        "type": .string("object"),
+        "properties": .object([
+          "cli": .object([
+            "type": .string("string"),
+            "enum": .array(HarnessAgentKind.allCases.map { .string($0.rawValue) }),
+            "description": .string("対象を 1 つの CLI に絞る場合の CLI 名"),
+          ]),
+          "refresh": .object([
+            "type": .string("boolean"),
+            "description": .string(
+              "true ならモデル一覧と利用枠を取り直します。省略時は未取得のモデル一覧と期限切れの利用枠だけを取得します。"
+            ),
+          ]),
+        ]),
+        "required": .array([]),
+        "additionalProperties": .bool(false),
+      ]),
+    ])
+  }
+
   static var askParentDefinition: HarnessJSONValue {
     .object([
       "name": .string("AskParent"),

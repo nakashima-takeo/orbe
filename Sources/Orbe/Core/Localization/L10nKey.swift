@@ -1973,6 +1973,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPopoverAdapterMissing
   case harnessModelPopoverAdapterError
   case harnessModelPopoverOpenSettings
+  case harnessModelPopoverFetchModels
+  case harnessModelPopoverFetchingModels
+  case harnessModelPopoverRefetchModels
   case harnessModelPopoverInvalidModelId
   case harnessModelPopoverHandingOff
   case harnessModelPopoverBlockedInquiries

@@ -12,26 +12,6 @@ struct HarnessInboxItem: Equatable, Sendable {
   var startsTurn: Bool
 }
 
-final class HarnessTurnState {
-  let startedApprovalMode: String?
-  let startedAt: Date
-  let startedUptime: TimeInterval
-  var cancelled: HarnessCancelCause?
-  var forcedFailureReason: String?
-
-  init(startedApprovalMode: String?, startedAt: Date, startedUptime: TimeInterval) {
-    self.startedApprovalMode = startedApprovalMode
-    self.startedAt = startedAt
-    self.startedUptime = startedUptime
-  }
-}
-
-enum HarnessTurnResult: Equatable {
-  case completed(HarnessTurnMeta)
-  case cancelled(HarnessCancelCause)
-  case failed(String)
-}
-
 @MainActor
 protocol HarnessSessionHost: AnyObject {
   var isClosing: Bool { get }
@@ -68,6 +48,7 @@ protocol HarnessSessionHost: AnyObject {
   func onRootStartingInboxEnqueued()
   func onSessionContextUsageChanged(_ session: HarnessSession)
   func onSessionUsageSignal(_ signal: HarnessUsageSignal)
+  func verifyAgyQuotaExhaustion(forModel modelId: String?) async -> HarnessAgyExhaustionVerification
 }
 
 /// 単一 ACP セッション（親は常駐、子・孫は自動休止して `session/resume` で復元）。
@@ -157,6 +138,10 @@ final class HarnessSession {
   var latestModelChoice: HarnessModelChoice?
   /// 直近の `usage_update` によるコンテキスト使用量（非永続。親ハンドオフ確定で消える）。
   var contextUsage: HarnessContextUsage?
+  /// `agy` の警告文言を受けたターン末尾の利用枠裏取り（中断・停止で待機を打ち切る）。
+  var agyVerifyTask: Task<HarnessAgyExhaustionVerification, Never>?
+  /// `await` を挟む MCP ツール呼び出しの取消口（中断・停止・接続世代交代で全件打ち切る）。
+  var activeAsyncToolCancellers: [UUID: () -> Void] = [:]
   weak var host: HarnessSessionHost?
 
   init(config: Config, host: HarnessSessionHost) {
@@ -190,7 +175,12 @@ final class HarnessSession {
   var acceptsTools: Bool {
     turn != nil && turn?.cancelled == nil && !stopped && !hasForcedFailureInLineage
   }
+  /// 自動許可の対象になる公開中の自前ツール。
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
+  /// 専用の確定エントリを持つため、通常のツール履歴へ記録しない自前ツール。
+  var currentTranscriptExcludedTools: Set<String> {
+    mcpServer?.transcriptExcludedToolNameSet ?? []
+  }
   var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
 
   /// 起動・稼働・終了処理（`cancelReconnecting` 後の `conn.close()` 待機・親ハンドオフ接続を含む）でアダプタを使用中か。
@@ -361,6 +351,7 @@ final class HarnessSession {
 
   func cancelConnection() {
     connection?.cancel()
+    cancelPendingTurnWork()
   }
 
   func cancelConnectTask() {

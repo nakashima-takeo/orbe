@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// カード直結ポップオーバーまわりの純粋な契約——Usage の閾値と整形、`<cli> · <model>` の短縮表記、
+/// カード直結ポップオーバーまわりの純粋な契約——Usage の閾値と整形、`<model> (<cli>)` の表記の部品、
 /// ポップオーバーの配置計算、`⌘M` の判定、親ハンドオフ境界線の投影、切替失敗の一時バナー——を守る。
 ///
 /// 壊れると何が起きるか。使用率に余裕があるのに警告色で出る、バーが使用率と逆向きに伸びる、ポップオーバーが
@@ -67,16 +67,17 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       ).map(\.id), ["claude", "gemini"])
   }
 
-  /// `<cli>-` 接頭辞だけを省き、未設定は代替表記、制御文字は除く。
-  func testCompactModelLabel() {
-    typealias Session = HarnessSessionPresentation
-    XCTAssertEqual(
-      Session.compactModelLabel(kind: .claude, model: "claude-opus-4-7"), "claude · opus-4-7")
-    XCTAssertEqual(Session.compactModelLabel(kind: .codex, model: "gpt-5.4"), "codex · gpt-5.4")
-    XCTAssertEqual(Session.compactModelLabel(kind: .claude, model: "claude-"), "claude · claude-")
-    XCTAssertEqual(Session.compactModelLabel(kind: .agy, model: nil, unsetLabel: "既定"), "agy · 既定")
-    XCTAssertEqual(Session.compactModelLabel(kind: .agy, model: nil), "agy")
-    XCTAssertEqual(Session.compactModelLabel(kind: .codex, model: "gpt\u{202E}-5"), "codex · gpt-5")
+  /// `<cli>-` 接頭辞だけを省き、未設定は代替表記、制御文字は除いて `<model> (<cli>)` の部品にする。
+  func testModelPairParts() {
+    func plain(_ kind: HarnessAgentKind, _ model: String?, unset: String? = nil) -> String {
+      HarnessModelPairParts.modelPair(kind: kind, model: model, unsetLabel: unset).plainText
+    }
+    XCTAssertEqual(plain(.claude, "claude-opus-4-7"), "opus-4-7 (claude)")
+    XCTAssertEqual(plain(.codex, "gpt-5.4"), "gpt-5.4 (codex)")
+    XCTAssertEqual(plain(.claude, "claude-"), "claude- (claude)")
+    XCTAssertEqual(plain(.agy, nil, unset: "既定"), "既定 (agy)")
+    XCTAssertEqual(plain(.agy, nil), "agy")
+    XCTAssertEqual(plain(.codex, "gpt\u{202E}-5"), "gpt-5 (codex)")
   }
 
   /// 左 3 種はトリガー左端に揃えてカード内へ収め、Usage はカード右端に揃える。上向きは下端をカード直上に、
@@ -168,7 +169,7 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       Key.keyEquivalent(for: try event(",", .command)), "仮想キー 46 が別の文字になる配列（AZERTY の `,`）では扱わない")
   }
 
-  /// 親ハンドオフは境界線 1 行へ投影し、旧・新の `<cli> · <model>`、要約の件数、開ける子だけを示す。
+  /// 親ハンドオフは境界線 1 行へ投影し、旧・新の `<model> (<cli>)`、要約の件数、開ける子だけを示す。
   /// 展開状態は個別クリックと `⌃O` の全展開の双方で切り替わる。
   func testParentHandoffDividerProjectionAndExpansion() throws {
     let model = DesignSceneFixtures.harnessHandoffStreamModel()
@@ -178,8 +179,8 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     }
     let (id, item) = try XCTUnwrap(found.first)
     XCTAssertEqual(found.count, 1)
-    XCTAssertEqual(item.fromLabel, "claude · opus-4-7")
-    XCTAssertEqual(item.toLabel, "codex · gpt-5.4")
+    XCTAssertEqual(item.fromPair.plainText, "opus-4-7 (claude)")
+    XCTAssertEqual(item.toPair.plainText, "gpt-5.4 (codex)")
     XCTAssertEqual(item.recentTurnCount, 6)
     XCTAssertEqual(item.changedFiles.count, 2)
     XCTAssertEqual(item.totalChangedFileCount, 5)

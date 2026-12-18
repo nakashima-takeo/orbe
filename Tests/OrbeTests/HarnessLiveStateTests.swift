@@ -171,12 +171,12 @@ final class HarnessLiveStateTests: OrbeTestCase {
     XCTAssertEqual(transcript.activeWorkingPhase, .waitingResponse)
 
     // 空行のみの先頭思考チャンク → 本文 1 行目到着 → 2 行目追加でも 1 行目を維持。
-    transcript.apply(.agentThoughtChunk("\n  \n"), kind: .claude, exposedTools: [])
+    transcript.apply(.agentThoughtChunk("\n  \n"), kind: .claude, excludedTools: [])
     XCTAssertEqual(transcript.activeWorkingPhase, .thinking)
     XCTAssertNil(transcript.activeThoughtExcerpt)
-    transcript.apply(.agentThoughtChunk("設計を確認"), kind: .claude, exposedTools: [])
+    transcript.apply(.agentThoughtChunk("設計を確認"), kind: .claude, excludedTools: [])
     XCTAssertEqual(transcript.activeThoughtExcerpt, "設計を確認")
-    transcript.apply(.agentThoughtChunk("\n2行目の詳細"), kind: .claude, exposedTools: [])
+    transcript.apply(.agentThoughtChunk("\n2行目の詳細"), kind: .claude, excludedTools: [])
     XCTAssertEqual(transcript.activeThoughtExcerpt, "設計を確認")
 
     verifyParallelToolDetailAndDelayedUpdate(in: transcript)
@@ -188,7 +188,7 @@ final class HarnessLiveStateTests: OrbeTestCase {
         HarnessACPToolCallInfo(
           toolCallId: "t1", title: "README.md", name: nil, kind: "read",
           status: .inProgress, content: nil, rawInput: nil, meta: nil)),
-      kind: .claude, exposedTools: [])
+      kind: .claude, excludedTools: [])
     XCTAssertEqual(transcript.activeWorkingPhase, .runningTool)
     XCTAssertEqual(
       transcript.activeToolDetail, HarnessLiveToolDetail(verb: "Read", summary: "README.md"))
@@ -200,10 +200,10 @@ final class HarnessLiveStateTests: OrbeTestCase {
         HarnessACPToolCallInfo(
           toolCallId: "t2", title: "swift test", name: nil, kind: "execute",
           status: .inProgress, content: nil, rawInput: nil, meta: nil)),
-      kind: .claude, exposedTools: [])
+      kind: .claude, excludedTools: [])
     XCTAssertEqual(
       transcript.activeToolDetail, HarnessLiveToolDetail(verb: "Bash", summary: "swift test"))
-    transcript.apply(.agentMessageChunk("回答本文"), kind: .claude, exposedTools: [])
+    transcript.apply(.agentMessageChunk("回答本文"), kind: .claude, excludedTools: [])
     XCTAssertEqual(transcript.activeWorkingPhase, .streaming, "実行中ツール併存でも message が最優先")
 
     // 後発 t2 完了で進行中発話が確定し、残存ツール t1 へ戻る。t1 完了で応答待ちへ戻る。
@@ -212,7 +212,7 @@ final class HarnessLiveStateTests: OrbeTestCase {
         HarnessACPToolCallInfo(
           toolCallId: "t2", title: nil, name: nil, kind: nil, status: .completed,
           content: nil, rawInput: nil, meta: nil)),
-      kind: .claude, exposedTools: [])
+      kind: .claude, excludedTools: [])
     XCTAssertEqual(transcript.activeWorkingPhase, .runningTool)
     XCTAssertEqual(
       transcript.activeToolDetail, HarnessLiveToolDetail(verb: "Read", summary: "README.md"))
@@ -221,7 +221,7 @@ final class HarnessLiveStateTests: OrbeTestCase {
         HarnessACPToolCallInfo(
           toolCallId: "t1", title: nil, name: nil, kind: nil, status: .completed,
           content: nil, rawInput: nil, meta: nil)),
-      kind: .claude, exposedTools: [])
+      kind: .claude, excludedTools: [])
     XCTAssertEqual(transcript.activeWorkingPhase, .waitingResponse, "全ツール完了直後は応答待ちへ戻る")
     XCTAssertNil(transcript.activeToolDetail)
 
@@ -231,7 +231,7 @@ final class HarnessLiveStateTests: OrbeTestCase {
         HarnessACPToolCallInfo(
           toolCallId: "t1", title: nil, name: nil, kind: nil, status: nil,
           content: [.text("late output")], rawInput: nil, meta: nil)),
-      kind: .claude, exposedTools: [])
+      kind: .claude, excludedTools: [])
     XCTAssertEqual(transcript.activeWorkingPhase, .waitingResponse)
     XCTAssertNil(transcript.activeToolDetail)
   }

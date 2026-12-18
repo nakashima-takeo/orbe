@@ -101,7 +101,7 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     XCTAssertEqual(items[0].durationMs, 1_200)
     XCTAssertEqual(HarnessTurnSpineLayout.naturalHeight(weight: items[0].weight), 27, "作業なし短回答")
     XCTAssertEqual(HarnessTurnSpineLayout.naturalHeight(weight: items[1].weight), 40, "4 ステップ＋diff")
-    XCTAssertEqual(items[0].cliMeta, "claude / m")
+    XCTAssertEqual(items[0].modelPair?.plainText, "m (claude)")
   }
 
   /// 現在セッションのモデル（実行中の切替を反映した値）は未完了の最終ターンだけに使い、完了済みターンは実際に使ったモデルを保つ。
@@ -110,18 +110,18 @@ final class HarnessTurnSpineTests: OrbeTestCase {
       human("t0"), completed(kind: .claude, model: "claude-opus-4-6"), human("t1"),
     ]
     let switched = [session("s1", model: "claude-sonnet-4-6", state: .working)]
-    func cliMetas(_ entries: [HarnessEntry]) -> [String?] {
+    func modelPairs(_ entries: [HarnessEntry]) -> [String?] {
       HarnessTurnSpineBuilder.build(
         records: map(entries).turnRecords, displayedItems: map(entries).items,
         live: .init(
           isLive: true, sessionId: "s1", sessions: switched, inquiries: [],
           hasPendingItems: false)
-      ).map(\.cliMeta)
+      ).map { $0.modelPair?.plainText }
     }
-    XCTAssertEqual(cliMetas(past), ["claude / claude-opus-4-6", "claude / claude-sonnet-4-6"])
+    XCTAssertEqual(modelPairs(past), ["opus-4-6 (claude)", "sonnet-4-6 (claude)"])
     XCTAssertEqual(
-      cliMetas(past + [completed(kind: .claude, model: "claude-opus-4-6")]).last,
-      "claude / claude-opus-4-6", "完了後の切替は完了済みターンへ遡らない")
+      modelPairs(past + [completed(kind: .claude, model: "claude-opus-4-6")]).last,
+      "opus-4-6 (claude)", "完了後の切替は完了済みターンへ遡らない")
   }
 
   /// ライブ最終ターンの状態は確認待ち＞稼働中の順で、配下の問い合わせだけを数え、ハンドオフ中の接続では過去ターンを青にしない。

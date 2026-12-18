@@ -11,7 +11,7 @@ import XCTest
 /// 表示される。`agy` だけ使用率の向きが逆になる。`quota/status` と `_claude/rateLimit` が別プールに分かれて重複する。
 /// リセット後の古い使用率で警告が出る。
 final class HarnessUsageDecodeTests: OrbeTestCase {
-  private func json(_ text: String) throws -> HarnessJSONValue {
+  func json(_ text: String) throws -> HarnessJSONValue {
     try XCTUnwrap(HarnessJSONValue.parse(line: Data(text.utf8)))
   }
 
@@ -81,6 +81,28 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
       usageUpdate(
         #"{"sessionUpdate":"usage_update","_meta":{"_claude/rateLimit":{"status":"rejected"}}}"#))
     XCTAssertEqual(rejected.claudeRateLimit?.status, .exceeded)
+  }
+
+  /// `-32003` の `error.data` は `claude` の `rateLimit` を読み、エラー本体にリセット時刻が無ければ
+  /// `rateLimit` の値で補う。本体のリセット時刻があればそちらを使う。
+  func testQuotaExceededDataReadsRateLimitAndFillsReset() throws {
+    let data = HarnessACPDecode.quotaExceededData(
+      from: try json(
+        #"{"rateLimit":{"status":"rejected","rateLimitType":"seven_day_opus","#
+          + #""utilization":1,"resetsAt":1800000000}}"#))
+    XCTAssertNil(data.poolId)
+    XCTAssertNil(data.meterId)
+    XCTAssertEqual(
+      data.rateLimit,
+      HarnessACPClaudeRateLimit(
+        rateLimitType: "seven_day_opus", status: .exceeded, utilization: 1,
+        resetsAt: Date(timeIntervalSince1970: 1_800_000_000)))
+    XCTAssertEqual(data.resetsAt, Date(timeIntervalSince1970: 1_800_000_000))
+
+    let explicit = HarnessACPDecode.quotaExceededData(
+      from: try json(
+        #"{"resetsAt":"2027-01-15T08:00:00Z","rateLimit":{"resetsAt":1800000000}}"#))
+    XCTAssertEqual(explicit.resetsAt, HarnessACPDecode.rfc3339Date("2027-01-15T08:00:00Z"))
   }
 
   /// `quota/status` は `pools` 配列を必須とし、ID の無いプール・メーターを捨て、未知の状態を `.unavailable` に寄せ、

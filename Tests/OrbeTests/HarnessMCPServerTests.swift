@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessMCPServer` の 4 ツール公開境界・厳密入力検証・並行実行と取消・half-close drain・
+/// `HarnessMCPServer` の 5 ツール公開境界・厳密入力検証・並行実行と取消・half-close drain・
 /// 即時切断・ソケット制約（104B/`0600`/`0700`）・サイズ上限を実ソケットおよび実 `orbe-mcp --relay` 越しに守る。
 ///
 /// 壊れると何が起きるか: 子セッションへ未許可の `Skill`/`Agent` が露出する、型混同入力が業務層へ漏れる、
@@ -30,7 +30,7 @@ final class HarnessMCPServerTests: OrbeTestCase {
   }
 
   /// `HarnessACPConnection` → 実 `orbe-fake-acp` → 実 `orbe-mcp --relay` → 実 `HarnessMCPServer` の導通。
-  /// 親 `.root` は 4 ツール（`annotations` なし・`serverName == "orbeharness"`）を公開し、業務エラーは `isError: true` になる。
+  /// 親 `.root` は 5 ツール（`annotations` なし・`serverName == "orbeharness"`）を公開し、業務エラーは `isError: true` になる。
   func testEndToEndToolsListAndCallThroughFakeAcpAndRelay() throws {
     let server = try HarnessMCPServer(
       exposure: HarnessTestSupport.makeRootExposure(
@@ -74,7 +74,7 @@ final class HarnessMCPServerTests: OrbeTestCase {
     XCTAssertEqual(
       messages.get(),
       [
-        "tools: Skill,Agent,AskParent,AskUserQuestion",
+        "tools: Skill,Agent,ListModels,AskParent,AskUserQuestion",
         "tool Skill ok: loaded:plan:x",
         "tool Agent ok: spawned:go:g1",
         "tool AskParent error: 親からは呼べません",
@@ -82,7 +82,8 @@ final class HarnessMCPServerTests: OrbeTestCase {
       ])
   }
 
-  /// 子セッション `.child` は未許可の `Skill` / `Agent` を `tools/list` から除外し、直接呼び出しも `-32602` で拒否する。
+  /// 子セッション `.child` は未許可の `Skill` / `Agent`（`Agent` 不許可時は `ListModels` も）を `tools/list` から除外し、
+  /// 直接呼び出しも `-32602` で拒否する。
   func testChildExposureOmitsUnpermittedSkillAndAgent() throws {
     let cases = [
       ExposureCase(hasSkill: false, hasAgent: false, expected: ["AskParent", "AskUserQuestion"]),
@@ -90,13 +91,18 @@ final class HarnessMCPServerTests: OrbeTestCase {
         hasSkill: true, hasAgent: false, expected: ["Skill", "AskParent", "AskUserQuestion"]
       ),
       ExposureCase(
-        hasSkill: false, hasAgent: true, expected: ["Agent", "AskParent", "AskUserQuestion"]
+        hasSkill: false, hasAgent: true,
+        expected: ["Agent", "ListModels", "AskParent", "AskUserQuestion"]
       ),
     ]
     for combo in cases {
+      var agentTools: (HarnessToolExposure.AgentHandler, HarnessToolExposure.ListModelsHandler)?
+      if combo.hasAgent {
+        agentTools = ({ "a:\($0.prompt)" }, { _ in "models" })
+      }
       let exposure = HarnessToolExposure.child(
         skill: combo.hasSkill ? { "s:\($0.skill)" } : nil,
-        agent: combo.hasAgent ? { "a:\($0.prompt)" } : nil,
+        agent: agentTools,
         askParent: { "p:\($0.question)" },
         askUser: { "u:\($0.questions.count)" }
       )
@@ -119,6 +125,8 @@ final class HarnessMCPServerTests: OrbeTestCase {
       if !combo.hasAgent {
         try sendToolCall(client, id: .int(3), name: "Agent", argsJSON: #"{"prompt":"x"}"#)
         XCTAssertEqual(try client.readJSON()?["error"]?["code"]?.intValue, -32602)
+        try sendToolCall(client, id: .int(5), name: "ListModels", argsJSON: "{}")
+        XCTAssertEqual(try client.readJSON()?["error"]?["code"]?.intValue, -32602)
       }
       try sendToolCall(client, id: .int(4), name: "AskParent", argsJSON: #"{"question":"ok"}"#)
       XCTAssertEqual(firstText(try client.readJSON()), "p:ok")
@@ -135,6 +143,10 @@ final class HarnessMCPServerTests: OrbeTestCase {
           return "ok"
         },
         agent: { _ in
+          calls.mutate { $0 += 1 }
+          return "ok"
+        },
+        listModels: { _ in
           calls.mutate { $0 += 1 }
           return "ok"
         },
@@ -283,6 +295,17 @@ extension HarnessMCPServerTests {
         + #""multiSelect":false}]}}"#,
       isProtocolError: false
     ),
+    .init(
+      label: "list_models_unknown_key",
+      params: #"{"name":"ListModels","arguments":{"cli":"codex","model":"x"}}"#,
+      isProtocolError: false),
+    .init(
+      label: "list_models_unknown_cli",
+      params: #"{"name":"ListModels","arguments":{"cli":"gemini"}}"#,
+      isProtocolError: false),
+    .init(
+      label: "int_as_refresh", params: #"{"name":"ListModels","arguments":{"refresh":1}}"#,
+      isProtocolError: false),
   ]
 
   private func assertDirectWireListAndIsError(socketPath: String) throws {
@@ -293,7 +316,7 @@ extension HarnessMCPServerTests {
     let listed = try XCTUnwrap(listRes["result"]?["tools"]?.arrayValue)
     XCTAssertEqual(
       listed.compactMap { $0["name"]?.stringValue },
-      ["Skill", "Agent", "AskParent", "AskUserQuestion"]
+      ["Skill", "Agent", "ListModels", "AskParent", "AskUserQuestion"]
     )
     XCTAssertTrue(listed.allSatisfy { $0["annotations"] == nil }, "annotations は付けない")
     try sendToolCall(client, id: .int(2), name: "AskParent", argsJSON: #"{"question":"why"}"#)

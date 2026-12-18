@@ -36,11 +36,11 @@ extension HarnessPalettesTests {
     }
 
     // 1. レジストリに別会話のキャッシュがあっても、親接続の候補が空なら候補なしとして表示する。
-    wc.harnessHubRegistry.updateModelCache(
+    wc.harnessHubRegistry.commitModelCache(
       kind: .claude,
       choice: HarnessModelChoice(
         configId: "model", currentValue: "cached-opus",
-        options: [HarnessACPSelectOption(value: "cached-opus", name: "Cached Opus")]))
+        options: [HarnessACPSelectOption(value: "cached-opus", name: "Cached Opus")]), origin: .acp)
 
     let script = try HarnessTestSupport.makePythonScript(
       named: "u9_empty_config_options.py", body: Self.emptyConfigOptionsPython)

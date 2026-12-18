@@ -36,11 +36,12 @@ extension HarnessModelCatalogTests {
           }))
     }
     // ライブハブ起動による自動キャッシュ書込後に別名のキャッシュを置き、ライブとキャッシュを識別する。
-    registry.updateModelCache(
+    registry.commitModelCache(
       kind: .claude,
       choice: HarnessModelChoice(
         configId: "model", currentValue: "cached-claude",
-        options: [HarnessACPSelectOption(value: "cached-claude", name: "Cached Claude")]))
+        options: [HarnessACPSelectOption(value: "cached-claude", name: "Cached Claude")]),
+      origin: .acp)
 
     // 1. 現在タブ親が .ready かつモデル候補空 → 他ハブのライブ候補にもキャッシュにもすり抜けない。
     XCTAssertEqual(emptyRootHub.rootSession.process, .ready)

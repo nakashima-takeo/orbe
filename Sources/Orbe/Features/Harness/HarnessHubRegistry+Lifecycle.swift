@@ -13,21 +13,6 @@ extension HarnessHubRegistry {
     let task: Task<Void, Never>
   }
 
-  @MainActor
-  private final class StoppingWaiter {
-    private var continuation: CheckedContinuation<Void, Error>?
-
-    func attach(_ continuation: CheckedContinuation<Void, Error>) {
-      self.continuation = continuation
-    }
-
-    func resume(_ result: Result<Void, Error>) {
-      guard let continuation else { return }
-      self.continuation = nil
-      continuation.resume(with: result)
-    }
-  }
-
   func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
     if entries.values.contains(where: { Self.entryHub($0).isKindInUse(kind) }) {
       return true
@@ -40,31 +25,9 @@ extension HarnessHubRegistry {
     guard let canonicalId = HarnessConversationPersistence.canonicalUUIDString(conversationId)
     else { return }
     while case .stopping(let hub, let task) = entries[canonicalId] {
-      try await Self.awaitTaskRespectingCancellation(task)
+      try await HarnessTaskWait.value(of: task)
       try Task.checkCancellation()
       removeIfSameStopping(id: canonicalId, hub: hub)
-    }
-  }
-
-  private static func awaitTaskRespectingCancellation(_ task: Task<Void, Never>) async throws {
-    try Task.checkCancellation()
-    let waiter = StoppingWaiter()
-    try await withTaskCancellationHandler {
-      let _: Void = try await withCheckedThrowingContinuation { continuation in
-        if Task.isCancelled {
-          continuation.resume(throwing: CancellationError())
-          return
-        }
-        waiter.attach(continuation)
-        Task { @MainActor in
-          await task.value
-          waiter.resume(.success(()))
-        }
-      }
-    } onCancel: {
-      Task { @MainActor in
-        waiter.resume(.failure(CancellationError()))
-      }
     }
   }
 

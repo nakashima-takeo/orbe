@@ -71,7 +71,7 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
   func isToolOfServer(
     _ call: HarnessACPToolCallInfo,
     server: String,
-    exposedTools: Set<String>
+    toolNames: Set<String>
   ) -> Bool {
     switch self {
     case .claude:
@@ -81,11 +81,11 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
       else {
         return false
       }
-      return exposedTools.contains(String(toolName.dropFirst(prefix.count)))
+      return toolNames.contains(String(toolName.dropFirst(prefix.count)))
     case .codex:
       guard call.rawInput?["server"]?.stringValue == server,
         let tool = call.rawInput?["tool"]?.stringValue,
-        exposedTools.contains(tool)
+        toolNames.contains(tool)
       else {
         return false
       }
@@ -96,17 +96,20 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     case .agy:
       let prefix = "mcp_\(server)_"
       guard let name = call.name, name.hasPrefix(prefix) else { return false }
-      return exposedTools.contains(String(name.dropFirst(prefix.count)))
+      return toolNames.contains(String(name.dropFirst(prefix.count)))
     }
   }
 
+  /// `allowUnspecifiedTool` は `codex` のツール名を欠く許可要求をサーバー名一致だけで認めるか
+  /// （自動許可では認め、通常のツール履歴から除外する判定では認めない）。
   func isPermissionOfServer(
     _ request: HarnessACPPermissionRequest,
     merged: HarnessACPToolCallInfo,
     server: String,
-    exposedTools: Set<String>
+    toolNames: Set<String>,
+    allowUnspecifiedTool: Bool
   ) -> Bool {
-    if isToolOfServer(merged, server: server, exposedTools: exposedTools) {
+    if isToolOfServer(merged, server: server, toolNames: toolNames) {
       return true
     }
     guard self == .codex,
@@ -115,9 +118,11 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     else {
       return false
     }
-    guard let rawTool = merged.rawInput?["tool"] else { return true }
+    guard let rawTool = merged.rawInput?["tool"] else {
+      return allowUnspecifiedTool && !toolNames.isEmpty
+    }
     guard let tool = rawTool.stringValue else { return false }
-    return exposedTools.contains(tool)
+    return toolNames.contains(tool)
   }
 
   func extraOutput(from update: HarnessACPToolCallUpdate) -> String? {

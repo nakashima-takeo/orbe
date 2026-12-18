@@ -46,7 +46,9 @@ extension HarnessStreamStateAndMappingTests {
       inspectedSessionId: "s2"
     )
     XCTAssertNil(model.displayedSessionMeta?.model)
-    XCTAssertEqual(model.breadcrumbs.last?.meta, "codex", "model == nil で孤立スラッシュを出さない")
+    XCTAssertEqual(
+      model.breadcrumbs.last?.modelPair, HarnessModelPairParts(model: nil, cli: "codex"),
+      "model == nil では CLI 名だけを出す")
 
     model.inspectSession(nil)
     XCTAssertEqual(model.displayedSessionMeta?.model, "claude opus")

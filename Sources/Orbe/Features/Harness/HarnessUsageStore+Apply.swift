@@ -1,0 +1,125 @@
+import Foundation
+
+/// 非同期取得の実行と、取得・受信した使用量の反映。
+extension HarnessUsageStore {
+  func run(route: Route, kind: HarnessAgentKind, policy: RefreshPolicy, serial: UInt64)
+    async
+  {
+    defer {
+      inFlight[serial] = nil
+      if currentRefresh[kind]?.serial == serial {
+        currentRefresh[kind] = nil
+        if !isTerminating { finishRefreshing(kind) }
+      }
+    }
+    switch route {
+    case .live(let conn):
+      let result = await Self.fetchLiveQuota(conn, timeout: configuration.liveQuotaTimeout)
+      guard isCurrent(serial, kind: kind) else { return }
+      switch result {
+      case .success(let status):
+        applyACPQuotaStatus(status, for: kind)
+      case .failure(let error):
+        guard canFallBackToStandalone(kind: kind, policy: policy, error: error) else {
+          recordFailedRefresh(for: kind)
+          return
+        }
+        beginProbe(kind)
+        await runStandalone(kind: kind, customAdapterCommand: customAdapterCommandProvider(kind))
+      }
+    case .standalone(let customAdapterCommand):
+      await runStandalone(kind: kind, customAdapterCommand: customAdapterCommand)
+    }
+  }
+
+  /// `beginProbe` 済みの未接続時取得を 1 回実行し、取り消されていなければ結果を適用する。
+  /// 利用枠を取得して反映できたときだけ `true`。
+  @discardableResult
+  func runStandalone(kind: HarnessAgentKind, customAdapterCommand: String?) async -> Bool {
+    let outcome = await provider.fetchStandaloneQuota(
+      for: kind, customAdapterCommand: customAdapterCommand)
+    endProbe(kind)
+    guard !Task.isCancelled, !isTerminating else { return false }
+    switch outcome {
+    case .loaded(let pools, let overage):
+      let current = quota(for: kind)
+      store(current, state: .loaded, pools: pools, updatedAt: now(), overage: overage)
+      schedule.recordConfirmed(kind, updated: true, at: monotonicNow())
+      return true
+    case .unavailable:
+      store(quota(for: kind), state: .unavailable, pools: [], updatedAt: nil, overage: nil)
+      schedule.recordConfirmed(kind, updated: false, at: monotonicNow())
+      return false
+    case .failed:
+      recordFailedRefresh(for: kind)
+      return false
+    }
+  }
+
+  private func canFallBackToStandalone(
+    kind: HarnessAgentKind,
+    policy: RefreshPolicy,
+    error: Error
+  ) -> Bool {
+    guard kind == .codex, policy == .manualForce || policy == .staleAuto,
+      !Task.isCancelled, !isTerminating, !isAdapterMutating(kind)
+    else { return false }
+    switch error {
+    case HarnessACPError.connectionClosed, HarnessACPError.processExited:
+      return true
+    default:
+      return false
+    }
+  }
+
+  private func isCurrent(_ serial: UInt64, kind: HarnessAgentKind) -> Bool {
+    !isTerminating && !Task.isCancelled && currentRefresh[kind]?.serial == serial
+  }
+
+  func applyACPQuotaStatus(_ status: HarnessACPQuotaStatus, for kind: HarnessAgentKind) {
+    let result = HarnessQuotaNormalizationResult(acpStatus: status, kind: kind)
+    let current = quota(for: kind)
+    if result.hasQuota {
+      store(current, state: .loaded, pools: result.pools, updatedAt: now(), overage: result.overage)
+    } else {
+      store(current, state: .unavailable, pools: [], updatedAt: nil, overage: result.overage)
+    }
+    schedule.recordConfirmed(kind, updated: result.hasQuota, at: monotonicNow())
+  }
+
+  func applyClaudeRateLimitPatch(_ rateLimit: HarnessACPClaudeRateLimit) {
+    let current = quota(for: .claude)
+    let base = current.state == .loaded ? current.pools : []
+    if let overage = HarnessOverageQuota.applyingClaudeRateLimit(rateLimit, to: current.overage) {
+      store(current, state: .loaded, pools: base, updatedAt: now(), overage: overage)
+    } else if let pools = HarnessQuotaPool.applyingClaudeRateLimit(rateLimit, to: base) {
+      store(current, state: .loaded, pools: pools, updatedAt: now(), overage: current.overage)
+    } else {
+      return
+    }
+    schedule.recordUpdated(.claude, at: monotonicNow())
+  }
+
+  /// ターン実行中の上限到達を、次の取得を待たずに反映する。適用先の枠を特定できず反映しなかったときは `false`。
+  func applyRuntimeQuotaExceeded(
+    kind: HarnessAgentKind,
+    model: String?,
+    detail: HarnessTurnQuotaExceeded
+  ) -> Bool {
+    let current = quota(for: kind)
+    guard let patched = current.applyingRuntimeExceeded(detail, model: model, at: now()) else {
+      return false
+    }
+    store(current, state: .loaded, pools: patched.pools, updatedAt: now(), overage: patched.overage)
+    schedule.recordUpdated(kind, at: monotonicNow())
+    return true
+  }
+
+  private func recordFailedRefresh(for kind: HarnessAgentKind) {
+    let current = quota(for: kind)
+    if current.state != .loaded {
+      store(current, state: .unavailable, pools: [], updatedAt: nil, overage: current.overage)
+    }
+    schedule.recordFailed(kind, at: monotonicNow())
+  }
+}

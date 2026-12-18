@@ -34,18 +34,18 @@ final class StubHarnessUsageProvider: HarnessUsageProvider, @unchecked Sendable 
 /// 読み込み表示が出たまま消えない。設定変更前の古い結果が後から書き戻される。終了時に取得プロセスが残る。
 @MainActor
 final class HarnessUsageStoreTests: OrbeTestCase {
-  private var uptime: TimeInterval = 1_000
-  private let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
-  private var wallClock = Date(timeIntervalSince1970: 1_800_000_000)
+  var uptime: TimeInterval = 1_000
+  let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+  var wallClock = Date(timeIntervalSince1970: 1_800_000_000)
 
-  private func makeStore(_ provider: StubHarnessUsageProvider) -> HarnessUsageStore {
+  func makeStore(_ provider: StubHarnessUsageProvider) -> HarnessUsageStore {
     let store = HarnessUsageStore(provider: provider)
     store.monotonicNow = { [unowned self] in uptime }
     store.now = { [unowned self] in wallClock }
     return store
   }
 
-  private func pool(
+  func pool(
     _ id: String,
     used: Double = 0.5,
     resetsAt: Date? = nil
@@ -56,7 +56,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
       weekly: nil)
   }
 
-  private func finish(
+  func finish(
     _ task: Task<Void, Never>?, file: StaticString = #filePath, line: UInt = #line
   ) {
     guard let task else { return }
@@ -66,7 +66,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
   /// 手動更新は取得し、確定結果は TTL 内の自動更新で再取得しない。TTL 経過で再取得する。
   func testManualRefreshLoadsAndStaleAutoRespectsTTL() {
     let provider = StubHarnessUsageProvider()
-    provider.outcomes.set([.agy: .loaded([pool("gemini")])])
+    provider.outcomes.set([.agy: .loaded(pools: [pool("gemini")], overage: nil)])
     let store = makeStore(provider)
 
     finish(store.refresh(kinds: [.agy]))
@@ -87,7 +87,9 @@ final class HarnessUsageStoreTests: OrbeTestCase {
   /// 失効した枠を含む `.loaded` は TTL 内でも自動更新で再取得する。
   func testExpiredWindowTriggersAutoRefreshWithinTTL() {
     let provider = StubHarnessUsageProvider()
-    provider.outcomes.set([.codex: .loaded([pool("codex", resetsAt: baseDate + 60)])])
+    provider.outcomes.set([
+      .codex: .loaded(pools: [pool("codex", resetsAt: baseDate + 60)], overage: nil)
+    ])
     let store = makeStore(provider)
     finish(store.refresh(kinds: [.codex]))
     XCTAssertNil(store.refreshIfStale(kinds: [.codex]))
@@ -108,7 +110,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     uptime += 100
     XCTAssertNil(store.refreshIfStale(kinds: [.codex]), "確定した未提供は TTL 内に再取得しない")
 
-    provider.outcomes.set([.codex: .loaded([pool("codex")])])
+    provider.outcomes.set([.codex: .loaded(pools: [pool("codex")], overage: nil)])
     finish(store.refresh(kinds: [.codex]))
     XCTAssertEqual(store.quota(for: .codex).state, .loaded)
 
@@ -129,7 +131,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     let provider = StubHarnessUsageProvider()
     let gate = AsyncGate()
     provider.gates.set([gate])
-    provider.outcomes.set([.agy: .loaded([pool("gemini")])])
+    provider.outcomes.set([.agy: .loaded(pools: [pool("gemini")], overage: nil)])
     let store = makeStore(provider)
 
     let first = store.refresh(kinds: [.agy])
@@ -201,7 +203,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertTrue(store.isKindInUse(.codex))
 
     command = "new-adapter"
-    provider.outcomes.set([.codex: .loaded([pool("codex")])])
+    provider.outcomes.set([.codex: .loaded(pools: [pool("codex")], overage: nil)])
     store.invalidateAdapterConfiguration(for: .codex)
     pumpMain(until: { provider.callCount == 2 && !store.isAnyRefreshing })
     pumpMain(until: { !store.isKindInUse(.codex) })
@@ -209,6 +211,25 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertTrue(stale.wasCancelled)
     XCTAssertEqual(provider.calls.get().map(\.command), ["old-adapter", "new-adapter"])
     XCTAssertEqual(store.quota(for: .codex).state, .loaded)
+  }
+
+  /// 呼び出し元が CLI ごとのカスタムコマンドを指定した取得はそのコマンド（未設定の指定を含む）を使い、
+  /// 指定のない CLI は前面 workspace のカスタムコマンドを使う。
+  func testRefreshPrefersGivenCustomCommandsOverFrontWorkspace() {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    store.customAdapterCommandProvider = { _ in "front-adapter" }
+
+    finish(store.refresh(kinds: [.codex, .agy], customAdapterCommands: [.codex: "caller-adapter"]))
+    XCTAssertEqual(
+      provider.calls.get().map { "\($0.kind.rawValue):\($0.command ?? "nil")" },
+      ["codex:caller-adapter", "agy:front-adapter"])
+
+    let staleProvider = StubHarnessUsageProvider()
+    let staleStore = makeStore(staleProvider)
+    staleStore.customAdapterCommandProvider = { _ in "front-adapter" }
+    finish(staleStore.refreshIfStale(kinds: [.codex], customAdapterCommands: [.codex: nil]))
+    XCTAssertEqual(staleProvider.calls.get().map(\.command), [nil])
   }
 
   /// 取得中は `isKindInUse` が真になり、終了時は全取得を取り消して回収を待てる。終了後は取得も通知も受け付けない。
@@ -271,7 +292,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
   /// `claude`・`codex` ではライブ接続が無ければ何もしない。
   func testTurnCompletedSignalsFollowPerCLIRules() {
     let provider = StubHarnessUsageProvider()
-    provider.outcomes.set([.agy: .loaded([pool("gemini")])])
+    provider.outcomes.set([.agy: .loaded(pools: [pool("gemini")], overage: nil)])
     let store = makeStore(provider)
 
     store.handleSignal(.turnCompleted(kind: .agy, isRoot: false))

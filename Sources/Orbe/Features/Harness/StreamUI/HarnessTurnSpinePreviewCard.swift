@@ -47,10 +47,16 @@ private struct HarnessTurnSpineMetaRow: View {
 
   @Environment(\.localization) private var localization
 
-  private struct Part: Identifiable {
-    let id: String
-    let text: Text
-    var isTruncatable = false
+  private enum Part: Identifiable {
+    case text(id: String, Text)
+    case modelPair(HarnessModelPairParts)
+
+    var id: String {
+      switch self {
+      case .text(let id, _): id
+      case .modelPair: "modelPair"
+      }
+    }
   }
 
   var body: some View {
@@ -61,11 +67,17 @@ private struct HarnessTurnSpineMetaRow: View {
           mono("·", Color.theme.harnessTextSubtle)
             .fixedSize()
         }
-        part.text
-          .lineLimit(1)
-          .truncationMode(.tail)
-          .fixedSize(horizontal: !part.isTruncatable, vertical: false)
-          .layoutPriority(part.isTruncatable ? 0 : 1)
+        switch part {
+        case .text(_, let text):
+          text
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+        case .modelPair(let pair):
+          HarnessModelPairView(
+            parts: pair, font: Theme.Typography.harnessTurnPreviewMeta,
+            modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)
+        }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,28 +93,28 @@ private struct HarnessTurnSpineMetaRow: View {
 
   private func makeParts() -> [Part] {
     let subtle = Color.theme.harnessTextSubtle
-    var parts = [Part(id: "index", text: mono("#\(item.turnIndex + 1)", subtle))]
-    if let cli = item.cliMeta {
-      parts.append(Part(id: "cli", text: mono(cli, subtle), isTruncatable: true))
+    var parts = [Part.text(id: "index", mono("#\(item.turnIndex + 1)", subtle))]
+    if let pair = item.modelPair {
+      parts.append(.modelPair(pair))
     }
-    if let status = statusText() { parts.append(Part(id: "status", text: status)) }
+    if let status = statusText() { parts.append(.text(id: "status", status)) }
     if item.workStepCount > 0 {
       let steps = localization.plural(
         item.workStepCount, one: .harnessTurnSpineStepsOne, other: .harnessTurnSpineStepsOther)
-      parts.append(Part(id: "steps", text: label(steps, subtle)))
+      parts.append(.text(id: "steps", label(steps, subtle)))
     }
     if let diff = item.totalDiffStats {
-      parts.append(Part(id: "diff", text: diffText(diff)))
+      parts.append(.text(id: "diff", diffText(diff)))
     }
     if item.failedStepCount > 0, item.status != .failed {
       let failed = localization.format(.harnessWorkFailedCount, item.failedStepCount)
-      parts.append(Part(id: "toolFailed", text: label(failed, Color.theme.danger)))
+      parts.append(.text(id: "toolFailed", label(failed, Color.theme.danger)))
     }
     if item.workStepCount == 0, item.totalDiffStats == nil, item.status == .normal,
       let duration = item.durationMs
     {
       let text = HarnessStreamEntryMapper.formatTurnDuration(ms: duration)
-      parts.append(Part(id: "duration", text: mono(text, subtle)))
+      parts.append(.text(id: "duration", mono(text, subtle)))
     }
     return parts
   }

@@ -54,7 +54,7 @@ extension HarnessStreamWorkGroupTests {
     let model = makeModel(entries: transcript.committed, pending: transcript.pending)
     for id in ["ta", "tb"] {
       drive(
-        model, transcript, transcript.apply(.toolCall(call(id)), kind: .claude, exposedTools: []))
+        model, transcript, transcript.apply(.toolCall(call(id)), kind: .claude, excludedTools: []))
     }
     try assertGroup(model, id: "wg-1", stepIds: ["wg-1-tool-ta", "wg-1-tool-tb"], isRunning: true)
     model.toggleLogExpanded("wg-1")
@@ -63,7 +63,7 @@ extension HarnessStreamWorkGroupTests {
       drive(
         model, transcript,
         transcript.apply(
-          .toolCallUpdate(call(id, status: .completed)), kind: .claude, exposedTools: []))
+          .toolCallUpdate(call(id, status: .completed)), kind: .claude, excludedTools: []))
     }
     try assertGroup(model, id: "wg-1", stepIds: ["wg-1-tool-tb", "wg-1-tool-ta"], isRunning: false)
     XCTAssertTrue(model.isLogExpanded("wg-1"), "確定をまたいでも手動展開が閉じない")
@@ -117,17 +117,17 @@ extension HarnessStreamWorkGroupTests {
     let transcript = HarnessTranscript(restored: [human("依頼")])
     let model = makeModel(entries: transcript.committed, pending: transcript.pending)
     drive(
-      model, transcript, transcript.apply(.toolCall(call("t1")), kind: .claude, exposedTools: []))
+      model, transcript, transcript.apply(.toolCall(call("t1")), kind: .claude, excludedTools: []))
     drive(
       model, transcript,
-      transcript.apply(.agentMessageChunk("確認しています"), kind: .claude, exposedTools: []))
+      transcript.apply(.agentMessageChunk("確認しています"), kind: .claude, excludedTools: []))
     let runningId = try XCTUnwrap(model.displayedItems.workGroups.first?.id)
     model.toggleLogExpanded(runningId)
 
     drive(
       model, transcript,
       transcript.apply(
-        .toolCallUpdate(call("t1", status: .completed)), kind: .claude, exposedTools: []))
+        .toolCallUpdate(call("t1", status: .completed)), kind: .claude, excludedTools: []))
     let settledId = try XCTUnwrap(model.displayedItems.workGroups.first?.id)
     XCTExpectFailure("回答が先に確定してグループ ID が変わる（起票候補）") {
       XCTAssertEqual(settledId, runningId)

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 別 CLI への親ハンドオフの境界。左右 1px の水平線の中央に `<旧 CLI · モデル> → <新 CLI · モデル>` を置き、
+/// 別 CLI への親ハンドオフの境界。左右 1px の水平線の中央に `<旧モデル (CLI)> → <新モデル (CLI)>` を置き、
 /// クリック（または `⌃O`）で引き継ぎ要約（直近ターン数・変更ファイル・続きを開ける子セッション）を開く。
 struct HarnessParentHandoffRowView: View {
   let item: HarnessParentHandoffItem
@@ -27,18 +27,23 @@ struct HarnessParentHandoffRowView: View {
       rule
       Button(action: onToggle) {
         HStack(spacing: Theme.Space.note) {
-          Text(item.fromLabel)
+          HarnessModelPairView(
+            parts: item.fromPair, font: Theme.Typography.harnessHandoffLabel,
+            modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)
           MarkGlyph(
             kind: .arrowRight, width: Theme.Layout.harnessHandoffArrowSize,
-            color: Color.theme.harnessTextSubtle)
-          Text(item.toLabel)
-            .foregroundStyle(Color.theme.textSecondary)
+            color: Color.theme.harnessTextSubtle
+          )
+          .fixedSize()
+          HarnessModelPairView(
+            parts: item.toPair, font: Theme.Typography.harnessHandoffLabel,
+            modelColor: Color.theme.textSecondary, cliColor: Color.theme.harnessTextSubtle)
           MarkGlyph(
             kind: isExpanded ? .chevronDown : .chevronRight,
-            width: Theme.Layout.harnessHandoffChevronSize, color: Color.theme.harnessTextSubtle)
+            width: Theme.Layout.harnessHandoffChevronSize, color: Color.theme.harnessTextSubtle
+          )
+          .fixedSize()
         }
-        .font(Font.theme.harnessHandoffLabel)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
         .lineLimit(1)
         .padding(.horizontal, Theme.Layout.harnessHandoffLabelPadX)
         .padding(.vertical, Theme.Layout.harnessHandoffLabelPadY)
@@ -117,9 +122,9 @@ struct HarnessParentHandoffRowView: View {
     let label = HStack(spacing: Theme.Space.step) {
       Text(child.id).font(Font.theme.harnessHandoffLabel)
       Text(child.role)
-      Text(child.modelLabel)
-        .font(Font.theme.harnessHandoffLabel)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
+      HarnessModelPairView(
+        parts: child.modelPair, font: Theme.Typography.harnessHandoffLabel,
+        modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)
     }
     .lineLimit(1)
     if child.canOpen {

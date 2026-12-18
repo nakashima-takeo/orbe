@@ -20,6 +20,13 @@ final class HarnessHubRegistry {
   private(set) var isTerminating = false
   /// 全会話のプラン使用量通知の受け口（アプリ共有の使用量ストアへ結線する）。
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  /// `agy` の警告文言を受けたターンの利用枠裏取り口（アプリ共有の使用量ストアへ結線する）。
+  var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
+  /// 稼働中の会話が報告したモデル候補の受け口（モデル候補ストアへ結線する）。
+  var onModelCacheUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  /// `ListModels` の応答生成口（呼び出し元会話の workspace ID と会話を受け取る）。
+  var listModelsProvider:
+    (@MainActor (HarnessListModelsInput, UUID, HarnessHub) async throws -> String)?
 
   var isShuttingDown: Bool { isTerminating || shutdownAllCount > 0 }
   var hasAnyLiveEntries: Bool { !entries.isEmpty || !orphanedStoppingHubs.isEmpty }
@@ -68,10 +75,26 @@ final class HarnessHubRegistry {
     modelCaches[kind]
   }
 
-  func updateModelCache(kind: HarnessAgentKind, choice: HarnessModelChoice) {
-    guard !choice.configId.isEmpty else { return }
-    guard store?.updateModelCache(kind: kind, choice: choice) != false else { return }
+  /// モデル候補をキャッシュへ書き戻す。`agy models` 由来の近似は、実接続由来の正本（現在モデルあり）を上書きしない。
+  @discardableResult
+  func commitModelCache(
+    kind: HarnessAgentKind,
+    choice: HarnessModelChoice,
+    origin: HarnessModelCacheOrigin
+  ) -> HarnessModelCacheCommitResult {
+    guard !choice.configId.isEmpty else { return .failed }
+    if origin == .cliModels, let existing = modelCaches[kind], existing.isAuthoritative {
+      return .preservedAuthoritative
+    }
+    guard store?.updateModelCache(kind: kind, choice: choice) != false else { return .failed }
     modelCaches[kind] = choice
+    return .saved
+  }
+
+  /// 稼働中の会話が報告したモデル候補をキャッシュへ反映する。
+  func recordSessionModelChoice(_ choice: HarnessModelChoice, for kind: HarnessAgentKind) {
+    modelCaches[kind] = choice
+    onModelCacheUpdated?(kind, choice)
   }
 
   func openNew(_ options: HarnessHubOptions) async throws -> HarnessHub {
@@ -104,6 +127,7 @@ final class HarnessHubRegistry {
       onUsageSignal: makeUsageSignalCallback(forward: options.onUsageSignal)
     )
     let hub = try HarnessHub.makeNew(wiredOptions)
+    wireRuntimeServices(hub: hub, workspaceId: options.workspaceId)
     return try await registerAndOpen(hub: hub, id: canonicalId) {
       try await hub.startRootSession()
     }
@@ -169,6 +193,7 @@ final class HarnessHubRegistry {
       onUsageSignal: makeUsageSignalCallback(forward: options.onUsageSignal)
     )
     let hub = try HarnessHub.makeResumed(saved: saved, options: wiredOptions)
+    wireRuntimeServices(hub: hub, workspaceId: options.contextWorkspaceId ?? saved.workspaceId)
     return try await registerAndOpen(hub: hub, id: canonicalId) {
       try await hub.openResumedRootSession()
     }
@@ -238,11 +263,25 @@ final class HarnessHubRegistry {
     }
   }
 
+  /// アプリ共有の使用量・モデル候補へ届く口を会話へ結線する。`ListModels` は会話が属する workspace の設定で動く。
+  private func wireRuntimeServices(hub: HarnessHub, workspaceId: UUID) {
+    hub.agyQuotaVerifier = { [weak self] model in
+      await self?.agyQuotaVerifier?(model) ?? .inconclusive
+    }
+    hub.listModelsProvider = { [weak self, weak hub] input in
+      guard let self, let hub, let provider = self.listModelsProvider else {
+        throw HarnessHubError.toolRejected(
+          message: HarnessMessages.listModelsUnavailableError, reason: nil)
+      }
+      return try await provider(input, workspaceId, hub)
+    }
+  }
+
   private func makeModelCacheCallback(
     forward: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   ) -> (HarnessAgentKind, HarnessModelChoice) -> Void {
     { [weak self] kind, choice in
-      self?.modelCaches[kind] = choice
+      self?.recordSessionModelChoice(choice, for: kind)
       forward?(kind, choice)
     }
   }
@@ -254,14 +293,6 @@ final class HarnessHubRegistry {
       self?.onUsageSignal?(signal)
       forward?(signal)
     }
-  }
-
-  /// 稼働中の会話から、指定 CLI の `quota` 対応接続を 1 つ借りる（`.starting` / `.stopping` は対象外）。
-  func activeQuotaCapableConnection(for kind: HarnessAgentKind) -> HarnessACPConnection? {
-    for hub in activeHubs {
-      if let conn = hub.quotaCapableConnection(for: kind) { return conn }
-    }
-    return nil
   }
 
   private func removeIfSameStarting(id: String, hub: HarnessHub) {
