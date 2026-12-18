@@ -3,15 +3,17 @@ import OrbeTestSupport
 
 @testable import Orbe
 
-/// 呼ぶたびに `gates` の先頭で止まり、`outcomes` の結果を返すモデル候補プロバイダ。
+/// 呼び出しを記録し、呼ぶたびに `gates` の先頭で止まり、`outcomes` の結果を返すモデル候補プロバイダ。
 final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked Sendable {
   let outcomes = LockedBox<[HarnessAgentKind: HarnessModelProbeOutcome]>([:])
   let gates = LockedBox<[AsyncGate]>([])
+  let calls = LockedBox<[(kind: HarnessAgentKind, command: String?)]>([])
 
   func fetchModels(
     for kind: HarnessAgentKind,
     customAdapterCommand: String?
   ) async -> HarnessModelProbeOutcome {
+    calls.mutate { $0.append((kind, customAdapterCommand)) }
     let gate = gates.mutate { $0.isEmpty ? nil : $0.removeFirst() }
     if let gate, await !gate.wait() { return .failed("取得を取り消しました。") }
     return outcomes.get()[kind] ?? .unavailable("未対応です。")
