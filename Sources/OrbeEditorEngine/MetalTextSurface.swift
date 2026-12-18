@@ -67,6 +67,8 @@ final class MetalTextSurface: TextSurface {
   /// 出した写し——main が最後に材料へ書いた本文（→ `takePending`）。材料の本文を書くのは main だけなので、材料の箱の鍵を
   /// 取らずに読める。
   private(set) var committedContent: SurfaceContent?
+  /// 出した写しの行の数（出した写しが無ければ 1）。写しを写さずに引く。
+  private(set) var committedLineCount = 1
   /// 押された強調の地（同じ列の押し直しを書かない）。
   private var highlights = Highlights()
   /// 縦の並び（main の最新。取引の中で置き・ずらし・測り直し、出すときに材料へ書く）と、材料への書き込みに積んだ並びの版
@@ -234,7 +236,10 @@ final class MetalTextSurface: TextSurface {
   func takePending() -> Pending {
     let out = pending
     pending = Pending()
-    if let content = out.content { committedContent = content }
+    if let content = out.content {
+      committedContent = content
+      committedLineCount = content.text.lineCount
+    }
     return out
   }
 

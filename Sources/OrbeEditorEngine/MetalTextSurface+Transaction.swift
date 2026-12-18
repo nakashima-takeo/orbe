@@ -73,6 +73,9 @@ extension MetalTextSurface {
   /// 今の写し（本文の場の写し）。
   var currentContent: SurfaceContent? { bodySite.currentContent }
 
+  /// 今の写しの行の数（写しが無ければ 1）。
+  var currentLineCount: Int { bodySite.currentLineCount }
+
   /// 取引の中で `body` を行う。取引の中から呼ばれれば同じ取引に入り（位置・打鍵の時刻は後から頼んだものが勝つ）、そうで
   /// なければ取引を開き、終わりに 1 回だけ確定して出す前の状態に積む（確定は `SurfaceTransactions` が、まとめる相手の
   /// 面と一緒に行う——まとめる相手が居なければ、ここで確定する）。`body` の間に文書から届く知らせ（行の印・役割の変化）と
@@ -291,7 +294,9 @@ extension MetalTextSurface {
     refreshViewport(in: shown)
     if announcement.composing { inputMethodCoordinatesDidChange() }
     if announcement.bodyInteracted { stack?.bodyDidInteract(on: self) }
-    if announcement.reshaped { place?.refreshPointerNow() }
+    if announcement.reshaped, let place, let stack {
+      place.refreshPointerNow(reusing: place.viewIfLoaded != nil ? shown.shown(of: stack) : nil)
+    }
   }
 
   /// 変換の文字の座標が変わった（候補窓を追従させる）。変換中と変換の終わりだけ知らせる。選択の変化の知らせ

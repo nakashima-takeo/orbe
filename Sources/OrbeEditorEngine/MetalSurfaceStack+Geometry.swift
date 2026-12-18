@@ -32,7 +32,7 @@ extension MetalSurfaceStack {
   /// 面の縦の並びの全体の高さ（閉じた面は 0）。
   func height(of surface: MetalTextSurface) -> Double {
     guard !surface.isClosed else { return 0 }
-    return surface.rows.totalHeight(lineCount: surface.currentContent?.text.lineCount ?? 1)
+    return surface.rows.totalHeight(lineCount: surface.currentLineCount)
   }
 
   /// 今の区画の上端と高さ。覚えた鍵（→ `MeasuredKey`）が今と同じ間は、覚えたものを使う。
@@ -67,8 +67,8 @@ extension MetalSurfaceStack {
     guard let measuredKey, measuredKey.sections == sectionsRevision,
       measuredKey.surfaces.count == mounted.count
     else { return false }
-    for (surface, shape) in zip(mounted, measuredKey.surfaces)
-    where Self.shape(of: surface) != shape {
+    let shapes = measuredKey.surfaces
+    for index in mounted.indices where Self.shape(of: mounted[index]) != shapes[index] {
       return false
     }
     return true
@@ -76,7 +76,7 @@ extension MetalSurfaceStack {
 
   /// 面 `surface` の高さを決める値——縦の並びの版（閉じた面は -1）と行の数。
   private static func shape(of surface: MetalTextSurface) -> (version: Int, lineCount: Int) {
-    (surface.isClosed ? -1 : surface.rows.version, surface.currentContent?.text.lineCount ?? 1)
+    (surface.isClosed ? -1 : surface.rows.version, surface.currentLineCount)
   }
 
   /// 区画 `index` の高さ（帯の高さ + 中身の高さ）。
@@ -91,8 +91,8 @@ extension MetalSurfaceStack {
     let height = Double(size.height)
     var lastTop = geometry.total - height
     if let last = sections.last, let surface = last.anchorSurface, !surface.isClosed {
-      let lineCount = surface.currentContent?.text.lineCount ?? 1
-      lastTop = geometry.top(sections.count - 1) + surface.rows.lastTop(lineCount: lineCount)
+      lastTop =
+        geometry.top(sections.count - 1) + surface.rows.lastTop(lineCount: surface.currentLineCount)
     }
     let cell = mounted.first.map { Double($0.config.cell) } ?? 7
     return LimitsUpdate(

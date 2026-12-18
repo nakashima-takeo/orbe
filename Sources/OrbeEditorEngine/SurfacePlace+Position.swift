@@ -16,12 +16,7 @@ extension SurfacePlace {
   /// ポインタを引き直す印を付ける。読んだ見せ方を返す。
   @discardableResult
   func syncAfterPositionChange(reusing reused: StackShown? = nil) -> StackShown {
-    let shown =
-      if let reused, stack.isCurrent(reused) {
-        reused
-      } else {
-        stack.shown(at: CACurrentMediaTime())
-      }
+    let shown = currentShown(reusing: reused)
     let key = PositionKey(shown, in: stack)
     guard key != synced else { return shown }
     synced = key
@@ -51,12 +46,22 @@ extension SurfacePlace {
     flushLater()
   }
 
-  /// 当たりが変わった——今の見せ方で、その場でポインタを引き直す（ポインタの処理の中では何もしない。今のポインタで引いて
-  /// いる最中なので）。
-  func refreshPointerNow() {
+  /// 当たりが変わった——今の見せ方（`reusing` が今も同じならそれ）で、その場でポインタを引き直す（ポインタの処理の中では
+  /// 何もしない。今のポインタで引いている最中なので。view が無ければ印を下ろすだけにする）。
+  func refreshPointerNow(reusing reused: StackShown? = nil) {
     guard pointerDepth == 0 else { return }
+    guard viewIfLoaded != nil else {
+      pointerDirty = false
+      return
+    }
     pointerDirty = true
-    refreshPointerIfDirty(at: stack.shown(at: CACurrentMediaTime()))
+    refreshPointerIfDirty(at: currentShown(reusing: reused))
+  }
+
+  /// 並びの今の見せ方——`reused` が今も同じならそれ、違えば今の時刻で求める。
+  private func currentShown(reusing reused: StackShown?) -> StackShown {
+    if let reused, stack.isCurrent(reused) { return reused }
+    return stack.shown(at: CACurrentMediaTime())
   }
 
   /// ポインタを引く処理（ポインタの出来事・引き直し・ホバーを移す処理）。中で付いた引き直しの印は捨て、中からの引き直しは
