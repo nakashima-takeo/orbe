@@ -18,7 +18,7 @@ struct HarnessStreamLogRowView: View {
         expandedBody
       }
     }
-    .padding(.leading, Theme.Layout.harnessStreamIndent)
+    .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
     .padding(.vertical, Theme.Space.hair)
   }
 
@@ -47,8 +47,8 @@ struct HarnessStreamLogRowView: View {
 
   private var headerLabel: some View {
     HStack(spacing: Theme.Layout.harnessLogRowGap) {
-      dotGlyph
-        .frame(width: Theme.Layout.harnessLogDotWidth, alignment: .center)
+      HarnessLogDotGlyph(
+        dot: item.dot, isExpandable: item.isExpandable, isExpanded: isExpanded)
       Text(item.verb.resolve(with: localization))
         .font(Font.theme.harnessLogRow)
         .foregroundStyle(verbColor)
@@ -62,7 +62,7 @@ struct HarnessStreamLogRowView: View {
         .truncationMode(.tail)
       Spacer(minLength: 0)
       if let stats = item.diffStats {
-        diffStatsView(stats)
+        HarnessDiffStatsView(stats: stats)
       }
       if let note = item.note {
         Text(note.resolve(with: localization))
@@ -79,72 +79,24 @@ struct HarnessStreamLogRowView: View {
     if item.isWarningEmphasis {
       return isHovered ? Color.theme.harnessBannerWarningBg : Color.theme.tintWaiting
     }
-    return isHovered && item.isExpandable ? Color.theme.bgSunken : .clear
+    return isHovered && item.isExpandable
+      ? Color.theme.surfaceInk.opacity(Theme.Opacity.harnessLogRowHover) : .clear
   }
 
   private var verbColor: Color {
     switch item.dot {
     case .failure: Color.theme.danger
     case .warning: Color.theme.conflict
-    default: Color.theme.textSecondary
+    case .working: Color.theme.stateWorking
+    case .waiting: Color.theme.stateWaiting
+    case .done, .idle: Color.theme.textMuted
+    case .chevron: Color.theme.textSecondary
     }
   }
 
   private var mainColor: Color {
     if item.isWarningEmphasis { return Color.theme.textPrimary }
     return isHovered && item.isExpandable ? Color.theme.textSecondary : Color.theme.textMuted
-  }
-
-  @ViewBuilder
-  private var dotGlyph: some View {
-    switch item.dot {
-    case .chevron:
-      if item.isExpandable {
-        MarkGlyph(
-          kind: isExpanded ? .chevronDown : .chevronRight,
-          width: Theme.Layout.harnessLogChevronSize,
-          color: Color.theme.harnessTextSubtle
-        )
-      } else {
-        Color.clear
-      }
-    case .working:
-      StatusGlyphView(kind: .working, size: Theme.Layout.harnessLogGlyphSize)
-    case .waiting:
-      StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessLogGlyphSize)
-    case .done:
-      StatusGlyphView(kind: .done, size: Theme.Layout.harnessLogGlyphSize)
-    case .idle:
-      StatusGlyphView(kind: .idle, size: Theme.Layout.harnessLogGlyphSize)
-    case .failure:
-      MarkGlyph(
-        kind: .failure,
-        width: Theme.Layout.harnessLogGlyphSize,
-        color: Color.theme.danger
-      )
-    case .warning:
-      MarkGlyph(
-        kind: .warning,
-        width: Theme.Layout.harnessLogGlyphSize,
-        color: Color.theme.conflict
-      )
-    }
-  }
-
-  private func diffStatsView(_ stats: HarnessDiffStats) -> some View {
-    HStack(spacing: Theme.Space.tick) {
-      if stats.added > 0 {
-        Text(verbatim: "+\(stats.added)")
-          .font(Font.theme.harnessMeta)
-          .foregroundStyle(Color.theme.diffAdded)
-      }
-      if stats.removed > 0 {
-        Text(verbatim: "−\(stats.removed)")
-          .font(Font.theme.harnessMeta)
-          .foregroundStyle(Color.theme.diffRemoved)
-      }
-    }
-    .fixedSize()
   }
 
   private func openSessionButton(_ sessionId: String) -> some View {
@@ -170,25 +122,107 @@ struct HarnessStreamLogRowView: View {
   }
 
   private var expandedBody: some View {
-    VStack(alignment: .leading, spacing: Theme.Space.note) {
-      ForEach(item.bodyBlocks.indices, id: \.self) { index in
-        bodyBlockView(item.bodyBlocks[index])
-      }
-    }
-    .padding(.leading, Theme.Layout.harnessLogBodyPadLeading)
-    .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
-    .overlay(alignment: .leading) {
-      Rectangle()
-        .fill(Color.theme.harnessLogGuide)
-        .frame(width: Theme.Stroke.hairline)
-    }
-    .padding(.leading, Theme.Layout.harnessLogBodyIndent)
-    .padding(.top, Theme.Space.tick)
-    .padding(.bottom, Theme.Space.step)
+    HarnessStreamLogBodyView(blocks: item.bodyBlocks, onOpenSession: onOpenSession)
+      .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
+      .harnessGuideRail(
+        indent: Theme.Layout.harnessLogBodyIndent,
+        padLeading: Theme.Layout.harnessLogBodyPadLeading
+      )
+      .padding(.top, Theme.Space.tick)
+      .padding(.bottom, Theme.Space.step)
+  }
+}
+
+/// 1 行ログ・作業ステップ行の先頭グリフ（開閉シェブロン・実行中・待ち・完了・休止・失敗・警告）。
+struct HarnessLogDotGlyph: View {
+  let dot: HarnessStreamLogItem.DotKind
+  let isExpandable: Bool
+  let isExpanded: Bool
+
+  var body: some View {
+    glyph
+      .frame(width: Theme.Layout.harnessLogDotWidth, alignment: .center)
   }
 
   @ViewBuilder
-  private func bodyBlockView(_ block: HarnessStreamLogItem.BodyBlock) -> some View {
+  private var glyph: some View {
+    switch dot {
+    case .chevron:
+      if isExpandable {
+        MarkGlyph(
+          kind: isExpanded ? .chevronDown : .chevronRight,
+          width: Theme.Layout.harnessLogChevronSize,
+          color: Color.theme.harnessTextSubtle
+        )
+      } else {
+        Color.clear
+      }
+    case .working:
+      StatusGlyphView(kind: .working, size: Theme.Layout.harnessLogGlyphSize)
+    case .waiting:
+      StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessLogGlyphSize)
+    case .done:
+      MarkGlyph(
+        kind: .success,
+        width: Theme.Layout.harnessLogGlyphSize,
+        color: Color.theme.harnessTextSubtle
+      )
+    case .idle:
+      StatusGlyphView(kind: .idle, size: Theme.Layout.harnessLogGlyphSize)
+    case .failure:
+      MarkGlyph(
+        kind: .failure,
+        width: Theme.Layout.harnessLogGlyphSize,
+        color: Color.theme.danger
+      )
+    case .warning:
+      MarkGlyph(
+        kind: .warning,
+        width: Theme.Layout.harnessLogGlyphSize,
+        color: Color.theme.conflict
+      )
+    }
+  }
+}
+
+/// 追加・削除行数（`+A −D`）。0 の側は出さない。
+struct HarnessDiffStatsView: View {
+  let stats: HarnessDiffStats
+
+  var body: some View {
+    HStack(spacing: Theme.Space.tick) {
+      if stats.added > 0 {
+        Text(verbatim: "+\(stats.added)")
+          .font(Font.theme.harnessMeta)
+          .foregroundStyle(Color.theme.diffAdded)
+      }
+      if stats.removed > 0 {
+        Text(verbatim: "−\(stats.removed)")
+          .font(Font.theme.harnessMeta)
+          .foregroundStyle(Color.theme.diffRemoved)
+      }
+    }
+    .fixedSize()
+  }
+}
+
+/// 展開ボディ（プローズ・コード・diff・詳細行・セッションリンク）。1 行ログと作業ステップで共有する。
+struct HarnessStreamLogBodyView: View {
+  let blocks: [HarnessStreamLogItem.BodyBlock]
+  let onOpenSession: (String) -> Void
+
+  @Environment(\.localization) private var localization
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Theme.Space.note) {
+      ForEach(blocks.indices, id: \.self) { index in
+        blockView(blocks[index])
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func blockView(_ block: HarnessStreamLogItem.BodyBlock) -> some View {
     switch block {
     case .prose(let text):
       Text(verbatim: text)
@@ -235,5 +269,18 @@ struct HarnessStreamLogRowView: View {
       }
       .buttonStyle(.plain)
     }
+  }
+}
+
+extension View {
+  /// 左端 1px のガイド線付きで字下げする（展開ボディ・作業ステップツリーの階層表示）。
+  func harnessGuideRail(indent: CGFloat, padLeading: CGFloat) -> some View {
+    padding(.leading, padLeading)
+      .overlay(alignment: .leading) {
+        Rectangle()
+          .fill(Color.theme.harnessLogGuide)
+          .frame(width: Theme.Stroke.hairline)
+      }
+      .padding(.leading, indent)
   }
 }

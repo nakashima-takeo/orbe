@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 新規接続（`startNewHarnessIfNeeded`）および再開接続（`startHarnessResumeIfNeeded`）の `await` 待機中に
+/// 新規接続（`startFreshHarnessConnect`）および再開接続（`startHarnessResumeIfNeeded`）の `await` 待機中に
 /// `WindowController` への外部強参照を手放しても強参照循環せず `deinit` が発火し、
 /// 同期 `SIGTERM`・両 SQLite `EXCLUSIVE` ロック解放の安全網が機能することを守る。
 ///
@@ -64,7 +64,7 @@ extension HarnessTerminationAndCloseGateTests {
       let body: HarnessTabBody
       if mode == .new {
         let opened = try XCTUnwrap(
-          wc.launchHarnessTab(workspaceIndex: 0, cwd: repoRoot, firstInput: nil))
+          wc.launchHarnessTab(workspaceIndex: 0, cwd: repoRoot, firstInput: "接続待機中の初回入力"))
         body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
       } else {
         body = try XCTUnwrap(wc.current.tabs.first?.harnessBody)

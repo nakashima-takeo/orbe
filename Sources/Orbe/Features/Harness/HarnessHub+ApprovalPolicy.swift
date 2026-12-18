@@ -165,7 +165,7 @@ extension HarnessHub {
       )
     }
     let root = rootSession
-    guard !root.isModelSwitching else {
+    guard !root.isModelSwitching, !root.isHandoffInProgress else {
       return rejectApprovalPolicy(
         policy: newPolicy,
         reason: "モデル切替を実行中のため承認ポリシーを切り替えられません。"

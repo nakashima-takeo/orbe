@@ -98,6 +98,9 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertTrue(
       HarnessAdapterNPXRunnerFactory.make() is BlockedHarnessAdapterNPXRunner,
       "ハーネスアダプタ npx 導入ランナーは毎テスト遮断 seam へ差し替えられている")
+    XCTAssertTrue(
+      HarnessUsageProviderFactory.make(adapterResolver: .init()) is BlockedHarnessUsageProvider,
+      "プラン使用量の未接続時取得は毎テスト遮断 seam へ差し替えられている")
     // ghostty の user 層は不在ファイル＝開発者の実 user 設定は読まれない。
     let ghosttyUser = try XCTUnwrap(Config.userFileURLOverride)
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")

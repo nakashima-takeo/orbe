@@ -73,7 +73,11 @@ extension HarnessSession {
     if stopped { return false }
     let switchingApproval = host?.isApprovalPolicySwitching ?? false
     if process == .none, opening || (!isRoot && hasStartingInbox) { return true }
-    if process == .ready, !isModelSwitching, !switchingApproval, hasStartingInbox { return true }
+    if process == .ready, !isModelSwitching, !isHandoffInProgress, !switchingApproval,
+      hasStartingInbox
+    {
+      return true
+    }
     if process == .ready, !isRoot, !switchingApproval, waits.isEmpty { return true }
     return false
   }
@@ -101,7 +105,9 @@ extension HarnessSession {
         await connectConnection()
         continue
       }
-      if process == .ready, !isModelSwitching, !switchingApproval, hasStartingInbox {
+      if process == .ready, !isModelSwitching, !isHandoffInProgress, !switchingApproval,
+        hasStartingInbox
+      {
         guard await syncApprovalPolicyBeforeTurnIfNeeded() else { continue }
         await runTurn()
         continue
@@ -133,7 +139,7 @@ extension HarnessSession {
     }
     if isRoot, !opening { return }
     let resumed = agentSessionId != nil
-    connectionToken &+= 1
+    advanceConnectionToken()
     let token = connectionToken
     let prepared: PreparedConnection
     do {
@@ -206,7 +212,7 @@ extension HarnessSession {
       systemPrompt: systemPrompt,
       mcpServers: [server.mcpServerSpec],
       initialModel: initialModel,
-      initialModelMode: resumed ? .fallbackToCurrent : .required,
+      initialModelMode: resumed ? .fallbackToCurrent : requestedInitialModelMode,
       preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
       fallbackApprovalModes: fallbackApprovalModes,
       resumeSessionId: agentSessionId,
@@ -250,12 +256,12 @@ extension HarnessSession {
   ) async {
     var closingToken: UInt64?
     if connectionToken == token {
-      connectionToken &+= 1
+      advanceConnectionToken()
       closingToken = connectionToken
       process = .closing
     }
     if mcpServer === server { mcpServer = nil }
-    await closeConnection(conn, server: server)
+    await closeConnection(conn, kind: kind, server: server)
     guard let closingToken, connectionToken == closingToken else { return }
     process = .none
     failOpen(error)
@@ -307,6 +313,7 @@ extension HarnessSession {
       appendCommitted(.model(fallbackEntry))
     }
     host.onSessionConnected(self, modelChoice: choice)
+    publishConnectedQuota(conn, host: host)
     succeedOpen()
     host.onSessionStateChanged(self)
   }
@@ -335,7 +342,7 @@ extension HarnessSession {
     }
   }
 
-  private static func formatFallbackReason(
+  static func formatFallbackReason(
     requested: String,
     actual: String?,
     reason: HarnessACPInitialModelFallbackReason

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// `sessions` パレットの 1 行カスタムビュー（DFS 深さインデント・状態グリフ・役割・モデル・待ち件数・稼働/休止・閲覧中タグ）。
+/// セッション一覧ポップオーバーの 1 行（DFS 深さインデント・状態グリフ・役割・モデル・待ち件数・稼働/休止・閲覧中タグ）。
 struct HarnessSessionPaletteRowView: View {
   let row: HarnessSessionsPaletteModel.Row
 
@@ -13,8 +13,12 @@ struct HarnessSessionPaletteRowView: View {
         Color.clear
           .frame(width: CGFloat(row.depth) * Theme.Layout.harnessSessionPaletteIndent, height: 1)
       }
-      stateGlyph
-        .frame(width: Theme.Layout.harnessLogDotWidth, alignment: .center)
+      HarnessSessionStateGlyph(
+        state: row.summary.state,
+        isSuspended: row.summary.isSuspended,
+        size: Theme.Layout.harnessSessionPaletteGlyphSize
+      )
+      .frame(width: Theme.Layout.harnessLogDotWidth, alignment: .center)
       Text(verbatim: row.summary.id)
         .font(Font.theme.workspaceName)
         .foregroundStyle(Color.theme.textPrimary)
@@ -60,26 +64,6 @@ struct HarnessSessionPaletteRowView: View {
   }
 
   private var modelLabel: String {
-    if let model = row.summary.model {
-      return "\(row.summary.kind.rawValue) · \(model)"
-    }
-    return row.summary.kind.rawValue
-  }
-
-  @ViewBuilder
-  private var stateGlyph: some View {
-    let size = Theme.Layout.harnessSessionPaletteGlyphSize
-    switch row.summary.state {
-    case .connecting, .working, .waitingChild, .waitingParent:
-      StatusGlyphView(kind: .working, size: size)
-    case .permission, .waitingUser:
-      StatusGlyphView(kind: .waiting, size: size)
-    case .done:
-      StatusGlyphView(kind: .done, size: size)
-    case .failed:
-      MarkGlyph(kind: .failure, width: size, color: Color.theme.danger)
-    case .idle, .cancelled:
-      StatusGlyphView(kind: .idle, size: size)
-    }
+    HarnessSessionPresentation.compactModelLabel(kind: row.summary.kind, model: row.summary.model)
   }
 }

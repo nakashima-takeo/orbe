@@ -69,15 +69,36 @@ extension HarnessWindowFocusAndRoutingTests {
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
     XCTAssertTrue(window.firstResponder === views.composer, "dock の Esc で composer へ離脱")
 
-    // 3. 1 件問い合わせ時の Tab / ⇧Tab: composer → dock → composer 復路。
+    try assertSingleInquiryTabRoundTripAndDraftEsc(stream: stream, window: window, dock: views.dock)
+  }
+
+  /// 1 件問い合わせ時の `Tab`/`⇧Tab` 往復（空の入力欄は畳み、dock からは展開して戻る）と、
+  /// 下書きありの入力欄からの `Esc` 往復（展開と下書きを保つ）を守る。
+  private func assertSingleInquiryTabRoundTripAndDraftEsc(
+    stream: HarnessStreamModel, window: OrbeWindowFake, dock: NSView
+  ) throws {
+    // 1 件問い合わせ時の Tab / ⇧Tab: 空の入力欄は畳んで dock へ、dock からは予約入力を展開して入力欄へ戻る。
     deliverKeyDown(NSEvent.key("\t", []), to: window)
-    XCTAssertTrue(window.firstResponder === views.dock)
+    XCTAssertTrue(window.firstResponder === dock)
+    XCTAssertFalse(stream.showsComposerInput, "空の入力欄から Tab で畳んで確認カードへ移る")
     deliverKeyDown(NSEvent.key("\t", []), to: window)
-    XCTAssertTrue(window.firstResponder === views.composer, "1 件時の dock Tab で入力欄へ戻る")
+    _ = try awaitComposerLanding(
+      stream: stream, window: window, "1 件時の dock Tab で予約入力を展開して入力欄へ戻る")
     deliverKeyDown(NSEvent.key("\t", []), to: window)
-    XCTAssertTrue(window.firstResponder === views.dock)
+    XCTAssertTrue(window.firstResponder === dock)
     deliverKeyDown(NSEvent.key("\u{19}", .shift), to: window)
-    XCTAssertTrue(window.firstResponder === views.composer, "1 件時の dock ⇧Tab で入力欄へ戻る")
+    let composer = try awaitComposerLanding(
+      stream: stream, window: window, "1 件時の dock ⇧Tab で予約入力を展開して入力欄へ戻る")
+
+    // 下書きありの入力欄から Esc: 展開を保ったまま確認カードへ移り、dock の Esc で同じ入力欄へ戻る。
+    stream.composer.updateDraftFromUser("次の指示")
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    XCTAssertTrue(window.firstResponder === dock, "下書きありの Esc で確認カードへ移る")
+    XCTAssertTrue(stream.showsComposerInput, "下書きありでは入力欄を畳まない")
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    XCTAssertTrue(window.firstResponder === composer, "dock の Esc で展開済みの入力欄へ即着地する")
+    XCTAssertEqual(stream.composer.draft, "次の指示", "往復で下書きを失わない")
+    stream.composer.updateDraftFromUser("")
   }
 
   /// 複数問い合わせ交代・`!isOtherInputAvailable` での `.dockOther → dockFocusView` 同期退避と、

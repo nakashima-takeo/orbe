@@ -26,6 +26,13 @@ struct HarnessStatusProjection: Equatable, Sendable {
   let inquirySessionId: String?
   let inquiryCount: Int
 
+  static let connecting = Self(
+    state: "working",
+    message: nil,
+    inquirySessionId: nil,
+    inquiryCount: 0
+  )
+
   @MainActor
   static func derive(from hub: HarnessHub) -> Self? {
     guard !hub.isClosing else { return nil }
@@ -35,7 +42,7 @@ struct HarnessStatusProjection: Equatable, Sendable {
     let deadlocked = !hub.deadlockedChildIds.isEmpty
 
     if !inquiries.isEmpty
-      || sessions.contains(where: { $0.state == .permission || $0.state == .waitingUser })
+      || sessions.contains(where: { $0.state.isWaitingInput })
     {
       return Self(
         state: "waiting",
@@ -44,7 +51,7 @@ struct HarnessStatusProjection: Equatable, Sendable {
         inquiryCount: inquiries.count
       )
     }
-    if sessions.contains(where: { $0.state == .connecting || $0.state == .working }) {
+    if sessions.contains(where: { $0.state.isActiveExecution }) {
       return Self(state: "working", message: nil, inquirySessionId: nil, inquiryCount: 0)
     }
     if hub.hasUnreadCompletion {
@@ -88,5 +95,85 @@ struct HarnessStatusProjection: Equatable, Sendable {
 
   private static func sanitize(_ raw: String?) -> String? {
     HarnessTextSanitizer.sanitizeOptionalTitle(raw, limit: HarnessTextSanitizer.maxToolTitleLimit)
+  }
+}
+
+extension HarnessTabBody {
+  @MainActor
+  func batchProjection(_ work: () -> Void) {
+    suppressProjectionCount += 1
+    defer {
+      suppressProjectionCount -= 1
+      if suppressProjectionCount == 0, hasDeferredProjectionRecompute {
+        let preserve = deferredPreserveTimestampOnDoneToIdle
+        hasDeferredProjectionRecompute = false
+        deferredPreserveTimestampOnDoneToIdle = false
+        recomputeProjection(preserveTimestampOnDoneToIdle: preserve)
+      }
+    }
+    work()
+  }
+
+  @MainActor
+  func recomputeProjection(preserveTimestampOnDoneToIdle: Bool = false) {
+    guard !isClosed else { return }
+    if suppressProjectionCount > 0 {
+      hasDeferredProjectionRecompute = true
+      if preserveTimestampOnDoneToIdle {
+        deferredPreserveTimestampOnDoneToIdle = true
+      }
+      return
+    }
+    let next: HarnessStatusProjection?
+    switch binding {
+    case .live(let hub):
+      if let pending = pendingFocusInquirySessionId,
+        !hub.inquiries.contains(where: { $0.sessionId == pending })
+      {
+        pendingFocusInquirySessionId = nil
+      }
+      next = HarnessStatusProjection.derive(from: hub)
+    case .fresh, .saved:
+      next = isConnecting ? .connecting : nil
+    case .dormant, .failed, .unavailable:
+      next = nil
+    }
+    applyProjection(next, preserveTimestampOnDoneToIdle: preserveTimestampOnDoneToIdle)
+  }
+
+  @MainActor
+  private func applyProjection(
+    _ next: HarnessStatusProjection?,
+    preserveTimestampOnDoneToIdle: Bool
+  ) {
+    let previous = projectedStatus
+    let previousState = previous?.state
+    guard let next else {
+      guard previous != nil else { return }
+      projectedStatus = nil
+      pendingFocusInquirySessionId = nil
+      onProjectionChange?(ProjectionChange(previousState: previousState, current: nil))
+      return
+    }
+    let timestamp: Date
+    if let previous, previous.state == next.state {
+      timestamp = previous.stateChangedAt
+    } else if let previous, preserveTimestampOnDoneToIdle,
+      previous.state == "done", next.state == "idle"
+    {
+      timestamp = previous.stateChangedAt
+    } else {
+      timestamp = now()
+    }
+    let updated = TabAgentStatus(
+      state: next.state,
+      message: next.message.map(TabAgentStatus.Message.harness),
+      stateChangedAt: timestamp,
+      inquirySessionId: next.inquirySessionId,
+      inquiryCount: next.inquiryCount
+    )
+    guard updated != previous else { return }
+    projectedStatus = updated
+    onProjectionChange?(ProjectionChange(previousState: previousState, current: updated))
   }
 }

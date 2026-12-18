@@ -29,6 +29,7 @@ final class HarnessHub: HarnessSessionHost {
     let cancelGrace: TimeInterval
     let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
     let onFatal: ((String) -> Void)?
+    let onUsageSignal: ((HarnessUsageSignal) -> Void)?
   }
 
   let conversationId: String
@@ -46,7 +47,10 @@ final class HarnessHub: HarnessSessionHost {
 
   var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   var onFatal: ((String) -> Void)?
+  var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   var onFatalShutdownStarted: ((Task<Void, Never>) -> Void)?
+  var now: () -> Date = { Date() }
+  var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
   private(set) var title: String
   private(set) var updatedAt: Date
@@ -69,6 +73,7 @@ final class HarnessHub: HarnessSessionHost {
   let groupTracker = HarnessGroupTracker()
 
   var writtenCounts: [String: Int] = [:]
+  var lastLiveProgressById: [String: HarnessSessionLiveProgress] = [:]
   var recorderAttached: Bool
   var pendingClearClosure = false
   var isBatchingDB = false
@@ -97,6 +102,7 @@ final class HarnessHub: HarnessSessionHost {
     self.cancelGrace = runtime.cancelGrace
     self.onModelChoiceUpdated = runtime.onModelChoiceUpdated
     self.onFatal = runtime.onFatal
+    self.onUsageSignal = runtime.onUsageSignal
   }
 
   var rootSession: HarnessSession { sessionList[0] }
@@ -217,6 +223,11 @@ final class HarnessHub: HarnessSessionHost {
   }
 
   func notify(_ event: HarnessHubEvent) {
+    if case .sessionsChanged = event {
+      syncLiveProgressBaseline()
+    } else if case .inquiriesChanged = event {
+      syncLiveProgressBaseline()
+    }
     for observer in observers {
       observer.handler(event)
     }
@@ -241,8 +252,11 @@ final class HarnessHub: HarnessSessionHost {
     notify(.entriesAppended(sessionId: session.id, entries: entries))
   }
 
-  func onSessionPendingChanged(_ session: HarnessSession) {
+  func onSessionPendingChanged(_ session: HarnessSession, emitsLiveProgress: Bool) {
     guard !closing else { return }
+    if emitsLiveProgress {
+      emitLiveProgressIfChanged(for: session)
+    }
     notify(.pendingChanged(sessionId: session.id))
   }
 
@@ -319,8 +333,10 @@ final class HarnessHub: HarnessSessionHost {
       }
     }
   }
+}
 
-  private func handleSlashModel(argument: String?) {
+extension HarnessHub {
+  fileprivate func handleSlashModel(argument: String?) {
     if let argument, !argument.isEmpty {
       Task { @MainActor [weak self] in _ = await self?.setModel(argument) }
       return
@@ -339,9 +355,6 @@ final class HarnessHub: HarnessSessionHost {
     )
     notify(.sessionsChanged)
   }
-}
-
-extension HarnessHub {
   fileprivate func materializeIfFirstRootDelivery(
     session: HarnessSession, entries: [HarnessEntry]
   ) -> Bool {
@@ -361,17 +374,6 @@ extension HarnessHub {
       }
     }
     return false
-  }
-
-  var deadlockedChildIds: [String] {
-    guard inquiryQueue.isEmpty else { return [] }
-    let allQuiescent = sessionList.allSatisfy { session in
-      session.turn == nil && !session.opening && session.process != .connecting
-        && !session.hasStartingInbox
-        && !session.waits.contains { if case .user = $0 { true } else { false } }
-    }
-    guard allQuiescent else { return [] }
-    return sessionList.filter { $0.waits.contains(.parent) }.map(\.id)
   }
 
   private struct SlashCommand {

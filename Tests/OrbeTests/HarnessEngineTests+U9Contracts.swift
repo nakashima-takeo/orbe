@@ -9,7 +9,7 @@ import XCTest
 /// 成功・RPC 拒否（失敗理由無害化）・明示終了・切替中異常終了での解除先行順序と
 /// 偽の `.model(.rejected)` 非記録を守る。
 ///
-/// 壊れると何が起きるか。ステータス行とモデルパレットが「切替中…」のまま永久ロックされる、
+/// 壊れると何が起きるか。ツールバーとモデルパレットが「切替中…」のまま永久ロックされる、
 /// 切替中クラッシュで偽の拒否履歴が DB へ残る、外部 ACP の生 ANSI/Bidi 失敗理由が履歴・UI へ流入する。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport

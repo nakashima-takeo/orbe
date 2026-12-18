@@ -1,6 +1,7 @@
 import Foundation
 
-/// ハーネスタブの新規起動・`firstInput` 引き渡し・既定再開接続・再試行・アダプタ launcher 結線。
+/// ハーネスタブの新規起動（0 ターン目ドラフト待機・初回入力付き即接続）・初回接続の単一経路・中断・再試行・
+/// 既定再開接続・アダプタ launcher 結線。
 extension WindowController {
   @discardableResult
   func launchHarnessTab(
@@ -15,35 +16,116 @@ extension WindowController {
     else { return nil }
     let ws = workspaces[workspaceIndex]
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
-    let tabGroup = group(for: initialCwd, in: ws)
+    let (draft, inspection) = makeInitialDraft(for: ws)
     let tab = WorkspaceTab(
       harnessConversationId: conversationId,
       cwd: initialCwd,
-      group: tabGroup,
+      group: group(for: initialCwd, in: ws),
       translucency: chromeTranslucency,
-      binding: .fresh()
+      binding: .fresh(draft: draft, environment: inspection.environment)
     )
-    tab.harnessBody?.setPendingFirstInput(firstInput)
     _ = wire(tab)
     let opened = place(
       tab, workspaceIndex: workspaceIndex, selection: selects ? .tab : .unselected)
-    if let body = tab.harnessBody {
+    let normalizedInput = firstInput.flatMap {
+      $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+    }
+    if let normalizedInput, let body = tab.harnessBody {
       MainActor.assumeIsolated {
-        startNewHarnessIfNeeded(body: body, tab: tab, workspace: ws)
+        startFreshHarnessConnect(
+          body: body, tab: tab, workspace: ws, pendingFirstInput: normalizedInput,
+          preinspected: inspection)
       }
     }
     return opened
   }
 
+  /// 新規タブ・空会話復元の 0 ターン目ドラフト初期値（未明示の CLI・承認ポリシーと、その時点の診断）。
+  func makeInitialDraft(
+    for workspace: Workspace?
+  ) -> (HarnessDraftConfig, HarnessWorkspaceInspection) {
+    let inspection = inspectHarnessWorkspace(
+      settings: settingsStore.effective(override: workspace?.settingsOverride))
+    let draft = HarnessDraftConfig(
+      kind: inspection.resolvedDefaultKind, approvalPolicy: inspection.approvalPolicy)
+    return (draft, inspection)
+  }
+
+  /// 実効設定に対する 3 CLI のアダプタ診断と既定 CLI の解決。
+  func inspectHarnessWorkspace(
+    settings: EffectiveSettings,
+    path: String? = nil
+  ) -> HarnessWorkspaceInspection {
+    .make(settings: settings, resolver: harnessAdapterResolver, path: path)
+  }
+
+  /// ドラフトの初回送信。実際に接続タスクを開始できたときだけ `true` を返す。
   @MainActor
-  func startNewHarnessIfNeeded(
+  func submitFreshFirstInput(_ raw: String, for tab: WorkspaceTab) -> Bool {
+    guard !isTerminatingHarness, let body = tab.harnessBody, !body.isClosed,
+      !body.isConnecting, case .fresh = body.binding,
+      let wsIndex = store.workspaceIndex(of: tab)
+    else { return false }
+    startFreshHarnessConnect(
+      body: body, tab: tab, workspace: workspaces[wsIndex], pendingFirstInput: raw)
+    return body.isConnecting
+  }
+
+  /// 初回接続の単一経路。接続前に対象 CLI を同期で確定し、アダプタの未導入・設定エラーは接続中を経由せず
+  /// 失敗として確定する。診断を通ったときだけ非同期接続へ進む。
+  @MainActor
+  func startFreshHarnessConnect(
     body: HarnessTabBody,
     tab: WorkspaceTab?,
-    workspace: Workspace?
+    workspace: Workspace,
+    overrideDraft: HarnessDraftConfig? = nil,
+    pendingFirstInput: String? = nil,
+    preinspected: HarnessWorkspaceInspection? = nil
   ) {
+    guard !body.isClosed, !harnessHubRegistry.isTerminating,
+      var draft = overrideDraft ?? body.draftConfig
+    else { return }
+    let inspection =
+      preinspected
+      ?? inspectHarnessWorkspace(
+        settings: settingsStore.effective(override: workspace.settingsOverride))
+    let environment = inspection.environment
+    inspection.applyImplicit(to: &draft)
+    let resolvedKind: HarnessAgentKind
+    if draft.kindIsExplicit, let explicitKind = draft.kind {
+      resolvedKind = explicitKind
+    } else {
+      switch inspection.defaultKindResult {
+      case .success(let kind):
+        resolvedKind = kind
+      case .failure(let error):
+        body.failFreshConnectImmediately(
+          draft: draft, environment: environment, failure: .from(error),
+          pendingFirstInput: pendingFirstInput)
+        return
+      }
+    }
+    if let error = environment.adapterStatuses[resolvedKind]?.resolutionError {
+      body.failFreshConnectImmediately(
+        draft: draft, environment: environment, failure: .from(error),
+        pendingFirstInput: pendingFirstInput)
+      return
+    }
     startHarnessConnect(
-      mode: .fresh(conversationId: body.conversationId.uuidString),
-      body: body, tab: tab, workspace: workspace)
+      mode: .fresh(draft: draft, kind: resolvedKind, environment: environment),
+      body: body, tab: tab, workspace: workspace, pendingFirstInput: pendingFirstInput)
+  }
+
+  /// 初回接続中の中断。同じターンで接続中のハブを停止へ移し（直後の再送信と衝突させない）、
+  /// 未送信の初回入力を入力欄へ戻して、接続中に変わった設定・環境を引き取ったドラフトへ戻す。
+  @MainActor
+  func cancelFreshHarnessConnect(for tab: WorkspaceTab) {
+    guard let body = tab.harnessBody, !body.isClosed, case .fresh = body.binding,
+      body.isConnecting
+    else { return }
+    let inspection = inspectHarnessWorkspace(settings: harnessTabSettings(for: tab))
+    harnessHubRegistry.beginShutdown(conversationId: body.conversationId.uuidString)
+    body.cancelFreshConnect(refreshedBy: inspection)
   }
 
   @MainActor
@@ -58,186 +140,6 @@ extension WindowController {
       body: body, tab: tab, workspace: workspace)
   }
 
-  private enum HarnessConnectMode {
-    case fresh(conversationId: String)
-    case resume(saved: HarnessSavedConversation, customConnector: HarnessResumeConnector?)
-
-    var conversationId: String {
-      switch self {
-      case .fresh(let conversationId): conversationId
-      case .resume(let saved, _): saved.id
-      }
-    }
-
-    var initialBinding: HarnessTabBinding {
-      switch self {
-      case .fresh: .fresh()
-      case .resume(let saved, _): .saved(saved, failure: nil)
-      }
-    }
-
-    func failureBinding(_ failure: HarnessConnectFailure) -> HarnessTabBinding {
-      switch self {
-      case .fresh: .fresh(failure: failure)
-      case .resume(let saved, _): .saved(saved, failure: failure)
-      }
-    }
-  }
-
-  private enum HarnessConnectPlan {
-    case skip
-    case fresh(HarnessHubOptions)
-    case resume(HarnessSavedConversation, HarnessHubResumeOptions)
-  }
-
-  /// 新規・再開の非同期接続を単一骨格で実行する。
-  /// `WindowController.deinit` 解放を妨げないよう、`await` を跨いで `self` を強参照保持せず
-  /// `[weak self]` と `static` 待機関数に分離する。
-  @MainActor
-  private func startHarnessConnect(
-    mode: HarnessConnectMode,
-    body: HarnessTabBody,
-    tab: WorkspaceTab?,
-    workspace: Workspace?
-  ) {
-    guard !body.isClosed, !harnessHubRegistry.isTerminating else { return }
-    body.binding = mode.initialBinding
-    let registry = harnessHubRegistry
-    let conversationId = mode.conversationId
-    body.beginConnectTask { token in
-      Task { @MainActor [weak self, weak tab, weak workspace] in
-        defer { tab?.harnessBody?.finishConnectTask(token: token) }
-        guard self?.canContinueHarnessConnect(tab: tab, workspace: workspace, token: token) == true
-        else { return }
-        do {
-          let hub: HarnessHub
-          if case .resume(let saved, let customConnector?) = mode {
-            guard let startTab = tab, let startWorkspace = workspace else { return }
-            hub = try await customConnector(saved, startTab, startWorkspace, registry)
-          } else {
-            try await Self.waitForStoppingBeforeConnect(
-              conversationId: conversationId, registry: registry)
-            let plan =
-              try self?.prepareHarnessConnectPlan(
-                mode: mode, tab: tab, workspace: workspace, token: token) ?? .skip
-            switch plan {
-            case .skip:
-              return
-            case .fresh(let options):
-              hub = try await registry.openNew(options)
-            case .resume(let saved, let options):
-              hub = try await registry.openResumed(saved: saved, options: options)
-            }
-          }
-          let shouldAttach =
-            self?.canAttachHarnessHub(
-              hub, conversationId: conversationId, tab: tab, token: token) == true
-          guard shouldAttach, let attachedBody = tab?.harnessBody else {
-            registry.beginShutdown(hub: hub)
-            return
-          }
-          attachedBody.attachHub(hub)
-        } catch {
-          if Self.shouldRecordConnectFailure(
-            for: tab?.harnessBody, token: token, registry: registry)
-          {
-            tab?.harnessBody?.binding = mode.failureBinding(.from(error))
-          }
-        }
-      }
-    }
-  }
-
-  @MainActor
-  private func prepareHarnessConnectPlan(
-    mode: HarnessConnectMode,
-    tab: WorkspaceTab?,
-    workspace: Workspace?,
-    token: UInt64
-  ) throws -> HarnessConnectPlan {
-    guard canContinueHarnessConnect(tab: tab, workspace: workspace, token: token),
-      let body = tab?.harnessBody, let workspace
-    else { return .skip }
-    switch mode {
-    case .fresh(let conversationId):
-      let settings = settingsStore.effective(override: workspace.settingsOverride)
-      let kind = try harnessAdapterResolver.resolveDefaultKind(settings: settings).get()
-      let approvalPolicy = settings[SettingKeys.harnessApprovalPolicy]
-      let options = HarnessHubOptions(
-        conversationId: conversationId,
-        cwd: body.cwd,
-        workspaceId: workspace.id,
-        workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
-        kind: kind,
-        approvalPolicy: approvalPolicy,
-        adapterLauncher: makeHarnessAdapterLauncher(for: workspace)
-      )
-      return .fresh(options)
-    case .resume(let saved, _):
-      return .resume(saved, makeResumeHarnessOptions(for: workspace))
-    }
-  }
-
-  @MainActor
-  private func canContinueHarnessConnect(
-    tab: WorkspaceTab?,
-    workspace: Workspace?,
-    token: UInt64
-  ) -> Bool {
-    guard let tab, workspace != nil, let body = tab.harnessBody,
-      !Task.isCancelled, !body.isClosed, !harnessHubRegistry.isTerminating,
-      body.isCurrentConnectTask(token: token)
-    else { return false }
-    return store.workspaceIndex(of: tab) != nil
-  }
-
-  @MainActor
-  private func canAttachHarnessHub(
-    _ hub: HarnessHub,
-    conversationId: String,
-    tab: WorkspaceTab?,
-    token: UInt64
-  ) -> Bool {
-    guard let tab, let body = tab.harnessBody,
-      !Task.isCancelled, !body.isClosed, !harnessHubRegistry.isTerminating,
-      body.isCurrentConnectTask(token: token),
-      store.workspaceIndex(of: tab) != nil,
-      hub.conversationId == conversationId
-    else { return false }
-    return harnessHubRegistry.activeHub(for: hub.conversationId) === hub
-  }
-
-  @MainActor
-  private static func shouldRecordConnectFailure(
-    for body: HarnessTabBody?,
-    token: UInt64,
-    registry: HarnessHubRegistry
-  ) -> Bool {
-    guard let body, !Task.isCancelled, !body.isClosed, !registry.isTerminating else {
-      return false
-    }
-    return body.isCurrentConnectTask(token: token)
-  }
-
-  @MainActor
-  private func makeResumeHarnessOptions(for workspace: Workspace) -> HarnessHubResumeOptions {
-    HarnessHubResumeOptions(
-      adapterLauncher: makeHarnessAdapterLauncher(for: workspace),
-      contextWorkspaceId: workspace.id,
-      contextWorkspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath
-    )
-  }
-
-  @MainActor
-  private static func waitForStoppingBeforeConnect(
-    conversationId: String,
-    registry: HarnessHubRegistry
-  ) async throws {
-    try await registry.waitForStoppingIfNeeded(conversationId: conversationId)
-    try Task.checkCancellation()
-    guard !registry.isTerminating else { throw HarnessHubError.registryShuttingDown }
-  }
-
   @MainActor
   func retryHarnessConnect(for tab: WorkspaceTab) {
     guard tab.activated, let body = tab.harnessBody, !body.isClosed, !isTerminatingHarness,
@@ -245,13 +147,13 @@ extension WindowController {
     else { return }
     let workspace = workspaces[index]
     switch body.binding {
-    case .fresh:
-      startNewHarnessIfNeeded(body: body, tab: tab, workspace: workspace)
+    case .fresh(_, _, .some):
+      body.hostView.streamModel?.submitComposer()
     case .saved(let saved, _):
       startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
     case .failed:
       loadAndBindConversation(body: body, tab: tab, workspace: workspace)
-    case .dormant, .live, .unavailable:
+    case .fresh(_, _, .none), .dormant, .live, .unavailable:
       break
     }
   }
@@ -261,5 +163,11 @@ extension WindowController {
       guard let self else { return EffectiveSettings(SettingsLayer()) }
       return self.settingsStore.effective(override: workspace?.settingsOverride)
     }
+  }
+
+  /// タブが属する workspace の実効設定（workspace から外れていればグローバル）。
+  func harnessTabSettings(for tab: WorkspaceTab) -> EffectiveSettings {
+    let override = store.workspaceIndex(of: tab).flatMap { workspaces[$0].settingsOverride }
+    return settingsStore.effective(override: override)
   }
 }

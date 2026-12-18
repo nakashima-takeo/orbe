@@ -1,25 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// 確認・許可ドックの非テキスト操作域に配置する純粋フォーカサー。
-/// キー裁定は主窓 `OrbeWindow.sendEvent` 単一関門に集約するため自身ではキー処理を行わない。
-final class HarnessInquiryFocusView: NSView {
-  var onWindow: (() -> Void)?
-
-  override var acceptsFirstResponder: Bool { true }
-
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-  override func viewDidMoveToWindow() {
-    super.viewDidMoveToWindow()
-    if window != nil {
-      DispatchQueue.main.async { [weak self] in self?.onWindow?() }
-    }
-  }
-
-  override func keyDown(with event: NSEvent) {}
-}
-
 /// `NSViewRepresentable` の新旧ビュー交差でも新ビュー参照を失わないための弱参照リスト。
 private struct WeakViewList<V: NSView> {
   private struct Entry {
@@ -105,6 +86,8 @@ final class HarnessFocusCoordinator {
 
   @ObservationIgnored var onActiveFocusChange: ((ActiveFocus) -> Void)?
   @ObservationIgnored var prefersOtherInput = false
+  /// 未マウントの入力欄（確認待ち中の予約入力・問い合わせ解消直後）へ、マウント時に着地させる要求。
+  @ObservationIgnored private(set) var pendingComposerFocus = false
   @ObservationIgnored private var composerViews = WeakViewList<MessageTextView>()
   @ObservationIgnored private var dockFocusViews = WeakViewList<HarnessInquiryFocusView>()
   @ObservationIgnored private var dockOtherViews = WeakViewList<MessageTextView>()
@@ -135,6 +118,9 @@ final class HarnessFocusCoordinator {
       prefersOtherInput = false
     } else {
       nextFocus = .none
+    }
+    if nextFocus != .none {
+      pendingComposerFocus = false
     }
     if activeFocus != nextFocus {
       activeFocus = nextFocus
@@ -198,20 +184,31 @@ final class HarnessFocusCoordinator {
     prefersOtherInput = false
   }
 
-  /// `HarnessTabHostView.focusTarget` から呼ばれる純粋な焦点先解決。
-  /// 確認ドックへ着地すべき直後に未マウントのときは `nil` を返して `preferredRegion` を保つ。
+  /// `HarnessTabHostView.focusTarget` から呼ばれる焦点先解決。`hasActiveInquiry` はライブ中に確認待ちがあるか。
+  /// 確認カードは利用者が確認側を選んでいるときだけ返す。到着で自動的に畳んだ入力欄の焦点復帰では
+  /// `nil` を返してホストへ着地させ、打鍵が意図せず承認にならないようにする。着地先が未マウントのときも
+  /// `nil` を返して `preferredRegion` を保つ。入力欄を返すときは `prepareComposerForFocus` で編集可能へ
+  /// 切り替えてから返す。
   func resolveFocusTarget(
-    isLive: Bool,
-    hasInquiries: Bool,
-    isOtherInputAvailable: Bool
+    canCompose: Bool,
+    hasActiveInquiry: Bool,
+    isOtherInputAvailable: Bool,
+    showsComposerInput: Bool
   ) -> NSResponder? {
-    if isLive, hasInquiries, preferredRegion == .inquiryDock {
+    if hasActiveInquiry, preferredRegion == .inquiryDock {
       return resolveDockFocusTarget(isOtherInputAvailable: isOtherInputAvailable)
     }
-    if isLive, let composer = composerTextView, composer.window != nil {
-      return composer
+    if canCompose, showsComposerInput, let composer = composerTextView, composer.window != nil {
+      return prepareComposerForFocus(composer)
     }
     return nil
+  }
+
+  /// 入力欄へ焦点を移す直前に、編集可能への切替を描画更新より先に反映する（同じ入力欄が
+  /// 入力不可から入力可へ変わった直後でも、キャレットと変換入力が効く状態で着地させる）。
+  func prepareComposerForFocus(_ composer: MessageTextView) -> MessageTextView {
+    if !composer.isEditable { composer.isEditable = true }
+    return composer
   }
 
   /// 他面・オーバーレイ表示中の焦点強奪を防ぐため `ownsKeyRouting` 成立時のみ移譲する。
@@ -224,70 +221,61 @@ final class HarnessFocusCoordinator {
     }
   }
 
-  func focusComposer(in hostView: HarnessTabHostView?) {
+  /// 入力欄への着地要求。マウント済みなら即移し、未マウントなら現在焦点をホストへ同期移譲してから
+  /// マウント時の遅延着地（`applyPendingComposerFocusIfOwned`）を待つ（確認カード側との競合を断つ）。
+  func requestComposerFocus(in hostView: HarnessTabHostView?) {
     preferComposer()
-    applyFocusIfOwned(composerTextView, in: hostView)
+    if let composer = composerTextView, composer.window != nil {
+      pendingComposerFocus = false
+      applyFocusIfOwned(prepareComposerForFocus(composer), in: hostView)
+      return
+    }
+    pendingComposerFocus = true
+    applyFocusIfOwned(hostView, in: hostView)
   }
 
-  func focusInquiryDock(in hostView: HarnessTabHostView?) {
-    preferInquiryDock(otherInput: false)
-    applyFocusIfOwned(dockFocusView, in: hostView)
-  }
-
-  func focusDockOther(in hostView: HarnessTabHostView?) {
-    preferInquiryDock(otherInput: true)
-    applyFocusIfOwned(dockOtherTextView, in: hostView)
-  }
-
-  /// 接続完了時（`.fresh`/`.saved` → `.live`）の着地。ホスト自身が焦点を握る場合のみ移す。
-  func applyLiveLandingIfOwned(
+  /// マウントされた入力欄へ待機中の着地要求を反映する。
+  func applyPendingComposerFocusIfOwned(
     in hostView: HarnessTabHostView?,
-    isLive: Bool,
-    hasInquiries: Bool,
-    isOtherInputAvailable: Bool
+    canCompose: Bool,
+    showsComposerInput: Bool
   ) {
-    guard isLive, let hostView, hostView.ownsKeyRouting,
+    guard canCompose, showsComposerInput, pendingComposerFocus,
+      let composer = composerTextView, composer.window != nil
+    else { return }
+    applyFocusIfOwned(prepareComposerForFocus(composer), in: hostView)
+    pendingComposerFocus = false
+  }
+
+  /// 遅延着地要求を待機状態にする（問い合わせ全解消でホストへ退避した直後など）。
+  func markPendingComposerFocus() {
+    pendingComposerFocus = true
+  }
+
+  func clearPendingComposerFocus() {
+    pendingComposerFocus = false
+  }
+
+  /// 入力可能になったとき（ドラフト表示・初回失敗・接続完了）の着地。ホスト自身が焦点を握る場合のみ移す。
+  func applyComposeLandingIfOwned(
+    in hostView: HarnessTabHostView?,
+    canCompose: Bool,
+    hasActiveInquiry: Bool,
+    isOtherInputAvailable: Bool,
+    showsComposerInput: Bool
+  ) {
+    guard canCompose, let hostView, hostView.ownsKeyRouting,
       let window = hostView.window, window.firstResponder === hostView
     else { return }
     guard
       let target = resolveFocusTarget(
-        isLive: isLive,
-        hasInquiries: hasInquiries,
-        isOtherInputAvailable: isOtherInputAvailable
+        canCompose: canCompose,
+        hasActiveInquiry: hasActiveInquiry,
+        isOtherInputAvailable: isOtherInputAvailable,
+        showsComposerInput: showsComposerInput
       )
     else { return }
     window.makeFirstResponder(target)
-  }
-
-  /// 遅延マウントした確認ドックへ待機中のドック着地要求を反映する。
-  func applyPendingDockFocusIfOwned(
-    in hostView: HarnessTabHostView?,
-    isLive: Bool,
-    hasInquiries: Bool,
-    isOtherInputAvailable: Bool
-  ) {
-    guard isLive, hasInquiries, preferredRegion == .inquiryDock else { return }
-    if prefersOtherInput, !isOtherInputAvailable {
-      prefersOtherInput = false
-    }
-    guard let target = resolveDockFocusTarget(isOtherInputAvailable: isOtherInputAvailable) else {
-      return
-    }
-    applyFocusIfOwned(target, in: hostView)
-  }
-
-  /// 遅延マウントした「その他（自由入力）」欄へ待機中の着地要求を反映する。
-  func applyPendingDockOtherFocusIfOwned(
-    in hostView: HarnessTabHostView?,
-    isLive: Bool,
-    hasInquiries: Bool,
-    isOtherInputAvailable: Bool
-  ) {
-    guard isLive, hasInquiries, preferredRegion == .inquiryDock,
-      prefersOtherInput, isOtherInputAvailable,
-      let other = dockOtherTextView, other.window != nil
-    else { return }
-    applyFocusIfOwned(other, in: hostView)
   }
 
   /// キー裁定時の実 `firstResponder` 判定（ウィンドウ不在の単体テスト時のみ `activeFocus` を参照）。
@@ -362,7 +350,7 @@ final class HarnessFocusCoordinator {
     return .other
   }
 
-  private func resolveDockFocusTarget(isOtherInputAvailable: Bool) -> NSResponder? {
+  func resolveDockFocusTarget(isOtherInputAvailable: Bool) -> NSResponder? {
     if prefersOtherInput, isOtherInputAvailable {
       if let other = dockOtherTextView, other.window != nil {
         return other

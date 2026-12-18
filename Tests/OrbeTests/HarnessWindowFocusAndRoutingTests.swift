@@ -61,13 +61,13 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
 
     verifyFourRegionFirstResponderSync(
       wc: wc, window: window, host: body.hostView, stream: stream, views: views)
-    try verifyTabAndBacktabSingleGateCycling(
+    let composer = try verifyTabAndBacktabSingleGateCycling(
       window: window, stream: stream, views: views)
     verifyIMECompositionProtectsAllSingleGateKeys(
-      window: window, stream: stream, hub: hub, composer: views.composer)
+      window: window, stream: stream, hub: hub, composer: composer)
   }
 
-  /// 接続完了（`.fresh` → `.live`）は `ownsKeyRouting && firstResponder === hostView` のときのみ
+  /// 接続完了（初回接続中 → `.live`）は `ownsKeyRouting && firstResponder === hostView` のときのみ
   /// 入力欄へ自動着地し、オーバーレイ表示中・非焦点状態（タブ改名欄焦点中）は焦点を奪わない。
   /// タブ閉鎖時は `focusTarget` と中断アームタイマーが確実に解放される。
   func testLiveLandingRespectsOwnsKeyRoutingAndDetachClearsFocusTargetAndTimers() throws {
@@ -80,10 +80,16 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
 
     try verifyLiveLandingBlockedDuringOverlayAndUnfocusedHost(wc: wc, window: window, dir: dir)
 
-    // 2. 前面＋hostView 焦点中の接続完了は入力欄へ自動着地する。
+    // 2. 前面＋hostView 焦点中の接続完了（初回接続中 → .live の入力可能化）は入力欄へ自動着地する。
     let tab2 = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body2 = try XCTUnwrap(tab2.harnessBody)
     let stream2 = try XCTUnwrap(body2.hostView.streamModel)
+    let connectGate = AsyncGate()
+    defer { connectGate.release() }
+    body2.beginConnectTask(pendingFirstInput: "接続完了で送る依頼") { _ in
+      Task { _ = await connectGate.wait(resumeOnCancel: true) }
+    }
+    XCTAssertFalse(stream2.canCompose, "前提: 初回接続中は入力できない")
     flush(window)
     window.makeFirstResponder(body2.hostView)
     XCTAssertTrue(body2.hostView.ownsKeyRouting)
@@ -105,6 +111,9 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
       },
       timeout: Support.timeout,
       "ownsKeyRouting && firstResponder === hostView の接続完了で入力欄へ自動着地する")
+    XCTAssertEqual(
+      stream2.focusCoordinator.composerTextView?.isEditable, true,
+      "入力不可から入力可へ変わった入力欄は、着地の時点で編集可能になっている")
 
     // 3. detachForClose で focusTarget と中断アームタイマーが解放される。
     _ = stream2.composer.handleInterruptEscape()
@@ -242,23 +251,6 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     return LiveHarnessWindow(
       wc: wc, window: window, tab: tab, body: body, stream: stream, hub: hub)
   }
-
-  func awaitFourRegionViews(
-    stream: HarnessStreamModel, window: NSWindow
-  ) throws -> FourRegionViews {
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.composerTextView?.window != nil
-          && stream.focusCoordinator.dockFocusView?.window != nil
-          && stream.focusCoordinator.dockOtherTextView?.window != nil
-      },
-      timeout: Support.timeout, "4 域の実 NSView がウィンドウへマウントされる")
-    return FourRegionViews(
-      composer: try XCTUnwrap(stream.focusCoordinator.composerTextView),
-      dock: try XCTUnwrap(stream.focusCoordinator.dockFocusView),
-      dockOther: try XCTUnwrap(stream.focusCoordinator.dockOtherTextView))
-  }
 }
 
 extension HarnessWindowFocusAndRoutingTests {
@@ -291,7 +283,7 @@ extension HarnessWindowFocusAndRoutingTests {
     window: OrbeWindowFake,
     stream: HarnessStreamModel,
     views: FourRegionViews
-  ) throws {
+  ) throws -> MessageTextView {
     let tabKey = NSEvent.key("\t", [])
     let backtabKey = NSEvent.key("\u{19}", .shift)
     let firstId = stream.inquiries[0].id
@@ -302,6 +294,7 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(stream.inquiryDock.activeInquiryId, firstId)
     deliverKeyDown(tabKey, to: window)
     XCTAssertTrue(window.firstResponder === views.dock, "入力欄から Tab で確認ドックへ移る")
+    XCTAssertFalse(stream.showsComposerInput, "空の入力欄から Tab で移ると入力欄を畳む")
 
     // 複数問い合わせ: ドックで Tab / ⇧Tab が問い合わせを前後巡回する。
     deliverKeyDown(tabKey, to: window)
@@ -325,15 +318,21 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === views.dock, "その他欄の Tab でドック選択域へ戻る")
     deliverKeyDown(backtabKey, to: window)
 
-    // 入力欄で補完展開中の Tab: ドックへ移らず "/model " へ補完展開する。
-    window.makeFirstResponder(views.composer)
+    // 複数問い合わせで入力欄を畳んでいても、ドックの Esc で予約入力を展開して入力欄へ戻る。
+    XCTAssertFalse(stream.showsComposerInput)
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    let composer = try awaitComposerLanding(
+      stream: stream, window: window, "複数問い合わせ時もドックの Esc で予約入力を展開して入力欄へ戻る")
+
+    // 予約入力を展開した入力欄で補完展開中の Tab: ドックへ移らず "/model " へ補完展開する。
     stream.composer.updateDraftFromUser("/")
     XCTAssertTrue(stream.composer.isSlashPopupOpen)
     deliverKeyDown(tabKey, to: window)
     XCTAssertEqual(stream.composer.draft, "/model ")
-    XCTAssertTrue(window.firstResponder === views.composer)
+    XCTAssertTrue(window.firstResponder === composer)
     stream.composer.updateDraftFromUser("")
     flush(window)
+    return composer
   }
 
   private func verifyIMECompositionProtectsAllSingleGateKeys(

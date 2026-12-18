@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// 状態遷移時の領域別フォーカス退避（#10 `.statePanel → .live`・#22 バナーあり `.saved`/`.failed` →
-/// バナーなし `.live`・#11 `reloadAll()` 子セッション消失＋非ライブ遷移でのピンポン抑止）を守る。
+/// バナーなし `.live`・一時エラーバナーの消去・#11 `reloadAll()` 子セッション消失＋非ライブ遷移でのピンポン抑止）を守る。
 extension HarnessWindowFocusAndRoutingTests {
   /// `.statePanel → .stream(.live)`（#10）およびバナーあり `.stream`（`.saved` / スナップショット付き
   /// `.failed`）→ バナーなし `.live`（#22）で除去領域の `.other` のみ同期退避し `ownsKeyRouting` を保つ。
@@ -18,14 +18,12 @@ extension HarnessWindowFocusAndRoutingTests {
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. #10: .statePanel(.connecting) の .statePanel 領域 .other → .stream(.live) 遷移。
+    // 1. #10: .statePanel(.dormant) の .statePanel 領域 .other → .stream(.live) 遷移。
     let tab = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body = try XCTUnwrap(tab.harnessBody)
     let stream = try XCTUnwrap(body.hostView.streamModel)
-    body.beginConnectTask { _ in
-      Task { try? await Task.sleep(nanoseconds: 30_000_000_000) }
-    }
-    XCTAssertEqual(stream.screenMode, .statePanel(.connecting(pendingFirstInput: nil)))
+    body.binding = .dormant
+    XCTAssertEqual(stream.screenMode, .statePanel(.dormant))
 
     let panelAnchor = try awaitRegionAnchor(.statePanel, stream: stream, window: window)
     let panelOther = makeRegionOtherView(matching: panelAnchor, in: body.hostView)
@@ -51,6 +49,28 @@ extension HarnessWindowFocusAndRoutingTests {
       wc: wc, window: window, body: body, stream: stream, hub: hub1, dir: dir)
     try verifySavedBannerToLiveEvacuation(target)
     try verifyFatalBannerToLiveEvacuation(target)
+  }
+
+  /// 親 CLI 切替失敗の一時エラーバナーを閉じると、バナー内の `.other` を同期で入力欄へ退避する。
+  func testTransientHandoffErrorDismissEvacuatesBannerFocusToComposer() throws {
+    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let (wc, window, body, stream) = (env.wc, env.window, env.body, env.stream)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let composer = try awaitMountedComposer(stream: stream, window: window)
+    stream.presentTransientHandoffError("親 CLI を切り替えられませんでした。")
+    let bannerAnchor = try awaitRegionAnchor(.banner, stream: stream, window: window)
+    let bannerOther = makeRegionOtherView(matching: bannerAnchor, in: body.hostView)
+    defer { bannerOther.removeFromSuperview() }
+    window.makeFirstResponder(bannerOther)
+    XCTAssertEqual(
+      stream.focusCoordinator.otherResponderRegion(bannerOther, in: body.hostView), .banner)
+
+    stream.clearTransientHandoffError()
+    XCTAssertTrue(window.firstResponder === composer, "一時エラーを閉じると同期で入力欄へ退避する")
+    XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
 
   /// `reloadAll()` で子セッション消失を伴う非ライブ遷移が起きた際、`isLive` 確定後に退避するため
@@ -126,13 +146,15 @@ extension HarnessWindowFocusAndRoutingTests {
       target.wc, target.window, target.body, target.stream, target.hub, target.dir
     )
     let now = Date()
+    // 再開後も同じ履歴を表示し続ける（ストリームの中身は除去されない）よう、保存履歴をライブ側の履歴とそろえる。
     let saved = HarnessSavedConversation(
       id: body.conversationId.uuidString, cwd: dir, workspaceId: wc.current.id,
       workspaceRootPath: dir, title: "saved", createdAt: now, updatedAt: now, closure: nil,
       sessions: [
         HarnessSavedSession(
           id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-          model: nil, agentSessionId: "a1", entries: [.message(text: "saved-body")])
+          model: nil, agentSessionId: "a1",
+          entries: hub.entries(forSession: "s1", applyingToolContents: false))
       ])
 
     // .saved バナーあり .stream で .banner .other → .live 遷移で同期退避＋ownsKeyRouting 維持。
@@ -150,7 +172,8 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     bannerOther.removeFromSuperview()
 
-    // 対照: .saved バナーあり .stream で .stream .other → .live 遷移では .stream .other を壊さない。
+    // 対照: .saved バナーあり .stream で .stream .other → .live 遷移では、バナーだけが消えストリームの中身は
+    // 除去されないため .stream .other を壊さない。
     body.applySavedConversation(saved)
     let streamAnchor = try awaitRegionAnchor(.stream, stream: stream, window: window)
     let streamOther = makeRegionOtherView(matching: streamAnchor, in: body.hostView)

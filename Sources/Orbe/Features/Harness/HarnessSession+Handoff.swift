@@ -1,0 +1,223 @@
+import Foundation
+
+/// 親 `s1` の別 CLI への世代交代（make-before-break）を担うセッション側の操作。
+/// 新接続は予約トークンで起動し、確定までは旧接続のトークンを有効なまま据え置く。
+extension HarnessSession {
+  /// 回収中の接続と、その接続が使う CLI。
+  struct ClosingConnection {
+    let connection: HarnessACPConnection
+    let kind: HarnessAgentKind
+  }
+
+  /// 親ハンドオフで起動中の新 CLI 接続。
+  struct InFlightHandoff {
+    let prepared: PreparedHandoff
+    var cancelledByInterrupt = false
+  }
+
+  struct HandoffRequest {
+    let targetKind: HarnessAgentKind
+    let initialModel: String?
+    let initialModelMode: HarnessACPInitialModelMode
+    let handoffBlock: String?
+  }
+
+  struct PreparedHandoff {
+    let kind: HarnessAgentKind
+    let token: UInt64
+    let server: HarnessMCPServer
+    let task: Task<HarnessACPConnection, Error>
+    let approvalPolicy: HarnessApprovalPolicy
+    let approvalPolicyRevision: UInt64
+  }
+
+  /// 親ハンドオフ確定で新親の正本へ積む記録。
+  struct CommittedHandoff {
+    let connected: HarnessConnectedEntry
+    let approvalFallback: HarnessApprovalPolicyEntry?
+    let modelFallback: HarnessModelEntry?
+    let choice: HarnessModelChoice?
+  }
+
+  /// 主接続（`kind` の CLI）が起動中・稼働中か。
+  var isPrimaryConnectionInUse: Bool {
+    process != .none || opening || connection != nil || connectTask != nil
+      || activeConnectCount > 0
+  }
+
+  var isHandoffInProgress: Bool { inFlightHandoff != nil }
+
+  /// 主接続・起動中の親ハンドオフ接続・回収中接続のいずれかが指定 CLI のアダプタを使っているか。
+  func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
+    (self.kind == kind && isPrimaryConnectionInUse)
+      || inFlightHandoff?.prepared.kind == kind
+      || closingConnections.contains { $0.kind == kind }
+  }
+
+  /// 接続世代トークンを予約する。予約しただけでは `connectionToken` は変わらない。
+  func allocateConnectionToken() -> UInt64 {
+    lastAllocatedConnectionToken &+= 1
+    return lastAllocatedConnectionToken
+  }
+
+  /// 新しいトークンを予約して有効化し、それまでの接続のイベント・ツール呼び出しを無効にする。
+  func advanceConnectionToken() {
+    connectionToken = allocateConnectionToken()
+  }
+
+  /// 新 CLI の接続を起動し、`await` を挟まず `inFlightHandoff` へ登録する（呼び出し元は `withConnectionContext` 内）。
+  func beginHandoffConnection(
+    host: HarnessSessionHost,
+    request: HandoffRequest
+  ) throws -> PreparedHandoff {
+    let targetKind = request.targetKind
+    let command = try host.adapterLauncher(targetKind)
+    let token = allocateConnectionToken()
+    let exposure = host.makeToolExposure(for: self, role: nil, token: token)
+    let server = try HarnessMCPServer(exposure: exposure, relayBinaryPath: host.relayBinaryPath)
+    let basePrompt = host.contextProvider.composeSystemPrompt(kind: targetKind, role: nil)
+    let systemPrompt =
+      request.handoffBlock.map { basePrompt.isEmpty ? $0 : basePrompt + "\n\n" + $0 } ?? basePrompt
+    let approvalPolicy = host.approvalPolicy
+    let options = HarnessACPStartOptions(
+      kind: targetKind,
+      executable: command.executable,
+      arguments: command.arguments,
+      cwd: host.cwd,
+      environment: command.environment,
+      systemPrompt: systemPrompt,
+      mcpServers: [server.mcpServerSpec],
+      initialModel: request.initialModel,
+      initialModelMode: request.initialModelMode,
+      preferredApprovalModes: targetKind.preferredACPModes(for: approvalPolicy),
+      fallbackApprovalModes: [],
+      resumeSessionId: nil,
+      deliveryQueue: .main,
+      timing: host.processTiming
+    )
+    let events = makeACPEvents(token: token)
+    let task = Task { try await HarnessACPConnection.start(options, events: events) }
+    let prepared = PreparedHandoff(
+      kind: targetKind, token: token, server: server, task: task,
+      approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision)
+    inFlightHandoff = InFlightHandoff(prepared: prepared)
+    return prepared
+  }
+
+  /// 主接続を新接続へ同一ターン内で差し替え、旧世代のモデル・選択肢・進行中表示を掃き出して旧接続を裏で切断する。
+  func commitHandoff(
+    _ newConn: HarnessACPConnection,
+    replacing oldConn: HarnessACPConnection,
+    prepared: PreparedHandoff
+  ) -> CommittedHandoff {
+    let oldServer = mcpServer
+    let oldKind = kind
+    connectionToken = prepared.token
+    kind = prepared.kind
+    connection = newConn
+    mcpServer = prepared.server
+    agentSessionId = newConn.sessionId
+    requestedInitialModel = nil
+    contextUsage = nil
+    if let latest = newConn.latestQuotaStatus {
+      host?.onSessionUsageSignal(.quotaStatusUpdated(kind: kind, status: latest))
+    }
+    let choice = newConn.modelChoice()
+    latestModelChoice = choice
+    let modelFallback = resolveHandoffModelOutcome(newConn.info.initialModel, choice: choice)
+    appliedApprovalRevision = prepared.approvalPolicyRevision
+    emitEffect(transcript.closeRunning())
+    beginBackgroundCloseConnection(oldConn, kind: oldKind, server: oldServer)
+    clearInFlightHandoff()
+    let connected = HarnessConnectedEntry(
+      resumed: false,
+      agent: newConn.info.name,
+      version: newConn.info.version,
+      role: nil,
+      roleSource: nil,
+      systemPromptDelivery: newConn.info.systemPromptDelivery,
+      tools: prepared.server.exposedToolNames,
+      allowedSkills: nil,
+      allowedRoles: nil,
+      model: currentModel
+    )
+    return CommittedHandoff(
+      connected: connected,
+      approvalFallback: Self.makeApprovalFallbackEntry(
+        newConn.info.initialApprovalMode, policy: prepared.approvalPolicy),
+      modelFallback: modelFallback,
+      choice: choice
+    )
+  }
+
+  /// 確定しなかった新接続を回収してから進行中ハンドオフを解く（旧接続・履歴には触れない）。
+  func abandonHandoff(_ newConn: HarnessACPConnection?, prepared: PreparedHandoff) async {
+    if let newConn {
+      await closeConnection(newConn, kind: prepared.kind, server: prepared.server)
+    } else {
+      prepared.server.close()
+    }
+    clearInFlightHandoff()
+  }
+
+  /// 未永続化の空会話で、旧親の初期接続記録を新親の非再開 `.connected`（＋新親側のフォールバック）へ置き換える。
+  func replaceUnmaterializedHistory(with committed: CommittedHandoff) {
+    transcript.resetForUnmaterializedHandoff()
+    appendCommitted(.connected(committed.connected))
+    if let approvalFallback = committed.approvalFallback {
+      appendCommitted(.approvalPolicy(approvalFallback))
+    }
+    if let modelFallback = committed.modelFallback {
+      appendCommitted(.model(modelFallback))
+    }
+  }
+
+  /// 中断操作で新 CLI の起動だけを止める（旧親は無傷のまま残る）。
+  func cancelInFlightHandoff() {
+    guard inFlightHandoff != nil else { return }
+    inFlightHandoff?.cancelledByInterrupt = true
+    inFlightHandoff?.prepared.task.cancel()
+  }
+
+  func clearInFlightHandoff() {
+    inFlightHandoff = nil
+    guard !handoffSettleWaiters.isEmpty else { return }
+    let waiters = handoffSettleWaiters
+    handoffSettleWaiters.removeAll()
+    for waiter in waiters {
+      waiter.resume()
+    }
+  }
+
+  func waitForInFlightHandoffToSettle() async {
+    while inFlightHandoff != nil {
+      await withCheckedContinuation { continuation in
+        handoffSettleWaiters.append(continuation)
+      }
+    }
+  }
+
+  /// 新親のモデルを新接続の応答だけから確定する（旧親のモデルへは戻らない）。
+  private func resolveHandoffModelOutcome(
+    _ outcome: HarnessACPInitialModelOutcome?,
+    choice: HarnessModelChoice?
+  ) -> HarnessModelEntry? {
+    switch outcome {
+    case .applied(_, let actual):
+      currentModel = actual
+      return nil
+    case .fallback(let requested, let actual, let reason):
+      currentModel = actual
+      return HarnessModelEntry(
+        result: .fallback,
+        requested: requested,
+        current: actual,
+        options: choice?.options ?? [],
+        error: Self.formatFallbackReason(requested: requested, actual: actual, reason: reason)
+      )
+    case nil:
+      currentModel = choice?.currentValue
+      return nil
+    }
+  }
+}

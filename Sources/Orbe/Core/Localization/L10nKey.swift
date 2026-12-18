@@ -905,6 +905,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessDefaultAgentAuto
   case settingsHarnessDefaultAgentAutoRow
   case settingsHarnessDefaultAgentBreadcrumb
+  case settingsHarnessDefaultModelsBreadcrumb
+  case settingsHarnessDefaultModelBreadcrumb
+  case settingsHarnessDefaultModelsHintGlobal
+  case settingsHarnessDefaultModelsHintWs
+  case settingsHarnessDefaultModelNoAdapter
   case harnessAdapterLabel
   case harnessAdapterBreadcrumb
   case harnessAdapterDetailBreadcrumb
@@ -1545,6 +1550,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsTheme
   case settingsDefaultAgent
   case settingsHarnessDefaultAgent
+  case settingsHarnessDefaultModels
+  case settingsHarnessDefaultModelClaude
+  case settingsHarnessDefaultModelCodex
+  case settingsHarnessDefaultModelAgy
   case settingsHarnessApprovalPolicy
   case settingsHarnessApprovalPolicyBreadcrumb
   case harnessApprovalPolicyAsk
@@ -1744,15 +1753,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessCloseConfirmRemoveWorkspace
   case harnessStateDormantTitle
   case harnessStateDormantDetail
-  case harnessStateConnectingTitle
-  case harnessStateConnectingDetail
-  case harnessStateDisconnectedTitle
-  case harnessStateDisconnectedDetail
-  case harnessStateNoAdapterTitle
-  case harnessStateNoAdapterDetail
-  case harnessStateKindAdapterMissingTitle
-  case harnessStateKindAdapterMissingDetail
-  case harnessStateConnectFailedTitle
   case harnessStateFatalTitle
   case harnessStateDbUnavailableTitle
   case harnessStateDbUnavailableDetail
@@ -1760,12 +1760,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStateCorruptDetail
   case harnessStateLoadFailedTitle
   case harnessStateLoadFailedDetail
-  case harnessPendingFirstInputLabel
-  case harnessPendingFirstInputHint
-  case harnessActionConnect
   case harnessActionReconnect
   case harnessActionRetry
   case harnessActionConfigureAdapter
+  case harnessActionSwitchModel
+  case harnessActionReturnToDraftHelp
   case harnessActionOpenSession
   case harnessBannerResuming
   case harnessBannerSavedDisconnected
@@ -1773,9 +1772,19 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerAdapterMissingKind
   case harnessBannerResumeFailed
   case harnessBannerFatal
+  case harnessBannerFreshConnectFailed
   case harnessBreadcrumbRootLabel
   case harnessBreadcrumbInputHint
   case harnessBreadcrumbDormant
+  case harnessSessionStateConnecting
+  case harnessSessionStateWorking
+  case harnessSessionStateWaitingChild
+  case harnessSessionStateWaitingParent
+  case harnessSessionStatePermission
+  case harnessSessionStateWaitingUser
+  case harnessSessionStateDone
+  case harnessSessionStateFailed
+  case harnessSessionStateCancelled
   case harnessStreamEmpty
   case harnessLogVerbReport
   case harnessLogVerbFailed
@@ -1788,6 +1797,19 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogVerbConnected
   case harnessLogVerbReleased
   case harnessLogVerbUndelivered
+  case harnessWorkStepsOne
+  case harnessWorkStepsOther
+  case harnessWorkThought
+  case harnessWorkThoughtCount
+  case harnessWorkThinking
+  case harnessWorkFailedCount
+  case harnessTurnSpineRailLabel
+  case harnessTurnSpineSegmentLabel
+  case harnessTurnSpineOverflowAbove
+  case harnessTurnSpineOverflowBelow
+  case harnessTurnSpineWaitingCount
+  case harnessTurnSpineStepsOne
+  case harnessTurnSpineStepsOther
   case harnessLogNoteRunning
   case harnessLogNoteUnknownStatus
   case harnessLogNoteFailed
@@ -1867,13 +1889,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessDiffEmpty
   // MARK: Harness Interaction（確認ドック・入力欄・補完・パレット）
   case harnessInquiryDefaultTitle
-  case harnessInquiryFromQuestion
-  case harnessInquiryFromPermission
+  case harnessInquiryOpenSourceHelp
+  case harnessInquiryBackgroundWorking
+  case harnessInquiryBackgroundWorkingMore
   case harnessInquiryOtherLabel
   case harnessInquiryOtherPlaceholder
   case harnessInquiryHintSingle
   case harnessInquiryHintMulti
-  case harnessInquiryHintPermission
   case harnessInquiryHintTabCycle
   case harnessInquiryNext
   case harnessInquirySubmit
@@ -1886,27 +1908,42 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessInquiryPreviousLabel
   case harnessInquiryNextLabel
   case harnessComposerPlaceholderLive
+  case harnessComposerPlaceholderQueued
   case harnessComposerPlaceholderOffline
+  case harnessComposerPlaceholderDraft
+  case harnessComposerPlaceholderConnecting
+  case harnessDraftHeading
+  case harnessDraftNoAdapterLabel
   case harnessComposerQueuedHeader
   case harnessComposerQueuedMore
   case harnessComposerStop
+  case harnessComposerStopHelp
+  case harnessComposerSendHelp
+  case harnessComposerExpandInput
+  case harnessComposerCollapseInput
+  case harnessComposerExpandInputHelp
+  case harnessComposerDraftRetained
   case harnessComposerInterruptArmHint
+  case harnessLivePhaseConnecting
+  case harnessLivePhaseWaitingResponse
+  case harnessLivePhaseThinking
+  case harnessLivePhaseRunningTool
+  case harnessLivePhaseStreaming
+  case harnessLivePhaseWaitingChildren
+  case harnessLivePhaseBackgroundWorking
+  case harnessLiveDetailConnecting
+  case harnessLiveDetailWaitingResponse
+  case harnessLiveDetailThinking
+  case harnessLiveDetailRunningTool
+  case harnessLiveDetailStreaming
+  case harnessLiveDetailWaitingChildren
   case harnessSlashCommandLayer
   case harnessSlashModelDesc
   case harnessStatusModelSwitching
   case harnessStatusModelUnset
   case harnessStatusSessionCount
-  case harnessStatusSessionCountOne
-  case harnessStatusSessionRunning
-  case harnessStatusSessionRunningOne
-  case harnessStatusSessionRunningMore
-  case harnessStatusWaitingCount
   case harnessStatusApprovalNextTurn
   case harnessStatusApprovalNextTurnHelp
-  case harnessModelPalettePlaceholder
-  case harnessModelPaletteHintSwitch
-  case harnessModelPaletteHintSelect
-  case harnessModelPaletteHintClose
   case harnessModelPaletteEmpty
   case harnessModelPaletteNoMatch
   case harnessModelPaletteErrorFallback
@@ -1915,19 +1952,44 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelBlockerApprovalSwitching
   case harnessModelBlockerNotReady
   case harnessModelBlockerTurnActive
-  case harnessSessionsPaletteHintOpen
-  case harnessSessionsPaletteHintSelect
-  case harnessSessionsPaletteHintClose
   case harnessSessionsPaletteEmpty
   case harnessSessionRunning
   case harnessSessionSuspended
   case harnessSessionCurrentTag
   case harnessSessionWaitingBadge
-  case harnessApprovalPaletteBreadcrumb
   case harnessApprovalPaletteNextTurnNotice
   case harnessApprovalPaletteErrorFallback
   case harnessApprovalBlockerClosing
   case harnessApprovalBlockerSwitching
   case harnessApprovalBlockerModelSwitching
   case harnessApprovalBlockerNotReady
+  case harnessModelPopoverPlaceholder
+  case harnessModelPopoverStartDefault
+  case harnessModelPopoverDraftDefault
+  case harnessModelPopoverStartCustom
+  case harnessModelPopoverDraftCustom
+  case harnessModelPopoverUncached
+  case harnessModelPopoverDefaultBadge
+  case harnessModelPopoverAdapterMissing
+  case harnessModelPopoverAdapterError
+  case harnessModelPopoverOpenSettings
+  case harnessModelPopoverInvalidModelId
+  case harnessModelPopoverHandingOff
+  case harnessModelPopoverBlockedInquiries
+  case harnessModelPopoverBlockedChildren
+  case harnessUsageContextHeading
+  case harnessUsageQuotaHeading
+  case harnessUsageRefresh
+  case harnessUsageActiveTag
+  case harnessUsageLoading
+  case harnessUsageUnavailable
+  case harnessUsageTokens
+  case harnessUsageFooterHelp
+  case harnessTransientErrorDismiss
+  case harnessHandoffSummaryRecentTurns
+  case harnessHandoffSummaryChangedFiles
+  case harnessHandoffSummaryChildren
+  case harnessHandoffSummaryMore
+  case harnessHandoffToggleHelp
+  case helpShortcutHarnessModel
 }

@@ -14,6 +14,7 @@ extension WindowController {
         }
       }
     }
+    syncHarnessPopoverTracking()
   }
 
   /// overlay 遷移直後（提示・差し替え・畳み込み）に呼ぶ focus 再確定。去りゆくカードの TextField

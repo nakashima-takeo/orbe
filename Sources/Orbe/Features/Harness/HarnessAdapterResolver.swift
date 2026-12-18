@@ -24,30 +24,33 @@ struct HarnessAdapterResolver: Sendable {
     try resolveCommand(for: kind, settings: settings, path: pathProvider())
   }
 
-  /// 親セッションの既定 CLI 種別を解決する。
-  /// 明示設定時はその種別へ固定し、未設定時は `claude > codex > agy` 順で解決できた最初を返す。
-  func resolveDefaultKind(settings: EffectiveSettings) -> Result<
-    HarnessAgentKind, HarnessAdapterError
-  > {
+  /// 取得済みのアダプタ診断から親セッションの既定 CLI 種別を解決する（I/O なし）。
+  /// 明示設定時はその種別へ固定し、未設定時は `claude > codex > agy` 順で利用できる最初を返す。
+  /// 利用できる CLI が無ければ `representativeError(from:)` を返す。
+  static func resolveDefaultKind(
+    from statuses: [HarnessAgentKind: HarnessAdapterStatus],
+    settings: EffectiveSettings
+  ) -> Result<HarnessAgentKind, HarnessAdapterError> {
     if let configured = settings[SettingKeys.harnessDefaultAgent].flatMap(
       HarnessAgentKind.init(rawValue:))
     {
       return .success(configured)
     }
-    let shellPATH = pathProvider()
-    var firstNonMissingError: HarnessAdapterError?
-    for kind in HarnessAgentKind.allCases {
-      do {
-        _ = try resolveCommand(for: kind, settings: settings, path: shellPATH)
-        return .success(kind)
-      } catch let error as HarnessAdapterError {
-        if case .adapterNotInstalled = error { continue }
-        firstNonMissingError = firstNonMissingError ?? error
-      } catch {
-        firstNonMissingError = firstNonMissingError ?? .ioFailure(error.localizedDescription)
-      }
+    if let available = HarnessAgentKind.allCases.first(where: { statuses[$0]?.isAvailable == true })
+    {
+      return .success(available)
     }
-    return .failure(firstNonMissingError ?? .noAdapterInstalled)
+    return .failure(representativeError(from: statuses))
+  }
+
+  /// 利用できる CLI が無いときの代表エラー。未導入より設定エラー（管理導入物破損・`node` 欠落など）を優先し、
+  /// `claude > codex > agy` 順の最初を返す。設定エラーが無ければ `.noAdapterInstalled`。
+  static func representativeError(
+    from statuses: [HarnessAgentKind: HarnessAdapterStatus]
+  ) -> HarnessAdapterError {
+    HarnessAgentKind.allCases.lazy
+      .compactMap { statuses[$0]?.resolutionError }
+      .first { !$0.isMissingAdapter } ?? .noAdapterInstalled
   }
 
   /// 子・孫の起動や休眠子の `session/resume` 再接続のたびに最新 `EffectiveSettings` を動的評価する。
@@ -108,12 +111,37 @@ struct HarnessAdapterResolver: Sendable {
     )
   }
 
+  /// 3 CLI のアダプタを 1 回の `ShellPATH` で診断する。
+  func inspectAll(
+    settings: EffectiveSettings,
+    path: String? = nil
+  ) -> [HarnessAgentKind: HarnessAdapterStatus] {
+    let shellPATH = path ?? pathProvider()
+    return Dictionary(
+      uniqueKeysWithValues: HarnessAgentKind.allCases.map {
+        ($0, inspect(for: $0, settings: settings, path: shellPATH))
+      })
+  }
+
   private func resolveCommand(
     for kind: HarnessAgentKind,
     settings: EffectiveSettings,
     path shellPATH: String
   ) throws -> HarnessAdapterCommand {
-    if let rawCustom = settings[SettingKeys.harnessAdapterCommand(for: kind)] {
+    try resolveCommand(
+      for: kind,
+      customCommand: settings[SettingKeys.harnessAdapterCommand(for: kind)],
+      path: shellPATH
+    )
+  }
+
+  /// 設定済みカスタムコマンド（`nil` は未設定）と解決済み `ShellPATH` から起動コマンドを解決する。
+  func resolveCommand(
+    for kind: HarnessAgentKind,
+    customCommand: String?,
+    path shellPATH: String
+  ) throws -> HarnessAdapterCommand {
+    if let rawCustom = customCommand {
       switch AgentLaunchCommand.normalizeAndCheckSyntax(rawCustom) {
       case .failure(let error):
         throw HarnessAdapterError.invalidCustomCommand(kind, String(describing: error))

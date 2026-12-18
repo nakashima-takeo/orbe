@@ -60,7 +60,7 @@ let tools: [[String: Any]] =
       (
         "description",
         "タブを列挙する（workspaceId を省けば全 workspace）。tabId（操作の宛先）・所属 workspace・kind（terminal / harness）・"
-          + "タイトル・cwd（休眠ハーネスタブは保存時のキャッシュ値）・agentState（接続済みハーネスも投影、未接続／休眠は null）・"
+          + "タイトル・cwd（休眠ハーネスタブは保存時のキャッシュ値）・agentState（接続中・接続済みハーネスも投影、未接続／休眠は null）・"
           + "agentSessionId（ハーネスは常に null）・その workspace で選択中か（active）を返す。"
           + "応答の seq はこの時点のイベント履歴位置（他の成功応答も同じく seq を持つ）。"
       ),

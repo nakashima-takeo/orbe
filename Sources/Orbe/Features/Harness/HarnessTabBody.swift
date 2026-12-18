@@ -5,8 +5,17 @@ final class HarnessTabBody {
   typealias Rebind = @MainActor (HarnessTabBody) -> Void
 
   enum Change {
-    case bodyChanged
+    /// 結合状態の変化。初回接続の失敗・中断で入力欄へ戻す未送信の初回入力を同じ通知で運ぶ。
+    case bodyChanged(recoveredUnsentFirstInput: String? = nil)
     case hubEvent(HarnessHubEvent)
+  }
+
+  /// 実行中の接続タスクと、その世代・開始時刻（寿命を一体で扱う）。世代が一致する実行中タスクだけが
+  /// 接続の確立・失敗・後片付けを確定できる。
+  private struct ActiveConnectTask {
+    let token: UInt64
+    let startedAt: Date
+    let task: Task<Void, Never>
   }
 
   struct ProjectionChange {
@@ -27,24 +36,24 @@ final class HarnessTabBody {
   private(set) var pendingFirstInput: String? {
     didSet { if pendingFirstInput != oldValue { markBodyChanged() } }
   }
-  private(set) var projectedStatus: TabAgentStatus?
-  private(set) var pendingFocusInquirySessionId: String?
-
-  var lastFatalSnapshot: HarnessConversationSnapshot? {
-    if case .failed(_, let snapshot) = binding { return snapshot }
-    return nil
-  }
+  var projectedStatus: TabAgentStatus?
+  var pendingFocusInquirySessionId: String?
 
   private var rebind: Rebind?
   private weak var observedHub: HarnessHub?
   private var observerId: UUID?
+  /// 接続タスクの世代の採番元（取消でも進め、取り消した世代を再利用しない）。
   private var connectTaskToken: UInt64 = 0
   private var isConsumingDone = false
   private var suppressBodyChangeCount = 0
   private var hasDeferredBodyChange = false
-  var resumeTask: Task<Void, Never>? {
+  private var deferredRecoveredUnsentFirstInput: String?
+  var suppressProjectionCount = 0
+  var hasDeferredProjectionRecompute = false
+  var deferredPreserveTimestampOnDoneToIdle = false
+  private var activeConnectTask: ActiveConnectTask? {
     didSet {
-      if (oldValue != nil) != (resumeTask != nil) {
+      if (oldValue != nil) != (activeConnectTask != nil) {
         markBodyChanged()
       }
     }
@@ -62,16 +71,9 @@ final class HarnessTabBody {
     return false
   }
 
-  var isConnecting: Bool { resumeTask != nil }
-
-  var connectFailure: HarnessConnectFailure? {
-    switch binding {
-    case .fresh(let failure), .saved(_, let failure):
-      failure
-    case .dormant, .live, .failed, .unavailable:
-      nil
-    }
-  }
+  var isConnecting: Bool { activeConnectTask != nil }
+  var connectingStartedAt: Date? { activeConnectTask?.startedAt }
+  var resumeTask: Task<Void, Never>? { activeConnectTask?.task }
 
   init(
     conversationId: UUID,
@@ -120,29 +122,6 @@ final class HarnessTabBody {
   }
 
   @MainActor
-  func isCurrentConnectTask(token: UInt64) -> Bool {
-    connectTaskToken == token
-  }
-
-  @MainActor
-  func beginConnectTask(_ make: (UInt64) -> Task<Void, Never>) {
-    batchBodyChange {
-      rebind = nil
-      cancelResumeTask()
-      connectTaskToken &+= 1
-      let token = connectTaskToken
-      resumeTask = make(token)
-    }
-  }
-
-  @MainActor
-  func finishConnectTask(token: UInt64) {
-    if connectTaskToken == token {
-      resumeTask = nil
-    }
-  }
-
-  @MainActor
   func applySavedConversation(
     _ saved: HarnessSavedConversation,
     failure: HarnessConnectFailure? = nil
@@ -159,28 +138,35 @@ final class HarnessTabBody {
     }
   }
 
+  /// 接続タスクを経ないライブ結合。実行中の接続タスクは取り消し、ライブと接続中を排他に保つ。
   @MainActor
   func attachHub(_ hub: HarnessHub) {
     guard !isClosed, hub.conversationId == conversationId.uuidString else { return }
-    var firstInput: String?
-    batchBodyChange {
-      rebind = nil
-      removeCurrentObserver()
-      binding = .live(hub)
-      syncConversationTitle(hub.title)
-      observedHub = hub
-      observerId = hub.addObserver { [weak self] event in
-        MainActor.assumeIsolated {
-          self?.handleHubEvent(event)
-        }
+    batchProjection {
+      batchBodyChange {
+        cancelActiveConnectTaskLocked()
+        attachLiveHubInsideBatch(hub)
       }
-      firstInput = takePendingFirstInput()
+      recomputeProjection()
     }
-    if let firstInput {
+  }
+
+  /// ライブ結合の本体（バッチ内専用）。初回入力は購読登録より前に同期投入し、通知が出る時点で
+  /// ライブ化・初回入力消費・ターン開始がそろうようにする。
+  @MainActor
+  private func attachLiveHubInsideBatch(_ hub: HarnessHub) {
+    rebind = nil
+    removeCurrentObserver()
+    binding = .live(hub)
+    syncConversationTitle(hub.title)
+    if let firstInput = takePendingFirstInput() {
       hub.submitHuman(firstInput)
     }
-    if projectedStatus == nil {
-      recomputeProjection(from: hub, preserveTimestampOnDoneToIdle: false)
+    observedHub = hub
+    observerId = hub.addObserver { [weak self] event in
+      MainActor.assumeIsolated {
+        self?.handleHubEvent(event)
+      }
     }
   }
 
@@ -193,30 +179,6 @@ final class HarnessTabBody {
   }
 
   @MainActor
-  func requestFocusInquiry(preferredSessionId: String) {
-    guard !isClosed, case .live(let hub) = binding, projectedStatus?.state == "waiting" else {
-      return
-    }
-    let targetSessionId =
-      hub.inquiries.contains { $0.sessionId == preferredSessionId }
-      ? preferredSessionId
-      : hub.currentInquiry?.sessionId
-    guard let targetSessionId else { return }
-    if let handler = onFocusInquiry {
-      pendingFocusInquirySessionId = nil
-      handler(targetSessionId)
-    } else {
-      pendingFocusInquirySessionId = targetSessionId
-    }
-  }
-
-  @MainActor
-  func consumePendingFocusInquirySessionId() -> String? {
-    defer { pendingFocusInquirySessionId = nil }
-    return pendingFocusInquirySessionId
-  }
-
-  @MainActor
   func syncConversationTitle(_ raw: String?) {
     let normalized = Self.normalizeTitle(raw)
     guard normalized != conversationTitle else { return }
@@ -224,20 +186,11 @@ final class HarnessTabBody {
     onTitleChange?()
   }
 
-  /// 終了確定時・再接続前の再開接続キャンセル。`isClosed` は立てない。
-  @MainActor
-  func cancelResumeTask() {
-    batchBodyChange {
-      connectTaskToken &+= 1
-      resumeTask?.cancel()
-      resumeTask = nil
-    }
-  }
-
   @MainActor
   func detachForClose() {
     onChange = nil
     onFocusInquiry = nil
+    onProjectionChange = nil
     isClosed = true
     rebind = nil
     if case .failed(let reason, let snapshot) = binding, snapshot != nil {
@@ -257,35 +210,40 @@ final class HarnessTabBody {
   private func handleHubEvent(_ event: HarnessHubEvent) {
     switch event {
     case .sessionsChanged, .inquiriesChanged, .unreadCompletionChanged:
-      if case .live(let hub) = binding {
-        recomputeProjection(from: hub, preserveTimestampOnDoneToIdle: isConsumingDone)
-      }
+      recomputeProjection(preserveTimestampOnDoneToIdle: isConsumingDone)
       onChange?(.hubEvent(event))
     case .titleChanged(let next):
       syncConversationTitle(next)
       onChange?(.hubEvent(event))
     case .fatal(let reason):
       let snapshot = observedHub.map(Self.makeFatalSnapshot(from:))
-      batchBodyChange {
-        removeCurrentObserver()
-        binding = .failed(
-          HarnessTextSanitizer.sanitizeErrorMessage(
-            reason, fallback: "ACP プロセスが終了しました。"),
-          snapshot: snapshot)
-        clearProjection()
+      batchProjection {
+        batchBodyChange {
+          removeCurrentObserver()
+          binding = .failed(
+            HarnessTextSanitizer.sanitizeErrorMessage(
+              reason, fallback: "ACP プロセスが終了しました。"),
+            snapshot: snapshot)
+        }
+        recomputeProjection()
       }
-    case .entriesAppended, .pendingChanged:
+    case .entriesAppended, .pendingChanged, .liveProgressChanged, .contextUsageChanged:
       onChange?(.hubEvent(event))
     }
   }
 
-  private func batchBodyChange(_ work: () -> Void) {
+  /// 複合変更を 1 回の `.bodyChanged` へ畳む。バッチ内で取り出した未送信の初回入力も同じ通知で運ぶ。
+  func batchBodyChange(_ work: () -> Void) {
     suppressBodyChangeCount += 1
     defer {
       suppressBodyChangeCount -= 1
-      if suppressBodyChangeCount == 0, hasDeferredBodyChange {
+      if suppressBodyChangeCount == 0,
+        hasDeferredBodyChange || deferredRecoveredUnsentFirstInput != nil
+      {
         hasDeferredBodyChange = false
-        onChange?(.bodyChanged)
+        let recovered = deferredRecoveredUnsentFirstInput
+        deferredRecoveredUnsentFirstInput = nil
+        onChange?(.bodyChanged(recoveredUnsentFirstInput: recovered))
       }
     }
     work()
@@ -295,7 +253,7 @@ final class HarnessTabBody {
     if suppressBodyChangeCount > 0 {
       hasDeferredBodyChange = true
     } else {
-      onChange?(.bodyChanged)
+      onChange?(.bodyChanged())
     }
   }
 
@@ -314,78 +272,122 @@ final class HarnessTabBody {
   }
 }
 
+/// 接続タスクの原子操作（世代トークン・接続中状態・初回入力・結合状態を 1 バッチで確定する）。
 extension HarnessTabBody {
   @MainActor
-  fileprivate func recomputeProjection(from hub: HarnessHub, preserveTimestampOnDoneToIdle: Bool) {
-    if let pending = pendingFocusInquirySessionId,
-      !hub.inquiries.contains(where: { $0.sessionId == pending })
-    {
-      pendingFocusInquirySessionId = nil
-    }
-    applyProjection(
-      HarnessStatusProjection.derive(from: hub),
-      preserveTimestampOnDoneToIdle: preserveTimestampOnDoneToIdle
-    )
+  func isCurrentConnectTask(token: UInt64) -> Bool {
+    activeConnectTask?.token == token
   }
 
+  /// 接続タスクを開始する。初回入力と開始時の結合状態を同じバッチで確定し、`.bodyChanged` を 1 回だけ出す。
   @MainActor
-  fileprivate func clearProjection() {
-    applyProjection(nil, preserveTimestampOnDoneToIdle: false)
-  }
-
-  @MainActor
-  private func applyProjection(
-    _ next: HarnessStatusProjection?,
-    preserveTimestampOnDoneToIdle: Bool
+  func beginConnectTask(
+    initialBinding: HarnessTabBinding? = nil,
+    pendingFirstInput: String? = nil,
+    make: (UInt64) -> Task<Void, Never>
   ) {
-    let previous = projectedStatus
-    let previousState = previous?.state
-    guard let next else {
-      guard previous != nil else { return }
-      projectedStatus = nil
-      pendingFocusInquirySessionId = nil
-      onProjectionChange?(ProjectionChange(previousState: previousState, current: nil))
-      return
+    guard !isClosed else { return }
+    batchProjection {
+      batchBodyChange {
+        resetConnectionLocked()
+        connectTaskToken &+= 1
+        if let pendingFirstInput { setPendingFirstInput(pendingFirstInput) }
+        if let initialBinding { binding = initialBinding }
+        let token = connectTaskToken
+        activeConnectTask = ActiveConnectTask(token: token, startedAt: now(), task: make(token))
+      }
+      recomputeProjection()
     }
-    let timestamp: Date
-    if let previous, previous.state == next.state {
-      timestamp = previous.stateChangedAt
-    } else if let previous, preserveTimestampOnDoneToIdle,
-      previous.state == "done", next.state == "idle"
-    {
-      timestamp = previous.stateChangedAt
-    } else {
-      timestamp = now()
-    }
-    let updated = TabAgentStatus(
-      state: next.state,
-      message: next.message.map(TabAgentStatus.Message.harness),
-      stateChangedAt: timestamp,
-      inquirySessionId: next.inquirySessionId,
-      inquiryCount: next.inquiryCount
-    )
-    guard updated != previous else { return }
-    projectedStatus = updated
-    onProjectionChange?(ProjectionChange(previousState: previousState, current: updated))
   }
 
+  /// 接続確立。接続中の解除とライブ結合を 1 バッチで確定する（世代交代・閉鎖済み・別会話なら `false`）。
   @MainActor
-  fileprivate static func makeFatalSnapshot(from hub: HarnessHub) -> HarnessConversationSnapshot {
-    HarnessConversationSnapshot(
-      cwd: hub.cwd,
-      approvalPolicy: hub.approvalPolicy,
-      sessions: hub.sessionList.map { session in
-        HarnessFrozenSession(
-          id: session.id,
-          seq: session.seq,
-          kind: session.kind,
-          parentId: session.parentId,
-          role: session.role,
-          roleSource: session.roleSource,
-          model: session.currentModel,
-          entries: session.transcript.committed
-        )
+  @discardableResult
+  func completeConnectTask(token: UInt64, attaching hub: HarnessHub) -> Bool {
+    guard !isClosed, isCurrentConnectTask(token: token),
+      hub.conversationId == conversationId.uuidString
+    else { return false }
+    batchProjection {
+      batchBodyChange {
+        activeConnectTask = nil
+        attachLiveHubInsideBatch(hub)
       }
-    )
+      recomputeProjection()
+    }
+    return true
+  }
+
+  /// 接続失敗。接続中の解除と失敗状態を 1 バッチで確定し、必要なら未送信の初回入力を入力欄へ戻す。
+  @MainActor
+  func failConnectTask(
+    token: UInt64,
+    binding failureBinding: HarnessTabBinding,
+    recoverUnsentFirstInput: Bool
+  ) {
+    guard !isClosed, isCurrentConnectTask(token: token) else { return }
+    batchProjection {
+      batchBodyChange {
+        activeConnectTask = nil
+        applyConnectFailureLocked(
+          binding: failureBinding, recoverUnsentFirstInput: recoverUnsentFirstInput)
+      }
+      recomputeProjection()
+    }
+  }
+
+  /// 接続タスク終了時の後片付け（キャンセル・早期脱出）。未送信の `.fresh` 初回入力は入力欄へ戻す。
+  @MainActor
+  func finishConnectTask(token: UInt64) {
+    guard isCurrentConnectTask(token: token) else { return }
+    batchProjection {
+      batchBodyChange {
+        activeConnectTask = nil
+        if case .fresh = binding { recoverPendingFirstInputLocked() }
+      }
+      recomputeProjection()
+    }
+  }
+
+  /// 終了確定時・閉鎖時の接続キャンセル（`isClosed` は立てない）。未送信の初回入力は入力欄へ戻さず破棄する。
+  @MainActor
+  func cancelResumeTask() {
+    batchProjection {
+      batchBodyChange {
+        cancelActiveConnectTaskLocked()
+        _ = takePendingFirstInput()
+      }
+      recomputeProjection()
+    }
+  }
+
+  /// 結合を確定し直す操作の共通前処理（バッチ内専用）。未消費の休眠再結合を捨て、実行中の接続を取り消す。
+  func resetConnectionLocked() {
+    rebind = nil
+    cancelActiveConnectTaskLocked()
+  }
+
+  /// 実行中の接続タスクを取り消して世代を進める（バッチ内専用）。
+  func cancelActiveConnectTaskLocked() {
+    connectTaskToken &+= 1
+    activeConnectTask?.task.cancel()
+    activeConnectTask = nil
+  }
+
+  /// 未送信の初回入力を取り出し、バッチ終了の `.bodyChanged` で入力欄へ戻す（バッチ内専用）。
+  func recoverPendingFirstInputLocked() {
+    if let unsent = takePendingFirstInput() {
+      deferredRecoveredUnsentFirstInput = unsent
+    }
+  }
+
+  /// 接続失敗の結合状態を確定する（バッチ内専用）。
+  func applyConnectFailureLocked(
+    binding failureBinding: HarnessTabBinding,
+    recoverUnsentFirstInput: Bool
+  ) {
+    if recoverUnsentFirstInput {
+      recoverPendingFirstInputLocked()
+    }
+    binding = failureBinding
   }
 }

@@ -36,6 +36,7 @@ extension HarnessStreamStateAndMappingTests {
           content: [sampleDiff], output: ""))
     }
     let mapped = HarnessStreamEntryMapper.mapCommitted(statusEntries, context: ctx).items
+      .flattenedLogs
     for (idx, pair) in statuses.enumerated() {
       let allows = try extractAllowsEditorInspect(from: mapped[idx])
       XCTAssertEqual(
@@ -60,8 +61,8 @@ extension HarnessStreamStateAndMappingTests {
       .toolContent(id: "d-run", title: "run", content: [sampleDiff]),
       .toolContent(id: "orphan-1", title: "orphan", content: [sampleDiff]),
     ]
-    let items = HarnessStreamEntryMapper.mapCommitted(entries, context: ctx).items
-    XCTAssertEqual(items.count, 4, "3 件は元 .tool へ統合され、1 件は孤立ログになる")
+    let items = HarnessStreamEntryMapper.mapCommitted(entries, context: ctx).items.flattenedLogs
+    XCTAssertEqual(items.count, 4, "3 件は元 .tool へ統合され、1 件は孤立ステップになる")
     XCTAssertTrue(
       try extractAllowsEditorInspect(from: items[0]),
       "完了済み .tool へ統合された遅延 .toolContent は allowsEditorInspect == true")
@@ -91,7 +92,8 @@ extension HarnessStreamStateAndMappingTests {
             id: "p-done", title: "p2", kind: "edit", status: .completed, content: [sampleDiff],
             output: "")),
       ],
-      context: ctx)
+      context: ctx
+    ).composedItems.flattenedLogs
     XCTAssertFalse(
       try extractAllowsEditorInspect(from: pendingItems[0]),
       "pending 進行中ツールは allowsEditorInspect == false")
@@ -100,8 +102,7 @@ extension HarnessStreamStateAndMappingTests {
       "pending 経路では status == .completed でも allowsEditorInspect == false")
   }
 
-  private func extractAllowsEditorInspect(from item: HarnessStreamItem) throws -> Bool {
-    let log = try unwrapLog(item)
+  private func extractAllowsEditorInspect(from log: HarnessStreamLogItem) throws -> Bool {
     let allows: Bool? =
       if case .diff(_, _, let flag)? = log.bodyBlocks.first { flag } else { nil }
     return try XCTUnwrap(allows, "先頭ブロックが .diff ではない: \(log.bodyBlocks)")

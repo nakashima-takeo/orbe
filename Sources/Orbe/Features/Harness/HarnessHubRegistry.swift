@@ -18,6 +18,8 @@ final class HarnessHubRegistry {
   private var modelCaches: [HarnessAgentKind: HarnessModelChoice] = [:]
   var shutdownAllCount = 0
   private(set) var isTerminating = false
+  /// 全会話のプラン使用量通知の受け口（アプリ共有の使用量ストアへ結線する）。
+  var onUsageSignal: ((HarnessUsageSignal) -> Void)?
 
   var isShuttingDown: Bool { isTerminating || shutdownAllCount > 0 }
   var hasAnyLiveEntries: Bool { !entries.isEmpty || !orphanedStoppingHubs.isEmpty }
@@ -98,7 +100,8 @@ final class HarnessHubRegistry {
       conversationId: canonicalId,
       contextProvider: resolvedProvider,
       store: options.store ?? store,
-      onModelChoiceUpdated: makeModelCacheCallback(forward: options.onModelChoiceUpdated)
+      onModelChoiceUpdated: makeModelCacheCallback(forward: options.onModelChoiceUpdated),
+      onUsageSignal: makeUsageSignalCallback(forward: options.onUsageSignal)
     )
     let hub = try HarnessHub.makeNew(wiredOptions)
     return try await registerAndOpen(hub: hub, id: canonicalId) {
@@ -162,7 +165,8 @@ final class HarnessHubRegistry {
       processTiming: options.processTiming,
       cancelGrace: options.cancelGrace,
       onModelChoiceUpdated: makeModelCacheCallback(forward: options.onModelChoiceUpdated),
-      onFatal: options.onFatal
+      onFatal: options.onFatal,
+      onUsageSignal: makeUsageSignalCallback(forward: options.onUsageSignal)
     )
     let hub = try HarnessHub.makeResumed(saved: saved, options: wiredOptions)
     return try await registerAndOpen(hub: hub, id: canonicalId) {
@@ -209,6 +213,7 @@ final class HarnessHubRegistry {
       throw HarnessHubError.hubClosed
     }
     entries[id] = .active(hub)
+    hub.emitRootQuotaConnectedSignalIfSupported()
     return hub
   }
 
@@ -240,6 +245,23 @@ final class HarnessHubRegistry {
       self?.modelCaches[kind] = choice
       forward?(kind, choice)
     }
+  }
+
+  private func makeUsageSignalCallback(
+    forward: ((HarnessUsageSignal) -> Void)?
+  ) -> (HarnessUsageSignal) -> Void {
+    { [weak self] signal in
+      self?.onUsageSignal?(signal)
+      forward?(signal)
+    }
+  }
+
+  /// 稼働中の会話から、指定 CLI の `quota` 対応接続を 1 つ借りる（`.starting` / `.stopping` は対象外）。
+  func activeQuotaCapableConnection(for kind: HarnessAgentKind) -> HarnessACPConnection? {
+    for hub in activeHubs {
+      if let conn = hub.quotaCapableConnection(for: kind) { return conn }
+    }
+    return nil
   }
 
   private func removeIfSameStarting(id: String, hub: HarnessHub) {

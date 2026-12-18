@@ -172,13 +172,13 @@ extension HarnessStreamStateAndMappingTests {
       ],
       context: ctx
     ).items
-    let manyLog = try unwrapLog(cappedBlocks[0])
+    let manyLog = try XCTUnwrap(cappedBlocks.flattenedLogs.first, "単発ツールは 1 ステップの作業グループへ畳まれる")
     XCTAssertEqual(manyLog.bodyBlocks.count, HarnessStreamEntryMapper.maxBodyBlocks + 1)
     XCTAssertEqual(manyLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
 
     // 2. 64 KiB バイト上限超過・400 行上限超過で省略通知が付く。
     let hugeBytes = String(repeating: "a", count: HarnessStreamEntryMapper.maxBodyTextBytes + 1_024)
-    let bytesLog = try unwrapLog(
+    let bytesLog = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted(
         [
           .tool(
@@ -187,7 +187,7 @@ extension HarnessStreamStateAndMappingTests {
               output: ""))
         ],
         context: ctx
-      ).items[0])
+      ).items.flattenedLogs.first)
     XCTAssertEqual(bytesLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
     if case .code(let byteText) = bytesLog.bodyBlocks.first {
       XCTAssertEqual(
@@ -198,7 +198,7 @@ extension HarnessStreamStateAndMappingTests {
     }
 
     let manyLines = (1...420).map { "line-\($0)" }.joined(separator: "\n")
-    let linesLog = try unwrapLog(
+    let linesLog = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted(
         [
           .tool(
@@ -207,7 +207,7 @@ extension HarnessStreamStateAndMappingTests {
               output: ""))
         ],
         context: ctx
-      ).items[0])
+      ).items.flattenedLogs.first)
     XCTAssertEqual(linesLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
     if case .code(let codeText) = linesLog.bodyBlocks.first {
       XCTAssertLessThanOrEqual(
@@ -244,7 +244,7 @@ extension HarnessStreamStateAndMappingTests {
     ]
     let dirtyItems = HarnessStreamEntryMapper.mapCommitted(dirtyEntries, context: ctx).items
     let connLog = try unwrapLog(dirtyItems[0])
-    let toolLog = try unwrapLog(dirtyItems[1])
+    let toolLog = try XCTUnwrap(try unwrapWorkGroup(dirtyItems[1]).steps.first?.log)
     let agentLog = try unwrapLog(dirtyItems[2])
     let loc = LocalizationStore(language: .ja)
     XCTAssertEqual(connLog.main.resolve(with: loc), "acp 1 / mod")

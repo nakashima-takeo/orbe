@@ -88,8 +88,7 @@ extension HarnessRolesSubpaletteController {
         scopeTab: scopeTab,
         isConfigAvailable: catalog.full.isConfigAvailable,
         cachedOptionCount: { [context] kind in
-          HarnessRoleAssignmentRows.sanitizedCachedOptions(from: context.cachedModelChoice(kind))
-            .count
+          context.resolveModelOptions(kind).options.count
         },
         assignmentError: assignmentError,
         l10n: l10n))
@@ -116,8 +115,7 @@ extension HarnessRolesSubpaletteController {
       for: roleName, workspaceId: context.workspaceId)
     let currentAssignment = scopeTab.assignment(in: resolved)
     let currentModel = currentAssignment?.kind == kind ? currentAssignment?.model : nil
-    let options = HarnessRoleAssignmentRows.sanitizedCachedOptions(
-      from: context.cachedModelChoice(kind))
+    let options = context.resolveModelOptions(kind).options
 
     palette.fieldVisible = true
     palette.fieldIsFilter = false
@@ -134,11 +132,12 @@ extension HarnessRolesSubpaletteController {
     ]
     palette.hint = l10n.string(.settingsHarnessModelHint)
 
-    let built = HarnessRoleAssignmentRows.buildModelPicker(
-      HarnessRoleAssignmentRows.ModelPickerInput(
+    let built = HarnessModelPickerRows.build(
+      HarnessModelPickerRows.Input(
         query: palette.query,
         currentModel: currentModel,
         options: options,
+        resetRowLabel: l10n.string(.settingsHarnessRoleModelDefLong),
         pickerError: pickerError,
         l10n: l10n))
     modelPickerRows = built.kinds
@@ -146,7 +145,8 @@ extension HarnessRolesSubpaletteController {
 
     switch pending {
     case .modelPickerInitial:
-      return initialPickerSelection(currentModel: currentModel)
+      return HarnessModelPickerRows.initialSelection(
+        currentModel: currentModel, rows: modelPickerRows)
     case .modelPickerFirstEnabled:
       return built.items.firstIndex(where: \.enabled)
     case .modelPickerRow(let rowKind):
@@ -224,7 +224,7 @@ extension HarnessRolesSubpaletteController {
     guard catalog.full.isConfigAvailable, modelPickerRows.indices.contains(idx) else { return }
     let rowKind = modelPickerRows[idx]
     switch rowKind {
-    case .cliDefault, .cachedOption, .createCustom:
+    case .reset, .option, .createCustom:
       saveModel(
         for: rowKind, kind: kind, roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
     case .currentCustom:
@@ -275,7 +275,7 @@ extension HarnessRolesSubpaletteController {
   }
 
   private func saveModel(
-    for rowKind: HarnessRoleAssignmentRows.ModelPickerRowKind,
+    for rowKind: HarnessModelPickerRows.RowKind,
     kind: HarnessAgentKind,
     roleName: String,
     scopeTab: ScopeTab,
@@ -283,9 +283,9 @@ extension HarnessRolesSubpaletteController {
   ) {
     let model: String?
     switch rowKind {
-    case .cliDefault:
+    case .reset:
       model = nil
-    case .cachedOption(let value), .createCustom(let value):
+    case .option(let value), .createCustom(let value):
       model = value
     case .currentCustom, .banner, .info:
       return
@@ -328,7 +328,7 @@ extension HarnessRolesSubpaletteController {
   private func handlePickerWriteFailure(
     _ error: Error,
     roleName: String,
-    retryRow: HarnessRoleAssignmentRows.ModelPickerRowKind,
+    retryRow: HarnessModelPickerRows.RowKind,
     returnTo: AssignmentReturnTarget
   ) {
     let message = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
@@ -351,17 +351,5 @@ extension HarnessRolesSubpaletteController {
       return .cli(kind)
     }
     return .inheritOrReset
-  }
-
-  private func initialPickerSelection(currentModel: String?) -> Int? {
-    if let currentModel {
-      if let idx = modelPickerRows.firstIndex(of: .cachedOption(currentModel)) {
-        return idx
-      }
-      if let idx = modelPickerRows.firstIndex(of: .currentCustom(currentModel)) {
-        return idx
-      }
-    }
-    return modelPickerRows.firstIndex(of: .cliDefault)
   }
 }

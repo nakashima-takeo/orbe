@@ -1,0 +1,182 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// 浮遊コンポーザーカードを支えるモデル層の契約（完了メタ行の生成条件と所要時間の繰り上がり、
+/// 表示内容の消去でのライブ表示の畳み、確認待ち到着時の入力欄折りたたみ、経過秒・状態表示の整形）を守る。
+///
+/// 壊れると何が起きるか。完了メタが途中完了や子待ちの区切りにも出る、`60.0s` のような繰り上がり表記が出る。
+/// ライブキャップや生成中キャレットが消えない。確認要求の到着で、入力中の下書きや IME 変換中の文字が
+/// 入力欄ごと畳まれて画面から消える。パンくずの状態ピルで状態を見分けられない。
+@MainActor
+final class HarnessComposerCardTests: OrbeTestCase {
+  override func setUpWithError() throws {
+    try super.setUpWithError()
+    AppStatePersistence.save(
+      AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
+  }
+
+  /// 所要時間は 1 分未満を 0.1 秒単位、1 時間未満を分秒、それ以上を時分で表し、丸めの繰り上がりで
+  /// `60.0s` や `60m` を出さない。
+  func testTurnDurationFormatCarriesRoundingIntoNextUnit() {
+    let cases: [(Int, String)] = [
+      (-5, "0.0s"),
+      (14_240, "14.2s"),
+      (59_949, "59.9s"),
+      (59_950, "1m 0s"),
+      (3_599_499, "59m 59s"),
+      (3_599_500, "1h 0m"),
+    ]
+    for (ms, expected) in cases {
+      XCTAssertEqual(
+        HarnessStreamEntryMapper.formatTurnDuration(ms: ms), expected, "\(ms) ms の表記")
+    }
+  }
+
+  /// 完了メタ行は待ち条件なし・報告保留なしの着地完了だけに出し、種別・モデル・所要時間を ` / ` と ` · ` で結ぶ。
+  func testTurnMetaAppearsOnlyForLandedCompletionWithRecordedMeta() {
+    let meta = HarnessTurnMeta(kind: .claude, model: "claude-opus-4-6", durationMs: 14_240)
+    let landed = HarnessStreamEntryMapper.mapOutcome(
+      id: "o1", outcome: .completed(waits: [], reportedTo: nil, held: false, meta: meta))
+    XCTAssertEqual(landed.map(\.kind), [.turnMeta("claude / claude-opus-4-6 · 14.2s")])
+    XCTAssertFalse(landed[0].isTurnAnchor, "完了メタ行はターンジャンプの錨にしない")
+    XCTAssertEqual(
+      HarnessStreamEntryMapper.turnMetaText(
+        HarnessTurnMeta(kind: .codex, model: nil, durationMs: 900)),
+      "codex · 0.9s", "モデル未記録なら種別と所要時間だけを出す")
+
+    let waiting = HarnessStreamEntryMapper.mapOutcome(
+      id: "o2",
+      outcome: .completed(waits: [.child("s2")], reportedTo: nil, held: false, meta: meta))
+    XCTAssertTrue(waiting.isEmpty, "子待ちへ入る途中完了には完了メタを出さない")
+
+    let noMeta = HarnessStreamEntryMapper.mapOutcome(
+      id: "o3", outcome: .completed(waits: [], reportedTo: nil, held: false, meta: nil))
+    XCTAssertTrue(noMeta.isEmpty, "メタ未記録の完了は何も出さない")
+
+    let held = HarnessStreamEntryMapper.mapOutcome(
+      id: "o4", outcome: .completed(waits: [], reportedTo: nil, held: true, meta: meta))
+    XCTAssertFalse(
+      held.contains { if case .turnMeta = $0.kind { true } else { false } },
+      "報告保留の完了には完了メタを出さない")
+  }
+
+  /// 生成中のライブ接続が表示不能へ切り替わり表示内容を消去するとき、ライブキャップと生成中キャレットの
+  /// 粗い真偽も畳む。
+  func testUnavailableSwitchFromLiveStreamingClearsLiveCoarseFlags() throws {
+    typealias Support = HarnessEngineTestSupport
+    let hub = try Support.awaitMain { try await HarnessHub.start(Support.makeOptions()) }
+    defer { Support.shutdown(hub) }
+    let body = HarnessTabBody(
+      conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
+      cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())
+    defer { body.detachForClose() }
+    let stream = HarnessStreamModel(body: body)
+    body.onChange = { [weak stream] change in
+      MainActor.assumeIsolated { stream?.handleBodyChange(change) }
+    }
+    body.attachHub(hub)
+
+    hub.submitHuman("!say 生成中の回答\n!hang")
+    pumpMain(
+      until: { stream.showsLiveStrip && stream.isDisplayedStreaming }, timeout: Support.timeout,
+      "生成中の回答でライブキャップと生成中キャレットが立つ")
+
+    body.binding = .unavailable(.corruptConversation)
+    XCTAssertEqual(stream.liveActivity, .hidden)
+    XCTAssertFalse(stream.showsLiveStrip, "表示不能への切替でライブキャップを畳む")
+    XCTAssertFalse(stream.isDisplayedStreaming, "表示不能への切替で生成中キャレットを消す")
+  }
+
+  /// 問い合わせ 0→1 到着時、空の下書きかつ非変換なら入力欄を畳み、下書きがあるか IME 変換中なら展開を保つ。
+  /// 畳んだ後も予約入力を開閉でき、全解消で入力欄を戻す。
+  func testInquiryArrivalCollapsesEmptyComposerButKeepsDraftOrCompositionExpanded() {
+    let collapsing = Self.liveModel()
+    collapsing.inquiries = [Self.permissionInquiry()]
+    collapsing.syncRuntimeSnapshot()
+    XCTAssertFalse(collapsing.showsComposerInput, "空の下書きで到着したら入力欄を畳む")
+    collapsing.setComposerExpandedDuringInquiry(true)
+    XCTAssertTrue(collapsing.showsComposerInput, "予約入力を明示的に展開できる")
+    collapsing.setComposerExpandedDuringInquiry(false)
+    XCTAssertFalse(collapsing.showsComposerInput)
+    collapsing.inquiries = []
+    collapsing.syncRuntimeSnapshot()
+    XCTAssertTrue(collapsing.showsComposerInput, "全解消で入力欄を戻す")
+
+    let drafting = Self.liveModel()
+    drafting.composer.updateDraftFromUser("次の指示")
+    drafting.inquiries = [Self.permissionInquiry()]
+    drafting.syncRuntimeSnapshot()
+    XCTAssertTrue(drafting.showsComposerInput, "下書き入力中の到着では展開を保つ")
+    XCTAssertEqual(drafting.composer.draft, "次の指示")
+
+    let composing = Self.liveModel()
+    composing.composer.setComposing(true)
+    composing.inquiries = [Self.permissionInquiry()]
+    composing.syncRuntimeSnapshot()
+    XCTAssertTrue(composing.showsComposerInput, "IME 変換中の到着では展開を保つ")
+  }
+
+  /// 経過秒は 1 時間未満を `m:ss`、以上を `h:mm:ss` で表し、開始時刻より前の時刻は 0 に丸める。
+  func testElapsedTimeFormat() {
+    let start = Date(timeIntervalSinceReferenceDate: 0)
+    XCTAssertEqual(HarnessElapsedTimeText.format(since: start, now: start), "0:00")
+    XCTAssertEqual(
+      HarnessElapsedTimeText.format(since: start, now: start.addingTimeInterval(14.9)), "0:14")
+    XCTAssertEqual(
+      HarnessElapsedTimeText.format(since: start, now: start.addingTimeInterval(3_725)), "1:02:05")
+    XCTAssertEqual(
+      HarnessElapsedTimeText.format(since: start, now: start.addingTimeInterval(-3)), "0:00")
+  }
+
+  /// セッション短縮名は親を「親」、子を役割名、役割が無ければ ID とする。状態ピルは `.idle` 以外の 9 状態が
+  /// それぞれ別の文言で判別でき、`.idle` はピルを持たない（休止軸だけで表す）。
+  func testSessionPresentationShortNameAndDistinctStatePills() {
+    let localization = LocalizationStore(language: .ja)
+    XCTAssertEqual(
+      HarnessSessionPresentation.shortName(
+        id: "s1", isRoot: true, role: "planner", localization: localization), "親")
+    XCTAssertEqual(
+      HarnessSessionPresentation.shortName(
+        id: "s2", isRoot: false, role: "reviewer", localization: localization), "reviewer")
+    XCTAssertEqual(
+      HarnessSessionPresentation.shortName(
+        id: "s3", isRoot: false, role: nil, localization: localization), "s3")
+
+    XCTAssertNil(HarnessSessionPresentation.statePill(for: .idle))
+    let states: [HarnessSessionState] = [
+      .connecting, .working, .waitingChild, .waitingParent, .permission, .waitingUser, .done,
+      .failed, .cancelled,
+    ]
+    let labels = states.compactMap { state in
+      HarnessSessionPresentation.statePill(for: state).map { localization.string($0.label) }
+    }
+    XCTAssertEqual(labels.count, states.count, "休止以外の状態はすべて状態ピルを持つ")
+    XCTAssertEqual(Set(labels).count, states.count, "状態ピルの文言で 9 状態を判別できる")
+  }
+
+  private static func rootSession(state: HarnessSessionState) -> HarnessStreamSessionSummary {
+    HarnessStreamSessionSummary(
+      id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+      model: "claude-opus-4-6", state: state, isConnected: true)
+  }
+
+  private static func liveModel() -> HarnessStreamModel {
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [rootSession(state: .working)])
+    model.configurePreviewInteraction(isLive: true, hasRunningTurn: true)
+    return model
+  }
+
+  private static func permissionInquiry() -> HarnessInquiry {
+    HarnessInquiry(
+      id: "p1", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(
+          toolCallId: "tc1", title: "Run",
+          options: [HarnessACPPermissionOption(optionId: "allow", name: "Allow", kind: .allowOnce)])
+      ))
+  }
+}

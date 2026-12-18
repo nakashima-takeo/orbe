@@ -139,8 +139,10 @@ extension WindowController {
         repositoryTarget: target,
         adapterResolver: harnessRuntime.adapterResolver,
         adapterCoordinator: harnessRuntime.adapterCoordinator,
-        cachedModelChoice: { [weak self] kind in
-          self?.harnessRuntime.hubRegistry.cachedModelChoice(for: kind)
+        resolveModelOptions: { [weak self] kind in
+          guard let self else { return .empty }
+          return HarnessModelCatalog.resolveOptions(
+            for: kind, hubRegistry: self.harnessRuntime.hubRegistry)
         },
         canInsertIntoComposer: { [weak self, weak openingWorkspace] in
           guard let self, let openingWorkspace, self.current === openingWorkspace else {
@@ -185,7 +187,7 @@ extension WindowController {
     // カスタム音源の参照集合が変わったので、参照されなくなったファイルを回収する
     // （順序は「新ファイルを書く → ここで設定値を保存 → GC」。パレット・`orb config`・control が共有）。
     if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
-    if let trigger = HarnessAdapterAutoRetryTrigger.from(
+    if let trigger = HarnessSettingsOrAdapterChangeTrigger.from(
       settingID: change.id, scope: scope, workspaceId: target.id)
     {
       MainActor.assumeIsolated {
@@ -199,8 +201,11 @@ extension WindowController {
           if affectsReference {
             harnessRuntime.adapterCoordinator.clearError(for: kind)
           }
+          if scope == .global || target === current {
+            harnessRuntime.usageStore.invalidateAdapterConfiguration(for: kind)
+          }
         }
-        _ = retryEligibleHarnessTabsAfterAdapterChange(trigger)
+        reconcileHarnessTabsAfterChange(trigger)
       }
     }
   }

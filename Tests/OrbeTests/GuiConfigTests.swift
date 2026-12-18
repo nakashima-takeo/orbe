@@ -151,6 +151,7 @@ final class GuiConfigTests: OrbeTestCase {
     case .stringMap: return .stringMap(["file": "/tmp/sample.wav"])
     case .pathTemplate: return .string("~/worktrees/{slug}")
     case .launchCommand(let defaultCommand): return .string(defaultCommand)
+    case .modelName: return .string("claude-opus-4-6")
     }
   }
 

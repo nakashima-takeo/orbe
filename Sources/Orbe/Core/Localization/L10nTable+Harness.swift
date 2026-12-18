@@ -8,7 +8,7 @@ extension L10n {
     .merging(harnessStreamLogTable) { a, _ in a }
 
   private static let harnessShellTable: [L10nKey: (ja: String, en: String)] = [
-    .harnessAgentName: ("ハーネス", "Harness"),
+    .harnessAgentName: ("harness", "harness"),
     .harnessAttentionDeadlock: (
       "子セッションが親の応答待ちで停止しています",
       "Child sessions are waiting for parent response"
@@ -61,30 +61,6 @@ extension L10n {
       "タブを選択すると前回の会話を読み込みます。",
       "Select this tab to load the previous conversation."
     ),
-    .harnessStateConnectingTitle: ("接続中", "Connecting"),
-    .harnessStateConnectingDetail: (
-      "ACP エージェントへ接続しています。",
-      "Connecting to the ACP agent."
-    ),
-    .harnessStateDisconnectedTitle: ("未接続", "Disconnected"),
-    .harnessStateDisconnectedDetail: (
-      "ACP エージェントに接続すると会話を開始できます。",
-      "Connect to an ACP agent to start the conversation."
-    ),
-    .harnessStateNoAdapterTitle: ("ACP アダプタ未導入", "No ACP adapter installed"),
-    .harnessStateNoAdapterDetail: (
-      "利用可能な ACP アダプタが見つかりません。設定画面からアダプタを導入または設定してください。",
-      "No available ACP adapter was found. Install or configure an adapter in Settings."
-    ),
-    .harnessStateKindAdapterMissingTitle: (
-      "%@ 用 ACP アダプタ未導入",
-      "%@ ACP adapter not installed"
-    ),
-    .harnessStateKindAdapterMissingDetail: (
-      "%@ の ACP アダプタが見つかりません。設定画面からアダプタを導入または設定してください。",
-      "The ACP adapter for %@ was not found. Install or configure it in Settings."
-    ),
-    .harnessStateConnectFailedTitle: ("接続失敗", "Connection failed"),
     .harnessStateFatalTitle: ("ACP プロセス終了", "ACP process exited"),
     .harnessStateDbUnavailableTitle: (
       "会話データベース利用不可",
@@ -104,14 +80,10 @@ extension L10n {
       "保存済みの会話を読み込めませんでした。",
       "The saved conversation could not be loaded."
     ),
-    .harnessPendingFirstInputLabel: ("初回送信待機", "Queued first message"),
-    .harnessPendingFirstInputHint: (
-      "接続が完了すると自動で送信されます。",
-      "This message will be sent automatically once connected."
-    ),
-    .harnessActionConnect: ("接続", "Connect"),
     .harnessActionReconnect: ("再接続", "Reconnect"),
     .harnessActionRetry: ("再試行", "Retry"),
+    .harnessActionSwitchModel: ("モデルを切替", "Switch model"),
+    .harnessActionReturnToDraftHelp: ("新しい会話へ戻る", "Return to new conversation"),
     .harnessActionConfigureAdapter: ("ACP アダプタを設定", "Configure ACP adapters"),
     .harnessActionOpenSession: ("開く", "Open"),
     .harnessBannerResuming: (
@@ -131,14 +103,31 @@ extension L10n {
       "%@ ACP adapter not installed (viewing saved history)"
     ),
     .harnessBannerResumeFailed: ("再開失敗: %@", "Resume failed: %@"),
+    .harnessBannerFreshConnectFailed: ("接続失敗: %@", "Connection failed: %@"),
     .harnessBannerFatal: ("ACP プロセス終了: %@", "ACP process exited: %@"),
     .harnessBreadcrumbRootLabel: ("親", "Parent"),
     .harnessBreadcrumbInputHint: ("入力は s1 へ届きます", "Input goes to s1"),
     .harnessBreadcrumbDormant: ("休止", "Suspended"),
+    .harnessSessionStateConnecting: ("接続中", "Connecting"),
+    .harnessSessionStateWorking: ("稼働中", "Running"),
+    .harnessSessionStateWaitingChild: ("子待ち", "Waiting on child"),
+    .harnessSessionStateWaitingParent: ("親待ち", "Waiting on parent"),
+    .harnessSessionStatePermission: ("許可待ち", "Waiting for approval"),
+    .harnessSessionStateWaitingUser: ("確認待ち", "Waiting for input"),
+    .harnessSessionStateDone: ("完了", "Done"),
+    .harnessSessionStateFailed: ("失敗", "Failed"),
+    .harnessSessionStateCancelled: ("中断", "Cancelled"),
     .harnessStreamEmpty: ("まだ履歴はありません。", "No messages yet."),
   ]
 
   private static let harnessStreamLogTable: [L10nKey: (ja: String, en: String)] = [
+    .harnessHandoffSummaryRecentTurns: ("直近 %lld ターンを引き継ぎ", "Carried over the last %lld turns"),
+    .harnessHandoffSummaryChangedFiles: ("変更ファイル %lld 件", "%lld changed files"),
+    .harnessHandoffSummaryChildren: (
+      "継続可能な子エージェント %lld 件", "%lld resumable subagents"
+    ),
+    .harnessHandoffSummaryMore: ("ほか %lld 件", "+%lld more"),
+    .harnessHandoffToggleHelp: ("引き継ぎ要約を開閉（⌃O）", "Toggle the handoff summary (⌃O)"),
     .harnessLogVerbReport: ("報告", "Report"),
     .harnessLogVerbFailed: ("失敗", "Failed"),
     .harnessLogVerbAnswer: ("回答", "Answer"),
@@ -150,6 +139,19 @@ extension L10n {
     .harnessLogVerbConnected: ("接続", "Connected"),
     .harnessLogVerbReleased: ("休止", "Suspended"),
     .harnessLogVerbUndelivered: ("未配信", "Undelivered"),
+    .harnessWorkStepsOne: ("作業 %lld ステップ", "%lld step"),
+    .harnessWorkStepsOther: ("作業 %lld ステップ", "%lld steps"),
+    .harnessWorkThought: ("思考", "Thought"),
+    .harnessWorkThoughtCount: ("思考 %lld 件", "%lld thoughts"),
+    .harnessWorkThinking: ("思考中", "Thinking"),
+    .harnessWorkFailedCount: ("失敗 %lld", "%lld failed"),
+    .harnessTurnSpineRailLabel: ("自分の発言へ移動", "Jump to your messages"),
+    .harnessTurnSpineSegmentLabel: ("発言 %lld: %@", "Message %lld: %@"),
+    .harnessTurnSpineOverflowAbove: ("前の発言 %lld 件", "%lld earlier messages"),
+    .harnessTurnSpineOverflowBelow: ("次の発言 %lld 件", "%lld later messages"),
+    .harnessTurnSpineWaitingCount: ("確認待ち %lld", "%lld waiting"),
+    .harnessTurnSpineStepsOne: ("%lld ステップ", "%lld step"),
+    .harnessTurnSpineStepsOther: ("%lld ステップ", "%lld steps"),
     .harnessLogNoteRunning: ("実行中", "Running"),
     .harnessLogNoteUnknownStatus: ("状態不明", "Unknown"),
     .harnessLogNoteFailed: ("失敗", "Failed"),

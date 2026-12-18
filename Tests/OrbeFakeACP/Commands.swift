@@ -42,6 +42,14 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
       handleCrash(rest: rest)
     case "!session-info":
       handleSessionInfo(server: server, session: session)
+    case "!usage":
+      handleUsage(server: server, sessionId: session.id, rest: rest)
+    case "!claude-rate-limit":
+      handleClaudeRateLimit(server: server, sessionId: session.id, rest: rest)
+    case "!quota-push":
+      handleQuotaPush(server: server, json: rest)
+    case "!quota-release":
+      server.releaseDeferredQuota()
     default:
       break
     }
@@ -327,4 +335,44 @@ private func splitHeadAndTail(_ text: String) -> (String, String) {
   let head = String(trimmed[..<space])
   let tail = String(trimmed[trimmed.index(after: space)...])
   return (head, tail)
+}
+
+/// `!usage <used> <size> [costUsd]`
+private func handleUsage(server: FakeACPServer, sessionId: String, rest: String) {
+  let parts = rest.split(separator: " ").map(String.init)
+  guard parts.count >= 2, let used = Int(parts[0]), let size = Int(parts[1]) else { return }
+  var update: [String: Any] = ["sessionUpdate": "usage_update", "used": used, "size": size]
+  if parts.count >= 3, let amount = Double(parts[2]) {
+    update["cost"] = ["amount": amount, "currency": "USD"]
+  }
+  server.sendUpdate(sessionId: sessionId, update: update)
+}
+
+/// `!claude-rate-limit <type> <utilization> <resetsAtEpoch> [status]`
+private func handleClaudeRateLimit(server: FakeACPServer, sessionId: String, rest: String) {
+  let parts = rest.split(separator: " ").map(String.init)
+  guard parts.count >= 3, let utilization = Double(parts[1]), let resetsAt = Int(parts[2])
+  else { return }
+  let rateLimit: [String: Any] = [
+    "status": parts.count >= 4 ? parts[3] : "allowed",
+    "rateLimitType": parts[0],
+    "utilization": utilization,
+    "resetsAt": resetsAt,
+  ]
+  server.sendUpdate(
+    sessionId: sessionId,
+    update: [
+      "sessionUpdate": "usage_update",
+      "used": 0,
+      "size": 0,
+      "_meta": ["_claude/rateLimit": rateLimit],
+    ]
+  )
+}
+
+/// `!quota-push <json>`（`quota/status_update` 通知の `params`）
+private func handleQuotaPush(server: FakeACPServer, json: String) {
+  guard let params = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+  else { return }
+  server.send(["jsonrpc": "2.0", "method": "quota/status_update", "params": params])
 }

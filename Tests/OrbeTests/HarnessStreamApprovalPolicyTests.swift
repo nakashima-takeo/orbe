@@ -9,7 +9,7 @@ import XCTest
 /// 承認ポリシーの次ターン反映（#34）に関する UI 投影境界——
 /// `HarnessStreamEntryMapper.mapApprovalPolicy` の `appliesOnNextTurn` 写像、
 /// `HarnessStreamModel` の `hasUnappliedStrictApprovalDowngrade`（`.live` / `.preview` / 非ライブ）、
-/// および `WindowController` 承認ポリシーパレットへの `hasRunningNextTurnApprovalSession` 伝播を守る。
+/// および `WindowController` 承認ポリシーポップオーバーへの `hasRunningNextTurnApprovalSession` 伝播を守る。
 @MainActor
 final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
@@ -67,8 +67,8 @@ final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
   }
 
   /// `codex` 進行中ターンでの `.never` → `.ask` 引き下げが `HarnessStreamModel` の
-  /// `hasUnappliedStrictApprovalDowngrade` と `WindowController` 開中パレットの次ターン案内行へ投影され、
-  /// ライブ接続下での旧ターン完了による UI 投影解除・開中パレットライブ同期、非ライブ化解除、
+  /// `hasUnappliedStrictApprovalDowngrade` と `WindowController` 開いているポップオーバーの次ターン反映案内へ投影され、
+  /// ライブ接続下での旧ターン完了による UI 投影解除・開いているポップオーバーのライブ同期、非ライブ化解除、
   /// および `preview` 経路が一貫投影される。
   func testLiveAndPreviewNextTurnApprovalProjectionAndPaletteNoticePropagation() throws {
     let dir = TestScratch.caseDir
@@ -128,28 +128,29 @@ final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
       until: { FileManager.default.fileExists(atPath: flags.ready) }, timeout: Support.timeout)
     XCTAssertFalse(stream.hasUnappliedStrictApprovalDowngrade)
 
-    // パレットを開いたまま .never → .ask 引き下げ → ライブ接続下で警告投影と案内行の下配置を確認。
+    // ポップオーバーを開いたまま .never → .ask 引き下げ → ライブ接続下で警告投影と次ターン反映案内を確認。
     wc.showHarnessApprovalPolicyPalette(for: tab)
     let palette = try XCTUnwrap(wc.model.harnessApprovalPolicyPalette)
-    XCTAssertEqual(palette.render.rows.count, 4, "codex 進行中ターンありで次ターン反映案内行が末尾に出る")
-    XCTAssertEqual(
-      palette.render.rows[3].label,
-      wc.localization.string(.harnessApprovalPaletteNextTurnNotice))
+    XCTAssertTrue(
+      palette.state.hasRunningNextTurnApprovalSession, "codex 進行中ターンありで次ターン反映案内を出す")
 
     let switched = try Support.awaitMain { await hub.setApprovalPolicy(.ask) }
     XCTAssertEqual(switched, .switched(.ask))
     XCTAssertEqual(stream.approvalPolicy, .ask)
     XCTAssertTrue(stream.hasUnappliedStrictApprovalDowngrade)
-    XCTAssertEqual(palette.render.rows.count, 4, "開中パレットもライブ追従で現在値印を更新し案内行を維持")
-    XCTAssertEqual(palette.render.rows[0].label, "● 確認あり")
+    XCTAssertEqual(palette.state.currentPolicy, .ask, "開いているポップオーバーもライブ追従で現在値を更新する")
+    XCTAssertTrue(palette.state.hasRunningNextTurnApprovalSession, "案内を維持する")
 
-    // パレットを開いたままかつライブ接続のまま旧ターン完了 → UI 投影解除と開中パレット案内行消滅を検証。
+    // ポップオーバーを開いたままかつライブ接続のまま旧ターン完了 → UI 投影解除と案内の消滅を検証。
     try Data("1".utf8).write(to: URL(fileURLWithPath: flags.done))
     Support.waitForOutcomes(in: hub, atLeast: 1)
     pumpMain(
-      until: { !stream.hasUnappliedStrictApprovalDowngrade && palette.render.rows.count == 3 },
-      timeout: Support.timeout, "ライブ接続下の旧ターン完了で UI 警告が解除され開中パレット案内行が消える")
-    XCTAssertEqual(palette.render.rows.map(\.label), ["● 確認あり", "  自動判定", "  確認なし"])
+      until: {
+        !stream.hasUnappliedStrictApprovalDowngrade
+          && !palette.state.hasRunningNextTurnApprovalSession
+      },
+      timeout: Support.timeout, "ライブ接続下の旧ターン完了で UI 警告と次ターン反映案内が消える")
+    XCTAssertEqual(palette.state.currentPolicy, .ask)
     wc.dismissPalette()
   }
 

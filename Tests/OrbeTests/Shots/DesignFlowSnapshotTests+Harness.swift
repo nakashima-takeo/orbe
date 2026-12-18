@@ -1,18 +1,18 @@
 import AppKit
+import OrbeTestSupport
 import SwiftUI
 import XCTest
 
 @testable import Orbe
 
-/// ハーネス単一ストリーム UI の振る舞いスナップショット（ログ開閉・子セッション切替・ターンジャンプ・確認ドック・入力欄・補助パレット）。
+/// ハーネス単一ストリーム UI の振る舞いスナップショット（ログ開閉・子セッション切替・ターンジャンプ・確認ドック・入力欄・カード直結ポップオーバー・親ハンドオフ境界線）。
 extension DesignFlowSnapshotTests {
-  /// 個別クリックによる diff 展開 → `⌃O` 全展開 → `⌃O` 全折りたたみ。
+  /// 単一 diff ステップの作業まとめ行クリックによる詳細直出し → `⌃O` 全展開 → `⌃O` 全折りたたみ。
   func testHarnessStreamLogs() throws {
     let model = DesignSceneFixtures.harnessRichStreamModel()
     let diffLogId = try XCTUnwrap(
-      model.displayedCommittedItems.first { item in
-        if case .log(let log) = item.kind { return log.diffStats != nil }
-        return false
+      model.displayedItems.workGroups.first {
+        $0.usesSingleStepDirectBody && $0.totalDiffStats != nil
       }?.id)
     try flow(
       "harness_stream_logs", size: NSSize(width: 920, height: 680),
@@ -150,22 +150,42 @@ extension DesignFlowSnapshotTests {
     )
   }
 
-  private struct InteractiveFlowStep {
+  struct InteractiveFlowStep {
     let label: String
     let action: () -> Void
     var ready: (() -> Bool)?
   }
 
-  private func runInteractiveHarnessFlow(
+  /// 実窓で撮る flow の対象（出力名・モデル・初期焦点・サイズ・外観）。
+  struct InteractiveFlowTarget {
+    let name: String
+    let model: HarnessStreamModel
+    let focus: HarnessFocusCoordinator.ActiveFocus
+    let size: NSSize
+    var dark = true
+  }
+
+  func runInteractiveHarnessFlow(
     name: String,
     model: HarnessStreamModel,
     focus: HarnessFocusCoordinator.ActiveFocus,
     size: NSSize,
     steps: [InteractiveFlowStep]
   ) throws {
-    let appearance = NSAppearance(named: .darkAqua)
-    let host = NSHostingView(
-      rootView: harnessInteractiveFlowStage(model).frame(width: size.width, height: size.height))
+    try runInteractiveHarnessFlow(
+      InteractiveFlowTarget(name: name, model: model, focus: focus, size: size),
+      root: harnessFlowStage(model), steps: steps)
+  }
+
+  /// 実窓に `root` を載せ、焦点を `focus` に置いてから手順ごとに撮る。Light は `_light` を付けた名前で書く。
+  func runInteractiveHarnessFlow<Root: View>(
+    _ target: InteractiveFlowTarget, root: Root, steps: [InteractiveFlowStep]
+  ) throws {
+    let (name, model, focus, size, dark) = (
+      target.name, target.model, target.focus, target.size, target.dark
+    )
+    let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    let host = NSHostingView(rootView: root.frame(width: size.width, height: size.height))
     host.frame = NSRect(origin: .zero, size: size)
     host.appearance = appearance
     let window = OrbeWindowFake(
@@ -206,91 +226,121 @@ extension DesignFlowSnapshotTests {
       host.layoutSubtreeIfNeeded()
       let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
       host.cacheDisplay(in: host.bounds, to: rep)
-      let url = dir.appendingPathComponent(String(format: "%@_%02d_%@.png", name, idx, step.label))
+      let url = dir.appendingPathComponent(
+        String(format: "%@_%02d_%@%@.png", name, idx, step.label, dark ? "" : "_light"))
       try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
       print("[flow] wrote \(url.path)")
     }
   }
 
-  /// `model` パレット絞り込み・エラー表示 → `sessions` パレット選択切替。
+  /// モデルポップオーバーの絞り込み・`<cli> <ID>` 指定・拒否エラー → `sessions` ポップオーバーの選択移動。
   func testHarnessPalettesFlow() throws {
-    let size = NSSize(width: 680, height: 520)
-    let modelPalette = DesignSceneFixtures.harnessModelPaletteModel(withError: false)
-    let sessionsPalette = DesignSceneFixtures.harnessSessionsPaletteModel(activeSessionId: "s1")
-    var showsSessions = false
+    let size = NSSize(width: 920, height: 680)
+    let store = DesignSceneFixtures.harnessPreviewUsageStore()
+    let stream = DesignSceneFixtures.harnessUsageStreamModel(usageStore: store)
+    let modelPalette = DesignSceneFixtures.harnessModelPopoverModel(usageStore: store)
+    let sessionsPalette = HarnessSessionsPaletteModel(
+      workspaceId: UUID(), tabId: 1,
+      snapshot: .init(sessions: stream.sessions, inquiries: [], activeSessionId: "s1"))
+    let anchor = HarnessPopoverShotAnchor(stream: stream, kind: .model)
     try flow(
       "harness_palettes_flow", size: size,
       render: {
-        harnessPaletteFlowStage(
-          showsSessions ? sessionsPalette.render : modelPalette.render,
-          canvas: size
-        )
+        HarnessPopoverShotStage(stream: stream, anchor: anchor) { maxHeight in
+          if anchor.kind == .sessions {
+            HarnessSessionsPopoverCard(model: sessionsPalette, maxHeight: maxHeight)
+          } else {
+            HarnessModelPopoverCard(model: modelPalette, maxHeight: maxHeight)
+          }
+        }
       },
+      until: { anchor.isShown }, appearances: [true, false],
       steps: [
         ("model_open", {}),
-        (
-          "model_filter",
-          {
-            modelPalette.render.query = "sonnet"
-            modelPalette.render.onQueryChange()
-          }
-        ),
+        ("model_filter", { modelPalette.query = "sonnet" }),
+        ("model_scoped_custom", { modelPalette.query = "agy gemini-3-pro" }),
         (
           "model_error",
           {
-            modelPalette.render.query = ""
-            modelPalette.render.onQueryChange()
-            modelPalette.setError("ターン進行中のためモデルを切り替えられません。")
+            modelPalette.query = ""
+            modelPalette.applyExternalResult(.rejected("親 CLI を切り替えられませんでした。"))
           }
         ),
-        ("sessions_open", { showsSessions = true }),
+        ("sessions_open", { anchor.kind = .sessions }),
         (
           "sessions_move",
-          {
-            sessionsPalette.render.move(1)
-            sessionsPalette.render.move(1)
-          }
+          { sessionsPalette.move(1) }
         ),
       ])
   }
 
-  /// 承認ポリシーパレット（選択移動・次ターン反映案内・拒否エラー・切替中ブロック）。
+  /// 承認ポリシーポップオーバー（選択移動・次ターン反映案内・拒否エラー・切替中ブロック）。
   func testHarnessApprovalPolicyPaletteFlow() throws {
-    let paletteSize = NSSize(width: 680, height: 520)
-    let palette = DesignSceneFixtures.harnessApprovalPolicyPaletteModel(currentPolicy: .auto)
+    let size = NSSize(width: 920, height: 680)
+    let stream = DesignSceneFixtures.harnessUsageStreamModel()
+    let stub = HarnessApprovalPolicyTargetStub(currentPolicy: .auto)
+    let palette = stub.makePalette()
+    let anchor = HarnessPopoverShotAnchor(stream: stream, kind: .approvalPolicy)
     try flow(
-      "harness_approval_policy_palette_flow", size: paletteSize,
-      render: { harnessPaletteFlowStage(palette.render, canvas: paletteSize) },
+      "harness_approval_policy_palette_flow", size: size,
+      render: {
+        HarnessPopoverShotStage(stream: stream, anchor: anchor) {
+          HarnessApprovalPolicyPopoverCard(model: palette, maxHeight: $0)
+        }
+      },
+      until: { anchor.isShown }, appearances: [true, false],
       steps: [
         ("open_auto", {}),
-        ("select_never", { palette.render.move(1) }),
+        ("select_never", { palette.move(1) }),
         (
           "next_turn_notice",
           {
-            palette.update(
-              snapshot: .init(
-                kind: .codex, currentPolicy: .never, blocker: nil,
-                hasRunningNextTurnApprovalSession: true))
+            stub.state = HarnessApprovalPolicyTargetState(
+              kind: .codex, currentPolicy: .auto, blocker: nil,
+              hasRunningNextTurnApprovalSession: true)
+            palette.sync()
           }
         ),
         (
           "rejected_error",
-          { palette.setError("親セッション（codex）は承認ポリシー「確認なし」に対応するモードを備えていません。") }
+          {
+            stub.results = [
+              .rejected("親セッション（codex）は承認ポリシー「Allow all」に対応するモードを備えていません。")
+            ]
+            palette.activate()
+            pumpMain(until: { palette.lastError != nil })
+          }
         ),
         (
           "blocked_switching",
           {
-            palette.setError(nil)
-            palette.update(
-              snapshot: .init(
-                kind: .codex, currentPolicy: .auto, blocker: .switching,
-                hasRunningNextTurnApprovalSession: true))
+            stub.setBlocker(.switching)
+            palette.sync()
           }
         ),
       ])
   }
 
-  /// 確認ドックからの `確認なし` 昇格および `codex` 進行中ターン引き下げ時の次ターン反映注意ピル遷移。
+  /// 親ハンドオフ境界線の折りたたみ → クリック展開 → `⌃O` 全折りたたみ。
+  func testHarnessHandoffDividerFlow() throws {
+    let model = DesignSceneFixtures.harnessHandoffStreamModel()
+    let handoffId = try XCTUnwrap(
+      model.displayedItems.first { item in
+        if case .parentHandoff = item.kind { return true }
+        return false
+      }?.id)
+    try flow(
+      "harness_handoff_divider_flow", size: NSSize(width: 920, height: 680),
+      render: { harnessFlowStage(model) }, appearances: [true, false],
+      steps: [
+        ("collapsed", {}),
+        ("expanded", { model.toggleLogExpanded(handoffId) }),
+        ("expand_all", { model.toggleExpandAllLogs() }),
+        ("collapse_all", { model.toggleExpandAllLogs() }),
+      ])
+  }
+
+  /// 確認ドックからの `Allow all` 昇格および `codex` 進行中ターン引き下げ時の次ターン反映注意ピル遷移。
   func testHarnessApprovalPolicyDockFlow() throws {
     let model = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: [DesignSceneFixtures.harnessSamplePermissionInquiry()],
@@ -343,24 +393,6 @@ extension DesignFlowSnapshotTests {
 
   private func harnessFlowStage(_ model: HarnessStreamModel) -> some View {
     HarnessTabScreenView(model: model)
-      .environment(\.chromeTranslucency, ChromeTranslucency())
-      .environment(\.localization, LocalizationStore(language: .ja))
-      .environment(\.chromeFontResolver, ChromeFontResolver())
-  }
-
-  private func harnessInteractiveFlowStage(_ model: HarnessStreamModel) -> some View {
-    HarnessTabScreenView(
-      model: model,
-      dock: { HarnessInquiryDockView(model: model.inquiryDock, stream: model) },
-      footer: { HarnessComposerFooterView(model: model.composer, stream: model) }
-    )
-    .environment(\.chromeTranslucency, ChromeTranslucency())
-    .environment(\.localization, LocalizationStore(language: .ja))
-    .environment(\.chromeFontResolver, ChromeFontResolver())
-  }
-
-  private func harnessPaletteFlowStage(_ palette: PaletteModel, canvas: NSSize) -> some View {
-    paletteOverlaySnapshot(palette, canvas: canvas)
       .environment(\.chromeTranslucency, ChromeTranslucency())
       .environment(\.localization, LocalizationStore(language: .ja))
       .environment(\.chromeFontResolver, ChromeFontResolver())

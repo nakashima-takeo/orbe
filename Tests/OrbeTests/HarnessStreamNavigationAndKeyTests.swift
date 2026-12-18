@@ -100,9 +100,9 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
 
     // 親 s1 は .human と .skill のみターン起点（.fromParent は非起点）。
     XCTAssertEqual(model.displayedTurnAnchorIDs.count, 2, "親 s1 のターン起点は human + skill の 2 件")
-    let turn1BodyIdx = try XCTUnwrap(
-      model.displayedCommittedItems.first { $0.turnIndex == 1 && !$0.isTurnAnchor }?.displayIndex)
-    model.updateItemVisibility(displayIndex: turn1BodyIdx, isVisible: true, in: "s1")
+    let turn1BodyId = try XCTUnwrap(
+      model.displayedItems.first { $0.turnIndex == 1 && !$0.isTurnAnchor }?.id)
+    model.updateItemVisibility(itemId: turn1BodyId, isVisible: true, in: "s1")
 
     // 連打: 途中から .previous → ターン 1 先頭、続けて .previous → ターン 0 先頭、さらに .previous → 0 クランプ。
     model.jumpTurn(.previous)
@@ -126,7 +126,7 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     model.inspectSession("s2")
     XCTAssertEqual(model.displayedTurnAnchorIDs.count, 2, "子 s2 のターン起点は fromParent の 2 件")
     XCTAssertEqual(
-      model.scrollTracker(for: "s1").visibleDisplayIndices, [turn1BodyIdx],
+      model.scrollTracker(for: "s1").visibleItemIDs, [turn1BodyId],
       "セッション切替後も親 s1 の可視追跡状態が独立保持される")
   }
 
@@ -178,13 +178,43 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     XCTAssertNil(model.inspectedSessionId, "閲覧中セッション消滅時は親 s1 へ戻る")
     XCTAssertNil(model.scrollTracker(for: "s1").lastJumpedTurnIndex, "親復帰時にターンカーソルをクリアする")
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "親復帰時に旧スクロール要求をクリアする")
-    if case .assistantMessage(let blocks)? = model.displayedPendingItems.first?.kind {
+    if case .assistantMessage(let blocks)? = model.displayedItems.first(where: {
+      $0.id == "p-message-0"
+    })?.kind {
       XCTAssertEqual(blocks.first?.text.string, "親の進行中出力", "親復帰時に親の進行中出力を再構築する")
     } else {
       XCTFail("親復帰後に親 s1 の進行中出力が表示されるべき")
     }
 
     try verifyPendingFocusInquiryConsumedOnModelInit()
+  }
+
+  /// パンくずの祖先ノードも閲覧中ノードと同じ休止定義で `isSuspended` を持ち、休止中の親・中間親だけが
+  /// 休止になり、作業中・接続中の祖先は休止にならない。
+  func testBreadcrumbAncestorsKeepSuspendedAxis() {
+    func session(
+      _ id: String, seq: Int, parentId: String?, state: HarnessSessionState, isConnected: Bool
+    ) -> HarnessStreamSessionSummary {
+      HarnessStreamSessionSummary(
+        id: id, seq: seq, kind: .claude, parentId: parentId, role: nil, roleSource: nil,
+        model: nil, state: state, isConnected: isConnected)
+    }
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      sessions: [
+        session("s1", seq: 1, parentId: nil, state: .idle, isConnected: false),
+        session("s2", seq: 2, parentId: "s1", state: .working, isConnected: true),
+        session("s3", seq: 3, parentId: "s2", state: .idle, isConnected: false),
+        session("s4", seq: 4, parentId: "s3", state: .connecting, isConnected: false),
+        session("s5", seq: 5, parentId: "s4", state: .working, isConnected: true),
+      ]
+    )
+    model.inspectSession("s5")
+    XCTAssertEqual(model.breadcrumbs.map(\.id), ["s1", "s2", "s3", "s4", "s5"])
+    XCTAssertEqual(model.breadcrumbs.map(\.isCurrent), [false, false, false, false, true])
+    XCTAssertEqual(
+      model.breadcrumbs.map(\.isSuspended), [true, false, true, false, false],
+      "休止中の親・中間親だけが休止になり、作業中・接続中の祖先と閲覧中ノードは休止にならない")
   }
 
   /// `HarnessStreamKeyAction` は `keyEquivalent`（`⌘⌥↑↓`）と `localKeyDown`（`⌥↑↓`・`⌃O`）を排他分離し、

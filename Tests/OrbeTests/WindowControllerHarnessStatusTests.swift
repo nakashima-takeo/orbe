@@ -138,7 +138,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(row.inquirySessionId, head.sessionId)
     XCTAssertEqual(row.inquiryCount, 2)
     XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.state, .waiting)
-    XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.name, "ハーネス")
+    XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.name, "harness")
 
     // focusAttentionRow: 実ストリームモデル結線後は即時セッション切替＋問い合わせフォーカストークン発行を行う。
     let streamModel = try XCTUnwrap(body.hostView.streamModel)
@@ -234,7 +234,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     pumpMain(until: { harnessTab.agentState == "done" }, "親失敗 done 到達")
     wc.flushChrome()
     XCTAssertEqual(wc.attentionStore.rows.first?.message, "ターンが失敗しました")
-    XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.name, "ハーネス")
+    XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.name, "harness")
 
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
     let soundsBefore = sound.played.count
@@ -249,7 +249,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     wire.barrier()
 
     XCTAssertEqual(wc.attentionStore.rows.first?.message, "Turn failed")
-    XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.name, "Harness")
+    XCTAssertEqual(wc.worktreeAgents.agents[repo.root]?.name, "harness")
     XCTAssertEqual(sound.played.count, soundsBefore, "言語切替で追加通知音は鳴らない")
   }
 }

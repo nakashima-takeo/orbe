@@ -11,6 +11,7 @@ final class FakeACPServer {
   private var sessions: [String: FakeSession] = [:]
   private var nextClientRequestId = 1
   private var pendingResponses: [Int: (NSCondition, [String: Any]?)] = [:]
+  let deferredQuotaRequests = FakeDeferredQuotaRequests()
 
   init(config: FakeACPConfig) {
     self.config = config
@@ -130,6 +131,9 @@ final class FakeACPServer {
       if let sessionId = params["sessionId"] as? String {
         session(for: sessionId)?.markCancelled()
       }
+    case "quota/status":
+      guard let id else { return }
+      handleQuotaStatus(id: id)
     default:
       if let id { sendError(id: id, code: -32601, message: "method not found: \(method)") }
     }
@@ -163,6 +167,9 @@ final class FakeACPServer {
       }
     }
     agentCaps["sessionCapabilities"] = sessionCaps
+    if config.quotaJSON != nil || config.quotaErrorCode != nil {
+      agentCaps["quota"] = [String: Any]()
+    }
     return [
       "protocolVersion": 1,
       "agentCapabilities": agentCaps,

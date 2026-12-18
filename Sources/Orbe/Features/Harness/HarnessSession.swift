@@ -14,16 +14,20 @@ struct HarnessInboxItem: Equatable, Sendable {
 
 final class HarnessTurnState {
   let startedApprovalMode: String?
+  let startedAt: Date
+  let startedUptime: TimeInterval
   var cancelled: HarnessCancelCause?
   var forcedFailureReason: String?
 
-  init(startedApprovalMode: String?) {
+  init(startedApprovalMode: String?, startedAt: Date, startedUptime: TimeInterval) {
     self.startedApprovalMode = startedApprovalMode
+    self.startedAt = startedAt
+    self.startedUptime = startedUptime
   }
 }
 
 enum HarnessTurnResult: Equatable {
-  case completed
+  case completed(HarnessTurnMeta)
   case cancelled(HarnessCancelCause)
   case failed(String)
 }
@@ -39,6 +43,8 @@ protocol HarnessSessionHost: AnyObject {
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
   var processTiming: HarnessProcess.Timing { get }
+  var now: () -> Date { get }
+  var monotonicNow: () -> TimeInterval { get }
 
   func makeToolExposure(
     for session: HarnessSession,
@@ -50,7 +56,7 @@ protocol HarnessSessionHost: AnyObject {
     for session: HarnessSession
   ) async -> HarnessACPPermissionOutcome
   func onSessionCommitted(_ session: HarnessSession, entries: [HarnessEntry])
-  func onSessionPendingChanged(_ session: HarnessSession)
+  func onSessionPendingChanged(_ session: HarnessSession, emitsLiveProgress: Bool)
   func onSessionStateChanged(_ session: HarnessSession)
   func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
@@ -60,6 +66,8 @@ protocol HarnessSessionHost: AnyObject {
   func onRootApprovalPolicyDowngraded(to policy: HarnessApprovalPolicy)
   func onTopSessionExited(_ reason: HarnessACPExitReason)
   func onRootStartingInboxEnqueued()
+  func onSessionContextUsageChanged(_ session: HarnessSession)
+  func onSessionUsageSignal(_ signal: HarnessUsageSignal)
 }
 
 /// 単一 ACP セッション（親は常駐、子・孫は自動休止して `session/resume` で復元）。
@@ -72,20 +80,49 @@ final class HarnessSession {
     let parent: HarnessSession?
     let roleIdentity: HarnessRoleIdentity?
     let requestedInitialModel: String?
+    let requestedInitialModelMode: HarnessACPInitialModelMode
     let restoredModel: String?
     let restoredAgentSessionId: String?
     let restoredEntries: [HarnessEntry]
     let initialRoleDefinition: HarnessRoleDefinition?
+
+    init(
+      id: String,
+      seq: Int,
+      kind: HarnessAgentKind,
+      parent: HarnessSession?,
+      roleIdentity: HarnessRoleIdentity?,
+      requestedInitialModel: String?,
+      requestedInitialModelMode: HarnessACPInitialModelMode = .required,
+      restoredModel: String?,
+      restoredAgentSessionId: String?,
+      restoredEntries: [HarnessEntry],
+      initialRoleDefinition: HarnessRoleDefinition?
+    ) {
+      self.id = id
+      self.seq = seq
+      self.kind = kind
+      self.parent = parent
+      self.roleIdentity = roleIdentity
+      self.requestedInitialModel = requestedInitialModel
+      self.requestedInitialModelMode = requestedInitialModelMode
+      self.restoredModel = restoredModel
+      self.restoredAgentSessionId = restoredAgentSessionId
+      self.restoredEntries = restoredEntries
+      self.initialRoleDefinition = initialRoleDefinition
+    }
   }
 
   let id: String
   let seq: Int
-  let kind: HarnessAgentKind
+  /// 担当 CLI。親 `s1` の親ハンドオフ確定時だけ差し替わる（子・孫は生成時に固定）。
+  var kind: HarnessAgentKind
   weak var parent: HarnessSession?
   let roleIdentity: HarnessRoleIdentity?
   let transcript: HarnessTranscript
 
   var requestedInitialModel: String?
+  let requestedInitialModelMode: HarnessACPInitialModelMode
   var initialRoleDefinition: HarnessRoleDefinition?
   var currentModel: String?
   var agentSessionId: String?
@@ -94,6 +131,7 @@ final class HarnessSession {
   var waits: [HarnessWait] = []
   var heldReports: [String] = []
   var turn: HarnessTurnState?
+  var activityStartedAt: Date?
   var opening = false
   var openCancelled = false
   var isModelSwitching = false
@@ -104,16 +142,21 @@ final class HarnessSession {
   var hasFailedInitialConnect = false
   var connection: HarnessACPConnection?
   var mcpServer: HarnessMCPServer?
-  var closingConnections: [HarnessACPConnection] = []
+  var closingConnections: [ClosingConnection] = []
   var closingMCPServers: [HarnessMCPServer] = []
   var closeConnectionWaiters: [CheckedContinuation<Void, Never>] = []
   var connectionToken: UInt64 = 0
+  var lastAllocatedConnectionToken: UInt64 = 0
+  var inFlightHandoff: InFlightHandoff?
+  var handoffSettleWaiters: [CheckedContinuation<Void, Never>] = []
   var activeConnectCount = 0
   var connectTask: Task<HarnessACPConnection, Error>?
   var pumpTask: Task<Void, Never>?
   var stopTask: Task<Void, Never>?
   var openContinuation: CheckedContinuation<Void, Error>?
   var latestModelChoice: HarnessModelChoice?
+  /// 直近の `usage_update` によるコンテキスト使用量（非永続。親ハンドオフ確定で消える）。
+  var contextUsage: HarnessContextUsage?
   weak var host: HarnessSessionHost?
 
   init(config: Config, host: HarnessSessionHost) {
@@ -123,6 +166,7 @@ final class HarnessSession {
     self.parent = config.parent
     self.roleIdentity = config.roleIdentity
     self.requestedInitialModel = config.requestedInitialModel
+    self.requestedInitialModelMode = config.requestedInitialModelMode
     self.initialRoleDefinition = config.initialRoleDefinition
     self.currentModel = config.restoredModel
     self.agentSessionId = config.restoredAgentSessionId
@@ -149,10 +193,9 @@ final class HarnessSession {
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
   var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
 
-  /// 起動・稼働・終了処理（`cancelReconnecting` 後の `conn.close()` 待機を含む）でアダプタを使用中か。
+  /// 起動・稼働・終了処理（`cancelReconnecting` 後の `conn.close()` 待機・親ハンドオフ接続を含む）でアダプタを使用中か。
   var isAdapterInUse: Bool {
-    process != .none || opening || connection != nil || !closingConnections.isEmpty
-      || connectTask != nil || activeConnectCount > 0
+    isPrimaryConnectionInUse || !closingConnections.isEmpty || inFlightHandoff != nil
   }
 
   /// 初回接続の完了前に中断・撤去されるべき未接続の子セッションかどうか。
@@ -165,8 +208,11 @@ final class HarnessSession {
       || (!isRoot && agentSessionId == nil && process == .none && !opening && !hasStartingInbox)
   }
 
+  /// 主接続、または親ハンドオフの新 CLI 接続を確立中か（10 値状態の接続中と連続稼働の共通条件）。
+  var isConnecting: Bool { process == .connecting || isHandoffInProgress }
+
   func state(hasPermission: Bool) -> HarnessSessionState {
-    if process == .connecting { return .connecting }
+    if isConnecting { return .connecting }
     if turn != nil { return hasPermission ? .permission : .working }
     if !stopped, process == .ready, hasStartingInbox { return .working }
     if !stopped, opening || hasStartingInbox { return .connecting }
@@ -179,7 +225,7 @@ final class HarnessSession {
       return .failed
     case .cancelled, .outcome(.cancelled):
       return .cancelled
-    case .outcome(.completed(_, let reportedTo, _)) where !isRoot && reportedTo != nil:
+    case .outcome(.completed(_, let reportedTo, _, _)) where !isRoot && reportedTo != nil:
       return .done
     default:
       return .idle
@@ -319,11 +365,12 @@ final class HarnessSession {
 
   func cancelConnectTask() {
     connectTask?.cancel()
+    inFlightHandoff?.prepared.task.cancel()
   }
 
   func cancelReconnecting() {
     guard !isRoot, agentSessionId != nil, process == .connecting else { return }
-    connectionToken &+= 1
+    advanceConnectionToken()
     connectTask?.cancel()
     connectTask = nil
     process = .none
@@ -335,17 +382,17 @@ final class HarnessSession {
     failOpen(HarnessHubError.hubClosed)
   }
 
-  func emitEffect(_ effect: HarnessTranscript.Effect) {
+  func emitEffect(_ effect: HarnessTranscript.Effect, emitsLiveProgress: Bool = true) {
     guard let host, !host.isClosing else { return }
     if !effect.appended.isEmpty {
       host.onSessionCommitted(self, entries: effect.appended)
     }
     if effect.pendingChanged {
-      host.onSessionPendingChanged(self)
+      host.onSessionPendingChanged(self, emitsLiveProgress: emitsLiveProgress)
     }
   }
 
-  private static func isUserWait(_ wait: HarnessWait) -> Bool {
+  static func isUserWait(_ wait: HarnessWait) -> Bool {
     if case .user = wait { return true }
     return false
   }

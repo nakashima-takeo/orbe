@@ -56,7 +56,7 @@ struct HarnessInquiryQuestionView: View {
           } label: {
             HStack(spacing: Theme.Space.tick) {
               Text(verbatim: title)
-                .font(Font.theme.harnessMeta)
+                .font(Font.theme.harnessInquirySource)
                 .foregroundStyle(isCurrent ? Color.theme.textPrimary : Color.theme.textMuted)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -78,7 +78,6 @@ struct HarnessInquiryQuestionView: View {
       }
     }
     .scrollIndicators(.never)
-    .padding(.leading, Theme.Layout.harnessInquiryIndent)
   }
 
   private func optionsList(
@@ -289,7 +288,7 @@ extension HarnessInquiryQuestionView {
           .fixedSize(horizontal: false, vertical: true)
         if safeQuestion.truncated {
           Text(localization.string(.harnessInquiryTruncatedContent))
-            .font(Font.theme.harnessMeta)
+            .font(Font.theme.harnessInquirySource)
             .foregroundStyle(Color.theme.harnessTextSubtle)
         }
       }
@@ -298,7 +297,6 @@ extension HarnessInquiryQuestionView {
     .id(questionIndex)
     .frame(maxHeight: Theme.Layout.harnessInquiryQuestionMaxHeight)
     .fixedSize(horizontal: false, vertical: true)
-    .padding(.leading, Theme.Layout.harnessInquiryIndent)
   }
 
   @ViewBuilder
@@ -355,9 +353,10 @@ extension HarnessInquiryQuestionView {
 
     return HStack(spacing: Theme.Space.step) {
       Text(verbatim: hint)
-        .font(Font.theme.harnessMeta)
+        .font(Font.theme.harnessInquirySource)
         .foregroundStyle(Color.theme.harnessTextSubtle)
         .lineLimit(1)
+        .truncationMode(.tail)
       Spacer(minLength: Theme.Space.step)
       Button {
         model.triggerPrimaryQuestionButton()
@@ -380,7 +379,6 @@ extension HarnessInquiryQuestionView {
       .buttonStyle(.plain)
       .disabled(!isEnabled)
     }
-    .padding(.leading, Theme.Layout.harnessInquiryIndent)
   }
 
   private func isRowHighlighted(

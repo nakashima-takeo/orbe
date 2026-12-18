@@ -10,6 +10,7 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
   case plural(count: Int, one: L10nKey, other: L10nKey)
   case formatGroupProgress(L10nKey, String, Int, Int)
   case joined(separator: String, [HarnessDisplayText])
+  case adapterError(HarnessAdapterError)
 
   func resolve(with localization: LocalizationStore) -> String {
     switch self {
@@ -30,6 +31,8 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
     case .joined(let separator, let parts):
       parts.map { $0.resolve(with: localization) }.filter { !$0.isEmpty }.joined(
         separator: separator)
+    case .adapterError(let error):
+      error.localizedMessage(localization.language)
     }
   }
 }
@@ -45,9 +48,8 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
   let state: HarnessSessionState
   let isConnected: Bool
 
-  /// 実行プロセスが未接続かつ接続中・作業中以外の休止状態か。
   var isSuspended: Bool {
-    !isConnected && state != .connecting && state != .working
+    HarnessSessionPresentation.isSuspended(state: state, isConnected: isConnected)
   }
 
   init(
@@ -117,11 +119,6 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
 
 enum HarnessStatePanelKind: Equatable {
   case dormant
-  case connecting(pendingFirstInput: String?)
-  case freshDisconnected(pendingFirstInput: String?)
-  case adapterMissing(kind: HarnessAgentKind?, pendingFirstInput: String?)
-  case adapterSetupRequired(kind: HarnessAgentKind?, message: String, pendingFirstInput: String?)
-  case connectFailed(message: String, pendingFirstInput: String?)
   case fatal(reason: String)
   case unavailable(HarnessTabUnavailableReason)
 }
@@ -133,10 +130,19 @@ struct HarnessStreamBanner: Equatable {
     case danger
   }
 
+  /// 主・副テキストボタンのアクション。
   enum Action: Equatable {
     case configureAdapter(HarnessAgentKind?)
     case retryConnect
+    case retryFreshSubmit
+    case openModelPalette
     case reconnect
+  }
+
+  /// 右端の閉じるボタンのアクション。
+  enum DismissAction: Equatable {
+    case dismissTransientError
+    case returnToDraft
   }
 
   let tone: Tone
@@ -144,11 +150,36 @@ struct HarnessStreamBanner: Equatable {
   let message: HarnessDisplayText
   let primaryAction: Action?
   let secondaryAction: Action?
+  let dismissAction: DismissAction?
+
+  init(
+    tone: Tone,
+    isConnecting: Bool,
+    message: HarnessDisplayText,
+    primaryAction: Action?,
+    secondaryAction: Action?,
+    dismissAction: DismissAction? = nil
+  ) {
+    self.tone = tone
+    self.isConnecting = isConnecting
+    self.message = message
+    self.primaryAction = primaryAction
+    self.secondaryAction = secondaryAction
+    self.dismissAction = dismissAction
+  }
 }
 
 enum HarnessStreamScreenMode: Equatable {
   case statePanel(HarnessStatePanelKind)
+  case draft
   case stream(banner: HarnessStreamBanner?)
+
+  var isStatePanel: Bool {
+    if case .statePanel = self { return true }
+    return false
+  }
+
+  var isDraft: Bool { self == .draft }
 
   var isStream: Bool {
     if case .stream = self { return true }
@@ -169,11 +200,13 @@ struct HarnessSessionMeta: Equatable {
   let repoName: String
 }
 
+/// パンくずの 1 ノード。状態（`state`）と休止（`isSuspended`）は直交 2 軸として保持する。
 struct HarnessBreadcrumbCrumb: Identifiable, Equatable {
   let id: String
   let targetSessionId: String?
   let label: HarnessDisplayText
   let meta: String?
+  let state: HarnessSessionState
   let isSuspended: Bool
   let isCurrent: Bool
 }
@@ -213,21 +246,52 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   let bodyBlocks: [BodyBlock]
 
   var isExpandable: Bool { !bodyBlocks.isEmpty }
+
+  /// 同じ内容で ID だけを差し替えた複製（作業グループ内のステップ ID 採番用）。
+  func withId(_ newId: String) -> HarnessStreamLogItem {
+    HarnessStreamLogItem(
+      id: newId, dot: dot, verb: verb, main: main, diffStats: diffStats, note: note,
+      openSessionId: openSessionId, isWarningEmphasis: isWarningEmphasis, bodyBlocks: bodyBlocks)
+  }
 }
 
 struct HarnessStreamItem: Identifiable, Equatable {
   enum Kind: Equatable {
     case userTurn(skill: String?, text: String)
-    case thought(text: String)
     case assistantMessage(blocks: [PrCommentBlock])
     case log(HarnessStreamLogItem)
+    case workGroup(HarnessWorkGroup)
+    /// 着地完了ターン末尾の静かな 1 行メタ（`<cli> / <model> · <所要時間>`）。
+    case turnMeta(String)
+    /// 別 CLI への親ハンドオフの境界線（開くと引き継ぎ要約）。
+    case parentHandoff(HarnessParentHandoffItem)
   }
 
   let id: String
-  let displayIndex: Int?
   let turnIndex: Int?
   let isTurnAnchor: Bool
   let kind: Kind
+}
+
+/// 親ハンドオフで引き継いだ、続きを開ける子セッション。
+struct HarnessParentHandoffChildItem: Identifiable, Equatable, Sendable {
+  let id: String
+  let role: String
+  let modelLabel: String
+  /// 会話内に残っていて開けるか。
+  let canOpen: Bool
+}
+
+/// 親ハンドオフの境界線（`<旧 CLI · モデル> → <新 CLI · モデル>`）と引き継ぎ要約。表示文字列は無害化済み。
+struct HarnessParentHandoffItem: Identifiable, Equatable, Sendable {
+  let id: String
+  let fromLabel: String
+  let toLabel: String
+  let recentTurnCount: Int
+  let changedFiles: [HarnessHandoffChangedFile]
+  let totalChangedFileCount: Int
+  let resumableChildren: [HarnessParentHandoffChildItem]
+  let totalResumableChildCount: Int
 }
 
 struct HarnessScrollRequest: Equatable {
@@ -251,14 +315,69 @@ struct HarnessSessionViewState {
 struct HarnessSessionStreamData {
   let sessionId: String
   let meta: HarnessSessionMeta?
-  let committedItems: [HarnessStreamItem]
-  let pendingItems: [HarnessStreamItem]
+  let items: [HarnessStreamItem]
+  /// 表示項目が無いときに空状態の案内を出すか。
+  let showsEmptyPlaceholder: Bool
+  /// 生成中キャレットを付ける進行中回答の ID（表示中セッションが回答を生成中のときだけ非 `nil`）。
+  let streamingCaretItemId: String?
+  /// 固定時刻プレビュー（点滅・光流などの時間変化を静止描画する）か。
+  let isStaticPreview: Bool
+  /// 発話カードの着地ハイライトだけを末端で購読するための参照。
+  let turnSpine: HarnessTurnSpineModel
   let scrollRequest: HarnessScrollRequest?
   let isLogExpanded: (String) -> Bool
   let onToggleLog: (String) -> Void
   let onOpenSession: (String) -> Void
-  let onItemVisibilityChange: (Int, Bool) -> Void
+  let onItemVisibilityChange: (String, Bool) -> Void
   let onUserScrollStart: () -> Void
   let onBottomPinChange: (Bool) -> Void
+  /// 実測の下端到達状態（初回を含む）。
+  let onNearBottomChange: (Bool) -> Void
   let onConsumeScrollRequest: (UInt64) -> Void
+}
+
+struct HarnessLiveSessionChip: Identifiable, Equatable, Sendable {
+  let id: String
+  let parentId: String?
+  let role: String?
+  let kind: HarnessAgentKind
+  let model: String?
+  let state: HarnessSessionState
+  let phase: HarnessLivePhase
+  let tool: HarnessLiveToolDetail?
+  let turnStartedAt: Date?
+  let isConnected: Bool
+
+  var isRoot: Bool { parentId == nil }
+}
+
+struct HarnessStreamLiveActivity: Equatable, Sendable {
+  enum Mode: Equatable, Sendable {
+    case hidden
+    case active(
+      phase: HarnessLivePhase,
+      tool: HarnessLiveToolDetail?,
+      thoughtExcerpt: String?,
+      startedAt: Date?
+    )
+    case waitingChildren(children: [HarnessLiveSessionChip], startedAt: Date?)
+    case backgroundWorking(sessions: [HarnessLiveSessionChip], startedAt: Date?)
+  }
+
+  let mode: Mode
+  let displayedPhase: HarnessLivePhase
+  let backgroundWorkingSessions: [HarnessLiveSessionChip]
+
+  static let hidden = Self(mode: .hidden, displayedPhase: .idle, backgroundWorkingSessions: [])
+
+  var showsStrip: Bool { mode != .hidden }
+  var isDisplayedStreaming: Bool { displayedPhase == .streaming }
+  var startedAt: Date? {
+    switch mode {
+    case .hidden: nil
+    case .active(_, _, _, let startedAt): startedAt
+    case .waitingChildren(_, let startedAt): startedAt
+    case .backgroundWorking(_, let startedAt): startedAt
+    }
+  }
 }

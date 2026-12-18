@@ -38,7 +38,7 @@ extension SettingsPaletteTests {
     moveToAgentRow(p)
     p.render.onActivate()  // agent へ
     XCTAssertEqual(p.render.selected, 1, "現 default（codex）の行がハイライト")
-    XCTAssertEqual(p.render.rows.map(\.label), ["  claude", "● codex", "  agy", "  ハーネス"])
+    XCTAssertEqual(p.render.rows.map(\.label), ["  claude", "● codex", "  agy", "  harness"])
   }
 
   /// 完了条件 3: 未設定でも検出先頭へ解決し、●/ハイライト/root 表示がその値を指す。
@@ -48,7 +48,7 @@ extension SettingsPaletteTests {
     XCTAssertFalse(p.render.rows[agentRow].label.contains("（未設定）"))
     moveToAgentRow(p)
     p.render.onActivate()  // agent へ
-    XCTAssertEqual(p.render.rows.map(\.label), ["● claude", "  codex", "  ハーネス"])
+    XCTAssertEqual(p.render.rows.map(\.label), ["● claude", "  codex", "  harness"])
     XCTAssertEqual(p.render.selected, 0)
     XCTAssertEqual(
       AgentLauncher.resolveDefault(configured: nil, available: ["claude", "codex"]), "claude",
@@ -61,7 +61,7 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows[agentRow].label.contains("claude"), "root は未検出の生値でなく解決済みを出す")
     moveToAgentRow(p)
     p.render.onActivate()  // agent へ
-    XCTAssertEqual(p.render.rows.map(\.label), ["● claude", "  codex", "  ハーネス"])
+    XCTAssertEqual(p.render.rows.map(\.label), ["● claude", "  codex", "  harness"])
     XCTAssertEqual(p.render.selected, 0)
   }
 
@@ -71,7 +71,7 @@ extension SettingsPaletteTests {
     let p = model(defaultAgent: "claude", agents: [])  // 外部 CLI 検出ゼロ
     moveToAgentRow(p)
     p.render.onActivate()  // agent へ
-    XCTAssertEqual(p.render.rows.map(\.label), ["● ハーネス"])
+    XCTAssertEqual(p.render.rows.map(\.label), ["● harness"])
     XCTAssertTrue(p.render.rows[0].enabled, "外部 CLI ゼロでもハーネスを選択できる")
     XCTAssertEqual(p.render.selected, 0)
     var applied: SettingChange?
@@ -88,7 +88,7 @@ extension SettingsPaletteTests {
     XCTAssertNil(pending.resolvedAgent, "初回検出完了前はハーネスへ自動確定しない")
     XCTAssertTrue(pending.isDetectingAgent)
     XCTAssertTrue(pending.render.rows[agentRow].label.contains("CLI を検出中…"))
-    XCTAssertFalse(pending.render.rows[agentRow].label.contains("ハーネス"))
+    XCTAssertFalse(pending.render.rows[agentRow].label.contains("harness"))
     moveToAgentRow(pending)
     pending.render.onActivate()
     XCTAssertEqual(pending.render.rows.map(\.label), ["CLI を検出中…"])
@@ -101,15 +101,15 @@ extension SettingsPaletteTests {
 
     pending.updateDetectedAgents(["claude"], hasResolved: true)
     XCTAssertFalse(pending.isDetectingAgent)
-    XCTAssertEqual(pending.render.rows.map(\.label), ["● claude", "  ハーネス"])
+    XCTAssertEqual(pending.render.rows.map(\.label), ["● claude", "  harness"])
     XCTAssertEqual(pending.render.selected, 0)
 
     let explicit = model(defaultAgent: "harness", agents: [], hasResolvedCatalog: false)
     XCTAssertEqual(explicit.resolvedAgent, "harness", "harness 明示時は検出完了前でも即解決する")
-    XCTAssertTrue(explicit.render.rows[agentRow].label.contains("ハーネス"))
+    XCTAssertTrue(explicit.render.rows[agentRow].label.contains("harness"))
     moveToAgentRow(explicit)
     explicit.render.onActivate()
-    XCTAssertEqual(explicit.render.rows.map(\.label), ["● ハーネス"])
+    XCTAssertEqual(explicit.render.rows.map(\.label), ["● harness"])
 
     let customCLI = model(
       defaultAgent: nil, agentCommandClaude: "claude", agents: [], hasResolvedCatalog: false)
@@ -155,7 +155,7 @@ extension SettingsPaletteTests {
     XCTAssertTrue(live.render.rows[agentRow].label.contains("codex"))
     live.render.selected = agentRow
     live.render.onActivate()
-    XCTAssertEqual(live.render.rows.map(\.label), ["● codex", "  ハーネス"])
+    XCTAssertEqual(live.render.rows.map(\.label), ["● codex", "  harness"])
     live.render.onEscape()
 
     live.render.selected = launchCommandsRow
@@ -174,7 +174,7 @@ extension SettingsPaletteTests {
     XCTAssertTrue(rootModel.render.rows[agentRow].label.contains("CLI を検出中…"))
     rootModel.updateDetectedAgents([], hasResolved: true)
     XCTAssertFalse(rootModel.isDetectingAgent)
-    XCTAssertTrue(rootModel.render.rows[agentRow].label.contains("ハーネス"))
+    XCTAssertTrue(rootModel.render.rows[agentRow].label.contains("harness"))
     rootModel.updateDetectedAgents(["claude"], hasResolved: true)
     XCTAssertTrue(rootModel.render.rows[agentRow].label.contains("claude"))
 
@@ -184,7 +184,7 @@ extension SettingsPaletteTests {
     agentModel.render.onActivate()
     XCTAssertEqual(agentModel.render.rows.map(\.enabled), [false])
     agentModel.updateDetectedAgents(["claude", "codex"], hasResolved: true)
-    XCTAssertEqual(agentModel.render.rows.map(\.label), ["  claude", "● codex", "  ハーネス"])
+    XCTAssertEqual(agentModel.render.rows.map(\.label), ["  claude", "● codex", "  harness"])
     XCTAssertEqual(agentModel.render.selected, 1, "解決直後は ● 行へ自動配置する")
 
     // 3. .agent 一覧表示中の PATH 変化では選択コマンドを維持し、選択コマンド消失時は ● 行へ戻す。
@@ -195,10 +195,10 @@ extension SettingsPaletteTests {
     XCTAssertEqual(listModel.render.selected, 2, "前提: ● agy が選択")
     listModel.render.onUp()  // codex（index 1）へ移動
     listModel.updateDetectedAgents(["codex", "agy"], hasResolved: true)
-    XCTAssertEqual(listModel.render.rows.map(\.label), ["  codex", "● agy", "  ハーネス"])
+    XCTAssertEqual(listModel.render.rows.map(\.label), ["  codex", "● agy", "  harness"])
     XCTAssertEqual(listModel.render.selected, 0, "候補変化後も選択コマンド codex を維持する")
     listModel.updateDetectedAgents(["claude", "agy"], hasResolved: true)
-    XCTAssertEqual(listModel.render.rows.map(\.label), ["  claude", "● agy", "  ハーネス"])
+    XCTAssertEqual(listModel.render.rows.map(\.label), ["  claude", "● agy", "  harness"])
     XCTAssertEqual(listModel.render.selected, 1, "選択コマンド消失時は ● 行へフォールバックする")
 
     // 4. 他サブパレット（.theme）表示中は面・選択を邪魔せず、root 復帰時に最新検出結果を反映する。

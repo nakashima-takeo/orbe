@@ -17,6 +17,9 @@ private struct HarnessSessionScrollContentView: View {
   @Environment(\.chromeFontResolver) private var fontResolver
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var isUserScrolling = false
+  /// 下端到達の最新実測値。`onScrollGeometryChange` は同一更新内で判定が往復すると先の変化しか
+  /// action へ届けないため、変換時に毎回更新し、action では引数ではなくこの値を通知する。
+  @State private var bottomReach = BottomReachLatch()
 
   var body: some View {
     ScrollViewReader { proxy in
@@ -25,29 +28,28 @@ private struct HarnessSessionScrollContentView: View {
           if let meta = data.meta {
             metaLineView(meta)
           }
-          if data.committedItems.isEmpty, data.pendingItems.isEmpty {
-            Text(localization.string(.harnessStreamEmpty))
-              .font(Font.theme.harnessStateBody)
-              .foregroundStyle(Color.theme.textMuted)
-              .padding(.top, Theme.Space.step)
-          } else {
-            ForEach(data.committedItems) { item in
-              itemView(item, isFirst: item.displayIndex == 0)
-                .id(item.id)
-                .onScrollVisibilityChange(threshold: 0.01) { visible in
-                  if let index = item.displayIndex {
-                    data.onItemVisibilityChange(index, visible)
-                  }
-                }
-                .onDisappear {
-                  if let index = item.displayIndex {
-                    data.onItemVisibilityChange(index, false)
-                  }
-                }
+          if data.items.isEmpty {
+            if data.showsEmptyPlaceholder {
+              Text(localization.string(.harnessStreamEmpty))
+                .font(Font.theme.harnessStateBody)
+                .foregroundStyle(Color.theme.textMuted)
+                .padding(.top, Theme.Space.step)
             }
-            ForEach(data.pendingItems) { item in
-              itemView(item, isFirst: false)
-                .id(item.id)
+          } else {
+            let firstId = data.items.first?.id
+            let afterHandoff = Self.idsFollowingHandoff(data.items)
+            ForEach(data.items) { item in
+              itemView(
+                item, isFirst: item.id == firstId || afterHandoff.contains(item.id),
+                showsStreamingCaret: item.id == data.streamingCaretItemId
+              )
+              .id(item.id)
+              .onScrollVisibilityChange(threshold: 0.01) { visible in
+                data.onItemVisibilityChange(item.id, visible)
+              }
+              .onDisappear {
+                data.onItemVisibilityChange(item.id, false)
+              }
             }
           }
         }
@@ -72,8 +74,11 @@ private struct HarnessSessionScrollContentView: View {
         }
       }
       .onScrollGeometryChange(for: Bool.self) { geometry in
-        Self.isAtBottom(geometry)
+        let atBottom = Self.isAtBottom(geometry)
+        bottomReach.latest = atBottom
+        return atBottom
       } action: { _, pinned in
+        data.onNearBottomChange(bottomReach.latest)
         if isUserScrolling, !pinned {
           data.onBottomPinChange(false)
         }
@@ -90,6 +95,15 @@ private struct HarnessSessionScrollContentView: View {
         data.onConsumeScrollRequest(request.serial)
       }
     }
+  }
+
+  /// 親ハンドオフの境界線の直後に来る項目（境界線が上の余白を持つので、直後のユーザー発話は上の余白を詰める）。
+  private static func idsFollowingHandoff(_ items: [HarnessStreamItem]) -> Set<String> {
+    Set(
+      zip(items, items.dropFirst()).compactMap { previous, next in
+        if case .parentHandoff = previous.kind { return next.id }
+        return nil
+      })
   }
 
   private static func isAtBottom(_ geometry: ScrollGeometry) -> Bool {
@@ -110,14 +124,25 @@ private struct HarnessSessionScrollContentView: View {
   }
 
   @ViewBuilder
-  private func itemView(_ item: HarnessStreamItem, isFirst: Bool) -> some View {
+  private func itemView(
+    _ item: HarnessStreamItem, isFirst: Bool, showsStreamingCaret: Bool = false
+  ) -> some View {
     switch item.kind {
     case .userTurn(let skill, let text):
-      userTurnView(skill: skill, text: text, isFirst: isFirst)
-    case .thought(let text):
-      thoughtView(text)
+      HarnessUserTurnCardView(
+        itemId: item.id, skill: skill, text: text, isFirst: isFirst,
+        spine: data.turnSpine, isStaticPreview: data.isStaticPreview)
     case .assistantMessage(let blocks):
-      assistantMessageView(blocks)
+      assistantMessageView(blocks, showsStreamingCaret: showsStreamingCaret)
+    case .turnMeta(let text):
+      turnMetaView(text)
+    case .parentHandoff(let handoff):
+      HarnessParentHandoffRowView(
+        item: handoff,
+        isExpanded: data.isLogExpanded(handoff.id),
+        onToggle: { data.onToggleLog(handoff.id) },
+        onOpenSession: data.onOpenSession
+      )
     case .log(let logItem):
       HarnessStreamLogRowView(
         item: logItem,
@@ -125,11 +150,63 @@ private struct HarnessSessionScrollContentView: View {
         onToggle: { data.onToggleLog(logItem.id) },
         onOpenSession: data.onOpenSession
       )
+    case .workGroup(let group):
+      HarnessWorkGroupRowView(
+        group: group,
+        isLogExpanded: data.isLogExpanded,
+        onToggle: data.onToggleLog,
+        onOpenSession: data.onOpenSession
+      )
     }
   }
 
-  private func userTurnView(skill: String?, text: String, isFirst: Bool) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.step) {
+  private func assistantMessageView(
+    _ blocks: [PrCommentBlock], showsStreamingCaret: Bool
+  ) -> some View {
+    HarnessMarkdownView(
+      blocks: blocks,
+      showsStreamingCaret: showsStreamingCaret,
+      isStaticPreview: data.isStaticPreview
+    )
+    .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
+    .padding(.vertical, Theme.Layout.harnessAssistantGapY)
+  }
+
+  /// ターン完了の着地メタ（種別・モデル・所要時間）。等幅・控えめな色で本文と分ける。
+  private func turnMetaView(_ text: String) -> some View {
+    Text(verbatim: text)
+      .font(Font.theme.harnessMeta)
+      .foregroundStyle(Color.theme.harnessTextSubtle.opacity(Theme.Opacity.harnessTurnMeta))
+      .lineLimit(1)
+      .truncationMode(.tail)
+      .textSelection(.enabled)
+      .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
+      .padding(.top, Theme.Layout.harnessTurnMetaTopGap)
+  }
+}
+
+/// 電紫の面で区切るユーザー発話カード（上端の内側ハイライト＋1px 枠）。発言ジャンプバーの着地ハイライトを
+/// この末端だけで購読し、点灯・フェードの時間遷移はモデルの単一状態機械に従って描く（ビュー側にタイマーを持たない）。
+struct HarnessUserTurnCardView: View {
+  let itemId: String
+  let skill: String?
+  let text: String
+  let isFirst: Bool
+  let spine: HarnessTurnSpineModel
+  let isStaticPreview: Bool
+
+  @Environment(\.chromeFontResolver) private var fontResolver
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var highlightOpacity: Double = 0
+
+  private var activeHighlight: HarnessTurnLandingHighlight? {
+    spine.landingHighlight?.anchorId == itemId ? spine.landingHighlight : nil
+  }
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessUserCardRadius)
+    let active = activeHighlight
+    return HStack(alignment: .firstTextBaseline, spacing: Theme.Space.step) {
       Text(verbatim: "❯")
         .font(Font.theme.harnessUserPrompt)
         .foregroundStyle(Color.theme.accentBright)
@@ -138,6 +215,24 @@ private struct HarnessSessionScrollContentView: View {
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+    .padding(.horizontal, Theme.Layout.harnessUserCardPadX)
+    .padding(.vertical, Theme.Layout.harnessUserCardPadY)
+    .background {
+      shape
+        .fill(Color.theme.harnessUserSurface)
+        .overlay(alignment: .top) {
+          Rectangle()
+            .fill(Color.theme.harnessUserSurfaceHighlight)
+            .frame(height: Theme.Stroke.hairline)
+            .padding(.horizontal, Theme.Layout.harnessUserCardRadius)
+        }
+    }
+    .overlay {
+      shape.strokeBorder(Color.theme.harnessUserSurfaceBorder, lineWidth: Theme.Stroke.hairline)
+    }
+    .overlay { landingHighlightView(shape, active: active) }
+    .onAppear { syncHighlight(active) }
+    .onChange(of: active) { _, next in syncHighlight(next) }
     .padding(.top, isFirst ? 0 : Theme.Layout.harnessTurnTopGap)
     .padding(.bottom, Theme.Layout.harnessTurnBottomGap)
   }
@@ -155,9 +250,10 @@ private struct HarnessSessionScrollContentView: View {
           .foregroundStyle(Color.theme.accentBright)
           + fontResolver.text(text, base: Theme.Typography.harnessUserBody)
           .font(Font.theme.harnessUserBody)
-          .foregroundStyle(Color.theme.textPrimary))
+          .foregroundStyle(Color.theme.harnessUserTextStrong))
           .lineSpacing(
-            Theme.Typography.harnessUserBody.extraLeading(lineHeight: Theme.Typography.lineBody)
+            Theme.Typography.harnessUserBody.extraLeading(
+              lineHeight: Theme.Typography.harnessUserBodyLineHeight)
           )
           .fixedSize(horizontal: false, vertical: true)
       }
@@ -165,29 +261,57 @@ private struct HarnessSessionScrollContentView: View {
       fontResolver.text(text, base: Theme.Typography.harnessUserBody)
         .font(Font.theme.harnessUserBody)
         .lineSpacing(
-          Theme.Typography.harnessUserBody.extraLeading(lineHeight: Theme.Typography.lineBody)
+          Theme.Typography.harnessUserBody.extraLeading(
+            lineHeight: Theme.Typography.harnessUserBodyLineHeight)
         )
-        .foregroundStyle(Color.theme.textPrimary)
+        .foregroundStyle(Color.theme.harnessUserTextStrong)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
 
-  private func thoughtView(_ text: String) -> some View {
-    Text(verbatim: "✻ \(text)")
-      .font(Font.theme.harnessThought)
-      .lineSpacing(
-        Theme.Typography.harnessThought.extraLeading(lineHeight: Theme.Typography.lineTerminal)
-      )
-      .foregroundStyle(Color.theme.harnessTextSubtle)
-      .textSelection(.enabled)
-      .fixedSize(horizontal: false, vertical: true)
-      .padding(.leading, Theme.Layout.harnessStreamIndent)
-      .padding(.vertical, Theme.Layout.harnessThoughtGapY)
+  private func landingHighlightView(
+    _ shape: RoundedRectangle, active: HarnessTurnLandingHighlight?
+  ) -> some View {
+    let opacity = reduceMotion || isStaticPreview ? (active == nil ? 0 : 1) : highlightOpacity
+    return
+      shape
+      .fill(Color.theme.harnessTurnLandingFill)
+      .overlay {
+        shape.strokeBorder(
+          Color.theme.harnessTurnLandingBorder,
+          lineWidth: Theme.Layout.harnessTurnLandingBorderWidth)
+      }
+      .opacity(opacity)
+      .allowsHitTesting(false)
   }
 
-  private func assistantMessageView(_ blocks: [PrCommentBlock]) -> some View {
-    HarnessMarkdownView(blocks: blocks)
-      .padding(.leading, Theme.Layout.harnessStreamIndent)
-      .padding(.vertical, Theme.Layout.harnessAssistantGapY)
+  /// 現在フェーズへ合わせる。`.fading` は開始時刻からの経過に応じた値から残余時間で消す。
+  private func syncHighlight(_ active: HarnessTurnLandingHighlight?) {
+    guard !reduceMotion, !isStaticPreview else { return }
+    var instant = Transaction()
+    instant.disablesAnimations = true
+    switch active?.phase {
+    case nil:
+      withTransaction(instant) { highlightOpacity = 0 }
+    case .lit:
+      withTransaction(instant) { highlightOpacity = 1 }
+    case .fading(let startedAt, let duration):
+      let remaining = max(0, duration - Date().timeIntervalSince(startedAt))
+      let start = duration > 0 ? remaining / duration : 0
+      guard abs(highlightOpacity - start) > 0.05 else {
+        withAnimation(.easeOut(duration: remaining)) { highlightOpacity = 0 }
+        return
+      }
+      // フェード途中で遅延マウントされたカードは、残余に応じた値を一度描いてから残り時間で消す。
+      withTransaction(instant) { highlightOpacity = start }
+      Task { @MainActor in
+        withAnimation(.easeOut(duration: remaining)) { highlightOpacity = 0 }
+      }
+    }
   }
+}
+
+/// 下端到達の最新実測値の保持先（描画更新を起こさない参照型）。
+private final class BottomReachLatch {
+  var latest = false
 }

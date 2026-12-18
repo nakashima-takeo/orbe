@@ -7,6 +7,7 @@ import OrbeSound
 enum SettingID: CaseIterable {
   case fontSize, backgroundOpacity, backgroundBlur, cursorStyleBlink, theme,
     defaultAgent, harnessDefaultAgent, harnessApprovalPolicy,
+    harnessDefaultModelClaude, harnessDefaultModelCodex, harnessDefaultModelAgy,
     agentCommandClaude, agentCommandCodex, agentCommandAgy,
     harnessAdapterCommandClaude, harnessAdapterCommandCodex, harnessAdapterCommandAgy,
     fontFamily, tabTitleFontFamily, emojiFont, agentStateIcons,
@@ -59,6 +60,9 @@ enum SettingKeys {
   static let harnessDefaultAgent = SettingKey<String>(.harnessDefaultAgent)
   static let harnessApprovalPolicy = DefaultedSettingKey<HarnessApprovalPolicy>(
     .harnessApprovalPolicy)
+  static let harnessDefaultModelClaude = SettingKey<String>(.harnessDefaultModelClaude)
+  static let harnessDefaultModelCodex = SettingKey<String>(.harnessDefaultModelCodex)
+  static let harnessDefaultModelAgy = SettingKey<String>(.harnessDefaultModelAgy)
   static let agentCommandClaude = SettingKey<String>(.agentCommandClaude)
   static let agentCommandCodex = SettingKey<String>(.agentCommandCodex)
   static let agentCommandAgy = SettingKey<String>(.agentCommandAgy)
@@ -82,6 +86,15 @@ enum SettingKeys {
     case .claude: harnessAdapterCommandClaude
     case .codex: harnessAdapterCommandCodex
     case .agy: harnessAdapterCommandAgy
+    }
+  }
+
+  /// ハーネス CLI 種別から既定モデル設定キーを引く単一ルックアップ。
+  static func harnessDefaultModel(for kind: HarnessAgentKind) -> SettingKey<String> {
+    switch kind {
+    case .claude: harnessDefaultModelClaude
+    case .codex: harnessDefaultModelCodex
+    case .agy: harnessDefaultModelAgy
     }
   }
   // nil＝未取り込み（鳴らす段で紋章の同 event 音へフォールバックする）

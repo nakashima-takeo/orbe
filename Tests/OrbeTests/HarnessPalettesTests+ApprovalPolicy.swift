@@ -1,148 +1,103 @@
 import AppKit
 import Foundation
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
 
-/// 承認ポリシーパレット（`HarnessApprovalPolicyPaletteModel`）の固定 3 行・現在 `●` 初期選択・
-/// 排他ブロック 4 種・同一ポリシー即閉鎖・実行時拒否の非閉鎖表示・成功閉鎖・
-/// 閉鎖後の強参照サイクル不在（`PaletteModel` 解放）・次ターン反映案内行とアンカー保持、および
-/// 実 `WindowController` 上でのライブ追従・離脱／非ライブ自動閉鎖・過去ログ／モーダル抑止を守る。
+/// 承認ポリシーポップオーバー（`HarnessApprovalPolicyPaletteModel`）の固定 3 択（Ask・Auto・Allow all）・
+/// 現在値の初期選択・排他ブロック 4 種・同一ポリシー即閉鎖・実行時拒否の非閉鎖表示・成功閉鎖・閉鎖後の解放・
+/// 次ターン反映案内の追従、および実 `WindowController` 上でのライブ追従・離脱／非ライブ自動閉鎖・
+/// 過去ログ／モーダル抑止を守る。
 extension HarnessPalettesTests {
-  /// 検索欄なし固定 3 行・現在値 `●` と初期選択・排他ブロック 4 種の個別理由＆無効化・
-  /// 同一ポリシー即閉鎖・拒否時非閉鎖＋先頭エラー行＋アンカー保持＋無害化・成功閉鎖を守る。
+  /// 3 択の用語（UI 言語に依らず `Ask` / `Auto` / `Allow all`）・現在値の初期選択・排他ブロック 4 種の個別理由と操作抑止・同一ポリシー即閉鎖・
+  /// 拒否時の非閉鎖＋状態帯の無害化済みエラー＋選択保持・成功閉鎖を守る。
   func testApprovalPolicyPaletteRowsBlockersSamePolicyRejectAndSuccess() {
-    let palette = HarnessApprovalPolicyPaletteModel(
-      workspaceId: UUID(), tabId: 1,
-      snapshot: .init(kind: .claude, currentPolicy: .auto, blocker: nil),
-      localization: LocalizationStore(language: .ja))
+    let loc = LocalizationStore(language: .ja)
+    XCTAssertEqual(
+      HarnessApprovalPolicy.allCases.map { loc.string($0.labelKey) }, ["Ask", "Auto", "Allow all"])
+    let enLoc = LocalizationStore(language: .en)
+    XCTAssertEqual(
+      HarnessApprovalPolicy.allCases.map { enLoc.string($0.labelKey) },
+      ["Ask", "Auto", "Allow all"])
 
-    XCTAssertFalse(palette.render.fieldVisible, "承認ポリシーパレットに検索欄は出さない")
-    XCTAssertEqual(palette.render.rows.map(\.label), ["  確認あり", "● 自動判定", "  確認なし"])
-    XCTAssertEqual(palette.render.selected, 1, "初期選択は現在ポリシー行に置く")
-
-    var submitted: [HarnessApprovalPolicy] = []
+    let stub = HarnessApprovalPolicyTargetStub(currentPolicy: .auto)
+    let palette = stub.makePalette()
+    XCTAssertEqual(palette.selectedPolicy, .auto, "初期選択は現在ポリシーに置く")
+    XCTAssertNil(palette.statusBand)
     var dismissed = 0
-    palette.onSubmitPolicy = { target in
-      submitted.append(target)
-      return target == .ask ? .rejected("切替\u{202E}拒否\n詳細") : .switched(target)
-    }
     palette.onDismiss = { dismissed += 1 }
 
-    // 排他ブロック 4 種はそれぞれ個別の理由を案内し、全行無効・減光で activate を抑止する。
     var captions: Set<String> = []
     for blocker in [
       HarnessApprovalPolicySwitchBlocker.closing, .switching, .modelSwitching, .notReady,
     ] {
-      palette.update(snapshot: .init(kind: .claude, currentPolicy: .auto, blocker: blocker))
-      XCTAssertFalse(palette.render.caption.isEmpty, "blocker \(blocker) の理由を案内する")
-      captions.insert(palette.render.caption)
-      XCTAssertTrue(palette.render.rows.allSatisfy { !$0.enabled && $0.dimmed })
-      palette.activate()
+      stub.setBlocker(blocker)
+      palette.sync()
+      guard case .blocked(let caption) = palette.statusBand else {
+        return XCTFail("blocker \(blocker) の理由を状態帯へ出す")
+      }
+      captions.insert(caption)
+      XCTAssertFalse(palette.isEnabled)
+      XCTAssertNil(palette.selectedPolicy, "切替不可の間は選択を置かない")
+      palette.tap(.ask)
     }
     XCTAssertEqual(captions.count, 4, "排他ブロック 4 種が個別の理由文言を表示する")
-    XCTAssertTrue(submitted.isEmpty)
+    XCTAssertTrue(stub.applied.isEmpty)
     XCTAssertEqual(dismissed, 0)
 
-    // ブロック解除 → 現在と同一ポリシー確定は送信せず即閉鎖。
-    palette.update(snapshot: .init(kind: .claude, currentPolicy: .auto, blocker: nil))
-    palette.render.place(1)
+    stub.setBlocker(nil)
+    palette.sync()
+    XCTAssertEqual(palette.selectedPolicy, .auto, "ブロック解除で現在ポリシーの選択へ戻る")
     palette.activate()
-    XCTAssertTrue(submitted.isEmpty, "同一ポリシー選択時は onSubmitPolicy を呼ばない")
+    XCTAssertTrue(stub.applied.isEmpty, "同一ポリシー選択時は切替を呼ばない")
     XCTAssertEqual(dismissed, 1)
 
-    // 拒否時は閉じず先頭へ無害化済み failure 行を表示し、選択アンカー（.ask）を維持する。
-    palette.render.place(0)
-    palette.activate()
+    stub.results = [.rejected("切替\u{202E}拒否\n詳細")]
+    palette.tap(.ask)
+    XCTAssertEqual(palette.statusBand, .submitting(loc.string(.harnessApprovalBlockerSwitching)))
     pumpMain(until: { palette.lastError != nil }, "拒否エラーが反映される")
-    XCTAssertEqual(dismissed, 1, "拒否時はパレットを閉じない")
-    XCTAssertTrue(palette.render.rows[0].failure && !palette.render.rows[0].enabled)
-    XCTAssertEqual(palette.render.rows[0].label, "切替拒否 詳細")
-    XCTAssertEqual(palette.render.selected, 1, "エラー行挿入後も選択中ポリシー .ask のアンカーを維持する")
+    XCTAssertEqual(dismissed, 1, "拒否時はポップオーバーを閉じない")
+    XCTAssertEqual(palette.statusBand, .failure("切替拒否 詳細"))
+    XCTAssertEqual(palette.selectedPolicy, .ask, "拒否後も選択中ポリシーを保つ")
 
-    // 成功時は onDismiss で閉じる（エラー行があるため .never は行 3）。
-    palette.render.place(3)
+    palette.jump(1)
+    XCTAssertEqual(palette.selectedPolicy, .never)
     palette.activate()
-    pumpMain(until: { dismissed == 2 }, "切替成功でパレットが閉じる")
-    XCTAssertEqual(submitted, [.ask, .never])
+    pumpMain(until: { dismissed == 2 }, "切替成功でポップオーバーが閉じる")
+    XCTAssertEqual(stub.applied, [.ask, .never])
   }
 
-  /// `HarnessApprovalPolicyPaletteModel` は `render`（`PaletteModel`）と強参照サイクルを作らず、
-  /// 所有参照の解放と同時にパレット本体と `PaletteModel` の両方が解放される（#10）。
-  /// また `hasRunningNextTurnApprovalSession` 成立時は次ターン反映案内行を挿入しつつポリシー選択アンカーを保つ（#34）。
-  func testApprovalPolicyPaletteReleasesWithoutRetainCycleAndShowsNextTurnNoticeRow() {
+  /// 閉鎖後に強参照サイクルなく解放され、次ターン反映案内の有無が変わっても選択を保つ。
+  func testApprovalPolicyPaletteReleasesWithoutRetainCycleAndTracksNextTurnNotice() {
     weak var weakPalette: HarnessApprovalPolicyPaletteModel?
-    weak var weakRender: PaletteModel?
-    let loc = LocalizationStore(language: .ja)
-
+    let stub = HarnessApprovalPolicyTargetStub(
+      currentPolicy: .auto, hasRunningNextTurnApprovalSession: true)
     do {
-      let palette = HarnessApprovalPolicyPaletteModel(
-        workspaceId: UUID(), tabId: 1,
-        snapshot: .init(
-          kind: .codex, currentPolicy: .auto, blocker: nil,
-          hasRunningNextTurnApprovalSession: true),
-        localization: loc)
+      let palette = stub.makePalette()
       weakPalette = palette
-      weakRender = palette.render
+      XCTAssertEqual(palette.state.hasRunningNextTurnApprovalSession, true)
+      palette.modality = .pointer
+      palette.hover(.ask)
+      XCTAssertEqual(palette.selectedPolicy, .ask)
+      stub.state = HarnessApprovalPolicyTargetState(
+        kind: .claude, currentPolicy: .auto, blocker: nil,
+        hasRunningNextTurnApprovalSession: false)
+      palette.sync()
+      XCTAssertEqual(palette.state.hasRunningNextTurnApprovalSession, false, "案内の有無へ追従する")
+      XCTAssertEqual(palette.selectedPolicy, .ask, "案内の有無が変わっても選択を保つ")
 
-      // 次ターン反映案内行（非活性・非エラー）が選択肢の下へ配置され、初期選択は現在ポリシー .auto（index 1）。
-      XCTAssertEqual(palette.render.rows.count, 4)
-      XCTAssertEqual(palette.render.rows.prefix(3).map(\.label), ["  確認あり", "● 自動判定", "  確認なし"])
-      XCTAssertFalse(palette.render.rows[3].enabled)
-      XCTAssertFalse(palette.render.rows[3].failure)
-      XCTAssertEqual(
-        palette.render.rows[3].label, loc.string(.harnessApprovalPaletteNextTurnNotice))
-      XCTAssertEqual(palette.render.selected, 1, "案内行ではなく現在ポリシー行を初期選択する")
-
-      // 案内行消滅（true → false）前後で 3 ポリシー選択肢の行添字（0, 1, 2）が一切ずれない。
-      let policyRowsWithNotice = Array(palette.render.rows.prefix(3).map(\.label))
-      palette.update(
-        snapshot: .init(
-          kind: .codex, currentPolicy: .auto, blocker: nil,
-          hasRunningNextTurnApprovalSession: false))
-      XCTAssertEqual(palette.render.rows.map(\.label), policyRowsWithNotice)
-      XCTAssertEqual(palette.render.selected, 1)
-      palette.update(
-        snapshot: .init(
-          kind: .codex, currentPolicy: .auto, blocker: nil,
-          hasRunningNextTurnApprovalSession: true))
-      XCTAssertEqual(palette.render.rows.prefix(3).map(\.label), policyRowsWithNotice)
-      XCTAssertEqual(palette.render.rows.count, 4)
-
-      // 案内行タップは無視され、エラー行挿入後も選択中ポリシー（.ask）アンカーを維持する。
-      var submitted: [HarnessApprovalPolicy] = []
-      palette.onSubmitPolicy = {
-        submitted.append($0)
-        return .switched($0)
-      }
-      palette.render.onTapRow(3)
-      XCTAssertTrue(submitted.isEmpty)
-
-      palette.render.place(0)  // .ask
-      palette.setError("切替拒否")
-      XCTAssertEqual(palette.render.rows.count, 5, "エラー行 + 3 ポリシー + 案内行の 5 行になる")
-      XCTAssertTrue(palette.render.rows[0].failure)
-      XCTAssertEqual(palette.render.rows[1...3].map(\.label), policyRowsWithNotice)
-      XCTAssertEqual(
-        palette.render.rows[4].label, loc.string(.harnessApprovalPaletteNextTurnNotice))
-      XCTAssertEqual(palette.render.selected, 1, "エラー行挿入後も .ask アンカーを維持する")
-
-      // エラー表示中に案内行が消えてもポリシー行添字（1, 2, 3）と .ask アンカー（index 1）が不変のまま保たれる。
-      palette.update(
-        snapshot: .init(
-          kind: .codex, currentPolicy: .auto, blocker: nil,
-          hasRunningNextTurnApprovalSession: false))
-      XCTAssertEqual(palette.render.rows.count, 4)
-      XCTAssertEqual(palette.render.rows[1...3].map(\.label), policyRowsWithNotice)
-      XCTAssertEqual(palette.render.selected, 1, "案内行消去後も .ask アンカーを維持する")
+      stub.state = nil
+      var dismissed = false
+      palette.onDismiss = { dismissed = true }
+      palette.sync()
+      XCTAssertTrue(dismissed, "対象が消えたら閉じる")
     }
-
     XCTAssertNil(weakPalette, "閉鎖後に HarnessApprovalPolicyPaletteModel が解放される")
-    XCTAssertNil(weakRender, "閉鎖後に PaletteModel（render）が強参照サイクルなく解放される")
   }
 
-  /// 実 `WindowController` で承認ポリシーパレットのライブ追従・タブ／workspace／面切替自動閉鎖・
+  /// 実 `WindowController` で承認ポリシーポップオーバーのライブ追従・タブ／workspace／面切替自動閉鎖・
   /// 非ライブ化自動閉鎖・過去ログおよびモーダル抑止を守る。
   func testWindowControllerApprovalPolicyPaletteLiveSyncDetachedAndNonLiveDismiss() throws {
     let dirA = TestScratch.caseDir.appendingPathComponent("ap-ws-a", isDirectory: true)
@@ -192,27 +147,28 @@ extension HarnessPalettesTests {
     stream: HarnessStreamModel,
     hub: HarnessHub
   ) throws {
-    // ステータス行アクションから開き、パレット選択で実ハブのポリシーを切り替える。
+    // ツールバーのアクションから開き、ポップオーバーの選択で実ハブのポリシーを切り替える。
     stream.openApprovalPolicyPalette()
     XCTAssertEqual(wc.model.overlay, .harnessApprovalPolicyPalette)
     let palette = try XCTUnwrap(wc.model.harnessApprovalPolicyPalette)
-    palette.render.place(2)  // .never
-    palette.activate()
+    palette.tap(.never)
     pumpMain(
       until: { wc.model.overlay == .none && hub.approvalPolicy == .never },
-      timeout: Support.timeout, "パレット確定で実ハブが .never へ切り替わり自動閉鎖する")
+      timeout: Support.timeout, "確定で実ハブが .never へ切り替わり自動閉鎖する")
     XCTAssertEqual(stream.approvalPolicy, .never)
 
-    // タブ切替・エディター面切替・workspace 切替で自動閉鎖・解放される（render も強参照サイクルなく解放）。
+    // タブ切替・エディター面切替・workspace 切替で自動閉鎖・解放される。
     wc.showHarnessApprovalPolicyPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessApprovalPolicyPalette)
-    weak var weakWindowRender: PaletteModel?
-    weakWindowRender = wc.model.harnessApprovalPolicyPalette?.render
-    XCTAssertNotNil(weakWindowRender)
+    XCTAssertEqual(stream.activePopoverKind, .approvalPolicy, "開いている間はツールバーのボタンを開状態にする")
+    weak var weakWindowPalette: HarnessApprovalPolicyPaletteModel?
+    weakWindowPalette = wc.model.harnessApprovalPolicyPalette
+    XCTAssertNotNil(weakWindowPalette)
     wc.select(.tab(wc.current.tabs[0]))
     XCTAssertEqual(wc.model.overlay, .none)
     XCTAssertNil(wc.model.harnessApprovalPolicyPalette)
-    XCTAssertNil(weakWindowRender, "WindowController から閉じたパレットの PaletteModel も解放される")
+    XCTAssertNil(weakWindowPalette, "WindowController から閉じたポップオーバーが解放される")
+    XCTAssertNil(stream.activePopoverKind)
 
     wc.select(.tab(tab))
     wc.showHarnessApprovalPolicyPalette(for: tab)
@@ -250,6 +206,31 @@ extension HarnessPalettesTests {
             model: "m1", agentSessionId: "a1", entries: [])
         ]))
     wc.showHarnessApprovalPolicyPalette(for: tab)
-    XCTAssertEqual(wc.model.overlay, .none, "過去ログ閲覧時は承認ポリシーパレットを開かない")
+    XCTAssertEqual(wc.model.overlay, .none, "過去ログ閲覧時は承認ポリシーポップオーバーを開かない")
+  }
+
+  /// カードは器に許す最大の高さを超えない。高さが足りないときは状態帯を上端に残し、選択肢と次ターン反映の案内を
+  /// 残りの高さで内部スクロールさせる（器から上へはみ出さない）。
+  func testApprovalPolicyCardStaysWithinMaxHeight() {
+    let palette = DesignSceneFixtures.harnessApprovalPolicyPopoverModel(
+      blocker: .switching, hasRunningNextTurnApprovalSession: true)
+    func mountCard(maxHeight: CGFloat) -> NSHostingView<some View> {
+      let hosting = NSHostingView(
+        rootView: HarnessApprovalPolicyPopoverCard(model: palette, maxHeight: maxHeight)
+          .frame(width: 320)
+          .environment(\.localization, LocalizationStore(language: .ja)))
+      _ = host(hosting, size: NSSize(width: 340, height: 1_000))
+      return hosting
+    }
+
+    let natural = mountCard(maxHeight: 1_000)
+    pumpMain(until: { natural.fittingSize.height > 150 }, "状態帯・3 行・案内がすべて載る")
+    let naturalHeight = natural.fittingSize.height
+    XCTAssertLessThan(naturalHeight, 1_000)
+
+    let limit = naturalHeight - 80
+    let clamped = mountCard(maxHeight: limit)
+    pumpMain(until: { clamped.fittingSize.height > limit - 1 }, "残りの高さいっぱいまで一覧を出す")
+    XCTAssertLessThanOrEqual(clamped.fittingSize.height, limit + 0.5, "最大の高さを超えない")
   }
 }

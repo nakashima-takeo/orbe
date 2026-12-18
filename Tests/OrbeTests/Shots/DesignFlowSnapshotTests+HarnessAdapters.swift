@@ -53,6 +53,103 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
+  func testSettingsPaletteHarnessDefaultModels() throws {
+    let settings = makeDefaultModelsFlowPalette()
+    let stage = NSSize(width: 500, height: 500)
+    let rowIdx = try XCTUnwrap(settings.rootRowIndex(for: .harnessDefaultModels))
+
+    try flow(
+      "settings_palette_harness_default_models", size: stage,
+      render: {
+        paletteSnapshot(settings.render, canvas: stage)
+          .environment(\.localization, LocalizationStore(language: .ja))
+      },
+      steps: [
+        ("root", { settings.render.selected = rowIdx }),
+        ("cli_list", { settings.render.onActivate() }),
+        ("picker_claude", { settings.render.onActivate() }),
+        (
+          "saved_claude",
+          {
+            settings.render.selected = 1
+            settings.render.onActivate()
+          }
+        ),
+        (
+          "picker_agy_custom",
+          {
+            settings.render.selected = 2
+            settings.render.onActivate()
+            settings.render.query = "agy-pro-1"
+            settings.render.onQueryChange()
+          }
+        ),
+        ("saved_agy", { settings.render.onActivate() }),
+        ("ws_override_codex", { self.overrideCodexDefaultModel(in: settings, rowIdx: rowIdx) }),
+        ("ws_single_clear", { settings.render.onDelete() }),
+        ("ws_root_bulk_clear", { self.overrideClaudeAndBulkClear(in: settings) }),
+      ])
+  }
+
+  private func makeDefaultModelsFlowPalette() -> SettingsPaletteModel {
+    let claudeOpts = [
+      HarnessModelCatalogOption(
+        value: "claude-opus-4-6", displayName: "Claude Opus 4.6", displayValue: "claude-opus-4-6"),
+      HarnessModelCatalogOption(
+        value: "claude-sonnet-4-5", displayName: "Claude Sonnet 4.5",
+        displayValue: "claude-sonnet-4-5"),
+    ]
+    let status: (HarnessAgentKind, Bool) -> HarnessAdapterStatus = { kind, ok in
+      HarnessAdapterStatus(
+        kind: kind, customCommand: nil, managedState: .notInstalled,
+        detectedPath: ok ? "/usr/bin/\(kind.pathExecutable)" : nil,
+        nodeToolchain: HarnessNodeToolchain(node: "/usr/bin/node", npm: "/usr/bin/npm"),
+        activeSource: ok
+          ? .shellPATH(executable: "/usr/bin/\(kind.pathExecutable)", arguments: kind.pathArguments)
+          : nil,
+        updateState: nil, resolutionError: ok ? nil : .adapterNotInstalled(kind))
+    }
+    var global = SettingsLayer()
+    global[SettingKeys.fontSize] = 14
+    return SettingsPaletteModel(
+      values: ScopedSettingsValues(scope: .global, global: global),
+      fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
+      localization: LocalizationStore(language: .ja),
+      harnessModelCatalog: { eff in
+        HarnessModelCatalog.build(
+          settings: eff,
+          adapterStatuses: [
+            .claude: status(.claude, true), .codex: status(.codex, true), .agy: status(.agy, false),
+          ],
+          resolvedOptions: [
+            .claude: HarnessModelCatalogResolvedOptions(source: .cached, options: claudeOpts),
+            .codex: .empty, .agy: .empty,
+          ])
+      })
+  }
+
+  private func overrideCodexDefaultModel(in settings: SettingsPaletteModel, rowIdx: Int) {
+    settings.render.onLeft()
+    settings.render.selected = 0
+    settings.render.onActivate()
+    settings.render.selected = rowIdx
+    settings.render.onActivate()
+    settings.render.selected = 1
+    settings.render.onActivate()
+    settings.render.query = "gpt-5.4"
+    settings.render.onQueryChange()
+    settings.render.onActivate()
+  }
+
+  private func overrideClaudeAndBulkClear(in settings: SettingsPaletteModel) {
+    settings.render.selected = 0
+    settings.render.onActivate()
+    settings.render.selected = 2
+    settings.render.onActivate()
+    settings.render.onLeft()
+    settings.render.onDelete()
+  }
+
   func testSettingsPaletteHarnessApprovalPolicy() throws {
     var global = SettingsLayer()
     global[SettingKeys.fontSize] = 14
@@ -113,7 +210,7 @@ extension DesignFlowSnapshotTests {
       render: {
         Group {
           if showingEmptyState {
-            HarnessTabScreenView(model: emptyModel, dock: { EmptyView() }, footer: { EmptyView() })
+            HarnessTabScreenView(model: emptyModel)
               .frame(width: stage.width, height: stage.height)
               .background(Color.theme.bgBase)
           } else {

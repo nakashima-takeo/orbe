@@ -1,16 +1,16 @@
 ---
 title: Orbe デザインシステム
 description: 外観の思想・契約を記す自由記述ドキュメント。値の正は DesignSystem/ の Swift、思想・契約の正は本書
-updated: 2026-12-16
+updated: 2026-12-18
 ---
 
 # Orbe デザインシステム
 
-> ステータス: v0.30.0 · 2026-12-16
+> ステータス: v0.34.0 · 2026-12-18
 > 値の正（SSOT）: chrome/semantic は `Sources/Orbe/DesignSystem/DesignTokens.swift`（機械可読ミラー `docs/design/tokens.json`）／ 識別色（端末 ANSI 16 色・chrome 共有アンカー）は `Sources/Orbe/DesignSystem/OrbePalette.swift`（端末 conf を生成し、chrome アンカーへ定数を供給）／ worktree 識別色 48 色（24 色相 × 2 トーン）を dark / light 別に持つ表は `Sources/Orbe/DesignSystem/WorktreePalette.swift`（`scripts/gen-worktree-palette.py` が oklch から生成・手で編集しない）。
 > ガラス質感・elevation・glow は `Sources/Orbe/DesignSystem/DesignTokens+Glass.swift` が所有（本書は再定義しない）。
 > エディター面のトークン（`editor.*` / `diff.*` / `syntax.*` / `type.editor*` / `layout.editor*` / `opacity.editor*` / `stroke.editor*` / `editorSlider*` `editorScrollbar*`）は `Sources/Orbe/DesignSystem/DesignTokens+Editor.swift` が所有。ただし PR のパネル・PR の概要・PR のコメントの色・字・寸法・モーション（§5 の PR panel・PR overview・PR comments・PR bar parts・PR review popup が使うものと、§2.3 の type の `editorPr…` の行・`motion.editorPrThreadHighlight`）は `Sources/Orbe/DesignSystem/DesignTokens+PullRequest.swift` が所有。上のバーの共通の部品（§5 の Editor bar の札・アイコンのボタン・右端の主な操作のボタン）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorBar.swift`、上のバーの右下の置き場（§5 の Editor dock）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorDock.swift`、1 行の入力欄の枠（§5 の Field frame）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorField.swift`、面の中の確認（§5 の Editor confirm）の字と寸法は `Sources/Orbe/DesignSystem/DesignTokens+EditorConfirm.swift`（幕の色 `editor.confirmVeil` は `DesignTokens+Editor.swift`）、Changes の上のバーの部品とコミットのポップアップ（§5 の Changes bar parts・Commit popup）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorCommit.swift`、ソース管理パネル・区分の一覧の先頭の帯・変更タブ下部の未 push コミット（§5 の Source control panel。§2.3 の type の `editorScm…` の行）の字・寸法・不透明度は `Sources/Orbe/DesignSystem/DesignTokens+SourceControl.swift`、コミット一覧・コミット概要（§5 の Commit list・Commit overview。`editorCommitList…`・`editorCommitOverview…`・`color.editor.commitOverviewCardBorder`）の色・字・寸法・不透明度は `Sources/Orbe/DesignSystem/DesignTokens+Commit.swift`、差分のファイルの見出し（§5 の Diff file header）の字・寸法・不透明度・見出し状態色は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiffHeader.swift`、diff の本体・畳んだ未変更行の帯・3 層差分の重なりステップ見出し・操作ガター・変更行選択と選択バナー（§5 の Diff body・Diff fold band・Diff selection banner）の字・寸法・不透明度・各状態色は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiff.swift` が所有（基本の diff 色は `DesignTokens+Editor.swift`）。
-> ハーネスストリーム UI（Z=0）のトークン（`harness.*` / `type.harness*` / `layout.harness*`）は `Sources/Orbe/DesignSystem/DesignTokens+Harness.swift` が所有。
+> ハーネスストリーム UI（Z=0）のトークン（`harness.*` / `type.harness*` / `layout.harness*` / `opacity.harness*` / `motion.harness*`）は `Sources/Orbe/DesignSystem/DesignTokens+Harness.swift` が所有。ただしカード直結ポップオーバー・フッター帯（作業場所・Usage）・親 CLI 切替の境界線（`harness.usageBar…` / `type.harnessPopover…` `harnessUsage…` `harnessHandoff…` / `layout.harnessPopover…` `harnessUsage…` `harnessComposerOuterPadBottomWithFooter` `harnessHandoff…` / `opacity.harnessUsageFooter…` `harnessPopoverRowDisabled`）は `Sources/Orbe/DesignSystem/DesignTokens+HarnessPopover.swift`、発言ジャンプバー・ホバー 2 行プレビューカード・着地ハイライト（`harness.turnTick…` / `harness.turnLanding…` / `type.harnessTurnPreview…` / `layout.harnessTurnSpine…` / `layout.harnessTurnLanding…` / `motion.harnessTurnLandingHighlight`）は `Sources/Orbe/DesignSystem/DesignTokens+HarnessTurnSpine.swift`、0 ターン目ドラフト画面・初回接続失敗と一時エラー共通のバナーの閉じる印・ドラフトとストリーム共通の `/` 補完の最小表示高（`harness.draftGroove…` / `type.harnessDraft…` / `layout.harnessDraft…` `harnessSlashMinDisplayHeight` `harnessBannerDismissGlyph`）は `Sources/Orbe/DesignSystem/DesignTokens+HarnessDraft.swift` が所有。
 > 本書は思想・契約を記す自由記述ドキュメントで、**思想・契約の正は本書、値の正は上記 Swift**。Orbe の外観の**正**はこのリポジトリの中で閉じている。ただしコード中の一部コメントは、値が決まった経緯の記録として設計見本（リポジトリ外）を引用する——それは出所の記録であって、正ではない。
 
 Orbe は AI コーディングエージェントのためのネイティブ macOS ターミナル。外観は
@@ -139,7 +139,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `syntax.comment` | 構文: コメント | `#7a7387` | `#8d87a0` |
 | `syntax.variable` | 構文: 変数・引数・プロパティ | `#9cdcfe` | `#2a7bbd` |
 | `syntax.punctuation` | 構文: 記号・演算子・区切り | `#d4d4d4` | `#4a4658` |
-| `harness.codeBg` | ハーネスストリーム内のインラインコード・コードブロック・待機プレビューの淡地 | `rgba(255,255,255,.048)` | `rgba(58,49,81,.055)` |
+| `harness.codeBg` | ハーネスストリーム内のインラインコード・コードブロックと確認カードのコマンド面の淡地 | `rgba(255,255,255,.048)` | `rgba(58,49,81,.055)` |
 | `harness.diffAddedBg` | ハーネスログ展開 diff 追加行の淡地（`diff.added` 基調） | `rgba(94,168,255,.10)` | `rgba(9,105,218,.09)` |
 | `harness.diffRemovedBg` | ハーネスログ展開 diff 削除行の淡地（`diff.removed` 基調） | `rgba(240,136,62,.10)` | `rgba(188,76,0,.09)` |
 | `harness.logGuide` | 展開ログ左端の縦ガイド線・強めの区切り線 | `rgba(199,185,235,.15)` | `rgba(110,90,170,.22)` |
@@ -147,7 +147,36 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `harness.bannerNeutralBg` | 上部接続バナーの通常淡地（再開中・未接続過去ログ） | `rgba(255,255,255,.035)` | `rgba(58,49,81,.04)` |
 | `harness.bannerWarningBg` | 上部接続バナーの注意淡地（アダプタ未導入・膠着強調） | `rgba(238,194,90,.08)` | `rgba(177,123,0,.08)` |
 | `harness.bannerDangerBg` | 上部接続バナーの失敗淡地（再開失敗・致命終了） | `rgba(209,105,105,.11)` | `rgba(180,20,74,.09)` |
-| `harness.textSubtle` | メタ行・思考行・ログ補足・diff 行番号の静かな文字色 | `#7d758c` | `#827a98` |
+| `harness.textSubtle` | メタ行・完了メタ行・ログ補足・作業まとめ行の内訳・diff 行番号・パンくず右端ヒントの静かな文字色 | `#7d758c` | `#827a98` |
+| `harness.userSurface` | ユーザー発話カードの電紫の淡地 | `rgba(144,104,240,.09)` | `rgba(109,67,216,.07)` |
+| `harness.userSurfaceBorder` | ユーザー発話カードの 1px 枠 | `rgba(177,138,255,.18)` | `rgba(109,67,216,.17)` |
+| `harness.userSurfaceHighlight` | ユーザー発話カード上端の内側ハイライト | `rgba(255,255,255,.05)` | `rgba(255,255,255,.75)` |
+| `harness.userTextStrong` | ユーザー発話カードの本文色 | `#f2eefc` | `#271e3f` |
+| `harness.composerBg` | 浮遊コンポーザーカードの面 | `rgba(31,27,44,.86)` | `rgba(255,255,255,.94)` |
+| `harness.composerBorder` | 浮遊コンポーザーカードの通常枠 | `rgba(199,185,235,.18)` | `rgba(110,90,170,.22)` |
+| `harness.composerBorderFocus` | 入力欄フォーカス時のカード枠 | `rgba(154,118,245,.62)` | `rgba(109,67,216,.58)` |
+| `harness.composerInnerShimmer` | カード上端の内側ハイライト | `rgba(255,255,255,.07)` | `rgba(255,255,255,.96)` |
+| `harness.composerFocusHalo` | 入力欄フォーカス時のカード外輪 | `rgba(144,104,240,.14)` | `rgba(109,67,216,.12)` |
+| `harness.composerShadow` | 浮遊コンポーザーカードの影 | `rgba(0,0,0,.42)` | `rgba(70,50,120,.11)` |
+| `harness.composerLiveBorder` | 稼働中のカード枠 | `rgba(133,173,255,.56)` | `rgba(31,102,201,.54)` |
+| `harness.composerLiveHalo` | 稼働中のカード外周の発光 | `rgba(133,173,255,.16)` | `rgba(31,102,201,.14)` |
+| `harness.composerWaitingBorder` | 確認待ち中のカード枠 | `rgba(238,194,90,.44)` | `rgba(177,123,0,.48)` |
+| `harness.composerWaitingHalo` | 確認待ち中のカード外周の控えめな発光 | `rgba(238,194,90,.10)` | `rgba(177,123,0,.10)` |
+| `harness.liveCapBg` | ライブキャップの淡い稼働色地 | `rgba(133,173,255,.095)` | `rgba(31,102,201,.085)` |
+| `harness.liveCapSheen` | ライブキャップ上端 2px ラインを流れる光流 | `rgba(255,255,255,.70)` | `rgba(255,255,255,.85)` |
+| `harness.sendIdleBg` | 空入力・待機時の送信ボタンの地 | `rgba(144,104,240,.20)` | `rgba(109,67,216,.14)` |
+| `harness.sendIdleFg` | 空入力・待機時の送信ボタンの前景色 | `#b996ff` | `#6d43d8` |
+| `harness.usageBarTrack` | Usage のミニバー・詳細バーの溝 | `rgba(255,255,255,.085)` | `rgba(58,49,81,.11)` |
+| `harness.usageBarFill` | Usage のバーの通常時の塗り（閾値超過時は `state.waiting` / `danger`） | `rgba(199,185,235,.44)` | `rgba(92,83,117,.48)` |
+| `harness.turnTickIdle` | 発言ジャンプバーの通常セグメント | `rgba(199,185,235,.24)` | `rgba(58,49,81,.20)` |
+| `harness.turnTickHover` | レールホバー中の通常セグメント・上下端の移動インジケータ | `rgba(199,185,235,.55)` | `rgba(58,49,81,.48)` |
+| `harness.turnLandingFill` | ジャンプ先の発話カードの着地ハイライトの淡地 | `rgba(144,104,240,.16)` | `rgba(109,67,216,.12)` |
+| `harness.turnLandingBorder` | ジャンプ先の発話カードの着地ハイライトの枠 | `rgba(177,138,255,.50)` | `rgba(109,67,216,.42)` |
+| `harness.draftGrooveBg` | 0 ターン目ドラフトの 3 CLI 溝切替の溝地 | `rgba(8,6,12,.32)` | `rgba(58,49,81,.055)` |
+| `harness.draftGrooveInset` | 溝の上端に落とす 1px の内側の影 | `rgba(0,0,0,.40)` | `rgba(58,49,81,.12)` |
+| `harness.draftGrooveActiveBg` | 溝切替の選択中の項目の地 | `rgba(255,255,255,.10)` | `rgba(255,255,255,.92)` |
+| `harness.draftGrooveActiveHighlight` | 選択中の項目の上端の 1px ハイライト | `rgba(255,255,255,.09)` | `rgba(255,255,255,0)` |
+| `harness.draftGrooveActiveShadow` | 選択中の項目の下に落とす微小な影 | `rgba(0,0,0,.35)` | `rgba(58,49,81,.12)` |
 
 **意図的な同値収束（事故ではない）**: Orbe の配色は色階層が少なく、複数の semantic 名が同一値へ収束する。SSOT では別名で表現している。
 `accent.focus` ＝ `accent.primary`／ `text.tertiary` ＝ `text.muted`／
@@ -270,24 +299,69 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `type.editorPrPopupField` | 12.5 / regular / sans（1 行の高さ 20） | レビューのポップアップの全体へのコメント欄 |
 | `type.editorPrPopupRow` / `editorPrPopupRef` | 12・11.5 / regular / sans・mono | 未送信のコメントの行の本文とその場所の札 |
 | `type.editorPrPopupEvent` / `editorPrPopupEventSelected` | 12 / regular・semibold / sans | 種類（選んだ種類は semibold） |
-| `type.harnessMeta` | 10.5 / regular / mono | メタ行・ログ補足・diff 行番号と省略行 |
-| `type.harnessBreadcrumb` | 11 / regular / mono | 子・孫セッション閲覧時のパンくずバー |
-| `type.harnessUserBody` | 13.5 / regular / sans | 利用者および親依頼の発話本文 |
+| `type.harnessMeta` | 10.5 / regular / mono | メタ行・完了メタ行・ログ補足・diff 行番号と省略行 |
+| `type.harnessBreadcrumb` | 11.5 / regular / sans | パンくずバーの祖先ノード・休止表記・右端ヒント |
+| `type.harnessBreadcrumbCurrent` | 11.5 / medium / sans | パンくずバーの現在ノード名 |
+| `type.harnessUserBody` | 13.5 / medium / sans（行高 1.56） | 利用者・親依頼の発話カード本文 |
 | `type.harnessUserPrompt` | 13 / semibold / mono | 発話先頭のプロンプト記号 `❯` |
 | `type.harnessUserSkill` | 12 / medium / mono | 発話先頭の `/skill` タグ |
-| `type.harnessAssistantBody` / `harnessAssistantBodyStrong` | 13 / regular・semibold / sans（行高 1.64） | Assistant Markdown 本文 |
+| `type.harnessAssistantBody` | 13.5 / regular / sans（行高 1.68） | Assistant Markdown 本文 |
+| `type.harnessAssistantBodyStrong` | 13.5 / semibold / sans | Assistant Markdown 太字・見出し |
 | `type.harnessAssistantCode` | 11.5 / regular / mono | Assistant 本文内のインラインコード・コードブロック |
-| `type.harnessThought` | 11.5 / regular / mono | 思考出力 `✻` 行 |
-| `type.harnessLogRow` / `harnessLogAction` | 11.5 / regular / mono・10.5 / regular / sans | 1 行折りたたみログ行と `開く` 操作語 |
-| `type.harnessLogBodyCode` / `harnessLogBodyProse` | 11 / regular / mono・12 / regular / sans | 展開ログボディのコード／出力／diff 本文とプローズ本文 |
-| `type.harnessDiffSign` | 11 / semibold / mono | 展開 diff の `+` / `-` 記号 |
-| `type.harnessStateTitle` / `harnessStateBody` | 14 / semibold・12.5 / regular / sans | 状態パネルの見出しと案内本文 |
-| `type.harnessButton` / `harnessButtonPrimary` | 11.5 / regular・semibold / sans | 状態パネル・バナー・確認ドックの副ボタンと主ボタン |
-| `type.harnessComposerInput` | 13 / regular / sans | 下部入力欄の本文（行高 `layout.harnessComposerLineHeight` 22） |
-| `type.harnessInquiryHeader` | 11 / medium / mono | 確認・許可ドックの見出し |
-| `type.harnessInquiryBody` / `harnessInquiryDescription` | 12.5・11 / regular / sans | 確認ドックの質問本文・選択肢名と補足・その他入力欄・送信待ち・補完説明 |
-| `type.harnessSlashCommand` | 11.5 / medium / mono | `/` 補完候補のコマンド・スキル名 |
-| `type.harnessStatusLine` | 10.5 / regular / mono | 入力欄直下の 1 行ステータス行 |
+| `type.harnessLogRow` | 11.5 / regular / mono | 1 行折りたたみログ行 |
+| `type.harnessLogAction` | 10.5 / regular / sans | 1 行ログの開く操作語 |
+| `type.harnessWorkSummary` | 12 / medium / sans | 完了済み作業まとめ行の見出し |
+| `type.harnessWorkSummaryRunning` | 12 / semibold / sans | 実行中作業まとめ行の見出し |
+| `type.harnessWorkDetail` | 11 / regular / sans | 作業まとめ行の内訳・思考抜粋・思考と自動許可の動詞 |
+| `type.harnessWorkDetailMono` | 11 / regular / mono | 作業まとめ行の要約・ステップ行のツール動詞と要約 |
+| `type.harnessWorkBadge` | 10.5 / medium / sans | 作業まとめ行の失敗件数バッジ |
+| `type.harnessLogBodyCode` | 11 / regular / mono | 展開ログのコード・出力・diff 本文 |
+| `type.harnessLogBodyProse` | 12 / regular / sans | 展開ログのプローズ本文 |
+| `type.harnessDiffSign` | 11 / semibold / mono | 展開 diff の + / - 記号 |
+| `type.harnessStateTitle` | 14 / semibold / sans | 状態パネル見出し |
+| `type.harnessStateBody` | 12.5 / regular / sans | 状態パネル案内本文 |
+| `type.harnessButton` | 11.5 / regular / sans | 状態パネル・バナー・確認カードの副ボタン |
+| `type.harnessButtonPrimary` | 11.5 / semibold / sans | 状態パネル・バナー・確認カードの主ボタン |
+| `type.harnessComposerInput` | 13.5 / regular / sans（行高 `layout.harnessComposerInputLineHeight` 21） | コンポーザーカードの入力欄本文 |
+| `type.harnessInquiryHeader` | 12 / semibold / sans | 確認カードの見出し |
+| `type.harnessInquiryBody` | 12.5 / regular / sans | 確認カードの質問本文と選択肢名 |
+| `type.harnessInquiryDescription` | 11 / regular / sans | 選択肢補足・その他入力欄・補完説明 |
+| `type.harnessInquirySource` | 11.5 / regular / sans | 確認カードの発生元・種別タグ・裏稼働リンク・ヒント・切り詰め通知などの日本語補助文 |
+| `type.harnessInquiryCommand` | 11.5 / regular / mono | 許可型確認カードのコマンド・確認材料 |
+| `type.harnessSlashCommand` | 11.5 / medium / mono | / 補完候補のコマンド・スキル名 |
+| `type.harnessToolbar` | 11.5 / regular / sans | ツールバーの日本語ラベル |
+| `type.harnessToolbarMono` | 11.5 / regular / mono | ツールバーの `<CLI> · <モデル>` 表示・承認ポリシー（`Ask` / `Auto`）・許可型確認カードのキー案内 |
+| `type.harnessToolbarBadge` | 11 / medium / sans | ツールバーの停止ボタン・パンくずの状態ピル |
+| `type.harnessToolbarPill` | 11.5 / medium / mono | ツールバーの承認ポリシーの強調文字（`Allow all`）・次ターン反映のアンバーピル |
+| `type.harnessLivePhase` | 11.5 / semibold / sans | ライブキャップのフェーズ語 |
+| `type.harnessLiveDetailProse` | 11 / regular / sans | ライブキャップの散文詳細（思考抜粋・案内文） |
+| `type.harnessLiveDetailCode` | 11 / regular / mono | ライブキャップのツール実行詳細 |
+| `type.harnessLiveElapsed` | 11 / regular / mono | ライブキャップの経過秒 |
+| `type.harnessLiveChip` | 11 / regular / sans | ライブキャップの並列子チップ |
+| `type.harnessPopoverField` / `harnessPopoverRow` | 12 / regular / sans | ポップオーバーの検索欄・案内文行 |
+| `type.harnessPopoverRowMono` | 12 / regular / mono | ポップオーバーのモデル ID 行 |
+| `type.harnessPopoverRowSub` | 10.5 / regular / sans | 行右端の補足・承認ポリシーの説明・状態帯 |
+| `type.harnessPopoverSection` | 10 / semibold / mono | モデルポップオーバーの CLI 見出し |
+| `type.harnessPopoverSectionMeta` | 10 / regular / mono | CLI 見出し右端の使用率（`5h` / `7d`）・切替不可の理由 |
+| `type.harnessPopoverPolicyTitle` | 12 / medium / sans | 承認ポリシー行の名前 |
+| `type.harnessUsageHeading` | 11 / medium / sans | Usage ポップオーバーの節見出し |
+| `type.harnessUsageValue` | 11.5 / regular / mono | コンテキスト使用率 |
+| `type.harnessUsageSub` | 10.5 / regular / mono | トークン数・コスト・`5h` / `7d` の枠名と使用率 % |
+| `type.harnessUsageCliName` | 11 / medium / mono | Usage ポップオーバーの CLI 名 |
+| `type.harnessUsageTag` | 9.5 / regular / sans | 使用中タグ |
+| `type.harnessUsageWindowLabel` | 10.5 / regular / sans | `更新` ボタン・`取得中…` / `取得なし` |
+| `type.harnessUsageReset` | 10 / regular / mono | リセットまでの残り時間 |
+| `type.harnessUsageFooter` | 11 / regular / sans | フッター帯の空表示（`—`） |
+| `type.harnessUsageFooterMono` | 11 / regular / mono | フッター帯のフォルダ名・ブランチ名・`ctx`・`5h`・`7d` と % |
+| `type.harnessHandoffLabel` | 10.5 / regular / mono | 親 CLI 切替の境界線の見出し |
+| `type.harnessHandoffDetail` | 11.5 / regular / sans | 親 CLI 切替の引き継ぎ要約 |
+| `type.harnessTurnPreviewTitle` | 11.5 / regular / sans・行高 1.45 | 発言ジャンプバーのプレビューカード 1 段目の発言抜粋（2 行） |
+| `type.harnessTurnPreviewMeta` | 10 / regular / mono | プレビューカード 2 段目の番号・CLI／モデル・差分・所要時間 |
+| `type.harnessTurnPreviewMetaLabel` | 10 / regular / sans | プレビューカード 2 段目の状態語・ステップ数 |
+| `type.harnessDraftHeading` | 17 / semibold / sans | 0 ターン目ドラフトの中央見出し |
+| `type.harnessDraftGrooveItem` | 11.5 / regular / mono | 3 CLI 溝切替の項目 |
+| `type.harnessDraftGrooveItemActive` | 11.5 / medium / mono | 3 CLI 溝切替の選択中の項目 |
+| `type.harnessDraftNotice` | 11.5 / regular / sans | 溝切替の下の 1 行案内 |
 
 **tracking / line-height スカラ**（NSFont では表せず、使用側で `.tracking()` / lineSpacing 換算）:
 `tracking.label` 1（大文字セクション見出し）／ `tracking.status` 0.3（ステータスストリップ）／ `tracking.key` 1（⌘H バッジ・キーバッジ・チップのキー表記）／ `line.body` 1.6（本文）／ `line.terminal` 1.55（ターミナル本文）／ `line.editorCode` 18pt（コード本体。倍率ではなく固定値）。倍率の行高は CSS の line-height と同じく、1 行目の上と最終行の下にも差の半分ずつを置く。
@@ -315,6 +389,8 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `editorSliderFadeIn` | 100ms | ミニマップの帯が現れる・消える、スクロールバーのつまみが現れる（linear） |
 | `editorScrollbarFadeOut` | 800ms | つまみが消える（linear）。スクロールが止まって `editorScrollbarHideDelay` 500ms 後に始まる |
 | `editorPrThreadHighlight` | 2s | 見せるよう頼まれた PR のスレッドを強調しておく時間 |
+| `harnessLiveSheen` | 2.4s | ハーネスのライブキャップ上端 2px ラインを流れる光流の周期（linear infinite） |
+| `harnessTurnLandingHighlight` | 1.1s | ハーネスの発言ジャンプで着地した発話カードのハイライトが点灯してからフェードし終えるまでの合計時間 |
 
 > リズム規律: 同種の遷移に別々の時間を使わない。`reduce motion` 環境では遷移は `instant`・ループは停止（スピナーは静的な 3/4 円弧のまま残り、形で working と判別できる）。
 
@@ -408,7 +484,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 - **Diff selection banner**（Changes の変更行選択中だけ本体上端に差し込む操作帯。→ [editor/diff](../spec/editor/diff.md#ガターと見出しのステージ操作)）: 高さ `layout.editorDiffSelectionBanner` 32・左右余白 `PadX` 14・間 `Gap` 8・地 `editor.diffSelectionBannerGround`・下端 1px 罫線 `editor.diffSelectionBannerLine`。左から選択件数 `type.editorDiffSelectionBanner` `text.primary`・主ボタン（高さ `editorTextButton` 22・左右 `editorTextButtonPadX` 7・角丸 `Radius` 6・地 `accent.primary`〔ホバー `accent.bright`〕・字 `type.editorDiffSelectionBannerPrimary` `on.accent`）・（未ステージ選択時だけ）Text button「破棄」・Text button「選択を解除」。幅が足りないときは「破棄」と「選択を解除」を保護しつつ、件数省略 → 主ボタン末尾省略の順に 3 段階で縮退する。押してもフォーカスを取らない。
 - **Diff fold band**（diff の畳んだ未変更行の帯。見本の `.ex`。→ [editor/diff](../spec/editor/diff.md#未変更行の畳み)）: 面の幅いっぱい（行番号の列の左端から面の右端まで。並列では左右の面と中央境・中央ガターを跨ぐ全幅 1 本）・高さ `layout.editorDiffFold` 22（上下の 1px `editor.diffFoldLine` を含む）・地 `editor.diffFoldGround`。左から `layout.editorDiffFoldLeading` 22 の所にアイコン（上下へ開く 2 つの山形。`layout.editorDiffFoldGlyph` 14 角・線 `layout.editorDiffFoldGlyphStroke` 1.4・`editor.muted`）、その右 `layout.editorDiffFoldLabelInset` 13（見本の間 6 と字のボタンの左の余白 7）に「未変更の N 行を表示」（`type.editorDiffFold`・`text.secondary`）。帯の全体が 1 つの押せる場所で、ホバーで地が `editor.diffFoldHover`、アイコンと字が `text.primary`。並列でも左面・中央境・右面のどの横位置でも 1 本の帯としてホバーと押下が連続する。
 - **Board（自動化のウィジェット）**: 画面の構成と契約は [chrome/board](../spec/chrome/board.md) が持ち、寸法・トークンの値はボードのビュー（`Sources/Orbe/Features/Board/`）が持つ。
-- **Harness stream（ハーネス単一ストリーム Z=0。→ [agent/harness-stream](../spec/agent/harness-stream.md)）**: 透過地はルート 1 箇所のみ `ChromeTranslucency.baseFill` を敷き、二重 veil を避ける。単一カラム最大幅 `layout.harnessStreamMaxWidth` 740・左右余白 24 で中央寄せし、サイドバーを持たない。子・孫セッション閲覧時のみスクロール領域直上にパンくずバーを固定表示する。枠なしの 1 行折りたたみログ（左字下げ 20）は自作グリフ（`StatusGlyph` / `MarkGlyph` の `.chevronRight`・`.chevronDown`・`.failure`・`.warning`）で状態を表し、展開ボディは左端 1px `harness.logGuide` 罫線付きで表示する。展開 diff は追加を `diff.added`＋`harness.diffAddedBg`、削除を `diff.removed`＋`harness.diffRemovedBg` で塗り、コード本文は等幅 `text.primary` とする。**確認・許可ドック**は入力欄直上に最大幅 740 で配置し、上端罫線は非焦点時 1px `harness.logGuide`・ドック焦点時 2px `accent.focus` とする（左 3px バー不使用）。質問型の選択行は `selectionFill`・ホバーは `hoverFill`、複数選択チェックボックスは `accent.primary` 塗り＋`MarkGlyph(.success, color: accentCheckStroke)`、許可型の確認材料コンテナは最大高 220、動的ボタン群は操作ヒント行と分離して折り返し配置（各ボタン最大幅 240・末尾省略）とし、`.allowOnce` 主（`accent.primary` 塗り）・`.allowAlways`/`.unknown` 副（`surface.1` 枠）・`.rejectOnce`/`.rejectAlways` 危険（`danger` 文字・ホバー `tint.red`）、キーボード選択中は 2px `accent.focus` 枠を付ける。**下部入力欄と 1 行ステータス行**は上端 1px `surface.1` の下に `❯`・自動伸縮入力欄（行高 22・最大 6 行）・明示停止ボタン（7×7 角丸四角＋「停止」）・1 行ステータス行（`<kind> / <model>`・セッション数・待ち件数）を配置し、`/` 補完ポップアップは `GlassPanel(.popup)`（角丸 `md`・最大高 230、上書き印は `MarkGlyph(.arrowUp)`）でプロンプト行直上に浮遊させる。`model` と `sessions` パレットは共有 `PaletteOverlay` / `PaletteCard`（`surface = .popup`, `scrimStrength = .normal`）で描画する。
+- **Harness stream（ハーネス単一ストリーム Z=0。→ [agent/harness-stream](../spec/agent/harness-stream.md)）**: 透過地はルート 1 箇所のみ `ChromeTranslucency.baseFill` を敷き、二重 veil を避ける。単一カラム最大幅 `layout.harnessStreamMaxWidth` 740・左右余白 24 で中央寄せし、サイドバーと常設の上部ヘッダーを持たない。子・孫セッション閲覧時のみスクロール領域直上にパンくずバー（下端 1px `surface.1`、各ノードは全 10 状態の自作グリフ、現在ノードは `type.harnessBreadcrumbCurrent` と `type.harnessToolbarBadge` の状態ピル、休止は状態ピルと直交する別表記）を固定表示する。ユーザー発話は角丸 `layout.harnessUserCardRadius` 10 のカード（`harness.userSurface` 地・`harness.userSurfaceBorder` 1px 枠・上端 `harness.userSurfaceHighlight`・本文 `harness.userTextStrong`）とし、Assistant 本文・ログ行はカードを持たずキャンバスへ直接 `layout.harnessStreamBodyInset` 4 で置く。生成中は最終行直後へ `state.working` の点滅キャレット（1.5×14・角丸 1）を描き、完了メタ行は `type.harnessMeta`・`harness.textSubtle`（`opacity.harnessTurnMeta`）で塗りを持たない。枠なしの 1 行折りたたみログは自作グリフ（`StatusGlyph` / `MarkGlyph` の `.chevronRight`・`.chevronDown`・`.success`［`harness.textSubtle`］・`.failure`・`.warning`）で状態を表し、ホバー地は `surfaceInk` の `opacity.harnessLogRowHover`、展開ボディは左端 1px `harness.logGuide` 罫線付きで表示する。連続する作業ステップは**作業まとめ行**へ畳む。完了済みは枠なし（パディング `layout.harnessWorkSummaryPadX` 8 × `layout.harnessWorkSummaryPadY` 4・角丸 `layout.harnessWorkSummaryRadius` 6、ホバー時のみ `surfaceInk` の `opacity.harnessLogRowHover` 地）で見出し `type.harnessWorkSummary`（`text.muted`、ホバー時 `text.secondary`）・内訳 `type.harnessWorkDetail`（`harness.textSubtle`）とし、実行中は発話カードと左右端をそろえた `harness.liveCapBg` 地（パディング 12 × 6・角丸 7）に `state.working` のスピナーと見出し `type.harnessWorkSummaryRunning`（`state.working`）、詳細 `text.secondary`、右端にシェブロン（`layout.harnessWorkTrailingChevronSize` 8）を置く。失敗件数バッジは `MarkGlyph(.failure)`＋`type.harnessWorkBadge` の `danger` 文字・`tint.red` 地・角丸 `layout.harnessWorkBadgeRadius` 4 とする。第 1 段のステップ一覧と単一ステップの直出しボディは `layout.harnessWorkTreeIndent` 5・`layout.harnessWorkTreePadLeading` 14 の左ガイド線付きで並べ、ステップ行の動詞列は最小幅 `layout.harnessWorkStepVerbWidth` 48 とし（思考・自動許可の動詞と思考抜粋は `type.harnessWorkDetail`、ツールの動詞と要約は `type.harnessWorkDetailMono`）、第 2 段の詳細は `layout.harnessWorkStepDetailIndent` 16 だけ字下げする。展開 diff は追加を `diff.added`＋`harness.diffAddedBg`、削除を `diff.removed`＋`harness.diffRemovedBg` で塗り、コード本文は等幅 `text.primary` とする。日本語の文言はすべてサンセリフ、コマンド・モデル名・キー案内・経過秒など機械的な文字列だけを等幅で描く。**浮遊コンポーザーカード**は角丸 `layout.harnessComposerCardRadius` 14・`harness.composerBg` 地・上端 `harness.composerInnerShimmer`・`harness.composerShadow` 影で、外枠は待機 `harness.composerBorder`／入力欄焦点時 `harness.composerBorderFocus`＋外輪 `harness.composerFocusHalo`／稼働時 `harness.composerLiveBorder`＋`harness.composerLiveHalo`／確認待ち時 `harness.composerWaitingBorder`＋`harness.composerWaitingHalo` に切り替える（面全体の待ち色塗り・外側の囲いは使わない）。カード全体はクリップせず、上段だけを上側角丸の形でクリップする。上段のライブキャップは `harness.liveCapBg` 地に上端 2px の `state.working` ライン（`harness.liveCapSheen` の光流が `motion.harnessLiveSheen` 2.4s 周期で流れる）・フェーズ語 `type.harnessLivePhase`・詳細（散文 `type.harnessLiveDetailProse`／ツール `type.harnessLiveDetailCode`）・経過秒 `type.harnessLiveElapsed`・並列子チップ（高さ 21・角丸 5、ホバー枠 `accent.primary` の `opacity.harnessChipHoverBorder`）を 1 行に並べる。**確認カード**は上段として上端 2px の `state.waiting` ライン（非焦点時 `opacity.harnessWaitingAccentUnfocused`）を持ち、見出し `type.harnessInquiryHeader`・発生元と裏稼働リンク `type.harnessInquirySource`・コマンド面（`harness.codeBg`・角丸 7・`type.harnessInquiryCommand`）を枠なしで並べる。質問型の選択行は `selectionFill`・ホバーは `hoverFill`、複数選択チェックボックスは `accent.primary` 塗り＋`MarkGlyph(.success, color: accentCheckStroke)`、許可型の確認材料コンテナは最大高 220、ボタン群は高さ 26 で折り返し配置（各ボタン最大幅 240・末尾省略）し右端に等幅のキー案内を置く。`.allowOnce` 主（`accent.primary` 塗り・ホバー `accent.bright`）・`.allowAlways`/`.unknown` 副（`surfaceInk` の `opacity.harnessButtonSecondary`／ホバー `opacity.harnessButtonSecondaryHover`）・`.rejectOnce`/`.rejectAlways` 危険（透明地・`text.muted` 文字、ホバー時のみ `danger` 文字＋`tint.red` 地）とし、キーボード選択中は 2px `accent.focus` 枠を付ける。**入力欄とツールバー**は自動伸縮入力欄（`type.harnessComposerInput`・行高 21・最大 6 行）の下に、`<CLI> · <モデル>`（`type.harnessToolbarMono`）・承認ポリシー（`Ask` / `Auto` は `type.harnessToolbarMono` の素の文字。`Allow all` は面・枠を持たない `type.harnessToolbarPill` の `state.waiting` 文字で、ホバー・開状態でも文字色を保つ。残存注意は `MarkGlyph(.warning)` と次ターン反映注記を `type.harnessToolbarPill` の `state.waiting` 文字＋`harness.bannerWarningBg` 地＋`state.waiting` の `opacity.harnessDangerWarningBorder` 枠のアンバーピルで示す）・セッション数を左に、送信（待機時 `harness.sendIdleBg`＋`harness.sendIdleFg`、入力ありで `accent.primary`）または停止（`danger` の 6.5 角の四角＋「停止」、`tint.red` 地・`danger` の `opacity.harnessStopBorder` 枠）を右に置く。予約入力行はカード内の全幅の区切り行とする。`/` 補完ポップアップは `GlassPanel(.popup)`（角丸 `md`・最大高 230、上書き印は `MarkGlyph(.arrowUp)`）で、カード外枠や上段より手前の層として入力欄の直上（0 ターン目ドラフトではカードの直下）に浮遊させ、空きが `layout.harnessSlashMinDisplayHeight` 36 未満なら描かない。ツールバーの 3 操作は対応するポップオーバーが開いている間、開状態の面（`surfaceInk` の `opacity.harnessGhostOpen`。アンバーピルではピルの地へ重ねる）を敷く。**カード直結ポップオーバー**（モデル・承認ポリシー・セッション・Usage）は暗幕なしの `GlassPanel(.popup)`（角丸 `layout.harnessPopoverRadius` 11、幅はモデル 356・承認ポリシー 278・セッション 320・Usage 326）で、カードとの間隔 8（Usage はフッター帯から 6）を空けて吸着させ、一覧は最大 310 で内部スクロールする。行の選択は `selectionFill`、無効行は `opacity.harnessPopoverRowDisabled`、現在値は `accent.bright` のチェック、`既定` は accent のタグ、上端の状態帯は失敗 `danger`・切替中スピナー・切替不可 `state.waiting` とする。**フッター帯**はカードの 6 下・左右 6 内側に最小高 `layout.harnessUsageFooterMinHeight` 24 の 1 行で置き、左右の間を 10 空ける。左の作業場所は内側 3×4 に `MarkGlyph(.folder)` とフォルダ名（`text.muted`）、間 8 で `MarkGlyph(.branch)` とブランチ名（`harness.textSubtle`）を並べ（印は 11.5・`harness.textSubtle`、印と文字の間 4.5、文字は `type.harnessUsageFooterMono`）、幅が足りなければブランチ名、次いでフォルダ名を末尾省略する（各名前は先頭 2 文字と `…` の幅を下限とし、これ以下の長さの名前は省略しない）。右の消費指標は内側 3.5×7・角丸 7 の 1 つのトリガーで、普段は透明、ホバー・開状態だけ `surfaceInk` の `opacity.harnessUsageFooterHover` / `harnessUsageFooterOpen` を敷く。`ctx`・`5h`・`7d` の各指標（指標内の間 4.5、指標の間 8）は高さ `layout.harnessUsageDividerHeight` 10・1px の `surface2` 縦線で区切る。枠名・`ctx` は `harness.textSubtle`、% は `text.muted`（ホバー・開状態は `text.primary`）、リセットまでの残り時間は `type.harnessUsageReset` の `(20m)` を `harness.textSubtle` へ `opacity.harnessUsageFooterReset` 0.85 を掛けて示す（ホバー・開状態は `text.muted`）。リング（11.5・線 1.9）とミニバー（30×3.5、`harness.usageBarTrack` / `harness.usageBarFill`。使用率の分だけ左から伸びる）は閾値を超えたときだけ `state.waiting` / `danger` に染め、枠名と % も同色にする。モデルポップオーバーの CLI 見出し右の `5h XX%`・`7d XX%` は間 `layout.harnessUsageInlineGap` 6 で同じ縦線を挟む。承認ポリシーポップオーバーの `Allow all` 行は名前だけを `state.waiting` にする。**0 ターン目ドラフト**は会話の中身を持たず、画面中央に見出し `type.harnessDraftHeading`（`text.primary`）、その `layout.harnessDraftHeadingGap` 16 下に同じコンポーザーカードとフッター帯（ストリームと同じくカードの `layout.harnessUsageFooterTopGap` 6 下）、フッター帯を含むカードの `layout.harnessDraftGrooveTopGap` 14 下に 3 CLI 溝切替を縦に並べる。上下の余白は最小 `layout.harnessDraftMinVerticalPad` 24 とし、下側へ最大 `layout.harnessDraftVisualBalanceOffset` 56 の余白を足して視覚的な中心をやや上へ寄せる。溝切替は角丸 `layout.harnessDraftGrooveRadius` 9・内側 `layout.harnessDraftGroovePad` 3 の `harness.draftGrooveBg` 地に上端 1px の `harness.draftGrooveInset` と `surface1` の 1px 枠を持ち、項目（高さ 26・左右 14・角丸 6・間 2・`type.harnessDraftGrooveItem` の `text.secondary`、ホバー時 `text.primary`）を並べる。選択中の項目は `harness.draftGrooveActiveBg` 地・上端 `harness.draftGrooveActiveHighlight`・`harness.draftGrooveActiveShadow` の影・`type.harnessDraftGrooveItemActive` の `text.primary`、利用できない（未導入・設定エラーの）CLI は `harness.textSubtle` とする。選択中の CLI が使えないときだけ、溝切替の `layout.harnessDraftNoticeTopGap` 12 下に `MarkGlyph(.warning)`（`conflict`）と `type.harnessDraftNotice` の 1 行案内（`text.secondary`・末尾省略）、`accent.bright` 文字の `ACP アダプタを設定` を置く。ドラフトのポップオーバーと `/` 補完はカードの下（Usage ポップオーバーはフッター帯の下）へ開く。初回接続失敗と親 CLI 切替の一時エラーのバナーは右端に `MarkGlyph(.failure)`（`layout.harnessBannerDismissGlyph` 9）の閉じる印を持つ。**親 CLI 切替の境界線**は左右 1px の `surface1` 線の中央へ `type.harnessHandoffLabel` の見出しと `MarkGlyph(.arrowRight)`・開閉印を置き、展開時は左ガイド線付きの要約（`type.harnessHandoffDetail`）を出す。**発言ジャンプバー**はストリーム領域右端の `overlay`（横幅を消費しない）として、自分の発言ターンを縦の短いセグメント列で示す。視覚線右端とヒット帯右端はコンテナ右端から `layout.harnessTurnSpineTrailingInset` 16 に固定してスクロールバー帯と分離し、ヒット帯は左へ `layout.harnessTurnSpineHitPadLeading` 16（幅 `layout.harnessTurnSpineCompactWidthThreshold` 780 未満は `layout.harnessTurnSpineHitPadLeadingCompact` 6）広げる。2 ターン未満、幅 `layout.harnessTurnSpineMinContainerWidth` 520 未満、高さ `layout.harnessTurnSpineMinContainerHeight` 140 未満では表示しない。セグメントは作業量に応じた高さの角丸棒で、上下 `layout.harnessTurnSpineVerticalMargin` 24 の内側に縦中央寄せで置く。収まらないときは最小高 `layout.harnessTurnSpineSegmentMinHeight` 10・最小ギャップ `layout.harnessTurnSpineSegmentMinGap` 3 まで比例圧縮し、それでも収まらなければ連続区間だけを表示して、上下端に高さ `layout.harnessTurnSpineOverflowHeight` 14 の山形の移動インジケータ（`harness.turnTickHover`）を置く。親ハンドオフ境界の直後のターンには追加ギャップ（`layout.harnessTurnSpineHandoffGap` 5／最小 4）を挟む。色と幅は「確認待ち `state.waiting`＞稼働中 `state.working`＞現在位置 `accent.primary`＞失敗終了 `danger`＞通常 `harness.turnTickIdle`（レールホバー中 `harness.turnTickHover`）」の優先順で 1 つに決める。幅は通常 `layout.harnessTurnSpineBarWidthIdle` 3、状態色・現在位置 `layout.harnessTurnSpineBarWidthActive` 4、ホバー `layout.harnessTurnSpineBarWidthHover` 5 とし、ホバー中の通常セグメントは `text.primary`、現在位置は `accent.bright` とする。ホバー対象の左隣には `GlassPanel(.popup)` のプレビューカードを 1 枚だけ置く（角丸 `layout.harnessTurnSpinePreviewRadius` 9・幅 `layout.harnessTurnSpinePreviewWidth` 316／最小 200・パディング 11 × 8・段間 5、上下端から 12 内側へクランプ、ヒットを受けない）。1 段目は発言抜粋 2 行（`type.harnessTurnPreviewTitle`・`text.primary`）、2 段目は番号・CLI／モデル・差分・所要時間（`type.harnessTurnPreviewMeta`）と状態語・ステップ数（`type.harnessTurnPreviewMetaLabel`）を `harness.textSubtle` で並べる。差分は `diff.added` / `diff.removed`、状態語は状態色で塗り、幅が足りなければ CLI／モデルから省略する。ジャンプ先の発話カードには着地ハイライト（`harness.turnLandingFill` の淡地と `harness.turnLandingBorder` の `layout.harnessTurnLandingBorderWidth` 1.5 枠）を重ね、点灯からフェード完了まで `motion.harnessTurnLandingHighlight` 1.1s で消す（Reduce Motion と静止プレビューでは時間変化させない）。
 - **Empty state**: 中央・`type.body`・`text.muted` の一文＋必要なら `type.meta` ヒント。装飾なし。**エディター面**の空・使えないときの表示（→ [editor/faces](../spec/editor/faces.md)）: 本体は、下 60 を除いた範囲の中央に、見出し `type.editorEmptyTitle` `text.secondary`、その 6 下に案内の一文 `type.editorEmptyText` `editor.muted`（中央揃え・左右 padding 16・折り返す）。ボタンは一文の 18 下（高さ 30・padding 0 14・radius 8。主は地 `accent.primary`・字 `type.editorEmptyButton` `on.accent`、主でないものは地 `surfaceInk` .08・字 `type.editorEmptyText` `text.primary`。押せない間は `Opacity.disabled`）。ショートカットの行は見出しの 14 下から行の間 6（案内 `type.editorEmptyText` `editor.muted` と、8 右に Key cap（字））。左の列の一言は、パネルの上端（検索のパネルは題の行の下）に `type.editorSidebarNote` `editor.muted`・中央・padding 22 14。**ボード**の空状態は一文だけで、`type.editorLead`・`text.muted`。
 
 ### 5.1 chrome（2 段 28+28・TopBar＋TabBar）

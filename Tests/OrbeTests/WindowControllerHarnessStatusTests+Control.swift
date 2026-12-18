@@ -155,8 +155,9 @@ extension WindowControllerHarnessStatusTests {
     XCTAssertEqual(streamModel.inquiryFocusRequest, tokenBeforeClose, "閉鎖済みタブではトークンを再発行しない")
   }
 
-  /// `start_task` の `busyAgentTab` は未投影起動中（`isConnecting` 単独・`isStarting` 単独）を
-  /// 固定 `"working"` で `-32602` 拒否し、膠着済み（`"done"` / `"idle"`）ハーネスタブは許可する。
+  /// `start_task` の `busyAgentTab` は接続試行中（`isConnecting` による `"working"` 投影）および
+  /// 未投影起動中（`isStarting` 単独）を `"working"` で `-32602` 拒否し、
+  /// 膠着済み（`"done"` / `"idle"`）ハーネスタブは許可する。
   func testStartTaskRejectsConnectingOrStartingHarnessAndAllowsDeadlockedHarness() throws {
     let (localRepo, worktreePath) = try prepareTaskWorktree()
     try verifyStartTaskRejectsConnectingOnly(localRepo: localRepo, worktreePath: worktreePath)
@@ -252,7 +253,7 @@ extension WindowControllerHarnessStatusTests {
       let tab = try XCTUnwrap(wc.current.tabs.first)
       let body = try XCTUnwrap(tab.harnessBody)
       pumpMain(until: { gate.hasEntered && body.isConnecting }, "isConnecting 単独待機中へ到達")
-      XCTAssertNil(tab.agentState)
+      XCTAssertEqual(tab.agentState, "working")
       XCTAssertFalse(wc.harnessHubRegistry.isStarting(conversationId: convId.uuidString))
 
       let task = try wc.taskStore.add(TaskDraft(title: "connect-busy", workspace: wc.current.id))

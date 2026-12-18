@@ -295,6 +295,7 @@ extension WindowController: ControlTarget {
       return ["placeholders": WorktreePathTemplate.placeholders]
     case .launchCommand(let defaultCommand):
       return ["default": defaultCommand]
+    case .modelName: return ["maxScalars": HarnessCatalogIdentifier.maxModelScalars]
     }
   }
 

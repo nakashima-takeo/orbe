@@ -61,9 +61,48 @@ struct HarnessSessionSnapshot: Equatable, Sendable {
   let isConnected: Bool
 }
 
+enum HarnessLivePhase: String, Equatable, Sendable {
+  case idle
+  case connecting
+  case waitingResponse
+  case thinking
+  case runningTool
+  case streaming
+  case waitingChild
+  case completed
+
+  var isActive: Bool {
+    switch self {
+    case .connecting, .waitingResponse, .thinking, .runningTool, .streaming:
+      true
+    case .idle, .waitingChild, .completed:
+      false
+    }
+  }
+
+  var tracksElapsedTime: Bool {
+    isActive || self == .waitingChild
+  }
+}
+
+struct HarnessLiveToolDetail: Equatable, Sendable {
+  let verb: String
+  let summary: String
+}
+
+struct HarnessSessionLiveProgress: Equatable, Sendable {
+  let sessionId: String
+  let phase: HarnessLivePhase
+  let tool: HarnessLiveToolDetail?
+  let turnStartedAt: Date?
+}
+
 enum HarnessHubEvent: Equatable {
   case entriesAppended(sessionId: String, entries: [HarnessEntry])
   case pendingChanged(sessionId: String)
+  case liveProgressChanged(HarnessSessionLiveProgress)
+  /// セッションのコンテキスト使用量の変化（高頻度。状態投影の再計算を伴わない）。
+  case contextUsageChanged(sessionId: String, usage: HarnessContextUsage?)
   case sessionsChanged
   case inquiriesChanged
   case unreadCompletionChanged(Bool)
@@ -113,6 +152,7 @@ struct HarnessHubOptions {
   let cancelGrace: TimeInterval
   let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   let onFatal: ((String) -> Void)?
+  let onUsageSignal: ((HarnessUsageSignal) -> Void)?
 
   init(
     conversationId: String? = nil,
@@ -130,7 +170,8 @@ struct HarnessHubOptions {
     processTiming: HarnessProcess.Timing = .default,
     cancelGrace: TimeInterval = HarnessHub.defaultCancelGrace,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
-    onFatal: ((String) -> Void)? = nil
+    onFatal: ((String) -> Void)? = nil,
+    onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil
   ) {
     self.conversationId = conversationId
     self.cwd = cwd
@@ -148,13 +189,15 @@ struct HarnessHubOptions {
     self.cancelGrace = cancelGrace
     self.onModelChoiceUpdated = onModelChoiceUpdated
     self.onFatal = onFatal
+    self.onUsageSignal = onUsageSignal
   }
 
   func withResolvedRegistryWiring(
     conversationId: String,
     contextProvider: HarnessContextProvider,
     store: HarnessConversationStore?,
-    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?,
+    onUsageSignal: ((HarnessUsageSignal) -> Void)?
   ) -> HarnessHubOptions {
     HarnessHubOptions(
       conversationId: conversationId,
@@ -172,7 +215,8 @@ struct HarnessHubOptions {
       processTiming: processTiming,
       cancelGrace: cancelGrace,
       onModelChoiceUpdated: onModelChoiceUpdated,
-      onFatal: onFatal
+      onFatal: onFatal,
+      onUsageSignal: onUsageSignal
     )
   }
 }
@@ -190,6 +234,7 @@ struct HarnessHubResumeOptions {
   let cancelGrace: TimeInterval
   let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   let onFatal: ((String) -> Void)?
+  let onUsageSignal: ((HarnessUsageSignal) -> Void)?
 
   init(
     model: String? = nil,
@@ -203,7 +248,8 @@ struct HarnessHubResumeOptions {
     processTiming: HarnessProcess.Timing = .default,
     cancelGrace: TimeInterval = HarnessHub.defaultCancelGrace,
     onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
-    onFatal: ((String) -> Void)? = nil
+    onFatal: ((String) -> Void)? = nil,
+    onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil
   ) {
     self.model = model
     self.defaultModels = defaultModels
@@ -217,5 +263,6 @@ struct HarnessHubResumeOptions {
     self.cancelGrace = cancelGrace
     self.onModelChoiceUpdated = onModelChoiceUpdated
     self.onFatal = onFatal
+    self.onUsageSignal = onUsageSignal
   }
 }

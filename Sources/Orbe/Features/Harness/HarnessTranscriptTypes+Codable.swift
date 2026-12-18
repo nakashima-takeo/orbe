@@ -125,11 +125,13 @@ extension HarnessEntry: Codable {
     case type, text, id, title, kind, status, content, output
     case resumed, agent, version, role, roleSource, systemPromptDelivery, tools
     case allowedSkills, allowedRoles, model, exited, items
+    case fromKind, fromModel, toKind, toModel, recentTurnCount
+    case changedFiles, totalChangedFileCount, resumableChildren, totalResumableChildCount
     case skill, args, child, childKind, group, assigned
     case question, questions, answers, tool, error, reason
     case waitingFor, waitingChildren, children, result, requested, current, options
     case policy, requestedMode, appliedMode, appliesOnNextTurn
-    case outcome, waits, reportedTo, held, cause
+    case outcome, waits, reportedTo, held, cause, durationMs
   }
 
   init(from decoder: Decoder) throws {
@@ -309,6 +311,8 @@ extension HarnessEntry: Codable {
           appliesOnNextTurn: try c.decodeIfPresent(Bool.self, forKey: .appliesOnNextTurn) ?? false
         )
       )
+    case "parent-handoff":
+      return .parentHandoff(try HarnessParentHandoffEntry.decode(from: c))
     case "deadlock":
       return .deadlock(
         waitingChildren: try c.decode([String].self, forKey: .waitingChildren)
@@ -330,10 +334,22 @@ extension HarnessEntry: Codable {
   ) throws -> HarnessTurnOutcome {
     switch try c.decode(String.self, forKey: .outcome) {
     case "completed":
+      let durationMs = try c.decodeIfPresent(Int.self, forKey: .durationMs)
+      if let durationMs, durationMs < 0 {
+        throw DecodingError.dataCorruptedError(
+          forKey: .durationMs, in: c, debugDescription: "negative durationMs: \(durationMs)"
+        )
+      }
+      let meta = HarnessTurnMeta(
+        kind: try c.decodeIfPresent(HarnessAgentKind.self, forKey: .kind),
+        model: try c.decodeIfPresent(String.self, forKey: .model),
+        durationMs: durationMs
+      )
       return .completed(
         waits: try c.decode([HarnessWait].self, forKey: .waits),
         reportedTo: try c.decodeIfPresent(String.self, forKey: .reportedTo),
-        held: try c.decode(Bool.self, forKey: .held)
+        held: try c.decode(Bool.self, forKey: .held),
+        meta: meta
       )
     case "cancelled":
       return .cancelled(cause: try c.decode(HarnessCancelCause.self, forKey: .cause))

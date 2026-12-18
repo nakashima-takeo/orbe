@@ -7,7 +7,7 @@ import XCTest
 /// 役割割り当てのモデル選択・自由入力面（キャッシュ安全化・前方一致優先フィルタ・`createStyle` 行・
 /// 長さ/禁止文字バリデーション・未接続時自由入力保存・`Esc` 破棄＆クエリクリア）を守る。
 extension HarnessRolesSettingsTests {
-  /// `sanitizedCachedOptions` が不正モデル ID を除外し、先勝ち重複排除・200 件上限・
+  /// `HarnessModelCatalog.sanitizeOptions` が不正モデル ID を除外し、先勝ち重複排除・200 件上限・
   /// `sanitizeTitle` 無害化と空落ちフォールバックを適用することを検証する。
   func testModelPickerSanitizesCachedOptionsDedupesCapsAt200AndSanitizesTitles() {
     var rawOptions: [HarnessACPSelectOption] = [
@@ -32,7 +32,7 @@ extension HarnessRolesSettingsTests {
 
     let choice = HarnessModelChoice(
       configId: "model", currentValue: "dup-model", options: rawOptions)
-    let sanitized = HarnessRoleAssignmentRows.sanitizedCachedOptions(from: choice)
+    let sanitized = HarnessModelCatalog.sanitizeOptions(from: choice)
 
     XCTAssertEqual(sanitized.count, 200, "200 件上限で打ち切る")
     XCTAssertEqual(sanitized[0].value, "dup-model")
@@ -76,7 +76,7 @@ extension HarnessRolesSettingsTests {
         HarnessACPSelectOption(value: "claude-opus-4-6", name: "Claude Opus 4.6"),
       ])
     let ctx = makeContext(
-      store: store, dir: repoDir, cachedModelChoice: { $0 == .claude ? cached : nil })
+      store: store, dir: repoDir, resolveModelOptions: cachedModelResolver(cached, for: .claude))
     let (palette, ctrl) = try openRoles(context: ctx)
 
     palette.render.onTapSegment(1)
@@ -94,20 +94,20 @@ extension HarnessRolesSettingsTests {
     XCTAssertEqual(ctrl.page, pickerPage)
 
     // 初期選択は現在モデル claude-opus-4-6 に着地する。
-    XCTAssertEqual(ctrl.modelPickerRows[palette.render.selected], .cachedOption("claude-opus-4-6"))
+    XCTAssertEqual(ctrl.modelPickerRows[palette.render.selected], .option("claude-opus-4-6"))
 
     // 前方一致（sonnet-fast）が部分一致（claude-sonnet-4-5）より先に並び、未一致有効 ID に createStyle 行が出る。
     palette.render.query = "son"
     palette.render.onQueryChange()
     XCTAssertEqual(
       ctrl.modelPickerRows,
-      [.cachedOption("sonnet-fast"), .cachedOption("claude-sonnet-4-5"), .createCustom("son")])
+      [.option("sonnet-fast"), .option("claude-sonnet-4-5"), .createCustom("son")])
     XCTAssertTrue(palette.render.rows[2].createStyle)
 
     // キャッシュ value と完全一致する入力では重複する createCustom 行を出さない。
     palette.render.query = "claude-opus-4-6"
     palette.render.onQueryChange()
-    XCTAssertEqual(ctrl.modelPickerRows, [.cachedOption("claude-opus-4-6")])
+    XCTAssertEqual(ctrl.modelPickerRows, [.option("claude-opus-4-6")])
 
     // 256 スカラー超過と禁止文字は別々の failure 行を出し、createStyle 行を出さず Enter でも保存しない。
     let l10n = LocalizationStore(language: .ja)
@@ -147,7 +147,7 @@ extension HarnessRolesSettingsTests {
     try store.setRoleAssignment(
       HarnessRoleAssignment(kind: .codex, model: nil), for: "builder", scope: .global)
 
-    let ctx = makeContext(store: store, dir: repoDir, cachedModelChoice: { _ in nil })
+    let ctx = makeContext(store: store, dir: repoDir, resolveModelOptions: { _ in .empty })
     let (palette, ctrl) = try openRoles(context: ctx)
 
     palette.render.onTapSegment(1)
@@ -156,7 +156,7 @@ extension HarnessRolesSettingsTests {
     palette.render.selected = try assignEditRowIndex(of: .model, in: ctrl)
     palette.render.onActivate()
 
-    XCTAssertEqual(ctrl.modelPickerRows, [.cliDefault, .info])
+    XCTAssertEqual(ctrl.modelPickerRows, [.reset, .info])
     XCTAssertFalse(palette.render.rows[1].enabled, "未接続案内は非活性情報行")
 
     // 自由入力でモデルを保存すると割り当て編集面へ戻り query がクリアされる。
@@ -177,11 +177,11 @@ extension HarnessRolesSettingsTests {
     palette.render.selected = try assignEditRowIndex(of: .model, in: ctrl)
     palette.render.onActivate()
     XCTAssertEqual(
-      ctrl.modelPickerRows, [.cliDefault, .currentCustom("o3-pro-custom"), .info])
+      ctrl.modelPickerRows, [.reset, .currentCustom("o3-pro-custom"), .info])
     XCTAssertEqual(
       ctrl.modelPickerRows[palette.render.selected], .currentCustom("o3-pro-custom"))
 
-    palette.render.selected = 0  // .cliDefault
+    palette.render.selected = 0  // .reset
     palette.render.onActivate()
     XCTAssertEqual(
       store.roleAssignment(for: "builder", scope: .global),

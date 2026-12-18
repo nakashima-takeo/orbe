@@ -9,6 +9,8 @@ final class HarnessRuntime {
   nonisolated let adapterResolver: HarnessAdapterResolver
   nonisolated let adapterManager: HarnessAdapterManager
   nonisolated let adapterCoordinator: HarnessAdapterCoordinator
+  /// 3 CLI のプラン使用量（アプリ全体で共有）。
+  nonisolated let usageStore: HarnessUsageStore
   private var adapterPruneTask: Task<Void, Never>?
   private var didStartLaunchPrune = false
 
@@ -18,7 +20,8 @@ final class HarnessRuntime {
     hubRegistry: HarnessHubRegistry,
     adapterResolver: HarnessAdapterResolver,
     adapterManager: HarnessAdapterManager,
-    adapterCoordinator: HarnessAdapterCoordinator? = nil
+    adapterCoordinator: HarnessAdapterCoordinator? = nil,
+    usageStore: HarnessUsageStore? = nil
   ) {
     self.conversationStore = conversationStore
     self.configStore = configStore
@@ -27,6 +30,29 @@ final class HarnessRuntime {
     self.adapterManager = adapterManager
     self.adapterCoordinator =
       adapterCoordinator ?? HarnessAdapterCoordinator(manager: adapterManager)
+    self.usageStore =
+      usageStore
+      ?? HarnessUsageStore(
+        provider: HarnessUsageProviderFactory.make(adapterResolver: adapterResolver))
+    wireUsageStore()
+  }
+
+  /// 使用量ストアへライブ接続の貸し出し・アダプタ変異中判定を、会話レジストリへ使用量通知の受け口を結線する。
+  private func wireUsageStore() {
+    let hubRegistry = self.hubRegistry
+    let adapterManager = self.adapterManager
+    let adapterCoordinator = self.adapterCoordinator
+    let usageStore = self.usageStore
+    usageStore.liveQuotaConnection = { [weak hubRegistry] kind in
+      hubRegistry?.activeQuotaCapableConnection(for: kind)
+    }
+    usageStore.isAdapterMutating = { [weak adapterManager, weak adapterCoordinator] kind in
+      (adapterManager?.isMutating(kind: kind) ?? false)
+        || (adapterCoordinator?.isOperationActive(for: kind) ?? false)
+    }
+    hubRegistry.onUsageSignal = { [weak usageStore] signal in
+      usageStore?.handleSignal(signal)
+    }
   }
 
   static func open(for outcome: WorkspacePersistence.LoadOutcome) -> HarnessRuntime {
@@ -56,9 +82,11 @@ final class HarnessRuntime {
     )
     let hubRegistry = HarnessHubRegistry(store: conversationStore, configStore: configStore)
     let adapterResolver = HarnessAdapterResolver()
+    let usageStore = HarnessUsageStore(
+      provider: HarnessUsageProviderFactory.make(adapterResolver: adapterResolver))
     let adapterManager = HarnessAdapterManager(
-      isKindInUse: { [weak hubRegistry] kind in
-        hubRegistry?.isKindInUse(kind) ?? true
+      isKindInUse: { [weak hubRegistry, weak usageStore] kind in
+        (hubRegistry?.isKindInUse(kind) ?? true) || (usageStore?.isKindInUse(kind) ?? true)
       },
       canMutateAdapters: { [weak conversationStore, weak configStore] in
         (conversationStore?.isAvailable ?? false) && (configStore?.isAvailable ?? false)
@@ -69,7 +97,8 @@ final class HarnessRuntime {
       configStore: configStore,
       hubRegistry: hubRegistry,
       adapterResolver: adapterResolver,
-      adapterManager: adapterManager
+      adapterManager: adapterManager,
+      usageStore: usageStore
     )
   }
 
@@ -79,7 +108,19 @@ final class HarnessRuntime {
 
   var needsDeferredShutdown: Bool {
     hubRegistry.hasAnyLiveEntries || adapterManager.hasActiveTasks
-      || adapterCoordinator.hasPendingWork
+      || adapterCoordinator.hasPendingWork || usageStore.hasActiveProbes
+  }
+
+  func modelCatalog(
+    settings: EffectiveSettings,
+    currentHub: HarnessHub? = nil
+  ) -> HarnessModelCatalogSnapshot {
+    HarnessModelCatalog.snapshot(
+      settings: settings,
+      adapterResolver: adapterResolver,
+      hubRegistry: hubRegistry,
+      currentHub: currentHub
+    )
   }
 
   /// 会話 DB・設定 DB 双方の SQLite `EXCLUSIVE` ロック取得済み（`isAvailable`）を
@@ -108,6 +149,7 @@ final class HarnessRuntime {
     cancelLaunchPrune()
     hubRegistry.markTerminating()
     adapterCoordinator.cancelAll()
+    usageStore.markTerminating()
   }
 
   @discardableResult
@@ -115,10 +157,12 @@ final class HarnessRuntime {
     markTerminating()
     let hubTask = hubRegistry.beginShutdownAll()
     let coordinator = adapterCoordinator
+    let usageStore = self.usageStore
     return Task { @MainActor in
       await withTaskGroup(of: Void.self) { group in
         group.addTask { await hubTask.value }
         group.addTask { @MainActor in await coordinator.cancelAllAndWait() }
+        group.addTask { @MainActor in await usageStore.cancelAllAndWait() }
       }
     }
   }
@@ -126,6 +170,7 @@ final class HarnessRuntime {
   func finalizeForTermination() {
     markTerminating()
     hubRegistry.forceImmediateShutdownForExit()
+    usageStore.forceImmediateShutdownForExit()
     conversationStore.close()
     configStore.close()
   }

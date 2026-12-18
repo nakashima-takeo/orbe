@@ -13,6 +13,7 @@ extension WindowController {
   var harnessAdapterResolver: HarnessAdapterResolver { harnessRuntime.adapterResolver }
   var harnessAdapterManager: HarnessAdapterManager { harnessRuntime.adapterManager }
   var harnessAdapterCoordinator: HarnessAdapterCoordinator { harnessRuntime.adapterCoordinator }
+  var harnessUsageStore: HarnessUsageStore { harnessRuntime.usageStore }
 
   var isTerminatingHarness: Bool {
     MainActor.assumeIsolated { harnessRuntime.isTerminating }
@@ -31,14 +32,26 @@ extension WindowController {
     MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
   }
 
-  func wireHarnessAdapterCoordinator() {
+  /// アダプタ操作の完了通知と、使用量ストアが未接続時取得で使うカスタムアダプタコマンドの参照口を結線する。
+  /// 復元より前に呼び、復元で表示されるハーネスタブの使用量取得にもカスタムコマンドを効かせる。
+  func wireHarnessRuntime() {
     MainActor.assumeIsolated {
       harnessAdapterCoordinator.onAdapterAvailable = { [weak self] kind in
-        self?.retryEligibleHarnessTabsAfterAdapterChange(.adapterAvailable(kind)) ?? false
+        guard let self else { return false }
+        self.harnessUsageStore.invalidateAdapterConfiguration(for: kind)
+        return self.reconcileHarnessTabsAfterChange(.adapterAvailable(kind))
       }
       harnessAdapterCoordinator.onOperationsBecameIdle = { [weak self] in
         guard let self, self.model.settingsPalette == nil else { return }
         self.pendingAdapterRetryTab = nil
+      }
+      harnessUsageStore.customAdapterCommandProvider = { [weak self] kind in
+        guard let self else { return nil }
+        let override =
+          self.workspaces.indices.contains(self.activeWorkspace)
+          ? self.current.settingsOverride : nil
+        return self.settingsStore.effective(override: override)[
+          SettingKeys.harnessAdapterCommand(for: kind)]
       }
     }
   }
@@ -54,15 +67,16 @@ extension WindowController {
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex),
       !store.containsHarnessConversation(conversationId)
     else { return nil }
+    let ws = workspaces[workspaceIndex]
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
-    let group = group(for: initialCwd, in: workspaces[workspaceIndex])
+    let (draft, inspection) = makeInitialDraft(for: ws)
     let tab = wire(
       WorkspaceTab(
         harnessConversationId: conversationId,
         cwd: initialCwd,
-        group: group,
+        group: group(for: initialCwd, in: ws),
         translucency: chromeTranslucency,
-        binding: .fresh(),
+        binding: .fresh(draft: draft, environment: inspection.environment),
         explicitTitle: explicitTitle
       ))
     return place(
@@ -141,8 +155,7 @@ extension WindowController {
       body.applySavedConversation(saved)
       startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
     } catch HarnessStoreError.conversationNotFound {
-      body.binding = .fresh()
-      startNewHarnessIfNeeded(body: body, tab: tab, workspace: workspace)
+      bindEmptyConversation(body: body, tab: tab, workspace: workspace)
     } catch HarnessStoreError.corruptConversation {
       body.binding = .unavailable(.corruptConversation)
     } catch HarnessStoreError.databaseUnavailable(let reason) {
@@ -150,6 +163,19 @@ extension WindowController {
     } catch {
       body.binding = .unavailable(.loadFailed(error.localizedDescription))
     }
+  }
+
+  /// DB 未保存の空会話の復元。0 ターン目ドラフトで待つ。
+  @MainActor
+  private func bindEmptyConversation(
+    body: HarnessTabBody,
+    tab: WorkspaceTab?,
+    workspace: Workspace?
+  ) {
+    let resolvedWorkspace =
+      workspace ?? tab.flatMap { t in store.workspaceIndex(of: t).map { workspaces[$0] } }
+    let (draft, inspection) = makeInitialDraft(for: resolvedWorkspace)
+    body.applyFreshDraft(draft, environment: inspection.environment)
   }
 
   /// DB 正本の `cwd` と `workspaces.json` キャッシュの乖離を連・保存へ収束させる。
@@ -195,6 +221,7 @@ extension WindowController {
 
   @MainActor
   func finalizeHarnessForTermination() {
+    harnessRuntime.markTerminating()
     for ref in store.allTabs() {
       ref.tab.harnessBody?.cancelResumeTask()
     }

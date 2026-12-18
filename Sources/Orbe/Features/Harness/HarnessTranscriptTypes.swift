@@ -73,6 +73,56 @@ struct HarnessToolEntry: Equatable, Sendable {
   var status: HarnessToolEntryStatus
   var content: [HarnessACPToolContent]
   var output: String
+
+  var displayVerb: String {
+    Self.displayVerb(kind: kind, hasDiff: content.contains(where: Self.isDiffContent))
+  }
+
+  var displaySummary: String {
+    var diffPaths: [String] = []
+    for piece in content {
+      if case .diff(let path, _, _) = piece {
+        diffPaths.append(
+          HarnessTextSanitizer.sanitizeTitle(path, limit: HarnessTextSanitizer.maxToolTitleLimit))
+        if diffPaths.count >= 2 { break }
+      }
+    }
+    let safeTitle = HarnessTextSanitizer.sanitizeTitle(
+      title, limit: HarnessTextSanitizer.maxToolTitleLimit)
+    return Self.formatDisplaySummary(title: safeTitle, diffPaths: diffPaths)
+  }
+
+  var liveDetail: HarnessLiveToolDetail {
+    HarnessLiveToolDetail(verb: displayVerb, summary: displaySummary)
+  }
+
+  static func displayVerb(kind: String?, hasDiff: Bool) -> String {
+    switch kind?.lowercased() {
+    case "edit": "Edit"
+    case "read": "Read"
+    case "execute": "Bash"
+    case "search": "Search"
+    case "fetch": "Fetch"
+    default: hasDiff ? "Edit" : "Tool"
+    }
+  }
+
+  static func formatDisplaySummary(title: String, diffPaths: [String]) -> String {
+    if diffPaths.count == 1 {
+      let path = diffPaths[0]
+      if title.isEmpty || path == title || path.hasSuffix("/\(title)") { return path }
+      if !title.contains(path) {
+        return HarnessTextSanitizer.sanitizeTitle(
+          "\(title)  \(path)", limit: HarnessTextSanitizer.maxToolTitleLimit)
+      }
+    }
+    return title
+  }
+
+  private static func isDiffContent(_ piece: HarnessACPToolContent) -> Bool {
+    if case .diff = piece { return true }
+    return false
+  }
 }
 
 struct HarnessConnectedEntry: Equatable, Sendable {
@@ -157,8 +207,34 @@ struct HarnessApprovalPolicyEntry: Equatable, Sendable {
   }
 }
 
+struct HarnessTurnMeta: Equatable, Sendable {
+  let kind: HarnessAgentKind?
+  let model: String?
+  let durationMs: Int?
+
+  /// エンジンからの通常生成用（実行 CLI と所要時間は必ず確定する）。
+  init(kind: HarnessAgentKind, model: String?, durationMs: Int) {
+    self.kind = kind
+    self.model = model
+    self.durationMs = max(0, durationMs)
+  }
+
+  /// 部分欠落 JSON の後方互換デコード用。3 項目すべて `nil` の場合は `nil` を返し空メタを作らない。
+  init?(kind: HarnessAgentKind?, model: String?, durationMs: Int?) {
+    guard kind != nil || model != nil || durationMs != nil else { return nil }
+    self.kind = kind
+    self.model = model
+    self.durationMs = durationMs
+  }
+}
+
 enum HarnessTurnOutcome: Equatable, Sendable {
-  case completed(waits: [HarnessWait], reportedTo: String?, held: Bool)
+  case completed(
+    waits: [HarnessWait],
+    reportedTo: String?,
+    held: Bool,
+    meta: HarnessTurnMeta? = nil
+  )
   case cancelled(cause: HarnessCancelCause)
   case failed(reason: String, waits: [HarnessWait])
 }
@@ -168,7 +244,7 @@ enum HarnessBoundary: Equatable, Sendable {
   case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
 }
 
-/// 追記専用の確定トランスクリプトエントリ（23 種）。`entryType` は DB の `entry_type` 列と一致する。
+/// 追記専用の確定トランスクリプトエントリ（24 種）。`entryType` は DB の `entry_type` 列と一致する。
 enum HarnessEntry: Equatable, Sendable {
   case message(text: String)
   case thought(text: String)
@@ -190,6 +266,7 @@ enum HarnessEntry: Equatable, Sendable {
   case groupDelivered(group: String, children: [String])
   case model(HarnessModelEntry)
   case approvalPolicy(HarnessApprovalPolicyEntry)
+  case parentHandoff(HarnessParentHandoffEntry)
   case deadlock(waitingChildren: [String])
   case outcome(HarnessTurnOutcome)
   case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
@@ -216,6 +293,7 @@ enum HarnessEntry: Equatable, Sendable {
     case .groupDelivered: "group-delivered"
     case .model: "model"
     case .approvalPolicy: "approval-policy"
+    case .parentHandoff: "parent-handoff"
     case .deadlock: "deadlock"
     case .outcome: "outcome"
     case .cancelled: "cancelled"

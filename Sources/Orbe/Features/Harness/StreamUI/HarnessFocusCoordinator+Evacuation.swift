@@ -96,14 +96,15 @@ extension HarnessFocusCoordinator {
     return bestRegion
   }
 
-  /// 問い合わせ全解消時、確認ドック領域の焦点のみ入力欄へ戻す（ストリーム選択は壊さない）。
-  func handleInquiriesEmptied(in hostView: HarnessTabHostView?, isLive: Bool) {
+  /// 問い合わせ全解消時、確認カード領域の焦点（または確認待ちでホストへ退避していた焦点）を入力欄へ戻す
+  /// （ストリーム選択は壊さない）。入力欄が畳まれていて未マウントなら、ホストに留めて再マウント時に着地させる。
+  func handleInquiriesEmptied(in hostView: HarnessTabHostView?, canCompose: Bool) {
     let wasInDock =
       preferredRegion == .inquiryDock || activeFocus == .dock || activeFocus == .dockOther
     if wasInDock {
       preferComposer()
     }
-    guard isLive, let hostView, hostView.ownsKeyRouting, let window = hostView.window else {
+    guard canCompose, let hostView, hostView.ownsKeyRouting, let window = hostView.window else {
       return
     }
     let kind = classifyResponder(window.firstResponder, in: hostView)
@@ -115,13 +116,39 @@ extension HarnessFocusCoordinator {
       needsEvacuation = shouldEvacuateOtherResponder(
         window.firstResponder, in: hostView, for: .dock)
     case .host:
-      needsEvacuation = wasInDock
+      // 確認カードからの退避先、または 0→1 到着で入力欄から安全退避した先。どちらも入力欄へ戻す。
+      needsEvacuation = true
     case .composer:
       needsEvacuation = false
     }
     guard needsEvacuation else { return }
-    evacuateResponder(
-      to: liveComposerOrHost(in: hostView, isLive: true), fallback: hostView, in: window)
+    if let composer = composerTextView, composer.window != nil {
+      evacuateResponder(to: prepareComposerForFocus(composer), fallback: hostView, in: window)
+    } else {
+      markPendingComposerFocus()
+      evacuateResponder(to: hostView, fallback: hostView, in: window)
+    }
+  }
+
+  /// 問い合わせ 0→1 到着で入力欄を自動で畳むとき、入力欄の焦点だけをホストへ同期退避する。
+  /// 確認カードへは移さない（打鍵直前の到着でキーボード承認が走る事故を防ぐ）。優先領域とストリーム選択は変えない。
+  func evacuateComposerToHostOnInquiryArrival(in hostView: HarnessTabHostView?) {
+    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window,
+      classifyResponder(window.firstResponder, in: hostView) == .composer
+    else { return }
+    composerTextView?.confirmComposition()
+    evacuateResponder(to: hostView, fallback: hostView, in: window)
+  }
+
+  /// 利用者操作（入力を閉じる・空欄での `Esc` / `Tab`）で入力欄を畳むとき、入力欄の焦点を確認カードへ同期退避する。
+  func evacuateComposerToDockOnManualCollapse(in hostView: HarnessTabHostView?) {
+    preferInquiryDock(otherInput: false)
+    guard let hostView, hostView.ownsKeyRouting, let window = hostView.window,
+      classifyResponder(window.firstResponder, in: hostView) == .composer
+    else { return }
+    composerTextView?.confirmComposition()
+    let dock: NSResponder? = dockFocusView?.window != nil ? dockFocusView : nil
+    evacuateResponder(to: dock ?? hostView, fallback: hostView, in: window)
   }
 
   /// 問い合わせ交代または「その他」欄非表示時に、確認ドック内の焦点（`.dockOther` / ドック領域 `.other`）を
@@ -146,14 +173,21 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: target, fallback: hostView, in: window)
   }
 
-  /// セッション切替・ログ折りたたみ・`pendingItems` 消滅時に、ストリーム領域の `.other` を同期退避する。
-  func evacuateOtherInStream(in hostView: HarnessTabHostView?, isLive: Bool) {
+  /// セッション切替・ログ折りたたみ・表示列の差し替えで選択可能サブツリーが消滅するときに、ストリーム領域の `.other` を同期退避する。
+  func evacuateOtherInStream(
+    in hostView: HarnessTabHostView?,
+    canCompose: Bool,
+    hasActiveInquiry: Bool,
+    showsComposerInput: Bool
+  ) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
     guard shouldEvacuateOtherResponder(window.firstResponder, in: hostView, for: .stream) else {
       return
     }
-    evacuateResponder(
-      to: liveComposerOrHost(in: hostView, isLive: isLive), fallback: hostView, in: window)
+    let target = composeFocusTargetOrHost(
+      in: hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
+      showsComposerInput: showsComposerInput)
+    evacuateResponder(to: target, fallback: hostView, in: window)
   }
 
   /// 許可ドックの `rawInput` 折りたたみ時に、確認ドック領域の `.other` をドック本体へ同期退避する。
@@ -167,17 +201,24 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: target, fallback: hostView, in: window)
   }
 
-  /// バナーあり `.stream` → バナーなし `.stream` 遷移時に、バナー領域の `.other` を同期退避する。
-  func evacuateOtherInBanner(in hostView: HarnessTabHostView?, isLive: Bool) {
+  /// バナーが消えるときに、バナー領域の `.other` を同期退避する。
+  func evacuateOtherInBanner(
+    in hostView: HarnessTabHostView?,
+    canCompose: Bool,
+    hasActiveInquiry: Bool,
+    showsComposerInput: Bool
+  ) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
     guard shouldEvacuateOtherResponder(window.firstResponder, in: hostView, for: .banner) else {
       return
     }
-    evacuateResponder(
-      to: liveComposerOrHost(in: hostView, isLive: isLive), fallback: hostView, in: window)
+    let target = composeFocusTargetOrHost(
+      in: hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
+      showsComposerInput: showsComposerInput)
+    evacuateResponder(to: target, fallback: hostView, in: window)
   }
 
-  /// `.statePanel` → `.stream` 遷移時に、状態パネル領域の `.other` を `hostView` へ同期退避する。
+  /// 状態パネルを離れるときに、状態パネル領域の `.other` を `hostView` へ同期退避する。
   func evacuateOtherInStatePanel(in hostView: HarnessTabHostView?) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
     guard shouldEvacuateOtherResponder(window.firstResponder, in: hostView, for: .statePanel)
@@ -185,8 +226,9 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: hostView, fallback: hostView, in: window)
   }
 
-  /// 非ライブ化・状態パネル遷移時に `hostView` 以外の任意焦点を同期的に `hostView` へ退避する。
+  /// 入力できなくなったときに `hostView` 以外の任意焦点を同期的に `hostView` へ退避する。
   func evacuateToHostIfNeeded(in hostView: HarnessTabHostView?) {
+    clearPendingComposerFocus()
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
     evacuateResponder(to: hostView, fallback: hostView, in: window)
   }
@@ -204,11 +246,23 @@ extension HarnessFocusCoordinator {
     return true
   }
 
-  private func liveComposerOrHost(
+  /// 今見えている着地先（入力欄 → 確認操作中なら確認カード → ホスト）。背景の `.other` 消滅で
+  /// 利用者が選んでいない確認カードへ焦点が入らないよう、確認カードは確認操作を優先しているときだけ選ぶ。
+  private func composeFocusTargetOrHost(
     in hostView: HarnessTabHostView,
-    isLive: Bool
+    canCompose: Bool,
+    hasActiveInquiry: Bool,
+    showsComposerInput: Bool
   ) -> NSResponder {
-    (isLive && composerTextView?.window != nil ? composerTextView : nil) ?? hostView
+    if canCompose, showsComposerInput, let composer = composerTextView, composer.window != nil {
+      return prepareComposerForFocus(composer)
+    }
+    if hasActiveInquiry, preferredRegion == .inquiryDock,
+      let dock = dockFocusView, dock.window != nil
+    {
+      return dock
+    }
+    return hostView
   }
 
   private func evacuateResponder(

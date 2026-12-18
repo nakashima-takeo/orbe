@@ -257,9 +257,9 @@ final class WorktreePaletteTests: OrbeTestCase {
     XCTAssertTrue(p.offersFirstInput, "harness ターゲットは Issue/PR の最初の入力を受け取る")
     XCTAssertNil(p.defaultTarget, "既定未確定（defaultCommand == nil）は既定印を出さない")
     XCTAssertEqual(
-      p.selectedTargetDisplayName(l10n: LocalizationStore(language: .ja)), "ハーネス")
+      p.selectedTargetDisplayName(l10n: LocalizationStore(language: .ja)), "harness")
     XCTAssertEqual(
-      p.selectedTargetDisplayName(l10n: LocalizationStore(language: .en)), "Harness")
+      p.selectedTargetDisplayName(l10n: LocalizationStore(language: .en)), "harness")
 
     p.cycleTarget()
     XCTAssertEqual(p.selectedTarget, .shell)

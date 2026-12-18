@@ -260,9 +260,7 @@ extension L10n {
     ),
     .settingsHarnessModelCrumb: ("‹ モデル (%@)", "‹ Model (%@)"),
     .settingsHarnessModelCaption: ("役割: %@", "Role: %@"),
-    .settingsHarnessModelPlaceholder: (
-      "モデルを検索または ID を自由入力", "Search models or enter a model ID"
-    ),
+    .settingsHarnessModelPlaceholder: ("検索 / ID 入力", "Search or ID"),
     .settingsHarnessModelCustomTag: ("カスタム指定", "Custom"),
     .settingsHarnessModelCreateFmt: ("「%@」を指定して保存", "Save custom model \"%@\""),
     .settingsHarnessModelUnconnInfo: (

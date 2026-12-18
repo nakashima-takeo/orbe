@@ -66,8 +66,8 @@ extension HarnessWindowFocusAndRoutingTests {
       "次 tick の reconfirmFocusNextTick でも確認ドックから入力欄へ奪い返されない")
   }
 
-  /// 確認ドックに焦点がある状態で最後の問い合わせが解消されたとき、優先焦点と実 `firstResponder` が
-  /// 入力欄へ自動復帰する仕様を固定する。
+  /// 確認カードに焦点がある状態で最後の問い合わせが解消されたとき、畳まれていた入力欄の再マウントを待って
+  /// 優先焦点と実 `firstResponder` が入力欄へ自動復帰する（`pendingComposerFocus` の遅延着地）仕様を固定する。
   func testInquiryEmptiedReturnsFocusToComposer() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, _, _, stream, hub) = (
@@ -80,29 +80,20 @@ extension HarnessWindowFocusAndRoutingTests {
 
     hub.submitHuman("!permission single-perm")
     let inq = try Support.waitForPermission(in: hub, title: "single-perm", sessionId: "s1")
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.composerTextView?.window != nil
-          && stream.focusCoordinator.dockFocusView?.window != nil
-      },
-      timeout: Support.timeout)
-    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
-    let dock = try XCTUnwrap(stream.focusCoordinator.dockFocusView)
+    let dock = try awaitMountedDockFocus(stream: stream, window: window)
+    XCTAssertFalse(stream.showsComposerInput, "空の下書きで確認待ちへ入ると入力欄を畳む")
     window.makeFirstResponder(dock)
     XCTAssertEqual(stream.focusCoordinator.preferredRegion, .inquiryDock)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .dock)
 
     try hub.answer(inquiryId: inq.id, with: .permission(optionId: "allow"))
     pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
-    flush(window)
-
+    _ = try awaitComposerLanding(
+      stream: stream, window: window, "問い合わせ全解消時は再マウントした入力欄へ実 firstResponder を戻す")
     XCTAssertEqual(
       stream.focusCoordinator.preferredRegion, .composer,
       "問い合わせ全解消時は優先焦点を入力欄へ戻す")
-    XCTAssertTrue(
-      window.firstResponder === composer,
-      "問い合わせ全解消時は実 firstResponder を入力欄へ戻す")
+    XCTAssertFalse(stream.focusCoordinator.pendingComposerFocus, "着地後は遅延着地要求を解除する")
   }
 
   /// 入力欄焦点中でも非変換時の `⌥↑` / `⌥↓` ターンジャンプと `⌃O` 全ログ開閉が動作し、入力欄へ文字を漏らさない。
@@ -148,7 +139,8 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   /// `WindowController.canInsertIntoActiveHarnessComposer` / `insertIntoActiveHarnessComposer(_:)` は
-  /// 非ライブ・他面では `false` を返し、パレット経由挿入後は閉鎖後の次 tick でハーネス入力欄へ着地し、重複前置を防ぐ。
+  /// 入力できないハーネス（初回接続中）・他面では `false` を返し、0 ターン目ドラフトでは受け付け、
+  /// パレット経由挿入後は閉鎖後の次 tick でハーネス入力欄へ着地し、重複前置を防ぐ。
   func testU11InsertIntoActiveHarnessComposerGuardsAndLandsFocusAfterPaletteDismiss() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, harnessTab, _, stream, _) = (
@@ -166,7 +158,7 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout)
     let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
 
-    // 1. ガード検証: 端末タブ・エディター・非ライブハーネスでは false。
+    // 1. ガード検証: 端末タブ・エディターでは false。
     wc.select(.tab(wc.current.tabs[0]))
     XCTAssertFalse(wc.canInsertIntoActiveHarnessComposer)
     XCTAssertFalse(wc.insertIntoActiveHarnessComposer("/plan "))
@@ -199,10 +191,19 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/plan "))
     XCTAssertEqual(stream.composer.draft, "/plan 調査してください", "既に前置済みなら重複付与しない")
 
-    // 4. 非ライブ（.fresh）ハーネスタブでは false。
+    // 4. 0 ターン目ドラフトは入力できるため挿入を受け付け、初回接続中は入力できないため false。
     let freshTab = try openUnconnectedHarnessTab(in: wc, dir: TestScratch.caseDir.path)
+    let freshBody = try XCTUnwrap(freshTab.harnessBody)
+    let freshStream = try XCTUnwrap(freshBody.hostView.streamModel)
     XCTAssertTrue(wc.activeTab === freshTab)
-    XCTAssertFalse(wc.canInsertIntoActiveHarnessComposer, "非ライブハーネスタブでは false")
+    XCTAssertTrue(wc.canInsertIntoActiveHarnessComposer, "ドラフトでは挿入を受け付ける")
+    XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/plan "))
+    XCTAssertEqual(freshStream.composer.draft, "/plan ")
+    let connectGate = AsyncGate()
+    defer { connectGate.release() }
+    freshBody.beginConnectTask { _ in Task { _ = await connectGate.wait(resumeOnCancel: true) } }
+    XCTAssertFalse(wc.canInsertIntoActiveHarnessComposer, "初回接続中は false")
     XCTAssertFalse(wc.insertIntoActiveHarnessComposer("/plan "))
+    freshBody.cancelResumeTask()
   }
 }
