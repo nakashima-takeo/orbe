@@ -63,6 +63,66 @@ extension HarnessUsageStoreTests {
     XCTAssertFalse(quota.exhaustionSummary(forModel: "claude-sonnet-4-5").isExhausted)
   }
 
+  /// `claude` の `rateLimit` が示すモデル専用枠の上限到達は、枠 ID が無くてもその週間枠だけに反映する。使用割合が
+  /// 無ければ使い切りとし、リセット時刻は `rateLimit` に無ければエラー本体の値で補う。
+  func testRuntimeQuotaExceededFollowsClaudeRateLimitType() throws {
+    let store = makeStore(StubHarnessUsageProvider())
+    store.handleSignal(
+      .quotaStatusUpdated(
+        kind: .claude,
+        status: try status(
+          #"{"pools":[{"poolId":"plan","state":"available","meters":["#
+            + #"{"meterId":"five_hour","usedPercent":40,"window":"PT5H"}]}]}"#)))
+    let plan = store.quota(for: .claude).pools.first
+
+    let rateLimit = HarnessACPClaudeRateLimit(
+      rateLimitType: "seven_day_opus", status: .exceeded, utilization: nil, resetsAt: nil)
+    store.handleSignal(
+      .quotaExceeded(
+        kind: .claude, model: "claude-opus-4-7",
+        detail: exceeded(resetsAt: baseDate + 7_200, rateLimit: rateLimit)))
+
+    let quota = store.quota(for: .claude)
+    XCTAssertEqual(quota.pools.first { $0.id == "plan" }, plan, "基本枠は変えない")
+    let opus = try XCTUnwrap(quota.pools.first { $0.id == "seven_day_opus" })
+    XCTAssertEqual(opus.weekly?.status, .exceeded)
+    XCTAssertEqual(opus.weekly?.usedPercent, 100)
+    XCTAssertEqual(opus.weekly?.resetsAt, baseDate + 7_200)
+    XCTAssertFalse(quota.exhaustionSummary(forModel: "claude-sonnet-4-5").isExhausted)
+  }
+
+  /// 適用先の枠を特定できない上限到達は利用枠を書き換えず、間隔判定に掛けずライブ接続から取り直す。
+  func testUnidentifiedRuntimeQuotaExceededRefetchesWithoutPatching() throws {
+    let conn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(
+          kind: .codex, arguments: ["--cli-style", "codex", "--quota-json", #"{"pools":[]}"#]),
+        events: HarnessTestSupport.makeEvents())
+    }
+    defer { HarnessTestSupport.closeConnection(conn) }
+    let store = makeStore(StubHarnessUsageProvider())
+    store.liveQuotaConnection = { $0 == .codex ? conn : nil }
+    store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
+    pumpMain(until: { store.quota(for: .codex).state == .unavailable && !store.isAnyRefreshing })
+
+    store.handleSignal(.quotaExceeded(kind: .codex, model: "gpt-5.2", detail: exceeded()))
+
+    XCTAssertNotEqual(store.quota(for: .codex).state, .loaded, "存在しない枠を作らない")
+    XCTAssertTrue(store.quota(for: .codex).pools.isEmpty)
+    XCTAssertTrue(store.quota(for: .codex).isRefreshing, "直前の取得からの間隔内でも取り直す")
+    pumpMain(until: { !store.isAnyRefreshing })
+    XCTAssertEqual(store.quota(for: .codex).state, .unavailable)
+    XCTAssertTrue(store.quota(for: .codex).pools.isEmpty)
+
+    store.refresh(kinds: [.claude])
+    let untyped = HarnessACPClaudeRateLimit(
+      rateLimitType: nil, status: .exceeded, utilization: 1, resetsAt: nil)
+    store.handleSignal(
+      .quotaExceeded(kind: .claude, model: "claude-opus-4-7", detail: exceeded(rateLimit: untyped)))
+    XCTAssertEqual(store.quota(for: .claude).state, .unavailable, "未接続の claude は取り直さず書き換えない")
+    XCTAssertTrue(store.quota(for: .claude).pools.isEmpty)
+  }
+
   /// `codex` の上限到達は、`meterId` の示す枠（`secondary` は週間枠）を、実行中モデルの枠グループにだけ反映する。
   func testRuntimeQuotaExceededSelectsCodexWindowOfRunningModel() throws {
     let store = makeStore(StubHarnessUsageProvider())
@@ -139,6 +199,31 @@ extension HarnessUsageStoreTests {
 
     XCTAssertEqual(result, .exhausted(poolId: "gemini", resetsAt: baseDate + 3_600))
     XCTAssertTrue(stale.wasCancelled, "進行中の取得は取り消す")
+    XCTAssertEqual(provider.callCount, 2)
+  }
+
+  /// 裏取りの進行中に別の裏取りが始まると、先行側は後続の取り直しの結果へ乗り換えて判定する。
+  func testEarlierAgyVerificationAdoptsLaterRefetch() throws {
+    let provider = StubHarnessUsageProvider()
+    let first = AsyncGate()
+    let second = AsyncGate()
+    provider.gates.set([first, second])
+    provider.outcomes.set([
+      .agy: .loaded(pools: [pool("gemini", used: 1, resetsAt: baseDate + 3_600)], overage: nil)
+    ])
+    let store = makeStore(provider)
+    let earlier = verify(store, model: "gemini-3-pro")
+    pumpMain(until: { first.hasEntered })
+
+    let later = verify(store, model: "gemini-3-pro")
+    pumpMain(until: { second.hasEntered })
+    XCTAssertTrue(first.wasCancelled, "先行の取り直しは取り消す")
+    second.release()
+
+    let expected = HarnessAgyExhaustionVerification.exhausted(
+      poolId: "gemini", resetsAt: baseDate + 3_600)
+    XCTAssertEqual(try value(earlier), expected)
+    XCTAssertEqual(try value(later), expected)
     XCTAssertEqual(provider.callCount, 2)
   }
 
