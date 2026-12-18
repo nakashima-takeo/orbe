@@ -166,7 +166,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     wireOptionHold()
     wireBrowser()
     wireHarnessWindowEvents()
-    wireHarnessAdapterCoordinator()
+    wireHarnessRuntime()
 
     // タイトルバーは表示しない。chrome（StatusRow）がその領域を占め、
     // 信号機ボタンだけがコンテンツ上に残る。
@@ -245,10 +245,9 @@ final class WindowController: NSObject, NSWindowDelegate {
     statusModel.onOpenWorktreePalette = { [weak self] in self?.showWorktreePalette() }
     statusModel.onAttentionTap = { [weak self] in self?.showAttentionPalette() }
     statusModel.onOpenSettings = { [weak self] in self?.showSettingsPalette() }
-    // タブ非依存 chrome コマンドの window レベル配信（surface が居ない0タブでも届く）。
-    hostingView.onWindowCommand = { [weak self] command in
-      self?.handleWindowKeyCommand(command) ?? false
-    }
+    // window レベルのキー配信（タブ非依存 chrome コマンドは 0 タブでも届く。前面 overlay の局所キーも受ける）。
+    hostingView.onWindowCommand = { [weak self] in self?.handleWindowKeyCommand($0) ?? false }
+    hostingView.onOverlayKeyEquivalent = { [weak self] in self?.handleOverlayKey($0) ?? false }
     statusModel.onReorder = { [weak self] from, to in
       guard let self, self.store.moveTab(from: from, to: to) else { return }
       self.tabsDidReorder()
@@ -366,9 +365,10 @@ final class WindowController: NSObject, NSWindowDelegate {
     }
   }
 
-  // アプリ前面復帰：背面で届いていた、見ているタブ（`visibleTab`）の done を消費する。
+  // アプリ前面復帰：背面で届いていた、見ているタブ（`visibleTab`）の done を消費し、ハーネスタブの作業場所を読み直す。
   func windowDidBecomeKey(_ notification: Notification) {
     consumeVisibleTabDone()
+    visibleTab?.refreshHarnessWorkingLocation()
     refreshChrome()
     syncWindowBlur()  // 可視後の初回適用（起動時 init は windowNumber 未確定で CGS ブラーが効かない）
     browserWindowDidBecomeKey()

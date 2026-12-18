@@ -208,14 +208,14 @@ extension L10n {
     .settingsHarnessApprovalPolicyBreadcrumb: (
       "‹ ハーネスの承認ポリシー", "‹ Harness Approval Policy"
     ),
-    .harnessApprovalPolicyAsk: ("確認あり", "Ask"),
-    .harnessApprovalPolicyAuto: ("自動判定", "Auto"),
-    .harnessApprovalPolicyNever: ("確認なし", "Never"),
-    .harnessApprovalPolicyAskDesc: ("ツール実行ごとに確認", "Ask before running tools"),
-    .harnessApprovalPolicyAutoDesc: (
-      "既定 · 安全な操作は自動許可", "Default · Auto-approve safe actions"
+    .harnessApprovalPolicyAsk: ("Ask", "Ask"),
+    .harnessApprovalPolicyAuto: ("Auto", "Auto"),
+    .harnessApprovalPolicyNever: ("Allow all", "Allow all"),
+    .harnessApprovalPolicyAskDesc: ("ツール実行の前に毎回確認", "Confirm before every tool action"),
+    .harnessApprovalPolicyAutoDesc: ("安全な操作のみ自動で許可", "Auto-approve safe actions only"),
+    .harnessApprovalPolicyNeverDesc: (
+      "すべての操作を確認せず実行", "Run all actions without confirmation"
     ),
-    .harnessApprovalPolicyNeverDesc: ("確認なしで自律実行", "Run tools without confirmation"),
     .settingsAgentCommandClaude: ("claude の起動コマンド", "claude Launch Command"),
     .settingsAgentCommandCodex: ("codex の起動コマンド", "codex Launch Command"),
     .settingsAgentCommandAgy: ("agy の起動コマンド", "agy Launch Command"),

@@ -201,6 +201,9 @@ extension WindowController {
           if affectsReference {
             harnessRuntime.adapterCoordinator.clearError(for: kind)
           }
+          if scope == .global || target === current {
+            harnessRuntime.usageStore.invalidateAdapterConfiguration(for: kind)
+          }
         }
         _ = retryEligibleHarnessTabsAfterAdapterChange(trigger)
       }

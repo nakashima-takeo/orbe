@@ -9,7 +9,7 @@ extension Array where Element == HarnessStreamItem {
       switch item.kind {
       case .log(let log): [log]
       case .workGroup(let group): group.steps.map(\.log)
-      case .userTurn, .assistantMessage, .turnMeta: []
+      case .userTurn, .assistantMessage, .turnMeta, .parentHandoff: []
       }
     }
   }

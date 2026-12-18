@@ -82,6 +82,26 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   let initialModel: HarnessACPInitialModelOutcome?
   let initialApprovalMode: HarnessACPModeApplyOutcome?
   let approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?
+  /// `initialize` 応答の `agentCapabilities.quota` 広告（`quota/status` 対応）。
+  let supportsQuota: Bool
+
+  init(
+    name: String,
+    version: String,
+    systemPromptDelivery: HarnessSystemPromptDelivery,
+    initialModel: HarnessACPInitialModelOutcome?,
+    initialApprovalMode: HarnessACPModeApplyOutcome?,
+    approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?,
+    supportsQuota: Bool = false
+  ) {
+    self.name = name
+    self.version = version
+    self.systemPromptDelivery = systemPromptDelivery
+    self.initialModel = initialModel
+    self.initialApprovalMode = initialApprovalMode
+    self.approvalPolicyDowngrade = approvalPolicyDowngrade
+    self.supportsQuota = supportsQuota
+  }
 }
 
 struct HarnessACPStartOptions {
@@ -137,6 +157,7 @@ struct HarnessACPEvents {
   let onUpdate: (HarnessACPSessionUpdate) -> Void
   let onPermission: (HarnessACPPermissionRequest) async -> HarnessACPPermissionOutcome
   let onExit: (HarnessACPExitReason) -> Void
+  let onQuotaStatusUpdate: (HarnessACPQuotaStatus) -> Void
 }
 
 enum HarnessACPStopReason: String, Equatable, Sendable {
@@ -208,6 +229,7 @@ enum HarnessACPSessionUpdate: Equatable, Sendable {
   case toolCall(HarnessACPToolCallInfo)
   case toolCallUpdate(HarnessACPToolCallUpdate)
   case configOptionUpdate([HarnessACPConfigOption])
+  case usageUpdate(HarnessACPUsageUpdate)
 }
 
 enum HarnessACPPermissionOptionKind: Equatable, Sendable {

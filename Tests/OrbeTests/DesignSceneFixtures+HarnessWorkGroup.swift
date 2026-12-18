@@ -108,7 +108,7 @@ extension DesignSceneFixtures {
   private static func harnessWorkGroupThirdTurn() -> [HarnessEntry] {
     [
       harnessWorkGroupHuman("付随記録の扱いは妥当ですか。"),
-      .thought(text: "自動許可を同格に数えると、確認なしの下でステップ数が倍になる。"),
+      .thought(text: "自動許可を同格に数えると、Allow all の下でステップ数が倍になる。"),
       .thought(text: "実作業がある区間だけ吸収し、単独のときは 1 行ログのまま出すのが一貫する。"),
       .message(text: "妥当です。実作業を伴う区間だけ付随記録として吸収し、ステップ数には数えません。"),
       harnessWorkGroupTurnMeta(durationMs: 8_700),

@@ -1,17 +1,18 @@
 import AppKit
 import Foundation
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
 
-/// `model` パレット（`HarnessModelPaletteModel`）と `sessions` パレット（`HarnessSessionsPaletteModel`）の
-/// 候補絞り込み・現在 `●` 印・`fieldIsFilter == false` の `←` 保護・排他ブロック 5 種・実行時拒否の非閉鎖表示、
-/// および `s1` 根 DFS 先行順（兄弟 `seq` 昇順・孤立末尾・深さ上限 3）・ID 錨追従・閲覧切替を守る。
+/// 統合モデルポップオーバー（`HarnessModelPaletteModel`）と `sessions` ポップオーバー（`HarnessSessionsPaletteModel`）の
+/// 全 3 CLI 横断の行構成・現在チェック・既定バッジ・絞り込み（前方一致優先・`<cli> <語>` 指定・該当なし時の任意 ID）・
+/// 未導入 CLI の設定誘導・入力欄の `←` 保護、および `s1` 根 DFS 先行順（兄弟 `seq` 昇順・孤立末尾・深さ上限 3）・
+/// ID 錨追従・閲覧切替を守る。
 ///
-/// 壊れると何が起きるか。`model` パレットの検索欄で `←` カーソル移動が不能になる。
-/// ターン進行中や切替中にモデル切替が誤送信されるか、拒否エラーが見えないままパレットが閉じる。
-/// `sessions` パレットで親子関係と深さインデントが食い違い、ライブ更新で選択行が飛ぶ。
+/// 壊れると何が起きるか。別 CLI の候補が出ず親を切り替えられない、未キャッシュ CLI に任意 ID を渡せない、
+/// 検索欄で `←` カーソル移動が奪われる、`sessions` で親子関係と深さが食い違いライブ更新で選択が飛ぶ。
 @MainActor
 final class HarnessPalettesTests: PaletteCardWindowTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -22,131 +23,136 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// `model` パレットの絞り込み（先頭一致優先）・現在 `●`・5 種排他ブロック無効化・
-  /// 同一モデル即閉鎖・実行時拒否エラー表示（パレット非閉鎖）・切替成功閉鎖を守る。
-  func testModelPaletteFilteringCurrentMarkerBlockersSameModelAndRejectWithoutDismiss() throws {
-    let choice = HarnessModelChoice(
-      configId: "model",
-      currentValue: "claude-sonnet-4-6",
-      options: [
-        HarnessACPSelectOption(value: "claude-opus-4-6", name: "Claude Opus 4.6"),
-        HarnessACPSelectOption(value: "claude-sonnet-4-6", name: "Claude Sonnet 4.6"),
-        HarnessACPSelectOption(value: "mini-sonnet", name: "Mini Sonnet"),
-        HarnessACPSelectOption(value: "sonnet-fast", name: "Sonnet Fast"),
-      ])
-    let palette = HarnessModelPaletteModel(
-      workspaceId: UUID(), tabId: 1,
-      snapshot: .init(
-        kind: .claude, currentModel: "claude-sonnet-4-6", choice: choice, blocker: nil),
-      localization: LocalizationStore(language: .ja))
-
-    XCTAssertTrue(palette.render.fieldVisible)
-    XCTAssertFalse(palette.render.fieldIsFilter)
-    XCTAssertEqual(palette.render.selected, 1, "初期選択は現在モデル行に置く")
-    XCTAssertTrue(palette.render.rows[1].label.hasPrefix("● "), "現在モデルへ ● を付ける")
-    XCTAssertTrue(palette.render.rows[0].label.hasPrefix("  "))
-
-    // 絞り込み: 大文字混在クエリで先頭一致優先 → 部分一致（大小非区別）・index 0 リセット・一致 0 件案内。
-    palette.render.inputModality = .pointer
-    palette.render.hoverSelect(2)
-    XCTAssertEqual(palette.render.selected, 2)
-    XCTAssertEqual(palette.render.inputModality, .pointer)
-    palette.render.query = "SONNET"
-    palette.render.onQueryChange()
-    XCTAssertEqual(
-      palette.filteredOptions.map(\.value),
-      ["sonnet-fast", "claude-sonnet-4-6", "mini-sonnet"],
-      "大文字混在クエリでも大小非区別で先頭一致→部分一致順に並ぶ")
-    XCTAssertEqual(palette.render.selected, 0, "クエリ変化時は先頭一致（index 0）へリセットする")
-    XCTAssertEqual(palette.render.inputModality, .keyboard)
-    palette.render.query = "zzz-none"
-    palette.render.onQueryChange()
-    XCTAssertTrue(palette.filteredOptions.isEmpty)
-    XCTAssertEqual(palette.render.rows.count, 1)
-    XCTAssertFalse(palette.render.rows[0].enabled)
-    palette.render.query = ""
-    palette.render.onQueryChange()
-
-    // 排他ブロック 5 種・同一モデル即閉鎖・実行時拒否（非閉鎖）・成功閉鎖を検証する。
-    verifyModelPaletteSubmissionAndBlockers(palette: palette, choice: choice)
+  func row(_ palette: HarnessModelPaletteModel, _ id: String) -> HarnessModelPopoverRow? {
+    palette.content.rows.first { $0.id == id }
   }
 
-  private func verifyModelPaletteSubmissionAndBlockers(
-    palette: HarnessModelPaletteModel,
-    choice: HarnessModelChoice
-  ) {
-    var submitted: [String] = []
-    var dismissed = 0
-    palette.onSubmitModel = { target in
-      submitted.append(target)
-      return target == "claude-opus-4-6" ? .rejected("切替拒否") : .switched(target)
-    }
-    palette.onDismiss = { dismissed += 1 }
-    var captions: Set<String> = []
-    for blocker in [
-      HarnessModelSwitchBlocker.closing, .switching, .approvalPolicySwitching, .notReady,
-      .turnActive,
-    ] {
-      palette.update(
-        snapshot: .init(
-          kind: .claude, currentModel: "claude-sonnet-4-6", choice: choice, blocker: blocker))
-      XCTAssertFalse(palette.render.caption.isEmpty, "blocker \(blocker) の理由を案内する")
-      captions.insert(palette.render.caption)
-      XCTAssertTrue(palette.render.rows.allSatisfy { !$0.enabled })
-      palette.activate()
-    }
-    XCTAssertEqual(captions.count, 5, "排他ブロック 5 種が個別の理由文言を表示する")
-    XCTAssertTrue(submitted.isEmpty)
-    XCTAssertEqual(dismissed, 0)
+  /// 全 3 CLI の節・現在チェックと初期選択・既定バッジ・未キャッシュ CLI の「既定モデルで開始」行と、
+  /// 大小非区別の前方一致優先絞り込み（`.pointer` → `.keyboard`）・CLI 名一致・ライブ候補追従を守る。
+  func testModelPopoverSectionsCurrentCheckDefaultsAndFiltering() throws {
+    let loc = LocalizationStore(language: .ja)
+    let stub = HarnessModelTargetStub()
+    let palette = stub.makePalette()
 
-    // ブロック解除 → 同一モデル選択は setModel を呼ばず即閉鎖。
-    palette.update(
-      snapshot: .init(
-        kind: .claude, currentModel: "claude-sonnet-4-6", choice: choice, blocker: nil))
-    palette.render.place(1)
-    palette.activate()
-    XCTAssertTrue(submitted.isEmpty, "同一モデル選択時は setModel を呼ばない")
+    XCTAssertEqual(palette.content.sections.map(\.kind), [.claude, .codex, .agy])
+    XCTAssertEqual(stub.catalogLoads, 1, "アダプタ診断付きカタログは開封時 1 回だけ取る")
+    XCTAssertEqual(palette.selectedId, "claude/option/claude-opus-4-7", "初期選択は現在モデル行に置く")
+    let current = try XCTUnwrap(row(palette, "claude/option/claude-opus-4-7"))
+    XCTAssertTrue(current.isCurrent)
+    XCTAssertEqual(current.action, .closeCurrent)
+    XCTAssertTrue(current.showsDefaultBadge, "既定 CLI の既定モデルへ既定バッジを付ける")
+    XCTAssertEqual(
+      row(palette, "codex/option/gpt-5.4")?.action,
+      .select(.init(kind: .codex, model: .explicit("gpt-5.4"))))
+    let agyDefault = try XCTUnwrap(row(palette, "agy/default"))
+    XCTAssertEqual(agyDefault.label, loc.format(.harnessModelPopoverStartDefault, "agy"))
+    XCTAssertEqual(agyDefault.trailing, loc.string(.harnessModelPopoverUncached))
+    XCTAssertEqual(agyDefault.action, .select(.init(kind: .agy, model: .defaultModel(nil))))
+
+    palette.modality = .pointer
+    palette.hover("codex/option/gpt-5.4")
+    XCTAssertEqual(palette.selectedId, "codex/option/gpt-5.4")
+    XCTAssertEqual(palette.modality, .pointer)
+    palette.query = "SONNET"
+    XCTAssertEqual(palette.content.rows.map(\.id), ["claude/option/claude-sonnet-4-6"])
+    XCTAssertEqual(palette.selectedId, "claude/option/claude-sonnet-4-6")
+    XCTAssertEqual(palette.modality, .keyboard, "絞り込みで先頭候補へ移り、キーボード操作へ戻す")
+
+    // ライブ候補の追従と前方一致優先（部分一致の gpt-5.4-mini より前方一致の mini-codex を先に出す）。
+    stub.options[.codex] = DesignSceneFixtures.harnessCatalogOptions(["gpt-5.4-mini", "mini-codex"])
+    palette.sync()
+    palette.query = "mini"
+    XCTAssertEqual(
+      palette.content.rows.map(\.id), ["codex/option/mini-codex", "codex/option/gpt-5.4-mini"])
+    XCTAssertEqual(stub.catalogLoads, 1, "ライブ追従ではカタログを取り直さない")
+
+    palette.query = "cod"
+    XCTAssertEqual(palette.content.sections.map(\.kind), [.codex], "CLI 名の前方一致でその CLI の節を丸ごと出す")
+    XCTAssertEqual(palette.content.rows.count, 2)
+  }
+
+  /// `<cli> <ID>` で未キャッシュ CLI へ任意 ID を指定でき、どの CLI にも一致しない妥当な語は未キャッシュ CLI への
+  /// 任意 ID 行（初期選択なし）として出す。不正な語は案内だけを出し、未導入 CLI は設定画面へ誘導する。
+  func testModelPopoverScopedCustomIdFallbackInvalidIdAndSetupRow() throws {
+    let loc = LocalizationStore(language: .ja)
+    let stub = HarnessModelTargetStub()
+    let palette = stub.makePalette()
+    var dismissed = 0
+    palette.onDismiss = { dismissed += 1 }
+
+    palette.query = "agy gemini-3-pro"
+    XCTAssertEqual(palette.content.rows.map(\.id), ["agy/custom/gemini-3-pro"])
+    XCTAssertEqual(palette.selectedId, "agy/custom/gemini-3-pro")
+    XCTAssertEqual(
+      palette.content.rows.first?.label,
+      loc.format(.harnessModelPopoverStartCustom, "agy", "gemini-3-pro"))
+
+    palette.query = "gemini-3-pro"
+    XCTAssertEqual(palette.content.rows.map(\.id), ["agy/custom/gemini-3-pro"])
+    XCTAssertNil(palette.selectedId, "どの候補にも一致しない語の任意 ID 行は初期選択に置かない")
+    XCTAssertNil(palette.content.emptyMessage)
+    palette.move(1)
+    XCTAssertEqual(palette.selectedId, "agy/custom/gemini-3-pro", "矢印キーで任意 ID 行へ移れる")
+
+    palette.query = "bad\u{202E}id"
+    XCTAssertTrue(palette.content.rows.isEmpty)
+    XCTAssertEqual(
+      palette.content.emptyMessage, loc.format(.harnessModelPopoverInvalidModelId, "badid"))
+
+    let noAgy = HarnessModelTargetStub(
+      catalog: DesignSceneFixtures.harnessPreviewCatalog(agyAvailable: false))
+    let setupPalette = noAgy.makePalette()
+    setupPalette.onDismiss = { dismissed += 1 }
+    let setup = try XCTUnwrap(setupPalette.content.rows.first { $0.kind == .agy })
+    XCTAssertEqual(setup.id, "agy/setup")
+    XCTAssertEqual(setup.label, loc.string(.harnessModelPopoverAdapterMissing))
+    XCTAssertEqual(setup.trailing, loc.string(.harnessModelPopoverOpenSettings))
+    setupPalette.tap("agy/setup")
+    XCTAssertEqual(noAgy.openedSettings, [.agy], "未導入 CLI の行はアダプタ設定を開く")
     XCTAssertEqual(dismissed, 1)
 
-    // 実行時拒否: パレットを閉じず先頭へ failure 行を表示する。
-    palette.render.place(0)
-    palette.activate()
-    pumpMain(until: { palette.lastError == "切替拒否" }, "拒否エラーが反映される")
-    XCTAssertEqual(dismissed, 1, "実行時拒否ではパレットを閉じない")
-    XCTAssertTrue(palette.render.rows[0].failure)
-    XCTAssertFalse(palette.render.rows[0].enabled)
-    XCTAssertEqual(palette.render.rows[0].label, "切替拒否")
-
-    // 成功時は onDismiss が呼ばれる（先頭にエラー行が 1 行あるため mini-sonnet は行 3）。
-    palette.render.place(3)
-    palette.activate()
-    pumpMain(until: { dismissed == 2 }, "切替成功でパレットが閉じる")
-    XCTAssertEqual(submitted, ["claude-opus-4-6", "mini-sonnet"])
+    setupPalette.query = "zzz"
+    XCTAssertEqual(
+      setupPalette.content.emptyMessage, loc.string(.harnessModelPaletteNoMatch),
+      "未キャッシュ CLI が無いときは任意 ID を出さず該当なしを案内する")
   }
 
-  /// 実 `PaletteCard` 窓上で `fieldIsFilter == false` により `←` キーが入力欄のカーソル左移動として機能する。
-  func testModelPaletteCardPreservesLeftArrowCursorMovementWithFieldIsFilterFalse() throws {
-    let palette = DesignSceneFixtures.harnessModelPaletteModel(withError: false)
-    let window = mount(palette.render)
+  /// 実窓上の検索欄で `←` が入力欄のカーソル左移動として働き、`↓` は候補移動、`esc` は閉鎖になる。
+  func testModelPopoverCardKeepsLeftArrowInFieldAndRoutesArrowsAndEscape() throws {
+    let palette = HarnessModelTargetStub().makePalette()
+    var dismissed = 0
+    palette.onDismiss = { dismissed += 1 }
+    let window = host(
+      NSHostingView(
+        rootView: HarnessModelPopoverCard(model: palette, maxHeight: 480)
+          .frame(width: 400)
+          .environment(\.localization, LocalizationStore(language: .ja))),
+      size: NSSize(width: 420, height: 500))
     palette.focus()
     flush(window)
     awaitFieldFocus(window)
 
     let field = try XCTUnwrap(window.firstResponder as? NSTextView)
-    palette.render.query = "sonnet"
+    palette.query = "sonnet"
     flush(window)
     field.setSelectedRange(NSRange(location: 6, length: 0))
-
     let leftArrow = String(UnicodeScalar(NSEvent.SpecialKey.leftArrow.rawValue)!)
     send(123, leftArrow, to: window)
-    XCTAssertEqual(
-      field.selectedRange().location, 5,
-      "fieldIsFilter == false により ← が戻る動作に奪われずキャレットが左移動する")
+    XCTAssertEqual(field.selectedRange().location, 5, "← は候補操作に奪われずキャレットを左へ動かす")
+
+    palette.query = ""
+    flush(window)
+    XCTAssertEqual(palette.selectedId, "claude/option/claude-opus-4-7")
+    let downArrow = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
+    send(125, downArrow, to: window)
+    XCTAssertEqual(palette.selectedId, "claude/option/claude-sonnet-4-6")
+    send(53, "\u{1B}", to: window)
+    XCTAssertEqual(dismissed, 1)
   }
 
-  /// `sessions` パレットは `s1` 根 DFS 先行順（同一親兄弟 `seq` 昇順・孤立末尾 `seq` 昇順・
-  /// 深さ上限 3 クランプ）で並び、`dimmed: isSuspended`・待ち件数・初期選択・
-  /// ライブ更新時の ID 錨＆`.pointer` 維持・錨消失クランプ・閲覧切替を守る。
+  /// `sessions` ポップオーバーは `s1` 根 DFS 先行順（同一親兄弟 `seq` 昇順・孤立末尾 `seq` 昇順・
+  /// 深さ上限 3 クランプ）で並び、待ち件数・初期選択・ライブ更新時の ID 錨＆`.pointer` 維持・
+  /// 錨消失時の直前位置クランプ・閲覧切替を守る。
   func testSessionsPaletteDfsPreorderSiblingSeqOrphansDepthClampAnchorAndSelection() {
     func summary(
       _ id: String, seq: Int, parent: String?, role: String? = nil,
@@ -166,23 +172,17 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       summary("s2", seq: 2, parent: "s1", role: "plan"),
       summary("s5", seq: 5, parent: "s2", role: "impl"),
     ]
-    let inquiries = [
+    let inquiries = ["q1", "q2"].map { id in
       HarnessInquiry(
-        id: "q1", sessionId: "s5",
+        id: id, sessionId: "s5",
         kind: .question(questions: [
-          HarnessUserQuestion(question: "q", header: "h", options: [], multiSelect: false)
-        ])),
-      HarnessInquiry(
-        id: "q2", sessionId: "s5",
-        kind: .question(questions: [
-          HarnessUserQuestion(question: "q2", header: "h2", options: [], multiSelect: false)
-        ])),
-    ]
+          HarnessUserQuestion(question: id, header: "h", options: [], multiSelect: false)
+        ]))
+    }
 
     let palette = HarnessSessionsPaletteModel(
       workspaceId: UUID(), tabId: 1,
-      snapshot: .init(sessions: sessions, inquiries: inquiries, activeSessionId: "s5"),
-      localization: LocalizationStore(language: .ja))
+      snapshot: .init(sessions: sessions, inquiries: inquiries, activeSessionId: "s5"))
 
     XCTAssertEqual(
       palette.rows.map(\.summary.id), ["s1", "s2", "s5", "s6", "s7", "s3", "s4", "s8"],
@@ -190,13 +190,9 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     XCTAssertEqual(
       palette.rows.map(\.depth), [0, 1, 2, 3, 3, 1, 0, 0],
       "親子関係と一致する深さになり、深さ 4 以上は 3 へクランプする")
-    XCTAssertFalse(palette.render.rows[0].dimmed, "接続中 s1 は非休止（dimmed == false）")
-    XCTAssertFalse(
-      palette.render.rows[5].dimmed, "未接続 .connecting の s3 は非休止（dimmed == false）")
-    XCTAssertTrue(palette.render.rows[6].dimmed, "未接続 .done の s4 は休止（dimmed == true）")
     XCTAssertEqual(palette.rows[2].inquiryCount, 2)
     XCTAssertTrue(palette.rows[2].isCurrent)
-    XCTAssertEqual(palette.render.selected, 2, "初期選択は現在閲覧中セッション s5")
+    XCTAssertEqual(palette.selectedId, "s5", "初期選択は現在閲覧中セッション s5")
 
     verifySessionsPaletteLiveUpdateClampAndActivate(
       palette: palette,
@@ -211,36 +207,29 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     extraSession: HarnessStreamSessionSummary,
     inquiries: [HarnessInquiry]
   ) {
-    // ライブ更新で上に行が増えても ID 錨と .pointer モダリティを維持し、錨消失時は末尾へクランプする。
-    palette.render.inputModality = .pointer
-    palette.render.hoverSelect(5)  // s3
+    palette.modality = .pointer
+    palette.hover("s3")
     let updated = baseSessions + [extraSession]
     palette.update(snapshot: .init(sessions: updated, inquiries: inquiries, activeSessionId: "s5"))
-    XCTAssertEqual(
-      palette.rows[palette.render.selected].summary.id, "s3",
-      "ライブ更新で上に行が増えても ID 錨で選択セッションを維持する")
-    XCTAssertEqual(
-      palette.render.inputModality, .pointer, "ライブ更新の復元では .pointer モダリティを奪わない")
+    XCTAssertEqual(palette.selectedId, "s3", "ライブ更新で上に行が増えても ID 錨で選択セッションを維持する")
+    XCTAssertEqual(palette.modality, .pointer, "ライブ更新の復元では .pointer モダリティを奪わない")
 
-    palette.render.place(palette.rows.count - 1)  // s8
+    palette.jump(1)  // s8
+    XCTAssertEqual(palette.selectedId, "s8")
     palette.update(
       snapshot: .init(
         sessions: updated.filter { $0.id != "s8" }, inquiries: inquiries, activeSessionId: "s5"))
-    XCTAssertEqual(palette.render.selected, palette.rows.count - 1, "選択錨が消えたら末尾へクランプする")
+    XCTAssertEqual(palette.selectedId, palette.rows.last?.summary.id, "選択錨が消えたら直前位置（末尾）へクランプする")
 
-    // activate: 子は sessionId、親 s1 は nil を渡し自動閉鎖する。
     var selectedTargets: [String?] = []
     var dismissed = 0
     palette.onSelectSession = { selectedTargets.append($0) }
     palette.onDismiss = { dismissed += 1 }
-    let s3Index = palette.rows.firstIndex { $0.summary.id == "s3" } ?? 0
-    palette.render.place(s3Index)
-    palette.activate()
+    palette.tap("s3")
     XCTAssertEqual(selectedTargets, ["s3"])
     XCTAssertEqual(dismissed, 1)
 
-    palette.render.place(0)  // s1
-    palette.activate()
+    palette.tap("s1")
     XCTAssertEqual(selectedTargets, ["s3", nil], "親 s1 選択時は nil を渡す")
     XCTAssertEqual(dismissed, 2)
   }

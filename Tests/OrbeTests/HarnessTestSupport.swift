@@ -63,9 +63,12 @@ enum HarnessTestSupport {
     onUpdate: @escaping (HarnessACPSessionUpdate) -> Void = { _ in },
     onPermission: @escaping (HarnessACPPermissionRequest) async -> HarnessACPPermissionOutcome =
       defaultPermission,
-    onExit: @escaping (HarnessACPExitReason) -> Void = { _ in }
+    onExit: @escaping (HarnessACPExitReason) -> Void = { _ in },
+    onQuotaStatusUpdate: @escaping (HarnessACPQuotaStatus) -> Void = { _ in }
   ) -> HarnessACPEvents {
-    HarnessACPEvents(onUpdate: onUpdate, onPermission: onPermission, onExit: onExit)
+    HarnessACPEvents(
+      onUpdate: onUpdate, onPermission: onPermission, onExit: onExit,
+      onQuotaStatusUpdate: onQuotaStatusUpdate)
   }
 
   static func makeOptions(

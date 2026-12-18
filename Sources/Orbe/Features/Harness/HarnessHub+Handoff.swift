@@ -177,6 +177,10 @@ extension HarnessHub {
       return committed
     }
     recordModelChoice(committed.choice, for: root.kind)
+    notify(.contextUsageChanged(sessionId: root.id, usage: nil))
+    if newConn.info.supportsQuota {
+      onUsageSignal?(.quotaCapableSessionConnected(kind: root.kind))
+    }
     notify(.sessionsChanged)
     root.reconcile()
     return .switched(kind: root.kind, model: root.currentModel)

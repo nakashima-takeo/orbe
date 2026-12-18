@@ -8,6 +8,7 @@ struct HarnessStreamActions {
   var onOpenModelPalette: () -> Void = {}
   var onOpenApprovalPolicyPalette: () -> Void = {}
   var onOpenSessionsPalette: () -> Void = {}
+  var onOpenUsagePopover: () -> Void = {}
   var loadInputHistory: (_ cwd: String) -> [String] = { _ in [] }
   var loadTrustedSkills: @MainActor (_ cwd: String) async -> [HarnessRuntimeSkill] = { _ in [] }
   var onStreamStateChanged: () -> Void = {}

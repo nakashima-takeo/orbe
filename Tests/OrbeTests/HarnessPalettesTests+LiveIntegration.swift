@@ -5,164 +5,208 @@ import XCTest
 
 @testable import Orbe
 
-/// `model` パレットのエラー再送信時選択位置安定・ブロック解除時錨維持・表示無害化（生 ID 送信）、
-/// および実 `WindowController` 上の `syncOpenHarnessPalettes` ライブ追従・`onSubmitModel -> hub.setModel`・
-/// 他オーバーレイ差し替え時の `didSet` 解放を守る。
+/// 統合モデルポップオーバーの拒否後の再送信と選択保持・切替不可中の初期選択・閉じたあとに届いた結果の受け口・
+/// エラーの無害化、ライブ候補更新での錨追従と消失時の戻り先、および実 `WindowController` 上の
+/// `syncOpenHarnessPalettes` ライブ追従・`hub.setModel` 委譲・`⌘M` 開閉・他オーバーレイ差し替え時の解放を守る。
 extension HarnessPalettesTests {
-  /// エラー再送信時の選択位置安定、ブロック中初期選択の解除後維持、および候補名・エラーの無害化（生 ID 送信）を守る。
-  func testModelPaletteErrorResubmitStabilityBlockerUnlockAndSanitization() throws {
-    let choice = HarnessModelChoice(
-      configId: "model", currentValue: "m2",
-      options: [
-        HarnessACPSelectOption(value: "m0", name: "Model 0"),
-        HarnessACPSelectOption(value: "m1", name: "Model 1"),
-        HarnessACPSelectOption(value: "m2", name: "Model 2"),
-      ])
-    let palette = HarnessModelPaletteModel(
-      workspaceId: UUID(), tabId: 1,
-      snapshot: .init(kind: .claude, currentModel: "m2", choice: choice, blocker: nil),
-      localization: LocalizationStore(language: .ja))
-
-    var submitted: [String] = []
+  /// 先頭以外の候補の拒否後も選択を保って同じ候補を再送信でき、無害化後に空になる理由は既定文言へ戻す。
+  func testModelPaletteErrorResubmitStabilityAndSanitization() throws {
+    let stub = HarnessModelTargetStub()
+    stub.results = [
+      .rejected("\u{001B}[31mBad\u{202E}Err\nLine2"), .rejected("\u{202E}\u{0007}\n"),
+    ]
+    let palette = stub.makePalette()
     var dismissed = 0
-    palette.onSubmitModel = { target in
-      submitted.append(target)
-      if submitted.count == 1 { return .rejected("fail-1") }
-      if submitted.count == 2 { return .rejected("fail-2") }
-      return .switched(target)
-    }
     palette.onDismiss = { dismissed += 1 }
 
-    // 1. 非先頭 m1 拒否 → failure 行追加後も m1（行 2）に留まり、そのまま再送信・再拒否・成功まで m1 を維持する。
-    palette.render.place(1)
+    let target = "codex/option/gpt-5.4-mini"
+    palette.tap(target)
+    XCTAssertEqual(
+      palette.statusBand,
+      .submitting(LocalizationStore(language: .ja).string(.harnessModelPopoverHandingOff)),
+      "別 CLI への確定中は親ハンドオフ中を示す")
+    XCTAssertTrue(palette.content.rows.allSatisfy { !$0.isEnabled || $0.style == .setup })
+    pumpMain(until: { palette.lastError != nil })
+    XCTAssertEqual(palette.statusBand, .failure("BadErr Line2"))
+    XCTAssertEqual(palette.selectedId, target, "拒否後も確定した候補に選択を保つ")
     palette.activate()
-    pumpMain(until: { palette.lastError == "fail-1" })
-    XCTAssertTrue(palette.render.rows[0].failure)
-    XCTAssertEqual(palette.render.selected, 2, "failure 行追加後も直前選択の m1 を維持する")
-    palette.activate()
-    pumpMain(until: { palette.lastError == "fail-2" })
-    XCTAssertEqual(submitted, ["m1", "m1"], "再送信でも先頭 m0 へ落ちず m1 を送る")
-    XCTAssertEqual(palette.render.selected, 2)
+    pumpMain(until: { stub.applied.count == 2 && !palette.isSubmitting })
+    XCTAssertEqual(
+      palette.lastError, LocalizationStore(language: .ja).string(.harnessModelPaletteErrorFallback),
+      "無害化後に空になる理由は既定文言へ戻す")
     palette.activate()
     pumpMain(until: { dismissed == 1 })
-    XCTAssertEqual(submitted, ["m1", "m1", "m1"])
+    XCTAssertEqual(
+      stub.applied,
+      Array(repeating: .init(kind: .codex, model: .explicit("gpt-5.4-mini")), count: 3))
 
-    // 2. ブロック中オープン時の初期選択 m1 が別ブロック遷移・解除後も維持される（enabled フィルタで 0 へ飛ばない）。
-    let blocked = HarnessModelPaletteModel(
-      workspaceId: UUID(), tabId: 1,
-      snapshot: .init(kind: .claude, currentModel: "m1", choice: choice, blocker: .turnActive),
-      localization: LocalizationStore(language: .ja))
-    XCTAssertEqual(blocked.render.selected, 1, "ブロック中でも現在モデル m1 を初期選択に保つ")
-    blocked.update(
-      snapshot: .init(kind: .claude, currentModel: "m1", choice: choice, blocker: .switching))
-    XCTAssertEqual(blocked.render.selected, 1, "ブロック中の再構築でも m1 錨を落とさない")
-    blocked.update(
-      snapshot: .init(kind: .claude, currentModel: "m1", choice: choice, blocker: nil))
-    XCTAssertEqual(blocked.render.selected, 1, "ブロック解除後も m1 選択を維持する")
-
-    // 3. 候補名・値・エラーの Bidi/ANSI/改行無害化と、送信時の生値維持・空落ちフォールバック。
-    try verifyModelPaletteSanitizationAndRawSubmit()
+    // 同一 CLI 内の確定中はモデル切替中を示す。
+    let same = HarnessModelTargetStub().makePalette()
+    same.tap("claude/option/claude-sonnet-4-6")
+    XCTAssertEqual(
+      same.statusBand,
+      .submitting(LocalizationStore(language: .ja).string(.harnessModelBlockerSwitching)))
   }
 
-  /// 実 `WindowController` で `syncOpenHarnessPalettes` のライブ追従・`onSubmitModel -> hub.setModel`・
-  /// 別オーバーレイ差し替え時の `didSet` 解放を検証する。
-  func testWindowControllerPalettesLiveSyncSubmitModelAndOverlayReplacementRelease() throws {
-    let dir = TestScratch.caseDir.appendingPathComponent("ws-live-pal", isDirectory: true)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let file = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "ws", rootPath: dir.path, activeTab: 0, tabs: [.terminal(cwd: dir.path)])
-      ])
-    try JSONEncoder().encode(file).write(to: workspacesFile())
+  /// 切替不可で開いたときは選択を置かず、解除で現在モデルへ戻る。閉じたあとに完了した結果は確定時の受け口へ回す。
+  func testModelPaletteBlockedOpenUnlockAndDetachedResultRoute() {
+    let stub = HarnessModelTargetStub(
+      state: DesignSceneFixtures.harnessModelTargetState(
+        modelSwitchBlocker: .turnActive, parentHandoffBlocker: .turnActive))
+    let palette = stub.makePalette()
+    XCTAssertNil(palette.selectedId, "切替不可の間は選択を置かない")
+    XCTAssertEqual(
+      palette.statusBand,
+      .blocked(LocalizationStore(language: .ja).string(.harnessModelBlockerTurnActive)))
+    stub.state = DesignSceneFixtures.harnessModelTargetState()
+    palette.sync()
+    XCTAssertEqual(palette.selectedId, "claude/option/claude-opus-4-7", "解除で現在モデルへ戻る")
 
-    let window = OrbeWindowFake()
-    window.isKey = true
-    let wc = WindowController(window: window)
-    wc.browserView.reduceMotion = true
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+    var routed: [HarnessModelTargetResult] = []
+    var dismissed = 0
+    palette.onDismiss = { dismissed += 1 }
+    palette.isFront = { false }
+    palette.makeDetachedResultRoute = { { routed.append($0) } }
+    palette.tap("codex/option/gpt-5.4")
+    pumpMain(until: { !routed.isEmpty })
+    XCTAssertEqual(routed, [.switched(kind: .codex, model: nil)])
+    XCTAssertEqual(dismissed, 0, "前面に居ないポップオーバーは結果を反映しない")
+
+    let reopened = HarnessModelTargetStub().makePalette()
+    reopened.applyExternalResult(.rejected("\u{202E}拒否"))
+    XCTAssertEqual(reopened.lastError, "拒否", "開き直した前面のポップオーバーが届いた拒否を表示する")
+  }
+
+  /// 選択の段階別ブロック。モデル切替不可（Stage 1）は全 CLI のモデル行を止め、別 CLI だけを止める理由
+  /// （Stage 2）は現在の CLI を残して他 CLI の行を止め、見出しに理由を出す。
+  func testModelPaletteStageOneAndStageTwoBlockers() throws {
+    let loc = LocalizationStore(language: .ja)
+    let stub = HarnessModelTargetStub()
+    let palette = stub.makePalette()
+    var captions: Set<String> = []
+    for blocker in [
+      HarnessModelSwitchBlocker.closing, .switching, .approvalPolicySwitching, .notReady,
+      .turnActive,
+    ] {
+      stub.state = DesignSceneFixtures.harnessModelTargetState(
+        modelSwitchBlocker: blocker, parentHandoffBlocker: .init(blocker))
+      palette.sync()
+      guard case .blocked(let caption) = palette.statusBand else {
+        return XCTFail("blocker \(blocker) の理由を状態帯へ出す")
+      }
+      captions.insert(caption)
+      XCTAssertTrue(palette.content.rows.allSatisfy { !$0.isEnabled })
+      XCTAssertTrue(palette.content.sections.allSatisfy { $0.blockReason == nil })
     }
+    XCTAssertEqual(captions.count, 5, "排他ブロック 5 種が個別の理由文言を表示する")
 
+    for (blocker, key) in [
+      (HarnessParentHandoffBlocker.pendingInquiries, L10nKey.harnessModelPopoverBlockedInquiries),
+      (.activeChildrenOrWaits, .harnessModelPopoverBlockedChildren),
+    ] {
+      stub.state = DesignSceneFixtures.harnessModelTargetState(parentHandoffBlocker: blocker)
+      palette.sync()
+      XCTAssertNil(palette.statusBand)
+      let sections = Dictionary(
+        uniqueKeysWithValues: palette.content.sections.map { ($0.kind, $0) })
+      XCTAssertNil(sections[.claude]?.blockReason)
+      XCTAssertTrue(try XCTUnwrap(sections[.claude]).rows.allSatisfy(\.isEnabled))
+      for kind in [HarnessAgentKind.codex, .agy] {
+        let section = try XCTUnwrap(sections[kind])
+        XCTAssertEqual(section.blockReason, loc.string(key))
+        XCTAssertTrue(section.rows.allSatisfy { !$0.isEnabled })
+      }
+    }
+  }
+
+  /// ライブ候補の更新では `.pointer` のまま選択候補へ追従し、選択候補が消えたら現在モデルへ戻る。
+  func testModelPaletteLivePointerAnchorAndDisappearFallback() {
+    let stub = HarnessModelTargetStub()
+    let palette = stub.makePalette()
+    palette.modality = .pointer
+    palette.hover("codex/option/gpt-5.4-mini")
+    stub.options[.codex] = DesignSceneFixtures.harnessCatalogOptions([
+      "gpt-5.5", "gpt-5.4", "gpt-5.4-mini",
+    ])
+    palette.sync()
+    XCTAssertEqual(palette.selectedId, "codex/option/gpt-5.4-mini", "先頭に候補が増えても選択候補へ追従する")
+    XCTAssertEqual(palette.modality, .pointer, "ライブ更新の錨復元で .pointer を奪わない")
+
+    stub.options[.codex] = DesignSceneFixtures.harnessCatalogOptions(["gpt-5.5"])
+    palette.sync()
+    XCTAssertEqual(palette.selectedId, "claude/option/claude-opus-4-7", "選択候補が消えたら現在モデルへ戻る")
+  }
+
+  /// 実 `WindowController` で `syncOpenHarnessPalettes` のライブ追従・同一 CLI 確定の `hub.setModel` 委譲・
+  /// `⌘M` の開閉トグル・別オーバーレイ差し替え時の `didSet` 解放を検証する。
+  func testWindowControllerPalettesLiveSyncSubmitModelAndOverlayReplacementRelease() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
         identity: HarnessRoleIdentity(name: "worker", source: .user),
         prompt: "work"))
-
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir.path, selects: true))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    let body = try XCTUnwrap(tab.harnessBody)
-    body.cancelResumeTask()
-    let hub = try Support.awaitMain {
-      try await wc.harnessHubRegistry.openNew(
-        Support.makeOptions(
-          conversationId: body.conversationId.uuidString, cwd: dir.path,
-          workspaceId: wc.current.id, workspaceRootPath: dir.path,
-          contextProvider: provider, store: wc.harnessConversationStore))
+    let env = try makeLivePaletteWindow("ws-live-pal", contextProvider: provider)
+    let (wc, tab, hub) = (env.wc, env.tab, env.hub)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
     }
-    body.attachHub(hub)
-    flush(window)
 
+    try verifyCommandMToggle(wc: wc, tab: tab)
+    try verifyDetachedResultRoute(wc: wc, tab: tab)
     try verifyModelPaletteLiveSyncAndSubmit(wc: wc, tab: tab, hub: hub)
     try verifySessionsPaletteLiveSyncAndOverlayReplacementRelease(wc: wc, tab: tab, hub: hub)
   }
 
   // MARK: - Helpers
 
-  private func verifyModelPaletteSanitizationAndRawSubmit() throws {
-    let rawValue = "raw\u{202E}id\n1"
-    let dirtyChoice = HarnessModelChoice(
-      configId: "model", currentValue: "other",
-      options: [
-        HarnessACPSelectOption(value: rawValue, name: "Safe\u{202E}Name\n\u{001B}[31m"),
-        HarnessACPSelectOption(value: "clean-id", name: "\u{202E}\u{0007}\n\u{001B}[31m"),
-      ])
-    let jaLoc = LocalizationStore(language: .ja)
-    let palette = HarnessModelPaletteModel(
-      workspaceId: UUID(), tabId: 1,
-      snapshot: .init(kind: .claude, currentModel: "other", choice: dirtyChoice, blocker: nil),
-      localization: jaLoc)
+  private func commandM(repeating: Bool = false) throws -> NSEvent {
+    try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
+        context: nil, characters: "m", charactersIgnoringModifiers: "m", isARepeat: repeating,
+        keyCode: 46))
+  }
 
-    let row0 = palette.render.rows[0]
-    XCTAssertEqual(row0.label, "  SafeName", "ANSI パラメータ・Bidi・改行を完全に除去する")
-    XCTAssertEqual(try XCTUnwrap(row0.detail), "rawid 1")
+  private func verifyCommandMToggle(wc: WindowController, tab: WorkspaceTab) throws {
+    let stream = try XCTUnwrap(tab.harnessBody?.hostView.streamModel)
+    XCTAssertTrue(stream.handleKeyEquivalent(try commandM()))
+    XCTAssertEqual(wc.model.overlay, .harnessModelPalette, "⌘M でモデルポップオーバーを開く")
+    XCTAssertEqual(stream.activePopoverKind, .model)
+    XCTAssertTrue(wc.handleOverlayKey(try commandM(repeating: true)))
+    XCTAssertEqual(wc.model.overlay, .harnessModelPalette, "押し続けの ⌘M では閉じない")
+    XCTAssertTrue(wc.handleOverlayKey(try commandM()))
+    XCTAssertEqual(wc.model.overlay, .none, "開いている間の ⌘M で閉じる")
+    XCTAssertNil(stream.activePopoverKind)
+    XCTAssertFalse(wc.handleOverlayKey(try commandM()), "閉じている間はウィンドウ側で ⌘M を扱わない")
+  }
 
-    let row1 = palette.render.rows[1]
-    XCTAssertEqual(row1.label, "  clean-id", "制御文字のみの name は safeValue へフォールバックする")
-    XCTAssertNil(row1.detail, "表示名と safeValue が一致するとき detail は重複させず nil")
+  /// 閉じた後に完了した切替の失敗は一時バナーへ出し、確定後に中断した場合は出さない。開き直した前面のポップオーバーには直接渡す。
+  private func verifyDetachedResultRoute(wc: WindowController, tab: WorkspaceTab) throws {
+    let stream = try XCTUnwrap(tab.harnessBody?.hostView.streamModel)
+    wc.showHarnessModelPalette(for: tab)
+    let first = try XCTUnwrap(wc.model.harnessModelPalette)
+    let route = try XCTUnwrap(first.makeDetachedResultRoute?())
+    wc.dismissPalette()
+    route(.rejected("親 CLI を切り替えられませんでした。"))
+    XCTAssertEqual(stream.transientHandoffError, "親 CLI を切り替えられませんでした。")
 
-    var receivedRaw: [String] = []
-    var rejectCount = 0
-    palette.onSubmitModel = { target in
-      receivedRaw.append(target)
-      rejectCount += 1
-      if rejectCount == 1 {
-        return .rejected("\u{001B}[31mBad\u{202E}Err\nLine2")
-      }
-      return .rejected("\u{001B}[31m\u{202E}\u{0007}\n\u{001B}[0m")
-    }
-    palette.activate()
-    pumpMain(until: { palette.lastError != nil })
-    XCTAssertEqual(receivedRaw, [rawValue], "送信時は表示無害化前の生モデル ID を渡す")
-    XCTAssertEqual(try XCTUnwrap(palette.lastError), "BadErr Line2")
+    stream.openModelPalette()
+    XCTAssertNil(stream.transientHandoffError, "モデルポップオーバーを開き直すと一時エラーを消す")
+    let second = try XCTUnwrap(wc.model.harnessModelPalette)
+    let interrupted = try XCTUnwrap(second.makeDetachedResultRoute?())
+    let reopenedRoute = try XCTUnwrap(second.makeDetachedResultRoute?())
+    wc.dismissPalette()
+    stream.interruptGeneration &+= 1
+    interrupted(.rejected("中断後の失敗"))
+    XCTAssertNil(stream.transientHandoffError, "確定後に中断した会話には失敗を出さない")
 
-    // 無害化後に空落ちする拒否理由は L10n の .harnessModelPaletteErrorFallback へフォールバックする。
-    palette.activate()
-    pumpMain(until: { rejectCount == 2 && palette.lastError != "BadErr Line2" })
-    XCTAssertEqual(
-      try XCTUnwrap(palette.lastError), jaLoc.string(.harnessModelPaletteErrorFallback))
-
-    let enLoc = LocalizationStore(language: .en)
-    let enPalette = HarnessModelPaletteModel(
-      workspaceId: UUID(), tabId: 1,
-      snapshot: .init(kind: .claude, currentModel: "other", choice: dirtyChoice, blocker: nil),
-      localization: enLoc)
-    enPalette.setError("\u{202E}\u{0007}\n")
-    XCTAssertEqual(
-      try XCTUnwrap(enPalette.lastError), enLoc.string(.harnessModelPaletteErrorFallback))
+    wc.showHarnessModelPalette(for: tab)
+    let front = try XCTUnwrap(wc.model.harnessModelPalette)
+    reopenedRoute(.rejected("前面へ渡す失敗"))
+    XCTAssertEqual(front.lastError, "前面へ渡す失敗", "開き直した前面のポップオーバーへ結果を渡す")
+    XCTAssertNil(stream.transientHandoffError)
+    wc.dismissPalette()
   }
 
   private func verifyModelPaletteLiveSyncAndSubmit(
@@ -172,29 +216,29 @@ extension HarnessPalettesTests {
   ) throws {
     wc.showHarnessModelPalette(for: tab)
     let palette = try XCTUnwrap(wc.model.harnessModelPalette)
-    XCTAssertEqual(palette.filteredOptions.map(\.value), ["fake-small", "fake-large"])
-    XCTAssertTrue(palette.render.caption.isEmpty)
-    XCTAssertTrue(palette.render.rows.allSatisfy(\.enabled))
+    let claudeRows = { palette.content.rows.filter { $0.kind == .claude } }
+    XCTAssertEqual(
+      claudeRows().map(\.id), ["claude/option/fake-small", "claude/option/fake-large"])
+    XCTAssertNil(palette.statusBand)
+    XCTAssertTrue(claudeRows().allSatisfy(\.isEnabled))
 
-    // 進行中ターン開始で開いている model パレットがライブ同期されて無効化される。
+    // 進行中ターン開始で開いているポップオーバーがライブ同期されて切替不可になる。
     hub.submitHuman("!permission block-model-sync")
     let perm = try Support.waitForPermission(
       in: hub, title: "block-model-sync", sessionId: "s1")
     pumpMain(
-      until: { !palette.render.caption.isEmpty && palette.render.rows.allSatisfy { !$0.enabled } },
-      timeout: Support.timeout, "開いている model パレットが turnActive へライブ同期される")
+      until: { palette.statusBand != nil && claudeRows().allSatisfy { !$0.isEnabled } },
+      timeout: Support.timeout, "開いているモデルポップオーバーが turnActive へライブ同期される")
 
-    // ターン終了で再有効化 → fake-large を activate すると hub.setModel 経由で切替完了・閉鎖。
     try hub.answer(inquiryId: perm.id, with: .permission(optionId: "allow"))
     pumpMain(
-      until: { palette.render.caption.isEmpty && palette.render.rows.allSatisfy(\.enabled) },
-      timeout: Support.timeout, "ターン完了後に model パレットが再有効化される")
+      until: { palette.statusBand == nil && claudeRows().allSatisfy(\.isEnabled) },
+      timeout: Support.timeout, "ターン完了後にモデルポップオーバーが再び選べる")
 
-    palette.render.place(1)  // fake-large
-    palette.activate()
+    palette.tap("claude/option/fake-large")
     pumpMain(
       until: { wc.model.overlay == .none && hub.sessionSnapshot(id: "s1")?.model == "fake-large" },
-      timeout: Support.timeout, "onSubmitModel -> hub.setModel でモデル切替して自動閉鎖する")
+      timeout: Support.timeout, "同一 CLI の確定は hub.setModel でモデルを切り替えて自動閉鎖する")
     XCTAssertNil(wc.model.harnessModelPalette)
   }
 
@@ -211,119 +255,19 @@ extension HarnessPalettesTests {
     hub.submitHuman(spawnLine)
     pumpMain(
       until: { sp.rows.contains { $0.summary.id == "s2" } },
-      timeout: Support.timeout, "開いている sessions パレットが子生成をライブ反映する")
+      timeout: Support.timeout, "開いている sessions ポップオーバーが子生成をライブ反映する")
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
     // 別オーバーレイ差し替え時の didSet 解放（sessions → help、model → settingsPalette）。
     wc.showHelp()
     XCTAssertEqual(wc.model.overlay, .help)
-    XCTAssertNil(wc.model.harnessSessionsPalette, "別オーバーレイ差し替えで sessions パレットを解放する")
+    XCTAssertNil(wc.model.harnessSessionsPalette, "別オーバーレイ差し替えで sessions ポップオーバーを解放する")
     wc.dismissPalette()
 
     wc.showHarnessModelPalette(for: tab)
     XCTAssertNotNil(wc.model.harnessModelPalette)
     wc.showSettingsPalette()
     XCTAssertEqual(wc.model.overlay, .settingsPalette)
-    XCTAssertNil(wc.model.harnessModelPalette, "別オーバーレイ差し替えで model パレットを解放する")
-  }
-
-  /// `model` パレットのライブ更新時 `.pointer` モダリティ維持＋候補シフト追従、
-  /// 選択モデル消失時の 3 段フォールバック、およびエラー行／ブロック中での `onQueryChange()` 選択位置を守る。
-  func testModelPaletteLivePointerAnchorDisappearFallbackAndErrorQuerySkip() {
-    let baseOptions = [
-      HarnessACPSelectOption(value: "m0", name: "Model 0"),
-      HarnessACPSelectOption(value: "m1", name: "Model 1"),
-      HarnessACPSelectOption(value: "m2", name: "Model 2"),
-    ]
-    let palette = HarnessModelPaletteModel(
-      workspaceId: UUID(), tabId: 1,
-      snapshot: .init(
-        kind: .claude, currentModel: "m0",
-        choice: HarnessModelChoice(configId: "model", currentValue: "m0", options: baseOptions),
-        blocker: nil),
-      localization: LocalizationStore(language: .ja))
-
-    // 1. ライブ更新で先頭へ新候補が増えても .pointer モダリティを維持して m1 錨へ追従する。
-    palette.render.inputModality = .pointer
-    palette.render.hoverSelect(1)  // m1
-    let shifted = [HarnessACPSelectOption(value: "m-new", name: "New Model")] + baseOptions
-    palette.update(
-      snapshot: .init(
-        kind: .claude, currentModel: "m0",
-        choice: HarnessModelChoice(configId: "model", currentValue: "m0", options: shifted),
-        blocker: nil))
-    XCTAssertEqual(palette.render.selected, 2, "先頭追加後も選択中モデル m1 へシフト追従する")
-    XCTAssertEqual(palette.render.inputModality, .pointer, "ライブ更新の錨復元で .pointer を奪わない")
-
-    // 2. エラー行ありでの onQueryChange()（通常時・ブロック中とも failure 行 0 をスキップして行 1 を選ぶ）。
-    palette.setError("切替拒否")
-    XCTAssertTrue(palette.render.rows[0].failure)
-    palette.render.query = "m2"
-    palette.render.onQueryChange()
-    XCTAssertEqual(palette.render.selected, 1, "エラー行ありのクエリ変化で failure 行をスキップする")
-
-    palette.update(
-      snapshot: .init(
-        kind: .claude, currentModel: "m0",
-        choice: HarnessModelChoice(configId: "model", currentValue: "m0", options: baseOptions),
-        blocker: .turnActive))
-    palette.render.query = "m"
-    palette.render.onQueryChange()
-    XCTAssertEqual(
-      palette.render.selected, 1,
-      "ブロック中かつエラー行ありのクエリ変化でも failure 行をスキップして先頭候補を選ぶ")
-
-    verifyModelPaletteDisappearFallbacks(palette: palette, baseOptions: baseOptions)
-  }
-
-  private func verifyModelPaletteDisappearFallbacks(
-    palette: HarnessModelPaletteModel,
-    baseOptions: [HarnessACPSelectOption]
-  ) {
-    // 3. 選択中モデル消失時の 3 段フォールバック（ブロック中先頭候補 → 有効先頭 → 空一覧クランプ）。
-    palette.render.query = ""
-    palette.render.onQueryChange()
-    palette.render.place(3)  // failure(0), m0(1), m1(2), m2(3)
-    let withoutM2 = baseOptions.filter { $0.value != "m2" }
-    palette.update(
-      snapshot: .init(
-        kind: .claude, currentModel: "m0",
-        choice: HarnessModelChoice(configId: "model", currentValue: "m0", options: withoutM2),
-        blocker: .turnActive))
-    XCTAssertEqual(palette.render.selected, 1, "ブロック中に選択モデルが消えたら failure を飛ばし先頭候補へ")
-
-    palette.update(
-      snapshot: .init(
-        kind: .claude, currentModel: "m0",
-        choice: HarnessModelChoice(configId: "model", currentValue: "m0", options: withoutM2),
-        blocker: nil))
-    palette.render.place(2)  // m1
-    palette.update(
-      snapshot: .init(
-        kind: .claude, currentModel: "m0",
-        choice: HarnessModelChoice(
-          configId: "model", currentValue: "m0", options: [baseOptions[0]]),
-        blocker: nil))
-    XCTAssertEqual(palette.render.selected, 1, "有効状態で選択モデルが消えたら先頭有効行（failure 除外）へ")
-
-    // 空一覧更新前に 4 行・選択 3 へ戻し、rows.count == 2 への縮小で render.clampSelection() が効くことを弁別する。
-    palette.update(
-      snapshot: .init(
-        kind: .claude, currentModel: "m0",
-        choice: HarnessModelChoice(configId: "model", currentValue: "m0", options: baseOptions),
-        blocker: nil))
-    palette.render.place(3)
-    XCTAssertEqual(palette.render.rows.count, 4)
-    XCTAssertEqual(palette.render.selected, 3)
-
-    palette.update(
-      snapshot: .init(
-        kind: .claude, currentModel: "m0",
-        choice: HarnessModelChoice(configId: "model", currentValue: "m0", options: []),
-        blocker: nil))
-    XCTAssertEqual(palette.render.rows.count, 2)
-    XCTAssertEqual(
-      palette.render.selected, 1,
-      "候補空化時は範囲外インデックス（3）を有効末尾（1）へクランプする")
+    XCTAssertNil(wc.model.harnessModelPalette, "別オーバーレイ差し替えで model ポップオーバーを解放する")
   }
 }

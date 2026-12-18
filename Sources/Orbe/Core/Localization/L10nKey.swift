@@ -2109,10 +2109,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStatusSessionCount
   case harnessStatusApprovalNextTurn
   case harnessStatusApprovalNextTurnHelp
-  case harnessModelPalettePlaceholder
-  case harnessModelPaletteHintSwitch
-  case harnessModelPaletteHintSelect
-  case harnessModelPaletteHintClose
   case harnessModelPaletteEmpty
   case harnessModelPaletteNoMatch
   case harnessModelPaletteErrorFallback
@@ -2121,19 +2117,44 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelBlockerApprovalSwitching
   case harnessModelBlockerNotReady
   case harnessModelBlockerTurnActive
-  case harnessSessionsPaletteHintOpen
-  case harnessSessionsPaletteHintSelect
-  case harnessSessionsPaletteHintClose
   case harnessSessionsPaletteEmpty
   case harnessSessionRunning
   case harnessSessionSuspended
   case harnessSessionCurrentTag
   case harnessSessionWaitingBadge
-  case harnessApprovalPaletteBreadcrumb
   case harnessApprovalPaletteNextTurnNotice
   case harnessApprovalPaletteErrorFallback
   case harnessApprovalBlockerClosing
   case harnessApprovalBlockerSwitching
   case harnessApprovalBlockerModelSwitching
   case harnessApprovalBlockerNotReady
+  case harnessModelPopoverPlaceholder
+  case harnessModelPopoverStartDefault
+  case harnessModelPopoverDraftDefault
+  case harnessModelPopoverStartCustom
+  case harnessModelPopoverDraftCustom
+  case harnessModelPopoverUncached
+  case harnessModelPopoverDefaultBadge
+  case harnessModelPopoverAdapterMissing
+  case harnessModelPopoverAdapterError
+  case harnessModelPopoverOpenSettings
+  case harnessModelPopoverInvalidModelId
+  case harnessModelPopoverHandingOff
+  case harnessModelPopoverBlockedInquiries
+  case harnessModelPopoverBlockedChildren
+  case harnessUsageContextHeading
+  case harnessUsageQuotaHeading
+  case harnessUsageRefresh
+  case harnessUsageActiveTag
+  case harnessUsageLoading
+  case harnessUsageUnavailable
+  case harnessUsageTokens
+  case harnessUsageFooterHelp
+  case harnessTransientErrorDismiss
+  case harnessHandoffSummaryRecentTurns
+  case harnessHandoffSummaryChangedFiles
+  case harnessHandoffSummaryChildren
+  case harnessHandoffSummaryMore
+  case harnessHandoffToggleHelp
+  case helpShortcutHarnessModel
 }

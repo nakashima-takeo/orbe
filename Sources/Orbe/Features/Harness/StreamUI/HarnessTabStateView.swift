@@ -173,6 +173,7 @@ struct HarnessTabStateView: View {
 struct HarnessStreamBannerView: View {
   let banner: HarnessStreamBanner
   let actions: HarnessStreamActions
+  var onDismissTransientError: () -> Void = {}
 
   @Environment(\.localization) private var localization
 
@@ -242,6 +243,10 @@ struct HarnessStreamBannerView: View {
       HarnessActionButton(
         title: localization.string(.harnessActionReconnect), isPrimary: isPrimary,
         action: actions.onRetryConnect)
+    case .dismissTransientError:
+      HarnessActionButton(
+        title: localization.string(.harnessTransientErrorDismiss), isPrimary: false,
+        action: onDismissTransientError)
     }
   }
 }

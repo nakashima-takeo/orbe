@@ -186,7 +186,7 @@ extension HarnessStreamEntryMapper {
         {
           return true
         }
-      case .userTurn, .assistantMessage, .turnMeta:
+      case .userTurn, .assistantMessage, .turnMeta, .parentHandoff:
         if nextKind == nil { return true }
       }
     }

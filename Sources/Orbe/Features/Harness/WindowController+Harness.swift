@@ -13,6 +13,7 @@ extension WindowController {
   var harnessAdapterResolver: HarnessAdapterResolver { harnessRuntime.adapterResolver }
   var harnessAdapterManager: HarnessAdapterManager { harnessRuntime.adapterManager }
   var harnessAdapterCoordinator: HarnessAdapterCoordinator { harnessRuntime.adapterCoordinator }
+  var harnessUsageStore: HarnessUsageStore { harnessRuntime.usageStore }
 
   var isTerminatingHarness: Bool {
     MainActor.assumeIsolated { harnessRuntime.isTerminating }
@@ -31,14 +32,26 @@ extension WindowController {
     MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
   }
 
-  func wireHarnessAdapterCoordinator() {
+  /// アダプタ操作の完了通知と、使用量ストアが未接続時取得で使うカスタムアダプタコマンドの参照口を結線する。
+  /// 復元より前に呼び、復元で表示されるハーネスタブの使用量取得にもカスタムコマンドを効かせる。
+  func wireHarnessRuntime() {
     MainActor.assumeIsolated {
       harnessAdapterCoordinator.onAdapterAvailable = { [weak self] kind in
-        self?.retryEligibleHarnessTabsAfterAdapterChange(.adapterAvailable(kind)) ?? false
+        guard let self else { return false }
+        self.harnessUsageStore.invalidateAdapterConfiguration(for: kind)
+        return self.retryEligibleHarnessTabsAfterAdapterChange(.adapterAvailable(kind))
       }
       harnessAdapterCoordinator.onOperationsBecameIdle = { [weak self] in
         guard let self, self.model.settingsPalette == nil else { return }
         self.pendingAdapterRetryTab = nil
+      }
+      harnessUsageStore.customAdapterCommandProvider = { [weak self] kind in
+        guard let self else { return nil }
+        let override =
+          self.workspaces.indices.contains(self.activeWorkspace)
+          ? self.current.settingsOverride : nil
+        return self.settingsStore.effective(override: override)[
+          SettingKeys.harnessAdapterCommand(for: kind)]
       }
     }
   }

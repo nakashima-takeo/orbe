@@ -50,13 +50,14 @@ extension HarnessStreamModel {
     } else if let hub = liveHub {
       isLive = true
       hasRunningTurn = hub.hasRunningTurn
-      isModelSwitching = hub.isModelSwitching
+      isModelSwitching = hub.isModelSwitching || hub.isParentHandoffInProgress
       queuedHumanInputs = hub.queuedHumanInputs
     } else {
       isLive = false
       hasRunningTurn = false
       isModelSwitching = false
       queuedHumanInputs = []
+      clearTransientHandoffError()
     }
     syncApprovalPolicyRuntimeFlags()
     inquiryDock.sync(inquiries: isLive ? inquiries : [])
@@ -209,6 +210,7 @@ extension HarnessStreamModel {
 
   func openModelPalette() {
     guard isLive else { return }
+    clearTransientHandoffError()
     actions.onOpenModelPalette()
   }
 
@@ -249,6 +251,7 @@ extension HarnessStreamModel {
       return
     }
     composer.clearAfterSubmit()
+    clearTransientHandoffError()
     hub.submitHuman(raw)
     if inspectedSessionId != nil {
       inspectSession(nil)
@@ -259,6 +262,7 @@ extension HarnessStreamModel {
   func interruptConversation() {
     if let hub = liveHub {
       guard hub.hasRunningTurn || !hub.inquiries.isEmpty else { return }
+      interruptGeneration &+= 1
       composer.disarmInterrupt()
       let recovered = hub.interrupt()
       if !recovered.isEmpty {

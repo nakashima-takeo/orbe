@@ -106,6 +106,8 @@ enum HelpCatalog {
         // ⌘ の素タップ×2。画面のどこにも書けない発見不能なジェスチャなので、可視の入口である
         // ここに必ず載せる。combo は ⌘ 単独＝点灯する物理キーそのもの（修飾のみの combo は、この行と ⌥ の行の 2 行）。
         Row(key: "⌘⌘", label: .helpShortcutAttentionPalette, action: nil, combo: ["cmd"]),
+        // ハーネス画面だけが受ける局所キー（chrome は先取りしない）。
+        Row(key: "⌘M", label: .helpShortcutHarnessModel, action: nil, combo: ["cmd", "m"]),
       ]),
     Group(
       title: .helpCatTerminal,

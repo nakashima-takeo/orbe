@@ -16,7 +16,9 @@ extension WindowController {
 
     let actions = makeHarnessStreamActions(for: tab)
     let streamModel = MainActor.assumeIsolated {
-      HarnessStreamModel(body: body, actions: actions, localization: localization)
+      HarnessStreamModel(
+        body: body, actions: actions, localization: localization,
+        usageStore: harnessRuntime.usageStore)
     }
     body.onChange = { [weak streamModel] change in
       MainActor.assumeIsolated { streamModel?.handleBodyChange(change) }
@@ -132,6 +134,10 @@ extension WindowController {
       onOpenSessionsPalette: { [weak self, weak tab] in
         guard let self, let tab else { return }
         self.showHarnessSessionsPalette(for: tab)
+      },
+      onOpenUsagePopover: { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        self.showHarnessUsagePopover(for: tab)
       },
       loadInputHistory: { [weak self] cwd in
         guard let self else { return [] }

@@ -136,6 +136,7 @@ struct HarnessStreamBanner: Equatable {
     case configureAdapter(HarnessAgentKind?)
     case retryConnect
     case reconnect
+    case dismissTransientError
   }
 
   let tone: Tone
@@ -231,12 +232,35 @@ struct HarnessStreamItem: Identifiable, Equatable {
     case workGroup(HarnessWorkGroup)
     /// 着地完了ターン末尾の静かな 1 行メタ（`<cli> / <model> · <所要時間>`）。
     case turnMeta(String)
+    /// 別 CLI への親ハンドオフの境界線（開くと引き継ぎ要約）。
+    case parentHandoff(HarnessParentHandoffItem)
   }
 
   let id: String
   let turnIndex: Int?
   let isTurnAnchor: Bool
   let kind: Kind
+}
+
+/// 親ハンドオフで引き継いだ、続きを開ける子セッション。
+struct HarnessParentHandoffChildItem: Identifiable, Equatable, Sendable {
+  let id: String
+  let role: String
+  let modelLabel: String
+  /// 会話内に残っていて開けるか。
+  let canOpen: Bool
+}
+
+/// 親ハンドオフの境界線（`<旧 CLI · モデル> → <新 CLI · モデル>`）と引き継ぎ要約。表示文字列は無害化済み。
+struct HarnessParentHandoffItem: Identifiable, Equatable, Sendable {
+  let id: String
+  let fromLabel: String
+  let toLabel: String
+  let recentTurnCount: Int
+  let changedFiles: [HarnessHandoffChangedFile]
+  let totalChangedFileCount: Int
+  let resumableChildren: [HarnessParentHandoffChildItem]
+  let totalResumableChildCount: Int
 }
 
 struct HarnessScrollRequest: Equatable {

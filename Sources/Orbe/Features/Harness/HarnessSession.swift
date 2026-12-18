@@ -66,6 +66,8 @@ protocol HarnessSessionHost: AnyObject {
   func onRootApprovalPolicyDowngraded(to policy: HarnessApprovalPolicy)
   func onTopSessionExited(_ reason: HarnessACPExitReason)
   func onRootStartingInboxEnqueued()
+  func onSessionContextUsageChanged(_ session: HarnessSession)
+  func onSessionUsageSignal(_ signal: HarnessUsageSignal)
 }
 
 /// 単一 ACP セッション（親は常駐、子・孫は自動休止して `session/resume` で復元）。
@@ -153,6 +155,8 @@ final class HarnessSession {
   var stopTask: Task<Void, Never>?
   var openContinuation: CheckedContinuation<Void, Error>?
   var latestModelChoice: HarnessModelChoice?
+  /// 直近の `usage_update` によるコンテキスト使用量（非永続。親ハンドオフ確定で消える）。
+  var contextUsage: HarnessContextUsage?
   weak var host: HarnessSessionHost?
 
   init(config: Config, host: HarnessSessionHost) {

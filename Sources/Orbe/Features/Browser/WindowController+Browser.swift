@@ -126,6 +126,7 @@ extension WindowController {
     }
     applyBrowserMode(next, animated: animated)
     syncPeekState(animated: animated)
+    syncHarnessPopoversToBrowserMode()
     if next.isOpen {
       if focusingBrowser {
         browserWasFocused = true
@@ -158,6 +159,15 @@ extension WindowController {
       applyBrowserMode(.closed, animated: animated)
     } else if browserMode == .sheet {
       browserView.endURLEditingExternally()
+    }
+  }
+
+  /// 全面ブラウザはハーネスのポップオーバーを閉じ、右シートは 1 tick 後（配置の確定後）にアンカーを測り直す。
+  private func syncHarnessPopoversToBrowserMode() {
+    if browserMode == .full {
+      dismissHarnessPalettesIfDetached()
+    } else {
+      DispatchQueue.main.async { [weak self] in self?.refreshHarnessPopoverAnchor() }
     }
   }
 

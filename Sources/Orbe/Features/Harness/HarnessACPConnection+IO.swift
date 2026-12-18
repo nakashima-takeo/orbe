@@ -11,33 +11,74 @@ extension HarnessACPConnection {
   ) async throws -> HarnessJSONValue {
     try await withCheckedThrowingContinuation { continuation in
       ioQueue.async { [self] in
-        if exited, let reason = exitReason {
-          deliveryQueue.async {
-            continuation.resume(throwing: HarnessACPError.processExited(reason))
-          }
-          return
-        }
-        if closing {
-          deliveryQueue.async { continuation.resume(throwing: HarnessACPError.connectionClosed) }
-          return
-        }
         let id = nextRequestId
         nextRequestId += 1
-        let payload = HarnessJSONValue.object([
-          "jsonrpc": .string("2.0"),
-          "id": .int(id),
-          "method": .string(method),
-          "params": .object(params),
-        ])
-        guard let data = payload.encodeNDJSON() else {
-          let err = HarnessACPError.invalidResponse(method: method, detail: "要求の符号化に失敗しました")
-          deliveryQueue.async { continuation.resume(throwing: err) }
-          return
-        }
-        pendingRPC[id] = PendingRPC(method: method, continuation: continuation)
-        _ = process.write(data)
+        writeRequest(id: id, method: method, params: params, continuation: continuation)
       }
     }
+  }
+
+  /// 接続を維持したまま単発で取り消せる要求。ID を先に採番し、登録前の取消は `cancelledRequestIds` で、
+  /// 登録後の取消は `pendingRPC` からの除去で `CancellationError` を返す（遅延応答は応答受信側で破棄される）。
+  func sendCancellableRequest(
+    method: String,
+    params: [String: HarnessJSONValue]
+  ) async throws -> HarnessJSONValue {
+    let reqId: Int64 = ioQueue.sync {
+      defer { nextRequestId += 1 }
+      return nextRequestId
+    }
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        ioQueue.async { [self] in
+          if cancelledRequestIds.remove(reqId) != nil {
+            deliveryQueue.async { continuation.resume(throwing: CancellationError()) }
+            return
+          }
+          writeRequest(id: reqId, method: method, params: params, continuation: continuation)
+        }
+      }
+    } onCancel: {
+      ioQueue.async { [self] in
+        if let pending = pendingRPC.removeValue(forKey: reqId) {
+          resumeRPC(pending, with: .failure(CancellationError()))
+        } else if !exited {
+          cancelledRequestIds.insert(reqId)
+        }
+      }
+    }
+  }
+
+  private func writeRequest(
+    id: Int64,
+    method: String,
+    params: [String: HarnessJSONValue],
+    continuation: CheckedContinuation<HarnessJSONValue, Error>
+  ) {
+    dispatchPrecondition(condition: .onQueue(ioQueue))
+    if exited, let reason = exitReason {
+      deliveryQueue.async {
+        continuation.resume(throwing: HarnessACPError.processExited(reason))
+      }
+      return
+    }
+    if closing {
+      deliveryQueue.async { continuation.resume(throwing: HarnessACPError.connectionClosed) }
+      return
+    }
+    let payload = HarnessJSONValue.object([
+      "jsonrpc": .string("2.0"),
+      "id": .int(id),
+      "method": .string(method),
+      "params": .object(params),
+    ])
+    guard let data = payload.encodeNDJSON() else {
+      let err = HarnessACPError.invalidResponse(method: method, detail: "要求の符号化に失敗しました")
+      deliveryQueue.async { continuation.resume(throwing: err) }
+      return
+    }
+    pendingRPC[id] = PendingRPC(method: method, continuation: continuation)
+    _ = process.write(data)
   }
 
   func sendNotification(method: String, params: [String: HarnessJSONValue]) {
@@ -152,6 +193,12 @@ extension HarnessACPConnection {
       guard established else { return }
       let handler = events.onUpdate
       deliveryQueue.async { handler(update) }
+    case "quota/status_update":
+      guard !closing, !exited, let status = HarnessACPDecode.quotaStatus(params) else { return }
+      lastQuotaStatus = status
+      guard established else { return }
+      let handler = events.onQuotaStatusUpdate
+      deliveryQueue.async { handler(status) }
     case "$/cancel_request":
       guard let rpcId = HarnessJSONRPCID(params?["requestId"]) else { return }
       cancelPermission(id: rpcId, replyCancelled: true)
@@ -267,6 +314,7 @@ extension HarnessACPConnection {
     guard !exited else { return }
     exited = true
     exitReason = reason
+    cancelledRequestIds.removeAll()
     let rpcError = HarnessACPError.processExited(reason)
     let pending = pendingRPC
     pendingRPC.removeAll()

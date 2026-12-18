@@ -220,6 +220,12 @@ final class WorkspaceTab {
     }
   }
 
+  /// 前面復帰時に、ハーネスタブの作業場所（フォルダ・ブランチ）を読み直す（端末タブは何もしない）。
+  @MainActor
+  func refreshHarnessWorkingLocation() {
+    harnessBody?.hostView.streamModel?.refreshWorkingLocation()
+  }
+
   func recordMaterializationStarted() {
     guard !activated else { return }
     activated = true

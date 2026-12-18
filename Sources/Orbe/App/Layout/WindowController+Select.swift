@@ -77,6 +77,9 @@ extension WindowController {
     consumeVisibleTabDone()
     refreshChrome()
     scheduleHiddenMounts(for: ws)
+    if case .tab(let tab) = presentation, tab.harnessBody != nil {
+      MainActor.assumeIsolated { harnessUsageStore.refreshIfStale() }
+    }
   }
 
   /// 前面の workspace のボードのウィジェットの並びをボードへ反映する唯一の入口（`renderSelection` と、ウィジェットの操作の後）。

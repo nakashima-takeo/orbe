@@ -163,12 +163,12 @@ final class AgentPaletteTests: OrbeTestCase {
 
     p.setAgents([.harness], defaultCommand: "harness", isDetecting: false)
     XCTAssertEqual(p.render.rows.map(\.enabled), [true], "確定時は一覧表示する")
-    XCTAssertEqual(p.render.rows.map(\.label), ["● ハーネス"])
+    XCTAssertEqual(p.render.rows.map(\.label), ["● harness"])
     key(p, kReturn)
     XCTAssertEqual(launched, [.harness])
 
     ja.language = .en
     p.setAgents([.harness], defaultCommand: "harness", isDetecting: false)
-    XCTAssertEqual(p.render.rows.map(\.label), ["● Harness"])
+    XCTAssertEqual(p.render.rows.map(\.label), ["● harness"])
   }
 }

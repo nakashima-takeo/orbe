@@ -103,6 +103,25 @@ extension HarnessStreamWorkGroupTests {
       "単体ログの消滅で退避する")
   }
 
+  /// 親 CLI 切替の境界線は作業グループへ吸収されない独立アイテムとして残り、消滅したときだけ退避する。
+  func testFocusEvacuationTriggersOnParentHandoffRemoval() throws {
+    let items = mapCommitted([
+      human("依頼"), .tool(tool("t1", kind: "read", output: "x")),
+      .parentHandoff(
+        .init(
+          fromKind: .claude, fromModel: nil, toKind: .codex, toModel: nil, recentTurnCount: 1,
+          changedFiles: [], totalChangedFileCount: 0, resumableChildren: [],
+          totalResumableChildCount: 0)),
+    ])
+    let handoff = try XCTUnwrap(items.last)
+    guard case .parentHandoff = handoff.kind else {
+      return XCTFail("親 CLI 切替は独立した境界線アイテムになる")
+    }
+    XCTAssertFalse(evacuates(items, items, { _ in true }), "境界線が残る更新では退避しない")
+    XCTAssertTrue(
+      evacuates(items, Array(items.dropLast()), { _ in false }), "境界線の消滅で退避する")
+  }
+
   private func compose(
     _ committed: HarnessStreamEntryMapper.CommittedProjection,
     _ pending: [HarnessPendingEntry]

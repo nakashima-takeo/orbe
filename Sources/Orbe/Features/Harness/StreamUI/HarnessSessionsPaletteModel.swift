@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// ハーネス会話内の親・子・孫セッション閲覧切替パレット（`s1` 根 DFS 先行順・ID 錨追従）。
+/// カード直結のセッション一覧ポップオーバー（`s1` 根 DFS 先行順・ID 錨追従）。
 @MainActor
 @Observable
 final class HarnessSessionsPaletteModel {
@@ -19,66 +19,55 @@ final class HarnessSessionsPaletteModel {
 
   let workspaceId: UUID
   let tabId: Int
-  let render = PaletteModel()
 
   private(set) var rows: [Row] = []
+  private var selection = ModalSelection<String?>(nil)
+  private(set) var focusToken = 0
   var onSelectSession: ((String?) -> Void)?
   var onDismiss: (() -> Void)?
 
-  private let localization: LocalizationStore
   private var lastSnapshot: Snapshot?
 
-  init(
-    workspaceId: UUID,
-    tabId: Int,
-    snapshot: Snapshot,
-    localization: LocalizationStore = LocalizationStore(language: .systemDefault)
-  ) {
+  init(workspaceId: UUID, tabId: Int, snapshot: Snapshot) {
     self.workspaceId = workspaceId
     self.tabId = tabId
-    self.localization = localization
-
-    render.breadcrumb = "sessions"
-    render.headerPills = [PaletteModel.HeaderPill(label: "⌘⌥↑↓")]
-    render.fieldVisible = false
-    render.surface = .popup
-    render.scrimStrength = .normal
-    render.hintKeys = [
-      PaletteModel.HintKey(
-        key: "↵", label: localization.string(.harnessSessionsPaletteHintOpen)),
-      PaletteModel.HintKey(
-        key: "↑↓", label: localization.string(.harnessSessionsPaletteHintSelect)),
-      PaletteModel.HintKey(
-        key: "esc", label: localization.string(.harnessSessionsPaletteHintClose)),
-    ]
-
-    render.onScrimTap = { [weak self] in self?.onDismiss?() }
-    render.onTapRow = { [weak self] index in
-      guard let self, self.rows.indices.contains(index) else { return }
-      self.render.selected = index
-      self.activate()
-    }
-    render.onUp = { [weak self] in self?.render.move(-1) }
-    render.onDown = { [weak self] in self?.render.move(1) }
-    render.onJumpTop = { [weak self] in self?.render.jump(-1) }
-    render.onJumpBottom = { [weak self] in self?.render.jump(1) }
-    render.onActivate = { [weak self] in self?.activate() }
-    render.onEscape = { [weak self] in self?.onDismiss?() }
-
     apply(snapshot: snapshot, isInitial: true)
   }
 
-  func focus() { render.focus() }
+  var selectedId: String? { selection.value }
+  var modality: InputModality {
+    get { selection.modality }
+    set { selection.modality = newValue }
+  }
+
+  func focus() { focusToken &+= 1 }
 
   func update(snapshot: Snapshot) {
     guard lastSnapshot != snapshot else { return }
     apply(snapshot: snapshot, isInitial: false)
   }
 
+  func move(_ direction: Int) {
+    let ids = rows.map(\.summary.id)
+    guard !ids.isEmpty else { return }
+    let index = selection.value.flatMap { ids.firstIndex(of: $0) } ?? (direction < 0 ? 0 : -1)
+    selection.value = ids[(index + direction + ids.count) % ids.count]
+  }
+
+  func jump(_ direction: Int) {
+    selection.value = direction < 0 ? rows.first?.summary.id : rows.last?.summary.id
+  }
+
+  func hover(_ id: String) { selection.hoverSelect(id) }
+
+  func tap(_ id: String) {
+    selection.value = id
+    activate()
+  }
+
   func activate() {
-    guard rows.indices.contains(render.selected) else { return }
-    let chosen = rows[render.selected].summary
-    onSelectSession?(chosen.id == "s1" ? nil : chosen.id)
+    guard let id = selection.value, rows.contains(where: { $0.summary.id == id }) else { return }
+    onSelectSession?(id == "s1" ? nil : id)
     onDismiss?()
   }
 
@@ -128,38 +117,24 @@ final class HarnessSessionsPaletteModel {
     return result
   }
 
+  /// 行が変わったときは選択中のセッションを ID で追い、消えていれば同じ位置（末尾で頭打ち）の行へ移す。
   private func apply(snapshot: Snapshot, isInitial: Bool) {
     lastSnapshot = snapshot
-    let anchorId =
-      !isInitial && rows.indices.contains(render.selected) ? rows[render.selected].summary.id : nil
+    let previousIndex = selection.value.flatMap { id in rows.firstIndex { $0.summary.id == id } }
     rows = Self.buildRows(
       sessions: snapshot.sessions,
       inquiries: snapshot.inquiries,
       activeSessionId: snapshot.activeSessionId
     )
-    render.rows =
-      rows.isEmpty
-      ? [
-        PaletteModel.RowItem(
-          label: localization.string(.harnessSessionsPaletteEmpty), chevron: false, enabled: false)
-      ]
-      : rows.map { row in
-        PaletteModel.RowItem(
-          label: row.summary.id,
-          chevron: false,
-          enabled: true,
-          dimmed: row.summary.isSuspended,
-          customContent: AnyView(HarnessSessionPaletteRowView(row: row))
-        )
-      }
-
+    let ids = rows.map(\.summary.id)
     if isInitial {
-      let initial = rows.firstIndex { $0.summary.id == snapshot.activeSessionId } ?? 0
-      render.place(initial)
-    } else if let anchorId, let idx = rows.firstIndex(where: { $0.summary.id == anchorId }) {
-      render.restoreSelection(idx)
+      selection.value = ids.first { $0 == snapshot.activeSessionId } ?? ids.first
+    } else if let anchor = selection.value, ids.contains(anchor) {
+      return
+    } else if ids.isEmpty {
+      selection.restore(nil)
     } else {
-      render.clampSelection()
+      selection.restore(ids[min(previousIndex ?? 0, ids.count - 1)])
     }
   }
 }
