@@ -11,10 +11,10 @@ final class SurfaceStackPositionTests: EngineTestCase {
   private let line = 18.0
   private let topB = 590.0
 
-  private func makeStack() throws -> Stacked {
+  private func makeStack(wraps: Bool = true) throws -> Stacked {
     try makeStack(
       a: (0..<30).map { "let a\($0) = \($0)" }.joined(separator: "\n"),
-      b: (0..<40).map { "let b\($0) = \($0)" }.joined(separator: "\n"), height: 200)
+      b: (0..<40).map { "let b\($0) = \($0)" }.joined(separator: "\n"), height: 200, wraps: wraps)
   }
 
   private func place(_ stack: MetalSurfaceStack, y: Double) {
@@ -87,6 +87,18 @@ final class SurfaceStackPositionTests: EngineTestCase {
       }
     }
     XCTAssertTrue(left(before) == left(after), "画面より上にあって見えていない面が 2 行伸びても、見えている描画は変わらない")
+  }
+
+  /// 上の面の本文が伸びれば、下の面の区画は伸びた行の分だけ下がる——縦の並びに区間・差し込み・畳み・折り返しが無く、本文の
+  /// 行の数だけが変わる面でも。
+  func testTextGrowingInAnUpperSurfaceMovesTheLowerSectionDown() throws {
+    let s = try makeStack(wraps: false)
+    try Data((0..<32).map { "let a\($0) = \($0)" }.joined(separator: "\n").utf8).write(
+      to: s.a.document.url)
+    s.a.document.reconcileWithDisk()
+    XCTAssertEqual(s.a.document.text.lineCount, 32, "前提: 本文が 2 行伸びる")
+    s.stack.flush()
+    XCTAssertEqual(try XCTUnwrap(s.stack.top(of: s.b.surface)), topB + 2 * line, accuracy: 0.001)
   }
 
   func testRowsChangeInTheAnchorSurfaceKeepItsFirstVisibleLine() throws {

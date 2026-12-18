@@ -81,10 +81,10 @@ struct Stacked {
 
 @MainActor
 extension EngineTestCase {
-  /// 本文 `a` の面・高さ 50 の空き・本文 `b` の面を、幅 800・高さ `height` の並びに積む。
-  func makeStack(a: String, b: String, height: Double) throws -> Stacked {
-    let a = try openForStack(a)
-    let b = try openForStack(b)
+  /// 本文 `a` の面・高さ 50 の空き・本文 `b` の面を、幅 800・高さ `height` の並びに積む（面は `wraps` なら折り返す）。
+  func makeStack(a: String, b: String, height: Double, wraps: Bool = true) throws -> Stacked {
+    let a = try openForStack(a, wraps: wraps)
+    let b = try openForStack(b, wraps: wraps)
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
