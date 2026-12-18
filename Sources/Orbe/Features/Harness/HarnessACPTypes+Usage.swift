@@ -38,6 +38,43 @@ struct HarnessACPQuotaMeter: Equatable, Sendable {
   let window: String?
   let resetsAt: Date?
   let status: HarnessQuotaWindowStatus?
+  /// 従量課金枠の使用額・上限額・残高（`unit` 単位）。
+  let used: Double?
+  let limit: Double?
+  let remaining: Double?
+  let unit: String?
+
+  init(
+    meterId: String,
+    label: String?,
+    usedPercent: Double?,
+    window: String?,
+    resetsAt: Date?,
+    status: HarnessQuotaWindowStatus?,
+    used: Double? = nil,
+    limit: Double? = nil,
+    remaining: Double? = nil,
+    unit: String? = nil
+  ) {
+    self.meterId = meterId
+    self.label = label
+    self.usedPercent = usedPercent
+    self.window = window
+    self.resetsAt = resetsAt
+    self.status = status
+    self.used = used
+    self.limit = limit
+    self.remaining = remaining
+    self.unit = unit
+  }
+}
+
+/// JSON-RPC `-32003`（プラン枠の上限到達）の `error.data`。どの項目も欠け得る。
+struct HarnessACPQuotaExceededData: Equatable, Sendable {
+  let poolId: String?
+  let meterId: String?
+  let resetsAt: Date?
+  let rateLimit: HarnessACPClaudeRateLimit?
 }
 
 struct HarnessACPQuotaPool: Equatable, Sendable {
@@ -56,6 +93,7 @@ struct HarnessACPQuotaStatus: Equatable, Sendable {
 extension HarnessACPDecode {
   private static let labelLimit = 80
   private static let currencyLimit = 16
+  private static let unitLimit = 16
 
   static func usageUpdate(_ update: [String: HarnessJSONValue]) -> HarnessACPUsageUpdate? {
     var used: Int64?
@@ -143,6 +181,9 @@ extension HarnessACPDecode {
     case "exceeded": status = .exceeded
     default: status = nil
     }
+    let amount: (String) -> Double? = { key in
+      obj[key]?.numberValue.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+    }
     return HarnessACPQuotaMeter(
       meterId: meterId,
       label: HarnessTextSanitizer.sanitizeOptionalTitle(
@@ -150,7 +191,26 @@ extension HarnessACPDecode {
       usedPercent: obj["usedPercent"]?.numberValue.flatMap { $0 >= 0 ? $0 : nil },
       window: obj["window"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 },
       resetsAt: obj["resetsAt"]?.stringValue.flatMap(rfc3339Date),
-      status: status
+      status: status,
+      used: amount("used"),
+      limit: amount("limit"),
+      remaining: amount("remaining"),
+      unit: HarnessTextSanitizer.sanitizeOptionalTitle(obj["unit"]?.stringValue, limit: unitLimit)
+    )
+  }
+
+  /// `-32003` の `error.data` を復号する。`data` が無い・空でも超過そのものは確定しているため値を返す。
+  static func quotaExceededData(from data: HarnessJSONValue?) -> HarnessACPQuotaExceededData {
+    let obj = data?.objectValue ?? [:]
+    let nonEmpty: (String) -> String? = { key in
+      obj[key]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+    }
+    let rateLimit = obj["rateLimit"]?.objectValue.flatMap(claudeRateLimit)
+    return HarnessACPQuotaExceededData(
+      poolId: nonEmpty("poolId"),
+      meterId: nonEmpty("meterId"),
+      resetsAt: nonEmpty("resetsAt").flatMap(rfc3339Date) ?? rateLimit?.resetsAt,
+      rateLimit: rateLimit
     )
   }
 

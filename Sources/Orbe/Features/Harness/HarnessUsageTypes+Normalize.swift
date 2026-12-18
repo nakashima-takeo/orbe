@@ -1,16 +1,34 @@
 import Foundation
 
+/// ACP `quota/status` を定額枠と従量課金枠に分けた結果。
+struct HarnessQuotaNormalizationResult: Equatable, Sendable {
+  let pools: [HarnessQuotaPool]
+  let overage: HarnessOverageQuota?
+
+  init(acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind) {
+    pools = HarnessQuotaPool.from(acpStatus: acpStatus, kind: kind)
+    overage = HarnessOverageQuota.from(acpStatus: acpStatus, kind: kind)
+  }
+
+  /// 定額枠か、使える・使い切ったと判明している従量課金枠があるか（無ければ利用枠なしとみなす）。
+  var hasQuota: Bool {
+    !pools.isEmpty || (overage.map { $0.availability != .unavailable } ?? false)
+  }
+}
+
 /// 3 CLI の公式使用量データ（ACP `quota/status`・`_meta["_claude/rateLimit"]`・`agy usage --json`）を
 /// 使用率軸の `HarnessQuotaPool` へ正規化する純粋関数群。`agy` の残量割合だけを使用率へ反転する。
 extension HarnessQuotaPool {
   static let claudeBasePoolId = "plan"
   static let codexBasePoolId = "codex"
   /// プラン枠ではない従量課金・クレジット枠。
-  private static let nonPlanPoolIds: Set<String> = ["extra_usage", "credits"]
+  private static let nonPlanPoolIds: Set<String> = [
+    HarnessOverageQuota.claudePoolId, HarnessOverageQuota.codexPoolId,
+  ]
   private static let claudeModelWeeklyPrefix = "seven_day_"
   private static let claudeOverageIncludedWeeklyId = "seven_day_overage_included"
 
-  struct ClaudePoolDescriptor: Equatable, Sendable {
+  struct PoolDescriptor: Equatable, Sendable {
     let poolId: String
     let label: String?
     let meter: Meter
@@ -65,19 +83,19 @@ extension HarnessQuotaPool {
   }
 
   /// `claude` の枠種別（`rateLimitType` / メーター ID）を `quota/status` と共有するプール ID・枠へ写す。
-  static func claudePoolDescriptor(for rateLimitType: String) -> ClaudePoolDescriptor? {
+  static func claudePoolDescriptor(for rateLimitType: String) -> PoolDescriptor? {
     switch rateLimitType {
     case "five_hour":
-      return ClaudePoolDescriptor(poolId: claudeBasePoolId, label: nil, meter: .fiveHour)
+      return PoolDescriptor(poolId: claudeBasePoolId, label: nil, meter: .fiveHour)
     case "seven_day":
-      return ClaudePoolDescriptor(poolId: claudeBasePoolId, label: nil, meter: .weekly)
+      return PoolDescriptor(poolId: claudeBasePoolId, label: nil, meter: .weekly)
     case claudeOverageIncludedWeeklyId:
-      return ClaudePoolDescriptor(
+      return PoolDescriptor(
         poolId: claudeBasePoolId, label: nil, meter: .weeklyOverageIncluded)
     default:
       guard let model = claudeModelSuffix(of: rateLimitType) else { return nil }
       let name = model.prefix(1).uppercased() + model.dropFirst()
-      return ClaudePoolDescriptor(poolId: rateLimitType, label: "\(name) weekly", meter: .weekly)
+      return PoolDescriptor(poolId: rateLimitType, label: "\(name) weekly", meter: .weekly)
     }
   }
 
@@ -103,6 +121,15 @@ extension HarnessQuotaPool {
     else {
       return nil
     }
+    return replacing(in: pools, descriptor: descriptor, window: window)
+  }
+
+  /// 記述子が指す枠グループの枠を差し替える（無ければ枠グループを足す）。
+  static func replacing(
+    in pools: [HarnessQuotaPool],
+    descriptor: PoolDescriptor,
+    window: HarnessQuotaWindow
+  ) -> [HarnessQuotaPool] {
     var next = pools
     if let index = next.firstIndex(where: { $0.id == descriptor.poolId }) {
       next[index] = next[index].replacing(descriptor.meter, with: window)
@@ -115,69 +142,207 @@ extension HarnessQuotaPool {
   }
 }
 
-/// `agy usage --json` の解析結果。
-enum HarnessAgyUsageParse: Equatable, Sendable {
-  case pools([HarnessQuotaPool])
-  /// 未認証・利用不可などの明示ステータス。
-  case unavailable
-  /// JSON として解釈できない、または必須構造を欠く。
-  case malformed
+extension HarnessOverageQuota {
+  static let claudePoolId = "extra_usage"
+  static let codexPoolId = "credits"
+  private static let claudeMonthlyCapMeterId = "monthly_cap"
+  private static let codexBalanceMeterId = "balance"
+  private static let claudeOverageRateLimitType = "overage"
 
-  private static let unavailableStatusMarkers = [
-    "AUTH", "LOGIN", "LOGGED", "UNAVAILABLE", "PERMISSION",
-  ]
-  private static let labelLimit = 80
-
-  static func parse(_ data: Data) -> HarnessAgyUsageParse {
-    guard let root = HarnessJSONValue.parse(line: data), let status = root["status"]?.stringValue
-    else {
-      return .malformed
+  static func poolId(for kind: HarnessAgentKind) -> String? {
+    switch kind {
+    case .claude: claudePoolId
+    case .codex: codexPoolId
+    case .agy: nil
     }
-    guard status == "SUCCESS" else {
-      let upper = status.uppercased()
-      return unavailableStatusMarkers.contains { upper.contains($0) } ? .unavailable : .malformed
-    }
-    guard let command = root["command"], command["name"]?.stringValue == "usage",
-      let groups = command["data"]?["groups"]?.arrayValue
-    else {
-      return .malformed
-    }
-    return .pools(groups.compactMap(decodeGroup))
   }
 
-  private static func decodeGroup(_ value: HarnessJSONValue) -> HarnessQuotaPool? {
-    guard let group = value.objectValue, let buckets = group["buckets"]?.arrayValue else {
-      return nil
+  /// `quota/status` の従量課金枠（`claude` の `extra_usage`、`codex` の `credits`）を取り出す。
+  static func from(acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind) -> HarnessOverageQuota?
+  {
+    guard let poolId = poolId(for: kind),
+      let pool = acpStatus.pools.first(where: { $0.poolId == poolId })
+    else { return nil }
+    let meters = pool.meters.map { meter in
+      HarnessOverageMeter(
+        id: meter.meterId, label: meter.label, used: meter.used, limit: meter.limit,
+        remaining: meter.remaining, unit: meter.unit,
+        usedFraction: usedFraction(
+          percent: meter.usedPercent, used: meter.used, limit: meter.limit),
+        resetsAt: meter.resetsAt, status: meter.status)
     }
-    let label = HarnessTextSanitizer.sanitizeOptionalTitle(
-      group["name"]?.stringValue, limit: labelLimit)
-    var fiveHour: HarnessQuotaWindow?
-    var weekly: HarnessQuotaWindow?
-    var bucketIds: [String] = []
-    for bucket in buckets {
-      guard let obj = bucket.objectValue else { continue }
-      if let id = obj["id"]?.stringValue, !id.isEmpty { bucketIds.append(id) }
-      let window = HarnessQuotaWindow(
-        usedFraction: obj["remaining_fraction"]?.numberValue.map { 1.0 - $0 },
-        resetsAt: obj["reset_time"]?.stringValue.flatMap(HarnessACPDecode.rfc3339Date),
-        status: nil)
-      switch obj["window"]?.stringValue {
-      case "5h": fiveHour = fiveHour ?? window
-      case "weekly": weekly = weekly ?? window
-      default: continue
+    let availability: HarnessOverageAvailability
+    if pool.state == .unavailable {
+      availability = .unavailable
+    } else if pool.state == .exhausted
+      || meters.contains(where: { isMeterExhausted($0, kind: kind) })
+    {
+      availability = .exhausted
+    } else {
+      availability = .available
+    }
+    let isUnlimited = kind == .codex && pool.state == .available && meters.isEmpty
+    return HarnessOverageQuota(
+      poolId: poolId, label: pool.label, description: pool.description,
+      availability: availability, isUnlimited: isUnlimited, meters: meters)
+  }
+
+  private static func usedFraction(percent: Double?, used: Double?, limit: Double?) -> Double? {
+    if let percent { return min(max(percent / 100, 0), 1) }
+    guard let used, let limit, limit > 0 else { return nil }
+    return min(max(used / limit, 0), 1)
+  }
+
+  private static func isMeterExhausted(_ meter: HarnessOverageMeter, kind: HarnessAgentKind) -> Bool
+  {
+    if meter.status == .exceeded { return true }
+    if let used = meter.used, let limit = meter.limit, limit > 0, used >= limit { return true }
+    return kind == .codex && meter.id == codexBalanceMeterId && meter.remaining == 0
+  }
+
+  /// `_meta["_claude/rateLimit"]` の `overage` を従量課金枠へ上書き合成する。`overage` 以外は `nil`。
+  static func applyingClaudeRateLimit(
+    _ rateLimit: HarnessACPClaudeRateLimit,
+    to existing: HarnessOverageQuota?
+  ) -> HarnessOverageQuota? {
+    guard rateLimit.rateLimitType == claudeOverageRateLimitType else { return nil }
+    let availability: HarnessOverageAvailability =
+      rateLimit.status == .exceeded ? .exhausted : .available
+    return patching(
+      existing, poolId: claudePoolId, availability: availability,
+      meter: MeterUpdate(
+        id: claudeMonthlyCapMeterId,
+        usedFraction: rateLimit.utilization.map { min(max($0, 0), 1) },
+        resetsAt: rateLimit.resetsAt, status: rateLimit.status))
+  }
+
+  /// 実行時の上限到達を従量課金枠へ反映する（対象外なら `nil`）。
+  static func applyingRuntimeExceeded(
+    _ detail: HarnessTurnQuotaExceeded,
+    kind: HarnessAgentKind,
+    to existing: HarnessOverageQuota?
+  ) -> HarnessOverageQuota? {
+    let isOveragePool = detail.poolId.map { [claudePoolId, codexPoolId].contains($0) } ?? false
+    let isClaudeOverage =
+      kind == .claude && detail.rateLimit?.rateLimitType == claudeOverageRateLimitType
+    guard isOveragePool || isClaudeOverage,
+      let poolId = detail.poolId ?? poolId(for: kind)
+    else { return nil }
+    let meterId =
+      detail.meterId ?? (kind == .claude ? claudeMonthlyCapMeterId : existing?.meters.first?.id)
+    return patching(
+      existing, poolId: poolId, availability: .exhausted,
+      meter: meterId.map {
+        MeterUpdate(
+          id: $0, usedFraction: detail.rateLimit?.utilization.map { min(max($0, 0), 1) },
+          resetsAt: detail.resetsAt, status: .exceeded)
+      })
+  }
+
+  /// 従量課金枠の 1 メーターへ上書きする値（`nil` の項目は既存値を残す）。
+  private struct MeterUpdate {
+    let id: String
+    let usedFraction: Double?
+    let resetsAt: Date?
+    let status: HarnessQuotaWindowStatus?
+  }
+
+  private static func patching(
+    _ existing: HarnessOverageQuota?,
+    poolId: String,
+    availability: HarnessOverageAvailability,
+    meter update: MeterUpdate?
+  ) -> HarnessOverageQuota {
+    var meters = existing?.meters ?? []
+    if let update {
+      let current = meters.first { $0.id == update.id }
+      let patched = HarnessOverageMeter(
+        id: update.id, label: current?.label, used: current?.used, limit: current?.limit,
+        remaining: current?.remaining, unit: current?.unit,
+        usedFraction: update.usedFraction ?? current?.usedFraction,
+        resetsAt: update.resetsAt ?? current?.resetsAt, status: update.status ?? current?.status)
+      if let index = meters.firstIndex(where: { $0.id == update.id }) {
+        meters[index] = patched
+      } else {
+        meters.append(patched)
       }
     }
-    guard let id = groupId(bucketIds: bucketIds, label: label) else { return nil }
-    let pool = HarnessQuotaPool(id: id, label: label, fiveHour: fiveHour, weekly: weekly)
-    return pool.hasAnyWindow ? pool : nil
+    return HarnessOverageQuota(
+      poolId: existing?.poolId ?? poolId, label: existing?.label,
+      description: existing?.description, availability: availability, isUnlimited: false,
+      meters: meters)
+  }
+}
+
+extension HarnessCLIQuota {
+  /// ターン実行中の上限到達（`-32003`）を反映した利用枠。従量課金枠 → `claude` の `rateLimit` →
+  /// 定額枠の `poolId` / `meterId` の順に適用先を 1 つだけ決め、無関係な枠を上限到達にしない。
+  func applyingRuntimeExceeded(
+    _ detail: HarnessTurnQuotaExceeded,
+    model: String?,
+    at now: Date
+  ) -> (pools: [HarnessQuotaPool], overage: HarnessOverageQuota?) {
+    let base = state == .loaded ? pools : []
+    if let patched = HarnessOverageQuota.applyingRuntimeExceeded(detail, kind: kind, to: overage) {
+      return (base, patched)
+    }
+    if kind == .claude, let rateLimit = detail.rateLimit,
+      let type = rateLimit.rateLimitType,
+      let descriptor = HarnessQuotaPool.claudePoolDescriptor(for: type),
+      detail.poolId == nil || detail.poolId == descriptor.poolId,
+      let window = HarnessQuotaWindow(
+        usedFraction: rateLimit.utilization ?? 1.0,
+        resetsAt: rateLimit.resetsAt ?? detail.resetsAt, status: .exceeded)
+    {
+      return (HarnessQuotaPool.replacing(in: base, descriptor: descriptor, window: window), overage)
+    }
+    let target = runtimeExceededTarget(detail, model: model, base: base, at: now)
+    let existing = base.first { $0.id == target.poolId }
+    let existingWindow: HarnessQuotaWindow? =
+      switch target.meter {
+      case .fiveHour: existing?.fiveHour
+      case .weekly, .weeklyOverageIncluded: existing?.weekly
+      }
+    guard
+      let window = HarnessQuotaWindow(
+        usedFraction: 1.0, resetsAt: detail.resetsAt ?? existingWindow?.resetsAt,
+        status: .exceeded)
+    else { return (base, overage) }
+    return (HarnessQuotaPool.replacing(in: base, descriptor: target, window: window), overage)
   }
 
-  /// バケット ID の共通接頭辞（`gemini-5h` → `gemini`、`3p-weekly` → `3p`）をグループ ID とする。
-  private static func groupId(bucketIds: [String], label: String?) -> String? {
-    if let first = bucketIds.first, let dash = first.lastIndex(of: "-") {
-      let prefix = String(first[..<dash])
-      if !prefix.isEmpty { return prefix }
+  private func runtimeExceededTarget(
+    _ detail: HarnessTurnQuotaExceeded,
+    model: String?,
+    base: [HarnessQuotaPool],
+    at now: Date
+  ) -> HarnessQuotaPool.PoolDescriptor {
+    let slot: (String) -> HarnessQuotaPool.Meter = { poolId in
+      let pool = base.first { $0.id == poolId }
+      if pool?.fiveHour != nil { return .fiveHour }
+      return pool?.weekly != nil ? .weekly : .fiveHour
     }
-    return label?.lowercased()
+    switch kind {
+    case .claude:
+      if let descriptor = [detail.meterId, detail.poolId].compactMap({ $0 })
+        .lazy.compactMap(HarnessQuotaPool.claudePoolDescriptor).first
+      {
+        return descriptor
+      }
+      let poolId = HarnessQuotaPool.claudeBasePoolId
+      return .init(poolId: poolId, label: nil, meter: slot(poolId))
+    case .codex, .agy:
+      let poolId =
+        detail.poolId ?? applicablePools(forModel: model, at: now).first?.id
+        ?? HarnessQuotaPool.codexBasePoolId
+      let label = base.first { $0.id == poolId }?.label
+      let meter: HarnessQuotaPool.Meter =
+        switch detail.meterId {
+        case "primary": .fiveHour
+        case "secondary": .weekly
+        default: slot(poolId)
+        }
+      return .init(poolId: poolId, label: label, meter: meter)
+    }
   }
 }

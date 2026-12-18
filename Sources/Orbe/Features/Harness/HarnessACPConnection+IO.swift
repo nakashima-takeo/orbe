@@ -219,7 +219,8 @@ extension HarnessACPConnection {
       resumeRPC(
         pending,
         with: .failure(
-          HarnessACPError.rpcError(method: pending.method, code: code, message: message))
+          HarnessACPError.rpcError(
+            method: pending.method, code: code, message: message, data: err["data"]))
       )
     } else if let result = object["result"] {
       applyResponseConfigOptions(method: pending.method, result: result)

@@ -20,17 +20,33 @@ enum HarnessModelCatalogOptionSource: Equatable, Sendable {
 struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
   let source: HarnessModelCatalogOptionSource
   let options: [HarnessModelCatalogOption]
+  /// CLI の標準モデル（接続またはキャッシュが返した `currentValue`。`agy models` 由来の近似には無い）。
+  let cliDefaultModel: String?
 
   static let empty = HarnessModelCatalogResolvedOptions(source: .none, options: [])
 
-  init(source: HarnessModelCatalogOptionSource, options: [HarnessModelCatalogOption]) {
+  init(
+    source: HarnessModelCatalogOptionSource,
+    options: [HarnessModelCatalogOption],
+    cliDefaultModel: String? = nil
+  ) {
     if source == .none || options.isEmpty {
       self.source = .none
       self.options = []
+      self.cliDefaultModel = nil
     } else {
       self.source = source
       self.options = options
+      self.cliDefaultModel = cliDefaultModel
     }
+  }
+
+  init(source: HarnessModelCatalogOptionSource, choice: HarnessModelChoice?) {
+    let current = choice?.currentValue ?? ""
+    self.init(
+      source: source,
+      options: HarnessModelCatalog.sanitizeOptions(from: choice),
+      cliDefaultModel: HarnessCatalogIdentifier.isValidModelName(current) ? current : nil)
   }
 }
 
@@ -46,6 +62,9 @@ struct HarnessModelCatalogEntry: Equatable, Sendable, Identifiable {
   var id: HarnessAgentKind { kind }
   var optionSource: HarnessModelCatalogOptionSource { resolvedOptions.source }
   var options: [HarnessModelCatalogOption] { resolvedOptions.options }
+  var cliDefaultModel: String? { resolvedOptions.cliDefaultModel }
+  /// 実接続由来の正本（標準モデルあり）がキャッシュから使われているか。
+  var hasAuthoritativeCache: Bool { optionSource == .cached && cliDefaultModel != nil }
   var isAdapterAvailable: Bool { adapterStatus.isAvailable }
   var adapterError: HarnessAdapterError? { adapterStatus.resolutionError }
   var requiresAdapterSetup: Bool { !adapterStatus.isAvailable }
@@ -109,15 +128,13 @@ enum HarnessModelCatalog {
     if let current = activeCurrentHub, current.rootSession.kind == kind {
       guard current.rootSession.process == .ready else { return .empty }
       return HarnessModelCatalogResolvedOptions(
-        source: .live,
-        options: sanitizeOptions(from: current.rootSession.currentModelChoice)
-      )
+        source: .live, choice: current.rootSession.currentModelChoice)
     }
 
     if let current = activeCurrentHub,
       let live = firstLiveOptions(in: current, kind: kind, rootFirst: false)
     {
-      return HarnessModelCatalogResolvedOptions(source: .live, options: live)
+      return live
     }
 
     let sortedHubs = hubRegistry.activeHubs
@@ -130,15 +147,12 @@ enum HarnessModelCatalog {
       }
     for hub in sortedHubs {
       if let live = firstLiveOptions(in: hub, kind: kind, rootFirst: true) {
-        return HarnessModelCatalogResolvedOptions(source: .live, options: live)
+        return live
       }
     }
 
-    let cached = sanitizeOptions(from: hubRegistry.cachedModelChoice(for: kind))
-    if !cached.isEmpty {
-      return HarnessModelCatalogResolvedOptions(source: .cached, options: cached)
-    }
-    return .empty
+    return HarnessModelCatalogResolvedOptions(
+      source: .cached, choice: hubRegistry.cachedModelChoice(for: kind))
   }
 
   /// 1 回の `pathProvider()` で全 3 CLI のアダプタ診断を行い、統合スナップショットを構築する。
@@ -224,12 +238,13 @@ enum HarnessModelCatalog {
     in hub: HarnessHub,
     kind: HarnessAgentKind,
     rootFirst: Bool
-  ) -> [HarnessModelCatalogOption]? {
+  ) -> HarnessModelCatalogResolvedOptions? {
     if rootFirst {
       let root = hub.rootSession
       if root.kind == kind, root.process == .ready {
-        let options = sanitizeOptions(from: root.currentModelChoice)
-        if !options.isEmpty { return options }
+        let resolved = HarnessModelCatalogResolvedOptions(
+          source: .live, choice: root.currentModelChoice)
+        if resolved.source != .none { return resolved }
       }
     }
     let matchingSessions = hub.sessionList
@@ -239,8 +254,9 @@ enum HarnessModelCatalog {
       }
       .sorted { $0.seq > $1.seq }
     for session in matchingSessions {
-      let options = sanitizeOptions(from: session.currentModelChoice)
-      if !options.isEmpty { return options }
+      let resolved = HarnessModelCatalogResolvedOptions(
+        source: .live, choice: session.currentModelChoice)
+      if resolved.source != .none { return resolved }
     }
     return nil
   }

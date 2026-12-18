@@ -221,6 +221,9 @@ struct HarnessModelChoice: Equatable, Sendable {
   let configId: String
   let currentValue: String
   let options: [HarnessACPSelectOption]
+
+  /// ACP 接続が返した正本か（`agy models` 由来の近似は標準モデルを持たない）。
+  var isAuthoritative: Bool { !currentValue.isEmpty && !options.isEmpty }
 }
 
 enum HarnessACPSessionUpdate: Equatable, Sendable {
@@ -308,13 +311,16 @@ enum HarnessRequiredCapability: String, Equatable, Sendable {
   case systemPromptAppend
 }
 
-enum HarnessACPError: Error, LocalizedError, Equatable {
+enum HarnessACPError: Error, LocalizedError, Equatable, Sendable {
+  /// プラン枠の上限到達（`claude-agent-acp` / `codex-acp` の `session/prompt` 応答）。
+  static let quotaExceededCode: Int64 = -32003
+
   case executableNotFound(String)
   case spawnFailed(executable: String, errno: Int32)
   case unsupportedProtocolVersion(HarnessJSONValue?)
   case unsupportedCapability(HarnessRequiredCapability)
   case invalidResponse(method: String, detail: String)
-  case rpcError(method: String, code: Int64, message: String)
+  case rpcError(method: String, code: Int64, message: String, data: HarnessJSONValue? = nil)
   case modelOptionUnavailable(requested: String)
   case approvalModeUnavailable(preferred: [String], detail: String?)
   case processExited(HarnessACPExitReason)
@@ -334,7 +340,7 @@ enum HarnessACPError: Error, LocalizedError, Equatable {
       "必須機能 systemPrompt append が申告されていません。"
     case .invalidResponse(let method, let detail):
       "ACP 応答が不正です（\(method)）: \(detail)"
-    case .rpcError(let method, let code, let message):
+    case .rpcError(let method, let code, let message, _):
       "ACP RPC エラー（\(method), code \(code)）: \(message)"
     case .modelOptionUnavailable(let requested):
       "モデル設定項目が存在しないため、モデル \(requested) を指定できません。"

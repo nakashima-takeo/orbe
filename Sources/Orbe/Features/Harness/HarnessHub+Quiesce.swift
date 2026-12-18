@@ -10,8 +10,8 @@ extension HarnessHub {
         shouldMarkUnread = handleTurnCompleted(session, meta: meta)
       case .cancelled(let cause):
         session.appendCommitted(.outcome(.cancelled(cause: cause)))
-      case .failed(let reason):
-        shouldMarkUnread = handleTurnFailed(session, reason: reason)
+      case .failed(let failure):
+        shouldMarkUnread = handleTurnFailed(session, reason: failure.message)
       }
       if detectParentWaitDeadlockIfNeeded() {
         shouldMarkUnread = true
@@ -20,9 +20,7 @@ extension HarnessHub {
         setUnreadCompletion(true)
       }
     }
-    if case .completed = result {
-      onUsageSignal?(.turnCompleted(kind: session.kind, isRoot: session.isRoot))
-    }
+    emitTurnEndedUsageSignal(session, result: result)
   }
 
   func onChildConnectFailed(_ session: HarnessSession, reason: String) {

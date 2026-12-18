@@ -201,6 +201,21 @@ enum HarnessMessages {
 
   static let interruptedToolError = "ターンが中断されたため、ツール呼び出しを受け付けられません。"
 
+  static let listModelsUnavailableError = "この会話ではモデル一覧を取得できません。"
+
+  static let modelProbeUnavailable = "CLI が見つからないため、モデル候補を取得できません。"
+  static let modelProbeUnsupported = "この CLI はモデル候補の取得に対応していません。"
+  static let modelProbeLaunchFailed = "CLI を起動できないため、モデル候補を取得できません。"
+  static let modelProbeTimedOut = "モデル候補の取得が時間内に完了しませんでした。"
+  static let modelProbeInvalidResponse = "モデル候補の応答を解釈できませんでした。"
+  static let modelProbeExited = "モデル候補の取得中に CLI が終了しました。"
+  static let modelProbeTerminating = "終了処理中のため、モデル候補を取得できません。"
+  static let modelProbeAdapterMutating = "アダプタの更新処理中のため、モデル候補を取得できません。"
+  static let modelProbeCancelled = "モデル候補の取得を取り消しました。"
+  static let modelProbeSaveFailed = "取得したモデル候補を保存できませんでした。"
+
+  static let agyQuotaExceededError = "agy の利用枠が上限に達したため、ターンを完了できませんでした。"
+
   static let agentExclusiveRoleResumeError =
     "Agent ツールでは role と resume のいずれか一方のみを指定してください。"
 

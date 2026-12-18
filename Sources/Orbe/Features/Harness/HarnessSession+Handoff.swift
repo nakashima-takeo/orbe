@@ -63,6 +63,7 @@ extension HarnessSession {
   /// 新しいトークンを予約して有効化し、それまでの接続のイベント・ツール呼び出しを無効にする。
   func advanceConnectionToken() {
     connectionToken = allocateConnectionToken()
+    cancelPendingTurnWork()
   }
 
   /// 新 CLI の接続を起動し、`await` を挟まず `inFlightHandoff` へ登録する（呼び出し元は `withConnectionContext` 内）。

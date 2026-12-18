@@ -32,26 +32,31 @@ extension WindowController {
     MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
   }
 
-  /// アダプタ操作の完了通知と、使用量ストアが未接続時取得で使うカスタムアダプタコマンドの参照口を結線する。
-  /// 復元より前に呼び、復元で表示されるハーネスタブの使用量取得にもカスタムコマンドを効かせる。
+  /// アダプタ操作の完了通知、未接続時取得が使うカスタムアダプタコマンドの参照口、`ListModels` が使う
+  /// workspace 別の実効設定を結線する。復元より前に呼び、復元で表示されるハーネスタブの取得にも効かせる。
   func wireHarnessRuntime() {
     MainActor.assumeIsolated {
       harnessAdapterCoordinator.onAdapterAvailable = { [weak self] kind in
         guard let self else { return false }
-        self.harnessUsageStore.invalidateAdapterConfiguration(for: kind)
+        self.harnessRuntime.invalidateAdapterConfiguration(for: kind)
         return self.reconcileHarnessTabsAfterChange(.adapterAvailable(kind))
       }
       harnessAdapterCoordinator.onOperationsBecameIdle = { [weak self] in
         guard let self, self.model.settingsPalette == nil else { return }
         self.pendingAdapterRetryTab = nil
       }
-      harnessUsageStore.customAdapterCommandProvider = { [weak self] kind in
+      harnessRuntime.setCustomAdapterCommandProvider { [weak self] kind in
         guard let self else { return nil }
         let override =
           self.workspaces.indices.contains(self.activeWorkspace)
           ? self.current.settingsOverride : nil
         return self.settingsStore.effective(override: override)[
           SettingKeys.harnessAdapterCommand(for: kind)]
+      }
+      harnessRuntime.effectiveSettingsForWorkspace = { [weak self] workspaceId in
+        guard let self else { return EffectiveSettings(SettingsLayer()) }
+        let workspace = self.workspaces.first { $0.id == workspaceId }
+        return self.settingsStore.effective(override: workspace?.settingsOverride)
       }
     }
   }

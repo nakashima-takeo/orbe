@@ -202,7 +202,7 @@ extension WindowController {
             harnessRuntime.adapterCoordinator.clearError(for: kind)
           }
           if scope == .global || target === current {
-            harnessRuntime.usageStore.invalidateAdapterConfiguration(for: kind)
+            harnessRuntime.invalidateAdapterConfiguration(for: kind)
           }
         }
         reconcileHarnessTabsAfterChange(trigger)

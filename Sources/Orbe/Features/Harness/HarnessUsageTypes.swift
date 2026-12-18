@@ -60,6 +60,13 @@ struct HarnessQuotaWindow: Equatable, Sendable {
     guard let resetsAt else { return false }
     return resetsAt <= now
   }
+
+  var isExhausted: Bool { status == .exceeded || (usedFraction ?? 0) >= 1.0 }
+
+  func reaches(thresholdPercent: Int) -> Bool {
+    guard thresholdPercent < 100 else { return isExhausted }
+    return status == .exceeded || (usedPercent ?? 0) >= thresholdPercent
+  }
 }
 
 /// 1 つの枠グループ（例: `claude` の基本枠 `plan`、モデル別週間枠、`agy` の Gemini 系・他社系）。
@@ -104,6 +111,10 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
 
   var hasAnyWindow: Bool { fiveHour != nil || weekly != nil }
 
+  var windows: [HarnessQuotaWindow] { [fiveHour, weekly].compactMap { $0 } }
+  var isExhausted: Bool { windows.contains(where: \.isExhausted) }
+  var exhaustedWindows: [HarnessQuotaWindow] { windows.filter(\.isExhausted) }
+
   func pruningExpired(at now: Date) -> HarnessQuotaPool? {
     let live: (HarnessQuotaWindow?) -> HarnessQuotaWindow? = { window in
       window.flatMap { $0.isExpired(at: now) ? nil : $0 }
@@ -123,6 +134,59 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
   }
 }
 
+enum HarnessOverageAvailability: Equatable, Sendable {
+  case available
+  case exhausted
+  case unavailable
+}
+
+/// 従量課金枠の計測値 1 つ（`claude` の `monthly_cap`、`codex` の `balance` / `spend_cap` 等）。
+struct HarnessOverageMeter: Equatable, Sendable {
+  let id: String
+  let label: String?
+  let used: Double?
+  let limit: Double?
+  let remaining: Double?
+  let unit: String?
+  let usedFraction: Double?
+  let resetsAt: Date?
+  let status: HarnessQuotaWindowStatus?
+}
+
+/// 定額枠とは別に持つ従量課金枠（`claude` の `extra_usage`、`codex` の `credits`）。
+struct HarnessOverageQuota: Equatable, Sendable {
+  let poolId: String
+  let label: String?
+  let description: String?
+  let availability: HarnessOverageAvailability
+  let isUnlimited: Bool
+  let meters: [HarnessOverageMeter]
+
+  var isUsable: Bool { availability == .available }
+}
+
+/// 1 モデルに効く全プールの積で見た上限到達の評価。
+struct HarnessQuotaExhaustionSummary: Equatable, Sendable {
+  let applicablePools: [HarnessQuotaPool]
+  let exhaustedPools: [HarnessQuotaPool]
+  /// 超過中の全ウィンドウが解ける時刻（1 つでも解除時刻が不明なら `nil`）。
+  let recoveryAt: Date?
+
+  var isExhausted: Bool { !exhaustedPools.isEmpty }
+
+  init(applicablePools: [HarnessQuotaPool]) {
+    self.applicablePools = applicablePools
+    let exhausted = applicablePools.filter(\.isExhausted)
+    self.exhaustedPools = exhausted
+    let resets = exhausted.flatMap(\.exhaustedWindows).map(\.resetsAt)
+    if resets.isEmpty || resets.contains(where: { $0 == nil }) {
+      self.recoveryAt = nil
+    } else {
+      self.recoveryAt = resets.compactMap { $0 }.max()
+    }
+  }
+}
+
 enum HarnessQuotaLoadState: Equatable, Sendable {
   case idle
   case loading
@@ -137,8 +201,25 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
   let pools: [HarnessQuotaPool]
   let updatedAt: Date?
   let isRefreshing: Bool
+  let overage: HarnessOverageQuota?
 
   var id: HarnessAgentKind { kind }
+
+  init(
+    kind: HarnessAgentKind,
+    state: HarnessQuotaLoadState,
+    pools: [HarnessQuotaPool],
+    updatedAt: Date?,
+    isRefreshing: Bool,
+    overage: HarnessOverageQuota? = nil
+  ) {
+    self.kind = kind
+    self.state = state
+    self.pools = pools
+    self.updatedAt = updatedAt
+    self.isRefreshing = isRefreshing
+    self.overage = overage
+  }
 
   static func idle(_ kind: HarnessAgentKind) -> HarnessCLIQuota {
     HarnessCLIQuota(kind: kind, state: .idle, pools: [], updatedAt: nil, isRefreshing: false)
@@ -148,10 +229,59 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     pools.compactMap { $0.pruningExpired(at: now) }
   }
 
+  /// 指定モデルの代表プール（`applicablePools` の先頭。モデル未指定時だけ候補の先頭で補う）。
   func primaryPool(forModel modelId: String? = nil, at now: Date? = nil) -> HarnessQuotaPool? {
-    let candidates = now.map { activePools(at: $0) } ?? pools.filter(\.hasAnyWindow)
-    guard !candidates.isEmpty else { return nil }
-    return Self.selectPrimaryPool(from: candidates, kind: kind, modelId: modelId)
+    if let first = applicablePools(forModel: modelId, at: now).first { return first }
+    guard modelId == nil else { return nil }
+    return candidatePools(at: now).first
+  }
+
+  /// 指定モデルに効く全プール（3 CLI のモデルとプールの対応はここだけが持つ）。
+  func applicablePools(forModel modelId: String?, at now: Date? = nil) -> [HarnessQuotaPool] {
+    let candidates = candidatePools(at: now)
+    guard !candidates.isEmpty else { return [] }
+    let model = modelId?.lowercased()
+    switch kind {
+    case .claude:
+      var result = candidates.filter { $0.id == HarnessQuotaPool.claudeBasePoolId }
+      if let model {
+        result += candidates.filter { pool in
+          HarnessQuotaPool.claudeModelSuffix(of: pool.id).map { model.contains($0) } ?? false
+        }
+      }
+      if !result.isEmpty { return result }
+      return candidates.first { HarnessQuotaPool.claudeModelSuffix(of: $0.id) == nil }
+        .map { [$0] } ?? []
+    case .codex:
+      if let model {
+        let base =
+          model.split(separator: "[", maxSplits: 1).first
+          .map { $0.trimmingCharacters(in: .whitespaces) } ?? model
+        if let matched = candidates.first(where: { pool in
+          let id = pool.id.lowercased()
+          return id == base || id == "limit:\(base)"
+        }) {
+          return [matched]
+        }
+      }
+      let fallback =
+        candidates.first { $0.id == HarnessQuotaPool.codexBasePoolId } ?? candidates.first
+      return fallback.map { [$0] } ?? []
+    case .agy:
+      let wantsThirdParty = model.map(Self.isAgyThirdPartyModel) ?? false
+      let markers = wantsThirdParty ? ["3p", "claude", "gpt"] : ["gemini"]
+      let matched = candidates.first { pool in
+        let haystack = "\(pool.id) \(pool.label ?? "")".lowercased()
+        return markers.contains { haystack.contains($0) }
+      }
+      return (matched ?? candidates.first).map { [$0] } ?? []
+    }
+  }
+
+  func exhaustionSummary(forModel modelId: String?, at now: Date? = nil)
+    -> HarnessQuotaExhaustionSummary
+  {
+    HarnessQuotaExhaustionSummary(applicablePools: applicablePools(forModel: modelId, at: now))
   }
 
   func hasExpiredWindow(at now: Date) -> Bool {
@@ -160,47 +290,8 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     }
   }
 
-  static func selectPrimaryPool(
-    from candidates: [HarnessQuotaPool],
-    kind: HarnessAgentKind,
-    modelId: String?
-  ) -> HarnessQuotaPool? {
-    let model = modelId?.lowercased()
-    switch kind {
-    case .claude:
-      if let plan = candidates.first(where: { $0.id == HarnessQuotaPool.claudeBasePoolId }) {
-        return plan
-      }
-      if let model,
-        let matched = candidates.first(where: { pool in
-          HarnessQuotaPool.claudeModelSuffix(of: pool.id).map { model.contains($0) } ?? false
-        })
-      {
-        return matched
-      }
-    case .codex:
-      if let model {
-        let base = model.split(separator: "[", maxSplits: 1).first.map {
-          $0.trimmingCharacters(in: .whitespaces)
-        }
-        if let matched = candidates.first(where: { $0.id.lowercased() == base }) {
-          return matched
-        }
-      }
-      if let codex = candidates.first(where: { $0.id == HarnessQuotaPool.codexBasePoolId }) {
-        return codex
-      }
-    case .agy:
-      let wantsThirdParty = model.map(Self.isAgyThirdPartyModel) ?? false
-      let markers = wantsThirdParty ? ["3p", "claude", "gpt"] : ["gemini"]
-      if let matched = candidates.first(where: { pool in
-        let haystack = "\(pool.id) \(pool.label ?? "")".lowercased()
-        return markers.contains { haystack.contains($0) }
-      }) {
-        return matched
-      }
-    }
-    return candidates.first
+  private func candidatePools(at now: Date?) -> [HarnessQuotaPool] {
+    now.map { activePools(at: $0) } ?? pools.filter(\.hasAnyWindow)
   }
 
   /// `agy` のモデル ID が Gemini 以外（Anthropic・OpenAI 系）か。
@@ -219,12 +310,14 @@ enum HarnessUsageSignal: Equatable, Sendable {
   case claudeRateLimitReceived(HarnessACPClaudeRateLimit)
   case quotaCapableSessionConnected(kind: HarnessAgentKind)
   case turnCompleted(kind: HarnessAgentKind, isRoot: Bool)
+  /// ターン実行中の上限到達（`claude` / `codex` の `-32003`）。
+  case quotaExceeded(kind: HarnessAgentKind, model: String?, detail: HarnessTurnQuotaExceeded)
 }
 
 /// 未接続時のプラン使用量取得 1 回分の結果。
 enum HarnessUsageFetchOutcome: Equatable, Sendable {
-  /// 有効な枠グループを 1 件以上取得した。
-  case loaded([HarnessQuotaPool])
+  /// 定額枠または従量課金枠を取得した。
+  case loaded(pools: [HarnessQuotaPool], overage: HarnessOverageQuota?)
   /// 未導入・未認証・API キー課金等で枠が無いことが確定した。
   case unavailable
   /// 通信異常・タイムアウト・取消などの一時的な失敗。

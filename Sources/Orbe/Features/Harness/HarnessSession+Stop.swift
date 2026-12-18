@@ -11,6 +11,7 @@ extension HarnessSession {
     connectTask?.cancel()
     inFlightHandoff?.prepared.task.cancel()
     connection?.cancel()
+    cancelPendingTurnWork()
     failOpen(HarnessHubError.hubClosed)
 
     let task = Task { @MainActor in
@@ -134,8 +135,20 @@ extension HarnessSession {
     }
   }
 
+  /// ターンに紐づく `await` 中の処理（`agy` の利用枠裏取り・非同期 MCP ツール）を打ち切る。
+  func cancelPendingTurnWork() {
+    agyVerifyTask?.cancel()
+    guard !activeAsyncToolCancellers.isEmpty else { return }
+    let cancellers = activeAsyncToolCancellers.values
+    activeAsyncToolCancellers.removeAll()
+    for cancel in cancellers {
+      cancel()
+    }
+  }
+
   func signalImmediateStop() {
     stopped = true
+    cancelPendingTurnWork()
     connectTask?.cancel()
     inFlightHandoff?.prepared.task.cancel()
     inFlightHandoff?.prepared.server.close()
