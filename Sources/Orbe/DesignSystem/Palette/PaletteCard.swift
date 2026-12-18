@@ -52,7 +52,8 @@ struct PaletteCard: View {
     // 幾何（radius 16）・blur（hudWindow≒24）・枠（panel .08/.12）・影（panel）は panel 級に固定する。
     GlassPanel(
       level: model.surface, cornerRadius: Theme.Glass.radius(.panel),
-      materialOverride: .hudWindow, elevationOverride: .panel, borderOverride: .panel
+      materialOverride: .hudWindow, elevationOverride: .panel,
+      borderColor: Color(nsColor: Theme.Glass.border(.panel))
     ) {
       VStack(alignment: .leading, spacing: 0) {
         // ヘッダのスロットは入力欄と breadcrumb の 2 つ。両方空なら行ごと描かない

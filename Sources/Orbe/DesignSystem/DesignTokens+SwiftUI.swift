@@ -79,6 +79,8 @@ struct ThemeColors {
   let tintDone = Color(nsColor: Theme.Color.tintDone)
   let tintSuccess = Color(nsColor: Theme.Color.tintSuccess)
   let tintRed = Color(nsColor: Theme.Color.tintRed)
+  let tintConflict = Color(nsColor: Theme.Color.tintConflict)
+  let conflictBorder = Color(nsColor: Theme.Color.conflictBorder)
   // オーバーレイ暗幕
   let scrim = Color(nsColor: Theme.Color.scrim)
   let scrimStrong = Color(nsColor: Theme.Color.scrimStrong)
