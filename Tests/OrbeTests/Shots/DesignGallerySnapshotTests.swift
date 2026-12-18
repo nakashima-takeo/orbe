@@ -89,6 +89,7 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try renderAttentionSnapshots(dir: dir)
     try renderHelpSnapshots(dir: dir)
     try renderHarnessSnapshots(dir: dir)
+    try renderLinkHoverSnapshots(dir: dir)
   }
 
   /// StatusRow（最上段 chrome）の状態。gallery は borderless 窓なので信号機は無く、
