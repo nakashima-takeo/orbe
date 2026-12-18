@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessMCPServer` の 4 ツール公開境界・厳密入力検証・並行実行と取消・half-close drain・
+/// `HarnessMCPServer` の 5 ツール公開境界・厳密入力検証・並行実行と取消・half-close drain・
 /// 即時切断・ソケット制約（104B/`0600`/`0700`）・サイズ上限を実ソケットおよび実 `orbe-mcp --relay` 越しに守る。
 ///
 /// 壊れると何が起きるか: 子セッションへ未許可の `Skill`/`Agent` が露出する、型混同入力が業務層へ漏れる、
@@ -30,7 +30,7 @@ final class HarnessMCPServerTests: OrbeTestCase {
   }
 
   /// `HarnessACPConnection` → 実 `orbe-fake-acp` → 実 `orbe-mcp --relay` → 実 `HarnessMCPServer` の導通。
-  /// 親 `.root` は 4 ツール（`annotations` なし・`serverName == "orbeharness"`）を公開し、業務エラーは `isError: true` になる。
+  /// 親 `.root` は 5 ツール（`annotations` なし・`serverName == "orbeharness"`）を公開し、業務エラーは `isError: true` になる。
   func testEndToEndToolsListAndCallThroughFakeAcpAndRelay() throws {
     let server = try HarnessMCPServer(
       exposure: HarnessTestSupport.makeRootExposure(

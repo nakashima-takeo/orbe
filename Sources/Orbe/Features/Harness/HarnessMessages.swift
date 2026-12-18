@@ -1,6 +1,6 @@
 import Foundation
 
-/// セッション間配信メッセージと 4 ツールの受付・案内文面を生成する。
+/// セッション間配信メッセージと 5 ツールの受付・案内文面を生成する。
 enum HarnessMessages {
   private static let summaryLimit = 120
   private static let deliveryOpenPrefix = "<<<ORBE_DELIVERY"

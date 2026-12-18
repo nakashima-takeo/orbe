@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 未接続の `codex` に対する `initialize` → `quota/status` の最小交換（`HarnessQuotaProbeExchange`）を、実プロセスの
+/// 未接続の `codex` に対する `initialize` → `quota/status` の最小交換（`HarnessACPProbeExchange`）を、実プロセスの
 /// Fake ACP で守る。
 ///
 /// 壊れると何が起きるか: 未ログインの `codex` を一時失敗と取り違え、30 秒ごとにアダプタを起動し直す。応答しない

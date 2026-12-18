@@ -209,9 +209,9 @@ extension Theme.Layout {
   static let harnessMarkdownQuoteGap: CGFloat = 8
   static let harnessMarkdownCodePad: CGFloat = 10
   static let harnessMarkdownCodeRadius: CGFloat = 6
-  /// パンくず・バナー・状態パネル・ボタン。
   /// `gpt-5.4 (codex)` 表記のモデル名と `(cli)` の間。
   static let harnessModelPairGap: CGFloat = 5
+  /// パンくず・バナー・状態パネル・ボタン。
   static let harnessBreadcrumbPadY: CGFloat = 8
   static let harnessBreadcrumbItemPadX: CGFloat = 5
   static let harnessBreadcrumbItemRadius: CGFloat = 5
