@@ -151,7 +151,7 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
 /// `agy models` の 2 列 TSV（モデル ID・表示名）を、ACP 接続が使うファミリ ID へ正規化する。
 /// effort 接尾辞（`-high` 等）だけを取り除き、未知の接尾辞はそのまま残す。
 enum HarnessAgyModelsParse {
-  private static let effortSuffixes = ["minimal", "low", "medium", "high", "xhigh", "max"]
+  private static let effortSuffixes = ["none", "low", "medium", "high", "xhigh", "max"]
 
   static func parse(_ data: Data) -> [HarnessACPSelectOption]? {
     guard let text = String(data: data, encoding: .utf8) else { return nil }
