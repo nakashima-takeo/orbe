@@ -113,6 +113,34 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       below.maxHeight, windowSize.height - Theme.Layout.harnessPopoverWindowInset - below.frameMinY)
   }
 
+  /// カードが最小幅より狭い窓でもポップオーバーは窓の内側に収まり、アンカー未取得時の仮置きも下部中央から窓内に開く。
+  func testPopoverLayoutStaysInsideNarrowWindowAndFallsBackToBottomCenter() {
+    let inset = Theme.Layout.harnessPopoverWindowInset
+    let narrow = CGSize(width: 260, height: 400)
+    let card = CGRect(x: 24, y: 300, width: 212, height: 80)
+    for (kind, trigger) in [
+      (HarnessPopoverAnchorKind.model, CGRect(x: 150, y: 356, width: 60, height: 22)),
+      (.usage, CGRect(x: 30, y: 386, width: 200, height: 20)),
+    ] {
+      let frame = HarnessPopoverLayout.compute(
+        kind: kind, anchor: .init(card: card, trigger: trigger, placement: .above),
+        windowSize: narrow, topSafeInset: 40)
+      XCTAssertGreaterThanOrEqual(frame.x, inset, "\(kind) は窓の左端からはみ出さない")
+      XCTAssertLessThanOrEqual(frame.x + frame.width, narrow.width - inset, "\(kind) は窓の右端からはみ出さない")
+    }
+
+    let windowSize = CGSize(width: 920, height: 680)
+    let fallback = HarnessPopoverLayout.fallbackAnchor(windowSize: windowSize, placement: .above)
+    XCTAssertEqual(fallback.card.midX, windowSize.width / 2)
+    XCTAssertGreaterThan(fallback.card.minY, windowSize.height / 2, "仮置きのカードは下部に置く")
+    XCTAssertLessThanOrEqual(fallback.card.maxY, windowSize.height)
+    let frame = HarnessPopoverLayout.compute(
+      kind: .model, anchor: fallback, windowSize: windowSize, topSafeInset: 40)
+    XCTAssertGreaterThan(frame.maxHeight, 0)
+    XCTAssertGreaterThanOrEqual(frame.frameMinY, 40)
+    XCTAssertLessThanOrEqual(frame.edgeY, fallback.card.minY)
+  }
+
   /// `⌘M` は文字 `m`、または文字の無い入力源での仮想キー 46 で判定し、他の修飾や他のキーは扱わない。
   func testCommandMKeyEquivalent() throws {
     func event(_ chars: String, _ flags: NSEvent.ModifierFlags, keyCode: UInt16 = 46) throws
@@ -131,6 +159,8 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertNil(Key.keyEquivalent(for: try event("m", [.command, .shift])))
     XCTAssertNil(Key.keyEquivalent(for: try event("m", [.command, .option])))
     XCTAssertNil(Key.keyEquivalent(for: try event("k", .command, keyCode: 40)))
+    XCTAssertNil(
+      Key.keyEquivalent(for: try event(",", .command)), "仮想キー 46 が別の文字になる配列（AZERTY の `,`）では扱わない")
   }
 
   /// 親ハンドオフは境界線 1 行へ投影し、旧・新の `<cli> · <model>`、要約の件数、開ける子だけを示す。

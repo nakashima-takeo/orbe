@@ -140,44 +140,17 @@ extension HarnessPalettesTests {
   /// 実 `WindowController` で `syncOpenHarnessPalettes` のライブ追従・同一 CLI 確定の `hub.setModel` 委譲・
   /// `⌘M` の開閉トグル・別オーバーレイ差し替え時の `didSet` 解放を検証する。
   func testWindowControllerPalettesLiveSyncSubmitModelAndOverlayReplacementRelease() throws {
-    let dir = TestScratch.caseDir.appendingPathComponent("ws-live-pal", isDirectory: true)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let file = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "ws", rootPath: dir.path, activeTab: 0, tabs: [.terminal(cwd: dir.path)])
-      ])
-    try JSONEncoder().encode(file).write(to: workspacesFile())
-
-    let window = OrbeWindowFake()
-    window.isKey = true
-    let wc = WindowController(window: window)
-    wc.browserView.reduceMotion = true
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
         identity: HarnessRoleIdentity(name: "worker", source: .user),
         prompt: "work"))
-
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir.path, selects: true))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    let body = try XCTUnwrap(tab.harnessBody)
-    body.cancelResumeTask()
-    let hub = try Support.awaitMain {
-      try await wc.harnessHubRegistry.openNew(
-        Support.makeOptions(
-          conversationId: body.conversationId.uuidString, cwd: dir.path,
-          workspaceId: wc.current.id, workspaceRootPath: dir.path,
-          contextProvider: provider, store: wc.harnessConversationStore))
+    let env = try makeLivePaletteWindow("ws-live-pal", contextProvider: provider)
+    let (wc, tab, hub) = (env.wc, env.tab, env.hub)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
     }
-    body.attachHub(hub)
-    flush(window)
 
     try verifyCommandMToggle(wc: wc, tab: tab)
     try verifyDetachedResultRoute(wc: wc, tab: tab)
@@ -217,9 +190,9 @@ extension HarnessPalettesTests {
     wc.dismissPalette()
     route(.rejected("親 CLI を切り替えられませんでした。"))
     XCTAssertEqual(stream.transientHandoffError, "親 CLI を切り替えられませんでした。")
-    stream.clearTransientHandoffError()
 
-    wc.showHarnessModelPalette(for: tab)
+    stream.openModelPalette()
+    XCTAssertNil(stream.transientHandoffError, "モデルポップオーバーを開き直すと一時エラーを消す")
     let second = try XCTUnwrap(wc.model.harnessModelPalette)
     let interrupted = try XCTUnwrap(second.makeDetachedResultRoute?())
     let reopenedRoute = try XCTUnwrap(second.makeDetachedResultRoute?())
