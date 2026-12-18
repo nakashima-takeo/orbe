@@ -115,7 +115,7 @@ extension DesignSceneFixtures {
         .message(
           text: """
             ターン **\(turn)** の確認結果です。
-            - 確定履歴（`committedItems`）と進行中出力（`pendingItems`）を分離保持します。
+            - 確定履歴と進行中出力を単一表示列（`displayedItems`）へ継ぎ合わせます。
             - ターンジャンプは最上可視アイテムの所属ターン番号から O(1) で算出します。
             - 折りたたみ開閉後も画面外座標の陳腐化は起きません。
 

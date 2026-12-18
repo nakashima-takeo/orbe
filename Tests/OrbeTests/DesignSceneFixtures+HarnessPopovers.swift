@@ -342,7 +342,7 @@ extension DesignSceneFixtures {
       previewTurnStartedAt: harnessPreviewTurnStartedAt)
     model.configurePreviewInteraction(isLive: true, hasRunningTurn: false, approvalPolicy: .auto)
     if expanded,
-      let item = model.displayedCommittedItems.first(where: {
+      let item = model.displayedItems.first(where: {
         if case .parentHandoff = $0.kind { return true }
         return false
       })

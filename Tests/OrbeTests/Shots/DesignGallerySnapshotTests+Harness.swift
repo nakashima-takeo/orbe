@@ -10,18 +10,19 @@ extension DesignGallerySnapshotTests {
     let size = NSSize(width: 920, height: 680)
     try renderHarnessStreamAndStateSnapshots(size: size, dir: dir)
     try renderHarnessInteractiveAndPaletteSnapshots(size: size, dir: dir)
+    try renderHarnessTurnSpineSnapshots(dir: dir)
   }
 
   private func renderHarnessStreamAndStateSnapshots(size: NSSize, dir: URL) throws {
     let rootModel = DesignSceneFixtures.harnessRichStreamModel()
-    if let diffItem = rootModel.displayedCommittedItems.first(where: { item in
-      if case .log(let log) = item.kind { return log.diffStats != nil }
-      return false
+    if let diffGroup = rootModel.displayedItems.workGroups.first(where: {
+      $0.usesSingleStepDirectBody && $0.totalDiffStats != nil
     }) {
-      rootModel.toggleLogExpanded(diffItem.id)
+      rootModel.toggleLogExpanded(diffGroup.id)
     }
     try writePNG(
       harnessStage(rootModel), size: size, name: "harness_stream_root.png", dir: dir)
+    try renderHarnessWorkGroupSnapshots(dir: dir)
 
     let grandchildModel = DesignSceneFixtures.harnessRichStreamModel(inspectedSessionId: "s6")
     try writePNG(
@@ -199,6 +200,24 @@ extension DesignGallerySnapshotTests {
     }
     RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     host.layoutSubtreeIfNeeded()
+  }
+
+  /// 作業まとめ行の既定折りたたみ一覧と、第 1 段（ステップ一覧）・第 2 段（diff・出力・思考全文）の展開。
+  private func renderHarnessWorkGroupSnapshots(dir: URL) throws {
+    let size = NSSize(width: 920, height: 900)
+    try writePNG(
+      harnessStage(DesignSceneFixtures.harnessWorkGroupModel()),
+      size: size, name: "harness_work_group_folded.png", dir: dir)
+
+    let expanded = DesignSceneFixtures.harnessWorkGroupModel()
+    if let group = expanded.displayedItems.workGroups.first {
+      expanded.toggleLogExpanded(group.id)
+      for step in group.steps where step.category == .edit || step.category == .thought {
+        expanded.toggleLogExpanded(step.id)
+      }
+    }
+    try writePNG(
+      harnessStage(expanded), size: size, name: "harness_work_group_expanded.png", dir: dir)
   }
 
   func harnessStage(_ model: HarnessStreamModel) -> some View {

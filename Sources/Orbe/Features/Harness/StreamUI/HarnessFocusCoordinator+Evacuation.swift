@@ -173,7 +173,7 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: target, fallback: hostView, in: window)
   }
 
-  /// セッション切替・ログ折りたたみ・`pendingItems` 消滅時に、ストリーム領域の `.other` を同期退避する。
+  /// セッション切替・ログ折りたたみ・表示列の差し替えで選択可能サブツリーが消滅するときに、ストリーム領域の `.other` を同期退避する。
   func evacuateOtherInStream(
     in hostView: HarnessTabHostView?,
     isLive: Bool,

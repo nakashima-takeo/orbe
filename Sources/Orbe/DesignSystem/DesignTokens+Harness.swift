@@ -25,7 +25,7 @@ extension Theme.Color {
     light: (0xb17b00, 0.08), dark: (0xeec25a, 0.08))
   static let harnessBannerDangerBg = harnessDynAB(
     light: (0xb4144a, 0.09), dark: (0xd16969, 0.11))
-  /// メタ行・思考行・ログ補足・diff 行番号の静かな文字色。
+  /// メタ行・ログ補足・作業まとめ行の内訳・diff 行番号の静かな文字色。
   static let harnessTextSubtle = harnessDynAB(
     light: (0x827a98, 1), dark: (0x7d758c, 1))
   /// ユーザー発話カードの電紫 tint 地・極細枠・上端インナーシマー・本文色。
@@ -71,7 +71,8 @@ extension Theme.Color {
   static let harnessSendIdleFg = harnessDynAB(
     light: (0x6d43d8, 1), dark: (0xb996ff, 1))
 
-  private static func harnessDynAB(
+  /// ハーネストークンの dark / light 動的色（`DesignTokens+HarnessTurnSpine.swift` も共用）。
+  static func harnessDynAB(
     light: (Int, CGFloat), dark: (Int, CGFloat)
   ) -> NSColor {
     NSColor(name: nil) { ap in
@@ -103,11 +104,15 @@ extension Theme.Typography {
   static let harnessAssistantBodyLineHeight: CGFloat = 1.68
   /// Assistant 本文内のインラインコード・コードブロック（mono 11.5）。
   static let harnessAssistantCode = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
-  /// 思考出力 `✻` 行（mono 11.5）。
-  static let harnessThought = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   /// 1 行折りたたみログ（mono 11.5）とインライン操作語（sans 10.5）。
   static let harnessLogRow = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   static let harnessLogAction = NSFont.systemFont(ofSize: 10.5, weight: .regular)
+  /// 作業まとめ行の見出し（完了済 sans 12 medium／実行中 sans 12 semibold）・内訳と要約（sans 11／mono 11）・失敗件数バッジ（sans 10.5 medium）。
+  static let harnessWorkSummary = NSFont.systemFont(ofSize: 12, weight: .medium)
+  static let harnessWorkSummaryRunning = NSFont.systemFont(ofSize: 12, weight: .semibold)
+  static let harnessWorkDetail = NSFont.systemFont(ofSize: 11, weight: .regular)
+  static let harnessWorkDetailMono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+  static let harnessWorkBadge = NSFont.systemFont(ofSize: 10.5, weight: .medium)
   /// 展開ログボディ（コード・差分・出力は mono 11、プローズは sans 12）。
   static let harnessLogBodyCode = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
   static let harnessLogBodyProse = NSFont.systemFont(ofSize: 12, weight: .regular)
@@ -149,7 +154,6 @@ extension Theme.Layout {
   static let harnessStreamPadBottom: CGFloat = 18
   static let harnessMetaBottomGap: CGFloat = 20
   static let harnessAssistantGapY: CGFloat = 10
-  static let harnessThoughtGapY: CGFloat = 4
   /// ユーザー発話カードとキャンバス直書き本文・完了メタ行の幾何。
   static let harnessUserCardRadius: CGFloat = 10
   static let harnessUserCardPadX: CGFloat = 14
@@ -175,6 +179,22 @@ extension Theme.Layout {
   static let harnessLogBodyIndent: CGFloat = 18
   static let harnessLogBodyPadLeading: CGFloat = 12
   static let harnessLogBodyPadY: CGFloat = 4
+  /// 作業まとめ行（完了済の静かな行・実行中の淡青地）とステップツリー・失敗件数バッジの幾何。
+  static let harnessWorkGroupGapY: CGFloat = 4
+  static let harnessWorkSummaryPadX: CGFloat = 8
+  static let harnessWorkSummaryPadY: CGFloat = 4
+  static let harnessWorkSummaryRadius: CGFloat = 6
+  static let harnessWorkSummaryRunningPadX: CGFloat = 12
+  static let harnessWorkSummaryRunningPadY: CGFloat = 6
+  static let harnessWorkSummaryRunningRadius: CGFloat = 7
+  static let harnessWorkTreeIndent: CGFloat = 5
+  static let harnessWorkTreePadLeading: CGFloat = 14
+  static let harnessWorkStepVerbWidth: CGFloat = 48
+  static let harnessWorkStepDetailIndent: CGFloat = 16
+  static let harnessWorkTrailingChevronSize: CGFloat = 8
+  static let harnessWorkBadgeRadius: CGFloat = 4
+  static let harnessWorkBadgePadX: CGFloat = 6
+  static let harnessWorkBadgePadY: CGFloat = 1.5
   /// diff ブロックの幾何。
   static let harnessDiffLineNumberWidth: CGFloat = 32
   static let harnessDiffSignWidth: CGFloat = 14
@@ -338,7 +358,13 @@ extension ThemeFonts {
   var harnessUserBody: Font { Font(Theme.Typography.harnessUserBody as CTFont) }
   var harnessUserPrompt: Font { Font(Theme.Typography.harnessUserPrompt as CTFont) }
   var harnessUserSkill: Font { Font(Theme.Typography.harnessUserSkill as CTFont) }
-  var harnessThought: Font { Font(Theme.Typography.harnessThought as CTFont) }
+  var harnessWorkSummary: Font { Font(Theme.Typography.harnessWorkSummary as CTFont) }
+  var harnessWorkSummaryRunning: Font {
+    Font(Theme.Typography.harnessWorkSummaryRunning as CTFont)
+  }
+  var harnessWorkDetail: Font { Font(Theme.Typography.harnessWorkDetail as CTFont) }
+  var harnessWorkDetailMono: Font { Font(Theme.Typography.harnessWorkDetailMono as CTFont) }
+  var harnessWorkBadge: Font { Font(Theme.Typography.harnessWorkBadge as CTFont) }
   var harnessLogRow: Font { Font(Theme.Typography.harnessLogRow as CTFont) }
   var harnessLogAction: Font { Font(Theme.Typography.harnessLogAction as CTFont) }
   var harnessLogBodyCode: Font { Font(Theme.Typography.harnessLogBodyCode as CTFont) }

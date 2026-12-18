@@ -172,7 +172,7 @@ final class HarnessPopoverContractTests: OrbeTestCase {
   /// 展開状態は個別クリックと `⌃O` の全展開の双方で切り替わる。
   func testParentHandoffDividerProjectionAndExpansion() throws {
     let model = DesignSceneFixtures.harnessHandoffStreamModel()
-    let found: [(String, HarnessParentHandoffItem)] = model.displayedCommittedItems.compactMap {
+    let found: [(String, HarnessParentHandoffItem)] = model.displayedItems.compactMap {
       guard case .parentHandoff(let handoff) = $0.kind else { return nil }
       return ($0.id, handoff)
     }

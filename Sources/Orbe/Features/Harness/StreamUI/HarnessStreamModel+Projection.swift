@@ -47,11 +47,13 @@ extension HarnessStreamModel {
       autoScrollToBottomIfPinned(in: sessionId)
     case .pendingChanged(let sessionId):
       guard sessionId == activeDisplayedSessionId else { return }
-      rebuildPendingForDisplayedSession()
+      let changed = rebuildPendingForDisplayedSession()
       if liveProgressById[sessionId]?.phase == .thinking {
         rebuildLiveActivity()
       }
-      autoScrollToBottomIfPinned(in: sessionId)
+      if changed {
+        autoScrollToBottomIfPinned(in: sessionId)
+      }
     case .liveProgressChanged(let progress):
       handleLiveProgressChanged(progress)
     case .contextUsageChanged(let sessionId, let usage):
@@ -62,12 +64,9 @@ extension HarnessStreamModel {
       if !previouslyWorking.subtracting(workingSessionIds).isEmpty {
         refreshWorkingLocation()
       }
-      let switchedToRoot = resetInspectedSessionIfMissing()
+      resetInspectedSessionIfMissing()
       rebuildDisplayedMetaAndBreadcrumbs()
       rebuildCommittedForDisplayedSession()
-      if switchedToRoot {
-        rebuildPendingForDisplayedSession()
-      }
       syncDisplayedContextUsage()
       syncRuntimeSnapshot()
     case .inquiriesChanged:
@@ -80,13 +79,15 @@ extension HarnessStreamModel {
   }
 
   func rebuildDisplayedSession() {
+    lastProjectedPendingEntries = nil
     rebuildDisplayedMetaAndBreadcrumbs()
     rebuildCommittedForDisplayedSession()
-    rebuildPendingForDisplayedSession()
     rebuildLiveActivity()
     syncDisplayedContextUsage()
   }
 
+  /// 確定投影を作り直す。確定と進行中は 2 段で通知されるため、生の進行中配列が前回投影から変わっていれば
+  /// ここで同期して投影し、確定（新）と進行中（旧）の異世代を合成しない。
   func rebuildCommittedForDisplayedSession() {
     let sid = activeDisplayedSessionId
     let rawEntries = committedEntries(for: sid)
@@ -95,39 +96,93 @@ extension HarnessStreamModel {
       previousDiff: currentSessionDiffReuse
     )
     let context = makeCommittedMappingContext(for: sid, collector: collector)
-    let projection = HarnessStreamEntryMapper.mapCommitted(rawEntries, context: context)
+    committedProjection = HarnessStreamEntryMapper.mapCommitted(rawEntries, context: context)
     currentSessionMarkdownReuse = collector.nextMarkdown
     currentSessionDiffReuse = collector.nextDiff
-    displayedCommittedItems = projection.items
-    displayedTurnAnchorIDs = projection.turnAnchorIDs
+    displayedTurnAnchorIDs = committedProjection.turnAnchorIDs
+    let pending = pendingEntries(for: sid)
+    if pending != lastProjectedPendingEntries {
+      projectPending(pending, for: sid)
+    }
+    rebuildDisplayedItems()
   }
 
-  func rebuildPendingForDisplayedSession() {
+  /// 進行中投影だけを作り直す（確定キャッシュは参照しない）。生の進行中配列が前回投影と同じなら何もしない。
+  @discardableResult
+  func rebuildPendingForDisplayedSession() -> Bool {
     let sid = activeDisplayedSessionId
     let pending = pendingEntries(for: sid)
-    if pending.isEmpty {
-      if !displayedPendingItems.isEmpty {
-        evacuateOtherInStream()
-      }
-      displayedPendingItems = []
+    guard pending != lastProjectedPendingEntries else { return false }
+    projectPending(pending, for: sid)
+    rebuildDisplayedItems()
+    return true
+  }
+
+  /// 確定末尾と進行中先頭を合成して単一表示列を差し替える。除去・置換される選択可能サブツリーがあれば
+  /// 差し替え直前にストリーム内の焦点を退避し、可視追跡は残存するアイテム ID だけに絞る。
+  func rebuildDisplayedItems() {
+    let sid = activeDisplayedSessionId
+    let composed = HarnessStreamEntryMapper.composeDisplayedItems(
+      committed: committedProjection, pending: pendingProjection)
+    if HarnessStreamEntryMapper.needsStreamFocusEvacuation(
+      previous: displayedItems, next: composed.items,
+      isExpanded: { isLogExpanded($0, in: sid) })
+    {
+      evacuateOtherInStream()
+    }
+    streamingMessageItemId = composed.streamingMessageItemId
+    if displayedItems != composed.items {
+      displayedItems = composed.items
+    }
+    scrollTracker(for: sid).visibleItemIDs.formIntersection(composed.items.map(\.id))
+    syncTurnSpine()
+  }
+
+  /// 確定ターンメタ・表示列・ライブ状態から発言ジャンプバーのターン一覧と現在ターンを同期する。
+  func syncTurnSpine() {
+    let sid = activeDisplayedSessionId
+    let items = HarnessTurnSpineBuilder.build(
+      records: committedProjection.turnRecords,
+      displayedItems: displayedItems,
+      live: HarnessTurnSpineBuilder.LiveContext(
+        isLive: isLive,
+        sessionId: sid,
+        sessions: sessions,
+        inquiries: inquiries,
+        hasPendingItems: !pendingProjection.segments.isEmpty))
+    turnSpine.update(sessionId: sid, items: items)
+    syncActiveTurnIndex()
+  }
+
+  private func projectPending(_ pending: [HarnessPendingEntry], for sessionId: String) {
+    lastProjectedPendingEntries = pending
+    guard !pending.isEmpty else {
+      pendingProjection = .empty
       pendingMarkdownSlot = nil
       return
     }
-    let context = makePendingMappingContext(for: sid)
-    displayedPendingItems = HarnessStreamEntryMapper.mapPending(pending, context: context)
+    pendingProjection = HarnessStreamEntryMapper.mapPending(
+      pending, context: makePendingMappingContext(for: sessionId))
   }
 
   private func clearStreamContent() {
     displayedSessionMeta = nil
-    displayedCommittedItems = []
-    displayedPendingItems = []
+    displayedItems = []
     displayedTurnAnchorIDs = []
+    committedProjection = .empty
+    pendingProjection = .empty
+    lastProjectedPendingEntries = nil
+    streamingMessageItemId = nil
     breadcrumbs = []
     liveProgressById = [:]
     applyLiveActivity(.hidden)
     pendingMarkdownSlot = nil
     clearCurrentSessionReuseTables()
     setDisplayedContextUsage(nil)
+    for tracker in scrollTrackers.values {
+      tracker.isNearBottom = nil
+    }
+    turnSpine.clear()
   }
 
   private func rebuildDisplayedMetaAndBreadcrumbs() {
@@ -182,99 +237,13 @@ extension HarnessStreamModel {
     }
   }
 
-  private final class CommittedReuseCollector {
-    let previousMarkdown: [String: [PrCommentBlock]]
-    let previousDiff: [HarnessDiffCacheKey: HarnessDiffResult]
-    var nextMarkdown: [String: [PrCommentBlock]] = [:]
-    var nextDiff: [HarnessDiffCacheKey: HarnessDiffResult] = [:]
-
-    init(
-      previousMarkdown: [String: [PrCommentBlock]],
-      previousDiff: [HarnessDiffCacheKey: HarnessDiffResult]
-    ) {
-      self.previousMarkdown = previousMarkdown
-      self.previousDiff = previousDiff
-    }
-  }
-
-  private func makeCommittedMappingContext(
-    for sessionId: String,
-    collector: CommittedReuseCollector
-  ) -> HarnessStreamEntryMapper.Context {
-    let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
-    let isRoot = sessionsById[sessionId]?.parentId == nil
-    return HarnessStreamEntryMapper.Context(
-      isRootSession: isRoot,
-      sessionsById: sessionsById,
-      activeGroups: activeGroups(forParent: sessionId),
-      activeInquiries: inquiries,
-      sessionWaits: waits(for: sessionId),
-      markdownBlocks: { [weak self] text in
-        guard let self else { return [] }
-        if let reused = collector.nextMarkdown[text] ?? collector.previousMarkdown[text] {
-          collector.nextMarkdown[text] = reused
-          return reused
-        }
-        let blocks = self.committedMarkdownCache.value(for: text) {
-          PrCommentMarkdown.blocks(text, style: .harnessStream)
-        }
-        collector.nextMarkdown[text] = blocks
-        return blocks
-      },
-      diffResult: { [weak self] oldText, newText in
-        guard let self else { return .empty }
-        if HarnessDiffMetrics.exceedsByteLimit(oldText: oldText, newText: newText) {
-          return .inputTooLarge
-        }
-        let key = HarnessDiffCacheKey(oldText: oldText, newText: newText)
-        if let reused = collector.nextDiff[key] ?? collector.previousDiff[key] {
-          collector.nextDiff[key] = reused
-          return reused
-        }
-        let result = self.committedDiffCache.value(for: key) {
-          HarnessDiffBuilder.build(oldText: oldText, newText: newText)
-        }
-        collector.nextDiff[key] = result
-        return result
-      }
-    )
-  }
-
-  private func makePendingMappingContext(for sessionId: String) -> HarnessStreamEntryMapper.Context
-  {
-    let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
-    let isRoot = sessionsById[sessionId]?.parentId == nil
-    return HarnessStreamEntryMapper.Context(
-      isRootSession: isRoot,
-      sessionsById: sessionsById,
-      activeGroups: activeGroups(forParent: sessionId),
-      activeInquiries: inquiries,
-      sessionWaits: waits(for: sessionId),
-      markdownBlocks: { [weak self] text in
-        self?.pendingMarkdownBlocks(for: text) ?? []
-      },
-      diffResult: { oldText, newText in
-        HarnessDiffBuilder.build(oldText: oldText, newText: newText)
-      }
-    )
-  }
-
-  private func pendingMarkdownBlocks(for text: String) -> [PrCommentBlock] {
-    if let slot = pendingMarkdownSlot, slot.text == text {
-      return slot.blocks
-    }
-    let blocks = PrCommentMarkdown.blocks(text, style: .harnessStream)
-    pendingMarkdownSlot = (text: text, blocks: blocks)
-    return blocks
-  }
-
   private func autoScrollToBottomIfPinned(in sessionId: String) {
     let tracker = scrollTracker(for: sessionId)
     guard tracker.isPinnedToBottom else { return }
-    let tailId = displayedPendingItems.last?.id ?? displayedCommittedItems.last?.id
-    if let tailId {
+    if let tailId = displayedItems.last?.id {
       tracker.lastJumpedTurnIndex = nil
       requestScroll(to: tailId, anchor: .bottom, animated: false, in: sessionId)
+      syncActiveTurnIndex()
     }
   }
 
@@ -308,13 +277,6 @@ extension HarnessStreamModel {
     case .dormant, .fresh, .unavailable:
       return []
     }
-  }
-
-  private func activeGroups(forParent parentId: String) -> [HarnessGroupTracker.GroupSnapshot] {
-    if let preview = previewSource {
-      return preview.activeGroupsByParent[parentId] ?? []
-    }
-    return liveHub?.activeGroups(forParent: parentId) ?? []
   }
 
   private func resolvedRepoName() -> String {

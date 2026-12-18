@@ -201,6 +201,58 @@ extension HarnessStreamEntryMapper {
       id: id, dot: dot, verb: .raw("Model"), main: .raw(main), note: note, bodyBlocks: body.build())
   }
 
+  static func mapApprovalPolicy(
+    id: String,
+    entry: HarnessApprovalPolicyEntry
+  ) -> HarnessStreamLogItem {
+    let safeRequested = HarnessTextSanitizer.sanitizeOptionalTitle(entry.requestedMode)
+    let safeApplied = HarnessTextSanitizer.sanitizeOptionalTitle(entry.appliedMode)
+    let dot: HarnessStreamLogItem.DotKind
+    let main: HarnessDisplayText
+    let note: HarnessDisplayText
+    switch entry.result {
+    case .switched:
+      dot = entry.appliesOnNextTurn ? .warning : .done
+      if let safeApplied, let safeRequested, safeApplied != safeRequested {
+        main = .joined(separator: " · ", [.key(entry.policy.labelKey), .raw(safeApplied)])
+      } else {
+        main = .key(entry.policy.labelKey)
+      }
+      note = .key(
+        entry.appliesOnNextTurn
+          ? .harnessLogNoteApprovalSwitchedNextTurn
+          : .harnessLogNoteModelSwitched
+      )
+    case .fallback:
+      dot = .warning
+      let arrow = [safeRequested, safeApplied].compactMap { $0 }.joined(separator: " → ")
+      main =
+        arrow.isEmpty
+        ? .key(entry.policy.labelKey)
+        : .joined(separator: " · ", [.key(entry.policy.labelKey), .raw(arrow)])
+      note = .key(.harnessLogNoteModelFallback)
+    case .rejected:
+      dot = .failure
+      main = .key(entry.policy.labelKey)
+      note = .key(.harnessLogNoteModelRejected)
+    }
+    var body = BodyBuilder()
+    if let err = entry.error { body.appendCode(err) }
+    body.appendDetailLine(.formatKey(.harnessLogDetailApprovalPolicy, entry.policy.labelKey))
+    if let safeRequested {
+      body.appendDetailLine(.formatString(.harnessLogDetailRequestedMode, safeRequested))
+    }
+    if let safeApplied {
+      body.appendDetailLine(.formatString(.harnessLogDetailAppliedMode, safeApplied))
+    }
+    if entry.appliesOnNextTurn {
+      body.appendDetailLine(.key(.harnessLogDetailApprovalNextTurn))
+    }
+    return makeLog(
+      id: id, dot: dot, verb: .key(.harnessLogVerbApprovalPolicy), main: main, note: note,
+      bodyBlocks: body.build())
+  }
+
   static func mapDeadlock(
     id: String,
     waitingChildren: [String],

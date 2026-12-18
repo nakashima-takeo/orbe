@@ -1,0 +1,223 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// 発言ジャンプバーのターン一覧（確定 1 パス収集・表示列との結合・ライブ状態分類）を守る。
+///
+/// 壊れると何が起きるか。親の切替境界にギャップが出ない、別 CLI へ切り替えた後のターンが旧 CLI 名で表示される、
+/// 再接続やモデル切替が反映されない、ハンドオフ中の過去ターンが稼働中の青に化ける、関係のない子の問い合わせで
+/// 最新ターンが確認待ちの黄になる、作業ステップ数や diff がプレビューカードとまとめ行で食い違う。
+@MainActor
+final class HarnessTurnSpineTests: OrbeTestCase {
+  /// ターン起点ごとに 1 件の確定メタが作られ、抜粋は無害化・有界化され、スキル名を前置する。
+  func testRecordsFollowTurnAnchorsWithSanitizedBoundedExcerpt() throws {
+    let projection = map([
+      human("1 件目\u{1B}[31m の依頼"),
+      .message(text: "回答"),
+      .delivered(items: [
+        HarnessDeliveredItem(kind: .skill, summary: "/ship 最後まで", shown: "最後まで")
+      ]),
+      human(String(repeating: "長", count: 400)),
+    ])
+    XCTAssertEqual(projection.turnRecords.map(\.anchorId), projection.turnAnchorIDs)
+    XCTAssertEqual(projection.turnRecords.map(\.turnIndex), [0, 1, 2])
+    XCTAssertFalse(projection.turnRecords[0].promptExcerpt.contains("\u{1B}"), "制御文字を除く")
+    XCTAssertTrue(projection.turnRecords[1].promptExcerpt.hasPrefix("/ship"), "スキル名を前置する")
+    XCTAssertLessThanOrEqual(projection.turnRecords[2].promptExcerpt.count, 201, "200 字へ有界化する")
+  }
+
+  /// 親ハンドオフ直後のターンだけが境界付きになり、CLI／モデルは境界・再接続・モデル切替・完了メタで前方へ伝わる。
+  func testHandoffBoundaryAndForwardPropagatedCliAndModel() throws {
+    let projection = map(
+      [
+        .connected(connected(resumed: false, model: "claude-opus-4-6")),
+        human("t0"),
+        completed(kind: .claude, model: "claude-opus-4-6"),
+        handoff(from: .claude, to: .codex, toModel: "gpt-5.4-codex"),
+        human("t1"),
+        .model(
+          HarnessModelEntry(
+            result: .switched, requested: "gpt-5.5", current: "gpt-5.5", options: [], error: nil)),
+        human("t2"),
+        handoff(from: .codex, to: .agy, toModel: nil),
+        handoff(from: .agy, to: .claude, toModel: "claude-sonnet-4-6"),
+        .connected(connected(resumed: true, model: nil)),
+        human("t3"),
+      ], sessionKind: .agy)
+    let records = projection.turnRecords
+    XCTAssertEqual(records.map(\.precededByHandoff), [false, true, false, true], "連続ハンドオフも境界 1 つ")
+    XCTAssertEqual(
+      records.map(\.inferredKind), [.claude, .codex, .codex, .claude], "初期値は最初の境界の切替元")
+    XCTAssertEqual(
+      records.map(\.inferredModel),
+      ["claude-opus-4-6", "gpt-5.4-codex", "gpt-5.5", "claude-sonnet-4-6"],
+      "再開接続のモデル無しは直前のモデルを保つ")
+    XCTAssertEqual(records[0].terminalState, .completed)
+    XCTAssertEqual(records[0].completionMeta?.durationMs, 1_200)
+  }
+
+  /// 報告先送り（`held`）の完了も完了として集め、失敗・中断の終了状態を末尾ターンへ付ける。子は親依頼が起点。
+  func testTerminalStatesIncludingHeldCompletionInChildSession() throws {
+    let entries: [HarnessEntry] = [
+      .delivered(items: [HarnessDeliveredItem(kind: .fromParent, summary: "依頼", shown: "依頼 1")]),
+      .outcome(
+        .completed(
+          waits: [], reportedTo: "s1", held: true,
+          meta: HarnessTurnMeta(kind: .codex, model: "gpt-5.4-codex\n", durationMs: 900))),
+      .delivered(items: [HarnessDeliveredItem(kind: .fromParent, summary: "依頼", shown: "依頼 2")]),
+      .outcome(.failed(reason: "boom", waits: [])),
+      .delivered(items: [HarnessDeliveredItem(kind: .fromParent, summary: "依頼", shown: "依頼 3")]),
+      .cancelled(cause: .interrupt, waits: []),
+      .delivered(items: [HarnessDeliveredItem(kind: .fromParent, summary: "依頼", shown: "依頼 4")]),
+      .outcome(.completed(waits: [.child("s3")], reportedTo: nil, held: false, meta: nil)),
+    ]
+    let records = map(entries, isRoot: false, sessionKind: .codex).turnRecords
+    XCTAssertEqual(records.map(\.terminalState), [.completed, .failed, .cancelled, .none])
+    XCTAssertEqual(records[0].completionMeta?.model, "gpt-5.4-codex", "完了メタのモデルを無害化する")
+    XCTAssertEqual(records[3].inferredKind, .codex, "境界が無ければ表示中セッションの CLI を使う")
+  }
+
+  /// 作業まとめ行の統計を合算し、重みは段階値だけで決まり、自然高さは見本の範囲（27〜45pt）に収まる。
+  func testBuildAggregatesWorkGroupStatsAndDiscreteWeight() throws {
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [session("s1", state: .idle)],
+      entriesBySession: [
+        "s1": [
+          human("t0"), .message(text: "短い回答"), completed(kind: .claude, model: "m"),
+          human("t1"),
+          .tool(tool("a", kind: "edit", diff: ("a\n", "b\nc\n"))),
+          .tool(tool("b", kind: "execute", status: .failed)),
+          .tool(tool("c", kind: "read")), .tool(tool("d", kind: "read")),
+          .message(text: "直しました"), completed(kind: .claude, model: "m"),
+        ]
+      ])
+    let items = model.turnSpine.items
+    XCTAssertEqual(items.count, 2)
+    XCTAssertEqual(items[1].workStepCount, 4)
+    XCTAssertEqual(items[1].failedStepCount, 1)
+    XCTAssertEqual(items[1].totalDiffStats, HarnessDiffStats(added: 2, removed: 1))
+    XCTAssertEqual(items[0].durationMs, 1_200)
+    XCTAssertEqual(HarnessTurnSpineLayout.naturalHeight(weight: items[0].weight), 27, "作業なし短回答")
+    XCTAssertEqual(HarnessTurnSpineLayout.naturalHeight(weight: items[1].weight), 40, "4 ステップ＋diff")
+    XCTAssertEqual(items[0].cliMeta, "claude / m")
+  }
+
+  /// 現在セッションのモデル（実行中の切替を反映した値）は未完了の最終ターンだけに使い、完了済みターンは実際に使ったモデルを保つ。
+  func testCurrentSessionModelAppliesOnlyToOpenLastTurn() throws {
+    let past: [HarnessEntry] = [
+      human("t0"), completed(kind: .claude, model: "claude-opus-4-6"), human("t1"),
+    ]
+    let switched = [session("s1", model: "claude-sonnet-4-6", state: .working)]
+    func cliMetas(_ entries: [HarnessEntry]) -> [String?] {
+      HarnessTurnSpineBuilder.build(
+        records: map(entries).turnRecords, displayedItems: map(entries).items,
+        live: .init(
+          isLive: true, sessionId: "s1", sessions: switched, inquiries: [],
+          hasPendingItems: false)
+      ).map(\.cliMeta)
+    }
+    XCTAssertEqual(cliMetas(past), ["claude / claude-opus-4-6", "claude / claude-sonnet-4-6"])
+    XCTAssertEqual(
+      cliMetas(past + [completed(kind: .claude, model: "claude-opus-4-6")]).last,
+      "claude / claude-opus-4-6", "完了後の切替は完了済みターンへ遡らない")
+  }
+
+  /// ライブ最終ターンの状態は確認待ち＞稼働中の順で、配下の問い合わせだけを数え、ハンドオフ中の接続では過去ターンを青にしない。
+  func testLiveStatusPriorityScopedInquiriesAndConnectingGuard() throws {
+    let sessions = [
+      session("s1", state: .working), session("s2", parent: "s1", state: .permission),
+      session("s9", parent: nil, state: .waitingUser),
+    ]
+    let inquiry = { (sid: String) in
+      HarnessInquiry(id: "q-\(sid)", sessionId: sid, kind: .question(questions: []))
+    }
+    let base: [HarnessEntry] = [human("t0"), completed(kind: .claude, model: "m"), human("t1")]
+    func status(
+      _ sessions: [HarnessStreamSessionSummary], _ inquiries: [HarnessInquiry],
+      entries: [HarnessEntry] = base, isLive: Bool = true
+    ) -> HarnessTurnSpineItem.Status? {
+      HarnessTurnSpineBuilder.build(
+        records: map(entries).turnRecords, displayedItems: map(entries).items,
+        live: .init(
+          isLive: isLive, sessionId: "s1", sessions: sessions, inquiries: inquiries,
+          hasPendingItems: false)
+      ).last?.status
+    }
+    XCTAssertEqual(status(sessions, [inquiry("s2")]), .waiting(count: 1), "子孫の問い合わせは確認待ち")
+    XCTAssertEqual(status(sessions, [inquiry("s9")]), .running(.running), "無関係な問い合わせは数えない")
+    XCTAssertEqual(status(sessions, [inquiry("s9")], isLive: false), .normal, "非ライブは稼働表示しない")
+    var waitingParent = sessions
+    waitingParent[0] = session("s1", state: .waitingParent)
+    XCTAssertEqual(status(waitingParent, []), .running(.waitingParent), "親待ちは稼働系")
+    var connecting = sessions
+    connecting[0] = session("s1", state: .connecting)
+    let settled = base + [completed(kind: .claude, model: "m")]
+    XCTAssertEqual(status(connecting, [], entries: settled), .normal, "完了済みターンは接続中でも青にしない")
+    XCTAssertEqual(status(connecting, []), .running(.running), "未完了ターンの接続中は稼働中")
+    let failed = base + [.outcome(.failed(reason: "x", waits: []))]
+    var idle = sessions
+    idle[0] = session("s1", state: .idle)
+    XCTAssertEqual(status(idle, [], entries: failed), .failed)
+  }
+}
+
+extension HarnessTurnSpineTests {
+  func map(
+    _ entries: [HarnessEntry], isRoot: Bool = true, sessionKind: HarnessAgentKind? = .claude
+  ) -> HarnessStreamEntryMapper.CommittedProjection {
+    HarnessStreamEntryMapper.mapCommitted(
+      entries,
+      context: HarnessStreamEntryMapper.Context(
+        isRootSession: isRoot, sessionsById: [:], activeGroups: [], activeInquiries: [],
+        sessionWaits: [], markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
+        diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) },
+        sessionKind: sessionKind))
+  }
+
+  func human(_ text: String) -> HarnessEntry {
+    .delivered(items: [HarnessDeliveredItem(kind: .human, summary: text, shown: text)])
+  }
+
+  func completed(kind: HarnessAgentKind, model: String) -> HarnessEntry {
+    .outcome(
+      .completed(
+        waits: [], reportedTo: nil, held: false,
+        meta: HarnessTurnMeta(kind: kind, model: model, durationMs: 1_200)))
+  }
+
+  func handoff(from: HarnessAgentKind, to: HarnessAgentKind, toModel: String?) -> HarnessEntry {
+    .parentHandoff(
+      HarnessParentHandoffEntry(
+        fromKind: from, fromModel: nil, toKind: to, toModel: toModel, recentTurnCount: 1,
+        changedFiles: [], totalChangedFileCount: 0, resumableChildren: [],
+        totalResumableChildCount: 0))
+  }
+
+  func connected(resumed: Bool, model: String?) -> HarnessConnectedEntry {
+    HarnessConnectedEntry(
+      resumed: resumed, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
+      systemPromptDelivery: .standard, tools: [], allowedSkills: nil, allowedRoles: nil,
+      model: model)
+  }
+
+  func session(
+    _ id: String, parent: String? = nil, kind: HarnessAgentKind = .claude,
+    model: String = "claude-opus-4-6", state: HarnessSessionState
+  ) -> HarnessStreamSessionSummary {
+    HarnessStreamSessionSummary(
+      id: id, seq: Int(id.dropFirst()) ?? 1, kind: kind, parentId: parent, role: nil,
+      roleSource: nil, model: model, state: state, isConnected: true)
+  }
+
+  func tool(
+    _ id: String, kind: String, status: HarnessToolEntryStatus = .completed,
+    diff: (String, String)? = nil
+  ) -> HarnessToolEntry {
+    let content: [HarnessACPToolContent] =
+      diff.map { [.diff(path: "\(id).swift", oldText: $0.0, newText: $0.1)] } ?? []
+    return HarnessToolEntry(
+      id: id, title: "\(id).swift", kind: kind, status: status, content: content, output: "out")
+  }
+}

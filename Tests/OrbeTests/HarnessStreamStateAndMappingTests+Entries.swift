@@ -24,13 +24,13 @@ extension HarnessStreamStateAndMappingTests {
     let entries = buildAll23SampleEntries()
     let projection = HarnessStreamEntryMapper.mapCommitted(entries, context: context)
     XCTAssertEqual(
-      projection.items.count, 29,
-      "33 入力から初回接続・統合済み toolContent・held:false 通常完了・空 undelivered の 4 件を除いた 29 件")
-    let logs = projection.items.compactMap { item -> HarnessStreamLogItem? in
-      if case .log(let log) = item.kind { return log }
-      return nil
-    }
-    XCTAssertEqual(logs.count, 26, "非ログ 3 件（userTurn/thought/assistantMessage）＋ログ 26 件")
+      projection.items.count, 27,
+      "33 入力から初回接続・統合済み toolContent・held:false 通常完了・空 undelivered の 4 件を除き、"
+        + "連続するツール・孤立 toolContent・スキル受付の 3 件を 1 作業グループへ畳んだ 27 件")
+    XCTAssertEqual(
+      projection.items.standaloneLogs.count, 23, "非ログ 4 件（発話・回答・作業グループ 2 件）＋単体ログ 23 件")
+    let logs = projection.items.flattenedLogs
+    XCTAssertEqual(logs.count, 27, "単体ログ 23 件＋作業ステップ 4 件（思考・ツール・孤立差分・スキル受付）")
 
     assertNonLogItems(items: projection.items)
     assertConnectedAndOutcomeNoiseSuppression(logs: logs)
@@ -187,7 +187,10 @@ extension HarnessStreamStateAndMappingTests {
 
   private func assertNonLogItems(items: [HarnessStreamItem]) {
     XCTAssertTrue(items.contains { $0.kind == .userTurn(skill: nil, text: "進めて") })
-    XCTAssertTrue(items.contains { $0.kind == .thought(text: "方針を検討") })
+    let groups = items.workGroups
+    XCTAssertEqual(groups.map(\.workStepCount), [1, 3], "思考 1 件と、ツール・孤立差分・スキル受付の 3 件")
+    XCTAssertEqual(groups[0].steps.first?.log.main, .raw("方針を検討"))
+    XCTAssertEqual(groups[0].steps.first?.log.bodyBlocks, [.prose("方針を検討")])
     let assistantText = items.compactMap { item -> String? in
       if case .assistantMessage(let blocks) = item.kind { return blocks.first?.text.string }
       return nil
@@ -308,9 +311,10 @@ extension HarnessStreamStateAndMappingTests {
         .tool(.init(id: "p", title: "p", kind: nil, status: .inProgress, content: [], output: "")),
       ], context: context
     ).items
-    XCTAssertEqual(try? unwrapLog(toolItems[0]).dot, .failure)
-    XCTAssertEqual(try? unwrapLog(toolItems[1]).dot, .warning)
-    XCTAssertEqual(try? unwrapLog(toolItems[2]).dot, .working)
+    XCTAssertEqual(toolItems.count, 1, "連続する確定ツールは 1 作業グループへ畳む")
+    let toolGroup = try? unwrapWorkGroup(toolItems.first)
+    XCTAssertEqual(toolGroup?.steps.map(\.log.dot), [.failure, .warning, .working])
+    XCTAssertEqual(toolGroup?.isRunning, true, "pending / inProgress の確定ツールは実行中として数える")
 
     let doneQuestion = HarnessStreamEntryMapper.mapCommitted(
       [
@@ -334,62 +338,21 @@ extension HarnessStreamStateAndMappingTests {
         .message(text: "出力中"),
       ],
       context: context)
-    XCTAssertEqual(pending.count, 3)
-    XCTAssertTrue(pending.allSatisfy { $0.displayIndex == nil && $0.turnIndex == nil })
-    if case .log(let log) = pending[0].kind {
-      XCTAssertEqual(log.dot, .working, "進行中ツールは status に関わらず working")
-      XCTAssertEqual(log.verb, .raw("Bash"))
-      XCTAssertEqual(log.note, .key(.harnessLogNoteRunning))
-    } else {
-      XCTFail("進行中ツールがログにならない")
-    }
-    XCTAssertEqual(pending[1].kind, .thought(text: "思考中"))
-    if case .assistantMessage(let blocks) = pending[2].kind {
+    let items = pending.composedItems
+    XCTAssertEqual(items.map(\.id), ["wg-0", "p-message-0"], "作業ステップは 1 グループ、回答は出現順 ID")
+    XCTAssertTrue(items.allSatisfy { $0.turnIndex == nil }, "確定ターンが無ければ所属ターンなし")
+    let group = try? unwrapWorkGroup(items.first)
+    XCTAssertEqual(group?.isRunning, true)
+    XCTAssertEqual(group?.steps.map(\.id), ["wg-0-tool-pt1", "wg-0-thought-0"])
+    let toolLog = group?.steps.first?.log
+    XCTAssertEqual(toolLog?.dot, .working, "進行中ツールは status に関わらず working")
+    XCTAssertEqual(toolLog?.verb, .raw("Bash"))
+    XCTAssertEqual(toolLog?.note, .key(.harnessLogNoteRunning))
+    XCTAssertEqual(group?.steps.last?.log.main, .raw("思考中"))
+    if case .assistantMessage(let blocks) = items[1].kind {
       XCTAssertEqual(blocks.first?.text.string, "出力中")
     } else {
       XCTFail("進行中メッセージが assistantMessage にならない")
     }
-  }
-
-  func makeSummary(
-    id: String,
-    seq: Int,
-    parentId: String?,
-    role: String? = nil,
-    state: HarnessSessionState = .idle,
-    isConnected: Bool = true
-  ) -> HarnessStreamSessionSummary {
-    HarnessStreamSessionSummary(
-      id: id, seq: seq, kind: .claude, parentId: parentId, role: role,
-      roleSource: role == nil ? nil : .user, model: "claude-opus-4-6", state: state,
-      isConnected: isConnected)
-  }
-
-  func makeMapperContext(
-    isRoot: Bool = true,
-    sessions: [HarnessStreamSessionSummary],
-    activeGroups: [HarnessGroupTracker.GroupSnapshot] = [],
-    inquiries: [HarnessInquiry] = [],
-    waits: [HarnessWait] = []
-  ) -> HarnessStreamEntryMapper.Context {
-    HarnessStreamEntryMapper.Context(
-      isRootSession: isRoot,
-      sessionsById: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) }),
-      activeGroups: activeGroups,
-      activeInquiries: inquiries,
-      sessionWaits: waits,
-      markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
-      diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) }
-    )
-  }
-
-  func unwrapLog(
-    _ item: HarnessStreamItem, file: StaticString = #filePath, line: UInt = #line
-  ) throws -> HarnessStreamLogItem {
-    guard case .log(let log) = item.kind else {
-      XCTFail("ログ項目ではない: \(item.kind)", file: file, line: line)
-      throw CancellationError()
-    }
-    return log
   }
 }

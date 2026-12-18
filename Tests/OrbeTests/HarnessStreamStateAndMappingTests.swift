@@ -167,7 +167,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
         banner: HarnessStreamBanner(
           tone: .neutral, isConnecting: false, message: .key(.harnessBannerSavedDisconnected),
           primaryAction: .reconnect, secondaryAction: nil)))
-    XCTAssertEqual(model.displayedCommittedItems.count, 1, "未接続でも保存済みログを閲覧できる")
+    XCTAssertEqual(model.displayedItems.count, 1, "未接続でも保存済みログを閲覧できる")
     XCTAssertEqual(model.approvalPolicy, .ask, ".saved 経路から保存済み承認ポリシーを投影する")
 
     body.applySavedConversation(saved, failure: .adapterNotInstalled(nil))
@@ -272,7 +272,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     ] {
       freshBody.binding = .unavailable(reason)
       XCTAssertEqual(freshModel.screenMode, .statePanel(.unavailable(reason)))
-      XCTAssertTrue(freshModel.displayedCommittedItems.isEmpty)
+      XCTAssertTrue(freshModel.displayedItems.isEmpty)
     }
   }
 

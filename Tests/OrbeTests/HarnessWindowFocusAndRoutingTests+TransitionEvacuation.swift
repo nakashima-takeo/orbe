@@ -148,13 +148,15 @@ extension HarnessWindowFocusAndRoutingTests {
       target.wc, target.window, target.body, target.stream, target.hub, target.dir
     )
     let now = Date()
+    // 再開後も同じ履歴を表示し続ける（ストリームの中身は除去されない）よう、保存履歴をライブ側の履歴とそろえる。
     let saved = HarnessSavedConversation(
       id: body.conversationId.uuidString, cwd: dir, workspaceId: wc.current.id,
       workspaceRootPath: dir, title: "saved", createdAt: now, updatedAt: now, closure: nil,
       sessions: [
         HarnessSavedSession(
           id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-          model: nil, agentSessionId: "a1", entries: [.message(text: "saved-body")])
+          model: nil, agentSessionId: "a1",
+          entries: hub.entries(forSession: "s1", applyingToolContents: false))
       ])
 
     // .saved バナーあり .stream で .banner .other → .live 遷移で同期退避＋ownsKeyRouting 維持。
@@ -172,7 +174,8 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     bannerOther.removeFromSuperview()
 
-    // 対照: .saved バナーあり .stream で .stream .other → .live 遷移では .stream .other を壊さない。
+    // 対照: .saved バナーあり .stream で .stream .other → .live 遷移では、バナーだけが消えストリームの中身は
+    // 除去されないため .stream .other を壊さない。
     body.applySavedConversation(saved)
     let streamAnchor = try awaitRegionAnchor(.stream, stream: stream, window: window)
     let streamOther = makeRegionOtherView(matching: streamAnchor, in: body.hostView)
