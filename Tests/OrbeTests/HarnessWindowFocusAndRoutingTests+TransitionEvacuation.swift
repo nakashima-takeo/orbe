@@ -18,14 +18,12 @@ extension HarnessWindowFocusAndRoutingTests {
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. #10: .statePanel(.connecting) の .statePanel 領域 .other → .stream(.live) 遷移。
+    // 1. #10: .statePanel(.dormant) の .statePanel 領域 .other → .stream(.live) 遷移。
     let tab = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body = try XCTUnwrap(tab.harnessBody)
     let stream = try XCTUnwrap(body.hostView.streamModel)
-    body.beginConnectTask { _ in
-      Task { try? await Task.sleep(nanoseconds: 30_000_000_000) }
-    }
-    XCTAssertEqual(stream.screenMode, .statePanel(.connecting(pendingFirstInput: nil)))
+    body.binding = .dormant
+    XCTAssertEqual(stream.screenMode, .statePanel(.dormant))
 
     let panelAnchor = try awaitRegionAnchor(.statePanel, stream: stream, window: window)
     let panelOther = makeRegionOtherView(matching: panelAnchor, in: body.hostView)

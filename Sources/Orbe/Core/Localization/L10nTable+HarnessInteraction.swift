@@ -50,6 +50,13 @@ extension L10n {
       "接続後に入力できます",
       "Available after connecting"
     ),
+    .harnessComposerPlaceholderDraft: (
+      "指示を入力…（/ でスキル補完）",
+      "Enter instructions… (/ for skills)"
+    ),
+    .harnessComposerPlaceholderConnecting: ("接続しています…", "Connecting…"),
+    .harnessDraftHeading: ("新しい会話", "New conversation"),
+    .harnessDraftNoAdapterLabel: ("アダプタ未導入", "No adapter"),
     .harnessComposerQueuedHeader: ("予約 %lld", "Queued %lld"),
     .harnessComposerQueuedMore: ("ほか %lld 件", "+%lld more"),
     .harnessComposerStop: ("停止", "Stop"),

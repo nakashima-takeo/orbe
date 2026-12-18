@@ -28,15 +28,7 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       harnessStage(grandchildModel), size: size, name: "harness_stream_grandchild.png", dir: dir)
 
-    try writePNG(
-      harnessStage(DesignSceneFixtures.harnessAdapterMissingAllModel()),
-      size: size, name: "harness_state_adapter_missing_all.png", dir: dir)
-    try writePNG(
-      harnessStage(DesignSceneFixtures.harnessAdapterMissingKindModel(.codex)),
-      size: size, name: "harness_state_adapter_missing_kind.png", dir: dir)
-    try writePNG(
-      harnessStage(DesignSceneFixtures.harnessConnectingModel()),
-      size: size, name: "harness_state_connecting.png", dir: dir)
+    try renderHarnessDraftSnapshots(size: size, dir: dir)
     try writePNG(
       harnessStage(DesignSceneFixtures.harnessSavedResumeFailedModel()),
       size: size, name: "harness_state_saved_failed.png", dir: dir)
@@ -129,7 +121,7 @@ extension DesignGallerySnapshotTests {
       size: size, name: "harness_breadcrumb_states.png", dir: dir)
   }
 
-  private struct InteractiveHarnessShot {
+  struct InteractiveHarnessShot {
     let name: String
     let size: NSSize
     let focus: HarnessFocusCoordinator.ActiveFocus
@@ -139,7 +131,7 @@ extension DesignGallerySnapshotTests {
   }
 
   /// 各外観ごとに独立したモデルと実窓を作成し、本番と同じ実 `firstResponder` と非同期スキル読込で撮影する。
-  private func writeInteractiveHarnessPair(_ shot: InteractiveHarnessShot, dir: URL) throws {
+  func writeInteractiveHarnessPair(_ shot: InteractiveHarnessShot, dir: URL) throws {
     let base = (shot.name as NSString).deletingPathExtension
     for dark in [true, false] {
       let model = shot.makeModel()

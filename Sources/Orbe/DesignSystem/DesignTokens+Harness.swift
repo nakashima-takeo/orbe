@@ -3,7 +3,7 @@ import SwiftUI
 
 /// ハーネスストリーム UI のトークン（`DesignTokens+Browser.swift` と同型）。
 extension Theme.Color {
-  /// Assistant 本文内のインラインコード・コードブロック・待機プレビューの淡地。
+  /// Assistant 本文内のインラインコード・コードブロックと確認カードのコマンド面の淡地。
   static let harnessCodeBg = harnessDynAB(
     light: (0x3a3151, 0.055), dark: (0xffffff, 0.048))
   /// diff 追加行の淡地（`diff.added` 基調）。

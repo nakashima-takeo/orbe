@@ -42,6 +42,12 @@ enum HarnessPopoverPlacement: Equatable, Sendable {
   case below
 }
 
+/// カード外枠の矩形と、そのカードに対するポップオーバーの配置（同じレイアウトパスで組で記録する）。
+struct HarnessPopoverCardGeometry: Equatable {
+  let rect: CGRect
+  let placement: HarnessPopoverPlacement
+}
+
 /// ウィンドウ座標（左上原点）でのカード外枠とトリガーの矩形。
 struct HarnessPopoverAnchorGeometry: Equatable, Sendable {
   let card: CGRect
@@ -66,8 +72,8 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
 @MainActor
 final class HarnessPopoverAnchorHost {
   private(set) var rects: [HarnessPopoverAnchorSlot: CGRect] = [:]
-  /// 画面側が宣言する配置（ドラフトの中央カードは `.below`）。
-  var placement: HarnessPopoverPlacement = .above
+  /// カードに対する配置（ドラフトの中央カードは `.below`）。カード矩形と組で更新する。
+  private(set) var placement: HarnessPopoverPlacement = .above
   private(set) var trackedKind: HarnessPopoverAnchorKind?
   private var onTrackedChange: (() -> Void)?
   private var isNotifyScheduled = false
@@ -77,7 +83,16 @@ final class HarnessPopoverAnchorHost {
   func record(_ rect: CGRect, for slot: HarnessPopoverAnchorSlot) {
     guard rects[slot] != rect else { return }
     rects[slot] = rect
-    guard let kind = trackedKind, slot == .card || slot == kind.triggerSlot else { return }
+    guard let kind = trackedKind, slot == kind.triggerSlot else { return }
+    scheduleNotify()
+  }
+
+  /// カード外枠と配置を同時に記録する（矩形と配置の世代を食い違わせない）。
+  func recordCard(rect: CGRect, placement: HarnessPopoverPlacement) {
+    guard rects[.card] != rect || self.placement != placement else { return }
+    rects[.card] = rect
+    self.placement = placement
+    guard isTrackingActive else { return }
     scheduleNotify()
   }
 
@@ -110,6 +125,18 @@ final class HarnessPopoverAnchorHost {
 }
 
 extension View {
+  /// ハーネス画面の座標空間でのカード外枠の矩形と配置を `host` へ記録する。
+  func harnessPopoverCardAnchor(
+    placement: HarnessPopoverPlacement,
+    in host: HarnessPopoverAnchorHost
+  ) -> some View {
+    onGeometryChange(for: HarnessPopoverCardGeometry.self) { proxy in
+      HarnessPopoverCardGeometry(rect: proxy.frame(in: .harnessScreen), placement: placement)
+    } action: { geometry in
+      host.recordCard(rect: geometry.rect, placement: geometry.placement)
+    }
+  }
+
   /// ハーネス画面の座標空間での自身の矩形を `host` へ記録する。
   func harnessPopoverAnchor(
     _ slot: HarnessPopoverAnchorSlot,

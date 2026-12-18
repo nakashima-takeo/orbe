@@ -155,7 +155,8 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   /// `WindowController.canInsertIntoActiveHarnessComposer` / `insertIntoActiveHarnessComposer(_:)` は
-  /// 非ライブ・全面ブラウザ・他面では `false` を返し、右シートブラウザ焦点後のパレット経由挿入でも
+  /// 入力できないハーネス（初回接続中）・全面ブラウザ・他面では `false` を返し、0 ターン目ドラフトでは受け付け、
+  /// 右シートブラウザ焦点後のパレット経由挿入でも
   /// `yieldBrowserToUnderlay` により次 tick でハーネス入力欄へ着地し、重複前置を防ぐ。
   func testU11InsertIntoActiveHarnessComposerGuardsAndYieldsRightSheetBrowserFocus() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
@@ -174,7 +175,7 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout)
     let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
 
-    // 1. ガード検証: 端末タブ・エディター・全面ブラウザ・非ライブハーネスでは false。
+    // 1. ガード検証: 端末タブ・エディター・全面ブラウザでは false。
     wc.select(.tab(wc.current.tabs[0]))
     XCTAssertFalse(wc.canInsertIntoActiveHarnessComposer)
     XCTAssertFalse(wc.insertIntoActiveHarnessComposer("/plan "))
@@ -214,10 +215,19 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/plan "))
     XCTAssertEqual(stream.composer.draft, "/plan 調査してください", "既に前置済みなら重複付与しない")
 
-    // 4. 非ライブ（.fresh）ハーネスタブでは false。
+    // 4. 0 ターン目ドラフトは入力できるため挿入を受け付け、初回接続中は入力できないため false。
     let freshTab = try openUnconnectedHarnessTab(in: wc, dir: TestScratch.caseDir.path)
+    let freshBody = try XCTUnwrap(freshTab.harnessBody)
+    let freshStream = try XCTUnwrap(freshBody.hostView.streamModel)
     XCTAssertTrue(wc.activeTab === freshTab)
-    XCTAssertFalse(wc.canInsertIntoActiveHarnessComposer, "非ライブハーネスタブでは false")
+    XCTAssertTrue(wc.canInsertIntoActiveHarnessComposer, "ドラフトでは挿入を受け付ける")
+    XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/plan "))
+    XCTAssertEqual(freshStream.composer.draft, "/plan ")
+    let connectGate = AsyncGate()
+    defer { connectGate.release() }
+    freshBody.beginConnectTask { _ in Task { _ = await connectGate.wait(resumeOnCancel: true) } }
+    XCTAssertFalse(wc.canInsertIntoActiveHarnessComposer, "初回接続中は false")
     XCTAssertFalse(wc.insertIntoActiveHarnessComposer("/plan "))
+    freshBody.cancelResumeTask()
   }
 }

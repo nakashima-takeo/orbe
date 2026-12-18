@@ -35,7 +35,6 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     let palette = stub.makePalette()
 
     XCTAssertEqual(palette.content.sections.map(\.kind), [.claude, .codex, .agy])
-    XCTAssertEqual(stub.catalogLoads, 1, "アダプタ診断付きカタログは開封時 1 回だけ取る")
     XCTAssertEqual(palette.selectedId, "claude/option/claude-opus-4-7", "初期選択は現在モデル行に置く")
     let current = try XCTUnwrap(row(palette, "claude/option/claude-opus-4-7"))
     XCTAssertTrue(current.isCurrent)
@@ -64,7 +63,6 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     palette.query = "mini"
     XCTAssertEqual(
       palette.content.rows.map(\.id), ["codex/option/mini-codex", "codex/option/gpt-5.4-mini"])
-    XCTAssertEqual(stub.catalogLoads, 1, "ライブ追従ではカタログを取り直さない")
 
     palette.query = "cod"
     XCTAssertEqual(palette.content.sections.map(\.kind), [.codex], "CLI 名の前方一致でその CLI の節を丸ごと出す")

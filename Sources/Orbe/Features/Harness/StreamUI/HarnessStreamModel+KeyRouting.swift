@@ -1,7 +1,28 @@
 import AppKit
 
-/// ハーネス画面の単一関門キー裁定（`Esc`・`Ctrl+C`・`Tab`・確認カードの数字キー）。
+/// ハーネス画面のキー等価・ストリーム操作キーと単一関門キー裁定（`Esc`・`Ctrl+C`・`Tab`・確認カードの数字キー）。
 extension HarnessStreamModel {
+  func handleKeyEquivalent(_ event: NSEvent) -> Bool {
+    guard let action = HarnessStreamKeyAction.keyEquivalent(for: event) else { return false }
+    if action == .toggleModelPalette, event.isARepeat { return true }
+    performKeyAction(action)
+    return true
+  }
+
+  func performKeyAction(_ action: HarnessStreamKeyAction) {
+    switch action {
+    case .jumpPreviousTurn: jumpTurn(.previous)
+    case .jumpNextTurn: jumpTurn(.next)
+    case .toggleExpandAllLogs: toggleExpandAllLogs()
+    case .cyclePreviousSession: cycleSession(.previous)
+    case .cycleNextSession: cycleSession(.next)
+    case .toggleModelPalette:
+      guard canCompose else { return }
+      composer.disarmInterrupt()
+      openModelPalette()
+    }
+  }
+
   /// 主窓 `OrbeWindow.sendEvent` 単一関門から届く非変換時 `.keyDown` を優先順に一元裁定する。
   func handleLocalKeyDown(_ event: NSEvent) -> Bool {
     if let streamAction = HarnessStreamKeyAction.localKeyDown(for: event) {
@@ -39,7 +60,7 @@ extension HarnessStreamModel {
   }
 
   private func isSlashPopupActive(for responder: HarnessFocusCoordinator.ResponderKind) -> Bool {
-    isLive && composer.isSlashPopupOpen && responder == .composer
+    canCompose && composer.isSlashPopupOpen && responder == .composer
   }
 
   private func handleEscapeKey(
@@ -63,7 +84,7 @@ extension HarnessStreamModel {
       leaveComposerTowardInquiry()
       return true
     }
-    if isLive, inquiries.isEmpty, hasRunningTurn {
+    if canInterrupt, !hasActiveInquiry {
       if composer.handleInterruptEscape() {
         interruptConversation()
       }
@@ -77,7 +98,7 @@ extension HarnessStreamModel {
     responder: HarnessFocusCoordinator.ResponderKind
   ) -> Bool {
     if event.isARepeat { return true }
-    guard isLive, !isSlashPopupActive(for: responder), inquiries.isEmpty, hasRunningTurn else {
+    guard canInterrupt, !hasActiveInquiry, !isSlashPopupActive(for: responder) else {
       return false
     }
     switch responder {
@@ -122,9 +143,9 @@ extension HarnessStreamModel {
       focusInquiryDock()
       return true
     case .host, .other:
-      if isLive, !inquiries.isEmpty {
+      if hasActiveInquiry {
         focusInquiryDock()
-      } else if isLive {
+      } else if canCompose {
         focusComposer()
       }
       return true

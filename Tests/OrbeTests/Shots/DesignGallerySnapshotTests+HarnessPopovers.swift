@@ -28,10 +28,6 @@ extension DesignGallerySnapshotTests {
       harnessStage(DesignSceneFixtures.harnessUsageStreamModel(tight: true, longBranch: true)),
       size: NSSize(width: 560, height: 520), name: "harness_usage_footer_long_branch_narrow.png",
       dir: dir)
-    try writePNG(
-      HarnessUsageFooterShotGround(target: DesignSceneFixtures.harnessDraftUsageTarget())
-        .environment(\.chromeTranslucency, ChromeTranslucency()),
-      size: NSSize(width: 800, height: 64), name: "harness_usage_footer_draft.png", dir: dir)
 
     let stream = DesignSceneFixtures.harnessUsageStreamModel()
     let popover = DesignSceneFixtures.harnessUsagePopoverModel(stream: stream)
@@ -67,18 +63,6 @@ extension DesignGallerySnapshotTests {
       },
       size: size, name: "harness_popover_model_blocked_cross.png", dir: dir,
       until: { blockedAnchor.isShown })
-
-    let draftStream = DesignSceneFixtures.harnessUsageStreamModel(usageStore: store)
-    draftStream.popoverAnchorHost.placement = .below
-    let draft = DesignSceneFixtures.harnessDraftModelPopoverModel(usageStore: store)
-    let draftAnchor = HarnessPopoverShotAnchor(stream: draftStream, kind: .model)
-    try writePNG(
-      HarnessPopoverShotStage(
-        anchor: draftAnchor,
-        ground: { HarnessCenteredCardShotGround(stream: draftStream) },
-        card: { HarnessModelPopoverCard(model: draft, maxHeight: $0) }),
-      size: size, name: "harness_popover_model_below_anchor.png", dir: dir,
-      until: { draftAnchor.isShown })
   }
 
   private func renderHarnessOtherPopoverSnapshots(size: NSSize, dir: URL) throws {

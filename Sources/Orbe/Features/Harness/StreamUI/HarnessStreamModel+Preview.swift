@@ -21,6 +21,7 @@ extension HarnessStreamModel {
     contextUsageBySession: [String: HarnessContextUsage] = [:],
     usageStore: HarnessUsageStore? = nil,
     workingLocation: HarnessWorkingLocation? = nil,
+    fresh: PreviewFreshState? = nil,
     actions: HarnessStreamActions = .none,
     localization: LocalizationStore = LocalizationStore(language: .systemDefault)
   ) -> HarnessStreamModel {
@@ -33,13 +34,18 @@ extension HarnessStreamModel {
       activeGroupsByParent: activeGroupsByParent,
       inquiries: inquiries,
       waitsBySession: waitsBySession,
-      approvalPolicy: approvalPolicy,
+      approvalPolicy: fresh?.presentation.approvalPolicy ?? approvalPolicy,
       isApprovalPolicySwitching: isApprovalPolicySwitching,
       hasUnappliedStrictApprovalDowngrade: hasUnappliedStrictApprovalDowngrade,
       previewNow: previewNow,
       previewTurnStartedAt: previewTurnStartedAt,
       contextUsageBySession: contextUsageBySession,
-      workingLocation: workingLocation
+      workingLocation: workingLocation,
+      draftPresentation: fresh?.presentation,
+      isFreshConnecting: fresh?.isConnecting ?? false,
+      isFreshFailure: fresh?.isFailure ?? false,
+      pendingFirstInput: fresh?.pendingFirstInput,
+      connectingStartedAt: fresh?.connectingStartedAt
     )
     let model = HarnessStreamModel(
       preview: source, actions: actions, localization: localization, usageStore: usageStore)
@@ -49,6 +55,20 @@ extension HarnessStreamModel {
     if expandAllLogs {
       model.toggleExpandAllLogs()
     }
+    if let composerDraft = fresh?.composerDraft {
+      model.composer.replaceDraftProgrammatically(composerDraft, discardUndo: true)
+    }
     return model
+  }
+
+  /// 見本の 0 ターン目（ドラフト・初回接続中・初回失敗）の状態。
+  struct PreviewFreshState {
+    var presentation: HarnessDraftPresentation
+    var isConnecting = false
+    var isFailure = false
+    var pendingFirstInput: String?
+    var connectingStartedAt: Date?
+    /// 入力欄に入れておく文。
+    var composerDraft: String?
   }
 }

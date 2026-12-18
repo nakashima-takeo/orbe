@@ -1,29 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// 上限付き挿入順キャッシュ（確定 Markdown・確定 diff 専用）。
-struct HarnessBoundedCache<Key: Hashable, Value> {
-  private let limit: Int
-  private var storage: [Key: Value] = [:]
-  private var order: [Key] = []
-
-  init(limit: Int) {
-    self.limit = max(1, limit)
-  }
-
-  mutating func value(for key: Key, make: () -> Value) -> Value {
-    if let cached = storage[key] { return cached }
-    let created = make()
-    if storage.count >= limit, !order.isEmpty {
-      let oldest = order.removeFirst()
-      storage.removeValue(forKey: oldest)
-    }
-    storage[key] = created
-    order.append(key)
-    return created
-  }
-}
-
 /// ハーネスタブの単一ストリーム画面状態・セッション別展開状態・ターンジャンプ・キャッシュを統括する。
 /// 所有方向を一方向に固定するため `HarnessTabBody` への参照は `weak` とする。
 @MainActor
@@ -51,6 +28,11 @@ final class HarnessStreamModel {
     var previewTurnStartedAt: Date?
     var contextUsageBySession: [String: HarnessContextUsage] = [:]
     var workingLocation: HarnessWorkingLocation?
+    var draftPresentation: HarnessDraftPresentation?
+    var isFreshConnecting = false
+    var isFreshFailure = false
+    var pendingFirstInput: String?
+    var connectingStartedAt: Date?
   }
 
   let rootSessionId = "s1"
@@ -75,6 +57,12 @@ final class HarnessStreamModel {
   var transientHandoffError: String?
 
   var screenMode: HarnessStreamScreenMode = .statePanel(.dormant)
+  /// 0 ターン目（ドラフト・初回接続中・初回失敗）の構成表示。それ以外は `nil`。
+  var draftPresentation: HarnessDraftPresentation?
+  /// 初回入力の接続中か。
+  var isFreshConnecting = false
+  /// 初回接続に失敗して入力待ちか。
+  var isFreshFailure = false
   var sessions: [HarnessStreamSessionSummary] = []
   var inquiries: [HarnessInquiry] = []
   var isLive = false
@@ -125,11 +113,29 @@ final class HarnessStreamModel {
   @ObservationIgnored var streamingMessageItemId: String?
   @ObservationIgnored var serialCounter: UInt64 = 0
   @ObservationIgnored var lastSyncedScreenMode: HarnessStreamScreenMode = .statePanel(.dormant)
+  /// 初回接続中に送った入力（本物の発話が届くまで仮の発話カードとして表示する）。
+  @ObservationIgnored var inFlightFreshFirstInput: String?
+  /// 初回接続の失敗で入力欄へ戻した原文（自動再接続で送り直してよいかの照合に使う）。
+  @ObservationIgnored var recoveredFreshFailureInput: String?
 
   var activeDisplayedSessionId: String { inspectedSessionId ?? rootSessionId }
 
   /// 確認カードを表示中か（ライブかつ問い合わせあり）。
   var hasActiveInquiry: Bool { isLive && !inquiries.isEmpty }
+
+  var isDraft: Bool { screenMode.isDraft }
+
+  /// カード直結ポップオーバーの配置（0 ターン目の中央カードは下、ストリームは上）。
+  var popoverPlacement: HarnessPopoverPlacement { isDraft ? .below : .above }
+
+  /// 入力の編集・送信と、入力に付随する操作（モデル・承認ポリシー・`/` 補完・入力履歴・外部挿入）ができるか。
+  var canCompose: Bool { isLive || isDraft || isFreshFailure }
+
+  /// キーボード（`Esc` 2 回・`⌃C`）で中断できるか。
+  var canInterrupt: Bool { (isLive && hasRunningTurn) || isFreshConnecting }
+
+  /// 停止ボタンを出して中断できるか（確認待ちを含む）。
+  var canStop: Bool { canInterrupt || hasActiveInquiry }
 
   /// 入力欄をマウントするか。確認待ちの間は予約入力を展開したときだけマウントする。
   var showsComposerInput: Bool { !hasActiveInquiry || isComposerExpandedDuringInquiry }
@@ -189,8 +195,8 @@ final class HarnessStreamModel {
 
   func handleBodyChange(_ change: HarnessTabBody.Change) {
     switch change {
-    case .bodyChanged:
-      reloadAll()
+    case .bodyChanged(let recoveredUnsentFirstInput):
+      reloadAll(recoveredUnsentFirstInput: recoveredUnsentFirstInput)
     case .hubEvent(let event):
       handleHubEvent(event)
     }
@@ -269,19 +275,13 @@ final class HarnessStreamModel {
     }
   }
 
-  func handleKeyEquivalent(_ event: NSEvent) -> Bool {
-    guard let action = HarnessStreamKeyAction.keyEquivalent(for: event) else { return false }
-    if action == .toggleModelPalette, event.isARepeat { return true }
-    performKeyAction(action)
-    return true
-  }
-
   func makeSessionStreamData() -> HarnessSessionStreamData {
     let sid = activeDisplayedSessionId
     return HarnessSessionStreamData(
       sessionId: sid,
       meta: displayedSessionMeta,
       items: displayedItems,
+      showsEmptyPlaceholder: !isFreshConnecting && !isFreshFailure && !hasRunningTurn,
       streamingCaretItemId: isDisplayedStreaming ? streamingMessageItemId : nil,
       isStaticPreview: previewNow != nil,
       turnSpine: turnSpine,
@@ -299,20 +299,6 @@ final class HarnessStreamModel {
         self?.consumeScrollRequest(serial: serial, in: sid)
       }
     )
-  }
-
-  func performKeyAction(_ action: HarnessStreamKeyAction) {
-    switch action {
-    case .jumpPreviousTurn: jumpTurn(.previous)
-    case .jumpNextTurn: jumpTurn(.next)
-    case .toggleExpandAllLogs: toggleExpandAllLogs()
-    case .cyclePreviousSession: cycleSession(.previous)
-    case .cycleNextSession: cycleSession(.next)
-    case .toggleModelPalette:
-      guard isLive else { return }
-      composer.disarmInterrupt()
-      openModelPalette()
-    }
   }
 
   @discardableResult
@@ -344,7 +330,7 @@ final class HarnessStreamModel {
   func evacuateOtherInStream() {
     focusCoordinator.evacuateOtherInStream(
       in: boundBody?.hostView,
-      isLive: isLive,
+      canCompose: canCompose,
       hasActiveInquiry: hasActiveInquiry,
       showsComposerInput: showsComposerInput
     )

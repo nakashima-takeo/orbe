@@ -4,7 +4,7 @@ import SwiftUI
 /// `HarnessAnchoredPopoverOverlay` が与える。
 struct HarnessApprovalPolicyPopoverCard: View {
   let model: HarnessApprovalPolicyPaletteModel
-  /// 器に許す最大の高さ。状態帯は上端に固定し、選択肢と案内は残りの高さで内部スクロールする。
+  /// 器に許す最大の高さ。状態帯は上端に固定し、選択肢と案内は残りの高さと `310pt` の小さい方で内部スクロールする。
   let maxHeight: CGFloat
   @FocusState private var focused: Bool
   @State private var listHeight: CGFloat = 0
@@ -58,13 +58,20 @@ struct HarnessApprovalPolicyPopoverCard: View {
       }
       .scrollIndicators(.automatic)
       .frame(
-        height: min(listHeight, max(0, maxHeight - (model.statusBand == nil ? 0 : chromeHeight)))
+        height: min(
+          listHeight, Theme.Layout.harnessPopoverListMaxHeight,
+          max(0, maxHeight - effectiveChromeHeight))
       )
       .onChange(of: model.selectedPolicy) { _, policy in
         guard let policy, model.modality == .keyboard else { return }
         proxy.scrollTo(policy)
       }
     }
+  }
+
+  /// 状態帯の実測高さ（状態帯が消えたあとに古い実測値を引かない）。
+  private var effectiveChromeHeight: CGFloat {
+    model.statusBand == nil ? 0 : chromeHeight
   }
 
   private func row(_ policy: HarnessApprovalPolicy) -> some View {

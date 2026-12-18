@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// 非選択新規ハーネス起動の即時起床、`HarnessTabBody.materialize()` の `.dormant` 専用化と `rebind` 消去、
-/// `retryHarnessConnect(for:)` の全分岐（`.dormant` ガード・`.saved`・`.failed`）と `.conversationNotFound` 自動起動、
+/// `retryHarnessConnect(for:)` の全分岐（`.dormant` ガード・`.saved`・`.failed`）と `.conversationNotFound` のドラフト待機、
 /// および `HarnessConnectFailure` の全種未導入分離・エラー詳細無害化契約を守る。
 ///
 /// 壊れると何が起きるか。非選択起動タブが休眠のまま接続開始されない。遷移済みタブの `materialize()` で
@@ -59,8 +59,8 @@ extension HarnessLaunchAndFirstInputTests {
   }
 
   /// `retryHarnessConnect(for:)` の `.dormant` 抑止・`.saved` 失敗再試行・`.failed` 再試行、
-  /// および `loadAndBindConversation` の `.conversationNotFound` 自動接続を検証する。
-  func testRetryHarnessConnectCoversDormantGuardSavedFailedAndMissingAutoConnect() throws {
+  /// および `loadAndBindConversation` の `.conversationNotFound` が接続せずドラフト待機になることを検証する。
+  func testRetryHarnessConnectCoversDormantGuardSavedFailedAndMissingWaitsInDraft() throws {
     let savedId = UUID()
     let missingId = UUID()
     seedSavedConversation(id: savedId, cwd: repo.root, title: "再開対象")
@@ -105,16 +105,14 @@ extension HarnessLaunchAndFirstInputTests {
     // 2. .saved 失敗 → アダプタ設定後に retryHarnessConnect で .live 復帰。
     try verifySavedAndFatalRetry(tab: savedTab, body: savedBody, in: wc)
 
-    // 3. DB 未発見（.conversationNotFound）の休眠タブ選択 → .fresh() 経由で自動接続して .live 到達。
+    // 3. DB 未発見（.conversationNotFound）の休眠タブ選択 → 接続せず 0 ターン目ドラフトで待機する。
     wc.select(.tab(missingTab))
-    pumpMain(
-      until: {
-        if case .live = missingBody.binding { return true }
-        return false
-      },
-      ".conversationNotFound 後に自動で新規接続が完了する")
-    guard case .live(let autoHub) = missingBody.binding else { return XCTFail(".live でない") }
-    XCTAssertEqual(autoHub.conversationId, missingId.uuidString)
+    pumpMain(until: { missingBody.draftConfig != nil }, ".conversationNotFound 後にドラフトへ着地する")
+    XCTAssertEqual(missingBody.draftConfig?.kind, .claude, "既定 CLI 設定を未明示の初期値に使う")
+    XCTAssertNil(missingBody.connectFailure)
+    XCTAssertFalse(missingBody.isConnecting, "空会話の復元は外部プロセスを起動しない")
+    XCTAssertNil(wc.harnessHubRegistry.activeHub(for: missingId.uuidString))
+    XCTAssertEqual(missingBody.hostView.streamModel?.screenMode, .draft)
   }
 
   private struct RawLocalizedError: LocalizedError {

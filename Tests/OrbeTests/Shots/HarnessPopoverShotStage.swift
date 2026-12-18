@@ -67,38 +67,3 @@ extension HarnessPopoverShotStage where Ground == HarnessTabScreenView {
     self.init(anchor: anchor, ground: { HarnessTabScreenView(model: stream) }, card: card)
   }
 }
-
-/// Usage フッター帯だけをカード幅で置いた地（0 ターン目ドラフトなど、画面全体をまだ組めない状態の帯を見る）。
-struct HarnessUsageFooterShotGround: View {
-  let target: HarnessUsageTarget
-  @Environment(\.chromeTranslucency) private var translucency
-
-  var body: some View {
-    HarnessUsageFooterStrip(target: target, isOpen: false, onTap: {})
-      .padding(.horizontal, Theme.Layout.harnessUsageFooterInset)
-      .frame(maxWidth: Theme.Layout.harnessStreamMaxWidth)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background(translucency.baseFill)
-      .environment(\.localization, LocalizationStore(language: .ja))
-      .environment(\.chromeFontResolver, ChromeFontResolver())
-  }
-}
-
-/// 0 ターン目ドラフトの中央カードを模した地（カードを縦中央に置き、ポップオーバーを直下へ出す）。
-struct HarnessCenteredCardShotGround: View {
-  let stream: HarnessStreamModel
-  @Environment(\.chromeTranslucency) private var translucency
-
-  var body: some View {
-    VStack(spacing: 0) {
-      Spacer(minLength: 0)
-      HarnessComposerCardView(
-        composer: stream.composer, inquiryDock: stream.inquiryDock, stream: stream)
-      Spacer(minLength: 0)
-      Spacer(minLength: 0)
-    }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(translucency.baseFill)
-    .coordinateSpace(.harnessScreen)
-  }
-}

@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// 入力欄直上に浮遊表示する `/` スラッシュ補完ポップアップ（`/model`＋信頼済み有効スキル）。
+/// 入力欄の上（ドラフトではカードの下）に浮遊表示する `/` スラッシュ補完ポップアップ（`/model`＋信頼済み有効スキル）。
 struct HarnessSlashPopupView: View {
   let model: HarnessComposerModel
+  /// 一覧の最大の高さ（画面の残りの高さで縮める）。
+  let maxHeight: CGFloat
 
   @Environment(\.localization) private var localization
   @Environment(\.chromeFontResolver) private var fontResolver
@@ -20,7 +22,7 @@ struct HarnessSlashPopupView: View {
           }
           .padding(Theme.Space.tick)
         }
-        .frame(maxHeight: Theme.Layout.harnessSlashMaxHeight)
+        .frame(maxHeight: maxHeight)
         .fixedSize(horizontal: false, vertical: true)
         .onChange(of: model.slashSelectedIndex) { _, next in
           proxy.scrollTo(next)

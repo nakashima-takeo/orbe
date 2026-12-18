@@ -7,6 +7,8 @@ struct HarnessAnchoredPopoverOverlay<Content: View>: View {
   let kind: HarnessPopoverAnchorKind
   let anchor: HarnessPopoverAnchorGeometry?
   let topSafeInset: CGFloat
+  /// アンカー未取得時の仮置きの配置（画面側の配置と揃える）。
+  var fallbackPlacement: HarnessPopoverPlacement = .above
   let onDismiss: () -> Void
   /// 器の中身。引数は器に許す最大の高さ。
   @ViewBuilder let content: (CGFloat) -> Content
@@ -15,7 +17,7 @@ struct HarnessAnchoredPopoverOverlay<Content: View>: View {
     GeometryReader { proxy in
       let geometry =
         anchor
-        ?? HarnessPopoverLayout.fallbackAnchor(windowSize: proxy.size, placement: .above)
+        ?? HarnessPopoverLayout.fallbackAnchor(windowSize: proxy.size, placement: fallbackPlacement)
       let frame = HarnessPopoverLayout.compute(
         kind: kind, anchor: geometry, windowSize: proxy.size, topSafeInset: topSafeInset)
       ZStack(alignment: .topLeading) {

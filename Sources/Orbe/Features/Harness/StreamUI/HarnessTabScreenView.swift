@@ -1,56 +1,125 @@
 import SwiftUI
 
-/// ハーネスタブのルート画面。6 状態切替・上部バナー・子セッションパンくず・1 セッションストリーム・
-/// 下部の浮遊コンポーザーカードを束ねる。カード直結ポップオーバーのアンカーはこのルートの座標空間で測る。
-/// 透過背景（`translucency.baseFill`）はこのルート 1 箇所のみに敷き、二重 veil を避ける。
+/// ハーネスタブのルート画面。中央状態パネルか、ドラフトとストリームが共有する単一の骨格
+/// （上側領域・浮遊コンポーザーカード・ドラフトの下側領域）を描く。ドラフトとストリームでカードを同じ構造位置に置き、
+/// 切替で入力欄（取り消し履歴・キャレット・焦点）を作り直さない。`/` 補完とカード直結ポップオーバーの
+/// アンカーはこのルートの座標空間で測る。透過背景（`translucency.baseFill`）はこのルート 1 箇所のみに敷く。
 struct HarnessTabScreenView: View {
   let model: HarnessStreamModel
 
   @Environment(\.chromeTranslucency) private var translucency
+  @Environment(\.localization) private var localization
 
   var body: some View {
-    VStack(spacing: 0) {
-      switch model.screenMode {
-      case .statePanel(let panelKind):
+    Group {
+      if case .statePanel(let panelKind) = model.screenMode {
         HarnessTabStateView(kind: panelKind, actions: model.actions)
           .background {
             HarnessFocusRegionAnchor(
               region: .statePanel, focusCoordinator: model.focusCoordinator)
           }
-      case .stream(let banner):
-        if let banner = banner ?? model.transientHandoffBanner {
-          HarnessStreamBannerView(
-            banner: banner, actions: model.actions,
-            onDismissTransientError: { model.clearTransientHandoffError() }
-          )
-          .background {
-            HarnessFocusRegionAnchor(region: .banner, focusCoordinator: model.focusCoordinator)
-          }
-        }
-        if !model.breadcrumbs.isEmpty {
-          HarnessBreadcrumbBar(crumbs: model.breadcrumbs) { target in
-            model.inspectSession(target)
-          }
-        }
-        HarnessSessionStreamView(data: model.makeSessionStreamData())
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .overlay(alignment: .trailing) {
-            HarnessTurnSpineOverlayView(
-              spine: model.turnSpine,
-              isStaticPreview: model.previewNow != nil,
-              onSelectTurn: { model.jumpToTurn(index: $0) })
-          }
-          .background {
-            HarnessFocusRegionAnchor(region: .stream, focusCoordinator: model.focusCoordinator)
-          }
-        HarnessComposerCardView(
-          composer: model.composer, inquiryDock: model.inquiryDock, stream: model
-        )
-        .zIndex(2)
+      } else {
+        composeScreen
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(translucency.baseFill)
     .coordinateSpace(.harnessScreen)
+  }
+
+  private var composeScreen: some View {
+    VStack(spacing: 0) {
+      if case .stream(let connectionBanner) = model.screenMode {
+        streamRegion(banner: connectionBanner ?? model.transientHandoffBanner)
+      } else {
+        Spacer(minLength: Theme.Layout.harnessDraftMinVerticalPad)
+        Text(localization.string(.harnessDraftHeading))
+          .font(Font.theme.harnessDraftHeading)
+          .foregroundStyle(Color.theme.textPrimary)
+          .padding(.bottom, Theme.Layout.harnessDraftHeadingGap)
+      }
+      HarnessComposerCardView(
+        composer: model.composer, inquiryDock: model.inquiryDock, stream: model
+      )
+      .zIndex(2)
+      if model.isDraft {
+        HarnessDraftFooterControlsView(model: model)
+        Spacer(minLength: Theme.Layout.harnessDraftMinVerticalPad)
+        Color.clear.frame(maxHeight: Theme.Layout.harnessDraftVisualBalanceOffset)
+      }
+    }
+    .overlayPreferenceValue(HarnessComposerInputAnchorKey.self) { anchor in
+      GeometryReader { proxy in
+        slashPopupLayer(
+          placement: anchor.flatMap {
+            HarnessSlashPopupPlacement.make(
+              input: proxy[$0], screenHeight: proxy.size.height, opensBelow: model.isDraft)
+          },
+          hasAnchor: anchor != nil)
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func streamRegion(banner: HarnessStreamBanner?) -> some View {
+    if let banner {
+      HarnessStreamBannerView(
+        banner: banner, actions: model.actions, composer: model.composer,
+        onRetryFreshSubmit: { model.submitComposer() },
+        onDismiss: { action in
+          switch action {
+          case .dismissTransientError: model.clearTransientHandoffError()
+          case .returnToDraft: model.returnToDraft()
+          }
+        }
+      )
+      .background {
+        HarnessFocusRegionAnchor(region: .banner, focusCoordinator: model.focusCoordinator)
+      }
+    }
+    if !model.breadcrumbs.isEmpty {
+      HarnessBreadcrumbBar(crumbs: model.breadcrumbs) { target in
+        model.inspectSession(target)
+      }
+    }
+    HarnessSessionStreamView(data: model.makeSessionStreamData())
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .overlay(alignment: .trailing) {
+        HarnessTurnSpineOverlayView(
+          spine: model.turnSpine,
+          isStaticPreview: model.previewNow != nil,
+          onSelectTurn: { model.jumpToTurn(index: $0) })
+      }
+      .background {
+        HarnessFocusRegionAnchor(region: .stream, focusCoordinator: model.focusCoordinator)
+      }
+  }
+
+  /// `/` 補完。余白が最小高に満たず配置できない間は描かず、入力欄のキー操作も補完へ渡さない。
+  @ViewBuilder
+  private func slashPopupLayer(placement: HarnessSlashPopupPlacement?, hasAnchor: Bool) -> some View
+  {
+    Color.clear
+      .allowsHitTesting(false)
+      .onChange(of: hasAnchor && placement == nil, initial: true) { _, suppressed in
+        model.composer.setSlashPopupDisplaySuppressed(suppressed)
+      }
+    if let placement {
+      HarnessSlashPopupView(model: model.composer, maxHeight: placement.maxHeight)
+        .frame(
+          width: placement.frame.width, height: placement.frame.height,
+          alignment: placement.alignment
+        )
+        .offset(x: placement.frame.minX, y: placement.frame.minY)
+    }
+  }
+}
+
+/// `/` 補完を開いている入力欄（ドラフトではカード外枠）の外接矩形。画面ルートで補完を重ねる位置合わせに使う。
+struct HarnessComposerInputAnchorKey: PreferenceKey {
+  static let defaultValue: Anchor<CGRect>? = nil
+
+  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+    value = value ?? nextValue()
   }
 }

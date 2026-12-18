@@ -157,9 +157,11 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     XCTAssertEqual(recorder.events.count, 1, "beginConnectTask は .bodyChanged を 1 回だけ通知する")
 
     recorder.events.removeAll()
-    body.resumeTask = Task { _ = await gate.wait(resumeOnCancel: true) }
-    XCTAssertTrue(recorder.events.isEmpty, "isConnecting が true のままの resumeTask 再代入は通知しない")
+    body.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
+    XCTAssertEqual(recorder.events.count, 1, "接続中の世代交代（取消＋再開始）も .bodyChanged 1 回へ集約する")
+    XCTAssertTrue(body.isConnecting)
 
+    recorder.events.removeAll()
     body.cancelResumeTask()
     XCTAssertEqual(recorder.events.count, 1, "cancelResumeTask は .bodyChanged を 1 回だけ通知する")
 

@@ -67,7 +67,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
       window: window, stream: stream, hub: hub, composer: composer)
   }
 
-  /// 接続完了（`.fresh` → `.live`）は `ownsKeyRouting && firstResponder === hostView` のときのみ
+  /// 接続完了（初回接続中 → `.live`）は `ownsKeyRouting && firstResponder === hostView` のときのみ
   /// 入力欄へ自動着地し、オーバーレイ表示中・右シートブラウザ焦点中は焦点を奪わない。
   /// タブ閉鎖時は `focusTarget` と中断アームタイマーが確実に解放される。
   func testLiveLandingRespectsOwnsKeyRoutingAndDetachClearsFocusTargetAndTimers() throws {
@@ -80,10 +80,16 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
 
     try verifyLiveLandingBlockedDuringOverlayAndRightSheet(wc: wc, window: window, dir: dir)
 
-    // 2. 前面＋hostView 焦点中の接続完了は入力欄へ自動着地する。
+    // 2. 前面＋hostView 焦点中の接続完了（初回接続中 → .live の入力可能化）は入力欄へ自動着地する。
     let tab2 = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body2 = try XCTUnwrap(tab2.harnessBody)
     let stream2 = try XCTUnwrap(body2.hostView.streamModel)
+    let connectGate = AsyncGate()
+    defer { connectGate.release() }
+    body2.beginConnectTask(pendingFirstInput: "接続完了で送る依頼") { _ in
+      Task { _ = await connectGate.wait(resumeOnCancel: true) }
+    }
+    XCTAssertFalse(stream2.canCompose, "前提: 初回接続中は入力できない")
     flush(window)
     window.makeFirstResponder(body2.hostView)
     XCTAssertTrue(body2.hostView.ownsKeyRouting)
@@ -105,6 +111,9 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
       },
       timeout: Support.timeout,
       "ownsKeyRouting && firstResponder === hostView の接続完了で入力欄へ自動着地する")
+    XCTAssertEqual(
+      stream2.focusCoordinator.composerTextView?.isEditable, true,
+      "入力不可から入力可へ変わった入力欄は、着地の時点で編集可能になっている")
 
     // 3. detachForClose で focusTarget と中断アームタイマーが解放される。
     _ = stream2.composer.handleInterruptEscape()

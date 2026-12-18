@@ -81,23 +81,29 @@ extension WindowControllerHarnessSettingsTests {
     }
   }
 
+  /// 新規ハーネスタブは最初の送信で接続するため、初回入力付きで開き、その 1 ターンの完了まで待つ。
   private func launchAndAwaitLiveHub(wc: WindowController, cwd: String) throws -> HarnessHub {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: cwd, firstInput: nil, selects: true))
+      wc.launchHarnessTab(workspaceIndex: 0, cwd: cwd, firstInput: "!say ready", selects: true))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     pumpMain(
-      until: { body.hostView.streamModel?.liveHub != nil },
+      until: {
+        guard let hub = body.hostView.streamModel?.liveHub else { return false }
+        return HarnessEngineTestSupport.outcomeCount(in: hub) >= 1
+      },
       timeout: HarnessEngineTestSupport.timeout,
-      "新規ハーネスタブのライブ接続完了")
+      "新規ハーネスタブのライブ接続と初回ターンの完了")
     return try XCTUnwrap(body.hostView.streamModel?.liveHub)
   }
 
   private func querySessionMode(in hub: HarnessHub) throws -> String {
     let before = HarnessEngineTestSupport.outcomeCount(in: hub)
+    let earlier = HarnessEngineTestSupport.messages(in: hub, sessionId: "s1")
     hub.submitHuman("!session-info")
     HarnessEngineTestSupport.waitForOutcomes(in: hub, atLeast: before + 1)
-    let raw = HarnessEngineTestSupport.messages(in: hub, sessionId: "s1")
+    let raw = String(
+      HarnessEngineTestSupport.messages(in: hub, sessionId: "s1").dropFirst(earlier.count))
     let obj = try XCTUnwrap(HarnessJSONValue.parse(line: Data(raw.utf8))?.objectValue)
     return try XCTUnwrap(obj["mode"]?.stringValue)
   }

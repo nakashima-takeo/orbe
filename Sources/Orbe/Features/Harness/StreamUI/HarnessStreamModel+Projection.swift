@@ -2,13 +2,19 @@ import Foundation
 
 /// `HarnessStreamModel` の状態投影・確定／進行中分離更新・分離キャッシュ・パンくず算出。
 extension HarnessStreamModel {
-  func reloadAll() {
+  /// 全状態を投影し直す。`recoveredUnsentFirstInput` は接続の失敗・中断で戻った未送信の初回入力で、
+  /// 同じ投影の中で入力欄へ戻す（画面モードの切替と入力欄の内容を同一ターンで揃える）。
+  func reloadAll(recoveredUnsentFirstInput: String? = nil) {
     let before = captureRuntimeSyncBefore()
     if let preview = previewSource {
       screenMode = preview.screenMode
+      applyFreshState(
+        presentation: preview.draftPresentation, isConnecting: preview.isFreshConnecting,
+        isFailure: preview.isFreshFailure, pendingFirstInput: preview.pendingFirstInput)
       sessions = preview.sessions.sorted { $0.seq < $1.seq }
       inquiries = preview.inquiries
       applyRuntimeFlagsAndChildModels()
+      applyRecoveredUnsentFirstInput(recoveredUnsentFirstInput)
       _ = resetInspectedSessionIfMissing()
       pendingMarkdownSlot = nil
       syncAllLiveProgress()
@@ -18,15 +24,19 @@ extension HarnessStreamModel {
       return
     }
     guard let body = boundBody, !body.isClosed else {
+      applyFreshState(
+        presentation: nil, isConnecting: false, isFailure: false, pendingFirstInput: nil)
       applyRuntimeFlagsAndChildModels()
       clearStreamContent()
       finishRuntimeSync(from: before)
       return
     }
     screenMode = deriveScreenMode(from: body)
+    applyFreshState(from: body)
     sessions = deriveSessions(from: body)
     inquiries = liveHub?.inquiries ?? []
     applyRuntimeFlagsAndChildModels()
+    applyRecoveredUnsentFirstInput(recoveredUnsentFirstInput)
     _ = resetInspectedSessionIfMissing()
     pendingMarkdownSlot = nil
     syncAllLiveProgress()
@@ -120,21 +130,36 @@ extension HarnessStreamModel {
 
   /// 確定末尾と進行中先頭を合成して単一表示列を差し替える。除去・置換される選択可能サブツリーがあれば
   /// 差し替え直前にストリーム内の焦点を退避し、可視追跡は残存するアイテム ID だけに絞る。
+  /// 初回接続中から本物の発話が届くまでは、送った初回入力を仮の発話カードとして末尾へ合成する。
   func rebuildDisplayedItems() {
     let sid = activeDisplayedSessionId
     let composed = HarnessStreamEntryMapper.composeDisplayedItems(
       committed: committedProjection, pending: pendingProjection)
+    let isRunning = liveHub?.hasRunningTurn ?? hasRunningTurn
+    let keepsInFlightInput =
+      isFreshConnecting
+      || (isLive && isRunning && committedProjection.turnAnchorIDs.isEmpty)
+    if !keepsInFlightInput {
+      inFlightFreshFirstInput = nil
+    }
+    var items = composed.items
+    if sid == rootSessionId, let inFlight = inFlightFreshFirstInput {
+      items.append(
+        HarnessStreamItem(
+          id: Self.freshPendingInputItemId, turnIndex: nil, isTurnAnchor: false,
+          kind: .userTurn(skill: nil, text: inFlight)))
+    }
     if HarnessStreamEntryMapper.needsStreamFocusEvacuation(
-      previous: displayedItems, next: composed.items,
+      previous: displayedItems, next: items,
       isExpanded: { isLogExpanded($0, in: sid) })
     {
       evacuateOtherInStream()
     }
     streamingMessageItemId = composed.streamingMessageItemId
-    if displayedItems != composed.items {
-      displayedItems = composed.items
+    if displayedItems != items {
+      displayedItems = items
     }
-    scrollTracker(for: sid).visibleItemIDs.formIntersection(composed.items.map(\.id))
+    scrollTracker(for: sid).visibleItemIDs.formIntersection(items.map(\.id))
     syncTurnSpine()
   }
 
@@ -166,6 +191,7 @@ extension HarnessStreamModel {
   }
 
   private func clearStreamContent() {
+    inFlightFreshFirstInput = nil
     displayedSessionMeta = nil
     displayedItems = []
     displayedTurnAnchorIDs = []
@@ -196,6 +222,12 @@ extension HarnessStreamModel {
         model: current.model,
         repoName: resolvedRepoName()
       )
+    } else if isFreshConnecting, sid == rootSessionId, let draft = draftPresentation,
+      let kind = draft.kind
+    {
+      displayedSessionMeta = HarnessSessionMeta(
+        sessionId: rootSessionId, role: nil, kind: kind, model: draft.effectiveModel,
+        repoName: resolvedRepoName())
     } else {
       displayedSessionMeta = nil
     }

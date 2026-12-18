@@ -202,7 +202,8 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     let banner = try XCTUnwrap(model.transientHandoffBanner)
     XCTAssertEqual(banner.tone, .danger)
     XCTAssertEqual(banner.message, .raw("切替失敗 詳細"))
-    XCTAssertEqual(banner.primaryAction, .dismissTransientError)
+    XCTAssertNil(banner.primaryAction)
+    XCTAssertEqual(banner.dismissAction, .dismissTransientError, "閉じる操作は右端 × のスロットに置く")
     model.clearTransientHandoffError()
     XCTAssertNil(model.transientHandoffBanner)
   }
