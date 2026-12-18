@@ -53,21 +53,29 @@ struct HarnessContextRingView: View {
   }
 }
 
-/// 代表プールの残量を `5h 82% · 週 64%` の 1 行で示す（モデルポップオーバーの見出し右端）。
+/// Usage の指標同士を区切る 1px の縦線（フッター帯の `ctx | 5h | 7d`・モデルポップオーバー見出し右の `5h | 7d`）。
+struct HarnessUsageDivider: View {
+  var body: some View {
+    Rectangle()
+      .fill(Color.theme.surface2)
+      .frame(width: Theme.Stroke.hairline, height: Theme.Layout.harnessUsageDividerHeight)
+  }
+}
+
+/// 代表プールの使用率を `5h 14% | 7d 88%` の 1 行で示す（モデルポップオーバーの見出し右端）。
 struct HarnessQuotaInlineText: View {
   let pool: HarnessQuotaPool
-  @Environment(\.localization) private var l10n
 
   var body: some View {
-    HStack(spacing: 0) {
+    HStack(spacing: Theme.Layout.harnessUsageInlineGap) {
       if let five = pool.fiveHour {
-        part(.harnessUsageFiveHourShort, five)
+        part(.fiveHour, five)
       }
       if pool.fiveHour != nil, pool.weekly != nil {
-        Text(" · ").foregroundStyle(Color.theme.textMuted)
+        HarnessUsageDivider()
       }
       if let weekly = pool.weekly {
-        part(.harnessUsageWeeklyShort, weekly)
+        part(.weekly, weekly)
       }
     }
     .font(Font.theme.harnessPopoverSectionMeta)
@@ -75,9 +83,12 @@ struct HarnessQuotaInlineText: View {
     .fixedSize()
   }
 
-  private func part(_ label: L10nKey, _ window: HarnessQuotaWindow) -> some View {
-    Text("\(l10n.string(label)) \(HarnessUsagePresentation.remainingPercent(window))%")
-      .foregroundStyle(
-        HarnessUsagePresentation.quotaTone(window).color(normal: Color.theme.textMuted))
+  private func part(_ slot: HarnessQuotaPool.Slot, _ window: HarnessQuotaWindow) -> some View {
+    Text(
+      verbatim:
+        "\(HarnessUsagePresentation.windowLabel(slot)) \(HarnessUsagePresentation.usedPercent(window))%"
+    )
+    .foregroundStyle(
+      HarnessUsagePresentation.quotaTone(window).color(normal: Color.theme.textMuted))
   }
 }

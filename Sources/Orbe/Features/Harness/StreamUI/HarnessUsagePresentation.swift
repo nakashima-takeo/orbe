@@ -7,7 +7,7 @@ enum HarnessUsageTone: Equatable, Sendable {
   case danger
 }
 
-/// コンテキスト使用量・プラン残量の閾値判定と、ロケール非依存の数値・時間整形を担う純粋ヘルパ。
+/// コンテキスト使用量・プラン使用率の閾値判定と、ロケール非依存の枠名・数値・時間整形を担う純粋ヘルパ。
 enum HarnessUsagePresentation {
   /// コンテキスト使用率のトーン（`>= 90%` 危険、`70%...89%` 警告）。
   static func contextTone(percent: Int) -> HarnessUsageTone {
@@ -16,17 +16,25 @@ enum HarnessUsagePresentation {
     return .normal
   }
 
-  /// 残量表示に使う整数パーセント（残量不明で超過のときは 0）。
-  static func remainingPercent(_ window: HarnessQuotaWindow) -> Int {
-    window.remainingPercent ?? 0
+  /// 使用率表示に使う整数パーセント（計測値が無く超過状態なら 100、それ以外は 0）。
+  static func usedPercent(_ window: HarnessQuotaWindow) -> Int {
+    window.usedPercent ?? (window.status == .exceeded ? 100 : 0)
   }
 
-  /// プラン残量のトーン（`<= 5%` または超過で危険、`6%...20%` または警告状態で警告）。
+  /// プラン使用率のトーン（`>= 95%` または超過で危険、`80%...94%` または警告状態で警告）。
   static func quotaTone(_ window: HarnessQuotaWindow) -> HarnessUsageTone {
-    let percent = remainingPercent(window)
-    if window.status == .exceeded || percent <= 5 { return .danger }
-    if window.status == .warning || percent <= 20 { return .warning }
+    let percent = usedPercent(window)
+    if window.status == .exceeded || percent >= 95 { return .danger }
+    if window.status == .warning || percent >= 80 { return .warning }
     return .normal
+  }
+
+  /// 枠の表示名（UI 言語に依らず `5h` / `7d`）。
+  static func windowLabel(_ slot: HarnessQuotaPool.Slot) -> String {
+    switch slot {
+    case .fiveHour: "5h"
+    case .weekly: "7d"
+    }
   }
 
   /// トークン数（`64.2k` / `200k` / `1.2M`。`.0` は省く）。

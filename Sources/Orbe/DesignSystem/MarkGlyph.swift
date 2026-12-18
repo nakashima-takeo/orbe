@@ -47,6 +47,8 @@ enum MarkGlyphKind: Equatable {
   case trash
   /// リポジトリ（綴じた本）。viewBox 16×16。
   case repository
+  /// フォルダ（つまみ付きの角丸の箱）。viewBox 16×16。
+  case folder
   /// 左向きのシェブロン（複数問い合わせの戻る操作）。viewBox 12×12。
   case chevronLeft
   /// 右向きのシェブロン（折りたたみ閉・パンくず区切り）。viewBox 12×12。
@@ -73,8 +75,8 @@ enum MarkGlyphKind: Equatable {
     case .warning, .errorCircle, .plus, .chevronLeft, .chevronRight, .chevronDown, .search,
       .refresh:
       CGSize(width: 12, height: 12)
-    case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .gear,
-      .history:
+    case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .folder,
+      .gear, .history:
       CGSize(width: 16, height: 16)
     }
   }
@@ -87,7 +89,7 @@ enum MarkGlyphKind: Equatable {
     case .openOut, .arrowLeft, .arrowRight, .arrowUp: 1.2
     case .refresh: 1.1
     case .plus, .branch, .terminal, .issue: 1.5
-    case .list, .remote, .pullRequest, .trash, .repository, .chevronLeft, .chevronRight,
+    case .list, .remote, .pullRequest, .trash, .repository, .folder, .chevronLeft, .chevronRight,
       .chevronDown, .gear, .history:
       1.4
     }
@@ -136,7 +138,8 @@ enum MarkGlyphKind: Equatable {
       return [[p(4.5, 2.5), p(8, 6), p(4.5, 9.5)]]
     case .chevronDown:
       return [[p(2.5, 4.5), p(6, 8), p(9.5, 4.5)]]
-    case .warning, .errorCircle, .branch, .issue, .pullRequest, .gear, .history, .search, .refresh:
+    case .warning, .errorCircle, .branch, .issue, .pullRequest, .folder, .gear, .history, .search,
+      .refresh:
       return []
     }
   }
@@ -177,6 +180,8 @@ enum MarkGlyphKind: Equatable {
       path.addEllipse(in: CGRect(x: 7.3 * k, y: 7.3 * k, width: 1.4 * k, height: 1.4 * k))
     case .pullRequest:
       Self.addPullRequest(to: &path, scale: k)
+    case .folder:
+      Self.addFolder(to: &path, scale: k)
     case .gear:
       path = Self.gearPath(scale: k)
     case .history:
@@ -211,6 +216,22 @@ enum MarkGlyphKind: Equatable {
     path.move(to: CGPoint(x: 9.4 * k, y: 2.3 * k))
     path.addLine(to: CGPoint(x: 7.8 * k, y: 3.8 * k))
     path.addLine(to: CGPoint(x: 9.4 * k, y: 5.3 * k))
+  }
+
+  /// 左上につまみを持つ角丸の箱（角は半径 1.3 相当の 2 次曲線）。
+  private static func addFolder(to path: inout Path, scale k: CGFloat) {
+    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+    path.move(to: p(2.2, 4.5))
+    path.addQuadCurve(to: p(3.5, 3.2), control: p(2.2, 3.2))
+    path.addLine(to: p(6.1, 3.2))
+    path.addLine(to: p(7.4, 4.5))
+    path.addLine(to: p(12.5, 4.5))
+    path.addQuadCurve(to: p(13.8, 5.8), control: p(13.8, 4.5))
+    path.addLine(to: p(13.8, 11.8))
+    path.addQuadCurve(to: p(12.5, 13.1), control: p(13.8, 13.1))
+    path.addLine(to: p(3.5, 13.1))
+    path.addQuadCurve(to: p(2.2, 11.8), control: p(2.2, 13.1))
+    path.closeSubpath()
   }
 
   private static func addSearch(to path: inout Path, scale k: CGFloat) {

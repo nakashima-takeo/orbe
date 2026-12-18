@@ -174,7 +174,7 @@ extension DesignSceneFixtures {
           )
         ),
         .message(
-          text: "現在のターンは開始時のモードのまま継続中です。次ターンから `毎回確認` が適用されます。"),
+          text: "現在のターンは開始時のモードのまま継続中です。次ターンから `Ask` が適用されます。"),
       ]
     ]
     let model = HarnessStreamModel.preview(
@@ -218,9 +218,9 @@ extension DesignSceneFixtures {
         .autoApproved(title: "Bash swift test --filter HarnessEngineTests"),
         .message(
           text: """
-            この会話は `すべて許可` へ切り替えられ、保留中の許可要求も自動承認して続行しました。
-            - ツールバーに警告アイコン付きの赤系ピルが表示されます。
-            - クリックすると承認ポリシーパレットからいつでも `自動判定` や `毎回確認` へ戻せます。
+            この会話は `Allow all` へ切り替えられ、保留中の許可要求も自動承認して続行しました。
+            - ツールバーにアンバーのピルが表示されます。
+            - クリックすると承認ポリシーポップオーバーからいつでも `Auto` や `Ask` へ戻せます。
             """),
       ]
     ]

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 詳細 Usage ポップオーバー（コンテキストと全 3 CLI の残量）。中身は `HarnessUsagePopoverCard` が
+/// 詳細 Usage ポップオーバー（コンテキストと全 3 CLI の使用量）。中身は `HarnessUsagePopoverCard` が
 /// `target` から末端で読む。
 @MainActor
 @Observable
@@ -19,7 +19,7 @@ final class HarnessUsagePopoverModel {
 
   func focus() { focusToken &+= 1 }
 
-  /// 全 3 CLI の残量を間隔判定なしで取り直す。
+  /// 全 3 CLI の使用量を間隔判定なしで取り直す。
   func refresh() {
     target.usageStore?.refresh(force: true)
   }

@@ -28,7 +28,7 @@ final class StubHarnessUsageProvider: HarnessUsageProvider, @unchecked Sendable 
   }
 }
 
-/// プラン残量ストアの同期前処理・更新間隔・重複抑止・取消・終了回収・通知適用を守る。
+/// プラン使用量ストアの同期前処理・更新間隔・重複抑止・取消・終了回収・通知適用を守る。
 ///
 /// 壊れると何が起きるか: タブを開くたびに CLI を起動し続ける。未接続の `claude` や回収中のアダプタで
 /// 読み込み表示が出たまま消えない。設定変更前の古い結果が後から書き戻される。終了時に取得プロセスが残る。
@@ -47,12 +47,12 @@ final class HarnessUsageStoreTests: OrbeTestCase {
 
   private func pool(
     _ id: String,
-    remaining: Double = 0.5,
+    used: Double = 0.5,
     resetsAt: Date? = nil
   ) -> HarnessQuotaPool {
     HarnessQuotaPool(
       id: id, label: nil,
-      fiveHour: HarnessQuotaWindow(remainingFraction: remaining, resetsAt: resetsAt, status: nil),
+      fiveHour: HarnessQuotaWindow(usedFraction: used, resetsAt: resetsAt, status: nil),
       weekly: nil)
   }
 
@@ -97,7 +97,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(provider.callCount, 2)
   }
 
-  /// 確定した `.unavailable` は TTL の間キャッシュし、一時失敗は 30 秒後に再試行する。失敗しても既存の残量は残す。
+  /// 確定した `.unavailable` は TTL の間キャッシュし、一時失敗は 30 秒後に再試行する。失敗しても既存の使用量は残す。
   func testUnavailableIsCachedAndFailureRetriesAfterCooldown() {
     let provider = StubHarnessUsageProvider()
     provider.outcomes.set([.codex: .unavailable])
@@ -114,7 +114,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
 
     provider.outcomes.set([.codex: .failed])
     finish(store.refresh(kinds: [.codex]))
-    XCTAssertEqual(store.quota(for: .codex).state, .loaded, "一時失敗では既存の残量を消さない")
+    XCTAssertEqual(store.quota(for: .codex).state, .loaded, "一時失敗では既存の使用量を消さない")
     XCTAssertEqual(store.quota(for: .codex).pools.map(\.id), ["codex"])
 
     uptime += 29
@@ -250,7 +250,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     ])
     store.handleSignal(.quotaStatusUpdated(kind: .claude, status: status))
     XCTAssertEqual(store.quota(for: .claude).state, .loaded)
-    XCTAssertEqual(store.quota(for: .claude).pools.first?.fiveHour?.remainingPercent, 60)
+    XCTAssertEqual(store.quota(for: .claude).pools.first?.fiveHour?.usedPercent, 40)
 
     store.handleSignal(
       .claudeRateLimitReceived(
@@ -259,8 +259,8 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     )
     let pools = store.quota(for: .claude).pools
     XCTAssertEqual(pools.map(\.id), ["plan"])
-    XCTAssertEqual(pools.first?.fiveHour?.remainingPercent, 60, "既存の 5 時間枠を保持する")
-    XCTAssertEqual(pools.first?.weekly?.remainingPercent, 10)
+    XCTAssertEqual(pools.first?.fiveHour?.usedPercent, 40, "既存の 5 時間枠を保持する")
+    XCTAssertEqual(pools.first?.weekly?.usedPercent, 90)
 
     store.handleSignal(.quotaStatusUpdated(kind: .codex, status: HarnessACPQuotaStatus(pools: [])))
     XCTAssertEqual(store.quota(for: .codex).state, .unavailable)

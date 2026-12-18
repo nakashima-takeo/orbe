@@ -91,7 +91,8 @@ extension DesignSceneFixtures {
       expandAllLogs: expandAllLogs,
       previewNow: designOpenedAt,
       previewTurnStartedAt: harnessPreviewTurnStartedAt,
-      usageStore: usageStore
+      usageStore: usageStore,
+      workingLocation: harnessWorkingLocation()
     )
   }
 

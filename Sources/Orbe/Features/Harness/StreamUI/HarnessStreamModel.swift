@@ -50,6 +50,7 @@ final class HarnessStreamModel {
     /// プレビューセッションのターン開始時刻（経過秒の決定論的描画用）。
     var previewTurnStartedAt: Date?
     var contextUsageBySession: [String: HarnessContextUsage] = [:]
+    var workingLocation: HarnessWorkingLocation?
   }
 
   let rootSessionId = "s1"
@@ -58,7 +59,7 @@ final class HarnessStreamModel {
   let focusCoordinator = HarnessFocusCoordinator()
   let inquiryDock = HarnessInquiryDockModel()
   let composer = HarnessComposerModel()
-  /// 3 CLI のプラン残量（アプリ全体で共有。プレビューでは `nil`）。
+  /// 3 CLI のプラン使用量（アプリ全体で共有。プレビューでは `nil`）。
   let usageStore: HarnessUsageStore?
 
   @ObservationIgnored private weak var body: HarnessTabBody?
@@ -102,6 +103,8 @@ final class HarnessStreamModel {
   private(set) var isComposerExpandedDuringInquiry = false
   /// 表示中セッションのコンテキスト使用量。高頻度に変わるため確定履歴・進行中表示とは独立に更新する（非ライブ時は `nil`）。
   private(set) var displayedContextUsage: HarnessContextUsage?
+  /// 作業場所（フォルダ・ブランチ）。`refreshWorkingLocation()` の契機でだけ読み直す。
+  private(set) var workingLocation: HarnessWorkingLocation?
 
   @ObservationIgnored var liveProgressById: [String: HarnessSessionLiveProgress] = [:]
   @ObservationIgnored var scrollTrackers: [String: HarnessSessionScrollTracker] = [:]
@@ -198,6 +201,19 @@ final class HarnessStreamModel {
     serialCounter &+= 1
     inquiryFocusRequest = HarnessInquiryFocusRequest(sessionId: sessionId, serial: serialCounter)
     handleDockFocusViewAttached()
+  }
+
+  /// 作業場所を読み直し、値が変わったときだけ更新する。初期表示・会話の差し替え・ターン完了・タブ選択・前面復帰で呼び、
+  /// 高頻度の使用量通知やストリーミングでは呼ばない（`git checkout` への追従はこの契機の粒度で足りる）。
+  func refreshWorkingLocation() {
+    let next =
+      if let preview = previewSource {
+        preview.workingLocation
+      } else {
+        HarnessWorkingLocation.resolve(cwd: resolvedCwdPath())
+      }
+    guard next != workingLocation else { return }
+    workingLocation = next
   }
 
   func inspectSession(_ sessionId: String?) {

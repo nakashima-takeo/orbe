@@ -327,7 +327,7 @@ final class HarnessInquiryDockModel {
 }
 
 extension HarnessInquiryDockModel {
-  /// 許可確認ドックから「この会話はすべて許可で続ける」へ昇格する（350ms 誤クリック保護・切替中一元抑止・ID 錨エラー帰属）。
+  /// 許可確認ドックから「この会話は Allow all で続ける」へ昇格する（350ms 誤クリック保護・切替中一元抑止・ID 錨エラー帰属）。
   func elevateToNoConfirmationFromClick(inquiryId: String) {
     guard !isApprovalPolicyBusy, let stream, stream.isLive, stream.approvalPolicy != .never else {
       return

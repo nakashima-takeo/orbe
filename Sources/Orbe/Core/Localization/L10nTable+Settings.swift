@@ -208,9 +208,9 @@ extension L10n {
     .settingsHarnessApprovalPolicyBreadcrumb: (
       "‹ ハーネスの承認ポリシー", "‹ Harness Approval Policy"
     ),
-    .harnessApprovalPolicyAsk: ("毎回確認", "Ask"),
-    .harnessApprovalPolicyAuto: ("自動判定", "Auto"),
-    .harnessApprovalPolicyNever: ("すべて許可", "Allow all"),
+    .harnessApprovalPolicyAsk: ("Ask", "Ask"),
+    .harnessApprovalPolicyAuto: ("Auto", "Auto"),
+    .harnessApprovalPolicyNever: ("Allow all", "Allow all"),
     .harnessApprovalPolicyAskDesc: ("ツール実行の前に毎回確認", "Confirm before every tool action"),
     .harnessApprovalPolicyAutoDesc: ("安全な操作のみ自動で許可", "Auto-approve safe actions only"),
     .harnessApprovalPolicyNeverDesc: (

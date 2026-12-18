@@ -35,7 +35,9 @@ final class HarnessTabHostView: NSView {
     hasInstalledContent = true
   }
 
+  /// タブ選択・クリックでの焦点の着地。作業場所（フォルダ・ブランチ）もこの契機で読み直す。
   func focus(in window: NSWindow) {
+    streamModel?.refreshWorkingLocation()
     window.makeFirstResponder(focusTarget?() ?? self)
   }
 

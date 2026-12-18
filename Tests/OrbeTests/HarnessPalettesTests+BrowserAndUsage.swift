@@ -124,7 +124,7 @@ extension HarnessPalettesTests {
     wc.showHarnessUsagePopover(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessUsagePopover, "過去ログ閲覧中も Usage ポップオーバーを開ける")
     let state = try XCTUnwrap(wc.model.harnessUsagePopover).target.readState()
-    XCTAssertEqual(state.activeKind, .codex, "過去ログの CLI の残量を示す")
+    XCTAssertEqual(state.activeKind, .codex, "過去ログの CLI の使用量を示す")
     XCTAssertNil(state.contextUsage, "過去ログ閲覧ではコンテキスト使用量を出さない")
   }
 

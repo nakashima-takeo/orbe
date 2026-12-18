@@ -365,9 +365,10 @@ final class WindowController: NSObject, NSWindowDelegate {
     }
   }
 
-  // アプリ前面復帰：背面で届いていた、見ているタブ（`visibleTab`）の done を消費する。
+  // アプリ前面復帰：背面で届いていた、見ているタブ（`visibleTab`）の done を消費し、ハーネスタブの作業場所を読み直す。
   func windowDidBecomeKey(_ notification: Notification) {
     consumeVisibleTabDone()
+    visibleTab?.refreshHarnessWorkingLocation()
     refreshChrome()
     syncWindowBlur()  // 可視後の初回適用（起動時 init は windowNumber 未確定で CGS ブラーが効かない）
     browserWindowDidBecomeKey()

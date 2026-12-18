@@ -359,7 +359,7 @@ final class HarnessAdapterManager {
 }
 
 extension HarnessAdapterManager {
-  /// 導入・更新・削除、または未使用世代の回収が進行中か（残量プローブの起動可否判定に使う）。
+  /// 導入・更新・削除、または未使用世代の回収が進行中か（使用量プローブの起動可否判定に使う）。
   func isMutating(kind: HarnessAgentKind) -> Bool {
     activeOperations[kind] != nil || activePrunes[kind] != nil
   }

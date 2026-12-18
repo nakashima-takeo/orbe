@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 詳細 Usage ポップオーバーの中身。上段にコンテキスト、下段に全 3 CLI の残量（複数プール対応・手動更新）。
-/// コンテキスト使用量と残量の購読はこのビューの `body` に閉じる。
+/// 詳細 Usage ポップオーバーの中身。上段にコンテキスト、下段に全 3 CLI の使用率（複数プール対応・手動更新）。
+/// コンテキスト使用量と使用量の購読はこのビューの `body` に閉じる。
 struct HarnessUsagePopoverCard: View {
   let model: HarnessUsagePopoverModel
   let maxHeight: CGFloat
@@ -141,7 +141,7 @@ private struct HarnessUsagePopoverContent: View {
   }
 }
 
-/// 1 CLI 分の残量（見出し・使用中タグ・プールごとの 5 時間枠／週間枠）。
+/// 1 CLI 分の使用率（見出し・使用中タグ・プールごとの `5h`／`7d`）。
 private struct HarnessUsageQuotaBlock: View {
   let quota: HarnessCLIQuota
   let isActive: Bool
@@ -185,10 +185,10 @@ private struct HarnessUsageQuotaBlock: View {
               .lineLimit(1)
           }
           if let five = pool.fiveHour {
-            windowRow(.harnessUsageFiveHourWindow, five)
+            windowRow(.fiveHour, five)
           }
           if let weekly = pool.weekly {
-            windowRow(.harnessUsageWeeklyWindow, weekly)
+            windowRow(.weekly, weekly)
           }
         }
       }
@@ -212,12 +212,12 @@ private struct HarnessUsageQuotaBlock: View {
     }
   }
 
-  private func windowRow(_ label: L10nKey, _ window: HarnessQuotaWindow) -> some View {
+  private func windowRow(_ slot: HarnessQuotaPool.Slot, _ window: HarnessQuotaWindow) -> some View {
     let tone = HarnessUsagePresentation.quotaTone(window)
-    let percent = HarnessUsagePresentation.remainingPercent(window)
+    let percent = HarnessUsagePresentation.usedPercent(window)
     return HStack(spacing: Theme.Space.step) {
-      Text(l10n.string(label))
-        .font(Font.theme.harnessUsageWindowLabel)
+      Text(verbatim: HarnessUsagePresentation.windowLabel(slot))
+        .font(Font.theme.harnessUsageSub)
         .foregroundStyle(Color.theme.textMuted)
         .lineLimit(1)
         .frame(width: Theme.Layout.harnessUsageQuotaLabelWidth, alignment: .leading)

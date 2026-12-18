@@ -93,7 +93,7 @@ extension HarnessHub {
     }
   }
 
-  /// `すべて許可` から引き下げた後も、実効権限が `すべて許可` のまま進行中の `codex` / `agy` セッションが残存しているか。
+  /// `Allow all` から引き下げた後も、実効権限が `Allow all` のまま進行中の `codex` / `agy` セッションが残存しているか。
   var hasUnappliedStrictApprovalDowngrade: Bool {
     guard !closing, approvalPolicy != .never else { return false }
     return sessionList.contains { session in

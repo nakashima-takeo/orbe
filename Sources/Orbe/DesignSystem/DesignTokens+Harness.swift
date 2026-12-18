@@ -127,10 +127,12 @@ extension Theme.Typography {
   static let harnessInquirySource = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessInquiryCommand = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   static let harnessSlashCommand = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .medium)
-  /// カード下部ツールバー（日本語ラベルは sans 11.5、モデル表示は mono 11.5、警告ピル・停止は sans 11 medium）。
+  /// カード下部ツールバー（日本語ラベルは sans 11.5、モデル表示・承認ポリシーは mono 11.5、承認ポリシーのアンバーピルは
+  /// mono 11.5 medium、停止は sans 11 medium）。
   static let harnessToolbar = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessToolbarMono = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   static let harnessToolbarBadge = NSFont.systemFont(ofSize: 11, weight: .medium)
+  static let harnessToolbarPill = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .medium)
   /// ライブキャップのフェーズ語・詳細（散文 sans／ツール詳細 mono）・経過秒・並列子チップ。
   static let harnessLivePhase = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
   static let harnessLiveDetailProse = NSFont.systemFont(ofSize: 11, weight: .regular)
@@ -357,6 +359,7 @@ extension ThemeFonts {
   var harnessToolbar: Font { Font(Theme.Typography.harnessToolbar as CTFont) }
   var harnessToolbarMono: Font { Font(Theme.Typography.harnessToolbarMono as CTFont) }
   var harnessToolbarBadge: Font { Font(Theme.Typography.harnessToolbarBadge as CTFont) }
+  var harnessToolbarPill: Font { Font(Theme.Typography.harnessToolbarPill as CTFont) }
   var harnessLivePhase: Font { Font(Theme.Typography.harnessLivePhase as CTFont) }
   var harnessLiveDetailProse: Font { Font(Theme.Typography.harnessLiveDetailProse as CTFont) }
   var harnessLiveDetailCode: Font { Font(Theme.Typography.harnessLiveDetailCode as CTFont) }

@@ -7,8 +7,9 @@ import XCTest
 /// ACP `usage_update`・`_meta["_claude/rateLimit"]`・`quota/status` と `agy usage --json` の復号、および 3 CLI の
 /// 枠グループ正規化・代表枠選択・失効判定を守る。
 ///
-/// 壊れると何が起きるか: 途中更新や不正値でコンテキスト表示が消える・跳ねる。従量課金枠や空メーターが残量として
-/// 表示される。`quota/status` と `_claude/rateLimit` が別プールに分かれて重複する。リセット後の古い残量で警告が出る。
+/// 壊れると何が起きるか: 途中更新や不正値でコンテキスト表示が消える・跳ねる。従量課金枠や空メーターが使用率として
+/// 表示される。`agy` だけ使用率の向きが逆になる。`quota/status` と `_claude/rateLimit` が別プールに分かれて重複する。
+/// リセット後の古い使用率で警告が出る。
 final class HarnessUsageDecodeTests: OrbeTestCase {
   private func json(_ text: String) throws -> HarnessJSONValue {
     try XCTUnwrap(HarnessJSONValue.parse(line: Data(text.utf8)))
@@ -103,7 +104,7 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertNotNil(HarnessACPDecode.rfc3339Date("2026-12-20T05:59:03Z"))
   }
 
-  /// 正規化: 利用不可プール・従量課金枠・空メーターを除き、基本枠はラベルを外し、使用率を残り割合へ変換する。
+  /// 正規化: 利用不可プール・従量課金枠・空メーターを除き、基本枠はラベルを外し、使用率をそのまま 0...1 で持つ。
   func testACPNormalizationDropsUnavailableNonPlanAndEmptyMeters() throws {
     let status = HarnessACPQuotaStatus(pools: [
       pool("plan", label: "Plan", meters: [meter("five_hour", 40), meter("seven_day", 130)]),
@@ -116,11 +117,11 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     let pools = HarnessQuotaPool.from(acpStatus: status, kind: .claude)
     XCTAssertEqual(pools.map(\.id), ["plan", "seven_day_opus", "blocked"])
     XCTAssertNil(pools[0].label, "基本枠は表示注記を持たない")
-    XCTAssertEqual(pools[0].fiveHour?.remainingFraction ?? -1, 0.6, accuracy: 1e-9)
-    XCTAssertEqual(pools[0].weekly?.remainingFraction, 0, "上限超過は 0 へクランプ")
+    XCTAssertEqual(pools[0].fiveHour?.usedFraction ?? -1, 0.4, accuracy: 1e-9)
+    XCTAssertEqual(pools[0].weekly?.usedFraction, 1, "上限超過は 1 へクランプ")
     XCTAssertEqual(pools[1].label, "Opus weekly")
     XCTAssertEqual(pools[2].fiveHour?.status, .exceeded, "枯渇プールの空メーターは exceeded")
-    XCTAssertNil(pools[2].fiveHour?.remainingFraction)
+    XCTAssertNil(pools[2].fiveHour?.usedFraction)
   }
 
   /// `codex` は `window` 省略時だけ `primary` / `secondary` を 5 時間枠・週間枠とみなす。
@@ -133,8 +134,8 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     ])
     let pools = HarnessQuotaPool.from(acpStatus: status, kind: .codex)
     XCTAssertEqual(pools.map(\.id), ["codex"], "未知の期間しか持たない枠は採用しない")
-    XCTAssertEqual(pools[0].fiveHour?.remainingPercent, 90)
-    XCTAssertEqual(pools[0].weekly?.remainingPercent, 50)
+    XCTAssertEqual(pools[0].fiveHour?.usedPercent, 10)
+    XCTAssertEqual(pools[0].weekly?.usedPercent, 50)
   }
 
   /// `_claude/rateLimit` の枠種別は `quota/status` と同じプール ID へ写り、他方の枠・他プールを保持して上書きする。
@@ -156,14 +157,15 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
           rateLimitType: "five_hour", status: .ok, utilization: 0.3, resetsAt: nil),
         to: base))
     XCTAssertEqual(patched.map(\.id), ["plan"], "同じプールへ合成し重複させない")
-    XCTAssertEqual(patched[0].fiveHour?.remainingFraction ?? -1, 0.7, accuracy: 1e-9)
-    XCTAssertEqual(patched[0].weekly?.remainingPercent, 80, "他方の枠を保持する")
+    XCTAssertEqual(
+      patched[0].fiveHour?.usedFraction ?? -1, 0.3, accuracy: 1e-9, "utilization は反転しない")
+    XCTAssertEqual(patched[0].weekly?.usedPercent, 20, "他方の枠を保持する")
     XCTAssertNil(
       HarnessQuotaPool.applyingClaudeRateLimit(
         HarnessACPClaudeRateLimit(
           rateLimitType: "five_hour", status: nil, utilization: nil, resetsAt: nil),
         to: base),
-      "残量も超過状態も無い計測値は適用しない")
+      "使用率も超過状態も無い計測値は適用しない")
   }
 
   /// 5 時間枠・週間枠は独立に省略でき、リセット時刻を過ぎた枠だけを失効させる。
@@ -172,22 +174,22 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     let pool = HarnessQuotaPool(
       id: "plan", label: nil,
       fiveHour: HarnessQuotaWindow(
-        remainingFraction: 0.5, resetsAt: Date(timeIntervalSince1970: 900), status: nil),
+        usedFraction: 0.5, resetsAt: Date(timeIntervalSince1970: 900), status: nil),
       weekly: HarnessQuotaWindow(
-        remainingFraction: 0.9, resetsAt: Date(timeIntervalSince1970: 2_000), status: nil))
+        usedFraction: 0.9, resetsAt: Date(timeIntervalSince1970: 2_000), status: nil))
     let quota = HarnessCLIQuota(
       kind: .claude, state: .loaded, pools: [pool], updatedAt: now, isRefreshing: false)
     XCTAssertTrue(quota.hasExpiredWindow(at: now))
     let active = quota.activePools(at: now)
     XCTAssertNil(active.first?.fiveHour)
-    XCTAssertEqual(active.first?.weekly?.remainingPercent, 90)
+    XCTAssertEqual(active.first?.weekly?.usedPercent, 90)
     XCTAssertTrue(quota.activePools(at: Date(timeIntervalSince1970: 3_000)).isEmpty)
-    XCTAssertNil(HarnessQuotaWindow(remainingFraction: .nan, resetsAt: nil, status: .warning))
+    XCTAssertNil(HarnessQuotaWindow(usedFraction: .nan, resetsAt: nil, status: .warning))
   }
 
   /// 代表枠: `claude` は基本枠、`codex` はモデル ID の `[...]` を除いた一致 → 基本枠、`agy` はモデル系統の枠グループ。
   func testPrimaryPoolSelectionPerCLI() {
-    let window = HarnessQuotaWindow(remainingFraction: 0.5, resetsAt: nil, status: nil)
+    let window = HarnessQuotaWindow(usedFraction: 0.5, resetsAt: nil, status: nil)
     func pools(_ ids: [(String, String?)]) -> [HarnessQuotaPool] {
       ids.map { HarnessQuotaPool(id: $0.0, label: $0.1, fiveHour: window, weekly: nil) }
     }
@@ -212,23 +214,27 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertEqual(agy.primaryPool()?.id, "gemini")
   }
 
-  /// `agy usage --json` の全グループを解析し、未消費時のリセット時刻省略・整数 `1` を受け付ける。
+  /// `agy usage --json` の全グループを解析し、残り割合を使用率へ反転する（未消費時のリセット時刻省略・整数 `1`・
+  /// 範囲外の値も 0...1 に収める）。
   func testAgyUsageParsesAllGroups() throws {
     let raw = #"""
       {"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
       {"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":1},
-      {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.4,"reset_time":"2026-12-20T05:59:03Z"}]},
-      {"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":0.1}]}]}}}
+      {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.121,"reset_time":"2026-12-20T05:59:03Z"}]},
+      {"name":"Claude and GPT models","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":0.858},
+      {"id":"3p-weekly","window":"weekly","remaining_fraction":1.4}]}]}}}
       """#
     guard case .pools(let pools) = HarnessAgyUsageParse.parse(Data(raw.utf8)) else {
       return XCTFail("SUCCESS 応答を解析できない")
     }
     XCTAssertEqual(pools.map(\.id), ["gemini", "3p"])
     XCTAssertEqual(pools[0].label, "Gemini Models")
-    XCTAssertEqual(pools[0].fiveHour?.remainingPercent, 100)
+    XCTAssertEqual(pools[0].fiveHour?.usedPercent, 0, "残り 1 は使用 0%")
+    XCTAssertEqual(pools[0].weekly?.usedPercent, 88, "残り 0.121 は使用 88%")
     XCTAssertNil(pools[0].fiveHour?.resetsAt)
     XCTAssertNotNil(pools[0].weekly?.resetsAt)
-    XCTAssertNil(pools[1].fiveHour)
+    XCTAssertEqual(pools[1].fiveHour?.usedPercent, 14, "残り 0.858 は使用 14%")
+    XCTAssertEqual(pools[1].weekly?.usedFraction, 0, "1 を超える残り割合は使用 0 へクランプ")
     XCTAssertEqual(
       HarnessAgyUsageParse.parse(Data(#"{"status":"UNAUTHENTICATED"}"#.utf8)), .unavailable)
     XCTAssertEqual(HarnessAgyUsageParse.parse(Data("not json".utf8)), .malformed)

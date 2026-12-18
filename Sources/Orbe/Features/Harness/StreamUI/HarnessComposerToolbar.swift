@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 浮遊コンポーザーカード下部の枠なしゴーストツールバー。
 /// 左はモデル・承認ポリシー・（複数時のみ）セッション、右は `Esc` 中断アーム案内・確認待ち中の予約入力トグル・
-/// 単一アクションボタン（停止／送信）。幅が逼迫したときに譲るのはモデル名だけで、承認ポリシーの警告ピルと右端は潰さない。
+/// 単一アクションボタン（停止／送信）。幅が逼迫したときに譲るのはモデル名だけで、承認ポリシーのアンバーピルと右端は潰さない。
 struct HarnessComposerToolbar: View {
   let composer: HarnessComposerModel
   let stream: HarnessStreamModel
@@ -100,23 +100,17 @@ struct HarnessComposerToolbar: View {
     } label: {
       HStack(spacing: Theme.Space.tick) {
         if policy == .never {
-          HarnessToolbarWarningPill(
-            text: label,
-            foreground: Color.theme.danger,
-            background: isHovered ? Color.theme.tintRed : Color.theme.harnessBannerDangerBg,
-            border: Color.theme.danger.opacity(Theme.Opacity.harnessDangerWarningBorder)
-          )
+          HarnessToolbarAmberPill(text: label, showsWarningGlyph: false)
+            .opacity(isHovered ? Theme.Opacity.pressed : 1)
         } else if isNextTurnWarning {
-          HarnessToolbarWarningPill(
+          HarnessToolbarAmberPill(
             text: localization.format(.harnessStatusApprovalNextTurn, label),
-            foreground: Color.theme.stateWaiting,
-            background: Color.theme.harnessBannerWarningBg,
-            border: Color.theme.stateWaiting.opacity(Theme.Opacity.harnessDangerWarningBorder)
+            showsWarningGlyph: true
           )
           .opacity(isHovered ? Theme.Opacity.pressed : 1)
         } else {
           Text(verbatim: label)
-            .font(Font.theme.harnessToolbar)
+            .font(Font.theme.harnessToolbarMono)
             .foregroundStyle(ghostForeground(isHovered: isHovered, base: Color.theme.textMuted))
             .modifier(
               GhostButtonChrome(
@@ -309,26 +303,29 @@ private struct GhostButtonChrome: ViewModifier {
   }
 }
 
-/// ツールバーで唯一強調する警告ピル（`すべて許可` の赤・次ターン反映の黄）。
-private struct HarnessToolbarWarningPill: View {
+/// ツールバーで唯一強調する承認ポリシーのアンバーピル（`Allow all` は印なし、次ターン反映は警告印付き）。
+private struct HarnessToolbarAmberPill: View {
   let text: String
-  let foreground: Color
-  let background: Color
-  let border: Color
+  let showsWarningGlyph: Bool
 
   var body: some View {
     HStack(spacing: Theme.Space.tick) {
-      MarkGlyph(kind: .warning, width: Theme.Layout.harnessLogGlyphSize, color: foreground)
+      if showsWarningGlyph {
+        MarkGlyph(
+          kind: .warning, width: Theme.Layout.harnessLogGlyphSize, color: Color.theme.stateWaiting)
+      }
       Text(verbatim: text)
-        .font(Font.theme.harnessToolbarBadge)
-        .foregroundStyle(foreground)
+        .font(Font.theme.harnessToolbarPill)
+        .foregroundStyle(Color.theme.stateWaiting)
     }
     .padding(.horizontal, Theme.Layout.harnessComposerToolbarButtonPadX)
     .frame(height: Theme.Layout.harnessComposerToolbarPillHeight)
-    .background(background)
+    .background(Color.theme.harnessBannerWarningBg)
     .overlay(
       RoundedRectangle(cornerRadius: Theme.Layout.harnessLiveChipRadius)
-        .strokeBorder(border, lineWidth: Theme.Stroke.hairline)
+        .strokeBorder(
+          Color.theme.stateWaiting.opacity(Theme.Opacity.harnessDangerWarningBorder),
+          lineWidth: Theme.Stroke.hairline)
     )
     .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessLiveChipRadius))
   }

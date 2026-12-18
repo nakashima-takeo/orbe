@@ -28,7 +28,7 @@ extension Theme.Typography {
   static let harnessPopoverRow = NSFont.systemFont(ofSize: 12, weight: .regular)
   static let harnessPopoverRowMono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   static let harnessPopoverRowSub = NSFont.systemFont(ofSize: 10.5, weight: .regular)
-  /// CLI 見出し（mono 10 semibold）と見出し右端の残量（mono 10）。
+  /// CLI 見出し（mono 10 semibold）と見出し右端の使用率（mono 10）。
   static let harnessPopoverSection = NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold)
   static let harnessPopoverSectionMeta = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
   /// 承認ポリシー行の名前（sans 12 medium）。説明は `harnessPopoverRowSub`。
@@ -37,15 +37,14 @@ extension Theme.Typography {
   static let harnessUsageHeading = NSFont.systemFont(ofSize: 11, weight: .medium)
   static let harnessUsageValue = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   static let harnessUsageSub = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
-  /// CLI 名（mono 11 medium）・使用中タグ（sans 9.5）・枠名（sans 10.5）・リセット残り（mono 10）。
+  /// CLI 名（mono 11 medium）・使用中タグ（sans 9.5）・更新ボタンと取得状態（sans 10.5）・リセット残り（mono 10）。
   static let harnessUsageCliName = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
   static let harnessUsageTag = NSFont.systemFont(ofSize: 9.5, weight: .regular)
   static let harnessUsageWindowLabel = NSFont.systemFont(ofSize: 10.5, weight: .regular)
   static let harnessUsageReset = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
-  /// 常時 Usage フッター帯の語（sans 11）・数値（mono 11）・ドラフト時の CLI 名（mono 10.5）。
+  /// 常時 Usage フッター帯の空表示（sans 11）と、フォルダ・ブランチ・`ctx`・`5h`・`7d`・%（mono 11）。
   static let harnessUsageFooter = NSFont.systemFont(ofSize: 11, weight: .regular)
   static let harnessUsageFooterMono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-  static let harnessUsageFooterCli = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   /// 親 CLI 切替の境界線の見出し（mono 10.5）と展開要約（sans 11.5）。
   static let harnessHandoffLabel = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let harnessHandoffDetail = NSFont.systemFont(ofSize: 11.5, weight: .regular)
@@ -81,27 +80,37 @@ extension Theme.Layout {
   static let harnessPopoverBandPadY: CGFloat = 6
   static let harnessPopoverPolicyPadX: CGFloat = 9
   static let harnessPopoverPolicyPadY: CGFloat = 7.5
-  /// 詳細 Usage ポップオーバーの節・バー・枠の 4 列（名前・バー・残り%・リセット残り）。
+  /// 詳細 Usage ポップオーバーの節・バー・枠の 4 列（`5h`/`7d`・バー・使用率・リセット残り）。
   static let harnessUsageSectionPadX: CGFloat = 13
   static let harnessUsageSectionPadY: CGFloat = 11
   static let harnessUsageSectionGap: CGFloat = 8
   static let harnessUsageBarLargeHeight: CGFloat = 5
   static let harnessUsageQuotaBarHeight: CGFloat = 4
-  static let harnessUsageQuotaLabelWidth: CGFloat = 44
+  static let harnessUsageQuotaLabelWidth: CGFloat = 24
   static let harnessUsageQuotaPercentWidth: CGFloat = 34
   static let harnessUsageQuotaResetWidth: CGFloat = 58
   static let harnessUsageBlockGap: CGFloat = 5
   static let harnessUsageTagPadX: CGFloat = 5
   static let harnessUsageTagRadius: CGFloat = 4
   static let harnessUsageRefreshGlyph: CGFloat = 10
-  /// 常時 Usage フッター帯（カード直下 6pt・横 6pt・内側 3.5×7pt・角丸 7pt）。
+  /// 常時 Usage フッター帯（カード直下 6pt・横 6pt・最小高 24pt・左右の間 10pt）。右の消費指標は内側 3.5×7pt・
+  /// 角丸 7pt、左の作業場所は内側 3×4pt・印 11.5pt。指標の間は 8pt、指標内は 4.5pt。
   static let harnessUsageFooterTopGap: CGFloat = 6
   static let harnessUsageFooterInset: CGFloat = 6
+  static let harnessUsageFooterMinHeight: CGFloat = 24
+  static let harnessUsageFooterSideGap: CGFloat = 10
   static let harnessUsageFooterPadX: CGFloat = 7
   static let harnessUsageFooterPadY: CGFloat = 3.5
   static let harnessUsageFooterRadius: CGFloat = 7
+  static let harnessUsageFooterLocationPadX: CGFloat = 4
+  static let harnessUsageFooterLocationPadY: CGFloat = 3
+  static let harnessUsageFooterGlyph: CGFloat = 11.5
+  static let harnessUsageFooterItemGap: CGFloat = 4.5
   static let harnessUsageFooterGroupGap: CGFloat = 8
-  static let harnessUsageFooterMetricGap: CGFloat = 5
+  static let harnessUsageFooterMetricGap: CGFloat = 4.5
+  /// 指標を区切る縦線の高さと、モデルポップオーバー見出し右の `5h`・`7d` の間隔。
+  static let harnessUsageDividerHeight: CGFloat = 10
+  static let harnessUsageInlineGap: CGFloat = 6
   static let harnessUsageRingSize: CGFloat = 11.5
   static let harnessUsageRingStroke: CGFloat = 1.9
   static let harnessUsageMiniBarWidth: CGFloat = 30
@@ -123,6 +132,8 @@ extension Theme.Opacity {
   /// フッター帯のホバー・開状態、および見出しホバーの地（`surfaceInk` に乗じる）。
   static let harnessUsageFooterHover: CGFloat = 0.04
   static let harnessUsageFooterOpen: CGFloat = 0.07
+  /// フッター帯のリセットまでの残り時間（普段は `harnessTextSubtle` をさらに控える）。
+  static let harnessUsageFooterReset: CGFloat = 0.85
   /// 状態帯の区切り・行無効の減光。
   static let harnessPopoverRowDisabled: CGFloat = 0.42
 }
@@ -153,7 +164,6 @@ extension ThemeFonts {
   var harnessUsageReset: Font { Font(Theme.Typography.harnessUsageReset as CTFont) }
   var harnessUsageFooter: Font { Font(Theme.Typography.harnessUsageFooter as CTFont) }
   var harnessUsageFooterMono: Font { Font(Theme.Typography.harnessUsageFooterMono as CTFont) }
-  var harnessUsageFooterCli: Font { Font(Theme.Typography.harnessUsageFooterCli as CTFont) }
   var harnessHandoffLabel: Font { Font(Theme.Typography.harnessHandoffLabel as CTFont) }
   var harnessHandoffDetail: Font { Font(Theme.Typography.harnessHandoffDetail as CTFont) }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 未接続時のプラン残量取得口。
+/// 未接続時のプラン使用量取得口。
 protocol HarnessUsageProvider: Sendable {
   func fetchStandaloneQuota(
     for kind: HarnessAgentKind,
@@ -11,7 +11,7 @@ protocol HarnessUsageProvider: Sendable {
   func signalImmediateStopAll()
 }
 
-/// テスト隔離用のプラン残量プロバイダ生成点。
+/// テスト隔離用のプラン使用量プロバイダ生成点。
 enum HarnessUsageProviderFactory {
   nonisolated(unsafe) static var makeOverride: (() -> any HarnessUsageProvider)?
 

@@ -7,7 +7,8 @@ import XCTest
 /// カード直結ポップオーバーまわりの純粋な契約——Usage の閾値と整形、`<cli> · <model>` の短縮表記、
 /// ポップオーバーの配置計算、`⌘M` の判定、親ハンドオフ境界線の投影、切替失敗の一時バナー——を守る。
 ///
-/// 壊れると何が起きるか。残量に余裕があるのに警告色で出る、ポップオーバーがカードからずれて窓外へはみ出す、
+/// 壊れると何が起きるか。使用率に余裕があるのに警告色で出る、バーが使用率と逆向きに伸びる、ポップオーバーが
+/// カードからずれて窓外へはみ出す、
 /// `⌘M` が他のキーで誤発火する、境界線に生のパスや不正な表記が出る、閉じた後の切替失敗が利用者に届かない。
 @MainActor
 final class HarnessPopoverContractTests: OrbeTestCase {
@@ -17,21 +18,25 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     -> HarnessQuotaWindow
   {
     HarnessQuotaWindow(
-      remainingFraction: percent.map { $0 / 100 }, resetsAt: now.addingTimeInterval(3_600),
+      usedFraction: percent.map { $0 / 100 }, resetsAt: now.addingTimeInterval(3_600),
       status: status)!
   }
 
-  /// 閾値を越えたときだけ色を付け（コンテキストは 70% / 90%、残量は 20% / 5% と CLI の警告・超過状態）、
-  /// トークン・コスト・リセット残り時間をロケール非依存で整形する。
+  /// 閾値を越えたときだけ色を付け（コンテキストは 70% / 90%、プランは使用率 80% / 95% と CLI の警告・超過状態）、
+  /// 枠名を UI 言語に依らず `5h` / `7d` とし、トークン・コスト・リセット残り時間をロケール非依存で整形する。
   func testUsageTonesAndFormatting() {
     typealias Usage = HarnessUsagePresentation
     XCTAssertEqual(
       [69, 70, 89, 90].map(Usage.contextTone(percent:)), [.normal, .warning, .warning, .danger])
-    XCTAssertEqual(Usage.quotaTone(window(21)), .normal)
-    XCTAssertEqual(Usage.quotaTone(window(20)), .warning)
-    XCTAssertEqual(Usage.quotaTone(window(80, status: .warning)), .warning)
-    XCTAssertEqual(Usage.quotaTone(window(5)), .danger)
-    XCTAssertEqual(Usage.quotaTone(window(60, status: .exceeded)), .danger)
+    XCTAssertEqual(
+      [0, 79, 80, 94, 95, 100].map { Usage.quotaTone(window($0)) },
+      [.normal, .normal, .warning, .warning, .danger, .danger])
+    XCTAssertEqual(Usage.quotaTone(window(20, status: .warning)), .warning)
+    XCTAssertEqual(Usage.quotaTone(window(40, status: .exceeded)), .danger)
+    XCTAssertEqual(Usage.usedPercent(window(14.2)), 14)
+    XCTAssertEqual(Usage.usedPercent(window(nil, status: .exceeded)), 100, "計測値の無い超過は満杯で示す")
+    XCTAssertEqual(Usage.quotaTone(window(nil, status: .exceeded)), .danger)
+    XCTAssertEqual([Usage.windowLabel(.fiveHour), Usage.windowLabel(.weekly)], ["5h", "7d"])
 
     XCTAssertEqual(
       [999, 64_200, 200_000, 1_250_000].map(Usage.formatTokens), ["999", "64.2k", "200k", "1.3M"])

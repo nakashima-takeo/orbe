@@ -9,7 +9,7 @@ final class HarnessRuntime {
   nonisolated let adapterResolver: HarnessAdapterResolver
   nonisolated let adapterManager: HarnessAdapterManager
   nonisolated let adapterCoordinator: HarnessAdapterCoordinator
-  /// 3 CLI のプラン残量（アプリ全体で共有）。
+  /// 3 CLI のプラン使用量（アプリ全体で共有）。
   nonisolated let usageStore: HarnessUsageStore
   private var adapterPruneTask: Task<Void, Never>?
   private var didStartLaunchPrune = false
@@ -37,7 +37,7 @@ final class HarnessRuntime {
     wireUsageStore()
   }
 
-  /// 残量ストアへライブ接続の貸し出し・アダプタ変異中判定を、会話レジストリへ残量通知の受け口を結線する。
+  /// 使用量ストアへライブ接続の貸し出し・アダプタ変異中判定を、会話レジストリへ使用量通知の受け口を結線する。
   private func wireUsageStore() {
     let hubRegistry = self.hubRegistry
     let adapterManager = self.adapterManager

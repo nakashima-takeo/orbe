@@ -22,6 +22,13 @@ extension DesignGallerySnapshotTests {
       harnessStage(DesignSceneFixtures.harnessUsageStreamModel(tight: true)),
       size: NSSize(width: 560, height: 520), name: "harness_usage_footer_tight.png", dir: dir)
     try writePNG(
+      harnessStage(DesignSceneFixtures.harnessUsageStreamModel(longBranch: true)),
+      size: size, name: "harness_usage_footer_long_branch.png", dir: dir)
+    try writePNG(
+      harnessStage(DesignSceneFixtures.harnessUsageStreamModel(tight: true, longBranch: true)),
+      size: NSSize(width: 560, height: 520), name: "harness_usage_footer_long_branch_narrow.png",
+      dir: dir)
+    try writePNG(
       HarnessUsageFooterShotGround(target: DesignSceneFixtures.harnessDraftUsageTarget())
         .environment(\.chromeTranslucency, ChromeTranslucency()),
       size: NSSize(width: 800, height: 64), name: "harness_usage_footer_draft.png", dir: dir)
@@ -77,6 +84,7 @@ extension DesignGallerySnapshotTests {
   private func renderHarnessOtherPopoverSnapshots(size: NSSize, dir: URL) throws {
     for (policy, nextTurn, name) in [
       (HarnessApprovalPolicy.auto, false, "harness_palette_approval_policy.png"),
+      (.never, false, "harness_palette_approval_policy_allow_all.png"),
       (.ask, true, "harness_palette_approval_policy_next_turn.png"),
     ] {
       let stream = DesignSceneFixtures.harnessUsageStreamModel(approvalPolicy: policy)

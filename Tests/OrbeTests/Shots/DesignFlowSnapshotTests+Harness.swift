@@ -285,7 +285,7 @@ extension DesignFlowSnapshotTests {
           "rejected_error",
           {
             stub.results = [
-              .rejected("親セッション（codex）は承認ポリシー「すべて許可」に対応するモードを備えていません。")
+              .rejected("親セッション（codex）は承認ポリシー「Allow all」に対応するモードを備えていません。")
             ]
             palette.activate()
             pumpMain(until: { palette.lastError != nil })
@@ -320,7 +320,7 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 確認ドックからの `すべて許可` 昇格および `codex` 進行中ターン引き下げ時の次ターン反映注意ピル遷移。
+  /// 確認ドックからの `Allow all` 昇格および `codex` 進行中ターン引き下げ時の次ターン反映注意ピル遷移。
   func testHarnessApprovalPolicyDockFlow() throws {
     let model = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: [DesignSceneFixtures.harnessSamplePermissionInquiry()],

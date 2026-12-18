@@ -4,11 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 本物の `orbe-fake-acp` 越しに、会話単位のコンテキスト使用量・残量通知の発火時機・ライブ接続での残量取得・
+/// 本物の `orbe-fake-acp` 越しに、会話単位のコンテキスト使用量・使用量通知の発火時機・ライブ接続での使用量取得・
 /// アダプタ管理との排他を守る。
 ///
 /// 壊れると何が起きるか: コストが途中更新で消える、親ハンドオフ後も旧 CLI の使用量が残る。会話の登録前に
-/// 接続通知が出てライブ接続を借りられない。応答しない `quota/status` で会話が止まる。残量取得中のアダプタが
+/// 接続通知が出てライブ接続を借りられない。応答しない `quota/status` で会話が止まる。使用量取得中のアダプタが
 /// 旧世代回収で削除される。
 @MainActor
 final class HarnessUsageEngineTests: OrbeTestCase {
@@ -50,8 +50,8 @@ final class HarnessUsageEngineTests: OrbeTestCase {
     XCTAssertEqual(changes.count, 2)
   }
 
-  /// `quota` 対応の親は `.active` 昇格直後に接続通知を出し、ターン完了・残量通知・`claude` の rateLimit を
-  /// 残量ストアへ転送する。非対応の CLI は接続通知を出さず、`claude` 以外の rateLimit は転送しない。
+  /// `quota` 対応の親は `.active` 昇格直後に接続通知を出し、ターン完了・使用量通知・`claude` の rateLimit を
+  /// 使用量ストアへ転送する。非対応の CLI は接続通知を出さず、`claude` 以外の rateLimit は転送しない。
   func testRegistryForwardsUsageSignalsAfterActivation() throws {
     let (store, registry) = openRegistry()
     defer { store.close() }
@@ -123,7 +123,7 @@ final class HarnessUsageEngineTests: OrbeTestCase {
     XCTAssertNotNil(registry.activeQuotaCapableConnection(for: .codex))
   }
 
-  /// 稼働中の `quota` 対応接続から残量を取得し、未接続時取得を起こさない。応答しない `quota/status` は
+  /// 稼働中の `quota` 対応接続から使用率を取得し、未接続時取得を起こさない。応答しない `quota/status` は
   /// 上限時間で取り消され、会話は続けられる。
   func testUsageStoreReadsLiveQuotaAndTimesOutWithoutBreakingConversation() throws {
     let (store, registry) = openRegistry()
@@ -149,8 +149,8 @@ final class HarnessUsageEngineTests: OrbeTestCase {
     pumpMain(until: { usage.quota(for: .codex).state == .loaded && !usage.isAnyRefreshing })
     let pool = try XCTUnwrap(usage.quota(for: .codex).pools.first)
     XCTAssertEqual(pool.id, "codex")
-    XCTAssertEqual(pool.fiveHour?.remainingPercent, 70)
-    XCTAssertEqual(pool.weekly?.remainingPercent, 30)
+    XCTAssertEqual(pool.fiveHour?.usedPercent, 30)
+    XCTAssertEqual(pool.weekly?.usedPercent, 70)
 
     let claudeHub = try Support.awaitMain {
       try await registry.openNew(Support.makeOptions(kind: .claude, launcher: launcher))
@@ -211,7 +211,7 @@ final class HarnessUsageEngineTests: OrbeTestCase {
     XCTAssertNil(stream.displayedContextUsage, "終了した会話の使用量は示さない")
   }
 
-  /// 残量取得中の CLI はアダプタ管理から使用中に見え、取得が終わると解放される。終了待ちの対象にも入る。
+  /// 使用量取得中の CLI はアダプタ管理から使用中に見え、取得が終わると解放される。終了待ちの対象にも入る。
   func testRuntimeTreatsStandaloneProbeAsAdapterInUse() {
     let provider = StubHarnessUsageProvider()
     let gate = AsyncGate()

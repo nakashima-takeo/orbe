@@ -52,13 +52,14 @@ struct HarnessApprovalPolicyPaletteTarget {
 }
 
 struct HarnessUsageTargetState: Equatable, Sendable {
-  /// 残量を示す CLI（不明なら `nil`）。
+  /// 使用率を示す CLI（不明なら `nil`）。
   let activeKind: HarnessAgentKind?
   /// 代表プールの選択に使うモデル。
   let activeModel: String?
   /// ライブ会話で閲覧中セッションのコンテキスト使用量（未取得・過去閲覧・ドラフトは `nil`）。
   let contextUsage: HarnessContextUsage?
-  let isDraft: Bool
+  /// フッター帯左の作業場所（接続口側が契機ごとに読み直した値。`readState` の中でファイルを読まない）。
+  let location: HarnessWorkingLocation?
 }
 
 /// 常時 Usage フッター帯と詳細 Usage ポップオーバーの接続口。`readState` は末端ビューの `body` からだけ呼ぶ
@@ -77,7 +78,7 @@ extension HarnessUsageTarget {
       readState: { [weak stream] in
         guard let stream else {
           return HarnessUsageTargetState(
-            activeKind: nil, activeModel: nil, contextUsage: nil, isDraft: false)
+            activeKind: nil, activeModel: nil, contextUsage: nil, location: nil)
         }
         let summary =
           stream.sessions.first { $0.id == stream.activeDisplayedSessionId }
@@ -86,7 +87,7 @@ extension HarnessUsageTarget {
           activeKind: summary?.kind,
           activeModel: summary?.model,
           contextUsage: stream.isLive ? stream.displayedContextUsage : nil,
-          isDraft: false
+          location: stream.workingLocation
         )
       },
       usageStore: stream.usageStore,

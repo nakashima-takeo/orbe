@@ -152,7 +152,7 @@ struct HarnessModelPopoverCard: View {
   }
 }
 
-/// CLI 見出し（左に CLI 名、右に別 CLI 切替不可の理由か代表プールの残量）。残量の購読はこの末端に閉じる。
+/// CLI 見出し（左に CLI 名、右に別 CLI 切替不可の理由か代表プールの使用量）。使用量の購読はこの末端に閉じる。
 private struct HarnessModelPopoverSectionHeader: View {
   let section: HarnessModelPopoverSection
   let isFirst: Bool

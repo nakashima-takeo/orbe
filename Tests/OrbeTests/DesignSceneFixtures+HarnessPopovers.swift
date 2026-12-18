@@ -97,17 +97,28 @@ extension DesignSceneFixtures {
     return model
   }
 
-  /// 0 ターン目ドラフト（未キャッシュの `agy` を既定モデルで選択中）のモデルポップオーバー。
-  /// 0 ターン目ドラフトの Usage 接続口（左端は選択中の CLI 名）。
+  /// 見本の作業場所（`~/github/orbe` の `main`）。`long` は linked worktree と長いブランチ名。
+  nonisolated static func harnessWorkingLocation(long: Bool = false) -> HarnessWorkingLocation {
+    let path =
+      long ? "/Users/demo/github/orbe-worktrees/harness-redesign-u6b" : "/Users/demo/github/orbe"
+    return HarnessWorkingLocation.make(
+      cwd: path, worktreeRoot: path,
+      branch: long ? "epic/harness-redesign-u6b-unified-model-and-usage-ui" : "main",
+      home: "/Users/demo")
+  }
+
+  /// 0 ターン目ドラフト（`agy` を選択中・コンテキスト未取得）の Usage 接続口。
   static func harnessDraftUsageTarget(kind: HarnessAgentKind = .agy) -> HarnessUsageTarget {
-    HarnessUsageTarget(
+    let location = harnessWorkingLocation()
+    return HarnessUsageTarget(
       readState: {
         HarnessUsageTargetState(
-          activeKind: kind, activeModel: nil, contextUsage: nil, isDraft: true)
+          activeKind: kind, activeModel: nil, contextUsage: nil, location: location)
       },
       usageStore: harnessPreviewUsageStore(), previewNow: designOpenedAt)
   }
 
+  /// 0 ターン目ドラフト（未キャッシュの `agy` を既定モデルで選択中）のモデルポップオーバー。
   static func harnessDraftModelPopoverModel(usageStore: HarnessUsageStore? = nil)
     -> HarnessModelPaletteModel
   {
@@ -171,41 +182,44 @@ extension DesignSceneFixtures {
     -> HarnessQuotaWindow?
   {
     HarnessQuotaWindow(
-      remainingFraction: percent / 100, resetsAt: designOpenedAt.addingTimeInterval(seconds),
+      usedFraction: percent / 100, resetsAt: designOpenedAt.addingTimeInterval(seconds),
       status: nil)
   }
 
-  /// 3 CLI の残量（`agy` は Gemini 枠と Claude 枠の 2 プール）。`tight` は閾値を越えた状態。
+  /// 3 CLI の使用率（`agy` は Gemini 枠と Claude 枠の 2 プール）。`tight` は閾値を越えた状態
+  /// （`claude` の 5h が警告、`agy` の Gemini 7d が危険）。
   static func harnessPreviewQuotaPools(tight: Bool) -> [HarnessAgentKind: [HarnessQuotaPool]] {
+    let minute: TimeInterval = 60
     let hour: TimeInterval = 3_600
     let day: TimeInterval = 86_400
     return [
       .claude: [
         HarnessQuotaPool(
           id: HarnessQuotaPool.claudeBasePoolId, label: nil,
-          fiveHour: quotaWindow(tight ? 14 : 82, resetIn: tight ? 1.15 * hour : 3.2 * hour),
+          fiveHour: quotaWindow(
+            tight ? 86 : 18, resetIn: tight ? 1.15 * hour : 3 * hour + 12 * minute + 30),
           weekly: quotaWindow(
-            tight ? 38 : 64, resetIn: tight ? 3 * day + 4 * hour : 4 * day + 6 * hour))
+            tight ? 62 : 36, resetIn: tight ? 3 * day + 4 * hour : 4 * day + 6 * hour + 30))
       ],
       .codex: [
         HarnessQuotaPool(
-          id: "codex", label: nil, fiveHour: quotaWindow(100, resetIn: 5 * hour),
-          weekly: quotaWindow(91, resetIn: 5 * day + 2 * hour))
+          id: "codex", label: nil, fiveHour: quotaWindow(0, resetIn: 5 * hour + 30),
+          weekly: quotaWindow(9, resetIn: 5 * day + 2 * hour + 30))
       ],
       .agy: [
         HarnessQuotaPool(
           id: "gemini", label: "Gemini",
-          fiveHour: quotaWindow(tight ? 94 : 98, resetIn: 4.32 * hour),
-          weekly: quotaWindow(tight ? 4 : 19, resetIn: 2 * day + 10 * hour)),
+          fiveHour: quotaWindow(14, resetIn: 20 * minute + 30),
+          weekly: quotaWindow(tight ? 96 : 88, resetIn: 2 * day + hour + 30)),
         HarnessQuotaPool(
           id: "claude", label: "Claude",
-          fiveHour: quotaWindow(71, resetIn: 2.5 * hour),
-          weekly: quotaWindow(55, resetIn: 6 * day)),
+          fiveHour: quotaWindow(29, resetIn: 2.5 * hour),
+          weekly: quotaWindow(45, resetIn: 6 * day)),
       ],
     ]
   }
 
-  /// 残量を取得済みの Usage ストア。`codex` / `agy` は未接続時取得（スタブ）、`claude` はライブ接続の
+  /// 使用率を取得済みの Usage ストア。`codex` / `agy` は未接続時取得（スタブ）、`claude` はライブ接続の
   /// レート上限通知で確定させる（本番と同じく `claude` は未接続時取得をしない）。
   static func harnessPreviewUsageStore(tight: Bool = false) -> HarnessUsageStore {
     let pools = harnessPreviewQuotaPools(tight: tight)
@@ -222,7 +236,7 @@ extension DesignSceneFixtures {
           .claudeRateLimitReceived(
             HarnessACPClaudeRateLimit(
               rateLimitType: type, status: window.status,
-              utilization: window.remainingFraction.map { 1 - $0 }, resetsAt: window.resetsAt)))
+              utilization: window.usedFraction, resetsAt: window.resetsAt)))
       }
     }
     return store
@@ -237,6 +251,7 @@ extension DesignSceneFixtures {
   /// 常時 Usage フッター帯を持つライブ会話（親 `claude · opus-4-7`）。
   static func harnessUsageStreamModel(
     tight: Bool = false,
+    longBranch: Bool = false,
     usageStore: HarnessUsageStore? = nil,
     inquiries: [HarnessInquiry] = [],
     hasRunningTurn: Bool = false,
@@ -265,7 +280,8 @@ extension DesignSceneFixtures {
       entriesBySession: entries, inquiries: inquiries, previewNow: designOpenedAt,
       previewTurnStartedAt: harnessPreviewTurnStartedAt,
       contextUsageBySession: ["s1": harnessPreviewContextUsage(tight: tight)],
-      usageStore: usageStore ?? harnessPreviewUsageStore(tight: tight))
+      usageStore: usageStore ?? harnessPreviewUsageStore(tight: tight),
+      workingLocation: harnessWorkingLocation(long: longBranch))
     model.configurePreviewInteraction(
       isLive: true, hasRunningTurn: hasRunningTurn, approvalPolicy: approvalPolicy)
     return model

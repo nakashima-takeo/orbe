@@ -20,6 +20,7 @@ extension HarnessStreamModel {
     previewTurnStartedAt: Date? = nil,
     contextUsageBySession: [String: HarnessContextUsage] = [:],
     usageStore: HarnessUsageStore? = nil,
+    workingLocation: HarnessWorkingLocation? = nil,
     actions: HarnessStreamActions = .none,
     localization: LocalizationStore = LocalizationStore(language: .systemDefault)
   ) -> HarnessStreamModel {
@@ -37,7 +38,8 @@ extension HarnessStreamModel {
       hasUnappliedStrictApprovalDowngrade: hasUnappliedStrictApprovalDowngrade,
       previewNow: previewNow,
       previewTurnStartedAt: previewTurnStartedAt,
-      contextUsageBySession: contextUsageBySession
+      contextUsageBySession: contextUsageBySession,
+      workingLocation: workingLocation
     )
     let model = HarnessStreamModel(
       preview: source, actions: actions, localization: localization, usageStore: usageStore)

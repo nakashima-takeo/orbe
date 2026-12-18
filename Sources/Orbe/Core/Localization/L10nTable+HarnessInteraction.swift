@@ -32,8 +32,8 @@ extension L10n {
       "No response options are available. You can interrupt the conversation using the stop button below."
     ),
     .harnessInquiryElevateToNever: (
-      "この会話はすべて許可で続ける",
-      "Continue this conversation allowing all"
+      "この会話は Allow all で続ける",
+      "Continue this conversation with Allow all"
     ),
     .harnessInquiryCounter: ("%lld / %lld", "%lld / %lld"),
     .harnessInquiryPreviousLabel: ("前の問い合わせ", "Previous inquiry"),
@@ -92,8 +92,8 @@ extension L10n {
     .harnessStatusSessionCount: ("%lld セッション", "%lld sessions"),
     .harnessStatusApprovalNextTurn: ("%@ · 次ターン反映", "%@ · Next turn"),
     .harnessStatusApprovalNextTurnHelp: (
-      "進行中のターンはすべて許可のまま継続しています。即座に止めるには中断してください。",
-      "An active turn is still running with all actions allowed. Stop the conversation to interrupt immediately."
+      "進行中のターンは Allow all のまま継続しています。即座に止めるには中断してください。",
+      "An active turn is still running with Allow all. Stop the conversation to interrupt immediately."
     ),
     .harnessModelPaletteEmpty: (
       "選択可能なモデル候補がありません。",
@@ -133,7 +133,7 @@ extension L10n {
     .harnessSessionCurrentTag: ("閲覧中", "Viewing"),
     .harnessSessionWaitingBadge: ("待ち %lld", "%lld waiting"),
     .harnessApprovalPaletteNextTurnNotice: (
-      "「毎回確認」「自動判定」への変更は次ターンから反映されます（「すべて許可」は即時自動承認されます。進行中のターンを止めるには中断してください）。",
+      "Ask・Auto への変更は次ターンから反映されます（Allow all は即時自動承認されます。進行中のターンを止めるには中断してください）。",
       "Changes to Ask or Auto take effect on the next turn "
         + "(Allow all auto-approves immediately; interrupt to stop active turns)."
     ),
@@ -176,18 +176,14 @@ extension L10n {
       "確認待ちのため切替不可", "Unavailable while confirmation is pending"
     ),
     .harnessModelPopoverBlockedChildren: ("子稼働中は切替不可", "Unavailable while subagents run"),
-    .harnessUsageFiveHourShort: ("5h", "5h"),
-    .harnessUsageWeeklyShort: ("週", "wk"),
     .harnessUsageContextHeading: ("コンテキスト", "Context"),
-    .harnessUsageQuotaHeading: ("CLI 残量", "CLI Quota"),
+    .harnessUsageQuotaHeading: ("CLI 使用量", "CLI Usage"),
     .harnessUsageRefresh: ("更新", "Refresh"),
     .harnessUsageActiveTag: ("使用中", "In use"),
-    .harnessUsageFiveHourWindow: ("5時間枠", "5-hour"),
-    .harnessUsageWeeklyWindow: ("週間枠", "Weekly"),
     .harnessUsageLoading: ("取得中…", "Loading…"),
     .harnessUsageUnavailable: ("取得なし", "Not available"),
     .harnessUsageTokens: ("%@ / %@ tokens", "%@ / %@ tokens"),
-    .harnessUsageFooterHelp: ("コンテキストと CLI 残量", "Context and CLI quota"),
+    .harnessUsageFooterHelp: ("コンテキストと CLI 使用量", "Context and CLI usage"),
     .harnessTransientErrorDismiss: ("閉じる", "Dismiss"),
   ]
 }

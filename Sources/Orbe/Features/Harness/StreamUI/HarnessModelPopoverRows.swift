@@ -38,7 +38,7 @@ struct HarnessModelPopoverSection: Identifiable, Equatable {
   let kind: HarnessAgentKind
   /// 別 CLI への切替だけを止める理由（見出し右端に出す）。
   let blockReason: String?
-  /// 見出し右端の残量を代表プールで示すか。
+  /// 見出し右端の使用量を代表プールで示すか。
   let showsQuota: Bool
   /// 代表プールの選択に使うモデル。
   let quotaModel: String?

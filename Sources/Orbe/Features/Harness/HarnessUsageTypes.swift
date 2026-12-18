@@ -30,29 +30,30 @@ enum HarnessQuotaWindowStatus: Equatable, Sendable {
   case exceeded
 }
 
-/// 5 時間枠または週間枠 1 つ分の残量計測値。
-/// 不変条件: `remainingFraction != nil || status == .exceeded` を満たすときのみ生成する。
+/// 5 時間枠または週間枠 1 つ分の使用率計測値（0.0 は未使用、1.0 は上限到達）。
+/// 不変条件: `usedFraction != nil || status == .exceeded` を満たすときのみ生成する。
 struct HarnessQuotaWindow: Equatable, Sendable {
-  let remainingFraction: Double?
+  let usedFraction: Double?
   let resetsAt: Date?
   let status: HarnessQuotaWindowStatus?
 
   init?(
-    remainingFraction: Double?,
+    usedFraction: Double?,
     resetsAt: Date?,
     status: HarnessQuotaWindowStatus?
   ) {
-    let clamped: Double? = remainingFraction.flatMap { value in
+    let clamped: Double? = usedFraction.flatMap { value in
       value.isFinite ? min(max(value, 0), 1) : nil
     }
     guard clamped != nil || status == .exceeded else { return nil }
-    self.remainingFraction = clamped
+    self.usedFraction = clamped
     self.resetsAt = resetsAt
     self.status = status
   }
 
-  var remainingPercent: Int? {
-    remainingFraction.map { Int(($0 * 100).rounded()) }
+  /// 使用率の整数パーセント（0...100 の四捨五入。計測値が無ければ `nil`）。
+  var usedPercent: Int? {
+    usedFraction.map { Int(($0 * 100).rounded()) }
   }
 
   func isExpired(at now: Date) -> Bool {
@@ -97,7 +98,7 @@ enum HarnessQuotaLoadState: Equatable, Sendable {
   case unavailable
 }
 
-/// 1 CLI 分のプラン残量（アプリ全体で共有）。
+/// 1 CLI 分のプラン使用量（アプリ全体で共有）。
 struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
   let kind: HarnessAgentKind
   let state: HarnessQuotaLoadState
@@ -180,7 +181,7 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
   }
 }
 
-/// ハーネス実行層からプラン残量ストアへ届く通知。
+/// ハーネス実行層からプラン使用量ストアへ届く通知。
 enum HarnessUsageSignal: Equatable, Sendable {
   case quotaStatusUpdated(kind: HarnessAgentKind, status: HarnessACPQuotaStatus)
   case claudeRateLimitReceived(HarnessACPClaudeRateLimit)
@@ -188,7 +189,7 @@ enum HarnessUsageSignal: Equatable, Sendable {
   case turnCompleted(kind: HarnessAgentKind, isRoot: Bool)
 }
 
-/// 未接続時のプラン残量取得 1 回分の結果。
+/// 未接続時のプラン使用量取得 1 回分の結果。
 enum HarnessUsageFetchOutcome: Equatable, Sendable {
   /// 有効な枠グループを 1 件以上取得した。
   case loaded([HarnessQuotaPool])

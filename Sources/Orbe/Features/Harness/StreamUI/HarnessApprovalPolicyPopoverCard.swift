@@ -39,19 +39,13 @@ struct HarnessApprovalPolicyPopoverCard: View {
   private func row(_ policy: HarnessApprovalPolicy) -> some View {
     let isCurrent = policy == model.state.currentPolicy
     let selected = model.selectedPolicy == policy
-    let isDanger = policy == .never
     return HStack(alignment: .top, spacing: Theme.Layout.harnessPopoverRowGap) {
       HarnessPopoverCheckSlot(isChecked: isCurrent)
         .padding(.top, 3)
       VStack(alignment: .leading, spacing: 1) {
-        HStack(spacing: 5) {
-          if isDanger {
-            MarkGlyph(kind: .warning, width: 11, color: Color.theme.danger)
-          }
-          Text(l10n.string(policy.labelKey))
-            .font(Font.theme.harnessPopoverPolicyTitle)
-            .foregroundStyle(isDanger ? Color.theme.danger : Color.theme.textPrimary)
-        }
+        Text(l10n.string(policy.labelKey))
+          .font(Font.theme.harnessPopoverPolicyTitle)
+          .foregroundStyle(policy == .never ? Color.theme.stateWaiting : Color.theme.textPrimary)
         Text(l10n.string(policy.descriptionKey))
           .font(Font.theme.harnessPopoverRowSub)
           .foregroundStyle(Color.theme.textMuted)

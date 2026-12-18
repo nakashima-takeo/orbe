@@ -5,17 +5,17 @@ import XCTest
 
 @testable import Orbe
 
-/// 承認ポリシーポップオーバー（`HarnessApprovalPolicyPaletteModel`）の固定 3 択（毎回確認・自動判定・すべて許可）・
+/// 承認ポリシーポップオーバー（`HarnessApprovalPolicyPaletteModel`）の固定 3 択（Ask・Auto・Allow all）・
 /// 現在値の初期選択・排他ブロック 4 種・同一ポリシー即閉鎖・実行時拒否の非閉鎖表示・成功閉鎖・閉鎖後の解放・
 /// 次ターン反映案内の追従、および実 `WindowController` 上でのライブ追従・離脱／非ライブ自動閉鎖・
 /// 過去ログ／モーダル抑止を守る。
 extension HarnessPalettesTests {
-  /// 3 択の用語・現在値の初期選択・排他ブロック 4 種の個別理由と操作抑止・同一ポリシー即閉鎖・
+  /// 3 択の用語（UI 言語に依らず `Ask` / `Auto` / `Allow all`）・現在値の初期選択・排他ブロック 4 種の個別理由と操作抑止・同一ポリシー即閉鎖・
   /// 拒否時の非閉鎖＋状態帯の無害化済みエラー＋選択保持・成功閉鎖を守る。
   func testApprovalPolicyPaletteRowsBlockersSamePolicyRejectAndSuccess() {
     let loc = LocalizationStore(language: .ja)
     XCTAssertEqual(
-      HarnessApprovalPolicy.allCases.map { loc.string($0.labelKey) }, ["毎回確認", "自動判定", "すべて許可"])
+      HarnessApprovalPolicy.allCases.map { loc.string($0.labelKey) }, ["Ask", "Auto", "Allow all"])
     let enLoc = LocalizationStore(language: .en)
     XCTAssertEqual(
       HarnessApprovalPolicy.allCases.map { enLoc.string($0.labelKey) },

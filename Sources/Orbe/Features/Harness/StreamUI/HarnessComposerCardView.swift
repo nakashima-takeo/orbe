@@ -5,7 +5,7 @@ import SwiftUI
 /// 外枠の面・枠・影は背景とオーバーレイで描き、カード全体はクリップしない。`/` 補完は入力欄の位置を
 /// アンカーで受け取り、外枠より手前の層で入力欄の直上へ重ねる（上段や外枠の線に隠されない）。
 /// ライブ進捗の詳細は購読せず、外枠と上段の切替は粗い真偽（`showsLiveStrip`・`hasActiveInquiry`）だけで決める。
-/// カードの直下には常時 Usage フッター帯を置く（コンテキスト使用量と残量の購読は帯の末端に閉じる）。
+/// カードの直下には常時 Usage フッター帯を置く（コンテキスト使用量と使用量の購読は帯の末端に閉じる）。
 struct HarnessComposerCardView: View {
   let composer: HarnessComposerModel
   let inquiryDock: HarnessInquiryDockModel

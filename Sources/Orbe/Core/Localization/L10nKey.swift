@@ -2129,14 +2129,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPopoverHandingOff
   case harnessModelPopoverBlockedInquiries
   case harnessModelPopoverBlockedChildren
-  case harnessUsageFiveHourShort
-  case harnessUsageWeeklyShort
   case harnessUsageContextHeading
   case harnessUsageQuotaHeading
   case harnessUsageRefresh
   case harnessUsageActiveTag
-  case harnessUsageFiveHourWindow
-  case harnessUsageWeeklyWindow
   case harnessUsageLoading
   case harnessUsageUnavailable
   case harnessUsageTokens
