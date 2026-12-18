@@ -265,7 +265,7 @@ private struct HarnessModelPopoverPoolSubheader: View {
 
   var body: some View {
     HStack(spacing: Theme.Space.step) {
-      Text(verbatim: pool.label ?? pool.id)
+      Text(verbatim: pool.label ?? HarnessTextSanitizer.sanitizeTitle(pool.id, limit: 80))
         .font(Font.theme.harnessPopoverPoolLabel)
         .foregroundStyle(Color.theme.harnessTextSubtle)
         .lineLimit(1)
