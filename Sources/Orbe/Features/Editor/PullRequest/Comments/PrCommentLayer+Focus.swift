@@ -22,21 +22,34 @@ extension PrCommentLayer {
     }
   }
 
-  /// 並びを置いた面が確定した後に呼ぶ（前の面が、並びから外れた入力欄の場を閉じ終えている）。並びに載せた絵の入力欄は、主の
-  /// まま別の面へ移った場合も、置く間に主が外れた場合も、置いた面で主にする（push を読んだ面の作り直し・見せ方の切り替え）。
-  /// 並びに載らなかった絵と、絵から外れた欄の、置く間に外れた主は、ここで外れたものとして扱う。並びを組む中で失敗と決まった
-  /// 見せる頼みも、面が確定したここで載せる側へ知らせる。
+  /// 並びを置いた面が確定した後に呼ぶ（前の面が、並びから外れた入力欄の場を閉じ終えている）。置き始めたときに並びのキーの
+  /// 行き先の面で主だった欄は、主のまま別の面へ移った場合も、置く間に主が外れた場合も、並びに載せた絵にあれば置いた面で主に
+  /// する（push を読んだ面の作り直し・見せ方の切り替え）。キーの行き先も、その面へ移る。ほかの、置く間に外れた主（並びに
+  /// 載らなかった絵と、絵から外れた欄と、キーの行き先でない面で主だった欄）は、ここで外れたものとして扱う——キーの行き先で
+  /// ない面の欄へ主を戻すと、利用者が移ったキーの行き先を奪う。並びを組む中で失敗と決まった見せる頼みも、面が確定したここで
+  /// 載せる側へ知らせる。
   func settlePlacing() {
     guard let placing else { return }
     self.placing = nil
     for (zone, composer) in placing.moved + placing.lost {
-      if placing.zones.contains(where: { $0 === zone }), zone.holds(composer) {
+      if composer === placing.keyed, placing.zones.contains(where: { $0 === zone }),
+        zone.holds(composer)
+      {
         zone.surface?.focus(composer.field)
       } else if !composer.isPrimary {
         fieldDidLoseFocus(zone, composer)
       }
     }
     if let motion = placing.failedReveal { onRevealFail(motion) }
+  }
+
+  /// 並びのキーの行き先の面で主の入力欄を持つ欄の部品（無ければ nil）。
+  var keyedComposer: PrCommentComposer? {
+    guard let key = stack?.keySurface else { return nil }
+    for zone in Array(threads.values) + drafts.map(\.zone) where zone.surface === key {
+      if let composer = zone.primaryComposer { return composer }
+    }
+    return nil
   }
 
   /// 主の入力欄を持つ欄の部品と、それが居る面（主の入力欄が無いか、絵が面に置かれていなければ nil）。

@@ -230,6 +230,7 @@ extension EditorDiffList {
     diff.onRevealSurface = { [weak self] surface in
       self?.stack.focusBody(of: surface)
     }
+    diff.comments?.stack = stack
     prepared[key] = diff
     if watching { diff.beginWatching() }
     if let mode = presented { diff.present(mode) }
@@ -249,6 +250,7 @@ extension EditorDiffList {
     diff.onFoldsOpen = nil
     diff.onRevealFail = nil
     diff.onRevealSurface = nil
+    diff.comments?.stack = nil
     onRelease?(diff)
   }
 

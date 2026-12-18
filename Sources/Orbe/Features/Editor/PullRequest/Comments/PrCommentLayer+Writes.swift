@@ -173,12 +173,14 @@ extension PrCommentLayer {
   }
 
   /// 返信が通らなかった絵の差し込み `zone` の返信欄へ、面が差し込みの並びを置き直した後にフォーカスを戻す。送信中に欄を絵から
-  /// 外したので、フォーカスは差分の面の本文へ移っている。欄が絵に戻っていて、この層のどの入力欄にもフォーカスが無いときだけ戻す
-  /// ——送信中に利用者がほかの入力欄へ移っていれば、奪わない（去る欄の変換中の字を確定させ、空の新しいコメントの欄を閉じる）。
+  /// 外したので、フォーカスは差分の面の本文へ移っている。欄が絵に戻っていて、面の並びのキーの行き先がまだ欄の面で、並びの主が
+  /// その面の本文にあるときだけ戻す——送信中に利用者がほかの区画・ほかの入力欄・並びの絵の文へ移っていれば、奪わない（去る欄の
+  /// 変換中の字を確定させ、空の新しいコメントの欄を閉じる）。
   private func restoreFocus(to zone: PrCommentZone) {
     onRowsChange { [weak self, weak zone] in
       guard let self, let zone, let surface = zone.surface, !zone.isWriting,
-        threads.values.contains(where: { $0 === zone }), primaryField == nil
+        threads.values.contains(where: { $0 === zone }), let stack,
+        stack.keySurface === surface, stack.isBodyPrimary
       else { return }
       surface.focus(zone.composer.field)
     }

@@ -132,8 +132,8 @@ public protocol TextSurface: AnyObject {
   /// 入力欄の文を置き換える（送った後に空にするなど）。入力欄の場の丸ごとの置き換えで、前後に undo の区切りを置く。
   func replaceText(of field: ZoneTextField, with text: String)
 
-  /// 入力欄を主（キーと IME の行き先）にする。確定するときに、載せる側が描いたどの絵にもその入力欄が無ければ本文が
-  /// 主になる。
+  /// 入力欄を主（キーと IME の行き先）にする。面の並びに載った面なら、入力欄を押したときと同じく、並びのキーの行き先も
+  /// この面へ移す。確定するときに、載せる側が描いたどの絵にもその入力欄が無ければ本文が主になる。
   func focus(_ field: ZoneTextField)
 
   /// 本文を編集できるか（既定は true）。false の面では、打鍵・削除・IME の変換・カット・ペースト・落とす・

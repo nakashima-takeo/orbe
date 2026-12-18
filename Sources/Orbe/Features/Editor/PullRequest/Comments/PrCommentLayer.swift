@@ -52,17 +52,22 @@ final class PrCommentLayer {
   /// 主を動かさない。並びを置き直させてから主を動かす仕事は、面が確定した後に回す（→ `openDraft`）。
   var placing: Placing?
   weak var oldSurface: (any TextSurface)?
+  /// 絵の差し込みを置く面を載せた面の並び（差分の並びが区画の中身にするときに渡す）。入力欄に焦点を戻すかを、並び全体の
+  /// キーの行き先と主で決める。
+  weak var stack: (any SurfaceStack)?
   /// スレッドの絵を 1 分ごとに描き直させる（コメントの相対時刻を、時の経過に合わせて進める）。
   private var clock: Timer?
 
   /// 絵の差し込みと、その中の欄 1 つ。
   typealias Field = (zone: PrCommentZone, composer: PrCommentComposer)
 
-  /// 並びを置いている間の、注記に載せた絵の差し込みと、主のまま別の面へ移った欄と、主が外れた欄と、失敗した見せる頼み（→ `placing`）。
+  /// 並びを置いている間の、注記に載せた絵の差し込みと、主のまま別の面へ移った欄と、主が外れた欄と、置き始めたときに並びの
+  /// キーの行き先の面で主だった欄の部品と、失敗した見せる頼み（→ `placing`）。
   struct Placing {
     var zones: [PrCommentZone]
     var moved: [Field]
     var lost: [Field]
+    weak var keyed: PrCommentComposer?
     var failedReveal: ScrollMotion?
   }
 
@@ -128,10 +133,12 @@ final class PrCommentLayer {
   /// 置かない。
   func notes(shown: EditorDiff.SideTexts?) -> DiffRows.Notes {
     let (notes, failedReveal) = compose(shown: shown)
-    // 面が確定する前にもう一度置き直すなら、前の回に移った・外れた主と失敗した見せる頼みを持ち越す（確定の後の 1 回で扱う）。
+    // 面が確定する前にもう一度置き直すなら、前の回に移った・外れた主と、置き始めたときのキーの行き先の欄と、失敗した見せる
+    // 頼みを持ち越す（確定の後の 1 回で扱う）。
     placing = Placing(
       zones: notes.zones.compactMap { $0.zone as? PrCommentZone }, moved: placing?.moved ?? [],
-      lost: placing?.lost ?? [], failedReveal: failedReveal ?? placing?.failedReveal)
+      lost: placing?.lost ?? [], keyed: placing.map(\.keyed) ?? keyedComposer,
+      failedReveal: failedReveal ?? placing?.failedReveal)
     shownThreads = Dictionary(
       notes.zones.compactMap { placed in
         (placed.zone as? PrCommentZone)?.threadID.map { ($0, placed) }
