@@ -266,7 +266,7 @@ final class HarnessRuntime {
       : usageStore.refreshIfStale(kinds: availableTargets, customAdapterCommands: commands)
     let modelProbeStore = self.modelProbeStore
     var fetchErrors: [HarnessAgentKind: String] = [:]
-    await withTaskGroup(of: (HarnessAgentKind, String?)?.self) { group in
+    await withTaskGroup(of: (HarnessAgentKind, String?).self) { group in
       for kind in probeKinds {
         let command = commands[kind] ?? nil
         group.addTask { @MainActor in
@@ -276,16 +276,11 @@ final class HarnessRuntime {
           return (kind, nil)
         }
       }
-      if let usageTask {
-        group.addTask { @MainActor in
-          _ = try? await HarnessTaskWait.value(of: usageTask)
-          return nil
-        }
-      }
-      for await item in group {
-        if case let (kind, message?)? = item { fetchErrors[kind] = message }
+      for await (kind, message) in group {
+        if let message { fetchErrors[kind] = message }
       }
     }
+    if let usageTask { _ = try? await HarnessTaskWait.value(of: usageTask) }
     try Task.checkCancellation()
     let report = HarnessListModelsReport(
       targets: targets,
