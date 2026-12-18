@@ -157,6 +157,8 @@ final class MetalTextSurface: TextSurface {
   }
 
   isolated deinit {
+    // 切り離しを描画スレッドへ頼む前に出した写しを手放す（写しの最後の持ち主を、描画スレッドが手放す材料の箱にする）。
+    committedContent = nil
     let id = id
     RenderThread.shared.perform { $0.detach(id) }
     partner?.partnerDidClose()
