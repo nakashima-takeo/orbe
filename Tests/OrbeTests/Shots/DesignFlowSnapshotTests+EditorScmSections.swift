@@ -79,7 +79,7 @@ extension DesignFlowSnapshotTests {
         "from_list",
         {
           let key = EditorDiff.Key(root: panel.root, path: stream, kind: .allChanges)
-          pane.diffList?.headers[key]?.zone(.pressed(DiffHeaderControl.path))
+          pane.diffList?.header(of: key)?.zone(.pressed(DiffHeaderControl.path))
           pumpMain(until: { pane.showsDiff(of: stream) }, "パスから入った個別")
         }
       ),
@@ -87,7 +87,7 @@ extension DesignFlowSnapshotTests {
         "back",
         {
           let key = EditorDiff.Key(root: panel.root, path: stream, kind: .workingTree)
-          pane.diffList?.headers[key]?.zone(.pressed(DiffHeaderControl.back))
+          pane.diffList?.header(of: key)?.zone(.pressed(DiffHeaderControl.back))
           pumpMain(
             until: { pane.shownScmList == .allChanges && Self.listIsPlaced(pane) },
             "戻ったすべての変更一覧")

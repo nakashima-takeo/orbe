@@ -103,7 +103,7 @@ private struct EntrySteps {
   private func point(_ surface: MetalTextSurface, at point: CGPoint?) {
     window.pointer =
       point.map { surface.placed.view.convert($0, to: nil) } ?? NSPoint(x: -100, y: -100)
-    surface.refreshPointer()
+    surface.placed.view.refreshPointer()
   }
 
   func open() {

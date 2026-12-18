@@ -60,9 +60,12 @@ enum ScmBodyRules {
     }
   }
 
-  /// 一覧 `id` のファイルの列——合わせた列またはその区分のファイルを、パス順にその一覧の種類の差分のキーにしたもの。
+  /// 一覧 `id` のファイルの列——合わせた列またはその区分のファイルを、パス順にその一覧の種類の差分のキーにしたもの。根は
+  /// 先に Swift の文字列にそろえ、全部のキーで同じ文字列を共有する（→ `EditorDiff.Key`）。
   static func files(of id: DiffListID, root: String, in changes: ScmChanges) -> [EditorDiff.Key] {
-    switch id {
+    var root = root
+    root.makeContiguousUTF8()
+    return switch id {
     case .allChanges:
       changes.all.map { EditorDiff.Key(root: root, path: $0.path, kind: .allChanges) }
     case .section(let section):

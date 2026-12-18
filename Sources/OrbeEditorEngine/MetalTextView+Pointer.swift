@@ -1,7 +1,9 @@
 import AppKit
 
 /// ポインタの形・⌘ の URL の下線・俯瞰と絵の差し込みのホバー。どれも窓のポインタの位置から、最前面の view がポインタを
-/// 持つかを 1 つの判定で決めて引く。
+/// 持つかを 1 つの判定で決め、点の下の並びの当たりを 1 回だけ引いて、形とホバーで共有する。ポインタの出来事と引き直しは
+/// 置き場のポインタの処理（→ `SurfacePlace.pointerScope`）の中で行う——中で起きた確定は引き直しの印を付けず、引き直しは
+/// 入れ子にならない。
 extension MetalTextView {
   /// ポインタの形と、本体の上のポインタ（つまみの見え隠れと帯・つまみの濃さ）。ドラッグ中も出入りを受ける——つまみを
   /// 押したまま本体の外で離せば、つまみが消える。
@@ -18,20 +20,25 @@ extension MetalTextView {
         owner: self))
   }
 
-  /// 窓の hit-test がその点で自分（か配下）に解けるか。tracking area は重なった view を考慮しないので、手前に重なる
-  /// view の下では、ポインタの形も俯瞰のホバーも出さない——ポインタは最前面の view が持つ。
-  private func ownsPointer(at windowPoint: NSPoint) -> Bool {
-    window?.contentView?.hitTest(windowPoint)?.isDescendant(of: self) == true
+  /// 窓の点の下の並びの当たり——点が自分の矩形の中で、窓の hit-test がその点で自分（か配下）に解けるときだけ引く（矩形の外
+  /// では hit-test を呼ばない）。tracking area は重なった view を考慮しないので、手前に重なる view の下では nil——ポインタは
+  /// 最前面の view が持つ。
+  private func ownedHit(at windowPoint: NSPoint) -> StackHit? {
+    let point = convert(windowPoint, from: nil)
+    guard let place, bounds.contains(point),
+      frontmostView(at: windowPoint)?.isDescendant(of: self) == true
+    else { return nil }
+    return place.stack.hit(at: point)
   }
 
-  /// 最前面のときだけポインタの形と ⌘ の URL の下線を出す（面の並びの見出し・絵だけの区画・境・つまみの上は、並びが決めた
-  /// 形）。戻り値はポインタを持ったか。
+  /// 当たり `hit`（ポインタを持たなければ nil）でポインタの形と ⌘ の URL の下線を出す（面の並びの見出し・絵だけの区画・境・
+  /// つまみの上は、並びが決めた形）。戻り値はポインタを持ったか。
   @discardableResult
-  private func trackPointer(at windowPoint: NSPoint, flags: NSEvent.ModifierFlags) -> Bool {
-    let point = convert(windowPoint, from: nil)
-    let owns = ownsPointer(at: windowPoint)
-    let stacked = owns ? place?.stack.cursor(at: point) : nil
-    let under = owns && stacked == nil ? place?.surface(at: point) : nil
+  private func trackPointer(
+    at windowPoint: NSPoint, hit: StackHit?, flags: NSEvent.ModifierFlags
+  ) -> Bool {
+    let stacked = hit.flatMap { place?.stack.cursor(for: $0) }
+    let under = stacked == nil ? hit?.surface : nil
     for surface in place?.surfaces ?? [] where surface !== under { surface.setLinkPointer(nil) }
     if let stacked {
       stacked.set()
@@ -43,62 +50,81 @@ extension MetalTextView {
   }
 
   override func cursorUpdate(with event: NSEvent) {
-    place?.inputScope { trackPointer(at: event.locationInWindow, flags: event.modifierFlags) }
+    guard let place else { return }
+    place.inputScope {
+      place.pointerScope {
+        let hit = ownedHit(at: event.locationInWindow)
+        trackPointer(at: event.locationInWindow, hit: hit, flags: event.modifierFlags)
+      }
+    }
   }
 
   override func mouseMoved(with event: NSEvent) {
-    place?.inputScope {
-      let inside = trackPointer(at: event.locationInWindow, flags: event.modifierFlags)
-      hover(at: event.locationInWindow, inside: inside)
+    guard let place else { return }
+    place.inputScope {
+      place.pointerScope {
+        let hit = ownedHit(at: event.locationInWindow)
+        let inside = trackPointer(at: event.locationInWindow, hit: hit, flags: event.modifierFlags)
+        hover(at: event.locationInWindow, hit: inside ? hit : nil)
+      }
     }
   }
 
   override func mouseEntered(with event: NSEvent) {
-    let inside = ownsPointer(at: event.locationInWindow)
-    place?.inputScope { hover(at: event.locationInWindow, inside: inside) }
+    guard let place else { return }
+    place.inputScope {
+      place.pointerScope {
+        hover(at: event.locationInWindow, hit: ownedHit(at: event.locationInWindow))
+      }
+    }
   }
 
   override func mouseExited(with event: NSEvent) {
-    place?.inputScope {
-      for surface in place?.surfaces ?? [] { surface.setLinkPointer(nil) }
-      hover(at: event.locationInWindow, inside: false)
+    guard let place else { return }
+    place.inputScope {
+      place.pointerScope {
+        for surface in place.surfaces { surface.setLinkPointer(nil) }
+        hover(at: event.locationInWindow, hit: nil)
+      }
     }
   }
 
   /// 窓の今のポインタの位置で、ポインタの形とホバーを引き直す（ポインタの下で押せる場所が動いた）。tracking area と同じく
-  /// key window のときだけポインタを持ち、手前に重なる view の下では持たない。
-  func refreshPointer() {
-    guard !refreshingPointer, let window else { return }
-    refreshingPointer = true
-    defer { refreshingPointer = false }
-    let windowPoint = window.mouseLocationOutsideOfEventStream
-    let inside =
-      window.isKeyWindow && trackPointer(at: windowPoint, flags: NSEvent.modifierFlags)
-    hover(at: windowPoint, inside: inside)
+  /// key window のときだけポインタを持ち、手前に重なる view の下では持たない。ポインタの処理の中からは引き直さない。
+  /// `shown` は呼び手が求めた並びの見せ方（→ `SurfacePlace.pointerScope`）。
+  func refreshPointer(at shown: StackShown? = nil) {
+    guard let place, !place.isRefreshingPointer, let window else { return }
+    place.pointerScope(shown: shown) {
+      let windowPoint = window.mouseLocationOutsideOfEventStream
+      let hit = window.isKeyWindow ? ownedHit(at: windowPoint) : nil
+      let inside =
+        window.isKeyWindow && trackPointer(at: windowPoint, hit: hit, flags: NSEvent.modifierFlags)
+      hover(at: windowPoint, hit: inside ? hit : nil)
+    }
   }
 
-  /// 俯瞰の上のポインタと、押せる場所のホバー（絵の差し込みの押せる場所と、面の並びが描く絵の押せる場所）。出すきっかけは
-  /// 呼び手が決める——出来事の入口はポインタの形・下線とまとめて処理の終わり、Orbe から始まる `refreshPointer` は runloop の
-  /// 1 周の終わり。
-  private func hover(at windowPoint: NSPoint, inside: Bool) {
-    let wasRefreshing = refreshingPointer
-    refreshingPointer = true
-    defer { refreshingPointer = wasRefreshing }
+  /// 俯瞰の上のポインタと、押せる場所のホバー（絵の差し込みの押せる場所と、面の並びが描く絵の押せる場所）。`hit` は点の下の
+  /// 並びの当たり（ポインタを持たなければ nil）。出すきっかけは呼び手が決める——出来事の入口はポインタの形・下線とまとめて
+  /// 処理の終わり、出す 1 か所の引き直しはその出す 1 回。引いた後に、ポインタの下で当たりの変わりうるものを持つかを覚える。
+  private func hover(at windowPoint: NSPoint, hit: StackHit?) {
     let point = convert(windowPoint, from: nil)
-    overview.pointerMoved(to: point, inside: inside)
-    let stackHovered = place?.stack.hover(at: inside ? point : nil)
-    let under =
-      inside && place?.stack.press?.isDivider != true ? place?.surface(at: point) : nil
+    overview.pointerMoved(to: point, inside: hit != nil)
+    let stackHovered = place?.stack.hover(at: hit != nil ? point : nil, hit: hit)
+    let under = place?.stack.press?.isDivider != true ? hit?.surface : nil
     for surface in place?.surfaces ?? [] where surface !== under && surface !== stackHovered {
       surface.hover(at: nil)
     }
     under?.hover(at: under?.local(point))
+    place?.notePointerTargets()
   }
 
   override func flagsChanged(with event: NSEvent) {
-    guard let window else { return super.flagsChanged(with: event) }
-    place?.inputScope {
-      trackPointer(at: window.mouseLocationOutsideOfEventStream, flags: event.modifierFlags)
+    guard let window, let place else { return super.flagsChanged(with: event) }
+    place.inputScope {
+      place.pointerScope {
+        let windowPoint = window.mouseLocationOutsideOfEventStream
+        trackPointer(at: windowPoint, hit: ownedHit(at: windowPoint), flags: event.modifierFlags)
+      }
     }
     super.flagsChanged(with: event)
   }

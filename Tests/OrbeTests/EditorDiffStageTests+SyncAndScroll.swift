@@ -25,7 +25,7 @@ extension EditorDiffStageTests {
     stack.scroll(toSection: AnyHashable(keyC))
     stack.place.flush()
     pumpMain(until: { list.prepared[keyC]?.isCaughtUp == true }, "c 準備")
-    let indexC = try XCTUnwrap(stack.sections.firstIndex { $0.id == AnyHashable(keyC) })
+    let indexC = try XCTUnwrap(stack.index(of: AnyHashable(keyC)))
     let baseC = stack.geometry.top(indexC) + 60
     stack.placePosition(SIMD2(0, baseC))
     stack.place.flush()
@@ -48,7 +48,7 @@ extension EditorDiffStageTests {
     pumpMain(until: { list.prepared[keyB]?.isCaughtUp == true }, "b 再準備")
     try toggleLineSelection(in: list, key: keyB, line: 10)
     XCTAssertEqual(pane.selectionScrollAmount, Theme.Layout.editorDiffSelectionBanner)
-    let indexCAfterReopen = try XCTUnwrap(stack.sections.firstIndex { $0.id == AnyHashable(keyC) })
+    let indexCAfterReopen = try XCTUnwrap(stack.index(of: AnyHashable(keyC)))
     stack.placePosition(SIMD2(0, stack.geometry.top(indexCAfterReopen) + 60))
     stack.place.flush()
     let beforeDropPaneTopC = paneY(of: keyC, in: pane, stack: stack)
@@ -113,7 +113,7 @@ extension EditorDiffStageTests {
   private func paneY(
     of key: EditorDiff.Key, in pane: EditorPaneView, stack: MetalSurfaceStack
   ) -> Double {
-    let index = stack.sections.firstIndex { $0.id == AnyHashable(key) }!
+    let index = stack.index(of: AnyHashable(key))!
     return Double(pane.diffStackRect.minY) + stack.geometry.top(index) - stack.verticalPosition
   }
 

@@ -77,6 +77,7 @@ extension MetalTextSurface {
       Set(fields.map(\.field.id)).count == fields.count, "入力欄の id は絵の差し込みの中で一意")
     orphanFields(of: entry, keeping: Set(fields.map(\.field.id)))
     if painted.imagesChanged { zoneImagesChanged = true }
+    if !painted.hits.hasSameTargets(as: previous) { pointerTargets += 1 }
     entry.material = painted.material
     entry.hits = painted.hits
     for field in fields {
@@ -223,11 +224,8 @@ extension MetalTextSurface {
   // MARK: - 押せる場所のホバー
 
   /// ポインタ（面の座標。面の外なら nil）の下へ、行の頭の印と、帯と押せる場所のホバーを移し、押せる場所の出入りを
-  /// 載せる側へ知らせる。移す間に起きた確定はポインタを引き直さない（今のポインタで引いている最中なので）。
+  /// 載せる側へ知らせる。
   func hover(at point: CGPoint?) {
-    guard !hovering else { return }
-    hovering = true
-    defer { hovering = false }
     hoverLeadingMark(at: point)
     hoverNumberSelect(at: point)
     let found = point.map(target(at:))
@@ -255,16 +253,5 @@ extension MetalTextSurface {
       || presentation.actionGutter != nil || gutterButtonHover != nil
       || rows.hasNumberSelect || numberSelectHover != nil
       || (stack?.layout.divider.highlight != nil && stack?.pointer != nil)
-  }
-
-  /// 窓の今のポインタの位置でホバーとポインタの形を引き直す（スクロール・並び・載せる側が描いた絵が変わり、押せる場所が
-  /// ポインタの下を動いた）。引き直しを実行したら true を返す。
-  @discardableResult
-  func refreshPointer(force: Bool = false) -> Bool {
-    guard !hovering else { return false }
-    guard force || hasInteractivePointerTargets else { return false }
-    guard let view = place?.viewIfLoaded else { return false }
-    view.refreshPointer()
-    return true
   }
 }

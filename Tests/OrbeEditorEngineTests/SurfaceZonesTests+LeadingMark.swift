@@ -282,7 +282,7 @@ extension SurfaceZonesTests {
     let markable = [LineSpan(line: 0, markGroup: 0)]
     surface.setRows(SurfaceRows(spans: markable))
     window.pointer = surface.placed.view.convert(rowPoint(surface, row: 4), to: nil)
-    surface.refreshPointer()
+    surface.placed.view.refreshPointer()
     XCTAssertEqual(surface.drawn.leadingMark?.hover, .document(4), "前提: ポインタの下の行に絵が出る")
     surface.scroll(to: RowPosition(line: 2))
     XCTAssertEqual(surface.drawn.leadingMark?.hover, .document(6), "スクロールの後はポインタの下へ来た行に移る")

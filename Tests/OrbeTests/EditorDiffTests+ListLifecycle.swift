@@ -6,7 +6,9 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 一覧の差分の並びの同期手放し（`pendingDetach`）・`close()` 時の後始末・保持一覧と個別の共有未保存文書閉じ直し。
+/// 一覧の差分の並びの同期手放し（`pendingDetach`）・`close()` 時の後始末・保持一覧と個別の共有未保存文書閉じ直し・ファイルの
+/// 列の差し替え（残るファイルの区画の状態は残り、抜けたファイルの状態は手放す。ステージでファイルが抜けても、ほかのファイルの
+/// 畳みは戻らない）。
 extension EditorDiffTests {
   /// 一覧で区画が `wanted` から外れる（畳む）と、`perform` の外側で同期に `detach` されて文書と `hunkLimit` が戻る。
   /// 直後に一覧を閉じても文書が残留せず、直後に同ファイルの個別 diff を開いて次ターンへ進んでも `hunkLimit` と編集追従が壊れない。
@@ -169,5 +171,41 @@ extension EditorDiffTests {
     XCTAssertNil(docB.onViewportChange, "setFiles でも settle より前に doc の購読が解かれている")
     XCTAssertEqual(
       diffB.lineReveal?.line, targetLine, "setFiles で抜けた diff へ settle 経由の reveal が発火しない")
+  }
+
+  /// ファイルの列を替えると、残るファイルは畳んだ状態と用意した差分を保ち、抜けたファイルは区画の状態と差分を手放す。順が
+  /// 替わっても残るファイルの状態は保ち、戻ったファイルは初めての状態から始まる。
+  func testSettingTheFilesKeepsTheStayingFilesAndReleasesTheLeavingOnes() throws {
+    let paths = try changedFiles(3)
+    let (tab, _) = tab()
+    detachBodyFromChanges(tab)
+    let list = try openList(tab, paths)
+    let keys = paths.map { id($0, .workingTree) }
+    pumpMain(until: { keys.allSatisfy { list.diff(of: $0)?.content == .ready } }, "3 区画を用意する")
+    try XCTUnwrap(list.header(of: keys[1])).zone(.pressed(DiffHeaderControl.toggle))
+    let kept = try XCTUnwrap(list.diff(of: keys[0]))
+    openAllFolds(try XCTUnwrap(list.diff(of: keys[2])))
+    XCTAssertFalse(list.diff(of: keys[2])?.folding.opened.isEmpty ?? true, "前提: 未変更行を開いた")
+
+    list.setFiles([keys[0], keys[1]])
+    XCTAssertEqual(list.files, [keys[0], keys[1]])
+    XCTAssertTrue(list.diff(of: keys[0]) === kept, "残るファイルの差分はそのまま")
+    XCTAssertTrue(list.isCollapsed(keys[1]), "残るファイルの畳んだ状態はそのまま")
+    XCTAssertNil(list.diff(of: keys[2]), "抜けたファイルの差分は手放す")
+    XCTAssertNil(list.header(of: keys[2]), "抜けたファイルの見出しは手放す")
+    XCTAssertFalse(
+      list.stack.visibleSections.contains(AnyHashable(keys[2])), "抜けたファイルの区画は出ない")
+
+    let header = try XCTUnwrap(list.header(of: keys[1]))
+    try XCTUnwrap(list.header(of: keys[0])).zone(.pressed(DiffHeaderControl.toggle))
+    list.setFiles([keys[2], keys[1]])
+    XCTAssertEqual(list.files, [keys[2], keys[1]])
+    XCTAssertTrue(list.header(of: keys[1]) === header, "順が替わっても残るファイルの見出しはそのまま")
+    XCTAssertTrue(list.isCollapsed(keys[1]), "順が替わっても畳んだ状態はそのまま")
+    pumpMain(until: { list.diff(of: keys[2])?.content == .ready }, "戻ったファイルの区画を用意する")
+    XCTAssertEqual(list.diff(of: keys[2])?.folding.opened, [], "抜けて戻ったファイルは未変更行を開かずに始まる")
+    list.setFiles([keys[1], keys[0]])
+    XCTAssertTrue(list.isCollapsed(keys[1]))
+    XCTAssertFalse(list.isCollapsed(keys[0]), "畳んだまま抜けて戻ったファイルは初めての状態から始まる")
   }
 }

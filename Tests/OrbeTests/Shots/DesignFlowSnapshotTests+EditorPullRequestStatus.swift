@@ -74,7 +74,7 @@ extension DesignFlowSnapshotTests {
         {
           scene.panel.click(.overview)
           if let stack = scene.pane.diffList?.stack as? MetalSurfaceStack,
-            let first = stack.sections.first?.id
+            let first = stack.sectionIDs.first?.id
           {
             stack.scroll(toSection: first, motion: .instant)
           }

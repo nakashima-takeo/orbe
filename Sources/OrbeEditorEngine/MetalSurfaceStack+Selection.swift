@@ -34,9 +34,14 @@ extension MetalSurfaceStack {
     return nil
   }
 
-  /// 点（並びの view の座標）の下の、並びが描く絵の選べる文（絵と、まとまり・いちばん近い位置）。押せる場所の上は含めない。
+  /// 点（並びの view の座標）の下の、並びが描く絵の選べる文（→ `text(for:)`）。
   func text(at point: CGPoint) -> (entry: ZoneEntry, spot: (text: AnyHashable, offset: Int))? {
-    guard let (entry, local) = entry(of: hit(at: point)), entry.hits.button(at: local) == nil,
+    text(for: hit(at: point))
+  }
+
+  /// 当たり `hit` の、並びが描く絵の選べる文（絵と、まとまり・いちばん近い位置）。押せる場所の上は含めない。
+  func text(for hit: StackHit) -> (entry: ZoneEntry, spot: (text: AnyHashable, offset: Int))? {
+    guard let (entry, local) = entry(of: hit), entry.hits.button(at: local) == nil,
       let (text, offset) = entry.hits.text(at: local)
     else { return nil }
     return (entry, (text, offset))

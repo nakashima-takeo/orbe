@@ -62,8 +62,22 @@ enum DiffHeaderControl: Hashable {
   case discardFile
 }
 
-/// 差分のファイルの見出し——面の並びが区画の上端に描く絵（→ `DiffHeaderPicture`）。値は差分の並びが置き、押せる場所の
-/// ホバーは見出しが持って描き直させ、押下は差分の並びへ知らせる。
+/// 差分のファイルの見出しの持ち主（差分の並び）——見出しの値を導き、絵を描き直させ、押下を受け、誤破棄防止の監視先を答える。
+@MainActor
+protocol DiffHeaderZoneOwner: AnyObject {
+  /// 見出し `zone` の値を導く（値の元が無ければ nil）。
+  func deriveValue(of zone: DiffHeaderZone) -> DiffHeaderValue?
+  /// 見出し `zone` の絵を描き直させる。
+  func redraw(_ zone: DiffHeaderZone)
+  /// 見出し `zone` の押せる場所 `control` が押された。
+  func header(_ zone: DiffHeaderZone, didPress control: DiffHeaderControl)
+  /// 見出し `zone` の押せる場所 `control` の誤破棄防止の監視先（並びが窓に載っていなければ nil）。
+  func guardHost(of zone: DiffHeaderZone, for control: DiffHeaderControl)
+    -> DiffHeaderZone.GuardHost?
+}
+
+/// 差分のファイルの見出し——面の並びが区画の上端に描く絵（→ `DiffHeaderPicture`）。値は持ち主（差分の並び）が置き、押せる
+/// 場所のホバーは見出しが持って持ち主に描き直させ、押下は持ち主へ知らせる。
 @MainActor
 final class DiffHeaderZone: SurfaceZone {
   /// 誤破棄防止の監視先（載せている窓・view・対象ボタンの view 座標矩形）。
@@ -75,7 +89,7 @@ final class DiffHeaderZone: SurfaceZone {
 
   /// `−`（`.unstageFile`）押下直後に同一スロットへ出現する `↶`（`.discardFile`）の連続押下誤破棄を防ぐ守り。
   /// `.armed`: `.unstageFile` を押した直後（まだ `.discardFile` へ差し替わっていない）。
-  /// `.awaitingSyncEnter`: 同一スロットの `.discardFile` へ差し替えた直後の `redraw(self)` 内で同期 `.entered(.discardFile)` を待っている間。
+  /// `.awaitingSyncEnter`: 同一スロットの `.discardFile` へ差し替えた直後の描き直しの中で同期 `.entered(.discardFile)` を待っている間。
   /// `.blocking`: 同期 `.entered(.discardFile)` で確定した抑止中（解除条件までホバー強調・押下を抑止しポインタ形を `.arrow` にする）。
   private enum DiscardGuard: Equatable {
     case armed(slot: Int)
@@ -83,7 +97,10 @@ final class DiffHeaderZone: SurfaceZone {
     case blocking(slot: Int)
   }
 
-  /// 見出しの値（まだ導いていなければ nil。並びが絵を問うたときに `derive` で導く）。
+  /// 見出しのファイルの識別と、値・描き直し・押下・誤破棄防止の監視先を委ねる持ち主。
+  let key: EditorDiff.Key
+  weak var owner: (any DiffHeaderZoneOwner)?
+  /// 見出しの値（まだ導いていなければ nil。並びが絵を問うたときに持ち主に導かせる）。
   private(set) var value: DiffHeaderValue?
   private(set) var hovered: DiffHeaderControl?
   /// ポインタが現在乗っている押せる場所（抑止中でも `.discardFile` 在枠を追跡し、キー・ホイール解除時にホバーを復帰させる）。
@@ -92,16 +109,10 @@ final class DiffHeaderZone: SurfaceZone {
   private(set) var guardWatcher: DiscardGuardWatcher?
   /// 並びが絵を問うた（並びが絵を持っている。値を導けず空の絵を返したときも）。
   private var asked = false
-  /// 値を導く（差分の並びが置く）。
-  var derive: () -> DiffHeaderValue?
-  /// 絵を描き直させる処理と、押せる場所が押されたときの処理（どちらも差分の並びが置く）。
-  var redraw: (DiffHeaderZone) -> Void = { _ in }
-  var onPress: (DiffHeaderControl) -> Void = { _ in }
-  /// 誤破棄防止の窓・ボタン矩形を問う口（差分の並びが置く）。
-  var guardHost: (DiffHeaderControl) -> GuardHost? = { _ in nil }
 
-  init(derive: @escaping () -> DiffHeaderValue?) {
-    self.derive = derive
+  init(key: EditorDiff.Key, owner: any DiffHeaderZoneOwner) {
+    self.key = key
+    self.owner = owner
   }
 
   /// 値を `next` にする。並びが絵を問うたことのある見出しで値が変われば描き直させる。
@@ -109,10 +120,10 @@ final class DiffHeaderZone: SurfaceZone {
     guard next != value else { return }
     let waitingSyncEnter = advanceDiscardGuard(for: next?.stageState)
     value = next
-    if asked { redraw(self) }
+    if asked { redraw() }
     if waitingSyncEnter, case .awaitingSyncEnter = discardGuard {
       clearDiscardGuard()
-      if asked { redraw(self) }
+      if asked { redraw() }
     }
   }
 
@@ -133,7 +144,7 @@ final class DiffHeaderZone: SurfaceZone {
 
   func picture(width: CGFloat) -> ZonePicture {
     asked = true
-    if value == nil { value = derive() }
+    if value == nil { value = owner?.deriveValue(of: self) }
     guard let value else { return ZonePicture(height: Theme.Layout.editorDiffHeader) }
     return DiffHeaderPicture.compose(
       value, hovered: hovered, width: width, discardBlocked: isDiscardBlocked)
@@ -152,7 +163,7 @@ final class DiffHeaderZone: SurfaceZone {
         discardGuard = .armed(slot: slot)
         installGuardWatcher()
       }
-      onPress(control)
+      owner?.header(self, didPress: control)
     }
   }
 
@@ -200,7 +211,7 @@ final class DiffHeaderZone: SurfaceZone {
     if pointerControl == control { pointerControl = nil }
     switch discardGuard {
     case .awaitingSyncEnter:
-      // `redraw(self)` 内の同期遷移中 `.exited(.unstageFile)` は直後の `.entered(.discardFile)` を待つ。
+      // 描き直しの中の同期遷移中 `.exited(.unstageFile)` は直後の `.entered(.discardFile)` を待つ。
       if control != .unstageFile { clearDiscardGuard() }
     case .blocking:
       releaseDiscardGuard(restoreHover: false)
@@ -234,7 +245,7 @@ final class DiffHeaderZone: SurfaceZone {
   }
 
   private func installGuardWatcher() {
-    guard let control = activeGuardControl, let host = guardHost(control) else { return }
+    guard let control = activeGuardControl, let host = guardHost(for: control) else { return }
     if guardWatcher?.window === host.window { return }
     guardWatcher?.end()
     guardWatcher = DiscardGuardWatcher(
@@ -245,7 +256,7 @@ final class DiffHeaderZone: SurfaceZone {
   }
 
   private func isInsideGuardedButton(_ event: NSEvent) -> Bool {
-    guard let control = activeGuardControl, let host = guardHost(control),
+    guard let control = activeGuardControl, let host = guardHost(for: control),
       host.window === event.window, host.view.window === host.window
     else { return false }
     guard
@@ -269,7 +280,7 @@ final class DiffHeaderZone: SurfaceZone {
       hovered = .discardFile
       needsRedraw = true
     }
-    if needsRedraw, asked { redraw(self) }
+    if needsRedraw, asked { redraw() }
   }
 
   /// 右端区切り線の手前で `.unstageFile` が占めるスロット番号（右から 0 始まり）。
@@ -292,7 +303,15 @@ final class DiffHeaderZone: SurfaceZone {
   private func hover(_ control: DiffHeaderControl?) {
     guard hovered != control else { return }
     hovered = control
-    redraw(self)
+    redraw()
+  }
+
+  private func redraw() {
+    owner?.redraw(self)
+  }
+
+  private func guardHost(for control: DiffHeaderControl) -> GuardHost? {
+    owner?.guardHost(of: self, for: control)
   }
 }
 

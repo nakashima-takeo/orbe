@@ -103,33 +103,36 @@ struct RowLayout: Sendable {
         } ?? false
       } ?? (self.wrapping == nil)
     self.spans = spans
-    boundaries = blocks.map(\.line)
-    heights = blocks.map(\.height)
-    contents = blocks.map(\.content)
+    boundaries = []
+    heights = []
+    contents = []
     insertedStarts = []
+    boundaries.reserveCapacity(blocks.count)
+    heights.reserveCapacity(blocks.count)
+    contents.reserveCapacity(blocks.count)
     insertedStarts.reserveCapacity(blocks.count)
     var inserted = 0
-    for content in contents {
+    zoneBlocks = [:]
+    hasGaps = false
+    hasRowBands = false
+    for (index, block) in blocks.enumerated() {
+      boundaries.append(block.line)
+      heights.append(block.height)
+      contents.append(block.content)
       insertedStarts.append(inserted)
-      if case .lines(let lines) = content { inserted += lines.count }
+      switch block.content {
+      case .lines(let lines): inserted += lines.count
+      case .zone(let id): zoneBlocks[id] = index
+      case .gap: hasGaps = true
+      case .rowBand: hasRowBands = true
+      }
     }
     insertedCount = inserted
+    hasZones = !zoneBlocks.isEmpty
     precondition(
       wrapping.map { $0.inserted.lineCount == inserted } ?? true, "差し込んだ行の木は塊の列の差し込んだ行のもの")
     self.wrapping = wrapping
     settleHeights()
-    zoneBlocks = [:]
-    hasGaps = false
-    hasRowBands = false
-    for (index, content) in contents.enumerated() {
-      switch content {
-      case .zone(let id): zoneBlocks[id] = index
-      case .gap: hasGaps = true
-      case .rowBand: hasRowBands = true
-      case .lines: break
-      }
-    }
-    hasZones = !zoneBlocks.isEmpty
     hasLeadingMarks =
       spans.contains { $0.markGroup != nil }
       || contents.contains {

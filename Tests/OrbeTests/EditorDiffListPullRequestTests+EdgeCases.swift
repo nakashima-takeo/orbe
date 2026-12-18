@@ -168,7 +168,7 @@ extension EditorDiffListPullRequestTests {
       }, "未用意の表示できない区画でも区画の頭へフォールバックする")
 
     // 用意済み .unavailable のまま画面外（nearby 内）へ戻して再 reveal しても区画の頭へフォールバックする。
-    let readmeIndex = try XCTUnwrap(stack.indexByID[AnyHashable(readme)])
+    let readmeIndex = try XCTUnwrap(stack.index(of: AnyHashable(readme)))
     let readmeTop = stack.geometry.top(readmeIndex)
     let backY = max(0, readmeTop - Double(stack.view.bounds.height) - 20)
     stack.placePosition(SIMD2(0, backY))

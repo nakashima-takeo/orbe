@@ -282,7 +282,7 @@ extension EditorDiffTests {
   private func headerButtonFrame(
     _ control: DiffHeaderControl, in list: EditorDiffList, of key: EditorDiff.Key, width: CGFloat
   ) throws -> CGRect {
-    let zone = try XCTUnwrap(list.headers[key])
+    let zone = try XCTUnwrap(list.header(of: key))
     let picture = zone.picture(width: width)
     return try XCTUnwrap(
       picture.layers.flatMap(\.layer.elements).compactMap { element -> CGRect? in

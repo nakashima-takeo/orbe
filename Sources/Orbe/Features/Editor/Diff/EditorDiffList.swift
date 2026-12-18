@@ -9,7 +9,8 @@ import OrbeEditorCore
 /// 範囲の外でも手放さない区画（キーの行き先の面を持つ区画・見せる頼みの宛先の区画）だけで、外れた区画は手放す。用意して
 /// いない区画は、見出しと見積もりの高さの空き。個別の唯一の区画は常に用意してある。差分 1 つを作るのは、作る側（セッション）が
 /// 渡す関数で、並びは出どころの種類を知らない。区画ごとの軽い状態（畳んだか・開いた未変更行）は並びが持ち、差分 1 つを手放しても
-/// 残る。見せ方（インラインか並列か）と左の面の幅は、並びの全部の区画で共通。
+/// 残る。見せ方（インラインか並列か）と左の面の幅は、並びの全部の区画で共通。ファイルの数に比例する仕事（開く・ファイルの列を
+/// 替える）は、ファイルごとの状態を列の順の配列で持ち、ファイルごとに識別のハッシュを 1 回求めて表に入れる仕事に留める。
 @MainActor
 final class EditorDiffList {
   enum Shape {
@@ -17,10 +18,20 @@ final class EditorDiffList {
     case files
   }
 
-  /// 区画ごとの軽い状態——畳んだか、利用者が開いた未変更行（古い側の本文と組）。
-  struct SectionState {
+  /// ファイルごとの状態——識別と、区画の id（識別を包んだもの。区画を置くたびに包み直さない）・見出し・畳んだか・区画の畳みを
+  /// 最後に印へ合わせたときの確認済みの印（合わせていなければ nil。→ `followMarks`）。
+  struct FileEntry {
+    let key: EditorDiff.Key
+    let id: AnyHashable
+    let header: DiffHeaderZone
     var collapsed = false
-    var folding = EditorDiff.Folding()
+    var mark: Bool?
+
+    init(key: EditorDiff.Key, header: DiffHeaderZone) {
+      self.key = key
+      id = AnyHashable(key)
+      self.header = header
+    }
   }
 
   /// 見せる頼み。スレッドは、`highlight` なら見せた後にしばらく強調する。
@@ -46,13 +57,12 @@ final class EditorDiffList {
   /// 新しい側の文書の、面を貸す文書の並びを引く口。
   let documentStack: (EditorDocument) -> DocumentStack
   private(set) var index: [EditorDiff.Key: Int]
-  var states: [EditorDiff.Key: SectionState] = [:]
-  /// ファイルごとの、区画の畳みを最後に印へ合わせたときの確認済みの印（変化の無い区画で辞書を引かないよう `files` と同じ順の
-  /// 配列で持つ。合わせていなければ nil。→ `followMarks`）。
-  var marks: [Bool?]
+  /// ファイルごとの状態（`files` と同じ順）。
+  var entries: [FileEntry] = []
+  /// 利用者が開いた未変更行（古い側の本文と組。開いたことのある区画だけ）。
+  var foldings: [EditorDiff.Key: EditorDiff.Folding] = [:]
   /// 用意している区画の差分 1 つ。
   var prepared: [EditorDiff.Key: EditorDiff] = [:]
-  var headers: [EditorDiff.Key: DiffHeaderZone] = [:]
   var notices: [EditorDiff.Key: DiffNoticeZone] = [:]
   /// 見せている見せ方（見せていなければ nil）と、並び全体の配置。
   private(set) var presented: EditorDiff.Mode?
@@ -143,12 +153,12 @@ final class EditorDiffList {
     self.makeDiff = makeDiff
     self.documentStack = documentStack
     self.usesActionGutter = usesGutter
-    index = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($1, $0) })
-    marks = Array(repeating: nil, count: files.count)
+    index = Self.positions(of: files)
     layout = StackLayout(divider: Self.makeDivider(usesActionGutter: usesGutter))
     stack.delegate = self
     self.lead?.redraw = { [weak self] in self?.redrawLead() }
-    for key in files { headers[key] = makeHeader(key) }
+    entries.reserveCapacity(files.count)
+    for key in files { entries.append(FileEntry(key: key, header: makeHeader(key))) }
     stack.setSections(sections(), layout: layout)
     if shape == .single, let key = files.first {
       attach(try makeDiff(key), key)
@@ -179,9 +189,6 @@ final class EditorDiffList {
 
   /// 用意している区画の新しい側の文書。
   var documents: [EditorDocument] { prepared.values.compactMap(\.document) }
-
-  /// 区画 `key` を畳んでいるか。
-  func isCollapsed(_ key: EditorDiff.Key) -> Bool { states[key]?.collapsed ?? false }
 
   /// 並びの上端にファイルの見出しが留まっている（先頭の絵の区画が上端を覆って見えている間は false）。
   var hasStickyHeaderAtTop: Bool {
@@ -280,34 +287,31 @@ final class EditorDiffList {
 
   /// ファイルの列を `next`（重ならない）に替える（一覧だけ）。残る区画は区画ごとの状態と用意した差分 1 つを保ち、抜けた区画は
   /// 手放す。位置は面の並びが保つ——見えている先頭の区画が残っていればその区画を基準に、抜けていれば隣の区画へ寄せる。
-  /// 列の長さに比例する置き直しを 1 回行う。見せていない間にも呼べる（出し直す直前に合わせる）。
+  /// 列の長さに比例する置き直しを 1 回行う。見せていない間にも呼べる（出し直す直前に合わせる）。今の列とは列の順に照らし
+  /// （順が外れた所でだけ識別の表を引く）、残るファイルの状態をそのまま引き継ぐ。
   func setFiles(_ next: [EditorDiff.Key]) {
     guard shape == .files, next != files else { return }
-    let kept = Set(next)
     var clearedSelection = false
     surfaces.transact {
       perform {
-        for key in files where !kept.contains(key) {
-          if let diff = prepared.removeValue(forKey: key) { pendingDetach.append(diff) }
-          headers.removeValue(forKey: key)?.forget()
-          notices[key] = nil
-          states[key] = nil
-          progressCache[key] = nil
-          failed.remove(key)
-          unsettled.remove(key)
-          derivedHeaders.remove(key)
-          if revealing == key { revealing = nil }
-          if keySection == key { keySection = nil }
-          if lineSelection?.key == key {
-            lineSelection = nil
-            clearedSelection = true
+        var nextEntries: [FileEntry] = []
+        nextEntries.reserveCapacity(next.count)
+        var kept = [Bool](repeating: false, count: entries.count)
+        var cursor = 0
+        for key in next {
+          if let previous = position(of: key, from: &cursor) {
+            kept[previous] = true
+            nextEntries.append(entries[previous])
+          } else {
+            nextEntries.append(FileEntry(key: key, header: makeHeader(key)))
           }
         }
-        let nextMarks = next.map { key in index[key].map { marks[$0] } ?? nil }
+        for position in entries.indices where !kept[position] {
+          if release(entries[position]) { clearedSelection = true }
+        }
         files = next
-        marks = nextMarks
-        index = Dictionary(uniqueKeysWithValues: next.enumerated().map { ($1, $0) })
-        for key in next where headers[key] == nil { headers[key] = makeHeader(key) }
+        entries = nextEntries
+        index = Self.positions(of: next)
         stack.setSections(sections(), layout: layout)
         update()
       }
@@ -317,41 +321,50 @@ final class EditorDiffList {
     }
   }
 
+  /// 今の列で識別 `key` のファイルの位置。列のカーソル `cursor` の位置から照らし、同じなら次へ進め、違えば識別の表を引いて、
+  /// 見つかった位置の次へ進める。
+  private func position(of key: EditorDiff.Key, from cursor: inout Int) -> Int? {
+    if cursor < entries.count, entries[cursor].key == key {
+      cursor += 1
+      return cursor - 1
+    }
+    guard let found = index[key] else { return nil }
+    cursor = found + 1
+    return found
+  }
+
+  /// 列から抜けたファイル `entry` の状態を手放す（用意した差分 1 つは、区画の置き直しの後に後始末する）。変更行選択を解いたら
+  /// true を返す。
+  private func release(_ entry: FileEntry) -> Bool {
+    let key = entry.key
+    if let diff = prepared.removeValue(forKey: key) { pendingDetach.append(diff) }
+    entry.header.forget()
+    notices[key] = nil
+    foldings[key] = nil
+    progressCache[key] = nil
+    failed.remove(key)
+    unsettled.remove(key)
+    derivedHeaders.remove(key)
+    if revealing == key { revealing = nil }
+    if keySection == key { keySection = nil }
+    guard lineSelection?.key == key else { return false }
+    lineSelection = nil
+    return true
+  }
+
+  /// ファイルの列 `files`（重ならない）の、識別から位置を引く表。
+  private static func positions(of files: [EditorDiff.Key]) -> [EditorDiff.Key: Int] {
+    var positions: [EditorDiff.Key: Int] = [:]
+    positions.reserveCapacity(files.count)
+    for (position, key) in files.enumerated() {
+      precondition(positions.updateValue(position, forKey: key) == nil, "ファイルの列は重ならない")
+    }
+    return positions
+  }
+
   /// 先頭の絵の区画を描き直させる（絵の元が変わった）。
   func redrawLead() {
     if let lead { stack.redrawZone(lead) }
-  }
-
-  /// 区画 `key` の差分 1 つを手放して作り直す（新しい側の文書を捨てたとき）。個別で作り直せなければ false。
-  func remake(_ key: EditorDiff.Key) -> Bool {
-    guard let diff = prepared[key] else { return true }
-    var clearedSelection = false
-    var succeeded = true
-    surfaces.transact {
-      if lineSelection?.key == key {
-        lineSelection = nil
-        clearedSelection = true
-      }
-      progressCache[key] = nil
-      perform {
-        prepared[key] = nil
-        unsettled.insert(key)
-        pendingDetach.append(diff)
-      }
-      if shape == .single {
-        if let next = try? makeDiff(key) {
-          perform { attach(next, key) }
-        } else {
-          succeeded = false
-        }
-      } else {
-        perform { update() }
-      }
-      if clearedSelection {
-        onLineSelectionChange?(.cleared(compensateScroll: false))
-      }
-    }
-    return succeeded
   }
 
   /// 初めて画面に出す前に、上限の時間まで色付けを待つ（pane が、面の並びの枠を置いた後に呼ぶ）。個別は区画の差分 1 つに任せる
@@ -373,27 +386,4 @@ final class EditorDiffList {
     for key in firstShow.keys { prepared[key]?.prepareToShow(until: firstShow.deadline) }
   }
 
-  // MARK: - 畳む
-
-  /// 区画 `key` を畳む・開く（畳んだ区画は見出しだけ）。
-  func setCollapsed(_ collapsed: Bool, of key: EditorDiff.Key) {
-    guard shape == .files, index[key] != nil, isCollapsed(key) != collapsed else { return }
-    var clearedSelection = false
-    surfaces.transact {
-      if collapsed, lineSelection?.key == key {
-        lineSelection = nil
-        clearedSelection = true
-      }
-      perform {
-        states[key, default: SectionState()].collapsed = collapsed
-        unsettled.insert(key)
-        if collapsed, revealing == key { revealing = nil }
-        update()
-      }
-      refreshHeader(key)
-      if clearedSelection {
-        onLineSelectionChange?(.cleared(compensateScroll: true))
-      }
-    }
-  }
 }

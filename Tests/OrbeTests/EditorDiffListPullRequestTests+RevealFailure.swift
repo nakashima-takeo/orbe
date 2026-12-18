@@ -63,8 +63,8 @@ extension EditorDiffListPullRequestTests {
       }, "前提: EmitBuffer.swift と StateHooks.swift が用意済み")
     let emitSurface = try XCTUnwrap(list.diff(of: emit)?.newSurface)
     let hooksSurface = try XCTUnwrap(list.diff(of: hooks)?.newSurface)
-    let emitIndex = try XCTUnwrap(stack.indexByID[AnyHashable(emit)])
-    let registryIndex = try XCTUnwrap(stack.indexByID[AnyHashable(registry)])
+    let emitIndex = try XCTUnwrap(stack.index(of: AnyHashable(emit)))
+    let registryIndex = try XCTUnwrap(stack.index(of: AnyHashable(registry)))
     XCTAssertLessThan(
       stack.geometry.top(registryIndex) - stack.geometry.top(emitIndex),
       Double(stack.place.view.bounds.height),

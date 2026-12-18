@@ -10,13 +10,14 @@ import OrbeEditorCore
 /// 決まり、面は帯の下から見せ、描く。上端に留まった見出しは、その区画の面の最初に見える行のすぐ上に来る。
 @MainActor
 final class MetalSurfaceStack: SurfaceStack {
-  /// 区画 1 つ（空きの高さは置いたときに決める）。`band` は区画の上端の帯の高さ——見出しの高さ（文書の形では、見出しの
-  /// 代わりに上端の余白）。
+  /// 区画 1 つ（id は `sectionIDs` が区画の順に持つ。空きの高さは置いたときに決める）。`band` は区画の上端の帯の高さ——
+  /// 見出しの高さ（文書の形では、見出しの代わりに上端の余白）。`remembered` は、この id の区画が列に居続けた間に中身を
+  /// 持っていたときの最後の高さ（空きの高さ）。
   struct Section {
-    let id: AnyHashable
     let header: Header?
     let body: Body
     let band: Double
+    let remembered: Double?
   }
 
   struct Header {
@@ -38,15 +39,17 @@ final class MetalSurfaceStack: SurfaceStack {
   weak var delegate: SurfaceStackDelegate?
   weak var host: (any TextSurfaceHost)?
   var sections: [Section] = []
+  /// 区画の id（区画の順）。列を丸ごと置くときだけ替わり、出した区画の id としてそのまま覚える。
+  var sectionIDs: [StackSectionID] = []
   var layout = StackLayout()
-  /// 区画の id と、載っている面と、並びが描く絵から、区画の番号を引く表。
-  var indexByID: [AnyHashable: Int] = [:]
+  /// 区画の id と、載っている面と、並びが描いている絵（絵だけの区画の絵と、描いている見出しの絵）から、区画の番号を引く表。
+  var indexByID: [StackSectionID: Int] = [:]
   var indexBySurface: [ObjectIdentifier: Int] = [:]
   var indexByZone: [ObjectIdentifier: Int] = [:]
   /// 絵だけの区画の番号。
   var pictureIndices: Set<Int> = []
-  /// 描画スレッドへ渡す区画の列（区画を置き直すたびに、その区画だけ書き換える）。
-  var placeList: [PlaceSection] = []
+  /// 描画スレッドへまだ渡していない区画（nil なら列を丸ごと渡す）。
+  var unplaced: Set<Int>? = []
   /// 載っている面（区画の順。左右の面は左・右の順）。
   var mounted: [MetalTextSurface] = []
   /// 区画の列を丸ごと置くたびに進む版（区画の id と番号の対応が変わりうる）。
@@ -54,25 +57,32 @@ final class MetalSurfaceStack: SurfaceStack {
   /// 区画の列か、倍率か、絵の高さが変わるたびに進む版（区画の上端の覚えを合わせ直す）。
   var sectionsRevision = 0
   /// 区画の上端と高さ（→ `geometry`）と、それを最後に合わせたときの鍵。
-  private var measured: (key: [Int], geometry: StackGeometry)?
+  var measured: StackGeometry?
+  var measuredKey: MeasuredKey?
+  /// 区画の上端と高さを合わせ直すたびに進む版。
+  var geometryVersion = 0
   /// 次に合わせるときに高さを測り直す区画（載っている面の区画のほかに。nil なら全部を測り直す）。
   var unmeasured: Set<Int>?
   /// 最後に出した区画の列と上端（見えている先頭を保つずらしの起点）と範囲。
-  private(set) var committed: CommittedSections?
+  var committed: CommittedSections?
   private(set) var committedLimits: LimitsUpdate?
+  /// 出した回数。
+  private(set) var flushes = 0
   /// 出す前の、並びに置いた位置（→ `placePosition` / `placeGlide`）。
   var pendingPosition: PendingPosition?
   /// 出す前の相対縦スクロール補正量（→ `adjustScroll(by:)`）。
   var pendingScrollDeltaY: Double = 0
   /// なめらかに送っている目的地（→ `resolveScroll`）。
   var glideTarget: GlideTarget?
+  /// 見せ方を共有する処理の入れ子の深さと、その間に求めた見せ方（→ `withShown`）。
+  var shownScopeDepth = 0
+  var scopedShown: StackShown?
   /// なめらかな送りの開始後、終了をまだ載せる側へ知らせていない。
   var activeGlide = false
   /// キーと IME の行き先の面。
   weak var key: MetalTextSurface?
-  /// 区画の id ごとの、中身を持っていたときの最後の高さ（空きの高さ）。
-  var lastHeights: [AnyHashable: Double] = [:]
-  /// 描いた見出しの絵（区画の番号で引く。近くの区画の分だけ）と、絵を材料に写す係。
+  /// 描いた見出しの絵（区画の番号で引く。近くの区画の分だけ。出し入れは `drawHeader` / `eraseHeader`）と、絵を材料に
+  /// 写す係。
   var headers: [Int: ZoneEntry] = [:]
   let painter = ZonePainter()
   /// 最後に知らせた、見えている区画と近くの区画。
@@ -83,8 +93,6 @@ final class MetalSurfaceStack: SurfaceStack {
   /// 押している並びのもの（見出しと絵の押せる場所・選べる文・境・つまみ）と、ポインタの下の押せる場所。
   var press: StackPress?
   var hoveredButton: StackButton?
-  /// `hover(at:)` の実行中（絵の描き直しが `refreshPointer()` へ再帰するのを防ぐ）。
-  var hovering = false
   /// 境を強調表示するか（ドラッグ中またはポインタが `.divider` 当たり上にある間）。
   var dividerHighlighted = false
   /// ポインタの位置（並びの view の座標。並びの外なら nil）。
@@ -94,8 +102,9 @@ final class MetalSurfaceStack: SurfaceStack {
   private(set) var scale: CGFloat = 2
   private(set) var space = FrameMaterial.defaultSpace
   private(set) var visible = false
-  /// まだ置き場の材料へ書いていない変化——区画の列（と配置と大きさ）か、それ以外（見出しと絵の材料・色・つまみ）。
-  var listDirty = false
+  /// 解いた並びの色と、解いたときの外観の名前・色空間・境（外観が変わったら捨てる）。
+  var palette: (key: PaletteKey, colors: StackPalette)?
+  /// まだ置き場の材料へ書いていない変化がある。
   var isDirty = false
   var isClosed = false
   private(set) lazy var place = SurfacePlace(stack: self)
@@ -116,6 +125,9 @@ final class MetalSurfaceStack: SurfaceStack {
     get { key }
     set { makeKey(newValue as? MetalTextSurface) }
   }
+
+  /// id `id` の区画の番号（列に無ければ nil）。
+  func index(of id: AnyHashable) -> Int? { indexByID[StackSectionID(id)] }
 
   /// 載っていればキーの行き先の面。
   var keySurfaceIfMounted: MetalTextSurface? {
@@ -180,8 +192,8 @@ final class MetalSurfaceStack: SurfaceStack {
     for surface in mounted { resize(surface, force: true) }
     if widened { widthDidChange() }
     if looks { appearanceDidChange() }
-    listDirty = true
     invalidate()
+    place.markPointerDirty()
   }
 
   /// 面 `surface` へ、区画の中の幅と並びの高さ・倍率・色空間を渡す（`force` でなければ、面の大きさが
@@ -215,107 +227,25 @@ final class MetalSurfaceStack: SurfaceStack {
     place.flushLater()
   }
 
-  // MARK: - 高さ
-
-  /// 区画 `index` の中身の高さ（見出しを除く。閉じた面は 0）。
-  func bodyHeight(of index: Int) -> Double {
-    switch sections[index].body {
-    case .none: 0
-    case .picture(let entry): Double(max(0, entry.picture.height))
-    case .surface(let surface): height(of: surface)
-    case .pair(let left, let right): max(height(of: left), height(of: right))
-    case .space(let height): height
-    }
-  }
-
-  /// 面の縦の並びの全体の高さ（閉じた面は 0）。
-  func height(of surface: MetalTextSurface) -> Double {
-    guard !surface.isClosed else { return 0 }
-    return surface.rows.totalHeight(lineCount: surface.currentContent?.text.lineCount ?? 1)
-  }
-
-  /// 区画の上端と高さの覚えの鍵——区画の列・倍率・絵の高さの版と、載っている面の縦の並びの版と行の数。
-  var geometryKey: [Int] {
-    var key = [sectionsRevision]
-    key.reserveCapacity(1 + mounted.count * 2)
-    for surface in mounted {
-      key.append(surface.isClosed ? -1 : surface.rows.version)
-      key.append(surface.currentContent?.text.lineCount ?? 1)
-    }
-    return key
-  }
-
-  /// 今の区画の上端と高さ。鍵 `geometryKey` が変わらない間は、覚えたものを使う。変わったら、置き直した区画と載っている面の
-  /// 区画の高さだけを測り直す（区画の列を丸ごと置いたときと倍率が変わったときは、全部を測り直す）。
-  var geometry: StackGeometry {
-    let key = geometryKey
-    if let measured, measured.key == key { return measured.geometry }
-    let geometry: StackGeometry
-    if let unmeasured, var kept = measured.take()?.geometry {
-      for index in unmeasured.union(indexBySurface.values) {
-        kept.setHeight(sectionHeight(of: index), of: index)
-      }
-      geometry = kept
-    } else {
-      geometry = StackGeometry(
-        heights: sections.indices.lazy.map(sectionHeight(of:)), scale: Double(scale))
-    }
-    measured = (key, geometry)
-    unmeasured = []
-    return geometry
-  }
-
-  /// 区画 `index` の高さ（帯の高さ + 中身の高さ）。
-  private func sectionHeight(of index: Int) -> Double {
-    sections[index].band + bodyHeight(of: index)
-  }
-
-  /// 範囲の値——縦の端は、最後の区画の中身が面なら、その最後の項目の上端が、上端に留まった見出しのすぐ下に来る位置（末尾の
-  /// 余白）、それ以外なら並びの下端が見えている下端に来る位置。
-  func limits() -> LimitsUpdate {
-    let geometry = geometry
-    let height = Double(size.height)
-    var lastTop = geometry.total - height
-    if let last = sections.last, let surface = last.anchorSurface, !surface.isClosed {
-      let lineCount = surface.currentContent?.text.lineCount ?? 1
-      lastTop = geometry.top(sections.count - 1) + surface.rows.lastTop(lineCount: lineCount)
-    }
-    let cell = mounted.first.map { Double($0.config.cell) } ?? 7
-    return LimitsUpdate(
-      lastTop: lastTop, lineHeight: Double(style.lineHeight),
-      viewport: SIMD2(Double(size.width), height), cell: cell,
-      wraps: mounted.allSatisfy { $0.rows.wrapping != nil })
-  }
-
-  /// 区画の上端（面が載っていなければ nil）。
-  func top(of surface: MetalTextSurface) -> Double? {
-    indexBySurface[ObjectIdentifier(surface)].map { geometry.top($0) }
-  }
-
   /// 出した——出した区画の列と範囲を覚え、置いた位置と相対補正量を手放し、置き場の材料へ書く変化を返す（変わっていなければ nil）。
   func didFlush(limits: LimitsUpdate, glideTarget nextGlideTarget: GlideTarget?) -> (
     @Sendable (inout PlaceMaterial) -> Void
   )? {
-    let key = geometryKey
-    if committed?.key != key {
-      let ids = committed.flatMap { $0.list == listRevision ? $0.ids : nil } ?? sections.map(\.id)
-      committed = CommittedSections(
-        key: key, list: listRevision, ids: ids, sections: placeList, geometry: geometry)
-    }
+    commitSections()
     committedLimits = limits
+    flushes += 1
     glideTarget = nextGlideTarget
     pendingPosition = nil
     pendingScrollDeltaY = 0
     guard isDirty else { return nil }
     isDirty = false
-    let list = listDirty ? placeSections() : nil
-    listDirty = false
+    let placed = takeUnplaced()
     let split = split
     let (size, scale, space, visible) = (size, scale, space, visible)
     let pictures = pictureMaterials()
     let headers = headerMaterials()
     let selection = textSelectionMaterial()
-    let palette = StackPalette(style: style, divider: layout.divider, place.appearance, space)
+    let palette = resolvedPalette()
     let thumb = thumbInput
     let reduceMotion = place.reduceMotion
     let overview = overview
@@ -323,7 +253,7 @@ final class MetalSurfaceStack: SurfaceStack {
     let highlighted = computeDividerHighlighted()
     dividerHighlighted = highlighted
     return { material in
-      if let list { material.sections = list }
+      material.place(placed)
       material.split = (Double(split.left), Double(split.right))
       material.dividerStyle = dividerStyle
       material.dividerHighlighted = highlighted
@@ -341,11 +271,49 @@ final class MetalSurfaceStack: SurfaceStack {
     }
   }
 
-  /// 描画スレッドへ渡す区画の列（絵だけの区画は、今の絵の高さにする）。
-  private func placeSections() -> [PlaceSection] {
-    for index in pictureIndices { placeList[index] = sections[index].place }
-    return placeList
+  /// 描画スレッドへまだ渡していない区画を手放して返す（絵だけの区画は、今の絵の高さにする）。
+  private func takeUnplaced() -> PlaceSectionsChange {
+    defer { unplaced = [] }
+    guard let unplaced else { return .whole(sections.map(\.place)) }
+    return .changed(unplaced.sorted().map { ($0, sections[$0].place) })
   }
+
+  /// 並びの色——外観の名前・色空間・境が、最後に解いたときと同じなら、解いたものを使う。
+  private func resolvedPalette() -> StackPalette {
+    let appearance = place.appearance
+    let key = PaletteKey(appearance: appearance.name, space: space, divider: layout.divider)
+    if let palette, palette.key == key { return palette.colors }
+    let colors = StackPalette(style: style, divider: layout.divider, appearance, space)
+    palette = (key, colors)
+    return colors
+  }
+}
+
+/// 区画の id と、一度だけ求めたそのハッシュ。区画を引く表は、ハッシュの違う id とは id を比べずに見分ける（`AnyHashable`
+/// どうしの比較は、中の値を取り出すたびに型を確かめ、大きな値では確保も伴う）。
+struct StackSectionID: Hashable {
+  let id: AnyHashable
+  private let hash: Int
+
+  init(_ id: AnyHashable) {
+    self.id = id
+    hash = id.hashValue
+  }
+
+  static func == (lhs: StackSectionID, rhs: StackSectionID) -> Bool {
+    lhs.hash == rhs.hash && lhs.id == rhs.id
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine(hash)
+  }
+}
+
+/// 並びの色を解いたときの外観の名前・色空間・境。
+struct PaletteKey: Equatable {
+  let appearance: NSAppearance.Name
+  let space: CGColorSpace
+  let divider: StackLayout.Divider
 }
 
 extension MetalSurfaceStack.Section {

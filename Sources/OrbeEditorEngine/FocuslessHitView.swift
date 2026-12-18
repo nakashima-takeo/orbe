@@ -11,7 +11,9 @@ final class FocuslessHitView: NSView {
   override func updateLayer() {}
 
   override func hitTest(_ point: NSPoint) -> NSView? {
-    guard let face = superview as? MetalTextView, face.takesNoFocus(at: point) else { return nil }
+    guard let face = superview as? MetalTextView, !face.skipsFocuslessHit,
+      face.takesNoFocus(at: point)
+    else { return nil }
     return self
   }
 

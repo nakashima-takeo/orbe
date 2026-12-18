@@ -3,21 +3,15 @@ import OrbeEditorCore
 
 /// 差分の並びのファイルの見出し——区画ごとの見出しの値を導き、値の元が変われば導き直し、押下を受ける。
 extension EditorDiffList {
+  /// ファイル `key` の見出し（列に無ければ nil）。
+  func header(of key: EditorDiff.Key) -> DiffHeaderZone? { index[key].map { entries[$0].header } }
+
   func makeHeader(_ key: EditorDiff.Key) -> DiffHeaderZone {
-    let zone = DiffHeaderZone { [weak self] in self?.deriveHeader(key) }
-    zone.redraw = { [weak self] zone in self?.stack.redrawZone(zone) }
-    zone.onPress = { [weak self] control in self?.headerDidPress(key, control) }
-    zone.guardHost = { [weak self, weak zone] control in
-      guard let self, let zone, let window = stack.view.window,
-        let frame = stack.buttonFrame(of: AnyHashable(control), in: zone)
-      else { return nil }
-      return DiffHeaderZone.GuardHost(window: window, view: stack.view, viewFrame: frame)
-    }
-    return zone
+    DiffHeaderZone(key: key, owner: self)
   }
 
   /// 区画 `key` の見出しの値を、絵を問われて導く。
-  private func deriveHeader(_ key: EditorDiff.Key) -> DiffHeaderValue? {
+  fileprivate func deriveHeader(_ key: EditorDiff.Key) -> DiffHeaderValue? {
     let value = headerValue(key)
     if value != nil { derivedHeaders.insert(key) }
     return value
@@ -37,7 +31,7 @@ extension EditorDiffList {
 
   /// 一覧の「ファイルを開く」は、`onHeaderPress` へ渡す前に、その区画の文書を、返すときに一覧の中で見せていた所を添える文書に
   /// する（Files でも同じ行から出る）。
-  private func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
+  fileprivate func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
     switch control {
     case .toggle: setCollapsed(!isCollapsed(key), of: key)
     case .openFile:
@@ -48,7 +42,7 @@ extension EditorDiffList {
       }
       onHeaderPress?(key, control)
     case .unstageFile:
-      guardedHeader = headers[key]
+      guardedHeader = header(of: key)
       onHeaderPress?(key, control)
     case .back, .path, .check, .viewed, .stageFile, .discardFile:
       onHeaderPress?(key, control)
@@ -73,8 +67,27 @@ extension EditorDiffList {
   }
 
   func refreshHeader(_ key: EditorDiff.Key) {
-    guard let zone = headers[key] else { return }
+    guard let zone = header(of: key) else { return }
     zone.update(headerValue(key))
     if zone.value != nil { derivedHeaders.insert(key) }
+  }
+}
+
+extension EditorDiffList: DiffHeaderZoneOwner {
+  func deriveValue(of zone: DiffHeaderZone) -> DiffHeaderValue? { deriveHeader(zone.key) }
+
+  func redraw(_ zone: DiffHeaderZone) { stack.redrawZone(zone) }
+
+  func header(_ zone: DiffHeaderZone, didPress control: DiffHeaderControl) {
+    headerDidPress(zone.key, control)
+  }
+
+  func guardHost(of zone: DiffHeaderZone, for control: DiffHeaderControl) -> DiffHeaderZone
+    .GuardHost?
+  {
+    guard let window = stack.view.window,
+      let frame = stack.buttonFrame(of: AnyHashable(control), in: zone)
+    else { return nil }
+    return DiffHeaderZone.GuardHost(window: window, view: stack.view, viewFrame: frame)
   }
 }

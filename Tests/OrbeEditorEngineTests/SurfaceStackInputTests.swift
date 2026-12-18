@@ -139,27 +139,32 @@ final class SurfaceStackInputTests: EngineTestCase {
     XCTAssertFalse(s.b.surface.focused)
   }
 
-  /// `redrawZone` がボタン差し替え後のホバーとカーソルを同期再評価し、
-  /// `hover(at:)` 内の `redrawZone` 呼び出しでは `hovering` 再入ガードにより直接ホバーを消さない。
+  /// `redrawZone` がボタン差し替え後のホバーとカーソルを同期再評価し（高さの変わらない描き直しで、同じ id のボタンが
+  /// 動いただけでも）、`hover(at:)` の中の `redrawZone` は当たりが変わっても引き直さない（ホバーを移している最中なので、
+  /// 直接のホバーを消さない）。
   func testRedrawZoneResyncsHoverAndGuardsHoverReentrancy() throws {
     @MainActor
     final class SwappableZone: SurfaceZone {
       var buttonID = "a"
+      var buttonX: CGFloat = 10
       var cursor: NSCursor = .pointingHand
       var events: [ZoneEvent] = []
       var redraw: ((SurfaceZone) -> Void)?
+      /// 入ったら形を変えてから描き直す（当たりの変わる描き直し）。
+      var reshapesOnEnter = false
 
       func picture(width: CGFloat) -> ZonePicture {
         let layer = ZoneLayer(elements: [
           .button(
             ZoneButton(
-              id: buttonID, frame: CGRect(x: 10, y: 4, width: 24, height: 22), cursor: cursor))
+              id: buttonID, frame: CGRect(x: buttonX, y: 4, width: 24, height: 22), cursor: cursor))
         ])
         return ZonePicture(height: 36, layers: [(.zero, layer)])
       }
 
       func zone(_ event: ZoneEvent) {
         events.append(event)
+        if reshapesOnEnter, case .entered = event { cursor = .crosshair }
         redraw?(self)
       }
     }
@@ -183,10 +188,13 @@ final class SurfaceStackInputTests: EngineTestCase {
       layout: StackLayout())
     stack.flush()
 
-    // 直接 stack.hover(at:) の内部で redrawZone が呼ばれても window.pointer（枠外）へ上書きされない
+    // 直接 stack.hover(at:) の内部で当たりの変わる redrawZone が呼ばれても window.pointer（枠外）で引き直さない
     let pt = CGPoint(x: 22, y: 15)
+    zone.reshapesOnEnter = true
     stack.hover(at: pt)
-    XCTAssertEqual(zone.events, [.entered("a")], "hovering ガードにより直接ホバーが維持される")
+    zone.reshapesOnEnter = false
+    XCTAssertEqual(stack.cursor(at: pt), NSCursor.crosshair, "前提: 入った知らせで当たりの変わる描き直しをした")
+    XCTAssertEqual(zone.events, [.entered("a")], "ホバーを移す間の描き直しは引き直さず、直接ホバーが維持される")
 
     // window.pointer がボタン上にある状態で redrawZone するとボタン切替を同期再評価する
     window.pointer = stack.view.convert(pt, to: nil)
@@ -198,11 +206,15 @@ final class SurfaceStackInputTests: EngineTestCase {
     XCTAssertEqual(stack.cursor(at: pt), NSCursor.arrow)
     XCTAssertEqual(
       stack.buttonFrame(of: "b", in: zone), CGRect(x: 10, y: 4, width: 24, height: 22))
+
+    zone.events.removeAll()
+    zone.buttonX = 60
+    stack.redrawZone(zone)
+    XCTAssertEqual(zone.events, [.exited("b")], "同じ id のボタンがポインタの下から動いてもホバーを解く")
   }
 
-  /// テキスト面 0 枚の見出し並びでもスクロールでホバーとポインタが再同期され、
-  /// 見出し・絵区画を持たない文書並び（`.document`）には波及しない。
-  func testHeaderOnlyStackScrollRefreshesPointerWithoutAffectingDocumentStack() throws {
+  /// テキスト面 0 枚の見出し並びでもスクロールでホバーとポインタが再同期される。
+  func testHeaderOnlyStackScrollRefreshesThePointer() throws {
     @MainActor
     final class ButtonHeaderZone: SurfaceZone {
       let hasButton: Bool
@@ -222,12 +234,6 @@ final class SurfaceStackInputTests: EngineTestCase {
       }
       func zone(_ event: ZoneEvent) { events.append(event) }
     }
-
-    // Files の DocumentStack 相当ではスクロール後ポインタ再同期の条件を満たさない
-    let docOpened = try open("a\nb\nc\n")
-    let docStack = try XCTUnwrap(docOpened.surface.stack)
-    docStack.pointer = CGPoint(x: 20, y: 20)
-    XCTAssertFalse(docStack.needsStackPointerRefreshOnScroll)
 
     // 見出しのみ 12 区画の並び（mounted == 0）でスクロールすると先頭見出しのホバーが即解除される
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)

@@ -246,7 +246,7 @@ extension DesignFlowSnapshotTests {
           if pane.itemList.isOpen { pane.itemList.close(.toggle) }
           if !pane.sidebar.isOpen { pane.toggleSidebar() }
           if let key = pane.diff?.id {
-            pane.diffList?.headers[key]?.zone(.pressed(DiffHeaderControl.back))
+            pane.diffList?.header(of: key)?.zone(.pressed(DiffHeaderControl.back))
             pumpMain(
               until: { pane.diff == nil && Self.showsPrCommitList(pane, oid: scene.mergeOid) },
               "戻りボタンでマージコミット一覧へ戻る")

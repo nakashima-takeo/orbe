@@ -65,7 +65,78 @@ final class SurfaceStackTests: EngineTestCase {
     withExtendedLifetime(a) {}
   }
 
+  /// 並びから外している間に並びの外観が変われば、載せ直した面は今の外観の色で描かれる（載ったまま外観の変化を受けた同じ本文の
+  /// 面と同じ絵になる）。
+  func testASurfaceMountedAgainDrawsInTheStacksCurrentAppearance() throws {
+    let text = "value value value"
+    var style = Self.style()
+    style.textColor = NSColor(name: nil) {
+      $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black
+    }
+    let stacked = try makeStack(a: text, b: text, height: 200, style: style)
+    let (stack, a, b) = (stacked.stack, stacked.a, stacked.b)
+    let bTop = try XCTUnwrap(stack.top(of: b.surface))
+    let line = line
+    let firstLine = { (shot: PixelShot, top: Double) in
+      Self.leftHalf(of: shot, y: top..<(top + line))
+    }
+    let dark = firstLine(try stack.pixelShot(), 0)
+    let sections = { (body: StackSection.Body) in
+      [
+        StackSection(id: "a", body: body),
+        StackSection(id: "gap", body: .space(estimatedHeight: 50)),
+        StackSection(id: "b", body: .surface(b.surface)),
+      ]
+    }
+    stack.setSections(sections(.space(estimatedHeight: line)), layout: StackLayout())
+    stack.flush()
+    stack.view.appearance = NSAppearance(named: .aqua)
+    stack.setSections(sections(.surface(a.surface)), layout: StackLayout())
+    let shot = try stack.pixelShot()
+    XCTAssertNotEqual(firstLine(shot, bTop), dark, "前提: 載ったままの面は外観の変化で色が変わる")
+    XCTAssertEqual(firstLine(shot, 0), firstLine(shot, bTop))
+  }
+
+  /// 載ったままの並びの倍率が変われば、区画の上端を今の倍率の画素で数え直す——画素の数への丸めが倍率で変わる高さの絵の区画を
+  /// 並べて描いた後に倍率を変えても、最初からその倍率で作った並びと同じ絵になる。
+  func testAStackDrawnAgainAtANewScaleMatchesOneBuiltAtThatScale() throws {
+    let size = CGSize(width: 200, height: 200)
+    let colors = [
+      NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),
+      NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1),
+    ]
+    func pictures(scale: CGFloat) -> MetalSurfaceStack {
+      let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+      stack.viewStateDidChange(
+        size: size, scale: scale, space: FrameMaterial.defaultSpace, visible: false)
+      stack.setSections(
+        (0..<12).map {
+          StackSection(id: "p\($0)", body: .picture(BoxZone(height: 10.25, color: colors[$0 % 2])))
+        }, layout: StackLayout())
+      stack.flush()
+      addTeardownBlock { @MainActor in stack.close() }
+      return stack
+    }
+    let changed = pictures(scale: 2)
+    XCTAssertEqual(try changed.pixelShot().width, 400, "前提: 倍率 2 で一度描いた")
+    changed.viewStateDidChange(
+      size: size, scale: 1, space: FrameMaterial.defaultSpace, visible: false)
+    let shot = try changed.pixelShot()
+    let fresh = try pictures(scale: 1).pixelShot()
+    XCTAssertEqual(shot.width, fresh.width)
+    XCTAssertEqual(shot.bytes, fresh.bytes)
+  }
+
   // MARK: - 足場
+
+  /// 撮った絵の、縦の範囲 `y`（pt）の左半分の画素。
+  private static func leftHalf(of shot: PixelShot, y: Range<Double>) -> [UInt8] {
+    let rowBytes = shot.width * 4
+    let rows = Int(y.lowerBound * 2)..<Int(y.upperBound * 2)
+    return rows.flatMap { (row: Int) -> ArraySlice<UInt8> in
+      shot.bytes[(row * rowBytes)..<(row * rowBytes + rowBytes / 2)]
+    }
+  }
 
   private func makeStack() throws -> Stacked {
     try makeStack(a: "let a = 1\nlet b = 2\nlet c = 3", b: "let x = 1\nlet y = 2", height: 600)
@@ -81,10 +152,13 @@ struct Stacked {
 
 @MainActor
 extension EngineTestCase {
-  /// 本文 `a` の面・高さ 50 の空き・本文 `b` の面を、幅 800・高さ `height` の並びに積む。
-  func makeStack(a: String, b: String, height: Double) throws -> Stacked {
-    let a = try openForStack(a)
-    let b = try openForStack(b)
+  /// 本文 `a` の面・高さ 50 の空き・本文 `b` の面を、幅 800・高さ `height` の並びに積む（面は `wraps` なら折り返し、
+  /// `style` を渡せばその見た目で描く）。
+  func makeStack(
+    a: String, b: String, height: Double, wraps: Bool = true, style: TextSurfaceStyle? = nil
+  ) throws -> Stacked {
+    let a = try openForStack(a, wraps: wraps, style: style)
+    let b = try openForStack(b, wraps: wraps, style: style)
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
     stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
@@ -123,8 +197,10 @@ extension EngineTestCase {
   }
 
   /// 本文 `text` の面を、並びに載せられる構成（ミニマップを出さない）で、並びに載せずに開く。
-  func openForStack(_ text: String, wraps: Bool = true) throws -> Opened {
-    let opened = try open(text, wraps: wraps, placed: false)
+  func openForStack(_ text: String, wraps: Bool = true, style: TextSurfaceStyle? = nil) throws
+    -> Opened
+  {
+    let opened = try open(text, style: style, wraps: wraps, placed: false)
     opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     return opened
   }

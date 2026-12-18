@@ -94,7 +94,7 @@ extension DesignFlowSnapshotTests {
         "closed_bar_list_picker",
         {
           guard let key = pane.diff?.id else { return XCTFail("個別の diff キーが無い") }
-          pane.diffList?.headers[key]?.zone(.pressed(DiffHeaderControl.back))
+          pane.diffList?.header(of: key)?.zone(.pressed(DiffHeaderControl.back))
           pumpMain(
             until: { pane.diff == nil && pane.diffList?.files.count == 2 },
             "戻りボタンでマージコミット一覧へ戻る")

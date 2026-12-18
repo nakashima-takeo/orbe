@@ -2,8 +2,8 @@ import AppKit
 import Metal
 import simd
 
-/// 置き場 1 つぶんの描画スレッドの持ち物——描画先・刻み・コマの記録・コマを描くかの覚え・点滅のタイマー。置き場は面の並びの
-/// もので、載っている面の持ち物は面ごとに在る（→ `SurfaceSlot`）。
+/// 置き場 1 つぶんの描画スレッドの持ち物——描画先・刻み・コマの記録・コマを描くかの覚え・点滅のタイマー・区画の列とその上端と
+/// 高さ。置き場は面の並びのもので、載っている面の持ち物は面ごとに在る（→ `SurfaceSlot`）。
 final class PlaceSlot {
   let id: Int
   let scroll: ScrollBox
@@ -40,12 +40,38 @@ final class PlaceSlot {
   /// 面の並びのつまみの濃さの時間の動き。
   let motion = OverviewMotion()
   private var pictureResources: ZoneResources?
+  /// 置き場の材料から引き取った区画の列と、そのうち面を持つ区画の番号と、区画の上端と高さ（→ `receive`・
+  /// `Renderer.assemble`）。
+  private(set) var sections: [PlaceSection] = []
+  private(set) var surfaceIndices: Set<Int> = []
+  var geometry: StackGeometry?
 
   init(id: Int, scroll: ScrollBox, box: PlaceBox, notify: @escaping @Sendable () -> Void) {
     self.id = id
     self.scroll = scroll
     self.box = box
     self.notify = notify
+  }
+
+  /// 置き場の材料 `material` から、まだ引き取っていない区画の列の変化を引き取り、持つ列へ当てる（置き場の鍵の中で）。面を
+  /// 持たない区画の高さは、その場で上端と高さへ当てる（面を持つ区画の高さは、コマごとに面の材料から読んで当てる）。列を丸ごと
+  /// 置き換えたら、上端と高さは次のコマで全部を測る。
+  func receive(_ material: inout PlaceMaterial) {
+    if let replaced = material.replacedSections.take() {
+      sections = replaced
+      surfaceIndices = Set(replaced.indices.filter { replaced[$0].holdsSurface })
+      geometry = nil
+    }
+    for (index, section) in material.placedSections {
+      sections[index] = section
+      if section.holdsSurface {
+        surfaceIndices.insert(index)
+      } else {
+        surfaceIndices.remove(index)
+        geometry?.setHeight(section.height { _ in 0 }, of: index)
+      }
+    }
+    material.placedSections.removeAll()
   }
 
   /// 並びが描く絵の画像の地図。

@@ -176,3 +176,29 @@ struct ZoneLabelKey: Hashable {
     fonts = runs.map { $0.font as CTFont }
   }
 }
+
+extension ZoneHits {
+  /// 当たりの表 `other` と、ポインタの下で当たるものが同じか——層の数と原点が同じで、層ごとに、写した層が同じか、押せる場所
+  /// （id・矩形・ポインタの形）と入力欄（矩形・欄）と選べる字の行（まとまり・原点・帯・幅・範囲）が同じ。
+  func hasSameTargets(as other: ZoneHits) -> Bool {
+    layers.count == other.layers.count
+      && zip(layers, other.layers).allSatisfy { mine, theirs in
+        mine.origin == theirs.origin
+          && (mine.layer === theirs.layer || mine.hits.hasSameTargets(as: theirs.hits))
+      }
+  }
+}
+
+extension ZoneHits.Layer {
+  /// 層の当たりの表 `other` と、ポインタの下で当たるものが同じか（→ `ZoneHits.hasSameTargets`）。
+  func hasSameTargets(as other: ZoneHits.Layer) -> Bool {
+    buttons.elementsEqual(other.buttons) {
+      $0.id == $1.id && $0.frame == $1.frame && $0.cursor === $1.cursor
+    }
+      && fields.elementsEqual(other.fields) { $0.frame == $1.frame && $0.field === $1.field }
+      && lines.elementsEqual(other.lines) {
+        $0.text == $1.text && $0.origin == $1.origin && $0.ascent == $1.ascent
+          && $0.descent == $1.descent && $0.layout.width == $1.layout.width && $0.range == $1.range
+      }
+  }
+}

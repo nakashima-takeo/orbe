@@ -146,8 +146,8 @@ public struct StackSection {
     /// 面は確かめない（左右の項目の数と順を揃えるのは、並びを置く側）。折り返すかは 2 面の字の量の和で決まり、2 面で揃う
     /// （→ `TextSurface.setPresentation`）。
     case pair(left: any TextSurface, right: any TextSurface)
-    /// まだ中身を置いていない区画。高さは、その id の区画が前に中身を持っていたなら、その最後の高さで、初めての id なら
-    /// この見積もり。
+    /// まだ中身を置いていない区画。高さは、その id の区画が列に居続けた間に中身を持っていたなら、その最後の高さで、それ
+    /// 以外（初めての id か、列から一度外れて戻った id）ならこの見積もり。
     case space(estimatedHeight: CGFloat)
   }
 }

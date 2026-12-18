@@ -56,7 +56,8 @@ extension PullRequestCommitsPaneTests {
     hosted.panel.onSelectTab(.commits)
     XCTAssertEqual(hosted.panel.diffPath, "one.txt", "コミットタブへ移っても変更ファイル側の diffPath を保つ")
     let singleKey = try XCTUnwrap(hosted.pane.diff?.id)
-    try XCTUnwrap(hosted.pane.diffList?.headers[singleKey]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(hosted.pane.diffList?.header(of: singleKey)).zone(
+      .pressed(DiffHeaderControl.back))
     XCTAssertTrue(hosted.pane.diffList === commitList)
     XCTAssertTrue(commitList.isCollapsed(commitList.files[0]))
     XCTAssertEqual(commitList.stack.verticalPosition, commitScroll, accuracy: 1)
@@ -93,7 +94,7 @@ extension PullRequestCommitsPaneTests {
     XCTAssertTrue(commitList.keyDiff === listDiff, "前提: キーの行き先の差分")
     XCTAssertFalse(pane.handleCommentKey(.key("c", [])), "コミット一覧では c 無効")
 
-    try XCTUnwrap(commitList.headers[firstKey]).zone(.pressed(DiffHeaderControl.path))
+    try XCTUnwrap(commitList.header(of: firstKey)).zone(.pressed(DiffHeaderControl.path))
     let single = try XCTUnwrap(pane.diff)
     pumpMain(until: { single.content == .ready }, "前提: コミット個別の差分が揃う")
     let singleList = try XCTUnwrap(pane.diffList)

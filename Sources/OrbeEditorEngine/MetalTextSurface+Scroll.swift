@@ -95,13 +95,14 @@ extension MetalTextSurface {
 
   // MARK: - 位置の計算
 
-  /// 取引の後に置く位置——頼まれた位置から、見せ方に従って縦の範囲 `span`（見せ方を頼んだ場が出した、区間の行の縦の
-  /// 範囲。表示の単位）を縦に置いた位置（本文の横は描画スレッドが行を組んで寄せる）。ページ送りの量は本文の場だけが
-  /// 送る。今の位置から動かなければ nil。
-  func position(after transaction: Transaction, span: Range<Double>?, lineCount: Int)
-    -> SIMD2<Double>?
-  {
-    let now = scrollPosition
+  /// 取引の後に置く位置——確定の間の並びの見せ方 `shown` で見た今の位置と範囲から、頼まれた位置を当て、見せ方に従って
+  /// 縦の範囲 `span`（見せ方を頼んだ場が出した、区間の行の縦の範囲。表示の単位）を縦に置いた位置（本文の横は描画スレッドが
+  /// 行を組んで寄せる）。ページ送りの量は本文の場だけが送る。今の位置から動かなければ nil。
+  func position(
+    after transaction: Transaction, span: Range<Double>?, lineCount: Int, shown: StackShownCache
+  ) -> SIMD2<Double>? {
+    let view = surfaceView(in: shown)
+    let now = view.position
     var p = position(transaction.scrollTo, over: now, lineCount: lineCount)
     let stopsGlide =
       transaction.glide == nil
@@ -120,7 +121,7 @@ extension MetalTextSurface {
     guard let span else { return p == now && !stopsGlide ? nil : p }
     let current = p.y / lineHeight
     let first = policy.firstLine(
-      showing: span, first: current, visible: scrollState().limits.viewport.y / lineHeight)
+      showing: span, first: current, visible: view.limits.viewport.y / lineHeight)
     // 方針が動かさないときは今の先頭をそのまま返すので、置き直さない（行高との往復で 1ulp ずれた位置を置くと、端を越えて
     // 見せている間の位置が端へ収められる）。ただし進行中のなめらかな送りは、一瞬の指示でその位置に止める。
     if first != current { p.y = first * lineHeight }
@@ -163,20 +164,32 @@ extension MetalTextSurface {
       arrangement: arrangement)
   }
 
-  /// 見えている範囲を出し直し、変わっていれば文書へ知らせる（同期）。本文が動いていれば、変換中の IME にも知らせる
-  /// （候補窓が追従する）。絵の差し込みの押せる場所がポインタの下を動いたかもしれないので、ホバーとポインタの形も引き
-  /// 直す。ポインタの再同期を実行したら true を返す。
-  @discardableResult
-  func refreshViewport(forcePointer: Bool = false) -> Bool {
-    let t = CACurrentMediaTime()
-    let (position, limits) = scrollState(at: t)
-    let y = stack?.viewportY(of: self, at: t) ?? position.y
-    if let current = measureViewport(y: y, limits: limits), current != viewport {
+  /// 載っている並びの見せ方 `shown` から見た、この面の位置と範囲（載っていなければ原点と空の範囲）。
+  func surfaceView(in shown: StackShownCache, applyingPendingPlace: Bool = true) -> SurfaceView {
+    guard let stack else {
+      return SurfaceView(position: .zero, clampedY: 0, limits: ScrollPhysics.Limits())
+    }
+    return stack.surfaceView(
+      of: self, in: shown.shown(of: stack), applyingPendingPlace: applyingPendingPlace)
+  }
+
+  /// 見えている範囲を、並びの見せ方 `shown` から出し直す（→ `refreshViewport(position:clampedY:limits:)`）。位置が変わった
+  /// 後の道が最後に通した見せ方と違う見せ方で出し直したなら、その道の打ち切りを解く（次に通すとき、載っている面すべての
+  /// 見えている範囲をその時の見せ方へ揃え直す）。
+  func refreshViewport(in shown: StackShownCache) {
+    let view = surfaceView(in: shown)
+    if let stack { stack.place.viewportDidRefresh(in: shown.shown(of: stack)) }
+    refreshViewport(position: view.position, clampedY: view.clampedY, limits: view.limits)
+  }
+
+  /// 面から見た位置 `position`・見えている範囲を出す縦の位置 `clampedY`・範囲 `limits` で見えている範囲を出し直し、変わって
+  /// いれば文書へ知らせる（同期）。本文が動いていれば、変換中の IME にも知らせる（候補窓が追従する）。
+  func refreshViewport(position: SIMD2<Double>, clampedY: Double, limits: ScrollPhysics.Limits) {
+    if let current = measureViewport(y: clampedY, limits: limits), current != viewport {
       viewport = current
       delegate?.surfaceDidChangeViewport(self)
     }
     inputMethodScrollDidChange(position)
-    return refreshPointer(force: forcePointer)
   }
 
   /// 見せている位置（端を越えて見せている分を含む）が前回から動いたら、変換中の IME へ文字の座標が変わったと知らせる。
@@ -194,7 +207,7 @@ extension MetalTextSurface {
   }
 
   /// 見えている範囲——並びの見えている範囲と面の交わり（交わりが無ければ見えている高さ 0）。並びの見えている範囲は、
-  /// 並びの位置を並びの範囲に収めたもので、`y` はそれを面の座標にした縦の位置（→ `MetalSurfaceStack.viewportY`）。先頭は
+  /// 並びの位置を並びの範囲に収めたもので、`y` はそれを面の座標にした縦の位置（→ `SurfaceView.clampedY`）。先頭は
   /// 縦の並びで先頭に見えている所（段の粒度の位置）。見えている行の区間の配列は、見えている高さに掛かる文書の行から畳んだ
   /// 行を除いたもの。見えている高さが無ければ nil。
   private func measureViewport(y: Double, limits: ScrollPhysics.Limits) -> TextViewport? {

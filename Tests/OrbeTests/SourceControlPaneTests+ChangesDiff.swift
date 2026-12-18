@@ -174,7 +174,7 @@ extension SourceControlPaneTests {
     let stagedKey = list.files[1]
     XCTAssertEqual(list.headerValue(bothKey)?.navigation, .path, "一覧のパスは押せる")
 
-    try XCTUnwrap(list.headers[bothKey]).zone(.pressed(DiffHeaderControl.path))
+    try XCTUnwrap(list.header(of: bothKey)).zone(.pressed(DiffHeaderControl.path))
     let expectedBoth = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
     XCTAssertEqual(hosted.pane.diff?.id, expectedBoth, "両方にあるファイルは作業ツリー diff")
     XCTAssertTrue(hosted.tab.group.editor.heldDiffList(on: .changes)?.list === list, "一覧を保つ")
@@ -182,15 +182,15 @@ extension SourceControlPaneTests {
     let single = try XCTUnwrap(hosted.pane.diffList)
     XCTAssertEqual(single.headerValue(expectedBoth)?.navigation, .back(.list), "個別には「一覧」が出る")
 
-    try XCTUnwrap(single.headers[expectedBoth]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(single.header(of: expectedBoth)).zone(.pressed(DiffHeaderControl.back))
     XCTAssertTrue(hosted.pane.diffList === list, "同じ「すべての変更」一覧へ戻る")
     XCTAssertEqual(hosted.scm.selection, .allChanges)
 
-    try XCTUnwrap(list.headers[stagedKey]).zone(.pressed(DiffHeaderControl.path))
+    try XCTUnwrap(list.header(of: stagedKey)).zone(.pressed(DiffHeaderControl.path))
     let expectedStaged = EditorDiff.Key(root: repo.root, path: "s.txt", kind: .staged)
     XCTAssertEqual(hosted.pane.diff?.id, expectedStaged, "ステージ済みのみのファイルはステージ済み diff")
     XCTAssertEqual(hosted.scm.selection, .file(.staged, "s.txt"))
-    try XCTUnwrap(hosted.pane.diffList?.headers[expectedStaged]).zone(
+    try XCTUnwrap(hosted.pane.diffList?.header(of: expectedStaged)).zone(
       .pressed(DiffHeaderControl.back))
     XCTAssertTrue(hosted.pane.diffList === list, "同じ「すべての変更」一覧へ戻る")
     XCTAssertEqual(hosted.scm.selection, .allChanges)
@@ -208,13 +208,13 @@ extension SourceControlPaneTests {
       try XCTUnwrap(hosted.scm.layout.index[.section(.changes)]), in: hosted.scm.layout)
     let list = try XCTUnwrap(hosted.pane.diffList)
     let key = list.files[0]
-    try XCTUnwrap(list.headers[key]).zone(.pressed(DiffHeaderControl.path))
+    try XCTUnwrap(list.header(of: key)).zone(.pressed(DiffHeaderControl.path))
     XCTAssertEqual(hosted.pane.diff?.id, key, "前提: 「変更」一覧から a.txt の個別へ入る")
 
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     pumpMain(until: { hosted.pane.diff?.id.kind == .staged }, "前提: ステージ済みの個別に替わる")
     let single = try XCTUnwrap(hosted.pane.diffList)
-    try XCTUnwrap(single.headers[single.files[0]]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(single.header(of: single.files[0])).zone(.pressed(DiffHeaderControl.back))
     XCTAssertTrue(hosted.pane.diffList === list, "入ってきた一覧へ戻る")
     XCTAssertEqual(list.files.map(\.path), ["b.txt"], "ステージしたファイルの区画だけが抜ける")
   }
@@ -240,7 +240,7 @@ extension SourceControlPaneTests {
     XCTAssertNil(editor.heldDiffList(on: .changes), "前提: 保持している一覧は無い")
 
     let single = try XCTUnwrap(hosted.pane.diffList)
-    try XCTUnwrap(single.headers[key]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(single.header(of: key)).zone(.pressed(DiffHeaderControl.back))
     XCTAssertNil(hosted.pane.diff, "個別を閉じる")
     XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .allChanges)
     XCTAssertEqual(hosted.scm.selection, .allChanges)
@@ -366,7 +366,8 @@ extension SourceControlPaneTests {
 
     // 3. そのまま変更せず「一覧」を押せばキャッシュが再利用される。
     let firstSingle = try XCTUnwrap(hosted.pane.diffList)
-    try XCTUnwrap(firstSingle.headers[firstSingle.files[0]]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(firstSingle.header(of: firstSingle.files[0])).zone(
+      .pressed(DiffHeaderControl.back))
     XCTAssertTrue(hosted.pane.diffList === stagedList, "押した時点の区分と一致すればキャッシュを再利用する")
 
     // 4. 再び左の列のファイル行から開き、ステージ解除して「変更」区分へ移してから「一覧」を押す。
@@ -374,7 +375,7 @@ extension SourceControlPaneTests {
     XCTAssertTrue(repo.git(["reset", "-q", "HEAD", "--", "a.txt"]).isSuccess)
     pumpMain(until: { hosted.pane.diff?.id.kind == .workingTree }, "作業ツリー diff へ追従")
     let followed = try XCTUnwrap(hosted.pane.diffList)
-    try XCTUnwrap(followed.headers[followed.files[0]]).zone(.pressed(DiffHeaderControl.back))
+    try XCTUnwrap(followed.header(of: followed.files[0])).zone(.pressed(DiffHeaderControl.back))
     XCTAssertEqual(
       hosted.pane.shownScmList, .section(.changes),
       "直前の保持一覧（ステージ済み）に引きずられず、押した時点の区分（変更）へ戻る")
