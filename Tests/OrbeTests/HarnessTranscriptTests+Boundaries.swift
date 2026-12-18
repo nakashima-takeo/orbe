@@ -6,7 +6,8 @@ import XCTest
 /// 自前ツール・許可要求判定、後発除外時の `toolEpoch` 厳密巻き戻し・ペイロード解放を守る。
 extension HarnessTranscriptTests {
   /// 3 CLI の `isToolOfServer` は実公開ツール名の完全一致を要求し、`isPermissionOfServer` は
-  /// `codex` の未相関 MCP 承認要求（`_meta.is_mcp_tool_approval` + `serverName`）のみを追加許可する。
+  /// `codex` の未相関 MCP 許可要求（`_meta.is_mcp_tool_approval` + `serverName`）を自動許可の判定でだけ追加許可する
+  /// （通常のツール履歴から除外する判定では、どのツールか分からない要求を自前ツールとみなさない）。
   func testToolAndPermissionOwnershipEnforcesExposedToolsAndCodexUnmatchedApproval() throws {
     let exposed: Set<String> = ["AskParent", "AskUserQuestion"]
     let server = HarnessMCPServer.serverName
@@ -82,6 +83,10 @@ extension HarnessTranscriptTests {
       HarnessAgentKind.codex.isPermissionOfServer(
         decoded, merged: decoded.toolCall, server: server, toolNames: exposed,
         allowUnspecifiedTool: true))
+    XCTAssertFalse(
+      HarnessAgentKind.codex.isPermissionOfServer(
+        decoded, merged: decoded.toolCall, server: server, toolNames: exposed,
+        allowUnspecifiedTool: false))
     XCTAssertFalse(
       HarnessAgentKind.claude.isPermissionOfServer(
         decoded, merged: decoded.toolCall, server: server, toolNames: exposed,

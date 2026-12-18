@@ -146,6 +146,10 @@ final class HarnessMCPServerTests: OrbeTestCase {
           calls.mutate { $0 += 1 }
           return "ok"
         },
+        listModels: { _ in
+          calls.mutate { $0 += 1 }
+          return "ok"
+        },
         askParent: { _ in
           calls.mutate { $0 += 1 }
           return "ok"
@@ -291,6 +295,17 @@ extension HarnessMCPServerTests {
         + #""multiSelect":false}]}}"#,
       isProtocolError: false
     ),
+    .init(
+      label: "list_models_unknown_key",
+      params: #"{"name":"ListModels","arguments":{"cli":"codex","model":"x"}}"#,
+      isProtocolError: false),
+    .init(
+      label: "list_models_unknown_cli",
+      params: #"{"name":"ListModels","arguments":{"cli":"gemini"}}"#,
+      isProtocolError: false),
+    .init(
+      label: "int_as_refresh", params: #"{"name":"ListModels","arguments":{"refresh":1}}"#,
+      isProtocolError: false),
   ]
 
   private func assertDirectWireListAndIsError(socketPath: String) throws {

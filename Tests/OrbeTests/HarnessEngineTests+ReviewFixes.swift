@@ -282,8 +282,8 @@ extension HarnessEngineTests {
     XCTAssertEqual(deadlocksAfter, deadlocksBefore)
   }
 
-  /// `codex` の未相関 MCP 許可要求は自動許可・履歴除外され（履歴タイトルは除去系）、
-  /// `allowAlways` のみの自前ツールは自動許可せず無害化プレビュー付き（承認タイトルは可視化系）で利用者問い合わせへ回る。
+  /// `codex` の未相関 MCP 許可要求は自動許可され（履歴タイトルは ESC/OSC・Bidi を除去する）、
+  /// `allowAlways` のみの自前ツールは自動許可せず、無害化プレビュー付き（承認タイトルは ESC/OSC・Bidi を可視化する）で利用者問い合わせへ回る。
   func testPermissionAllowAlwaysFallbackWithPreviewAndCodexUnmatchedAutoApproval() throws {
     let script = try Self.makeCodexPermissionScript()
     let hub = try Support.awaitMain {
