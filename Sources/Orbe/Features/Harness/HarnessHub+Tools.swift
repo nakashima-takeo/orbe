@@ -18,74 +18,23 @@ extension HarnessHub {
     let askUser = makeToolHandler(name: "AskUserQuestion", session: session, token: token) {
       $0.executeAskUser($2, session: $1)
     }
+    let listModels = makeAsyncToolHandler(session: session, token: token) {
+      try await $0.executeListModels($1)
+    }
 
     if session.isRoot {
-      return .root(skill: skill, agent: agent, askParent: askParent, askUser: askUser)
+      return .root(
+        skill: skill, agent: agent, listModels: listModels, askParent: askParent, askUser: askUser)
     }
 
     let allowSkill = !(role?.allowedSkills.isEmpty ?? true)
     let allowAgent = !(role?.allowedRoles.isEmpty ?? true)
     return .child(
       skill: allowSkill ? skill : nil,
-      agent: allowAgent ? agent : nil,
+      agent: allowAgent ? (agent, listModels) : nil,
       askParent: askParent,
       askUser: askUser
     )
-  }
-
-  func handlePermission(
-    _ request: HarnessACPPermissionRequest,
-    for session: HarnessSession
-  ) async -> HarnessACPPermissionOutcome {
-    // 終端・中断後の `.autoApproved` 記録や `.selected` 返却を防ぐため自動許可より先に評価する。
-    guard !closing, session.acceptsTools, !Task.isCancelled else { return .cancelled }
-    let merged = session.transcript.mergedToolCall(for: request.toolCall)
-    let fallbackTitle = session.transcript.harnessCallTitles[request.toolCall.toolCallId]
-    let isSelfTool =
-      session.transcript.isHarnessCall(request.toolCall.toolCallId)
-      || session.kind.isPermissionOfServer(
-        request,
-        merged: merged,
-        server: HarnessMCPServer.serverName,
-        exposedTools: session.currentExposedTools
-      )
-
-    let historyTitle = HarnessTranscript.resolvedToolTitle(
-      merged: merged, fallbackTitle: fallbackTitle)
-    if isSelfTool {
-      session.emitEffect(
-        session.transcript.markHarnessCall(request.toolCall.toolCallId, merged: merged)
-      )
-      if let autoOption = request.options.first(where: { $0.kind == .allowOnce }) {
-        session.appendCommitted(.autoApproved(title: historyTitle))
-        return .selected(optionId: autoOption.optionId)
-      }
-    }
-    let isStricteningFromNever = approvalPolicySwitchTarget.map { $0 != .never } ?? false
-    if approvalPolicy == .never, !isStricteningFromNever,
-      let autoOption = Self.selectAutoApproveOption(from: request.options)
-    {
-      session.appendCommitted(.autoApproved(title: historyTitle))
-      return .selected(optionId: autoOption.optionId)
-    }
-
-    let previewOptions = HarnessTextSanitizer.sanitizePermissionOptions(request.options)
-    let previewContent = HarnessTextSanitizer.sanitizePermissionContent(merged.content)
-    let previewInput = HarnessTextSanitizer.formatPermissionRawInput(merged.rawInput)
-    let inquiry = HarnessPermissionInquiry(
-      toolCallId: request.toolCall.toolCallId,
-      title: HarnessTranscript.resolvedApprovalTitle(merged: merged, fallbackTitle: fallbackTitle),
-      kind: merged.kind, options: previewOptions, content: previewContent.items,
-      contentTruncated: previewContent.truncated, rawInput: previewInput.text,
-      rawInputTruncated: previewInput.truncated
-    )
-    return await inquiryQueue.enqueuePermission(
-      sessionId: session.id, inquiry: inquiry, historyTitle: historyTitle
-    ) { [weak self] in
-      guard let self, !self.closing else { return }
-      self.notify(.inquiriesChanged)
-      self.notify(.sessionsChanged)
-    }
   }
 
   func deliverChildReport(
@@ -141,6 +90,13 @@ extension HarnessHub {
         }
       }
     }
+  }
+
+  private func executeListModels(_ input: HarnessListModelsInput) async throws -> String {
+    guard let provider = listModelsProvider else {
+      throw Self.reject(HarnessMessages.listModelsUnavailableError)
+    }
+    return try await provider(input)
   }
 
   private func runTool(

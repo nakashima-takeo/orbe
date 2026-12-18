@@ -4,7 +4,7 @@ extension HarnessTranscript {
   func handleToolEvent(
     _ info: HarnessACPToolCallInfo,
     kind: HarnessAgentKind,
-    exposedTools: Set<String>,
+    excludedTools: Set<String>,
     into effect: inout Effect
   ) {
     let id = info.toolCallId
@@ -15,8 +15,7 @@ extension HarnessTranscript {
       return
     }
     let merged = Self.mergeToolCall(existing: mergedCalls[id], incoming: info)
-    if kind.isToolOfServer(merged, server: HarnessMCPServer.serverName, exposedTools: exposedTools)
-    {
+    if kind.isToolOfServer(merged, server: HarnessMCPServer.serverName, toolNames: excludedTools) {
       markHarnessCall(id, merged: merged, into: &effect)
       return
     }

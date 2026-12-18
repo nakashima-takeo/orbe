@@ -32,6 +32,7 @@ final class HarnessMCPServer {
   var socketPath: String { allocation.socketPath }
   var exposedToolNames: [String] { registry.toolNames }
   var exposedToolNameSet: Set<String> { registry.toolNameSet }
+  var transcriptExcludedToolNameSet: Set<String> { registry.transcriptExcludedToolNameSet }
 
   private let allocation: HarnessSocketAllocation
   private let registry: HarnessMCPToolRegistry
