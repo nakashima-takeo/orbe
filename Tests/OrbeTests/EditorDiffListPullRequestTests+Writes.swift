@@ -6,10 +6,12 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 概要の一覧での、区画をまたぐコメントの欄の焦点。
+/// 概要の一覧での、区画をまたぐコメントの欄の焦点と、書き込みの結果の出し方。
 ///
 /// 壊れると何が起きるか。キーの行き先でない区画に新しいコメントの欄を開くと、欄は焦点の姿で描かれるのに、打った字と ⌘↵ が
-/// 別のファイルの区画へ届く。返信が通らなかったとき、送信中に利用者が移った別の区画からキーの行き先を奪う。
+/// 別のファイルの区画へ届く。返信が通らなかったとき、送信中に利用者が移った別の区画からキーの行き先を奪う。返信の結果を
+/// 待つ間にその区画を畳む（確認済みにする）と、「返信して解決」の解決だけの失敗・返信の失敗・競合が伝わらない。畳んで開き
+/// 直すと、送信中の返信のボタンが送信中の姿でなくなる。
 extension EditorDiffListPullRequestTests {
   /// キーの行き先が README.md の区画のまま、StateHooks.swift の行の頭の印から新しいコメントの欄を開くと、StateHooks.swift の
   /// 区画がキーの行き先になり、打った字と ⌘↵ がその欄へ届く。
@@ -93,6 +95,60 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNotEqual(hooksSurface.primary, .field(zone.composer.field.id), "返信欄を主に戻さない")
   }
 
+  /// 「返信して解決」の結果を待つ間にその区画を畳み、返信だけが通って解決が通らなければ、区画が開き、作り直した層が解決できな
+  /// かったことを帯で知らせる（確認済みの印は変えない）。
+  func testAResolveFailureArrivingWhileTheSectionIsFoldedOpensItAndShowsTheBand() throws {
+    scene.review.dropPendingReview()
+    scene.review.resolveFailure = .unreachable
+    let band = try bandAfterFolding(
+      .reply(.published, resolve: true), answer: .succeed)
+    let language = scene.pane.localization.language
+    XCTAssertEqual(
+      band,
+      .failure(
+        L10n.format(
+          .editorPrThreadPublishedNotResolved, language,
+          PrPanelText.writeFailure(.unreachable, language))))
+  }
+
+  /// 返信の結果を待つ間にその区画を畳み、返信が通らなければ、区画が開き、作り直した層が失敗の帯を出す（書きかけは欄に残る）。
+  func testAFailedReplyArrivingWhileTheSectionIsFoldedOpensItAndShowsTheBand() throws {
+    scene.review.dropPendingReview()
+    let band = try bandAfterFolding(
+      .reply(.published, resolve: false), answer: .fail(.unreachable))
+    XCTAssertEqual(
+      band, .failure(PrPanelText.writeFailure(.unreachable, scene.pane.localization.language)))
+    let layer = list.diff(of: try key(PrFixtureReview.path))?.comments
+    let zone = try XCTUnwrap(layer?.zone(thread: "T_sora"))
+    XCTAssertEqual(zone.composer.text, "返信", "書きかけは欄に残る")
+  }
+
+  /// すぐ公開する返信の結果を待つ間にその区画を畳み、未送信のレビューがあって競合すれば、区画が開き、作り直した層が競合の帯を出す。
+  func testAConflictArrivingWhileTheSectionIsFoldedOpensItAndShowsTheBand() throws {
+    let band = try bandAfterFolding(.reply(.published, resolve: false), answer: .succeed)
+    XCTAssertEqual(band, .conflict)
+  }
+
+  /// 返信の結果を待つ間に区画を畳んで開き直すと、作り直した層の押したボタンが送信中の姿のまま。結果が届けば外れる。
+  func testReopeningASectionWhileAReplyIsSendingKeepsTheSendingButton() throws {
+    scene.review.dropPendingReview()
+    let control = PrCommentControl.reply(.published, resolve: false)
+    let hooks = try sendReplyAndHoldTheAnswer(control)
+    try foldReleasingTheLayer(hooks)
+
+    list.setCollapsed(false, of: hooks)
+    let list = list!
+    let zone = { list.diff(of: hooks)?.comments?.zone(thread: "T_sora") }
+    pumpMain(until: { zone()?.isWriting == true }, "作り直した層がスレッドを書き込みの最中の姿で置く")
+    XCTAssertEqual(zone()?.sendingReply, control, "押したボタンは送信中の姿のまま")
+
+    scene.review.writes = .succeed
+    scene.review.release()
+    pumpMain(until: { zone()?.isWriting == false }, "結果が届く")
+    XCTAssertNil(zone()?.sendingReply)
+    XCTAssertNil(zone()?.band)
+  }
+
   // MARK: - 補助
 
   /// 区画 `key` の差分とコメント層が揃うのを待ち、差分と新しい側の面を返す。
@@ -121,5 +177,35 @@ extension EditorDiffListPullRequestTests {
     zone.zone(.pressed(control))
     XCTAssertEqual(zone.sendingReply, control, "前提: 押したボタンが送信中")
     return hooks
+  }
+
+  /// 区画 `key` を確認済みの印に合わせて畳み、区画の差分とコメントの層が手放されたことを確かめる。
+  private func foldReleasingTheLayer(_ key: EditorDiff.Key) throws {
+    weak var layer = list.diff(of: key)?.comments
+    XCTAssertNotNil(layer, "前提: コメントの層がある")
+    list.followMarks { $0 == key }
+    XCTAssertTrue(list.isCollapsed(key), "前提: 区画を畳む")
+    XCTAssertNil(list.diff(of: key), "前提: 畳んだ区画の差分を手放す")
+    XCTAssertNil(layer, "前提: コメントの層も手放す")
+  }
+
+  /// StateHooks.swift の T_sora へ `control` で返信し、結果を待つ間に区画を畳んでから、答え方 `answer` で結果を返す。区画が
+  /// 開き、作り直した層のスレッドに出た帯を返す。
+  private func bandAfterFolding(
+    _ control: PrCommentControl, answer: PrFixtureReview.Writes
+  ) throws -> PrCommentBand? {
+    let hooks = try sendReplyAndHoldTheAnswer(control)
+    try foldReleasingTheLayer(hooks)
+
+    scene.review.writes = answer
+    scene.review.release()
+    let list = list!
+    pumpMain(until: { !list.isCollapsed(hooks) }, "帯が届いた区画を開く")
+    let zone = { list.diff(of: hooks)?.comments?.zone(thread: "T_sora") }
+    pumpMain(until: { zone()?.band != nil }, "作り直した層が帯を出す")
+    XCTAssertNil(zone()?.sendingReply, "送信中の姿は外れる")
+    XCTAssertFalse(
+      try XCTUnwrap(scene.panel.state).isViewed(PrFixtureReview.path), "確認済みの印は変えない")
+    return zone()?.band
   }
 }

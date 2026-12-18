@@ -9,8 +9,9 @@ import OrbeEditorCore
 /// 書きかけを持ったまま今の diff に置けなくなったスレッドの置き場所（`PrCommentPlacement`）、畳んでいるか、帯。絵の
 /// 差し込みはスレッドの id で使い回すので、読み直し・並びの置き直し・インライン ⇄ 並列をまたいで同じ欄が残る。スレッドを
 /// 置くのは、diff が見せている両端の先頭のコミットで読んだスレッドだけ（古い版の行に付けない）。書き込みの結果は頼んだ層へ
-/// 返り、帯を出す。diff の PR が diff の根の worktree の今の open の PR でない間は、未送信のレビューに積む書き込み（新しい
-/// スレッドとレビューに積む返信）を書かずに、送れる所を告げる。
+/// 返り、帯を出す。帯と送信中の返信のボタンは、開いている diff ごとの書き込みの見せ方（`PrCommentWrites`）が持ち、層はそれを
+/// 絵の差し込みへ写す——層を手放した後に届いた結果も、作り直した層が出す。diff の PR が diff の根の worktree の今の open の
+/// PR でない間は、未送信のレビューに積む書き込み（新しいスレッドとレビューに積む返信）を書かずに、送れる所を告げる。
 @MainActor
 final class PrCommentLayer {
   let pullRequest: EditorDiffPullRequest
@@ -55,6 +56,11 @@ final class PrCommentLayer {
   /// 絵の差し込みを置く面を載せた面の並び（差分の並びが区画の中身にするときに渡す）。入力欄に焦点を戻すかを、並び全体の
   /// キーの行き先と主で決める。
   weak var stack: (any SurfaceStack)?
+  /// 開いている diff ごとの書き込みの見せ方（帯と送信中の返信のボタン）。差分の並びが区画ごとに持つものを渡す。変われば
+  /// 絵の差し込みへ写す。
+  var writes = PrCommentWrites() {
+    didSet { followWrites() }
+  }
   /// スレッドの絵を 1 分ごとに描き直させる（コメントの相対時刻を、時の経過に合わせて進める）。
   private var clock: Timer?
 
@@ -89,6 +95,7 @@ final class PrCommentLayer {
     RunLoop.main.add(clock, forMode: .common)
     self.clock = clock
     pullRequest.state.addCommentDraftsObserver(self)
+    followWrites()
   }
 
   deinit {
