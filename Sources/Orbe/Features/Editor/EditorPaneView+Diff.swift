@@ -101,7 +101,6 @@ extension EditorPaneView {
     list.onDividerDrag = nil
     list.onDividerReset = nil
     list.headerFacts = nil
-    selectionScrollAmount = nil
     list.endReveal()
     list.stack.view.removeFromSuperview()
     list.dismiss()

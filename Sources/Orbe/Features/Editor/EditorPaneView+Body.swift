@@ -13,10 +13,13 @@ extension EditorPaneView {
   var editedDocument: EditorDocument? { document ?? diffList?.editedDocument }
 
   /// 本体を置き換える 1 か所——前の本体を外し、新しい本体を載せて面への 1 つの取引にまとめる。
-  /// 焦点が本体にあれば新しい行き先へ移す（判定は前の面を外す前に取る）。
+  /// 焦点が本体にあれば新しい行き先へ移す（判定は前の面を外す前に取る）。前の本体が差分の並びなら、外す取引より前に変更行
+  /// 選択を解く——バナーを消して補正を戻した位置を確定してから外すので、並びが保つ位置にも、個別の差分が文書の並びへ返す
+  /// 先頭の行（外す取引の中で、確定の前の値として読む）にも、バナーの分が残らない。
   func show(_ next: EditorBody) {
     guard !next.isSame(as: body) else { return }
     let hadFocusInside = focusIsInBody
+    diffList?.clearLineSelection()
     transactSurfaces {
       unbind(body)
       body = next

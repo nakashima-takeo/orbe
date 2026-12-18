@@ -230,9 +230,22 @@ extension EditorDiffList {
     diff.onRevealSurface = { [weak self] surface in
       self?.stack.focusBody(of: surface)
     }
+    if let comments = diff.comments {
+      comments.stack = stack
+      comments.writes = commentWrites(of: key)
+    }
     prepared[key] = diff
     if watching { diff.beginWatching() }
     if let mode = presented { diff.present(mode) }
+  }
+
+  /// 区画 `key` のコメントの書き込みの見せ方（無ければ作る）。帯が届いたとき区画を畳んでいれば開く。
+  private func commentWrites(of key: EditorDiff.Key) -> PrCommentWrites {
+    if let writes = commentWrites[key] { return writes }
+    let writes = PrCommentWrites()
+    writes.onBand = { [weak self] in self?.commentBandDidArrive(in: key) }
+    commentWrites[key] = writes
+    return writes
   }
 
   /// 手放した差分 1 つ `diff` の後始末——見せるのをやめさせ、知らせを解き、セッションへ知らせる（区画の中身から外した後に呼ぶ）。
@@ -249,6 +262,7 @@ extension EditorDiffList {
     diff.onFoldsOpen = nil
     diff.onRevealFail = nil
     diff.onRevealSurface = nil
+    diff.comments?.stack = nil
     onRelease?(diff)
   }
 

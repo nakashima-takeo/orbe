@@ -7,8 +7,9 @@ import Foundation
 extension PrCommentLayer {
   // MARK: - スレッド
 
-  /// スレッド `thread` の絵の差し込みを、スレッドの書きかけ（返信の本文と編集の欄）で作る。解決済みのスレッドは、畳んで
-  /// 出す（返信の書きかけのあるスレッドと、開くよう頼まれたスレッドは、開いて出す）。
+  /// スレッド `thread` の絵の差し込みを、スレッドの書きかけ（返信の本文と編集の欄）で作る。帯と送信中の返信のボタンは、
+  /// 区画の書き込みの見せ方（`writes`）から引き継ぐ。解決済みのスレッドは、畳んで出す（返信の書きかけのあるスレッドと、
+  /// 開くよう頼まれたスレッドと、帯のあるスレッドは、開いて出す）。
   func makeZone(_ thread: GitHubPullRequestReview.Thread, lines: GitHubLineRange) -> PrCommentZone {
     let draft = state.commentDrafts.threads[thread.id]
     let zone = PrCommentZone(
@@ -19,6 +20,7 @@ extension PrCommentLayer {
     zone.isCollapsed =
       thread.isResolved && !zone.composer.hasText && revealRequest?.thread != thread.id
     zone.isHighlighted = highlighted == thread.id
+    show(writes, on: zone)
     zone.onPress = { [weak self] zone, control in self?.press(control, in: zone) }
     zone.onTextChange = { [weak self] zone in self?.replyDidChange(zone) }
     zone.onEditChange = { [weak self] zone, comment in self?.editDidChange(zone, comment) }
@@ -100,7 +102,7 @@ extension PrCommentLayer {
     onRowsChange(nil)
   }
 
-  /// 通し番号 `serial` の新しいコメントの欄を、位置 `spot` に本文 `text` で作る。
+  /// 通し番号 `serial` の新しいコメントの欄を、位置 `spot` に本文 `text` で作る。帯は区画の書き込みの見せ方から引き継ぐ。
   private func makeDraft(
     _ serial: Int, at spot: PullRequestState.CommentSpot, text: String
   ) -> PrCommentPlacement {
@@ -108,6 +110,7 @@ extension PrCommentLayer {
       subject: .draft(serial), lines: GitHubLineRange(spot.range), fieldID: "draft:\(serial)",
       text: text)
     let draft = PrCommentPlacement(zone: zone, origin: spot)
+    show(writes, on: zone)
     zone.onPress = { [weak self] zone, control in self?.press(control, in: zone) }
     zone.onTextChange = { [weak self, weak draft] zone in
       guard let self, let draft else { return }

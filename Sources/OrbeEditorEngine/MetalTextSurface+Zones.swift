@@ -216,8 +216,10 @@ extension MetalTextSurface {
     site.editor.replaceAll(with: text)
   }
 
+  /// 並びに載った面なら、入力欄を押したときと同じく、先にキーの行き先をこの面へ移す。
   func focus(_ field: ZoneTextField) {
     _ = fieldSite(for: field)
+    if let stack, stack.keySurfaceIfMounted !== self { stack.makeKey(self) }
     setPrimary(.field(field.id))
   }
 

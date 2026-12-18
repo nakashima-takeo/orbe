@@ -65,6 +65,24 @@ extension EditorDiffList {
     onLineSelectionChange?(change)
   }
 
+  /// 変更行選択のバナーが出た——見えている行を保つため、並びを `amount`（pt）だけ下へ送り、その量を覚える。
+  func compensateSelectionScroll(by amount: CGFloat) {
+    selectionScroll = amount
+    if amount > 0 { stack.adjustScroll(by: amount) }
+  }
+
+  /// 変更行選択のバナーが消える——覚えている補正を位置から戻して忘れる（補正していなければ何もしない）。
+  func revertSelectionScroll() {
+    guard let amount = selectionScroll else { return }
+    selectionScroll = nil
+    if amount > 0 { stack.adjustScroll(by: -amount) }
+  }
+
+  /// 覚えている補正を、位置から戻さずに忘れる（区画の差分 1 つを作り直し、位置そのものを置き直す）。
+  func forgetSelectionScroll() {
+    selectionScroll = nil
+  }
+
   /// 変更行選択を解除する。
   func clearLineSelection(redraw: Bool = true) {
     guard let previous = lineSelection else { return }

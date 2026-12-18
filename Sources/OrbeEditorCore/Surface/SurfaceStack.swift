@@ -36,7 +36,7 @@ public protocol SurfaceStack: AnyObject {
   func updateSections(_ sections: [StackSection], layout: StackLayout)
 
   /// キーと IME の行き先の面（並びに載っている面か nil）。面の本文・入力欄・絵の差し込みの選べる文と、ほかに当たらない所を
-  /// 押すと、その面に移る。行き先の面が並びから外れたら nil。
+  /// 押すか、面の入力欄を主にする口（`TextSurface.focus(_:)`）を呼ぶと、その面に移る。行き先の面が並びから外れたら nil。
   var keySurface: (any TextSurface)? { get set }
 
   /// 並びの主がキーの行き先の面にあり、かつその面の主が本文にあるか（並びの絵の文・面の絵の差し込みの文・入力欄が主の

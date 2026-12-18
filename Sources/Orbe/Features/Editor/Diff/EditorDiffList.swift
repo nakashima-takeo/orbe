@@ -8,9 +8,10 @@ import OrbeEditorCore
 /// 差分 1 つを用意するのは、面の並びが知らせる近くの区画（見えている範囲を上下に 1 画面ぶん広げた範囲に掛かる区画）と、
 /// 範囲の外でも手放さない区画（キーの行き先の面を持つ区画・見せる頼みの宛先の区画）だけで、外れた区画は手放す。用意して
 /// いない区画は、見出しと見積もりの高さの空き。個別の唯一の区画は常に用意してある。差分 1 つを作るのは、作る側（セッション）が
-/// 渡す関数で、並びは出どころの種類を知らない。区画ごとの軽い状態（畳んだか・開いた未変更行）は並びが持ち、差分 1 つを手放しても
-/// 残る。見せ方（インラインか並列か）と左の面の幅は、並びの全部の区画で共通。ファイルの数に比例する仕事（開く・ファイルの列を
-/// 替える）は、ファイルごとの状態を列の順の配列で持ち、ファイルごとに識別のハッシュを 1 回求めて表に入れる仕事に留める。
+/// 渡す関数で、並びは出どころの種類を知らない。区画ごとの軽い状態（畳んだか・開いた未変更行・PR のコメントの書き込みの帯と
+/// 送信中の返信のボタン）は並びが持ち、差分 1 つを手放しても残る。見せ方（インラインか並列か）と左の面の幅は、並びの全部の
+/// 区画で共通。ファイルの数に比例する仕事（開く・ファイルの列を替える）は、ファイルごとの状態を列の順の配列で持ち、ファイル
+/// ごとに識別のハッシュを 1 回求めて表に入れる仕事に留める。
 @MainActor
 final class EditorDiffList {
   enum Shape {
@@ -61,6 +62,8 @@ final class EditorDiffList {
   var entries: [FileEntry] = []
   /// 利用者が開いた未変更行（古い側の本文と組。開いたことのある区画だけ）。
   var foldings: [EditorDiff.Key: EditorDiff.Folding] = [:]
+  /// PR の diff の区画の、コメントの書き込みの見せ方（帯と送信中の返信のボタン。用意したことのある区画だけ）。
+  var commentWrites: [EditorDiff.Key: PrCommentWrites] = [:]
   /// 用意している区画の差分 1 つ。
   var prepared: [EditorDiff.Key: EditorDiff] = [:]
   var notices: [EditorDiff.Key: DiffNoticeZone] = [:]
@@ -103,6 +106,9 @@ final class EditorDiffList {
   let usesActionGutter: Bool
   /// 一覧全体で単一の変更行選択状態。
   var lineSelection: DiffLineSelection?
+  /// 変更行選択のバナーが出たときに、見えている行を保つため並びの縦の位置へ足した補正量（pt。足していなければ nil）。
+  /// バナーが消えるときと、並びが本体から外れるとき（バナーの無い枠で出し直す）に戻す（→ `EditorDiffList+Stage`）。
+  var selectionScroll: CGFloat?
   /// 区画ごとの直近の進捗リング進捗比キャッシュ（変化したときだけ見出しを描き直す）。
   var progressCache: [EditorDiff.Key: DiffStageProgress] = [:]
   /// 誤破棄防止が張りうる直近の見出し（非表示・終了時に O(1) で解除する）。
@@ -216,14 +222,16 @@ final class EditorDiffList {
     perform { (layout.leftWidth, layout.rightWidth) = (widths.left, widths.right) }
   }
 
-  /// 見せるのをやめる——変更行選択を解除し、全部の区画の中身を空きにして面を並びから外し（借りた文書の面は文書の並びへ返す。
-  /// 位置と区画の高さは面の並びに残る）、用意している差分 1 つを見せるのをやめさせる。
+  /// 見せるのをやめる——変更行選択を解除してバナーの分の補正を位置から戻し、全部の区画の中身を空きにして面を並びから外し
+  /// （借りた文書の面は文書の並びへ返す。位置と区画の高さは面の並びに残る）、用意している差分 1 つを見せるのをやめさせる。
+  /// 並びは次に本体へ出すときバナーの無い枠に置かれるので、補正を戻しておけば、離れる前に見えていた行がそのまま出る。
   func dismiss() {
     guard presented != nil else { return }
     guardedHeader?.cancelDiscardGuard()
     guardedHeader = nil
     let hadSelection = lineSelection != nil
     lineSelection = nil
+    revertSelectionScroll()
     perform {
       presented = nil
       if hadSelection { update() }
@@ -247,6 +255,8 @@ final class EditorDiffList {
     headerFacts = nil
     lineSelection = nil
     progressCache = [:]
+    for writes in commentWrites.values { writes.onBand = nil }
+    commentWrites = [:]
     endReveal()
     dismiss()
     drainPendingDetach()
@@ -341,6 +351,7 @@ final class EditorDiffList {
     entry.header.forget()
     notices[key] = nil
     foldings[key] = nil
+    commentWrites.removeValue(forKey: key)?.onBand = nil
     progressCache[key] = nil
     failed.remove(key)
     unsettled.remove(key)
