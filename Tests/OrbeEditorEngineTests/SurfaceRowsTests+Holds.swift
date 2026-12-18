@@ -86,23 +86,24 @@ extension SurfaceRowsTests {
     ]
   }
 
-  /// 並びの契約を守る並びの検査は、絵の差し込みを列の順に返す（空きは数えない）。
-  func testTheRowsContractReturnsTheZonesInOrder() throws {
+  /// 並びの契約を守る並びの検査は、絵の差し込みの絵を返す（空きが指す絵は返さない）。
+  func testTheRowsContractReturnsTheZonesButNotTheGaps() throws {
     let first = BoxZone(height: 10)
     let second = BoxZone(height: 10)
+    let partner = BoxZone(height: 10)
     let valid = SurfaceRows(
       insertions: [
         RowInsertion(line: 0, content: .lines([InsertedLine(line: 2), InsertedLine()])),
         RowInsertion(line: 0, content: .zone(first)),
-        RowInsertion(line: 4, content: .gap(first)),
+        RowInsertion(line: 4, content: .gap(partner)),
         RowInsertion(line: 4, content: .gap(first)),
         RowInsertion(line: 7, content: .rowBand(0)),
         RowInsertion(line: 10, content: .zone(second)),
       ],
       spans: [LineSpan(line: 0), LineSpan(line: 9)], folds: [2..<4, 4..<5])
     XCTAssertEqual(
-      try Self.contractZones(valid).map(ObjectIdentifier.init),
-      [first, second].map(ObjectIdentifier.init))
+      Set(try Self.contractZones(valid).map(ObjectIdentifier.init)),
+      Set([first, second].map(ObjectIdentifier.init)))
     XCTAssertEqual(try Self.contractZones(SurfaceRows()).count, 0)
   }
 
@@ -160,7 +161,8 @@ extension SurfaceRowsTests {
     }
   }
 
-  /// 区間・差し込んだ行・操作ガターのボタンの比べ方は、どの欄が違っても違う。
+  /// 区間・差し込んだ行・操作ガターのボタンの比べ方は、どの欄が違っても違う（欄を足したら、比べ方とここの書き換えの両方に
+  /// 足す）。
   func testSpansAndInsertedLinesDifferWhenAnyFieldDiffers() {
     let buttons = GutterButtons(
       leading: GutterButton(id: 1, style: 0), trailing: GutterButton(id: 2, style: 1))
@@ -170,6 +172,9 @@ extension SurfaceRowsTests {
       GutterButtons(leading: nil, trailing: buttons.trailing),
       GutterButtons(leading: buttons.leading, trailing: GutterButton(id: 2, style: 9)),
     ]
+    XCTAssertEqual(Mirror(reflecting: buttons).children.count, 2, "前提: 操作ガターのボタンの欄は左右")
+    XCTAssertEqual(
+      Mirror(reflecting: GutterButton(id: 1, style: 0)).children.count, 2, "前提: ボタンの欄は id と見た目")
     XCTAssertEqual(buttons, buttons)
     for other in otherButtons { XCTAssertNotEqual(buttons, other) }
 
@@ -181,6 +186,7 @@ extension SurfaceRowsTests {
       { $0.override = nil }, { $0.gutterFill = 1 }, { $0.gutterButtons = otherButtons[0] },
       { $0.numberSelectGroup = nil },
     ]
+    XCTAssertEqual(Mirror(reflecting: span).children.count, spanChanges.count, "前提: 区間の欄ごとに書き換える")
     XCTAssertEqual(span, span)
     for (index, change) in spanChanges.enumerated() {
       var other = span
@@ -196,6 +202,8 @@ extension SurfaceRowsTests {
       { $0.markGroup = nil }, { $0.override = 2 }, { $0.gutterFill = nil },
       { $0.gutterButtons = nil }, { $0.numberSelectGroup = 1 },
     ]
+    XCTAssertEqual(
+      Mirror(reflecting: line).children.count, lineChanges.count, "前提: 差し込んだ行の欄ごとに書き換える")
     XCTAssertEqual(line, line)
     for (index, change) in lineChanges.enumerated() {
       var other = line
