@@ -63,11 +63,9 @@ extension DesignSceneFixtures {
   ) -> HarnessModelPaletteTarget {
     HarnessModelPaletteTarget(
       readState: { state },
-      loadCatalog: { catalog },
-      refreshOptions: {
-        Dictionary(uniqueKeysWithValues: catalog.entries.map { ($0.kind, $0.resolvedOptions) })
-      },
-      applySelection: { onApply($0) },
+      initialCatalog: catalog,
+      refreshCatalog: { catalog },
+      applySelection: .sync { onApply($0) },
       openAdapterSettings: { _ in },
       usageStore: usageStore,
       previewNow: designOpenedAt,
@@ -107,21 +105,10 @@ extension DesignSceneFixtures {
       home: "/Users/demo")
   }
 
-  /// 0 ターン目ドラフト（`agy` を選択中・コンテキスト未取得）の Usage 接続口。
-  static func harnessDraftUsageTarget(kind: HarnessAgentKind = .agy) -> HarnessUsageTarget {
-    let location = harnessWorkingLocation()
-    return HarnessUsageTarget(
-      readState: {
-        HarnessUsageTargetState(
-          activeKind: kind, activeModel: nil, contextUsage: nil, location: location)
-      },
-      usageStore: harnessPreviewUsageStore(), previewNow: designOpenedAt)
-  }
-
-  /// 0 ターン目ドラフト（未キャッシュの `agy` を既定モデルで選択中）のモデルポップオーバー。
-  static func harnessDraftModelPopoverModel(usageStore: HarnessUsageStore? = nil)
-    -> HarnessModelPaletteModel
-  {
+  /// 0 ターン目ドラフトのモデルポップオーバー（現在値は `stream` のドラフトの CLI と実効モデル）。
+  static func harnessDraftModelPopoverModel(
+    stream: HarnessStreamModel, usageStore: HarnessUsageStore? = nil
+  ) -> HarnessModelPaletteModel {
     let base = harnessPreviewCatalog()
     let catalog = HarnessModelCatalogSnapshot(
       entries: base.entries.map {
@@ -131,16 +118,17 @@ extension DesignSceneFixtures {
       },
       configuredDefaultAgent: base.configuredDefaultAgent,
       resolvedDefaultAgent: base.resolvedDefaultAgent)
-    let state = HarnessModelTargetState(
-      currentKind: .claude, currentModel: "claude-opus-4-7", modelSwitchBlocker: nil,
-      parentHandoffBlocker: nil)
     let target = HarnessModelPaletteTarget(
-      readState: { state },
-      loadCatalog: { catalog },
-      refreshOptions: {
-        Dictionary(uniqueKeysWithValues: catalog.entries.map { ($0.kind, $0.resolvedOptions) })
+      readState: { [weak stream] in
+        let presentation = stream?.draftPresentation
+        return HarnessModelTargetState(
+          currentKind: presentation?.kind, currentModel: presentation?.effectiveModel,
+          currentModelIsExplicit: presentation?.modelIsExplicit ?? false,
+          modelSwitchBlocker: nil, parentHandoffBlocker: nil)
       },
-      applySelection: { .switched(kind: $0.kind, model: nil) },
+      initialCatalog: catalog,
+      refreshCatalog: { catalog },
+      applySelection: .sync { .switched(kind: $0.kind, model: nil) },
       openAdapterSettings: { _ in },
       usageStore: usageStore,
       previewNow: designOpenedAt,
@@ -162,7 +150,7 @@ extension DesignSceneFixtures {
     return HarnessApprovalPolicyPaletteModel(
       workspaceId: UUID(), tabId: 1,
       target: HarnessApprovalPolicyPaletteTarget(
-        readState: { state }, applyPolicy: { .switched($0) }),
+        readState: { state }, applyPolicy: .sync { .switched($0) }),
       localization: LocalizationStore(language: .ja))!
   }
 

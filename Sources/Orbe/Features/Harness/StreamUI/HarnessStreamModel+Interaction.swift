@@ -3,7 +3,7 @@ import SwiftUI
 
 /// ハーネス画面のフォーカス操作・確認待ち中の予約入力展開・送信・会話中断＆回収復元・`u11` 入力挿入。
 extension HarnessStreamModel {
-  var canAcceptComposerInsertion: Bool { isLive }
+  var canAcceptComposerInsertion: Bool { canCompose }
 
   func cancelBackgroundWork() {
     composer.cancelBackgroundWork()
@@ -24,7 +24,7 @@ extension HarnessStreamModel {
   }
 
   struct RuntimeSyncBefore {
-    let wasLive: Bool
+    let wasCanCompose: Bool
     let previousScreenMode: HarnessStreamScreenMode
     let hadInquiries: Bool
     let previousActiveInquiryId: String?
@@ -33,7 +33,7 @@ extension HarnessStreamModel {
 
   func captureRuntimeSyncBefore() -> RuntimeSyncBefore {
     RuntimeSyncBefore(
-      wasLive: isLive,
+      wasCanCompose: canCompose,
       previousScreenMode: lastSyncedScreenMode,
       hadInquiries: !inquiryDock.inquiries.isEmpty,
       previousActiveInquiryId: inquiryDock.activeInquiryId,
@@ -43,7 +43,9 @@ extension HarnessStreamModel {
 
   func applyRuntimeFlagsAndChildModels() {
     if let preview = previewSource {
-      isLive = preview.isLiveOverride ?? (screenMode.isStream && !screenMode.hasBanner)
+      isLive =
+        preview.isLiveOverride
+        ?? (screenMode.isStream && !screenMode.hasBanner && !preview.isFreshConnecting)
       hasRunningTurn = preview.hasRunningTurn
       isModelSwitching = preview.isModelSwitching
       queuedHumanInputs = preview.queuedHumanInputs
@@ -62,8 +64,8 @@ extension HarnessStreamModel {
     syncApprovalPolicyRuntimeFlags()
     inquiryDock.sync(inquiries: isLive ? inquiries : [])
     composer.sync(
-      cwd: resolvedCwdPath(), isLive: isLive,
-      hasRunningTurn: hasRunningTurn, hasInquiries: !inquiries.isEmpty)
+      cwd: resolvedCwdPath(), canCompose: canCompose,
+      canInterrupt: canInterrupt, hasInquiries: !inquiries.isEmpty)
   }
 
   func finishRuntimeSync(from before: RuntimeSyncBefore) {
@@ -83,38 +85,44 @@ extension HarnessStreamModel {
     finishRuntimeSync(from: before)
   }
 
+  /// 投影の更新で消える領域・入力可否の変化に合わせて焦点を調停する。
   private func reconcileFocusAfterRuntimeSync(from before: RuntimeSyncBefore) {
     let hostView = boundBody?.hostView
-    if !before.previousScreenMode.isStream, screenMode.isStream {
+    if before.previousScreenMode.isStatePanel, !screenMode.isStatePanel {
       focusCoordinator.evacuateOtherInStatePanel(in: hostView)
     }
-    if before.previousScreenMode.hasBanner, screenMode.isStream, !screenMode.hasBanner {
+    if before.previousScreenMode.hasBanner, !screenMode.hasBanner {
       focusCoordinator.evacuateOtherInBanner(
-        in: hostView, isLive: isLive, hasActiveInquiry: hasActiveInquiry,
+        in: hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
+        showsComposerInput: showsComposerInput)
+    }
+    if before.previousScreenMode.isStream, !screenMode.isStream {
+      focusCoordinator.evacuateOtherInStream(
+        in: hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
         showsComposerInput: showsComposerInput)
     }
     if !before.hadInquiries, !inquiryDock.inquiries.isEmpty {
       collapseComposerOnInquiryArrival(in: hostView)
     }
-    if !before.wasLive, isLive {
-      focusCoordinator.applyLiveLandingIfOwned(
+    if !before.wasCanCompose, canCompose {
+      focusCoordinator.applyComposeLandingIfOwned(
         in: hostView,
-        isLive: isLive,
-        hasInquiries: !inquiries.isEmpty,
+        canCompose: canCompose,
+        hasInquiries: hasActiveInquiry,
         isOtherInputAvailable: inquiryDock.isOtherInputAvailable,
         showsComposerInput: showsComposerInput
       )
     }
     if before.hadInquiries, inquiryDock.inquiries.isEmpty {
       updateComposerExpandedDuringInquiry(false)
-      focusCoordinator.handleInquiriesEmptied(in: hostView, isLive: isLive)
+      focusCoordinator.handleInquiriesEmptied(in: hostView, canCompose: canCompose)
     } else if isLive, before.hadInquiries, !inquiryDock.inquiries.isEmpty,
       inquiryDock.activeInquiryId != before.previousActiveInquiryId
         || (before.wasOtherAvailable && !inquiryDock.isOtherInputAvailable)
     {
       focusCoordinator.handleInquirySubtreeChanged(in: hostView)
     }
-    if !isLive || !screenMode.isStream {
+    if !canCompose {
       focusCoordinator.evacuateToHostIfNeeded(in: hostView)
     }
   }
@@ -152,8 +160,8 @@ extension HarnessStreamModel {
 
   func resolveFocusTarget() -> NSResponder? {
     focusCoordinator.resolveFocusTarget(
-      isLive: isLive,
-      hasInquiries: !inquiries.isEmpty,
+      canCompose: canCompose,
+      hasInquiries: hasActiveInquiry,
       isOtherInputAvailable: inquiryDock.isOtherInputAvailable,
       showsComposerInput: showsComposerInput
     )
@@ -161,6 +169,7 @@ extension HarnessStreamModel {
 
   /// 入力欄へ移る。確認待ちで畳んでいれば展開し、マウントを待って着地させる。
   func focusComposer() {
+    guard canCompose else { return }
     if hasActiveInquiry {
       updateComposerExpandedDuringInquiry(true)
     }
@@ -180,11 +189,11 @@ extension HarnessStreamModel {
   func handleComposerTextViewAttached() {
     let hostView = boundBody?.hostView
     focusCoordinator.applyPendingComposerFocusIfOwned(
-      in: hostView, isLive: isLive, showsComposerInput: showsComposerInput)
-    focusCoordinator.applyLiveLandingIfOwned(
+      in: hostView, canCompose: canCompose, showsComposerInput: showsComposerInput)
+    focusCoordinator.applyComposeLandingIfOwned(
       in: hostView,
-      isLive: isLive,
-      hasInquiries: !inquiries.isEmpty,
+      canCompose: canCompose,
+      hasInquiries: hasActiveInquiry,
       isOtherInputAvailable: inquiryDock.isOtherInputAvailable,
       showsComposerInput: showsComposerInput
     )
@@ -209,7 +218,7 @@ extension HarnessStreamModel {
   }
 
   func openModelPalette() {
-    guard isLive else { return }
+    guard canCompose else { return }
     clearTransientHandoffError()
     actions.onOpenModelPalette()
   }
@@ -238,16 +247,19 @@ extension HarnessStreamModel {
     submitComposer()
   }
 
+  /// 入力欄の単一の送信入口。ライブなら会話へ送り、ドラフト・初回失敗なら初回入力として接続を始める。
   func submitComposer() {
     focusCoordinator.composerTextView?.confirmComposition()
-    guard isLive, let hub = liveHub else { return }
+    guard canCompose else { return }
     let raw = composer.draft
-    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
-
-    if trimmed == "/model" {
+    guard composer.hasSubmittableText else { return }
+    if HarnessSlashCommandParser.parseModelCommand(raw) == .openPalette {
       composer.clearAfterSubmit()
       openModelPalette()
+      return
+    }
+    guard let hub = liveHub else {
+      if !isLive { submitFreshComposer(raw: raw) }
       return
     }
     composer.clearAfterSubmit()
@@ -260,6 +272,11 @@ extension HarnessStreamModel {
   }
 
   func interruptConversation() {
+    if isFreshConnecting {
+      composer.disarmInterrupt()
+      actions.onCancelFreshConnect()
+      return
+    }
     if let hub = liveHub {
       guard hub.hasRunningTurn || !hub.inquiries.isEmpty else { return }
       interruptGeneration &+= 1
@@ -271,7 +288,7 @@ extension HarnessStreamModel {
       }
       return
     }
-    guard previewSource != nil, hasRunningTurn || !inquiries.isEmpty else { return }
+    guard previewSource != nil, canStop else { return }
     composer.disarmInterrupt()
   }
 

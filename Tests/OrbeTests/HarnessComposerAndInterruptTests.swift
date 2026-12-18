@@ -89,7 +89,7 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     XCTAssertEqual(composer.draft, "from-other-tab", "履歴開始時に最新 DB 履歴を再読込する")
 
     // cwd 切替で別リポジトリの履歴のみが読まれる。
-    composer.sync(cwd: cwdB, isLive: true, hasRunningTurn: false, hasInquiries: false)
+    composer.sync(cwd: cwdB, canCompose: true, canInterrupt: false, hasInquiries: false)
     XCTAssertTrue(
       composer.handleMoveCommand(.moveUp, hasSelection: false, isAtFirstVisualLine: true))
     XCTAssertEqual(composer.draft, "only-b")
@@ -273,7 +273,7 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertTrue(composer.isSlashPopupOpen)
     composer.dismissSlashPopup()
     XCTAssertFalse(composer.isSlashPopupOpen)
-    composer.sync(cwd: cwd, isLive: true, hasRunningTurn: false, hasInquiries: false)
+    composer.sync(cwd: cwd, canCompose: true, canInterrupt: false, hasInquiries: false)
     XCTAssertFalse(composer.isSlashPopupOpen, "Esc で閉じた同一トークンは再表示しない")
     composer.updateDraftFromUser("/mod")
     XCTAssertTrue(composer.isSlashPopupOpen, "トークン変更で補完が再活性化する")

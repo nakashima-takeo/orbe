@@ -15,7 +15,7 @@ extension HarnessStreamModel {
     transientHandoffError.map {
       HarnessStreamBanner(
         tone: .danger, isConnecting: false, message: .raw($0),
-        primaryAction: .dismissTransientError, secondaryAction: nil)
+        primaryAction: nil, secondaryAction: nil, dismissAction: .dismissTransientError)
     }
   }
 
@@ -29,7 +29,7 @@ extension HarnessStreamModel {
   func clearTransientHandoffError() {
     guard transientHandoffError != nil else { return }
     focusCoordinator.evacuateOtherInBanner(
-      in: boundBody?.hostView, isLive: isLive, hasActiveInquiry: hasActiveInquiry,
+      in: boundBody?.hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
       showsComposerInput: showsComposerInput)
     transientHandoffError = nil
   }

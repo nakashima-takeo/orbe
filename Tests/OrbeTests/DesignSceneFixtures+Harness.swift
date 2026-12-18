@@ -137,26 +137,79 @@ extension DesignSceneFixtures {
     )
   }
 
-  static func harnessAdapterMissingAllModel() -> HarnessStreamModel {
-    HarnessStreamModel.preview(
-      screenMode: .statePanel(
-        .adapterMissing(kind: nil, pendingFirstInput: "スキルカタログの信頼境界を確認してください。"))
-    )
+  /// 0 ターン目ドラフトの環境（`available` の CLI だけ導入済み。既定モデルは CLI 別設定の値）。
+  static func harnessDraftEnvironment(available: Set<HarnessAgentKind>)
+    -> HarnessDraftEnvironment
+  {
+    HarnessDraftEnvironment(
+      defaultModels: [.claude: "claude-opus-4-7", .codex: "gpt-5.4"],
+      adapterStatuses: Dictionary(
+        uniqueKeysWithValues: HarnessAgentKind.allCases.map {
+          ($0, harnessAdapterStatus($0, available: available.contains($0)))
+        }))
   }
 
-  static func harnessAdapterMissingKindModel(_ kind: HarnessAgentKind = .codex)
+  /// 0 ターン目ドラフトの表示内容（環境は `harnessDraftEnvironment(available:)`）。
+  static func harnessDraftPresentation(
+    kind: HarnessAgentKind?,
+    available: Set<HarnessAgentKind>
+  ) -> HarnessDraftPresentation {
+    HarnessDraftPresentation(
+      draft: HarnessDraftConfig(kind: kind),
+      environment: harnessDraftEnvironment(available: available))
+  }
+
+  /// 0 ターン目ドラフト画面（中央の見出し・カード・Usage フッター帯・3 CLI 溝切替）。
+  static func harnessDraftModel(
+    kind: HarnessAgentKind? = .claude,
+    available: Set<HarnessAgentKind> = Set(HarnessAgentKind.allCases),
+    usageStore: HarnessUsageStore? = nil,
+    actions: HarnessStreamActions = .none
+  ) -> HarnessStreamModel {
+    HarnessStreamModel.preview(
+      screenMode: .draft, cwd: "/Users/demo/github/orbe", previewNow: designOpenedAt,
+      usageStore: usageStore ?? harnessPreviewUsageStore(),
+      workingLocation: harnessWorkingLocation(),
+      fresh: .init(presentation: harnessDraftPresentation(kind: kind, available: available)),
+      actions: actions)
+  }
+
+  /// 未導入の CLI を選択中の 0 ターン目ドラフト（溝切替の下に 1 行案内）。
+  static func harnessDraftUninstalledCLIModel(_ kind: HarnessAgentKind = .codex)
     -> HarnessStreamModel
   {
-    HarnessStreamModel.preview(
-      screenMode: .statePanel(
-        .adapterMissing(kind: kind, pendingFirstInput: nil))
+    harnessDraftModel(kind: kind, available: Set(HarnessAgentKind.allCases).subtracting([kind]))
+  }
+
+  /// 全 CLI 未導入で初回送信に失敗した画面（3 操作の失敗バナーと、入力欄へ戻した未送信の初回入力）。
+  static func harnessFreshConnectFailedModel() -> HarnessStreamModel {
+    let banner = HarnessStreamBanner(
+      tone: .warning, isConnecting: false, message: .adapterError(.noAdapterInstalled),
+      primaryAction: .configureAdapter(nil), secondaryAction: .retryFreshSubmit,
+      dismissAction: .returnToDraft)
+    return HarnessStreamModel.preview(
+      screenMode: .stream(banner: banner), cwd: "/Users/demo/github/orbe",
+      previewNow: designOpenedAt, usageStore: harnessPreviewUsageStore(),
+      workingLocation: harnessWorkingLocation(),
+      fresh: .init(
+        presentation: harnessDraftPresentation(kind: nil, available: []),
+        isFailure: true,
+        composerDraft: "スキルカタログの信頼境界を確認してください。")
     )
   }
 
-  static func harnessConnectingModel() -> HarnessStreamModel {
+  /// 初回送信直後の接続中（仮の発話カード・接続中のライブキャップ・停止ボタン）。
+  static func harnessFreshConnectingModel() -> HarnessStreamModel {
     HarnessStreamModel.preview(
-      screenMode: .statePanel(
-        .connecting(pendingFirstInput: "単一ストリーム UI の設計案を確認してください。"))
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",
+      previewNow: designOpenedAt, usageStore: harnessPreviewUsageStore(),
+      workingLocation: harnessWorkingLocation(),
+      fresh: .init(
+        presentation: harnessDraftPresentation(
+          kind: .claude, available: Set(HarnessAgentKind.allCases)),
+        isConnecting: true,
+        pendingFirstInput: "単一ストリーム UI の設計案を確認してください。",
+        connectingStartedAt: harnessPreviewTurnStartedAt)
     )
   }
 

@@ -23,7 +23,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// 全 6 結合状態・`isConnecting` 優先・`pendingFirstInput` 保持・`.failed` スナップショット有無・
+  /// 全 6 結合状態・`isConnecting` 優先・`.fresh` のドラフト／初回失敗バナー・`.failed` スナップショット有無・
   /// `.unavailable` 3 種が一貫して正しい `screenMode` とバナーへ写像される。
   func testAllSixBindingsMapToExpectedScreenModesAndConnectingPriority() throws {
     let convId = UUID()
@@ -105,42 +105,66 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     let gate = AsyncGate()
     defer { gate.release() }
 
-    body.setPendingFirstInput("最初の依頼")
-    body.binding = .fresh(failure: nil)
-    XCTAssertEqual(model.screenMode, .statePanel(.freshDisconnected(pendingFirstInput: "最初の依頼")))
+    body.binding = .fresh()
+    XCTAssertEqual(model.screenMode, .draft, "失敗のない .fresh は 0 ターン目ドラフト")
 
     body.binding = .fresh(failure: .adapterNotInstalled(nil))
     XCTAssertEqual(
-      model.screenMode, .statePanel(.adapterMissing(kind: nil, pendingFirstInput: "最初の依頼")))
+      model.screenMode,
+      .stream(
+        banner: freshFailureBanner(
+          tone: .warning, message: .adapterError(.noAdapterInstalled),
+          primary: .configureAdapter(nil), secondary: .retryFreshSubmit)))
 
     body.binding = .fresh(failure: .adapterNotInstalled(.codex))
     XCTAssertEqual(
-      model.screenMode, .statePanel(.adapterMissing(kind: .codex, pendingFirstInput: "最初の依頼")))
+      model.screenMode,
+      .stream(
+        banner: freshFailureBanner(
+          tone: .warning, message: .adapterError(.adapterNotInstalled(.codex)),
+          primary: .configureAdapter(.codex), secondary: .retryFreshSubmit)))
 
-    let setupFailure = HarnessConnectFailure.from(
-      HarnessAdapterError.corruptManagedAdapter(.claude, "broken"))
-    guard case .adapterSetupRequired(let setupKind, let setupMessage) = setupFailure else {
-      return XCTFail("corruptManagedAdapter は .adapterSetupRequired へ写像される")
-    }
-    XCTAssertEqual(setupKind, .claude)
-    XCTAssertFalse(setupMessage.isEmpty)
+    let setupError = HarnessAdapterError.corruptManagedAdapter(.claude, "broken")
+    let setupFailure = HarnessConnectFailure.from(setupError)
+    XCTAssertEqual(setupFailure, .adapterSetupRequired(setupError), "診断エラーを構造のまま保持する")
+    XCTAssertEqual(setupFailure.focusKind, .claude)
     body.binding = .fresh(failure: setupFailure)
     XCTAssertEqual(
       model.screenMode,
-      .statePanel(
-        .adapterSetupRequired(
-          kind: .claude, message: setupMessage, pendingFirstInput: "最初の依頼")))
+      .stream(
+        banner: freshFailureBanner(
+          tone: .warning, message: .adapterError(setupError),
+          primary: .configureAdapter(.claude), secondary: .retryFreshSubmit)))
 
     body.binding = .fresh(failure: .other("起動失敗"))
     XCTAssertEqual(
       model.screenMode,
-      .statePanel(.connectFailed(message: "起動失敗", pendingFirstInput: "最初の依頼")))
+      .stream(
+        banner: freshFailureBanner(
+          tone: .danger, message: .formatString(.harnessBannerFreshConnectFailed, "起動失敗"),
+          primary: .retryFreshSubmit, secondary: .openModelPalette)))
 
-    body.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
+    body.beginConnectTask(pendingFirstInput: "最初の依頼") { _ in
+      Task { _ = await gate.wait(resumeOnCancel: true) }
+    }
     XCTAssertEqual(
-      model.screenMode, .statePanel(.connecting(pendingFirstInput: "最初の依頼")),
-      "isConnecting 中は残存 failure より接続中パネルを優先する")
+      model.screenMode, .stream(banner: nil), "接続中は残存 failure より接続中（バナーなし）を優先する")
+    XCTAssertEqual(
+      model.displayedItems.last?.id, HarnessStreamModel.freshPendingInputItemId,
+      "接続中は送った初回入力を仮の発話カードで示す")
     body.cancelResumeTask()
+    XCTAssertNil(body.pendingFirstInput, "終了・閉鎖用の取消は未送信入力を残さない")
+  }
+
+  private func freshFailureBanner(
+    tone: HarnessStreamBanner.Tone,
+    message: HarnessDisplayText,
+    primary: HarnessStreamBanner.Action,
+    secondary: HarnessStreamBanner.Action
+  ) -> HarnessStreamBanner {
+    HarnessStreamBanner(
+      tone: tone, isConnecting: false, message: message, primaryAction: primary,
+      secondaryAction: secondary, dismissAction: .returnToDraft)
   }
 
   private func verifySavedStatesAndConnectingPriority(
@@ -284,22 +308,18 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       HarnessAdapterError.invalidCustomCommand(.codex, "syntax"))
     let unsafePathFailure = HarnessConnectFailure.from(
       HarnessAdapterError.unsafeManagedPath("/bad/link"))
-    guard
-      case .adapterSetupRequired(let nodeKind, let nodeMsg) = nodeFailure,
-      case .adapterSetupRequired(let cmdKind, _) = cmdFailure,
-      case .adapterSetupRequired(let unsafeKind, _) = unsafePathFailure
-    else {
-      return XCTFail("非未導入アダプタ解決エラーは .adapterSetupRequired へ写像される")
-    }
-    XCTAssertEqual(nodeKind, .claude)
-    XCTAssertEqual(cmdKind, .codex)
-    XCTAssertNil(unsafeKind)
+    XCTAssertEqual(nodeFailure, .adapterSetupRequired(.missingNodeRuntime(.claude)))
+    XCTAssertEqual(cmdFailure, .adapterSetupRequired(.invalidCustomCommand(.codex, "syntax")))
+    XCTAssertEqual(unsafePathFailure, .adapterSetupRequired(.unsafeManagedPath("/bad/link")))
+    XCTAssertEqual(nodeFailure.focusKind, .claude)
+    XCTAssertEqual(cmdFailure.focusKind, .codex)
+    XCTAssertNil(unsafePathFailure.focusKind, "共通パス異常は特定 CLI へ遷移しない")
     body.applySavedConversation(saved, failure: nodeFailure)
     XCTAssertEqual(
       model.screenMode,
       .stream(
         banner: HarnessStreamBanner(
-          tone: .warning, isConnecting: false, message: .raw(nodeMsg),
+          tone: .warning, isConnecting: false, message: .adapterError(.missingNodeRuntime(.claude)),
           primaryAction: .configureAdapter(.claude), secondaryAction: .retryConnect)))
 
     // 解決経路で発生しない導入専用エラーや I/O 失敗は .adapterSetupRequired ではなく .other に留める。
@@ -312,65 +332,5 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
         XCTFail("非解決・回復不能エラーは .other に留める: \(nonSetup)")
       }
     }
-  }
-}
-
-extension HarnessStreamStateAndMappingTests {
-  /// `.adapterSetupRequired` の中央状態パネル（`.fresh`）と上部バナー（`.saved`）が日英双方で
-  /// 「ACP アダプタを設定…」主操作＋「再試行」副操作・詳細文言を描画し、押下で各コールバックを発火する。
-  func testAdapterSetupRequiredPanelAndBannerRenderLocalizedActionsAndInvokeCallbacks() throws {
-    enableSwiftUIAccessibility()
-    for lang in [Language.ja, .en] {
-      let l10n = LocalizationStore(language: lang)
-      let configureTitle = L10n.string(.harnessActionConfigureAdapter, lang)
-      let retryTitle = L10n.string(.harnessActionRetry, lang)
-      var openedKinds: [HarnessAgentKind?] = []
-      var retryCount = 0
-      let actions = HarnessStreamActions(
-        onRetryConnect: { retryCount += 1 },
-        onOpenAdapterSettings: { openedKinds.append($0) })
-
-      let panelView = HarnessTabStateView(
-        kind: .adapterSetupRequired(
-          kind: .claude, message: "corrupt-detail", pendingFirstInput: "first-task"),
-        actions: actions
-      ).environment(\.localization, l10n)
-      let panelWin = hostStreamView(panelView)
-      let panelTexts = try accessibilityStaticTexts(in: panelWin)
-      XCTAssertTrue(panelTexts.contains("corrupt-detail"), "\(lang): パネル失敗詳細が描画される")
-      XCTAssertTrue(panelTexts.contains("first-task"), "\(lang): 初回入力プレビューが描画される")
-      let panelNodes = try accessibilityNodes(in: panelWin)
-      XCTAssertTrue(
-        try XCTUnwrap(findButton(titled: configureTitle, in: panelNodes)).performPress())
-      XCTAssertTrue(try XCTUnwrap(findButton(titled: retryTitle, in: panelNodes)).performPress())
-
-      let bannerView = HarnessStreamBannerView(
-        banner: HarnessStreamBanner(
-          tone: .warning, isConnecting: false, message: .raw("node-missing"),
-          primaryAction: .configureAdapter(.codex), secondaryAction: .retryConnect),
-        actions: actions
-      ).environment(\.localization, l10n)
-      let bannerWin = hostStreamView(bannerView)
-      let bannerTexts = try accessibilityStaticTexts(in: bannerWin)
-      XCTAssertTrue(bannerTexts.contains("node-missing"), "\(lang): バナー失敗詳細が描画される")
-      let bannerNodes = try accessibilityNodes(in: bannerWin)
-      XCTAssertTrue(
-        try XCTUnwrap(findButton(titled: configureTitle, in: bannerNodes)).performPress())
-      XCTAssertTrue(try XCTUnwrap(findButton(titled: retryTitle, in: bannerNodes)).performPress())
-
-      XCTAssertEqual(openedKinds, [.claude, .codex], "\(lang): 設定ボタンが対象 kind を渡す")
-      XCTAssertEqual(retryCount, 2, "\(lang): パネル・バナー双方の再試行ボタンが発火する")
-    }
-  }
-
-  private func hostStreamView<V: View>(_ view: V) -> NSWindow {
-    let rect = NSRect(x: 0, y: 0, width: 640, height: 360)
-    let window = NSWindow(
-      contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
-    let host = NSHostingView(rootView: view.frame(width: rect.width, height: rect.height))
-    host.frame = rect
-    window.contentView = host
-    _ = holdUntilTestEnds(window)
-    return window
   }
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 中央状態パネル（休眠・接続中・未接続・アダプタ未導入・接続失敗・致命終了・利用不可）と上部接続バナー。
+/// 中央状態パネル（休眠・履歴なしの致命終了・利用不可）。
 struct HarnessTabStateView: View {
   let kind: HarnessStatePanelKind
   let actions: HarnessStreamActions
@@ -13,8 +13,8 @@ struct HarnessTabStateView: View {
       Text(titleText)
         .font(Font.theme.harnessStateTitle)
         .foregroundStyle(Color.theme.textPrimary)
-      if let detail = detailText, !detail.isEmpty {
-        Text(verbatim: detail)
+      if !detailText.isEmpty {
+        Text(verbatim: detailText)
           .font(Font.theme.harnessStateBody)
           .lineSpacing(
             Theme.Typography.harnessStateBody.extraLeading(lineHeight: Theme.Typography.lineBody)
@@ -24,10 +24,11 @@ struct HarnessTabStateView: View {
           .textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
       }
-      if let pending = pendingFirstInput, !pending.isEmpty {
-        pendingFirstInputPreview(pending)
+      if case .fatal = kind {
+        HarnessActionButton(
+          title: localization.string(.harnessActionReconnect), isPrimary: true,
+          action: actions.onRetryConnect)
       }
-      actionRow
     }
     .padding(Theme.Space.phrase)
     .frame(maxWidth: Theme.Layout.harnessStatePanelMaxWidth)
@@ -39,13 +40,7 @@ struct HarnessTabStateView: View {
     switch kind {
     case .dormant:
       StatusGlyphView(kind: .dormant, size: Theme.Space.bar)
-    case .connecting:
-      StatusGlyphView(kind: .working, size: Theme.Space.bar)
-    case .freshDisconnected:
-      StatusGlyphView(kind: .idle, size: Theme.Space.bar)
-    case .adapterMissing, .adapterSetupRequired:
-      MarkGlyph(kind: .warning, width: Theme.Space.bar, color: Color.theme.conflict)
-    case .connectFailed, .fatal, .unavailable:
+    case .fatal, .unavailable:
       MarkGlyph(kind: .errorCircle, width: Theme.Space.bar, color: Color.theme.danger)
     }
   }
@@ -54,15 +49,6 @@ struct HarnessTabStateView: View {
     switch kind {
     case .dormant:
       localization.string(.harnessStateDormantTitle)
-    case .connecting:
-      localization.string(.harnessStateConnectingTitle)
-    case .freshDisconnected:
-      localization.string(.harnessStateDisconnectedTitle)
-    case .adapterMissing(let kind, _):
-      kind.map { localization.format(.harnessStateKindAdapterMissingTitle, $0.rawValue) }
-        ?? localization.string(.harnessStateNoAdapterTitle)
-    case .adapterSetupRequired, .connectFailed:
-      localization.string(.harnessStateConnectFailedTitle)
     case .fatal:
       localization.string(.harnessStateFatalTitle)
     case .unavailable(.databaseUnavailable):
@@ -74,19 +60,10 @@ struct HarnessTabStateView: View {
     }
   }
 
-  private var detailText: String? {
+  private var detailText: String {
     switch kind {
     case .dormant:
       localization.string(.harnessStateDormantDetail)
-    case .connecting:
-      localization.string(.harnessStateConnectingDetail)
-    case .freshDisconnected:
-      localization.string(.harnessStateDisconnectedDetail)
-    case .adapterMissing(let kind, _):
-      kind.map { localization.format(.harnessStateKindAdapterMissingDetail, $0.rawValue) }
-        ?? localization.string(.harnessStateNoAdapterDetail)
-    case .adapterSetupRequired(_, let message, _), .connectFailed(let message, _):
-      message
     case .fatal(let reason):
       reason
     case .unavailable(.databaseUnavailable(let reason)):
@@ -98,82 +75,20 @@ struct HarnessTabStateView: View {
     }
   }
 
-  private var pendingFirstInput: String? {
-    switch kind {
-    case .connecting(let text), .freshDisconnected(let text), .adapterMissing(_, let text),
-      .adapterSetupRequired(_, _, let text), .connectFailed(_, let text):
-      text
-    case .dormant, .fatal, .unavailable:
-      nil
-    }
-  }
-
-  @ViewBuilder
-  private var actionRow: some View {
-    switch kind {
-    case .dormant, .connecting, .unavailable:
-      EmptyView()
-    case .freshDisconnected:
-      HarnessActionButton(
-        title: localization.string(.harnessActionConnect), isPrimary: true,
-        action: actions.onRetryConnect)
-    case .adapterMissing(let agentKind, _), .adapterSetupRequired(let agentKind, _, _):
-      HStack(spacing: Theme.Space.step) {
-        HarnessActionButton(
-          title: localization.string(.harnessActionConfigureAdapter), isPrimary: true,
-          action: { actions.onOpenAdapterSettings(agentKind) })
-        HarnessActionButton(
-          title: localization.string(.harnessActionRetry), isPrimary: false,
-          action: actions.onRetryConnect)
-      }
-      .padding(.top, Theme.Space.tick)
-    case .connectFailed:
-      HarnessActionButton(
-        title: localization.string(.harnessActionRetry), isPrimary: true,
-        action: actions.onRetryConnect)
-    case .fatal:
-      HarnessActionButton(
-        title: localization.string(.harnessActionReconnect), isPrimary: true,
-        action: actions.onRetryConnect)
-    }
-  }
-
-  private func pendingFirstInputPreview(_ text: String) -> some View {
-    VStack(alignment: .leading, spacing: Theme.Space.tick) {
-      Text(localization.string(.harnessPendingFirstInputLabel))
-        .font(Font.theme.harnessMeta)
-        .foregroundStyle(Color.theme.textMuted)
-      Text(verbatim: text)
-        .font(Font.theme.harnessLogBodyCode)
-        .foregroundStyle(Color.theme.textPrimary)
-        .lineLimit(4)
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      Text(localization.string(.harnessPendingFirstInputHint))
-        .font(Font.theme.harnessMeta)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
-    }
-    .padding(Theme.Space.beat)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color.theme.harnessCodeBg)
-    .overlay(
-      RoundedRectangle(cornerRadius: Theme.Radius.row)
-        .stroke(Color.theme.surface1, lineWidth: Theme.Stroke.hairline)
-    )
-    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row))
-  }
-
   private func combineDetail(_ guidance: String, reason: String) -> String {
     let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed.isEmpty ? guidance : "\(guidance)\n\(trimmed)"
   }
 }
 
-/// 過去ログ閲覧中・再開中・致命終了後の履歴表示上に重ねる上部バナー。
+/// ストリーム上端のバナー（過去ログ閲覧中・再開中・致命終了後・初回接続の失敗・一時エラー）。
+/// 主・副のボタンと、右端の閉じるボタンを持つ。入力欄の内容は再試行ボタンの末端だけが読む。
 struct HarnessStreamBannerView: View {
   let banner: HarnessStreamBanner
   let actions: HarnessStreamActions
-  var onDismissTransientError: () -> Void = {}
+  var composer: HarnessComposerModel?
+  var onRetryFreshSubmit: () -> Void = {}
+  var onDismiss: (HarnessStreamBanner.DismissAction) -> Void = { _ in }
 
   @Environment(\.localization) private var localization
 
@@ -191,6 +106,9 @@ struct HarnessStreamBannerView: View {
       }
       if let primary = banner.primaryAction {
         actionButton(primary, isPrimary: true)
+      }
+      if let dismiss = banner.dismissAction {
+        HarnessBannerDismissButton(action: dismiss, onDismiss: onDismiss)
       }
     }
     .padding(.horizontal, Theme.Layout.harnessStreamPadX)
@@ -229,6 +147,7 @@ struct HarnessStreamBannerView: View {
     }
   }
 
+  @ViewBuilder
   private func actionButton(_ action: HarnessStreamBanner.Action, isPrimary: Bool) -> some View {
     switch action {
     case .configureAdapter(let kind):
@@ -243,10 +162,68 @@ struct HarnessStreamBannerView: View {
       HarnessActionButton(
         title: localization.string(.harnessActionReconnect), isPrimary: isPrimary,
         action: actions.onRetryConnect)
-    case .dismissTransientError:
+    case .retryFreshSubmit:
+      HarnessBannerFreshRetryButton(
+        composer: composer, isPrimary: isPrimary, onRetry: onRetryFreshSubmit)
+    case .openModelPalette:
       HarnessActionButton(
-        title: localization.string(.harnessTransientErrorDismiss), isPrimary: false,
-        action: onDismissTransientError)
+        title: localization.string(.harnessActionSwitchModel), isPrimary: isPrimary,
+        action: actions.onOpenModelPalette)
+    }
+  }
+}
+
+/// 初回失敗の再試行ボタン。入力欄に送れる文字があるときだけ押せる（入力欄の購読をこの末端に閉じる）。
+private struct HarnessBannerFreshRetryButton: View {
+  let composer: HarnessComposerModel?
+  let isPrimary: Bool
+  let onRetry: () -> Void
+
+  @Environment(\.localization) private var localization
+
+  var body: some View {
+    let isEnabled = composer?.hasSubmittableText ?? true
+    HarnessActionButton(
+      title: localization.string(.harnessActionRetry), isPrimary: isPrimary, action: onRetry
+    )
+    .disabled(!isEnabled)
+    .opacity(isEnabled ? 1 : Theme.Opacity.disabled)
+  }
+}
+
+/// バナー右端の閉じるボタン。
+private struct HarnessBannerDismissButton: View {
+  let action: HarnessStreamBanner.DismissAction
+  let onDismiss: (HarnessStreamBanner.DismissAction) -> Void
+
+  @Environment(\.localization) private var localization
+  @State private var isHovered = false
+
+  var body: some View {
+    Button {
+      onDismiss(action)
+    } label: {
+      MarkGlyph(
+        kind: .failure, width: Theme.Layout.harnessBannerDismissGlyph,
+        color: isHovered ? Color.theme.textPrimary : Color.theme.textMuted
+      )
+      .frame(width: Theme.Layout.harnessButtonHeight, height: Theme.Layout.harnessButtonHeight)
+      .background(
+        RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius)
+          .fill(isHovered ? Color.theme.hoverFill : Color.clear)
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .onHover { isHovered = $0 }
+    .help(localization.string(helpKey))
+    .accessibilityLabel(localization.string(helpKey))
+  }
+
+  private var helpKey: L10nKey {
+    switch action {
+    case .dismissTransientError: .harnessTransientErrorDismiss
+    case .returnToDraft: .harnessActionReturnToDraftHelp
     }
   }
 }

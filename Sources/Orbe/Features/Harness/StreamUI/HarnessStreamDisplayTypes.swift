@@ -10,6 +10,7 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
   case plural(count: Int, one: L10nKey, other: L10nKey)
   case formatGroupProgress(L10nKey, String, Int, Int)
   case joined(separator: String, [HarnessDisplayText])
+  case adapterError(HarnessAdapterError)
 
   func resolve(with localization: LocalizationStore) -> String {
     switch self {
@@ -30,6 +31,8 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
     case .joined(let separator, let parts):
       parts.map { $0.resolve(with: localization) }.filter { !$0.isEmpty }.joined(
         separator: separator)
+    case .adapterError(let error):
+      error.localizedMessage(localization.language)
     }
   }
 }
@@ -116,11 +119,6 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
 
 enum HarnessStatePanelKind: Equatable {
   case dormant
-  case connecting(pendingFirstInput: String?)
-  case freshDisconnected(pendingFirstInput: String?)
-  case adapterMissing(kind: HarnessAgentKind?, pendingFirstInput: String?)
-  case adapterSetupRequired(kind: HarnessAgentKind?, message: String, pendingFirstInput: String?)
-  case connectFailed(message: String, pendingFirstInput: String?)
   case fatal(reason: String)
   case unavailable(HarnessTabUnavailableReason)
 }
@@ -132,11 +130,19 @@ struct HarnessStreamBanner: Equatable {
     case danger
   }
 
+  /// 主・副テキストボタンのアクション。
   enum Action: Equatable {
     case configureAdapter(HarnessAgentKind?)
     case retryConnect
+    case retryFreshSubmit
+    case openModelPalette
     case reconnect
+  }
+
+  /// 右端の閉じるボタンのアクション。
+  enum DismissAction: Equatable {
     case dismissTransientError
+    case returnToDraft
   }
 
   let tone: Tone
@@ -144,11 +150,36 @@ struct HarnessStreamBanner: Equatable {
   let message: HarnessDisplayText
   let primaryAction: Action?
   let secondaryAction: Action?
+  let dismissAction: DismissAction?
+
+  init(
+    tone: Tone,
+    isConnecting: Bool,
+    message: HarnessDisplayText,
+    primaryAction: Action?,
+    secondaryAction: Action?,
+    dismissAction: DismissAction? = nil
+  ) {
+    self.tone = tone
+    self.isConnecting = isConnecting
+    self.message = message
+    self.primaryAction = primaryAction
+    self.secondaryAction = secondaryAction
+    self.dismissAction = dismissAction
+  }
 }
 
 enum HarnessStreamScreenMode: Equatable {
   case statePanel(HarnessStatePanelKind)
+  case draft
   case stream(banner: HarnessStreamBanner?)
+
+  var isStatePanel: Bool {
+    if case .statePanel = self { return true }
+    return false
+  }
+
+  var isDraft: Bool { self == .draft }
 
   var isStream: Bool {
     if case .stream = self { return true }
@@ -159,6 +190,8 @@ enum HarnessStreamScreenMode: Equatable {
     if case .stream(let banner) = self { return banner != nil }
     return false
   }
+
+  var hasComposer: Bool { isDraft || isStream }
 }
 
 struct HarnessSessionMeta: Equatable {
@@ -285,6 +318,8 @@ struct HarnessSessionStreamData {
   let sessionId: String
   let meta: HarnessSessionMeta?
   let items: [HarnessStreamItem]
+  /// 表示項目が無いときに空状態の案内を出すか。
+  let showsEmptyPlaceholder: Bool
   /// 生成中キャレットを付ける進行中回答の ID（表示中セッションが回答を生成中のときだけ非 `nil`）。
   let streamingCaretItemId: String?
   /// 固定時刻プレビュー（点滅・光流などの時間変化を静止描画する）か。

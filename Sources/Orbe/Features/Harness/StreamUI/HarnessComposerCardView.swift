@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// ハーネス画面下部の浮遊コンポーザーカード（単一カラム 740px・角丸 14）。
-/// 上段（確認カード／ライブキャップ）・予約入力行・入力欄（直上に `/` 補完）・下部ツールバーを 1 枚の器に収める。
-/// 外枠の面・枠・影は背景とオーバーレイで描き、カード全体はクリップしない。`/` 補完は入力欄の位置を
-/// アンカーで受け取り、外枠より手前の層で入力欄の直上へ重ねる（上段や外枠の線に隠されない）。
+/// 上段（確認カード／ライブキャップ）・予約入力行・入力欄・下部ツールバーを 1 枚の器に収める。
+/// 外枠の面・枠・影は背景とオーバーレイで描き、カード全体はクリップしない。`/` 補完の位置合わせ用に、
+/// ストリームでは入力欄、ドラフトではカード外枠の矩形をアンカーとして画面ルートへ渡す。
 /// ライブ進捗の詳細は購読せず、外枠と上段の切替は粗い真偽（`showsLiveStrip`・`hasActiveInquiry`）だけで決める。
 /// カードの直下には常時 Usage フッター帯を置く（コンテキスト使用量と使用量の購読は帯の末端に閉じる）。
 struct HarnessComposerCardView: View {
@@ -30,9 +30,11 @@ struct HarnessComposerCardView: View {
 
   var body: some View {
     let hasFooter = stream.usageStore != nil
+    let isDraft = stream.isDraft
     VStack(spacing: Theme.Layout.harnessUsageFooterTopGap) {
       card
-        .harnessPopoverAnchor(.card, in: stream.popoverAnchorHost)
+        .harnessPopoverCardAnchor(
+          placement: isDraft ? .below : .above, in: stream.popoverAnchorHost)
       if hasFooter {
         HarnessUsageFooterStrip(
           target: stream.usageTarget, isOpen: stream.activePopoverKind == .usage,
@@ -44,13 +46,8 @@ struct HarnessComposerCardView: View {
     }
     .frame(maxWidth: Theme.Layout.harnessStreamMaxWidth)
     .padding(.horizontal, Theme.Layout.harnessStreamPadX)
-    .padding(.top, Theme.Layout.harnessComposerOuterPadTop)
-    .padding(
-      .bottom,
-      hasFooter
-        ? Theme.Layout.harnessComposerOuterPadBottomWithFooter
-        : Theme.Layout.harnessComposerOuterPadBottom
-    )
+    .padding(.top, isDraft ? 0 : Theme.Layout.harnessComposerOuterPadTop)
+    .padding(.bottom, isDraft ? 0 : outerPadBottom(hasFooter: hasFooter))
     .frame(maxWidth: .infinity)
   }
 
@@ -72,11 +69,19 @@ struct HarnessComposerCardView: View {
     .padding(Theme.Stroke.hairline)
     .background { shellBackground(tone) }
     .overlay { shellBorder(tone).allowsHitTesting(false) }
-    .overlayPreferenceValue(HarnessComposerInputAnchorKey.self) { anchor in
-      if let anchor {
-        slashPopupLayer(above: anchor)
-      }
-    }
+    .transformAnchorPreference(
+      key: HarnessComposerInputAnchorKey.self, value: .bounds, transform: recordDraftSlashAnchor)
+  }
+
+  /// ドラフトの `/` 補完はカードの直下へ開くため、カード全体の矩形を基準として渡す。
+  private func recordDraftSlashAnchor(_ value: inout Anchor<CGRect>?, _ bounds: Anchor<CGRect>) {
+    if stream.isDraft, showsSlashPopup { value = bounds }
+  }
+
+  private func outerPadBottom(hasFooter: Bool) -> CGFloat {
+    hasFooter
+      ? Theme.Layout.harnessComposerOuterPadBottomWithFooter
+      : Theme.Layout.harnessComposerOuterPadBottom
   }
 
   private var shellTone: ShellTone {
@@ -104,7 +109,7 @@ struct HarnessComposerCardView: View {
       programmaticSerial: composer.programmaticTextSerial,
       discardUndo: composer.programmaticDiscardUndo,
       placeholder: localization.string(placeholderKey),
-      isEditable: stream.isLive,
+      isEditable: stream.canCompose,
       maxLines: 6,
       metrics: Self.composerMetrics,
       focusCoordinator: stream.focusCoordinator,
@@ -120,29 +125,21 @@ struct HarnessComposerCardView: View {
     .padding(.horizontal, Theme.Layout.harnessComposerInputPadX)
     .padding(.bottom, Theme.Layout.harnessComposerInputPadBottom)
     .anchorPreference(key: HarnessComposerInputAnchorKey.self, value: .bounds) { bounds in
-      showsSlashPopup ? bounds : nil
-    }
-  }
-
-  /// 入力欄の上端へ下端をそろえた `/` 補完。高さが足りなければカードの上へはみ出して伸びる。
-  private func slashPopupLayer(above anchor: Anchor<CGRect>) -> some View {
-    GeometryReader { proxy in
-      let input = proxy[anchor]
-      HarnessSlashPopupView(model: composer)
-        .padding(.bottom, Theme.Space.note)
-        .frame(width: input.width, height: max(0, input.minY), alignment: .bottom)
-        .offset(x: input.minX)
+      !stream.isDraft && showsSlashPopup ? bounds : nil
     }
   }
 
   private var placeholderKey: L10nKey {
+    if stream.isFreshConnecting { return .harnessComposerPlaceholderConnecting }
+    if stream.isDraft || stream.isFreshFailure { return .harnessComposerPlaceholderDraft }
     if !stream.isLive { return .harnessComposerPlaceholderOffline }
     if stream.hasRunningTurn || stream.hasActiveInquiry { return .harnessComposerPlaceholderQueued }
     return .harnessComposerPlaceholderLive
   }
 
   private var showsSlashPopup: Bool {
-    stream.isLive && composer.isSlashPopupOpen && stream.focusCoordinator.activeFocus == .composer
+    stream.canCompose && composer.isSlashPopupOpen
+      && stream.focusCoordinator.activeFocus == .composer
   }
 
   private func shellBackground(_ tone: ShellTone) -> some View {
@@ -258,14 +255,5 @@ struct HarnessComposerCardTopShape: Shape {
       topTrailingRadius: radius
     )
     .path(in: rect)
-  }
-}
-
-/// 補完を開いている入力欄の外接矩形。カードの外枠より手前の層へ `/` 補完を重ねる位置合わせに使う。
-private struct HarnessComposerInputAnchorKey: PreferenceKey {
-  static let defaultValue: Anchor<CGRect>? = nil
-
-  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-    value = value ?? nextValue()
   }
 }

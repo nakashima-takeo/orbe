@@ -56,6 +56,12 @@ struct HarnessComposerTextField: NSViewRepresentable {
     guard let textView = scroll.documentView as? MessageTextView else { return }
     textView.placeholder = placeholder
     textView.isEditable = isEditable
+    // 焦点の着地で先に編集可能へ切り替わっていても、描画側の切替を起点にキャレットの点滅を再開させる。
+    let becameEditable = !coordinator.lastAppliedEditable && isEditable
+    coordinator.lastAppliedEditable = isEditable
+    if becameEditable, textView.window?.firstResponder === textView {
+      textView.updateInsertionPointStateAndRestartTimer(true)
+    }
     textView.setAccessibilityLabel(placeholder)
     if coordinator.focusCoordinator !== focusCoordinator || coordinator.focusSlot != focusSlot {
       if let oldCoordinator = coordinator.focusCoordinator {
@@ -142,6 +148,8 @@ struct HarnessComposerTextField: NSViewRepresentable {
     var focusSlot: FocusSlot
     var lastProgrammaticSerial: UInt64
     var lastSyncedText: String
+    /// 描画側が最後に反映した編集可否（`MessageTextView.isEditable` とは独立に差分を取る）。
+    var lastAppliedEditable: Bool
     var isSyncing = false
     private let undo = UndoManager()
 
@@ -151,6 +159,7 @@ struct HarnessComposerTextField: NSViewRepresentable {
       self.focusSlot = field.focusSlot
       self.lastProgrammaticSerial = field.programmaticSerial
       self.lastSyncedText = field.text
+      self.lastAppliedEditable = field.isEditable
     }
 
     func undoManager(for view: NSTextView) -> UndoManager? { undo }

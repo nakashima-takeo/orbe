@@ -189,18 +189,25 @@ final class HarnessFocusCoordinator {
   /// `nil` を返してホストへ着地させ、打鍵が意図せず承認にならないようにする。着地先が未マウントのときも
   /// `nil` を返して `preferredRegion` を保つ。
   func resolveFocusTarget(
-    isLive: Bool,
+    canCompose: Bool,
     hasInquiries: Bool,
     isOtherInputAvailable: Bool,
     showsComposerInput: Bool
   ) -> NSResponder? {
-    if isLive, hasInquiries, preferredRegion == .inquiryDock {
+    if hasInquiries, preferredRegion == .inquiryDock {
       return resolveDockFocusTarget(isOtherInputAvailable: isOtherInputAvailable)
     }
-    if isLive, showsComposerInput, let composer = composerTextView, composer.window != nil {
-      return composer
+    if canCompose, showsComposerInput, let composer = composerTextView, composer.window != nil {
+      return prepareComposerForFocus(composer)
     }
     return nil
+  }
+
+  /// 入力欄へ焦点を移す直前に、編集可能への切替を描画更新より先に反映する（同じ入力欄が
+  /// 入力不可から入力可へ変わった直後でも、キャレットと変換入力が効く状態で着地させる）。
+  func prepareComposerForFocus(_ composer: MessageTextView) -> MessageTextView {
+    if !composer.isEditable { composer.isEditable = true }
+    return composer
   }
 
   /// 他面・オーバーレイ表示中の焦点強奪を防ぐため `ownsKeyRouting` 成立時のみ移譲する。
@@ -219,7 +226,7 @@ final class HarnessFocusCoordinator {
     preferComposer()
     if let composer = composerTextView, composer.window != nil {
       pendingComposerFocus = false
-      applyFocusIfOwned(composer, in: hostView)
+      applyFocusIfOwned(prepareComposerForFocus(composer), in: hostView)
       return
     }
     pendingComposerFocus = true
@@ -229,13 +236,13 @@ final class HarnessFocusCoordinator {
   /// マウントされた入力欄へ待機中の着地要求を反映する。
   func applyPendingComposerFocusIfOwned(
     in hostView: HarnessTabHostView?,
-    isLive: Bool,
+    canCompose: Bool,
     showsComposerInput: Bool
   ) {
-    guard isLive, showsComposerInput, pendingComposerFocus,
+    guard canCompose, showsComposerInput, pendingComposerFocus,
       let composer = composerTextView, composer.window != nil
     else { return }
-    applyFocusIfOwned(composer, in: hostView)
+    applyFocusIfOwned(prepareComposerForFocus(composer), in: hostView)
     pendingComposerFocus = false
   }
 
@@ -248,67 +255,26 @@ final class HarnessFocusCoordinator {
     pendingComposerFocus = false
   }
 
-  func focusInquiryDock(in hostView: HarnessTabHostView?) {
-    preferInquiryDock(otherInput: false)
-    applyFocusIfOwned(dockFocusView, in: hostView)
-  }
-
-  func focusDockOther(in hostView: HarnessTabHostView?) {
-    preferInquiryDock(otherInput: true)
-    applyFocusIfOwned(dockOtherTextView, in: hostView)
-  }
-
-  /// 接続完了時（`.fresh`/`.saved` → `.live`）の着地。ホスト自身が焦点を握る場合のみ移す。
-  func applyLiveLandingIfOwned(
+  /// 入力可能になったとき（ドラフト表示・初回失敗・接続完了）の着地。ホスト自身が焦点を握る場合のみ移す。
+  func applyComposeLandingIfOwned(
     in hostView: HarnessTabHostView?,
-    isLive: Bool,
+    canCompose: Bool,
     hasInquiries: Bool,
     isOtherInputAvailable: Bool,
     showsComposerInput: Bool
   ) {
-    guard isLive, let hostView, hostView.ownsKeyRouting,
+    guard canCompose, let hostView, hostView.ownsKeyRouting,
       let window = hostView.window, window.firstResponder === hostView
     else { return }
     guard
       let target = resolveFocusTarget(
-        isLive: isLive,
+        canCompose: canCompose,
         hasInquiries: hasInquiries,
         isOtherInputAvailable: isOtherInputAvailable,
         showsComposerInput: showsComposerInput
       )
     else { return }
     window.makeFirstResponder(target)
-  }
-
-  /// 遅延マウントした確認ドックへ待機中のドック着地要求を反映する。
-  func applyPendingDockFocusIfOwned(
-    in hostView: HarnessTabHostView?,
-    isLive: Bool,
-    hasInquiries: Bool,
-    isOtherInputAvailable: Bool
-  ) {
-    guard isLive, hasInquiries, preferredRegion == .inquiryDock else { return }
-    if prefersOtherInput, !isOtherInputAvailable {
-      prefersOtherInput = false
-    }
-    guard let target = resolveDockFocusTarget(isOtherInputAvailable: isOtherInputAvailable) else {
-      return
-    }
-    applyFocusIfOwned(target, in: hostView)
-  }
-
-  /// 遅延マウントした「その他（自由入力）」欄へ待機中の着地要求を反映する。
-  func applyPendingDockOtherFocusIfOwned(
-    in hostView: HarnessTabHostView?,
-    isLive: Bool,
-    hasInquiries: Bool,
-    isOtherInputAvailable: Bool
-  ) {
-    guard isLive, hasInquiries, preferredRegion == .inquiryDock,
-      prefersOtherInput, isOtherInputAvailable,
-      let other = dockOtherTextView, other.window != nil
-    else { return }
-    applyFocusIfOwned(other, in: hostView)
   }
 
   /// キー裁定時の実 `firstResponder` 判定（ウィンドウ不在の単体テスト時のみ `activeFocus` を参照）。
@@ -383,7 +349,7 @@ final class HarnessFocusCoordinator {
     return .other
   }
 
-  private func resolveDockFocusTarget(isOtherInputAvailable: Bool) -> NSResponder? {
+  func resolveDockFocusTarget(isOtherInputAvailable: Bool) -> NSResponder? {
     if prefersOtherInput, isOtherInputAvailable {
       if let other = dockOtherTextView, other.window != nil {
         return other

@@ -9,9 +9,20 @@ extension HarnessStreamLiveActivity {
     let displayedWaits: [HarnessWait]
     let liveProgressById: [String: HarnessSessionLiveProgress]
     let displayedThoughtExcerpt: String?
+    /// 初回入力の接続中か（ライブより前の段階で、接続中のライブキャップだけを出す）。
+    var isFreshConnecting = false
+    var connectingStartedAt: Date?
   }
 
   static func derive(_ input: Input) -> Self {
+    if input.isFreshConnecting {
+      return Self(
+        mode: .active(
+          phase: .connecting, tool: nil, thoughtExcerpt: nil,
+          startedAt: input.connectingStartedAt),
+        displayedPhase: .connecting,
+        backgroundWorkingSessions: [])
+    }
     guard input.isLive else { return .hidden }
 
     let orderedSessions = input.sessions.sorted { $0.seq < $1.seq }
@@ -194,7 +205,9 @@ extension HarnessStreamModel {
         inquiries: inquiries,
         displayedWaits: waits(for: sid),
         liveProgressById: liveProgressById,
-        displayedThoughtExcerpt: displayedThoughtExcerpt(for: sid)
+        displayedThoughtExcerpt: displayedThoughtExcerpt(for: sid),
+        isFreshConnecting: isFreshConnecting,
+        connectingStartedAt: connectingStartedAt
       )
     )
     applyLiveActivity(next)

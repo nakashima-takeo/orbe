@@ -97,7 +97,8 @@ extension WindowControllerHarnessAdapterTests {
       .write(to: skillDir.appendingPathComponent("SKILL.md"))
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: true))
+      wc.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say update", selects: true))
     let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
     pumpMain(
@@ -174,7 +175,8 @@ extension WindowControllerHarnessAdapterTests {
     let wsB = wc.workspaces[1]
     wc.switchWorkspace(to: 1)
     let openedB = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: nil, selects: true))
+      wc.launchHarnessTab(
+        workspaceIndex: 1, cwd: dirB.path, firstInput: "!say ws-b", selects: true))
     let bodyB = try XCTUnwrap(wc.controlResolveTab(openedB.tabId)?.harnessBody)
     pumpMain(
       until: { !bodyB.isConnecting && bodyB.connectFailure == .adapterNotInstalled(.codex) },
@@ -345,19 +347,25 @@ extension WindowControllerHarnessAdapterTests {
     let freshBody = try XCTUnwrap(freshTab.harnessBody)
     pumpMain(
       until: {
-        if case .adapterSetupRequired(kind: .claude, _) = freshBody.connectFailure {
+        if case .adapterSetupRequired(let error) = freshBody.connectFailure,
+          error.focusKind == .claude
+        {
           return !freshBody.isConnecting
         }
         return false
       }, ".fresh で破損管理導入エラーが .adapterSetupRequired へ着地")
-    XCTAssertEqual(freshBody.pendingFirstInput, "修復後送信")
+    XCTAssertNil(freshBody.pendingFirstInput)
+    XCTAssertEqual(
+      freshBody.hostView.streamModel?.composer.draft, "修復後送信", "失敗した初回入力は入力欄へ戻す")
 
     let savedTab = wc.current.tabs[1]
     let savedBody = try XCTUnwrap(savedTab.harnessBody)
     wc.select(.tab(savedTab))
     pumpMain(
       until: {
-        if case .adapterSetupRequired(kind: .claude, _) = savedBody.connectFailure {
+        if case .adapterSetupRequired(let error) = savedBody.connectFailure,
+          error.focusKind == .claude
+        {
           return !savedBody.isConnecting
         }
         return false
@@ -371,8 +379,9 @@ extension WindowControllerHarnessAdapterTests {
       until: {
         if case .live = freshBody.binding, case .live = savedBody.binding {
           return freshBody.pendingFirstInput == nil
+            && freshBody.hostView.streamModel?.composer.draft == ""
         }
         return false
-      }, "修復後に .fresh（初回入力自動送信含む）と .saved が自動再接続")
+      }, "修復後に .fresh（入力欄の初回入力の自動送信含む）と .saved が自動再接続")
   }
 }

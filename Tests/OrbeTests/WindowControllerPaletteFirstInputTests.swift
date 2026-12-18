@@ -102,8 +102,11 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
       URL(fileURLWithPath: local).standardizedFileURL)
     let harnessBody = try XCTUnwrap(harnessTab.harnessBody)
     let expectedFirstInput = WorktreePaletteFirstInput.text(for: issue, l10n: wc.localization)
-    XCTAssertEqual(harnessBody.pendingFirstInput, expectedFirstInput)
-    XCTAssertTrue(harnessBody.pendingFirstInput?.contains(issueURL) == true)
+    // 最初の入力で直ちに接続を始める。アダプタが無ければ接続前の診断で失敗し、入力欄へ戻る。
+    let heldInput =
+      harnessBody.pendingFirstInput ?? harnessBody.hostView.streamModel?.composer.draft
+    XCTAssertEqual(heldInput, expectedFirstInput)
+    XCTAssertTrue(heldInput?.contains(issueURL) == true)
 
     let shellPalette = try openPalette(wc, target: .shell)
     shellPalette.onExecute(try XCTUnwrap(mainDirectory(shellPalette)), issue)

@@ -19,7 +19,7 @@ extension HarnessStreamModel {
   }
 
   func openApprovalPolicyPalette() {
-    guard isLive else { return }
+    guard canCompose else { return }
     actions.onOpenApprovalPolicyPalette()
   }
 
@@ -61,7 +61,9 @@ extension HarnessStreamModel {
       return saved.approvalPolicy
     case .failed:
       return body.lastFatalSnapshot?.approvalPolicy ?? .auto
-    case .dormant, .fresh, .unavailable:
+    case .fresh(let draft, _, _):
+      return draft.approvalPolicy
+    case .dormant, .unavailable:
       return .auto
     }
   }

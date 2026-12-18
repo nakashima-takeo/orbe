@@ -6,12 +6,10 @@ import XCTest
 
 /// `WindowController` の遷移元タブ（`pendingAdapterRetryTab`）有効寿命（進行中閉鎖後の別タブ移動時再接続・
 /// オーバーレイ差し替えクリア・通常 `⌘,` 開封クリア・閉鎖中失敗／キャンセル時の `onOperationsBecameIdle` クリア）、
-/// `harness-default-agent` 変更／`nil` 自動復帰による `.fresh` 自動再接続正系、およびカスタムコマンド保存・解除による
-/// `errorByKind` クリアを守る。
+/// `harness-default-agent` 変更／`nil` 自動復帰による `.fresh` 自動再接続正系を守る。
 ///
 /// 壊れると何が起きるか: パレット閉鎖・失敗・キャンセル後も古い遷移元タブが残り続け後刻の別設定変更で背景タブが
-/// 勝手に接続・初回入力送信される、`harness-default-agent` 切替や進行中閉鎖後の遷移元タブ再接続が取りこぼされる、
-/// またはカスタムコマンドで解決したのに一覧・詳細の過去操作エラーが消えない。
+/// 勝手に接続・初回入力送信される、または `harness-default-agent` 切替や進行中閉鎖後の遷移元タブ再接続が取りこぼされる。
 extension WindowControllerHarnessAdapterTests {
   /// 進行中導入がある状態でパレットを閉じて別タブへ移動しても遷移元タブが保持され、
   /// 導入完了時に遷移元タブ（`pendingAdapterRetryTab !== activeTab`）のみ自動再接続され消費クリアされる。
@@ -40,7 +38,8 @@ extension WindowControllerHarnessAdapterTests {
 
     let termTab = wc.current.tabs[0]
     let unrelated = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: false))
+      wc.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say unrelated", selects: false))
     let source = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say pending-tab", selects: true))
@@ -55,12 +54,7 @@ extension WindowControllerHarnessAdapterTests {
           && sourceBody.connectFailure == .adapterNotInstalled(.codex)
       }, "両ハーネスタブとも codex 未導入で停止")
 
-    wc.openHarnessAdapterSettings(focusing: .codex, sourceTab: sourceTab)
-    wc.harnessAdapterCoordinator.fetchRegistry()
-    pumpMain(until: { wc.harnessAdapterCoordinator.registrySnapshot != nil }, "registry 取得")
-    wc.harnessAdapterCoordinator.install(kind: .codex)
-    pumpMain(
-      until: { dlGate.hasEntered && wc.harnessAdapterCoordinator.hasActiveOperations }, "導入進行中")
+    startCodexInstallFromSettings(wc, sourceTab: sourceTab, downloadGate: dlGate)
 
     // 進行中にパレットを閉じて別タブ（端末）へ移動しても pendingAdapterRetryTab は保持される。
     wc.dismissPalette()
@@ -77,8 +71,10 @@ extension WindowControllerHarnessAdapterTests {
     guard case .live(let hub) = sourceBody.binding else { return XCTFail(".live でない") }
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("pending-tab"))
     XCTAssertNil(wc.pendingAdapterRetryTab, "自動再接続後に pendingAdapterRetryTab を消費クリア")
+    XCTAssertFalse(unrelatedBody.isConnecting, "無関係な他タブは自動再接続しない")
+    XCTAssertNil(unrelatedBody.connectFailure, "無関係な他タブも失敗の原因が解消すればドラフトへ戻る")
     XCTAssertEqual(
-      unrelatedBody.connectFailure, .adapterNotInstalled(.codex), "無関係な他タブは自動再接続しない")
+      unrelatedBody.hostView.streamModel?.composer.draft, "!say unrelated", "送らずに入力欄へ残す")
     XCTAssertTrue(wc.activeTab === termTab)
   }
 
@@ -98,7 +94,8 @@ extension WindowControllerHarnessAdapterTests {
 
     // 1. 解決可能な別 CLI（claude）へ明示切替すると .fresh タブが自動再接続する。
     let firstOpened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: true))
+      wc.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say first-default", selects: true))
     let firstBody = try XCTUnwrap(wc.controlResolveTab(firstOpened.tabId)?.harnessBody)
     pumpMain(
       until: {
@@ -116,7 +113,8 @@ extension WindowControllerHarnessAdapterTests {
     // 2. 再び未導入 CLI（codex）で停止させた後、nil 自動へ戻すと自動解決先 claude で自動再接続する。
     wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "codex"), scope: .global)
     let secondOpened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: true))
+      wc.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say second-default", selects: true))
     let secondBody = try XCTUnwrap(wc.controlResolveTab(secondOpened.tabId)?.harnessBody)
     pumpMain(
       until: {
@@ -148,7 +146,8 @@ extension WindowControllerHarnessAdapterTests {
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: true))
+      wc.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say pending-source", selects: true))
     let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
     pumpMain(
@@ -248,8 +247,9 @@ extension WindowControllerHarnessAdapterTests {
       scope: .global)
     nextTurn()
     XCTAssertFalse(sourceBody.isConnecting, "クリア後の設定変更で背景タブが誤再接続しない")
-    XCTAssertEqual(sourceBody.connectFailure, .adapterNotInstalled(.codex))
-    XCTAssertNotNil(sourceBody.pendingFirstInput, "背景タブの初回入力が誤送信されない")
+    XCTAssertNil(sourceBody.connectFailure, "失敗の原因が解消したのでドラフトへ戻る")
+    XCTAssertEqual(
+      sourceBody.hostView.streamModel?.composer.draft, "!say stale", "背景タブの初回入力が誤送信されない")
   }
 
   /// パレット開中（`model.overlay == .settingsPalette`）に操作が失敗で 0 件になっても、
@@ -292,7 +292,8 @@ extension WindowControllerHarnessAdapterTests {
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: true))
+      wc.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say pending-source", selects: true))
     let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
     pumpMain(
@@ -324,65 +325,16 @@ extension WindowControllerHarnessAdapterTests {
     }
   }
 
-  /// `applySetting` でアクティブ workspace に効くカスタムコマンドを保存・解除すると対象 CLI のみ
-  /// `errorByKind` がクリアされ `onMilestoneChange` が存在時のみ 1 回発火し、`harnessDefaultAgent` 変更や
-  /// 非アクティブ workspace 対象変更ではアクティブ面の `errorByKind` を消さないことを守る。
-  func testApplySettingCustomCommandClearsCoordinatorErrorForTargetKindOnly() throws {
-    let otherDir = TestScratch.caseDir.appendingPathComponent("ws-err-other", isDirectory: true)
-    try FileManager.default.createDirectory(at: otherDir, withIntermediateDirectories: true)
-    let wc = try restoreWorkspaces([
-      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: []),
-      WorkspaceState(name: "other", rootPath: otherDir.path, activeTab: 0, tabs: []),
-    ])
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-
-    let coord = wc.harnessAdapterCoordinator
-    var milestones = 0
-    coord.onMilestoneChange = { milestones += 1 }
-    let seedErrors: ([HarnessAgentKind: HarnessAdapterError]) -> Void = { errors in
-      coord.applyPreviewState(errorByKind: errors)
-      milestones = 0
-    }
-
-    // 1. 対象 CLI エラー存在時の保存で 1 回発火、不在時と harnessDefaultAgent 変更時は非発火・非クリア。
-    seedErrors([.claude: .httpError(statusCode: 500), .codex: .httpError(statusCode: 502)])
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
-      scope: .global)
-    XCTAssertNil(coord.errorByKind[.claude], "カスタムコマンド保存で対象 CLI の操作エラーをクリア")
-    XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 502), "他 CLI に干渉しない")
-    XCTAssertEqual(milestones, 1, "clearError はエラー存在時に 1 回だけ onMilestoneChange を発火")
-
-    coord.clearError(for: .claude)
-    XCTAssertEqual(milestones, 1, "clearError はエラー不在時に onMilestoneChange を発火しない")
-
-    wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "codex"), scope: .global)
-    XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 502), "既定 CLI 変更では非クリア")
-    XCTAssertEqual(milestones, 1, "既定 CLI 変更では onMilestoneChange 非発火")
-
-    // 2. グローバル解除でもクリア＋1 回発火。
-    seedErrors([.claude: .httpError(statusCode: 500)])
-    wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandClaude, nil), scope: .global)
-    XCTAssertNil(coord.errorByKind[.claude], "カスタムコマンド解除でも操作エラーをクリア")
-    XCTAssertEqual(milestones, 1)
-
-    // 3. 非アクティブ workspace 対象はアクティブ面の errorByKind を消さず、アクティブ WS 対象のみ消す。
-    seedErrors([.claude: .httpError(statusCode: 503)])
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
-      scope: .workspace, target: wc.workspaces[1])
-    XCTAssertEqual(
-      coord.errorByKind[.claude], .httpError(statusCode: 503),
-      "非アクティブ workspace 対象の変更ではアクティブ面の操作エラーを消さない")
-    XCTAssertEqual(milestones, 0)
-
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
-      scope: .workspace, target: wc.workspaces[0])
-    XCTAssertNil(coord.errorByKind[.claude], "アクティブ workspace 対象の保存で操作エラーをクリア")
-    XCTAssertEqual(milestones, 1)
+  /// 遷移元タブからアダプタ設定を開き、codex の導入をダウンロード待ちの進行中状態まで進める。
+  private func startCodexInstallFromSettings(
+    _ wc: WindowController, sourceTab: WorkspaceTab, downloadGate: AsyncGate
+  ) {
+    wc.openHarnessAdapterSettings(focusing: .codex, sourceTab: sourceTab)
+    wc.harnessAdapterCoordinator.fetchRegistry()
+    pumpMain(until: { wc.harnessAdapterCoordinator.registrySnapshot != nil }, "registry 取得")
+    wc.harnessAdapterCoordinator.install(kind: .codex)
+    pumpMain(
+      until: { downloadGate.hasEntered && wc.harnessAdapterCoordinator.hasActiveOperations },
+      "導入進行中")
   }
 }

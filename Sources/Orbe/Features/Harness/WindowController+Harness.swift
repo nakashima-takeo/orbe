@@ -39,7 +39,7 @@ extension WindowController {
       harnessAdapterCoordinator.onAdapterAvailable = { [weak self] kind in
         guard let self else { return false }
         self.harnessUsageStore.invalidateAdapterConfiguration(for: kind)
-        return self.retryEligibleHarnessTabsAfterAdapterChange(.adapterAvailable(kind))
+        return self.reconcileHarnessTabsAfterChange(.adapterAvailable(kind))
       }
       harnessAdapterCoordinator.onOperationsBecameIdle = { [weak self] in
         guard let self, self.model.settingsPalette == nil else { return }
@@ -67,15 +67,16 @@ extension WindowController {
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex),
       !store.containsHarnessConversation(conversationId)
     else { return nil }
+    let ws = workspaces[workspaceIndex]
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
-    let group = group(for: initialCwd, in: workspaces[workspaceIndex])
+    let (draft, environment) = makeInitialDraft(for: ws)
     let tab = wire(
       WorkspaceTab(
         harnessConversationId: conversationId,
         cwd: initialCwd,
-        group: group,
+        group: group(for: initialCwd, in: ws),
         translucency: chromeTranslucency,
-        binding: .fresh(),
+        binding: .fresh(draft: draft, environment: environment),
         explicitTitle: explicitTitle
       ))
     return place(
@@ -154,14 +155,32 @@ extension WindowController {
       body.applySavedConversation(saved)
       startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
     } catch HarnessStoreError.conversationNotFound {
-      body.binding = .fresh()
-      startNewHarnessIfNeeded(body: body, tab: tab, workspace: workspace)
+      bindEmptyConversation(body: body, tab: tab, workspace: workspace)
     } catch HarnessStoreError.corruptConversation {
       body.binding = .unavailable(.corruptConversation)
     } catch HarnessStoreError.databaseUnavailable(let reason) {
       body.binding = .unavailable(.databaseUnavailable(reason))
     } catch {
       body.binding = .unavailable(.loadFailed(error.localizedDescription))
+    }
+  }
+
+  /// DB 未保存の空会話の復元。送信待ちの初回入力があれば直ちに接続し、無ければ 0 ターン目ドラフトで待つ。
+  @MainActor
+  private func bindEmptyConversation(
+    body: HarnessTabBody,
+    tab: WorkspaceTab?,
+    workspace: Workspace?
+  ) {
+    let resolvedWorkspace =
+      workspace ?? tab.flatMap { t in store.workspaceIndex(of: t).map { workspaces[$0] } }
+    let (draft, environment) = makeInitialDraft(for: resolvedWorkspace)
+    if let pending = body.pendingFirstInput, let resolvedWorkspace {
+      startFreshHarnessConnect(
+        body: body, tab: tab, workspace: resolvedWorkspace, overrideDraft: draft,
+        pendingFirstInput: pending, preinspectedEnvironment: environment)
+    } else {
+      body.applyFreshDraft(draft, environment: environment)
     }
   }
 

@@ -1,19 +1,5 @@
 import Foundation
 
-/// `/` スラッシュ補完ポップアップの 1 候補。
-struct HarnessSlashCandidate: Identifiable, Equatable, Sendable {
-  enum Kind: Equatable, Sendable {
-    case command
-    case skill(source: HarnessRoleSource, overridesUser: Bool)
-  }
-
-  let name: String
-  let description: String
-  let kind: Kind
-
-  var id: String { name }
-}
-
 /// ハーネス下部入力欄の独立状態モデル（下書き・`cwd` 別履歴・`/` 非同期補完・`Esc` 2 回中断アーム）。
 @MainActor
 @Observable
@@ -28,7 +14,14 @@ final class HarnessComposerModel {
 
   @ObservationIgnored fileprivate weak var stream: HarnessStreamModel?
 
-  private(set) var draft = ""
+  private(set) var draft = "" {
+    didSet {
+      let submittable = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      if hasSubmittableText != submittable { hasSubmittableText = submittable }
+    }
+  }
+  /// 送信できる文字を含むか（`draft` から導く粗い真偽）。
+  private(set) var hasSubmittableText = false
   private(set) var programmaticTextSerial: UInt64 = 0
   private(set) var programmaticDiscardUndo = false
   private(set) var isComposing = false
@@ -39,7 +32,7 @@ final class HarnessComposerModel {
 
   @ObservationIgnored var interruptArmDuration: TimeInterval = defaultInterruptArmDuration
   @ObservationIgnored fileprivate var currentCwd = ""
-  @ObservationIgnored fileprivate var isLive = false
+  @ObservationIgnored fileprivate var canCompose = false
   @ObservationIgnored fileprivate var isComposerFocused = false
   @ObservationIgnored fileprivate var historyEntries: [String] = []
   @ObservationIgnored fileprivate var stashedDraft: String?
@@ -72,7 +65,7 @@ final class HarnessComposerModel {
     loadedSlashSkills = []
   }
 
-  func sync(cwd: String, isLive: Bool, hasRunningTurn: Bool, hasInquiries: Bool) {
+  func sync(cwd: String, canCompose: Bool, canInterrupt: Bool, hasInquiries: Bool) {
     if currentCwd != cwd {
       currentCwd = cwd
       historyEntries = []
@@ -82,8 +75,8 @@ final class HarnessComposerModel {
         restartSlashSkillLoad()
       }
     }
-    self.isLive = isLive
-    if !isLive || !hasRunningTurn || hasInquiries {
+    self.canCompose = canCompose
+    if !canInterrupt || hasInquiries {
       disarmInterrupt()
     }
     refreshSlashState()
@@ -142,6 +135,20 @@ final class HarnessComposerModel {
     historyEntries = []
     stashedDraft = nil
     replaceDraftProgrammatically(recovered, discardUndo: false)
+  }
+
+  /// 接続の失敗・中断で戻った未送信の初回入力を、入力中の内容に関わらず入力欄へ戻す。
+  /// 同じ文が残っていればキャレットと取り消し履歴を保ち、`/` 1 語の復元では補完を開かない。
+  func forceRestoreUnsentFirstInput(_ recovered: String) {
+    historyIndex = nil
+    historyEntries = []
+    stashedDraft = nil
+    dismissedSlashToken = Self.isSlashToken(recovered) ? recovered : nil
+    if draft == recovered {
+      refreshSlashState()
+    } else {
+      replaceDraftProgrammatically(recovered, discardUndo: true)
+    }
   }
 
   /// `u11` スキル「入力欄へ挿入」向け前置挿入（空ならそのまま、非空かつ未付与なら前置、付与済みは維持）。
@@ -207,7 +214,7 @@ final class HarnessComposerModel {
     hasSelection: Bool,
     isAtFirstVisualLine: Bool
   ) -> Bool {
-    guard isLive else { return false }
+    guard canCompose else { return false }
     if isSlashPopupOpen {
       moveSlashSelection(delta: command == .moveUp ? -1 : 1)
       return true
@@ -284,7 +291,7 @@ extension HarnessComposerModel {
   }
 
   fileprivate func refreshSlashState() {
-    guard isLive, isComposerFocused, !isComposing, historyIndex == nil, Self.isSlashToken(draft)
+    guard canCompose, isComposerFocused, !isComposing, historyIndex == nil, Self.isSlashToken(draft)
     else {
       endSlashSession()
       return

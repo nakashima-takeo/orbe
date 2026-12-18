@@ -5,15 +5,8 @@ import AppKit
 extension WindowController {
   func showHarnessModelPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
-    let settings = harnessSettings(for: tab)
     let palette: HarnessModelPaletteModel? = MainActor.assumeIsolated {
-      guard let hub = stream.liveHub else { return nil }
-      let target = HarnessModelPaletteTarget.live(
-        stream: stream, hub: hub, runtime: harnessRuntime, settings: { settings },
-        openAdapterSettings: { [weak self, weak tab] kind in
-          self?.openHarnessAdapterSettings(focusing: kind, sourceTab: tab)
-        })
-      guard
+      guard stream.canCompose, let target = makeHarnessModelTarget(stream: stream, tab: tab),
         let p = HarnessModelPaletteModel(
           workspaceId: current.id, tabId: tab.id, target: target, localization: localization)
       else { return nil }
@@ -37,16 +30,56 @@ extension WindowController {
     }
     guard let palette else { return }
     model.harnessModelPalette = palette
-    presentHarnessPopover(.harnessModelPalette) { palette.focus() }
+    presentHarnessPopover(.harnessModelPalette, stream: stream) { palette.focus() }
+  }
+
+  /// モデルポップオーバーの接続口。ドラフトは開く前に最新の設定とアダプタ診断を構成へ反映する
+  /// （初回失敗中は CLI と失敗を保ち、環境だけを更新する）。
+  @MainActor
+  private func makeHarnessModelTarget(
+    stream: HarnessStreamModel,
+    tab: WorkspaceTab
+  ) -> HarnessModelPaletteTarget? {
+    let settings: () -> EffectiveSettings = { [weak self, weak tab] in
+      guard let self, let tab else { return EffectiveSettings(SettingsLayer()) }
+      return self.harnessTabSettings(for: tab)
+    }
+    let openAdapterSettings: (HarnessAgentKind) -> Void = { [weak self, weak tab] kind in
+      self?.openHarnessAdapterSettings(focusing: kind, sourceTab: tab)
+    }
+    if let hub = stream.liveHub {
+      return .live(
+        stream: stream, hub: hub, runtime: harnessRuntime, settings: settings,
+        openAdapterSettings: openAdapterSettings)
+    }
+    guard let body = stream.boundBody else { return nil }
+    let latestSettings = settings()
+    let initialCatalog = harnessRuntime.modelCatalog(settings: latestSettings)
+    let environment = HarnessDraftEnvironment(
+      defaultModels: latestSettings.harnessDefaultModels,
+      adapterStatuses: initialCatalog.adapterStatuses)
+    if body.connectFailure == nil {
+      let kind = try? HarnessAdapterResolver.resolveDefaultKind(
+        from: environment.adapterStatuses, settings: latestSettings
+      ).get()
+      body.updateDraftEnvironment(environment, implicitKind: .set(kind))
+    } else {
+      body.updateDraftEnvironment(environment)
+    }
+    return .draft(
+      stream: stream, runtime: harnessRuntime, initialCatalog: initialCatalog,
+      settings: settings, openAdapterSettings: openAdapterSettings)
   }
 
   func showHarnessApprovalPolicyPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
     let palette: HarnessApprovalPolicyPaletteModel? = MainActor.assumeIsolated {
-      guard let hub = stream.liveHub,
+      guard stream.canCompose else { return nil }
+      let target: HarnessApprovalPolicyPaletteTarget =
+        stream.liveHub.map { .live(stream: stream, hub: $0) } ?? .draft(stream: stream)
+      guard
         let p = HarnessApprovalPolicyPaletteModel(
-          workspaceId: current.id, tabId: tab.id, target: .live(stream: stream, hub: hub),
-          localization: localization)
+          workspaceId: current.id, tabId: tab.id, target: target, localization: localization)
       else { return nil }
       p.onDismiss = { [weak self, weak p] in
         guard let self, let p, self.model.harnessApprovalPolicyPalette === p else { return }
@@ -56,7 +89,7 @@ extension WindowController {
     }
     guard let palette else { return }
     model.harnessApprovalPolicyPalette = palette
-    presentHarnessPopover(.harnessApprovalPolicyPalette) { palette.focus() }
+    presentHarnessPopover(.harnessApprovalPolicyPalette, stream: stream) { palette.focus() }
   }
 
   func showHarnessSessionsPalette(for tab: WorkspaceTab) {
@@ -74,7 +107,7 @@ extension WindowController {
       return p
     }
     model.harnessSessionsPalette = palette
-    presentHarnessPopover(.harnessSessionsPalette) { palette.focus() }
+    presentHarnessPopover(.harnessSessionsPalette, stream: stream) { palette.focus() }
   }
 
   func showHarnessUsagePopover(for tab: WorkspaceTab) {
@@ -90,7 +123,7 @@ extension WindowController {
       return p
     }
     model.harnessUsagePopover = popover
-    presentHarnessPopover(.harnessUsagePopover) { popover.focus() }
+    presentHarnessPopover(.harnessUsagePopover, stream: stream) { popover.focus() }
   }
 
   /// `⌘M` を受けたモデルポップオーバーを閉じる（変換中は欄へ任せ、リピートは消費だけする）。
@@ -197,18 +230,17 @@ extension WindowController {
 
   private func presentHarnessPopover(
     _ overlay: AppShellModel.Overlay,
+    stream: HarnessStreamModel,
     focus: @MainActor () -> Void
   ) {
     model.harnessPopoverAnchor = nil
     model.overlay = overlay
+    model.harnessPopoverFallbackPlacement = MainActor.assumeIsolated {
+      stream.isDraft ? .below : .above
+    }
     syncHarnessPopoverTracking()
     MainActor.assumeIsolated { focus() }
     reconfirmFocusNextTick()
-  }
-
-  private func harnessSettings(for tab: WorkspaceTab) -> EffectiveSettings {
-    let override = store.workspaceIndex(of: tab).flatMap { workspaces[$0].settingsOverride }
-    return settingsStore.effective(override: override)
   }
 
   @MainActor

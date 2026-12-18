@@ -156,6 +156,15 @@ extension DesignFlowSnapshotTests {
     var ready: (() -> Bool)?
   }
 
+  /// 実窓で撮る flow の対象（出力名・モデル・初期焦点・サイズ・外観）。
+  struct InteractiveFlowTarget {
+    let name: String
+    let model: HarnessStreamModel
+    let focus: HarnessFocusCoordinator.ActiveFocus
+    let size: NSSize
+    var dark = true
+  }
+
   func runInteractiveHarnessFlow(
     name: String,
     model: HarnessStreamModel,
@@ -163,9 +172,20 @@ extension DesignFlowSnapshotTests {
     size: NSSize,
     steps: [InteractiveFlowStep]
   ) throws {
-    let appearance = NSAppearance(named: .darkAqua)
-    let host = NSHostingView(
-      rootView: harnessFlowStage(model).frame(width: size.width, height: size.height))
+    try runInteractiveHarnessFlow(
+      InteractiveFlowTarget(name: name, model: model, focus: focus, size: size),
+      root: harnessFlowStage(model), steps: steps)
+  }
+
+  /// 実窓に `root` を載せ、焦点を `focus` に置いてから手順ごとに撮る。Light は `_light` を付けた名前で書く。
+  func runInteractiveHarnessFlow<Root: View>(
+    _ target: InteractiveFlowTarget, root: Root, steps: [InteractiveFlowStep]
+  ) throws {
+    let (name, model, focus, size, dark) = (
+      target.name, target.model, target.focus, target.size, target.dark
+    )
+    let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    let host = NSHostingView(rootView: root.frame(width: size.width, height: size.height))
     host.frame = NSRect(origin: .zero, size: size)
     host.appearance = appearance
     let window = OrbeWindowFake(
@@ -206,7 +226,8 @@ extension DesignFlowSnapshotTests {
       host.layoutSubtreeIfNeeded()
       let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
       host.cacheDisplay(in: host.bounds, to: rep)
-      let url = dir.appendingPathComponent(String(format: "%@_%02d_%@.png", name, idx, step.label))
+      let url = dir.appendingPathComponent(
+        String(format: "%@_%02d_%@%@.png", name, idx, step.label, dark ? "" : "_light"))
       try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
       print("[flow] wrote \(url.path)")
     }

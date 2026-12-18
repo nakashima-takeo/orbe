@@ -1,29 +1,15 @@
 import Foundation
 
-/// `HarnessStreamModel` の画面モード導出（タブ本体の結合状態から状態パネルかストリームかとバナーを決める）。
+/// `HarnessStreamModel` の画面モード導出（タブ本体の結合状態から状態パネル・ドラフト・ストリームとバナーを決める）。
 extension HarnessStreamModel {
   func deriveScreenMode(from body: HarnessTabBody) -> HarnessStreamScreenMode {
     switch body.binding {
     case .dormant:
       return .statePanel(.dormant)
-    case .fresh(let failure):
-      if body.isConnecting {
-        return .statePanel(.connecting(pendingFirstInput: body.pendingFirstInput))
-      }
-      switch failure {
-      case nil:
-        return .statePanel(.freshDisconnected(pendingFirstInput: body.pendingFirstInput))
-      case .adapterNotInstalled(let kind):
-        return .statePanel(
-          .adapterMissing(kind: kind, pendingFirstInput: body.pendingFirstInput))
-      case .adapterSetupRequired(let kind, let message):
-        return .statePanel(
-          .adapterSetupRequired(
-            kind: kind, message: message, pendingFirstInput: body.pendingFirstInput))
-      case .other(let message):
-        return .statePanel(
-          .connectFailed(message: message, pendingFirstInput: body.pendingFirstInput))
-      }
+    case .fresh(_, _, let failure):
+      if body.isConnecting { return .stream(banner: nil) }
+      guard let failure else { return .draft }
+      return .stream(banner: freshFailureBanner(failure))
     case .saved(_, let failure):
       return .stream(banner: savedBanner(isConnecting: body.isConnecting, failure: failure))
     case .live:
@@ -70,15 +56,39 @@ extension HarnessStreamModel {
       return HarnessStreamBanner(
         tone: .warning, isConnecting: false, message: message,
         primaryAction: .configureAdapter(kind), secondaryAction: .retryConnect)
-    case .adapterSetupRequired(let kind, let detail):
+    case .adapterSetupRequired(let error):
       return HarnessStreamBanner(
-        tone: .warning, isConnecting: false, message: .raw(detail),
-        primaryAction: .configureAdapter(kind), secondaryAction: .retryConnect)
+        tone: .warning, isConnecting: false, message: .adapterError(error),
+        primaryAction: .configureAdapter(error.focusKind), secondaryAction: .retryConnect)
     case .other(let detail):
       return HarnessStreamBanner(
         tone: .danger, isConnecting: false,
         message: .formatString(.harnessBannerResumeFailed, detail),
         primaryAction: .retryConnect, secondaryAction: nil)
+    }
+  }
+
+  /// 初回接続の失敗バナー。再試行は入力欄の内容を送り直し、閉じるとドラフトへ戻る。
+  private func freshFailureBanner(_ failure: HarnessConnectFailure) -> HarnessStreamBanner {
+    switch failure {
+    case .adapterNotInstalled(let kind):
+      return HarnessStreamBanner(
+        tone: .warning, isConnecting: false,
+        message: .adapterError(
+          kind.map(HarnessAdapterError.adapterNotInstalled) ?? .noAdapterInstalled),
+        primaryAction: .configureAdapter(kind), secondaryAction: .retryFreshSubmit,
+        dismissAction: .returnToDraft)
+    case .adapterSetupRequired(let error):
+      return HarnessStreamBanner(
+        tone: .warning, isConnecting: false, message: .adapterError(error),
+        primaryAction: .configureAdapter(error.focusKind), secondaryAction: .retryFreshSubmit,
+        dismissAction: .returnToDraft)
+    case .other(let detail):
+      return HarnessStreamBanner(
+        tone: .danger, isConnecting: false,
+        message: .formatString(.harnessBannerFreshConnectFailed, detail),
+        primaryAction: .retryFreshSubmit, secondaryAction: .openModelPalette,
+        dismissAction: .returnToDraft)
     }
   }
 }

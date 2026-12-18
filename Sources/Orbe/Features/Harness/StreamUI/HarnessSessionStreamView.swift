@@ -29,10 +29,12 @@ private struct HarnessSessionScrollContentView: View {
             metaLineView(meta)
           }
           if data.items.isEmpty {
-            Text(localization.string(.harnessStreamEmpty))
-              .font(Font.theme.harnessStateBody)
-              .foregroundStyle(Color.theme.textMuted)
-              .padding(.top, Theme.Space.step)
+            if data.showsEmptyPlaceholder {
+              Text(localization.string(.harnessStreamEmpty))
+                .font(Font.theme.harnessStateBody)
+                .foregroundStyle(Color.theme.textMuted)
+                .padding(.top, Theme.Space.step)
+            }
           } else {
             let firstId = data.items.first?.id
             let afterHandoff = Self.idsFollowingHandoff(data.items)

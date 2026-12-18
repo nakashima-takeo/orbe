@@ -56,7 +56,8 @@ extension WindowControllerHarnessAdapterTests {
       XCTFail(".fresh が .live になっていない")
     }
     nextTurn()
-    if case .adapterSetupRequired(kind: .claude, _) = savedBody.connectFailure {
+    if case .adapterSetupRequired(let error) = savedBody.connectFailure, error.focusKind == .claude
+    {
       XCTAssertFalse(savedBody.isConnecting, ".saved は別 CLI 既定変更で誤発火しない")
     } else {
       XCTFail(".saved が claude の .adapterSetupRequired を維持していない: \(savedBody.binding)")
@@ -169,13 +170,14 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(
       wc.harnessAdapterCoordinator.noticeByKind[.claude], .uninstalled(autoRetried: true))
 
-    // 2. codex: ShellPATH に実行体が無く未解決のまま → 再接続せず autoRetried == false。
+    // 2. codex: ShellPATH に実行体が無く未解決のまま → 再接続せず autoRetried == false・未導入として停止を維持。
     wc.dismissPalette()
     wc.applySetting(
       SettingChange(SettingKeys.harnessDefaultAgent, HarnessAgentKind.codex.rawValue),
       scope: .global)
     let codexOpened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: true))
+      wc.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say still-broken", selects: true))
     let codexTab = try XCTUnwrap(wc.controlResolveTab(codexOpened.tabId))
     let codexBodyState = try XCTUnwrap(codexTab.harnessBody)
     waitForAdapterSetupRequired(body: codexBodyState, kind: .codex, "codex 破損停止")
@@ -186,11 +188,12 @@ extension WindowControllerHarnessAdapterTests {
       until: { !wc.harnessAdapterCoordinator.isOperationActive(for: .codex) }, "codex uninstall 完了")
     XCTAssertEqual(
       wc.harnessAdapterCoordinator.noticeByKind[.codex], .uninstalled(autoRetried: false))
-    XCTAssertFalse(codexBodyState.isConnecting)
-    if case .adapterSetupRequired(kind: .codex, _) = codexBodyState.connectFailure {
-    } else {
-      XCTFail("未解決のままなら再接続せず停止を維持: \(codexBodyState.binding)")
-    }
+    XCTAssertFalse(codexBodyState.isConnecting, "未解決のままなら再接続しない")
+    XCTAssertEqual(
+      codexBodyState.connectFailure, .adapterNotInstalled(.codex),
+      "破損導入物の削除後は最新の診断（未導入）で停止を維持する")
+    XCTAssertEqual(
+      codexBodyState.hostView.streamModel?.composer.draft, "!say still-broken", "入力欄の初回入力は送らずに残す")
   }
 
   private func waitForAdapterSetupRequired(
@@ -198,7 +201,7 @@ extension WindowControllerHarnessAdapterTests {
   ) {
     pumpMain(
       until: {
-        if case .adapterSetupRequired(kind: kind, _) = body.connectFailure {
+        if case .adapterSetupRequired(let error) = body.connectFailure, error.focusKind == kind {
           return !body.isConnecting
         }
         return false

@@ -13,7 +13,6 @@ final class HarnessModelTargetStub {
   var results: [HarnessModelTargetResult] = []
   private(set) var applied: [HarnessModelTargetSelection] = []
   private(set) var openedSettings: [HarnessAgentKind] = []
-  private(set) var catalogLoads = 0
 
   init(
     state: HarnessModelTargetState = DesignSceneFixtures.harnessModelTargetState(),
@@ -25,24 +24,37 @@ final class HarnessModelTargetStub {
       uniqueKeysWithValues: catalog.entries.map { ($0.kind, $0.resolvedOptions) })
   }
 
+  /// ライブは非同期・ドラフトは同期で確定する（本番の接続口と同じ）。
   var target: HarnessModelPaletteTarget {
-    HarnessModelPaletteTarget(
+    let apply: (HarnessModelTargetSelection) -> HarnessModelTargetResult = { [self] selection in
+      applied.append(selection)
+      return results.isEmpty
+        ? .switched(kind: selection.kind, model: nil) : results.removeFirst()
+    }
+    return HarnessModelPaletteTarget(
       readState: { [self] in state },
-      loadCatalog: { [self] in
-        catalogLoads += 1
-        return catalog
-      },
-      refreshOptions: { [self] in options },
-      applySelection: { [self] selection in
-        applied.append(selection)
-        return results.isEmpty
-          ? .switched(kind: selection.kind, model: nil) : results.removeFirst()
-      },
+      initialCatalog: currentCatalog(),
+      refreshCatalog: { [self] in currentCatalog() },
+      applySelection: isDraft ? .sync(apply) : .async { apply($0) },
       openAdapterSettings: { [self] in openedSettings.append($0) },
       usageStore: nil,
       previewNow: nil,
       isDraft: isDraft
     )
+  }
+
+  /// `catalog` の各 CLI の候補を `options` で差し替えたカタログ（追従時の I/O なし再構築に相当）。
+  private func currentCatalog() -> HarnessModelCatalogSnapshot {
+    HarnessModelCatalogSnapshot(
+      entries: catalog.entries.map {
+        HarnessModelCatalogEntry(
+          kind: $0.kind, adapterStatus: $0.adapterStatus,
+          resolvedOptions: options[$0.kind] ?? $0.resolvedOptions,
+          defaultModel: $0.defaultModel, isDefaultAgent: $0.isDefaultAgent,
+          isCurrentRoot: $0.isCurrentRoot)
+      },
+      configuredDefaultAgent: catalog.configuredDefaultAgent,
+      resolvedDefaultAgent: catalog.resolvedDefaultAgent)
   }
 
   func makePalette(language: Language = .ja) -> HarnessModelPaletteModel {
@@ -79,7 +91,7 @@ final class HarnessApprovalPolicyTargetStub {
   var target: HarnessApprovalPolicyPaletteTarget {
     HarnessApprovalPolicyPaletteTarget(
       readState: { [self] in state },
-      applyPolicy: { [self] policy in
+      applyPolicy: .async { [self] policy in
         applied.append(policy)
         return results.isEmpty ? .switched(policy) : results.removeFirst()
       }

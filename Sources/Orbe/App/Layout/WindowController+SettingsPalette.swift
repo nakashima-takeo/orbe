@@ -187,7 +187,7 @@ extension WindowController {
     // カスタム音源の参照集合が変わったので、参照されなくなったファイルを回収する
     // （順序は「新ファイルを書く → ここで設定値を保存 → GC」。パレット・`orb config`・control が共有）。
     if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
-    if let trigger = HarnessAdapterAutoRetryTrigger.from(
+    if let trigger = HarnessSettingsOrAdapterChangeTrigger.from(
       settingID: change.id, scope: scope, workspaceId: target.id)
     {
       MainActor.assumeIsolated {
@@ -205,7 +205,7 @@ extension WindowController {
             harnessRuntime.usageStore.invalidateAdapterConfiguration(for: kind)
           }
         }
-        _ = retryEligibleHarnessTabsAfterAdapterChange(trigger)
+        reconcileHarnessTabsAfterChange(trigger)
       }
     }
   }

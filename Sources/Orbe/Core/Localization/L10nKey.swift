@@ -1913,15 +1913,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessCloseConfirmRemoveWorkspace
   case harnessStateDormantTitle
   case harnessStateDormantDetail
-  case harnessStateConnectingTitle
-  case harnessStateConnectingDetail
-  case harnessStateDisconnectedTitle
-  case harnessStateDisconnectedDetail
-  case harnessStateNoAdapterTitle
-  case harnessStateNoAdapterDetail
-  case harnessStateKindAdapterMissingTitle
-  case harnessStateKindAdapterMissingDetail
-  case harnessStateConnectFailedTitle
   case harnessStateFatalTitle
   case harnessStateDbUnavailableTitle
   case harnessStateDbUnavailableDetail
@@ -1929,12 +1920,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStateCorruptDetail
   case harnessStateLoadFailedTitle
   case harnessStateLoadFailedDetail
-  case harnessPendingFirstInputLabel
-  case harnessPendingFirstInputHint
-  case harnessActionConnect
   case harnessActionReconnect
   case harnessActionRetry
   case harnessActionConfigureAdapter
+  case harnessActionSwitchModel
+  case harnessActionReturnToDraftHelp
   case harnessActionOpenSession
   case harnessBannerResuming
   case harnessBannerSavedDisconnected
@@ -1942,6 +1932,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerAdapterMissingKind
   case harnessBannerResumeFailed
   case harnessBannerFatal
+  case harnessBannerFreshConnectFailed
   case harnessBreadcrumbRootLabel
   case harnessBreadcrumbInputHint
   case harnessBreadcrumbDormant
@@ -2079,6 +2070,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessComposerPlaceholderLive
   case harnessComposerPlaceholderQueued
   case harnessComposerPlaceholderOffline
+  case harnessComposerPlaceholderDraft
+  case harnessComposerPlaceholderConnecting
+  case harnessDraftHeading
+  case harnessDraftNoAdapterLabel
   case harnessComposerQueuedHeader
   case harnessComposerQueuedMore
   case harnessComposerStop

@@ -17,6 +17,8 @@ final class HarnessApprovalPolicyPaletteModel {
   var onDismiss: (() -> Void)?
 
   @ObservationIgnored private let localization: LocalizationStore
+  /// 同期の適用中か（適用が起こす投影の更新から `sync()` へ再入させない）。
+  @ObservationIgnored private var isApplyingSync = false
 
   /// 対象が既に消えている（`readState() == nil`）ときは `nil`。
   init?(
@@ -50,6 +52,7 @@ final class HarnessApprovalPolicyPaletteModel {
   func focus() { focusToken &+= 1 }
 
   func sync() {
+    guard !isApplyingSync else { return }
     guard let next = target.readState() else {
       onDismiss?()
       return
@@ -88,22 +91,33 @@ final class HarnessApprovalPolicyPaletteModel {
       onDismiss?()
       return
     }
-    let apply = target.applyPolicy
-    isSubmitting = true
     lastError = nil
-    Task { @MainActor [weak self] in
-      let result = await apply(policy)
-      guard let self else { return }
-      self.isSubmitting = false
-      switch result {
-      case .switched:
-        self.onDismiss?()
-      case .rejected(let reason):
-        self.lastError = HarnessTextSanitizer.sanitizeErrorMessage(
-          reason, fallback: self.localization.string(.harnessApprovalPaletteErrorFallback))
-        self.sync()
-        self.reconcileSelection()
+    switch target.applyPolicy {
+    case .sync(let apply):
+      isApplyingSync = true
+      let result = apply(policy)
+      isApplyingSync = false
+      applyResult(result)
+    case .async(let apply):
+      isSubmitting = true
+      Task { @MainActor [weak self] in
+        let result = await apply(policy)
+        guard let self else { return }
+        self.isSubmitting = false
+        self.applyResult(result)
       }
+    }
+  }
+
+  private func applyResult(_ result: HarnessSetApprovalPolicyResult) {
+    switch result {
+    case .switched:
+      onDismiss?()
+    case .rejected(let reason):
+      lastError = HarnessTextSanitizer.sanitizeErrorMessage(
+        reason, fallback: localization.string(.harnessApprovalPaletteErrorFallback))
+      sync()
+      reconcileSelection()
     }
   }
 

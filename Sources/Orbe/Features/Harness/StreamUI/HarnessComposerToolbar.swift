@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 浮遊コンポーザーカード下部の枠なしゴーストツールバー。
 /// 左はモデル・承認ポリシー・（複数時のみ）セッション、右は `Esc` 中断アーム案内・確認待ち中の予約入力トグル・
-/// 単一アクションボタン（停止／送信）。幅が逼迫したときに譲るのはモデル名だけで、承認ポリシーと右端は潰さない。
+/// 単一アクションボタン（停止／送信。停止は初回接続中と確認待ちの間も出す）。幅が逼迫したときに譲るのはモデル名だけで、承認ポリシーと右端は潰さない。
 struct HarnessComposerToolbar: View {
   let composer: HarnessComposerModel
   let stream: HarnessStreamModel
@@ -49,15 +49,24 @@ struct HarnessComposerToolbar: View {
 
   // MARK: - 左側
 
-  private var modelButton: some View {
+  /// モデルボタンの表記。0 ターン目はドラフトの構成、それ以外は親セッションのモデル。
+  private var modelLabel: String {
+    let unset = localization.string(.harnessStatusModelUnset)
+    if let draft = stream.draftPresentation {
+      guard let kind = draft.kind else { return localization.string(.harnessDraftNoAdapterLabel) }
+      return HarnessSessionPresentation.compactModelLabel(
+        kind: kind, model: draft.effectiveModel, unsetLabel: unset)
+    }
     let root = stream.sessions.first { $0.id == stream.rootSessionId } ?? stream.sessions.first
-    let label =
-      root.map {
-        HarnessSessionPresentation.compactModelLabel(
-          kind: $0.kind, model: $0.model,
-          unsetLabel: localization.string(.harnessStatusModelUnset))
-      } ?? "—"
-    let isHovered = stream.isLive && hovered == .model
+    return root.map {
+      HarnessSessionPresentation.compactModelLabel(
+        kind: $0.kind, model: $0.model, unsetLabel: unset)
+    } ?? "—"
+  }
+
+  private var modelButton: some View {
+    let label = modelLabel
+    let isHovered = stream.canCompose && hovered == .model
     return Button {
       stream.openModelPalette()
     } label: {
@@ -85,7 +94,7 @@ struct HarnessComposerToolbar: View {
       .modifier(GhostButtonChrome(isHovered: isHovered, isOpen: stream.activePopoverKind == .model))
     }
     .buttonStyle(.plain)
-    .disabled(!stream.isLive)
+    .disabled(!stream.canCompose)
     .harnessPopoverAnchor(.model, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .model : (hovered == .model ? nil : hovered) }
   }
@@ -94,7 +103,7 @@ struct HarnessComposerToolbar: View {
     let policy = stream.approvalPolicy
     let label = localization.string(policy.labelKey)
     let isNextTurnWarning = policy != .never && stream.hasUnappliedStrictApprovalDowngrade
-    let isHovered = stream.isLive && hovered == .approvalPolicy
+    let isHovered = stream.canCompose && hovered == .approvalPolicy
     let button = Button {
       stream.openApprovalPolicyPalette()
     } label: {
@@ -111,7 +120,7 @@ struct HarnessComposerToolbar: View {
               Text(verbatim: label)
                 .font(Font.theme.harnessToolbarPill)
                 .foregroundStyle(
-                  stream.isLive ? Color.theme.stateWaiting : Color.theme.harnessTextSubtle)
+                  stream.canCompose ? Color.theme.stateWaiting : Color.theme.harnessTextSubtle)
             } else {
               Text(verbatim: label)
                 .font(Font.theme.harnessToolbarMono)
@@ -128,10 +137,10 @@ struct HarnessComposerToolbar: View {
         }
       }
       .lineLimit(1)
-      .opacity(stream.isLive ? 1 : Theme.Opacity.dormant)
+      .opacity(stream.canCompose ? 1 : Theme.Opacity.dormant)
     }
     .buttonStyle(.plain)
-    .disabled(!stream.isLive)
+    .disabled(!stream.canCompose)
     .harnessPopoverAnchor(.approvalPolicy, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .approvalPolicy : (hovered == .approvalPolicy ? nil : hovered) }
 
@@ -179,7 +188,7 @@ struct HarnessComposerToolbar: View {
       if stream.hasActiveInquiry {
         inquiryComposeToggle
       }
-      if stream.isLive, stream.hasRunningTurn || !stream.inquiries.isEmpty {
+      if stream.canStop {
         stopButton
       } else {
         sendButton
@@ -256,8 +265,7 @@ struct HarnessComposerToolbar: View {
   }
 
   private var sendButton: some View {
-    let isReady =
-      stream.isLive && !composer.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    let isReady = stream.canCompose && composer.hasSubmittableText
     let isHovered = isReady && hovered == .action
     return Button {
       stream.submitComposer()
@@ -287,7 +295,7 @@ struct HarnessComposerToolbar: View {
   }
 
   private func ghostForeground(isHovered: Bool, base: Color) -> Color {
-    guard stream.isLive else { return Color.theme.harnessTextSubtle }
+    guard stream.canCompose else { return Color.theme.harnessTextSubtle }
     return isHovered ? Color.theme.textPrimary : base
   }
 }

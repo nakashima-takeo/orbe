@@ -65,7 +65,10 @@ import SwiftUI
       if overlay != .harnessApprovalPolicyPalette { harnessApprovalPolicyPalette = nil }
       if overlay != .harnessSessionsPalette { harnessSessionsPalette = nil }
       if overlay != .harnessUsagePopover { harnessUsagePopover = nil }
-      if overlay.harnessPopoverKind == nil { harnessPopoverAnchor = nil }
+      if overlay.harnessPopoverKind == nil {
+        harnessPopoverAnchor = nil
+        harnessPopoverFallbackPlacement = .above
+      }
       if overlay != oldValue { onOverlayChange?() }
     }
   }
@@ -91,6 +94,8 @@ import SwiftUI
   var harnessUsagePopover: HarnessUsagePopoverModel?
   /// 開いているハーネスのポップオーバーのアンカー（ウィンドウ座標）。`nil` は未取得（仮置きで描く）。
   var harnessPopoverAnchor: HarnessPopoverAnchorGeometry?
+  /// アンカー未取得時の仮置きの配置（提示元の画面に合わせる）。
+  var harnessPopoverFallbackPlacement: HarnessPopoverPlacement = .above
   /// アップデートの状態モデル（トースト層・変更内容シート・設定パレットが共有する唯一の情報源）。
   /// 提示元（WindowController）が起動時に据える。nil＝アップデート面なし（テスト等）。
   var update: UpdateState?
@@ -263,7 +268,9 @@ struct AppShell: View {
   ) -> some View {
     HarnessAnchoredPopoverOverlay(
       kind: kind, anchor: model.harnessPopoverAnchor,
-      topSafeInset: Chrome.barHeight + Theme.Space.step, onDismiss: onDismiss, content: content)
+      topSafeInset: Chrome.barHeight + Theme.Space.step,
+      fallbackPlacement: model.harnessPopoverFallbackPlacement,
+      onDismiss: onDismiss, content: content)
   }
 }
 

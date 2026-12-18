@@ -50,6 +50,27 @@ struct HarnessAdapterResolver: Sendable {
     return .failure(firstNonMissingError ?? .noAdapterInstalled)
   }
 
+  /// 取得済みのアダプタ診断から、`resolveDefaultKind(settings:)` と同じ規則で既定 CLI を解決する（I/O なし）。
+  static func resolveDefaultKind(
+    from statuses: [HarnessAgentKind: HarnessAdapterStatus],
+    settings: EffectiveSettings
+  ) -> Result<HarnessAgentKind, HarnessAdapterError> {
+    if let configured = settings[SettingKeys.harnessDefaultAgent].flatMap(
+      HarnessAgentKind.init(rawValue:))
+    {
+      return .success(configured)
+    }
+    var firstNonMissingError: HarnessAdapterError?
+    for kind in HarnessAgentKind.allCases {
+      guard let status = statuses[kind] else { continue }
+      if status.isAvailable { return .success(kind) }
+      if let error = status.resolutionError, !error.isMissingAdapter {
+        firstNonMissingError = firstNonMissingError ?? error
+      }
+    }
+    return .failure(firstNonMissingError ?? .noAdapterInstalled)
+  }
+
   /// 子・孫の起動や休眠子の `session/resume` 再接続のたびに最新 `EffectiveSettings` を動的評価する。
   func makeLauncher(
     settingsProvider: @escaping () -> EffectiveSettings

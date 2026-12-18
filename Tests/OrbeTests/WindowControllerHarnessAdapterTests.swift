@@ -62,7 +62,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
   }
 
   /// `openHarnessAdapterSettings` のモーダル保護、`nil`/`.some(kind)` 直接遷移
-  /// （空状態アクション経由含む）、および `pendingAdapterRetryTab` 弱参照解放を守る。
+  /// （初回接続失敗バナーのアクション経由含む）、および `pendingAdapterRetryTab` 弱参照解放を守る。
   func testOpenSettingsModalFocusAndWeakTab() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
@@ -75,7 +75,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
 
     try autoreleasepool {
       let opened = try XCTUnwrap(
-        wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
+        wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!say setup"))
       let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
       let body = try XCTUnwrap(harnessTab.harnessBody)
       pumpMain(until: { !body.isConnecting && body.connectFailure != nil }, "未導入失敗へ到達")
@@ -89,7 +89,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       }
       wc.model.overlay = .none
 
-      // 2. focusing: nil → 一覧先頭、空状態アクション onOpenAdapterSettings(.codex) → .codex 詳細直接遷移。
+      // 2. focusing: nil → 一覧先頭、バナーのアクション onOpenAdapterSettings(.codex) → .codex 詳細直接遷移。
       wc.openHarnessAdapterSettings(focusing: nil, sourceTab: harnessTab)
       XCTAssertEqual(wc.presentedOverlay, .settingsPalette)
       let ctrl = try XCTUnwrap(
@@ -179,9 +179,10 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. 背景タブ（無関係）と前面タブ（firstInput 付き）をともに claude 未導入で停止させる。
+    // 1. 背景タブ（無関係）と前面タブを、ともに初回入力付きで起動して claude 未導入で停止させる。
     let bgOpened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: false))
+      wc.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say background", selects: false))
     let fgOpened = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say auto-reconnected", selects: true))
@@ -199,12 +200,13 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     // 2. 空状態から設定パレットを開き（pendingAdapterRetryTab === activeTab）、既定 CLI を codex へ変更。
     wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: fgTab)
     wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "codex"), scope: .global)
-    // claude コマンドを入れても最新既定は codex なので発火しない（過去 missingKind に引きずられない）。
+    // 未明示の CLI は最新既定の codex へそろい、失敗表示も codex 未導入へ変わる。claude コマンドを入れても
+    // 最新既定は codex なので発火しない（過去 missingKind に引きずられない）。
     wc.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
       scope: .global)
     nextTurn()
-    XCTAssertEqual(fgBody.connectFailure, .adapterNotInstalled(.claude))
+    XCTAssertEqual(fgBody.connectFailure, .adapterNotInstalled(.codex))
     XCTAssertTrue(wc.pendingAdapterRetryTab === fgTab, "自動再接続の発火前は遷移元タブを保持")
 
     // 3. 実 coordinator 経由で codex を導入完了 → 前面タブのみ自動再接続・firstInput 送信・パレット維持。
@@ -227,8 +229,10 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     XCTAssertEqual(
       wc.harnessAdapterCoordinator.noticeByKind[.codex],
       .installed(HarnessSemVer(major: 0, minor: 10, patch: 0), autoRetried: true))
+    XCTAssertFalse(bgBody.isConnecting, "無関係な背景タブは自動再接続しない")
+    XCTAssertNil(bgBody.connectFailure, "原因が解消した背景タブは失敗表示を解いてドラフトへ戻る")
     XCTAssertEqual(
-      bgBody.connectFailure, .adapterNotInstalled(.claude), "無関係な背景タブは自動再接続しない")
+      bgBody.hostView.streamModel?.composer.draft, "!say background", "送らずに入力欄へ残す")
   }
 
   /// `.saved` の固定種別照合（`harness-default-agent`・別種別変更非トリガ）と、
@@ -314,12 +318,12 @@ extension WindowControllerHarnessAdapterTests {
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil, selects: true))
+      wc.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "終了ガード確認", selects: true))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
-    pumpMain(
-      until: { !body.isConnecting && body.connectFailure == .adapterNotInstalled(.codex) },
-      "codex 未導入停止")
+    XCTAssertFalse(body.isConnecting, "未導入の既定 CLI は接続中を経由せず同期で失敗する")
+    XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
 
     wc.beginTerminationGuard()
     XCTAssertTrue(
@@ -329,13 +333,13 @@ extension WindowControllerHarnessAdapterTests {
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
       scope: .global)
     XCTAssertFalse(
-      wc.retryEligibleHarnessTabsAfterAdapterChange(.adapterAvailable(.codex)),
+      wc.reconcileHarnessTabsAfterChange(.adapterAvailable(.codex)),
       "終了ガード後は自動再接続を遮断")
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
   }
 
   /// 設定パレット表示中に別 workspace へ切り替えた場合、開封時 workspace に固定されたスキル入力欄挿入は
-  /// 切替先のライブハーネスタブへ越境挿入しない。
+  /// 切替先の入力可能なハーネスタブ（0 ターン目ドラフト）へ越境挿入しない。
   func testSettingsPaletteBlocksCrossWorkspaceComposerInsertion() throws {
     let dirB = TestScratch.caseDir.appendingPathComponent("ws-insert-b", isDirectory: true)
     try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
@@ -357,10 +361,8 @@ extension WindowControllerHarnessAdapterTests {
       wc.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: nil))
     let bodyA = try XCTUnwrap(wc.controlResolveTab(tabA.tabId)?.harnessBody)
     let bodyB = try XCTUnwrap(wc.controlResolveTab(tabB.tabId)?.harnessBody)
-    pumpMain(
-      until: {
-        if case .live = bodyA.binding, case .live = bodyB.binding { true } else { false }
-      }, "両 WS のハーネスタブが接続完了")
+    XCTAssertNotNil(bodyA.draftConfig, "前提: WS-A のハーネスタブはドラフトで待つ")
+    XCTAssertNotNil(bodyB.draftConfig, "前提: WS-B のハーネスタブはドラフトで待つ")
 
     wc.switchWorkspace(to: 0)
     wc.showSettingsPalette()
@@ -368,7 +370,7 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(ctx.canInsertIntoComposer())
 
     wc.switchWorkspace(to: 1)
-    XCTAssertTrue(wc.canInsertIntoActiveHarnessComposer, "前提: 切替先 WS-B もライブ入力可能")
+    XCTAssertTrue(wc.canInsertIntoActiveHarnessComposer, "前提: 切替先 WS-B のドラフトも入力可能")
     XCTAssertFalse(ctx.canInsertIntoComposer(), "開封時 WS-A 以外へ切り替わったら挿入不可")
     XCTAssertFalse(ctx.insertIntoComposer("/skill "))
     XCTAssertEqual(bodyB.hostView.streamModel?.composer.draft, "")

@@ -2,12 +2,29 @@ import Foundation
 
 /// モデルポップオーバーが読む切替対象の現在状態。
 struct HarnessModelTargetState: Equatable, Sendable {
-  let currentKind: HarnessAgentKind
+  /// 現在の CLI（ドラフトで全 CLI が利用不可なら `nil`）。
+  let currentKind: HarnessAgentKind?
   let currentModel: String?
+  /// 現在のモデルが明示指定か（ライブは常に `true`。ドラフトで CLI の既定モデルに従っているときは `false`）。
+  let currentModelIsExplicit: Bool
   /// 同一 CLI 内の切替も止める拒否理由（Stage 1）。
   let modelSwitchBlocker: HarnessModelSwitchBlocker?
   /// 別 CLI への親ハンドオフだけを止める拒否理由（Stage 2 を含む上位集合）。
   let parentHandoffBlocker: HarnessParentHandoffBlocker?
+
+  init(
+    currentKind: HarnessAgentKind?,
+    currentModel: String?,
+    currentModelIsExplicit: Bool = true,
+    modelSwitchBlocker: HarnessModelSwitchBlocker?,
+    parentHandoffBlocker: HarnessParentHandoffBlocker?
+  ) {
+    self.currentKind = currentKind
+    self.currentModel = currentModel
+    self.currentModelIsExplicit = currentModelIsExplicit
+    self.modelSwitchBlocker = modelSwitchBlocker
+    self.parentHandoffBlocker = parentHandoffBlocker
+  }
 }
 
 /// モデルポップオーバーで確定した切替先。
@@ -21,16 +38,30 @@ enum HarnessModelTargetResult: Equatable, Sendable {
   case rejected(String)
 }
 
+/// モデルの切替の適用口。ライブ会話は非同期（ACP への要求）、ドラフトは同期（構成の書き換えだけ）。
+@MainActor
+enum HarnessModelTargetApply {
+  case sync((HarnessModelTargetSelection) -> HarnessModelTargetResult)
+  case async((HarnessModelTargetSelection) async -> HarnessModelTargetResult)
+}
+
+/// 承認ポリシーの切替の適用口。ライブ会話は非同期、ドラフトは同期。
+@MainActor
+enum HarnessApprovalPolicyTargetApply {
+  case sync((HarnessApprovalPolicy) -> HarnessSetApprovalPolicyResult)
+  case async((HarnessApprovalPolicy) async -> HarnessSetApprovalPolicyResult)
+}
+
 /// モデルポップオーバーの接続口。ライブ会話と 0 ターン目ドラフトが同じ形で実装する。
 @MainActor
 struct HarnessModelPaletteTarget {
   /// 現在状態（`nil` は対象が消えた＝ポップオーバーを閉じる）。
   let readState: () -> HarnessModelTargetState?
-  /// 開封時 1 回だけ呼ぶ、全 3 CLI のアダプタ診断付きカタログ取得。
-  let loadCatalog: () -> HarnessModelCatalogSnapshot
-  /// ライブ追従で呼ぶ、I/O を伴わない候補だけの再解決。
-  let refreshOptions: () -> [HarnessAgentKind: HarnessModelCatalogResolvedOptions]
-  let applySelection: (HarnessModelTargetSelection) async -> HarnessModelTargetResult
+  /// 開封時に 1 回だけ取得した、全 3 CLI のアダプタ診断付きカタログ。
+  let initialCatalog: HarnessModelCatalogSnapshot
+  /// 追従で呼ぶ、I/O を伴わないカタログの組み直し（候補・既定・現在の CLI）。
+  let refreshCatalog: () -> HarnessModelCatalogSnapshot
+  let applySelection: HarnessModelTargetApply
   let openAdapterSettings: (HarnessAgentKind) -> Void
   let usageStore: HarnessUsageStore?
   let previewNow: Date?
@@ -38,7 +69,8 @@ struct HarnessModelPaletteTarget {
 }
 
 struct HarnessApprovalPolicyTargetState: Equatable, Sendable {
-  let kind: HarnessAgentKind
+  /// 対象の CLI（ドラフトで全 CLI が利用不可なら `nil`）。
+  let kind: HarnessAgentKind?
   let currentPolicy: HarnessApprovalPolicy
   let blocker: HarnessApprovalPolicySwitchBlocker?
   let hasRunningNextTurnApprovalSession: Bool
@@ -48,7 +80,7 @@ struct HarnessApprovalPolicyTargetState: Equatable, Sendable {
 @MainActor
 struct HarnessApprovalPolicyPaletteTarget {
   let readState: () -> HarnessApprovalPolicyTargetState?
-  let applyPolicy: (HarnessApprovalPolicy) async -> HarnessSetApprovalPolicyResult
+  let applyPolicy: HarnessApprovalPolicyTargetApply
 }
 
 struct HarnessUsageTargetState: Equatable, Sendable {
@@ -72,13 +104,18 @@ struct HarnessUsageTarget {
 }
 
 extension HarnessUsageTarget {
-  /// ハーネス画面の閲覧中セッション（ライブ・過去ログ閲覧の双方）を基準にした接続口。
+  /// ハーネス画面の閲覧中セッション（ライブ・過去ログ閲覧の双方）か、0 ターン目のドラフト構成を基準にした接続口。
   static func fromStream(_ stream: HarnessStreamModel) -> HarnessUsageTarget {
     HarnessUsageTarget(
       readState: { [weak stream] in
         guard let stream else {
           return HarnessUsageTargetState(
             activeKind: nil, activeModel: nil, contextUsage: nil, location: nil)
+        }
+        if let draft = stream.draftPresentation {
+          return HarnessUsageTargetState(
+            activeKind: draft.kind, activeModel: draft.effectiveModel, contextUsage: nil,
+            location: stream.workingLocation)
         }
         let summary =
           stream.sessions.first { $0.id == stream.activeDisplayedSessionId }
@@ -92,113 +129,6 @@ extension HarnessUsageTarget {
       },
       usageStore: stream.usageStore,
       previewNow: stream.previewNow
-    )
-  }
-}
-
-/// ハーネス画面が開封時と同じハブへライブ接続している間だけ、そのハブを返す（非ライブ化・差し替え・閉鎖で `nil`）。
-@MainActor
-private func boundLiveHub(_ stream: HarnessStreamModel?, _ hub: HarnessHub?) -> HarnessHub? {
-  guard let hub, !hub.closing, stream?.liveHub === hub else { return nil }
-  return hub
-}
-
-extension HarnessModelPaletteTarget {
-  /// ハーネス画面の稼働中ハブへ接続する。同一 CLI はモデル切替、別 CLI は親ハンドオフへ委譲する。
-  static func live(
-    stream: HarnessStreamModel,
-    hub: HarnessHub,
-    runtime: HarnessRuntime,
-    settings: @escaping () -> EffectiveSettings,
-    openAdapterSettings: @escaping (HarnessAgentKind) -> Void
-  ) -> HarnessModelPaletteTarget {
-    HarnessModelPaletteTarget(
-      readState: { [weak stream, weak hub] in
-        guard let hub = boundLiveHub(stream, hub) else { return nil }
-        let root = hub.sessionSnapshot(id: "s1")
-        return HarnessModelTargetState(
-          currentKind: root?.kind ?? hub.rootSession.kind,
-          currentModel: root?.model ?? hub.modelChoice(forSession: "s1")?.currentValue,
-          modelSwitchBlocker: hub.modelSwitchBlocker,
-          parentHandoffBlocker: hub.parentHandoffBlocker
-        )
-      },
-      loadCatalog: { [weak hub, weak runtime] in
-        guard let runtime else {
-          return HarnessModelCatalog.build(
-            settings: settings(), adapterStatuses: [:], resolvedOptions: [:])
-        }
-        return runtime.modelCatalog(settings: settings(), currentHub: hub)
-      },
-      refreshOptions: { [weak hub, weak runtime] in
-        guard let runtime else { return [:] }
-        var resolved: [HarnessAgentKind: HarnessModelCatalogResolvedOptions] = [:]
-        for kind in HarnessAgentKind.allCases {
-          resolved[kind] = HarnessModelCatalog.resolveOptions(
-            for: kind, hubRegistry: runtime.hubRegistry, currentHub: hub)
-        }
-        return resolved
-      },
-      applySelection: { [weak stream, weak hub] selection in
-        guard let hub = boundLiveHub(stream, hub) else {
-          return .rejected(HarnessParentHandoffBlocker.closing.message)
-        }
-        return await applyLiveSelection(selection, hub: hub)
-      },
-      openAdapterSettings: openAdapterSettings,
-      usageStore: runtime.usageStore,
-      previewNow: nil,
-      isDraft: false
-    )
-  }
-
-  private static func applyLiveSelection(
-    _ selection: HarnessModelTargetSelection,
-    hub: HarnessHub
-  ) async -> HarnessModelTargetResult {
-    let rootKind = hub.rootSession.kind
-    guard selection.kind == rootKind else {
-      switch await hub.handoffRoot(to: selection.kind, model: selection.model) {
-      case .switched(let kind, let model): return .switched(kind: kind, model: model)
-      case .rejected(let reason): return .rejected(reason)
-      }
-    }
-    let requested: String?
-    switch selection.model {
-    case .explicit(let id): requested = id
-    case .defaultModel(let id): requested = id
-    }
-    guard let requested else {
-      return .switched(kind: rootKind, model: hub.sessionSnapshot(id: "s1")?.model)
-    }
-    switch await hub.setModel(requested) {
-    case .switched(let model): return .switched(kind: rootKind, model: model)
-    case .rejected(let reason): return .rejected(reason)
-    }
-  }
-}
-
-extension HarnessApprovalPolicyPaletteTarget {
-  /// ハーネス画面の稼働中ハブの承認ポリシーへ接続する。
-  static func live(stream: HarnessStreamModel, hub: HarnessHub)
-    -> HarnessApprovalPolicyPaletteTarget
-  {
-    HarnessApprovalPolicyPaletteTarget(
-      readState: { [weak stream, weak hub] in
-        guard let hub = boundLiveHub(stream, hub) else { return nil }
-        return HarnessApprovalPolicyTargetState(
-          kind: hub.sessionSnapshot(id: "s1")?.kind ?? hub.rootSession.kind,
-          currentPolicy: hub.approvalPolicy,
-          blocker: hub.approvalPolicySwitchBlocker,
-          hasRunningNextTurnApprovalSession: hub.hasRunningNextTurnApprovalSession
-        )
-      },
-      applyPolicy: { [weak stream, weak hub] policy in
-        guard let hub = boundLiveHub(stream, hub) else {
-          return .rejected(HarnessParentHandoffBlocker.closing.message)
-        }
-        return await hub.setApprovalPolicy(policy)
-      }
     )
   }
 }

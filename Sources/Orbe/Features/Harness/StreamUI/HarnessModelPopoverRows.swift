@@ -1,60 +1,5 @@
 import Foundation
 
-/// 統合モデルポップオーバーの 1 行。
-struct HarnessModelPopoverRow: Identifiable, Equatable {
-  enum Action: Equatable {
-    /// 現在選択中と同じ行（確定しても切り替えず閉じる）。
-    case closeCurrent
-    case select(HarnessModelTargetSelection)
-    case openSettings(HarnessAgentKind)
-  }
-
-  enum Style: Equatable {
-    /// モデル ID を等幅で示す候補行。
-    case model
-    /// 既定モデルで開始・任意 ID 指定などの案内文行。
-    case phrase
-    /// アダプタ未導入・設定エラーの警告行。
-    case setup
-    /// 選べない案内行。
-    case info
-  }
-
-  let id: String
-  let kind: HarnessAgentKind
-  let style: Style
-  let label: String
-  let trailing: String?
-  let isCurrent: Bool
-  let showsDefaultBadge: Bool
-  let action: Action?
-  let isEnabled: Bool
-  /// 開封時・絞り込み時の初期選択に置いてよい行か。
-  let isAutoSelectable: Bool
-}
-
-/// 1 CLI 分の見出しと行。
-struct HarnessModelPopoverSection: Identifiable, Equatable {
-  let kind: HarnessAgentKind
-  /// 別 CLI への切替だけを止める理由（見出し右端に出す）。
-  let blockReason: String?
-  /// 見出し右端の使用量を代表プールで示すか。
-  let showsQuota: Bool
-  /// 代表プールの選択に使うモデル。
-  let quotaModel: String?
-  let rows: [HarnessModelPopoverRow]
-
-  var id: HarnessAgentKind { kind }
-}
-
-struct HarnessModelPopoverContent: Equatable {
-  let sections: [HarnessModelPopoverSection]
-  /// 全 CLI で行が無いときの案内。
-  let emptyMessage: String?
-
-  var rows: [HarnessModelPopoverRow] { sections.flatMap(\.rows) }
-}
-
 /// カタログ・現在状態・検索語から統合モデルポップオーバーの行を組み立てる純粋ビルダー。
 enum HarnessModelPopoverRows {
   struct Input {
@@ -218,7 +163,9 @@ private struct Builder {
     let enabled = modelRowsEnabled(kind)
     let isDraftCurrent = input.isDraft && state.currentKind == kind
     var rows: [HarnessModelPopoverRow] = []
-    if isDraftCurrent, let current = state.currentModel, matches(kind, current) {
+    if isDraftCurrent, state.currentModelIsExplicit, let current = state.currentModel,
+      matches(kind, current)
+    {
       rows.append(
         HarnessModelPopoverRow(
           id: "\(kind.rawValue)/current", kind: kind, style: .model,
@@ -230,7 +177,7 @@ private struct Builder {
       input.isDraft ? .harnessModelPopoverDraftDefault : .harnessModelPopoverStartDefault,
       kind.rawValue)
     if listsWholeSection(kind) || matches(kind, defaultLabel, entry.defaultModel) {
-      let isCurrent = isDraftCurrent && state.currentModel == nil
+      let isCurrent = isDraftCurrent && !state.currentModelIsExplicit
       rows.append(
         HarnessModelPopoverRow(
           id: "\(kind.rawValue)/default", kind: kind, style: .phrase, label: defaultLabel,
@@ -264,21 +211,7 @@ private struct Builder {
     let kind = entry.kind
     let enabled = modelRowsEnabled(kind)
     let current = kind == state.currentKind ? state.currentModel : nil
-    var rows: [HarnessModelPopoverRow] = []
-    if !entry.isCurrentRoot, let defaultModel = entry.defaultModel,
-      !entry.options.contains(where: { $0.value == defaultModel }),
-      matches(kind, defaultModel)
-    {
-      let isCurrent = current == defaultModel
-      rows.append(
-        HarnessModelPopoverRow(
-          id: "\(kind.rawValue)/default", kind: kind, style: .model,
-          label: HarnessTextSanitizer.sanitizeTitle(defaultModel, limit: 120), trailing: nil,
-          isCurrent: isCurrent, showsDefaultBadge: entry.isDefaultAgent,
-          action: isCurrent
-            ? .closeCurrent : .select(.init(kind: kind, model: .defaultModel(defaultModel))),
-          isEnabled: enabled, isAutoSelectable: true))
-    }
+    var rows = customRows(entry, current: current, enabled: enabled)
     for option in filtered(entry.options, kind: kind) {
       let isCurrent = current == option.value
       rows.append(
@@ -289,6 +222,54 @@ private struct Builder {
           action: isCurrent
             ? .closeCurrent : .select(.init(kind: kind, model: .explicit(option.value))),
           isEnabled: enabled, isAutoSelectable: true))
+    }
+    return rows
+  }
+
+  /// 候補一覧に無い既定モデル（設定由来）と、ドラフトで明示指定した候補外のモデルの行。
+  /// 両者が同じ ID なら 1 行にまとめる。既定モデルの行は、ライブ・ドラフトとも既定モデルとして適用する。
+  private func customRows(
+    _ entry: HarnessModelCatalogEntry,
+    current: String?,
+    enabled: Bool
+  ) -> [HarnessModelPopoverRow] {
+    let kind = entry.kind
+    let isListed = { (id: String) in entry.options.contains { $0.value == id } }
+    let customDefaultId = entry.defaultModel.flatMap {
+      !entry.isCurrentRoot && !isListed($0) ? $0 : nil
+    }
+    let customDraftCurrentId = state.currentModel.flatMap {
+      input.isDraft && state.currentKind == kind && state.currentModelIsExplicit && !isListed($0)
+        ? $0 : nil
+    }
+    func row(
+      _ slot: String, _ modelId: String, _ isCurrent: Bool, _ badge: Bool,
+      _ action: HarnessModelPopoverRow.Action
+    ) -> HarnessModelPopoverRow {
+      HarnessModelPopoverRow(
+        id: "\(kind.rawValue)/\(slot)", kind: kind, style: .model,
+        label: HarnessTextSanitizer.sanitizeTitle(modelId, limit: 120), trailing: nil,
+        isCurrent: isCurrent, showsDefaultBadge: badge, action: action,
+        isEnabled: enabled, isAutoSelectable: true)
+    }
+    if let customDefaultId, customDefaultId == customDraftCurrentId {
+      guard matches(kind, customDefaultId) else { return [] }
+      return [row("default", customDefaultId, true, entry.isDefaultAgent, .closeCurrent)]
+    }
+    var rows: [HarnessModelPopoverRow] = []
+    if let customDraftCurrentId, matches(kind, customDraftCurrentId) {
+      rows.append(row("current", customDraftCurrentId, true, false, .closeCurrent))
+    }
+    if let customDefaultId, matches(kind, customDefaultId) {
+      let isCurrent =
+        input.isDraft
+        ? state.currentKind == kind && !state.currentModelIsExplicit
+        : current == customDefaultId
+      rows.append(
+        row(
+          "default", customDefaultId, isCurrent, entry.isDefaultAgent,
+          isCurrent
+            ? .closeCurrent : .select(.init(kind: kind, model: .defaultModel(customDefaultId)))))
     }
     return rows
   }

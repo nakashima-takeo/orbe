@@ -36,6 +36,8 @@ final class HarnessModelPaletteModel {
   var makeDetachedResultRoute: (() -> (HarnessModelTargetResult) -> Void)?
 
   @ObservationIgnored private let localization: LocalizationStore
+  /// 同期の適用中か（適用が起こす投影の更新から `sync()` へ再入させない）。
+  @ObservationIgnored private var isApplyingSync = false
 
   /// 対象が既に消えている（`readState() == nil`）ときは `nil`。
   init?(
@@ -50,7 +52,7 @@ final class HarnessModelPaletteModel {
     self.target = target
     self.localization = localization
     self.state = state
-    self.catalog = target.loadCatalog()
+    self.catalog = target.initialCatalog
     rebuild(.initial)
   }
 
@@ -74,24 +76,14 @@ final class HarnessModelPaletteModel {
 
   func focus() { focusToken &+= 1 }
 
-  /// 対象の状態とライブ候補へ追従する（開封時に取ったアダプタ診断と既定は保つ）。
+  /// 対象の状態とカタログ（候補・既定・現在の CLI）へ追従する。
   func sync() {
+    guard !isApplyingSync else { return }
     guard let next = target.readState() else {
       onDismiss?()
       return
     }
-    let options = target.refreshOptions()
-    let currentRootKind: HarnessAgentKind? = target.isDraft ? nil : next.currentKind
-    let entries = catalog.entries.map { entry in
-      HarnessModelCatalogEntry(
-        kind: entry.kind, adapterStatus: entry.adapterStatus,
-        resolvedOptions: options[entry.kind] ?? entry.resolvedOptions,
-        defaultModel: entry.defaultModel, isDefaultAgent: entry.isDefaultAgent,
-        isCurrentRoot: entry.kind == currentRootKind)
-    }
-    let nextCatalog = HarnessModelCatalogSnapshot(
-      entries: entries, configuredDefaultAgent: catalog.configuredDefaultAgent,
-      resolvedDefaultAgent: catalog.resolvedDefaultAgent)
+    let nextCatalog = target.refreshCatalog()
     guard next != state || nextCatalog != catalog else { return }
     state = next
     catalog = nextCatalog
@@ -150,7 +142,22 @@ final class HarnessModelPaletteModel {
   }
 
   private func submit(_ selection: HarnessModelTargetSelection) {
-    let apply = target.applySelection
+    switch target.applySelection {
+    case .sync(let apply):
+      lastError = nil
+      isApplyingSync = true
+      let result = apply(selection)
+      isApplyingSync = false
+      applyExternalResult(result)
+    case .async(let apply):
+      submitAsync(selection, apply: apply)
+    }
+  }
+
+  private func submitAsync(
+    _ selection: HarnessModelTargetSelection,
+    apply: @escaping (HarnessModelTargetSelection) async -> HarnessModelTargetResult
+  ) {
     let detached = makeDetachedResultRoute?()
     submittingKind = selection.kind
     lastError = nil
@@ -191,18 +198,21 @@ final class HarnessModelPaletteModel {
     let rows = content.rows
     let enabled = rows.filter { $0.isEnabled && $0.action != nil }
     let firstAuto = enabled.first(where: \.isAutoSelectable)?.id
+    // ドラフトで現在行が無い（未導入・既定未設定の CLI を選択中）ときは選択なしで開き、他の CLI へ誤って確定させない。
+    let restingSelection =
+      enabled.first(where: \.isCurrent)?.id ?? (target.isDraft ? nil : firstAuto)
     switch mode {
     case .initial:
-      selection.value = enabled.first(where: \.isCurrent)?.id ?? firstAuto
+      selection.value = restingSelection
     case .queryChange:
-      selection.value = firstAuto
+      selection.value = query.isEmpty ? restingSelection : firstAuto
     case .preserve:
       // 切替中は全行が止まるが、拒否されたら同じ候補を再送信できるよう確定した行に選択を残す。
       let keepsAnchor = isSubmitting ? rows : enabled
       if let anchor, keepsAnchor.contains(where: { $0.id == anchor }) {
         selection.restore(anchor)
       } else {
-        selection.restore(enabled.first(where: \.isCurrent)?.id ?? firstAuto)
+        selection.restore(restingSelection)
       }
     }
   }
