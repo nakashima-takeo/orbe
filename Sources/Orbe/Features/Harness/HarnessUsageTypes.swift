@@ -62,11 +62,6 @@ struct HarnessQuotaWindow: Equatable, Sendable {
   }
 
   var isExhausted: Bool { status == .exceeded || (usedFraction ?? 0) >= 1.0 }
-
-  func reaches(thresholdPercent: Int) -> Bool {
-    guard thresholdPercent < 100 else { return isExhausted }
-    return status == .exceeded || (usedPercent ?? 0) >= thresholdPercent
-  }
 }
 
 /// 1 つの枠グループ（例: `claude` の基本枠 `plan`、モデル別週間枠、`agy` の Gemini 系・他社系）。
@@ -161,8 +156,6 @@ struct HarnessOverageQuota: Equatable, Sendable {
   let availability: HarnessOverageAvailability
   let isUnlimited: Bool
   let meters: [HarnessOverageMeter]
-
-  var isUsable: Bool { availability == .available }
 }
 
 /// 1 モデルに効く全プールの積で見た上限到達の評価。
