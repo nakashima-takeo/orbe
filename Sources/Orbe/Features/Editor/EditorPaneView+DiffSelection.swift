@@ -87,16 +87,11 @@ extension EditorPaneView {
       } else {
         amount = 0
       }
-      selectionScrollAmount = amount
-      if amount > 0 { list.stack.adjustScroll(by: amount) }
+      list.compensateSelectionScroll(by: amount)
     case .disappear:
-      let remembered = selectionScrollAmount
-      selectionScrollAmount = nil
-      if let remembered, remembered > 0 {
-        list.stack.adjustScroll(by: -remembered)
-      }
+      list.revertSelectionScroll()
     case .reset:
-      selectionScrollAmount = nil
+      list.forgetSelectionScroll()
     case nil:
       break
     }

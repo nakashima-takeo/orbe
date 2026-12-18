@@ -21,7 +21,7 @@ extension EditorDiffStageTests {
     stack.place.flush()
     pumpMain(until: { list.prepared[keyB]?.isCaughtUp == true }, "b 準備")
     try toggleLineSelection(in: list, key: keyB, line: 10)
-    XCTAssertEqual(pane.selectionScrollAmount, Theme.Layout.editorDiffSelectionBanner)
+    XCTAssertEqual(list.selectionScroll, Theme.Layout.editorDiffSelectionBanner)
     stack.scroll(toSection: AnyHashable(keyC))
     stack.place.flush()
     pumpMain(until: { list.prepared[keyC]?.isCaughtUp == true }, "c 準備")
@@ -35,7 +35,7 @@ extension EditorDiffStageTests {
     list.setCollapsed(true, of: keyB)
     stack.place.flush()
     XCTAssertNil(list.lineSelection)
-    XCTAssertNil(pane.selectionScrollAmount)
+    XCTAssertNil(list.selectionScroll)
     XCTAssertTrue(pane.selectionBannerHost.isHidden)
     XCTAssertEqual(
       paneY(of: keyC, in: pane, stack: stack), beforeCollapsePaneTopC, accuracy: 1.5,
@@ -47,7 +47,7 @@ extension EditorDiffStageTests {
     stack.place.flush()
     pumpMain(until: { list.prepared[keyB]?.isCaughtUp == true }, "b 再準備")
     try toggleLineSelection(in: list, key: keyB, line: 10)
-    XCTAssertEqual(pane.selectionScrollAmount, Theme.Layout.editorDiffSelectionBanner)
+    XCTAssertEqual(list.selectionScroll, Theme.Layout.editorDiffSelectionBanner)
     let indexCAfterReopen = try XCTUnwrap(stack.index(of: AnyHashable(keyC)))
     stack.placePosition(SIMD2(0, stack.geometry.top(indexCAfterReopen) + 60))
     stack.place.flush()
@@ -55,11 +55,34 @@ extension EditorDiffStageTests {
     list.setFiles([keyA, keyC])
     stack.place.flush()
     XCTAssertNil(list.lineSelection)
-    XCTAssertNil(pane.selectionScrollAmount)
+    XCTAssertNil(list.selectionScroll)
     XCTAssertTrue(pane.selectionBannerHost.isHidden)
     XCTAssertEqual(
       paneY(of: keyC, in: pane, stack: stack), beforeDropPaneTopC, accuracy: 1.5,
       "ファイル脱落でも anchorShift とバナー消失補正が合成され c.txt の画面内位置が静止する")
+  }
+
+  /// 行選択のバナーの分の補正が掛かった状態で、一覧から個別へ入って一覧へ戻ると、一覧はバナーが出る前の位置に戻る。
+  func testEnteringASingleDiffDuringLineSelectionAndReturningKeepsTheListPosition() throws {
+    let fixture = try makeThreeFileChangesList()
+    let (pane, list, stack) = (fixture.pane, fixture.list, fixture.stack)
+    let keyA = fixture.keys[0]
+    stack.placePosition(SIMD2(0, 200))
+    stack.place.flush()
+    let before = stack.verticalPosition
+    try toggleLineSelection(in: list, key: keyA, line: 10)
+    XCTAssertEqual(
+      stack.verticalPosition, before + Theme.Layout.editorDiffSelectionBanner, accuracy: 1.0,
+      "前提: バナーの分の補正が掛かる")
+
+    pane.headerDidPress(keyA, .path)
+    XCTAssertFalse(pane.diffList === list, "前提: 個別へ入った")
+    pane.headerDidPress(keyA, .back)
+    pane.layoutSubtreeIfNeeded()
+    stack.place.flush()
+    XCTAssertIdentical(pane.diffList, list, "前提: 入ってきた一覧へ戻る")
+    XCTAssertNil(list.selectionScroll)
+    XCTAssertEqual(stack.verticalPosition, before, accuracy: 1.0, "バナーが出る前の位置に戻る")
   }
 
   /// `remake` で選択解除されたときは補正記憶を破棄し逆スクロール補正しない。
@@ -70,12 +93,12 @@ extension EditorDiffStageTests {
     stack.placePosition(SIMD2(0, 200))
     stack.place.flush()
     try toggleLineSelection(in: list, key: keyA, line: 10)
-    XCTAssertEqual(pane.selectionScrollAmount, Theme.Layout.editorDiffSelectionBanner)
+    XCTAssertEqual(list.selectionScroll, Theme.Layout.editorDiffSelectionBanner)
     let beforeRemakeY = stack.verticalPosition
     XCTAssertTrue(list.remake(keyA))
     stack.place.flush()
     XCTAssertNil(list.lineSelection)
-    XCTAssertNil(pane.selectionScrollAmount)
+    XCTAssertNil(list.selectionScroll)
     XCTAssertEqual(stack.verticalPosition, beforeRemakeY, accuracy: 2.0)
   }
 

@@ -106,6 +106,9 @@ final class EditorDiffList {
   let usesActionGutter: Bool
   /// 一覧全体で単一の変更行選択状態。
   var lineSelection: DiffLineSelection?
+  /// 変更行選択のバナーが出たときに、見えている行を保つため並びの縦の位置へ足した補正量（pt。足していなければ nil）。
+  /// バナーが消えるときと、並びが本体から外れるとき（バナーの無い枠で出し直す）に戻す（→ `EditorDiffList+Stage`）。
+  var selectionScroll: CGFloat?
   /// 区画ごとの直近の進捗リング進捗比キャッシュ（変化したときだけ見出しを描き直す）。
   var progressCache: [EditorDiff.Key: DiffStageProgress] = [:]
   /// 誤破棄防止が張りうる直近の見出し（非表示・終了時に O(1) で解除する）。
@@ -219,14 +222,16 @@ final class EditorDiffList {
     perform { (layout.leftWidth, layout.rightWidth) = (widths.left, widths.right) }
   }
 
-  /// 見せるのをやめる——変更行選択を解除し、全部の区画の中身を空きにして面を並びから外し（借りた文書の面は文書の並びへ返す。
-  /// 位置と区画の高さは面の並びに残る）、用意している差分 1 つを見せるのをやめさせる。
+  /// 見せるのをやめる——変更行選択を解除してバナーの分の補正を位置から戻し、全部の区画の中身を空きにして面を並びから外し
+  /// （借りた文書の面は文書の並びへ返す。位置と区画の高さは面の並びに残る）、用意している差分 1 つを見せるのをやめさせる。
+  /// 並びは次に本体へ出すときバナーの無い枠に置かれるので、補正を戻しておけば、離れる前に見えていた行がそのまま出る。
   func dismiss() {
     guard presented != nil else { return }
     guardedHeader?.cancelDiscardGuard()
     guardedHeader = nil
     let hadSelection = lineSelection != nil
     lineSelection = nil
+    revertSelectionScroll()
     perform {
       presented = nil
       if hadSelection { update() }
