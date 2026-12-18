@@ -31,11 +31,12 @@ extension WindowControllerHarnessSettingsTests {
           cwd: repo.root, workspaceId: wc.current.id, workspaceRootPath: repo.root,
           kind: .claude, store: wc.harnessConversationStore))
     }
-    wc.harnessHubRegistry.updateModelCache(
+    wc.harnessHubRegistry.commitModelCache(
       kind: .claude,
       choice: HarnessModelChoice(
         configId: "model", currentValue: "stale-cached-model",
-        options: [HarnessACPSelectOption(value: "stale-cached-model", name: "Stale Cached")]))
+        options: [HarnessACPSelectOption(value: "stale-cached-model", name: "Stale Cached")]),
+      origin: .acp)
 
     wc.showSettingsPalette()
     let palette = try XCTUnwrap(wc.model.settingsPalette)

@@ -249,7 +249,8 @@ extension HarnessStreamStateAndMappingTests {
     let loc = LocalizationStore(language: .ja)
     XCTAssertEqual(connLog.main.resolve(with: loc), "acp 1 / mod")
     XCTAssertEqual(toolLog.main.resolve(with: loc), "edit  src/evil .swift")
-    XCTAssertEqual(agentLog.main.resolve(with: loc), "s2  r · claude / claude-opus-4-6")
+    XCTAssertEqual(agentLog.main.resolve(with: loc), "s2  r")
+    XCTAssertEqual(agentLog.modelPair?.plainText, "opus-4-6 (claude)")
     XCTAssertEqual(
       agentLog.note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "grp red")]),

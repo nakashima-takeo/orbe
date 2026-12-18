@@ -50,7 +50,7 @@ final class HarnessStandaloneUsageProviderTests: OrbeTestCase {
   func testExchangeLoadsQuotaAndTreatsMissingCapabilityOrEmptyPoolsAsUnavailable() throws {
     let provider = makeProvider()
     guard
-      case .loaded(let pools) = try probe(
+      case .loaded(let pools, _) = try probe(
         provider, command: fakeCommand(["--quota-json", Self.codexQuotaJSON]))
     else {
       return XCTFail("quota/status の応答を使用量として読む")

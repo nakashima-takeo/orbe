@@ -57,6 +57,7 @@ extension DesignSceneFixtures {
     state: HarnessModelTargetState = harnessModelTargetState(),
     catalog: HarnessModelCatalogSnapshot = harnessPreviewCatalog(),
     usageStore: HarnessUsageStore? = nil,
+    modelProbeStore: HarnessModelProbeStore? = nil,
     onApply: @escaping (HarnessModelTargetSelection) -> HarnessModelTargetResult = {
       .switched(kind: $0.kind, model: nil)
     }
@@ -67,7 +68,11 @@ extension DesignSceneFixtures {
       refreshCatalog: { catalog },
       applySelection: .async { onApply($0) },
       openAdapterSettings: { _ in },
+      fetchModels: { [weak modelProbeStore] kind, force in
+        _ = await modelProbeStore?.fetchModels(for: kind, force: force)
+      },
       usageStore: usageStore,
+      modelProbeStore: modelProbeStore,
       previewNow: designOpenedAt,
       isDraft: false
     )
@@ -130,7 +135,9 @@ extension DesignSceneFixtures {
       refreshCatalog: { catalog },
       applySelection: .sync { .switched(kind: $0.kind, model: nil) },
       openAdapterSettings: { _ in },
+      fetchModels: { _, _ in },
       usageStore: usageStore,
+      modelProbeStore: nil,
       previewNow: designOpenedAt,
       isDraft: true
     )
@@ -212,7 +219,8 @@ extension DesignSceneFixtures {
   static func harnessPreviewUsageStore(tight: Bool = false) -> HarnessUsageStore {
     let pools = harnessPreviewQuotaPools(tight: tight)
     let provider = StubHarnessUsageProvider()
-    provider.outcomes.set(pools.filter { $0.key != .claude }.mapValues { .loaded($0) })
+    provider.outcomes.set(
+      pools.filter { $0.key != .claude }.mapValues { .loaded(pools: $0, overage: nil) })
     let store = HarnessUsageStore(provider: provider)
     store.now = { designOpenedAt }
     let task = store.refresh(kinds: [.codex, .agy], force: true)

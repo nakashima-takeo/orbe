@@ -262,7 +262,7 @@ extension DesignSceneFixtures {
         HarnessConnectedEntry(
           resumed: false, agent: "claude-agent-acp", version: "0.9.1", role: nil, roleSource: nil,
           systemPromptDelivery: .standard,
-          tools: ["Skill", "Agent", "AskParent", "AskUserQuestion"],
+          tools: ["Skill", "Agent", "ListModels", "AskParent", "AskUserQuestion"],
           allowedSkills: nil, allowedRoles: nil, model: "claude-opus-4-6")),
       .delivered(items: [
         HarnessDeliveredItem(

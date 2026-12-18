@@ -36,7 +36,7 @@ extension HarnessMCPServerTests {
     let parsed = try XCTUnwrap(HarnessJSONValue.parse(line: Data(ok.stdout.utf8)))
     XCTAssertEqual(
       parsed["result"]?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue },
-      ["Skill", "Agent", "AskParent", "AskUserQuestion"]
+      ["Skill", "Agent", "ListModels", "AskParent", "AskUserQuestion"]
     )
 
     for badArgs in [["--relay"], ["--relay", ""], ["--relay", server.socketPath, "extra"]] {

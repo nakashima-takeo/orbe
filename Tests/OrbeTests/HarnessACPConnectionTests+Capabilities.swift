@@ -168,11 +168,11 @@ extension HarnessACPConnectionTests {
       }.first
     )
     let tools: Set<String> = ["Skill", "Agent", "AskParent", "AskUserQuestion"]
-    XCTAssertTrue(kind.isToolOfServer(mcpToolCall, server: "orbeharness", exposedTools: tools))
-    XCTAssertFalse(kind.isToolOfServer(mcpToolCall, server: "other", exposedTools: tools))
+    XCTAssertTrue(kind.isToolOfServer(mcpToolCall, server: "orbeharness", toolNames: tools))
+    XCTAssertFalse(kind.isToolOfServer(mcpToolCall, server: "other", toolNames: tools))
     if kind == .claude {
       let reqCall = try XCTUnwrap(permCalls.get().first)
-      XCTAssertFalse(kind.isToolOfServer(reqCall, server: "orbeharness", exposedTools: tools))
+      XCTAssertFalse(kind.isToolOfServer(reqCall, server: "orbeharness", toolNames: tools))
     }
     let deltas = recorded.compactMap { update -> String? in
       guard case .toolCallUpdate(let info) = update else { return nil }

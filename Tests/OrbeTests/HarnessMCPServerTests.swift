@@ -74,7 +74,7 @@ final class HarnessMCPServerTests: OrbeTestCase {
     XCTAssertEqual(
       messages.get(),
       [
-        "tools: Skill,Agent,AskParent,AskUserQuestion",
+        "tools: Skill,Agent,ListModels,AskParent,AskUserQuestion",
         "tool Skill ok: loaded:plan:x",
         "tool Agent ok: spawned:go:g1",
         "tool AskParent error: 親からは呼べません",
@@ -82,7 +82,8 @@ final class HarnessMCPServerTests: OrbeTestCase {
       ])
   }
 
-  /// 子セッション `.child` は未許可の `Skill` / `Agent` を `tools/list` から除外し、直接呼び出しも `-32602` で拒否する。
+  /// 子セッション `.child` は未許可の `Skill` / `Agent`（`Agent` 不許可時は `ListModels` も）を `tools/list` から除外し、
+  /// 直接呼び出しも `-32602` で拒否する。
   func testChildExposureOmitsUnpermittedSkillAndAgent() throws {
     let cases = [
       ExposureCase(hasSkill: false, hasAgent: false, expected: ["AskParent", "AskUserQuestion"]),
@@ -90,13 +91,18 @@ final class HarnessMCPServerTests: OrbeTestCase {
         hasSkill: true, hasAgent: false, expected: ["Skill", "AskParent", "AskUserQuestion"]
       ),
       ExposureCase(
-        hasSkill: false, hasAgent: true, expected: ["Agent", "AskParent", "AskUserQuestion"]
+        hasSkill: false, hasAgent: true,
+        expected: ["Agent", "ListModels", "AskParent", "AskUserQuestion"]
       ),
     ]
     for combo in cases {
+      var agentTools: (HarnessToolExposure.AgentHandler, HarnessToolExposure.ListModelsHandler)?
+      if combo.hasAgent {
+        agentTools = ({ "a:\($0.prompt)" }, { _ in "models" })
+      }
       let exposure = HarnessToolExposure.child(
         skill: combo.hasSkill ? { "s:\($0.skill)" } : nil,
-        agent: combo.hasAgent ? { "a:\($0.prompt)" } : nil,
+        agent: agentTools,
         askParent: { "p:\($0.question)" },
         askUser: { "u:\($0.questions.count)" }
       )
@@ -118,6 +124,8 @@ final class HarnessMCPServerTests: OrbeTestCase {
       }
       if !combo.hasAgent {
         try sendToolCall(client, id: .int(3), name: "Agent", argsJSON: #"{"prompt":"x"}"#)
+        XCTAssertEqual(try client.readJSON()?["error"]?["code"]?.intValue, -32602)
+        try sendToolCall(client, id: .int(5), name: "ListModels", argsJSON: "{}")
         XCTAssertEqual(try client.readJSON()?["error"]?["code"]?.intValue, -32602)
       }
       try sendToolCall(client, id: .int(4), name: "AskParent", argsJSON: #"{"question":"ok"}"#)
@@ -293,7 +301,7 @@ extension HarnessMCPServerTests {
     let listed = try XCTUnwrap(listRes["result"]?["tools"]?.arrayValue)
     XCTAssertEqual(
       listed.compactMap { $0["name"]?.stringValue },
-      ["Skill", "Agent", "AskParent", "AskUserQuestion"]
+      ["Skill", "Agent", "ListModels", "AskParent", "AskUserQuestion"]
     )
     XCTAssertTrue(listed.allSatisfy { $0["annotations"] == nil }, "annotations は付けない")
     try sendToolCall(client, id: .int(2), name: "AskParent", argsJSON: #"{"question":"why"}"#)

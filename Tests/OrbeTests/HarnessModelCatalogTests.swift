@@ -209,8 +209,8 @@ final class HarnessModelCatalogTests: OrbeTestCase {
     let cachedCodex = HarnessModelChoice(
       configId: "model", currentValue: "cached-x",
       options: [HarnessACPSelectOption(value: "cached-x", name: "Cached Codex")])
-    registry.updateModelCache(kind: .claude, choice: cachedClaude)
-    registry.updateModelCache(kind: .codex, choice: cachedCodex)
+    registry.commitModelCache(kind: .claude, choice: cachedClaude, origin: .acp)
+    registry.commitModelCache(kind: .codex, choice: cachedCodex, origin: .acp)
 
     // 稼働中ハブなし: キャッシュ候補が返る。
     let beforeLive = HarnessModelCatalog.resolveOptions(for: .claude, hubRegistry: registry)
