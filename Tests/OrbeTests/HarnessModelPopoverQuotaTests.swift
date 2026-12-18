@@ -1,0 +1,114 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// `⌘M` のモデル候補の取得・再取得の導線と、利用枠に沿った候補の並べ方（`agy` の枠ごとのサブ見出し・上限到達の減光・
+/// 見出しに出ていない超過枠の表示）を、本物の使用量ストアとモデル候補ストア越しに守る。
+///
+/// 壊れると何が起きるか: 未接続の CLI の候補を `⌘M` から取れない、取得中に何度も押せる、失敗が見えない。押しても
+/// 何も起きない再取得ボタンが出る。上限に達したモデルが使える見た目のまま選ばれる、使用量が見出しから消える。
+@MainActor
+final class HarnessModelPopoverQuotaTests: OrbeTestCase {
+  private func row(_ palette: HarnessModelPaletteModel, _ id: String) -> HarnessModelPopoverRow? {
+    palette.content.rows.first { $0.id == id }
+  }
+
+  private func section(
+    _ content: HarnessModelPopoverContent, _ kind: HarnessAgentKind
+  ) -> HarnessModelPopoverSection? {
+    content.sections.first { $0.kind == kind }
+  }
+
+  /// 未取得の CLI は取得の行から候補を取得し、取得中はその行を押せなくし、失敗は失敗の行で示し、取得できたら候補を並べる。
+  func testUncachedCLIFetchRowFetchesAndListsCandidates() throws {
+    let scene = HarnessModelFetchScene()
+    let palette = try XCTUnwrap(scene.palette)
+    let gate = AsyncGate()
+    scene.provider.gates.set([gate])
+    scene.provider.outcomes.set([.codex: .failed("応答がありません。")])
+
+    XCTAssertEqual(row(palette, "codex/fetch")?.action, .fetchModels(.codex))
+    palette.tap("codex/fetch")
+    pumpMain(until: { scene.probeStore.status(for: .codex) == .fetching })
+    palette.sync()
+    XCTAssertEqual(row(palette, "codex/fetch")?.isFetching, true)
+    XCTAssertEqual(row(palette, "codex/fetch")?.isEnabled, false, "取得中は押せない")
+
+    gate.release()
+    pumpMain(until: { scene.probeStore.status(for: .codex) != .fetching })
+    palette.sync()
+    XCTAssertEqual(row(palette, "codex/fetch-error")?.label, "応答がありません。")
+
+    let fetched = HarnessModelChoice(
+      configId: "model", currentValue: "gpt-5.4",
+      options: [HarnessACPSelectOption(value: "gpt-5.4", name: "gpt-5.4")])
+    scene.provider.outcomes.set([.codex: .fetched(choice: fetched, origin: .acp)])
+    palette.tap("codex/fetch")
+    pumpMain(until: { scene.probeStore.cacheRevision > 0 })
+    palette.sync()
+    XCTAssertNotNil(row(palette, "codex/option/gpt-5.4"))
+    XCTAssertNil(row(palette, "codex/fetch"), "取得済みの CLI に取得の行を残さない")
+  }
+
+  /// キャッシュ済みの CLI には見出しに再取得の操作を出すが、実接続で得た `agy` の正本は再取得しないので出さない。
+  func testRefreshButtonIsHiddenForAuthoritativeAgyCache() throws {
+    let scene = HarnessModelFetchScene()
+    let palette = try XCTUnwrap(scene.palette)
+    XCTAssertEqual(section(palette.content, .agy)?.showsRefreshButton, true, "近似の候補は再取得できる")
+    XCTAssertEqual(section(palette.content, .claude)?.showsRefreshButton, false, "稼働中の親はライブ候補")
+
+    let authoritative = HarnessModelChoice(
+      configId: "model", currentValue: "gemini-3-pro",
+      options: [HarnessACPSelectOption(value: "gemini-3-pro", name: "Gemini 3 Pro")])
+    scene.provider.outcomes.set([.agy: .fetched(choice: authoritative, origin: .acp)])
+    palette.fetchModels(for: .agy, force: true)
+    pumpMain(until: { scene.probeStore.cacheRevision > 0 })
+    palette.sync()
+
+    XCTAssertEqual(section(palette.content, .agy)?.showsRefreshButton, false)
+  }
+
+  /// `agy` の候補は効く枠ごとのサブ見出しへ振り分け、候補が未取得のときは見出しの使用量を残す。
+  func testAgyCandidatesSplitByPoolAndUncachedKeepsHeaderUsage() throws {
+    let scene = HarnessModelFetchScene()
+    let agy = try XCTUnwrap(section(try XCTUnwrap(scene.palette).content, .agy))
+    XCTAssertNil(agy.headerPool, "枠ごとのサブ見出しへ使用量を移す")
+    XCTAssertEqual(agy.groups.map { $0.pool?.id }, ["gemini", "claude-gpt"])
+    XCTAssertEqual(
+      agy.groups.map { $0.rows.map(\.id) },
+      [
+        ["agy/option/gemini-3-pro", "agy/option/gemini-3-flash"],
+        ["agy/option/claude-sonnet-4-6"],
+      ])
+
+    let uncached = HarnessModelPopoverRows.build(
+      HarnessModelPopoverRows.Input(
+        catalog: DesignSceneFixtures.harnessPreviewCatalog(),
+        state: DesignSceneFixtures.harnessModelTargetState(), query: "", isDraft: false,
+        isSubmitting: false, quotasByKind: scene.usageStore.quotasByKind, probeStatuses: [:],
+        now: DesignSceneFixtures.designOpenedAt),
+      localization: LocalizationStore(language: .ja))
+    XCTAssertEqual(section(uncached, .agy)?.headerPool?.id, "gemini")
+  }
+
+  /// モデルに効く枠のどれかが上限ならその候補を減光し、見出しに出ていない超過枠を危険色で添える。利用枠が変われば
+  /// 開いているポップオーバーへ反映する。
+  func testExhaustedModelsAreDimmedAndFollowQuotaChanges() throws {
+    let scene = HarnessModelFetchScene()
+    let palette = try XCTUnwrap(scene.palette)
+    let opus = try XCTUnwrap(row(palette, "claude/option/claude-opus-4-7"))
+    XCTAssertTrue(opus.isExhausted, "Opus 専用の週間枠が上限")
+    XCTAssertNotNil(opus.trailing, "見出しの基本枠に出ていない超過枠を示す")
+    XCTAssertEqual(opus.trailingTone, .danger)
+    XCTAssertEqual(row(palette, "claude/option/claude-sonnet-4-6")?.isExhausted, false)
+
+    scene.exhaustPlans()
+    palette.sync()
+
+    XCTAssertEqual(row(palette, "claude/option/claude-sonnet-4-6")?.isExhausted, true)
+    XCTAssertEqual(row(palette, "agy/option/claude-sonnet-4-6")?.isExhausted, true)
+    XCTAssertEqual(row(palette, "agy/option/gemini-3-pro")?.isExhausted, false)
+  }
+}
