@@ -139,12 +139,13 @@ final class SurfaceStackInputTests: EngineTestCase {
     XCTAssertFalse(s.b.surface.focused)
   }
 
-  /// `redrawZone` がボタン差し替え後のホバーとカーソルを同期再評価し、`hover(at:)` の中の `redrawZone` は引き直さない
-  /// （ホバーを移している最中なので、直接のホバーを消さない）。
+  /// `redrawZone` がボタン差し替え後のホバーとカーソルを同期再評価し（高さの変わらない描き直しで、同じ id のボタンが
+  /// 動いただけでも）、`hover(at:)` の中の `redrawZone` は引き直さない（ホバーを移している最中なので、直接のホバーを消さない）。
   func testRedrawZoneResyncsHoverAndGuardsHoverReentrancy() throws {
     @MainActor
     final class SwappableZone: SurfaceZone {
       var buttonID = "a"
+      var buttonX: CGFloat = 10
       var cursor: NSCursor = .pointingHand
       var events: [ZoneEvent] = []
       var redraw: ((SurfaceZone) -> Void)?
@@ -153,7 +154,7 @@ final class SurfaceStackInputTests: EngineTestCase {
         let layer = ZoneLayer(elements: [
           .button(
             ZoneButton(
-              id: buttonID, frame: CGRect(x: 10, y: 4, width: 24, height: 22), cursor: cursor))
+              id: buttonID, frame: CGRect(x: buttonX, y: 4, width: 24, height: 22), cursor: cursor))
         ])
         return ZonePicture(height: 36, layers: [(.zero, layer)])
       }
@@ -198,6 +199,11 @@ final class SurfaceStackInputTests: EngineTestCase {
     XCTAssertEqual(stack.cursor(at: pt), NSCursor.arrow)
     XCTAssertEqual(
       stack.buttonFrame(of: "b", in: zone), CGRect(x: 10, y: 4, width: 24, height: 22))
+
+    zone.events.removeAll()
+    zone.buttonX = 60
+    stack.redrawZone(zone)
+    XCTAssertEqual(zone.events, [.exited("b")], "同じ id のボタンがポインタの下から動いてもホバーを解く")
   }
 
   /// テキスト面 0 枚の見出し並びでもスクロールでホバーとポインタが再同期され、

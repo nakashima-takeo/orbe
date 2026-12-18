@@ -180,31 +180,6 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
     XCTAssertEqual(stack.place.synced, PositionKey(stack.currentShown(), in: stack), "動いた位置で道を通した")
   }
 
-  /// 当たりの表の比べ方——写し直しても同じ押せる場所なら同じ、押せる場所の id か矩形が違えば違う。
-  func testZoneHitsCompareOnlyTheTargets() {
-    let painter = ZonePainter()
-    let look = ZonePainter.Look(
-      appearance: NSAppearance(named: .darkAqua)!, space: FrameMaterial.defaultSpace, scale: 2)
-    let hits = { (id: String, x: CGFloat) in
-      painter.paint(
-        ZonePicture(
-          height: 36,
-          layers: [
-            (
-              .zero,
-              ZoneLayer(elements: [
-                .button(ZoneButton(id: id, frame: CGRect(x: x, y: 4, width: 24, height: 22)))
-              ])
-            )
-          ]),
-        look, serial: { _ in 0 }
-      ).hits
-    }
-    XCTAssertTrue(hits("a", 10).hasSameTargets(as: hits("a", 10)))
-    XCTAssertFalse(hits("a", 10).hasSameTargets(as: hits("b", 10)))
-    XCTAssertFalse(hits("a", 10).hasSameTargets(as: hits("a", 12)))
-  }
-
   private static func lines(_ prefix: String, _ count: Int) -> String {
     (0..<count).map { "let \(prefix)\($0) = \($0)" }.joined(separator: "\n")
   }
