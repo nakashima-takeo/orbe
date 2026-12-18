@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 浮遊コンポーザーカード下部の枠なしゴーストツールバー。
 /// 左はモデル・承認ポリシー・（複数時のみ）セッション、右は `Esc` 中断アーム案内・確認待ち中の予約入力トグル・
-/// 単一アクションボタン（停止／送信）。幅が逼迫したときに譲るのはモデル名だけで、承認ポリシーのアンバーピルと右端は潰さない。
+/// 単一アクションボタン（停止／送信）。幅が逼迫したときに譲るのはモデル名だけで、承認ポリシーと右端は潰さない。
 struct HarnessComposerToolbar: View {
   let composer: HarnessComposerModel
   let stream: HarnessStreamModel
@@ -99,22 +99,26 @@ struct HarnessComposerToolbar: View {
       stream.openApprovalPolicyPalette()
     } label: {
       HStack(spacing: Theme.Space.tick) {
-        if policy == .never {
-          HarnessToolbarAmberPill(text: label, showsWarningGlyph: false)
+        if isNextTurnWarning {
+          HarnessToolbarAmberPill(text: localization.format(.harnessStatusApprovalNextTurn, label))
             .opacity(isHovered ? Theme.Opacity.pressed : 1)
-        } else if isNextTurnWarning {
-          HarnessToolbarAmberPill(
-            text: localization.format(.harnessStatusApprovalNextTurn, label),
-            showsWarningGlyph: true
-          )
-          .opacity(isHovered ? Theme.Opacity.pressed : 1)
         } else {
-          Text(verbatim: label)
-            .font(Font.theme.harnessToolbarMono)
-            .foregroundStyle(ghostForeground(isHovered: isHovered, base: Color.theme.textMuted))
-            .modifier(
-              GhostButtonChrome(
-                isHovered: isHovered, isOpen: stream.activePopoverKind == .approvalPolicy))
+          Group {
+            if policy == .never {
+              Text(verbatim: label)
+                .font(Font.theme.harnessToolbarPill)
+                .foregroundStyle(
+                  stream.isLive ? Color.theme.stateWaiting : Color.theme.harnessTextSubtle)
+            } else {
+              Text(verbatim: label)
+                .font(Font.theme.harnessToolbarMono)
+                .foregroundStyle(
+                  ghostForeground(isHovered: isHovered, base: Color.theme.textMuted))
+            }
+          }
+          .modifier(
+            GhostButtonChrome(
+              isHovered: isHovered, isOpen: stream.activePopoverKind == .approvalPolicy))
         }
         if stream.isApprovalPolicySwitching {
           StatusGlyphView(kind: .working, size: Theme.Layout.harnessLiveChipGlyphSize)
@@ -303,17 +307,14 @@ private struct GhostButtonChrome: ViewModifier {
   }
 }
 
-/// ツールバーで唯一強調する承認ポリシーのアンバーピル（`Allow all` は印なし、次ターン反映は警告印付き）。
+/// `Allow all` から引き下げた後も実効権限が `Allow all` のまま残るセッションがある間の、警告印付き次ターン反映ピル。
 private struct HarnessToolbarAmberPill: View {
   let text: String
-  let showsWarningGlyph: Bool
 
   var body: some View {
     HStack(spacing: Theme.Space.tick) {
-      if showsWarningGlyph {
-        MarkGlyph(
-          kind: .warning, width: Theme.Layout.harnessLogGlyphSize, color: Color.theme.stateWaiting)
-      }
+      MarkGlyph(
+        kind: .warning, width: Theme.Layout.harnessLogGlyphSize, color: Color.theme.stateWaiting)
       Text(verbatim: text)
         .font(Font.theme.harnessToolbarPill)
         .foregroundStyle(Color.theme.stateWaiting)
