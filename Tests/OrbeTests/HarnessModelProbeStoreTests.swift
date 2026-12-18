@@ -63,6 +63,42 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertNil(runtime.hubRegistry.cachedModelChoice(for: .claude))
   }
 
+  /// 取得の失敗は、稼働中の会話から候補が届いたとき、候補があるため取得を見送ったときに解く。
+  func testFailureClearsWhenCandidatesArriveOtherwise() throws {
+    let runtime = openRuntime()
+    defer { runtime.finalizeForTermination() }
+    provider.outcomes.set([.codex: .failed("未ログインです。"), .agy: .failed("応答がありません。")])
+    _ = try value(fetch(runtime, .codex))
+    _ = try value(fetch(runtime, .agy))
+    XCTAssertEqual(runtime.modelProbeStore.status(for: .codex), .failed("未ログインです。"))
+
+    runtime.hubRegistry.recordSessionModelChoice(
+      HarnessModelChoice(configId: "model", currentValue: "", options: []), for: .codex)
+    XCTAssertEqual(
+      runtime.modelProbeStore.status(for: .codex), .failed("未ログインです。"), "候補が空なら解かない")
+    runtime.hubRegistry.recordSessionModelChoice(choice("gpt-5.4", ["gpt-5.4"]), for: .codex)
+    XCTAssertEqual(runtime.modelProbeStore.status(for: .codex), .idle)
+
+    runtime.hubRegistry.commitModelCache(
+      kind: .agy, choice: choice("gemini-3-pro", ["gemini-3-pro"]), origin: .acp)
+    XCTAssertEqual(try value(fetch(runtime, .agy)), .alreadyAvailable)
+    XCTAssertEqual(runtime.modelProbeStore.status(for: .agy), .idle)
+  }
+
+  /// アダプタの更新中は取得を起動せず、その理由を CLI ごとの失敗として残す。
+  func testAdapterMutationRecordsFailureWithoutProbing() throws {
+    let runtime = openRuntime()
+    defer { runtime.finalizeForTermination() }
+    runtime.modelProbeStore.isAdapterMutating = { $0 == .codex }
+
+    XCTAssertEqual(
+      try value(fetch(runtime, .codex)), .failed(HarnessMessages.modelProbeAdapterMutating))
+    XCTAssertEqual(
+      runtime.modelProbeStore.status(for: .codex),
+      .failed(HarnessMessages.modelProbeAdapterMutating))
+    XCTAssertTrue(provider.calls.get().isEmpty)
+  }
+
   /// 同じ CLI・同じカスタムコマンドの取得は 1 回の起動へ合流し、別の workspace のカスタムコマンドは別に取得する。
   func testConcurrentFetchesShareOneProbePerAdapterCommand() throws {
     let runtime = openRuntime()

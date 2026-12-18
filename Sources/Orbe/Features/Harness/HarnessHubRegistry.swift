@@ -22,6 +22,8 @@ final class HarnessHubRegistry {
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   /// `agy` の警告文言を受けたターンの利用枠裏取り口（アプリ共有の使用量ストアへ結線する）。
   var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
+  /// 稼働中の会話が報告したモデル候補の受け口（モデル候補ストアへ結線する）。
+  var onModelCacheUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   /// `ListModels` の応答生成口（呼び出し元会話の workspace ID と会話を受け取る）。
   var listModelsProvider:
     (@MainActor (HarnessListModelsInput, UUID, HarnessHub) async throws -> String)?
@@ -87,6 +89,12 @@ final class HarnessHubRegistry {
     guard store?.updateModelCache(kind: kind, choice: choice) != false else { return .failed }
     modelCaches[kind] = choice
     return .saved
+  }
+
+  /// 稼働中の会話が報告したモデル候補をキャッシュへ反映する。
+  func recordSessionModelChoice(_ choice: HarnessModelChoice, for kind: HarnessAgentKind) {
+    modelCaches[kind] = choice
+    onModelCacheUpdated?(kind, choice)
   }
 
   func openNew(_ options: HarnessHubOptions) async throws -> HarnessHub {
@@ -273,7 +281,7 @@ final class HarnessHubRegistry {
     forward: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   ) -> (HarnessAgentKind, HarnessModelChoice) -> Void {
     { [weak self] kind, choice in
-      self?.modelCaches[kind] = choice
+      self?.recordSessionModelChoice(choice, for: kind)
       forward?(kind, choice)
     }
   }

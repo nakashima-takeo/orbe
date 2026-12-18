@@ -86,7 +86,10 @@ final class HarnessModelProbeStore {
     }
     let live = liveModelChoice(kind).flatMap { $0.options.isEmpty ? nil : $0 }
     let cached = cachedModelChoice(kind).flatMap { $0.options.isEmpty ? nil : $0 }
-    if !force, live != nil || cached != nil { return .alreadyAvailable }
+    if !force, live != nil || cached != nil {
+      clearFailure(for: kind)
+      return .alreadyAvailable
+    }
     if resolvedCommand == defaultCommand, let live {
       return finishFetched(kind: kind, choice: live, origin: .acp)
     }
@@ -95,6 +98,7 @@ final class HarnessModelProbeStore {
       return .preservedAuthoritative
     }
     guard !isAdapterMutating(kind) else {
+      statusByKind[kind] = .failed(HarnessMessages.modelProbeAdapterMutating)
       return .failed(HarnessMessages.modelProbeAdapterMutating)
     }
     beginProbe(kind)
@@ -110,6 +114,11 @@ final class HarnessModelProbeStore {
     runningProbes[key] = RunningProbe(serial: serial, task: task)
     inFlight[serial] = task
     return await waitRespectingCancellation(task)
+  }
+
+  /// 取得以外の経路で候補がそろった CLI の取得失敗を解く。
+  func clearFailure(for kind: HarnessAgentKind) {
+    if case .failed = status(for: kind) { statusByKind[kind] = .idle }
   }
 
   /// アダプタの導入・更新・削除・カスタムコマンド変更の後に、進行中の取得を取り消して状態を戻す。

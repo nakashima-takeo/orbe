@@ -89,9 +89,10 @@ final class HarnessRuntime {
     adapterManager.isMutating(kind: kind) || adapterCoordinator.isOperationActive(for: kind)
   }
 
-  /// モデル候補ストアへ候補の参照・書き戻し口を、会話レジストリへ `ListModels` の応答口を結線する。
+  /// モデル候補ストアへ候補の参照・書き戻し口を、会話レジストリへ候補の更新通知と `ListModels` の応答口を結線する。
   private func wireModelProbeStore() {
     let hubRegistry = self.hubRegistry
+    let modelProbeStore = self.modelProbeStore
     modelProbeStore.liveModelChoice = { [weak hubRegistry] kind in
       hubRegistry?.liveModelChoice(for: kind)
     }
@@ -100,6 +101,10 @@ final class HarnessRuntime {
     }
     modelProbeStore.commitModelCache = { [weak hubRegistry] kind, choice, origin in
       hubRegistry?.commitModelCache(kind: kind, choice: choice, origin: origin) ?? .failed
+    }
+    hubRegistry.onModelCacheUpdated = { [weak modelProbeStore] kind, choice in
+      guard !choice.options.isEmpty else { return }
+      modelProbeStore?.clearFailure(for: kind)
     }
     hubRegistry.listModelsProvider = { [weak self] input, workspaceId, hub in
       guard let self else { throw HarnessHubError.hubClosed }
