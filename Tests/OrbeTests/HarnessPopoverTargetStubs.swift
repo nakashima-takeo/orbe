@@ -13,7 +13,6 @@ final class HarnessModelTargetStub {
   var results: [HarnessModelTargetResult] = []
   private(set) var applied: [HarnessModelTargetSelection] = []
   private(set) var openedSettings: [HarnessAgentKind] = []
-  private(set) var fetched: [(kind: HarnessAgentKind, force: Bool)] = []
 
   init(
     state: HarnessModelTargetState = DesignSceneFixtures.harnessModelTargetState(),
@@ -38,7 +37,6 @@ final class HarnessModelTargetStub {
       refreshCatalog: { [self] in currentCatalog() },
       applySelection: isDraft ? .sync(apply) : .async { apply($0) },
       openAdapterSettings: { [self] in openedSettings.append($0) },
-      fetchModels: { [self] kind, force in fetched.append((kind, force)) },
       usageStore: nil,
       modelProbeStore: nil,
       previewNow: nil,

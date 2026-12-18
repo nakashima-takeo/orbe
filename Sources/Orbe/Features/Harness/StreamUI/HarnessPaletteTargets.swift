@@ -63,8 +63,6 @@ struct HarnessModelPaletteTarget {
   let refreshCatalog: () -> HarnessModelCatalogSnapshot
   let applySelection: HarnessModelTargetApply
   let openAdapterSettings: (HarnessAgentKind) -> Void
-  /// モデル候補を未接続の CLI から取得する（`force == true` は候補があっても取り直す）。
-  let fetchModels: @MainActor (HarnessAgentKind, Bool) async -> Void
   let usageStore: HarnessUsageStore?
   let modelProbeStore: HarnessModelProbeStore?
   let previewNow: Date?

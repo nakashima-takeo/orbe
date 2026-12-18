@@ -70,9 +70,6 @@ extension HarnessModelPaletteTarget {
         return await applyLiveSelection(selection, hub: hub)
       },
       openAdapterSettings: openAdapterSettings,
-      fetchModels: { [weak runtime] kind, force in
-        _ = await runtime?.modelProbeStore.fetchModels(for: kind, force: force)
-      },
       usageStore: runtime.usageStore,
       modelProbeStore: runtime.modelProbeStore,
       previewNow: nil,

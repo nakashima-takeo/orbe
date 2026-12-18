@@ -68,9 +68,6 @@ extension DesignSceneFixtures {
       refreshCatalog: { catalog },
       applySelection: .async { onApply($0) },
       openAdapterSettings: { _ in },
-      fetchModels: { [weak modelProbeStore] kind, force in
-        _ = await modelProbeStore?.fetchModels(for: kind, force: force)
-      },
       usageStore: usageStore,
       modelProbeStore: modelProbeStore,
       previewNow: designOpenedAt,
@@ -135,7 +132,6 @@ extension DesignSceneFixtures {
       refreshCatalog: { catalog },
       applySelection: .sync { .switched(kind: $0.kind, model: nil) },
       openAdapterSettings: { _ in },
-      fetchModels: { _, _ in },
       usageStore: usageStore,
       modelProbeStore: nil,
       previewNow: designOpenedAt,

@@ -51,9 +51,6 @@ extension HarnessModelPaletteTarget {
         return .switched(kind: selection.kind, model: stream?.draftPresentation?.effectiveModel)
       },
       openAdapterSettings: openAdapterSettings,
-      fetchModels: { [weak runtime] kind, force in
-        _ = await runtime?.modelProbeStore.fetchModels(for: kind, force: force)
-      },
       usageStore: runtime.usageStore,
       modelProbeStore: runtime.modelProbeStore,
       previewNow: nil,

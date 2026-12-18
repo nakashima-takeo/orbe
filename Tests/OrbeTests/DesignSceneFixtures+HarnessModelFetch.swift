@@ -103,9 +103,6 @@ final class HarnessModelFetchScene {
       },
       applySelection: .async { .switched(kind: $0.kind, model: nil) },
       openAdapterSettings: { _ in },
-      fetchModels: { [weak probeStore] kind, force in
-        _ = await probeStore?.fetchModels(for: kind, force: force)
-      },
       usageStore: usageStore,
       modelProbeStore: probeStore,
       previewNow: designOpenedAt,
