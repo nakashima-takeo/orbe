@@ -30,9 +30,7 @@ extension HarnessModelPopoverRows {
     func line(_ spec: ModelRowSpec, enabled: Bool) -> ModelLine {
       let summary = quota.exhaustionSummary(forModel: spec.modelId, at: now)
       let shownPoolId = shownPoolId(forModel: spec.modelId)
-      let hidden =
-        summary.exhaustedPools.contains { $0.id == shownPoolId }
-        ? nil : summary.exhaustedPools.first { $0.id != shownPoolId }
+      let hidden = summary.exhaustedPools.first { $0.id != shownPoolId }
       let hiddenText = hidden.flatMap(Self.exhaustedWindowText)
       let row = HarnessModelPopoverRow(
         id: spec.id, kind: spec.kind, style: .model,

@@ -100,7 +100,7 @@ final class HarnessModelPopoverQuotaTests: OrbeTestCase {
     let palette = try XCTUnwrap(scene.palette)
     let opus = try XCTUnwrap(row(palette, "claude/option/claude-opus-4-7"))
     XCTAssertTrue(opus.isExhausted, "Opus 専用の週間枠が上限")
-    XCTAssertNotNil(opus.trailing, "見出しの基本枠に出ていない超過枠を示す")
+    XCTAssertEqual(opus.trailing, "7d 100%", "見出しの基本枠に出ていない超過枠を示す")
     XCTAssertEqual(opus.trailingTone, .danger)
     XCTAssertEqual(row(palette, "claude/option/claude-sonnet-4-6")?.isExhausted, false)
 
@@ -108,6 +108,9 @@ final class HarnessModelPopoverQuotaTests: OrbeTestCase {
     palette.sync()
 
     XCTAssertEqual(row(palette, "claude/option/claude-sonnet-4-6")?.isExhausted, true)
+    XCTAssertEqual(
+      row(palette, "claude/option/claude-opus-4-7")?.trailing, "7d 100%",
+      "見出しの基本枠が上限でも、見出しに出ていない別の超過枠を示す")
     XCTAssertEqual(row(palette, "agy/option/claude-sonnet-4-6")?.isExhausted, true)
     XCTAssertEqual(row(palette, "agy/option/gemini-3-pro")?.isExhausted, false)
   }
