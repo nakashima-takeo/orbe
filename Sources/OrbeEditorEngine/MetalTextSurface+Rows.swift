@@ -73,32 +73,13 @@ extension MetalTextSurface {
   private func validateRows(_ rows: SurfaceRows, lineCount: Int, sourceLines: [Int])
     -> [SurfaceZone]
   {
-    let insertions = rows.insertions
-    precondition(
-      Self.boundariesAreValid(insertions, lineCount: lineCount),
-      "差し込みの境は昇順で、置く時点の文書の写しの行の範囲（0...行数）に収める")
-    precondition(
-      Self.spansAreValid(rows.spans, lineCount: lineCount),
-      "区間の始まりは重ならない昇順で、置く時点の文書の写しの行の範囲（0..<行数）に収める")
-    precondition(
-      Self.foldsAreValid(rows.folds, lineCount: lineCount),
-      "畳みは空でなく、重ならない昇順で、置く時点の文書の写しの行の範囲（0..<行数）に収める")
-    precondition(
-      Self.insertedLinesAreValid(insertions, sourceLines: sourceLines),
-      "差し込んだ行が指す行は、出どころの写しの行の範囲（0..<行数）に収める")
-    precondition(
-      Self.rowBandsAreValid(insertions, count: presentation.rowBands.count),
-      "飾り帯の番号は表示の構成の rowBands の範囲に収める")
-    var zoneList: [SurfaceZone] = []
-    var zoneIDs = Set<ObjectIdentifier>()
-    var zonesAreUnique = true
-    for insertion in insertions {
-      guard case .zone(let zone) = insertion.content else { continue }
-      zoneList.append(zone)
-      if !zoneIDs.insert(ObjectIdentifier(zone)).inserted { zonesAreUnique = false }
+    do {
+      return try Self.zones(
+        validating: rows, lineCount: lineCount, sourceLines: sourceLines,
+        rowBands: presentation.rowBands.count)
+    } catch {
+      preconditionFailure(error.message)
     }
-    precondition(zonesAreUnique, "同じ絵の差し込みは並びに 1 度だけ置く")
-    return zoneList
   }
 
   /// 出どころごとの写し・折り返しメモ・バイト計を、添字ごとの一致結果（`sameSources`）に従って引き継ぐ。
@@ -228,74 +209,27 @@ extension MetalTextSurface {
     }
   }
 
-  /// 差し込みの境が昇順で、どれも 0...`lineCount` に収まる。
-  private static func boundariesAreValid(_ insertions: [RowInsertion], lineCount: Int) -> Bool {
-    var previous = Int.min
-    for insertion in insertions {
-      guard previous <= insertion.line, (0...lineCount).contains(insertion.line) else {
-        return false
-      }
-      previous = insertion.line
-    }
-    return true
-  }
-
-  /// 区間の始まりが重複なく昇順に並び、どれも 0..<`lineCount` に収まる。
-  private static func spansAreValid(_ spans: [LineSpan], lineCount: Int) -> Bool {
-    var previous = Int.min
-    for span in spans {
-      guard previous < span.line, (0..<lineCount).contains(span.line) else { return false }
-      previous = span.line
-    }
-    return true
-  }
-
-  /// 畳みがどれも空でなく、重ならずに昇順に並び、0..<`lineCount` に収まる。
-  private static func foldsAreValid(_ folds: [Range<Int>], lineCount: Int) -> Bool {
-    var previous = 0
-    for fold in folds {
-      guard !fold.isEmpty, fold.lowerBound >= previous, fold.upperBound <= lineCount else {
-        return false
-      }
-      previous = fold.upperBound
-    }
-    return true
-  }
-
-  /// 差し込んだ行が指す行は、指すものがあれば、どれも指定の出どころの 0..<行数 に収まる。
-  private static func insertedLinesAreValid(_ insertions: [RowInsertion], sourceLines: [Int])
-    -> Bool
-  {
-    for insertion in insertions {
-      guard case .lines(let lines) = insertion.content else { continue }
-      for inserted in lines {
-        guard let line = inserted.line else { continue }
-        guard sourceLines.indices.contains(inserted.source),
-          (0..<sourceLines[inserted.source]).contains(line)
-        else { return false }
-      }
-    }
-    return true
-  }
-
-  /// 飾り帯の番号がすべて 0..<`count` に収まる。
-  private static func rowBandsAreValid(_ insertions: [RowInsertion], count: Int) -> Bool {
-    for insertion in insertions {
-      if case .rowBand(let index) = insertion.content, !(0..<count).contains(index) { return false }
-    }
-    return true
-  }
-
   /// 今の並びが `rows` と同じ中身か。比べるのは 4 つ——差し込み、区間の見え方、畳み、出どころの配列。受け手は比べない
-  /// （→ `retarget`）。
+  /// （→ `retarget`）。数・末尾の区間の始まり・差し込みの境と形（中身の種類・差し込んだ行の数・絵の差し込みと空きの
+  /// 同一性・飾り帯の番号）・畳みを先に比べ、区間と差し込んだ行の中身は最後に比べる。
   private func holds(_ rows: SurfaceRows) -> Bool {
-    holdsSources(rows.sources) && rows.spans == self.rows.spans
-      && self.rows.holdsFolds(rows.folds) && holds(rows.insertions)
+    let spans = rows.spans
+    let laidSpans = self.rows.spans
+    guard holdsSources(rows.sources), spans.count == laidSpans.count,
+      rows.insertions.count == self.rows.count, rows.folds.count == self.rows.foldCount,
+      spans.last?.line == laidSpans.last?.line, holdsShapes(rows.insertions),
+      self.rows.holdsFolds(rows.folds)
+    else { return false }
+    for i in 0..<spans.count where spans[i] != laidSpans[i] { return false }
+    return holdsInsertedLines(rows.insertions)
   }
 
   private func holdsSources(_ sources: [any SurfaceRowSource]) -> Bool {
-    sources.count == rowSources.count
-      && zip(sources, rowSources).allSatisfy { new, old in old.value != nil && old.value === new }
+    guard sources.count == rowSources.count else { return false }
+    for i in 0..<sources.count {
+      guard let old = rowSources[i].value, old === sources[i] else { return false }
+    }
+    return true
   }
 
   /// 中身が今の並びと同じ `rows` については、受け手だけを `rows` のものに付け替える。受け手は知らせるときに引くだけ
@@ -307,18 +241,36 @@ extension MetalTextSurface {
     numberSelectTarget = rows.numberSelectTarget
   }
 
-  /// 今の並びが `insertions` と同じ（境と中身。絵の差し込みは同一性）か。
-  private func holds(_ insertions: [RowInsertion]) -> Bool {
-    guard insertions.map(\.line) == rows.boundaries else { return false }
-    return zip(insertions, rows.contents).allSatisfy { insertion, content in
-      switch (insertion.content, content) {
-      case (.lines(let lines), .lines(let laid)): lines == laid
+  /// 今の並びと、同じ数の差し込み `insertions` の境と形（中身の種類・差し込んだ行の数・絵の差し込みと空きの同一性・飾り帯の
+  /// 番号）が同じか。差し込んだ行の中身は比べない（→ `holdsInsertedLines`）。
+  private func holdsShapes(_ insertions: [RowInsertion]) -> Bool {
+    let boundaries = rows.boundaries
+    let contents = rows.contents
+    for i in 0..<insertions.count {
+      guard insertions[i].line == boundaries[i] else { return false }
+      switch (insertions[i].content, contents[i]) {
+      case (.lines(let lines), .lines(let laid)):
+        guard lines.count == laid.count else { return false }
       case (.zone(let zone), .zone(let id)), (.gap(let zone), .gap(let id)):
-        ObjectIdentifier(zone) == id
-      case (.rowBand(let a), .rowBand(let b)): a == b
-      default: false
+        guard ObjectIdentifier(zone) == id else { return false }
+      case (.rowBand(let a), .rowBand(let b)):
+        guard a == b else { return false }
+      default:
+        return false
       }
     }
+    return true
+  }
+
+  /// 境と形が今の並びと同じ差し込み `insertions`（→ `holdsShapes`）の、差し込んだ行の中身が同じか。
+  private func holdsInsertedLines(_ insertions: [RowInsertion]) -> Bool {
+    let contents = rows.contents
+    for i in 0..<insertions.count {
+      guard case .lines(let lines) = insertions[i].content, case .lines(let laid) = contents[i]
+      else { continue }
+      for j in 0..<lines.count where lines[j] != laid[j] { return false }
+    }
+    return true
   }
 
   /// 並びが `before` から今の並びに変わった——`before` で見えていた先頭の所（文書の行か差し込んだ行の段。絵の差し込みか

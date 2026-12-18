@@ -95,6 +95,11 @@ public struct GutterButton: Equatable, Sendable {
     self.id = id
     self.style = style
   }
+
+  @inlinable
+  public static func == (lhs: GutterButton, rhs: GutterButton) -> Bool {
+    lhs.id == rhs.id && lhs.style == rhs.style
+  }
 }
 
 /// 操作ガターの左右 2 スロットのボタン組。
@@ -107,6 +112,11 @@ public struct GutterButtons: Equatable, Sendable {
   public init(leading: GutterButton? = nil, trailing: GutterButton? = nil) {
     self.leading = leading
     self.trailing = trailing
+  }
+
+  @inlinable
+  public static func == (lhs: GutterButtons, rhs: GutterButtons) -> Bool {
+    lhs.leading == rhs.leading && lhs.trailing == rhs.trailing
   }
 }
 
@@ -170,6 +180,15 @@ public struct LineSpan: Equatable, Sendable {
     self.gutterFill = gutterFill
     self.gutterButtons = gutterButtons
     self.numberSelectGroup = numberSelectGroup
+  }
+
+  /// 最も変わりやすい始まりの行から比べる。
+  @inlinable
+  public static func == (lhs: LineSpan, rhs: LineSpan) -> Bool {
+    lhs.line == rhs.line && lhs.style == rhs.style && lhs.otherNumber == rhs.otherNumber
+      && lhs.markGroup == rhs.markGroup && lhs.override == rhs.override
+      && lhs.gutterFill == rhs.gutterFill && lhs.gutterButtons == rhs.gutterButtons
+      && lhs.numberSelectGroup == rhs.numberSelectGroup
   }
 }
 
@@ -248,5 +267,14 @@ public struct InsertedLine: Equatable, Sendable {
     self.gutterFill = gutterFill
     self.gutterButtons = gutterButtons
     self.numberSelectGroup = numberSelectGroup
+  }
+
+  /// 最も変わりやすい指す行から比べる。
+  @inlinable
+  public static func == (lhs: InsertedLine, rhs: InsertedLine) -> Bool {
+    lhs.line == rhs.line && lhs.source == rhs.source && lhs.showsNumber == rhs.showsNumber
+      && lhs.style == rhs.style && lhs.markGroup == rhs.markGroup && lhs.override == rhs.override
+      && lhs.gutterFill == rhs.gutterFill && lhs.gutterButtons == rhs.gutterButtons
+      && lhs.numberSelectGroup == rhs.numberSelectGroup
   }
 }
