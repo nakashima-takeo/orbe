@@ -64,4 +64,40 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
     XCTAssertEqual(models.map { $0["exhausted"] }, [.bool(true), .bool(false)])
     XCTAssertEqual(codex["quota"]?["state"], .string("loaded"))
   }
+
+  /// 前面 workspace と異なるカスタムコマンドを持つ workspace から呼んでも、モデル候補と利用枠の取得はどちらも
+  /// 呼び出し元 workspace の実効コマンドで、利用できる CLI だけを対象に行う。
+  func testListModelsFetchesModelsAndQuotaOnlyForAvailableCLIsWithCallerCommand() throws {
+    let modelProvider = StubHarnessModelProbeProvider()
+    let usageProvider = StubHarnessUsageProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { modelProvider }
+    HarnessUsageProviderFactory.makeOverride = { usageProvider }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    runtime.setCustomAdapterCommandProvider { _ in "front-adapter" }
+    let command = "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
+    runtime.effectiveSettingsForWorkspace = { [workspace] id in
+      var layer = SettingsLayer()
+      if id == workspace {
+        layer[SettingKeys.harnessAdapterCommand(for: .codex)] = command
+        layer[SettingKeys.harnessAdapterCommand(for: .claude)] = "unclosed 'quote"
+        layer[SettingKeys.harnessAdapterCommand(for: .agy)] = "unclosed 'quote"
+      }
+      return EffectiveSettings(layer)
+    }
+    usageProvider.outcomes.set([.codex: .loaded(pools: [], overage: nil)])
+
+    for refresh in [false, true] {
+      _ = try HarnessEngineTestSupport.awaitMain {
+        try await runtime.listModels(
+          HarnessListModelsInput(cli: nil, refresh: refresh), workspaceId: self.workspace,
+          currentHub: nil)
+      }
+    }
+
+    XCTAssertEqual(modelProvider.calls.get().map(\.kind), [.codex, .codex])
+    XCTAssertEqual(modelProvider.calls.get().map(\.command), [command, command])
+    XCTAssertEqual(usageProvider.calls.get().map(\.kind), [.codex, .codex])
+    XCTAssertEqual(usageProvider.calls.get().map(\.command), [command, command])
+  }
 }

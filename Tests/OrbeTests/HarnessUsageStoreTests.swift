@@ -213,6 +213,25 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(store.quota(for: .codex).state, .loaded)
   }
 
+  /// 呼び出し元が CLI ごとのカスタムコマンドを指定した取得はそのコマンド（未設定の指定を含む）を使い、
+  /// 指定のない CLI は前面 workspace のカスタムコマンドを使う。
+  func testRefreshPrefersGivenCustomCommandsOverFrontWorkspace() {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    store.customAdapterCommandProvider = { _ in "front-adapter" }
+
+    finish(store.refresh(kinds: [.codex, .agy], customAdapterCommands: [.codex: "caller-adapter"]))
+    XCTAssertEqual(
+      provider.calls.get().map { "\($0.kind.rawValue):\($0.command ?? "nil")" },
+      ["codex:caller-adapter", "agy:front-adapter"])
+
+    let staleProvider = StubHarnessUsageProvider()
+    let staleStore = makeStore(staleProvider)
+    staleStore.customAdapterCommandProvider = { _ in "front-adapter" }
+    finish(staleStore.refreshIfStale(kinds: [.codex], customAdapterCommands: [.codex: nil]))
+    XCTAssertEqual(staleProvider.calls.get().map(\.command), [nil])
+  }
+
   /// 取得中は `isKindInUse` が真になり、終了時は全取得を取り消して回収を待てる。終了後は取得も通知も受け付けない。
   func testProbeMarksKindInUseAndTerminationCancelsIt() {
     let provider = StubHarnessUsageProvider()

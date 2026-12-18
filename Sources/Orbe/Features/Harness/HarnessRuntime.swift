@@ -247,18 +247,23 @@ final class HarnessRuntime {
     let settings = effectiveSettingsForWorkspace(workspaceId)
     let targets = input.cli.map { [$0] } ?? HarnessAgentKind.allCases
     let before = modelCatalog(settings: settings, currentHub: currentHub)
-    let probeKinds = targets.filter { kind in
-      let entry = before.entry(for: kind)
-      return entry.isAdapterAvailable && (input.refresh || entry.optionSource == .none)
+    let availableTargets = targets.filter { before.entry(for: $0).isAdapterAvailable }
+    let probeKinds = availableTargets.filter {
+      input.refresh || before.entry(for: $0).optionSource == .none
     }
+    let commands = Dictionary(
+      uniqueKeysWithValues: availableTargets.map {
+        ($0, settings[SettingKeys.harnessAdapterCommand(for: $0)])
+      })
     let usageTask =
       input.refresh
-      ? usageStore.refresh(kinds: targets, force: true) : usageStore.refreshIfStale(kinds: targets)
+      ? usageStore.refresh(kinds: availableTargets, force: true, customAdapterCommands: commands)
+      : usageStore.refreshIfStale(kinds: availableTargets, customAdapterCommands: commands)
     let modelProbeStore = self.modelProbeStore
     var fetchErrors: [HarnessAgentKind: String] = [:]
     await withTaskGroup(of: (HarnessAgentKind, String?)?.self) { group in
       for kind in probeKinds {
-        let command = settings[SettingKeys.harnessAdapterCommand(for: kind)]
+        let command = commands[kind] ?? nil
         group.addTask { @MainActor in
           let result = await modelProbeStore.fetchModels(
             for: kind, customAdapterCommand: .some(command), force: input.refresh)

@@ -127,13 +127,18 @@ final class HarnessUsageStore {
     return .exhausted(poolId: summary.exhaustedPools.first?.id, resetsAt: summary.recoveryAt)
   }
 
+  /// `customAdapterCommands` に含まれる CLI は未接続時取得でそのカスタムコマンドを使い、含まれない CLI は
+  /// 前面 workspace のカスタムコマンドを使う。
   @discardableResult
   func refresh(
     kinds: [HarnessAgentKind] = HarnessAgentKind.allCases,
-    force: Bool = true
+    force: Bool = true,
+    customAdapterCommands: [HarnessAgentKind: String?] = [:]
   ) -> Task<Void, Never> {
     let policy: RefreshPolicy = force ? .manualForce : .staleAuto
-    let tasks = kinds.compactMap { enqueueRefresh(kind: $0, policy: policy) }
+    let tasks = kinds.compactMap {
+      enqueueRefresh(kind: $0, policy: policy, customAdapterCommand: customAdapterCommands[$0])
+    }
     return Task { @MainActor in
       for task in tasks {
         await task.value
@@ -143,9 +148,13 @@ final class HarnessUsageStore {
 
   @discardableResult
   func refreshIfStale(
-    kinds: [HarnessAgentKind] = HarnessAgentKind.allCases
+    kinds: [HarnessAgentKind] = HarnessAgentKind.allCases,
+    customAdapterCommands: [HarnessAgentKind: String?] = [:]
   ) -> Task<Void, Never>? {
-    let tasks = kinds.compactMap { enqueueRefresh(kind: $0, policy: .staleAuto) }
+    let tasks = kinds.compactMap {
+      enqueueRefresh(
+        kind: $0, policy: .staleAuto, customAdapterCommand: customAdapterCommands[$0])
+    }
     guard !tasks.isEmpty else { return nil }
     return Task { @MainActor in
       for task in tasks {
@@ -195,7 +204,11 @@ final class HarnessUsageStore {
   // MARK: - 同期前処理
 
   @discardableResult
-  private func enqueueRefresh(kind: HarnessAgentKind, policy: RefreshPolicy) -> Task<Void, Never>? {
+  private func enqueueRefresh(
+    kind: HarnessAgentKind,
+    policy: RefreshPolicy,
+    customAdapterCommand: String?? = nil
+  ) -> Task<Void, Never>? {
     guard !isTerminating else { return nil }
     if let running = currentRefresh[kind] { return running.task }
     guard shouldAttempt(kind: kind, policy: policy) else { return nil }
@@ -209,7 +222,8 @@ final class HarnessUsageStore {
         return nil
       }
       guard !isAdapterMutating(kind) else { return nil }
-      route = .standalone(customAdapterCommand: customAdapterCommandProvider(kind))
+      route = .standalone(
+        customAdapterCommand: customAdapterCommand ?? customAdapterCommandProvider(kind))
       beginProbe(kind)
     }
     beginRefreshing(kind)
