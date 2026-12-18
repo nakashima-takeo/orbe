@@ -3,8 +3,7 @@ import Metal
 import simd
 
 /// 置き場 1 つぶんの描画スレッドの持ち物——描画先・刻み・コマの記録・コマを描くかの覚え・点滅のタイマー・区画の列とその上端と
-/// 高さ。置き場は面の並びの
-/// もので、載っている面の持ち物は面ごとに在る（→ `SurfaceSlot`）。
+/// 高さ。置き場は面の並びのもので、載っている面の持ち物は面ごとに在る（→ `SurfaceSlot`）。
 final class PlaceSlot {
   let id: Int
   let scroll: ScrollBox

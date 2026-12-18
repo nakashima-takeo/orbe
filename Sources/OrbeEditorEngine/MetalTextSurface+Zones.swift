@@ -224,7 +224,7 @@ extension MetalTextSurface {
   // MARK: - 押せる場所のホバー
 
   /// ポインタ（面の座標。面の外なら nil）の下へ、行の頭の印と、帯と押せる場所のホバーを移し、押せる場所の出入りを
-  /// 載せる側へ知らせる。移す間に起きた確定はポインタを引き直さない（今のポインタで引いている最中なので）。
+  /// 載せる側へ知らせる。
   func hover(at point: CGPoint?) {
     hoverLeadingMark(at: point)
     hoverNumberSelect(at: point)

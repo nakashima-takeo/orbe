@@ -121,11 +121,6 @@ struct PositionKey: Equatable {
     nearby = stack.layout.nearbyScreens
   }
 
-  /// ポインタの下の当たりを決める部分（位置と区画の上端）。
-  var pointer: PointerKey {
-    PointerKey(position: position, list: list, sections: sections, geometry: geometry)
-  }
-
   /// 並び `stack` の見せ方 `shown` の、ポインタの下の当たりを決める部分。
   @MainActor
   static func pointer(of shown: StackShown, in stack: MetalSurfaceStack) -> PointerKey {

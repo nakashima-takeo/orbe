@@ -5,11 +5,10 @@ import simd
 /// 並びのある時刻の見せ方——出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置・相対縦補正量を当てた並びの位置と
 /// 範囲と、それを求めた値。載っている面それぞれの位置と範囲は、ここから区画の上端を引いて出す（→ `surfaceView`）。
 struct StackShown {
-  /// 求めた時刻と、見えている先頭を保つずらし・並びの範囲・出す前に置いた位置。
+  /// 求めた時刻と、見えている先頭を保つずらし・並びの範囲。
   let t: Double
   let shift: Double
   let limits: LimitsUpdate
-  let placed: SIMD2<Double>?
   /// 出す前の値を当てた並びの位置と範囲。
   let position: SIMD2<Double>
   let scrollLimits: ScrollPhysics.Limits
@@ -46,7 +45,7 @@ extension MetalSurfaceStack {
     let placed = resolveScroll(at: t, shift: anchor.shift, limits: limits).position
     let peeked = place.scroll.peek(at: t, shift: anchor.shift, limits: limits, place: placed)
     return StackShown(
-      t: t, shift: anchor.shift, limits: limits, placed: placed, position: peeked.position,
+      t: t, shift: anchor.shift, limits: limits, position: peeked.position,
       scrollLimits: peeked.limits,
       stamp: StackShown.Stamp(
         geometry: geometryVersion, flushes: flushes, scrollRevision: place.scrollRevision,

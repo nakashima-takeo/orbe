@@ -182,7 +182,7 @@ public struct LineSpan: Equatable, Sendable {
     self.numberSelectGroup = numberSelectGroup
   }
 
-  /// 最も変わりやすい始まりの行から比べる。
+  /// 自動合成の比較はモジュールの境を越えて展開されないため、`@inlinable` を付けて明示する。
   @inlinable
   public static func == (lhs: LineSpan, rhs: LineSpan) -> Bool {
     lhs.line == rhs.line && lhs.style == rhs.style && lhs.otherNumber == rhs.otherNumber
@@ -269,7 +269,7 @@ public struct InsertedLine: Equatable, Sendable {
     self.numberSelectGroup = numberSelectGroup
   }
 
-  /// 最も変わりやすい指す行から比べる。
+  /// 自動合成の比較はモジュールの境を越えて展開されないため、`@inlinable` を付けて明示する。
   @inlinable
   public static func == (lhs: InsertedLine, rhs: InsertedLine) -> Bool {
     lhs.line == rhs.line && lhs.source == rhs.source && lhs.showsNumber == rhs.showsNumber
