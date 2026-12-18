@@ -16,11 +16,12 @@ struct StackShown {
   /// 求めたときの、見せ方を決める値（→ `MetalSurfaceStack.isCurrent`）。
   let stamp: Stamp
 
-  /// 見せ方を決める値——区画の上端と高さの版・出した回数・並びの大きさ・出す前の置いた位置と相対縦補正量・見えている先頭の
-  /// 行を保つずらしを取った面とそのずらし。
+  /// 見せ方を決める値——区画の上端と高さの版・出した回数・main がスクロールの箱の物理を動かした回数・並びの大きさ・出す前の
+  /// 置いた位置と相対縦補正量・見えている先頭の行を保つずらしを取った面とそのずらし。
   struct Stamp {
     let geometry: Int
     let flushes: Int
+    let scrollRevision: Int
     let size: CGSize
     let pending: PendingPosition?
     let delta: Double
@@ -48,23 +49,48 @@ extension MetalSurfaceStack {
       t: t, shift: anchor.shift, limits: limits, placed: placed, position: peeked.position,
       scrollLimits: peeked.limits,
       stamp: StackShown.Stamp(
-        geometry: geometryVersion, flushes: flushes, size: size, pending: pendingPosition,
+        geometry: geometryVersion, flushes: flushes, scrollRevision: place.scrollRevision,
+        size: size, pending: pendingPosition,
         delta: pendingScrollDeltaY, anchor: anchor.surface,
         anchorShift: anchor.surface?.pending.shift ?? 0))
   }
 
-  /// 見せ方 `shown` が今も同じか——区画の上端と高さ・出した回数・並びの大きさ・出す前の置いた位置と相対縦補正量・見えている
-  /// 先頭の行を保つずらしのどれも、求めたときから変わっていない。
+  /// 見せ方 `shown` が今も同じか——区画の上端と高さ・出した回数・main がスクロールの箱の物理を動かした回数・並びの大きさ・
+  /// 出す前の置いた位置と相対縦補正量・見えている先頭の行を保つずらしのどれも、求めたときから変わっていない。
   func isCurrent(_ shown: StackShown) -> Bool {
     _ = geometry
     let stamp = shown.stamp
-    return stamp.geometry == geometryVersion && stamp.flushes == flushes && stamp.size == size
+    return stamp.geometry == geometryVersion && stamp.flushes == flushes
+      && stamp.scrollRevision == place.scrollRevision && stamp.size == size
       && stamp.pending == pendingPosition && stamp.delta == pendingScrollDeltaY
       && (stamp.anchor?.pending.shift ?? 0) == stamp.anchorShift
   }
 
+  /// 本体 `body` の間、並びの見せ方を 1 つ共有する（→ `currentShown`）。`shown` を渡せばそれから始め、渡さなければ初めて
+  /// 要るときに求める（入れ子は外側の見せ方を引き継ぐ）。終われば、共有していた見せ方を入る前へ戻す。
+  func withShown<T>(_ shown: StackShown? = nil, _ body: () -> T) -> T {
+    let saved = scopedShown
+    if let shown { scopedShown = shown }
+    shownScopeDepth += 1
+    defer {
+      shownScopeDepth -= 1
+      scopedShown = saved
+    }
+    return body()
+  }
+
+  /// 今の見せ方。見せ方を共有する処理の中（→ `withShown`）では、共有している見せ方が今も同じ（→ `isCurrent`）ならそれを、
+  /// 変わっていれば時刻 `t` で求め直して共有し直す。処理の外では、そのつど時刻 `t` で求める。
+  func currentShown(at t: Double = CACurrentMediaTime()) -> StackShown {
+    guard shownScopeDepth > 0 else { return shown(at: t) }
+    if let scopedShown, isCurrent(scopedShown) { return scopedShown }
+    let fresh = shown(at: t)
+    scopedShown = fresh
+    return fresh
+  }
+
   /// 出す前のずらし・範囲・置いた位置・相対縦補正量を当てた、今の並びの位置。
-  var shownPosition: SIMD2<Double> { shown(at: CACurrentMediaTime()).position }
+  var shownPosition: SIMD2<Double> { currentShown().position }
 
   /// 載っている面 `surface` から見た見せ方 `shown`——縦の位置は並びの位置から区画の上端を引いたもの（面の範囲に収めない。
   /// 面が見えている範囲より下に在れば負）、横の位置は並びの横の位置（折り返す面は 0）、範囲は面自身の範囲（見えている大きさは
@@ -111,12 +137,12 @@ extension MetalSurfaceStack {
       clampedY: view.limits.clampedY(view.position) - top, limits: limits)
   }
 
-  /// 載っている面 `surface` から見た今の位置と範囲（→ `surfaceView`）。
+  /// 載っている面 `surface` から見た今の位置と範囲（→ `surfaceView`。見せ方は `currentShown`）。
   func scrollState(of surface: MetalTextSurface, at t: Double, applyingPendingPlace: Bool = true)
     -> (position: SIMD2<Double>, limits: ScrollPhysics.Limits)
   {
     let view = surfaceView(
-      of: surface, in: shown(at: t), applyingPendingPlace: applyingPendingPlace)
+      of: surface, in: currentShown(at: t), applyingPendingPlace: applyingPendingPlace)
     return (view.position, view.limits)
   }
 }

@@ -74,6 +74,9 @@ final class MetalSurfaceStack: SurfaceStack {
   var pendingScrollDeltaY: Double = 0
   /// なめらかに送っている目的地（→ `resolveScroll`）。
   var glideTarget: GlideTarget?
+  /// 見せ方を共有する処理の入れ子の深さと、その間に求めた見せ方（→ `withShown`）。
+  var shownScopeDepth = 0
+  var scopedShown: StackShown?
   /// なめらかな送りの開始後、終了をまだ載せる側へ知らせていない。
   var activeGlide = false
   /// キーと IME の行き先の面。

@@ -44,6 +44,8 @@ final class MetalTextView: TextSurfaceInputView {
   var dropScrollTime: CFTimeInterval?
   /// 置いた落とす位置の印。
   var shownDrop: Int?
+  /// 窓の hit-test を、焦点を取らない所の判定を省いて引いている最中（→ `frontmostView(at:)`）。
+  private(set) var skipsFocuslessHit = false
   /// サービスに平文を送り・受けられると、アプリで 1 回だけ届け出た。
   @MainActor private static var registeredServices = false
 
@@ -85,6 +87,14 @@ final class MetalTextView: TextSurfaceInputView {
   }
 
   var metalLayer: CAMetalLayer? { layer as? CAMetalLayer }
+
+  /// 窓の点 `windowPoint` の下の最前面の view。焦点を取らない子（→ `FocuslessHitView`）の判定は省く——当たっても外れても
+  /// 自分の配下に解けるので、手前の別の view に遮られているかの答えは変わらない。
+  func frontmostView(at windowPoint: NSPoint) -> NSView? {
+    skipsFocuslessHit = true
+    defer { skipsFocuslessHit = false }
+    return window?.contentView?.hitTest(windowPoint)
+  }
 
   override var isFlipped: Bool { true }
   override var isOpaque: Bool { false }

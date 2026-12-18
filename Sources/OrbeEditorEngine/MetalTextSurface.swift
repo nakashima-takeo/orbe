@@ -64,6 +64,9 @@ final class MetalTextSurface: TextSurface {
   var transaction: Transaction?
   /// 出す前の状態（→ `flush`）。
   var pending = Pending()
+  /// 出した写し——main が最後に材料へ書いた本文（→ `takePending`）。材料の本文を書くのは main だけなので、材料の箱の鍵を
+  /// 取らずに読める。
+  private(set) var committedContent: SurfaceContent?
   /// 押された強調の地（同じ列の押し直しを書かない）。
   private var highlights = Highlights()
   /// 縦の並び（main の最新。取引の中で置き・ずらし・測り直し、出すときに材料へ書く）と、材料への書き込みに積んだ並びの版
@@ -225,6 +228,15 @@ final class MetalTextSurface: TextSurface {
   }
 
   // MARK: - 写しと材料
+
+  /// 出す前の状態を引き取って空にし、引き取った写しを出した写しとして覚える（引き取った書き込みは、呼び手の出す 1 か所が
+  /// 材料へ書く）。出した写しを材料より先に置き換えるので、書き換える前の写しの最後の持ち主は材料の箱のまま（→ `MaterialBox.update`）。
+  func takePending() -> Pending {
+    let out = pending
+    pending = Pending()
+    if let content = out.content { committedContent = content }
+    return out
+  }
 
   /// 文書の写しを引いて箱に置く（結ばれたとき・役割が変わったとき・行の印を受けたとき）。取引の中なら、その取引の終わりに
   /// まとめて置く。

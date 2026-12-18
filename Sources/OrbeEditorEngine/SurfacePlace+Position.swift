@@ -10,19 +10,27 @@ import simd
 /// 並びの絵の描き直しで当たりが変われば、その場で引き直す（`refreshPointerNow`。絵の持ち主は、描き直させた処理の中で
 /// ホバーの変化を受け取る）。
 extension SurfacePlace {
-  /// 位置が変わった後の道——並びの今の見せ方を 1 回だけ読み、最後に通したときと同じなら何もしない。変わっていれば、
-  /// 載っている面それぞれへその面から見た位置と範囲を渡して見えている範囲を更新させ、同じ位置で近くの区画の見出しを問い、
-  /// 見えている区画と近くの区画の変化を載せる側へ知らせ、位置か区画の上端が動いていればポインタを引き直す印を付ける。
-  func syncAfterPositionChange() {
-    let shown = stack.shown(at: CACurrentMediaTime())
+  /// 位置が変わった後の道——並びの今の見せ方を 1 回だけ読み（`reusing` が今も同じならそれを使う）、最後に通したときと
+  /// 同じなら何もしない。変わっていれば、載っている面それぞれへその面から見た位置と範囲を渡して見えている範囲を更新させ、
+  /// 同じ位置で近くの区画の見出しを問い、見えている区画と近くの区画の変化を載せる側へ知らせ、位置か区画の上端が動いていれば
+  /// ポインタを引き直す印を付ける。読んだ見せ方を返す。
+  @discardableResult
+  func syncAfterPositionChange(reusing reused: StackShown? = nil) -> StackShown {
+    let shown =
+      if let reused, stack.isCurrent(reused) {
+        reused
+      } else {
+        stack.shown(at: CACurrentMediaTime())
+      }
     let key = PositionKey(shown, in: stack)
-    guard key != synced else { return }
+    guard key != synced else { return shown }
     synced = key
     for (surface, view) in stack.surfaceViews(in: shown) {
       surface.refreshViewport(position: view.position, clampedY: view.clampedY, limits: view.limits)
     }
     stack.refreshSections(at: shown.position.y)
     markPointerDirtyIfMoved(shown)
+    return shown
   }
 
   /// 載っている面が、見せ方 `shown` で見えている範囲を出し直した——最後に通した見せ方と違えば、次に通すときに打ち切らない。
@@ -52,10 +60,11 @@ extension SurfacePlace {
   }
 
   /// ポインタを引く処理（ポインタの出来事・引き直し・ホバーを移す処理）。中で付いた引き直しの印は捨て、中からの引き直しは
-  /// 入れ子にしない。
-  func pointerScope(_ body: () -> Void) {
+  /// 入れ子にしない。処理の中の当たりと位置は、並びの見せ方を 1 つ共有して引く（`shown` を渡せばそれから。→
+  /// `MetalSurfaceStack.withShown`）。
+  func pointerScope(shown: StackShown? = nil, _ body: () -> Void) {
     pointerDepth += 1
-    body()
+    stack.withShown(shown, body)
     pointerDepth -= 1
   }
 
@@ -82,7 +91,7 @@ extension SurfacePlace {
     pointerDirty = false
     pointerSynced = PositionKey.pointer(of: shown, in: stack)
     guard hasPointerTargets || pointerTargetsHeld else { return }
-    viewIfLoaded?.refreshPointer()
+    viewIfLoaded?.refreshPointer(at: shown)
   }
 }
 

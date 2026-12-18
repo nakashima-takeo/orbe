@@ -6,7 +6,7 @@ extension MetalSurfaceStack {
   /// 向き `axis` のつまみ（→ `thumb(_:in:)`。今の見せ方で）。
   func thumb(_ axis: StackThumb.Axis) -> (geometry: ScrollbarGeometry, rect: CGRect)? {
     guard overview == .thumbs else { return nil }
-    return thumb(axis, in: shown(at: CACurrentMediaTime()))
+    return thumb(axis, in: currentShown())
   }
 
   /// 見せ方 `shown` での、向き `axis` のつまみ（その向きにスクロールできないか、文書の形なら nil）。位置は描画スレッドが
@@ -25,7 +25,7 @@ extension MetalSurfaceStack {
   /// （→ `StackGeometry.placement`）で出す。最後の区画の中身は並びの下端まで。
   func hit(at point: CGPoint) -> StackHit {
     guard !sections.isEmpty else { return .none }
-    let shown = shown(at: CACurrentMediaTime())
+    let shown = currentShown()
     for axis in StackThumb.Axis.allCases where thumb(axis, in: shown)?.rect.contains(point) == true
     {
       return .thumb(axis)

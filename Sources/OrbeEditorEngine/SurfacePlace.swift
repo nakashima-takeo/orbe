@@ -30,6 +30,10 @@ final class SurfacePlace {
   var pointerSynced: PointerKey?
   /// 最後にポインタを引いたとき、ポインタの下で当たりの変わりうるものかホバーの状態を持っていた（→ `refreshPointerIfDirty`）。
   var pointerTargetsHeld = false
+  /// main がスクロールの箱の物理を動かした回数——出来事を当てた・送りを止めた（→ `StackShown.Stamp`）。
+  private(set) var scrollRevision = 0
+  /// 一番外側の入力の処理でスクロールの出来事を当てた後に求めた見せ方（処理の終わりの出す 1 回が引き継ぐ。→ `flush`）。
+  var pendingInputShown: StackShown?
   /// view が窓の key で first responder（キーの行き先の面に焦点がある）。
   private(set) var isFocused = false
   /// 主を持つもの。キー・IME・コマンドのセレクタ・メニューの有効判定・コピーと、キーの行き先の
@@ -221,7 +225,8 @@ final class SurfacePlace {
   /// スクロールの出来事（面自身の入力）をその場で箱の物理へ当てて描画スレッドを起こし、位置が変わった後の道をその場で
   /// 通し、それへの反応は処理の終わりで出す。当てた位置は当てた時点で描画スレッドから見えるので、起こすのを処理の終わりまで
   /// 待たない（待つと、main が詰まった後にまとめて届いた出来事の分だけ、起こされたコマが組む行が増える）。先に置いて
-  /// まだ出していない位置と範囲があれば、出来事より前のことなので先に出す。
+  /// まだ出していない位置と範囲があれば、出来事より前のことなので先に出す。一番外側の処理なら、位置が変わった後の道で
+  /// 求めた見せ方を、処理の終わりの出す 1 回へ引き継ぐ。
   func scroll(_ input: ScrollInput) {
     inputScope {
       if stack.pendingPosition != nil || stack.pendingScrollDeltaY != 0 || stack.isDirty
@@ -230,11 +235,20 @@ final class SurfacePlace {
         flush()
       }
       guard scroll.apply(input) else { return }
+      scrollRevision += 1
       stack.glideTarget = nil
       wake()
-      syncAfterPositionChange()
+      let shown = syncAfterPositionChange()
+      if inputDepth == 1 { pendingInputShown = shown }
       stack.notifyGlideEndedIfNeeded()
     }
+  }
+
+  /// 目的地へ送っている途中なら、時刻 `t` の位置で止める（→ `ScrollBox.stopGlide`）。止めたら true。
+  func stopGlide(at t: Double) -> Bool {
+    guard scroll.stopGlide(at: t) else { return false }
+    scrollRevision += 1
+    return true
   }
 
   /// 送り方 `motion` の動きを解く（一瞬か「視差効果を減らす」の間は nil）。

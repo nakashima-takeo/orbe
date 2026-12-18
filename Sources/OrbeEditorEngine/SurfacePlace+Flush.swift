@@ -70,19 +70,28 @@ extension SurfacePlace {
   /// ポインタを引き直したときから変わったか引き直しの印が付いていれば引き直し（ホバーの書き込みも同じ 1 回で出す）、出す前の
   /// 状態があれば箱へ出し（→ `commit`）、位置が変わった後の道を通し、送りが終わっていれば知らせる。なめらかな送りの目的地が
   /// 残っていれば、出す前の状態が無くても着地済みのものを捨てて同じ道を通す。出す前の状態も、送りの目的地も、引き直しの印も
-  /// 無ければ何もしない。
+  /// 無ければ何もしない。見せ方は、スクロールの出来事から引き継いだもの（→ `scroll`）が、出す前の状態も送りも無く今も同じなら
+  /// それを使い、箱へ出さなければ位置が変わった後の道にも同じものを渡す。
   func flush() {
     FlushScheduler.shared.cancel(self)
+    let inherited = pendingInputShown
+    pendingInputShown = nil
     let now = CACurrentMediaTime()
     let wasGliding = stack.glideTarget != nil || stack.activeGlide
     guard hasChanges || wasGliding || pointerDirty else { return }
     if !hasChanges, wasGliding { stack.pruneGlideTarget(at: now) }
-    let shown = stack.shown(at: now)
+    let shown =
+      if let inherited, !hasChanges, !wasGliding, stack.isCurrent(inherited) {
+        inherited
+      } else {
+        stack.shown(at: now)
+      }
     stack.paintHeaders(at: shown.position.y)
     markPointerDirtyIfMoved(shown)
     refreshPointerIfDirty(at: shown)
-    if hasChanges { commit() }
-    syncAfterPositionChange()
+    let commits = hasChanges
+    if commits { commit() }
+    syncAfterPositionChange(reusing: commits ? nil : shown)
     // 引き直しの印で頼んだ出す 1 回は、出すものが残っていなければ取り消す（印は引き直し済み）。
     if !hasChanges, !pointerDirty { FlushScheduler.shared.cancel(self) }
     stack.notifyGlideEndedIfNeeded()
@@ -111,8 +120,7 @@ extension SurfacePlace {
     // `flushLater()` を起こしうるため、この時点で変更のある面を集め、予約も取り消す。
     let changed = stack.mounted.filter { !$0.pending.isEmpty }
     let outs = changed.map { surface in
-      let out = surface.pending
-      surface.pending = Pending()
+      let out = surface.takePending()
       if let limits = out.limits { surface.stackedLimits = limits }
       return out
     }
@@ -175,8 +183,7 @@ extension MetalTextSurface {
       return
     }
     FlushScheduler.shared.cancel(self)
-    let writes = pending.writes
-    pending = Pending()
+    let writes = takePending().writes
     guard !writes.isEmpty else { return }
     material.update { material in
       for write in writes { write(&material) }

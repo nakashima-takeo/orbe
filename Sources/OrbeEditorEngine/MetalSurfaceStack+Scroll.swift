@@ -139,7 +139,7 @@ extension MetalSurfaceStack {
     let hadPending = hasPendingGlide
     if hadPending { pendingPosition = nil }
     glideTarget = nil
-    let stopped = place.scroll.stopGlide(at: now)
+    let stopped = place.stopGlide(at: now)
     if stopped { place.wake() }
     if stopped || hadPending { place.syncAfterPositionChange() }
     notifyGlideEndedIfNeeded(at: now)

@@ -26,7 +26,7 @@ extension MetalTextView {
   private func ownedHit(at windowPoint: NSPoint) -> StackHit? {
     let point = convert(windowPoint, from: nil)
     guard let place, bounds.contains(point),
-      window?.contentView?.hitTest(windowPoint)?.isDescendant(of: self) == true
+      frontmostView(at: windowPoint)?.isDescendant(of: self) == true
     else { return nil }
     return place.stack.hit(at: point)
   }
@@ -91,9 +91,10 @@ extension MetalTextView {
 
   /// 窓の今のポインタの位置で、ポインタの形とホバーを引き直す（ポインタの下で押せる場所が動いた）。tracking area と同じく
   /// key window のときだけポインタを持ち、手前に重なる view の下では持たない。ポインタの処理の中からは引き直さない。
-  func refreshPointer() {
+  /// `shown` は呼び手が求めた並びの見せ方（→ `SurfacePlace.pointerScope`）。
+  func refreshPointer(at shown: StackShown? = nil) {
     guard let place, !place.isRefreshingPointer, let window else { return }
-    place.pointerScope {
+    place.pointerScope(shown: shown) {
       let windowPoint = window.mouseLocationOutsideOfEventStream
       let hit = window.isKeyWindow ? ownedHit(at: windowPoint) : nil
       let inside =
