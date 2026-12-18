@@ -48,7 +48,10 @@ final class HarnessStandaloneUsageProvider: HarnessUsageProvider, @unchecked Sen
     guard !Task.isCancelled else { return .failed }
     let result = await HarnessACPProbeExchange.run(
       command: command, label: "dev.orbe.harness.usage.codex", timeout: timeout,
-      stoppers: stoppers, body: Self.exchangeQuotaStatus)
+      stoppers: stoppers
+    ) { exchange in
+      await Self.exchangeQuotaStatus(exchange)
+    }
     switch result {
     case .success(let outcome): return outcome
     case .failure(.executableNotFound): return .unavailable
