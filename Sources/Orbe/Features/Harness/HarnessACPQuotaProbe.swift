@@ -70,7 +70,7 @@ final class HarnessStandaloneUsageProvider: HarnessUsageProvider, @unchecked Sen
     case .accepted(let capabilities):
       guard capabilities["quota"]?.objectValue != nil else { return .unavailable }
     }
-    switch await exchange.request(id: 2, method: "quota/status", params: [:]) {
+    switch await exchange.request(method: "quota/status", params: [:]) {
     case .result(let value):
       guard let status = HarnessACPDecode.quotaStatus(value) else { return .failed }
       let result = HarnessQuotaNormalizationResult(acpStatus: status, kind: .codex)

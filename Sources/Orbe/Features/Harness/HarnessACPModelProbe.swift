@@ -89,7 +89,7 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
         return .unavailable(HarnessMessages.modelProbeUnsupported)
       }
     }
-    switch await exchange.request(id: 2, method: "session/options", params: ["cwd": .string(cwd)])
+    switch await exchange.request(method: "session/options", params: ["cwd": .string(cwd)])
     {
     case .result(let value):
       let options = HarnessACPDecode.configOptions(value["configOptions"]?.arrayValue ?? [])

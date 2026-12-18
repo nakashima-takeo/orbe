@@ -96,6 +96,7 @@ final class HarnessACPProbeExchange: @unchecked Sendable {
   private let process: HarnessProcess
   private let queue: DispatchQueue
   private var pending: [Int64: CheckedContinuation<Reply, Never>] = [:]
+  private var nextRequestId: Int64 = 1
   private var exited = false
 
   private init(process: HarnessProcess, queue: DispatchQueue) {
@@ -173,7 +174,6 @@ final class HarnessACPProbeExchange: @unchecked Sendable {
   /// `protocolVersion: 1` の `initialize` を交わし、合意できたときに `agentCapabilities` を返す。
   func initialize() async -> Handshake {
     let reply = await request(
-      id: 1,
       method: "initialize",
       params: [
         "protocolVersion": .int(1),
@@ -186,20 +186,24 @@ final class HarnessACPProbeExchange: @unchecked Sendable {
   }
 
   func request(
-    id: Int64,
     method: String,
     params: [String: HarnessJSONValue]
   ) async -> Reply {
-    let payload = HarnessJSONValue.object([
-      "jsonrpc": .string("2.0"),
-      "id": .int(id),
-      "method": .string(method),
-      "params": .object(params),
-    ])
-    guard let data = payload.encodeNDJSON() else { return .exited }
-    return await withCheckedContinuation { continuation in
+    await withCheckedContinuation { continuation in
       queue.async { [self] in
         guard !exited else {
+          continuation.resume(returning: .exited)
+          return
+        }
+        let id = nextRequestId
+        nextRequestId += 1
+        let payload = HarnessJSONValue.object([
+          "jsonrpc": .string("2.0"),
+          "id": .int(id),
+          "method": .string(method),
+          "params": .object(params),
+        ])
+        guard let data = payload.encodeNDJSON() else {
           continuation.resume(returning: .exited)
           return
         }
