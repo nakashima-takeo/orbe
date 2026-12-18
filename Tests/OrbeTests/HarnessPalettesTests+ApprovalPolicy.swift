@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -207,5 +208,30 @@ extension HarnessPalettesTests {
         ]))
     wc.showHarnessApprovalPolicyPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .none, "過去ログ閲覧時は承認ポリシーポップオーバーを開かない")
+  }
+
+  /// カードは器に許す最大の高さを超えない。高さが足りないときは状態帯を上端に残し、選択肢と次ターン反映の案内を
+  /// 残りの高さで内部スクロールさせる（器から上へはみ出さない）。
+  func testApprovalPolicyCardStaysWithinMaxHeight() {
+    let palette = DesignSceneFixtures.harnessApprovalPolicyPopoverModel(
+      blocker: .switching, hasRunningNextTurnApprovalSession: true)
+    func mountCard(maxHeight: CGFloat) -> NSHostingView<some View> {
+      let hosting = NSHostingView(
+        rootView: HarnessApprovalPolicyPopoverCard(model: palette, maxHeight: maxHeight)
+          .frame(width: 320)
+          .environment(\.localization, LocalizationStore(language: .ja)))
+      _ = host(hosting, size: NSSize(width: 340, height: 1_000))
+      return hosting
+    }
+
+    let natural = mountCard(maxHeight: 1_000)
+    pumpMain(until: { natural.fittingSize.height > 150 }, "状態帯・3 行・案内がすべて載る")
+    let naturalHeight = natural.fittingSize.height
+    XCTAssertLessThan(naturalHeight, 1_000)
+
+    let limit = naturalHeight - 80
+    let clamped = mountCard(maxHeight: limit)
+    pumpMain(until: { clamped.fittingSize.height > limit - 1 }, "残りの高さいっぱいまで一覧を出す")
+    XCTAssertLessThanOrEqual(clamped.fittingSize.height, limit + 0.5, "最大の高さを超えない")
   }
 }

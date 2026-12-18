@@ -263,8 +263,8 @@ extension DesignFlowSnapshotTests {
     try flow(
       "harness_approval_policy_palette_flow", size: size,
       render: {
-        HarnessPopoverShotStage(stream: stream, anchor: anchor) { _ in
-          HarnessApprovalPolicyPopoverCard(model: palette)
+        HarnessPopoverShotStage(stream: stream, anchor: anchor) {
+          HarnessApprovalPolicyPopoverCard(model: palette, maxHeight: $0)
         }
       },
       until: { anchor.isShown }, appearances: [true, false],

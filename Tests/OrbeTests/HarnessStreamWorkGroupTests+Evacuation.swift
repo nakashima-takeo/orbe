@@ -119,7 +119,7 @@ extension HarnessStreamWorkGroupTests {
     }
     XCTAssertFalse(evacuates(items, items, { _ in true }), "境界線が残る更新では退避しない")
     XCTAssertTrue(
-      evacuates(items, Array(items.dropLast()), { $0 == handoff.id }), "展開中の境界線の消滅で退避する")
+      evacuates(items, Array(items.dropLast()), { _ in false }), "境界線の消滅で退避する")
   }
 
   private func compose(

@@ -239,7 +239,7 @@ struct AppShell: View {
       if let palette = model.harnessApprovalPolicyPalette {
         harnessPopover(
           .approvalPolicy, onDismiss: { palette.onDismiss?() },
-          content: { _ in HarnessApprovalPolicyPopoverCard(model: palette) })
+          content: { HarnessApprovalPolicyPopoverCard(model: palette, maxHeight: $0) })
       }
     case .harnessSessionsPalette:
       if let palette = model.harnessSessionsPalette {

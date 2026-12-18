@@ -1,25 +1,27 @@
 import SwiftUI
 
-/// 承認ポリシーポップオーバーの中身（任意の状態帯・固定 3 行・次ターン反映の案内）。
+/// 承認ポリシーポップオーバーの中身（任意の状態帯・固定 3 行・次ターン反映の案内）。器（`GlassPanel`）と位置は
+/// `HarnessAnchoredPopoverOverlay` が与える。
 struct HarnessApprovalPolicyPopoverCard: View {
   let model: HarnessApprovalPolicyPaletteModel
+  /// 器に許す最大の高さ。状態帯は上端に固定し、選択肢と案内は残りの高さで内部スクロールする。
+  let maxHeight: CGFloat
   @FocusState private var focused: Bool
+  @State private var listHeight: CGFloat = 0
+  @State private var chromeHeight: CGFloat = 0
   @Environment(\.localization) private var l10n
 
   var body: some View {
     VStack(spacing: 0) {
       if let status = model.statusBand {
         HarnessPopoverStatusBand(status: status)
+          .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+          } action: {
+            chromeHeight = $0
+          }
       }
-      VStack(alignment: .leading, spacing: 1) {
-        ForEach(HarnessApprovalPolicy.allCases, id: \.self) { policy in
-          row(policy)
-        }
-        if model.state.hasRunningNextTurnApprovalSession {
-          nextTurnNotice
-        }
-      }
-      .padding(Theme.Layout.harnessPopoverListPad)
+      list
     }
     .background(MouseMovedDetector { model.modality = .pointer })
     .focusable()
@@ -34,6 +36,35 @@ struct HarnessApprovalPolicyPopoverCard: View {
     )
     .simultaneousGesture(TapGesture().onEnded { model.focus() })
     .onChange(of: model.focusToken, initial: true) { focused = true }
+  }
+
+  private var list: some View {
+    ScrollViewReader { proxy in
+      ScrollView(.vertical) {
+        VStack(alignment: .leading, spacing: 1) {
+          ForEach(HarnessApprovalPolicy.allCases, id: \.self) { policy in
+            row(policy).id(policy)
+          }
+          if model.state.hasRunningNextTurnApprovalSession {
+            nextTurnNotice
+          }
+        }
+        .padding(Theme.Layout.harnessPopoverListPad)
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.height
+        } action: {
+          listHeight = $0
+        }
+      }
+      .scrollIndicators(.automatic)
+      .frame(
+        height: min(listHeight, max(0, maxHeight - (model.statusBand == nil ? 0 : chromeHeight)))
+      )
+      .onChange(of: model.selectedPolicy) { _, policy in
+        guard let policy, model.modality == .keyboard else { return }
+        proxy.scrollTo(policy)
+      }
+    }
   }
 
   private func row(_ policy: HarnessApprovalPolicy) -> some View {

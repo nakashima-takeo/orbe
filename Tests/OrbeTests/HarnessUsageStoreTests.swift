@@ -290,4 +290,45 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(store.quota(for: .codex).state, .idle, "ライブ接続が無ければ未接続時取得へ切り替えない")
     XCTAssertEqual(provider.callCount, 1)
   }
+
+  /// ライブ接続の取得は、確定（枠なし）の後もターン完了・接続のたびには取り直さず（取得中へ戻して点滅させない）、
+  /// 間隔の経過後だけ取り直す。未接続の `claude` の同期確定は取得として数えず、直後の接続でライブ取得する。
+  func testLiveOnlyKeepsCooldownAfterConfirmedEmptyQuota() throws {
+    let conn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(
+          kind: .codex, arguments: ["--cli-style", "codex", "--quota-json", #"{"pools":[]}"#]),
+        events: HarnessTestSupport.makeEvents())
+    }
+    defer { HarnessTestSupport.closeConnection(conn) }
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    var connected: Set<HarnessAgentKind> = [.codex]
+    store.liveQuotaConnection = { connected.contains($0) ? conn : nil }
+
+    store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
+    XCTAssertTrue(store.quota(for: .codex).isRefreshing)
+    pumpMain(until: { store.quota(for: .codex).state == .unavailable && !store.isAnyRefreshing })
+
+    uptime += 14
+    store.handleSignal(.turnCompleted(kind: .codex, isRoot: true))
+    store.handleSignal(.turnCompleted(kind: .codex, isRoot: false))
+    store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
+    XCTAssertFalse(store.quota(for: .codex).isRefreshing, "確定（枠なし）から間隔内は取り直さない")
+    XCTAssertEqual(store.quota(for: .codex).state, .unavailable)
+
+    uptime += 2
+    store.handleSignal(.turnCompleted(kind: .codex, isRoot: true))
+    XCTAssertTrue(store.quota(for: .codex).isRefreshing, "ターン完了の間隔（15 秒）の経過後は取り直す")
+    pumpMain(until: { !store.isAnyRefreshing })
+    XCTAssertEqual(store.quota(for: .codex).state, .unavailable)
+
+    store.refresh(kinds: [.claude])
+    XCTAssertEqual(store.quota(for: .claude).state, .unavailable)
+    connected.insert(.claude)
+    store.handleSignal(.quotaCapableSessionConnected(kind: .claude))
+    XCTAssertTrue(store.quota(for: .claude).isRefreshing, "未接続時の同期確定は接続直後のライブ取得を止めない")
+    pumpMain(until: { !store.isAnyRefreshing })
+    XCTAssertEqual(provider.callCount, 0)
+  }
 }

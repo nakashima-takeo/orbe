@@ -87,13 +87,16 @@ extension DesignGallerySnapshotTests {
       (.never, false, "harness_palette_approval_policy_allow_all.png"),
       (.ask, true, "harness_palette_approval_policy_next_turn.png"),
     ] {
-      let stream = DesignSceneFixtures.harnessUsageStreamModel(approvalPolicy: policy)
+      let stream =
+        nextTurn
+        ? DesignSceneFixtures.harnessApprovalPolicyNextTurnDowngradeModel()
+        : DesignSceneFixtures.harnessUsageStreamModel(approvalPolicy: policy)
       let palette = DesignSceneFixtures.harnessApprovalPolicyPopoverModel(
         currentPolicy: policy, hasRunningNextTurnApprovalSession: nextTurn)
       let anchor = HarnessPopoverShotAnchor(stream: stream, kind: .approvalPolicy)
       try writePNG(
-        HarnessPopoverShotStage(stream: stream, anchor: anchor) { _ in
-          HarnessApprovalPolicyPopoverCard(model: palette)
+        HarnessPopoverShotStage(stream: stream, anchor: anchor) {
+          HarnessApprovalPolicyPopoverCard(model: palette, maxHeight: $0)
         },
         size: size, name: name, dir: dir, until: { anchor.isShown })
     }

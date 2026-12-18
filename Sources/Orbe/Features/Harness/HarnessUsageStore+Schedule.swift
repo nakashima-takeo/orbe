@@ -29,7 +29,8 @@ extension HarnessUsageStore {
     case manualForce
     /// タブ表示時。確定結果は `autoRefreshTTL`、一時失敗は `failedRetryCooldown` の間は取得しない。
     case staleAuto
-    /// ライブ接続があるときだけ取得し、未接続時取得へは切り替えない。
+    /// ライブ接続があるときだけ取得し、未接続時取得へは切り替えない。直近の試行・一時失敗・確定結果
+    /// （失効枠を含む `.loaded` を除く）・有効な使用量の受信から `cooldown` 以内なら取得しない。
     case liveOnly(cooldown: TimeInterval)
     /// 直近の取得・試行から `cooldown` 以内なら取得しない。
     case standaloneCooldowned(cooldown: TimeInterval)
@@ -98,7 +99,9 @@ extension HarnessUsageStore {
         guard within(confirmed[kind], configuration.autoRefreshTTL) else { return true }
         return quota.state == .loaded && !isFreshLoaded
       case .liveOnly(let cooldown):
-        if within(failed[kind], cooldown) { return false }
+        if within(failed[kind], cooldown) || within(attempted[kind], cooldown) { return false }
+        let isSettled = quota.state != .loaded || isFreshLoaded
+        if isSettled && within(confirmed[kind], cooldown) { return false }
         return !(isFreshLoaded && within(updated[kind], cooldown))
       case .standaloneCooldowned(let cooldown):
         return !within(updated[kind], cooldown) && !within(attempted[kind], cooldown)

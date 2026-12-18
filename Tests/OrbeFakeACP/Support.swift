@@ -44,6 +44,8 @@ struct FakeACPConfig {
   var quotaJSON: String?
   /// `quota/status` に応答しない（取消・時間切れの検証用）。
   var quotaHangs = false
+  /// `quota/status` へこのコードの JSON-RPC エラーで応答する。指定時は `agentCapabilities.quota` を広告する。
+  var quotaErrorCode: Int?
   /// `quota/status` への応答を `!quota-release` まで保留し、受信を `quota/status_update` 通知で知らせる（遅延応答の検証用）。
   var quotaDefers = false
 
@@ -77,6 +79,8 @@ struct FakeACPConfig {
         if let raw = nextValue(), let style = CLIStyle(rawValue: raw) { config.cliStyle = style }
       case "--quota-json": config.quotaJSON = nextValue()
       case "--quota-hang": config.quotaHangs = true
+      case "--quota-error":
+        if let raw = nextValue(), let code = Int(raw) { config.quotaErrorCode = code }
       case "--quota-defer": config.quotaDefers = true
       case "--quota-file":
         if let path = nextValue() {

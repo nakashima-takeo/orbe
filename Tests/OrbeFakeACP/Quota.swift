@@ -24,6 +24,10 @@ final class FakeDeferredQuotaRequests {
 extension FakeACPServer {
   func handleQuotaStatus(id: Any) {
     guard !config.quotaHangs else { return }
+    if let code = config.quotaErrorCode {
+      sendError(id: id, code: code, message: "quota error \(code)")
+      return
+    }
     guard config.quotaDefers else {
       sendResult(id: id, result: quotaStatusBody())
       return

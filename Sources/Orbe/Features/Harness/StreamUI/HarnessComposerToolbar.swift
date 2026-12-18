@@ -100,8 +100,11 @@ struct HarnessComposerToolbar: View {
     } label: {
       HStack(spacing: Theme.Space.tick) {
         if isNextTurnWarning {
-          HarnessToolbarAmberPill(text: localization.format(.harnessStatusApprovalNextTurn, label))
-            .opacity(isHovered ? Theme.Opacity.pressed : 1)
+          HarnessToolbarAmberPill(
+            text: localization.format(.harnessStatusApprovalNextTurn, label),
+            isOpen: stream.activePopoverKind == .approvalPolicy
+          )
+          .opacity(isHovered ? Theme.Opacity.pressed : 1)
         } else {
           Group {
             if policy == .never {
@@ -310,6 +313,8 @@ private struct GhostButtonChrome: ViewModifier {
 /// `Allow all` から引き下げた後も実効権限が `Allow all` のまま残るセッションがある間の、警告印付き次ターン反映ピル。
 private struct HarnessToolbarAmberPill: View {
   let text: String
+  /// 承認ポリシーポップオーバーを開いている間、ゴーストボタンと同じ開状態の面をピルの地に重ねる。
+  let isOpen: Bool
 
   var body: some View {
     HStack(spacing: Theme.Space.tick) {
@@ -321,6 +326,7 @@ private struct HarnessToolbarAmberPill: View {
     }
     .padding(.horizontal, Theme.Layout.harnessComposerToolbarButtonPadX)
     .frame(height: Theme.Layout.harnessComposerToolbarPillHeight)
+    .background(Color.theme.surfaceInk.opacity(isOpen ? Theme.Opacity.harnessGhostOpen : 0))
     .background(Color.theme.harnessBannerWarningBg)
     .overlay(
       RoundedRectangle(cornerRadius: Theme.Layout.harnessLiveChipRadius)

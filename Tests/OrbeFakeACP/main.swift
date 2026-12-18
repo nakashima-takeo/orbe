@@ -167,7 +167,9 @@ final class FakeACPServer {
       }
     }
     agentCaps["sessionCapabilities"] = sessionCaps
-    if config.quotaJSON != nil { agentCaps["quota"] = [String: Any]() }
+    if config.quotaJSON != nil || config.quotaErrorCode != nil {
+      agentCaps["quota"] = [String: Any]()
+    }
     return [
       "protocolVersion": 1,
       "agentCapabilities": agentCaps,

@@ -189,7 +189,8 @@ final class HarnessUsageStore {
       kind: kind, policy: policy, quota: quota(for: kind), uptime: monotonicNow(), now: now())
   }
 
-  /// 未接続の `claude` は裏で取得しないため、キャッシュの失効整理だけを同期で完結させる。
+  /// 未接続の `claude` は裏で取得しないため、キャッシュの失効整理だけを同期で完結させる。取得ではないので
+  /// 取得時刻は記録せず、直後の接続でのライブ取得を間隔判定で止めない。
   private func settleDisconnectedClaude() {
     let current = quota(for: .claude)
     let active = current.activePools(at: now())
@@ -200,7 +201,6 @@ final class HarnessUsageStore {
       return
     }
     store(current, state: .unavailable, pools: [], updatedAt: nil, isRefreshing: false)
-    schedule.recordConfirmed(.claude, updated: false, at: monotonicNow())
   }
 
   private func beginRefreshing(_ kind: HarnessAgentKind) {

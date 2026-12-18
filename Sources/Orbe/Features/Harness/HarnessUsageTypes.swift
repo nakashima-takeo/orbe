@@ -64,30 +64,62 @@ struct HarnessQuotaWindow: Equatable, Sendable {
 
 /// 1 つの枠グループ（例: `claude` の基本枠 `plan`、モデル別週間枠、`agy` の Gemini 系・他社系）。
 struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
+  /// 表示上の枠。
   enum Slot: Equatable, Sendable {
     case fiveHour
     case weekly
   }
 
+  /// 正規化と合流の単位になる計測値の種別。
+  enum Meter: Hashable, Sendable {
+    case fiveHour
+    case weekly
+    /// `claude` の超過分込み週間枠（`seven_day_overage_included`）。
+    case weeklyOverageIncluded
+  }
+
   let id: String
   let label: String?
   let fiveHour: HarnessQuotaWindow?
-  let weekly: HarnessQuotaWindow?
+  private let standardWeekly: HarnessQuotaWindow?
+  /// 超過分込み週間枠。通常の週間枠が無いときだけ `weekly` の代表値になる。
+  let weeklyOverageIncluded: HarnessQuotaWindow?
+
+  /// 週間枠の代表値（通常の週間枠を優先し、無ければ超過分込み週間枠）。
+  var weekly: HarnessQuotaWindow? { standardWeekly ?? weeklyOverageIncluded }
+
+  init(
+    id: String,
+    label: String?,
+    fiveHour: HarnessQuotaWindow?,
+    weekly: HarnessQuotaWindow?,
+    weeklyOverageIncluded: HarnessQuotaWindow? = nil
+  ) {
+    self.id = id
+    self.label = label
+    self.fiveHour = fiveHour
+    self.standardWeekly = weekly
+    self.weeklyOverageIncluded = weeklyOverageIncluded
+  }
 
   var hasAnyWindow: Bool { fiveHour != nil || weekly != nil }
 
   func pruningExpired(at now: Date) -> HarnessQuotaPool? {
-    let nextFive = fiveHour.flatMap { $0.isExpired(at: now) ? nil : $0 }
-    let nextWeekly = weekly.flatMap { $0.isExpired(at: now) ? nil : $0 }
-    guard nextFive != nil || nextWeekly != nil else { return nil }
-    return HarnessQuotaPool(id: id, label: label, fiveHour: nextFive, weekly: nextWeekly)
+    let live: (HarnessQuotaWindow?) -> HarnessQuotaWindow? = { window in
+      window.flatMap { $0.isExpired(at: now) ? nil : $0 }
+    }
+    let next = HarnessQuotaPool(
+      id: id, label: label, fiveHour: live(fiveHour), weekly: live(standardWeekly),
+      weeklyOverageIncluded: live(weeklyOverageIncluded))
+    return next.hasAnyWindow ? next : nil
   }
 
-  func replacing(_ slot: Slot, with window: HarnessQuotaWindow) -> HarnessQuotaPool {
-    switch slot {
-    case .fiveHour: HarnessQuotaPool(id: id, label: label, fiveHour: window, weekly: weekly)
-    case .weekly: HarnessQuotaPool(id: id, label: label, fiveHour: fiveHour, weekly: window)
-    }
+  func replacing(_ meter: Meter, with window: HarnessQuotaWindow) -> HarnessQuotaPool {
+    HarnessQuotaPool(
+      id: id, label: label,
+      fiveHour: meter == .fiveHour ? window : fiveHour,
+      weekly: meter == .weekly ? window : standardWeekly,
+      weeklyOverageIncluded: meter == .weeklyOverageIncluded ? window : weeklyOverageIncluded)
   }
 }
 

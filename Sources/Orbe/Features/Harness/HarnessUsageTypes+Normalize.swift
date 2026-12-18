@@ -8,21 +8,22 @@ extension HarnessQuotaPool {
   /// プラン枠ではない従量課金・クレジット枠。
   private static let nonPlanPoolIds: Set<String> = ["extra_usage", "credits"]
   private static let claudeModelWeeklyPrefix = "seven_day_"
+  private static let claudeOverageIncludedWeeklyId = "seven_day_overage_included"
 
   struct ClaudePoolDescriptor: Equatable, Sendable {
     let poolId: String
     let label: String?
-    let slot: Slot
+    let meter: Meter
   }
 
-  /// ACP `quota/status` / `quota/status_update` を有効な枠グループへ変換する。
+  /// ACP `quota/status` / `quota/status_update` を有効な枠グループへ変換する。超過分込み週間枠は通常の週間枠と
+  /// 別に保持し、どちらを週間枠の代表にするかはメーターの並び順に依らず `weekly` が決める。
   static func from(acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind) -> [HarnessQuotaPool] {
     acpStatus.pools.compactMap { pool in
       guard pool.state != .unavailable, !nonPlanPoolIds.contains(pool.poolId) else { return nil }
-      var fiveHour: HarnessQuotaWindow?
-      var weekly: HarnessQuotaWindow?
+      var windows: [Meter: HarnessQuotaWindow] = [:]
       for meter in pool.meters {
-        guard let slot = slot(of: meter, kind: kind) else { continue }
+        guard let target = meterKind(of: meter, kind: kind) else { continue }
         let used = meter.usedPercent.map { $0 / 100.0 }
         let status =
           meter.status ?? (pool.state == .exhausted && used == nil ? .exceeded : nil)
@@ -30,19 +31,20 @@ extension HarnessQuotaPool {
           let window = HarnessQuotaWindow(
             usedFraction: used, resetsAt: meter.resetsAt, status: status)
         else { continue }
-        switch slot {
-        case .fiveHour: fiveHour = fiveHour ?? window
-        case .weekly: weekly = weekly ?? window
-        }
+        windows[target] = windows[target] ?? window
       }
       let isBasePool = pool.poolId == claudeBasePoolId || pool.poolId == codexBasePoolId
       let candidate = HarnessQuotaPool(
-        id: pool.poolId, label: isBasePool ? nil : pool.label, fiveHour: fiveHour, weekly: weekly)
+        id: pool.poolId, label: isBasePool ? nil : pool.label, fiveHour: windows[.fiveHour],
+        weekly: windows[.weekly], weeklyOverageIncluded: windows[.weeklyOverageIncluded])
       return candidate.hasAnyWindow ? candidate : nil
     }
   }
 
-  private static func slot(of meter: HarnessACPQuotaMeter, kind: HarnessAgentKind) -> Slot? {
+  private static func meterKind(of meter: HarnessACPQuotaMeter, kind: HarnessAgentKind) -> Meter? {
+    if kind == .claude, meter.meterId == claudeOverageIncludedWeeklyId {
+      return .weeklyOverageIncluded
+    }
     switch meter.window {
     case "PT5H": return .fiveHour
     case "P7D": return .weekly
@@ -52,9 +54,7 @@ extension HarnessQuotaPool {
     switch kind {
     case .claude:
       if meter.meterId == "five_hour" { return .fiveHour }
-      if meter.meterId == "seven_day" || meter.meterId == "seven_day_overage_included" {
-        return .weekly
-      }
+      if meter.meterId == "seven_day" { return .weekly }
     case .codex:
       if meter.meterId == "primary" { return .fiveHour }
       if meter.meterId == "secondary" { return .weekly }
@@ -68,19 +68,22 @@ extension HarnessQuotaPool {
   static func claudePoolDescriptor(for rateLimitType: String) -> ClaudePoolDescriptor? {
     switch rateLimitType {
     case "five_hour":
-      return ClaudePoolDescriptor(poolId: claudeBasePoolId, label: nil, slot: .fiveHour)
-    case "seven_day", "seven_day_overage_included":
-      return ClaudePoolDescriptor(poolId: claudeBasePoolId, label: nil, slot: .weekly)
+      return ClaudePoolDescriptor(poolId: claudeBasePoolId, label: nil, meter: .fiveHour)
+    case "seven_day":
+      return ClaudePoolDescriptor(poolId: claudeBasePoolId, label: nil, meter: .weekly)
+    case claudeOverageIncludedWeeklyId:
+      return ClaudePoolDescriptor(
+        poolId: claudeBasePoolId, label: nil, meter: .weeklyOverageIncluded)
     default:
       guard let model = claudeModelSuffix(of: rateLimitType) else { return nil }
       let name = model.prefix(1).uppercased() + model.dropFirst()
-      return ClaudePoolDescriptor(poolId: rateLimitType, label: "\(name) weekly", slot: .weekly)
+      return ClaudePoolDescriptor(poolId: rateLimitType, label: "\(name) weekly", meter: .weekly)
     }
   }
 
   /// `seven_day_<model>` 形式のプール ID からモデル名部分を取り出す。
   static func claudeModelSuffix(of poolId: String) -> String? {
-    guard poolId.hasPrefix(claudeModelWeeklyPrefix), poolId != "seven_day_overage_included"
+    guard poolId.hasPrefix(claudeModelWeeklyPrefix), poolId != claudeOverageIncludedWeeklyId
     else { return nil }
     let model = poolId.dropFirst(claudeModelWeeklyPrefix.count)
     return model.isEmpty ? nil : String(model)
@@ -102,11 +105,11 @@ extension HarnessQuotaPool {
     }
     var next = pools
     if let index = next.firstIndex(where: { $0.id == descriptor.poolId }) {
-      next[index] = next[index].replacing(descriptor.slot, with: window)
+      next[index] = next[index].replacing(descriptor.meter, with: window)
     } else {
       let empty = HarnessQuotaPool(
         id: descriptor.poolId, label: descriptor.label, fiveHour: nil, weekly: nil)
-      next.append(empty.replacing(descriptor.slot, with: window))
+      next.append(empty.replacing(descriptor.meter, with: window))
     }
     return next
   }

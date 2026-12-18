@@ -179,8 +179,8 @@ private final class HarnessQuotaProbeExchange: @unchecked Sendable {
     case exited
   }
 
-  /// 枠が無い・未認証・未対応が確定する JSON-RPC エラー。
-  private static let unavailableErrorCodes: Set<Int64> = [-32600, -32601]
+  /// 枠が無い・未認証・未対応が確定する JSON-RPC エラー（`-32000` は ACP の認証要求）。
+  private static let unavailableErrorCodes: Set<Int64> = [-32000, -32600, -32601]
 
   private let process: HarnessProcess
   private let queue: DispatchQueue

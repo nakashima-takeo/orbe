@@ -142,10 +142,11 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
   func testClaudeRateLimitPatchSharesPoolIdsWithQuotaStatus() throws {
     XCTAssertEqual(HarnessQuotaPool.claudePoolDescriptor(for: "five_hour")?.poolId, "plan")
     XCTAssertEqual(
-      HarnessQuotaPool.claudePoolDescriptor(for: "seven_day_overage_included")?.slot, .weekly)
+      HarnessQuotaPool.claudePoolDescriptor(for: "seven_day_overage_included")?.meter,
+      .weeklyOverageIncluded)
     XCTAssertEqual(
       HarnessQuotaPool.claudePoolDescriptor(for: "seven_day_sonnet"),
-      .init(poolId: "seven_day_sonnet", label: "Sonnet weekly", slot: .weekly))
+      .init(poolId: "seven_day_sonnet", label: "Sonnet weekly", meter: .weekly))
     XCTAssertNil(HarnessQuotaPool.claudePoolDescriptor(for: "overage"))
 
     let base = HarnessQuotaPool.from(
@@ -277,7 +278,7 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
       HarnessContextUsage(usedTokens: 5, contextWindowSize: 0, cost: nil).usageFraction, 0)
   }
 
-  private func pool(
+  func pool(
     _ id: String,
     label: String? = nil,
     state: HarnessQuotaPoolState? = .available,
@@ -286,7 +287,7 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     HarnessACPQuotaPool(poolId: id, label: label, description: nil, state: state, meters: meters)
   }
 
-  private func meter(
+  func meter(
     _ id: String,
     _ usedPercent: Double?,
     window: String? = nil
