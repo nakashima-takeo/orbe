@@ -31,8 +31,9 @@ private struct HarnessSessionScrollContentView: View {
               .foregroundStyle(Color.theme.textMuted)
               .padding(.top, Theme.Space.step)
           } else {
+            let afterHandoff = Self.idsFollowingHandoff(data.committedItems)
             ForEach(data.committedItems) { item in
-              itemView(item, isFirst: item.displayIndex == 0)
+              itemView(item, isFirst: item.displayIndex == 0 || afterHandoff.contains(item.id))
                 .id(item.id)
                 .onScrollVisibilityChange(threshold: 0.01) { visible in
                   if let index = item.displayIndex {
@@ -96,6 +97,15 @@ private struct HarnessSessionScrollContentView: View {
     }
   }
 
+  /// 親ハンドオフの境界線の直後に来る項目（境界線が上の余白を持つので、直後のユーザー発話は上の余白を詰める）。
+  private static func idsFollowingHandoff(_ items: [HarnessStreamItem]) -> Set<String> {
+    Set(
+      zip(items, items.dropFirst()).compactMap { previous, next in
+        if case .parentHandoff = previous.kind { return next.id }
+        return nil
+      })
+  }
+
   private static func isAtBottom(_ geometry: ScrollGeometry) -> Bool {
     (geometry.contentSize.height - geometry.visibleRect.maxY)
       <= Theme.Layout.harnessScrollBottomPinThreshold
@@ -126,6 +136,13 @@ private struct HarnessSessionScrollContentView: View {
       assistantMessageView(blocks, showsStreamingCaret: showsStreamingCaret)
     case .turnMeta(let text):
       turnMetaView(text)
+    case .parentHandoff(let handoff):
+      HarnessParentHandoffRowView(
+        item: handoff,
+        isExpanded: data.isLogExpanded(handoff.id),
+        onToggle: { data.onToggleLog(handoff.id) },
+        onOpenSession: data.onOpenSession
+      )
     case .log(let logItem):
       HarnessStreamLogRowView(
         item: logItem,

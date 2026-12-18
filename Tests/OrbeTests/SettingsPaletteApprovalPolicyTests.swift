@@ -38,16 +38,16 @@ final class SettingsPaletteApprovalPolicyTests: OrbeTestCase {
     palette.render.selected = rowIdx
     palette.render.onActivate()
     XCTAssertFalse(palette.render.fieldVisible, "固定 3 行サブパレットに検索欄は出さない")
-    XCTAssertEqual(palette.render.rows.map(\.label), ["  確認あり", "● 自動判定", "  確認なし"])
+    XCTAssertEqual(palette.render.rows.map(\.label), ["  毎回確認", "● 自動判定", "  すべて許可"])
     XCTAssertEqual(palette.render.selected, 1)
 
-    // 確認あり（.ask）へ確定すると root の該当行へ戻り表示が更新される。
+    // 毎回確認（.ask）へ確定すると root の該当行へ戻り表示が更新される。
     palette.render.selected = 0
     palette.render.onActivate()
     XCTAssertEqual(applied.last?.0, SettingChange(SettingKeys.harnessApprovalPolicy, .ask))
     XCTAssertEqual(applied.last?.1, .global)
     XCTAssertEqual(palette.render.selected, rowIdx, "確定後は root の該当行へ復元する")
-    XCTAssertTrue(palette.render.rows[rowIdx].label.contains("確認あり"))
+    XCTAssertTrue(palette.render.rows[rowIdx].label.contains("毎回確認"))
 
     verifyWorkspaceOverrideAndClear(palette: palette, rowIdx: rowIdx, lastApplied: { applied.last })
     verifyFilterDrillAndBackNavigation(palette: palette, rowIdx: rowIdx)
@@ -64,29 +64,29 @@ final class SettingsPaletteApprovalPolicyTests: OrbeTestCase {
 
     palette.render.selected = rowIdx
     palette.render.onActivate()
-    XCTAssertEqual(palette.render.rows.map(\.label), ["● 確認あり", "  自動判定", "  確認なし"])
+    XCTAssertEqual(palette.render.rows.map(\.label), ["● 毎回確認", "  自動判定", "  すべて許可"])
     XCTAssertEqual(palette.render.selected, 0)
 
-    palette.render.selected = 2  // 確認なし（.never）で WS 上書き
+    palette.render.selected = 2  // すべて許可（.never）で WS 上書き
     palette.render.onActivate()
     XCTAssertEqual(lastApplied()?.0, SettingChange(SettingKeys.harnessApprovalPolicy, .never))
     XCTAssertEqual(lastApplied()?.1, .workspace)
     XCTAssertFalse(palette.render.rows[rowIdx].inherited)
-    XCTAssertTrue(palette.render.rows[rowIdx].label.contains("確認なし"))
+    XCTAssertTrue(palette.render.rows[rowIdx].label.contains("すべて許可"))
 
     // global スコープ表示で WS 上書き注記が出る。
     palette.render.selected = 0
     palette.render.onActivate()
-    XCTAssertEqual(palette.render.rows[rowIdx].detail, "（この WS では 確認なし）")
+    XCTAssertEqual(palette.render.rows[rowIdx].detail, "（この WS では すべて許可）")
     palette.render.onActivate()  // workspace へ戻す
 
-    // ⌫ で WS 上書きを解除して global 値（確認あり）の継承へ戻る。
+    // ⌫ で WS 上書きを解除して global 値（毎回確認）の継承へ戻る。
     palette.render.selected = rowIdx
     palette.render.onDelete()
     XCTAssertEqual(lastApplied()?.0, SettingChange(SettingKeys.harnessApprovalPolicy, nil))
     XCTAssertEqual(lastApplied()?.1, .workspace)
     XCTAssertTrue(palette.render.rows[rowIdx].inherited)
-    XCTAssertTrue(palette.render.rows[rowIdx].label.contains("確認あり"))
+    XCTAssertTrue(palette.render.rows[rowIdx].label.contains("毎回確認"))
   }
 
   private func verifyFilterDrillAndBackNavigation(palette: SettingsPaletteModel, rowIdx: Int) {
@@ -100,7 +100,7 @@ final class SettingsPaletteApprovalPolicyTests: OrbeTestCase {
     XCTAssertEqual(palette.render.selected, rowIdx, "← 戻り時は該当行へ選択復元する")
 
     palette.render.onActivate()
-    XCTAssertEqual(palette.render.selected, 0, "現設定 確認あり に初期選択を置く")
+    XCTAssertEqual(palette.render.selected, 0, "現設定 毎回確認 に初期選択を置く")
     palette.render.onEscape()
     XCTAssertEqual(palette.render.selected, rowIdx, "Esc 戻り時も該当行へ選択復元する")
   }

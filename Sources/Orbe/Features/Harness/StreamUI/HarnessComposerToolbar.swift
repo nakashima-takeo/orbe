@@ -51,14 +51,18 @@ struct HarnessComposerToolbar: View {
 
   private var modelButton: some View {
     let root = stream.sessions.first { $0.id == stream.rootSessionId } ?? stream.sessions.first
-    let kindText = root?.kind.rawValue ?? "—"
-    let modelText = root?.model ?? localization.string(.harnessStatusModelUnset)
+    let label =
+      root.map {
+        HarnessSessionPresentation.compactModelLabel(
+          kind: $0.kind, model: $0.model,
+          unsetLabel: localization.string(.harnessStatusModelUnset))
+      } ?? "—"
     let isHovered = stream.isLive && hovered == .model
     return Button {
       stream.openModelPalette()
     } label: {
       HStack(spacing: Theme.Space.tick) {
-        Text(verbatim: "\(kindText) / \(modelText)")
+        Text(verbatim: label)
           .font(Font.theme.harnessToolbarMono)
           .lineLimit(1)
           .truncationMode(.tail)
@@ -78,10 +82,11 @@ struct HarnessComposerToolbar: View {
         .fixedSize()
       }
       .foregroundStyle(ghostForeground(isHovered: isHovered, base: Color.theme.textSecondary))
-      .modifier(GhostButtonChrome(isHovered: isHovered))
+      .modifier(GhostButtonChrome(isHovered: isHovered, isOpen: stream.activePopoverKind == .model))
     }
     .buttonStyle(.plain)
     .disabled(!stream.isLive)
+    .harnessPopoverAnchor(.model, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .model : (hovered == .model ? nil : hovered) }
   }
 
@@ -113,7 +118,9 @@ struct HarnessComposerToolbar: View {
           Text(verbatim: label)
             .font(Font.theme.harnessToolbar)
             .foregroundStyle(ghostForeground(isHovered: isHovered, base: Color.theme.textMuted))
-            .modifier(GhostButtonChrome(isHovered: isHovered))
+            .modifier(
+              GhostButtonChrome(
+                isHovered: isHovered, isOpen: stream.activePopoverKind == .approvalPolicy))
         }
         if stream.isApprovalPolicySwitching {
           StatusGlyphView(kind: .working, size: Theme.Layout.harnessLiveChipGlyphSize)
@@ -124,6 +131,7 @@ struct HarnessComposerToolbar: View {
     }
     .buttonStyle(.plain)
     .disabled(!stream.isLive)
+    .harnessPopoverAnchor(.approvalPolicy, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .approvalPolicy : (hovered == .approvalPolicy ? nil : hovered) }
 
     return Group {
@@ -148,9 +156,11 @@ struct HarnessComposerToolbar: View {
           .font(Font.theme.harnessToolbar)
       }
       .foregroundStyle(ghostForeground(isHovered: isHovered, base: Color.theme.textMuted))
-      .modifier(GhostButtonChrome(isHovered: isHovered))
+      .modifier(
+        GhostButtonChrome(isHovered: isHovered, isOpen: stream.activePopoverKind == .sessions))
     }
     .buttonStyle(.plain)
+    .harnessPopoverAnchor(.sessions, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .sessions : (hovered == .sessions ? nil : hovered) }
   }
 
@@ -299,7 +309,7 @@ private struct GhostButtonChrome: ViewModifier {
   }
 }
 
-/// ツールバーで唯一強調する警告ピル（`確認なし` の赤・次ターン反映の黄）。
+/// ツールバーで唯一強調する警告ピル（`すべて許可` の赤・次ターン反映の黄）。
 private struct HarnessToolbarWarningPill: View {
   let text: String
   let foreground: Color

@@ -92,8 +92,8 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
       "closedAt 降順で統合し、開中・別 WS・未閉鎖を除外する")
     XCTAssertEqual(items.map(\.title), ["移動後会話", "端末作業", "閉鎖名"])
     XCTAssertEqual(
-      items[0].agentLabel(l10n: LocalizationStore(language: .ja)), "ハーネス · codex")
+      items[0].agentLabel(l10n: LocalizationStore(language: .ja)), "harness · codex")
     XCTAssertEqual(
-      items[0].agentLabel(l10n: LocalizationStore(language: .en)), "Harness · codex")
+      items[0].agentLabel(l10n: LocalizationStore(language: .en)), "harness · codex")
   }
 }

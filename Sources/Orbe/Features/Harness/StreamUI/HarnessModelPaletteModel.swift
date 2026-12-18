@@ -1,243 +1,213 @@
 import SwiftUI
 
-/// ハーネス親セッションのモデル切替パレット（`PaletteOverlay` / `PaletteCard` 基盤）。
-/// 親セッションのライブ候補の絞り込み選択に専念し、排他ブロック時は理由案内＋行無効化、実行時拒否時はエラー行を表示する。
+/// カード直結の統合モデルポップオーバー。全 3 CLI の候補を 1 つの検索欄で絞り込み、同一 CLI はモデル切替、
+/// 別 CLI は親ハンドオフとして `HarnessModelPaletteTarget` へ確定する。
 @MainActor
 @Observable
 final class HarnessModelPaletteModel {
-  struct Snapshot: Equatable {
-    let kind: HarnessAgentKind
-    let currentModel: String?
-    let choice: HarnessModelChoice?
-    let blocker: HarnessModelSwitchBlocker?
-  }
-
-  private enum RowEntry {
-    case failure
-    case empty
-    case noMatch
-    case option(HarnessACPSelectOption)
-
-    var option: HarnessACPSelectOption? {
-      if case .option(let option) = self { return option }
-      return nil
-    }
-  }
-
-  private enum RebuildMode {
+  private enum PlacementMode {
     case initial
     case queryChange
-    case preserveAnchor
+    case preserve
   }
 
   let workspaceId: UUID
   let tabId: Int
-  let render = PaletteModel()
+  let target: HarnessModelPaletteTarget
 
-  var onSubmitModel: ((String) async -> HarnessSetModelResult)?
-  var onDismiss: (() -> Void)?
-
-  private let localization: LocalizationStore
-  private var snapshot: Snapshot
-  private var isSubmitting = false
+  var query = "" {
+    didSet {
+      guard query != oldValue else { return }
+      rebuild(.queryChange)
+    }
+  }
+  private(set) var content = HarnessModelPopoverContent(sections: [], emptyMessage: nil)
+  private var selection = ModalSelection<String?>(nil)
+  private(set) var focusToken = 0
   private(set) var lastError: String?
-  private(set) var filteredOptions: [HarnessACPSelectOption] = []
-  private var rowEntries: [RowEntry] = []
+  private(set) var submittingKind: HarnessAgentKind?
+  private(set) var state: HarnessModelTargetState
+  private var catalog: HarnessModelCatalogSnapshot
 
-  init(
+  var onDismiss: (() -> Void)?
+  /// 前面に居るあいだ `true`。閉じたあとに届いた切替結果は確定時に作った受け口へ回す。
+  var isFront: () -> Bool = { true }
+  /// 確定の時点で、閉じたあとに完了した切替の結果の受け口を作る（その時点の状態を受け口が覚える）。
+  var makeDetachedResultRoute: (() -> (HarnessModelTargetResult) -> Void)?
+
+  @ObservationIgnored private let localization: LocalizationStore
+
+  /// 対象が既に消えている（`readState() == nil`）ときは `nil`。
+  init?(
     workspaceId: UUID,
     tabId: Int,
-    snapshot: Snapshot,
+    target: HarnessModelPaletteTarget,
     localization: LocalizationStore = LocalizationStore(language: .systemDefault)
   ) {
+    guard let state = target.readState() else { return nil }
     self.workspaceId = workspaceId
     self.tabId = tabId
-    self.snapshot = snapshot
+    self.target = target
     self.localization = localization
+    self.state = state
+    self.catalog = target.loadCatalog()
+    rebuild(.initial)
+  }
 
-    render.breadcrumb = "model · \(snapshot.kind.rawValue)"
-    render.headerPills = [PaletteModel.HeaderPill(label: "/model")]
-    render.fieldVisible = true
-    render.fieldIsFilter = false
-    render.placeholder = localization.string(.harnessModelPalettePlaceholder)
-    render.surface = .popup
-    render.scrimStrength = .normal
-    render.hintKeys = [
-      PaletteModel.HintKey(key: "↵", label: localization.string(.harnessModelPaletteHintSwitch)),
-      PaletteModel.HintKey(key: "↑↓", label: localization.string(.harnessModelPaletteHintSelect)),
-      PaletteModel.HintKey(key: "esc", label: localization.string(.harnessModelPaletteHintClose)),
-    ]
+  var selectedId: String? { selection.value }
+  var modality: InputModality {
+    get { selection.modality }
+    set { selection.modality = newValue }
+  }
+  var isSubmitting: Bool { submittingKind != nil }
 
-    render.onScrimTap = { [weak self] in self?.onDismiss?() }
-    render.onTapRow = { [weak self] index in
-      guard let self, self.render.rows.indices.contains(index), self.render.rows[index].enabled
-      else { return }
-      self.render.selected = index
-      self.activate()
+  var statusBand: HarnessPopoverStatus? {
+    if let lastError { return .failure(lastError) }
+    if let submittingKind {
+      let key: L10nKey =
+        submittingKind == state.currentKind
+        ? .harnessModelBlockerSwitching : .harnessModelPopoverHandingOff
+      return .submitting(localization.string(key))
     }
-    render.onQueryChange = { [weak self] in self?.rebuild(mode: .queryChange) }
-    render.onUp = { [weak self] in self?.render.move(-1) }
-    render.onDown = { [weak self] in self?.render.move(1) }
-    render.onJumpTop = { [weak self] in self?.render.jump(-1) }
-    render.onJumpBottom = { [weak self] in self?.render.jump(1) }
-    render.onActivate = { [weak self] in self?.activate() }
-    render.onEscape = { [weak self] in self?.onDismiss?() }
-
-    rebuild(mode: .initial)
+    return state.modelSwitchBlocker.map { .blocked(blockerCaption($0)) }
   }
 
-  func focus() { render.focus() }
+  func focus() { focusToken &+= 1 }
 
-  func update(snapshot next: Snapshot) {
-    guard snapshot != next else { return }
-    snapshot = next
-    render.breadcrumb = "model · \(next.kind.rawValue)"
-    rebuild(mode: .preserveAnchor)
-  }
-
-  func setError(_ message: String?) {
-    if let message, !message.isEmpty {
-      lastError = HarnessTextSanitizer.sanitizeErrorMessage(
-        message, fallback: localization.string(.harnessModelPaletteErrorFallback))
-    } else {
-      lastError = nil
-    }
-    rebuild(mode: .preserveAnchor)
-  }
-
-  func activate() {
-    guard !isSubmitting, snapshot.blocker == nil else { return }
-    guard rowEntries.indices.contains(render.selected),
-      let target = rowEntries[render.selected].option
-    else { return }
-    if target.value == snapshot.currentModel {
+  /// 対象の状態とライブ候補へ追従する（開封時に取ったアダプタ診断と既定は保つ）。
+  func sync() {
+    guard let next = target.readState() else {
       onDismiss?()
       return
     }
-    guard let submit = onSubmitModel else { return }
-    isSubmitting = true
+    let options = target.refreshOptions()
+    let currentRootKind: HarnessAgentKind? = target.isDraft ? nil : next.currentKind
+    let entries = catalog.entries.map { entry in
+      HarnessModelCatalogEntry(
+        kind: entry.kind, adapterStatus: entry.adapterStatus,
+        resolvedOptions: options[entry.kind] ?? entry.resolvedOptions,
+        defaultModel: entry.defaultModel, isDefaultAgent: entry.isDefaultAgent,
+        isCurrentRoot: entry.kind == currentRootKind)
+    }
+    let nextCatalog = HarnessModelCatalogSnapshot(
+      entries: entries, configuredDefaultAgent: catalog.configuredDefaultAgent,
+      resolvedDefaultAgent: catalog.resolvedDefaultAgent)
+    guard next != state || nextCatalog != catalog else { return }
+    state = next
+    catalog = nextCatalog
+    rebuild(.preserve)
+  }
+
+  // MARK: - 選択
+
+  private var selectableIds: [String] {
+    content.rows.filter { $0.isEnabled && $0.action != nil }.map(\.id)
+  }
+
+  func move(_ direction: Int) {
+    let ids = selectableIds
+    guard !ids.isEmpty else { return }
+    guard let current = selection.value, let index = ids.firstIndex(of: current) else {
+      selection.value = direction < 0 ? ids.last : ids.first
+      return
+    }
+    selection.value = ids[(index + direction + ids.count) % ids.count]
+  }
+
+  func jump(_ direction: Int) {
+    let ids = selectableIds
+    guard !ids.isEmpty else { return }
+    selection.value = direction < 0 ? ids.first : ids.last
+  }
+
+  func hover(_ id: String) {
+    guard selectableIds.contains(id) else { return }
+    selection.hoverSelect(id)
+  }
+
+  func tap(_ id: String) {
+    guard selectableIds.contains(id) else { return }
+    selection.value = id
+    activate()
+  }
+
+  // MARK: - 確定
+
+  func activate() {
+    guard !isSubmitting, let id = selection.value,
+      let row = content.rows.first(where: { $0.id == id }), row.isEnabled,
+      let action = row.action
+    else { return }
+    switch action {
+    case .closeCurrent:
+      onDismiss?()
+    case .openSettings(let kind):
+      onDismiss?()
+      target.openAdapterSettings(kind)
+    case .select(let selection):
+      submit(selection)
+    }
+  }
+
+  private func submit(_ selection: HarnessModelTargetSelection) {
+    let apply = target.applySelection
+    let detached = makeDetachedResultRoute?()
+    submittingKind = selection.kind
     lastError = nil
-    rebuild(mode: .preserveAnchor)
+    rebuild(.preserve)
     Task { @MainActor [weak self] in
-      let result = await submit(target.value)
-      guard let self else { return }
-      self.isSubmitting = false
-      switch result {
-      case .switched:
-        self.onDismiss?()
-      case .rejected(let reason):
-        self.lastError = HarnessTextSanitizer.sanitizeErrorMessage(
-          reason, fallback: self.localization.string(.harnessModelPaletteErrorFallback))
-        self.rebuild(mode: .preserveAnchor)
+      let result = await apply(selection)
+      guard let self, self.isFront() else {
+        detached?(result)
+        return
       }
+      self.submittingKind = nil
+      self.applyExternalResult(result)
     }
   }
 
-  private func rebuild(mode: RebuildMode) {
-    let anchorValue = mode == .preserveAnchor ? currentSelectedOptionValue : nil
-    let effectiveBlocker: HarnessModelSwitchBlocker? = isSubmitting ? .switching : snapshot.blocker
-    render.caption = effectiveBlocker.map(blockerCaption(for:)) ?? ""
-
-    let allOptions = snapshot.choice?.options ?? []
-    let query = render.query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    filteredOptions = Self.filterOptions(allOptions, query: query)
-
-    var rows: [PaletteModel.RowItem] = []
-    var entries: [RowEntry] = []
-    if let err = lastError, !err.isEmpty {
-      rows.append(.init(label: err, chevron: false, enabled: false, failure: true))
-      entries.append(.failure)
+  /// 切替結果を反映する（閉じたあとに完了した切替を、開き直した前面のポップオーバーが受けるときも通る）。
+  func applyExternalResult(_ result: HarnessModelTargetResult) {
+    switch result {
+    case .switched:
+      onDismiss?()
+    case .rejected(let reason):
+      lastError = HarnessTextSanitizer.sanitizeErrorMessage(
+        reason, fallback: localization.string(.harnessModelPaletteErrorFallback))
+      sync()
+      rebuild(.preserve)
     }
-
-    let activeModel = snapshot.currentModel
-    if allOptions.isEmpty {
-      rows.append(
-        .init(
-          label: localization.string(.harnessModelPaletteEmpty), chevron: false, enabled: false))
-      entries.append(.empty)
-    } else if filteredOptions.isEmpty {
-      rows.append(
-        .init(
-          label: localization.string(.harnessModelPaletteNoMatch), chevron: false, enabled: false))
-      entries.append(.noMatch)
-    } else {
-      for option in filteredOptions {
-        rows.append(
-          makeOptionRow(option, activeModel: activeModel, enabled: effectiveBlocker == nil))
-        entries.append(.option(option))
-      }
-    }
-
-    rowEntries = entries
-    render.rows = rows
-    placeSelection(mode: mode, activeModel: activeModel, anchorValue: anchorValue)
   }
 
-  private func makeOptionRow(
-    _ option: HarnessACPSelectOption,
-    activeModel: String?,
-    enabled: Bool
-  ) -> PaletteModel.RowItem {
-    let prefix = option.value == activeModel ? "● " : "  "
-    let safeName = HarnessTextSanitizer.sanitizeOptionalTitle(option.name) ?? ""
-    let safeValue = HarnessTextSanitizer.sanitizeOptionalTitle(option.value)
-    let displayName = safeName.isEmpty ? (safeValue ?? "") : safeName
-    let detail = (safeValue != nil && safeValue != displayName) ? safeValue : nil
-    return PaletteModel.RowItem(
-      label: prefix + displayName,
-      chevron: false,
-      enabled: enabled,
-      detail: detail
-    )
-  }
+  // MARK: - 組み立て
 
-  private func placeSelection(
-    mode: RebuildMode,
-    activeModel: String?,
-    anchorValue: String?
-  ) {
+  private func rebuild(_ mode: PlacementMode) {
+    let anchor = selection.value
+    content = HarnessModelPopoverRows.build(
+      .init(
+        catalog: catalog, state: state, query: query, isDraft: target.isDraft,
+        isSubmitting: isSubmitting),
+      localization: localization)
+    let rows = content.rows
+    let enabled = rows.filter { $0.isEnabled && $0.action != nil }
+    let firstAuto = enabled.first(where: \.isAutoSelectable)?.id
     switch mode {
     case .initial:
-      if let activeModel,
-        let idx = rowEntries.firstIndex(where: { $0.option?.value == activeModel })
-      {
-        render.place(idx)
-        return
-      }
-      render.place(firstOptionRowIndex ?? 0)
+      selection.value = enabled.first(where: \.isCurrent)?.id ?? firstAuto
     case .queryChange:
-      if let firstEnabled = render.rows.firstIndex(where: \.enabled) {
-        render.place(firstEnabled)
+      selection.value = firstAuto
+    case .preserve:
+      // 切替中は全行が止まるが、拒否されたら同じ候補を再送信できるよう確定した行に選択を残す。
+      let keepsAnchor = isSubmitting ? rows : enabled
+      if let anchor, keepsAnchor.contains(where: { $0.id == anchor }) {
+        selection.restore(anchor)
       } else {
-        render.place(firstOptionRowIndex ?? 0)
-      }
-    case .preserveAnchor:
-      if let anchorValue,
-        let idx = rowEntries.firstIndex(where: { $0.option?.value == anchorValue })
-      {
-        render.restoreSelection(idx)
-        return
-      }
-      if let firstEnabled = render.rows.firstIndex(where: \.enabled) {
-        render.place(firstEnabled)
-      } else if let firstOption = firstOptionRowIndex {
-        render.place(firstOption)
-      } else {
-        render.clampSelection()
+        selection.restore(enabled.first(where: \.isCurrent)?.id ?? firstAuto)
       }
     }
   }
 
-  private var firstOptionRowIndex: Int? {
-    rowEntries.firstIndex { $0.option != nil }
-  }
-
-  private var currentSelectedOptionValue: String? {
-    guard rowEntries.indices.contains(render.selected) else { return nil }
-    return rowEntries[render.selected].option?.value
-  }
-
-  private func blockerCaption(for blocker: HarnessModelSwitchBlocker) -> String {
+  private func blockerCaption(_ blocker: HarnessModelSwitchBlocker) -> String {
     switch blocker {
     case .closing: localization.string(.harnessModelBlockerClosing)
     case .switching: localization.string(.harnessModelBlockerSwitching)
@@ -245,22 +215,5 @@ final class HarnessModelPaletteModel {
     case .notReady: localization.string(.harnessModelBlockerNotReady)
     case .turnActive: localization.string(.harnessModelBlockerTurnActive)
     }
-  }
-
-  private static func filterOptions(
-    _ options: [HarnessACPSelectOption],
-    query: String
-  ) -> [HarnessACPSelectOption] {
-    guard !query.isEmpty else { return options }
-    let matching = options.filter {
-      $0.name.lowercased().contains(query) || $0.value.lowercased().contains(query)
-    }
-    let prefix = matching.filter {
-      $0.name.lowercased().hasPrefix(query) || $0.value.lowercased().hasPrefix(query)
-    }
-    let rest = matching.filter {
-      !$0.name.lowercased().hasPrefix(query) && !$0.value.lowercased().hasPrefix(query)
-    }
-    return prefix + rest
   }
 }

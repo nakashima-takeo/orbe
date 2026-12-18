@@ -5,6 +5,7 @@ import SwiftUI
 /// 外枠の面・枠・影は背景とオーバーレイで描き、カード全体はクリップしない。`/` 補完は入力欄の位置を
 /// アンカーで受け取り、外枠より手前の層で入力欄の直上へ重ねる（上段や外枠の線に隠されない）。
 /// ライブ進捗の詳細は購読せず、外枠と上段の切替は粗い真偽（`showsLiveStrip`・`hasActiveInquiry`）だけで決める。
+/// カードの直下には常時 Usage フッター帯を置く（コンテキスト使用量と残量の購読は帯の末端に閉じる）。
 struct HarnessComposerCardView: View {
   let composer: HarnessComposerModel
   let inquiryDock: HarnessInquiryDockModel
@@ -28,8 +29,34 @@ struct HarnessComposerCardView: View {
   )
 
   var body: some View {
+    let hasFooter = stream.usageStore != nil
+    VStack(spacing: Theme.Layout.harnessUsageFooterTopGap) {
+      card
+        .harnessPopoverAnchor(.card, in: stream.popoverAnchorHost)
+      if hasFooter {
+        HarnessUsageFooterStrip(
+          target: stream.usageTarget, isOpen: stream.activePopoverKind == .usage,
+          onTap: { stream.openUsagePopover() }
+        )
+        .harnessPopoverAnchor(.usageFooter, in: stream.popoverAnchorHost)
+        .padding(.horizontal, Theme.Layout.harnessUsageFooterInset)
+      }
+    }
+    .frame(maxWidth: Theme.Layout.harnessStreamMaxWidth)
+    .padding(.horizontal, Theme.Layout.harnessStreamPadX)
+    .padding(.top, Theme.Layout.harnessComposerOuterPadTop)
+    .padding(
+      .bottom,
+      hasFooter
+        ? Theme.Layout.harnessComposerOuterPadBottomWithFooter
+        : Theme.Layout.harnessComposerOuterPadBottom
+    )
+    .frame(maxWidth: .infinity)
+  }
+
+  private var card: some View {
     let tone = shellTone
-    VStack(alignment: .leading, spacing: 0) {
+    return VStack(alignment: .leading, spacing: 0) {
       topSection
       if stream.isLive, !stream.queuedHumanInputs.isEmpty {
         HarnessComposerQueuedRow(
@@ -50,11 +77,6 @@ struct HarnessComposerCardView: View {
         slashPopupLayer(above: anchor)
       }
     }
-    .frame(maxWidth: Theme.Layout.harnessStreamMaxWidth)
-    .padding(.horizontal, Theme.Layout.harnessStreamPadX)
-    .padding(.top, Theme.Layout.harnessComposerOuterPadTop)
-    .padding(.bottom, Theme.Layout.harnessComposerOuterPadBottom)
-    .frame(maxWidth: .infinity)
   }
 
   private var shellTone: ShellTone {

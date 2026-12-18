@@ -1,6 +1,7 @@
 import Foundation
 
-/// ハーネスの確認カード、浮遊コンポーザーカード（入力欄・ツールバー・ライブキャップ）、`/` 補完、`model`/`sessions` パレットの文言分冊。
+/// ハーネスの確認カード、浮遊コンポーザーカード（入力欄・ツールバー・ライブキャップ）、`/` 補完、カード直結ポップオーバー 4 種・
+/// 常時 Usage フッター帯の文言分冊。
 extension L10n {
   static let harnessInteractionTable: [L10nKey: (ja: String, en: String)] = [
     .harnessInquiryDefaultTitle: ("確認", "Confirmation"),
@@ -31,8 +32,8 @@ extension L10n {
       "No response options are available. You can interrupt the conversation using the stop button below."
     ),
     .harnessInquiryElevateToNever: (
-      "この会話は確認なしで続ける",
-      "Continue this conversation without confirmation"
+      "この会話はすべて許可で続ける",
+      "Continue this conversation allowing all"
     ),
     .harnessInquiryCounter: ("%lld / %lld", "%lld / %lld"),
     .harnessInquiryPreviousLabel: ("前の問い合わせ", "Previous inquiry"),
@@ -91,13 +92,9 @@ extension L10n {
     .harnessStatusSessionCount: ("%lld セッション", "%lld sessions"),
     .harnessStatusApprovalNextTurn: ("%@ · 次ターン反映", "%@ · Next turn"),
     .harnessStatusApprovalNextTurnHelp: (
-      "進行中のターンは確認なしのまま継続しています。即座に止めるには中断してください。",
-      "An active turn is still running without confirmation. Stop the conversation to interrupt immediately."
+      "進行中のターンはすべて許可のまま継続しています。即座に止めるには中断してください。",
+      "An active turn is still running with all actions allowed. Stop the conversation to interrupt immediately."
     ),
-    .harnessModelPalettePlaceholder: ("モデルを絞り込み", "Filter models"),
-    .harnessModelPaletteHintSwitch: ("切替", "Switch"),
-    .harnessModelPaletteHintSelect: ("選択", "Select"),
-    .harnessModelPaletteHintClose: ("閉じる", "Close"),
     .harnessModelPaletteEmpty: (
       "選択可能なモデル候補がありません。",
       "No model options available."
@@ -130,19 +127,15 @@ extension L10n {
       "ターン進行中または開始待ち中のためモデルを切り替えられません。",
       "Cannot switch models while a turn is active or queued."
     ),
-    .harnessSessionsPaletteHintOpen: ("表示", "View"),
-    .harnessSessionsPaletteHintSelect: ("選択", "Select"),
-    .harnessSessionsPaletteHintClose: ("閉じる", "Close"),
     .harnessSessionsPaletteEmpty: ("セッションはありません。", "No sessions."),
     .harnessSessionRunning: ("稼働", "Active"),
     .harnessSessionSuspended: ("休止", "Suspended"),
     .harnessSessionCurrentTag: ("閲覧中", "Viewing"),
     .harnessSessionWaitingBadge: ("待ち %lld", "%lld waiting"),
-    .harnessApprovalPaletteBreadcrumb: ("承認ポリシー", "Approval Policy"),
     .harnessApprovalPaletteNextTurnNotice: (
-      "「確認あり」「自動判定」への変更は次ターンから反映されます（「確認なし」は即時自動承認されます。進行中のターンを止めるには中断してください）。",
+      "「毎回確認」「自動判定」への変更は次ターンから反映されます（「すべて許可」は即時自動承認されます。進行中のターンを止めるには中断してください）。",
       "Changes to Ask or Auto take effect on the next turn "
-        + "(Never auto-approves immediately; interrupt to stop active turns)."
+        + "(Allow all auto-approves immediately; interrupt to stop active turns)."
     ),
     .harnessApprovalPaletteErrorFallback: (
       "承認ポリシーの切り替えに失敗しました。",
@@ -164,5 +157,37 @@ extension L10n {
       "親セッションが接続完了状態ではないため承認ポリシーを切り替えられません。",
       "Cannot switch approval policy while the parent session is not ready."
     ),
+    .harnessModelPopoverPlaceholder: ("モデルや CLI を検索…", "Search models or CLIs…"),
+    .harnessModelPopoverStartDefault: ("%@ 既定モデルで開始", "Start %@ with the default model"),
+    .harnessModelPopoverDraftDefault: ("%@ 既定モデル", "%@ default model"),
+    .harnessModelPopoverStartCustom: ("%@ で「%@」を指定して開始", "Start %@ with “%@”"),
+    .harnessModelPopoverDraftCustom: ("%@ で「%@」を指定", "Use %@ with “%@”"),
+    .harnessModelPopoverUncached: ("未取得", "Not loaded"),
+    .harnessModelPopoverDefaultBadge: ("既定", "Default"),
+    .harnessModelPopoverAdapterMissing: ("未導入", "Not installed"),
+    .harnessModelPopoverAdapterError: ("設定エラー", "Setup error"),
+    .harnessModelPopoverOpenSettings: ("設定 ›", "Settings ›"),
+    .harnessModelPopoverInvalidModelId: (
+      "「%@」はモデル ID として指定できません。",
+      "“%@” is not a valid model ID."
+    ),
+    .harnessModelPopoverHandingOff: ("親 CLI を切り替えています…", "Switching the parent CLI…"),
+    .harnessModelPopoverBlockedInquiries: (
+      "確認待ちのため切替不可", "Unavailable while confirmation is pending"
+    ),
+    .harnessModelPopoverBlockedChildren: ("子稼働中は切替不可", "Unavailable while subagents run"),
+    .harnessUsageFiveHourShort: ("5h", "5h"),
+    .harnessUsageWeeklyShort: ("週", "wk"),
+    .harnessUsageContextHeading: ("コンテキスト", "Context"),
+    .harnessUsageQuotaHeading: ("CLI 残量", "CLI Quota"),
+    .harnessUsageRefresh: ("更新", "Refresh"),
+    .harnessUsageActiveTag: ("使用中", "In use"),
+    .harnessUsageFiveHourWindow: ("5時間枠", "5-hour"),
+    .harnessUsageWeeklyWindow: ("週間枠", "Weekly"),
+    .harnessUsageLoading: ("取得中…", "Loading…"),
+    .harnessUsageUnavailable: ("取得なし", "Not available"),
+    .harnessUsageTokens: ("%@ / %@ tokens", "%@ / %@ tokens"),
+    .harnessUsageFooterHelp: ("コンテキストと CLI 残量", "Context and CLI quota"),
+    .harnessTransientErrorDismiss: ("閉じる", "Dismiss"),
   ]
 }

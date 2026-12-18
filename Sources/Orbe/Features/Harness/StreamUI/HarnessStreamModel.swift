@@ -63,6 +63,14 @@ final class HarnessStreamModel {
 
   @ObservationIgnored private weak var body: HarnessTabBody?
   @ObservationIgnored var previewSource: PreviewSource?
+  /// カード直結ポップオーバーのアンカー記録（観測対象外）。
+  @ObservationIgnored let popoverAnchorHost = HarnessPopoverAnchorHost()
+  /// 意図的な中断の世代。閉じたあとに完了した親 CLI 切替の失敗が中断由来なら出さないための比較に使う。
+  @ObservationIgnored var interruptGeneration: UInt64 = 0
+  /// このタブに開いているカード直結ポップオーバーの種別（トリガーとフッター帯の開状態の描画用）。
+  var activePopoverKind: HarnessPopoverAnchorKind?
+  /// 閉じたあとに失敗した親 CLI 切替の一時エラー（接続状態のバナーとは独立）。
+  var transientHandoffError: String?
 
   var screenMode: HarnessStreamScreenMode = .statePanel(.dormant)
   var sessions: [HarnessStreamSessionSummary] = []
@@ -146,16 +154,17 @@ final class HarnessStreamModel {
     }
   }
 
-  private init(
+  init(
     preview: PreviewSource,
     actions: HarnessStreamActions,
-    localization: LocalizationStore
+    localization: LocalizationStore,
+    usageStore: HarnessUsageStore?
   ) {
     self.body = nil
     self.previewSource = preview
     self.actions = actions
     self.localization = localization
-    self.usageStore = nil
+    self.usageStore = usageStore
     inquiryDock.attach(stream: self)
     composer.attach(stream: self)
     bindFocusCoordinator()
@@ -239,6 +248,7 @@ final class HarnessStreamModel {
 
   func handleKeyEquivalent(_ event: NSEvent) -> Bool {
     guard let action = HarnessStreamKeyAction.keyEquivalent(for: event) else { return false }
+    if action == .toggleModelPalette, event.isARepeat { return true }
     performKeyAction(action)
     return true
   }
@@ -274,6 +284,10 @@ final class HarnessStreamModel {
     case .toggleExpandAllLogs: toggleExpandAllLogs()
     case .cyclePreviousSession: cycleSession(.previous)
     case .cycleNextSession: cycleSession(.next)
+    case .toggleModelPalette:
+      guard isLive else { return }
+      composer.disarmInterrupt()
+      openModelPalette()
     }
   }
 
@@ -339,54 +353,5 @@ final class HarnessStreamModel {
     if displayedContextUsage != usage {
       displayedContextUsage = usage
     }
-  }
-}
-
-extension HarnessStreamModel {
-  static func preview(
-    screenMode: HarnessStreamScreenMode,
-    cwd: String = "/Users/demo/orbe",
-    sessions: [HarnessStreamSessionSummary] = [],
-    entriesBySession: [String: [HarnessEntry]] = [:],
-    pendingBySession: [String: [HarnessPendingEntry]] = [:],
-    activeGroupsByParent: [String: [HarnessGroupTracker.GroupSnapshot]] = [:],
-    inquiries: [HarnessInquiry] = [],
-    waitsBySession: [String: [HarnessWait]] = [:],
-    inspectedSessionId: String? = nil,
-    expandAllLogs: Bool = false,
-    approvalPolicy: HarnessApprovalPolicy = .auto,
-    isApprovalPolicySwitching: Bool = false,
-    hasUnappliedStrictApprovalDowngrade: Bool = false,
-    previewNow: Date? = nil,
-    previewTurnStartedAt: Date? = nil,
-    contextUsageBySession: [String: HarnessContextUsage] = [:],
-    actions: HarnessStreamActions = .none,
-    localization: LocalizationStore = LocalizationStore(language: .systemDefault)
-  ) -> HarnessStreamModel {
-    let source = PreviewSource(
-      screenMode: screenMode,
-      cwd: cwd,
-      sessions: sessions,
-      entriesBySession: entriesBySession,
-      pendingBySession: pendingBySession,
-      activeGroupsByParent: activeGroupsByParent,
-      inquiries: inquiries,
-      waitsBySession: waitsBySession,
-      approvalPolicy: approvalPolicy,
-      isApprovalPolicySwitching: isApprovalPolicySwitching,
-      hasUnappliedStrictApprovalDowngrade: hasUnappliedStrictApprovalDowngrade,
-      previewNow: previewNow,
-      previewTurnStartedAt: previewTurnStartedAt,
-      contextUsageBySession: contextUsageBySession
-    )
-    let model = HarnessStreamModel(
-      preview: source, actions: actions, localization: localization)
-    if let inspectedSessionId {
-      model.inspectSession(inspectedSessionId)
-    }
-    if expandAllLogs {
-      model.toggleExpandAllLogs()
-    }
-    return model
   }
 }

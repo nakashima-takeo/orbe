@@ -135,6 +135,10 @@ extension WindowController {
         guard let self, let tab else { return }
         self.showHarnessSessionsPalette(for: tab)
       },
+      onOpenUsagePopover: { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        self.showHarnessUsagePopover(for: tab)
+      },
       loadInputHistory: { [weak self] cwd in
         guard let self else { return [] }
         return MainActor.assumeIsolated {

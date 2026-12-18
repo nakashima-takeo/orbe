@@ -1,0 +1,174 @@
+import AppKit
+import Foundation
+import XCTest
+
+@testable import Orbe
+
+/// カード直結ポップオーバーまわりの純粋な契約——Usage の閾値と整形、`<cli> · <model>` の短縮表記、
+/// ポップオーバーの配置計算、`⌘M` の判定、親ハンドオフ境界線の投影、切替失敗の一時バナー——を守る。
+///
+/// 壊れると何が起きるか。残量に余裕があるのに警告色で出る、ポップオーバーがカードからずれて窓外へはみ出す、
+/// `⌘M` が他のキーで誤発火する、境界線に生のパスや不正な表記が出る、閉じた後の切替失敗が利用者に届かない。
+@MainActor
+final class HarnessPopoverContractTests: OrbeTestCase {
+  private let now = Date(timeIntervalSince1970: 1_780_000_000)
+
+  private func window(_ percent: Double?, status: HarnessQuotaWindowStatus? = nil)
+    -> HarnessQuotaWindow
+  {
+    HarnessQuotaWindow(
+      remainingFraction: percent.map { $0 / 100 }, resetsAt: now.addingTimeInterval(3_600),
+      status: status)!
+  }
+
+  /// 閾値を越えたときだけ色を付け（コンテキストは 70% / 90%、残量は 20% / 5% と CLI の警告・超過状態）、
+  /// トークン・コスト・リセット残り時間をロケール非依存で整形する。
+  func testUsageTonesAndFormatting() {
+    typealias Usage = HarnessUsagePresentation
+    XCTAssertEqual(
+      [69, 70, 89, 90].map(Usage.contextTone(percent:)), [.normal, .warning, .warning, .danger])
+    XCTAssertEqual(Usage.quotaTone(window(21)), .normal)
+    XCTAssertEqual(Usage.quotaTone(window(20)), .warning)
+    XCTAssertEqual(Usage.quotaTone(window(80, status: .warning)), .warning)
+    XCTAssertEqual(Usage.quotaTone(window(5)), .danger)
+    XCTAssertEqual(Usage.quotaTone(window(60, status: .exceeded)), .danger)
+
+    XCTAssertEqual(
+      [999, 64_200, 200_000, 1_250_000].map(Usage.formatTokens), ["999", "64.2k", "200k", "1.3M"])
+    XCTAssertEqual(Usage.formatCost(HarnessContextCost(amount: 0.4249, currency: "USD")), "$0.42")
+    XCTAssertEqual(Usage.formatCost(HarnessContextCost(amount: 3, currency: "EUR")), "3.00 EUR")
+
+    let reset = {
+      Usage.formatResetRemaining(resetsAt: self.now.addingTimeInterval($0), now: self.now)
+    }
+    XCTAssertEqual(reset(30), "<1m")
+    XCTAssertEqual(reset(42 * 60), "42m")
+    XCTAssertEqual(reset(3 * 3_600 + 5 * 60), "3h 05m")
+    XCTAssertEqual(reset(4 * 86_400 + 6 * 3_600), "4d 6h")
+    XCTAssertNil(reset(-1), "失効済みのリセット時刻は出さない")
+  }
+
+  /// 複数プールは指定モデルの代表プールを先頭に、残りを元の順で並べる。
+  func testOrderedActivePoolsPutsPrimaryFirst() {
+    let pools = DesignSceneFixtures.harnessPreviewQuotaPools(tight: false)[.agy] ?? []
+    let quota = HarnessCLIQuota(
+      kind: .agy, state: .loaded, pools: pools, updatedAt: now, isRefreshing: false)
+    XCTAssertEqual(
+      HarnessUsagePresentation.orderedActivePools(quota: quota, forModel: "gemini-3-pro", at: now)
+        .map(\.id), ["gemini", "claude"])
+    XCTAssertEqual(
+      HarnessUsagePresentation.orderedActivePools(
+        quota: quota, forModel: "claude-sonnet-4-6", at: now
+      ).map(\.id), ["claude", "gemini"])
+  }
+
+  /// `<cli>-` 接頭辞だけを省き、未設定は代替表記、制御文字は除く。
+  func testCompactModelLabel() {
+    typealias Session = HarnessSessionPresentation
+    XCTAssertEqual(
+      Session.compactModelLabel(kind: .claude, model: "claude-opus-4-7"), "claude · opus-4-7")
+    XCTAssertEqual(Session.compactModelLabel(kind: .codex, model: "gpt-5.4"), "codex · gpt-5.4")
+    XCTAssertEqual(Session.compactModelLabel(kind: .claude, model: "claude-"), "claude · claude-")
+    XCTAssertEqual(Session.compactModelLabel(kind: .agy, model: nil, unsetLabel: "既定"), "agy · 既定")
+    XCTAssertEqual(Session.compactModelLabel(kind: .agy, model: nil), "agy")
+    XCTAssertEqual(Session.compactModelLabel(kind: .codex, model: "gpt\u{202E}-5"), "codex · gpt-5")
+  }
+
+  /// 左 3 種はトリガー左端に揃えてカード内へ収め、Usage はカード右端に揃える。上向きは下端をカード直上に、
+  /// 下向きは上端をカード直下に置き、高さの上限は窓の余白から決める。
+  func testPopoverLayoutAnchorsToCardAndClampsInside() {
+    let windowSize = CGSize(width: 920, height: 680)
+    let card = CGRect(x: 90, y: 520, width: 740, height: 120)
+    let trigger = CGRect(x: 110, y: 600, width: 120, height: 22)
+    let model = HarnessPopoverLayout.compute(
+      kind: .model, anchor: .init(card: card, trigger: trigger, placement: .above),
+      windowSize: windowSize, topSafeInset: 40)
+    XCTAssertEqual(model.x, trigger.minX)
+    XCTAssertEqual(model.edgeY, card.minY - Theme.Layout.harnessPopoverCardGap)
+    XCTAssertEqual(model.maxHeight, model.edgeY - 40)
+    XCTAssertEqual(model.frameMinY, model.edgeY - model.maxHeight)
+
+    let farTrigger = CGRect(x: 800, y: 600, width: 30, height: 22)
+    let clamped = HarnessPopoverLayout.compute(
+      kind: .model, anchor: .init(card: card, trigger: farTrigger, placement: .above),
+      windowSize: windowSize, topSafeInset: 40)
+    XCTAssertLessThanOrEqual(
+      clamped.x + clamped.width, card.maxX - Theme.Layout.harnessPopoverCardInset,
+      "右寄りのトリガーでもカードの内側へ収める")
+
+    let footer = CGRect(x: 96, y: 646, width: 728, height: 20)
+    let usage = HarnessPopoverLayout.compute(
+      kind: .usage, anchor: .init(card: card, trigger: footer, placement: .above),
+      windowSize: windowSize, topSafeInset: 40)
+    XCTAssertEqual(usage.x + usage.width, card.maxX - Theme.Layout.harnessPopoverUsageInset)
+    XCTAssertEqual(usage.edgeY, footer.minY - Theme.Layout.harnessPopoverFooterGap)
+
+    let centered = CGRect(x: 90, y: 280, width: 740, height: 120)
+    let below = HarnessPopoverLayout.compute(
+      kind: .model, anchor: .init(card: centered, trigger: nil, placement: .below),
+      windowSize: windowSize, topSafeInset: 40)
+    XCTAssertEqual(below.placement, .below)
+    XCTAssertEqual(below.frameMinY, centered.maxY + Theme.Layout.harnessPopoverCardGap)
+    XCTAssertEqual(
+      below.maxHeight, windowSize.height - Theme.Layout.harnessPopoverWindowInset - below.frameMinY)
+  }
+
+  /// `⌘M` は文字 `m`、または文字の無い入力源での仮想キー 46 で判定し、他の修飾や他のキーは扱わない。
+  func testCommandMKeyEquivalent() throws {
+    func event(_ chars: String, _ flags: NSEvent.ModifierFlags, keyCode: UInt16 = 46) throws
+      -> NSEvent
+    {
+      try XCTUnwrap(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+          context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false,
+          keyCode: keyCode))
+    }
+    typealias Key = HarnessStreamKeyAction
+    XCTAssertEqual(Key.keyEquivalent(for: try event("m", .command)), .toggleModelPalette)
+    XCTAssertEqual(Key.keyEquivalent(for: try event("M", .command)), .toggleModelPalette)
+    XCTAssertEqual(Key.keyEquivalent(for: try event("", .command)), .toggleModelPalette)
+    XCTAssertNil(Key.keyEquivalent(for: try event("m", [.command, .shift])))
+    XCTAssertNil(Key.keyEquivalent(for: try event("m", [.command, .option])))
+    XCTAssertNil(Key.keyEquivalent(for: try event("k", .command, keyCode: 40)))
+  }
+
+  /// 親ハンドオフは境界線 1 行へ投影し、旧・新の `<cli> · <model>`、要約の件数、開ける子だけを示す。
+  /// 展開状態は個別クリックと `⌃O` の全展開の双方で切り替わる。
+  func testParentHandoffDividerProjectionAndExpansion() throws {
+    let model = DesignSceneFixtures.harnessHandoffStreamModel()
+    let found: [(String, HarnessParentHandoffItem)] = model.displayedCommittedItems.compactMap {
+      guard case .parentHandoff(let handoff) = $0.kind else { return nil }
+      return ($0.id, handoff)
+    }
+    let (id, item) = try XCTUnwrap(found.first)
+    XCTAssertEqual(found.count, 1)
+    XCTAssertEqual(item.fromLabel, "claude · opus-4-7")
+    XCTAssertEqual(item.toLabel, "codex · gpt-5.4")
+    XCTAssertEqual(item.recentTurnCount, 6)
+    XCTAssertEqual(item.changedFiles.count, 2)
+    XCTAssertEqual(item.totalChangedFileCount, 5)
+    XCTAssertEqual(item.resumableChildren.map(\.id), ["s2", "s3"])
+    XCTAssertEqual(item.resumableChildren.map(\.canOpen), [true, false], "会話に居る子だけを開ける")
+
+    XCTAssertFalse(model.isLogExpanded(id))
+    model.toggleLogExpanded(id)
+    XCTAssertTrue(model.isLogExpanded(id))
+    model.toggleExpandAllLogs()
+    model.toggleExpandAllLogs()
+    XCTAssertFalse(model.isLogExpanded(id), "⌃O の全折りたたみで境界線も畳む")
+  }
+
+  /// 閉じた後に届いた切替失敗は無害化して一時バナーに出し、閉じる操作で消える。
+  func testTransientHandoffErrorBanner() throws {
+    let model = DesignSceneFixtures.harnessUsageStreamModel()
+    XCTAssertNil(model.transientHandoffBanner)
+    model.presentTransientHandoffError("切替\u{202E}失敗\n詳細")
+    let banner = try XCTUnwrap(model.transientHandoffBanner)
+    XCTAssertEqual(banner.tone, .danger)
+    XCTAssertEqual(banner.message, .raw("切替失敗 詳細"))
+    XCTAssertEqual(banner.primaryAction, .dismissTransientError)
+    model.clearTransientHandoffError()
+    XCTAssertNil(model.transientHandoffBanner)
+  }
+}

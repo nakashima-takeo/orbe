@@ -52,7 +52,8 @@ extension DesignSceneFixtures {
 
   static func harnessRichStreamModel(
     inspectedSessionId: String? = nil,
-    expandAllLogs: Bool = false
+    expandAllLogs: Bool = false,
+    usageStore: HarnessUsageStore? = nil
   ) -> HarnessStreamModel {
     let sessions = harnessSampleSessions()
     let entriesBySession: [String: [HarnessEntry]] = [
@@ -89,7 +90,8 @@ extension DesignSceneFixtures {
       inspectedSessionId: inspectedSessionId,
       expandAllLogs: expandAllLogs,
       previewNow: designOpenedAt,
-      previewTurnStartedAt: harnessPreviewTurnStartedAt
+      previewTurnStartedAt: harnessPreviewTurnStartedAt,
+      usageStore: usageStore
     )
   }
 

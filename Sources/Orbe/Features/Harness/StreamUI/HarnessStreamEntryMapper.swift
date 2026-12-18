@@ -266,7 +266,11 @@ enum HarnessStreamEntryMapper {
     case .approvalPolicy(let policyEntry):
       return [.log(mapApprovalPolicy(id: id, entry: policyEntry))]
     case .parentHandoff(let handoff):
-      return [.log(mapParentHandoff(id: id, entry: handoff))]
+      return [
+        MappedPiece(
+          id: id, isTurnAnchor: false,
+          kind: .parentHandoff(mapParentHandoff(id: id, entry: handoff, context: context)))
+      ]
     case .deadlock(let waitingChildren):
       return [.log(mapDeadlock(id: id, waitingChildren: waitingChildren, context: context))]
     case .outcome(let outcome):
@@ -305,16 +309,32 @@ enum HarnessStreamEntryMapper {
 }
 
 extension HarnessStreamEntryMapper {
-  static func mapParentHandoff(id: String, entry: HarnessParentHandoffEntry) -> HarnessStreamLogItem
-  {
-    func label(_ kind: HarnessAgentKind, _ model: String?) -> String {
-      let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(model)
-      return [kind.rawValue, safeModel].compactMap { $0 }.joined(separator: " · ")
-    }
-    let main = "\(label(entry.fromKind, entry.fromModel)) → \(label(entry.toKind, entry.toModel))"
-    return makeLog(
-      id: id, dot: .done, verb: .raw("Model"), main: .raw(main),
-      note: .key(.harnessLogNoteModelSwitched))
+  static func mapParentHandoff(
+    id: String,
+    entry: HarnessParentHandoffEntry,
+    context: Context
+  ) -> HarnessParentHandoffItem {
+    HarnessParentHandoffItem(
+      id: id,
+      fromLabel: HarnessSessionPresentation.compactModelLabel(
+        kind: entry.fromKind, model: entry.fromModel),
+      toLabel: HarnessSessionPresentation.compactModelLabel(
+        kind: entry.toKind, model: entry.toModel),
+      recentTurnCount: entry.recentTurnCount,
+      changedFiles: entry.changedFiles.map {
+        HarnessHandoffChangedFile(
+          path: HarnessTextSanitizer.sanitizeTitle($0.path, limit: 240),
+          addedLines: $0.addedLines, removedLines: $0.removedLines)
+      },
+      totalChangedFileCount: entry.totalChangedFileCount,
+      resumableChildren: entry.resumableChildren.map {
+        HarnessParentHandoffChildItem(
+          id: $0.id, role: HarnessTextSanitizer.sanitizeTitle($0.role, limit: 80),
+          modelLabel: HarnessSessionPresentation.compactModelLabel(kind: $0.kind, model: $0.model),
+          canOpen: context.sessionsById[$0.id] != nil)
+      },
+      totalResumableChildCount: entry.totalResumableChildCount
+    )
   }
 
   static func mapApprovalPolicy(

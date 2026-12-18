@@ -204,7 +204,7 @@ extension HarnessEngineTests {
     XCTAssertFalse(hub1.hasUnappliedStrictApprovalDowngrade)
     XCTAssertEqual(latestSwitchedEntry(in: hub1)?.appliesOnNextTurn, false)
 
-    // 2. agy .never（実モード auto）→ .ask: auto は .ask 候補外のため次ターン反映だが「確認なし継続」警告は偽。
+    // 2. agy .never（実モード auto）→ .ask: auto は .ask 候補外のため次ターン反映だが「すべて許可で継続」警告は偽。
     XCTAssertEqual(
       try Support.awaitMain { await hub1.setApprovalPolicy(.never) }, .switched(.never))
     XCTAssertEqual(try Support.awaitMain { await hub1.setApprovalPolicy(.ask) }, .switched(.ask))

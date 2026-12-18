@@ -268,11 +268,11 @@ extension HarnessLaunchAndFirstInputTests {
       "初回検出完了とキャッシュ反映")
     XCTAssertFalse(palette.isDetectingAgent)
     XCTAssertEqual(palette.resolvedAgent, "harness")
-    XCTAssertEqual(palette.render.rows.map(\.label), ["● ハーネス"])
+    XCTAssertEqual(palette.render.rows.map(\.label), ["● harness"])
     XCTAssertEqual(palette.render.rows.map(\.enabled), [true])
     XCTAssertEqual(palette.render.selected, 0)
     palette.render.onEscape()
-    XCTAssertTrue(palette.render.rows[agentRow].label.contains("ハーネス"))
+    XCTAssertTrue(palette.render.rows[agentRow].label.contains("harness"))
     wc.dismissPalette()
   }
 

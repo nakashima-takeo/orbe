@@ -1,0 +1,238 @@
+import SwiftUI
+
+/// 詳細 Usage ポップオーバーの中身。上段にコンテキスト、下段に全 3 CLI の残量（複数プール対応・手動更新）。
+/// コンテキスト使用量と残量の購読はこのビューの `body` に閉じる。
+struct HarnessUsagePopoverCard: View {
+  let model: HarnessUsagePopoverModel
+  let maxHeight: CGFloat
+  @FocusState private var focused: Bool
+  @State private var contentHeight: CGFloat = 0
+
+  var body: some View {
+    ScrollView(.vertical) {
+      content
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.height
+        } action: {
+          contentHeight = $0
+        }
+    }
+    .frame(height: min(contentHeight, maxHeight))
+    .focusable()
+    .focusEffectDisabled()
+    .focused($focused)
+    .onKeyPress(.escape) {
+      model.onDismiss?()
+      return .handled
+    }
+    .onKeyPress(keys: [.tab]) { _ in .handled }
+    .onKeyPress(.backtab) { .handled }
+    .simultaneousGesture(TapGesture().onEnded { model.focus() })
+    .onChange(of: model.focusToken, initial: true) { focused = true }
+  }
+
+  @ViewBuilder
+  private var content: some View {
+    if let now = model.target.previewNow {
+      HarnessUsagePopoverContent(target: model.target, now: now, onRefresh: model.refresh)
+    } else {
+      TimelineView(.periodic(from: .now, by: 60)) { context in
+        HarnessUsagePopoverContent(
+          target: model.target, now: context.date, onRefresh: model.refresh)
+      }
+    }
+  }
+}
+
+private struct HarnessUsagePopoverContent: View {
+  let target: HarnessUsageTarget
+  let now: Date
+  let onRefresh: () -> Void
+  @Environment(\.localization) private var l10n
+
+  var body: some View {
+    let state = target.readState()
+    VStack(alignment: .leading, spacing: 0) {
+      if let usage = state.contextUsage {
+        contextSection(usage)
+        Rectangle().fill(Color.theme.surface1).frame(height: Theme.Stroke.hairline)
+      }
+      quotaSection(state)
+    }
+  }
+
+  private func contextSection(_ usage: HarnessContextUsage) -> some View {
+    let tone = HarnessUsagePresentation.contextTone(percent: usage.usagePercent)
+    return VStack(alignment: .leading, spacing: Theme.Layout.harnessUsageSectionGap) {
+      HStack {
+        Text(l10n.string(.harnessUsageContextHeading))
+          .font(Font.theme.harnessUsageHeading)
+          .foregroundStyle(Color.theme.textMuted)
+        Spacer(minLength: 0)
+        Text("\(usage.usagePercent)%")
+          .font(Font.theme.harnessUsageValue)
+          .foregroundStyle(tone.color(normal: Color.theme.textPrimary))
+      }
+      HarnessUsageBar(
+        fraction: usage.usageFraction, tone: tone,
+        height: Theme.Layout.harnessUsageBarLargeHeight, normalFill: Color.theme.accentPrimary)
+      HStack {
+        Text(
+          l10n.format(
+            .harnessUsageTokens, HarnessUsagePresentation.formatTokens(usage.usedTokens),
+            HarnessUsagePresentation.formatTokens(usage.contextWindowSize)))
+        Spacer(minLength: 0)
+        if let cost = usage.cost {
+          Text(HarnessUsagePresentation.formatCost(cost))
+        }
+      }
+      .font(Font.theme.harnessUsageSub)
+      .foregroundStyle(Color.theme.harnessTextSubtle)
+    }
+    .padding(.horizontal, Theme.Layout.harnessUsageSectionPadX)
+    .padding(.vertical, Theme.Layout.harnessUsageSectionPadY)
+  }
+
+  private func quotaSection(_ state: HarnessUsageTargetState) -> some View {
+    let store = target.usageStore
+    return VStack(alignment: .leading, spacing: Theme.Layout.harnessUsageSectionGap) {
+      HStack {
+        Text(l10n.string(.harnessUsageQuotaHeading))
+          .font(Font.theme.harnessUsageHeading)
+          .foregroundStyle(Color.theme.textMuted)
+        Spacer(minLength: 0)
+        refreshButton(isRefreshing: store?.isAnyRefreshing == true)
+      }
+      ForEach(Array(HarnessAgentKind.allCases.enumerated()), id: \.element) { index, kind in
+        if index > 0 {
+          Rectangle().fill(Color.theme.surface0).frame(height: Theme.Stroke.hairline)
+        }
+        HarnessUsageQuotaBlock(
+          quota: store?.quota(for: kind) ?? .idle(kind),
+          isActive: kind == state.activeKind,
+          activeModel: kind == state.activeKind ? state.activeModel : nil,
+          now: now)
+      }
+    }
+    .padding(.horizontal, Theme.Layout.harnessUsageSectionPadX)
+    .padding(.vertical, Theme.Layout.harnessUsageSectionPadY)
+  }
+
+  private func refreshButton(isRefreshing: Bool) -> some View {
+    Button(action: onRefresh) {
+      HStack(spacing: Theme.Space.tick) {
+        if isRefreshing {
+          StatusGlyphView(kind: .working, size: Theme.Layout.harnessUsageRefreshGlyph)
+        } else {
+          MarkGlyph(
+            kind: .refresh, width: Theme.Layout.harnessUsageRefreshGlyph,
+            color: Color.theme.harnessTextSubtle)
+        }
+        Text(l10n.string(.harnessUsageRefresh))
+          .font(Font.theme.harnessUsageWindowLabel)
+          .foregroundStyle(Color.theme.harnessTextSubtle)
+      }
+      .padding(.horizontal, Theme.Space.note)
+      .padding(.vertical, Theme.Space.hair)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(isRefreshing || target.usageStore == nil)
+  }
+}
+
+/// 1 CLI 分の残量（見出し・使用中タグ・プールごとの 5 時間枠／週間枠）。
+private struct HarnessUsageQuotaBlock: View {
+  let quota: HarnessCLIQuota
+  let isActive: Bool
+  let activeModel: String?
+  let now: Date
+  @Environment(\.localization) private var l10n
+
+  var body: some View {
+    let pools = HarnessUsagePresentation.orderedActivePools(
+      quota: quota, forModel: activeModel, at: now)
+    VStack(alignment: .leading, spacing: Theme.Layout.harnessUsageBlockGap) {
+      HStack(spacing: Theme.Space.note) {
+        Text(quota.kind.rawValue)
+          .font(Font.theme.harnessUsageCliName)
+          .foregroundStyle(Color.theme.textPrimary)
+        if isActive {
+          Text(l10n.string(.harnessUsageActiveTag))
+            .font(Font.theme.harnessUsageTag)
+            .foregroundStyle(Color.theme.accentBright)
+            .padding(.horizontal, Theme.Layout.harnessUsageTagPadX)
+            .background(
+              RoundedRectangle(cornerRadius: Theme.Layout.harnessUsageTagRadius)
+                .fill(Color.theme.selectionFill))
+        }
+        Spacer(minLength: 0)
+        if pools.count == 1, let label = pools[0].label {
+          Text(label)
+            .font(Font.theme.harnessUsageReset)
+            .foregroundStyle(Color.theme.harnessTextSubtle)
+            .lineLimit(1)
+        }
+      }
+      if pools.isEmpty {
+        emptyLine
+      } else {
+        ForEach(pools) { pool in
+          if pools.count > 1, let label = pool.label {
+            Text(label)
+              .font(Font.theme.harnessUsageReset)
+              .foregroundStyle(Color.theme.harnessTextSubtle)
+              .lineLimit(1)
+          }
+          if let five = pool.fiveHour {
+            windowRow(.harnessUsageFiveHourWindow, five)
+          }
+          if let weekly = pool.weekly {
+            windowRow(.harnessUsageWeeklyWindow, weekly)
+          }
+        }
+      }
+    }
+    .padding(.vertical, Theme.Layout.harnessUsageBlockGap)
+  }
+
+  @ViewBuilder
+  private var emptyLine: some View {
+    if quota.state == .loading || quota.isRefreshing {
+      HStack(spacing: Theme.Space.note) {
+        StatusGlyphView(kind: .working, size: Theme.Layout.harnessUsageRefreshGlyph)
+        Text(l10n.string(.harnessUsageLoading))
+      }
+      .font(Font.theme.harnessUsageWindowLabel)
+      .foregroundStyle(Color.theme.textMuted)
+    } else {
+      Text(l10n.string(.harnessUsageUnavailable))
+        .font(Font.theme.harnessUsageWindowLabel)
+        .foregroundStyle(Color.theme.harnessTextSubtle)
+    }
+  }
+
+  private func windowRow(_ label: L10nKey, _ window: HarnessQuotaWindow) -> some View {
+    let tone = HarnessUsagePresentation.quotaTone(window)
+    let percent = HarnessUsagePresentation.remainingPercent(window)
+    return HStack(spacing: Theme.Space.step) {
+      Text(l10n.string(label))
+        .font(Font.theme.harnessUsageWindowLabel)
+        .foregroundStyle(Color.theme.textMuted)
+        .lineLimit(1)
+        .frame(width: Theme.Layout.harnessUsageQuotaLabelWidth, alignment: .leading)
+      HarnessUsageBar(
+        fraction: Double(percent) / 100, tone: tone,
+        height: Theme.Layout.harnessUsageQuotaBarHeight)
+      Text("\(percent)%")
+        .font(Font.theme.harnessUsageSub)
+        .foregroundStyle(tone.color(normal: Color.theme.textSecondary))
+        .frame(width: Theme.Layout.harnessUsageQuotaPercentWidth, alignment: .trailing)
+      Text(HarnessUsagePresentation.formatResetRemaining(resetsAt: window.resetsAt, now: now) ?? "")
+        .font(Font.theme.harnessUsageReset)
+        .foregroundStyle(Color.theme.harnessTextSubtle)
+        .lineLimit(1)
+        .frame(width: Theme.Layout.harnessUsageQuotaResetWidth, alignment: .trailing)
+    }
+  }
+}

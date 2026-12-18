@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// `sessions` パレットの 1 行カスタムビュー（DFS 深さインデント・状態グリフ・役割・モデル・待ち件数・稼働/休止・閲覧中タグ）。
+/// セッション一覧ポップオーバーの 1 行（DFS 深さインデント・状態グリフ・役割・モデル・待ち件数・稼働/休止・閲覧中タグ）。
 struct HarnessSessionPaletteRowView: View {
   let row: HarnessSessionsPaletteModel.Row
 
@@ -64,9 +64,6 @@ struct HarnessSessionPaletteRowView: View {
   }
 
   private var modelLabel: String {
-    if let model = row.summary.model {
-      return "\(row.summary.kind.rawValue) · \(model)"
-    }
-    return row.summary.kind.rawValue
+    HarnessSessionPresentation.compactModelLabel(kind: row.summary.kind, model: row.summary.model)
   }
 }

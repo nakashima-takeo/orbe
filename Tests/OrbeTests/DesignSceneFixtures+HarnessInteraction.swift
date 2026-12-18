@@ -2,7 +2,7 @@ import Foundation
 
 @testable import Orbe
 
-/// ハーネス確認カード、入力欄、`/` 補完、ツールバー、`model`/`sessions` パレット撮影用 fixture。
+/// ハーネス確認カード、入力欄、`/` 補完、ツールバー撮影用 fixture。
 @MainActor
 extension DesignSceneFixtures {
   private static let permissionOldDiff = """
@@ -150,57 +150,6 @@ extension DesignSceneFixtures {
     )
   }
 
-  static func harnessModelPaletteModel(withError: Bool = true) -> HarnessModelPaletteModel {
-    let choice = HarnessModelChoice(
-      configId: "model",
-      currentValue: "claude-opus-4-6",
-      options: [
-        HarnessACPSelectOption(value: "claude-opus-4-6", name: "Claude Opus 4.6"),
-        HarnessACPSelectOption(value: "claude-sonnet-4-6", name: "Claude Sonnet 4.6"),
-        HarnessACPSelectOption(value: "claude-haiku-4-5", name: "Claude Haiku 4.5"),
-      ]
-    )
-    let palette = HarnessModelPaletteModel(
-      workspaceId: UUID(),
-      tabId: 1,
-      snapshot: HarnessModelPaletteModel.Snapshot(
-        kind: .claude,
-        currentModel: "claude-opus-4-6",
-        choice: choice,
-        blocker: nil
-      ),
-      localization: LocalizationStore(language: .ja)
-    )
-    if withError {
-      palette.setError("モデル「unknown-model」は現在の選択肢に存在しません。")
-    }
-    return palette
-  }
-
-  static func harnessApprovalPolicyPaletteModel(
-    kind: HarnessAgentKind = .claude,
-    currentPolicy: HarnessApprovalPolicy = .auto,
-    withError: Bool = false,
-    blocker: HarnessApprovalPolicySwitchBlocker? = nil,
-    hasRunningNextTurnApprovalSession: Bool = false
-  ) -> HarnessApprovalPolicyPaletteModel {
-    let palette = HarnessApprovalPolicyPaletteModel(
-      workspaceId: UUID(),
-      tabId: 1,
-      snapshot: HarnessApprovalPolicyPaletteModel.Snapshot(
-        kind: kind,
-        currentPolicy: currentPolicy,
-        blocker: blocker,
-        hasRunningNextTurnApprovalSession: hasRunningNextTurnApprovalSession
-      ),
-      localization: LocalizationStore(language: .ja)
-    )
-    if withError {
-      palette.setError("親セッション（\(kind.rawValue)）は承認ポリシー「確認なし」に対応するモードを備えていません。")
-    }
-    return palette
-  }
-
   static func harnessApprovalPolicyNextTurnDowngradeModel() -> HarnessStreamModel {
     let sessions: [HarnessStreamSessionSummary] = [
       HarnessStreamSessionSummary(
@@ -225,7 +174,7 @@ extension DesignSceneFixtures {
           )
         ),
         .message(
-          text: "現在のターンは開始時のモードのまま継続中です。次ターンから `確認あり` が適用されます。"),
+          text: "現在のターンは開始時のモードのまま継続中です。次ターンから `毎回確認` が適用されます。"),
       ]
     ]
     let model = HarnessStreamModel.preview(
@@ -269,9 +218,9 @@ extension DesignSceneFixtures {
         .autoApproved(title: "Bash swift test --filter HarnessEngineTests"),
         .message(
           text: """
-            この会話は `確認なし` へ切り替えられ、保留中の許可要求も自動承認して続行しました。
+            この会話は `すべて許可` へ切り替えられ、保留中の許可要求も自動承認して続行しました。
             - ツールバーに警告アイコン付きの赤系ピルが表示されます。
-            - クリックすると承認ポリシーパレットからいつでも `自動判定` や `確認あり` へ戻せます。
+            - クリックすると承認ポリシーパレットからいつでも `自動判定` や `毎回確認` へ戻せます。
             """),
       ]
     ]
@@ -291,21 +240,6 @@ extension DesignSceneFixtures {
       approvalPolicy: .never
     )
     return model
-  }
-
-  static func harnessSessionsPaletteModel(
-    activeSessionId: String = "s6"
-  ) -> HarnessSessionsPaletteModel {
-    HarnessSessionsPaletteModel(
-      workspaceId: UUID(),
-      tabId: 1,
-      snapshot: HarnessSessionsPaletteModel.Snapshot(
-        sessions: harnessSampleSessions(),
-        inquiries: harnessSampleInquiries(),
-        activeSessionId: activeSessionId
-      ),
-      localization: LocalizationStore(language: .ja)
-    )
   }
 
   static func makeLiveStreamModel(

@@ -84,7 +84,7 @@ final class SettingsPaletteTests: OrbeTestCase {
   /// 外部 CLI 検出ゼロでもハーネスが候補にあるため、エージェント行は「ハーネス」へ解決する。
   func testRootAgentResolvesToHarnessWhenNoCLIDetected() {
     let p = model(agents: [])
-    XCTAssertTrue(p.render.rows[rootRow(.defaultAgent)].label.contains("ハーネス"))
+    XCTAssertTrue(p.render.rows[rootRow(.defaultAgent)].label.contains("harness"))
   }
 
   // MARK: - font-size: ←→ 増減とクランプ

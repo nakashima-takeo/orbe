@@ -21,6 +21,8 @@ enum MarkGlyphKind: Equatable {
   case openOut
   /// 左向きの矢印。viewBox 10×8。
   case arrowLeft
+  /// 右向きの矢印（親 CLI 切替の境界線）。viewBox 10×8。
+  case arrowRight
   /// 上向きの矢印（スキル上書きインジケータ）。viewBox 8×10。
   case arrowUp
   /// 警告（三角＋感嘆符）。viewBox 12×12。
@@ -55,6 +57,10 @@ enum MarkGlyphKind: Equatable {
   case gear
   /// 履歴（戻る矢印の円弧と時計の針）。viewBox 16×16。
   case history
+  /// 検索（虫眼鏡）。viewBox 12×12。
+  case search
+  /// 更新（矢印付きの円弧）。viewBox 12×12。
+  case refresh
 
   fileprivate var box: CGSize {
     switch self {
@@ -62,9 +68,10 @@ enum MarkGlyphKind: Equatable {
     case .bandFailure: CGSize(width: 8, height: 12)
     case .tray: CGSize(width: 12, height: 18)
     case .openOut: CGSize(width: 9, height: 9)
-    case .arrowLeft: CGSize(width: 10, height: 8)
+    case .arrowLeft, .arrowRight: CGSize(width: 10, height: 8)
     case .arrowUp: CGSize(width: 8, height: 10)
-    case .warning, .errorCircle, .plus, .chevronLeft, .chevronRight, .chevronDown:
+    case .warning, .errorCircle, .plus, .chevronLeft, .chevronRight, .chevronDown, .search,
+      .refresh:
       CGSize(width: 12, height: 12)
     case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .gear,
       .history:
@@ -75,9 +82,10 @@ enum MarkGlyphKind: Equatable {
   fileprivate var lineWidth: CGFloat {
     switch self {
     case .success, .failure, .paused, .bandFailure: 1.6
-    case .tray: 1.3
+    case .tray, .search: 1.3
     case .warning, .errorCircle: 1.25
-    case .openOut, .arrowLeft, .arrowUp: 1.2
+    case .openOut, .arrowLeft, .arrowRight, .arrowUp: 1.2
+    case .refresh: 1.1
     case .plus, .branch, .terminal, .issue: 1.5
     case .list, .remote, .pullRequest, .trash, .repository, .chevronLeft, .chevronRight,
       .chevronDown, .gear, .history:
@@ -100,6 +108,7 @@ enum MarkGlyphKind: Equatable {
       ]
     case .openOut: return [[p(2.5, 6.5), p(6.5, 2.5)], [p(3.3, 2.5), p(6.5, 2.5), p(6.5, 5.7)]]
     case .arrowLeft: return [[p(9, 4), p(1, 4)], [p(4, 1), p(1, 4), p(4, 7)]]
+    case .arrowRight: return [[p(1, 4), p(9, 4)], [p(6, 1), p(9, 4), p(6, 7)]]
     case .arrowUp: return [[p(4, 9), p(4, 1)], [p(1, 4), p(4, 1), p(7, 4)]]
     case .plus: return [[p(6, 2.2), p(6, 9.8)], [p(2.2, 6), p(9.8, 6)]]
     case .terminal:
@@ -127,7 +136,8 @@ enum MarkGlyphKind: Equatable {
       return [[p(4.5, 2.5), p(8, 6), p(4.5, 9.5)]]
     case .chevronDown:
       return [[p(2.5, 4.5), p(6, 8), p(9.5, 4.5)]]
-    case .warning, .errorCircle, .branch, .issue, .pullRequest, .gear, .history: return []
+    case .warning, .errorCircle, .branch, .issue, .pullRequest, .gear, .history, .search, .refresh:
+      return []
     }
   }
 
@@ -166,25 +176,15 @@ enum MarkGlyphKind: Equatable {
       // 中心の点（半径 1.45 の塗り）は、半径 0.7 の輪を線幅 1.5 で描いて塗りにする。
       path.addEllipse(in: CGRect(x: 7.3 * k, y: 7.3 * k, width: 1.4 * k, height: 1.4 * k))
     case .pullRequest:
-      for (x, y) in [(4.5, 3.5), (4.5, 12.5), (11.5, 12.5)] as [(CGFloat, CGFloat)] {
-        path.addEllipse(
-          in: CGRect(x: (x - 1.6) * k, y: (y - 1.6) * k, width: 3.2 * k, height: 3.2 * k))
-      }
-      path.move(to: CGPoint(x: 4.5 * k, y: 5.1 * k))
-      path.addLine(to: CGPoint(x: 4.5 * k, y: 10.9 * k))
-      path.move(to: CGPoint(x: 11.5 * k, y: 10.9 * k))
-      path.addLine(to: CGPoint(x: 11.5 * k, y: 6.2 * k))
-      path.addCurve(
-        to: CGPoint(x: 9 * k, y: 3.8 * k), control1: CGPoint(x: 11.5 * k, y: 4.7 * k),
-        control2: CGPoint(x: 10.6 * k, y: 3.8 * k))
-      path.addLine(to: CGPoint(x: 8 * k, y: 3.8 * k))
-      path.move(to: CGPoint(x: 9.4 * k, y: 2.3 * k))
-      path.addLine(to: CGPoint(x: 7.8 * k, y: 3.8 * k))
-      path.addLine(to: CGPoint(x: 9.4 * k, y: 5.3 * k))
+      Self.addPullRequest(to: &path, scale: k)
     case .gear:
       path = Self.gearPath(scale: k)
     case .history:
       Self.addHistory(to: &path, scale: k)
+    case .search:
+      Self.addSearch(to: &path, scale: k)
+    case .refresh:
+      Self.addRefresh(to: &path, scale: k)
     default:
       for line in strokes {
         guard let first = line.first else { continue }
@@ -193,6 +193,39 @@ enum MarkGlyphKind: Equatable {
       }
     }
     return (path, StrokeStyle(lineWidth: lineWidth * k, lineCap: .round, lineJoin: .round))
+  }
+
+  private static func addPullRequest(to path: inout Path, scale k: CGFloat) {
+    for (x, y) in [(4.5, 3.5), (4.5, 12.5), (11.5, 12.5)] as [(CGFloat, CGFloat)] {
+      path.addEllipse(
+        in: CGRect(x: (x - 1.6) * k, y: (y - 1.6) * k, width: 3.2 * k, height: 3.2 * k))
+    }
+    path.move(to: CGPoint(x: 4.5 * k, y: 5.1 * k))
+    path.addLine(to: CGPoint(x: 4.5 * k, y: 10.9 * k))
+    path.move(to: CGPoint(x: 11.5 * k, y: 10.9 * k))
+    path.addLine(to: CGPoint(x: 11.5 * k, y: 6.2 * k))
+    path.addCurve(
+      to: CGPoint(x: 9 * k, y: 3.8 * k), control1: CGPoint(x: 11.5 * k, y: 4.7 * k),
+      control2: CGPoint(x: 10.6 * k, y: 3.8 * k))
+    path.addLine(to: CGPoint(x: 8 * k, y: 3.8 * k))
+    path.move(to: CGPoint(x: 9.4 * k, y: 2.3 * k))
+    path.addLine(to: CGPoint(x: 7.8 * k, y: 3.8 * k))
+    path.addLine(to: CGPoint(x: 9.4 * k, y: 5.3 * k))
+  }
+
+  private static func addSearch(to path: inout Path, scale k: CGFloat) {
+    path.addEllipse(in: CGRect(x: 1.8 * k, y: 1.8 * k, width: 6.8 * k, height: 6.8 * k))
+    path.move(to: CGPoint(x: 7.7 * k, y: 7.7 * k))
+    path.addLine(to: CGPoint(x: 10.3 * k, y: 10.3 * k))
+  }
+
+  private static func addRefresh(to path: inout Path, scale k: CGFloat) {
+    path.addArc(
+      center: CGPoint(x: 6 * k, y: 6 * k), radius: 3.75 * k,
+      startAngle: .degrees(0), endAngle: .degrees(317.4), clockwise: false)
+    path.move(to: CGPoint(x: 9.75 * k, y: 2.4 * k))
+    path.addLine(to: CGPoint(x: 9.75 * k, y: 4.2 * k))
+    path.addLine(to: CGPoint(x: 7.95 * k, y: 4.2 * k))
   }
 
   private static func gearPath(scale k: CGFloat) -> Path {

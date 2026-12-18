@@ -1,18 +1,20 @@
 import AppKit
 
 /// ハーネスストリーム画面の局所ショートカット分類。
-/// `⌘⌥↑↓` は `performKeyEquivalent`、`⌥↑↓` と `⌃O` は `OrbeWindow.sendEvent`（非変換時）へ排他分離する。
+/// `⌘⌥↑↓`・`⌘M` は `performKeyEquivalent`、`⌥↑↓` と `⌃O` は `OrbeWindow.sendEvent`（非変換時）へ排他分離する。
 enum HarnessStreamKeyAction: Equatable {
   case jumpPreviousTurn
   case jumpNextTurn
   case toggleExpandAllLogs
   case cyclePreviousSession
   case cycleNextSession
+  case toggleModelPalette
 
   private static let relevantModifiers: NSEvent.ModifierFlags = [
     .command, .option, .control, .shift,
   ]
   private static let keyCodeC: UInt16 = 8
+  private static let keyCodeM: UInt16 = 46
   private static let keyCodeO: UInt16 = 31
   private static let keyCodeReturn: UInt16 = 36
   private static let keyCodeTab: UInt16 = 48
@@ -24,9 +26,17 @@ enum HarnessStreamKeyAction: Equatable {
   private static let keyCodeDownArrow: UInt16 = 125
   private static let keyCodeUpArrow: UInt16 = 126
 
-  /// `HarnessTabHostView.performKeyEquivalent` が受理するアクション（`⌘⌥↑↓` のみ）。
+  /// `HarnessTabHostView.performKeyEquivalent` が受理するアクション（`⌘⌥↑↓` と `⌘M`）。
+  /// `⌘M` の物理キー判定は文字が空のときに限る（`⌘` 併用で別文字を返す配列の誤判定を防ぐ）。
   static func keyEquivalent(for event: NSEvent) -> HarnessStreamKeyAction? {
     let modifiers = event.modifierFlags.intersection(relevantModifiers)
+    if modifiers == .command {
+      let char = event.charactersIgnoringModifiers?.lowercased()
+      if char == "m" || ((char ?? "").isEmpty && event.keyCode == keyCodeM) {
+        return .toggleModelPalette
+      }
+      return nil
+    }
     guard modifiers == [.command, .option] else { return nil }
     switch arrowDirection(for: event) {
     case .previous: return .cyclePreviousSession

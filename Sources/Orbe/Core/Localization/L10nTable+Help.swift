@@ -79,6 +79,7 @@ extension L10n {
     ),
     .helpShortcutAgentPalette: ("エージェント起動パレット", "Agent launch palette"),
     // 「⌘ を 2 回」はキー表記 ⌘⌘ が語るのでラベルからは落とす（トップ厳選の 1 行に収める）。
+    .helpShortcutHarnessModel: ("モデルを切替（ハーネス）", "Switch model (Harness)"),
     .helpShortcutAttentionPalette: (
       "Attention パレット（要対応のタブ）", "Attention palette (tabs needing you)"
     ),

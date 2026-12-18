@@ -6,7 +6,7 @@ import XCTest
 
 /// ハーネス実行エンジン（`HarnessHub` / `HarnessSession` / `HarnessInquiryQueue`）における
 /// 承認ポリシーの遅延作成・復元と子/休眠子伝播・接続時フォールバック/fail-closed・
-/// `確認なし` 残余自動応答・動的切替の事前検証/排他/親予期せぬ終了・保留許可一括解消を守る。
+/// `すべて許可` の残余自動応答・動的切替の事前検証/排他/親予期せぬ終了・保留許可一括解消を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -63,7 +63,7 @@ extension HarnessEngineTests {
     try verifyAgyNeverFallbackVsAutoFailClosed(registry: resumedRegistry)
   }
 
-  /// `確認なし` では自前ツール以外の許可要求も `allowOnce` 優先・次点 `allowAlways` で自動応答し、
+  /// `すべて許可` では自前ツール以外の許可要求も `allowOnce` 優先・次点 `allowAlways` で自動応答し、
   /// 許可系皆無のみ手動キューへ残す。中断後は自動許可せず、対照として `.ask` は手動キューに入る。
   func testNeverPolicyAutoApprovesResidualPermissionsWithOptionPriorityAndGuards() throws {
     let permLog = TestScratch.caseDir.appendingPathComponent("residual-perm.log").path
