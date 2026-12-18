@@ -21,6 +21,9 @@ class OrbeWindow: NSWindow {
   /// `.leftMouseDown` の `super.sendEvent` 直前に呼ばれ、完了後に実行する後処理クロージャを返す最小フック。
   var onWillLeftMouseDown: ((NSEvent) -> (() -> Void)?)?
 
+  /// `.flagsChanged` を `super.sendEvent` より前に受ける最小フック。
+  var onFlagsChanged: ((NSEvent) -> Void)?
+
   private var makeFirstResponderDepth = 0
   private weak var outerPreviousResponder: NSResponder?
   private weak var outerPreviousFieldEditorHost: NSView?
@@ -117,6 +120,9 @@ class OrbeWindow: NSWindow {
       if onKeyDown?(event) == true {
         return
       }
+    }
+    if event.type == .flagsChanged {
+      onFlagsChanged?(event)
     }
     if event.type == .leftMouseDown {
       let postAction = onWillLeftMouseDown?(event)

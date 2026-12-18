@@ -18,6 +18,9 @@ extension SurfaceView {
 
   /// SCROLLBAR アクションの取り込み。
   func updateScrollbar(_ state: ScrollbarState) {
+    if let old = scrollbar, old.offset != state.offset || old.len != state.len {
+      clearHoveredLink()
+    }
     scrollbar = state
     onScrollbarUpdate?()
   }

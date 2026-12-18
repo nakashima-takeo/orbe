@@ -6,6 +6,7 @@ extension SurfaceView {
   /// 検索バーを表示（既出なら再フォーカス）。入力・次/前・終了を surface の
   /// search 系 binding action へ橋渡しする（検索本体は libghostty 側）。
   func showSearch() {
+    clearHoveredLink()
     if let bar = searchBar {
       bar.focusField()
       return

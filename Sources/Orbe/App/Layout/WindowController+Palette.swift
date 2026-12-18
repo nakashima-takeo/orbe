@@ -5,6 +5,9 @@ import AppKit
 extension WindowController {
   /// 前面 overlay の開閉・種別変化に伴うウィンドウ横断同期の単一ハブ。
   func overlayDidChange() {
+    if model.overlay != .none {
+      activeTab?.terminalBody?.surface.clearHoveredLink()
+    }
     MainActor.assumeIsolated {
       if model.overlay != .settingsPalette && model.overlay != .updateChanges {
         model.settingsPalette?.settleSubpalette()

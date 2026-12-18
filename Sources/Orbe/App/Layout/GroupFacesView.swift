@@ -189,6 +189,9 @@ final class GroupFacesView: NSView {
   /// 器か祖先が隠れている・動きを減らす設定なら即時。動きの途中で反転したら、今見えている濃さから逆へ続ける。
   func show(_ next: Mode, animated: Bool) {
     guard next != mode else { return }
+    if next != .tab, case .terminal(let terminal) = shownFace {
+      terminal.surfaceView.clearHoveredLink()
+    }
     let previous = mode
     mode = next
     if next == .peek { showArrowPointer() }

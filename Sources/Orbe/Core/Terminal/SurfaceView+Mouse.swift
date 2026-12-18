@@ -16,6 +16,7 @@ extension SurfaceView {
 
   override func mouseMoved(with event: NSEvent) {
     guard ownsPointer(at: event.locationInWindow) else {
+      clearHoveredLink()
       // 前面ビューへ移ったときは mouseExited が発火しないため、非押下なら範囲外を伝えてホバー状態を解除する。
       if NSEvent.pressedMouseButtons == 0, let surface = surfacePtr {
         ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
@@ -23,6 +24,7 @@ extension SurfaceView {
       return
     }
     mousePos(event)
+    updateHoverPointer(at: event.locationInWindow)
   }
 
   override func mouseDragged(with event: NSEvent) { mousePos(event) }
@@ -46,11 +48,13 @@ extension SurfaceView {
     guard ownsPointer(at: event.locationInWindow) else { return }
     // enter で viewport 内に位置を確立する。マウスレポート送出可否がこの位置に依存する。
     mousePos(event)
+    updateHoverPointer(at: event.locationInWindow)
   }
 
   override func mouseExited(with event: NSEvent) {
     // ドラッグ中は viewport 外でも mouseDragged が来るので送らない。
     guard NSEvent.pressedMouseButtons == 0, let surface = surfacePtr else { return }
+    clearHoveredLink()
     // 負値で viewport を出たことを通知（本家準拠）。
     ghostty_surface_mouse_pos(surface, -1, -1, ghosttyMods(event.modifierFlags))
   }
@@ -129,6 +133,7 @@ extension SurfaceView {
       x *= 2
       y *= 2
     }
+    if x != 0 || y != 0 { clearHoveredLink() }
 
     pendingScrollX += x
     pendingScrollY += y

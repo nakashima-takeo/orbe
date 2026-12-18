@@ -36,6 +36,7 @@ extension SurfaceView {
   }
 
   override func flagsChanged(with event: NSEvent) {
+    if !event.modifierFlags.contains(.command) { clearHoveredLink() }
     guard !hasMarkedText(), window?.isKeyWindow == true, window?.firstResponder === self else {
       super.flagsChanged(with: event)
       return
@@ -56,6 +57,7 @@ extension SurfaceView {
     if NSEvent.pressedMouseButtons == 0, let surface = surfacePtr, let window,
       !ownsPointer(at: window.mouseLocationOutsideOfEventStream)
     {
+      clearHoveredLink()
       ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
     }
     sendKeyInput(input, action: action, composing: false)
