@@ -254,14 +254,11 @@ extension HarnessStreamModel {
         isRoot
         ? .joined(separator: " ", [.raw(node.id), .key(.harnessBreadcrumbRootLabel)])
         : .raw(node.role.map { "\(node.id) \($0)" } ?? node.id)
-      let meta: String? =
-        isCurrent
-        ? "\(node.kind.rawValue)\(node.model.map { " / \($0)" } ?? "")" : nil
       return HarnessBreadcrumbCrumb(
         id: node.id,
         targetSessionId: isRoot ? nil : node.id,
         label: label,
-        meta: meta,
+        modelPair: isCurrent ? .modelPair(kind: node.kind, model: node.model) : nil,
         state: node.state,
         isSuspended: node.isSuspended,
         isCurrent: isCurrent

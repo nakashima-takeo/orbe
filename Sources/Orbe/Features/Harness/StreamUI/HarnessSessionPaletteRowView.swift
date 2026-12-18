@@ -28,11 +28,10 @@ struct HarnessSessionPaletteRowView: View {
         .foregroundStyle(Color.theme.textSecondary)
         .lineLimit(1)
         .layoutPriority(1)
-      Text(verbatim: modelLabel)
-        .font(Font.theme.harnessMeta)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
-        .lineLimit(1)
-        .truncationMode(.tail)
+      HarnessModelPairView(
+        parts: .modelPair(kind: row.summary.kind, model: row.summary.model),
+        font: Theme.Typography.harnessMeta, modelColor: Color.theme.harnessTextSubtle,
+        cliColor: Color.theme.harnessTextSubtle)
       Spacer(minLength: Theme.Space.step)
       if row.inquiryCount > 0 {
         Text(localization.format(.harnessSessionWaitingBadge, row.inquiryCount))
@@ -61,9 +60,5 @@ struct HarnessSessionPaletteRowView: View {
       return localization.string(.harnessBreadcrumbRootLabel)
     }
     return row.summary.role ?? ""
-  }
-
-  private var modelLabel: String {
-    HarnessSessionPresentation.compactModelLabel(kind: row.summary.kind, model: row.summary.model)
   }
 }

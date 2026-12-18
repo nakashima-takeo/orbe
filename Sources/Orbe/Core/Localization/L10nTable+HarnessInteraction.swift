@@ -174,6 +174,9 @@ extension L10n {
     .harnessModelPopoverAdapterMissing: ("未導入", "Not installed"),
     .harnessModelPopoverAdapterError: ("設定エラー", "Setup error"),
     .harnessModelPopoverOpenSettings: ("設定 ›", "Settings ›"),
+    .harnessModelPopoverFetchModels: ("モデル候補を取得", "Load model options"),
+    .harnessModelPopoverFetchingModels: ("モデル候補を取得中…", "Loading model options…"),
+    .harnessModelPopoverRefetchModels: ("モデル候補を再取得", "Reload model options"),
     .harnessModelPopoverInvalidModelId: (
       "「%@」はモデル ID として指定できません。",
       "“%@” is not a valid model ID."

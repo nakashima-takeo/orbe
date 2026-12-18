@@ -62,9 +62,11 @@ struct HarnessUsageDivider: View {
   }
 }
 
-/// 代表プールの使用率を `5h 14% | 7d 88%` の 1 行で示す（モデルポップオーバーの見出し右端）。
+/// プールの使用率を `5h 14% | 7d 88%` の 1 行で示す（モデルポップオーバーの見出し右端）。上限到達した枠は
+/// リセットまでの残り時間を `5h 100% (42m)` のように添える。
 struct HarnessQuotaInlineText: View {
   let pool: HarnessQuotaPool
+  let now: Date
 
   var body: some View {
     HStack(spacing: Theme.Layout.harnessUsageInlineGap) {
@@ -84,11 +86,13 @@ struct HarnessQuotaInlineText: View {
   }
 
   private func part(_ slot: HarnessQuotaPool.Slot, _ window: HarnessQuotaWindow) -> some View {
-    Text(
-      verbatim:
-        "\(HarnessUsagePresentation.windowLabel(slot)) \(HarnessUsagePresentation.usedPercent(window))%"
-    )
-    .foregroundStyle(
-      HarnessUsagePresentation.quotaTone(window).color(normal: Color.theme.textMuted))
+    let base =
+      "\(HarnessUsagePresentation.windowLabel(slot)) \(HarnessUsagePresentation.usedPercent(window))%"
+    let remaining =
+      window.isExhausted
+      ? HarnessUsagePresentation.formatResetRemaining(resetsAt: window.resetsAt, now: now) : nil
+    return Text(verbatim: remaining.map { "\(base) (\($0))" } ?? base)
+      .foregroundStyle(
+        HarnessUsagePresentation.quotaTone(window).color(normal: Color.theme.textMuted))
   }
 }

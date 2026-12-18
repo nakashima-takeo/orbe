@@ -28,9 +28,14 @@ extension Theme.Typography {
   static let harnessPopoverRow = NSFont.systemFont(ofSize: 12, weight: .regular)
   static let harnessPopoverRowMono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   static let harnessPopoverRowSub = NSFont.systemFont(ofSize: 10.5, weight: .regular)
+  /// 行右端の超過枠の要約（mono 10.5）とモデル候補の取得など操作行の文言（sans 11.5）。
+  static let harnessPopoverRowSubMono = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
+  static let harnessPopoverRowAction = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   /// CLI 見出し（mono 10 semibold）と見出し右端の使用率（mono 10）。
   static let harnessPopoverSection = NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold)
   static let harnessPopoverSectionMeta = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+  /// 利用枠ごとのサブ見出しの枠名（sans 10）。
+  static let harnessPopoverPoolLabel = NSFont.systemFont(ofSize: 10, weight: .regular)
   /// 承認ポリシー行の名前（sans 12 medium）。説明は `harnessPopoverRowSub`。
   static let harnessPopoverPolicyTitle = NSFont.systemFont(ofSize: 12, weight: .medium)
   /// 詳細 Usage ポップオーバーの節見出し（sans 11 medium）・使用率（mono 11.5）・補足（mono 10.5）。
@@ -72,8 +77,14 @@ extension Theme.Layout {
   static let harnessPopoverRowGap: CGFloat = 8
   static let harnessPopoverCheckWidth: CGFloat = 12
   static let harnessPopoverCheckGlyph: CGFloat = 11
+  /// 操作行の行頭の再取得印。
+  static let harnessPopoverActionGlyph: CGFloat = 10.5
   static let harnessPopoverSectionPadTop: CGFloat = 7
   static let harnessPopoverSectionPadBottom: CGFloat = 3
+  /// 利用枠ごとのサブ見出し（行頭はチェック印の列の内側へ字下げ）。
+  static let harnessPopoverPoolPadLeading: CGFloat = 26
+  static let harnessPopoverPoolPadTop: CGFloat = 5
+  static let harnessPopoverPoolPadBottom: CGFloat = 2
   static let harnessPopoverSearchPadX: CGFloat = 11
   static let harnessPopoverSearchPadY: CGFloat = 9
   static let harnessPopoverSearchGlyph: CGFloat = 12
@@ -136,6 +147,8 @@ extension Theme.Opacity {
   static let harnessUsageFooterReset: CGFloat = 0.85
   /// 状態帯の区切り・行無効の減光。
   static let harnessPopoverRowDisabled: CGFloat = 0.42
+  /// 利用枠が上限到達したモデル行の減光（選択はできる）。
+  static let harnessPopoverRowExhausted: CGFloat = 0.56
 }
 
 extension ThemeColors {
@@ -148,10 +161,15 @@ extension ThemeFonts {
   var harnessPopoverRow: Font { Font(Theme.Typography.harnessPopoverRow as CTFont) }
   var harnessPopoverRowMono: Font { Font(Theme.Typography.harnessPopoverRowMono as CTFont) }
   var harnessPopoverRowSub: Font { Font(Theme.Typography.harnessPopoverRowSub as CTFont) }
+  var harnessPopoverRowSubMono: Font {
+    Font(Theme.Typography.harnessPopoverRowSubMono as CTFont)
+  }
+  var harnessPopoverRowAction: Font { Font(Theme.Typography.harnessPopoverRowAction as CTFont) }
   var harnessPopoverSection: Font { Font(Theme.Typography.harnessPopoverSection as CTFont) }
   var harnessPopoverSectionMeta: Font {
     Font(Theme.Typography.harnessPopoverSectionMeta as CTFont)
   }
+  var harnessPopoverPoolLabel: Font { Font(Theme.Typography.harnessPopoverPoolLabel as CTFont) }
   var harnessPopoverPolicyTitle: Font {
     Font(Theme.Typography.harnessPopoverPolicyTitle as CTFont)
   }

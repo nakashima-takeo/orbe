@@ -39,6 +39,9 @@ struct HarnessModelPopoverCard: View {
     )
     .simultaneousGesture(TapGesture().onEnded { model.focus() })
     .onChange(of: model.focusToken, initial: true) { focus = .field }
+    .onChange(of: model.target.usageStore?.quotasByKind) { model.sync() }
+    .onChange(of: model.target.modelProbeStore?.statusByKind) { model.sync() }
+    .onChange(of: model.target.modelProbeStore?.cacheRevision) { model.sync() }
   }
 
   private var searchField: some View {
@@ -71,10 +74,15 @@ struct HarnessModelPopoverCard: View {
         VStack(alignment: .leading, spacing: 1) {
           ForEach(Array(model.content.sections.enumerated()), id: \.element.id) { index, section in
             HarnessModelPopoverSectionHeader(
-              section: section, isFirst: index == 0, usageStore: model.target.usageStore,
-              previewNow: model.target.previewNow)
-            ForEach(section.rows) { row in
-              rowView(row).id(row.id)
+              section: section, isFirst: index == 0, now: now,
+              onRefresh: { model.fetchModels(for: section.kind, force: true) })
+            ForEach(section.groups) { group in
+              if let pool = group.pool {
+                HarnessModelPopoverPoolSubheader(pool: pool, now: now)
+              }
+              ForEach(group.rows) { row in
+                rowView(row).id(row.id)
+              }
             }
           }
           if let message = model.content.emptyMessage {
@@ -104,26 +112,18 @@ struct HarnessModelPopoverCard: View {
     }
   }
 
+  private var now: Date { model.target.previewNow ?? Date() }
+
   private func rowView(_ row: HarnessModelPopoverRow) -> some View {
     let selected = model.selectedId == row.id
     return HStack(spacing: Theme.Layout.harnessPopoverRowGap) {
-      if row.style == .setup {
-        MarkGlyph(kind: .warning, width: 11, color: Color.theme.stateWaiting)
-          .frame(width: Theme.Layout.harnessPopoverCheckWidth)
-      } else {
-        HarnessPopoverCheckSlot(isChecked: row.isCurrent)
-      }
+      leadingSlot(row)
       Text(row.label)
-        .font(
-          row.style == .model ? Font.theme.harnessPopoverRowMono : Font.theme.harnessPopoverRow
-        )
-        .foregroundStyle(
-          row.style == .info
-            ? Color.theme.textMuted
-            : (selected || row.isCurrent ? Color.theme.textPrimary : Color.theme.textSecondary)
-        )
-        .lineLimit(1)
+        .font(labelFont(row.style))
+        .foregroundStyle(labelColor(row, selected: selected))
+        .lineLimit(row.style == .error ? nil : 1)
         .truncationMode(.tail)
+        .fixedSize(horizontal: false, vertical: row.style == .error)
       if row.showsDefaultBadge {
         Text(l10n.string(.harnessModelPopoverDefaultBadge))
           .font(Font.theme.harnessUsageTag)
@@ -138,26 +138,77 @@ struct HarnessModelPopoverCard: View {
       Spacer(minLength: 0)
       if let trailing = row.trailing {
         Text(trailing)
-          .font(Font.theme.harnessPopoverRowSub)
-          .foregroundStyle(Color.theme.harnessTextSubtle)
+          .font(
+            row.trailingTone == .danger
+              ? Font.theme.harnessPopoverRowSubMono : Font.theme.harnessPopoverRowSub
+          )
+          .foregroundStyle(
+            row.trailingTone == .danger ? Color.theme.danger : Color.theme.harnessTextSubtle
+          )
           .lineLimit(1)
           .fixedSize()
       }
     }
     .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
     .padding(.vertical, Theme.Layout.harnessPopoverRowPadY)
-    .harnessPopoverRowBackground(isSelected: selected, isEnabled: row.isEnabled)
+    .harnessPopoverRowBackground(isSelected: selected, isEnabled: !row.dimsAsDisabled)
+    .opacity(row.isExhausted ? Theme.Opacity.harnessPopoverRowExhausted : 1)
     .onHover { inside in if inside { model.hover(row.id) } }
     .onTapGesture { model.tap(row.id) }
   }
+
+  @ViewBuilder
+  private func leadingSlot(_ row: HarnessModelPopoverRow) -> some View {
+    switch row.style {
+    case .setup:
+      MarkGlyph(kind: .warning, width: 11, color: Color.theme.stateWaiting)
+        .frame(width: Theme.Layout.harnessPopoverCheckWidth)
+    case .error:
+      MarkGlyph(kind: .warning, width: 11, color: Color.theme.danger)
+        .frame(width: Theme.Layout.harnessPopoverCheckWidth)
+    case .action:
+      Group {
+        if row.isFetching {
+          StatusGlyphView(kind: .working, size: Theme.Layout.harnessPopoverCheckGlyph)
+        } else {
+          MarkGlyph(
+            kind: .refresh, width: Theme.Layout.harnessPopoverActionGlyph,
+            color: Color.theme.harnessTextSubtle)
+        }
+      }
+      .frame(width: Theme.Layout.harnessPopoverCheckWidth)
+    case .model, .phrase, .info:
+      HarnessPopoverCheckSlot(isChecked: row.isCurrent)
+    }
+  }
+
+  private func labelFont(_ style: HarnessModelPopoverRow.Style) -> Font {
+    switch style {
+    case .model: Font.theme.harnessPopoverRowMono
+    case .action: Font.theme.harnessPopoverRowAction
+    case .error: Font.theme.harnessPopoverRowSub
+    case .phrase, .setup, .info: Font.theme.harnessPopoverRow
+    }
+  }
+
+  private func labelColor(_ row: HarnessModelPopoverRow, selected: Bool) -> Color {
+    switch row.style {
+    case .info: Color.theme.textMuted
+    case .error: Color.theme.danger
+    case .action: selected ? Color.theme.textPrimary : Color.theme.textMuted
+    case .model, .phrase, .setup:
+      selected || row.isCurrent ? Color.theme.textPrimary : Color.theme.textSecondary
+    }
+  }
 }
 
-/// CLI 見出し（左に CLI 名、右に別 CLI 切替不可の理由か代表プールの使用量）。使用量の購読はこの末端に閉じる。
+/// CLI 見出し（左に CLI 名、右に別 CLI 切替不可の理由か代表プールの使用量と、モデル候補の再取得ボタン）。
 private struct HarnessModelPopoverSectionHeader: View {
   let section: HarnessModelPopoverSection
   let isFirst: Bool
-  let usageStore: HarnessUsageStore?
-  let previewNow: Date?
+  let now: Date
+  let onRefresh: () -> Void
+  @Environment(\.localization) private var l10n
 
   var body: some View {
     HStack(spacing: Theme.Space.step) {
@@ -170,8 +221,11 @@ private struct HarnessModelPopoverSectionHeader: View {
           .font(Font.theme.harnessPopoverRowSub)
           .foregroundStyle(Color.theme.stateWaiting)
           .lineLimit(1)
-      } else if section.showsQuota, let pool {
-        HarnessQuotaInlineText(pool: pool)
+      } else if let pool = section.headerPool {
+        HarnessQuotaInlineText(pool: pool, now: now)
+      }
+      if section.showsRefreshButton {
+        refreshButton
       }
     }
     .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
@@ -183,8 +237,45 @@ private struct HarnessModelPopoverSectionHeader: View {
     .padding(.bottom, Theme.Layout.harnessPopoverSectionPadBottom)
   }
 
-  private var pool: HarnessQuotaPool? {
-    usageStore?.quota(for: section.kind)
-      .primaryPool(forModel: section.quotaModel, at: previewNow ?? Date())
+  private var refreshButton: some View {
+    Button(action: onRefresh) {
+      Group {
+        if section.isFetching {
+          StatusGlyphView(kind: .working, size: Theme.Layout.harnessUsageRefreshGlyph)
+        } else {
+          MarkGlyph(
+            kind: .refresh, width: Theme.Layout.harnessUsageRefreshGlyph,
+            color: Color.theme.harnessTextSubtle)
+        }
+      }
+      .frame(width: Theme.Layout.harnessPopoverCheckWidth)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(section.isFetching)
+    .help(l10n.string(.harnessModelPopoverRefetchModels))
+    .accessibilityLabel(l10n.string(.harnessModelPopoverRefetchModels))
+  }
+}
+
+/// 利用枠ごとのサブ見出し（左に枠名、右にその枠の使用量）。
+private struct HarnessModelPopoverPoolSubheader: View {
+  let pool: HarnessQuotaPool
+  let now: Date
+
+  var body: some View {
+    HStack(spacing: Theme.Space.step) {
+      Text(verbatim: pool.label ?? pool.id)
+        .font(Font.theme.harnessPopoverPoolLabel)
+        .foregroundStyle(Color.theme.harnessTextSubtle)
+        .lineLimit(1)
+        .truncationMode(.tail)
+      Spacer(minLength: 0)
+      HarnessQuotaInlineText(pool: pool, now: now)
+    }
+    .padding(.leading, Theme.Layout.harnessPopoverPoolPadLeading)
+    .padding(.trailing, Theme.Layout.harnessPopoverRowPadX)
+    .padding(.top, Theme.Layout.harnessPopoverPoolPadTop)
+    .padding(.bottom, Theme.Layout.harnessPopoverPoolPadBottom)
   }
 }

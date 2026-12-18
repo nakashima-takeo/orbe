@@ -205,7 +205,8 @@ struct HarnessBreadcrumbCrumb: Identifiable, Equatable {
   let id: String
   let targetSessionId: String?
   let label: HarnessDisplayText
-  let meta: String?
+  /// 現在ノードだけに添えるモデルと CLI。
+  let modelPair: HarnessModelPairParts?
   let state: HarnessSessionState
   let isSuspended: Bool
   let isCurrent: Bool
@@ -239,6 +240,8 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   let dot: DotKind
   let verb: HarnessDisplayText
   let main: HarnessDisplayText
+  /// `main` の後ろに添えるモデルと CLI（`Agent` 起動行）。
+  let modelPair: HarnessModelPairParts?
   let diffStats: HarnessDiffStats?
   let note: HarnessDisplayText?
   let openSessionId: String?
@@ -250,9 +253,18 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   /// 同じ内容で ID だけを差し替えた複製（作業グループ内のステップ ID 採番用）。
   func withId(_ newId: String) -> HarnessStreamLogItem {
     HarnessStreamLogItem(
-      id: newId, dot: dot, verb: verb, main: main, diffStats: diffStats, note: note,
-      openSessionId: openSessionId, isWarningEmphasis: isWarningEmphasis, bodyBlocks: bodyBlocks)
+      id: newId, dot: dot, verb: verb, main: main, modelPair: modelPair, diffStats: diffStats,
+      note: note, openSessionId: openSessionId, isWarningEmphasis: isWarningEmphasis,
+      bodyBlocks: bodyBlocks)
   }
+}
+
+/// 完了ターンの着地メタの部品（表示文字列は無害化済み）。
+struct HarnessTurnMetaDisplay: Equatable {
+  let modelPair: HarnessModelPairParts?
+  /// CLI 不明でモデルだけ記録されていたときのモデル名。
+  let modelOnly: String?
+  let duration: String?
 }
 
 struct HarnessStreamItem: Identifiable, Equatable {
@@ -261,8 +273,8 @@ struct HarnessStreamItem: Identifiable, Equatable {
     case assistantMessage(blocks: [PrCommentBlock])
     case log(HarnessStreamLogItem)
     case workGroup(HarnessWorkGroup)
-    /// 着地完了ターン末尾の静かな 1 行メタ（`<cli> / <model> · <所要時間>`）。
-    case turnMeta(String)
+    /// 着地完了ターン末尾の静かな 1 行メタ（`<model> (<cli>) · <所要時間>`）。
+    case turnMeta(HarnessTurnMetaDisplay)
     /// 別 CLI への親ハンドオフの境界線（開くと引き継ぎ要約）。
     case parentHandoff(HarnessParentHandoffItem)
   }
@@ -277,16 +289,16 @@ struct HarnessStreamItem: Identifiable, Equatable {
 struct HarnessParentHandoffChildItem: Identifiable, Equatable, Sendable {
   let id: String
   let role: String
-  let modelLabel: String
+  let modelPair: HarnessModelPairParts
   /// 会話内に残っていて開けるか。
   let canOpen: Bool
 }
 
-/// 親ハンドオフの境界線（`<旧 CLI · モデル> → <新 CLI · モデル>`）と引き継ぎ要約。表示文字列は無害化済み。
+/// 親ハンドオフの境界線（`<旧モデル (CLI)> → <新モデル (CLI)>`）と引き継ぎ要約。表示文字列は無害化済み。
 struct HarnessParentHandoffItem: Identifiable, Equatable, Sendable {
   let id: String
-  let fromLabel: String
-  let toLabel: String
+  let fromPair: HarnessModelPairParts
+  let toPair: HarnessModelPairParts
   let recentTurnCount: Int
   let changedFiles: [HarnessHandoffChangedFile]
   let totalChangedFileCount: Int

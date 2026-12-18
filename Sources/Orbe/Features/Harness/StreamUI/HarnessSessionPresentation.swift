@@ -68,16 +68,23 @@ enum HarnessSessionPresentation {
     }
     return id
   }
+}
 
-  /// `<cli> · <model>` の短縮表記。モデル ID が `<cli>-` で始まる（大文字小文字無視）とき、除去後が空でなければ接頭辞を除く。
-  /// モデル未設定時は `unsetLabel` があれば `<cli> · <unsetLabel>`、無ければ `<cli>` のみ。
-  static func compactModelLabel(
+/// `gpt-5.4 (codex)` 表記の部品（ハーネス画面でモデルと CLI を並べる全箇所で共有する）。
+struct HarnessModelPairParts: Equatable, Sendable {
+  /// 無害化して `<cli>-` 接頭辞を除いたモデル名（未設定は `nil`）。
+  let model: String?
+  let cli: String
+
+  /// モデル ID が `<cli>-` で始まる（大文字小文字無視）とき、除去後が空でなければ接頭辞を除く。
+  /// モデル未設定時は `unsetLabel` をモデル名の位置に置く（無ければ CLI 名だけ）。
+  static func modelPair(
     kind: HarnessAgentKind,
     model: String?,
     unsetLabel: String? = nil
-  ) -> String {
+  ) -> HarnessModelPairParts {
     guard let safe = HarnessTextSanitizer.sanitizeOptionalTitle(model), !safe.isEmpty else {
-      return unsetLabel.map { "\(kind.rawValue) · \($0)" } ?? kind.rawValue
+      return HarnessModelPairParts(model: unsetLabel, cli: kind.rawValue)
     }
     let prefix = "\(kind.rawValue)-"
     var short = safe
@@ -85,7 +92,12 @@ enum HarnessSessionPresentation {
       let rest = String(safe.dropFirst(prefix.count))
       if !rest.isEmpty { short = rest }
     }
-    return "\(kind.rawValue) · \(short)"
+    return HarnessModelPairParts(model: short, cli: kind.rawValue)
+  }
+
+  var plainText: String {
+    guard let model, !model.isEmpty else { return cli }
+    return "\(model) (\(cli))"
   }
 }
 

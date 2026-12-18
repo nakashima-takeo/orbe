@@ -50,31 +50,42 @@ struct HarnessComposerToolbar: View {
   // MARK: - 左側
 
   /// モデルボタンの表記。0 ターン目はドラフトの構成、それ以外は親セッションのモデル。
-  private var modelLabel: String {
+  private enum ModelButtonLabel {
+    case pair(HarnessModelPairParts)
+    case text(String)
+  }
+
+  private var modelLabel: ModelButtonLabel {
     let unset = localization.string(.harnessStatusModelUnset)
     if let draft = stream.draftPresentation {
-      guard let kind = draft.kind else { return localization.string(.harnessDraftNoAdapterLabel) }
-      return HarnessSessionPresentation.compactModelLabel(
-        kind: kind, model: draft.effectiveModel, unsetLabel: unset)
+      guard let kind = draft.kind else {
+        return .text(localization.string(.harnessDraftNoAdapterLabel))
+      }
+      return .pair(.modelPair(kind: kind, model: draft.effectiveModel, unsetLabel: unset))
     }
     let root = stream.sessions.first { $0.id == stream.rootSessionId } ?? stream.sessions.first
-    return root.map {
-      HarnessSessionPresentation.compactModelLabel(
-        kind: $0.kind, model: $0.model, unsetLabel: unset)
-    } ?? "—"
+    guard let root else { return .text("—") }
+    return .pair(.modelPair(kind: root.kind, model: root.model, unsetLabel: unset))
   }
 
   private var modelButton: some View {
-    let label = modelLabel
     let isHovered = stream.canCompose && hovered == .model
+    let foreground = ghostForeground(isHovered: isHovered, base: Color.theme.textSecondary)
     return Button {
       stream.openModelPalette()
     } label: {
       HStack(spacing: Theme.Space.tick) {
-        Text(verbatim: label)
-          .font(Font.theme.harnessToolbarMono)
-          .lineLimit(1)
-          .truncationMode(.tail)
+        switch modelLabel {
+        case .pair(let parts):
+          HarnessModelPairView(
+            parts: parts, font: Theme.Typography.harnessToolbarMono, modelColor: foreground,
+            cliColor: Color.theme.harnessTextSubtle)
+        case .text(let text):
+          Text(verbatim: text)
+            .font(Font.theme.harnessToolbarMono)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
         if stream.isModelSwitching {
           StatusGlyphView(kind: .working, size: Theme.Layout.harnessLiveChipGlyphSize)
             .fixedSize()
@@ -86,11 +97,11 @@ struct HarnessComposerToolbar: View {
         MarkGlyph(
           kind: .chevronDown,
           width: Theme.Layout.harnessComposerToolbarChevronSize,
-          color: ghostForeground(isHovered: isHovered, base: Color.theme.textSecondary)
+          color: foreground
         )
         .fixedSize()
       }
-      .foregroundStyle(ghostForeground(isHovered: isHovered, base: Color.theme.textSecondary))
+      .foregroundStyle(foreground)
       .modifier(GhostButtonChrome(isHovered: isHovered, isOpen: stream.activePopoverKind == .model))
     }
     .buttonStyle(.plain)

@@ -28,6 +28,8 @@ final class HarnessModelPaletteModel {
   private(set) var submittingKind: HarnessAgentKind?
   private(set) var state: HarnessModelTargetState
   private var catalog: HarnessModelCatalogSnapshot
+  private var quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
+  private var probeStatuses: [HarnessAgentKind: HarnessModelProbeStatus]
 
   var onDismiss: (() -> Void)?
   /// 前面に居るあいだ `true`。閉じたあとに届いた切替結果は確定時に作った受け口へ回す。
@@ -53,6 +55,8 @@ final class HarnessModelPaletteModel {
     self.localization = localization
     self.state = state
     self.catalog = target.initialCatalog
+    self.quotasByKind = target.usageStore?.quotasByKind ?? [:]
+    self.probeStatuses = target.modelProbeStore?.statusByKind ?? [:]
     rebuild(.initial)
   }
 
@@ -76,7 +80,7 @@ final class HarnessModelPaletteModel {
 
   func focus() { focusToken &+= 1 }
 
-  /// 対象の状態とカタログ（候補・既定・現在の CLI）へ追従する。
+  /// 対象の状態・カタログ（候補・既定・現在の CLI）・利用枠・モデル候補の取得状態へ追従する。
   func sync() {
     guard !isApplyingSync else { return }
     guard let next = target.readState() else {
@@ -84,10 +88,23 @@ final class HarnessModelPaletteModel {
       return
     }
     let nextCatalog = target.refreshCatalog()
-    guard next != state || nextCatalog != catalog else { return }
+    let nextQuotas = target.usageStore?.quotasByKind ?? [:]
+    let nextStatuses = target.modelProbeStore?.statusByKind ?? [:]
+    guard
+      next != state || nextCatalog != catalog || nextQuotas != quotasByKind
+        || nextStatuses != probeStatuses
+    else { return }
     state = next
     catalog = nextCatalog
+    quotasByKind = nextQuotas
+    probeStatuses = nextStatuses
     rebuild(.preserve)
+  }
+
+  /// モデル候補を取得する（結果は取得状態とキャッシュの変化を受けた `sync()` で一覧へ反映する）。
+  func fetchModels(for kind: HarnessAgentKind, force: Bool) {
+    let fetch = target.fetchModels
+    Task { @MainActor in await fetch(kind, force) }
   }
 
   // MARK: - 選択
@@ -138,6 +155,8 @@ final class HarnessModelPaletteModel {
       target.openAdapterSettings(kind)
     case .select(let selection):
       submit(selection)
+    case .fetchModels(let kind):
+      fetchModels(for: kind, force: false)
     }
   }
 
@@ -193,7 +212,8 @@ final class HarnessModelPaletteModel {
     content = HarnessModelPopoverRows.build(
       .init(
         catalog: catalog, state: state, query: query, isDraft: target.isDraft,
-        isSubmitting: isSubmitting),
+        isSubmitting: isSubmitting, quotasByKind: quotasByKind, probeStatuses: probeStatuses,
+        now: target.previewNow ?? Date()),
       localization: localization)
     let rows = content.rows
     let enabled = rows.filter { $0.isEnabled && $0.action != nil }

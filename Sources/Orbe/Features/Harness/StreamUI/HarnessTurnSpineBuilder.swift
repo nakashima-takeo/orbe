@@ -45,7 +45,7 @@ enum HarnessTurnSpineBuilder {
         turnIndex: record.turnIndex,
         promptExcerpt: record.promptExcerpt,
         precededByHandoff: record.precededByHandoff,
-        cliMeta: cliMeta(record: record, isOpenLastTurn: isOpenLastTurn, current: current),
+        modelPair: modelPair(record: record, isOpenLastTurn: isOpenLastTurn, current: current),
         status: status(
           record: record, stats: turnStats, isLastTurn: record.turnIndex == lastIndex,
           current: current, live: live),
@@ -95,11 +95,11 @@ enum HarnessTurnSpineBuilder {
     return min(2.8, max(1.0, 1.0 + stepScore + structuralScore + proseScore + diffBonus))
   }
 
-  private static func cliMeta(
+  private static func modelPair(
     record: HarnessStreamEntryMapper.CommittedTurnRecord,
     isOpenLastTurn: Bool,
     current: HarnessStreamSessionSummary?
-  ) -> String? {
+  ) -> HarnessModelPairParts? {
     let kind: HarnessAgentKind?
     let model: String?
     if let meta = record.completionMeta {
@@ -112,8 +112,7 @@ enum HarnessTurnSpineBuilder {
       kind = record.inferredKind ?? current?.kind
       model = record.inferredModel
     }
-    guard let kind else { return nil }
-    return model.map { "\(kind.rawValue) / \($0)" } ?? kind.rawValue
+    return kind.map { .modelPair(kind: $0, model: model) }
   }
 
   private static func status(
