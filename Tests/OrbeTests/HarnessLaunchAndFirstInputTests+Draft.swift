@@ -227,6 +227,47 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertFalse(body.isConnecting)
   }
 
+  /// 接続中に入れ替わった導入済み CLI は、中断でも非同期失敗でも、ドラフトへ戻る時点で未明示の CLI として
+  /// 引き取り、新しい CLI で解消した失敗をバナーに残さない。どちらも初回入力を入力欄へ戻す。
+  func testFreshConnectExitAdoptsCLIChangedWhileConnecting() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let (body, stream) = try launchDraft(in: wc)
+    let codexCommand = "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
+    let setInstalledCLI = { (claude: String?, codex: String?) in
+      wc.applySetting(
+        SettingChange(SettingKeys.harnessAdapterCommandClaude, claude), scope: .global)
+      wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandCodex, codex), scope: .global)
+    }
+
+    stream.composer.updateDraftFromUser("!say cancelled")
+    stream.submitComposer()
+    XCTAssertTrue(body.isConnecting, "前提: claude で接続中")
+    setInstalledCLI(nil, codexCommand)
+    stream.interruptConversation()
+    XCTAssertEqual(body.draftConfig?.kind, .codex, "中断は接続中に変わった未明示の CLI を引き取る")
+    XCTAssertNil(body.connectFailure)
+    XCTAssertEqual(stream.composer.draft, "!say cancelled")
+
+    setInstalledCLI(fakeACPCommand(), nil)
+    XCTAssertEqual(body.draftConfig?.kind, .claude, "前提: ドラフトの CLI が claude へ戻る")
+    stream.composer.updateDraftFromUser("!say failed")
+    stream.submitComposer()
+    XCTAssertTrue(body.isConnecting, "前提: claude で接続中")
+    setInstalledCLI(nil, codexCommand)
+    pumpMain(until: { !body.isConnecting }, "claude を起動できず接続が終わる")
+    XCTAssertEqual(body.draftConfig?.kind, .codex, "非同期失敗は接続中に変わった未明示の CLI を引き取る")
+    XCTAssertNil(body.connectFailure, "新しい CLI で解消した失敗をバナーに残さない")
+    XCTAssertEqual(stream.screenMode, .draft)
+    XCTAssertEqual(stream.composer.draft, "!say failed")
+  }
+
   // MARK: - Helpers
 
   private func launchDraft(in wc: WindowController) throws -> (HarnessTabBody, HarnessStreamModel) {

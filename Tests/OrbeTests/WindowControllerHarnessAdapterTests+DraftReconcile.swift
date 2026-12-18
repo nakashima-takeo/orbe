@@ -100,6 +100,37 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertFalse(body.isConnecting)
   }
 
+  /// 未明示の CLI が別の未導入 CLI へ変わる調停は、失敗と入力欄の原文を保ったまま理由だけをその CLI の診断へ
+  /// 差し替え、その CLI を導入した調停で原文を自動再接続する。
+  func testReconcileSwapsDiagnosisAndKeepsAutoRetryWhenImplicitCLIStaysUnavailable() throws {
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let (body, stream) = try launchFailedFreshTab(in: wc, firstInput: "!say swapped")
+
+    wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "codex"), scope: .global)
+    XCTAssertEqual(body.draftConfig?.kind, .codex, "未明示の CLI は既定 CLI の変更へ追従する")
+    XCTAssertEqual(
+      body.connectFailure, .adapterNotInstalled(.codex), "失敗を保ち、理由を codex の診断へ差し替える")
+    XCTAssertFalse(body.isConnecting)
+    XCTAssertEqual(stream.composer.draft, "!say swapped", "入力欄の原文を保つ")
+
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
+      scope: .global)
+    pumpMain(
+      until: {
+        guard case .live(let hub) = body.binding else { return false }
+        return Support.outcomeCount(in: hub) >= 1
+      },
+      "codex の導入で原文を自動再接続して送る")
+    guard case .live(let hub) = body.binding else { return XCTFail(".live でない") }
+    XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("swapped"))
+  }
+
   /// 全 CLI 未導入で初回入力付き起動し、同期診断で失敗したタブ（入力欄へ原文を戻した状態）。
   private func launchFailedFreshTab(
     in wc: WindowController,
