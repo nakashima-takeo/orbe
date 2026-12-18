@@ -96,7 +96,7 @@ extension HarnessPalettesTests {
       }
       captions.insert(caption)
       XCTAssertTrue(
-        palette.content.rows.allSatisfy { !$0.isEnabled || $0.style == .action },
+        palette.content.rows.allSatisfy { $0.style == .action ? $0.isEnabled : !$0.isEnabled },
         "切替を伴わないモデル候補の取得だけは止めない")
       XCTAssertTrue(palette.content.sections.allSatisfy { $0.blockReason == nil })
     }
@@ -116,7 +116,8 @@ extension HarnessPalettesTests {
       for kind in [HarnessAgentKind.codex, .agy] {
         let section = try XCTUnwrap(sections[kind])
         XCTAssertEqual(section.blockReason, loc.string(key))
-        XCTAssertTrue(section.rows.allSatisfy { !$0.isEnabled || $0.style == .action })
+        XCTAssertTrue(
+          section.rows.allSatisfy { $0.style == .action ? $0.isEnabled : !$0.isEnabled })
       }
     }
   }

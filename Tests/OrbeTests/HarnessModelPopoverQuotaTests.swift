@@ -1,5 +1,6 @@
-import Foundation
+import AppKit
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -10,7 +11,7 @@ import XCTest
 /// 壊れると何が起きるか: 未接続の CLI の候補を `⌘M` から取れない、取得中に何度も押せる、失敗が見えない。押しても
 /// 何も起きない再取得ボタンが出る。上限に達したモデルが使える見た目のまま選ばれる、使用量が見出しから消える。
 @MainActor
-final class HarnessModelPopoverQuotaTests: OrbeTestCase {
+final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
   private func row(_ palette: HarnessModelPaletteModel, _ id: String) -> HarnessModelPopoverRow? {
     palette.content.rows.first { $0.id == id }
   }
@@ -113,5 +114,31 @@ final class HarnessModelPopoverQuotaTests: OrbeTestCase {
       "見出しの基本枠が上限でも、見出しに出ていない別の超過枠を示す")
     XCTAssertEqual(row(palette, "agy/option/claude-sonnet-4-6")?.isExhausted, true)
     XCTAssertEqual(row(palette, "agy/option/gemini-3-pro")?.isExhausted, false)
+  }
+
+  /// 開いているポップオーバーは、手で同期しなくても利用枠と取得状態の変化に追従する。
+  func testOpenPopoverFollowsStoreChangesWithoutManualSync() throws {
+    let scene = HarnessModelFetchScene()
+    let palette = try XCTUnwrap(scene.palette)
+    let gate = AsyncGate()
+    scene.provider.gates.set([gate])
+    _ = host(
+      NSHostingView(
+        rootView: HarnessModelPopoverCard(model: palette, maxHeight: 480)
+          .frame(width: 400)
+          .environment(\.localization, LocalizationStore(language: .ja))),
+      size: NSSize(width: 420, height: 500))
+
+    scene.exhaustPlans()
+    pumpMain(
+      until: { self.row(palette, "claude/option/claude-sonnet-4-6")?.isExhausted == true },
+      "利用枠の変化で減光する")
+
+    palette.tap("codex/fetch")
+    pumpMain(
+      until: { self.row(palette, "codex/fetch")?.isFetching == true }, "取得状態の変化で取得中を示す")
+    gate.release()
+    pumpMain(
+      until: { self.row(palette, "codex/fetch")?.isFetching == false }, "取得の完了で取得中を解く")
   }
 }
