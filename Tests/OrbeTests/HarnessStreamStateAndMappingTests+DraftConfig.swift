@@ -79,7 +79,11 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(recovered, [nil], "接続開始は 1 回だけ通知し、入力欄へ戻すものは無い")
     body.updateFreshDraft { $0.selectCLI(.codex) }
     XCTAssertEqual(body.draftConfig?.kind, .claude, "接続中はドラフトの変更を受け付けない")
-    body.cancelFreshConnect(implicitKind: .set(.agy))
+    var agyDefault = SettingsLayer()
+    agyDefault[SettingKeys.harnessDefaultAgent] = "agy"
+    body.cancelFreshConnect(
+      refreshedBy: HarnessWorkspaceInspection(
+        settings: EffectiveSettings(agyDefault), adapterStatuses: [:]))
     XCTAssertEqual(recovered, [nil, "中断する依頼"], "中断は 1 回の通知で初回入力を戻す")
     XCTAssertFalse(body.isConnecting)
     XCTAssertNil(body.pendingFirstInput)

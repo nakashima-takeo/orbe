@@ -55,16 +55,11 @@ extension WindowController {
     guard let body = stream.boundBody else { return nil }
     let latestSettings = settings()
     let initialCatalog = harnessRuntime.modelCatalog(settings: latestSettings)
-    let environment = HarnessDraftEnvironment(
-      defaultModels: latestSettings.harnessDefaultModels,
-      adapterStatuses: initialCatalog.adapterStatuses)
-    if body.connectFailure == nil {
-      let kind = try? HarnessAdapterResolver.resolveDefaultKind(
-        from: environment.adapterStatuses, settings: latestSettings
-      ).get()
-      body.updateDraftEnvironment(environment, implicitKind: .set(kind))
-    } else {
-      body.updateDraftEnvironment(environment)
+    let inspection = HarnessWorkspaceInspection(
+      settings: latestSettings, adapterStatuses: initialCatalog.adapterStatuses)
+    body.updateDraftEnvironment(inspection.environment) { draft, failure in
+      if failure == nil { draft.applyImplicit(resolvedKind: .set(inspection.resolvedDefaultKind)) }
+      return failure
     }
     return .draft(
       stream: stream, runtime: harnessRuntime, initialCatalog: initialCatalog,
@@ -235,9 +230,7 @@ extension WindowController {
   ) {
     model.harnessPopoverAnchor = nil
     model.overlay = overlay
-    model.harnessPopoverFallbackPlacement = MainActor.assumeIsolated {
-      stream.isDraft ? .below : .above
-    }
+    model.harnessPopoverFallbackPlacement = MainActor.assumeIsolated { stream.popoverPlacement }
     syncHarnessPopoverTracking()
     MainActor.assumeIsolated { focus() }
     reconfirmFocusNextTick()

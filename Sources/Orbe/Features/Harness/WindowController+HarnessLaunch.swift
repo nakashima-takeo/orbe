@@ -16,13 +16,13 @@ extension WindowController {
     else { return nil }
     let ws = workspaces[workspaceIndex]
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
-    let (draft, environment) = makeInitialDraft(for: ws)
+    let (draft, inspection) = makeInitialDraft(for: ws)
     let tab = WorkspaceTab(
       harnessConversationId: conversationId,
       cwd: initialCwd,
       group: group(for: initialCwd, in: ws),
       translucency: chromeTranslucency,
-      binding: .fresh(draft: draft, environment: environment)
+      binding: .fresh(draft: draft, environment: inspection.environment)
     )
     _ = wire(tab)
     let opened = place(
@@ -34,38 +34,29 @@ extension WindowController {
       MainActor.assumeIsolated {
         startFreshHarnessConnect(
           body: body, tab: tab, workspace: ws, pendingFirstInput: normalizedInput,
-          preinspectedEnvironment: environment)
+          preinspected: inspection)
       }
     }
     return opened
   }
 
-  /// 新規タブ・空会話復元の 0 ターン目ドラフト初期値（未明示の CLI・承認ポリシーと、その時点の環境）。
-  func makeInitialDraft(for workspace: Workspace?) -> (HarnessDraftConfig, HarnessDraftEnvironment)
-  {
-    let settings = settingsStore.effective(override: workspace?.settingsOverride)
-    let environment = inspectDraftEnvironment(for: settings)
-    let initialKind = try? HarnessAdapterResolver.resolveDefaultKind(
-      from: environment.adapterStatuses, settings: settings
-    ).get()
+  /// 新規タブ・空会話復元の 0 ターン目ドラフト初期値（未明示の CLI・承認ポリシーと、その時点の診断）。
+  func makeInitialDraft(
+    for workspace: Workspace?
+  ) -> (HarnessDraftConfig, HarnessWorkspaceInspection) {
+    let inspection = inspectHarnessWorkspace(
+      settings: settingsStore.effective(override: workspace?.settingsOverride))
     let draft = HarnessDraftConfig(
-      kind: initialKind, approvalPolicy: settings[SettingKeys.harnessApprovalPolicy])
-    return (draft, environment)
+      kind: inspection.resolvedDefaultKind, approvalPolicy: inspection.approvalPolicy)
+    return (draft, inspection)
   }
 
-  /// 3 CLI のアダプタ診断と CLI 別既定モデルを 1 回の `ShellPATH` で取得する。
-  func inspectDraftEnvironment(
-    for settings: EffectiveSettings,
+  /// 実効設定に対する 3 CLI のアダプタ診断と既定 CLI の解決。
+  func inspectHarnessWorkspace(
+    settings: EffectiveSettings,
     path: String? = nil
-  ) -> HarnessDraftEnvironment {
-    let resolver = harnessAdapterResolver
-    let shellPATH = path ?? resolver.pathProvider()
-    let statuses = Dictionary(
-      uniqueKeysWithValues: HarnessAgentKind.allCases.map {
-        ($0, resolver.inspect(for: $0, settings: settings, path: shellPATH))
-      })
-    return HarnessDraftEnvironment(
-      defaultModels: settings.harnessDefaultModels, adapterStatuses: statuses)
+  ) -> HarnessWorkspaceInspection {
+    .make(settings: settings, resolver: harnessAdapterResolver, path: path)
   }
 
   /// ドラフトの初回送信。実際に接続タスクを開始できたときだけ `true` を返す。
@@ -89,26 +80,25 @@ extension WindowController {
     workspace: Workspace,
     overrideDraft: HarnessDraftConfig? = nil,
     pendingFirstInput: String? = nil,
-    preinspectedEnvironment: HarnessDraftEnvironment? = nil
+    preinspected: HarnessWorkspaceInspection? = nil
   ) {
     guard !body.isClosed, !harnessHubRegistry.isTerminating,
       var draft = overrideDraft ?? body.draftConfig
     else { return }
-    let settings = settingsStore.effective(override: workspace.settingsOverride)
-    let environment = preinspectedEnvironment ?? inspectDraftEnvironment(for: settings)
-    draft.applyImplicit(approvalPolicy: .set(settings[SettingKeys.harnessApprovalPolicy]))
+    let inspection =
+      preinspected
+      ?? inspectHarnessWorkspace(
+        settings: settingsStore.effective(override: workspace.settingsOverride))
+    let environment = inspection.environment
+    inspection.applyImplicit(to: &draft)
     let resolvedKind: HarnessAgentKind
     if draft.kindIsExplicit, let explicitKind = draft.kind {
       resolvedKind = explicitKind
     } else {
-      switch HarnessAdapterResolver.resolveDefaultKind(
-        from: environment.adapterStatuses, settings: settings)
-      {
+      switch inspection.defaultKindResult {
       case .success(let kind):
-        draft.applyImplicit(resolvedKind: .set(kind))
         resolvedKind = kind
       case .failure(let error):
-        draft.applyImplicit(resolvedKind: .set(nil))
         body.failFreshConnectImmediately(
           draft: draft, environment: environment, failure: .from(error),
           pendingFirstInput: pendingFirstInput)
@@ -133,16 +123,9 @@ extension WindowController {
     guard let body = tab.harnessBody, !body.isClosed, case .fresh = body.binding,
       body.isConnecting
     else { return }
-    let settings = harnessTabSettings(for: tab)
-    let latestEnvironment = inspectDraftEnvironment(for: settings)
-    let resolvedDefaultKind = try? HarnessAdapterResolver.resolveDefaultKind(
-      from: latestEnvironment.adapterStatuses, settings: settings
-    ).get()
+    let inspection = inspectHarnessWorkspace(settings: harnessTabSettings(for: tab))
     harnessHubRegistry.beginShutdown(conversationId: body.conversationId.uuidString)
-    body.cancelFreshConnect(
-      refreshedEnvironment: latestEnvironment,
-      implicitKind: .set(resolvedDefaultKind),
-      implicitApprovalPolicy: .set(settings[SettingKeys.harnessApprovalPolicy]))
+    body.cancelFreshConnect(refreshedBy: inspection)
   }
 
   @MainActor

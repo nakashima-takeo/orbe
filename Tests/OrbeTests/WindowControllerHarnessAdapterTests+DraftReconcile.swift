@@ -100,6 +100,39 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertFalse(body.isConnecting)
   }
 
+  /// 既定モデルだけの変更はアダプタ診断を取り直さない（管理導入先を壊しても、ドラフトの診断は変更前のまま）。
+  func testReconcileDefaultModelChangeDoesNotReinspectAdapters() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let opened = try XCTUnwrap(
+      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
+    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let body = try XCTUnwrap(tab.harnessBody)
+    let before = try XCTUnwrap(body.draftEnvironment?.adapterStatuses)
+
+    let adaptersDir = try harnessAdaptersFolder()
+    try AdapterSupport.seedManagedBinary(in: adaptersDir, seed: .init(kind: .codex))
+    let codexGen = try AdapterSupport.currentGenerationDir(for: .codex, in: adaptersDir)
+    try Data("{corrupt".utf8).write(to: codexGen.appendingPathComponent("manifest.json"))
+    XCTAssertNotEqual(
+      wc.inspectHarnessWorkspace(settings: wc.harnessTabSettings(for: tab)).environment
+        .adapterStatuses,
+      before, "前提: 診断を取り直せば管理導入先の破損が見える")
+
+    wc.settingsStore.applyGlobal(
+      SettingChange(SettingKeys.harnessDefaultModelClaude, "claude-sonnet-4-6"))
+    wc.reconcileHarnessTabsAfterChange(
+      .defaultModelChanged(kind: .claude, scope: .global, workspaceId: wc.current.id))
+    XCTAssertEqual(body.draftEnvironment?.defaultModels[.claude], "claude-sonnet-4-6")
+    XCTAssertEqual(body.draftEnvironment?.adapterStatuses, before, "アダプタ診断は取り直さない")
+  }
+
   /// 未明示の CLI が別の未導入 CLI へ変わる調停は、失敗と入力欄の原文を保ったまま理由だけをその CLI の診断へ
   /// 差し替え、その CLI を導入した調停で原文を自動再接続する。
   func testReconcileSwapsDiagnosisAndKeepsAutoRetryWhenImplicitCLIStaysUnavailable() throws {

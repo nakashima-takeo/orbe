@@ -184,17 +184,18 @@ final class HarnessFocusCoordinator {
     prefersOtherInput = false
   }
 
-  /// `HarnessTabHostView.focusTarget` から呼ばれる純粋な焦点先解決。
+  /// `HarnessTabHostView.focusTarget` から呼ばれる焦点先解決。`hasActiveInquiry` はライブ中に確認待ちがあるか。
   /// 確認カードは利用者が確認側を選んでいるときだけ返す。到着で自動的に畳んだ入力欄の焦点復帰では
   /// `nil` を返してホストへ着地させ、打鍵が意図せず承認にならないようにする。着地先が未マウントのときも
-  /// `nil` を返して `preferredRegion` を保つ。
+  /// `nil` を返して `preferredRegion` を保つ。入力欄を返すときは `prepareComposerForFocus` で編集可能へ
+  /// 切り替えてから返す。
   func resolveFocusTarget(
     canCompose: Bool,
-    hasInquiries: Bool,
+    hasActiveInquiry: Bool,
     isOtherInputAvailable: Bool,
     showsComposerInput: Bool
   ) -> NSResponder? {
-    if hasInquiries, preferredRegion == .inquiryDock {
+    if hasActiveInquiry, preferredRegion == .inquiryDock {
       return resolveDockFocusTarget(isOtherInputAvailable: isOtherInputAvailable)
     }
     if canCompose, showsComposerInput, let composer = composerTextView, composer.window != nil {
@@ -259,7 +260,7 @@ final class HarnessFocusCoordinator {
   func applyComposeLandingIfOwned(
     in hostView: HarnessTabHostView?,
     canCompose: Bool,
-    hasInquiries: Bool,
+    hasActiveInquiry: Bool,
     isOtherInputAvailable: Bool,
     showsComposerInput: Bool
   ) {
@@ -269,7 +270,7 @@ final class HarnessFocusCoordinator {
     guard
       let target = resolveFocusTarget(
         canCompose: canCompose,
-        hasInquiries: hasInquiries,
+        hasActiveInquiry: hasActiveInquiry,
         isOtherInputAvailable: isOtherInputAvailable,
         showsComposerInput: showsComposerInput
       )

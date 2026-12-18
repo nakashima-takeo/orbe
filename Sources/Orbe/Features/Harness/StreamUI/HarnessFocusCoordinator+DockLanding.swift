@@ -15,11 +15,10 @@ extension HarnessFocusCoordinator {
   /// 遅延マウントした確認ドックへ待機中のドック着地要求を反映する。
   func applyPendingDockFocusIfOwned(
     in hostView: HarnessTabHostView?,
-    isLive: Bool,
-    hasInquiries: Bool,
+    hasActiveInquiry: Bool,
     isOtherInputAvailable: Bool
   ) {
-    guard isLive, hasInquiries, preferredRegion == .inquiryDock else { return }
+    guard hasActiveInquiry, preferredRegion == .inquiryDock else { return }
     if prefersOtherInput, !isOtherInputAvailable {
       prefersOtherInput = false
     }
@@ -32,11 +31,10 @@ extension HarnessFocusCoordinator {
   /// 遅延マウントした「その他（自由入力）」欄へ待機中の着地要求を反映する。
   func applyPendingDockOtherFocusIfOwned(
     in hostView: HarnessTabHostView?,
-    isLive: Bool,
-    hasInquiries: Bool,
+    hasActiveInquiry: Bool,
     isOtherInputAvailable: Bool
   ) {
-    guard isLive, hasInquiries, preferredRegion == .inquiryDock,
+    guard hasActiveInquiry, preferredRegion == .inquiryDock,
       prefersOtherInput, isOtherInputAvailable,
       let other = dockOtherTextView, other.window != nil
     else { return }

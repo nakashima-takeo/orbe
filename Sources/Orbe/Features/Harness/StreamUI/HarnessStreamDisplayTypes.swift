@@ -190,8 +190,6 @@ enum HarnessStreamScreenMode: Equatable {
     if case .stream(let banner) = self { return banner != nil }
     return false
   }
-
-  var hasComposer: Bool { isDraft || isStream }
 }
 
 struct HarnessSessionMeta: Equatable {

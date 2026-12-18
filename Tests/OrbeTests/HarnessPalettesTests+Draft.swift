@@ -48,7 +48,8 @@ extension HarnessPalettesTests {
       .select(.init(kind: .codex, model: .explicit("gpt-5.4"))))
 
     palette.move(1)
-    XCTAssertNotNil(palette.selectedId, "↓ 1 回で選択できる")
+    XCTAssertEqual(
+      palette.selectedId, "claude/option/claude-opus-4-7", "↓ 1 回で先頭の選択可能な行へ着地する")
 
     let live = HarnessModelTargetStub(
       state: HarnessModelTargetState(

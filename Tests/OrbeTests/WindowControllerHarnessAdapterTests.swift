@@ -4,12 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// `WindowController` の空状態／過去ログ直接遷移（`openHarnessAdapterSettings` のモーダル保護・
+/// `WindowController` の「ACP アダプタを設定」からの直接遷移（`openHarnessAdapterSettings` のモーダル保護・
 /// `nil`/`.some(kind)` 遷移・弱参照保持）と、アダプタ導入完了・設定変更後の自動再接続
 /// （最新 `resolveDefaultKind` 照合・`pendingFirstInput` 自動送信・重複排除・他 WS 非波及・
 /// `.saved` 固定種別・終了ガード・パレット非閉鎖）を守る。
 ///
-/// 壊れると何が起きるか: モーダル表示中に空状態導線がオーバーレイを上書きする、
+/// 壊れると何が起きるか: モーダル表示中に「ACP アダプタを設定」の遷移がオーバーレイを上書きする、
 /// 遷移元タブ参照がリークする、既定 CLI 変更後に過去 `missingKind` 足切りで自動再接続が取りこぼされる、
 /// 関係ない背景タブや別 workspace タブで勝手に ACP が走り出す、または導入完了でパレットが勝手に閉じる。
 @MainActor
@@ -197,7 +197,8 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
           && fgBody.connectFailure == .adapterNotInstalled(.claude)
       }, "両タブとも claude 未導入失敗で停止")
 
-    // 2. 空状態から設定パレットを開き（pendingAdapterRetryTab === activeTab）、既定 CLI を codex へ変更。
+    // 2. 失敗バナーの「ACP アダプタを設定」から設定パレットを開き（pendingAdapterRetryTab === activeTab）、
+    //    既定 CLI を codex へ変更。
     wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: fgTab)
     wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "codex"), scope: .global)
     // 未明示の CLI は最新既定の codex へそろい、失敗表示も codex 未導入へ変わる。claude コマンドを入れても

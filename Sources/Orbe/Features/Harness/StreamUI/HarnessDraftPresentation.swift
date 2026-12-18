@@ -20,15 +20,12 @@ struct HarnessDraftPresentation: Equatable, Sendable {
       kind: draft.kind, statuses: environment.adapterStatuses)
   }
 
-  /// `HarnessAdapterResolver.resolveDefaultKind(from:settings:)` と同じ優先順で診断結果を選ぶ。
+  /// 選択中 CLI の診断結果。未選択（利用できる CLI が無い）なら既定 CLI の解決失敗と同じ代表エラーを返す。
   static func adapterProblem(
     kind: HarnessAgentKind?,
     statuses: [HarnessAgentKind: HarnessAdapterStatus]
   ) -> HarnessAdapterError? {
     if let kind { return statuses[kind]?.resolutionError }
-    let setupError = HarnessAgentKind.allCases.lazy
-      .compactMap { statuses[$0]?.resolutionError }
-      .first { !$0.isMissingAdapter }
-    return setupError ?? .noAdapterInstalled
+    return HarnessAdapterResolver.representativeError(from: statuses)
   }
 }

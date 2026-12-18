@@ -60,7 +60,7 @@ extension HarnessLaunchAndFirstInputTests {
 
   /// `retryHarnessConnect(for:)` の `.dormant` 抑止・`.saved` 失敗再試行・`.failed` 再試行、
   /// および `loadAndBindConversation` の `.conversationNotFound` が接続せずドラフト待機になることを検証する。
-  func testRetryHarnessConnectCoversDormantGuardSavedFailedAndMissingAutoConnect() throws {
+  func testRetryHarnessConnectCoversDormantGuardSavedFailedAndMissingWaitsInDraft() throws {
     let savedId = UUID()
     let missingId = UUID()
     seedSavedConversation(id: savedId, cwd: repo.root, title: "再開対象")

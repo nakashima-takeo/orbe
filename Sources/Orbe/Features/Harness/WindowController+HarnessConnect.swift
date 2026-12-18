@@ -115,48 +115,13 @@ extension WindowController {
           recoverUnsentFirstInput: true)
         return
       }
-      let settings = settingsStore.effective(override: workspace.settingsOverride)
-      let environment = inspectDraftEnvironment(for: settings)
-      let defaultKindResult = HarnessAdapterResolver.resolveDefaultKind(
-        from: environment.adapterStatuses, settings: settings)
-      let kindChanged = draft.applyImplicit(
-        resolvedKind: .set(try? defaultKindResult.get()),
-        approvalPolicy: .set(settings[SettingKeys.harnessApprovalPolicy]))
-      let nextFailure = Self.resolveFreshFailure(
-        updatedDraft: draft, environment: environment, defaultKindResult: defaultKindResult,
-        currentFailure: failure, kindChanged: kindChanged)
+      let inspection = inspectHarnessWorkspace(
+        settings: settingsStore.effective(override: workspace.settingsOverride))
+      let nextFailure = inspection.refreshFreshDraft(&draft, failure: failure)
       body.failConnectTask(
         token: token,
-        binding: .fresh(draft: draft, environment: environment, failure: nextFailure),
+        binding: .fresh(draft: draft, environment: inspection.environment, failure: nextFailure),
         recoverUnsentFirstInput: true)
-    }
-  }
-
-  /// 環境が変わったあとの初回接続失敗の裁定（非同期失敗の確定と設定・アダプタ変更の調停で共有する純関数）。
-  /// アダプタ起因の失敗は対象 CLI が利用可能になったときだけ解除し（ドラフトへ戻る）、依然利用できなければ
-  /// 最新の対象 CLI の診断へ差し替えて失敗を保つ。それ以外の失敗は未明示 CLI が変わったときだけ解除する。
-  static func resolveFreshFailure(
-    updatedDraft: HarnessDraftConfig,
-    environment: HarnessDraftEnvironment,
-    defaultKindResult: Result<HarnessAgentKind, HarnessAdapterError>,
-    currentFailure: HarnessConnectFailure?,
-    kindChanged: Bool
-  ) -> HarnessConnectFailure? {
-    guard let currentFailure else { return nil }
-    switch currentFailure {
-    case .adapterNotInstalled, .adapterSetupRequired:
-      if let kind = updatedDraft.kind {
-        guard let status = environment.adapterStatuses[kind], !status.isAvailable else {
-          return nil
-        }
-        return status.resolutionError.map(HarnessConnectFailure.from) ?? currentFailure
-      }
-      if case .failure(let error) = defaultKindResult {
-        return .from(error)
-      }
-      return nil
-    case .other:
-      return kindChanged ? nil : currentFailure
     }
   }
 

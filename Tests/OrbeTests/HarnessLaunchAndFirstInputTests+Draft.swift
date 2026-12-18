@@ -268,6 +268,32 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(stream.composer.draft, "!say failed")
   }
 
+  /// ACP の起動直後の終了（`.other`）は、CLI が変わらない限り失敗バナーを保ち、送った原文を入力欄へ戻す。
+  func testAsyncOtherFailureKeepsBannerAndRestoresInput() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] =
+      "\(fakeACPCommand()) --exit-code 1 --stderr boom"
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let (body, stream) = try launchDraft(in: wc)
+
+    stream.composer.updateDraftFromUser("!say crashed")
+    stream.submitComposer()
+    XCTAssertTrue(body.isConnecting, "前提: 診断は通り、非同期接続へ進む")
+    pumpMain(until: { !body.isConnecting }, "ACP が起動直後に終了して接続が終わる")
+    guard case .other = body.connectFailure else {
+      return XCTFail("`.other` の失敗を保つ: \(String(describing: body.connectFailure))")
+    }
+    XCTAssertEqual(body.draftConfig?.kind, .claude, "CLI は変わらない")
+    XCTAssertTrue(stream.isFreshFailure, "失敗バナーを出す")
+    XCTAssertEqual(stream.composer.draft, "!say crashed", "送った原文を入力欄へ戻す")
+    XCTAssertTrue(stream.canCompose, "失敗中も入力欄を編集・再送信できる")
+  }
+
   // MARK: - Helpers
 
   private func launchDraft(in wc: WindowController) throws -> (HarnessTabBody, HarnessStreamModel) {

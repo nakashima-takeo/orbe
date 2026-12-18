@@ -37,6 +37,8 @@ final class HarnessComposerModel {
   @ObservationIgnored fileprivate var historyEntries: [String] = []
   @ObservationIgnored fileprivate var stashedDraft: String?
   @ObservationIgnored fileprivate var isSlashSessionActive = false
+  /// 余白不足で `/` 補完を描いていないか（画面ルートが書き込み、キー操作の判定だけが読む）。
+  @ObservationIgnored private(set) var isSlashPopupDisplaySuppressed = false
   @ObservationIgnored fileprivate var loadedSlashSkills: [HarnessSlashCandidate] = []
   @ObservationIgnored fileprivate var dismissedSlashToken: String?
   @ObservationIgnored fileprivate var lastSlashQuery: String?
@@ -54,7 +56,16 @@ final class HarnessComposerModel {
     self.stream = stream
   }
 
-  var isSlashPopupOpen: Bool { !slashCandidates.isEmpty }
+  /// `/` 補完の候補があるか（描画とアンカー記録の判定）。
+  var hasSlashCandidates: Bool { !slashCandidates.isEmpty }
+
+  /// `/` 補完が画面に出ていてキー操作（Enter・↑↓・Tab・Esc）を受けるか。
+  var isSlashPopupOpen: Bool { hasSlashCandidates && !isSlashPopupDisplaySuppressed }
+
+  func setSlashPopupDisplaySuppressed(_ suppressed: Bool) {
+    guard isSlashPopupDisplaySuppressed != suppressed else { return }
+    isSlashPopupDisplaySuppressed = suppressed
+  }
 
   func cancelBackgroundWork() {
     disarmInterrupt()
@@ -181,7 +192,7 @@ final class HarnessComposerModel {
   }
 
   func moveSlashSelection(delta: Int) {
-    guard !slashCandidates.isEmpty else { return }
+    guard isSlashPopupOpen else { return }
     let count = slashCandidates.count
     slashSelectedIndex = (slashSelectedIndex + delta % count + count) % count
     isSlashSelectionExplicit = true

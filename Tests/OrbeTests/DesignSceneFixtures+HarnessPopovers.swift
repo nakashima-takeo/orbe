@@ -65,7 +65,7 @@ extension DesignSceneFixtures {
       readState: { state },
       initialCatalog: catalog,
       refreshCatalog: { catalog },
-      applySelection: .sync { onApply($0) },
+      applySelection: .async { onApply($0) },
       openAdapterSettings: { _ in },
       usageStore: usageStore,
       previewNow: designOpenedAt,

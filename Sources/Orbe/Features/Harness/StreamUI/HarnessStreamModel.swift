@@ -125,6 +125,9 @@ final class HarnessStreamModel {
 
   var isDraft: Bool { screenMode.isDraft }
 
+  /// カード直結ポップオーバーの配置（0 ターン目の中央カードは下、ストリームは上）。
+  var popoverPlacement: HarnessPopoverPlacement { isDraft ? .below : .above }
+
   /// 入力の編集・送信と、入力に付随する操作（モデル・承認ポリシー・`/` 補完・入力履歴・外部挿入）ができるか。
   var canCompose: Bool { isLive || isDraft || isFreshFailure }
 

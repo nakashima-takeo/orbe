@@ -111,6 +111,9 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
       },
       timeout: Support.timeout,
       "ownsKeyRouting && firstResponder === hostView の接続完了で入力欄へ自動着地する")
+    XCTAssertEqual(
+      stream2.focusCoordinator.composerTextView?.isEditable, true,
+      "入力不可から入力可へ変わった入力欄は、着地の時点で編集可能になっている")
 
     // 3. detachForClose で focusTarget と中断アームタイマーが解放される。
     _ = stream2.composer.handleInterruptEscape()

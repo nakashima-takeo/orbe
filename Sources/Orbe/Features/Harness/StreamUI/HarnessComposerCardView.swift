@@ -34,7 +34,7 @@ struct HarnessComposerCardView: View {
     VStack(spacing: Theme.Layout.harnessUsageFooterTopGap) {
       card
         .harnessPopoverCardAnchor(
-          placement: isDraft ? .below : .above, in: stream.popoverAnchorHost)
+          placement: stream.popoverPlacement, in: stream.popoverAnchorHost)
       if hasFooter {
         HarnessUsageFooterStrip(
           target: stream.usageTarget, isOpen: stream.activePopoverKind == .usage,
@@ -138,7 +138,7 @@ struct HarnessComposerCardView: View {
   }
 
   private var showsSlashPopup: Bool {
-    stream.canCompose && composer.isSlashPopupOpen
+    stream.canCompose && composer.hasSlashCandidates
       && stream.focusCoordinator.activeFocus == .composer
   }
 

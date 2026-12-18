@@ -108,7 +108,7 @@ extension HarnessStreamModel {
       focusCoordinator.applyComposeLandingIfOwned(
         in: hostView,
         canCompose: canCompose,
-        hasInquiries: hasActiveInquiry,
+        hasActiveInquiry: hasActiveInquiry,
         isOtherInputAvailable: inquiryDock.isOtherInputAvailable,
         showsComposerInput: showsComposerInput
       )
@@ -161,7 +161,7 @@ extension HarnessStreamModel {
   func resolveFocusTarget() -> NSResponder? {
     focusCoordinator.resolveFocusTarget(
       canCompose: canCompose,
-      hasInquiries: hasActiveInquiry,
+      hasActiveInquiry: hasActiveInquiry,
       isOtherInputAvailable: inquiryDock.isOtherInputAvailable,
       showsComposerInput: showsComposerInput
     )
@@ -193,7 +193,7 @@ extension HarnessStreamModel {
     focusCoordinator.applyComposeLandingIfOwned(
       in: hostView,
       canCompose: canCompose,
-      hasInquiries: hasActiveInquiry,
+      hasActiveInquiry: hasActiveInquiry,
       isOtherInputAvailable: inquiryDock.isOtherInputAvailable,
       showsComposerInput: showsComposerInput
     )
@@ -202,8 +202,7 @@ extension HarnessStreamModel {
   func handleDockFocusViewAttached() {
     focusCoordinator.applyPendingDockFocusIfOwned(
       in: boundBody?.hostView,
-      isLive: isLive,
-      hasInquiries: !inquiries.isEmpty,
+      hasActiveInquiry: hasActiveInquiry,
       isOtherInputAvailable: inquiryDock.isOtherInputAvailable
     )
   }
@@ -211,8 +210,7 @@ extension HarnessStreamModel {
   func handleDockOtherTextViewAttached() {
     focusCoordinator.applyPendingDockOtherFocusIfOwned(
       in: boundBody?.hostView,
-      isLive: isLive,
-      hasInquiries: !inquiries.isEmpty,
+      hasActiveInquiry: hasActiveInquiry,
       isOtherInputAvailable: inquiryDock.isOtherInputAvailable
     )
   }

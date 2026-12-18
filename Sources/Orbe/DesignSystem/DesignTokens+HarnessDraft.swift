@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// ハーネスの 0 ターン目ドラフト画面（中央見出し・3 CLI 溝切替・異常時の 1 行案内）と初回失敗バナーのトークン。
+/// ハーネスの 0 ターン目ドラフト画面（中央見出し・3 CLI 溝切替・異常時の 1 行案内）のトークンと、
+/// ドラフト・ストリーム共通の `/` 補完の最小高、初回接続失敗・一時エラー共通のバナーの閉じる印。
 extension Theme.Color {
   /// 3 CLI 溝切替の溝地と、溝の上端に落とす 1px の内側の影。
   static let harnessDraftGrooveBg = harnessDynAB(
@@ -45,9 +46,9 @@ extension Theme.Layout {
   static let harnessDraftGrooveItemRadius: CGFloat = 6
   static let harnessDraftGrooveItemHeight: CGFloat = 26
   static let harnessDraftGrooveItemPadX: CGFloat = 14
-  /// `/` 補完を描く最小の高さ（これより狭い窓では描かない）。
+  /// `/` 補完を描く最小の高さ（ドラフト・ストリーム共通。これより余白が狭い窓では描かない）。
   static let harnessSlashMinDisplayHeight: CGFloat = 36
-  /// バナー右端の閉じるボタンの印の幅。
+  /// バナー右端の閉じるボタンの印の幅（初回接続失敗・一時エラー共通）。
   static let harnessBannerDismissGlyph: CGFloat = 9
 }
 

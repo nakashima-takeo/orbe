@@ -69,14 +69,14 @@ extension WindowController {
     else { return nil }
     let ws = workspaces[workspaceIndex]
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
-    let (draft, environment) = makeInitialDraft(for: ws)
+    let (draft, inspection) = makeInitialDraft(for: ws)
     let tab = wire(
       WorkspaceTab(
         harnessConversationId: conversationId,
         cwd: initialCwd,
         group: group(for: initialCwd, in: ws),
         translucency: chromeTranslucency,
-        binding: .fresh(draft: draft, environment: environment),
+        binding: .fresh(draft: draft, environment: inspection.environment),
         explicitTitle: explicitTitle
       ))
     return place(
@@ -165,7 +165,7 @@ extension WindowController {
     }
   }
 
-  /// DB 未保存の空会話の復元。送信待ちの初回入力があれば直ちに接続し、無ければ 0 ターン目ドラフトで待つ。
+  /// DB 未保存の空会話の復元。0 ターン目ドラフトで待つ。
   @MainActor
   private func bindEmptyConversation(
     body: HarnessTabBody,
@@ -174,14 +174,8 @@ extension WindowController {
   ) {
     let resolvedWorkspace =
       workspace ?? tab.flatMap { t in store.workspaceIndex(of: t).map { workspaces[$0] } }
-    let (draft, environment) = makeInitialDraft(for: resolvedWorkspace)
-    if let pending = body.pendingFirstInput, let resolvedWorkspace {
-      startFreshHarnessConnect(
-        body: body, tab: tab, workspace: resolvedWorkspace, overrideDraft: draft,
-        pendingFirstInput: pending, preinspectedEnvironment: environment)
-    } else {
-      body.applyFreshDraft(draft, environment: environment)
-    }
+    let (draft, inspection) = makeInitialDraft(for: resolvedWorkspace)
+    body.applyFreshDraft(draft, environment: inspection.environment)
   }
 
   /// DB 正本の `cwd` と `workspaces.json` キャッシュの乖離を連・保存へ収束させる。

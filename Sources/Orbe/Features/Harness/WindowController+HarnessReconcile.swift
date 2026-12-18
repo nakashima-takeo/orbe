@@ -30,14 +30,18 @@ extension WindowController {
   ) {
     for workspace in workspaces where trigger.matchesWorkspace(workspace.id) {
       let settings = settingsStore.effective(override: workspace.settingsOverride)
+      let approvalPolicy = settings[SettingKeys.harnessApprovalPolicy]
       for tab in workspace.tabs {
         guard let body = tab.harnessBody, !body.isClosed, let current = body.draftEnvironment
         else { continue }
         body.updateDraftEnvironment(
           HarnessDraftEnvironment(
             defaultModels: settings.harnessDefaultModels,
-            adapterStatuses: current.adapterStatuses),
-          implicitApprovalPolicy: .set(settings[SettingKeys.harnessApprovalPolicy]))
+            adapterStatuses: current.adapterStatuses)
+        ) { draft, failure in
+          draft.applyImplicit(approvalPolicy: .set(approvalPolicy))
+          return failure
+        }
       }
     }
   }
@@ -55,13 +59,8 @@ extension WindowController {
     let path = harnessAdapterResolver.pathProvider()
     var result: [ObjectIdentifier: HarnessWorkspaceInspection] = [:]
     for workspace in targets {
-      let settings = settingsStore.effective(override: workspace.settingsOverride)
-      let environment = inspectDraftEnvironment(for: settings, path: path)
-      result[ObjectIdentifier(workspace)] = HarnessWorkspaceInspection(
-        settings: settings,
-        environment: environment,
-        defaultKindResult: HarnessAdapterResolver.resolveDefaultKind(
-          from: environment.adapterStatuses, settings: settings))
+      result[ObjectIdentifier(workspace)] = inspectHarnessWorkspace(
+        settings: settingsStore.effective(override: workspace.settingsOverride), path: path)
     }
     return result
   }
@@ -85,7 +84,7 @@ extension WindowController {
       else { continue }
       let workspace = workspaces[wsIndex]
       guard trigger.matchesWorkspace(workspace.id) else { continue }
-      let started: Bool
+      let outcome: AutoRetryOutcome
       switch body.binding {
       case .saved:
         guard
@@ -93,32 +92,26 @@ extension WindowController {
             binding: body.binding, trigger: trigger, settings: harnessTabSettings(for: tab))
         else { continue }
         retryHarnessConnect(for: tab)
-        started = body.isConnecting
+        outcome = body.isConnecting ? .started : .notStarted
       case .fresh(let draft, _, let failure?) where failure.adapterError != nil:
         guard let inspection = inspections[ObjectIdentifier(workspace)],
           Self.canAutoRetryFreshTab(draft: draft, trigger: trigger, inspection: inspection)
         else { continue }
         handledTabIds.insert(ObjectIdentifier(tab))
-        let outcome = autoRetryFreshTab(
+        outcome = autoRetryFreshTab(
           tab, body: body, draft: draft, workspace: workspace, inspection: inspection)
-        if outcome == .returnedToDraft, tab === pendingAdapterRetryTab {
-          pendingAdapterRetryTab = nil
-        }
-        started = outcome == .started
       default:
         continue
       }
-      if started {
-        didStartAutoRetry = true
-        if tab === pendingAdapterRetryTab { pendingAdapterRetryTab = nil }
-      }
+      if outcome != .notStarted, tab === pendingAdapterRetryTab { pendingAdapterRetryTab = nil }
+      if outcome == .started { didStartAutoRetry = true }
     }
     return didStartAutoRetry
   }
 
-  private enum FreshAutoRetryOutcome {
+  private enum AutoRetryOutcome {
     case started
-    /// 送信せず失敗を解除してドラフトへ戻した。
+    /// 送信せず失敗を解除してドラフトへ戻した（0 ターン目ドラフトのみ）。
     case returnedToDraft
     /// 接続を開始できなかった（失敗と入力欄の内容は保つ）。
     case notStarted
@@ -133,21 +126,17 @@ extension WindowController {
     draft: HarnessDraftConfig,
     workspace: Workspace,
     inspection: HarnessWorkspaceInspection
-  ) -> FreshAutoRetryOutcome {
-    let resolvedDefaultKind = try? inspection.defaultKindResult.get()
-    let approvalPolicy = inspection.settings[SettingKeys.harnessApprovalPolicy]
+  ) -> AutoRetryOutcome {
     guard let stream = body.hostView.streamModel, let raw = stream.autoRetryFreshInput() else {
-      body.updateDraftEnvironment(
-        inspection.environment, implicitKind: .set(resolvedDefaultKind),
-        implicitApprovalPolicy: .set(approvalPolicy), resolveFailure: { _, _, _ in nil })
+      body.updateDraftEnvironment(inspection.environment) { draft, _ in
+        inspection.applyImplicit(to: &draft)
+        return nil
+      }
       return .returnedToDraft
     }
-    var nextDraft = draft
-    nextDraft.applyImplicit(
-      resolvedKind: .set(resolvedDefaultKind), approvalPolicy: .set(approvalPolicy))
     startFreshHarnessConnect(
-      body: body, tab: tab, workspace: workspace, overrideDraft: nextDraft,
-      pendingFirstInput: raw, preinspectedEnvironment: inspection.environment)
+      body: body, tab: tab, workspace: workspace, overrideDraft: draft,
+      pendingFirstInput: raw, preinspected: inspection)
     guard body.isConnecting else { return .notStarted }
     stream.clearComposerForAutoRetry()
     return .started
@@ -161,18 +150,10 @@ extension WindowController {
   ) {
     for workspace in workspaces {
       guard let inspection = inspections[ObjectIdentifier(workspace)] else { continue }
-      let resolvedDefaultKind = try? inspection.defaultKindResult.get()
       for tab in workspace.tabs where !handledTabIds.contains(ObjectIdentifier(tab)) {
         guard let body = tab.harnessBody, !body.isClosed else { continue }
-        body.updateDraftEnvironment(
-          inspection.environment,
-          implicitKind: .set(resolvedDefaultKind),
-          implicitApprovalPolicy: .set(inspection.settings[SettingKeys.harnessApprovalPolicy])
-        ) { updatedDraft, currentFailure, kindChanged in
-          Self.resolveFreshFailure(
-            updatedDraft: updatedDraft, environment: inspection.environment,
-            defaultKindResult: inspection.defaultKindResult, currentFailure: currentFailure,
-            kindChanged: kindChanged)
+        body.updateDraftEnvironment(inspection.environment) { draft, failure in
+          inspection.refreshFreshDraft(&draft, failure: failure)
         }
       }
     }
@@ -188,7 +169,7 @@ extension WindowController {
       guard let changed = trigger.changedAdapterKind else { return false }
       return changed == required && statuses[required]?.isAvailable == true
     }
-    guard let target = try? inspection.defaultKindResult.get(),
+    guard let target = inspection.resolvedDefaultKind,
       statuses[target]?.isAvailable == true
     else { return false }
     if case .defaultAgentChanged = trigger { return true }
@@ -213,13 +194,6 @@ extension WindowController {
     return (try? harnessAdapterResolver.resolveCommand(for: requiredKind, settings: settings))
       != nil
   }
-}
-
-/// 調停 1 回分の workspace 診断（実効設定・ドラフト環境・既定 CLI の解決結果）。
-struct HarnessWorkspaceInspection {
-  let settings: EffectiveSettings
-  let environment: HarnessDraftEnvironment
-  let defaultKindResult: Result<HarnessAgentKind, HarnessAdapterError>
 }
 
 /// ハーネスタブの調停を起こす変更（ハーネス設定 8 項目とアダプタの導入完了）。

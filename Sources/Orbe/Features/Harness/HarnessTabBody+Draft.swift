@@ -50,26 +50,21 @@ extension HarnessTabBody {
     batchProjection {
       batchBodyChange {
         resetConnectionLocked()
-        _ = takePendingFirstInput()
         binding = .fresh(draft: draft, environment: environment, failure: nil)
       }
       recomputeProjection()
     }
   }
 
-  /// 初回接続中の中断。接続を取り消し、未送信の初回入力を入力欄へ戻し、接続中に変わった設定・環境を
-  /// 未明示の項目へ反映してドラフトへ戻す。
+  /// 初回接続中の中断。接続を取り消し、未送信の初回入力を入力欄へ戻し、接続中に変わった設定・環境
+  /// （`inspection`）を未明示の項目へ反映してドラフトへ戻す。
   @MainActor
-  func cancelFreshConnect(
-    refreshedEnvironment: HarnessDraftEnvironment? = nil,
-    implicitKind: HarnessImplicitUpdate<HarnessAgentKind?> = .unchanged,
-    implicitApprovalPolicy: HarnessImplicitUpdate<HarnessApprovalPolicy> = .unchanged
-  ) {
+  func cancelFreshConnect(refreshedBy inspection: HarnessWorkspaceInspection? = nil) {
     guard !isClosed, isConnecting, case .fresh(var draft, let currentEnvironment, _) = binding
     else { return }
-    draft.applyImplicit(resolvedKind: implicitKind, approvalPolicy: implicitApprovalPolicy)
+    inspection?.applyImplicit(to: &draft)
     let nextBinding = HarnessTabBinding.fresh(
-      draft: draft, environment: refreshedEnvironment ?? currentEnvironment, failure: nil)
+      draft: draft, environment: inspection?.environment ?? currentEnvironment, failure: nil)
     batchProjection {
       batchBodyChange {
         cancelActiveConnectTaskLocked()
@@ -92,23 +87,18 @@ extension HarnessTabBody {
     binding = .fresh(draft: draft, environment: environment, failure: nextFailure)
   }
 
-  /// 設定・アダプタ変更によるドラフト環境と未明示項目の更新。`resolveFailure` は更新後の構成・現在の失敗・
-  /// 未明示 CLI が変わったかを受け取り、次の失敗（`nil` で解除）を返す。
+  /// 設定・アダプタ変更によるドラフト環境と未明示項目の更新。`refresh` は構成の未明示項目を更新し、
+  /// 現在の失敗を受け取って次の失敗（`nil` で解除）を返す。
   @MainActor
   func updateDraftEnvironment(
     _ environment: HarnessDraftEnvironment,
-    implicitKind: HarnessImplicitUpdate<HarnessAgentKind?> = .unchanged,
-    implicitApprovalPolicy: HarnessImplicitUpdate<HarnessApprovalPolicy> = .unchanged,
-    resolveFailure: (HarnessDraftConfig, HarnessConnectFailure?, Bool) -> HarnessConnectFailure? =
-      { _, current, _ in current }
+    refresh: (inout HarnessDraftConfig, HarnessConnectFailure?) -> HarnessConnectFailure?
   ) {
     guard !isClosed, !isConnecting,
       case .fresh(var draft, let currentEnvironment, let failure) = binding
     else { return }
     let before = draft
-    let kindChanged = draft.applyImplicit(
-      resolvedKind: implicitKind, approvalPolicy: implicitApprovalPolicy)
-    let nextFailure = resolveFailure(draft, failure, kindChanged)
+    let nextFailure = refresh(&draft, failure)
     guard draft != before || environment != currentEnvironment || nextFailure != failure else {
       return
     }

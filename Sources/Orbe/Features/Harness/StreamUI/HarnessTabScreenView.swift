@@ -49,10 +49,13 @@ struct HarnessTabScreenView: View {
       }
     }
     .overlayPreferenceValue(HarnessComposerInputAnchorKey.self) { anchor in
-      if let anchor {
-        GeometryReader { proxy in
-          slashPopup(input: proxy[anchor], screenHeight: proxy.size.height)
-        }
+      GeometryReader { proxy in
+        slashPopupLayer(
+          placement: anchor.flatMap {
+            HarnessSlashPopupPlacement.make(
+              input: proxy[$0], screenHeight: proxy.size.height, opensBelow: model.isDraft)
+          },
+          hasAnchor: anchor != nil)
       }
     }
   }
@@ -92,31 +95,22 @@ struct HarnessTabScreenView: View {
       }
   }
 
-  /// `/` 補完。ドラフトはカード直下へ下向きに、ストリームは入力欄の直上へ上向きに出し、残りの高さで縮める。
-  /// 残りの高さが最小値に満たない窓では描かない（空の枠を残さない）。
+  /// `/` 補完。余白が最小高に満たず配置できない間は描かず、入力欄のキー操作も補完へ渡さない。
   @ViewBuilder
-  private func slashPopup(input: CGRect, screenHeight: CGFloat) -> some View {
-    let minHeight = Theme.Layout.harnessSlashMinDisplayHeight
-    if model.isDraft {
-      let inset = Theme.Stroke.hairline
-      let available = screenHeight - input.maxY - Theme.Space.note - Theme.Space.beat
-      if available >= minHeight {
-        HarnessSlashPopupView(
-          model: model.composer, maxHeight: min(Theme.Layout.harnessSlashMaxHeight, available)
-        )
-        .frame(width: max(0, input.width - inset * 2), alignment: .topLeading)
-        .offset(x: input.minX + inset, y: input.maxY + Theme.Space.note)
+  private func slashPopupLayer(placement: HarnessSlashPopupPlacement?, hasAnchor: Bool) -> some View
+  {
+    Color.clear
+      .allowsHitTesting(false)
+      .onChange(of: hasAnchor && placement == nil, initial: true) { _, suppressed in
+        model.composer.setSlashPopupDisplaySuppressed(suppressed)
       }
-    } else {
-      let available = input.minY - Theme.Space.note - Theme.Space.step
-      if available >= minHeight {
-        HarnessSlashPopupView(
-          model: model.composer, maxHeight: min(Theme.Layout.harnessSlashMaxHeight, available)
+    if let placement {
+      HarnessSlashPopupView(model: model.composer, maxHeight: placement.maxHeight)
+        .frame(
+          width: placement.frame.width, height: placement.frame.height,
+          alignment: placement.alignment
         )
-        .padding(.bottom, Theme.Space.note)
-        .frame(width: input.width, height: max(0, input.minY), alignment: .bottom)
-        .offset(x: input.minX)
-      }
+        .offset(x: placement.frame.minX, y: placement.frame.minY)
     }
   }
 }

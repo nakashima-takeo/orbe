@@ -83,7 +83,7 @@ extension L10n {
     .harnessActionReconnect: ("再接続", "Reconnect"),
     .harnessActionRetry: ("再試行", "Retry"),
     .harnessActionSwitchModel: ("モデルを切替", "Switch model"),
-    .harnessActionReturnToDraftHelp: ("ドラフトへ戻る", "Return to draft"),
+    .harnessActionReturnToDraftHelp: ("新しい会話へ戻る", "Return to new conversation"),
     .harnessActionConfigureAdapter: ("ACP アダプタを設定", "Configure ACP adapters"),
     .harnessActionOpenSession: ("開く", "Open"),
     .harnessBannerResuming: (

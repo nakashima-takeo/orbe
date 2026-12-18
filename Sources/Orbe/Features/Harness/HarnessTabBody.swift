@@ -10,7 +10,8 @@ final class HarnessTabBody {
     case hubEvent(HarnessHubEvent)
   }
 
-  /// 実行中の接続タスクと、その世代・開始時刻（寿命を一体で扱う）。
+  /// 実行中の接続タスクと、その世代・開始時刻（寿命を一体で扱う）。世代が一致する実行中タスクだけが
+  /// 接続の確立・失敗・後片付けを確定できる。
   private struct ActiveConnectTask {
     let token: UInt64
     let startedAt: Date
@@ -41,6 +42,7 @@ final class HarnessTabBody {
   private var rebind: Rebind?
   private weak var observedHub: HarnessHub?
   private var observerId: UUID?
+  /// 接続タスクの世代の採番元（取消でも進め、取り消した世代を再利用しない）。
   private var connectTaskToken: UInt64 = 0
   private var isConsumingDone = false
   private var suppressBodyChangeCount = 0
@@ -274,7 +276,7 @@ final class HarnessTabBody {
 extension HarnessTabBody {
   @MainActor
   func isCurrentConnectTask(token: UInt64) -> Bool {
-    connectTaskToken == token
+    activeConnectTask?.token == token
   }
 
   /// 接続タスクを開始する。初回入力と開始時の結合状態を同じバッチで確定し、`.bodyChanged` を 1 回だけ出す。
@@ -302,7 +304,8 @@ extension HarnessTabBody {
   @MainActor
   @discardableResult
   func completeConnectTask(token: UInt64, attaching hub: HarnessHub) -> Bool {
-    guard !isClosed, connectTaskToken == token, hub.conversationId == conversationId.uuidString
+    guard !isClosed, isCurrentConnectTask(token: token),
+      hub.conversationId == conversationId.uuidString
     else { return false }
     batchProjection {
       batchBodyChange {
@@ -321,7 +324,7 @@ extension HarnessTabBody {
     binding failureBinding: HarnessTabBinding,
     recoverUnsentFirstInput: Bool
   ) {
-    guard !isClosed, connectTaskToken == token else { return }
+    guard !isClosed, isCurrentConnectTask(token: token) else { return }
     batchProjection {
       batchBodyChange {
         activeConnectTask = nil
@@ -335,17 +338,11 @@ extension HarnessTabBody {
   /// 接続タスク終了時の後片付け（キャンセル・早期脱出）。未送信の `.fresh` 初回入力は入力欄へ戻す。
   @MainActor
   func finishConnectTask(token: UInt64) {
-    guard connectTaskToken == token, activeConnectTask != nil else { return }
+    guard isCurrentConnectTask(token: token) else { return }
     batchProjection {
       batchBodyChange {
         activeConnectTask = nil
-        if case .fresh = binding, pendingFirstInput != nil {
-          if isClosed {
-            _ = takePendingFirstInput()
-          } else {
-            recoverPendingFirstInputLocked()
-          }
-        }
+        if case .fresh = binding { recoverPendingFirstInputLocked() }
       }
       recomputeProjection()
     }

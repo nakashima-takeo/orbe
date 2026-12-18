@@ -16,7 +16,7 @@ enum HarnessImplicitUpdate<Value> {
 /// 不変条件:
 /// 1. `explicitModel != nil` ⇒ `kind != nil && kindIsExplicit && !explicitModel.isEmpty`
 /// 2. `kind == nil` ⇒ `!kindIsExplicit && explicitModel == nil`
-/// 3. `kind` が変わるときは必ず `explicitModel = nil`
+/// 3. `kind` が変わるとき、切替前の CLI の明示モデルを持ち越さない
 struct HarnessDraftConfig: Equatable, Sendable {
   /// 選択中の CLI 種別。`nil` は全 CLI 利用不可かつ既定 CLI 未設定の未解決状態。
   private(set) var kind: HarnessAgentKind?
