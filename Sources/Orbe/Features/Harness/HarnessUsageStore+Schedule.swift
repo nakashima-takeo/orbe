@@ -42,7 +42,7 @@ extension HarnessUsageStore {
     private var confirmed: [HarnessAgentKind: TimeInterval] = [:]
     /// 一時失敗の時刻（確定結果を得ると消える）。
     private var failed: [HarnessAgentKind: TimeInterval] = [:]
-    /// 有効な残量を受け取った時刻（ライブ通知・パッチを含む）。
+    /// 有効な使用量を受け取った時刻（ライブ通知・パッチを含む）。
     private var updated: [HarnessAgentKind: TimeInterval] = [:]
     /// 非同期取得を始めた時刻。
     private var attempted: [HarnessAgentKind: TimeInterval] = [:]

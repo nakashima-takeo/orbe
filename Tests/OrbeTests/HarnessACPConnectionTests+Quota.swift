@@ -7,7 +7,7 @@ import XCTest
 /// `agentCapabilities.quota` の検出・`quota/status` 取得・`quota/status_update` 受信と、取消可能な要求が
 /// 接続を壊さないことを守る。
 ///
-/// 壊れると何が起きるか: 残量を出せる CLI で残量が出ない、または出せない CLI へ要求して失敗し続ける。
+/// 壊れると何が起きるか: 使用量を出せる CLI で使用量が出ない、または出せない CLI へ要求して失敗し続ける。
 /// 応答しない `quota/status` の時間切れで接続ごと失われ、会話が続けられなくなる。
 extension HarnessACPConnectionTests {
   static let planQuotaJSON =

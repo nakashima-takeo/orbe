@@ -1,7 +1,7 @@
 import Foundation
 
-/// 3 CLI の公式残量データ（ACP `quota/status`・`_meta["_claude/rateLimit"]`・`agy usage --json`）を
-/// `HarnessQuotaPool` へ正規化する純粋関数群。
+/// 3 CLI の公式使用量データ（ACP `quota/status`・`_meta["_claude/rateLimit"]`・`agy usage --json`）を
+/// 使用率軸の `HarnessQuotaPool` へ正規化する純粋関数群。`agy` の残量割合だけを使用率へ反転する。
 extension HarnessQuotaPool {
   static let claudeBasePoolId = "plan"
   static let codexBasePoolId = "codex"
@@ -23,12 +23,12 @@ extension HarnessQuotaPool {
       var weekly: HarnessQuotaWindow?
       for meter in pool.meters {
         guard let slot = slot(of: meter, kind: kind) else { continue }
-        let remaining = meter.usedPercent.map { min(max(1.0 - $0 / 100.0, 0), 1) }
+        let used = meter.usedPercent.map { $0 / 100.0 }
         let status =
-          meter.status ?? (pool.state == .exhausted && remaining == nil ? .exceeded : nil)
+          meter.status ?? (pool.state == .exhausted && used == nil ? .exceeded : nil)
         guard
           let window = HarnessQuotaWindow(
-            remainingFraction: remaining, resetsAt: meter.resetsAt, status: status)
+            usedFraction: used, resetsAt: meter.resetsAt, status: status)
         else { continue }
         switch slot {
         case .fiveHour: fiveHour = fiveHour ?? window
@@ -94,7 +94,7 @@ extension HarnessQuotaPool {
     guard let type = rateLimit.rateLimitType,
       let descriptor = claudePoolDescriptor(for: type),
       let window = HarnessQuotaWindow(
-        remainingFraction: rateLimit.utilization.map { 1.0 - $0 },
+        usedFraction: rateLimit.utilization,
         resetsAt: rateLimit.resetsAt,
         status: rateLimit.status)
     else {
@@ -155,7 +155,7 @@ enum HarnessAgyUsageParse: Equatable, Sendable {
       guard let obj = bucket.objectValue else { continue }
       if let id = obj["id"]?.stringValue, !id.isEmpty { bucketIds.append(id) }
       let window = HarnessQuotaWindow(
-        remainingFraction: obj["remaining_fraction"]?.numberValue,
+        usedFraction: obj["remaining_fraction"]?.numberValue.map { 1.0 - $0 },
         resetsAt: obj["reset_time"]?.stringValue.flatMap(HarnessACPDecode.rfc3339Date),
         status: nil)
       switch obj["window"]?.stringValue {

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 浮遊コンポーザーカード下部の枠なしゴーストツールバー。
 /// 左はモデル・承認ポリシー・（複数時のみ）セッション、右は `Esc` 中断アーム案内・確認待ち中の予約入力トグル・
-/// 単一アクションボタン（停止／送信）。幅が逼迫したときに譲るのはモデル名だけで、承認ポリシーの警告ピルと右端は潰さない。
+/// 単一アクションボタン（停止／送信）。幅が逼迫したときに譲るのはモデル名だけで、承認ポリシーと右端は潰さない。
 struct HarnessComposerToolbar: View {
   let composer: HarnessComposerModel
   let stream: HarnessStreamModel
@@ -51,14 +51,18 @@ struct HarnessComposerToolbar: View {
 
   private var modelButton: some View {
     let root = stream.sessions.first { $0.id == stream.rootSessionId } ?? stream.sessions.first
-    let kindText = root?.kind.rawValue ?? "—"
-    let modelText = root?.model ?? localization.string(.harnessStatusModelUnset)
+    let label =
+      root.map {
+        HarnessSessionPresentation.compactModelLabel(
+          kind: $0.kind, model: $0.model,
+          unsetLabel: localization.string(.harnessStatusModelUnset))
+      } ?? "—"
     let isHovered = stream.isLive && hovered == .model
     return Button {
       stream.openModelPalette()
     } label: {
       HStack(spacing: Theme.Space.tick) {
-        Text(verbatim: "\(kindText) / \(modelText)")
+        Text(verbatim: label)
           .font(Font.theme.harnessToolbarMono)
           .lineLimit(1)
           .truncationMode(.tail)
@@ -78,10 +82,11 @@ struct HarnessComposerToolbar: View {
         .fixedSize()
       }
       .foregroundStyle(ghostForeground(isHovered: isHovered, base: Color.theme.textSecondary))
-      .modifier(GhostButtonChrome(isHovered: isHovered))
+      .modifier(GhostButtonChrome(isHovered: isHovered, isOpen: stream.activePopoverKind == .model))
     }
     .buttonStyle(.plain)
     .disabled(!stream.isLive)
+    .harnessPopoverAnchor(.model, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .model : (hovered == .model ? nil : hovered) }
   }
 
@@ -94,26 +99,26 @@ struct HarnessComposerToolbar: View {
       stream.openApprovalPolicyPalette()
     } label: {
       HStack(spacing: Theme.Space.tick) {
-        if policy == .never {
-          HarnessToolbarWarningPill(
-            text: label,
-            foreground: Color.theme.danger,
-            background: isHovered ? Color.theme.tintRed : Color.theme.harnessBannerDangerBg,
-            border: Color.theme.danger.opacity(Theme.Opacity.harnessDangerWarningBorder)
-          )
-        } else if isNextTurnWarning {
-          HarnessToolbarWarningPill(
-            text: localization.format(.harnessStatusApprovalNextTurn, label),
-            foreground: Color.theme.stateWaiting,
-            background: Color.theme.harnessBannerWarningBg,
-            border: Color.theme.stateWaiting.opacity(Theme.Opacity.harnessDangerWarningBorder)
-          )
-          .opacity(isHovered ? Theme.Opacity.pressed : 1)
+        if isNextTurnWarning {
+          HarnessToolbarAmberPill(text: localization.format(.harnessStatusApprovalNextTurn, label))
+            .opacity(isHovered ? Theme.Opacity.pressed : 1)
         } else {
-          Text(verbatim: label)
-            .font(Font.theme.harnessToolbar)
-            .foregroundStyle(ghostForeground(isHovered: isHovered, base: Color.theme.textMuted))
-            .modifier(GhostButtonChrome(isHovered: isHovered))
+          Group {
+            if policy == .never {
+              Text(verbatim: label)
+                .font(Font.theme.harnessToolbarPill)
+                .foregroundStyle(
+                  stream.isLive ? Color.theme.stateWaiting : Color.theme.harnessTextSubtle)
+            } else {
+              Text(verbatim: label)
+                .font(Font.theme.harnessToolbarMono)
+                .foregroundStyle(
+                  ghostForeground(isHovered: isHovered, base: Color.theme.textMuted))
+            }
+          }
+          .modifier(
+            GhostButtonChrome(
+              isHovered: isHovered, isOpen: stream.activePopoverKind == .approvalPolicy))
         }
         if stream.isApprovalPolicySwitching {
           StatusGlyphView(kind: .working, size: Theme.Layout.harnessLiveChipGlyphSize)
@@ -124,6 +129,7 @@ struct HarnessComposerToolbar: View {
     }
     .buttonStyle(.plain)
     .disabled(!stream.isLive)
+    .harnessPopoverAnchor(.approvalPolicy, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .approvalPolicy : (hovered == .approvalPolicy ? nil : hovered) }
 
     return Group {
@@ -148,9 +154,11 @@ struct HarnessComposerToolbar: View {
           .font(Font.theme.harnessToolbar)
       }
       .foregroundStyle(ghostForeground(isHovered: isHovered, base: Color.theme.textMuted))
-      .modifier(GhostButtonChrome(isHovered: isHovered))
+      .modifier(
+        GhostButtonChrome(isHovered: isHovered, isOpen: stream.activePopoverKind == .sessions))
     }
     .buttonStyle(.plain)
+    .harnessPopoverAnchor(.sessions, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .sessions : (hovered == .sessions ? nil : hovered) }
   }
 
@@ -299,26 +307,26 @@ private struct GhostButtonChrome: ViewModifier {
   }
 }
 
-/// ツールバーで唯一強調する警告ピル（`確認なし` の赤・次ターン反映の黄）。
-private struct HarnessToolbarWarningPill: View {
+/// `Allow all` から引き下げた後も実効権限が `Allow all` のまま残るセッションがある間の、警告印付き次ターン反映ピル。
+private struct HarnessToolbarAmberPill: View {
   let text: String
-  let foreground: Color
-  let background: Color
-  let border: Color
 
   var body: some View {
     HStack(spacing: Theme.Space.tick) {
-      MarkGlyph(kind: .warning, width: Theme.Layout.harnessLogGlyphSize, color: foreground)
+      MarkGlyph(
+        kind: .warning, width: Theme.Layout.harnessLogGlyphSize, color: Color.theme.stateWaiting)
       Text(verbatim: text)
-        .font(Font.theme.harnessToolbarBadge)
-        .foregroundStyle(foreground)
+        .font(Font.theme.harnessToolbarPill)
+        .foregroundStyle(Color.theme.stateWaiting)
     }
     .padding(.horizontal, Theme.Layout.harnessComposerToolbarButtonPadX)
     .frame(height: Theme.Layout.harnessComposerToolbarPillHeight)
-    .background(background)
+    .background(Color.theme.harnessBannerWarningBg)
     .overlay(
       RoundedRectangle(cornerRadius: Theme.Layout.harnessLiveChipRadius)
-        .strokeBorder(border, lineWidth: Theme.Stroke.hairline)
+        .strokeBorder(
+          Color.theme.stateWaiting.opacity(Theme.Opacity.harnessDangerWarningBorder),
+          lineWidth: Theme.Stroke.hairline)
     )
     .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessLiveChipRadius))
   }

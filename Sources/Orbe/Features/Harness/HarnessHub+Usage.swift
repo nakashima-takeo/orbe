@@ -1,6 +1,6 @@
 import Foundation
 
-/// セッション別コンテキスト使用量の公開と、プラン残量ストアへの通知・ライブ接続の貸し出し。
+/// セッション別コンテキスト使用量の公開と、プラン使用量ストアへの通知・ライブ接続の貸し出し。
 extension HarnessHub {
   func contextUsage(forSession id: String) -> HarnessContextUsage? {
     sessionById[id]?.contextUsage

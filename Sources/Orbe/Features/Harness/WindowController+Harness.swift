@@ -32,8 +32,8 @@ extension WindowController {
     MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
   }
 
-  /// アダプタ操作の完了通知と、残量ストアが未接続時取得で使うカスタムアダプタコマンドの参照口を結線する。
-  /// 復元より前に呼び、復元で表示されるハーネスタブの残量取得にもカスタムコマンドを効かせる。
+  /// アダプタ操作の完了通知と、使用量ストアが未接続時取得で使うカスタムアダプタコマンドの参照口を結線する。
+  /// 復元より前に呼び、復元で表示されるハーネスタブの使用量取得にもカスタムコマンドを効かせる。
   func wireHarnessRuntime() {
     MainActor.assumeIsolated {
       harnessAdapterCoordinator.onAdapterAvailable = { [weak self] kind in

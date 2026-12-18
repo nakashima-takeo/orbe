@@ -18,7 +18,7 @@ final class HarnessHubRegistry {
   private var modelCaches: [HarnessAgentKind: HarnessModelChoice] = [:]
   var shutdownAllCount = 0
   private(set) var isTerminating = false
-  /// 全会話のプラン残量通知の受け口（アプリ共有の残量ストアへ結線する）。
+  /// 全会話のプラン使用量通知の受け口（アプリ共有の使用量ストアへ結線する）。
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
 
   var isShuttingDown: Bool { isTerminating || shutdownAllCount > 0 }

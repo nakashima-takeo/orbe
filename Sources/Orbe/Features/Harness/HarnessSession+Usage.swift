@@ -1,6 +1,6 @@
 import Foundation
 
-/// ACP `usage_update`・`quota/status_update` のセッション側の反映と、プラン残量ストアへの通知。
+/// ACP `usage_update`・`quota/status_update` のセッション側の反映と、プラン使用量ストアへの通知。
 extension HarnessSession {
   /// `used`・`size` の更新で `cost` が省略されたときは直前の累積コストを保持する（ターン途中の更新はコストを含まない）。
   func applyUsageUpdate(_ update: HarnessACPUsageUpdate, host: HarnessSessionHost) {
@@ -31,7 +31,7 @@ extension HarnessSession {
     host.onSessionUsageSignal(.quotaStatusUpdated(kind: kind, status: status))
   }
 
-  /// 接続確立時に、ハンドシェイク中に受信済みの残量を反映し、子セッションの `quota` 対応接続を通知する。
+  /// 接続確立時に、ハンドシェイク中に受信済みの使用量を反映し、子セッションの `quota` 対応接続を通知する。
   /// 親セッションの接続通知は、会話レジストリが `.active` への昇格を確定した後に `HarnessHub` が行う。
   func publishConnectedQuota(_ conn: HarnessACPConnection, host: HarnessSessionHost) {
     if let latest = conn.latestQuotaStatus {

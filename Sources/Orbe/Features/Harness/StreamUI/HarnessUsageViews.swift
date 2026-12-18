@@ -1,0 +1,94 @@
+import SwiftUI
+
+extension HarnessUsageTone {
+  /// 閾値を越えたときだけ色を付ける。
+  func color(normal: Color) -> Color {
+    switch self {
+    case .normal: normal
+    case .warning: Color.theme.stateWaiting
+    case .danger: Color.theme.danger
+    }
+  }
+}
+
+/// 角丸の横棒（Usage の各バー共通）。
+struct HarnessUsageBar: View {
+  let fraction: Double
+  let tone: HarnessUsageTone
+  let height: CGFloat
+  var normalFill: Color = Color.theme.harnessUsageBarFill
+
+  var body: some View {
+    Capsule()
+      .fill(Color.theme.harnessUsageBarTrack)
+      .overlay(alignment: .leading) {
+        GeometryReader { proxy in
+          Capsule()
+            .fill(tone.color(normal: normalFill))
+            .frame(width: proxy.size.width * min(max(fraction, 0), 1))
+        }
+      }
+      .frame(height: height)
+  }
+}
+
+/// コンテキスト使用率の円弧。
+struct HarnessContextRingView: View {
+  let fraction: Double
+  let tone: HarnessUsageTone
+
+  var body: some View {
+    let stroke = Theme.Layout.harnessUsageRingStroke
+    ZStack {
+      Circle().stroke(Color.theme.harnessUsageBarTrack, lineWidth: stroke)
+      Circle()
+        .trim(from: 0, to: min(max(fraction, 0), 1))
+        .stroke(
+          tone.color(normal: Color.theme.textSecondary),
+          style: StrokeStyle(lineWidth: stroke, lineCap: .round)
+        )
+        .rotationEffect(.degrees(-90))
+    }
+    .frame(width: Theme.Layout.harnessUsageRingSize, height: Theme.Layout.harnessUsageRingSize)
+  }
+}
+
+/// Usage の指標同士を区切る 1px の縦線（フッター帯の `ctx | 5h | 7d`・モデルポップオーバー見出し右の `5h | 7d`）。
+struct HarnessUsageDivider: View {
+  var body: some View {
+    Rectangle()
+      .fill(Color.theme.surface2)
+      .frame(width: Theme.Stroke.hairline, height: Theme.Layout.harnessUsageDividerHeight)
+  }
+}
+
+/// 代表プールの使用率を `5h 14% | 7d 88%` の 1 行で示す（モデルポップオーバーの見出し右端）。
+struct HarnessQuotaInlineText: View {
+  let pool: HarnessQuotaPool
+
+  var body: some View {
+    HStack(spacing: Theme.Layout.harnessUsageInlineGap) {
+      if let five = pool.fiveHour {
+        part(.fiveHour, five)
+      }
+      if pool.fiveHour != nil, pool.weekly != nil {
+        HarnessUsageDivider()
+      }
+      if let weekly = pool.weekly {
+        part(.weekly, weekly)
+      }
+    }
+    .font(Font.theme.harnessPopoverSectionMeta)
+    .lineLimit(1)
+    .fixedSize()
+  }
+
+  private func part(_ slot: HarnessQuotaPool.Slot, _ window: HarnessQuotaWindow) -> some View {
+    Text(
+      verbatim:
+        "\(HarnessUsagePresentation.windowLabel(slot)) \(HarnessUsagePresentation.usedPercent(window))%"
+    )
+    .foregroundStyle(
+      HarnessUsagePresentation.quotaTone(window).color(normal: Color.theme.textMuted))
+  }
+}

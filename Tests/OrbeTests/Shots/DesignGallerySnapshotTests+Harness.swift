@@ -94,7 +94,7 @@ extension DesignGallerySnapshotTests {
       dir: dir)
 
     try renderHarnessLiveSnapshots(size: size, dir: dir)
-    try renderHarnessPaletteSnapshots(dir: dir)
+    try renderHarnessPopoverSnapshots(dir: dir)
   }
 
   private func renderHarnessLiveSnapshots(size: NSSize, dir: URL) throws {
@@ -126,32 +126,6 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       harnessStage(DesignSceneFixtures.harnessBreadcrumbStatesModel()),
       size: size, name: "harness_breadcrumb_states.png", dir: dir)
-  }
-
-  private func renderHarnessPaletteSnapshots(dir: URL) throws {
-    let paletteSize = NSSize(width: 680, height: 520)
-    let modelPalette = DesignSceneFixtures.harnessModelPaletteModel(withError: true)
-    try writePNG(
-      harnessPaletteStage(modelPalette.render, canvas: paletteSize),
-      size: paletteSize, name: "harness_palette_model.png", dir: dir)
-
-    let approvalPalette = DesignSceneFixtures.harnessApprovalPolicyPaletteModel(
-      currentPolicy: .auto, withError: false)
-    try writePNG(
-      harnessPaletteStage(approvalPalette.render, canvas: paletteSize),
-      size: paletteSize, name: "harness_palette_approval_policy.png", dir: dir)
-
-    let approvalNextTurnPalette = DesignSceneFixtures.harnessApprovalPolicyPaletteModel(
-      kind: .codex, currentPolicy: .never, withError: false,
-      hasRunningNextTurnApprovalSession: true)
-    try writePNG(
-      harnessPaletteStage(approvalNextTurnPalette.render, canvas: paletteSize),
-      size: paletteSize, name: "harness_palette_approval_policy_next_turn.png", dir: dir)
-
-    let sessionsPalette = DesignSceneFixtures.harnessSessionsPaletteModel(activeSessionId: "s6")
-    try writePNG(
-      harnessPaletteStage(sessionsPalette.render, canvas: paletteSize),
-      size: paletteSize, name: "harness_palette_sessions.png", dir: dir)
   }
 
   private struct InteractiveHarnessShot {
@@ -227,15 +201,8 @@ extension DesignGallerySnapshotTests {
     host.layoutSubtreeIfNeeded()
   }
 
-  private func harnessStage(_ model: HarnessStreamModel) -> some View {
+  func harnessStage(_ model: HarnessStreamModel) -> some View {
     HarnessTabScreenView(model: model)
-      .environment(\.chromeTranslucency, ChromeTranslucency())
-      .environment(\.localization, LocalizationStore(language: .ja))
-      .environment(\.chromeFontResolver, ChromeFontResolver())
-  }
-
-  private func harnessPaletteStage(_ palette: PaletteModel, canvas: NSSize) -> some View {
-    paletteOverlaySnapshot(palette, canvas: canvas)
       .environment(\.chromeTranslucency, ChromeTranslucency())
       .environment(\.localization, LocalizationStore(language: .ja))
       .environment(\.chromeFontResolver, ChromeFontResolver())

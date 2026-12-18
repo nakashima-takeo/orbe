@@ -68,6 +68,25 @@ enum HarnessSessionPresentation {
     }
     return id
   }
+
+  /// `<cli> · <model>` の短縮表記。モデル ID が `<cli>-` で始まる（大文字小文字無視）とき、除去後が空でなければ接頭辞を除く。
+  /// モデル未設定時は `unsetLabel` があれば `<cli> · <unsetLabel>`、無ければ `<cli>` のみ。
+  static func compactModelLabel(
+    kind: HarnessAgentKind,
+    model: String?,
+    unsetLabel: String? = nil
+  ) -> String {
+    guard let safe = HarnessTextSanitizer.sanitizeOptionalTitle(model), !safe.isEmpty else {
+      return unsetLabel.map { "\(kind.rawValue) · \($0)" } ?? kind.rawValue
+    }
+    let prefix = "\(kind.rawValue)-"
+    var short = safe
+    if safe.lowercased().hasPrefix(prefix) {
+      let rest = String(safe.dropFirst(prefix.count))
+      if !rest.isEmpty { short = rest }
+    }
+    return "\(kind.rawValue) · \(short)"
+  }
 }
 
 /// 全 10 状態の Orbe カスタムグリフ。`.cancelled` は中断ログ行と同じ警告記号、

@@ -8,7 +8,7 @@ extension L10n {
     .merging(harnessStreamLogTable) { a, _ in a }
 
   private static let harnessShellTable: [L10nKey: (ja: String, en: String)] = [
-    .harnessAgentName: ("ハーネス", "Harness"),
+    .harnessAgentName: ("harness", "harness"),
     .harnessAttentionDeadlock: (
       "子セッションが親の応答待ちで停止しています",
       "Child sessions are waiting for parent response"
@@ -148,6 +148,13 @@ extension L10n {
   ]
 
   private static let harnessStreamLogTable: [L10nKey: (ja: String, en: String)] = [
+    .harnessHandoffSummaryRecentTurns: ("直近 %lld ターンを引き継ぎ", "Carried over the last %lld turns"),
+    .harnessHandoffSummaryChangedFiles: ("変更ファイル %lld 件", "%lld changed files"),
+    .harnessHandoffSummaryChildren: (
+      "継続可能な子エージェント %lld 件", "%lld resumable subagents"
+    ),
+    .harnessHandoffSummaryMore: ("ほか %lld 件", "+%lld more"),
+    .harnessHandoffToggleHelp: ("引き継ぎ要約を開閉（⌃O）", "Toggle the handoff summary (⌃O)"),
     .harnessLogVerbReport: ("報告", "Report"),
     .harnessLogVerbFailed: ("失敗", "Failed"),
     .harnessLogVerbAnswer: ("回答", "Answer"),

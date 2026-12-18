@@ -295,7 +295,7 @@ extension AgentLauncherTests {
     let customPalette = try XCTUnwrap(model.agentPalette)
     XCTAssertFalse(customPalette.isDetecting)
     XCTAssertEqual(customPalette.render.rows.map(\.enabled), [true, true])
-    XCTAssertEqual(customPalette.render.rows.map(\.label), ["● claude", "  ハーネス"])
+    XCTAssertEqual(customPalette.render.rows.map(\.label), ["● claude", "  harness"])
     customPalette.goBack()
 
     // 2. default-agent = "harness" 明示 → 初回検出未完了でも即一覧表示。
@@ -305,7 +305,7 @@ extension AgentLauncherTests {
     let explicitPalette = try XCTUnwrap(model.agentPalette)
     XCTAssertFalse(explicitPalette.isDetecting)
     XCTAssertEqual(explicitPalette.render.rows.map(\.enabled), [true])
-    XCTAssertEqual(explicitPalette.render.rows.map(\.label), ["● ハーネス"])
+    XCTAssertEqual(explicitPalette.render.rows.map(\.label), ["● harness"])
     explicitPalette.goBack()
 
     // 3. 未設定・外部 CLI 空で検出待ちパレットを開いたまま検出完了 → 自動で一覧へ差し替わる。
@@ -324,6 +324,6 @@ extension AgentLauncherTests {
       "初回検出完了とキャッシュ反映")
     XCTAssertFalse(pendingPalette.isDetecting, "handleResolved で開中パレットの検出中表示が解ける")
     XCTAssertEqual(pendingPalette.render.rows.map(\.enabled), [true])
-    XCTAssertEqual(pendingPalette.render.rows.map(\.label), ["● ハーネス"])
+    XCTAssertEqual(pendingPalette.render.rows.map(\.label), ["● harness"])
   }
 }
