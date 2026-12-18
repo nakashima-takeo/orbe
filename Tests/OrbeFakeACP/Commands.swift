@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) -> String {
+func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) -> PromptEnding {
   let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     .filter { $0.hasPrefix("!") }
   var stopReason = "end_turn"
@@ -10,6 +10,10 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
     switch command {
     case "!say":
       emitChunk(server: server, sessionId: session.id, kind: "agent_message_chunk", text: rest)
+    case "!say-json":
+      emitChunk(
+        server: server, sessionId: session.id, kind: "agent_message_chunk",
+        text: decodeJSONString(rest))
     case "!thought":
       emitChunk(server: server, sessionId: session.id, kind: "agent_thought_chunk", text: rest)
     case "!echo":
@@ -33,11 +37,13 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
       handleMCPPermission(server: server, sessionId: session.id, rest: rest)
     case "!hang":
       session.waitForCancel()
-      return "cancelled"
+      return .stop("cancelled")
     case "!config-update":
       handleConfigUpdate(server: server, session: session, requested: rest)
     case "!stop":
       if !rest.isEmpty { stopReason = rest }
+    case "!prompt-error":
+      return promptError(rest)
     case "!crash":
       handleCrash(rest: rest)
     case "!session-info":
@@ -54,7 +60,7 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
       break
     }
   }
-  return stopReason
+  return .stop(stopReason)
 }
 
 private func emitChunk(server: FakeACPServer, sessionId: String, kind: String, text: String) {
@@ -327,7 +333,7 @@ private func handleToolCall(server: FakeACPServer, session: FakeSession, rest: S
   emitChunk(server: server, sessionId: session.id, kind: "agent_message_chunk", text: message)
 }
 
-private func splitHeadAndTail(_ text: String) -> (String, String) {
+func splitHeadAndTail(_ text: String) -> (String, String) {
   let trimmed = text.drop(while: { $0 == " " || $0 == "\t" })
   guard let space = trimmed.firstIndex(where: { $0 == " " || $0 == "\t" }) else {
     return (String(trimmed), "")

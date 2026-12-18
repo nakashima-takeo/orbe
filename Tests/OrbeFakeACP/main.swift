@@ -263,8 +263,14 @@ final class FakeACPServer {
       .joined()
     session.resetCancel()
     Thread.detachNewThread {
-      let stopReason = runPromptScript(server: self, session: session, text: text)
-      self.sendResult(id: id, result: ["stopReason": stopReason])
+      switch runPromptScript(server: self, session: session, text: text) {
+      case .stop(let stopReason):
+        self.sendResult(id: id, result: ["stopReason": stopReason])
+      case .error(let code, let message, let data):
+        var error: [String: Any] = ["code": code, "message": message]
+        if let data { error["data"] = data }
+        self.send(["jsonrpc": "2.0", "id": id, "error": error])
+      }
     }
   }
 

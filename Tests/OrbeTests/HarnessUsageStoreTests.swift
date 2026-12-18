@@ -34,18 +34,18 @@ final class StubHarnessUsageProvider: HarnessUsageProvider, @unchecked Sendable 
 /// 読み込み表示が出たまま消えない。設定変更前の古い結果が後から書き戻される。終了時に取得プロセスが残る。
 @MainActor
 final class HarnessUsageStoreTests: OrbeTestCase {
-  private var uptime: TimeInterval = 1_000
-  private let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
-  private var wallClock = Date(timeIntervalSince1970: 1_800_000_000)
+  var uptime: TimeInterval = 1_000
+  let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+  var wallClock = Date(timeIntervalSince1970: 1_800_000_000)
 
-  private func makeStore(_ provider: StubHarnessUsageProvider) -> HarnessUsageStore {
+  func makeStore(_ provider: StubHarnessUsageProvider) -> HarnessUsageStore {
     let store = HarnessUsageStore(provider: provider)
     store.monotonicNow = { [unowned self] in uptime }
     store.now = { [unowned self] in wallClock }
     return store
   }
 
-  private func pool(
+  func pool(
     _ id: String,
     used: Double = 0.5,
     resetsAt: Date? = nil
@@ -56,7 +56,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
       weekly: nil)
   }
 
-  private func finish(
+  func finish(
     _ task: Task<Void, Never>?, file: StaticString = #filePath, line: UInt = #line
   ) {
     guard let task else { return }

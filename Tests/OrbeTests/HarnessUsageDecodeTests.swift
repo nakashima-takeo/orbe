@@ -11,7 +11,7 @@ import XCTest
 /// 表示される。`agy` だけ使用率の向きが逆になる。`quota/status` と `_claude/rateLimit` が別プールに分かれて重複する。
 /// リセット後の古い使用率で警告が出る。
 final class HarnessUsageDecodeTests: OrbeTestCase {
-  private func json(_ text: String) throws -> HarnessJSONValue {
+  func json(_ text: String) throws -> HarnessJSONValue {
     try XCTUnwrap(HarnessJSONValue.parse(line: Data(text.utf8)))
   }
 
