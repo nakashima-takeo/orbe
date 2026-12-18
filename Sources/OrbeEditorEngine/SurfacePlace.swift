@@ -258,12 +258,14 @@ final class SurfacePlace {
 
   /// 描画スレッドだけが変える位置と範囲（端への戻り・目的地への送り・組んだ行で伸びた横の範囲・入力欄の横の送り）が
   /// 変わった。着地済みの目的地を捨て、位置が変わった後の道を通し、送りが終わっていれば知らせ、入力欄で変換していれば
-  /// 候補窓を追従させる。それへの反応は処理の終わりで出す。
+  /// 候補窓を追従させる。それへの反応は処理の終わりで出す。一番外側の処理なら、位置が変わった後の道で求めた見せ方を、
+  /// 処理の終わりの出す 1 回へ引き継ぐ。
   func scrollDidAdvance() {
     inputScope {
       let now = CACurrentMediaTime()
       stack.pruneGlideTarget(at: now)
-      syncAfterPositionChange()
+      let shown = syncAfterPositionChange()
+      if inputDepth == 1 { pendingInputShown = shown }
       stack.notifyGlideEndedIfNeeded(at: now)
       for surface in surfaces {
         if let site = surface.primarySite, !site.isBody, site.editor.isComposing {

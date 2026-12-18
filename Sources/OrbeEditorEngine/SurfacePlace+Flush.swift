@@ -47,8 +47,8 @@ struct LimitsUpdate: Equatable, Sendable {
 }
 
 /// 出す 1 か所と、出すきっかけ。置き場が描画スレッドへ出す道はここだけで（並びに載っていない面は、面の材料の箱へ直に
-/// 書く。→ `MetalTextSurface.flush`）、きっかけは 2 つ——面自身の入力（キー・マウス・
-/// スクロール・IME の呼び出し・俯瞰のドラッグ）の処理の一番外側の終わりと、main の runloop の 1 周の終わり（Orbe から
+/// 書く。→ `MetalTextSurface.flush`）、きっかけは 2 つ——面自身の入力（キー・マウス・スクロール・IME の呼び出し・俯瞰の
+/// ドラッグ）と描画スレッドだけが進める動きの知らせの処理の一番外側の終わりと、main の runloop の 1 周の終わり（Orbe から
 /// 始まる呼び出しの並び）。面自身の入力への Orbe の反応は処理の中に同期に入るので、処理の終わりには全部が出す前の状態に
 /// 揃っている。同じまとまりで起きたことは、どの呼び手から来ても同じコマに出る。
 extension SurfacePlace {
@@ -66,11 +66,13 @@ extension SurfacePlace {
     FlushScheduler.shared.schedule(self)
   }
 
-  /// 出す——出す前の状態を当てた見せ方（出した後と同じ位置）で、近くの区画の見出しの絵を問い、位置か区画の上端が最後に
-  /// ポインタを引き直したときから変わったか引き直しの印が付いていれば引き直し（ホバーの書き込みも同じ 1 回で出す）、出す前の
-  /// 状態があれば箱へ出し（→ `commit`）、位置が変わった後の道を通し、送りが終わっていれば知らせる。なめらかな送りの目的地が
-  /// 残っていれば、出す前の状態が無くても着地済みのものを捨てて同じ道を通す。出す前の状態も、送りの目的地も、引き直しの印も
-  /// 無ければ何もしない。見せ方は、スクロールの出来事から引き継いだもの（→ `scroll`）が、出す前の状態も送りも無く今も同じなら
+  /// 出す——出す前の状態を当てた見せ方で、近くの区画の見出しの絵を問い、位置か区画の上端が最後にポインタを引き直したときから
+  /// 変わったか引き直しの印が付いていれば引き直し（ホバーの書き込みも同じ 1 回で出す）、出す前の状態があれば箱へ出し
+  /// （→ `commit`）、位置が変わった後の道を通し、送りが終わっていれば知らせる。出す前のなめらかな送りがあれば、見せ方は送りの
+  /// 目的地を置いた位置で、箱へ出すと今の位置から送り始めるので、ポインタは箱へ出した後に位置が変わった後の道で求めた見せ方
+  /// （送りの始まりの位置）で引き直す（ホバーの書き込みは次に出す 1 回で出る）。なめらかな送りの目的地が残っていれば、出す前の
+  /// 状態が無くても着地済みのものを捨てて同じ道を通す。出す前の状態も、送りの目的地も、引き直しの印も無ければ何もしない。
+  /// 見せ方は、位置が変わった後の道から引き継いだもの（→ `scroll`・`scrollDidAdvance`）が、出す前の状態が無く今も同じなら
   /// それを使い、箱へ出さなければ位置が変わった後の道にも同じものを渡す。
   func flush() {
     FlushScheduler.shared.cancel(self)
@@ -81,17 +83,24 @@ extension SurfacePlace {
     guard hasChanges || wasGliding || pointerDirty else { return }
     if !hasChanges, wasGliding { stack.pruneGlideTarget(at: now) }
     let shown =
-      if let inherited, !hasChanges, !wasGliding, stack.isCurrent(inherited) {
+      if let inherited, !hasChanges, stack.isCurrent(inherited) {
         inherited
       } else {
         stack.shown(at: now)
       }
     stack.paintHeaders(at: shown.position.y)
-    markPointerDirtyIfMoved(shown)
-    refreshPointerIfDirty(at: shown)
+    let startsGlide = stack.hasPendingGlide
+    if !startsGlide {
+      markPointerDirtyIfMoved(shown)
+      refreshPointerIfDirty(at: shown)
+    }
     let commits = hasChanges
     if commits { commit() }
-    syncAfterPositionChange(reusing: commits ? nil : shown)
+    let synced = syncAfterPositionChange(reusing: commits ? nil : shown)
+    if startsGlide {
+      markPointerDirtyIfMoved(synced)
+      refreshPointerIfDirty(at: synced)
+    }
     // 引き直しの印で頼んだ出す 1 回は、出すものが残っていなければ取り消す（印は引き直し済み）。
     if !hasChanges, !pointerDirty { FlushScheduler.shared.cancel(self) }
     stack.notifyGlideEndedIfNeeded()

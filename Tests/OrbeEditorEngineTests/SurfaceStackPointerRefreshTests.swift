@@ -64,6 +64,40 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
     XCTAssertEqual(zones[150].events, [.entered("btn")])
   }
 
+  /// なめらかな送りを始める出す 1 回は、ポインタを送りの目的地ではなく送りの始まりの位置で引く——目的地の見出しへ入った
+  /// 知らせもポインタの形の変化も出さず、ポインタの下の見出しのホバーは保つ。目的地は 1 画面の内で、送りは今の位置から
+  /// 始まる。
+  func testStartingAGlideRefreshesThePointerWhereTheGlideStarts() throws {
+    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    stack.place.reduceMotion = false
+    let zones = (0..<12).map { $0 == 2 ? ButtonHeader(cursor: .crosshair) : ButtonHeader() }
+    let window = CountingPointerWindow(stack.view, width: 400, height: 150)
+    addTeardownBlock { @MainActor in
+      window.contentView = nil
+      stack.close()
+    }
+    stack.setSections(
+      zones.enumerated().map {
+        StackSection(id: "s\($0)", header: .init(zone: $1, height: 36), body: .none)
+      },
+      layout: StackLayout())
+    let local = CGPoint(x: 22, y: 15)
+    window.pointer = stack.view.convert(local, to: nil)
+    stack.flush()
+    stack.place.view.refreshPointer()
+    XCTAssertEqual(zones[0].events, [.entered("btn")], "前提: 先頭の見出しの押せる場所の上")
+    XCTAssertEqual(NSCursor.current, NSCursor.pointingHand, "前提: 先頭の見出しの押せる場所の形")
+
+    let glide = ScrollGlide(
+      duration: 0.24, control1: CGPoint(x: 0.2, y: 0), control2: CGPoint(x: 0, y: 1))
+    stack.scroll(toSection: "s2", motion: .smooth(glide))
+    stack.flush()
+    XCTAssertTrue(stack.place.scroll.isGliding(at: CACurrentMediaTime()), "前提: 送っている")
+    XCTAssertEqual(zones[2].events, [], "目的地の見出しへ入った知らせを出さない")
+    XCTAssertEqual(zones[0].events, [.entered("btn")], "送りの始まりの位置の見出しのホバーを保つ")
+    XCTAssertEqual(NSCursor.current, NSCursor.pointingHand, "目的地の見出しの形にしない")
+  }
+
   /// 見出しも絵も持たず、ポインタの下で当たりの変わる面も無い文書の並びは、スクロールしてもポインタを引かない。
   func testDocumentStackDoesNotRefreshThePointerWhileScrolling() throws {
     let opened = try open(Self.lines("x", 200), size: CGSize(width: 400, height: 150))
@@ -140,11 +174,15 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
 /// 押せる場所 1 つの見出しの絵（出入りを覚える）。
 @MainActor
 private final class ButtonHeader: SurfaceZone {
+  let cursor: NSCursor
   var events: [ZoneEvent] = []
   var onEvent: ((ZoneEvent) -> Void)?
 
+  init(cursor: NSCursor = .pointingHand) { self.cursor = cursor }
+
   func picture(width: CGFloat) -> ZonePicture {
-    let button = ZoneButton(id: "btn", frame: CGRect(x: 10, y: 4, width: 24, height: 22))
+    let button = ZoneButton(
+      id: "btn", frame: CGRect(x: 10, y: 4, width: 24, height: 22), cursor: cursor)
     return ZonePicture(height: 36, layers: [(.zero, ZoneLayer(elements: [.button(button)]))])
   }
 
