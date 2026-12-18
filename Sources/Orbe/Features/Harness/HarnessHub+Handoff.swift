@@ -14,11 +14,6 @@ extension HarnessHub {
 
   private static let handoffCancelledMessage = "親 CLI の切り替えを中断しました。"
 
-  /// ハブが保持する CLI 別既定モデルで別 CLI へ親を引き継ぐ。
-  func handoffRoot(to targetKind: HarnessAgentKind) async -> HarnessParentHandoffResult {
-    await handoffRoot(to: targetKind, model: .defaultModel(defaultModels[targetKind]))
-  }
-
   func handoffRoot(
     to targetKind: HarnessAgentKind,
     model selection: HarnessHandoffModelSelection

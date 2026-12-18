@@ -49,7 +49,6 @@ extension HarnessLiveStateTests {
             sessionId: "s5", phase: .connecting, tool: nil, turnStartedAt: t1),
         ],
         displayedThoughtExcerpt: nil))
-    XCTAssertTrue(withBg.hasBackgroundWork)
     XCTAssertEqual(withBg.backgroundWorkingSessions.map(\.id), ["s4", "s5"])
     XCTAssertEqual(withBg.startedAt, t1, "裏稼働帯の startedAt は裏稼働群の最小 turnStartedAt")
     XCTAssertEqual(
@@ -100,7 +99,7 @@ extension HarnessLiveStateTests {
           ],
           displayedThoughtExcerpt: nil))
       XCTAssertEqual(result.mode, .hidden, "\(item.label): 問い合わせ対象のみなら裏稼働なし")
-      XCTAssertFalse(result.hasBackgroundWork, "\(item.label): hasBackgroundWork == false")
+      XCTAssertTrue(result.backgroundWorkingSessions.isEmpty, "\(item.label): 裏稼働セッションなし")
       XCTAssertEqual(
         result.displayedPhase, .waitingChild, "\(item.label): displayedPhase は独立導出")
     }

@@ -304,3 +304,10 @@ enum HarnessEngineTestSupport {
     }
   }
 }
+
+extension HarnessHub {
+  /// ハブが保持する CLI 別既定モデルで別 CLI へ親を引き継ぐ。
+  func handoffRoot(to targetKind: HarnessAgentKind) async -> HarnessParentHandoffResult {
+    await handoffRoot(to: targetKind, model: .defaultModel(defaultModels[targetKind]))
+  }
+}
