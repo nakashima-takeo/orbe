@@ -4,7 +4,7 @@ import Foundation
 enum HarnessModelCacheOrigin: Equatable, Sendable {
   /// ACP 接続（稼働中の接続または `session/options`）が返した正本。
   case acp
-  /// `agy models` の出力を正規化した近似。標準モデル（`currentValue`）を持たない。
+  /// `agy models` の出力を正規化した近似。現在モデル（`currentValue`）を持たない。
   case cliModels
 }
 

@@ -9,7 +9,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか: 取得した候補が `⌘M` に出ない、失敗が見えないまま取得中に戻る。同じ取得で CLI を何度も
 /// 起動する、別 workspace のカスタムコマンドの結果を取り違える。取得中のアダプタが旧世代回収で消える。設定変更前の
-/// 古い候補が書き戻される。実接続で得た `agy` の標準モデルと候補が近似の一覧で上書きされる。
+/// 古い候補が書き戻される。実接続で得た `agy` の現在モデルと候補が近似の一覧で上書きされる。
 @MainActor
 final class HarnessModelProbeStoreTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
@@ -152,7 +152,7 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(runtime.modelProbeStore.status(for: .codex), .idle)
   }
 
-  /// `agy models` の近似の候補は近似のキャッシュを更新するが、実接続で得た正本（標準モデルあり）は上書きしない。
+  /// `agy models` の近似の候補は近似のキャッシュを更新するが、実接続で得た正本（現在モデルあり）は上書きしない。
   /// 正本があれば `agy models` を起動せず、起動中に正本が届いた後の書き戻しも正本を残す。
   func testAgyAuthoritativeCacheIsNotReplacedByCLIModels() throws {
     let runtime = openRuntime()

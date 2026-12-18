@@ -16,7 +16,7 @@ final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
     return "'\(url.path)'"
   }
 
-  /// 応答の前に届く通知と、別の要求への応答を読み飛ばし、`session/options` のモデル候補と標準モデルを読む。
+  /// 応答の前に届く通知と、別の要求への応答を読み飛ばし、`session/options` のモデル候補と現在モデルを読む。
   func testSessionOptionsSkipsNotificationsAndUnrelatedResponses() throws {
     let command = try writeScript(
       "options.sh",

@@ -7,7 +7,7 @@ struct HarnessListModelsReport: Encodable, Equatable {
     let available: Bool
     let adapterError: String?
     let modelSource: String
-    let defaultModel: String?
+    let currentModel: String?
     let models: [Model]
     let fetchError: String?
     let quota: Quota
@@ -82,7 +82,7 @@ struct HarnessListModelsReport: Encodable, Equatable {
             $0.errorDescription ?? "", fallback: HarnessMessages.modelProbeUnavailable)
         },
         modelSource: Self.sourceName(entry.optionSource),
-        defaultModel: entry.cliDefaultModel,
+        currentModel: entry.currentModel,
         models: entry.options.map { option in
           Model(
             id: option.value,

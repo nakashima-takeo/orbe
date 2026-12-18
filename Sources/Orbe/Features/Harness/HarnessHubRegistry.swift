@@ -75,7 +75,7 @@ final class HarnessHubRegistry {
     modelCaches[kind]
   }
 
-  /// モデル候補をキャッシュへ書き戻す。`agy models` 由来の近似は、実接続由来の正本（標準モデルあり）を上書きしない。
+  /// モデル候補をキャッシュへ書き戻す。`agy models` 由来の近似は、実接続由来の正本（現在モデルあり）を上書きしない。
   @discardableResult
   func commitModelCache(
     kind: HarnessAgentKind,

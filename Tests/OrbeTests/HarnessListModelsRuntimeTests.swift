@@ -56,7 +56,7 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
     let codex = try XCTUnwrap(root["clis"]?.arrayValue?.first)
     XCTAssertEqual(codex["cli"], .string("codex"))
     XCTAssertEqual(codex["available"], .bool(true))
-    XCTAssertEqual(codex["defaultModel"], .string("gpt-5.4"))
+    XCTAssertEqual(codex["currentModel"], .string("gpt-5.4"))
     let models = try XCTUnwrap(codex["models"]?.arrayValue)
     XCTAssertEqual(models.map { $0["id"] }, [.string("gpt-5.4"), .string("gpt-5.2")])
     XCTAssertEqual(

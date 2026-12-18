@@ -222,7 +222,7 @@ struct HarnessModelChoice: Equatable, Sendable {
   let currentValue: String
   let options: [HarnessACPSelectOption]
 
-  /// ACP 接続が返した正本か（`agy models` 由来の近似は標準モデルを持たない）。
+  /// ACP 接続が返した正本か（`agy models` 由来の近似は現在モデルを持たない）。
   var isAuthoritative: Bool { !currentValue.isEmpty && !options.isEmpty }
 }
 

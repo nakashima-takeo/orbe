@@ -20,24 +20,24 @@ enum HarnessModelCatalogOptionSource: Equatable, Sendable {
 struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
   let source: HarnessModelCatalogOptionSource
   let options: [HarnessModelCatalogOption]
-  /// CLI の標準モデル（接続またはキャッシュが返した `currentValue`。`agy models` 由来の近似には無い）。
-  let cliDefaultModel: String?
+  /// ライブ接続中またはキャッシュ済みの現在モデル（`currentValue`。`agy models` 由来の近似には無い）。
+  let currentModel: String?
 
   static let empty = HarnessModelCatalogResolvedOptions(source: .none, options: [])
 
   init(
     source: HarnessModelCatalogOptionSource,
     options: [HarnessModelCatalogOption],
-    cliDefaultModel: String? = nil
+    currentModel: String? = nil
   ) {
     if source == .none || options.isEmpty {
       self.source = .none
       self.options = []
-      self.cliDefaultModel = nil
+      self.currentModel = nil
     } else {
       self.source = source
       self.options = options
-      self.cliDefaultModel = cliDefaultModel
+      self.currentModel = currentModel
     }
   }
 
@@ -46,7 +46,7 @@ struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
     self.init(
       source: source,
       options: HarnessModelCatalog.sanitizeOptions(from: choice),
-      cliDefaultModel: HarnessCatalogIdentifier.isValidModelName(current) ? current : nil)
+      currentModel: HarnessCatalogIdentifier.isValidModelName(current) ? current : nil)
   }
 }
 
@@ -62,9 +62,9 @@ struct HarnessModelCatalogEntry: Equatable, Sendable, Identifiable {
   var id: HarnessAgentKind { kind }
   var optionSource: HarnessModelCatalogOptionSource { resolvedOptions.source }
   var options: [HarnessModelCatalogOption] { resolvedOptions.options }
-  var cliDefaultModel: String? { resolvedOptions.cliDefaultModel }
-  /// 実接続由来の正本（標準モデルあり）がキャッシュから使われているか。
-  var hasAuthoritativeCache: Bool { optionSource == .cached && cliDefaultModel != nil }
+  var currentModel: String? { resolvedOptions.currentModel }
+  /// 実接続由来の正本（現在モデルあり）がキャッシュから使われているか。
+  var hasAuthoritativeCache: Bool { optionSource == .cached && currentModel != nil }
   var isAdapterAvailable: Bool { adapterStatus.isAvailable }
   var adapterError: HarnessAdapterError? { adapterStatus.resolutionError }
   var requiresAdapterSetup: Bool { !adapterStatus.isAvailable }
