@@ -277,15 +277,20 @@ extension HarnessOverageQuota {
 extension HarnessCLIQuota {
   /// ターン実行中の上限到達（`-32003`）を反映した利用枠。従量課金枠 → `claude` の `rateLimit` →
   /// 定額枠の `poolId` / `meterId` の順に適用先を 1 つだけ決め、無関係な枠を上限到達にしない。
+  /// 適用先の枠を特定できないときは `nil`。
   func applyingRuntimeExceeded(
     _ detail: HarnessTurnQuotaExceeded,
     model: String?,
     at now: Date
-  ) -> (pools: [HarnessQuotaPool], overage: HarnessOverageQuota?) {
+  ) -> (pools: [HarnessQuotaPool], overage: HarnessOverageQuota?)? {
     let base = state == .loaded ? pools : []
     if let patched = HarnessOverageQuota.applyingRuntimeExceeded(detail, kind: kind, to: overage) {
       return (base, patched)
     }
+    let identifiesPool =
+      detail.poolId != nil || detail.meterId != nil
+      || (kind == .claude && detail.rateLimit?.rateLimitType != nil)
+    guard identifiesPool else { return nil }
     if kind == .claude, let rateLimit = detail.rateLimit,
       let type = rateLimit.rateLimitType,
       let descriptor = HarnessQuotaPool.claudePoolDescriptor(for: type),

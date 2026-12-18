@@ -92,7 +92,8 @@ final class HarnessUsageStore {
           policy: .standaloneCooldowned(cooldown: configuration.turnEndStandaloneCooldown))
       }
     case .quotaExceeded(let kind, let model, let detail):
-      applyRuntimeQuotaExceeded(kind: kind, model: model, detail: detail)
+      guard !applyRuntimeQuotaExceeded(kind: kind, model: model, detail: detail) else { return }
+      enqueueRefresh(kind: kind, policy: .liveOnly(cooldown: 0))
     }
   }
 

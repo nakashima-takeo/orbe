@@ -100,16 +100,19 @@ extension HarnessUsageStore {
     schedule.recordUpdated(.claude, at: monotonicNow())
   }
 
-  /// ターン実行中の上限到達を、次の取得を待たずに反映する。
+  /// ターン実行中の上限到達を、次の取得を待たずに反映する。適用先の枠を特定できず反映しなかったときは `false`。
   func applyRuntimeQuotaExceeded(
     kind: HarnessAgentKind,
     model: String?,
     detail: HarnessTurnQuotaExceeded
-  ) {
+  ) -> Bool {
     let current = quota(for: kind)
-    let patched = current.applyingRuntimeExceeded(detail, model: model, at: now())
+    guard let patched = current.applyingRuntimeExceeded(detail, model: model, at: now()) else {
+      return false
+    }
     store(current, state: .loaded, pools: patched.pools, updatedAt: now(), overage: patched.overage)
     schedule.recordUpdated(kind, at: monotonicNow())
+    return true
   }
 
   private func recordFailedRefresh(for kind: HarnessAgentKind) {
