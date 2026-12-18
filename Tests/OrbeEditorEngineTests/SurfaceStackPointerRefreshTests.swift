@@ -69,9 +69,9 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
   /// 始まる。
   func testStartingAGlideRefreshesThePointerWhereTheGlideStarts() throws {
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.place.reduceMotion = false
     let zones = (0..<12).map { $0 == 2 ? ButtonHeader(cursor: .crosshair) : ButtonHeader() }
     let window = CountingPointerWindow(stack.view, width: 400, height: 150)
+    stack.place.reduceMotion = false
     addTeardownBlock { @MainActor in
       window.contentView = nil
       stack.close()
