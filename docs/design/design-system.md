@@ -168,6 +168,10 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `harness.sendIdleFg` | 空入力・待機時の送信ボタンの前景色 | `#b996ff` | `#6d43d8` |
 | `harness.usageBarTrack` | Usage のミニバー・詳細バーの溝 | `rgba(255,255,255,.085)` | `rgba(58,49,81,.11)` |
 | `harness.usageBarFill` | Usage のバーの通常時の塗り（閾値超過時は `state.waiting` / `danger`） | `rgba(199,185,235,.44)` | `rgba(92,83,117,.48)` |
+| `harness.turnTickIdle` | 発言ジャンプバーの通常セグメント | `rgba(199,185,235,.24)` | `rgba(58,49,81,.20)` |
+| `harness.turnTickHover` | レールホバー中の通常セグメント・上下端の移動インジケータ | `rgba(199,185,235,.55)` | `rgba(58,49,81,.48)` |
+| `harness.turnLandingFill` | ジャンプ先の発話カードの着地ハイライトの淡地 | `rgba(144,104,240,.16)` | `rgba(109,67,216,.12)` |
+| `harness.turnLandingBorder` | ジャンプ先の発話カードの着地ハイライトの枠 | `rgba(177,138,255,.50)` | `rgba(109,67,216,.42)` |
 | `harness.draftGrooveBg` | 0 ターン目ドラフトの 3 CLI 溝切替の溝地 | `rgba(8,6,12,.32)` | `rgba(58,49,81,.055)` |
 | `harness.draftGrooveInset` | 溝の上端に落とす 1px の内側の影 | `rgba(0,0,0,.40)` | `rgba(58,49,81,.12)` |
 | `harness.draftGrooveActiveBg` | 溝切替の選択中の項目の地 | `rgba(255,255,255,.10)` | `rgba(255,255,255,.92)` |
@@ -386,6 +390,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `editorScrollbarFadeOut` | 800ms | つまみが消える（linear）。スクロールが止まって `editorScrollbarHideDelay` 500ms 後に始まる |
 | `editorPrThreadHighlight` | 2s | 見せるよう頼まれた PR のスレッドを強調しておく時間 |
 | `harnessLiveSheen` | 2.4s | ハーネスのライブキャップ上端 2px ラインを流れる光流の周期（linear infinite） |
+| `harnessTurnLandingHighlight` | 1.1s | ハーネスの発言ジャンプで着地した発話カードのハイライトが点灯してからフェードし終えるまでの合計時間 |
 
 > リズム規律: 同種の遷移に別々の時間を使わない。`reduce motion` 環境では遷移は `instant`・ループは停止（スピナーは静的な 3/4 円弧のまま残り、形で working と判別できる）。
 
