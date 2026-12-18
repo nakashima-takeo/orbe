@@ -203,6 +203,8 @@ extension WindowController {
           }
           if scope == .global || target === current {
             harnessRuntime.invalidateAdapterConfiguration(for: kind)
+          } else {
+            harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
           }
         }
         reconcileHarnessTabsAfterChange(trigger)

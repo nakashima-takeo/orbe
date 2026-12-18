@@ -70,4 +70,39 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertNil(coord.errorByKind[.claude], "アクティブ workspace 対象の保存で操作エラーをクリア")
     XCTAssertEqual(milestones, 1)
   }
+
+  /// 非アクティブ workspace のカスタムコマンド変更でも、その CLI の進行中のモデル候補取得を取り消す
+  /// （`ListModels` は呼び出し元 workspace のコマンドで取得するため、背面の旧コマンドの結果を書き戻さない）。
+  func testInactiveWorkspaceCustomCommandChangeCancelsRunningModelProbe() throws {
+    let provider = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { provider }
+    let otherDir = TestScratch.caseDir.appendingPathComponent("ws-probe-other", isDirectory: true)
+    try FileManager.default.createDirectory(at: otherDir, withIntermediateDirectories: true)
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: []),
+      WorkspaceState(name: "other", rootPath: otherDir.path, activeTab: 0, tabs: []),
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let gate = AsyncGate()
+    provider.gates.set([gate])
+    let probeStore = wc.harnessRuntime.modelProbeStore
+    let task = Task { @MainActor in
+      await probeStore.fetchModels(
+        for: .codex, customAdapterCommand: .some("background-old-adapter"), force: true)
+    }
+    pumpMain(until: { gate.hasEntered })
+
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
+      scope: .workspace, target: wc.workspaces[1])
+    pumpMain(until: { gate.wasCancelled })
+
+    XCTAssertTrue(gate.wasCancelled)
+    XCTAssertEqual(probeStore.status(for: .codex), .idle)
+    _ = try Support.awaitMain { await task.value }
+    XCTAssertNil(wc.harnessHubRegistry.cachedModelChoice(for: .codex))
+  }
 }
