@@ -9,16 +9,16 @@ import XCTest
 /// 一覧の差分の並び——複数のファイルの区画を 1 本のスクロールに並べ、見えている範囲の近くの区画だけ差分を用意し、外れた区画を
 /// 手放す。見出しのトグルでそのファイルだけを畳み、開き直せる。外から行を見せる頼みは、畳んだファイルを開いてその行へ送る。
 /// 区画の中の作業ツリーの面で打って ⌘S で保存できる。見せ方と左右の境は全部のファイルで共通。一覧は先頭から出し、通り過ぎた
-/// ファイルの Files での位置を動かさない。ファイルの列を替えても、残るファイルの区画の状態は残る。セッションは、個別を開いている
-/// 間も戻り先の一覧を保つ。見出しの「ファイルを開く」で Files へ移ると、文書は区画で見えていた所から出る。
+/// ファイルの Files での位置を動かさない。セッションは、個別を開いている間も戻り先の一覧を保つ。見出しの「ファイルを開く」で
+/// Files へ移ると、文書は区画で見えていた所から出る。
 ///
 /// 壊れると何が起きるか: 数千のファイルの一覧で全部の差分を作って固まる・遠くへ送っても前の差分を持ち続ける・トグルで別の
 /// ファイルが畳まれる・畳んだファイルの行を見せる頼みが何もしない・一覧の中で打った字を保存できない・ファイルごとに見せ方や
-/// 境の位置が違う・一覧を開くと最初の変更へ飛ぶ・一覧を通り過ぎただけで Files の位置が変わる・ステージでファイルが抜けると
-/// ほかのファイルの畳みが戻る・個別から一覧へ戻ると畳みが失われる・一覧から開いたファイルが前に Files で見ていた所に飛ぶ。
+/// 境の位置が違う・一覧を開くと最初の変更へ飛ぶ・一覧を通り過ぎただけで Files の位置が変わる・個別から一覧へ戻ると畳みが
+/// 失われる・一覧から開いたファイルが前に Files で見ていた所に飛ぶ。
 extension EditorDiffTests {
   /// 60 行のファイル `count` 個（どれも 30 行目を書き換えた作業ツリーの変更）。パスは f00.txt から。
-  private func changedFiles(_ count: Int) throws -> [String] {
+  func changedFiles(_ count: Int) throws -> [String] {
     let paths = (0..<count).map { String(format: "f%02d.txt", $0) }
     let lines = (0..<60).map { "line \($0)" }
     for path in paths { try repo.write(path, lines.joined(separator: "\n") + "\n") }
@@ -31,7 +31,7 @@ extension EditorDiffTests {
   }
 
   /// 作業ツリーの変更 `paths` の一覧を Changes の画面に開き、見えている区画が用意されるまで待つ。
-  private func openList(_ tab: WorkspaceTab, _ paths: [String]) throws -> EditorDiffList {
+  func openList(_ tab: WorkspaceTab, _ paths: [String]) throws -> EditorDiffList {
     tab.group.editor.selectScreen(.changes)
     let list = try tab.group.editor.showDiffList(
       .section(.changes), files: paths.map { id($0, .workingTree) }, lead: nil)
@@ -245,38 +245,6 @@ extension EditorDiffTests {
     tab.group.view.editor.layoutSubtreeIfNeeded()
     surface.flush()
     XCTAssertEqual(surface.viewport.top, filesTop, "Files の位置は一覧で動かない")
-  }
-
-  /// ファイルの列を替えると、残るファイルは畳んだ状態と用意した差分を保ち、抜けたファイルは区画の状態と差分を手放す。順が
-  /// 替わっても残るファイルの状態は保ち、戻ったファイルは初めての状態から始まる。
-  func testSettingTheFilesKeepsTheStayingFilesAndReleasesTheLeavingOnes() throws {
-    let paths = try changedFiles(3)
-    let (tab, _) = tab()
-    detachBodyFromChanges(tab)
-    let list = try openList(tab, paths)
-    let keys = paths.map { id($0, .workingTree) }
-    pumpMain(until: { keys.allSatisfy { list.diff(of: $0)?.content == .ready } }, "3 区画を用意する")
-    try XCTUnwrap(list.header(of: keys[1])).zone(.pressed(DiffHeaderControl.toggle))
-    let kept = try XCTUnwrap(list.diff(of: keys[0]))
-
-    list.setFiles([keys[0], keys[1]])
-    XCTAssertEqual(list.files, [keys[0], keys[1]])
-    XCTAssertTrue(list.diff(of: keys[0]) === kept, "残るファイルの差分はそのまま")
-    XCTAssertTrue(list.isCollapsed(keys[1]), "残るファイルの畳んだ状態はそのまま")
-    XCTAssertNil(list.diff(of: keys[2]), "抜けたファイルの差分は手放す")
-    XCTAssertNil(list.header(of: keys[2]), "抜けたファイルの見出しは手放す")
-    XCTAssertFalse(
-      list.stack.visibleSections.contains(AnyHashable(keys[2])), "抜けたファイルの区画は出ない")
-
-    let header = try XCTUnwrap(list.header(of: keys[1]))
-    try XCTUnwrap(list.header(of: keys[0])).zone(.pressed(DiffHeaderControl.toggle))
-    list.setFiles([keys[2], keys[1]])
-    XCTAssertEqual(list.files, [keys[2], keys[1]])
-    XCTAssertTrue(list.header(of: keys[1]) === header, "順が替わっても残るファイルの見出しはそのまま")
-    XCTAssertTrue(list.isCollapsed(keys[1]), "順が替わっても畳んだ状態はそのまま")
-    list.setFiles([keys[1], keys[0]])
-    XCTAssertTrue(list.isCollapsed(keys[1]))
-    XCTAssertFalse(list.isCollapsed(keys[0]), "畳んだまま抜けて戻ったファイルは初めての状態から始まる")
   }
 
   /// 同じ識別の一覧を出し直すと、保持していた並びをそのまま使い（区画ごとの状態が残る）、ファイルの列だけを合わせる。個別を

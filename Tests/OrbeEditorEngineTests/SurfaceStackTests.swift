@@ -97,6 +97,36 @@ final class SurfaceStackTests: EngineTestCase {
     XCTAssertEqual(firstLine(shot, 0), firstLine(shot, bTop))
   }
 
+  /// 載ったままの並びの倍率が変われば、区画の上端を今の倍率の画素で数え直す——画素の数への丸めが倍率で変わる高さの絵の区画を
+  /// 並べて描いた後に倍率を変えても、最初からその倍率で作った並びと同じ絵になる。
+  func testAStackDrawnAgainAtANewScaleMatchesOneBuiltAtThatScale() throws {
+    let size = CGSize(width: 200, height: 200)
+    let colors = [
+      NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),
+      NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1),
+    ]
+    func pictures(scale: CGFloat) -> MetalSurfaceStack {
+      let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+      stack.viewStateDidChange(
+        size: size, scale: scale, space: FrameMaterial.defaultSpace, visible: false)
+      stack.setSections(
+        (0..<12).map {
+          StackSection(id: "p\($0)", body: .picture(BoxZone(height: 10.25, color: colors[$0 % 2])))
+        }, layout: StackLayout())
+      stack.flush()
+      addTeardownBlock { @MainActor in stack.close() }
+      return stack
+    }
+    let changed = pictures(scale: 2)
+    XCTAssertEqual(try changed.pixelShot().width, 400, "前提: 倍率 2 で一度描いた")
+    changed.viewStateDidChange(
+      size: size, scale: 1, space: FrameMaterial.defaultSpace, visible: false)
+    let shot = try changed.pixelShot()
+    let fresh = try pictures(scale: 1).pixelShot()
+    XCTAssertEqual(shot.width, fresh.width)
+    XCTAssertEqual(shot.bytes, fresh.bytes)
+  }
+
   // MARK: - 足場
 
   /// 撮った絵の、縦の範囲 `y`（pt）の左半分の画素。

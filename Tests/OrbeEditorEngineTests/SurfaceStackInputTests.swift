@@ -140,7 +140,8 @@ final class SurfaceStackInputTests: EngineTestCase {
   }
 
   /// `redrawZone` がボタン差し替え後のホバーとカーソルを同期再評価し（高さの変わらない描き直しで、同じ id のボタンが
-  /// 動いただけでも）、`hover(at:)` の中の `redrawZone` は引き直さない（ホバーを移している最中なので、直接のホバーを消さない）。
+  /// 動いただけでも）、`hover(at:)` の中の `redrawZone` は当たりが変わっても引き直さない（ホバーを移している最中なので、
+  /// 直接のホバーを消さない）。
   func testRedrawZoneResyncsHoverAndGuardsHoverReentrancy() throws {
     @MainActor
     final class SwappableZone: SurfaceZone {
@@ -149,6 +150,8 @@ final class SurfaceStackInputTests: EngineTestCase {
       var cursor: NSCursor = .pointingHand
       var events: [ZoneEvent] = []
       var redraw: ((SurfaceZone) -> Void)?
+      /// 入ったら形を変えてから描き直す（当たりの変わる描き直し）。
+      var reshapesOnEnter = false
 
       func picture(width: CGFloat) -> ZonePicture {
         let layer = ZoneLayer(elements: [
@@ -161,6 +164,7 @@ final class SurfaceStackInputTests: EngineTestCase {
 
       func zone(_ event: ZoneEvent) {
         events.append(event)
+        if reshapesOnEnter, case .entered = event { cursor = .crosshair }
         redraw?(self)
       }
     }
@@ -184,9 +188,12 @@ final class SurfaceStackInputTests: EngineTestCase {
       layout: StackLayout())
     stack.flush()
 
-    // 直接 stack.hover(at:) の内部で redrawZone が呼ばれても window.pointer（枠外）へ上書きされない
+    // 直接 stack.hover(at:) の内部で当たりの変わる redrawZone が呼ばれても window.pointer（枠外）で引き直さない
     let pt = CGPoint(x: 22, y: 15)
+    zone.reshapesOnEnter = true
     stack.hover(at: pt)
+    zone.reshapesOnEnter = false
+    XCTAssertEqual(stack.cursor(at: pt), NSCursor.crosshair, "前提: 入った知らせで当たりの変わる描き直しをした")
     XCTAssertEqual(zone.events, [.entered("a")], "ホバーを移す間の描き直しは引き直さず、直接ホバーが維持される")
 
     // window.pointer がボタン上にある状態で redrawZone するとボタン切替を同期再評価する

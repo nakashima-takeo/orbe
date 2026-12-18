@@ -328,8 +328,8 @@ extension SurfaceActionGutterTests {
     XCTAssertEqual(gutterTarget.pressed, [200], "差し替え後の旧ボタン座標クリックは発火しない")
   }
 
-  /// 並列中央ガターボタンへのホバー更新中の取引確定で `refreshPointer()` が再入し、
-  /// 非 key 窓や外部ポインタ位置によるホバー上書き消失が起きないことを検証する。
+  /// 並列中央ガターボタンへのホバーは、非 key 窓で窓のポインタが別の点にあっても、ホバーを移した後に続く出す 1 回で
+  /// 解かれない（mouseMoved 経由と `stack.hover(at:)` の直接経路）。
   func testPairGutterHoverDoesNotReenterRefreshPointer() throws {
     let pairSize = CGSize(width: 240, height: 120)
     let left = try open("line0\nline1\n", name: "a.txt", size: pairSize, placed: false)
@@ -368,7 +368,7 @@ extension SurfaceActionGutterTests {
       movedShot.rgb(pairSize.width + 30, trailingPt.y), [0, 255, 0],
       "mouseMoved 経由のホバーが非 key 窓の再入で消えずホバー色（緑）で描かれる")
 
-    // stack.hover(at:) 直接経路でも、ホバーを移す間の確定は引き直しの印を付けず、非 key 窓のホバー解除に上書きされない。
+    // stack.hover(at:) 直接経路でも、移したホバーは、後に続く出す 1 回（非 key 窓）で解かれない。
     setup.stack.hover(at: nil)
     left.surface.hover(at: nil)
     setup.stack.flush()
