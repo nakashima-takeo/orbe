@@ -67,7 +67,8 @@ extension ScmRowsTests {
     let panel = ScmPanel(root: repo.root)
     let list = RowList(source: ScmListSource(panel: panel), rowHeight: Theme.Layout.editorRow)
     let graphList = RowList(
-      source: ScmGraphSource(panel: panel), rowHeight: Theme.Layout.editorScmRow)
+      source: CommitListSource(model: panel.commitTree),
+      rowHeight: Theme.Layout.editorCommitListRowHeight)
     let panelHost = hostedPanel(
       ScmPanelView(panel: panel, list: list, graphList: graphList, focusBody: {})
         .environment(\.localization, LocalizationStore(language: .ja)))

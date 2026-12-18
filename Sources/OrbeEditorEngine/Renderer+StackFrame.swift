@@ -1,8 +1,8 @@
 import AppKit
 import OrbeEditorCore
 
-/// 面の並びの 1 コマの元——置き場の鍵の中で、置き場の材料・このコマの位置・載っている全部の面の高さを読み、見えている区画の
-/// 面の材料を引き取って、面・絵だけの区画・境の線・見出し・つまみを、view の座標に置く。
+/// 面の並びの 1 コマの元——置き場の鍵の中で、置き場の材料と区画の列の変化・このコマの位置・面を持つ区画の面の高さを読み、
+/// 見えている区画の面の材料を引き取って、面・絵だけの区画・境の線・見出し・つまみを、view の座標に置く。
 extension Renderer {
   /// 並びの 1 コマに描く面 1 つ——面の描画スレッド側の持ち物（→ `SurfaceSlot`）・引き取った材料・区画の上端（pt）・
   /// 描く矩形の左端（pt）・切り取る縦の範囲（pt。view の座標）。面の中の縦の位置は、並びの位置から区画の上端を引いた
@@ -65,14 +65,15 @@ extension Renderer {
     }
   }
 
-  /// 置き場の鍵の中で、コマの元を組む。`frame` はこのコマの位置を読む（材料の版と対の位置）。
+  /// 置き場の鍵の中で、区画の列の変化を引き取り、コマの元を組む。`frame` はこのコマの位置を読む（材料の版と対の位置）。
   func assemble(
     _ place: PlaceSlot, frame: (PlaceMaterial) -> ScrollBox.Frame
   ) -> StackFrame {
-    place.box.read { material in
+    place.box.take { material in
+      place.receive(&material)
       var assembled = StackFrame(
         material: material, scroll: frame(material), baselines: place.scroll.baselines)
-      let geometry = stackGeometry(material)
+      let geometry = stackGeometry(place, scale: Double(material.scale))
       let y = assembled.scroll.position.y
       // 文書の形の区画は、端を越えて引いている間も見えているものとして描く。
       let shown =
@@ -100,20 +101,30 @@ extension Renderer {
     }
   }
 
-  /// 区画の上端——区画の高さ（帯の高さと中身の高さの和。面は縦の並びの高さ、左右の面は高い方）を上から足して出す。
-  private func stackGeometry(_ material: PlaceMaterial) -> StackGeometry {
-    let height = { (id: Int) in self.slot(id).map(Self.contentHeight) ?? 0 }
-    return StackGeometry(
-      heights: material.sections.lazy.map { section in
-        let body =
-          switch section.body {
-          case .none: 0.0
-          case .picture(let height), .space(let height): height
-          case .surface(let id): height(id)
-          case .pair(let left, let right): max(height(left), height(right))
-          }
-        return section.band + body
-      }, scale: Double(material.scale))
+  /// 置き場の材料を読み、区画の列の変化を引き取る（置き場の鍵の中で）。
+  func receive(_ place: PlaceSlot) -> PlaceMaterial {
+    place.box.take { material in
+      place.receive(&material)
+      return material
+    }
+  }
+
+  /// 区画の上端と高さ——引き取った列の上端と高さに、面を持つ区画の今の高さ（帯の高さと面の縦の並びの高さ。左右の面は高い方）
+  /// を当てる（面を持つ区画の数に比例し、区画の数に依らない）。列を丸ごと置き換えた後と倍率が変わった後は、全部を測る。
+  private func stackGeometry(_ place: PlaceSlot, scale: Double) -> StackGeometry {
+    let height = { (section: PlaceSection) in
+      section.height { id in self.slot(id).map(Self.contentHeight) ?? 0 }
+    }
+    if var geometry = place.geometry.take(), geometry.scale == scale {
+      for index in place.surfaceIndices {
+        geometry.setHeight(height(place.sections[index]), of: index)
+      }
+      place.geometry = geometry
+      return geometry
+    }
+    let geometry = StackGeometry(heights: place.sections.lazy.map(height), scale: scale)
+    place.geometry = geometry
+    return geometry
   }
 
   /// 見えている区画 `index` を、コマの元に足す。見出しと中身の置き方は main の当たりの判定と同じ式（→
@@ -123,7 +134,7 @@ extension Renderer {
     _ index: Int, _ geometry: StackGeometry, _ place: PlaceSlot, to frame: inout StackFrame
   ) {
     let material = frame.material
-    let section = material.sections[index]
+    let section = place.sections[index]
     let height = Double(material.size.height)
     let band = section.band
     let placed = geometry.placement(of: index, header: band, position: frame.scroll.position.y)
@@ -177,7 +188,6 @@ extension Renderer {
 
   /// 面の区画の高さ（縦の並びの全体の高さ）。
   private static func contentHeight(_ slot: SurfaceSlot) -> Double {
-    let material = slot.material.read()
-    return material.rows.totalHeight(lineCount: material.content?.text.lineCount ?? 1)
+    slot.material.read { $0.rows.totalHeight(lineCount: $0.content?.text.lineCount ?? 1) }
   }
 }

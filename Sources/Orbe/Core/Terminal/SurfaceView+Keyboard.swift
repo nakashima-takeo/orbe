@@ -1,27 +1,28 @@
 import AppKit
+import Carbon.HIToolbox
 import GhosttyKit
 
-// MARK: - キーボード入力（keyDown → keyAction → sendKeyEvent → sendKeyInput）
+// MARK: - キーボード入力（keyDown / keyUp / flagsChanged → sendKeyInput）
 
 /// キー入力を IME・option-as-alt 翻訳を通して surface へ橋渡しする。
 /// 上流 Ghostty の keyDown データフローに準拠する: `key.mods` には生 event、`interpretKeyEvents` と
 /// text 生成・`consumed_mods` には `macos-option-as-alt` で翻訳した mods を使う。状態
 /// （markedText / keyTextAccumulator）は SurfaceView 本体が持つ。
-/// cf. ghostty の macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift（keyDown/keyAction）、
+/// cf. ghostty の macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift（keyDown/keyAction/flagsChanged）、
 /// NSEvent+Extension.swift（ghosttyKeyEvent/ghosttyCharacters）、Ghostty.Input.swift（eventModifierFlags）。
 extension SurfaceView {
   override func keyDown(with event: NSEvent) {
     // 補完 popup 表示中は popup が ↑/↓/⌘↑/⌘↓/Esc を先取り（端末の chrome キーより優先）。
     // popup 非表示時は completionHandleKey が false を返し、従来どおり chrome→surface へ流れる。
     if completionHandleKey(event) { return }
-    // chrome キーを先取り（surface へ転送しない）。エディター・ブラウザ専用キーは端末には無縁なので
+    // chrome キーを先取り（surface へ転送しない）。エディター専用キーは端末には無縁なので
     // 従来どおり ghostty へ素通しする。
     if let action = Keybindings.chromeAction(for: event) {
       switch action.owner {
       case .window, .terminal, .eachFace:
         perform(action)
         return
-      case .editor, .browser:
+      case .editor:
         break
       }
     }
@@ -32,6 +33,55 @@ extension SurfaceView {
 
   override func keyUp(with event: NSEvent) {
     sendKeyEvent(GHOSTTY_ACTION_RELEASE, event: event, text: "", composing: false)
+  }
+
+  override func flagsChanged(with event: NSEvent) {
+    guard !hasMarkedText(), window?.isKeyWindow == true, window?.firstResponder === self else {
+      super.flagsChanged(with: event)
+      return
+    }
+    guard let action = Self.modifierAction(keyCode: event.keyCode, flags: event.modifierFlags)
+    else {
+      super.flagsChanged(with: event)
+      return
+    }
+    // `.flagsChanged` では `characters(byApplyingModifiers:)` が例外になるため、`SurfaceKeyInput` を直接組む。
+    let input = SurfaceKeyInput(
+      keycode: UInt32(event.keyCode),
+      text: "",
+      unshiftedCodepoint: 0,
+      mods: ghosttyMods(event.modifierFlags),
+      consumedMods: GHOSTTY_MODS_NONE)
+    // ポインタが前面ビューに覆われたまま修飾キーが変化したとき、旧座標による背面リンク誤ホバーを防ぐ。
+    if NSEvent.pressedMouseButtons == 0, let surface = surfacePtr, let window,
+      !ownsPointer(at: window.mouseLocationOutsideOfEventStream)
+    {
+      ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
+    }
+    sendKeyInput(input, action: action, composing: false)
+  }
+
+  /// 修飾キーの `flagsChanged` から押下／解放を判定する。対象外 keyCode は nil。
+  static func modifierAction(
+    keyCode: UInt16, flags: NSEvent.ModifierFlags
+  ) -> ghostty_input_action_e? {
+    let flag: NSEvent.ModifierFlags
+    var rightMask: UInt = 0
+    switch Int(keyCode) {
+    case kVK_CapsLock: flag = .capsLock
+    case kVK_Shift: flag = .shift
+    case kVK_RightShift: (flag, rightMask) = (.shift, UInt(NX_DEVICERSHIFTKEYMASK))
+    case kVK_Control: flag = .control
+    case kVK_RightControl: (flag, rightMask) = (.control, UInt(NX_DEVICERCTLKEYMASK))
+    case kVK_Option: flag = .option
+    case kVK_RightOption: (flag, rightMask) = (.option, UInt(NX_DEVICERALTKEYMASK))
+    case kVK_Command: flag = .command
+    case kVK_RightCommand: (flag, rightMask) = (.command, UInt(NX_DEVICERCMDKEYMASK))
+    default: return nil
+    }
+    guard flags.contains(flag) else { return GHOSTTY_ACTION_RELEASE }
+    let pressed = rightMask == 0 || flags.rawValue & rightMask != 0
+    return pressed ? GHOSTTY_ACTION_PRESS : GHOSTTY_ACTION_RELEASE
   }
 
   /// ghostty mods → NSEvent フラグの逆変換（`ghosttyMods` の対）。

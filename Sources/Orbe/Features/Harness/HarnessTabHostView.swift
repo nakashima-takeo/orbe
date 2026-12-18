@@ -50,7 +50,7 @@ final class HarnessTabHostView: NSView {
     !isHiddenOrHasHiddenAncestor && !isHostOverlayPresented() && focusIsInside
   }
 
-  /// プレースホルダ表示中はクリックを自身へ回収し、右シートブラウザ等からの焦点復帰を保証する。
+  /// プレースホルダ表示中はクリックを自身へ回収し、焦点復帰を保証する。
   override func hitTest(_ point: NSPoint) -> NSView? {
     guard !isHidden, frame.contains(point) else { return nil }
     if !hasInstalledContent { return self }

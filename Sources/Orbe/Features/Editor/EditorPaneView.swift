@@ -45,24 +45,27 @@ final class EditorPaneView: NSView {
   var underlayKind = EditorUnderlayKind.terminal {
     didSet { syncUnderlayKind(from: oldValue) }
   }
-  /// 上位層（Z=2 ブラウザ層）が `⌥` 透かし中か。真の間はローカル監視の押下副作用を抑止する。
-  var isPeekingOverlay: () -> Bool = { false }
   let sideHost: NSHostingView<EditorSideRoot>
   let faceHost: NSHostingView<EditorFaceRoot>
   /// PR の案内（本体が案内の間だけ見せ、隠すだけで壊さない）。
   let pullRequestNoticeHost: NSHostingView<PrNoticeRoot>
   /// 本体（セッションが画面から導いた中身）。
-  private(set) var body = EditorBody.empty
+  var body = EditorBody.empty
   /// PR の概要の一覧へ最後に同期させた一覧・PR の状態とファイル列・確認済みの版（一致すれば再同期を O(1) で省く）。
   var trackedPullRequestOverview: PullRequestOverviewSync?
+  /// PR コミットの自動再読込を最後に走らせた `bounds == .ready` の組（同一 PR・同一両端での重複再読込を防ぐ）。
+  var lastReadyBounds: PullRequestReadyBounds?
+  /// 変更タブの一覧が裏にある間に区分の中身が変わり、次に本体へ載せるときに同期が要る一覧。
+  weak var changesListPendingSync: EditorDiffList?
   /// ツリーで最後に選択表示した Files の今の文書（替わったときだけツリーを追従させる）。
   private var revealedDocument: URL?
   /// 見ている（本体に出ていて、面が見えている）差分の並び。
   var watchedDiffList: EditorDiffList?
-  /// 開いた diff や一覧の行が左の列の一覧にまだ無い間の、その行き先（行ができたら選択表示する）。
+  /// 開いた diff や一覧の行が左の列の一覧にまだ無い間の、その行き先（行ができたら選択表示する。`expands` ならコミットの行を
+  /// 展開してから）。
   enum AwaitingRow {
     case diff(EditorDiff.Key)
-    case list(DiffListID)
+    case list(DiffListID, expands: Bool)
   }
   var diffAwaitingRow: AwaitingRow?
   /// 焦点を預かっている一覧の画面（Changes・PR。行が出たら一覧へ渡す。→ `holdListFocus`）。
@@ -71,11 +74,10 @@ final class EditorPaneView: NSView {
   var treeMarkPressGuard: RowListPressGuard?
   /// 並列の diff の左右の面の分け方（Changes と PR の差分の並びが共有する。保存しない）。
   var diffSplit = DiffSideSplit.even
-  /// 差分の変更行選択バナーの状態・host・出現時に適用した縦スクロール補正量（pt）。
+  /// 差分の変更行選択バナーの状態と host。
   let selectionBanner = DiffSelectionBannerState()
   private(set) lazy var selectionBannerHost = DiffSelectionBannerHost(
     rootView: selectionBannerRoot())
-  var selectionScrollAmount: CGFloat?
   /// 知らせを結んでいる文書（本体で編集する文書を結んだもの——`bindEditedDocument`）。
   weak var boundDocument: EditorDocument?
   /// ファイル内検索の状態と、上のバーの欄の持ち主（pane ごと）。欄の状態は出している間だけある。
@@ -89,16 +91,21 @@ final class EditorPaneView: NSView {
   let searchResults: RowList<SearchResultsSource>
   /// プロジェクト検索が一致を開いて本文に置いた選択。その文書の選択が動けば忘れる（→ `projectSearchSeed`）。
   var searchPlacedSelection: SearchPlacedSelection?
+  /// コミット詳細の共有キャッシュ。面ごとに 1 つ持ち、根が変われば作り直す（同じ面内の Changes グラフと PR コミットで共有する）。
+  private(set) var commitDetails: CommitDetailStore
+  /// 本体に出ているコミットが一覧から外れたときの、履歴（PR はその範囲）から消えたかの確認（Changes のグラフ・PR のコミット）。
+  var graphCommitRemoval = CommitRemovalCheck<GraphCommitRemovalKey>()
+  var pullRequestCommitRemoval = CommitRemovalCheck<PullRequestCommitRemovalKey>()
   /// ソース管理パネルの状態と、コミットのポップアップの持ち主（面ごと。根が変われば組で作り直す）。
   private(set) var scm: ScmPanel
   private(set) var commitPopup: ScmCommitPopup
   /// ソース管理の変更の列とグラフの列（検索結果の列と同じく、パネルが隠れている間も持つ）。
   private(set) var scmList: RowList<ScmListSource>
-  private(set) var scmGraphList: RowList<ScmGraphSource>
+  private(set) var scmGraphList: RowList<CommitListSource>
   /// PR のパネルの状態と、変更ファイルの列とコミットの列（面ごと。根が変われば作り直す）。
   private(set) var pullRequest: PrPanel
   private(set) var pullRequestList: RowList<PrListSource>
-  private(set) var pullRequestCommitList: RowList<PrCommitListSource>
+  private(set) var pullRequestCommitList: RowList<CommitListSource>
   /// レビューのポップアップの持ち主（面ごと。根が変われば作り直す）。
   private(set) var reviewPopup: PrReviewPopup
   /// 一覧の器（今の項目のボタンに付いて浮く一覧）と、その地と下の案内の host。器の行の列と host は、開いている間だけ
@@ -161,7 +168,9 @@ final class EditorPaneView: NSView {
     let searchResults = RowList(
       source: SearchResultsSource(search: projectSearch), rowHeight: Theme.Layout.editorSearchRow)
     self.searchResults = searchResults
-    let scm = ScmPanel(root: root)
+    let commitDetails = CommitDetailStore(root: root)
+    self.commitDetails = commitDetails
+    let scm = ScmPanel(root: root, commitDetails: commitDetails)
     self.scm = scm
     let popup = EditorPopup()
     self.popup = popup
@@ -169,12 +178,12 @@ final class EditorPaneView: NSView {
     self.commitPopup = commitPopup
     let scmList = Self.scmList(scm)
     self.scmList = scmList
-    let scmGraphList = Self.scmGraphList(scm)
+    let scmGraphList = Self.commitList(scm.commitTree)
     self.scmGraphList = scmGraphList
-    let pullRequest = PrPanel(root: root, source: .gh())
+    let pullRequest = PrPanel(root: root, source: .gh(), commitDetails: commitDetails)
     self.pullRequest = pullRequest
     pullRequestList = Self.pullRequestList(pullRequest)
-    pullRequestCommitList = Self.pullRequestCommitList(pullRequest)
+    pullRequestCommitList = Self.commitList(pullRequest.commitTree)
     let reviewPopup = PrReviewPopup(pullRequest: pullRequest.pullRequest, popup: popup)
     self.reviewPopup = reviewPopup
     barHost = EditorBarHost(
@@ -204,6 +213,7 @@ final class EditorPaneView: NSView {
     wireSearch()
     wireTree()
     wireProjectSearch()
+    wireCommitDetails()
     wireSourceControl()
     wirePullRequest()
     wireItemList()
@@ -274,19 +284,11 @@ final class EditorPaneView: NSView {
       if let active { tree.reveal(active) }
     }
     syncPullRequestDiffPath()
+    syncCommitTrees()
     reconcileWithLists()
     refreshCurrentItem()
     refreshOpenMarks()
   }
-
-  /// 本体が文書なら、その文書（ファイル内検索・出現の強調・一致の地の相手）。
-  var document: EditorDocument? {
-    if case .document(let shown) = body { return shown.document }
-    return nil
-  }
-
-  /// 本体で編集する文書——文書の本体ならその文書、差分の本体ならキーの行き先の区画の新しい側の文書（無ければ nil）。
-  var editedDocument: EditorDocument? { document ?? diffList?.editedDocument }
 
   /// 根が変わった（cd）。面の中の確認をキャンセルで閉じ、ポップアップを閉じ（戻したフォーカスは、パネルが外れる前に本体へ
   /// 移す決まりを通る）、ツリーとソース管理パネル（とコミットのポップアップの持ち主）と PR のパネル（とレビューのポップアップの
@@ -306,19 +308,27 @@ final class EditorPaneView: NSView {
     wireTree()
     // パネルは作り直されて列が窓から外れるので、外れる前に焦点を面の行き先へ移す。
     if focusIsInSourceControl { reclaimSidebarFocus() }
+    changesListPendingSync = nil
     scm.isShown = false
     scm.isLive = false
-    scm = ScmPanel(root: root)
+    commitDetails.isLive = false
+    commitDetails.invalidate()
+    graphCommitRemoval.clear()
+    pullRequestCommitRemoval.clear()
+    commitDetails = CommitDetailStore(root: root)
+    wireCommitDetails()
+    scm = ScmPanel(root: root, commitDetails: commitDetails)
     commitPopup = ScmCommitPopup(panel: scm, popup: popup)
     scmList = Self.scmList(scm)
-    scmGraphList = Self.scmGraphList(scm)
+    scmGraphList = Self.commitList(scm.commitTree)
     wireSourceControl()
     if focusIsInPullRequest || pullRequest.isFilterFocused { reclaimSidebarFocus() }
+    lastReadyBounds = nil
     pullRequest.isShown = false
     pullRequest.isTracking = false
-    pullRequest = PrPanel(root: root, source: .gh())
+    pullRequest = PrPanel(root: root, source: .gh(), commitDetails: commitDetails)
     pullRequestList = Self.pullRequestList(pullRequest)
-    pullRequestCommitList = Self.pullRequestCommitList(pullRequest)
+    pullRequestCommitList = Self.commitList(pullRequest.commitTree)
     reviewPopup = PrReviewPopup(pullRequest: pullRequest.pullRequest, popup: popup)
     wirePullRequest()
     projectSearch.setRoot(root, searchNow: showsSearchPanel && projectSearch.isLive)
@@ -327,72 +337,5 @@ final class EditorPaneView: NSView {
     if let url = group?.editor.activeURL { tree.reveal(url) }
     refreshCurrentItem()
     refreshOpenMarks()
-  }
-
-  /// 本体を置き換える 1 か所——前の本体を外し（文書の並びは外すだけで文書と一緒に生き続け、差分の並びは見せるのをやめる）、
-  /// 新しい本体を載せる（文書の面には面の幅で決まるコードの見え方を、差分には今の見せ方の見え方を、見せる前に丸ごと載せる）。
-  /// 文書の並びが差分から返されてまだ置いていない位置を持っていれば、見え方を載せた後に置く（行はコードの見え方の縦の
-  /// 並びで pt になる）。外す・見え方を載せる・位置を置く・面を本体に載せる・面の枠を置く、は面への 1 つの取引にまとめる
-  /// （面は最後の姿で 1 回だけ折り返す）。
-  /// 配置を頼み、文書を初めて画面に出すときはその配置で、最初の描画に色が間に合うよう上限つきで待つ（→
-  /// `prepareBodyIfVisible`）。検索を新しい文書に結び直し（同じ needle で敷き直すだけ）、文書が無くなれば欄は閉じる。
-  /// 文書の知らせは、本体で編集する文書へ結び直す（→ `bindEditedDocument`）。
-  /// 前の文書の一致の地は消し、新しい文書に 2 つの出どころの和を敷く。焦点が本体にあれば新しい行き先へ移す——判定は
-  /// 前の面を外す前に取る（外した瞬間に AppKit が first responder を窓へ戻すので、外した後では「中にあった」ことが
-  /// 分からない）。左の列の焦点（検索結果・行内入力）と一覧の器の焦点は面を外しても残るので動かさない。
-  func show(_ next: EditorBody) {
-    guard !next.isSame(as: body) else { return }
-    let hadFocusInside = focusIsInBody
-    transactSurfaces {
-      unbind(body)
-      body = next
-      switch next {
-      case .document(let shown):
-        documentLook.apply(to: shown.document.surface)
-        shown.placeReturnedPosition()
-        shown.document.surface.host = self
-        installBody(shown.view)
-      case .diff(let list):
-        showDiff(list)
-      case .pullRequestNotice, .empty: break
-      }
-      placeBodySurfaces()
-    }
-    if document == nil { closeSearch() }
-    search.bind(document)
-    occurrences.bind(document, focused: window?.firstResponder === focusTarget)
-    bindEditedDocument()
-    pushFindGround()
-    refreshFace()
-    needsLayout = true
-    if hadFocusInside, window?.firstResponder !== focusTarget {
-      window?.makeFirstResponder(focusTarget)
-    }
-    updateDiffWatching()
-  }
-
-  /// 見せている本体を、セッションに告げずに手放す——この面の観測・テキスト面の親・一致の強調を外し、差分の並びは見せるのをやめて
-  /// 問い合わせを止める。開いている文書を別の連のセッションへ移す前（外さないと、この面の後片付けが移した先の文書や diff を
-  /// 壊す）と、連が終わるとき（器が連より長く生きても、diff と文書をセッションより長く生かさない）に呼ぶ。焦点は動かさない。
-  func releaseBody() {
-    unbind(body)
-    body = .empty
-    search.bind(nil)
-    occurrences.bind(nil, focused: false)
-    bindEditedDocument()
-    updateDiffWatching()
-  }
-
-  /// 本体を外す——文書の並びは外すだけで文書と一緒に生き続け、差分の並びは見せるのをやめる。
-  private func unbind(_ body: EditorBody) {
-    switch body {
-    case .document(let shown):
-      shown.view.removeFromSuperview()
-      shown.document.surface.setHighlights([], for: .findMatch)
-      shown.document.surface.setHighlights([], for: .currentFindMatch)
-    case .diff(let list):
-      hideDiff(list)
-    case .pullRequestNotice, .empty: break
-    }
   }
 }

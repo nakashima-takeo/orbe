@@ -17,12 +17,22 @@ enum StackHit {
   case thumb(StackThumb.Axis)
   /// 空き・見出しだけの区画の下・区画の無い所。
   case none
+
+  /// 区画の中身の面（面でなければ nil）。
+  var surface: MetalTextSurface? {
+    if case .surface(let surface) = self { return surface }
+    return nil
+  }
 }
 
-/// 見出しか絵だけの区画の押せる場所（絵と id で引く）。
+/// 見出しか絵だけの区画の押せる場所（絵と id で引く）。絵そのものを持つので、絵を描かなくなった後も出たことを知らせられる。
 struct StackButton: Equatable {
-  let zone: ObjectIdentifier
+  let zone: SurfaceZone
   let id: AnyHashable
+
+  static func == (lhs: StackButton, rhs: StackButton) -> Bool {
+    lhs.zone === rhs.zone && lhs.id == rhs.id
+  }
 }
 
 /// 押している押せる場所——絵・id・押した位置（並びの view の座標）と、重なる選べる文（まとまりと位置）。

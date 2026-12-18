@@ -23,6 +23,40 @@ extension SurfaceInputMethodTests {
     XCTAssertGreaterThan(context.invalidations, composing)
   }
 
+  /// 変換中に描画スレッドだけが進める動き（なめらかな送り・端への戻り）の知らせを 1 回受けると、IME へ文字の座標が
+  /// 変わったと 1 回だけ知らせる（知らせ 1 回で、位置が変わった後の道を 1 回だけ通す）。
+  func testOneAdvanceFromTheRenderThreadMovesTheCandidateWindowOnce() throws {
+    let opened = try open((0..<200).map { "row \($0)" }.joined(separator: "\n"))
+    _ = host(opened)
+    let context = fakeInputMethod(opened)
+    let place = opened.stack.place
+    place.reduceMotion = false
+    replay([.mark("か")], on: opened)
+
+    let glide = ScrollGlide(
+      duration: 0.24, control1: CGPoint(x: 0.2, y: 0), control2: CGPoint(x: 0, y: 1))
+    opened.surface.reveal(
+      from: RowPosition(line: 150), to: RowPosition(line: 151), policy: .center,
+      motion: .smooth(glide))
+    opened.surface.flush()
+    XCTAssertTrue(place.scroll.isGliding(at: CACurrentMediaTime()), "前提: 送っている")
+    var before = context.invalidations
+    place.scrollDidAdvance()
+    XCTAssertEqual(context.invalidations, before + 1, "なめらかな送りの知らせ 1 回で 1 回")
+
+    let now = CACurrentMediaTime() - 0.03
+    place.scroll(ScrollInput(timestamp: now, delta: .zero, precise: true, phase: .began))
+    opened.surface.scroll(toFirstLine: 0)
+    place.scroll(
+      ScrollInput(timestamp: now + 0.01, delta: SIMD2(0, 40), precise: true, phase: .changed))
+    place.scroll(ScrollInput(timestamp: now + 0.02, delta: .zero, precise: true, phase: .ended))
+    XCTAssertLessThan(
+      place.scroll.peek(at: CACurrentMediaTime()).position.y, 0, "前提: 端を越えた所から戻っている")
+    before = context.invalidations
+    place.scrollDidAdvance()
+    XCTAssertEqual(context.invalidations, before + 1, "端への戻りの知らせ 1 回で 1 回")
+  }
+
   /// 変換中に本文が横だけに動いても知らせる——描画スレッドがキャレットへ横に寄せたとき（main の取引の後に動く）と、
   /// 横のホイール。どちらも先頭の行も行数も変えない。
   func testHorizontalOnlyScrollingWhileComposingMovesTheCandidateWindow() throws {

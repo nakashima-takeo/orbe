@@ -127,7 +127,16 @@ final class EditingSite {
   /// 今の文。
   var currentContent: SurfaceContent? {
     guard isBody else { return source.content }
-    return change?.content ?? surface.pending.content ?? surface.material.read().content
+    return change?.content ?? surface.pending.content ?? surface.committedContent
+  }
+
+  /// 今の写しの行の数（写しが無ければ 1）。本文の場は、取引と出す前の状態が写しを持たなければ、写しを写さずに出した
+  /// 写しの行の数を返す。
+  var currentLineCount: Int {
+    guard isBody else { return source.content?.text.lineCount ?? 1 }
+    if let lineCount = change?.content?.text.lineCount { return lineCount }
+    if let lineCount = surface.pending.content?.text.lineCount { return lineCount }
+    return surface.committedLineCount
   }
 
   var textLength: Int? { currentContent?.text.length }

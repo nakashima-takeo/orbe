@@ -9,7 +9,7 @@ enum ScmBodyRules {
   static func canShow(_ id: DiffListID, in changes: ScmChanges) -> Bool {
     switch id {
     case .allChanges, .section: !changes.all.isEmpty
-    case .pullRequestOverview: false
+    case .pullRequestOverview, .commit: false
     }
   }
 
@@ -56,20 +56,23 @@ enum ScmBodyRules {
     switch id {
     case .allChanges: .allChanges
     case .section(let section): .section(section)
-    case .pullRequestOverview: nil
+    case .pullRequestOverview, .commit: nil
     }
   }
 
-  /// 一覧 `id` のファイルの列——合わせた列またはその区分のファイルを、パス順にその一覧の種類の差分のキーにしたもの。
+  /// 一覧 `id` のファイルの列——合わせた列またはその区分のファイルを、パス順にその一覧の種類の差分のキーにしたもの。根は
+  /// 先に Swift の文字列にそろえ、全部のキーで同じ文字列を共有する（→ `EditorDiff.Key`）。
   static func files(of id: DiffListID, root: String, in changes: ScmChanges) -> [EditorDiff.Key] {
-    switch id {
+    var root = root
+    root.makeContiguousUTF8()
+    return switch id {
     case .allChanges:
       changes.all.map { EditorDiff.Key(root: root, path: $0.path, kind: .allChanges) }
     case .section(let section):
       changes.files(in: section).map {
         EditorDiff.Key(root: root, path: $0.path, kind: section.diffKind)
       }
-    case .pullRequestOverview: []
+    case .pullRequestOverview, .commit: []
     }
   }
 }

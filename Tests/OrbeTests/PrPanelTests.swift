@@ -27,7 +27,7 @@ final class PrPanelTests: OrbeTestCase {
   /// ツリーかリストか（アプリ全体の選択の代わり）。
   private var asTree = true
   /// ブランチに open の PR があるか（偽なら、PR が無いと答える）。
-  private var open = true
+  var open = true
   /// PR の番号（テストが替えて、次の引き直しに答えさせる）。
   var number = 9
   /// レビューのやりとりの答え（自分が作者か・未送信のコメントの数・スレッド）と、届いたレビューへの書き込みとその答えの失敗。

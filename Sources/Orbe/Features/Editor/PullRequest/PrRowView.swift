@@ -143,9 +143,8 @@ final class PrRowView: ListRowView {
 /// PR のパネルの行だけが使う色（行に共通の色は `RowColors`、ソース管理と同じ色は `ScmRowColors`）。外観ごとに 1 度だけ解いて
 /// 使い回す。
 struct PrRowColors {
-  /// 字下げの線（hairline .08）とコミットの線（hairline .15）。
+  /// 字下げの線（hairline .08）。
   let guide: CGColor
-  let commitLine: CGColor
   /// チェックの付いた地（accent）・レ点と横線（accentCheckStroke）・付いていない枠（ink .28）と地。
   let checkOn: CGColor
   let checkMark: CGColor
@@ -160,7 +159,6 @@ struct PrRowColors {
 
   private init() {
     guide = EditorStyle.hairline(Theme.Opacity.editorTreeGuide).cgColor
-    commitLine = EditorStyle.hairline(0.15).cgColor
     checkOn = Theme.Color.accentPrimary.cgColor
     checkMark = Theme.Color.accentCheckStroke.cgColor
     checkBorder = Theme.Color.surfaceInk.withAlphaComponent(0.28).cgColor

@@ -238,6 +238,14 @@ final class PrCommentZone: SurfaceZone {
     return serial
   }
 
+  /// 書き込みの対象——スレッドか、新しいコメントの書きかけ。
+  var target: PullRequestState.ReviewTarget {
+    switch subject {
+    case .thread(let thread): .thread(thread.id)
+    case .draft(let serial): .comment(serial)
+    }
+  }
+
   func redraw() {
     surface?.redrawZone(self)
   }

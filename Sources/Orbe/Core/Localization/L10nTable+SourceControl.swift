@@ -46,6 +46,41 @@ extension L10n {
     .editorScmUnstageAll: ("すべてのステージを解除", "Unstage All Changes"),
     .editorScmDiscardAll: ("すべての変更を破棄", "Discard All Changes"),
     .editorScmShowMore: ("さらに表示", "Show More"),
+    .editorScmNoCommits: ("コミットはありません", "No Commits"),
+    .editorScmUnpushedCommits: ("未 push のコミット %@", "Unpushed Commits %@"),
+    .editorCommitLabel: ("コミット", "Commit"),
+    .editorCommitUnpushed: ("未 push", "Unpushed"),
+    .editorCommitChangedFilesOne: ("変更ファイル %lld", "%lld changed file"),
+    .editorCommitChangedFilesOther: ("変更ファイル %lld", "%lld changed files"),
+    .editorCommitMergeTag: ("merge", "merge"),
+    .editorCommitMergeNote: (
+      "マージコミット — 1 つ目の親 %@ との差分を表示しています",
+      "Merge commit — showing diff against first parent %@"
+    ),
+    .editorCommitEmptyTitle: ("変更ファイルはありません", "No Changed Files"),
+    .editorCommitEmptyBody: (
+      "このコミットにはファイルの変更が含まれていません。", "This commit contains no file changes."
+    ),
+    .editorCommitEmptyChildNote: ("変更なし", "No changes"),
+    .editorCommitUnavailableTitle: ("コミットを表示できません", "Can't Show Commit"),
+    .editorCommitUnavailableChildNote: ("取得できません", "Unavailable"),
+    .editorCommitFailureMissing: (
+      "このコミットは手元のリポジトリに見つかりません。", "This commit isn't available in the local repository."
+    ),
+    .editorCommitFailureShallowParent: (
+      "浅いクローンのため親コミットが手元にありません。",
+      "The parent commit isn't available because this is a shallow clone."
+    ),
+    .editorCommitFailureParentMissing: (
+      "親コミットが手元のリポジトリに見つかりません。",
+      "The parent commit isn't available in the local repository."
+    ),
+    .editorCommitFailureRead: (
+      "git からコミット情報を取得できませんでした。", "Couldn't read commit details from git."
+    ),
+    .editorCommitListTitle: ("%@（一覧）", "%@ (List)"),
+    .editorCommitAllFiles: ("コミット %@（すべて一覧）", "Commit %@ (All Files)"),
+    .editorCommitChangedFilesHeading: ("変更ファイル", "Changed Files"),
     .editorScmStop: ("止める", "Stop"),
     .editorScmRunningStage: ("ステージ中", "Staging"),
     .editorScmRunningUnstage: ("ステージを解除中", "Unstaging"),

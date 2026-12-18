@@ -191,6 +191,10 @@ struct ThemeFonts {
   let editorSidebarTabCount = Font(Theme.Typography.editorSidebarTabCount as CTFont)
   // エディター面の PR のパネル
   let editorPrProgress = Font(Theme.Typography.editorPrProgress as CTFont)
+  // エディター面の変更タブ下部の未 push コミット
+  let editorScmUnpushedHeading = Font(Theme.Typography.editorScmUnpushedHeading as CTFont)
+  let editorScmUnpushedTitle = Font(Theme.Typography.editorScmUnpushedTitle as CTFont)
+  let editorScmUnpushedSha = Font(Theme.Typography.editorScmUnpushedSha as CTFont)
 }
 
 extension NSFont {

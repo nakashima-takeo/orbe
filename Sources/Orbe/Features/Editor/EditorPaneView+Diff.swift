@@ -46,15 +46,37 @@ extension EditorPaneView {
     list.onDividerDrag = { [weak self] left in self?.moveDiffDivider(toLeft: left) }
     list.onDividerReset = { [weak self] in self?.evenDiffSides() }
     list.headerFacts = { [weak self] key, diff, shape in self?.headerFacts(key, diff, shape) }
-    if let held = group?.editor.heldDiffList(on: .pullRequest), held.list === list,
-      case .pullRequestOverview(let state) = held.id
-    {
-      syncPullRequestOverviewList(list, of: state)
-    }
+    syncHeldDiffListBeforePresent(list)
     syncSelectionBanner(for: list)
     installBody(list.stack.view)
     list.present(fittingDiffMode, widths: diffWidths(for: list))
     list.refreshHeaders()
+  }
+
+  /// `showDiff(_:)` の `present` 直前で、裏にいる間に更新された保持済み一覧を最新のファイル列と先頭絵へ同期する。
+  func syncHeldDiffListBeforePresent(_ list: EditorDiffList) {
+    guard let session = group?.editor,
+      let held = DiffSlot.allCases.compactMap({ session.heldDiffList(in: $0) }).first(where: {
+        $0.list === list
+      })
+    else { return }
+    switch held.id {
+    case .allChanges, .section:
+      if changesListPendingSync === list {
+        changesListPendingSync = nil
+        let files = ScmBodyRules.files(of: held.id, root: scm.root, in: scm.changes)
+        if list.files != files { list.setFiles(files) }
+      }
+      list.redrawLead()
+    case .commit(let oid, let origin):
+      if commitDetails.detail(oid: oid) != nil {
+        let files = commitFileKeys(oid: oid, origin: origin)
+        if list.files != files { list.setFiles(files) }
+      }
+      list.redrawLead()
+    case .pullRequestOverview(let state):
+      syncPullRequestOverviewList(list, of: state)
+    }
   }
 
   /// 見せている差分の並びの見せ方を本体の幅に合わせる（配置の最初に呼ぶ）。面が見えていない間は見せ直さず、見えたときの
@@ -79,7 +101,6 @@ extension EditorPaneView {
     list.onDividerDrag = nil
     list.onDividerReset = nil
     list.headerFacts = nil
-    selectionScrollAmount = nil
     list.endReveal()
     list.stack.view.removeFromSuperview()
     list.dismiss()
@@ -93,13 +114,6 @@ extension EditorPaneView {
     needsLayout = true
   }
 
-  /// 選択バナー出現・消失に伴う 1 回の縦スクロール補正指示。
-  enum SelectionScrollTransition {
-    case appear(clickedY: CGFloat?)
-    case disappear
-    case reset
-  }
-
   /// 面の並びを本体の矩形（バナー表示時は上端を押し下げた矩形）に置き、必要ならスクロール補正を同一取引内で適用する。
   func layoutDiff(_ list: EditorDiffList, selectionScroll: SelectionScrollTransition? = nil) {
     let banner = selectionBannerHeight
@@ -110,98 +124,6 @@ extension EditorPaneView {
     list.stack.view.frame = diffStackRect
     applySelectionScroll(selectionScroll, for: list, previousScrollY: previousScrollY)
     list.setWidths(diffWidths(for: list))
-  }
-
-  /// 行選択バナーの SwiftUI ルート。
-  func selectionBannerRoot() -> DiffSelectionBanner {
-    DiffSelectionBanner(
-      state: selectionBanner, localization: localization, fontResolver: fontResolver,
-      onAction: { [weak self] operation in self?.diffList?.performSelectedAction(operation) },
-      onClear: { [weak self] in self?.diffList?.clearLineSelection() })
-  }
-
-  /// 操作ガターまたは選択バナーからの部分操作——期待値構築とガードを行い、破棄は常に面内確認を挟んで実行する。
-  private func stageActionDidOccur(
-    _ key: EditorDiff.Key, _ action: DiffStageAction, in list: EditorDiffList
-  ) {
-    let kind = action.operation.scmKind
-    guard let diff = list.diff(of: key) else {
-      scm.control.reportFailure(kind, cause: .git(.contentMismatch))
-      return
-    }
-    switch diff.preparePartial(action) {
-    case .notReady:
-      scm.control.reportFailure(kind, cause: .git(.contentMismatch))
-    case .rejected(let cause):
-      scm.control.reportFailure(kind, cause: cause)
-    case .ready(.stage(let request)):
-      scm.stagePartial(request)
-    case .ready(.unstage(let request)):
-      scm.unstagePartial(request)
-    case .ready(.discard(let request, let trashesFile)):
-      let content = ScmDiscardGate.partialConfirmation(
-        path: key.path, lineCount: action.lineCount, trashesFile: trashesFile,
-        language: localization.language)
-      confirm.show(content) { [weak self] in
-        self?.scm.discardPartial(request, trashesFile: trashesFile)
-      }
-    }
-  }
-
-  private func syncSelectionBanner(for list: EditorDiffList) {
-    guard let selection = list.lineSelection else { return }
-    selectionBanner.bucket = selection.bucket
-    selectionBanner.count = selection.count
-  }
-
-  /// 同一 `EditorDiffList` での行選択変化——バナー内容を更新し、空⇄非空遷移時だけスクロール補正を同期反映する。
-  /// `EditorDocument.receive()` 内の `onPlanChange` からも呼ばれるため、pane 全体の `layoutSubtreeIfNeeded()`
-  /// （末尾で `prepareBodyIfVisible()` を呼ぶ）は通さず、バナー・面の並びの枠と補正・`dock` の帯高さだけを確定させる。
-  private func diffLineSelectionDidChange(
-    in list: EditorDiffList, change: EditorDiffList.LineSelectionChange
-  ) {
-    syncSelectionBanner(for: list)
-    let transition: SelectionScrollTransition
-    switch change {
-    case .appeared(let clickedY):
-      transition = .appear(clickedY: clickedY)
-    case .cleared(let compensateScroll):
-      transition = compensateScroll ? .disappear : .reset
-    case .updated:
-      return
-    }
-    transactSurfaces { layoutDiff(list, selectionScroll: transition) }
-    layoutDock()
-  }
-
-  /// バナー出現・消失スクロール補正を `stack.view.frame` 更新直後の同一取引内で適用する。
-  private func applySelectionScroll(
-    _ transition: SelectionScrollTransition?, for list: EditorDiffList, previousScrollY: CGFloat
-  ) {
-    switch transition {
-    case .appear(let clickedY):
-      let amount: CGFloat
-      if previousScrollY > 0 {
-        let header = list.hasStickyHeaderAtTop ? Theme.Layout.editorDiffHeader : 0
-        amount =
-          clickedY.map { min(Theme.Layout.editorDiffSelectionBanner, max(0, $0 - header)) }
-          ?? Theme.Layout.editorDiffSelectionBanner
-      } else {
-        amount = 0
-      }
-      selectionScrollAmount = amount
-      if amount > 0 { list.stack.adjustScroll(by: amount) }
-    case .disappear:
-      let remembered = selectionScrollAmount
-      selectionScrollAmount = nil
-      if let remembered, remembered > 0 {
-        list.stack.adjustScroll(by: -remembered)
-      }
-    case .reset:
-      selectionScrollAmount = nil
-    case nil:
-      break
-    }
   }
 
   /// ドラッグ中の左の面の幅。境が動いたときだけ分け方を書き換え、その場で置き直す（次の描画を待たない）。
@@ -268,15 +190,21 @@ extension EditorPaneView {
     guard let group else { return }
     try group.editor.openDiff(key, returnTo: target)
     revealRow(of: key)
-    if diffAwaitingRow != nil, !key.kind.isPullRequest {
-      scm.select(nil)
+    if diffAwaitingRow != nil {
+      switch key.kind {
+      case .workingTree, .staged, .allChanges: scm.select(nil)
+      case .pullRequest, .commit: break
+      }
     }
   }
 
   /// 個別 `key` の戻り先の一覧（PR はその PR の概要の一覧、Changes はソース管理の規則）。
   func returnList(of key: EditorDiff.Key) -> DiffListID? {
-    if case .pullRequest(let state) = key.kind { return .pullRequestOverview(state) }
-    return ScmBodyRules.returnList(of: key, in: scm.changes)
+    switch key.kind {
+    case .pullRequest(let state): .pullRequestOverview(state)
+    case .commit(let commit): .commit(oid: commit.oid, origin: commit.origin)
+    case .workingTree, .staged, .allChanges: ScmBodyRules.returnList(of: key, in: scm.changes)
+    }
   }
 
   /// 一覧 `id` を本体に出す（画面は選ばない）。出せない一覧（変更の総件数が 0 件のとき）なら差分の表示を閉じる。先頭の帯は、
@@ -285,13 +213,13 @@ extension EditorPaneView {
     guard let group else { return }
     let session = group.editor
     guard ScmBodyRules.canShow(id, in: scm.changes) else {
-      session.closeDiff(on: id.screen)
+      session.closeDiff(in: id.slot)
       return
     }
     let lead: ScmListLead? =
       switch id {
-      case .allChanges, .pullRequestOverview: nil
-      case .section(let section) where session.heldDiffList(on: id.screen)?.id != id:
+      case .allChanges, .pullRequestOverview, .commit: nil
+      case .section(let section) where session.heldDiffList(in: id.slot)?.id != id:
         ScmListLead(
           section: section, changes: { [weak self] in self?.scm.changes ?? .empty },
           language: { [weak self] in self?.localization.language ?? .systemDefault },
@@ -299,6 +227,7 @@ extension EditorPaneView {
           showAll: { [weak self] in self?.openScmList(.allChanges, .browse) })
       case .section: nil
       }
+    changesListPendingSync = nil
     _ = try session.showDiffList(
       id, files: ScmBodyRules.files(of: id, root: scm.root, in: scm.changes), lead: lead)
   }
@@ -311,12 +240,22 @@ extension EditorPaneView {
       case .allChanges: false
       case .pullRequest(let state):
         pullRequest.state === state && pullRequest.reveal(file: key.path)
+      case .commit(let commit):
+        switch commit.origin {
+        case .changes: scm.commitTree.reveal(.file(oid: commit.oid, path: key.path))
+        case .pullRequest(let state):
+          pullRequest.state === state
+            && pullRequest.commitTree.reveal(.file(oid: commit.oid, path: key.path))
+        }
       }
     diffAwaitingRow = revealed ? nil : .diff(key)
   }
 
-  /// 一覧 `id` の行を左の列で選び、見える所へ送る。まだ行の組ができていなければ、できたときに選ぶ。
-  func revealListRow(_ id: DiffListID) {
+  /// 一覧 `id` の行を左の列で選び、見える所へ送る（`expands` ならコミットの行を展開してから）。まだ行の組ができていなければ、
+  /// できたときに選ぶ。グラフのコミットを待つのはグラフを読んでいる間だけで、読み終えたグラフに行が無ければ選択を外す（窓の外の
+  /// コミットを待ち続けると、後の「さらに表示」で現れたときに選択を奪う）。選べたら true。
+  @discardableResult
+  func revealListRow(_ id: DiffListID, expands: Bool = false) -> Bool {
     let revealed: Bool
     switch id {
     case .allChanges, .section:
@@ -328,8 +267,22 @@ extension EditorPaneView {
       } else {
         revealed = false
       }
+    case .commit(let oid, let origin):
+      switch origin {
+      case .changes:
+        if expands { scm.commitTree.expand(oid) }
+        revealed = scm.commitTree.reveal(.commit(oid: oid))
+        if !revealed, scm.graph != nil, !scm.isReadingGraph {
+          scm.commitTree.select(nil)
+          diffAwaitingRow = nil
+          return false
+        }
+      case .pullRequest(let state):
+        revealed = pullRequest.state === state && pullRequest.commitTree.reveal(.commit(oid: oid))
+      }
     }
-    diffAwaitingRow = revealed ? nil : .list(id)
+    diffAwaitingRow = revealed ? nil : .list(id, expands: expands)
+    return revealed
   }
 
   /// 一覧の行が揃ったら済ませる用事（本体の diff・一覧のための焦点の預かり）を、画面・面の可視性・一覧の行・worktree の
@@ -338,52 +291,96 @@ extension EditorPaneView {
   /// - 焦点を預かっていれば、一覧の状態に合わせて進める（→ `advanceListFocusHold`）。
   /// - PR の保持している一覧や個別の PR が、worktree の今の PR（答えが出ているとき）と違えば閉じる（中身が読めていれば
   ///   続けて新しい PR の概要の一覧を出し直す）。
-  /// - 開いた diff や一覧の行を待っていれば、行ができたときに選ぶ。
+  /// - 本体に出ているコミットが一覧から外れていれば、履歴（PR はその範囲）から消えたと確定したときだけ閉じる
+  ///   （→ `closeRemovedCommits`）。
+  /// - 開いた diff や一覧の行を待っていれば、行ができたときに選ぶ（グラフを読み終えて行が無ければ待ちを捨てる）。
   /// - 面が見えていて、画面が Changes で差分の表示が無く、区分の中身が今の status に追いついていれば、既定の一覧を出し、その
-  ///   見出しを選ぶ。画面が PR で差分の表示が無く、PR の中身が読めていれば、概要の一覧を出す。画面は選ばず、焦点も動かさない。
+  ///   見出しを選ぶ。画面が PR で差分の表示が無く、PR の中身が読めていれば、概要の一覧を出す。Changes のグラフタブ（git
+  ///   管理外と分かっていれば出さない）と PR のコミットタブでは先頭コミットの一覧を出し、出せたときだけ詳細を読み込んで展開する
+  ///   （読み込みの確定は本体の整合を同期で呼び戻すことがあり、一覧を出す前に読み込むと、呼び戻された整合が同じ一覧をまた
+  ///   出そうとして再入が止まらない）。画面は選ばず、焦点も動かさない。
   func reconcileWithLists() {
     advanceListFocusHold()
     guard let group else { return }
     let session = group.editor
-    let shownPullRequest: PullRequestState? =
-      if case .pullRequestOverview(let state)? = session.heldDiffList(on: .pullRequest)?.id {
-        state
-      } else if case .pullRequest(let state)? = session.diff(on: .pullRequest)?.id.kind {
-        state
-      } else {
-        nil
+    if hasPullRequestAnswer {
+      let switched = pullRequest.consumePullRequestSwitch()
+      let stale = session.pullRequestState.map { $0 !== pullRequest.state } ?? false
+      let orphaned = pullRequest.state == nil && session.diffMode(on: .pullRequest) != .primary
+      if stale || orphaned || switched, session.resetDiffs(on: .pullRequest) {
+        return
       }
-    if let state = shownPullRequest, hasPullRequestAnswer, pullRequest.state !== state {
-      session.closeDiff(on: .pullRequest)
+    }
+    if closeRemovedCommits(in: session) { return }
+    if !scm.changesArePending, let held = session.heldDiffList(in: .changes),
+      !ScmBodyRules.canShow(held.id, in: scm.changes)
+    {
+      session.closeDiff(in: .changes)
       return
     }
-    if let awaiting = diffAwaitingRow {
-      switch awaiting {
-      case .diff(let key):
-        if session.diff(on: key.kind.screen)?.id == key {
-          revealRow(of: key)
-        } else {
-          diffAwaitingRow = nil
-        }
-      case .list(let id):
-        if session.diff(on: id.screen) == nil, session.heldDiffList(on: id.screen)?.id == id {
+    reconcileAwaitingRow(in: session)
+    reconcileAutoOpenedLists(in: session)
+  }
+
+  private func reconcileAwaitingRow(in session: EditorSession) {
+    guard let awaiting = diffAwaitingRow else { return }
+    switch awaiting {
+    case .diff(let key):
+      if session.diff(in: key.kind.slot)?.id == key {
+        revealRow(of: key)
+      } else {
+        diffAwaitingRow = nil
+      }
+    case .list(let id, let expands):
+      if session.diff(in: id.slot) == nil, session.heldDiffList(in: id.slot)?.id == id {
+        revealListRow(id, expands: expands)
+      } else {
+        diffAwaitingRow = nil
+      }
+    }
+  }
+
+  private func reconcileAutoOpenedLists(in session: EditorSession) {
+    guard isFaceVisible else { return }
+    if session.screen == .changes {
+      switch session.diffMode(on: .changes) {
+      case .primary:
+        if session.diffList(in: .changes) == nil, !scm.changesArePending,
+          let id = ScmBodyRules.defaultList(scm.changes),
+          (try? showScmList(id)) != nil
+        {
           revealListRow(id)
-        } else {
-          diffAwaitingRow = nil
+        }
+      case .commits:
+        if session.diffList(in: .changesCommit) == nil, scm.isManaged != false,
+          let first = scm.graph?.commits.first,
+          (try? showCommitList(oid: first.oid, origin: .changes)) != nil
+        {
+          commitDetails.load(first.oid)
+          scm.commitTree.expand(first.oid)
+          revealListRow(.commit(oid: first.oid, origin: .changes))
         }
       }
     }
-    if isFaceVisible, session.screen == .changes, session.diffList(on: .changes) == nil,
-      !scm.changesArePending, let id = ScmBodyRules.defaultList(scm.changes),
-      (try? showScmList(id)) != nil
-    {
-      revealListRow(id)
-    }
-    if isFaceVisible, session.screen == .pullRequest, session.diffList(on: .pullRequest) == nil,
-      let state = pullRequest.state, state.content != nil,
-      (try? showPullRequestOverviewList(of: state)) != nil
-    {
-      revealListRow(.pullRequestOverview(state))
+    if session.screen == .pullRequest {
+      switch session.diffMode(on: .pullRequest) {
+      case .primary:
+        if session.diffList(in: .pullRequest) == nil,
+          let state = pullRequest.state, state.content != nil,
+          (try? showPullRequestOverviewList(of: state)) != nil
+        {
+          revealListRow(.pullRequestOverview(state))
+        }
+      case .commits:
+        if session.diffList(in: .pullRequestCommit) == nil,
+          let state = pullRequest.state, let first = state.content?.commits.first,
+          (try? showCommitList(oid: first.oid, origin: .pullRequest(state))) != nil
+        {
+          commitDetails.load(first.oid)
+          pullRequest.commitTree.expand(first.oid)
+          revealListRow(.commit(oid: first.oid, origin: .pullRequest(state)))
+        }
+      }
     }
   }
 

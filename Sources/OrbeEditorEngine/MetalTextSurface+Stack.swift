@@ -5,8 +5,8 @@ import OrbeEditorCore
 /// もので、載せ外しで付いて行かない。並びから外した面は描かれず、位置を持たない。選択と undo は載せ外しで変わらない。
 extension MetalTextSurface {
   /// 面の並び `next` に載せる（nil なら外す）。ほかの並びに載っている面を載せるのは呼び手の誤り。出す前の状態は、
-  /// 移る前の置き場で出す。外した面は描かれず、見えている範囲が空になる（大きさは最後に受けたまま——同じ幅の
-  /// 並びへ載せ直すとき、折り返し直さない）。行き先の外観（外した面はアプリの外観）が配色を解いた外観と違えば解き直す。
+  /// 移る前の置き場で出す。外した面は描かれず、見えている範囲が空になる（大きさと配色は最後に受けたまま——同じ幅の
+  /// 並びへ載せ直すとき、折り返し直さない）。載せるとき、行き先の外観が配色を解いた外観と違えば解き直す。
   func move(to next: MetalSurfaceStack?) {
     guard next !== stack else { return }
     precondition(next == nil || stack == nil, "ほかの並びに載っている面は、外してから載せる")
@@ -21,7 +21,7 @@ extension MetalTextSurface {
       viewport = .empty
       delegate?.surfaceDidChangeViewport(self)
     }
-    if appearance.name != resolvedAppearance { appearanceDidChange() }
+    if next != nil, appearance.name != resolvedAppearance { appearanceDidChange() }
   }
 
   /// 置き場が渡す配置 `placing` を置く（俯瞰を描くかと、上端の帯の高さ）。

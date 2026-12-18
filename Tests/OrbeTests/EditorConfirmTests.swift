@@ -11,7 +11,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか。「キャンセル」や幕の押下で、取り返しのつかない破棄が走る。行の「破棄」を続けて押した 2 回目が、
 /// 出たばかりの確認の「破棄」に当たって破棄が走る。閉じた後も面の上の連打の押下が捨てられ続ける。確認の裏のバー・左の列・
-/// 本体が押せて、確認を出したまま別の操作が走る。閉じた後も面が押せない。幕の裏で ⌘⇧B などのエディターのキーが働く。
+/// 本体が押せて、確認を出したまま別の操作が走る。閉じた後も面が押せない。幕の裏で ⌘B などのエディターのキーが働く。
 /// 確認を出した後に cd・画面の切り替え・⌘E が起きても確認が残り、前の根のファイルを捨てる「破棄」が押せる。フォーカスが
 /// 外へ移っても確認が残り、幕の裏へ打鍵が届く。esc の後や、フォーカスが窓へ落ちた後に、フォーカスがどこにも無い。⌥ で
 /// 透かしても幕が端末を覆う、透かし終えても確認が見えないまま押下とキーを受け続ける。VoiceOver で確認が出たことが分からず、
@@ -142,31 +142,63 @@ final class EditorConfirmTests: OrbeTestCase {
     XCTAssertEqual(recorder.clickCounts, [1, 2], "閉じた後は、面の上の連打の押下が届く")
   }
 
-  /// 確認が出ている間、⌘ つきのエディターのキー（⌘⇧B）やブラウザ専用 4 キー（⌘L・⌘J・⌘⇧O・⌘⌥I）は消費して
-  /// 何もせず、窓のキー（⌘W）は窓へ渡す。確認が無ければ、同じ ⌘⇧B は左の列を開閉する。
+  /// 確認が出ている間でも、確認を覆う最前面ビュー上や ⌥ 透かし中の連打（クリックの数が 2 以上）は
+  /// 背後の確認が奪わず、最前面ビューや窓（`onWillLeftMouseDown`）へそのまま届く。
+  func testWhileShownARepeatedPressOnAFrontViewOrWhilePeekingIsNotDropped() throws {
+    let hosted = try host()
+    let pane = hosted.pane
+    let window = try XCTUnwrap(hosted.window as? OrbeWindow)
+    placeOffscreen(window)
+    show(hosted)
+
+    let point = NSPoint(x: pane.bounds.midX, y: pane.bounds.midY)
+    let windowPoint = pane.convert(point, to: nil)
+    var windowCounts: [Int] = []
+    window.onWillLeftMouseDown = { event in
+      windowCounts.append(event.clickCount)
+      return nil
+    }
+
+    // 対の前提: 確認自身が最前面の座標では連打の 2 回目を遮断する。
+    try click(pane, at: point, count: 2)
+    XCTAssertEqual(windowCounts, [], "前提: 確認が最前面の座標では連打を遮断する")
+
+    // 1. 確認 host を覆う最前面ビュー上の連打は遮断されず届く。
+    let overlay = PressRecorder(frame: hosted.tab.group.view.bounds)
+    hosted.tab.group.view.addSubview(overlay)
+    XCTAssertTrue(window.contentView?.hitTest(windowPoint) === overlay, "前提: 最前面ビューが hitTest を受ける")
+    try click(overlay, at: NSPoint(x: overlay.bounds.midX, y: overlay.bounds.midY), count: 2)
+    XCTAssertEqual(overlay.clickCounts, [2], "最前面ビュー上の連打は確認に奪われず届く")
+    overlay.removeFromSuperview()
+
+    // 2. 透かし中（GroupFacesView が最前面）は確認と重なる座標の連打も遮断されず窓へ届く。
+    hosted.tab.group.view.show(.peek, animated: false)
+    XCTAssertTrue(hosted.confirm.isShown, "前提: 透かし中も確認は閉じず維持される")
+    XCTAssertTrue(
+      window.contentView?.hitTest(windowPoint) === hosted.tab.group.view,
+      "前提: 透かし中は器が最前面で hitTest を受ける")
+    windowCounts.removeAll()
+    try click(pane, at: point, count: 2)
+    XCTAssertEqual(windowCounts, [2], "透かし中の連打は確認に奪われず窓へ届く")
+  }
+
+  /// 確認が出ている間、⌘ つきのエディターのキー（⌘B）は消費して何もせず、窓のキー（⌘W）は窓へ渡す。
+  /// 確認が無ければ、同じ ⌘B は左の列を開閉する。
   func testWhileShownTheEditorsCommandKeysDoNothingAndTheWindowsKeysPassOn() throws {
     let hosted = try host()
     let pane = hosted.pane
     var commands: [WindowCommand] = []
     hosted.tab.group.onWindowCommand = { commands.append($0) }
-    let commandShiftB = NSEvent.key("B", [.command, .shift])
+    let commandB = NSEvent.key("b")
     let before = pane.sidebar.isOpen
-    XCTAssertTrue(pane.performKeyEquivalent(with: commandShiftB))
+    XCTAssertTrue(pane.performKeyEquivalent(with: commandB))
     let toggled = pane.sidebar.isOpen
-    XCTAssertNotEqual(toggled, before, "前提: 確認が無ければ ⌘⇧B は左の列を開閉する")
+    XCTAssertNotEqual(toggled, before, "前提: 確認が無ければ ⌘B は左の列を開閉する")
 
     show(hosted)
-    XCTAssertTrue(pane.performKeyEquivalent(with: commandShiftB), "⌘⇧B は消費する")
-    XCTAssertEqual(pane.sidebar.isOpen, toggled, "確認の間の ⌘⇧B は左の列を開閉しない")
-    for event in [
-      NSEvent.key("l"), NSEvent.key("j"),
-      NSEvent.key("O", [.command, .shift]), NSEvent.key("i", [.command, .option]),
-    ] {
-      XCTAssertTrue(
-        pane.performKeyEquivalent(with: event),
-        "確認の間のブラウザ所有キー \(event.charactersIgnoringModifiers ?? "") は無動作消費する")
-    }
-    XCTAssertTrue(commands.isEmpty, "エディター・ブラウザ所有キーは窓へ渡らない")
+    XCTAssertTrue(pane.performKeyEquivalent(with: commandB), "⌘B は消費する")
+    XCTAssertEqual(pane.sidebar.isOpen, toggled, "確認の間の ⌘B は左の列を開閉しない")
+    XCTAssertTrue(commands.isEmpty, "エディター所有キーは窓へ渡らない")
     XCTAssertTrue(hosted.confirm.isShown)
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("w")))
     XCTAssertEqual(commands, [.closeTab], "⌘W は窓へ渡る")

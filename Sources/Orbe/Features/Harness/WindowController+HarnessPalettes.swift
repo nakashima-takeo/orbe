@@ -131,10 +131,10 @@ extension WindowController {
     return true
   }
 
-  /// 開いているポップオーバーが紐付いた workspace・タブ・面（`.tab`）から離れたか、全面ブラウザに覆われたら閉じる。
+  /// 開いているポップオーバーが紐付いた workspace・タブ・面（`.tab`）から離れたら閉じる。
   func dismissHarnessPalettesIfDetached() {
     guard let binding = openHarnessPopoverBinding else { return }
-    if browserMode != .full, case .tab(let active) = presentation,
+    if case .tab(let active) = presentation,
       active.id == binding.tabId, current.id == binding.workspaceId
     {
       return
@@ -217,8 +217,7 @@ extension WindowController {
   }
 
   private func harnessPopoverStream(for tab: WorkspaceTab) -> HarnessStreamModel? {
-    guard !model.overlay.isModal, browserMode != .full,
-      case .tab(let active) = presentation, active === tab
+    guard !model.overlay.isModal, case .tab(let active) = presentation, active === tab
     else { return nil }
     return tab.harnessBody?.hostView.streamModel
   }

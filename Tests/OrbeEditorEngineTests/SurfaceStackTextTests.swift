@@ -262,29 +262,24 @@ final class SurfaceStackTextTests: EngineTestCase {
     XCTAssertNotEqual(unfocused, plain, "焦点が外れても選択の地自体は残る")
   }
 
-  /// 高さの変わらない絵の描き直しは、絵の材料だけを更新して区画の列を置き直さず、高さが変われば区画の列と下の区画位置を更新する。
+  /// 高さの変わらない絵の描き直しは、絵の材料だけを更新して区画を描画スレッドへ渡し直さず、高さが変われば、その区画だけを
+  /// 渡し直して下の区画の位置を更新する。
   func testRedrawingAPictureOfTheSameHeightKeepsTheSectionList() throws {
     let h = try hosted()
-    let bufferAddress = {
-      h.stack.place.box.read { $0.sections.withUnsafeBufferPointer(\.baseAddress) }
-    }
-    let initialAddress = bufferAddress()
     let before = try h.stack.pixelShot()
     h.lead.hovered = true
     h.stack.redrawZone(h.lead)
+    XCTAssertEqual(h.stack.unplaced, [], "高さが同じ描き直しは区画を渡し直さない")
     h.stack.flush()
-    XCTAssertEqual(bufferAddress(), initialAddress, "高さが同じ描き直しは区画の列を置き直さない")
     XCTAssertEqual(h.stack.geometry.top(1), 100, accuracy: 0.001)
     XCTAssertNotEqual(try h.stack.pixelShot().bytes, before.bytes, "絵の描画自体は更新される")
 
     h.lead.showsBody = false
     h.stack.redrawZone(h.lead)
+    XCTAssertEqual(h.stack.unplaced, [0], "高さが変わった絵の区画だけを渡し直す")
     h.stack.flush()
+    XCTAssertEqual(h.stack.unplaced, [], "出せば渡し終える")
     XCTAssertEqual(h.stack.geometry.top(1), 60, accuracy: 0.001, "高さが変われば下の区画の位置が詰まる")
-    let updatedHeight: Double? = h.stack.place.box.read { material in
-      if case .picture(let h)? = material.sections.first?.body { h } else { nil }
-    }
-    XCTAssertEqual(updatedHeight, 60, "区画の列も新しい高さで更新される")
   }
 
   /// 見出しの選べる文を選んだままスクロールして見出しが近くの区画から外れると、選択が解けて主が面へ戻る。

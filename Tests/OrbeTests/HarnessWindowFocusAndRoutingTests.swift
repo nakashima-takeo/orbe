@@ -68,7 +68,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
   }
 
   /// 接続完了（初回接続中 → `.live`）は `ownsKeyRouting && firstResponder === hostView` のときのみ
-  /// 入力欄へ自動着地し、オーバーレイ表示中・右シートブラウザ焦点中は焦点を奪わない。
+  /// 入力欄へ自動着地し、オーバーレイ表示中・非焦点状態（タブ改名欄焦点中）は焦点を奪わない。
   /// タブ閉鎖時は `focusTarget` と中断アームタイマーが確実に解放される。
   func testLiveLandingRespectsOwnsKeyRoutingAndDetachClearsFocusTargetAndTimers() throws {
     let dir = TestScratch.caseDir.path
@@ -78,7 +78,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
       wc.finalizeHarnessForTermination()
     }
 
-    try verifyLiveLandingBlockedDuringOverlayAndRightSheet(wc: wc, window: window, dir: dir)
+    try verifyLiveLandingBlockedDuringOverlayAndUnfocusedHost(wc: wc, window: window, dir: dir)
 
     // 2. 前面＋hostView 焦点中の接続完了（初回接続中 → .live の入力可能化）は入力欄へ自動着地する。
     let tab2 = try openUnconnectedHarnessTab(in: wc, dir: dir)
@@ -123,7 +123,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     XCTAssertFalse(stream2.composer.isInterruptArmed, "閉鎖時に中断タイマーを解除する")
   }
 
-  private func verifyLiveLandingBlockedDuringOverlayAndRightSheet(
+  private func verifyLiveLandingBlockedDuringOverlayAndUnfocusedHost(
     wc: WindowController,
     window: OrbeWindowFake,
     dir: String
@@ -156,33 +156,36 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     wc.dismissHelp()
     flush(window)
 
-    // 1b. 右シートブラウザ焦点中の接続完了も遅延マウント着地後に焦点を奪わない。
-    let tabSheet = try openUnconnectedHarnessTab(in: wc, dir: dir)
-    let bodySheet = try XCTUnwrap(tabSheet.harnessBody)
-    let streamSheet = try XCTUnwrap(bodySheet.hostView.streamModel)
+    // 1b. overlay == .none でもタブ改名欄へ焦点がある状態での接続完了は焦点を奪わない。
+    let tabRename = try openUnconnectedHarnessTab(in: wc, dir: dir)
+    let bodyRename = try XCTUnwrap(tabRename.harnessBody)
+    let streamRename = try XCTUnwrap(bodyRename.hostView.streamModel)
     flush(window)
-    wc.setBrowserMode(.sheet, animated: false, focusingBrowser: true)
-    XCTAssertFalse(bodySheet.hostView.focusIsInside, "前提: 右シートブラウザへ焦点がある")
-    let hubSheet = try Support.awaitMain {
+    wc.beginTabRename()
+    pumpMain(
+      until: { window.firstResponder is NSTextView && !bodyRename.hostView.focusIsInside },
+      timeout: Support.timeout, "前提: タブ改名欄へ焦点がある")
+    let renameEditor = try XCTUnwrap(window.firstResponder)
+    let hubRename = try Support.awaitMain {
       try await wc.harnessHubRegistry.openNew(
         Support.makeOptions(
-          conversationId: bodySheet.conversationId.uuidString, cwd: dir,
+          conversationId: bodyRename.conversationId.uuidString, cwd: dir,
           workspaceId: wc.current.id, workspaceRootPath: dir,
           store: wc.harnessConversationStore))
     }
-    bodySheet.attachHub(hubSheet)
+    bodyRename.attachHub(hubRename)
     pumpMain(
       until: {
         window.contentView?.layoutSubtreeIfNeeded()
-        return streamSheet.focusCoordinator.composerTextView?.window != nil
+        return streamRename.focusCoordinator.composerTextView?.window != nil
       },
-      timeout: Support.timeout, "右シート焦点中の composer がマウントされる")
+      timeout: Support.timeout, "タブ改名中の composer がマウントされる")
     nextTurn()
     XCTAssertFalse(
-      window.firstResponder === streamSheet.focusCoordinator.composerTextView,
-      "右シートブラウザ焦点中の接続完了では入力欄へ焦点を奪わない")
-    XCTAssertTrue(wc.browserWasFocused)
-    wc.setBrowserMode(.closed, animated: false)
+      window.firstResponder === streamRename.focusCoordinator.composerTextView,
+      "タブ改名欄焦点中の接続完了では入力欄へ焦点を奪わない")
+    XCTAssertTrue(window.firstResponder === renameEditor, "改名欄の焦点が保たれる")
+    wc.statusModel.onCancelRename()
     flush(window)
   }
 
@@ -213,7 +216,6 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     let window = OrbeWindowFake()
     window.isKey = true
     let wc = WindowController(window: window)
-    wc.browserView.reduceMotion = true
     return (wc, window)
   }
 

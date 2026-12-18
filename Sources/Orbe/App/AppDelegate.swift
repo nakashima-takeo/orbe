@@ -171,7 +171,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     BackgroundRuns.shared.stopAll()
     windowController?.settleTaskPaletteEditing()
     windowController?.settleSettingsPaletteEditing()
-    windowController?.stopBrowserSession(flushingActiveTab: true)
     MainActor.assumeIsolated { windowController?.finalizeHarnessForTermination() }
     windowController?.flushSave()
   }

@@ -220,7 +220,7 @@ extension EditorPaneView {
   /// 本体の個別の差分の区画に、面の並びが描いている、表示できない理由の一文（描いていなければ nil）。
   var diffNotice: L10nKey? {
     guard let key = diff?.id, let stack = diffList?.stack as? MetalSurfaceStack,
-      let index = stack.indexByID[AnyHashable(key)],
+      let index = stack.index(of: AnyHashable(key)),
       case .picture(let entry) = stack.sections[index].body
     else { return nil }
     return (entry.zone as? DiffNoticeZone)?.key
@@ -231,7 +231,7 @@ extension EditorPaneView {
   /// 本体の個別の差分の見出しが描いている値（本体が個別の差分でなければ nil）。値の元が変わったときに描き直されなければ、
   /// 前の値のまま。
   var diffHeader: DiffHeaderValue? {
-    diff.flatMap { diffList?.headers[$0.id]?.value }
+    diff.flatMap { diffList?.header(of: $0.id)?.value }
   }
 }
 

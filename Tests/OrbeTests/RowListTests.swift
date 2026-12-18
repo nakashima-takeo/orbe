@@ -174,10 +174,12 @@ final class RowListTests: OrbeTestCase {
     press(x: 13, y: 1.5 * rowHeight, count: 1)
     XCTAssertTrue(hosted.window.firstResponder === list, "押すと焦点を取る")
     press(x: 13, y: 2.5 * rowHeight, count: 1)
+    press(x: 150, y: 0.5 * rowHeight, count: 1)
     press(x: 150, y: 0.5 * rowHeight, count: 2)
     press(x: 190, y: 3.5 * rowHeight, count: 1)
     press(x: 20, y: 4.5 * rowHeight, count: 1)  // 最後の行の下の空き
-    XCTAssertEqual(hosted.source.clicks, ["click 1", "click 2", "double 0", "press 3 0"])
+    XCTAssertEqual(
+      hosted.source.clicks, ["click 1", "click 2", "click 0", "double 0", "press 3 0"])
   }
 
   /// 選べる行の無い源の列は焦点を受けず（AppKit は押された view が受けるなら押下の前に焦点を移す）、列の押下でも焦点を

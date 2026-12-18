@@ -327,7 +327,7 @@ extension WindowController {
   ) throws {
     let dest = group(forKey: effectiveKey, in: workspace, excluding: tab)
     try MainActor.assumeIsolated {
-      if dest?.editor.diff(on: key.kind.screen)?.id == key { return }
+      if dest?.editor.diff(in: key.kind.slot)?.id == key { return }
       guard editorSurfaces.makeStack(.thumbs) != nil,
         editorSurfaces.make() != nil,
         editorSurfaces.makeStack(.document) != nil

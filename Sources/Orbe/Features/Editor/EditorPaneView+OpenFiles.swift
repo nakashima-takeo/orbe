@@ -19,12 +19,25 @@ extension EditorPaneView {
     itemList.contentDidChange()
   }
 
-  /// 今の項目の一覧を開けるか（Changes で変更ファイルが 0 件の間は 0 行の空一覧を出さない）。
+  /// 今の項目の一覧を開けるか（Changes で変更ファイルが 0 件の間や、Changes グラフの空・失敗コミットは 0 行の一覧を出さない。
+  /// PR コミットは「PR の概要へ戻る」行を常に置くため 0 件・読み込み中・失敗でも開ける）。
   private func canOpenList(_ item: EditorShellModel.CurrentItem) -> Bool {
     switch item {
     case .file: true
-    case .diff(let subject): subject.key.kind.isPullRequest || !scm.changes.all.isEmpty
-    case .list(let id): id.screen == .pullRequest || !scm.changes.all.isEmpty
+    case .diff(let subject):
+      switch subject.key.kind {
+      case .pullRequest: true
+      case .workingTree, .staged, .allChanges: !scm.changes.all.isEmpty
+      case .commit(let commit):
+        commit.origin.screen == .pullRequest || commitDetails.hasFiles(oid: commit.oid)
+      }
+    case .list(let id):
+      switch id {
+      case .pullRequestOverview: true
+      case .allChanges, .section: !scm.changes.all.isEmpty
+      case .commit(let oid, let origin):
+        origin.screen == .pullRequest || commitDetails.hasFiles(oid: oid)
+      }
     }
   }
 

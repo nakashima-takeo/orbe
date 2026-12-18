@@ -251,7 +251,7 @@ final class EditorItemListTests: OrbeTestCase {
     XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView)
   }
 
-  /// 上バーの項目ボタン座標の押下はボタン自身が露出していれば閉じないが、Z=2 オーバーレイが重なっているときは
+  /// 上バーの項目ボタン座標の押下はボタン自身が露出していれば閉じないが、前面オーバーレイが重なっているときは
   /// `hitTest` により `.outsidePress` で閉じて本文へ焦点を戻す。
   func testAPressOnItemButtonCoveredByOverlayClosesTheItemList() throws {
     let hosted = try host()
@@ -269,7 +269,7 @@ final class EditorItemListTests: OrbeTestCase {
     let overlay = NSView(frame: hosted.window.contentView?.bounds ?? .zero)
     hosted.window.contentView?.addSubview(overlay)
     pane.pressWillArrive(.mouse(.leftMouseDown, at: buttonPoint, in: hosted.window))
-    XCTAssertFalse(hosted.itemList.isOpen, "Z=2 オーバーレイに覆われた項目ボタン座標の押下は閉じる")
+    XCTAssertFalse(hosted.itemList.isOpen, "前面オーバーレイに覆われた項目ボタン座標の押下は閉じる")
     XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView)
   }
 

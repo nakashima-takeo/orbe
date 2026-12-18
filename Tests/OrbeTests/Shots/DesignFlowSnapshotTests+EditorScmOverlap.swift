@@ -121,21 +121,19 @@ extension DesignFlowSnapshotTests {
   private static func scrollOverlap(_ pane: EditorPaneView, root: String, to path: String) {
     let key = EditorDiff.Key(root: root, path: path, kind: .allChanges)
     guard let list = pane.diffList, let stack = list.stack as? MetalSurfaceStack,
-      let index = stack.indexByID[AnyHashable(key)]
+      let index = stack.index(of: AnyHashable(key))
     else { return XCTFail("区画 \(path) が無い") }
     let y = stack.geometry.top(index)
     stack.place.scroll.commit(
       ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, position: SIMD2(0, y)))
-    for surface in stack.mounted { surface.refreshViewport() }
-    stack.refreshSections()
+    stack.place.scrollDidAdvance()
     settleOverlap(pane)
     // 上の区画の高さが確定して位置がずれた場合はもう一度頭へ合わせる。
     let aligned = stack.geometry.top(index)
     if abs(aligned - y) > 0.5 {
       stack.place.scroll.commit(
         ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, position: SIMD2(0, aligned)))
-      for surface in stack.mounted { surface.refreshViewport() }
-      stack.refreshSections()
+      stack.place.scrollDidAdvance()
       settleOverlap(pane)
     }
   }

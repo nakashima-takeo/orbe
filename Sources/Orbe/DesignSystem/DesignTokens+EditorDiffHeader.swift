@@ -2,11 +2,13 @@ import AppKit
 
 /// 差分のファイルの見出し（`DiffHeaderZone`）のトークン。
 extension Theme.Typography {
-  /// 差分のファイルの見出しのパス（mono 12。ファイル名は semibold）・状態の字（mono 10.5 semibold）・追加と削除の行数（mono 11）。
+  /// 差分のファイルの見出しのパス（mono 12。ファイル名は semibold）・状態の字（mono 10.5 semibold）・追加と削除の行数（mono 11）・
+  /// コミット個別の戻りボタンの短縮 SHA（mono 11.5）。
   static let editorDiffHeaderPath = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   static let editorDiffHeaderName = NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold)
   static let editorDiffHeaderBadge = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
   static let editorDiffHeaderLines = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+  static let editorDiffHeaderBackSha = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
 }
 
 extension Theme.Layout {

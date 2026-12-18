@@ -79,8 +79,9 @@ extension GitRepo {
     case first
   }
 
-  private struct NumstatFile {
+  struct NumstatFile: Equatable {
     let path: String?
+    let originalPath: String?
     let counts: GitLineCounts
     let isBinary: Bool
   }
@@ -263,32 +264,43 @@ extension GitRepo {
     return lines
   }
 
-  /// `--numstat -z` の出力の、ファイルごとの行数と新しい側のパス（UTF-8 として読めなければ nil）。1 件は
+  /// `--numstat -z` の出力の、ファイルごとの行数と新しい側・元の側のパス（UTF-8 として読めなければ nil）。1 件は
   /// `<追加>\t<削除>\t<パス>\0`、rename・copy は `<追加>\t<削除>\t\0<元のパス>\0<パス>\0`。バイナリのファイルは 2 欄とも
   /// `-` で、0 と数える。読めなければ nil。
-  private static func parseNumstat(_ data: Data) -> [NumstatFile]? {
+  static func parseNumstat(_ data: Data) -> [NumstatFile]? {
+    var tokens = data.split(separator: 0, omittingEmptySubsequences: false)[...]
+    if tokens.last?.isEmpty == true { tokens = tokens.dropLast() }
+    return parseNumstat(tokens)
+  }
+
+  /// NUL 分割済みの `--numstat -z` トークン列を解析する（末尾の空要素は呼び手側で除いて渡す）。
+  static func parseNumstat(_ tokens: ArraySlice<Data>) -> [NumstatFile]? {
     func count(_ field: Data) -> (value: Int, isBinary: Bool)? {
       guard let text = String(bytes: field, encoding: .utf8) else { return nil }
       if text == "-" { return (0, true) }
       guard let value = Int(text) else { return nil }
       return (value, false)
     }
-    var tokens = data.split(separator: 0, omittingEmptySubsequences: false)[...]
-    if tokens.last?.isEmpty == true { tokens = tokens.dropLast() }
+    var remaining = tokens
     var files: [NumstatFile] = []
-    while let token = tokens.popFirst() {
+    while let token = remaining.popFirst() {
       let fields = token.split(separator: 0x09, maxSplits: 2, omittingEmptySubsequences: false)
       guard fields.count == 3, let added = count(fields[0]), let deleted = count(fields[1]) else {
         return nil
       }
       var path = fields[2]
+      var originalPath: String?
       if path.isEmpty {
-        guard tokens.popFirst() != nil, let renamed = tokens.popFirst() else { return nil }
+        guard let original = remaining.popFirst(), let renamed = remaining.popFirst() else {
+          return nil
+        }
+        originalPath = String(bytes: original, encoding: .utf8)
         path = renamed
       }
       files.append(
         NumstatFile(
           path: String(bytes: path, encoding: .utf8),
+          originalPath: originalPath,
           counts: GitLineCounts(added: added.value, deleted: deleted.value),
           isBinary: added.isBinary || deleted.isBinary))
     }

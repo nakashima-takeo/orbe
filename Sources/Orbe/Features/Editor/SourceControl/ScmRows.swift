@@ -9,12 +9,12 @@ enum ScmSection: Hashable, CaseIterable {
   /// この区分の差分の種類（ステージ済みは HEAD と index、変更は index と作業ツリー）。
   var diffKind: EditorDiff.Kind { self == .staged ? .staged : .workingTree }
 
-  /// 差分の種類 `kind` に当たる区分（すべての変更・PR の差分は nil）。
+  /// 差分の種類 `kind` に当たる区分（すべての変更・PR・コミットの差分は nil）。
   init?(_ kind: EditorDiff.Kind) {
     switch kind {
     case .staged: self = .staged
     case .workingTree: self = .changes
-    case .allChanges, .pullRequest: return nil
+    case .allChanges, .pullRequest, .commit: return nil
     }
   }
 
@@ -126,7 +126,7 @@ struct ScmChanges {
     case .allChanges: allSetKey
     case .section(.staged): stagedSetKey
     case .section(.changes): changesSetKey
-    case .pullRequestOverview: 0
+    case .pullRequestOverview, .commit: 0
     }
   }
 
@@ -164,10 +164,13 @@ struct ScmChanges {
     let entry: GitStatus.Entry
   }
 
-  /// status から 2 区分と合わせた列を作る（裏で呼ぶ）。
+  /// status から 2 区分と合わせた列を作る（裏で呼ぶ）。パスは Swift の文字列にそろえ、行と差分のキーで同じ文字列を共有する
+  /// （→ `EditorDiff.Key`）。
   static func build(_ status: GitStatus) -> ScmChanges {
     let entries = status.entries.compactMap { path, entry -> IndexedEntry? in
       guard entry.isConflicted || entry.staged != nil || entry.unstaged != nil else { return nil }
+      var path = path
+      path.makeContiguousUTF8()
       return IndexedEntry(key: FileNameOrder.PathKey(path), path: path, entry: entry)
     }.sorted { FileNameOrder.comparePaths($0.key, $1.key) == .orderedAscending }
     var staged: [File] = []

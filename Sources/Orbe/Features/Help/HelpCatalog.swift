@@ -1,7 +1,7 @@
 import Foundation
 
 /// ⌘H ヘルプの静的カタログ（ショートカット一覧・キーボード物理配列・チップ記号）。worktree パレットとタブ追加メニューのキーヒントもここから引く。
-/// Orbe が割り当てるキー（`Keybindings`）の行は命令を持つ。行のキーがその命令を返すこと、⌘・⌘⇧・⌘⌥ で押して命令を返す
+/// Orbe が割り当てるキー（`Keybindings`）の行は命令を持つ。行のキーがその命令を返すこと、⌘・⌘⇧ で押して命令を返す
 /// キーにはどれも行があること（意図して載せない従のキーはテストの許可一覧に挙げる）はテストが守る。手で棚卸しするのは命令を持たない行
 /// （メニュー・libghostty の既定・面の中のキー〔エディター面のソース管理のメッセージ欄・画面の循環の ⌃Tab / ⌃⇧Tab〕・
 /// 修飾のジェスチャ〔⌘⌘・⌥ の長押し〕）だけ。
@@ -36,9 +36,6 @@ enum HelpCatalog {
         Row(
           key: "⌘E", label: .helpShortcutToggleEditorFace, action: .toggleEditorFace,
           combo: ["cmd", "e"]),
-        Row(
-          key: "⌘B", label: .helpShortcutToggleBrowser, action: .toggleBrowser,
-          combo: ["cmd", "b"]),
         // ⌥ だけの長押し。⌘⌘ と同じく画面に書けないジェスチャなので、ここに載せる。combo は ⌥ 単独（修飾のみの combo は
         // ⌘⌘ とこの 2 行）。
         Row(key: "⌥", label: .helpShortcutPeekTerminal, action: nil, combo: ["opt"]),
@@ -46,8 +43,8 @@ enum HelpCatalog {
           key: "⌘S", label: .helpShortcutSaveDocument, action: .saveDocument,
           combo: ["cmd", "s"]),
         Row(
-          key: "⌘⇧B", label: .helpShortcutToggleEditorSidebar, action: .toggleEditorSidebar,
-          combo: ["cmd", "shift", "b"]),
+          key: "⌘B", label: .helpShortcutToggleEditorSidebar, action: .toggleEditorSidebar,
+          combo: ["cmd", "b"]),
         Row(
           key: "⌘P", label: .helpShortcutToggleEditorItemList, action: .toggleEditorItemList,
           combo: ["cmd", "p"]),
@@ -126,22 +123,6 @@ enum HelpCatalog {
           key: "⌘-", label: .helpShortcutFontSmaller, action: .decreaseFontSize,
           combo: ["cmd", "-"]),
         Row(key: "⌘0", label: .helpShortcutFontReset, action: .resetFontSize, combo: ["cmd", "0"]),
-      ]),
-    Group(
-      title: .helpCatBrowser,
-      rows: [
-        Row(
-          key: "⌘L", label: .helpShortcutBrowserFocusAddressBar, action: .browserFocusAddressBar,
-          combo: ["cmd", "l"]),
-        Row(
-          key: "⌘J", label: .helpShortcutBrowserDownloads, action: .browserDownloads,
-          combo: ["cmd", "j"]),
-        Row(
-          key: "⌘⇧O", label: .helpShortcutBrowserOpenExternal, action: .browserOpenExternal,
-          combo: ["cmd", "shift", "o"]),
-        Row(
-          key: "⌘⌥I", label: .helpShortcutBrowserToggleConsole, action: .browserToggleConsole,
-          combo: ["cmd", "opt", "i"]),
       ]),
   ]
 

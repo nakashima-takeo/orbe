@@ -8,7 +8,7 @@ import SwiftUI
 struct PrPanelView: View {
   let panel: PrPanel
   let list: RowList<PrListSource>
-  let commitList: RowList<PrCommitListSource>
+  let commitList: RowList<CommitListSource>
   /// フォーカスを本体の行き先へ移す（空の絞り込みの欄の esc）。
   let focusBody: () -> Void
   @Environment(\.chromeFontResolver) private var fontResolver
@@ -51,9 +51,9 @@ struct PrPanelView: View {
         .padding(.horizontal, Theme.Space.beat)
         .padding(.bottom, Theme.Space.step)
     }
-    PrListHost(
+    RowListHost(
       list: list, rowsVersion: panel.rowsVersion, selection: panel.selection,
-      emoji: fontResolver.emojiFont, wantsFocus: panel.focusRequest
+      emoji: fontResolver.emojiFont, wantsFocus: panel.filesFocusRequest
     )
     .onChange(of: l10n.language, initial: true) { _, language in
       guard list.list.source.language != language else { return }
@@ -62,18 +62,9 @@ struct PrPanelView: View {
     }
   }
 
-  /// コミットの列。相対の時刻は、出している間だけ 1 分ごとに描き直す。
+  /// コミットの列（Changes のグラフと共有の `CommitListHost`）。
   private var commits: some View {
-    TimelineView(.everyMinute) { timeline in
-      PrCommitListHost(
-        list: commitList, version: panel.commitsVersion, now: timeline.date,
-        emoji: fontResolver.emojiFont)
-    }
-    .onChange(of: l10n.language, initial: true) { _, language in
-      guard commitList.list.source.language != language else { return }
-      commitList.list.source.language = language
-      commitList.list.reloadRows()
-    }
+    CommitListHost(list: commitList, model: panel.commitTree)
   }
 }
 
@@ -88,7 +79,7 @@ private struct PrPanelTabs: View {
       items: [
         .init(tab: .files, title: l10n.string(.editorPrFiles), count: content.files.count),
         .init(tab: .commits, title: l10n.string(.editorPrCommits), count: content.commitCount),
-      ], selected: panel.tab, select: panel.show
+      ], selected: panel.tab, select: panel.onSelectTab
     ) { EmptyView() }
   }
 }
@@ -195,51 +186,6 @@ private struct PrProgress: View {
     }
     .padding(.horizontal, 12)
     .padding(.bottom, 10)
-  }
-}
-
-/// PR のパネルの変更ファイルの列を SwiftUI に載せる。
-private struct PrListHost: NSViewRepresentable {
-  let list: RowList<PrListSource>
-  let rowsVersion: Int
-  let selection: PrRowID?
-  let emoji: NSFont?
-  let wantsFocus: Bool
-
-  func makeNSView(context: Context) -> RowList<PrListSource> { list }
-
-  func sizeThatFits(_ proposal: ProposedViewSize, nsView: RowList<PrListSource>, context: Context)
-    -> CGSize?
-  {
-    proposal.replacingUnspecifiedDimensions()
-  }
-
-  func updateNSView(_ list: RowList<PrListSource>, context: Context) {
-    list.update(
-      rowsVersion: rowsVersion, selection: selection, emoji: emoji, wantsFocus: wantsFocus)
-  }
-}
-
-/// PR のパネルのコミットの列を SwiftUI に載せる。版に今の分を混ぜ、1 分ごとに見えている行を描き直す。
-private struct PrCommitListHost: NSViewRepresentable {
-  let list: RowList<PrCommitListSource>
-  let version: Int
-  let now: Date
-  let emoji: NSFont?
-
-  func makeNSView(context: Context) -> RowList<PrCommitListSource> { list }
-
-  func sizeThatFits(
-    _ proposal: ProposedViewSize, nsView: RowList<PrCommitListSource>, context: Context
-  ) -> CGSize? {
-    proposal.replacingUnspecifiedDimensions()
-  }
-
-  func updateNSView(_ list: RowList<PrCommitListSource>, context: Context) {
-    var hasher = Hasher()
-    hasher.combine(version)
-    hasher.combine(Int(now.timeIntervalSinceReferenceDate / 60))
-    list.update(rowsVersion: hasher.finalize(), selection: nil, emoji: emoji, wantsFocus: false)
   }
 }
 

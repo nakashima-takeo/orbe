@@ -3,10 +3,11 @@ import Metal
 import OrbeEditorCore
 import QuartzCore
 
-/// 面の並びの置き場の 1 コマ。置き場の鍵の中で、置き場の材料を読み、このコマの位置を読み、載っている全部の面の材料から
-/// 区画の高さを読み、見えている区画の面の材料を引き取る——1 コマが読む高さと材料の組は、main の 1 回の出す前か後のどちらかに
-/// 揃う。面はそれぞれの描く矩形（左右の面は区画の左右）に置いて区画の中身の縦の範囲に切り取り、絵だけの区画・境の線・見出し
-/// （上端に留まっていないもの → 留まっているものと影）・つまみをその上に、同じ符号化に積んで 1 回で出す。
+/// 面の並びの置き場の 1 コマ。置き場の鍵の中で、置き場の材料を読んで区画の列の変化を引き取り、このコマの位置を読み、面を持つ
+/// 区画の面の材料から区画の高さを読み、見えている区画の面の材料を引き取る——1 コマが読む高さと材料の組は、main の 1 回の
+/// 出す前か後のどちらかに揃う。面はそれぞれの描く矩形（左右の面は区画の左右）に置いて区画の中身の縦の範囲に切り取り、
+/// 絵だけの区画・境の線・見出し（上端に留まっていないもの → 留まっているものと影）・つまみをその上に、同じ符号化に積んで
+/// 1 回で出す。
 extension Renderer {
   /// 面の並びの置き場の刻み。置き場の材料・スクロールの状態・最後に描いた面の材料・点滅・つまみと面の俯瞰の濃さのどれも
   /// 変わらなければ描かない。文書の形の面の本文か配色がまだ無い間も描かない。
@@ -14,9 +15,9 @@ extension Renderer {
     let place = tick.place
     let clock = tick.clock
     let target = tick.target
-    let material = place.box.read { $0 }
+    let material = receive(place)
     guard material.visible, material.size.width > 0, material.size.height > 0,
-      documentReady(material)
+      documentReady(place, material)
     else {
       pause(place, clock)
       return
@@ -51,12 +52,11 @@ extension Renderer {
   }
 
   /// 文書の形の並びに載っている面の本文と配色が在るか（つまみの並びと、面が載っていない文書の形の並びは true）。
-  func documentReady(_ material: PlaceMaterial) -> Bool {
-    guard material.overview == .document, case .surface(let id)? = material.sections.first?.body,
+  func documentReady(_ place: PlaceSlot, _ material: PlaceMaterial) -> Bool {
+    guard material.overview == .document, case .surface(let id)? = place.sections.first?.body,
       let slot = slot(id)
     else { return true }
-    let surface = slot.material.read()
-    return surface.content != nil && surface.palette != nil
+    return slot.material.read { $0.content != nil && $0.palette != nil }
   }
 
   /// 次につまみか面の俯瞰が消え始める時刻（最後に描いた面のうち俯瞰を描く面と、並びのつまみのうち、最も早いもの）。
@@ -274,9 +274,9 @@ extension Renderer {
     _ place: PlaceSlot, at time: Double, pipelines: PipelineGate.Pipelines,
     background: MTLClearColor?
   ) -> CGImage? {
-    let material = place.box.read { $0 }
+    let material = receive(place)
     let (width, height) = Self.pixelSize(size: material.size, scale: material.scale)
-    guard width > 0, height > 0, documentReady(material),
+    guard width > 0, height > 0, documentReady(place, material),
       let texture = snapshotTexture(width: width, height: height),
       let commands = queue.makeCommandBuffer()
     else { return nil }

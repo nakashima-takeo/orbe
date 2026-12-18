@@ -51,6 +51,12 @@ extension UntrustedLinkTests {
     }
   }
 
+  /// ローカルの `.html` ファイルはテキストとしてエディタで開く。
+  func testLocalHTMLOpensInEditor() throws {
+    let html = try makeFile("sample.html", Data("<h1>hi</h1>\n".utf8))
+    XCTAssertEqual(fileDecision(html), .allow(.text(canonical(html))))
+  }
+
   /// VS Code 系のワークスペースは、中身がテキストでもエディタに渡さず確認を求める（エディタが中のタスクを
   /// 自動実行しうる）。
   func testEditorWorkspaceRequiresConfirmation() throws {

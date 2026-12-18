@@ -8,13 +8,13 @@ import XCTest
 @MainActor
 extension SettingsPaletteTests {
 
-  /// root は絞り込み入力欄あり（filter）。クエリ空なら全 31 行（スコープ＋5 セクション見出し＋22 設定＋起動コマンド＋既定モデル＋言語）を出す。
+  /// root は絞り込み入力欄あり（filter）。クエリ空なら全 30 行（スコープ＋5 セクション見出し＋21 設定＋起動コマンド＋既定モデル＋言語）を出す。
   func testRootHasFilterFieldAndShowsAllRowsWhenEmpty() {
     let p = model()
     XCTAssertTrue(p.render.fieldVisible, "root に絞り込み入力欄が出る")
     XCTAssertTrue(p.render.fieldIsFilter, "filter 入力欄＝← を onLeft（行操作）へ回す")
     XCTAssertEqual(
-      p.render.rows.count, 31, "クエリ空なら全行（スコープ＋5 見出し＋22 設定＋起動コマンド＋既定モデル＋言語）")
+      p.render.rows.count, 30, "クエリ空なら全行（スコープ＋5 見出し＋21 設定＋起動コマンド＋既定モデル＋言語）")
     XCTAssertEqual(p.render.selected, rootRow(.fontSize), "初期選択は先頭設定行のフォントサイズ")
   }
 
@@ -39,7 +39,7 @@ extension SettingsPaletteTests {
     XCTAssertEqual(p.render.rows.count, 3)
     p.render.query = ""
     p.render.onQueryChange()
-    XCTAssertEqual(p.render.rows.count, 31, "クエリを消すと全行へ戻る")
+    XCTAssertEqual(p.render.rows.count, 30, "クエリを消すと全行へ戻る")
     XCTAssertEqual(p.render.selected, 0, "クエリ消去後はスコープ行へ戻る")
   }
 
@@ -85,7 +85,7 @@ extension SettingsPaletteTests {
     p.render.onActivate()  // テーマサブへ潜る
     p.render.onLeft()  // ← で root へ戻る
     XCTAssertEqual(p.render.query, "", "戻ると絞り込みは消える")
-    XCTAssertEqual(p.render.rows.count, 31, "全行へ戻る")
+    XCTAssertEqual(p.render.rows.count, 30, "全行へ戻る")
     XCTAssertEqual(p.render.selected, themeIdx, "潜ったテーマ行へ選択を復元（スコープ行 0 でない）")
     XCTAssertTrue(p.render.rows[themeIdx].label.contains("テーマ"))
   }

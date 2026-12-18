@@ -6,7 +6,7 @@ import Foundation
 /// `L10nTable+Attention.swift`＋`L10nTable+WorktreePalette.swift`＋`L10nTable+ClosedAgents.swift`＋
 /// `L10nTable+Tasks.swift`＋`L10nTable+Automation.swift`＋`L10nTable+Secretary.swift`＋`L10nTable+Board.swift`＋
 /// `L10nTable+PullRequest.swift`＋`L10nTable+SourceControl.swift`＋`L10nTable+ItemList.swift`＋
-/// `L10nTable+Explorer.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Browser.swift`＋`L10nTable+Diff.swift`＋
+/// `L10nTable+Explorer.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Diff.swift`＋
 /// `L10nTable+Harness.swift`＋`L10nTable+HarnessInteraction.swift`＋`L10nTable+HarnessSettings.swift`＋
 /// `L10nTable+HarnessCatalog.swift`＋`L10nTable+HarnessAdapters.swift`＋
 /// `L10nTable+HarnessAdapterErrors.swift`）を `table` が結合する。
@@ -27,7 +27,6 @@ enum L10n {
     .merging(sourceControlTable) { a, _ in a }
     .merging(explorerTable) { a, _ in a }
     .merging(tabAddMenuTable) { a, _ in a }
-    .merging(browserTable) { a, _ in a }
     .merging(diffTable) { a, _ in a }
     .merging(harnessTable) { a, _ in a }
     .merging(harnessInteractionTable) { a, _ in a }

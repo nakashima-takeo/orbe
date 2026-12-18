@@ -351,6 +351,9 @@ final class MaterialBox: Sendable {
 
   func read() -> FrameMaterial { state.withLock { $0 } }
 
+  /// 鍵の中で、材料の一部だけを読む（材料を丸ごと写さない）。
+  func read<T>(_ body: (FrameMaterial) -> T) -> T { state.withLockUnchecked { body($0) } }
+
   /// 描画スレッドが読み、まだ受け取っていない本文の編集と打鍵を引き取る。
   func take() -> FrameMaterial {
     state.withLock {

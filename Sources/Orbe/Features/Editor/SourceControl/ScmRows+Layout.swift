@@ -1,12 +1,10 @@
 import Foundation
 import OrbeEditorCore
 
-/// グラフの先頭のブランチの行の中身。
+/// 上のバーのブランチ名の札に出す名前。
 struct ScmBranch: Equatable {
   /// ブランチ名（detached なら HEAD の短い sha。初回コミット前の detached は無い）。
   let label: String
-  /// 先行/遅れ（upstream があり数が分かるときだけ）。
-  let divergence: GitStatus.Divergence?
 
   init?(_ branch: GitStatus.Branch?) {
     guard let branch else { return nil }
@@ -17,7 +15,6 @@ struct ScmBranch: Equatable {
     } else {
       return nil
     }
-    divergence = branch.upstream?.divergence
   }
 }
 
@@ -146,32 +143,5 @@ struct ScmLayout {
     case .file(let section, let file): return .file(section, file.path)
     case .note: return nil
     }
-  }
-}
-
-/// グラフの列の行の組——先頭のブランチの行・コミット・さらに表示。ブランチが無ければ空（グラフのタブに行を出さない）。高々数百行
-/// なので、グラフかブランチが変わった時点で main で作る（変更の組の裏の組み立てには相乗りしない——グラフだけの変化で
-/// 数万行の変更の組を作り直さない）。
-struct ScmGraphLayout: Equatable {
-  enum Item: Equatable {
-    case branch(ScmBranch)
-    /// コミット（`isFirst` / `isLast` は縦の線の端）。
-    case commit(GitGraphCommit, isFirst: Bool, isLast: Bool)
-    case more
-  }
-
-  let items: [Item]
-
-  static let empty = ScmGraphLayout(items: [])
-
-  static func build(branch: ScmBranch?, graph: GitCommitGraph?) -> ScmGraphLayout {
-    guard let branch else { return .empty }
-    let commits = graph?.commits ?? []
-    var items: [Item] = [.branch(branch)]
-    for (offset, commit) in commits.enumerated() {
-      items.append(.commit(commit, isFirst: offset == 0, isLast: offset == commits.count - 1))
-    }
-    if graph?.hasMore == true { items.append(.more) }
-    return ScmGraphLayout(items: items)
   }
 }

@@ -2,24 +2,24 @@ import AppKit
 import OrbeEditorCore
 import simd
 
-/// 出した区画の列——区画の id・描画スレッドへ渡した区画（見えている先頭を保つずらしに使う面を引く）・上端。
+/// 出した区画の列——区画の列を丸ごと置いた版と区画の版・区画の id・見えている先頭を保つずらしに使う面の番号（面を持つ区画
+/// だけ。区画の番号で引く）・上端と高さ。
 struct CommittedSections {
-  /// 出したときの、区画の上端と高さの覚えの鍵（→ `MetalSurfaceStack.geometryKey`）と、区画の列を丸ごと置いた版。
-  let key: [Int]
   let list: Int
-  let ids: [AnyHashable]
-  let sections: [PlaceSection]
-  let geometry: StackGeometry
+  let sections: Int
+  let ids: [StackSectionID]
+  let anchorSurfaces: [Int: Int]
+  var geometry = CommittedGeometry()
 }
 
 /// 出す前の、並びに置いた位置——一瞬で置く位置か、区画の中の目的地へなめらかに送る頼み。
-enum PendingPosition {
+enum PendingPosition: Equatable {
   case instant(SIMD2<Double>)
   case glide(PendingGlide)
 }
 
 /// 出す前の、なめらかに送る目的地——横の位置と、区画 `id` の上端から `offset` 下の縦の位置と、送る動き。
-struct PendingGlide {
+struct PendingGlide: Equatable {
   var x: Double
   let id: AnyHashable
   var offset: Double
@@ -108,7 +108,7 @@ extension MetalSurfaceStack {
   private func resolvedGlideTarget(
     id: AnyHashable, offset: Double, delta: Double, limits: LimitsUpdate
   ) -> GlideTarget? {
-    guard let index = indexByID[id] else { return nil }
+    guard let index = index(of: id) else { return nil }
     let top = geometry.top(index)
     let y = limits.clampY(top + offset + delta)
     return GlideTarget(id: id, offset: delta != 0 ? y - top : offset, committedY: y)
@@ -129,73 +129,20 @@ extension MetalSurfaceStack {
   /// 着いたか止まったか、区画が列から消えたなめらかな送りの目的地を捨てる。
   func pruneGlideTarget(at t: Double) {
     guard let target = glideTarget else { return }
-    if !place.scroll.isGliding(at: t) || indexByID[target.id] == nil { glideTarget = nil }
+    if !place.scroll.isGliding(at: t) || index(of: target.id) == nil { glideTarget = nil }
   }
 
-  /// 進行中および出す前のなめらかな送りを今の位置で止める。
+  /// 進行中および出す前のなめらかな送りを今の位置で止める。止めたか、出す前の送りの頼みを捨てたときだけ、位置が変わった後の
+  /// 道を通す（打鍵のたびに呼ばれる）。
   func stopGlide() {
     let now = CACurrentMediaTime()
     let hadPending = hasPendingGlide
     if hadPending { pendingPosition = nil }
     glideTarget = nil
-    let stopped = place.scroll.stopGlide(at: now)
-    if stopped || hadPending {
-      if stopped { place.wake() }
-      place.refreshScrolledViewports()
-    }
+    let stopped = place.stopGlide(at: now)
+    if stopped { place.wake() }
+    if stopped || hadPending { place.syncAfterPositionChange() }
     notifyGlideEndedIfNeeded(at: now)
-  }
-
-  /// 載っている面 `surface` から見た今の位置と範囲——縦の位置は並びの位置から区画の上端を引いたもの（面の範囲に収めない。
-  /// 面が見えている範囲より下に在れば負）、横の位置は並びの横の位置（折り返す面は 0）、範囲は面自身の範囲（見えている大きさは
-  /// 面の本文の幅と、並びの高さから帯の高さを引いた高さ）。俯瞰を描く面の範囲は、横の範囲の端が並びと同じになる最も長い
-  /// 行の幅も持つ。出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置（`applyingPendingPlace` が真のとき。取引の
-  /// 中で面が置いた位置を含む）を当てた値。
-  func scrollState(of surface: MetalTextSurface, at t: Double, applyingPendingPlace: Bool = true)
-    -> (position: SIMD2<Double>, limits: ScrollPhysics.Limits)
-  {
-    let (shown, top) = shownState(
-      of: surface, at: t, applyingPendingPlace: applyingPendingPlace)
-    var limits = ScrollPhysics.Limits()
-    (surface.pending.limits ?? surface.stackedLimits)?.apply(to: &limits)
-    if surface.arrangement.placing.drawsOverview {
-      limits.longestLine = shown.limits.longestLine - shown.limits.viewport.x + limits.viewport.x
-    }
-    let position = shown.position
-    return (SIMD2(limits.wraps ? 0 : position.x, position.y - top), limits)
-  }
-
-  /// 載っている面 `surface` の見えている範囲を出す縦の位置——並びの位置を並びの範囲に収めてから、区画の上端を引いたもの
-  /// （端を越えて見せている間も、端への戻りの間も、端の位置で数える）。出す前の値を当てるのは `scrollState` と同じ。
-  func viewportY(of surface: MetalTextSurface, at t: Double) -> Double {
-    let (shown, top) = shownState(of: surface, at: t, applyingPendingPlace: true)
-    return shown.limits.clampedY(shown.position) - top
-  }
-
-  /// 今見せている並びの位置と並びの範囲（出す前の、並びの範囲・見えている先頭を保つずらし・置いた位置——取引の中で面
-  /// `surface` が置いた位置を含む——を当てた値）と、面の区画の上端。
-  private func shownState(
-    of surface: MetalTextSurface, at t: Double, applyingPendingPlace: Bool
-  ) -> (shown: (position: SIMD2<Double>, limits: ScrollPhysics.Limits), top: Double) {
-    let top = top(of: surface) ?? 0
-    let shift = anchorShift(at: t)
-    let currentLimits = limits()
-    let pending =
-      applyingPendingPlace
-      ? resolveScroll(at: t, shift: shift, limits: currentLimits).position : nil
-    var placed = pending
-    if let request = surface.transaction?.scrollTo, !request.isEmpty {
-      let now = place.scroll.peek(
-        at: t, shift: shift, limits: currentLimits, place: pending
-      ).position
-      let p = surface.position(
-        request, over: SIMD2(now.x, now.y - top),
-        lineCount: surface.currentContent?.text.lineCount ?? 1)
-      placed = SIMD2(p.x, p.y + top)
-    }
-    let shown = place.scroll.peek(
-      at: t, shift: shift, limits: currentLimits, place: placed)
-    return (shown, top)
   }
 
   /// 位置 `p`（載っている面 `surface` の座標）を、並びの範囲に収める。
@@ -211,7 +158,7 @@ extension MetalSurfaceStack {
     let index = indexBySurface[ObjectIdentifier(surface)]
     let top = index.map { geometry.top($0) } ?? 0
     if let glide, let index {
-      placeGlide(PendingGlide(x: p.x, id: sections[index].id, offset: p.y, glide: glide))
+      placeGlide(PendingGlide(x: p.x, id: sectionIDs[index].id, offset: p.y, glide: glide))
     } else {
       placePosition(SIMD2(p.x, p.y + top))
     }
@@ -240,7 +187,7 @@ extension MetalSurfaceStack {
     guard let index = indexBySurface[ObjectIdentifier(surface)],
       sections[index].anchorSurface === surface
     else { return }
-    let id = sections[index].id
+    let id = sectionIDs[index].id
     if case .glide(var pending) = pendingPosition, pending.id == id, pending.offset > 0 {
       pending.offset = max(0, pending.offset + shift(pending.offset))
       pendingPosition = .glide(pending)
@@ -249,17 +196,6 @@ extension MetalSurfaceStack {
       target.offset = max(0, target.offset + shift(target.offset))
       glideTarget = target
     }
-  }
-
-  /// 出す前のずらし・範囲・置いた位置・相対縦補正量を当てた、今の並びの位置。
-  var shownPosition: SIMD2<Double> {
-    let t = CACurrentMediaTime()
-    let shift = anchorShift(at: t)
-    let currentLimits = limits()
-    let resolved = resolveScroll(at: t, shift: shift, limits: currentLimits)
-    return place.scroll.peek(
-      at: t, shift: shift, limits: currentLimits, place: resolved.position
-    ).position
   }
 
   /// PageUp・PageDown——並びの見えている高さ（上端に留まった帯の下から数える）から 1 行を残した量ずつ。
@@ -314,36 +250,53 @@ extension MetalSurfaceStack {
   /// 超えたら、区画の下端）。基準の
   /// 区画が列から消えたら、すぐ後ろに在った区画（無ければすぐ前）の頭を上端に置く。
   func anchorShift(at t: Double) -> Double {
-    guard let committed, !committed.ids.isEmpty else { return 0 }
+    anchor(at: t, geometry: geometry).shift
+  }
+
+  /// 出した——今の区画の列と上端と高さを、見えている先頭を保つずらしの起点として覚える（区画の id は列の id をそのまま
+  /// 覚え、基準の面は区画が変わったときだけ集め直す）。
+  func commitSections() {
+    _ = geometry
+    let anchors =
+      committed.flatMap { $0.sections == sectionsRevision ? $0.anchorSurfaces : nil }
+      ?? committedAnchorSurfaces()
+    committed = CommittedSections(
+      list: listRevision, sections: sectionsRevision, ids: sectionIDs, anchorSurfaces: anchors)
+  }
+
+  /// 面を持つ区画の、見えている先頭を保つずらしに使う面の番号（区画の番号で引く）。
+  private func committedAnchorSurfaces() -> [Int: Int] {
+    var anchors: [Int: Int] = [:]
+    for surface in mounted {
+      guard let index = indexBySurface[ObjectIdentifier(surface)],
+        sections[index].anchorSurface === surface
+      else { continue }
+      anchors[index] = surface.id
+    }
+    return anchors
+  }
+
+  /// 区画の上端と高さ `now` での見えている先頭を保つずらしと、そのずらしに「見えている先頭の行を保つずらし」を足した面（足して
+  /// いなければ nil）。
+  func anchor(at t: Double, geometry now: StackGeometry) -> (
+    shift: Double, surface: MetalTextSurface?
+  ) {
+    guard let committed, !committed.ids.isEmpty else { return (0, nil) }
     let y = place.scroll.peek(at: t, shift: 0, limits: nil, place: nil).position.y
     let old = committed.geometry
-    let anchor = min(old.sections(from: y, to: y).lowerBound, committed.ids.count - 1)
-    let now = geometry
+    let anchor = min(old.section(at: y, now: now), committed.ids.count - 1)
     let same = committed.list == listRevision ? anchor : indexByID[committed.ids[anchor]]
     if let index = same {
-      var offset = y - old.top(anchor)
+      let offset = y - old.top(anchor, now: now)
       if let surface = sections[index].anchorSurface,
-        committed.sections[anchor].anchorSurface == surface.id
+        committed.anchorSurfaces[anchor] == surface.id
       {
-        offset += surface.pending.shift
-      } else {
-        offset = min(offset, now.height(of: index))
+        return (now.top(index) + offset + surface.pending.shift - y, surface)
       }
-      return now.top(index) + offset - y
+      return (now.top(index) + min(offset, now.height(of: index)) - y, nil)
     }
     let after = committed.ids[(anchor + 1)...].lazy.compactMap { self.indexByID[$0] }.first
     let before = committed.ids[..<anchor].reversed().lazy.compactMap { self.indexByID[$0] }.first
-    return ((after ?? before).map { now.top($0) } ?? 0) - y
-  }
-}
-
-extension PlaceSection {
-  /// 見えている先頭を保つずらしに使う面の番号（→ `MetalSurfaceStack.Section.anchorSurface`）。
-  var anchorSurface: Int? {
-    switch body {
-    case .surface(let surface): surface
-    case .pair(_, let right): right
-    case .none, .picture, .space: nil
-    }
+    return (((after ?? before).map { now.top($0) } ?? 0) - y, nil)
   }
 }

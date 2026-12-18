@@ -33,6 +33,38 @@ extension EditorDiffList {
     schedulePreparing()
   }
 
+  /// 区画 `key` の差分 1 つを手放して作り直す（新しい側の文書を捨てたとき）。個別で作り直せなければ false。
+  func remake(_ key: EditorDiff.Key) -> Bool {
+    guard let diff = prepared[key] else { return true }
+    var clearedSelection = false
+    var succeeded = true
+    surfaces.transact {
+      if lineSelection?.key == key {
+        lineSelection = nil
+        clearedSelection = true
+      }
+      progressCache[key] = nil
+      perform {
+        prepared[key] = nil
+        unsettled.insert(key)
+        pendingDetach.append(diff)
+      }
+      if shape == .single {
+        if let next = try? makeDiff(key) {
+          perform { attach(next, key) }
+        } else {
+          succeeded = false
+        }
+      } else {
+        perform { update() }
+      }
+      if clearedSelection {
+        onLineSelectionChange?(.cleared(compensateScroll: false))
+      }
+    }
+    return succeeded
+  }
+
   /// 手放しを保留している差分を同期で後始末する（区画の置き直し直後・トランザクション確定前と `close()` で呼ぶ）。
   func drainPendingDetach() {
     while !pendingDetach.isEmpty {
@@ -117,7 +149,7 @@ extension EditorDiffList {
     let wasCollapsed = isCollapsed(key)
     perform {
       if wasCollapsed {
-        states[key, default: SectionState()].collapsed = false
+        setCollapsedState(false, of: key)
         unsettled.insert(key)
       }
       revealing = key
@@ -179,10 +211,8 @@ extension EditorDiffList {
   func attach(_ diff: EditorDiff, _ key: EditorDiff.Key) {
     diff.isListed = shape == .files
     diff.isAtTop = { [weak self] in self?.stack.visibleSections.first == AnyHashable(key) }
-    if let state = states[key] { diff.folding = state.folding }
-    diff.onFoldsOpen = { [weak self] folding in
-      self?.states[key, default: SectionState()].folding = folding
-    }
+    if let folding = foldings[key] { diff.folding = folding }
+    diff.onFoldsOpen = { [weak self] folding in self?.foldings[key] = folding }
     diff.onPresentationChange = { [weak self] in self?.diffDidChange() }
     diff.onPlanChange = { [weak self] in self?.diffPlanDidChange(key) }
     diff.currentLineSelection = { [weak self] in self?.lineSelection }
@@ -200,9 +230,22 @@ extension EditorDiffList {
     diff.onRevealSurface = { [weak self] surface in
       self?.stack.focusBody(of: surface)
     }
+    if let comments = diff.comments {
+      comments.stack = stack
+      comments.writes = commentWrites(of: key)
+    }
     prepared[key] = diff
     if watching { diff.beginWatching() }
     if let mode = presented { diff.present(mode) }
+  }
+
+  /// 区画 `key` のコメントの書き込みの見せ方（無ければ作る）。帯が届いたとき区画を畳んでいれば開く。
+  private func commentWrites(of key: EditorDiff.Key) -> PrCommentWrites {
+    if let writes = commentWrites[key] { return writes }
+    let writes = PrCommentWrites()
+    writes.onBand = { [weak self] in self?.commentBandDidArrive(in: key) }
+    commentWrites[key] = writes
+    return writes
   }
 
   /// 手放した差分 1 つ `diff` の後始末——見せるのをやめさせ、知らせを解き、セッションへ知らせる（区画の中身から外した後に呼ぶ）。
@@ -219,6 +262,7 @@ extension EditorDiffList {
     diff.onFoldsOpen = nil
     diff.onRevealFail = nil
     diff.onRevealSurface = nil
+    diff.comments?.stack = nil
     onRelease?(diff)
   }
 

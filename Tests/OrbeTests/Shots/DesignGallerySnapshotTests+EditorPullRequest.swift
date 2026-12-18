@@ -72,7 +72,7 @@ extension DesignGallerySnapshotTests {
       overview.view, size: size, name: "editor_pr_focus.png", dir: dir,
       until: { overview.isReady && overview.isDiffReady })
     overview.pane.toggleSidebar()
-    overview.panel.show(.commits)
+    overview.pane.selectPullRequestTab(.commits)
     try writePNG(
       overview.view, size: size, name: "editor_pr_commits.png", dir: dir,
       until: { overview.isReady && overview.isDiffReady })

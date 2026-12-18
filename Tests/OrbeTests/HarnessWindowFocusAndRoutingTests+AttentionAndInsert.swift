@@ -6,8 +6,8 @@ import XCTest
 @testable import Orbe
 
 /// `⌘⌘` Attention ジャンプ後の確認ドック着地維持（`dismissPalette()` → 次 tick `reconfirmFocusNextTick()`）、
-/// 問い合わせ全解消時の入力欄復帰、入力欄焦点中の `⌥↑↓`/`⌃O` と `⌘B` 右シート `OptionHold` 整合、
-/// および `u11` 入力挿入公開口（右シートブラウザ焦点譲渡・前置重複防止・非対象面ガード）を守る。
+/// 問い合わせ全解消時の入力欄復帰、入力欄焦点中の `⌥↑↓`/`⌃O`、
+/// および `u11` 入力挿入公開口（パレット閉鎖後着地・前置重複防止・非対象面ガード）を守る。
 extension HarnessWindowFocusAndRoutingTests {
   /// `⌘⌘` Attention パレットから子セッションの待ち行を選ぶと、対象セッション切替・該当問い合わせ選択・
   /// 確認ドック着地が行われ、パレット閉鎖後の次 tick `reconfirmFocusNextTick()` でも入力欄へ奪い返されない。
@@ -96,9 +96,8 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertFalse(stream.focusCoordinator.pendingComposerFocus, "着地後は遅延着地要求を解除する")
   }
 
-  /// 入力欄焦点中でも非変換時の `⌥↑` / `⌥↓` ターンジャンプと `⌃O` 全ログ開閉が動作し、
-  /// `⌘B` 右シート表示中の `OptionHold` 透かしとも不整合なく動作する。
-  func testComposerFocusedTurnJumpExpandAllAndOptionHoldSheetIntegration() throws {
+  /// 入力欄焦点中でも非変換時の `⌥↑` / `⌥↓` ターンジャンプと `⌃O` 全ログ開閉が動作し、入力欄へ文字を漏らさない。
+  func testComposerFocusedTurnJumpAndExpandAll() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, _, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
@@ -137,28 +136,12 @@ extension HarnessWindowFocusAndRoutingTests {
     deliverKeyDown(.key("o", .control), to: window)
     XCTAssertTrue(stream.expandAllLogs, "入力欄焦点中でも ⌃O で全ログ開閉できる")
     XCTAssertEqual(composer.string, "", "ショートカットが入力欄へ文字を漏らさない")
-
-    // ⌘B 右シート表示（非焦点）＋ OptionHold 透かし成立中も入力欄焦点を維持しターンジャンプが通る。
-    wc.setBrowserMode(.sheet, animated: false, focusingBrowser: false)
-    let option = OptionHoldDriver(wc)
-    option.hold()
-    XCTAssertTrue(wc.browserPeeking)
-    XCTAssertTrue(window.firstResponder === composer, "右シート透かし中も入力欄焦点を維持")
-
-    deliverKeyDown(.key(down, .option), to: window)
-    let jumpDuringSheet = try XCTUnwrap(stream.sessionStates["s1"]?.scrollRequest)
-    XCTAssertGreaterThan(jumpDuringSheet.serial, secondJump.serial)
-
-    option.send([])
-    XCTAssertFalse(wc.browserPeeking, "⌥ 解除で透かしが張り付かず解除される")
-    XCTAssertTrue(window.firstResponder === composer)
   }
 
   /// `WindowController.canInsertIntoActiveHarnessComposer` / `insertIntoActiveHarnessComposer(_:)` は
-  /// 入力できないハーネス（初回接続中）・全面ブラウザ・他面では `false` を返し、0 ターン目ドラフトでは受け付け、
-  /// 右シートブラウザ焦点後のパレット経由挿入でも
-  /// `yieldBrowserToUnderlay` により次 tick でハーネス入力欄へ着地し、重複前置を防ぐ。
-  func testU11InsertIntoActiveHarnessComposerGuardsAndYieldsRightSheetBrowserFocus() throws {
+  /// 入力できないハーネス（初回接続中）・他面では `false` を返し、0 ターン目ドラフトでは受け付け、
+  /// パレット経由挿入後は閉鎖後の次 tick でハーネス入力欄へ着地し、重複前置を防ぐ。
+  func testU11InsertIntoActiveHarnessComposerGuardsAndLandsFocusAfterPaletteDismiss() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, harnessTab, _, stream, _) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
@@ -175,7 +158,7 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout)
     let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
 
-    // 1. ガード検証: 端末タブ・エディター・全面ブラウザでは false。
+    // 1. ガード検証: 端末タブ・エディターでは false。
     wc.select(.tab(wc.current.tabs[0]))
     XCTAssertFalse(wc.canInsertIntoActiveHarnessComposer)
     XCTAssertFalse(wc.insertIntoActiveHarnessComposer("/plan "))
@@ -186,17 +169,10 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertFalse(wc.insertIntoActiveHarnessComposer("/plan "))
     wc.toggleEditorFace()
 
-    wc.setBrowserMode(.full, animated: false, focusingBrowser: true)
-    XCTAssertFalse(wc.canInsertIntoActiveHarnessComposer, "全面ブラウザ表示中は false")
-    XCTAssertFalse(wc.insertIntoActiveHarnessComposer("/plan "))
-
-    // 2. 右シートブラウザ焦点中 → 設定パレット → 挿入 → パレット閉鎖 → 次 tick でハーネス入力欄へ着地。
-    wc.setBrowserMode(.sheet, animated: false, focusingBrowser: true)
-    XCTAssertTrue(wc.browserWasFocused, "前提: 右シートブラウザへ焦点記憶がある")
+    // 2. 設定パレット表示中 → 挿入 → パレット閉鎖 → 次 tick でハーネス入力欄へ着地。
     wc.showSettingsPalette()
-    XCTAssertTrue(wc.canInsertIntoActiveHarnessComposer, "右シート時は true")
+    XCTAssertTrue(wc.canInsertIntoActiveHarnessComposer)
     XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/plan "))
-    XCTAssertFalse(wc.browserWasFocused, "yieldBrowserToUnderlay が右シート焦点記憶を下層へ譲る")
     wc.dismissPalette()
     flush(window)
     nextTurn()
@@ -204,7 +180,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
     XCTAssertTrue(
       window.firstResponder === composer,
-      "パレット閉鎖＋次 tick 再確定後に右シートへ戻らずハーネス入力欄へ着地する")
+      "パレット閉鎖＋次 tick 再確定後にハーネス入力欄へ着地する")
     XCTAssertEqual(stream.composer.draft, "/plan ")
 
     // 3. 非空前置・重複前置防止・Undo 可能。

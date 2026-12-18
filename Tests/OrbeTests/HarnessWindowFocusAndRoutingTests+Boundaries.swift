@@ -200,9 +200,9 @@ extension HarnessWindowFocusAndRoutingTests {
     verifyUnregisterIdentityGuards()
   }
 
-  /// `overlay == .none` かつ右シートブラウザ焦点中での `insertIntoActiveHarnessComposer` が
+  /// `overlay == .none` かつ非焦点状態での `insertIntoActiveHarnessComposer` が
   /// `focusSelection()` により実焦点を入力欄へ移すことを守る。
-  func testInsertIntoComposerWithOverlayNoneYieldsRightSheetFocus() throws {
+  func testInsertIntoComposerWithOverlayNoneFocusesComposer() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, _, _, stream, _) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
@@ -219,16 +219,14 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout)
     let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
 
-    wc.setBrowserMode(.sheet, animated: false, focusingBrowser: true)
+    window.makeFirstResponder(nil)
     XCTAssertEqual(wc.model.overlay, .none)
-    XCTAssertTrue(wc.browserWasFocused)
     XCTAssertFalse(window.firstResponder === composer)
 
     XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/review "))
-    XCTAssertFalse(wc.browserWasFocused)
     XCTAssertTrue(
       window.firstResponder === composer,
-      "overlay == .none かつ右シート焦点中でも focusSelection により実焦点が入力欄へ移る")
+      "overlay == .none かつ非焦点状態でも focusSelection により実焦点が入力欄へ移る")
     XCTAssertEqual(stream.composer.draft, "/review ")
   }
 

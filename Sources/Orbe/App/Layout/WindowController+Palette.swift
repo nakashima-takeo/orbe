@@ -13,11 +13,6 @@ extension WindowController {
           pendingAdapterRetryTab = nil
         }
       }
-      if model.overlay != .none {
-        browserView.prepareForHostOverlay()
-      }
-      syncBrowserFocusVisual()
-      syncBrowserAppleHandoffActivity()
     }
     syncHarnessPopoverTracking()
   }
@@ -44,7 +39,6 @@ extension WindowController {
     if AppStatePersistence.load()?.preferredLanguage == nil {
       showLanguageSelect { [weak self] in
         self?.prepareHomeFolder()
-        self?.syncBrowserDefaultFreeSpaceNames()
         self?.agentLauncher.showOnboardingIfNeeded()
       }
     } else {

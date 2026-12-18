@@ -104,6 +104,7 @@ extension ProjectSearchPaneTests {
     XCTAssertEqual(hosted.pane.document?.url, hosted.repo.url("a.txt"), "一致を押すと開く")
     XCTAssertTrue(hosted.window.firstResponder === list, "シングルクリックは焦点を列に置く")
 
+    click(list, row: 1, count: 1)
     click(list, row: 1, count: 2)
     XCTAssertEqual(hosted.search.selection, RowID(path: "a.txt", match: 0))
     XCTAssertTrue(textHasFocus(hosted), "ダブルクリックは本文へ")

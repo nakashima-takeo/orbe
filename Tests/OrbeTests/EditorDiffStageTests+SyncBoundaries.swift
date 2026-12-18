@@ -178,7 +178,7 @@ extension EditorDiffStageTests {
     diff.surface(
       surface, didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
     XCTAssertNil(list.lineSelection, "refreshLineSelection 中の planChanged で選択解除")
-    XCTAssertNil(pane.selectionScrollAmount, "同期再入解除後に .appeared のスクロール補正が暴発しない")
+    XCTAssertNil(list.selectionScroll, "同期再入解除後に .appeared のスクロール補正が暴発しない")
     XCTAssertTrue(pane.selectionBannerHost.isHidden)
   }
 }

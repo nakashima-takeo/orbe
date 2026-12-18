@@ -42,7 +42,6 @@ final class SettingsRegistryTests: OrbeTestCase {
       (.notificationSoundCustomWaitingSameAsDone, "notification-sound-custom-waiting-same-as-done"),
       (.menuBarNotificationDuration, "menubar-notification-duration"),
       (.scmAutoFetch, "scm-auto-fetch"),
-      (.browserLiveAutoOpen, "browser-live-auto-open"),
       (.automationRunRetentionCount, "automation-run-retention-count"),
       (.automationRunRetentionDays, "automation-run-retention-days"),
       (.automationEventRetentionDays, "automation-event-retention-days"),

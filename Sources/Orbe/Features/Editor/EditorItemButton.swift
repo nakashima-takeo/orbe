@@ -204,6 +204,26 @@ struct EditorCurrentDiffLabel: View {
   }
 }
 
+/// 今のコミット個別 diff のボタンの中身: 短縮 SHA（mono 12・editorMuted）とファイル名（mono 12 semibold・textPrimary）。
+struct EditorCurrentCommitDiffLabel: View {
+  let shortSha: String
+  let name: String
+
+  var body: some View {
+    HStack(spacing: Theme.Layout.editorItemButtonGap) {
+      Text(shortSha)
+        .font(Font.theme.editorItemButtonPath)
+        .foregroundStyle(Color.theme.editorMuted)
+        .fixedSize()
+      EditorReadableName(name) { fileName in
+        Text(fileName)
+          .font(Font.theme.editorItemButtonName)
+          .foregroundStyle(Color.theme.textPrimary)
+      }
+    }
+  }
+}
+
 /// 状態を示す札（「プレビュー」。sans 10.5・secondary・1px の枠 `surfaceInk` .2・角丸 4・余白 1 6）。一覧の行の札と同じ形。
 struct EditorTag: View {
   let text: String
