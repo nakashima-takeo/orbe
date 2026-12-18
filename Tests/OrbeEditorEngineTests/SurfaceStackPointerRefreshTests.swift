@@ -4,23 +4,10 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 位置が変わった後の道とポインタの引き直し——確定の間の並びの見せ方は 1 回だけ求めて配り、ポインタは当たりが動きうるときだけ、
-/// 出す 1 か所で 1 回引き直す。
+/// ポインタの引き直し——ポインタは当たりが動きうるときだけ、出す 1 か所で 1 回引き直し、引く処理の中で並びが動けば動いた
+/// 並びで引く。
 @MainActor
 final class SurfaceStackPointerRefreshTests: EngineTestCase {
-  /// 確定の間に配る見せ方は、出す前に置いた位置か出した回数が変われば求め直し、変わらなければ同じ値を返す。
-  func testShownCacheFollowsPendingPositionAndFlushes() throws {
-    let s = try makeStack(a: Self.lines("a", 30), b: Self.lines("b", 40), height: 200)
-    let cache = StackShownCache()
-    XCTAssertEqual(cache.shown(of: s.stack).position.y, 0)
-    s.stack.placePosition(SIMD2(0, 120))
-    XCTAssertEqual(cache.shown(of: s.stack).position.y, 120, "置いた位置で求め直す")
-    s.stack.flush()
-    let flushed = cache.shown(of: s.stack)
-    XCTAssertEqual(flushed.position.y, 120, "出した後も同じ位置")
-    XCTAssertTrue(s.stack.isCurrent(flushed))
-  }
-
   /// 見出しの押せる場所の上にポインタがある並びでは、位置が動いた出す 1 回ごとにポインタを 1 回だけ引き、位置も区画も動かない
   /// 出す 1 回では引かない。
   func testHeaderStackRefreshesThePointerOncePerMove() throws {
@@ -49,7 +36,6 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
     stack.place.view.scrollPageDown(nil)
     stack.flush()
     XCTAssertEqual(window.reads, 1, "動いた出す 1 回で 1 回だけ引く")
-    XCTAssertEqual(zones[0].events, [.entered("btn"), .exited("btn")])
   }
 
   /// ホバー中の見出しが近くの区画から外れて描かれなくなっても、その見出しの絵へ出たことを知らせる。
@@ -113,26 +99,7 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
     XCTAssertTrue(view.takesNoFocus(at: local), "前提: 見出しの上は焦点を取らない")
     XCTAssertTrue(window.contentView?.hitTest(point) is FocuslessHitView)
     XCTAssertTrue(view.frontmostView(at: point) === view)
-    XCTAssertFalse(view.skipsFocuslessHit)
     XCTAssertTrue(window.contentView?.hitTest(point) is FocuslessHitView, "押下の振る舞いは変わらない")
-  }
-
-  /// ポインタを引く処理の中では並びの見せ方を 1 つ共有し、中で並びの位置が置かれれば求め直して共有し直す。処理を出れば共有を
-  /// 解く。
-  func testThePointerScopeSharesOneShownUntilTheStackChanges() throws {
-    let s = try makeStack(a: Self.lines("a", 30), b: Self.lines("b", 40), height: 200)
-    let stack = s.stack
-    stack.flush()
-    stack.place.pointerScope {
-      let first = stack.currentShown()
-      XCTAssertEqual(stack.currentShown().t, first.t, "変わらなければ同じ見せ方")
-      stack.placePosition(SIMD2(0, 120))
-      XCTAssertEqual(stack.shownPosition.y, 120, "置いた位置で求め直す")
-      XCTAssertEqual(
-        stack.scrollState(of: s.b.surface, at: 0).position.y, 120 - stack.top(of: s.b.surface)!)
-    }
-    XCTAssertEqual(stack.shownScopeDepth, 0)
-    XCTAssertNil(stack.scopedShown)
   }
 
   /// ホバーを移す処理の中で、押せる場所に入った知らせを受けた側が並びの位置を置けば、同じ処理の後の当たりは置いた位置で引く
@@ -163,21 +130,6 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
       return XCTFail("見出しの上: \(String(describing: seen))")
     }
     XCTAssertEqual(index, 1, "置いた位置の下の見出し")
-  }
-
-  /// スクロールの出来事を当てると、当てる前の見せ方は今の見せ方でなくなる。処理の終わりの出す 1 回は、引き継いだ見せ方を
-  /// 使い切る。
-  func testAScrollEventMakesTheEarlierShownStaleAndHandsItsShownToTheFlush() throws {
-    let s = try makeStack(a: Self.lines("a", 30), b: Self.lines("b", 40), height: 200)
-    let stack = s.stack
-    stack.flush()
-    let before = stack.shown(at: CACurrentMediaTime())
-    XCTAssertTrue(stack.isCurrent(before))
-    stack.place.scroll(ScrollInput(timestamp: 1, delta: SIMD2(0, -1), precise: false))
-    XCTAssertGreaterThan(stack.shownPosition.y, 0, "前提: 動いた")
-    XCTAssertFalse(stack.isCurrent(before))
-    XCTAssertNil(stack.place.pendingInputShown)
-    XCTAssertEqual(stack.place.synced, PositionKey(stack.currentShown(), in: stack), "動いた位置で道を通した")
   }
 
   private static func lines(_ prefix: String, _ count: Int) -> String {

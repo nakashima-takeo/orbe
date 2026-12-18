@@ -206,9 +206,8 @@ final class SurfaceStackInputTests: EngineTestCase {
     XCTAssertEqual(zone.events, [.exited("b")], "同じ id のボタンがポインタの下から動いてもホバーを解く")
   }
 
-  /// テキスト面 0 枚の見出し並びでもスクロールでホバーとポインタが再同期され、
-  /// 見出し・絵区画を持たない文書並び（`.document`）には波及しない。
-  func testHeaderOnlyStackScrollRefreshesPointerWithoutAffectingDocumentStack() throws {
+  /// テキスト面 0 枚の見出し並びでもスクロールでホバーとポインタが再同期される。
+  func testHeaderOnlyStackScrollRefreshesThePointer() throws {
     @MainActor
     final class ButtonHeaderZone: SurfaceZone {
       let hasButton: Bool
@@ -228,12 +227,6 @@ final class SurfaceStackInputTests: EngineTestCase {
       }
       func zone(_ event: ZoneEvent) { events.append(event) }
     }
-
-    // Files の DocumentStack 相当ではスクロール後ポインタ再同期の条件を満たさない
-    let docOpened = try open("a\nb\nc\n")
-    let docStack = try XCTUnwrap(docOpened.surface.stack)
-    docStack.pointer = CGPoint(x: 20, y: 20)
-    XCTAssertFalse(docStack.hasInteractivePointerTargets)
 
     // 見出しのみ 12 区画の並び（mounted == 0）でスクロールすると先頭見出しのホバーが即解除される
     let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)

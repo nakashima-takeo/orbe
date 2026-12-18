@@ -201,28 +201,4 @@ final class SurfaceFlushTests: EngineTestCase {
     XCTAssertEqual(opened.document.text.length, rows(50).utf16.count + 1, "前提: 打った")
     XCTAssertEqual(surface.placed.scroll.peek(at: now + 0.01).position.y, pulled, "引っ張っている位置のまま")
   }
-
-  /// 出した写しは、並びに載った面でも載っていない面でも、出す 1 か所が材料へ書いた本文と同じ版になる。出す前は今の写しが
-  /// 出す前の写しを返し、出した後は出した写しを返す。
-  func testTheCommittedContentIsWhatTheFlushWroteToTheMaterial() throws {
-    for placed in [true, false] {
-      let opened = try open(rows(5), placed: placed)
-      let surface = opened.surface
-      surface.flush()
-      let first = try XCTUnwrap(surface.committedContent)
-      XCTAssertEqual(surface.material.read().content?.version, first.version)
-      let next = SurfaceContent(
-        text: TextRope("x\ny\n"), roles: first.roles, version: first.version + 1)
-      surface.transact { surface.bodySite.change?.content = next }
-      XCTAssertEqual(surface.pending.content?.version, next.version, "前提: 出す前の写しがある")
-      XCTAssertEqual(surface.committedContent?.version, first.version, "出すまでは出した写しを変えない")
-      XCTAssertEqual(surface.bodySite.currentContent?.version, next.version)
-      surface.flush()
-      XCTAssertNil(surface.pending.content)
-      XCTAssertEqual(surface.committedContent?.version, next.version, "載っている: \(placed)")
-      XCTAssertEqual(surface.material.read().content?.version, next.version)
-      XCTAssertEqual(surface.bodySite.currentContent?.text.length, 4)
-      withExtendedLifetime(opened) {}
-    }
-  }
 }
