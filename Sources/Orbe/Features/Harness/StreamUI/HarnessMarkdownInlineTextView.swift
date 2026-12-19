@@ -141,21 +141,14 @@ enum HarnessInlineCodeSpacing {
 }
 
 /// インラインコードチップ・常時リンク下線・生成中キャレットを 1 パスで描く `TextRenderer`。
+/// SwiftUI の `displayPadding` はレイアウト折り返し幅や右揃え位置にも加算されてしまうため既定（0）のままにし、
+/// チップ余白・キャレットはテキスト境界の外側へ直接描く。
 struct HarnessMarkdownTextRenderer: TextRenderer {
   let isCaretVisible: Bool
 
   private static let chipPadX = Theme.Layout.harnessMdInlineCodePadX
   private static let chipPadY = Theme.Layout.harnessMdInlineCodePadY
   private static let chipRadius = Theme.Layout.harnessMdInlineCodeRadius
-
-  var displayPadding: EdgeInsets {
-    EdgeInsets(
-      top: 2,
-      leading: 4,
-      bottom: 2,
-      trailing: max(4, Self.chipPadX + StreamingCaretTextRenderer.trailingExtent)
-    )
-  }
 
   func draw(layout: Text.Layout, in context: inout GraphicsContext) {
     for line in layout {
@@ -328,8 +321,7 @@ struct HarnessMarkdownInlineTextView: View {
 
   private func makeSegmentText(_ segment: HarnessInlineSegment) -> Text {
     var attributed = AttributedString(segment.text)
-    let font = resolvedFont(for: segment.style)
-    attributed.font = Font(font as CTFont)
+    attributed.font = resolvedFont(for: segment.style)
     attributed.foregroundColor = Color(nsColor: resolvedColor(for: segment))
     if segment.style.contains(.strikethrough) {
       attributed.strikethroughStyle = .single
@@ -355,23 +347,26 @@ struct HarnessMarkdownInlineTextView: View {
     return piece
   }
 
-  private func resolvedFont(for style: HarnessMarkdownInlineStyle) -> NSFont {
+  private func resolvedFont(for style: HarnessMarkdownInlineStyle) -> Font {
     if style.contains(.code) {
-      return Theme.Typography.harnessMdInlineCode
+      return Font(Theme.Typography.harnessMdInlineCode as CTFont)
     }
-    var font = effectiveBaseFont
-    if style.contains(.strong), !isSemibold(font) {
-      font =
-        usesMonospacedDigits
-        ? NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .semibold)
-        : NSFont.systemFont(ofSize: font.pointSize, weight: .semibold)
-    }
+    let size = baseFont.pointSize
+    let isStrong = style.contains(.strong) || isSemibold(baseFont)
     if style.contains(.emphasis) {
-      font =
-        CTFontCreateCopyWithSymbolicTraits(font as CTFont, 0, nil, .traitItalic, .traitItalic)
-        .map { $0 as NSFont } ?? font
+      // 日本語（Hiragino Sans）には斜体書体が存在しないため、約 12° の合成斜体で和欧を揃える。
+      let nsWeight: NSFont.Weight = isStrong ? .bold : .regular
+      let base =
+        usesMonospacedDigits
+        ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: nsWeight)
+        : NSFont.systemFont(ofSize: size, weight: nsWeight)
+      var matrix = CGAffineTransform(a: 1, b: 0, c: 0.21, d: 1, tx: 0, ty: 0)
+      let oblique = CTFontCreateCopyWithAttributes(base as CTFont, size, &matrix, nil)
+      return Font(oblique)
     }
-    return font
+    let weight: Font.Weight = isStrong ? .semibold : .regular
+    let font = Font.system(size: size, weight: weight)
+    return usesMonospacedDigits ? font.monospacedDigit() : font
   }
 
   private func resolvedColor(for segment: HarnessInlineSegment) -> NSColor {

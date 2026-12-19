@@ -81,10 +81,6 @@ struct StreamingCaretTextRenderer: TextRenderer {
   static let trailingExtent =
     Theme.Layout.harnessStreamCaretLeadingGap + Theme.Layout.harnessStreamCaretWidth
 
-  var displayPadding: EdgeInsets {
-    EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Self.trailingExtent)
-  }
-
   func draw(layout: Text.Layout, in context: inout GraphicsContext) {
     for line in layout {
       context.draw(line)
