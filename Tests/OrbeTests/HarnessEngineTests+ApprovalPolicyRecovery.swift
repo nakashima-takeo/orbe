@@ -52,7 +52,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "slow", source: .user), prompt: "s", assignment: .init(kind: .codex)))
+        identity: .init(name: "slow", source: .user), prompt: "s"))
 
     let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 0.2, exitWaitGrace: 1)
     let hub = try openHub(
@@ -66,6 +66,8 @@ extension HarnessEngineTests {
       if childPid > 0 { _ = kill(childPid, SIGKILL) }
       Support.shutdown(hub)
     }
+
+    Support.assignRoles(hub, ["slow": Support.fake(.codex)])
 
     hub.submitHuman("spawn:slow:wait-flag:\(neverFlag)")
     childPid = try HarnessTestSupport.waitForPid(atPath: pidPath)
@@ -111,9 +113,7 @@ extension HarnessEngineTests {
         gateConnectEnteredPath: connIn, gateConnectReleasePath: connGo))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      .init(identity: .init(name: "w", source: .user), prompt: "w", assignment: .init(kind: .codex))
-    )
+    provider.registerRole(.init(identity: .init(name: "w", source: .user), prompt: "w"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -125,6 +125,8 @@ extension HarnessEngineTests {
       try? touchFlag(atPath: holdFlag)
       Support.shutdown(hub)
     }
+
+    Support.assignRoles(hub, ["w": Support.fake(.codex)])
 
     hub.submitHuman("spawn:w:wait-flag:\(exitFlag)|exit")
     pumpMain(
@@ -196,10 +198,8 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "good", source: .user), prompt: "g", assignment: .init(kind: .codex)))
-    provider.registerRole(
-      .init(identity: .init(name: "bad", source: .user), prompt: "b", assignment: .init(kind: .agy))
-    )
+        identity: .init(name: "good", source: .user), prompt: "g"))
+    provider.registerRole(.init(identity: .init(name: "bad", source: .user), prompt: "b"))
 
     var fatalReason: String?
     let hub = try openHub(
@@ -208,6 +208,7 @@ extension HarnessEngineTests {
         launcher: { $0 == .claude ? rootCmd : ($0 == .codex ? goodChildCmd : badChildCmd) },
         contextProvider: provider, onFatal: { fatalReason = $0 }))
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["good": Support.fake(.codex), "bad": Support.fake(.agy)])
 
     hub.submitHuman("spawn:good:ask:g-q\nspawn:bad:ask:b-q")
     pumpMain(until: { hub.inquiries.count == 2 }, timeout: Support.timeout)
@@ -259,7 +260,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "agy-def", source: .user), prompt: "a", assignment: .init(kind: .agy))
+        identity: .init(name: "agy-def", source: .user), prompt: "a")
     )
 
     let hub = try openHub(
@@ -267,6 +268,7 @@ extension HarnessEngineTests {
         approvalPolicy: .never, launcher: { $0 == .claude ? rootCmd : agyDefaultOnly },
         contextProvider: provider))
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["agy-def": Support.fake(.agy)])
 
     hub.submitHuman("spawn:agy-def:ask:q1")
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
@@ -292,7 +294,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "agy-def", source: .user), prompt: "a", assignment: .init(kind: .agy))
+        identity: .init(name: "agy-def", source: .user), prompt: "a")
     )
 
     let hub = try openHub(
@@ -300,6 +302,7 @@ extension HarnessEngineTests {
         approvalPolicy: .never, launcher: { $0 == .claude ? rootRejectAuto : agyDefaultOnly },
         contextProvider: provider))
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["agy-def": Support.fake(.agy)])
 
     hub.submitHuman("spawn:agy-def:ask:q-keep")
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)

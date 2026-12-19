@@ -112,6 +112,11 @@ extension HarnessUsageStore {
     }
     store(current, state: .loaded, pools: patched.pools, updatedAt: now(), overage: patched.overage)
     schedule.recordUpdated(kind, at: monotonicNow())
+    if patched.overage?.runtimeRejection != nil,
+      patched.overage?.runtimeRejection != current.overage?.runtimeRejection
+    {
+      forceLiveRefreshAfterRuntimeRejection(kind)
+    }
     return true
   }
 

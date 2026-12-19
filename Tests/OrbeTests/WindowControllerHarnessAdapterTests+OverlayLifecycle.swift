@@ -80,11 +80,9 @@ extension WindowControllerHarnessAdapterTests {
       HarnessAdapterHTTPTransportFactory.makeOverride = prevFactory
     }
 
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
-      global: global)
+      manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -158,14 +156,12 @@ extension WindowControllerHarnessAdapterTests {
   func testSettingsPalettePinsOpeningWorkspaceOnWorkspaceApplyAndIgnoresDeleted() throws {
     let dirB = TestScratch.caseDir.appendingPathComponent("ws-pin-b", isDirectory: true)
     try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
     let wc = try restoreWorkspaces(
       [
         WorkspaceState(name: "ws-a", rootPath: repo.root, activeTab: 0, tabs: []),
         WorkspaceState(name: "ws-b", rootPath: dirB.path, activeTab: 0, tabs: []),
       ],
-      global: global)
+      manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()

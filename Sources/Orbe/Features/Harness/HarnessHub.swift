@@ -20,7 +20,6 @@ final class HarnessHub: HarnessSessionHost {
   }
 
   struct RuntimeDependencies {
-    let defaultModels: [HarnessAgentKind: String]
     let adapterLauncher: HarnessAdapterLauncher
     let contextProvider: HarnessContextProvider
     let store: HarnessConversationStore?
@@ -36,7 +35,6 @@ final class HarnessHub: HarnessSessionHost {
   let cwd: String
   let workspaceId: UUID
   let workspaceRootPath: String
-  let defaultModels: [HarnessAgentKind: String]
   let adapterLauncher: HarnessAdapterLauncher
   let contextProvider: HarnessContextProvider
   let store: HarnessConversationStore?
@@ -53,6 +51,10 @@ final class HarnessHub: HarnessSessionHost {
   var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
   /// `ListModels` の応答生成口（会話レジストリが呼び出し元 workspace の設定で結線する）。
   var listModelsProvider: (@MainActor (HarnessListModelsInput) async throws -> String)?
+  /// 役割あり子の新規起動で優先順と判定材料を引く口（会話レジストリが呼び出し元 workspace で結線する）。
+  var fallbackLaunchContextProvider: (@MainActor () -> HarnessFallbackLaunchContext?)?
+  /// 手動のモデル切替・親ハンドオフの成功を直近手動選択として記録する口（`model == nil` は CLI 既定）。
+  var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
   var now: () -> Date = { Date() }
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
@@ -97,7 +99,6 @@ final class HarnessHub: HarnessSessionHost {
     self.recorderAttached = metadata.recorderAttached
     self.sessionSeq = metadata.sessionSeq
     self.approvalPolicy = metadata.approvalPolicy
-    self.defaultModels = runtime.defaultModels
     self.adapterLauncher = runtime.adapterLauncher
     self.contextProvider = runtime.contextProvider
     self.store = runtime.store
@@ -342,7 +343,7 @@ final class HarnessHub: HarnessSessionHost {
 extension HarnessHub {
   fileprivate func handleSlashModel(argument: String?) {
     if let argument, !argument.isEmpty {
-      Task { @MainActor [weak self] in _ = await self?.setModel(argument) }
+      Task { @MainActor [weak self] in _ = await self?.setModel(argument, origin: .manual) }
       return
     }
     let choice = rootSession.currentModelChoice

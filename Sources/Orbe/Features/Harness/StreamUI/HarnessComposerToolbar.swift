@@ -61,7 +61,7 @@ struct HarnessComposerToolbar: View {
       guard let kind = draft.kind else {
         return .text(localization.string(.harnessDraftNoAdapterLabel))
       }
-      return .pair(.modelPair(kind: kind, model: draft.effectiveModel, unsetLabel: unset))
+      return .pair(.modelPair(kind: kind, model: draft.model, unsetLabel: unset))
     }
     let root = stream.sessions.first { $0.id == stream.rootSessionId } ?? stream.sessions.first
     guard let root else { return .text("—") }

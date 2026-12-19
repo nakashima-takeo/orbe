@@ -117,6 +117,19 @@ extension SettingsPaletteModel {
     MainActor.assumeIsolated { controller.handleDelete() }
   }
 
+  func optionArrowSubpalette(up: Bool) -> Bool {
+    guard let controller = activeSubpalette else { return false }
+    return MainActor.assumeIsolated {
+      up ? controller.handleOptionUp() : controller.handleOptionDown()
+    }
+  }
+
+  /// 委譲サブパレットからの編集スコープ反転。root と同じ `values.scope` を反転し、面を組み直す。
+  func toggleScopeFromSubpalette() {
+    values.toggleScope()
+    rebuildFromSubpalette(refocus: false)
+  }
+
   func handleTabSubpalette(forward: Bool) -> Bool {
     guard let controller = activeSubpalette else { return false }
     return MainActor.assumeIsolated { controller.handleTab(forward: forward) }

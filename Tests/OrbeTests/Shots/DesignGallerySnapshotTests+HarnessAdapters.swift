@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `harness-default-agent` と ACP アダプタ設定（一覧・CLI 詳細・不定進捗・エラー・カスタムコマンド編集）の gallery。
+/// ハーネスの承認方針と ACP アダプタ設定（一覧・CLI 詳細・不定進捗・エラー・カスタムコマンド編集）の gallery。
 extension DesignGallerySnapshotTests {
   struct AdaptersGalleryEnv {
     let adaptersDir: URL
@@ -26,8 +26,7 @@ extension DesignGallerySnapshotTests {
     let detailStage = NSSize(width: 520, height: 640)
     let errorDetailStage = NSSize(width: 520, height: 700)
 
-    try renderDefaultAgentGallery(env: env, l10n: l10n, rootStage: rootStage, dir: dir)
-    try renderDefaultModelsGallery(env: env, l10n: l10n, rootStage: rootStage, dir: dir)
+    try renderApprovalPolicyGallery(env: env, l10n: l10n, rootStage: rootStage, dir: dir)
     try renderAdaptersListAndDetailGallery(
       env: env, l10n: l10n, listStage: listStage, detailStage: detailStage, dir: dir)
     try renderAdaptersProgressAndErrorGallery(
@@ -35,32 +34,14 @@ extension DesignGallerySnapshotTests {
     try renderAdapterCommandEditorGallery(env: env, l10n: l10n, stage: listStage, dir: dir)
   }
 
-  private func renderDefaultAgentGallery(
+  private func renderApprovalPolicyGallery(
     env: AdaptersGalleryEnv, l10n: LocalizationStore, rootStage: NSSize, dir: URL
   ) throws {
     var global = SettingsLayer()
     global[SettingKeys.fontSize] = 14
     global[SettingKeys.defaultAgent] = "claude"
-    global[SettingKeys.harnessDefaultAgent] = "claude"
-    var override = SettingsLayer()
-    override[SettingKeys.harnessDefaultAgent] = "codex"
-
-    let rootPalette = makeAdaptersGalleryPalette(
-      env: env, scope: .workspace, global: global, override: override)
-    rootPalette.render.selected = rootPalette.rootRowIndex(for: .harnessDefaultAgent) ?? 0
-    try writePNG(
-      paletteSnapshot(rootPalette.render, canvas: rootStage).environment(\.localization, l10n),
-      size: rootStage,
-      name: "palette_settings_root_harness_default_agent.png", dir: dir)
-
-    let subPalette = makeAdaptersGalleryPalette(
-      env: env, scope: .workspace, global: global, override: override)
-    subPalette.drillIn(.harnessDefaultAgent)
+    let override = SettingsLayer()
     let subStage = NSSize(width: 500, height: 320)
-    try writePNG(
-      paletteSnapshot(subPalette.render, canvas: subStage).environment(\.localization, l10n),
-      size: subStage,
-      name: "palette_settings_harness_default_agent.png", dir: dir)
 
     var approvalGlobal = global
     approvalGlobal[SettingKeys.harnessApprovalPolicy] = .ask
@@ -268,8 +249,7 @@ extension DesignGallerySnapshotTests {
     scope: SettingsScope,
     global: SettingsLayer,
     override: SettingsLayer,
-    language: Language = .ja,
-    catalog: ((EffectiveSettings) -> HarnessModelCatalogSnapshot)? = nil
+    language: Language = .ja
   ) -> SettingsPaletteModel {
     let context = HarnessSettingsContext(
       configStore: env.configStore, workspaceId: UUID(), workspaceName: "orbe-dev",
@@ -280,7 +260,6 @@ extension DesignGallerySnapshotTests {
     return SettingsPaletteModel(
       values: ScopedSettingsValues(scope: scope, global: global, override: override),
       fontNames: ["Menlo", "Monaco"], agents: ["claude", "codex", "agy"],
-      localization: LocalizationStore(language: language), harnessContext: context,
-      harnessModelCatalog: catalog)
+      localization: LocalizationStore(language: language), harnessContext: context)
   }
 }

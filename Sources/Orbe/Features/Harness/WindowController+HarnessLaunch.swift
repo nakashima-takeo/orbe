@@ -40,23 +40,23 @@ extension WindowController {
     return opened
   }
 
-  /// 新規タブ・空会話復元の 0 ターン目ドラフト初期値（未明示の CLI・承認ポリシーと、その時点の診断）。
+  /// 新規タブ・空会話復元の 0 ターン目ドラフト初期値と、その時点の診断。
   func makeInitialDraft(
     for workspace: Workspace?
   ) -> (HarnessDraftConfig, HarnessWorkspaceInspection) {
-    let inspection = inspectHarnessWorkspace(
-      settings: settingsStore.effective(override: workspace?.settingsOverride))
-    let draft = HarnessDraftConfig(
-      kind: inspection.resolvedDefaultKind, approvalPolicy: inspection.approvalPolicy)
-    return (draft, inspection)
+    let inspection = inspectHarnessWorkspace(workspace)
+    return (inspection.makeInitialDraft(), inspection)
   }
 
-  /// 実効設定に対する 3 CLI のアダプタ診断と既定 CLI の解決。
+  /// workspace の実効設定に対する 3 CLI のアダプタ診断と、起動時解決の材料。
   func inspectHarnessWorkspace(
-    settings: EffectiveSettings,
+    _ workspace: Workspace?,
     path: String? = nil
   ) -> HarnessWorkspaceInspection {
-    .make(settings: settings, resolver: harnessAdapterResolver, path: path)
+    let settings = settingsStore.effective(override: workspace?.settingsOverride)
+    return MainActor.assumeIsolated {
+      .make(settings: settings, workspaceId: workspace?.id, runtime: harnessRuntime, path: path)
+    }
   }
 
   /// ドラフトの初回送信。実際に接続タスクを開始できたときだけ `true` を返す。
@@ -71,8 +71,9 @@ extension WindowController {
     return body.isConnecting
   }
 
-  /// 初回接続の単一経路。接続前に対象 CLI を同期で確定し、アダプタの未導入・設定エラーは接続中を経由せず
-  /// 失敗として確定する。診断を通ったときだけ非同期接続へ進む。
+  /// 初回接続の単一経路。接続前に起動先を同期で解決する。選択中のモデルが使えなければ全体の優先順の先頭から
+  /// 利用可能な候補へフォールバックし（ドラフトと直近選択は書き換えない）、アダプタの未導入・設定エラーや全候補不可は
+  /// 接続中を経由せず失敗として確定する。
   @MainActor
   func startFreshHarnessConnect(
     body: HarnessTabBody,
@@ -85,34 +86,28 @@ extension WindowController {
     guard !body.isClosed, !harnessHubRegistry.isTerminating,
       var draft = overrideDraft ?? body.draftConfig
     else { return }
-    let inspection =
-      preinspected
-      ?? inspectHarnessWorkspace(
-        settings: settingsStore.effective(override: workspace.settingsOverride))
+    let inspection = preinspected ?? inspectHarnessWorkspace(workspace)
     let environment = inspection.environment
-    inspection.applyImplicit(to: &draft)
-    let resolvedKind: HarnessAgentKind
-    if draft.kindIsExplicit, let explicitKind = draft.kind {
-      resolvedKind = explicitKind
-    } else {
-      switch inspection.defaultKindResult {
-      case .success(let kind):
-        resolvedKind = kind
-      case .failure(let error):
-        body.failFreshConnectImmediately(
-          draft: draft, environment: environment, failure: .from(error),
-          pendingFirstInput: pendingFirstInput)
-        return
-      }
-    }
-    if let error = environment.adapterStatuses[resolvedKind]?.resolutionError {
+    draft.fillUnresolvedKind(inspection.firstAvailableKind)
+    draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
+    let target: HarnessConnectTarget
+    switch inspection.resolveRootLaunch(for: draft) {
+    case .launch(let kind, let model, _, _):
+      target = HarnessConnectTarget(kind: kind, model: model)
+    case .adapterError(let error):
       body.failFreshConnectImmediately(
         draft: draft, environment: environment, failure: .from(error),
         pendingFirstInput: pendingFirstInput)
       return
+    case .allCandidatesUnavailable(let resolution):
+      body.failFreshConnectImmediately(
+        draft: draft, environment: environment,
+        failure: .allFallbackCandidatesUnavailable(resolution),
+        pendingFirstInput: pendingFirstInput)
+      return
     }
     startHarnessConnect(
-      mode: .fresh(draft: draft, kind: resolvedKind, environment: environment),
+      mode: .fresh(draft: draft, target: target, environment: environment),
       body: body, tab: tab, workspace: workspace, pendingFirstInput: pendingFirstInput)
   }
 
@@ -123,7 +118,7 @@ extension WindowController {
     guard let body = tab.harnessBody, !body.isClosed, case .fresh = body.binding,
       body.isConnecting
     else { return }
-    let inspection = inspectHarnessWorkspace(settings: harnessTabSettings(for: tab))
+    let inspection = inspectHarnessWorkspace(store.workspaceIndex(of: tab).map { workspaces[$0] })
     harnessHubRegistry.beginShutdown(conversationId: body.conversationId.uuidString)
     body.cancelFreshConnect(refreshedBy: inspection)
   }

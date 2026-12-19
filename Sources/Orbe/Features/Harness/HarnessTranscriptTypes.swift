@@ -154,6 +154,7 @@ enum HarnessToolRejectReason: String, Codable, Equatable, Sendable {
   case skillUnavailable = "skill-unavailable"
   case roleUnavailable = "role-unavailable"
   case roleSkillUnavailable = "role-skill-unavailable"
+  case fallbackExhausted = "fallback-exhausted"
 }
 
 enum HarnessGroupWaitingFor: Equatable, Sendable {

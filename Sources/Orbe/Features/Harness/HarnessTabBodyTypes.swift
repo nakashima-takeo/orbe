@@ -6,76 +6,33 @@ enum HarnessTabUnavailableReason: Equatable {
   case loadFailed(String)
 }
 
-/// 設定・アダプタ変更などで未明示項目を更新するときの指定（`.unchanged` は据え置き）。
-enum HarnessImplicitUpdate<Value> {
-  case unchanged
-  case set(Value)
-}
-
-/// 0 ターン目ドラフトで選ぶ接続構成（CLI・モデル・承認ポリシーと、それぞれを利用者が明示したか）。
-/// 不変条件:
-/// 1. `explicitModel != nil` ⇒ `kind != nil && kindIsExplicit && !explicitModel.isEmpty`
-/// 2. `kind == nil` ⇒ `!kindIsExplicit && explicitModel == nil`
-/// 3. `kind` が変わるとき、切替前の CLI の明示モデルを持ち越さない
+/// 0 ターン目ドラフトで選ぶ接続構成（CLI・モデル・承認ポリシー）。
+/// 不変条件: `kind == nil` ⇒ `model == nil`。`model` は空文字を持たない。
 struct HarnessDraftConfig: Equatable, Sendable {
-  /// 選択中の CLI 種別。`nil` は全 CLI 利用不可かつ既定 CLI 未設定の未解決状態。
+  /// 選択中の CLI 種別。`nil` は全 CLI が未導入の未解決状態。
   private(set) var kind: HarnessAgentKind?
-  /// 利用者が CLI を明示的に選んだか（3 CLI 溝切替・モデルポップオーバー・`/model <id>`）。
-  private(set) var kindIsExplicit: Bool
-  /// 利用者が明示指定したモデル ID。`nil` は設定の CLI 別既定モデルに従う。
-  private(set) var explicitModel: String?
+  /// 選択中のモデル ID。`nil` は CLI の既定モデル。
+  private(set) var model: String?
   private(set) var approvalPolicy: HarnessApprovalPolicy
   /// 利用者が承認ポリシーを明示的に変更したか。
   private(set) var approvalPolicyIsExplicit: Bool
 
-  var modelIsExplicit: Bool { explicitModel != nil }
-
   init(
     kind: HarnessAgentKind? = nil,
-    kindIsExplicit: Bool = false,
-    explicitModel: String? = nil,
+    model: String? = nil,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     approvalPolicyIsExplicit: Bool = false
   ) {
     self.kind = kind
-    let trimmedModel = explicitModel?.trimmingCharacters(in: .whitespacesAndNewlines)
-    if let trimmedModel, !trimmedModel.isEmpty, kind != nil {
-      self.explicitModel = trimmedModel
-      self.kindIsExplicit = true
-    } else {
-      self.explicitModel = nil
-      self.kindIsExplicit = kind != nil ? kindIsExplicit : false
-    }
+    self.model = kind != nil ? Self.normalized(model) : nil
     self.approvalPolicy = approvalPolicy
     self.approvalPolicyIsExplicit = approvalPolicyIsExplicit
   }
 
-  /// 3 CLI 溝切替からの CLI 選択。同じ CLI の再選択は明示モデルを保ち、別 CLI への切替では必ず消す。
-  mutating func selectCLI(_ next: HarnessAgentKind) {
-    if kind != next {
-      explicitModel = nil
-    }
-    kind = next
-    kindIsExplicit = true
-  }
-
-  /// モデルポップオーバーまたは `/model <id>` からの明示モデル指定。空文字は既定モデル選択として扱う。
-  mutating func selectExplicitModel(_ modelId: String, for targetKind: HarnessAgentKind) {
-    let trimmed = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else {
-      selectDefaultModel(for: targetKind)
-      return
-    }
-    kind = targetKind
-    kindIsExplicit = true
-    explicitModel = trimmed
-  }
-
-  /// モデルポップオーバーからの CLI 既定モデル選択。
-  mutating func selectDefaultModel(for targetKind: HarnessAgentKind) {
-    kind = targetKind
-    kindIsExplicit = true
-    explicitModel = nil
+  /// CLI とモデルを選ぶ（`model` が `nil` か空文字なら CLI の既定モデル）。
+  mutating func select(kind nextKind: HarnessAgentKind, model nextModel: String?) {
+    kind = nextKind
+    model = Self.normalized(nextModel)
   }
 
   mutating func selectApprovalPolicy(_ policy: HarnessApprovalPolicy) {
@@ -83,41 +40,46 @@ struct HarnessDraftConfig: Equatable, Sendable {
     approvalPolicyIsExplicit = true
   }
 
-  /// 設定・アダプタ変更や接続開始時の解決による未明示項目の追従更新（明示済みの項目は上書きしない）。
-  /// 戻り値は未明示の `kind` が変わったか。
+  /// 未解決の CLI を補う（解決済みなら何もしない）。戻り値は CLI を補ったか。
   @discardableResult
-  mutating func applyImplicit(
-    resolvedKind: HarnessImplicitUpdate<HarnessAgentKind?> = .unchanged,
-    approvalPolicy nextPolicy: HarnessImplicitUpdate<HarnessApprovalPolicy> = .unchanged
-  ) -> Bool {
-    var kindChanged = false
-    if case .set(let nextKind) = resolvedKind, !kindIsExplicit, kind != nextKind {
-      kind = nextKind
-      explicitModel = nil
-      kindChanged = true
-    }
-    if case .set(let policy) = nextPolicy, !approvalPolicyIsExplicit {
-      approvalPolicy = policy
-    }
-    return kindChanged
+  mutating func fillUnresolvedKind(_ candidate: HarnessAgentKind?) -> Bool {
+    guard kind == nil, let candidate else { return false }
+    kind = candidate
+    model = nil
+    return true
   }
 
-  func effectiveModel(defaultModels: [HarnessAgentKind: String]) -> String? {
-    explicitModel ?? kind.flatMap { defaultModels[$0] }
+  /// 利用者が明示していない承認ポリシーを設定値へ追従させる。
+  mutating func applyImplicitApprovalPolicy(_ policy: HarnessApprovalPolicy) {
+    guard !approvalPolicyIsExplicit else { return }
+    approvalPolicy = policy
+  }
+
+  private static func normalized(_ model: String?) -> String? {
+    guard let trimmed = model?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty
+    else { return nil }
+    return trimmed
   }
 }
 
-/// ドラフトが参照する環境の写し（CLI 別既定モデルと 3 CLI のアダプタ診断）。
+/// 初回接続で実際に起動する CLI とモデル（起動時解決でフォールバックした先を含む。ドラフトの選択とは独立に持つ）。
+struct HarnessConnectTarget: Equatable, Sendable {
+  let kind: HarnessAgentKind
+  let model: String?
+}
+
+/// ドラフトが参照する環境のコピー（3 CLI のアダプタ診断）。
 struct HarnessDraftEnvironment: Equatable, Sendable {
-  let defaultModels: [HarnessAgentKind: String]
   let adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]
 
-  static let empty = Self(defaultModels: [:], adapterStatuses: [:])
+  static let empty = Self(adapterStatuses: [:])
 }
 
 enum HarnessConnectFailure: Equatable, Sendable {
   case adapterNotInstalled(HarnessAgentKind?)
   case adapterSetupRequired(HarnessAdapterError)
+  /// 全体の優先順が 1 件以上あり、すべての候補が使えない（接続を開始せずドラフトを保つ）。
+  case allFallbackCandidatesUnavailable(earliestRecoveryAt: Date?, hasAdapterProblemOnly: Bool)
   case other(String)
 
   /// 「ACP アダプタを設定」遷移時のフォーカス先 CLI。
@@ -125,7 +87,7 @@ enum HarnessConnectFailure: Equatable, Sendable {
     switch self {
     case .adapterNotInstalled(let kind): kind
     case .adapterSetupRequired(let error): error.focusKind
-    case .other: nil
+    case .allFallbackCandidatesUnavailable, .other: nil
     }
   }
 
@@ -136,15 +98,30 @@ enum HarnessConnectFailure: Equatable, Sendable {
       kind.map(HarnessAdapterError.adapterNotInstalled) ?? .noAdapterInstalled
     case .adapterSetupRequired(let error):
       error
-    case .other:
+    case .allFallbackCandidatesUnavailable, .other:
       nil
     }
   }
 
   func localizedMessage(_ language: Language) -> String {
     if let adapterError { return adapterError.localizedMessage(language) }
-    if case .other(let message) = self { return message }
-    return ""
+    switch self {
+    case .allFallbackCandidatesUnavailable(_, let hasAdapterProblemOnly):
+      return L10n.string(
+        hasAdapterProblemOnly ? .harnessBannerFallbackAdapterOnly : .harnessBannerFallbackExhausted,
+        language)
+    case .other(let message):
+      return message
+    case .adapterNotInstalled, .adapterSetupRequired:
+      return ""
+    }
+  }
+
+  /// 全候補不可の失敗を、起動時解決の結果から組み立てる。
+  static func allFallbackCandidatesUnavailable(_ resolution: HarnessChainResolution) -> Self {
+    .allFallbackCandidatesUnavailable(
+      earliestRecoveryAt: resolution.earliestRecoveryAt,
+      hasAdapterProblemOnly: resolution.hasAdapterProblemOnly)
   }
 
   var localizedMessage: String { localizedMessage(.ja) }

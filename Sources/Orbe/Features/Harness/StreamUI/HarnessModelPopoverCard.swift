@@ -39,7 +39,7 @@ struct HarnessModelPopoverCard: View {
     )
     .simultaneousGesture(TapGesture().onEnded { model.focus() })
     .onChange(of: model.focusToken, initial: true) { focus = .field }
-    .onChange(of: model.target.usageStore?.quotasByKind) { model.sync() }
+    .onChange(of: model.target.policy.revision) { model.sync() }
     .onChange(of: model.target.modelProbeStore?.statusByKind) { model.sync() }
     .onChange(of: model.target.modelProbeStore?.cacheRevision) { model.sync() }
   }
@@ -75,10 +75,13 @@ struct HarnessModelPopoverCard: View {
           ForEach(Array(model.content.sections.enumerated()), id: \.element.id) { index, section in
             HarnessModelPopoverSectionHeader(
               section: section, isFirst: index == 0, now: now,
+              threshold: model.content.threshold,
               onRefresh: { model.fetchModels(for: section.kind, force: true) })
             ForEach(section.groups) { group in
               if let pool = group.pool {
-                HarnessModelPopoverPoolSubheader(pool: pool, now: now)
+                HarnessModelPopoverPoolSubheader(
+                  pool: pool, isReserved: group.isPoolReserved, now: now,
+                  threshold: model.content.threshold)
               }
               ForEach(group.rows) { row in
                 rowView(row).id(row.id)
@@ -124,17 +127,6 @@ struct HarnessModelPopoverCard: View {
         .lineLimit(row.style == .error ? nil : 1)
         .truncationMode(.tail)
         .fixedSize(horizontal: false, vertical: row.style == .error)
-      if row.showsDefaultBadge {
-        Text(l10n.string(.harnessModelPopoverDefaultBadge))
-          .font(Font.theme.harnessUsageTag)
-          .foregroundStyle(Color.theme.accentBright)
-          .padding(.horizontal, Theme.Layout.harnessUsageTagPadX)
-          .background(
-            RoundedRectangle(cornerRadius: Theme.Layout.harnessUsageTagRadius)
-              .fill(Color.theme.selectionFill)
-          )
-          .fixedSize()
-      }
       Spacer(minLength: 0)
       if let trailing = row.trailing {
         Text(trailing)
@@ -152,7 +144,7 @@ struct HarnessModelPopoverCard: View {
     .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
     .padding(.vertical, Theme.Layout.harnessPopoverRowPadY)
     .harnessPopoverRowBackground(isSelected: selected, isEnabled: !row.dimsAsDisabled)
-    .opacity(row.isExhausted ? Theme.Opacity.harnessPopoverRowExhausted : 1)
+    .opacity(row.isUnavailable ? Theme.Opacity.harnessPopoverRowUnavailable : 1)
     .onHover { inside in if inside { model.hover(row.id) } }
     .onTapGesture { model.tap(row.id) }
   }
@@ -207,6 +199,7 @@ private struct HarnessModelPopoverSectionHeader: View {
   let section: HarnessModelPopoverSection
   let isFirst: Bool
   let now: Date
+  let threshold: HarnessFallbackThreshold
   let onRefresh: () -> Void
   @Environment(\.localization) private var l10n
 
@@ -221,8 +214,10 @@ private struct HarnessModelPopoverSectionHeader: View {
           .font(Font.theme.harnessPopoverRowSub)
           .foregroundStyle(Color.theme.stateWaiting)
           .lineLimit(1)
+      } else if section.isHeaderPoolReserved {
+        HarnessReservedInlineText()
       } else if let pool = section.headerPool {
-        HarnessQuotaInlineText(pool: pool, now: now)
+        HarnessQuotaInlineText(pool: pool, now: now, threshold: threshold)
       }
       if section.showsRefreshButton {
         refreshButton
@@ -261,7 +256,9 @@ private struct HarnessModelPopoverSectionHeader: View {
 /// 利用枠ごとのサブ見出し（左に枠名、右にその枠の使用量）。
 private struct HarnessModelPopoverPoolSubheader: View {
   let pool: HarnessQuotaPool
+  let isReserved: Bool
   let now: Date
+  let threshold: HarnessFallbackThreshold
 
   var body: some View {
     HStack(spacing: Theme.Space.step) {
@@ -271,11 +268,28 @@ private struct HarnessModelPopoverPoolSubheader: View {
         .lineLimit(1)
         .truncationMode(.tail)
       Spacer(minLength: 0)
-      HarnessQuotaInlineText(pool: pool, now: now)
+      if isReserved {
+        HarnessReservedInlineText()
+      } else {
+        HarnessQuotaInlineText(pool: pool, now: now, threshold: threshold)
+      }
     }
     .padding(.leading, Theme.Layout.harnessPopoverPoolPadLeading)
     .padding(.trailing, Theme.Layout.harnessPopoverRowPadX)
     .padding(.top, Theme.Layout.harnessPopoverPoolPadTop)
     .padding(.bottom, Theme.Layout.harnessPopoverPoolPadBottom)
+  }
+}
+
+/// 見出し右端の `温存中`（使用量の代わりに控えめに示す）。
+private struct HarnessReservedInlineText: View {
+  @Environment(\.localization) private var l10n
+
+  var body: some View {
+    Text(l10n.string(.harnessUsageReservedInline))
+      .font(Font.theme.harnessPopoverRowSub)
+      .foregroundStyle(Color.theme.harnessTextSubtle)
+      .lineLimit(1)
+      .fixedSize()
   }
 }

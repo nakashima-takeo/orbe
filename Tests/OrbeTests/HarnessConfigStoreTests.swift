@@ -5,10 +5,10 @@ import XCTest
 @testable import Orbe
 
 /// ハーネス設定 DB ストア（`HarnessConfigStore` / `HarnessConfigPersistence` / `HarnessConfigDatabase`）
-/// の永続往復・名前空間分離・原子的役割割当解決・workspace 一括回収・入力検証・`ORBE_STATE_DIR` 隔離を守る。
+/// の永続往復・名前空間分離・入力検証・`ORBE_STATE_DIR` 隔離を守る。
 ///
-/// 壊れると何が起きるか: 再起動後にリポジトリ信頼記録や役割割当が失われる、workspace 上書き時に別 CLI の
-/// モデルが混在する、退避時に会話 DB まで巻き込まれる、または運転中破損時に旧信頼キャッシュが残留して
+/// 壊れると何が起きるか: 再起動後にリポジトリ信頼記録が失われる、不正な優先順や温存が保存されて次回起動で
+/// DB ごと退避される、退避時に会話 DB まで巻き込まれる、または運転中破損時に旧信頼キャッシュが残留して
 /// 信頼取消ができなくなる。
 @MainActor
 final class HarnessConfigStoreTests: OrbeTestCase {
@@ -90,50 +90,8 @@ final class HarnessConfigStoreTests: OrbeTestCase {
       afterRevoke.trustedDigest(scope: nfc, kind: .skill, name: "deploy"), Self.digest1)
   }
 
-  /// 役割割当は `(agent, model?)` 組ごと原子的に上書きされ、workspace → global → inherited で解決する。
-  /// 上書き解除・最後の 1 件削除・`deleteWorkspaceData` 一括回収が他データを壊さず永続化される。
-  func testRoleAssignmentResolutionOverrideRemovalAndWorkspaceDeletion() throws {
-    let store = HarnessConfigStore.open()
-    let global = HarnessRoleAssignment(kind: .claude, model: "sonnet")
-    let wsOverride = HarnessRoleAssignment(kind: .codex, model: nil)
-    let otherWs = HarnessRoleAssignment(kind: .agy, model: "gemini-pro")
-    let scope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/keep"))
-
-    try store.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest1)
-    try store.setRoleAssignment(global, for: "reviewer", scope: .global, at: Self.baseTime)
-    try store.setRoleAssignment(wsOverride, for: "reviewer", scope: .workspace(Self.wsA))
-    try store.setRoleAssignment(wsOverride, for: "orphan-role", scope: .workspace(Self.wsA))
-    try store.setRoleAssignment(otherWs, for: "reviewer", scope: .workspace(Self.wsB))
-
-    let resolvedA = store.resolveRoleAssignment(for: "reviewer", workspaceId: Self.wsA)
-    XCTAssertEqual(resolvedA.assignment, wsOverride, "model を global と混在させない")
-    XCTAssertEqual(resolvedA.source, .workspaceOverride(Self.wsA))
-    XCTAssertEqual(resolvedA.globalAssignment, global)
-    XCTAssertEqual(resolvedA.workspaceOverride, wsOverride)
-
-    let resolvedGlobal = store.resolveRoleAssignment(for: "reviewer", workspaceId: nil)
-    XCTAssertEqual(resolvedGlobal.assignment, global)
-    XCTAssertEqual(resolvedGlobal.source, .global)
-    XCTAssertEqual(
-      store.resolveRoleAssignment(for: "unknown", workspaceId: Self.wsA).source, .inherited)
-
-    XCTAssertTrue(try store.removeRoleAssignment(for: "reviewer", scope: .workspace(Self.wsA)))
-    XCTAssertEqual(
-      store.resolveRoleAssignment(for: "reviewer", workspaceId: Self.wsA).source, .global)
-    XCTAssertEqual(try store.deleteWorkspaceData(workspaceId: Self.wsA), 1)
-    XCTAssertEqual(try store.deleteWorkspaceData(workspaceId: Self.wsA), 0)
-    XCTAssertTrue(store.snapshot().workspaceRoleAssignments[Self.wsA] == nil, "空辞書を残さない")
-    store.close()
-
-    let reopened = HarnessConfigStore.open()
-    defer { reopened.close() }
-    XCTAssertEqual(reopened.roleAssignment(for: "reviewer", scope: .global), global)
-    XCTAssertEqual(reopened.roleAssignment(for: "reviewer", scope: .workspace(Self.wsB)), otherWs)
-    XCTAssertNil(reopened.roleAssignment(for: "orphan-role", scope: .workspace(Self.wsA)))
-    XCTAssertEqual(reopened.trustedDigest(scope: scope, kind: .skill, name: "s"), Self.digest1)
-  }
-
-  /// 書込時バリデーションが不正名・予約スキル名 `model`・不正 SHA-256・不正モデル名を拒否し状態を変えない。
+  /// 書込時バリデーションが不正名・予約スキル名 `model`・不正 SHA-256・不正な優先順・不正なプール ID を拒否し、
+  /// 状態を変えない。
   func testWriteValidationRejectsInvalidInputsWithoutMutatingState() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -152,22 +110,40 @@ final class HarnessConfigStoreTests: OrbeTestCase {
     assertStoreError(
       try store.setTrust(scope: scope, kind: .skill, name: "ok", digestSHA256: "short"),
       .invalidDigest("short"))
+
+    let valid = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
     assertStoreError(
-      try store.setRoleAssignment(.init(kind: .claude), for: "Bad", scope: .global),
+      try store.setRoleFallbackPriority([valid], for: "Bad", scope: .global),
       .invalidRoleName("Bad"))
+    assertStoreError(
+      try store.setGlobalFallbackPriority([valid, valid], scope: .global), .invalidFallbackChain)
+    let tooLong = (0...HarnessFallbackCandidate.maxChainCount).map {
+      HarnessFallbackCandidate(kind: .codex, model: "m\($0)")
+    }
+    assertStoreError(
+      try store.setGlobalFallbackPriority(tooLong, scope: .global), .invalidFallbackChain)
 
     let maxModel = String(repeating: "あ", count: 256)
-    try store.setRoleAssignment(.init(kind: .claude, model: maxModel), for: "model", scope: .global)
-    XCTAssertEqual(store.roleAssignment(for: "model", scope: .global)?.model, maxModel)
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: maxModel)], for: "model", scope: .global)
+    XCTAssertEqual(store.snapshot().fallback.globalRoleChains["model"]?.first?.model, maxModel)
 
     for badModel in ["", " lead", "trail ", maxModel + "い", "a\tb", "a\nb", "a\u{202E}b"] {
       assertStoreError(
-        try store.setRoleAssignment(
-          .init(kind: .claude, model: badModel), for: "r", scope: .global),
+        try store.setGlobalFallbackPriority(
+          [HarnessFallbackCandidate(kind: .claude, model: badModel)], scope: .global),
         .invalidModel(badModel))
+      assertStoreError(
+        try store.recordManualSelection(kind: .claude, model: badModel), .invalidModel(badModel))
+    }
+    for badPool in ["", " plan", "extra_usage", "credits", "a\u{200B}b"] {
+      assertStoreError(
+        try store.setPoolReserved(true, kind: .claude, poolId: badPool), .invalidPoolId(badPool))
     }
     XCTAssertEqual(store.trustRecords(), [])
-    XCTAssertNil(store.roleAssignment(for: "r", scope: .global))
+    XCTAssertEqual(store.snapshot().fallback.globalChain, [])
+    XCTAssertNil(store.lastManualSelection())
+    XCTAssertTrue(store.snapshot().fallback.reservedPools.isEmpty)
   }
 
   /// `folderOverride` 未設定時は `ORBE_STATE_DIR/harness/config` を指し、会話 DB と分離される。

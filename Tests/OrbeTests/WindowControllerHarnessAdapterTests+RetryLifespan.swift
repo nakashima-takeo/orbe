@@ -5,11 +5,10 @@ import XCTest
 @testable import Orbe
 
 /// `WindowController` の遷移元タブ（`pendingAdapterRetryTab`）有効寿命（進行中閉鎖後の別タブ移動時再接続・
-/// オーバーレイ差し替えクリア・通常 `⌘,` 開封クリア・閉鎖中失敗／キャンセル時の `onOperationsBecameIdle` クリア）、
-/// `harness-default-agent` 変更／`nil` 自動復帰による `.fresh` 自動再接続正系を守る。
+/// オーバーレイ差し替えクリア・通常 `⌘,` 開封クリア・閉鎖中失敗／キャンセル時の `onOperationsBecameIdle` クリア）を守る。
 ///
 /// 壊れると何が起きるか: パレット閉鎖・失敗・キャンセル後も古い遷移元タブが残り続け後刻の別設定変更で背景タブが
-/// 勝手に接続・初回入力送信される、または `harness-default-agent` 切替や進行中閉鎖後の遷移元タブ再接続が取りこぼされる。
+/// 勝手に接続・初回入力送信される、または進行中閉鎖後の遷移元タブ再接続が取りこぼされる。
 extension WindowControllerHarnessAdapterTests {
   /// 進行中導入がある状態でパレットを閉じて別タブへ移動しても遷移元タブが保持され、
   /// 導入完了時に遷移元タブ（`pendingAdapterRetryTab !== activeTab`）のみ自動再接続され消費クリアされる。
@@ -23,14 +22,12 @@ extension WindowControllerHarnessAdapterTests {
       HarnessAdapterHTTPTransportFactory.makeOverride = prevFactory
     }
 
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
     let wc = try restoreWorkspaces(
       [
         WorkspaceState(
           name: "main", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: repo.root)])
       ],
-      global: global)
+      manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -78,68 +75,15 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(wc.activeTab === termTab)
   }
 
-  /// `harness-default-agent` を解決可能な別 CLI へ変更したとき、および `nil` 自動へ戻したときに
-  /// `.fresh(failure: .adapterNotInstalled)` タブが自動再接続する正系パスを守る。
-  func testDefaultAgentChangeAndResetToAutoTriggersFreshAutoRetry() throws {
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
-    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand(cliStyle: "claude")
-    let wc = try restoreWorkspaces(
-      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
-      global: global)
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-
-    // 1. 解決可能な別 CLI（claude）へ明示切替すると .fresh タブが自動再接続する。
-    let firstOpened = try XCTUnwrap(
-      wc.launchHarnessTab(
-        workspaceIndex: 0, cwd: repo.root, firstInput: "!say first-default", selects: true))
-    let firstBody = try XCTUnwrap(wc.controlResolveTab(firstOpened.tabId)?.harnessBody)
-    pumpMain(
-      until: {
-        !firstBody.isConnecting && firstBody.connectFailure == .adapterNotInstalled(.codex)
-      },
-      "1 本目が codex 未導入で停止")
-
-    wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "claude"), scope: .global)
-    pumpMain(
-      until: {
-        if case .live = firstBody.binding { return true }
-        return false
-      }, "解決可能な別 CLI への既定変更で .fresh タブが自動再接続")
-
-    // 2. 再び未導入 CLI（codex）で停止させた後、nil 自動へ戻すと自動解決先 claude で自動再接続する。
-    wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "codex"), scope: .global)
-    let secondOpened = try XCTUnwrap(
-      wc.launchHarnessTab(
-        workspaceIndex: 0, cwd: repo.root, firstInput: "!say second-default", selects: true))
-    let secondBody = try XCTUnwrap(wc.controlResolveTab(secondOpened.tabId)?.harnessBody)
-    pumpMain(
-      until: {
-        !secondBody.isConnecting && secondBody.connectFailure == .adapterNotInstalled(.codex)
-      }, "2 本目が codex 未導入で停止")
-
-    wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, nil), scope: .global)
-    pumpMain(
-      until: {
-        if case .live = secondBody.binding { return true }
-        return false
-      }, "nil 自動復帰で自動解決可能な claude へ .fresh タブが自動再接続")
-  }
-
   /// `pendingAdapterRetryTab` の有効寿命のうち、進行中操作 0 件時の別オーバーレイ差し替えと
   /// 通常 `⌘,`（`showSettingsPalette()`）開封でのクリアを守る。
   func testPendingRetryClearsOnOverlaySwapAndNormalShowSettings() throws {
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
     let wc = try restoreWorkspaces(
       [
         WorkspaceState(
           name: "main", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: repo.root)])
       ],
-      global: global)
+      manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -194,14 +138,12 @@ extension WindowControllerHarnessAdapterTests {
       HarnessAdapterHTTPTransportFactory.makeOverride = prevFactory
     }
 
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
     let wc = try restoreWorkspaces(
       [
         WorkspaceState(
           name: "main", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: repo.root)])
       ],
-      global: global)
+      manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -278,14 +220,12 @@ extension WindowControllerHarnessAdapterTests {
       HarnessAdapterHTTPTransportFactory.makeOverride = prevFactory
     }
 
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
     let wc = try restoreWorkspaces(
       [
         WorkspaceState(
           name: "main", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: repo.root)])
       ],
-      global: global)
+      manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()

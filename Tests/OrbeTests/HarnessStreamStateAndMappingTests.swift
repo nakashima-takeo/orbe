@@ -106,7 +106,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     defer { gate.release() }
 
     body.binding = .fresh()
-    XCTAssertEqual(model.screenMode, .draft, "失敗のない .fresh は 0 ターン目ドラフト")
+    XCTAssertEqual(model.screenMode, .draft(banner: nil), "失敗のない .fresh は 0 ターン目ドラフト")
 
     body.binding = .fresh(failure: .adapterNotInstalled(nil))
     XCTAssertEqual(

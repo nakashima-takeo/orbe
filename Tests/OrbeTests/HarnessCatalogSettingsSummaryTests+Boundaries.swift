@@ -218,9 +218,7 @@ extension HarnessCatalogSettingsSummaryTests {
       digestSHA256: String(repeating: "b", count: 64),
       trustState: .trusted, untrustedReason: nil, validity: .valid, diagnostics: [],
       isActive: true, canTrust: false, overrideStatus: .none,
-      resolvedSkills: [], heldSkills: [], resolvedRoles: [], heldRoles: [],
-      assignmentResolution: HarnessResolvedRoleAssignment(
-        assignment: nil, source: .inherited, globalAssignment: nil, workspaceOverride: nil))
+      resolvedSkills: [], heldSkills: [], resolvedRoles: [], heldRoles: [])
   }
 
   private func makeSyntheticFullView(

@@ -19,6 +19,12 @@ final class HarnessUsagePopoverModel {
 
   func focus() { focusToken &+= 1 }
 
+  /// ポップオーバーを閉じて `エージェント › ハーネスのフォールバック` を開く。
+  func openFallbackSettings() {
+    onDismiss?()
+    target.policy.openSettings()
+  }
+
   /// 全 3 CLI の使用量を間隔判定なしで取り直す。
   func refresh() {
     target.usageStore?.refresh(force: true)

@@ -304,7 +304,6 @@ extension HarnessCatalogLoaderTests {
         readCount += 1
         return HarnessConfigSnapshot(
           isAvailable: true, unavailableReason: nil, trustRecords: [:],
-          globalRoleAssignments: [:], workspaceRoleAssignments: [:],
           instructions: .init(globalInstruction: currentGlobal))
       })
 

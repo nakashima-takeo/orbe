@@ -117,9 +117,9 @@ extension WindowControllerAgentLaunchCommandTests {
       "ライブタブ不在時は対象 WS B のカスタム起動コマンドで新規再開する: \(resumeCmd)")
   }
 
-  /// `config_list`/`config_set` の `harness-default-agent` 値域整合と、`default-agent = "harness"` 設定時に
+  /// `config_list`/`config_set` のハーネス切替条件 2 項目の値域整合と、`default-agent = "harness"` 設定時に
   /// `spawn_agent` が外部 CLI 先頭へフォールバックし明示 `"harness"` を `-32602` 拒否する境界を守る。
-  func testHarnessDefaultAgentControlDomainAndSpawnAgentIsolationFromHarness() throws {
+  func testHarnessFallbackControlDomainAndSpawnAgentIsolationFromHarness() throws {
     var wsBOverride = SettingsLayer()
     wsBOverride[SettingKeys.agentCommandCodex] = "WSB=1 my-codex --no-daemon"
     wsBOverride[SettingKeys.defaultAgent] = AgentLaunchOption.harnessCommand
@@ -128,12 +128,16 @@ extension WindowControllerAgentLaunchCommandTests {
     let list = try XCTUnwrap(
       try wc.controlConfigList(workspaceId: wsBId).get() as? [String: Any])
     let entries = try XCTUnwrap(list["settings"] as? [[String: Any]])
-    let harnessEntry = try XCTUnwrap(
-      entries.first { $0["key"] as? String == "harness-default-agent" })
-    XCTAssertEqual(harnessEntry["type"] as? String, "enum")
+    let threshold = try XCTUnwrap(
+      entries.first { $0["key"] as? String == "harness-fallback-threshold" })
+    XCTAssertEqual(threshold["type"] as? String, "int")
+    let thresholdDomain = try XCTUnwrap(threshold["domain"] as? [String: Any])
+    XCTAssertEqual(thresholdDomain["values"] as? [Int], [100, 95, 90, 85])
+    XCTAssertEqual(thresholdDomain["unit"] as? String, "%")
+    let overage = try XCTUnwrap(
+      entries.first { $0["key"] as? String == "harness-fallback-overage" })
     XCTAssertEqual(
-      (harnessEntry["domain"] as? [String: Any])?["values"] as? [String],
-      ["claude", "codex", "agy"])
+      (overage["domain"] as? [String: Any])?["values"] as? [String], ["never", "after-plan"])
     let defaultEntry = try XCTUnwrap(entries.first { $0["key"] as? String == "default-agent" })
     XCTAssertEqual(
       (defaultEntry["domain"] as? [String: Any])?["values"] as? [String],
@@ -141,14 +145,14 @@ extension WindowControllerAgentLaunchCommandTests {
 
     XCTAssertNoThrow(
       try wc.controlConfigSet(
-        key: "harness-default-agent", value: "agy", scope: "workspace", workspaceId: wsBId
+        key: "harness-fallback-threshold", value: 90, scope: "workspace", workspaceId: wsBId
       ).get())
     if case .failure(let err) = wc.controlConfigSet(
-      key: "harness-default-agent", value: "harness", scope: "global", workspaceId: nil)
+      key: "harness-fallback-threshold", value: 87, scope: "global", workspaceId: nil)
     {
-      XCTAssertEqual(err.code, -32602, "harness-default-agent に harness は拒否する")
+      XCTAssertEqual(err.code, -32602, "選択肢外のしきい値は拒否する")
     } else {
-      XCTFail("harness-default-agent への harness 設定が通った")
+      XCTFail("harness-fallback-threshold への 87 設定が通った")
     }
 
     // default-agent = "harness" でも spawn_agent 省略時は外部 CLI 先頭へフォールバック。

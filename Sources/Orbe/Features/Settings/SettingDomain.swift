@@ -7,6 +7,8 @@ enum RootActivation: Equatable { case stepper, toggle, drillIn }
 /// 設定値の値域（検証と control の domain 提示・永続 codec の型決定の SSOT）。
 enum SettingDomain {
   case intRange(ClosedRange<Int>, step: Int, unit: String)
+  /// 離散した整数の閉じた選択肢（harness-fallback-threshold）。値域外の中間値は受けない。
+  case intChoices([Int], unit: String)
   case toggle
   /// theme（固定3値）・fontFamily（FontCatalog）・defaultAgent（検出済み）等の列挙。
   case enumeration(values: () -> [String], dropsInvalidOnDecode: Bool = false)
@@ -17,17 +19,15 @@ enum SettingDomain {
   case pathTemplate
   /// エージェント起動コマンド（1 行のシェルコマンド文字列）。構文検証は `AgentLaunchCommand` に一本化する。
   case launchCommand(defaultCommand: String)
-  /// ハーネス CLI 別既定モデル ID。字句検証は `HarnessCatalogIdentifier.isValidModelName` に一本化する。
-  case modelName
 
   /// control config_list の type 提示。
   var typeName: String {
     switch self {
-    case .intRange: return "int"
+    case .intRange, .intChoices: return "int"
     case .toggle: return "bool"
     case .enumeration: return "enum"
     case .stringMap: return "map"
-    case .pathTemplate, .launchCommand, .modelName: return "string"
+    case .pathTemplate, .launchCommand: return "string"
     }
   }
 
@@ -36,6 +36,9 @@ enum SettingDomain {
     switch self {
     case .intRange(let range, _, _):
       guard let v = jsonValue as? Int, range.contains(v) else { return nil }
+      return .int(v)
+    case .intChoices(let values, _):
+      guard let v = jsonValue as? Int, values.contains(v) else { return nil }
       return .int(v)
     case .toggle:
       guard let v = jsonValue as? Bool else { return nil }
@@ -64,11 +67,6 @@ enum SettingDomain {
         case .success(let normalized) = AgentLaunchCommand.validateForSave(s)
       else { return nil }
       return .string(normalized)
-    case .modelName:
-      guard let s = jsonValue as? String, HarnessCatalogIdentifier.isValidModelName(s) else {
-        return nil
-      }
-      return .string(s)
     }
   }
 
@@ -84,6 +82,13 @@ enum SettingDomain {
     case .intRange(let range, _, _):
       let v = try c.decode(Int.self, forKey: key)
       return .int(min(range.upperBound, max(range.lowerBound, v)))
+    case .intChoices(let values, _):
+      let v = try c.decode(Int.self, forKey: key)
+      guard values.contains(v) else {
+        throw DecodingError.dataCorruptedError(
+          forKey: key, in: c, debugDescription: "invalid integer choice")
+      }
+      return .int(v)
     case .toggle: return .bool(try c.decode(Bool.self, forKey: key))
     case .enumeration(let values, let dropsInvalidOnDecode):
       let raw = try c.decode(String.self, forKey: key)
@@ -109,13 +114,6 @@ enum SettingDomain {
           forKey: key, in: c, debugDescription: "invalid agent launch command")
       }
       return .string(normalized)
-    case .modelName:
-      let raw = try c.decode(String.self, forKey: key)
-      guard HarnessCatalogIdentifier.isValidModelName(raw) else {
-        throw DecodingError.dataCorruptedError(
-          forKey: key, in: c, debugDescription: "invalid harness default model")
-      }
-      return .string(raw)
     case .stringMap: return .stringMap(try c.decode([String: String].self, forKey: key))
     }
   }

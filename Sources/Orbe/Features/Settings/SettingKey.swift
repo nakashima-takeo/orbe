@@ -6,8 +6,7 @@ import OrbeSound
 /// 項目追加は descriptor を 1 件・typed key 定数を 1 行書くだけ（鏡像コードは無い）。
 enum SettingID: CaseIterable {
   case fontSize, backgroundOpacity, backgroundBlur, cursorStyleBlink, theme,
-    defaultAgent, harnessDefaultAgent, harnessApprovalPolicy,
-    harnessDefaultModelClaude, harnessDefaultModelCodex, harnessDefaultModelAgy,
+    defaultAgent, harnessApprovalPolicy, harnessFallbackThreshold, harnessFallbackOverage,
     agentCommandClaude, agentCommandCodex, agentCommandAgy,
     harnessAdapterCommandClaude, harnessAdapterCommandCodex, harnessAdapterCommandAgy,
     fontFamily, tabTitleFontFamily, emojiFont, agentStateIcons,
@@ -57,12 +56,12 @@ enum SettingKeys {
   static let fontFamily = SettingKey<String>(.fontFamily)  // nil＝既定チェーンへ解決
   static let tabTitleFontFamily = SettingKey<String>(.tabTitleFontFamily)  // nil＝システム等幅 11pt
   static let defaultAgent = SettingKey<String>(.defaultAgent)  // nil＝検出先頭へ fallback
-  static let harnessDefaultAgent = SettingKey<String>(.harnessDefaultAgent)
   static let harnessApprovalPolicy = DefaultedSettingKey<HarnessApprovalPolicy>(
     .harnessApprovalPolicy)
-  static let harnessDefaultModelClaude = SettingKey<String>(.harnessDefaultModelClaude)
-  static let harnessDefaultModelCodex = SettingKey<String>(.harnessDefaultModelCodex)
-  static let harnessDefaultModelAgy = SettingKey<String>(.harnessDefaultModelAgy)
+  static let harnessFallbackThreshold = DefaultedSettingKey<HarnessFallbackThreshold>(
+    .harnessFallbackThreshold)
+  static let harnessFallbackOverage = DefaultedSettingKey<HarnessOveragePolicy>(
+    .harnessFallbackOverage)
   static let agentCommandClaude = SettingKey<String>(.agentCommandClaude)
   static let agentCommandCodex = SettingKey<String>(.agentCommandCodex)
   static let agentCommandAgy = SettingKey<String>(.agentCommandAgy)
@@ -89,14 +88,6 @@ enum SettingKeys {
     }
   }
 
-  /// ハーネス CLI 種別から既定モデル設定キーを引く単一ルックアップ。
-  static func harnessDefaultModel(for kind: HarnessAgentKind) -> SettingKey<String> {
-    switch kind {
-    case .claude: harnessDefaultModelClaude
-    case .codex: harnessDefaultModelCodex
-    case .agy: harnessDefaultModelAgy
-    }
-  }
   // nil＝未取り込み（鳴らす段で紋章の同 event 音へフォールバックする）
   static let notificationSoundCustomDone = SettingKey<CustomSoundSource>(
     .notificationSoundCustomDone)

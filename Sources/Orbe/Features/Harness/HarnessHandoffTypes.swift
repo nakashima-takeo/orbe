@@ -4,8 +4,8 @@ import Foundation
 enum HarnessHandoffModelSelection: Equatable, Sendable {
   /// 明示モデル指定（構文検証のうえ `.required` で fail-closed 適用）。
   case explicit(String)
-  /// 既定モデル適用（`.fallbackToCurrent` で適用。`nil` は CLI 標準既定）。
-  case defaultModel(String?)
+  /// CLI 既定のモデルで接続する。
+  case cliDefault
 }
 
 /// 別 CLI への親ハンドオフを拒否する理由。先頭 5 分類は同一 CLI のモデル切替（`HarnessModelSwitchBlocker`）と一致する。

@@ -89,31 +89,65 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
         catalog: DesignSceneFixtures.harnessPreviewCatalog(),
         state: DesignSceneFixtures.harnessModelTargetState(), query: "", isDraft: false,
         isSubmitting: false, quotasByKind: scene.usageStore.quotasByKind, probeStatuses: [:],
-        now: DesignSceneFixtures.designOpenedAt),
+        policy: HarnessFallbackPolicyContext(
+          threshold: .limitOnly, overagePolicy: .never, reservedPools: [],
+          quotasByKind: scene.usageStore.quotasByKind, adapterStatuses: nil,
+          now: DesignSceneFixtures.designOpenedAt)),
       localization: LocalizationStore(language: .ja))
     XCTAssertEqual(section(uncached, .agy)?.headerPool?.id, "gemini")
   }
 
+  /// どの CLI にも一致しない語の救済節でも、未取得 CLI の見出しの代表枠が温存中なら使用率でなく `温存中` を示す。
+  func testFallbackSectionHeaderShowsReservedPoolOfUncachedCLI() {
+    let catalog = HarnessModelCatalogSnapshot(
+      entries: HarnessAgentKind.allCases.map { kind in
+        HarnessModelCatalogEntry(
+          kind: kind,
+          adapterStatus: DesignSceneFixtures.harnessAdapterStatus(kind, available: true),
+          resolvedOptions: .empty, isCurrentRoot: false)
+      })
+    let quotas = [
+      HarnessFallbackFixtures.quota(
+        .codex, pools: [HarnessFallbackFixtures.pool("codex", fiveHour: 30)]),
+      HarnessFallbackFixtures.quota(
+        .agy, pools: [HarnessFallbackFixtures.pool("gemini", fiveHour: 30)]),
+    ]
+    let policy = HarnessFallbackFixtures.policy(
+      reserved: [HarnessQuotaPoolKey(kind: .codex, poolId: "codex")], quotas: quotas,
+      available: nil)
+    let content = HarnessModelPopoverRows.build(
+      HarnessModelPopoverRows.Input(
+        catalog: catalog, state: DesignSceneFixtures.harnessModelTargetState(),
+        query: "my-custom-model", isDraft: true, isSubmitting: false,
+        quotasByKind: policy.quotasByKind, probeStatuses: [:], policy: policy),
+      localization: LocalizationStore(language: .ja))
+
+    XCTAssertEqual(section(content, .codex)?.groups.map(\.id), ["codex/fallback"])
+    XCTAssertEqual(section(content, .codex)?.headerPool?.id, "codex")
+    XCTAssertEqual(section(content, .codex)?.isHeaderPoolReserved, true)
+    XCTAssertEqual(section(content, .agy)?.isHeaderPoolReserved, false)
+  }
+
   /// モデルに効く枠のどれかが上限ならその候補を減光し、見出しに出ていない超過枠を危険色で添える。利用枠が変われば
   /// 開いているポップオーバーへ反映する。
-  func testExhaustedModelsAreDimmedAndFollowQuotaChanges() throws {
+  func testUnavailableModelsAreDimmedAndFollowQuotaChanges() throws {
     let scene = HarnessModelFetchScene()
     let palette = try XCTUnwrap(scene.palette)
     let opus = try XCTUnwrap(row(palette, "claude/option/claude-opus-4-7"))
-    XCTAssertTrue(opus.isExhausted, "Opus 専用の週間枠が上限")
+    XCTAssertTrue(opus.isUnavailable, "Opus 専用の週間枠が上限")
     XCTAssertEqual(opus.trailing, "7d 100%", "見出しの基本枠に出ていない超過枠を示す")
     XCTAssertEqual(opus.trailingTone, .danger)
-    XCTAssertEqual(row(palette, "claude/option/claude-sonnet-4-6")?.isExhausted, false)
+    XCTAssertEqual(row(palette, "claude/option/claude-sonnet-4-6")?.isUnavailable, false)
 
     scene.exhaustPlans()
     palette.sync()
 
-    XCTAssertEqual(row(palette, "claude/option/claude-sonnet-4-6")?.isExhausted, true)
+    XCTAssertEqual(row(palette, "claude/option/claude-sonnet-4-6")?.isUnavailable, true)
     XCTAssertEqual(
       row(palette, "claude/option/claude-opus-4-7")?.trailing, "7d 100%",
       "見出しの基本枠が上限でも、見出しに出ていない別の超過枠を示す")
-    XCTAssertEqual(row(palette, "agy/option/claude-sonnet-4-6")?.isExhausted, true)
-    XCTAssertEqual(row(palette, "agy/option/gemini-3-pro")?.isExhausted, false)
+    XCTAssertEqual(row(palette, "agy/option/claude-sonnet-4-6")?.isUnavailable, true)
+    XCTAssertEqual(row(palette, "agy/option/gemini-3-pro")?.isUnavailable, false)
   }
 
   /// 開いているポップオーバーは、手で同期しなくても利用枠と取得状態の変化に追従する。
@@ -131,7 +165,7 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
 
     scene.exhaustPlans()
     pumpMain(
-      until: { self.row(palette, "claude/option/claude-sonnet-4-6")?.isExhausted == true },
+      until: { self.row(palette, "claude/option/claude-sonnet-4-6")?.isUnavailable == true },
       "利用枠の変化で減光する")
 
     palette.tap("codex/fetch")

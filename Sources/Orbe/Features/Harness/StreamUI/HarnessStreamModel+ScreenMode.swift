@@ -8,8 +8,10 @@ extension HarnessStreamModel {
       return .statePanel(.dormant)
     case .fresh(_, _, let failure):
       if body.isConnecting { return .stream(banner: nil) }
-      guard let failure else { return .draft }
-      return .stream(banner: freshFailureBanner(failure))
+      guard let failure else { return .draft(banner: nil) }
+      let banner = freshFailureBanner(failure)
+      if case .allFallbackCandidatesUnavailable = failure { return .draft(banner: banner) }
+      return .stream(banner: banner)
     case .saved(_, let failure):
       return .stream(banner: savedBanner(isConnecting: body.isConnecting, failure: failure))
     case .live:
@@ -65,7 +67,33 @@ extension HarnessStreamModel {
         tone: .danger, isConnecting: false,
         message: .formatString(.harnessBannerResumeFailed, detail),
         primaryAction: .retryConnect, secondaryAction: nil)
+    case .allFallbackCandidatesUnavailable:
+      return HarnessStreamBanner(
+        tone: .danger, isConnecting: false, message: .key(.harnessBannerFallbackExhausted),
+        primaryAction: .retryConnect, secondaryAction: nil)
     }
+  }
+
+  /// 全候補不可のドラフト上端バナー。アダプタ起因だけならアダプタ設定と再試行、それ以外は Usage とモデルの選び直しを
+  /// 示し、最短回復時刻が分かれば残り時間を添える。
+  func fallbackUnavailableBanner(
+    earliestRecoveryAt: Date?,
+    hasAdapterProblemOnly: Bool
+  ) -> HarnessStreamBanner {
+    if hasAdapterProblemOnly {
+      return HarnessStreamBanner(
+        tone: .danger, isConnecting: false, message: .key(.harnessBannerFallbackAdapterOnly),
+        primaryAction: .configureAdapter(nil), secondaryAction: .retryFreshSubmit,
+        dismissAction: .returnToDraft)
+    }
+    return HarnessStreamBanner(
+      tone: .danger, isConnecting: false, message: .key(.harnessBannerFallbackExhausted),
+      countdown: earliestRecoveryAt.map {
+        HarnessStreamBanner.Countdown(
+          resetsAt: $0, format: .harnessBannerFallbackExhaustedRecovery)
+      },
+      primaryAction: .selectModel, secondaryAction: .openUsagePopover,
+      dismissAction: .returnToDraft)
   }
 
   /// 初回接続の失敗バナー。再試行は入力欄の内容を送り直し、閉じるとドラフトへ戻る。
@@ -89,6 +117,9 @@ extension HarnessStreamModel {
         message: .formatString(.harnessBannerFreshConnectFailed, detail),
         primaryAction: .retryFreshSubmit, secondaryAction: .openModelPalette,
         dismissAction: .returnToDraft)
+    case .allFallbackCandidatesUnavailable(let recoveryAt, let adapterOnly):
+      return fallbackUnavailableBanner(
+        earliestRecoveryAt: recoveryAt, hasAdapterProblemOnly: adapterOnly)
     }
   }
 }

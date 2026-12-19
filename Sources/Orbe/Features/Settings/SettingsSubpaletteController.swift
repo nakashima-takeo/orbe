@@ -8,6 +8,7 @@ enum SettingsSubpaletteID: Hashable, Sendable {
   case harnessRoles
   case harnessAdapters
   case harnessPromptPreview
+  case harnessFallback
 }
 
 /// ルートのハーネスセクションへ登録する委譲型サブ画面の入口定義。
@@ -60,6 +61,20 @@ final class SettingsSubpaletteHost {
     owner?.values.activeWorkspaceEffective ?? EffectiveSettings(SettingsLayer())
   }
 
+  /// 設定パレット全体の編集スコープ（root のスコープ行と同じ値）。
+  var scope: SettingsScope {
+    owner?.values.scope ?? .global
+  }
+
+  /// 編集中スコープの実効設定・上書き判定（root と同じ解決モデル）。
+  var values: ScopedSettingsValues {
+    owner?.values ?? ScopedSettingsValues()
+  }
+
+  func toggleScope() {
+    owner?.toggleScopeFromSubpalette()
+  }
+
   func applySetting(_ change: SettingChange, scope: SettingsScope) {
     owner?.assign(change, scope: scope)
   }
@@ -107,6 +122,9 @@ protocol SettingsSubpaletteController: AnyObject {
   func handleEscape() -> Bool
   func handleDelete()
   func handleTab(forward: Bool) -> Bool
+  /// `⌥↑` / `⌥↓`。true で消費し、false なら通常の 1 行移動として処理する。
+  func handleOptionUp() -> Bool
+  func handleOptionDown() -> Bool
   func handleTapSegment(_ index: Int)
   func handleQueryChange()
 
@@ -122,6 +140,8 @@ extension SettingsSubpaletteController {
   func handleEscape() -> Bool { false }
   func handleDelete() {}
   func handleTab(forward: Bool) -> Bool { false }
+  func handleOptionUp() -> Bool { false }
+  func handleOptionDown() -> Bool { false }
   func handleTapSegment(_ index: Int) {}
   func handleQueryChange() {}
   func willLeave() {}

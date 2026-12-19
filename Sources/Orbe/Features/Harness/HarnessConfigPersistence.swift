@@ -1,9 +1,20 @@
 import Foundation
 
-/// ハーネス設定 DB（リポジトリ信頼・役割割当・ローカル指示・チーム共有方針）の永続入口。
-/// state の `harness/config/` フォルダの SQLite DB（`StateDatabase`、`user_version = 1`）を開く。
+/// ハーネス設定 DB（リポジトリ信頼・ローカル指示・チーム共有方針・フォールバック優先順・直近手動選択・プール温存）の
+/// 永続入口。state の `harness/config/` フォルダの SQLite DB（`StateDatabase`、`user_version = 2`）を開く。
 enum HarnessConfigPersistence {
-  static let version: Int32 = 1
+  static let version: Int32 = 2
+  /// v1 → v2: 単一の役割割り当て 2 表を撤去し、フォールバック関連の 7 表を作る（他の 6 表には触れない）。
+  static let migrations: [StateDatabase.Migration] = [
+    StateDatabase.Migration(from: 1) { db in
+      try db.exec(
+        """
+        DROP TABLE global_role_assignments;
+        DROP TABLE workspace_role_assignments;
+        """)
+      try db.exec(HarnessConfigDatabase.fallbackTablesSchema)
+    }
+  ]
 
   /// テスト専用 seam。`TestIsolation.beginCase()` が `caseDir/harness/config` へ無条件設定する。
   nonisolated(unsafe) static var folderOverride: URL?
@@ -28,6 +39,7 @@ enum HarnessConfigPersistence {
       folder: target,
       version: version,
       schema: HarnessConfigDatabase.schema,
+      migrations: migrations,
       read: { try HarnessConfigDatabase.verifyAndLoadInitial($0) }
     ) {
     case .opened(let opened):
@@ -111,99 +123,33 @@ struct HarnessTrustRecord: Equatable, Sendable {
   }
 }
 
-enum HarnessRoleAssignmentScope: Equatable, Hashable, Sendable {
-  case global
-  case workspace(UUID)
-}
-
-enum HarnessRoleAssignmentSource: Equatable, Sendable {
-  case workspaceOverride(UUID)
-  case global
-  case inherited
-}
-
-struct HarnessResolvedRoleAssignment: Equatable, Sendable {
-  let assignment: HarnessRoleAssignment?
-  let source: HarnessRoleAssignmentSource
-  let globalAssignment: HarnessRoleAssignment?
-  let workspaceOverride: HarnessRoleAssignment?
-
-  static func resolve(
-    roleName: String,
-    workspaceId: UUID?,
-    global: [String: HarnessRoleAssignment],
-    workspace: [UUID: [String: HarnessRoleAssignment]]
-  ) -> HarnessResolvedRoleAssignment {
-    let globalValue = global[roleName]
-    let workspaceValue = workspaceId.flatMap { workspace[$0]?[roleName] }
-    if let workspaceId, let workspaceValue {
-      return HarnessResolvedRoleAssignment(
-        assignment: workspaceValue,
-        source: .workspaceOverride(workspaceId),
-        globalAssignment: globalValue,
-        workspaceOverride: workspaceValue
-      )
-    }
-    if let globalValue {
-      return HarnessResolvedRoleAssignment(
-        assignment: globalValue,
-        source: .global,
-        globalAssignment: globalValue,
-        workspaceOverride: nil
-      )
-    }
-    return HarnessResolvedRoleAssignment(
-      assignment: nil,
-      source: .inherited,
-      globalAssignment: nil,
-      workspaceOverride: nil
-    )
-  }
-}
-
 struct HarnessConfigSnapshot: Equatable, Sendable {
   let isAvailable: Bool
   let unavailableReason: String?
   let trustRecords: [HarnessTrustKey: HarnessTrustRecord]
-  let globalRoleAssignments: [String: HarnessRoleAssignment]
-  let workspaceRoleAssignments: [UUID: [String: HarnessRoleAssignment]]
+  let fallback: HarnessFallbackConfigState
   let instructions: HarnessConfigInstructionState
 
   init(
     isAvailable: Bool,
     unavailableReason: String?,
     trustRecords: [HarnessTrustKey: HarnessTrustRecord],
-    globalRoleAssignments: [String: HarnessRoleAssignment],
-    workspaceRoleAssignments: [UUID: [String: HarnessRoleAssignment]],
+    fallback: HarnessFallbackConfigState = .empty,
     instructions: HarnessConfigInstructionState = .empty
   ) {
     self.isAvailable = isAvailable
     self.unavailableReason = unavailableReason
     self.trustRecords = trustRecords
-    self.globalRoleAssignments = globalRoleAssignments
-    self.workspaceRoleAssignments = workspaceRoleAssignments
+    self.fallback = fallback
     self.instructions = instructions
   }
 
   static func unavailable(reason: String? = nil) -> HarnessConfigSnapshot {
-    HarnessConfigSnapshot(
-      isAvailable: false,
-      unavailableReason: reason,
-      trustRecords: [:],
-      globalRoleAssignments: [:],
-      workspaceRoleAssignments: [:],
-      instructions: .empty
-    )
+    HarnessConfigSnapshot(isAvailable: false, unavailableReason: reason, trustRecords: [:])
   }
 
   static let emptyAvailable = HarnessConfigSnapshot(
-    isAvailable: true,
-    unavailableReason: nil,
-    trustRecords: [:],
-    globalRoleAssignments: [:],
-    workspaceRoleAssignments: [:],
-    instructions: .empty
-  )
+    isAvailable: true, unavailableReason: nil, trustRecords: [:])
 
   func trustedDigest(
     scope: HarnessRepositoryScope, kind: HarnessTrustTargetKind, name: String
@@ -212,19 +158,29 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
     return trustRecords[HarnessTrustKey(scope: scope, kind: kind, name: name)]?.digestSHA256
   }
 
-  func resolveRoleAssignment(
+  func resolveGlobalFallbackPriority(workspaceId: UUID?) -> HarnessResolvedFallbackPriority {
+    guard isAvailable else { return .unset }
+    return fallback.resolveGlobalFallbackPriority(workspaceId: workspaceId)
+  }
+
+  func resolveRoleFallbackPriority(
     for roleName: String, workspaceId: UUID?
-  ) -> HarnessResolvedRoleAssignment {
-    guard isAvailable else {
-      return HarnessResolvedRoleAssignment(
-        assignment: nil, source: .inherited, globalAssignment: nil, workspaceOverride: nil)
-    }
-    return HarnessResolvedRoleAssignment.resolve(
-      roleName: roleName,
-      workspaceId: workspaceId,
-      global: globalRoleAssignments,
-      workspace: workspaceRoleAssignments
-    )
+  ) -> HarnessResolvedRoleFallbackPriority {
+    fallbackStateIfAvailable.resolveRoleFallbackPriority(for: roleName, workspaceId: workspaceId)
+  }
+
+  func lastManualSelection() -> HarnessManualSelection? {
+    guard isAvailable else { return nil }
+    return fallback.lastManualSelection
+  }
+
+  func lastManualModel(for kind: HarnessAgentKind) -> String? {
+    guard isAvailable else { return nil }
+    return fallback.lastManualCLIModels[kind]
+  }
+
+  private var fallbackStateIfAvailable: HarnessFallbackConfigState {
+    isAvailable ? fallback : .empty
   }
 
   func instruction(scope: HarnessInstructionScope) -> String? {
@@ -255,12 +211,68 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
   }
 }
 
+/// フォールバック優先順・直近手動選択・プール温存のメモリ上のコピー（DB の 7 表と 1 対 1）。
+struct HarnessFallbackConfigState: Equatable, Sendable {
+  /// 空は行なし（グローバル側の空リストは行削除へ正規化する）。
+  var globalChain: [HarnessFallbackCandidate] = []
+  /// 値が空配列なら空の上書き（行あり）。
+  var workspaceChains: [UUID: [HarnessFallbackCandidate]] = [:]
+  var globalRoleChains: [String: [HarnessFallbackCandidate]] = [:]
+  var workspaceRoleChains: [UUID: [String: [HarnessFallbackCandidate]]] = [:]
+  var lastManualAgent: HarnessAgentKind?
+  var lastManualCLIModels: [HarnessAgentKind: String] = [:]
+  var reservedPools: Set<HarnessQuotaPoolKey> = []
+
+  static let empty = HarnessFallbackConfigState()
+
+  var lastManualSelection: HarnessManualSelection? {
+    lastManualAgent.map { HarnessManualSelection(kind: $0, model: lastManualCLIModels[$0]) }
+  }
+
+  func resolveGlobalFallbackPriority(workspaceId: UUID?) -> HarnessResolvedFallbackPriority {
+    let override = workspaceId.flatMap { workspaceChains[$0] }
+    if let workspaceId, let override {
+      return HarnessResolvedFallbackPriority(
+        effective: override, source: .workspaceOverride(workspaceId), globalChain: globalChain,
+        workspaceOverride: override)
+    }
+    return HarnessResolvedFallbackPriority(
+      effective: globalChain, source: globalChain.isEmpty ? .unset : .global,
+      globalChain: globalChain, workspaceOverride: nil)
+  }
+
+  /// 役割専用リストが非空ならそれだけを使う（全体順へは進めない）。未設定・WS の空上書きなら
+  /// その workspace の実効全体順を使う。
+  func resolveRoleFallbackPriority(
+    for roleName: String, workspaceId: UUID?
+  ) -> HarnessResolvedRoleFallbackPriority {
+    let globalRole = globalRoleChains[roleName] ?? []
+    let override = workspaceId.flatMap { workspaceRoleChains[$0]?[roleName] }
+    if let workspaceId, let override, !override.isEmpty {
+      return HarnessResolvedRoleFallbackPriority(
+        effectiveChain: override, source: .workspaceOverride(workspaceId),
+        globalRoleChain: globalRole, workspaceRoleOverride: override)
+    }
+    if override == nil, !globalRole.isEmpty {
+      return HarnessResolvedRoleFallbackPriority(
+        effectiveChain: globalRole, source: .global, globalRoleChain: globalRole,
+        workspaceRoleOverride: nil)
+    }
+    let inherited = resolveGlobalFallbackPriority(workspaceId: workspaceId).effective
+    return HarnessResolvedRoleFallbackPriority(
+      effectiveChain: inherited, source: inherited.isEmpty ? .unset : .inheritedGlobalFallback,
+      globalRoleChain: globalRole, workspaceRoleOverride: override)
+  }
+}
+
 enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
   case databaseUnavailable(String)
   case invalidTargetName(String)
   case invalidRoleName(String)
   case invalidDigest(String)
   case invalidModel(String)
+  case invalidPoolId(String)
+  case invalidFallbackChain
   case instructionTooLarge(maxBytes: Int)
   case invalidInstructionContent(String)
   case operationFailed(String)
@@ -277,6 +289,10 @@ enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
       "SHA-256 ダイジェストの形式が不正です。"
     case .invalidModel:
       "モデル名の形式が不正です。"
+    case .invalidPoolId(let poolId):
+      "利用枠 ID が不正です: \(HarnessCatalogDiagnostic.safeLabel(poolId))"
+    case .invalidFallbackChain:
+      "フォールバック優先順が不正です（重複または上限超過）。"
     case .instructionTooLarge(let maxBytes):
       "指示本文のサイズが上限（\(maxBytes) バイト）を超えています。"
     case .invalidInstructionContent(let detail):

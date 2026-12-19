@@ -1,6 +1,6 @@
 import Foundation
 
-/// ハーネス設定・アダプタ変更後の単一調停口。0 ターン目ドラフトの環境と未明示項目を最新へそろえ、
+/// ハーネス設定・アダプタ変更後の単一調停口。0 ターン目ドラフトの環境と未解決・未明示項目を最新へそろえ、
 /// アダプタ起因で止まったタブは条件がそろえば 1 回の操作で自動再接続する。
 extension WindowController {
   /// 戻り値は 1 枚以上のタブで自動再接続を実際に開始したか。
@@ -9,7 +9,10 @@ extension WindowController {
   func reconcileHarnessTabsAfterChange(_ trigger: HarnessSettingsOrAdapterChangeTrigger) -> Bool {
     guard !isTerminatingHarness else { return false }
     let didStartAutoRetry: Bool
-    if trigger.reinspectAdapters {
+    if case .fallbackSettingsChanged = trigger {
+      harnessRuntime.notifyFallbackSettingsChanged()
+      didStartAutoRetry = false
+    } else if trigger.reinspectAdapters {
       let inspections = inspectHarnessWorkspaces(for: trigger)
       var handledTabIds: Set<ObjectIdentifier> = []
       didStartAutoRetry = autoRetryHarnessCandidates(
@@ -23,26 +26,70 @@ extension WindowController {
     return didStartAutoRetry
   }
 
-  /// 既定モデル・承認ポリシーだけの変更。アダプタ診断は保ったまま（ファイル I/O なし）ドラフトへ反映する。
+  /// 承認ポリシーだけの変更。アダプタ診断は保ったまま（ファイル I/O なし）ドラフトへ反映する。
   @MainActor
   private func refreshDraftSettingsWithoutInspection(
     _ trigger: HarnessSettingsOrAdapterChangeTrigger
   ) {
     for workspace in workspaces where trigger.matchesWorkspace(workspace.id) {
-      let settings = settingsStore.effective(override: workspace.settingsOverride)
-      let approvalPolicy = settings[SettingKeys.harnessApprovalPolicy]
+      let approvalPolicy = settingsStore.effective(override: workspace.settingsOverride)[
+        SettingKeys.harnessApprovalPolicy]
       for tab in workspace.tabs {
         guard let body = tab.harnessBody, !body.isClosed, let current = body.draftEnvironment
         else { continue }
-        body.updateDraftEnvironment(
-          HarnessDraftEnvironment(
-            defaultModels: settings.harnessDefaultModels,
-            adapterStatuses: current.adapterStatuses)
-        ) { draft, failure in
-          draft.applyImplicit(approvalPolicy: .set(approvalPolicy))
+        body.updateDraftEnvironment(current) { draft, failure in
+          draft.applyImplicitApprovalPolicy(approvalPolicy)
           return failure
         }
       }
+    }
+  }
+
+  /// フォールバックの判定材料（優先順・温存・使用量・切替条件・アダプタ構成）の変更後、全候補不可で止まった
+  /// 0 ターン目ドラフトの起動時解決をやり直し、起動できるようになったものは失敗を解除する。
+  @MainActor
+  func refreshFallbackUnavailableHarnessTabs() {
+    guard !isTerminatingHarness else { return }
+    let path = harnessAdapterResolver.pathProvider()
+    var didChange = false
+    for workspace in workspaces {
+      let bodies = workspace.tabs.compactMap { tab -> HarnessTabBody? in
+        guard let body = tab.harnessBody, !body.isClosed, !body.isConnecting,
+          case .allFallbackCandidatesUnavailable = body.connectFailure
+        else { return nil }
+        return body
+      }
+      guard !bodies.isEmpty else { continue }
+      let inspection = inspectHarnessWorkspace(workspace, path: path)
+      for body in bodies {
+        let before = body.connectFailure
+        body.updateDraftEnvironment(inspection.environment) { draft, failure in
+          inspection.refreshFreshDraft(&draft, failure: failure)
+        }
+        didChange = didChange || body.connectFailure != before
+      }
+    }
+    if didChange, let activeTab { syncOpenHarnessPalettes(for: activeTab) }
+    rescheduleFallbackRecoveryCheck()
+  }
+
+  /// 全候補不可で止まったドラフトの最短回復時刻へ再評価を 1 回だけ予約し直す（該当が無ければ予約を取り消す）。
+  /// 結合状態の変化・タブの閉鎖・再評価のたびに呼ぶ。
+  @MainActor
+  func rescheduleFallbackRecoveryCheck() {
+    let scheduler = harnessRuntime.fallbackRecoveryScheduler
+    guard !isTerminatingHarness else {
+      scheduler.cancel()
+      return
+    }
+    let earliest = store.allTabs().compactMap { ref -> Date? in
+      guard let body = ref.tab.harnessBody, !body.isClosed, !body.isConnecting,
+        case .allFallbackCandidatesUnavailable(let recoveryAt?, _)? = body.connectFailure
+      else { return nil }
+      return recoveryAt
+    }.min()
+    scheduler.schedule(at: earliest, now: harnessRuntime.usageStore.now()) { [weak self] in
+      self?.refreshFallbackUnavailableHarnessTabs()
     }
   }
 
@@ -59,8 +106,7 @@ extension WindowController {
     let path = harnessAdapterResolver.pathProvider()
     var result: [ObjectIdentifier: HarnessWorkspaceInspection] = [:]
     for workspace in targets {
-      result[ObjectIdentifier(workspace)] = inspectHarnessWorkspace(
-        settings: settingsStore.effective(override: workspace.settingsOverride), path: path)
+      result[ObjectIdentifier(workspace)] = inspectHarnessWorkspace(workspace, path: path)
     }
     return result
   }
@@ -93,9 +139,10 @@ extension WindowController {
         else { continue }
         retryHarnessConnect(for: tab)
         outcome = body.isConnecting ? .started : .notStarted
-      case .fresh(let draft, _, let failure?) where failure.adapterError != nil:
+      case .fresh(let draft, _, let failure?) where Self.isAdapterRetryableFailure(failure):
         guard let inspection = inspections[ObjectIdentifier(workspace)],
-          Self.canAutoRetryFreshTab(draft: draft, trigger: trigger, inspection: inspection)
+          Self.canAutoRetryFreshTab(
+            draft: draft, failure: failure, trigger: trigger, inspection: inspection)
         else { continue }
         handledTabIds.insert(ObjectIdentifier(tab))
         outcome = autoRetryFreshTab(
@@ -129,7 +176,8 @@ extension WindowController {
   ) -> AutoRetryOutcome {
     guard let stream = body.hostView.streamModel, let raw = stream.autoRetryFreshInput() else {
       body.updateDraftEnvironment(inspection.environment) { draft, _ in
-        inspection.applyImplicit(to: &draft)
+        draft.fillUnresolvedKind(inspection.firstAvailableKind)
+        draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
         return nil
       }
       return .returnedToDraft
@@ -159,21 +207,30 @@ extension WindowController {
     }
   }
 
+  /// アダプタの導入・コマンド変更で解消し得る初回接続の失敗（単一 CLI のアダプタ失敗と、全候補がアダプタ起因の全候補不可）。
+  private static func isAdapterRetryableFailure(_ failure: HarnessConnectFailure) -> Bool {
+    switch failure {
+    case .adapterNotInstalled, .adapterSetupRequired: true
+    case .allFallbackCandidatesUnavailable(_, let hasAdapterProblemOnly): hasAdapterProblemOnly
+    case .other: false
+    }
+  }
+
+  /// アダプタの導入・コマンド変更で原因が解消したか。単一 CLI の失敗はその CLI（未解決なら変更された CLI）が
+  /// 利用可能になったとき、全候補不可は起動時解決が起動へ転じたときに解消とみなす。
   private static func canAutoRetryFreshTab(
     draft: HarnessDraftConfig,
+    failure: HarnessConnectFailure,
     trigger: HarnessSettingsOrAdapterChangeTrigger,
     inspection: HarnessWorkspaceInspection
   ) -> Bool {
-    let statuses = inspection.environment.adapterStatuses
-    if draft.kindIsExplicit, let required = draft.kind {
-      guard let changed = trigger.changedAdapterKind else { return false }
-      return changed == required && statuses[required]?.isAvailable == true
+    guard let changed = trigger.changedAdapterKind else { return false }
+    if case .allFallbackCandidatesUnavailable = failure {
+      if case .launch = inspection.resolveRootLaunch(for: draft) { return true }
+      return false
     }
-    guard let target = inspection.resolvedDefaultKind,
-      statuses[target]?.isAvailable == true
-    else { return false }
-    if case .defaultAgentChanged = trigger { return true }
-    return trigger.changedAdapterKind == target
+    let target = draft.kind ?? changed
+    return changed == target && inspection.environment.adapterStatuses[target]?.isAvailable == true
   }
 
   private func canAutoRetrySavedTab(
@@ -196,13 +253,12 @@ extension WindowController {
   }
 }
 
-/// ハーネスタブの調停を起こす変更（ハーネス設定 8 項目とアダプタの導入完了）。
+/// ハーネスタブの調停を起こす変更（ハーネス設定 6 項目とアダプタの導入完了）。
 enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
   case adapterAvailable(HarnessAgentKind)
   case adapterCommandChanged(kind: HarnessAgentKind, scope: SettingsScope, workspaceId: UUID)
-  case defaultAgentChanged(scope: SettingsScope, workspaceId: UUID)
-  case defaultModelChanged(kind: HarnessAgentKind, scope: SettingsScope, workspaceId: UUID)
   case approvalPolicyChanged(scope: SettingsScope, workspaceId: UUID)
+  case fallbackSettingsChanged(SettingID, scope: SettingsScope, workspaceId: UUID)
 
   static func from(
     settingID: SettingID, scope: SettingsScope, workspaceId: UUID
@@ -214,26 +270,21 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
       .adapterCommandChanged(kind: .codex, scope: scope, workspaceId: workspaceId)
     case .harnessAdapterCommandAgy:
       .adapterCommandChanged(kind: .agy, scope: scope, workspaceId: workspaceId)
-    case .harnessDefaultAgent:
-      .defaultAgentChanged(scope: scope, workspaceId: workspaceId)
-    case .harnessDefaultModelClaude:
-      .defaultModelChanged(kind: .claude, scope: scope, workspaceId: workspaceId)
-    case .harnessDefaultModelCodex:
-      .defaultModelChanged(kind: .codex, scope: scope, workspaceId: workspaceId)
-    case .harnessDefaultModelAgy:
-      .defaultModelChanged(kind: .agy, scope: scope, workspaceId: workspaceId)
     case .harnessApprovalPolicy:
       .approvalPolicyChanged(scope: scope, workspaceId: workspaceId)
+    case .harnessFallbackThreshold, .harnessFallbackOverage:
+      .fallbackSettingsChanged(settingID, scope: scope, workspaceId: workspaceId)
     default:
       nil
     }
   }
 
-  /// アダプタ診断を取り直す変更か（既定モデル・承認ポリシーだけの変更はファイル I/O なしで反映する）。
+  /// 全 workspace のアダプタ診断を取り直して自動再接続を裁定する変更か（承認ポリシーはファイル I/O なしで反映し、
+  /// 切替条件は判定材料の変更通知を経て、全候補不可で止まったタブを持つ workspace だけを診断し直す）。
   var reinspectAdapters: Bool {
     switch self {
-    case .adapterAvailable, .adapterCommandChanged, .defaultAgentChanged: true
-    case .defaultModelChanged, .approvalPolicyChanged: false
+    case .adapterAvailable, .adapterCommandChanged: true
+    case .approvalPolicyChanged, .fallbackSettingsChanged: false
     }
   }
 
@@ -241,7 +292,7 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
   var changedAdapterKind: HarnessAgentKind? {
     switch self {
     case .adapterAvailable(let kind), .adapterCommandChanged(let kind, _, _): kind
-    case .defaultAgentChanged, .defaultModelChanged, .approvalPolicyChanged: nil
+    case .approvalPolicyChanged, .fallbackSettingsChanged: nil
     }
   }
 
@@ -250,9 +301,8 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
     case .adapterAvailable:
       true
     case .adapterCommandChanged(_, let scope, let targetId),
-      .defaultAgentChanged(let scope, let targetId),
-      .defaultModelChanged(_, let scope, let targetId),
-      .approvalPolicyChanged(let scope, let targetId):
+      .approvalPolicyChanged(let scope, let targetId),
+      .fallbackSettingsChanged(_, let scope, let targetId):
       scope == .global || workspaceId == targetId
     }
   }

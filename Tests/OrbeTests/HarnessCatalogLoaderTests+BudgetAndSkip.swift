@@ -57,8 +57,7 @@ extension HarnessCatalogLoaderTests {
         return (rec.key, rec)
       })
     let mixedConfig = HarnessConfigSnapshot(
-      isAvailable: true, unavailableReason: nil, trustRecords: records,
-      globalRoleAssignments: [:], workspaceRoleAssignments: [:])
+      isAvailable: true, unavailableReason: nil, trustRecords: records)
 
     let mixedSkills = HarnessCatalogLoader.loadSkills(
       .init(

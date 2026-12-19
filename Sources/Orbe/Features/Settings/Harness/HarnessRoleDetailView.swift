@@ -4,6 +4,8 @@ import SwiftUI
 struct HarnessRoleDetailModel {
   let entry: HarnessRoleCatalogEntry
   let trustedDigest: String?
+  /// 設定 DB が使えないときは nil。
+  let priority: HarnessResolvedRoleFallbackPriority?
   let isConfigAvailable: Bool
   let errorMessage: String?
   let badge: HarnessCatalogEntryBadge
@@ -13,12 +15,14 @@ struct HarnessRoleDetailModel {
   init(
     entry: HarnessRoleCatalogEntry,
     trustedDigest: String?,
+    priority: HarnessResolvedRoleFallbackPriority?,
     isConfigAvailable: Bool,
     errorMessage: String?
   ) {
     let repoBlocked = !isConfigAvailable && entry.source == .repository
     self.entry = entry
     self.trustedDigest = repoBlocked ? nil : trustedDigest
+    self.priority = isConfigAvailable ? priority : nil
     self.isConfigAvailable = isConfigAvailable
     self.errorMessage = errorMessage
     self.badge = HarnessCatalogEntryBadge.classify(
@@ -202,8 +206,7 @@ struct HarnessRoleDetailView: View {
   }
 
   private var assignmentCard: some View {
-    let resolved = model.entry.assignmentResolution
-    return VStack(alignment: .leading, spacing: Theme.Space.note) {
+    VStack(alignment: .leading, spacing: Theme.Space.note) {
       HStack(spacing: Theme.Space.step) {
         Text(l10n.string(.settingsHarnessRoleAssignCard))
           .font(Font.theme.meta)
@@ -214,22 +217,22 @@ struct HarnessRoleDetailView: View {
             .buttonStyle(DSSecondaryButtonStyle())
         }
       }
-      if model.isConfigAvailable {
+      if let priority = model.priority {
         Grid(
           alignment: .leadingFirstTextBaseline,
           horizontalSpacing: Theme.Space.beat, verticalSpacing: Theme.Space.tick
         ) {
           assignmentSummaryRow(
             label: l10n.string(.settingsHarnessRoleEffective),
-            value: HarnessCatalogPresentation.formatAssignment(resolved.assignment, l10n: l10n))
+            value: HarnessCatalogPresentation.formatRolePriority(priority, l10n: l10n))
           assignmentSummaryRow(
             label: l10n.string(.settingsHarnessRoleGlobalLabel),
-            value: HarnessCatalogPresentation.formatAssignment(
-              resolved.globalAssignment, l10n: l10n))
+            value: HarnessCatalogPresentation.formatRoleChain(
+              priority.globalRoleChain, l10n: l10n))
           assignmentSummaryRow(
             label: l10n.string(.settingsHarnessRoleWsLabel),
-            value: resolved.workspaceOverride.map {
-              HarnessCatalogPresentation.formatAssignment($0, l10n: l10n)
+            value: priority.workspaceRoleOverride.map {
+              HarnessCatalogPresentation.formatRoleChain($0, l10n: l10n)
             } ?? l10n.string(.settingsHarnessRoleInheritGlobal))
         }
       } else {

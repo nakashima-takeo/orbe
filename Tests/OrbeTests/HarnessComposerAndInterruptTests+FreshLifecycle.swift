@@ -148,7 +148,7 @@ extension HarnessComposerAndInterruptTests {
       return false
     }
     let stream = HarnessStreamModel.preview(
-      screenMode: .draft,
+      screenMode: .draft(banner: nil),
       fresh: .init(
         presentation: DesignSceneFixtures.harnessDraftPresentation(
           kind: .claude, available: Set(HarnessAgentKind.allCases))),

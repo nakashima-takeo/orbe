@@ -137,12 +137,11 @@ extension DesignSceneFixtures {
     )
   }
 
-  /// 0 ターン目ドラフトの環境（`available` の CLI だけ導入済み。既定モデルは CLI 別設定の値）。
+  /// 0 ターン目ドラフトの環境（`available` の CLI だけ導入済み）。
   static func harnessDraftEnvironment(available: Set<HarnessAgentKind>)
     -> HarnessDraftEnvironment
   {
     HarnessDraftEnvironment(
-      defaultModels: [.claude: "claude-opus-4-7", .codex: "gpt-5.4"],
       adapterStatuses: Dictionary(
         uniqueKeysWithValues: HarnessAgentKind.allCases.map {
           ($0, harnessAdapterStatus($0, available: available.contains($0)))
@@ -152,10 +151,11 @@ extension DesignSceneFixtures {
   /// 0 ターン目ドラフトの表示内容（環境は `harnessDraftEnvironment(available:)`）。
   static func harnessDraftPresentation(
     kind: HarnessAgentKind?,
+    model: String? = nil,
     available: Set<HarnessAgentKind>
   ) -> HarnessDraftPresentation {
     HarnessDraftPresentation(
-      draft: HarnessDraftConfig(kind: kind),
+      draft: HarnessDraftConfig(kind: kind, model: model),
       environment: harnessDraftEnvironment(available: available))
   }
 
@@ -167,7 +167,7 @@ extension DesignSceneFixtures {
     actions: HarnessStreamActions = .none
   ) -> HarnessStreamModel {
     HarnessStreamModel.preview(
-      screenMode: .draft, cwd: "/Users/demo/github/orbe", previewNow: designOpenedAt,
+      screenMode: .draft(banner: nil), cwd: "/Users/demo/github/orbe", previewNow: designOpenedAt,
       usageStore: usageStore ?? harnessPreviewUsageStore(),
       workingLocation: harnessWorkingLocation(),
       fresh: .init(presentation: harnessDraftPresentation(kind: kind, available: available)),

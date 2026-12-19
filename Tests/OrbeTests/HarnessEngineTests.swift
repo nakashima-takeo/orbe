@@ -26,6 +26,7 @@ final class HarnessEngineTests: OrbeTestCase {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["leaf": Support.fake(.codex, "fake-large")])
 
     hub.submitHuman(try Self.makeDelegationRootPrompt())
     pumpMain(
@@ -186,8 +187,7 @@ final class HarnessEngineTests: OrbeTestCase {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "broken", source: .user),
-        assignment: .init(kind: .codex)
+        identity: .init(name: "broken", source: .user)
       )
     )
     provider.registerRole(
@@ -202,6 +202,7 @@ final class HarnessEngineTests: OrbeTestCase {
       )
     }
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["broken": Support.fake(.codex)])
 
     hub.submitHuman(try Support.toolLine("Agent", ["role": "broken", "prompt": "!say never"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
@@ -246,6 +247,7 @@ final class HarnessEngineTests: OrbeTestCase {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["leaf": Support.fake(.codex, "fake-large")])
 
     let leafPrompt = "!permission gate-leaf\n!say leaf-should-stop"
     let leadPrompt = [
@@ -303,8 +305,7 @@ extension HarnessEngineTests {
       ))
     provider.registerRole(
       .init(
-        identity: .init(name: "leaf", source: .repository),
-        assignment: .init(kind: .codex, model: "fake-large")
+        identity: .init(name: "leaf", source: .repository)
       ))
     return provider
   }

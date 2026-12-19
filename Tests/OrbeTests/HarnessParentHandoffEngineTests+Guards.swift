@@ -28,7 +28,7 @@ extension HarnessParentHandoffEngineTests {
     XCTAssertTrue(hub.hasRunningTurn)
     XCTAssertTrue(hub.isKindInUse(.claude) && hub.isKindInUse(.codex), "旧 CLI と起動中の新 CLI を保護する")
     let rejections = try Support.awaitMain { () -> [String?] in
-      let model = await hub.setModel("fake-large")
+      let model = await hub.setModel("fake-large", origin: .manual)
       let policy = await hub.setApprovalPolicy(.never)
       let handoff = await hub.handoffRoot(to: .agy)
       return [Self.rejection(model), Self.rejection(policy), Self.rejection(handoff)]
@@ -133,8 +133,8 @@ extension HarnessParentHandoffEngineTests {
 
     let results = try Support.awaitMain { () -> [HarnessParentHandoffResult] in
       [
-        await hub.handoffRoot(to: .codex, model: .explicit("fake-unknown")),
-        await hub.handoffRoot(to: .codex, model: .explicit(" fake-large")),
+        await hub.handoffRoot(to: .codex, model: .explicit("fake-unknown"), origin: .manual),
+        await hub.handoffRoot(to: .codex, model: .explicit(" fake-large"), origin: .manual),
         await hub.handoffRoot(to: .codex),
         await hub.handoffRoot(to: .agy),
       ]

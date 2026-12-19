@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// エンジン結合境界（自発 `cancelled` 失敗統合・再開モデルフォールバック・
-/// 同期ターン閉鎖と未接続再開 `onlyIfOpen`・親 `setModel` 排他と受信箱保留・`AskParent` 膠着検出・
+/// 同期ターン閉鎖と未接続再開 `onlyIfOpen`・`AskParent` 膠着検出・
 /// 配信フレーミング・`allowAlways` 非フォールバック・承認プレビュー・`codex` 未相関許可）を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
@@ -168,67 +168,6 @@ extension HarnessEngineTests {
     try assertStartingResumeClosure(
       registry: registry, store: store, id: openId,
       incoming: secondClose, expected: secondClose)
-  }
-
-  /// 親の `setModel` はターン進行中・開始待ち中・他切替実行中に拒否され、
-  /// 切替待機中に届いた入力は切替完了後に新モデルで開始される。
-  func testSetModelExcludesConcurrentAndActiveTurnAndHoldsInboxUntilDone() throws {
-    // (1) ターン進行中・開始待ち中の拒否。
-    let fakeHub = try Support.awaitMain {
-      try await HarnessHub.start(Support.makeOptions(kind: .claude))
-    }
-    defer { Support.shutdown(fakeHub) }
-    // 同一 MainActor ターン内で直後に呼び、ターン未開始（hasStartingInbox == true, turn == nil）での拒否を検証する。
-    let (queuedReject, deliveredBeforeTurn) = try Support.awaitMain {
-      fakeHub.submitHuman("!permission gate-model")
-      let result = await fakeHub.setModel("fake-large")
-      return (result, Support.deliveredItems(in: fakeHub, sessionId: "s1"))
-    }
-    XCTAssertTrue(deliveredBeforeTurn.isEmpty, "ターン開始前の開始待ち受信箱あり状態で拒否される")
-    guard case .rejected = queuedReject else { return XCTFail("開始待ち中は拒否: \(queuedReject)") }
-    let gate = try Support.waitForPermission(in: fakeHub, title: "gate-model", sessionId: "s1")
-    let activeReject = try Support.awaitMain { await fakeHub.setModel("fake-large") }
-    guard case .rejected = activeReject else { return XCTFail("ターン進行中は拒否: \(activeReject)") }
-    try fakeHub.answer(inquiryId: gate.id, with: .permission(optionId: "allow"))
-    Support.waitForOutcomes(in: fakeHub, atLeast: 1)
-
-    // (2) 並行 setModel 拒否と切替待機中の受信箱保留 → 完了後に新モデルで実行。
-    let reqFlag = TestScratch.caseDir.appendingPathComponent("sm-req.flag").path
-    let replyFlag = TestScratch.caseDir.appendingPathComponent("sm-reply.flag").path
-    let promptLog = TestScratch.caseDir.appendingPathComponent("sm-prompts.log").path
-    defer { _ = try? Data("1".utf8).write(to: URL(fileURLWithPath: replyFlag)) }
-    let script = try HarnessTestSupport.makePythonScript(
-      named: "gated_set_model_hold.py",
-      body: Self.gatedSetModelPython(
-        reqFlag: reqFlag, replyFlag: replyFlag, promptLogPath: promptLog))
-    let hub = try Support.awaitMain {
-      try await HarnessHub.start(
-        Support.makeOptions(launcher: { _ in HarnessAdapterCommand(executable: script) }))
-    }
-    defer { Support.shutdown(hub) }
-
-    var firstResult: HarnessSetModelResult?
-    let switchTask = Task { @MainActor in firstResult = await hub.setModel("fake-large") }
-    defer { switchTask.cancel() }
-    pumpMain(until: { FileManager.default.fileExists(atPath: reqFlag) }, timeout: Support.timeout)
-
-    let concurrentReject = try Support.awaitMain { await hub.setModel("fake-small") }
-    guard case .rejected = concurrentReject else {
-      return XCTFail("並行 setModel は拒否: \(concurrentReject)")
-    }
-    hub.submitHuman("after-switch")
-    XCTAssertTrue(
-      holds(for: 0.15) {
-        Support.deliveredItems(in: hub, sessionId: "s1").isEmpty
-          && !FileManager.default.fileExists(atPath: promptLog)
-      },
-      "モデル切替応答待ち中は親ターン開始を保留する")
-    try Data("1".utf8).write(to: URL(fileURLWithPath: replyFlag))
-    pumpMain(until: { firstResult == .switched("fake-large") }, timeout: Support.timeout)
-    Support.waitForOutcomes(in: hub, atLeast: 1)
-    let logged = try String(contentsOfFile: promptLog, encoding: .utf8)
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    XCTAssertEqual(logged, "fake-large", "保留入力は切替完了後に新モデルで実行される")
   }
 
   /// `AskParent` 相互待ち膠着時に `.deadlock(waitingChildren:)` と未読完了フラグが立ち、

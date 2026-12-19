@@ -138,7 +138,7 @@ extension DesignGallerySnapshotTests {
       modelPicker.render.onActivate()
     }
     if let ctrl = modelPicker.activeSubpalette as? HarnessRolesSubpaletteController,
-      let modelIdx = ctrl.assignmentEditRows.firstIndex(of: .model)
+      let modelIdx = ctrl.assignmentRows.firstIndex(of: .add)
     {
       modelPicker.render.selected = modelIdx
       modelPicker.render.onActivate()
@@ -339,14 +339,17 @@ extension DesignGallerySnapshotTests {
         scope: target.scope, kind: .role, name: "architect", digestSHA256: archDigest)
     }
 
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude, model: "claude-opus-4-6"),
+    try store.setRoleFallbackPriority(
+      [
+        HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6"),
+        HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4"),
+      ],
       for: "reviewer", scope: .global)
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .codex, model: nil),
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")],
       for: "reviewer", scope: .workspace(workspaceId))
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .agy, model: "gemini-2.5-pro"),
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .agy, model: "gemini-2.5-pro")],
       for: "legacy-migrator", scope: .global)
   }
 

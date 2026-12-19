@@ -31,7 +31,7 @@ extension HarnessComposerAndInterruptTests {
     var actions = HarnessStreamActions()
     actions.loadInputHistory = { _ in ["履歴の入力"] }
     let stream = HarnessStreamModel.preview(
-      screenMode: .draft,
+      screenMode: .draft(banner: nil),
       fresh: .init(
         presentation: DesignSceneFixtures.harnessDraftPresentation(
           kind: .claude, available: Set(HarnessAgentKind.allCases))),
@@ -98,17 +98,17 @@ extension HarnessComposerAndInterruptTests {
 
   /// ドラフトの `/model <id>` は接続せずにドラフトのモデルへ反映して入力欄を消す。形式不正・CLI 未解決は
   /// 入力欄を保ってモデルポップオーバーを開く。`/model` 単独は入力欄を消してポップオーバーを開く。
-  func testDraftSlashModelAppliesExplicitModelWithoutConnecting() {
+  func testDraftSlashModelAppliesModelWithoutConnecting() {
     var submitted: [String] = []
-    var explicitModels: [String] = []
+    var selectedModels: [String] = []
     var paletteOpened = 0
     var actions = HarnessStreamActions()
     actions.onSubmitFreshFirstInput = { raw in
       submitted.append(raw)
       return true
     }
-    actions.onSetDraftExplicitModel = { model, kind in
-      explicitModels.append("\(kind.rawValue):\(model)")
+    actions.onSetDraftModel = { model, kind in
+      selectedModels.append("\(kind.rawValue):\(model ?? "")")
     }
     actions.onOpenModelPalette = { paletteOpened += 1 }
     let stream = makeDraftStream(actions: actions)
@@ -116,7 +116,7 @@ extension HarnessComposerAndInterruptTests {
 
     composer.updateDraftFromUser("/model claude-sonnet-4-6")
     stream.submitComposer()
-    XCTAssertEqual(explicitModels, ["claude:claude-sonnet-4-6"])
+    XCTAssertEqual(selectedModels, ["claude:claude-sonnet-4-6"])
     XCTAssertEqual(composer.draft, "")
     XCTAssertTrue(submitted.isEmpty, "`/model <id>` は初回入力として送らない")
 
@@ -136,7 +136,7 @@ extension HarnessComposerAndInterruptTests {
     unresolved.submitComposer()
     XCTAssertEqual(paletteOpened, 3, "CLI が未解決ならモデル ID を当てる先が無いためポップオーバーを開く")
     XCTAssertEqual(unresolved.composer.draft, "/model gpt-5.4")
-    XCTAssertEqual(explicitModels.count, 1)
+    XCTAssertEqual(selectedModels.count, 1)
     XCTAssertTrue(submitted.isEmpty)
   }
 
@@ -184,7 +184,7 @@ extension HarnessComposerAndInterruptTests {
     kind: HarnessAgentKind? = .claude
   ) -> HarnessStreamModel {
     HarnessStreamModel.preview(
-      screenMode: .draft,
+      screenMode: .draft(banner: nil),
       fresh: .init(
         presentation: DesignSceneFixtures.harnessDraftPresentation(
           kind: kind, available: kind.map { [$0] } ?? [])),

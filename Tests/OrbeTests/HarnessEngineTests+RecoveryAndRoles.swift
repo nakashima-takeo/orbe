@@ -198,7 +198,7 @@ extension HarnessEngineTests {
   ) throws {
     let s3PidFile = TestScratch.caseDir.appendingPathComponent("s3-wait.pid").path
     let exitable = HarnessRoleIdentity(name: "waiter", source: .user)
-    provider.registerRole(.init(identity: exitable, assignment: .init(kind: .codex)))
+    provider.registerRole(.init(identity: exitable))
     let waiterScript = try Self.makePidWrapperScript(pidFile: s3PidFile)
     let reopened = try Support.awaitMain {
       try await registry.openResumed(
@@ -217,6 +217,7 @@ extension HarnessEngineTests {
       "AskUserQuestion",
       ["questions": [["question": "q", "header": "h", "options": [], "multiSelect": false]]]
     )
+    Support.assignRoles(reopened, ["waiter": Support.fake(.codex)])
     reopened.submitHuman(try Support.toolLine("Agent", ["role": "waiter", "prompt": askPrompt]))
     pumpMain(
       until: { reopened.inquiries.contains { $0.sessionId == "s3" } }, timeout: Support.timeout)

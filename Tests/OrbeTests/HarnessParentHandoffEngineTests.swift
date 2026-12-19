@@ -31,7 +31,7 @@ final class HarnessParentHandoffEngineTests: OrbeTestCase {
     XCTAssertTrue(hub.hasUnreadCompletion)
 
     let result = try Support.awaitMain {
-      await hub.handoffRoot(to: .codex, model: .explicit("fake-large"))
+      await hub.handoffRoot(to: .codex, model: .explicit("fake-large"), origin: .manual)
     }
     XCTAssertEqual(result, .switched(kind: .codex, model: "fake-large"))
     XCTAssertFalse(hub.hasUnreadCompletion, "切替で未読の完了を消費し、完了通知を再発火させない")
@@ -92,7 +92,7 @@ final class HarnessParentHandoffEngineTests: OrbeTestCase {
       "再起動復元では引き継ぎ文脈を再注入しない")
   }
 
-  /// 未実体化（0 ターン目）の切替は引き継ぎ注入と境界ログを行わず、旧親の初期接続・フォールバック警告を
+  /// 未実体化（0 ターン目）の切替は引き継ぎ注入と境界ログを行わず、旧親の初期接続を
   /// 新親の非再開 `.connected` へ置き換える。DB は初回送信まで作らず、初回送信で新 CLI の `s1` として残る。
   func testUnmaterializedHandoffSilentlyReplacesInitialConnectionWithoutLogOrInjection() throws {
     let dumpPath = TestScratch.caseDir.appendingPathComponent("agy-session.json").path
@@ -102,19 +102,17 @@ final class HarnessParentHandoffEngineTests: OrbeTestCase {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(
-          kind: .claude, defaultModels: [.claude: "retired-model", .agy: "fake-large"],
-          launcher: launcher, store: store))
+          kind: .claude, model: "fake-small", launcher: launcher, store: store))
     }
     defer { Support.shutdown(hub) }
-    XCTAssertTrue(
-      hub.entries(forSession: "s1").contains {
-        if case .model(let entry) = $0 { entry.result == .fallback } else { false }
-      }, "旧親は既定モデルのフォールバック警告を持つ")
+    XCTAssertFalse(hub.entries(forSession: "s1").isEmpty, "旧親は初期接続を持つ")
 
-    let result = try Support.awaitMain { await hub.handoffRoot(to: .agy) }
-    XCTAssertEqual(result, .switched(kind: .agy, model: "fake-large"), "省略時はハブ保持の既定モデル")
+    let result = try Support.awaitMain {
+      await hub.handoffRoot(to: .agy, model: .explicit("fake-large"), origin: .manual)
+    }
+    XCTAssertEqual(result, .switched(kind: .agy, model: "fake-large"))
     let entries = hub.entries(forSession: "s1")
-    XCTAssertEqual(entries.count, 1, "旧親の初期接続とフォールバック警告は残らない")
+    XCTAssertEqual(entries.count, 1, "旧親の初期接続は残らない")
     guard case .connected(let info) = entries.first else {
       return XCTFail("新親の .connected だけが残る")
     }

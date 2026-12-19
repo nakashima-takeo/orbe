@@ -270,7 +270,7 @@ extension HarnessOverageQuota {
     return HarnessOverageQuota(
       poolId: existing?.poolId ?? poolId, label: existing?.label,
       description: existing?.description, availability: availability, isUnlimited: false,
-      meters: meters)
+      meters: meters, runtimeRejection: existing?.runtimeRejection)
   }
 }
 
@@ -284,7 +284,8 @@ extension HarnessCLIQuota {
     at now: Date
   ) -> (pools: [HarnessQuotaPool], overage: HarnessOverageQuota?)? {
     let base = state == .loaded ? pools : []
-    if let patched = HarnessOverageQuota.applyingRuntimeExceeded(detail, kind: kind, to: overage) {
+    if var patched = HarnessOverageQuota.applyingRuntimeExceeded(detail, kind: kind, to: overage) {
+      patched.runtimeRejection = runtimeRejection(forModel: model, overage: patched, at: now)
       return (base, patched)
     }
     let identifiesPool =
@@ -314,6 +315,21 @@ extension HarnessCLIQuota {
         status: .exceeded)
     else { return (base, overage) }
     return (HarnessQuotaPool.replacing(in: base, descriptor: target, window: window), overage)
+  }
+
+  /// 期限切れも含めたモデルの適用プールを証跡のスコープにし、それらの枠と従量課金枠の未来の解除時刻の最短を
+  /// 失効の上限にする（剪定後のプールでは期限切れの枠が見えず、失効させられなくなる）。
+  private func runtimeRejection(
+    forModel model: String?, overage: HarnessOverageQuota, at now: Date
+  ) -> HarnessOverageRuntimeRejection {
+    let prePruned = applicablePools(forModel: model, at: nil)
+    let windows = prePruned.flatMap { [$0.fiveHour, $0.weekly, $0.weeklyOverageIncluded] }
+    let resets = windows.compactMap { $0?.resetsAt } + overage.meters.compactMap(\.resetsAt)
+    let expiresAt =
+      resets.filter { $0 > now }.min()
+      ?? now.addingTimeInterval(HarnessOverageRuntimeRejection.fallbackTTL)
+    return HarnessOverageRuntimeRejection(
+      rejectedAt: now, scopedPoolIds: Set(prePruned.map(\.id)), expiresAt: expiresAt)
   }
 
   private func runtimeExceededTarget(

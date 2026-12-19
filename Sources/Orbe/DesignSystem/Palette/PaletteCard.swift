@@ -259,20 +259,11 @@ struct PaletteCard: View {
         .layoutPriority(-1)
         .opacity(model.fieldVisible ? 1 : 0)
         .allowsHitTesting(model.fieldVisible)
-      // ヘッダ右端の表示専用ピル（Attention の `⌘⌘`・設定編集のスコープ表示）。opt-in。
+      // ヘッダ右端のピル（Attention の `⌘⌘`・設定編集のスコープ表示と切替）。opt-in。
       if !model.headerPills.isEmpty {
         HStack(spacing: Theme.Space.note) {
           ForEach(model.headerPills) { pill in
-            Text(pill.label)
-              .font(Font.theme.meta)
-              .foregroundStyle(pill.accent ? Color.theme.accentBright : Color.theme.textMuted)
-              .lineLimit(1)
-              .truncationMode(.tail)
-              .padding(.horizontal, Theme.Space.step)
-              .padding(.vertical, Theme.Space.hair)
-              .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.sm)
-                  .fill(pill.accent ? Color.theme.tintAccent : Color.theme.smallPillFill))
+            PaletteHeaderPillView(pill: pill)
           }
         }
         .padding(.leading, Theme.Space.step)
@@ -347,8 +338,13 @@ struct PaletteCard: View {
     // ホバー開始で選択をその行へ追従（着色行を常に 1 つに）。モダリティ判定は hoverSelect が握る。
     let hoverEnter: () -> Void = { if row.enabled { model.hoverSelect(i) } }
     if let customContent = row.customContent {
-      SelectableRow(selected: selected, action: tap, onHoverEnter: hoverEnter) { customContent }
-        .opacity(row.dimmed && !selected ? Theme.Opacity.dormant : 1)
+      SelectableRow(
+        selected: selected, action: tap, onHoverEnter: hoverEnter,
+        trailingHoverActions: row.trailingHoverActions
+      ) { customContent }
+      .opacity(row.dimmed && !selected ? Theme.Opacity.dormant : 1)
+      // 並べ替え・削除の後に、行位置の一致だけで前の行のホバー状態を引き継がない。
+      .id(row.stableId ?? "\(i)")
     } else {
       PaletteRow(
         title: row.label, selected: selected, showsChevron: row.chevron,
@@ -364,5 +360,39 @@ struct PaletteCard: View {
     if row.createStyle { return .createAction }
     if !row.enabled { return row.failure ? .failure : .info }
     return row.dimmed ? .dormant : .normal
+  }
+}
+
+/// ヘッダ右端のピル 1 件。`onTap` があればホバーで淡地を敷くボタンとして描く。
+private struct PaletteHeaderPillView: View {
+  let pill: PaletteModel.HeaderPill
+  @State private var isHovered = false
+
+  var body: some View {
+    if let onTap = pill.onTap {
+      Button(action: onTap) { label }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(pill.help ?? "")
+    } else {
+      label
+    }
+  }
+
+  private var label: some View {
+    Text(pill.label)
+      .font(Font.theme.meta)
+      .foregroundStyle(pill.accent ? Color.theme.accentBright : Color.theme.textMuted)
+      .lineLimit(1)
+      .truncationMode(.tail)
+      .padding(.horizontal, Theme.Space.step)
+      .padding(.vertical, Theme.Space.hair)
+      .background(RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(fill))
+      .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
+  }
+
+  private var fill: Color {
+    if pill.accent { return Color.theme.tintAccent }
+    return isHovered && pill.onTap != nil ? Color.theme.hoverFill : Color.theme.smallPillFill
   }
 }

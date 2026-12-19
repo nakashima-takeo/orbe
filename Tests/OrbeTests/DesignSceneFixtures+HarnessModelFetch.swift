@@ -30,6 +30,8 @@ final class HarnessModelFetchScene {
   let probeStore: HarnessModelProbeStore
   let provider = StubHarnessModelProbeProvider()
   let stream: HarnessStreamModel
+  /// 本番の `HarnessRuntime` と同じく、利用枠の変化を判定材料の変更リビジョンへ集約する。
+  let policySignals = HarnessFallbackPolicySignals()
   private(set) var palette: HarnessModelPaletteModel!
   private var options: [HarnessAgentKind: HarnessModelCatalogResolvedOptions]
 
@@ -52,6 +54,7 @@ final class HarnessModelFetchScene {
     usageStore = Self.makeUsageStore()
     probeStore = HarnessModelProbeStore(provider: provider)
     stream = DesignSceneFixtures.harnessUsageStreamModel(usageStore: usageStore)
+    _ = usageStore.addChangeObserver { [policySignals] _ in policySignals.bump() }
     probeStore.commitModelCache = { [weak self] kind, choice, _ in
       self?.options[kind] = HarnessModelCatalogResolvedOptions(source: .cached, choice: choice)
       return .saved
@@ -106,19 +109,17 @@ final class HarnessModelFetchScene {
       usageStore: usageStore,
       modelProbeStore: probeStore,
       previewNow: designOpenedAt,
-      isDraft: false)
+      isDraft: false,
+      policy: HarnessFallbackPolicyReader(signals: policySignals))
   }
 
   private func catalog() -> HarnessModelCatalogSnapshot {
     let entries = HarnessAgentKind.allCases.map { kind in
       HarnessModelCatalogEntry(
         kind: kind, adapterStatus: DesignSceneFixtures.harnessAdapterStatus(kind, available: true),
-        resolvedOptions: options[kind] ?? .empty,
-        defaultModel: kind == .claude ? "claude-opus-4-7" : nil,
-        isDefaultAgent: kind == .claude, isCurrentRoot: kind == .claude)
+        resolvedOptions: options[kind] ?? .empty, isCurrentRoot: kind == .claude)
     }
-    return HarnessModelCatalogSnapshot(
-      entries: entries, configuredDefaultAgent: .claude, resolvedDefaultAgent: .claude)
+    return HarnessModelCatalogSnapshot(entries: entries)
   }
 
   private static func window(_ percent: Double, resetIn seconds: TimeInterval)

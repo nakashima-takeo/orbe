@@ -7,10 +7,9 @@ import XCTest
 /// ハーネス設定 DB の起動時 FS 非依存全列検証・`config-broken-*` 退避分離・排他ロック・
 /// 非破損ロールバック・運転中破損の fail-closed キャッシュ消去と `onFault` 1 回通知を守る。
 extension HarnessConfigStoreTests {
-  /// 起動時全列検証に違反する行があると `config-broken-*` へ退避して空 DB を再作成し、
-  /// 兄弟 `conversations/` には触れない。
-  func testStartupColumnViolationsQuarantineWithoutTouchingConversations() throws {
-    let violations: [(String, String)] = [
+  /// 起動時全列検証に違反する行（ラベルと、空 DB へ流し込む SQL）。
+  private static var startupViolations: [(String, String)] {
+    [
       (
         "private-prefix",
         "INSERT INTO repository_trust VALUES ('directory', '/private/tmp/x', 'skill', 's', '\(Self.digest1)', 1)"
@@ -30,20 +29,49 @@ extension HarnessConfigStoreTests {
       ),
       (
         "bad-role-name",
-        "INSERT INTO global_role_assignments VALUES ('BadRole', 'claude', NULL, 1)"
+        "INSERT INTO global_role_fallback_priorities VALUES "
+          + "('BadRole', '[{\"agent\":\"claude\",\"model\":\"m\"}]', 1)"
       ),
       (
         "bidi-model",
-        "INSERT INTO global_role_assignments VALUES ('worker', 'claude', 'm\u{202E}x', 1)"
+        "INSERT INTO global_fallback_priority VALUES "
+          + "(1, '[{\"agent\":\"claude\",\"model\":\"m\u{202E}x\"}]', 1)"
+      ),
+      (
+        "empty-global-chain",
+        "INSERT INTO global_fallback_priority VALUES (1, '[]', 1)"
+      ),
+      (
+        "unknown-entry-key",
+        "INSERT INTO global_role_fallback_priorities VALUES "
+          + "('worker', '[{\"agent\":\"claude\",\"model\":\"m\",\"extra\":1}]', 1)"
+      ),
+      (
+        "duplicate-candidate",
+        "INSERT INTO workspace_role_fallback_priorities VALUES "
+          + "('11111111-1111-4111-8111-111111111111', 'worker', "
+          + "'[{\"agent\":\"codex\",\"model\":\"m\"},{\"agent\":\"codex\",\"model\":\"m\"}]', 1)"
       ),
       (
         "lower-uuid",
-        "INSERT INTO workspace_role_assignments VALUES "
-          + "('11111111-1111-4111-8111-11111111111a', 'worker', 'claude', NULL, 1)"
+        "INSERT INTO workspace_fallback_priorities VALUES "
+          + "('11111111-1111-4111-8111-11111111111a', '[]', 1)"
+      ),
+      (
+        "billing-pool-id",
+        "INSERT INTO reserved_quota_pools VALUES ('claude', 'extra_usage', 1)"
+      ),
+      (
+        "bidi-manual-model",
+        "INSERT INTO last_manual_cli_models VALUES ('codex', 'g\u{202E}pt', 1)"
       ),
     ]
+  }
 
-    for (label, sql) in violations {
+  /// 起動時全列検証に違反する行があると `config-broken-*` へ退避して空 DB を再作成し、
+  /// 兄弟 `conversations/` には触れない。
+  func testStartupColumnViolationsQuarantineWithoutTouchingConversations() throws {
+    for (label, sql) in Self.startupViolations {
       let harnessDir = TestScratch.caseDir.appendingPathComponent("q-\(label)", isDirectory: true)
       let configFolder = harnessDir.appendingPathComponent("config", isDirectory: true)
       let convSentinel = harnessDir.appendingPathComponent("conversations/sentinel")
@@ -164,13 +192,14 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(faults, [])
   }
 
-  /// 運転中破損時は接続と信頼／割当キャッシュを空にして `onFault` を 1 回だけ通知し、原本を退避しない。
+  /// 運転中破損時は接続と信頼／優先順キャッシュを空にして `onFault` を 1 回だけ通知し、原本を退避しない。
   func testRuntimeCorruptionClearsCachesFaultsOnceWithoutQuarantine() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("corrupt/config", isDirectory: true)
     let scope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/corrupt"))
     let seed = HarnessConfigStore.open(folder: folder)
     try seed.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest1)
-    try seed.setRoleAssignment(.init(kind: .codex, model: "o3"), for: "r", scope: .global)
+    try seed.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "o3")], for: "r", scope: .global)
     seed.close()
 
     let dbFile = folder.appendingPathComponent("db.sqlite")
@@ -199,14 +228,17 @@ extension HarnessConfigStoreTests {
     }
     XCTAssertFalse(store.isAvailable)
     XCTAssertNil(store.trustedDigest(scope: scope, kind: .skill, name: "s"), "信頼キャッシュ消去")
-    XCTAssertNil(store.roleAssignment(for: "r", scope: .global), "割当キャッシュ消去")
+    XCTAssertEqual(
+      store.resolveRoleFallbackPriority(for: "r", workspaceId: nil).effectiveChain, [],
+      "優先順キャッシュ消去")
     XCTAssertFalse(store.snapshot().isAvailable)
     XCTAssertEqual(faults.count, 1, "onFault は 1 回だけ発火")
     XCTAssertEqual(try quarantinedNames(for: folder), [], "運転中は退避せず次回起動へ委ねる")
 
     let faultReason = store.unavailableReason
     XCTAssertThrowsError(
-      try store.setRoleAssignment(.init(kind: .claude), for: "x", scope: .global)
+      try store.setRoleFallbackPriority(
+        [HarnessFallbackCandidate(kind: .claude, model: "m")], for: "x", scope: .global)
     ) { error in
       guard case HarnessConfigStoreError.databaseUnavailable = error else {
         return XCTFail("2 回目以降は databaseUnavailable: \(error)")

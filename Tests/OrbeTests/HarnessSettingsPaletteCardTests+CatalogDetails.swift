@@ -65,9 +65,7 @@ extension HarnessSettingsPaletteCardTests {
       trustState: canTrust ? .untrusted : .trusted, untrustedReason: untrustedReason,
       validity: validity, diagnostics: diagnostics,
       isActive: !canTrust && validity == .valid, canTrust: canTrust, overrideStatus: overrideStatus,
-      resolvedSkills: [], heldSkills: [], resolvedRoles: [], heldRoles: [],
-      assignmentResolution: HarnessResolvedRoleAssignment(
-        assignment: nil, source: .inherited, globalAssignment: nil, workspaceOverride: nil))
+      resolvedSkills: [], heldSkills: [], resolvedRoles: [], heldRoles: [])
   }
 
   /// `body != nil`（クリーン本文）でも `description` のみの切り詰め／ZWSP でヘッダ側へ警告・
@@ -103,7 +101,7 @@ extension HarnessSettingsPaletteCardTests {
     copied = []
     let roleModel = HarnessRoleDetailModel(
       entry: makeRoleEntry(description: zwspRaw, body: "クリーンな本文"),
-      trustedDigest: nil, isConfigAvailable: true, errorMessage: nil)
+      trustedDigest: nil, priority: nil, isConfigAvailable: true, errorMessage: nil)
     let roleNodes = try renderDetailAXNodes(
       HarnessRoleDetailView(
         model: roleModel, onTrust: {}, onRevoke: {}, onOpenAssignment: {},
@@ -156,7 +154,8 @@ extension HarnessSettingsPaletteCardTests {
   ) throws {
     let l10n = LocalizationStore(language: .ja)
     let model = HarnessRoleDetailModel(
-      entry: entry, trustedDigest: nil, isConfigAvailable: dbAvailable, errorMessage: nil)
+      entry: entry, trustedDigest: nil, priority: nil, isConfigAvailable: dbAvailable,
+      errorMessage: nil)
     let texts = axTexts(
       in: try renderDetailAXNodes(
         HarnessRoleDetailView(
@@ -214,7 +213,7 @@ extension HarnessSettingsPaletteCardTests {
     let noBodyModel = HarnessRoleDetailModel(
       entry: makeRoleEntry(
         body: nil, validity: .invalid, diagnostics: [.error(.unreadable, "err")], canTrust: false),
-      trustedDigest: nil, isConfigAvailable: true, errorMessage: nil)
+      trustedDigest: nil, priority: nil, isConfigAvailable: true, errorMessage: nil)
     let noBodyTexts = axTexts(
       in: try renderDetailAXNodes(
         HarnessRoleDetailView(
@@ -225,7 +224,7 @@ extension HarnessSettingsPaletteCardTests {
 
     let emptyDeclModel = HarnessRoleDetailModel(
       entry: makeRoleEntry(body: "本文", allowedSkills: [], allowedRoles: []),
-      trustedDigest: nil, isConfigAvailable: true, errorMessage: nil)
+      trustedDigest: nil, priority: nil, isConfigAvailable: true, errorMessage: nil)
     let emptyDeclTexts = axTexts(
       in: try renderDetailAXNodes(
         HarnessRoleDetailView(
@@ -241,7 +240,7 @@ extension HarnessSettingsPaletteCardTests {
         validity: .invalid,
         diagnostics: [.error(.unknownSkillReference("missing-skill"), "missing")],
         canTrust: false),
-      trustedDigest: nil, isConfigAvailable: true, errorMessage: nil)
+      trustedDigest: nil, priority: nil, isConfigAvailable: true, errorMessage: nil)
     let missingTexts = axTexts(
       in: try renderDetailAXNodes(
         HarnessRoleDetailView(
@@ -262,7 +261,10 @@ extension HarnessSettingsPaletteCardTests {
   ) throws -> [AXNode] {
     let model = HarnessRoleDetailModel(
       entry: makeRoleEntry(name: name, source: source, validity: validity, canTrust: canTrust),
-      trustedDigest: nil, isConfigAvailable: isConfigAvailable, errorMessage: nil)
+      trustedDigest: nil,
+      priority: HarnessResolvedRoleFallbackPriority(
+        effectiveChain: [], source: .unset, globalRoleChain: [], workspaceRoleOverride: nil),
+      isConfigAvailable: isConfigAvailable, errorMessage: nil)
     return try renderDetailAXNodes(
       HarnessRoleDetailView(
         model: model, onTrust: {}, onRevoke: {}, onOpenAssignment: onOpenAssignment,
@@ -276,7 +278,7 @@ extension HarnessSettingsPaletteCardTests {
     enableSwiftUIAccessibility()
     let l10n = LocalizationStore(language: .ja)
     let assignCardTitle = l10n.string(.settingsHarnessRoleAssignCard)
-    let inheritParent = l10n.string(.settingsHarnessRoleInheritParent)
+    let inheritParent = l10n.string(.settingsHarnessRoleInheritChain)
     let repoDbBanner = l10n.string(.settingsHarnessRoleDbUnavail)
     let assignDbMsg = l10n.string(.settingsHarnessRoleAssignDbUnavail)
     let assignBtnLabel = l10n.string(.settingsHarnessRoleActionAssign)

@@ -15,6 +15,7 @@ final class HarnessTabBody {
   private struct ActiveConnectTask {
     let token: UInt64
     let startedAt: Date
+    let connectingTarget: HarnessConnectTarget?
     let task: Task<Void, Never>
   }
 
@@ -73,6 +74,8 @@ final class HarnessTabBody {
 
   var isConnecting: Bool { activeConnectTask != nil }
   var connectingStartedAt: Date? { activeConnectTask?.startedAt }
+  /// 初回接続中に実際に起動している CLI とモデル（再開接続・未接続では `nil`）。
+  var connectingTarget: HarnessConnectTarget? { activeConnectTask?.connectingTarget }
   var resumeTask: Task<Void, Never>? { activeConnectTask?.task }
 
   init(
@@ -283,6 +286,7 @@ extension HarnessTabBody {
   @MainActor
   func beginConnectTask(
     initialBinding: HarnessTabBinding? = nil,
+    connectingTarget: HarnessConnectTarget? = nil,
     pendingFirstInput: String? = nil,
     make: (UInt64) -> Task<Void, Never>
   ) {
@@ -294,7 +298,8 @@ extension HarnessTabBody {
         if let pendingFirstInput { setPendingFirstInput(pendingFirstInput) }
         if let initialBinding { binding = initialBinding }
         let token = connectTaskToken
-        activeConnectTask = ActiveConnectTask(token: token, startedAt: now(), task: make(token))
+        activeConnectTask = ActiveConnectTask(
+          token: token, startedAt: now(), connectingTarget: connectingTarget, task: make(token))
       }
       recomputeProjection()
     }

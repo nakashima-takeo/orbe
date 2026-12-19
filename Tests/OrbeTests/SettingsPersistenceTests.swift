@@ -148,34 +148,31 @@ final class SettingsPersistenceTests: OrbeTestCase {
       "永続読出は第 1 段同期検査のみで /bin/sh -n 外部プロセスを起動しない")
   }
 
-  /// `harness-default-agent` は正常値が往復し、手編集の不正値は当該 1 キーのみ脱落して同層の他設定と
-  /// global の有効値継承を壊さない。
-  func testHarnessDefaultAgentDropsOnlyInvalidValueAndPreservesGlobalInheritance() throws {
+  /// 切替条件 2 項目は正常値が往復し、手編集の選択肢外の値（87 など）は当該 1 キーのみ脱落する。
+  /// 廃止済みのキーが残る `settings.json` も、他の設定を壊さずに読み込める。
+  func testHarnessFallbackConditionsRoundTripAndLegacyKeysAreIgnored() throws {
     var globalLayer = SettingsLayer()
-    globalLayer[SettingKeys.harnessDefaultAgent] = "codex"
+    globalLayer[SettingKeys.harnessFallbackThreshold] = .percent90
+    globalLayer[SettingKeys.harnessFallbackOverage] = .afterPlan
     SettingsPersistence.saveGlobal(globalLayer)
-    XCTAssertEqual(
-      SettingsPersistence.loadGlobal()[SettingKeys.harnessDefaultAgent], "codex",
-      "有効値は round-trip で保持される")
+    let roundTripped = SettingsPersistence.loadGlobal()
+    XCTAssertEqual(roundTripped[SettingKeys.harnessFallbackThreshold], .percent90)
+    XCTAssertEqual(roundTripped[SettingKeys.harnessFallbackOverage], .afterPlan)
 
-    // global の不正値 1 キーのみ脱落し、同層の他キーは残る。
     try Data(
-      #"{"version":1,"values":{"font-size":18,"harness-default-agent":"harness"}}"#.utf8
+      #"""
+      {"version":1,"values":{"font-size":18,"harness-fallback-threshold":87,
+      "harness-fallback-overage":"after-plan","harness-default-agent":"codex",
+      "harness-default-model-claude":"claude-opus-4-6"}}
+      """#.utf8
     ).write(to: settingsFile())
-    let loadedGlobal = SettingsPersistence.loadGlobal()
-    XCTAssertEqual(loadedGlobal[SettingKeys.fontSize], 18, "同層の健全キーは残る")
-    XCTAssertNil(loadedGlobal[SettingKeys.harnessDefaultAgent], "値域外は 1 キーだけ脱落する")
-
-    // workspace 上書きの不正値が脱落しても、global の有効値が継承される。
-    let wsRaw = Data(
-      #"{"font-size":20,"harness-default-agent":"invalid-cli"}"#.utf8)
-    let wsOverride = try JSONDecoder().decode(SettingsLayer.self, from: wsRaw)
-    XCTAssertEqual(wsOverride[SettingKeys.fontSize], 20, "WS 層の健全キーは残る")
-    XCTAssertNil(wsOverride[SettingKeys.harnessDefaultAgent], "WS 層の不正値のみ脱落する")
-    let effective = EffectiveSettings(globalLayer.overlaid(with: wsOverride))
+    let loaded = SettingsPersistence.loadGlobal()
+    XCTAssertEqual(loaded[SettingKeys.fontSize], 18, "同層の健全キーは残る")
+    XCTAssertEqual(loaded[SettingKeys.harnessFallbackOverage], .afterPlan)
+    XCTAssertNil(loaded[SettingKeys.harnessFallbackThreshold], "選択肢外は 1 キーだけ脱落する")
     XCTAssertEqual(
-      effective[SettingKeys.harnessDefaultAgent], "codex",
-      "WS 不正値の脱落後は global の有効値が継承される")
+      EffectiveSettings(loaded)[SettingKeys.harnessFallbackThreshold], .limitOnly,
+      "脱落後は既定値（上限のみ）")
   }
 
   /// `harness-approval-policy` は正常値が往復し、手編集の不正値は当該 1 キーのみ脱落して同層の他設定と

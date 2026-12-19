@@ -10,7 +10,7 @@ import XCTest
 /// 非アクティブ workspace への保存でアクティブ面のエラー表示が消える。
 extension WindowControllerHarnessAdapterTests {
   /// `applySetting` でアクティブ workspace に効くカスタムコマンドを保存・解除すると対象 CLI のみ
-  /// `errorByKind` がクリアされ `onMilestoneChange` が存在時のみ 1 回発火し、`harnessDefaultAgent` 変更や
+  /// `errorByKind` がクリアされ `onMilestoneChange` が存在時のみ 1 回発火し、切替条件の変更や
   /// 非アクティブ workspace 対象変更ではアクティブ面の `errorByKind` を消さないことを守る。
   func testApplySettingCustomCommandClearsCoordinatorErrorForTargetKindOnly() throws {
     let otherDir = TestScratch.caseDir.appendingPathComponent("ws-err-other", isDirectory: true)
@@ -32,7 +32,7 @@ extension WindowControllerHarnessAdapterTests {
       milestones = 0
     }
 
-    // 1. 対象 CLI エラー存在時の保存で 1 回発火、不在時と harnessDefaultAgent 変更時は非発火・非クリア。
+    // 1. 対象 CLI エラー存在時の保存で 1 回発火、不在時と切替条件の変更時は非発火・非クリア。
     seedErrors([.claude: .httpError(statusCode: 500), .codex: .httpError(statusCode: 502)])
     wc.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
@@ -44,9 +44,10 @@ extension WindowControllerHarnessAdapterTests {
     coord.clearError(for: .claude)
     XCTAssertEqual(milestones, 1, "clearError はエラー不在時に onMilestoneChange を発火しない")
 
-    wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "codex"), scope: .global)
-    XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 502), "既定 CLI 変更では非クリア")
-    XCTAssertEqual(milestones, 1, "既定 CLI 変更では onMilestoneChange 非発火")
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessFallbackThreshold, .percent90), scope: .global)
+    XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 502), "切替条件の変更では非クリア")
+    XCTAssertEqual(milestones, 1, "切替条件の変更では onMilestoneChange 非発火")
 
     // 2. グローバル解除でもクリア＋1 回発火。
     seedErrors([.claude: .httpError(statusCode: 500)])

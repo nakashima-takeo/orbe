@@ -149,21 +149,21 @@ extension HarnessEngineTests {
     defer { Support.shutdown(hub) }
 
     let dirtyResult = try Support.awaitMain {
-      await hub.setModel("\u{1B}[31mbad\u{202E}\nval\u{E0041}\u{1B}[0m")
+      await hub.setModel("\u{1B}[31mbad\u{202E}\nval\u{E0041}\u{1B}[0m", origin: .manual)
     }
     let expectedDirty = "モデル「bad val」は現在の選択肢に存在しません。"
     XCTAssertEqual(dirtyResult, .rejected(expectedDirty))
     XCTAssertEqual(latestRejectedModelError(in: hub), expectedDirty)
 
     let blankResult = try Support.awaitMain {
-      await hub.setModel(" \u{202E}\u{001B}[31m\n\u{0007}\u{E0041} ")
+      await hub.setModel(" \u{202E}\u{001B}[31m\n\u{0007}\u{E0041} ", origin: .manual)
     }
     let expectedBlank = "モデル「（空）」は現在の選択肢に存在しません。"
     XCTAssertEqual(blankResult, .rejected(expectedBlank))
     XCTAssertEqual(latestRejectedModelError(in: hub), expectedBlank)
 
     let longValue = String(repeating: "m", count: HarnessTextSanitizer.defaultTitleLimit + 50)
-    let longResult = try Support.awaitMain { await hub.setModel(longValue) }
+    let longResult = try Support.awaitMain { await hub.setModel(longValue, origin: .manual) }
     let capped = String(repeating: "m", count: HarnessTextSanitizer.defaultTitleLimit)
     let expectedLong = "モデル「\(capped)」は現在の選択肢に存在しません。"
     XCTAssertEqual(longResult, .rejected(expectedLong))

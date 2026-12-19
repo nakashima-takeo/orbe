@@ -20,6 +20,7 @@ extension HarnessStreamModel {
     previewTurnStartedAt: Date? = nil,
     contextUsageBySession: [String: HarnessContextUsage] = [:],
     usageStore: HarnessUsageStore? = nil,
+    fallbackPolicy: HarnessFallbackPolicyReader? = nil,
     workingLocation: HarnessWorkingLocation? = nil,
     fresh: PreviewFreshState? = nil,
     actions: HarnessStreamActions = .none,
@@ -49,6 +50,7 @@ extension HarnessStreamModel {
     )
     let model = HarnessStreamModel(
       preview: source, actions: actions, localization: localization, usageStore: usageStore)
+    if let fallbackPolicy { model.fallbackPolicy = fallbackPolicy }
     if let inspectedSessionId {
       model.inspectSession(inspectedSessionId)
     }

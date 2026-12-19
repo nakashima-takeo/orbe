@@ -182,6 +182,98 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(store.quota(for: .codex).overage?.isUnlimited, false)
   }
 
+  /// 従量課金枠の実行時拒否は、拒否を受けたモデルに効くプールへ範囲を絞った証跡を残し、拒否より前に始めた
+  /// 取得を取り消す（拒否前の古い利用枠で証跡を上書きしない）。
+  func testRuntimeOverageRejectionScopesPoolsAndCancelsInFlightRefresh() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    store.handleSignal(
+      .quotaStatusUpdated(
+        kind: .codex,
+        status: try status(
+          #"{"pools":[{"poolId":"codex","state":"available","meters":["#
+            + #"{"meterId":"primary","usedPercent":100,"window":"PT5H"}]},"#
+            + #"{"poolId":"credits","state":"available","meters":[]}]}"#)))
+    let stale = AsyncGate()
+    provider.gates.set([stale])
+    store.refresh(kinds: [.codex])
+    pumpMain(until: { stale.hasEntered })
+
+    store.handleSignal(
+      .quotaExceeded(kind: .codex, model: "gpt-5.2", detail: exceeded(poolId: "credits")))
+
+    XCTAssertTrue(stale.wasCancelled, "拒否より前に始めた取得は取り消す")
+    let quota = store.quota(for: .codex)
+    XCTAssertEqual(quota.overage?.runtimeRejection?.scopedPoolIds, ["codex"])
+    XCTAssertTrue(quota.isRuntimeOverageRejectionActive(forModel: "gpt-5.2", at: wallClock))
+    XCTAssertFalse(
+      quota.isRuntimeOverageRejectionActive(
+        forModel: "gpt-5.2",
+        at: try XCTUnwrap(quota.overage?.runtimeRejection?.expiresAt)),
+      "失効時刻を過ぎた証跡は効かない")
+  }
+
+  /// 従量課金枠の実行時拒否の証跡は、拒否後の部分通知（`claude` の `rateLimit`）では消えず、拒否を反映しない
+  /// 取得結果の着地か、未接続の `claude` で定額枠が失効したときだけ消える。
+  func testClaudeOverageRejectionSurvivesPartialRateLimitUntilSettled() throws {
+    let store = makeStore(StubHarnessUsageProvider())
+    store.handleSignal(
+      .claudeRateLimitReceived(
+        HarnessACPClaudeRateLimit(
+          rateLimitType: "five_hour", status: .ok, utilization: 0.25, resetsAt: baseDate + 60)))
+    let overage = HarnessACPClaudeRateLimit(
+      rateLimitType: "overage", status: .exceeded, utilization: 1, resetsAt: nil)
+    store.handleSignal(
+      .quotaExceeded(kind: .claude, model: "claude-opus-4-7", detail: exceeded(rateLimit: overage)))
+    let rejection = try XCTUnwrap(store.quota(for: .claude).overage?.runtimeRejection)
+
+    store.handleSignal(
+      .claudeRateLimitReceived(
+        HarnessACPClaudeRateLimit(
+          rateLimitType: "overage", status: .ok, utilization: 0.5, resetsAt: nil)))
+    XCTAssertEqual(store.quota(for: .claude).overage?.runtimeRejection, rejection, "部分通知では消さない")
+
+    wallClock = baseDate + 61
+    store.refresh(kinds: [.claude])
+    XCTAssertEqual(store.quota(for: .claude).state, .unavailable)
+    XCTAssertNil(store.quota(for: .claude).overage?.runtimeRejection, "定額枠の失効で消す")
+  }
+
+  /// 実行時拒否の直後はライブ接続から取り直し、取り直した利用枠の着地で証跡を消す。
+  func testRuntimeOverageRejectionClearsOnForcedLiveRefetch() throws {
+    let conn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(
+          kind: .codex,
+          arguments: [
+            "--cli-style", "codex", "--quota-json",
+            #"{"pools":[{"poolId":"codex","state":"available","meters":["#
+              + #"{"meterId":"primary","usedPercent":100,"window":"PT5H"}]},"#
+              + #"{"poolId":"credits","state":"available","meters":[]}]}"#,
+          ]),
+        events: HarnessTestSupport.makeEvents())
+    }
+    defer { HarnessTestSupport.closeConnection(conn) }
+    let store = makeStore(StubHarnessUsageProvider())
+    var liveFetches = 0
+    store.liveQuotaConnection = { kind in
+      guard kind == .codex else { return nil }
+      liveFetches += 1
+      return conn
+    }
+    store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
+    pumpMain(until: { store.quota(for: .codex).state == .loaded && !store.isAnyRefreshing })
+    let fetchesBeforeRejection = liveFetches
+
+    store.handleSignal(
+      .quotaExceeded(kind: .codex, model: "gpt-5.2", detail: exceeded(poolId: "credits")))
+    XCTAssertNotNil(store.quota(for: .codex).overage?.runtimeRejection)
+
+    pumpMain(until: { !store.isAnyRefreshing })
+    XCTAssertGreaterThan(liveFetches, fetchesBeforeRejection, "間隔判定に掛けず取り直す")
+    XCTAssertNil(store.quota(for: .codex).overage?.runtimeRejection, "取り直した利用枠の着地で消す")
+  }
+
   /// 裏取りは進行中の取得に合流せず取り直し、取り直した利用枠でモデルに効く枠の上限到達を判定する。
   func testAgyVerificationRefetchesInsteadOfJoiningInFlightRefresh() throws {
     let provider = StubHarnessUsageProvider()

@@ -67,6 +67,7 @@ struct HarnessUsageDivider: View {
 struct HarnessQuotaInlineText: View {
   let pool: HarnessQuotaPool
   let now: Date
+  let threshold: HarnessFallbackThreshold
 
   var body: some View {
     HStack(spacing: Theme.Layout.harnessUsageInlineGap) {
@@ -89,10 +90,64 @@ struct HarnessQuotaInlineText: View {
     let base =
       "\(HarnessUsagePresentation.windowLabel(slot)) \(HarnessUsagePresentation.usedPercent(window))%"
     let remaining =
-      window.isExhausted
+      window.reaches(threshold: threshold)
       ? HarnessUsagePresentation.formatResetRemaining(resetsAt: window.resetsAt, now: now) : nil
     return Text(verbatim: remaining.map { "\(base) (\($0))" } ?? base)
       .foregroundStyle(
-        HarnessUsagePresentation.quotaTone(window).color(normal: Color.theme.textMuted))
+        HarnessUsagePresentation.quotaTone(window, threshold: threshold)
+          .color(normal: Color.theme.textMuted))
+  }
+}
+
+/// 利用枠の温存トグル。ON（右寄せ）は自動選択の対象、OFF（左寄せ・枠線）は温存中で、左に `温存` を添える。
+struct HarnessMiniReserveToggle: View {
+  let isReserved: Bool
+  let isEnabled: Bool
+  let onToggle: () -> Void
+
+  @Environment(\.localization) private var l10n
+
+  var body: some View {
+    HStack(spacing: Theme.Layout.harnessReserveLabelGap) {
+      if isReserved {
+        Text(l10n.string(.harnessUsageReservedLabel))
+          .font(Font.theme.harnessPopoverPoolLabel)
+          .foregroundStyle(Color.theme.harnessTextSubtle)
+      }
+      Button(action: onToggle) {
+        Capsule()
+          .fill(
+            isReserved
+              ? Color.theme.harnessReserveToggleOffBg : Color.theme.harnessReserveToggleOnBg
+          )
+          .overlay(
+            Capsule().strokeBorder(
+              isReserved ? Color.theme.surface1 : Color.clear, lineWidth: Theme.Stroke.hairline)
+          )
+          .overlay(alignment: isReserved ? .leading : .trailing) {
+            Circle()
+              .fill(
+                isReserved
+                  ? Color.theme.harnessReserveToggleOffKnob : Color.theme.harnessReserveToggleOnKnob
+              )
+              .frame(
+                width: Theme.Layout.harnessReserveToggleKnob,
+                height: Theme.Layout.harnessReserveToggleKnob
+              )
+              .padding(.horizontal, Theme.Layout.harnessReserveToggleKnobInset)
+          }
+          .frame(
+            width: Theme.Layout.harnessReserveToggleWidth,
+            height: Theme.Layout.harnessReserveToggleHeight
+          )
+          .contentShape(Capsule())
+      }
+      .buttonStyle(.plain)
+      .disabled(!isEnabled)
+      .opacity(isEnabled ? 1 : Theme.Opacity.harnessPopoverRowDisabled)
+      .help(l10n.string(isReserved ? .harnessUsageReserveOffHelp : .harnessUsageReserveOnHelp))
+      .accessibilityLabel(
+        l10n.string(isReserved ? .harnessUsageReserveOffHelp : .harnessUsageReserveOnHelp))
+    }
   }
 }
