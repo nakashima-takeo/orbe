@@ -20,17 +20,76 @@ struct HarnessMarkdownCodeBlockView: View {
   @State private var resolved: ResolvedSpans?
   @State private var lastStreamingHighlightAt: ContinuousClock.Instant?
 
-  private struct ResolvedSpans: Equatable {
+  struct ResolvedSpans: Equatable {
     let language: String
     let code: String
     let spans: [HighlightSpan]
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.language.utf8.elementsEqual(rhs.language.utf8)
+        && lhs.code.utf8.elementsEqual(rhs.code.utf8)
+        && lhs.spans == rhs.spans
+    }
+
+    func spansForDisplay(language: String, code: String, isStreamingTail: Bool) -> [HighlightSpan]?
+    {
+      guard self.language.utf8.elementsEqual(language.utf8) else { return nil }
+      if self.code.utf8.elementsEqual(code.utf8) {
+        return spans
+      }
+      if isStreamingTail, code.utf8.starts(with: self.code.utf8) {
+        return spans
+      }
+      return nil
+    }
   }
 
-  private struct HighlightTaskKey: Equatable {
+  struct HighlightTaskKey: Hashable {
     let language: String?
     let code: String
     let isStreamingTail: Bool
     let isStaticPreview: Bool
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+      let languageMatches: Bool
+      switch (lhs.language, rhs.language) {
+      case (nil, nil):
+        languageMatches = true
+      case (let lhsLang?, let rhsLang?):
+        languageMatches = lhsLang.utf8.elementsEqual(rhsLang.utf8)
+      default:
+        languageMatches = false
+      }
+      return languageMatches
+        && lhs.code.utf8.elementsEqual(rhs.code.utf8)
+        && lhs.isStreamingTail == rhs.isStreamingTail
+        && lhs.isStaticPreview == rhs.isStaticPreview
+    }
+
+    func hash(into hasher: inout Hasher) {
+      if let language {
+        hasher.combine(true)
+        Self.combineUTF8(language, into: &hasher)
+      } else {
+        hasher.combine(false)
+      }
+      Self.combineUTF8(code, into: &hasher)
+      hasher.combine(isStreamingTail)
+      hasher.combine(isStaticPreview)
+    }
+
+    private static func combineUTF8(_ text: String, into hasher: inout Hasher) {
+      let utf8 = text.utf8
+      hasher.combine(utf8.count)
+      let didHash =
+        utf8.withContiguousStorageIfAvailable { buffer -> Bool in
+          hasher.combine(bytes: UnsafeRawBufferPointer(buffer))
+          return true
+        } ?? false
+      if !didHash {
+        Array(utf8).withUnsafeBytes { hasher.combine(bytes: $0) }
+      }
+    }
   }
 
   private var effectiveViewportWidth: CGFloat {
@@ -47,14 +106,9 @@ struct HarnessMarkdownCodeBlockView: View {
     if !isStreamingTail, let cached = highlightStore.cachedSpans(language: language, code: code) {
       return cached
     }
-    guard let resolved, resolved.language == language else { return [] }
-    if resolved.code == code {
-      return resolved.spans
-    }
-    if isStreamingTail, code.hasPrefix(resolved.code) {
-      return resolved.spans
-    }
-    return []
+    return resolved?.spansForDisplay(
+      language: language, code: code, isStreamingTail: isStreamingTail
+    ) ?? []
   }
 
   var body: some View {
