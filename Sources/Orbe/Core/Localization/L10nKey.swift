@@ -1858,6 +1858,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogDetailAssignmentAssigned
   case harnessLogDetailAssignmentInherited
   case harnessLogDetailAssignmentExplicit
+  case harnessBreadcrumbHiddenAncestors
   case harnessLogDetailGroup
   case harnessLogDetailModel
   case harnessLogDetailSystemPrompt

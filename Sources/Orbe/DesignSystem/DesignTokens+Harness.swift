@@ -293,7 +293,7 @@ extension Theme.Layout {
   static let harnessSlashCommandMinWidth: CGFloat = 128
   static let harnessSlashArrowSize: CGFloat = 9
   /// `sessions` パレット行の幾何。
-  static let harnessSessionPaletteIndent: CGFloat = 14
+  static let harnessSessionPaletteIndent: CGFloat = 12
   static let harnessSessionPaletteGlyphSize: CGFloat = 11
 }
 

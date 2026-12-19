@@ -148,7 +148,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
   }
 
   /// `sessions` ポップオーバーは `s1` 根 DFS 先行順（同一親兄弟 `seq` 昇順・孤立末尾 `seq` 昇順・
-  /// 深さ上限 3 クランプ）で並び、待ち件数・初期選択・ライブ更新時の ID 錨＆`.pointer` 維持・
+  /// 深さ上限 4 クランプ）で並び、待ち件数・初期選択・ライブ更新時の ID 錨＆`.pointer` 維持・
   /// 錨消失時の直前位置クランプ・閲覧切替を守る。
   func testSessionsPaletteDfsPreorderSiblingSeqOrphansDepthClampAnchorAndSelection() {
     func summary(
@@ -165,6 +165,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       summary("s6", seq: 6, parent: "s5", role: "leaf-3"),
       summary("s1", seq: 1, parent: nil),
       summary("s7", seq: 7, parent: "s6", role: "leaf-4"),
+      summary("s10", seq: 10, parent: "s7"),
       summary("s4", seq: 4, parent: "missing", state: .done, connected: false),
       summary("s2", seq: 2, parent: "s1", role: "plan"),
       summary("s5", seq: 5, parent: "s2", role: "impl"),
@@ -182,11 +183,11 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       snapshot: .init(sessions: sessions, inquiries: inquiries, activeSessionId: "s5"))
 
     XCTAssertEqual(
-      palette.rows.map(\.summary.id), ["s1", "s2", "s5", "s6", "s7", "s3", "s4", "s8"],
+      palette.rows.map(\.summary.id), ["s1", "s2", "s5", "s6", "s7", "s10", "s3", "s4", "s8"],
       "s1 根 DFS 先行順（兄弟 seq 昇順・孤立末尾 seq 昇順）で並ぶ")
     XCTAssertEqual(
-      palette.rows.map(\.depth), [0, 1, 2, 3, 3, 1, 0, 0],
-      "親子関係と一致する深さになり、深さ 4 以上は 3 へクランプする")
+      palette.rows.map(\.depth), [0, 1, 2, 3, 4, 4, 1, 0, 0],
+      "親子関係と一致する深さになり、深さ 5 以上は 4 へクランプする")
     XCTAssertEqual(palette.rows[2].inquiryCount, 2)
     XCTAssertTrue(palette.rows[2].isCurrent)
     XCTAssertEqual(palette.selectedId, "s5", "初期選択は現在閲覧中セッション s5")

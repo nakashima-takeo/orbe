@@ -95,7 +95,7 @@ final class HarnessSessionsPaletteModel {
       result.append(
         Row(
           summary: node,
-          depth: min(depth, 3),
+          depth: min(depth, HarnessSession.maxNestingDepth),
           inquiryCount: inquiryCounts[node.id] ?? 0,
           isCurrent: node.id == activeSessionId
         )
