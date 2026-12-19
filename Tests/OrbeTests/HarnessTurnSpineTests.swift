@@ -171,7 +171,7 @@ extension HarnessTurnSpineTests {
       entries,
       context: HarnessStreamEntryMapper.Context(
         isRootSession: isRoot, sessionsById: [:], activeGroups: [], activeInquiries: [],
-        sessionWaits: [], markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
+        sessionWaits: [], markdownBlocks: { HarnessMarkdown.blocks($0) },
         diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) },
         sessionKind: sessionKind))
   }

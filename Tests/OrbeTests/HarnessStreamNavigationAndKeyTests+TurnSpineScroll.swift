@@ -23,7 +23,7 @@ extension HarnessStreamNavigationAndKeyTests {
           model: "claude-opus-4-6", state: .idle, isConnected: true)
       ],
       entriesBySession: ["s1": longFirstTurn + shortLastTurn])
-    let (window, scrollView) = try mountStreamScrollWindow(model: model)
+    let (window, scrollView) = try mountStreamScrollWindow(model: model, height: 200)
     defer { window.contentView = nil }
     XCTAssertEqual(model.turnSpine.activeTurnIndex, 0, "前提: 先頭を表示している")
 

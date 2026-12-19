@@ -192,7 +192,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(groups[0].steps.first?.log.main, .raw("方針を検討"))
     XCTAssertEqual(groups[0].steps.first?.log.bodyBlocks, [.prose("方針を検討")])
     let assistantText = items.compactMap { item -> String? in
-      if case .assistantMessage(let blocks) = item.kind { return blocks.first?.text.string }
+      if case .assistantMessage(let blocks) = item.kind { return blocks.first?.plainText }
       return nil
     }
     XCTAssertEqual(assistantText, ["回答本文"])
@@ -350,7 +350,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(toolLog?.note, .key(.harnessLogNoteRunning))
     XCTAssertEqual(group?.steps.last?.log.main, .raw("思考中"))
     if case .assistantMessage(let blocks) = items[1].kind {
-      XCTAssertEqual(blocks.first?.text.string, "出力中")
+      XCTAssertEqual(blocks.first?.plainText, "出力中")
     } else {
       XCTFail("進行中メッセージが assistantMessage にならない")
     }

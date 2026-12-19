@@ -72,7 +72,7 @@ enum HarnessTurnSpineBuilder {
       case .log:
         stats[turn].structuralLogCount += 1
       case .assistantMessage(let blocks):
-        stats[turn].assistantBlockCount += blocks.count
+        stats[turn].assistantBlockCount += blocks.reduce(0) { $0 + $1.weightBlockCount }
       case .userTurn, .turnMeta, .parentHandoff:
         break
       }

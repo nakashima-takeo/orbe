@@ -171,10 +171,11 @@ private struct HarnessSessionScrollContentView: View {
   }
 
   private func assistantMessageView(
-    _ blocks: [PrCommentBlock], showsStreamingCaret: Bool
+    _ blocks: [HarnessMarkdownBlock], showsStreamingCaret: Bool
   ) -> some View {
     HarnessMarkdownView(
       blocks: blocks,
+      highlightStore: data.highlightStore,
       showsStreamingCaret: showsStreamingCaret,
       isStaticPreview: data.isStaticPreview
     )

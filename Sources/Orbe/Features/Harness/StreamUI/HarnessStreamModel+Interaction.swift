@@ -8,6 +8,7 @@ extension HarnessStreamModel {
   func cancelBackgroundWork() {
     composer.cancelBackgroundWork()
     turnSpine.cancelBackgroundWork()
+    codeHighlightStore.cancelAll()
   }
 
   func resolvedCwdPath() -> String {
