@@ -8,29 +8,49 @@ import XCTest
 extension SurfaceLinkHoverTests {
   struct ClearCase {
     let label: String
+    var prepare: () -> Void = {}
     let trigger: () -> Void
-    let restore: () -> Void
+    var restore: () -> Void = {}
   }
 
   func lifecycleClearCases(window: OrbeWindowFake, surface: SurfaceView) -> [ClearCase] {
     [
       ClearCase(
         label: "wantsRendering=false",
-        trigger: { surface.wantsRendering = false }, restore: { surface.wantsRendering = true }),
-      ClearCase(label: "viewDidHide", trigger: { surface.viewDidHide() }, restore: {}),
+        prepare: { surface.wantsRendering = true },
+        trigger: {
+          XCTAssertTrue(surface.wantsRendering, "前提: wantsRendering が有効である")
+          surface.wantsRendering = false
+        },
+        restore: { surface.wantsRendering = true }),
+      ClearCase(label: "viewDidHide", trigger: { surface.viewDidHide() }),
       ClearCase(
         label: "resignFirstResponder",
-        trigger: { _ = window.makeFirstResponder(nil) },
+        prepare: {
+          XCTAssertTrue(window.makeFirstResponder(surface), "前提: 端末を firstResponder に設定できる")
+        },
+        trigger: {
+          XCTAssertTrue(
+            window.firstResponder === surface,
+            "前提: resignFirstResponder 検証前に端末が firstResponder である")
+          XCTAssertTrue(window.makeFirstResponder(nil), "前提: 端末の firstResponder を解除できる")
+          XCTAssertFalse(window.firstResponder === surface, "前提: 端末から firstResponder が外れた")
+        },
         restore: { _ = window.makeFirstResponder(surface) }),
       ClearCase(
         label: "didResignKey",
-        trigger: { window.isKey = false }, restore: { window.isKey = true }),
+        prepare: { window.isKey = true },
+        trigger: {
+          XCTAssertTrue(window.isKey, "前提: ウィンドウが key である")
+          window.isKey = false
+        },
+        restore: { window.isKey = true }),
       ClearCase(
         label: "didResignActive",
         trigger: {
           NotificationCenter.default.post(
             name: NSApplication.didResignActiveNotification, object: NSApp)
-        }, restore: {}),
+        }),
     ]
   }
 

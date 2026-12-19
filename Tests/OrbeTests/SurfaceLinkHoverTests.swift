@@ -190,6 +190,7 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
 
     // 3. wantsRendering=false・viewDidHide・resignFirstResponder・窓／アプリ非アクティブ化。
     for item in lifecycleClearCases(window: window, surface: surface) {
+      item.prepare()
       try showHover("https://example.com/\(item.label)", on: surface, ptr: ptr)
       item.trigger()
       XCTAssertNil(visibleHoverText(surface), "\(item.label) で即消える")
