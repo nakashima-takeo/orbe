@@ -20,7 +20,7 @@ extension HarnessRuntime {
     HarnessFallbackPolicyContext(
       threshold: settings.harnessFallbackThreshold,
       overagePolicy: settings.harnessFallbackOverage,
-      reservedPools: configStore.isAvailable ? configStore.reservedPools : [],
+      reservedPools: configStore.reservedPools,
       quotasByKind: usageStore.quotasByKind,
       adapterStatuses: adapterStatuses,
       now: usageStore.now())

@@ -154,10 +154,7 @@ extension WindowController {
           threshold: settings.harnessFallbackThreshold,
           overagePolicy: settings.harnessFallbackOverage)
       },
-      reservedPools: { [weak configStore] in
-        guard let configStore, configStore.isAvailable else { return [] }
-        return configStore.reservedPools
-      },
+      reservedPools: { [weak configStore] in configStore?.reservedPools ?? [] },
       canEditReserve: { [weak configStore] in configStore?.isAvailable ?? false },
       setReserved: { [weak configStore] reserved, pool in
         try? configStore?.setPoolReserved(reserved, kind: pool.kind, poolId: pool.poolId)

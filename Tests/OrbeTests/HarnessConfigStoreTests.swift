@@ -128,7 +128,7 @@ final class HarnessConfigStoreTests: OrbeTestCase {
       [HarnessFallbackCandidate(kind: .claude, model: maxModel)], for: "model", scope: .global)
     XCTAssertEqual(store.snapshot().fallback.globalRoleChains["model"]?.first?.model, maxModel)
 
-    for badModel in [" lead", "trail ", maxModel + "い", "a\tb", "a\nb", "a\u{202E}b"] {
+    for badModel in ["", " lead", "trail ", maxModel + "い", "a\tb", "a\nb", "a\u{202E}b"] {
       assertStoreError(
         try store.setGlobalFallbackPriority(
           [HarnessFallbackCandidate(kind: .claude, model: badModel)], scope: .global),

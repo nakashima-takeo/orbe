@@ -12,7 +12,7 @@ enum HarnessConfigChangeKind: Equatable, Sendable {
 
 /// ハーネス設定 DB の `@MainActor` 窓口。
 /// 起動時の拒否・`close()`・実行中の破損時は接続とメモリ上の全キャッシュを同時に空にして安全側へ倒す。
-/// 書き込みの確定・破損の検知・`close()` のたびに `changeRevision` を進め、変更の種類を同期で通知する。
+/// 書き込みの確定・破損の検知・`close()` のたびに、変更の種類を同期で通知する。
 @MainActor
 @Observable
 final class HarnessConfigStore {
@@ -31,7 +31,6 @@ final class HarnessConfigStore {
 
   private(set) var isAvailable: Bool
   private(set) var reservedPools: Set<HarnessQuotaPoolKey>
-  private(set) var changeRevision: UInt64 = 0
 
   init(
     opening: HarnessConfigPersistence.Opening,
@@ -68,9 +67,8 @@ final class HarnessConfigStore {
     changeObservers.removeValue(forKey: id)
   }
 
-  /// 書き込みの確定後に呼ぶ。リビジョンを進めて全購読者へ同期で配る。
+  /// 書き込みの確定後に呼ぶ。全購読者へ同期で配る。
   func notifyChange(_ kind: HarnessConfigChangeKind) {
-    changeRevision &+= 1
     for handler in Array(changeObservers.values) {
       handler(kind)
     }

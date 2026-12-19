@@ -106,7 +106,7 @@ struct HarnessSettingsContext {
     HarnessFallbackPolicyContext(
       threshold: conditions.harnessFallbackThreshold,
       overagePolicy: conditions.harnessFallbackOverage,
-      reservedPools: configStore.isAvailable ? configStore.reservedPools : [],
+      reservedPools: configStore.reservedPools,
       quotasByKind: usageStore?.quotasByKind ?? [:],
       adapterStatuses: adapterStatuses,
       now: usageStore?.now() ?? Date())

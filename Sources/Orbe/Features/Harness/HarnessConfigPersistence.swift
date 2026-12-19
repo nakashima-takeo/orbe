@@ -179,10 +179,6 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
     return fallback.lastManualCLIModels[kind]
   }
 
-  var reservedPools: Set<HarnessQuotaPoolKey> {
-    isAvailable ? fallback.reservedPools : []
-  }
-
   private var fallbackStateIfAvailable: HarnessFallbackConfigState {
     isAvailable ? fallback : .empty
   }

@@ -222,7 +222,7 @@ extension L10n {
     .harnessLogDetailRoleLayer: ("役割層: %@", "Role layer: %@"),
     .harnessLogDetailSkill: ("スキル: %@", "Skill: %@"),
     .harnessLogDetailAssignment: ("割当: %@", "Assignment: %@"),
-    .harnessLogDetailAssignmentAssigned: ("役割割当", "Role assignment"),
+    .harnessLogDetailAssignmentAssigned: ("優先順", "Priority order"),
     .harnessLogDetailAssignmentInherited: ("親継承", "Inherited from parent"),
     .harnessLogDetailGroup: ("組: %@", "Group: %@"),
     .harnessLogDetailModel: ("モデル: %@", "Model: %@"),
