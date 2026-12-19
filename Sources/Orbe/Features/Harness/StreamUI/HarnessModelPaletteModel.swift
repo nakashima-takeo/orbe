@@ -30,6 +30,7 @@ final class HarnessModelPaletteModel {
   private var catalog: HarnessModelCatalogSnapshot
   private var quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
   private var probeStatuses: [HarnessAgentKind: HarnessModelProbeStatus]
+  private var policyRevision: UInt64
 
   var onDismiss: (() -> Void)?
   /// 前面に居るあいだ `true`。閉じたあとに届いた切替結果は確定時に作った受け口へ回す。
@@ -57,6 +58,7 @@ final class HarnessModelPaletteModel {
     self.catalog = target.initialCatalog
     self.quotasByKind = target.usageStore?.quotasByKind ?? [:]
     self.probeStatuses = target.modelProbeStore?.statusByKind ?? [:]
+    self.policyRevision = target.policy.revision
     rebuild(.initial)
   }
 
@@ -80,7 +82,7 @@ final class HarnessModelPaletteModel {
 
   func focus() { focusToken &+= 1 }
 
-  /// 対象の状態・カタログ（候補・既定・現在の CLI）・利用枠・モデル候補の取得状態へ追従する。
+  /// 対象の状態・カタログ（候補・現在の CLI）・利用枠・判定材料・モデル候補の取得状態へ追従する。
   func sync() {
     guard !isApplyingSync else { return }
     guard let next = target.readState() else {
@@ -90,14 +92,16 @@ final class HarnessModelPaletteModel {
     let nextCatalog = target.refreshCatalog()
     let nextQuotas = target.usageStore?.quotasByKind ?? [:]
     let nextStatuses = target.modelProbeStore?.statusByKind ?? [:]
+    let nextRevision = target.policy.revision
     guard
       next != state || nextCatalog != catalog || nextQuotas != quotasByKind
-        || nextStatuses != probeStatuses
+        || nextStatuses != probeStatuses || nextRevision != policyRevision
     else { return }
     state = next
     catalog = nextCatalog
     quotasByKind = nextQuotas
     probeStatuses = nextStatuses
+    policyRevision = nextRevision
     rebuild(.preserve)
   }
 
@@ -213,12 +217,13 @@ final class HarnessModelPaletteModel {
       .init(
         catalog: catalog, state: state, query: query, isDraft: target.isDraft,
         isSubmitting: isSubmitting, quotasByKind: quotasByKind, probeStatuses: probeStatuses,
-        now: target.previewNow ?? Date()),
+        policy: target.policy.context(
+          quotasByKind: quotasByKind, now: target.previewNow ?? Date())),
       localization: localization)
     let rows = content.rows
     let enabled = rows.filter { $0.isEnabled && $0.action != nil }
     let firstAuto = enabled.first(where: \.isAutoSelectable)?.id
-    // ドラフトで現在行が無い（未導入・既定未設定の CLI を選択中）ときは選択なしで開き、他の CLI へ誤って確定させない。
+    // ドラフトで現在行が無い（未導入の CLI を選択中）ときは選択なしで開き、他の CLI へ誤って確定させない。
     let restingSelection =
       enabled.first(where: \.isCurrent)?.id ?? (target.isDraft ? nil : firstAuto)
     switch mode {

@@ -46,7 +46,6 @@ extension HarnessHub {
       approvalPolicy: options.approvalPolicy
     )
     let runtime = RuntimeDependencies(
-      defaultModels: options.defaultModels,
       adapterLauncher: options.adapterLauncher,
       contextProvider: options.contextProvider ?? HarnessEmptyContextProvider(),
       store: options.store,
@@ -58,7 +57,7 @@ extension HarnessHub {
       onUsageSignal: options.onUsageSignal
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
-    let initialModel = options.model ?? options.defaultModels[options.kind]
+    let initialModel = options.model
     let initialModelMode: HarnessACPInitialModelMode =
       options.model != nil ? .required : .fallbackToCurrent
     let root = HarnessSession(
@@ -103,7 +102,6 @@ extension HarnessHub {
       approvalPolicy: saved.approvalPolicy
     )
     let runtime = RuntimeDependencies(
-      defaultModels: options.defaultModels,
       adapterLauncher: options.adapterLauncher,
       contextProvider: options.contextProvider ?? HarnessEmptyContextProvider(),
       store: options.store,
@@ -162,7 +160,7 @@ extension HarnessHub {
     notify(.sessionsChanged)
   }
 
-  func setModel(_ value: String) async -> HarnessSetModelResult {
+  func setModel(_ value: String, origin: HarnessModelSwitchOrigin) async -> HarnessSetModelResult {
     guard !closing else { return .rejected("会話は終了しています。") }
     let root = rootSession
     guard !root.isModelSwitching, !root.isHandoffInProgress else {
@@ -189,7 +187,7 @@ extension HarnessHub {
     }
 
     let context = ModelSwitchContext(
-      conn: conn, token: root.connectionToken, requested: value, choice: choice)
+      conn: conn, token: root.connectionToken, requested: value, choice: choice, origin: origin)
     root.isModelSwitching = true
     notify(.sessionsChanged)
     do {
@@ -205,6 +203,7 @@ extension HarnessHub {
     let token: UInt64
     let requested: String
     let choice: HarnessModelChoice
+    let origin: HarnessModelSwitchOrigin
   }
 
   private func finishModelSwitch(
@@ -235,6 +234,7 @@ extension HarnessHub {
             )))
       }
       recordModelChoice(updatedChoice, for: root.kind)
+      if context.origin == .manual { onManualModelSelection?(root.kind, actual) }
       notify(.sessionsChanged)
       root.reconcile()
       return .switched(actual)

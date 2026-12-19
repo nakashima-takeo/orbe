@@ -128,7 +128,7 @@ extension L10n {
       "↵/→ 詳細を確認   ⇥ タブ   ←/esc 戻る", "↵/→ View details   ⇥ Tab   ←/esc Back"
     ),
     .settingsHarnessRoleAssignHint: (
-      "↵/→ 割り当て編集   ⇥ タブ   ←/esc 戻る", "↵/→ Edit assignment   ⇥ Tab   ←/esc Back"
+      "↵/→ 優先順を編集   ⇥ タブ   ←/esc 戻る", "↵/→ Edit priority   ⇥ Tab   ←/esc Back"
     ),
     .settingsHarnessRoleDbUnavail: (
       "設定データベースを利用できないため、リポジトリ役割は無効化され信頼・割り当て操作は停止しています。",
@@ -202,78 +202,33 @@ extension L10n {
       "リポジトリ層が不完全なため保留", "Held: repository layer incomplete"
     ),
     .settingsHarnessRoleHoldUserLayer: ("ユーザー層が不完全なため保留", "Held: user layer incomplete"),
-    .settingsHarnessRoleAssignCard: ("現在の担当割り当て", "Current Assignment"),
+    .settingsHarnessRoleAssignCard: ("フォールバック優先順", "Fallback Priority"),
     .settingsHarnessRoleAssignDbUnavail: (
-      "設定データベースを利用できないため、保存済みの担当割り当てを参照・変更できません。",
-      "Settings database is unavailable; saved role assignments cannot be viewed or changed."
+      "設定データベースを利用できないため、保存済みの役割の優先順を参照・変更できません。",
+      "Settings database is unavailable; saved role priorities cannot be viewed or changed."
     ),
     .settingsHarnessRoleEffective: ("実効", "Effective"),
     .settingsHarnessRoleGlobalLabel: ("グローバル", "Global"),
     .settingsHarnessRoleWsLabel: ("この workspace", "This workspace"),
     .settingsHarnessRoleWsOverride: ("この workspace で上書き", "Overridden in this workspace"),
-    .settingsHarnessRoleInheritParent: ("親を継承", "Inherit parent"),
     .settingsHarnessRoleInheritGlobal: ("グローバルを継承", "Inherit global"),
-    .settingsHarnessRoleModelDefault: ("CLI 既定", "CLI default"),
-    .settingsHarnessRoleModelDefLong: ("CLI 既定（未指定）", "CLI default (unspecified)"),
-    .settingsHarnessRoleCliDefaultFmt: ("%@（CLI 既定）", "%@ (CLI default)"),
-    .settingsHarnessRoleActionAssign: ("担当を割り当て…", "Assign CLI / Model…"),
+    .settingsHarnessRoleInheritChain: ("全体順を継承", "Inherit fallback order"),
+    .settingsHarnessRolePriorityCrumb: ("‹ 役割 / %@", "‹ Roles / %@"),
+    .settingsHarnessRoleActionAssign: ("優先順を編集…", "Edit Priority…"),
     .settingsHarnessRoleHintTrustAssn: (
-      "↵ 信頼して有効化   → 割り当て   ←/esc 一覧へ戻る",
-      "↵ Trust & Enable   → Assign   ←/esc Back to list"
+      "↵ 信頼して有効化   → 優先順   ←/esc 一覧へ戻る",
+      "↵ Trust & Enable   → Priority   ←/esc Back to list"
     ),
     .settingsHarnessRoleHintTrustBoth: (
-      "↵ 信頼して有効化   → 割り当て   ⌫ 信頼を取り消す   ←/esc 戻る",
-      "↵ Trust   → Assign   ⌫ Revoke   ←/esc Back"
+      "↵ 信頼して有効化   → 優先順   ⌫ 信頼を取り消す   ←/esc 戻る",
+      "↵ Trust   → Priority   ⌫ Revoke   ←/esc Back"
     ),
     .settingsHarnessRoleHintAssign: (
-      "↵/→ 担当を割り当て   ←/esc 一覧へ戻る", "↵/→ Assign   ←/esc Back to list"
+      "↵/→ 優先順を編集   ←/esc 一覧へ戻る", "↵/→ Edit priority   ←/esc Back to list"
     ),
     .settingsHarnessRoleHintAssignRev: (
-      "↵/→ 担当を割り当て   ⌫ 信頼を取り消す   ←/esc 一覧へ戻る",
-      "↵/→ Assign   ⌫ Revoke Trust   ←/esc Back to list"
+      "↵/→ 優先順を編集   ⌫ 信頼を取り消す   ←/esc 一覧へ戻る",
+      "↵/→ Edit priority   ⌫ Revoke Trust   ←/esc Back to list"
     ),
-
-    // MARK: 役割割り当て編集・モデル選択
-    .settingsHarnessAssignCrumb: ("‹ %@ — 担当の割り当て", "‹ %@ — Assignment"),
-    .settingsHarnessAssignCaption: (
-      "実効: %@（%@）· 次回起動する子セッションから反映",
-      "Effective: %@ (%@) · Applies to newly started child sessions"
-    ),
-    .settingsHarnessAssignCaptionInh: (
-      "実効: 親を継承 · 次回起動する子セッションから反映",
-      "Effective: Inherit parent · Applies to newly started child sessions"
-    ),
-    .settingsHarnessAssignSecCli: ("担当 CLI", "Agent CLI"),
-    .settingsHarnessAssignSecModel: ("モデル（%@）", "Model (%@)"),
-    .settingsHarnessAssignResetGlobal: ("親を継承に戻す（リセット）", "Reset to inherit parent"),
-    .settingsHarnessAssignResetWs: ("この workspace の上書きをリセット", "Reset workspace override"),
-    .settingsHarnessAssignResetWsNote: ("グローバル継承へ戻す（%@）", "Revert to global (%@)"),
-    .settingsHarnessAssignModelRow: ("モデル  %@", "Model  %@"),
-    .settingsHarnessAssignOptOne: ("候補 %lld 件", "%lld option"),
-    .settingsHarnessAssignOptOther: ("候補 %lld 件", "%lld options"),
-    .settingsHarnessAssignUnconnNote: ("未接続・自由入力可", "Not connected · custom ID allowed"),
-    .settingsHarnessAssignHint: (
-      "↵ 選択   ⇥ スコープ   ←/esc 戻る", "↵ Select   ⇥ Scope   ←/esc Back"
-    ),
-    .settingsHarnessAssignHintReset: (
-      "↵ 選択   ⌫ リセット   ⇥ スコープ   ←/esc 戻る", "↵ Select   ⌫ Reset   ⇥ Scope   ←/esc Back"
-    ),
-    .settingsHarnessModelCrumb: ("‹ モデル (%@)", "‹ Model (%@)"),
-    .settingsHarnessModelCaption: ("役割: %@", "Role: %@"),
-    .settingsHarnessModelPlaceholder: ("検索 / ID 入力", "Search or ID"),
-    .settingsHarnessModelCustomTag: ("カスタム指定", "Custom"),
-    .settingsHarnessModelCreateFmt: ("「%@」を指定して保存", "Save custom model \"%@\""),
-    .settingsHarnessModelUnconnInfo: (
-      "未接続のためモデル候補は未取得です。モデル ID を入力して指定できます。",
-      "No cached models (not connected yet). Enter a model ID to set one."
-    ),
-    .settingsHarnessModelErrTooLong: (
-      "モデル ID は 256 文字以内で指定してください。", "Model ID must be 256 characters or fewer."
-    ),
-    .settingsHarnessModelErrForbidden: (
-      "モデル ID に制御文字や不可視文字は使用できません。",
-      "Model ID cannot contain control or invisible characters."
-    ),
-    .settingsHarnessModelHint: ("↑↓ 選択   ↵ 保存   esc 戻る", "↑↓ Select   ↵ Save   esc Back"),
   ]
 }

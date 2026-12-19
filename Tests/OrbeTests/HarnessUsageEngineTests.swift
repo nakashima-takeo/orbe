@@ -114,7 +114,7 @@ final class HarnessUsageEngineTests: OrbeTestCase {
 
     signals.removeAll()
     let result = try Support.awaitMain {
-      await hub.handoffRoot(to: .codex, model: .explicit("fake-large"))
+      await hub.handoffRoot(to: .codex, model: .explicit("fake-large"), origin: .manual)
     }
     XCTAssertEqual(result, .switched(kind: .codex, model: "fake-large"))
     XCTAssertNil(hub.contextUsage(forSession: "s1"))

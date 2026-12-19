@@ -62,6 +62,12 @@ struct HarnessQuotaWindow: Equatable, Sendable {
   }
 
   var isExhausted: Bool { status == .exceeded || (usedFraction ?? 0) >= 1.0 }
+
+  /// 退避しきい値へ到達したか（`100%` は上限到達のみ）。
+  func reaches(threshold: HarnessFallbackThreshold) -> Bool {
+    if threshold == .limitOnly { return isExhausted }
+    return status == .exceeded || (usedPercent ?? 0) >= threshold.rawValue
+  }
 }
 
 /// 1 つの枠グループ（例: `claude` の基本枠 `plan`、モデル別週間枠、`agy` の Gemini 系・他社系）。
@@ -110,6 +116,10 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
   var isExhausted: Bool { windows.contains(where: \.isExhausted) }
   var exhaustedWindows: [HarnessQuotaWindow] { windows.filter(\.isExhausted) }
 
+  func reaches(threshold: HarnessFallbackThreshold) -> Bool {
+    windows.contains { $0.reaches(threshold: threshold) }
+  }
+
   func pruningExpired(at now: Date) -> HarnessQuotaPool? {
     let live: (HarnessQuotaWindow?) -> HarnessQuotaWindow? = { window in
       window.flatMap { $0.isExpired(at: now) ? nil : $0 }
@@ -148,6 +158,18 @@ struct HarnessOverageMeter: Equatable, Sendable {
   let status: HarnessQuotaWindowStatus?
 }
 
+/// 従量課金枠の実行時拒否（`-32003`）から、その後に始めた `quota/status` の取得が完了するまでの過渡的な証跡。
+struct HarnessOverageRuntimeRejection: Equatable, Sendable {
+  /// 失効の上限時刻を決められないときの安全側の有効期間。
+  static let fallbackTTL: TimeInterval = 300
+
+  let rejectedAt: Date
+  /// 拒否を受けたモデルに効くプール ID（期限切れも含む）。空なら CLI の全モデルへ効く。
+  let scopedPoolIds: Set<String>
+  /// 失効の上限時刻（関係する枠の未来の解除時刻のうち最短。無ければ `rejectedAt + fallbackTTL`）。
+  let expiresAt: Date
+}
+
 /// 定額枠とは別に持つ従量課金枠（`claude` の `extra_usage`、`codex` の `credits`）。
 struct HarnessOverageQuota: Equatable, Sendable {
   let poolId: String
@@ -156,6 +178,7 @@ struct HarnessOverageQuota: Equatable, Sendable {
   let availability: HarnessOverageAvailability
   let isUnlimited: Bool
   let meters: [HarnessOverageMeter]
+  var runtimeRejection: HarnessOverageRuntimeRejection?
 }
 
 /// 1 モデルに効く全プールの積で見た上限到達の評価。
@@ -247,9 +270,7 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
         .map { [$0] } ?? []
     case .codex:
       if let model {
-        let base =
-          model.split(separator: "[", maxSplits: 1).first
-          .map { $0.trimmingCharacters(in: .whitespaces) } ?? model
+        let base = HarnessQuotaPool.codexBaseModel(model)
         if let matched = candidates.first(where: { pool in
           let id = pool.id.lowercased()
           return id == base || id == "limit:\(base)"
@@ -271,6 +292,20 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     }
   }
 
+  /// 直前の従量課金枠の実行時拒否が、まだ失効しておらずこのモデルに効くか。拒否を受けたモデルのプール集合が
+  /// このモデルのプール集合に含まれるときだけ効く（`Opus` 専用枠の拒否で `Sonnet` を巻き込まない）。
+  func isRuntimeOverageRejectionActive(forModel modelId: String?, at now: Date) -> Bool {
+    guard let overage, overage.availability == .exhausted,
+      let rejection = overage.runtimeRejection, now < rejection.expiresAt
+    else { return false }
+    guard !rejection.scopedPoolIds.isEmpty else { return true }
+    var candidatePoolIds = Set(applicablePools(forModel: modelId, at: nil).map(\.id))
+    if candidatePoolIds.isEmpty {
+      candidatePoolIds = HarnessQuotaPool.knownBasePoolIds(kind: kind)
+    }
+    return rejection.scopedPoolIds.isSubset(of: candidatePoolIds)
+  }
+
   func exhaustionSummary(forModel modelId: String?, at now: Date? = nil)
     -> HarnessQuotaExhaustionSummary
   {
@@ -288,7 +323,7 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
   }
 
   /// `agy` のモデル ID が Gemini 以外（Anthropic・OpenAI 系）か。
-  private static func isAgyThirdPartyModel(_ model: String) -> Bool {
+  static func isAgyThirdPartyModel(_ model: String) -> Bool {
     if ["claude", "gpt", "openai", "anthropic"].contains(where: { model.contains($0) }) {
       return true
     }

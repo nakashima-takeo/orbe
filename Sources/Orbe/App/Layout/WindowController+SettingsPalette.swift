@@ -9,7 +9,9 @@ extension WindowController {
     presentSettingsPalette(preservePendingAdapterRetry: false)
   }
 
-  private func presentSettingsPalette(preservePendingAdapterRetry: Bool) {
+  private func presentSettingsPalette(
+    preservePendingAdapterRetry: Bool, initialScope: SettingsScope = .global
+  ) {
     guard !model.overlay.isModal else { return }
     if model.overlay == .settingsPalette {
       model.settingsPalette?.focus()
@@ -24,7 +26,7 @@ extension WindowController {
     }
     let openingWorkspace = current
     let values = ScopedSettingsValues(
-      scope: .global,  // 開始は global スコープ
+      scope: initialScope,
       global: settingsStore.global,
       override: openingWorkspace.settingsOverride ?? SettingsLayer())
     let harnessContext = makeHarnessSettingsContext(for: openingWorkspace)
@@ -118,6 +120,25 @@ extension WindowController {
     model.settingsPalette?.openHarnessAdapters(focusing: kind)
   }
 
+  /// Usage の歯車から「ハーネスのフォールバック」面へ直接開く。タブの workspace が優先順か切替条件 2 項目を
+  /// 上書きしていれば、その workspace のスコープで開く。
+  func openHarnessFallbackSettings(for tab: WorkspaceTab) {
+    guard !model.overlay.isModal else { return }
+    let workspace = store.workspaceIndex(of: tab).map { workspaces[$0] } ?? current
+    let overridesConditions = ScopedSettingsValues.harnessFallbackConditionIDs.contains {
+      workspace.settingsOverride?.value($0) != nil
+    }
+    let overridesPriority = MainActor.assumeIsolated {
+      let configStore = harnessRuntime.configStore
+      return configStore.isAvailable
+        && configStore.snapshot().fallback.workspaceChains[workspace.id] != nil
+    }
+    presentSettingsPalette(
+      preservePendingAdapterRetry: false,
+      initialScope: overridesConditions || overridesPriority ? .workspace : .global)
+    model.settingsPalette?.openHarnessFallback()
+  }
+
   /// 設定パレット内の委譲サブ画面で編集中の未フラッシュ内容を同期確定する（終了時・離脱時の保護）。
   func settleSettingsPaletteEditing() {
     model.settingsPalette?.settleSubpalette()
@@ -155,7 +176,10 @@ extension WindowController {
             return false
           }
           return self.insertIntoActiveHarnessComposer(text)
-        })
+        },
+        usageStore: harnessRuntime.usageStore,
+        modelProbeStore: harnessRuntime.modelProbeStore,
+        policySignals: harnessRuntime.policySignals)
     }
   }
 
@@ -191,23 +215,26 @@ extension WindowController {
       settingID: change.id, scope: scope, workspaceId: target.id)
     {
       MainActor.assumeIsolated {
-        if case .adapterCommandChanged(let kind, _, _) = trigger {
-          let referenceWorkspace = adapterErrorReferenceWorkspace
-          let affectsReference =
-            scope == .workspace
-            ? target === referenceWorkspace
-            : referenceWorkspace.settingsOverride?[SettingKeys.harnessAdapterCommand(for: kind)]
-              == nil
-          if affectsReference {
-            harnessRuntime.adapterCoordinator.clearError(for: kind)
-          }
-          if scope == .global || target === current {
-            harnessRuntime.invalidateAdapterConfiguration(for: kind)
-          } else {
-            harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
-          }
+        guard case .adapterCommandChanged(let kind, _, _) = trigger else {
+          reconcileHarnessTabsAfterChange(trigger)
+          return
         }
+        let referenceWorkspace = adapterErrorReferenceWorkspace
+        let affectsReference =
+          scope == .workspace
+          ? target === referenceWorkspace
+          : referenceWorkspace.settingsOverride?[SettingKeys.harnessAdapterCommand(for: kind)]
+            == nil
+        if affectsReference {
+          harnessRuntime.adapterCoordinator.clearError(for: kind)
+        }
+        // 自動再接続の裁定を、判定材料の変更通知が全候補不可を解除するより先に済ませる。
         reconcileHarnessTabsAfterChange(trigger)
+        if scope == .global || target === current {
+          harnessRuntime.invalidateAdapterConfiguration(for: kind)
+        } else {
+          harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
+        }
       }
     }
   }

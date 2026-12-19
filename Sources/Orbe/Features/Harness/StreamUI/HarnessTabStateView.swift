@@ -81,7 +81,7 @@ struct HarnessTabStateView: View {
   }
 }
 
-/// ストリーム上端のバナー（過去ログ閲覧中・再開中・致命終了後・初回接続の失敗・一時エラー）。
+/// ストリーム・ドラフト上端のバナー（過去ログ閲覧中・再開中・致命終了後・初回接続の失敗・全候補不可・一時エラー）。
 /// 主・副のボタンと、右端の閉じるボタンを持つ。入力欄の内容は再試行ボタンの末端だけが読む。
 struct HarnessStreamBannerView: View {
   let banner: HarnessStreamBanner
@@ -89,17 +89,15 @@ struct HarnessStreamBannerView: View {
   var composer: HarnessComposerModel?
   var onRetryFreshSubmit: () -> Void = {}
   var onDismiss: (HarnessStreamBanner.DismissAction) -> Void = { _ in }
+  /// 静止画の描画時刻（`nil` なら残り時間を 1 分ごとに描き直す）。
+  var fixedNow: Date?
 
   @Environment(\.localization) private var localization
 
   var body: some View {
     HStack(spacing: Theme.Space.step) {
       bannerGlyph
-      Text(banner.message.resolve(with: localization))
-        .font(Font.theme.harnessLogBodyProse)
-        .foregroundStyle(Color.theme.textPrimary)
-        .lineLimit(2)
-        .textSelection(.enabled)
+      messageText
         .frame(maxWidth: .infinity, alignment: .leading)
       if let secondary = banner.secondaryAction {
         actionButton(secondary, isPrimary: false)
@@ -121,6 +119,25 @@ struct HarnessStreamBannerView: View {
         .fill(Color.theme.harnessBannerBorder)
         .frame(height: Theme.Stroke.hairline)
     }
+  }
+
+  @ViewBuilder
+  private var messageText: some View {
+    if banner.countdown != nil, fixedNow == nil {
+      TimelineView(.periodic(from: .now, by: 60)) { context in
+        messageLabel(banner.text(at: context.date, localization: localization))
+      }
+    } else {
+      messageLabel(banner.text(at: fixedNow ?? Date(), localization: localization))
+    }
+  }
+
+  private func messageLabel(_ text: String) -> some View {
+    Text(text)
+      .font(Font.theme.harnessLogBodyProse)
+      .foregroundStyle(Color.theme.textPrimary)
+      .lineLimit(2)
+      .textSelection(.enabled)
   }
 
   @ViewBuilder
@@ -169,6 +186,14 @@ struct HarnessStreamBannerView: View {
       HarnessActionButton(
         title: localization.string(.harnessActionSwitchModel), isPrimary: isPrimary,
         action: actions.onOpenModelPalette)
+    case .selectModel:
+      HarnessActionButton(
+        title: localization.string(.harnessActionSelectModel), isPrimary: isPrimary,
+        action: actions.onOpenModelPalette)
+    case .openUsagePopover:
+      HarnessActionButton(
+        title: localization.string(.harnessActionOpenUsage), isPrimary: isPrimary,
+        action: actions.onOpenUsagePopover)
     }
   }
 }

@@ -88,7 +88,9 @@ extension HarnessEngineTests {
     clearObserved: () -> Void
   ) throws {
     var successResult: HarnessSetModelResult?
-    let task1 = Task { @MainActor in successResult = await hub.setModel("fake-large") }
+    let task1 = Task { @MainActor in
+      successResult = await hub.setModel("fake-large", origin: .manual)
+    }
     defer { task1.cancel() }
     pumpMain(until: { FileManager.default.fileExists(atPath: reqPath) }, timeout: Support.timeout)
     XCTAssertTrue(hub.isModelSwitching)
@@ -119,7 +121,9 @@ extension HarnessEngineTests {
   ) throws {
     clearObserved()
     var rejectResult: HarnessSetModelResult?
-    let task2 = Task { @MainActor in rejectResult = await hub.setModel("fake-small") }
+    let task2 = Task { @MainActor in
+      rejectResult = await hub.setModel("fake-small", origin: .manual)
+    }
     defer { task2.cancel() }
     pumpMain(until: { FileManager.default.fileExists(atPath: reqPath) }, timeout: Support.timeout)
     XCTAssertTrue(readObserved().contains { $0.isModelSwitching })
@@ -155,7 +159,7 @@ extension HarnessEngineTests {
   ) throws {
     clearObserved()
     var result: HarnessSetModelResult?
-    let task = Task { @MainActor in result = await hub.setModel("fake-small") }
+    let task = Task { @MainActor in result = await hub.setModel("fake-small", origin: .manual) }
     defer { task.cancel() }
     pumpMain(until: { FileManager.default.fileExists(atPath: reqPath) }, timeout: Support.timeout)
     XCTAssertTrue(hub.isModelSwitching)
@@ -207,7 +211,7 @@ extension HarnessEngineTests {
     }
 
     var result: HarnessSetModelResult?
-    let task = Task { @MainActor in result = await hub.setModel("fake-large") }
+    let task = Task { @MainActor in result = await hub.setModel("fake-large", origin: .manual) }
     defer { task.cancel() }
     pumpMain(until: { FileManager.default.fileExists(atPath: req) }, timeout: Support.timeout)
     XCTAssertTrue(hub.isModelSwitching)
@@ -259,7 +263,7 @@ extension HarnessEngineTests {
         cause: nil, exitCode: 1, signal: nil, stderrTail: "")
     }
 
-    let result = try Support.awaitMain { await hub.setModel("fake-large") }
+    let result = try Support.awaitMain { await hub.setModel("fake-large", origin: .manual) }
     XCTAssertEqual(result, .rejected("会話は終了しています。"))
     XCTAssertTrue(fatalReceived, "processExited 先着時は致命終了経路へ合流する")
     XCTAssertTrue(hub.closing)

@@ -134,21 +134,19 @@ extension WindowControllerHarnessSettingsTests {
       try findGearButtonLabel(in: statusWindow), "設定 (⌘,)",
       "TopBar 歯車ツールチップは固定文言のまま不変")
 
-    // hubRegistry のモデルキャッシュが設定パレットのモデル選択面へ配線されている。
+    // hubRegistry のモデルキャッシュが設定パレットの共通ピッカーへ配線されている。
     palette.openSubpalette(.harnessRoles)
     palette.render.onTapSegment(1)
     let roleCtrl = try XCTUnwrap(palette.activeSubpalette as? HarnessRolesSubpaletteController)
     palette.render.selected = try XCTUnwrap(
       roleCtrl.assignmentListRows.firstIndex(of: .roleName("reviewer")))
     palette.render.onActivate()
-    palette.render.selected = try XCTUnwrap(
-      roleCtrl.assignmentEditRows.firstIndex(of: .cli(.claude)))
+    palette.render.selected = try XCTUnwrap(roleCtrl.assignmentRows.firstIndex(of: .add))
     palette.render.onActivate()
-    palette.render.selected = try XCTUnwrap(roleCtrl.assignmentEditRows.firstIndex(of: .model))
-    palette.render.onActivate()
+    XCTAssertTrue(roleCtrl.isAssignmentPickerOpen)
     XCTAssertTrue(
-      roleCtrl.modelPickerRows.contains(.option("claude-opus-4-6")),
-      "hubRegistry キャッシュ候補がモデル選択面へ配線される")
+      palette.render.rows.contains { $0.label == "claude-opus-4-6" && $0.enabled },
+      "hubRegistry キャッシュ候補が共通ピッカーへ配線される")
   }
 
   /// 実 `WindowController` で前面ライブハーネスタブの入力欄へスキル詳細から `/<name> ` を前置挿入し

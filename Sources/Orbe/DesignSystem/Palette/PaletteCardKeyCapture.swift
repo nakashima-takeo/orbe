@@ -11,6 +11,10 @@ private struct PaletteRowSelectedKey: EnvironmentKey {
   static let defaultValue = false
 }
 
+private struct PaletteRowHoveredKey: EnvironmentKey {
+  static let defaultValue = false
+}
+
 extension EnvironmentValues {
   /// `PaletteCard` が `customBody` へ届けるフォーカス確定トークン。
   /// `customBody` 側から `PaletteModel` を強参照せず循環参照を避けるため Environment で渡す。
@@ -25,6 +29,12 @@ extension EnvironmentValues {
     get { self[PaletteRowSelectedKey.self] }
     set { self[PaletteRowSelectedKey.self] = newValue }
   }
+
+  /// `SelectableRow` が `customContent` へ届けるホバー状態（行全体・外側余白込み）。
+  var paletteRowHovered: Bool {
+    get { self[PaletteRowHoveredKey.self] }
+    set { self[PaletteRowHoveredKey.self] = newValue }
+  }
 }
 
 /// カード器を常設の first responder 候補にして ↑↓←→/↵/esc を捕捉する祖先 modifier。
@@ -38,6 +48,30 @@ struct PaletteCardKeyCapture: ViewModifier {
     !model.fieldVisible && (!model.isCustomBodyOnly || model.customBodyFocusesCard)
   }
 
+  /// 並べ替えの受け手を持つパレットの ⌥↑↓ は、押し始めで並べ替えを先に試し、押し続けのリピートは捨てる——並べ替えの
+  /// 後にカーソルだけが流れ、続く ⌥↑↓ で別の行を並べ替えないため。それ以外は ⌘ 有無で先頭/末尾ジャンプと 1 行移動を
+  /// 分岐する。
+  private func handleVerticalArrow(_ press: KeyPress) -> KeyPress.Result {
+    guard !model.rows.isEmpty else { return .ignored }
+    let input = KeyInput(press)
+    let up: Bool
+    switch press.key {
+    case .upArrow: up = true
+    case .downArrow: up = false
+    default: return .ignored
+    }
+    if input.modifiers == [.option], let reorder = up ? model.onOptionUp : model.onOptionDown {
+      if input.isRepeat || reorder() { return .handled }
+    }
+    switch (up, input.modifiers.contains(.command)) {
+    case (true, true): model.onJumpTop()
+    case (true, false): model.onUp()
+    case (false, true): model.onJumpBottom()
+    case (false, false): model.onDown()
+    }
+    return .handled
+  }
+
   func body(content: Content) -> some View {
     content
       .focusable()
@@ -45,19 +79,7 @@ struct PaletteCardKeyCapture: ViewModifier {
       .focused(focus, equals: .card)
       // 矢印は単一の catch-all に集約し ⌘ 有無で先頭/末尾ジャンプと 1 行移動を分岐する。
       // 行リストを持たない面（customBody のみの入力欄等）では上下矢印を本文へ素通しする。
-      .onKeyPress { press in
-        guard !model.rows.isEmpty else { return .ignored }
-        switch press.key {
-        case .upArrow:
-          if press.modifiers.contains(.command) { model.onJumpTop() } else { model.onUp() }
-          return .handled
-        case .downArrow:
-          if press.modifiers.contains(.command) { model.onJumpBottom() } else { model.onDown() }
-          return .handled
-        default:
-          return .ignored
-        }
-      }
+      .onKeyPress { press in handleVerticalArrow(press) }
       .onKeyPress(.leftArrow) {
         guard handlesCardKeys else { return .ignored }
         model.onLeft()

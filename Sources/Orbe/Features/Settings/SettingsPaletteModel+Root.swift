@@ -28,7 +28,7 @@ extension SettingsPaletteModel {
     case scope
     case setting(SettingID)
     case agentLaunchCommands
-    case harnessDefaultModels
+    case harnessFallback
     case subpalette(SettingsSubpaletteID)
     case language
     case update
@@ -41,7 +41,7 @@ extension SettingsPaletteModel {
     case .fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
       .fontFamily, .tabTitleFontFamily, .emojiFont:
       .appearance
-    case .defaultAgent, .harnessDefaultAgent, .harnessApprovalPolicy, .agentStateIcons:
+    case .defaultAgent, .harnessApprovalPolicy, .agentStateIcons:
       .agents
     case .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
       .menuBarNotificationDuration:
@@ -51,7 +51,7 @@ extension SettingsPaletteModel {
       .workflow
     case .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
       .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
-      .harnessDefaultModelClaude, .harnessDefaultModelCodex, .harnessDefaultModelAgy,
+      .harnessFallbackThreshold, .harnessFallbackOverage,
       .notificationSoundCustomDone, .notificationSoundCustomWaiting,
       .notificationSoundCustomWaitingSameAsDone:
       nil
@@ -68,8 +68,10 @@ extension SettingsPaletteModel {
       rows.append(.sectionHeader(section))
       for descriptor in descriptors {
         rows.append(.setting(descriptor))
-        if descriptor.id == .defaultAgent { rows.append(.agentLaunchCommands) }
-        if descriptor.id == .harnessDefaultAgent { rows.append(.harnessDefaultModels) }
+        if descriptor.id == .defaultAgent {
+          rows.append(.agentLaunchCommands)
+          rows.append(.harnessFallback)
+        }
       }
     }
     if !harnessEntries.isEmpty {
@@ -161,12 +163,12 @@ extension SettingsPaletteModel {
         summary: values.agentLaunchCommandsSummary(localization),
         hasWorkspaceOverride: !values.workspaceOverriddenAgentLaunchCommands.isEmpty,
         workspaceNote: values.agentLaunchCommandsWorkspaceOverrideNote(localization))
-    case .harnessDefaultModels:
+    case .harnessFallback:
       return makeAggregateRootRowItem(
-        labelKey: .settingsHarnessDefaultModels,
-        summary: values.harnessDefaultModelsSummary(localization),
-        hasWorkspaceOverride: !values.workspaceOverriddenHarnessDefaultModels.isEmpty,
-        workspaceNote: values.harnessDefaultModelsWorkspaceOverrideNote(localization))
+        labelKey: .settingsHarnessFallback,
+        summary: harnessFallbackSummary,
+        hasWorkspaceOverride: harnessFallbackHasWorkspaceOverride,
+        workspaceNote: harnessFallbackWorkspaceOverrideNote)
     case .subpalette(let entry):
       return PaletteModel.RowItem(
         label: localization.string(entry.labelKey), chevron: true,
@@ -203,14 +205,18 @@ extension SettingsPaletteModel {
       chevron: true, inherited: inherited, detail: note)
   }
 
-  /// root 行の絞り込み対象テキスト（ラベル本体のみ。現在値・（継承）は含めず値変動で一致が揺れない）。
+  /// root 行の絞り込み対象テキスト（ラベル本体と、面の中の項目名。現在値・（継承）は含めず値の変動で一致結果が変わらない）。
   private func rootSearchText(_ row: RootRow) -> String {
     switch row {
     case .scope: return localization.string(.settingsScopeWord)
     case .sectionHeader: return ""
     case .setting(let d): return localization.string(d.labelKey)
     case .agentLaunchCommands: return localization.string(.settingsAgentCmds)
-    case .harnessDefaultModels: return localization.string(.settingsHarnessDefaultModels)
+    case .harnessFallback:
+      return [
+        L10nKey.settingsHarnessFallback, .settingsHarnessFallbackThreshold,
+        .settingsHarnessFallbackOverage,
+      ].map { localization.string($0) }.joined(separator: "\n")
     case .subpalette(let entry): return localization.string(entry.labelKey)
     case .language: return localization.string(.settingsLanguageLabel)
     case .update: return localization.string(.settingsUpdateLabel)
@@ -247,7 +253,7 @@ extension SettingsPaletteModel.RootRow {
     case .sectionHeader: nil
     case .setting(let d): .setting(d.id)
     case .agentLaunchCommands: .agentLaunchCommands
-    case .harnessDefaultModels: .harnessDefaultModels
+    case .harnessFallback: .harnessFallback
     case .subpalette(let entry): .subpalette(entry.id)
     case .language: .language
     case .update: .update

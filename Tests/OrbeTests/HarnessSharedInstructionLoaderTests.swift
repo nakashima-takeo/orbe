@@ -68,7 +68,7 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
       globalSharedPolicies: [.init(file: .claudeMd, agent: .claude): .orbeAppend])
     let unavailable = HarnessConfigSnapshot(
       isAvailable: false, unavailableReason: "down",
-      trustRecords: [:], globalRoleAssignments: [:], workspaceRoleAssignments: [:],
+      trustRecords: [:],
       instructions: poisonedState)
     let unavailAll = HarnessSharedInstructionLoader.loadAll(target: nil, config: unavailable)
     XCTAssertFalse(unavailAll.isConfigAvailable)
@@ -92,7 +92,7 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
     // ③ 対象 CLI のみ cli-native なら loadForCLI は未読込、loadAll は他 CLI の orbe-append で読込。
     let codexOnly = HarnessConfigSnapshot(
       isAvailable: true, unavailableReason: nil,
-      trustRecords: [:], globalRoleAssignments: [:], workspaceRoleAssignments: [:],
+      trustRecords: [:],
       instructions: .init(
         globalSharedPolicies: [.init(file: .claudeMd, agent: .codex): .orbeAppend]))
     let forClaude = HarnessSharedInstructionLoader.loadForCLI(
@@ -394,7 +394,7 @@ extension HarnessSharedInstructionLoaderTests {
     }
     return HarnessConfigSnapshot(
       isAvailable: true, unavailableReason: nil,
-      trustRecords: [:], globalRoleAssignments: [:], workspaceRoleAssignments: [:],
+      trustRecords: [:],
       instructions: .init(globalSharedPolicies: Dictionary(uniqueKeysWithValues: pairs)))
   }
 }

@@ -21,10 +21,12 @@ enum HarnessUsagePresentation {
     window.usedPercent ?? (window.status == .exceeded ? 100 : 0)
   }
 
-  /// プラン使用率のトーン（`>= 95%` または超過で危険、`80%...94%` または警告状態で警告）。
-  static func quotaTone(_ window: HarnessQuotaWindow) -> HarnessUsageTone {
+  /// プラン使用率のトーン（退避しきい値への到達または `>= 95%` で危険、`80%...94%` または警告状態で警告）。
+  static func quotaTone(
+    _ window: HarnessQuotaWindow, threshold: HarnessFallbackThreshold
+  ) -> HarnessUsageTone {
     let percent = usedPercent(window)
-    if window.status == .exceeded || percent >= 95 { return .danger }
+    if window.reaches(threshold: threshold) || percent >= 95 { return .danger }
     if window.status == .warning || percent >= 80 { return .warning }
     return .normal
   }
@@ -76,6 +78,17 @@ enum HarnessUsagePresentation {
     let active = quota.activePools(at: now)
     guard let primary = quota.primaryPool(forModel: modelId, at: now) else { return active }
     return [primary] + active.filter { $0.id != primary.id }
+  }
+
+  /// 現在の利用枠に無い（未取得・失効）プールの表示名。失効した枠の名前、`claude` のモデル別週間枠の規則、
+  /// プール ID の順に解決する。
+  static func poolLabel(poolId: String, quota: HarnessCLIQuota) -> String {
+    if let label = quota.pools.first(where: { $0.id == poolId })?.label { return label }
+    if quota.kind == .claude, let label = HarnessQuotaPool.claudePoolDescriptor(for: poolId)?.label
+    {
+      return label
+    }
+    return poolId
   }
 
   private static let posix = Locale(identifier: "en_US_POSIX")

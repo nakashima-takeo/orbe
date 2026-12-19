@@ -22,20 +22,23 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       status: status)!
   }
 
-  /// 閾値を越えたときだけ色を付け（コンテキストは 70% / 90%、プランは使用率 80% / 95% と CLI の警告・超過状態）、
+  /// しきい値を越えたときだけ色を付け（コンテキストは 70% / 90%、プランは使用率 80% / 95%・退避しきい値と CLI の警告・超過状態）、
   /// 枠名を UI 言語に依らず `5h` / `7d` とし、トークン・コスト・リセット残り時間をロケール非依存で整形する。
   func testUsageTonesAndFormatting() {
     typealias Usage = HarnessUsagePresentation
     XCTAssertEqual(
       [69, 70, 89, 90].map(Usage.contextTone(percent:)), [.normal, .warning, .warning, .danger])
     XCTAssertEqual(
-      [0, 79, 80, 94, 95, 100].map { Usage.quotaTone(window($0)) },
+      [0, 79, 80, 94, 95, 100].map { Usage.quotaTone(window($0), threshold: .limitOnly) },
       [.normal, .normal, .warning, .warning, .danger, .danger])
-    XCTAssertEqual(Usage.quotaTone(window(20, status: .warning)), .warning)
-    XCTAssertEqual(Usage.quotaTone(window(40, status: .exceeded)), .danger)
+    XCTAssertEqual(Usage.quotaTone(window(20, status: .warning), threshold: .limitOnly), .warning)
+    XCTAssertEqual(
+      [84, 85].map { Usage.quotaTone(window($0), threshold: .percent85) }, [.warning, .danger],
+      "退避しきい値へ届いた枠は危険で示す")
+    XCTAssertEqual(Usage.quotaTone(window(40, status: .exceeded), threshold: .limitOnly), .danger)
     XCTAssertEqual(Usage.usedPercent(window(14.2)), 14)
     XCTAssertEqual(Usage.usedPercent(window(nil, status: .exceeded)), 100, "計測値の無い超過は満杯で示す")
-    XCTAssertEqual(Usage.quotaTone(window(nil, status: .exceeded)), .danger)
+    XCTAssertEqual(Usage.quotaTone(window(nil, status: .exceeded), threshold: .limitOnly), .danger)
     XCTAssertEqual([Usage.windowLabel(.fiveHour), Usage.windowLabel(.weekly)], ["5h", "7d"])
 
     XCTAssertEqual(
@@ -65,6 +68,35 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       HarnessUsagePresentation.orderedActivePools(
         quota: quota, forModel: "claude-sonnet-4-6", at: now
       ).map(\.id), ["claude", "gemini"])
+  }
+
+  /// 基本の枠グループは ID の規則で CLI 名の行へ置き、ラベルの無い枠グループが複数あっても残りをすべて小見出しの行
+  /// （温存トグル付き）で並べ、現在の利用枠に無い温存中の枠グループも行を残す。
+  func testUsagePoolLayoutListsEveryUnlabeledPoolWithReserveToggle() {
+    let pools = [
+      HarnessQuotaPool(
+        id: "codex", label: nil,
+        fiveHour: HarnessQuotaWindow(usedFraction: 0.1, resetsAt: nil, status: nil),
+        weekly: nil),
+      HarnessQuotaPool(
+        id: "gpt-5.4", label: nil,
+        fiveHour: HarnessQuotaWindow(usedFraction: 0.2, resetsAt: nil, status: nil),
+        weekly: nil),
+      HarnessQuotaPool(
+        id: "gpt-5.3-codex", label: nil,
+        fiveHour: HarnessQuotaWindow(usedFraction: 0.3, resetsAt: nil, status: nil), weekly: nil),
+    ]
+    let quota = HarnessCLIQuota(
+      kind: .codex, state: .loaded, pools: pools, updatedAt: now, isRefreshing: false)
+
+    let layout = HarnessUsagePoolLayout(
+      quota: quota, pools: pools, reservedPoolIds: ["gpt-5.3-codex", "gpt-5.2"])
+
+    XCTAssertEqual(layout.basePool?.id, "codex")
+    XCTAssertEqual(layout.baseToggleId, "codex")
+    XCTAssertEqual(layout.subheads.map(\.poolId), ["gpt-5.4", "gpt-5.3-codex", "gpt-5.2"])
+    XCTAssertEqual(layout.subheads.map(\.label), ["gpt-5.4", "gpt-5.3-codex", "gpt-5.2"])
+    XCTAssertEqual(layout.subheads.map { $0.pool?.id }, ["gpt-5.4", "gpt-5.3-codex", nil])
   }
 
   /// `<cli>-` 接頭辞だけを省き、未設定は代替表記、制御文字は除いて `<model> (<cli>)` の部品にする。

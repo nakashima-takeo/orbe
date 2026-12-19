@@ -4,27 +4,42 @@ import XCTest
 
 @testable import Orbe
 
-/// 環境が変わったあとの初回接続失敗の裁定（`HarnessWorkspaceInspection.resolveFreshFailure`）と、未明示項目の追従を
-/// 伴う再裁定（`refreshFreshDraft`）の契約を守る。非同期失敗の確定と設定・アダプタ変更の調停が共有する。
+/// workspace 1 つ分の起動判定（`HarnessWorkspaceInspection`）の契約——新規タブの初期選択の順序、環境が変わった
+/// あとの初回接続失敗の裁定（`resolveFreshFailure`）、未解決項目の追従を伴う再裁定（`refreshFreshDraft`）——を守る。
 ///
-/// 壊れると何が起きるか。ACP の起動失敗が理由を示さずに消える、または原因が解消したのに失敗バナーが残る。
-/// 対象 CLI が依然使えないのに古い診断のまま失敗を示し、「ACP アダプタを設定」の遷移先がずれる。
+/// 壊れると何が起きるか。直近に手動で選んだ CLI とモデルが新規タブで復元されない。ACP の起動失敗が理由を示さずに
+/// 消える、または原因が解消したのに失敗バナーが残る。対象 CLI が依然使えないのに古い診断のまま失敗を示し、
+/// 「ACP アダプタを設定」の遷移先がずれる。全候補不可のバナーが、候補が使えるようになっても消えない。
 @MainActor
 final class HarnessWorkspaceInspectionTests: OrbeTestCase {
   private typealias Inspection = HarnessWorkspaceInspection
+  private typealias Fixture = HarnessFallbackFixtures
 
-  private struct AdapterCase {
-    let label: String
-    let draft: HarnessDraftConfig
-    let statuses: [HarnessAgentKind: HarnessAdapterStatus]
-    let defaultKind: Result<HarnessAgentKind, HarnessAdapterError>
-    let expected: HarnessConnectFailure?
-  }
-
-  private static func environment(
-    _ statuses: [HarnessAgentKind: HarnessAdapterStatus]
-  ) -> HarnessDraftEnvironment {
-    HarnessDraftEnvironment(defaultModels: [:], adapterStatuses: statuses)
+  private static func inspection(
+    statuses: [HarnessAgentKind: HarnessAdapterStatus],
+    chain: [HarnessFallbackCandidate] = [],
+    manual: HarnessManualSelection? = nil,
+    quotas: [HarnessCLIQuota] = [],
+    settings: SettingsLayer = SettingsLayer()
+  ) -> Inspection {
+    var fallback = HarnessFallbackConfigState()
+    fallback.globalChain = chain
+    if let manual {
+      fallback.lastManualAgent = manual.kind
+      fallback.lastManualCLIModels[manual.kind] = manual.model
+    }
+    let effective = EffectiveSettings(settings)
+    return Inspection(
+      settings: effective,
+      environment: HarnessDraftEnvironment(adapterStatuses: statuses),
+      config: HarnessConfigSnapshot(
+        isAvailable: true, unavailableReason: nil, trustRecords: [:], fallback: fallback),
+      workspaceId: UUID(),
+      policy: HarnessFallbackPolicyContext(
+        threshold: effective[SettingKeys.harnessFallbackThreshold],
+        overagePolicy: effective[SettingKeys.harnessFallbackOverage], reservedPools: [],
+        quotasByKind: Dictionary(uniqueKeysWithValues: quotas.map { ($0.kind, $0) }),
+        adapterStatuses: statuses, now: Fixture.now))
   }
 
   private static func unavailable(
@@ -37,73 +52,112 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
       updateState: nil, resolutionError: error)
   }
 
-  /// `.other` の失敗は未明示 CLI が変わったときだけ解除し、変わらなければ保つ。
-  func testOtherFailureClearsOnlyWhenImplicitKindChanged() {
+  /// 新規タブの初期選択は、直近の手動選択 → 全体の優先順の最初の利用可能候補 → 導入済みの先頭の CLI の順。
+  func testInitialDraftPrefersManualSelectionThenChainThenFirstAvailable() {
+    let statuses = Fixture.statuses(available: [.codex, .agy])
+    let chain = [
+      Fixture.candidate(.claude, "claude-opus-4-6"), Fixture.candidate(.agy, "gemini-3-pro"),
+    ]
+
+    let manual = Self.inspection(
+      statuses: statuses, chain: chain, manual: HarnessManualSelection(kind: .claude, model: "m1")
+    ).makeInitialDraft()
+    XCTAssertEqual(manual.kind, .claude, "直近の手動選択はアダプタの可否に関係なく復元する")
+    XCTAssertEqual(manual.model, "m1")
+
+    let fromChain = Self.inspection(statuses: statuses, chain: chain).makeInitialDraft()
+    XCTAssertEqual(fromChain.kind, .agy, "未導入の claude を飛ばして全体順の次の候補")
+    XCTAssertEqual(fromChain.model, "gemini-3-pro")
+
+    let firstAvailable = Self.inspection(statuses: statuses).makeInitialDraft()
+    XCTAssertEqual(firstAvailable.kind, .codex)
+    XCTAssertNil(firstAvailable.model)
+
+    XCTAssertNil(Self.inspection(statuses: Fixture.statuses(available: [])).makeInitialDraft().kind)
+
+    var askLayer = SettingsLayer()
+    askLayer[SettingKeys.harnessApprovalPolicy] = .ask
+    XCTAssertEqual(
+      Self.inspection(statuses: statuses, settings: askLayer).makeInitialDraft().approvalPolicy,
+      .ask)
+  }
+
+  /// `.other` の失敗は未解決の CLI を補ったときだけ解除し、補わなければ保つ。
+  func testOtherFailureClearsOnlyWhenUnresolvedKindFilled() {
     let failure = HarnessConnectFailure.other("ACP プロセスが終了しました。")
+    let inspection = Self.inspection(statuses: Fixture.statuses())
     for (kindChanged, expected) in [(false, failure), (true, nil)]
       as [(Bool, HarnessConnectFailure?)]
     {
       XCTAssertEqual(
-        Inspection.resolveFreshFailure(
-          updatedDraft: HarnessDraftConfig(kind: .claude), environment: Self.environment([:]),
-          defaultKindResult: .success(.claude), currentFailure: failure, kindChanged: kindChanged),
+        inspection.resolveFreshFailure(
+          updatedDraft: HarnessDraftConfig(kind: .claude), currentFailure: failure,
+          kindChanged: kindChanged),
         expected, "kindChanged=\(kindChanged)")
     }
   }
 
   /// アダプタ起因の失敗は、対象 CLI が利用可能なら解除し、依然使えなければ最新の診断へ差し替えて保つ。
-  /// CLI なし（`nil`）なら既定 CLI の解決結果に従う。
+  /// CLI が未解決なら代表エラーを示す。
   func testAdapterFailureFollowsLatestDiagnosisOfTargetCLI() {
     let failure = HarnessConnectFailure.adapterNotInstalled(.codex)
     let codexDraft = HarnessDraftConfig(kind: .codex)
-    let available = DesignSceneFixtures.harnessAdapterStatus(.codex, available: true)
-    let nodeMissing = Self.unavailable(.codex, .missingNodeRuntime(.codex))
-    let cases: [AdapterCase] = [
-      .init(
-        label: "対象 CLI が利用可能", draft: codexDraft, statuses: [.codex: available],
-        defaultKind: .success(.codex), expected: nil),
-      .init(
-        label: "対象 CLI が依然利用不可", draft: codexDraft, statuses: [.codex: nodeMissing],
-        defaultKind: .success(.claude),
-        expected: .from(HarnessAdapterError.missingNodeRuntime(.codex))),
-      .init(
-        label: "CLI なしで既定 CLI も解決できない", draft: HarnessDraftConfig(kind: nil), statuses: [:],
-        defaultKind: .failure(.noAdapterInstalled),
-        expected: .from(HarnessAdapterError.noAdapterInstalled)),
-      .init(
-        label: "CLI なしだが既定 CLI を解決できる", draft: HarnessDraftConfig(kind: nil), statuses: [:],
-        defaultKind: .success(.claude), expected: nil),
-    ]
-    for item in cases {
-      XCTAssertEqual(
-        Inspection.resolveFreshFailure(
-          updatedDraft: item.draft, environment: Self.environment(item.statuses),
-          defaultKindResult: item.defaultKind, currentFailure: failure, kindChanged: false),
-        item.expected, item.label)
-    }
+
     XCTAssertNil(
-      Inspection.resolveFreshFailure(
-        updatedDraft: codexDraft, environment: Self.environment([:]),
-        defaultKindResult: .success(.codex), currentFailure: nil, kindChanged: true),
+      Self.inspection(statuses: Fixture.statuses(available: [.codex])).resolveFreshFailure(
+        updatedDraft: codexDraft, currentFailure: failure, kindChanged: false),
+      "対象 CLI が利用可能")
+    XCTAssertEqual(
+      Self.inspection(statuses: [.codex: Self.unavailable(.codex, .missingNodeRuntime(.codex))])
+        .resolveFreshFailure(updatedDraft: codexDraft, currentFailure: failure, kindChanged: false),
+      .from(HarnessAdapterError.missingNodeRuntime(.codex)), "対象 CLI が依然利用不可")
+    XCTAssertEqual(
+      Self.inspection(statuses: [:]).resolveFreshFailure(
+        updatedDraft: HarnessDraftConfig(kind: nil), currentFailure: failure, kindChanged: false),
+      .from(HarnessAdapterError.noAdapterInstalled), "CLI が未解決")
+    XCTAssertNil(
+      Self.inspection(statuses: [:]).resolveFreshFailure(
+        updatedDraft: codexDraft, currentFailure: nil, kindChanged: true),
       "失敗していなければ失敗を作らない")
   }
 
-  /// 再裁定は最新の既定 CLI・承認ポリシーを未明示項目へ反映し、CLI が変わった `.other` の失敗を解除する。
-  /// 明示した CLI は上書きせず、`.other` の失敗も保つ。
-  func testRefreshFreshDraftAdoptsImplicitKindBeforeJudgingFailure() {
+  /// 全候補不可は起動時解決をやり直し、起動できるようになれば解除し、依然不可なら最新の評価へ差し替える。
+  func testAllCandidatesUnavailableIsReresolved() {
+    let chain = [Fixture.candidate(.claude, "claude-opus-4-6")]
+    let draft = HarnessDraftConfig(kind: .claude, model: "claude-opus-4-6")
+    let reached = [Fixture.quota(.claude, pools: [Fixture.pool("plan", fiveHour: 100)])]
+    let blocked = Self.inspection(statuses: Fixture.statuses(), chain: chain, quotas: reached)
+    guard case .allCandidatesUnavailable(let resolution) = blocked.resolveRootLaunch(for: draft)
+    else { return XCTFail("前提: 全候補不可") }
+    let failure = HarnessConnectFailure.allFallbackCandidatesUnavailable(resolution)
+
+    XCTAssertEqual(
+      blocked.resolveFreshFailure(updatedDraft: draft, currentFailure: failure, kindChanged: false),
+      failure, "依然不可なら保つ")
+    XCTAssertNil(
+      Self.inspection(statuses: Fixture.statuses(), chain: chain).resolveFreshFailure(
+        updatedDraft: draft, currentFailure: failure, kindChanged: false),
+      "利用枠が回復したら解除する")
+  }
+
+  /// 再裁定は未解決の CLI を導入済みの先頭で補い、未明示の承認ポリシーを設定値へ追従させる。
+  /// 解決済みの CLI と明示した承認ポリシーは上書きしない。
+  func testRefreshFreshDraftFillsUnresolvedKindAndImplicitApprovalPolicy() {
     var layer = SettingsLayer()
-    layer[SettingKeys.harnessDefaultAgent] = "codex"
     layer[SettingKeys.harnessApprovalPolicy] = .ask
-    let inspection = Inspection(settings: EffectiveSettings(layer), adapterStatuses: [:])
+    let inspection = Self.inspection(
+      statuses: Fixture.statuses(available: [.codex]), settings: layer)
     let failure = HarnessConnectFailure.other("起動失敗")
 
-    var implicitDraft = HarnessDraftConfig(kind: .claude)
-    XCTAssertNil(inspection.refreshFreshDraft(&implicitDraft, failure: failure))
-    XCTAssertEqual(implicitDraft.kind, .codex)
-    XCTAssertEqual(implicitDraft.approvalPolicy, .ask)
+    var unresolved = HarnessDraftConfig(kind: nil)
+    XCTAssertNil(inspection.refreshFreshDraft(&unresolved, failure: failure))
+    XCTAssertEqual(unresolved.kind, .codex)
+    XCTAssertEqual(unresolved.approvalPolicy, .ask)
 
-    var explicitDraft = HarnessDraftConfig(kind: .claude, kindIsExplicit: true)
-    XCTAssertEqual(inspection.refreshFreshDraft(&explicitDraft, failure: failure), failure)
-    XCTAssertEqual(explicitDraft.kind, .claude, "明示した CLI は上書きしない")
+    var resolved = HarnessDraftConfig(kind: .claude)
+    resolved.selectApprovalPolicy(.never)
+    XCTAssertEqual(inspection.refreshFreshDraft(&resolved, failure: failure), failure)
+    XCTAssertEqual(resolved.kind, .claude, "解決済みの CLI は上書きしない")
+    XCTAssertEqual(resolved.approvalPolicy, .never, "明示した承認ポリシーは上書きしない")
   }
 }

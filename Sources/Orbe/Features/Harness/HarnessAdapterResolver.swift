@@ -24,23 +24,11 @@ struct HarnessAdapterResolver: Sendable {
     try resolveCommand(for: kind, settings: settings, path: pathProvider())
   }
 
-  /// 取得済みのアダプタ診断から親セッションの既定 CLI 種別を解決する（I/O なし）。
-  /// 明示設定時はその種別へ固定し、未設定時は `claude > codex > agy` 順で利用できる最初を返す。
-  /// 利用できる CLI が無ければ `representativeError(from:)` を返す。
-  static func resolveDefaultKind(
-    from statuses: [HarnessAgentKind: HarnessAdapterStatus],
-    settings: EffectiveSettings
-  ) -> Result<HarnessAgentKind, HarnessAdapterError> {
-    if let configured = settings[SettingKeys.harnessDefaultAgent].flatMap(
-      HarnessAgentKind.init(rawValue:))
-    {
-      return .success(configured)
-    }
-    if let available = HarnessAgentKind.allCases.first(where: { statuses[$0]?.isAvailable == true })
-    {
-      return .success(available)
-    }
-    return .failure(representativeError(from: statuses))
+  /// 取得済みのアダプタ診断から `claude > codex > agy` 順で利用できる最初の CLI を返す（I/O なし）。
+  static func resolveFirstAvailableKind(
+    from statuses: [HarnessAgentKind: HarnessAdapterStatus]
+  ) -> HarnessAgentKind? {
+    HarnessAgentKind.allCases.first { statuses[$0]?.isAvailable == true }
   }
 
   /// 利用できる CLI が無いときの代表エラー。未導入より設定エラー（管理導入物破損・`node` 欠落など）を優先し、

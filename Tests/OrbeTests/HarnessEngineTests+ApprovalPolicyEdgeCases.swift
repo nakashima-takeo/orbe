@@ -42,9 +42,7 @@ extension HarnessEngineTests {
         permLogPath: childPermLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      .init(identity: .init(name: "w", source: .user), prompt: "w", assignment: .init(kind: .codex))
-    )
+    provider.registerRole(.init(identity: .init(name: "w", source: .user), prompt: "w"))
 
     let convId = UUID().uuidString
     var fatalReason: String?
@@ -60,6 +58,7 @@ extension HarnessEngineTests {
 
     let rootPid = try HarnessTestSupport.waitForPid(atPath: rootPidPath)
     let rootConn = try XCTUnwrap(hub.rootSession.connection)
+    Support.assignRoles(hub, ["w": Support.fake(.codex)])
     hub.submitHuman("spawn:w:perm:child-perm:allow_once")
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
     XCTAssertEqual(try store.loadConversation(id: convId).approvalPolicy, .ask)
@@ -157,9 +156,7 @@ extension HarnessEngineTests {
         emptyOptionsModes: ["agent-full-access"], modeLogPath: childLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      .init(identity: .init(name: "w", source: .user), prompt: "w", assignment: .init(kind: .codex))
-    )
+    provider.registerRole(.init(identity: .init(name: "w", source: .user), prompt: "w"))
 
     var fatalReason: String?
     let hub = try openHub(
@@ -167,6 +164,7 @@ extension HarnessEngineTests {
         approvalPolicy: .ask, launcher: { $0 == .claude ? rootCmd : childCmd },
         contextProvider: provider, onFatal: { fatalReason = $0 }))
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["w": Support.fake(.codex)])
 
     hub.submitHuman("spawn:w:ask:q")
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)

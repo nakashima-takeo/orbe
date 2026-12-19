@@ -275,10 +275,10 @@ extension WindowControllerClosedAgentsTests {
     try wc.harnessConfigStore.setInstruction("old-ws-instruction", scope: .workspace(oldWsId))
     try wc.harnessConfigStore.setInstruction(
       "current-ws-instruction", scope: .workspace(currentWsId))
-    try wc.harnessConfigStore.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude), for: "helper", scope: .workspace(oldWsId))
-    try wc.harnessConfigStore.setRoleAssignment(
-      HarnessRoleAssignment(kind: .codex), for: "helper", scope: .workspace(currentWsId))
+    try wc.harnessConfigStore.setRoleFallbackPriority(
+      [Support.fake(.claude)], for: "helper", scope: .workspace(oldWsId))
+    try wc.harnessConfigStore.setRoleFallbackPriority(
+      [Support.fake(.codex)], for: "helper", scope: .workspace(currentWsId))
     return wc
   }
 

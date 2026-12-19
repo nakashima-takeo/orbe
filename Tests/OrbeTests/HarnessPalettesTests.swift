@@ -7,7 +7,7 @@ import XCTest
 @testable import Orbe
 
 /// 統合モデルポップオーバー（`HarnessModelPaletteModel`）と `sessions` ポップオーバー（`HarnessSessionsPaletteModel`）の
-/// 全 3 CLI 横断の行構成・現在チェック・既定バッジ・絞り込み（前方一致優先・`<cli> <語>` 指定・該当なし時の任意 ID）・
+/// 全 3 CLI 横断の行構成・現在チェック・絞り込み（前方一致優先・`<cli> <語>` 指定・該当なし時の任意 ID）・
 /// 未導入 CLI の設定誘導・入力欄の `←` 保護、および `s1` 根 DFS 先行順（兄弟 `seq` 昇順・孤立末尾・深さ上限 3）・
 /// ID 錨追従・閲覧切替を守る。
 ///
@@ -27,7 +27,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     palette.content.rows.first { $0.id == id }
   }
 
-  /// 全 3 CLI の節・現在チェックと初期選択・既定バッジ・未キャッシュ CLI の「既定モデルで開始」行と、
+  /// 全 3 CLI の節・現在チェックと初期選択・未キャッシュ CLI の「既定モデルで開始」行と、
   /// 大小非区別の前方一致優先絞り込み（`.pointer` → `.keyboard`）・CLI 名一致・ライブ候補追従を守る。
   func testModelPopoverSectionsCurrentCheckDefaultsAndFiltering() throws {
     let loc = LocalizationStore(language: .ja)
@@ -39,14 +39,13 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     let current = try XCTUnwrap(row(palette, "claude/option/claude-opus-4-7"))
     XCTAssertTrue(current.isCurrent)
     XCTAssertEqual(current.action, .closeCurrent)
-    XCTAssertTrue(current.showsDefaultBadge, "既定 CLI の既定モデルへ既定バッジを付ける")
     XCTAssertEqual(
       row(palette, "codex/option/gpt-5.4")?.action,
       .select(.init(kind: .codex, model: .explicit("gpt-5.4"))))
     let agyDefault = try XCTUnwrap(row(palette, "agy/default"))
     XCTAssertEqual(agyDefault.label, loc.format(.harnessModelPopoverStartDefault, "agy"))
     XCTAssertEqual(agyDefault.trailing, loc.string(.harnessModelPopoverUncached))
-    XCTAssertEqual(agyDefault.action, .select(.init(kind: .agy, model: .defaultModel(nil))))
+    XCTAssertEqual(agyDefault.action, .select(.init(kind: .agy, model: .cliDefault)))
 
     palette.modality = .pointer
     palette.hover("codex/option/gpt-5.4")

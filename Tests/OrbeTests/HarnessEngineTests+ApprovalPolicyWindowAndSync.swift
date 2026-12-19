@@ -41,15 +41,14 @@ extension HarnessEngineTests {
         initialMode: "workspace-write", pidPath: childPidPath))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      .init(identity: .init(name: "w", source: .user), prompt: "w", assignment: .init(kind: .codex))
-    )
+    provider.registerRole(.init(identity: .init(name: "w", source: .user), prompt: "w"))
 
     let hub = try openHub(
       Support.makeOptions(
         approvalPolicy: .ask, launcher: { $0 == .claude ? rootCmd : childCmd },
         contextProvider: provider))
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["w": Support.fake(.codex)])
 
     hub.submitHuman("spawn:w:perm:dead-perm:allow_once\nperm:alive-perm:allow_once")
     pumpMain(until: { hub.inquiries.count == 2 }, timeout: Support.timeout)
@@ -202,7 +201,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "syncer", source: .user), prompt: "s", assignment: .init(kind: .codex)
+        identity: .init(name: "syncer", source: .user), prompt: "s"
       ))
 
     let hub = try openHub(
@@ -215,6 +214,8 @@ extension HarnessEngineTests {
       try? touchFlag(atPath: askStarted)
       Support.shutdown(hub)
     }
+
+    Support.assignRoles(hub, ["syncer": Support.fake(.codex)])
 
     hub.submitHuman("spawn:syncer:info\nwait-flag:\(askStarted)\nperm:preflight-win:allow_once")
     pumpMain(until: { FileManager.default.fileExists(atPath: connIn) }, timeout: Support.timeout)
@@ -327,13 +328,13 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "sync-child", source: .user), prompt: "s",
-        assignment: .init(kind: .codex)))
+        identity: .init(name: "sync-child", source: .user), prompt: "s"))
 
     let hub = try openHub(
       Support.makeOptions(
         approvalPolicy: .ask, launcher: { $0 == .claude ? rootCmd : childCmd },
         contextProvider: provider))
+    Support.assignRoles(hub, ["sync-child": Support.fake(.codex)])
     hub.submitHuman("spawn:sync-child:info")
     pumpMain(until: { FileManager.default.fileExists(atPath: connIn) }, timeout: Support.timeout)
     XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.auto) }, .switched(.auto))

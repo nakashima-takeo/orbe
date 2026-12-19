@@ -11,7 +11,6 @@ extension SettingsPaletteModel {
     case .emojiFont: return .emojiFont
     case .theme: return .theme
     case .defaultAgent: return .agent
-    case .harnessDefaultAgent: return .harnessDefaultAgent
     case .harnessApprovalPolicy: return .harnessApprovalPolicy
     case .agentStateIcons: return .agentStates
     case .worktreeDir: return .worktreeDirPresets
@@ -24,7 +23,7 @@ extension SettingsPaletteModel {
     case .notificationSoundCustomDone, .notificationSoundCustomWaiting,
       .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
       .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
-      .harnessDefaultModelClaude, .harnessDefaultModelCodex, .harnessDefaultModelAgy:
+      .harnessFallbackThreshold, .harnessFallbackOverage:
       // root に行を持たない（`SettingsRegistry.nonRootIDs`）。
       return .root
     }
@@ -53,25 +52,17 @@ extension SettingsPaletteModel {
     setMode(.agentLaunchCommands)
   }
 
-  /// root の「ハーネスの既定モデル」行から 1 段目（3 CLI 一覧）へ潜る。
-  func drillIntoHarnessDefaultModels() {
-    rootRowBeforeDrill = .harnessDefaultModels
-    captureHarnessModelCatalogSnapshot()
-    setMode(.harnessDefaultModels, select: 0)
-  }
-
-  /// 1 段目の CLI 一覧から 2 段目（CLI 別モデル選択・自由入力面）へ潜る。
-  func drillIntoHarnessDefaultModel(_ kind: HarnessAgentKind) {
-    if harnessModelCatalogSnapshot == nil {
-      captureHarnessModelCatalogSnapshot()
+  /// root の「ハーネスのフォールバック」行（および Usage の歯車）から優先順と切替条件の面へ進む。
+  /// 設定 DB の有無によらず開き、DB が使えないときは優先順だけを編集不可にする。
+  func openHarnessFallback() {
+    leaveActiveSubpalette()
+    rootRowBeforeDrill = .harnessFallback
+    let context = harnessSession?.context
+    let controller: any SettingsSubpaletteController = MainActor.assumeIsolated {
+      HarnessFallbackSubpaletteController(host: subpaletteHost, context: context)
     }
-    setMode(.harnessDefaultModel(kind))
-  }
-
-  /// 2 段目（CLI 別モデル選択面）から 1 段目（3 CLI 一覧）へ戻る。編集した CLI 行へ選択を復元する。
-  func returnToHarnessDefaultModels(selecting kind: HarnessAgentKind) {
-    let index = HarnessAgentKind.allCases.firstIndex(of: kind) ?? 0
-    setMode(.harnessDefaultModels, select: index)
+    activeSubpalette = controller
+    setMode(.subpalette)
   }
 
   /// 指定 ID のハーネス系委譲サブパレットへ直接遷移する（ルート行および外部導線の共通口）。

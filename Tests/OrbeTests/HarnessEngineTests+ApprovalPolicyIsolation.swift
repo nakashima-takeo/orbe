@@ -31,12 +31,10 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "good", source: .user), prompt: "g",
-        assignment: .init(kind: .codex)))
+        identity: .init(name: "good", source: .user), prompt: "g"))
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "bad", source: .user), prompt: "b",
-        assignment: .init(kind: .agy)))
+        identity: .init(name: "bad", source: .user), prompt: "b"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -50,6 +48,7 @@ extension HarnessEngineTests {
         },
         contextProvider: provider))
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["good": Support.fake(.codex), "bad": Support.fake(.agy)])
 
     // 2 子を同時に質問待ちにして接続維持させた状態で .never 切替を実行する。
     hub.submitHuman("spawn:good:ask:g-q\nspawn:bad:ask:b-q")
@@ -92,11 +91,10 @@ extension HarnessEngineTests {
     provider.registerRole(
       HarnessRoleDefinition(
         identity: .init(name: "mid", source: .user), prompt: "m",
-        allowedRoles: ["leaf"], assignment: .init(kind: .codex)))
+        allowedRoles: ["leaf"]))
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "leaf", source: .user), prompt: "l",
-        assignment: .init(kind: .agy)))
+        identity: .init(name: "leaf", source: .user), prompt: "l"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -115,6 +113,7 @@ extension HarnessEngineTests {
     }
 
     // s1 → s2（cancel 無応答の wait-flag で cancelGrace 超過強制切断経路を通す）→ s3（保留許可待ち）。
+    Support.assignRoles(hub, ["mid": Support.fake(.codex), "leaf": Support.fake(.agy)])
     hub.submitHuman("spawn:mid:spawn:leaf:perm:grand-perm:allow_once|wait-flag:\(neverFlag)")
     _ = try Support.waitForPermission(in: hub, title: "grand-perm", sessionId: "s3")
 
@@ -142,8 +141,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "sync-fail", source: .user), prompt: "f",
-        assignment: .init(kind: .codex)))
+        identity: .init(name: "sync-fail", source: .user), prompt: "f"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -153,6 +151,8 @@ extension HarnessEngineTests {
       try? touchFlag(atPath: connectGo)
       Support.shutdown(hub)
     }
+
+    Support.assignRoles(hub, ["sync-fail": Support.fake(.codex)])
 
     hub.submitHuman("spawn:sync-fail:info")
     pumpMain(until: { FileManager.default.fileExists(atPath: connectIn) }, timeout: Support.timeout)
@@ -253,8 +253,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "delayed", source: .user), prompt: "d",
-        assignment: .init(kind: .codex)))
+        identity: .init(name: "delayed", source: .user), prompt: "d"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -267,6 +266,7 @@ extension HarnessEngineTests {
     }
 
     // 子 s2 の接続開始（旧 .ask スナップショット）で止めた状態で、親の .never 切替を開始する。
+    Support.assignRoles(hub, ["delayed": Support.fake(.codex)])
     hub.submitHuman("spawn:delayed:info")
     pumpMain(
       until: { FileManager.default.fileExists(atPath: childConnectIn) }, timeout: Support.timeout)
@@ -312,8 +312,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "sync-child", source: .user), prompt: "s",
-        assignment: .init(kind: .codex)))
+        identity: .init(name: "sync-child", source: .user), prompt: "s"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -326,6 +325,7 @@ extension HarnessEngineTests {
     }
 
     // 1. 子が .ask(rev 0) スナップショットで接続中（未 .ready）の間に、親を .auto(rev 1) へ進める。
+    Support.assignRoles(hub, ["sync-child": Support.fake(.codex)])
     hub.submitHuman("spawn:sync-child:info")
     pumpMain(until: { FileManager.default.fileExists(atPath: connectIn) }, timeout: Support.timeout)
     XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.auto) }, .switched(.auto))

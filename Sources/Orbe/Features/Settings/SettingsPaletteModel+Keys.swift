@@ -28,13 +28,6 @@ extension SettingsPaletteModel {
       guard !isDetectingAgent, agents.indices.contains(render.selected) else { return }
       assign(SettingChange(SettingKeys.defaultAgent, agents[render.selected]))
       returnToRoot()
-    case .harnessDefaultAgent:
-      confirmHarnessDefaultAgent()
-    case .harnessDefaultModels:
-      guard HarnessAgentKind.allCases.indices.contains(render.selected) else { return }
-      drillIntoHarnessDefaultModel(HarnessAgentKind.allCases[render.selected])
-    case .harnessDefaultModel(let kind):
-      confirmHarnessDefaultModel(for: kind)
     case .harnessApprovalPolicy:
       confirmHarnessApprovalPolicy()
     case .agentLaunchCommands:
@@ -81,7 +74,7 @@ extension SettingsPaletteModel {
       case .drillIn: drillIn(d.id)
       }
     case .agentLaunchCommands: drillIntoAgentLaunchCommands()
-    case .harnessDefaultModels: drillIntoHarnessDefaultModels()
+    case .harnessFallback: openHarnessFallback()
     case .subpalette(let entry): openSubpalette(entry.id)
     case .language: drillIntoLanguage()
     case .update: drillIntoUpdate()
@@ -118,15 +111,14 @@ extension SettingsPaletteModel {
         case .toggle: toggleValue(d)
         case .drillIn: break
         }
-      case .sectionHeader, .agentLaunchCommands, .harnessDefaultModels, .subpalette, .language,
+      case .sectionHeader, .agentLaunchCommands, .harnessFallback, .subpalette, .language,
         .update, .cmdTapPermission:
         break
       }
-    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessDefaultAgent,
-      .harnessDefaultModels, .harnessApprovalPolicy, .agentStates,
+    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessApprovalPolicy, .agentStates,
       .worktreeDirPresets, .language, .update, .notificationSound:
       returnToRoot()
-    case .worktreeDirCustom, .agentLaunchCommands, .harnessDefaultModel:
+    case .worktreeDirCustom, .agentLaunchCommands:
       break  // editor 入力欄の ← はカーソル移動（ここへは届かない）。戻るは esc
     case .agentIcon: returnToStates()  // 1 段ずつ浅く（アイコン候補→状態一覧）
     case .notificationSoundCustom: returnToNotificationSound()  // 同上（カスタム設定→通知音一覧）
@@ -142,10 +134,6 @@ extension SettingsPaletteModel {
     }
     if case .agentStates = mode {
       activate()  // → は状態一覧からアイコン候補へ潜る（↵ と同義）
-      return true
-    }
-    if case .harnessDefaultModels = mode {
-      activate()
       return true
     }
     if case .update = mode {
@@ -179,7 +167,7 @@ extension SettingsPaletteModel {
       case .drillIn: drillIn(d.id)
       }
     case .agentLaunchCommands: drillIntoAgentLaunchCommands()
-    case .harnessDefaultModels: drillIntoHarnessDefaultModels()
+    case .harnessFallback: openHarnessFallback()
     case .subpalette(let entry): openSubpalette(entry.id)
     case .language: drillIntoLanguage()
     case .update: drillIntoUpdate()
@@ -193,10 +181,6 @@ extension SettingsPaletteModel {
   func deleteKey() {
     if case .subpalette = mode {
       deleteKeySubpalette()
-      return
-    }
-    if case .harnessDefaultModels = mode {
-      clearSelectedHarnessDefaultModelOverride()
       return
     }
     guard case .root = mode, values.scope == .workspace,
@@ -216,16 +200,18 @@ extension SettingsPaletteModel {
         }
       }
       rebuild()
-    case .harnessDefaultModels:
-      let overridden = values.workspaceOverriddenHarnessDefaultModels
-      guard !overridden.isEmpty else { return }
-      for kind in overridden {
-        assign(SettingChange(SettingKeys.harnessDefaultModel(for: kind), nil))
-      }
+    case .harnessFallback:
+      guard clearHarnessFallbackWorkspaceOverrides() else { return }
       rebuild()
     case .scope, .sectionHeader, .subpalette, .language, .update, .cmdTapPermission:
       break
     }
+  }
+
+  /// `⌥↑` / `⌥↓`。委譲サブパレットだけが消費し、それ以外は通常の 1 行移動として処理する。
+  func optionArrow(up: Bool) -> Bool {
+    guard case .subpalette = mode else { return false }
+    return optionArrowSubpalette(up: up)
   }
 
   /// ⇥ / ⇧⇥ の分岐（通知音サブの試聴対象反転・エージェント起動コマンド編集・委譲サブパレット）。
@@ -255,12 +241,9 @@ extension SettingsPaletteModel {
     case .root:
       settleSubpalette()
       onDismiss()
-    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessDefaultAgent,
-      .harnessDefaultModels, .harnessApprovalPolicy, .agentStates,
+    case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessApprovalPolicy, .agentStates,
       .worktreeDirPresets, .language, .update, .notificationSound:
       returnToRoot()
-    case .harnessDefaultModel(let kind):
-      returnToHarnessDefaultModels(selecting: kind)
     case .agentLaunchCommands:
       agentLaunchCommandEditor = nil
       returnToRoot()
@@ -282,18 +265,6 @@ extension SettingsPaletteModel {
       // 入力へ追従させる。行はすべて選択不可の情報行なので選択は動かさない。
       worktreeDirError = nil
       rebuild()
-      return
-    case .harnessDefaultModel:
-      rebuild()
-      let trimmed = render.query.trimmingCharacters(in: .whitespacesAndNewlines)
-      if trimmed.isEmpty {
-        render.place(currentRowIndex ?? render.firstEnabledRowIndex ?? 0)
-      } else if let firstEnabled = render.firstEnabledRowIndex {
-        render.place(firstEnabled)
-      } else {
-        render.place(0)
-      }
-      render.clampSelection()
       return
     case .subpalette:
       queryChangedSubpalette()

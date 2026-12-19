@@ -19,8 +19,8 @@ extension HarnessRolesSettingsTests {
     try writeRole(at: repoDir.appendingPathComponent(".orbe/roles/beta.md"))
     try writeRole(at: userRoot.appendingPathComponent("roles/gamma.md"))
     try writeRole(at: repoDir.appendingPathComponent(".orbe/roles/BadName.md"))
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude, model: nil), for: "outside-only", scope: .global)
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "m")], for: "outside-only", scope: .global)
 
     let ctx = makeContext(store: store, dir: repoDir, userRoot: userRoot)
     let (palette, ctrl) = try openRoles(context: ctx)
@@ -69,7 +69,7 @@ extension HarnessRolesSettingsTests {
     XCTAssertEqual(palette.render.selected, firstCatalogEnabled, "カタログ外から定義タブは先頭有効行")
   }
 
-  /// 役割詳細 `.detail(identity)` 経由の割り当て編集・モデル選択で運転中 DB 破損が起きたとき、
+  /// 役割詳細 `.detail(identity)` 経由の優先順の編集・共通ピッカーで運転中 DB 破損が起きたとき、
   /// `.list(.catalog)` へ復帰して `.role(identity)` に選択復元され `pendingSelection` が残留しないことを検証する。
   func testRoleDetailAssignmentAndModelPickerDbCorruptionRestoresCatalogSelection() throws {
     let zuluId = HarnessRoleIdentity(name: "zulu", source: .repository)
@@ -79,13 +79,15 @@ extension HarnessRolesSettingsTests {
     ) { env in
       try writeRole(at: env.repoDir.appendingPathComponent(".orbe/roles/alpha.md"))
       try writeRole(at: env.repoDir.appendingPathComponent(".orbe/roles/zulu.md"))
+      try env.ctx.configStore.setRoleFallbackPriority(
+        [HarnessFallbackCandidate(kind: .claude, model: "m-zulu")], for: "zulu", scope: .global)
       env.ctrl.reloadCatalog()
       env.palette.rebuildFromSubpalette(refocus: false)
       env.palette.render.selected = try catalogRowIndex(of: .role(zuluId), in: env.ctrl)
       env.palette.render.onActivate()
       XCTAssertTrue(env.palette.render.onRight())
-      env.palette.render.selected = try assignEditRowIndex(of: .cli(.claude), in: env.ctrl)
-      return { env.palette.render.onActivate() }
+      env.palette.render.selected = try assignRowIndex(of: .candidate(0), in: env.ctrl)
+      return { env.palette.render.onDelete() }
     }
     try verifyRoleCorruption(
       subdir: "role-corrupt-detail-picker", expectedList: .catalog,
@@ -93,16 +95,14 @@ extension HarnessRolesSettingsTests {
     ) { env in
       try writeRole(at: env.repoDir.appendingPathComponent(".orbe/roles/alpha.md"))
       try writeRole(at: env.repoDir.appendingPathComponent(".orbe/roles/zulu.md"))
-      try env.ctx.configStore.setRoleAssignment(
-        HarnessRoleAssignment(kind: .claude, model: nil), for: "zulu", scope: .global)
       env.ctrl.reloadCatalog()
       env.palette.rebuildFromSubpalette(refocus: false)
       env.palette.render.selected = try catalogRowIndex(of: .role(zuluId), in: env.ctrl)
       env.palette.render.onActivate()
       XCTAssertTrue(env.palette.render.onRight())
-      env.palette.render.selected = try assignEditRowIndex(of: .model, in: env.ctrl)
+      env.palette.render.selected = try assignRowIndex(of: .add, in: env.ctrl)
       env.palette.render.onActivate()
-      env.palette.render.query = "detail-custom"
+      env.palette.render.query = "claude detail-custom"
       env.palette.render.onQueryChange()
       return { env.palette.render.onActivate() }
     }
@@ -149,7 +149,7 @@ extension HarnessRolesSettingsTests {
       "非活性行の役割名をアンカーに拾わず先頭有効行へ着地する")
   }
 
-  /// ファイル不在の信頼記録と保存済み割り当ての双方が残る役割で、`定義・信頼` ⇄ `割り当て` 往復時に
+  /// ファイル不在の信頼記録と保存済みの役割の優先順の双方が残る役割で、`定義・信頼` ⇄ `割り当て` 往復時に
   /// `.absentTrust(name)` へ対称着地することを検証する。
   func testRoleListTabSwitchRoundTripsAbsentTrustWithSavedAssignmentSymmetrically() throws {
     let store = HarnessConfigStore.open()
@@ -163,15 +163,15 @@ extension HarnessRolesSettingsTests {
     try store.setTrust(
       scope: scope, kind: .role, name: "gone-assigned",
       digestSHA256: String(repeating: "a", count: 64))
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude, model: nil), for: "gone-assigned", scope: .global)
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "m")], for: "gone-assigned", scope: .global)
 
     let (palette, ctrl) = try openRoles(context: ctx)
     let absentIdx = try catalogRowIndex(of: .absentTrust("gone-assigned"), in: ctrl)
     let firstEnabledIdx = try XCTUnwrap(palette.render.rows.firstIndex(where: \.enabled))
     XCTAssertNotEqual(absentIdx, firstEnabledIdx, "前提: 不在信頼行は先頭有効行とは別行")
 
-    // 1. 定義・信頼（不在信頼行）→ 割り当て（カタログ外割り当て行）→ 定義・信頼（不在信頼行）の往復対称。
+    // 1. 定義・信頼（不在信頼行）→ 割り当て（カタログ外の割り当て行）→ 定義・信頼（不在信頼行）の往復対称。
     palette.render.selected = absentIdx
     XCTAssertTrue(palette.render.onTab())
     XCTAssertEqual(ctrl.assignmentListRows[palette.render.selected], .roleName("gone-assigned"))
@@ -194,10 +194,10 @@ extension HarnessRolesSettingsTests {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     let userRoot = try makeDir("role-tab-all-disabled-user", git: false)
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude, model: nil), for: "outside-a", scope: .global)
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .codex, model: nil), for: "outside-b", scope: .global)
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "m")], for: "outside-a", scope: .global)
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "m")], for: "outside-b", scope: .global)
 
     let (palette, ctrl) = try openRoles(
       context: makeContext(store: store, dir: nil, userRoot: userRoot))

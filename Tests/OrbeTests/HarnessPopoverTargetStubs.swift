@@ -51,11 +51,8 @@ final class HarnessModelTargetStub {
         HarnessModelCatalogEntry(
           kind: $0.kind, adapterStatus: $0.adapterStatus,
           resolvedOptions: options[$0.kind] ?? $0.resolvedOptions,
-          defaultModel: $0.defaultModel, isDefaultAgent: $0.isDefaultAgent,
           isCurrentRoot: $0.isCurrentRoot)
-      },
-      configuredDefaultAgent: catalog.configuredDefaultAgent,
-      resolvedDefaultAgent: catalog.resolvedDefaultAgent)
+      })
   }
 
   func makePalette(language: Language = .ja) -> HarnessModelPaletteModel {

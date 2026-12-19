@@ -4,9 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 承認ポリシーの切替ブロッカー 4 分類・通知順序契約（#9）、
-/// 保存済み会話再開時の安全側自動降格と fail-closed（#32）、
-/// および `codex`/`agy` 進行中ターン途中切替の次ターン反映状態（#34 実行層）を守る。
+/// 承認ポリシーの切替ブロッカー 4 分類・通知順序契約（#9）と、
+/// 保存済み会話再開時の安全側自動降格と fail-closed（#32）を守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -24,9 +23,7 @@ extension HarnessEngineTests {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      .init(identity: .init(name: "w", source: .user), prompt: "w", assignment: .init(kind: .codex))
-    )
+    provider.registerRole(.init(identity: .init(name: "w", source: .user), prompt: "w"))
 
     let convChainId = try seedSavedNeverConversation(store: store, provider: provider)
     try verifyNeverToAutoThenAskDowngradeAndChildNoDowngrade(
@@ -35,15 +32,6 @@ extension HarnessEngineTests {
     let convTwoStepId = try seedSavedNeverConversation(store: store, provider: provider)
     try verifyTwoStepNeverToAskAllFailClosedAndNewConversationNoDowngrade(
       convId: convTwoStepId, store: store, provider: provider)
-  }
-
-  /// `codex`/`agy` の進行中ターン途中切替で `hasRunningNextTurnApprovalSession`・
-  /// `hasUnappliedStrictApprovalDowngrade`・`appliesOnNextTurn` が立ち、旧ターン完了・中断で自動解除され、
-  /// `claude` 単独および隔離対象のみの `codex` 子では立たないことを検証する。
-  func testNextTurnApprovalStateAndHistoryForCodexAndAgyClearsOnTurnEndAndInterrupt() throws {
-    try verifyCodexNextTurnStateClearsOnTurnCompletion()
-    try verifyAgyNextTurnStateClearsOnInterrupt()
-    try verifyClaudeAndIsolatedCodexDoNotSetAppliesOnNextTurn()
   }
 
   // MARK: - #9 Helpers
@@ -75,7 +63,7 @@ extension HarnessEngineTests {
 
     // 2. .modelSwitching
     var modelRes: HarnessSetModelResult?
-    Task { @MainActor in modelRes = await hub.setModel("fake-large") }
+    Task { @MainActor in modelRes = await hub.setModel("fake-large", origin: .manual) }
     pumpMain(until: { FileManager.default.fileExists(atPath: modelIn) && hub.isModelSwitching })
     XCTAssertEqual(hub.approvalPolicySwitchBlocker, .modelSwitching)
     try touchFlag(atPath: modelGo)
@@ -157,6 +145,7 @@ extension HarnessEngineTests {
     provider: StubHarnessContextProvider
   ) throws -> String {
     let registry = HarnessHubRegistry(store: store)
+    Support.assignRoles(registry, ["w": Support.fake(.codex)])
     let convId = UUID().uuidString
     let rootCmd = try makeApprovalStubCommand(
       named: "r32_seed_root_\(convId.prefix(6))", config: .init())
@@ -195,6 +184,8 @@ extension HarnessEngineTests {
         modes: ["workspace-write"], initialMode: "workspace-write", promptLogPath: childPromptLog))
 
     let reg1 = HarnessHubRegistry(store: store)
+
+    Support.assignRoles(reg1, ["w": Support.fake(.codex)])
     let saved1 = try store.loadConversation(id: convId)
     let resumed1 = try Support.awaitMain {
       try await reg1.openResumed(
@@ -227,6 +218,7 @@ extension HarnessEngineTests {
     let defaultOnlyRoot = try makeApprovalStubCommand(
       named: "r32_def_root", config: ApprovalStubConfig(modes: ["default"], initialMode: "default"))
     let reg2 = HarnessHubRegistry(store: store)
+    Support.assignRoles(reg2, ["w": Support.fake(.codex)])
     defer { Support.shutdownAll(reg2) }
     let resumed2 = try Support.awaitMain {
       try await reg2.openResumed(
@@ -251,6 +243,7 @@ extension HarnessEngineTests {
     provider: StubHarnessContextProvider
   ) throws {
     let reg = HarnessHubRegistry(store: store)
+    Support.assignRoles(reg, ["w": Support.fake(.codex)])
     defer { Support.shutdownAll(reg) }
 
     // 1. 全安全側不可（mode 候補空）時は fail-closed で再開失敗する。
@@ -293,106 +286,5 @@ extension HarnessEngineTests {
         }
         return false
       })
-  }
-
-  // MARK: - #34 Engine Helpers
-
-  private func verifyCodexNextTurnStateClearsOnTurnCompletion() throws {
-    let dir = TestScratch.caseDir
-    let readyFlag = dir.appendingPathComponent("nt-codex-ready.flag").path
-    let doneFlag = dir.appendingPathComponent("nt-codex-done.flag").path
-    let cmd = try makeApprovalStubCommand(
-      named: "nt_codex",
-      config: ApprovalStubConfig(
-        modes: ["workspace-write", "agent", "agent-full-access"],
-        initialMode: "workspace-write"))
-    let hub = try openHub(
-      Support.makeOptions(kind: .codex, approvalPolicy: .never, launcher: { _ in cmd }))
-    defer {
-      try? touchFlag(atPath: doneFlag)
-      Support.shutdown(hub)
-    }
-
-    hub.submitHuman("signal-flag:\(readyFlag)\nwait-flag:\(doneFlag)")
-    pumpMain(until: { FileManager.default.fileExists(atPath: readyFlag) }, timeout: Support.timeout)
-    XCTAssertTrue(hub.hasRunningNextTurnApprovalSession)
-    XCTAssertFalse(hub.hasUnappliedStrictApprovalDowngrade)
-
-    XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.ask) }, .switched(.ask))
-    XCTAssertTrue(hub.hasRunningNextTurnApprovalSession)
-    XCTAssertTrue(hub.hasUnappliedStrictApprovalDowngrade)
-    XCTAssertTrue(
-      hub.entries(forSession: "s1").contains {
-        if case .approvalPolicy(let e) = $0 {
-          return e.result == .switched && e.policy == .ask && e.appliesOnNextTurn
-        }
-        return false
-      })
-
-    try touchFlag(atPath: doneFlag)
-    Support.waitForOutcomes(in: hub, atLeast: 1)
-    XCTAssertFalse(hub.hasRunningNextTurnApprovalSession)
-    XCTAssertFalse(hub.hasUnappliedStrictApprovalDowngrade, "旧ターン完了で未反映警告が自動解除される")
-  }
-
-  private func verifyAgyNextTurnStateClearsOnInterrupt() throws {
-    let readyFlag = TestScratch.caseDir.appendingPathComponent("nt-agy-ready.flag").path
-    let agyConfig = ApprovalStubConfig(
-      modes: ["default", "auto", "accept-edits"], initialMode: "default")
-    let cmd = try makeApprovalStubCommand(named: "nt_agy", config: agyConfig)
-    let hub = try openHub(
-      Support.makeOptions(kind: .agy, approvalPolicy: .never, launcher: { _ in cmd }))
-    defer { Support.shutdown(hub) }
-    hub.submitHuman("signal-flag:\(readyFlag)\nwait-cancel")
-    pumpMain(until: { FileManager.default.fileExists(atPath: readyFlag) }, timeout: Support.timeout)
-    XCTAssertTrue(hub.hasRunningNextTurnApprovalSession)
-    XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.ask) }, .switched(.ask))
-    XCTAssertFalse(hub.hasUnappliedStrictApprovalDowngrade)
-    XCTAssertTrue(
-      hub.entries(forSession: "s1").contains {
-        if case .approvalPolicy(let e) = $0 { return e.result == .switched && e.appliesOnNextTurn }
-        return false
-      })
-    _ = hub.interrupt()
-    XCTAssertFalse(hub.hasRunningNextTurnApprovalSession)
-    Support.waitForOutcomes(in: hub, atLeast: 1)
-  }
-
-  private func verifyClaudeAndIsolatedCodexDoNotSetAppliesOnNextTurn() throws {
-    let readyFlag = TestScratch.caseDir.appendingPathComponent("nt-claude-ready.flag").path
-    let doneFlag = TestScratch.caseDir.appendingPathComponent("nt-claude-done.flag").path
-    let claudeCmd = try makeApprovalStubCommand(named: "nt_claude", config: ApprovalStubConfig())
-    let codexFailCmd = try makeApprovalStubCommand(
-      named: "nt_codex_iso",
-      config: ApprovalStubConfig(
-        modes: ["workspace-write", "agent", "agent-full-access"],
-        initialMode: "workspace-write", rejectModes: ["workspace-write"]))
-    let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      .init(
-        identity: .init(name: "iso-codex", source: .user), prompt: "c",
-        assignment: .init(kind: .codex)))
-
-    let hub = try openHub(
-      Support.makeOptions(
-        kind: .claude, approvalPolicy: .never,
-        launcher: { $0 == .claude ? claudeCmd : codexFailCmd }, contextProvider: provider))
-    defer {
-      try? touchFlag(atPath: doneFlag)
-      Support.shutdown(hub)
-    }
-
-    hub.submitHuman("spawn:iso-codex:signal-flag:\(readyFlag)|wait-cancel\nwait-flag:\(doneFlag)")
-    pumpMain(until: { FileManager.default.fileExists(atPath: readyFlag) }, timeout: Support.timeout)
-
-    // codex 子は .ask 適用失敗で隔離対象となり除外されるため、appliesOnNextTurn == false。
-    XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.ask) }, .switched(.ask))
-    XCTAssertFalse(hub.hasRunningNextTurnApprovalSession)
-    XCTAssertFalse(hub.hasUnappliedStrictApprovalDowngrade)
-    let switched: [HarnessApprovalPolicyEntry] = hub.entries(forSession: "s1").compactMap {
-      if case .approvalPolicy(let e) = $0, e.result == .switched { return e }
-      return nil
-    }
-    XCTAssertEqual(switched.last?.appliesOnNextTurn, false)
   }
 }

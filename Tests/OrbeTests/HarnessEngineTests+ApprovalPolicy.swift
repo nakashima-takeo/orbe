@@ -18,10 +18,11 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "codex-worker", source: .user), prompt: "work",
-        assignment: .init(kind: .codex)))
+        identity: .init(name: "codex-worker", source: .user), prompt: "work"))
 
     let firstRegistry = HarnessHubRegistry()
+
+    Support.assignRoles(firstRegistry, ["codex-worker": Support.fake(.codex)])
     let convId = UUID().uuidString
     let hub = try Support.awaitMain {
       try await firstRegistry.openNew(
@@ -45,6 +46,7 @@ extension HarnessEngineTests {
 
     // 2. 再起動相当の新レジストリで DB 復元すると .never が親および休眠子 s2 へ一貫適用される。
     let resumedRegistry = HarnessHubRegistry()
+    Support.assignRoles(resumedRegistry, ["codex-worker": Support.fake(.codex)])
     defer { Support.shutdownAll(resumedRegistry) }
     let saved = try store.loadConversation(id: convId)
     XCTAssertEqual(saved.approvalPolicy, .never)
@@ -129,8 +131,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "worker", source: .user), prompt: "w",
-        assignment: .init(kind: .codex)))
+        identity: .init(name: "worker", source: .user), prompt: "w"))
 
     let convId = UUID().uuidString
     let hub = try openHub(
@@ -139,6 +140,7 @@ extension HarnessEngineTests {
         launcher: { $0 == .claude ? rootCmd : childCmd },
         contextProvider: provider, store: store))
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["worker": Support.fake(.codex)])
 
     // 親が質問 + 子起動 + 親許可待ちを積み、子は許可待ち + 許可系皆無を積む。
     hub.submitHuman(
@@ -220,8 +222,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "limited", source: .user), prompt: "l",
-        assignment: .init(kind: .codex)))
+        identity: .init(name: "limited", source: .user), prompt: "l"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -232,6 +233,7 @@ extension HarnessEngineTests {
       try? touchFlag(atPath: modelRelease)
       Support.shutdown(hub)
     }
+    Support.assignRoles(hub, ["limited": Support.fake(.codex)])
 
     // 1. 親非対応の事前候補検査（RPC 0 回拒否）および親対応＋子非対応時の親成功・子隔離を検証する。
     try verifyPreflightRejection(hub: hub, modeEntered: modeEntered, modeRelease: modeRelease)
@@ -309,7 +311,9 @@ extension HarnessEngineTests {
       },
       timeout: Support.timeout)
     XCTAssertEqual(hub.modelSwitchBlocker, .approvalPolicySwitching)
-    guard case .rejected = try Support.awaitMain({ await hub.setModel("fake-large") }) else {
+    guard
+      case .rejected = try Support.awaitMain({ await hub.setModel("fake-large", origin: .manual) })
+    else {
       return XCTFail("承認ポリシー切替中は setModel を拒否する")
     }
     guard case .rejected = try Support.awaitMain({ await hub.setApprovalPolicy(.ask) }) else {
@@ -328,7 +332,7 @@ extension HarnessEngineTests {
     XCTAssertEqual(readLinesIfPresent(atPath: paths.promptLog).last, "bypassPermissions")
 
     var modelResult: HarnessSetModelResult?
-    Task { @MainActor in modelResult = await hub.setModel("fake-large") }
+    Task { @MainActor in modelResult = await hub.setModel("fake-large", origin: .manual) }
     pumpMain(
       until: { FileManager.default.fileExists(atPath: paths.modelEntered) && hub.isModelSwitching },
       timeout: Support.timeout)

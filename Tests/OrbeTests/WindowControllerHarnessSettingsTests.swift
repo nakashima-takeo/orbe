@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// `WindowController` における TopBar 設定歯車配線・モーダル保護・複数リポジトリ/休眠ハーネスタブ/
-/// ボードからの対象リポジトリおよび WS 実効 `harness-default-agent` 解決・3 経路離脱フラッシュを守る。
+/// ボードからの対象リポジトリおよび WS 実効の全体の優先順の解決・3 経路離脱フラッシュを守る。
 ///
 /// 壊れると何が起きるか: TopBar 歯車で設定パレットが開かない、言語選択やオンボーディング等のモーダルを
 /// 歯車クリックで上書きしてしまう、複数リポジトリ環境や休眠ハーネスタブで誤ったリポジトリ設定を編集する、
@@ -134,12 +134,6 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     let dormantId = UUID()
     seedDormantConversation(id: dormantId, cwd: repoBeta.root, workspaceId: homeId)
 
-    var globalSettings = SettingsLayer()
-    globalSettings[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.claude.rawValue
-    SettingsPersistence.saveGlobal(globalSettings)
-    var wsOverride = SettingsLayer()
-    wsOverride[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
-
     try writeWorkspaces(
       WorkspacesFile(
         version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -151,32 +145,37 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
               .harness(cwd: wsRootRepo.root, conversationId: dormantId),
               .terminal(cwd: plainDir.path),
             ],
-            settingsOverride: wsOverride, id: homeId),
+            id: homeId),
           WorkspaceState(
             name: "empty-ws", rootPath: wsRootRepo.root, activeTab: 0, tabs: []),
         ],
         homeWorkspaceId: homeId))
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
+    let wc = WindowController(window: OrbeWindowFake())
+    try wc.harnessConfigStore.setGlobalFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")], scope: .global)
+    try wc.harnessConfigStore.setGlobalFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")], scope: .workspace(homeId))
     return MultiRepoFixture(
-      wc: WindowController(window: OrbeWindowFake()),
+      wc: wc,
       wsRootRepo: wsRootRepo, repoAlpha: repoAlpha, repoBeta: repoBeta, plainDir: plainDir)
   }
 
   /// 端末タブ・休眠ハーネスタブ（DB 正本 `cwd` 優先）・ボード（`workspace.rootPath` フォールバック）・
-  /// 非 git フォルダタブで対象リポジトリとヘッダピルおよび WS 実効 `harness-default-agent` を正しく解決する。
-  func testShowSettingsPaletteResolvesTargetAcrossTabsAndEffectiveHarnessDefaultAgent() throws {
+  /// 非 git フォルダタブで対象リポジトリとヘッダピル、および workspace の実効の全体優先順から合成プレビューの初期 CLI を正しく解決する。
+  func testShowSettingsPaletteResolvesTargetAcrossTabsAndWorkspaceFallbackPriority() throws {
     let fx = try makeMultiRepoFixture()
     let wc = fx.wc
     defer { wc.finalizeHarnessForTermination() }
 
-    // 1. 端末タブ（repo-alpha）: ヘッダピルは repo-alpha、合成プレビュー初期 CLI は WS 実効値 codex。
+    // 1. 端末タブ（repo-alpha）: ヘッダピルは repo-alpha、合成プレビュー初期 CLI は WS の上書きの先頭 codex。
     wc.showSettingsPalette()
     let p1 = try XCTUnwrap(wc.model.settingsPalette)
     XCTAssertEqual(p1.values.scope, .global, "前提: パレット root は常に global スコープで開く")
     p1.openSubpalette(.harnessPromptPreview)
     let preview1 = try XCTUnwrap(p1.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
     XCTAssertEqual(p1.render.headerPills.first?.label, fx.repoAlpha.dir.lastPathComponent)
-    XCTAssertEqual(preview1.previewModel.activeAgent, .codex, "root スコープ非依存で WS 実効値を使う")
+    XCTAssertEqual(preview1.previewModel.activeAgent, .codex, "root スコープ非依存で WS の実効の優先順を使う")
     wc.dismissPalette()
 
     // 2. 休眠ハーネスタブ（binding == .dormant・キャッシュ cwd は ws-root・DB 正本は repo-beta）:
@@ -214,7 +213,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     XCTAssertEqual(p4.render.segments[1].label, "このフォルダ")
     wc.dismissPalette()
 
-    // 5. タブ 0 枚の空 workspace: workspace.rootPath の git リポジトリへフォールバックし、global 既定 claude を採用。
+    // 5. タブ 0 枚の空 workspace: workspace.rootPath の git リポジトリへフォールバックし、グローバルの優先順の先頭 claude を採用。
     wc.select(.empty, inWorkspaceAt: 1)
     wc.showSettingsPalette()
     let p5 = try XCTUnwrap(wc.model.settingsPalette)

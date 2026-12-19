@@ -44,8 +44,8 @@ enum HarnessRoleRows {
     let hasCatalogIssue = full.untrustedRoleCount > 0 || full.invalidRoleCount > 0
     let hasAnyAssignment =
       configSnapshot.isAvailable
-      && (!configSnapshot.globalRoleAssignments.isEmpty
-        || !(configSnapshot.workspaceRoleAssignments[workspaceId] ?? [:]).isEmpty)
+      && (!configSnapshot.fallback.globalRoleChains.isEmpty
+        || !(configSnapshot.fallback.workspaceRoleChains[workspaceId] ?? [:]).isEmpty)
     return [
       PaletteModel.Segment(
         label: l10n.string(.settingsHarnessRoleTabCatalog),
@@ -88,6 +88,8 @@ enum HarnessRoleRows {
           entry: entry, isConfigAvailable: full.isConfigAvailable,
           isProtectedByTrustableCandidate: entry.source == .user
             && protectedCandidateNames.contains(entry.name),
+          priority: configSnapshot.resolveRoleFallbackPriority(
+            for: entry.name, workspaceId: context.workspaceId),
           l10n: l10n))
     }
 
@@ -135,8 +137,8 @@ enum HarnessRoleRows {
         .filter { HarnessCatalogIdentifier.isValidRoleName($0) }
     )
     .sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
-    let savedNames = Set(configSnapshot.globalRoleAssignments.keys)
-      .union((configSnapshot.workspaceRoleAssignments[context.workspaceId] ?? [:]).keys)
+    let savedNames = Set(configSnapshot.fallback.globalRoleChains.keys)
+      .union((configSnapshot.fallback.workspaceRoleChains[context.workspaceId] ?? [:]).keys)
     let outsideNames =
       savedNames
       .subtracting(catalogNames)
@@ -214,6 +216,7 @@ extension HarnessRoleRows {
     entry: HarnessRoleCatalogEntry,
     isConfigAvailable: Bool,
     isProtectedByTrustableCandidate: Bool,
+    priority: HarnessResolvedRoleFallbackPriority,
     l10n: LocalizationStore
   ) -> PaletteModel.RowItem {
     let badge = HarnessCatalogEntryBadge.classify(
@@ -224,8 +227,7 @@ extension HarnessRoleRows {
       isProtectedByTrustableCandidate: isProtectedByTrustableCandidate, l10n: l10n)
     let assignmentSummary: String? =
       isConfigAvailable && HarnessCatalogIdentifier.isValidRoleName(entry.name)
-      ? HarnessCatalogPresentation.formatAssignmentCompact(
-        entry.assignmentResolution.assignment, l10n: l10n)
+      ? HarnessCatalogPresentation.formatRolePriority(priority, l10n: l10n)
       : nil
     let content = HarnessCatalogRowContent(
       leading: AnyView(
@@ -262,13 +264,13 @@ extension HarnessRoleRows {
     ctx: AssignmentRowContext
   ) -> PaletteModel.RowItem {
     let safeName = HarnessCatalogPresentation.safeDisplayName(name)
-    let resolved: HarnessResolvedRoleAssignment? =
+    let resolved: HarnessResolvedRoleFallbackPriority? =
       ctx.full.isConfigAvailable
-      ? ctx.configSnapshot.resolveRoleAssignment(for: name, workspaceId: ctx.workspaceId)
+      ? ctx.configSnapshot.resolveRoleFallbackPriority(for: name, workspaceId: ctx.workspaceId)
       : nil
     let leading = resolved.map { assignmentLeadingDot(source: $0.source) }
     let summary = resolved.map {
-      HarnessCatalogPresentation.formatAssignment($0.assignment, l10n: ctx.l10n)
+      HarnessCatalogPresentation.formatRolePriority($0, l10n: ctx.l10n)
     }
     let note = assignmentRowNote(
       name: name, resolved: resolved, isSkipped: isSkipped, ctx: ctx)
@@ -281,13 +283,13 @@ extension HarnessRoleRows {
       customContent: AnyView(content))
   }
 
-  private static func assignmentLeadingDot(source: HarnessRoleAssignmentSource) -> AnyView {
+  private static func assignmentLeadingDot(source: HarnessFallbackPrioritySource) -> AnyView {
     switch source {
     case .workspaceOverride:
       AnyView(Circle().fill(Color.theme.accentPrimary).frame(width: 6, height: 6))
     case .global:
       AnyView(Circle().fill(Color.theme.textSecondary).frame(width: 6, height: 6))
-    case .inherited:
+    case .inheritedGlobalFallback, .unset:
       AnyView(
         Circle().strokeBorder(Color.theme.textMuted, lineWidth: 1.2).frame(width: 6, height: 6))
     }
@@ -295,7 +297,7 @@ extension HarnessRoleRows {
 
   private static func assignmentRowNote(
     name: String,
-    resolved: HarnessResolvedRoleAssignment?,
+    resolved: HarnessResolvedRoleFallbackPriority?,
     isSkipped: Bool,
     ctx: AssignmentRowContext
   ) -> String? {
@@ -306,7 +308,7 @@ extension HarnessRoleRows {
         parts.append(ctx.l10n.string(.settingsHarnessRoleWsOverride))
       case .global:
         parts.append(ctx.l10n.string(.settingsHarnessRoleGlobalLabel))
-      case .inherited:
+      case .inheritedGlobalFallback, .unset:
         break
       }
     }

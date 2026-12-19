@@ -14,7 +14,7 @@ extension HarnessEngineTests {
   func testReconnectFailureExcludesPreviousFinalMessage() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
-      .init(identity: .init(name: "worker", source: .user), assignment: .init(kind: .codex)))
+      .init(identity: .init(name: "worker", source: .user)))
     let failCodex = LockedBox(false)
     let launcher: HarnessAdapterLauncher = { kind in
       if kind == .codex, failCodex.get() {
@@ -32,6 +32,7 @@ extension HarnessEngineTests {
       try await HarnessHub.start(Support.makeOptions(launcher: launcher, contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["worker": Support.fake(.codex)])
 
     hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say old-secret"]))
     pumpMain(
@@ -57,7 +58,7 @@ extension HarnessEngineTests {
     // (1) 再接続中子の interrupt キャンセル（実プロセス起動を待って process == .connecting 到達を保証）。
     let provider = StubHarnessContextProvider()
     provider.registerRole(
-      .init(identity: .init(name: "worker", source: .user), assignment: .init(kind: .codex)))
+      .init(identity: .init(name: "worker", source: .user)))
     let reconnectPidFile = TestScratch.caseDir.appendingPathComponent("reconnect-child.pid").path
     let reconnectWrap = try Self.makePidWrapperScript(
       pidFile: reconnectPidFile, named: "reconnect_wrapper.py")
@@ -87,6 +88,7 @@ extension HarnessEngineTests {
         Support.makeOptions(launcher: launcher, contextProvider: provider, store: store))
     }
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["worker": Support.fake(.codex)])
 
     hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say ready"]))
     pumpMain(
@@ -142,6 +144,7 @@ extension HarnessEngineTests {
         Support.makeOptions(launcher: launcher, contextProvider: provider, store: store))
     }
     defer { Support.shutdown(hub) }
+    Support.assignRoles(hub, ["worker": Support.fake(.codex)])
     let q: [String: Any] = [
       "question": "q", "header": "h",
       "options": [["label": "A", "description": "d"]], "multiSelect": false,

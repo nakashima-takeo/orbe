@@ -55,10 +55,12 @@ extension WindowController {
     guard let body = stream.boundBody else { return nil }
     let latestSettings = settings()
     let initialCatalog = harnessRuntime.modelCatalog(settings: latestSettings)
-    let inspection = HarnessWorkspaceInspection(
-      settings: latestSettings, adapterStatuses: initialCatalog.adapterStatuses)
-    body.updateDraftEnvironment(inspection.environment) { draft, failure in
-      if failure == nil { draft.applyImplicit(resolvedKind: .set(inspection.resolvedDefaultKind)) }
+    let statuses = initialCatalog.adapterStatuses
+    let environment = HarnessDraftEnvironment(adapterStatuses: statuses)
+    body.updateDraftEnvironment(environment) { draft, failure in
+      if failure == nil {
+        draft.fillUnresolvedKind(HarnessAdapterResolver.resolveFirstAvailableKind(from: statuses))
+      }
       return failure
     }
     return .draft(

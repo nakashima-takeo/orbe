@@ -18,7 +18,8 @@ extension HarnessStreamModel {
       return
     }
     applyFreshState(
-      presentation: HarnessDraftPresentation(draft: draft, environment: environment),
+      presentation: HarnessDraftPresentation(
+        draft: draft, environment: environment, connectingTarget: body.connectingTarget),
       isConnecting: body.isConnecting,
       isFailure: !body.isConnecting && body.connectFailure != nil,
       pendingFirstInput: body.pendingFirstInput)
@@ -93,7 +94,7 @@ extension HarnessStreamModel {
       if let kind = draftPresentation?.kind, HarnessCatalogIdentifier.isValidModelName(model) {
         composer.clearAfterSubmit()
         recoveredFreshFailureInput = nil
-        actions.onSetDraftExplicitModel(model, kind)
+        actions.onSetDraftModel(model, kind)
       } else {
         openModelPalette()
       }

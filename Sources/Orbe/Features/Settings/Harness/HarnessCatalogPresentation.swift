@@ -275,38 +275,22 @@ enum HarnessCatalogPresentation {
     return items
   }
 
-  static func formatAssignment(
-    _ assignment: HarnessRoleAssignment?, l10n: LocalizationStore
+  /// 役割の実効優先順の要約（役割専用の優先順が無ければ `全体順を継承`）。
+  static func formatRolePriority(
+    _ resolved: HarnessResolvedRoleFallbackPriority, l10n: LocalizationStore
   ) -> String {
-    guard let assignment else {
-      return l10n.string(.settingsHarnessRoleInheritParent)
-    }
-    if let model = assignment.model {
-      return "\(assignment.kind.rawValue) / \(safeDisplayName(model))"
-    }
-    return l10n.format(.settingsHarnessRoleCliDefaultFmt, assignment.kind.rawValue)
+    resolved.isRoleSpecific
+      ? HarnessFallbackPriorityRows.summary(resolved.effectiveChain, l10n: l10n)
+      : l10n.string(.settingsHarnessRoleInheritChain)
   }
 
-  static func formatAssignmentCompact(
-    _ assignment: HarnessRoleAssignment?, l10n: LocalizationStore
+  /// 保存された役割の優先順 1 本の要約（空は `全体順を継承`）。
+  static func formatRoleChain(
+    _ chain: [HarnessFallbackCandidate], l10n: LocalizationStore
   ) -> String {
-    guard let assignment else {
-      return l10n.string(.settingsHarnessRoleInheritParent)
-    }
-    if let model = assignment.model {
-      return "\(assignment.kind.rawValue) / \(safeDisplayName(model))"
-    }
-    return assignment.kind.rawValue
-  }
-
-  static func assignmentSourceLabel(
-    _ source: HarnessRoleAssignmentSource, l10n: LocalizationStore
-  ) -> String {
-    switch source {
-    case .workspaceOverride: l10n.string(.settingsHarnessRoleWsOverride)
-    case .global: l10n.string(.settingsHarnessRoleGlobalLabel)
-    case .inherited: l10n.string(.settingsHarnessRoleInheritParent)
-    }
+    chain.isEmpty
+      ? l10n.string(.settingsHarnessRoleInheritChain)
+      : HarnessFallbackPriorityRows.summary(chain, l10n: l10n)
   }
 
   static func holdReasonLabel(

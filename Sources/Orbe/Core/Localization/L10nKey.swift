@@ -867,49 +867,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessRoleGlobalLabel
   case settingsHarnessRoleWsLabel
   case settingsHarnessRoleWsOverride
-  case settingsHarnessRoleInheritParent
   case settingsHarnessRoleInheritGlobal
-  case settingsHarnessRoleModelDefault
-  case settingsHarnessRoleModelDefLong
-  case settingsHarnessRoleCliDefaultFmt
+  case settingsHarnessRoleInheritChain
+  case settingsHarnessRolePriorityCrumb
   case settingsHarnessRoleActionAssign
   case settingsHarnessRoleHintTrustAssn
   case settingsHarnessRoleHintTrustBoth
   case settingsHarnessRoleHintAssign
   case settingsHarnessRoleHintAssignRev
-  case settingsHarnessAssignCrumb
-  case settingsHarnessAssignCaption
-  case settingsHarnessAssignCaptionInh
-  case settingsHarnessAssignSecCli
-  case settingsHarnessAssignSecModel
-  case settingsHarnessAssignResetGlobal
-  case settingsHarnessAssignResetWs
-  case settingsHarnessAssignResetWsNote
-  case settingsHarnessAssignModelRow
-  case settingsHarnessAssignOptOne
-  case settingsHarnessAssignOptOther
-  case settingsHarnessAssignUnconnNote
-  case settingsHarnessAssignHint
-  case settingsHarnessAssignHintReset
-  case settingsHarnessModelCrumb
-  case settingsHarnessModelCaption
-  case settingsHarnessModelPlaceholder
-  case settingsHarnessModelCustomTag
-  case settingsHarnessModelCreateFmt
-  case settingsHarnessModelUnconnInfo
-  case settingsHarnessModelErrTooLong
-  case settingsHarnessModelErrForbidden
-  case settingsHarnessModelHint
-
-  // MARK: - ハーネス既定 CLI・ACP アダプタ設定（L10nTable+HarnessAdapters）
-  case settingsHarnessDefaultAgentAuto
-  case settingsHarnessDefaultAgentAutoRow
-  case settingsHarnessDefaultAgentBreadcrumb
-  case settingsHarnessDefaultModelsBreadcrumb
-  case settingsHarnessDefaultModelBreadcrumb
-  case settingsHarnessDefaultModelsHintGlobal
-  case settingsHarnessDefaultModelsHintWs
-  case settingsHarnessDefaultModelNoAdapter
   case harnessAdapterLabel
   case harnessAdapterBreadcrumb
   case harnessAdapterDetailBreadcrumb
@@ -1549,11 +1514,39 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsTabTitleFontSystemName
   case settingsTheme
   case settingsDefaultAgent
-  case settingsHarnessDefaultAgent
-  case settingsHarnessDefaultModels
-  case settingsHarnessDefaultModelClaude
-  case settingsHarnessDefaultModelCodex
-  case settingsHarnessDefaultModelAgy
+  case settingsHarnessFallback
+  case settingsHarnessFallbackThreshold
+  case settingsHarnessFallbackOverage
+  case settingsHarnessFallbackLimitOnly
+  case settingsHarnessFallbackOverageNever
+  case settingsHarnessFallbackOverageAfterPlan
+  case settingsHarnessFallbackBreadcrumb
+  case settingsHarnessFallbackSecPriority
+  case settingsHarnessFallbackSecAuto
+  case settingsHarnessFallbackNone
+  case settingsHarnessFallbackDbUnavailable
+  case settingsHarnessFallbackDbUnavailableRow
+  case settingsHarnessFallbackWsOverrideNote
+  case settingsHarnessFallbackUnset
+  case settingsHarnessFallbackCreateOverride
+  case settingsHarnessFallbackClearOverride
+  case settingsHarnessFallbackAdd
+  case settingsHarnessFallbackInheritGlobal
+  case settingsHarnessFallbackHint
+  case settingsHarnessFallbackScopeHelp
+  case settingsHarnessFallbackMoveUp
+  case settingsHarnessFallbackMoveDown
+  case settingsHarnessFallbackRemove
+  case settingsHarnessFallbackStatusUninstalled
+  case settingsHarnessFallbackStatusConfigError
+  case settingsHarnessFallbackStatusLimit
+  case settingsHarnessFallbackStatusOverage
+  case settingsHarnessFallbackPickerCrumb
+  case settingsHarnessFallbackPickerPlaceholder
+  case settingsHarnessFallbackPickerAdded
+  case settingsHarnessFallbackPickerCreate
+  case settingsHarnessFallbackPickerHint
+  case settingsHarnessFallbackPickerNoMatch
   case settingsHarnessApprovalPolicy
   case settingsHarnessApprovalPolicyBreadcrumb
   case harnessApprovalPolicyAsk
@@ -1764,6 +1757,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessActionRetry
   case harnessActionConfigureAdapter
   case harnessActionSwitchModel
+  case harnessActionSelectModel
+  case harnessActionOpenUsage
   case harnessActionReturnToDraftHelp
   case harnessActionOpenSession
   case harnessBannerResuming
@@ -1773,6 +1768,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerResumeFailed
   case harnessBannerFatal
   case harnessBannerFreshConnectFailed
+  case harnessBannerFallbackExhausted
+  case harnessBannerFallbackExhaustedRecovery
+  case harnessBannerFallbackAdapterOnly
   case harnessBreadcrumbRootLabel
   case harnessBreadcrumbInputHint
   case harnessBreadcrumbDormant
@@ -1843,6 +1841,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogRejectInterrupted
   case harnessLogRejectSkillUnavailable
   case harnessLogRejectRoleUnavailable
+  case harnessLogRejectFallbackExhausted
   case harnessLogRejectGeneric
   case harnessLogDeadlockMain
   case harnessLogDeadlockGuidance
@@ -1969,7 +1968,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPopoverStartCustom
   case harnessModelPopoverDraftCustom
   case harnessModelPopoverUncached
-  case harnessModelPopoverDefaultBadge
   case harnessModelPopoverAdapterMissing
   case harnessModelPopoverAdapterError
   case harnessModelPopoverOpenSettings
@@ -1982,6 +1980,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPopoverBlockedChildren
   case harnessUsageContextHeading
   case harnessUsageQuotaHeading
+  case harnessUsageReservedLabel
+  case harnessUsageReservedInline
+  case harnessUsageReserveOnHelp
+  case harnessUsageReserveOffHelp
+  case harnessUsageFallbackSettingsHelp
   case harnessUsageRefresh
   case harnessUsageActiveTag
   case harnessUsageLoading

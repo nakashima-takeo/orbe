@@ -87,6 +87,7 @@ extension HarnessStreamEntryMapper {
     case .interrupted: noteKey = .harnessLogRejectInterrupted
     case .skillUnavailable, .roleSkillUnavailable: noteKey = .harnessLogRejectSkillUnavailable
     case .roleUnavailable: noteKey = .harnessLogRejectRoleUnavailable
+    case .fallbackExhausted: noteKey = .harnessLogRejectFallbackExhausted
     case nil: noteKey = .harnessLogRejectGeneric
     }
     var body = BodyBuilder()

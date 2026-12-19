@@ -236,27 +236,44 @@ final class SettingsResolutionTests: OrbeTestCase {
     }
   }
 
-  /// `harness-default-agent` は `claude`/`codex`/`agy` と `null` 解除を受理し、`"harness"` や不正値・型不一致を拒否する。
-  func testHarnessDefaultAgentAcceptsThreeKindsAndRejectsHarnessOrInvalidValues() {
-    for kind in ["claude", "codex", "agy"] {
+  /// `harness-fallback-threshold` は 100/95/90/85 だけを受理し、`harness-fallback-overage` は `never`/`after-plan`
+  /// だけを受理する。どちらも `null` 解除を受理し、未設定の実効値は 100（上限のみ）と `never`。
+  func testHarnessFallbackConditionsAcceptOnlyDefinedChoices() {
+    for value in [100, 95, 90, 85] {
       XCTAssertEqual(
-        SettingChange(key: "harness-default-agent", jsonValue: kind),
-        SettingChange(SettingKeys.harnessDefaultAgent, kind))
+        SettingChange(key: "harness-fallback-threshold", jsonValue: value),
+        SettingChange(id: .harnessFallbackThreshold, value: .int(value)))
+    }
+    for bad: Any in [87, 0, 101, "95", true] {
+      XCTAssertNil(
+        SettingChange(key: "harness-fallback-threshold", jsonValue: bad),
+        "harness-fallback-threshold の選択肢外は拒否する: \(bad)")
+    }
+    for value in ["never", "after-plan"] {
+      XCTAssertEqual(
+        SettingChange(key: "harness-fallback-overage", jsonValue: value),
+        SettingChange(id: .harnessFallbackOverage, value: .string(value)))
+    }
+    for bad: Any in ["always", "", 1] {
+      XCTAssertNil(
+        SettingChange(key: "harness-fallback-overage", jsonValue: bad),
+        "harness-fallback-overage の値域外は拒否する: \(bad)")
     }
     XCTAssertEqual(
-      SettingChange(key: "harness-default-agent", jsonValue: NSNull()),
-      SettingChange(id: .harnessDefaultAgent, value: nil))
-    for bad: Any in ["harness", "", "unknown", 123, true] {
-      XCTAssertNil(
-        SettingChange(key: "harness-default-agent", jsonValue: bad),
-        "harness-default-agent の値域外は拒否する: \(bad)")
-    }
+      SettingChange(key: "harness-fallback-threshold", jsonValue: NSNull()),
+      SettingChange(id: .harnessFallbackThreshold, value: nil))
+
+    let unset = EffectiveSettings(SettingsLayer())
+    XCTAssertEqual(unset[SettingKeys.harnessFallbackThreshold], .limitOnly)
+    XCTAssertEqual(unset[SettingKeys.harnessFallbackOverage], .never)
 
     var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = "claude"
+    global[SettingKeys.harnessFallbackThreshold] = .percent95
     var override = SettingsLayer()
-    override[SettingKeys.harnessDefaultAgent] = "agy"
-    XCTAssertEqual(
-      EffectiveSettings(global.overlaid(with: override))[SettingKeys.harnessDefaultAgent], "agy")
+    override[SettingKeys.harnessFallbackThreshold] = .percent85
+    override[SettingKeys.harnessFallbackOverage] = .afterPlan
+    let merged = EffectiveSettings(global.overlaid(with: override))
+    XCTAssertEqual(merged[SettingKeys.harnessFallbackThreshold], .percent85)
+    XCTAssertEqual(merged[SettingKeys.harnessFallbackOverage], .afterPlan)
   }
 }

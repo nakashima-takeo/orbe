@@ -199,11 +199,49 @@ extension L10n {
     .settingsTabTitleFontSystemName: ("システム等幅", "System monospace"),
     .settingsTheme: ("テーマ", "Theme"),
     .settingsDefaultAgent: ("デフォルトエージェント", "Default Agent"),
-    .settingsHarnessDefaultAgent: ("ハーネスの既定 CLI", "Harness Default CLI"),
-    .settingsHarnessDefaultModels: ("ハーネスの既定モデル", "Harness Default Models"),
-    .settingsHarnessDefaultModelClaude: ("claude の既定モデル", "claude Default Model"),
-    .settingsHarnessDefaultModelCodex: ("codex の既定モデル", "codex Default Model"),
-    .settingsHarnessDefaultModelAgy: ("agy の既定モデル", "agy Default Model"),
+    .settingsHarnessFallback: ("ハーネスのフォールバック", "Harness Fallback"),
+    .settingsHarnessFallbackThreshold: ("退避しきい値", "Fallback Threshold"),
+    .settingsHarnessFallbackOverage: ("従量課金枠", "Overage Usage"),
+    .settingsHarnessFallbackLimitOnly: ("100%（上限のみ）", "100% (limit only)"),
+    .settingsHarnessFallbackOverageNever: ("使わない", "Never"),
+    .settingsHarnessFallbackOverageAfterPlan: ("定額後に使う", "After plan limit"),
+    .settingsHarnessFallbackBreadcrumb: ("‹ ハーネスのフォールバック", "‹ Harness Fallback"),
+    .settingsHarnessFallbackSecPriority: ("優先順", "Priority"),
+    .settingsHarnessFallbackSecAuto: ("自動切替", "Automatic Switching"),
+    .settingsHarnessFallbackNone: ("なし", "None"),
+    .settingsHarnessFallbackDbUnavailable: ("DB 利用不可", "DB unavailable"),
+    .settingsHarnessFallbackDbUnavailableRow: (
+      "設定データベースを利用できないため、優先順を参照・変更できません。",
+      "Settings database is unavailable; the priority cannot be viewed or changed."
+    ),
+    .settingsHarnessFallbackWsOverrideNote: ("（この WS で上書き）", "(overridden in this workspace)"),
+    .settingsHarnessFallbackUnset: ("未設定（フォールバックなし）", "Not set (no fallback)"),
+    .settingsHarnessFallbackCreateOverride: ("この workspace で上書き", "Override in this workspace"),
+    .settingsHarnessFallbackClearOverride: ("グローバルを継承に戻す", "Revert to global"),
+    .settingsHarnessFallbackAdd: ("候補を追加", "Add candidate"),
+    .settingsHarnessFallbackInheritGlobal: (
+      "全体のフォールバック順を継承", "Inherit harness fallback order"
+    ),
+    .settingsHarnessFallbackHint: (
+      "↵ 編集   ⌥↑↓ 順序   ⌫ 削除   ⇥ スコープ   ←/esc 戻る",
+      "↵ Edit   ⌥↑↓ Reorder   ⌫ Remove   ⇥ Scope   ←/esc Back"
+    ),
+    .settingsHarnessFallbackScopeHelp: ("スコープを切替", "Switch scope"),
+    .settingsHarnessFallbackMoveUp: ("上へ (⌥↑)", "Move up (⌥↑)"),
+    .settingsHarnessFallbackMoveDown: ("下へ (⌥↓)", "Move down (⌥↓)"),
+    .settingsHarnessFallbackRemove: ("削除 (⌫)", "Remove (⌫)"),
+    .settingsHarnessFallbackStatusUninstalled: ("未導入", "Not installed"),
+    .settingsHarnessFallbackStatusConfigError: ("設定エラー", "Config error"),
+    .settingsHarnessFallbackStatusLimit: ("上限", "Limit"),
+    .settingsHarnessFallbackStatusOverage: ("従量枠", "Overage"),
+    .settingsHarnessFallbackPickerCrumb: ("‹ 候補を選択", "‹ Select candidate"),
+    .settingsHarnessFallbackPickerPlaceholder: ("CLI やモデルで絞り込み…", "Filter by CLI or model…"),
+    .settingsHarnessFallbackPickerAdded: ("追加済み", "Added"),
+    .settingsHarnessFallbackPickerCreate: ("%1$@ に「%2$@」を追加", "Add \"%2$@\" to %1$@"),
+    .settingsHarnessFallbackPickerHint: (
+      "↑↓ 選択   ↵ 決定   esc 戻る", "↑↓ Select   ↵ Choose   esc Back"
+    ),
+    .settingsHarnessFallbackPickerNoMatch: ("一致する候補はありません", "No matching candidates"),
     .settingsHarnessApprovalPolicy: ("ハーネスの承認ポリシー", "Harness Approval Policy"),
     .settingsHarnessApprovalPolicyBreadcrumb: (
       "‹ ハーネスの承認ポリシー", "‹ Harness Approval Policy"

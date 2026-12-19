@@ -121,6 +121,7 @@ extension WindowController {
             matchingWorkspaceId: removedId
           )
         }
+        rescheduleFallbackRecoveryCheck()
       }
     }
     MainActor.assumeIsolated {

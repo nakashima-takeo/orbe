@@ -40,6 +40,7 @@ final class HarnessUsageStore {
   @ObservationIgnored private var configGeneration: [HarnessAgentKind: UInt64] = [:]
   /// 最後に始めた `agy` 裏取りの通番と、完了済みならその成否。
   @ObservationIgnored private var latestAgyVerification: (serial: UInt64, succeeded: Bool?)?
+  @ObservationIgnored private var changeObservers: [UUID: (HarnessAgentKind) -> Void] = [:]
 
   init(provider: any HarnessUsageProvider, configuration: Configuration = .default) {
     self.provider = provider
@@ -246,7 +247,8 @@ final class HarnessUsageStore {
   }
 
   /// 未接続の `claude` は裏で取得しないため、キャッシュの失効整理だけを同期で完結させる。取得ではないので
-  /// 取得時刻は記録せず、直後の接続でのライブ取得を間隔判定で止めない。
+  /// 取得時刻は記録せず、直後の接続でのライブ取得を間隔判定で止めない。未失効の定額枠が無くなれば、
+  /// 従量課金枠の過渡的な証跡も消す（未接続のまま永久に利用不可と扱わない）。
   private func settleDisconnectedClaude() {
     let current = quota(for: .claude)
     let active = current.activePools(at: now())
@@ -258,8 +260,10 @@ final class HarnessUsageStore {
       }
       return
     }
+    var overage = current.overage
+    overage?.runtimeRejection = nil
     store(
-      current, state: .unavailable, pools: [], updatedAt: nil, overage: current.overage,
+      current, state: .unavailable, pools: [], updatedAt: nil, overage: overage,
       isRefreshing: false)
   }
 
@@ -343,6 +347,40 @@ final class HarnessUsageStore {
       isRefreshing: isRefreshing ?? current.isRefreshing,
       overage: overage
     )
-    if next != current { quotasByKind[current.kind] = next }
+    guard next != current else { return }
+    quotasByKind[current.kind] = next
+    notifyContentChange(from: current, to: next)
+  }
+}
+
+extension HarnessUsageStore {
+  /// 利用枠の中身（状態・定額枠・従量課金枠）が変わったときだけ呼ぶ（取得中フラグだけの変化では呼ばない）。
+  func addChangeObserver(_ handler: @escaping (HarnessAgentKind) -> Void) -> UUID {
+    let id = UUID()
+    changeObservers[id] = handler
+    return id
+  }
+
+  func removeChangeObserver(_ id: UUID) {
+    changeObservers.removeValue(forKey: id)
+  }
+
+  private func notifyContentChange(from old: HarnessCLIQuota, to new: HarnessCLIQuota) {
+    guard new.state != old.state || new.pools != old.pools || new.overage != old.overage else {
+      return
+    }
+    for handler in Array(changeObservers.values) {
+      handler(new.kind)
+    }
+  }
+
+  /// 従量課金枠の実行時拒否の後に、それより前に始まった取得へ合流せず `quota/status` を新しい世代で取り直す
+  /// （古い応答で過渡的な証跡を消さないため）。
+  func forceLiveRefreshAfterRuntimeRejection(_ kind: HarnessAgentKind) {
+    if let running = currentRefresh.removeValue(forKey: kind) {
+      running.task.cancel()
+      finishRefreshing(kind)
+    }
+    enqueueRefresh(kind: kind, policy: .liveOnly(cooldown: 0))
   }
 }

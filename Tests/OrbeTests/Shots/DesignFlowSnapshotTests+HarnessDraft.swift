@@ -4,7 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 0 ターン目ドラフトの操作の流れ（溝切替 → ポップオーバー・`/` 補完 → 初回送信 → 中断 → 失敗 → ドラフトへ戻る）。
+/// 0 ターン目ドラフトの操作の流れ（直近選択の復元 → 溝切替 → ポップオーバー・`/` 補完 → 初回送信 → 中断 → 失敗 →
+/// ドラフトへ戻る → 全候補不可のバナー）。
 extension DesignFlowSnapshotTests {
   func testHarnessDraftFlow() throws {
     for dark in [true, false] {
@@ -27,7 +28,7 @@ extension DesignFlowSnapshotTests {
   ) -> [InteractiveFlowStep] {
     let firstInput = "単一ストリーム UI の設計案を確認してください。"
     return [
-      InteractiveFlowStep(label: "landing", action: {}),
+      InteractiveFlowStep(label: "landing", action: { driver.restoreLastSelection() }),
       InteractiveFlowStep(label: "groove_codex", action: { stream.selectDraftCLI(.codex) }),
       InteractiveFlowStep(
         label: "model_popover_below", action: { driver.openPopover(.model) },
@@ -61,6 +62,8 @@ extension DesignFlowSnapshotTests {
           driver.failConnect(detail: "ACP 実行ファイルが見つかりません: codex-acp")
         }),
       InteractiveFlowStep(label: "returned_to_draft", action: { stream.returnToDraft() }),
+      InteractiveFlowStep(
+        label: "all_candidates_unavailable", action: { driver.failAllCandidates() }),
     ]
   }
 }
@@ -75,8 +78,12 @@ private final class HarnessDraftFlowDriver {
   private(set) var approvalPalette: HarnessApprovalPolicyPaletteModel?
   @ObservationIgnored let usageStore: HarnessUsageStore
   @ObservationIgnored weak var stream: HarnessStreamModel?
-  @ObservationIgnored private(set) var draft = HarnessDraftConfig(kind: .claude)
+  @ObservationIgnored private(set) var draft = HarnessDraftConfig(
+    kind: .claude, model: "claude-opus-4-7")
   @ObservationIgnored private var pendingFirstInput: String?
+  @ObservationIgnored private let lastManualModels: [HarnessAgentKind: String] = [
+    .claude: "claude-opus-4-7", .codex: "gpt-5.4",
+  ]
   @ObservationIgnored private let environment = DesignSceneFixtures.harnessDraftEnvironment(
     available: Set(HarnessAgentKind.allCases))
 
@@ -89,7 +96,7 @@ private final class HarnessDraftFlowDriver {
       onSubmitFreshFirstInput: { [weak self] raw in self?.beginConnect(raw) ?? false },
       onCancelFreshConnect: { [weak self] in self?.cancelConnect() },
       onSelectDraftCLI: { [weak self] kind in self?.selectCLI(kind) },
-      onReturnToDraft: { [weak self] in self?.project(.draft) },
+      onReturnToDraft: { [weak self] in self?.project(.draft(banner: nil)) },
       loadTrustedSkills: { _ in DesignSceneFixtures.harnessSampleSlashSkills() })
   }
 
@@ -143,9 +150,23 @@ private final class HarnessDraftFlowDriver {
     project(.stream(banner: banner), failure: true, recovered: recovered)
   }
 
+  /// 直近に手動で選んだ CLI とモデルでドラフトを開いた状態を投影する。
+  func restoreLastSelection() {
+    project(.draft(banner: nil))
+  }
+
+  /// 優先順の全候補が使えず起動を止めた結果を投影する（ドラフトのまま上端にバナー）。
+  func failAllCandidates() {
+    guard let stream else { return }
+    let banner = stream.fallbackUnavailableBanner(
+      earliestRecoveryAt: DesignSceneFixtures.designOpenedAt.addingTimeInterval(42 * 60 + 30),
+      hasAdapterProblemOnly: false)
+    project(.draft(banner: banner))
+  }
+
   private func selectCLI(_ kind: HarnessAgentKind) {
-    draft.selectCLI(kind)
-    project(.draft)
+    draft.select(kind: kind, model: lastManualModels[kind])
+    project(.draft(banner: nil))
   }
 
   private func beginConnect(_ raw: String) -> Bool {
@@ -157,7 +178,7 @@ private final class HarnessDraftFlowDriver {
   private func cancelConnect() {
     let recovered = pendingFirstInput
     pendingFirstInput = nil
-    project(.draft, recovered: recovered)
+    project(.draft(banner: nil), recovered: recovered)
   }
 
   private func project(

@@ -14,7 +14,6 @@ extension WindowControllerHarnessSettingsTests {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
     let repo = try TempGitRepo(name: "wc-approval-launch")
     var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.claude.rawValue
     global[SettingKeys.harnessAdapterCommandClaude] =
       "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
     global[SettingKeys.harnessApprovalPolicy] = .ask

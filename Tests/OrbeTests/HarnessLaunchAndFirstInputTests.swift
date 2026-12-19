@@ -84,7 +84,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     let launchedTab = try XCTUnwrap(wc.current.tabs.last)
     let launchedBody = try XCTUnwrap(launchedTab.harnessBody)
     nextTurn()
-    XCTAssertEqual(launchedBody.hostView.streamModel?.screenMode, .draft)
+    XCTAssertEqual(launchedBody.hostView.streamModel?.screenMode, .draft(banner: nil))
     XCTAssertFalse(launchedBody.isConnecting, "初回入力なしの起動は接続しない")
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "ACP プロセスを起動しない")
 

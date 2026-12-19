@@ -31,17 +31,6 @@ struct HarnessRoleIdentity: Hashable, Codable, Equatable, Sendable {
   let source: HarnessRoleSource
 }
 
-/// 役割へ割り当てられた CLI 種別とモデル。
-struct HarnessRoleAssignment: Equatable, Sendable {
-  let kind: HarnessAgentKind
-  let model: String?
-
-  init(kind: HarnessAgentKind, model: String? = nil) {
-    self.kind = kind
-    self.model = model
-  }
-}
-
 struct HarnessSkillDefinition: Equatable, Sendable {
   let name: String
   let directory: String
@@ -53,7 +42,6 @@ struct HarnessRoleDefinition: Equatable, Sendable {
   let prompt: String
   let allowedSkills: [String]
   let allowedRoles: [String]
-  let assignment: HarnessRoleAssignment?
 
   var name: String { identity.name }
   var source: HarnessRoleSource { identity.source }
@@ -62,14 +50,12 @@ struct HarnessRoleDefinition: Equatable, Sendable {
     identity: HarnessRoleIdentity,
     prompt: String = "",
     allowedSkills: [String] = [],
-    allowedRoles: [String] = [],
-    assignment: HarnessRoleAssignment? = nil
+    allowedRoles: [String] = []
   ) {
     self.identity = identity
     self.prompt = prompt
     self.allowedSkills = allowedSkills
     self.allowedRoles = allowedRoles
-    self.assignment = assignment
   }
 }
 

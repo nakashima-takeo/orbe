@@ -3,9 +3,9 @@ import Foundation
 /// 新規・再開の非同期接続の単一骨格と、接続確立・失敗の確定。
 extension WindowController {
   enum HarnessConnectMode {
-    /// 初回接続。接続前の同期診断で確定した構成・CLI・環境を持つ。
+    /// 初回接続。接続前の同期解決で確定した構成・起動先・環境を持つ。
     case fresh(
-      draft: HarnessDraftConfig, kind: HarnessAgentKind, environment: HarnessDraftEnvironment)
+      draft: HarnessDraftConfig, target: HarnessConnectTarget, environment: HarnessDraftEnvironment)
     case resume(saved: HarnessSavedConversation, customConnector: HarnessResumeConnector?)
 
     var initialBinding: HarnessTabBinding {
@@ -13,6 +13,11 @@ extension WindowController {
       case .fresh(let draft, _, let environment): .fresh(draft: draft, environment: environment)
       case .resume(let saved, _): .saved(saved, failure: nil)
       }
+    }
+
+    var connectingTarget: HarnessConnectTarget? {
+      if case .fresh(_, let target, _) = self { return target }
+      return nil
     }
   }
 
@@ -38,6 +43,7 @@ extension WindowController {
     let conversationId = body.conversationId.uuidString
     body.beginConnectTask(
       initialBinding: mode.initialBinding,
+      connectingTarget: mode.connectingTarget,
       pendingFirstInput: pendingFirstInput
     ) { token in
       Task { @MainActor [weak self, weak tab, weak workspace] in
@@ -115,8 +121,7 @@ extension WindowController {
           recoverUnsentFirstInput: true)
         return
       }
-      let inspection = inspectHarnessWorkspace(
-        settings: settingsStore.effective(override: workspace.settingsOverride))
+      let inspection = inspectHarnessWorkspace(workspace)
       let nextFailure = inspection.refreshFreshDraft(&draft, failure: failure)
       body.failConnectTask(
         token: token,
@@ -136,16 +141,14 @@ extension WindowController {
       let body = tab?.harnessBody, let workspace
     else { return .skip }
     switch mode {
-    case .fresh(let draft, let kind, _):
-      let settings = settingsStore.effective(override: workspace.settingsOverride)
+    case .fresh(let draft, let target, _):
       let options = HarnessHubOptions(
         conversationId: body.conversationId.uuidString,
         cwd: body.cwd,
         workspaceId: workspace.id,
         workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
-        kind: kind,
-        model: draft.explicitModel,
-        defaultModels: settings.harnessDefaultModels,
+        kind: target.kind,
+        model: target.model,
         approvalPolicy: draft.approvalPolicy,
         adapterLauncher: makeHarnessAdapterLauncher(for: workspace)
       )
@@ -198,9 +201,7 @@ extension WindowController {
 
   @MainActor
   private func makeResumeHarnessOptions(for workspace: Workspace) -> HarnessHubResumeOptions {
-    let settings = settingsStore.effective(override: workspace.settingsOverride)
-    return HarnessHubResumeOptions(
-      defaultModels: settings.harnessDefaultModels,
+    HarnessHubResumeOptions(
       adapterLauncher: makeHarnessAdapterLauncher(for: workspace),
       contextWorkspaceId: workspace.id,
       contextWorkspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath

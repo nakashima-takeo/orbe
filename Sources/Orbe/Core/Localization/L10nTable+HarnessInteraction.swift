@@ -170,7 +170,6 @@ extension L10n {
     .harnessModelPopoverStartCustom: ("%@ で「%@」を指定して開始", "Start %@ with “%@”"),
     .harnessModelPopoverDraftCustom: ("%@ で「%@」を指定", "Use %@ with “%@”"),
     .harnessModelPopoverUncached: ("未取得", "Not loaded"),
-    .harnessModelPopoverDefaultBadge: ("既定", "Default"),
     .harnessModelPopoverAdapterMissing: ("未導入", "Not installed"),
     .harnessModelPopoverAdapterError: ("設定エラー", "Setup error"),
     .harnessModelPopoverOpenSettings: ("設定 ›", "Settings ›"),
@@ -188,6 +187,13 @@ extension L10n {
     .harnessModelPopoverBlockedChildren: ("子稼働中は切替不可", "Unavailable while subagents run"),
     .harnessUsageContextHeading: ("コンテキスト", "Context"),
     .harnessUsageQuotaHeading: ("CLI 使用量", "CLI Usage"),
+    .harnessUsageReservedLabel: ("温存", "Reserved"),
+    .harnessUsageReservedInline: ("温存中", "Reserved"),
+    .harnessUsageReserveOnHelp: ("自動選択から外す（温存）", "Exclude from automatic selection (reserve)"),
+    .harnessUsageReserveOffHelp: ("自動選択に戻す", "Return to automatic selection"),
+    .harnessUsageFallbackSettingsHelp: (
+      "優先順・切替しきい値（≥%d%%）", "Priority and switch threshold (≥%d%%)"
+    ),
     .harnessUsageRefresh: ("更新", "Refresh"),
     .harnessUsageActiveTag: ("使用中", "In use"),
     .harnessUsageLoading: ("取得中…", "Loading…"),

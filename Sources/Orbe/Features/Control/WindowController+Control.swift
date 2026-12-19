@@ -278,6 +278,7 @@ extension WindowController: ControlTarget {
       return [
         "min": range.lowerBound, "max": range.upperBound, "step": step, "unit": unit,
       ]
+    case .intChoices(let values, let unit): return ["values": values, "unit": unit]
     case .toggle:
       return ["values": [true, false]]
     case .enumeration(let values, _):
@@ -295,7 +296,6 @@ extension WindowController: ControlTarget {
       return ["placeholders": WorktreePathTemplate.placeholders]
     case .launchCommand(let defaultCommand):
       return ["default": defaultCommand]
-    case .modelName: return ["maxScalars": HarnessCatalogIdentifier.maxModelScalars]
     }
   }
 

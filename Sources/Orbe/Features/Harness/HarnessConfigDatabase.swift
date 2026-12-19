@@ -5,8 +5,7 @@ import SQLite3
 final class HarnessConfigDatabase {
   struct LoadedState {
     let trustRecords: [HarnessTrustKey: HarnessTrustRecord]
-    let globalRoleAssignments: [String: HarnessRoleAssignment]
-    let workspaceRoleAssignments: [UUID: [String: HarnessRoleAssignment]]
+    let fallback: HarnessFallbackConfigState
     let instructions: HarnessConfigInstructionState
   }
 
@@ -30,15 +29,9 @@ final class HarnessConfigDatabase {
   static func verifyAndLoadInitial(_ db: SQLiteDatabase) throws -> LoadedState {
     let database = HarnessConfigDatabase(db)
     let trust = try database.loadAndVerifyTrustRecords()
-    let global = try database.loadAndVerifyGlobalAssignments()
-    let workspace = try database.loadAndVerifyWorkspaceAssignments()
+    let fallback = try database.loadAndVerifyFallbackState()
     let instructions = try database.loadAndVerifyInstructions()
-    return LoadedState(
-      trustRecords: trust,
-      globalRoleAssignments: global,
-      workspaceRoleAssignments: workspace,
-      instructions: instructions
-    )
+    return LoadedState(trustRecords: trust, fallback: fallback, instructions: instructions)
   }
 
   func upsertTrust(_ record: HarnessTrustRecord) throws {
@@ -81,69 +74,17 @@ final class HarnessConfigDatabase {
     return try changesCount() > 0
   }
 
-  func upsertGlobalRoleAssignment(
-    roleName: String, assignment: HarnessRoleAssignment, updatedAt: Date
-  ) throws {
-    try db.run(
-      """
-      INSERT INTO global_role_assignments (role_name, agent, model, updated_at)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(role_name) DO UPDATE SET
-        agent = excluded.agent,
-        model = excluded.model,
-        updated_at = excluded.updated_at
-      """,
-      [
-        .text(roleName),
-        .text(assignment.kind.rawValue),
-        assignment.model.map(SQLiteValue.text) ?? .null,
-        .integer(HarnessConfigPersistence.millis(updatedAt)),
-      ]
-    )
-  }
-
-  func deleteGlobalRoleAssignment(roleName: String) throws -> Bool {
-    try db.run("DELETE FROM global_role_assignments WHERE role_name = ?", [.text(roleName)])
-    return try changesCount() > 0
-  }
-
-  func upsertWorkspaceRoleAssignment(
-    workspaceId: UUID, roleName: String, assignment: HarnessRoleAssignment, updatedAt: Date
-  ) throws {
-    try db.run(
-      """
-      INSERT INTO workspace_role_assignments (workspace_id, role_name, agent, model, updated_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(workspace_id, role_name) DO UPDATE SET
-        agent = excluded.agent,
-        model = excluded.model,
-        updated_at = excluded.updated_at
-      """,
-      [
-        .text(workspaceId.uuidString),
-        .text(roleName),
-        .text(assignment.kind.rawValue),
-        assignment.model.map(SQLiteValue.text) ?? .null,
-        .integer(HarnessConfigPersistence.millis(updatedAt)),
-      ]
-    )
-  }
-
-  func deleteWorkspaceRoleAssignment(workspaceId: UUID, roleName: String) throws -> Bool {
-    try db.run(
-      "DELETE FROM workspace_role_assignments WHERE workspace_id = ? AND role_name = ?",
-      [.text(workspaceId.uuidString), .text(roleName)]
-    )
-    return try changesCount() > 0
-  }
-
   func deleteWorkspaceData(workspaceId: UUID) throws -> Int {
     let idText = SQLiteValue.text(workspaceId.uuidString)
-    try db.run("DELETE FROM workspace_role_assignments WHERE workspace_id = ?", [idText])
-    let assignmentCount = try changesCount()
-    try db.run("DELETE FROM workspace_instructions WHERE workspace_id = ?", [idText])
-    let instructionCount = try changesCount()
-    return assignmentCount + instructionCount
+    var deleted = 0
+    for table in [
+      "workspace_instructions", "workspace_fallback_priorities",
+      "workspace_role_fallback_priorities",
+    ] {
+      try db.run("DELETE FROM \(table) WHERE workspace_id = ?", [idText])
+      deleted += try changesCount()
+    }
+    return deleted
   }
 
   private func loadAndVerifyTrustRecords() throws -> [HarnessTrustKey: HarnessTrustRecord] {
@@ -182,68 +123,6 @@ final class HarnessConfigDatabase {
       records[record.key] = record
     }
     return records
-  }
-
-  private func loadAndVerifyGlobalAssignments() throws -> [String: HarnessRoleAssignment] {
-    var assignments: [String: HarnessRoleAssignment] = [:]
-    _ = try db.select(
-      "SELECT role_name, agent, model, updated_at FROM global_role_assignments",
-      []
-    ) { statement in
-      guard let roleName = statement.text(at: 0),
-        HarnessConfigPersistence.isValidRoleName(roleName),
-        let agentRaw = statement.text(at: 1),
-        let agent = HarnessAgentKind(rawValue: agentRaw),
-        statement.optionalInt64(at: 3) != nil
-      else {
-        throw Self.corrupt("invalid global_role_assignments row")
-      }
-      let model = try Self.decodeOptionalModel(statement, at: 2)
-      guard assignments[roleName] == nil else {
-        throw Self.corrupt("duplicate global_role_assignments role_name")
-      }
-      assignments[roleName] = HarnessRoleAssignment(kind: agent, model: model)
-    }
-    return assignments
-  }
-
-  private func loadAndVerifyWorkspaceAssignments() throws
-    -> [UUID: [String: HarnessRoleAssignment]]
-  {
-    var assignments: [UUID: [String: HarnessRoleAssignment]] = [:]
-    _ = try db.select(
-      "SELECT workspace_id, role_name, agent, model, updated_at FROM workspace_role_assignments",
-      []
-    ) { statement in
-      guard let workspaceId = HarnessConfigPersistence.decodeCanonicalUUID(statement.text(at: 0)),
-        let roleName = statement.text(at: 1),
-        HarnessConfigPersistence.isValidRoleName(roleName),
-        let agentRaw = statement.text(at: 2),
-        let agent = HarnessAgentKind(rawValue: agentRaw),
-        statement.optionalInt64(at: 4) != nil
-      else {
-        throw Self.corrupt("invalid workspace_role_assignments row")
-      }
-      let model = try Self.decodeOptionalModel(statement, at: 3)
-      guard assignments[workspaceId]?[roleName] == nil else {
-        throw Self.corrupt("duplicate workspace_role_assignments key")
-      }
-      assignments[workspaceId, default: [:]][roleName] = HarnessRoleAssignment(
-        kind: agent, model: model)
-    }
-    return assignments
-  }
-
-  private static func decodeOptionalModel(_ statement: SQLiteStatement, at column: Int) throws
-    -> String?
-  {
-    if statement.isNull(at: column) { return nil }
-    guard let model = statement.text(at: column),
-      HarnessConfigPersistence.isValidModel(model)
-    else {
-      throw corrupt("invalid model column")
-    }
-    return model
   }
 
   func changesCount() throws -> Int {

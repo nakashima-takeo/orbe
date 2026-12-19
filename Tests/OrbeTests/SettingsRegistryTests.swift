@@ -18,11 +18,9 @@ final class SettingsRegistryTests: OrbeTestCase {
       (.cursorStyleBlink, "cursor-style-blink"),
       (.theme, "theme"),
       (.defaultAgent, "default-agent"),
-      (.harnessDefaultAgent, "harness-default-agent"),
       (.harnessApprovalPolicy, "harness-approval-policy"),
-      (.harnessDefaultModelClaude, "harness-default-model-claude"),
-      (.harnessDefaultModelCodex, "harness-default-model-codex"),
-      (.harnessDefaultModelAgy, "harness-default-model-agy"),
+      (.harnessFallbackThreshold, "harness-fallback-threshold"),
+      (.harnessFallbackOverage, "harness-fallback-overage"),
       (.agentCommandClaude, "agent-command-claude"),
       (.agentCommandCodex, "agent-command-codex"),
       (.agentCommandAgy, "agent-command-agy"),
@@ -108,19 +106,14 @@ final class SettingsRegistryTests: OrbeTestCase {
     XCTAssertEqual(SettingsRegistry.descriptor(.fontSize).domain.typeName, "int")
     XCTAssertEqual(SettingsRegistry.descriptor(.backgroundBlur).domain.typeName, "bool")
     XCTAssertEqual(SettingsRegistry.descriptor(.theme).domain.typeName, "enum")
-    XCTAssertEqual(SettingsRegistry.descriptor(.harnessDefaultAgent).domain.typeName, "enum")
     XCTAssertEqual(SettingsRegistry.descriptor(.harnessApprovalPolicy).domain.typeName, "enum")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentStateIcons).domain.typeName, "map")
     XCTAssertEqual(SettingsRegistry.descriptor(.worktreeDir).domain.typeName, "string")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandClaude).domain.typeName, "string")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandCodex).domain.typeName, "string")
     XCTAssertEqual(SettingsRegistry.descriptor(.agentCommandAgy).domain.typeName, "string")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.harnessDefaultModelClaude).domain.typeName, "string")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.harnessDefaultModelCodex).domain.typeName, "string")
-    XCTAssertEqual(
-      SettingsRegistry.descriptor(.harnessDefaultModelAgy).domain.typeName, "string")
+    XCTAssertEqual(SettingsRegistry.descriptor(.harnessFallbackThreshold).domain.typeName, "int")
+    XCTAssertEqual(SettingsRegistry.descriptor(.harnessFallbackOverage).domain.typeName, "enum")
     XCTAssertEqual(
       SettingsRegistry.descriptor(.notificationSoundCustomDone).domain.typeName, "map")
   }
@@ -153,10 +146,10 @@ final class SettingsRegistryTests: OrbeTestCase {
         }
       case .drillIn:
         switch d.domain {
-        case .enumeration, .stringMap, .pathTemplate, .launchCommand, .modelName: break
+        case .enumeration, .stringMap, .pathTemplate, .launchCommand, .intChoices: break
         default:
           return XCTFail(
-            "\(d.id): activation=drillIn は domain=enumeration|stringMap|pathTemplate|launchCommand|modelName 必須"
+            "\(d.id): activation=drillIn は domain=enumeration|stringMap|pathTemplate|launchCommand|intChoices 必須"
           )
         }
       }

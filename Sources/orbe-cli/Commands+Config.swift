@@ -13,8 +13,7 @@ import Foundation
 let allConfigKeys = [
   "font-size", "background-opacity", "background-blur", "cursor-style-blink", "theme",
   "font-family", "tab-title-font-family", "emoji-font", "default-agent",
-  "harness-default-agent", "harness-approval-policy",
-  "harness-default-model-claude", "harness-default-model-codex", "harness-default-model-agy",
+  "harness-approval-policy", "harness-fallback-threshold", "harness-fallback-overage",
   "agent-command-claude", "agent-command-codex", "agent-command-agy",
   "harness-adapter-command-claude", "harness-adapter-command-codex",
   "harness-adapter-command-agy", "agent-state-icons",
@@ -51,14 +50,13 @@ let configSetUsage = """
   KEYS: \(allConfigKeys.joined(separator: ", "))
     font-size, background-opacity, notification-sound-volume,
     menubar-notification-duration, automation-run-retention-count,
-    automation-run-retention-days, automation-event-retention-days   integer
+    automation-run-retention-days, automation-event-retention-days,
+    harness-fallback-threshold (100/95/90/85)   integer
     background-blur, cursor-style-blink, notification-sound-enabled,
     notification-sound-custom-waiting-same-as-done, scm-auto-fetch   true/false/on/off/1/0
     theme (auto/light/dark), font-family, tab-title-font-family, emoji-font,
-    default-agent, harness-default-agent (claude/codex/agy),
-    harness-approval-policy (ask/auto/never),
-    harness-default-model-claude, harness-default-model-codex,
-    harness-default-model-agy,
+    default-agent, harness-approval-policy (ask/auto/never),
+    harness-fallback-overage (never/after-plan),
     agent-command-claude, agent-command-codex, agent-command-agy,
     harness-adapter-command-claude, harness-adapter-command-codex,
     harness-adapter-command-agy,

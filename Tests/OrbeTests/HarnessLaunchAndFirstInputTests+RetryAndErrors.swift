@@ -65,8 +65,6 @@ extension HarnessLaunchAndFirstInputTests {
     let missingId = UUID()
     seedSavedConversation(id: savedId, cwd: repo.root, title: "再開対象")
 
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.claude.rawValue
     let wc = try restoreWorkspaces(
       [
         WorkspaceState(
@@ -76,12 +74,12 @@ extension HarnessLaunchAndFirstInputTests {
             .harness(cwd: repo.root, conversationId: savedId),
             .harness(cwd: repo.root, conversationId: missingId),
           ])
-      ],
-      global: global)
+      ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
+    try wc.harnessConfigStore.recordManualAgentSelection(kind: .claude)
 
     let savedTab = wc.current.tabs[1]
     let savedBody = try XCTUnwrap(savedTab.harnessBody)
@@ -108,11 +106,11 @@ extension HarnessLaunchAndFirstInputTests {
     // 3. DB 未発見（.conversationNotFound）の休眠タブ選択 → 接続せず 0 ターン目ドラフトで待機する。
     wc.select(.tab(missingTab))
     pumpMain(until: { missingBody.draftConfig != nil }, ".conversationNotFound 後にドラフトへ着地する")
-    XCTAssertEqual(missingBody.draftConfig?.kind, .claude, "既定 CLI 設定を未明示の初期値に使う")
+    XCTAssertEqual(missingBody.draftConfig?.kind, .claude, "直近の手動選択の CLI を初期値に使う")
     XCTAssertNil(missingBody.connectFailure)
     XCTAssertFalse(missingBody.isConnecting, "空会話の復元は外部プロセスを起動しない")
     XCTAssertNil(wc.harnessHubRegistry.activeHub(for: missingId.uuidString))
-    XCTAssertEqual(missingBody.hostView.streamModel?.screenMode, .draft)
+    XCTAssertEqual(missingBody.hostView.streamModel?.screenMode, .draft(banner: nil))
   }
 
   private struct RawLocalizedError: LocalizedError {
