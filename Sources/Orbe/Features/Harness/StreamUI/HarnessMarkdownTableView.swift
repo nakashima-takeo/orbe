@@ -5,7 +5,45 @@ import SwiftUI
 @MainActor
 @Observable
 final class HarnessTableHoverState {
-  var hoveredRow: Int?
+  struct Cell: Hashable {
+    let row: Int
+    let column: Int
+  }
+
+  private(set) var hoveredRow: Int?
+  @ObservationIgnored private var hoveredCells: Set<Cell> = []
+  @ObservationIgnored private var lastEnteredRow: Int?
+
+  func setHovering(_ hovering: Bool, row: Int, column: Int) {
+    let cell = Cell(row: row, column: column)
+    if hovering {
+      hoveredCells.insert(cell)
+      lastEnteredRow = row
+    } else {
+      hoveredCells.remove(cell)
+    }
+    updateHoveredRow()
+  }
+
+  func clear() {
+    hoveredCells.removeAll()
+    lastEnteredRow = nil
+    if hoveredRow != nil {
+      hoveredRow = nil
+    }
+  }
+
+  private func updateHoveredRow() {
+    let nextRow: Int?
+    if let lastEnteredRow, hoveredCells.contains(where: { $0.row == lastEnteredRow }) {
+      nextRow = lastEnteredRow
+    } else {
+      nextRow = hoveredCells.map(\.row).min()
+    }
+    if hoveredRow != nextRow {
+      hoveredRow = nextRow
+    }
+  }
 }
 
 /// 日本語最小許容幅・water-filling 配分・多列横スクロールを担うネイティブ表 `Layout`。
@@ -223,6 +261,7 @@ struct HarnessMarkdownTableView: View {
               runs: table.rows[rowIndex][col],
               alignment: table.alignments[col],
               rowIndex: rowIndex,
+              columnIndex: col,
               caret: targetCaretCell?.row == rowIndex + 1 && targetCaretCell?.col == col
                 ? caret : nil
             )
@@ -240,6 +279,9 @@ struct HarnessMarkdownTableView: View {
     .clipShape(shape)
     .overlay {
       shape.strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline)
+    }
+    .onDisappear {
+      hoverState.clear()
     }
   }
 
@@ -275,6 +317,7 @@ struct HarnessMarkdownTableView: View {
     runs: [HarnessMarkdownInlineRun],
     alignment: HarnessMarkdownTableAlignment,
     rowIndex: Int,
+    columnIndex: Int,
     caret: HarnessStreamingCaret?
   ) -> some View {
     HarnessMarkdownInlineTextView(
@@ -291,11 +334,10 @@ struct HarnessMarkdownTableView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlignment(for: alignment))
     .contentShape(Rectangle())
     .onHover { hovering in
-      if hovering {
-        hoverState.hoveredRow = rowIndex
-      } else if hoverState.hoveredRow == rowIndex {
-        hoverState.hoveredRow = nil
-      }
+      hoverState.setHovering(hovering, row: rowIndex, column: columnIndex)
+    }
+    .onDisappear {
+      hoverState.setHovering(false, row: rowIndex, column: columnIndex)
     }
   }
 
