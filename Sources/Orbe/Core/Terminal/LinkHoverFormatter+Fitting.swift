@@ -161,7 +161,8 @@ extension LinkHoverFormatter {
     let headBudget = inner * 0.55
     let tailBudget = max(0, inner - headBudget)
     let headCount = takeCount(units, maxCount: units.count, budget: headBudget)
-    let tailCount = takeCount(units.reversed(), maxCount: units.count - headCount, budget: tailBudget)
+    let tailCount = takeCount(
+      units.reversed(), maxCount: units.count - headCount, budget: tailBudget)
     if headCount + tailCount >= units.count { return units }
 
     let keptHead = units[0..<headCount]

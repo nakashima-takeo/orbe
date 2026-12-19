@@ -332,7 +332,8 @@ extension WebFitter {
     let rightTarget =
       after.isEmpty ? 0 : min(afterTotal, max(extra * 0.55, min(extra, 72)))
     let leftTarget = max(0, extra - rightTarget)
-    let leftCount = LinkHoverFormatter.takeCount(beforeU, maxCount: beforeU.count, budget: leftTarget)
+    let leftCount = LinkHoverFormatter.takeCount(
+      beforeU, maxCount: beforeU.count, budget: leftTarget)
     let usedLeft =
       LinkHoverFormatter.totalWidth(beforeU[0..<leftCount])
       + (leftCount < beforeU.count ? ellipsis.width : 0)

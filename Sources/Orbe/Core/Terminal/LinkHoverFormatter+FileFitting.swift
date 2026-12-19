@@ -186,7 +186,9 @@ struct FileFitter {
     }
     let inner = max(0, budget - ellipsis.width - suffixMin)
     appendTruncatedFilename(into: &b, budget: inner)
-    if !suffix.isEmpty, LinkHoverFormatter.pieceWidth(b.pieces, ellipsis: ellipsis) + ellipsis.width <= budget {
+    if !suffix.isEmpty,
+      LinkHoverFormatter.pieceWidth(b.pieces, ellipsis: ellipsis) + ellipsis.width <= budget
+    {
       b.appendEllipsis()
     }
     return b
