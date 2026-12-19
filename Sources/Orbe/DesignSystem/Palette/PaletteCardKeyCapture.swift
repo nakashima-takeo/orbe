@@ -48,23 +48,28 @@ struct PaletteCardKeyCapture: ViewModifier {
     !model.fieldVisible && (!model.isCustomBodyOnly || model.customBodyFocusesCard)
   }
 
-  /// ⌥↑↓（非リピート）は行の並べ替えを先に試し、消費されなければ ⌘ 有無で先頭/末尾ジャンプと 1 行移動を分岐する。
+  /// 並べ替えの受け手を持つパレットの ⌥↑↓ は、押し始めで並べ替えを先に試し、押し続けのリピートは捨てる——並べ替えの
+  /// 後にカーソルだけが流れ、続く ⌥↑↓ で別の行を並べ替えないため。それ以外は ⌘ 有無で先頭/末尾ジャンプと 1 行移動を
+  /// 分岐する。
   private func handleVerticalArrow(_ press: KeyPress) -> KeyPress.Result {
     guard !model.rows.isEmpty else { return .ignored }
     let input = KeyInput(press)
-    let reorders = input.modifiers == [.option] && !input.isRepeat
+    let up: Bool
     switch press.key {
-    case .upArrow:
-      if reorders, model.onOptionUp() { return .handled }
-      if press.modifiers.contains(.command) { model.onJumpTop() } else { model.onUp() }
-      return .handled
-    case .downArrow:
-      if reorders, model.onOptionDown() { return .handled }
-      if press.modifiers.contains(.command) { model.onJumpBottom() } else { model.onDown() }
-      return .handled
-    default:
-      return .ignored
+    case .upArrow: up = true
+    case .downArrow: up = false
+    default: return .ignored
     }
+    if input.modifiers == [.option], let reorder = up ? model.onOptionUp : model.onOptionDown {
+      if input.isRepeat || reorder() { return .handled }
+    }
+    switch (up, input.modifiers.contains(.command)) {
+    case (true, true): model.onJumpTop()
+    case (true, false): model.onUp()
+    case (false, true): model.onJumpBottom()
+    case (false, false): model.onDown()
+    }
+    return .handled
   }
 
   func body(content: Content) -> some View {

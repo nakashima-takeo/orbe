@@ -204,9 +204,10 @@ import SwiftUI
   // MARK: - キー意図（パレットモデルが mode に応じて配線する）
   var onUp: () -> Void = {}
   var onDown: () -> Void = {}
-  /// `⌥↑` / `⌥↓`。true で消費し、false なら通常の 1 行移動として処理する。
-  var onOptionUp: () -> Bool = { false }
-  var onOptionDown: () -> Bool = { false }
+  /// `⌥↑` / `⌥↓` の並べ替え。true で消費し、false なら通常の 1 行移動として処理する。`nil` のパレットは
+  /// `⌥` 付きも通常の 1 行移動にする。設定したパレットでは押し続けのリピートを並べ替えにも移動にも使わない。
+  var onOptionUp: (() -> Bool)?
+  var onOptionDown: (() -> Bool)?
   var onJumpTop: () -> Void = {}
   var onJumpBottom: () -> Void = {}
   var onActivate: () -> Void = {}

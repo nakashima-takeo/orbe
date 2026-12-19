@@ -65,11 +65,21 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
     self.configSnapshot = config
     self.catalog = context.loadFullCatalog(config: config)
     summarySession.update(from: self.catalog.full)
-    // 優先順・温存の変更はファイルを読み直さず、設定 DB のスナップショットだけを取り直して描き直す。
+    // 優先順・温存の変更はファイルを読み直さず、設定 DB のスナップショットだけを取り直して描き直す。外部契機で
+    // 設定 DB が壊れたときは、優先順の編集面を閉じて一覧面へ戻す。
     configObserver = context.configStore.addChangeObserver { [weak self] kind in
-      guard let self, kind == .fallbackPriorities || kind == .reservedPools else { return }
-      self.configSnapshot = self.context.configStore.snapshot()
-      self.host.requestRebuild(refocus: false)
+      guard let self else { return }
+      switch kind {
+      case .fallbackPriorities, .reservedPools:
+        self.configSnapshot = self.context.configStore.snapshot()
+        self.host.requestRebuild(refocus: false)
+      case .databaseFault:
+        guard case .assignment(let roleName, _, let returnTo) = self.page else { return }
+        self.recoverFromBrokenDatabase(message: nil, roleName: roleName, returnTo: returnTo)
+        self.host.requestRebuild(refocus: true)
+      case .manualSelection, .trust:
+        break
+      }
     }
   }
 
@@ -90,7 +100,11 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
       }
       renderAbsentTrust(name: name, recordedDigest: digest, into: palette)
       return nil
-    case .assignment(let role, let scope, _):
+    case .assignment(let role, let scope, let returnTo):
+      guard context.configStore.isAvailable else {
+        recoverFromBrokenDatabase(message: nil, roleName: role, returnTo: returnTo)
+        return render(into: palette)
+      }
       return renderAssignment(roleName: role, scopeTab: scope, into: palette)
     }
   }
@@ -240,8 +254,9 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
     catalog.full.isConfigAvailable && HarnessCatalogIdentifier.isValidRoleName(entry.name)
   }
 
+  /// `message` は書き込みの失敗理由（外部契機の故障では `nil`。一覧面の DB 利用不可の行が示す）。
   func recoverFromBrokenDatabase(
-    message: String, targetTab: ListTab, selection: PendingSelection
+    message: String?, targetTab: ListTab, selection: PendingSelection
   ) {
     reloadCatalog()
     overviewError = message
@@ -254,7 +269,7 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
   }
 
   func recoverFromBrokenDatabase(
-    message: String, roleName: String, returnTo: AssignmentReturnTarget
+    message: String?, roleName: String, returnTo: AssignmentReturnTarget
   ) {
     switch returnTo {
     case .list:

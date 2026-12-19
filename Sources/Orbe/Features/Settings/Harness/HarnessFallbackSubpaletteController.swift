@@ -143,7 +143,8 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
   func handleRight() -> Bool {
     guard !isPickerOpen else { return false }
     switch selectedRow {
-    case .chain(.info), .header, .banner, nil: return false
+    case .chain(.info), .chain(.createOverride), .chain(.clearOverride), .header, .banner, nil:
+      return false
     case .chain, .threshold, .overage:
       handleActivate()
       return true

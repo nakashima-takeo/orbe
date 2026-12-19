@@ -311,7 +311,7 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
     XCTAssertEqual(palette.render.selected, try assignRowIndex(of: .candidate(1), in: ctrl))
 
     // 2. ⌥↑ で並べ替え、候補行の → は置換ピッカーへ潜り Esc で一覧へ戻る。
-    XCTAssertTrue(palette.render.onOptionUp())
+    XCTAssertEqual(palette.render.onOptionUp?(), true)
     XCTAssertEqual(globalChain(), [gpt, opus])
     XCTAssertEqual(palette.render.selected, try assignRowIndex(of: .candidate(0), in: ctrl))
     XCTAssertTrue(palette.render.onRight(), "候補行では → で置換ピッカーへ潜る")

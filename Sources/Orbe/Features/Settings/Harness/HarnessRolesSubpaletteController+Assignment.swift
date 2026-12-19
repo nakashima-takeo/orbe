@@ -122,10 +122,11 @@ extension HarnessRolesSubpaletteController {
     }
   }
 
+  /// `→` は候補の詳細（置換ピッカー）と追加にだけ潜る。上書きの作成・解除は `Enter` だけで実行する。
   func rightArrowAssignmentRow() -> Bool {
-    guard !isAssignmentPickerOpen, let row = selectedAssignmentRow, row != .info else {
-      return false
-    }
+    guard !isAssignmentPickerOpen, let row = selectedAssignmentRow,
+      row != .info, row != .createOverride, row != .clearOverride
+    else { return false }
     assignmentEditor?.activate(row)
     return true
   }

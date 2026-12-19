@@ -78,11 +78,11 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     XCTAssertEqual(global(), [opus, gpt])
     XCTAssertEqual(palette.render.rows[palette.render.selected].label, "gpt-5.4 (codex)")
 
-    XCTAssertTrue(palette.render.onOptionUp())
+    XCTAssertEqual(palette.render.onOptionUp?(), true)
     XCTAssertEqual(global(), [gpt, opus])
     XCTAssertEqual(
       palette.render.rows[palette.render.selected].label, "gpt-5.4 (codex)", "選択が移動先へ追従する")
-    _ = palette.render.onOptionUp()
+    _ = palette.render.onOptionUp?()
     XCTAssertEqual(global(), [gpt, opus], "先頭より上へは動かない")
 
     palette.render.selected = try row("claude-opus-4-6 (claude)", in: palette)
@@ -138,6 +138,76 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     palette.render.onActivate()
     XCTAssertEqual(palette.values.effHarnessFallbackThreshold, .percent95)
     XCTAssertEqual(applied.count, 1, "切替条件は設定 DB によらず書ける")
+  }
+
+  /// 優先順の面の `→` は候補の置換ピッカーと追加にだけ潜り、workspace の上書きの作成・解除は `Enter` だけで実行する。
+  func testRightArrowDoesNotCreateOrClearWorkspaceOverride() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    try store.setGlobalFallbackPriority([opus], scope: .global)
+    let palette = open(context: makeContext(store: store), scope: .workspace)
+    let workspaceChain = { store.snapshot().fallback.workspaceChains[self.workspaceId] }
+
+    palette.render.selected = try row("この workspace で上書き", in: palette)
+    XCTAssertFalse(palette.render.onRight())
+    XCTAssertNil(workspaceChain(), "→ では上書きを作らない")
+    palette.render.onActivate()
+    XCTAssertEqual(workspaceChain(), [opus])
+
+    palette.render.selected = try row("グローバルを継承に戻す", in: palette)
+    XCTAssertFalse(palette.render.onRight())
+    XCTAssertEqual(workspaceChain(), [opus], "→ では上書きを解除しない")
+    palette.render.onActivate()
+    XCTAssertNil(workspaceChain())
+  }
+
+  /// root の集約行は編集中スコープの実効優先順を要約する。global では workspace の上書き（優先順・切替条件）に注記を
+  /// 添えて `⌫` を効かせず、workspace では `⌫` 1 回で優先順と切替条件の上書きをまとめて解除して継承表示へ戻す。
+  func testRootRowSummarizesNotesAndClearsWorkspaceOverridesAtOnce() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    try store.setGlobalFallbackPriority([opus], scope: .global)
+    try store.setGlobalFallbackPriority([gpt, opus], scope: .workspace(workspaceId))
+    var override = SettingsLayer()
+    override[SettingKeys.harnessFallbackThreshold] = .percent90
+    func root(_ scope: SettingsScope) -> SettingsPaletteModel {
+      SettingsPaletteModel(
+        values: ScopedSettingsValues(scope: scope, override: override), fontNames: ["Menlo"],
+        agents: ["claude", "codex", "agy"], localization: LocalizationStore(language: .ja),
+        harnessContext: makeContext(store: store), workspaceId: workspaceId)
+    }
+    let workspaceChain = { store.snapshot().fallback.workspaceChains[self.workspaceId] }
+
+    let global = root(.global)
+    let globalIndex = try XCTUnwrap(global.rootRowIndex(for: .harnessFallback))
+    XCTAssertEqual(global.render.rows[globalIndex].label, "ハーネスのフォールバック  claude")
+    XCTAssertEqual(global.render.rows[globalIndex].detail, "（この WS で上書き）")
+    XCTAssertFalse(global.render.rows[globalIndex].inherited)
+    global.render.selected = globalIndex
+    global.render.onDelete()
+    XCTAssertEqual(workspaceChain(), [gpt, opus], "global スコープの ⌫ は何も解除しない")
+    XCTAssertTrue(global.values.isOverriddenByWorkspace(.harnessFallbackThreshold))
+
+    let workspace = root(.workspace)
+    var applied: [SettingChange] = []
+    workspace.onApply = { change, _ in applied.append(change) }
+    let index = try XCTUnwrap(workspace.rootRowIndex(for: .harnessFallback))
+    XCTAssertEqual(workspace.render.rows[index].label, "ハーネスのフォールバック  codex › claude")
+    XCTAssertFalse(workspace.render.rows[index].inherited)
+    XCTAssertNil(workspace.render.rows[index].detail)
+    workspace.render.selected = index
+    workspace.render.onDelete()
+    XCTAssertNil(workspaceChain(), "優先順の上書きを解除する")
+    XCTAssertFalse(workspace.values.isOverriddenByWorkspace(.harnessFallbackThreshold))
+    XCTAssertEqual(applied.count, 1, "切替条件の上書きも同じ ⌫ で解除する")
+    XCTAssertEqual(workspace.render.rows[index].label, "ハーネスのフォールバック  claude")
+    XCTAssertTrue(workspace.render.rows[index].inherited)
+    XCTAssertEqual(workspace.render.rows[index].detail, "（継承）")
+
+    workspace.render.selected = index
+    workspace.render.onDelete()
+    XCTAssertEqual(applied.count, 1, "上書きが無ければ 2 回目の ⌫ は何もしない")
+    XCTAssertEqual(store.snapshot().fallback.globalChain, [opus], "グローバルの優先順は変えない")
   }
 
   /// root の検索は面の名前に加えて切替条件 2 項目のラベルでも集約行に当たり、Enter でその面へ入る。
