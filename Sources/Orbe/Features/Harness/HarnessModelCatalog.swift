@@ -55,8 +55,6 @@ struct HarnessModelCatalogEntry: Equatable, Sendable, Identifiable {
   let kind: HarnessAgentKind
   let adapterStatus: HarnessAdapterStatus
   let resolvedOptions: HarnessModelCatalogResolvedOptions
-  let defaultModel: String?
-  let isDefaultAgent: Bool
   let isCurrentRoot: Bool
 
   var id: HarnessAgentKind { kind }
@@ -77,8 +75,6 @@ struct HarnessModelCatalogEntry: Equatable, Sendable, Identifiable {
 /// 全 3 CLI（`claude` / `codex` / `agy` 固定順）の統合モデルカタログスナップショット。
 struct HarnessModelCatalogSnapshot: Equatable, Sendable {
   let entries: [HarnessModelCatalogEntry]
-  let configuredDefaultAgent: HarnessAgentKind?
-  let resolvedDefaultAgent: HarnessAgentKind?
 
   func entry(for kind: HarnessAgentKind) -> HarnessModelCatalogEntry {
     if let matched = entries.first(where: { $0.kind == kind }) {
@@ -88,7 +84,7 @@ struct HarnessModelCatalogSnapshot: Equatable, Sendable {
   }
 }
 
-/// 外部プロセスを起動せず、ライブ候補優先・キャッシュ補完・3 CLI アダプタ診断・有効既定を同期統合する。
+/// 外部プロセスを起動せず、ライブ候補優先・キャッシュ補完・3 CLI アダプタ診断を同期統合する。
 enum HarnessModelCatalog {
   static let maxOptions = 200
 
@@ -170,7 +166,6 @@ enum HarnessModelCatalog {
       resolved[kind] = resolveOptions(kind)
     }
     return build(
-      settings: settings,
       adapterStatuses: statuses,
       resolvedOptions: resolved,
       currentRootKind: currentRootKind
@@ -198,39 +193,19 @@ enum HarnessModelCatalog {
 
   /// ファイルシステム非依存の純粋ビルダー。
   static func build(
-    settings: EffectiveSettings,
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus],
     resolvedOptions: [HarnessAgentKind: HarnessModelCatalogResolvedOptions],
     currentRootKind: HarnessAgentKind? = nil
   ) -> HarnessModelCatalogSnapshot {
-    let configuredDefaultAgent = settings[SettingKeys.harnessDefaultAgent].flatMap(
-      HarnessAgentKind.init(rawValue:)
-    )
-    let defaultModels = settings.harnessDefaultModels
-    let statusesByKind: [HarnessAgentKind: HarnessAdapterStatus] = Dictionary(
-      uniqueKeysWithValues: HarnessAgentKind.allCases.map { kind in
-        (kind, adapterStatuses[kind] ?? missingAdapterStatus(for: kind))
-      }
-    )
-    let resolvedDefaultAgent =
-      configuredDefaultAgent
-      ?? HarnessAgentKind.allCases.first { statusesByKind[$0]?.isAvailable == true }
-
     let entries = HarnessAgentKind.allCases.map { kind in
       HarnessModelCatalogEntry(
         kind: kind,
-        adapterStatus: statusesByKind[kind]!,
+        adapterStatus: adapterStatuses[kind] ?? missingAdapterStatus(for: kind),
         resolvedOptions: resolvedOptions[kind] ?? .empty,
-        defaultModel: defaultModels[kind],
-        isDefaultAgent: kind == resolvedDefaultAgent,
         isCurrentRoot: kind == currentRootKind
       )
     }
-    return HarnessModelCatalogSnapshot(
-      entries: entries,
-      configuredDefaultAgent: configuredDefaultAgent,
-      resolvedDefaultAgent: resolvedDefaultAgent
-    )
+    return HarnessModelCatalogSnapshot(entries: entries)
   }
 
   @MainActor

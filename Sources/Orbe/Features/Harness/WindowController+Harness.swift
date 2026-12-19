@@ -32,14 +32,17 @@ extension WindowController {
     MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
   }
 
-  /// アダプタ操作の完了通知、未接続時取得が使うカスタムアダプタコマンドの参照口、`ListModels` が使う
-  /// workspace 別の実効設定を結線する。復元より前に呼び、復元で表示されるハーネスタブの取得にも効かせる。
+  /// アダプタ操作の完了通知、フォールバック判定材料の変更通知、未接続時取得が使うカスタムアダプタコマンドの
+  /// 参照口、`ListModels` と役割あり子の起動判定が使う workspace 別の実効設定を結線する。復元より前に呼び、復元で表示されるハーネスタブの取得にも効かせる。
   func wireHarnessRuntime() {
     MainActor.assumeIsolated {
       harnessAdapterCoordinator.onAdapterAvailable = { [weak self] kind in
         guard let self else { return false }
         self.harnessRuntime.invalidateAdapterConfiguration(for: kind)
         return self.reconcileHarnessTabsAfterChange(.adapterAvailable(kind))
+      }
+      harnessRuntime.onFallbackPolicyChanged = { [weak self] _ in
+        self?.refreshFallbackUnavailableHarnessTabs()
       }
       harnessAdapterCoordinator.onOperationsBecameIdle = { [weak self] in
         guard let self, self.model.settingsPalette == nil else { return }

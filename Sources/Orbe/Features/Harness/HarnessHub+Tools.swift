@@ -175,7 +175,7 @@ extension HarnessHub {
       skillName: input.skill,
       callerRole: parent.roleIdentity
     )
-    let target = resolveChildTarget(role: roleDef, parent: parent)
+    let target = try resolveChildTarget(role: roleDef, parent: parent)
     let seq = allocateSessionSeq()
     let childId = "s\(seq)"
     let child = HarnessSession(
@@ -236,17 +236,32 @@ extension HarnessHub {
     }
   }
 
+  /// 役割の実効優先順（役割専用、無ければ全体）の先頭から最初の利用可能候補で起動する。優先順が空なら呼び出し元を
+  /// 継承し、全候補が使えなければ子を作らずに最短回復時刻と各候補の理由を返す。
   private func resolveChildTarget(
     role: HarnessRoleDefinition, parent: HarnessSession
-  ) -> ResolvedChildTarget {
-    if let assignment = role.assignment {
+  ) throws -> ResolvedChildTarget {
+    let launch = fallbackLaunchContextProvider?()
+    let chain =
+      launch?.config.resolveRoleFallbackPriority(for: role.name, workspaceId: launch?.workspaceId)
+      .effectiveChain ?? []
+    guard let policy = launch?.policy else {
       return ResolvedChildTarget(
-        kind: assignment.kind, model: assignment.model ?? defaultModels[assignment.kind],
-        initialModelMode: assignment.model != nil ? .required : .fallbackToCurrent, assigned: true)
+        kind: parent.kind, model: parent.currentModel, initialModelMode: .fallbackToCurrent,
+        assigned: false)
     }
-    return ResolvedChildTarget(
-      kind: parent.kind, model: parent.currentModel, initialModelMode: .fallbackToCurrent,
-      assigned: false)
+    switch HarnessFallbackResolver.resolveChildLaunch(
+      chain: chain, callerKind: parent.kind, callerModel: parent.currentModel, policy: policy)
+    {
+    case .launch(let kind, let model, let mode, let assigned):
+      return ResolvedChildTarget(
+        kind: kind, model: model, initialModelMode: mode, assigned: assigned)
+    case .allCandidatesUnavailable(let resolution):
+      throw HarnessHubError.toolRejected(
+        message: HarnessMessages.fallbackExhaustedChildError(
+          role: role.name, resolution: resolution, now: policy.now),
+        reason: .fallbackExhausted)
+    }
   }
 
   private func resumeChildAgent(

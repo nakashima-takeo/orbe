@@ -17,6 +17,10 @@ final class HarnessRuntime {
   var effectiveSettingsForWorkspace: @MainActor (UUID) -> EffectiveSettings = { _ in
     EffectiveSettings(SettingsLayer())
   }
+  /// フォールバックの判定材料（優先順・温存・使用量・切替条件・アダプタ構成）の変更リビジョン。
+  let policySignals = HarnessFallbackPolicySignals()
+  /// 判定材料の変更を `WindowController` へ伝える（全候補不可バナーの再評価・開いているパレットの同期）。
+  var onFallbackPolicyChanged: (@MainActor (HarnessFallbackPolicyChangeReason) -> Void)?
   private var adapterPruneTask: Task<Void, Never>?
   private var didStartLaunchPrune = false
 
@@ -47,12 +51,35 @@ final class HarnessRuntime {
         provider: HarnessModelProbeProviderFactory.make(adapterResolver: adapterResolver))
     wireUsageStore()
     wireModelProbeStore()
+    wireFallbackPolicy()
   }
 
   /// アダプタの導入・更新・削除・カスタムコマンド変更を、使用量とモデル候補の取得へ一括で伝える。
   func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
     usageStore.invalidateAdapterConfiguration(for: kind)
     modelProbeStore.invalidateAdapterConfiguration(for: kind)
+    notifyFallbackPolicyChanged(.adapterConfiguration(kind))
+  }
+
+  /// 設定 DB・使用量の変更を判定材料の変更として集約し、会話レジストリへ起動判定と手動選択の記録口を結線する。
+  private func wireFallbackPolicy() {
+    _ = configStore.addChangeObserver { [weak self] kind in
+      switch kind {
+      case .fallbackPriorities, .reservedPools, .databaseFault:
+        self?.notifyFallbackPolicyChanged(.config(kind))
+      case .manualSelection, .trust:
+        break
+      }
+    }
+    _ = usageStore.addChangeObserver { [weak self] kind in
+      self?.notifyFallbackPolicyChanged(.usage(kind))
+    }
+    hubRegistry.fallbackLaunchContextProvider = { [weak self] workspaceId in
+      self?.fallbackLaunchContext(workspaceId: workspaceId)
+    }
+    hubRegistry.onManualModelSelection = { [weak configStore] kind, model in
+      try? configStore?.recordManualSelection(kind: kind, model: model)
+    }
   }
 
   /// 使用量・モデル候補の取得口が参照するカスタムアダプタコマンド（既定の workspace）を差し替える。
@@ -282,12 +309,13 @@ final class HarnessRuntime {
     }
     if let usageTask { _ = try? await HarnessTaskWait.value(of: usageTask) }
     try Task.checkCancellation()
+    let catalog = modelCatalog(settings: settings, currentHub: currentHub)
     let report = HarnessListModelsReport(
       targets: targets,
-      catalog: modelCatalog(settings: settings, currentHub: currentHub),
+      catalog: catalog,
       quotas: usageStore.quota(for:),
       fetchErrors: fetchErrors,
-      now: usageStore.now())
+      policy: fallbackPolicyContext(settings: settings, adapterStatuses: catalog.adapterStatuses))
     return try report.encodedJSON()
   }
 }

@@ -25,7 +25,6 @@ extension HarnessCatalogResolver {
   private struct RoleAppendOptions {
     let isActive: Bool
     let status: HarnessOverrideStatus
-    let assignment: HarnessResolvedRoleAssignment
     let overridesUser: Bool
     let recordIdentityReason: Bool
     let includeFull: Bool
@@ -174,8 +173,6 @@ extension HarnessCatalogResolver {
       let repoActive = repo?.evaluated?.isUsable ?? false
       let userActive = !repoActive && (user?.isUsable ?? false)
       let hasBoth = repo != nil && user != nil
-      let assignment = context.config.resolveRoleAssignment(
-        for: name, workspaceId: context.input.workspaceId)
 
       switch repo {
       case .evaluated(let entry):
@@ -183,7 +180,7 @@ extension HarnessCatalogResolver {
           for: .repository, repoUsable: repoActive, userValid: user?.validity == .valid,
           hasBoth: hasBoth)
         let options = RoleAppendOptions(
-          isActive: repoActive, status: status, assignment: assignment,
+          isActive: repoActive, status: status,
           overridesUser: hasBoth, recordIdentityReason: !repoActive, includeFull: includeFull)
         recordRoleEntry(entry, options: options, context: context, into: &result)
       case .unverified(let repoName, let reason):
@@ -198,7 +195,7 @@ extension HarnessCatalogResolver {
           for: .user, repoUsable: repoActive, userValid: user.validity == .valid,
           hasBoth: hasBoth)
         let options = RoleAppendOptions(
-          isActive: userActive, status: status, assignment: assignment,
+          isActive: userActive, status: status,
           overridesUser: false, recordIdentityReason: !userActive && user.validity == .invalid,
           includeFull: includeFull)
         recordRoleEntry(user, options: options, context: context, into: &result)
@@ -236,8 +233,7 @@ extension HarnessCatalogResolver {
           validity: entry.validity, diagnostics: entry.diagnostics, isActive: options.isActive,
           canTrust: canTrust, overrideStatus: options.status,
           resolvedSkills: fullRefs.resolvedSkills, heldSkills: fullRefs.heldSkills,
-          resolvedRoles: fullRefs.resolvedRoles, heldRoles: fullRefs.heldRoles,
-          assignmentResolution: options.assignment
+          resolvedRoles: fullRefs.resolvedRoles, heldRoles: fullRefs.heldRoles
         ))
     }
     if options.isActive, let description = entry.raw.description, let body = entry.raw.body {
@@ -247,7 +243,7 @@ extension HarnessCatalogResolver {
         HarnessRuntimeRole(
           definition: HarnessRoleDefinition(
             identity: identity, prompt: body, allowedSkills: entry.raw.allowedSkills,
-            allowedRoles: entry.raw.allowedRoles, assignment: options.assignment.assignment
+            allowedRoles: entry.raw.allowedRoles
           ),
           description: description, overridesUser: options.overridesUser,
           resolvedSkills: runtimeRefs.resolvedSkills, resolvedRoles: runtimeRefs.resolvedRoles,

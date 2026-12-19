@@ -57,12 +57,15 @@ extension HarnessTabBody {
   }
 
   /// 初回接続中の中断。接続を取り消し、未送信の初回入力を入力欄へ戻し、接続中に変わった設定・環境
-  /// （`inspection`）を未明示の項目へ反映してドラフトへ戻す。
+  /// （`inspection`）を未解決の CLI と未明示の承認ポリシーへ反映してドラフトへ戻す。
   @MainActor
   func cancelFreshConnect(refreshedBy inspection: HarnessWorkspaceInspection? = nil) {
     guard !isClosed, isConnecting, case .fresh(var draft, let currentEnvironment, _) = binding
     else { return }
-    inspection?.applyImplicit(to: &draft)
+    if let inspection {
+      draft.fillUnresolvedKind(inspection.firstAvailableKind)
+      draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
+    }
     let nextBinding = HarnessTabBinding.fresh(
       draft: draft, environment: inspection?.environment ?? currentEnvironment, failure: nil)
     batchProjection {
@@ -87,7 +90,7 @@ extension HarnessTabBody {
     binding = .fresh(draft: draft, environment: environment, failure: nextFailure)
   }
 
-  /// 設定・アダプタ変更によるドラフト環境と未明示項目の更新。`refresh` は構成の未明示項目を更新し、
+  /// 設定・アダプタ変更によるドラフト環境と未解決・未明示項目の更新。`refresh` は構成を更新し、
   /// 現在の失敗を受け取って次の失敗（`nil` で解除）を返す。
   @MainActor
   func updateDraftEnvironment(

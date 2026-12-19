@@ -222,6 +222,41 @@ enum HarnessMessages {
   static let agentSkillRequiresRoleError =
     "Agent ツールの skill は role 指定時のみ併用できます。"
 
+  /// 役割の優先順に利用可能な候補が無いときの `Agent` の拒否理由（最短回復時刻と各候補の不採用理由）。
+  static func fallbackExhaustedChildError(
+    role: String, resolution: HarnessChainResolution, now: Date
+  ) -> String {
+    let recovery = resolution.earliestRecoveryAt
+      .flatMap { HarnessUsagePresentation.formatResetRemaining(resetsAt: $0, now: now) }
+    var lines = [
+      "役割「\(role)」のフォールバック優先順に利用可能な候補がないため、子エージェントを起動できません"
+        + (recovery.map { "（最短回復 \($0)）。" } ?? "。")
+    ]
+    for (index, pair) in zip(resolution.chain, resolution.evaluations).enumerated() {
+      let reason = fallbackUnavailableReason(pair.1, now: now)
+      lines.append("\(index + 1). \(pair.0.kind.rawValue)/\(pair.0.model) — \(reason)")
+    }
+    return lines.joined(separator: "\n")
+  }
+
+  private static func fallbackUnavailableReason(
+    _ evaluation: HarnessCandidateEvaluation, now: Date
+  ) -> String {
+    switch evaluation.unavailability {
+    case .adapterUnavailable(let error):
+      return error.isMissingAdapter ? "ACP アダプタ未導入" : "ACP アダプタの設定エラー"
+    case .reserved:
+      return "温存中"
+    case .quotaReached(let pools, let isHardLimit, let recoveryAt, _):
+      let window = pools.first.map { $0.fiveHour != nil ? "5h" : "7d" } ?? "従量課金枠"
+      let state = isHardLimit ? "上限" : "しきい値到達"
+      let remaining = HarnessUsagePresentation.formatResetRemaining(resetsAt: recoveryAt, now: now)
+      return "\(window) \(state)" + (remaining.map { "（\($0)）" } ?? "")
+    case nil:
+      return "利用可能"
+    }
+  }
+
   static func initialConnectFailedChildError(childId: String) -> String {
     "子セッション \(childId) は初回接続に失敗しており継続できません。role を指定して新規起動してください。"
   }

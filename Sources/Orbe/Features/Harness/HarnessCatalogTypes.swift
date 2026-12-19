@@ -162,7 +162,6 @@ struct HarnessRoleCatalogEntry: Equatable, Sendable {
   let heldSkills: [HarnessHeldReference]
   let resolvedRoles: [HarnessResolvedReference]
   let heldRoles: [HarnessHeldReference]
-  let assignmentResolution: HarnessResolvedRoleAssignment
 
   var name: String { identity.name }
   var source: HarnessRoleSource { identity.source }

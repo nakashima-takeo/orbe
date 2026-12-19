@@ -16,7 +16,8 @@ extension HarnessHub {
 
   func handoffRoot(
     to targetKind: HarnessAgentKind,
-    model selection: HarnessHandoffModelSelection
+    model selection: HarnessHandoffModelSelection,
+    origin: HarnessModelSwitchOrigin
   ) async -> HarnessParentHandoffResult {
     guard !Task.isCancelled else { return .rejected(Self.handoffCancelledMessage) }
     guard !closing else { return .rejected(HarnessParentHandoffBlocker.closing.message) }
@@ -40,9 +41,8 @@ extension HarnessHub {
         return .rejected("モデル「\(safe)」は指定できない形式です。")
       }
       (initialModel, initialModelMode) = (raw, .required)
-    case .defaultModel(let raw):
-      let valid = raw.flatMap { HarnessCatalogIdentifier.isValidModelName($0) ? $0 : nil }
-      (initialModel, initialModelMode) = (valid, .fallbackToCurrent)
+    case .cliDefault:
+      (initialModel, initialModelMode) = (nil, .fallbackToCurrent)
     }
 
     let attempt: HandoffAttempt
@@ -72,7 +72,14 @@ extension HarnessHub {
     } catch {
       outcome = .failure(error)
     }
-    return await finishHandoff(attempt, outcome: outcome)
+    let result = await finishHandoff(attempt, outcome: outcome)
+    if origin == .manual, case .switched(let kind, let model) = result {
+      switch selection {
+      case .explicit: onManualModelSelection?(kind, model)
+      case .cliDefault: onManualModelSelection?(kind, nil)
+      }
+    }
+    return result
   }
 
   /// 引き継ぎ文脈の抽出から新接続の起動・登録までを `await` を挟まず行う（`withConnectionContext` 内）。

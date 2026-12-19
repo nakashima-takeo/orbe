@@ -16,9 +16,11 @@ extension WindowController {
 
     let actions = makeHarnessStreamActions(for: tab)
     let streamModel = MainActor.assumeIsolated {
-      HarnessStreamModel(
+      let model = HarnessStreamModel(
         body: body, actions: actions, localization: localization,
         usageStore: harnessRuntime.usageStore)
+      model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
+      return model
     }
     body.onChange = { [weak streamModel] change in
       MainActor.assumeIsolated { streamModel?.handleBodyChange(change) }
@@ -134,5 +136,32 @@ extension WindowController {
       deliver(notification)
     }
     refreshChrome()
+  }
+
+  /// タブが属する workspace の実効の切替条件と、設定 DB の温存を読む口。
+  @MainActor
+  func makeHarnessFallbackPolicyReader(for tab: WorkspaceTab) -> HarnessFallbackPolicyReader {
+    let configStore = harnessConfigStore
+    return HarnessFallbackPolicyReader(
+      signals: harnessRuntime.policySignals,
+      readConditions: { [weak self, weak tab] in
+        guard let self, let tab else { return .defaults }
+        let settings = self.harnessTabSettings(for: tab)
+        return HarnessFallbackConditions(
+          threshold: settings.harnessFallbackThreshold,
+          overagePolicy: settings.harnessFallbackOverage)
+      },
+      reservedPools: { [weak configStore] in
+        guard let configStore, configStore.isAvailable else { return [] }
+        return configStore.reservedPools
+      },
+      canEditReserve: { [weak configStore] in configStore?.isAvailable ?? false },
+      setReserved: { [weak configStore] reserved, pool in
+        try? configStore?.setPoolReserved(reserved, kind: pool.kind, poolId: pool.poolId)
+      },
+      openSettings: { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        self.openHarnessFallbackSettings(for: tab)
+      })
   }
 }

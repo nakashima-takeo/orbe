@@ -110,6 +110,12 @@ enum HarnessHubEvent: Equatable {
   case fatal(String)
 }
 
+/// モデル切替の起点。手動の切替だけを直近手動選択として記憶する。
+enum HarnessModelSwitchOrigin: Equatable, Sendable {
+  case manual
+  case automatic
+}
+
 enum HarnessSetModelResult: Equatable, Sendable {
   case switched(String)
   case rejected(String)
@@ -142,7 +148,6 @@ struct HarnessHubOptions {
   let workspaceRootPath: String?
   let kind: HarnessAgentKind
   let model: String?
-  let defaultModels: [HarnessAgentKind: String]
   let approvalPolicy: HarnessApprovalPolicy
   let adapterLauncher: HarnessAdapterLauncher
   let contextProvider: HarnessContextProvider?
@@ -161,7 +166,6 @@ struct HarnessHubOptions {
     workspaceRootPath: String? = nil,
     kind: HarnessAgentKind,
     model: String? = nil,
-    defaultModels: [HarnessAgentKind: String] = [:],
     approvalPolicy: HarnessApprovalPolicy = .auto,
     adapterLauncher: @escaping HarnessAdapterLauncher,
     contextProvider: HarnessContextProvider? = nil,
@@ -179,7 +183,6 @@ struct HarnessHubOptions {
     self.workspaceRootPath = workspaceRootPath
     self.kind = kind
     self.model = model
-    self.defaultModels = defaultModels
     self.approvalPolicy = approvalPolicy
     self.adapterLauncher = adapterLauncher
     self.contextProvider = contextProvider
@@ -206,7 +209,6 @@ struct HarnessHubOptions {
       workspaceRootPath: workspaceRootPath,
       kind: kind,
       model: model,
-      defaultModels: defaultModels,
       approvalPolicy: approvalPolicy,
       adapterLauncher: adapterLauncher,
       contextProvider: contextProvider,
@@ -223,7 +225,6 @@ struct HarnessHubOptions {
 
 struct HarnessHubResumeOptions {
   let model: String?
-  let defaultModels: [HarnessAgentKind: String]
   let adapterLauncher: HarnessAdapterLauncher
   let contextProvider: HarnessContextProvider?
   let contextWorkspaceId: UUID?
@@ -238,7 +239,6 @@ struct HarnessHubResumeOptions {
 
   init(
     model: String? = nil,
-    defaultModels: [HarnessAgentKind: String] = [:],
     adapterLauncher: @escaping HarnessAdapterLauncher,
     contextProvider: HarnessContextProvider? = nil,
     contextWorkspaceId: UUID? = nil,
@@ -252,7 +252,6 @@ struct HarnessHubResumeOptions {
     onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil
   ) {
     self.model = model
-    self.defaultModels = defaultModels
     self.adapterLauncher = adapterLauncher
     self.contextProvider = contextProvider
     self.contextWorkspaceId = contextWorkspaceId

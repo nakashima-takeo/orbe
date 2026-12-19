@@ -17,6 +17,9 @@ struct HarnessListModelsReport: Encodable, Equatable {
     let id: String
     let name: String
     let poolIds: [String]
+    let available: Bool
+    let reserved: Bool
+    let thresholdReached: Bool
     let exhausted: Bool
   }
 
@@ -24,6 +27,7 @@ struct HarnessListModelsReport: Encodable, Equatable {
     let state: String
     let updatedAt: Date?
     let pools: [Pool]
+    let reservedPoolIds: [String]
     let overage: Overage?
   }
 
@@ -32,7 +36,14 @@ struct HarnessListModelsReport: Encodable, Equatable {
     let label: String?
     let fiveHour: Window?
     let weekly: Window?
+    let reserved: Bool
+    let thresholdReached: Bool
     let exhausted: Bool
+  }
+
+  struct Policy: Encodable, Equatable {
+    let thresholdPercent: Int
+    let overage: String
   }
 
   struct Window: Encodable, Equatable {
@@ -62,6 +73,7 @@ struct HarnessListModelsReport: Encodable, Equatable {
     let status: String?
   }
 
+  let policy: Policy
   let clis: [CLI]
 
   init(
@@ -69,8 +81,11 @@ struct HarnessListModelsReport: Encodable, Equatable {
     catalog: HarnessModelCatalogSnapshot,
     quotas: (HarnessAgentKind) -> HarnessCLIQuota,
     fetchErrors: [HarnessAgentKind: String],
-    now: Date
+    policy context: HarnessFallbackPolicyContext
   ) {
+    let now = context.now
+    policy = Policy(
+      thresholdPercent: context.threshold.rawValue, overage: context.overagePolicy.rawValue)
     clis = targets.map { kind in
       let entry = catalog.entry(for: kind)
       let quota = quotas(kind)
@@ -84,14 +99,19 @@ struct HarnessListModelsReport: Encodable, Equatable {
         modelSource: Self.sourceName(entry.optionSource),
         currentModel: entry.currentModel,
         models: entry.options.map { option in
-          Model(
+          let evaluation = HarnessFallbackEvaluator.evaluate(
+            kind: kind, model: option.value, policy: context)
+          return Model(
             id: option.value,
             name: option.displayName,
-            poolIds: quota.applicablePools(forModel: option.value, at: now).map(\.id),
-            exhausted: quota.exhaustionSummary(forModel: option.value, at: now).isExhausted)
+            poolIds: evaluation.applicablePools.map(\.id),
+            available: evaluation.isUsable,
+            reserved: evaluation.isReserved,
+            thresholdReached: evaluation.isThresholdReached,
+            exhausted: evaluation.isHardExhausted)
         },
         fetchError: fetchErrors[kind],
-        quota: Self.quota(quota, now: now))
+        quota: Self.quota(quota, kind: kind, context: context))
     }
   }
 
@@ -111,7 +131,11 @@ struct HarnessListModelsReport: Encodable, Equatable {
     }
   }
 
-  private static func quota(_ quota: HarnessCLIQuota, now: Date) -> Quota {
+  private static func quota(
+    _ quota: HarnessCLIQuota, kind: HarnessAgentKind, context: HarnessFallbackPolicyContext
+  ) -> Quota {
+    let reservedPoolIds = context.reservedPools.filter { $0.kind == kind }.map(\.poolId)
+      .sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
     let state: String =
       switch quota.state {
       case .idle: "idle"
@@ -122,11 +146,15 @@ struct HarnessListModelsReport: Encodable, Equatable {
     return Quota(
       state: state,
       updatedAt: quota.updatedAt,
-      pools: quota.activePools(at: now).map { pool in
+      pools: quota.activePools(at: context.now).map { pool in
         Pool(
           poolId: pool.id, label: pool.label, fiveHour: pool.fiveHour.map(window),
-          weekly: pool.weekly.map(window), exhausted: pool.isExhausted)
+          weekly: pool.weekly.map(window),
+          reserved: reservedPoolIds.contains(pool.id),
+          thresholdReached: pool.reaches(threshold: context.threshold),
+          exhausted: pool.isExhausted)
       },
+      reservedPoolIds: reservedPoolIds,
       overage: quota.overage.map(overage))
   }
 
