@@ -1,7 +1,8 @@
 import Foundation
 
-/// 実体化済み会話の別 CLI 親ハンドオフで、新親の初回 `session/new` のシステムプロンプトへ 1 回だけ追記する引き継ぎ文脈。
-/// LLM を呼ばず、Orbe の正本履歴から変更ファイル・継続可能な直接子・直近ターンを決定論的に抽出する。
+/// 実体化済み会話のセッション内ハンドオフ（親 `s1`・子 `sN` の別 CLI への世代交代）で、新世代の初回 `session/new` の
+/// システムプロンプトへ 1 回だけ追記する引き継ぎ文脈。LLM を呼ばず、対象セッションのサブツリーの正本履歴から
+/// 変更ファイル・継続可能な直接子・直近ターンを決定論的に抽出する（親・兄弟の履歴は混ぜない）。
 /// 出力はタグ外の信頼済みヘッダと、128-bit ノンス付き境界タグで囲んだ無害化データ本文からなり、全体で 24 KiB 以下に収まる。
 @MainActor
 struct HarnessHandoffContext {
@@ -11,13 +12,20 @@ struct HarnessHandoffContext {
   static let maxResumableChildren = 16
   static let maxRecentTurns = 6
   static let maxSectionBytes = 4_096
+  static let maxInProgressSteps = 6
 
   struct Source {
-    let sessions: [HarnessSession]
+    let target: HarnessSession
+    /// `target` とその子孫（`target` を先頭に seq 昇順）。
+    let subtreeSessions: [HarnessSession]
     let cwd: String
     let contextProvider: HarnessContextProvider
     let fromKind: HarnessAgentKind
     let fromModel: String?
+    /// 対象の正本のうち文脈に使う先頭件数（冒頭で枠切れしたターンを再投入するとき、そのターンを除く）。
+    var targetEntryLimit: Int?
+    /// 末尾の未完ターンを途中から引き継ぐ（実行済みのステップを要約して添える）。
+    var inProgressTurnHint = false
   }
 
   let promptBlock: String?
@@ -32,29 +40,32 @@ struct HarnessHandoffContext {
     _ source: Source,
     boundaryGenerator: () -> String = HarnessMessages.defaultBoundary
   ) -> HarnessHandoffContext {
-    guard let root = source.sessions.first else {
-      return HarnessHandoffContext(
-        promptBlock: nil, recentTurnCount: 0, changedFiles: [], totalChangedFileCount: 0,
-        resumableChildren: [], totalResumableChildCount: 0)
-    }
-    let rootEntries = HarnessTranscript.applyToolContents(root.transcript.committed)
-    let anchors = childAnchors(in: rootEntries)
+    let target = source.target
+    let committed = target.transcript.committed
+    let limited = source.targetEntryLimit.map { Array(committed.prefix(max(0, $0))) } ?? committed
+    let targetEntries = HarnessTranscript.applyToolContents(limited)
+    let anchors = childAnchors(in: targetEntries)
     let files = collectChangedFiles(
-      sessions: source.sessions, rootEntries: rootEntries, anchors: anchors, cwd: source.cwd)
+      target: target, sessions: source.subtreeSessions, targetEntries: targetEntries,
+      anchors: anchors, cwd: source.cwd)
     let children = collectResumableChildren(
-      root: root, sessions: source.sessions, provider: source.contextProvider)
+      target: target, sessions: source.subtreeSessions, provider: source.contextProvider)
     let childBlocks = children.selected.map { child in
       ChildBlock(
         entry: child.entry,
-        excerpt: latestReport(of: child.session, rootEntries: rootEntries))
+        excerpt: latestReport(of: child.session, targetEntries: targetEntries))
     }
-    let turns = Array(splitTurns(rootEntries).suffix(maxRecentTurns))
+    var turns = Array(splitTurns(targetEntries).suffix(maxRecentTurns))
+    if source.inProgressTurnHint, let last = turns.indices.last, turns[last].status == nil {
+      turns[last].isInProgress = true
+    }
     let rendered = render(
       HandoffParts(
         files: files.selected, totalFiles: files.total, children: childBlocks,
         totalChildren: children.total, turns: turns),
-      fromKind: source.fromKind,
-      fromModel: source.fromModel,
+      header: HeaderFacts(
+        targetId: target.isRoot ? nil : target.id, fromKind: source.fromKind,
+        fromModel: source.fromModel),
       boundaryGenerator: boundaryGenerator
     )
     return HarnessHandoffContext(
@@ -77,10 +88,10 @@ struct HarnessHandoffContext {
     let newText: String
   }
 
-  /// 親 `s1` の正本上で、直接子ごとに最後に活動した位置（起動・続行・報告・質問）。
-  private static func childAnchors(in rootEntries: [HarnessEntry]) -> [String: Int] {
+  /// 対象セッションの正本上で、直接子ごとに最後に活動した位置（起動・続行・報告・質問）。
+  private static func childAnchors(in targetEntries: [HarnessEntry]) -> [String: Int] {
     var anchors: [String: Int] = [:]
-    for (index, entry) in rootEntries.enumerated() {
+    for (index, entry) in targetEntries.enumerated() {
       switch entry {
       case .agentStarted(let info):
         anchors[info.child] = index
@@ -100,17 +111,20 @@ struct HarnessHandoffContext {
   }
 
   private static func collectChangedFiles(
+    target: HarnessSession,
     sessions: [HarnessSession],
-    rootEntries: [HarnessEntry],
+    targetEntries: [HarnessEntry],
     anchors: [String: Int],
     cwd: String
   ) -> (selected: [HarnessHandoffChangedFile], total: Int) {
     var records: [DiffRecord] = []
     for session in sessions {
+      let isTarget = session === target
       let entries =
-        session.isRoot
-        ? rootEntries : HarnessTranscript.applyToolContents(session.transcript.committed)
-      let anchor = session.isRoot ? nil : (anchors[directChildId(of: session)] ?? -1)
+        isTarget
+        ? targetEntries : HarnessTranscript.applyToolContents(session.transcript.committed)
+      let anchor =
+        isTarget ? nil : (anchors[directChildId(of: session, under: target)] ?? -1)
       for (entryIndex, entry) in entries.enumerated() {
         guard case .tool(let tool) = entry, tool.status == .completed else { continue }
         for (contentIndex, content) in tool.content.enumerated() {
@@ -164,10 +178,12 @@ struct HarnessHandoffContext {
     }
   }
 
-  /// 親 `s1` 直下の祖先（自身が直接子ならその ID）。
-  private static func directChildId(of session: HarnessSession) -> String {
+  /// 対象セッション直下の祖先（自身が直接子ならその ID）。
+  private static func directChildId(
+    of session: HarnessSession, under target: HarnessSession
+  ) -> String {
     var cursor = session
-    while let parent = cursor.parent, !parent.isRoot {
+    while let parent = cursor.parent, parent !== target {
       cursor = parent
     }
     return cursor.id
@@ -193,19 +209,28 @@ struct HarnessHandoffContext {
     let entry: HarnessHandoffResumableChild
   }
 
+  /// 対象の直接子のうち続行できるもの。役割ありの子は対象の役割から見た現時点の定義で検証し、役割なしの子は
+  /// そのまま続行できるとみなす。
   private static func collectResumableChildren(
-    root: HarnessSession,
+    target: HarnessSession,
     sessions: [HarnessSession],
     provider: HarnessContextProvider
   ) -> (selected: [ResumableChild], total: Int) {
     let resumable = sessions.compactMap { child -> ResumableChild? in
-      guard child.parentId == root.id, !child.isInitialConnectFailure,
-        child.agentSessionId?.isEmpty == false, let identity = child.roleIdentity,
-        case .available(let definition) = provider.resolveRoleForResume(identity, callerRole: nil),
-        definition.identity == identity
+      guard child.parentId == target.id, !child.isInitialConnectFailure,
+        child.agentSessionId?.isEmpty == false
       else { return nil }
-      let role = HarnessTextSanitizer.sanitizeTitle(identity.name)
-      guard !role.isEmpty else { return nil }
+      var role: String?
+      if let identity = child.roleIdentity {
+        guard
+          case .available(let definition) = provider.resolveRoleForResume(
+            identity, callerRole: target.roleIdentity),
+          definition.identity == identity
+        else { return nil }
+        let sanitized = HarnessTextSanitizer.sanitizeTitle(identity.name)
+        guard !sanitized.isEmpty else { return nil }
+        role = sanitized
+      }
       return ResumableChild(
         session: child,
         entry: HarnessHandoffResumableChild(
@@ -217,10 +242,11 @@ struct HarnessHandoffContext {
     return (selected, resumable.count)
   }
 
-  /// 親へ届いた最新の完了・失敗報告。無ければ子の最終ターンの最終応答。
-  private static func latestReport(of child: HarnessSession, rootEntries: [HarnessEntry]) -> String
-  {
-    for entry in rootEntries.reversed() {
+  /// 対象へ届いた最新の完了・失敗報告。無ければ子の最終ターンの最終応答。
+  private static func latestReport(
+    of child: HarnessSession, targetEntries: [HarnessEntry]
+  ) -> String {
+    for entry in targetEntries.reversed() {
       guard case .delivered(let items) = entry else { continue }
       if let item = items.last(where: {
         isChildReport($0.kind)
@@ -249,10 +275,12 @@ struct HarnessHandoffContext {
     var items: [HarnessDeliveredItem]
     var body: [HarnessEntry] = []
     var status: String?
+    /// 枠切れで途中から引き継ぐ未完ターン。
+    var isInProgress = false
   }
 
-  /// 親の正本を `.delivered` 起点でターンに分ける（終端は `.outcome` / `.cancelled` または次の `.delivered`）。
-  private static func splitTurns(_ rootEntries: [HarnessEntry]) -> [Turn] {
+  /// 対象の正本を `.delivered` 起点でターンに分ける（終端は `.outcome` / `.cancelled` または次の `.delivered`）。
+  private static func splitTurns(_ targetEntries: [HarnessEntry]) -> [Turn] {
     var turns: [Turn] = []
     var current: Turn?
     func close(status: String?) {
@@ -261,14 +289,14 @@ struct HarnessHandoffContext {
       turns.append(turn)
       current = nil
     }
-    for entry in rootEntries {
+    for entry in targetEntries {
       switch entry {
       case .delivered(let items):
         close(status: nil)
         current = Turn(items: items)
       case .cancelled, .outcome(.cancelled):
         close(status: "[中断]")
-      case .outcome(.failed(let reason, _)):
+      case .outcome(.failed(let reason, _, _)):
         close(status: "[失敗: \(HarnessTextSanitizer.sanitizeTitle(reason))]")
       case .outcome:
         close(status: nil)
@@ -314,7 +342,7 @@ struct HarnessHandoffContext {
     case .childFailed: "子報告（失敗）"
     case .childQuestion: "子からの質問"
     case .notice: "通知"
-    case .fromParent: nil
+    case .fromParent: "親セッションからの指示"
     }
   }
 }

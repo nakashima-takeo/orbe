@@ -9,10 +9,17 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
   case formatCount(L10nKey, Int)
   case plural(count: Int, one: L10nKey, other: L10nKey)
   case formatGroupProgress(L10nKey, String, Int, Int)
+  case formatStrings(L10nKey, [String])
   case joined(separator: String, [HarnessDisplayText])
   case adapterError(HarnessAdapterError)
+  /// 残り時間を描画時刻から求める文言（`format` は残り時間 1 つを受ける。`resetsAt` を過ぎていれば `elapsed`）。
+  case remaining(resetsAt: Date, format: L10nKey, elapsed: HarnessDisplayText)
 
   func resolve(with localization: LocalizationStore) -> String {
+    resolve(with: localization, now: Date())
+  }
+
+  func resolve(with localization: LocalizationStore, now: Date) -> String {
     switch self {
     case .raw(let text):
       text
@@ -28,11 +35,26 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
       localization.plural(count, one: one, other: other)
     case .formatGroupProgress(let key, let group, let done, let total):
       localization.format(key, group, done, total)
+    case .formatStrings(let key, let values):
+      String(format: localization.string(key), arguments: values)
     case .joined(let separator, let parts):
-      parts.map { $0.resolve(with: localization) }.filter { !$0.isEmpty }.joined(
+      parts.map { $0.resolve(with: localization, now: now) }.filter { !$0.isEmpty }.joined(
         separator: separator)
     case .adapterError(let error):
       error.localizedMessage(localization.language)
+    case .remaining(let resetsAt, let format, let elapsed):
+      HarnessUsagePresentation.formatResetRemaining(resetsAt: resetsAt, now: now).map {
+        localization.format(format, $0)
+      } ?? elapsed.resolve(with: localization, now: now)
+    }
+  }
+
+  /// 描画時刻で文言が変わるか（残り時間を含むか）。
+  var dependsOnTime: Bool {
+    switch self {
+    case .remaining: true
+    case .joined(_, let parts): parts.contains(where: \.dependsOnTime)
+    default: false
     }
   }
 }
@@ -47,6 +69,8 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
   let model: String?
   let state: HarnessSessionState
   let isConnected: Bool
+  /// 回復待ちの写し（待っていなければ `nil`）。
+  let recoveryWait: HarnessRecoveryWaitSnapshot?
 
   var isSuspended: Bool {
     HarnessSessionPresentation.isSuspended(state: state, isConnected: isConnected)
@@ -61,7 +85,8 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     roleSource: HarnessRoleSource?,
     model: String?,
     state: HarnessSessionState,
-    isConnected: Bool
+    isConnected: Bool,
+    recoveryWait: HarnessRecoveryWaitSnapshot? = nil
   ) {
     self.id = id
     self.seq = seq
@@ -72,6 +97,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     self.model = HarnessTextSanitizer.sanitizeOptionalTitle(model)
     self.state = state
     self.isConnected = isConnected
+    self.recoveryWait = recoveryWait
   }
 
   init(live snapshot: HarnessSessionSnapshot) {
@@ -84,7 +110,8 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       roleSource: snapshot.roleSource,
       model: snapshot.model,
       state: snapshot.state,
-      isConnected: snapshot.isConnected
+      isConnected: snapshot.isConnected,
+      recoveryWait: snapshot.recoveryWait
     )
   }
 
@@ -121,77 +148,6 @@ enum HarnessStatePanelKind: Equatable {
   case dormant
   case fatal(reason: String)
   case unavailable(HarnessTabUnavailableReason)
-}
-
-struct HarnessStreamBanner: Equatable {
-  enum Tone: Equatable {
-    case neutral
-    case warning
-    case danger
-  }
-
-  /// 主・副テキストボタンのアクション。
-  enum Action: Equatable {
-    case configureAdapter(HarnessAgentKind?)
-    case retryConnect
-    case retryFreshSubmit
-    case openModelPalette
-    /// モデルポップオーバーを開く（全候補不可で、別のモデルを選び直すとき）。
-    case selectModel
-    case openUsagePopover
-    case reconnect
-  }
-
-  /// 右端の閉じるボタンのアクション。
-  enum DismissAction: Equatable {
-    case dismissTransientError
-    case returnToDraft
-  }
-
-  /// 回復までの残り時間を添えた文言。残り時間は描画時刻から求め直す。
-  struct Countdown: Equatable {
-    let resetsAt: Date
-    /// 残り時間 1 つを受ける書式。
-    let format: L10nKey
-  }
-
-  let tone: Tone
-  let isConnecting: Bool
-  /// 文言（`countdown` があれば、残り時間が無いときだけ使う）。
-  let message: HarnessDisplayText
-  let countdown: Countdown?
-  let primaryAction: Action?
-  let secondaryAction: Action?
-  let dismissAction: DismissAction?
-
-  init(
-    tone: Tone,
-    isConnecting: Bool,
-    message: HarnessDisplayText,
-    countdown: Countdown? = nil,
-    primaryAction: Action?,
-    secondaryAction: Action?,
-    dismissAction: DismissAction? = nil
-  ) {
-    self.tone = tone
-    self.isConnecting = isConnecting
-    self.message = message
-    self.countdown = countdown
-    self.primaryAction = primaryAction
-    self.secondaryAction = secondaryAction
-    self.dismissAction = dismissAction
-  }
-
-  /// `now` 時点の文言（回復時刻を過ぎていれば残り時間を添えない）。
-  func text(at now: Date, localization: LocalizationStore) -> String {
-    if let countdown,
-      let remaining = HarnessUsagePresentation.formatResetRemaining(
-        resetsAt: countdown.resetsAt, now: now)
-    {
-      return localization.format(countdown.format, remaining)
-    }
-    return message.resolve(with: localization)
-  }
 }
 
 struct HarnessSessionMeta: Equatable {
@@ -277,7 +233,7 @@ struct HarnessStreamItem: Identifiable, Equatable {
     case workGroup(HarnessWorkGroup)
     /// 着地完了ターン末尾の静かな 1 行メタ（`<model> (<cli>) · <所要時間>`）。
     case turnMeta(HarnessTurnMetaDisplay)
-    /// 別 CLI への親ハンドオフの境界線（開くと引き継ぎ要約）。
+    /// 別 CLI へのセッション内ハンドオフの境界線（開くと引き継ぎ要約）。
     case parentHandoff(HarnessParentHandoffItem)
   }
 
@@ -285,27 +241,6 @@ struct HarnessStreamItem: Identifiable, Equatable {
   let turnIndex: Int?
   let isTurnAnchor: Bool
   let kind: Kind
-}
-
-/// 親ハンドオフで引き継いだ、続きを開ける子セッション。
-struct HarnessParentHandoffChildItem: Identifiable, Equatable, Sendable {
-  let id: String
-  let role: String
-  let modelPair: HarnessModelPairParts
-  /// 会話内に残っていて開けるか。
-  let canOpen: Bool
-}
-
-/// 親ハンドオフの境界線（`<旧モデル (CLI)> → <新モデル (CLI)>`）と引き継ぎ要約。表示文字列は無害化済み。
-struct HarnessParentHandoffItem: Identifiable, Equatable, Sendable {
-  let id: String
-  let fromPair: HarnessModelPairParts
-  let toPair: HarnessModelPairParts
-  let recentTurnCount: Int
-  let changedFiles: [HarnessHandoffChangedFile]
-  let totalChangedFileCount: Int
-  let resumableChildren: [HarnessParentHandoffChildItem]
-  let totalResumableChildCount: Int
 }
 
 struct HarnessScrollRequest: Equatable {

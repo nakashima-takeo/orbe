@@ -71,7 +71,7 @@ struct HarnessStreamLogRowView: View {
         HarnessDiffStatsView(stats: stats)
       }
       if let note = item.note {
-        Text(note.resolve(with: localization))
+        HarnessDisplayTextView(text: note)
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
@@ -253,7 +253,7 @@ struct HarnessStreamLogBodyView: View {
       HarnessDiffBlockView(
         path: path, result: result, allowsEditorInspect: allowsEditorInspect)
     case .detailLine(let text):
-      Text(text.resolve(with: localization))
+      HarnessDisplayTextView(text: text)
         .font(Font.theme.harnessLogBodyCode)
         .foregroundStyle(Color.theme.textMuted)
         .textSelection(.enabled)

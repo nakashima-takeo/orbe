@@ -15,7 +15,7 @@ extension HarnessStreamModel {
     transientHandoffError.map {
       HarnessStreamBanner(
         tone: .danger, isConnecting: false, message: .raw($0),
-        primaryAction: nil, secondaryAction: nil, dismissAction: .dismissTransientError)
+        primaryAction: nil, secondaryActions: [], dismissAction: .dismissTransientError)
     }
   }
 

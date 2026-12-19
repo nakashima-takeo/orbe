@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// セッション状態（全 10 状態）のグリフ・状態ピル・休止判定・短縮表示名を 1 箇所で解決する表示ヘルパ。
+/// セッション状態（全 11 状態）のグリフ・状態ピル・休止判定・短縮表示名を 1 箇所で解決する表示ヘルパ。
 /// パンくず・`sessions` パレット・並列子チップ・確認カードの発生元／裏稼働リンクが共有する。
 enum HarnessSessionPresentation {
-  /// 実行プロセスが未接続かつ接続中・作業中以外の休止状態か。
+  /// 実行プロセスが未接続かつ能動実行（接続・作業・回復待ち）以外の休止状態か。
   static func isSuspended(state: HarnessSessionState, isConnected: Bool) -> Bool {
-    !isConnected && state != .connecting && state != .working
+    !isConnected && !state.isActiveExecution
   }
 
   /// 状態ピルの文言と色調。
@@ -20,6 +20,7 @@ enum HarnessSessionPresentation {
     switch state {
     case .connecting: .harnessSessionStateConnecting
     case .working: .harnessSessionStateWorking
+    case .waitingRecovery: .harnessSessionStateWaitingRecovery
     case .waitingChild: .harnessSessionStateWaitingChild
     case .waitingParent: .harnessSessionStateWaitingParent
     case .permission: .harnessSessionStatePermission
@@ -34,7 +35,7 @@ enum HarnessSessionPresentation {
   static func statePill(for state: HarnessSessionState) -> StatePill? {
     guard let label = stateLabelKey(state) else { return nil }
     switch state {
-    case .connecting, .working, .waitingChild, .waitingParent:
+    case .connecting, .working, .waitingRecovery, .waitingChild, .waitingParent:
       return StatePill(
         label: label, foreground: Color.theme.stateWorking, background: Color.theme.tintWorking)
     case .permission, .waitingUser:
@@ -101,7 +102,7 @@ struct HarnessModelPairParts: Equatable, Sendable {
   }
 }
 
-/// 全 10 状態の Orbe カスタムグリフ。`.cancelled` は中断ログ行と同じ警告記号、
+/// 全 11 状態の Orbe カスタムグリフ。`.cancelled` は中断ログ行と同じ警告記号、
 /// `.idle` は休止（`isSuspended`）のときだけ休止記号にする。
 struct HarnessSessionStateGlyph: View {
   let state: HarnessSessionState
@@ -110,7 +111,7 @@ struct HarnessSessionStateGlyph: View {
 
   var body: some View {
     switch state {
-    case .connecting, .working, .waitingChild, .waitingParent:
+    case .connecting, .working, .waitingChild, .waitingParent, .waitingRecovery:
       StatusGlyphView(kind: .working, size: size)
     case .permission, .waitingUser:
       StatusGlyphView(kind: .waiting, size: size)

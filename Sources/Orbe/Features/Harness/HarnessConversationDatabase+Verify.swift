@@ -58,42 +58,55 @@ extension HarnessConversationDatabase {
     return ids
   }
 
+  /// 検査する `sessions` の 1 行（DB の値そのまま）。
+  struct SessionTreeRow {
+    let id: String
+    let seq: Int64
+    let parentId: String?
+    let role: String?
+    let roleSourceRaw: String?
+    let autoFallbackDisabled: Int64?
+  }
+
   struct SessionTreeValidator {
     private(set) var seenIds: Set<String> = []
     private(set) var hasRoot = false
     private var lastSeq: Int64 = 0
 
     @discardableResult
-    mutating func append(
-      id: String,
-      seq: Int64,
-      parentId: String?,
-      role: String?,
-      roleSourceRaw: String?
-    ) throws -> HarnessRoleSource? {
-      guard seq >= 1, seq > lastSeq else {
+    mutating func append(_ row: SessionTreeRow) throws -> HarnessRoleSource? {
+      guard row.seq >= 1, row.seq > lastSeq else {
         throw HarnessConversationDatabase.corrupt("invalid session seq")
       }
-      lastSeq = seq
+      lastSeq = row.seq
       let roleSource: HarnessRoleSource?
-      if let parentId {
-        guard id != "s1", seenIds.contains(parentId),
-          let role, !role.isEmpty,
-          let roleSourceRaw, let parsed = HarnessRoleSource(rawValue: roleSourceRaw)
+      if let parentId = row.parentId {
+        guard row.id != "s1", seenIds.contains(parentId),
+          row.autoFallbackDisabled == 0 || row.autoFallbackDisabled == 1
         else {
           throw HarnessConversationDatabase.corrupt("invalid child session")
         }
-        roleSource = parsed
+        switch (row.role, row.roleSourceRaw) {
+        case (nil, nil):
+          roleSource = nil
+        case (let role?, let raw?) where !role.isEmpty:
+          guard let parsed = HarnessRoleSource(rawValue: raw) else {
+            throw HarnessConversationDatabase.corrupt("invalid child session")
+          }
+          roleSource = parsed
+        default:
+          throw HarnessConversationDatabase.corrupt("invalid child session")
+        }
       } else {
-        guard id == "s1", seenIds.isEmpty, !hasRoot,
-          role == nil, roleSourceRaw == nil
+        guard row.id == "s1", seenIds.isEmpty, !hasRoot,
+          row.role == nil, row.roleSourceRaw == nil, row.autoFallbackDisabled == 0
         else {
           throw HarnessConversationDatabase.corrupt("invalid root session")
         }
         hasRoot = true
         roleSource = nil
       }
-      guard seenIds.insert(id).inserted else {
+      guard seenIds.insert(row.id).inserted else {
         throw HarnessConversationDatabase.corrupt("duplicate session id")
       }
       return roleSource
@@ -106,7 +119,8 @@ extension HarnessConversationDatabase {
 
     _ = try db.select(
       """
-      SELECT conversation_id, id, seq, kind, parent_id, role, role_source, agent_session_id
+      SELECT conversation_id, id, seq, kind, parent_id, role, role_source, agent_session_id,
+        auto_fallback_disabled
       FROM sessions
       ORDER BY conversation_id ASC, seq ASC
       """,
@@ -121,12 +135,14 @@ extension HarnessConversationDatabase {
         throw Self.corrupt("invalid session row")
       }
       try validators[convId, default: SessionTreeValidator()].append(
-        id: id,
-        seq: rawSeq,
-        parentId: statement.text(at: 4),
-        role: statement.text(at: 5),
-        roleSourceRaw: statement.text(at: 6)
-      )
+        SessionTreeRow(
+          id: id,
+          seq: rawSeq,
+          parentId: statement.text(at: 4),
+          role: statement.text(at: 5),
+          roleSourceRaw: statement.text(at: 6),
+          autoFallbackDisabled: statement.optionalInt64(at: 8)
+        ))
       validSessions.insert(SessionKey(conversationId: convId, sessionId: id))
     }
 

@@ -16,18 +16,13 @@ extension HarnessHub {
     onUsageSignal?(signal)
   }
 
-  /// ターン終了をプラン使用量ストアへ知らせる（完了は再取得の契機、実行時の上限到達は即時反映）。
+  /// ターン完了をプラン使用量ストアへ知らせる（再取得の契機）。
   func emitTurnEndedUsageSignal(_ session: HarnessSession, result: HarnessTurnResult) {
     switch result {
     case .completed:
       onUsageSignal?(.turnCompleted(kind: session.kind, isRoot: session.isRoot))
-    case .failed(let failure):
-      // `agy` の裏取り済み超過は取り直した利用枠が既に反映済み。
-      if case .quotaExceeded(let detail) = failure.kind, detail.source == .acpError {
-        onUsageSignal?(
-          .quotaExceeded(kind: session.kind, model: session.currentModel, detail: detail))
-      }
-    case .cancelled:
+    case .failed, .cancelled:
+      // 実行時の上限到達は、到達した時点でセッションが知らせる（自動引き継ぎの判定より先に反映する）。
       break
     }
   }

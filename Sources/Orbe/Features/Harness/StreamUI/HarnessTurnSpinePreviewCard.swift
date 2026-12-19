@@ -147,6 +147,7 @@ private struct HarnessTurnSpineMetaRow: View {
         case .running: .harnessLogNoteRunning
         case .waitingChild: .harnessSessionStateWaitingChild
         case .waitingParent: .harnessSessionStateWaitingParent
+        case .waitingRecovery: .harnessSessionStateWaitingRecovery
         }
       return label(localization.string(key), Color.theme.stateWorking)
     case .failed:

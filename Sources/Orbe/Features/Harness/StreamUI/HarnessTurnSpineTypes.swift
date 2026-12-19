@@ -111,6 +111,7 @@ struct HarnessTurnSpineItem: Identifiable, Equatable {
     case running
     case waitingChild
     case waitingParent
+    case waitingRecovery
   }
 
   enum Status: Equatable {

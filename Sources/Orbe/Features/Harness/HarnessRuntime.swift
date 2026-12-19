@@ -63,7 +63,15 @@ final class HarnessRuntime {
     notifyFallbackPolicyChanged(.adapterConfiguration(kind))
   }
 
-  /// 設定 DB・使用量の変更を判定材料の変更として集約し、会話レジストリへ起動判定と手動選択の記録口を結線する。
+  /// 前面でない workspace のカスタムコマンド変更を伝える。使用量は前面 workspace のコマンドで取得するため触らず、
+  /// モデル候補の取り直しと、その workspace の会話の回復待ちの再判定だけを起こす。
+  func invalidateBackgroundWorkspaceAdapterConfiguration(for kind: HarnessAgentKind) {
+    modelProbeStore.invalidateAdapterConfiguration(for: kind)
+    notifyFallbackPolicyChanged(.adapterConfiguration(kind))
+  }
+
+  /// 設定 DB・使用量の変更を判定材料の変更として集約し、会話レジストリへ起動判定・手動選択の記録・回復待ちの
+  /// 再確認の口を結線する。
   private func wireFallbackPolicy() {
     _ = configStore.addChangeObserver { [weak self] kind in
       switch kind {
@@ -81,6 +89,9 @@ final class HarnessRuntime {
     }
     hubRegistry.onManualModelSelection = { [weak configStore] kind, model in
       try? configStore?.recordManualSelection(kind: kind, model: model)
+    }
+    hubRegistry.recoveryServicesProvider = { [weak self] workspaceId in
+      self?.recoveryServices(workspaceId: workspaceId) ?? .standalone
     }
   }
 

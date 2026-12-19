@@ -199,7 +199,7 @@ extension HarnessEngineTests {
     // cancelGrace 内通常復帰経路で .outcome(.failed(元の拒否理由)) → .released(exited: false) と親通知を保つ。
     let s2Entries = hub.entries(forSession: "s2")
     let failedIdx = s2Entries.firstIndex {
-      if case .outcome(.failed(reason: let reason, waits: _)) = $0 {
+      if case .outcome(.failed(reason: let reason, waits: _, fallbackExhausted: _)) = $0 {
         return reason.contains("rejected:agent-full-access")
       }
       return false

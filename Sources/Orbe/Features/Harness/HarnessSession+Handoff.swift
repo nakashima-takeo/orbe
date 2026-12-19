@@ -1,7 +1,7 @@
 import Foundation
 
-/// 親 `s1` の別 CLI への世代交代（make-before-break）を担うセッション側の操作。
-/// 新接続は予約トークンで起動し、確定までは旧接続のトークンを有効なまま据え置く。
+/// 親・子共通の別 CLI への世代交代（make-before-break）を担うセッション側の操作。
+/// 新接続は予約トークンで起動し、確定までは旧接続のトークンを有効なまま据え置く（休止中の子は旧接続なし）。
 extension HarnessSession {
   /// 回収中の接続と、その接続が使う CLI。
   struct ClosingConnection {
@@ -9,7 +9,7 @@ extension HarnessSession {
     let kind: HarnessAgentKind
   }
 
-  /// 親ハンドオフで起動中の新 CLI 接続。
+  /// セッション内ハンドオフで起動中の新 CLI 接続。
   struct InFlightHandoff {
     let prepared: PreparedHandoff
     var cancelledByInterrupt = false
@@ -24,6 +24,7 @@ extension HarnessSession {
 
   struct PreparedHandoff {
     let kind: HarnessAgentKind
+    let role: HarnessRoleDefinition?
     let token: UInt64
     let server: HarnessMCPServer
     let task: Task<HarnessACPConnection, Error>
@@ -31,7 +32,7 @@ extension HarnessSession {
     let approvalPolicyRevision: UInt64
   }
 
-  /// 親ハンドオフ確定で新親の正本へ積む記録。
+  /// ハンドオフ確定で新しい CLI の正本へ積む記録。
   struct CommittedHandoff {
     let connected: HarnessConnectedEntry
     let approvalFallback: HarnessApprovalPolicyEntry?
@@ -47,7 +48,7 @@ extension HarnessSession {
 
   var isHandoffInProgress: Bool { inFlightHandoff != nil }
 
-  /// 主接続・起動中の親ハンドオフ接続・回収中接続のいずれかが指定 CLI のアダプタを使っているか。
+  /// 主接続・起動中のハンドオフ接続・回収中接続のいずれかが指定 CLI のアダプタを使っているか。
   func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
     (self.kind == kind && isPrimaryConnectionInUse)
       || inFlightHandoff?.prepared.kind == kind
@@ -72,11 +73,12 @@ extension HarnessSession {
     request: HandoffRequest
   ) throws -> PreparedHandoff {
     let targetKind = request.targetKind
+    let roleDef = try resolveRoleForConnect(host: host, resumed: true)
     let command = try host.adapterLauncher(targetKind)
     let token = allocateConnectionToken()
-    let exposure = host.makeToolExposure(for: self, role: nil, token: token)
+    let exposure = host.makeToolExposure(for: self, role: roleDef, token: token)
     let server = try HarnessMCPServer(exposure: exposure, relayBinaryPath: host.relayBinaryPath)
-    let basePrompt = host.contextProvider.composeSystemPrompt(kind: targetKind, role: nil)
+    let basePrompt = host.contextProvider.composeSystemPrompt(kind: targetKind, role: roleDef)
     let systemPrompt =
       request.handoffBlock.map { basePrompt.isEmpty ? $0 : basePrompt + "\n\n" + $0 } ?? basePrompt
     let approvalPolicy = host.approvalPolicy
@@ -99,16 +101,17 @@ extension HarnessSession {
     let events = makeACPEvents(token: token)
     let task = Task { try await HarnessACPConnection.start(options, events: events) }
     let prepared = PreparedHandoff(
-      kind: targetKind, token: token, server: server, task: task,
+      kind: targetKind, role: roleDef, token: token, server: server, task: task,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision)
     inFlightHandoff = InFlightHandoff(prepared: prepared)
     return prepared
   }
 
   /// 主接続を新接続へ同一ターン内で差し替え、旧世代のモデル・選択肢・進行中表示を掃き出して旧接続を裏で切断する。
+  /// 休止中の子（旧接続なし）は新接続で稼働状態へ移る。
   func commitHandoff(
     _ newConn: HarnessACPConnection,
-    replacing oldConn: HarnessACPConnection,
+    replacing oldConn: HarnessACPConnection?,
     prepared: PreparedHandoff
   ) -> CommittedHandoff {
     let oldServer = mcpServer
@@ -128,18 +131,24 @@ extension HarnessSession {
     let modelFallback = resolveHandoffModelOutcome(newConn.info.initialModel, choice: choice)
     appliedApprovalRevision = prepared.approvalPolicyRevision
     emitEffect(transcript.closeRunning())
-    beginBackgroundCloseConnection(oldConn, kind: oldKind, server: oldServer)
+    if let oldConn {
+      beginBackgroundCloseConnection(oldConn, kind: oldKind, server: oldServer)
+    } else {
+      oldServer?.close()
+      process = .ready
+      initialRoleDefinition = nil
+    }
     clearInFlightHandoff()
     let connected = HarnessConnectedEntry(
       resumed: false,
       agent: newConn.info.name,
       version: newConn.info.version,
-      role: nil,
-      roleSource: nil,
+      role: role,
+      roleSource: roleSource,
       systemPromptDelivery: newConn.info.systemPromptDelivery,
       tools: prepared.server.exposedToolNames,
-      allowedSkills: nil,
-      allowedRoles: nil,
+      allowedSkills: prepared.role?.allowedSkills,
+      allowedRoles: prepared.role?.allowedRoles,
       model: currentModel
     )
     return CommittedHandoff(
@@ -173,7 +182,7 @@ extension HarnessSession {
     }
   }
 
-  /// 中断操作で新 CLI の起動だけを止める（旧親は無傷のまま残る）。
+  /// 中断操作で新 CLI の起動だけを止める（元の CLI の接続は無傷のまま残る）。
   func cancelInFlightHandoff() {
     guard inFlightHandoff != nil else { return }
     inFlightHandoff?.cancelledByInterrupt = true
@@ -198,7 +207,7 @@ extension HarnessSession {
     }
   }
 
-  /// 新親のモデルを新接続の応答だけから確定する（旧親のモデルへは戻らない）。
+  /// 新しい CLI のモデルを新接続の応答だけから確定する（元の CLI のモデルへは戻らない）。
   private func resolveHandoffModelOutcome(
     _ outcome: HarnessACPInitialModelOutcome?,
     choice: HarnessModelChoice?

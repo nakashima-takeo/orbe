@@ -54,12 +54,32 @@ struct HarnessHandoffChangedFile: Codable, Equatable, Sendable {
 
 struct HarnessHandoffResumableChild: Codable, Equatable, Sendable {
   let id: String
-  let role: String
+  /// 役割なしの子は `nil`。
+  let role: String?
   let kind: HarnessAgentKind
   let model: String?
 }
 
-/// 親ハンドオフ境界ログ（`entry_type = "parent-handoff"`）。新親へ渡した引き継ぎ本文は持たず、構造化要約メタのみを記録する。
+/// CLI・モデルを切り替えた契機（手動選択、または利用枠を理由にした自動引き継ぎ）。
+enum HarnessHandoffTrigger: String, Codable, Equatable, Sendable {
+  case manual
+  case quotaExhausted
+  case thresholdReached
+  case poolReserved
+  case adapterUnavailable
+}
+
+/// 自動引き継ぎの理由の詳細（境界ログの展開行に出す）。
+struct HarnessHandoffReasonMeta: Equatable, Sendable {
+  let poolLabel: String?
+  let thresholdPercent: Int?
+  let resetAtMs: Int64?
+  let recoveredFromWait: Bool
+  let candidateRank: Int?
+}
+
+/// セッション内ハンドオフの境界ログ（`entry_type = "parent-handoff"`。親 `s1`・子 `sN` 共通）。引き継いだ本文は
+/// 持たず、構造化要約メタのみを記録する。
 struct HarnessParentHandoffEntry: Equatable, Sendable {
   let fromKind: HarnessAgentKind
   let fromModel: String?
@@ -70,6 +90,18 @@ struct HarnessParentHandoffEntry: Equatable, Sendable {
   let totalChangedFileCount: Int
   let resumableChildren: [HarnessHandoffResumableChild]
   let totalResumableChildCount: Int
+  var trigger: HarnessHandoffTrigger = .manual
+  /// 利用枠の名前（`5h` / `7d` / `Opus 7d` など）。
+  var reasonPoolLabel: String?
+  var reasonThresholdPercent: Int?
+  /// 上限枠の解除時刻（Unix ms）。
+  var reasonResetAtMs: Int64?
+  /// 回復待ちからの自動再開か。
+  var recoveredFromWait = false
+  /// 優先順リスト上の 1 起点の順位。
+  var candidateRank: Int?
+
+  var reasonResetAt: Date? { reasonResetAtMs.map(HarnessConversationPersistence.date) }
 }
 
 extension HarnessParentHandoffEntry {
@@ -86,7 +118,13 @@ extension HarnessParentHandoffEntry {
       totalChangedFileCount: try c.decode(Int.self, forKey: .totalChangedFileCount),
       resumableChildren: try c.decode(
         [HarnessHandoffResumableChild].self, forKey: .resumableChildren),
-      totalResumableChildCount: try c.decode(Int.self, forKey: .totalResumableChildCount)
+      totalResumableChildCount: try c.decode(Int.self, forKey: .totalResumableChildCount),
+      trigger: try c.decodeIfPresent(HarnessHandoffTrigger.self, forKey: .trigger) ?? .manual,
+      reasonPoolLabel: try c.decodeIfPresent(String.self, forKey: .reasonPoolLabel),
+      reasonThresholdPercent: try c.decodeIfPresent(Int.self, forKey: .reasonThresholdPercent),
+      reasonResetAtMs: try c.decodeIfPresent(Int64.self, forKey: .reasonResetAtMs),
+      recoveredFromWait: try c.decodeIfPresent(Bool.self, forKey: .recoveredFromWait) ?? false,
+      candidateRank: try c.decodeIfPresent(Int.self, forKey: .candidateRank)
     )
     guard entry.isConsistent else {
       throw DecodingError.dataCorruptedError(
@@ -105,6 +143,12 @@ extension HarnessParentHandoffEntry {
     try c.encode(totalChangedFileCount, forKey: .totalChangedFileCount)
     try c.encode(resumableChildren, forKey: .resumableChildren)
     try c.encode(totalResumableChildCount, forKey: .totalResumableChildCount)
+    if trigger != .manual { try c.encode(trigger, forKey: .trigger) }
+    try c.encodeIfPresent(reasonPoolLabel, forKey: .reasonPoolLabel)
+    try c.encodeIfPresent(reasonThresholdPercent, forKey: .reasonThresholdPercent)
+    try c.encodeIfPresent(reasonResetAtMs, forKey: .reasonResetAtMs)
+    if recoveredFromWait { try c.encode(true, forKey: .recoveredFromWait) }
+    try c.encodeIfPresent(candidateRank, forKey: .candidateRank)
   }
 
   /// 件数の非負・総数と一覧の整合・識別子の非空を満たすか。
@@ -115,6 +159,22 @@ extension HarnessParentHandoffEntry {
       && changedFiles.allSatisfy { file in
         !file.path.isEmpty && (file.addedLines ?? 0) >= 0 && (file.removedLines ?? 0) >= 0
       }
-      && resumableChildren.allSatisfy { !$0.id.isEmpty && !$0.role.isEmpty }
+      && resumableChildren.allSatisfy { !$0.id.isEmpty && $0.role?.isEmpty != true }
+      && reasonThresholdPercent.map { (1...100).contains($0) } ?? true
+      && candidateRank.map { $0 >= 1 } ?? true
+      && reasonPoolLabel?.isEmpty != true
+      && reasonResetAtMs.map { $0 >= 0 } ?? true
+  }
+
+  /// 契機と理由メタを付けた写し。
+  func withReason(trigger: HarnessHandoffTrigger, meta: HarnessHandoffReasonMeta?) -> Self {
+    var copy = self
+    copy.trigger = trigger
+    copy.reasonPoolLabel = meta?.poolLabel
+    copy.reasonThresholdPercent = meta?.thresholdPercent
+    copy.reasonResetAtMs = meta?.resetAtMs
+    copy.recoveredFromWait = meta?.recoveredFromWait ?? false
+    copy.candidateRank = meta?.candidateRank
+    return copy
   }
 }

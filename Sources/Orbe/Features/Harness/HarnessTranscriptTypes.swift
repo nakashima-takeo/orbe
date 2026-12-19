@@ -175,6 +175,8 @@ struct HarnessModelEntry: Equatable, Sendable {
   let current: String?
   let options: [HarnessACPSelectOption]
   let error: String?
+  /// 自動引き継ぎで切り替えたときの契機（手動は `nil`）。
+  var trigger: HarnessHandoffTrigger?
 }
 
 enum HarnessApprovalPolicyEventResult: String, Codable, Equatable, Sendable {
@@ -237,7 +239,12 @@ enum HarnessTurnOutcome: Equatable, Sendable {
     meta: HarnessTurnMeta? = nil
   )
   case cancelled(cause: HarnessCancelCause)
-  case failed(reason: String, waits: [HarnessWait])
+  /// `fallbackExhausted` は配信済みターンが全候補枯渇で即停止したときの試行結果。
+  case failed(
+    reason: String,
+    waits: [HarnessWait],
+    fallbackExhausted: HarnessFallbackExhaustedDetail? = nil
+  )
 }
 
 enum HarnessBoundary: Equatable, Sendable {
@@ -245,7 +252,7 @@ enum HarnessBoundary: Equatable, Sendable {
   case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
 }
 
-/// 追記専用の確定トランスクリプトエントリ（24 種）。`entryType` は DB の `entry_type` 列と一致する。
+/// 追記専用の確定トランスクリプトエントリ（25 種）。`entryType` は DB の `entry_type` 列と一致する。
 enum HarnessEntry: Equatable, Sendable {
   case message(text: String)
   case thought(text: String)
@@ -268,6 +275,7 @@ enum HarnessEntry: Equatable, Sendable {
   case model(HarnessModelEntry)
   case approvalPolicy(HarnessApprovalPolicyEntry)
   case parentHandoff(HarnessParentHandoffEntry)
+  case fallbackExhausted(HarnessFallbackExhaustedEntry)
   case deadlock(waitingChildren: [String])
   case outcome(HarnessTurnOutcome)
   case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
@@ -295,6 +303,7 @@ enum HarnessEntry: Equatable, Sendable {
     case .model: "model"
     case .approvalPolicy: "approval-policy"
     case .parentHandoff: "parent-handoff"
+    case .fallbackExhausted: "fallback-exhausted"
     case .deadlock: "deadlock"
     case .outcome: "outcome"
     case .cancelled: "cancelled"
@@ -304,8 +313,10 @@ enum HarnessEntry: Equatable, Sendable {
   var advancesToolEpoch: Bool {
     switch self {
     case .skillAccepted, .agentStarted, .agentResumed, .askParentAccepted, .askUserAccepted,
-      .toolRejected:
+      .toolRejected, .parentHandoff:
       true
+    case .model(let entry):
+      entry.result == .switched
     default:
       false
     }
@@ -319,10 +330,12 @@ enum HarnessPendingEntry: Equatable, Sendable {
   case thought(text: String)
 }
 
-/// セッション状態（保持せず都度導出する 10 値）。
+/// セッション状態（保持せず都度導出する 11 値）。
 enum HarnessSessionState: String, Equatable, Sendable {
   case connecting
   case working
+  /// 優先順の全候補が使えず、利用枠の回復を待っている。
+  case waitingRecovery
   case permission
   case waitingUser
   case waitingParent

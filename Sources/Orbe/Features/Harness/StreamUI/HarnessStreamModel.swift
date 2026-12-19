@@ -33,6 +33,7 @@ final class HarnessStreamModel {
     var isFreshFailure = false
     var pendingFirstInput: String?
     var connectingStartedAt: Date?
+    var rootExhaustedStop: HarnessFallbackExhaustedDetail?
   }
 
   let rootSessionId = "s1"
@@ -57,6 +58,8 @@ final class HarnessStreamModel {
   var activePopoverKind: HarnessPopoverAnchorKind?
   /// 閉じたあとに失敗した親 CLI 切替の一時エラー（接続状態のバナーとは独立）。
   var transientHandoffError: String?
+  /// 親の全候補枯渇の停止（閉じるまで上端バナーに示す）。
+  var rootExhaustedStop: HarnessFallbackExhaustedDetail?
 
   var screenMode: HarnessStreamScreenMode = .statePanel(.dormant)
   /// 0 ターン目（ドラフト・初回接続中・初回失敗）の構成表示。それ以外は `nil`。

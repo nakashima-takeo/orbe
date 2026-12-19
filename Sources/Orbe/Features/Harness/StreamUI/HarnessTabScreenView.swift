@@ -23,6 +23,7 @@ struct HarnessTabScreenView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .environment(\.harnessDisplayNow, model.previewNow)
     .background(translucency.baseFill)
     .coordinateSpace(.harnessScreen)
   }
@@ -30,7 +31,8 @@ struct HarnessTabScreenView: View {
   private var composeScreen: some View {
     VStack(spacing: 0) {
       if case .stream(let connectionBanner) = model.screenMode {
-        streamRegion(banner: connectionBanner ?? model.transientHandoffBanner)
+        streamRegion(
+          banner: connectionBanner ?? model.liveFallbackBanner ?? model.transientHandoffBanner)
       } else {
         if let banner = model.screenMode.banner {
           bannerView(banner)
@@ -71,9 +73,11 @@ struct HarnessTabScreenView: View {
         switch action {
         case .dismissTransientError: model.clearTransientHandoffError()
         case .returnToDraft: model.returnToDraft()
+        case .dismissExhaustedStopBanner: model.dismissExhaustedStopBanner()
         }
       },
-      fixedNow: model.previewNow
+      onInterrupt: { model.interruptConversation() },
+      onInspectSession: { model.inspectSession($0) }
     )
     .background {
       HarnessFocusRegionAnchor(region: .banner, focusCoordinator: model.focusCoordinator)

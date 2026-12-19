@@ -57,7 +57,9 @@ extension HarnessStreamModel {
         collector.nextDiff[key] = result
         return result
       },
-      sessionKind: sessionsById[sessionId]?.kind
+      sessionKind: sessionsById[sessionId]?.kind,
+      sessionRole: sessionsById[sessionId]?.role,
+      isWaitingRecovery: sessionsById[sessionId]?.recoveryWait != nil
     )
   }
 
@@ -75,7 +77,9 @@ extension HarnessStreamModel {
       },
       diffResult: { oldText, newText in
         HarnessDiffBuilder.build(oldText: oldText, newText: newText)
-      }
+      },
+      sessionRole: sessionsById[sessionId]?.role,
+      isWaitingRecovery: sessionsById[sessionId]?.recoveryWait != nil
     )
   }
 

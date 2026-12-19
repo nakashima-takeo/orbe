@@ -209,7 +209,7 @@ extension HarnessEngineTests {
     // 強制切断経由でも .outcome(.failed(元の拒否理由)) → .released(exited: false) の順序と親への報告を保つ。
     let s2Entries = hub.entries(forSession: "s2")
     let failedIdx = s2Entries.firstIndex {
-      if case .outcome(.failed(reason: let reason, waits: _)) = $0 {
+      if case .outcome(.failed(reason: let reason, waits: _, fallbackExhausted: _)) = $0 {
         return reason.contains("rejected:agent-full-access")
       }
       return false

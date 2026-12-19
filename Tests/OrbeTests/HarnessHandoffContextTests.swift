@@ -212,8 +212,8 @@ enum HarnessHandoffContextFixture {
       options: HarnessEngineTestSupport.makeResumeOptions(contextProvider: provider))
     return HarnessHandoffContext.extract(
       .init(
-        sessions: hub.sessionList, cwd: cwd, contextProvider: provider, fromKind: .claude,
-        fromModel: "fake-small"),
+        target: hub.rootSession, subtreeSessions: hub.sessionList, cwd: cwd,
+        contextProvider: provider, fromKind: .claude, fromModel: "fake-small"),
       boundaryGenerator: boundaryGenerator)
   }
 

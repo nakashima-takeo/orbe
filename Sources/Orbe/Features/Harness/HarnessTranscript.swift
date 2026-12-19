@@ -177,6 +177,46 @@ final class HarnessTranscript {
     return chunks.joined().trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
+  /// 進行中の応答本文の UTF-8 長（進行中の発話が応答本文でなければ 0）。
+  var activeMessageUTF8Count: Int {
+    guard let speech = activeSpeech, speech.kind == .message else { return 0 }
+    return speech.text.utf8.count
+  }
+
+  /// 進行中の応答本文を指定の UTF-8 位置以降で切り落とす（`agy` の上限到達警告を履歴・表示へ残さない）。
+  /// 全体を切り落としたときも進行中表示の変化を返す。
+  func trimActiveSpeech(fromUTF8Offset offset: Int) -> Effect {
+    guard var speech = activeSpeech, speech.kind == .message else { return Effect() }
+    let utf8 = speech.text.utf8
+    guard offset < utf8.count else { return Effect() }
+    guard offset > 0,
+      let cut = utf8.index(utf8.startIndex, offsetBy: offset, limitedBy: utf8.endIndex),
+      let prefix = String(utf8[..<cut])
+    else {
+      activeSpeech = nil
+      return Effect(pendingChanged: true)
+    }
+    speech.text = prefix
+    activeSpeech = speech
+    return Effect(pendingChanged: true)
+  }
+
+  /// 指定位置以降に、ツールの実行・ハーネスツールの受理・空白以外の応答のいずれかが確定しているか。
+  func hasProgress(since start: Int) -> Bool {
+    guard start < committed.count else { return false }
+    return committed[start...].contains { entry in
+      switch entry {
+      case .tool, .skillAccepted, .agentStarted, .agentResumed, .askParentAccepted,
+        .askUserAccepted, .toolRejected:
+        true
+      case .message(let text):
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      default:
+        false
+      }
+    }
+  }
+
   func mergedToolCall(for incoming: HarnessACPToolCallInfo) -> HarnessACPToolCallInfo {
     Self.mergeToolCall(existing: mergedCalls[incoming.toolCallId], incoming: incoming)
   }
@@ -269,35 +309,6 @@ final class HarnessTranscript {
       }
     }
     return []
-  }
-
-  /// 同一配列内の元 `.tool(id:)` の `content` を `.toolContent` で後勝ち置換し、適用済み行を除去する。
-  /// `.parentHandoff` より前の `.tool` は照合対象から外す（CLI の世代を跨いだ `toolCallId` の再利用で旧ツールを上書きしない）。
-  static func applyToolContents(_ entries: [HarnessEntry]) -> [HarnessEntry] {
-    var result: [HarnessEntry] = []
-    result.reserveCapacity(entries.count)
-    var toolIndexById: [String: Int] = [:]
-
-    for entry in entries {
-      switch entry {
-      case .tool(let tool):
-        toolIndexById[tool.id] = result.count
-        result.append(entry)
-      case .parentHandoff:
-        toolIndexById.removeAll()
-        result.append(entry)
-      case .toolContent(let id, _, let content):
-        if let index = toolIndexById[id], case .tool(var tool) = result[index] {
-          tool.content = content
-          result[index] = .tool(tool)
-        } else {
-          result.append(entry)
-        }
-      default:
-        result.append(entry)
-      }
-    }
-    return result
   }
 
   func appendEntry(_ entry: HarnessEntry, into effect: inout Effect) {

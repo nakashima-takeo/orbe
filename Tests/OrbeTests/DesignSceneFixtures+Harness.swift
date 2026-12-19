@@ -185,7 +185,7 @@ extension DesignSceneFixtures {
   static func harnessFreshConnectFailedModel() -> HarnessStreamModel {
     let banner = HarnessStreamBanner(
       tone: .warning, isConnecting: false, message: .adapterError(.noAdapterInstalled),
-      primaryAction: .configureAdapter(nil), secondaryAction: .retryFreshSubmit,
+      primaryAction: .configureAdapter(nil), secondaryActions: [.retryFreshSubmit],
       dismissAction: .returnToDraft)
     return HarnessStreamModel.preview(
       screenMode: .stream(banner: banner), cwd: "/Users/demo/github/orbe",
@@ -219,7 +219,7 @@ extension DesignSceneFixtures {
       isConnecting: false,
       message: .formatString(.harnessBannerResumeFailed, "ACP 実行ファイルが見つかりません: claude-agent-acp"),
       primaryAction: .retryConnect,
-      secondaryAction: nil
+      secondaryActions: []
     )
     return HarnessStreamModel.preview(
       screenMode: .stream(banner: banner),
@@ -235,7 +235,7 @@ extension DesignSceneFixtures {
       isConnecting: false,
       message: .raw("ACP プロセス終了（終了コード: 137）"),
       primaryAction: .reconnect,
-      secondaryAction: nil
+      secondaryActions: []
     )
     return HarnessStreamModel.preview(
       screenMode: .stream(banner: banner),

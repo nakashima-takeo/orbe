@@ -28,7 +28,7 @@ extension HarnessStreamModel {
             isConnecting: false,
             message: message,
             primaryAction: .reconnect,
-            secondaryAction: nil
+            secondaryActions: []
           ))
       }
       return .statePanel(.fatal(reason: reason))
@@ -44,33 +44,33 @@ extension HarnessStreamModel {
     if isConnecting {
       return HarnessStreamBanner(
         tone: .neutral, isConnecting: true, message: .key(.harnessBannerResuming),
-        primaryAction: nil, secondaryAction: nil)
+        primaryAction: nil, secondaryActions: [])
     }
     switch failure {
     case nil:
       return HarnessStreamBanner(
         tone: .neutral, isConnecting: false, message: .key(.harnessBannerSavedDisconnected),
-        primaryAction: .reconnect, secondaryAction: nil)
+        primaryAction: .reconnect, secondaryActions: [])
     case .adapterNotInstalled(let kind):
       let message: HarnessDisplayText =
         kind.map { .formatString(.harnessBannerAdapterMissingKind, $0.rawValue) }
         ?? .key(.harnessBannerAdapterMissingAll)
       return HarnessStreamBanner(
         tone: .warning, isConnecting: false, message: message,
-        primaryAction: .configureAdapter(kind), secondaryAction: .retryConnect)
+        primaryAction: .configureAdapter(kind), secondaryActions: [.retryConnect])
     case .adapterSetupRequired(let error):
       return HarnessStreamBanner(
         tone: .warning, isConnecting: false, message: .adapterError(error),
-        primaryAction: .configureAdapter(error.focusKind), secondaryAction: .retryConnect)
+        primaryAction: .configureAdapter(error.focusKind), secondaryActions: [.retryConnect])
     case .other(let detail):
       return HarnessStreamBanner(
         tone: .danger, isConnecting: false,
         message: .formatString(.harnessBannerResumeFailed, detail),
-        primaryAction: .retryConnect, secondaryAction: nil)
+        primaryAction: .retryConnect, secondaryActions: [])
     case .allFallbackCandidatesUnavailable:
       return HarnessStreamBanner(
         tone: .danger, isConnecting: false, message: .key(.harnessBannerFallbackExhausted),
-        primaryAction: .retryConnect, secondaryAction: nil)
+        primaryAction: .retryConnect, secondaryActions: [])
     }
   }
 
@@ -83,16 +83,17 @@ extension HarnessStreamModel {
     if hasAdapterProblemOnly {
       return HarnessStreamBanner(
         tone: .danger, isConnecting: false, message: .key(.harnessBannerFallbackAdapterOnly),
-        primaryAction: .configureAdapter(nil), secondaryAction: .retryFreshSubmit,
+        primaryAction: .configureAdapter(nil), secondaryActions: [.retryFreshSubmit],
         dismissAction: .returnToDraft)
     }
+    let message: HarnessDisplayText = .key(.harnessBannerFallbackExhausted)
     return HarnessStreamBanner(
-      tone: .danger, isConnecting: false, message: .key(.harnessBannerFallbackExhausted),
-      countdown: earliestRecoveryAt.map {
-        HarnessStreamBanner.Countdown(
-          resetsAt: $0, format: .harnessBannerFallbackExhaustedRecovery)
-      },
-      primaryAction: .selectModel, secondaryAction: .openUsagePopover,
+      tone: .danger, isConnecting: false,
+      message: earliestRecoveryAt.map {
+        .remaining(
+          resetsAt: $0, format: .harnessBannerFallbackExhaustedRecovery, elapsed: message)
+      } ?? message,
+      primaryAction: .selectModel, secondaryActions: [.openUsagePopover],
       dismissAction: .returnToDraft)
   }
 
@@ -104,18 +105,18 @@ extension HarnessStreamModel {
         tone: .warning, isConnecting: false,
         message: .adapterError(
           kind.map(HarnessAdapterError.adapterNotInstalled) ?? .noAdapterInstalled),
-        primaryAction: .configureAdapter(kind), secondaryAction: .retryFreshSubmit,
+        primaryAction: .configureAdapter(kind), secondaryActions: [.retryFreshSubmit],
         dismissAction: .returnToDraft)
     case .adapterSetupRequired(let error):
       return HarnessStreamBanner(
         tone: .warning, isConnecting: false, message: .adapterError(error),
-        primaryAction: .configureAdapter(error.focusKind), secondaryAction: .retryFreshSubmit,
+        primaryAction: .configureAdapter(error.focusKind), secondaryActions: [.retryFreshSubmit],
         dismissAction: .returnToDraft)
     case .other(let detail):
       return HarnessStreamBanner(
         tone: .danger, isConnecting: false,
         message: .formatString(.harnessBannerFreshConnectFailed, detail),
-        primaryAction: .retryFreshSubmit, secondaryAction: .openModelPalette,
+        primaryAction: .retryFreshSubmit, secondaryActions: [.openModelPalette],
         dismissAction: .returnToDraft)
     case .allFallbackCandidatesUnavailable(let recoveryAt, let adapterOnly):
       return fallbackUnavailableBanner(

@@ -12,6 +12,7 @@ extension HarnessStreamModel {
         presentation: preview.draftPresentation, isConnecting: preview.isFreshConnecting,
         isFailure: preview.isFreshFailure, pendingFirstInput: preview.pendingFirstInput)
       sessions = preview.sessions.sorted { $0.seq < $1.seq }
+      rootExhaustedStop = preview.rootExhaustedStop
       inquiries = preview.inquiries
       applyRuntimeFlagsAndChildModels()
       applyRecoveredUnsentFirstInput(recoveredUnsentFirstInput)
@@ -34,6 +35,7 @@ extension HarnessStreamModel {
     screenMode = deriveScreenMode(from: body)
     applyFreshState(from: body)
     sessions = deriveSessions(from: body)
+    rootExhaustedStop = liveHub?.rootExhaustedStopBanner
     inquiries = liveHub?.inquiries ?? []
     applyRuntimeFlagsAndChildModels()
     applyRecoveredUnsentFirstInput(recoveredUnsentFirstInput)
@@ -71,6 +73,7 @@ extension HarnessStreamModel {
     case .sessionsChanged:
       let previouslyWorking = Set(workingSessionIds)
       if let body = boundBody { sessions = deriveSessions(from: body) }
+      rootExhaustedStop = liveHub?.rootExhaustedStopBanner
       if !previouslyWorking.subtracting(workingSessionIds).isEmpty {
         refreshWorkingLocation()
       }
@@ -83,6 +86,8 @@ extension HarnessStreamModel {
       inquiries = liveHub?.inquiries ?? []
       rebuildCommittedForDisplayedSession()
       syncRuntimeSnapshot()
+    case .recoveredInput(let recovered):
+      composer.restoreRecoveredInput(recovered.map(\.shown).joined(separator: "\n"))
     case .unreadCompletionChanged, .titleChanged, .fatal:
       break
     }

@@ -137,6 +137,7 @@ extension HarnessStreamLiveActivity {
       case .connecting: .connecting
       case .working: .waitingResponse
       case .waitingChild: .waitingChild
+      case .waitingRecovery: .waitingRecovery
       case .done: .completed
       case .permission, .waitingUser, .waitingParent, .cancelled, .failed, .idle: .idle
       }
@@ -267,6 +268,8 @@ extension HarnessStreamModel {
       }
     case .waitingChild:
       phase = .waitingChild
+    case .waitingRecovery:
+      phase = .waitingRecovery
     case .done:
       phase = .completed
     case .idle:

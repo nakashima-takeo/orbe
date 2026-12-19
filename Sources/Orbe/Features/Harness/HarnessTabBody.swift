@@ -230,7 +230,8 @@ final class HarnessTabBody {
         }
         recomputeProjection()
       }
-    case .entriesAppended, .pendingChanged, .liveProgressChanged, .contextUsageChanged:
+    case .entriesAppended, .pendingChanged, .liveProgressChanged, .contextUsageChanged,
+      .recoveredInput:
       onChange?(.hubEvent(event))
     }
   }

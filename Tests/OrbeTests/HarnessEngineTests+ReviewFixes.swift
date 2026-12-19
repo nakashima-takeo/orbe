@@ -48,7 +48,7 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 3)
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains {
-        if case .outcome(.failed(let reason, _)) = $0 {
+        if case .outcome(.failed(let reason, _, _)) = $0 {
           reason.contains("cancelled")
         } else {
           false

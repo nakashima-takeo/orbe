@@ -203,7 +203,7 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     XCTAssertEqual(
       loaded.sessions[0].entries, [.message(text: "root-0"), .message(text: "root-1")])
     XCTAssertEqual(loaded.sessions[0].model, "fake-large")
-    XCTAssertEqual(loaded.sessions[1].kind, .codex)
+    XCTAssertEqual(loaded.sessions[1].kind, .agy, "子の CLI 種別はセッション内ハンドオフで更新する")
     XCTAssertEqual(loaded.sessions[1].role, "worker")
     XCTAssertEqual(loaded.sessions[1].roleSource, .repository)
     XCTAssertEqual(

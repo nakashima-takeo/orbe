@@ -1,0 +1,145 @@
+import Foundation
+
+/// ターン終了の記録と、子の完了・失敗の親への報告。
+extension HarnessHub {
+  func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult) {
+    guard !closing else { return }
+    withDatabaseBatch {
+      var shouldMarkUnread = false
+      switch result {
+      case .completed(let meta):
+        shouldMarkUnread = handleTurnCompleted(session, meta: meta)
+      case .cancelled(let cause):
+        session.appendCommitted(.outcome(.cancelled(cause: cause)))
+      case .failed(let failure):
+        shouldMarkUnread = handleTurnFailed(session, failure: failure)
+      }
+      if detectParentWaitDeadlockIfNeeded() {
+        shouldMarkUnread = true
+      }
+      if shouldMarkUnread {
+        setUnreadCompletion(true)
+      }
+    }
+    emitTurnEndedUsageSignal(session, result: result)
+  }
+
+  func onChildConnectFailed(_ session: HarnessSession, reason: String) {
+    guard !closing, let parent = session.parent else { return }
+    withDatabaseBatch {
+      quiesceSubtree(root: session)
+      reportChildFailure(
+        session,
+        parent: parent,
+        reason: reason,
+        lastMessage: session.takeHeldReportsOnly()
+      )
+      if detectParentWaitDeadlockIfNeeded() {
+        setUnreadCompletion(true)
+      }
+    }
+  }
+
+  private func detectParentWaitDeadlockIfNeeded() -> Bool {
+    let waiting = deadlockedChildIds
+    guard !waiting.isEmpty else { return false }
+    rootSession.appendCommitted(.deadlock(waitingChildren: waiting))
+    return true
+  }
+
+  private func handleTurnCompleted(_ session: HarnessSession, meta: HarnessTurnMeta) -> Bool {
+    closeOpenGroups(for: session)
+    guard let parent = session.parent else {
+      session.appendCommitted(
+        .outcome(.completed(waits: session.waits, reportedTo: nil, held: false, meta: meta))
+      )
+      return session.waits.isEmpty && !session.hasStartingInbox
+    }
+    if !session.waits.isEmpty {
+      session.appendCommitted(
+        .outcome(.completed(waits: session.waits, reportedTo: nil, held: false, meta: meta))
+      )
+      return false
+    }
+    if session.hasStartingInbox {
+      let message = session.transcript.finalMessage()
+      if !message.isEmpty { session.appendHeldReport(message) }
+      session.appendCommitted(
+        .outcome(.completed(waits: [], reportedTo: nil, held: true, meta: meta)))
+      return false
+    }
+    let body = session.takeJoinedReportBody()
+    session.appendCommitted(
+      .outcome(.completed(waits: [], reportedTo: parent.id, held: false, meta: meta)))
+    let delivery = HarnessMessages.childDone(
+      childId: session.id,
+      role: session.role ?? "",
+      body: body,
+      group: groupTracker.groupName(forChild: session.id)
+    )
+    deliverChildReport(child: session, parent: parent, delivery: delivery)
+    return false
+  }
+
+  /// 全候補枯渇の即停止は、親なら停止バナーを立て、子ならサブツリーを止めて失敗を親へ返す。
+  private func handleTurnFailed(_ session: HarnessSession, failure: HarnessTurnFailure) -> Bool {
+    var exhausted: HarnessFallbackExhaustedDetail?
+    if case .fallbackExhausted(let detail) = failure.kind { exhausted = detail }
+    guard let parent = session.parent else {
+      closeOpenGroups(for: session)
+      session.appendCommitted(
+        .outcome(
+          .failed(reason: failure.message, waits: session.waits, fallbackExhausted: exhausted)))
+      if let exhausted { showRootExhaustedStopBanner(exhausted) }
+      return session.waits.isEmpty && !session.hasStartingInbox
+    }
+    quiesceSubtree(root: session)
+    reportChildFailure(
+      session,
+      parent: parent,
+      reason: failure.message,
+      lastMessage: session.takeJoinedReportBody(),
+      fallbackExhausted: exhausted
+    )
+    return false
+  }
+
+  /// ターンを開始しないまま子を失敗で閉じる（明示指定の子の利用枠不可・未配信の全候補枯渇）。
+  func failChildWithoutTurn(
+    _ session: HarnessSession,
+    reason: String,
+    fallbackExhausted: HarnessFallbackExhaustedDetail?
+  ) {
+    guard !closing, let parent = session.parent else { return }
+    withDatabaseBatch {
+      quiesceSubtree(root: session)
+      reportChildFailure(
+        session, parent: parent, reason: reason, lastMessage: session.takeHeldReportsOnly(),
+        fallbackExhausted: fallbackExhausted)
+      if detectParentWaitDeadlockIfNeeded() {
+        setUnreadCompletion(true)
+      }
+    }
+    notify(.sessionsChanged)
+  }
+
+  private func reportChildFailure(
+    _ session: HarnessSession,
+    parent: HarnessSession,
+    reason: String,
+    lastMessage: String?,
+    fallbackExhausted: HarnessFallbackExhaustedDetail? = nil
+  ) {
+    session.appendCommitted(
+      .outcome(.failed(reason: reason, waits: [], fallbackExhausted: fallbackExhausted)))
+    let normalized = lastMessage.flatMap { $0.isEmpty ? nil : $0 }
+    let delivery = HarnessMessages.childFailed(
+      childId: session.id,
+      role: session.role ?? "",
+      reason: reason,
+      lastMessage: normalized,
+      group: groupTracker.groupName(forChild: session.id)
+    )
+    deliverChildReport(child: session, parent: parent, delivery: delivery)
+  }
+}
