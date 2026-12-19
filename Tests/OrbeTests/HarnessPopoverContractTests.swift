@@ -22,20 +22,23 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       status: status)!
   }
 
-  /// 閾値を越えたときだけ色を付け（コンテキストは 70% / 90%、プランは使用率 80% / 95% と CLI の警告・超過状態）、
+  /// しきい値を越えたときだけ色を付け（コンテキストは 70% / 90%、プランは使用率 80% / 95%・退避しきい値と CLI の警告・超過状態）、
   /// 枠名を UI 言語に依らず `5h` / `7d` とし、トークン・コスト・リセット残り時間をロケール非依存で整形する。
   func testUsageTonesAndFormatting() {
     typealias Usage = HarnessUsagePresentation
     XCTAssertEqual(
       [69, 70, 89, 90].map(Usage.contextTone(percent:)), [.normal, .warning, .warning, .danger])
     XCTAssertEqual(
-      [0, 79, 80, 94, 95, 100].map { Usage.quotaTone(window($0)) },
+      [0, 79, 80, 94, 95, 100].map { Usage.quotaTone(window($0), threshold: .limitOnly) },
       [.normal, .normal, .warning, .warning, .danger, .danger])
-    XCTAssertEqual(Usage.quotaTone(window(20, status: .warning)), .warning)
-    XCTAssertEqual(Usage.quotaTone(window(40, status: .exceeded)), .danger)
+    XCTAssertEqual(Usage.quotaTone(window(20, status: .warning), threshold: .limitOnly), .warning)
+    XCTAssertEqual(
+      [84, 85].map { Usage.quotaTone(window($0), threshold: .percent85) }, [.warning, .danger],
+      "退避しきい値へ届いた枠は危険で示す")
+    XCTAssertEqual(Usage.quotaTone(window(40, status: .exceeded), threshold: .limitOnly), .danger)
     XCTAssertEqual(Usage.usedPercent(window(14.2)), 14)
     XCTAssertEqual(Usage.usedPercent(window(nil, status: .exceeded)), 100, "計測値の無い超過は満杯で示す")
-    XCTAssertEqual(Usage.quotaTone(window(nil, status: .exceeded)), .danger)
+    XCTAssertEqual(Usage.quotaTone(window(nil, status: .exceeded), threshold: .limitOnly), .danger)
     XCTAssertEqual([Usage.windowLabel(.fiveHour), Usage.windowLabel(.weekly)], ["5h", "7d"])
 
     XCTAssertEqual(

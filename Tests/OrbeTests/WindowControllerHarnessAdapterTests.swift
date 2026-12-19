@@ -6,11 +6,11 @@ import XCTest
 
 /// `WindowController` の「ACP アダプタを設定」からの直接遷移（`openHarnessAdapterSettings` のモーダル保護・
 /// `nil`/`.some(kind)` 遷移・弱参照保持）と、アダプタ導入完了・設定変更後の自動再接続
-/// （最新 `resolveDefaultKind` 照合・`pendingFirstInput` 自動送信・重複排除・他 WS 非波及・
+/// （選択中 CLI との照合・`pendingFirstInput` 自動送信・重複排除・他 WS 非波及・
 /// `.saved` 固定種別・終了ガード・パレット非閉鎖）を守る。
 ///
 /// 壊れると何が起きるか: モーダル表示中に「ACP アダプタを設定」の遷移がオーバーレイを上書きする、
-/// 遷移元タブ参照がリークする、既定 CLI 変更後に過去 `missingKind` 足切りで自動再接続が取りこぼされる、
+/// 遷移元タブ参照がリークする、選択中と別の CLI の設定変更で自動再接続が誤発火する、
 /// 関係ない背景タブや別 workspace タブで勝手に ACP が走り出す、または導入完了でパレットが勝手に閉じる。
 @MainActor
 final class WindowControllerHarnessAdapterTests: OrbeTestCase {
@@ -32,16 +32,22 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     "'\(HarnessTestSupport.fakeACPPath)' --cli-style \(cliStyle)"
   }
 
+  /// `manualAgent` は新規ハーネスタブの初期 CLI になる直近の手動選択。
   func restoreWorkspaces(
     _ workspaces: [WorkspaceState],
     active: Int = 0,
-    global: SettingsLayer = SettingsLayer()
+    global: SettingsLayer = SettingsLayer(),
+    manualAgent: HarnessAgentKind? = nil
   ) throws -> WindowController {
     SettingsPersistence.saveGlobal(global)
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: active, workspaces: workspaces)
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController(window: OrbeWindowFake())
+    let wc = WindowController(window: OrbeWindowFake())
+    if let manualAgent {
+      try wc.harnessConfigStore.recordManualAgentSelection(kind: manualAgent)
+    }
+    return wc
   }
 
   func seedSavedConversation(id: UUID, cwd: String, kind: HarnessAgentKind = .claude) {
@@ -160,26 +166,23 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       })
   }
 
-  /// 実 `coordinator.install` 完了後の自動再接続で、`.fresh` が過去の `missingKind` ではなく最新
-  /// `resolveDefaultKind` と照合されること、`pendingFirstInput` 自動送信・設定パレット非閉鎖・
-  /// `Notice.autoRetried == true`・背景タブ非トリガを守る。
+  /// 実 `coordinator.install` 完了後の自動再接続で、`.fresh` が選択中の CLI と照合されること、
+  /// `pendingFirstInput` 自動送信・設定パレット非閉鎖・`Notice.autoRetried == true`・背景タブ非トリガを守る。
   func testFreshAutoRetryLatestKindAndInput() throws {
     let transport = makeCodexFakeACPTransport()
     let prevFactory = HarnessAdapterHTTPTransportFactory.makeOverride
     HarnessAdapterHTTPTransportFactory.makeOverride = { transport }
     defer { HarnessAdapterHTTPTransportFactory.makeOverride = prevFactory }
 
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.claude.rawValue
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
-      global: global)
+      manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
 
-    // 1. 背景タブ（無関係）と前面タブを、ともに初回入力付きで起動して claude 未導入で停止させる。
+    // 1. 背景タブ（無関係）と前面タブを、ともに初回入力付きで起動して codex 未導入で停止させる。
     let bgOpened = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say background", selects: false))
@@ -193,16 +196,13 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     pumpMain(
       until: {
         !bgBody.isConnecting && !fgBody.isConnecting
-          && bgBody.connectFailure == .adapterNotInstalled(.claude)
-          && fgBody.connectFailure == .adapterNotInstalled(.claude)
-      }, "両タブとも claude 未導入失敗で停止")
+          && bgBody.connectFailure == .adapterNotInstalled(.codex)
+          && fgBody.connectFailure == .adapterNotInstalled(.codex)
+      }, "両タブとも codex 未導入失敗で停止")
 
-    // 2. 失敗バナーの「ACP アダプタを設定」から設定パレットを開き（pendingAdapterRetryTab === activeTab）、
-    //    既定 CLI を codex へ変更。
-    wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: fgTab)
-    wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "codex"), scope: .global)
-    // 未明示の CLI は最新既定の codex へそろい、失敗表示も codex 未導入へ変わる。claude コマンドを入れても
-    // 最新既定は codex なので発火しない（過去 missingKind に引きずられない）。
+    // 2. 失敗バナーの「ACP アダプタを設定」から設定パレットを開く（pendingAdapterRetryTab === activeTab）。
+    //    選択中は codex なので、claude コマンドを入れても発火しない。
+    wc.openHarnessAdapterSettings(focusing: .codex, sourceTab: fgTab)
     wc.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
       scope: .global)
@@ -236,7 +236,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       bgBody.hostView.streamModel?.composer.draft, "!say background", "送らずに入力欄へ残す")
   }
 
-  /// `.saved` の固定種別照合（`harness-default-agent`・別種別変更非トリガ）と、
+  /// `.saved` の固定種別照合（別種別変更非トリガ）と、
   /// 他 workspace スコープ設定の非波及を守る。
   func testSavedKindAndWorkspaceScopeIsolation() throws {
     let otherDir = TestScratch.caseDir.appendingPathComponent("ws-other", isDirectory: true)
@@ -266,8 +266,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
 
     wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: savedTab)
 
-    // 1. .saved は harness-default-agent 変更・別種別（codex）では発火しない。
-    wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "codex"), scope: .global)
+    // 1. .saved は別種別（codex）の設定変更では発火しない。
     wc.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
       scope: .workspace, target: wc.workspaces[0])
@@ -308,11 +307,9 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
 extension WindowControllerHarnessAdapterTests {
   /// `beginTerminationGuard()` 後はアダプタ変更・導入完了の自動再接続を発火しない。
   func testTerminationGuardBlocksAutoRetry() throws {
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
-      global: global)
+      manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -323,7 +320,7 @@ extension WindowControllerHarnessAdapterTests {
         workspaceIndex: 0, cwd: repo.root, firstInput: "終了ガード確認", selects: true))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
-    XCTAssertFalse(body.isConnecting, "未導入の既定 CLI は接続中を経由せず同期で失敗する")
+    XCTAssertFalse(body.isConnecting, "未導入の選択中 CLI は接続中を経由せず同期で失敗する")
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
 
     wc.beginTerminationGuard()

@@ -157,7 +157,7 @@ extension HarnessConfigStoreTests {
   }
 
   /// 書込検証順（利用可否 → UTF-8 1 MiB 上限 → NUL 禁止 → 空白削除）と、
-  /// `deleteWorkspaceData` の役割割当・workspace 固有指示の 1 TX 同時回収および失敗時ロールバックを守る。
+  /// `deleteWorkspaceData` の役割の優先順・workspace 固有指示の 1 TX 同時回収および失敗時ロールバックを守る。
   func testInstructionValidationOrderAndAtomicWorkspaceDeletion() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("val-del/config", isDirectory: true)
     let seed = HarnessConfigStore.open(folder: folder)
@@ -186,7 +186,8 @@ extension HarnessConfigStoreTests {
       .invalidInstructionContent("NUL バイトは使用できません。"))
     XCTAssertEqual(store.instruction(scope: .global), "keep-me", "検証失敗は既存指示を消さない")
 
-    try store.setRoleAssignment(.init(kind: .claude), for: "reviewer", scope: .workspace(Self.wsA))
+    let reviewerChain = [HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")]
+    try store.setRoleFallbackPriority(reviewerChain, for: "reviewer", scope: .workspace(Self.wsA))
     try store.setInstruction("ws-a-note", scope: .workspace(Self.wsA))
     try raw.exec(
       """
@@ -195,19 +196,19 @@ extension HarnessConfigStoreTests {
       """)
     XCTAssertThrowsError(try store.deleteWorkspaceData(workspaceId: Self.wsA))
     XCTAssertEqual(
-      store.roleAssignment(for: "reviewer", scope: .workspace(Self.wsA))?.kind, .claude,
-      "失敗時は役割割当キャッシュを維持")
+      store.snapshot().fallback.workspaceRoleChains[Self.wsA]?["reviewer"], reviewerChain,
+      "失敗時は役割の優先順キャッシュを維持")
     let remainingRoles = try raw.select(
-      "SELECT COUNT(*) FROM workspace_role_assignments WHERE workspace_id = ?",
+      "SELECT COUNT(*) FROM workspace_role_fallback_priorities WHERE workspace_id = ?",
       [.text(Self.wsA.uuidString)]
     ) { $0.int(at: 0) }.first
-    XCTAssertEqual(remainingRoles, 1, "同一 TX ロールバックで DB 側の割当も残る")
+    XCTAssertEqual(remainingRoles, 1, "同一 TX ロールバックで DB 側の優先順も残る")
 
     try raw.exec("DROP TRIGGER block_ws_inst_del;")
     XCTAssertEqual(try store.deleteWorkspaceData(workspaceId: Self.wsA), 2)
     XCTAssertEqual(try store.deleteWorkspaceData(workspaceId: Self.wsA), 0)
     XCTAssertNil(store.instruction(scope: .workspace(Self.wsA)))
-    XCTAssertNil(store.roleAssignment(for: "reviewer", scope: .workspace(Self.wsA)))
+    XCTAssertNil(store.snapshot().fallback.workspaceRoleChains[Self.wsA])
     XCTAssertEqual(store.instruction(scope: .workspace(Self.wsB)), exactMulti, "他 workspace 無傷")
 
     store.close()
@@ -220,8 +221,8 @@ extension HarnessConfigStoreTests {
     }
   }
 
-  /// 新規 5 表・`instruction_file` の起動時全列検証違反および旧 `u4` 3 表 DB が退避再作成され、
-  /// 不在パスの健全データは維持され、運転中破損で指示・方針キャッシュが空になることを守る。
+  /// 新規 5 表・`instruction_file` の起動時全列検証違反は退避再作成され、表が v1 と食い違う v1 の DB は
+  /// 移行せず原本を変更しないまま使用せず、不在パスの健全データは維持され、運転中破損で指示・方針キャッシュが空になることを守る。
   func testInstructionStartupViolationsLegacySchemaAndFailClosedCaches() throws {
     let oversized = String(repeating: "a", count: HarnessInstructionText.maxBytes + 1)
     let violations: [(String, String)] = [
@@ -254,7 +255,7 @@ extension HarnessConfigStoreTests {
       try assertViolationQuarantined(label: label, sql: sql)
     }
 
-    try assertLegacyThreeTableSchemaQuarantined()
+    try assertMismatchedV1SchemaIsLeftUntouched()
     try assertRuntimeCorruptionAndCloseClearInstructionCaches()
   }
 
@@ -280,7 +281,8 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(try Data(contentsOf: convSentinel), Data("keep".utf8), "\(label): 会話 DB 無傷")
   }
 
-  private func assertLegacyThreeTableSchemaQuarantined() throws {
+  /// 表が v1 と食い違う v1 の DB は移行に失敗し、退避も作り直しもせず、原本を変更しないまま使用しない。
+  private func assertMismatchedV1SchemaIsLeftUntouched() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("legacy-u4/config", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     do {
@@ -313,12 +315,13 @@ extension HarnessConfigStoreTests {
         ) STRICT;
         """)
     }
-    let migrated = HarnessConfigStore.open(folder: folder)
-    defer { migrated.close() }
-    XCTAssertTrue(migrated.isAvailable)
-    XCTAssertEqual(try quarantinedNames(for: folder).count, 1, "旧 3 表 DB は退避再作成")
-    try migrated.setInstruction("fresh", scope: .global)
-    XCTAssertEqual(migrated.instruction(scope: .global), "fresh")
+    let refused = HarnessConfigStore.open(folder: folder)
+    defer { refused.close() }
+    XCTAssertFalse(refused.isAvailable, "表が v1 と食い違う DB は使わない")
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "移行の失敗では退避しない")
+    let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
+    XCTAssertEqual(
+      try raw.select("PRAGMA user_version", []) { $0.int(at: 0) }, [1], "原本の版を動かさない")
   }
 
   private func assertRuntimeCorruptionAndCloseClearInstructionCaches() throws {

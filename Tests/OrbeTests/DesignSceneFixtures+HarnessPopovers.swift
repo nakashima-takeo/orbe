@@ -39,17 +39,16 @@ extension DesignSceneFixtures {
         resolvedOptions: harnessCatalogOptions([
           "claude-opus-4-7", "claude-sonnet-4-6", "claude-haiku-4-5",
         ]),
-        defaultModel: "claude-opus-4-7", isDefaultAgent: true, isCurrentRoot: true),
+        isCurrentRoot: true),
       HarnessModelCatalogEntry(
         kind: .codex, adapterStatus: harnessAdapterStatus(.codex, available: true),
         resolvedOptions: harnessCatalogOptions(["gpt-5.4", "gpt-5.4-mini"]),
-        defaultModel: nil, isDefaultAgent: false, isCurrentRoot: false),
+        isCurrentRoot: false),
       HarnessModelCatalogEntry(
         kind: .agy, adapterStatus: harnessAdapterStatus(.agy, available: agyAvailable),
-        resolvedOptions: .empty, defaultModel: nil, isDefaultAgent: false, isCurrentRoot: false),
+        resolvedOptions: .empty, isCurrentRoot: false),
     ]
-    return HarnessModelCatalogSnapshot(
-      entries: entries, configuredDefaultAgent: .claude, resolvedDefaultAgent: .claude)
+    return HarnessModelCatalogSnapshot(entries: entries)
   }
 
   /// 見本用のモデルポップオーバー接続口（切替は `onApply` へ渡し、結果は既定で成功）。
@@ -58,6 +57,7 @@ extension DesignSceneFixtures {
     catalog: HarnessModelCatalogSnapshot = harnessPreviewCatalog(),
     usageStore: HarnessUsageStore? = nil,
     modelProbeStore: HarnessModelProbeStore? = nil,
+    policy: HarnessFallbackPolicyReader? = nil,
     onApply: @escaping (HarnessModelTargetSelection) -> HarnessModelTargetResult = {
       .switched(kind: $0.kind, model: nil)
     }
@@ -71,7 +71,8 @@ extension DesignSceneFixtures {
       usageStore: usageStore,
       modelProbeStore: modelProbeStore,
       previewNow: designOpenedAt,
-      isDraft: false
+      isDraft: false,
+      policy: policy ?? HarnessFallbackPolicyReader()
     )
   }
 
@@ -87,11 +88,12 @@ extension DesignSceneFixtures {
   static func harnessModelPopoverModel(
     state: HarnessModelTargetState = harnessModelTargetState(),
     usageStore: HarnessUsageStore? = nil,
+    policy: HarnessFallbackPolicyReader? = nil,
     query: String = ""
   ) -> HarnessModelPaletteModel {
     let model = HarnessModelPaletteModel(
       workspaceId: UUID(), tabId: 1,
-      target: harnessPreviewModelTarget(state: state, usageStore: usageStore),
+      target: harnessPreviewModelTarget(state: state, usageStore: usageStore, policy: policy),
       localization: LocalizationStore(language: .ja))!
     model.query = query
     return model
@@ -116,16 +118,13 @@ extension DesignSceneFixtures {
       entries: base.entries.map {
         HarnessModelCatalogEntry(
           kind: $0.kind, adapterStatus: $0.adapterStatus, resolvedOptions: $0.resolvedOptions,
-          defaultModel: $0.defaultModel, isDefaultAgent: $0.isDefaultAgent, isCurrentRoot: false)
-      },
-      configuredDefaultAgent: base.configuredDefaultAgent,
-      resolvedDefaultAgent: base.resolvedDefaultAgent)
+          isCurrentRoot: false)
+      })
     let target = HarnessModelPaletteTarget(
       readState: { [weak stream] in
         let presentation = stream?.draftPresentation
         return HarnessModelTargetState(
-          currentKind: presentation?.kind, currentModel: presentation?.effectiveModel,
-          currentModelIsExplicit: presentation?.modelIsExplicit ?? false,
+          currentKind: presentation?.kind, currentModel: presentation?.model,
           modelSwitchBlocker: nil, parentHandoffBlocker: nil)
       },
       initialCatalog: catalog,
@@ -169,7 +168,7 @@ extension DesignSceneFixtures {
 
   // MARK: - Usage
 
-  private static func quotaWindow(_ percent: Double, resetIn seconds: TimeInterval)
+  static func quotaWindow(_ percent: Double, resetIn seconds: TimeInterval)
     -> HarnessQuotaWindow?
   {
     HarnessQuotaWindow(
@@ -210,10 +209,45 @@ extension DesignSceneFixtures {
     ]
   }
 
+  /// フォールバック見本の使用率（`claude` は 5h 上限、`codex` は余裕、`agy` の Gemini 枠は 7d 88%）。
+  static func harnessFallbackPreviewQuotaPools() -> [HarnessAgentKind: [HarnessQuotaPool]] {
+    let minute: TimeInterval = 60
+    let hour: TimeInterval = 3_600
+    let day: TimeInterval = 86_400
+    return [
+      .claude: [
+        HarnessQuotaPool(
+          id: HarnessQuotaPool.claudeBasePoolId, label: nil,
+          fiveHour: quotaWindow(100, resetIn: 42 * minute + 30),
+          weekly: quotaWindow(44, resetIn: 4 * day + 6 * hour + 30))
+      ],
+      .codex: [
+        HarnessQuotaPool(
+          id: "codex", label: nil, fiveHour: quotaWindow(12, resetIn: 4 * hour + 18 * minute + 30),
+          weekly: quotaWindow(28, resetIn: 5 * day + 2 * hour + 30))
+      ],
+      .agy: [
+        HarnessQuotaPool(
+          id: "gemini", label: "Gemini Models",
+          fiveHour: quotaWindow(14, resetIn: 20 * minute + 30),
+          weekly: quotaWindow(88, resetIn: 2 * day + hour + 30)),
+        HarnessQuotaPool(
+          id: "claude", label: "Claude & GPT",
+          fiveHour: quotaWindow(0, resetIn: 5 * hour),
+          weekly: quotaWindow(1, resetIn: 4 * day + 12 * hour + 30)),
+      ],
+    ]
+  }
+
   /// 使用率を取得済みの Usage ストア。`codex` / `agy` は未接続時取得（スタブ）、`claude` はライブ接続の
   /// レート上限通知で確定させる（本番と同じく `claude` は未接続時取得をしない）。
   static func harnessPreviewUsageStore(tight: Bool = false) -> HarnessUsageStore {
-    let pools = harnessPreviewQuotaPools(tight: tight)
+    harnessPreviewUsageStore(pools: harnessPreviewQuotaPools(tight: tight))
+  }
+
+  static func harnessPreviewUsageStore(pools: [HarnessAgentKind: [HarnessQuotaPool]])
+    -> HarnessUsageStore
+  {
     let provider = StubHarnessUsageProvider()
     provider.outcomes.set(
       pools.filter { $0.key != .claude }.mapValues { .loaded(pools: $0, overage: nil) })
@@ -247,7 +281,8 @@ extension DesignSceneFixtures {
     usageStore: HarnessUsageStore? = nil,
     inquiries: [HarnessInquiry] = [],
     hasRunningTurn: Bool = false,
-    approvalPolicy: HarnessApprovalPolicy = .auto
+    approvalPolicy: HarnessApprovalPolicy = .auto,
+    fallbackPolicy: HarnessFallbackPolicyReader? = nil
   ) -> HarnessStreamModel {
     let sessions = [
       HarnessStreamSessionSummary(
@@ -273,6 +308,7 @@ extension DesignSceneFixtures {
       previewTurnStartedAt: harnessPreviewTurnStartedAt,
       contextUsageBySession: ["s1": harnessPreviewContextUsage(tight: tight)],
       usageStore: usageStore ?? harnessPreviewUsageStore(tight: tight),
+      fallbackPolicy: fallbackPolicy,
       workingLocation: harnessWorkingLocation(long: longBranch))
     model.configurePreviewInteraction(
       isLive: true, hasRunningTurn: hasRunningTurn, approvalPolicy: approvalPolicy)

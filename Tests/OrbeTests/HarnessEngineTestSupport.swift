@@ -155,7 +155,6 @@ enum HarnessEngineTestSupport {
     workspaceRootPath: String? = nil,
     kind: HarnessAgentKind = .claude,
     model: String? = nil,
-    defaultModels: [HarnessAgentKind: String] = [:],
     approvalPolicy: HarnessApprovalPolicy = .auto,
     launcher: HarnessAdapterLauncher? = nil,
     contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
@@ -172,7 +171,6 @@ enum HarnessEngineTestSupport {
       workspaceRootPath: workspaceRootPath,
       kind: kind,
       model: model,
-      defaultModels: defaultModels,
       approvalPolicy: approvalPolicy,
       adapterLauncher: launcher ?? fakeLauncher(),
       contextProvider: contextProvider,
@@ -187,7 +185,6 @@ enum HarnessEngineTestSupport {
 
   static func makeResumeOptions(
     model: String? = nil,
-    defaultModels: [HarnessAgentKind: String] = [:],
     launcher: HarnessAdapterLauncher? = nil,
     contextProvider: HarnessContextProvider = HarnessEmptyContextProvider(),
     store: HarnessConversationStore? = nil,
@@ -198,7 +195,6 @@ enum HarnessEngineTestSupport {
   ) -> HarnessHubResumeOptions {
     HarnessHubResumeOptions(
       model: model,
-      defaultModels: defaultModels,
       adapterLauncher: launcher ?? fakeLauncher(),
       contextProvider: contextProvider,
       store: store,
@@ -208,6 +204,41 @@ enum HarnessEngineTestSupport {
       onModelChoiceUpdated: onModelChoiceUpdated,
       onFatal: onFatal
     )
+  }
+
+  /// 役割の優先順を与える。アダプタの可否と利用枠は判定に含めない。
+  static func assignRoles(_ hub: HarnessHub, _ chains: [String: HarnessFallbackCandidate]) {
+    let context = roleLaunchContext(chains)
+    hub.fallbackLaunchContextProvider = { context }
+  }
+
+  /// レジストリが開くすべてのハブへ役割の優先順を与える。
+  static func assignRoles(
+    _ registry: HarnessHubRegistry, _ chains: [String: HarnessFallbackCandidate]
+  ) {
+    let context = roleLaunchContext(chains)
+    registry.fallbackLaunchContextProvider = { _ in context }
+  }
+
+  static func roleLaunchContext(
+    _ chains: [String: HarnessFallbackCandidate]
+  ) -> HarnessFallbackLaunchContext {
+    var state = HarnessFallbackConfigState()
+    state.globalRoleChains = chains.mapValues { [$0] }
+    return HarnessFallbackLaunchContext(
+      config: HarnessConfigSnapshot(
+        isAvailable: true, unavailableReason: nil, trustRecords: [:], fallback: state),
+      workspaceId: defaultWorkspaceId,
+      policy: HarnessFallbackPolicyContext(
+        threshold: .limitOnly, overagePolicy: .never, reservedPools: [], quotasByKind: [:],
+        adapterStatuses: nil, now: Date()))
+  }
+
+  /// fake ACP が持つモデルの候補。
+  nonisolated static func fake(
+    _ kind: HarnessAgentKind, _ model: String = "fake-small"
+  ) -> HarnessFallbackCandidate {
+    HarnessFallbackCandidate(kind: kind, model: model)
   }
 
   static func toolLine(_ name: String, _ payload: [String: Any]) throws -> String {
@@ -306,8 +337,8 @@ enum HarnessEngineTestSupport {
 }
 
 extension HarnessHub {
-  /// ハブが保持する CLI 別既定モデルで別 CLI へ親を引き継ぐ。
+  /// CLI 既定のモデルで別 CLI へ親を手動で引き継ぐ。
   func handoffRoot(to targetKind: HarnessAgentKind) async -> HarnessParentHandoffResult {
-    await handoffRoot(to: targetKind, model: .defaultModel(defaultModels[targetKind]))
+    await handoffRoot(to: targetKind, model: .cliDefault, origin: .manual)
   }
 }

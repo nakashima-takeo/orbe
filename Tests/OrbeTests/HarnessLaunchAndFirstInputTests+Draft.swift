@@ -29,9 +29,8 @@ extension HarnessLaunchAndFirstInputTests {
     let body = try XCTUnwrap(tab.harnessBody)
     let stream = try XCTUnwrap(body.hostView.streamModel)
     nextTurn()
-    XCTAssertEqual(stream.screenMode, .draft)
-    XCTAssertEqual(body.draftConfig?.kind, .claude, "導入済みの CLI を未明示の初期値にする")
-    XCTAssertEqual(body.draftConfig?.kindIsExplicit, false)
+    XCTAssertEqual(stream.screenMode, .draft(banner: nil))
+    XCTAssertEqual(body.draftConfig?.kind, .claude, "手動選択も優先順も無ければ導入済みの CLI を初期値にする")
     XCTAssertFalse(body.isConnecting)
     XCTAssertNil(body.projectedStatus, "ドラフトはタブの稼働状態を出さない")
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "ACP プロセスを起動しない")
@@ -122,7 +121,7 @@ extension HarnessLaunchAndFirstInputTests {
 
     stream.interruptConversation()
     XCTAssertFalse(body.isConnecting)
-    XCTAssertEqual(stream.screenMode, .draft, "中断でドラフトへ戻る")
+    XCTAssertEqual(stream.screenMode, .draft(banner: nil), "中断でドラフトへ戻る")
     XCTAssertEqual(stream.composer.draft, "/review 中断する依頼", "中断した初回入力を入力欄へ戻す")
     XCTAssertNil(body.pendingFirstInput)
     XCTAssertNil(body.connectFailure)
@@ -158,7 +157,7 @@ extension HarnessLaunchAndFirstInputTests {
       wc.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
-    XCTAssertNil(body.draftConfig?.kind, "全 CLI 未導入かつ既定未設定なら CLI は未解決")
+    XCTAssertNil(body.draftConfig?.kind, "全 CLI 未導入かつ手動選択なしなら CLI は未解決")
     XCTAssertEqual(stream.draftPresentation?.selectedAdapterProblem, .noAdapterInstalled)
 
     stream.composer.updateDraftFromUser("未導入で送る依頼")
@@ -175,27 +174,26 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(stream.composer.programmaticTextSerial, serial, "入力欄へ再代入せず取り消し履歴を保つ")
 
     stream.returnToDraft()
-    XCTAssertEqual(stream.screenMode, .draft, "バナーの × でドラフトへ戻る")
+    XCTAssertEqual(stream.screenMode, .draft(banner: nil), "バナーの × でドラフトへ戻る")
     XCTAssertNil(body.connectFailure)
     XCTAssertEqual(stream.composer.draft, "未導入で送る依頼", "ドラフト復帰でも入力欄を保つ")
 
     stream.selectDraftCLI(.codex)
     XCTAssertEqual(body.draftConfig?.kind, .codex)
-    XCTAssertEqual(body.draftConfig?.kindIsExplicit, true)
     XCTAssertEqual(
       stream.draftPresentation?.selectedAdapterProblem, .adapterNotInstalled(.codex),
       "未導入 CLI を選ぶと溝切替の下に 1 行案内を出す")
     stream.submitComposer()
-    XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex), "明示選択した CLI の失敗にする")
+    XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex), "選択した CLI の失敗にする")
     XCTAssertEqual(stream.composer.draft, "未導入で送る依頼")
 
     stream.selectDraftCLI(.agy)
     XCTAssertNil(body.connectFailure, "別 CLI の選択は失敗を解除してドラフトへ戻す")
-    XCTAssertEqual(stream.screenMode, .draft)
+    XCTAssertEqual(stream.screenMode, .draft(banner: nil))
   }
 
-  /// 溝切替は同じ CLI の再選択で明示モデルを保ち、別 CLI への切替で消す。ドラフトの `/model <id>` は接続せず
-  /// 現在の CLI の明示モデルへ即時反映する。
+  /// ドラフトの `/model <id>` は接続せず現在の CLI のモデルへ即時反映し、直近の手動選択として記録する。
+  /// 溝切替は別 CLI のモデル ID を持ち越さず、戻った CLI では直近に手動選択したモデルを復元する。
   func testDraftGrooveSwitchAndSlashModelUpdateDraftWithoutConnecting() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
@@ -214,22 +212,28 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(stream.composer.draft, "")
     XCTAssertFalse(body.isConnecting, "`/model <id>` は接続しない")
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries)
-    XCTAssertEqual(body.draftConfig?.explicitModel, "claude-sonnet-4-6")
-    XCTAssertEqual(body.draftConfig?.kindIsExplicit, true)
-    XCTAssertEqual(stream.draftPresentation?.effectiveModel, "claude-sonnet-4-6")
+    XCTAssertEqual(body.draftConfig?.model, "claude-sonnet-4-6")
+    XCTAssertEqual(stream.draftPresentation?.model, "claude-sonnet-4-6")
+    let recorded = wc.harnessConfigStore.snapshot()
+    XCTAssertEqual(recorded.lastManualSelection()?.kind, .claude)
+    XCTAssertEqual(recorded.lastManualModel(for: .claude), "claude-sonnet-4-6")
 
     stream.selectDraftCLI(.claude)
-    XCTAssertEqual(body.draftConfig?.explicitModel, "claude-sonnet-4-6", "同じ CLI の再選択は明示モデルを保つ")
+    XCTAssertEqual(body.draftConfig?.model, "claude-sonnet-4-6", "同じ CLI の再選択はモデルを保つ")
 
     stream.selectDraftCLI(.codex)
     XCTAssertEqual(body.draftConfig?.kind, .codex)
-    XCTAssertNil(body.draftConfig?.explicitModel, "別 CLI への切替で別 CLI のモデル ID を持ち越さない")
+    XCTAssertNil(body.draftConfig?.model, "別 CLI への切替で別 CLI のモデル ID を持ち越さない")
+    XCTAssertEqual(wc.harnessConfigStore.snapshot().lastManualSelection()?.kind, .codex)
+
+    stream.selectDraftCLI(.claude)
+    XCTAssertEqual(body.draftConfig?.model, "claude-sonnet-4-6", "戻った CLI は直近の手動選択モデルを復元する")
     XCTAssertFalse(body.isConnecting)
   }
 
-  /// 接続中に入れ替わった導入済み CLI は、中断でも非同期失敗でも、ドラフトへ戻る時点で未明示の CLI として
-  /// 引き取り、新しい CLI で解消した失敗をバナーに残さない。どちらも初回入力を入力欄へ戻す。
-  func testFreshConnectExitAdoptsCLIChangedWhileConnecting() throws {
+  /// 接続中に導入済み CLI が入れ替わっても、中断・非同期失敗でドラフトへ戻るとき選択中の CLI を保ち、
+  /// 選択中の CLI が利用できなければ最新の診断を失敗バナーに出す。どちらも初回入力を入力欄へ戻す。
+  func testFreshConnectExitKeepsSelectedCLIWhenAdaptersChangeWhileConnecting() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
     let wc = try restoreWorkspaces(
@@ -251,20 +255,19 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertTrue(body.isConnecting, "前提: claude で接続中")
     setInstalledCLI(nil, codexCommand)
     stream.interruptConversation()
-    XCTAssertEqual(body.draftConfig?.kind, .codex, "中断は接続中に変わった未明示の CLI を引き取る")
+    XCTAssertEqual(body.draftConfig?.kind, .claude, "中断は選択中の CLI を保つ")
     XCTAssertNil(body.connectFailure)
     XCTAssertEqual(stream.composer.draft, "!say cancelled")
 
     setInstalledCLI(fakeACPCommand(), nil)
-    XCTAssertEqual(body.draftConfig?.kind, .claude, "前提: ドラフトの CLI が claude へ戻る")
     stream.composer.updateDraftFromUser("!say failed")
     stream.submitComposer()
     XCTAssertTrue(body.isConnecting, "前提: claude で接続中")
     setInstalledCLI(nil, codexCommand)
     pumpMain(until: { !body.isConnecting }, "claude を起動できず接続が終わる")
-    XCTAssertEqual(body.draftConfig?.kind, .codex, "非同期失敗は接続中に変わった未明示の CLI を引き取る")
-    XCTAssertNil(body.connectFailure, "新しい CLI で解消した失敗をバナーに残さない")
-    XCTAssertEqual(stream.screenMode, .draft)
+    XCTAssertEqual(body.draftConfig?.kind, .claude, "非同期失敗も選択中の CLI を保つ")
+    XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.claude), "選択中の CLI の最新の診断を出す")
+    XCTAssertTrue(stream.isFreshFailure)
     XCTAssertEqual(stream.composer.draft, "!say failed")
   }
 
@@ -296,12 +299,12 @@ extension HarnessLaunchAndFirstInputTests {
 
   // MARK: - Helpers
 
-  private func launchDraft(in wc: WindowController) throws -> (HarnessTabBody, HarnessStreamModel) {
+  func launchDraft(in wc: WindowController) throws -> (HarnessTabBody, HarnessStreamModel) {
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
     let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
     let stream = try XCTUnwrap(body.hostView.streamModel)
-    XCTAssertEqual(stream.screenMode, .draft, "前提: 0 ターン目ドラフト")
+    XCTAssertEqual(stream.screenMode, .draft(banner: nil), "前提: 0 ターン目ドラフト")
     return (body, stream)
   }
 }

@@ -118,34 +118,30 @@ extension DesignFlowSnapshotTests {
         ("role_detail_untrusted", { settings.render.onActivate() }),
         ("role_detail_trusted", { settings.render.onActivate() }),
         ("assign_global_open", { settings.render.onActivate() }),
-        ("assign_global_claude", { self.activateRoleAssignRow(.cli(.claude), in: settings) }),
-        ("model_picker_custom", { self.openAndTypeCustomModel("claude-custom-1", in: settings) }),
-        ("model_saved", { settings.render.onActivate() }),
+        ("picker_open", { self.activateRoleAssignRow(.add, in: settings) }),
+        ("picker_custom", { self.typeQuery("claude claude-custom-1", in: settings) }),
+        ("priority_saved", { settings.render.onActivate() }),
         (
-          "assign_ws_override",
-          {
-            _ = settings.render.onTab()
-            self.activateRoleAssignRow(.cli(.codex), in: settings)
-          }
+          "assign_ws_inherited",
+          { _ = settings.render.onTab() }
         ),
-        ("assign_ws_reset", { settings.render.onDelete() }),
+        ("assign_ws_override", { self.activateRoleAssignRow(.createOverride, in: settings) }),
+        ("assign_ws_reset", { self.activateRoleAssignRow(.clearOverride, in: settings) }),
       ])
   }
 
   private func activateRoleAssignRow(
-    _ target: HarnessRoleAssignmentRows.AssignmentEditRowKind,
-    in settings: SettingsPaletteModel
+    _ target: HarnessFallbackPriorityRows.RowKind, in settings: SettingsPaletteModel
   ) {
     guard let ctrl = settings.activeSubpalette as? HarnessRolesSubpaletteController,
-      let idx = ctrl.assignmentEditRows.firstIndex(of: target)
+      let idx = ctrl.assignmentRows.firstIndex(of: target)
     else { return }
     settings.render.selected = idx
     settings.render.onActivate()
   }
 
-  private func openAndTypeCustomModel(_ customId: String, in settings: SettingsPaletteModel) {
-    activateRoleAssignRow(.model, in: settings)
-    settings.render.query = customId
+  private func typeQuery(_ query: String, in settings: SettingsPaletteModel) {
+    settings.render.query = query
     settings.render.onQueryChange()
   }
 

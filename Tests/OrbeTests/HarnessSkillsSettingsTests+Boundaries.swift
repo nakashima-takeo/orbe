@@ -321,10 +321,8 @@ extension HarnessSkillsSettingsTests {
         digestSHA256: String(repeating: "b", count: 64),
         trustState: .untrusted, untrustedReason: .notRecorded, validity: .valid,
         diagnostics: [], isActive: false, canTrust: true, overrideStatus: .none,
-        resolvedSkills: [], heldSkills: [], resolvedRoles: [], heldRoles: [],
-        assignmentResolution: HarnessResolvedRoleAssignment(
-          assignment: nil, source: .inherited, globalAssignment: nil, workspaceOverride: nil)),
-      trustedDigest: nil, isConfigAvailable: true, errorMessage: nil)
+        resolvedSkills: [], heldSkills: [], resolvedRoles: [], heldRoles: []),
+      trustedDigest: nil, priority: nil, isConfigAvailable: true, errorMessage: nil)
     XCTAssertEqual(roleModel.descriptionDisplay?.hasHiddenCharacters, true)
     XCTAssertEqual(roleModel.descriptionDisplay?.needsEffectivePreview, true)
     XCTAssertEqual(roleModel.bodyPreview?.containsHiddenCharacters, false)

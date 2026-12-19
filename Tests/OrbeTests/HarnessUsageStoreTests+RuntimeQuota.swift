@@ -182,6 +182,37 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(store.quota(for: .codex).overage?.isUnlimited, false)
   }
 
+  /// 従量課金枠の実行時拒否は、拒否を受けたモデルに効くプールへ範囲を絞った証跡を残し、拒否より前に始めた
+  /// 取得を取り消す（拒否前の古い利用枠で証跡を上書きしない）。
+  func testRuntimeOverageRejectionScopesPoolsAndCancelsInFlightRefresh() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    store.handleSignal(
+      .quotaStatusUpdated(
+        kind: .codex,
+        status: try status(
+          #"{"pools":[{"poolId":"codex","state":"available","meters":["#
+            + #"{"meterId":"primary","usedPercent":100,"window":"PT5H"}]},"#
+            + #"{"poolId":"credits","state":"available","meters":[]}]}"#)))
+    let stale = AsyncGate()
+    provider.gates.set([stale])
+    store.refresh(kinds: [.codex])
+    pumpMain(until: { stale.hasEntered })
+
+    store.handleSignal(
+      .quotaExceeded(kind: .codex, model: "gpt-5.2", detail: exceeded(poolId: "credits")))
+
+    XCTAssertTrue(stale.wasCancelled, "拒否より前に始めた取得は取り消す")
+    let quota = store.quota(for: .codex)
+    XCTAssertEqual(quota.overage?.runtimeRejection?.scopedPoolIds, ["codex"])
+    XCTAssertTrue(quota.isRuntimeOverageRejectionActive(forModel: "gpt-5.2", at: wallClock))
+    XCTAssertFalse(
+      quota.isRuntimeOverageRejectionActive(
+        forModel: "gpt-5.2",
+        at: try XCTUnwrap(quota.overage?.runtimeRejection?.expiresAt)),
+      "失効時刻を過ぎた証跡は効かない")
+  }
+
   /// 裏取りは進行中の取得に合流せず取り直し、取り直した利用枠でモデルに効く枠の上限到達を判定する。
   func testAgyVerificationRefetchesInsteadOfJoiningInFlightRefresh() throws {
     let provider = StubHarnessUsageProvider()

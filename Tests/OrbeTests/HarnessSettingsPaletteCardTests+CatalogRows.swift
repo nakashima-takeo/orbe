@@ -71,7 +71,7 @@ extension HarnessSettingsPaletteCardTests {
     offCtx: HarnessSettingsContext,
     populatedSnapshot: HarnessConfigSnapshot, revOnTitleX: CGFloat, l10n: LocalizationStore
   ) throws {
-    let inherit = l10n.string(.settingsHarnessRoleInheritParent)
+    let inherit = l10n.string(.settingsHarnessRoleInheritChain)
     let globalLbl = l10n.string(.settingsHarnessRoleGlobalLabel)
     let wsLbl = l10n.string(.settingsHarnessRoleWsOverride)
     let offSnap = offCtx.configStore.snapshot()
@@ -116,12 +116,14 @@ extension HarnessSettingsPaletteCardTests {
     try writeCatalogRole(at: userRoot.appendingPathComponent("roles/assigned.md"))
     try writeCatalogRole(at: userRoot.appendingPathComponent("roles/ws-role.md"))
     try writeCatalogRole(at: repoDir.appendingPathComponent(".orbe/roles/BadName.md"))
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude, model: nil), for: "assigned", scope: .global)
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .codex, model: nil), for: "ws-role", scope: .workspace(wsId))
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "m")], for: "assigned",
+      scope: .global)
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "m")], for: "ws-role",
+      scope: .workspace(wsId))
 
-    let inherit = l10n.string(.settingsHarnessRoleInheritParent)
+    let inherit = l10n.string(.settingsHarnessRoleInheritChain)
     let openCtx = try makeCatalogContext(
       store: store, repoDir: repoDir, userRoot: userRoot, workspaceId: wsId)
     let openSnap = store.snapshot()
@@ -197,9 +199,7 @@ extension HarnessSettingsPaletteCardTests {
       allowedSkillNames: [], allowedRoleNames: [], digestSHA256: nil, trustState: .trusted,
       untrustedReason: nil, validity: .valid, diagnostics: [], isActive: true, canTrust: false,
       overrideStatus: .protectedFromCandidate, resolvedSkills: [], heldSkills: [],
-      resolvedRoles: [], heldRoles: [],
-      assignmentResolution: HarnessResolvedRoleAssignment(
-        assignment: nil, source: .inherited, globalAssignment: nil, workspaceOverride: nil))
+      resolvedRoles: [], heldRoles: [])
     for dbAvailable in [true, false] {
       let synthFull = HarnessCatalogFullView(
         repositoryTarget: ctx.repositoryTarget, isConfigAvailable: dbAvailable,

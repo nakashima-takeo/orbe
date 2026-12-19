@@ -6,11 +6,11 @@ import XCTest
 
 /// 設定・アダプタ変更の単一調停口 `reconcileHarnessTabsAfterChange` の 0 ターン目ドラフト契約——入力欄が復元した
 /// 原文のままのときだけ自動再接続して送信し、書き換え済みなら送らずドラフトへ戻すこと、候補外の背景タブは失敗の
-/// 原因が解消したらドラフトへ戻すこと、既定モデルだけの変更は診断を取り直さずにドラフトへ反映すること——を守る。
+/// 原因が解消したらドラフトへ戻すこと、切替条件だけの変更は診断を取り直さないこと——を守る。
 ///
 /// 壊れると何が起きるか。アダプタ導入後に書き換え途中の入力が勝手に送られる、または自動再接続しても入力欄に
-/// 送った文が残って二重送信を招く。原因が解消した背景タブに失敗バナーが残り続ける。既定モデルの変更がドラフトの
-/// 表示へ反映されない。
+/// 送った文が残って二重送信を招く。原因が解消した背景タブに失敗バナーが残り続ける。切替条件の変更のたびに
+/// アダプタ診断のファイル I/O が走る。
 extension WindowControllerHarnessAdapterTests {
   /// 復元した原文のままの失敗タブは、アダプタが利用可能になった調停 1 回で再接続し、その原文を送る。
   func testReconcileAutoReconnectsWhenComposerKeepsRecoveredInput() throws {
@@ -67,41 +67,15 @@ extension WindowControllerHarnessAdapterTests {
     ] {
       XCTAssertFalse(body.isConnecting, "\(text): 接続しない")
       XCTAssertNil(body.connectFailure, "\(text): 原因が解消した失敗を解除する")
-      XCTAssertEqual(stream.screenMode, .draft)
+      XCTAssertEqual(stream.screenMode, .draft(banner: nil))
       XCTAssertEqual(body.draftConfig?.kind, .claude, "\(text): 未明示の CLI を利用可能な CLI へ追従させる")
       XCTAssertEqual(stream.composer.draft, text, "\(text): 入力欄の内容を保つ")
     }
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries)
   }
 
-  /// 既定モデルだけの変更は、ドラフトの既定モデル表示へ反映し、自動再接続はしない。
-  func testReconcileDefaultModelChangeUpdatesDraftWithoutReconnecting() throws {
-    var global = SettingsLayer()
-    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
-    let wc = try restoreWorkspaces(
-      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-    let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
-    let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
-    XCTAssertNil(stream.draftPresentation?.effectiveModel, "前提: 既定モデル未設定")
-
-    wc.settingsStore.applyGlobal(
-      SettingChange(SettingKeys.harnessDefaultModelClaude, "claude-sonnet-4-6"))
-    XCTAssertFalse(
-      wc.reconcileHarnessTabsAfterChange(
-        .defaultModelChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)))
-    XCTAssertEqual(stream.draftPresentation?.effectiveModel, "claude-sonnet-4-6")
-    XCTAssertEqual(stream.draftPresentation?.modelIsExplicit, false, "既定モデルは明示指定として扱わない")
-    XCTAssertFalse(body.isConnecting)
-  }
-
-  /// 既定モデルだけの変更はアダプタ診断を取り直さない（管理導入先を壊しても、ドラフトの診断は変更前のまま）。
-  func testReconcileDefaultModelChangeDoesNotReinspectAdapters() throws {
+  /// 切替条件だけの変更はアダプタ診断を取り直さず、自動再接続もしない（管理導入先を壊しても、ドラフトの診断は変更前のまま）。
+  func testReconcileFallbackSettingsChangeDoesNotReinspectAdapters() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
     let wc = try restoreWorkspaces(
@@ -121,47 +95,17 @@ extension WindowControllerHarnessAdapterTests {
     let codexGen = try AdapterSupport.currentGenerationDir(for: .codex, in: adaptersDir)
     try Data("{corrupt".utf8).write(to: codexGen.appendingPathComponent("manifest.json"))
     XCTAssertNotEqual(
-      wc.inspectHarnessWorkspace(settings: wc.harnessTabSettings(for: tab)).environment
-        .adapterStatuses,
+      wc.inspectHarnessWorkspace(wc.current).environment.adapterStatuses,
       before, "前提: 診断を取り直せば管理導入先の破損が見える")
 
     wc.settingsStore.applyGlobal(
-      SettingChange(SettingKeys.harnessDefaultModelClaude, "claude-sonnet-4-6"))
-    wc.reconcileHarnessTabsAfterChange(
-      .defaultModelChanged(kind: .claude, scope: .global, workspaceId: wc.current.id))
-    XCTAssertEqual(body.draftEnvironment?.defaultModels[.claude], "claude-sonnet-4-6")
+      SettingChange(SettingKeys.harnessFallbackThreshold, .percent90))
+    XCTAssertFalse(
+      wc.reconcileHarnessTabsAfterChange(
+        .fallbackSettingsChanged(
+          .harnessFallbackThreshold, scope: .global, workspaceId: wc.current.id)))
     XCTAssertEqual(body.draftEnvironment?.adapterStatuses, before, "アダプタ診断は取り直さない")
-  }
-
-  /// 未明示の CLI が別の未導入 CLI へ変わる調停は、失敗と入力欄の原文を保ったまま理由だけをその CLI の診断へ
-  /// 差し替え、その CLI を導入した調停で原文を自動再接続する。
-  func testReconcileSwapsDiagnosisAndKeepsAutoRetryWhenImplicitCLIStaysUnavailable() throws {
-    let wc = try restoreWorkspaces(
-      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-    let (body, stream) = try launchFailedFreshTab(in: wc, firstInput: "!say swapped")
-
-    wc.applySetting(SettingChange(SettingKeys.harnessDefaultAgent, "codex"), scope: .global)
-    XCTAssertEqual(body.draftConfig?.kind, .codex, "未明示の CLI は既定 CLI の変更へ追従する")
-    XCTAssertEqual(
-      body.connectFailure, .adapterNotInstalled(.codex), "失敗を保ち、理由を codex の診断へ差し替える")
     XCTAssertFalse(body.isConnecting)
-    XCTAssertEqual(stream.composer.draft, "!say swapped", "入力欄の原文を保つ")
-
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
-      scope: .global)
-    pumpMain(
-      until: {
-        guard case .live(let hub) = body.binding else { return false }
-        return Support.outcomeCount(in: hub) >= 1
-      },
-      "codex の導入で原文を自動再接続して送る")
-    guard case .live(let hub) = body.binding else { return XCTFail(".live でない") }
-    XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("swapped"))
   }
 
   /// 全 CLI 未導入で初回入力付き起動し、同期診断で失敗したタブ（入力欄へ原文を戻した状態）。

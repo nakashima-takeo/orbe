@@ -51,7 +51,7 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertEqual(tappedIndices, [1], "対: 活性カスタム行の実クリックでは onTapRow が発火する")
   }
 
-  /// 実窓 `PaletteCard` の `queryField`（モデル選択面）でリピート `Enter`（`.repeat`）による
+  /// 実窓 `PaletteCard` の `queryField`（共通ピッカー）でリピート `Enter`（`.repeat`）による
   /// 誤確定を `.onSubmitIgnoringKeyRepeat` が遮断し、通常の `Enter` でのみ保存されることを検証する。
   func testPaletteCardQueryFieldSuppressesRepeatReturnOnModelPicker() throws {
     let store = HarnessConfigStore.open()
@@ -61,12 +61,11 @@ extension HarnessSettingsPaletteCardTests {
     try FileManager.default.createDirectory(at: rolesDir, withIntermediateDirectories: true)
     try Data("---\ndescription: rev\n---\nbody\n".utf8)
       .write(to: rolesDir.appendingPathComponent("reviewer.md"))
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude, model: nil), for: "reviewer", scope: .global)
 
     let fx = try makePalette(store: store, dir: repoDir)
     let settings = fx.settings
     let window = fx.window
+    let chain = { store.snapshot().fallback.globalRoleChains["reviewer"] }
 
     settings.openSubpalette(.harnessRoles)
     settings.render.onTapSegment(1)
@@ -74,34 +73,26 @@ extension HarnessSettingsPaletteCardTests {
     settings.render.selected = try XCTUnwrap(
       roleCtrl.assignmentListRows.firstIndex(of: .roleName("reviewer")))
     settings.render.onActivate()
-    settings.render.selected = try XCTUnwrap(roleCtrl.assignmentEditRows.firstIndex(of: .model))
+    settings.render.selected = try XCTUnwrap(roleCtrl.assignmentRows.firstIndex(of: .add))
     settings.render.onActivate()
     flush(window)
     awaitFieldFocus(window)
 
-    settings.render.query = "claude-repeat-guard"
+    settings.render.query = "claude claude-repeat-guard"
     settings.render.onQueryChange()
     flush(window)
 
     // リピート Enter は queryField の .onSubmitIgnoringKeyRepeat で遮断され保存しない。
     send(36, "\r", repeating: true, to: window)
-    XCTAssertNil(
-      store.roleAssignment(for: "reviewer", scope: .global)?.model,
-      "queryField のリピート Enter ではモデルを確定保存しない")
-    if case .assignmentModelPicker = roleCtrl.page {
-    } else {
-      XCTFail("リピート Enter 後はモデル選択面に留まるはず")
-    }
+    XCTAssertNil(chain(), "queryField のリピート Enter では候補を確定保存しない")
+    XCTAssertTrue(roleCtrl.isAssignmentPickerOpen, "リピート Enter 後は共通ピッカーに留まる")
 
-    // 対: 通常の Enter では確定保存され割り当て編集面へ戻る。
+    // 対: 通常の Enter では確定保存され優先順の編集面へ戻る。
     send(36, "\r", repeating: false, to: window)
     XCTAssertEqual(
-      store.roleAssignment(for: "reviewer", scope: .global)?.model, "claude-repeat-guard",
-      "通常 Enter で自由入力モデルを保存する")
-    if case .assignment = roleCtrl.page {
-    } else {
-      XCTFail("保存後は割り当て編集面へ戻るはず")
-    }
+      chain(), [HarnessFallbackCandidate(kind: .claude, model: "claude-repeat-guard")],
+      "通常 Enter で候補外モデルを保存する")
+    XCTAssertFalse(roleCtrl.isAssignmentPickerOpen, "保存後は優先順の編集面へ戻る")
   }
 
   /// スキル詳細面の実窓キーリピート抑止（遷移直後の `Enter`・信頼直後の `⌫`）と、

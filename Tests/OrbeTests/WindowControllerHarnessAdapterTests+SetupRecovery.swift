@@ -5,65 +5,9 @@ import XCTest
 @testable import Orbe
 
 /// 非未導入アダプタ解決エラー（`.adapterSetupRequired`）に対する設定パレット経由の回復トリガ
-/// （`.defaultAgentChanged`・管理導入修復 `.adapterAvailable`・`.saved` の `failedKind == nil` →
-/// `s1.kind` フォールバック）を実 `WindowController` で結合検証する。
+/// （管理導入修復 `.adapterAvailable`・`.saved` の `failedKind == nil` → `s1.kind` フォールバック・
+/// `uninstall` 後の `ShellPATH` 回復）を実 `WindowController` で結合検証する。
 extension WindowControllerHarnessAdapterTests {
-  /// `.adapterSetupRequired` で停止した `.fresh`（遷移元）・`.saved`（前面）に対し、
-  /// 既定 CLI を解決可能な別 CLI へ変更（`.defaultAgentChanged`）すると `.fresh` のみ自動再接続し、
-  /// 固定 CLI を持つ `.saved` は誤発火せず停止を維持することを守る。
-  func testAdapterSetupRequiredDefaultAgentChangeRetriesOnlyFreshAndPreservesSavedKind() throws {
-    let claudeDir = try harnessAdaptersFolder().appendingPathComponent("claude", isDirectory: true)
-    try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
-    try Data("{broken".utf8).write(to: claudeDir.appendingPathComponent("current.json"))
-
-    let savedId = UUID()
-    seedSavedConversation(id: savedId, cwd: repo.root, kind: .claude)
-
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.claude.rawValue
-    global[SettingKeys.harnessAdapterCommandCodex] = fakeACPCommand(cliStyle: "codex")
-
-    let wc = try restoreWorkspaces(
-      [
-        WorkspaceState(
-          name: "main", rootPath: repo.root, activeTab: 0,
-          tabs: [.terminal(cwd: repo.root), .harness(cwd: repo.root, conversationId: savedId)])
-      ],
-      global: global)
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-
-    let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "既定変更後送信"))
-    let freshTab = try XCTUnwrap(wc.current.tabs.first { $0.id == opened.tabId })
-    let freshBody = try XCTUnwrap(freshTab.harnessBody)
-    waitForAdapterSetupRequired(body: freshBody, kind: .claude, ".fresh タブが管理導入破損停止")
-
-    wc.select(1)
-    let savedBody = try XCTUnwrap(wc.current.tabs[1].harnessBody)
-    waitForAdapterSetupRequired(body: savedBody, kind: .claude, ".saved タブが管理導入破損停止")
-
-    wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: freshTab)
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessDefaultAgent, HarnessAgentKind.codex.rawValue),
-      scope: .global)
-    waitForDeliveredLive(body: freshBody, contains: "既定変更後送信", ".fresh が codex へ自動再接続")
-    if case .live(let hub) = freshBody.binding {
-      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, .codex)
-    } else {
-      XCTFail(".fresh が .live になっていない")
-    }
-    nextTurn()
-    if case .adapterSetupRequired(let error) = savedBody.connectFailure, error.focusKind == .claude
-    {
-      XCTAssertFalse(savedBody.isConnecting, ".saved は別 CLI 既定変更で誤発火しない")
-    } else {
-      XCTFail(".saved が claude の .adapterSetupRequired を維持していない: \(savedBody.binding)")
-    }
-  }
-
   /// 管理導入物破損で `.adapterSetupRequired` 停止した `.fresh`（遷移元）と、`failedKind == nil` を経由する
   /// `.saved`（前面、`s1.kind` フォールバック）が、管理導入修復完了（`.adapterAvailable`）で自動再接続することを守る。
   func testAdapterSetupRequiredManagedInstallRepairAndSavedNilKindFallbackAutoRetry() throws {
@@ -79,15 +23,13 @@ extension WindowControllerHarnessAdapterTests {
     let savedId = UUID()
     seedSavedConversation(id: savedId, cwd: repo.root, kind: .codex)
 
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
     let wc = try restoreWorkspaces(
       [
         WorkspaceState(
           name: "main", rootPath: repo.root, activeTab: 0,
           tabs: [.terminal(cwd: repo.root), .harness(cwd: repo.root, conversationId: savedId)])
       ],
-      global: global)
+      manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -144,11 +86,9 @@ extension WindowControllerHarnessAdapterTests {
       try Data("{broken".utf8).write(to: dir.appendingPathComponent("current.json"))
     }
 
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.claude.rawValue
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
-      global: global)
+      manualAgent: .claude)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -172,9 +112,7 @@ extension WindowControllerHarnessAdapterTests {
 
     // 2. codex: ShellPATH に実行体が無く未解決のまま → 再接続せず autoRetried == false・未導入として停止を維持。
     wc.dismissPalette()
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessDefaultAgent, HarnessAgentKind.codex.rawValue),
-      scope: .global)
+    try wc.harnessConfigStore.recordManualAgentSelection(kind: .codex)
     let codexOpened = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say still-broken", selects: true))

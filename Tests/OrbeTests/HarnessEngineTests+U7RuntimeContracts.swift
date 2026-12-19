@@ -235,8 +235,7 @@ extension HarnessEngineTests {
     provider.registerRole(
       HarnessRoleDefinition(
         identity: HarnessRoleIdentity(name: "helper", source: .user),
-        prompt: "help", allowedSkills: [], allowedRoles: [],
-        assignment: HarnessRoleAssignment(kind: .codex)))
+        prompt: "help", allowedSkills: [], allowedRoles: []))
     let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 0.2, exitWaitGrace: 1)
 
     let hub = try Support.awaitMain {
@@ -253,6 +252,8 @@ extension HarnessEngineTests {
           contextProvider: provider, processTiming: longKill, cancelGrace: 0))
     }
     defer { Support.awaitMainVoid { await registry.shutdown(conversationId: hub.conversationId) } }
+
+    Support.assignRoles(hub, ["helper": Support.fake(.codex)])
 
     hub.submitHuman(try Support.toolLine("Agent", ["role": "helper", "prompt": "work"]))
     let childPid = try HarnessTestSupport.waitForPid(atPath: childPidPath)

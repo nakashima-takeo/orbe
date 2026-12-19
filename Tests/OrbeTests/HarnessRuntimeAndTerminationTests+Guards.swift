@@ -247,19 +247,19 @@ extension HarnessRuntimeAndTerminationTests {
   }
 
   /// Home workspace および最後の通常 workspace の `removalBlocker` 拒否時に、
-  /// 当該 workspace 自身の役割割当・ローカル指示が誤回収されないことを検証する。
+  /// 当該 workspace 自身の役割の優先順・ローカル指示が誤回収されないことを検証する。
   func assertRemovalBlockerPreservesWorkspaceConfig(
-    in wc: WindowController, assignment: HarnessRoleAssignment
+    in wc: WindowController, assignment: [HarnessFallbackCandidate]
   ) throws {
     wc.ensureHome()
     let homeIdx = try XCTUnwrap(wc.store.homeIndex)
     let homeId = wc.workspaces[homeIdx].id
     let mainIdx = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "main" })
     let mainId = wc.workspaces[mainIdx].id
-    try wc.harnessConfigStore.setRoleAssignment(
+    try wc.harnessConfigStore.setRoleFallbackPriority(
       assignment, for: "reviewer", scope: .workspace(homeId))
     try wc.harnessConfigStore.setInstruction("home-rule", scope: .workspace(homeId))
-    try wc.harnessConfigStore.setRoleAssignment(
+    try wc.harnessConfigStore.setRoleFallbackPriority(
       assignment, for: "reviewer", scope: .workspace(mainId))
     try wc.harnessConfigStore.setInstruction("main-rule", scope: .workspace(mainId))
 
@@ -267,7 +267,8 @@ extension HarnessRuntimeAndTerminationTests {
     wc.closeWorkspace(homeIdx, origin: .controlAPI)
     XCTAssertEqual(wc.store.removalBlocker(homeIdx), .home)
     XCTAssertEqual(
-      wc.harnessConfigStore.roleAssignment(for: "reviewer", scope: .workspace(homeId)), assignment)
+      wc.harnessConfigStore.snapshot().fallback.workspaceRoleChains[homeId]?["reviewer"], assignment
+    )
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .workspace(homeId)), "home-rule")
 
     let keepIdx = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "keep" })
@@ -276,7 +277,8 @@ extension HarnessRuntimeAndTerminationTests {
     XCTAssertEqual(wc.store.removalBlocker(lastRegularIdx), .lastRegularWorkspace)
     wc.closeWorkspace(lastRegularIdx, origin: .controlAPI)
     XCTAssertEqual(
-      wc.harnessConfigStore.roleAssignment(for: "reviewer", scope: .workspace(mainId)), assignment)
+      wc.harnessConfigStore.snapshot().fallback.workspaceRoleChains[mainId]?["reviewer"], assignment
+    )
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .workspace(mainId)), "main-rule")
   }
 }

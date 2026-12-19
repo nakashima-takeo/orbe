@@ -14,8 +14,8 @@ extension HarnessLiveStateTests {
     provider.registerRole(
       HarnessRoleDefinition(
         identity: HarnessRoleIdentity(name: "scripted", source: .user),
-        prompt: "work", allowedSkills: [], allowedRoles: [],
-        assignment: HarnessRoleAssignment(kind: .codex, model: nil)))
+        prompt: "work", allowedSkills: [], allowedRoles: []))
+    Support.assignRoles(registry, ["scripted": Support.fake(.codex)])
     return try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
@@ -111,16 +111,19 @@ extension HarnessLiveStateTests {
       "caps = {'sessionCapabilities':{'resume':{},'systemPrompt':{}}}",
       "init_res = {'protocolVersion':1,'agentInfo':{'name':'\(agentName)','version':'1'},'agentCapabilities':caps}",
       "mo = \(HarnessTestSupport.defaultModeConfigOptionPython)",
+      "md = {'id':'model','name':'Model','category':'model','type':'select','currentValue':'fake-small',",
+      "      'options':[{'value':'fake-small','name':'fake-small'}]}",
+      "opts = {'mode': mo, 'model': md}",
       "for line in iter_stdin_lines():",
       "  msg = json.loads(line)",
       "  m, mid = msg.get('method'), msg.get('id')",
       "  if m == 'initialize': send({'jsonrpc':'2.0','id':mid,'result':init_res})",
       "  elif m in ('session/new','session/resume'):",
       "    sid = msg.get('params',{}).get('sessionId','\(defaultSid)')",
-      "    send({'jsonrpc':'2.0','id':mid,'result':{'sessionId':sid,'configOptions':[mo]}})",
+      "    send({'jsonrpc':'2.0','id':mid,'result':{'sessionId':sid,'configOptions':[mo, md]}})",
       "  elif m == 'session/set_config_option':",
-      "    mo['currentValue'] = msg['params']['value']",
-      "    send({'jsonrpc':'2.0','id':mid,'result':{'configOptions':[mo]}})",
+      "    opts[msg['params']['configId']]['currentValue'] = msg['params']['value']",
+      "    send({'jsonrpc':'2.0','id':mid,'result':{'configOptions':[mo, md]}})",
       "  elif m == 'session/prompt':",
       "    sid = msg['params']['sessionId']",
       "    txt = ''.join(b.get('text','') for b in msg['params'].get('prompt',[]))",

@@ -294,9 +294,9 @@ extension HarnessEngineTests {
       hub.entries(forSession: "s1").contains {
         if case .model(let m) = $0 { m.result == .listed } else { false }
       })
-    let rejected = try Support.awaitMain { await hub.setModel("nonexistent") }
+    let rejected = try Support.awaitMain { await hub.setModel("nonexistent", origin: .manual) }
     guard case .rejected = rejected else { return XCTFail("未知モデルは拒否される: \(rejected)") }
-    let switched = try Support.awaitMain { await hub.setModel("fake-large") }
+    let switched = try Support.awaitMain { await hub.setModel("fake-large", origin: .manual) }
     XCTAssertEqual(switched, .switched("fake-large"))
     XCTAssertEqual(registry.cachedModelChoice(for: .claude)?.currentValue, "fake-large")
     XCTAssertEqual(store.modelChoice(for: .claude)?.currentValue, "fake-large")

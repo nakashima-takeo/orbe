@@ -189,16 +189,17 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       scheduleDebounce: { _, _ in {} },
       copyToClipboard: { copiedTexts.append($0) })
 
-    var global = SettingsLayer()
-    global[SettingKeys.harnessDefaultAgent] = HarnessAgentKind.codex.rawValue
+    try fx.store.recordManualAgentSelection(kind: .agy)
+    try fx.store.setGlobalFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")], scope: .global)
     let palette = SettingsPaletteModel(
-      values: ScopedSettingsValues(scope: .global, global: global),
+      values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
       localization: LocalizationStore(language: .ja), harnessContext: ctx)
     palette.openSubpalette(.harnessPromptPreview)
     let ctrl = try XCTUnwrap(palette.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
 
-    XCTAssertEqual(ctrl.previewModel.activeAgent, .codex, "初期 CLI はアクティブ workspace 実効設定")
+    XCTAssertEqual(ctrl.previewModel.activeAgent, .codex, "初期 CLI は直近の手動選択より全体優先順の先頭を優先する")
     XCTAssertTrue(palette.render.customBodyFocusesCard)
     XCTAssertEqual(palette.render.segments.map(\.label), ["claude", "codex", "agy"])
     XCTAssertTrue(palette.render.segments[1].active)

@@ -110,7 +110,7 @@ extension HarnessEngineTests {
     defer { Support.shutdownAll(registry) }
     let provider = StubHarnessContextProvider()
     provider.registerRole(
-      .init(identity: .init(name: "worker", source: .user), assignment: .init(kind: .codex)))
+      .init(identity: .init(name: "worker", source: .user)))
 
     let childGrandPidFile = TestScratch.caseDir.appendingPathComponent("child-gc.pid").path
     let launcher = Support.fakeLauncher(
@@ -130,6 +130,7 @@ extension HarnessEngineTests {
     }
 
     let spawn = try Support.toolLine("Agent", ["role": "worker", "prompt": "!hang"])
+    Support.assignRoles(hub, ["worker": Support.fake(.codex)])
     hub.submitHuman("\(spawn)\n!permission gate-crash\n!crash 42 boom")
     let gate = try Support.waitForPermission(in: hub, title: "gate-crash", sessionId: "s1")
     let gcPid = try XCTUnwrap(HarnessTestSupport.waitForPid(atPath: childGrandPidFile))
@@ -249,7 +250,9 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub2, atLeast: 1)
     let countBefore = hub2.entries(forSession: "s1").count
     var modelResult: HarnessSetModelResult?
-    let modelTask = Task { @MainActor in modelResult = await hub2.setModel("fake-large") }
+    let modelTask = Task { @MainActor in
+      modelResult = await hub2.setModel("fake-large", origin: .manual)
+    }
     pumpMain(
       until: { FileManager.default.fileExists(atPath: reqFlag) },
       timeout: Support.timeout,

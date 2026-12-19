@@ -182,11 +182,11 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
 
     let dropId = wc.workspaces[1].id
     let keepId = wc.workspaces[2].id
-    let assignment = HarnessRoleAssignment(kind: .codex, model: nil)
-    try wc.harnessConfigStore.setRoleAssignment(assignment, for: "reviewer", scope: .global)
-    try wc.harnessConfigStore.setRoleAssignment(
+    let assignment = [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")]
+    try wc.harnessConfigStore.setRoleFallbackPriority(assignment, for: "reviewer", scope: .global)
+    try wc.harnessConfigStore.setRoleFallbackPriority(
       assignment, for: "reviewer", scope: .workspace(dropId))
-    try wc.harnessConfigStore.setRoleAssignment(
+    try wc.harnessConfigStore.setRoleFallbackPriority(
       assignment, for: "reviewer", scope: .workspace(keepId))
     try wc.harnessConfigStore.setInstruction("global-rule", scope: .global)
     try wc.harnessConfigStore.setInstruction("drop-rule", scope: .workspace(dropId))
@@ -194,13 +194,14 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
 
     // ハーネスタブ 0 枚の workspace 削除で当該 workspace 設定だけ回収される。
     wc.closeWorkspace(1, origin: .controlAPI)
-    XCTAssertNil(wc.harnessConfigStore.roleAssignment(for: "reviewer", scope: .workspace(dropId)))
+    XCTAssertNil(wc.harnessConfigStore.snapshot().fallback.workspaceRoleChains[dropId]?["reviewer"])
     XCTAssertNil(wc.harnessConfigStore.instruction(scope: .workspace(dropId)))
     XCTAssertEqual(
-      wc.harnessConfigStore.roleAssignment(for: "reviewer", scope: .workspace(keepId)), assignment)
+      wc.harnessConfigStore.snapshot().fallback.workspaceRoleChains[keepId]?["reviewer"], assignment
+    )
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .workspace(keepId)), "keep-rule")
     XCTAssertEqual(
-      wc.harnessConfigStore.roleAssignment(for: "reviewer", scope: .global), assignment)
+      wc.harnessConfigStore.snapshot().fallback.globalRoleChains["reviewer"], assignment)
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .global), "global-rule")
 
     // 削除が拒否される場合（範囲外・Home workspace・最後の通常 workspace）は設定が誤回収されない。

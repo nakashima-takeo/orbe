@@ -4,8 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 役割 4 面（詳細・不在信頼・割り当て編集・モデル選択）での運転中 DB 破損 fail-closed 復帰と、
-/// スキル・役割の信頼付与／改ざん／取消・役割割り当て変更の実行時即時反映（エンドツーエンド）を守る。
+/// 役割 4 面（詳細・不在信頼・優先順の編集・共通ピッカー）での運転中 DB 破損 fail-closed 復帰と、
+/// スキル・役割の信頼付与／改ざん／取消・役割の優先順の変更の実行時即時反映（エンドツーエンド）を守る。
 extension HarnessRolesSettingsTests {
   private struct CorruptibleStore {
     let store: HarnessConfigStore
@@ -44,7 +44,7 @@ extension HarnessRolesSettingsTests {
     let ctx: HarnessSettingsContext
   }
 
-  /// 役割詳細・不在信頼・割り当て編集・モデル選択の 4 面すべてで運転中 DB 破損が起きたとき、
+  /// 役割詳細・不在信頼・優先順の編集・共通ピッカーの 4 面すべてで運転中 DB 破損が起きたとき、
   /// 再読込のうえ一覧面へ fail-closed 復帰して `overviewError` と DB 利用不可を反映することを検証する。
   func testRoleDetailAbsentAssignmentAndModelPickerFailClosedOnDbCorruption() throws {
     // 1. 役割詳細（信頼付与）
@@ -70,31 +70,31 @@ extension HarnessRolesSettingsTests {
       return { env.palette.render.onDelete() }
     }
 
-    // 3. 割り当て編集（CLI 保存）
+    // 3. 優先順の編集（候補の削除）
     try verifyRoleCorruption(subdir: "role-corrupt-assign", expectedList: .assignments) { env in
       try writeRole(at: env.repoDir.appendingPathComponent(".orbe/roles/r3.md"))
+      try env.ctx.configStore.setRoleFallbackPriority(
+        [HarnessFallbackCandidate(kind: .claude, model: "m3")], for: "r3", scope: .global)
       env.ctrl.reloadCatalog()
       env.palette.rebuildFromSubpalette(refocus: false)
       env.palette.render.onTapSegment(1)
       env.palette.render.selected = try assignListRowIndex(of: "r3", in: env.ctrl)
       env.palette.render.onActivate()
-      env.palette.render.selected = try assignEditRowIndex(of: .cli(.claude), in: env.ctrl)
-      return { env.palette.render.onActivate() }
+      env.palette.render.selected = try assignRowIndex(of: .candidate(0), in: env.ctrl)
+      return { env.palette.render.onDelete() }
     }
 
-    // 4. モデル選択（自由入力保存）
+    // 4. 共通ピッカー（候補外モデルの追加）
     try verifyRoleCorruption(subdir: "role-corrupt-picker", expectedList: .assignments) { env in
       try writeRole(at: env.repoDir.appendingPathComponent(".orbe/roles/r4.md"))
-      try env.ctx.configStore.setRoleAssignment(
-        HarnessRoleAssignment(kind: .claude, model: nil), for: "r4", scope: .global)
       env.ctrl.reloadCatalog()
       env.palette.rebuildFromSubpalette(refocus: false)
       env.palette.render.onTapSegment(1)
       env.palette.render.selected = try assignListRowIndex(of: "r4", in: env.ctrl)
       env.palette.render.onActivate()
-      env.palette.render.selected = try assignEditRowIndex(of: .model, in: env.ctrl)
+      env.palette.render.selected = try assignRowIndex(of: .add, in: env.ctrl)
       env.palette.render.onActivate()
-      env.palette.render.query = "custom-model"
+      env.palette.render.query = "claude custom-model"
       env.palette.render.onQueryChange()
       return { env.palette.render.onActivate() }
     }
@@ -124,8 +124,7 @@ extension HarnessRolesSettingsTests {
       "\(subdir): 運転中 DB 破損が catalogSummary へ即同期される")
     XCTAssertNotNil(ctrl.overviewError)
     XCTAssertNil(ctrl.detailError)
-    XCTAssertNil(ctrl.assignmentError)
-    XCTAssertNil(ctrl.pickerError)
+    XCTAssertNil(ctrl.assignmentEditor, "\(subdir): 優先順の編集器を破棄する")
     XCTAssertNil(ctrl.pendingSelection, "\(subdir): 復帰後に pendingSelection が残留しない")
     XCTAssertEqual(palette.render.query, "", "一覧復帰時にモデル検索クエリもクリアされる")
     if let expectedCatalogRow {
@@ -140,8 +139,8 @@ extension HarnessRolesSettingsTests {
     XCTAssertEqual(palette.render.rows[skillIdx].detail, "DB 利用不可", "\(subdir): root スキル行も DB 利用不可")
   }
 
-  /// 設定パレットからのスキル信頼・改ざん・取消および役割信頼・割り当て変更（グローバル／workspace 上書き・リセット）が
-  /// 直後の `loadRuntime`・`previewRuntime`・`resolveRoleAssignment` へ即座に反映されることを検証する。
+  /// 設定パレットからのスキル信頼・改ざん・取消および役割信頼・役割の優先順の変更（グローバル／workspace 上書き・解除）が
+  /// 直後の `loadRuntime`・`previewRuntime`・`resolveRoleFallbackPriority` へ即座に反映されることを検証する。
   func testCatalogTrustTamperRevokeAndRoleAssignmentReflectImmediatelyInRuntime() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -200,7 +199,7 @@ extension HarnessRolesSettingsTests {
     palette.render.onDelete()
     XCTAssertTrue(loadRuntimeNow().runtime.skills.isEmpty, "信頼取消で直後の loadRuntime から即除外")
 
-    // 3. 役割信頼付与＋グローバル／workspace 割り当て変更・リセット → loadRuntime / previewRuntime / resolve に即反映。
+    // 3. 役割信頼付与＋グローバル／workspace の優先順の変更・解除 → loadRuntime / previewRuntime / resolve に即反映。
     try verifyRoleRuntimeReflection(
       palette: palette, store: store, wsId: wsId, load: loadRuntimeNow)
   }
@@ -226,60 +225,66 @@ extension HarnessRolesSettingsTests {
     XCTAssertNil(rolePreview.roleUnavailableReason)
     XCTAssertTrue(rolePreview.text.contains("REVIEWER_ROLE_BODY"))
 
-    // 割り当て編集: グローバル claude + カスタムモデル → workspace codex 上書き → リセット。
-    palette.render.onActivate()  // 割り当て編集へ
-    palette.render.selected = try assignEditRowIndex(of: .cli(.claude), in: roleCtrl)
+    // 優先順の編集: グローバルへ claude の候補外モデルを追加 → workspace 上書きで codex へ置換 → 上書きの解除。
+    let opus = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
+    let gpt = HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")
+    let resolve = {
+      store.snapshot().resolveRoleFallbackPriority(for: "reviewer", workspaceId: wsId)
+    }
+    palette.render.onActivate()  // 優先順の編集へ
+    palette.render.selected = try assignRowIndex(of: .add, in: roleCtrl)
     palette.render.onActivate()
-    palette.render.selected = try assignEditRowIndex(of: .model, in: roleCtrl)
-    palette.render.onActivate()
-    palette.render.query = "claude-opus-4-6"
-    palette.render.onQueryChange()
-    palette.render.onActivate()
-
-    XCTAssertEqual(
-      store.snapshot().resolveRoleAssignment(for: "reviewer", workspaceId: wsId).assignment,
-      HarnessRoleAssignment(kind: .claude, model: "claude-opus-4-6"))
+    pickCandidate("claude claude-opus-4-6", in: palette)
+    XCTAssertEqual(resolve().effectiveChain, [opus])
+    XCTAssertEqual(resolve().source, .global)
 
     XCTAssertTrue(palette.render.onTab())
-    palette.render.selected = try assignEditRowIndex(of: .cli(.codex), in: roleCtrl)
+    palette.render.selected = try assignRowIndex(of: .createOverride, in: roleCtrl)
     palette.render.onActivate()
-    let overridden = store.snapshot().resolveRoleAssignment(for: "reviewer", workspaceId: wsId)
-    XCTAssertEqual(overridden.assignment, HarnessRoleAssignment(kind: .codex, model: nil))
-    XCTAssertEqual(overridden.source, .workspaceOverride(wsId))
+    palette.render.selected = try assignRowIndex(of: .candidate(0), in: roleCtrl)
+    palette.render.onActivate()
+    pickCandidate("codex gpt-5.4", in: palette)
+    XCTAssertEqual(resolve().effectiveChain, [gpt])
+    XCTAssertEqual(resolve().source, .workspaceOverride(wsId))
 
-    palette.render.onDelete()
-    let reverted = store.snapshot().resolveRoleAssignment(for: "reviewer", workspaceId: wsId)
-    XCTAssertEqual(
-      reverted.assignment, HarnessRoleAssignment(kind: .claude, model: "claude-opus-4-6"))
-    XCTAssertEqual(reverted.source, .global)
+    palette.render.selected = try assignRowIndex(of: .clearOverride, in: roleCtrl)
+    palette.render.onActivate()
+    XCTAssertEqual(resolve().effectiveChain, [opus])
+    XCTAssertEqual(resolve().source, .global)
+  }
+
+  private func pickCandidate(_ query: String, in palette: SettingsPaletteModel) {
+    palette.render.query = query
+    palette.render.onQueryChange()
+    palette.render.onActivate()
   }
 
   private func installAssignmentWriteTriggers(on raw: SQLiteDatabase, includeDelete: Bool) throws {
     try raw.exec(
       """
-      CREATE TRIGGER block_assign_ins BEFORE INSERT ON global_role_assignments
+      CREATE TRIGGER block_assign_ins BEFORE INSERT ON global_role_fallback_priorities
       BEGIN SELECT RAISE(ABORT, 'assign-blocked'); END;
-      CREATE TRIGGER block_assign_upd BEFORE UPDATE ON global_role_assignments
+      CREATE TRIGGER block_assign_upd BEFORE UPDATE ON global_role_fallback_priorities
       BEGIN SELECT RAISE(ABORT, 'assign-blocked'); END;
       """)
     if includeDelete {
       try raw.exec(
         """
-        CREATE TRIGGER block_assign_del BEFORE DELETE ON global_role_assignments
+        CREATE TRIGGER block_assign_del BEFORE DELETE ON global_role_fallback_priorities
         BEGIN SELECT RAISE(ABORT, 'delete-blocked'); END;
         """)
     }
   }
 
-  /// 非破損 SQLite 書込失敗（`RAISE(ABORT)` トリガー）で役割詳細・割り当て編集が現在面に留まり、
-  /// 先頭 `failure: true` バナー挿入後も対象行の選択を維持（再試行で誤操作しない）してクリアされることを検証する。
+  /// 非破損 SQLite 書込失敗（`RAISE(ABORT)` トリガー）で役割詳細・優先順の編集が現在面に留まり、
+  /// 失敗理由の行を挿入しても対象行の選択を維持し（再試行で誤操作しない）、失敗理由がクリアされることを検証する。
   func testRoleDetailAndAssignmentNonCorruptWriteFailurePreservesSelectionAndClears() throws {
     let fx = try openCorruptibleStore(subdir: "role-trig-detail-assign")
     defer { fx.store.close() }
     let repoDir = try makeDir("role-trig-repo", git: true)
     try writeRole(at: repoDir.appendingPathComponent(".orbe/roles/reviewer.md"))
-    try fx.store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude, model: "m-keep"), for: "reviewer", scope: .global)
+    let keep = HarnessFallbackCandidate(kind: .claude, model: "m-keep")
+    try fx.store.setRoleFallbackPriority([keep], for: "reviewer", scope: .global)
     try fx.raw.exec(
       """
       CREATE TRIGGER block_role_trust BEFORE INSERT ON repository_trust
@@ -289,6 +294,7 @@ extension HarnessRolesSettingsTests {
 
     let (palette, ctrl) = try openRoles(context: makeContext(store: fx.store, dir: repoDir))
     let revId = HarnessRoleIdentity(name: "reviewer", source: .repository)
+    let chain = { fx.store.snapshot().fallback.globalRoleChains["reviewer"] }
 
     // 1. 役割詳細: 非破損失敗で .detail に留まり detailError 表示、一覧復帰でクリア。
     palette.render.selected = try catalogRowIndex(of: .role(revId), in: ctrl)
@@ -299,50 +305,39 @@ extension HarnessRolesSettingsTests {
     palette.render.onLeft()
     XCTAssertNil(ctrl.detailError, "一覧復帰で detailError をクリア")
 
-    // 2. 割り当て編集: index 0 バナー挿入後も .cli(.codex) 選択を維持し、Enter 再試行で誤削除しない。
+    // 2. 優先順の編集: 削除の失敗で失敗理由の行を挿入しても候補行の選択を維持し、候補を消さない。
     palette.render.onTapSegment(1)
     palette.render.selected = try assignListRowIndex(of: "reviewer", in: ctrl)
     palette.render.onActivate()
-    palette.render.selected = try assignEditRowIndex(of: .cli(.codex), in: ctrl)
-    palette.render.onActivate()
-    XCTAssertEqual(ctrl.page, .assignment(roleName: "reviewer", scopeTab: .global, returnTo: .list))
-    XCTAssertTrue(ctrl.assignmentError != nil && ctrl.assignmentEditRows.first == .banner)
-    XCTAssertEqual(palette.render.rows.first?.failure, true)
-    XCTAssertEqual(ctrl.assignmentEditRows[palette.render.selected], .cli(.codex))
-    palette.render.onActivate()
-    XCTAssertEqual(
-      fx.store.roleAssignment(for: "reviewer", scope: .global),
-      HarnessRoleAssignment(kind: .claude, model: "m-keep"))
-
-    try fx.raw.exec("DROP TRIGGER block_assign_ins; DROP TRIGGER block_assign_upd;")
-    palette.render.onActivate()
-    XCTAssertNil(ctrl.assignmentError)
-    XCTAssertEqual(
-      fx.store.roleAssignment(for: "reviewer", scope: .global),
-      HarnessRoleAssignment(kind: .codex, model: nil))
-
-    palette.render.selected = try assignEditRowIndex(of: .inheritOrReset, in: ctrl)
-    palette.render.onActivate()
-    XCTAssertNotNil(ctrl.assignmentError)
-    XCTAssertEqual(ctrl.assignmentEditRows[palette.render.selected], .inheritOrReset)
-    XCTAssertTrue(palette.render.onTab())
-    XCTAssertNil(ctrl.assignmentError, "スコープタブ切替で assignmentError をクリア")
-    XCTAssertTrue(palette.render.onBacktab())
+    palette.render.selected = try assignRowIndex(of: .candidate(0), in: ctrl)
     palette.render.onDelete()
-    XCTAssertNotNil(ctrl.assignmentError)
-    palette.render.onEscape()
-    XCTAssertNil(ctrl.assignmentError, "離脱で assignmentError をクリア")
+    XCTAssertEqual(ctrl.page, .assignment(roleName: "reviewer", scopeTab: .global, returnTo: .list))
+    XCTAssertNotNil(ctrl.assignmentEditor?.writeError)
+    XCTAssertTrue(palette.render.rows.contains { $0.failure })
+    XCTAssertEqual(ctrl.assignmentRows[palette.render.selected], .candidate(0))
+    XCTAssertEqual(chain(), [keep])
+
+    XCTAssertTrue(palette.render.onTab())
+    XCTAssertNil(ctrl.assignmentEditor?.writeError, "スコープタブ切替で失敗理由をクリア")
+    XCTAssertTrue(palette.render.onBacktab())
+
+    try fx.raw.exec("DROP TRIGGER block_assign_del;")
+    palette.render.selected = try assignRowIndex(of: .candidate(0), in: ctrl)
+    palette.render.onDelete()
+    XCTAssertNil(ctrl.assignmentEditor?.writeError)
+    XCTAssertNil(chain(), "グローバルの空リストは行ごと消す")
+    XCTAssertEqual(ctrl.assignmentRows[palette.render.selected], .add)
   }
 
-  /// モデル選択面の非破損 SQLite 書込失敗で先頭 `failure: true` バナー挿入後も対象行選択・クエリを維持し、
-  /// そのまま `Enter` 再試行しても別モデルが誤保存されず、入力変更・離脱でクリアされることを検証する。
+  /// 共通ピッカーの非破損 SQLite 書込失敗で失敗理由の行を挿入してもピッカーとクエリを維持し、
+  /// 再試行で保存でき、入力変更・Esc でクリアされることを検証する。
   func testRoleModelPickerNonCorruptWriteFailurePreservesSelectionQueryAndClears() throws {
     let fx = try openCorruptibleStore(subdir: "role-trig-picker")
     defer { fx.store.close() }
     let repoDir = try makeDir("role-trig-picker-repo", git: true)
     try writeRole(at: repoDir.appendingPathComponent(".orbe/roles/builder.md"))
-    try fx.store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude, model: nil), for: "builder", scope: .global)
+    let modelA = HarnessFallbackCandidate(kind: .claude, model: "model-a")
+    try fx.store.setRoleFallbackPriority([modelA], for: "builder", scope: .global)
     try installAssignmentWriteTriggers(on: fx.raw, includeDelete: false)
 
     let cached = HarnessModelChoice(
@@ -355,44 +350,43 @@ extension HarnessRolesSettingsTests {
       context: makeContext(
         store: fx.store, dir: repoDir,
         resolveModelOptions: cachedModelResolver(cached, for: .claude)))
+    let chain = { fx.store.snapshot().fallback.globalRoleChains["builder"] }
 
     palette.render.onTapSegment(1)
     palette.render.selected = try assignListRowIndex(of: "builder", in: ctrl)
     palette.render.onActivate()
-    palette.render.selected = try assignEditRowIndex(of: .model, in: ctrl)
+    palette.render.selected = try assignRowIndex(of: .add, in: ctrl)
     palette.render.onActivate()
 
-    // 1. 2 件目 model-b で失敗 → index 0 バナー挿入後も model-b を維持し model-a を誤保存しない。
-    palette.render.selected = try XCTUnwrap(
-      ctrl.modelPickerRows.firstIndex(of: .option("model-b")))
+    // 1. 候補 model-b の保存失敗でピッカーとクエリを維持し、再試行で保存する。
+    palette.render.query = "model-b"
+    palette.render.onQueryChange()
     palette.render.onActivate()
-    XCTAssertEqual(
-      ctrl.page,
-      .assignmentModelPicker(roleName: "builder", scopeTab: .global, kind: .claude, returnTo: .list)
-    )
-    XCTAssertTrue(ctrl.pickerError != nil && ctrl.modelPickerRows.first == .banner)
+    XCTAssertTrue(ctrl.isAssignmentPickerOpen)
     XCTAssertEqual(palette.render.rows.first?.failure, true)
-    XCTAssertEqual(ctrl.modelPickerRows[palette.render.selected], .option("model-b"))
+    XCTAssertEqual(palette.render.query, "model-b")
+    XCTAssertEqual(chain(), [modelA])
 
     try fx.raw.exec("DROP TRIGGER block_assign_ins; DROP TRIGGER block_assign_upd;")
     palette.render.onActivate()
-    XCTAssertEqual(fx.store.roleAssignment(for: "builder", scope: .global)?.model, "model-b")
+    XCTAssertFalse(ctrl.isAssignmentPickerOpen)
+    XCTAssertEqual(chain(), [modelA, HarnessFallbackCandidate(kind: .claude, model: "model-b")])
 
-    // 2. 自由入力保存失敗でクエリ・選択を維持し、入力変更・Esc 離脱で pickerError をクリア。
+    // 2. 候補外モデルの保存失敗は入力変更と Esc でクリアする。
     try installAssignmentWriteTriggers(on: fx.raw, includeDelete: false)
-    palette.render.selected = try assignEditRowIndex(of: .model, in: ctrl)
+    palette.render.selected = try assignRowIndex(of: .add, in: ctrl)
     palette.render.onActivate()
-    palette.render.query = "custom-keep"
+    palette.render.query = "claude custom-keep"
     palette.render.onQueryChange()
     palette.render.onActivate()
-    XCTAssertTrue(ctrl.pickerError != nil && palette.render.query == "custom-keep")
-    XCTAssertEqual(ctrl.modelPickerRows[palette.render.selected], .createCustom("custom-keep"))
-    palette.render.query = "custom-next"
+    XCTAssertTrue(
+      palette.render.rows.first?.failure == true && palette.render.query == "claude custom-keep")
+    palette.render.query = "claude custom-next"
     palette.render.onQueryChange()
-    XCTAssertNil(ctrl.pickerError, "入力変更で pickerError をクリア")
+    XCTAssertNotEqual(palette.render.rows.first?.failure, true, "入力変更で失敗理由をクリア")
     palette.render.onActivate()
-    XCTAssertNotNil(ctrl.pickerError)
+    XCTAssertEqual(palette.render.rows.first?.failure, true)
     palette.render.onEscape()
-    XCTAssertTrue(ctrl.pickerError == nil && palette.render.query.isEmpty)
+    XCTAssertTrue(!ctrl.isAssignmentPickerOpen && palette.render.query.isEmpty)
   }
 }

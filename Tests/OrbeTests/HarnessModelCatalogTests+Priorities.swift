@@ -144,8 +144,8 @@ extension HarnessModelCatalogTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "codex-worker", source: .user),
-        assignment: HarnessRoleAssignment(kind: .codex, model: nil)))
+        identity: .init(name: "codex-worker", source: .user)))
+    Support.assignRoles(registry, ["codex-worker": Support.fake(.codex, codexModelId)])
     return try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(

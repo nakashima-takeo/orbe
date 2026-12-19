@@ -283,9 +283,7 @@ final class HarnessCatalogResolverTests: OrbeTestCase {
     return HarnessConfigSnapshot(
       isAvailable: true,
       unavailableReason: nil,
-      trustRecords: records,
-      globalRoleAssignments: [:],
-      workspaceRoleAssignments: [:])
+      trustRecords: records, )
   }
 }
 

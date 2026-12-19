@@ -4,13 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレット「役割」サブパレット（2 タブ一覧・詳細・不在信頼・固定行割り当て編集）の
-/// 信頼制御（TOCTOU 保護）・参照保留・割り当て 2 セクション・CLI 切替時モデル自動リセット・
-/// 明示リセット・`→` キー境界を守る。
+/// 設定パレット「役割」サブパレット（2 タブ一覧・詳細・不在信頼・役割の優先順の編集）の
+/// 信頼制御（TOCTOU 保護）・参照保留・割り当て 2 セクション・優先順の追加・並べ替え・削除・
+/// workspace 上書きの作成と解除・`→` キー境界を守る。
 ///
-/// 壊れると何が起きるか: 未信頼役割の改ざんを見逃して誤信頼する、別 CLI 切替時に旧 CLI のモデル ID が
-/// 残って起動失敗する、カタログ外の保存済み割り当てを解除できなくなる、または DB 利用不可時に
-/// 割り当て行が誤操作可能になる。
+/// 壊れると何が起きるか: 未信頼役割の改ざんを見逃して誤信頼する、役割の優先順が保存先を取り違える、
+/// カタログ外の保存済み優先順を解除できなくなる、または DB 利用不可時に割り当て行が誤操作可能になる。
 @MainActor
 final class HarnessRolesSettingsTests: OrbeTestCase {
   func makeDir(_ name: String, git: Bool) throws -> URL {
@@ -108,14 +107,14 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
       "割り当て行 \(roleName) が見つからない", file: file, line: line)
   }
 
-  func assignEditRowIndex(
-    of kind: HarnessRoleAssignmentRows.AssignmentEditRowKind,
+  func assignRowIndex(
+    of kind: HarnessFallbackPriorityRows.RowKind,
     in ctrl: HarnessRolesSubpaletteController,
     file: StaticString = #filePath,
     line: UInt = #line
   ) throws -> Int {
     try XCTUnwrap(
-      ctrl.assignmentEditRows.firstIndex(of: kind), "編集行 \(kind) が見つからない", file: file, line: line)
+      ctrl.assignmentRows.firstIndex(of: kind), "編集行 \(kind) が見つからない", file: file, line: line)
   }
 
   /// 2 タブ切替・役割詳細での TOCTOU 固定ダイジェスト信頼・`Enter`/`→`/`⌫` 責務分離・
@@ -190,7 +189,7 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
 
   private func verifyRoleDetailModelFailClosedAndHoldReasons(entry: HarnessRoleCatalogEntry) {
     let blocked = HarnessRoleDetailModel(
-      entry: entry, trustedDigest: String(repeating: "d", count: 64),
+      entry: entry, trustedDigest: String(repeating: "d", count: 64), priority: nil,
       isConfigAvailable: false, errorMessage: nil)
     XCTAssertTrue(blocked.isRepoBlockedByDb)
     XCTAssertNil(blocked.loadedDigest)
@@ -200,7 +199,7 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
     XCTAssertFalse(blocked.canEditAssignment)
 
     let open = HarnessRoleDetailModel(
-      entry: entry, trustedDigest: nil, isConfigAvailable: true, errorMessage: nil)
+      entry: entry, trustedDigest: nil, priority: nil, isConfigAvailable: true, errorMessage: nil)
     XCTAssertEqual(open.descriptionDisplay?.hasHiddenCharacters, true, "description 側の不可視文字も検知する")
 
     let l10n = LocalizationStore(language: .ja)
@@ -220,15 +219,16 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
     let repoDir = try makeDir("role-assign-list", git: true)
     let wsId = UUID()
     let otherWsId = UUID()
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude, model: "m1"), for: "outside-global", scope: .global)
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .codex, model: nil), for: "outside-ws", scope: .workspace(wsId))
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .agy, model: nil), for: "other-ws-only",
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "m1")], for: "outside-global", scope: .global)
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "m2")], for: "outside-ws",
+      scope: .workspace(wsId))
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .agy, model: "m3")], for: "other-ws-only",
       scope: .workspace(otherWsId))
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude, model: nil), for: "skipped-role", scope: .global)
+    try store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "m4")], for: "skipped-role", scope: .global)
 
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
     let ctx = makeContext(store: store, dir: repoDir, workspaceId: wsId)
@@ -275,18 +275,21 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
     XCTAssertEqual(refusedCtrl.page, .list(.assignments), "非活性カスタム行タップは遮断される")
   }
 
-  /// 割り当て編集面のグローバル / workspace 切替・別 CLI 切替時 `model = nil` 自動リセット・
-  /// 同一 CLI 再選択のモデル保持・先頭継承／明示リセット行（クリック/`Enter`/`⌫`）・`→` のモデル行限定を検証する。
-  func testRoleAssignmentEditScopeCliModelResetExplicitResetAndRightArrowGuard() throws {
+  /// 役割の優先順の編集面: 共通ピッカーでの追加と置換、`⌥↓` の並べ替え、`⌫` の削除、`→` の候補行限定、
+  /// workspace タブでの上書きの作成（グローバルのコピー）・空の上書き・上書きの解除を検証する。
+  func testRolePriorityEditAddReorderRemoveAndWorkspaceOverride() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     let repoDir = try makeDir("role-assign-edit", git: true)
     let wsId = UUID()
-    try store.setRoleAssignment(
-      HarnessRoleAssignment(kind: .claude, model: "claude-opus-4-6"),
-      for: "ext-role", scope: .global)
+    let opus = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
+    let gpt = HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")
+    try store.setGlobalFallbackPriority([opus], scope: .global)
+    try store.setRoleFallbackPriority([opus], for: "ext-role", scope: .global)
     let ctx = makeContext(store: store, dir: repoDir, workspaceId: wsId)
     let (palette, ctrl) = try openRoles(context: ctx)
+    let globalChain = { store.snapshot().fallback.globalRoleChains["ext-role"] ?? [] }
+    let workspaceChain = { store.snapshot().fallback.workspaceRoleChains[wsId]?["ext-role"] }
 
     palette.render.onTapSegment(1)
     palette.render.selected = try assignListRowIndex(of: "ext-role", in: ctrl)
@@ -296,55 +299,55 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
     XCTAssertEqual(palette.render.segments[0].indicator, .saved)
     XCTAssertEqual(palette.render.segments[1].indicator, .none)
 
-    // 1. 同一 CLI 再選択はモデルを維持、別 CLI 切替は model = nil へ自動リセット。
-    palette.render.selected = try assignEditRowIndex(of: .cli(.claude), in: ctrl)
-    XCTAssertFalse(palette.render.onRight(), "CLI 行では → がモデル選択へ潜らない")
+    // 1. 追加行から共通ピッカーを開き、`<cli> <ID>` で候補外のモデルを追加する。
+    palette.render.selected = try assignRowIndex(of: .add, in: ctrl)
+    XCTAssertTrue(palette.render.onRight(), "追加行の → は共通ピッカーへ潜る")
+    XCTAssertTrue(ctrl.isAssignmentPickerOpen)
+    palette.render.query = "codex gpt-5.4"
+    palette.render.onQueryChange()
     palette.render.onActivate()
-    XCTAssertEqual(
-      store.roleAssignment(for: "ext-role", scope: .global),
-      HarnessRoleAssignment(kind: .claude, model: "claude-opus-4-6"), "同一 CLI 再選択は no-op")
+    XCTAssertFalse(ctrl.isAssignmentPickerOpen, "確定でピッカーを閉じる")
+    XCTAssertEqual(globalChain(), [opus, gpt])
+    XCTAssertEqual(palette.render.selected, try assignRowIndex(of: .candidate(1), in: ctrl))
 
-    palette.render.selected = try assignEditRowIndex(of: .cli(.codex), in: ctrl)
-    palette.render.onActivate()
-    XCTAssertEqual(
-      store.roleAssignment(for: "ext-role", scope: .global),
-      HarnessRoleAssignment(kind: .codex, model: nil), "別 CLI 切替時は model = nil へ初期化")
-
-    // 2. モデル行でのみ → がモデル選択面へ潜る。
-    palette.render.selected = try assignEditRowIndex(of: .model, in: ctrl)
-    XCTAssertTrue(palette.render.onRight(), "モデル行では → でモデル選択面へ遷移")
-    XCTAssertEqual(
-      ctrl.page,
-      .assignmentModelPicker(
-        roleName: "ext-role", scopeTab: .global, kind: .codex, returnTo: .list))
+    // 2. ⌥↑ で並べ替え、候補行の → は置換ピッカーへ潜り Esc で一覧へ戻る。
+    XCTAssertTrue(palette.render.onOptionUp())
+    XCTAssertEqual(globalChain(), [gpt, opus])
+    XCTAssertEqual(palette.render.selected, try assignRowIndex(of: .candidate(0), in: ctrl))
+    XCTAssertTrue(palette.render.onRight(), "候補行では → で置換ピッカーへ潜る")
+    XCTAssertTrue(ctrl.isAssignmentPickerOpen)
     palette.render.onEscape()
-
-    // 3. workspace タブで未上書き時の継承行 Enter/⌫ は no-op、上書き後はタップ/⌫ でリセット。
-    XCTAssertTrue(palette.render.onTab())
-    let inheritIdx = try assignEditRowIndex(of: .inheritOrReset, in: ctrl)
-    XCTAssertFalse(ctrl.assignmentEditRows.contains(.model), "未上書きスコープにはモデル行を出さない")
-    palette.render.selected = inheritIdx
-    palette.render.onActivate()
-    palette.render.onDelete()
-    XCTAssertNil(store.roleAssignment(for: "ext-role", scope: .workspace(wsId)))
-
-    palette.render.selected = try assignEditRowIndex(of: .cli(.agy), in: ctrl)
-    palette.render.onActivate()
+    XCTAssertFalse(ctrl.isAssignmentPickerOpen)
     XCTAssertEqual(
-      store.roleAssignment(for: "ext-role", scope: .workspace(wsId)),
-      HarnessRoleAssignment(kind: .agy, model: nil))
+      ctrl.page, .assignment(roleName: "ext-role", scopeTab: .global, returnTo: .list),
+      "ピッカーの Esc は編集面に留まる")
+
+    // 3. workspace タブ: 未上書きは継承の情報行と上書きの作成行だけを出す。作成はグローバルのコピー。
+    XCTAssertTrue(palette.render.onTab())
+    XCTAssertEqual(ctrl.assignmentRows.compactMap { $0 }, [.info, .createOverride])
+    palette.render.selected = try assignRowIndex(of: .createOverride, in: ctrl)
+    palette.render.onActivate()
+    XCTAssertEqual(workspaceChain(), [gpt, opus])
     XCTAssertEqual(palette.render.segments[1].indicator, .saved)
 
-    palette.render.onTapRow(try assignEditRowIndex(of: .inheritOrReset, in: ctrl))
-    XCTAssertNil(
-      store.roleAssignment(for: "ext-role", scope: .workspace(wsId)),
-      "先頭リセット行タップで workspace 上書きを解除")
-
-    // 4. グローバルタブで ⌫ リセットし親継承へ戻す。
-    XCTAssertTrue(palette.render.onBacktab())
+    // 4. workspace の候補を ⌫ で全部消すと空の上書き（全体の優先順を使う）として残る。
+    palette.render.selected = try assignRowIndex(of: .candidate(0), in: ctrl)
     palette.render.onDelete()
-    XCTAssertNil(store.roleAssignment(for: "ext-role", scope: .global))
-    XCTAssertFalse(ctrl.assignmentEditRows.contains(.model))
+    palette.render.selected = try assignRowIndex(of: .candidate(0), in: ctrl)
+    palette.render.onDelete()
+    XCTAssertEqual(workspaceChain(), [], "空リストは継承と区別した空の上書き")
+    XCTAssertEqual(
+      store.resolveRoleFallbackPriority(for: "ext-role", workspaceId: wsId).source,
+      .inheritedGlobalFallback)
+    XCTAssertEqual(globalChain(), [gpt, opus], "workspace の編集はグローバルを変えない")
+
+    // 5. 上書きの解除でグローバルの役割の優先順の継承へ戻る。
+    palette.render.onTapRow(try assignRowIndex(of: .clearOverride, in: ctrl))
+    XCTAssertNil(workspaceChain())
+    XCTAssertEqual(
+      store.resolveRoleFallbackPriority(for: "ext-role", workspaceId: wsId).effectiveChain,
+      [gpt, opus])
+    XCTAssertEqual(ctrl.assignmentRows.compactMap { $0 }, [.info, .createOverride])
   }
 
   private func makeSyntheticRoleEntry(name: String) -> HarnessRoleCatalogEntry {
@@ -354,8 +357,6 @@ final class HarnessRolesSettingsTests: OrbeTestCase {
       allowedSkillNames: [], allowedRoleNames: [], digestSHA256: String(repeating: "b", count: 64),
       trustState: .trusted, untrustedReason: nil, validity: .valid, diagnostics: [],
       isActive: true, canTrust: false, overrideStatus: .none,
-      resolvedSkills: [], heldSkills: [], resolvedRoles: [], heldRoles: [],
-      assignmentResolution: HarnessResolvedRoleAssignment(
-        assignment: nil, source: .inherited, globalAssignment: nil, workspaceOverride: nil))
+      resolvedSkills: [], heldSkills: [], resolvedRoles: [], heldRoles: [])
   }
 }
