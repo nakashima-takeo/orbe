@@ -35,18 +35,18 @@ enum HarnessMarkdownSpacing {
   static func gap(
     after previous: HarnessMarkdownBlock,
     before next: HarnessMarkdownBlock,
-    inTightList: Bool = false,
-    inListItem: Bool = false
+    inTightList: Bool,
+    inListItem: Bool
   ) -> CGFloat {
     let prevBottom = bottomMargin(of: previous, inTightList: inTightList, inListItem: inListItem)
     let nextTop = topMargin(of: next, after: previous, inListItem: inListItem)
     return max(prevBottom, nextTop)
   }
 
-  static func topMargin(
+  private static func topMargin(
     of block: HarnessMarkdownBlock,
-    after previous: HarnessMarkdownBlock? = nil,
-    inListItem: Bool = false
+    after previous: HarnessMarkdownBlock,
+    inListItem: Bool
   ) -> CGFloat {
     switch block {
     case .heading(let level, _):
@@ -66,10 +66,10 @@ enum HarnessMarkdownSpacing {
     }
   }
 
-  static func bottomMargin(
+  private static func bottomMargin(
     of block: HarnessMarkdownBlock,
-    inTightList: Bool = false,
-    inListItem: Bool = false
+    inTightList: Bool,
+    inListItem: Bool
   ) -> CGFloat {
     switch block {
     case .heading(let level, _):

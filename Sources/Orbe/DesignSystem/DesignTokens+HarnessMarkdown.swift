@@ -155,19 +155,9 @@ extension ThemeColors {
 }
 
 extension ThemeFonts {
-  var harnessMdBody: Font { Font(Theme.Typography.harnessMdBody as CTFont) }
-  var harnessMdBodyStrong: Font { Font(Theme.Typography.harnessMdBodyStrong as CTFont) }
-  var harnessMdH1: Font { Font(Theme.Typography.harnessMdH1 as CTFont) }
-  var harnessMdH2: Font { Font(Theme.Typography.harnessMdH2 as CTFont) }
-  var harnessMdH3: Font { Font(Theme.Typography.harnessMdH3 as CTFont) }
-  var harnessMdH4: Font { Font(Theme.Typography.harnessMdH4 as CTFont) }
-  var harnessMdH5: Font { Font(Theme.Typography.harnessMdH5 as CTFont) }
-  var harnessMdH6: Font { Font(Theme.Typography.harnessMdH6 as CTFont) }
   var harnessMdInlineCode: Font { Font(Theme.Typography.harnessMdInlineCode as CTFont) }
   var harnessMdCode: Font { Font(Theme.Typography.harnessMdCode as CTFont) }
   var harnessMdCodeHeader: Font { Font(Theme.Typography.harnessMdCodeHeader as CTFont) }
   var harnessMdCopyButton: Font { Font(Theme.Typography.harnessMdCopyButton as CTFont) }
-  var harnessMdTable: Font { Font(Theme.Typography.harnessMdTable as CTFont) }
-  var harnessMdTableHeader: Font { Font(Theme.Typography.harnessMdTableHeader as CTFont) }
   var harnessMdListNumber: Font { Font(Theme.Typography.harnessMdListNumber as CTFont) }
 }

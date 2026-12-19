@@ -78,7 +78,8 @@ public final class LanguageRegistry: Sendable {
     let layers = SyntaxLayers(rules: rules, registry: registry, cancellation: cancellation)
     layers.parseAll(rope)
     guard !layers.isCancelled else { return [] }
-    return layers.roles(in: NSRange(location: 0, length: rope.length))
+    let spans = layers.roles(in: NSRange(location: 0, length: rope.length))
+    return layers.isCancelled ? [] : spans
   }
 
   func rules(for language: SyntaxLanguage) -> GrammarRules? {

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 /// ハーネス系設定サブパレットが共有する依存コンテキスト。

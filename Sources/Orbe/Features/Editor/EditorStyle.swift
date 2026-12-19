@@ -31,7 +31,7 @@ enum EditorStyle {
       gutterTextColor: Theme.Color.editorLineNumber,
       gutterWidth: Theme.Layout.editorLineNumberGutter,
       gutterTrailingInset: Theme.Space.step,
-      roleColors: roleColors,
+      roleColors: Theme.Color.syntaxRoleColors,
       marks: TextSurfaceStyle.Marks(
         gutterWidth: Theme.Layout.editorMarkGutter, barWidth: 3, barInset: 2, barRadius: 1,
         triangleSize: 6, added: Theme.Color.diffAdded.withAlphaComponent(markAlpha),
@@ -49,9 +49,6 @@ enum EditorStyle {
         wordOccurrence: Theme.Color.editorWordOccurrence),
       overview: overview())
   }
-
-  /// 役割ごとの文字色（本文とミニマップが共有する）。
-  static var roleColors: [SyntaxRole: NSColor] { Theme.Color.syntaxRoleColors }
 
   /// 俯瞰の見え方（VS Code の既定。色は Dark Modern / Light Modern、git は Orbe の diff.*——ミニマップは α 1、スクロール
   /// バーの印は VS Code と同じ α .6。キャレットの印はキャレット色 α .7）。
