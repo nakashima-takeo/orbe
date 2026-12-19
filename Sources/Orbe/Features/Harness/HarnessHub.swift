@@ -57,12 +57,22 @@ final class HarnessHub: HarnessSessionHost {
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
   var now: () -> Date = { Date() }
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+  /// 回復待ちの再確認に使うタイマー・利用枠の取り直し（会話レジストリが結線し、テストは差し替える）。
+  var recoveryServices = HarnessRecoveryServices.standalone
+  /// 親が全候補枯渇で即停止したときの上端バナー（閉じる・送信・回復で消える）。
+  var rootExhaustedStopBanner: HarnessFallbackExhaustedDetail?
+  var lastRecoveryWaitGeneration: UInt64 = 0
+  var approvalPolicySwitchWaiters: [CheckedContinuation<Void, Never>] = []
 
   private(set) var title: String
   private(set) var updatedAt: Date
   var approvalPolicy: HarnessApprovalPolicy
   var approvalPolicyRevision: UInt64 = 0
-  var approvalPolicySwitchTarget: HarnessApprovalPolicy?
+  var approvalPolicySwitchTarget: HarnessApprovalPolicy? {
+    didSet {
+      if approvalPolicySwitchTarget == nil { resumeApprovalPolicySwitchWaiters() }
+    }
+  }
   private(set) var hasUnreadCompletion = false
   private(set) var isMaterialized: Bool
   private(set) var hasEstablishedConnection = false
@@ -170,38 +180,6 @@ final class HarnessHub: HarnessSessionHost {
     updatedAt = HarnessConversationPersistence.storedInstant(Date())
     flushDatabaseIfReady()
     notify(.titleChanged(title))
-  }
-
-  func submitHuman(_ text: String) {
-    guard !closing else { return }
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
-    store?.appendInputHistory(cwd: cwd, text: text)
-
-    if let slash = Self.parseSlashCommand(trimmed) {
-      if slash.command == "model" {
-        handleSlashModel(argument: slash.argument)
-        return
-      }
-      if HarnessCatalogIdentifier.isValidSkillName(slash.command),
-        case .available(let skill) = contextProvider.resolveSkill(
-          name: slash.command,
-          callerRole: nil
-        )
-      {
-        let delivery = HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument)
-        rootSession.enqueue(delivery: delivery, answers: nil, startsTurn: true)
-        notify(.sessionsChanged)
-        return
-      }
-    }
-
-    rootSession.enqueue(
-      delivery: HarnessMessages.humanMessage(text),
-      answers: nil,
-      startsTurn: true
-    )
-    notify(.sessionsChanged)
   }
 
   func answer(inquiryId: String, with answer: HarnessInquiryAnswer) throws {
@@ -313,6 +291,7 @@ final class HarnessHub: HarnessSessionHost {
           roleSource: session.roleSource,
           model: session.currentModel,
           agentSessionId: agentSessionId,
+          autoFallbackDisabled: session.autoFallbackDisabled,
           startSeq: written,
           newEntries: newEntries
         )
@@ -341,25 +320,6 @@ final class HarnessHub: HarnessSessionHost {
 }
 
 extension HarnessHub {
-  fileprivate func handleSlashModel(argument: String?) {
-    if let argument, !argument.isEmpty {
-      Task { @MainActor [weak self] in _ = await self?.setModel(argument, origin: .manual) }
-      return
-    }
-    let choice = rootSession.currentModelChoice
-    rootSession.appendCommitted(
-      .model(
-        HarnessModelEntry(
-          result: .listed,
-          requested: nil,
-          current: rootSession.currentModel ?? choice?.currentValue,
-          options: choice?.options ?? [],
-          error: nil
-        )
-      )
-    )
-    notify(.sessionsChanged)
-  }
   fileprivate func materializeIfFirstRootDelivery(
     session: HarnessSession, entries: [HarnessEntry]
   ) -> Bool {
@@ -379,22 +339,5 @@ extension HarnessHub {
       }
     }
     return false
-  }
-
-  private struct SlashCommand {
-    let command: String
-    let argument: String?
-  }
-
-  private static func parseSlashCommand(_ text: String) -> SlashCommand? {
-    guard text.hasPrefix("/") else { return nil }
-    let body = text.dropFirst()
-    guard let first = body.first, !first.isWhitespace else { return nil }
-    if let spaceIndex = body.firstIndex(where: \.isWhitespace) {
-      let command = String(body[..<spaceIndex])
-      let rest = body[spaceIndex...].trimmingCharacters(in: .whitespacesAndNewlines)
-      return SlashCommand(command: command, argument: rest.isEmpty ? nil : rest)
-    }
-    return SlashCommand(command: String(body), argument: nil)
   }
 }

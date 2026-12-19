@@ -132,6 +132,8 @@ extension HarnessEntry: Codable {
     case waitingFor, waitingChildren, children, result, requested, current, options
     case policy, requestedMode, appliedMode, appliesOnNextTurn
     case outcome, waits, reportedTo, held, cause, durationMs
+    case trigger, reasonPoolLabel, reasonThresholdPercent, reasonResetAtMs, recoveredFromWait
+    case candidateRank, mode, fallbackExhausted
   }
 
   init(from decoder: Decoder) throws {
@@ -297,7 +299,8 @@ extension HarnessEntry: Codable {
           requested: try c.decodeIfPresent(String.self, forKey: .requested),
           current: try c.decodeIfPresent(String.self, forKey: .current),
           options: try c.decode([HarnessACPSelectOption].self, forKey: .options),
-          error: try c.decodeIfPresent(String.self, forKey: .error)
+          error: try c.decodeIfPresent(String.self, forKey: .error),
+          trigger: try c.decodeIfPresent(HarnessHandoffTrigger.self, forKey: .trigger)
         )
       )
     case "approval-policy":
@@ -313,6 +316,11 @@ extension HarnessEntry: Codable {
       )
     case "parent-handoff":
       return .parentHandoff(try HarnessParentHandoffEntry.decode(from: c))
+    case "fallback-exhausted":
+      return .fallbackExhausted(
+        HarnessFallbackExhaustedEntry(
+          mode: try c.decode(HarnessFallbackExhaustedEntry.Mode.self, forKey: .mode),
+          detail: try c.decode(HarnessFallbackExhaustedDetail.self, forKey: .fallbackExhausted)))
     case "deadlock":
       return .deadlock(
         waitingChildren: try c.decode([String].self, forKey: .waitingChildren)
@@ -356,7 +364,9 @@ extension HarnessEntry: Codable {
     case "failed":
       return .failed(
         reason: try c.decode(String.self, forKey: .reason),
-        waits: try c.decode([HarnessWait].self, forKey: .waits)
+        waits: try c.decode([HarnessWait].self, forKey: .waits),
+        fallbackExhausted: try c.decodeIfPresent(
+          HarnessFallbackExhaustedDetail.self, forKey: .fallbackExhausted)
       )
     case let other:
       throw DecodingError.dataCorruptedError(

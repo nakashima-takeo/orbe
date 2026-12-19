@@ -31,6 +31,8 @@ final class HarnessHubRegistry {
   var fallbackLaunchContextProvider: (@MainActor (UUID) -> HarnessFallbackLaunchContext?)?
   /// 手動のモデル切替・親ハンドオフの成功の受け口（直近手動選択の記録へ結線する）。
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
+  /// 回復待ちの再確認が使う利用枠の取り直し口（呼び出し元 workspace の設定で組み立てる）。
+  var recoveryServicesProvider: (@MainActor (UUID) -> HarnessRecoveryServices)?
 
   var isShuttingDown: Bool { isTerminating || shutdownAllCount > 0 }
   var hasAnyLiveEntries: Bool { !entries.isEmpty || !orphanedStoppingHubs.isEmpty }
@@ -73,6 +75,13 @@ final class HarnessHubRegistry {
     }
     if case .active(let hub) = entries[canonical] { return hub }
     return nil
+  }
+
+  /// 判定材料の変更を稼働中の全会話へ同期で配る（回復待ちの再判定と停止バナーの再評価）。
+  func broadcastFallbackPolicyChange(_ reason: HarnessFallbackPolicyChangeReason) {
+    for hub in activeHubs {
+      hub.handleFallbackPolicyChange(reason)
+    }
   }
 
   func cachedModelChoice(for kind: HarnessAgentKind) -> HarnessModelChoice? {
@@ -360,6 +369,9 @@ extension HarnessHubRegistry {
     }
     hub.onManualModelSelection = { [weak self] kind, model in
       self?.onManualModelSelection?(kind, model)
+    }
+    if let services = recoveryServicesProvider?(workspaceId) {
+      hub.recoveryServices = services
     }
   }
 

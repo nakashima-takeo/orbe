@@ -34,7 +34,7 @@ extension HarnessStreamStateAndMappingTests {
         banner: HarnessStreamBanner(
           tone: .warning, isConnecting: false, message: .adapterError(setupError),
           primaryAction: .configureAdapter(setupError.focusKind),
-          secondaryAction: .retryFreshSubmit, dismissAction: .returnToDraft),
+          secondaryActions: [.retryFreshSubmit], dismissAction: .returnToDraft),
         actions: actions, composer: composer,
         onRetryFreshSubmit: { freshRetryCount += 1 },
         onDismiss: { dismissed.append($0) }
@@ -58,7 +58,7 @@ extension HarnessStreamStateAndMappingTests {
       let bannerView = HarnessStreamBannerView(
         banner: HarnessStreamBanner(
           tone: .warning, isConnecting: false, message: .raw("node-missing"),
-          primaryAction: .configureAdapter(.codex), secondaryAction: .retryConnect),
+          primaryAction: .configureAdapter(.codex), secondaryActions: [.retryConnect]),
         actions: actions
       ).environment(\.localization, l10n)
       let bannerWin = hostStreamView(bannerView)

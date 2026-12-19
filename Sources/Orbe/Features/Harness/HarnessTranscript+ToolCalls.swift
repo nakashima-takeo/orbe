@@ -1,6 +1,35 @@
 import Foundation
 
 extension HarnessTranscript {
+  /// 同一配列内の元 `.tool(id:)` の `content` を `.toolContent` で後勝ち置換し、適用済み行を除去する。
+  /// `.parentHandoff` より前の `.tool` は照合対象から外す（CLI の世代を跨いだ `toolCallId` の再利用で旧ツールを上書きしない）。
+  static func applyToolContents(_ entries: [HarnessEntry]) -> [HarnessEntry] {
+    var result: [HarnessEntry] = []
+    result.reserveCapacity(entries.count)
+    var toolIndexById: [String: Int] = [:]
+
+    for entry in entries {
+      switch entry {
+      case .tool(let tool):
+        toolIndexById[tool.id] = result.count
+        result.append(entry)
+      case .parentHandoff:
+        toolIndexById.removeAll()
+        result.append(entry)
+      case .toolContent(let id, _, let content):
+        if let index = toolIndexById[id], case .tool(var tool) = result[index] {
+          tool.content = content
+          result[index] = .tool(tool)
+        } else {
+          result.append(entry)
+        }
+      default:
+        result.append(entry)
+      }
+    }
+    return result
+  }
+
   func handleToolEvent(
     _ info: HarnessACPToolCallInfo,
     kind: HarnessAgentKind,

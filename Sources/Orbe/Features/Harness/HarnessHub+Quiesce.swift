@@ -1,51 +1,6 @@
 import Foundation
 
 extension HarnessHub {
-  func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult) {
-    guard !closing else { return }
-    withDatabaseBatch {
-      var shouldMarkUnread = false
-      switch result {
-      case .completed(let meta):
-        shouldMarkUnread = handleTurnCompleted(session, meta: meta)
-      case .cancelled(let cause):
-        session.appendCommitted(.outcome(.cancelled(cause: cause)))
-      case .failed(let failure):
-        shouldMarkUnread = handleTurnFailed(session, reason: failure.message)
-      }
-      if detectParentWaitDeadlockIfNeeded() {
-        shouldMarkUnread = true
-      }
-      if shouldMarkUnread {
-        setUnreadCompletion(true)
-      }
-    }
-    emitTurnEndedUsageSignal(session, result: result)
-  }
-
-  func onChildConnectFailed(_ session: HarnessSession, reason: String) {
-    guard !closing, let parent = session.parent else { return }
-    withDatabaseBatch {
-      quiesceSubtree(root: session)
-      reportChildFailure(
-        session,
-        parent: parent,
-        reason: reason,
-        lastMessage: session.takeHeldReportsOnly()
-      )
-      if detectParentWaitDeadlockIfNeeded() {
-        setUnreadCompletion(true)
-      }
-    }
-  }
-
-  private func detectParentWaitDeadlockIfNeeded() -> Bool {
-    let waiting = deadlockedChildIds
-    guard !waiting.isEmpty else { return false }
-    rootSession.appendCommitted(.deadlock(waitingChildren: waiting))
-    return true
-  }
-
   /// 全セッションの進行中ターン・待機・問い合わせを一括中断し、未配信の `human`/`skill` 入力を返す。
   @discardableResult
   func interrupt() -> [HarnessDelivery] {
@@ -55,15 +10,17 @@ extension HarnessHub {
     var recoveredHumans: [HarnessDelivery] = []
     var removedInquiries = false
 
-    rootSession.cancelInFlightHandoff()
+    for session in sessionList { session.cancelInFlightHandoff() }
     withDatabaseBatch {
       interruptedIds.formUnion(cancelActiveTurns(in: sessionList, cause: .interrupt))
+      let deliveredWaitIds = releaseRecoveryWaits(in: sessionList)
       for session in sessionList { session.cancelReconnecting() }
       removedInquiries = inquiryQueue.closeAll()
       recoveredHumans = partitionAllInboxes(recordingInterrupted: &interruptedIds)
       transferCollectedGroupReports(groupTracker.drainAll())
       transferHeldReports(for: sessionList.filter { !$0.isRoot })
-      interruptedIds.formUnion(closeWaitsAndRecordInterrupt(in: sessionList))
+      interruptedIds.formUnion(
+        closeWaitsAndRecordInterrupt(in: sessionList, recordingAlso: deliveredWaitIds))
       for child in detachPendingUnconnectedChildren(matching: { _ in true }) {
         stopDetachedSessionAsync(child)
       }
@@ -81,8 +38,9 @@ extension HarnessHub {
     closing = true
     setUnreadCompletion(false)
     isBatchingDB = true
+    resumeApprovalPolicySwitchWaiters()
 
-    let inTurnIds = cancelAndCloseTurnsForExit()
+    let inTurnIds = cancelAndCloseTurnsForExit().union(releaseRecoveryWaits(in: sessionList))
     let removedInquiries = inquiryQueue.closeAll()
     for session in sessionList { _ = session.partitionInboxForQuiesce() }
     transferCollectedGroupReports(groupTracker.drainAll())
@@ -152,74 +110,6 @@ extension HarnessHub {
     notify(.fatal(message))
   }
 
-  private func handleTurnCompleted(_ session: HarnessSession, meta: HarnessTurnMeta) -> Bool {
-    closeOpenGroups(for: session)
-    guard let parent = session.parent else {
-      session.appendCommitted(
-        .outcome(.completed(waits: session.waits, reportedTo: nil, held: false, meta: meta))
-      )
-      return session.waits.isEmpty && !session.hasStartingInbox
-    }
-    if !session.waits.isEmpty {
-      session.appendCommitted(
-        .outcome(.completed(waits: session.waits, reportedTo: nil, held: false, meta: meta))
-      )
-      return false
-    }
-    if session.hasStartingInbox {
-      let message = session.transcript.finalMessage()
-      if !message.isEmpty { session.appendHeldReport(message) }
-      session.appendCommitted(
-        .outcome(.completed(waits: [], reportedTo: nil, held: true, meta: meta)))
-      return false
-    }
-    let body = session.takeJoinedReportBody()
-    session.appendCommitted(
-      .outcome(.completed(waits: [], reportedTo: parent.id, held: false, meta: meta)))
-    let delivery = HarnessMessages.childDone(
-      childId: session.id,
-      role: session.role ?? "",
-      body: body,
-      group: groupTracker.groupName(forChild: session.id)
-    )
-    deliverChildReport(child: session, parent: parent, delivery: delivery)
-    return false
-  }
-
-  private func handleTurnFailed(_ session: HarnessSession, reason: String) -> Bool {
-    guard let parent = session.parent else {
-      closeOpenGroups(for: session)
-      session.appendCommitted(.outcome(.failed(reason: reason, waits: session.waits)))
-      return session.waits.isEmpty && !session.hasStartingInbox
-    }
-    quiesceSubtree(root: session)
-    reportChildFailure(
-      session,
-      parent: parent,
-      reason: reason,
-      lastMessage: session.takeJoinedReportBody()
-    )
-    return false
-  }
-
-  private func reportChildFailure(
-    _ session: HarnessSession,
-    parent: HarnessSession,
-    reason: String,
-    lastMessage: String?
-  ) {
-    session.appendCommitted(.outcome(.failed(reason: reason, waits: [])))
-    let normalized = lastMessage.flatMap { $0.isEmpty ? nil : $0 }
-    let delivery = HarnessMessages.childFailed(
-      childId: session.id,
-      role: session.role ?? "",
-      reason: reason,
-      lastMessage: normalized,
-      group: groupTracker.groupName(forChild: session.id)
-    )
-    deliverChildReport(child: session, parent: parent, delivery: delivery)
-  }
-
   /// 子失敗時の単一報告不変条件を守るため、配下サブツリーを局所停止する。
   /// `root` 自身の `heldReports` は直後の `childFailed` へ連結するため移送しない。
   func quiesceSubtree(root: HarnessSession) {
@@ -229,6 +119,9 @@ extension HarnessHub {
 
     let removedInquiries = inquiryQueue.close(forSessions: subtreeIds)
     var interruptedIds = cancelActiveTurns(in: descendants, cause: .interrupt)
+    for session in [root] + descendants { session.cancelInFlightHandoff() }
+    releaseRecoveryWait(root)
+    let deliveredWaitIds = releaseRecoveryWaits(in: descendants)
     for child in descendants { child.cancelReconnecting() }
 
     transferCollectedGroupReports(groupTracker.drain(forParents: subtreeIds))
@@ -240,7 +133,8 @@ extension HarnessHub {
     }
 
     _ = root.closeWaits()
-    interruptedIds.formUnion(closeWaitsAndRecordInterrupt(in: descendants))
+    interruptedIds.formUnion(
+      closeWaitsAndRecordInterrupt(in: descendants, recordingAlso: deliveredWaitIds))
 
     for child in detachPendingUnconnectedChildren(matching: { descendantIds.contains($0.id) }) {
       stopDetachedSessionAsync(child)
@@ -294,11 +188,23 @@ extension HarnessHub {
     return recovered
   }
 
-  private func closeWaitsAndRecordInterrupt(in targets: [HarnessSession]) -> Set<String> {
+  /// 回復待ちを解き、配信済みの未完ターンで待っていたセッションを返す（中断・終了として記録する対象）。
+  private func releaseRecoveryWaits(in targets: [HarnessSession]) -> Set<String> {
+    var ids = Set<String>()
+    for session in targets {
+      let released = releaseRecoveryWait(session)
+      if released?.inProgressTurn != nil { ids.insert(session.id) }
+    }
+    return ids
+  }
+
+  private func closeWaitsAndRecordInterrupt(
+    in targets: [HarnessSession], recordingAlso alsoRecorded: Set<String> = []
+  ) -> Set<String> {
     var ids = Set<String>()
     for session in targets {
       let closedWaits = session.closeWaits()
-      if !closedWaits.isEmpty {
+      if !closedWaits.isEmpty || alsoRecorded.contains(session.id) {
         session.appendCommitted(.cancelled(cause: .interrupt, waits: closedWaits))
         ids.insert(session.id)
       }

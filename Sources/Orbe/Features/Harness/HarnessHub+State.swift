@@ -1,20 +1,20 @@
 import Foundation
 
 extension HarnessSessionState {
-  /// 稼働系 4 状態（接続・作業・子待ち・親待ち）。
+  /// 稼働系 5 状態（接続・作業・回復待ち・子待ち・親待ち）。
   var isWorkingState: Bool {
     switch self {
-    case .connecting, .working, .waitingChild, .waitingParent:
+    case .connecting, .working, .waitingRecovery, .waitingChild, .waitingParent:
       true
     case .permission, .waitingUser, .done, .cancelled, .failed, .idle:
       false
     }
   }
 
-  /// 能動実行 2 状態（接続・作業）。
+  /// 能動実行 3 状態（接続・作業・回復待ち）。
   var isActiveExecution: Bool {
     switch self {
-    case .connecting, .working:
+    case .connecting, .working, .waitingRecovery:
       true
     case .permission, .waitingUser, .waitingParent, .waitingChild, .done, .cancelled, .failed,
       .idle:
@@ -27,12 +27,13 @@ extension HarnessSessionState {
     switch self {
     case .permission, .waitingUser:
       true
-    case .connecting, .working, .waitingParent, .waitingChild, .done, .cancelled, .failed, .idle:
+    case .connecting, .working, .waitingRecovery, .waitingParent, .waitingChild, .done, .cancelled,
+      .failed, .idle:
       false
     }
   }
 
-  /// 終了・タブ閉鎖・workspace 削除時に確認を求める稼働中・待ち中状態か（10 値網羅）。
+  /// 終了・タブ閉鎖・workspace 削除時に確認を求める稼働中・待ち中状態か（11 値網羅）。
   var requiresCloseConfirmation: Bool {
     isWorkingState || isWaitingInput
   }
@@ -45,10 +46,15 @@ extension HarnessHub {
   var modelSwitchBlocker: HarnessModelSwitchBlocker? {
     if closing { return .closing }
     let root = rootSession
-    if root.isModelSwitching || root.isHandoffInProgress { return .switching }
+    if root.isModelSwitching || root.isHandoffInProgress || root.recoveryWait?.isProbing == true {
+      return .switching
+    }
     if isApprovalPolicySwitching { return .approvalPolicySwitching }
     if root.process != .ready || root.connection == nil { return .notReady }
-    if root.turn != nil || root.hasStartingInbox { return .turnActive }
+    // 回復待ちの親は未配信の入力を持ったまま手動で切り替えられる（確定と同時に回復待ちを解く）。
+    if root.turn != nil || (root.hasStartingInbox && root.recoveryWait == nil) {
+      return .turnActive
+    }
     return nil
   }
 
@@ -56,7 +62,9 @@ extension HarnessHub {
     if closing { return .closing }
     if isApprovalPolicySwitching { return .switching }
     let root = rootSession
-    if root.isModelSwitching || root.isHandoffInProgress { return .modelSwitching }
+    if sessionList.contains(where: { $0.isModelSwitching || $0.isHandoffInProgress }) {
+      return .modelSwitching
+    }
     if root.process != .ready || root.connection == nil { return .notReady }
     return nil
   }
@@ -72,7 +80,7 @@ extension HarnessHub {
     let hasNonQuiescentDescendant = sessionList.dropFirst().contains { session in
       session.turn != nil || session.hasStartingInbox || !session.waits.isEmpty
         || !session.heldReports.isEmpty || session.isPreTurnApprovalSyncing
-        || session.isAdapterInUse
+        || session.isAdapterInUse || session.recoveryWait != nil
     }
     if !rootSession.waits.isEmpty || !groupTracker.isEmpty || !stoppingSessions.isEmpty
       || hasNonQuiescentDescendant
@@ -107,21 +115,24 @@ extension HarnessHub {
     }
   }
 
-  /// 稼働中ターン・起動中接続・開始待ち受信箱があるか（静止した膠着やターン非実行の質問待ちを除外する中断専用述語）。
+  /// 稼働中ターン・起動中接続・開始待ち受信箱・回復待ちがあるか（静止した膠着やターン非実行の質問待ちを除外する
+  /// 中断専用述語）。
   var hasRunningTurn: Bool {
     guard !closing else { return false }
     return sessionList.contains { session in
       session.turn != nil || session.opening || session.isConnecting || session.hasStartingInbox
+        || session.recoveryWait != nil
     }
   }
 
-  /// 親セッションのターン実行中・モデル／承認ポリシー切替中・未準備中に受信箱へ待機している利用者入力（表示原文）。
+  /// 親セッションのターン実行中・モデル／承認ポリシー切替中・未準備中・回復待ち中に受信箱へ待機している利用者入力
+  /// （表示原文）。
   var queuedHumanInputs: [String] {
     guard !closing else { return [] }
     let root = rootSession
     guard
       root.turn != nil || root.isModelSwitching || root.isHandoffInProgress
-        || isApprovalPolicySwitching || root.process != .ready
+        || isApprovalPolicySwitching || root.process != .ready || root.recoveryWait != nil
     else { return [] }
     return root.inbox.compactMap { item in
       switch item.delivery.kind {
@@ -151,7 +162,7 @@ extension HarnessHub {
     guard inquiryQueue.isEmpty else { return [] }
     let allQuiescent = sessionList.allSatisfy { session in
       session.turn == nil && !session.opening && session.process != .connecting
-        && !session.hasStartingInbox
+        && !session.hasStartingInbox && session.recoveryWait == nil
         && !session.waits.contains { if case .user = $0 { true } else { false } }
     }
     guard allQuiescent else { return [] }

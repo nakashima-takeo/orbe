@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// 別 CLI への親ハンドオフの境界。左右 1px の水平線の中央に `<旧モデル (CLI)> → <新モデル (CLI)>` を置き、
-/// クリック（または `⌃O`）で引き継ぎ要約（直近ターン数・変更ファイル・続きを開ける子セッション）を開く。
+/// 別 CLI へのセッション内ハンドオフ（親・子共通）の境界。左右 1px の水平線の中央に
+/// `<旧モデル (CLI)> → <新モデル (CLI)>` と自動引き継ぎの契機ラベルを置き、クリック（または `⌃O`）で
+/// 引き継ぎ要約（自動引き継ぎの理由・直近ターン数・変更ファイル・続きを開ける子セッション）を開く。
 struct HarnessParentHandoffRowView: View {
   let item: HarnessParentHandoffItem
   let isExpanded: Bool
@@ -38,6 +39,11 @@ struct HarnessParentHandoffRowView: View {
           HarnessModelPairView(
             parts: item.toPair, font: Theme.Typography.harnessHandoffLabel,
             modelColor: Color.theme.textSecondary, cliColor: Color.theme.harnessTextSubtle)
+          if let reason = item.reason {
+            Text(l10n.string(reason.labelKey))
+              .font(Font.theme.harnessHandoffLabel)
+              .foregroundStyle(Color.theme.harnessTextSubtle)
+          }
           MarkGlyph(
             kind: isExpanded ? .chevronDown : .chevronRight,
             width: Theme.Layout.harnessHandoffChevronSize, color: Color.theme.harnessTextSubtle
@@ -70,7 +76,12 @@ struct HarnessParentHandoffRowView: View {
 
   private var detail: some View {
     VStack(alignment: .leading, spacing: Theme.Space.tick) {
-      Text(l10n.format(.harnessHandoffSummaryRecentTurns, item.recentTurnCount))
+      if let reason = item.reason {
+        HarnessDisplayTextView(text: .handoffReason(reason))
+      }
+      if item.recentTurnCount > 0 {
+        Text(l10n.format(.harnessHandoffSummaryRecentTurns, item.recentTurnCount))
+      }
       if item.totalChangedFileCount > 0 {
         Text(l10n.format(.harnessHandoffSummaryChangedFiles, item.totalChangedFileCount))
           .padding(.top, Theme.Space.hair)
@@ -121,7 +132,9 @@ struct HarnessParentHandoffRowView: View {
   private func childLine(_ child: HarnessParentHandoffChildItem) -> some View {
     let label = HStack(spacing: Theme.Space.step) {
       Text(child.id).font(Font.theme.harnessHandoffLabel)
-      Text(child.role)
+      if let role = child.role {
+        Text(role)
+      }
       HarnessModelPairView(
         parts: child.modelPair, font: Theme.Typography.harnessHandoffLabel,
         modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)

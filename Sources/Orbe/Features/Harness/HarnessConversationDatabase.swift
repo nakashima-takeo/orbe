@@ -30,6 +30,7 @@ final class HarnessConversationDatabase {
     let roleSource: HarnessRoleSource?
     let model: String?
     let agentSessionId: String
+    let autoFallbackDisabled: Bool
   }
 
   let db: SQLiteDatabase
@@ -79,11 +80,12 @@ final class HarnessConversationDatabase {
     try db.run(
       """
       INSERT INTO sessions (
-        conversation_id, id, seq, kind, parent_id, role, role_source, model, agent_session_id
+        conversation_id, id, seq, kind, parent_id, role, role_source, model, agent_session_id,
+        auto_fallback_disabled
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(conversation_id, id) DO UPDATE SET
-        kind = CASE WHEN id = 's1' THEN excluded.kind ELSE kind END,
+        kind = excluded.kind,
         model = excluded.model,
         agent_session_id = excluded.agent_session_id
       """,
@@ -97,6 +99,7 @@ final class HarnessConversationDatabase {
         Self.text(input.roleSource?.rawValue),
         Self.text(input.model),
         .text(input.agentSessionId),
+        .integer(input.autoFallbackDisabled ? 1 : 0),
       ]
     )
   }

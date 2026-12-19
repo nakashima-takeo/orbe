@@ -1,80 +1,6 @@
 import Foundation
 
 extension HarnessSession {
-  func runTurn() async {
-    guard let host, let conn = connection, !stopped, !host.isClosing else { return }
-    let batch = inbox
-    inbox.removeAll()
-    guard !batch.isEmpty else { return }
-
-    let deliveries = batch.map(\.delivery)
-    let startedAt = host.now()
-    let turnState = HarnessTurnState(
-      startedApprovalMode: conn.confirmedApprovalMode,
-      startedAt: startedAt,
-      startedUptime: host.monotonicNow()
-    )
-    turn = turnState
-    syncActivityStartedAt(now: startedAt)
-    emitEffect(transcript.startTurn(), emitsLiveProgress: false)
-    appendCommitted(.delivered(items: deliveries.map(HarnessDeliveredItem.init(from:))))
-    host.onSessionStateChanged(self)
-
-    let promptText = HarnessMessages.formatTurnPrompt(deliveries)
-    let token = connectionToken
-    let result: HarnessTurnResult
-
-    do {
-      let stopReason = try await conn.prompt(promptText)
-      let agyExhaustion = await verifyAgyQuotaWarningIfNeeded(
-        stopReason: stopReason, turnState: turnState, token: token)
-      result = turnResult(
-        for: stopReason, turnState: turnState, agyExhaustion: agyExhaustion, host: host)
-    } catch {
-      guard let resolved = resolveTurnError(error, turnState: turnState, token: token, host: host)
-      else {
-        turn = nil
-        activityStartedAt = nil
-        return
-      }
-      result = resolved
-    }
-
-    if host.isClosing {
-      turn = nil
-      activityStartedAt = nil
-      return
-    }
-    let closeTools: Bool
-    if case .completed = result { closeTools = false } else { closeTools = true }
-    emitEffect(transcript.endTurn(closeRunningTools: closeTools), emitsLiveProgress: false)
-    turn = nil
-    if waits.isEmpty {
-      activityStartedAt = (!stopped && hasStartingInbox) ? host.now() : nil
-    }
-    host.onSessionTurnEnded(self, result: result)
-    host.onSessionStateChanged(self)
-  }
-
-  private func resolveTurnError(
-    _ error: Error,
-    turnState: HarnessTurnState,
-    token: UInt64,
-    host: HarnessSessionHost
-  ) -> HarnessTurnResult? {
-    if let cause = turnState.cancelled { return .cancelled(cause) }
-    if let forcedFailure = turnState.forcedFailureReason { return .failed(.general(forcedFailure)) }
-    if case HarnessACPError.processExited(let reason) = error {
-      if isRoot, token == connectionToken, !stopped, !host.isClosing, reason.cause != .requested {
-        // `turn != nil` のまま呼ぶことで同期整理が 1 件の `cancelled(exit)` を確定できる。
-        host.onTopSessionExited(reason)
-        return nil
-      }
-      return .failed(.general(reason.description))
-    }
-    return .failed(Self.quotaExceededFailure(from: error) ?? .general(Self.describeError(error)))
-  }
-
   func makeACPEvents(token: UInt64) -> HarnessACPEvents {
     HarnessACPEvents(
       onUpdate: { [weak self] update in
@@ -146,31 +72,9 @@ extension HarnessSession {
     reconcile()
   }
 
-  private func turnResult(
-    for stopReason: HarnessACPStopReason,
-    turnState: HarnessTurnState,
-    agyExhaustion: HarnessAgyExhaustionVerification?,
-    host: HarnessSessionHost
-  ) -> HarnessTurnResult {
-    if let cancelled = turnState.cancelled { return .cancelled(cancelled) }
-    if let forcedFailure = turnState.forcedFailureReason { return .failed(.general(forcedFailure)) }
-    if let failure = agyExhaustion.flatMap(Self.agyQuotaExceededFailure) {
-      return .failed(failure)
-    }
-    switch stopReason {
-    case .endTurn:
-      let elapsed = max(0, host.monotonicNow() - turnState.startedUptime)
-      let durationMs = elapsed.isFinite ? Int((elapsed * 1000).rounded()) : 0
-      let meta = HarnessTurnMeta(kind: kind, model: currentModel, durationMs: durationMs)
-      return .completed(meta)
-    case .cancelled, .maxTokens, .maxTurnRequests, .refusal:
-      return .failed(.general("ターンが終了しました（stopReason: \(stopReason.rawValue)）。"))
-    }
-  }
-
   var hasContinuousActivity: Bool {
     if isConnecting || turn != nil { return true }
-    if !stopped, opening || hasStartingInbox { return true }
+    if !stopped, opening || hasStartingInbox || recoveryWait != nil { return true }
     return !waits.isEmpty && !waits.contains(where: Self.isUserWait) && !waits.contains(.parent)
   }
 
@@ -192,6 +96,8 @@ extension HarnessSession {
       return transcript.activeWorkingPhase
     case .waitingChild:
       return .waitingChild
+    case .waitingRecovery:
+      return .waitingRecovery
     case .done:
       return .completed
     case .idle:

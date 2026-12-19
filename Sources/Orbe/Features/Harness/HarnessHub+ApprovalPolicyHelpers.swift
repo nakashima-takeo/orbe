@@ -174,6 +174,8 @@ extension HarnessHub {
       snapshots.compactMap { ($0.hadTurn || $0.hadStarting) ? $0.session.id : nil })
     sealActiveTurnSubtrees(in: snapshots, quiescingFailedIds: quiescingFailedIds)
     sealStartingInboxChildren(in: snapshots, quiescingFailedIds: quiescingFailedIds)
+    // 隔離する子の自動引き継ぎが切替区間の終了を待っていれば起こす（強制失敗を見て抜け、隔離が待つポンプを終える）。
+    resumeApprovalPolicySwitchWaiters()
 
     return snapshots.map {
       PendingChildIsolation(session: $0.session, token: $0.token, pump: $0.pump)

@@ -23,6 +23,7 @@ extension HarnessConversationDatabase {
     let roleSource: HarnessRoleSource?
     let model: String?
     let agentSessionId: String
+    let autoFallbackDisabled: Bool
   }
 
   func listConversations(
@@ -136,6 +137,7 @@ extension HarnessConversationDatabase {
         roleSource: meta.roleSource,
         model: meta.model,
         agentSessionId: meta.agentSessionId,
+        autoFallbackDisabled: meta.autoFallbackDisabled,
         entries: entriesBySession[meta.id] ?? []
       )
     }
@@ -220,7 +222,8 @@ extension HarnessConversationDatabase {
     var validator = SessionTreeValidator()
     let rows = try db.select(
       """
-      SELECT id, seq, kind, parent_id, role, role_source, model, agent_session_id
+      SELECT id, seq, kind, parent_id, role, role_source, model, agent_session_id,
+        auto_fallback_disabled
       FROM sessions WHERE conversation_id = ? ORDER BY seq ASC
       """,
       [.text(conversationId)]
@@ -235,13 +238,16 @@ extension HarnessConversationDatabase {
       }
       let parentId = statement.text(at: 3)
       let role = statement.text(at: 4)
+      let rawAutoFallbackDisabled = statement.optionalInt64(at: 8)
       let roleSource = try validator.append(
-        id: id,
-        seq: rawSeq,
-        parentId: parentId,
-        role: role,
-        roleSourceRaw: statement.text(at: 5)
-      )
+        SessionTreeRow(
+          id: id,
+          seq: rawSeq,
+          parentId: parentId,
+          role: role,
+          roleSourceRaw: statement.text(at: 5),
+          autoFallbackDisabled: rawAutoFallbackDisabled
+        ))
       return SessionMetadata(
         id: id,
         seq: Int(rawSeq),
@@ -250,7 +256,8 @@ extension HarnessConversationDatabase {
         role: role,
         roleSource: roleSource,
         model: statement.text(at: 6),
-        agentSessionId: agentSessionId
+        agentSessionId: agentSessionId,
+        autoFallbackDisabled: rawAutoFallbackDisabled == 1
       )
     }
     guard validator.hasRoot else { throw Self.corrupt("conversation missing root session s1") }

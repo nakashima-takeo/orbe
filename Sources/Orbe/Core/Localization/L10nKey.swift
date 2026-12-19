@@ -1998,4 +1998,50 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessHandoffSummaryMore
   case harnessHandoffToggleHelp
   case helpShortcutHarnessModel
+  case harnessSessionStateWaitingRecovery
+  case harnessLivePhaseWaitingRecovery
+  case harnessLiveDetailWaitingRecovery
+  case harnessHandoffTriggerQuota
+  case harnessHandoffTriggerThreshold
+  case harnessHandoffTriggerReserved
+  case harnessHandoffTriggerAdapter
+  case harnessHandoffTriggerRecovered
+  case harnessHandoffCauseQuotaPool
+  case harnessHandoffCauseQuota
+  case harnessHandoffCauseThresholdPool
+  case harnessHandoffCauseThreshold
+  case harnessHandoffCauseReserved
+  case harnessHandoffCauseAdapter
+  case harnessHandoffCauseRecovery
+  case harnessHandoffTailRoot
+  case harnessHandoffTailChildRole
+  case harnessHandoffTailChild
+  case harnessHandoffTailRecovered
+  case harnessLogVerbWaiting
+  case harnessLogVerbWaited
+  case harnessLogVerbStopped
+  case harnessLogFallbackExhaustedMain
+  case harnessLogNoteEarliestRecovery
+  case harnessExhaustedReasonQuotaPool
+  case harnessExhaustedReasonQuota
+  case harnessExhaustedReasonThresholdPool
+  case harnessExhaustedReasonThreshold
+  case harnessExhaustedReasonReserved
+  case harnessExhaustedReasonAdapter
+  case harnessExhaustedReasonSwitchFailed
+  case harnessExhaustedRemaining
+  case harnessBannerRecoveryWaitRoot
+  case harnessBannerRecoveryWaitChild
+  case harnessBannerRecoveryWaitChildRole
+  case harnessBannerRecoveryWaitSelf
+  case harnessBannerRecoveryWaitSelfRole
+  case harnessBannerRecoveryAutoResume
+  case harnessBannerRecoveryAutoResumeUnknown
+  case harnessBannerRecoveryEarliest
+  case harnessBannerRecoverySoon
+  case harnessBannerRecoveryOthers
+  case harnessBannerExhaustedStop
+  case harnessBannerExhaustedStopDismissHelp
+  case harnessActionStopConversation
+  case harnessActionOpenNamedSession
 }

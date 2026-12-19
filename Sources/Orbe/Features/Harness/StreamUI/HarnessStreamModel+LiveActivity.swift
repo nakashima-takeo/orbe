@@ -137,6 +137,7 @@ extension HarnessStreamLiveActivity {
       case .connecting: .connecting
       case .working: .waitingResponse
       case .waitingChild: .waitingChild
+      case .waitingRecovery: .waitingRecovery
       case .done: .completed
       case .permission, .waitingUser, .waitingParent, .cancelled, .failed, .idle: .idle
       }
@@ -156,7 +157,7 @@ extension HarnessStreamLiveActivity {
 }
 
 extension HarnessStreamModel {
-  /// 稼働系 4 状態（接続・作業・子待ち・親待ち）に該当するセッション ID 一覧（`seq` 昇順）。
+  /// 稼働系 5 状態（接続・作業・回復待ち・子待ち・親待ち）に該当するセッション ID 一覧（`seq` 昇順）。
   var workingSessionIds: [String] {
     sessions.filter { $0.state.isWorkingState }.map(\.id)
   }
@@ -267,6 +268,8 @@ extension HarnessStreamModel {
       }
     case .waitingChild:
       phase = .waitingChild
+    case .waitingRecovery:
+      phase = .waitingRecovery
     case .done:
       phase = .completed
     case .idle:

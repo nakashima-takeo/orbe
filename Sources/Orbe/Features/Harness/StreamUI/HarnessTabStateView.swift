@@ -81,7 +81,8 @@ struct HarnessTabStateView: View {
   }
 }
 
-/// ストリーム・ドラフト上端のバナー（過去ログ閲覧中・再開中・致命終了後・初回接続の失敗・全候補不可・一時エラー）。
+/// ストリーム・ドラフト上端のバナー（過去ログ閲覧中・再開中・致命終了後・初回接続の失敗・全候補不可・回復待ち・
+/// 全候補枯渇の停止・一時エラー）。
 /// 主・副のボタンと、右端の閉じるボタンを持つ。入力欄の内容は再試行ボタンの末端だけが読む。
 struct HarnessStreamBannerView: View {
   let banner: HarnessStreamBanner
@@ -89,8 +90,8 @@ struct HarnessStreamBannerView: View {
   var composer: HarnessComposerModel?
   var onRetryFreshSubmit: () -> Void = {}
   var onDismiss: (HarnessStreamBanner.DismissAction) -> Void = { _ in }
-  /// 静止画の描画時刻（`nil` なら残り時間を 1 分ごとに描き直す）。
-  var fixedNow: Date?
+  var onInterrupt: () -> Void = {}
+  var onInspectSession: (String) -> Void = { _ in }
 
   @Environment(\.localization) private var localization
 
@@ -99,7 +100,7 @@ struct HarnessStreamBannerView: View {
       bannerGlyph
       messageText
         .frame(maxWidth: .infinity, alignment: .leading)
-      if let secondary = banner.secondaryAction {
+      ForEach(Array(banner.secondaryActions.enumerated()), id: \.offset) { _, secondary in
         actionButton(secondary, isPrimary: false)
       }
       if let primary = banner.primaryAction {
@@ -121,19 +122,8 @@ struct HarnessStreamBannerView: View {
     }
   }
 
-  @ViewBuilder
   private var messageText: some View {
-    if banner.countdown != nil, fixedNow == nil {
-      TimelineView(.periodic(from: .now, by: 60)) { context in
-        messageLabel(banner.text(at: context.date, localization: localization))
-      }
-    } else {
-      messageLabel(banner.text(at: fixedNow ?? Date(), localization: localization))
-    }
-  }
-
-  private func messageLabel(_ text: String) -> some View {
-    Text(text)
+    HarnessDisplayTextView(text: banner.message)
       .font(Font.theme.harnessLogBodyProse)
       .foregroundStyle(Color.theme.textPrimary)
       .lineLimit(2)
@@ -194,6 +184,14 @@ struct HarnessStreamBannerView: View {
       HarnessActionButton(
         title: localization.string(.harnessActionOpenUsage), isPrimary: isPrimary,
         action: actions.onOpenUsagePopover)
+    case .interruptConversation:
+      HarnessActionButton(
+        title: localization.string(.harnessActionStopConversation), isPrimary: isPrimary,
+        isDestructive: true, action: onInterrupt)
+    case .inspectSession(let sessionId, let label):
+      HarnessActionButton(
+        title: localization.format(.harnessActionOpenNamedSession, label), isPrimary: isPrimary,
+        action: { onInspectSession(sessionId) })
     }
   }
 }
@@ -249,6 +247,7 @@ private struct HarnessBannerDismissButton: View {
     switch action {
     case .dismissTransientError: .harnessTransientErrorDismiss
     case .returnToDraft: .harnessActionReturnToDraftHelp
+    case .dismissExhaustedStopBanner: .harnessBannerExhaustedStopDismissHelp
     }
   }
 }
@@ -256,6 +255,8 @@ private struct HarnessBannerDismissButton: View {
 private struct HarnessActionButton: View {
   let title: String
   let isPrimary: Bool
+  /// 会話を止める操作（危険色の文字で示す）。
+  var isDestructive = false
   let action: () -> Void
 
   @State private var isHovered = false
@@ -264,7 +265,7 @@ private struct HarnessActionButton: View {
     Button(action: action) {
       Text(verbatim: title)
         .font(isPrimary ? Font.theme.harnessButtonPrimary : Font.theme.harnessButton)
-        .foregroundStyle(isPrimary ? Color.theme.onAccent : Color.theme.textPrimary)
+        .foregroundStyle(foregroundColor)
         .padding(.horizontal, Theme.Layout.harnessButtonPadX)
         .frame(height: Theme.Layout.harnessButtonHeight)
         .background(buttonBackground)
@@ -279,6 +280,11 @@ private struct HarnessActionButton: View {
     .buttonStyle(.plain)
     .onHover { isHovered = $0 }
     .fixedSize()
+  }
+
+  private var foregroundColor: Color {
+    if isPrimary { return Color.theme.onAccent }
+    return isDestructive ? Color.theme.danger : Color.theme.textPrimary
   }
 
   private var buttonBackground: Color {

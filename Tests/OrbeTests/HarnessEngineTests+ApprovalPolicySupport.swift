@@ -186,6 +186,9 @@ extension HarnessEngineTests {
           wait_flag(line.split(":", 1)[1])
         elif line.startswith("signal-flag:"):
           write_flag(line.split(":", 1)[1])
+        elif line == "quota-error":
+          send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32003, "message": "quota exceeded"}})
+          return
         elif line == "exit":
           os._exit(2)
         elif line == "info":

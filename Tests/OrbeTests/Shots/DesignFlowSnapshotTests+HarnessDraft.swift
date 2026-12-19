@@ -145,7 +145,7 @@ private final class HarnessDraftFlowDriver {
     let banner = HarnessStreamBanner(
       tone: .danger, isConnecting: false,
       message: .formatString(.harnessBannerFreshConnectFailed, detail),
-      primaryAction: .retryFreshSubmit, secondaryAction: .openModelPalette,
+      primaryAction: .retryFreshSubmit, secondaryActions: [.openModelPalette],
       dismissAction: .returnToDraft)
     project(.stream(banner: banner), failure: true, recovered: recovered)
   }

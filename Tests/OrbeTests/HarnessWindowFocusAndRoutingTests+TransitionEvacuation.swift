@@ -73,6 +73,34 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
 
+  /// 全候補枯渇の停止バナーが新しい入力で自動的に消えると、バナー内の `.other` を同期で入力欄へ退避する。
+  func testExhaustedStopBannerAutoClearEvacuatesBannerFocusToComposer() throws {
+    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let (wc, window, body, stream, hub) = (env.wc, env.window, env.body, env.stream, env.hub)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let composer = try awaitMountedComposer(stream: stream, window: window)
+    hub.showRootExhaustedStopBanner(
+      HarnessFallbackExhaustedDetail(candidates: [
+        HarnessFallbackExhaustedCandidate(
+          kind: .claude, model: nil, reason: .quotaExhausted(poolLabel: nil, resetAtMs: nil))
+      ]))
+    XCTAssertNotNil(stream.displayedBanner, "前提: 停止バナーを出す")
+    let bannerAnchor = try awaitRegionAnchor(.banner, stream: stream, window: window)
+    let bannerOther = makeRegionOtherView(matching: bannerAnchor, in: body.hostView)
+    defer { bannerOther.removeFromSuperview() }
+    window.makeFirstResponder(bannerOther)
+    XCTAssertEqual(
+      stream.focusCoordinator.otherResponderRegion(bannerOther, in: body.hostView), .banner)
+
+    hub.submitHuman("!say resumed")
+    XCTAssertNil(stream.displayedBanner, "前提: 新しい入力で停止バナーが消える")
+    XCTAssertTrue(window.firstResponder === composer, "停止バナーの自動消去で同期で入力欄へ退避する")
+    XCTAssertTrue(body.hostView.ownsKeyRouting)
+  }
+
   /// `reloadAll()` で子セッション消失を伴う非ライブ遷移が起きた際、`isLive` 確定後に退避するため
   /// `composerTextView` への一時退避ピンポンを起こさず直接 `hostView` へ退避する（#11）。
   func testReloadAllChildSessionLossWithNonLiveTransitionAvoidsComposerPingPong() throws {

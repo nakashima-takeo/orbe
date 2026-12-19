@@ -49,6 +49,11 @@ protocol HarnessSessionHost: AnyObject {
   func onSessionContextUsageChanged(_ session: HarnessSession)
   func onSessionUsageSignal(_ signal: HarnessUsageSignal)
   func verifyAgyQuotaExhaustion(forModel modelId: String?) async -> HarnessAgyExhaustionVerification
+  func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome
+  func handleTurnQuotaExceeded(
+    _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
+  ) async -> HarnessTurnQuotaHandling
+  func processRecoveryProbe(for session: HarnessSession) async
 }
 
 /// 単一 ACP セッション（親は常駐、子・孫は自動休止して `session/resume` で復元）。
@@ -66,6 +71,7 @@ final class HarnessSession {
     let restoredAgentSessionId: String?
     let restoredEntries: [HarnessEntry]
     let initialRoleDefinition: HarnessRoleDefinition?
+    let autoFallbackDisabled: Bool
 
     init(
       id: String,
@@ -78,7 +84,8 @@ final class HarnessSession {
       restoredModel: String?,
       restoredAgentSessionId: String?,
       restoredEntries: [HarnessEntry],
-      initialRoleDefinition: HarnessRoleDefinition?
+      initialRoleDefinition: HarnessRoleDefinition?,
+      autoFallbackDisabled: Bool = false
     ) {
       self.id = id
       self.seq = seq
@@ -91,16 +98,25 @@ final class HarnessSession {
       self.restoredAgentSessionId = restoredAgentSessionId
       self.restoredEntries = restoredEntries
       self.initialRoleDefinition = initialRoleDefinition
+      self.autoFallbackDisabled = autoFallbackDisabled
     }
   }
 
   let id: String
   let seq: Int
-  /// 担当 CLI。親 `s1` の親ハンドオフ確定時だけ差し替わる（子・孫は生成時に固定）。
+  /// 担当 CLI。セッション内ハンドオフ（親・子共通）の確定時に差し替わる。
   var kind: HarnessAgentKind
   weak var parent: HarnessSession?
   let roleIdentity: HarnessRoleIdentity?
   let transcript: HarnessTranscript
+  /// 明示指定の CLI・モデルで起動した子（枠切れでも自動で引き継がず、失敗として親へ返す）。
+  let autoFallbackDisabled: Bool
+  /// 優先順の全候補が使えず、回復を待っている（メモリ上のみ）。
+  var recoveryWait: HarnessSessionRecoveryWait?
+  /// 現在の論理ターン（待機サイクル）で試した候補。
+  var fallbackCycle = FallbackCycleLedger()
+  /// 自動引き継ぎ・回復再開の後に同じ論理ターンを続けるプロンプト。
+  var pendingTurnContinuation: (budget: ActiveTurnBudget, prompt: String)?
 
   var requestedInitialModel: String?
   let requestedInitialModelMode: HarnessACPInitialModelMode
@@ -156,6 +172,7 @@ final class HarnessSession {
     self.currentModel = config.restoredModel
     self.agentSessionId = config.restoredAgentSessionId
     self.transcript = HarnessTranscript(restored: config.restoredEntries)
+    self.autoFallbackDisabled = config.autoFallbackDisabled
     self.host = host
   }
 
@@ -198,11 +215,12 @@ final class HarnessSession {
       || (!isRoot && agentSessionId == nil && process == .none && !opening && !hasStartingInbox)
   }
 
-  /// 主接続、または親ハンドオフの新 CLI 接続を確立中か（10 値状態の接続中と連続稼働の共通条件）。
+  /// 主接続、またはセッション内ハンドオフの新 CLI 接続を確立中か（11 値状態の接続中と連続稼働の共通条件）。
   var isConnecting: Bool { process == .connecting || isHandoffInProgress }
 
   func state(hasPermission: Bool) -> HarnessSessionState {
     if isConnecting { return .connecting }
+    if !stopped, recoveryWait != nil { return .waitingRecovery }
     if turn != nil { return hasPermission ? .permission : .working }
     if !stopped, process == .ready, hasStartingInbox { return .working }
     if !stopped, opening || hasStartingInbox { return .connecting }
@@ -234,7 +252,10 @@ final class HarnessSession {
       agentSessionId: agentSessionId,
       state: state(hasPermission: hasPermission),
       waits: waits,
-      isConnected: process == .ready
+      isConnected: process == .ready,
+      recoveryWait: recoveryWait.map {
+        HarnessRecoveryWaitSnapshot(earliestRecoveryAt: $0.earliestRecoveryAt)
+      }
     )
   }
 
@@ -271,48 +292,6 @@ final class HarnessSession {
 
   func enqueueRestored(delivery: HarnessDelivery) {
     inbox.append(HarnessInboxItem(delivery: delivery, startsTurn: false))
-  }
-
-  struct PartitionedInbox {
-    let recoveredHumans: [HarnessDelivery]
-    let removedControlMessages: Bool
-  }
-
-  /// `quiesce` 用に受信箱を整理する（`human`/`skill` 回収、`fromParent`/`childQuestion` 削除、他は `startsTurn = false`）。
-  func partitionInboxForQuiesce() -> PartitionedInbox {
-    var recovered: [HarnessDelivery] = []
-    var kept: [HarnessInboxItem] = []
-    var removedControl = false
-    for var item in inbox {
-      switch item.delivery.kind {
-      case .human, .skill:
-        recovered.append(item.delivery)
-      case .fromParent, .childQuestion:
-        removedControl = true
-      default:
-        item.startsTurn = false
-        kept.append(item)
-      }
-    }
-    inbox = kept
-    return PartitionedInbox(recoveredHumans: recovered, removedControlMessages: removedControl)
-  }
-
-  /// サブツリー局所停止用に `fromParent`/`childQuestion` を削除し、他を `startsTurn = false` にする。
-  func scrubInboxForSubtreeQuiesce() -> Bool {
-    var kept: [HarnessInboxItem] = []
-    var removedControl = false
-    for var item in inbox {
-      switch item.delivery.kind {
-      case .fromParent, .childQuestion:
-        removedControl = true
-      default:
-        item.startsTurn = false
-        kept.append(item)
-      }
-    }
-    inbox = kept
-    return removedControl
   }
 
   func nonNoticeInboxDeliveries() -> [HarnessDelivery] {

@@ -48,6 +48,8 @@ struct FakeACPConfig {
   var quotaErrorCode: Int?
   /// `quota/status` への応答を `!quota-release` まで保留し、受信を `quota/status_update` 通知で知らせる（遅延応答の検証用）。
   var quotaDefers = false
+  /// このモデルへの切替（`session/set_config_option`）を JSON-RPC エラーで拒否する（切替失敗の検証用）。
+  var rejectedModel: String?
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -82,6 +84,7 @@ struct FakeACPConfig {
       case "--quota-error":
         if let raw = nextValue(), let code = Int(raw) { config.quotaErrorCode = code }
       case "--quota-defer": config.quotaDefers = true
+      case "--reject-model": config.rejectedModel = nextValue()
       case "--quota-file":
         if let path = nextValue() {
           config.quotaJSON = try? String(contentsOfFile: path, encoding: .utf8)

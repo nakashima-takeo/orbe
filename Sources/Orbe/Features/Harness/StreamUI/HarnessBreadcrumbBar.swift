@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 子・孫セッション閲覧時のみスクロール領域直上へ固定表示するパンくずバー。
-/// 状態軸（全 10 状態のグリフ・状態ピル）と休止軸（`isSuspended`）を直交して表す。
+/// 状態軸（全 11 状態のグリフ・状態ピル）と休止軸（`isSuspended`）を直交して表す。
 struct HarnessBreadcrumbBar: View {
   let crumbs: [HarnessBreadcrumbCrumb]
   let onSelectSession: (String?) -> Void

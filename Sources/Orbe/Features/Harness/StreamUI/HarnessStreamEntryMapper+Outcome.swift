@@ -2,7 +2,7 @@ import Foundation
 
 /// ターン結果（`outcome`）の表示片と、完了ターンの着地メタ（種別・モデル・所要時間）の整形。
 extension HarnessStreamEntryMapper {
-  /// ターン結果の表示片。報告先送りはログ行、待ち条件なしの着地完了はメタ行、
+  /// ターン結果の表示片。報告先送りはログ行、待ち条件なしの着地完了はメタ行、全候補枯渇による停止は枯渇ログ、
   /// 子・質問・親待ちへ入る途中完了とメタ未記録の完了は何も出さない。
   static func mapOutcome(id: String, outcome: HarnessTurnOutcome) -> [MappedPiece] {
     switch outcome {
@@ -25,7 +25,9 @@ extension HarnessStreamEntryMapper {
             id: id, dot: .warning, verb: .key(.harnessLogVerbCancelled),
             main: .key(cancelCauseKey(cause))))
       ]
-    case .failed(let reason, let waits):
+    case .failed(_, _, .some(let detail)):
+      return [.log(mapFallbackExhausted(id: id, mode: .stopped, detail: detail, isWaiting: false))]
+    case .failed(let reason, let waits, nil):
       var body = BodyBuilder()
       body.appendCode(reason)
       for wait in waits { body.appendDetailLine(waitDetail(wait)) }

@@ -107,6 +107,56 @@ final class HarnessACPConnectionTests: OrbeTestCase {
     XCTAssertEqual(hangStop.get(), .cancelled)
   }
 
+  /// `prompt()` は呼び出し元の実行文脈で書き込みを予約するので、協調スレッドが塞がっていても、直後に呼んだ
+  /// `cancel()` に追い越されず、取消が進行中のプロンプトへ届く（追い越されると取消が捨てられ、`!hang` が終わらない）。
+  func testCancelRightAfterPromptIsNotOvertakenWhileCooperativePoolIsBlocked() throws {
+    let conn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(deliveryQueue: .main),
+        events: HarnessTestSupport.makeEvents())
+    }
+    defer { HarnessTestSupport.closeConnection(conn) }
+
+    let width = ProcessInfo.processInfo.activeProcessorCount
+    let entered = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    var released = false
+    func releasePool() {
+      guard !released else { return }
+      released = true
+      for _ in 0..<width { release.signal() }
+    }
+    defer { releasePool() }
+    for _ in 0..<width {
+      Task.detached { Self.blockCooperativeThread(entered: entered, release: release) }
+    }
+    for _ in 0..<width {
+      XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "協調スレッドをすべて塞ぐ")
+    }
+
+    let stop = LockedBox<Result<HarnessACPStopReason, Error>?>(nil)
+    Task { @MainActor in
+      do {
+        stop.set(.success(try await conn.prompt("!hang")))
+      } catch {
+        stop.set(.failure(error))
+      }
+    }
+    nextTurn()
+    conn.cancel()
+    releasePool()
+
+    pumpMain(until: { stop.get() != nil }, "直後の cancel() で !hang が終わる")
+    XCTAssertEqual(try stop.get()?.get(), .cancelled)
+  }
+
+  private nonisolated static func blockCooperativeThread(
+    entered: DispatchSemaphore, release: DispatchSemaphore
+  ) {
+    entered.signal()
+    release.wait()
+  }
+
   /// 単一 FIFO の配送順序（`tool_call` → `onPermission`、末尾 `agent_message_chunk` → `prompt()` 完了）と、
   /// コールバック内からの `modelChoice()` / `hasExited` 再入参照がデッドロックせず最新値を返す。
   func testDeliveryOrderAndReentrancyOnDeliveryQueue() throws {

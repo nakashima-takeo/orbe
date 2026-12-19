@@ -23,6 +23,7 @@ extension HarnessStreamModel {
     fallbackPolicy: HarnessFallbackPolicyReader? = nil,
     workingLocation: HarnessWorkingLocation? = nil,
     fresh: PreviewFreshState? = nil,
+    rootExhaustedStop: HarnessFallbackExhaustedDetail? = nil,
     actions: HarnessStreamActions = .none,
     localization: LocalizationStore = LocalizationStore(language: .systemDefault)
   ) -> HarnessStreamModel {
@@ -46,7 +47,8 @@ extension HarnessStreamModel {
       isFreshConnecting: fresh?.isConnecting ?? false,
       isFreshFailure: fresh?.isFailure ?? false,
       pendingFirstInput: fresh?.pendingFirstInput,
-      connectingStartedAt: fresh?.connectingStartedAt
+      connectingStartedAt: fresh?.connectingStartedAt,
+      rootExhaustedStop: rootExhaustedStop
     )
     let model = HarnessStreamModel(
       preview: source, actions: actions, localization: localization, usageStore: usageStore)

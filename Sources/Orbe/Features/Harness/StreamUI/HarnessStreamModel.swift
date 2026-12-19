@@ -33,6 +33,7 @@ final class HarnessStreamModel {
     var isFreshFailure = false
     var pendingFirstInput: String?
     var connectingStartedAt: Date?
+    var rootExhaustedStop: HarnessFallbackExhaustedDetail?
   }
 
   let rootSessionId = "s1"
@@ -57,6 +58,8 @@ final class HarnessStreamModel {
   var activePopoverKind: HarnessPopoverAnchorKind?
   /// 閉じたあとに失敗した親 CLI 切替の一時エラー（接続状態のバナーとは独立）。
   var transientHandoffError: String?
+  /// 親の全候補枯渇の停止（閉じるまで上端バナーに示す）。
+  var rootExhaustedStop: HarnessFallbackExhaustedDetail?
 
   var screenMode: HarnessStreamScreenMode = .statePanel(.dormant)
   /// 0 ターン目（ドラフト・初回接続中・初回失敗）の構成表示。それ以外は `nil`。
@@ -115,6 +118,8 @@ final class HarnessStreamModel {
   @ObservationIgnored var streamingMessageItemId: String?
   @ObservationIgnored var serialCounter: UInt64 = 0
   @ObservationIgnored var lastSyncedScreenMode: HarnessStreamScreenMode = .statePanel(.dormant)
+  /// 直近の投影の終わりに上端バナーを出していたか（消える遷移で焦点を退避する判定に使う）。
+  @ObservationIgnored var lastSyncedHadBanner = false
   /// 初回接続中に送った入力（本物の発話が届くまで仮の発話カードとして表示する）。
   @ObservationIgnored var inFlightFreshFirstInput: String?
   /// 初回接続の失敗で入力欄へ戻した原文（自動再接続で送り直してよいかの照合に使う）。

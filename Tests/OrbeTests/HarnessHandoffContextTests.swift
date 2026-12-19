@@ -12,7 +12,7 @@ import XCTest
 @MainActor
 final class HarnessHandoffContextTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
-  private typealias Fixture = HarnessHandoffContextFixture
+  typealias Fixture = HarnessHandoffContextFixture
 
   /// 変更ファイルは親の正本上の活動位置（子の差分は子の最終活動位置）で新しい順に並び、同一パスの差分行数は合算する。
   /// 作業ディレクトリ配下は相対パスにし、失敗したツールの差分は数えない。
@@ -179,7 +179,7 @@ enum HarnessHandoffContextFixture {
   struct Child {
     var id: String
     var parentId = "s1"
-    var role = "worker"
+    var role: String? = "worker"
     var entries: [HarnessEntry]
   }
 
@@ -187,10 +187,14 @@ enum HarnessHandoffContextFixture {
     root: [HarnessEntry],
     children: [Child] = [],
     cwd: String = TestScratch.caseDir.path,
+    target targetId: String = "s1",
+    targetEntryLimit: Int? = nil,
+    inProgressTurnHint: Bool = false,
     boundaryGenerator: () -> String = HarnessMessages.defaultBoundary
   ) throws -> HarnessHandoffContext {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerRole(
+      .init(identity: .init(name: "worker", source: .user), allowedRoles: ["worker"]))
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let sessions: [HarnessSavedSession] =
       [
@@ -201,7 +205,8 @@ enum HarnessHandoffContextFixture {
       + children.enumerated().map { offset, child in
         .init(
           id: child.id, seq: offset + 2, kind: .claude, parentId: child.parentId, role: child.role,
-          roleSource: .user, model: nil, agentSessionId: "a-\(child.id)", entries: child.entries)
+          roleSource: child.role == nil ? nil : .user, model: nil, agentSessionId: "a-\(child.id)",
+          entries: child.entries)
       }
     let saved = HarnessSavedConversation(
       id: UUID().uuidString, cwd: cwd, workspaceId: HarnessEngineTestSupport.defaultWorkspaceId,
@@ -210,11 +215,13 @@ enum HarnessHandoffContextFixture {
     let hub = try HarnessHub.makeResumed(
       saved: saved,
       options: HarnessEngineTestSupport.makeResumeOptions(contextProvider: provider))
-    return HarnessHandoffContext.extract(
-      .init(
-        sessions: hub.sessionList, cwd: cwd, contextProvider: provider, fromKind: .claude,
-        fromModel: "fake-small"),
-      boundaryGenerator: boundaryGenerator)
+    let target = try XCTUnwrap(hub.sessionList.first { $0.id == targetId })
+    var source = HarnessHandoffContext.Source(
+      target: target, subtreeSessions: [target] + hub.collectDescendants(of: targetId), cwd: cwd,
+      contextProvider: provider, fromKind: .claude, fromModel: "fake-small")
+    source.targetEntryLimit = targetEntryLimit
+    source.inProgressTurnHint = inProgressTurnHint
+    return HarnessHandoffContext.extract(source, boundaryGenerator: boundaryGenerator)
   }
 
   static func delivered(

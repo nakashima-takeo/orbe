@@ -37,6 +37,8 @@ struct HarnessTurnQuotaExceeded: Equatable, Sendable {
 enum HarnessTurnFailureKind: Equatable, Sendable {
   case general
   case quotaExceeded(HarnessTurnQuotaExceeded)
+  /// 自動引き継ぎで優先順の全候補が使えず、回復を待たずに止めた。
+  case fallbackExhausted(HarnessFallbackExhaustedDetail)
 }
 
 struct HarnessTurnFailure: Equatable, Sendable {
