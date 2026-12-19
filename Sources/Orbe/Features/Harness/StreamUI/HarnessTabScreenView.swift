@@ -72,7 +72,8 @@ struct HarnessTabScreenView: View {
         case .dismissTransientError: model.clearTransientHandoffError()
         case .returnToDraft: model.returnToDraft()
         }
-      }
+      },
+      fixedNow: model.previewNow
     )
     .background {
       HarnessFocusRegionAnchor(region: .banner, focusCoordinator: model.focusCoordinator)

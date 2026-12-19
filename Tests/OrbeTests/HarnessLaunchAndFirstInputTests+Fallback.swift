@@ -82,6 +82,56 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(body.draftConfig?.kind, .claude, "バナーの解除で選択中の CLI を変えない")
   }
 
+  /// 全候補不可のバナーは最短回復時刻までの残り時間を持ち、回復時刻の到来で判定材料の変更通知が無くても
+  /// 起動時解決を再評価してバナーを外す。
+  func testAllCandidatesUnavailableBannerClearsAtRecoveryTime() throws {
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
+      global: twoCLISettings())
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let usage = wc.harnessRuntime.usageStore
+    var clock = Date(timeIntervalSince1970: 1_800_000_000)
+    usage.now = { clock }
+    let recoveryAt = clock.addingTimeInterval(3_600)
+    let elapsed = AsyncGate()
+    let scheduler = wc.harnessRuntime.fallbackRecoveryScheduler
+    scheduler.sleep = { _ in
+      guard await elapsed.wait() else { throw CancellationError() }
+    }
+    let config = wc.harnessConfigStore
+    try config.recordManualSelection(kind: .claude, model: "fake-small")
+    try config.setPoolReserved(true, kind: .claude, poolId: HarnessQuotaPool.claudeBasePoolId)
+    try config.setGlobalFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")], scope: .global)
+    usage.handleSignal(
+      .quotaExceeded(
+        kind: .codex, model: "fake-large",
+        detail: HarnessTurnQuotaExceeded(
+          poolId: HarnessQuotaPool.codexBasePoolId, meterId: nil, resetsAt: recoveryAt,
+          rateLimit: nil, source: .acpError)))
+    let (body, stream) = try launchDraft(in: wc)
+
+    stream.composer.updateDraftFromUser("回復待ちの依頼")
+    stream.submitComposer()
+    guard case .draft(let banner?) = stream.screenMode else {
+      return XCTFail("全候補不可のバナー: \(stream.screenMode)")
+    }
+    XCTAssertEqual(banner.countdown?.resetsAt, recoveryAt, "残り時間は最短回復時刻から数える")
+    XCTAssertEqual(scheduler.scheduledAt, recoveryAt)
+    pumpMain(until: { elapsed.hasEntered }, "回復時刻の再評価を予約する")
+
+    clock = recoveryAt.addingTimeInterval(HarnessFallbackRecoveryScheduler.margin)
+    elapsed.release()
+    pumpMain(until: { stream.screenMode == .draft(banner: nil) }, "回復時刻の到来でバナーを外す")
+    XCTAssertNil(body.connectFailure)
+    XCTAssertNil(scheduler.scheduledAt, "回復した後は再評価を予約しない")
+    XCTAssertEqual(stream.composer.draft, "回復待ちの依頼")
+    XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "回復しても利用者の送信なしに接続しない")
+  }
+
   /// Usage の温存トグルは設定 DB へ書いて判定材料の変更として配り、歯車はタブの workspace が優先順か切替条件を
   /// 上書きしていれば workspace スコープで `ハーネスのフォールバック` を開く。
   func testUsageReserveToggleWritesDatabaseAndGearOpensFallbackSettings() throws {

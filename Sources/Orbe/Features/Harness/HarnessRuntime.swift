@@ -21,6 +21,8 @@ final class HarnessRuntime {
   let policySignals = HarnessFallbackPolicySignals()
   /// 判定材料の変更を `WindowController` へ伝える（全候補不可バナーの再評価・開いているパレットの同期）。
   var onFallbackPolicyChanged: (@MainActor (HarnessFallbackPolicyChangeReason) -> Void)?
+  /// 全候補不可で止まったドラフトの最短回復時刻の再評価の予約。
+  let fallbackRecoveryScheduler = HarnessFallbackRecoveryScheduler()
   private var adapterPruneTask: Task<Void, Never>?
   private var didStartLaunchPrune = false
 
@@ -261,6 +263,7 @@ final class HarnessRuntime {
 
   func finalizeForTermination() {
     markTerminating()
+    fallbackRecoveryScheduler.cancel()
     hubRegistry.forceImmediateShutdownForExit()
     usageStore.forceImmediateShutdownForExit()
     modelProbeStore.forceImmediateShutdownForExit()

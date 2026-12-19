@@ -125,6 +125,7 @@ extension WindowController {
           workspaceRootPath: rootPath,
           matchingWorkspaceId: workspaceId
         )
+        rescheduleFallbackRecoveryCheck()
       }
     }
     switch outcome {

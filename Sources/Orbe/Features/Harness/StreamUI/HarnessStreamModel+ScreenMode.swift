@@ -9,12 +9,9 @@ extension HarnessStreamModel {
     case .fresh(_, _, let failure):
       if body.isConnecting { return .stream(banner: nil) }
       guard let failure else { return .draft(banner: nil) }
-      if case .allFallbackCandidatesUnavailable(let recoveryAt, let adapterOnly) = failure {
-        return .draft(
-          banner: fallbackUnavailableBanner(
-            earliestRecoveryAt: recoveryAt, hasAdapterProblemOnly: adapterOnly))
-      }
-      return .stream(banner: freshFailureBanner(failure))
+      let banner = freshFailureBanner(failure)
+      if case .allFallbackCandidatesUnavailable = failure { return .draft(banner: banner) }
+      return .stream(banner: banner)
     case .saved(_, let failure):
       return .stream(banner: savedBanner(isConnecting: body.isConnecting, failure: failure))
     case .live:
@@ -77,7 +74,8 @@ extension HarnessStreamModel {
     }
   }
 
-  /// 全候補不可のドラフト上端バナー。アダプタ起因だけならアダプタ設定と再試行、それ以外は Usage とモデルの選び直しを示す。
+  /// 全候補不可のドラフト上端バナー。アダプタ起因だけならアダプタ設定と再試行、それ以外は Usage とモデルの選び直しを
+  /// 示し、最短回復時刻が分かれば残り時間を添える。
   func fallbackUnavailableBanner(
     earliestRecoveryAt: Date?,
     hasAdapterProblemOnly: Bool
@@ -88,12 +86,12 @@ extension HarnessStreamModel {
         primaryAction: .configureAdapter(nil), secondaryAction: .retryFreshSubmit,
         dismissAction: .returnToDraft)
     }
-    let remaining = HarnessUsagePresentation.formatResetRemaining(
-      resetsAt: earliestRecoveryAt, now: usageStore?.now() ?? Date())
     return HarnessStreamBanner(
-      tone: .danger, isConnecting: false,
-      message: remaining.map { .formatString(.harnessBannerFallbackExhaustedRecovery, $0) }
-        ?? .key(.harnessBannerFallbackExhausted),
+      tone: .danger, isConnecting: false, message: .key(.harnessBannerFallbackExhausted),
+      countdown: earliestRecoveryAt.map {
+        HarnessStreamBanner.Countdown(
+          resetsAt: $0, format: .harnessBannerFallbackExhaustedRecovery)
+      },
       primaryAction: .selectModel, secondaryAction: .openUsagePopover,
       dismissAction: .returnToDraft)
   }

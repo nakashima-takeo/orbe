@@ -70,6 +70,27 @@ extension WindowController {
       }
     }
     if didChange, let activeTab { syncOpenHarnessPalettes(for: activeTab) }
+    rescheduleFallbackRecoveryCheck()
+  }
+
+  /// 全候補不可で止まったドラフトの最短回復時刻へ再評価を 1 回だけ予約し直す（該当が無ければ予約を取り消す）。
+  /// 結合状態の変化・タブの閉鎖・再評価のたびに呼ぶ。
+  @MainActor
+  func rescheduleFallbackRecoveryCheck() {
+    let scheduler = harnessRuntime.fallbackRecoveryScheduler
+    guard !isTerminatingHarness else {
+      scheduler.cancel()
+      return
+    }
+    let earliest = store.allTabs().compactMap { ref -> Date? in
+      guard let body = ref.tab.harnessBody, !body.isClosed, !body.isConnecting,
+        case .allFallbackCandidatesUnavailable(let recoveryAt?, _)? = body.connectFailure
+      else { return nil }
+      return recoveryAt
+    }.min()
+    scheduler.schedule(at: earliest, now: harnessRuntime.usageStore.now()) { [weak self] in
+      self?.refreshFallbackUnavailableHarnessTabs()
+    }
   }
 
   /// 対象 workspace ごとの最新診断（`.fresh` タブを持つ workspace だけを 1 回の `ShellPATH` で調べる）。

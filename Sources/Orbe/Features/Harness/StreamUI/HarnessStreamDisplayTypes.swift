@@ -148,9 +148,18 @@ struct HarnessStreamBanner: Equatable {
     case returnToDraft
   }
 
+  /// 回復までの残り時間を添えた文言。残り時間は描画時刻から求め直す。
+  struct Countdown: Equatable {
+    let resetsAt: Date
+    /// 残り時間 1 つを受ける書式。
+    let format: L10nKey
+  }
+
   let tone: Tone
   let isConnecting: Bool
+  /// 文言（`countdown` があれば、残り時間が無いときだけ使う）。
   let message: HarnessDisplayText
+  let countdown: Countdown?
   let primaryAction: Action?
   let secondaryAction: Action?
   let dismissAction: DismissAction?
@@ -159,6 +168,7 @@ struct HarnessStreamBanner: Equatable {
     tone: Tone,
     isConnecting: Bool,
     message: HarnessDisplayText,
+    countdown: Countdown? = nil,
     primaryAction: Action?,
     secondaryAction: Action?,
     dismissAction: DismissAction? = nil
@@ -166,9 +176,21 @@ struct HarnessStreamBanner: Equatable {
     self.tone = tone
     self.isConnecting = isConnecting
     self.message = message
+    self.countdown = countdown
     self.primaryAction = primaryAction
     self.secondaryAction = secondaryAction
     self.dismissAction = dismissAction
+  }
+
+  /// `now` 時点の文言（回復時刻を過ぎていれば残り時間を添えない）。
+  func text(at now: Date, localization: LocalizationStore) -> String {
+    if let countdown,
+      let remaining = HarnessUsagePresentation.formatResetRemaining(
+        resetsAt: countdown.resetsAt, now: now)
+    {
+      return localization.format(countdown.format, remaining)
+    }
+    return message.resolve(with: localization)
   }
 }
 

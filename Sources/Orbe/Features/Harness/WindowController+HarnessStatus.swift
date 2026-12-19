@@ -22,8 +22,11 @@ extension WindowController {
       model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
       return model
     }
-    body.onChange = { [weak streamModel] change in
-      MainActor.assumeIsolated { streamModel?.handleBodyChange(change) }
+    body.onChange = { [weak self, weak streamModel] change in
+      MainActor.assumeIsolated {
+        streamModel?.handleBodyChange(change)
+        if case .bodyChanged = change { self?.rescheduleFallbackRecoveryCheck() }
+      }
     }
     body.onFocusInquiry = { [weak streamModel] sessionId in
       MainActor.assumeIsolated { streamModel?.handleFocusInquiry(sessionId: sessionId) }
