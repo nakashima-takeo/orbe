@@ -114,7 +114,9 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     gates.forEach { $0.release() }
     _ = try [first, joined, otherWorkspace].map(value)
 
-    XCTAssertEqual(provider.calls.get().map(\.command), [nil, "ws-codex-acp"])
+    // 2 つの取得は並行に起動するため、起動の順は決まらない。
+    let commands = provider.calls.get().map { $0.command ?? "" }
+    XCTAssertEqual(commands.sorted(), ["", "ws-codex-acp"])
   }
 
   /// 取得の起動から回収までは、その CLI のアダプタを使用中としてアダプタ管理の回収・削除を止める。
