@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `.harnessStream` の 2 パス AST 脚注定義保護（#1）および生 UTF-8 ベースの
+/// `HarnessMarkdown` の 2 パス AST 脚注定義保護（#1）および生 UTF-8 ベースの
 /// `HarnessDiffCacheKey` 非衝突（#2: `Equatable`/`Hashable`/`committedDiffCache`/`permissionDiffCache`）を守る。
 extension HarnessDiffAndMarkdownTests {
   /// 2 パス AST 脚注保護が引用過消費フェンス・タブ付き引用フェンス・HTML ブロック・先頭 `|` 省略表・

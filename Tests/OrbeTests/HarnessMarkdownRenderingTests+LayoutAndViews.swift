@@ -83,7 +83,7 @@ extension HarnessMarkdownRenderingTests {
 
   /// コードブロックビューは言語ありで常設コピーボタンを出して `AppPasteboard` へ原文コピー＆
   /// 状態切替・コード変化リセットを行い、言語なしの非ホバー時もアクセシビリティ経由でコピーできる。
-  /// 64KB 超・ストリーミング時は確定キャッシュへ格納しない。
+  /// 64KB 超は確定キャッシュへ格納しない。
   func testCodeBlockViewCopyButtonHeaderVisibilityAndHighlightBoundaries() throws {
     enableSwiftUIAccessibility()
     let en = LocalizationStore(language: .en)
@@ -102,10 +102,10 @@ extension HarnessMarkdownRenderingTests {
     window.contentView = hosting
     defer { window.contentView = nil }
 
-    let setRoot: (String?, String, Bool, Bool) -> Void = { lang, code, isStreaming, isStatic in
+    let setRoot: (String?, String) -> Void = { lang, code in
       hosting.rootView = HarnessMarkdownCodeBlockView(
         language: lang, code: code, highlightStore: store,
-        isStreamingTail: isStreaming, isStaticPreview: isStatic
+        isStreamingTail: false, isStaticPreview: true
       )
       .frame(width: 640)
       .environment(\.localization, en)
@@ -135,12 +135,14 @@ extension HarnessMarkdownRenderingTests {
   private func assertCodeBlockCopyHeaderAndReset(
     window: NSWindow,
     store: HarnessCodeHighlightStore,
-    setRoot: (String?, String, Bool, Bool) -> Void
+    setRoot: (String?, String) -> Void
   ) throws {
     let initialCode = "let value = 42"
+    let copyTitle = L10n.string(.harnessMarkdownCopy, .en)
+    let copiedTitle = L10n.string(.harnessMarkdownCopied, .en)
     let nodes = try accessibilityNodes(in: window)
     XCTAssertTrue(try accessibilityStaticTexts(in: window).contains("swift"))
-    let copyButton = try XCTUnwrap(findButton(titled: "Copy", in: nodes), "言語ありでは常設コピーボタンがある")
+    let copyButton = try XCTUnwrap(findButton(titled: copyTitle, in: nodes), "言語ありでは常設コピーボタンがある")
     XCTAssertNotNil(
       store.cachedSpans(language: "swift", code: initialCode),
       "静止プレビューは 64KB 以下のコードを同期解決し確定キャッシュへ入れる")
@@ -150,19 +152,19 @@ extension HarnessMarkdownRenderingTests {
       AppPasteboard.current.string(forType: .string), initialCode,
       "コピーボタン押下で隔離ペーストボードへ原文が書き込まれる")
     XCTAssertNotNil(
-      findButton(titled: "Copied", in: try accessibilityNodes(in: window)),
+      findButton(titled: copiedTitle, in: try accessibilityNodes(in: window)),
       "押下直後は Copied へ切り替わる")
 
     // code が変化するとコピー済み表示が即座に Copy へ戻る。
-    setRoot("swift", "let next = 99", false, true)
+    setRoot("swift", "let next = 99")
     XCTAssertNotNil(
-      findButton(titled: "Copy", in: try accessibilityNodes(in: window)),
+      findButton(titled: copyTitle, in: try accessibilityNodes(in: window)),
       "コード変化で Copy へ即戻る")
 
     // 言語指定なしの非ホバー時でもアクセシビリティ経由でコピーボタンへ到達・実行できる。
-    setRoot(nil, "plain", false, true)
+    setRoot(nil, "plain")
     let floatingButton = try XCTUnwrap(
-      findButton(titled: "Copy", in: try accessibilityNodes(in: window)),
+      findButton(titled: copyTitle, in: try accessibilityNodes(in: window)),
       "言語なしの非ホバー時でもアクセシビリティ要素としてコピーボタンへ到達できる")
     XCTAssertTrue(floatingButton.performPress())
     XCTAssertEqual(
@@ -173,19 +175,12 @@ extension HarnessMarkdownRenderingTests {
   private func assertCodeBlockHighlightSkipBoundaries(
     window: NSWindow,
     store: HarnessCodeHighlightStore,
-    setRoot: (String?, String, Bool, Bool) -> Void
+    setRoot: (String?, String) -> Void
   ) {
     let hugeCode = String(repeating: "a", count: LanguageRegistry.defaultHighlightMaxBytes + 1)
-    setRoot("swift", hugeCode, false, true)
+    setRoot("swift", hugeCode)
     flush(window)
     XCTAssertNil(store.cachedSpans(language: "swift", code: hugeCode), "64KB 超は彩色を省略する")
-
-    let streamingCode = "let streamingOnly = 7"
-    setRoot("swift", streamingCode, true, false)
-    flush(window)
-    XCTAssertNil(
-      store.cachedSpans(language: "swift", code: streamingCode),
-      "ストリーミング末尾は確定キャッシュを汚染しない")
   }
 
   private func assertTableViewCompactAndWideScrollWidths(in window: NSWindow) throws {

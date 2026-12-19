@@ -6,7 +6,7 @@ import XCTest
 
 /// `HarnessDiffBuilder` の純削除＋行ズレ・末尾コンテキスト打ち切り・CRLF／混在改行・
 /// NFC/NFD 差分検出・入力サイズ／行数安全上限・1 行スカラ上限・Bidi／制御文字可視化置換、
-/// `.harnessStream` 脚注保護、および `HarnessDiffBlockView` の `allowsEditorInspect` / 500 スカラパスを守る。
+/// `HarnessMarkdown` 脚注保護、および `HarnessDiffBlockView` の `allowsEditorInspect` / 500 スカラパスを守る。
 extension HarnessDiffAndMarkdownTests {
   /// 純削除ハンクで行数ズレが生じた後のハンク間文脈・後続ハンク行番号と、
   /// 最終ハンク後の末尾コンテキスト打ち切り（`contextLines` 超過分を出さない）を守る。
@@ -120,7 +120,7 @@ extension HarnessDiffAndMarkdownTests {
       [.added(lineNumber: 1, text: expected)])
   }
 
-  /// `.harnessStream` の脚注定義前処理保護は行頭・引用内・リスト内の空白なし脚注定義
+  /// `HarnessMarkdown` の脚注定義前処理保護は行頭・引用内・リスト内の空白なし脚注定義
   /// （日本語・URL・パス）を消失させず、フェンス（`` ` ``/`~`・引用内含む）および 4 スペース
   /// インデントコードブロック内の `[^1]:` にはバックスラッシュを混入させない。
   func testHarnessStreamFootnoteProtectionOutsideCodeAndNoBackslashInsideCode() {

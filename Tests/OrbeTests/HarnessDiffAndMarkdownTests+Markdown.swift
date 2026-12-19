@@ -46,15 +46,12 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertEqual(collectParagraphTexts(in: quoteBlocks), ["leaf"])
     XCTAssertEqual(maxContainerDepth(in: quoteBlocks), HarnessMarkdown.maxDepth)
 
-    // 12 段ネストのリストでも実コンテナ深さを maxDepth (8) 内に収め、全項目テキストを失わない。
+    // 12 段ネストのリストでも実コンテナ深さを maxDepth (8) に収め、全項目テキストの順序を失わない。
     let deepLists = (0..<12).map { String(repeating: "  ", count: $0) + "- item-\($0)" }
       .joined(separator: "\n")
     let listBlocks = HarnessMarkdown.blocks(deepLists)
-    XCTAssertLessThanOrEqual(maxContainerDepth(in: listBlocks), HarnessMarkdown.maxDepth)
-    let listTexts = collectParagraphTexts(in: listBlocks)
-    for idx in 0..<12 {
-      XCTAssertTrue(listTexts.contains("item-\(idx)"), "深さ超過で項目 item-\(idx) を失わない")
-    }
+    XCTAssertEqual(maxContainerDepth(in: listBlocks), HarnessMarkdown.maxDepth)
+    XCTAssertEqual(collectParagraphTexts(in: listBlocks), (0..<12).map { "item-\($0)" })
 
     // 引用 8 段直下のリストは葉リスト 1 段だけ許容し、実ツリー深さは最大 9 に収まる。
     let quotePrefix = String(repeating: "> ", count: HarnessMarkdown.maxDepth)

@@ -14,18 +14,8 @@ extension DesignGallerySnapshotTests {
     try renderHarnessTurnSpineSnapshots(dir: dir)
   }
 
-  /// ハーネス Markdown 全要素確認ショット単体実行用（`ORBE_GALLERY=1` でゲート）。
-  func testRenderHarnessMarkdownGallery() throws {
-    try XCTSkipIf(
-      ProcessInfo.processInfo.environment["ORBE_GALLERY"] == nil,
-      "ギャラリー描画は ORBE_GALLERY=1 のときだけ実行する")
-    let dir = previewDir("gallery")
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    try renderHarnessMarkdownSnapshots(dir: dir)
-  }
-
   /// ハーネス Assistant Markdown の全要素・エッジケース・実会話ショット（Dark / Light ペア）。
-  func renderHarnessMarkdownSnapshots(dir: URL) throws {
+  private func renderHarnessMarkdownSnapshots(dir: URL) throws {
     try writePNG(
       harnessStage(DesignSceneFixtures.harnessMarkdownConversationModel()),
       size: NSSize(width: 920, height: 1_040),
