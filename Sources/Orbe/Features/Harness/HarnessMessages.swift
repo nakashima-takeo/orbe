@@ -46,20 +46,18 @@ enum HarnessMessages {
 
   static func childDone(
     childId: String,
-    role: String,
+    role: String?,
     body: String,
     group: String?
   ) -> HarnessDelivery {
     let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
     let resolvedBody = trimmed.isEmpty ? "（最終発言なし）" : trimmed
-    let safeRole = HarnessTextSanitizer.sanitizeTitle(role)
-    let safeGroup = HarnessTextSanitizer.sanitizeOptionalTitle(group)
-    let groupTag = safeGroup.map { " / グループ: \($0)" } ?? ""
-    let header = "[Orbe] 子セッション \(childId)（役割: \(safeRole)\(groupTag)）が完了しました。"
+    let label = childHeaderLabel(childId: childId, role: role, group: group)
+    let header = "[Orbe] 子セッション \(label)が完了しました。"
     let text = "\(header)\n\n\(resolvedBody)"
     return HarnessDelivery(
       kind: .childDone,
-      summary: "\(childId)（\(safeRole)）完了",
+      summary: "\(childSummaryLabel(childId: childId, role: role))完了",
       shown: resolvedBody,
       text: text
     )
@@ -67,37 +65,34 @@ enum HarnessMessages {
 
   static func childFailed(
     childId: String,
-    role: String,
+    role: String?,
     reason: String,
     lastMessage: String?,
     group: String?
   ) -> HarnessDelivery {
-    let safeRole = HarnessTextSanitizer.sanitizeTitle(role)
-    let safeGroup = HarnessTextSanitizer.sanitizeOptionalTitle(group)
     let safeReason = HarnessTextSanitizer.sanitizeOutput(reason)
-    let groupTag = safeGroup.map { " / グループ: \($0)" } ?? ""
-    let header =
-      "[Orbe] 子セッション \(childId)（役割: \(safeRole)\(groupTag)）が失敗しました。\n理由:\n\(safeReason)"
+    let label = childHeaderLabel(childId: childId, role: role, group: group)
+    let header = "[Orbe] 子セッション \(label)が失敗しました。\n理由:\n\(safeReason)"
     let trimmedLast = lastMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let text = trimmedLast.isEmpty ? header : "\(header)\n\n最終発言:\n\(trimmedLast)"
     let shown = trimmedLast.isEmpty ? safeReason : "\(safeReason)\n\n\(trimmedLast)"
     return HarnessDelivery(
       kind: .childFailed,
-      summary: "\(childId)（\(safeRole)）失敗",
+      summary: "\(childSummaryLabel(childId: childId, role: role))失敗",
       shown: shown,
       text: text
     )
   }
 
-  static func childQuestion(childId: String, role: String, question: String) -> HarnessDelivery {
-    let safeRole = HarnessTextSanitizer.sanitizeTitle(role)
+  static func childQuestion(childId: String, role: String?, question: String) -> HarnessDelivery {
+    let label = childHeaderLabel(childId: childId, role: role, group: nil)
     let text =
-      "[Orbe] 子セッション \(childId)（役割: \(safeRole)）からの質問です。\n"
+      "[Orbe] 子セッション \(label)からの質問です。\n"
       + "回答する場合は Agent(resume: \"\(childId)\", prompt: ...) を使用してください。\n\n"
       + question
     return HarnessDelivery(
       kind: .childQuestion,
-      summary: "\(childId)（\(safeRole)）からの質問",
+      summary: "\(childSummaryLabel(childId: childId, role: role))からの質問",
       shown: question,
       text: text
     )
@@ -178,9 +173,10 @@ enum HarnessMessages {
     return HarnessDelivery(kind: .notice, summary: summary, shown: body, text: body)
   }
 
-  static func agentStartedResult(childId: String, role: String, group: String?) -> String {
+  static func agentStartedResult(childId: String, role: String?, group: String?) -> String {
     let groupNote = group.map { "グループ「\($0)」の全員が完了した時点でまとめて届きます。" } ?? "完了または質問は次のメッセージで届きます。"
-    return "子セッション \(childId)（役割: \(role)）の起動を受け付けました。\(groupNote)"
+    let label = childHeaderLabel(childId: childId, role: role, group: nil)
+    return "子セッション \(label)の起動を受け付けました。\(groupNote)"
   }
 
   static func agentResumedResult(childId: String, group: String?) -> String {
@@ -216,20 +212,16 @@ enum HarnessMessages {
 
   static let agyQuotaExceededError = "agy の利用枠が上限に達したため、ターンを完了できませんでした。"
 
-  static let agentExclusiveRoleResumeError =
-    "Agent ツールでは role と resume のいずれか一方のみを指定してください。"
-
-  static let agentSkillRequiresRoleError =
-    "Agent ツールの skill は role 指定時のみ併用できます。"
-
-  /// 役割の優先順に利用可能な候補が無いときの `Agent` の拒否理由（最短回復時刻と各候補の不採用理由）。
+  /// 優先順に利用可能な候補が無いときの `Agent` の拒否理由（最短回復時刻と各候補の不採用理由）。役割ありなら役割の
+  /// 優先順、役割なしなら全体の優先順。
   static func fallbackExhaustedChildError(
-    role: String, resolution: HarnessChainResolution, now: Date
+    role: String?, resolution: HarnessChainResolution, now: Date
   ) -> String {
     let recovery = resolution.earliestRecoveryAt
       .flatMap { HarnessUsagePresentation.formatResetRemaining(resetsAt: $0, now: now) }
+    let scope = role.map { "役割「\($0)」の" } ?? ""
     var lines = [
-      "役割「\(role)」のフォールバック優先順に利用可能な候補がないため、子エージェントを起動できません"
+      "\(scope)フォールバック優先順に利用可能な候補がないため、子エージェントを起動できません"
         + (recovery.map { "（最短回復 \($0)）。" } ?? "。")
     ]
     for (index, pair) in zip(resolution.chain, resolution.evaluations).enumerated() {
@@ -239,7 +231,7 @@ enum HarnessMessages {
     return lines.joined(separator: "\n")
   }
 
-  private static func fallbackUnavailableReason(
+  static func fallbackUnavailableReason(
     _ evaluation: HarnessCandidateEvaluation, now: Date
   ) -> String {
     switch evaluation.unavailability {
@@ -258,7 +250,7 @@ enum HarnessMessages {
   }
 
   static func initialConnectFailedChildError(childId: String) -> String {
-    "子セッション \(childId) は初回接続に失敗しており継続できません。role を指定して新規起動してください。"
+    "子セッション \(childId) は初回接続に失敗しており継続できません。resume を外して新規起動してください。"
   }
 
   static func childNotFoundError(childId: String) -> String {

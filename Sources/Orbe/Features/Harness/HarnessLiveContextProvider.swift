@@ -83,11 +83,11 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
     currentContext().loaded.runtime.resolveRoleForResume(role, callerRole: callerRole)
   }
 
-  func composeSystemPrompt(kind: HarnessAgentKind, role: HarnessRoleDefinition?) -> String {
+  func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String {
     let current = currentContext()
     return HarnessPromptComposer.composeForRuntime(
       kind: kind,
-      role: role,
+      session: session,
       workspaceId: workspaceId,
       preloaded: current.loaded,
       config: current.config

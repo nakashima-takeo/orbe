@@ -62,7 +62,7 @@ enum HarnessPromptComposer {
   }
 
   private struct SessionPlan {
-    let isRoot: Bool
+    let mode: HarnessPromptTemplate.RoleMode
     let hasSkillTool: Bool
     let hasAgentTool: Bool
     let roleIdentity: HarnessRoleIdentity?
@@ -74,14 +74,14 @@ enum HarnessPromptComposer {
 
   static func composeForRuntime(
     kind: HarnessAgentKind,
-    role: HarnessRoleDefinition?,
+    session: HarnessPromptSessionContext,
     workspaceId: UUID?,
     preloaded: HarnessCatalogLoader.RuntimeLoadResult,
     config: HarnessConfigSnapshot
   ) -> HarnessSystemPromptPreview {
     let context = makeResolvedContext(
       kind: kind, target: preloaded.repositoryTarget, runtime: preloaded.runtime, config: config)
-    let plan = makeRuntimePlan(role: role, runtime: context.runtime)
+    let plan = makeRuntimePlan(session: session, runtime: context.runtime)
     return buildPreview(
       kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
   }
@@ -97,12 +97,12 @@ enum HarnessPromptComposer {
     switch target {
     case .root:
       return composeForRuntime(
-        kind: kind, role: nil, workspaceId: workspaceId, preloaded: catalog, config: config)
+        kind: kind, session: .root, workspaceId: workspaceId, preloaded: catalog, config: config)
     case .role(let identity):
       if let active = catalog.runtime.rolesByName[identity.name], active.identity == identity {
         return composeForRuntime(
-          kind: kind, role: active.definition, workspaceId: workspaceId,
-          preloaded: catalog, config: config)
+          kind: kind, session: .roleChild(active.definition, canSpawnAgent: true),
+          workspaceId: workspaceId, preloaded: catalog, config: config)
       }
       let context = makeResolvedContext(
         kind: kind, target: catalog.repositoryTarget, runtime: catalog.runtime, config: config)
@@ -142,17 +142,30 @@ extension HarnessPromptComposer {
     return ResolvedContext(repositoryTarget: target, runtime: runtime, sharedInstructions: shared)
   }
 
+  /// 親と役割なしの子は全スキル・全役割を使える。役割ありの子は役割の許可の範囲に限る。深さの上限に達した子は
+  /// `Agent` を持たない。
   private static func makeRuntimePlan(
-    role: HarnessRoleDefinition?, runtime: HarnessCatalogRuntimeView
+    session: HarnessPromptSessionContext, runtime: HarnessCatalogRuntimeView
   ) -> SessionPlan {
-    guard let role else {
+    let role: HarnessRoleDefinition
+    let canSpawnAgent: Bool
+    switch session {
+    case .root:
       return SessionPlan(
-        isRoot: true, hasSkillTool: true, hasAgentTool: true,
+        mode: .root, hasSkillTool: true, hasAgentTool: true,
         roleIdentity: nil, roleBodyDefinition: nil,
         skills: runtime.skills, roles: runtime.roles, roleUnavailableReason: nil)
+    case .rolelessChild(let canSpawn):
+      return SessionPlan(
+        mode: .rolelessChild, hasSkillTool: true, hasAgentTool: canSpawn,
+        roleIdentity: nil, roleBodyDefinition: nil,
+        skills: runtime.skills, roles: canSpawn ? runtime.roles : [], roleUnavailableReason: nil)
+    case .roleChild(let definition, let canSpawn):
+      role = definition
+      canSpawnAgent = canSpawn
     }
     let hasSkillTool = !role.allowedSkills.isEmpty
-    let hasAgentTool = !role.allowedRoles.isEmpty
+    let hasAgentTool = canSpawnAgent && !role.allowedRoles.isEmpty
     let activeRole: HarnessRuntimeRole?
     if let candidate = runtime.rolesByName[role.name], candidate.identity == role.identity {
       activeRole = candidate
@@ -164,7 +177,7 @@ extension HarnessPromptComposer {
     let roles =
       hasAgentTool ? activeRole.map { resolveRuntimeRoles(for: $0, in: runtime) } ?? [] : []
     return SessionPlan(
-      isRoot: false, hasSkillTool: hasSkillTool, hasAgentTool: hasAgentTool,
+      mode: .roleChild, hasSkillTool: hasSkillTool, hasAgentTool: hasAgentTool,
       roleIdentity: role.identity, roleBodyDefinition: role,
       skills: skills, roles: roles, roleUnavailableReason: nil)
   }
@@ -174,7 +187,7 @@ extension HarnessPromptComposer {
     runtime: HarnessCatalogRuntimeView
   ) -> SessionPlan {
     SessionPlan(
-      isRoot: false, hasSkillTool: false, hasAgentTool: false,
+      mode: .roleChild, hasSkillTool: false, hasAgentTool: false,
       roleIdentity: identity, roleBodyDefinition: nil,
       skills: [], roles: [], roleUnavailableReason: runtime.roleUnavailableReason(for: identity))
   }
@@ -187,7 +200,7 @@ extension HarnessPromptComposer {
     context: ResolvedContext
   ) -> HarnessSystemPromptPreview {
     let baseText = HarnessPromptTemplate.render(
-      isRoot: plan.isRoot, hasSkillTool: plan.hasSkillTool, hasAgentTool: plan.hasAgentTool)
+      mode: plan.mode, hasSkillTool: plan.hasSkillTool, hasAgentTool: plan.hasAgentTool)
     var sections: [HarnessPromptSection] = [
       HarnessPromptSection(kind: .baseTemplate, text: baseText, body: baseText)
     ]

@@ -209,39 +209,6 @@ struct HarnessHandoffContext {
     let entry: HarnessHandoffResumableChild
   }
 
-  /// 対象の直接子のうち続行できるもの。役割ありの子は対象の役割から見た現時点の定義で検証し、役割なしの子は
-  /// そのまま続行できるとみなす。
-  private static func collectResumableChildren(
-    target: HarnessSession,
-    sessions: [HarnessSession],
-    provider: HarnessContextProvider
-  ) -> (selected: [ResumableChild], total: Int) {
-    let resumable = sessions.compactMap { child -> ResumableChild? in
-      guard child.parentId == target.id, !child.isInitialConnectFailure,
-        child.agentSessionId?.isEmpty == false
-      else { return nil }
-      var role: String?
-      if let identity = child.roleIdentity {
-        guard
-          case .available(let definition) = provider.resolveRoleForResume(
-            identity, callerRole: target.roleIdentity),
-          definition.identity == identity
-        else { return nil }
-        let sanitized = HarnessTextSanitizer.sanitizeTitle(identity.name)
-        guard !sanitized.isEmpty else { return nil }
-        role = sanitized
-      }
-      return ResumableChild(
-        session: child,
-        entry: HarnessHandoffResumableChild(
-          id: child.id, role: role, kind: child.kind, model: child.currentModel))
-    }
-    let selected = resumable.sorted { $0.session.seq > $1.session.seq }
-      .prefix(maxResumableChildren)
-      .sorted { $0.session.seq < $1.session.seq }
-    return (selected, resumable.count)
-  }
-
   /// 対象へ届いた最新の完了・失敗報告。無ければ子の最終ターンの最終応答。
   private static func latestReport(
     of child: HarnessSession, targetEntries: [HarnessEntry]
@@ -344,5 +311,42 @@ struct HarnessHandoffContext {
     case .notice: "通知"
     case .fromParent: "親セッションからの指示"
     }
+  }
+}
+
+extension HarnessHandoffContext {
+  /// 対象の直接子のうち続行できるもの。役割ありの子は対象の役割から見た現時点の定義で検証し、役割なしの子は
+  /// 対象が役割なしのときだけ続行できるとみなす。深さの上限に達した対象は `Agent` を持たないため空。
+  private static func collectResumableChildren(
+    target: HarnessSession,
+    sessions: [HarnessSession],
+    provider: HarnessContextProvider
+  ) -> (selected: [ResumableChild], total: Int) {
+    guard target.canSpawnChildByDepth else { return ([], 0) }
+    let resumable = sessions.compactMap { child -> ResumableChild? in
+      guard child.parentId == target.id, !child.isInitialConnectFailure,
+        child.agentSessionId?.isEmpty == false
+      else { return nil }
+      if child.roleIdentity == nil, target.roleIdentity != nil { return nil }
+      var role: String?
+      if let identity = child.roleIdentity {
+        guard
+          case .available(let definition) = provider.resolveRoleForResume(
+            identity, callerRole: target.roleIdentity),
+          definition.identity == identity
+        else { return nil }
+        let sanitized = HarnessTextSanitizer.sanitizeTitle(identity.name)
+        guard !sanitized.isEmpty else { return nil }
+        role = sanitized
+      }
+      return ResumableChild(
+        session: child,
+        entry: HarnessHandoffResumableChild(
+          id: child.id, role: role, kind: child.kind, model: child.currentModel))
+    }
+    let selected = resumable.sorted { $0.session.seq > $1.session.seq }
+      .prefix(maxResumableChildren)
+      .sorted { $0.session.seq < $1.session.seq }
+    return (selected, resumable.count)
   }
 }

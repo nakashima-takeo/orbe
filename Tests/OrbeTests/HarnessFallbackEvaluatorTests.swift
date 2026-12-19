@@ -199,7 +199,8 @@ final class HarnessFallbackEvaluatorTests: OrbeTestCase {
     XCTAssertFalse(resolution.hasAdapterProblemOnly)
   }
 
-  /// 役割あり子の起動は、役割の優先順 → 全体の優先順 → 呼び出し元の継承の順に決め、全候補不可はエラーにする。
+  /// `cli`・`model` を省略した役割あり子の起動は、役割の優先順 → 全体の優先順 → 呼び出し元の継承の順に決め、
+  /// 全候補不可はエラーにする。
   func testChildLaunchResolvesRoleThenGlobalThenCaller() {
     let workspaceId = UUID()
     var state = HarnessFallbackConfigState()
@@ -210,32 +211,41 @@ final class HarnessFallbackEvaluatorTests: OrbeTestCase {
     func launch(
       _ role: String, workspace: UUID?, policy: HarnessFallbackPolicyContext = Fixture.policy()
     )
-      -> HarnessChildLaunchResolution
+      -> HarnessAgentLaunchResolution
     {
-      HarnessFallbackResolver.resolveChildLaunch(
-        chain: state.resolveRoleFallbackPriority(for: role, workspaceId: workspace).effectiveChain,
-        callerKind: .agy, callerModel: "gemini-3-pro", policy: policy)
+      let priority = state.resolveRoleFallbackPriority(for: role, workspaceId: workspace)
+      return HarnessFallbackResolver.resolveAgentLaunch(
+        HarnessAgentLaunchRequest(
+          explicitKind: nil, explicitModel: nil, effectiveChain: priority.effectiveChain,
+          roleSpecificChain: priority.isRoleSpecific ? priority.effectiveChain : [],
+          callerKind: .agy, callerModel: "gemini-3-pro", lastManualModel: nil, policy: policy),
+        modelOptions: { _ in [] }, didProbeModelOptions: false)
+    }
+    func target(
+      _ kind: HarnessAgentKind, _ model: String, mode: HarnessACPInitialModelMode = .required,
+      assigned: Bool = true
+    ) -> HarnessAgentLaunchResolution {
+      .launch(
+        HarnessAgentLaunchTarget(
+          kind: kind, model: model, initialModelMode: mode, assigned: assigned,
+          autoFallbackDisabled: false))
     }
 
+    XCTAssertEqual(launch("reviewer", workspace: workspaceId), target(.claude, "claude-opus-4-6"))
     XCTAssertEqual(
-      launch("reviewer", workspace: workspaceId),
-      .launch(kind: .claude, model: "claude-opus-4-6", initialModelMode: .required, assigned: true))
-    XCTAssertEqual(
-      launch("planner", workspace: workspaceId),
-      .launch(kind: .codex, model: "gpt-5.4", initialModelMode: .required, assigned: true),
+      launch("planner", workspace: workspaceId), target(.codex, "gpt-5.4"),
       "WS の空上書きは全体の優先順を使う")
 
     state.globalChain = []
     XCTAssertEqual(
       launch("planner", workspace: workspaceId),
-      .launch(
-        kind: .agy, model: "gemini-3-pro", initialModelMode: .fallbackToCurrent, assigned: false),
+      target(.agy, "gemini-3-pro", mode: .fallbackToCurrent, assigned: false),
       "どちらも空なら呼び出し元を継承する")
 
     let blocked = launch(
       "reviewer", workspace: workspaceId,
       policy: Fixture.policy(reserved: [HarnessQuotaPoolKey(kind: .claude, poolId: "plan")]))
-    guard case .allCandidatesUnavailable(let resolution) = blocked else {
+    guard case .allFallbackCandidatesUnavailable(let resolution) = blocked else {
       return XCTFail("役割の候補がすべて使えなければ全体順へ溢れさせない: \(blocked)")
     }
     XCTAssertEqual(resolution.chain, [Fixture.candidate(.claude, "claude-opus-4-6")])

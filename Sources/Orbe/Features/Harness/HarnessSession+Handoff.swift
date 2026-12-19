@@ -78,7 +78,9 @@ extension HarnessSession {
     let token = allocateConnectionToken()
     let exposure = host.makeToolExposure(for: self, role: roleDef, token: token)
     let server = try HarnessMCPServer(exposure: exposure, relayBinaryPath: host.relayBinaryPath)
-    let basePrompt = host.contextProvider.composeSystemPrompt(kind: targetKind, role: roleDef)
+    let basePrompt = host.contextProvider.composeSystemPrompt(
+      kind: targetKind,
+      session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
     let systemPrompt =
       request.handoffBlock.map { basePrompt.isEmpty ? $0 : basePrompt + "\n\n" + $0 } ?? basePrompt
     let approvalPolicy = host.approvalPolicy
@@ -148,7 +150,7 @@ extension HarnessSession {
       systemPromptDelivery: newConn.info.systemPromptDelivery,
       tools: prepared.server.exposedToolNames,
       allowedSkills: prepared.role?.allowedSkills,
-      allowedRoles: prepared.role?.allowedRoles,
+      allowedRoles: effectiveConnectedAllowedRoles(for: prepared.role),
       model: currentModel
     )
     return CommittedHandoff(

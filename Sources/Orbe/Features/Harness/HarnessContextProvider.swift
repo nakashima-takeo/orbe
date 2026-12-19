@@ -59,6 +59,27 @@ struct HarnessRoleDefinition: Equatable, Sendable {
   }
 }
 
+/// システムプロンプトを合成するセッションの立場（親・役割なしの子・役割ありの子）。`canSpawnAgent` は
+/// ネスト深さの上限に達していないか。
+enum HarnessPromptSessionContext: Equatable, Sendable {
+  case root
+  case rolelessChild(canSpawnAgent: Bool)
+  case roleChild(HarnessRoleDefinition, canSpawnAgent: Bool)
+
+  var roleDefinition: HarnessRoleDefinition? {
+    if case .roleChild(let definition, _) = self { return definition }
+    return nil
+  }
+
+  static func forSession(
+    isRoot: Bool, role: HarnessRoleDefinition?, canSpawnAgent: Bool
+  ) -> Self {
+    if isRoot { return .root }
+    if let role { return .roleChild(role, canSpawnAgent: canSpawnAgent) }
+    return .rolelessChild(canSpawnAgent: canSpawnAgent)
+  }
+}
+
 enum HarnessSkillResolution: Equatable, Sendable {
   case available(HarnessSkillDefinition)
   case unavailable(reason: String)
@@ -91,7 +112,7 @@ protocol HarnessContextProvider {
     _ role: HarnessRoleIdentity,
     callerRole: HarnessRoleIdentity?
   ) -> HarnessRoleResolution
-  func composeSystemPrompt(kind: HarnessAgentKind, role: HarnessRoleDefinition?) -> String
+  func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String
   func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T
 }
 
@@ -125,7 +146,7 @@ struct HarnessEmptyContextProvider: HarnessContextProvider, Sendable {
     .unavailable(reason: "役割「\(role.name)」は利用できません。")
   }
 
-  func composeSystemPrompt(kind: HarnessAgentKind, role: HarnessRoleDefinition?) -> String {
-    role?.prompt ?? ""
+  func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String {
+    session.roleDefinition?.prompt ?? ""
   }
 }

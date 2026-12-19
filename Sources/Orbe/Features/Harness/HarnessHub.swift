@@ -51,8 +51,14 @@ final class HarnessHub: HarnessSessionHost {
   var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
   /// `ListModels` の応答生成口（会話レジストリが呼び出し元 workspace の設定で結線する）。
   var listModelsProvider: (@MainActor (HarnessListModelsInput) async throws -> String)?
-  /// 役割あり子の新規起動で優先順と判定材料を引く口（会話レジストリが呼び出し元 workspace で結線する）。
+  /// 子の新規起動・自動引き継ぎで優先順と判定材料を引く口（会話レジストリが呼び出し元 workspace で結線する）。
   var fallbackLaunchContextProvider: (@MainActor () -> HarnessFallbackLaunchContext?)?
+  /// `Agent` の明示モデルの照合に使う候補の読取口（会話レジストリが他の会話とキャッシュまで含めて結線する）。
+  var agentModelOptionsProvider:
+    (@MainActor (HarnessAgentKind, HarnessSession) -> [HarnessModelCatalogOption])?
+  /// 未取得の CLI のモデル候補を取得する口（会話レジストリが呼び出し元 workspace のカスタムコマンドで結線する）。
+  var agentModelOptionsProbe:
+    (@MainActor (HarnessAgentKind) async -> HarnessAgentModelProbeOutcome)?
   /// 手動のモデル切替・親ハンドオフの成功を直近手動選択として記録する口（`model == nil` は CLI 既定）。
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
   var now: () -> Date = { Date() }

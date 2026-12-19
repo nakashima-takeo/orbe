@@ -140,4 +140,38 @@ extension HarnessConversationStoreTests {
       PRAGMA user_version = 3;
       """)
   }
+
+  /// 子の起動記録は役割と出所を両方持つか両方持たず、自動引き継ぎの無効化は有効なときだけ書き出す。キーを持たない
+  /// 既存の記録は自動引き継ぎ有効として読む。
+  func testAgentStartedEntryCodesRolelessChildAndAutoFallbackDisabled() throws {
+    let encoder = JSONEncoder()
+    let decoder = JSONDecoder()
+    let pinned = HarnessEntry.agentStarted(
+      .init(
+        child: "s3", childKind: .codex, role: nil, roleSource: nil, skill: nil, group: nil,
+        model: "gpt-5.4", assigned: true, autoFallbackDisabled: true))
+    let pinnedData = try encoder.encode(pinned)
+    let pinnedJSON = try XCTUnwrap(String(data: pinnedData, encoding: .utf8))
+    XCTAssertFalse(pinnedJSON.contains("\"role"), pinnedJSON)
+    XCTAssertTrue(pinnedJSON.contains("\"autoFallbackDisabled\":true"), pinnedJSON)
+    XCTAssertEqual(try decoder.decode(HarnessEntry.self, from: pinnedData), pinned)
+
+    let existing = """
+      {"type":"agent-started","child":"s2","childKind":"claude","role":"worker",\
+      "roleSource":"user","assigned":false}
+      """
+    XCTAssertEqual(
+      try decoder.decode(HarnessEntry.self, from: Data(existing.utf8)),
+      .agentStarted(
+        .init(
+          child: "s2", childKind: .claude, role: "worker", roleSource: .user, skill: nil,
+          group: nil, model: nil, assigned: false)))
+
+    for halfRole in [
+      #"{"type":"agent-started","child":"s2","childKind":"claude","role":"worker","assigned":false}"#,
+      #"{"type":"agent-started","child":"s2","childKind":"claude","roleSource":"user","assigned":false}"#,
+    ] {
+      XCTAssertThrowsError(try decoder.decode(HarnessEntry.self, from: Data(halfRole.utf8)))
+    }
+  }
 }

@@ -231,6 +231,10 @@ extension HarnessTranscriptTests {
     let done = HarnessMessages.childDone(
       childId: "s2", role: "rev\n\u{202E}iew", body: "body", group: "g\n1")
     XCTAssertTrue(done.text.hasPrefix("[Orbe] 子セッション s2（役割: rev iew / グループ: g 1）が完了しました。"))
+    let roleless = HarnessMessages.childDone(childId: "s3", role: nil, body: "body", group: nil)
+    XCTAssertTrue(roleless.text.hasPrefix("[Orbe] 子セッション s3 が完了しました。"))
+    XCTAssertEqual(roleless.summary, "s3 完了")
+    XCTAssertEqual(HarnessMessages.extractLeadingSessionId(from: roleless.summary), "s3")
 
     let failed = HarnessMessages.childFailed(
       childId: "s2", role: "w\nk", reason: "\u{1B}[31mline1\r\n\t\u{202E}line2\u{1B}[0m",

@@ -28,6 +28,8 @@ extension HarnessSession {
       startedAt: startedAt, startedUptime: turnState.startedUptime, hasProgress: false)
     await executeDeliveredTurn(
       budget, prompt: HarnessMessages.formatTurnPrompt(deliveries), turnState: turnState)
+    // ターンが終わった後に、そのターンのツール呼び出しの待機（モデル候補の取得など）を残さない。
+    cancelPendingTurnWork()
   }
 
   /// 回復待ちから再開した配信済みターンを、`.delivered` を記録し直さずに続ける。
@@ -42,6 +44,7 @@ extension HarnessSession {
     syncActivityStartedAt(now: host.now())
     host.onSessionStateChanged(self)
     await executeDeliveredTurn(budget, prompt: prompt, turnState: turnState)
+    cancelPendingTurnWork()
   }
 
   /// 同じ論理ターンを引き継ぎ先で続けるターン状態（接続が使えなければ `nil`）。

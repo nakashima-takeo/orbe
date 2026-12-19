@@ -364,9 +364,9 @@ extension HarnessEngineTests {
       ) -> HarnessRoleResolution {
         .available(.init(identity: .init(name: role.name, source: .user)))
       }
-      func composeSystemPrompt(kind: HarnessAgentKind, role: HarnessRoleDefinition?) -> String {
-        ""
-      }
+      func composeSystemPrompt(
+        kind: HarnessAgentKind, session: HarnessPromptSessionContext
+      ) -> String { "" }
     }
     let saved = HarnessSavedConversation(
       id: UUID().uuidString, cwd: TestScratch.caseDir.path,

@@ -11,8 +11,8 @@ import XCTest
 /// 役割なしの孫を続行できない子として落とす、送り直すターンが引き継ぎ文脈にも入って二重になる、途中まで進めた
 /// 作業の手順が新しい CLI へ伝わらない。
 extension HarnessHandoffContextTests {
-  /// 子を対象にすると、その子と子孫の履歴だけから抽出し、ヘッダで子セッションの引き継ぎと示す。役割なしの孫も
-  /// 続行できる子として並べ、親からの指示はそのラベルで示す。
+  /// 子を対象にすると、その子と子孫の履歴だけから抽出し、ヘッダで子セッションの引き継ぎと示す。役割なしの子の下の
+  /// 役割なしの孫も続行できる子として並べ、親からの指示はそのラベルで示す。
   func testChildTargetUsesOnlyItsSubtreeWithChildHeader() throws {
     let cwd = TestScratch.caseDir.path
     let root: [HarnessEntry] = [
@@ -40,7 +40,7 @@ extension HarnessHandoffContextTests {
     let context = try Fixture.extract(
       root: root,
       children: [
-        .init(id: "s2", entries: child),
+        .init(id: "s2", role: nil, entries: child),
         .init(id: "s3", entries: sibling),
         .init(id: "s4", parentId: "s2", role: nil, entries: grandchild),
       ],
@@ -90,5 +90,28 @@ extension HarnessHandoffContextTests {
         "### ターン [途中引き継ぎ]\n入力:\n[利用者] 途中の依頼\n応答:\n実行済みのステップ:\n- "),
       "実行済みのステップを並べる")
     XCTAssertEqual(inProgress.changedFiles.map(\.path), ["a.swift"])
+  }
+
+  /// 役割ありの対象からは役割なしの子を続行できる子に並べず、深さ上限の対象は子を起動できないので並べない。
+  func testResumableChildrenFollowRoleAndDepthBoundaries() throws {
+    let underRole = try Fixture.extract(
+      root: [Fixture.delivered(.human, "委譲")],
+      children: [
+        .init(id: "s2", entries: [Fixture.delivered(.fromParent, "子への依頼")]),
+        .init(id: "s3", parentId: "s2", role: nil, entries: []),
+        .init(id: "s4", parentId: "s2", entries: []),
+      ],
+      target: "s2")
+    XCTAssertEqual(underRole.resumableChildren.map(\.id), ["s4"])
+
+    let chain = (2...6).map { index in
+      Fixture.Child(id: "s\(index)", parentId: "s\(index - 1)", role: nil, entries: [])
+    }
+    let deepest = try Fixture.extract(
+      root: [Fixture.delivered(.human, "委譲")], children: chain, target: "s5")
+    XCTAssertTrue(deepest.resumableChildren.isEmpty, "深さ 4 は子を続行できない")
+    let parentOfDeepest = try Fixture.extract(
+      root: [Fixture.delivered(.human, "委譲")], children: chain, target: "s4")
+    XCTAssertEqual(parentOfDeepest.resumableChildren.map(\.id), ["s5"])
   }
 }

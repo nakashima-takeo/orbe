@@ -186,13 +186,14 @@ extension HarnessCatalogLoaderTests {
     let rootPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .root, workspaceId: nil, catalog: rt, config: config)
     let rootCompose = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, role: nil, workspaceId: nil, preloaded: rt, config: config)
+      kind: .claude, session: .root, workspaceId: nil, preloaded: rt, config: config)
     XCTAssertEqual(rootPreview, rootCompose)
 
     let childPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .role(trusted.identity), workspaceId: nil, catalog: rt, config: config)
     let childCompose = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, role: trusted.definition, workspaceId: nil, preloaded: rt, config: config)
+      kind: .claude, session: .roleChild(trusted.definition, canSpawnAgent: true), workspaceId: nil,
+      preloaded: rt, config: config)
     XCTAssertEqual(childPreview, childCompose)
     assertPreviewSkippedAndMissingRoles(
       catalog: rt, config: config, runtime: full.runtime,

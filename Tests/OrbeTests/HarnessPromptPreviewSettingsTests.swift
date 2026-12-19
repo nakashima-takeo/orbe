@@ -84,7 +84,8 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let rootPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .root, workspaceId: fx.workspaceId, catalog: catalog, config: config)
     let rootCompose = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, role: nil, workspaceId: fx.workspaceId, preloaded: catalog, config: config)
+      kind: .claude, session: .root, workspaceId: fx.workspaceId, preloaded: catalog, config: config
+    )
     XCTAssertEqual(rootPreview, rootCompose, "親の previewRuntime と composeForRuntime が完全一致")
     XCTAssertEqual(rootPreview.skillCount, 2, "親は有効スキル 2 件を全て採用")
     XCTAssertEqual(rootPreview.roleCount, 2, "親は有効役割 2 件を全て採用")
@@ -94,7 +95,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       kind: .claude, target: .role(workerDef.identity),
       workspaceId: fx.workspaceId, catalog: catalog, config: config)
     let workerCompose = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, role: workerDef,
+      kind: .claude, session: .roleChild(workerDef, canSpawnAgent: true),
       workspaceId: fx.workspaceId, preloaded: catalog, config: config)
     XCTAssertEqual(workerPreview, workerCompose, "有効役割で previewRuntime と composeForRuntime が一致")
     XCTAssertEqual(workerPreview.skillCount, 1, "worker は allowed-skills 絞り込み後の 1 件")

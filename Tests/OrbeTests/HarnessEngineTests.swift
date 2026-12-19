@@ -180,7 +180,7 @@ final class HarnessEngineTests: OrbeTestCase {
   }
 
   /// 初回接続に失敗した子は DB へ保存されず `Agent(resume:)` も拒否される。
-  /// 併せて `Agent` の排他引数（`role`/`resume`/`skill`）と孫への直接 `resume` を拒否する。
+  /// 併せて `resume` と排他の引数（`role`/`cli`/`skill`）の併用と孫への直接 `resume` を拒否する。
   func testInitialConnectFailureChildNotPersistedAndRejectsResumeAndInvalidArgs() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -223,7 +223,7 @@ final class HarnessEngineTests: OrbeTestCase {
     let invalidCalls = [
       try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say retry"]),
       try Support.toolLine("Agent", ["role": "lead", "resume": "s3", "prompt": "x"]),
-      try Support.toolLine("Agent", ["prompt": "x"]),
+      try Support.toolLine("Agent", ["resume": "s3", "cli": "codex", "prompt": "x"]),
       try Support.toolLine("Agent", ["resume": "s3", "skill": "any", "prompt": "x"]),
       try Support.toolLine("Agent", ["resume": "s4", "prompt": "x"]),
     ].joined(separator: "\n")

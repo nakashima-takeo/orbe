@@ -32,21 +32,36 @@ extension HarnessMCPToolRegistry {
     .object([
       "name": .string("Agent"),
       "description": .string(
-        "役割を指定して子エージェントを起動するか、既存の子エージェントへ続行メッセージを送ります。"
+        "子エージェントを新規起動するか、既存の子エージェントへ続行メッセージを送ります。"
+          + "新規起動では role・cli・model を省略でき、省略時はフォールバック優先順で起動先を決めます。"
           + "受付結果のみを即時に返し、子の報告や質問は次のメッセージで届きます。"
       ),
       "inputSchema": .object([
         "type": .string("object"),
         "properties": .object([
           "prompt": stringProperty("子エージェントへの依頼またはメッセージ"),
-          "role": stringProperty("新規起動する子エージェントの役割名"),
+          "role": stringProperty("新規起動する子エージェントの役割名（省略時は役割なしで起動）"),
+          "cli": cliProperty(
+            "新規起動する子エージェントの CLI（指定時は利用枠不足でも別候補へ切り替えずに失敗を返す）"),
+          "model": stringProperty(
+            "新規起動する子エージェントのモデル ID（指定時は利用枠不足・選択肢外でも別候補へ切り替えずに失敗を返す）",
+            minLength: 1),
           "skill": stringProperty("新規起動する子エージェントへ渡すスキル名"),
           "group": stringProperty("報告をまとめて受け取るグループ名（空文字不可）", minLength: 1),
-          "resume": stringProperty("続行メッセージを送る既存の子エージェント識別子"),
+          "resume": stringProperty(
+            "続行メッセージを送る既存の子エージェント識別子（role・cli・model・skill と同時に指定不可）"),
         ]),
         "required": .array([.string("prompt")]),
         "additionalProperties": .bool(false),
       ]),
+    ])
+  }
+
+  static func cliProperty(_ description: String) -> HarnessJSONValue {
+    .object([
+      "type": .string("string"),
+      "enum": .array(HarnessAgentKind.allCases.map { .string($0.rawValue) }),
+      "description": .string(description),
     ])
   }
 
@@ -60,11 +75,7 @@ extension HarnessMCPToolRegistry {
       "inputSchema": .object([
         "type": .string("object"),
         "properties": .object([
-          "cli": .object([
-            "type": .string("string"),
-            "enum": .array(HarnessAgentKind.allCases.map { .string($0.rawValue) }),
-            "description": .string("対象を 1 つの CLI に絞る場合の CLI 名"),
-          ]),
+          "cli": cliProperty("対象を 1 つの CLI に絞る場合の CLI 名"),
           "refresh": .object([
             "type": .string("boolean"),
             "description": .string(

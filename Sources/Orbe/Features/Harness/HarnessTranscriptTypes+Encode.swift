@@ -70,12 +70,15 @@ extension HarnessEntry {
     case .agentStarted(let entry):
       try c.encode(entry.child, forKey: .child)
       try c.encode(entry.childKind, forKey: .childKind)
-      try c.encode(entry.role, forKey: .role)
-      try c.encode(entry.roleSource, forKey: .roleSource)
+      try c.encodeIfPresent(entry.role, forKey: .role)
+      try c.encodeIfPresent(entry.roleSource, forKey: .roleSource)
       try c.encodeIfPresent(entry.skill, forKey: .skill)
       try c.encodeIfPresent(entry.group, forKey: .group)
       try c.encodeIfPresent(entry.model, forKey: .model)
       try c.encode(entry.assigned, forKey: .assigned)
+      if entry.autoFallbackDisabled {
+        try c.encode(true, forKey: .autoFallbackDisabled)
+      }
     case .agentResumed(let child, let childKind, let group):
       try c.encode(child, forKey: .child)
       try c.encode(childKind, forKey: .childKind)

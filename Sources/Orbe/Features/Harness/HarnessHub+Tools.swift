@@ -9,8 +9,8 @@ extension HarnessHub {
     let skill = makeToolHandler(name: "Skill", session: session, token: token) {
       try $0.executeSkill($2, session: $1)
     }
-    let agent = makeToolHandler(name: "Agent", session: session, token: token) {
-      try $0.executeAgent($2, session: $1)
+    let agent: HarnessToolExposure.AgentHandler = { [weak self, weak session] input in
+      try await Self.runAgentTool(hub: self, session: session, token: token, input: input)
     }
     let askParent = makeToolHandler(name: "AskParent", session: session, token: token) {
       try $0.executeAskParent($2, session: $1)
@@ -27,8 +27,10 @@ extension HarnessHub {
         skill: skill, agent: agent, listModels: listModels, askParent: askParent, askUser: askUser)
     }
 
-    let allowSkill = !(role?.allowedSkills.isEmpty ?? true)
-    let allowAgent = !(role?.allowedRoles.isEmpty ?? true)
+    // 役割なしの子は役割による制限を受けない。`Agent` は深さの上限に達したセッションへ公開しない。
+    let allowSkill = role.map { !$0.allowedSkills.isEmpty } ?? true
+    let allowAgent =
+      session.canSpawnChildByDepth && (role.map { !$0.allowedRoles.isEmpty } ?? true)
     return .child(
       skill: allowSkill ? skill : nil,
       agent: allowAgent ? (agent, listModels) : nil,
@@ -99,11 +101,12 @@ extension HarnessHub {
     return try await provider(input)
   }
 
-  private func runTool(
+  /// 同期ツールの実行口。DB の一括書き込みの中で実行し、拒否は `.toolRejected` として記録する。
+  func runTool<Result>(
     name: String,
     session: HarnessSession,
-    body: () throws -> String
-  ) throws -> String {
+    body: () throws -> Result
+  ) throws -> Result {
     guard !closing else { throw HarnessHubError.hubClosed }
     do {
       guard session.acceptsTools else {
@@ -137,179 +140,6 @@ extension HarnessHub {
     }
   }
 
-  private func executeAgent(_ input: HarnessAgentInput, session: HarnessSession) throws -> String {
-    let hasRole = input.role != nil
-    let hasResume = input.resume != nil
-    guard hasRole != hasResume else {
-      throw Self.reject(HarnessMessages.agentExclusiveRoleResumeError)
-    }
-    if input.skill != nil, !hasRole {
-      throw Self.reject(HarnessMessages.agentSkillRequiresRoleError)
-    }
-    if let group = input.group {
-      try groupTracker.assertOpen(parentId: session.id, name: group)
-    }
-    if let roleName = input.role {
-      return try startChildAgent(roleName: roleName, input: input, parent: session)
-    }
-    guard let resumeId = input.resume else {
-      throw Self.reject(HarnessMessages.agentExclusiveRoleResumeError)
-    }
-    return try resumeChildAgent(childId: resumeId, input: input, parent: session)
-  }
-
-  private struct ResolvedChildTarget {
-    let kind: HarnessAgentKind
-    let model: String?
-    let initialModelMode: HarnessACPInitialModelMode
-    let assigned: Bool
-  }
-
-  private func startChildAgent(
-    roleName: String,
-    input: HarnessAgentInput,
-    parent: HarnessSession
-  ) throws -> String {
-    let (roleDef, skillDef) = try resolveStartRole(
-      name: roleName,
-      skillName: input.skill,
-      callerRole: parent.roleIdentity
-    )
-    let target = try resolveChildTarget(role: roleDef, parent: parent)
-    let seq = allocateSessionSeq()
-    let childId = "s\(seq)"
-    let child = HarnessSession(
-      config: .init(
-        id: childId, seq: seq, kind: target.kind, parent: parent, roleIdentity: roleDef.identity,
-        requestedInitialModel: target.model, requestedInitialModelMode: target.initialModelMode,
-        restoredModel: nil, restoredAgentSessionId: nil, restoredEntries: [],
-        initialRoleDefinition: roleDef),
-      host: self)
-    registerSession(child)
-    parent.appendCommitted(
-      .agentStarted(
-        HarnessAgentStartedEntry(
-          child: childId,
-          childKind: target.kind,
-          role: roleDef.name,
-          roleSource: roleDef.source,
-          skill: skillDef?.name,
-          group: input.group,
-          model: target.model,
-          assigned: target.assigned
-        )
-      )
-    )
-    parent.openWait(.child(childId))
-    if let group = input.group {
-      groupTracker.join(parentId: parent.id, name: group, childId: childId)
-    }
-    child.enqueue(
-      delivery: HarnessMessages.childStartPrompt(prompt: input.prompt, skill: skillDef),
-      answers: nil,
-      startsTurn: true
-    )
-    notify(.sessionsChanged)
-    return HarnessMessages.agentStartedResult(
-      childId: childId,
-      role: roleDef.name,
-      group: input.group
-    )
-  }
-
-  private func resolveStartRole(
-    name: String,
-    skillName: String?,
-    callerRole: HarnessRoleIdentity?
-  ) throws -> (HarnessRoleDefinition, HarnessSkillDefinition?) {
-    switch contextProvider.resolveRoleForStart(
-      name: name,
-      skillName: skillName,
-      callerRole: callerRole
-    ) {
-    case .available(let role, let skill):
-      return (role, skill)
-    case .roleUnavailable(let reason):
-      throw HarnessHubError.toolRejected(message: reason, reason: .roleUnavailable)
-    case .skillUnavailable(let reason):
-      throw HarnessHubError.toolRejected(message: reason, reason: .roleSkillUnavailable)
-    }
-  }
-
-  /// 役割の実効優先順（役割専用、無ければ全体）から 2 パスで選んだ候補で起動する。優先順が空なら呼び出し元を
-  /// 継承し、全候補が使えなければ子を作らずに最短回復時刻と各候補の理由を返す。
-  private func resolveChildTarget(
-    role: HarnessRoleDefinition, parent: HarnessSession
-  ) throws -> ResolvedChildTarget {
-    guard let launch = fallbackLaunchContextProvider?() else {
-      return ResolvedChildTarget(
-        kind: parent.kind, model: parent.currentModel, initialModelMode: .fallbackToCurrent,
-        assigned: false)
-    }
-    let policy = launch.policy
-    let chain =
-      launch.config.resolveRoleFallbackPriority(for: role.name, workspaceId: launch.workspaceId)
-      .effectiveChain
-    switch HarnessFallbackResolver.resolveChildLaunch(
-      chain: chain, callerKind: parent.kind, callerModel: parent.currentModel, policy: policy)
-    {
-    case .launch(let kind, let model, let mode, let assigned):
-      return ResolvedChildTarget(
-        kind: kind, model: model, initialModelMode: mode, assigned: assigned)
-    case .allCandidatesUnavailable(let resolution):
-      throw HarnessHubError.toolRejected(
-        message: HarnessMessages.fallbackExhaustedChildError(
-          role: role.name, resolution: resolution, now: policy.now),
-        reason: .fallbackExhausted)
-    }
-  }
-
-  private func resumeChildAgent(
-    childId: String,
-    input: HarnessAgentInput,
-    parent: HarnessSession
-  ) throws -> String {
-    guard let child = sessionById[childId], child.parentId == parent.id else {
-      throw Self.reject(HarnessMessages.childNotFoundError(childId: childId))
-    }
-    guard !child.isInitialConnectFailure else {
-      throw Self.reject(HarnessMessages.initialConnectFailedChildError(childId: child.id))
-    }
-    guard let roleIdentity = child.roleIdentity else {
-      throw Self.reject("子セッション \(child.id) の役割情報がありません。", reason: .roleUnavailable)
-    }
-    switch contextProvider.resolveRoleForResume(roleIdentity, callerRole: parent.roleIdentity) {
-    case .available(let definition) where definition.identity == roleIdentity:
-      break
-    case .available:
-      throw Self.reject(
-        "役割「\(roleIdentity.name)」（\(roleIdentity.source.rawValue)）の所属層または名称が一致しません。",
-        reason: .roleUnavailable
-      )
-    case .unavailable(let reason):
-      throw Self.reject(reason, reason: .roleUnavailable)
-    }
-    if input.group != nil, parent.waitsFor(.child(child.id)) {
-      throw Self.reject(HarnessMessages.childStillWaitingGroupError(childId: child.id))
-    }
-    parent.appendCommitted(
-      .agentResumed(child: child.id, childKind: child.kind, group: input.group)
-    )
-    parent.openWait(.child(child.id))
-    if let group = input.group {
-      groupTracker.join(parentId: parent.id, name: group, childId: child.id)
-    } else {
-      groupTracker.reopenPendingIfGrouped(childId: child.id)
-    }
-    child.enqueue(
-      delivery: HarnessMessages.childResumePrompt(prompt: input.prompt),
-      answers: .parent,
-      startsTurn: true
-    )
-    notify(.sessionsChanged)
-    return HarnessMessages.agentResumedResult(childId: child.id, group: input.group)
-  }
-
   private func executeAskParent(
     _ input: HarnessAskParentInput,
     session: HarnessSession
@@ -321,7 +151,7 @@ extension HarnessHub {
     session.openWait(.parent)
     let delivery = HarnessMessages.childQuestion(
       childId: session.id,
-      role: session.role ?? "",
+      role: session.role,
       question: input.question
     )
     parent.enqueue(delivery: delivery, answers: nil, startsTurn: true)
@@ -356,7 +186,7 @@ extension HarnessHub {
     return HarnessMessages.askUserAcceptedResult(questionId: assignedId)
   }
 
-  private static func reject(
+  static func reject(
     _ message: String,
     reason: HarnessToolRejectReason? = nil
   ) -> HarnessHubError {
