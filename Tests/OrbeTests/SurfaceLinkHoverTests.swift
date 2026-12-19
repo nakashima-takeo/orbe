@@ -175,7 +175,9 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     wc.dismissPalette()
 
     try showHover("https://example.com/editor", on: surface, ptr: ptr)
+    fx.tab.group.view.reduceMotion = false
     fx.tab.group.view.show(.editor, animated: true)
+    XCTAssertTrue(fx.tab.group.view.isFading, "前提: エディター切替フェード中である")
     XCTAssertNil(visibleHoverText(surface), "エディター切替はフェード完了を待たず即消える")
     fx.tab.group.view.show(.tab, animated: false)
     window.contentView?.layoutSubtreeIfNeeded()
@@ -255,5 +257,38 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     // 4. ⌘ 解放でホバーが消える。
     surface.flagsChanged(with: cmdUp)
     XCTAssertNil(visibleHoverText(surface))
+  }
+
+  /// 検索バー（`⌘F`）表示中に `.topLeft` へ退避したホバーチップは `SearchBar` の占有幅を控除し、
+  /// 検索バーを閉じると控除が解除されて全幅へ広がる。
+  func testTopLeftRetreatReservesSearchBarWidthUntilSearchCloses() throws {
+    let fx = try makeTerminalFixture()
+    let (window, surface, ptr) = (fx.window, fx.surface, fx.surfacePtr)
+    // 狭幅下段帯中央へポインタを置き、左右とも minReadableWidth 未満で .topLeft 退避を発火させる。
+    window.setContentSize(NSSize(width: 480, height: 500))
+    window.contentView?.layoutSubtreeIfNeeded()
+    let surfaceWidth = surface.bounds.width
+    window.pointer = surfacePoint(surface, x: surfaceWidth / 2, y: 20)
+
+    surface.showSearch()
+    flush(window)
+    let searchBar = try XCTUnwrap(surface.searchBar)
+    let longURL =
+      "https://github.com/nakashima-takeo/orbe/blob/main/"
+      + "Sources/Orbe/Core/Terminal/SurfaceView+LinkHover.swift"
+    XCTAssertTrue(dispatchMouseOverLink(longURL, surface: ptr))
+    nextTurn()
+
+    let overlay = try XCTUnwrap(surface.linkHover)
+    XCTAssertFalse(overlay.isHidden)
+    XCTAssertEqual(overlay.model.corner, .topLeft)
+    let expectedWithSearch =
+      max(0, surfaceWidth - LinkHoverPlacement.inset - LinkHoverPlacement.searchBarReservedTrailing)
+    XCTAssertEqual(overlay.model.maxWidth, expectedWithSearch, "検索バー表示中は右側占有幅を控除する")
+
+    searchBar.onClose?()
+    XCTAssertEqual(
+      overlay.model.maxWidth, max(0, surfaceWidth - LinkHoverPlacement.inset * 2),
+      "検索バーを閉じると .topLeft 許容幅の控除が解除される")
   }
 }
