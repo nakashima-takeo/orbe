@@ -70,6 +70,35 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       ).map(\.id), ["claude", "gemini"])
   }
 
+  /// 基本の枠グループは ID の規則で CLI 名の行へ置き、ラベルの無い枠グループが複数あっても残りをすべて小見出しの行
+  /// （温存トグル付き）で並べ、現在の利用枠に無い温存中の枠グループも行を残す。
+  func testUsagePoolLayoutListsEveryUnlabeledPoolWithReserveToggle() {
+    let pools = [
+      HarnessQuotaPool(
+        id: "codex", label: nil,
+        fiveHour: HarnessQuotaWindow(usedFraction: 0.1, resetsAt: nil, status: nil),
+        weekly: nil),
+      HarnessQuotaPool(
+        id: "gpt-5.4", label: nil,
+        fiveHour: HarnessQuotaWindow(usedFraction: 0.2, resetsAt: nil, status: nil),
+        weekly: nil),
+      HarnessQuotaPool(
+        id: "gpt-5.3-codex", label: nil,
+        fiveHour: HarnessQuotaWindow(usedFraction: 0.3, resetsAt: nil, status: nil), weekly: nil),
+    ]
+    let quota = HarnessCLIQuota(
+      kind: .codex, state: .loaded, pools: pools, updatedAt: now, isRefreshing: false)
+
+    let layout = HarnessUsagePoolLayout(
+      quota: quota, pools: pools, reservedPoolIds: ["gpt-5.3-codex", "gpt-5.2"])
+
+    XCTAssertEqual(layout.basePool?.id, "codex")
+    XCTAssertEqual(layout.baseToggleId, "codex")
+    XCTAssertEqual(layout.subheads.map(\.poolId), ["gpt-5.4", "gpt-5.3-codex", "gpt-5.2"])
+    XCTAssertEqual(layout.subheads.map(\.label), ["gpt-5.4", "gpt-5.3-codex", "gpt-5.2"])
+    XCTAssertEqual(layout.subheads.map { $0.pool?.id }, ["gpt-5.4", "gpt-5.3-codex", nil])
+  }
+
   /// `<cli>-` 接頭辞だけを省き、未設定は代替表記、制御文字は除いて `<model> (<cli>)` の部品にする。
   func testModelPairParts() {
     func plain(_ kind: HarnessAgentKind, _ model: String?, unset: String? = nil) -> String {

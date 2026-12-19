@@ -179,6 +179,47 @@ private struct HarnessUsagePopoverContent: View {
   }
 }
 
+/// Usage ポップオーバーの 1 CLI 分の枠グループの並び。基本の枠グループ（ID の規則で決まるもの）は CLI 名の行、
+/// それ以外の現在の枠グループと、現在の利用枠に無い温存中の枠グループは小見出しの行に置く。
+struct HarnessUsagePoolLayout: Equatable {
+  struct Subhead: Equatable {
+    let poolId: String
+    let label: String
+    /// 現在の利用枠に無い温存中の枠グループは `nil`（ゲージを出さずトグルだけ残す）。
+    let pool: HarnessQuotaPool?
+  }
+
+  let basePool: HarnessQuotaPool?
+  /// CLI 名の行の温存トグルが指す枠グループ。
+  let baseToggleId: String?
+  let subheads: [Subhead]
+  let isEmpty: Bool
+
+  init(quota: HarnessCLIQuota, pools: [HarnessQuotaPool], reservedPoolIds: Set<String>) {
+    let baseIds = HarnessQuotaPool.knownBasePoolIds(kind: quota.kind)
+    let basePool = pools.first { baseIds.contains($0.id) }
+    let activeIds = Set(pools.map(\.id))
+    let staleReserved = reservedPoolIds.subtracting(activeIds).sorted {
+      $0.utf8.lexicographicallyPrecedes($1.utf8)
+    }
+    let baseToggleId = basePool?.id ?? staleReserved.first { baseIds.contains($0) }
+    self.basePool = basePool
+    self.baseToggleId = baseToggleId
+    isEmpty = pools.isEmpty
+    subheads =
+      pools.filter { $0.id != basePool?.id }.map { pool in
+        Subhead(
+          poolId: pool.id,
+          label: HarnessUsagePresentation.poolLabel(poolId: pool.id, quota: quota), pool: pool)
+      }
+      + staleReserved.filter { $0 != baseToggleId }.map { poolId in
+        Subhead(
+          poolId: poolId,
+          label: HarnessUsagePresentation.poolLabel(poolId: poolId, quota: quota), pool: nil)
+      }
+  }
+}
+
 /// 1 CLI 分の使用率（見出し・使用中タグ・プールごとの `5h`／`7d`）。基本プールは CLI 名の行、名前付きのプールは
 /// 小見出しの行の右端に温存トグルを置く。現在の利用枠に無いが温存中のプールも行を残し、いつでも解除できる。
 private struct HarnessUsageQuotaBlock: View {
@@ -193,16 +234,11 @@ private struct HarnessUsageQuotaBlock: View {
   @Environment(\.localization) private var l10n
 
   var body: some View {
-    let pools = HarnessUsagePresentation.orderedActivePools(
-      quota: quota, forModel: activeModel, at: now)
-    let basePool = pools.first { $0.label == nil }
-    let labeledPools = pools.filter { $0.label != nil }
-    let activeIds = Set(pools.map(\.id))
-    let baseIds = HarnessQuotaPool.knownBasePoolIds(kind: quota.kind)
-    let staleReserved = reservedPoolIds.subtracting(activeIds).sorted {
-      $0.utf8.lexicographicallyPrecedes($1.utf8)
-    }
-    let baseToggleId = basePool?.id ?? staleReserved.first { baseIds.contains($0) }
+    let layout = HarnessUsagePoolLayout(
+      quota: quota,
+      pools: HarnessUsagePresentation.orderedActivePools(
+        quota: quota, forModel: activeModel, at: now),
+      reservedPoolIds: reservedPoolIds)
     VStack(alignment: .leading, spacing: Theme.Layout.harnessUsageBlockGap) {
       HStack(spacing: Theme.Space.note) {
         Text(quota.kind.rawValue)
@@ -218,22 +254,21 @@ private struct HarnessUsageQuotaBlock: View {
                 .fill(Color.theme.selectionFill))
         }
         Spacer(minLength: 0)
-        if let baseToggleId {
+        if let baseToggleId = layout.baseToggleId {
           toggle(baseToggleId)
         }
       }
-      if pools.isEmpty {
+      if layout.isEmpty {
         emptyLine
       }
-      if let basePool {
+      if let basePool = layout.basePool {
         meters(basePool)
       }
-      ForEach(labeledPools) { pool in
-        subhead(pool.label ?? pool.id, poolId: pool.id)
-        meters(pool)
-      }
-      ForEach(staleReserved.filter { $0 != baseToggleId }, id: \.self) { poolId in
-        subhead(HarnessUsagePresentation.poolLabel(poolId: poolId, quota: quota), poolId: poolId)
+      ForEach(layout.subheads, id: \.poolId) { subhead in
+        self.subhead(subhead.label, poolId: subhead.poolId)
+        if let pool = subhead.pool {
+          meters(pool)
+        }
       }
     }
     .padding(.vertical, Theme.Layout.harnessUsageBlockGap)

@@ -97,6 +97,37 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
     XCTAssertEqual(section(uncached, .agy)?.headerPool?.id, "gemini")
   }
 
+  /// どの CLI にも一致しない語の救済節でも、未取得 CLI の見出しの代表枠が温存中なら使用率でなく `温存中` を示す。
+  func testFallbackSectionHeaderShowsReservedPoolOfUncachedCLI() {
+    let catalog = HarnessModelCatalogSnapshot(
+      entries: HarnessAgentKind.allCases.map { kind in
+        HarnessModelCatalogEntry(
+          kind: kind,
+          adapterStatus: DesignSceneFixtures.harnessAdapterStatus(kind, available: true),
+          resolvedOptions: .empty, isCurrentRoot: false)
+      })
+    let quotas = [
+      HarnessFallbackFixtures.quota(
+        .codex, pools: [HarnessFallbackFixtures.pool("codex", fiveHour: 30)]),
+      HarnessFallbackFixtures.quota(
+        .agy, pools: [HarnessFallbackFixtures.pool("gemini", fiveHour: 30)]),
+    ]
+    let policy = HarnessFallbackFixtures.policy(
+      reserved: [HarnessQuotaPoolKey(kind: .codex, poolId: "codex")], quotas: quotas,
+      available: nil)
+    let content = HarnessModelPopoverRows.build(
+      HarnessModelPopoverRows.Input(
+        catalog: catalog, state: DesignSceneFixtures.harnessModelTargetState(),
+        query: "my-custom-model", isDraft: true, isSubmitting: false,
+        quotasByKind: policy.quotasByKind, probeStatuses: [:], policy: policy),
+      localization: LocalizationStore(language: .ja))
+
+    XCTAssertEqual(section(content, .codex)?.groups.map(\.id), ["codex/fallback"])
+    XCTAssertEqual(section(content, .codex)?.headerPool?.id, "codex")
+    XCTAssertEqual(section(content, .codex)?.isHeaderPoolReserved, true)
+    XCTAssertEqual(section(content, .agy)?.isHeaderPoolReserved, false)
+  }
+
   /// モデルに効く枠のどれかが上限ならその候補を減光し、見出しに出ていない超過枠を危険色で添える。利用枠が変われば
   /// 開いているポップオーバーへ反映する。
   func testUnavailableModelsAreDimmedAndFollowQuotaChanges() throws {

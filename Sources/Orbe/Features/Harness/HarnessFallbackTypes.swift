@@ -114,10 +114,23 @@ struct HarnessResolvedRoleFallbackPriority: Equatable, Sendable {
   }
 }
 
-/// 定額プール単位の温存状態の主キー（SQLite の BINARY 照合と同じ生 UTF-8 比較）。
+/// 定額プール単位の温存状態の主キー。SQLite の `BINARY` 主キー照合と一致させるため、等価性とハッシュを
+/// 生 UTF-8 バイト列で定義する。
 struct HarnessQuotaPoolKey: Equatable, Hashable, Sendable {
   let kind: HarnessAgentKind
   let poolId: String
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.kind == rhs.kind && lhs.poolId.utf8.elementsEqual(rhs.poolId.utf8)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine(kind)
+    hasher.combine(poolId.utf8.count)
+    for byte in poolId.utf8 {
+      hasher.combine(byte)
+    }
+  }
 
   static let maxPoolIdScalars = 128
 

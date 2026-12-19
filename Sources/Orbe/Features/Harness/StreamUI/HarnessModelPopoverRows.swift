@@ -326,9 +326,11 @@ extension Builder {
     guard query.scopedKind == nil, isFallbackModelId(query.rawTerm) else { return [] }
     return input.catalog.entries.filter(\.isUncachedAvailable).map { entry in
       let quota = input.quotasByKind[entry.kind] ?? .idle(entry.kind)
+      let headerPool = quota.primaryPool(forModel: nil, at: input.now)
       return HarnessModelPopoverSection(
         kind: entry.kind, blockReason: blockReason(for: entry.kind),
-        headerPool: quota.primaryPool(forModel: nil, at: input.now),
+        headerPool: headerPool,
+        isHeaderPoolReserved: headerPool.map { isReserved(entry.kind, $0.id) } ?? false,
         showsRefreshButton: false, isFetching: false,
         groups: [
           HarnessModelPopoverGroup(

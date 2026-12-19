@@ -194,6 +194,33 @@ extension HarnessConfigStoreTests {
     XCTAssertTrue(reopened.isPoolReserved(kind: .agy, poolId: "Gemini Pro"))
   }
 
+  /// 温存のキーは DB の `BINARY` 主キーと同じ生 UTF-8 で比べ、正準等価でもバイト列が異なるプール ID を別の枠として
+  /// 共存させる（メモリと DB で件数が食い違って次回起動で DB ごと退避されない）。
+  func testReservedPoolKeysCompareByRawUtf8() throws {
+    let nfc = "\u{304C}"
+    let nfd = "\u{304B}\u{3099}"
+    XCTAssertNotEqual(
+      HarnessQuotaPoolKey(kind: .agy, poolId: nfc), HarnessQuotaPoolKey(kind: .agy, poolId: nfd))
+    XCTAssertEqual(
+      Set([
+        HarnessQuotaPoolKey(kind: .agy, poolId: nfc), HarnessQuotaPoolKey(kind: .agy, poolId: nfd),
+      ]).count, 2)
+
+    let folder = TestScratch.caseDir.appendingPathComponent(
+      "reserve-nfc-nfd/config", isDirectory: true)
+    let store = HarnessConfigStore.open(folder: folder)
+    try store.setPoolReserved(true, kind: .agy, poolId: nfc)
+    try store.setPoolReserved(true, kind: .agy, poolId: nfd)
+    XCTAssertEqual(store.reservedPools.count, 2)
+    store.close()
+
+    let reopened = HarnessConfigStore.open(folder: folder)
+    defer { reopened.close() }
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "正準等価な ID の共存で誤退避しない")
+    XCTAssertTrue(reopened.isAvailable)
+    XCTAssertEqual(reopened.reservedPools.count, 2)
+  }
+
   /// 新しく作った v2 の DB を、v1 の構成（役割割り当て 2 表あり・新 7 表なし）へ戻して行を入れる。
   private func downgradeToV1(folder: URL) throws {
     let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
