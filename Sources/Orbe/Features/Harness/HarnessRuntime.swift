@@ -313,7 +313,6 @@ final class HarnessRuntime {
     let report = HarnessListModelsReport(
       targets: targets,
       catalog: catalog,
-      quotas: usageStore.quota(for:),
       fetchErrors: fetchErrors,
       policy: fallbackPolicyContext(settings: settings, adapterStatuses: catalog.adapterStatuses))
     return try report.encodedJSON()

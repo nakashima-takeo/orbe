@@ -86,7 +86,7 @@ enum HarnessFallbackPriorityRows {
       evaluation, policy: input.policy, l10n: input.l10n)
     let content = HarnessPriorityRowView(
       number: index + 1, candidate: candidate, isLive: isSelected,
-      isUsable: evaluation.isUsable, status: status)
+      isUsable: evaluation.isLaunchable, status: status)
     let count = input.chain?.count ?? 0
     let actions = HarnessPriorityRowActions(
       canMoveUp: index > 0, canMoveDown: index < count - 1, l10n: input.l10n,
@@ -271,7 +271,8 @@ struct HarnessFallbackStatusText: Equatable {
 
   static let empty = HarnessFallbackStatusText(text: "", tone: .subtle)
 
-  /// 優先順の候補行の評価結果（未導入 → 設定エラー → 温存中 → しきい値・上限 → 従量枠 → 使用率）。
+  /// 優先順の候補行の評価結果（未導入 → 設定エラー → 温存中 → 従量枠 → しきい値・上限 → 使用率）。
+  /// 全候補の定額枠が使えないときに従量課金枠で使える候補のしきい値・上限は、待ち色で示す。
   static func candidate(
     _ evaluation: HarnessCandidateEvaluation,
     policy: HarnessFallbackPolicyContext,
@@ -285,17 +286,14 @@ struct HarnessFallbackStatusText: Equatable {
       return Self(text: l10n.string(.settingsHarnessFallbackStatusConfigError), tone: .danger)
     case .reserved:
       return Self(text: l10n.string(.harnessUsageReservedInline), tone: .subtle)
-    case .quotaReached(let pools, let isHardLimit, let recoveryAt, _):
-      let head =
-        isHardLimit
-        ? l10n.string(.settingsHarnessFallbackStatusLimit) : "≥\(policy.threshold.rawValue)%"
-      let reset = HarnessUsagePresentation.formatResetRemaining(
-        resetsAt: recoveryAt ?? pools.first.flatMap(earliestReset), now: policy.now)
-      return Self(text: reset.map { "\(head) (\($0))" } ?? head, tone: .danger)
-    case nil:
+    case .quotaReached(_, let isHardLimit, _, let recoveryAt, _):
       if evaluation.usingOverage {
         return Self(text: l10n.string(.settingsHarnessFallbackStatusOverage), tone: .waiting)
       }
+      return reached(
+        isHardLimit: isHardLimit, recoveryAt: recoveryAt,
+        tone: evaluation.canFallbackToOverage ? .waiting : .danger, policy: policy, l10n: l10n)
+    case nil:
       return usage(evaluation.applicablePools, policy: policy)
     }
   }
@@ -310,15 +308,29 @@ struct HarnessFallbackStatusText: Equatable {
     if policy.reservedPools.contains(HarnessQuotaPoolKey(kind: kind, poolId: pool.id)) {
       return Self(text: l10n.string(.harnessUsageReservedInline), tone: .subtle)
     }
-    if pool.reaches(threshold: policy.threshold) {
-      let head =
-        pool.isExhausted
-        ? l10n.string(.settingsHarnessFallbackStatusLimit) : "≥\(policy.threshold.rawValue)%"
-      let reset = HarnessUsagePresentation.formatResetRemaining(
-        resetsAt: earliestReset(pool), now: policy.now)
-      return Self(text: reset.map { "\(head) (\($0))" } ?? head, tone: .danger)
+    if let recovery = HarnessQuotaThresholdRecovery(reachedIn: [pool], threshold: policy.threshold)
+    {
+      return reached(
+        isHardLimit: pool.isExhausted, recoveryAt: recovery.recoveryAt, tone: .danger,
+        policy: policy, l10n: l10n)
     }
     return usage([pool], policy: policy)
+  }
+
+  /// `上限 (2h 05m)` / `≥90% (2h 05m)`（回復時刻が不明なら括弧ごと省く）。
+  private static func reached(
+    isHardLimit: Bool,
+    recoveryAt: Date?,
+    tone: Tone,
+    policy: HarnessFallbackPolicyContext,
+    l10n: LocalizationStore
+  ) -> Self {
+    let head =
+      isHardLimit
+      ? l10n.string(.settingsHarnessFallbackStatusLimit) : "≥\(policy.threshold.rawValue)%"
+    let reset = HarnessUsagePresentation.formatResetRemaining(
+      resetsAt: recoveryAt, now: policy.now)
+    return Self(text: reset.map { "\(head) (\($0))" } ?? head, tone: tone)
   }
 
   /// `5h 12%`（5h が無ければ `7d 28%`、未取得は空）。80% 以上または警告状態なら待ち色。
@@ -337,9 +349,5 @@ struct HarnessFallbackStatusText: Equatable {
       text:
         "\(HarnessUsagePresentation.windowLabel(slot)) \(HarnessUsagePresentation.usedPercent(window))%",
       tone: isWarning ? .waiting : .subtle)
-  }
-
-  private static func earliestReset(_ pool: HarnessQuotaPool) -> Date? {
-    [pool.fiveHour, pool.weekly].compactMap { $0?.resetsAt }.min()
   }
 }

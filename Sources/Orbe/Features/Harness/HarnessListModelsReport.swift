@@ -17,7 +17,10 @@ struct HarnessListModelsReport: Encodable, Equatable {
     let id: String
     let name: String
     let poolIds: [String]
+    /// 定額枠か、全候補の定額枠が使えないときの従量課金枠で利用できる。
     let available: Bool
+    /// 定額枠はしきい値へ到達しており、全候補の定額枠が使えないときだけ従量課金枠で利用する。
+    let overageFallback: Bool
     let reserved: Bool
     let thresholdReached: Bool
     let exhausted: Bool
@@ -79,16 +82,14 @@ struct HarnessListModelsReport: Encodable, Equatable {
   init(
     targets: [HarnessAgentKind],
     catalog: HarnessModelCatalogSnapshot,
-    quotas: (HarnessAgentKind) -> HarnessCLIQuota,
     fetchErrors: [HarnessAgentKind: String],
     policy context: HarnessFallbackPolicyContext
   ) {
-    let now = context.now
     policy = Policy(
       thresholdPercent: context.threshold.rawValue, overage: context.overagePolicy.rawValue)
     clis = targets.map { kind in
       let entry = catalog.entry(for: kind)
-      let quota = quotas(kind)
+      let quota = context.quotasByKind[kind] ?? .idle(kind)
       return CLI(
         cli: kind.rawValue,
         available: entry.isAdapterAvailable,
@@ -105,7 +106,8 @@ struct HarnessListModelsReport: Encodable, Equatable {
             id: option.value,
             name: option.displayName,
             poolIds: evaluation.applicablePools.map(\.id),
-            available: evaluation.isUsable,
+            available: evaluation.isLaunchable,
+            overageFallback: evaluation.canFallbackToOverage,
             reserved: evaluation.isReserved,
             thresholdReached: evaluation.isThresholdReached,
             exhausted: evaluation.isHardExhausted)

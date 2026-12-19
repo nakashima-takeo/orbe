@@ -236,20 +236,20 @@ extension HarnessHub {
     }
   }
 
-  /// 役割の実効優先順（役割専用、無ければ全体）の先頭から最初の利用可能候補で起動する。優先順が空なら呼び出し元を
+  /// 役割の実効優先順（役割専用、無ければ全体）から 2 パスで選んだ候補で起動する。優先順が空なら呼び出し元を
   /// 継承し、全候補が使えなければ子を作らずに最短回復時刻と各候補の理由を返す。
   private func resolveChildTarget(
     role: HarnessRoleDefinition, parent: HarnessSession
   ) throws -> ResolvedChildTarget {
-    let launch = fallbackLaunchContextProvider?()
-    let chain =
-      launch?.config.resolveRoleFallbackPriority(for: role.name, workspaceId: launch?.workspaceId)
-      .effectiveChain ?? []
-    guard let policy = launch?.policy else {
+    guard let launch = fallbackLaunchContextProvider?() else {
       return ResolvedChildTarget(
         kind: parent.kind, model: parent.currentModel, initialModelMode: .fallbackToCurrent,
         assigned: false)
     }
+    let policy = launch.policy
+    let chain =
+      launch.config.resolveRoleFallbackPriority(for: role.name, workspaceId: launch.workspaceId)
+      .effectiveChain
     switch HarnessFallbackResolver.resolveChildLaunch(
       chain: chain, callerKind: parent.kind, callerModel: parent.currentModel, policy: policy)
     {

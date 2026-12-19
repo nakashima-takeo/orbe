@@ -140,7 +140,8 @@ private struct HarnessUsageFooterTrigger: View {
   private var quotaMetrics: some View {
     let quota = state.activeKind.flatMap { target.usageStore?.quota(for: $0) }
     let threshold = target.policy.conditions.threshold
-    if isReserved(quota) {
+    let reserved = isReserved(quota)
+    if reserved {
       Text(l10n.string(.harnessUsageReservedLabel))
         .font(Font.theme.harnessUsageFooter)
         .foregroundStyle(Color.theme.harnessTextSubtle)
@@ -158,7 +159,7 @@ private struct HarnessUsageFooterTrigger: View {
           quotaMetric(.weekly, weekly, threshold: threshold)
         }
       }
-      .opacity(isReserved(quota) ? Theme.Opacity.harnessUsageFooterReserved : 1)
+      .opacity(reserved ? Theme.Opacity.harnessUsageFooterReserved : 1)
     } else if let quota, quota.state == .loading || quota.isRefreshing {
       StatusGlyphView(kind: .working, size: Theme.Layout.harnessUsageRefreshGlyph)
     } else {
@@ -168,15 +169,12 @@ private struct HarnessUsageFooterTrigger: View {
     }
   }
 
+  /// 閲覧中のモデルに効く枠が温存中か（起動時の判定と同じ評価）。
   private func isReserved(_ quota: HarnessCLIQuota?) -> Bool {
     guard let kind = state.activeKind else { return false }
-    let reserved = target.policy.reservedPools()
-    guard reserved.contains(where: { $0.kind == kind }) else { return false }
-    return !HarnessQuotaPool.reservedPoolIdsForModel(
-      kind: kind, model: state.activeModel,
-      applicablePools: quota?.applicablePools(forModel: state.activeModel, at: now) ?? [],
-      reservedPools: reserved
-    ).isEmpty
+    let policy = target.policy.context(quotasByKind: quota.map { [kind: $0] } ?? [:], now: now)
+    return HarnessFallbackEvaluator.evaluate(kind: kind, model: state.activeModel, policy: policy)
+      .isReserved
   }
 
   private func quotaMetric(

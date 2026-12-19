@@ -29,11 +29,13 @@ final class HarnessFallbackEvaluatorTests: OrbeTestCase {
       kind: .claude, model: "claude-opus-4-6",
       policy: Fixture.policy(threshold: .percent95, quotas: [quota]))
     guard
-      case .quotaReached(let reached, let isHardLimit, let recoveryAt, let overageExhausted) =
+      case .quotaReached(
+        let reached, let isHardLimit, let limitingSlot, let recoveryAt, let overageExhausted) =
         percent95.unavailability
     else { return XCTFail("95% では到達: \(percent95)") }
     XCTAssertEqual(reached.map(\.id), ["seven_day_opus"], "到達したのはモデル専用枠だけ")
     XCTAssertFalse(isHardLimit, "上限未満の到達は上限到達ではない")
+    XCTAssertEqual(limitingSlot, .weekly)
     XCTAssertEqual(recoveryAt, Fixture.now.addingTimeInterval(3_600))
     XCTAssertFalse(overageExhausted)
 
@@ -46,7 +48,7 @@ final class HarnessFallbackEvaluatorTests: OrbeTestCase {
       .claude, pools: [Fixture.pool("plan", fiveHour: 100, resetsIn: nil)])
     let hard = HarnessFallbackEvaluator.evaluate(
       kind: .claude, model: nil, policy: Fixture.policy(quotas: [exhausted]))
-    guard case .quotaReached(_, true, nil, _) = hard.unavailability else {
+    guard case .quotaReached(_, true, _, nil, _) = hard.unavailability else {
       return XCTFail("解除時刻不明の上限到達: \(hard)")
     }
   }
@@ -98,14 +100,17 @@ final class HarnessFallbackEvaluatorTests: OrbeTestCase {
 
     let afterPlan = HarnessFallbackEvaluator.evaluate(
       kind: .claude, model: nil, policy: Fixture.policy(overage: .afterPlan, quotas: [available]))
-    XCTAssertTrue(afterPlan.isUsable)
+    XCTAssertFalse(afterPlan.isUsable, "定額枠の範囲では使えない")
+    XCTAssertTrue(afterPlan.canFallbackToOverage, "全候補の定額枠が使えないときだけ選べる")
+    XCTAssertTrue(afterPlan.isLaunchable)
     XCTAssertTrue(afterPlan.usingOverage, "定額枠の上限後に従量課金枠で継続する")
 
     let drained = HarnessFallbackEvaluator.evaluate(
       kind: .claude, model: nil, policy: Fixture.policy(overage: .afterPlan, quotas: [exhausted]))
-    guard case .quotaReached(_, true, _, true) = drained.unavailability else {
+    guard case .quotaReached(_, true, _, _, true) = drained.unavailability else {
       return XCTFail("従量課金枠も使い切り: \(drained)")
     }
+    XCTAssertFalse(drained.isLaunchable)
 
     let underLimit = HarnessFallbackEvaluator.evaluate(
       kind: .claude, model: nil,
@@ -131,7 +136,7 @@ final class HarnessFallbackEvaluatorTests: OrbeTestCase {
     let opus = HarnessFallbackEvaluator.evaluate(
       kind: .claude, model: "claude-opus-4-6", policy: policy)
     XCTAssertTrue(opus.runtimeOverageRejected)
-    guard case .quotaReached(let reached, true, _, true) = opus.unavailability else {
+    guard case .quotaReached(let reached, true, _, _, true) = opus.unavailability else {
       return XCTFail("Opus は拒否のスコープに含まれる: \(opus)")
     }
     XCTAssertTrue(reached.isEmpty, "定額枠は到達していない")
@@ -255,4 +260,5 @@ final class HarnessFallbackEvaluatorTests: OrbeTestCase {
     XCTAssertTrue(reached.hasQuotaReachedCandidate)
     XCTAssertEqual(reached.earliestRecoveryAt, Fixture.now.addingTimeInterval(1_800))
   }
+
 }

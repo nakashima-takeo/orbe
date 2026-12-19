@@ -30,7 +30,7 @@ extension HarnessModelPopoverRows {
 
     private var now: Date { policy.now }
 
-    /// モデル候補行。しきい値到達・温存で自動選択の対象外なら減光し、表示中の見出しに出ていない原因
+    /// モデル候補行。温存・しきい値到達で自動選択の対象外（従量課金枠でも使えない）なら減光し、表示中の見出しに出ていない原因
     /// （しきい値へ到達した枠の要約か `温存中`）を右端に示す。
     func line(_ spec: ModelRowSpec, enabled: Bool) -> ModelLine {
       let evaluation = HarnessFallbackEvaluator.evaluate(
@@ -51,7 +51,7 @@ extension HarnessModelPopoverRows {
         label: spec.label ?? HarnessTextSanitizer.sanitizeTitle(spec.modelId, limit: 120),
         trailing: trailing?.text, isCurrent: spec.isCurrent,
         action: spec.action, isEnabled: enabled, isAutoSelectable: true,
-        isUnavailable: !evaluation.isUsable, trailingTone: trailing?.tone ?? .normal)
+        isUnavailable: !evaluation.isLaunchable, trailingTone: trailing?.tone ?? .normal)
       return ModelLine(modelId: spec.modelId, row: row)
     }
 
@@ -87,16 +87,14 @@ extension HarnessModelPopoverRows {
       splitsPools ? groupPool(forModel: modelId)?.id : headerPool?.id
     }
 
-    /// しきい値へ到達した最初のウィンドウの要約（`7d 98%`）。
+    /// 回復を決める到達ウィンドウの要約（`7d 98%`）。
     private func reachedWindowText(_ pool: HarnessQuotaPool) -> String? {
-      let windows: [(HarnessQuotaPool.Slot, HarnessQuotaWindow?)] = [
-        (.fiveHour, pool.fiveHour), (.weekly, pool.weekly),
-      ]
-      for case let (slot, window?) in windows where window.reaches(threshold: policy.threshold) {
-        return
-          "\(HarnessUsagePresentation.windowLabel(slot)) \(HarnessUsagePresentation.usedPercent(window))%"
-      }
-      return nil
+      guard
+        let recovery = HarnessQuotaThresholdRecovery(
+          reachedIn: [pool], threshold: policy.threshold)
+      else { return nil }
+      let window = HarnessUsagePresentation.windowLabel(recovery.slot)
+      return "\(window) \(HarnessUsagePresentation.usedPercent(recovery.window))%"
     }
   }
 }
