@@ -291,6 +291,7 @@ final class HarnessHub: HarnessSessionHost {
           roleSource: session.roleSource,
           model: session.currentModel,
           agentSessionId: agentSessionId,
+          autoFallbackDisabled: session.autoFallbackDisabled,
           startSeq: written,
           newEntries: newEntries
         )

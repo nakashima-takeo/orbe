@@ -7,6 +7,8 @@ struct HarnessAutoSwitchTarget {
   let meta: HarnessHandoffReasonMeta
   /// 配信済みの未完ターン（引き継ぎ文脈の抽出範囲を決める。未配信なら `nil`）。
   let budget: ActiveTurnBudget?
+  /// 回復待ちの再確認による切替なら、その待機の世代。
+  let recoveryGeneration: UInt64?
   let verifyQuota: HarnessQuotaVerifier?
 }
 
@@ -32,6 +34,7 @@ extension HarnessHub {
           $0.hasProgress ? nil : $0.turnStartCommittedCount
         },
         inProgressTurnHint: target.budget?.hasProgress == true,
+        recoveryGeneration: target.recoveryGeneration,
         verifyQuota: target.verifyQuota)
       switch await executeSessionHandoff(spec) {
       case .switched: return .switched

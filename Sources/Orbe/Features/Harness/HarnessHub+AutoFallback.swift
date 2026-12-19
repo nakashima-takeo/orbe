@@ -37,6 +37,8 @@ struct HarnessAutoFallbackCycle {
   var recovery: Recovery?
 
   struct Recovery {
+    /// 再確認した回復待ちの世代（引き継ぎの確定時に、待機が続いているかを照合する）。
+    let generation: UInt64
     /// 直前の待機の全候補枯渇の詳細（理由の引き継ぎに使う）。
     let previous: HarnessFallbackExhaustedDetail?
     /// `claude` の実回復を利用枠の再取得で確かめ済みか。
@@ -106,9 +108,14 @@ extension HarnessHub {
     if current.isUsable { return .proceed }
     if session.autoFallbackDisabled {
       guard !current.isLaunchable else { return .proceed }
-      let detail = Self.exhaustedDetail(
-        chain: [HarnessFallbackCandidate(kind: session.kind, model: session.currentModel ?? "")],
-        policy: launch.policy, ledger: FallbackCycleLedger(), reason: nil, previous: nil)
+      let reason =
+        HarnessFallbackExhaustedCandidateReason(
+          evaluation: current, threshold: launch.policy.threshold)
+        ?? .quotaExhausted(poolLabel: nil, resetAtMs: nil)
+      let detail = HarnessFallbackExhaustedDetail(candidates: [
+        HarnessFallbackExhaustedCandidate(
+          kind: session.kind, model: session.currentModel, reason: reason)
+      ])
       failChildWithoutTurn(
         session, reason: HarnessMessages.fallbackDisabledUnavailableReason,
         fallbackExhausted: detail)
@@ -125,6 +132,7 @@ extension HarnessHub {
     case .stayCurrent, .unavailable:
       return .proceed
     case .aborted:
+      session.fallbackCycle = FallbackCycleLedger()
       return .handled
     case .exhausted(let detail):
       settleUndeliveredExhaustion(session, detail: detail, reason: reason)
@@ -146,7 +154,7 @@ extension HarnessHub {
     let turnState = session.turn
     let run = await runAutoFallbackCycle(
       session, HarnessAutoFallbackCycle(reason: reason, budget: budget, allowCurrent: false),
-      isValid: { turnState?.cancelled == nil })
+      isValid: { turnState?.cancelled == nil && turnState?.forcedFailureReason == nil })
     switch run {
     case .switched(let continuation):
       return .continuePrompt(Self.continuationPrompt(budget: budget, continuation: continuation))
@@ -170,7 +178,8 @@ extension HarnessHub {
     budget: ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation
   ) -> String {
     budget.hasProgress
-      ? HarnessMessages.autoFallbackContinuePrompt(continuation)
+      ? HarnessMessages.autoFallbackContinuePrompt(
+        continuation, originalDeliveries: budget.originalDeliveries)
       : HarnessMessages.formatTurnPrompt(budget.originalDeliveries)
   }
 
@@ -203,17 +212,18 @@ extension HarnessHub {
         let needsVerify =
           candidate.kind == .claude && cycle.recovery?.claudeVerified == false
           && (candidate.kind != session.kind || session.process != .ready)
+        let previousKind = session.kind
         let result = await switchSession(
           session,
           to: AutoSwitchTarget(
             candidate: candidate, trigger: reason.trigger,
             meta: reason.meta(recoveredFromWait: recovered, candidateRank: rank),
-            budget: cycle.budget,
+            budget: cycle.budget, recoveryGeneration: cycle.recovery?.generation,
             verifyQuota: needsVerify
               ? makeQuotaVerifier(candidate, requiresPlan: evaluation.isUsable) : nil))
         switch result {
         case .switched:
-          return .switched(candidate.kind == session.kind ? .modelSwitched : .handedOff)
+          return .switched(candidate.kind == previousKind ? .modelSwitched : .handedOff)
         case .quotaStillExhausted:
           session.fallbackCycle.markRuntimeExceeded(kind: candidate.kind, model: candidate.model)
         case .failed(let message):
@@ -257,9 +267,7 @@ extension HarnessHub {
       return HarnessFallbackExhaustedCandidate(
         kind: candidate.kind, model: candidate.model, reason: resolved)
     }
-    let earliest = candidates.filter(\.reason.isRecoverableQuota).compactMap(\.reason.resetAtMs)
-      .min()
-    return HarnessFallbackExhaustedDetail(earliestRecoveryAtMs: earliest, candidates: candidates)
+    return HarnessFallbackExhaustedDetail(candidates: candidates)
   }
 }
 

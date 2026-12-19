@@ -149,6 +149,8 @@ extension HarnessHub {
     let root = rootSession
     rootExhaustedStopBanner = nil
     guard let wait = releaseRecoveryWait(root) else { return }
+    // 再確認が始めた引き継ぎを、待機を解いた新しい入力より先に確定させない。
+    if wait.isProbing { root.cancelInFlightHandoff() }
     if wait.inProgressTurn != nil {
       root.appendCommitted(.cancelled(cause: .interrupt, waits: []))
     }

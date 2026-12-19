@@ -67,7 +67,30 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
-  /// 子の未配信の枯渇が温存・アダプタ不可だけなら、子を詳細付きの失敗で止めて親へ報告し、親は子待ちで止まらない。
+  /// 警告は進行中の発話の最後の 1 つだけを切り落とす。前の発話にある同じ形の行は、別の発話として確定したまま残す。
+  func testAgyWarningTrimCutsOnlyTheActiveSpeech() throws {
+    let hub = try startAgyHub(chain: nil)
+    defer { Support.shutdown(hub) }
+
+    hub.submitHuman(
+      """
+      !say-json "前の発話です。\\n⚠ 注意書きの行です。\\n"
+      !ran ls
+      !say-json "最後の回答です。\\n"
+      !say ⚠ Quota exceeded.
+      """)
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+
+    let messages = Probe.entries(hub).compactMap { entry -> String? in
+      if case .message(let text) = entry { return text }
+      return nil
+    }
+    XCTAssertEqual(messages.count, 2, "発話の数: \(messages)")
+    XCTAssertEqual(messages.first, "前の発話です。\n⚠ 注意書きの行です。\n")
+    XCTAssertEqual(messages.last, "最後の回答です。")
+  }
+
+  /// 子の配信済みターンが上限に達し、全候補が温存・アダプタ不可だけなら、子を詳細付きの失敗で止めて親へ報告し、親は子待ちで止まらない。
   func testChildExhaustionWithoutLimitFailsChildAndParentContinues() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
@@ -153,6 +176,37 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertNotEqual(resumed.sessionSnapshot(id: "s1")?.state, .waitingRecovery)
     XCTAssertEqual(Probe.exhaustedLogs(resumed).map(\.mode), [.waitingRecovery])
     XCTAssertEqual(Probe.deliveredCount(resumed), 1, "再起動で未完のターンを送り直さない")
+  }
+
+  /// 自動引き継ぎを無効にした子は、ハブの DB 同期で初めて書き出すときにその指定を保存し、開き直しても保つ。
+  func testHubFlushPersistsAutoFallbackDisabledChild() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let now = Date()
+    let saved = HarnessSavedConversation(
+      id: UUID().uuidString, cwd: TestScratch.caseDir.path,
+      workspaceId: Support.defaultWorkspaceId, workspaceRootPath: TestScratch.caseDir.path,
+      title: "明示指定の子", createdAt: now, updatedAt: now, closure: nil,
+      sessions: [
+        .init(
+          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          model: "fake-small", agentSessionId: "agent-s1", entries: [.message(text: "親")]),
+        .init(
+          id: "s2", seq: 2, kind: .codex, parentId: "s1", role: nil, roleSource: nil,
+          model: "fake-small", agentSessionId: "agent-s2", autoFallbackDisabled: true,
+          entries: [.message(text: "子")]),
+      ])
+    let hub = try HarnessHub.makeResumed(
+      saved: saved, options: Support.makeResumeOptions(store: store))
+    defer { Support.shutdown(hub) }
+
+    // 未保存の会話として、全セッションを初めて書き出す。
+    hub.writtenCounts.removeAll()
+    hub.recorderAttached = true
+    hub.flushDatabaseIfReady()
+
+    let reloaded = try store.loadConversation(id: saved.id)
+    XCTAssertEqual(reloaded.sessions.map(\.autoFallbackDisabled), [false, true])
   }
 
   private func seedConversationWithPinnedChild(store: HarnessConversationStore) throws -> String {

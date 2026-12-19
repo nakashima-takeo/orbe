@@ -54,23 +54,18 @@ extension HarnessSession {
     return verification
   }
 
-  /// 本文へ反映する前のチャンクで警告を検知し、警告の先頭（直前の改行）が進行中の応答本文の何バイト目かを記録する。
+  /// 本文へ反映する前のチャンクで警告（改行直後の `⚠ `）を検知する。
   func trackAgyQuotaWarning(_ chunk: String) {
     guard kind == .agy, let turnState = turn, !turnState.agyQuotaWarningDetected else { return }
     let window = turnState.agyTrailingChars + chunk
-    if let range = window.range(of: "\n⚠ ") {
+    if window.range(of: "\n⚠ ") != nil {
       turnState.agyQuotaWarningDetected = true
-      let matchBytes = window.utf8.distance(from: window.utf8.startIndex, to: range.lowerBound)
-      let prefixBytes = turnState.agyTrailingChars.utf8.count
-      turnState.agyWarningSpeechStartUTF8Offset = max(
-        0, transcript.activeMessageUTF8Count + matchBytes - prefixBytes)
     }
     turnState.agyTrailingChars = String(window.suffix(2))
   }
 
   /// 裏取りで上限到達が確定した警告を、進行中の応答本文から切り落とす（確定履歴・DB・ライブ表示へ残さない）。
-  func trimAgyQuotaWarning(_ turnState: HarnessTurnState) {
-    guard let offset = turnState.agyWarningSpeechStartUTF8Offset else { return }
-    emitEffect(transcript.trimActiveSpeech(fromUTF8Offset: offset))
+  func trimAgyQuotaWarning() {
+    emitEffect(transcript.trimActiveAgyQuotaWarning())
   }
 }

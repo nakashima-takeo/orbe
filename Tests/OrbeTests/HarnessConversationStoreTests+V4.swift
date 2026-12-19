@@ -79,6 +79,24 @@ extension HarnessConversationStoreTests {
       "親は自動引き継ぎを無効にできない")
   }
 
+  /// 全候補枯渇の詳細は、モデルを報告しない CLI の候補（CLI 標準のモデル）を含めて書き出し、そのまま読み戻せる。
+  func testFallbackExhaustedWithDefaultModelCandidateRoundTrips() throws {
+    let store = openStore()
+    defer { store.close() }
+    let detail = HarnessFallbackExhaustedDetail(candidates: [
+      .init(kind: .codex, model: nil, reason: .quotaExhausted(poolLabel: "5h", resetAtMs: 1_000)),
+      .init(kind: .claude, model: "fake-small", reason: .adapterUnavailable),
+    ])
+    let entries: [HarnessEntry] = [
+      .fallbackExhausted(.init(mode: .stopped, detail: detail)),
+      .outcome(.failed(reason: "停止", waits: [], fallbackExhausted: detail)),
+    ]
+    let id = seedConversation(in: store, entries: entries)
+
+    XCTAssertEqual(try store.loadConversation(id: id).sessions.first?.entries, entries)
+    XCTAssertEqual(detail.earliestRecoveryAtMs, 1_000)
+  }
+
   /// `sessions` を v3 の形（役割必須の子・`auto_fallback_disabled` 列なし）へ戻し、版を 3 にする。
   private func downgradeSessionsToV3() throws {
     let raw = try rawDatabase()

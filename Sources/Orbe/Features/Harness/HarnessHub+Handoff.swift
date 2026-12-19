@@ -12,6 +12,8 @@ struct SessionHandoffSpec {
   let contextEntryLimit: Int?
   /// 途中で上限到達した未完ターンを `[途中引き継ぎ]` として要約する。
   let inProgressTurnHint: Bool
+  /// 回復待ちの再確認による引き継ぎなら、その待機の世代（待機が解かれていれば確定しない）。
+  let recoveryGeneration: UInt64?
   /// 確定前の利用枠の裏取り（未接続の `claude` を回復待ちから再開するとき）。
   let verifyQuota: HarnessQuotaVerifier?
 }
@@ -82,7 +84,8 @@ extension HarnessHub {
       SessionHandoffSpec(
         session: root, targetKind: targetKind, initialModel: initialModel,
         initialModelMode: initialModelMode, trigger: .manual, reasonMeta: nil,
-        contextEntryLimit: nil, inProgressTurnHint: false, verifyQuota: nil))
+        contextEntryLimit: nil, inProgressTurnHint: false, recoveryGeneration: nil,
+        verifyQuota: nil))
     switch outcome {
     case .switched(let kind, let model):
       if origin == .manual {
@@ -202,6 +205,7 @@ extension HarnessHub {
       && session.connection === attempt.oldConn && session.connectionToken == attempt.oldToken
       && attempt.oldConn?.hasExited != true && !newConn.hasExited
       && approvalPolicyRevision == attempt.prepared.approvalPolicyRevision
+      && attempt.spec.recoveryGeneration.map { session.recoveryWait?.generation == $0 } ?? true
   }
 
   /// 主接続を同一ターン内で差し替え、実体化済み（子は常に）なら境界ログを、未実体化の親なら新しい CLI の初期接続記録を

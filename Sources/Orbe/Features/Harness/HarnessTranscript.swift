@@ -177,27 +177,25 @@ final class HarnessTranscript {
     return chunks.joined().trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  /// 進行中の応答本文の UTF-8 長（進行中の発話が応答本文でなければ 0）。
-  var activeMessageUTF8Count: Int {
-    guard let speech = activeSpeech, speech.kind == .message else { return 0 }
-    return speech.text.utf8.count
-  }
-
-  /// 進行中の応答本文を指定の UTF-8 位置以降で切り落とす（`agy` の上限到達警告を履歴・表示へ残さない）。
-  /// 全体を切り落としたときも進行中表示の変化を返す。
-  func trimActiveSpeech(fromUTF8Offset offset: Int) -> Effect {
+  /// 進行中の応答本文から、最後の `agy` の上限到達警告（改行直後か本文先頭の `⚠ `）以降を切り落とす（履歴・表示へ
+  /// 残さない）。警告が無ければ何もしない。全体を切り落としたときも進行中表示の変化を返す。
+  func trimActiveAgyQuotaWarning() -> Effect {
     guard var speech = activeSpeech, speech.kind == .message else { return Effect() }
-    let utf8 = speech.text.utf8
-    guard offset < utf8.count else { return Effect() }
-    guard offset > 0,
-      let cut = utf8.index(utf8.startIndex, offsetBy: offset, limitedBy: utf8.endIndex),
-      let prefix = String(utf8[..<cut])
-    else {
-      activeSpeech = nil
-      return Effect(pendingChanged: true)
+    let text = speech.text
+    let cut: String.Index
+    if let range = text.range(of: "\n⚠ ", options: .backwards) {
+      cut = range.lowerBound
+    } else if text.hasPrefix("⚠ ") {
+      cut = text.startIndex
+    } else {
+      return Effect()
     }
-    speech.text = prefix
-    activeSpeech = speech
+    if cut == text.startIndex {
+      activeSpeech = nil
+    } else {
+      speech.text = String(text[..<cut])
+      activeSpeech = speech
+    }
     return Effect(pendingChanged: true)
   }
 

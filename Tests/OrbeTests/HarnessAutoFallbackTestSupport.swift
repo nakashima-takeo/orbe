@@ -28,6 +28,9 @@ final class HarnessFallbackWorld {
   var liveVerifiedKinds: Set<HarnessAgentKind> = []
   /// 再確認の取り直しで反映する利用枠（取り直しのたびに 1 件ずつ取り出す）。
   var refreshedQuotas: [[HarnessAgentKind: HarnessCLIQuota]] = []
+  /// `true` の間、再確認の取り直しを `releaseRefresh()` まで完了させない。
+  var holdsRefresh = false
+  private var heldRefresh: CheckedContinuation<Void, Never>?
 
   init(chain: [HarnessFallbackCandidate]) {
     self.chain = chain
@@ -60,6 +63,9 @@ final class HarnessFallbackWorld {
     }
     services.refreshUsage = { kinds in
       self.refreshRequests.append(kinds)
+      if self.holdsRefresh {
+        await withCheckedContinuation { self.heldRefresh = $0 }
+      }
       if !self.refreshedQuotas.isEmpty {
         self.quotas.merge(self.refreshedQuotas.removeFirst()) { _, new in new }
       }
@@ -69,6 +75,15 @@ final class HarnessFallbackWorld {
       self.liveVerifiedKinds.contains(kind)
     }
     hub.recoveryServices = services
+  }
+
+  /// 保留中の取り直しがあるか。
+  var isRefreshHeld: Bool { heldRefresh != nil }
+
+  /// 保留した取り直しを完了させる。
+  func releaseRefresh() {
+    heldRefresh?.resume()
+    heldRefresh = nil
   }
 
   /// 最後に予約された有効なタイマーを発火する。

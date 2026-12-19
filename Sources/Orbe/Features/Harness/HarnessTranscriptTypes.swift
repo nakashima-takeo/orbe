@@ -317,6 +317,9 @@ enum HarnessEntry: Equatable, Sendable {
       true
     case .model(let entry):
       entry.result == .switched
+    case .fallbackExhausted(let entry):
+      // 回復待ちから再開した発話を待機前の発話と分ける（未配信の即停止では直前の完了発言を残す）。
+      entry.mode == .waitingRecovery
     default:
       false
     }

@@ -87,16 +87,7 @@ extension HarnessSession {
       budget.hasProgress =
         budget.hasProgress || transcript.hasProgress(since: budget.turnStartCommittedCount)
       let handling = await host.handleTurnQuotaExceeded(self, failure: failure, budget: budget)
-      if host.isClosing {
-        turn = nil
-        activityStartedAt = nil
-        return
-      }
-      if let cause = turnState.cancelled {
-        recoveryWait = nil
-        finishTurn(.cancelled(cause), host: host)
-        return
-      }
+      if closeTurnStoppedDuringAutoFallback(turnState, host: host) { return }
       switch handling {
       case .continuePrompt(let next):
         guard let continued = continuedTurnState(budget) else {
@@ -121,6 +112,27 @@ extension HarnessSession {
     }
   }
 
+  /// 自動引き継ぎを待つ間に会話の終了・中断・隔離の強制失敗が起きていれば、ターンを閉じて `true` を返す。
+  private func closeTurnStoppedDuringAutoFallback(
+    _ turnState: HarnessTurnState, host: HarnessSessionHost
+  ) -> Bool {
+    if host.isClosing {
+      turn = nil
+      activityStartedAt = nil
+      return true
+    }
+    if let cause = turnState.cancelled {
+      recoveryWait = nil
+      finishTurn(.cancelled(cause), host: host)
+      return true
+    }
+    if let forcedFailure = turnState.forcedFailureReason {
+      finishTurn(.failed(.general(forcedFailure)), host: host)
+      return true
+    }
+    return false
+  }
+
   /// 1 回のプロンプト送信。親の計画外終了で会話全体を閉じたときは `nil`。
   private func promptOnce(
     _ prompt: String,
@@ -136,7 +148,7 @@ extension HarnessSession {
       let agyExhaustion = await verifyAgyQuotaWarningIfNeeded(
         stopReason: stopReason, turnState: turnState, token: token)
       if case .exhausted = agyExhaustion {
-        trimAgyQuotaWarning(turnState)
+        trimAgyQuotaWarning()
       }
       return turnResult(
         for: stopReason, turnState: turnState, agyExhaustion: agyExhaustion, host: host)

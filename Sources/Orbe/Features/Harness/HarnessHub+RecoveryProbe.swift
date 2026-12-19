@@ -20,14 +20,12 @@ extension HarnessHub {
       let kinds = Array(Set(wait.detail.candidates.map(\.kind))).sorted {
         $0.rawValue < $1.rawValue
       }
-      let refresh = recoveryServices.refreshUsage
-      let task = Task { @MainActor in await refresh(kinds) }
-      session.recoveryWait?.activeProbeCanceller = { task.cancel() }
-      let verified = await task.value
-      guard isRecoveryWaitCurrent(session, generation: generation) else { return }
+      guard let verified = await refreshUsageCancellably(session, kinds: kinds),
+        isRecoveryWaitCurrent(session, generation: generation)
+      else { return }
       session.recoveryWait?.activeProbeCanceller = nil
       session.recoveryWait?.excludedUntilTimer = []
-      claudeVerified = claudeVerified || verified.contains(.claude)
+      claudeVerified = verified.contains(.claude)
     case .policyChange:
       for candidate in wait.excludedUntilTimer {
         session.fallbackCycle.markTried(kind: candidate.kind, model: candidate.model)
@@ -36,7 +34,8 @@ extension HarnessHub {
 
     let cycle = HarnessAutoFallbackCycle(
       reason: wait.reason, budget: wait.inProgressTurn, allowCurrent: false,
-      recovery: .init(previous: wait.detail, claudeVerified: claudeVerified))
+      recovery: .init(
+        generation: generation, previous: wait.detail, claudeVerified: claudeVerified))
     let run = await runAutoFallbackCycle(
       session, cycle, isValid: { isRecoveryWaitCurrent(session, generation: generation) })
     guard isRecoveryWaitCurrent(session, generation: generation) else { return }
@@ -53,6 +52,18 @@ extension HarnessHub {
       } else {
         stopRecoveryWaitExhausted(session, detail: detail)
       }
+    }
+  }
+
+  /// 利用枠を取り直す。待機の解除（取消口）で、取り直しの完了を待たずに `nil` で戻る（取り直し自体は裏で続く）。
+  private func refreshUsageCancellably(
+    _ session: HarnessSession, kinds: [HarnessAgentKind]
+  ) async -> Set<HarnessAgentKind>? {
+    let refresh = recoveryServices.refreshUsage
+    return await withCheckedContinuation { continuation in
+      let once = HarnessResumeOnce(continuation)
+      session.recoveryWait?.activeProbeCanceller = { once.resume(returning: nil) }
+      Task { @MainActor in once.resume(returning: await refresh(kinds)) }
     }
   }
 
@@ -205,9 +216,11 @@ extension HarnessHub {
     wait.detail = detail
     wait.baselineChain = plan.chain
     wait.baselineUsable = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy).usable
-    let next = recoveryServices.timing.nextProbeDate(
+    // 予約済みの再確認は後ろへずらさない（判定材料の変更が届くたびに延びると、いつまでも再確認しない）。
+    let computed = recoveryServices.timing.nextProbeDate(
       recoveryDates: Self.recoveryDates(detail), backoffStep: max(0, wait.backoffStep - 1),
       isInitial: wait.backoffStep == 0, now: now())
+    let next = min(wait.nextProbeAt, computed)
     let reschedule = next != wait.nextProbeAt
     wait.nextProbeAt = next
     session.recoveryWait = wait
@@ -224,5 +237,21 @@ extension HarnessHub {
     wait.pendingProbe = .policyChange(reason)
     session.recoveryWait = wait
     session.reconcile()
+  }
+}
+
+/// 先に届いた結果だけで継続を 1 回だけ再開する（取消と完了の競合用）。
+@MainActor
+private final class HarnessResumeOnce<Value> {
+  private var continuation: CheckedContinuation<Value, Never>?
+
+  init(_ continuation: CheckedContinuation<Value, Never>) {
+    self.continuation = continuation
+  }
+
+  func resume(returning value: Value) {
+    guard let continuation else { return }
+    self.continuation = nil
+    continuation.resume(returning: value)
   }
 }

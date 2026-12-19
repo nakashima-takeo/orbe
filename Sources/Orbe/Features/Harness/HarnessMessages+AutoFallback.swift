@@ -12,12 +12,17 @@ extension HarnessMessages {
     case recovered
   }
 
-  static func autoFallbackContinuePrompt(_ continuation: AutoFallbackContinuation) -> String {
+  /// 同じ論理ターンを続ける指示。別 CLI は元の会話を持たず、引き継ぎ情報の入力欄は短く切り詰めるので、元の依頼の
+  /// 本文（スキルの手順を含む）を添える。
+  static func autoFallbackContinuePrompt(
+    _ continuation: AutoFallbackContinuation, originalDeliveries: [HarnessDelivery]
+  ) -> String {
     switch continuation {
     case .modelSwitched:
       "利用枠の上限によりモデルを切り替えました。中断した作業を続けてください。"
     case .handedOff:
       "利用枠の上限により別の CLI へ引き継ぎました。引き継ぎ情報を確認し、中断した作業を続けてください。"
+        + "中断した作業の元の依頼は次のとおりです。\n\n" + formatTurnPrompt(originalDeliveries)
     case .recovered:
       "利用枠が回復しました。中断した作業を続けてください。"
     }

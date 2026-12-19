@@ -10,8 +10,6 @@ final class HarnessTurnState {
   var agyQuotaWarningDetected = false
   /// チャンク境界をまたぐ警告検知用の直近末尾 2 文字。ターン冒頭は改行直後とみなす。
   var agyTrailingChars = "\n"
-  /// 警告の先頭（直前の改行）が進行中の発話の何バイト目から始まるか（初めて検知したときだけ記録する）。
-  var agyWarningSpeechStartUTF8Offset: Int?
 
   init(startedApprovalMode: String?, startedAt: Date, startedUptime: TimeInterval) {
     self.startedApprovalMode = startedApprovalMode

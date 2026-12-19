@@ -41,7 +41,9 @@ extension HarnessRuntime {
       return await self.usageStore.refreshForRecovery(kinds: kinds, customAdapterCommands: commands)
     }
     services.hasLiveQuotaConnection = { [weak usageStore] kind in
-      usageStore?.liveQuotaConnection(kind) != nil
+      guard let usageStore else { return false }
+      return usageStore.liveQuotaConnection(kind) != nil
+        && usageStore.quota(for: kind).state == .loaded
     }
     return services
   }

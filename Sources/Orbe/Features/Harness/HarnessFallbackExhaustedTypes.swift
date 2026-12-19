@@ -26,7 +26,8 @@ enum HarnessFallbackExhaustedCandidateReason: Equatable, Sendable {
 
 struct HarnessFallbackExhaustedCandidate: Equatable, Sendable {
   let kind: HarnessAgentKind
-  let model: String
+  /// `nil` は CLI 標準のモデル（モデルを報告しない CLI で、モデルを指定せずに起動した子）。
+  let model: String?
   let reason: HarnessFallbackExhaustedCandidateReason
 }
 
@@ -34,6 +35,17 @@ struct HarnessFallbackExhaustedCandidate: Equatable, Sendable {
 struct HarnessFallbackExhaustedDetail: Equatable, Sendable {
   let earliestRecoveryAtMs: Int64?
   let candidates: [HarnessFallbackExhaustedCandidate]
+
+  init(earliestRecoveryAtMs: Int64?, candidates: [HarnessFallbackExhaustedCandidate]) {
+    self.earliestRecoveryAtMs = earliestRecoveryAtMs
+    self.candidates = candidates
+  }
+
+  /// 最短回復時刻を、回復を待てば使える候補の解除時刻から求める。
+  init(candidates: [HarnessFallbackExhaustedCandidate]) {
+    let resetAts = candidates.filter(\.reason.isRecoverableQuota).compactMap(\.reason.resetAtMs)
+    self.init(earliestRecoveryAtMs: resetAts.min(), candidates: candidates)
+  }
 
   var earliestRecoveryAt: Date? {
     earliestRecoveryAtMs.map(HarnessConversationPersistence.date)
@@ -47,7 +59,7 @@ struct HarnessFallbackExhaustedDetail: Equatable, Sendable {
   var isConsistent: Bool {
     !candidates.isEmpty && (earliestRecoveryAtMs ?? 0) >= 0
       && candidates.allSatisfy { candidate in
-        guard !candidate.model.isEmpty else { return false }
+        guard candidate.model.map({ !$0.isEmpty }) ?? true else { return false }
         switch candidate.reason {
         case .quotaExhausted(let label, let reset):
           return label?.isEmpty != true && (reset ?? 0) >= 0
@@ -81,7 +93,7 @@ extension HarnessFallbackExhaustedCandidate: Codable {
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     kind = try c.decode(HarnessAgentKind.self, forKey: .kind)
-    model = try c.decode(String.self, forKey: .model)
+    model = try c.decodeIfPresent(String.self, forKey: .model)
     let poolLabel = try c.decodeIfPresent(String.self, forKey: .poolLabel)
     let resetAtMs = try c.decodeIfPresent(Int64.self, forKey: .resetAtMs)
     switch try c.decode(String.self, forKey: .reason) {
@@ -106,7 +118,7 @@ extension HarnessFallbackExhaustedCandidate: Codable {
   func encode(to encoder: Encoder) throws {
     var c = encoder.container(keyedBy: CodingKeys.self)
     try c.encode(kind, forKey: .kind)
-    try c.encode(model, forKey: .model)
+    try c.encodeIfPresent(model, forKey: .model)
     switch reason {
     case .quotaExhausted(let poolLabel, let resetAtMs):
       try c.encode("quotaExhausted", forKey: .reason)
