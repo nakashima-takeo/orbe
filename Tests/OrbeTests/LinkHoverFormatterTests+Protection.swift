@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `LinkHoverFormatter` の構造保護境界（長サブドメイン・空 `userinfo@` 保護、和欧混在時の `CTLine` 実幅収束、
+/// `LinkHoverFormatter` の構造保護境界（長サブドメイン・空 `userinfo@` 保護、正カーニング・和欧混在時の `CTLine` 実幅収束、
 /// 非空 `rest` の末尾 `…` と二重省略記号抑止、`file://` の長クエリ／別ホスト保護、CoreText 上の RTL 視覚順）と、
 /// `LinkHoverPlacement` の右下定数幅・上端右側占有幅控除を守る。
 extension LinkHoverFormatterTests {
@@ -45,29 +45,43 @@ extension LinkHoverFormatterTests {
     }
   }
 
-  /// 日本語＋ASCII 混在 URL（和欧間スペースが生じるケース）でも `CTLine` 実描画幅で省略要否と収まりを判定し、
-  /// 省略後の実描画で `\u{XXXX}` が切り落とされない。
-  func testFittedFitsMixedCJKAndASCIIWithinActualCTLineWidth() {
-    let raw =
-      "https://example.com/" + String(repeating: "日本語/", count: 6) + "\u{202E}"
-      + String(repeating: "/日本語", count: 6) + "/end"
-    let parsed = LinkHoverFormatter.parse(raw)
-    let sumOfUnits = LinkHoverFormatter.totalWidth(parsed.units)
+  /// 1 文字合算幅より `CTLine` 実描画幅が大きくなる入力（ロケール非依存の正カーニング列）と
+  /// 日本語＋ASCII 混在 URL の双方で、`CTLine` 実幅による省略要否・収束と `\u{XXXX}` 保護を守る。
+  func testFittedFitsWithinActualCTLineWidthWhenLineExceedsUnitSum() {
+    // `.SFTamil-Regular` の正カーニング対は OS 優先言語に依らず CTLine 実幅が 1 文字合算幅を上回る。
+    let expandingRaw =
+      "https://example.com/" + String(repeating: "ஆத", count: 16) + "/\u{202E}/"
+      + String(repeating: "ஆத", count: 16) + "/end"
+    let expanding = LinkHoverFormatter.parse(expandingRaw)
+    let sumOfUnits = LinkHoverFormatter.totalWidth(expanding.units)
     XCTAssertGreaterThan(
-      parsed.fullTextWidth, sumOfUnits,
-      "前提: 和欧間スペースにより実描画 CTLine 幅が 1 文字合算幅を上回る")
+      expanding.fullTextWidth, sumOfUnits,
+      "前提: 実描画 CTLine 幅が 1 文字合算幅を上回る")
 
-    // 1 文字合算幅と実描画幅の中間幅でも無省略素通りせず、実描画幅以内に収める。
-    let betweenWidth = (sumOfUnits + parsed.fullTextWidth) / 2
-    let fitBetween = LinkHoverFormatter.fitted(parsed, maxTextWidth: betweenWidth)
+    // 1 文字合算幅と実描画幅の中間幅でも無省略素通りせず、実描画幅以内へ収束させる。
+    let betweenWidth = (sumOfUnits + expanding.fullTextWidth) / 2
+    let fitBetween = LinkHoverFormatter.fitted(expanding, maxTextWidth: betweenWidth)
     XCTAssertTrue(joinedText(fitBetween).contains("…"), "実描画幅超過時は省略を発動する")
+    XCTAssertEqual(fitBetween.runs.filter { $0.tone == .unsafe }.map(\.text), ["\\u{202E}"])
     assertFitsWidth(fitBetween, maxTextWidth: betweenWidth)
 
     // 狭幅省略時でも実描画 CTLine 幅内に収まり、中盤の危険トークンが完全形で残る。
     let narrowWidth: CGFloat = 300
-    let fitNarrow = LinkHoverFormatter.fitted(parsed, maxTextWidth: narrowWidth)
-    XCTAssertEqual(fitNarrow.runs.filter { $0.tone == .unsafe }.map(\.text), ["\\u{202E}"])
-    assertFitsWidth(fitNarrow, maxTextWidth: narrowWidth)
+    let fitExpandingNarrow = LinkHoverFormatter.fitted(expanding, maxTextWidth: narrowWidth)
+    XCTAssertEqual(fitExpandingNarrow.runs.filter { $0.tone == .unsafe }.map(\.text), ["\\u{202E}"])
+    assertFitsWidth(fitExpandingNarrow, maxTextWidth: narrowWidth)
+
+    // 日本語＋ASCII 混在 URL でも、実描画幅境界・狭幅ともに CTLine 幅内へ収め危険トークンを守る。
+    let mixedCJKRaw =
+      "https://example.com/" + String(repeating: "日本語/", count: 6) + "\u{202E}"
+      + String(repeating: "/日本語", count: 6) + "/end"
+    let mixedCJK = LinkHoverFormatter.parse(mixedCJKRaw)
+    for width in [mixedCJK.fullTextWidth - 1, narrowWidth] {
+      let fitted = LinkHoverFormatter.fitted(mixedCJK, maxTextWidth: width)
+      XCTAssertTrue(joinedText(fitted).contains("…"), "width=\(width) で実描画幅超過時は省略する")
+      XCTAssertEqual(fitted.runs.filter { $0.tone == .unsafe }.map(\.text), ["\\u{202E}"])
+      assertFitsWidth(fitted, maxTextWidth: width)
+    }
   }
 
   /// 非空 `rest` を持つ Web URL でスキーム／ホスト省略時にも末尾 `…` が黙って落ちず、
