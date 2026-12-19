@@ -61,9 +61,12 @@ extension HarnessMessages {
     kind: HarnessAgentKind, requested: String, reason: String?
   ) -> String {
     let safeRequested = HarnessTextSanitizer.sanitizeTitle(requested)
-    let detail =
-      HarnessTextSanitizer.sanitizeOptionalTitle(reason).map { "（\($0)）" } ?? ""
-    return "\(kind.rawValue) のモデル候補を取得できないため、モデル「\(safeRequested)」を確認できず子エージェントを起動できません\(detail)。"
+    let message =
+      "\(kind.rawValue) のモデル候補を取得できないため、モデル「\(safeRequested)」を確認できず子エージェントを起動できません。"
+    guard let safeReason = HarnessTextSanitizer.sanitizeOptionalTitle(reason) else {
+      return message
+    }
+    return "\(message)\n理由: \(safeReason)"
   }
 
   static func agentExplicitTargetUnavailableError(
