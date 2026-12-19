@@ -130,6 +130,12 @@ enum Theme {
       light: OutcomeHue.successLight, lightA: 0.12, dark: OutcomeHue.successDark, darkA: 0.12)
     static let tintRed = dynA(
       light: OutcomeHue.dangerLight, lightA: 0.14, dark: OutcomeHue.dangerDark, darkA: 0.14)
+    static let tintConflict = dynA(
+      light: OrbePalette.Chrome.yellowLight, lightA: 0.13,
+      dark: OrbePalette.Chrome.yellowDark, darkA: 0.14)
+    static let conflictBorder = dynA(
+      light: OrbePalette.Chrome.yellowLight, lightA: 0.35,
+      dark: OrbePalette.Chrome.yellowDark, darkA: 0.40)
 
     // オーバーレイ暗幕（色のみ。blur は Scrim が用途別に担う）
     static let scrim = dynA(light: 0x3a3151, lightA: 0.18, dark: 0x0a080e, darkA: 0.35)

@@ -65,6 +65,9 @@ extension Ghostty {
     case GHOSTTY_ACTION_OPEN_URL:
       return handleOpenURL(action, target: target)
 
+    case GHOSTTY_ACTION_MOUSE_OVER_LINK:
+      return handleMouseOverLink(action, target: target)
+
     default:
       // 未対応アクションは未処理として返す
       return false
@@ -141,6 +144,28 @@ extension Ghostty {
           reason, display: link.displayString(for: decision), copy: link.copyString,
           language: language, in: view?.window)
       }
+    }
+    return true
+  }
+
+  /// MOUSE_OVER_LINK: ⌘ ホバー中のリンク URL 通知。
+  /// `v.url` は libghostty のローカル Arena 確保でコールバック終了と同時に解放されるため、
+  /// コールバック内で同期的にバイト列を複製し、対象 surface の世代番号と共に main へ反映する。
+  private func handleMouseOverLink(_ action: ghostty_action_s, target: ghostty_target_s) -> Bool {
+    guard let surf = surface(of: target) else { return true }
+    let v = action.action.mouse_over_link
+    let url: String?
+    if let ptr = v.url, v.len > 0 {
+      // 不正な UTF-8 バイトで URL 全体を捨てず、埋込 NUL も保持するため損失許容デコードを使う。
+      // swiftlint:disable:next optional_data_string_conversion
+      url = String(decoding: UnsafeRawBufferPointer(start: ptr, count: Int(v.len)), as: UTF8.self)
+    } else {
+      url = nil
+    }
+    let generation: UInt64? =
+      Thread.isMainThread ? MainActor.assumeIsolated { view(for: surf)?.hoverLinkGeneration } : nil
+    DispatchQueue.main.async { [weak self] in
+      self?.view(for: surf)?.applyHoveredLink(url, generation: generation)
     }
     return true
   }

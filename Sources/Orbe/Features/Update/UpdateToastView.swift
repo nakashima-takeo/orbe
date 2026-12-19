@@ -7,6 +7,7 @@ import SwiftUI
 /// ✕・「今すぐ再起動」・「変更内容」（シートが開けば情報の受け取りが成立）のいずれか。
 /// ✕ も放置も同じ結果（終了時適用）——「今すぐ再起動」は近道であって義務ではない。
 struct UpdateToastView: View {
+  static let cardWidth: CGFloat = 340
   let state: UpdateState
   @Environment(\.localization) private var l10n
 
@@ -65,7 +66,7 @@ struct UpdateToastView: View {
       .padding(.top, Theme.Space.beat + 1)
       .padding(.horizontal, Theme.Space.beat + 2)
       .padding(.bottom, Theme.Space.bar - 1)
-      .frame(width: 340, alignment: .leading)
+      .frame(width: Self.cardWidth, alignment: .leading)
     }
   }
 

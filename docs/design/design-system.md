@@ -6,7 +6,7 @@ updated: 2026-12-19
 
 # Orbe デザインシステム
 
-> ステータス: v0.34.0 · 2026-12-18
+> ステータス: v0.35.0 · 2026-12-19
 > 値の正（SSOT）: chrome/semantic は `Sources/Orbe/DesignSystem/DesignTokens.swift`（機械可読ミラー `docs/design/tokens.json`）／ 識別色（端末 ANSI 16 色・chrome 共有アンカー）は `Sources/Orbe/DesignSystem/OrbePalette.swift`（端末 conf を生成し、chrome アンカーへ定数を供給）／ worktree 識別色 48 色（24 色相 × 2 トーン）を dark / light 別に持つ表は `Sources/Orbe/DesignSystem/WorktreePalette.swift`（`scripts/gen-worktree-palette.py` が oklch から生成・手で編集しない）。
 > ガラス質感・elevation・glow は `Sources/Orbe/DesignSystem/DesignTokens+Glass.swift` が所有（本書は再定義しない）。
 > エディター面のトークン（`editor.*` / `diff.*` / `syntax.*` / `type.editor*` / `layout.editor*` / `opacity.editor*` / `stroke.editor*` / `editorSlider*` `editorScrollbar*`）は `Sources/Orbe/DesignSystem/DesignTokens+Editor.swift` が所有。ただし PR のパネル・PR の概要・PR のコメントの色・字・寸法・モーション（§5 の PR panel・PR overview・PR comments・PR bar parts・PR review popup が使うものと、§2.3 の type の `editorPr…` の行・`motion.editorPrThreadHighlight`）は `Sources/Orbe/DesignSystem/DesignTokens+PullRequest.swift` が所有。上のバーの共通の部品（§5 の Editor bar の札・アイコンのボタン・右端の主な操作のボタン）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorBar.swift`、上のバーの右下の置き場（§5 の Editor dock）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorDock.swift`、1 行の入力欄の枠（§5 の Field frame）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorField.swift`、面の中の確認（§5 の Editor confirm）の字と寸法は `Sources/Orbe/DesignSystem/DesignTokens+EditorConfirm.swift`（幕の色 `editor.confirmVeil` は `DesignTokens+Editor.swift`）、Changes の上のバーの部品とコミットのポップアップ（§5 の Changes bar parts・Commit popup）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorCommit.swift`、ソース管理パネル・区分の一覧の先頭の帯・変更タブ下部の未 push コミット（§5 の Source control panel。§2.3 の type の `editorScm…` の行）の字・寸法・不透明度は `Sources/Orbe/DesignSystem/DesignTokens+SourceControl.swift`、コミット一覧・コミット概要（§5 の Commit list・Commit overview。`editorCommitList…`・`editorCommitOverview…`・`color.editor.commitOverviewCardBorder`）の色・字・寸法・不透明度は `Sources/Orbe/DesignSystem/DesignTokens+Commit.swift`、差分のファイルの見出し（§5 の Diff file header）の字・寸法・不透明度・見出し状態色は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiffHeader.swift`、diff の本体・畳んだ未変更行の帯・3 層差分の重なりステップ見出し・操作ガター・変更行選択と選択バナー（§5 の Diff body・Diff fold band・Diff selection banner）の字・寸法・不透明度・各状態色は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiff.swift` が所有（基本の diff 色は `DesignTokens+Editor.swift`）。
@@ -203,6 +203,8 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `tint.done` | `rgba(130,216,148,.12)` | `rgba(39,154,77,.12)` | done |
 | `tint.success` | `rgba(133,173,255,.12)` | `rgba(31,102,201,.12)` | 成功の札の地（clean の merged PR 等。文字が `success` なので地も同じ色から作る） |
 | `tint.red` | `rgba(209,105,105,.14)` | `rgba(180,20,74,.14)` | エラー |
+| `tint.conflict` | `rgba(226,205,109,.14)` | `rgba(177,123,0,.13)` | 注意色（`conflict`）の淡塗り（端末リンクホバーの `\u{XXXX}` 強調等） |
+| `conflictBorder` | `rgba(226,205,109,.40)` | `rgba(177,123,0,.35)` | 注意状態の 1px 枠（端末リンクホバーの危険文字混入時） |
 | `smallPillFill` | `rgba(255,255,255,.04)` | `rgba(58,49,81,.06)` | ⌘⇧S 等のキーバッジ地 |
 | `plainPillFill` | `rgba(255,255,255,.06)` | `rgba(58,49,81,.08)` | 事実だけを述べる無色チップ地（worktree パレットの掃除の `[gone]` / `prunable`） |
 | `railFill` | `rgba(10,8,14,.24)` | `rgba(58,49,81,.032)` | worktree パレットの 2 ペインのカードの左レールの地（右ペインより一段沈める） |
@@ -450,6 +452,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 - **Palette セクション見出し**: パレット一覧の区分見出し行（`sectionHeader`）。`type.sectionLabel`（9.5pt mono。カテゴリ見出しは大文字化、ファイル名等は元の大小文字を維持）・字間 `tracking.label`（1）・`text.muted`・選択不可（↑↓・⌘↑↓ で飛び越える）。padding 上 4（先頭行）/ 10（2 番目以降）・下 2・左右 10。
 - **Button**: primary（主 CTA）＝塗り `accent.primary`・文字 `on.accent`・radius `md`。secondary＝塗りなし・文字 `accent.primary`・枠 1px `surface.1`・hover で `hoverFill`。disabled＝`Opacity.disabled`。
 - **Search field**（端末のスクロールバック検索のバー）: 外枠＝`bg.sunken`＋1px `surface.1`＋radius `md`。focus＝リング `accent.focus`。no-match＝`danger`。件数＝`captionDigit`。
+- **端末リンクホバーチップ**（→ [terminal/links](../spec/terminal/links.md#⌘-ホバー時の-url-プレビュー)）: 器は `GlassPanel(.popup)`（角丸 7・elevation `subtle`・外 inset `Space.step` 8・内 padding 上下 4・左右 9・先頭グリフなし）。通常枠は `Glass.border(.popup)`、不可視・制御文字混入時は `conflictBorder`。字は `type.codeSmall`（主部 `text.primary`・副部 `text.secondary`・スキーム等 `text.muted`）、危険文字は `\u{XXXX}` へ変換して `type.caption` の `conflict` 文字＋`tint.conflict` 矩形塗りで二重符号化する（LTR 固定）。出現・退避・消去は `Motion.instant`（0ms）とし、完全非対話（`hitTest == nil`・`acceptsFirstResponder == false`）とする。
 - **Field frame**（エディター面の 1 行の入力欄の枠。ツリーの絞り込みの欄・上のバーのファイル内検索の欄・検索パネルの入力欄が使う）: 左から虫眼鏡（`layout.editorFieldGlyph` 14・stroke 1.4・`editor.muted`）・中身・右の添え物（件数やオプションのボタン。無くてよい）を間 `layout.editorFieldGap` 6 で並べ、padding 0 `layout.editorFieldPadTrailing` 4 0 `layout.editorFieldPadLeading` 8。高さは使う側が決める（26 か 28）。地 `surfaceInk` `opacity.editorFieldFill` .055・radius `layout.editorFieldRadius` 7。フォーカスがある間は内側に `accent.primary` `opacity.editorFieldFocus` .55 の枠（`layout.editorFieldFocusStroke` 1.5）。入力・フォーカスの持ち方・キーは使う側が持つ。
 - **Focus / active tab**: アクティブタブの端末は 2px 内側リング `accent.focus`。カーソル点滅と併走。
 - **Onboarding**: waiting＝`text.muted`。installing＝スピナー（`accent.primary`）。done＝`✓` `success`。failed＝`✗` `danger`＋再試行 secondary。skipped＝`text.muted`・取り消し線。

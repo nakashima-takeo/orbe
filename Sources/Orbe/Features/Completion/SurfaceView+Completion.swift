@@ -63,6 +63,7 @@ extension SurfaceView {
           self.addSubview(controller)
           self.completion = controller
         }
+        self.clearHoveredLink()
         controller.update(
           buffer: buffer, result: result, replaceStart: start, replaceEnd: cur)
         self.positionCompletion(controller)

@@ -34,7 +34,10 @@ final class SurfaceView: NSView {
   /// 見せた最初のフレームに最新の描画結果を出すため。
   var wantsRendering = false {
     didSet {
-      if wantsRendering != oldValue { syncOcclusion() }
+      if wantsRendering != oldValue {
+        if !wantsRendering { clearHoveredLink() }
+        syncOcclusion()
+      }
     }
   }
   /// 所属 window の通知購読（occlusion・key の得失）。viewDidMoveToWindow で付け替える。
@@ -92,6 +95,7 @@ final class SurfaceView: NSView {
 
   /// 任意位置へスクロールさせる（NSScrollView ラップ層のドラッグから呼ぶ）。
   func scrollToRow(_ row: Int) {
+    clearHoveredLink()
     surfaceBinding("scroll_to_row:\(row)")
   }
 
@@ -120,6 +124,7 @@ final class SurfaceView: NSView {
     super.viewDidMoveToWindow()
     rewireWindowObservers()
     guard let win = window else {
+      teardownLinkHover()
       syncOcclusion()  // デタッチ（WS 切替）。不可視を送って描画を止める。
       // 祖先ごと外されると AppKit は resignFirstResponder を呼ばずに first responder を窓へ移すので、ここで導き直す。
       syncFocus()
@@ -144,14 +149,20 @@ final class SurfaceView: NSView {
     windowObservers = [
       center.addObserver(
         forName: NSWindow.didChangeOcclusionStateNotification, object: win, queue: .main
-      ) { [weak self] _ in self?.syncOcclusion() }
+      ) { [weak self] _ in self?.syncOcclusion() },
+      center.addObserver(
+        forName: NSWindow.didBecomeKeyNotification, object: win, queue: .main
+      ) { [weak self] _ in self?.syncFocus() },
+      center.addObserver(
+        forName: NSWindow.didResignKeyNotification, object: win, queue: .main
+      ) { [weak self] _ in
+        self?.syncFocus()
+        self?.clearHoveredLink()
+      },
+      center.addObserver(
+        forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+      ) { [weak self] _ in self?.clearHoveredLink() },
     ]
-    for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-      windowObservers.append(
-        center.addObserver(forName: name, object: win, queue: .main) { [weak self] _ in
-          self?.syncFocus()
-        })
-    }
   }
 
   /// surface を生成する（初回の window 参加時に一度だけ）。
@@ -260,9 +271,15 @@ final class SurfaceView: NSView {
     ghostty_surface_set_size(surface, px.width, px.height)
   }
 
+  override func viewDidHide() {
+    super.viewDidHide()
+    clearHoveredLink()
+  }
+
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
     updateSize()
+    updateLinkHoverViewportSize()
   }
 
   override func viewDidChangeBackingProperties() {
@@ -298,6 +315,7 @@ final class SurfaceView: NSView {
   override func resignFirstResponder() -> Bool {
     // この最中は window.firstResponder がまだ自分なので、導かずに false を送る。
     setSurfaceFocus(false)
+    clearHoveredLink()
     return super.resignFirstResponder()
   }
 
@@ -339,6 +357,11 @@ final class SurfaceView: NSView {
   var searchBar: SearchBar?
   var searchSelected: Int?
   var searchTotal: Int?
+
+  // MARK: - リンクホバープレビュー（メソッド実体は SurfaceView+LinkHover.swift）
+
+  var linkHover: LinkHoverOverlay?
+  var hoverLinkGeneration: UInt64 = 0
 
   // MARK: - 補完ドロップダウン（メソッド実体は SurfaceView+Completion.swift）
 

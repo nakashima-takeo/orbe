@@ -122,8 +122,7 @@ struct UntrustedLink {
   }
 
   /// ダイアログに出す 1 行文字列。file の confirm は開く実体（`..`・symlink 解決後）のパス、それ以外は
-  /// 元の文字列（block ではその理由——別ホスト・query 等——が見えるように）。Orbe はリンクのホバー表示を
-  /// 持たないので、これが真の対象を人に見せる唯一の場所。
+  /// 元の文字列（block ではその理由——別ホスト・query 等——が見えるように）。
   func displayString(for decision: Decision) -> String {
     if case .confirm(let url) = decision, url.isFileURL { return Self.visualized(url.path) }
     return Self.visualized(raw)
@@ -136,13 +135,18 @@ struct UntrustedLink {
     return Self.visualized((Self.canonicalFileURL(url) ?? url.standardizedFileURL).path)
   }
 
+  /// 危険文字 1 スカラーを `\u{XXXX}` 表記へ変換する（ホバープレビューと確認ダイアログの単一ソース）。
+  static func escapeUnsafe(_ scalar: Unicode.Scalar) -> String {
+    String(format: "\\u{%04X}", scalar.value)
+  }
+
   /// 不可視文字を `\u{XXXX}` に可視化する。
   private static func visualized(_ text: String) -> String {
     var result = ""
     result.unicodeScalars.reserveCapacity(text.unicodeScalars.count)
     for scalar in text.unicodeScalars {
       if isUnsafeCharacter(scalar) {
-        result += String(format: "\\u{%04X}", scalar.value)
+        result += escapeUnsafe(scalar)
       } else {
         result.unicodeScalars.append(scalar)
       }

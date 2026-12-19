@@ -54,8 +54,9 @@ extension Theme {
   }
 
   /// elevation の階層。panel=大型フローティング / popup=端末上の小ポップアップ /
-  /// help=ヘルプモーダル（geometry は panel と同じ 0 20 60、濃度だけ design 値 .6/.24 で深い）。
-  enum ElevationLevel { case panel, popup, help }
+  /// help=ヘルプモーダル（geometry は panel と同じ 0 20 60、濃度だけ design 値 .6/.24 で深い） /
+  /// subtle=端末リンクホバー等の控えめな浮遊チップ。
+  enum ElevationLevel { case panel, popup, help, subtle }
 
   // MARK: - 生成ヘルパ（`DesignTokens.swift` の private ヘルパは参照不可なので自前で持つ）
 
@@ -100,9 +101,10 @@ private struct ElevationModifier: ViewModifier {
   private var spec: Spec {
     let shadowTint = Color(.sRGB, red: 90 / 255, green: 70 / 255, blue: 150 / 255, opacity: 1)
     // CSS box-shadow → radius = blur / 2（`--shadow-panel` / `--shadow-popup` / help panelShadow）:
-    //   panel dark  0 20 60 rgba(0,0,0,.5)     / panel light 0 20 60 rgba(90,70,150,.22)
-    //   popup dark  0 16 48 rgba(0,0,0,.55)    / popup light 0 16 48 rgba(90,70,150,.20)
-    //   help  dark  0 20 60 rgba(0,0,0,.6)     / help  light 0 20 60 rgba(90,70,150,.24)
+    //   panel  dark  0 20 60 rgba(0,0,0,.5)     / panel  light 0 20 60 rgba(90,70,150,.22)
+    //   popup  dark  0 16 48 rgba(0,0,0,.55)    / popup  light 0 16 48 rgba(90,70,150,.20)
+    //   help   dark  0 20 60 rgba(0,0,0,.6)     / help   light 0 20 60 rgba(90,70,150,.24)
+    //   subtle dark  0  4 16 rgba(0,0,0,.36)    / subtle light 0  4 14 rgba(90,70,150,.13)
     switch (level, scheme) {
     case (.panel, .dark): return Spec(color: .black.opacity(0.5), radius: 30, y: 20)
     case (.panel, _): return Spec(color: shadowTint.opacity(0.22), radius: 30, y: 20)
@@ -110,6 +112,8 @@ private struct ElevationModifier: ViewModifier {
     case (.popup, _): return Spec(color: shadowTint.opacity(0.20), radius: 24, y: 16)
     case (.help, .dark): return Spec(color: .black.opacity(0.6), radius: 30, y: 20)
     case (.help, _): return Spec(color: shadowTint.opacity(0.24), radius: 30, y: 20)
+    case (.subtle, .dark): return Spec(color: .black.opacity(0.36), radius: 8, y: 4)
+    case (.subtle, _): return Spec(color: shadowTint.opacity(0.13), radius: 7, y: 4)
     }
   }
 }

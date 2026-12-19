@@ -246,6 +246,11 @@ final class WindowController: NSObject, NSWindowDelegate {
       guard let self, self.model.overlay != .none else { return nil }
       return self.model.content
     }
+    window.onFlagsChanged = { [weak self] event in
+      if !event.modifierFlags.contains(.command) {
+        self?.activeTab?.terminalBody?.surface.clearHoveredLink()
+      }
+    }
   }
 
   /// ⌥ だけの長押しの判定へ、成立の条件と成立・終わりの知らせ先を配線する。

@@ -10,6 +10,11 @@ import SwiftUI
 /// `onKeyPress` で限定捕捉、閉じる＝Esc。focus は `@FocusState`＋model のトークン。
 /// 公開 API は AppKit のまま維持し、配線（`SurfaceView+Search`）は不変。
 final class SearchBar: NSView {
+  /// 検索バー本体の固定幅（入力欄固定幅＋左右パディング）。
+  static let barWidth: CGFloat = SearchField.fieldWidth + Theme.Space.step * 2
+  /// 端末右端からの余白。
+  static let trailingInset: CGFloat = Theme.Space.bar
+
   private let model = SearchBarModel()
   private let host: NSHostingView<SearchField>
 
@@ -122,7 +127,7 @@ final class SearchBar: NSView {
 struct SearchField: View {
   /// コンテナ（ガラス枠）の固定幅。VS Code find widget 方式で件数の有無・桁数に依らず窓幅を一定に保つ。
   /// 入力欄は残り幅を埋める flex。最悪件数（EN "No matches"＝64pt）でも入力欄は 256-8-64≒184pt を保つ。
-  private static let fieldWidth: CGFloat = 256
+  static let fieldWidth: CGFloat = 256
 
   @Bindable var model: SearchBarModel
   /// 背景透過（既定は不透明＝preview は現行のガラスカード）。SearchBar が実ホルダーを渡す。

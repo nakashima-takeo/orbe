@@ -6,6 +6,7 @@ extension SurfaceView {
   /// 検索バーを表示（既出なら再フォーカス）。入力・次/前・終了を surface の
   /// search 系 binding action へ橋渡しする（検索本体は libghostty 側）。
   func showSearch() {
+    clearHoveredLink()
     if let bar = searchBar {
       bar.focusField()
       return
@@ -24,10 +25,11 @@ extension SurfaceView {
     bar.onClose = { [weak self] in self?.closeSearch() }
     addSubview(bar)
     NSLayoutConstraint.activate([
-      bar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-      bar.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+      bar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SearchBar.trailingInset),
+      bar.topAnchor.constraint(equalTo: topAnchor, constant: Theme.Space.bar),
     ])
     searchBar = bar
+    updateLinkHoverTopTrailingReserved()
     bar.focusField()
   }
 
@@ -37,6 +39,7 @@ extension SurfaceView {
     searchBar = nil
     searchSelected = nil
     searchTotal = nil
+    updateLinkHoverTopTrailingReserved()
     window?.makeFirstResponder(self)
   }
 
