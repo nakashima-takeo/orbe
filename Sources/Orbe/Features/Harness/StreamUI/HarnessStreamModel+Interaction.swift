@@ -26,6 +26,7 @@ extension HarnessStreamModel {
   struct RuntimeSyncBefore {
     let wasCanCompose: Bool
     let previousScreenMode: HarnessStreamScreenMode
+    let hadBanner: Bool
     let hadInquiries: Bool
     let previousActiveInquiryId: String?
     let wasOtherAvailable: Bool
@@ -35,6 +36,7 @@ extension HarnessStreamModel {
     RuntimeSyncBefore(
       wasCanCompose: canCompose,
       previousScreenMode: lastSyncedScreenMode,
+      hadBanner: lastSyncedHadBanner,
       hadInquiries: !inquiryDock.inquiries.isEmpty,
       previousActiveInquiryId: inquiryDock.activeInquiryId,
       wasOtherAvailable: inquiryDock.isOtherInputAvailable
@@ -59,7 +61,7 @@ extension HarnessStreamModel {
       hasRunningTurn = false
       isModelSwitching = false
       queuedHumanInputs = []
-      clearTransientHandoffError()
+      transientHandoffError = nil
     }
     syncApprovalPolicyRuntimeFlags()
     inquiryDock.sync(inquiries: isLive ? inquiries : [])
@@ -71,6 +73,7 @@ extension HarnessStreamModel {
   func finishRuntimeSync(from before: RuntimeSyncBefore) {
     reconcileFocusAfterRuntimeSync(from: before)
     lastSyncedScreenMode = screenMode
+    lastSyncedHadBanner = displayedBanner != nil
     actions.onStreamStateChanged()
   }
 
@@ -91,7 +94,7 @@ extension HarnessStreamModel {
     if before.previousScreenMode.isStatePanel, !screenMode.isStatePanel {
       focusCoordinator.evacuateOtherInStatePanel(in: hostView)
     }
-    if before.previousScreenMode.hasBanner, !screenMode.hasBanner {
+    if before.hadBanner, displayedBanner == nil {
       focusCoordinator.evacuateOtherInBanner(
         in: hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
         showsComposerInput: showsComposerInput)

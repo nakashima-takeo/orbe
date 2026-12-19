@@ -391,7 +391,7 @@ extension DesignFlowSnapshotTests {
     )
   }
 
-  private func harnessFlowStage(_ model: HarnessStreamModel) -> some View {
+  func harnessFlowStage(_ model: HarnessStreamModel) -> some View {
     HarnessTabScreenView(model: model)
       .environment(\.chromeTranslucency, ChromeTranslucency())
       .environment(\.localization, LocalizationStore(language: .ja))

@@ -169,7 +169,10 @@ extension HarnessStreamEntryMapper {
     case .switched:
       dot = .done
       main = safeCurrent ?? safeRequested ?? ""
-      note = .key(.harnessLogNoteModelSwitched)
+      note =
+        entry.trigger.map {
+          .joined(separator: " · ", [.key(.harnessLogNoteModelSwitched), .key($0.labelKey)])
+        } ?? .key(.harnessLogNoteModelSwitched)
     case .fallback:
       dot = .warning
       main = [safeRequested, safeCurrent].compactMap { $0 }.joined(separator: " → ")

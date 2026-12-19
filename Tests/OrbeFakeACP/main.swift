@@ -242,6 +242,10 @@ final class FakeACPServer {
       sendError(id: id, code: -32602, message: "unknown model: \(rawValue)")
       return
     }
+    guard resolved != config.rejectedModel else {
+      sendError(id: id, code: -32603, message: "model switch rejected: \(resolved)")
+      return
+    }
     stateLock.lock()
     session.model = resolved
     let mode = session.mode

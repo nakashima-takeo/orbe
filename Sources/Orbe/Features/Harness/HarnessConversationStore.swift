@@ -4,32 +4,6 @@ import Foundation
 /// 退避を次回起動の構造検査へ委ねる。
 @MainActor
 final class HarnessConversationStore {
-  struct SessionSyncItem {
-    let id: String
-    let seq: Int
-    let kind: HarnessAgentKind
-    let parentId: String?
-    let role: String?
-    let roleSource: HarnessRoleSource?
-    let model: String?
-    let agentSessionId: String
-    let startSeq: Int
-    let newEntries: [HarnessEntry]
-  }
-
-  struct ConversationSyncBatch {
-    let conversationId: String
-    let cwd: String
-    let workspaceId: UUID
-    let workspaceRootPath: String
-    let title: String
-    let createdAt: Date
-    let updatedAt: Date
-    let clearClosure: Bool
-    var approvalPolicy: HarnessApprovalPolicy = .auto
-    let sessions: [SessionSyncItem]
-  }
-
   private var database: HarnessConversationDatabase?
   private(set) var unavailableReason: String?
   let retention: HarnessConversationPersistence.Retention
@@ -347,7 +321,8 @@ extension HarnessConversationStore {
       .init(
         conversationId: conversationId, id: session.id, seq: session.seq, kind: session.kind,
         parentId: session.parentId, role: session.role, roleSource: session.roleSource,
-        model: session.model, agentSessionId: session.agentSessionId
+        model: session.model, agentSessionId: session.agentSessionId,
+        autoFallbackDisabled: session.autoFallbackDisabled
       ))
     if let parentId = session.parentId {
       guard
@@ -380,7 +355,9 @@ extension HarnessConversationStore {
       guard !session.id.isEmpty, seenIds.insert(session.id).inserted,
         session.seq >= 1, !session.agentSessionId.isEmpty,
         (session.id == "s1") == (session.parentId == nil),
-        session.parentId != session.id, session.startSeq >= 0
+        session.parentId != session.id, session.startSeq >= 0,
+        session.parentId != nil || !session.autoFallbackDisabled,
+        (session.role == nil) == (session.roleSource == nil), session.role?.isEmpty != true
       else {
         throw HarnessStoreError.invalidSyncBatch("セッション定義が不正です: \(session.id)")
       }

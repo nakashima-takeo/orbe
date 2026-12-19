@@ -169,7 +169,7 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertTrue(stream.isFreshFailure)
     guard case .stream(let banner?) = stream.screenMode else { return XCTFail("失敗バナーを出す") }
     XCTAssertEqual(banner.dismissAction, .returnToDraft)
-    XCTAssertEqual(banner.secondaryAction, .retryFreshSubmit)
+    XCTAssertEqual(banner.secondaryActions, [.retryFreshSubmit])
     XCTAssertEqual(stream.composer.draft, "未導入で送る依頼")
     XCTAssertEqual(stream.composer.programmaticTextSerial, serial, "入力欄へ再代入せず取り消し履歴を保つ")
 

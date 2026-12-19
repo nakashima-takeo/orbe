@@ -4,36 +4,13 @@ import XCTest
 
 @testable import Orbe
 
-/// 親ハンドオフに伴う会話 DB の契約（v2→v3 の無損失移行・`s1` に限る `kind` 更新・境界ログの復号検証）を守る。
+/// セッション内ハンドオフに伴う会話 DB の契約（全セッションの `kind` 更新・境界ログの復号検証）を守る。
 ///
-/// 壊れると何が起きるか: 既存会話 DB が退避されて履歴を失う、子の CLI 種別が親の切替で書き換わって再開先を誤る、
-/// 改ざんされた境界ログがそのまま復元される。
+/// 壊れると何が起きるか: 引き継いだ子の CLI 種別が保存されず再開先を誤る、改ざんされた境界ログがそのまま復元される。
 extension HarnessConversationStoreTests {
-  /// v2 の会話 DB を開くと退避せず v3 へ移行し、既存の会話・セッション・エントリをそのまま復元する。
-  func testV2ToV3MigrationPreservesDataAndBumpsUserVersion() throws {
-    let id = UUID().uuidString
-    do {
-      let store = openStore()
-      _ = seedConversation(in: store, id: id, title: "v2既存会話", children: [makeChildItem()])
-      store.close()
-    }
-    try rawDatabase().exec("PRAGMA user_version = 2;")
-
-    do {
-      let store = openStore()
-      defer { store.close() }
-      XCTAssertEqual(try quarantinedNames(), [], "v2→v3 移行で退避が発生しない")
-      let loaded = try store.loadConversation(id: id)
-      XCTAssertEqual(loaded.title, "v2既存会話")
-      XCTAssertEqual(loaded.sessions.map(\.kind), [.claude, .codex])
-      XCTAssertEqual(loaded.sessions.first?.entries, [.message(text: "hello")])
-    }
-    let version = try rawDatabase().select("PRAGMA user_version;", []) { $0.int64(at: 0) }
-    XCTAssertEqual(version, [3])
-  }
-
-  /// 再同期の UPSERT は `s1` の `kind` だけを更新し、子の `kind` は作成時の値を保つ。閉じた会話一覧も新しい親の CLI を示す。
-  func testUpsertUpdatesKindOnlyForRootSession() throws {
+  /// 再同期の UPSERT は親・子とも `kind`・モデル・エージェント側セッション ID を更新する（親子共通のハンドオフで
+  /// 子も CLI を替える）。閉じた会話一覧も新しい親の CLI を示す。
+  func testUpsertUpdatesKindForEverySession() throws {
     let store = openStore()
     defer { store.close() }
     let id = seedConversation(in: store, children: [makeChildItem(kind: .claude)])
@@ -47,13 +24,13 @@ extension HarnessConversationStoreTests {
             makeRootItem(
               kind: .codex, model: "fake-large", agentSessionId: "agent-codex", startSeq: 1,
               entries: [Self.parentHandoffEntry()]),
-            makeChildItem(kind: .agy, startSeq: 0),
+            makeChildItem(kind: .agy, model: "fake-small", agentSessionId: "agent-agy"),
           ])))
 
     let loaded = try store.loadConversation(id: id)
-    XCTAssertEqual(loaded.sessions.map(\.kind), [.codex, .claude])
-    XCTAssertEqual(loaded.sessions.first?.model, "fake-large")
-    XCTAssertEqual(loaded.sessions.first?.agentSessionId, "agent-codex")
+    XCTAssertEqual(loaded.sessions.map(\.kind), [.codex, .agy])
+    XCTAssertEqual(loaded.sessions.map(\.model), ["fake-large", "fake-small"])
+    XCTAssertEqual(loaded.sessions.map(\.agentSessionId), ["agent-codex", "agent-agy"])
     XCTAssertEqual(
       loaded.sessions.first?.entries, [.message(text: "hello"), Self.parentHandoffEntry()])
     XCTAssertEqual(try store.listConversations().first?.rootKind, .codex)

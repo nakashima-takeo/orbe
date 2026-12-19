@@ -45,13 +45,6 @@ extension HarnessSession {
     }
   }
 
-  func reconcile() {
-    guard pumpTask == nil, needsPumpStep() else { return }
-    pumpTask = Task { @MainActor [weak self] in
-      await self?.runPump()
-    }
-  }
-
   func failOpen(_ error: Error) {
     opening = false
     openCancelled = false
@@ -68,59 +61,7 @@ extension HarnessSession {
     continuation.resume()
   }
 
-  private func needsPumpStep() -> Bool {
-    if process == .ready, stopped || (connection?.hasExited ?? true) { return true }
-    if stopped { return false }
-    let switchingApproval = host?.isApprovalPolicySwitching ?? false
-    if process == .none, opening || (!isRoot && hasStartingInbox) { return true }
-    if process == .ready, !isModelSwitching, !isHandoffInProgress, !switchingApproval,
-      hasStartingInbox
-    {
-      return true
-    }
-    if process == .ready, !isRoot, !switchingApproval, waits.isEmpty { return true }
-    return false
-  }
-
-  private func runPump() async {
-    defer { pumpTask = nil }
-    while true {
-      if process == .ready, stopped || (connection?.hasExited ?? true) {
-        if isRoot, !stopped, let conn = connection, conn.hasExited {
-          let reason =
-            conn.ioQueue.sync { conn.exitReason }
-            ?? HarnessACPExitReason(cause: nil, exitCode: nil, signal: nil, stderrTail: "")
-          if reason.cause != .requested {
-            host?.onTopSessionExited(reason)
-            return
-          }
-        }
-        let exited = !stopped && (connection?.hasExited ?? false)
-        await releaseConnection(exited: exited)
-        continue
-      }
-      if stopped { return }
-      let switchingApproval = host?.isApprovalPolicySwitching ?? false
-      if process == .none, opening || (!isRoot && hasStartingInbox) {
-        await connectConnection()
-        continue
-      }
-      if process == .ready, !isModelSwitching, !isHandoffInProgress, !switchingApproval,
-        hasStartingInbox
-      {
-        guard await syncApprovalPolicyBeforeTurnIfNeeded() else { continue }
-        await runTurn()
-        continue
-      }
-      if process == .ready, !isRoot, !switchingApproval, waits.isEmpty {
-        await releaseConnection(exited: false)
-        continue
-      }
-      return
-    }
-  }
-
-  private struct PreparedConnection {
+  struct PreparedConnection {
     let role: HarnessRoleDefinition?
     let server: HarnessMCPServer
     let options: HarnessACPStartOptions
@@ -128,7 +69,7 @@ extension HarnessSession {
     let approvalPolicyRevision: UInt64
   }
 
-  private func connectConnection() async {
+  func connectConnection() async {
     guard let host, !stopped, !host.isClosing else {
       failOpen(HarnessHubError.hubClosed)
       return
@@ -181,10 +122,12 @@ extension HarnessSession {
     }
   }
 
-  private func prepareConnection(
+  /// `modelOverride` は休止中の子を別モデルで再開するときだけ指定する（モデルの適用が必須になる）。
+  func prepareConnection(
     host: HarnessSessionHost,
     resumed: Bool,
-    token: UInt64
+    token: UInt64,
+    modelOverride: String? = nil
   ) throws -> PreparedConnection {
     let roleDef = try resolveRoleForConnect(host: host, resumed: resumed)
     let command = try host.adapterLauncher(kind)
@@ -194,7 +137,9 @@ extension HarnessSession {
       relayBinaryPath: host.relayBinaryPath
     )
     let systemPrompt = host.contextProvider.composeSystemPrompt(kind: kind, role: roleDef)
-    let initialModel = resumed ? currentModel : requestedInitialModel
+    let initialModel = modelOverride ?? (resumed ? currentModel : requestedInitialModel)
+    let initialModelMode: HarnessACPInitialModelMode =
+      modelOverride != nil ? .required : (resumed ? .fallbackToCurrent : requestedInitialModelMode)
     let approvalPolicy = host.approvalPolicy
     let approvalPolicyRevision = host.approvalPolicyRevision
     let fallbackApprovalModes: [HarnessACPApprovalModeFallback] =
@@ -212,7 +157,7 @@ extension HarnessSession {
       systemPrompt: systemPrompt,
       mcpServers: [server.mcpServerSpec],
       initialModel: initialModel,
-      initialModelMode: resumed ? .fallbackToCurrent : requestedInitialModelMode,
+      initialModelMode: initialModelMode,
       preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
       fallbackApprovalModes: fallbackApprovalModes,
       resumeSessionId: agentSessionId,
@@ -225,14 +170,12 @@ extension HarnessSession {
     )
   }
 
-  private func resolveRoleForConnect(
+  /// 接続に使う役割定義（親と役割なしの子は `nil`）。
+  func resolveRoleForConnect(
     host: HarnessSessionHost,
     resumed: Bool
   ) throws -> HarnessRoleDefinition? {
-    guard !isRoot else { return nil }
-    guard let identity = roleIdentity else {
-      throw HarnessHubError.roleUnavailable("子セッション \(id) の役割情報がありません。")
-    }
+    guard !isRoot, let identity = roleIdentity else { return nil }
     if !resumed, let snapshot = initialRoleDefinition {
       return snapshot
     }
@@ -248,7 +191,7 @@ extension HarnessSession {
     }
   }
 
-  private func abortEstablishedConnection(
+  func abortEstablishedConnection(
     _ conn: HarnessACPConnection,
     server: HarnessMCPServer,
     token: UInt64,
@@ -267,7 +210,7 @@ extension HarnessSession {
     failOpen(error)
   }
 
-  private func completeConnection(
+  func completeConnection(
     _ conn: HarnessACPConnection,
     prepared: PreparedConnection,
     resumed: Bool,

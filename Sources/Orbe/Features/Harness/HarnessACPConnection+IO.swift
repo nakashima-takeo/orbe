@@ -5,7 +5,8 @@ extension HarnessACPConnection {
     ioQueue.sync { exitReason }
   }
 
-  func sendRequest(
+  /// 要求の書き込みを、呼び出し元の実行文脈から `await` で中断する前に `ioQueue` へ予約する（呼び出し順に書き込む）。
+  nonisolated(nonsending) func sendRequest(
     method: String,
     params: [String: HarnessJSONValue]
   ) async throws -> HarnessJSONValue {

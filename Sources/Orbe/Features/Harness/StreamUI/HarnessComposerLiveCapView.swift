@@ -47,6 +47,7 @@ struct HarnessComposerLiveCapView: View {
     case .active(.runningTool, _, _, _): .harnessLivePhaseRunningTool
     case .active(.streaming, _, _, _): .harnessLivePhaseStreaming
     case .active(.waitingChild, _, _, _), .waitingChildren: .harnessLivePhaseWaitingChildren
+    case .active(.waitingRecovery, _, _, _): .harnessLivePhaseWaitingRecovery
     case .backgroundWorking: .harnessLivePhaseBackgroundWorking
     }
   }
@@ -90,6 +91,7 @@ struct HarnessComposerLiveCapView: View {
     case .runningTool: .harnessLiveDetailRunningTool
     case .streaming: .harnessLiveDetailStreaming
     case .waitingChild: .harnessLiveDetailWaitingChildren
+    case .waitingRecovery: .harnessLiveDetailWaitingRecovery
     case .idle, .waitingResponse, .completed: .harnessLiveDetailWaitingResponse
     }
   }
@@ -178,6 +180,7 @@ private struct HarnessLiveChildChip: View {
     case .streaming: .harnessLivePhaseStreaming
     case .connecting: .harnessLivePhaseConnecting
     case .waitingChild: .harnessLivePhaseWaitingChildren
+    case .waitingRecovery: .harnessLivePhaseWaitingRecovery
     case .idle, .waitingResponse, .completed: .harnessLivePhaseWaitingResponse
     }
   }

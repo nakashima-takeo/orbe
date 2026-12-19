@@ -1,0 +1,57 @@
+import Foundation
+
+/// 会話 DB への増分同期の入力（会話 1 件と、その全セッションの未書き込みエントリ）。
+extension HarnessConversationStore {
+  struct SessionSyncItem {
+    let id: String
+    let seq: Int
+    let kind: HarnessAgentKind
+    let parentId: String?
+    let role: String?
+    let roleSource: HarnessRoleSource?
+    let model: String?
+    let agentSessionId: String
+    let autoFallbackDisabled: Bool
+    let startSeq: Int
+    let newEntries: [HarnessEntry]
+
+    init(
+      id: String,
+      seq: Int,
+      kind: HarnessAgentKind,
+      parentId: String?,
+      role: String?,
+      roleSource: HarnessRoleSource?,
+      model: String?,
+      agentSessionId: String,
+      autoFallbackDisabled: Bool = false,
+      startSeq: Int,
+      newEntries: [HarnessEntry]
+    ) {
+      self.id = id
+      self.seq = seq
+      self.kind = kind
+      self.parentId = parentId
+      self.role = role
+      self.roleSource = roleSource
+      self.model = model
+      self.agentSessionId = agentSessionId
+      self.autoFallbackDisabled = autoFallbackDisabled
+      self.startSeq = startSeq
+      self.newEntries = newEntries
+    }
+  }
+
+  struct ConversationSyncBatch {
+    let conversationId: String
+    let cwd: String
+    let workspaceId: UUID
+    let workspaceRootPath: String
+    let title: String
+    let createdAt: Date
+    let updatedAt: Date
+    let clearClosure: Bool
+    var approvalPolicy: HarnessApprovalPolicy = .auto
+    let sessions: [SessionSyncItem]
+  }
+}

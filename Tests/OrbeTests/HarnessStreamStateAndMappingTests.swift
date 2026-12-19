@@ -164,7 +164,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
   ) -> HarnessStreamBanner {
     HarnessStreamBanner(
       tone: tone, isConnecting: false, message: message, primaryAction: primary,
-      secondaryAction: secondary, dismissAction: .returnToDraft)
+      secondaryActions: [secondary], dismissAction: .returnToDraft)
   }
 
   private func verifySavedStatesAndConnectingPriority(
@@ -190,7 +190,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       .stream(
         banner: HarnessStreamBanner(
           tone: .neutral, isConnecting: false, message: .key(.harnessBannerSavedDisconnected),
-          primaryAction: .reconnect, secondaryAction: nil)))
+          primaryAction: .reconnect, secondaryActions: [])))
     XCTAssertEqual(model.displayedItems.count, 1, "未接続でも保存済みログを閲覧できる")
     XCTAssertEqual(model.approvalPolicy, .ask, ".saved 経路から保存済み承認ポリシーを投影する")
 
@@ -200,7 +200,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       .stream(
         banner: HarnessStreamBanner(
           tone: .warning, isConnecting: false, message: .key(.harnessBannerAdapterMissingAll),
-          primaryAction: .configureAdapter(nil), secondaryAction: .retryConnect)))
+          primaryAction: .configureAdapter(nil), secondaryActions: [.retryConnect])))
 
     body.applySavedConversation(saved, failure: .adapterNotInstalled(.agy))
     XCTAssertEqual(
@@ -209,7 +209,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
         banner: HarnessStreamBanner(
           tone: .warning, isConnecting: false,
           message: .formatString(.harnessBannerAdapterMissingKind, "agy"),
-          primaryAction: .configureAdapter(.agy), secondaryAction: .retryConnect)))
+          primaryAction: .configureAdapter(.agy), secondaryActions: [.retryConnect])))
 
     verifySavedAdapterSetupBanner(saved: saved, body: body, model: model)
 
@@ -220,7 +220,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
         banner: HarnessStreamBanner(
           tone: .danger, isConnecting: false,
           message: .formatString(.harnessBannerResumeFailed, "再開エラー"),
-          primaryAction: .retryConnect, secondaryAction: nil)))
+          primaryAction: .retryConnect, secondaryActions: [])))
 
     body.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
     XCTAssertEqual(
@@ -228,7 +228,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       .stream(
         banner: HarnessStreamBanner(
           tone: .neutral, isConnecting: true, message: .key(.harnessBannerResuming),
-          primaryAction: nil, secondaryAction: nil)),
+          primaryAction: nil, secondaryActions: [])),
       "saved でも isConnecting 中は失敗より再開中バナーを優先する")
     body.cancelResumeTask()
   }
@@ -320,7 +320,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       .stream(
         banner: HarnessStreamBanner(
           tone: .warning, isConnecting: false, message: .adapterError(.missingNodeRuntime(.claude)),
-          primaryAction: .configureAdapter(.claude), secondaryAction: .retryConnect)))
+          primaryAction: .configureAdapter(.claude), secondaryActions: [.retryConnect])))
 
     // 解決経路で発生しない導入専用エラーや I/O 失敗は .adapterSetupRequired ではなく .other に留める。
     for nonSetup in [

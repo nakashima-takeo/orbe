@@ -151,11 +151,12 @@ enum HarnessTurnSpineBuilder {
     if isWaiting { return .waiting(count: max(1, scoped)) }
     let isRunning =
       stats.hasRunningWorkGroup || live.hasPendingItems || state == .working
-      || state == .waitingChild || state == .waitingParent
+      || state == .waitingChild || state == .waitingParent || state == .waitingRecovery
       || (state == .connecting && record.terminalState == .none)
     guard isRunning else { return nil }
     switch state {
     case .waitingParent: return .running(.waitingParent)
+    case .waitingRecovery: return .running(.waitingRecovery)
     case .waitingChild: return .running(.waitingChild)
     default: return .running(.running)
     }

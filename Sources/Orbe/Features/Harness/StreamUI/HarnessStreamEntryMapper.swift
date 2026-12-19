@@ -1,6 +1,6 @@
 import Foundation
 
-/// 確定履歴（24 種）および進行中エントリ（3 種）をストリーム表示アイテムへ変換し、連続する作業ステップを作業グループへ畳む純関数群。
+/// 確定履歴（25 種）および進行中エントリ（3 種）をストリーム表示アイテムへ変換し、連続する作業ステップを作業グループへ畳む純関数群。
 enum HarnessStreamEntryMapper {
   static let maxBodyBlocks = 16
   static let maxBodyTextBytes = 64 * 1024
@@ -16,6 +16,10 @@ enum HarnessStreamEntryMapper {
     let markdownBlocks: (String) -> [PrCommentBlock]
     let diffResult: (String?, String) -> HarnessDiffResult
     var sessionKind: HarnessAgentKind?
+    /// 表示中セッションの役割（役割なしの子・親は `nil`）。
+    var sessionRole: String?
+    /// 表示中セッションが利用枠の回復を待っている。
+    var isWaitingRecovery = false
   }
 
   struct CommittedProjection {
@@ -33,45 +37,6 @@ enum HarnessStreamEntryMapper {
 
     /// 進行中由来のアイテムへ付ける所属ターン番号（確定末尾の最終ターン）。
     var lastTurnIndex: Int? { turnAnchorIDs.isEmpty ? nil : turnAnchorIDs.count - 1 }
-  }
-
-  struct GroupDeliveryRecord {
-    let index: Int
-    let children: Set<String>
-  }
-
-  struct ScanInfo {
-    let firstConnectedIndex: Int?
-    let groupDeliveries: [String: [GroupDeliveryRecord]]
-    let groupDiscardIndices: [Int]
-    let latestGroupHeldIndex: [String: Int]
-    let latestGroupMembershipByChild: [String: Int]
-    let latestAskParentIndex: Int?
-    let latestChildQuestionIdByChild: [String: String]
-    let firstHandoffFromKind: HarnessAgentKind?
-
-    func hasGroupDiscard(after index: Int) -> Bool {
-      groupDiscardIndices.contains { $0 > index }
-    }
-
-    func nextGroupDiscard(after index: Int) -> Int {
-      groupDiscardIndices.first { $0 > index } ?? Int.max
-    }
-
-    func hasLaterGroupDelivery(group: String, after index: Int) -> Bool {
-      let limit = nextGroupDiscard(after: index)
-      guard let records = groupDeliveries[group] else { return false }
-      return records.contains { $0.index > index && $0.index < limit }
-    }
-
-    func hasLaterGroupDelivery(group: String, forChild childId: String, after index: Int) -> Bool {
-      let limit = nextGroupDiscard(after: index)
-      guard let records = groupDeliveries[group] else { return false }
-      guard let nextDelivery = records.first(where: { $0.index > index && $0.index < limit }) else {
-        return false
-      }
-      return nextDelivery.children.contains(childId)
-    }
   }
 
   struct EntryCursor {
@@ -138,62 +103,6 @@ enum HarnessStreamEntryMapper {
     )
   }
 
-  private static func scanEntries(_ entries: [HarnessEntry], isRootSession: Bool) -> ScanInfo {
-    var firstConnected: Int?
-    var deliveriesByGroup: [String: [GroupDeliveryRecord]] = [:]
-    var discardIndices: [Int] = []
-    var latestHeldByGroup: [String: Int] = [:]
-    var latestMembership: [String: Int] = [:]
-    var latestAskParent: Int?
-    var latestChildQuestions: [String: String] = [:]
-    var firstHandoffFromKind: HarnessAgentKind?
-
-    for (index, entry) in entries.enumerated() {
-      switch entry {
-      case .connected:
-        if firstConnected == nil { firstConnected = index }
-      case .parentHandoff(let handoff):
-        if firstHandoffFromKind == nil { firstHandoffFromKind = handoff.fromKind }
-      case .groupDelivered(let group, let children):
-        deliveriesByGroup[group, default: []].append(
-          GroupDeliveryRecord(index: index, children: Set(children)))
-      case .groupHeld(let group, _):
-        latestHeldByGroup[group] = index
-      case .agentStarted(let info) where info.group != nil:
-        latestMembership[info.child] = index
-      case .agentResumed(let child, _, let group):
-        latestChildQuestions.removeValue(forKey: child)
-        if group != nil { latestMembership[child] = index }
-      case .askParentAccepted:
-        latestAskParent = index
-      case .delivered(let items):
-        for (subIndex, item) in items.enumerated() where item.kind == .childQuestion {
-          if let childId = HarnessMessages.extractLeadingSessionId(from: item.summary) {
-            latestChildQuestions[childId] = "c-\(index)-\(subIndex)"
-          }
-        }
-      case .cancelled:
-        discardIndices.append(index)
-      case .outcome(.cancelled):
-        discardIndices.append(index)
-      case .outcome(.failed) where !isRootSession:
-        discardIndices.append(index)
-      default:
-        break
-      }
-    }
-    return ScanInfo(
-      firstConnectedIndex: firstConnected,
-      groupDeliveries: deliveriesByGroup,
-      groupDiscardIndices: discardIndices,
-      latestGroupHeldIndex: latestHeldByGroup,
-      latestGroupMembershipByChild: latestMembership,
-      latestAskParentIndex: latestAskParent,
-      latestChildQuestionIdByChild: latestChildQuestions,
-      firstHandoffFromKind: firstHandoffFromKind
-    )
-  }
-
   @MainActor
   private static func mapEntry(
     _ entry: HarnessEntry,
@@ -241,8 +150,8 @@ enum HarnessStreamEntryMapper {
             child: child, childKind: kind, group: group, cursor: cursor, context: context))
       ])
     case .askParentAccepted, .askUserAccepted, .userAnswered, .toolRejected, .groupHeld,
-      .groupDelivered, .model, .approvalPolicy, .parentHandoff, .deadlock, .outcome, .cancelled,
-      .connected, .released, .undelivered:
+      .groupDelivered, .model, .approvalPolicy, .parentHandoff, .fallbackExhausted, .deadlock,
+      .outcome, .cancelled, .connected, .released, .undelivered:
       return .pieces(mapSystemLogEntry(entry, id: baseId, at: index, scan: scan, context: context))
     }
   }
@@ -286,6 +195,13 @@ enum HarnessStreamEntryMapper {
           id: id, isTurnAnchor: false,
           kind: .parentHandoff(mapParentHandoff(id: id, entry: handoff, context: context)))
       ]
+    case .fallbackExhausted(let exhausted):
+      let waiting = scan.openRecoveryWaitIndex == index && context.isWaitingRecovery
+      return [
+        .log(
+          mapFallbackExhausted(
+            id: id, mode: exhausted.mode, detail: exhausted.detail, isWaiting: waiting))
+      ]
     case .deadlock(let waitingChildren):
       return [.log(mapDeadlock(id: id, waitingChildren: waitingChildren, context: context))]
     case .outcome(let outcome):
@@ -318,34 +234,6 @@ enum HarnessStreamEntryMapper {
       return .working
     }
     return .idle
-  }
-}
-
-extension HarnessStreamEntryMapper {
-  static func mapParentHandoff(
-    id: String,
-    entry: HarnessParentHandoffEntry,
-    context: Context
-  ) -> HarnessParentHandoffItem {
-    HarnessParentHandoffItem(
-      id: id,
-      fromPair: .modelPair(kind: entry.fromKind, model: entry.fromModel),
-      toPair: .modelPair(kind: entry.toKind, model: entry.toModel),
-      recentTurnCount: entry.recentTurnCount,
-      changedFiles: entry.changedFiles.map {
-        HarnessHandoffChangedFile(
-          path: HarnessTextSanitizer.sanitizeTitle($0.path, limit: 240),
-          addedLines: $0.addedLines, removedLines: $0.removedLines)
-      },
-      totalChangedFileCount: entry.totalChangedFileCount,
-      resumableChildren: entry.resumableChildren.map {
-        HarnessParentHandoffChildItem(
-          id: $0.id, role: HarnessTextSanitizer.sanitizeTitle($0.role, limit: 80),
-          modelPair: .modelPair(kind: $0.kind, model: $0.model),
-          canOpen: context.sessionsById[$0.id] != nil)
-      },
-      totalResumableChildCount: entry.totalResumableChildCount
-    )
   }
 }
 

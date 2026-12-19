@@ -52,6 +52,7 @@ extension HarnessConversationDatabase {
       role_source TEXT CHECK (role_source IN ('user', 'repository')),
       model TEXT,
       agent_session_id TEXT NOT NULL CHECK (length(agent_session_id) > 0),
+      auto_fallback_disabled INTEGER NOT NULL DEFAULT 0 CHECK (auto_fallback_disabled IN (0, 1)),
       PRIMARY KEY (conversation_id, id),
       UNIQUE (conversation_id, seq),
       FOREIGN KEY (conversation_id, parent_id)
@@ -62,11 +63,13 @@ extension HarnessConversationDatabase {
         (parent_id IS NULL AND role IS NULL AND role_source IS NULL)
         OR (
           parent_id IS NOT NULL
-          AND role IS NOT NULL
-          AND length(role) > 0
-          AND role_source IS NOT NULL
+          AND (
+            (role IS NULL AND role_source IS NULL)
+            OR (role IS NOT NULL AND length(role) > 0 AND role_source IS NOT NULL)
+          )
         )
-      )
+      ),
+      CHECK (parent_id IS NOT NULL OR auto_fallback_disabled = 0)
     );
 
     CREATE TABLE entries (

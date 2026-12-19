@@ -16,6 +16,7 @@ func decodeJSONString(_ literal: String) -> String {
 }
 
 /// `!prompt-error <code> [data JSON]`。プロンプトを JSON-RPC エラーで終える。
+/// `!prompt-error-on <cli>/<model> <code> [data JSON]` は、その CLI・モデルの接続のときだけ同じく終える。
 func promptError(_ rest: String) -> PromptEnding {
   let (head, tail) = splitHeadAndTail(rest)
   let data = tail.data(using: .utf8).flatMap {

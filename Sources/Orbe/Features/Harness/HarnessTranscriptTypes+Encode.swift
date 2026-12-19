@@ -116,6 +116,7 @@ extension HarnessEntry {
       try c.encodeIfPresent(entry.current, forKey: .current)
       try c.encode(entry.options, forKey: .options)
       try c.encodeIfPresent(entry.error, forKey: .error)
+      try c.encodeIfPresent(entry.trigger, forKey: .trigger)
     case .approvalPolicy(let entry):
       try c.encode(entry.result, forKey: .result)
       try c.encode(entry.policy, forKey: .policy)
@@ -127,6 +128,9 @@ extension HarnessEntry {
       }
     case .parentHandoff(let entry):
       try entry.encode(to: &c)
+    case .fallbackExhausted(let entry):
+      try c.encode(entry.mode, forKey: .mode)
+      try c.encode(entry.detail, forKey: .fallbackExhausted)
     case .deadlock(let waitingChildren):
       try c.encode(waitingChildren, forKey: .waitingChildren)
     case .outcome(let outcome):
@@ -155,10 +159,11 @@ extension HarnessEntry {
     case .cancelled(let cause):
       try c.encode("cancelled", forKey: .outcome)
       try c.encode(cause, forKey: .cause)
-    case .failed(let reason, let waits):
+    case .failed(let reason, let waits, let fallbackExhausted):
       try c.encode("failed", forKey: .outcome)
       try c.encode(reason, forKey: .reason)
       try c.encode(waits, forKey: .waits)
+      try c.encodeIfPresent(fallbackExhausted, forKey: .fallbackExhausted)
     }
   }
 }

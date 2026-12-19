@@ -54,12 +54,18 @@ extension HarnessSession {
     return verification
   }
 
+  /// 本文へ反映する前のチャンクで警告（改行直後の `⚠ `）を検知する。
   func trackAgyQuotaWarning(_ chunk: String) {
     guard kind == .agy, let turnState = turn, !turnState.agyQuotaWarningDetected else { return }
     let window = turnState.agyTrailingChars + chunk
-    if window.contains("\n⚠ ") {
+    if window.range(of: "\n⚠ ") != nil {
       turnState.agyQuotaWarningDetected = true
     }
     turnState.agyTrailingChars = String(window.suffix(2))
+  }
+
+  /// 裏取りで上限到達が確定した警告を、進行中の応答本文から切り落とす（確定履歴・DB・ライブ表示へ残さない）。
+  func trimAgyQuotaWarning() {
+    emitEffect(transcript.trimActiveAgyQuotaWarning())
   }
 }

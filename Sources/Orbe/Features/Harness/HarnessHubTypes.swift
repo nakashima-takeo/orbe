@@ -59,6 +59,8 @@ struct HarnessSessionSnapshot: Equatable, Sendable {
   let state: HarnessSessionState
   let waits: [HarnessWait]
   let isConnected: Bool
+  /// 回復待ちの表示用の写し（待っていなければ `nil`）。
+  var recoveryWait: HarnessRecoveryWaitSnapshot?
 }
 
 enum HarnessLivePhase: String, Equatable, Sendable {
@@ -69,11 +71,13 @@ enum HarnessLivePhase: String, Equatable, Sendable {
   case runningTool
   case streaming
   case waitingChild
+  /// 利用枠の回復を待っている。
+  case waitingRecovery
   case completed
 
   var isActive: Bool {
     switch self {
-    case .connecting, .waitingResponse, .thinking, .runningTool, .streaming:
+    case .connecting, .waitingResponse, .thinking, .runningTool, .streaming, .waitingRecovery:
       true
     case .idle, .waitingChild, .completed:
       false
@@ -108,6 +112,8 @@ enum HarnessHubEvent: Equatable {
   case unreadCompletionChanged(Bool)
   case titleChanged(String)
   case fatal(String)
+  /// 全候補枯渇の即停止・手動切替で回復待ちを解いたとき、未配信だった利用者入力をコンポーザーへ戻す。
+  case recoveredInput([HarnessDelivery])
 }
 
 /// モデル切替の起点。手動の切替だけを直近手動選択として記憶する。

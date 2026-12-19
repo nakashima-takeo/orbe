@@ -42,8 +42,8 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
       handleConfigUpdate(server: server, session: session, requested: rest)
     case "!stop":
       if !rest.isEmpty { stopReason = rest }
-    case "!prompt-error":
-      return promptError(rest)
+    case "!prompt-error", "!prompt-error-on":
+      if let ending = promptErrorCommand(command, rest, server, session) { return ending }
     case "!crash":
       handleCrash(rest: rest)
     case "!session-info":
@@ -61,6 +61,17 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
     }
   }
   return .stop(stopReason)
+}
+
+/// `!prompt-error <code> [json]` は常に、`!prompt-error-on <cli>/<model> <code> [json]` は対象の CLI とモデルで
+/// 応答するときだけ JSON-RPC エラーで返す。
+private func promptErrorCommand(
+  _ command: String, _ rest: String, _ server: FakeACPServer, _ session: FakeSession
+) -> PromptEnding? {
+  guard command == "!prompt-error-on" else { return promptError(rest) }
+  let (target, tail) = splitHeadAndTail(rest)
+  guard target == "\(server.config.cliStyle.rawValue)/\(session.model)" else { return nil }
+  return promptError(tail)
 }
 
 private func emitChunk(server: FakeACPServer, sessionId: String, kind: String, text: String) {

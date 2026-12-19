@@ -71,7 +71,7 @@ extension HarnessLaunchAndFirstInputTests {
       return XCTFail("ドラフトのまま上端にバナーを出す: \(stream.screenMode)")
     }
     XCTAssertEqual(banner.primaryAction, .selectModel)
-    XCTAssertEqual(banner.secondaryAction, .openUsagePopover)
+    XCTAssertEqual(banner.secondaryActions, [.openUsagePopover])
     XCTAssertEqual(stream.composer.draft, "全候補不可で送る依頼")
     XCTAssertEqual(body.draftConfig?.kind, .claude)
 
@@ -119,7 +119,10 @@ extension HarnessLaunchAndFirstInputTests {
     guard case .draft(let banner?) = stream.screenMode else {
       return XCTFail("全候補不可のバナー: \(stream.screenMode)")
     }
-    XCTAssertEqual(banner.countdown?.resetsAt, recoveryAt, "残り時間は最短回復時刻から数える")
+    guard case .remaining(let resetsAt, _, _) = banner.message else {
+      return XCTFail("残り時間付きの文言: \(banner.message)")
+    }
+    XCTAssertEqual(resetsAt, recoveryAt, "残り時間は最短回復時刻から数える")
     XCTAssertEqual(scheduler.scheduledAt, recoveryAt)
     pumpMain(until: { elapsed.hasEntered }, "回復時刻の再評価を予約する")
 

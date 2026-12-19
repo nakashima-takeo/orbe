@@ -15,22 +15,23 @@ extension HarnessStreamModel {
     transientHandoffError.map {
       HarnessStreamBanner(
         tone: .danger, isConnecting: false, message: .raw($0),
-        primaryAction: nil, secondaryAction: nil, dismissAction: .dismissTransientError)
+        primaryAction: nil, secondaryActions: [], dismissAction: .dismissTransientError)
     }
   }
 
   /// 閉じたあとに失敗した親 CLI 切替の理由を示す。
   func presentTransientHandoffError(_ reason: String) {
+    let before = captureRuntimeSyncBefore()
     transientHandoffError = HarnessTextSanitizer.sanitizeErrorMessage(
       reason, fallback: localization.string(.harnessModelPaletteErrorFallback))
+    finishRuntimeSync(from: before)
   }
 
-  /// 一時エラーを消す。バナー内に焦点があれば、今見えている着地先へ同期で退避する。
+  /// 一時エラーを消す。バナーが消えれば、投影の調停がバナー内の焦点を退避する。
   func clearTransientHandoffError() {
     guard transientHandoffError != nil else { return }
-    focusCoordinator.evacuateOtherInBanner(
-      in: boundBody?.hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
-      showsComposerInput: showsComposerInput)
+    let before = captureRuntimeSyncBefore()
     transientHandoffError = nil
+    finishRuntimeSync(from: before)
   }
 }
