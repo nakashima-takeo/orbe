@@ -235,6 +235,7 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     XCTAssertEqual(primaryText(fittedUserUnsafe), "evil.example")
     XCTAssertEqual(
       fittedUserUnsafe.runs.filter { $0.tone == .unsafe }.map(\.text), ["\\u{202E}"])
+    assertFitsWidth(fittedUserUnsafe, maxTextWidth: maxWidth)
 
     let unsafeInPath = LinkHoverFormatter.parse(
       "https://github.com-login-verify-session-token-1234567890@evil.example/"
@@ -243,6 +244,7 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     XCTAssertEqual(primaryText(fittedPathUnsafe), "evil.example")
     XCTAssertEqual(
       fittedPathUnsafe.runs.filter { $0.tone == .unsafe }.map(\.text), ["\\u{202E}"])
+    assertFitsWidth(fittedPathUnsafe, maxTextWidth: maxWidth)
   }
 
   /// 省略境界が `\u{XXXX}` に掛かってもトークンを途中で切断せず、中盤にのみ危険文字がある長文でも
@@ -258,6 +260,7 @@ final class LinkHoverFormatterTests: OrbeTestCase {
       XCTAssertFalse(
         fitted.runs.filter { $0.tone != .unsafe }.contains { $0.text.contains("\\u{") },
         "危険トークンが通常ランへ分断されない")
+      assertFitsWidth(fitted, maxTextWidth: width)
     }
 
     let file = LinkHoverFormatter.parse(
@@ -265,6 +268,7 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     let fittedFile = LinkHoverFormatter.fitted(file, maxTextWidth: 260)
     XCTAssertEqual(fittedFile.runs.filter { $0.tone == .unsafe }.map(\.text), ["\\u{202E}"])
     XCTAssertTrue(primaryText(fittedFile).contains("orbe-harness.html"))
+    assertFitsWidth(fittedFile, maxTextWidth: 260)
   }
 
   /// 配置は既定左下とし、下段帯のポインタ重複時は空き幅に応じて右下（左右狭幅や更新トースト表示中は左上）へ
@@ -325,23 +329,23 @@ final class LinkHoverFormatterTests: OrbeTestCase {
 
   // MARK: - 補助
 
-  private func joinedText(_ parsed: LinkHoverFormatter.Parsed) -> String {
+  func joinedText(_ parsed: LinkHoverFormatter.Parsed) -> String {
     joinedText(parsed.display)
   }
 
-  private func joinedText(_ display: LinkHoverDisplay) -> String {
+  func joinedText(_ display: LinkHoverDisplay) -> String {
     display.runs.map(\.text).joined()
   }
 
-  private func primaryText(_ parsed: LinkHoverFormatter.Parsed) -> String {
+  func primaryText(_ parsed: LinkHoverFormatter.Parsed) -> String {
     primaryText(parsed.display)
   }
 
-  private func primaryText(_ display: LinkHoverDisplay) -> String {
+  func primaryText(_ display: LinkHoverDisplay) -> String {
     display.runs.filter { $0.tone == .primary }.map(\.text).joined()
   }
 
-  private func assertFitsWidth(
+  func assertFitsWidth(
     _ display: LinkHoverDisplay, maxTextWidth: CGFloat,
     file: StaticString = #filePath, line: UInt = #line
   ) {
