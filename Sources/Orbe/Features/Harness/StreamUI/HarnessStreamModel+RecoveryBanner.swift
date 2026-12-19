@@ -16,13 +16,19 @@ extension HarnessStreamModel {
     return rootExhaustedStop.map(exhaustedStopBanner)
   }
 
+  /// 表示中の上端バナー。ストリームでは接続のバナー、回復待ち・停止、一時エラーの順に 1 つだけ出す。
+  var displayedBanner: HarnessStreamBanner? {
+    guard case .stream(let connectionBanner) = screenMode else { return screenMode.banner }
+    return connectionBanner ?? liveFallbackBanner ?? transientHandoffBanner
+  }
+
+  /// 停止の通知を閉じる。バナーが消えれば、投影の調停がバナー内の焦点を退避する。
   func dismissExhaustedStopBanner() {
     guard rootExhaustedStop != nil else { return }
-    focusCoordinator.evacuateOtherInBanner(
-      in: boundBody?.hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry,
-      showsComposerInput: showsComposerInput)
+    let before = captureRuntimeSyncBefore()
     rootExhaustedStop = nil
     liveHub?.dismissRootExhaustedStopBanner()
+    finishRuntimeSync(from: before)
   }
 
   private func childRecoveryWaitBanner() -> HarnessStreamBanner? {

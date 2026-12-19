@@ -10,7 +10,6 @@ struct HarnessParentHandoffRowView: View {
   let onOpenSession: (String) -> Void
 
   @Environment(\.localization) private var l10n
-  @Environment(\.harnessDisplayNow) private var displayNow
   @State private var isHovered = false
 
   var body: some View {
@@ -78,7 +77,7 @@ struct HarnessParentHandoffRowView: View {
   private var detail: some View {
     VStack(alignment: .leading, spacing: Theme.Space.tick) {
       if let reason = item.reason {
-        Text(reason.text(now: displayNow ?? Date(), localization: l10n))
+        HarnessDisplayTextView(text: .handoffReason(reason))
       }
       if item.recentTurnCount > 0 {
         Text(l10n.format(.harnessHandoffSummaryRecentTurns, item.recentTurnCount))

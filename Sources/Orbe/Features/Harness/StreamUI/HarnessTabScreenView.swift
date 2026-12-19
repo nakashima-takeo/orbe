@@ -30,11 +30,10 @@ struct HarnessTabScreenView: View {
 
   private var composeScreen: some View {
     VStack(spacing: 0) {
-      if case .stream(let connectionBanner) = model.screenMode {
-        streamRegion(
-          banner: connectionBanner ?? model.liveFallbackBanner ?? model.transientHandoffBanner)
+      if model.screenMode.isStream {
+        streamRegion(banner: model.displayedBanner)
       } else {
-        if let banner = model.screenMode.banner {
+        if let banner = model.displayedBanner {
           bannerView(banner)
         }
         Spacer(minLength: Theme.Layout.harnessDraftMinVerticalPad)

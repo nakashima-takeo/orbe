@@ -14,6 +14,8 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
   case adapterError(HarnessAdapterError)
   /// 残り時間を描画時刻から求める文言（`format` は残り時間 1 つを受ける。`resetsAt` を過ぎていれば `elapsed`）。
   case remaining(resetsAt: Date, format: L10nKey, elapsed: HarnessDisplayText)
+  /// 境界線の自動引き継ぎの理由行（回復までの残り時間を含みうる）。
+  case handoffReason(HarnessHandoffReasonItem)
 
   func resolve(with localization: LocalizationStore) -> String {
     resolve(with: localization, now: Date())
@@ -46,6 +48,8 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
       HarnessUsagePresentation.formatResetRemaining(resetsAt: resetsAt, now: now).map {
         localization.format(format, $0)
       } ?? elapsed.resolve(with: localization, now: now)
+    case .handoffReason(let reason):
+      reason.text(now: now, localization: localization)
     }
   }
 
@@ -54,6 +58,7 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
     switch self {
     case .remaining: true
     case .joined(_, let parts): parts.contains(where: \.dependsOnTime)
+    case .handoffReason(let reason): reason.resetAt != nil
     default: false
     }
   }

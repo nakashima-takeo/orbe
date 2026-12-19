@@ -118,6 +118,8 @@ final class HarnessStreamModel {
   @ObservationIgnored var streamingMessageItemId: String?
   @ObservationIgnored var serialCounter: UInt64 = 0
   @ObservationIgnored var lastSyncedScreenMode: HarnessStreamScreenMode = .statePanel(.dormant)
+  /// 直近の投影の終わりに上端バナーを出していたか（消える遷移で焦点を退避する判定に使う）。
+  @ObservationIgnored var lastSyncedHadBanner = false
   /// 初回接続中に送った入力（本物の発話が届くまで仮の発話カードとして表示する）。
   @ObservationIgnored var inFlightFreshFirstInput: String?
   /// 初回接続の失敗で入力欄へ戻した原文（自動再接続で送り直してよいかの照合に使う）。
