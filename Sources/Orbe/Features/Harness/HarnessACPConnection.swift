@@ -105,7 +105,8 @@ final class HarnessACPConnection: @unchecked Sendable {
     ioQueue.sync { Self.resolveModelChoice(from: configOptions) }
   }
 
-  func prompt(_ text: String) async throws -> HarnessACPStopReason {
+  /// 呼び出し元の実行文脈のまま `session/prompt` の書き込みを予約する（後から呼んだ `cancel()` に追い越されない）。
+  nonisolated(nonsending) func prompt(_ text: String) async throws -> HarnessACPStopReason {
     let result = try await sendRequest(
       method: "session/prompt",
       params: [
