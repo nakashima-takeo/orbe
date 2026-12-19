@@ -26,6 +26,7 @@ extension SurfaceView {
     }
     let localPoint = convert(windowPoint, from: nil)
     let overlay = ensureLinkHoverOverlay()
+    overlay.updateTopTrailingReserved(linkHoverTopTrailingReserved)
     overlay.update(url: url, pointer: localPoint, viewportSize: bounds.size)
     overlay.isHidden = false
   }
@@ -55,6 +56,15 @@ extension SurfaceView {
     linkHover.updateViewportSize(bounds.size)
   }
 
+  /// `SearchBar` 表示有無に応じて `.topLeft` 退避時の右側控除幅を同期する。
+  func updateLinkHoverTopTrailingReserved() {
+    linkHover?.updateTopTrailingReserved(linkHoverTopTrailingReserved)
+  }
+
+  private var linkHoverTopTrailingReserved: CGFloat {
+    searchBar != nil ? LinkHoverPlacement.searchBarReservedTrailing : 0
+  }
+
   private func hideHoveredLink() {
     linkHover?.clear()
     linkHover?.isHidden = true
@@ -65,6 +75,7 @@ extension SurfaceView {
     let overlay = LinkHoverOverlay(
       translucency: chromeTranslucency ?? ChromeTranslucency(),
       updateState: updateState)
+    overlay.updateTopTrailingReserved(linkHoverTopTrailingReserved)
     overlay.frame = bounds
     overlay.autoresizingMask = [.width, .height]
     if let first = subviews.first {

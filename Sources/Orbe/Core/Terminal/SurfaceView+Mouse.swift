@@ -52,9 +52,9 @@ extension SurfaceView {
   }
 
   override func mouseExited(with event: NSEvent) {
+    clearHoveredLink()
     // ドラッグ中は viewport 外でも mouseDragged が来るので送らない。
     guard NSEvent.pressedMouseButtons == 0, let surface = surfacePtr else { return }
-    clearHoveredLink()
     // 負値で viewport を出たことを通知（本家準拠）。
     ghostty_surface_mouse_pos(surface, -1, -1, ghosttyMods(event.modifierFlags))
   }

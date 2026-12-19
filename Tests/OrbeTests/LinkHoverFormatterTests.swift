@@ -160,15 +160,19 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     XCTAssertEqual(joinedText(visible), "https://example.com/日本語/パス")
   }
 
-  /// 表示用 `AttributedString` は先頭が強 RTL 文字でも先頭に LRM（`\u{200E}`）を前置して LTR を保ち、
-  /// `.unsafe` ランにのみ背景塗りを付ける。
+  /// 表示用 `AttributedString` は先頭が強 RTL 文字でも先頭に LRM（`\u{200E}`）を前置し、
+  /// 通常ランを区切りごとに LRI…PDI＋LRM で隔離しつつ `.unsafe` ランにのみ背景塗りを付ける。
   func testAttributedTextForcesLTRAndMarksOnlyUnsafeRuns() throws {
-    let display = LinkHoverFormatter.parse("שלום/path/file.txt\u{200B}end")
-    let attributed = LinkHoverChip.attributedText(for: display)
+    let parsed = LinkHoverFormatter.parse("שלום/path/file.txt\u{200B}end")
+    let attributed = LinkHoverChip.attributedText(for: parsed.display)
     let text = String(attributed.characters)
 
     XCTAssertEqual(text.unicodeScalars.first, Unicode.Scalar(0x200E), "先頭へ LRM を前置する")
-    XCTAssertEqual(String(text.unicodeScalars.dropFirst()), "שלום/path/file.txt\\u{200B}end")
+    let bidiControls: Set<UInt32> = [0x200E, 0x2066, 0x2069]
+    let visible = String(text.unicodeScalars.filter { !bidiControls.contains($0.value) })
+    XCTAssertEqual(visible, "שלום/path/file.txt\\u{200B}end")
+    XCTAssertTrue(text.unicodeScalars.contains { $0.value == 0x2066 }, "通常セグメントを LRI で隔離する")
+    XCTAssertTrue(text.unicodeScalars.contains { $0.value == 0x2069 }, "通常セグメントを PDI で閉じる")
 
     let bgRuns = attributed.runs.filter { $0.backgroundColor != nil }
     XCTAssertEqual(bgRuns.count, 1, "危険トークンだけに背景塗りが付く")
@@ -183,7 +187,7 @@ final class LinkHoverFormatterTests: OrbeTestCase {
   /// 保護しながら許容幅以内へ中央省略する。
   func testFittedProtectsWebHostFileNameAndOtherEndsWithinWidth() {
     let short = LinkHoverFormatter.parse("https://example.com/a")
-    XCTAssertEqual(LinkHoverFormatter.fitted(short, maxTextWidth: 400), short)
+    XCTAssertEqual(LinkHoverFormatter.fitted(short, maxTextWidth: 400), short.display)
     XCTAssertTrue(LinkHoverFormatter.fitted(short, maxTextWidth: 0).runs.isEmpty)
 
     let maxWidth: CGFloat = 260
@@ -321,8 +325,16 @@ final class LinkHoverFormatterTests: OrbeTestCase {
 
   // MARK: - 補助
 
+  private func joinedText(_ parsed: LinkHoverFormatter.Parsed) -> String {
+    joinedText(parsed.display)
+  }
+
   private func joinedText(_ display: LinkHoverDisplay) -> String {
     display.runs.map(\.text).joined()
+  }
+
+  private func primaryText(_ parsed: LinkHoverFormatter.Parsed) -> String {
+    primaryText(parsed.display)
   }
 
   private func primaryText(_ display: LinkHoverDisplay) -> String {
@@ -333,9 +345,9 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     _ display: LinkHoverDisplay, maxTextWidth: CGFloat,
     file: StaticString = #filePath, line: UInt = #line
   ) {
-    let chipWidth = LinkHoverFormatter.estimatedChipWidth(for: display)
+    let actualWidth = LinkHoverFormatter.measuredTextWidth(for: display.runs)
     XCTAssertLessThanOrEqual(
-      chipWidth, ceil(maxTextWidth + LinkHoverPlacement.horizontalChrome),
-      "省略後の推定幅が許容幅を超えない", file: file, line: line)
+      actualWidth, maxTextWidth,
+      "省略後の実描画幅（CTLine）が許容幅を超えない", file: file, line: line)
   }
 }

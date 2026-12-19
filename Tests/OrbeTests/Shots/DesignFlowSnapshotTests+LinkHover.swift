@@ -5,7 +5,7 @@ import XCTest
 
 /// 端末リンク ⌘ ホバーの振る舞い flow（通常左下 → ポインタ左下重複で右下退避 →
 /// 実 `UpdateToastView` 共存時の左上退避 → トースト共存下の中央省略 → Bidi 混入偽装）。
-/// Dark / Light 両外観で撮影し、見本案 A と突合する。
+/// Dark / Light 両外観で撮影する。
 extension DesignFlowSnapshotTests {
   private struct LinkHoverFlowStep {
     let label: String

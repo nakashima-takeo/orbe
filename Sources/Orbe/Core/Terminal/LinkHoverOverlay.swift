@@ -17,10 +17,11 @@ import SwiftUI
   private weak var updateState: UpdateState?
 
   private var rawURL: String?
-  private var cachedDisplay: LinkHoverDisplay?
+  private var cachedParsed: LinkHoverFormatter.Parsed?
   private var cachedEstimatedWidth: CGFloat = 0
   private var pointer: NSPoint = .zero
   private var viewportSize: CGSize = .zero
+  private var topTrailingReserved: CGFloat = 0
   private var lastPlacement: LinkHoverPlacement.Result?
 
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -61,7 +62,7 @@ import SwiftUI
     if urlChanged {
       rawURL = url
       let parsed = LinkHoverFormatter.parse(url)
-      cachedDisplay = parsed
+      cachedParsed = parsed
       cachedEstimatedWidth = LinkHoverFormatter.estimatedChipWidth(for: parsed)
       lastPlacement = nil
     }
@@ -81,16 +82,22 @@ import SwiftUI
     recomputeLayout(toastVisible: updateState?.toastVisible ?? false)
   }
 
+  func updateTopTrailingReserved(_ reserved: CGFloat) {
+    guard reserved != topTrailingReserved else { return }
+    topTrailingReserved = reserved
+    recomputeLayout(toastVisible: updateState?.toastVisible ?? false)
+  }
+
   func clear() {
     rawURL = nil
-    cachedDisplay = nil
+    cachedParsed = nil
     cachedEstimatedWidth = 0
     lastPlacement = nil
     if model.display != nil { model.display = nil }
   }
 
   private func recomputeLayout(toastVisible: Bool) {
-    guard let cachedDisplay else {
+    guard let cachedParsed else {
       if model.display != nil { model.display = nil }
       return
     }
@@ -98,12 +105,13 @@ import SwiftUI
       pointer: pointer,
       viewportSize: viewportSize,
       estimatedChipWidth: cachedEstimatedWidth,
-      toastVisible: toastVisible)
+      toastVisible: toastVisible,
+      topTrailingReserved: topTrailingReserved)
     if placement == lastPlacement, model.display != nil { return }
     lastPlacement = placement
 
     let maxTextWidth = max(0, placement.maxWidth - LinkHoverPlacement.horizontalChrome)
-    let fitted = LinkHoverFormatter.fitted(cachedDisplay, maxTextWidth: maxTextWidth)
+    let fitted = LinkHoverFormatter.fitted(cachedParsed, maxTextWidth: maxTextWidth)
     if model.display != fitted { model.display = fitted }
     if model.corner != placement.corner { model.corner = placement.corner }
     if model.maxWidth != placement.maxWidth { model.maxWidth = placement.maxWidth }
@@ -142,7 +150,7 @@ struct LinkHoverCanvas: View {
   }
 }
 
-/// 浮遊フロストガラス・チップ（案 A）。`GlassPanel(.popup)`・2 トーン・`\u{XXXX}` 強調・LTR 固定。
+/// 浮遊フロストガラス・チップ。`GlassPanel(.popup)`・2 トーン・`\u{XXXX}` 強調・LTR 固定。
 struct LinkHoverChip: View {
   let display: LinkHoverDisplay
   let maxWidth: CGFloat
@@ -166,13 +174,14 @@ struct LinkHoverChip: View {
     }
   }
 
-  /// macOS 15.7 の SwiftUI `Text` で先頭が強 RTL 文字でも LTR ベースを維持するため、
-  /// 非対話表示専用の先頭 LRM（`\u{200E}`）を前置して各ランを連結する。
+  /// 先頭 LRM（`\u{200E}`）で段落方向を LTR に固定し、通常ランは URL 構文区切りおよび省略記号ごとに
+  /// LRI（`\u{2066}`）…PDI（`\u{2069}`）＋直後 LRM で隔離して強 RTL 文字混在時のコンポーネント逆転を防ぐ。
   static func attributedText(for display: LinkHoverDisplay) -> AttributedString {
     var result = AttributedString("\u{200E}")
     result.font = Font.theme.codeSmall
     for run in display.runs {
-      var part = AttributedString(run.text)
+      let text = run.tone == .unsafe ? run.text : LinkHoverFormatter.bidiIsolatedText(run.text)
+      var part = AttributedString(text)
       switch run.tone {
       case .primary:
         part.font = Font.theme.codeSmall
