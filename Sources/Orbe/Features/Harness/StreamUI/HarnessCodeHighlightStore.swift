@@ -26,12 +26,26 @@ final class HarnessCodeHighlightStore {
   nonisolated static let defaultCacheLimit = 256
   nonisolated static let streamingThrottleNanoseconds: UInt64 = 150_000_000
 
+  @MainActor
   private final class InFlight {
-    let task: Task<[HighlightSpan], Never>
-    var waiters = 0
+    var task: Task<Void, Never>?
+    var waiters: [UUID: CheckedContinuation<[HighlightSpan], Never>] = [:]
+    var isCancelled = false
 
-    init(task: Task<[HighlightSpan], Never>) {
-      self.task = task
+    func cancel() {
+      isCancelled = true
+      task?.cancel()
+      task = nil
+      finish(with: [])
+    }
+
+    func finish(with spans: [HighlightSpan]) {
+      task = nil
+      let pending = waiters.values
+      waiters.removeAll()
+      for continuation in pending {
+        continuation.resume(returning: spans)
+      }
     }
   }
 
@@ -65,40 +79,74 @@ final class HarnessCodeHighlightStore {
 
   /// 確定済みコードブロックを非同期解析して確定キャッシュへ格納する（同一キーはインフライト合流）。
   func highlightCommitted(language: String, code: String) async -> [HighlightSpan] {
+    guard !Task.isCancelled else { return [] }
     let key = HarnessCodeHighlightKey(language: language, code: code)
     if let cached = committedCache.existingValue(for: key) { return cached }
-    let entry: InFlight
-    if let existing = inFlightCommitted[key] {
-      entry = existing
-    } else {
-      let registry = registryProvider()
-      let task = Task {
-        await registry.highlight(code: code, language: language)
-      }
-      entry = InFlight(task: task)
-      inFlightCommitted[key] = entry
-    }
-    entry.waiters += 1
+    let waiterId = UUID()
     return await withTaskCancellationHandler {
-      let spans = await entry.task.value
-      let cancelled = entry.task.isCancelled
-      entry.waiters = max(0, entry.waiters - 1)
-      if inFlightCommitted[key] === entry, entry.waiters == 0 {
-        inFlightCommitted.removeValue(forKey: key)
-      }
-      if !cancelled {
-        _ = committedCache.value(for: key) { spans }
-      }
-      return spans
-    } onCancel: {
-      Task { @MainActor [weak self, weak entry] in
-        guard let self, let entry else { return }
-        entry.waiters = max(0, entry.waiters - 1)
-        if entry.waiters == 0, self.inFlightCommitted[key] === entry {
-          self.inFlightCommitted.removeValue(forKey: key)
-          entry.task.cancel()
+      await withCheckedContinuation { continuation in
+        if Task.isCancelled {
+          continuation.resume(returning: [])
+          return
         }
+        if let cached = committedCache.existingValue(for: key) {
+          continuation.resume(returning: cached)
+          return
+        }
+        if let existing = inFlightCommitted[key] {
+          existing.waiters[waiterId] = continuation
+          return
+        }
+        let entry = InFlight()
+        entry.waiters[waiterId] = continuation
+        inFlightCommitted[key] = entry
+        startCommittedTask(for: entry, key: key)
       }
+    } onCancel: {
+      Task { @MainActor [weak self] in
+        self?.cancelCommittedWaiter(id: waiterId, for: key)
+      }
+    }
+  }
+
+  private func startCommittedTask(for entry: InFlight, key: HarnessCodeHighlightKey) {
+    let registry = registryProvider()
+    entry.task = Task { @MainActor [weak self, entry] in
+      guard !entry.isCancelled, !Task.isCancelled else {
+        entry.finish(with: [])
+        return
+      }
+      let spans = await registry.highlight(code: key.code, language: key.language)
+      guard let self else {
+        entry.finish(with: [])
+        return
+      }
+      self.completeCommitted(entry: entry, key: key, spans: spans)
+    }
+  }
+
+  private func completeCommitted(
+    entry: InFlight,
+    key: HarnessCodeHighlightKey,
+    spans: [HighlightSpan]
+  ) {
+    guard !entry.isCancelled, !Task.isCancelled, inFlightCommitted[key] === entry else {
+      entry.finish(with: [])
+      return
+    }
+    inFlightCommitted.removeValue(forKey: key)
+    _ = committedCache.value(for: key) { spans }
+    entry.finish(with: spans)
+  }
+
+  private func cancelCommittedWaiter(id waiterId: UUID, for key: HarnessCodeHighlightKey) {
+    guard let entry = inFlightCommitted[key],
+      let continuation = entry.waiters.removeValue(forKey: waiterId)
+    else { return }
+    continuation.resume(returning: [])
+    if entry.waiters.isEmpty {
+      inFlightCommitted.removeValue(forKey: key)
+      entry.cancel()
     }
   }
 
@@ -124,10 +172,11 @@ final class HarnessCodeHighlightStore {
 
   /// タブ閉鎖・モデル破棄時に進行中の全解析タスクをキャンセルして Tree-sitter C 層まで即時停止する。
   func cancelAll() {
-    for entry in inFlightCommitted.values {
-      entry.task.cancel()
-    }
+    let entries = Array(inFlightCommitted.values)
     inFlightCommitted.removeAll()
+    for entry in entries {
+      entry.cancel()
+    }
     for task in activeStreamingTasks.values {
       task.cancel()
     }
