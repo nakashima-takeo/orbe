@@ -64,7 +64,6 @@ enum SettingsRegistry {
   /// menubar-notification-duration〔同〕→ scm-auto-fetch〔同〕→
   /// agent-command-claude / -codex / -agy〔同〕→
   /// harness-adapter-command-claude / -codex / -agy〔同〕→
-  /// harness-default-model-claude / -codex / -agy〔同〕→
   /// automation-run-retention-count / -days・-event-retention-days〔同〕）。
   /// `rootOrder`（表示順）とは別物——混同すると gui.conf のバイト順が崩れる。
   static let all: [SettingDescriptor] =
@@ -157,17 +156,6 @@ enum SettingsRegistry {
         },
         unsetPlaceholderKey: .settingsUnset),
       SettingDescriptor(
-        id: .harnessDefaultAgent, key: "harness-default-agent",
-        labelKey: .settingsHarnessDefaultAgent, activation: .drillIn,
-        defaultValue: { nil },
-        domain: .enumeration(
-          values: { HarnessAgentKind.allCases.map(\.rawValue) },
-          dropsInvalidOnDecode: true
-        ),
-        guiConf: nil,
-        display: { v, _ in if case .string(let s) = v { return s } else { return "" } },
-        unsetPlaceholderKey: .settingsHarnessDefaultAgentAuto),
-      SettingDescriptor(
         id: .harnessApprovalPolicy, key: "harness-approval-policy",
         labelKey: .settingsHarnessApprovalPolicy, activation: .drillIn,
         defaultValue: { .string(HarnessApprovalPolicy.auto.rawValue) },
@@ -181,6 +169,29 @@ enum SettingsRegistry {
             return ""
           }
           return store.string(policy.labelKey)
+        },
+        unsetPlaceholderKey: nil),
+      SettingDescriptor(
+        id: .harnessFallbackThreshold, key: "harness-fallback-threshold",
+        labelKey: .settingsHarnessFallbackThreshold, activation: .drillIn,
+        defaultValue: { HarnessFallbackThreshold.defaultValue.settingValue },
+        domain: .intChoices(HarnessFallbackThreshold.allCases.map(\.rawValue), unit: "%"),
+        guiConf: nil,
+        display: { v, store in
+          HarnessFallbackThreshold(settingValue: v).map { $0.label(store) } ?? ""
+        },
+        unsetPlaceholderKey: nil),
+      SettingDescriptor(
+        id: .harnessFallbackOverage, key: "harness-fallback-overage",
+        labelKey: .settingsHarnessFallbackOverage, activation: .drillIn,
+        defaultValue: { HarnessOveragePolicy.defaultValue.settingValue },
+        domain: .enumeration(
+          values: { HarnessOveragePolicy.allCases.map(\.rawValue) },
+          dropsInvalidOnDecode: true
+        ),
+        guiConf: nil,
+        display: { v, store in
+          HarnessOveragePolicy(settingValue: v).map { store.string($0.labelKey) } ?? ""
         },
         unsetPlaceholderKey: nil),
       SettingDescriptor(
@@ -295,7 +306,7 @@ enum SettingsRegistry {
         defaultValue: { .bool(true) }, domain: .toggle,
         guiConf: nil,  // gui.conf 非経由（面が裏の fetch を欲しがるか決めるときに面の workspace の実効値を読む）
         display: boolLabel, unsetPlaceholderKey: nil),
-    ] + agentLaunchCommands + harnessAdapterCommands + harnessDefaultModels + automationRetention
+    ] + agentLaunchCommands + harnessAdapterCommands + automationRetention
 
   /// 取り込み済み音源の実体（`sounds/` 配下のファイル）を指す項目。参照集合 GC の契機判定が読む。
   /// 参照集合の収集（`WindowController.collectCustomSoundGarbage`）と同じ `SettingKeys` の 1 列から
@@ -305,13 +316,13 @@ enum SettingsRegistry {
   /// root に**行を持たない**項目（`rootOrder` 非掲載）。カスタム音源の 3 件は通知音サブのさらに
   /// 奥（カスタム設定サブ）で、エージェント起動コマンドの 3 件は root の「エージェントの起動コマンド」
   /// 1 行から、`harness-adapter-command-*` の 3 件は設定パレット「ACP アダプタ」配下のカスタムコマンド
-  /// 編集画面、`harness-default-model-*` の 3 件は root の「ハーネスの既定モデル」1 行から
+  /// 編集画面、`harness-fallback-threshold` / `-overage` の 2 件は root の「ハーネスのフォールバック」1 行から
   /// （および `orb config` / `control.sock` で）編集する——`all ⊇ rootOrder` であって等しくはない、
   /// という不変条件をこの集合が明示する。
   static let nonRootIDs: Set<SettingID> = [
     .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
     .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
-    .harnessDefaultModelClaude, .harnessDefaultModelCodex, .harnessDefaultModelAgy,
+    .harnessFallbackThreshold, .harnessFallbackOverage,
     .notificationSoundCustomDone, .notificationSoundCustomWaiting,
     .notificationSoundCustomWaitingSameAsDone,
   ]
@@ -323,7 +334,7 @@ enum SettingsRegistry {
       SettingID.fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
       .fontFamily, .tabTitleFontFamily, .emojiFont,
       // エージェント
-      .defaultAgent, .harnessDefaultAgent, .harnessApprovalPolicy, .agentStateIcons,
+      .defaultAgent, .harnessApprovalPolicy, .agentStateIcons,
       // 通知
       .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
       .menuBarNotificationDuration,

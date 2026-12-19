@@ -58,69 +58,24 @@ struct ScopedSettingsValues {
   var effEmojiFont: EmojiFontMode { effective[SettingKeys.emojiFont] }
   var effTheme: ThemeMode { effective[SettingKeys.theme] }
   var effWorktreeDir: String { effective[SettingKeys.worktreeDir] }
-  var effHarnessDefaultAgent: HarnessAgentKind? {
-    effective[SettingKeys.harnessDefaultAgent].flatMap(HarnessAgentKind.init(rawValue:))
-  }
   var effHarnessApprovalPolicy: HarnessApprovalPolicy {
     effective[SettingKeys.harnessApprovalPolicy]
   }
-
-  /// 現在スコープでの指定ハーネス CLI の実効既定モデル（未設定は nil）。
-  func effHarnessDefaultModel(for kind: HarnessAgentKind) -> String? {
-    effective[SettingKeys.harnessDefaultModel(for: kind)]
+  var effHarnessFallbackThreshold: HarnessFallbackThreshold {
+    effective[SettingKeys.harnessFallbackThreshold]
+  }
+  var effHarnessFallbackOverage: HarnessOveragePolicy {
+    effective[SettingKeys.harnessFallbackOverage]
   }
 
-  /// global 層に保存された指定ハーネス CLI の既定モデル（未設定は nil）。
-  func globalHarnessDefaultModel(for kind: HarnessAgentKind) -> String? {
-    global[SettingKeys.harnessDefaultModel(for: kind)]
-  }
+  /// フォールバックの切替条件 2 項目。
+  static let harnessFallbackConditionIDs: [SettingID] = [
+    .harnessFallbackThreshold, .harnessFallbackOverage,
+  ]
 
-  /// アクティブ workspace 上書き層に保存された指定ハーネス CLI の既定モデル（未設定は nil）。
-  func workspaceHarnessDefaultModel(for kind: HarnessAgentKind) -> String? {
-    override[SettingKeys.harnessDefaultModel(for: kind)]
-  }
-
-  /// アクティブ workspace が既定モデルを上書きしている CLI 一覧（`HarnessAgentKind.allCases` 順）。
-  var workspaceOverriddenHarnessDefaultModels: [HarnessAgentKind] {
-    HarnessAgentKind.allCases.filter { workspaceHarnessDefaultModel(for: $0) != nil }
-  }
-
-  /// root の「ハーネスの既定モデル」行の現在値要約（編集中スコープの実効設定から算出）。
-  func harnessDefaultModelsSummary(_ l10n: LocalizationStore) -> String {
-    let custom = HarnessAgentKind.allCases.filter { effHarnessDefaultModel(for: $0) != nil }
-    guard !custom.isEmpty else { return l10n.string(.settingsHarnessRoleModelDefault) }
-    return l10n.format(.settingsAgentCmdCustom, custom.map(\.rawValue).joined(separator: ", "))
-  }
-
-  /// global スコープでアクティブ WS が既定モデルを上書きしているときの root 注記。
-  func harnessDefaultModelsWorkspaceOverrideNote(_ l10n: LocalizationStore) -> String? {
-    guard scope == .global else { return nil }
-    let overridden = workspaceOverriddenHarnessDefaultModels
-    guard !overridden.isEmpty else { return nil }
-    return l10n.format(
-      .settingsAgentCmdWsOverrideNote, overridden.map(\.rawValue).joined(separator: ", "))
-  }
-
-  /// global スコープでアクティブ WS が特定 CLI の既定モデルを上書きしているときの注記。
-  func harnessDefaultModelWorkspaceOverrideNote(
-    for kind: HarnessAgentKind, _ l10n: LocalizationStore
-  ) -> String? {
-    guard scope == .global, let raw = workspaceHarnessDefaultModel(for: kind) else { return nil }
-    return l10n.format(
-      .settingsWorkspaceOverrideNote, HarnessCatalogPresentation.safeDisplayName(raw))
-  }
-
-  /// CLI 別既定モデル選択面の先頭解除行ラベル。
-  func harnessDefaultModelResetRowLabel(
-    for kind: HarnessAgentKind, _ l10n: LocalizationStore
-  ) -> String {
-    if scope == .global {
-      return l10n.string(.settingsHarnessRoleModelDefLong)
-    }
-    let inherited =
-      globalHarnessDefaultModel(for: kind).map(HarnessCatalogPresentation.safeDisplayName)
-      ?? l10n.string(.settingsHarnessRoleModelDefault)
-    return l10n.format(.settingsInheritGlobal, inherited)
+  /// アクティブ workspace が切替条件 2 項目のいずれかを上書きしているか。
+  var overridesHarnessFallbackConditions: Bool {
+    Self.harnessFallbackConditionIDs.contains(where: isOverriddenByWorkspace)
   }
 
   /// 現在スコープでの指定エージェントの実効カスタム起動コマンド（未設定は nil）。
@@ -240,16 +195,6 @@ struct ScopedSettingsValues {
     return scope == .global
       ? l10n.format(.settingsDefaultFont, systemName)
       : l10n.format(.settingsInheritGlobal, global[SettingKeys.tabTitleFontFamily] ?? systemName)
-  }
-
-  /// ハーネスの既定 CLI サブ先頭行（解除行）のラベル。
-  func harnessDefaultAgentResetRowLabel(_ l10n: LocalizationStore) -> String {
-    if scope == .global {
-      return l10n.string(.settingsHarnessDefaultAgentAutoRow)
-    }
-    let inherited =
-      global[SettingKeys.harnessDefaultAgent] ?? l10n.string(.settingsHarnessDefaultAgentAuto)
-    return l10n.format(.settingsInheritGlobal, inherited)
   }
 
   /// global スコープでアクティブ WS がこの行を上書きしているときの注記（画面に効いている値との差）。
