@@ -87,22 +87,6 @@ indirect enum HarnessMarkdownBlock: Sendable, Equatable {
   case blockQuote(blocks: [HarnessMarkdownBlock])
   case thematicBreak
 
-  /// 発言ジャンプバーのターン重み集計用ブロック数（リスト・引用の内部を再帰合算する）。
-  var weightBlockCount: Int {
-    switch self {
-    case .heading, .paragraph, .codeBlock, .table, .thematicBreak:
-      return 1
-    case .blockQuote(let blocks):
-      return max(1, blocks.reduce(0) { $0 + $1.weightBlockCount })
-    case .list(let list):
-      return max(
-        1,
-        list.items.reduce(0) { total, item in
-          total + max(1, item.blocks.reduce(0) { $0 + $1.weightBlockCount })
-        })
-    }
-  }
-
   /// ブロックのプレーンテキスト表現（テスト・簡易抽出用）。
   var plainText: String {
     switch self {
@@ -130,6 +114,10 @@ enum HarnessMarkdown {
   /// コンテナ（引用・リスト）の入れ子深さ上限。到達後のネストは透過または直近実リストへ兄弟展開し、
   /// 実ツリー深さを最大 9 に有界化する。
   static let maxDepth = 8
+  /// ネイティブ表として構築する列数上限（超過時は原文の通常テキスト段落へフォールバック）。
+  static let maxTableColumns = 32
+  /// ネイティブ表として構築するセル総数上限（ヘッダー含む描画セル総数。超過時は原文段落へフォールバック）。
+  static let maxTableCells = 1_000
 
   private static let extensionNames = ["table", "strikethrough", "tasklist"]
 
@@ -140,7 +128,7 @@ enum HarnessMarkdown {
     cmark_gfm_core_extensions_ensure_registered()
     guard let document = parseWithFootnoteProtection(normalized) else { return [] }
     defer { cmark_node_free(document) }
-    var converter = Converter()
+    var converter = Converter(source: normalized)
     converter.walk(document)
     return converter.blocks
   }
