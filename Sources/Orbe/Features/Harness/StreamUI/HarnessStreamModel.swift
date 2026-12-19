@@ -43,6 +43,8 @@ final class HarnessStreamModel {
   let composer = HarnessComposerModel()
   /// 3 CLI のプラン使用量（アプリ全体で共有。プレビューでは `nil`）。
   let usageStore: HarnessUsageStore?
+  /// フッター帯・Usage・`⌘M` が読むフォールバックの判定材料（タブ所属 workspace の実効設定と温存）。
+  @ObservationIgnored var fallbackPolicy = HarnessFallbackPolicyReader()
   let turnSpine = HarnessTurnSpineModel()
 
   @ObservationIgnored private weak var body: HarnessTabBody?

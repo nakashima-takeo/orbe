@@ -42,6 +42,8 @@ extension HarnessRolesSubpaletteController {
     let recorded = entry.source == .repository ? trustedDigest(for: entry.name) : nil
     let detailModel = HarnessRoleDetailModel(
       entry: entry, trustedDigest: recorded,
+      priority: configSnapshot.resolveRoleFallbackPriority(
+        for: entry.name, workspaceId: context.workspaceId),
       isConfigAvailable: catalog.full.isConfigAvailable, errorMessage: detailError)
 
     prepareDetailChrome(displayName: safeName, into: palette)

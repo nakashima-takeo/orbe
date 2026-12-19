@@ -8,11 +8,10 @@ private func boundLiveHub(_ stream: HarnessStreamModel?, _ hub: HarnessHub?) -> 
 }
 
 extension HarnessModelCatalog {
-  /// 3 CLI の候補を解決し直し、渡したアダプタ診断と最新の設定でカタログを組み直す（I/O なし）。
+  /// 3 CLI の候補を解決し直し、渡したアダプタ診断でカタログを組み直す（I/O なし）。
   @MainActor
   static func rebuild(
     runtime: HarnessRuntime,
-    settings: EffectiveSettings,
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus],
     currentHub: HarnessHub?
   ) -> HarnessModelCatalogSnapshot {
@@ -22,7 +21,7 @@ extension HarnessModelCatalog {
         for: kind, hubRegistry: runtime.hubRegistry, currentHub: currentHub)
     }
     return build(
-      settings: settings, adapterStatuses: adapterStatuses, resolvedOptions: resolved,
+      adapterStatuses: adapterStatuses, resolvedOptions: resolved,
       currentRootKind: currentHub?.rootSession.kind)
   }
 }
@@ -60,7 +59,7 @@ extension HarnessModelPaletteTarget {
       refreshCatalog: { [weak stream, weak hub, weak runtime] in
         guard let runtime else { return initialCatalog }
         return HarnessModelCatalog.rebuild(
-          runtime: runtime, settings: settings(), adapterStatuses: initialStatuses,
+          runtime: runtime, adapterStatuses: initialStatuses,
           currentHub: boundLiveHub(stream, hub))
       },
       applySelection: .async { [weak stream, weak hub] selection in
@@ -73,7 +72,8 @@ extension HarnessModelPaletteTarget {
       usageStore: runtime.usageStore,
       modelProbeStore: runtime.modelProbeStore,
       previewNow: nil,
-      isDraft: false
+      isDraft: false,
+      policy: stream.fallbackPolicy
     )
   }
 
@@ -83,20 +83,15 @@ extension HarnessModelPaletteTarget {
   ) async -> HarnessModelTargetResult {
     let rootKind = hub.rootSession.kind
     guard selection.kind == rootKind else {
-      switch await hub.handoffRoot(to: selection.kind, model: selection.model) {
+      switch await hub.handoffRoot(to: selection.kind, model: selection.model, origin: .manual) {
       case .switched(let kind, let model): return .switched(kind: kind, model: model)
       case .rejected(let reason): return .rejected(reason)
       }
     }
-    let requested: String?
-    switch selection.model {
-    case .explicit(let id): requested = id
-    case .defaultModel(let id): requested = id
-    }
-    guard let requested else {
+    guard case .explicit(let requested) = selection.model else {
       return .switched(kind: rootKind, model: hub.sessionSnapshot(id: "s1")?.model)
     }
-    switch await hub.setModel(requested) {
+    switch await hub.setModel(requested, origin: .manual) {
     case .switched(let model): return .switched(kind: rootKind, model: model)
     case .rejected(let reason): return .rejected(reason)
     }

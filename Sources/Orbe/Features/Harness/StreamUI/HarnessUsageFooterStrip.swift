@@ -23,6 +23,7 @@ struct HarnessUsageFooterStrip: View {
   }
 
   private func content(now: Date) -> some View {
+    _ = target.policy.revision
     let state = target.readState()
     return HStack(spacing: Theme.Layout.harnessUsageFooterSideGap) {
       HarnessWorkingLocationLabel(location: state.location)
@@ -83,6 +84,7 @@ private struct HarnessWorkingLocationLabel: View {
 }
 
 /// フッター帯右の消費指標。`ctx | 5h | 7d` を 1px の縦線で区切り、ホバー・開状態だけ薄い面を敷く。
+/// 閲覧中のモデルに効くプールが温存中なら `温存` を差し込み、`5h`・`7d` を減光する。
 private struct HarnessUsageFooterTrigger: View {
   let target: HarnessUsageTarget
   let state: HarnessUsageTargetState
@@ -137,16 +139,26 @@ private struct HarnessUsageFooterTrigger: View {
   @ViewBuilder
   private var quotaMetrics: some View {
     let quota = state.activeKind.flatMap { target.usageStore?.quota(for: $0) }
+    let threshold = target.policy.conditions.threshold
+    if isReserved(quota) {
+      Text(l10n.string(.harnessUsageReservedLabel))
+        .font(Font.theme.harnessUsageFooter)
+        .foregroundStyle(Color.theme.harnessTextSubtle)
+      HarnessUsageDivider()
+    }
     if let pool = quota?.primaryPool(forModel: state.activeModel, at: now) {
-      if let five = pool.fiveHour {
-        quotaMetric(.fiveHour, five)
+      Group {
+        if let five = pool.fiveHour {
+          quotaMetric(.fiveHour, five, threshold: threshold)
+        }
+        if pool.fiveHour != nil, pool.weekly != nil {
+          HarnessUsageDivider()
+        }
+        if let weekly = pool.weekly {
+          quotaMetric(.weekly, weekly, threshold: threshold)
+        }
       }
-      if pool.fiveHour != nil, pool.weekly != nil {
-        HarnessUsageDivider()
-      }
-      if let weekly = pool.weekly {
-        quotaMetric(.weekly, weekly)
-      }
+      .opacity(isReserved(quota) ? Theme.Opacity.harnessUsageFooterReserved : 1)
     } else if let quota, quota.state == .loading || quota.isRefreshing {
       StatusGlyphView(kind: .working, size: Theme.Layout.harnessUsageRefreshGlyph)
     } else {
@@ -156,10 +168,22 @@ private struct HarnessUsageFooterTrigger: View {
     }
   }
 
+  private func isReserved(_ quota: HarnessCLIQuota?) -> Bool {
+    guard let kind = state.activeKind else { return false }
+    let reserved = target.policy.reservedPools()
+    guard reserved.contains(where: { $0.kind == kind }) else { return false }
+    return !HarnessQuotaPool.reservedPoolIdsForModel(
+      kind: kind, model: state.activeModel,
+      applicablePools: quota?.applicablePools(forModel: state.activeModel, at: now) ?? [],
+      reservedPools: reserved
+    ).isEmpty
+  }
+
   private func quotaMetric(
-    _ slot: HarnessQuotaPool.Slot, _ window: HarnessQuotaWindow
+    _ slot: HarnessQuotaPool.Slot, _ window: HarnessQuotaWindow,
+    threshold: HarnessFallbackThreshold
   ) -> some View {
-    let tone = HarnessUsagePresentation.quotaTone(window)
+    let tone = HarnessUsagePresentation.quotaTone(window, threshold: threshold)
     let percent = HarnessUsagePresentation.usedPercent(window)
     let reset = HarnessUsagePresentation.formatResetRemaining(resetsAt: window.resetsAt, now: now)
     return HStack(spacing: Theme.Layout.harnessUsageFooterMetricGap) {

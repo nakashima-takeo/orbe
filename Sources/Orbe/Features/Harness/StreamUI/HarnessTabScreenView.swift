@@ -32,6 +32,9 @@ struct HarnessTabScreenView: View {
       if case .stream(let connectionBanner) = model.screenMode {
         streamRegion(banner: connectionBanner ?? model.transientHandoffBanner)
       } else {
+        if let banner = model.screenMode.banner {
+          bannerView(banner)
+        }
         Spacer(minLength: Theme.Layout.harnessDraftMinVerticalPad)
         Text(localization.string(.harnessDraftHeading))
           .font(Font.theme.harnessDraftHeading)
@@ -60,22 +63,26 @@ struct HarnessTabScreenView: View {
     }
   }
 
+  private func bannerView(_ banner: HarnessStreamBanner) -> some View {
+    HarnessStreamBannerView(
+      banner: banner, actions: model.actions, composer: model.composer,
+      onRetryFreshSubmit: { model.submitComposer() },
+      onDismiss: { action in
+        switch action {
+        case .dismissTransientError: model.clearTransientHandoffError()
+        case .returnToDraft: model.returnToDraft()
+        }
+      }
+    )
+    .background {
+      HarnessFocusRegionAnchor(region: .banner, focusCoordinator: model.focusCoordinator)
+    }
+  }
+
   @ViewBuilder
   private func streamRegion(banner: HarnessStreamBanner?) -> some View {
     if let banner {
-      HarnessStreamBannerView(
-        banner: banner, actions: model.actions, composer: model.composer,
-        onRetryFreshSubmit: { model.submitComposer() },
-        onDismiss: { action in
-          switch action {
-          case .dismissTransientError: model.clearTransientHandoffError()
-          case .returnToDraft: model.returnToDraft()
-          }
-        }
-      )
-      .background {
-        HarnessFocusRegionAnchor(region: .banner, focusCoordinator: model.focusCoordinator)
-      }
+      bannerView(banner)
     }
     if !model.breadcrumbs.isEmpty {
       HarnessBreadcrumbBar(crumbs: model.breadcrumbs) { target in

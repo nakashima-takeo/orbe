@@ -1,11 +1,17 @@
 import SwiftUI
 
-/// 設定パレット「役割」サブパレット（定義・信頼 ⇄ 割り当て＋詳細＋割り当て編集＋モデル選択）のコントローラ。
+/// 設定パレット「役割」サブパレット（定義・信頼 ⇄ 割り当て＋詳細＋役割の優先順の編集）のコントローラ。
 @MainActor
 final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
   let id: SettingsSubpaletteID = .harnessRoles
 
-  typealias ScopeTab = HarnessRoleAssignmentRows.AssignmentScopeTab
+  /// 役割の優先順の保存先（面のセグメント）。
+  enum ScopeTab: Int, CaseIterable {
+    case global
+    case workspace
+
+    var settingsScope: SettingsScope { self == .global ? .global : .workspace }
+  }
 
   enum ListTab: Int, CaseIterable { case catalog, assignments }
 
@@ -19,19 +25,13 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
     case detail(HarnessRoleIdentity)
     case absentTrust(String)
     case assignment(roleName: String, scopeTab: ScopeTab, returnTo: AssignmentReturnTarget)
-    case assignmentModelPicker(
-      roleName: String, scopeTab: ScopeTab, kind: HarnessAgentKind,
-      returnTo: AssignmentReturnTarget)
   }
 
   enum PendingSelection: Equatable {
     case catalogRow(HarnessRoleRows.CatalogRowKind)
     case catalogTabAnchor(String?)
     case assignmentListRole(String?)
-    case assignmentEditRow(HarnessRoleAssignmentRows.AssignmentEditRowKind)
-    case modelPickerInitial
-    case modelPickerFirstEnabled
-    case modelPickerRow(HarnessModelPickerRows.RowKind)
+    case assignmentInitial
   }
 
   let context: HarnessSettingsContext
@@ -43,14 +43,15 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
   var catalog: HarnessCatalog
   var catalogRows: [HarnessRoleRows.CatalogRowKind] = []
   var assignmentListRows: [HarnessRoleRows.AssignmentListRowKind] = []
-  var assignmentEditRows: [HarnessRoleAssignmentRows.AssignmentEditRowKind] = []
-  var modelPickerRows: [HarnessModelPickerRows.RowKind] = []
+  /// 優先順の編集面の行（見出し・失敗理由は nil）。
+  var assignmentRows: [HarnessFallbackPriorityRows.RowKind?] = []
+  /// 優先順の編集面を開いている間だけある編集器。
+  var assignmentEditor: HarnessFallbackChainEditor?
   var overviewError: String?
   var detailError: String?
-  var assignmentError: String?
-  var pickerError: String?
   var pendingSelection: PendingSelection?
   var pendingClearQuery = false
+  private var configObserver: UUID?
 
   init(
     context: HarnessSettingsContext,
@@ -64,6 +65,12 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
     self.configSnapshot = config
     self.catalog = context.loadFullCatalog(config: config)
     summarySession.update(from: self.catalog.full)
+    // 優先順・温存の変更はファイルを読み直さず、設定 DB のスナップショットだけを取り直して描き直す。
+    configObserver = context.configStore.addChangeObserver { [weak self] kind in
+      guard let self, kind == .fallbackPriorities || kind == .reservedPools else { return }
+      self.configSnapshot = self.context.configStore.snapshot()
+      self.host.requestRebuild(refocus: false)
+    }
   }
 
   func render(into palette: PaletteModel) -> Int? {
@@ -85,10 +92,20 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
       return nil
     case .assignment(let role, let scope, _):
       return renderAssignment(roleName: role, scopeTab: scope, into: palette)
-    case .assignmentModelPicker(let role, let scope, let kind, _):
-      return renderModelPicker(roleName: role, scopeTab: scope, kind: kind, into: palette)
     }
   }
+
+  func willLeave() {
+    if let configObserver {
+      context.configStore.removeChangeObserver(configObserver)
+      self.configObserver = nil
+    }
+    assignmentEditor?.stop()
+    assignmentEditor = nil
+  }
+
+  /// 優先順の編集面でピッカーを開いているか。
+  var isAssignmentPickerOpen: Bool { assignmentEditor?.pickerMode != nil }
 
   private func fallbackToCatalogList(into palette: PaletteModel) -> Int? {
     page = .list(.catalog)
@@ -108,11 +125,8 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
       }
     case .absentTrust:
       break
-    case .assignment(let roleName, let scopeTab, let returnTo):
-      activateAssignmentRow(roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
-    case .assignmentModelPicker(let roleName, let scopeTab, let kind, let returnTo):
-      activateModelPickerRow(
-        roleName: roleName, scopeTab: scopeTab, kind: kind, returnTo: returnTo)
+    case .assignment:
+      activateAssignmentRow()
     }
   }
 
@@ -125,9 +139,8 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
       }
       openAssignment(roleName: entry.name, returnTo: .detail(identity))
       return true
-    case .absentTrust, .assignmentModelPicker: return false
-    case .assignment(let roleName, let scopeTab, let returnTo):
-      return rightArrowAssignmentRow(roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
+    case .absentTrust: return false
+    case .assignment: return rightArrowAssignmentRow()
     }
   }
 
@@ -136,8 +149,9 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
     case .list: host.returnToRoot()
     case .detail(let id): returnToList(tab: .catalog, selectingCatalog: .role(id))
     case .absentTrust(let name): returnToList(tab: .catalog, selectingCatalog: .absentTrust(name))
-    case .assignment(let role, _, let ret): leaveAssignment(roleName: role, returnTo: ret)
-    case .assignmentModelPicker: break
+    case .assignment(let role, _, let ret):
+      guard !isAssignmentPickerOpen else { return }
+      leaveAssignment(roleName: role, returnTo: ret)
     }
   }
 
@@ -149,22 +163,25 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
     case .absentTrust(let name):
       returnToList(tab: .catalog, selectingCatalog: .absentTrust(name))
     case .assignment(let role, _, let ret):
-      leaveAssignment(roleName: role, returnTo: ret)
-    case .assignmentModelPicker(let role, let scope, _, let ret):
-      leaveModelPicker(roleName: role, scopeTab: scope, returnTo: ret)
+      if isAssignmentPickerOpen {
+        assignmentEditor?.closePicker()
+      } else {
+        leaveAssignment(roleName: role, returnTo: ret)
+      }
     }
     return true
   }
 
   func handleDelete() {
     switch page {
-    case .list, .assignmentModelPicker: break
+    case .list: break
     case .detail(let identity):
       guard identity.source == .repository else { return }
       revokeTrust(name: identity.name, returnToListOnSuccess: false)
     case .absentTrust(let name): revokeTrust(name: name, returnToListOnSuccess: true)
-    case .assignment(let roleName, let scopeTab, let returnTo):
-      resetAssignment(roleName: roleName, scopeTab: scopeTab, returnTo: returnTo)
+    case .assignment:
+      guard !isAssignmentPickerOpen, let row = selectedAssignmentRow else { return }
+      assignmentEditor?.delete(row)
     }
   }
 
@@ -174,31 +191,33 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
       switchListTab(tab == .catalog ? .assignments : .catalog)
       return true
     case .assignment(let roleName, let scopeTab, let returnTo):
+      guard !isAssignmentPickerOpen else { return false }
       switchAssignmentScope(
         roleName: roleName, nextScope: scopeTab == .global ? .workspace : .global,
         returnTo: returnTo)
       return true
-    case .detail, .absentTrust, .assignmentModelPicker: return false
+    case .detail, .absentTrust: return false
     }
   }
+
+  func handleOptionUp() -> Bool { moveSelectedAssignmentRow(up: true) }
+  func handleOptionDown() -> Bool { moveSelectedAssignmentRow(up: false) }
 
   func handleTapSegment(_ index: Int) {
     switch page {
     case .list:
       if let tab = ListTab(rawValue: index) { switchListTab(tab) }
     case .assignment(let role, _, let ret):
-      if let next = ScopeTab(rawValue: index) {
+      if !isAssignmentPickerOpen, let next = ScopeTab(rawValue: index) {
         switchAssignmentScope(roleName: role, nextScope: next, returnTo: ret)
       }
-    case .detail, .absentTrust, .assignmentModelPicker: break
+    case .detail, .absentTrust: break
     }
   }
 
   func handleQueryChange() {
-    guard case .assignmentModelPicker = page else { return }
-    pickerError = nil
-    pendingSelection = .modelPickerFirstEnabled
-    host.requestRebuild(refocus: false)
+    guard case .assignment = page, isAssignmentPickerOpen else { return }
+    assignmentEditor?.pickerQueryChanged()
   }
 
   func reloadCatalog() {
@@ -227,8 +246,8 @@ final class HarnessRolesSubpaletteController: SettingsSubpaletteController {
     reloadCatalog()
     overviewError = message
     detailError = nil
-    assignmentError = nil
-    pickerError = nil
+    assignmentEditor?.stop()
+    assignmentEditor = nil
     pendingClearQuery = true
     page = .list(targetTab)
     pendingSelection = selection

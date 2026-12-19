@@ -1,31 +1,8 @@
 import Foundation
 
-/// ハーネス既定 CLI・ACP アダプタ管理サブパレットの日英辞書。
+/// ACP アダプタ管理サブパレットの日英辞書。
 extension L10n {
   static let harnessAdaptersTable: [L10nKey: (ja: String, en: String)] = [
-    // MARK: ハーネスの既定 CLI
-    .settingsHarnessDefaultAgentAuto: ("自動", "Auto"),
-    .settingsHarnessDefaultAgentAutoRow: (
-      "自動（claude › codex › agy）", "Auto (claude › codex › agy)"
-    ),
-    .settingsHarnessDefaultAgentBreadcrumb: ("‹ ハーネスの既定 CLI", "‹ Harness Default CLI"),
-
-    // MARK: ハーネスの既定モデル
-    .settingsHarnessDefaultModelsBreadcrumb: (
-      "‹ ハーネスの既定モデル", "‹ Harness Default Models"
-    ),
-    .settingsHarnessDefaultModelBreadcrumb: ("‹ %@", "‹ %@"),
-    .settingsHarnessDefaultModelsHintGlobal: (
-      "↵/→ 選択   ←/esc 戻る", "↵/→ Select   ←/esc Back"
-    ),
-    .settingsHarnessDefaultModelsHintWs: (
-      "↵/→ 選択   ⌫ 上書き解除   ←/esc 戻る", "↵/→ Select   ⌫ Clear override   ←/esc Back"
-    ),
-    .settingsHarnessDefaultModelNoAdapter: (
-      "このスコープでは %@ アダプタが利用不可のため、ID の事前設定のみ行えます。",
-      "%@ adapter is unavailable in this scope; you can still preconfigure a model ID."
-    ),
-
     // MARK: ACP アダプタ 共通・見出し・ヒント
     .harnessAdapterLabel: ("ACP アダプタ", "ACP Adapters"),
     .harnessAdapterBreadcrumb: ("‹ ACP アダプタ", "‹ ACP Adapters"),

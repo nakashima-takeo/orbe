@@ -223,10 +223,10 @@ extension HarnessStreamModel {
         repoName: resolvedRepoName()
       )
     } else if isFreshConnecting, sid == rootSessionId, let draft = draftPresentation,
-      let kind = draft.kind
+      let kind = draft.activeKind
     {
       displayedSessionMeta = HarnessSessionMeta(
-        sessionId: rootSessionId, role: nil, kind: kind, model: draft.effectiveModel,
+        sessionId: rootSessionId, role: nil, kind: kind, model: draft.activeModel,
         repoName: resolvedRepoName())
     } else {
       displayedSessionMeta = nil

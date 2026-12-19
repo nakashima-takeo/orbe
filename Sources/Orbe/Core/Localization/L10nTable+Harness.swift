@@ -83,6 +83,8 @@ extension L10n {
     .harnessActionReconnect: ("再接続", "Reconnect"),
     .harnessActionRetry: ("再試行", "Retry"),
     .harnessActionSwitchModel: ("モデルを切替", "Switch model"),
+    .harnessActionSelectModel: ("モデルを選択", "Select model"),
+    .harnessActionOpenUsage: ("Usage", "Usage"),
     .harnessActionReturnToDraftHelp: ("新しい会話へ戻る", "Return to new conversation"),
     .harnessActionConfigureAdapter: ("ACP アダプタを設定", "Configure ACP adapters"),
     .harnessActionOpenSession: ("開く", "Open"),
@@ -104,6 +106,18 @@ extension L10n {
     ),
     .harnessBannerResumeFailed: ("再開失敗: %@", "Resume failed: %@"),
     .harnessBannerFreshConnectFailed: ("接続失敗: %@", "Connection failed: %@"),
+    .harnessBannerFallbackExhausted: (
+      "すべての候補が上限到達または温存中のため開始できません",
+      "Cannot start because every candidate has reached its limit or is reserved"
+    ),
+    .harnessBannerFallbackExhaustedRecovery: (
+      "すべての候補が上限到達または温存中のため開始できません（最短回復 %@）",
+      "Cannot start because every candidate has reached its limit or is reserved (earliest recovery %@)"
+    ),
+    .harnessBannerFallbackAdapterOnly: (
+      "優先順のすべての候補で ACP アダプタを利用できないため開始できません",
+      "Cannot start because no candidate in the priority list has a usable ACP adapter"
+    ),
     .harnessBannerFatal: ("ACP プロセス終了: %@", "ACP process exited: %@"),
     .harnessBreadcrumbRootLabel: ("親", "Parent"),
     .harnessBreadcrumbInputHint: ("入力は s1 へ届きます", "Input goes to s1"),
@@ -185,6 +199,7 @@ extension L10n {
     .harnessLogRejectInterrupted: ("中断", "Interrupted"),
     .harnessLogRejectSkillUnavailable: ("スキル利用不可", "Skill unavailable"),
     .harnessLogRejectRoleUnavailable: ("役割利用不可", "Role unavailable"),
+    .harnessLogRejectFallbackExhausted: ("候補なし", "No candidate"),
     .harnessLogRejectGeneric: ("拒否", "Rejected"),
     .harnessLogDeadlockMain: (
       "%@ が親の応答待ちで停止",

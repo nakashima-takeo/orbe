@@ -8,7 +8,6 @@ extension HarnessModelPopoverRows {
     let modelId: String
     var label: String?
     let isCurrent: Bool
-    let showsDefaultBadge: Bool
     let action: HarnessModelPopoverRow.Action
   }
 
@@ -20,24 +19,39 @@ extension HarnessModelPopoverRows {
 
   /// 1 CLI 分の利用枠の表示配置。
   struct QuotaLayout {
+    let kind: HarnessAgentKind
     let quota: HarnessCLIQuota
-    let now: Date
+    let policy: HarnessFallbackPolicyContext
     /// モデル行を利用枠ごとのサブ見出しへ分けるか。
     let splitsPools: Bool
     let headerPool: HarnessQuotaPool?
+    /// 温存中の行の右端の表示。
+    let reservedText: String
 
-    /// モデル候補行。効く利用枠の積で上限到達なら減光し、表示中の見出しに出ていない超過枠を右端に示す。
+    private var now: Date { policy.now }
+
+    /// モデル候補行。しきい値到達・温存で自動選択の対象外なら減光し、表示中の見出しに出ていない原因
+    /// （しきい値へ到達した枠の要約か `温存中`）を右端に示す。
     func line(_ spec: ModelRowSpec, enabled: Bool) -> ModelLine {
-      let summary = quota.exhaustionSummary(forModel: spec.modelId, at: now)
+      let evaluation = HarnessFallbackEvaluator.evaluate(
+        kind: kind, model: spec.modelId, policy: policy)
       let shownPoolId = shownPoolId(forModel: spec.modelId)
-      let hidden = summary.exhaustedPools.first { $0.id != shownPoolId }
-      let hiddenText = hidden.flatMap(Self.exhaustedWindowText)
+      let trailing: (text: String, tone: HarnessModelPopoverRow.TrailingTone)?
+      if evaluation.reservedPoolIds.contains(where: { $0 != shownPoolId }) {
+        trailing = (reservedText, .muted)
+      } else if let hidden = evaluation.reachedPools.first(where: { $0.id != shownPoolId }),
+        let text = reachedWindowText(hidden)
+      {
+        trailing = (text, .danger)
+      } else {
+        trailing = nil
+      }
       let row = HarnessModelPopoverRow(
         id: spec.id, kind: spec.kind, style: .model,
         label: spec.label ?? HarnessTextSanitizer.sanitizeTitle(spec.modelId, limit: 120),
-        trailing: hiddenText, isCurrent: spec.isCurrent, showsDefaultBadge: spec.showsDefaultBadge,
+        trailing: trailing?.text, isCurrent: spec.isCurrent,
         action: spec.action, isEnabled: enabled, isAutoSelectable: true,
-        isExhausted: summary.isExhausted, trailingTone: hiddenText == nil ? .normal : .danger)
+        isUnavailable: !evaluation.isUsable, trailingTone: trailing?.tone ?? .normal)
       return ModelLine(modelId: spec.modelId, row: row)
     }
 
@@ -51,7 +65,11 @@ extension HarnessModelPopoverRows {
       var groups = pools.compactMap { pool -> HarnessModelPopoverGroup? in
         let rows = lines.filter { groupPool(forModel: $0.modelId)?.id == pool.id }.map(\.row)
         guard !rows.isEmpty else { return nil }
-        return HarnessModelPopoverGroup(id: "\(kind.rawValue)/\(pool.id)", pool: pool, rows: rows)
+        return HarnessModelPopoverGroup(
+          id: "\(kind.rawValue)/\(pool.id)", pool: pool,
+          isPoolReserved: policy.reservedPools.contains(
+            HarnessQuotaPoolKey(kind: kind, poolId: pool.id)),
+          rows: rows)
       }
       let rest = lines.filter { groupPool(forModel: $0.modelId) == nil }.map(\.row) + tail
       if !rest.isEmpty {
@@ -69,12 +87,12 @@ extension HarnessModelPopoverRows {
       splitsPools ? groupPool(forModel: modelId)?.id : headerPool?.id
     }
 
-    /// 上限到達した最初のウィンドウの要約（`7d 100%`）。
-    private static func exhaustedWindowText(_ pool: HarnessQuotaPool) -> String? {
+    /// しきい値へ到達した最初のウィンドウの要約（`7d 98%`）。
+    private func reachedWindowText(_ pool: HarnessQuotaPool) -> String? {
       let windows: [(HarnessQuotaPool.Slot, HarnessQuotaWindow?)] = [
         (.fiveHour, pool.fiveHour), (.weekly, pool.weekly),
       ]
-      for case let (slot, window?) in windows where window.isExhausted {
+      for case let (slot, window?) in windows where window.reaches(threshold: policy.threshold) {
         return
           "\(HarnessUsagePresentation.windowLabel(slot)) \(HarnessUsagePresentation.usedPercent(window))%"
       }

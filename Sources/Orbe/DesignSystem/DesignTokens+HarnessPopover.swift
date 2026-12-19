@@ -8,6 +8,15 @@ extension Theme.Color {
     light: (0x3a3151, 0.11), dark: (0xffffff, 0.085))
   static let harnessUsageBarFill = harnessPopoverDyn(
     light: (0x5c5375, 0.48), dark: (0xc7b9eb, 0.44))
+  /// 温存トグル（自動選択の対象＝ON の地とノブ、温存中＝OFF の地とノブ）。無彩で控えめに置く。
+  static let harnessReserveToggleOnBg = harnessPopoverDyn(
+    light: (0x5c5375, 0.30), dark: (0xc7b9eb, 0.24))
+  static let harnessReserveToggleOnKnob = harnessPopoverDyn(
+    light: (0xffffff, 1), dark: (0xece7f6, 0.90))
+  static let harnessReserveToggleOffBg = harnessPopoverDyn(
+    light: (0x3a3151, 0.13), dark: (0xffffff, 0.055))
+  static let harnessReserveToggleOffKnob = harnessPopoverDyn(
+    light: (0xffffff, 0.90), dark: (0x8a8298, 0.62))
 
   private static func harnessPopoverDyn(
     light: (Int, CGFloat), dark: (Int, CGFloat)
@@ -104,6 +113,9 @@ extension Theme.Layout {
   static let harnessUsageTagPadX: CGFloat = 5
   static let harnessUsageTagRadius: CGFloat = 4
   static let harnessUsageRefreshGlyph: CGFloat = 10
+  /// `CLI 使用量` 見出し右端の歯車（12pt）と、歯車・`更新` の間隔。
+  static let harnessUsageSettingsGlyph: CGFloat = 12
+  static let harnessUsageHeaderActionGap: CGFloat = 2
   /// 常時 Usage フッター帯（カード直下 6pt・横 6pt・最小高 24pt・左右の間 10pt）。右の消費指標は内側 3.5×7pt・
   /// 角丸 7pt、左の作業場所は内側 3×4pt・印 11.5pt。指標の間は 8pt、指標内は 4.5pt。
   static let harnessUsageFooterTopGap: CGFloat = 6
@@ -126,6 +138,12 @@ extension Theme.Layout {
   static let harnessUsageRingStroke: CGFloat = 1.9
   static let harnessUsageMiniBarWidth: CGFloat = 30
   static let harnessUsageMiniBarHeight: CGFloat = 3.5
+  /// 温存トグル（24×13pt のカプセル・ノブ 8pt・ノブの左右の余白 3pt）と、左に添える `温存` との間隔。
+  static let harnessReserveToggleWidth: CGFloat = 24
+  static let harnessReserveToggleHeight: CGFloat = 13
+  static let harnessReserveToggleKnob: CGFloat = 8
+  static let harnessReserveToggleKnobInset: CGFloat = 3
+  static let harnessReserveLabelGap: CGFloat = 7
   /// フッター帯を含むコンポーザー下端の余白。
   static let harnessComposerOuterPadBottomWithFooter: CGFloat = 12
   /// 親 CLI 切替の 1px 境界線（見出しの間隔・カプセル余白・矢印・開閉印・要約の字下げ）。
@@ -147,13 +165,22 @@ extension Theme.Opacity {
   static let harnessUsageFooterReset: CGFloat = 0.85
   /// 状態帯の区切り・行無効の減光。
   static let harnessPopoverRowDisabled: CGFloat = 0.42
-  /// 利用枠が上限到達したモデル行の減光（選択はできる）。
-  static let harnessPopoverRowExhausted: CGFloat = 0.56
+  /// 利用枠のしきい値到達・温存で自動選択から外れるモデル行の減光（選択はできる）。
+  static let harnessPopoverRowUnavailable: CGFloat = 0.56
+  /// 温存中のプールのゲージ群（Usage ポップオーバー）とフッター帯の `5h`・`7d` の減光。
+  static let harnessUsageReservedMeters: CGFloat = 0.42
+  static let harnessUsageFooterReserved: CGFloat = 0.45
 }
 
 extension ThemeColors {
   var harnessUsageBarTrack: Color { Color(nsColor: Theme.Color.harnessUsageBarTrack) }
   var harnessUsageBarFill: Color { Color(nsColor: Theme.Color.harnessUsageBarFill) }
+  var harnessReserveToggleOnBg: Color { Color(nsColor: Theme.Color.harnessReserveToggleOnBg) }
+  var harnessReserveToggleOnKnob: Color { Color(nsColor: Theme.Color.harnessReserveToggleOnKnob) }
+  var harnessReserveToggleOffBg: Color { Color(nsColor: Theme.Color.harnessReserveToggleOffBg) }
+  var harnessReserveToggleOffKnob: Color {
+    Color(nsColor: Theme.Color.harnessReserveToggleOffKnob)
+  }
 }
 
 extension ThemeFonts {

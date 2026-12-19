@@ -25,6 +25,10 @@ import SwiftUI
     var createStyle = false
     /// 汎用 `PaletteRow` の代わりに `SelectableRow` 上へ直接描く専用行コンテンツ（WS切替行）。nil で `PaletteRow`。
     var customContent: AnyView?
+    /// 並べ替え・削除をまたいで同じ行を指す識別子。nil は行位置で識別する。
+    var stableId: String?
+    /// ホバー中だけ行末に出す操作ボタン群（`customContent` の行でだけ描く）。行本体のタップと分けて受ける。
+    var trailingHoverActions: AnyView?
   }
 
   var rows: [RowItem] = []
@@ -100,7 +104,7 @@ import SwiftUI
   }
   /// ヘッダ左のテキスト（サブメニューの「‹ 親」等）。nil で非表示。入力欄も無ければヘッダ行ごと描かれない。
   var breadcrumb: String?
-  /// ヘッダ右端の表示専用ピル 1 件。**`ForEach` へ値で渡すために `Identifiable`** にしてある
+  /// ヘッダ右端のピル 1 件（既定は表示専用）。**`ForEach` へ値で渡すために `Identifiable`** にしてある
   /// ——view からこの配列へ添字で読み返すと、配列が空へ縮む更新パスで SwiftUI が古い添字のまま
   /// 消えゆく子を評価し、範囲外アクセスでプロセスごと落ちる。`id` は `label`
   /// （同一セット内で `label` が一意であることがこの型の前提）。
@@ -108,10 +112,13 @@ import SwiftUI
     var label: String
     /// 強調表示（workspace 上書きピルなど）。true で `tintAccent` 地＋`accentBright` 文字。
     var accent = false
+    /// クリックで呼ぶ操作。nil は表示専用。
+    var onTap: (() -> Void)?
+    var help: String?
     var id: String { label }
   }
 
-  /// ヘッダ右端の表示専用ピル（Attention の `⌘⌘` バッジ）。空で出さない＝opt-in（`hintKeys` と同じ規律）。
+  /// ヘッダ右端のピル（Attention の `⌘⌘` バッジ・設定のスコープ切替）。空で出さない＝opt-in（`hintKeys` と同じ規律）。
   var headerPills: [HeaderPill] = []
 
   /// セグメント上の状態インジケータ（保存済み塗り丸・未保存輪ドット）。
@@ -197,6 +204,9 @@ import SwiftUI
   // MARK: - キー意図（パレットモデルが mode に応じて配線する）
   var onUp: () -> Void = {}
   var onDown: () -> Void = {}
+  /// `⌥↑` / `⌥↓`。true で消費し、false なら通常の 1 行移動として処理する。
+  var onOptionUp: () -> Bool = { false }
+  var onOptionDown: () -> Bool = { false }
   var onJumpTop: () -> Void = {}
   var onJumpBottom: () -> Void = {}
   var onActivate: () -> Void = {}

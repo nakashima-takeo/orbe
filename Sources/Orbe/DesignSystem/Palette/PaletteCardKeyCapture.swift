@@ -11,6 +11,10 @@ private struct PaletteRowSelectedKey: EnvironmentKey {
   static let defaultValue = false
 }
 
+private struct PaletteRowHoveredKey: EnvironmentKey {
+  static let defaultValue = false
+}
+
 extension EnvironmentValues {
   /// `PaletteCard` が `customBody` へ届けるフォーカス確定トークン。
   /// `customBody` 側から `PaletteModel` を強参照せず循環参照を避けるため Environment で渡す。
@@ -25,6 +29,12 @@ extension EnvironmentValues {
     get { self[PaletteRowSelectedKey.self] }
     set { self[PaletteRowSelectedKey.self] = newValue }
   }
+
+  /// `SelectableRow` が `customContent` へ届けるホバー状態（行全体・外側余白込み）。
+  var paletteRowHovered: Bool {
+    get { self[PaletteRowHoveredKey.self] }
+    set { self[PaletteRowHoveredKey.self] = newValue }
+  }
 }
 
 /// カード器を常設の first responder 候補にして ↑↓←→/↵/esc を捕捉する祖先 modifier。
@@ -38,6 +48,25 @@ struct PaletteCardKeyCapture: ViewModifier {
     !model.fieldVisible && (!model.isCustomBodyOnly || model.customBodyFocusesCard)
   }
 
+  /// ⌥↑↓（非リピート）は行の並べ替えを先に試し、消費されなければ ⌘ 有無で先頭/末尾ジャンプと 1 行移動を分岐する。
+  private func handleVerticalArrow(_ press: KeyPress) -> KeyPress.Result {
+    guard !model.rows.isEmpty else { return .ignored }
+    let input = KeyInput(press)
+    let reorders = input.modifiers == [.option] && !input.isRepeat
+    switch press.key {
+    case .upArrow:
+      if reorders, model.onOptionUp() { return .handled }
+      if press.modifiers.contains(.command) { model.onJumpTop() } else { model.onUp() }
+      return .handled
+    case .downArrow:
+      if reorders, model.onOptionDown() { return .handled }
+      if press.modifiers.contains(.command) { model.onJumpBottom() } else { model.onDown() }
+      return .handled
+    default:
+      return .ignored
+    }
+  }
+
   func body(content: Content) -> some View {
     content
       .focusable()
@@ -45,19 +74,7 @@ struct PaletteCardKeyCapture: ViewModifier {
       .focused(focus, equals: .card)
       // 矢印は単一の catch-all に集約し ⌘ 有無で先頭/末尾ジャンプと 1 行移動を分岐する。
       // 行リストを持たない面（customBody のみの入力欄等）では上下矢印を本文へ素通しする。
-      .onKeyPress { press in
-        guard !model.rows.isEmpty else { return .ignored }
-        switch press.key {
-        case .upArrow:
-          if press.modifiers.contains(.command) { model.onJumpTop() } else { model.onUp() }
-          return .handled
-        case .downArrow:
-          if press.modifiers.contains(.command) { model.onJumpBottom() } else { model.onDown() }
-          return .handled
-        default:
-          return .ignored
-        }
-      }
+      .onKeyPress { press in handleVerticalArrow(press) }
       .onKeyPress(.leftArrow) {
         guard handlesCardKeys else { return .ignored }
         model.onLeft()

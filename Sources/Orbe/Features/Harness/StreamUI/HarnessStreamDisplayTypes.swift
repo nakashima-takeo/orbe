@@ -136,6 +136,9 @@ struct HarnessStreamBanner: Equatable {
     case retryConnect
     case retryFreshSubmit
     case openModelPalette
+    /// モデルポップオーバーを開く（全候補不可で、別のモデルを選び直すとき）。
+    case selectModel
+    case openUsagePopover
     case reconnect
   }
 
@@ -166,29 +169,6 @@ struct HarnessStreamBanner: Equatable {
     self.primaryAction = primaryAction
     self.secondaryAction = secondaryAction
     self.dismissAction = dismissAction
-  }
-}
-
-enum HarnessStreamScreenMode: Equatable {
-  case statePanel(HarnessStatePanelKind)
-  case draft
-  case stream(banner: HarnessStreamBanner?)
-
-  var isStatePanel: Bool {
-    if case .statePanel = self { return true }
-    return false
-  }
-
-  var isDraft: Bool { self == .draft }
-
-  var isStream: Bool {
-    if case .stream = self { return true }
-    return false
-  }
-
-  var hasBanner: Bool {
-    if case .stream(let banner) = self { return banner != nil }
-    return false
   }
 }
 

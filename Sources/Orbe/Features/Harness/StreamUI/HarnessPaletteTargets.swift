@@ -4,27 +4,12 @@ import Foundation
 struct HarnessModelTargetState: Equatable, Sendable {
   /// 現在の CLI（ドラフトで全 CLI が利用不可なら `nil`）。
   let currentKind: HarnessAgentKind?
+  /// 現在のモデル（ドラフトで `nil` は CLI の既定モデル）。
   let currentModel: String?
-  /// 現在のモデルが明示指定か（ライブは常に `true`。ドラフトで CLI の既定モデルに従っているときは `false`）。
-  let currentModelIsExplicit: Bool
   /// 同一 CLI 内の切替も止める拒否理由（Stage 1）。
   let modelSwitchBlocker: HarnessModelSwitchBlocker?
   /// 別 CLI への親ハンドオフだけを止める拒否理由（Stage 2 を含む上位集合）。
   let parentHandoffBlocker: HarnessParentHandoffBlocker?
-
-  init(
-    currentKind: HarnessAgentKind?,
-    currentModel: String?,
-    currentModelIsExplicit: Bool = true,
-    modelSwitchBlocker: HarnessModelSwitchBlocker?,
-    parentHandoffBlocker: HarnessParentHandoffBlocker?
-  ) {
-    self.currentKind = currentKind
-    self.currentModel = currentModel
-    self.currentModelIsExplicit = currentModelIsExplicit
-    self.modelSwitchBlocker = modelSwitchBlocker
-    self.parentHandoffBlocker = parentHandoffBlocker
-  }
 }
 
 /// モデルポップオーバーで確定した切替先。
@@ -59,7 +44,7 @@ struct HarnessModelPaletteTarget {
   let readState: () -> HarnessModelTargetState?
   /// 開封時に 1 回だけ取得した、全 3 CLI のアダプタ診断付きカタログ。
   let initialCatalog: HarnessModelCatalogSnapshot
-  /// 追従で呼ぶ、I/O を伴わないカタログの組み直し（候補・既定・現在の CLI）。
+  /// 追従で呼ぶ、I/O を伴わないカタログの組み直し（候補・現在の CLI）。
   let refreshCatalog: () -> HarnessModelCatalogSnapshot
   let applySelection: HarnessModelTargetApply
   let openAdapterSettings: (HarnessAgentKind) -> Void
@@ -67,6 +52,7 @@ struct HarnessModelPaletteTarget {
   let modelProbeStore: HarnessModelProbeStore?
   let previewNow: Date?
   let isDraft: Bool
+  var policy = HarnessFallbackPolicyReader()
 }
 
 struct HarnessApprovalPolicyTargetState: Equatable, Sendable {
@@ -102,6 +88,7 @@ struct HarnessUsageTarget {
   let readState: () -> HarnessUsageTargetState
   let usageStore: HarnessUsageStore?
   let previewNow: Date?
+  var policy = HarnessFallbackPolicyReader()
 }
 
 extension HarnessUsageTarget {
@@ -115,7 +102,7 @@ extension HarnessUsageTarget {
         }
         if let draft = stream.draftPresentation {
           return HarnessUsageTargetState(
-            activeKind: draft.kind, activeModel: draft.effectiveModel, contextUsage: nil,
+            activeKind: draft.activeKind, activeModel: draft.activeModel, contextUsage: nil,
             location: stream.workingLocation)
         }
         let summary =
@@ -129,7 +116,8 @@ extension HarnessUsageTarget {
         )
       },
       usageStore: stream.usageStore,
-      previewNow: stream.previewNow
+      previewNow: stream.previewNow,
+      policy: stream.fallbackPolicy
     )
   }
 }

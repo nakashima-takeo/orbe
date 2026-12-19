@@ -23,8 +23,7 @@ extension HarnessModelPaletteTarget {
         guard let draft = composableDraft(stream) else { return nil }
         return HarnessModelTargetState(
           currentKind: draft.kind,
-          currentModel: draft.effectiveModel,
-          currentModelIsExplicit: draft.modelIsExplicit,
+          currentModel: draft.model,
           modelSwitchBlocker: nil,
           parentHandoffBlocker: nil
         )
@@ -33,28 +32,28 @@ extension HarnessModelPaletteTarget {
       refreshCatalog: { [weak stream, weak runtime] in
         guard let runtime else { return initialCatalog }
         return HarnessModelCatalog.rebuild(
-          runtime: runtime, settings: settings(),
+          runtime: runtime,
           adapterStatuses: stream?.draftPresentation?.adapterStatuses ?? initialStatuses,
           currentHub: nil)
       },
       applySelection: .sync { [weak stream] selection in
-        guard let body = stream?.boundBody, composableDraft(stream) != nil else {
+        guard let stream, composableDraft(stream) != nil else {
           return .rejected(HarnessParentHandoffBlocker.closing.message)
         }
-        body.updateFreshDraft(
-          { draft in
-            switch selection.model {
-            case .explicit(let id): draft.selectExplicitModel(id, for: selection.kind)
-            case .defaultModel: draft.selectDefaultModel(for: selection.kind)
-            }
-          }, clearFailure: true)
-        return .switched(kind: selection.kind, model: stream?.draftPresentation?.effectiveModel)
+        let model: String? =
+          switch selection.model {
+          case .explicit(let id): id
+          case .cliDefault: nil
+          }
+        stream.actions.onSetDraftModel(model, selection.kind)
+        return .switched(kind: selection.kind, model: stream.draftPresentation?.model)
       },
       openAdapterSettings: openAdapterSettings,
       usageStore: runtime.usageStore,
       modelProbeStore: runtime.modelProbeStore,
       previewNow: nil,
-      isDraft: true
+      isDraft: true,
+      policy: stream.fallbackPolicy
     )
   }
 }

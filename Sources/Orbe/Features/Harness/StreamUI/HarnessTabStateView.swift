@@ -81,7 +81,7 @@ struct HarnessTabStateView: View {
   }
 }
 
-/// ストリーム上端のバナー（過去ログ閲覧中・再開中・致命終了後・初回接続の失敗・一時エラー）。
+/// ストリーム・ドラフト上端のバナー（過去ログ閲覧中・再開中・致命終了後・初回接続の失敗・全候補不可・一時エラー）。
 /// 主・副のボタンと、右端の閉じるボタンを持つ。入力欄の内容は再試行ボタンの末端だけが読む。
 struct HarnessStreamBannerView: View {
   let banner: HarnessStreamBanner
@@ -169,6 +169,14 @@ struct HarnessStreamBannerView: View {
       HarnessActionButton(
         title: localization.string(.harnessActionSwitchModel), isPrimary: isPrimary,
         action: actions.onOpenModelPalette)
+    case .selectModel:
+      HarnessActionButton(
+        title: localization.string(.harnessActionSelectModel), isPrimary: isPrimary,
+        action: actions.onOpenModelPalette)
+    case .openUsagePopover:
+      HarnessActionButton(
+        title: localization.string(.harnessActionOpenUsage), isPrimary: isPrimary,
+        action: actions.onOpenUsagePopover)
     }
   }
 }

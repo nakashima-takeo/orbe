@@ -34,11 +34,14 @@ struct HarnessUsagePopoverCard: View {
   @ViewBuilder
   private var content: some View {
     if let now = model.target.previewNow {
-      HarnessUsagePopoverContent(target: model.target, now: now, onRefresh: model.refresh)
+      HarnessUsagePopoverContent(
+        target: model.target, now: now, onRefresh: model.refresh,
+        onOpenSettings: model.openFallbackSettings)
     } else {
       TimelineView(.periodic(from: .now, by: 60)) { context in
         HarnessUsagePopoverContent(
-          target: model.target, now: context.date, onRefresh: model.refresh)
+          target: model.target, now: context.date, onRefresh: model.refresh,
+          onOpenSettings: model.openFallbackSettings)
       }
     }
   }
@@ -48,10 +51,11 @@ private struct HarnessUsagePopoverContent: View {
   let target: HarnessUsageTarget
   let now: Date
   let onRefresh: () -> Void
+  let onOpenSettings: () -> Void
   @Environment(\.localization) private var l10n
 
   var body: some View {
-    let state = target.readState()
+    let state = observedState()
     VStack(alignment: .leading, spacing: 0) {
       if let usage = state.contextUsage {
         contextSection(usage)
@@ -93,14 +97,25 @@ private struct HarnessUsagePopoverContent: View {
     .padding(.vertical, Theme.Layout.harnessUsageSectionPadY)
   }
 
+  /// 判定材料（温存・切替条件）の変更でも描き直すよう、購読リビジョンを読んでから状態を読む。
+  private func observedState() -> HarnessUsageTargetState {
+    _ = target.policy.revision
+    return target.readState()
+  }
+
   private func quotaSection(_ state: HarnessUsageTargetState) -> some View {
     let store = target.usageStore
+    let policy = target.policy
+    let threshold = policy.conditions.threshold
+    let reserved = policy.reservedPools()
+    let canEditReserve = policy.canEditReserve()
     return VStack(alignment: .leading, spacing: Theme.Layout.harnessUsageSectionGap) {
-      HStack {
+      HStack(spacing: Theme.Layout.harnessUsageHeaderActionGap) {
         Text(l10n.string(.harnessUsageQuotaHeading))
           .font(Font.theme.harnessUsageHeading)
           .foregroundStyle(Color.theme.textMuted)
         Spacer(minLength: 0)
+        settingsButton(threshold: threshold)
         refreshButton(isRefreshing: store?.isAnyRefreshing == true)
       }
       ForEach(Array(HarnessAgentKind.allCases.enumerated()), id: \.element) { index, kind in
@@ -111,11 +126,34 @@ private struct HarnessUsagePopoverContent: View {
           quota: store?.quota(for: kind) ?? .idle(kind),
           isActive: kind == state.activeKind,
           activeModel: kind == state.activeKind ? state.activeModel : nil,
-          now: now)
+          now: now,
+          threshold: threshold,
+          reservedPoolIds: Set(reserved.filter { $0.kind == kind }.map(\.poolId)),
+          canEditReserve: canEditReserve,
+          onToggleReserve: { poolId, reserve in
+            policy.setReserved(reserve, HarnessQuotaPoolKey(kind: kind, poolId: poolId))
+          })
       }
     }
     .padding(.horizontal, Theme.Layout.harnessUsageSectionPadX)
     .padding(.vertical, Theme.Layout.harnessUsageSectionPadY)
+  }
+
+  /// `エージェント › ハーネスのフォールバック` への直行（ツールチップに実効のしきい値を添える）。
+  private func settingsButton(threshold: HarnessFallbackThreshold) -> some View {
+    let help = l10n.format(.harnessUsageFallbackSettingsHelp, threshold.rawValue)
+    return Button(action: onOpenSettings) {
+      MarkGlyph(
+        kind: .gear, width: Theme.Layout.harnessUsageSettingsGlyph,
+        color: Color.theme.harnessTextSubtle
+      )
+      .padding(.horizontal, Theme.Space.note)
+      .padding(.vertical, Theme.Space.hair)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .help(help)
+    .accessibilityLabel(help)
   }
 
   private func refreshButton(isRefreshing: Bool) -> some View {
@@ -141,17 +179,30 @@ private struct HarnessUsagePopoverContent: View {
   }
 }
 
-/// 1 CLI 分の使用率（見出し・使用中タグ・プールごとの `5h`／`7d`）。
+/// 1 CLI 分の使用率（見出し・使用中タグ・プールごとの `5h`／`7d`）。基本プールは CLI 名の行、名前付きのプールは
+/// 小見出しの行の右端に温存トグルを置く。現在の利用枠に無いが温存中のプールも行を残し、いつでも解除できる。
 private struct HarnessUsageQuotaBlock: View {
   let quota: HarnessCLIQuota
   let isActive: Bool
   let activeModel: String?
   let now: Date
+  let threshold: HarnessFallbackThreshold
+  let reservedPoolIds: Set<String>
+  let canEditReserve: Bool
+  let onToggleReserve: (_ poolId: String, _ reserve: Bool) -> Void
   @Environment(\.localization) private var l10n
 
   var body: some View {
     let pools = HarnessUsagePresentation.orderedActivePools(
       quota: quota, forModel: activeModel, at: now)
+    let basePool = pools.first { $0.label == nil }
+    let labeledPools = pools.filter { $0.label != nil }
+    let activeIds = Set(pools.map(\.id))
+    let baseIds = HarnessQuotaPool.knownBasePoolIds(kind: quota.kind)
+    let staleReserved = reservedPoolIds.subtracting(activeIds).sorted {
+      $0.utf8.lexicographicallyPrecedes($1.utf8)
+    }
+    let baseToggleId = basePool?.id ?? staleReserved.first { baseIds.contains($0) }
     VStack(alignment: .leading, spacing: Theme.Layout.harnessUsageBlockGap) {
       HStack(spacing: Theme.Space.note) {
         Text(quota.kind.rawValue)
@@ -167,33 +218,55 @@ private struct HarnessUsageQuotaBlock: View {
                 .fill(Color.theme.selectionFill))
         }
         Spacer(minLength: 0)
-        if pools.count == 1, let label = pools[0].label {
-          Text(label)
-            .font(Font.theme.harnessUsageReset)
-            .foregroundStyle(Color.theme.harnessTextSubtle)
-            .lineLimit(1)
+        if let baseToggleId {
+          toggle(baseToggleId)
         }
       }
       if pools.isEmpty {
         emptyLine
-      } else {
-        ForEach(pools) { pool in
-          if pools.count > 1, let label = pool.label {
-            Text(label)
-              .font(Font.theme.harnessUsageReset)
-              .foregroundStyle(Color.theme.harnessTextSubtle)
-              .lineLimit(1)
-          }
-          if let five = pool.fiveHour {
-            windowRow(.fiveHour, five)
-          }
-          if let weekly = pool.weekly {
-            windowRow(.weekly, weekly)
-          }
-        }
+      }
+      if let basePool {
+        meters(basePool)
+      }
+      ForEach(labeledPools) { pool in
+        subhead(pool.label ?? pool.id, poolId: pool.id)
+        meters(pool)
+      }
+      ForEach(staleReserved.filter { $0 != baseToggleId }, id: \.self) { poolId in
+        subhead(HarnessUsagePresentation.poolLabel(poolId: poolId, quota: quota), poolId: poolId)
       }
     }
     .padding(.vertical, Theme.Layout.harnessUsageBlockGap)
+  }
+
+  private func toggle(_ poolId: String) -> some View {
+    let isReserved = reservedPoolIds.contains(poolId)
+    return HarnessMiniReserveToggle(
+      isReserved: isReserved, isEnabled: canEditReserve,
+      onToggle: { onToggleReserve(poolId, !isReserved) })
+  }
+
+  private func subhead(_ label: String, poolId: String) -> some View {
+    HStack(spacing: Theme.Space.note) {
+      Text(verbatim: label)
+        .font(Font.theme.harnessUsageReset)
+        .foregroundStyle(Color.theme.harnessTextSubtle)
+        .lineLimit(1)
+      Spacer(minLength: 0)
+      toggle(poolId)
+    }
+  }
+
+  private func meters(_ pool: HarnessQuotaPool) -> some View {
+    VStack(alignment: .leading, spacing: Theme.Layout.harnessUsageBlockGap) {
+      if let five = pool.fiveHour {
+        windowRow(.fiveHour, five)
+      }
+      if let weekly = pool.weekly {
+        windowRow(.weekly, weekly)
+      }
+    }
+    .opacity(reservedPoolIds.contains(pool.id) ? Theme.Opacity.harnessUsageReservedMeters : 1)
   }
 
   @ViewBuilder
@@ -213,7 +286,7 @@ private struct HarnessUsageQuotaBlock: View {
   }
 
   private func windowRow(_ slot: HarnessQuotaPool.Slot, _ window: HarnessQuotaWindow) -> some View {
-    let tone = HarnessUsagePresentation.quotaTone(window)
+    let tone = HarnessUsagePresentation.quotaTone(window, threshold: threshold)
     let percent = HarnessUsagePresentation.usedPercent(window)
     return HStack(spacing: Theme.Space.step) {
       Text(verbatim: HarnessUsagePresentation.windowLabel(slot))

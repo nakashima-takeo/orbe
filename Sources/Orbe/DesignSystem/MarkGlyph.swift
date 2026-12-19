@@ -25,6 +25,8 @@ enum MarkGlyphKind: Equatable {
   case arrowRight
   /// 上向きの矢印（スキル上書きインジケータ）。viewBox 8×10。
   case arrowUp
+  /// 下向きの矢印（優先順の並べ替え）。viewBox 8×10。
+  case arrowDown
   /// 警告（三角＋感嘆符）。viewBox 12×12。
   case warning
   /// エラー（円＋斜めの十字）。viewBox 12×12。
@@ -71,7 +73,7 @@ enum MarkGlyphKind: Equatable {
     case .tray: CGSize(width: 12, height: 18)
     case .openOut: CGSize(width: 9, height: 9)
     case .arrowLeft, .arrowRight: CGSize(width: 10, height: 8)
-    case .arrowUp: CGSize(width: 8, height: 10)
+    case .arrowUp, .arrowDown: CGSize(width: 8, height: 10)
     case .warning, .errorCircle, .plus, .chevronLeft, .chevronRight, .chevronDown, .search,
       .refresh:
       CGSize(width: 12, height: 12)
@@ -86,7 +88,7 @@ enum MarkGlyphKind: Equatable {
     case .success, .failure, .paused, .bandFailure: 1.6
     case .tray, .search: 1.3
     case .warning, .errorCircle: 1.25
-    case .openOut, .arrowLeft, .arrowRight, .arrowUp: 1.2
+    case .openOut, .arrowLeft, .arrowRight, .arrowUp, .arrowDown: 1.2
     case .refresh: 1.1
     case .plus, .branch, .terminal, .issue: 1.5
     case .list, .remote, .pullRequest, .trash, .repository, .folder, .chevronLeft, .chevronRight,
@@ -112,6 +114,7 @@ enum MarkGlyphKind: Equatable {
     case .arrowLeft: return [[p(9, 4), p(1, 4)], [p(4, 1), p(1, 4), p(4, 7)]]
     case .arrowRight: return [[p(1, 4), p(9, 4)], [p(6, 1), p(9, 4), p(6, 7)]]
     case .arrowUp: return [[p(4, 9), p(4, 1)], [p(1, 4), p(4, 1), p(7, 4)]]
+    case .arrowDown: return [[p(4, 1), p(4, 9)], [p(1, 6), p(4, 9), p(7, 6)]]
     case .plus: return [[p(6, 2.2), p(6, 9.8)], [p(2.2, 6), p(9.8, 6)]]
     case .terminal:
       return [[p(3.5, 5.5), p(6.5, 8), p(3.5, 10.5)], [p(8.5, 10.5), p(12.5, 10.5)]]

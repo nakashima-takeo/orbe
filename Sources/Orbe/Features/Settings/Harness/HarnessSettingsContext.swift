@@ -28,6 +28,12 @@ struct HarnessSettingsContext {
   let insertIntoComposer: (String) -> Bool
   /// 開封時 1 回のバックグラウンドカタログ件数集計 seam。
   let loadCatalogSummaryAsync: @Sendable (HarnessCatalogScanRequest) async -> HarnessCatalogSummary
+  /// 優先順の評価に使う利用枠（nil は利用枠を未取得として扱う）。
+  let usageStore: HarnessUsageStore?
+  /// 共通ピッカーのモデル候補取得（nil は取得行を出さない）。
+  let modelProbeStore: HarnessModelProbeStore?
+  /// 優先順・温存・利用枠・切替条件の変更リビジョン。開いている面の再描画契機。
+  let policySignals: HarnessFallbackPolicySignals
 
   init(
     configStore: HarnessConfigStore,
@@ -49,7 +55,10 @@ struct HarnessSettingsContext {
     loadCatalogSummaryAsync:
       @escaping @Sendable (HarnessCatalogScanRequest) async -> HarnessCatalogSummary = {
         await HarnessSettingsContext.defaultLoadCatalogSummary($0)
-      }
+      },
+    usageStore: HarnessUsageStore? = nil,
+    modelProbeStore: HarnessModelProbeStore? = nil,
+    policySignals: HarnessFallbackPolicySignals? = nil
   ) {
     self.configStore = configStore
     self.workspaceId = workspaceId
@@ -70,6 +79,9 @@ struct HarnessSettingsContext {
     self.canInsertIntoComposer = canInsertIntoComposer
     self.insertIntoComposer = insertIntoComposer
     self.loadCatalogSummaryAsync = loadCatalogSummaryAsync
+    self.usageStore = usageStore
+    self.modelProbeStore = modelProbeStore
+    self.policySignals = policySignals ?? HarnessFallbackPolicySignals()
   }
 
   /// パレット 1 開封ごとの可変セッション（非同期件数集計＋入口配列）を生成する。
@@ -84,6 +96,20 @@ struct HarnessSettingsContext {
       adapterResolver: adapterResolver,
       resolveOptions: resolveModelOptions
     )
+  }
+
+  /// 優先順の評価材料。切替条件は `conditions`（編集中スコープの実効設定）から、温存は設定 DB から読む。
+  func fallbackPolicy(
+    conditions: EffectiveSettings,
+    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?
+  ) -> HarnessFallbackPolicyContext {
+    HarnessFallbackPolicyContext(
+      threshold: conditions.harnessFallbackThreshold,
+      overagePolicy: conditions.harnessFallbackOverage,
+      reservedPools: configStore.isAvailable ? configStore.reservedPools : [],
+      quotasByKind: usageStore?.quotasByKind ?? [:],
+      adapterStatuses: adapterStatuses,
+      now: usageStore?.now() ?? Date())
   }
 
   /// 非同期集計とスキル・役割サブパレットで共用する全件カタログ読込。
