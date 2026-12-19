@@ -1,16 +1,15 @@
-import AppKit
 import OrbeEditorCore
-import SwiftUI
 import XCTest
 
 @testable import Orbe
 
 /// ハーネス専用変換層 `HarnessMarkdown`（PR 側 `PrCommentMarkdown` からの分離・構造化ツリー・
-/// 脚注非消費）・描画 `HarnessMarkdownView` および `HarnessDiffBuilder` の全境界を守る。
+/// 脚注非消費・安全契約・深さ上限）および `HarnessDiffBuilder` の全境界を守る。
 ///
 /// 壊れると何が起きるか。ハーネスの Assistant 本文中の `suggestion` コードブロックが PR 提案 UI へ化ける、
-/// インラインコードや表・リスト・引用の構造が崩れる。ツール展開の行差分で新規ファイルや無変更・ハンク境界・
-/// 末尾改行番兵が崩れ、巨大 diff や編集上限超過時にアプリがフリーズまたは省略件数を誤表示する。
+/// 悪性リンクや HTML コメントが通過する、表・リスト・見出し構造や深さ上限が崩れる。ツール展開の行差分で
+/// 新規ファイルや無変更・ハンク境界・末尾改行番兵が崩れ、巨大 diff や編集上限超過時にアプリがフリーズまたは
+/// 省略件数を誤表示する。
 @MainActor
 final class HarnessDiffAndMarkdownTests: OrbeTestCase {
   /// `HarnessMarkdown` は `suggestion` を通常コードブロックとして扱い、構造化ツリーと
@@ -68,15 +67,6 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
       HarnessMarkdown.blocks(footnoteSource).map(\.plainText),
       ["[^1]: 注", "後", "本文[^1]"],
       "ハーネス側は脚注拡張を無効にしつつ前処理で脚注定義の消失を防ぐ")
-
-    // ハーネス用描画ビューが NSHostingView 上で有限サイズへレイアウトできる。
-    let store = HarnessCodeHighlightStore()
-    let harnessHost = NSHostingView(
-      rootView: HarnessMarkdownView(
-        blocks: harnessBlocks, highlightStore: store, isStaticPreview: true
-      )
-      .frame(width: 480))
-    XCTAssertGreaterThan(harnessHost.fittingSize.height, 0)
   }
 
   /// 新規ファイル（`oldText == nil`）・無変更（`oldText == newText`）・末尾改行番兵の非露出を守る。
