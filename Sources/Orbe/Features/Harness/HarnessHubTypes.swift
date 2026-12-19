@@ -61,7 +61,6 @@ struct HarnessSessionSnapshot: Equatable, Sendable {
   let isConnected: Bool
   /// 回復待ちの表示用の写し（待っていなければ `nil`）。
   var recoveryWait: HarnessRecoveryWaitSnapshot?
-  var autoFallbackDisabled = false
 }
 
 enum HarnessLivePhase: String, Equatable, Sendable {

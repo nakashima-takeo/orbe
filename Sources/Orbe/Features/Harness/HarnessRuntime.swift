@@ -64,7 +64,7 @@ final class HarnessRuntime {
   }
 
   /// 前面でない workspace のカスタムコマンド変更を伝える。使用量は前面 workspace のコマンドで取得するため触らず、
-  /// モデル候補の取り直しと、その workspace の会話の回復待ちの再判定だけを起こす。
+  /// モデル候補の取り直しと、その CLI のアダプタ構成の変更としての判定材料の変更通知（1 回）だけを起こす。
   func invalidateBackgroundWorkspaceAdapterConfiguration(for kind: HarnessAgentKind) {
     modelProbeStore.invalidateAdapterConfiguration(for: kind)
     notifyFallbackPolicyChanged(.adapterConfiguration(kind))

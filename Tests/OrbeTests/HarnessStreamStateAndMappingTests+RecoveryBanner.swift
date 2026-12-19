@@ -20,8 +20,7 @@ extension HarnessStreamStateAndMappingTests {
       recoveryWait: HarnessRecoveryWaitSnapshot(
         earliestRecoveryAt: inMinutes.map {
           Self.bannerNow.addingTimeInterval(TimeInterval($0 * 60))
-        },
-        isDelivered: true))
+        }))
   }
 
   private func bannerModel(

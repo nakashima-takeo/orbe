@@ -1,6 +1,6 @@
 import Foundation
 
-/// 確定履歴（24 種）および進行中エントリ（3 種）をストリーム表示アイテムへ変換し、連続する作業ステップを作業グループへ畳む純関数群。
+/// 確定履歴（25 種）および進行中エントリ（3 種）をストリーム表示アイテムへ変換し、連続する作業ステップを作業グループへ畳む純関数群。
 enum HarnessStreamEntryMapper {
   static let maxBodyBlocks = 16
   static let maxBodyTextBytes = 64 * 1024

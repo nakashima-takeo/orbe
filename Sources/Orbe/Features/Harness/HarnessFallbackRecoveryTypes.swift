@@ -15,8 +15,6 @@ struct ActiveTurnBudget: Equatable {
 /// 1 待機サイクル（1 論理ターン）の試行記録。優先順リストを最大 1 周までに抑える。
 struct FallbackCycleLedger: Equatable {
   var triedCandidates: Set<HarnessFallbackCandidate> = []
-  /// CLI 標準モデル（モデル未指定）で試した CLI。
-  var triedDefaultKinds: Set<HarnessAgentKind> = []
   /// ターン中の上限到達を受けた候補（評価器へ反映されていなくても回復待ちの対象にする）。
   var runtimeExceededCandidates: Set<HarnessFallbackCandidate> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
@@ -30,8 +28,6 @@ struct FallbackCycleLedger: Equatable {
   mutating func markTried(kind: HarnessAgentKind, model: String?) {
     if let model {
       triedCandidates.insert(HarnessFallbackCandidate(kind: kind, model: model))
-    } else {
-      triedDefaultKinds.insert(kind)
     }
   }
 
@@ -142,7 +138,6 @@ struct HarnessSessionRecoveryWait {
 /// 回復待ちの表示用の写し（スナップショット・バナー用）。
 struct HarnessRecoveryWaitSnapshot: Equatable, Sendable {
   let earliestRecoveryAt: Date?
-  let isDelivered: Bool
 }
 
 /// 配信済みターンの上限到達を受けた自動引き継ぎの結果。

@@ -215,7 +215,7 @@ final class HarnessSession {
       || (!isRoot && agentSessionId == nil && process == .none && !opening && !hasStartingInbox)
   }
 
-  /// 主接続、または親ハンドオフの新 CLI 接続を確立中か（10 値状態の接続中と連続稼働の共通条件）。
+  /// 主接続、またはセッション内ハンドオフの新 CLI 接続を確立中か（11 値状態の接続中と連続稼働の共通条件）。
   var isConnecting: Bool { process == .connecting || isHandoffInProgress }
 
   func state(hasPermission: Bool) -> HarnessSessionState {
@@ -254,10 +254,8 @@ final class HarnessSession {
       waits: waits,
       isConnected: process == .ready,
       recoveryWait: recoveryWait.map {
-        HarnessRecoveryWaitSnapshot(
-          earliestRecoveryAt: $0.earliestRecoveryAt, isDelivered: $0.inProgressTurn != nil)
-      },
-      autoFallbackDisabled: autoFallbackDisabled
+        HarnessRecoveryWaitSnapshot(earliestRecoveryAt: $0.earliestRecoveryAt)
+      }
     )
   }
 

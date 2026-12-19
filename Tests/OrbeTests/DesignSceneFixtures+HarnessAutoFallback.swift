@@ -93,7 +93,7 @@ extension DesignSceneFixtures {
     -> HarnessStreamModel
   {
     let waitSnapshot = HarnessRecoveryWaitSnapshot(
-      earliestRecoveryAt: designOpenedAt.addingTimeInterval(42 * 60), isDelivered: true)
+      earliestRecoveryAt: designOpenedAt.addingTimeInterval(42 * 60))
     let rootWaiting = scene == .rootWaiting
     let childWaiting = scene == .childWaiting
     let sessions = [

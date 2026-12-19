@@ -100,7 +100,7 @@ extension HarnessHub {
     }
   }
 
-  func rejectModel(requested: String, reason: String) -> HarnessSetModelResult {
+  private func rejectModel(requested: String, reason: String) -> HarnessSetModelResult {
     recordModelRejection(requested: requested, reason: reason)
     return .rejected(reason)
   }
