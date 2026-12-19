@@ -40,6 +40,42 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("auto-retried"))
   }
 
+  /// 全候補がアダプタ起因だけで使えずに止まったタブは、アダプタのコマンド変更（判定材料の変更通知を伴う本番の経路）で
+  /// 起動できるようになると、通知で失敗表示が先に外れることなく原文のまま自動再接続して送る。
+  func testAdapterOnlyAllCandidatesUnavailableAutoReconnectsAfterCommandChange() throws {
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    try wc.harnessConfigStore.setGlobalFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "fake-small")], scope: .global)
+    let opened = try XCTUnwrap(
+      wc.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say fallback-retried", selects: true))
+    let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
+    let stream = try XCTUnwrap(body.hostView.streamModel)
+    guard case .allFallbackCandidatesUnavailable(_, true)? = body.connectFailure else {
+      return XCTFail("前提: アダプタ起因だけの全候補不可: \(String(describing: body.connectFailure))")
+    }
+    XCTAssertEqual(stream.composer.draft, "!say fallback-retried")
+
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
+    XCTAssertTrue(body.isConnecting, "アダプタの設定で起動できるようになったら自動再接続する")
+    XCTAssertEqual(stream.composer.draft, "", "送り直した原文は入力欄から消す")
+    pumpMain(
+      until: {
+        guard case .live(let hub) = body.binding else { return false }
+        return Support.outcomeCount(in: hub) >= 1
+      },
+      "自動再接続で原文が送られる")
+    guard case .live(let hub) = body.binding else { return XCTFail(".live でない") }
+    XCTAssertEqual(hub.rootSession.currentModel, "fake-small", "優先順の候補で起動する")
+    XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("fallback-retried"))
+  }
+
   /// 書き換えた失敗タブは送らずにドラフトへ戻し（`false` を返す）、自動再接続の候補外の背景タブも失敗の原因が
   /// 解消したらドラフトへ戻す。どちらも入力欄の内容を保ち、接続しない。
   func testReconcileReturnsEditedAndBackgroundFailuresToDraftWithoutSending() throws {

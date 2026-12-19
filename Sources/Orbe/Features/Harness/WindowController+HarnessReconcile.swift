@@ -279,7 +279,8 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
     }
   }
 
-  /// アダプタ診断を取り直す変更か（承認ポリシー・切替条件だけの変更はファイル I/O なしで反映する）。
+  /// 全 workspace のアダプタ診断を取り直して自動再接続を裁定する変更か（承認ポリシーはファイル I/O なしで反映し、
+  /// 切替条件は判定材料の変更通知を経て、全候補不可で止まったタブを持つ workspace だけを診断し直す）。
   var reinspectAdapters: Bool {
     switch self {
     case .adapterAvailable, .adapterCommandChanged: true

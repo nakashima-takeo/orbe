@@ -38,8 +38,10 @@ extension WindowController {
     MainActor.assumeIsolated {
       harnessAdapterCoordinator.onAdapterAvailable = { [weak self] kind in
         guard let self else { return false }
+        // 自動再接続の裁定を、判定材料の変更通知が全候補不可を解除するより先に済ませる。
+        let didStartAutoRetry = self.reconcileHarnessTabsAfterChange(.adapterAvailable(kind))
         self.harnessRuntime.invalidateAdapterConfiguration(for: kind)
-        return self.reconcileHarnessTabsAfterChange(.adapterAvailable(kind))
+        return didStartAutoRetry
       }
       harnessRuntime.onFallbackPolicyChanged = { [weak self] _ in
         self?.refreshFallbackUnavailableHarnessTabs()

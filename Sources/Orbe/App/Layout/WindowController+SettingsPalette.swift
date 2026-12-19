@@ -215,23 +215,26 @@ extension WindowController {
       settingID: change.id, scope: scope, workspaceId: target.id)
     {
       MainActor.assumeIsolated {
-        if case .adapterCommandChanged(let kind, _, _) = trigger {
-          let referenceWorkspace = adapterErrorReferenceWorkspace
-          let affectsReference =
-            scope == .workspace
-            ? target === referenceWorkspace
-            : referenceWorkspace.settingsOverride?[SettingKeys.harnessAdapterCommand(for: kind)]
-              == nil
-          if affectsReference {
-            harnessRuntime.adapterCoordinator.clearError(for: kind)
-          }
-          if scope == .global || target === current {
-            harnessRuntime.invalidateAdapterConfiguration(for: kind)
-          } else {
-            harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
-          }
+        guard case .adapterCommandChanged(let kind, _, _) = trigger else {
+          reconcileHarnessTabsAfterChange(trigger)
+          return
         }
+        let referenceWorkspace = adapterErrorReferenceWorkspace
+        let affectsReference =
+          scope == .workspace
+          ? target === referenceWorkspace
+          : referenceWorkspace.settingsOverride?[SettingKeys.harnessAdapterCommand(for: kind)]
+            == nil
+        if affectsReference {
+          harnessRuntime.adapterCoordinator.clearError(for: kind)
+        }
+        // 自動再接続の裁定を、判定材料の変更通知が全候補不可を解除するより先に済ませる。
         reconcileHarnessTabsAfterChange(trigger)
+        if scope == .global || target === current {
+          harnessRuntime.invalidateAdapterConfiguration(for: kind)
+        } else {
+          harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
+        }
       }
     }
   }
