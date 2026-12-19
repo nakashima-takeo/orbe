@@ -82,8 +82,8 @@ extension HarnessMarkdownRenderingTests {
   }
 
   /// コードブロックビューは言語ありで常設コピーボタンを出して `AppPasteboard` へ原文コピー＆
-  /// 状態切替・コード変化リセットを行い、言語なしの非ホバー時は隠す。64KB 超・ストリーミング時は
-  /// 確定キャッシュへ格納しない。
+  /// 状態切替・コード変化リセットを行い、言語なしの非ホバー時もアクセシビリティ経由でコピーできる。
+  /// 64KB 超・ストリーミング時は確定キャッシュへ格納しない。
   func testCodeBlockViewCopyButtonHeaderVisibilityAndHighlightBoundaries() throws {
     enableSwiftUIAccessibility()
     let en = LocalizationStore(language: .en)
@@ -159,11 +159,15 @@ extension HarnessMarkdownRenderingTests {
       findButton(titled: "Copy", in: try accessibilityNodes(in: window)),
       "コード変化で Copy へ即戻る")
 
-    // 言語指定なしの非ホバー時はフローティングコピーボタンを露出しない。
+    // 言語指定なしの非ホバー時でもアクセシビリティ経由でコピーボタンへ到達・実行できる。
     setRoot(nil, "plain", false, true)
-    XCTAssertNil(
+    let floatingButton = try XCTUnwrap(
       findButton(titled: "Copy", in: try accessibilityNodes(in: window)),
-      "言語なしの非ホバー時はコピーボタンを出さない")
+      "言語なしの非ホバー時でもアクセシビリティ要素としてコピーボタンへ到達できる")
+    XCTAssertTrue(floatingButton.performPress())
+    XCTAssertEqual(
+      AppPasteboard.current.string(forType: .string), "plain",
+      "言語なしのコピーボタン押下でも原文がペーストボードへ書き込まれる")
   }
 
   private func assertCodeBlockHighlightSkipBoundaries(

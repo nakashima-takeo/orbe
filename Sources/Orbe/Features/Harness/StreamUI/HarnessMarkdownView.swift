@@ -176,6 +176,8 @@ private struct HarnessMarkdownListView: View {
   let isStaticPreview: Bool
   let caret: HarnessStreamingCaret?
 
+  @Environment(\.localization) private var localization
+
   private var itemGap: CGFloat {
     list.isTight ? Theme.Layout.harnessMdListTightGap : Theme.Layout.harnessMdListLooseGap
   }
@@ -265,6 +267,8 @@ private struct HarnessMarkdownListView: View {
   private func taskBoxView(checked: Bool) -> some View {
     let size = Theme.Layout.harnessMdTaskBoxSize
     let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessMdTaskBoxRadius)
+    let label = localization.string(
+      checked ? .harnessMarkdownTaskChecked : .harnessMarkdownTaskUnchecked)
     return ZStack {
       if checked {
         shape.fill(Color.theme.accentPrimary)
@@ -282,7 +286,8 @@ private struct HarnessMarkdownListView: View {
       }
     }
     .frame(width: size, height: size)
-    .accessibilityHidden(true)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(label)
   }
 
   @ViewBuilder

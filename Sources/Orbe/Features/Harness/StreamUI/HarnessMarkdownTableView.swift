@@ -299,15 +299,17 @@ struct HarnessMarkdownTableView: View {
     alignment: HarnessMarkdownTableAlignment,
     caret: HarnessStreamingCaret?
   ) -> some View {
-    HarnessMarkdownInlineTextView(
-      runs: runs,
-      baseFont: Theme.Typography.harnessMdTableHeader,
-      lineHeight: Theme.Typography.harnessMdTableLineHeight,
-      baseColor: baseTextColor,
-      alignment: textAlignment(for: alignment),
-      usesMonospacedDigits: alignment == .trailing,
-      caret: caret
-    )
+    ZStack(alignment: frameAlignment(for: alignment)) {
+      HarnessMarkdownInlineTextView(
+        runs: runs,
+        baseFont: Theme.Typography.harnessMdTableHeader,
+        lineHeight: Theme.Typography.harnessMdTableLineHeight,
+        baseColor: baseTextColor,
+        alignment: textAlignment(for: alignment),
+        usesMonospacedDigits: alignment == .trailing,
+        caret: caret
+      )
+    }
     .padding(.horizontal, Theme.Layout.harnessMdTableCellPadX)
     .padding(.vertical, Theme.Layout.harnessMdTableCellPadY)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlignment(for: alignment))
@@ -320,15 +322,17 @@ struct HarnessMarkdownTableView: View {
     columnIndex: Int,
     caret: HarnessStreamingCaret?
   ) -> some View {
-    HarnessMarkdownInlineTextView(
-      runs: runs,
-      baseFont: Theme.Typography.harnessMdTable,
-      lineHeight: Theme.Typography.harnessMdTableLineHeight,
-      baseColor: baseTextColor,
-      alignment: textAlignment(for: alignment),
-      usesMonospacedDigits: alignment == .trailing,
-      caret: caret
-    )
+    ZStack(alignment: frameAlignment(for: alignment)) {
+      HarnessMarkdownInlineTextView(
+        runs: runs,
+        baseFont: Theme.Typography.harnessMdTable,
+        lineHeight: Theme.Typography.harnessMdTableLineHeight,
+        baseColor: baseTextColor,
+        alignment: textAlignment(for: alignment),
+        usesMonospacedDigits: alignment == .trailing,
+        caret: caret
+      )
+    }
     .padding(.horizontal, Theme.Layout.harnessMdTableCellPadX)
     .padding(.vertical, Theme.Layout.harnessMdTableCellPadY)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlignment(for: alignment))

@@ -134,6 +134,8 @@ extension L10n {
     .harnessStreamEmpty: ("まだ履歴はありません。", "No messages yet."),
     .harnessMarkdownCopy: ("コピー", "Copy"),
     .harnessMarkdownCopied: ("コピー済み", "Copied"),
+    .harnessMarkdownTaskChecked: ("完了済みタスク", "Completed task"),
+    .harnessMarkdownTaskUnchecked: ("未完了タスク", "Incomplete task"),
   ]
 
   private static let harnessStreamLogTable: [L10nKey: (ja: String, en: String)] = [

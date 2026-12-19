@@ -6,7 +6,7 @@ struct HarnessInlineCodeAttribute: TextAttribute {
   let chipId: Int
 }
 
-/// リンク下線を描画するランを識別する `TextAttribute`（リンク内コードランには付けない）。
+/// リンク下線を描画するランを識別する `TextAttribute`（リンク内コードチップの下にも引く）。
 struct HarnessLinkAttribute: TextAttribute {
   let linkId: Int
 }
@@ -58,7 +58,7 @@ enum HarnessInlineCodeSpacing {
       let isCode = run.style.contains(.code)
       let chipId: Int? = isCode ? nextChipId : nil
       if isCode { nextChipId += 1 }
-      let linkId: Int? = (!isCode && run.link != nil) ? nextLinkId : nil
+      let linkId: Int? = run.link != nil ? nextLinkId : nil
       if linkId != nil { nextLinkId += 1 }
 
       let kern = kerns[index]
@@ -209,7 +209,8 @@ struct HarnessMarkdownTextRenderer: TextRenderer {
 
   private func drawLinkUnderlines(in line: Text.Layout.Line, context: inout GraphicsContext) {
     let runs = Array(line)
-    let underlineY = line.typographicBounds.origin.y + Theme.Layout.harnessMdLinkUnderlineOffset
+    let textUnderlineY =
+      line.typographicBounds.origin.y + Theme.Layout.harnessMdLinkUnderlineOffset
     var index = 0
     while index < runs.count {
       guard let linkId = runs[index][HarnessLinkAttribute.self]?.linkId else {
@@ -220,10 +221,21 @@ struct HarnessMarkdownTextRenderer: TextRenderer {
       while end < runs.count, runs[end][HarnessLinkAttribute.self]?.linkId == linkId {
         end += 1
       }
+      let isCodeChip = runs[index][HarnessInlineCodeAttribute.self] != nil
       let minX = runs[index].typographicBounds.rect.minX
       let lastRun = runs[end - 1]
       let kern = lastRun[HarnessBoundaryKernAttribute.self]?.kern ?? 0
       let maxX = max(minX, lastRun.typographicBounds.rect.maxX - kern)
+      let underlineY: CGFloat
+      if isCodeChip {
+        var chipMaxY = runs[index].typographicBounds.rect.maxY
+        for runIndex in (index + 1)..<end {
+          chipMaxY = max(chipMaxY, runs[runIndex].typographicBounds.rect.maxY)
+        }
+        underlineY = chipMaxY + Self.chipPadY + Theme.Space.hair
+      } else {
+        underlineY = textUnderlineY
+      }
       if maxX > minX {
         context.fill(
           Path(
@@ -246,14 +258,7 @@ struct HarnessMarkdownTextRenderer: TextRenderer {
     } else {
       trailingX = bounds.origin.x + bounds.width
     }
-    let height = Theme.Layout.harnessStreamCaretHeight
-    let centerY = bounds.origin.y - (bounds.ascent - bounds.descent) / 2
-    let rect = CGRect(
-      x: trailingX + Theme.Layout.harnessStreamCaretLeadingGap,
-      y: centerY - height / 2,
-      width: Theme.Layout.harnessStreamCaretWidth,
-      height: height
-    )
+    let rect = StreamingCaretTextRenderer.caretRect(trailingX: trailingX, lineBounds: bounds)
     context.fill(
       Path(roundedRect: rect, cornerRadius: Theme.Layout.harnessStreamCaretRadius),
       with: .color(Color.theme.stateWorking)
@@ -299,10 +304,12 @@ struct HarnessMarkdownInlineTextView: View {
     }
   }
 
+  private static let strongWeight = fontWeight(of: Theme.Typography.harnessMdBodyStrong)
+
   private var effectiveBaseFont: NSFont {
     guard usesMonospacedDigits else { return baseFont }
-    let weight: NSFont.Weight = isSemibold(baseFont) ? .semibold : .regular
-    return NSFont.monospacedDigitSystemFont(ofSize: baseFont.pointSize, weight: weight)
+    return NSFont.monospacedDigitSystemFont(
+      ofSize: baseFont.pointSize, weight: Self.fontWeight(of: baseFont))
   }
 
   private func buildMergedText(from segments: [HarnessInlineSegment]) -> Text {
@@ -351,22 +358,29 @@ struct HarnessMarkdownInlineTextView: View {
     if style.contains(.code) {
       return Font(Theme.Typography.harnessMdInlineCode as CTFont)
     }
-    let size = baseFont.pointSize
-    let isStrong = style.contains(.strong) || isSemibold(baseFont)
+    let base = resolvedNSFont(for: style)
     if style.contains(.emphasis) {
       // 日本語（Hiragino Sans）には斜体書体が存在しないため、約 12° の合成斜体で和欧を揃える。
-      let nsWeight: NSFont.Weight = isStrong ? .bold : .regular
-      let base =
-        usesMonospacedDigits
-        ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: nsWeight)
-        : NSFont.systemFont(ofSize: size, weight: nsWeight)
       var matrix = CGAffineTransform(a: 1, b: 0, c: 0.21, d: 1, tx: 0, ty: 0)
-      let oblique = CTFontCreateCopyWithAttributes(base as CTFont, size, &matrix, nil)
+      let oblique = CTFontCreateCopyWithAttributes(base as CTFont, base.pointSize, &matrix, nil)
       return Font(oblique)
     }
-    let weight: Font.Weight = isStrong ? .semibold : .regular
-    let font = Font.system(size: size, weight: weight)
-    return usesMonospacedDigits ? font.monospacedDigit() : font
+    return Font(base as CTFont)
+  }
+
+  private func resolvedNSFont(for style: HarnessMarkdownInlineStyle) -> NSFont {
+    let baseWeight = Self.fontWeight(of: baseFont)
+    let weight: NSFont.Weight =
+      style.contains(.strong)
+      ? NSFont.Weight(rawValue: max(baseWeight.rawValue, Self.strongWeight.rawValue))
+      : baseWeight
+    if usesMonospacedDigits {
+      return NSFont.monospacedDigitSystemFont(ofSize: baseFont.pointSize, weight: weight)
+    }
+    if weight == baseWeight {
+      return baseFont
+    }
+    return NSFont.systemFont(ofSize: baseFont.pointSize, weight: weight)
   }
 
   private func resolvedColor(for segment: HarnessInlineSegment) -> NSColor {
@@ -379,9 +393,8 @@ struct HarnessMarkdownInlineTextView: View {
     return baseColor
   }
 
-  private func isSemibold(_ font: NSFont) -> Bool {
+  private static func fontWeight(of font: NSFont) -> NSFont.Weight {
     let traits = font.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any]
-    let weight = (traits?[.weight] as? CGFloat) ?? 0
-    return weight >= NSFont.Weight.semibold.rawValue - 0.05
+    return NSFont.Weight(rawValue: (traits?[.weight] as? CGFloat) ?? 0)
   }
 }

@@ -5,6 +5,8 @@ import SwiftUI
 /// ハーネス Assistant 本文のコードブロックビュー。
 /// 局所 `@State` と非観測キャッシュで各ブロック独立に非同期構文彩色し、ストリーミング中の明滅を防ぐ。
 struct HarnessMarkdownCodeBlockView: View {
+  private static let streamingThrottle: Duration = .milliseconds(150)
+
   let language: String?
   let code: String
   let highlightStore: HarnessCodeHighlightStore
@@ -12,7 +14,6 @@ struct HarnessMarkdownCodeBlockView: View {
   let isStaticPreview: Bool
   var caret: HarnessStreamingCaret?
 
-  @Environment(\.localization) private var localization
   @State private var viewportWidth: CGFloat = 0
   @State private var isHoveringCard = false
   @State private var isCopied = false
@@ -31,13 +32,12 @@ struct HarnessMarkdownCodeBlockView: View {
         && lhs.spans == rhs.spans
     }
 
-    func spansForDisplay(language: String, code: String, isStreamingTail: Bool) -> [HighlightSpan]?
-    {
+    func spansForDisplay(language: String, code: String) -> [HighlightSpan]? {
       guard self.language.utf8.elementsEqual(language.utf8) else { return nil }
       if self.code.utf8.elementsEqual(code.utf8) {
         return spans
       }
-      if isStreamingTail, code.utf8.starts(with: self.code.utf8) {
+      if !self.code.isEmpty, code.utf8.starts(with: self.code.utf8) {
         return spans
       }
       return nil
@@ -106,9 +106,10 @@ struct HarnessMarkdownCodeBlockView: View {
     if !isStreamingTail, let cached = highlightStore.cachedSpans(language: language, code: code) {
       return cached
     }
-    return resolved?.spansForDisplay(
-      language: language, code: code, isStreamingTail: isStreamingTail
-    ) ?? []
+    if let local = resolved?.spansForDisplay(language: language, code: code) {
+      return local
+    }
+    return highlightStore.streamingFallbackSpans(language: language, code: code) ?? []
   }
 
   var body: some View {
@@ -126,8 +127,12 @@ struct HarnessMarkdownCodeBlockView: View {
         Color.theme.harnessMdCodeBlockBorder, lineWidth: Theme.Stroke.hairline)
     }
     .overlay(alignment: .topTrailing) {
-      if language == nil, isHoveringCard || isCopied {
+      if language == nil {
+        let isVisible = isHoveringCard || isCopied
         floatingCopyButton
+          .opacity(isVisible ? 1 : 0)
+          .allowsHitTesting(isVisible)
+          .accessibilityHidden(false)
           .padding(.top, Theme.Layout.harnessMdCopyFloatingInset)
           .padding(.trailing, Theme.Layout.harnessMdCopyFloatingInset)
       }
@@ -225,7 +230,7 @@ struct HarnessMarkdownCodeBlockView: View {
 
     if let last = lastStreamingHighlightAt {
       let elapsed = last.duration(to: .now)
-      let throttle = Duration.nanoseconds(HarnessCodeHighlightStore.streamingThrottleNanoseconds)
+      let throttle = Self.streamingThrottle
       if elapsed < throttle {
         try? await Task.sleep(for: throttle - elapsed)
       }

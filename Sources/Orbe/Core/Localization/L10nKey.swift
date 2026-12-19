@@ -1786,6 +1786,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStreamEmpty
   case harnessMarkdownCopy
   case harnessMarkdownCopied
+  case harnessMarkdownTaskChecked
+  case harnessMarkdownTaskUnchecked
   case harnessLogVerbReport
   case harnessLogVerbFailed
   case harnessLogVerbAnswer

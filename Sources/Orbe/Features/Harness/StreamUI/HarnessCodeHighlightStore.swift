@@ -24,7 +24,12 @@ struct HarnessCodeHighlightKey: Hashable, Sendable {
 @MainActor
 final class HarnessCodeHighlightStore {
   nonisolated static let defaultCacheLimit = 256
-  nonisolated static let streamingThrottleNanoseconds: UInt64 = 150_000_000
+
+  private struct StreamingSnapshot {
+    let language: String
+    let code: String
+    let spans: [HighlightSpan]
+  }
 
   @MainActor
   private final class InFlight {
@@ -53,6 +58,7 @@ final class HarnessCodeHighlightStore {
   private var committedCache: HarnessBoundedCache<HarnessCodeHighlightKey, [HighlightSpan]>
   private var inFlightCommitted: [HarnessCodeHighlightKey: InFlight] = [:]
   private var activeStreamingTasks: [UUID: Task<[HighlightSpan], Never>] = [:]
+  private var latestStreaming: StreamingSnapshot?
 
   init(
     limit: Int = defaultCacheLimit,
@@ -66,6 +72,16 @@ final class HarnessCodeHighlightStore {
   func cachedSpans(language: String, code: String) -> [HighlightSpan]? {
     let key = HarnessCodeHighlightKey(language: language, code: code)
     return committedCache.existingValue(for: key)
+  }
+
+  /// 直近のストリーミング解析結果が UTF-8 生一致または生プレフィックス一致すれば返す（確定キャッシュとは独立）。
+  func streamingFallbackSpans(language: String, code: String) -> [HighlightSpan]? {
+    guard let snapshot = latestStreaming,
+      !snapshot.code.isEmpty,
+      snapshot.language.utf8.elementsEqual(language.utf8),
+      code.utf8.starts(with: snapshot.code.utf8)
+    else { return nil }
+    return snapshot.spans
   }
 
   /// 静止プレビュー・テスト用の同期解決。確定キャッシュへも格納する。
@@ -150,8 +166,9 @@ final class HarnessCodeHighlightStore {
     }
   }
 
-  /// ストリーミング中の末尾コードブロックを非同期解析する（確定キャッシュへは書き込まない）。
+  /// ストリーミング中の末尾コードブロックを非同期解析する（確定キャッシュへは書き込まず、単一スロットだけ更新する）。
   func highlightStreaming(language: String, code: String) async -> [HighlightSpan] {
+    guard !Task.isCancelled else { return [] }
     let id = UUID()
     let registry = registryProvider()
     let task = Task {
@@ -160,7 +177,9 @@ final class HarnessCodeHighlightStore {
     activeStreamingTasks[id] = task
     return await withTaskCancellationHandler {
       let spans = await task.value
-      activeStreamingTasks.removeValue(forKey: id)
+      let wasActive = activeStreamingTasks.removeValue(forKey: id) != nil
+      guard wasActive, !Task.isCancelled, !task.isCancelled else { return [] }
+      latestStreaming = StreamingSnapshot(language: language, code: code, spans: spans)
       return spans
     } onCancel: {
       task.cancel()
@@ -181,5 +200,6 @@ final class HarnessCodeHighlightStore {
       task.cancel()
     }
     activeStreamingTasks.removeAll()
+    latestStreaming = nil
   }
 }

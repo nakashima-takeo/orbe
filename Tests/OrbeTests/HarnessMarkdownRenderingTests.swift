@@ -154,22 +154,20 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     let dummySpans = [HighlightSpan(range: NSRange(location: 0, length: 3), role: .keyword)]
     let resolved = HarnessMarkdownCodeBlockView.ResolvedSpans(
       language: "swift", code: nfc, spans: dummySpans)
-    XCTAssertEqual(
-      resolved.spansForDisplay(language: "swift", code: nfc, isStreamingTail: false), dummySpans)
+    XCTAssertEqual(resolved.spansForDisplay(language: "swift", code: nfc), dummySpans)
     XCTAssertNil(
-      resolved.spansForDisplay(language: "swift", code: nfd, isStreamingTail: false),
-      "確定表示で NFD 変化時に古い UTF-16 スパンを再利用しない")
+      resolved.spansForDisplay(language: "swift", code: nfd),
+      "NFD 変化時に古い UTF-16 スパンを再利用しない")
     XCTAssertNil(
-      resolved.spansForDisplay(language: "swift", code: nfd + "\nlet b = 2", isStreamingTail: true),
-      "ストリーミング中でも NFD 変化時は生プレフィックス不一致で古いスパンを捨てる")
+      resolved.spansForDisplay(language: "swift", code: nfd + "\nlet b = 2"),
+      "NFD 変化時は生プレフィックス不一致で古いスパンを捨てる")
     XCTAssertEqual(
-      resolved.spansForDisplay(language: "swift", code: nfc + "\nlet b = 2", isStreamingTail: true),
+      resolved.spansForDisplay(language: "swift", code: nfc + "\nlet b = 2"),
       dummySpans,
-      "ストリーミング末尾の追記中は UTF-8 プレフィックス一致で既彩色スパンを維持する")
+      "追記中および確定遷移中も UTF-8 プレフィックス一致で既彩色スパンを維持する")
     XCTAssertNil(
-      resolved.spansForDisplay(
-        language: "swift", code: nfc + "\nlet b = 2", isStreamingTail: false),
-      "確定時は完全一致のみ返す")
+      resolved.spansForDisplay(language: "swift", code: "let other = 2"),
+      "非プレフィックスの別コードでは古いスパンを捨てる")
 
     // UTF-16 サロゲートペア後の実スパン適用＋境界外・逆転・重複スパンの安全スキップ。
     let code = "let 絵 = \"🚀\"\nfunc ok() {}"
@@ -193,7 +191,7 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
   }
 
   /// インラインコードの 6 隣接パターン・改行境界・全角空白・リンク内コードで、不可視文字非混入・
-  /// 末尾 1 文字分割・最小視覚隙間・リンク内コード下線除外の不変条件を守る。
+  /// 末尾 1 文字分割・最小視覚隙間・リンク内コードの常時下線付与の不変条件を守る。
   func testInlineCodeSpacingPreservesCopyPurityAndSatisfiesGeometricGaps() throws {
     let font = Theme.Typography.harnessMdBody
     let spaceWidth = HarnessInlineCodeSpacing.characterWidth(" ", font: font)
@@ -267,7 +265,8 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertGreaterThanOrEqual(c3Seg.trailingKern, 0, "幅十分な全角空白で負 kern にならない")
     XCTAssertNotNil(c1Tail.chipId)
     XCTAssertNotEqual(c1Tail.chipId, c2Seg.chipId, "隣接コードランは独立 chipId を持つ")
-    XCTAssertNil(c1Tail.linkId, "リンク内コードランには下線用 linkId を付けない")
+    XCTAssertNotNil(c1Tail.linkId, "リンク内コードランにも下線用 linkId が付く")
+    XCTAssertNotEqual(c1Tail.linkId, c2Seg.linkId, "隣接リンク内コードランは独立 linkId を持つ")
     XCTAssertEqual(c1Tail.link, link, "リンク内コードでもクリック先 URL は維持する")
     let plainLinkSeg = try XCTUnwrap(edgeSegs.last)
     XCTAssertNotNil(plainLinkSeg.linkId, "通常リンクランには下線用 linkId が付く")

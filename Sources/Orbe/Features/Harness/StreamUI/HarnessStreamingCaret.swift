@@ -86,20 +86,21 @@ struct StreamingCaretTextRenderer: TextRenderer {
       context.draw(line)
     }
     guard isCaretVisible, let bounds = layout.last?.typographicBounds else { return }
+    let rect = Self.caretRect(trailingX: bounds.origin.x + bounds.width, lineBounds: bounds)
     context.fill(
-      Path(
-        roundedRect: Self.caretRect(lineBounds: bounds),
-        cornerRadius: Theme.Layout.harnessStreamCaretRadius),
+      Path(roundedRect: rect, cornerRadius: Theme.Layout.harnessStreamCaretRadius),
       with: .color(Color.theme.stateWorking)
     )
   }
 
-  /// 最終行の字幅の右端から間隔を空け、行の字面（ascent〜descent）の中央へ縦棒を置く。
-  static func caretRect(lineBounds bounds: Text.Layout.TypographicBounds) -> CGRect {
+  /// 字幅の右端 `trailingX` から間隔を空け、行の字面（ascent〜descent）の中央へ縦棒を置く。
+  static func caretRect(trailingX: CGFloat, lineBounds bounds: Text.Layout.TypographicBounds)
+    -> CGRect
+  {
     let height = Theme.Layout.harnessStreamCaretHeight
     let centerY = bounds.origin.y - (bounds.ascent - bounds.descent) / 2
     return CGRect(
-      x: bounds.origin.x + bounds.width + Theme.Layout.harnessStreamCaretLeadingGap,
+      x: trailingX + Theme.Layout.harnessStreamCaretLeadingGap,
       y: centerY - height / 2,
       width: Theme.Layout.harnessStreamCaretWidth,
       height: height
