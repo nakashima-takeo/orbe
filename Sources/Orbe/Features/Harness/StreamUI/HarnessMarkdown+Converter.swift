@@ -124,7 +124,8 @@ extension HarnessMarkdown {
       case CMARK_NODE_HEADING:
         let level = activeHeadingLevel ?? 1
         activeHeadingLevel = nil
-        appendBlock(.heading(level: level, runs: finishInlineCollection()))
+        let runs = finishInlineCollection()
+        if !runs.isEmpty { appendBlock(.heading(level: level, runs: runs)) }
       case CMARK_NODE_PARAGRAPH:
         let runs = finishInlineCollection()
         if !runs.isEmpty { appendBlock(.paragraph(runs: runs)) }
