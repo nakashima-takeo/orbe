@@ -80,11 +80,11 @@ enum Grammar: String, CaseIterable, Sendable {
     case "markdown", "md": self = .markdown
     case "markdown_inline": self = .markdownInline
     case "json": self = .json
-    case "typescript", "ts": self = .typescript
-    case "javascript", "js", "jsx": self = .javascript
+    case "typescript", "ts", "mts", "cts": self = .typescript
+    case "javascript", "js", "mjs", "cjs", "jsx": self = .javascript
     case "tsx": self = .tsx
     case "css": self = .css
-    case "html": self = .html
+    case "html", "htm": self = .html
     case "python", "py": self = .python
     case "go", "golang": self = .go
     case "rust", "rs": self = .rust

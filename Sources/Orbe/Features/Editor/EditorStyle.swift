@@ -51,16 +51,7 @@ enum EditorStyle {
   }
 
   /// 役割ごとの文字色（本文とミニマップが共有する）。
-  static let roleColors: [SyntaxRole: NSColor] = [
-    .keyword: Theme.Color.syntaxKeyword,
-    .keywordControl: Theme.Color.syntaxKeywordControl,
-    .type: Theme.Color.syntaxType,
-    .function: Theme.Color.syntaxFunction,
-    .string: Theme.Color.syntaxString,
-    .comment: Theme.Color.syntaxComment,
-    .variable: Theme.Color.syntaxVariable,
-    .punctuation: Theme.Color.syntaxPunctuation,
-  ]
+  static var roleColors: [SyntaxRole: NSColor] { Theme.Color.syntaxRoleColors }
 
   /// 俯瞰の見え方（VS Code の既定。色は Dark Modern / Light Modern、git は Orbe の diff.*——ミニマップは α 1、スクロール
   /// バーの印は VS Code と同じ α .6。キャレットの印はキャレット色 α .7）。
@@ -178,14 +169,15 @@ struct EditorSurfaces {
     batch(body, then)
   }
 
-  /// 本物の面を、指定の根の queries で組む。打ち切った行の印の文言は面を作る時点の UI の言語（`language`）で、印の数の
-  /// 書き方は面を作る時点の地域で決まる。`style` は面を作るときの見え方（省けば `EditorStyle.make`）。
+  /// 本物の面を、指定の `registry` で組む。打ち切った行の印の文言は面を作る時点の UI の言語（`language`）で、
+  /// 印の数の書き方は面を作る時点の地域で決まる。`style` は面を作るときの見え方（省けば `EditorStyle.make`）。
   init(
-    queriesRoot: URL?, language: @escaping @MainActor () -> Language = { .systemDefault },
+    registry: LanguageRegistry,
+    language: @escaping @MainActor () -> Language = { .systemDefault },
     style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
   ) {
     self.init(
-      registry: LanguageRegistry(queriesRoot: queriesRoot),
+      registry: registry,
       make: {
         let label = EditorStyle.OmittedLabel(language: language(), locale: .current)
         return makeMetalTextSurface(style: style(), omittedLabel: { label($0) })
@@ -193,6 +185,15 @@ struct EditorSurfaces {
       makeStack: { makeMetalSurfaceStack(style: style(), overview: $0) },
       prepare: prepareMetalTextEngine, language: language,
       batch: { body, then in transactMetalTextSurfaces(body, then: then) })
+  }
+
+  /// 本物の面を、指定の根の queries で組む。
+  init(
+    queriesRoot: URL?, language: @escaping @MainActor () -> Language = { .systemDefault },
+    style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
+  ) {
+    self.init(
+      registry: LanguageRegistry(queriesRoot: queriesRoot), language: language, style: style)
   }
 
   /// queries は `.app` の同梱物（`BundledResources.root` 直下の資源バンドル）から解く。

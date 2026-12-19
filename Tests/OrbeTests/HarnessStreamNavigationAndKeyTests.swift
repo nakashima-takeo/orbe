@@ -181,7 +181,7 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     if case .assistantMessage(let blocks)? = model.displayedItems.first(where: {
       $0.id == "p-message-0"
     })?.kind {
-      XCTAssertEqual(blocks.first?.text.string, "親の進行中出力", "親復帰時に親の進行中出力を再構築する")
+      XCTAssertEqual(blocks.first?.plainText, "親の進行中出力", "親復帰時に親の進行中出力を再構築する")
     } else {
       XCTFail("親復帰後に親 s1 の進行中出力が表示されるべき")
     }

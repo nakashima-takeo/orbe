@@ -1,22 +1,20 @@
-import AppKit
 import OrbeEditorCore
-import SwiftUI
 import XCTest
 
 @testable import Orbe
 
-/// 共有変換層 `PrCommentMarkdown`（`.prComment` 非退行と `.harnessStream` の
-/// `parseSuggestions: false`・`parseFootnotes: false`・`inlineCodes` 記録）・ハーネス描画
-/// `HarnessMarkdownView` および `HarnessDiffBuilder` の全境界を守る。
+/// ハーネス専用変換層 `HarnessMarkdown`（PR 側 `PrCommentMarkdown` からの分離・構造化ツリー・
+/// 脚注非消費・安全契約・深さ上限）および `HarnessDiffBuilder` の全境界を守る。
 ///
 /// 壊れると何が起きるか。ハーネスの Assistant 本文中の `suggestion` コードブロックが PR 提案 UI へ化ける、
-/// インラインコードの背景判定が外れて無地になる。ツール展開の行差分で新規ファイルや無変更・ハンク境界・
-/// 末尾改行番兵が崩れ、巨大 diff や編集上限超過時にアプリがフリーズまたは省略件数を誤表示する。
+/// 悪性リンクや HTML コメントが通過する、表・リスト・見出し構造や深さ上限が崩れる。ツール展開の行差分で
+/// 新規ファイルや無変更・ハンク境界・末尾改行番兵が崩れ、巨大 diff や編集上限超過時にアプリがフリーズまたは
+/// 省略件数を誤表示する。
 @MainActor
 final class HarnessDiffAndMarkdownTests: OrbeTestCase {
-  /// `.harnessStream` は `suggestion` を通常コードブロックとして扱い、`inlineCodes` 記録と
-  /// ハーネス専用スタイルを適用しつつ、既定 `.prComment` の挙動を壊さない。
-  func testHarnessStreamMarkdownDisablesSuggestionsAndRecordsInlineCodes() throws {
+  /// `HarnessMarkdown` は `suggestion` を通常コードブロックとして扱い、構造化ツリーと
+  /// 脚注非消費を保ちつつ、PR コメント側の `PrCommentMarkdown` の挙動を壊さない。
+  func testHarnessStreamMarkdownSeparatesFromPrCommentAndBuildsStructuredTree() throws {
     let source = """
       **確認** と `code` と
       - 項目
@@ -33,55 +31,42 @@ final class HarnessDiffAndMarkdownTests: OrbeTestCase {
     XCTAssertEqual(
       prBlocks.map(\.kind),
       [.text, .text, .suggestion(deletes: false), .suggestion(deletes: true)],
-      "既定 .prComment は suggestion ブロックを維持する")
+      "PR コメント側は suggestion ブロックを維持する")
 
-    let harnessBlocks = PrCommentMarkdown.blocks(source, style: .harnessStream)
-    XCTAssertEqual(
-      harnessBlocks.map(\.kind), [.text, .text, .code, .code],
-      ".harnessStream では parseSuggestions == false で suggestion が通常コードブロックになる")
-    XCTAssertEqual(harnessBlocks[2].text.string, "let next = 2")
-    XCTAssertEqual(harnessBlocks[2].quoteBars.count, 1, "引用内のコードブロックは引用線を保つ")
-    XCTAssertEqual(harnessBlocks[1].indent, Theme.Layout.harnessMarkdownListIndent)
+    let harnessBlocks = HarnessMarkdown.blocks(source)
+    XCTAssertEqual(harnessBlocks.count, 4)
+    guard case .paragraph(let firstRuns) = harnessBlocks[0] else {
+      return XCTFail("先頭が段落ではない: \(harnessBlocks[0])")
+    }
+    XCTAssertEqual(firstRuns.first, HarnessMarkdownInlineRun("確認", style: .strong))
+    XCTAssertTrue(firstRuns.contains(HarnessMarkdownInlineRun("code", style: .code)))
 
-    let firstParagraph = try XCTUnwrap(harnessBlocks.first)
-    XCTAssertEqual(
-      firstParagraph.text.styles.first?.font, Theme.Typography.harnessAssistantBodyStrong as CTFont)
-    let inlineCodeIndex = try XCTUnwrap(
-      firstParagraph.text.styles.firstIndex {
-        $0.font == (Theme.Typography.harnessAssistantCode as CTFont)
-      }
-    )
-    XCTAssertTrue(
-      firstParagraph.inlineCodes.contains(inlineCodeIndex),
-      "HarnessMarkdownView のインラインコード背景判定用に inlineCodes へスタイル番号を記録する")
-    XCTAssertEqual(firstParagraph.text.styles[inlineCodeIndex].leadingPadding, 0)
+    guard case .list(let list) = harnessBlocks[1] else {
+      return XCTFail("2 番目がリストではない: \(harnessBlocks[1])")
+    }
+    XCTAssertEqual(list.kind, .bullet)
+    XCTAssertEqual(list.items.map(\.plainText), ["項目"])
 
-    let prFirst = try XCTUnwrap(prBlocks.first)
-    let prCodeIdx = try XCTUnwrap(
-      prFirst.text.styles.firstIndex {
-        $0.font == (Theme.Typography.editorPrThreadCode as CTFont)
-      })
-    XCTAssertTrue(prFirst.inlineCodes.contains(prCodeIdx), ".prComment でも inlineCodes を記録する")
+    guard case .blockQuote(let quoted) = harnessBlocks[2],
+      case .codeBlock(let quotedLang, let quotedCode)? = quoted.first
+    else {
+      return XCTFail("引用内の suggestion コードブロックが構造化されていない: \(harnessBlocks[2])")
+    }
+    XCTAssertEqual(quotedLang, "suggestion")
+    XCTAssertEqual(quotedCode, "let next = 2")
 
-    // .harnessStream は parseFootnotes == false、.prComment は true を維持する。
+    XCTAssertEqual(harnessBlocks[3], .codeBlock(language: "suggestion", code: ""))
+
+    // PR 側は脚注拡張を維持し、ハーネス側は 2 パス AST 保護で脚注定義の消失を防ぐ。
     let footnoteSource = "[^1]: 注\n\n後\n\n本文[^1]\n"
-    XCTAssertTrue(PrCommentMarkdown.Style.prComment.parseFootnotes)
-    XCTAssertFalse(PrCommentMarkdown.Style.harnessStream.parseFootnotes)
     XCTAssertEqual(
-      PrCommentMarkdown.blocks(footnoteSource, style: .prComment).map(\.text.string),
+      PrCommentMarkdown.blocks(footnoteSource).map(\.text.string),
       ["後", "本文[^1]", "[^1]: 注"],
-      ".prComment は脚注定義を末尾へ出力する")
-    let harnessFootnoteTexts = PrCommentMarkdown.blocks(footnoteSource, style: .harnessStream)
-      .map(\.text.string)
+      "PR コメント側は脚注定義を末尾へ出力する")
     XCTAssertEqual(
-      harnessFootnoteTexts,
+      HarnessMarkdown.blocks(footnoteSource).map(\.plainText),
       ["[^1]: 注", "後", "本文[^1]"],
-      ".harnessStream は脚注拡張を無効にしつつ前処理で脚注定義の消失を防ぐ")
-
-    // ハーネス用描画ビューが NSHostingView 上で有限サイズへレイアウトできる。
-    let harnessHost = NSHostingView(
-      rootView: HarnessMarkdownView(blocks: harnessBlocks).frame(width: 480))
-    XCTAssertGreaterThan(harnessHost.fittingSize.height, 0)
+      "ハーネス側は脚注拡張を無効にしつつ前処理で脚注定義の消失を防ぐ")
   }
 
   /// 新規ファイル（`oldText == nil`）・無変更（`oldText == newText`）・末尾改行番兵の非露出を守る。

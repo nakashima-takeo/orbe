@@ -8,14 +8,77 @@ import os
 /// キャッシュする。複数の文書の構文の裏の仕事から同時に引かれるので、キャッシュは lock で守る（初めて使う文法はその場で
 /// 組む）。
 public final class LanguageRegistry: Sendable {
+  /// 単発ハイライトの既定バイト上限（64KB 超は構文彩色を省略する）。
+  public static let defaultHighlightMaxBytes = 64 * 1024
+
   private let queriesRoot: URL?
   private let cache = OSAllocatedUnfairLock(initialState: [Grammar: GrammarRules?]())
+  private let highlightQueue = DispatchSerialQueue(
+    label: "dev.orbe.editor.syntax.oneshot", qos: .userInitiated)
 
   /// Orbe 自身の資源バンドルの名前（SwiftPM の `<パッケージ名>_<ターゲット名>`）。
   static let orbeBundleName = "Orbe_OrbeEditorCore"
 
   public init(queriesRoot: URL?) {
     self.queriesRoot = queriesRoot
+  }
+
+  /// コード文字列と fenced code の情報文字列から、専用直列キュー上で非同期に構文彩色区間を求める。
+  /// タスクキャンセル時は内部 `SyntaxCancellation` を通じて tree-sitter C 層の解析も中断する。
+  public func highlight(
+    code: String, language infoString: String, maxBytes: Int = defaultHighlightMaxBytes
+  ) async -> [HighlightSpan] {
+    guard !code.isEmpty, code.utf8.count <= maxBytes,
+      let token = Self.languageToken(from: infoString),
+      let grammar = Grammar(injectionName: token)
+    else { return [] }
+    if Task.isCancelled { return [] }
+    let cancellation = SyntaxCancellation()
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        highlightQueue.async {
+          guard !cancellation.isCancelled,
+            let rules = self.rules(for: grammar)
+          else {
+            continuation.resume(returning: [])
+            return
+          }
+          let spans = Self.runHighlight(
+            code: code, rules: rules, registry: self, cancellation: cancellation)
+          continuation.resume(returning: spans)
+        }
+      }
+    } onCancel: {
+      cancellation.cancel()
+    }
+  }
+
+  /// 静止プレビュー・テスト専用の同期ハイライト。
+  public func highlightSync(
+    code: String, language infoString: String, maxBytes: Int = defaultHighlightMaxBytes
+  ) -> [HighlightSpan] {
+    guard !code.isEmpty, code.utf8.count <= maxBytes,
+      let token = Self.languageToken(from: infoString),
+      let grammar = Grammar(injectionName: token),
+      let rules = rules(for: grammar)
+    else { return [] }
+    return Self.runHighlight(
+      code: code, rules: rules, registry: self, cancellation: SyntaxCancellation())
+  }
+
+  private static func languageToken(from infoString: String) -> String? {
+    infoString.split(whereSeparator: \.isWhitespace).first.map(String.init)
+  }
+
+  private static func runHighlight(
+    code: String, rules: GrammarRules, registry: LanguageRegistry,
+    cancellation: SyntaxCancellation
+  ) -> [HighlightSpan] {
+    let rope = TextRope(code)
+    let layers = SyntaxLayers(rules: rules, registry: registry, cancellation: cancellation)
+    layers.parseAll(rope)
+    guard !layers.isCancelled else { return [] }
+    return layers.roles(in: NSRange(location: 0, length: rope.length))
   }
 
   func rules(for language: SyntaxLanguage) -> GrammarRules? {

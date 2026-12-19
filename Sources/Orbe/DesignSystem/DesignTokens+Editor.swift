@@ -1,4 +1,5 @@
 import AppKit
+import OrbeEditorCore
 import SwiftUI
 
 /// エディター面（⌘E）のトークンが所有する自己完結ファイル（`DesignTokens+Glass.swift` と同型）。
@@ -97,6 +98,18 @@ extension Theme.Color {
   static let syntaxComment = editorDyn(light: 0x8d87a0, dark: 0x7a7387)
   static let syntaxVariable = editorDyn(light: 0x2a7bbd, dark: 0x9cdcfe)
   static let syntaxPunctuation = editorDyn(light: 0x4a4658, dark: 0xd4d4d4)
+
+  /// 構文役割ごとの文字色（エディター面・ハーネスコードブロックの単一対応表）。
+  static let syntaxRoleColors: [SyntaxRole: NSColor] = [
+    .keyword: syntaxKeyword,
+    .keywordControl: syntaxKeywordControl,
+    .type: syntaxType,
+    .function: syntaxFunction,
+    .string: syntaxString,
+    .comment: syntaxComment,
+    .variable: syntaxVariable,
+    .punctuation: syntaxPunctuation,
+  ]
 
   /// 外観ごとにトークンを選び、その外観で解いた色を返す。別のトークンから導く色に使う。
   static func editorPerAppearance(light: NSColor, dark: NSColor) -> NSColor {

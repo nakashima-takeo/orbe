@@ -137,7 +137,7 @@ extension HarnessDiffAndMarkdownTests {
 
       本文[^1][^2]
       """
-    let outsideTexts = PrCommentMarkdown.blocks(outside, style: .harnessStream).map(\.text.string)
+    let outsideTexts = collectParagraphTexts(in: HarnessMarkdown.blocks(outside))
     XCTAssertEqual(
       outsideTexts,
       [
@@ -169,8 +169,9 @@ extension HarnessDiffAndMarkdownTests {
 
           [^5]: https://example.com/indented
       """
-    let codeBlocks = PrCommentMarkdown.blocks(fencedAndIndented, style: .harnessStream)
-    let codeTexts = codeBlocks.filter { $0.kind == .code }.map(\.text.string)
+    let codeBlocks = HarnessMarkdown.blocks(fencedAndIndented)
+    let codeTexts = collectCodeBlocks(in: codeBlocks)
+    let textParagraphs = collectParagraphTexts(in: codeBlocks)
     XCTAssertEqual(
       codeTexts,
       [
@@ -182,7 +183,7 @@ extension HarnessDiffAndMarkdownTests {
       ],
       "バッククォート・チルダ・引用内フェンスおよび 4 スペースコード内にバックスラッシュを混入しない")
     XCTAssertTrue(
-      codeBlocks.contains { $0.kind == .text && $0.text.string == "[^4]: 引用終了後の保護" },
+      textParagraphs.contains("[^4]: 引用終了後の保護"),
       "引用脱出でフェンスが閉じた後の行頭脚注定義は保護されて残る")
   }
 
