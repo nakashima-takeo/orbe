@@ -8,6 +8,8 @@ struct HarnessSkillInput: Equatable, Sendable {
 struct HarnessAgentInput: Equatable, Sendable {
   let prompt: String
   let role: String?
+  let cli: HarnessAgentKind?
+  let model: String?
   let skill: String?
   let group: String?
   let resume: String?
@@ -38,8 +40,8 @@ struct HarnessAskUserInput: Equatable, Sendable {
   let questions: [HarnessUserQuestion]
 }
 
-/// 親セッションは 5 ツールを常時公開し、子セッションは許可が空の `Skill` / `Agent` のみ未登録にする
-/// （`ListModels` は `Agent` と常に対で公開する）。
+/// 親セッションは 5 ツールを常時公開する。子セッションは役割の許可が空の `Skill` / `Agent` と、ネスト深さの上限に
+/// 達したセッションの `Agent` を登録しない（`ListModels` は `Agent` と常に対で公開する）。
 enum HarnessToolExposure {
   typealias SkillHandler = (HarnessSkillInput) async throws -> String
   typealias AgentHandler = (HarnessAgentInput) async throws -> String
@@ -210,11 +212,16 @@ extension HarnessMCPToolRegistry {
   ) throws -> HarnessAgentInput {
     try rejectUnknownKeys(
       in: args,
-      allowed: ["prompt", "role", "skill", "group", "resume"],
+      allowed: ["prompt", "role", "cli", "model", "skill", "group", "resume"],
       context: "Agent"
     )
     let prompt = try requiredString("prompt", in: args, context: "Agent")
     let role = try optionalString("role", in: args, context: "Agent")
+    let cli = try optionalAgentKind("cli", in: args, context: "Agent")
+    let model = try optionalString("model", in: args, context: "Agent")
+    if let model, model.isEmpty {
+      throw HarnessMCPValidationError(message: "Agent.model は 1 文字以上である必要があります。")
+    }
     let skill = try optionalString("skill", in: args, context: "Agent")
     let group = try optionalString("group", in: args, context: "Agent")
     if let group, group.isEmpty {
@@ -224,6 +231,8 @@ extension HarnessMCPToolRegistry {
     return HarnessAgentInput(
       prompt: prompt,
       role: role,
+      cli: cli,
+      model: model,
       skill: skill,
       group: group,
       resume: resume
@@ -235,13 +244,7 @@ extension HarnessMCPToolRegistry {
   ) throws -> HarnessListModelsInput {
     let context = listModelsToolName
     try rejectUnknownKeys(in: args, allowed: ["cli", "refresh"], context: context)
-    let cli = try optionalString("cli", in: args, context: context).map { raw in
-      guard let kind = HarnessAgentKind(rawValue: raw) else {
-        throw HarnessMCPValidationError(
-          message: "\(context).cli は claude・codex・agy のいずれかである必要があります。")
-      }
-      return kind
-    }
+    let cli = try optionalAgentKind("cli", in: args, context: context)
     var refresh = false
     if let raw = args["refresh"] {
       guard let value = raw.boolValue else {
@@ -359,5 +362,19 @@ extension HarnessMCPToolRegistry {
       throw HarnessMCPValidationError(message: "\(context).\(key) は文字列である必要があります。")
     }
     return string
+  }
+
+  private static func optionalAgentKind(
+    _ key: String,
+    in object: [String: HarnessJSONValue],
+    context: String
+  ) throws -> HarnessAgentKind? {
+    try optionalString(key, in: object, context: context).map { raw in
+      guard let kind = HarnessAgentKind(rawValue: raw) else {
+        throw HarnessMCPValidationError(
+          message: "\(context).\(key) は claude・codex・agy のいずれかである必要があります。")
+      }
+      return kind
+    }
   }
 }

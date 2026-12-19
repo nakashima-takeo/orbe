@@ -136,7 +136,9 @@ extension HarnessSession {
       exposure: exposure,
       relayBinaryPath: host.relayBinaryPath
     )
-    let systemPrompt = host.contextProvider.composeSystemPrompt(kind: kind, role: roleDef)
+    let systemPrompt = host.contextProvider.composeSystemPrompt(
+      kind: kind,
+      session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
     let initialModel = modelOverride ?? (resumed ? currentModel : requestedInitialModel)
     let initialModelMode: HarnessACPInitialModelMode =
       modelOverride != nil ? .required : (resumed ? .fallbackToCurrent : requestedInitialModelMode)
@@ -170,12 +172,20 @@ extension HarnessSession {
     )
   }
 
-  /// 接続に使う役割定義（親と役割なしの子は `nil`）。
+  /// 接続に使う役割定義（親と役割なしの子は `nil`）。役割ありのセッションの下の役割なしの子は、役割の許可を
+  /// 越えるため接続しない。
   func resolveRoleForConnect(
     host: HarnessSessionHost,
     resumed: Bool
   ) throws -> HarnessRoleDefinition? {
-    guard !isRoot, let identity = roleIdentity else { return nil }
+    guard !isRoot else { return nil }
+    guard let identity = roleIdentity else {
+      if let parentRole = parent?.roleIdentity {
+        throw HarnessHubError.roleUnavailable(
+          HarnessMessages.rolelessChildUnderRoleError(callerRole: parentRole.name))
+      }
+      return nil
+    }
     if !resumed, let snapshot = initialRoleDefinition {
       return snapshot
     }
@@ -245,7 +255,7 @@ extension HarnessSession {
       systemPromptDelivery: conn.info.systemPromptDelivery,
       tools: prepared.server.exposedToolNames,
       allowedSkills: prepared.role?.allowedSkills,
-      allowedRoles: prepared.role?.allowedRoles,
+      allowedRoles: effectiveConnectedAllowedRoles(for: prepared.role),
       model: currentModel
     )
     appendCommitted(.connected(connectedEntry))

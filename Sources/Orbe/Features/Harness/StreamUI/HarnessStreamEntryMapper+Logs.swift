@@ -155,9 +155,9 @@ extension HarnessStreamEntryMapper {
     context: Context
   ) -> HarnessStreamLogItem {
     let summary = context.sessionsById[info.child]
-    let safeRole = HarnessTextSanitizer.sanitizeTitle(info.role)
-    let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(info.model ?? summary?.model)
-    let main = "\(info.child)  \(safeRole)"
+    let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(
+      info.model ?? currentModel(of: summary, ifKind: info.childKind))
+    let main = childLabel(info.child, role: info.role)
     var noteParts: [HarnessDisplayText] = []
     if let group = info.group {
       noteParts.append(
@@ -166,8 +166,11 @@ extension HarnessStreamEntryMapper {
     if let stateNote = childSuspendedNote(summary) { noteParts.append(stateNote) }
 
     var body = BodyBuilder()
-    body.appendDetailLine(roleLayerDetail(info.roleSource))
-    body.appendDetailLine(assignmentDetail(assigned: info.assigned))
+    if let roleSource = info.roleSource {
+      body.appendDetailLine(roleLayerDetail(roleSource))
+    }
+    body.appendDetailLine(
+      assignmentDetail(assigned: info.assigned, autoFallbackDisabled: info.autoFallbackDisabled))
     if let skill = HarnessTextSanitizer.sanitizeOptionalTitle(info.skill) {
       body.appendDetailLine(.formatString(.harnessLogDetailSkill, skill))
     }
@@ -202,11 +205,12 @@ extension HarnessStreamEntryMapper {
       noteParts.append(groupNote(group: group, childId: child, cursor: cursor, context: context))
     }
     noteParts.append(.key(.harnessLogNoteResumed))
+    let model = currentModel(of: summary, ifKind: childKind)
     var body = BodyBuilder()
     if let roleSource = summary?.roleSource {
       body.appendDetailLine(roleLayerDetail(roleSource))
     }
-    if let model = HarnessTextSanitizer.sanitizeOptionalTitle(summary?.model) {
+    if let model {
       body.appendDetailLine(.formatString(.harnessLogDetailModel, model))
     }
     if let safeGroup = HarnessTextSanitizer.sanitizeOptionalTitle(group) {
@@ -219,8 +223,22 @@ extension HarnessStreamEntryMapper {
     }
     return makeLog(
       id: cursor.id, dot: sessionDot(summary?.state), verb: .raw("Agent"),
-      main: .raw("\(child) · \(childKind.rawValue)"),
+      main: .raw(childLabel(child, role: summary?.role)),
+      modelPair: .modelPair(kind: childKind, model: model),
       note: .joined(separator: " · ", noteParts), openSessionId: openId, bodyBlocks: body.build())
+  }
+
+  /// 子の表示名（`s2  implementer`、役割が無ければ `s3`）。
+  private static func childLabel(_ childId: String, role: String?) -> String {
+    HarnessTextSanitizer.sanitizeOptionalTitle(role).map { "\(childId)  \($0)" } ?? childId
+  }
+
+  /// 子の現在のモデル。記録時と CLI が違えば（別の CLI へ引き継ぎ済み）、そのモデルを記録時の CLI と組まない。
+  private static func currentModel(
+    of summary: HarnessStreamSessionSummary?, ifKind kind: HarnessAgentKind
+  ) -> String? {
+    guard let summary, summary.kind == kind else { return nil }
+    return summary.model
   }
 
   private struct ToolContentProjection {

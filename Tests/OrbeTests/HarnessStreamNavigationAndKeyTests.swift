@@ -327,4 +327,26 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       entriesBySession: ["s1": rootEntries, "s2": childEntries, "s6": childEntries]
     )
   }
+
+  /// パンくずは 4 ノード以上のときだけ途中の祖先を畳め、先頭・直前の親・現在ノードを残す形と、直前の親も畳む形を持つ。
+  func testBreadcrumbCollapseKeepsHeadParentAndCurrent() throws {
+    func crumbs(_ count: Int) -> [HarnessBreadcrumbCrumb] {
+      (1...count).map { seq in
+        HarnessBreadcrumbCrumb(
+          id: "s\(seq)", targetSessionId: seq == 1 ? nil : "s\(seq)", label: .raw("s\(seq)"),
+          modelPair: nil, state: .idle, isSuspended: false, isCurrent: seq == count)
+      }
+    }
+    XCTAssertNil(HarnessBreadcrumbBar.collapse(crumbs(3), keepsParent: true), "3 ノードは畳まない")
+
+    let withParent = try XCTUnwrap(HarnessBreadcrumbBar.collapse(crumbs(5), keepsParent: true))
+    XCTAssertEqual(withParent.head.id, "s1")
+    XCTAssertEqual(withParent.hidden.map(\.id), ["s2", "s3"])
+    XCTAssertEqual(withParent.tail.map(\.id), ["s4", "s5"])
+    XCTAssertEqual(withParent.tail.last?.isCurrent, true)
+
+    let headOnly = try XCTUnwrap(HarnessBreadcrumbBar.collapse(crumbs(5), keepsParent: false))
+    XCTAssertEqual(headOnly.hidden.map(\.id), ["s2", "s3", "s4"])
+    XCTAssertEqual(headOnly.tail.map(\.id), ["s5"])
+  }
 }

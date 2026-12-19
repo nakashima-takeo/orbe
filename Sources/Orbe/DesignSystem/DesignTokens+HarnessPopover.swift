@@ -69,7 +69,7 @@ extension Theme.Layout {
   static let harnessPopoverRadius: CGFloat = 11
   static let harnessPopoverModelWidth: CGFloat = 356
   static let harnessPopoverApprovalWidth: CGFloat = 278
-  static let harnessPopoverSessionsWidth: CGFloat = 320
+  static let harnessPopoverSessionsWidth: CGFloat = 356
   static let harnessPopoverUsageWidth: CGFloat = 326
   static let harnessPopoverMinWidth: CGFloat = 220
   static let harnessPopoverCardGap: CGFloat = 8

@@ -1,0 +1,55 @@
+import Foundation
+
+extension HarnessHubRegistry {
+  /// アプリ共有の使用量・モデル候補へ届く口を会話へ結線する。`ListModels` は会話が属する workspace の設定で動く。
+  func wireRuntimeServices(hub: HarnessHub, workspaceId: UUID) {
+    hub.agyQuotaVerifier = { [weak self] model in
+      await self?.agyQuotaVerifier?(model) ?? .inconclusive
+    }
+    hub.listModelsProvider = { [weak self, weak hub] input in
+      guard let self, let hub, let provider = self.listModelsProvider else {
+        throw HarnessHubError.toolRejected(
+          message: HarnessMessages.listModelsUnavailableError, reason: nil)
+      }
+      return try await provider(input, workspaceId, hub)
+    }
+    hub.fallbackLaunchContextProvider = { [weak self] in
+      self?.fallbackLaunchContextProvider?(workspaceId)
+    }
+    hub.agentModelOptionsProvider = { [weak self, weak hub] kind, caller in
+      guard let hub else { return [] }
+      return HarnessModelCatalog.resolveAgentOptions(
+        for: kind, caller: caller, hub: hub, hubRegistry: self)
+    }
+    hub.agentModelOptionsProbe = { [weak self] kind in
+      guard let probe = self?.agentModelOptionsProbe else {
+        return .failed(HarnessMessages.listModelsUnavailableError)
+      }
+      return await probe(kind, workspaceId)
+    }
+    hub.onManualModelSelection = { [weak self] kind, model in
+      self?.onManualModelSelection?(kind, model)
+    }
+    if let services = recoveryServicesProvider?(workspaceId) {
+      hub.recoveryServices = services
+    }
+  }
+
+  func makeModelCacheCallback(
+    forward: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  ) -> (HarnessAgentKind, HarnessModelChoice) -> Void {
+    { [weak self] kind, choice in
+      self?.recordSessionModelChoice(choice, for: kind)
+      forward?(kind, choice)
+    }
+  }
+
+  func makeUsageSignalCallback(
+    forward: ((HarnessUsageSignal) -> Void)?
+  ) -> (HarnessUsageSignal) -> Void {
+    { [weak self] signal in
+      self?.onUsageSignal?(signal)
+      forward?(signal)
+    }
+  }
+}

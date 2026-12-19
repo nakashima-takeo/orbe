@@ -138,15 +138,18 @@ struct HarnessConnectedEntry: Equatable, Sendable {
   let model: String?
 }
 
+/// `role` と `roleSource` は両方あるか両方無い（役割なしの子）。
 struct HarnessAgentStartedEntry: Equatable, Sendable {
   let child: String
   let childKind: HarnessAgentKind
-  let role: String
-  let roleSource: HarnessRoleSource
+  let role: String?
+  let roleSource: HarnessRoleSource?
   let skill: String?
   let group: String?
   let model: String?
   let assigned: Bool
+  /// 明示指定の CLI・モデルで起動した（自動で引き継がない）。
+  var autoFallbackDisabled = false
 }
 
 enum HarnessToolRejectReason: String, Codable, Equatable, Sendable {

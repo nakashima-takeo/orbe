@@ -2,32 +2,45 @@ import SwiftUI
 
 /// 子・孫セッション閲覧時のみスクロール領域直上へ固定表示するパンくずバー。
 /// 状態軸（全 11 状態のグリフ・状態ピル）と休止軸（`isSuspended`）を直交して表す。
+/// 4 ノード以上で全ノードが収まらない幅では、先頭・直前の親・現在ノードを残して途中の祖先を `…` のメニューへ畳み、
+/// それでも収まらなければ直前の親も畳む。
 struct HarnessBreadcrumbBar: View {
   let crumbs: [HarnessBreadcrumbCrumb]
   let onSelectSession: (String?) -> Void
 
   @Environment(\.localization) private var localization
 
+  /// 途中の祖先を畳んだ並び。畳めるのは 4 ノード以上のときだけ。
+  struct Collapsed: Equatable {
+    let head: HarnessBreadcrumbCrumb
+    let hidden: [HarnessBreadcrumbCrumb]
+    let tail: [HarnessBreadcrumbCrumb]
+  }
+
+  static let minimumCollapsibleCount = 4
+
+  /// `keepsParent` が `false` なら直前の親も畳み、先頭と現在ノードだけを残す。
+  static func collapse(_ crumbs: [HarnessBreadcrumbCrumb], keepsParent: Bool) -> Collapsed? {
+    guard crumbs.count >= minimumCollapsibleCount, let head = crumbs.first else { return nil }
+    let tailCount = keepsParent ? 2 : 1
+    return Collapsed(
+      head: head, hidden: Array(crumbs[1..<(crumbs.count - tailCount)]),
+      tail: Array(crumbs.suffix(tailCount)))
+  }
+
   var body: some View {
     HStack(spacing: Theme.Space.step) {
-      HStack(spacing: Theme.Space.note) {
-        ForEach(crumbs.indices, id: \.self) { index in
-          if index > 0 {
-            MarkGlyph(
-              kind: .chevronRight,
-              width: Theme.Layout.harnessLogChevronSize,
-              color: Color.theme.harnessTextSubtle
-            )
-          }
-          if crumbs[index].isCurrent {
-            HarnessBreadcrumbCurrentNode(crumb: crumbs[index])
-              .layoutPriority(1)
-          } else {
-            HarnessBreadcrumbAncestorButton(crumb: crumbs[index], onSelect: onSelectSession)
-          }
+      if let withParent = Self.collapse(crumbs, keepsParent: true),
+        let headOnly = Self.collapse(crumbs, keepsParent: false)
+      {
+        ViewThatFits(in: .horizontal) {
+          chain(crumbs.map(Segment.node))
+          chain(segments(withParent))
+          chain(segments(headOnly))
         }
+      } else {
+        chain(crumbs.map(Segment.node))
       }
-      .lineLimit(1)
       Spacer(minLength: Theme.Space.step)
       Text(localization.string(.harnessBreadcrumbInputHint))
         .font(Font.theme.harnessBreadcrumb)
@@ -44,6 +57,67 @@ struct HarnessBreadcrumbBar: View {
         .fill(Color.theme.surface1)
         .frame(height: Theme.Stroke.hairline)
     }
+  }
+
+  private enum Segment {
+    case node(HarnessBreadcrumbCrumb)
+    case hidden([HarnessBreadcrumbCrumb])
+  }
+
+  private func segments(_ collapsed: Collapsed) -> [Segment] {
+    [.node(collapsed.head), .hidden(collapsed.hidden)] + collapsed.tail.map(Segment.node)
+  }
+
+  private func chain(_ segments: [Segment]) -> some View {
+    HStack(spacing: Theme.Space.note) {
+      ForEach(segments.indices, id: \.self) { index in
+        if index > 0 {
+          MarkGlyph(
+            kind: .chevronRight,
+            width: Theme.Layout.harnessLogChevronSize,
+            color: Color.theme.harnessTextSubtle
+          )
+        }
+        switch segments[index] {
+        case .node(let crumb) where crumb.isCurrent:
+          HarnessBreadcrumbCurrentNode(crumb: crumb)
+            .layoutPriority(1)
+        case .node(let crumb):
+          HarnessBreadcrumbAncestorButton(crumb: crumb, onSelect: onSelectSession)
+        case .hidden(let hidden):
+          HarnessBreadcrumbHiddenMenu(crumbs: hidden, onSelect: onSelectSession)
+        }
+      }
+    }
+    .lineLimit(1)
+  }
+}
+
+/// 畳んだ途中の祖先（`…`）。選ぶとそのセッションへ移る。
+private struct HarnessBreadcrumbHiddenMenu: View {
+  let crumbs: [HarnessBreadcrumbCrumb]
+  let onSelect: (String?) -> Void
+
+  @Environment(\.localization) private var localization
+
+  var body: some View {
+    Menu {
+      ForEach(crumbs) { crumb in
+        Button(crumb.label.resolve(with: localization)) {
+          onSelect(crumb.targetSessionId)
+        }
+      }
+    } label: {
+      Text(verbatim: "…")
+        .font(Font.theme.harnessBreadcrumb)
+        .foregroundStyle(Color.theme.accentBright)
+        .padding(.horizontal, Theme.Layout.harnessBreadcrumbItemPadX)
+    }
+    .menuStyle(.button)
+    .buttonStyle(.plain)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .help(localization.string(.harnessBreadcrumbHiddenAncestors))
   }
 }
 

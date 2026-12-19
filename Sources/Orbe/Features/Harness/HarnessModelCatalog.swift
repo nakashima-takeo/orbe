@@ -133,15 +133,7 @@ enum HarnessModelCatalog {
       return live
     }
 
-    let sortedHubs = hubRegistry.activeHubs
-      .filter { !$0.closing && $0 !== activeCurrentHub }
-      .sorted { lhs, rhs in
-        if lhs.updatedAt != rhs.updatedAt {
-          return lhs.updatedAt > rhs.updatedAt
-        }
-        return lhs.conversationId < rhs.conversationId
-      }
-    for hub in sortedHubs {
+    for hub in otherActiveHubs(in: hubRegistry, excluding: activeCurrentHub) {
       if let live = firstLiveOptions(in: hub, kind: kind, rootFirst: true) {
         return live
       }
@@ -149,6 +141,43 @@ enum HarnessModelCatalog {
 
     return HarnessModelCatalogResolvedOptions(
       source: .cached, choice: hubRegistry.cachedModelChoice(for: kind))
+  }
+
+  /// `Agent` の明示モデルの照合に使う候補。呼び出し元の稼働中の接続 → 同じ会話の稼働中セッション（親を優先し、
+  /// 子は新しい順）→ 他の稼働中の会話 → キャッシュの順に、最初に得られた候補を返す（`hubRegistry` が無ければ
+  /// 同じ会話までを見る）。
+  @MainActor
+  static func resolveAgentOptions(
+    for kind: HarnessAgentKind,
+    caller: HarnessSession,
+    hub: HarnessHub,
+    hubRegistry: HarnessHubRegistry?
+  ) -> [HarnessModelCatalogOption] {
+    if caller.kind == kind, caller.process == .ready {
+      let options = sanitizeOptions(from: caller.currentModelChoice)
+      if !options.isEmpty { return options }
+    }
+    if let live = firstLiveOptions(in: hub, kind: kind, rootFirst: true) { return live.options }
+    guard let hubRegistry else { return [] }
+    for other in otherActiveHubs(in: hubRegistry, excluding: hub) {
+      if let live = firstLiveOptions(in: other, kind: kind, rootFirst: true) { return live.options }
+    }
+    return sanitizeOptions(from: hubRegistry.cachedModelChoice(for: kind))
+  }
+
+  /// 終了処理中でない他の稼働中の会話（更新の新しい順、同時刻は会話 ID 順）。
+  @MainActor
+  private static func otherActiveHubs(
+    in hubRegistry: HarnessHubRegistry, excluding excluded: HarnessHub?
+  ) -> [HarnessHub] {
+    hubRegistry.activeHubs
+      .filter { !$0.closing && $0 !== excluded }
+      .sorted { lhs, rhs in
+        if lhs.updatedAt != rhs.updatedAt {
+          return lhs.updatedAt > rhs.updatedAt
+        }
+        return lhs.conversationId < rhs.conversationId
+      }
   }
 
   /// 1 回の `pathProvider()` で全 3 CLI のアダプタ診断を行い、統合スナップショットを構築する。

@@ -10,6 +10,8 @@ final class StubHarnessContextProvider: HarnessContextProvider {
   var rolesByIdentity: [HarnessRoleIdentity: HarnessRoleDefinition] = [:]
   var preferredStartRole: [String: HarnessRoleIdentity] = [:]
   var systemPromptPrefix = ""
+  /// 合成を求められたセッションの立場（接続・ハンドオフの順）。
+  private(set) var composedSessions: [HarnessPromptSessionContext] = []
 
   func registerRole(_ role: HarnessRoleDefinition, asPreferredStart: Bool = true) {
     rolesByIdentity[role.identity] = role
@@ -83,8 +85,9 @@ final class StubHarnessContextProvider: HarnessContextProvider {
     return .available(definition)
   }
 
-  func composeSystemPrompt(kind: HarnessAgentKind, role: HarnessRoleDefinition?) -> String {
-    let base = role?.prompt ?? ""
+  func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String {
+    composedSessions.append(session)
+    let base = session.roleDefinition?.prompt ?? ""
     if systemPromptPrefix.isEmpty { return base }
     return base.isEmpty ? systemPromptPrefix : "\(systemPromptPrefix)\n\(base)"
   }

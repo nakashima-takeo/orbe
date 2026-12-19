@@ -129,7 +129,8 @@ final class HarnessRuntime {
     adapterManager.isMutating(kind: kind) || adapterCoordinator.isOperationActive(for: kind)
   }
 
-  /// モデル候補ストアへ候補の参照・書き戻し口を、会話レジストリへ候補の更新通知と `ListModels` の応答口を結線する。
+  /// モデル候補ストアへ候補の参照・書き戻し口を、会話レジストリへ候補の更新通知・`ListModels` の応答口・
+  /// `Agent` の明示モデルの照合に使う候補の取得口を結線する。
   private func wireModelProbeStore() {
     let hubRegistry = self.hubRegistry
     let modelProbeStore = self.modelProbeStore
@@ -149,6 +150,15 @@ final class HarnessRuntime {
     hubRegistry.listModelsProvider = { [weak self] input, workspaceId, hub in
       guard let self else { throw HarnessHubError.hubClosed }
       return try await self.listModels(input, workspaceId: workspaceId, currentHub: hub)
+    }
+    hubRegistry.agentModelOptionsProbe = { [weak self] kind, workspaceId in
+      guard let self else { return .failed(HarnessMessages.modelProbeTerminating) }
+      let command = self.effectiveSettingsForWorkspace(workspaceId)[
+        SettingKeys.harnessAdapterCommand(for: kind)]
+      let result = await self.modelProbeStore.fetchModels(
+        for: kind, customAdapterCommand: .some(command), force: false)
+      if case .failed(let message) = result { return .failed(message) }
+      return .available
     }
   }
 

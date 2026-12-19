@@ -355,10 +355,16 @@ extension HarnessStreamEntryMapper {
       source == .user ? .harnessRoleSourceUser : .harnessRoleSourceRepository)
   }
 
-  static func assignmentDetail(assigned: Bool) -> HarnessDisplayText {
-    .formatKey(
-      .harnessLogDetailAssignment,
-      assigned ? .harnessLogDetailAssignmentAssigned : .harnessLogDetailAssignmentInherited)
+  static func assignmentDetail(assigned: Bool, autoFallbackDisabled: Bool) -> HarnessDisplayText {
+    let value: L10nKey =
+      if autoFallbackDisabled {
+        .harnessLogDetailAssignmentExplicit
+      } else if assigned {
+        .harnessLogDetailAssignmentAssigned
+      } else {
+        .harnessLogDetailAssignmentInherited
+      }
+    return .formatKey(.harnessLogDetailAssignment, value)
   }
 
   static func cancelCauseKey(_ cause: HarnessCancelCause) -> L10nKey {

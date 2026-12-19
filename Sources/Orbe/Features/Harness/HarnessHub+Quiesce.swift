@@ -266,7 +266,7 @@ extension HarnessHub {
       guard let parent = child.parent, let body = child.takeHeldReportsOnly() else { continue }
       let delivery = HarnessMessages.childDone(
         childId: child.id,
-        role: child.role ?? "",
+        role: child.role,
         body: body,
         group: nil
       )

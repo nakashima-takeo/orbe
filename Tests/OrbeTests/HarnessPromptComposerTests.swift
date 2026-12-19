@@ -26,7 +26,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       tabCwd: fx.repo.path, workspaceRootPath: fx.repo.path,
       workspaceId: Self.wsId, userRoot: fx.userRoot, config: snap)
     let rootRuntime = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, role: nil, workspaceId: Self.wsId, preloaded: loaded, config: snap)
+      kind: .claude, session: .root, workspaceId: Self.wsId, preloaded: loaded, config: snap)
     let rootPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .root, workspaceId: Self.wsId, catalog: loaded, config: snap)
     XCTAssertEqual(rootRuntime, rootPreview, "親の実行時合成とプレビューが完全一致")
@@ -48,7 +48,8 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       identity: .init(name: "worker", source: .user),
       prompt: "  r1\r\nr2  ", allowedSkills: ["alpha"], allowedRoles: ["helper"])
     let childRuntime = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, role: childRole, workspaceId: Self.wsId, preloaded: loaded, config: snap)
+      kind: .claude, session: .roleChild(childRole, canSpawnAgent: true), workspaceId: Self.wsId,
+      preloaded: loaded, config: snap)
     let childPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .role(childRole.identity), workspaceId: Self.wsId,
       catalog: loaded, config: snap)
@@ -138,7 +139,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       yaml: "description: d\nallowed-skills: [s1]\n", body: "disk-body")
 
     let rootText = HarnessPromptTemplate.render(
-      isRoot: true, hasSkillTool: false, hasAgentTool: false)
+      mode: .root, hasSkillTool: false, hasAgentTool: false)
     XCTAssertTrue(rootText.contains("`\(HarnessMCPServer.serverName)`"))
     XCTAssertTrue(rootText.contains("## Skill"))
     XCTAssertTrue(rootText.contains("## Agent"))
@@ -160,7 +161,8 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       tabCwd: repo.path, workspaceRootPath: repo.path, workspaceId: nil, userRoot: userRoot,
       config: .emptyAvailable)
     let outEmpty = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, role: lockedEmpty, workspaceId: nil, preloaded: emptyCat,
+      kind: .claude, session: .roleChild(lockedEmpty, canSpawnAgent: true), workspaceId: nil,
+      preloaded: emptyCat,
       config: .emptyAvailable)
     XCTAssertFalse(outEmpty.sections[0].text.contains("## Skill"))
     XCTAssertFalse(outEmpty.sections[0].text.contains("## Agent"))
@@ -183,7 +185,8 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       tabCwd: repo.path, workspaceRootPath: repo.path, workspaceId: nil, userRoot: userRoot,
       config: .emptyAvailable)
     let outHeld = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, role: heldOnly, workspaceId: nil, preloaded: heldCat, config: .emptyAvailable)
+      kind: .claude, session: .roleChild(heldOnly, canSpawnAgent: true), workspaceId: nil,
+      preloaded: heldCat, config: .emptyAvailable)
     XCTAssertTrue(outHeld.sections[0].text.contains("## Skill"), "MCP 公開境界と一致")
     XCTAssertFalse(outHeld.sections.contains { $0.kind == .skills }, "保留スキルは一覧に出さない")
     XCTAssertEqual(outHeld.sections.last?.text, "# あなたの役割: held-worker\n\nadopted")
@@ -193,7 +196,8 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       identity: .init(name: "worker", source: .repository),
       prompt: "pinned-repo", allowedSkills: ["s1"], allowedRoles: ["worker"])
     let outStale = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, role: staleRepoRole, workspaceId: nil, preloaded: heldCat,
+      kind: .claude, session: .roleChild(staleRepoRole, canSpawnAgent: true), workspaceId: nil,
+      preloaded: heldCat,
       config: .emptyAvailable)
     XCTAssertTrue(outStale.sections[0].text.contains("## Skill"))
     XCTAssertTrue(outStale.sections[0].text.contains("## Agent"))
@@ -336,7 +340,7 @@ extension HarnessPromptComposerTests {
     return FullFixture(base: base, userRoot: userRoot, repo: repo, store: store)
   }
 
-  private func writeSkill(at dir: URL, name: String, desc: String) throws {
+  func writeSkill(at dir: URL, name: String, desc: String) throws {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let yamlDesc =
       desc.hasPrefix("\"") ? desc : "|\n  " + desc.replacingOccurrences(of: "\n", with: "\n  ")

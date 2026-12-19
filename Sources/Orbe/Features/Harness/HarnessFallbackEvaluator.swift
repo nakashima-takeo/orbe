@@ -50,7 +50,7 @@ struct HarnessQuotaThresholdRecovery: Equatable, Sendable {
   }
 }
 
-/// 役割あり子の起動で使う、呼び出し元 workspace の設定 DB のスナップショットと判定材料。
+/// 子の起動・自動引き継ぎで使う、呼び出し元 workspace の設定 DB のスナップショットと判定材料。
 struct HarnessFallbackLaunchContext {
   let config: HarnessConfigSnapshot
   let workspaceId: UUID
@@ -207,14 +207,6 @@ enum HarnessRootLaunchResolution: Equatable, Sendable {
   case allCandidatesUnavailable(HarnessChainResolution)
 }
 
-/// 役割あり子エージェントの新規起動の解決結果。
-enum HarnessChildLaunchResolution: Equatable, Sendable {
-  case launch(
-    kind: HarnessAgentKind, model: String?, initialModelMode: HarnessACPInitialModelMode,
-    assigned: Bool)
-  case allCandidatesUnavailable(HarnessChainResolution)
-}
-
 /// 起動時のフォールバック解決。
 enum HarnessFallbackResolver {
   /// 2 パスで解決する。第 1 パスは選択中のモデル → 全体の優先順の順に定額枠の範囲で利用できる候補、
@@ -256,23 +248,5 @@ enum HarnessFallbackResolver {
     guard let selected = resolution.selected else { return .allCandidatesUnavailable(resolution) }
     return .launch(
       kind: selected.kind, model: selected.model, initialModelMode: .required, didFallback: true)
-  }
-
-  /// 優先順が空なら呼び出し元を継承し、非空なら 2 パスで選んだ候補で起動する。
-  static func resolveChildLaunch(
-    chain: [HarnessFallbackCandidate],
-    callerKind: HarnessAgentKind,
-    callerModel: String?,
-    policy: HarnessFallbackPolicyContext
-  ) -> HarnessChildLaunchResolution {
-    guard !chain.isEmpty else {
-      return .launch(
-        kind: callerKind, model: callerModel, initialModelMode: .fallbackToCurrent,
-        assigned: false)
-    }
-    let resolution = HarnessFallbackEvaluator.resolve(chain: chain, policy: policy)
-    guard let selected = resolution.selected else { return .allCandidatesUnavailable(resolution) }
-    return .launch(
-      kind: selected.kind, model: selected.model, initialModelMode: .required, assigned: true)
   }
 }

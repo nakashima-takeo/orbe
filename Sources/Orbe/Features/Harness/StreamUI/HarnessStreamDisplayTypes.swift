@@ -97,7 +97,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     self.seq = seq
     self.kind = kind
     self.parentId = parentId
-    self.role = role
+    self.role = HarnessTextSanitizer.sanitizeOptionalTitle(role)
     self.roleSource = roleSource
     self.model = HarnessTextSanitizer.sanitizeOptionalTitle(model)
     self.state = state

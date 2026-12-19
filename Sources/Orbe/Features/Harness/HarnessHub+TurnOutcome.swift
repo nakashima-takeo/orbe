@@ -73,7 +73,7 @@ extension HarnessHub {
       .outcome(.completed(waits: [], reportedTo: parent.id, held: false, meta: meta)))
     let delivery = HarnessMessages.childDone(
       childId: session.id,
-      role: session.role ?? "",
+      role: session.role,
       body: body,
       group: groupTracker.groupName(forChild: session.id)
     )
@@ -135,7 +135,7 @@ extension HarnessHub {
     let normalized = lastMessage.flatMap { $0.isEmpty ? nil : $0 }
     let delivery = HarnessMessages.childFailed(
       childId: session.id,
-      role: session.role ?? "",
+      role: session.role,
       reason: reason,
       lastMessage: normalized,
       group: groupTracker.groupName(forChild: session.id)

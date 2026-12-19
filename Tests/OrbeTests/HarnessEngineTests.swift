@@ -115,8 +115,9 @@ final class HarnessEngineTests: OrbeTestCase {
       childDoneShown[0].contains("first-part\n\nsecond-part"), "連結結果: \(childDoneShown[0])")
   }
 
-  /// `group` は親ターン終了で確定し、未フラッシュ組への追加・未報告子への組付き `resume` を拒否し、
-  /// 報告済み子の組なし `resume` は既報を保持して時系列で一括配信し、フラッシュ後は同名再利用できる。
+  /// `group` は親ターン終了で確定し、未フラッシュ組への追加（新規起動・`resume` とも）・
+  /// 未報告子への組付き `resume` を拒否し、報告済み子の組なし `resume` は既報を保持して時系列で一括配信し、
+  /// フラッシュ後は同名再利用できる。
   func testGroupHoldsUntilTurnEndFlushesAllAndHandlesReopenedChildAndErrors() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
@@ -153,10 +154,12 @@ final class HarnessEngineTests: OrbeTestCase {
       "親ターン終了で g1 が確定し s3 待ちになる"
     )
 
-    // 確定済み組への追加拒否・未報告子への group 付き resume 拒否・報告済み子の group なし resume 再開。
+    // 確定済み組への新規追加・resume 追加の拒否・未報告子への group 付き resume 拒否・
+    // 報告済み子の group なし resume 再開。
     let root2 = [
       try Support.toolLine("Agent", ["role": "worker", "group": "g1", "prompt": "!say blocked"]),
       try Support.toolLine("Agent", ["resume": "s3", "group": "g2", "prompt": "!say blocked"]),
+      try Support.toolLine("Agent", ["resume": "s2", "group": "g1", "prompt": "!say blocked"]),
       try Support.toolLine(
         "Agent", ["resume": "s2", "prompt": "!permission gate-s2-b\n!say s2-second"]),
     ].joined(separator: "\n")
@@ -180,7 +183,7 @@ final class HarnessEngineTests: OrbeTestCase {
   }
 
   /// 初回接続に失敗した子は DB へ保存されず `Agent(resume:)` も拒否される。
-  /// 併せて `Agent` の排他引数（`role`/`resume`/`skill`）と孫への直接 `resume` を拒否する。
+  /// 併せて `resume` と排他の引数（`role`/`cli`/`skill`）の併用と孫への直接 `resume` を拒否する。
   func testInitialConnectFailureChildNotPersistedAndRejectsResumeAndInvalidArgs() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -223,7 +226,7 @@ final class HarnessEngineTests: OrbeTestCase {
     let invalidCalls = [
       try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say retry"]),
       try Support.toolLine("Agent", ["role": "lead", "resume": "s3", "prompt": "x"]),
-      try Support.toolLine("Agent", ["prompt": "x"]),
+      try Support.toolLine("Agent", ["resume": "s3", "cli": "codex", "prompt": "x"]),
       try Support.toolLine("Agent", ["resume": "s3", "skill": "any", "prompt": "x"]),
       try Support.toolLine("Agent", ["resume": "s4", "prompt": "x"]),
     ].joined(separator: "\n")
@@ -366,6 +369,7 @@ extension HarnessEngineTests {
       [
         HarnessMessages.groupClosedError(name: "g1", pending: ["s3"]),
         HarnessMessages.childStillWaitingGroupError(childId: "s3"),
+        HarnessMessages.groupClosedError(name: "g1", pending: ["s3"]),
       ])
     XCTAssertTrue(s1Entries.contains(.groupDelivered(group: "g1", children: ["s2", "s3"])))
     let batch = try XCTUnwrap(

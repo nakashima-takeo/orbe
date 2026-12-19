@@ -71,7 +71,8 @@ final class HarnessSessionsPaletteModel {
     onDismiss?()
   }
 
-  /// `s1` を根とした DFS 先行順（同一親の兄弟は `seq` 昇順、親不在の孤立ノードは末尾へ `seq` 昇順、深さ上限 3）。
+  /// `s1` を根とした DFS 先行順（同一親の兄弟は `seq` 昇順、親不在の孤立ノードは末尾へ `seq` 昇順、
+  /// 深さ上限 `HarnessSession.maxNestingDepth`）。
   static func buildRows(
     sessions: [HarnessStreamSessionSummary],
     inquiries: [HarnessInquiry],
@@ -95,7 +96,7 @@ final class HarnessSessionsPaletteModel {
       result.append(
         Row(
           summary: node,
-          depth: min(depth, 3),
+          depth: min(depth, HarnessSession.maxNestingDepth),
           inquiryCount: inquiryCounts[node.id] ?? 0,
           isCurrent: node.id == activeSessionId
         )

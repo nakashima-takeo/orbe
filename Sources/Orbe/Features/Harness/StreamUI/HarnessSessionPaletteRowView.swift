@@ -23,11 +23,13 @@ struct HarnessSessionPaletteRowView: View {
         .font(Font.theme.workspaceName)
         .foregroundStyle(Color.theme.textPrimary)
         .fixedSize()
-      fontResolver.text(roleLabel, base: Theme.Typography.harnessLogBodyProse)
-        .font(Font.theme.harnessLogBodyProse)
-        .foregroundStyle(Color.theme.textSecondary)
-        .lineLimit(1)
-        .layoutPriority(1)
+      if let roleLabel {
+        fontResolver.text(roleLabel, base: Theme.Typography.harnessLogBodyProse)
+          .font(Font.theme.harnessLogBodyProse)
+          .foregroundStyle(Color.theme.textSecondary)
+          .lineLimit(1)
+          .layoutPriority(1)
+      }
       HarnessModelPairView(
         parts: .modelPair(kind: row.summary.kind, model: row.summary.model),
         font: Theme.Typography.harnessMeta, modelColor: Color.theme.harnessTextSubtle,
@@ -55,10 +57,11 @@ struct HarnessSessionPaletteRowView: View {
     .padding(.vertical, Theme.Space.hair)
   }
 
-  private var roleLabel: String {
+  /// 親は「親」、子は役割名（役割なしの子は無し）。
+  private var roleLabel: String? {
     if row.summary.parentId == nil {
       return localization.string(.harnessBreadcrumbRootLabel)
     }
-    return row.summary.role ?? ""
+    return row.summary.role
   }
 }

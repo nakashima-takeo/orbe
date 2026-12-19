@@ -159,6 +159,41 @@ final class HarnessModelCatalogTests: OrbeTestCase {
     XCTAssertEqual(codexCached.source, .cached)
     XCTAssertEqual(codexCached.options.map(\.value), ["cached-x"])
   }
+
+  /// `resolveAgentOptions` が呼び出し元のライブ候補をキャッシュより優先し、稼働中の接続が無い CLI では
+  /// キャッシュ候補を返すことを検証する。
+  func testResolveAgentOptionsPrefersCallerLiveAndFallsBackToCache() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let registry = HarnessHubRegistry(store: store)
+    defer { HarnessEngineTestSupport.shutdownAll(registry) }
+
+    registry.commitModelCache(
+      kind: .claude,
+      choice: HarnessModelChoice(
+        configId: "model", currentValue: "cached-c",
+        options: [HarnessACPSelectOption(value: "cached-c", name: "Cached Claude")]),
+      origin: .acp)
+    registry.commitModelCache(
+      kind: .codex,
+      choice: HarnessModelChoice(
+        configId: "model", currentValue: "cached-x",
+        options: [HarnessACPSelectOption(value: "cached-x", name: "Cached Codex")]),
+      origin: .acp)
+
+    let hub = try HarnessEngineTestSupport.awaitMain {
+      try await registry.openNew(HarnessEngineTestSupport.makeOptions(kind: .claude))
+    }
+    let caller = hub.rootSession
+
+    let codex = HarnessModelCatalog.resolveAgentOptions(
+      for: .codex, caller: caller, hub: hub, hubRegistry: registry)
+    XCTAssertEqual(codex.map(\.value), ["cached-x"])
+
+    let claude = HarnessModelCatalog.resolveAgentOptions(
+      for: .claude, caller: caller, hub: hub, hubRegistry: registry)
+    XCTAssertEqual(claude.map(\.value), ["fake-small", "fake-large"])
+  }
 }
 
 private final class PathCounter: @unchecked Sendable {

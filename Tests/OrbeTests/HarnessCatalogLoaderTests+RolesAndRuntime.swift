@@ -316,17 +316,17 @@ extension HarnessCatalogLoaderTests {
     XCTAssertEqual(readCount, 0, "不正スキル名はスナップショット読込前に拒否")
 
     provider.withConnectionContext {
-      let first = provider.composeSystemPrompt(kind: .claude, role: nil)
+      let first = provider.composeSystemPrompt(kind: .claude, session: .root)
       currentGlobal = "v2-note"
       let nested = provider.withConnectionContext {
-        provider.composeSystemPrompt(kind: .claude, role: nil)
+        provider.composeSystemPrompt(kind: .claude, session: .root)
       }
       XCTAssertTrue(first.contains("v1-note"))
       XCTAssertEqual(nested, first, "ネストした withConnectionContext でも同一スナップショットを共有")
     }
     XCTAssertEqual(readCount, 1)
 
-    let after = provider.composeSystemPrompt(kind: .claude, role: nil)
+    let after = provider.composeSystemPrompt(kind: .claude, session: .root)
     XCTAssertTrue(after.contains("v2-note"), "スコープ終了後は最新スナップショットを再取得")
     XCTAssertEqual(readCount, 2)
   }

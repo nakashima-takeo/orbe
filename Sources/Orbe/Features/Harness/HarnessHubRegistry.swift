@@ -27,8 +27,11 @@ final class HarnessHubRegistry {
   /// `ListModels` の応答生成口（呼び出し元会話の workspace ID と会話を受け取る）。
   var listModelsProvider:
     (@MainActor (HarnessListModelsInput, UUID, HarnessHub) async throws -> String)?
-  /// 役割あり子の新規起動で、呼び出し元 workspace の優先順と判定材料を引く口。
+  /// 子の新規起動・自動引き継ぎで、呼び出し元 workspace の優先順と判定材料を引く口。
   var fallbackLaunchContextProvider: (@MainActor (UUID) -> HarnessFallbackLaunchContext?)?
+  /// `Agent` の明示モデルを照合するため、未取得の CLI のモデル候補を呼び出し元 workspace の設定で取得する口。
+  var agentModelOptionsProbe:
+    (@MainActor (HarnessAgentKind, UUID) async -> HarnessAgentModelProbeOutcome)?
   /// 手動のモデル切替・親ハンドオフの成功の受け口（直近手動選択の記録へ結線する）。
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
   /// 回復待ちの再確認が使う利用枠の取り直し口（呼び出し元 workspace の設定で組み立てる）。
@@ -348,48 +351,5 @@ extension HarnessHubRegistry {
       configStore: configStore,
       userRoot: userRoot
     )
-  }
-}
-
-extension HarnessHubRegistry {
-  /// アプリ共有の使用量・モデル候補へ届く口を会話へ結線する。`ListModels` は会話が属する workspace の設定で動く。
-  private func wireRuntimeServices(hub: HarnessHub, workspaceId: UUID) {
-    hub.agyQuotaVerifier = { [weak self] model in
-      await self?.agyQuotaVerifier?(model) ?? .inconclusive
-    }
-    hub.listModelsProvider = { [weak self, weak hub] input in
-      guard let self, let hub, let provider = self.listModelsProvider else {
-        throw HarnessHubError.toolRejected(
-          message: HarnessMessages.listModelsUnavailableError, reason: nil)
-      }
-      return try await provider(input, workspaceId, hub)
-    }
-    hub.fallbackLaunchContextProvider = { [weak self] in
-      self?.fallbackLaunchContextProvider?(workspaceId)
-    }
-    hub.onManualModelSelection = { [weak self] kind, model in
-      self?.onManualModelSelection?(kind, model)
-    }
-    if let services = recoveryServicesProvider?(workspaceId) {
-      hub.recoveryServices = services
-    }
-  }
-
-  private func makeModelCacheCallback(
-    forward: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
-  ) -> (HarnessAgentKind, HarnessModelChoice) -> Void {
-    { [weak self] kind, choice in
-      self?.recordSessionModelChoice(choice, for: kind)
-      forward?(kind, choice)
-    }
-  }
-
-  private func makeUsageSignalCallback(
-    forward: ((HarnessUsageSignal) -> Void)?
-  ) -> (HarnessUsageSignal) -> Void {
-    { [weak self] signal in
-      self?.onUsageSignal?(signal)
-      forward?(signal)
-    }
   }
 }

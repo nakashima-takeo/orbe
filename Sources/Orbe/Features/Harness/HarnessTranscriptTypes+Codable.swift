@@ -133,7 +133,7 @@ extension HarnessEntry: Codable {
     case policy, requestedMode, appliedMode, appliesOnNextTurn
     case outcome, waits, reportedTo, held, cause, durationMs
     case trigger, reasonPoolLabel, reasonThresholdPercent, reasonResetAtMs, recoveredFromWait
-    case candidateRank, mode, fallbackExhausted
+    case candidateRank, mode, fallbackExhausted, autoFallbackDisabled
   }
 
   init(from decoder: Decoder) throws {
@@ -234,16 +234,26 @@ extension HarnessEntry: Codable {
         args: try c.decodeIfPresent(String.self, forKey: .args)
       )
     case "agent-started":
+      let role = try c.decodeIfPresent(String.self, forKey: .role)
+      let roleSource = try c.decodeIfPresent(HarnessRoleSource.self, forKey: .roleSource)
+      let hasRole = role.map { !$0.isEmpty } ?? false
+      guard hasRole ? roleSource != nil : role == nil && roleSource == nil else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .role, in: c,
+          debugDescription: "agent-started の role と roleSource は両方あるか両方無い必要があります。")
+      }
       return .agentStarted(
         HarnessAgentStartedEntry(
           child: try c.decode(String.self, forKey: .child),
           childKind: try c.decode(HarnessAgentKind.self, forKey: .childKind),
-          role: try c.decode(String.self, forKey: .role),
-          roleSource: try c.decode(HarnessRoleSource.self, forKey: .roleSource),
+          role: role,
+          roleSource: roleSource,
           skill: try c.decodeIfPresent(String.self, forKey: .skill),
           group: try c.decodeIfPresent(String.self, forKey: .group),
           model: try c.decodeIfPresent(String.self, forKey: .model),
-          assigned: try c.decode(Bool.self, forKey: .assigned)
+          assigned: try c.decode(Bool.self, forKey: .assigned),
+          autoFallbackDisabled: try c.decodeIfPresent(Bool.self, forKey: .autoFallbackDisabled)
+            ?? false
         )
       )
     case "agent-resumed":
