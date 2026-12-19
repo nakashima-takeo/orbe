@@ -132,6 +132,8 @@ extension L10n {
     .harnessSessionStateFailed: ("失敗", "Failed"),
     .harnessSessionStateCancelled: ("中断", "Cancelled"),
     .harnessStreamEmpty: ("まだ履歴はありません。", "No messages yet."),
+    .harnessMarkdownCopy: ("コピー", "Copy"),
+    .harnessMarkdownCopied: ("コピー済み", "Copied"),
   ]
 
   private static let harnessStreamLogTable: [L10nKey: (ja: String, en: String)] = [

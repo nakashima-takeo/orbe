@@ -4,9 +4,6 @@ import Foundation
 /// ハーネス系設定サブパレットが共有する依存コンテキスト。
 @MainActor
 struct HarnessSettingsContext {
-  /// 既定クリップボード書込先（テスト隔離では `TestIsolation` がケース専用 pasteboard へ差し替える）。
-  nonisolated(unsafe) static var defaultPasteboard: NSPasteboard = .general
-
   let configStore: HarnessConfigStore
   let workspaceId: UUID
   let workspaceName: String
@@ -18,7 +15,7 @@ struct HarnessSettingsContext {
   let userRoot: URL
   /// デバウンス予約 seam（返り値のクロージャでキャンセル可能）。既定は DispatchWorkItem(main)。
   let scheduleDebounce: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
-  /// クリップボード書込 seam。既定は `defaultPasteboard`（本番は `NSPasteboard.general`）。
+  /// クリップボード書込 seam。既定は `AppPasteboard.current`（本番は `NSPasteboard.general`）。
   let copyToClipboard: (String) -> Void
   /// CLI 別モデル候補の軽量解決 seam（ライブ優先・キャッシュ補完、I/O ゼロ）。
   let resolveModelOptions: (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions
@@ -228,9 +225,7 @@ struct HarnessSettingsContext {
 
   nonisolated static func defaultCopyToClipboard(_ text: String) {
     MainActor.assumeIsolated {
-      let pasteboard = defaultPasteboard
-      pasteboard.clearContents()
-      pasteboard.setString(text, forType: .string)
+      AppPasteboard.copy(text)
     }
   }
 }
