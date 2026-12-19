@@ -82,6 +82,9 @@ extension HarnessHub {
       guard input.role == nil, input.cli == nil, input.model == nil, input.skill == nil else {
         throw Self.reject(HarnessMessages.agentResumeExclusiveError)
       }
+      if let group = input.group {
+        try groupTracker.assertOpen(parentId: parent.id, name: group)
+      }
       return .accepted(try resumeChildAgent(childId: resumeId, input: input, parent: parent))
     }
     guard parent.canSpawnChildByDepth else {

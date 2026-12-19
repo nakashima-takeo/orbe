@@ -175,7 +175,7 @@ extension HarnessEngineTests {
     XCTAssertTrue(started.autoFallbackDisabled)
   }
 
-  /// 候補の取得中に起動元のターンが中断されたら、取得が終わっても起動も記録もしない。
+  /// 取得中に中断されたら、取得が終わっても起動せず、中断による拒否として記録する。
   func testInterruptDuringModelFetchDoesNotLaunch() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, model: "fake-small"))
@@ -191,8 +191,19 @@ extension HarnessEngineTests {
     hub.interrupt()
     control.held?.resume()
     control.held = nil
-    pumpMain(until: { control.requested == [.codex] }, timeout: Support.timeout, "取得が終わる")
-    pumpMainOnce()
+    pumpMain(
+      until: {
+        hub.entries(forSession: "s1").contains { entry in
+          if case .toolRejected(tool: "Agent", _, reason: .interrupted) = entry {
+            true
+          } else {
+            false
+          }
+        }
+      },
+      timeout: Support.timeout,
+      "中断による拒否が記録される"
+    )
 
     XCTAssertNil(hub.sessionSnapshot(id: "s2"))
     XCTAssertTrue(agentStartedEntries(hub).isEmpty)

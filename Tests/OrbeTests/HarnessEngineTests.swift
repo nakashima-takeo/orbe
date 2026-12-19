@@ -115,8 +115,9 @@ final class HarnessEngineTests: OrbeTestCase {
       childDoneShown[0].contains("first-part\n\nsecond-part"), "連結結果: \(childDoneShown[0])")
   }
 
-  /// `group` は親ターン終了で確定し、未フラッシュ組への追加・未報告子への組付き `resume` を拒否し、
-  /// 報告済み子の組なし `resume` は既報を保持して時系列で一括配信し、フラッシュ後は同名再利用できる。
+  /// `group` は親ターン終了で確定し、未フラッシュ組への追加（新規起動・`resume` とも）・
+  /// 未報告子への組付き `resume` を拒否し、報告済み子の組なし `resume` は既報を保持して時系列で一括配信し、
+  /// フラッシュ後は同名再利用できる。
   func testGroupHoldsUntilTurnEndFlushesAllAndHandlesReopenedChildAndErrors() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
@@ -153,10 +154,12 @@ final class HarnessEngineTests: OrbeTestCase {
       "親ターン終了で g1 が確定し s3 待ちになる"
     )
 
-    // 確定済み組への追加拒否・未報告子への group 付き resume 拒否・報告済み子の group なし resume 再開。
+    // 確定済み組への新規追加・resume 追加の拒否・未報告子への group 付き resume 拒否・
+    // 報告済み子の group なし resume 再開。
     let root2 = [
       try Support.toolLine("Agent", ["role": "worker", "group": "g1", "prompt": "!say blocked"]),
       try Support.toolLine("Agent", ["resume": "s3", "group": "g2", "prompt": "!say blocked"]),
+      try Support.toolLine("Agent", ["resume": "s2", "group": "g1", "prompt": "!say blocked"]),
       try Support.toolLine(
         "Agent", ["resume": "s2", "prompt": "!permission gate-s2-b\n!say s2-second"]),
     ].joined(separator: "\n")
@@ -366,6 +369,7 @@ extension HarnessEngineTests {
       [
         HarnessMessages.groupClosedError(name: "g1", pending: ["s3"]),
         HarnessMessages.childStillWaitingGroupError(childId: "s3"),
+        HarnessMessages.groupClosedError(name: "g1", pending: ["s3"]),
       ])
     XCTAssertTrue(s1Entries.contains(.groupDelivered(group: "g1", children: ["s2", "s3"])))
     let batch = try XCTUnwrap(

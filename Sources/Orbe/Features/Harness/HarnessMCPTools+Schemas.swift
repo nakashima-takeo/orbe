@@ -33,14 +33,15 @@ extension HarnessMCPToolRegistry {
       "name": .string("Agent"),
       "description": .string(
         "子エージェントを新規起動するか、既存の子エージェントへ続行メッセージを送ります。"
-          + "新規起動では role・cli・model を省略でき、省略時はフォールバック優先順で起動先を決めます。"
+          + "新規起動では cli・model を省略でき、省略時はフォールバック優先順で起動先を決めます。"
           + "受付結果のみを即時に返し、子の報告や質問は次のメッセージで届きます。"
       ),
       "inputSchema": .object([
         "type": .string("object"),
         "properties": .object([
           "prompt": stringProperty("子エージェントへの依頼またはメッセージ"),
-          "role": stringProperty("新規起動する子エージェントの役割名（省略時は役割なしで起動）"),
+          "role": stringProperty(
+            "新規起動する子エージェントの役割名（役割なしのセッションからは省略でき、省略時は役割なしで起動）"),
           "cli": cliProperty(
             "新規起動する子エージェントの CLI（指定時は利用枠不足でも別候補へ切り替えずに失敗を返す）"),
           "model": stringProperty(
