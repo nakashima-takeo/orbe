@@ -1,19 +1,37 @@
 import Foundation
+import Observation
+
+/// 設定 DB の変更の種類（変更通知で配る）。
+enum HarnessConfigChangeKind: Equatable, Sendable {
+  case fallbackPriorities
+  case reservedPools
+  case manualSelection
+  case trust
+  case databaseFault
+}
 
 /// ハーネス設定 DB の `@MainActor` 窓口。
-/// 起動時拒否・`close()`・運転中破損時は接続とメモリ上の全キャッシュを同時に空にして安全側へ倒す。
+/// 起動時の拒否・`close()`・実行中の破損時は接続とメモリ上の全キャッシュを同時に空にして安全側へ倒す。
+/// 書き込みの確定・破損の検知・`close()` のたびに `changeRevision` を進め、変更の種類を同期で通知する。
 @MainActor
+@Observable
 final class HarnessConfigStore {
-  private var database: HarnessConfigDatabase?
-  private(set) var unavailableReason: String?
-  private var trustRecordsByKey: [HarnessTrustKey: HarnessTrustRecord]
-  private var globalAssignments: [String: HarnessRoleAssignment]
-  private var workspaceAssignments: [UUID: [String: HarnessRoleAssignment]]
-  var instructionState: HarnessConfigInstructionState
-  var onFault: ((String) -> Void)?
-  private var didNotifyFault = false
+  @ObservationIgnored private var database: HarnessConfigDatabase? {
+    didSet { isAvailable = database != nil }
+  }
+  @ObservationIgnored private(set) var unavailableReason: String?
+  @ObservationIgnored private var trustRecordsByKey: [HarnessTrustKey: HarnessTrustRecord]
+  @ObservationIgnored var fallbackState: HarnessFallbackConfigState {
+    didSet { reservedPools = fallbackState.reservedPools }
+  }
+  @ObservationIgnored var instructionState: HarnessConfigInstructionState
+  @ObservationIgnored var onFault: ((String) -> Void)?
+  @ObservationIgnored private var didNotifyFault = false
+  @ObservationIgnored private var changeObservers: [UUID: (HarnessConfigChangeKind) -> Void] = [:]
 
-  var isAvailable: Bool { database != nil }
+  private(set) var isAvailable: Bool
+  private(set) var reservedPools: Set<HarnessQuotaPoolKey>
+  private(set) var changeRevision: UInt64 = 0
 
   init(
     opening: HarnessConfigPersistence.Opening,
@@ -23,18 +41,38 @@ final class HarnessConfigStore {
     switch opening {
     case .opened(let opened):
       self.database = opened.database
+      self.isAvailable = true
       self.unavailableReason = nil
       self.trustRecordsByKey = opened.initialState.trustRecords
-      self.globalAssignments = opened.initialState.globalRoleAssignments
-      self.workspaceAssignments = opened.initialState.workspaceRoleAssignments
+      self.fallbackState = opened.initialState.fallback
+      self.reservedPools = opened.initialState.fallback.reservedPools
       self.instructionState = opened.initialState.instructions
     case .refused(let reason):
       self.database = nil
+      self.isAvailable = false
       self.unavailableReason = reason
       self.trustRecordsByKey = [:]
-      self.globalAssignments = [:]
-      self.workspaceAssignments = [:]
+      self.fallbackState = .empty
+      self.reservedPools = []
       self.instructionState = .empty
+    }
+  }
+
+  func addChangeObserver(_ handler: @escaping (HarnessConfigChangeKind) -> Void) -> UUID {
+    let id = UUID()
+    changeObservers[id] = handler
+    return id
+  }
+
+  func removeChangeObserver(_ id: UUID) {
+    changeObservers.removeValue(forKey: id)
+  }
+
+  /// 書き込みの確定後に呼ぶ。リビジョンを進めて全購読者へ同期で配る。
+  func notifyChange(_ kind: HarnessConfigChangeKind) {
+    changeRevision &+= 1
+    for handler in Array(changeObservers.values) {
+      handler(kind)
     }
   }
 
@@ -51,6 +89,7 @@ final class HarnessConfigStore {
     database = nil
     clearCaches()
     unavailableReason = "database closed"
+    notifyChange(.databaseFault)
   }
 
   func setTrust(
@@ -79,6 +118,7 @@ final class HarnessConfigStore {
         try database.upsertTrust(record)
       }
       trustRecordsByKey[record.key] = record
+      notifyChange(.trust)
     } catch {
       faultIfBroken(error)
       throw mapError(error)
@@ -101,6 +141,7 @@ final class HarnessConfigStore {
         try database.deleteTrust(scope: scope, kind: kind, name: name)
       }
       trustRecordsByKey.removeValue(forKey: key)
+      notifyChange(.trust)
       return removed
     } catch {
       faultIfBroken(error)
@@ -136,115 +177,6 @@ final class HarnessConfigStore {
     }
   }
 
-  func setRoleAssignment(
-    _ assignment: HarnessRoleAssignment,
-    for roleName: String,
-    scope: HarnessRoleAssignmentScope,
-    at: Date = Date()
-  ) throws {
-    let database = try requireDatabase()
-    guard HarnessConfigPersistence.isValidRoleName(roleName) else {
-      throw HarnessConfigStoreError.invalidRoleName(roleName)
-    }
-    if let model = assignment.model, !HarnessConfigPersistence.isValidModel(model) {
-      throw HarnessConfigStoreError.invalidModel(model)
-    }
-    let storedAt = HarnessConfigPersistence.storedInstant(at)
-    do {
-      switch scope {
-      case .global:
-        try database.transaction {
-          try database.upsertGlobalRoleAssignment(
-            roleName: roleName, assignment: assignment, updatedAt: storedAt)
-        }
-        globalAssignments[roleName] = assignment
-      case .workspace(let workspaceId):
-        try database.transaction {
-          try database.upsertWorkspaceRoleAssignment(
-            workspaceId: workspaceId, roleName: roleName, assignment: assignment,
-            updatedAt: storedAt)
-        }
-        workspaceAssignments[workspaceId, default: [:]][roleName] = assignment
-      }
-    } catch {
-      faultIfBroken(error)
-      throw mapError(error)
-    }
-  }
-
-  @discardableResult
-  func removeRoleAssignment(
-    for roleName: String,
-    scope: HarnessRoleAssignmentScope
-  ) throws -> Bool {
-    let database = try requireDatabase()
-    guard HarnessConfigPersistence.isValidRoleName(roleName) else {
-      throw HarnessConfigStoreError.invalidRoleName(roleName)
-    }
-    do {
-      switch scope {
-      case .global:
-        let removed = try database.transaction {
-          try database.deleteGlobalRoleAssignment(roleName: roleName)
-        }
-        globalAssignments.removeValue(forKey: roleName)
-        return removed
-      case .workspace(let workspaceId):
-        let removed = try database.transaction {
-          try database.deleteWorkspaceRoleAssignment(
-            workspaceId: workspaceId, roleName: roleName)
-        }
-        workspaceAssignments[workspaceId]?.removeValue(forKey: roleName)
-        if workspaceAssignments[workspaceId]?.isEmpty == true {
-          workspaceAssignments.removeValue(forKey: workspaceId)
-        }
-        return removed
-      }
-    } catch {
-      faultIfBroken(error)
-      throw mapError(error)
-    }
-  }
-
-  func roleAssignment(
-    for roleName: String,
-    scope: HarnessRoleAssignmentScope
-  ) -> HarnessRoleAssignment? {
-    guard isAvailable else { return nil }
-    switch scope {
-    case .global:
-      return globalAssignments[roleName]
-    case .workspace(let workspaceId):
-      return workspaceAssignments[workspaceId]?[roleName]
-    }
-  }
-
-  func roleAssignments(scope: HarnessRoleAssignmentScope) -> [String: HarnessRoleAssignment] {
-    guard isAvailable else { return [:] }
-    switch scope {
-    case .global:
-      return globalAssignments
-    case .workspace(let workspaceId):
-      return workspaceAssignments[workspaceId] ?? [:]
-    }
-  }
-
-  func resolveRoleAssignment(
-    for roleName: String,
-    workspaceId: UUID?
-  ) -> HarnessResolvedRoleAssignment {
-    guard isAvailable else {
-      return HarnessResolvedRoleAssignment(
-        assignment: nil, source: .inherited, globalAssignment: nil, workspaceOverride: nil)
-    }
-    return HarnessResolvedRoleAssignment.resolve(
-      roleName: roleName,
-      workspaceId: workspaceId,
-      global: globalAssignments,
-      workspace: workspaceAssignments
-    )
-  }
-
   @discardableResult
   func deleteWorkspaceData(workspaceId: UUID) throws -> Int {
     let database = try requireDatabase()
@@ -252,8 +184,10 @@ final class HarnessConfigStore {
       let deleted = try database.transaction {
         try database.deleteWorkspaceData(workspaceId: workspaceId)
       }
-      workspaceAssignments.removeValue(forKey: workspaceId)
+      fallbackState.workspaceChains.removeValue(forKey: workspaceId)
+      fallbackState.workspaceRoleChains.removeValue(forKey: workspaceId)
       instructionState.workspaceInstructions.removeValue(forKey: workspaceId)
+      notifyChange(.fallbackPriorities)
       return deleted
     } catch {
       faultIfBroken(error)
@@ -269,8 +203,7 @@ final class HarnessConfigStore {
       isAvailable: true,
       unavailableReason: nil,
       trustRecords: trustRecordsByKey,
-      globalRoleAssignments: globalAssignments,
-      workspaceRoleAssignments: workspaceAssignments,
+      fallback: fallbackState,
       instructions: instructionState
     )
   }
@@ -284,8 +217,7 @@ final class HarnessConfigStore {
 
   private func clearCaches() {
     trustRecordsByKey = [:]
-    globalAssignments = [:]
-    workspaceAssignments = [:]
+    fallbackState = .empty
     instructionState = .empty
   }
 
@@ -301,6 +233,7 @@ final class HarnessConfigStore {
       didNotifyFault = true
       onFault?(reason)
     }
+    notifyChange(.databaseFault)
   }
 
   func mapError(_ error: Error) -> HarnessConfigStoreError {
