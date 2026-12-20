@@ -78,6 +78,18 @@ final class BackgroundProcess {
     }
   }
 
+  /// 止める（`stop()` と同じ）が、SIGTERM を送り終えてから返る。終了処理の同期の安全網から呼ぶ。猶予後の SIGKILL と
+  /// 回収は待たない。どのスレッドからでも呼べる。起こす前なら起こさない。
+  func stopSignalSync() {
+    queue.sync {
+      guard launched else {
+        stopRequested = true
+        return
+      }
+      terminate(.stopped)
+    }
+  }
+
   // MARK: - 起こす
 
   /// 子を起こし、観測を仕掛ける。失敗したら errno を返す。`queue` の上で呼ぶ。

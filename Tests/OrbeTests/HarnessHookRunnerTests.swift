@@ -1,0 +1,204 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// `PermissionRequest` の合成（`deny` 優先・`allow` は後続の `deny` が無いことを確かめて確定・取消時は先行の `allow` を捨てる）と、
+/// 子プロセスの起動条件（標準入力・作業ディレクトリ・環境変数・`PATH` 解決）・取消と終了時の停止を守る。
+///
+/// 壊れると何が起きるか。後続のフックが拒否したツールが自動許可される。取り消した要求に古い `allow` が適用される。
+/// 終了後もフックの子が残る。フックがパッケージ外の作業ディレクトリや Orbe 内部の環境変数を受け取る。
+@MainActor
+final class HarnessHookRunnerTests: OrbeTestCase {
+  private typealias Support = HarnessEngineTestSupport
+
+  private let context = HarnessHookSessionContext(
+    conversationId: "C1", sessionId: "s1", cwd: "/tmp/work", kind: .claude, isRoot: true,
+    role: nil)
+
+  private var root: URL { TestScratch.caseDir }
+
+  private func scratch(_ name: String) -> String {
+    root.appendingPathComponent(name).path
+  }
+
+  private func makeRunner(timeout: TimeInterval = 10) -> HarnessHookRunner {
+    var limits = HarnessHookRunner.Limits.standard
+    limits.nonBlockingTimeout = timeout
+    limits.permissionTimeout = timeout
+    return HarnessHookRunner(limits: limits, pathProvider: { "/usr/bin:/bin" })
+  }
+
+  /// `body` を実行するハンドラ。
+  private func hook(
+    _ name: String, _ body: String, event: HarnessHookEvent = .permissionRequest
+  ) throws -> HarnessExtensionRuntimeHook {
+    let url = root.appendingPathComponent("hooks/\(name)")
+    try ExtensionCatalogFixture.executable(at: url, body)
+    return HarnessExtensionRuntimeHook(
+      event: event, source: .user, plugin: nil, pluginRootPath: root.path,
+      command: .absolutePath(url.path), args: [])
+  }
+
+  private func decide(_ decision: String) -> String {
+    #"echo '{"decision": "\#(decision)", "reason": "r"}'"#
+  }
+
+  private var payload: HarnessHookPermissionPayload {
+    HarnessHookPermissionPayload(
+      tool: HarnessHookToolPayload(
+        toolUseId: "t1", toolName: "Bash", toolTitle: "ls", toolKind: "execute",
+        toolInput: .object(["command": .string("ls")])),
+      options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])
+  }
+
+  private func evaluate(
+    _ hooks: [HarnessExtensionRuntimeHook], runner: HarnessHookRunner? = nil,
+    token: HarnessHookRunner.CancellationToken = .init()
+  ) throws -> HarnessHookPermissionEvaluation {
+    let runner = runner ?? makeRunner()
+    let payload = payload
+    let context = context
+    return try Support.awaitMain {
+      await runner.evaluatePermission(
+        payload, context: context, source: .fixed(hooks), token: token)
+    }
+  }
+
+  func testAllowIsConfirmedAfterRemainingHandlersAndDenyShortCircuits() throws {
+    let marker = scratch("after-deny")
+    XCTAssertEqual(
+      try evaluate([hook("allow", decide("allow")), hook("silent", "exit 0")]),
+      .decided(.allow))
+    XCTAssertEqual(
+      try evaluate([hook("allow", decide("allow")), hook("ask", decide("ask"))]),
+      .decided(.allow), "`ask` は意見なし")
+    XCTAssertEqual(
+      try evaluate([
+        hook("allow", decide("allow")), hook("deny", decide("deny")),
+        hook("after", ": > '\(marker)'"),
+      ]),
+      .decided(.deny))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: marker), "`deny` の後のハンドラは起動しない")
+    XCTAssertEqual(try evaluate([]), .decided(.delegate))
+  }
+
+  func testFailedOrMalformedOutputDelegates() throws {
+    let cases = [
+      decide("allow") + "; exit 1",
+      #"echo '{"decision": "allow", "extra": true}'"#,
+      #"echo '{"decision": "allow", "reason": 1}'"#,
+      #"echo '{"decision": "yes"}'"#,
+      "echo '{}'",
+      "echo 'allow'",
+    ]
+    for (index, body) in cases.enumerated() {
+      XCTAssertEqual(try evaluate([hook("h\(index)", body)]), .decided(.delegate), body)
+    }
+  }
+
+  func testCancelDiscardsEarlierAllowAndStopsRunningHandler() throws {
+    let ready = scratch("ready")
+    let runner = makeRunner(timeout: 60)
+    let token = HarnessHookRunner.CancellationToken()
+    let hooks = [
+      try hook("allow", decide("allow")),
+      try hook("slow", ": > '\(ready)'; exec sleep 60"),
+    ]
+    let payload = payload
+    let context = context
+    var result: HarnessHookPermissionEvaluation?
+    Task { @MainActor in
+      result = await runner.evaluatePermission(
+        payload, context: context, source: .fixed(hooks), token: token)
+    }
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: ready) }, timeout: Support.timeout,
+      "前提: 後続のハンドラが起動している")
+
+    token.cancel()
+
+    pumpMain(until: { result != nil }, timeout: Support.timeout, "取消で評価が戻る")
+    XCTAssertEqual(result, .cancelled)
+    XCTAssertFalse(runner.hasActiveRuns)
+  }
+
+  func testMarkTerminatingStopsRunningHandlerAndRejectsLaterRuns() throws {
+    let ready = scratch("ready")
+    let emitted = scratch("emitted")
+    let runner = makeRunner(timeout: 60)
+    let hooks = [try hook("slow", ": > '\(ready)'; exec sleep 60")]
+    let payload = payload
+    let context = context
+    var result: HarnessHookPermissionEvaluation?
+    Task { @MainActor in
+      result = await runner.evaluatePermission(
+        payload, context: context, source: .fixed(hooks), token: .init())
+    }
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: ready) }, timeout: Support.timeout,
+      "前提: ハンドラが起動している")
+
+    runner.markTerminating()
+    runner.emit(
+      .stop, context: context,
+      source: .fixed([try hook("late", ": > '\(emitted)'", event: .stop)]))
+    Support.awaitMainVoid { await runner.cancelAllAndWait() }
+
+    pumpMain(until: { result != nil }, timeout: Support.timeout, "終了で評価が戻る")
+    XCTAssertEqual(result, .terminating)
+    XCTAssertFalse(runner.hasActiveRuns)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: emitted), "終了処理の開始後は起動しない")
+  }
+
+  func testNonBlockingHandlerReceivesPayloadInPackageRootWithSanitizedEnvironment() throws {
+    let output = scratch("out")
+    let bin = root.appendingPathComponent("bin")
+    try ExtensionCatalogFixture.executable(
+      at: bin.appendingPathComponent("record"),
+      """
+      cat > '\(output).json'
+      pwd -P > '\(output).pwd'
+      printf '%s|%s|%s' "$PLUGIN_ROOT" "$PATH" "${ORBE_TAB-unset}" > '\(output).env'
+      """)
+    let hook = HarnessExtensionRuntimeHook(
+      event: .userPromptSubmit, source: .user, plugin: "kit", pluginRootPath: bin.path,
+      command: .bareCommand("record"), args: [])
+    let runner = HarnessHookRunner(pathProvider: { "\(bin.path):/usr/bin:/bin" })
+    let savedTab = ProcessInfo.processInfo.environment["ORBE_TAB"]
+    setenv("ORBE_TAB", "tab", 1)
+    defer {
+      if let savedTab { setenv("ORBE_TAB", savedTab, 1) } else { unsetenv("ORBE_TAB") }
+    }
+
+    runner.emit(
+      .userPromptSubmit(prompt: "こんにちは", skill: "kit:review"),
+      context: HarnessHookSessionContext(
+        conversationId: "C1", sessionId: "s2", cwd: "/tmp/work", kind: .codex, isRoot: false,
+        role: "kit:worker"),
+      source: .fixed([hook]))
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: output + ".env") },
+      timeout: Support.timeout, "ハンドラが記録を書き終える")
+    Support.awaitMainVoid { await runner.cancelAllAndWait() }
+
+    let json = try XCTUnwrap(
+      HarnessJSONValue.parse(line: Data(contentsOf: URL(fileURLWithPath: output + ".json"))))
+    XCTAssertEqual(
+      json,
+      .object([
+        "hook_event_name": .string("UserPromptSubmit"), "session_id": .string("C1:s2"),
+        "conversation_id": .string("C1"), "cwd": .string("/tmp/work"), "cli": .string("codex"),
+        "is_root": .bool(false), "role": .string("kit:worker"), "prompt": .string("こんにちは"),
+        "skill": .string("kit:review"),
+      ]))
+    let pwd = try String(contentsOfFile: output + ".pwd", encoding: .utf8)
+    let physical = try XCTUnwrap(realpath(bin.path, nil))
+    defer { free(physical) }
+    XCTAssertEqual(pwd.trimmingCharacters(in: .newlines), String(cString: physical))
+    XCTAssertEqual(
+      try String(contentsOfFile: output + ".env", encoding: .utf8),
+      "\(bin.path)|\(bin.path):/usr/bin:/bin|unset")
+  }
+}
