@@ -1,6 +1,6 @@
 ---
 title: 制御 API（外部 → Orbe）
-description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/タスク/自動化/ボードのウィジェットを操作し、タスクから作業を始める out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
+description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/ハーネス/タスク/自動化/ボードのウィジェットを操作し、タスクから作業を始める out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
 updated: 2026-12-21
 ---
 
@@ -24,7 +24,7 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 - `-32602` params の欠落・型不一致・値域外と、動詞が受けない引数の鍵（入れ子のオブジェクトの欄を含む）・オブジェクトでない params・封筒の知らない鍵と `caller` の形の誤り。定義の中の参照（`set_automation`・`try_automation` の定義のノードの鍵・workspace と、書く前の定義の試走の範囲の鍵）が解けないのもここ。
 - `-32004` 宛先（tab / workspace / タスク / 自動化・自動化のノード・自動化の試走）が見つからない。宛先 ID を解決へ直に渡すメソッド（`get_tab_text` / `send_text` / `send_key` / `report_agent` / `completion_accept`）は `tabId` の欠落もここに落ちる（型の違う `tabId` は、ほかの引数と同じく `-32602`）。
 - `-32006` `wait_for_event` の `after` が履歴の保持範囲より古い（対処は seq を取り直す。呼び出し側のバグである `-32602` と分ける）。
-- `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `start_task` / `restore_sessions` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・消せない workspace の削除・Home の root 変更・`start_task` の作業場の用意の失敗・`prompt_agent` の busy / 未 mount・ready 待ち中のエージェント消滅・道の重なる流しがある自動化の `run_automation`・自動化を使えないセッションの自動化の読み書き・定義を読めない自動化への操作・`set_automation` と直す定義の `try_automation` の版の食い違い・ボードを持たない workspace のボードのウィジェットの操作）。
+- `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `start_task` / `restore_sessions` / `harness_plugin_set` / `harness_priority_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・消せない workspace の削除・Home の root 変更・`start_task` の作業場の用意の失敗・`prompt_agent` の busy / 未 mount・ready 待ち中のエージェント消滅・道の重なる流しがある自動化の `run_automation`・自動化を使えないセッションの自動化の読み書き・定義を読めない自動化への操作・`set_automation` と直す定義の `try_automation` の版の食い違い・ボードを持たない workspace のボードのウィジェットの操作）。
 
 無応答契約を持つのは `completion_update` / `completion_end` の 2 つだけで、他は必ず 1 行応答を返す——読めない行にも返すことで、クライアントが応答待ちでハングしない。無応答の 2 つは、断るべき要求（知らない鍵・型違い・オブジェクトでない params・知らない鍵を持つか形の誤った封筒）を何もせずに捨てる。
 
@@ -176,9 +176,9 @@ JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツール�
 
 書き込みの `scope` は `global` / `workspace`。`workspace` は `workspaceId` 省略でアクティブ WS、`global` に `workspaceId` を添えると `-32602`。
 
-`incomplete` は読込の欠け（ユーザー層・リポジトリ層それぞれの、実行用と点検用）を示す。カタログに無い名前への DB の設定は、読込がすべて完全でリポジトリも解決していれば不在が確かな `orphaned`、そうでなければ不在を確かめられない `unknown` とする。ロールの `catalogStatus` はこの 2 値に、実効のロールの `active` と、カタログにあるが実効でない `inactive` を加えた 4 値。
+`incomplete` は読込の欠け（ユーザー層・リポジトリ層それぞれの、実行用と点検用）を示す。カタログに無い名前への DB の設定は、該当する一覧や定義の読込に欠けや破損が無くリポジトリも解決していれば不在が確かな `orphaned`、そうでなければ不在を確かめられない `unknown` とする。ロールの `catalogStatus` はこの 2 値に、実効のロールの `active` と、カタログにあるが実効でない `inactive` を加えた 4 値。
 
-信頼の取消は次の順に解決する。① `path` が登録済みのスコープのパスとバイト列で一致すればそれを取り消す（`trust list` の出力をそのまま渡せる）。② 実在するディレクトリなら、ハーネスの起動と同じ規則でリポジトリを解決し、そのスコープが登録済みなら取り消す。③ 実在しないパスは、`kind` が `git` か省略のとき `<path>/.git` の git スコープを 1 段だけ照合する（削除済みのリポジトリの取消）。どの段も親ディレクトリへは遡らない。複数のスコープに一致すれば `-32602`（`kind` の指定を求める）。登録が無ければ `revoked:false` で成功する。
+信頼の取消は次の順に解決する。① `path` が登録済みのスコープのパスとバイト列で一致すればそれを取り消す（`trust list` の出力をそのまま渡せる）。② 実在するディレクトリなら、ハーネスの起動と同じ規則でリポジトリを解決し、そのスコープが登録済みなら取り消す。③ 実在しないパスは、`kind` が `git` か省略のとき `<path>/.git` の git スコープを 1 段だけ照合する（削除済みのリポジトリの取消）。登録済みのスコープに直接一致した場合・通常ファイル等の非ディレクトリ・実在しないパスは親ディレクトリへ遡らない（② の実在ディレクトリのみ、リポジトリ内のサブディレクトリから worktree ルートを解決する）。複数のスコープに一致すれば `-32602`（`kind` の指定を求める）。登録が無ければ `revoked:false` で成功する。
 
 検証の順は、プロトコル層で型・必須・語彙・識別子・パスの字句（`-32602`）→ `dir` の実在（`-32602`）→ workspace（`-32004`）→ アプリの終了中（書き込みと取消のみ、`-32000`）→ 設定 DB（`-32000`）。設定 DB が使えないとき、`harness_status` だけは `config.available:false` と理由を添えて成功し、ほかの 7 動詞は `-32000` で拒否する。
 

@@ -111,7 +111,7 @@ workspace の[ボード](../chrome/board.md)に何を出すかを読み・変え
 - `orb harness trust list [--json]` … `種別 パス 信頼した時刻` のタブ区切り。
 - `orb harness trust revoke <absPath> [--kind <git|directory>] [--json]` … 信頼を取り消す。`trust list` のパスも、削除済みのリポジトリのディレクトリも渡せる。信頼の付与は設定パレットだけが行い、`orb` からはできない。
 
-`--workspace`（読む・書く設定の workspace）と `--dir`（リポジトリを探すディレクトリ）は独立した 2 軸で、併用できる。`--dir` と `trust revoke` のパスは絶対パスで渡す——相対パス・`~` 始まりは usage エラー（exit 2）。`--dir` の実在と、プラグイン名・ロール名・CLI 名・モデル名の検証は control が持つ（exit 1）。
+`--workspace`（読む・書く設定の workspace）と `--dir`（リポジトリを探すディレクトリ）は独立した 2 軸で、併用できる。`--dir` と `trust revoke` のパスは絶対パスで渡す——相対パス・`~` 始まりは usage エラー（exit 2）。`--dir` の実在と、プラグイン名・ロール名・CLI 名・モデル名・`--kind` の検証は control が持つ（exit 1）。
 
 人間向け出力の各セルは制御文字と文字の向きを変える制御文字を空白に置き換える——未信頼のリポジトリのファイルから読んだ文字列も出るため。一覧（`plugin list` / `role list` / `priority list`）は、読込に欠けがあるかリポジトリが未解決のとき、stderr に `warning: catalog is incomplete (…); results may be partial` を 1 行出す（stdout の列は変えない。`--json` では `incomplete` と `repository.resolved` で分かるので出さない）。
 
