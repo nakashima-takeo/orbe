@@ -113,6 +113,13 @@ struct HarnessSettingsContext {
       policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: workspaceId) })
   }
 
+  /// 設定確認用の全件読込の入力（開封時に解決済みの `repositoryTarget` へ固定する）。
+  func extensionScanRequest(config: HarnessConfigSnapshot) -> HarnessExtensionScanRequest {
+    HarnessExtensionScanRequest(
+      userRoot: userRoot, repositoryTarget: repositoryTarget, workspaceId: workspaceId,
+      config: config)
+  }
+
   /// サブパレット共通のヘッダ右端ピル（解決済み対象名、または未解決ラベル）。
   func targetHeaderPill(l10n: LocalizationStore) -> PaletteModel.HeaderPill {
     guard let name = sanitizedTargetName else {
@@ -167,18 +174,21 @@ struct HarnessSettingsContext {
   }
 }
 
-/// 設定パレット 1 インスタンスごとのハーネスの入口配列を所有する。
+/// 設定パレット 1 インスタンスごとのハーネスの入口配列と拡張カタログ要約を所有する。
 @MainActor
 final class HarnessSettingsSession {
   let context: HarnessSettingsContext
+  let extensionSummary: HarnessExtensionSummarySession
   private(set) lazy var entries: [SettingsSubpaletteEntry] = makeEntries()
 
   init(context: HarnessSettingsContext) {
     self.context = context
+    self.extensionSummary = HarnessExtensionSummarySession(context: context)
   }
 
   private func makeEntries() -> [SettingsSubpaletteEntry] {
     let ctx = context
+    let summary = extensionSummary
     return [
       SettingsSubpaletteEntry(
         id: .harnessInstructions,
@@ -192,6 +202,26 @@ final class HarnessSettingsSession {
         labelKey: .settingsHarnessSharedRulesLabel,
         makeController: { host in
           HarnessSharedRulesSubpaletteController(context: ctx, host: host)
+        }
+      ),
+      SettingsSubpaletteEntry(
+        id: .harnessRepositoryTrust,
+        labelKey: .settingsHarnessRepoTrustLabel,
+        detail: { l10n in
+          MainActor.assumeIsolated { summary.repositoryTrustDetail(l10n: l10n) }
+        },
+        makeController: { host in
+          HarnessRepoTrustSubpaletteController(context: ctx, host: host, summary: summary)
+        }
+      ),
+      SettingsSubpaletteEntry(
+        id: .harnessPlugins,
+        labelKey: .settingsHarnessPluginsLabel,
+        detail: { l10n in
+          MainActor.assumeIsolated { summary.pluginsDetail(l10n: l10n) }
+        },
+        makeController: { host in
+          HarnessPluginsSubpaletteController(context: ctx, host: host, summary: summary)
         }
       ),
       SettingsSubpaletteEntry(

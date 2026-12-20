@@ -229,6 +229,11 @@ extension L10n {
       "↵ Edit   ⌥↑↓ Reorder   ⌫ Remove   ⇥ Scope   ←/esc Back"
     ),
     .settingsHarnessFallbackScopeHelp: ("スコープを切替", "Switch scope"),
+    .settingsHarnessFallbackCaption: (
+      "親、役割なしの子エージェント、および優先順が未設定の役割に適用される全体の既定優先順です。",
+      "Default priority applied to the parent session, roleless child agents, and roles without "
+        + "a dedicated priority."
+    ),
     .settingsHarnessFallbackMoveUp: ("上へ (⌥↑)", "Move up (⌥↑)"),
     .settingsHarnessFallbackMoveDown: ("下へ (⌥↓)", "Move down (⌥↓)"),
     .settingsHarnessFallbackRemove: ("削除 (⌫)", "Remove (⌫)"),
