@@ -72,14 +72,16 @@ extension WindowController {
     return true
   }
 
-  /// `OrbeWindow.onFirstResponderChange` から実 `firstResponder` を前面ハーネスタブへ同期する。
+  /// `OrbeWindow.onFirstResponderChange` およびオーバーレイ開閉から実 `firstResponder` を前面ハーネスタブへ同期する。
+  /// オーバーレイ表示中はハーネスタブがキー裁定を所有しないため全タブを `.none` へ落とし、閉鎖復帰時の進入を検知させる。
   func syncActiveHarnessFocus(firstResponder: NSResponder?) {
     MainActor.assumeIsolated {
+      let effectiveResponder = model.overlay == .none ? firstResponder : nil
       let activeHarness = activeTab?.harnessBody?.hostView.streamModel
       for ref in store.allTabs() {
         guard let stream = ref.tab.harnessBody?.hostView.streamModel else { continue }
         if stream === activeHarness {
-          stream.syncFirstResponder(firstResponder)
+          stream.syncFirstResponder(effectiveResponder)
         } else if stream.focusCoordinator.activeFocus != .none {
           stream.syncFirstResponder(nil)
         }

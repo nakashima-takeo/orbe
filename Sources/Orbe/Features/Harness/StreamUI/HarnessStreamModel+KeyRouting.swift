@@ -17,7 +17,7 @@ extension HarnessStreamModel {
     case .cyclePreviousSession: cycleSession(.previous)
     case .cycleNextSession: cycleSession(.next)
     case .toggleModelPalette:
-      guard canCompose else { return }
+      guard canCompose, !hasActiveInquiry else { return }
       composer.disarmInterrupt()
       openModelPalette()
     }
@@ -77,14 +77,13 @@ extension HarnessStreamModel {
       return true
     }
     if responder == .dock {
-      focusComposer()
+      inquiryDock.handleDockEscape()
       return true
     }
-    if responder == .composer, hasActiveInquiry {
-      leaveComposerTowardInquiry()
+    if hasActiveInquiry {
       return true
     }
-    if canInterrupt, !hasActiveInquiry {
+    if canInterrupt {
       if composer.handleInterruptEscape() {
         interruptConversation()
       }
@@ -98,21 +97,40 @@ extension HarnessStreamModel {
     responder: HarnessFocusCoordinator.ResponderKind
   ) -> Bool {
     if event.isARepeat { return true }
-    guard canInterrupt, !hasActiveInquiry, !isSlashPopupActive(for: responder) else {
+    guard canStop, !isSlashPopupActive(for: responder) else {
       return false
     }
     switch responder {
+    case .dock, .host:
+      interruptConversation()
+      return true
     case .composer:
-      guard (focusCoordinator.composerTextView?.selectedRange().length ?? 0) == 0 else {
+      guard
+        !focusCoordinator.hasActiveTextSelection(
+          for: event, responderKind: .composer, in: boundBody?.hostView)
+      else {
         return false
       }
       interruptConversation()
       return true
-    case .host:
+    case .dockOther:
+      guard
+        !focusCoordinator.hasActiveTextSelection(
+          for: event, responderKind: .dockOther, in: boundBody?.hostView)
+      else {
+        return false
+      }
       interruptConversation()
       return true
-    case .dock, .dockOther, .other:
-      return false
+    case .other:
+      guard hasActiveInquiry,
+        !focusCoordinator.hasActiveTextSelection(
+          for: event, responderKind: .other, in: boundBody?.hostView)
+      else {
+        return false
+      }
+      interruptConversation()
+      return true
     }
   }
 
@@ -132,7 +150,7 @@ extension HarnessStreamModel {
     case .dock:
       if inquiries.count > 1 {
         inquiryDock.cycleInquiry(delta: delta)
-      } else if inquiries.count == 1 {
+      } else if inquiries.count == 1, showsComposerInput {
         focusComposer()
       }
       return true
@@ -152,12 +170,8 @@ extension HarnessStreamModel {
     }
   }
 
-  /// 確認待ち中に入力欄から確認カードへ戻る。下書きが空かつ非変換なら畳み、下書きがあれば展開を保つ。
+  /// 確認待ち中に最小入力欄から確認カードへ戻る。下書きが空かつ非変換なら畳み、下書きがあれば展開を保つ。
   private func leaveComposerTowardInquiry() {
-    if composer.draft.isEmpty, !composer.isComposing {
-      setComposerExpandedDuringInquiry(false)
-    } else {
-      focusInquiryDock()
-    }
+    focusInquiryDock()
   }
 }

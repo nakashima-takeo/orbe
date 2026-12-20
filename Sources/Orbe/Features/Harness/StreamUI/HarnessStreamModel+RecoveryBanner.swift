@@ -5,12 +5,16 @@ import Foundation
 extension HarnessStreamModel {
   var liveFallbackBanner: HarnessStreamBanner? {
     if let root = sessions.first(where: { $0.id == rootSessionId }), let wait = root.recoveryWait {
+      let actions: [HarnessStreamBanner.Action] =
+        hasActiveInquiry
+        ? [.openUsagePopover, .interruptConversation]
+        : [.openUsagePopover, .selectModel, .interruptConversation]
       return HarnessStreamBanner(
         tone: .warning, isConnecting: true,
         message: .joined(
           separator: "", [.key(.harnessBannerRecoveryWaitRoot), autoResumeSuffix(wait)]),
         primaryAction: nil,
-        secondaryActions: [.openUsagePopover, .selectModel, .interruptConversation])
+        secondaryActions: actions)
     }
     if let banner = childRecoveryWaitBanner() { return banner }
     return rootExhaustedStop.map(exhaustedStopBanner)
@@ -88,7 +92,7 @@ extension HarnessStreamModel {
             .remaining(resetsAt: $0, format: .harnessBannerRecoveryEarliest, elapsed: .raw("")),
           ])
       } ?? message,
-      primaryAction: .selectModel, secondaryActions: [.openUsagePopover],
+      primaryAction: hasActiveInquiry ? nil : .selectModel, secondaryActions: [.openUsagePopover],
       dismissAction: .dismissExhaustedStopBanner)
   }
 

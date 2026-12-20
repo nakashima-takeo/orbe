@@ -56,8 +56,11 @@ extension HarnessInquiryDockTests {
     dock.submitPermissionFromClick(inquiryId: inquiry.id, optionId: "opt_reject")
     dock.handleDockKey(.digit(1), isRepeat: false)
     dock.handleDockKey(.confirm, isRepeat: false)
-    XCTAssertNil(dock.permissionDraft(for: inquiry.id).selectedButtonIndex)
-    XCTAssertEqual(hub.inquiries.count, 1, "切替中は単発許可・拒否が送信されない")
+    dock.handleDockEscape()
+    XCTAssertEqual(
+      dock.permissionDraft(for: inquiry.id).selectedButtonIndex, 0,
+      "切替中はキーボード選択移動も抑止され初期選択のまま変わらない")
+    XCTAssertEqual(hub.inquiries.count, 1, "切替中は単発許可・拒否・Esc 拒否が送信されない")
 
     // 3. ゲート解放で昇格完了し、重複昇格による余分な RPC や拒否履歴なしで一括解消される。
     try Data("go".utf8).write(to: URL(fileURLWithPath: releasePath))

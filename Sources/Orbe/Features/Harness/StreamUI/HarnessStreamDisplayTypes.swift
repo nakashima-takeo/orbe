@@ -320,9 +320,8 @@ struct HarnessStreamLiveActivity: Equatable, Sendable {
 
   let mode: Mode
   let displayedPhase: HarnessLivePhase
-  let backgroundWorkingSessions: [HarnessLiveSessionChip]
 
-  static let hidden = Self(mode: .hidden, displayedPhase: .idle, backgroundWorkingSessions: [])
+  static let hidden = Self(mode: .hidden, displayedPhase: .idle)
 
   var showsStrip: Bool { mode != .hidden }
   var isDisplayedStreaming: Bool { displayedPhase == .streaming }

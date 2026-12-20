@@ -6,38 +6,64 @@ extension L10n {
   static let harnessInteractionTable: [L10nKey: (ja: String, en: String)] = [
     .harnessInquiryDefaultTitle: ("確認", "Confirmation"),
     .harnessInquiryOpenSourceHelp: ("%@ のセッションを開く", "Open the %@ session"),
-    .harnessInquiryBackgroundWorking: ("%@ 稼働中", "%@ running"),
-    .harnessInquiryBackgroundWorkingMore: ("%@ ほか %lld 稼働中", "%@ and %lld more running"),
+    .harnessInquiryMoreCount: ("ほか %lld 件", "%lld more"),
     .harnessInquiryOtherLabel: ("その他（自由入力）", "Other (custom input)"),
     .harnessInquiryOtherPlaceholder: ("回答を入力…", "Enter response…"),
-    .harnessInquiryHintSingle: (
-      "↑↓ / 1-9 選択 · ↵ 確定 · Esc 入力欄",
-      "↑↓ / 1-9 Select · ↵ Confirm · Esc Input"
-    ),
-    .harnessInquiryHintMulti: (
-      "↑↓ 移動 · Space 切替 · ↵ 確定 · Esc 入力欄",
-      "↑↓ Move · Space Toggle · ↵ Confirm · Esc Input"
-    ),
-    .harnessInquiryHintTabCycle: ("Tab 切替", "Tab Switch"),
+    .harnessInquiryInterrupt: ("中断", "Interrupt"),
+    .harnessInquiryBack: ("戻る", "Back"),
     .harnessInquiryNext: ("次へ", "Next"),
-    .harnessInquirySubmit: ("回答", "Submit"),
+    .harnessInquirySubmit: ("回答を送信", "Submit"),
     .harnessInquiryTruncatedContent: (
       "表示上限を超えたため一部の内容を省略しました。",
       "Some content was omitted due to the display limit."
     ),
-    .harnessInquiryShowRawInput: ("引数 JSON を表示", "Show arguments JSON"),
-    .harnessInquiryHideRawInput: ("引数 JSON を隠す", "Hide arguments JSON"),
+    .harnessInquiryShowRawInput: ("JSON", "JSON"),
+    .harnessInquiryHideRawInput: ("JSON を隠す", "Hide JSON"),
     .harnessInquiryNoPermissionOptions: (
-      "応答可能な選択肢がありません。下の停止ボタンから会話を中断できます。",
-      "No response options are available. You can interrupt the conversation using the stop button below."
+      "応答可能な選択肢がありません。会話を中断できます。",
+      "No response options are available. You can interrupt the conversation."
     ),
-    .harnessInquiryElevateToNever: (
-      "この会話は Allow all で続ける",
-      "Continue this conversation with Allow all"
+    .harnessInquiryElevateToNever: ("以降すべて自動許可", "Auto-approve all"),
+    .harnessInquiryElevateToNeverHelp: (
+      "この会話の承認ポリシーを Allow all に変更します",
+      "Switch this conversation's approval policy to Allow all"
     ),
-    .harnessInquiryCounter: ("%lld / %lld", "%lld / %lld"),
-    .harnessInquiryPreviousLabel: ("前の問い合わせ", "Previous inquiry"),
-    .harnessInquiryNextLabel: ("次の問い合わせ", "Next inquiry"),
+    .harnessPermissionHeadingEditAndExecute: (
+      "ファイル編集とコマンド実行を許可しますか",
+      "Allow editing files and running a command?"
+    ),
+    .harnessPermissionHeadingEdit: (
+      "ファイルの編集を許可しますか",
+      "Allow editing files?"
+    ),
+    .harnessPermissionHeadingExecute: (
+      "コマンドの実行を許可しますか",
+      "Allow running this command?"
+    ),
+    .harnessPermissionHeadingDelete: (
+      "ファイルの削除を許可しますか",
+      "Allow deleting files?"
+    ),
+    .harnessPermissionHeadingMove: (
+      "ファイルの移動を許可しますか",
+      "Allow moving files?"
+    ),
+    .harnessPermissionHeadingRead: (
+      "ファイルの読み取りを許可しますか",
+      "Allow reading files?"
+    ),
+    .harnessPermissionHeadingSearch: (
+      "検索の実行を許可しますか",
+      "Allow searching?"
+    ),
+    .harnessPermissionHeadingFetch: (
+      "外部データの取得を許可しますか",
+      "Allow fetching external data?"
+    ),
+    .harnessPermissionHeadingGeneric: (
+      "操作の実行を許可しますか",
+      "Allow this action?"
+    ),
     .harnessComposerPlaceholderLive: (
       "続けて指示を入力…（/ でスキル補完）",
       "Continue with instructions… (/ for skills)"
@@ -62,13 +88,6 @@ extension L10n {
     .harnessComposerStop: ("停止", "Stop"),
     .harnessComposerStopHelp: ("会話を中断します（Esc×2）", "Interrupt the conversation (Esc×2)"),
     .harnessComposerSendHelp: ("送信（Enter）", "Send (Enter)"),
-    .harnessComposerExpandInput: ("予約入力", "Queue input"),
-    .harnessComposerCollapseInput: ("入力を閉じる", "Close input"),
-    .harnessComposerExpandInputHelp: (
-      "確認待ちの間に次の指示を予約入力します（Tab）",
-      "Queue the next instruction while waiting for confirmation (Tab)"
-    ),
-    .harnessComposerDraftRetained: ("入力中の下書きがあります", "A draft is retained"),
     .harnessLivePhaseConnecting: ("接続中", "Connecting"),
     .harnessLivePhaseWaitingResponse: ("応答待ち", "Waiting for response"),
     .harnessLivePhaseThinking: ("思考中", "Thinking"),

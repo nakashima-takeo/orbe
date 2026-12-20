@@ -318,18 +318,18 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === views.dock, "その他欄の Tab でドック選択域へ戻る")
     deliverKeyDown(backtabKey, to: window)
 
-    // 複数問い合わせで入力欄を畳んでいても、ドックの Esc で予約入力を展開して入力欄へ戻る。
+    // 確認カード単体で最小入力欄が畳まれている間、1 件でなければ Tab で巡回し、外部挿入で最小入力欄を開ける。
     XCTAssertFalse(stream.showsComposerInput)
-    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    stream.insertIntoComposer("draft")
     let composer = try awaitComposerLanding(
-      stream: stream, window: window, "複数問い合わせ時もドックの Esc で予約入力を展開して入力欄へ戻る")
+      stream: stream, window: window, "確認待ち中に外部挿入で最小入力欄を展開して入力欄へ着地する")
+    stream.composer.updateDraftFromUser("")
 
-    // 予約入力を展開した入力欄で補完展開中の Tab: ドックへ移らず "/model " へ補完展開する。
+    // 確認待ち中の最小入力欄では /model が補完候補から除外される。
     stream.composer.updateDraftFromUser("/")
-    XCTAssertTrue(stream.composer.isSlashPopupOpen)
-    deliverKeyDown(tabKey, to: window)
-    XCTAssertEqual(stream.composer.draft, "/model ")
-    XCTAssertTrue(window.firstResponder === composer)
+    XCTAssertFalse(
+      stream.composer.slashCandidates.contains { $0.name == "model" },
+      "確認待ち中の最小入力欄では /model を `/` 補完候補に出さない")
     stream.composer.updateDraftFromUser("")
     flush(window)
     return composer

@@ -1891,13 +1891,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   // MARK: Harness Interaction（確認ドック・入力欄・補完・パレット）
   case harnessInquiryDefaultTitle
   case harnessInquiryOpenSourceHelp
-  case harnessInquiryBackgroundWorking
-  case harnessInquiryBackgroundWorkingMore
+  case harnessInquiryMoreCount
   case harnessInquiryOtherLabel
   case harnessInquiryOtherPlaceholder
-  case harnessInquiryHintSingle
-  case harnessInquiryHintMulti
-  case harnessInquiryHintTabCycle
+  case harnessInquiryInterrupt
+  case harnessInquiryBack
   case harnessInquiryNext
   case harnessInquirySubmit
   case harnessInquiryTruncatedContent
@@ -1905,9 +1903,16 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessInquiryHideRawInput
   case harnessInquiryNoPermissionOptions
   case harnessInquiryElevateToNever
-  case harnessInquiryCounter
-  case harnessInquiryPreviousLabel
-  case harnessInquiryNextLabel
+  case harnessInquiryElevateToNeverHelp
+  case harnessPermissionHeadingEditAndExecute
+  case harnessPermissionHeadingEdit
+  case harnessPermissionHeadingExecute
+  case harnessPermissionHeadingDelete
+  case harnessPermissionHeadingMove
+  case harnessPermissionHeadingRead
+  case harnessPermissionHeadingSearch
+  case harnessPermissionHeadingFetch
+  case harnessPermissionHeadingGeneric
   case harnessComposerPlaceholderLive
   case harnessComposerPlaceholderQueued
   case harnessComposerPlaceholderOffline
@@ -1920,10 +1925,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessComposerStop
   case harnessComposerStopHelp
   case harnessComposerSendHelp
-  case harnessComposerExpandInput
-  case harnessComposerCollapseInput
-  case harnessComposerExpandInputHelp
-  case harnessComposerDraftRetained
   case harnessComposerInterruptArmHint
   case harnessLivePhaseConnecting
   case harnessLivePhaseWaitingResponse

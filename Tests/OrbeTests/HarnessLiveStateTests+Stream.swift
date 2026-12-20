@@ -7,9 +7,9 @@ import XCTest
 /// `HarnessStreamLiveActivity.derive` の全分岐・確認ドック裏稼働判定・`.waitingChild` 子孫整列・
 /// 稼働系 4 状態集計（`workingSessionIds`・ログ行ドット）・プレビューフォールバックを守る。
 extension HarnessLiveStateTests {
-  /// 確認ドック展開時の裏稼働判定（許可待ち自身を状態に関わらず除外した `.working` / `.connecting` の有無・
-  /// 質問待ちのみでの裏稼働なし・最小 `startedAt`）と非ライブ時の `.hidden` を検証する。
-  func testLiveActivityDeriveInquiryDockBackgroundWorkAndNonLiveHidden() {
+  /// 確認待ち中は他セッションが稼働中でもライブ表示を `.hidden` に保つこと（`displayedPhase` は独立導出）、
+  /// および非ライブ時の `.hidden` を検証する。
+  func testLiveActivityDeriveInquiryDockHidesLiveStripAndNonLiveHidden() {
     let t1 = Date(timeIntervalSince1970: 100)
     let t2 = Date(timeIntervalSince1970: 200)
     let permInquiry = HarnessInquiry(
@@ -49,10 +49,8 @@ extension HarnessLiveStateTests {
             sessionId: "s5", phase: .connecting, tool: nil, turnStartedAt: t1),
         ],
         displayedThoughtExcerpt: nil))
-    XCTAssertEqual(withBg.backgroundWorkingSessions.map(\.id), ["s4", "s5"])
-    XCTAssertEqual(withBg.startedAt, t1, "裏稼働帯の startedAt は裏稼働群の最小 turnStartedAt")
-    XCTAssertEqual(
-      withBg.mode, .backgroundWorking(sessions: withBg.backgroundWorkingSessions, startedAt: t1))
+    XCTAssertEqual(withBg.mode, .hidden, "確認待ち中は裏稼働セッションがあってもライブ帯を出さない")
+    XCTAssertFalse(withBg.showsStrip)
   }
 
   private func verifyInquiryOnlyHasNoBackgroundWork(
@@ -98,8 +96,7 @@ extension HarnessLiveStateTests {
               sessionId: "s2", phase: .idle, tool: nil, turnStartedAt: nil),
           ],
           displayedThoughtExcerpt: nil))
-      XCTAssertEqual(result.mode, .hidden, "\(item.label): 問い合わせ対象のみなら裏稼働なし")
-      XCTAssertTrue(result.backgroundWorkingSessions.isEmpty, "\(item.label): 裏稼働セッションなし")
+      XCTAssertEqual(result.mode, .hidden, "\(item.label): 確認待ち中はライブ帯非表示")
       XCTAssertEqual(
         result.displayedPhase, .waitingChild, "\(item.label): displayedPhase は独立導出")
     }

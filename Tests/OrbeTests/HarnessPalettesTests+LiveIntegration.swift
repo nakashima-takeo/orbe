@@ -226,14 +226,12 @@ extension HarnessPalettesTests {
     XCTAssertTrue(claudeRows().allSatisfy(\.isEnabled))
 
     // 進行中ターン開始で開いているポップオーバーがライブ同期されて切替不可になる。
-    hub.submitHuman("!permission block-model-sync")
-    let perm = try Support.waitForPermission(
-      in: hub, title: "block-model-sync", sessionId: "s1")
+    hub.submitHuman("!hang")
     pumpMain(
       until: { palette.statusBand != nil && claudeRows().allSatisfy { !$0.isEnabled } },
       timeout: Support.timeout, "開いているモデルポップオーバーが turnActive へライブ同期される")
 
-    try hub.answer(inquiryId: perm.id, with: .permission(optionId: "allow"))
+    _ = hub.interrupt()
     pumpMain(
       until: { palette.statusBand == nil && claudeRows().allSatisfy(\.isEnabled) },
       timeout: Support.timeout, "ターン完了後にモデルポップオーバーが再び選べる")
@@ -243,6 +241,18 @@ extension HarnessPalettesTests {
       until: { wc.model.overlay == .none && hub.sessionSnapshot(id: "s1")?.model == "fake-large" },
       timeout: Support.timeout, "同一 CLI の確定は hub.setModel でモデルを切り替えて自動閉鎖する")
     XCTAssertNil(wc.model.harnessModelPalette)
+
+    // 確認待ち到着時は開いていたモデルポップオーバーが自動で閉じる。
+    wc.showHarnessModelPalette(for: tab)
+    XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
+    hub.submitHuman("!permission dismiss-model-popover")
+    let perm = try Support.waitForPermission(
+      in: hub, title: "dismiss-model-popover", sessionId: "s1")
+    pumpMain(
+      until: { wc.model.overlay == .none && wc.model.harnessModelPalette == nil },
+      timeout: Support.timeout, "確認待ち到着でモデルポップオーバーが自動で閉じる")
+    try hub.answer(inquiryId: perm.id, with: .permission(optionId: "allow"))
+    pumpMain(until: { hub.inquiries.isEmpty && !hub.hasRunningTurn }, timeout: Support.timeout)
   }
 
   private func verifySessionsPaletteLiveSyncAndOverlayReplacementRelease(

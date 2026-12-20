@@ -45,8 +45,11 @@ extension HarnessInquiryDockTests {
     let stream = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: [qTwo, pEmpty, pThree], hasRunningTurn: true)
     let dock = stream.inquiryDock
+    var clock: TimeInterval = 1_000
+    dock.monotonicNow = { clock }
 
-    // 1. 質問型: 単一 ↑/↓ 循環・Space 初回のみ 0 選択・←→ 問タブ切替・複数 .space リピート抑止。
+    // 1. 質問型: 初期選択 0 から単一 ↑/↓ 循環・Space 維持・←→ 問タブ切替・複数 .space リピート抑止。
+    XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).items[0].selectedOptionIndex, 0)
     dock.handleDockKey(.up, isRepeat: false)
     XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).items[0].selectedOptionIndex, 2)
     dock.handleDockKey(.down, isRepeat: false)
@@ -59,6 +62,7 @@ extension HarnessInquiryDockTests {
       "単一選択で既に選択済みの Space は選択を変えない")
     dock.handleDockKey(.right, isRepeat: false)
     XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).currentQuestionIndex, 1)
+    XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).items[1].cursorIndex, 0)
     dock.handleDockKey(.space, isRepeat: true)
     XCTAssertTrue(
       dock.questionDraft(for: "q-two", count: 2).items[1].checkedIndices.isEmpty,
@@ -117,15 +121,20 @@ extension HarnessInquiryDockTests {
     hub.submitHuman(askLine)
     pumpMain(until: { stream.inquiryDock.activeInquiry != nil }, timeout: Support.timeout)
     let dock = stream.inquiryDock
+    var clock: TimeInterval = 2_000
+    dock.monotonicNow = { clock }
     let (window, focusView) = try mountDockWindow(dock: dock, stream: stream)
     defer {
       window.onFirstResponderChange = nil
       window.contentView = nil
     }
 
-    // カーソルを「その他」(index 1) へ移動し、未チェック状態から Enter → チェック＋遅延マウント着地。
+    // カーソルを「その他」(index 1) へ移動し、350ms 経過後の未チェック状態から Enter → チェック＋遅延マウント着地。
     XCTAssertNil(stream.focusCoordinator.dockOtherTextView)
+    let inquiryId = try XCTUnwrap(dock.activeInquiryId)
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 1).items[0].cursorIndex, 0)
     dock.handleDockKey(.up, isRepeat: false)
+    clock += 0.5
     dock.handleDockKey(.confirm, isRepeat: false)
     XCTAssertNil(
       stream.resolveFocusTarget(),
@@ -281,5 +290,43 @@ extension HarnessInquiryDockTests {
     XCTAssertFalse(stream.inquiryDock.handleOtherTextMoveUp(), "2 行目の ↑ はドックへ抜けない")
     field.setSelectedRange(NSRange(location: 0, length: 0))
     XCTAssertTrue(stream.inquiryDock.handleOtherTextMoveUp(), "1 行目の ↑ はドックへ戻る")
+  }
+
+  static func customPermissionPython(answerLogPath: String) -> String {
+    """
+    import json, sys
+    log_path = \(HarnessEngineTests.jsonLiteral(answerLogPath))
+    prompt_id = None
+    def send(obj):
+      print(json.dumps(obj), flush=True)
+    def perm_options():
+      return [
+        {"optionId": "opt_allow_once", "name": "今回のみ", "kind": "allow_once"},
+        {"optionId": "opt_allow_always", "name": "常に許可", "kind": "allow_always"},
+        {"optionId": "opt_reject_custom", "name": "拒否", "kind": "reject_once"}
+      ]
+    for line in sys.stdin:
+      msg = json.loads(line)
+      m, mid = msg.get("method"), msg.get("id")
+      if m == "initialize":
+        send({"jsonrpc":"2.0","id":mid,"result":{"protocolVersion":1,
+          "agentCapabilities":{"sessionCapabilities":{"resume":{},"systemPrompt":{}}}}})
+      elif m == "session/new":
+        mo = \(HarnessTestSupport.defaultModeConfigOptionPython)
+        send({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1","configOptions":[mo]}})
+      elif m == "session/prompt":
+        prompt_id = mid
+        send({"jsonrpc":"2.0","id":"perm1","method":"session/request_permission","params":{
+          "sessionId":"s1","toolCall":{"toolCallId":"t1","title":"Bash 1","kind":"execute",
+          "rawInput":{"cmd":"echo 1"}},"options":perm_options()}})
+      elif mid == "perm1" and "result" in msg:
+        open(log_path, "a").write(msg["result"]["outcome"]["optionId"] + "\\n")
+        send({"jsonrpc":"2.0","id":"perm2","method":"session/request_permission","params":{
+          "sessionId":"s1","toolCall":{"toolCallId":"t2","title":"Bash 2","kind":"execute"},
+          "options":perm_options()}})
+      elif mid == "perm2" and "result" in msg:
+        open(log_path, "a").write(msg["result"]["outcome"]["optionId"] + "\\n")
+        send({"jsonrpc":"2.0","id":prompt_id,"result":{"stopReason":"end_turn"}})
+    """
   }
 }

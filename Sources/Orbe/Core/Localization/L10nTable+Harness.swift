@@ -119,7 +119,7 @@ extension L10n {
       "Cannot start because no candidate in the priority list has a usable ACP adapter"
     ),
     .harnessBannerFatal: ("ACP プロセス終了: %@", "ACP process exited: %@"),
-    .harnessBreadcrumbRootLabel: ("親", "Parent"),
+    .harnessBreadcrumbRootLabel: ("メイン", "Main"),
     .harnessBreadcrumbInputHint: ("入力は s1 へ届きます", "Input goes to s1"),
     .harnessBreadcrumbDormant: ("休止", "Suspended"),
     .harnessSessionStateConnecting: ("接続中", "Connecting"),

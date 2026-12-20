@@ -100,17 +100,22 @@ final class HarnessComposerCardTests: OrbeTestCase {
     XCTAssertFalse(stream.isDisplayedStreaming, "表示不能への切替で生成中キャレットを消す")
   }
 
-  /// 問い合わせ 0→1 到着時、空の下書きかつ非変換なら入力欄を畳み、下書きがあるか IME 変換中なら展開を保つ。
-  /// 畳んだ後も予約入力を開閉でき、全解消で入力欄を戻す。
+  /// 問い合わせ 0→1 到着時、空の下書きかつ非変換なら確認カード単体へ畳み、下書きがあるか IME 変換中なら最小入力欄を保つ。
+  /// 外部挿入で最小入力欄が開き、空かつ非変換で離脱すると再び畳まれ、全解消で通常入力欄へ戻る。
   func testInquiryArrivalCollapsesEmptyComposerButKeepsDraftOrCompositionExpanded() {
     let collapsing = Self.liveModel()
     collapsing.inquiries = [Self.permissionInquiry()]
     collapsing.syncRuntimeSnapshot()
     XCTAssertFalse(collapsing.showsComposerInput, "空の下書きで到着したら入力欄を畳む")
-    collapsing.setComposerExpandedDuringInquiry(true)
-    XCTAssertTrue(collapsing.showsComposerInput, "予約入力を明示的に展開できる")
-    collapsing.setComposerExpandedDuringInquiry(false)
-    XCTAssertFalse(collapsing.showsComposerInput)
+    collapsing.focusComposer()
+    XCTAssertFalse(collapsing.showsComposerInput, "畳まれている状態から focusComposer だけでは展開しない")
+    collapsing.insertIntoComposer("/plan ")
+    XCTAssertTrue(collapsing.showsComposerInput, "外部挿入で最小入力欄が展開する")
+    collapsing.focusInquiryDock()
+    XCTAssertTrue(collapsing.showsComposerInput, "下書きがある間は確認カードへ移っても畳まない")
+    collapsing.composer.updateDraftFromUser("")
+    collapsing.focusInquiryDock()
+    XCTAssertFalse(collapsing.showsComposerInput, "空かつ非変換で離脱すると最小入力欄を畳む")
     collapsing.inquiries = []
     collapsing.syncRuntimeSnapshot()
     XCTAssertTrue(collapsing.showsComposerInput, "全解消で入力欄を戻す")
@@ -141,13 +146,13 @@ final class HarnessComposerCardTests: OrbeTestCase {
       HarnessElapsedTimeText.format(since: start, now: start.addingTimeInterval(-3)), "0:00")
   }
 
-  /// セッション短縮名は親を「親」、子を役割名、役割が無ければ ID とする。状態ピルは `.idle` 以外の 9 状態が
+  /// セッション短縮名は親を「メイン」、子を役割名、役割が無ければ ID とする。状態ピルは `.idle` 以外の 9 状態が
   /// それぞれ別の文言で判別でき、`.idle` はピルを持たない（休止軸だけで表す）。
   func testSessionPresentationShortNameAndDistinctStatePills() {
     let localization = LocalizationStore(language: .ja)
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
-        id: "s1", isRoot: true, role: "planner", localization: localization), "親")
+        id: "s1", isRoot: true, role: "planner", localization: localization), "メイン")
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
         id: "s2", isRoot: false, role: "reviewer", localization: localization), "reviewer")

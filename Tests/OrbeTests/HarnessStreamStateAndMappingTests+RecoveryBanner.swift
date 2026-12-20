@@ -97,6 +97,30 @@ extension HarnessStreamStateAndMappingTests {
 
     stopped.dismissExhaustedStopBanner()
     XCTAssertNil(stopped.liveFallbackBanner)
+
+    // 確認待ち中は回復待ち／停止バナーのモデル選択操作を抑止する。
+    let perm = HarnessInquiry(
+      id: "p-banner", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(toolCallId: "tc1", title: "Run", options: [])))
+    let waitingDuringInquiry = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      sessions: [waitingSummary("s1", seq: 1, parentId: nil, inMinutes: 42)],
+      inquiries: [perm], previewNow: Self.bannerNow,
+      localization: LocalizationStore(language: .ja))
+    XCTAssertEqual(
+      waitingDuringInquiry.liveFallbackBanner?.secondaryActions,
+      [.openUsagePopover, .interruptConversation],
+      "確認待ち中は回復待ちバナーに .selectModel を出さない")
+
+    let stoppedDuringInquiry = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      sessions: [rootIdle],
+      inquiries: [perm], previewNow: Self.bannerNow, rootExhaustedStop: detail,
+      localization: LocalizationStore(language: .ja))
+    XCTAssertNil(
+      stoppedDuringInquiry.liveFallbackBanner?.primaryAction,
+      "確認待ち中は停止バナーに .selectModel を出さない")
   }
 
   /// 回復待ちは稼働中として表示し、接続していない子でも休止とは示さない。

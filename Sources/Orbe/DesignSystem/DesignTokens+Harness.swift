@@ -55,11 +55,6 @@ extension Theme.Color {
     light: (0x1f66c9, 0.54), dark: (0x85adff, 0.56))
   static let harnessComposerLiveHalo = harnessDynAB(
     light: (0x1f66c9, 0.14), dark: (0x85adff, 0.16))
-  /// 確認待ちコンポーザーカードの待ち色枠とハロー影。
-  static let harnessComposerWaitingBorder = harnessDynAB(
-    light: (0xb17b00, 0.48), dark: (0xeec25a, 0.44))
-  static let harnessComposerWaitingHalo = harnessDynAB(
-    light: (0xb17b00, 0.10), dark: (0xeec25a, 0.10))
   /// カード上端の一体化ライブキャップの淡青地と、上端 2px ライン上を流れる光流色。
   static let harnessLiveCapBg = harnessDynAB(
     light: (0x1f66c9, 0.085), dark: (0x85adff, 0.095))
@@ -127,19 +122,22 @@ extension Theme.Typography {
   static let harnessButton = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessButtonPrimary = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
   /// 入力欄・確認カード・`/` 補完のタイポ。
-  static let harnessComposerInput = NSFont.systemFont(ofSize: 13.5, weight: .regular)
+  static let harnessComposerInput = NSFont.systemFont(ofSize: 12.5, weight: .regular)
   static let harnessInquiryHeader = NSFont.systemFont(ofSize: 12, weight: .semibold)
-  static let harnessInquiryBody = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+  static let harnessInquiryBody = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+  static let harnessInquiryOptionLabel = NSFont.systemFont(ofSize: 12, weight: .medium)
   static let harnessInquiryDescription = NSFont.systemFont(ofSize: 11, weight: .regular)
   static let harnessInquirySource = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+  static let harnessInquiryMeta = NSFont.systemFont(ofSize: 10.5, weight: .regular)
+  static let harnessInquiryOtherInput = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessInquiryCommand = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   static let harnessSlashCommand = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .medium)
-  /// カード下部ツールバー（日本語ラベルは sans 11.5、モデル表示・承認ポリシーは mono 11.5、`Allow all` の強調文字と
-  /// 次ターン反映のアンバーピルは mono 11.5 medium、停止は sans 11 medium）。
-  static let harnessToolbar = NSFont.systemFont(ofSize: 11.5, weight: .regular)
-  static let harnessToolbarMono = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
-  static let harnessToolbarBadge = NSFont.systemFont(ofSize: 11, weight: .medium)
-  static let harnessToolbarPill = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .medium)
+  /// カード下部ツールバー（日本語ラベルは sans 11、モデル表示・承認ポリシーは mono 11、`Allow all` の強調文字と
+  /// 次ターン反映のアンバーピルは mono 11 medium、停止は sans 10.5 medium）。
+  static let harnessToolbar = NSFont.systemFont(ofSize: 11, weight: .regular)
+  static let harnessToolbarMono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+  static let harnessToolbarBadge = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+  static let harnessToolbarPill = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
   /// ライブキャップのフェーズ語・詳細（散文 sans／ツール詳細 mono）・経過秒・並列子チップ。
   static let harnessLivePhase = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
   static let harnessLiveDetailProse = NSFont.systemFont(ofSize: 11, weight: .regular)
@@ -223,33 +221,33 @@ extension Theme.Layout {
   static let harnessButtonRadius: CGFloat = 6
   static let harnessScrollBottomPinThreshold: CGFloat = 32
   /// 浮遊コンポーザーカードの幾何。
-  static let harnessComposerCardRadius: CGFloat = 14
+  static let harnessComposerCardRadius: CGFloat = 12
   static let harnessComposerTopAccentHeight: CGFloat = 2
   static let harnessComposerOuterPadTop: CGFloat = 4
   static let harnessComposerOuterPadBottom: CGFloat = 16
-  static let harnessComposerFocusHaloWidth: CGFloat = 3
+  static let harnessComposerFocusHaloWidth: CGFloat = 2.5
   static let harnessComposerShadowRadius: CGFloat = 16
   static let harnessComposerShadowY: CGFloat = 12
   static let harnessComposerHaloRadius: CGFloat = 12
-  static let harnessComposerInputPadTop: CGFloat = 12
-  static let harnessComposerInputPadX: CGFloat = 15
-  static let harnessComposerInputPadBottom: CGFloat = 6
-  static let harnessComposerInputLineHeight: CGFloat = 21
-  static let harnessComposerToolbarPadTop: CGFloat = 5
-  static let harnessComposerToolbarPadTopCompact: CGFloat = 7
-  static let harnessComposerToolbarPadX: CGFloat = 10
-  static let harnessComposerToolbarPadBottom: CGFloat = 9
+  static let harnessComposerInputPadTop: CGFloat = 10
+  static let harnessComposerInputPadX: CGFloat = 13
+  static let harnessComposerInputPadBottom: CGFloat = 4
+  static let harnessComposerInputLineHeight: CGFloat = 19
+  static let harnessComposerToolbarPadTop: CGFloat = 3
+  static let harnessComposerToolbarPadX: CGFloat = 8
+  static let harnessComposerToolbarPadBottom: CGFloat = 7
   static let harnessComposerToolbarGap: CGFloat = 3
-  static let harnessComposerToolbarButtonHeight: CGFloat = 24
-  static let harnessComposerToolbarButtonPadX: CGFloat = 7
+  static let harnessComposerToolbarButtonHeight: CGFloat = 22
+  static let harnessComposerToolbarButtonPadX: CGFloat = 6
+  static let harnessComposerToolbarButtonRadius: CGFloat = 5
   static let harnessComposerToolbarPillHeight: CGFloat = 22
-  static let harnessComposerToolbarChevronSize: CGFloat = 8
-  static let harnessComposerActionButtonSize: CGFloat = 28
-  static let harnessComposerActionButtonRadius: CGFloat = 8
-  static let harnessComposerStopPadX: CGFloat = 10
+  static let harnessComposerToolbarChevronSize: CGFloat = 7
+  static let harnessComposerActionButtonSize: CGFloat = 24
+  static let harnessComposerActionButtonRadius: CGFloat = 7
+  static let harnessComposerSendGlyphSize: CGFloat = 10
+  static let harnessComposerStopPadX: CGFloat = 9
   static let harnessComposerStopSquareSize: CGFloat = 6.5
   static let harnessComposerStopSquareRadius: CGFloat = 1.5
-  static let harnessComposerDraftDotSize: CGFloat = 5
   static let harnessComposerQueuedPadX: CGFloat = 14
   static let harnessComposerQueuedPadY: CGFloat = 6
   /// ライブキャップと並列子チップの幾何。
@@ -263,22 +261,25 @@ extension Theme.Layout {
   static let harnessLiveChipGlyphSize: CGFloat = 9
   /// 確認カード（許可・質問）の幾何。
   static let harnessInquiryCardPadX: CGFloat = 15
-  static let harnessInquiryCardPadTop: CGFloat = 13
-  static let harnessInquiryCardPadBottom: CGFloat = 12
-  static let harnessInquiryCardGap: CGFloat = 10
-  static let harnessInquiryHeaderGlyphSize: CGFloat = 12
+  static let harnessInquiryCardPadTop: CGFloat = 12
+  static let harnessInquiryCardPadBottom: CGFloat = 11
+  static let harnessInquiryCardGap: CGFloat = 9
+  static let harnessInquiryHeaderGlyphSize: CGFloat = 10
+  static let harnessInquiryTabUnderlineHeight: CGFloat = 1.5
   static let harnessInquirySourcePadX: CGFloat = 5
   static let harnessInquiryCmdRadius: CGFloat = 7
-  static let harnessInquiryCmdPadX: CGFloat = 11
+  static let harnessInquiryCmdPadX: CGFloat = 10
   static let harnessInquiryCmdPadY: CGFloat = 8
-  static let harnessInquiryButtonHeight: CGFloat = 26
-  static let harnessInquiryButtonPadX: CGFloat = 12
-  static let harnessInquiryOptionRadius: CGFloat = 6
-  static let harnessInquiryOptionPadX: CGFloat = 8
-  static let harnessInquiryOptionPadY: CGFloat = 5
+  static let harnessInquiryButtonHeight: CGFloat = 25
+  static let harnessInquiryButtonPadX: CGFloat = 11
+  static let harnessInquiryFocusRingOffset: CGFloat = 2
+  static let harnessInquiryOptionRadius: CGFloat = 7
+  static let harnessInquiryOptionPadX: CGFloat = 9
+  static let harnessInquiryOptionPadY: CGFloat = 5.5
   static let harnessInquiryOptionNumWidth: CGFloat = 14
-  static let harnessInquiryCheckboxSize: CGFloat = 14
-  static let harnessInquiryCheckboxRadius: CGFloat = 3.5
+  static let harnessInquiryOptionCheckSize: CGFloat = 9
+  static let harnessInquiryCheckboxSize: CGFloat = 13
+  static let harnessInquiryCheckboxRadius: CGFloat = 3
   static let harnessInquiryQuestionMaxHeight: CGFloat = 140
   static let harnessInquiryOptionsMaxHeight: CGFloat = 200
   static let harnessInquiryMaterialMaxHeight: CGFloat = 220
@@ -298,16 +299,15 @@ extension Theme.Layout {
 }
 
 extension Theme.Opacity {
-  /// ハーネスのゴーストボタン・第 2 アクション・停止ボタン・完了メタ・待ち色アクセントの強弱（`surfaceInk` 等の基色へ乗じる）。
+  /// ハーネスのゴーストボタン・第 2 アクション・停止ボタン・完了メタの強弱（`surfaceInk` 等の基色へ乗じる）。
   static let harnessLogRowHover: CGFloat = 0.04
   static let harnessGhostHover: CGFloat = 0.07
   static let harnessGhostOpen: CGFloat = 0.10
   static let harnessButtonSecondary: CGFloat = 0.07
   static let harnessButtonSecondaryHover: CGFloat = 0.10
-  static let harnessStopBorder: CGFloat = 0.42
+  static let harnessStopBorder: CGFloat = 0.38
   static let harnessStopHover: CGFloat = 0.24
   static let harnessTurnMeta: CGFloat = 0.85
-  static let harnessWaitingAccentUnfocused: CGFloat = 0.72
   static let harnessDangerWarningBorder: CGFloat = 0.36
   static let harnessChipHoverBorder: CGFloat = 0.35
 }
@@ -343,10 +343,6 @@ extension ThemeColors {
   var harnessComposerShadow: Color { Color(nsColor: Theme.Color.harnessComposerShadow) }
   var harnessComposerLiveBorder: Color { Color(nsColor: Theme.Color.harnessComposerLiveBorder) }
   var harnessComposerLiveHalo: Color { Color(nsColor: Theme.Color.harnessComposerLiveHalo) }
-  var harnessComposerWaitingBorder: Color {
-    Color(nsColor: Theme.Color.harnessComposerWaitingBorder)
-  }
-  var harnessComposerWaitingHalo: Color { Color(nsColor: Theme.Color.harnessComposerWaitingHalo) }
   var harnessLiveCapBg: Color { Color(nsColor: Theme.Color.harnessLiveCapBg) }
   var harnessLiveCapSheen: Color { Color(nsColor: Theme.Color.harnessLiveCapSheen) }
   var harnessSendIdleBg: Color { Color(nsColor: Theme.Color.harnessSendIdleBg) }
@@ -380,10 +376,13 @@ extension ThemeFonts {
   var harnessButtonPrimary: Font { Font(Theme.Typography.harnessButtonPrimary as CTFont) }
   var harnessInquiryHeader: Font { Font(Theme.Typography.harnessInquiryHeader as CTFont) }
   var harnessInquiryBody: Font { Font(Theme.Typography.harnessInquiryBody as CTFont) }
+  var harnessInquiryOptionLabel: Font { Font(Theme.Typography.harnessInquiryOptionLabel as CTFont) }
   var harnessInquiryDescription: Font {
     Font(Theme.Typography.harnessInquiryDescription as CTFont)
   }
   var harnessInquirySource: Font { Font(Theme.Typography.harnessInquirySource as CTFont) }
+  var harnessInquiryMeta: Font { Font(Theme.Typography.harnessInquiryMeta as CTFont) }
+  var harnessInquiryOtherInput: Font { Font(Theme.Typography.harnessInquiryOtherInput as CTFont) }
   var harnessInquiryCommand: Font { Font(Theme.Typography.harnessInquiryCommand as CTFont) }
   var harnessSlashCommand: Font { Font(Theme.Typography.harnessSlashCommand as CTFont) }
   var harnessToolbar: Font { Font(Theme.Typography.harnessToolbar as CTFont) }

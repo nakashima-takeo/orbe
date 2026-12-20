@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 確認ドックの質問型コンテンツ（複数問タブ・単一/複数選択・常設「その他」自由入力・フッター操作）。
+/// 確認カードの質問型コンテンツ（質問本文・枠なし 2 段選択肢・常設「その他」自由入力・下端 1 行操作）。
 struct HarnessInquiryQuestionView: View {
   let inquiryId: String
   let questions: [HarnessUserQuestion]
@@ -13,9 +13,11 @@ struct HarnessInquiryQuestionView: View {
 
   private static let maxQuestionBytes = 8 * 1024
   private static let maxQuestionLines = 100
+  private static let questionBodyLineHeight: CGFloat = 1.5
+  private static let checkboxBorderWidth: CGFloat = 1.3
 
   private static let otherFieldMetrics = MessageTextView.Metrics(
-    font: Theme.Typography.harnessInquiryDescription,
+    font: Theme.Typography.harnessInquiryOtherInput,
     height: Theme.Layout.harnessInquiryOtherHeight,
     lineHeight: Theme.Layout.harnessInquiryOtherLineHeight,
     leading: Theme.Space.step,
@@ -27,57 +29,22 @@ struct HarnessInquiryQuestionView: View {
     if questions.indices.contains(draft.currentQuestionIndex) {
       let question = questions[draft.currentQuestionIndex]
       let itemDraft = draft.items[draft.currentQuestionIndex]
-      VStack(alignment: .leading, spacing: Theme.Space.note) {
-        if questions.count > 1 {
-          questionTabsRow(currentIndex: draft.currentQuestionIndex)
-        }
+      VStack(alignment: .leading, spacing: Theme.Layout.harnessInquiryCardGap) {
         questionBodyView(question.question, questionIndex: draft.currentQuestionIndex)
-
         optionsList(
           question: question,
           itemDraft: itemDraft,
           questionIndex: draft.currentQuestionIndex
         )
-        footerRow(question: question, currentIndex: draft.currentQuestionIndex)
+        HarnessInquiryQuestionFooterView(
+          inquiryId: inquiryId,
+          questions: questions,
+          currentIndex: draft.currentQuestionIndex,
+          model: model,
+          stream: stream
+        )
       }
     }
-  }
-
-  private func questionTabsRow(currentIndex: Int) -> some View {
-    ScrollView(.horizontal) {
-      HStack(spacing: Theme.Space.tick) {
-        ForEach(questions.indices, id: \.self) { idx in
-          let header = HarnessTextSanitizer.sanitizeTitle(questions[idx].header)
-          let title = header.isEmpty ? "\(idx + 1)" : "\(idx + 1). \(header)"
-          let isCurrent = idx == currentIndex
-          let answered = model.isQuestionAnswered(at: idx, in: inquiryId, questions: questions)
-          Button {
-            model.selectQuestionTab(idx)
-          } label: {
-            HStack(spacing: Theme.Space.tick) {
-              Text(verbatim: title)
-                .font(Font.theme.harnessInquirySource)
-                .foregroundStyle(isCurrent ? Color.theme.textPrimary : Color.theme.textMuted)
-                .lineLimit(1)
-                .truncationMode(.tail)
-              if answered {
-                MarkGlyph(
-                  kind: .success,
-                  width: Theme.Layout.harnessLogChevronSize,
-                  color: Color.theme.success
-                )
-              }
-            }
-            .padding(.horizontal, Theme.Space.step)
-            .padding(.vertical, Theme.Space.tick)
-            .background(isCurrent ? Color.theme.selectionFill : Color.theme.bgSunken)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessInquiryOptionRadius))
-          }
-          .buttonStyle(.plain)
-        }
-      }
-    }
-    .scrollIndicators(.never)
   }
 
   private func optionsList(
@@ -88,9 +55,10 @@ struct HarnessInquiryQuestionView: View {
     let otherIdx = question.options.count
     let highlightedIndex =
       question.multiSelect ? itemDraft.cursorIndex : itemDraft.selectedOptionIndex
+    let listOutset = Theme.Layout.harnessInquiryOptionPadX - Theme.Space.hair
     return ScrollViewReader { proxy in
       ScrollView(.vertical) {
-        VStack(alignment: .leading, spacing: Theme.Space.hair) {
+        VStack(alignment: .leading, spacing: 1) {
           ForEach(question.options.indices, id: \.self) { idx in
             optionRow(
               OptionRowData(
@@ -140,7 +108,7 @@ struct HarnessInquiryQuestionView: View {
     }
     .frame(maxHeight: Theme.Layout.harnessInquiryOptionsMaxHeight)
     .fixedSize(horizontal: false, vertical: true)
-    .padding(.leading, Theme.Space.beat)
+    .padding(.horizontal, -listOutset)
   }
 
   private struct OptionRowData {
@@ -155,24 +123,31 @@ struct HarnessInquiryQuestionView: View {
 
   private func optionRow(_ data: OptionRowData) -> some View {
     Button(action: data.action) {
-      HStack(alignment: .firstTextBaseline, spacing: Theme.Space.step) {
+      HStack(alignment: .top, spacing: Theme.Space.step) {
         rowLeadingIndicator(
           index: data.index, isMulti: data.isMulti,
           isSelected: data.isSelected, isChecked: data.isChecked)
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.note) {
-          fontResolver.text(data.label, base: Theme.Typography.harnessInquiryBody)
-            .font(Font.theme.harnessInquiryBody)
+        VStack(alignment: .leading, spacing: 1) {
+          fontResolver.text(data.label, base: Theme.Typography.harnessInquiryOptionLabel)
+            .font(Font.theme.harnessInquiryOptionLabel)
             .foregroundStyle(Color.theme.textPrimary)
-            .lineLimit(1)
-            .truncationMode(.tail)
+            .fixedSize(horizontal: false, vertical: true)
           if !data.description.isEmpty {
             fontResolver.text(data.description, base: Theme.Typography.harnessInquiryDescription)
               .font(Font.theme.harnessInquiryDescription)
               .foregroundStyle(Color.theme.textMuted)
-              .lineLimit(2)
+              .fixedSize(horizontal: false, vertical: true)
           }
         }
-        Spacer(minLength: 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if !data.isMulti, data.isSelected {
+          MarkGlyph(
+            kind: .success,
+            width: Theme.Layout.harnessInquiryOptionCheckSize,
+            color: Color.theme.accentBright
+          )
+          .padding(.top, Theme.Space.hair)
+        }
       }
       .padding(.horizontal, Theme.Layout.harnessInquiryOptionPadX)
       .padding(.vertical, Theme.Layout.harnessInquiryOptionPadY)
@@ -196,36 +171,45 @@ struct HarnessInquiryQuestionView: View {
     let isChecked = itemDraft.checkedIndices.contains(otherIndex)
     let showsInput = question.multiSelect ? isChecked : itemDraft.selectedOptionIndex == otherIndex
 
-    return VStack(alignment: .leading, spacing: Theme.Space.tick) {
-      Button {
-        if question.multiSelect {
-          model.toggleMultiOption(at: otherIndex, focusOtherIfChecked: true)
-        } else {
-          model.selectSingleOption(at: otherIndex, focusOtherIfSelected: true)
-        }
-      } label: {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.step) {
-          rowLeadingIndicator(
-            index: otherIndex, isMulti: question.multiSelect,
-            isSelected: isHighlighted, isChecked: isChecked
-          )
+    return HStack(alignment: .top, spacing: Theme.Space.step) {
+      rowLeadingIndicator(
+        index: otherIndex, isMulti: question.multiSelect,
+        isSelected: isHighlighted, isChecked: isChecked
+      )
+      VStack(alignment: .leading, spacing: 5) {
+        Button {
+          if question.multiSelect {
+            model.toggleMultiOption(at: otherIndex, focusOtherIfChecked: true)
+          } else {
+            model.selectSingleOption(at: otherIndex, focusOtherIfSelected: true)
+          }
+        } label: {
           Text(localization.string(.harnessInquiryOtherLabel))
-            .font(Font.theme.harnessInquiryBody)
+            .font(Font.theme.harnessInquiryOptionLabel)
             .foregroundStyle(Color.theme.textPrimary)
-          Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
+        .buttonStyle(.plain)
 
-      if showsInput {
-        otherInputField(itemDraft: itemDraft, questionIndex: questionIndex)
+        if showsInput {
+          otherInputField(itemDraft: itemDraft, questionIndex: questionIndex)
+        }
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
     .padding(.horizontal, Theme.Layout.harnessInquiryOptionPadX)
     .padding(.vertical, Theme.Layout.harnessInquiryOptionPadY)
     .background(rowBackground(index: otherIndex, isSelected: isHighlighted))
     .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessInquiryOptionRadius))
+    .contentShape(Rectangle())
+    .onTapGesture {
+      if question.multiSelect {
+        model.toggleMultiOption(at: otherIndex, focusOtherIfChecked: true)
+      } else {
+        model.selectSingleOption(at: otherIndex, focusOtherIfSelected: true)
+      }
+    }
     .onHover {
       hoveredRowIndex = $0 ? otherIndex : (hoveredRowIndex == otherIndex ? nil : hoveredRowIndex)
     }
@@ -257,15 +241,14 @@ struct HarnessInquiryQuestionView: View {
     )
     .background(Color.theme.harnessCodeBg)
     .overlay(
-      RoundedRectangle(cornerRadius: Theme.Layout.harnessInquiryOptionRadius)
-        .stroke(
+      RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius)
+        .strokeBorder(
           stream.focusCoordinator.activeFocus == .dockOther
-            ? Color.theme.accentFocus : Color.theme.surface1,
+            ? Color.theme.accentFocus : Color.theme.surface2,
           lineWidth: Theme.Stroke.hairline
         )
     )
-    .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessInquiryOptionRadius))
-    .padding(.leading, Theme.Space.phrase)
+    .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius))
   }
 }
 
@@ -281,14 +264,15 @@ extension HarnessInquiryQuestionView {
         fontResolver.text(safeQuestion.text, base: Theme.Typography.harnessInquiryBody)
           .font(Font.theme.harnessInquiryBody)
           .lineSpacing(
-            Theme.Typography.harnessInquiryBody.extraLeading(lineHeight: Theme.Typography.lineBody)
+            Theme.Typography.harnessInquiryBody.extraLeading(
+              lineHeight: Self.questionBodyLineHeight)
           )
           .foregroundStyle(Color.theme.textPrimary)
           .textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
         if safeQuestion.truncated {
           Text(localization.string(.harnessInquiryTruncatedContent))
-            .font(Font.theme.harnessInquirySource)
+            .font(Font.theme.harnessInquiryMeta)
             .foregroundStyle(Color.theme.harnessTextSubtle)
         }
       }
@@ -306,78 +290,36 @@ extension HarnessInquiryQuestionView {
     isSelected: Bool,
     isChecked: Bool
   ) -> some View {
-    HStack(spacing: Theme.Space.note) {
-      if index < 9 {
-        Text(verbatim: "\(index + 1)")
-          .font(Font.theme.harnessMeta)
-          .foregroundStyle(isSelected ? Color.theme.accentBright : Color.theme.harnessTextSubtle)
-          .frame(width: Theme.Layout.harnessInquiryOptionNumWidth, alignment: .leading)
-      } else {
-        Color.clear.frame(width: Theme.Layout.harnessInquiryOptionNumWidth, height: 1)
-      }
-      if isMulti {
-        ZStack {
-          RoundedRectangle(cornerRadius: Theme.Layout.harnessInquiryCheckboxRadius)
-            .fill(isChecked ? Color.theme.accentPrimary : Color.clear)
-          RoundedRectangle(cornerRadius: Theme.Layout.harnessInquiryCheckboxRadius)
-            .stroke(
-              isChecked ? Color.theme.accentPrimary : Color.theme.surface2,
-              lineWidth: Theme.Stroke.hairline
-            )
-          if isChecked {
-            MarkGlyph(
-              kind: .success,
-              width: Theme.Layout.harnessLogChevronSize,
-              color: Color.theme.accentCheckStroke
-            )
-          }
-        }
-        .frame(
-          width: Theme.Layout.harnessInquiryCheckboxSize,
-          height: Theme.Layout.harnessInquiryCheckboxSize
-        )
-      }
-    }
-  }
-
-  private func footerRow(question: HarnessUserQuestion, currentIndex: Int) -> some View {
-    let baseHint = localization.string(
-      question.multiSelect ? .harnessInquiryHintMulti : .harnessInquiryHintSingle)
-    let hint =
-      model.inquiries.count > 1
-      ? "\(baseHint) · \(localization.string(.harnessInquiryHintTabCycle))" : baseHint
-    let isLast = currentIndex >= questions.count - 1
-    let buttonTitle = localization.string(isLast ? .harnessInquirySubmit : .harnessInquiryNext)
-    let isEnabled = model.canTriggerPrimaryQuestionButton(
-      inquiryId: inquiryId, questions: questions)
-
-    return HStack(spacing: Theme.Space.step) {
-      Text(verbatim: hint)
-        .font(Font.theme.harnessInquirySource)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
-        .lineLimit(1)
-        .truncationMode(.tail)
-      Spacer(minLength: Theme.Space.step)
-      Button {
-        model.triggerPrimaryQuestionButton()
-      } label: {
-        Text(verbatim: buttonTitle)
-          .font(Font.theme.harnessButtonPrimary)
-          .foregroundStyle(isEnabled ? Color.theme.onAccent : Color.theme.textMuted)
-          .padding(.horizontal, Theme.Layout.harnessInquiryButtonPadX)
-          .frame(height: Theme.Layout.harnessInquiryButtonHeight)
-          .background(isEnabled ? Color.theme.accentPrimary : Color.theme.bgSunken)
-          .overlay(
-            RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius)
-              .stroke(
-                isEnabled ? Color.clear : Color.theme.surface1,
-                lineWidth: Theme.Stroke.hairline
-              )
+    if isMulti {
+      ZStack {
+        RoundedRectangle(cornerRadius: Theme.Layout.harnessInquiryCheckboxRadius)
+          .fill(isChecked ? Color.theme.accentPrimary : Color.clear)
+        RoundedRectangle(cornerRadius: Theme.Layout.harnessInquiryCheckboxRadius)
+          .strokeBorder(
+            isChecked ? Color.theme.accentPrimary : Color.theme.harnessTextSubtle,
+            lineWidth: Self.checkboxBorderWidth
           )
-          .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius))
+        if isChecked {
+          MarkGlyph(
+            kind: .success,
+            width: Theme.Layout.harnessWorkTrailingChevronSize,
+            color: Color.theme.accentCheckStroke
+          )
+        }
       }
-      .buttonStyle(.plain)
-      .disabled(!isEnabled)
+      .frame(
+        width: Theme.Layout.harnessInquiryCheckboxSize,
+        height: Theme.Layout.harnessInquiryCheckboxSize
+      )
+      .padding(.top, Theme.Space.hair)
+    } else if index < 9 {
+      Text(verbatim: "\(index + 1)")
+        .font(Font.theme.harnessMeta.weight(isSelected ? .semibold : .regular))
+        .foregroundStyle(isSelected ? Color.theme.accentBright : Color.theme.harnessTextSubtle)
+        .frame(width: Theme.Layout.harnessInquiryOptionNumWidth, alignment: .center)
+        .padding(.top, 1)
+    } else {
+      Color.clear.frame(width: Theme.Layout.harnessInquiryOptionNumWidth, height: 1)
     }
   }
 

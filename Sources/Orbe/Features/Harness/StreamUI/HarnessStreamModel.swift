@@ -87,7 +87,7 @@ final class HarnessStreamModel {
   var displayedItems: [HarnessStreamItem] = []
   var displayedTurnAnchorIDs: [String] = []
   var breadcrumbs: [HarnessBreadcrumbCrumb] = []
-  /// ライブ進捗の詳細。高頻度に変わるため、ライブキャップと確認カードの裏稼働リンクの末端だけが読む。
+  /// ライブ進捗の詳細。高頻度に変わるためライブキャップの末端だけが読む。
   private(set) var liveActivity: HarnessStreamLiveActivity = .hidden
   /// ライブキャップと稼働中カード外枠を出すか（`liveActivity` から導く粗い真偽）。
   private(set) var showsLiveStrip = false
@@ -195,8 +195,12 @@ final class HarnessStreamModel {
   }
 
   private func bindFocusCoordinator() {
-    focusCoordinator.onActiveFocusChange = { [weak self] focus in
-      self?.composer.setComposerFocused(focus == .composer)
+    focusCoordinator.onActiveFocusChange = { [weak self] previous, next in
+      guard let self else { return }
+      self.composer.setComposerFocused(next == .composer)
+      if next == .dock, previous != .dock, self.hasActiveInquiry {
+        self.inquiryDock.armConfirmGuard()
+      }
     }
   }
 
@@ -217,6 +221,7 @@ final class HarnessStreamModel {
       inspectSession(sessionId)
     }
     inquiryDock.selectInquiry(forSession: sessionId)
+    collapseEmptyComposerIfNeeded(movingToOther: false)
     focusCoordinator.preferInquiryDock()
     serialCounter &+= 1
     inquiryFocusRequest = HarnessInquiryFocusRequest(sessionId: sessionId, serial: serialCounter)
