@@ -106,7 +106,13 @@ extension WindowController {
         } catch {
           return .failure(Self.harnessConfigFailure(error, store))
         }
-        return .success(["ok": true, "revoked": true, "scope": HarnessControlJSON.scope(scope)])
+        var json: [String: Any] = [
+          "ok": true, "revoked": true, "scope": HarnessControlJSON.scope(scope),
+        ]
+        json["stillTrustedScope"] = HarnessRepositoryTrustRevocation.stillTrustedScope(
+          forPath: path, revoked: scope, remainingTrusted: trusted.subtracting([scope])
+        ).map(HarnessControlJSON.scope)
+        return .success(json)
       case .notTrusted(let resolved):
         var json: [String: Any] = ["ok": true, "revoked": false]
         json["scope"] = resolved.map(HarnessControlJSON.scope)

@@ -2,8 +2,9 @@ import Darwin
 import Foundation
 
 /// リポジトリ信頼を取り消す対象スコープの解決。登録済みスコープへの生 UTF-8 一致を最優先し、実在ディレクトリに限り
-/// 3 点所有検証で解決し、不在パスに限り削除済みルートの `<path>/.git` を 1 段だけ補う。親ディレクトリの `.git` へは
-/// 遡上しないため、指定と別のリポジトリの信頼を取り消さない。
+/// 3 点所有検証で解決し（リポジトリ内のサブディレクトリは worktree ルートのスコープになる）、不在パスに限り削除済みルートの
+/// `<path>/.git` を 1 段だけ補う。直接一致・非ディレクトリ・不在パスは親ディレクトリの `.git` へ遡上しないため、指定と別の
+/// リポジトリの信頼を取り消さない。
 enum HarnessRepositoryTrustRevocation {
   enum Resolution: Equatable {
     case matched(HarnessRepositoryScope)
@@ -37,6 +38,19 @@ enum HarnessRepositoryTrustRevocation {
       HarnessRepositoryScope.gitCommonDir($0 + "/.git")
     }
     return matches(gitScopes, in: trusted) ?? .notTrusted(resolvedScope: nil)
+  }
+
+  /// `revoked` を取り消したあとも `path` に効く信頼。`path` が実在ディレクトリで、解決したスコープが `revoked` と別かつなお信頼済みのときだけ返す。
+  static func stillTrustedScope(
+    forPath path: String, revoked: HarnessRepositoryScope,
+    remainingTrusted: Set<HarnessRepositoryScope>
+  ) -> HarnessRepositoryScope? {
+    var st = stat()
+    guard stat(path, &st) == 0, st.st_mode & S_IFMT == S_IFDIR,
+      let scope = HarnessRepositoryTarget.resolve(path: path)?.scope,
+      scope != revoked, remainingTrusted.contains(scope)
+    else { return nil }
+    return scope
   }
 
   /// `/` で終わる（ルート）でも `/.git` で終わるでもないパス。`/` と `.` は結合文字に吸収されないようバイトで見る。

@@ -304,6 +304,13 @@ func printHarnessTrustRevoke(_ result: [String: Any], path: String) {
   }
   if flag(result["revoked"]) {
     print("revoked: \(scope ?? tsvCell(path))")
+    if let still = result["stillTrustedScope"] as? [String: Any] {
+      let kind = text(still["kind"])
+      let stillPath = text(still["path"])
+      print(
+        "still trusted: \(kind) \(stillPath) (revoke it with: orb harness trust revoke \(stillPath) --kind \(kind))"
+      )
+    }
   } else {
     print("not trusted: \(scope ?? tsvCell(path))")
   }

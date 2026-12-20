@@ -26,7 +26,8 @@ protocol ControlHarnessTarget: AnyObject {
     role: String?, chain: ClearableValue<[HarnessFallbackCandidate]>, scope: HarnessControlScope
   ) -> Result<Any, ControlError>
   func controlHarnessTrustList() -> Result<Any, ControlError>
-  /// 信頼を取り消す（harness_trust_revoke）。取り消す信頼が無ければ `revoked: false` で成功する。
+  /// 信頼を取り消す（harness_trust_revoke）。取り消す信頼が無ければ `revoked: false` で成功する。取り消したあとも
+  /// `path` の実在ディレクトリに別スコープの信頼が効いていれば、そのスコープを `stillTrustedScope` に添える。
   func controlHarnessTrustRevoke(path: String, kind: HarnessRepositoryScopeKind?)
     -> Result<Any, ControlError>
 }

@@ -39,8 +39,10 @@ let harnessUsage = """
   --empty writes an empty workspace override. priority unset removes the
   setting from that scope.
   plugin list and priority list also show settings stored for plugins and roles
-  that the catalog does not contain: orphaned (proven absent) or unknown
-  (absence cannot be proven because loading was incomplete).
+  that the catalog does not contain: orphaned (not found in the user layer or
+  in the repository of the selected directory) or unknown (loading was
+  incomplete). Settings apply by name in every repository: before unset of an
+  orphaned setting, confirm that no other repository or worktree uses it.
   trust revoke removes the trust of a repository by a path from trust list or
   by a directory, including a deleted one. Trust is granted only in the
   settings palette of Orbe; this command cannot grant it.
