@@ -40,7 +40,9 @@ enum HarnessRolesManifestParser {
   }
 
   /// トップレベルが壊れている場合は役割 0 件の不完全セクションを返す。予算が尽きた役割以降は読み込まない。
-  static func parse(data: Data, context: Context, budget: inout Int) -> Section {
+  static func parse(
+    data: Data, context: Context, budget: inout HarnessExtensionPackageReader.LayerBudget
+  ) -> Section {
     let object: [String: HarnessJSONValue]
     switch HarnessExtensionJSONDocument.parseObject(data, fileName: fileName) {
     case .failure(let diagnostic):
@@ -62,7 +64,7 @@ enum HarnessRolesManifestParser {
         section.roles.append(role)
       case .truncated:
         section.incomplete = true
-        section.diagnostics.append(.layerSizeLimitExceeded())
+        section.diagnostics.append(.layerReadLimitExceeded())
         return section
       }
     }
@@ -70,7 +72,8 @@ enum HarnessRolesManifestParser {
   }
 
   private static func parseRole(
-    name: String, value: HarnessJSONValue, context: Context, budget: inout Int
+    name: String, value: HarnessJSONValue, context: Context,
+    budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> RoleOutcome {
     let qualified = HarnessIdentifier.QualifiedName(plugin: context.plugin, localName: name)
     let label = HarnessExtensionDiagnostic.safeLabel(name)
@@ -110,9 +113,10 @@ enum HarnessRolesManifestParser {
   }
 
   private static func loadInstructionsFile(
-    _ relativePath: String, reader: HarnessExtensionPackageReader, budget: inout Int
+    _ relativePath: String, reader: HarnessExtensionPackageReader,
+    budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> FileOutcome {
-    guard budget >= 0 else { return .truncated }
+    guard !budget.isExhausted else { return .truncated }
     let file: HarnessExtensionPackageReader.File
     do {
       guard let read = try reader.readOptionalFile(relativePath, budget: &budget) else {

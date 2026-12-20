@@ -21,7 +21,7 @@ enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
   case permissionDenied
   case unreadable
   case entryLimitExceeded
-  case layerSizeLimitExceeded
+  case layerReadLimitExceeded
   case diagnosticLimitExceeded
   case invalidUTF8
   case bomNotAllowed
@@ -94,8 +94,10 @@ struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
     return cleaned.isEmpty ? "（空）" : cleaned
   }
 
-  static func layerSizeLimitExceeded() -> Self {
-    .error(.layerSizeLimitExceeded, "層の合計読み込みサイズが上限（64 MiB）を超えたため読み込みを打ち切りました。")
+  static func layerReadLimitExceeded() -> Self {
+    .error(
+      .layerReadLimitExceeded,
+      "層の読み込み量が上限（合計 64 MiB、またはパス解決 65,536 成分）を超えたため読み込みを打ち切りました。")
   }
 
   static func fromConfinement(_ failure: HarnessFileConfinement.Failure) -> Self {

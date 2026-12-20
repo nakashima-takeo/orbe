@@ -19,7 +19,21 @@ struct HarnessExtensionPackageReader {
     let path: String
   }
 
-  static let maxLayerBytes = 67_108_864
+  /// 1 回の層読込で共有する予算。読込バイト数とパス解決の成分ステップ数のどちらかが負になった時点で尽きる。
+  struct LayerBudget {
+    static let maxBytes = 67_108_864
+    static let maxResolutionSteps = 65_536
+
+    var bytes = maxBytes
+    var resolutionSteps = maxResolutionSteps
+
+    var isExhausted: Bool { bytes < 0 || resolutionSteps < 0 }
+
+    mutating func consumeResolutionSteps(_ count: Int) throws {
+      resolutionSteps -= count
+      guard resolutionSteps >= 0 else { throw HarnessFileConfinement.LayerBudgetExceeded() }
+    }
+  }
 
   let source: HarnessRoleSource
   let rootPath: String
@@ -116,19 +130,19 @@ struct HarnessExtensionPackageReader {
   /// 境界配下の通常ファイルを 1 回読む。不在は `nil`。単一ファイル 1 MiB 超過を層予算超過より先に判定する。
   ///
   /// - Throws: `HarnessFileConfinement.Failure` または `HarnessFileConfinement.LayerBudgetExceeded`。
-  func readOptionalFile(_ relativePath: String, budget: inout Int) throws -> File? {
-    guard let fileFd = try openRegularFile(relativePath) else { return nil }
+  func readOptionalFile(_ relativePath: String, budget: inout LayerBudget) throws -> File? {
+    guard let fileFd = try openRegularFile(relativePath, budget: &budget) else { return nil }
     defer { close(fileFd) }
     guard let path = Self.canonicalResolvedPath(forFD: fileFd) else {
       throw HarnessFileConfinement.Failure.unreadable
     }
     var data = Data()
     try HarnessFileConfinement.readChunks(fd: fileFd) { buffer, count in
-      budget -= count
+      budget.bytes -= count
       guard data.count + count <= HarnessFileConfinement.Limits.maxMarkdownBytes else {
         throw HarnessFileConfinement.Failure.fileTooLarge
       }
-      guard budget >= 0 else { throw HarnessFileConfinement.LayerBudgetExceeded() }
+      guard budget.bytes >= 0 else { throw HarnessFileConfinement.LayerBudgetExceeded() }
       data.append(contentsOf: buffer[..<count])
     }
     return File(data: data, path: path)
@@ -138,20 +152,23 @@ struct HarnessExtensionPackageReader {
     HarnessPOSIXConfinement.resolvedPath(forFD: fd).map(canonicalizeResolvedPath)
   }
 
-  private func openRegularFile(_ relativePath: String) throws -> Int32? {
+  private func openRegularFile(_ relativePath: String, budget: inout LayerBudget) throws -> Int32? {
     switch source {
     case .repository:
-      return try openRepositoryRegularFile(relativePath)
+      return try openRepositoryRegularFile(relativePath, budget: &budget)
     case .user:
-      return try openUserRegularFile(relativePath)
+      return try openUserRegularFile(relativePath, budget: &budget)
     }
   }
 
-  private func openRepositoryRegularFile(_ relativePath: String) throws -> Int32? {
+  private func openRepositoryRegularFile(
+    _ relativePath: String, budget: inout LayerBudget
+  ) throws -> Int32? {
     let resolved: HarnessFileConfinement.ResolvedTarget
     do {
       resolved = try HarnessFileConfinement.resolveBeneath(
-        boundaryFd: fd, target: relativePath, exactCase: true)
+        boundaryFd: fd, target: relativePath, exactCase: true
+      ) { try budget.consumeResolutionSteps(1) }
     } catch HarnessFileConfinement.Failure.notFound {
       return nil
     }
@@ -164,7 +181,9 @@ struct HarnessExtensionPackageReader {
     }
   }
 
-  private func openUserRegularFile(_ relativePath: String) throws -> Int32? {
+  private func openUserRegularFile(
+    _ relativePath: String, budget: inout LayerBudget
+  ) throws -> Int32? {
     let utf8 = relativePath.utf8
     guard !utf8.isEmpty, !utf8.contains(0),
       utf8.count < HarnessFileConfinement.Limits.maxSymlinkTargetBytes
@@ -174,6 +193,7 @@ struct HarnessExtensionPackageReader {
     guard let last = components.last, last != ".", last != ".." else {
       throw HarnessFileConfinement.Failure.notARegularFile
     }
+    try budget.consumeResolutionSteps(components.count)
     var stack: [Int32] = [fd]
     defer {
       for opened in stack.dropFirst() { close(opened) }

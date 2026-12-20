@@ -14,7 +14,8 @@ extension HarnessExtensionCatalogLoader {
 
   /// 単発とプラグインに共通のパッケージ読込（`roles.json` → `skills/`）。
   static func loadPackage(
-    _ reader: HarnessExtensionPackageReader, plugin: String?, budget: inout Int
+    _ reader: HarnessExtensionPackageReader, plugin: String?,
+    budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> HarnessExtensionPackage {
     let roles = loadRolesSection(reader, plugin: plugin, budget: &budget)
     let skills = loadSkillsSection(reader, plugin: plugin, budget: &budget)
@@ -32,7 +33,7 @@ extension HarnessExtensionCatalogLoader {
     _ candidates: [HarnessExtensionPackageReader.Candidate],
     from pluginsReader: HarnessExtensionPackageReader,
     into load: inout PluginsLoad,
-    budget: inout Int
+    budget: inout HarnessExtensionPackageReader.LayerBudget
   ) {
     var truncated = false
     for candidate in candidates {
@@ -47,13 +48,13 @@ extension HarnessExtensionCatalogLoader {
     load.diagnostics.append(
       HarnessExtensionLayerDiagnostic(
         source: pluginsReader.source, plugin: nil, section: .plugins, path: pluginsReader.rootPath,
-        diagnostic: .layerSizeLimitExceeded()))
+        diagnostic: .layerReadLimitExceeded()))
   }
 
   private static func loadPlugin(
     _ candidate: HarnessExtensionPackageReader.Candidate,
     from pluginsReader: HarnessExtensionPackageReader,
-    budget: inout Int
+    budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> (plugin: HarnessExtensionPlugin?, truncated: Bool) {
     let name = candidate.name
     let invalid = { (diagnostic: HarnessExtensionDiagnostic) in
@@ -67,7 +68,7 @@ extension HarnessExtensionCatalogLoader {
       let label = HarnessExtensionDiagnostic.safeLabel(name)
       return (invalid(.error(.invalidPluginName(name), "プラグイン名「\(label)」が規約に違反しています。")), false)
     }
-    guard budget >= 0 else { return (invalid(.layerSizeLimitExceeded()), true) }
+    guard !budget.isExhausted else { return (invalid(.layerReadLimitExceeded()), true) }
     switch pluginsReader.withSubdirectory(name, { loadPluginBody($0, name: name, budget: &budget) })
     {
     case .opened(let loaded):
@@ -81,7 +82,8 @@ extension HarnessExtensionCatalogLoader {
 
   /// `plugin.json` が壊れたプラグインは配下（`roles.json`・`skills/`）を読まない。
   private static func loadPluginBody(
-    _ reader: HarnessExtensionPackageReader, name: String, budget: inout Int
+    _ reader: HarnessExtensionPackageReader, name: String,
+    budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> (plugin: HarnessExtensionPlugin?, truncated: Bool) {
     var manifest: HarnessPluginManifest?
     var diagnostics: [HarnessExtensionDiagnostic] = []
@@ -101,7 +103,7 @@ extension HarnessExtensionCatalogLoader {
     } catch is HarnessFileConfinement.LayerBudgetExceeded {
       return (
         invalidPlugin(
-          name, source: reader.source, path: reader.rootPath, [.layerSizeLimitExceeded()]),
+          name, source: reader.source, path: reader.rootPath, [.layerReadLimitExceeded()]),
         true
       )
     } catch {
@@ -128,10 +130,11 @@ extension HarnessExtensionCatalogLoader {
   }
 
   private static func loadRolesSection(
-    _ reader: HarnessExtensionPackageReader, plugin: String?, budget: inout Int
+    _ reader: HarnessExtensionPackageReader, plugin: String?,
+    budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> HarnessRolesManifestParser.Section {
-    guard budget >= 0 else {
-      return .init(incomplete: true, diagnostics: [.layerSizeLimitExceeded()])
+    guard !budget.isExhausted else {
+      return .init(incomplete: true, diagnostics: [.layerReadLimitExceeded()])
     }
     do {
       guard
@@ -141,7 +144,7 @@ extension HarnessExtensionCatalogLoader {
       return HarnessRolesManifestParser.parse(
         data: file.data, context: .init(reader: reader, plugin: plugin), budget: &budget)
     } catch is HarnessFileConfinement.LayerBudgetExceeded {
-      return .init(incomplete: true, diagnostics: [.layerSizeLimitExceeded()])
+      return .init(incomplete: true, diagnostics: [.layerReadLimitExceeded()])
     } catch {
       let failure = (error as? HarnessFileConfinement.Failure) ?? .unreadable
       return .init(incomplete: true, diagnostics: [.fromConfinement(failure)])
@@ -149,7 +152,8 @@ extension HarnessExtensionCatalogLoader {
   }
 
   private static func loadSkillsSection(
-    _ reader: HarnessExtensionPackageReader, plugin: String?, budget: inout Int
+    _ reader: HarnessExtensionPackageReader, plugin: String?,
+    budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> SkillsSection {
     var section = SkillsSection()
     let diagnostic = { (diagnostic: HarnessExtensionDiagnostic) in
@@ -165,7 +169,7 @@ extension HarnessExtensionCatalogLoader {
           section.skills.append(skill)
         case .truncated:
           section.incomplete = true
-          section.diagnostics.append(diagnostic(.layerSizeLimitExceeded()))
+          section.diagnostics.append(diagnostic(.layerReadLimitExceeded()))
           return
         }
       }
@@ -181,7 +185,7 @@ extension HarnessExtensionCatalogLoader {
     _ candidate: HarnessExtensionPackageReader.Candidate,
     from skillsReader: HarnessExtensionPackageReader,
     plugin: String?,
-    budget: inout Int
+    budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> SkillRead {
     let name = HarnessIdentifier.QualifiedName(plugin: plugin, localName: candidate.name)
     let invalid = { (path: String, diagnostics: [HarnessExtensionDiagnostic]) in
@@ -197,7 +201,7 @@ extension HarnessExtensionCatalogLoader {
     if let diagnostic = skillNameDiagnostic(candidate.name, isPluginScoped: plugin != nil) {
       return invalid(path, [diagnostic])
     }
-    guard budget >= 0 else { return .truncated }
+    guard !budget.isExhausted else { return .truncated }
     let outcome = skillsReader.withSubdirectory(candidate.name) { skillReader -> SkillRead in
       do {
         guard let file = try skillReader.readOptionalFile("SKILL.md", budget: &budget) else {

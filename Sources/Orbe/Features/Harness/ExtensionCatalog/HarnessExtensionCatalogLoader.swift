@@ -206,7 +206,7 @@ enum HarnessExtensionCatalogLoader {
   private static func loadLayerContents(
     _ reader: HarnessExtensionPackageReader, excluded: Set<String>, loadsExcluded: Bool
   ) -> LayerOutcome {
-    var budget = HarnessExtensionPackageReader.maxLayerBytes
+    var budget = HarnessExtensionPackageReader.LayerBudget()
     var layer = LayerLoad(
       source: reader.source, standalone: loadPackage(reader, plugin: nil, budget: &budget))
     var excludedPlugins = loadsExcluded ? PluginsLoad() : nil
@@ -222,7 +222,7 @@ enum HarnessExtensionCatalogLoader {
       loadPlugins(
         partition[false] ?? [], from: pluginsReader, into: &layer.plugins, budget: &budget)
       guard loadsExcluded else { return }
-      var excludedBudget = HarnessExtensionPackageReader.maxLayerBytes
+      var excludedBudget = HarnessExtensionPackageReader.LayerBudget()
       var loaded = PluginsLoad()
       loadPlugins(
         partition[true] ?? [], from: pluginsReader, into: &loaded, budget: &excludedBudget)

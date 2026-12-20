@@ -23,7 +23,7 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertTrue(catalog.runtime.resolveSkill(name: "kit:a").reason?.contains("切り替えません") == true)
     let repositoryKit = catalog.plugin("kit", .repository)
     XCTAssertEqual(repositoryKit?.plugin.validity, .invalid)
-    XCTAssertEqual(repositoryKit?.plugin.diagnostics.map(\.code), [.layerSizeLimitExceeded])
+    XCTAssertEqual(repositoryKit?.plugin.diagnostics.map(\.code), [.layerReadLimitExceeded])
     XCTAssertEqual(catalog.plugin("kit", .user)?.overrideStatus, .overriddenByRepository)
     XCTAssertEqual(catalog.plugin("kit", .user)?.isActive, false)
   }

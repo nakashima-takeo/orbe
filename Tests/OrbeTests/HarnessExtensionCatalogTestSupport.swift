@@ -49,7 +49,8 @@ enum ExtensionCatalogFixture {
   /// 層予算（64 MiB）を単独で使い切る数の 1 MiB の `SKILL.md` を `<packageRoot>/skills/` に置く。
   static func budgetExhaustingSkills(in packageRoot: URL) throws {
     let count =
-      HarnessExtensionPackageReader.maxLayerBytes / HarnessFileConfinement.Limits.maxMarkdownBytes
+      HarnessExtensionPackageReader.LayerBudget.maxBytes
+      / HarnessFileConfinement.Limits.maxMarkdownBytes
       + 1
     for index in 0..<count {
       try sparseMaxSizeFile(

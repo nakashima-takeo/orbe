@@ -55,10 +55,12 @@ enum HarnessFileConfinement {
 
 extension HarnessFileConfinement {
   /// `..` の事前畳み込みを行わず、開いた実ディレクトリ FD スタック上で左から 1 成分ずつ symlink を展開する。
+  /// `onStep` は成分を 1 つ処理する直前に呼ばれ、投げたエラーで解決を打ち切る。
   static func resolveBeneath(
     boundaryFd: Int32,
     target: String,
-    exactCase: Bool = false
+    exactCase: Bool = false,
+    onStep: () throws -> Void = {}
   ) throws -> ResolvedTarget {
     try validateRelativeTargetString(target)
     var dirStack = [boundaryFd]
@@ -68,6 +70,7 @@ extension HarnessFileConfinement {
 
     var state = try ResolutionState(target: target)
     while let comp = state.queue.popLast() {
+      try onStep()
       if let finalTarget = try stepResolution(
         component: comp, exactCase: exactCase, dirStack: &dirStack, state: &state)
       {
