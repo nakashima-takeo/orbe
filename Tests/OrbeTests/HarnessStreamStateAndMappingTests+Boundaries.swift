@@ -317,11 +317,11 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(miscLogs[2].main, .raw("m-req"), "current == nil で末尾矢印を残さない")
     XCTAssertEqual(miscLogs[3].main, .raw("m-req → m-cur"))
 
-    // 2. .connecting は未接続でも非休止（isSuspended == false）。履歴ステップには動的休止注記を付けない。
+    // 2. .connecting は未接続でも非休止（isSuspended == false）、未接続の .done は休止扱い。子完了報告に注記は付かない。
     XCTAssertFalse(sessions[1].isSuspended, ".connecting は休止扱いにしない")
     XCTAssertTrue(sessions[2].isSuspended, "未接続の .done は休止扱い")
-    XCTAssertNil(miscLogs[4].note, ".connecting の子に休止注記を付けない")
-    XCTAssertNil(miscLogs[5].note, "切断済みの子完了報告にも動的休止注記を付けない")
+    XCTAssertNil(miscLogs[4].note, ".connecting 子の完了報告に注記は付かない")
+    XCTAssertNil(miscLogs[5].note, "未接続完了子の報告にも注記は付かない")
 
     // 3. 英語単複 5 キー（count == 1 vs 2）。
     assertEnglishPluralsForAllFiveKeys(context: ctx)

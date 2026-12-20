@@ -57,7 +57,7 @@ extension HarnessStreamStateAndMappingTests {
   func testMapperGroupProgressDistinguishesDeliveredLivePendingHeldReopenAndHistorical() throws {
     let sessions = [
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
-      makeSummary(id: "s2", seq: 2, parentId: "s1", role: "r1", state: .done),
+      makeSummary(id: "s2", seq: 2, parentId: "s1", role: "r1", state: .done, isConnected: false),
       makeSummary(id: "s3", seq: 3, parentId: "s1", role: "r2", state: .working),
       makeSummary(id: "s4", seq: 4, parentId: "s1", role: "r3", state: .working),
     ]
