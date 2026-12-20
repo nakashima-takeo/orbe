@@ -33,9 +33,9 @@ struct GearGimmickRun: Equatable {
 }
 
 /// 待機秒数と抽選上書きの解決結果。
-/// 常用インスタンスでは環境変数を一切読まず既定値（10 秒・99%/1%）のみを返す。
+/// 常用インスタンスでは環境変数を一切読まず既定値（5 秒・99%/1%）のみを返す。
 struct GearGimmickPolicy: Equatable, Sendable {
-  static let defaultDwellSeconds: TimeInterval = 10.0
+  static let defaultDwellSeconds: TimeInterval = 5.0
 
   let dwellSeconds: TimeInterval
   let forcedKind: GearGimmickKind?

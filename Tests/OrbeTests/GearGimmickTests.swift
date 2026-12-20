@@ -25,6 +25,8 @@ final class GearGimmickTests: OrbeTestCase {
   /// 常用インスタンスでは環境変数を一切適用せず既定値を守り、隔離インスタンスでのみ有効な上書きを受け付け、
   /// 0・負数・非有限値・未知種別は既定値へ退避する。
   func testPolicyAppliesOverridesOnlyWhenIsolatedAndRejectsInvalidValues() {
+    XCTAssertEqual(GearGimmickPolicy.defaultDwellSeconds, 5.0, accuracy: 1e-9)
+
     let overrideEnv = ["ORBE_GEAR_DWELL_SECONDS": "1.5", "ORBE_GEAR_GIMMICK": "perimeter"]
     let production = GearGimmickPolicy.resolve(isIsolated: false, env: overrideEnv)
     XCTAssertEqual(production.dwellSeconds, GearGimmickPolicy.defaultDwellSeconds)
@@ -124,7 +126,9 @@ final class GearGimmickTests: OrbeTestCase {
       "Reduce Motion 有効環境では隠しギミックが発動しない")
     enableSwiftUIAccessibility()
     let harness = makeHarness(placeWindowOffscreen: true)
-    harness.controller.trigger(policy: GearGimmickPolicy(dwellSeconds: 10, forcedKind: .topBarRoll))
+    harness.controller.trigger(
+      policy: GearGimmickPolicy(
+        dwellSeconds: GearGimmickPolicy.defaultDwellSeconds, forcedKind: .topBarRoll))
     flush(harness.window)
     XCTAssertTrue(harness.controller.isActive, "前提: オーバーレイが走行中")
 
@@ -147,7 +151,8 @@ final class GearGimmickTests: OrbeTestCase {
       NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
       "Reduce Motion 有効環境では隠しギミックが発動しない")
     let harness = makeHarness(placeWindowOffscreen: false)
-    let policy = GearGimmickPolicy(dwellSeconds: 10, forcedKind: .windowPerimeter)
+    let policy = GearGimmickPolicy(
+      dwellSeconds: GearGimmickPolicy.defaultDwellSeconds, forcedKind: .windowPerimeter)
 
     harness.controller.trigger(policy: policy)
     flush(harness.window)
