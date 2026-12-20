@@ -22,6 +22,7 @@ extension DesignFlowSnapshotTests {
     let translucency = ChromeTranslucency()
     let updateState = UpdateState(currentVersion: "0.27.0")
     let overlay = LinkHoverOverlay(translucency: translucency, updateState: updateState)
+    overlay.frame = NSRect(origin: .zero, size: stageSize)
     var current = Self.linkHoverFlowSteps[0]
 
     try flow(
@@ -50,7 +51,7 @@ extension DesignFlowSnapshotTests {
             } else if !step.toast && updateState.toastVisible {
               updateState.dismissToast()
             }
-            overlay.update(url: step.url, pointer: step.pointer, viewportSize: stageSize)
+            overlay.update(url: step.url, windowPoint: step.pointer)
           }
         )
       })

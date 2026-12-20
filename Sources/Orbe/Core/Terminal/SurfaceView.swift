@@ -279,7 +279,6 @@ final class SurfaceView: NSView {
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
     updateSize()
-    updateLinkHoverViewportSize()
   }
 
   override func viewDidChangeBackingProperties() {

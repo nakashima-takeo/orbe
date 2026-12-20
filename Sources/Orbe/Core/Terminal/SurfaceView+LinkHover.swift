@@ -2,6 +2,10 @@ import AppKit
 
 /// 端末リンクの ⌘ ホバー URL プレビュー制御（遅延マウント・世代ガード・破棄）。
 extension SurfaceView {
+  /// 検索バー表示中に `.topLeft` 退避チップから控除する上端右側占有幅。
+  static let linkHoverSearchBarReservedTrailing: CGFloat =
+    SearchBar.barWidth + SearchBar.trailingInset + LinkHoverPlacement.inset
+
   /// 所属ウィンドウのアップデート状態（`UpdateToastView` の表示有無参照用）。
   var updateState: UpdateState? {
     (window?.delegate as? WindowController)?.updateState
@@ -24,10 +28,9 @@ extension SurfaceView {
       hideHoveredLink()
       return
     }
-    let localPoint = convert(windowPoint, from: nil)
     let overlay = ensureLinkHoverOverlay()
     overlay.updateTopTrailingReserved(linkHoverTopTrailingReserved)
-    overlay.update(url: url, pointer: localPoint, viewportSize: bounds.size)
+    overlay.update(url: url, windowPoint: windowPoint)
     overlay.isHidden = false
   }
 
@@ -47,13 +50,7 @@ extension SurfaceView {
   /// 表示中のホバープレビューへポインタ位置を届け、左下帯重複時の退避を更新する。
   func updateHoverPointer(at windowPoint: NSPoint) {
     guard let linkHover, !linkHover.isHidden else { return }
-    linkHover.updatePointer(convert(windowPoint, from: nil), viewportSize: bounds.size)
-  }
-
-  /// 表示中のホバープレビューへビューポート寸法変化を反映する。
-  func updateLinkHoverViewportSize() {
-    guard let linkHover, !linkHover.isHidden else { return }
-    linkHover.updateViewportSize(bounds.size)
+    linkHover.updatePointer(windowPoint: windowPoint)
   }
 
   /// `SearchBar` 表示有無に応じて `.topLeft` 退避時の右側控除幅を同期する。
@@ -62,7 +59,7 @@ extension SurfaceView {
   }
 
   private var linkHoverTopTrailingReserved: CGFloat {
-    searchBar != nil ? LinkHoverPlacement.searchBarReservedTrailing : 0
+    searchBar != nil ? Self.linkHoverSearchBarReservedTrailing : 0
   }
 
   private func hideHoveredLink() {

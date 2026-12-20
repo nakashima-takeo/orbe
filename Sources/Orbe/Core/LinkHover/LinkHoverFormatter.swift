@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// 端末リンクのホバー描画専用モデル（省略確定後の最終ラン列と危険文字有無のみを保持）。
+/// リンクホバープレビュー描画専用モデル（省略確定後の最終ラン列と危険文字有無のみを保持）。
 struct LinkHoverDisplay: Equatable {
   enum Tone: Equatable { case primary, secondary, muted, unsafe }
 

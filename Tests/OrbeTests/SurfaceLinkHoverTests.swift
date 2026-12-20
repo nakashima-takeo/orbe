@@ -284,7 +284,8 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     XCTAssertFalse(overlay.isHidden)
     XCTAssertEqual(overlay.model.corner, .topLeft)
     let expectedWithSearch =
-      max(0, surfaceWidth - LinkHoverPlacement.inset - LinkHoverPlacement.searchBarReservedTrailing)
+      max(
+        0, surfaceWidth - LinkHoverPlacement.inset - SurfaceView.linkHoverSearchBarReservedTrailing)
     XCTAssertEqual(overlay.model.maxWidth, expectedWithSearch, "検索バー表示中は右側占有幅を控除する")
 
     searchBar.onClose?()

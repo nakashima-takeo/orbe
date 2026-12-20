@@ -6,7 +6,7 @@ extension WindowController {
   /// 前面 overlay の開閉・種別変化に伴うウィンドウ横断同期の単一ハブ。
   func overlayDidChange() {
     if model.overlay != .none {
-      activeTab?.terminalBody?.surface.clearHoveredLink()
+      clearAllHoveredLinks()
     }
     MainActor.assumeIsolated {
       if model.overlay != .settingsPalette && model.overlay != .updateChanges {
@@ -202,6 +202,7 @@ extension WindowController {
   /// 現在の表示名（明示名 or 派生名②③）をプリフィルし、field editor で全選択して開く。
   func beginTabRename() {
     guard let tab = activeTab, let index = current.selectedTabIndex else { return }
+    clearAllHoveredLinks()
     statusModel.editingIndex = index
     statusModel.editingText = tab.displayTitle(workspaceRoot: current.rootPath)  // 明示名 or 派生名
     statusModel.editingPlaceholder = tab.derivedTitle(workspaceRoot: current.rootPath)  // 空時の戻り先
@@ -228,5 +229,13 @@ extension WindowController {
     } else {
       model.focusCurrentOverlayField()
     }
+  }
+
+  /// アクティブウィンドウに載っている全面（端末・ハーネス・エディター）のリンクホバープレビューを消去する。
+  func clearAllHoveredLinks() {
+    for case let faces as GroupFacesView in model.content.subviews {
+      faces.clearAllHoveredLinks()
+    }
+    activeTab?.group.view.clearAllHoveredLinks()
   }
 }

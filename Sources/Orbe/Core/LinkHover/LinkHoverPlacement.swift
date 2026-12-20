@@ -15,19 +15,15 @@ enum LinkHoverPlacement {
   static let cornerRadius: CGFloat = 7
   static let avoidanceMarginX: CGFloat = 12
   static let avoidanceBandHeight: CGFloat = 44
-  static let toastReservedTrailing: CGFloat =
-    UpdateToastView.cardWidth + Theme.Space.bar + Theme.Space.step
-  static let searchBarReservedTrailing: CGFloat =
-    SearchBar.barWidth + SearchBar.trailingInset + Theme.Space.step
   static let minReadableWidth: CGFloat = 280
   static let horizontalChrome: CGFloat = paddingHorizontal * 2 + Theme.Stroke.hairline * 2 + 2
 
-  /// ポインタ座標・ビューポート寸法・推定チップ幅・更新トースト可視・上端右側占有幅から配置隅と許容幅を決める。
+  /// ポインタ座標・ビューポート寸法・推定チップ幅・下端右側占有幅・上端右側占有幅から配置隅と許容幅を決める。
   static func resolve(
     pointer: NSPoint,
     viewportSize: CGSize,
     estimatedChipWidth: CGFloat,
-    toastVisible: Bool,
+    bottomTrailingReserved: CGFloat = 0,
     topTrailingReserved: CGFloat = 0
   ) -> Result {
     let fullMaxWidth = max(0, viewportSize.width - inset * 2)
@@ -35,12 +31,13 @@ enum LinkHoverPlacement {
       topTrailingReserved > 0
       ? max(0, viewportSize.width - inset - topTrailingReserved)
       : fullMaxWidth
-    let blMaxWidthWithToast = max(0, viewportSize.width - inset - toastReservedTrailing)
-    let blMaxWidth = toastVisible ? blMaxWidthWithToast : fullMaxWidth
+    let bottomTrailingBlocked = bottomTrailingReserved > 0
+    let blMaxWidthWithBottomTrailing = max(0, viewportSize.width - inset - bottomTrailingReserved)
+    let blMaxWidth = bottomTrailingBlocked ? blMaxWidthWithBottomTrailing : fullMaxWidth
     let minNeed = min(estimatedChipWidth, minReadableWidth)
 
     if pointer.y > avoidanceBandHeight {
-      if toastVisible && blMaxWidthWithToast < minNeed {
+      if bottomTrailingBlocked && blMaxWidthWithBottomTrailing < minNeed {
         return Result(corner: .topLeft, maxWidth: topLeftMaxWidth)
       }
       return Result(corner: .bottomLeft, maxWidth: blMaxWidth)
@@ -53,10 +50,10 @@ enum LinkHoverPlacement {
     if estimatedChipWidth <= effectiveBLCap {
       return Result(corner: .bottomLeft, maxWidth: blMaxWidth)
     }
-    if effectiveBLCap >= minNeed && (toastVisible || effectiveBLCap >= rightAvailable) {
+    if effectiveBLCap >= minNeed && (bottomTrailingBlocked || effectiveBLCap >= rightAvailable) {
       return Result(corner: .bottomLeft, maxWidth: effectiveBLCap)
     }
-    if !toastVisible && rightAvailable >= minNeed {
+    if !bottomTrailingBlocked && rightAvailable >= minNeed {
       let rightCap = min(fullMaxWidth, rightAvailable)
       let width = estimatedChipWidth <= rightCap ? estimatedChipWidth : rightCap
       return Result(corner: .bottomRight, maxWidth: width)
