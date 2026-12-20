@@ -119,6 +119,52 @@ enum HarnessExtensionCatalogLoader {
         inspects: true))
   }
 
+  /// 実行用ビューに入りうる単発と有効プラグインの直下に `hooks.json` が存在しうるかを、本文を読まずに判定する。
+  /// 未信頼リポジトリ層には触れない。`false` のとき実行用ビューのフックは必ず空。
+  static func hasAnyPotentialHooksManifest(
+    userRoot: URL = HomeFolder.url,
+    repositoryPath: String?,
+    policyForTarget: (HarnessRepositoryTarget?) -> HarnessExtensionCatalogPolicy
+  ) -> Bool {
+    let target = repositoryPath.flatMap(HarnessRepositoryTarget.resolve(path:))
+    let policy = policyForTarget(target)
+    let excluded = policy.disabledPlugins
+    let user = HarnessExtensionPackageReader.withUserRoot(userRoot) {
+      mayHaveHooks($0, excluded: excluded)
+    }
+    if case .opened(true) = user { return true }
+    guard let target, policy.isRepositoryTrusted else { return false }
+    let repository = HarnessExtensionPackageReader.withRepositoryRoot(target) {
+      mayHaveHooks($0, excluded: excluded)
+    }
+    if case .opened(true) = repository { return true }
+    return false
+  }
+
+  /// 層の読込で扱われないもの（開けない層・壊れたプラグイン一覧・不正なプラグイン名）は不在とみなす。
+  private static func mayHaveHooks(
+    _ reader: HarnessExtensionPackageReader, excluded: Set<String>
+  ) -> Bool {
+    let fileName = HarnessHooksManifestParser.fileName
+    if reader.hasOptionalChild(fileName) { return true }
+    let outcome = reader.withSubdirectory("plugins") { pluginsReader -> Bool in
+      let scan = pluginsReader.scanContainer(.plugins)
+      if scan.incomplete { return true }
+      return scan.candidates.contains { candidate in
+        guard candidate.prefailure == nil, !excluded.contains(candidate.name),
+          HarnessIdentifier.isValidPluginName(candidate.name)
+        else { return false }
+        let plugin = pluginsReader.withSubdirectory(candidate.name) {
+          $0.hasOptionalChild(fileName)
+        }
+        if case .opened(true) = plugin { return true }
+        return false
+      }
+    }
+    if case .opened(true) = outcome { return true }
+    return false
+  }
+
   private static func runtimeResult(_ layers: LoadedLayers) -> HarnessExtensionRuntimeLoadResult {
     HarnessExtensionRuntimeLoadResult(
       repositoryTarget: layers.repositoryTarget,
@@ -198,7 +244,7 @@ enum HarnessExtensionCatalogLoader {
     }
   }
 
-  /// 単発（`roles.json` → `mcp.json` → `skills/`）、続けて `excluded` 以外のプラグインを層の予算で読み、`loadsExcluded` のときだけ
+  /// 単発（`roles.json` → `mcp.json` → `hooks.json` → `skills/`）、続けて `excluded` 以外のプラグインを層の予算で読み、`loadsExcluded` のときだけ
   /// `excluded` のプラグインを独立した予算で読む。
   private static func loadLayerContents(
     _ reader: HarnessExtensionPackageReader, excluded: Set<String>, loadsExcluded: Bool

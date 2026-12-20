@@ -36,6 +36,8 @@ final class HarnessHubRegistry {
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
   /// 回復待ちの再確認が使う利用枠の取り直し口（呼び出し元 workspace の設定で組み立てる）。
   var recoveryServicesProvider: (@MainActor (UUID) -> HarnessRecoveryServices)?
+  /// 全会話で共有するフック実行器（`HarnessRuntime` が所有する）。
+  var hookRunner: HarnessHookRunner?
 
   var isShuttingDown: Bool { isTerminating || shutdownAllCount > 0 }
   var hasAnyLiveEntries: Bool { !entries.isEmpty || !orphanedStoppingHubs.isEmpty }
@@ -144,7 +146,7 @@ final class HarnessHubRegistry {
     )
     let hub = try HarnessHub.makeNew(wiredOptions)
     wireRuntimeServices(hub: hub, workspaceId: options.workspaceId)
-    return try await registerAndOpen(hub: hub, id: canonicalId) {
+    return try await registerAndOpen(hub: hub, id: canonicalId, resumed: false) {
       try await hub.startRootSession()
     }
   }
@@ -209,7 +211,7 @@ final class HarnessHubRegistry {
     )
     let hub = try HarnessHub.makeResumed(saved: saved, options: wiredOptions)
     wireRuntimeServices(hub: hub, workspaceId: options.contextWorkspaceId ?? saved.workspaceId)
-    return try await registerAndOpen(hub: hub, id: canonicalId) {
+    return try await registerAndOpen(hub: hub, id: canonicalId, resumed: true) {
       try await hub.openResumedRootSession()
     }
   }
@@ -230,6 +232,7 @@ final class HarnessHubRegistry {
   private func registerAndOpen(
     hub: HarnessHub,
     id: String,
+    resumed: Bool,
     open: () async throws -> Void
   ) async throws -> HarnessHub {
     wireFatalShutdown(hub: hub, id: id)
@@ -254,6 +257,7 @@ final class HarnessHubRegistry {
     }
     entries[id] = .active(hub)
     hub.emitRootQuotaConnectedSignalIfSupported()
+    hub.emitHook(.sessionStart(resumed: resumed), for: hub.rootSession)
     return hub
   }
 

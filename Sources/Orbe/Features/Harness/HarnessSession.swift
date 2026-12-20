@@ -50,6 +50,8 @@ protocol HarnessSessionHost: AnyObject {
     _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling
   func processRecoveryProbe(for session: HarnessSession) async
+  /// 非ブロックのライフサイクルフックを発火する。
+  func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
 }
 
 /// 単一 ACP セッション（親は常駐、子・孫は自動休止して `session/resume` で復元）。

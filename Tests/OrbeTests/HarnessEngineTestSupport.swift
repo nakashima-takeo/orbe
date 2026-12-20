@@ -11,6 +11,7 @@ final class StubHarnessContextProvider: HarnessContextProvider {
   var preferredStartRole: [String: HarnessRoleIdentity] = [:]
   var systemPromptPrefix = ""
   var mcpServers = HarnessResolvedMCPServers.empty
+  var hookSource = HarnessHookResolutionSource.none
   /// 合成を求められたセッションの立場（接続・ハンドオフの順）。
   private(set) var composedSessions: [HarnessPromptSessionContext] = []
   /// 外部 MCP サーバーの解決に渡された探索 `PATH`（接続・ハンドオフの順）。
@@ -67,6 +68,10 @@ final class StubHarnessContextProvider: HarnessContextProvider {
     let base = session.roleDefinition?.instructions ?? ""
     if systemPromptPrefix.isEmpty { return base }
     return base.isEmpty ? systemPromptPrefix : "\(systemPromptPrefix)\n\(base)"
+  }
+
+  func captureHookResolutionSource() -> HarnessHookResolutionSource {
+    hookSource
   }
 }
 

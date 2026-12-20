@@ -125,6 +125,18 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     return toolNames.contains(tool)
   }
 
+  /// フックへ渡すツール名。`claude` は `_meta` の実ツール名を優先する。
+  func resolvedHookToolName(_ call: HarnessACPToolCallInfo) -> String {
+    let candidates: [String?]
+    switch self {
+    case .claude:
+      candidates = [call.meta?["claudeCode"]?["toolName"]?.stringValue, call.name, call.title]
+    case .codex, .agy:
+      candidates = [call.name, call.title]
+    }
+    return candidates.lazy.compactMap { $0 }.first { !$0.isEmpty } ?? "tool"
+  }
+
   func extraOutput(from update: HarnessACPToolCallUpdate) -> String? {
     switch self {
     case .codex:

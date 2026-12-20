@@ -61,9 +61,12 @@ enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
   case invalidMCPURL
   case invalidMCPHeaderName(String)
   case mcpServerNameCollision(String)
+  case unsupportedHookEvent(String)
+  case invalidHookCommand
+  case unsupportedPlaceholder(String)
 }
 
-/// 拡張カタログ（プラグイン・単発のスキル・役割・MCP サーバー）とチーム共有ファイル（`CLAUDE.md`／`AGENTS.md`）の定義診断。
+/// 拡張カタログ（プラグイン・単発のスキル・役割・MCP サーバー・フック）とチーム共有ファイル（`CLAUDE.md`／`AGENTS.md`）の定義診断。
 /// 解析処理ではそのまま投げて中断に使う。
 struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
   let severity: HarnessDiagnosticSeverity
@@ -141,13 +144,14 @@ struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
   }
 }
 
-/// 診断の発生箇所。`root` は層のルート、`plugins` はプラグイン一覧、`skills`・`roles`・`mcp` は各パッケージのセクション。
+/// 診断の発生箇所。`root` は層のルート、`plugins` はプラグイン一覧、`skills`・`roles`・`mcp`・`hooks` は各パッケージのセクション。
 enum HarnessExtensionSection: String, Equatable, Sendable {
   case root
   case plugins
   case skills
   case roles
   case mcp
+  case hooks
 }
 
 /// 個々の定義に属さない層・セクション単位の診断。`plugin` が `nil` のときは単発パッケージまたは層全体。

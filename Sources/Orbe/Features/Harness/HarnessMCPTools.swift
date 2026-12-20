@@ -78,6 +78,10 @@ struct HarnessMCPToolRegistry {
   }
 
   static let listModelsToolName = "ListModels"
+  /// 自前ツールの全種（公開の有無によらない）。
+  static let allToolNames: Set<String> = [
+    "Skill", "Agent", listModelsToolName, "AskParent", "AskUserQuestion",
+  ]
 
   let toolDefinitions: [HarnessJSONValue]
   let toolNames: [String]

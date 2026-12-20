@@ -114,6 +114,16 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
     currentContext().loaded.runtime.resolveMCPServers(searchPATH: searchPATH)
   }
 
+  func captureHookResolutionSource() -> HarnessHookResolutionSource {
+    .live(
+      config: configSnapshot(),
+      userRoot: userRoot(),
+      repositoryPath: HarnessRepositoryTarget.effectivePath(
+        tabCwd: tabCwd, workspaceRootPath: workspaceRootPath),
+      workspaceId: workspaceId
+    )
+  }
+
   private func currentContext() -> ScopedContext {
     if let scopedContext { return scopedContext }
     let config = configSnapshot()

@@ -107,6 +107,8 @@ protocol HarnessContextProvider {
   /// 裸コマンドは `searchPATH`（子プロセスの実行環境の `PATH`）で解決する。
   func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers
   func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T
+  /// フックの解決元を I/O なしで捕捉する（カタログの読込は発火後に裏のスレッドで行う）。
+  func captureHookResolutionSource() -> HarnessHookResolutionSource
 }
 
 extension HarnessContextProvider {
@@ -116,6 +118,10 @@ extension HarnessContextProvider {
 
   func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T {
     try body()
+  }
+
+  func captureHookResolutionSource() -> HarnessHookResolutionSource {
+    .none
   }
 }
 

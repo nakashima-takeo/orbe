@@ -13,7 +13,6 @@ enum HarnessMCPServerFields {
     let env: [HarnessACPMCPServer.EnvEntry]
   }
 
-  static let maxArgs = 256
   static let maxEnv = 256
   static let maxHeaders = 128
 
@@ -29,13 +28,18 @@ enum HarnessMCPServerFields {
     var args: [String] = []
     var env: [HarnessACPMCPServer.EnvEntry] = []
     if let value = object["command"] {
-      record(validateCommand(value), into: &diagnostics) { command = $0 }
+      record(HarnessExtensionCommandResolver.validateText(value), into: &diagnostics) {
+        command = $0
+      }
     } else {
       HarnessExtensionDiagnostic.appendBounded(
         .error(.missingRequiredKey("command"), "必須キー「command」がありません。"), into: &diagnostics)
     }
     if let value = object["args"] {
-      record(validateArgs(value, pluginRoot: pluginRoot), into: &diagnostics) { args = $0 }
+      record(
+        HarnessExtensionCommandResolver.validateArgs(value, pluginRoot: pluginRoot),
+        into: &diagnostics
+      ) { args = $0 }
     }
     if let value = object["env"] {
       record(validateEnv(value, pluginRoot: pluginRoot), into: &diagnostics) { env = $0 }
@@ -101,44 +105,6 @@ enum HarnessMCPServerFields {
     }
   }
 
-  private static func validateCommand(
-    _ value: HarnessJSONValue
-  ) -> Result<String, HarnessExtensionDiagnostic> {
-    switch HarnessExtensionJSONDocument.plainText(value, key: "command") {
-    case .failure(let diagnostic):
-      return .failure(diagnostic)
-    case .success(let text):
-      guard !text.isEmpty else {
-        return .failure(.error(.emptyValue(key: "command"), "キー「command」は空にできません。"))
-      }
-      guard !containsControl(text) else {
-        return .failure(.error(.forbiddenCharacter, "キー「command」に制御文字は使用できません。"))
-      }
-      return .success(text)
-    }
-  }
-
-  private static func validateArgs(
-    _ value: HarnessJSONValue, pluginRoot: String
-  ) -> Result<[String], HarnessExtensionDiagnostic> {
-    guard let items = value.arrayValue else {
-      return .failure(.error(.typeMismatch(key: "args"), "キー「args」は文字列配列である必要があります。"))
-    }
-    guard items.count <= maxArgs else {
-      return .failure(.error(.tooManyItems(key: "args"), "キー「args」の要素数が上限（256 件）を超えています。"))
-    }
-    var args: [String] = []
-    for item in items {
-      switch HarnessExtensionJSONDocument.plainText(item, key: "args") {
-      case .failure(let diagnostic):
-        return .failure(diagnostic)
-      case .success(let text):
-        args.append(expandPluginRoot(text, pluginRoot: pluginRoot))
-      }
-    }
-    return .success(args)
-  }
-
   private static func validateEnv(
     _ value: HarnessJSONValue, pluginRoot: String
   ) -> Result<[HarnessACPMCPServer.EnvEntry], HarnessExtensionDiagnostic> {
@@ -161,7 +127,15 @@ enum HarnessMCPServerFields {
       case .failure(let diagnostic):
         return .failure(diagnostic)
       case .success(let text):
-        entries.append(.init(name: key, value: expandPluginRoot(text, pluginRoot: pluginRoot)))
+        if let diagnostic = HarnessExtensionCommandResolver.unsupportedPlaceholder(
+          in: text, key: "env.\(key)")
+        {
+          return .failure(diagnostic)
+        }
+        entries.append(
+          .init(
+            name: key,
+            value: HarnessExtensionCommandResolver.expandPluginRoot(text, pluginRoot: pluginRoot)))
       }
     }
     return .success(entries)
@@ -237,10 +211,5 @@ enum HarnessMCPServerFields {
 
   private static func containsControl(_ text: String) -> Bool {
     text.unicodeScalars.contains { $0.properties.generalCategory == .control }
-  }
-
-  /// 置換結果を再走査しない単一パスの置換。
-  private static func expandPluginRoot(_ text: String, pluginRoot: String) -> String {
-    text.replacingOccurrences(of: HarnessMCPManifestParser.pluginRootToken, with: pluginRoot)
   }
 }

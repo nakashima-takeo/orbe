@@ -21,6 +21,7 @@ extension HarnessSession {
     emitEffect(transcript.startTurn(), emitsLiveProgress: false)
     let turnStartCommittedCount = transcript.committed.count
     appendCommitted(.delivered(items: deliveries.map(HarnessDeliveredItem.init(from:))))
+    if isRoot { emitUserPromptSubmitHooks(deliveries, host: host) }
     host.onSessionStateChanged(self)
 
     let budget = ActiveTurnBudget(
@@ -30,6 +31,25 @@ extension HarnessSession {
       budget, prompt: HarnessMessages.formatTurnPrompt(deliveries), turnState: turnState)
     // ターンが終わった後に、そのターンのツール呼び出しの待機（モデル候補の取得など）を残さない。
     cancelPendingTurnWork()
+  }
+
+  /// 利用者の入力（通常の入力・`/<スキル>`）だけを対象にする。
+  private func emitUserPromptSubmitHooks(
+    _ deliveries: [HarnessDelivery], host: HarnessSessionHost
+  ) {
+    for delivery in deliveries {
+      switch delivery.kind {
+      case .human:
+        host.emitHook(.userPromptSubmit(prompt: delivery.text, skill: nil), for: self)
+      case .skill:
+        host.emitHook(
+          .userPromptSubmit(
+            prompt: delivery.shown, skill: HarnessMessages.skillName(ofHumanSkill: delivery)),
+          for: self)
+      case .childDone, .childFailed, .childQuestion, .fromParent, .userAnswer, .notice:
+        continue
+      }
+    }
   }
 
   /// 回復待ちから再開した配信済みターンを、`.delivered` を記録し直さずに続ける。
