@@ -34,7 +34,6 @@ extension PrCommentMarkdown {
     /// 元の字の UTF-8 と、行ごとの先頭の UTF-8 のオフセット（記法の範囲を元の字に戻す）。
     let utf8: [UInt8]
     let lineStarts: [Int]
-    let style: Style
     var blocks: [PrCommentBlock] = []
     private var frames: [Frame] = []
     /// 次に出す段に付ける箇条書きの印。
@@ -48,8 +47,7 @@ extension PrCommentMarkdown {
     /// 次の引用の番号。
     private var quotes = 0
 
-    init(source: String, style: Style = .prComment) {
-      self.style = style
+    init(source: String) {
       utf8 = Array(source.utf8)
       var starts = [0]
       for (offset, byte) in utf8.enumerated() where byte == 0x0A {
@@ -93,13 +91,11 @@ extension PrCommentMarkdown {
       case CMARK_NODE_CODE_BLOCK:
         let code = PrCommentMarkdown.literal(node)
         let body = code.hasSuffix("\n") ? String(code.dropLast()) : code
-        let suggests =
-          style.parseSuggestions
-          && PrCommentMarkdown.string(cmark_node_get_fence_info(node)) == "suggestion"
+        let suggests = PrCommentMarkdown.string(cmark_node_get_fence_info(node)) == "suggestion"
         var text = ZoneStyledText()
         text.append(
           body,
-          PrCommentMarkdown.style(style.codeFont, style.codeTextColor))
+          PrCommentMarkdown.style(Theme.Typography.editorPrThreadCode, Theme.Color.editorText))
         emit(
           PrCommentBlock(
             kind: suggests ? .suggestion(deletes: code.isEmpty) : .code, indent: context.indent,
@@ -111,7 +107,7 @@ extension PrCommentMarkdown {
         return cmark_node_first_child(node) != nil
       case CMARK_NODE_HTML_BLOCK:
         let literal = PrCommentMarkdown.literal(node)
-        let html = PrCommentMarkdown.withoutHTMLComments(
+        let html = MarkdownHTMLComments.strip(
           literal.hasSuffix("\n") ? String(literal.dropLast()) : literal)
         if !html.isEmpty { appendText(html) }
         return false
@@ -119,7 +115,7 @@ extension PrCommentMarkdown {
         var inner = context
         if inner.depth < PrCommentMarkdown.maxDepth {
           inner.quoteBars.append(PrCommentBlock.QuoteBar(x: inner.indent, quote: quotes))
-          inner.indent += style.quoteBarWidth + style.quoteGap
+          inner.indent += Theme.Layout.editorPrBodyQuoteBar + Theme.Layout.editorPrBodyQuoteGap
           inner.depth += 1
           if inner.depth == PrCommentMarkdown.maxDepth { inner.capped = inner.indent }
         }
@@ -147,14 +143,12 @@ extension PrCommentMarkdown {
       case CMARK_NODE_CODE:
         let code = PrCommentMarkdown.literal(node)
         guard !code.isEmpty, block != nil else { return false }
-        let styleIndex = block!.text.styles.count
-        mark(at: styleIndex)
-        block!.inlineCodes.insert(styleIndex)
+        mark(at: block!.text.styles.count)
         block!.text.append(
           code,
           ZoneTextStyle(
-            font: style.codeFont, color: style.inlineCodeTextColor,
-            padding: style.inlineCodePadding))
+            font: Theme.Typography.editorPrThreadCode, color: Theme.Color.accentBright,
+            padding: Theme.Layout.editorPrInlineCodePad))
         return false
       case CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK:
         add("\n")
@@ -177,7 +171,7 @@ extension PrCommentMarkdown {
         add("[^" + PrCommentMarkdown.literal(cmark_node_parent_footnote_def(node)) + "]")
         return false
       case CMARK_NODE_HTML_INLINE:
-        add(PrCommentMarkdown.withoutHTMLComments(PrCommentMarkdown.literal(node)))
+        add(MarkdownHTMLComments.strip(PrCommentMarkdown.literal(node)))
         return false
       default:
         if PrCommentMarkdown.typeName(node) == "strikethrough" {
@@ -229,7 +223,7 @@ extension PrCommentMarkdown {
     private func list(_ node: Node) -> Frame {
       var frame = Frame(node: node, context: context)
       frame.next = Int(cmark_node_get_list_start(node))
-      frame.listIndent = style.listIndent
+      frame.listIndent = Theme.Layout.editorPrBodyListIndent
       guard cmark_node_get_list_type(node) == CMARK_ORDERED_LIST else { return frame }
       // 数字の幅は字ごとに違うので、最後の番号が最も広いとは限らない。
       var child = cmark_node_first_child(node)
@@ -238,13 +232,13 @@ extension PrCommentMarkdown {
           ZoneTextLayout.width([
             ZoneTextRun(
               "\(frame.next + frame.numberWidths.count).",
-              font: style.bodyFont, color: .clear)
+              font: Theme.Typography.editorPrThreadBody, color: .clear)
           ]))
         child = cmark_node_next(item)
       }
       frame.listIndent = max(
         frame.listIndent,
-        (frame.numberWidths.max() ?? 0) + style.listMarkerGap)
+        (frame.numberWidths.max() ?? 0) + Theme.Layout.editorPrBodyListMarkerGap)
       return frame
     }
 
@@ -269,7 +263,7 @@ extension PrCommentMarkdown {
       let x: CGFloat
       if ordered {
         let width = list.numberWidths.indices.contains(index) ? list.numberWidths[index] : 0
-        x = inner.indent - style.listMarkerGap - width
+        x = inner.indent - Theme.Layout.editorPrBodyListMarkerGap - width
       } else {
         x = inner.indent - list.listIndent
       }
@@ -333,12 +327,13 @@ extension PrCommentMarkdown {
     /// 字の連なりを、今の見え方で段の後ろに足す。
     private mutating func add(_ string: String) {
       guard !string.isEmpty, block != nil else { return }
-      let font = strong > 0 ? style.strongFont : style.bodyFont
+      let font =
+        strong > 0 ? Theme.Typography.editorPrThreadBodyStrong : Theme.Typography.editorPrThreadBody
       let link = links.last.flatMap { $0 }
       let color =
         link != nil
-        ? style.linkColor
-        : context.quoted ? style.quotedTextColor : style.textColor
+        ? Theme.Color.accentBright
+        : context.quoted ? Theme.Color.editorMuted : Theme.Color.editorText
       mark(at: block!.text.styles.count)
       block!.text.append(
         string, PrCommentMarkdown.style(emphasis > 0 ? PrCommentMarkdown.italic(font) : font, color)

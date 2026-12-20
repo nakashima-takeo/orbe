@@ -65,6 +65,8 @@ enum MarkGlyphKind: Equatable {
   case search
   /// 更新（矢印付きの円弧）。viewBox 12×12。
   case refresh
+  /// コピー（重なった 2 枚の紙）。viewBox 16×16。
+  case copy
 
   fileprivate var box: CGSize {
     switch self {
@@ -78,7 +80,7 @@ enum MarkGlyphKind: Equatable {
       .refresh:
       CGSize(width: 12, height: 12)
     case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .folder,
-      .gear, .history:
+      .gear, .history, .copy:
       CGSize(width: 16, height: 16)
     }
   }
@@ -92,7 +94,7 @@ enum MarkGlyphKind: Equatable {
     case .refresh: 1.1
     case .plus, .branch, .terminal, .issue: 1.5
     case .list, .remote, .pullRequest, .trash, .repository, .folder, .chevronLeft, .chevronRight,
-      .chevronDown, .gear, .history:
+      .chevronDown, .gear, .history, .copy:
       1.4
     }
   }
@@ -142,7 +144,7 @@ enum MarkGlyphKind: Equatable {
     case .chevronDown:
       return [[p(2.5, 4.5), p(6, 8), p(9.5, 4.5)]]
     case .warning, .errorCircle, .branch, .issue, .pullRequest, .folder, .gear, .history, .search,
-      .refresh:
+      .refresh, .copy:
       return []
     }
   }
@@ -193,6 +195,8 @@ enum MarkGlyphKind: Equatable {
       Self.addSearch(to: &path, scale: k)
     case .refresh:
       Self.addRefresh(to: &path, scale: k)
+    case .copy:
+      Self.addCopy(to: &path, scale: k)
     default:
       for line in strokes {
         guard let first = line.first else { continue }
@@ -250,6 +254,21 @@ enum MarkGlyphKind: Equatable {
     path.move(to: CGPoint(x: 9.75 * k, y: 2.4 * k))
     path.addLine(to: CGPoint(x: 9.75 * k, y: 4.2 * k))
     path.addLine(to: CGPoint(x: 7.95 * k, y: 4.2 * k))
+  }
+
+  private static func addCopy(to path: inout Path, scale k: CGFloat) {
+    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+    path.addRoundedRect(
+      in: CGRect(x: 5.5 * k, y: 5.5 * k, width: 8 * k, height: 8 * k),
+      cornerSize: CGSize(width: 1.5 * k, height: 1.5 * k))
+    path.move(to: p(10.5, 5.5))
+    path.addLine(to: p(10.5, 3.5))
+    path.addQuadCurve(to: p(9.5, 2.5), control: p(10.5, 2.5))
+    path.addLine(to: p(3.5, 2.5))
+    path.addQuadCurve(to: p(2.5, 3.5), control: p(2.5, 2.5))
+    path.addLine(to: p(2.5, 9.5))
+    path.addQuadCurve(to: p(3.5, 10.5), control: p(2.5, 10.5))
+    path.addLine(to: p(5.5, 10.5))
   }
 
   private static func gearPath(scale k: CGFloat) -> Path {

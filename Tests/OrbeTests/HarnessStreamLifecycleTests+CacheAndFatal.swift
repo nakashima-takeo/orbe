@@ -144,7 +144,7 @@ extension HarnessStreamLifecycleTests {
     else {
       return XCTFail("進行中メッセージが表示列へ反映される")
     }
-    XCTAssertEqual(pendingBlocks.first?.text.string, "streaming-270")
+    XCTAssertEqual(pendingBlocks.first?.plainText, "streaming-270")
 
     var rebuiltCommittedMd = false
     _ = model.committedMarkdownCache.value(for: committedText) {
