@@ -69,6 +69,13 @@ final class HarnessHub: HarnessSessionHost {
   var rootExhaustedStopBanner: HarnessFallbackExhaustedDetail?
   var lastRecoveryWaitGeneration: UInt64 = 0
   var approvalPolicySwitchWaiters: [CheckedContinuation<Void, Never>] = []
+  /// `Allow all` から厳しい承認ポリシーへの切替が終わるのを待つ許可要求（取消で個別に起こす）。
+  var stricteningPermissionWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+  /// 実行中の `PermissionRequest` フックの取消口。
+  var activePermissionHooks: [UUID: ActivePermissionHook] = [:]
+  var didEmitSessionEnd = false
+  /// アプリ全体で 1 つのフック実行器（会話レジストリが結線する。`nil` はフックを発火しない）。
+  var hookRunner: HarnessHookRunner?
 
   private(set) var title: String
   private(set) var updatedAt: Date

@@ -1,0 +1,116 @@
+import Foundation
+
+/// フックの検証用コマンド。
+///
+/// - `!tool-raw <id> <status> <title> <rawInputJSON> <rawOutputJSON>`: `rawInput` 付きの `tool_call` に続けて、
+///   `status`（`completed` / `failed`）と `rawOutput` 付きの `tool_call_update` を送る。
+/// - `!tool-raw-delayed <id> <title> <rawOutputJSON>`: 完了の `tool_call_update` の後に、`rawOutput` だけの
+///   `tool_call_update` を遅れて送る。
+/// - `!permission-custom <optionsJSON> [title] [rawInputJSON]`: 選択肢を指定して許可を要求する。
+/// - `!permission-cancel [delayMs] [title]`: 許可を要求し、`delayMs`（既定 0）後に `$/cancel_request` を送る。
+///
+/// `title` と JSON（末尾以外）は空白を含まない 1 語で書く。結果は `permission: <optionId|cancelled>` で返す。
+func runHookScriptCommand(
+  _ command: String, rest: String, server: FakeACPServer, sessionId: String
+) {
+  switch command {
+  case "!tool-raw":
+    handleToolRaw(server: server, sessionId: sessionId, rest: rest)
+  case "!tool-raw-delayed":
+    handleToolRawDelayed(server: server, sessionId: sessionId, rest: rest)
+  case "!permission-custom":
+    handlePermissionCustom(server: server, sessionId: sessionId, rest: rest)
+  case "!permission-cancel":
+    handlePermissionCancel(server: server, sessionId: sessionId, rest: rest)
+  default:
+    break
+  }
+}
+
+private func handleToolRaw(server: FakeACPServer, sessionId: String, rest: String) {
+  let (id, afterId) = splitHeadAndTail(rest)
+  let (status, afterStatus) = splitHeadAndTail(afterId)
+  let (title, afterTitle) = splitHeadAndTail(afterStatus)
+  let (rawInput, rawOutput) = splitHeadAndTail(afterTitle)
+  guard !id.isEmpty else { return }
+  var call: [String: Any] = [
+    "sessionUpdate": "tool_call", "toolCallId": id, "title": title, "kind": "execute",
+    "status": "in_progress",
+  ]
+  call["rawInput"] = decodeJSONValue(rawInput)
+  server.sendUpdate(sessionId: sessionId, update: call)
+  var update: [String: Any] = ["sessionUpdate": "tool_call_update", "toolCallId": id]
+  update["status"] = status.isEmpty ? "completed" : status
+  update["rawOutput"] = decodeJSONValue(rawOutput)
+  server.sendUpdate(sessionId: sessionId, update: update)
+}
+
+private func handleToolRawDelayed(server: FakeACPServer, sessionId: String, rest: String) {
+  let (id, afterId) = splitHeadAndTail(rest)
+  let (title, rawOutput) = splitHeadAndTail(afterId)
+  guard !id.isEmpty else { return }
+  server.sendUpdate(
+    sessionId: sessionId,
+    update: [
+      "sessionUpdate": "tool_call", "toolCallId": id, "title": title, "kind": "execute",
+      "status": "in_progress",
+    ])
+  server.sendUpdate(
+    sessionId: sessionId,
+    update: ["sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed"])
+  var late: [String: Any] = ["sessionUpdate": "tool_call_update", "toolCallId": id]
+  late["rawOutput"] = decodeJSONValue(rawOutput)
+  server.sendUpdate(sessionId: sessionId, update: late)
+}
+
+private func handlePermissionCustom(server: FakeACPServer, sessionId: String, rest: String) {
+  let (optionsJSON, afterOptions) = splitHeadAndTail(rest)
+  let (title, rawInput) = splitHeadAndTail(afterOptions)
+  var toolCall: [String: Any] = [
+    "toolCallId": UUID().uuidString, "title": title.isEmpty ? "run command" : title,
+    "kind": "execute",
+  ]
+  toolCall["rawInput"] = decodeJSONValue(rawInput)
+  let response = server.sendClientRequest(
+    method: "session/request_permission",
+    params: [
+      "sessionId": sessionId, "toolCall": toolCall,
+      "options": decodeJSONValue(optionsJSON) ?? [],
+    ])
+  emitChunk(
+    server: server, sessionId: sessionId, kind: "agent_message_chunk",
+    text: "permission: \(extractPermissionOutcome(response))")
+}
+
+private func handlePermissionCancel(server: FakeACPServer, sessionId: String, rest: String) {
+  let (delayText, title) = splitHeadAndTail(rest)
+  let delay = Double(delayText).map { $0 / 1000 } ?? 0
+  let response = server.sendClientRequest(
+    method: "session/request_permission",
+    params: [
+      "sessionId": sessionId,
+      "toolCall": [
+        "toolCallId": UUID().uuidString, "title": title.isEmpty ? "run command" : title,
+        "kind": "execute",
+      ],
+      "options": [
+        ["optionId": "allow", "name": "Allow", "kind": "allow_once"],
+        ["optionId": "reject", "name": "Reject", "kind": "reject_once"],
+      ],
+    ]
+  ) { requestId in
+    DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+      server.send([
+        "jsonrpc": "2.0", "method": "$/cancel_request", "params": ["requestId": requestId],
+      ])
+    }
+  }
+  emitChunk(
+    server: server, sessionId: sessionId, kind: "agent_message_chunk",
+    text: "permission: \(extractPermissionOutcome(response))")
+}
+
+private func decodeJSONValue(_ text: String) -> Any? {
+  guard !text.isEmpty else { return nil }
+  return try? JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])
+}

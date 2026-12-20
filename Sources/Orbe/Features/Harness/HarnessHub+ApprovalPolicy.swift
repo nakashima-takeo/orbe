@@ -319,6 +319,9 @@ extension HarnessHub {
         drainedToResume = drainPermissionsInBatch(excludingSessionIds: quiescingSubtree)
       }
     }
+    if context.newPolicy == .never {
+      cancelPermissionHooks { !quiescingSubtree.contains($0) }
+    }
 
     let pendingIsolation = prepareChildIsolationSync(
       childOutcomes.failed.map { ($0.session, $0.reason) })

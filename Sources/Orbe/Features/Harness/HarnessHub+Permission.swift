@@ -1,7 +1,20 @@
 import Foundation
 
-/// ACP の権限要求の裁定（自前ツール・承認ポリシーによる自動許可と、利用者への問い合わせ）。
+/// ACP の許可要求の裁定（自前ツール・承認ポリシー・`PermissionRequest` フックによる自動裁定と、利用者への問い合わせ）。
 extension HarnessHub {
+  /// 要求を受けた時点のターンと接続（再評価のたびに、同じターン・接続のままかを確かめる）。
+  private struct PermissionOrigin {
+    let turn: HarnessTurnState?
+    let connectionToken: UInt64
+  }
+
+  private struct PermissionSubject {
+    let request: HarnessACPPermissionRequest
+    let merged: HarnessACPToolCallInfo
+    let fallbackTitle: String?
+    let historyTitle: String
+  }
+
   func handlePermission(
     _ request: HarnessACPPermissionRequest,
     for session: HarnessSession
@@ -19,7 +32,7 @@ extension HarnessHub {
         toolNames: session.currentTranscriptExcludedTools,
         allowUnspecifiedTool: false
       )
-    let isAutoApproveSelfTool =
+    let isSelfTool =
       isExcludedSelfTool
       || session.kind.isPermissionOfServer(
         request,
@@ -28,40 +41,114 @@ extension HarnessHub {
         toolNames: session.currentExposedTools,
         allowUnspecifiedTool: true
       )
-
-    let historyTitle = HarnessTranscript.resolvedToolTitle(
-      merged: merged, fallbackTitle: fallbackTitle)
+    let subject = PermissionSubject(
+      request: request, merged: merged, fallbackTitle: fallbackTitle,
+      historyTitle: HarnessTranscript.resolvedToolTitle(
+        merged: merged, fallbackTitle: fallbackTitle))
     if isExcludedSelfTool {
       session.emitEffect(
         session.transcript.markHarnessCall(request.toolCall.toolCallId, merged: merged)
       )
     }
-    if isAutoApproveSelfTool {
+    if isSelfTool {
       if let autoOption = request.options.first(where: { $0.kind == .allowOnce }) {
-        session.appendCommitted(.autoApproved(title: historyTitle))
+        session.appendCommitted(.autoApproved(title: subject.historyTitle))
         return .selected(optionId: autoOption.optionId)
       }
+    } else {
+      let origin = PermissionOrigin(turn: session.turn, connectionToken: session.connectionToken)
+      if let decided = await decideAutomatically(subject, for: session, origin: origin) {
+        return decided
+      }
     }
-    let isStricteningFromNever = approvalPolicySwitchTarget.map { $0 != .never } ?? false
-    if approvalPolicy == .never, !isStricteningFromNever,
-      let autoOption = Self.selectAutoApproveOption(from: request.options)
-    {
-      session.appendCommitted(.autoApproved(title: historyTitle))
-      return .selected(optionId: autoOption.optionId)
-    }
+    return await enqueuePermissionInquiry(subject, for: session)
+  }
 
-    let previewOptions = HarnessTextSanitizer.sanitizePermissionOptions(request.options)
+  /// 承認ポリシーとフックで裁定する。`nil` は利用者への問い合わせ。フックの評価中に承認ポリシーが変わった・評価が
+  /// 取り消されたときは、その結果を捨てて最新の状態で評価し直す。
+  private func decideAutomatically(
+    _ subject: PermissionSubject, for session: HarnessSession, origin: PermissionOrigin
+  ) async -> HarnessACPPermissionOutcome? {
+    let payload = HarnessHookPermissionPayload(
+      tool: HarnessHookToolPayload(
+        call: subject.merged, kind: session.kind, title: subject.historyTitle),
+      options: subject.request.options)
+    while true {
+      guard isPermissionAlive(session, origin: origin) else { return .cancelled }
+      if isStricteningFromNever {
+        await waitForStricteningSwitch()
+        continue
+      }
+      if approvalPolicy == .never {
+        guard let option = Self.selectAutoApproveOption(from: subject.request.options) else {
+          return nil
+        }
+        session.appendCommitted(.autoApproved(title: subject.historyTitle))
+        return .selected(optionId: option.optionId)
+      }
+      let evaluation = await evaluatePermissionHooks(payload, for: session)
+      guard isPermissionAlive(session, origin: origin) else { return .cancelled }
+      switch evaluation {
+      case .terminating:
+        return .cancelled
+      case .cancelled:
+        continue
+      case .decided:
+        if approvalPolicy == .never { continue }
+      }
+      return selectHookDecision(evaluation, subject: subject, for: session)
+    }
+  }
+
+  private func selectHookDecision(
+    _ evaluation: HarnessHookPermissionEvaluation, subject: PermissionSubject,
+    for session: HarnessSession
+  ) -> HarnessACPPermissionOutcome? {
+    switch evaluation {
+    case .decided(.allow):
+      guard let option = subject.request.options.first(where: { $0.kind == .allowOnce }) else {
+        return nil
+      }
+      session.appendCommitted(.autoApproved(title: subject.historyTitle))
+      return .selected(optionId: option.optionId)
+    case .decided(.deny):
+      guard let option = subject.request.options.first(where: { $0.kind == .rejectOnce }) else {
+        return nil
+      }
+      return .selected(optionId: option.optionId)
+    case .decided(.delegate), .cancelled, .terminating:
+      return nil
+    }
+  }
+
+  private func isPermissionAlive(_ session: HarnessSession, origin: PermissionOrigin) -> Bool {
+    !closing
+      && !(hookRunner?.isTerminating ?? false)
+      && session.acceptsTools
+      && session.turn === origin.turn
+      && session.connectionToken == origin.connectionToken
+      && session.process == .ready
+      && session.connection?.hasExited == false
+      && !Task.isCancelled
+  }
+
+  private func enqueuePermissionInquiry(
+    _ subject: PermissionSubject, for session: HarnessSession
+  ) async -> HarnessACPPermissionOutcome {
+    let merged = subject.merged
+    let previewOptions = HarnessTextSanitizer.sanitizePermissionOptions(subject.request.options)
     let previewContent = HarnessTextSanitizer.sanitizePermissionContent(merged.content)
     let previewInput = HarnessTextSanitizer.formatPermissionRawInput(merged.rawInput)
     let inquiry = HarnessPermissionInquiry(
-      toolCallId: request.toolCall.toolCallId,
-      title: HarnessTranscript.resolvedApprovalTitle(merged: merged, fallbackTitle: fallbackTitle),
+      toolCallId: subject.request.toolCall.toolCallId,
+      title: HarnessTranscript.resolvedApprovalTitle(
+        merged: merged, fallbackTitle: subject.fallbackTitle),
       kind: merged.kind, options: previewOptions, content: previewContent.items,
       contentTruncated: previewContent.truncated, rawInput: previewInput.text,
       rawInputTruncated: previewInput.truncated
     )
     return await inquiryQueue.enqueuePermission(
-      sessionId: session.id, inquiry: inquiry, historyTitle: historyTitle
+      sessionId: session.id, inquiry: inquiry, historyTitle: subject.historyTitle
     ) { [weak self] in
       guard let self, !self.closing else { return }
       self.notify(.inquiriesChanged)

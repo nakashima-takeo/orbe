@@ -13,6 +13,8 @@ final class HarnessRuntime {
   nonisolated let usageStore: HarnessUsageStore
   /// 未接続の CLI のモデル候補取得（アプリ全体で共有）。
   nonisolated let modelProbeStore: HarnessModelProbeStore
+  /// 全会話のライフサイクルフックの実行器（アプリ全体で 1 つ）。
+  let hookRunner: HarnessHookRunner
   /// workspace の実効設定（workspace が無ければグローバル）。`ListModels` を呼び出し元の設定で動かす。
   var effectiveSettingsForWorkspace: @MainActor (UUID) -> EffectiveSettings = { _ in
     EffectiveSettings(SettingsLayer())
@@ -34,7 +36,8 @@ final class HarnessRuntime {
     adapterManager: HarnessAdapterManager,
     adapterCoordinator: HarnessAdapterCoordinator? = nil,
     usageStore: HarnessUsageStore? = nil,
-    modelProbeStore: HarnessModelProbeStore? = nil
+    modelProbeStore: HarnessModelProbeStore? = nil,
+    hookRunner: HarnessHookRunner? = nil
   ) {
     self.conversationStore = conversationStore
     self.configStore = configStore
@@ -51,6 +54,8 @@ final class HarnessRuntime {
       modelProbeStore
       ?? HarnessModelProbeStore(
         provider: HarnessModelProbeProviderFactory.make(adapterResolver: adapterResolver))
+    self.hookRunner = hookRunner ?? HarnessHookRunner()
+    hubRegistry.hookRunner = self.hookRunner
     wireUsageStore()
     wireModelProbeStore()
     wireFallbackPolicy()
@@ -220,7 +225,7 @@ final class HarnessRuntime {
   var needsDeferredShutdown: Bool {
     hubRegistry.hasAnyLiveEntries || adapterManager.hasActiveTasks
       || adapterCoordinator.hasPendingWork || usageStore.hasActiveProbes
-      || modelProbeStore.hasActiveProbes
+      || modelProbeStore.hasActiveProbes || hookRunner.hasActiveRuns
   }
 
   func modelCatalog(
@@ -263,6 +268,7 @@ final class HarnessRuntime {
     adapterCoordinator.cancelAll()
     usageStore.markTerminating()
     modelProbeStore.markTerminating()
+    hookRunner.markTerminating()
   }
 
   @discardableResult
@@ -272,12 +278,14 @@ final class HarnessRuntime {
     let coordinator = adapterCoordinator
     let usageStore = self.usageStore
     let modelProbeStore = self.modelProbeStore
+    let hookRunner = self.hookRunner
     return Task { @MainActor in
       await withTaskGroup(of: Void.self) { group in
         group.addTask { await hubTask.value }
         group.addTask { @MainActor in await coordinator.cancelAllAndWait() }
         group.addTask { @MainActor in await usageStore.cancelAllAndWait() }
         group.addTask { @MainActor in await modelProbeStore.cancelAllAndWait() }
+        group.addTask { @MainActor in await hookRunner.cancelAllAndWait() }
       }
     }
   }
@@ -291,7 +299,9 @@ final class HarnessRuntime {
     conversationStore.close()
     configStore.close()
   }
+}
 
+extension HarnessRuntime {
   /// `ListModels` の応答。対象 CLI のモデル候補（`refresh` なら全件、そうでなければ未取得の CLI だけ）と
   /// 利用枠（`refresh` なら強制、そうでなければ期限切れのみ）を並行して取り直してから組み立てる。
   /// CLI ごとの取得失敗は全体を落とさず、その CLI の `fetchError` に収める。

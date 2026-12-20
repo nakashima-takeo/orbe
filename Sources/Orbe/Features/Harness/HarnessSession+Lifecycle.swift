@@ -272,6 +272,10 @@ extension HarnessSession {
     }
     host.onSessionConnected(self, modelChoice: choice)
     publishConnectedQuota(conn, host: host)
+    // 親の会話開始・再開はレジストリが登録確定時に発火する。
+    if !isRoot, !resumed {
+      host.emitHook(.sessionStart(resumed: false), for: self)
+    }
     succeedOpen()
     host.onSessionStateChanged(self)
   }
