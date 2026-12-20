@@ -6,12 +6,12 @@ import XCTest
 @testable import Orbe
 
 /// 実 `HarnessHub` + `HarnessTabBody` + `HarnessStreamModel` 結合で、
-/// 非表示子の無変化チャンク抑止・ツール切替時の Observation 隔離更新・表示中セッションの思考抜粋 1 行目追随を守る。
+/// 非表示子の無変化チャンクや親表示へ影響しないツール切替での不要再評価抑止と、表示中セッションの思考抜粋 1 行目追随を守る。
 extension HarnessLiveStateTests {
   /// 実 `HarnessHub` + `HarnessTabBody` + `HarnessStreamModel` 結合で、非表示子の無変化チャンクや
   /// 親画面の表示に影響しないツール切替ではすべての公開プロパティへ更新通知が発火せず、
   /// 進捗のみ内部保持して `inspectSession` 切替時に最新ツールへ即追随することを守る。
-  func testStreamModelUpdatesLiveActivityFromHiddenChildWithoutRebuildingCommitted() throws {
+  func testStreamModelSuppressesHiddenChildToolUpdatesUntilInspectSwitch() throws {
     let dir = TestScratch.caseDir
     let gateOut = dir.appendingPathComponent("stream-child-out").path
     let gateTool2 = dir.appendingPathComponent("stream-child-tool2").path
@@ -195,8 +195,12 @@ extension HarnessLiveStateTests {
     XCTAssertEqual(stream.activeDisplayedSessionId, "s1")
     XCTAssertTrue(stream.liveActivity.showsInline)
 
+    let finishLive = trackObservation { _ = stream.liveActivity }
     FileManager.default.createFile(atPath: gateDone, contents: Data())
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
+    XCTAssertTrue(
+      finishLive.get(),
+      "対照: 親画面の進行中表示が実際に変化する子完了遷移では liveActivity へ Observation 通知が発火する")
     XCTAssertEqual(stream.liveActivity.displayedPhase, .completed)
     XCTAssertEqual(stream.liveActivity.mode, .hidden)
     XCTAssertFalse(stream.liveActivity.showsInline, "ライブ表示が消えればストリーム末尾進行中行も畳む")

@@ -171,8 +171,8 @@ extension HarnessLiveStateTests {
   }
 
   /// `.waitingChild` 時は「全子孫の能動実行 ∪ `waits` 直下子のうち稼働系 5 状態」を重複排除し、
-  /// `seq` 昇順に整列する（組保留の完了子は稼働一覧へ含めない）。
-  func testLiveActivityWaitingChildrenCollectsDescendantsAndSortsWorkingFirst() {
+  /// `seq` 昇順に整列する（組保留の完了子や非稼働の待ち・失敗子は稼働一覧へ含めない）。
+  func testLiveActivityWaitingChildrenCollectsWorkingDescendantsAndActiveWaitsOnly() {
     let tParent = Date(timeIntervalSince1970: 500)
     let s1 = makeSummary(id: "s1", seq: 1, parentId: nil, state: .waitingChild)
     let s2DoneHeld = makeSummary(id: "s2", seq: 2, parentId: "s1", role: "a", state: .done)
@@ -181,13 +181,23 @@ extension HarnessLiveStateTests {
     let s4GrandWorking = makeSummary(
       id: "s4", seq: 4, parentId: "s3", role: "c", state: .working)
     let s5Working = makeSummary(id: "s5", seq: 5, parentId: "s1", role: "d", state: .working)
-    let s6UnrelatedDone = makeSummary(id: "s6", seq: 6, parentId: "s1", role: "e", state: .done)
+    let s6WaitingParent = makeSummary(
+      id: "s6", seq: 6, parentId: "s1", role: "e", state: .waitingParent)
+    let s7Permission = makeSummary(id: "s7", seq: 7, parentId: "s1", role: "f", state: .permission)
+    let s8Failed = makeSummary(id: "s8", seq: 8, parentId: "s1", role: "g", state: .failed)
+    let s9UnrelatedDone = makeSummary(id: "s9", seq: 9, parentId: "s1", role: "h", state: .done)
 
     let activity = HarnessStreamLiveActivity.derive(
       .init(
         isLive: true, activeDisplayedSessionId: "s1",
-        sessions: [s6UnrelatedDone, s5Working, s4GrandWorking, s3WaitingChild, s2DoneHeld, s1],
-        inquiries: [], displayedWaits: [.child("s2"), .child("s3"), .child("s5")],
+        sessions: [
+          s9UnrelatedDone, s8Failed, s7Permission, s6WaitingParent, s5Working, s4GrandWorking,
+          s3WaitingChild, s2DoneHeld, s1,
+        ],
+        inquiries: [],
+        displayedWaits: [
+          .child("s2"), .child("s3"), .child("s5"), .child("s6"), .child("s7"), .child("s8"),
+        ],
         liveProgressById: [
           "s1": HarnessSessionLiveProgress(
             sessionId: "s1", phase: .waitingChild, tool: nil, turnStartedAt: tParent),
@@ -201,8 +211,9 @@ extension HarnessLiveStateTests {
       return XCTFail("waitingChild 時は .waitingChildren になる")
     }
     XCTAssertEqual(startedAt, tParent)
-    // 稼働系（s3: waitingChild, s4: working 孫, s5: working）のみ seq 昇順。組保留の完了子 s2 と無関係な s6 は除外。
-    XCTAssertEqual(children.map(\.id), ["s3", "s4", "s5"])
+    // 稼働系（s3: waitingChild, s4: working 孫, s5: working, s6: waitingParent）のみ seq 昇順。
+    // 組保留の完了子 s2・非稼働 waits（s7: permission, s8: failed）・無関係 s9 は除外。
+    XCTAssertEqual(children.map(\.id), ["s3", "s4", "s5", "s6"])
   }
 
   /// 閲覧中セッションの `liveProgress` が非能動の瞬間でも、`backgroundWorking` へ自分自身を含めないことを守る。

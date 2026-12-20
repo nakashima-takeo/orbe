@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 import XCTest
 
@@ -86,6 +87,8 @@ extension HarnessComposerCardTests {
     let chipRoot = HarnessLiveSessionRef(id: "s1", isRoot: true, role: nil)
     let longDirtyRole = "\u{1B}[31m" + String(repeating: "あ", count: 35) + "\u{202E}"
     let chipLongChild = HarnessLiveSessionRef(id: "s2", isRoot: false, role: longDirtyRole)
+    let chipRoleless = HarnessLiveSessionRef(id: "s3", isRoot: false, role: nil)
+    let chipCoder = HarnessLiveSessionRef(id: "s4", isRoot: false, role: "coder")
 
     let emptyWaiting = HarnessLiveStatusPresentation.make(
       from: .init(
@@ -95,18 +98,42 @@ extension HarnessComposerCardTests {
     XCTAssertNil(emptyWaiting?.detail)
     XCTAssertNil(emptyWaiting?.backgroundTarget)
 
+    let multiWaiting = HarnessLiveStatusPresentation.make(
+      from: .init(
+        mode: .waitingChildren(
+          children: [chipRoot, chipRoleless, chipCoder], startedAt: startedAt),
+        displayedPhase: .waitingChild),
+      localization: ja)
+    XCTAssertEqual(multiWaiting?.phaseKey, .harnessLivePhaseWaitingChildren)
+    XCTAssertEqual(multiWaiting?.detail, "メイン · s3 · coder")
+    XCTAssertEqual(multiWaiting?.detailIsMono, false)
+    XCTAssertEqual(multiWaiting?.startedAt, startedAt)
+    XCTAssertNil(multiWaiting?.backgroundTarget)
+
+    let emptyBg = HarnessLiveStatusPresentation.make(
+      from: .init(
+        mode: .backgroundWorking(sessions: [], startedAt: startedAt), displayedPhase: .idle),
+      localization: ja)
+    XCTAssertEqual(emptyBg?.phaseKey, .harnessLivePhaseBackgroundWorking)
+    XCTAssertNil(emptyBg?.detail)
+    XCTAssertNil(emptyBg?.backgroundTarget)
+
     let bgLongFirst = HarnessLiveStatusPresentation.make(
       from: .init(
         mode: .backgroundWorking(sessions: [chipLongChild, chipRoot], startedAt: startedAt),
         displayedPhase: .idle),
       localization: ja)
+    let expectedShortName = String(repeating: "あ", count: 28)
     XCTAssertEqual(bgLongFirst?.phaseKey, .harnessLivePhaseBackgroundWorking)
     XCTAssertEqual(bgLongFirst?.backgroundTarget?.id, "s2")
     XCTAssertEqual(bgLongFirst?.backgroundTarget?.isRoot, false)
-    let shortName = bgLongFirst?.backgroundTarget?.shortName ?? ""
-    XCTAssertFalse(shortName.contains("\u{1B}"), "遷移ボタン短縮名から制御文字を除く")
-    XCTAssertFalse(shortName.contains("\u{202E}"), "遷移ボタン短縮名から Bidi 制御文字を除く")
-    XCTAssertLessThanOrEqual(shortName.unicodeScalars.count, 29, "28 文字上限＋省略記号へ収める")
+    XCTAssertEqual(
+      bgLongFirst?.backgroundTarget?.shortName, expectedShortName,
+      "遷移ボタン短縮名は ANSI/Bidi 除去かつ 28 スカラ上限へ厳密に収める")
+    XCTAssertEqual(
+      bgLongFirst?.detail, "\(String(repeating: "あ", count: 35)) · メイン",
+      "裏稼働の詳細は無害化済みセッション短縮名を中黒で連結する")
+    XCTAssertEqual(bgLongFirst?.detailIsMono, false)
     XCTAssertNil(HarnessLiveStatusPresentation.make(from: .hidden, localization: ja))
   }
 
@@ -129,13 +156,20 @@ extension HarnessComposerCardTests {
     model.updateNearBottom(true, in: "s1")
     XCTAssertFalse(model.showsComposerLiveStatus, "最下部閲覧中はコンポーザー上段 1 行を出さない")
     // 下端ピン有効のまま確認カードでスクロール領域が縮小し isNearBottom == false になっていた場合、
-    // 確認カード解消時は非アニメーション下端追従前に古い false をリセットしてチラつかせない。
+    // 確認カード解消時は非アニメーション下端追従前に古い false をリセットして途中 1 フレームもチラつかせない。
     model.updateNearBottom(false, in: "s1")
     model.inquiries = [Self.permissionInquiry()]
     model.syncRuntimeSnapshot()
     XCTAssertFalse(model.showsComposerLiveStatus, "確認カード展開中は常に非表示")
+    let flippedDuringResolve = LockedBox(false)
+    withObservationTracking {
+      _ = model.showsComposerLiveStatus
+    } onChange: {
+      flippedDuringResolve.set(true)
+    }
     model.inquiries = []
     model.syncRuntimeSnapshot()
+    XCTAssertFalse(flippedDuringResolve.get(), "下端ピン有効時の確認カード解消で途中 1 フレームも true にしない")
     XCTAssertFalse(model.showsComposerLiveStatus, "下端ピン有効時の確認カード解消で一瞬チラつかせない")
     XCTAssertEqual(
       model.sessionStates["s1"]?.scrollRequest?.targetId, HarnessSessionStreamView.bottomAnchorId)
@@ -153,6 +187,10 @@ extension HarnessComposerCardTests {
     model.updateNearBottom(true, in: "s1")
     XCTAssertFalse(model.showsComposerLiveStatus, "最下部復帰で消える")
 
+    assertBackgroundAndHiddenLiveStatusVisibility(on: model)
+  }
+
+  private func assertBackgroundAndHiddenLiveStatusVisibility(on model: HarnessStreamModel) {
     // 非稼働子 s2 を閲覧中に親 s1 が裏稼働: スクロール位置（未計測/最下部/離脱）を問わず常時表示、確認カード展開中のみ非表示。
     model.inspectSession("s2")
     XCTAssertTrue(model.liveActivity.isBackgroundWorking)

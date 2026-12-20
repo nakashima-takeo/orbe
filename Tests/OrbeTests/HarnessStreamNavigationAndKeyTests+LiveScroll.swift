@@ -33,6 +33,7 @@ extension HarnessStreamNavigationAndKeyTests {
     defer { window.contentView = nil }
 
     // 1. 最下部到達時はコンポーザー上段の進行中行は非表示。
+    model.updateBottomPin(true, in: "s1")
     model.requestScroll(
       to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
     pumpMain(
@@ -45,6 +46,8 @@ extension HarnessStreamNavigationAndKeyTests {
       timeout: Support.timeout, "最下部へ到達する")
     nextTurn()
     flush(window)
+    nextTurn()
+    XCTAssertTrue(tracker.isPinnedToBottom, "前提: 下端ピン有効状態から上スクロール離脱を検証する")
     XCTAssertFalse(model.showsComposerLiveStatus, "最下部表示中はコンポーザー上段の進行中行を出さない")
 
     // 2. 手動で十分上へスクロールして離脱するとコンポーザー上段の進行中行が現れる。
@@ -164,11 +167,22 @@ extension HarnessStreamNavigationAndKeyTests {
       to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
     let (shortWindow, _) = try mountStreamScrollWindow(model: shortModel)
     defer { shortWindow.contentView = nil }
+    pumpMain(
+      until: {
+        shortWindow.contentView?.layoutSubtreeIfNeeded()
+        return shortModel.sessionStates["s1"]?.scrollRequest == nil
+          && shortModel.scrollTracker(for: "s1").isNearBottom == true
+      },
+      timeout: Support.timeout, "短いストリームで初回追従要求が消費され下端到達が計測される")
     nextTurn()
     flush(shortWindow)
+    nextTurn()
     XCTAssertFalse(
       shortModel.showsComposerLiveStatus,
       "1 画面未満の短いストリームで初回追従直後にコンポーザー上段が誤表示されない")
+    XCTAssertTrue(
+      shortModel.scrollTracker(for: "s1").isPinnedToBottom,
+      "1 画面未満の短いストリームは初回下端内のため下端ピンを維持する")
   }
 
   private func assertLiveInlineAppearAndLogExpand(
@@ -201,13 +215,12 @@ extension HarnessStreamNavigationAndKeyTests {
       },
       timeout: Support.timeout, "非稼働状態で最下部ピンを確立する")
 
+    XCTAssertFalse(liveModel.showsComposerLiveStatus, "前提: 出現追従前はコンポーザー上段が非表示")
     let flippedToShown = LockedBox(false)
     withObservationTracking {
       _ = liveModel.showsComposerLiveStatus
     } onChange: {
-      Task { @MainActor in
-        if liveModel.showsComposerLiveStatus { flippedToShown.set(true) }
-      }
+      flippedToShown.set(true)
     }
     liveModel.applyLiveActivity(
       HarnessStreamLiveActivity(
@@ -219,31 +232,50 @@ extension HarnessStreamNavigationAndKeyTests {
         return liveModel.sessionStates["s1"]?.scrollRequest == nil && self.isAtBottom(liveScroll)
       },
       timeout: Support.timeout, "末尾進行中行の出現に伴って最下端へ追従する")
-    nextTurn()
     flush(liveWindow)
+    nextTurn()
     XCTAssertTrue(isAtBottom(liveScroll))
+    let docHeight = try XCTUnwrap(liveScroll.documentView).bounds.height
+    let remaining = docHeight - liveScroll.documentVisibleRect.maxY
+    XCTAssertLessThanOrEqual(
+      remaining, 2,
+      "末尾進行中行の出現後に下端外へ見切れず最下端まで追従する")
     XCTAssertFalse(liveModel.showsComposerLiveStatus, "出現追従でコンポーザー上段へ誤離脱しない")
     XCTAssertFalse(flippedToShown.get(), "出現追従の途中で一瞬でもコンポーザー上段がチラつかない")
 
-    let groupId = try XCTUnwrap(liveModel.displayedItems.workGroups.last?.id)
-    liveModel.toggleLogExpanded(groupId)
+    try assertLogExpandUnpinsAndBlocksFollow(
+      model: liveModel, scrollView: liveScroll, window: liveWindow)
+  }
+
+  private func assertLogExpandUnpinsAndBlocksFollow(
+    model: HarnessStreamModel,
+    scrollView: NSScrollView,
+    window: NSWindow
+  ) throws {
+    let groupId = try XCTUnwrap(model.displayedItems.workGroups.last?.id)
+    model.toggleLogExpanded(groupId)
     pumpMain(
       until: {
-        liveWindow.contentView?.layoutSubtreeIfNeeded()
-        return !self.isAtBottom(liveScroll) && liveModel.showsComposerLiveStatus
+        window.contentView?.layoutSubtreeIfNeeded()
+        return !self.isAtBottom(scrollView) && model.showsComposerLiveStatus
       },
       timeout: Support.timeout, "ログ展開時は最下端へ引き戻さず自然に離脱表示へ移る")
     XCTAssertFalse(
-      liveModel.scrollTracker(for: "s1").isPinnedToBottom,
+      model.scrollTracker(for: "s1").isPinnedToBottom,
       "ログ展開で下端外へ出た場合は下端ピンを解除して閲覧位置を保つ")
+    model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
+    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "ログ展開のピン解除後は後続追記でも最下端へ引き戻さない")
+    XCTAssertFalse(isAtBottom(scrollView))
+    XCTAssertTrue(model.showsComposerLiveStatus)
   }
 
   private func assertInitialActiveLongStreamDoesNotAutoJump(
     session: HarnessStreamSessionSummary
   ) throws {
+    let entries = makeScrollBoundaryEntries(messageCount: 16)
     let initialActiveModel = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [session],
-      entriesBySession: ["s1": makeScrollBoundaryEntries(messageCount: 16)],
+      entriesBySession: ["s1": entries],
       previewNow: Date(timeIntervalSince1970: 1_700_000_042))
     let (initialWindow, initialScroll) = try mountStreamScrollWindow(model: initialActiveModel)
     defer { initialWindow.contentView = nil }
@@ -258,9 +290,21 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(
       initialActiveModel.scrollTracker(for: "s1").isPinnedToBottom,
       "初回描画が下端外の長い稼働セッションは下端ピンを解除して閲覧位置を保つ")
+    initialActiveModel.previewSource = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: [session],
+      entriesBySession: ["s1": entries], pendingBySession: ["s1": [.message(text: "伸長回答")]],
+      activeGroupsByParent: [:], inquiries: [], waitsBySession: [:],
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    initialActiveModel.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
+    initialActiveModel.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
+    XCTAssertNil(
+      initialActiveModel.sessionStates["s1"]?.scrollRequest,
+      "初回下端外のピン解除後は追記や進行中回答伸長でも閲覧位置を奪わない")
+    XCTAssertFalse(isAtBottom(initialScroll))
+    XCTAssertTrue(initialActiveModel.showsComposerLiveStatus)
   }
 
-  private func liveScrollSummary(state: HarnessSessionState) -> HarnessStreamSessionSummary {
+  func liveScrollSummary(state: HarnessSessionState) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
       model: "claude-opus-4-6", state: state, isConnected: true)

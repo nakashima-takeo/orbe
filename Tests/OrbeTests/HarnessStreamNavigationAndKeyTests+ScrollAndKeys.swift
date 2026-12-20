@@ -255,6 +255,7 @@ extension HarnessStreamNavigationAndKeyTests {
     let (window, scrollView) = try mountStreamScrollWindow(model: model)
     defer { window.contentView = nil }
 
+    model.updateBottomPin(true, in: "s1")
     model.requestScroll(
       to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
     pumpMain(
@@ -263,6 +264,7 @@ extension HarnessStreamNavigationAndKeyTests {
         return model.sessionStates["s1"]?.scrollRequest == nil && self.isAtBottom(scrollView)
       },
       timeout: Support.timeout, "下端へピンする")
+    XCTAssertTrue(tracker.isPinnedToBottom, "前提: 下端ピン有効状態から検証する")
 
     // 下端にいるまま手動スクロール開始（.interacting 突入を onUserScrollStart のクリアで確認）。
     tracker.lastJumpedTurnIndex = 0
