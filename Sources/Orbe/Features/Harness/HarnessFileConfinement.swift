@@ -30,7 +30,6 @@ enum HarnessFileConfinement {
     case symlinkLoop
     case symlinkTargetInvalid
     case brokenSymlink
-    case missingSkillFile
     case fileTooLarge
     case invalidUTF8Path
     case permissionDenied

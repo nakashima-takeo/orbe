@@ -118,8 +118,6 @@ struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
       .error(.symlinkTargetInvalid, "パスまたはシンボリックリンクの参照先が不正です。")
     case .brokenSymlink:
       .error(.brokenSymlink, "参照先が存在しないシンボリックリンクです。")
-    case .missingSkillFile:
-      .error(.missingSkillFile, "SKILL.md が見つかりません。")
     case .fileTooLarge:
       .error(.fileTooLarge, "ファイルサイズが上限（1 MiB）を超えています。")
     case .invalidUTF8Path:

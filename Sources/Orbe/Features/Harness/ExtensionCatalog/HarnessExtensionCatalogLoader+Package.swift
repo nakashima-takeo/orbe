@@ -201,7 +201,7 @@ extension HarnessExtensionCatalogLoader {
     let outcome = skillsReader.withSubdirectory(candidate.name) { skillReader -> SkillRead in
       do {
         guard let file = try skillReader.readOptionalFile("SKILL.md", budget: &budget) else {
-          return invalid(skillReader.rootPath, [.fromConfinement(.missingSkillFile)])
+          return invalid(skillReader.rootPath, [.error(.missingSkillFile, "SKILL.md が見つかりません。")])
         }
         let parsed = HarnessSkillDocumentParser.parse(
           data: file.data, expectedLocalName: candidate.name, isPluginScoped: plugin != nil)
