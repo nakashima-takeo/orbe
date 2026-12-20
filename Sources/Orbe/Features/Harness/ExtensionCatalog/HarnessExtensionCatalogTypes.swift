@@ -82,19 +82,23 @@ struct HarnessExtensionPackage: Equatable, Sendable {
   let roles: [HarnessExtensionRole]
   /// サーバー名の生 UTF-8 昇順。
   let mcpServers: [HarnessExtensionMCPServer]
+  /// イベント名の生 UTF-8 昇順、同じイベントは定義順。
+  let hooks: [HarnessExtensionHookHandler]
   let skillsIncomplete: Bool
   let rolesIncomplete: Bool
   let mcpIncomplete: Bool
+  let hooksIncomplete: Bool
   let diagnostics: [HarnessExtensionLayerDiagnostic]
 
-  var incomplete: Bool { skillsIncomplete || rolesIncomplete || mcpIncomplete }
+  var incomplete: Bool { skillsIncomplete || rolesIncomplete || mcpIncomplete || hooksIncomplete }
 
   static func empty(
     source: HarnessRoleSource, path: String, incomplete: Bool
   ) -> HarnessExtensionPackage {
     HarnessExtensionPackage(
       source: source, plugin: nil, resolvedRootPath: path, skills: [], roles: [], mcpServers: [],
-      skillsIncomplete: incomplete, rolesIncomplete: incomplete, mcpIncomplete: incomplete,
+      hooks: [], skillsIncomplete: incomplete, rolesIncomplete: incomplete,
+      mcpIncomplete: incomplete, hooksIncomplete: incomplete,
       diagnostics: [])
   }
 }
@@ -137,9 +141,11 @@ struct HarnessExtensionStandaloneView: Equatable, Sendable {
   let skills: [HarnessExtensionSkillEntry]
   let roles: [HarnessExtensionRoleEntry]
   let mcpServers: [HarnessExtensionMCPServerEntry]
+  let hooks: [HarnessExtensionHookEntry]
   let skillsIncomplete: Bool
   let rolesIncomplete: Bool
   let mcpIncomplete: Bool
+  let hooksIncomplete: Bool
   let diagnostics: [HarnessExtensionLayerDiagnostic]
 }
 

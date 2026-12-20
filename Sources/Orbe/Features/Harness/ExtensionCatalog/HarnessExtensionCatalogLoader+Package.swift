@@ -12,13 +12,14 @@ extension HarnessExtensionCatalogLoader {
     case truncated
   }
 
-  /// 単発とプラグインに共通のパッケージ読込（`roles.json` → `mcp.json` → `skills/`）。
+  /// 単発とプラグインに共通のパッケージ読込（`roles.json` → `mcp.json` → `hooks.json` → `skills/`）。
   static func loadPackage(
     _ reader: HarnessExtensionPackageReader, plugin: String?,
     budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> HarnessExtensionPackage {
     let roles = loadRolesSection(reader, plugin: plugin, budget: &budget)
     let mcp = loadMCPSection(reader, plugin: plugin, budget: &budget)
+    let hooks = loadHooksSection(reader, plugin: plugin, budget: &budget)
     let skills = loadSkillsSection(reader, plugin: plugin, budget: &budget)
     let diagnostics =
       roles.diagnostics.map {
@@ -29,11 +30,16 @@ extension HarnessExtensionCatalogLoader {
         layerDiagnostic(
           reader, plugin: plugin, section: .mcp, name: HarnessMCPManifestParser.fileName, $0)
       }
+      + hooks.diagnostics.map {
+        layerDiagnostic(
+          reader, plugin: plugin, section: .hooks, name: HarnessHooksManifestParser.fileName, $0)
+      }
     return HarnessExtensionPackage(
       source: reader.source, plugin: plugin, resolvedRootPath: reader.rootPath,
-      skills: skills.skills, roles: roles.roles, mcpServers: mcp.servers,
+      skills: skills.skills, roles: roles.roles, mcpServers: mcp.servers, hooks: hooks.handlers,
       skillsIncomplete: skills.incomplete, rolesIncomplete: roles.incomplete,
-      mcpIncomplete: mcp.incomplete, diagnostics: diagnostics + skills.diagnostics)
+      mcpIncomplete: mcp.incomplete, hooksIncomplete: hooks.incomplete,
+      diagnostics: diagnostics + skills.diagnostics)
   }
 
   /// 予算が尽きた時点の候補以降は本文を読まず不正プラグインとして計上し、同名ユーザー層プラグインへの暗黙の切替を防ぐ。
@@ -88,7 +94,7 @@ extension HarnessExtensionCatalogLoader {
     }
   }
 
-  /// `plugin.json` が壊れたプラグインは配下（`roles.json`・`mcp.json`・`skills/`）を読まない。
+  /// `plugin.json` が壊れたプラグインは配下（`roles.json`・`mcp.json`・`hooks.json`・`skills/`）を読まない。
   private static func loadPluginBody(
     _ reader: HarnessExtensionPackageReader, name: String,
     budget: inout HarnessExtensionPackageReader.LayerBudget
@@ -173,6 +179,30 @@ extension HarnessExtensionCatalogLoader {
         let file = try reader.readOptionalFile(HarnessMCPManifestParser.fileName, budget: &budget)
       else { return .init() }
       return HarnessMCPManifestParser.parse(
+        data: file.data, context: .init(reader: reader, plugin: plugin), budget: &budget)
+    } catch is HarnessFileConfinement.LayerBudgetExceeded {
+      return .init(incomplete: true, diagnostics: [.layerReadLimitExceeded()])
+    } catch {
+      let failure = (error as? HarnessFileConfinement.Failure) ?? .unreadable
+      return .init(incomplete: true, diagnostics: [.fromConfinement(failure)])
+    }
+  }
+
+  /// `hooks.json` が無いパッケージは予算を消費せず、尽きた予算の診断も出さない。
+  private static func loadHooksSection(
+    _ reader: HarnessExtensionPackageReader, plugin: String?,
+    budget: inout HarnessExtensionPackageReader.LayerBudget
+  ) -> HarnessHooksManifestParser.Section {
+    guard reader.hasOptionalChild(HarnessHooksManifestParser.fileName) else { return .init() }
+    guard !budget.isExhausted else {
+      return .init(incomplete: true, diagnostics: [.layerReadLimitExceeded()])
+    }
+    do {
+      guard
+        let file = try reader.readOptionalFile(
+          HarnessHooksManifestParser.fileName, budget: &budget)
+      else { return .init() }
+      return HarnessHooksManifestParser.parse(
         data: file.data, context: .init(reader: reader, plugin: plugin), budget: &budget)
     } catch is HarnessFileConfinement.LayerBudgetExceeded {
       return .init(incomplete: true, diagnostics: [.layerReadLimitExceeded()])

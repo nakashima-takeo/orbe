@@ -128,8 +128,10 @@ enum HarnessExtensionCatalogResolver {
       roles: roles,
       mcpServers: standaloneMCPEntries(
         package, counterpart: counterpart, isTrusted: isTrusted, collided: collided),
+      hooks: standaloneHookEntries(package, isTrusted: isTrusted),
       skillsIncomplete: package.skillsIncomplete, rolesIncomplete: package.rolesIncomplete,
-      mcpIncomplete: package.mcpIncomplete, diagnostics: package.diagnostics)
+      mcpIncomplete: package.mcpIncomplete, hooksIncomplete: package.hooksIncomplete,
+      diagnostics: package.diagnostics)
   }
 
   static func standaloneRelation(

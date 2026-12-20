@@ -90,6 +90,8 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
   /// 2 層合成と衝突除外を経た外部 MCP サーバー（サーバー名の生 UTF-8 昇順）。
   let mcpServers: [HarnessExtensionRuntimeMCPServer]
   let mcpCollisions: [HarnessExtensionMCPCollision]
+  /// 実行順（ユーザー層単発 → 信頼済みリポジトリ層単発 → プラグイン名の生 UTF-8 昇順）。各パッケージ内は定義順。
+  let hooks: [HarnessExtensionRuntimeHook]
   let userRuntimeIncomplete: Bool
   let repositoryRuntimeIncomplete: Bool
   private let skillsByName: [String: HarnessExtensionRuntimeSkill]
@@ -100,6 +102,7 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
     skills: [HarnessExtensionRuntimeSkill],
     roles: [HarnessExtensionRuntimeRole],
     mcp: HarnessExtensionCatalogResolver.MCPResolution,
+    hooks: [HarnessExtensionRuntimeHook],
     userRuntimeIncomplete: Bool,
     repositoryRuntimeIncomplete: Bool,
     rejection: RejectionIndex
@@ -108,6 +111,7 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
     self.roles = roles.sorted { $0.name < $1.name }
     self.mcpServers = mcp.servers
     self.mcpCollisions = mcp.collisions
+    self.hooks = hooks
     self.userRuntimeIncomplete = userRuntimeIncomplete
     self.repositoryRuntimeIncomplete = repositoryRuntimeIncomplete
     self.skillsByName = Dictionary(skills.map { ($0.name.rawValue, $0) }) { first, _ in first }
@@ -305,7 +309,7 @@ extension HarnessExtensionCatalogResolver {
       userPluginsIncomplete: layers.user.plugins.isListIncomplete,
       repositoryPluginsIncomplete: repository?.plugins.isListIncomplete ?? false)
     return HarnessExtensionRuntimeView(
-      skills: skills, roles: roles, mcp: resolveMCP(layers),
+      skills: skills, roles: roles, mcp: resolveMCP(layers), hooks: runtimeHooks(layers),
       userRuntimeIncomplete: layers.user.incomplete,
       repositoryRuntimeIncomplete: repository?.incomplete ?? false, rejection: rejection)
   }
