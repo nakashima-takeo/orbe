@@ -5,10 +5,12 @@ import XCTest
 @testable import Orbe
 
 /// 外部 MCP サーバーが親の新規接続・子の接続・別 CLI へのハンドオフのすべてで `orbeharness` と並んで送られ、
-/// 送らなかったサーバーが接続ログと境界ログに名前と理由だけで残ることを、本物の `orbe-fake-acp` 越しに守る。
+/// 送らなかったサーバーが接続ログと境界ログに名前と理由だけで残ること、カタログの設定変更が次の接続に反映される
+/// ことを、本物の `orbe-fake-acp` 越しに守る。
 ///
 /// 壊れると何が起きるか: 経路によって外部ツールが使えたり使えなかったりする、HTTP 非対応の CLI へ送って
-/// セッション起動が失敗する、除外に気づけない、秘匿値が会話 DB へ残る。
+/// セッション起動が失敗する、除外に気づけない、秘匿値が会話 DB へ残る、`mcp.json` を置いても接続されない、
+/// 信頼を取り消したリポジトリや無効化したプラグインのコマンドが起動し続ける。
 extension HarnessEngineTests {
   func testExternalMCPServersJoinEveryConnectionPathAndExclusionsAreLogged() throws {
     typealias Support = HarnessEngineTestSupport
@@ -70,6 +72,55 @@ extension HarnessEngineTests {
       String(data: try JSONEncoder().encode(saved.sessions.first?.entries), encoding: .utf8))
     XCTAssertFalse(
       persisted.contains("SECRET") || persisted.contains("example.com"), "秘匿値と URL は保存しない")
+  }
+
+  /// 本物の `HarnessLiveContextProvider` がカタログの外部 MCP サーバーを接続へ渡し、リポジトリの信頼取消と
+  /// プラグインの無効化が、休止子の再接続を含む次の接続から反映される。
+  func testLiveCatalogServersFollowTrustRevokeAndPluginDisableOnNextConnection() throws {
+    typealias Support = HarnessEngineTestSupport
+    let userRoot = TestScratch.caseDir.appendingPathComponent("home", isDirectory: true)
+    let repo = TestScratch.caseDir.appendingPathComponent("repo", isDirectory: true)
+    try HarnessExtensionCatalogMCPTests.mcp(
+      in: userRoot, #"{"mcpServers": {"home-tool": {"command": "/bin/cat"}}}"#)
+    try HarnessExtensionCatalogMCPTests.mcp(
+      in: userRoot.appendingPathComponent("plugins/kit"),
+      #"{"mcpServers": {"kit-tool": {"command": "/bin/cat"}}}"#)
+    try HarnessExtensionCatalogMCPTests.mcp(
+      in: repo.appendingPathComponent(".orbe"),
+      #"{"mcpServers": {"repo-tool": {"command": "/bin/cat"}}}"#)
+    let configStore = HarnessConfigStore.open()
+    defer { configStore.close() }
+    let scope = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.path)).scope
+    try configStore.setRepositoryTrust(scope: scope)
+    let registry = HarnessHubRegistry(configStore: configStore, userRoot: { userRoot })
+    defer { Support.shutdownAll(registry) }
+    let hub = try openLiveHub(
+      registry: registry, cwd: repo.path, workspaceId: Support.defaultWorkspaceId)
+
+    hub.submitHuman(try Support.toolLine("Agent", ["prompt": "!session-info"]))
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
+    pumpMain(
+      until: { hub.sessionSnapshot(id: "s2")?.isConnected == false }, timeout: Support.timeout,
+      "子が休止する")
+    XCTAssertEqual(
+      try sessionInfoServerNames(hub, "s2"),
+      ["orbeharness", "home-tool", "kit-tool", "repo-tool"])
+
+    XCTAssertTrue(try configStore.revokeRepositoryTrust(scope: scope))
+    try configStore.setPluginEnabled(false, for: "kit", scope: .global)
+    hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!session-info"]))
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 4)
+    pumpMain(
+      until: { hub.sessionSnapshot(id: "s2")?.isConnected == false }, timeout: Support.timeout,
+      "再開した子が休止する")
+    XCTAssertEqual(try sessionInfoServerNames(hub, "s2"), ["orbeharness", "home-tool"])
+  }
+
+  /// `!session-info` の応答から、そのセッションが ACP で受け取った `mcpServers` の名前を取り出す。
+  private func sessionInfoServerNames(_ hub: HarnessHub, _ sessionId: String) throws -> [String]? {
+    let raw = lastMessage(in: hub, sessionId: sessionId)
+    let json = try XCTUnwrap(HarnessJSONValue.parse(line: Data(raw.utf8)), "session-info: \(raw)")
+    return json["mcpServers"]?.arrayValue?.compactMap { $0["name"]?.stringValue }
   }
 
   private static func sentServerNames(_ dumpPath: String) throws -> [String]? {
