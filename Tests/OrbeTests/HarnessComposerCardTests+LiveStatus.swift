@@ -5,67 +5,81 @@ import XCTest
 @testable import Orbe
 
 extension HarnessComposerCardTests {
-  private struct LivePresentationCase {
-    let mode: HarnessStreamLiveActivity.Mode
-    let expectedKey: L10nKey
-    let expectedDetail: String?
-    let expectedMono: Bool
-  }
-
-  /// `HarnessLiveStatusPresentation` が全稼働フェーズ・子待ち・裏稼働の表示要素を単一導出し、
-  /// `showsComposerLiveStatus` がスクロール離脱・裏稼働・確認カード優先の契約に従うことを守る。
-  func testLiveStatusPresentationAllPhasesAndComposerStatusEdgeContract() {
+  /// `HarnessLiveStatusPresentation` の表示導出規則（ツール等幅要約・`tool == nil`・思考抜粋有無・
+  /// 子待ち/裏稼働の名前連結と空配列・`backgroundTarget` の 28 字無害化上限・`.hidden`）と、
+  /// `showsComposerLiveStatus` のエッジ契約（離脱・裏稼働常時・`.hidden`・確認カード排他・
+  /// 非アクティブセッション隔離・セッション切替再同期）を守る。
+  func testLiveStatusPresentationAndComposerLiveStatusEdgeContract() {
     let ja = LocalizationStore(language: .ja)
     let startedAt = Date(timeIntervalSinceReferenceDate: 100)
     let tool = HarnessLiveToolDetail(verb: "Bash", summary: "swift test")
 
-    assertActiveLivePresentations(startedAt: startedAt, tool: tool, localization: ja)
-    assertGroupAndBackgroundPresentations(startedAt: startedAt, tool: tool, localization: ja)
+    assertActiveLivePresentationRules(startedAt: startedAt, tool: tool, localization: ja)
+    assertGroupAndBackgroundPresentationRules(startedAt: startedAt, tool: tool, localization: ja)
     assertComposerLiveStatusVisibilityContract()
   }
 
-  private func assertActiveLivePresentations(
+  private func assertActiveLivePresentationRules(
     startedAt: Date,
     tool: HarnessLiveToolDetail,
     localization ja: LocalizationStore
   ) {
-    let cases: [LivePresentationCase] = [
-      .init(
-        mode: .active(phase: .connecting, tool: nil, thoughtExcerpt: nil, startedAt: startedAt),
-        expectedKey: .harnessLivePhaseConnecting, expectedDetail: nil, expectedMono: false),
-      .init(
-        mode: .active(
-          phase: .waitingResponse, tool: nil, thoughtExcerpt: nil, startedAt: startedAt),
-        expectedKey: .harnessLivePhaseWaitingResponse, expectedDetail: nil, expectedMono: false),
-      .init(
+    let runningTool = HarnessLiveStatusPresentation.make(
+      from: .init(
+        mode: .active(phase: .runningTool, tool: tool, thoughtExcerpt: "無視", startedAt: startedAt),
+        displayedPhase: .runningTool),
+      localization: ja)
+    XCTAssertEqual(runningTool?.phaseKey, .harnessLivePhaseRunningTool)
+    XCTAssertEqual(runningTool?.detail, "Bash · swift test")
+    XCTAssertEqual(runningTool?.detailIsMono, true)
+    XCTAssertNil(runningTool?.backgroundTarget)
+
+    let runningToolNil = HarnessLiveStatusPresentation.make(
+      from: .init(
+        mode: .active(phase: .runningTool, tool: nil, thoughtExcerpt: nil, startedAt: startedAt),
+        displayedPhase: .runningTool),
+      localization: ja)
+    XCTAssertEqual(runningToolNil?.phaseKey, .harnessLivePhaseRunningTool)
+    XCTAssertNil(runningToolNil?.detail)
+    XCTAssertEqual(runningToolNil?.detailIsMono, true)
+
+    let thinking = HarnessLiveStatusPresentation.make(
+      from: .init(
         mode: .active(phase: .thinking, tool: nil, thoughtExcerpt: "設計を確認", startedAt: startedAt),
-        expectedKey: .harnessLivePhaseThinking, expectedDetail: "設計を確認", expectedMono: false),
-      .init(
+        displayedPhase: .thinking),
+      localization: ja)
+    XCTAssertEqual(thinking?.phaseKey, .harnessLivePhaseThinking)
+    XCTAssertEqual(thinking?.detail, "設計を確認")
+    XCTAssertEqual(thinking?.detailIsMono, false)
+
+    let thinkingEmpty = HarnessLiveStatusPresentation.make(
+      from: .init(
         mode: .active(phase: .thinking, tool: nil, thoughtExcerpt: "", startedAt: startedAt),
-        expectedKey: .harnessLivePhaseThinking, expectedDetail: nil, expectedMono: false),
-      .init(
-        mode: .active(phase: .runningTool, tool: tool, thoughtExcerpt: nil, startedAt: startedAt),
-        expectedKey: .harnessLivePhaseRunningTool, expectedDetail: "Bash · swift test",
-        expectedMono: true),
-      .init(
-        mode: .active(phase: .streaming, tool: nil, thoughtExcerpt: nil, startedAt: startedAt),
-        expectedKey: .harnessLivePhaseStreaming, expectedDetail: nil, expectedMono: false),
-      .init(
-        mode: .active(
-          phase: .waitingRecovery, tool: nil, thoughtExcerpt: nil, startedAt: startedAt),
-        expectedKey: .harnessLivePhaseWaitingRecovery, expectedDetail: nil, expectedMono: false),
+        displayedPhase: .thinking),
+      localization: ja)
+    XCTAssertNil(thinkingEmpty?.detail)
+
+    let noDetailPhases: [(HarnessLivePhase, L10nKey)] = [
+      (.connecting, .harnessLivePhaseConnecting),
+      (.waitingResponse, .harnessLivePhaseWaitingResponse),
+      (.streaming, .harnessLivePhaseStreaming),
+      (.waitingChild, .harnessLivePhaseWaitingChildren),
+      (.waitingRecovery, .harnessLivePhaseWaitingRecovery),
     ]
-    for item in cases {
-      let activity = HarnessStreamLiveActivity(mode: item.mode, displayedPhase: .waitingResponse)
-      let presentation = HarnessLiveStatusPresentation.make(from: activity, localization: ja)
-      XCTAssertEqual(presentation?.phaseKey, item.expectedKey)
-      XCTAssertEqual(presentation?.detail, item.expectedDetail)
-      XCTAssertEqual(presentation?.detailIsMono, item.expectedMono)
+    for (phase, expectedKey) in noDetailPhases {
+      let presentation = HarnessLiveStatusPresentation.make(
+        from: .init(
+          mode: .active(phase: phase, tool: tool, thoughtExcerpt: "残骸", startedAt: startedAt),
+          displayedPhase: phase),
+        localization: ja)
+      XCTAssertEqual(presentation?.phaseKey, expectedKey)
+      XCTAssertNil(presentation?.detail, "\(phase) は詳細を出さない")
+      XCTAssertEqual(presentation?.detailIsMono, false)
       XCTAssertNil(presentation?.backgroundTarget)
     }
   }
 
-  private func assertGroupAndBackgroundPresentations(
+  private func assertGroupAndBackgroundPresentationRules(
     startedAt: Date,
     tool: HarnessLiveToolDetail,
     localization ja: LocalizationStore
@@ -73,31 +87,50 @@ extension HarnessComposerCardTests {
     let chipRoot = HarnessLiveSessionChip(
       id: "s1", parentId: nil, role: nil, kind: .claude, model: nil, state: .working,
       phase: .streaming, tool: nil, turnStartedAt: startedAt, isConnected: true)
-    let chipChild = HarnessLiveSessionChip(
-      id: "s2", parentId: "s1", role: "reviewer", kind: .codex, model: nil, state: .working,
+    let longDirtyRole = "\u{1B}[31m" + String(repeating: "あ", count: 35) + "\u{202E}"
+    let chipLongChild = HarnessLiveSessionChip(
+      id: "s2", parentId: "s1", role: longDirtyRole, kind: .codex, model: nil, state: .working,
       phase: .runningTool, tool: tool, turnStartedAt: startedAt, isConnected: true)
-    let waitingActivity = HarnessStreamLiveActivity(
-      mode: .waitingChildren(children: [chipChild], startedAt: startedAt),
-      displayedPhase: .waitingChild)
-    let waiting = HarnessLiveStatusPresentation.make(from: waitingActivity, localization: ja)
-    XCTAssertEqual(waiting?.phaseKey, .harnessLivePhaseWaitingChildren)
-    XCTAssertEqual(waiting?.detail, "reviewer")
-    XCTAssertNil(waiting?.backgroundTarget)
 
-    let bgActivity = HarnessStreamLiveActivity(
-      mode: .backgroundWorking(sessions: [chipRoot, chipChild], startedAt: startedAt),
-      displayedPhase: .idle)
-    let bg = HarnessLiveStatusPresentation.make(from: bgActivity, localization: ja)
-    XCTAssertEqual(bg?.phaseKey, .harnessLivePhaseBackgroundWorking)
-    XCTAssertEqual(bg?.detail, "メイン · reviewer")
-    XCTAssertEqual(bg?.backgroundTarget, .init(id: "s1", isRoot: true, shortName: "メイン"))
+    let emptyWaiting = HarnessLiveStatusPresentation.make(
+      from: .init(
+        mode: .waitingChildren(children: [], startedAt: startedAt), displayedPhase: .waitingChild),
+      localization: ja)
+    XCTAssertEqual(emptyWaiting?.phaseKey, .harnessLivePhaseWaitingChildren)
+    XCTAssertNil(emptyWaiting?.detail)
+    XCTAssertNil(emptyWaiting?.backgroundTarget)
+
+    let bgLongFirst = HarnessLiveStatusPresentation.make(
+      from: .init(
+        mode: .backgroundWorking(sessions: [chipLongChild, chipRoot], startedAt: startedAt),
+        displayedPhase: .idle),
+      localization: ja)
+    XCTAssertEqual(bgLongFirst?.phaseKey, .harnessLivePhaseBackgroundWorking)
+    XCTAssertEqual(bgLongFirst?.backgroundTarget?.id, "s2")
+    XCTAssertEqual(bgLongFirst?.backgroundTarget?.isRoot, false)
+    let shortName = bgLongFirst?.backgroundTarget?.shortName ?? ""
+    XCTAssertFalse(shortName.contains("\u{1B}"), "遷移ボタン短縮名から制御文字を除く")
+    XCTAssertFalse(shortName.contains("\u{202E}"), "遷移ボタン短縮名から Bidi 制御文字を除く")
+    XCTAssertLessThanOrEqual(shortName.unicodeScalars.count, 29, "28 文字上限＋省略記号へ収める")
     XCTAssertNil(HarnessLiveStatusPresentation.make(from: .hidden, localization: ja))
   }
 
   private func assertComposerLiveStatusVisibilityContract() {
-    let model = Self.liveModel()
+    let workingRoot = HarnessStreamSessionSummary(
+      id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+      model: "claude-opus-4-6", state: .working, isConnected: true)
+    let idleChild = HarnessStreamSessionSummary(
+      id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
+      model: "gpt-5.4", state: .done, isConnected: false)
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [workingRoot, idleChild],
+      entriesBySession: ["s1": [], "s2": []])
+    model.configurePreviewInteraction(isLive: true, hasRunningTurn: true)
+
     XCTAssertTrue(model.liveActivity.showsInline)
     XCTAssertFalse(model.showsComposerLiveStatus, "スクロール未計測時はコンポーザー上段 1 行を出さない")
+    model.updateNearBottom(false, in: "s2")
+    XCTAssertFalse(model.showsComposerLiveStatus, "非アクティブセッションの離脱通知は表示中セッションへ影響しない")
     model.updateNearBottom(true, in: "s1")
     XCTAssertFalse(model.showsComposerLiveStatus, "最下部閲覧中はコンポーザー上段 1 行を出さない")
     model.updateNearBottom(false, in: "s1")
@@ -110,10 +143,133 @@ extension HarnessComposerCardTests {
     XCTAssertTrue(model.showsComposerLiveStatus, "確認カード解消後は離脱状態を反映して復帰する")
     model.updateNearBottom(true, in: "s1")
     XCTAssertFalse(model.showsComposerLiveStatus, "最下部復帰で消える")
+
+    // 非稼働子 s2 を閲覧中に親 s1 が裏稼働: スクロール位置（未計測/最下部/離脱）を問わず常時表示、確認カード展開中のみ非表示。
+    model.inspectSession("s2")
+    XCTAssertTrue(model.liveActivity.isBackgroundWorking)
+    XCTAssertTrue(model.showsComposerLiveStatus, "裏稼働はスクロール未計測でもコンポーザー上段へ常時表示")
+    model.updateNearBottom(true, in: "s2")
+    XCTAssertTrue(model.showsComposerLiveStatus, "裏稼働は最下部閲覧中でも表示を保つ")
+    model.updateNearBottom(false, in: "s2")
+    XCTAssertTrue(model.showsComposerLiveStatus, "裏稼働は離脱中でも表示を保つ")
+    model.inquiries = [Self.permissionInquiry()]
+    model.syncRuntimeSnapshot()
+    XCTAssertFalse(model.showsComposerLiveStatus, "裏稼働中でも確認カード展開中は常に非表示")
+    model.inquiries = []
+    model.syncRuntimeSnapshot()
+    XCTAssertTrue(model.showsComposerLiveStatus)
+
+    // 稼働中親 s1 へ戻すと未計測リセットによりコンポーザー上段は消える。
+    model.inspectSession(nil)
+    XCTAssertTrue(model.liveActivity.showsInline)
+    XCTAssertFalse(model.showsComposerLiveStatus, "セッション切替で新しい表示中セッションの条件へ再同期する")
+
+    // .hidden 時は離脱中でもコンポーザー上段を出さない。
+    model.applyLiveActivity(.hidden, allowsAutoScrollOnAppear: false)
+    model.updateNearBottom(false, in: "s1")
+    XCTAssertFalse(model.showsComposerLiveStatus, ".hidden 時は離脱していても非表示")
+  }
+
+  /// 実 `HarnessComposerCardView` 上の上段進行中 1 行が、離脱時は `最新へ` ボタンで `jumpToBottom()` を、
+  /// 裏稼働時は `<短縮名>へ` ボタンで該当セッション切替（親は `nil`・子は ID）を実行し、
+  /// 確認カード展開中は上段から消えて排他切替することを守る。
+  func testComposerLiveStatusViewButtonsJumpToBottomSwitchSessionAndYieldToInquiry() throws {
+    enableSwiftUIAccessibility()
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      sessions: [
+        Self.summary(id: "s1", kind: .claude, state: .working),
+        Self.summary(id: "s2", kind: .codex, role: "reviewer", state: .done, isConnected: false),
+      ],
+      entriesBySession: ["s1": [], "s2": []],
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    model.configurePreviewInteraction(isLive: true, hasRunningTurn: true)
+
+    let window = mountComposerCardWindow(model: model, height: 320)
+    defer { window.contentView = nil }
+
+    let latestLabel = L10n.string(.harnessLiveJumpLatest, .ja)
+    XCTAssertNil(findButton(titled: latestLabel, in: try accessibilityNodes(in: window)))
+    model.updateBottomPin(false, in: "s1")
+    model.updateNearBottom(false, in: "s1")
+    let latestButton = try XCTUnwrap(
+      findButton(titled: latestLabel, in: try accessibilityNodes(in: window)),
+      "稼働中の離脱時は上段 1 行に『最新へ』ボタンが現れる")
+    XCTAssertTrue(latestButton.performPress())
+    let jumpReq = try XCTUnwrap(model.sessionStates["s1"]?.scrollRequest)
+    XCTAssertEqual(jumpReq.targetId, HarnessSessionStreamView.bottomAnchorId)
+    XCTAssertTrue(jumpReq.animated)
+    XCTAssertTrue(model.scrollTracker(for: "s1").isPinnedToBottom)
+
+    model.inquiries = [Self.permissionInquiry()]
+    model.syncRuntimeSnapshot()
+    XCTAssertNil(
+      findButton(titled: latestLabel, in: try accessibilityNodes(in: window)),
+      "確認カード展開中は進行中 1 行を表示しない")
+    model.inquiries = []
+    model.syncRuntimeSnapshot()
+
+    model.inspectSession("s2")
+    let mainJumpLabel = L10n.format(.harnessLiveJumpSession, .ja, "メイン")
+    let mainButton = try XCTUnwrap(
+      findButton(titled: mainJumpLabel, in: try accessibilityNodes(in: window)),
+      "親の裏稼働時は『メインへ』ボタンが現れる")
+    XCTAssertTrue(mainButton.performPress())
+    XCTAssertEqual(model.activeDisplayedSessionId, "s1")
+    XCTAssertNil(model.inspectedSessionId)
+
+    let switchedSessions = [
+      Self.summary(id: "s1", kind: .claude, state: .idle),
+      Self.summary(id: "s2", kind: .codex, role: "reviewer", state: .working),
+    ]
+    model.previewSource = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: switchedSessions,
+      entriesBySession: ["s1": [], "s2": []], pendingBySession: [:],
+      activeGroupsByParent: [:], inquiries: [], waitsBySession: [:])
+    model.sessions = switchedSessions
+    model.syncRuntimeSnapshot()
+    let childJumpLabel = L10n.format(.harnessLiveJumpSession, .ja, "reviewer")
+    let childButton = try XCTUnwrap(
+      findButton(titled: childJumpLabel, in: try accessibilityNodes(in: window)),
+      "子の裏稼働時は『<役割名>へ』ボタンが現れる")
+    XCTAssertTrue(childButton.performPress())
+    XCTAssertEqual(model.activeDisplayedSessionId, "s2")
+    XCTAssertEqual(model.inspectedSessionId, "s2")
+  }
+
+  private func mountComposerCardWindow(
+    model: HarnessStreamModel, height: CGFloat
+  ) -> OrbeWindowFake {
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 760, height: height),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: HarnessComposerCardView(
+        composer: model.composer, inquiryDock: model.inquiryDock, stream: model
+      )
+      .frame(width: 760)
+      .environment(\.localization, LocalizationStore(language: .ja))
+      .environment(\.chromeFontResolver, ChromeFontResolver()))
+    window.contentView = hosting
+    return window
+  }
+
+  private static func summary(
+    id: String,
+    kind: HarnessAgentKind,
+    role: String? = nil,
+    state: HarnessSessionState,
+    isConnected: Bool = true
+  ) -> HarnessStreamSessionSummary {
+    HarnessStreamSessionSummary(
+      id: id, seq: Int(id.dropFirst()) ?? 1, kind: kind, parentId: role == nil ? nil : "s1",
+      role: role, roleSource: role == nil ? nil : .user,
+      model: kind == .claude ? "claude-opus-4-6" : "gpt-5.4",
+      state: state, isConnected: isConnected)
   }
 
   /// 初回接続時に起動時フォールバックで退避先が決まったとき、ツールバーのモデル表示が退避先
-  /// （`activeKind` / `activeModel`）を映し、接続解除で元の選択へ戻ることを守る。
+  /// （`activeKind` / `activeModel`、モデル未設定時は CLI 名）を映し、接続解除で元の選択へ戻ることを守る。
   func testComposerToolbarDisplaysFallbackConnectingTargetDuringFreshConnect() throws {
     enableSwiftUIAccessibility()
     let env = HarnessDraftEnvironment(
@@ -149,6 +305,16 @@ extension HarnessComposerCardTests {
     XCTAssertNotNil(
       findButton(titled: "gpt-5.4 (codex)", in: nodes),
       "初回接続フォールバック退避中はツールバーへ退避先 CLI とモデル名を表示する")
+
+    connectingModel.draftPresentation = HarnessDraftPresentation(
+      draft: draft, environment: env, connectingTarget: HarnessConnectTarget(kind: .agy, model: nil)
+    )
+    let unsetAgy = HarnessModelPairParts.modelPair(
+      kind: .agy, model: nil, unsetLabel: L10n.string(.harnessStatusModelUnset, .ja)
+    ).plainText
+    XCTAssertNotNil(
+      findButton(titled: unsetAgy, in: try accessibilityNodes(in: window)),
+      "退避先モデル未設定（CLI 既定）時はツールバーへ退避先 CLI と未設定表記を表示する")
 
     connectingModel.draftPresentation = HarnessDraftPresentation(
       draft: draft, environment: env, connectingTarget: nil)
