@@ -73,6 +73,30 @@ extension MouseSelection {
     }
   }
 
+  /// 面 `surface` の窓座標 `windowPoint`・修飾キー `flags` におけるリンクホバープレビュー対象を返す。
+  /// 優先順: 絵の差し込みのリンクボタン（通常ホバー）→ 本文の URL（`⌘` 押下かつ焦点あり、元記述文字列）。
+  func hoveredLink(
+    at windowPoint: NSPoint, flags: NSEvent.ModifierFlags, of surface: MetalTextSurface,
+    in view: NSView
+  ) -> (url: String, requiresCommand: Bool)? {
+    let point = surface.local(view.convert(windowPoint, from: nil))
+    guard surface.bounds.contains(point) else { return nil }
+    switch surface.target(at: point) {
+    case .button(_, let button):
+      return button.linkPreview.map { ($0, false) }
+    case .body:
+      break
+    case .leadingMark, .foldBand, .gutterButton, .numberSelect, .rowBand, .gutterSpace, .field,
+      .zoneText, .zoneSpace:
+      return nil
+    }
+    guard flags.contains(.command), surface.focused,
+      surface.hit(point)?.area == .text,
+      let match = surface.linkMatch(at: point)
+    else { return nil }
+    return (match.raw, true)
+  }
+
   /// 押せる場所か畳みの帯を押していたなら、離した点 `up`（面の座標）が同じものの上のときだけ押下を知らせる（帯は、
   /// 押してから並びの畳みが替わっていれば知らせない）。行の頭の印を引いていたなら、離した所に依らず範囲を知らせる。どれかを
   /// 押していたなら true。

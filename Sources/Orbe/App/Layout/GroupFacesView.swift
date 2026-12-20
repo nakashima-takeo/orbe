@@ -168,6 +168,7 @@ final class GroupFacesView: NSView {
         host.clearHoveredLink()
       }
     }
+    editor.clearHoveredLink()
   }
 
   /// 器か祖先が隠れた・現れた。窓に付いていない器にも届く。
@@ -216,6 +217,9 @@ final class GroupFacesView: NSView {
       }
     }
     let previous = mode
+    if previous == .editor {
+      editor.clearHoveredLink()
+    }
     mode = next
     if next == .peek { showArrowPointer() }
     let target: Fade? =

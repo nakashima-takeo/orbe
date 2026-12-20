@@ -29,6 +29,7 @@ extension EditorPaneView {
   /// 知らせてから、フォーカスの行き先の見張りを始める
   /// ——外へ移ったらキャンセルで閉じ（フォーカスには触れない）、窓そのものへ落ちたらキャンセルで閉じて覚えた場所へ戻す。
   private func confirmDidShow() {
+    clearHoveredLink()
     let place = popup.isOpen ? popupReturn : focusPlace
     if itemList.isOpen { itemList.close(.otherOpened) }
     popup.close(.otherOpened)

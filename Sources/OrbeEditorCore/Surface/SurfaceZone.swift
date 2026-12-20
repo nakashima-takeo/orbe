@@ -259,16 +259,22 @@ public struct ZoneImage {
   }
 }
 
-/// 押せる場所——id（描き直しをまたいで安定。絵の差し込みの中で一意）・矩形・上にあるときのポインタの形。
+/// 押せる場所——id（描き直しをまたいで安定。絵の差し込みの中で一意）・矩形・上にあるときのポインタの形・
+/// ホバー時にプレビュー表示する任意のリンク文字列。
 public struct ZoneButton {
   public var id: AnyHashable
   public var frame: CGRect
   public var cursor: NSCursor
+  public var linkPreview: String?
 
-  public init(id: AnyHashable, frame: CGRect, cursor: NSCursor = .pointingHand) {
+  public init(
+    id: AnyHashable, frame: CGRect, cursor: NSCursor = .pointingHand,
+    linkPreview: String? = nil
+  ) {
     self.id = id
     self.frame = frame
     self.cursor = cursor
+    self.linkPreview = linkPreview
   }
 }
 

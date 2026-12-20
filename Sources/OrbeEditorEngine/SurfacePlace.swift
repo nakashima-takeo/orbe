@@ -93,6 +93,7 @@ final class SurfacePlace {
       key.updateFocus(false)
     }
     primary = .stackText
+    viewIfLoaded?.clearCommandHoveredLink()
     syncInputContext()
   }
 
@@ -169,6 +170,7 @@ final class SurfacePlace {
     let holder = primarySurface
     for surface in stack.mounted { surface.updateFocus(focused && surface === holder) }
     stack.textSelectionFocusDidChange()
+    if !focused { viewIfLoaded?.clearCommandHoveredLink() }
   }
 
   func appearanceDidChange() {

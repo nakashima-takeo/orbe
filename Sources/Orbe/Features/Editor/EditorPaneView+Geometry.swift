@@ -242,6 +242,7 @@ extension EditorPaneView {
       x: sideWidth - (Theme.Stroke.hairline + Theme.Layout.editorSidebarHandle) / 2, y: bar,
       width: Theme.Layout.editorSidebarHandle, height: below)
     layoutDock()
+    layoutLinkHover()
     layoutItemList()
     confirmHost.frame = bounds
     // 待ちは本体の面の枠を置き終えた後に通す——文書は見えている範囲が、差分は最初の位置と見えている区画が、枠で決まる。

@@ -80,6 +80,7 @@ extension SurfacePlace {
   var hasPointerTargets: Bool {
     stack.hasInteractivePointerTargets
       || stack.mounted.contains(where: \.hasInteractivePointerTargets)
+      || viewIfLoaded?.hasHoveredLink == true
   }
 
   /// ポインタを引いた——ポインタの下で当たりの変わりうるものかホバーの状態を持つかを覚える（次の引き直しで、無くなったものを

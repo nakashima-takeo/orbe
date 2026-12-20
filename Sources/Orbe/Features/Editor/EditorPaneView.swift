@@ -39,6 +39,7 @@ final class EditorPaneView: NSView {
     didSet {
       shell.isPeeking = isPeeking
       confirmHost.alphaValue = isPeeking ? 0 : 1
+      if isPeeking { clearHoveredLink() }
     }
   }
   /// エディター面（Z=1）の直下に重なるタブ面の種別（端末／ハーネス）。
@@ -160,6 +161,8 @@ final class EditorPaneView: NSView {
   var translucency: ChromeTranslucency? {
     didSet { observeTranslucency() }
   }
+  /// 本文ペイン左下のリンクホバープレビュー（遅延マウント。制御は `EditorPaneView+LinkHover.swift`）。
+  var linkHover: LinkHoverOverlay?
 
   init(root: String) {
     tree = FileTree(root: root)
@@ -240,6 +243,7 @@ final class EditorPaneView: NSView {
     self.localization = localization
     self.fontResolver = fontResolver
     self.sidebar = sidebar
+    teardownLinkHover()
     installRoots()
     needsLayout = true
   }

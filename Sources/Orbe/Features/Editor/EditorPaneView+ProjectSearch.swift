@@ -109,6 +109,7 @@ extension EditorPaneView {
   func updateEventMonitor() {
     let center = NotificationCenter.default
     center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+    center.removeObserver(self, name: NSApplication.didResignActiveNotification, object: nil)
     guard window != nil else {
       eventMonitor.map(NSEvent.removeMonitor)
       eventMonitor = nil
@@ -117,6 +118,9 @@ extension EditorPaneView {
     center.addObserver(
       self, selector: #selector(windowDidResignKey), name: NSWindow.didResignKeyNotification,
       object: window)
+    center.addObserver(
+      self, selector: #selector(appDidResignActive),
+      name: NSApplication.didResignActiveNotification, object: nil)
     if eventMonitor == nil {
       eventMonitor = NSEvent.addLocalMonitorForEvents(
         matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
@@ -140,6 +144,11 @@ extension EditorPaneView {
 
   @objc private func windowDidResignKey() {
     isCyclingScreens = false
+    clearHoveredLink()
+  }
+
+  @objc private func appDidResignActive() {
+    clearHoveredLink()
   }
 
   /// 本文の選択が変わった。プロジェクト検索の置いた選択から動いていれば、置いた選択を忘れる。

@@ -27,6 +27,7 @@ extension EditorPaneView {
 
   /// 器を出して置き、行の列へフォーカスを移す。ポップアップが開いていれば閉じる（同時に 1 つだけ開く）。
   private func itemListDidOpen() {
+    clearHoveredLink()
     popup.close(.otherOpened)
     endListFocusHold()
     let views: [NSView] = [itemListHost, itemList.list]

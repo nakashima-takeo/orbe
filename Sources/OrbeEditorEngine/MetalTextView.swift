@@ -1,4 +1,5 @@
 import AppKit
+import OrbeEditorCore
 import QuartzCore
 
 /// 置き場の view。`CAMetalLayer` を裏打ちの層に持つ layer-backed の view で、描き直しの方針は `.never`——画面には層の
@@ -44,6 +45,14 @@ final class MetalTextView: TextSurfaceInputView {
   var dropScrollTime: CFTimeInterval?
   /// 置いた落とす位置の印。
   var shownDrop: Int?
+  /// 現在ホストへ通知中のリンクホバー状態（解除種別と重複抑止の判別用）。
+  struct HoveredLinkState: Equatable {
+    var url: String
+    var requiresCommand: Bool
+  }
+  var hoveredLink: HoveredLinkState?
+  weak var lastHoveredLinkHost: (any TextSurfaceHost)?
+  var hasHoveredLink: Bool { hoveredLink != nil }
   /// 窓の hit-test を、焦点を取らない所の判定を省いて引いている最中（→ `frontmostView(at:)`）。
   private(set) var skipsFocuslessHit = false
   /// サービスに平文を送り・受けられると、アプリで 1 回だけ届け出た。
@@ -176,6 +185,7 @@ final class MetalTextView: TextSurfaceInputView {
     for (center, observer) in observers { center.removeObserver(observer) }
     observers = []
     guard let newWindow else {
+      clearHoveredLink()
       pointer.cancel()
       place?.inputScope {
         overview.cancel()
@@ -188,10 +198,12 @@ final class MetalTextView: TextSurfaceInputView {
       NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification,
       NSWindow.didResignKeyNotification,
     ]
-    let changed: @Sendable (Notification) -> Void = { [weak self] _ in
+    let changed: @Sendable (Notification) -> Void = { [weak self] notification in
+      let resignedKey = notification.name == NSWindow.didResignKeyNotification
       MainActor.assumeIsolated {
         self?.stateDidChange()
         self?.focusStateDidChange()
+        if resignedKey { self?.clearHoveredLink() }
       }
     }
     let local = NotificationCenter.default
@@ -248,6 +260,7 @@ final class MetalTextView: TextSurfaceInputView {
 
   override func viewDidHide() {
     super.viewDidHide()
+    clearHoveredLink()
     stateDidChange()
   }
 
