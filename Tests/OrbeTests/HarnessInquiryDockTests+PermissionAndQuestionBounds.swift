@@ -89,7 +89,7 @@ extension HarnessInquiryDockTests {
     let noMatStrings = try renderedDockStrings(inquiries: [noMaterial], language: .en)
     let title350Prefix = String(title350.prefix(120))
     XCTAssertTrue(
-      noMatStrings.contains("Allow this action?"),
+      noMatStrings.contains(L10n.string(.harnessPermissionHeadingGeneric, .en)),
       "ヘッダは自然文見出しで表示される")
     XCTAssertTrue(
       noMatStrings.contains(title350),
@@ -128,7 +128,7 @@ extension HarnessInquiryDockTests {
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
           content: [.diff(path: "big.swift", oldText: nil, newText: diff405)])))
     let diffStrings = try renderedDockStrings(inquiries: [withDiff], language: .en)
-    XCTAssertTrue(diffStrings.contains("5 more lines omitted."))
+    XCTAssertTrue(diffStrings.contains(L10n.format(.harnessDiffTruncatedPreviewOther, .en, 5)))
     XCTAssertFalse(
       diffStrings.contains { $0.contains("⌘E") },
       "未適用 diff を扱う許可ドックでは ⌘E 案内を出さない")
@@ -150,7 +150,7 @@ extension HarnessInquiryDockTests {
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])))
     let spoofedStrings = try renderedDockStrings(inquiries: [spoofed], language: .en)
     XCTAssertTrue(
-      spoofedStrings.contains("Allow this action?"),
+      spoofedStrings.contains(L10n.string(.harnessPermissionHeadingGeneric, .en)),
       "未知の permission.kind は汎用自然文見出しへ丸める")
     XCTAssertTrue(
       spoofedStrings.contains(expectedVisible),

@@ -1,11 +1,13 @@
 import Foundation
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
 
-/// 浮遊コンポーザーカードを支えるモデル層の契約（完了メタ行の生成条件と所要時間の繰り上がり、
-/// 表示内容の消去でのライブ表示の畳み、確認待ち到着時の入力欄折りたたみ、経過秒・状態表示の整形）を守る。
+/// 浮遊コンポーザーカードを支えるモデル層・ビュー層の契約（完了メタ行の生成条件と所要時間の繰り上がり、
+/// 表示内容の消去でのライブ表示の畳み、確認待ち到着時の入力欄折りたたみ、確認待ち中のツールバー非表示と
+/// 予約入力行の表示条件、経過秒・状態表示の整形）を守る。
 ///
 /// 壊れると何が起きるか。完了メタが途中完了や子待ちの区切りにも出る、`60.0s` のような繰り上がり表記が出る。
 /// ライブキャップや生成中キャレットが消えない。確認要求の到着で、入力中の下書きや IME 変換中の文字が
@@ -134,6 +136,57 @@ final class HarnessComposerCardTests: OrbeTestCase {
     XCTAssertTrue(composing.showsComposerInput, "IME 変換中の到着では展開を保つ")
   }
 
+  /// 確認待ち中のコンポーザーカードはツールバーを描画せず、確認カード単体時は入力欄・予約入力行ともに非表示、
+  /// 最小入力欄展開中は予約入力行と入力欄を表示しつつツールバーは非表示のままとする。
+  func testComposerCardViewHidesToolbarDuringInquiryAndShowsQueuedRowOnlyWithMinimalInput() throws {
+    enableSwiftUIAccessibility()
+    let model = Self.liveModel()
+    model.previewSource?.queuedHumanInputs = ["後続の指示"]
+    model.syncRuntimeSnapshot()
+    let queuedHeader = L10n.format(.harnessComposerQueuedHeader, .ja, 1)
+    let policyLabel = L10n.string(HarnessApprovalPolicy.auto.labelKey, .ja)
+
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 760, height: 480),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: HarnessComposerCardView(
+        composer: model.composer, inquiryDock: model.inquiryDock, stream: model
+      )
+      .frame(width: 760)
+      .environment(\.localization, LocalizationStore(language: .ja))
+      .environment(\.chromeFontResolver, ChromeFontResolver()))
+    window.contentView = hosting
+    defer { window.contentView = nil }
+
+    // 1. 通常時: ツールバー（承認ポリシーボタン）と予約入力行、入力欄が表示される。
+    let normalNodes = try accessibilityNodes(in: window)
+    let normalTexts = try accessibilityStaticTexts(in: window)
+    XCTAssertNotNil(
+      findButton(titled: policyLabel, in: normalNodes), "通常時はツールバーの承認ポリシーボタンを表示する")
+    XCTAssertTrue(normalTexts.contains(queuedHeader), "通常時は予約入力行を表示する")
+    XCTAssertNotNil(model.focusCoordinator.composerTextView?.window, "通常時は入力欄をマウントする")
+
+    // 2. 確認待ち・確認カード単体: ツールバー・予約入力行・入力欄のすべてが非表示。
+    model.inquiries = [Self.permissionInquiry()]
+    model.syncRuntimeSnapshot()
+    let inquiryOnlyNodes = try accessibilityNodes(in: window)
+    let inquiryOnlyTexts = try accessibilityStaticTexts(in: window)
+    XCTAssertNil(
+      findButton(titled: policyLabel, in: inquiryOnlyNodes), "確認待ち中はツールバーを表示しない")
+    XCTAssertFalse(inquiryOnlyTexts.contains(queuedHeader), "確認カード単体表示中は予約入力行を表示しない")
+    XCTAssertNil(model.focusCoordinator.composerTextView?.window, "確認カード単体表示中は入力欄をマウントしない")
+
+    // 3. 確認待ち・最小入力欄展開中: 予約入力行と入力欄は表示されるが、ツールバーは引き続き非表示。
+    model.insertIntoComposer("/plan ")
+    let minimalInputNodes = try accessibilityNodes(in: window)
+    let minimalInputTexts = try accessibilityStaticTexts(in: window)
+    XCTAssertNil(
+      findButton(titled: policyLabel, in: minimalInputNodes), "最小入力欄展開中もツールバーは表示しない")
+    XCTAssertTrue(minimalInputTexts.contains(queuedHeader), "最小入力欄展開中は予約入力行を上に表示する")
+    XCTAssertNotNil(model.focusCoordinator.composerTextView?.window, "最小入力欄展開中は入力欄をマウントする")
+  }
+
   /// 経過秒は 1 時間未満を `m:ss`、以上を `h:mm:ss` で表し、開始時刻より前の時刻は 0 に丸める。
   func testElapsedTimeFormat() {
     let start = Date(timeIntervalSinceReferenceDate: 0)
@@ -146,30 +199,34 @@ final class HarnessComposerCardTests: OrbeTestCase {
       HarnessElapsedTimeText.format(since: start, now: start.addingTimeInterval(-3)), "0:00")
   }
 
-  /// セッション短縮名は親を「メイン」、子を役割名、役割が無ければ ID とする。状態ピルは `.idle` 以外の 9 状態が
-  /// それぞれ別の文言で判別でき、`.idle` はピルを持たない（休止軸だけで表す）。
+  /// セッション短縮名は親を「メイン」（英語 `"Main"`）、子を役割名、役割が無ければ ID とする。
+  /// 状態ピルは `.idle` 以外の 10 状態がそれぞれ別の文言で判別でき、`.idle` はピルを持たない（休止軸だけで表す）。
   func testSessionPresentationShortNameAndDistinctStatePills() {
-    let localization = LocalizationStore(language: .ja)
+    let ja = LocalizationStore(language: .ja)
+    let en = LocalizationStore(language: .en)
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
-        id: "s1", isRoot: true, role: "planner", localization: localization), "メイン")
+        id: "s1", isRoot: true, role: "planner", localization: ja), "メイン")
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
-        id: "s2", isRoot: false, role: "reviewer", localization: localization), "reviewer")
+        id: "s1", isRoot: true, role: "planner", localization: en), "Main")
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
-        id: "s3", isRoot: false, role: nil, localization: localization), "s3")
+        id: "s2", isRoot: false, role: "reviewer", localization: ja), "reviewer")
+    XCTAssertEqual(
+      HarnessSessionPresentation.shortName(
+        id: "s3", isRoot: false, role: nil, localization: ja), "s3")
 
     XCTAssertNil(HarnessSessionPresentation.statePill(for: .idle))
     let states: [HarnessSessionState] = [
-      .connecting, .working, .waitingChild, .waitingParent, .permission, .waitingUser, .done,
-      .failed, .cancelled,
+      .connecting, .working, .waitingChild, .waitingParent, .waitingRecovery, .permission,
+      .waitingUser, .done, .failed, .cancelled,
     ]
     let labels = states.compactMap { state in
-      HarnessSessionPresentation.statePill(for: state).map { localization.string($0.label) }
+      HarnessSessionPresentation.statePill(for: state).map { ja.string($0.label) }
     }
-    XCTAssertEqual(labels.count, states.count, "休止以外の状態はすべて状態ピルを持つ")
-    XCTAssertEqual(Set(labels).count, states.count, "状態ピルの文言で 9 状態を判別できる")
+    XCTAssertEqual(labels.count, states.count, "休止以外の全 10 状態は状態ピルを持つ")
+    XCTAssertEqual(Set(labels).count, states.count, "状態ピルの文言で 10 状態を判別できる")
   }
 
   private static func rootSession(state: HarnessSessionState) -> HarnessStreamSessionSummary {
