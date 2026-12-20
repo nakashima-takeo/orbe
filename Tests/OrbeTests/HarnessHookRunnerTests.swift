@@ -98,6 +98,49 @@ final class HarnessHookRunnerTests: OrbeTestCase {
     }
   }
 
+  func testHandlerCutOffByTimeOrOutputLimitDelegates() throws {
+    var limits = HarnessHookRunner.Limits.standard
+    limits.permissionTimeout = 0.3
+    limits.maxStdoutBytes = 64
+    let runner = HarnessHookRunner(limits: limits, pathProvider: { "/usr/bin:/bin" })
+
+    XCTAssertEqual(
+      try evaluate([hook("slow", "sleep 60; " + decide("allow"))], runner: runner),
+      .decided(.delegate), "時間切れ")
+    XCTAssertFalse(runner.hasActiveRuns, "時間切れの子は回収済み")
+    XCTAssertEqual(
+      try evaluate(
+        [hook("long", #"printf '{"decision": "allow"}%200s' ''"#)], runner: runner),
+      .decided(.delegate), "出力上限を超えた出力は、先頭が裁定として読めても採らない")
+  }
+
+  func testNonBlockingRunsBeyondConcurrencyWaitAndBeyondQueueAreDropped() throws {
+    let started = root.appendingPathComponent("started")
+    let release = scratch("release")
+    try FileManager.default.createDirectory(at: started, withIntermediateDirectories: true)
+    var limits = HarnessHookRunner.Limits.standard
+    limits.maxConcurrentNonBlocking = 1
+    limits.maxQueuedNonBlocking = 1
+    let runner = HarnessHookRunner(limits: limits, pathProvider: { "/usr/bin:/bin" })
+    let blocking = try hook(
+      "blocking",
+      """
+      mktemp '\(started.path)/run.XXXXXX'
+      while [ ! -e '\(release)' ]; do sleep 0.05; done
+      """, event: .stop)
+    let count = { (try? FileManager.default.contentsOfDirectory(atPath: started.path).count) ?? 0 }
+
+    for _ in 0..<3 {
+      runner.emit(.stop, context: context, source: .fixed([blocking]))
+    }
+    pumpMain(until: { count() == 1 }, timeout: Support.timeout, "1 件目が起動する")
+    XCTAssertTrue(holds(for: 0.5) { count() == 1 }, "並行上限を超えた分は先行の終了を待つ")
+
+    FileManager.default.createFile(atPath: release, contents: nil)
+    pumpMain(until: { !runner.hasActiveRuns }, timeout: Support.timeout, "保留分まで実行し終える")
+    XCTAssertEqual(count(), 2, "保留上限を超えた分は捨てる")
+  }
+
   func testCancelDiscardsEarlierAllowAndStopsRunningHandler() throws {
     let ready = scratch("ready")
     let runner = makeRunner(timeout: 60)

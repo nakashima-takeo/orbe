@@ -105,6 +105,29 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
       "イベント名の昇順")
   }
 
+  /// venv の `python` のように、リンク名で起動されることを前提とする実行ファイルがある。
+  func testRelativeCommandThroughSymlinkKeepsLinkNameInBothLayers() throws {
+    for root in [home, orbe] {
+      try Fixture.executable(at: root.appendingPathComponent("venv/real/python3"))
+      try FileManager.default.createDirectory(
+        at: root.appendingPathComponent("venv/bin"), withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(
+        atPath: root.appendingPathComponent("venv/bin/python").path,
+        withDestinationPath: "../real/python3")
+      try Fixture.hooks(in: root, #"{"hooks": {"Stop": [{"command": "venv/bin/python"}]}}"#)
+    }
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
+
+    XCTAssertEqual(
+      catalog.runtime.hooks(for: .stop).map(\.command),
+      [home, orbe].map {
+        .packageRelative(
+          resolvedPath: Fixture.canonicalPath($0) + "/venv/bin/python", raw: "venv/bin/python")
+      })
+  }
+
   func testBrokenTopLevelMarksSectionIncompleteWithoutHandlers() throws {
     try Fixture.hooks(in: home, #"{"Stop": [{"command": "ok"}]}"#)
 

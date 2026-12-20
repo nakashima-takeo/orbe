@@ -61,11 +61,12 @@ final class HarnessHookEngineTests: OrbeTestCase {
 
   private func startHub(
     provider: StubHarnessContextProvider, runner: HarnessHookRunner,
-    approvalPolicy: HarnessApprovalPolicy = .auto
+    kind: HarnessAgentKind = .claude, approvalPolicy: HarnessApprovalPolicy = .auto
   ) throws -> HarnessHub {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
-        Support.makeOptions(approvalPolicy: approvalPolicy, contextProvider: provider))
+        Support.makeOptions(
+          kind: kind, approvalPolicy: approvalPolicy, contextProvider: provider))
     }
     hub.hookRunner = runner
     return hub
@@ -95,6 +96,43 @@ final class HarnessHookEngineTests: OrbeTestCase {
     XCTAssertEqual(tools.first?["tool_result"], .object(["out": .string("x")]))
     XCTAssertEqual(tools.last?["tool_result"], .null, "完了後に届いた rawOutput では発火し直さない")
     XCTAssertEqual(recorded(.stop).first?["is_root"], .bool(true))
+
+    hub.submitHuman("!prompt-error -32603 {}")
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    awaitRecorded(count: 5, "失敗したターンは入力だけ")
+    XCTAssertEqual(recorded(.stop).count, 1)
+  }
+
+  func testPostToolUseSkipsSelfToolsRecordedInHistory() throws {
+    let provider = StubHarnessContextProvider()
+    provider.hookSource = .fixed(try recordingHooks([.postToolUse]))
+    let hub = try startHub(provider: provider, runner: HarnessHookRunner(), kind: .codex)
+    defer { Support.shutdown(hub) }
+
+    hub.submitHuman(
+      #"!tool-raw t1 completed ListModels {"server":"orbeharness","tool":"ListModels"} {}"#
+        + "\n" + #"!tool-raw t2 completed run {} {}"#)
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    awaitRecorded(count: 1, "自前ツール以外の 1 件だけ")
+
+    XCTAssertEqual(recorded(.postToolUse).first?["tool_use_id"], .string("t2"))
+  }
+
+  func testChildFiresSessionStartOnFirstConnection() throws {
+    let provider = StubHarnessContextProvider()
+    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.hookSource = .fixed(try recordingHooks([.sessionStart]))
+    let hub = try startHub(provider: provider, runner: HarnessHookRunner())
+    defer { Support.shutdown(hub) }
+
+    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say ok"]))
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    awaitRecorded(count: 1, "子の初回接続 1 件")
+
+    let start = try XCTUnwrap(recorded(.sessionStart).first)
+    XCTAssertEqual(start["is_root"], .bool(false))
+    XCTAssertEqual(start["role"], .string("worker"))
+    XCTAssertEqual(start["resumed"], .bool(false))
   }
 
   func testRegistryFiresSessionStartAndSessionEndOnce() throws {
@@ -120,6 +158,26 @@ final class HarnessHookEngineTests: OrbeTestCase {
     XCTAssertEqual(recorded(.sessionEnd).first?["conversation_id"], .string(id.uppercased()))
   }
 
+  func testFatalExitFiresSessionEndOnceAndLaterCloseDoesNotRepeat() throws {
+    let provider = StubHarnessContextProvider()
+    provider.hookSource = .fixed(try recordingHooks([.sessionEnd]))
+    let registry = HarnessHubRegistry()
+    registry.hookRunner = HarnessHookRunner()
+    defer { Support.shutdownAll(registry) }
+    let id = UUID().uuidString
+
+    let hub = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(conversationId: id, contextProvider: provider))
+    }
+    hub.submitHuman("!crash 1")
+    awaitRecorded(count: 1, "致命終了 1 件")
+    _ = registry.beginShutdown(
+      conversationId: id, closure: HarnessConversationClosure(origin: .gesture))
+    awaitRecorded(count: 1, "致命終了後のタブ閉鎖では発火しない")
+
+    XCTAssertEqual(recorded(.sessionEnd).first?["reason"], .string("fatal_exit"))
+  }
+
   func testPermissionHookDecidesExceptForSelfToolsAndMissingOption() throws {
     let provider = StubHarnessContextProvider()
     let runner = HarnessHookRunner()
@@ -143,6 +201,29 @@ final class HarnessHookEngineTests: OrbeTestCase {
     let inquiry = try Support.waitForPermission(in: hub, title: "gate3", sessionId: "s1")
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "always"))
     Support.waitForOutcomes(in: hub, atLeast: 3)
+
+    provider.hookSource = .fixed([try permissionHook("deny2", #"echo '{"decision":"deny"}'"#)])
+    let allowOnly = #"[{"optionId":"once","name":"Once","kind":"allow_once"}]"#
+    hub.submitHuman("!permission-custom \(allowOnly) gate4")
+    let denied = try Support.waitForPermission(in: hub, title: "gate4", sessionId: "s1")
+    try hub.answer(inquiryId: denied.id, with: .permission(optionId: "once"))
+    Support.waitForOutcomes(in: hub, atLeast: 4)
+  }
+
+  func testAllowAllApprovesWithoutRunningPermissionHook() throws {
+    let ran = TestScratch.caseDir.appendingPathComponent("ran").path
+    let provider = StubHarnessContextProvider()
+    provider.hookSource = .fixed([
+      try permissionHook("deny", #": > '\#(ran)'; echo '{"decision":"deny"}'"#)
+    ])
+    let hub = try startHub(provider: provider, runner: HarnessHookRunner(), approvalPolicy: .never)
+    defer { Support.shutdown(hub) }
+
+    hub.submitHuman("!permission gate")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+
+    XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").hasSuffix("permission: allow"))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: ran))
   }
 
   func testCancelRequestStopsRunningPermissionHook() throws {
@@ -153,9 +234,10 @@ final class HarnessHookEngineTests: OrbeTestCase {
     let hub = try startHub(provider: provider, runner: runner)
     defer { Support.shutdown(hub) }
 
-    hub.submitHuman("!permission-cancel 500 gate")
+    hub.submitHuman("!permission-cancel 1000 gate")
     Support.waitForOutcomes(in: hub, atLeast: 1)
 
+    XCTAssertTrue(FileManager.default.fileExists(atPath: ready), "前提: 取消の時点でフックが実行中")
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").hasSuffix("permission: cancelled"))
     pumpMain(until: { !runner.hasActiveRuns }, timeout: Support.timeout, "取消でフックの子が止まる")
   }
