@@ -4,12 +4,13 @@ import XCTest
 
 @testable import Orbe
 
-/// 上段（TopBar）が信号機の在り処に応じてどこから描き始めるかを、実際に描いた画で固定する。
-/// 観察点は上段の帯に落ちた墨——一番左の列（＝現在地テキストの始まり）と、縦の重心。
+/// 上段（TopBar）の左余白・縦位置・右端角寄せが信号機の在り処やトークンどおりに描かれるかを、
+/// 実際に描いた画で固定する。観察点は上段の帯に落ちた墨——左端・右端と縦の重心。
 ///
 /// 壊れると何が起きるか。信号機が chrome の上に無い（ネイティブ・フルスクリーン）あいだに柱を
 /// 畳まないと、上段左に 80pt の空白の穴が残り、workspace 名が画面端から遠く浮いたまま読まれる。
 /// 逆に信号機がある窓状態で柱を畳むと、テキストが信号機の下へ潜り込んで両方が読めなくなる。
+/// 右端の設定歯車に左と同じ通常余白（16pt）が掛かると、TabBar 右端に対して大きく内側へ引っ込む。
 /// 既定値が柱の空いた姿でないと、probe を持たない見本系（preview・gallery）と probe が読む前の
 /// 初回描画が柱の無い姿で出て、実行時に一拍おいて 16→80pt へ跳ねる。
 /// 数値は宣言を読めば分かるが、どのトークンが上段のどこに効くかは描いて測らないと分からない。
@@ -103,12 +104,17 @@ final class ChromeTopBarMetricsTests: OrbeTestCase {
       lowered.centerY, centered.centerY + 2, "信号機が下にあれば寄る＝この計測が寄せ量に反応する")
   }
 
-  /// 上段右端の設定歯車ボタンは左余白と独立した角寄せ余白（`Chrome.headerTrailingPad`）に収まる。
+  /// 上段右端の設定歯車ボタンは左余白と独立した角寄せ余白（`Chrome.headerTrailingPad`）に収まり、
+  /// 信号機不在で左柱が畳まれても右端位置が動かない。
   func testTopBarTrailingSettingsButtonAlignsToHeaderTrailingPad() throws {
-    let ink = try topBarInk()
-    // ボタン右余白 6pt ＋ ボタン内側左右余白 4pt ＋ 14pt viewBox 内の外縁余白約 0.6pt
+    let normal = try topBarInk()
+    let absent = try topBarInk { $0.trafficLights = .absent }
+    // ボタン右余白（headerTrailingPad）＋ ボタン内側余白 4pt ＋ 14pt 歯車 3 時側の外縁余白約 1.1pt
     XCTAssertEqual(
-      ink.trailing, Chrome.headerTrailingPad + 4.6, accuracy: 2,
+      normal.trailing, Chrome.headerTrailingPad + 5.1, accuracy: 2,
       "TopBar 右端の設定歯車が角寄せ余白に収まる")
+    XCTAssertEqual(
+      absent.trailing, normal.trailing, accuracy: 0.5,
+      "信号機不在で左余白が畳まれても右端位置は変わらない")
   }
 }
