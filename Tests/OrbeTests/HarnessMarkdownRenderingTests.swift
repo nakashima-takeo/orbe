@@ -168,6 +168,11 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertNil(
       resolved.spansForDisplay(language: "swift", code: "let other = 2"),
       "非プレフィックスの別コードでは古いスパンを捨てる")
+    let emptyResolved = HarnessMarkdownCodeBlockView.ResolvedSpans(
+      language: "swift", code: "", spans: dummySpans)
+    XCTAssertNil(
+      emptyResolved.spansForDisplay(language: "swift", code: "let x = 1"),
+      "空コードの保持結果は任意コードへのプレフィックス一致にしない")
 
     // UTF-16 サロゲートペア後の実スパン適用＋境界外・逆転・重複スパンの安全スキップ。
     let code = "let 絵 = \"🚀\"\nfunc ok() {}"
@@ -237,7 +242,7 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
       spaceWidth + twoWithSpaceSegs[0].trailingKern + twoWithSpaceSegs[1].trailingKern,
       doubleGap - 0.001)
 
-    // 4. コード→コード直接隣接、改行境界、全角空白、リンク内コードの下線除外。
+    // 4. コード→コード直接隣接、改行境界、全角空白、リンク内コードの常時下線対象。
     try assertInlineCodeDirectAdjacentNewlineAndLinkEdges(font: font, doubleGap: doubleGap)
   }
 
@@ -255,6 +260,7 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     ]
     let edgeSegs = HarnessInlineCodeSpacing.buildSegments(from: edgeRuns, baseFont: font)
     XCTAssertEqual(edgeSegs.map(\.text).joined(), "c1c2\nc3\u{3000}link")
+    let c1Head = try XCTUnwrap(edgeSegs.first { $0.text == "c" })
     let c1Tail = try XCTUnwrap(edgeSegs.first { $0.text == "1" })
     XCTAssertEqual(c1Tail.trailingKern, doubleGap, accuracy: 0.001, "コード直接隣接は doubleGap")
     let c2Seg = try XCTUnwrap(edgeSegs.first { $0.text == "c2" })
@@ -264,10 +270,13 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     let c3Seg = try XCTUnwrap(edgeSegs.first { $0.text == "c3" })
     XCTAssertGreaterThanOrEqual(c3Seg.trailingKern, 0, "幅十分な全角空白で負 kern にならない")
     XCTAssertNotNil(c1Tail.chipId)
+    XCTAssertEqual(c1Head.chipId, c1Tail.chipId, "分割された同一コードランは同じ chipId を持つ")
     XCTAssertNotEqual(c1Tail.chipId, c2Seg.chipId, "隣接コードランは独立 chipId を持つ")
     XCTAssertNotNil(c1Tail.linkId, "リンク内コードランにも下線用 linkId が付く")
+    XCTAssertEqual(c1Head.linkId, c1Tail.linkId, "分割された同一リンク内コードランは同じ linkId を持つ")
     XCTAssertNotEqual(c1Tail.linkId, c2Seg.linkId, "隣接リンク内コードランは独立 linkId を持つ")
     XCTAssertEqual(c1Tail.link, link, "リンク内コードでもクリック先 URL は維持する")
+    XCTAssertNil(c3Seg.linkId, "リンク外のインラインコードには下線用 linkId を付けない")
     let plainLinkSeg = try XCTUnwrap(edgeSegs.last)
     XCTAssertNotNil(plainLinkSeg.linkId, "通常リンクランには下線用 linkId が付く")
   }
@@ -277,5 +286,63 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
   {
     let registry = LanguageRegistry(queriesRoot: Self.buildQueriesRoot)
     return HarnessCodeHighlightStore(limit: limit) { registry }
+  }
+}
+
+extension HarnessMarkdownRenderingTests {
+  /// ストリーミング末尾の単一スロット仮表示は確定キャッシュを汚染せず、UTF-8 生一致／生プレフィックス一致
+  /// のみ返す（NFD・別言語・非プレフィックス・空コードは除外）。後続のストリーミング解析で単一スロットを
+  /// 上書きし、事前キャンセルでは上書きせず、`cancelAll()` で確実にクリアする。
+  func testCodeHighlightStoreStreamingFallbackPrefixUTF8OverwriteAndCancel() async {
+    let store = makeHighlightStore(limit: 4)
+    let nfc = "let \u{304C} = 1"  // が (NFC)
+    let nfd = "let \u{304B}\u{3099} = 1"  // か + 濁点 (NFD)
+    XCTAssertNil(store.streamingFallbackSpans(language: "swift", code: nfc))
+
+    let firstSpans = await store.highlightStreaming(language: "swift", code: nfc)
+    XCTAssertFalse(firstSpans.isEmpty)
+    XCTAssertNil(store.cachedSpans(language: "swift", code: nfc), "確定キャッシュへは書き込まない")
+    XCTAssertEqual(store.streamingFallbackSpans(language: "swift", code: nfc), firstSpans)
+    XCTAssertEqual(
+      store.streamingFallbackSpans(language: "swift", code: nfc + "\nlet next = 2"),
+      firstSpans,
+      "確定遷移で末尾が伸びていても UTF-8 生プレフィックス一致なら仮表示スパンを返す")
+    XCTAssertNil(
+      store.streamingFallbackSpans(language: "swift", code: nfd),
+      "NFD 違いは生 UTF-8 不一致として仮表示を捨てる")
+    XCTAssertNil(
+      store.streamingFallbackSpans(language: "swift", code: nfd + "\nlet next = 2"),
+      "NFD 違いのプレフィックスも仮表示を捨てる")
+    XCTAssertNil(store.streamingFallbackSpans(language: "json", code: nfc), "別言語は一致させない")
+    XCTAssertNil(
+      store.streamingFallbackSpans(language: "swift", code: "let other = 9"),
+      "非プレフィックスの別コードは一致させない")
+
+    // 事前キャンセル済みのストリーミング呼び出しは既存スロットを上書きしない。
+    let cancelledStream = Task { @MainActor in
+      withUnsafeCurrentTask { $0?.cancel() }
+      return await store.highlightStreaming(language: "swift", code: "let cancelled = 0")
+    }
+    let cancelledSpans = await cancelledStream.value
+    XCTAssertTrue(cancelledSpans.isEmpty)
+    XCTAssertEqual(store.streamingFallbackSpans(language: "swift", code: nfc), firstSpans)
+
+    // 新しいストリーミング解析が完了すると単一スロットが上書きされる。
+    let secondCode = "func updated() {}"
+    let secondSpans = await store.highlightStreaming(language: "swift", code: secondCode)
+    XCTAssertFalse(secondSpans.isEmpty)
+    XCTAssertNil(store.streamingFallbackSpans(language: "swift", code: nfc), "旧スロットは置き換わる")
+    XCTAssertEqual(
+      store.streamingFallbackSpans(language: "swift", code: secondCode + "\n// end"),
+      secondSpans)
+
+    // cancelAll() で単一スロットが即座にクリアされる。
+    store.cancelAll()
+    XCTAssertNil(store.streamingFallbackSpans(language: "swift", code: secondCode))
+
+    // 空コードのストリーミング結果が任意コードへのプレフィックス一致にならない。
+    let emptySpans = await store.highlightStreaming(language: "swift", code: "")
+    XCTAssertTrue(emptySpans.isEmpty)
+    XCTAssertNil(store.streamingFallbackSpans(language: "swift", code: "let any = 1"))
   }
 }

@@ -116,7 +116,8 @@ extension HarnessMarkdownRenderingTests {
   }
 
   /// 表ビューの収まる幅／多列横スクロール分岐と、全ブロック要素＋空キャレットを含む
-  /// `HarnessMarkdownView` の有限レイアウトおよびインラインコード選択テキスト純度を守る。
+  /// `HarnessMarkdownView` の有限レイアウト・インラインコード選択テキスト純度・
+  /// タスクリストのチェックボックス VoiceOver ラベルを守る。
   func testTableViewHorizontalScrollAndMarkdownViewFullRenderTextPurity() throws {
     enableSwiftUIAccessibility()
     let store = makeHighlightStore()
@@ -128,6 +129,61 @@ extension HarnessMarkdownRenderingTests {
 
     try assertTableViewCompactAndWideScrollWidths(in: window)
     try assertFullMarkdownViewTextPurityAndEmptyCaret(in: window, store: store)
+  }
+
+  /// 空セルを含む表および列欠け最終行＋生成中キャレット付きの表が `(0, 0)` に潰れず、
+  /// 有限サイズでレイアウトされセル本文を描画する。
+  func testTableViewRendersEmptyCellsAndShortStreamingRowWithFiniteSize() throws {
+    enableSwiftUIAccessibility()
+    let window = holdUntilTestEnds(
+      OrbeWindowFake(
+        contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
+        styleMask: [.borderless], backing: .buffered, defer: false))
+    defer { window.contentView = nil }
+
+    let emptyCellMarkdown = """
+      | | 列 A | 列 B |
+      | --- | --- | --- |
+      | 行 1 | | 値 1 |
+      """
+    guard case .table(let emptyCellTable)? = HarnessMarkdown.blocks(emptyCellMarkdown).first else {
+      return XCTFail("空セル表が変換されていない")
+    }
+    let tableHost = NSHostingView(
+      rootView: HarnessMarkdownTableView(table: emptyCellTable).frame(width: 480))
+    window.contentView = tableHost
+    flush(window)
+    XCTAssertGreaterThan(tableHost.fittingSize.width, 0, "空セルを含む表の幅が 0 に潰れない")
+    XCTAssertGreaterThan(tableHost.fittingSize.height, 0, "空セルを含む表の高さが 0 に潰れない")
+    let emptyDocWidth = try XCTUnwrap(findHorizontalScrollDocumentWidth(in: tableHost))
+    XCTAssertGreaterThan(emptyDocWidth, 0)
+    let emptyTexts = try accessibilityStaticTexts(in: window).joined(separator: "\n")
+    XCTAssertTrue(emptyTexts.contains("列 A"))
+    XCTAssertTrue(emptyTexts.contains("行 1"))
+    XCTAssertTrue(emptyTexts.contains("値 1"))
+
+    // ストリーミング受信途中の列欠け行（空セル補完＋最終非空セルにキャレット）も潰れず描画する。
+    let streamingMarkdown = """
+      | 見出し 1 | 見出し 2 | 見出し 3 |
+      | --- | --- | --- |
+      | 受信中 |
+      """
+    guard case .table(let streamingTable)? = HarnessMarkdown.blocks(streamingMarkdown).first else {
+      return XCTFail("列欠け表が変換されていない")
+    }
+    tableHost.rootView = HarnessMarkdownTableView(
+      table: streamingTable, caret: HarnessStreamingCaret(isStatic: true)
+    )
+    .frame(width: 480)
+    flush(window)
+    XCTAssertGreaterThan(tableHost.fittingSize.width, 0, "列欠け行＋キャレットの表幅が 0 に潰れない")
+    XCTAssertGreaterThan(tableHost.fittingSize.height, 0, "列欠け行＋キャレットの表高が 0 に潰れない")
+    let streamDocWidth = try XCTUnwrap(findHorizontalScrollDocumentWidth(in: tableHost))
+    XCTAssertGreaterThan(streamDocWidth, 0)
+    let streamTexts = try accessibilityStaticTexts(in: window).joined(separator: "\n")
+    XCTAssertTrue(streamTexts.contains("見出し 1"))
+    XCTAssertTrue(streamTexts.contains("見出し 3"))
+    XCTAssertTrue(streamTexts.contains("受信中"))
   }
 
   // MARK: - View Test Helpers
@@ -234,15 +290,26 @@ extension HarnessMarkdownRenderingTests {
 
       ---
       """
+    let en = LocalizationStore(language: .en)
     let mdHost = NSHostingView(
       rootView: HarnessMarkdownView(
         blocks: HarnessMarkdown.blocks(fullMarkdown),
         highlightStore: store, showsStreamingCaret: true, isStaticPreview: true
       )
-      .frame(width: 520))
+      .frame(width: 520)
+      .environment(\.localization, en))
     window.contentView = mdHost
     flush(window)
     XCTAssertGreaterThan(mdHost.fittingSize.height, 0)
+
+    let nodes = try accessibilityNodes(in: window)
+    let labels = nodes.compactMap(\.label)
+    XCTAssertTrue(
+      labels.contains(L10n.string(.harnessMarkdownTaskUnchecked, .en)),
+      "未完了タスクのチェックボックスがアクセシビリティラベルを持つ: \(labels)")
+    XCTAssertTrue(
+      labels.contains(L10n.string(.harnessMarkdownTaskChecked, .en)),
+      "完了済みタスクのチェックボックスがアクセシビリティラベルを持つ: \(labels)")
 
     let texts = try accessibilityStaticTexts(in: window)
     let joined = texts.joined(separator: "\n")
@@ -258,6 +325,7 @@ extension HarnessMarkdownRenderingTests {
       blocks: [], highlightStore: store, showsStreamingCaret: true, isStaticPreview: true
     )
     .frame(width: 520)
+    .environment(\.localization, en)
     flush(window)
     XCTAssertGreaterThan(mdHost.fittingSize.height, 0)
   }
