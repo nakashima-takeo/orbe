@@ -341,35 +341,4 @@ extension HarnessStreamModel {
     composer.insertPrefix(text)
     focusCoordinator.requestComposerFocus(in: boundBody?.hostView)
   }
-
-  /// コンポーザー上段の `↓ 最新へ` ボタンから最下部アンカーへ移動し、下端ピンを再有効化する。
-  func jumpToBottom() {
-    guard case .stream = screenMode else { return }
-    let sid = activeDisplayedSessionId
-    let tracker = scrollTracker(for: sid)
-    tracker.isPinnedToBottom = true
-    tracker.awaitsInitialBottomMeasurement = false
-    tracker.pendingExpansionUnpin = false
-    tracker.lastJumpedTurnIndex = nil
-    requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: true, in: sid)
-    syncActiveTurnIndex()
-  }
-
-  private func scrollToBottom(in sessionId: String) {
-    let tracker = scrollTracker(for: sessionId)
-    tracker.isPinnedToBottom = true
-    tracker.awaitsInitialBottomMeasurement = false
-    tracker.pendingExpansionUnpin = false
-    tracker.lastJumpedTurnIndex = nil
-    if tracker.isNearBottom == false {
-      tracker.isNearBottom = nil
-    }
-    requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: sessionId)
-    if sessionId == activeDisplayedSessionId {
-      syncActiveTurnIndex()
-      syncComposerLiveStatus()
-    }
-  }
 }

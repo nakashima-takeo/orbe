@@ -15,13 +15,17 @@ struct HarnessSessionStreamView: View {
 }
 
 private struct HarnessSessionScrollContentView: View {
+  private struct ScrollViewportMetrics: Equatable {
+    let atBottom: Bool
+    let viewportHeight: CGFloat
+  }
+
   let data: HarnessSessionStreamData
   let liveStream: HarnessStreamModel
 
   @Environment(\.localization) private var localization
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var isUserScrolling = false
-  /// 下端到達の最新実測値と、明示的な下端追従直後の次描画確定調停。
+  /// 下端到達の最新実測値と、明示的な下端追従・レイアウト確定・手動スクロールの調停。
   @State private var bottomReach = BottomReachLatch()
 
   var body: some View {
@@ -31,26 +35,33 @@ private struct HarnessSessionScrollContentView: View {
       }
       .onAppear {
         bottomReach.isDisposed = false
+        if let request = data.layoutSettleRequest {
+          handleLayoutSettleRequest(request)
+        }
       }
       .onDisappear {
         bottomReach.isDisposed = true
         bottomReach.cancelFollowWait()
+        bottomReach.cancelLayoutSettleWait()
       }
       .onScrollPhaseChange { oldPhase, newPhase, context in
         handleScrollPhaseChange(oldPhase: oldPhase, newPhase: newPhase, geometry: context.geometry)
       }
-      .onScrollGeometryChange(for: Bool.self) { geometry in
+      .onScrollGeometryChange(for: ScrollViewportMetrics.self) { geometry in
         let atBottom = Self.isAtBottom(geometry)
         bottomReach.latest = atBottom
-        return atBottom
-      } action: { _, pinned in
-        handleScrollGeometryChange(pinned: pinned)
+        return ScrollViewportMetrics(
+          atBottom: atBottom,
+          viewportHeight: Self.quantizedHeight(geometry.containerSize.height)
+        )
+      } action: { oldMetrics, newMetrics in
+        handleScrollGeometryChange(oldMetrics: oldMetrics, newMetrics: newMetrics, proxy: proxy)
       }
       .onChange(of: data.scrollRequest, initial: true) { _, request in
         handleScrollRequest(request, proxy: proxy)
       }
-      .onChange(of: data.expansionSerial) { _, serial in
-        handleExpansionSerialChange(serial)
+      .onChange(of: data.layoutSettleRequest, initial: true) { _, request in
+        handleLayoutSettleRequest(request)
       }
     }
   }
@@ -105,10 +116,11 @@ private struct HarnessSessionScrollContentView: View {
   ) {
     let isUser = newPhase == .interacting || newPhase == .decelerating
     let wasUser = oldPhase == .interacting || oldPhase == .decelerating
-    isUserScrolling = isUser
+    bottomReach.isUserScrolling = isUser
     let atBottom = Self.isAtBottom(geometry)
     if newPhase == .interacting {
       bottomReach.cancelFollowWait()
+      bottomReach.cancelLayoutSettleWait()
       bottomReach.latest = atBottom
       data.onUserScrollStart()
       data.onNearBottomChange(atBottom)
@@ -123,8 +135,20 @@ private struct HarnessSessionScrollContentView: View {
     }
   }
 
-  private func handleScrollGeometryChange(pinned: Bool) {
-    let latest = bottomReach.latest ?? pinned
+  private func handleScrollGeometryChange(
+    oldMetrics: ScrollViewportMetrics,
+    newMetrics: ScrollViewportMetrics,
+    proxy: ScrollViewProxy
+  ) {
+    let latest = bottomReach.latest ?? newMetrics.atBottom
+    let viewportShrank =
+      oldMetrics.viewportHeight > 0
+      && newMetrics.viewportHeight > 0
+      && newMetrics.viewportHeight < oldMetrics.viewportHeight
+    if viewportShrank, !bottomReach.isUserScrolling, data.canAutoFollowBottom() {
+      followBottomAnchorAfterViewportShrink(proxy)
+      return
+    }
     if latest {
       bottomReach.isSettlingBottomFollow = false
       bottomReach.settleGeneration &+= 1
@@ -133,13 +157,13 @@ private struct HarnessSessionScrollContentView: View {
       let hasPendingNonAnimatedBottomRequest =
         data.scrollRequest?.targetId == HarnessSessionStreamView.bottomAnchorId
         && data.scrollRequest?.animated == false
-      if isUserScrolling
+      if bottomReach.isUserScrolling
         || (!bottomReach.isSuppressingUnpinReport && !hasPendingNonAnimatedBottomRequest)
       {
         data.onNearBottomChange(false)
       }
     }
-    if isUserScrolling, !latest {
+    if bottomReach.isUserScrolling, !latest {
       data.onBottomPinChange(false)
     }
   }
@@ -171,7 +195,7 @@ private struct HarnessSessionScrollContentView: View {
     bottomReach.liveInlineHeight = newHeight
     guard bottomReach.awaitsLiveInlineAppear, newHeight > 0 else { return }
     bottomReach.awaitsLiveInlineAppear = false
-    if !isUserScrolling {
+    if !bottomReach.isUserScrolling {
       followBottomAnchor(proxy)
     } else if !bottomReach.isSettlingBottomFollow, let latest = bottomReach.latest {
       data.onNearBottomChange(latest)
@@ -187,14 +211,44 @@ private struct HarnessSessionScrollContentView: View {
     }
   }
 
-  private func handleExpansionSerialChange(_ serial: UInt64) {
-    guard serial > 0 else { return }
-    bottomReach.cancelFollowWait()
-    bottomReach.expansionGeneration &+= 1
-    let generation = bottomReach.expansionGeneration
+  private func handleLayoutSettleRequest(_ request: HarnessLayoutSettleRequest?) {
+    guard let request else { return }
+    if request.kind == .expand {
+      bottomReach.cancelFollowWait()
+    }
+    bottomReach.layoutSettleGeneration &+= 1
+    let generation = bottomReach.layoutSettleGeneration
+    let serial = request.serial
     DispatchQueue.main.async {
-      guard !bottomReach.isDisposed, bottomReach.expansionGeneration == generation else { return }
-      data.onExpansionLayoutSettled(bottomReach.latest)
+      guard !bottomReach.isDisposed, bottomReach.layoutSettleGeneration == generation else {
+        return
+      }
+      let atBottom = bottomReach.isUserScrolling ? nil : bottomReach.latest
+      data.onLayoutSettled(serial, atBottom)
+    }
+  }
+
+  /// レイアウト更新（`onScrollGeometryChange`）の最中にビューポート縮小を検知したときの追従。
+  /// 進行中のレイアウトパス内では `scrollTo` の反映が次フレームへ回るため、先に保留を立てて
+  /// 一時的な離脱誤報告を抑止しつつ、次のメインターンで `followBottomAnchor` を確定実行する。
+  private func followBottomAnchorAfterViewportShrink(_ proxy: ScrollViewProxy) {
+    bottomReach.isSettlingBottomFollow = true
+    bottomReach.settleGeneration &+= 1
+    let generation = bottomReach.settleGeneration
+    proxy.scrollTo(HarnessSessionStreamView.bottomAnchorId, anchor: .bottom)
+    DispatchQueue.main.async {
+      guard !bottomReach.isDisposed,
+        bottomReach.settleGeneration == generation,
+        bottomReach.isSettlingBottomFollow
+      else { return }
+      guard !bottomReach.isUserScrolling, data.canAutoFollowBottom() else {
+        bottomReach.isSettlingBottomFollow = false
+        if !bottomReach.awaitsLiveInlineAppear, let latest = bottomReach.latest {
+          data.onNearBottomChange(latest)
+        }
+        return
+      }
+      followBottomAnchor(proxy)
     }
   }
 
@@ -221,8 +275,19 @@ private struct HarnessSessionScrollContentView: View {
     }
   }
 
+  private static func isAtBottom(_ geometry: ScrollGeometry) -> Bool {
+    (geometry.contentSize.height - geometry.visibleRect.maxY)
+      <= Theme.Layout.harnessScrollBottomPinThreshold
+  }
+
+  private static func quantizedHeight(_ height: CGFloat) -> CGFloat {
+    (height * 10).rounded() / 10
+  }
+}
+
+extension HarnessSessionScrollContentView {
   /// 親ハンドオフの境界線の直後に来る項目（境界線が上の余白を持つので、直後のユーザー発話は上の余白を詰める）。
-  private static func idsFollowingHandoff(_ items: [HarnessStreamItem]) -> Set<String> {
+  fileprivate static func idsFollowingHandoff(_ items: [HarnessStreamItem]) -> Set<String> {
     Set(
       zip(items, items.dropFirst()).compactMap { previous, next in
         if case .parentHandoff = previous.kind { return next.id }
@@ -230,13 +295,8 @@ private struct HarnessSessionScrollContentView: View {
       })
   }
 
-  private static func isAtBottom(_ geometry: ScrollGeometry) -> Bool {
-    (geometry.contentSize.height - geometry.visibleRect.maxY)
-      <= Theme.Layout.harnessScrollBottomPinThreshold
-  }
-
   @ViewBuilder
-  private func itemView(
+  fileprivate func itemView(
     _ item: HarnessStreamItem, isFirst: Bool, showsStreamingCaret: Bool = false
   ) -> some View {
     switch item.kind {
@@ -311,14 +371,15 @@ private struct HarnessSessionScrollContentView: View {
   }
 }
 
-/// 下端到達の最新実測値と明示的追従・末尾進行中行の高さ確定の保留状態（描画更新を起こさない参照型）。
+/// 下端到達の最新実測値と明示的追従・末尾進行中行の高さ確定・レイアウト確定・手動スクロールの保留状態（描画更新を起こさない参照型）。
 private final class BottomReachLatch {
   var latest: Bool?
+  var isUserScrolling = false
   var isSettlingBottomFollow = false
   var awaitsLiveInlineAppear = false
   var liveInlineHeight: CGFloat = 0
   var settleGeneration: UInt64 = 0
-  var expansionGeneration: UInt64 = 0
+  var layoutSettleGeneration: UInt64 = 0
   var isDisposed = false
 
   var isSuppressingUnpinReport: Bool {
@@ -329,5 +390,9 @@ private final class BottomReachLatch {
     isSettlingBottomFollow = false
     awaitsLiveInlineAppear = false
     settleGeneration &+= 1
+  }
+
+  func cancelLayoutSettleWait() {
+    layoutSettleGeneration &+= 1
   }
 }

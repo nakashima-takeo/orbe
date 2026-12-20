@@ -60,9 +60,6 @@ struct HarnessStreamLogRowView: View {
         .lineLimit(1)
         .truncationMode(.tail)
       Spacer(minLength: 0)
-      if let stats = item.diffStats {
-        HarnessDiffStatsView(stats: stats)
-      }
       if let note = item.note {
         HarnessDisplayTextView(text: note)
           .font(Font.theme.harnessMeta)

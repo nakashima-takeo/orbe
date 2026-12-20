@@ -235,10 +235,12 @@ final class HarnessStreamModel {
     }
     let expanding = !current
     state.expandedOverrides[logId] = expanding
+    serialCounter &+= 1
     if expanding {
-      serialCounter &+= 1
-      state.expansionSerial = serialCounter
-      scrollTracker(for: sid).pendingExpansionUnpin = true
+      state.scrollRequest = nil
+      state.layoutSettleRequest = HarnessLayoutSettleRequest(kind: .expand, serial: serialCounter)
+    } else {
+      state.layoutSettleRequest = HarnessLayoutSettleRequest(kind: .collapse, serial: serialCounter)
     }
     sessionStates[sid] = state
   }
@@ -251,15 +253,18 @@ final class HarnessStreamModel {
     expandAllLogs.toggle()
     for sid in sessionStates.keys {
       sessionStates[sid]?.expandedOverrides.removeAll()
+      sessionStates[sid]?.layoutSettleRequest = nil
     }
+    let sid = activeDisplayedSessionId
+    serialCounter &+= 1
+    var state = sessionStates[sid] ?? HarnessSessionViewState()
     if expandAllLogs {
-      let sid = activeDisplayedSessionId
-      serialCounter &+= 1
-      var state = sessionStates[sid] ?? HarnessSessionViewState()
-      state.expansionSerial = serialCounter
-      sessionStates[sid] = state
-      scrollTracker(for: sid).pendingExpansionUnpin = true
+      state.scrollRequest = nil
+      state.layoutSettleRequest = HarnessLayoutSettleRequest(kind: .expand, serial: serialCounter)
+    } else {
+      state.layoutSettleRequest = HarnessLayoutSettleRequest(kind: .collapse, serial: serialCounter)
     }
+    sessionStates[sid] = state
   }
 
   func makeSessionStreamData() -> HarnessSessionStreamData {
@@ -272,8 +277,9 @@ final class HarnessStreamModel {
       isStaticPreview: previewNow != nil,
       turnSpine: turnSpine,
       scrollRequest: sessionStates[sid]?.scrollRequest,
-      expansionSerial: sessionStates[sid]?.expansionSerial ?? 0,
+      layoutSettleRequest: sessionStates[sid]?.layoutSettleRequest,
       isLogExpanded: { [weak self] logId in self?.isLogExpanded(logId, in: sid) ?? false },
+      canAutoFollowBottom: { [weak self] in self?.canAutoFollowBottom(in: sid) ?? false },
       onToggleLog: { [weak self] logId in self?.toggleLogExpanded(logId, in: sid) },
       onOpenSession: { [weak self] targetId in self?.inspectSession(targetId) },
       onItemVisibilityChange: { [weak self] itemId, visible in
@@ -282,8 +288,8 @@ final class HarnessStreamModel {
       onUserScrollStart: { [weak self] in self?.markUserScrollStarted(in: sid) },
       onBottomPinChange: { [weak self] pinned in self?.updateBottomPin(pinned, in: sid) },
       onNearBottomChange: { [weak self] atBottom in self?.updateNearBottom(atBottom, in: sid) },
-      onExpansionLayoutSettled: { [weak self] atBottom in
-        self?.completeExpansionLayout(atBottom: atBottom, in: sid)
+      onLayoutSettled: { [weak self] serial, atBottom in
+        self?.completeLayoutSettle(serial: serial, atBottom: atBottom, in: sid)
       },
       onConsumeScrollRequest: { [weak self] serial in
         self?.consumeScrollRequest(serial: serial, in: sid)
@@ -304,18 +310,15 @@ final class HarnessStreamModel {
     evacuateOtherInStream()
     let previousId = activeDisplayedSessionId
     sessionStates[previousId]?.scrollRequest = nil
-    scrollTracker(for: previousId).pendingExpansionUnpin = false
+    clearLayoutSettleRequest(in: previousId)
     inspectedSessionId = normalized
     let nextId = activeDisplayedSessionId
     sessionStates[nextId]?.scrollRequest = nil
+    clearLayoutSettleRequest(in: nextId)
     pendingMarkdownSlot = nil
     lastProjectedPendingEntries = nil
     clearCurrentSessionReuseTables()
-    let nextTracker = scrollTracker(for: nextId)
-    nextTracker.lastJumpedTurnIndex = nil
-    nextTracker.isNearBottom = nil
-    nextTracker.awaitsInitialBottomMeasurement = true
-    nextTracker.pendingExpansionUnpin = false
+    scrollTracker(for: nextId).resetForSessionSwitch()
     turnSpine.clearHighlight()
   }
 

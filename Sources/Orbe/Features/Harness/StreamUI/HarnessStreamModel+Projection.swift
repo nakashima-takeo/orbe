@@ -6,6 +6,7 @@ extension HarnessStreamModel {
   /// 同じ投影の中で入力欄へ戻す（画面モードの切替と入力欄の内容を同一ターンで揃える）。
   func reloadAll(recoveredUnsentFirstInput: String? = nil) {
     let before = captureRuntimeSyncBefore()
+    let wasFreshConnecting = isFreshConnecting
     if let preview = previewSource {
       screenMode = preview.screenMode
       applyFreshState(
@@ -19,7 +20,14 @@ extension HarnessStreamModel {
       _ = resetInspectedSessionIfMissing()
       pendingMarkdownSlot = nil
       syncAllLiveProgress()
-      rebuildDisplayedSession()
+      if screenMode.isStream {
+        rebuildDisplayedSession()
+        if !wasFreshConnecting, isFreshConnecting {
+          scrollToBottom(in: rootSessionId)
+        }
+      } else {
+        clearStreamContent()
+      }
       refreshWorkingLocation()
       finishRuntimeSync(from: before)
       return
@@ -44,6 +52,9 @@ extension HarnessStreamModel {
     syncAllLiveProgress()
     if screenMode.isStream {
       rebuildDisplayedSession()
+      if !wasFreshConnecting, isFreshConnecting {
+        scrollToBottom(in: rootSessionId)
+      }
     } else {
       clearStreamContent()
     }
@@ -217,10 +228,12 @@ extension HarnessStreamModel {
     pendingMarkdownSlot = nil
     clearCurrentSessionReuseTables()
     setDisplayedContextUsage(nil)
+    for sid in sessionStates.keys {
+      sessionStates[sid]?.scrollRequest = nil
+      sessionStates[sid]?.layoutSettleRequest = nil
+    }
     for tracker in scrollTrackers.values {
-      tracker.isNearBottom = nil
-      tracker.awaitsInitialBottomMeasurement = true
-      tracker.pendingExpansionUnpin = false
+      tracker.resetForStreamClear()
     }
     turnSpine.clear()
   }
@@ -260,22 +273,6 @@ extension HarnessStreamModel {
         isSuspended: node.isSuspended,
         isCurrent: isCurrent
       )
-    }
-  }
-
-  func autoScrollToBottomIfPinned(in sessionId: String) {
-    guard screenMode.isStream else { return }
-    let tracker = scrollTracker(for: sessionId)
-    guard tracker.isPinnedToBottom, !tracker.pendingExpansionUnpin else { return }
-    tracker.lastJumpedTurnIndex = nil
-    if tracker.isNearBottom == false {
-      tracker.isNearBottom = nil
-    }
-    requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: sessionId)
-    if sessionId == activeDisplayedSessionId {
-      syncActiveTurnIndex()
-      syncComposerLiveStatus()
     }
   }
 

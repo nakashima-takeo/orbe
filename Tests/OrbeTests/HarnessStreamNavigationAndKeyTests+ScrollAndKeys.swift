@@ -31,6 +31,7 @@ extension HarnessStreamNavigationAndKeyTests {
       entriesBySession: ["s1": entries, "s2": [.message(text: "子回答")]]
     )
     XCTAssertTrue(model.scrollTracker(for: "s1").isPinnedToBottom, "既定は下端ピン有効")
+    model.updateNearBottom(true, in: "s1")
 
     // 1. ピン中の追記は animated: false のワンショット要求を末尾固定アンカーへ発行し、consumeScrollRequest で消える。
     model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))

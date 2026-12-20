@@ -1,0 +1,316 @@
+import AppKit
+import Observation
+import OrbeTestSupport
+import SwiftUI
+import XCTest
+
+@testable import Orbe
+
+private struct ResizableStreamHost: View {
+  let model: HarnessStreamModel
+  @Bindable var layout: ResizableStreamLayout
+
+  var body: some View {
+    VStack(spacing: 0) {
+      if layout.topInsetHeight > 0 {
+        Color.clear.frame(height: layout.topInsetHeight)
+      }
+      HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      if layout.bottomInsetHeight > 0 {
+        Color.clear.frame(height: layout.bottomInsetHeight)
+      }
+    }
+    .frame(width: 420, height: layout.totalHeight)
+  }
+}
+
+@MainActor
+@Observable
+private final class ResizableStreamLayout {
+  var totalHeight: CGFloat
+  var topInsetHeight: CGFloat = 0
+  var bottomInsetHeight: CGFloat = 0
+
+  init(totalHeight: CGFloat) {
+    self.totalHeight = totalHeight
+  }
+}
+
+/// 長文初回入力の下端追従・ドラフト復帰時のスクロール状態初期化、および
+/// 下端ピン中の非ユーザービューポート縮小（ウィンドウ縮小・バナー出現・入力欄伸長）への追従と非追従ガードを守る。
+extension HarnessStreamNavigationAndKeyTests {
+  /// 長文初回入力でのストリーム移行は下端ピン・末尾追従で始まり 1 ターン目が追従すること、
+  /// およびドラフト復帰時の `clearStreamContent()` でピン・ジャンプカーソル・未精算要求が初期化されることを守る。
+  func testFreshLongFirstInputFollowsBottomAndReturnToDraftResetsScrollState() throws {
+    let presentation = DesignSceneFixtures.harnessDraftPresentation(
+      kind: .claude, available: Set(HarnessAgentKind.allCases))
+    let longInput = (0..<24).map { "初回長文プロンプト行 \($0): 1 画面を大きく超える依頼内容" }
+      .joined(separator: "\n")
+    let model = HarnessStreamModel.preview(
+      screenMode: .draft(banner: nil),
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042),
+      fresh: .init(presentation: presentation))
+
+    try assertFreshConnectingFollowsBottomAndFirstTurnKeepsFollowing(
+      model: model, presentation: presentation, longInput: longInput)
+    assertReturnToDraftResetsScrollTrackersAndRequests(model: model, presentation: presentation)
+  }
+
+  /// 下端ピン有効・非手動スクロール・非展開精算中・初回実測済みでビューポート高さが縮んだ場合
+  /// （ウィンドウ縦縮小・上端バナー出現・入力欄伸長）は末尾アンカーへ追従し `↓ 最新へ` を誤表示せず、
+  /// ピン解除済み・展開精算中では追従しないことを守る。
+  func testBottomPinFollowsNonUserViewportShrinkWithoutFlickerAndGuardsUnpinned() throws {
+    try assertViewportShrinkFollowsBottomWithoutFlicker()
+    try assertUnpinnedViewportShrinkPreservesReadingPosition()
+    try assertExpandingViewportShrinkDoesNotForceFollow()
+  }
+
+  private func assertFreshConnectingFollowsBottomAndFirstTurnKeepsFollowing(
+    model: HarnessStreamModel,
+    presentation: HarnessDraftPresentation,
+    longInput: String
+  ) throws {
+    var connecting = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: [],
+      entriesBySession: [:], pendingBySession: [:], activeGroupsByParent: [:], inquiries: [],
+      waitsBySession: [:], previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    connecting.draftPresentation = presentation
+    connecting.isFreshConnecting = true
+    connecting.pendingFirstInput = longInput
+    model.previewSource = connecting
+    model.reloadAll()
+
+    let tracker = model.scrollTracker(for: "s1")
+    XCTAssertTrue(tracker.isPinnedToBottom)
+    XCTAssertFalse(tracker.awaitsInitialBottomMeasurement)
+    XCTAssertEqual(
+      model.sessionStates["s1"]?.scrollRequest?.targetId, HarnessSessionStreamView.bottomAnchorId)
+
+    let (window, scrollView) = try mountStreamScrollWindow(model: model)
+    defer { window.contentView = nil }
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return model.sessionStates["s1"]?.scrollRequest == nil
+          && self.isAtBottom(scrollView)
+          && tracker.isNearBottom == true
+      },
+      timeout: Support.timeout, "1 画面超の初回入力でも末尾固定アンカーへ追従する")
+    XCTAssertTrue(tracker.isPinnedToBottom, "長文初回入力の初回実測で下端ピンが解除されない")
+    XCTAssertFalse(model.showsComposerLiveStatus)
+
+    let working = liveScrollSummary(state: .working)
+    model.previewSource = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: [working],
+      entriesBySession: [
+        "s1": [
+          .delivered(items: [
+            HarnessDeliveredItem(kind: .human, summary: "長文", shown: longInput)
+          ]),
+          .message(text: "1 ターン目の回答"),
+        ]
+      ],
+      pendingBySession: [:], activeGroupsByParent: [:], inquiries: [], waitsBySession: [:],
+      isLiveOverride: true, hasRunningTurn: true,
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
+    XCTAssertEqual(
+      model.sessionStates["s1"]?.scrollRequest?.targetId, HarnessSessionStreamView.bottomAnchorId,
+      "1 ターン目の回答追記へ自動追従する")
+  }
+
+  private func assertReturnToDraftResetsScrollTrackersAndRequests(
+    model: HarnessStreamModel,
+    presentation: HarnessDraftPresentation
+  ) {
+    let tracker = model.scrollTracker(for: "s1")
+    tracker.isPinnedToBottom = false
+    tracker.lastJumpedTurnIndex = 0
+    model.toggleLogExpanded("dummy-log")
+    XCTAssertNotNil(model.sessionStates["s1"]?.layoutSettleRequest)
+
+    var backToDraft = HarnessStreamModel.PreviewSource(
+      screenMode: .draft(banner: nil), cwd: "/Users/demo/orbe", sessions: [],
+      entriesBySession: [:], pendingBySession: [:], activeGroupsByParent: [:], inquiries: [],
+      waitsBySession: [:], previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    backToDraft.draftPresentation = presentation
+    model.previewSource = backToDraft
+    model.reloadAll()
+
+    XCTAssertTrue(tracker.isPinnedToBottom, "ドラフト復帰で下端ピンが true に初期化される")
+    XCTAssertNil(tracker.lastJumpedTurnIndex, "ドラフト復帰でジャンプカーソルが初期化される")
+    XCTAssertNil(model.sessionStates["s1"]?.layoutSettleRequest, "ドラフト復帰で未精算要求が初期化される")
+    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest)
+  }
+
+  private func assertViewportShrinkFollowsBottomWithoutFlicker() throws {
+    let working = liveScrollSummary(state: .working)
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [working],
+      entriesBySession: ["s1": makeScrollBoundaryEntries(messageCount: 16)],
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    let layout = ResizableStreamLayout(totalHeight: 320)
+    let mounted = try mountResizableStreamWindow(model: model, layout: layout)
+    let (window, scrollView) = mounted
+    defer { window.contentView = nil }
+
+    let tracker = model.scrollTracker(for: "s1")
+    model.scrollToBottom(in: "s1")
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return model.sessionStates["s1"]?.scrollRequest == nil
+          && self.isAtBottom(scrollView)
+          && tracker.isNearBottom == true
+      },
+      timeout: Support.timeout, "高さ 320pt で最下部ピンを確立する")
+    nextTurn()
+    flush(window)
+
+    assertViewportShrinkStep(
+      model: model, mounted: mounted, expectedMaxHeight: 181, reason: "ウィンドウ縦縮小"
+    ) {
+      layout.totalHeight = 180
+      window.setContentSize(NSSize(width: 420, height: 180))
+    }
+
+    assertViewportShrinkStep(
+      model: model, mounted: mounted, expectedMaxHeight: 97, reason: "バナー出現と入力欄伸長"
+    ) {
+      layout.topInsetHeight = 44
+      layout.bottomInsetHeight = 40
+    }
+  }
+
+  private func assertViewportShrinkStep(
+    model: HarnessStreamModel,
+    mounted: (window: OffscreenOrbeWindowFake, scrollView: NSScrollView),
+    expectedMaxHeight: CGFloat,
+    reason: String,
+    shrink: () -> Void
+  ) {
+    let (window, scrollView) = mounted
+    let flippedToShown = LockedBox(false)
+    withObservationTracking {
+      _ = model.showsComposerLiveStatus
+    } onChange: {
+      flippedToShown.set(true)
+    }
+    shrink()
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return scrollView.bounds.height <= expectedMaxHeight && self.isAtBottom(scrollView)
+      },
+      timeout: Support.timeout, "\(reason) で下端へ追従する")
+    flush(window)
+    nextTurn()
+    flush(window)
+    nextTurn()
+    XCTAssertTrue(isAtBottom(scrollView), "\(reason) 後も最下端にいる")
+    XCTAssertTrue(model.scrollTracker(for: "s1").isPinnedToBottom, "\(reason) で下端ピンを維持する")
+    XCTAssertFalse(model.showsComposerLiveStatus, "\(reason) でコンポーザー上段が誤表示されない")
+    XCTAssertFalse(flippedToShown.get(), "\(reason) の途中でコンポーザー上段が 1 フレームもチラつかない")
+  }
+
+  private func assertUnpinnedViewportShrinkPreservesReadingPosition() throws {
+    let working = liveScrollSummary(state: .working)
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [working],
+      entriesBySession: ["s1": makeScrollBoundaryEntries(messageCount: 16)],
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    let layout = ResizableStreamLayout(totalHeight: 320)
+    let (window, scrollView) = try mountResizableStreamWindow(model: model, layout: layout)
+    defer { window.contentView = nil }
+
+    let tracker = model.scrollTracker(for: "s1")
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return tracker.isNearBottom == false && !tracker.isPinnedToBottom
+      },
+      timeout: Support.timeout, "先頭付近（ピン解除状態）でマウントされる")
+
+    layout.totalHeight = 160
+    window.setContentSize(NSSize(width: 420, height: 160))
+    flush(window)
+    nextTurn()
+    flush(window)
+    nextTurn()
+    XCTAssertFalse(isAtBottom(scrollView), "ピン解除済みではビューポート縮小しても最下端へ強制追従しない")
+    XCTAssertFalse(tracker.isPinnedToBottom)
+    XCTAssertTrue(model.showsComposerLiveStatus)
+  }
+
+  private func assertExpandingViewportShrinkDoesNotForceFollow() throws {
+    let working = liveScrollSummary(state: .working)
+    let longOutput = (0..<24).map { "expand-shrink-\($0)" }.joined(separator: "\n")
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [working],
+      entriesBySession: [
+        "s1": makeScrollBoundaryEntries(messageCount: 12)
+          + [
+            .tool(
+              HarnessToolEntry(
+                id: "t-exp-shrink", title: "exp.log", kind: "execute", status: .completed,
+                content: [], output: longOutput))
+          ]
+      ],
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    let layout = ResizableStreamLayout(totalHeight: 320)
+    let (window, scrollView) = try mountResizableStreamWindow(model: model, layout: layout)
+    defer { window.contentView = nil }
+
+    model.scrollToBottom(in: "s1")
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return model.sessionStates["s1"]?.scrollRequest == nil
+          && self.isAtBottom(scrollView)
+          && model.scrollTracker(for: "s1").isNearBottom == true
+      },
+      timeout: Support.timeout, "最下部ピンを確立する")
+
+    // 展開精算中に同時にビューポートが縮んでも、強制的に末尾へ引き戻さずピン解除する。
+    let groupId = try XCTUnwrap(model.displayedItems.workGroups.last?.id)
+    model.toggleLogExpanded(groupId)
+    XCTAssertFalse(model.canAutoFollowBottom(in: "s1"), "展開精算中は自動追従をブロックする")
+    layout.topInsetHeight = 44
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return model.sessionStates["s1"]?.layoutSettleRequest == nil
+          && !self.isAtBottom(scrollView)
+      },
+      timeout: Support.timeout, "展開精算中のビューポート縮小では最下端へ強制追従しない")
+    XCTAssertFalse(model.scrollTracker(for: "s1").isPinnedToBottom)
+    XCTAssertTrue(model.showsComposerLiveStatus)
+  }
+
+  private func mountResizableStreamWindow(
+    model: HarnessStreamModel,
+    layout: ResizableStreamLayout
+  ) throws -> (window: OffscreenOrbeWindowFake, scrollView: NSScrollView) {
+    let window = OffscreenOrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 420, height: layout.totalHeight),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: ResizableStreamHost(model: model, layout: layout)
+        .environment(\.localization, LocalizationStore(language: .ja))
+        .environment(\.chromeFontResolver, ChromeFontResolver()))
+    window.contentView = hosting
+    placeOffscreen(window)
+    flush(window)
+    var found: NSScrollView?
+    func find(_ view: NSView) {
+      if let sv = view as? NSScrollView {
+        found = sv
+        return
+      }
+      for sub in view.subviews where found == nil { find(sub) }
+    }
+    find(hosting)
+    return (window, try XCTUnwrap(found))
+  }
+}

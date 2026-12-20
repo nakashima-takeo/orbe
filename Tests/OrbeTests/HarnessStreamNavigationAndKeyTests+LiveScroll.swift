@@ -114,6 +114,7 @@ extension HarnessStreamNavigationAndKeyTests {
 
     // 2. 同一セッション内で非表示→表示へ転じると下端ピン中のみ bottomAnchorId へ追従要求を出す。
     model.inspectSession(nil)
+    model.updateNearBottom(true, in: "s1")
     XCTAssertFalse(model.liveActivity.showsInline)
     model.applyLiveActivity(active)
     let appearReq = try XCTUnwrap(model.sessionStates["s1"]?.scrollRequest)

@@ -205,6 +205,7 @@ extension HarnessStreamWorkGroupTests {
   func testPinnedStreamFollowsBottomAnchorOnStreamingMessageUpdate() throws {
     let model = makeModel(
       entries: [human("依頼")], pending: [.tool(tool("t1", kind: "read", status: .inProgress))])
+    model.updateNearBottom(true, in: "s1")
 
     setSource(
       model, entries: [human("依頼")],

@@ -4,18 +4,42 @@ import SwiftUI
 final class HarnessSessionScrollTracker {
   var visibleItemIDs: Set<String> = []
   var lastJumpedTurnIndex: Int?
-  /// 自動追従ポリシー（既定 `true`）。下端ピン中の追記・進行中回答伸長で末尾へ追従する。
+  /// 自動追従ポリシー（既定 `true`）。下端ピン中の追記・進行中回答伸長・ビューポート縮小で末尾へ追従する。
   var isPinnedToBottom = true
   /// 実測の下端到達状態。未計測は `nil`。
   var isNearBottom: Bool?
   /// 表示開始・セッション切替後の初回下端実測待ち。初回描画が下端外なら閲覧位置を保つためピンを解く。
   var awaitsInitialBottomMeasurement = true
-  /// 明示的なログ・作業まとめ展開の直後レイアウト待ち。展開により下端外へ出た場合のみピンを解く。
-  var pendingExpansionUnpin = false
+
+  func resetForSessionSwitch() {
+    lastJumpedTurnIndex = nil
+    isNearBottom = nil
+    awaitsInitialBottomMeasurement = true
+  }
+
+  func resetForStreamClear() {
+    isPinnedToBottom = true
+    lastJumpedTurnIndex = nil
+    isNearBottom = nil
+    awaitsInitialBottomMeasurement = true
+  }
 }
 
 /// セッション別のスクロール追跡・ターンジャンプ・スクロール要求・発言ジャンプバーの現在ターン同期。
 extension HarnessStreamModel {
+  func isAwaitingExpandLayout(in sessionId: String) -> Bool {
+    sessionStates[sessionId]?.layoutSettleRequest?.kind == .expand
+  }
+
+  /// 下端ピン有効・初回実測済み・非展開精算中で、非ユーザーの追記やビューポート縮小へ自動追従してよいか。
+  func canAutoFollowBottom(in sessionId: String) -> Bool {
+    guard screenMode.isStream else { return false }
+    let tracker = scrollTracker(for: sessionId)
+    return tracker.isPinnedToBottom
+      && !tracker.awaitsInitialBottomMeasurement
+      && !isAwaitingExpandLayout(in: sessionId)
+  }
+
   func jumpTurn(_ direction: HarnessTurnDirection) {
     guard case .stream = screenMode else { return }
     let sid = activeDisplayedSessionId
@@ -43,11 +67,39 @@ extension HarnessStreamModel {
     let tracker = scrollTracker(for: sid)
     tracker.lastJumpedTurnIndex = index
     tracker.isPinnedToBottom = false
+    clearLayoutSettleRequest(in: sid)
     requestScroll(to: anchorId, anchor: .top, animated: true, in: sid)
     turnSpine.setActiveTurnIndex(index)
     if highlight {
       turnSpine.triggerLandingHighlight(anchorId: anchorId, isStaticPreview: previewNow != nil)
     }
+  }
+
+  /// コンポーザー上段の `↓ 最新へ` ボタンから最下部アンカーへ移動し、下端ピンを再有効化する。
+  func jumpToBottom() {
+    guard case .stream = screenMode else { return }
+    let sid = activeDisplayedSessionId
+    let tracker = scrollTracker(for: sid)
+    tracker.isPinnedToBottom = true
+    tracker.awaitsInitialBottomMeasurement = false
+    tracker.lastJumpedTurnIndex = nil
+    clearLayoutSettleRequest(in: sid)
+    requestScroll(
+      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: true, in: sid)
+    syncActiveTurnIndex()
+  }
+
+  func scrollToBottom(in sessionId: String) {
+    let tracker = scrollTracker(for: sessionId)
+    tracker.isPinnedToBottom = true
+    tracker.awaitsInitialBottomMeasurement = false
+    clearLayoutSettleRequest(in: sessionId)
+    followBottomNonAnimated(in: sessionId)
+  }
+
+  func autoScrollToBottomIfPinned(in sessionId: String) {
+    guard canAutoFollowBottom(in: sessionId) else { return }
+    followBottomNonAnimated(in: sessionId)
   }
 
   func updateItemVisibility(itemId: String, isVisible: Bool, in sessionId: String) {
@@ -64,6 +116,7 @@ extension HarnessStreamModel {
   func markUserScrollStarted(in sessionId: String) {
     scrollTracker(for: sessionId).lastJumpedTurnIndex = nil
     sessionStates[sessionId]?.scrollRequest = nil
+    clearLayoutSettleRequest(in: sessionId)
     if sessionId == activeDisplayedSessionId {
       syncActiveTurnIndex()
     }
@@ -74,44 +127,42 @@ extension HarnessStreamModel {
     tracker.isPinnedToBottom = pinned
     if pinned {
       tracker.awaitsInitialBottomMeasurement = false
-      tracker.pendingExpansionUnpin = false
     }
+    clearLayoutSettleRequest(in: sessionId)
   }
 
   func updateNearBottom(_ atBottom: Bool, in sessionId: String) {
-    let tracker = scrollTracker(for: sessionId)
-    let unpinForInitialOrExpansion =
-      !atBottom && (tracker.awaitsInitialBottomMeasurement || tracker.pendingExpansionUnpin)
-    tracker.awaitsInitialBottomMeasurement = false
-    if !atBottom {
-      tracker.pendingExpansionUnpin = false
-    }
-    if unpinForInitialOrExpansion {
-      tracker.isPinnedToBottom = false
-    }
-    guard tracker.isNearBottom != atBottom else {
-      if unpinForInitialOrExpansion, sessionId == activeDisplayedSessionId {
-        syncActiveTurnIndex()
-      }
-      return
-    }
-    tracker.isNearBottom = atBottom
-    if sessionId == activeDisplayedSessionId {
-      syncActiveTurnIndex()
-      syncComposerLiveStatus()
-    }
+    _ = applyNearBottom(atBottom, in: sessionId)
   }
 
-  /// 明示的なログ・作業まとめ展開の直後レイアウト完了時の確定処理。下端外ならピンを解き、下端内なら維持する。
-  func completeExpansionLayout(atBottom: Bool?, in sessionId: String) {
+  /// 明示的なログ・作業まとめの展開・折りたたみ直後のレイアウト確定処理。
+  /// 展開で下端外へ出た場合はピンを解き、折りたたみで下端へ戻った場合は（ジャンプ直後でなければ）ピンへ復帰する。
+  func completeLayoutSettle(serial: UInt64, atBottom: Bool?, in sessionId: String) {
+    guard let request = sessionStates[sessionId]?.layoutSettleRequest,
+      request.serial == serial
+    else { return }
+    sessionStates[sessionId]?.layoutSettleRequest = nil
     let tracker = scrollTracker(for: sessionId)
-    guard tracker.pendingExpansionUnpin else { return }
-    tracker.pendingExpansionUnpin = false
-    if atBottom == false {
-      tracker.isPinnedToBottom = false
-      updateNearBottom(false, in: sessionId)
-      if sessionId == activeDisplayedSessionId {
-        syncActiveTurnIndex()
+    switch request.kind {
+    case .expand:
+      if atBottom == false {
+        let wasPinned = tracker.isPinnedToBottom
+        tracker.isPinnedToBottom = false
+        let synced = applyNearBottom(false, in: sessionId)
+        if wasPinned, !synced, sessionId == activeDisplayedSessionId {
+          syncActiveTurnIndex()
+        }
+      }
+    case .collapse:
+      if atBottom == true {
+        let wasPinned = tracker.isPinnedToBottom
+        if tracker.lastJumpedTurnIndex == nil {
+          tracker.isPinnedToBottom = true
+        }
+        let synced = applyNearBottom(true, in: sessionId)
+        if wasPinned != tracker.isPinnedToBottom, !synced, sessionId == activeDisplayedSessionId {
+          syncActiveTurnIndex()
+        }
       }
     }
   }
@@ -137,6 +188,12 @@ extension HarnessStreamModel {
     }
   }
 
+  func clearLayoutSettleRequest(in sessionId: String) {
+    if sessionStates[sessionId]?.layoutSettleRequest != nil {
+      sessionStates[sessionId]?.layoutSettleRequest = nil
+    }
+  }
+
   func scrollTracker(for sessionId: String) -> HarnessSessionScrollTracker {
     if let existing = scrollTrackers[sessionId] { return existing }
     let created = HarnessSessionScrollTracker()
@@ -155,5 +212,55 @@ extension HarnessStreamModel {
     state.scrollRequest = HarnessScrollRequest(
       targetId: targetId, anchor: anchor, animated: animated, serial: serialCounter)
     sessionStates[sessionId] = state
+  }
+
+  @discardableResult
+  private func applyNearBottom(_ atBottom: Bool, in sessionId: String) -> Bool {
+    let tracker = scrollTracker(for: sessionId)
+    let pendingKind = sessionStates[sessionId]?.layoutSettleRequest?.kind
+    let unpinForInitialOrExpansion =
+      !atBottom && (tracker.awaitsInitialBottomMeasurement || pendingKind == .expand)
+    let repinForCollapse =
+      atBottom && pendingKind == .collapse && tracker.lastJumpedTurnIndex == nil
+    tracker.awaitsInitialBottomMeasurement = false
+    if (!atBottom && pendingKind == .expand) || (atBottom && pendingKind == .collapse) {
+      sessionStates[sessionId]?.layoutSettleRequest = nil
+    }
+    var pinChanged = false
+    if unpinForInitialOrExpansion, tracker.isPinnedToBottom {
+      tracker.isPinnedToBottom = false
+      pinChanged = true
+    } else if repinForCollapse, !tracker.isPinnedToBottom {
+      tracker.isPinnedToBottom = true
+      pinChanged = true
+    }
+    guard tracker.isNearBottom != atBottom else {
+      if pinChanged, sessionId == activeDisplayedSessionId {
+        syncActiveTurnIndex()
+        return true
+      }
+      return false
+    }
+    tracker.isNearBottom = atBottom
+    if sessionId == activeDisplayedSessionId {
+      syncActiveTurnIndex()
+      syncComposerLiveStatus()
+      return true
+    }
+    return false
+  }
+
+  private func followBottomNonAnimated(in sessionId: String) {
+    let tracker = scrollTracker(for: sessionId)
+    tracker.lastJumpedTurnIndex = nil
+    if tracker.isNearBottom == false {
+      tracker.isNearBottom = nil
+    }
+    requestScroll(
+      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: sessionId)
+    if sessionId == activeDisplayedSessionId {
+      syncActiveTurnIndex()
+      syncComposerLiveStatus()
+    }
   }
 }

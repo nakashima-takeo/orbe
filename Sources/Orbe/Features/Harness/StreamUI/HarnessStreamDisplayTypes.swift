@@ -246,6 +246,16 @@ struct HarnessScrollRequest: Equatable {
   let serial: UInt64
 }
 
+struct HarnessLayoutSettleRequest: Equatable {
+  enum Kind: Equatable {
+    case expand
+    case collapse
+  }
+
+  let kind: Kind
+  let serial: UInt64
+}
+
 struct HarnessInquiryFocusRequest: Equatable {
   let sessionId: String
   let serial: UInt64
@@ -254,7 +264,7 @@ struct HarnessInquiryFocusRequest: Equatable {
 struct HarnessSessionViewState {
   var expandedOverrides: [String: Bool] = [:]
   var scrollRequest: HarnessScrollRequest?
-  var expansionSerial: UInt64 = 0
+  var layoutSettleRequest: HarnessLayoutSettleRequest?
 }
 
 /// 1 セッション描画ビュー（`HarnessSessionStreamView`）へ渡す自己完結データ束。
@@ -270,9 +280,10 @@ struct HarnessSessionStreamData {
   /// 発話カードの着地ハイライトだけを末端で購読するための参照。
   let turnSpine: HarnessTurnSpineModel
   let scrollRequest: HarnessScrollRequest?
-  /// 明示的なログ・作業まとめ行展開の世代。展開直後の下端判定を次描画で確定するために渡す。
-  let expansionSerial: UInt64
+  /// 明示的なログ・作業まとめ行の展開・折りたたみ直後の下端判定を次描画で確定するための消費型要求。
+  let layoutSettleRequest: HarnessLayoutSettleRequest?
   let isLogExpanded: (String) -> Bool
+  let canAutoFollowBottom: () -> Bool
   let onToggleLog: (String) -> Void
   let onOpenSession: (String) -> Void
   let onItemVisibilityChange: (String, Bool) -> Void
@@ -280,7 +291,7 @@ struct HarnessSessionStreamData {
   let onBottomPinChange: (Bool) -> Void
   /// 実測の下端到達状態（初回を含む）。
   let onNearBottomChange: (Bool) -> Void
-  let onExpansionLayoutSettled: (Bool?) -> Void
+  let onLayoutSettled: (UInt64, Bool?) -> Void
   let onConsumeScrollRequest: (UInt64) -> Void
 }
 
@@ -336,12 +347,4 @@ struct HarnessStreamLiveActivity: Equatable, Sendable {
   }
 
   var isDisplayedStreaming: Bool { displayedPhase == .streaming }
-  var startedAt: Date? {
-    switch mode {
-    case .hidden: nil
-    case .active(_, _, _, let startedAt): startedAt
-    case .waitingChildren(_, let startedAt): startedAt
-    case .backgroundWorking(_, let startedAt): startedAt
-    }
-  }
 }
