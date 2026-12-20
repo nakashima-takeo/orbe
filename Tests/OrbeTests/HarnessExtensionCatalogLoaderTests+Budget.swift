@@ -44,7 +44,7 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertEqual(catalog.plugin("a-disabled", .user)?.plugin.package?.skillsIncomplete, true)
   }
 
-  /// 小さなファイルでも、`.` を約 500 成分展開するリンクを指す `instructionsFile` を繰り返すと解決の成分数で打ち切る。
+  /// 小さなファイルでも、`.` を約 500 成分並べたパスを指すリンクを `instructionsFile` に繰り返し指定すると、解決の成分数で打ち切る。
   func testResolutionStepBudgetCutsRepositoryLayerWithoutFallingBackToUserPlugin() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let repo = TestScratch.caseDir.appendingPathComponent("repo")

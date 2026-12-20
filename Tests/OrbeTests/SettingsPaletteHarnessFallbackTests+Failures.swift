@@ -17,7 +17,7 @@ extension SettingsPaletteHarnessFallbackTests {
     L10n.string(.settingsHarnessFallbackPickerPlaceholder, .ja)
   }
 
-  /// 書き込みが失敗しても優先順と選択を保って失敗理由を示し、ピッカーでは入力を保ったまま入力の変更で理由を消す。
+  /// 書き込みが失敗しても優先順と選択を保って失敗理由を示し、ピッカーでは入力内容を保ち、入力を変更すると理由を消す。
   /// 失敗が解消すれば同じ操作で保存できる。
   func testWriteFailureShowsReasonWhileKeepingSelectionAndPickerInput() throws {
     let fx = try openCorruptibleStore("fallback-write-failure")
