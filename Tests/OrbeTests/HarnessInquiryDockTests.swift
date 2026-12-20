@@ -315,7 +315,8 @@ extension HarnessInquiryDockTests {
     questions: [HarnessUserQuestion],
     advanceClock: (TimeInterval) -> Void
   ) {
-    // 問 0 を未回答（空の「その他」）のまま → 問 1（複数選択）へ移動すると初回表示で cursor=0・未チェック。
+    // 問 0 を未回答のまま期限切れ後に問 1 へ移動 → 初回表示 cursor=0・未チェックかつ 350ms ガード再起動。
+    advanceClock(0.5)
     dock.selectQuestionTab(1)
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 3).items[1].cursorIndex, 0)
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 3).items[1].checkedIndices, [])
@@ -329,23 +330,36 @@ extension HarnessInquiryDockTests {
       for: questions[1], draft: dock.questionDraft(for: inquiryId, count: 3).items[1])
     XCTAssertEqual(formatted, "X, Z, custom", "複数選択は定義順ラベル＋トリム済みその他を ', ' 連結")
 
-    // 問 1 タブ切替直後の 350ms ガード経過後に確定 → 問 2（空 options 問）へ進む。
+    // selectQuestionTab 直後 350ms 未満の確定・Esc は抑止され、経過後の確定で問 2 へ自動遷移する。
+    dock.handleDockKey(.confirm, isRepeat: false)
+    dock.handleDockEscape()
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 1)
+    XCTAssertEqual(hub.inquiries.count, 1, "問タブ切替直後 350ms 未満は確定・Esc 中断を抑止する")
     advanceClock(0.5)
     dock.handleDockKey(.confirm, isRepeat: false)
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 2)
     XCTAssertNil(
       dock.questionDraft(for: inquiryId, count: 3).items[2].selectedOptionIndex,
       "選択肢 0 件の問では「その他」を自動展開しない")
+    dock.handleDockEscape()
+    XCTAssertEqual(hub.inquiries.count, 1, "次問自動遷移直後 350ms 未満は Esc 中断を抑止する")
     dock.selectSingleOption(at: 0, focusOtherIfSelected: false)
     dock.updateOtherText("only-other", inquiryId: inquiryId, questionIndex: 2)
+    dock.handleDockKey(.confirm, isRepeat: false)
+    XCTAssertEqual(
+      dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 2,
+      "次問自動遷移直後 350ms 未満は確定を抑止する")
 
-    // 問 0 はまだ空「その他」（未回答）のままなので、最終問確定でも送信せず問 0 へ自動ジャンプする。
+    // 問 0 は未回答のままなので最終問確定でも送信せず問 0 へ自動ジャンプし 350ms ガードを再起動する。
+    advanceClock(0.5)
     XCTAssertFalse(dock.canTriggerPrimaryQuestionButton(inquiryId: inquiryId, questions: questions))
     dock.handleOtherTextCommit()
     XCTAssertEqual(hub.inquiries.count, 1, "未回答問が残る間は送信しない")
     XCTAssertEqual(
       dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 0,
       "未回答の最初の問（問 0）へ自動ジャンプする")
+    dock.handleDockEscape()
+    XCTAssertEqual(hub.inquiries.count, 1, "未回答問への自動ジャンプ直後 350ms 未満も Esc 中断を抑止する")
 
     // 問 0 で「案B」を選び、最終問から確定すると全 3 問の回答が実ハブへ送信される。
     dock.handleDockKey(.digit(1), isRepeat: false)

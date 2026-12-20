@@ -184,6 +184,66 @@ extension HarnessInquiryDockTests {
     XCTAssertTrue(hub.inquiries.isEmpty, "保護期間内のクリック直後でも 350ms 経過後の押し直しは成功する")
   }
 
+  /// 質問カードの主ボタン（`triggerPrimaryQuestionButton`）およびカード内「中断」ボタン（`interruptFromClick`）が
+  /// 350ms ガードと `inquiryId` 一致を強制し、複数問「次へ」の 350ms 内連打で未閲覧問の初期選択を誤送信しないことを守る。
+  func testQuestionPrimaryAndInterruptClickRespect350msGuardAndInquiryId() throws {
+    let env = try makeLiveStream(launcher: nil)
+    let (hub, body, stream) = (env.hub, env.body, env.stream)
+    defer {
+      body.detachForClose()
+      Support.shutdown(hub)
+    }
+    let dock = stream.inquiryDock
+    var clock: TimeInterval = 12_000
+    dock.monotonicNow = { clock }
+
+    let askLine = try Support.toolLine(
+      "AskUserQuestion",
+      [
+        "questions": [
+          [
+            "question": "1 問目", "header": "問1", "multiSelect": false,
+            "options": [["label": "A", "description": ""], ["label": "B", "description": ""]],
+          ],
+          [
+            "question": "2 問目", "header": "問2", "multiSelect": false,
+            "options": [["label": "C", "description": ""], ["label": "D", "description": ""]],
+          ],
+        ]
+      ])
+    hub.submitHuman(askLine)
+    pumpMain(until: { dock.activeInquiry != nil }, timeout: Support.timeout)
+    let inquiryId = try XCTUnwrap(dock.activeInquiryId)
+
+    // 1. 出現直後 350ms 未満は主ボタン・中断ボタンともに抑止する。
+    clock += 0.34
+    dock.triggerPrimaryQuestionButton(inquiryId: inquiryId)
+    dock.interruptFromClick(inquiryId: inquiryId)
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).currentQuestionIndex, 0)
+    XCTAssertEqual(hub.inquiries.count, 1, "出現直後 350ms 未満は質問主ボタン・中断ボタンを抑止する")
+
+    // 2. 350ms 経過後も inquiryId 不一致は抑止する。
+    clock += 0.01
+    dock.triggerPrimaryQuestionButton(inquiryId: "stale-id")
+    dock.interruptFromClick(inquiryId: "stale-id")
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).currentQuestionIndex, 0)
+    XCTAssertEqual(hub.inquiries.count, 1, "inquiryId 不一致では主ボタン・中断ボタンを実行しない")
+
+    // 3. 一致 ID で「次へ」→ 2 問目へ移動し初期選択 0 が立つが、直後 350ms 未満の連打・中断は抑止する。
+    dock.triggerPrimaryQuestionButton(inquiryId: inquiryId)
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).currentQuestionIndex, 1)
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).items[1].selectedOptionIndex, 0)
+    clock += 0.10
+    dock.triggerPrimaryQuestionButton(inquiryId: inquiryId)
+    dock.interruptFromClick(inquiryId: inquiryId)
+    XCTAssertEqual(hub.inquiries.count, 1, "「次へ」直後 350ms 未満の連打で未閲覧問を即送信・中断しない")
+
+    // 4. 350ms 経過後の「中断」クリックで会話が一括中断される（対の検証）。
+    clock += 0.30
+    dock.interruptFromClick(inquiryId: inquiryId)
+    pumpMain(until: { hub.inquiries.isEmpty }, timeout: Support.timeout, "350ms 経過後の中断クリックで中断する")
+  }
+
   /// 「その他」欄で IME 変換中に問タブ／ページャを切り替えても確定文字列が切替先の下書きを汚染せず、
   /// `updateOtherText` は明示束縛した `(inquiryId, questionIndex)` のみを更新する。
   func testIMECompositionConfirmOnTabAndPagerSwitchDoesNotCorruptTargetDraft() throws {

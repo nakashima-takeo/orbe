@@ -113,26 +113,45 @@ extension HarnessLiveStateTests {
   }
 
   private func verifyNonWorkingBackgroundAndIdleHidden() {
+    let t1 = Date(timeIntervalSince1970: 100)
     let t2 = Date(timeIntervalSince1970: 200)
+    let t3 = Date(timeIntervalSince1970: 300)
     let s1Idle = makeSummary(id: "s1", seq: 1, parentId: nil, state: .idle)
+    let s2WaitChild = makeSummary(
+      id: "s2", seq: 2, parentId: "s1", role: "lead", state: .waitingChild)
     let s3Done = makeSummary(id: "s3", seq: 3, parentId: "s1", role: "tester", state: .done)
     let s4Working = makeSummary(id: "s4", seq: 4, parentId: "s1", role: "coder", state: .working)
+    let s5Connecting = makeSummary(
+      id: "s5", seq: 5, parentId: "s1", role: "rev", state: .connecting, isConnected: false)
+    let s6Recovering = makeSummary(
+      id: "s6", seq: 6, parentId: "s1", role: "retry", state: .waitingRecovery, isConnected: false)
+    let s7WaitParent = makeSummary(
+      id: "s7", seq: 7, parentId: "s1", role: "sub", state: .waitingParent)
 
     let inspectingDone = HarnessStreamLiveActivity.derive(
       .init(
-        isLive: true, activeDisplayedSessionId: "s3", sessions: [s1Idle, s3Done, s4Working],
+        isLive: true, activeDisplayedSessionId: "s3",
+        sessions: [
+          s7WaitParent, s6Recovering, s5Connecting, s4Working, s3Done, s2WaitChild, s1Idle,
+        ],
         inquiries: [], displayedWaits: [],
         liveProgressById: [
           "s3": HarnessSessionLiveProgress(
             sessionId: "s3", phase: .completed, tool: nil, turnStartedAt: nil),
           "s4": HarnessSessionLiveProgress(
             sessionId: "s4", phase: .streaming, tool: nil, turnStartedAt: t2),
+          "s5": HarnessSessionLiveProgress(
+            sessionId: "s5", phase: .connecting, tool: nil, turnStartedAt: t1),
+          "s6": HarnessSessionLiveProgress(
+            sessionId: "s6", phase: .waitingRecovery, tool: nil, turnStartedAt: t3),
         ],
         displayedThoughtExcerpt: nil))
     XCTAssertEqual(inspectingDone.displayedPhase, .completed)
     if case .backgroundWorking(let chips, let started) = inspectingDone.mode {
-      XCTAssertEqual(chips.map(\.id), ["s4"])
-      XCTAssertEqual(started, t2)
+      XCTAssertEqual(
+        chips.map(\.id), ["s4", "s5", "s6"],
+        "isActiveExecution の 3 状態のみ抽出し seq 昇順に並べる（waitingChild / waitingParent 等は除外）")
+      XCTAssertEqual(started, t1, "複数裏稼働セッションの最小 turnStartedAt を経過時刻起点にする")
     } else {
       XCTFail("非稼働子閲覧中でも他稼働があれば .backgroundWorking になる")
     }

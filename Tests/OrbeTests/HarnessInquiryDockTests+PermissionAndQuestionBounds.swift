@@ -185,11 +185,14 @@ extension HarnessInquiryDockTests {
         HarnessPermissionInquiry(
           toolCallId: "t-spoof-mat", title: spoofedTitle,
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
-          rawInput: "{\"cmd\":\"ok\"}")))
+          content: [.text("echo safe")], rawInput: "{\"cmd\":\"ok\"}")))
     let spoofedWithMatStrings = try renderedDockStrings(inquiries: [spoofedWithMat], language: .en)
     XCTAssertTrue(
       spoofedWithMatStrings.contains(expectedVisible),
       "確認材料あり許可ドックでも非重複タイトルの ESC/OSC をプレビュー面へ \\u{XXXX} 可視表示する")
+    XCTAssertTrue(
+      spoofedWithMatStrings.contains("echo safe"),
+      "確認材料のテキストブロックも併せて描画される")
     XCTAssertFalse(
       spoofedWithMatStrings.contains { $0.contains("echo okdone") || $0.contains("\u{1B}") })
   }

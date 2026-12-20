@@ -157,10 +157,11 @@ extension HarnessInquiryDockTests {
       HarnessPermissionPresentation.supplementaryTitle(for: noMat, visibleContent: []),
       "echo\\u{001B}]0;x\\u{0007}ok")
 
-    // 重複抑止 5 条件: "tool"・kind・displayVerb・.text 一致・.diff パス／末尾ファイル名一致。
+    // 重複抑止 5 条件: "tool"・見出し反映 kind・displayVerb・.text 一致・.diff パス／末尾ファイル名一致。
     let dedupCases: [DedupCase] = [
       .init(title: "Tool", kind: "execute", blocks: [text]),
       .init(title: "Execute", kind: "execute", blocks: [text]),
+      .init(title: "Delete", kind: "delete", blocks: [text]),
       .init(title: "Bash", kind: "execute", blocks: [text]),
       .init(title: "Edit", kind: "other", blocks: [diff]),
       .init(title: "ls -la", kind: "execute", blocks: [text]),
@@ -175,47 +176,58 @@ extension HarnessInquiryDockTests {
         "重複タイトル '\(item.title)' はプレビュー先頭へ重複表示しない")
     }
 
-    // fail-open 保持: スラッシュ入り部分パス・固有説明・別コマンドは保持する。
-    for (title, blocks) in [
-      ("Sub/Foo.swift", [diff]),
-      ("設定ファイルを更新", [diff]),
-      ("git status", [text]),
+    // fail-open 保持: 見出しへ反映されない未知 kind・hasDiff 時の delete 等・部分パス・固有説明・別コマンドは保持する。
+    for (title, kind, blocks) in [
+      ("switch_mode", "switch_mode", [text]),
+      ("Delete", "delete", [diff]),
+      ("Sub/Foo.swift", "edit", [diff]),
+      ("設定ファイルを更新", "edit", [diff]),
+      ("git status", "edit", [text]),
     ] {
       let perm = HarnessPermissionInquiry(
-        toolCallId: "t", title: title, kind: "edit", options: [], content: blocks)
+        toolCallId: "t", title: title, kind: kind, options: [], content: blocks)
       XCTAssertEqual(
         HarnessPermissionPresentation.supplementaryTitle(for: perm, visibleContent: blocks), title,
-        "非重複タイトル '\(title)' は fail-open で保持する")
+        "非重複タイトル '\(title)' (kind=\(kind)) は fail-open で保持する")
     }
+  }
+
+  private func mountPreviewDockWindow(
+    inquiries: [HarnessInquiry],
+    width: CGFloat = 700
+  ) -> OrbeWindowFake {
+    let stream = DesignSceneFixtures.makeLiveStreamModel(inquiries: inquiries, hasRunningTurn: true)
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: width, height: 600),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: HarnessInquiryDockView(model: stream.inquiryDock, stream: stream)
+        .frame(width: width)
+        .environment(\.localization, LocalizationStore(language: .ja))
+        .environment(\.chromeFontResolver, ChromeFontResolver()))
+    window.contentView = hosting
+    return window
   }
 
   private func verifyPermissionPreviewDiffStatsAndJsonToggle() throws {
     let rawJSON = #"{"path":"Sources/App.swift","mode":"write"}"#
-    let inquiry = HarnessInquiry(
-      id: "p-ui-diff", sessionId: "s1",
-      kind: .permission(
-        HarnessPermissionInquiry(
-          toolCallId: "t-ui", title: "App.swift", kind: "edit",
-          options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
-          content: [
-            .diff(path: "Sources/App.swift", oldText: "old1\nsame\n", newText: "new1\nnew2\nsame\n")
-          ],
-          rawInput: rawJSON)))
-    let stream = DesignSceneFixtures.makeLiveStreamModel(inquiries: [inquiry], hasRunningTurn: true)
-    let window = OrbeWindowFake(
-      contentRect: NSRect(x: 0, y: 0, width: 700, height: 600),
-      styleMask: [.borderless], backing: .buffered, defer: false)
-    let hosting = NSHostingView(
-      rootView: HarnessInquiryDockView(model: stream.inquiryDock, stream: stream)
-        .frame(width: 700)
-        .environment(\.localization, LocalizationStore(language: .ja))
-        .environment(\.chromeFontResolver, ChromeFontResolver()))
-    window.contentView = hosting
+    let diffBlock = HarnessACPToolContent.diff(
+      path: "Sources/App.swift", oldText: "old1\nsame\n", newText: "new1\nnew2\nsame\n")
+    let makeInquiry: (String, Bool) -> HarnessInquiry = { id, truncated in
+      HarnessInquiry(
+        id: id, sessionId: "s1",
+        kind: .permission(
+          HarnessPermissionInquiry(
+            toolCallId: "t-ui", title: "App.swift", kind: "edit",
+            options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
+            content: [diffBlock], contentTruncated: truncated, rawInput: rawJSON)))
+    }
+    let window = mountPreviewDockWindow(inquiries: [makeInquiry("p-ui-diff", false)])
     defer { window.contentView = nil }
 
     let initialTexts = try accessibilityStaticTexts(in: window)
-    XCTAssertTrue(initialTexts.contains("+2"), "diff 追加行数 +2 を表示する")
-    XCTAssertTrue(initialTexts.contains("−1"), "diff 削除行数 −1 を表示する")
+    XCTAssertTrue(initialTexts.contains("+2"), "未切り詰め diff は追加行数 +2 を表示する")
+    XCTAssertTrue(initialTexts.contains("−1"), "未切り詰め diff は削除行数 −1 を表示する")
     XCTAssertFalse(initialTexts.contains(rawJSON), "確認材料あり時は既定で rawInput を折りたたむ")
 
     let showLabel = L10n.string(.harnessInquiryShowRawInput, .ja)
@@ -224,16 +236,25 @@ extension HarnessInquiryDockTests {
       findButton(titled: showLabel, in: try accessibilityNodes(in: window)),
       "確認材料あり＋rawInput あり時は JSON トグルを表示する")
     XCTAssertTrue(showButton.performPress())
-    let expandedTexts = try accessibilityStaticTexts(in: window)
-    XCTAssertTrue(expandedTexts.contains(rawJSON), "JSON トグル押下で rawInput を展開する")
+    XCTAssertTrue(
+      try accessibilityStaticTexts(in: window).contains(rawJSON), "JSON トグル押下で rawInput を展開する")
 
     let hideButton = try XCTUnwrap(
       findButton(titled: hideLabel, in: try accessibilityNodes(in: window)),
       "展開後はトグル文言が「JSON を隠す」へ切り替わる")
     XCTAssertTrue(hideButton.performPress())
     XCTAssertFalse(
-      try accessibilityStaticTexts(in: window).contains(rawJSON),
-      "再押下で rawInput を折りたたむ")
+      try accessibilityStaticTexts(in: window).contains(rawJSON), "再押下で rawInput を折りたたむ")
+
+    // 対照: 切り詰め済み非空 diff では不正確な部分統計 (+2 / −1) を表示せず省略注記のみ出す。
+    let truncWindow = mountPreviewDockWindow(inquiries: [makeInquiry("p-ui-diff-trunc", true)])
+    defer { truncWindow.contentView = nil }
+    let truncTexts = try accessibilityStaticTexts(in: truncWindow)
+    XCTAssertFalse(truncTexts.contains("+2"), "切り詰め済み非空 diff では +N 統計を出さない")
+    XCTAssertFalse(truncTexts.contains("−1"), "切り詰め済み非空 diff では −M 統計を出さない")
+    XCTAssertTrue(
+      truncTexts.contains(L10n.string(.harnessInquiryTruncatedContent, .ja)),
+      "切り詰め済み diff では省略注記を表示する")
   }
 
   private func verifyPermissionPreviewNoMaterialAlwaysShowsRawInput() throws {
@@ -245,16 +266,7 @@ extension HarnessInquiryDockTests {
           toolCallId: "t-raw", title: "Run command", kind: "execute",
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
           content: [], rawInput: rawJSON)))
-    let stream = DesignSceneFixtures.makeLiveStreamModel(inquiries: [inquiry], hasRunningTurn: true)
-    let window = OrbeWindowFake(
-      contentRect: NSRect(x: 0, y: 0, width: 700, height: 600),
-      styleMask: [.borderless], backing: .buffered, defer: false)
-    let hosting = NSHostingView(
-      rootView: HarnessInquiryDockView(model: stream.inquiryDock, stream: stream)
-        .frame(width: 700)
-        .environment(\.localization, LocalizationStore(language: .ja))
-        .environment(\.chromeFontResolver, ChromeFontResolver()))
-    window.contentView = hosting
+    let window = mountPreviewDockWindow(inquiries: [inquiry])
     defer { window.contentView = nil }
 
     let texts = try accessibilityStaticTexts(in: window)
@@ -286,15 +298,21 @@ extension HarnessInquiryDockTests {
       window.onFirstResponderChange = nil
       window.contentView = nil
     }
-    clock += 0.5
     let interruptTitle = L10n.string(.harnessInquiryInterrupt, .ja)
-    let interruptButton = try XCTUnwrap(
+    let guardedButton = try XCTUnwrap(
       findButton(titled: interruptTitle, in: try accessibilityNodes(in: window)),
       "選択肢 0 件の許可カードでは「中断」ボタンを表示する")
-    XCTAssertTrue(interruptButton.performPress())
+    clock += 0.20
+    XCTAssertTrue(guardedButton.performPress())
+    XCTAssertEqual(hub.inquiries.count, 1, "出現直後 350ms 未満の中断ボタン押下はガードで抑止する")
+
+    clock += 0.30
+    let activeButton = try XCTUnwrap(
+      findButton(titled: interruptTitle, in: try accessibilityNodes(in: window)))
+    XCTAssertTrue(activeButton.performPress())
     pumpMain(
       until: { hub.inquiries.isEmpty && !hub.hasRunningTurn },
-      timeout: Support.timeout, "「中断」ボタン押下で会話が一括中断される")
+      timeout: Support.timeout, "350ms 経過後の「中断」ボタン押下で会話が一括中断される")
   }
 
   private static func escapePriorityPermissionPython(answerLogPath: String) -> String {
