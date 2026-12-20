@@ -3,7 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// `SKILL.md` の `name`・`description` 検証、他ツール向けキー（入れ子含む）の読み飛ばし、読み飛ばし中も止める不正構文を守る。
+/// `SKILL.md` の文書枠（`---` 行・改行）と frontmatter の上限、`name`・`description` 検証、他ツール向けキー（入れ子含む）の
+/// 読み飛ばし、読み飛ばし中も止める不正構文を守る。
 final class HarnessSkillDocumentParserTests: OrbeTestCase {
   func testOtherToolKeysIncludingNestedBlocksAreIgnored() {
     let document = """
@@ -76,6 +77,50 @@ final class HarnessSkillDocumentParserTests: OrbeTestCase {
     for (label, scalar) in cases {
       let outcome = parse("---\nname: s\n\(scalar.line)\n---\n", expected: "s")
       XCTAssertEqual(outcome.description, scalar.decoded, label)
+    }
+  }
+
+  func testDocumentNeedsDashLinesAndAcceptsOnlyLFOrCRLF() {
+    let crlf = parse("---\r\nname: s\r\ndescription: d\r\n---\r\n本文\r\n", expected: "s")
+    XCTAssertEqual(crlf.diagnostics, [])
+    XCTAssertEqual(crlf.body, "本文")
+    assertDocumentRejected([
+      "frontmatter なし": ("name: s\ndescription: d\n", .missingFrontmatter),
+      "終端の --- なし": ("---\nname: s\ndescription: d\n", .unterminatedFrontmatter),
+      "単独の CR 改行": ("---\nname: s\rdescription: d\n---\n", .invalidLineEnding),
+    ])
+  }
+
+  func testFrontmatterSizeAndKeyCountAreBounded() {
+    let maxKeys = HarnessFileConfinement.Limits.maxFrontmatterKeys
+    let keys = { (count: Int) in (0..<count).map { "x\($0): v" }.joined(separator: "\n") }
+    let padding = { (bytes: Int) in "pad: " + String(repeating: "a", count: bytes) }
+    for (frontmatter, label) in [(keys(maxKeys - 2), "キー 64 件"), (padding(60_000), "60 KB")] {
+      XCTAssertNotNil(
+        parse("---\nname: s\ndescription: d\n\(frontmatter)\n---\n", expected: "s").body, label)
+    }
+    assertRejected([
+      "キー 65 件": ("name: s\ndescription: d\n\(keys(maxKeys - 1))", .tooManyFrontmatterKeys),
+      "64 KiB 超": ("name: s\ndescription: d\n\(padding(70_000))", .frontmatterTooLarge),
+    ])
+  }
+
+  func testInvalidEscapeInDoubleQuotedValueIsRejected() {
+    assertRejected([
+      "未知のエスケープ": (#"name: s\#ndescription: "a\qb""#, .invalidEscape),
+      "孤立サロゲート": (#"name: s\#ndescription: "\uD800""#, .invalidEscape),
+    ])
+  }
+
+  private func assertDocumentRejected(
+    _ cases: KeyValuePairs<String, (document: String, code: HarnessExtensionDiagnosticCode)>,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    for (label, rejected) in cases {
+      let outcome = parse(rejected.document, expected: "s")
+      XCTAssertNil(outcome.body, label, file: file, line: line)
+      XCTAssertEqual(
+        outcome.diagnostics.map(\.code), [rejected.code], label, file: file, line: line)
     }
   }
 
