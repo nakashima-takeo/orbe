@@ -58,8 +58,16 @@ extension HarnessStreamStateAndMappingTests {
     for log in logs {
       XCTAssertEqual(log.main, .raw("implementer"))
       XCTAssertEqual(log.modelPair, .modelPair(kind: .claude, model: nil))
+      XCTAssertTrue(
+        detailLines(log).contains(.formatString(.harnessLogDetailModel, "claude")),
+        "モデル未記録・別 CLI 引き継ぎ済みの展開詳細は記録時 CLI 名だけを示す")
       XCTAssertFalse(
-        detailLines(log).contains { $0 == .formatString(.harnessLogDetailModel, "gpt-5.4") })
+        detailLines(log).contains {
+          if case .formatString(.harnessLogDetailModel, let value) = $0 {
+            return value.contains("gpt-5.4")
+          }
+          return false
+        })
     }
   }
 }

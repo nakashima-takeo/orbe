@@ -67,15 +67,20 @@ struct HarnessParentHandoffRowView: View {
     }
   }
 
-  /// ピル表記。通常は短いモデル名同士（未設定は CLI 名）、別 CLI の同名モデル同士のみ CLI を併記する。
+  /// ピル表記。通常は短いモデル名同士（未設定は CLI 名）、別 CLI で短縮表記が一致するときのみ CLI を併記する。
   private var pillLabels: (from: String, to: String) {
-    let sameModelDifferentCLI =
-      item.fromPair.model != nil && item.fromPair.model == item.toPair.model
-      && item.fromPair.cli != item.toPair.cli
-    if sameModelDifferentCLI {
-      return (item.fromPair.plainText, item.toPair.plainText)
+    Self.pillLabels(from: item.fromPair, to: item.toPair)
+  }
+
+  static func pillLabels(
+    from: HarnessModelPairParts, to: HarnessModelPairParts
+  ) -> (from: String, to: String) {
+    let fromShort = from.shortDisplayLabel
+    let toShort = to.shortDisplayLabel
+    if fromShort == toShort, from.cli != to.cli {
+      return (from.plainText, to.plainText)
     }
-    return (item.fromPair.shortDisplayLabel, item.toPair.shortDisplayLabel)
+    return (fromShort, toShort)
   }
 
   private var rule: some View {

@@ -76,7 +76,7 @@ extension HarnessStreamEntryMapper {
     return .workStep(
       RawWorkStep(
         key: .entrySub(entryIndex, subIndex), category: .report, log: log,
-        isAuxiliary: false, isFailed: false, delegatedRole: summary?.role))
+        isAuxiliary: false, isFailed: false, delegatedRole: summary?.role ?? childId))
   }
 
   private static func mapChildQuestionElement(
@@ -94,7 +94,7 @@ extension HarnessStreamEntryMapper {
     return .workStep(
       RawWorkStep(
         key: .entrySub(entryIndex, subIndex), category: .question, log: log,
-        isAuxiliary: false, isFailed: false, delegatedRole: summary?.role))
+        isAuxiliary: false, isFailed: false, delegatedRole: summary?.role ?? childId))
   }
 
   private struct DeliveredLogMeta {
@@ -186,6 +186,7 @@ extension HarnessStreamEntryMapper {
     let summary = context.sessionsById[info.child]
     let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(
       info.model ?? currentModel(of: summary, ifKind: info.childKind))
+    let modelPair = HarnessModelPairParts.modelPair(kind: info.childKind, model: safeModel)
     let main = HarnessTextSanitizer.sanitizeOptionalTitle(info.role) ?? info.child
     var noteParts: [HarnessDisplayText] = []
     if let group = info.group {
@@ -206,9 +207,7 @@ extension HarnessStreamEntryMapper {
     if let group = HarnessTextSanitizer.sanitizeOptionalTitle(info.group) {
       body.appendDetailLine(.formatString(.harnessLogDetailGroup, group))
     }
-    if let safeModel {
-      body.appendDetailLine(.formatString(.harnessLogDetailModel, safeModel))
-    }
+    body.appendDetailLine(.formatString(.harnessLogDetailModel, modelPair.plainText))
     let openId = summary != nil ? info.child : nil
     if let openId {
       body.appendSessionLink(
@@ -216,7 +215,7 @@ extension HarnessStreamEntryMapper {
     }
     return makeLog(
       id: cursor.id, dot: .done, verb: .key(.harnessLogVerbDelegate), main: .raw(main),
-      modelPair: .modelPair(kind: info.childKind, model: safeModel),
+      modelPair: modelPair,
       note: noteParts.isEmpty ? nil : .joined(separator: " · ", noteParts),
       openSessionId: openId, bodyBlocks: body.build())
   }
@@ -235,13 +234,12 @@ extension HarnessStreamEntryMapper {
     }
     noteParts.append(.key(.harnessLogNoteResumed))
     let model = currentModel(of: summary, ifKind: childKind)
+    let modelPair = HarnessModelPairParts.modelPair(kind: childKind, model: model)
     var body = BodyBuilder()
     if let roleSource = summary?.roleSource {
       body.appendDetailLine(roleLayerDetail(roleSource))
     }
-    if let model {
-      body.appendDetailLine(.formatString(.harnessLogDetailModel, model))
-    }
+    body.appendDetailLine(.formatString(.harnessLogDetailModel, modelPair.plainText))
     if let safeGroup = HarnessTextSanitizer.sanitizeOptionalTitle(group) {
       body.appendDetailLine(.formatString(.harnessLogDetailGroup, safeGroup))
     }
@@ -253,7 +251,7 @@ extension HarnessStreamEntryMapper {
     return makeLog(
       id: cursor.id, dot: .done, verb: .key(.harnessLogVerbDelegate),
       main: .raw(summary?.role ?? child),
-      modelPair: .modelPair(kind: childKind, model: model),
+      modelPair: modelPair,
       note: .joined(separator: " · ", noteParts), openSessionId: openId, bodyBlocks: body.build())
   }
 

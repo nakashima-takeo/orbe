@@ -177,6 +177,7 @@ struct HarnessStreamLiveInlineView: View {
   @Environment(\.localization) private var localization
   @State private var lastShowsInline: Bool?
   @State private var awaitsAppearFollow = false
+  @State private var currentHeight: CGFloat = 0
 
   var body: some View {
     let activity = stream.liveActivity
@@ -194,14 +195,20 @@ struct HarnessStreamLiveInlineView: View {
       lastShowsInline = showsInline
     }
     .onChange(of: showsInline) { _, next in
-      if lastShowsInline == false, next {
-        awaitsAppearFollow = true
-      } else if !next {
+      if !next {
         awaitsAppearFollow = false
+      } else if lastShowsInline == false {
+        if currentHeight > 0 {
+          awaitsAppearFollow = false
+          onAppearHeightGrow()
+        } else {
+          awaitsAppearFollow = true
+        }
       }
       lastShowsInline = next
     }
     .onGeometryChange(for: CGFloat.self, of: \.size.height) { _, newHeight in
+      currentHeight = newHeight
       if awaitsAppearFollow, newHeight > 0 {
         awaitsAppearFollow = false
         onAppearHeightGrow()

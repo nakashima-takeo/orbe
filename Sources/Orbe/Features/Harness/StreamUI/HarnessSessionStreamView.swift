@@ -98,7 +98,7 @@ private struct HarnessSessionScrollContentView: View {
         bottomReach.latest = atBottom
         return atBottom
       } action: { _, pinned in
-        let latest = bottomReach.latest
+        let latest = bottomReach.latest ?? pinned
         if latest {
           bottomReach.isSettlingBottomFollow = false
           bottomReach.settleGeneration &+= 1
@@ -146,7 +146,9 @@ private struct HarnessSessionScrollContentView: View {
         bottomReach.isSettlingBottomFollow
       else { return }
       bottomReach.isSettlingBottomFollow = false
-      data.onNearBottomChange(bottomReach.latest)
+      if let latest = bottomReach.latest {
+        data.onNearBottomChange(latest)
+      }
     }
   }
 
@@ -368,7 +370,7 @@ struct HarnessUserTurnCardView: View {
 
 /// 下端到達の最新実測値と明示的追従の保留状態（描画更新を起こさない参照型）。
 private final class BottomReachLatch {
-  var latest = false
+  var latest: Bool?
   var isSettlingBottomFollow = false
   var settleGeneration: UInt64 = 0
   var isDisposed = false

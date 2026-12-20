@@ -52,7 +52,7 @@ extension HarnessStreamLiveActivity {
       )
     } else {
       let backgroundWorkingSessions = orderedSessions.compactMap { session in
-        session.state.isActiveExecution
+        session.id != input.activeDisplayedSessionId && session.state.isActiveExecution
           ? makeChip(session, progress: input.liveProgressById[session.id])
           : nil
       }
