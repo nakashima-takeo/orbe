@@ -129,22 +129,26 @@ extension HarnessEngineTests {
     XCTAssertEqual(readLinesIfPresent(atPath: s3PermLog), ["grand-perm:cancelled"])
 
     let s2Entries = hub.entries(forSession: "s2")
-    let failedIdx = s2Entries.firstIndex {
-      if case .outcome(.failed(reason: let reason, waits: _, fallbackExhausted: _)) = $0 {
-        return reason.contains("rejected:bypassPermissions")
-          && reason != HarnessMessages.turnConnectionLostError
+    let failedEntries: [(index: Int, reason: String)] = s2Entries.enumerated()
+      .compactMap { index, entry in
+        guard case .outcome(.failed(reason: let reason, waits: _, fallbackExhausted: _)) = entry
+        else { return nil }
+        return (index, reason)
       }
-      return false
-    }
     let releasedIdx = s2Entries.firstIndex {
       if case .released(exited: false) = $0 { return true }
       return false
     }
-    XCTAssertNotNil(failedIdx, "同期封鎖により元の承認ポリシー拒否理由で .outcome(.failed) が記録される")
+    XCTAssertEqual(failedEntries.count, 1, "隔離失敗の記録は二重にならず 1 件のみ")
     XCTAssertNotNil(releasedIdx, "隔離切断後に .released(exited: false) が記録される")
-    if let failedIdx, let releasedIdx {
-      XCTAssertLessThan(
-        failedIdx, releasedIdx, ".outcome(.failed) は .released(exited: false) より先に記録される")
+    if let failed = failedEntries.first {
+      XCTAssertTrue(
+        failed.reason.contains("rejected:bypassPermissions"),
+        "同期封鎖により元の承認ポリシー拒否理由で .outcome(.failed) が記録される")
+      if let releasedIdx {
+        XCTAssertLessThan(
+          failed.index, releasedIdx, ".outcome(.failed) は .released(exited: false) より先に記録される")
+      }
     }
     pumpMain(
       until: {

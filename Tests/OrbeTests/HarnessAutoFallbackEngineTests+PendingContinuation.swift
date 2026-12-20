@@ -17,15 +17,15 @@ extension HarnessAutoFallbackEngineTests {
     let allowExit = dir.appendingPathComponent("cont-close.allow").path
     let holdInit = dir.appendingPathComponent("cont-init.go").path
     FileManager.default.createFile(atPath: holdInit, contents: Data())
-    defer {
-      FileManager.default.createFile(atPath: allowExit, contents: Data())
-      FileManager.default.createFile(atPath: holdInit, contents: Data())
-    }
 
     let useGated = LockedBox(false)
     let hub = try startHubForClosingAndConnectingBoundaries(
       termFlag: termFlag, allowExit: allowExit, holdInit: holdInit, useGated: useGated)
-    defer { Support.shutdown(hub) }
+    defer {
+      FileManager.default.createFile(atPath: allowExit, contents: Data())
+      FileManager.default.createFile(atPath: holdInit, contents: Data())
+      Support.shutdown(hub)
+    }
 
     // 先に子 s2（AskParent で親待ち）を起動して静止させ、次に子 s3（gated・自動休止で .closing 停止）を起動する。
     let askParent = try Support.toolLine("AskParent", ["question": "確認"])

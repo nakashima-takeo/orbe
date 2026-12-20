@@ -99,6 +99,14 @@ extension HarnessStreamNavigationAndKeyTests {
     try assertExpandAllLogsUnpinsAndBlocksFollow()
   }
 
+  /// 展開レイアウト精算前の窓では確定追記・進行中伸長による自動追従を抑止すること、および
+  /// 下端追従の保留窓で既に下端外だった状態から展開しても `completeLayoutSettle(atBottom: false)` で
+  /// ピン解除と離脱表示が同期することを守る。
+  func testExpandSettleWindowBlocksAppendFollowAndSyncsSuppressedOffBottom() throws {
+    try assertExpandSettleWindowBlocksAppendAndPendingFollow()
+    try assertSuppressedOffBottomExpandUnpinsViaLayoutSettle()
+  }
+
   private func assertPendingBottomFollowInterruptedByManualScrollSyncsNearBottom() throws {
     let working = liveScrollSummary(state: .working)
     let baseEntries = makeScrollBoundaryEntries(messageCount: 16)
@@ -298,5 +306,89 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(longModel.scrollTracker(for: "s1").isPinnedToBottom)
     longModel.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
     XCTAssertNil(longModel.sessionStates["s1"]?.scrollRequest, "一括展開ピン解除後の追記で最下端へ引き戻さない")
+  }
+
+  private func assertExpandSettleWindowBlocksAppendAndPendingFollow() throws {
+    let working = liveScrollSummary(state: .working)
+    let longOutput = (0..<24).map { "settle-line-\($0)" }.joined(separator: "\n")
+    let tool = HarnessToolEntry(
+      id: "t-settle", title: "settle.log", kind: "execute", status: .completed, content: [],
+      output: longOutput)
+    let entries = makeScrollBoundaryEntries(messageCount: 12) + [.tool(tool)]
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [working], entriesBySession: ["s1": entries],
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    let (window, scrollView) = try mountStreamScrollWindow(model: model)
+    defer { window.contentView = nil }
+
+    model.scrollToBottom(in: "s1")
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return model.sessionStates["s1"]?.scrollRequest == nil
+          && self.isAtBottom(scrollView)
+          && model.scrollTracker(for: "s1").isNearBottom == true
+      },
+      timeout: Support.timeout, "最下部ピンを確立する")
+
+    let groupId = try XCTUnwrap(model.displayedItems.workGroups.last?.id)
+    model.toggleLogExpanded(groupId)
+    XCTAssertTrue(model.scrollTracker(for: "s1").isPinnedToBottom, "前提: レイアウト確定前はピン有効")
+    XCTAssertEqual(model.sessionStates["s1"]?.layoutSettleRequest?.kind, .expand)
+
+    // 展開精算前の窓で確定追記・進行中回答伸長が届いても自動追従要求を発行しない。
+    model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
+    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "展開精算中の確定追記で自動追従しない")
+    model.previewSource = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: [working],
+      entriesBySession: ["s1": entries], pendingBySession: ["s1": [.message(text: "展開中の伸長")]],
+      activeGroupsByParent: [:], inquiries: [], waitsBySession: [:],
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    model.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
+    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "展開精算中の進行中伸長で自動追従しない")
+
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return model.sessionStates["s1"]?.layoutSettleRequest == nil
+          && !self.isAtBottom(scrollView)
+      },
+      timeout: Support.timeout, "展開精算完了後も最下端へ引き戻されず下端外を保つ")
+    XCTAssertFalse(model.scrollTracker(for: "s1").isPinnedToBottom)
+    XCTAssertTrue(model.showsComposerLiveStatus)
+  }
+
+  private func assertSuppressedOffBottomExpandUnpinsViaLayoutSettle() throws {
+    let working = liveScrollSummary(state: .working)
+    let tool = HarnessToolEntry(
+      id: "t-suppressed", title: "suppressed.log", kind: "execute", status: .completed,
+      content: [], output: (0..<12).map { "sup-\($0)" }.joined(separator: "\n"))
+    let baseEntries = makeScrollBoundaryEntries(messageCount: 14) + [.tool(tool)]
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [working], entriesBySession: ["s1": baseEntries],
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    let tracker = model.scrollTracker(for: "s1")
+    let (window, scrollView) = try mountStreamScrollWindow(model: model)
+    defer { window.contentView = nil }
+
+    try enterSuppressedOffBottomStateDuringBottomFollow(
+      model: model, session: working, baseEntries: baseEntries, scrollView: scrollView,
+      window: window)
+
+    // 実位置は下端外かつ SwiftUI 前回値も false のため onScrollGeometryChange が再発火せず、
+    // completeLayoutSettle(atBottom: false) のみがピン解除と離脱表示同期を担う。
+    let groupId = try XCTUnwrap(model.displayedItems.workGroups.last?.id)
+    model.toggleLogExpanded(groupId)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return model.sessionStates["s1"]?.layoutSettleRequest == nil
+      },
+      timeout: Support.timeout, "展開精算の完了で layoutSettleRequest が消費される")
+    XCTAssertFalse(tracker.isPinnedToBottom, "completeLayoutSettle(atBottom: false) でピンが解除される")
+    XCTAssertEqual(tracker.isNearBottom, false, "completeLayoutSettle(atBottom: false) で下端外へ同期する")
+    XCTAssertTrue(model.showsComposerLiveStatus, "completeLayoutSettle(atBottom: false) で離脱表示が立つ")
+    model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
+    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "ピン解除後の追記で最下端へ引き戻さない")
   }
 }

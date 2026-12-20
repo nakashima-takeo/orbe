@@ -52,11 +52,13 @@ extension HarnessStreamNavigationAndKeyTests {
     try assertPreMountExpandAllSettlesOnInitialMount()
   }
 
-  /// ログ／作業まとめの展開で下端ピンが外れた後に折りたたんで下端へ戻った場合（個別・`⌃O` 一括とも）
-  /// 下端ピンへ自動復帰し、ターンジャンプ直後や折りたたみ後も下端外のままの場合は復帰しないことを守る。
+  /// ログ／作業まとめの展開で下端ピンが外れた後に折りたたんで下端へ戻った場合（個別・`⌃O` 一括・
+  /// 既に下端到達済みのピン解除状態からの折りたたみとも）下端ピンへ自動復帰し、
+  /// ターンジャンプ直後・折りたたみ後も下端外のまま・古い精算通知では誤復帰・誤消費しないことを守る。
   func testCollapseReturningToBottomRestoresAutoFollowAndRespectsJumpCursorAndOffBottom() throws {
     try assertSingleCollapseToShortStreamRestoresBottomPin()
     try assertExpandAndCollapseAllRestoresBottomPin()
+    try assertCollapseWhileAlreadyAtBottomRestoresPinAndIgnoresStaleSerial()
     try assertCollapseDoesNotRestorePinAfterTurnJumpOrWhileStillOffBottom()
   }
 
@@ -126,10 +128,11 @@ extension HarnessStreamNavigationAndKeyTests {
       },
       timeout: Support.timeout, "短いストリームが下端内として計測される")
 
-    // 展開直後（次ランループ到達前）に removeFromSuperview() で onDisappear を起こす。
+    // 展開直後（onChange 評価済み・次ランループ到達前）に removeFromSuperview() で onDisappear を起こす。
     let groupId = try XCTUnwrap(model.displayedItems.workGroups.first?.id)
     model.toggleLogExpanded(groupId)
     XCTAssertEqual(model.sessionStates["s1"]?.layoutSettleRequest?.kind, .expand)
+    window.contentView?.layoutSubtreeIfNeeded()
     hosting.removeFromSuperview()
     flush(window)
     nextTurn()
@@ -313,5 +316,69 @@ extension HarnessStreamNavigationAndKeyTests {
     let offBottomSerial = try XCTUnwrap(jumpModel.sessionStates["s1"]?.layoutSettleRequest?.serial)
     jumpModel.completeLayoutSettle(serial: offBottomSerial, atBottom: false, in: "s1")
     XCTAssertFalse(jumpModel.scrollTracker(for: "s1").isPinnedToBottom, "折りたたみ後も下端外ならピン解除を維持")
+  }
+
+  private func assertCollapseWhileAlreadyAtBottomRestoresPinAndIgnoresStaleSerial() throws {
+    let tool = HarnessToolEntry(
+      id: "t-repin", title: "repin.log", kind: "execute", status: .completed, content: [],
+      output: (0..<24).map { "repin-line-\($0)" }.joined(separator: "\n"))
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [liveScrollSummary(state: .working)],
+      entriesBySession: ["s1": [.tool(tool)]],
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+    let window = OffscreenOrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 420, height: 140),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.contentView = NSHostingView(
+      rootView: ObservedSessionStreamHost(model: model)
+        .environment(\.localization, LocalizationStore(language: .ja))
+        .environment(\.chromeFontResolver, ChromeFontResolver()))
+    defer { window.contentView = nil }
+    placeOffscreen(window)
+    let tracker = model.scrollTracker(for: "s1")
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return tracker.isNearBottom == true
+      },
+      timeout: Support.timeout, "初期状態で下端内として計測される")
+
+    // 展開で下端外→ピン解除した後、ウィンドウ縦拡大で既に下端内（isNearBottom == true）だがピン解除のままにする。
+    let groupId = try XCTUnwrap(model.displayedItems.workGroups.first?.id)
+    model.toggleLogExpanded(groupId)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return !tracker.isPinnedToBottom && tracker.isNearBottom == false
+      },
+      timeout: Support.timeout, "展開で下端外となりピン解除される")
+    window.setContentSize(NSSize(width: 420, height: 700))
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return tracker.isNearBottom == true
+      },
+      timeout: Support.timeout, "ウィンドウ縦拡大で下端内へ戻るがピンは解除のまま")
+    XCTAssertFalse(tracker.isPinnedToBottom, "非ユーザー拡大のみではピンは解除のまま")
+
+    // 既に atBottom == true のまま折りたたむと onScrollGeometryChange が再発火せず、
+    // completeLayoutSettle(atBottom: true) のみがピン復帰を担う。
+    model.toggleLogExpanded(groupId)
+    let collapseSerial = try XCTUnwrap(model.sessionStates["s1"]?.layoutSettleRequest?.serial)
+    model.completeLayoutSettle(serial: collapseSerial - 1, atBottom: false, in: "s1")
+    XCTAssertEqual(
+      model.sessionStates["s1"]?.layoutSettleRequest?.serial, collapseSerial,
+      "古い serial の精算通知では最新の layoutSettleRequest を消費しない")
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return model.sessionStates["s1"]?.layoutSettleRequest == nil
+      },
+      timeout: Support.timeout, "completeLayoutSettle(atBottom: true) で精算が完了する")
+    XCTAssertTrue(tracker.isPinnedToBottom, "既に下端内のピン解除状態から折りたたむと下端ピンへ復帰する")
+    model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
+    XCTAssertEqual(
+      model.sessionStates["s1"]?.scrollRequest?.targetId, HarnessSessionStreamView.bottomAnchorId,
+      "ピン復帰後の追記で自動追従が再開する")
   }
 }
