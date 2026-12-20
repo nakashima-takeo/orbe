@@ -56,6 +56,8 @@ extension HarnessInquiryDockModel {
 
     if questions.count > 1, idx < questions.count - 1 {
       mutateQuestionDraft(inquiryId, count: questions.count) { $0.currentQuestionIndex = idx + 1 }
+      ensureInitialSelectionForCurrentTab(inquiryId: inquiryId)
+      armConfirmGuard()
       bumpOtherTextProgrammaticSerial()
       stream?.focusInquiryDock()
       return
@@ -66,6 +68,8 @@ extension HarnessInquiryDockModel {
       mutateQuestionDraft(inquiryId, count: questions.count) {
         $0.currentQuestionIndex = firstMissing
       }
+      ensureInitialSelectionForCurrentTab(inquiryId: inquiryId)
+      armConfirmGuard()
       bumpOtherTextProgrammaticSerial()
       stream?.focusInquiryDock()
       return
@@ -74,6 +78,7 @@ extension HarnessInquiryDockModel {
       formattedAnswer(for: questions[$0], draft: draft.items[$0])
     }
     guard answers.count == questions.count else { return }
+    stream?.collapseEmptyComposerIfNeeded(movingToOther: false)
     submitAnswer(inquiryId: inquiryId, answer: .question(answers: answers))
   }
 
@@ -107,7 +112,26 @@ extension HarnessInquiryDockModel {
     case .space:
       handleQuestionSpace(inquiryId: inquiryId, questions: questions, qIdx: qIdx)
     case .confirm:
+      guard !isConfirmGuardActive else { return }
       handleQuestionConfirm(inquiryId: inquiryId, questions: questions, qIdx: qIdx)
+    }
+  }
+
+  /// 確認カード本体（`.dock`）での `Esc` を種別・優先順に従って解決する（350ms ガード中は抑止）。
+  func handleDockEscape() {
+    guard !isConfirmGuardActive, let inquiry = activeInquiry else { return }
+    switch inquiry.kind {
+    case .question:
+      stream?.interruptConversation()
+    case .permission(let permission):
+      guard !isApprovalPolicyBusy else { return }
+      if let rejectOnce = permission.options.first(where: { $0.kind == .rejectOnce }) {
+        submitAnswer(inquiryId: inquiry.id, answer: .permission(optionId: rejectOnce.optionId))
+      } else if let rejectAlways = permission.options.first(where: { $0.kind == .rejectAlways }) {
+        submitAnswer(inquiryId: inquiry.id, answer: .permission(optionId: rejectAlways.optionId))
+      } else {
+        stream?.interruptConversation()
+      }
     }
   }
 
@@ -199,6 +223,7 @@ extension HarnessInquiryDockModel {
         updatePermissionDraft(inquiryId, draft: draft)
       }
     case .confirm:
+      guard !isConfirmGuardActive else { return }
       guard let selected = draft.selectedButtonIndex,
         permission.options.indices.contains(selected)
       else { return }
@@ -206,6 +231,105 @@ extension HarnessInquiryDockModel {
         inquiryId: inquiryId,
         answer: .permission(optionId: permission.options[selected].optionId)
       )
+    }
+  }
+
+  func handleOtherTextCommit(inquiryId: String) {
+    guard !isConfirmGuardActive else { return }
+    guard let inquiry = activeInquiry, inquiry.id == inquiryId,
+      case .question(let questions) = inquiry.kind
+    else { return }
+    stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
+    let draft = questionDraft(for: inquiry.id, count: questions.count)
+    guard questions.indices.contains(draft.currentQuestionIndex) else { return }
+    let trimmed = draft.items[draft.currentQuestionIndex].otherText.trimmingCharacters(
+      in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    advanceOrSubmitQuestion(inquiryId: inquiry.id, questions: questions)
+  }
+
+  func handleOtherTextMoveUp() -> Bool {
+    guard stream?.focusCoordinator.dockOtherTextView?.isCaretAtFirstVisualLine ?? true else {
+      return false
+    }
+    stream?.focusInquiryDock()
+    return true
+  }
+
+  func triggerPrimaryQuestionButton(inquiryId: String) {
+    guard !isConfirmGuardActive else { return }
+    guard let inquiry = activeInquiry, inquiry.id == inquiryId,
+      case .question(let questions) = inquiry.kind
+    else { return }
+    stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
+    advanceOrSubmitQuestion(inquiryId: inquiry.id, questions: questions)
+  }
+
+  /// 確認カード内の「中断」ボタン（質問常設・許可 0 件時）クリック口（350ms 誤操作保護・ID 錨一致照合）。
+  func interruptFromClick(inquiryId: String) {
+    guard !isConfirmGuardActive else { return }
+    guard let inquiry = activeInquiry, inquiry.id == inquiryId else { return }
+    stream?.interruptConversation()
+  }
+
+  func openSourceSession(_ sessionId: String) {
+    guard let stream else { return }
+    stream.collapseEmptyComposerIfNeeded(movingToOther: false)
+    stream.inspectSession(sessionId)
+  }
+
+  func togglePermissionRawInput() {
+    guard let inquiry = activeInquiry, inquiry.isPermission else { return }
+    stream?.collapseEmptyComposerIfNeeded(movingToOther: false)
+    var draft = permissionDraft(for: inquiry.id)
+    if draft.isRawInputExpanded, let stream {
+      stream.focusCoordinator.evacuateOtherInDock(in: stream.boundBody?.hostView)
+    }
+    draft.isRawInputExpanded.toggle()
+    updatePermissionDraft(inquiry.id, draft: draft)
+  }
+
+  func submitPermissionFromClick(inquiryId: String, optionId: String) {
+    guard !isApprovalPolicyBusy, !isConfirmGuardActive else { return }
+    guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
+    stream?.collapseEmptyComposerIfNeeded(movingToOther: false)
+    submitAnswer(inquiryId: inquiry.id, answer: .permission(optionId: optionId))
+  }
+
+  /// 主窓単一関門（`firstResponder === dockFocusView`）から届くドック操作キーを処理する。
+  func handleDockKey(_ key: HarnessDockKey, isRepeat: Bool) {
+    if isRepeat, key.ignoresRepeat { return }
+    guard let inquiry = activeInquiry else { return }
+    switch inquiry.kind {
+    case .question(let questions):
+      handleQuestionDockKey(key, inquiryId: inquiry.id, questions: questions)
+    case .permission(let permission):
+      handlePermissionDockKey(key, inquiryId: inquiry.id, permission: permission)
+    }
+  }
+
+  /// 許可確認ドックから「以降すべて自動許可」へ昇格する（350ms 誤操作保護・切替中一元抑止・ID 錨エラー帰属）。
+  func elevateToNoConfirmationFromClick(inquiryId: String) {
+    guard !isApprovalPolicyBusy, !isConfirmGuardActive, let stream, stream.isLive,
+      stream.approvalPolicy != .never
+    else { return }
+    guard let inquiry = activeInquiry,
+      inquiry.id == inquiryId,
+      case .permission(let permission) = inquiry.kind,
+      !permission.options.isEmpty
+    else { return }
+    stream.collapseEmptyComposerIfNeeded(movingToOther: false)
+    setElevatingApprovalPolicy(true)
+    setErrorMessage(nil)
+    Task { @MainActor [weak self] in
+      defer { self?.setElevatingApprovalPolicy(false) }
+      let result = await stream.elevateApprovalPolicyToNever()
+      guard let self, self.activeInquiryId == inquiryId, self.stream?.isLive == true else { return }
+      if case .rejected(let reason) = result {
+        let fallback = stream.localization.string(.harnessApprovalPaletteErrorFallback)
+        self.setErrorMessage(
+          HarnessTextSanitizer.sanitizeErrorMessage(reason, fallback: fallback))
+      }
     }
   }
 }

@@ -33,6 +33,7 @@ final class HarnessComposerModel {
   @ObservationIgnored var interruptArmDuration: TimeInterval = defaultInterruptArmDuration
   @ObservationIgnored fileprivate var currentCwd = ""
   @ObservationIgnored fileprivate var canCompose = false
+  @ObservationIgnored fileprivate var hasInquiries = false
   @ObservationIgnored fileprivate var isComposerFocused = false
   @ObservationIgnored fileprivate var historyEntries: [String] = []
   @ObservationIgnored fileprivate var stashedDraft: String?
@@ -87,6 +88,7 @@ final class HarnessComposerModel {
       }
     }
     self.canCompose = canCompose
+    self.hasInquiries = hasInquiries
     if !canInterrupt || hasInquiries {
       disarmInterrupt()
     }
@@ -206,6 +208,7 @@ final class HarnessComposerModel {
     historyEntries = []
     stashedDraft = nil
     if candidate.kind == .command, candidate.name == "model" {
+      guard !hasInquiries else { return }
       switch trigger {
       case .tab:
         replaceDraftProgrammatically("/model ", discardUndo: false)
@@ -371,26 +374,20 @@ extension HarnessComposerModel {
         && slashCandidates.indices.contains(slashSelectedIndex)
       ? slashCandidates[slashSelectedIndex].name : nil
 
-    var all: [HarnessSlashCandidate] = [
-      HarnessSlashCandidate(name: "model", description: "", kind: .command)
-    ]
-    all.append(contentsOf: loadedSlashSkills)
-
-    let filtered: [HarnessSlashCandidate]
-    if query.isEmpty {
-      filtered = all
-    } else {
-      let matching = all.filter { $0.name.lowercased().contains(query) }
-      let prefix = matching.filter { $0.name.lowercased().hasPrefix(query) }
-      let contains = matching.filter { !$0.name.lowercased().hasPrefix(query) }
-      filtered = prefix + contains
-    }
+    let modelCommand =
+      hasInquiries ? [] : [HarnessSlashCandidate(name: "model", description: "", kind: .command)]
+    let all = modelCommand + loadedSlashSkills
+    let filtered =
+      query.isEmpty
+      ? all
+      : {
+        let matching = all.filter { $0.name.lowercased().contains(query) }
+        return matching.filter { $0.name.lowercased().hasPrefix(query) }
+          + matching.filter { !$0.name.lowercased().hasPrefix(query) }
+      }()
     slashCandidates = filtered
-    if let previousName, let idx = filtered.firstIndex(where: { $0.name == previousName }) {
-      slashSelectedIndex = idx
-    } else {
-      slashSelectedIndex = 0
-    }
+    slashSelectedIndex =
+      previousName.flatMap { name in filtered.firstIndex { $0.name == name } } ?? 0
   }
 
   static func isSlashToken(_ text: String) -> Bool {

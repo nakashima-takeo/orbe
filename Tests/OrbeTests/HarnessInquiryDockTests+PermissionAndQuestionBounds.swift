@@ -35,7 +35,7 @@ extension HarnessInquiryDockTests {
     let first = try XCTUnwrap(dock.activeInquiry)
     let second = first.id == p1.id ? p2 : p1
 
-    // 1. cycleInquiry: 残存 selectedButtonIndex をリセットしつつ rawInput 維持、350ms 保護を再起動。
+    // 1. cycleInquiry: 切替元 selectedButtonIndex をリセットしつつ rawInput 維持、新アクティブを初期選択 0＋350ms 保護再起動。
     clock += 1.0
     dock.togglePermissionRawInput()
     dock.handleDockKey(.digit(0), isRepeat: false)
@@ -43,12 +43,14 @@ extension HarnessInquiryDockTests {
     dock.cycleInquiry(delta: 1)
     XCTAssertEqual(dock.activeInquiryId, second.id)
     XCTAssertNil(dock.permissionDraft(for: first.id).selectedButtonIndex)
+    XCTAssertEqual(dock.permissionDraft(for: second.id).selectedButtonIndex, 0)
     XCTAssertTrue(dock.permissionDraft(for: first.id).isRawInputExpanded)
     clock += 0.10
     dock.submitPermissionFromClick(inquiryId: second.id, optionId: "allow")
+    dock.handleDockKey(.confirm, isRepeat: false)
     XCTAssertEqual(hub.inquiries.count, 2, "cycleInquiry 直後は 350ms 保護が再起動される")
 
-    // 2. selectInquiry: 残存 selectedButtonIndex をリセットし、350ms 保護を再起動。
+    // 2. selectInquiry: 切替元 selectedButtonIndex をリセット、新アクティブを初期選択 0＋350ms 保護再起動。
     clock += 1.0
     dock.handleDockKey(.digit(0), isRepeat: false)
     XCTAssertEqual(dock.permissionDraft(for: second.id).selectedButtonIndex, 0)
@@ -57,6 +59,7 @@ extension HarnessInquiryDockTests {
     XCTAssertNil(
       dock.permissionDraft(for: second.id).selectedButtonIndex,
       "selectInquiry で切替元の残存 selectedButtonIndex をリセットする")
+    XCTAssertEqual(dock.permissionDraft(for: first.id).selectedButtonIndex, 0)
     clock += 0.10
     dock.submitPermissionFromClick(inquiryId: first.id, optionId: "allow")
     XCTAssertEqual(hub.inquiries.count, 2, "selectInquiry 直後は 350ms 保護が再起動される")
@@ -85,12 +88,15 @@ extension HarnessInquiryDockTests {
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])))
     let noMatStrings = try renderedDockStrings(inquiries: [noMaterial], language: .en)
     let title350Prefix = String(title350.prefix(120))
-    XCTAssertGreaterThanOrEqual(
-      noMatStrings.filter { $0 == title350 }.count, 2,
-      "確認材料なし許可ドックでヘッダと本文の双方が 201〜500 スカラのタイトル全文を保持する")
+    XCTAssertTrue(
+      noMatStrings.contains(L10n.string(.harnessPermissionHeadingGeneric, .en)),
+      "ヘッダは自然文見出しで表示される")
+    XCTAssertTrue(
+      noMatStrings.contains(title350),
+      "確認材料なし許可ドックのプレビュー面内へ 201〜500 スカラのタイトル全文を保持する")
     XCTAssertFalse(
       noMatStrings.contains { $0.hasPrefix(title350Prefix) && $0 != title350 },
-      "ヘッダ・本文のどちらにも 200 文字等で切り詰めた別コピーが混入しない")
+      "200 文字等で切り詰めた別コピーが混入しない")
 
     let title520 = String(repeating: "z", count: 520)
     let expected500 = String(repeating: "z", count: 499) + "…"
@@ -102,9 +108,9 @@ extension HarnessInquiryDockTests {
           toolCallId: "t2", title: title520,
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])))
     let overCapStrings = try renderedDockStrings(inquiries: [overCap], language: .en)
-    XCTAssertGreaterThanOrEqual(
-      overCapStrings.filter { $0 == expected500 }.count, 2,
-      "500 スカラ超過時はヘッダと確認材料なし本文の双方が 499 文字＋…（500 スカラ）で揃う")
+    XCTAssertTrue(
+      overCapStrings.contains(expected500),
+      "500 スカラ超過時はプレビュー面内へ 499 文字＋…（500 スカラ）で表示する")
     XCTAssertFalse(
       overCapStrings.contains { $0.hasPrefix(prefix500) && $0 != expected500 },
       "500 スカラ以外の切り詰めコピーや 520 スカラ全文が混入しない")
@@ -122,7 +128,7 @@ extension HarnessInquiryDockTests {
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
           content: [.diff(path: "big.swift", oldText: nil, newText: diff405)])))
     let diffStrings = try renderedDockStrings(inquiries: [withDiff], language: .en)
-    XCTAssertTrue(diffStrings.contains("5 more lines omitted."))
+    XCTAssertTrue(diffStrings.contains(L10n.format(.harnessDiffTruncatedPreviewOther, .en, 5)))
     XCTAssertFalse(
       diffStrings.contains { $0.contains("⌘E") },
       "未適用 diff を扱う許可ドックでは ⌘E 案内を出さない")
@@ -130,7 +136,8 @@ extension HarnessInquiryDockTests {
   }
 
   private func assertPermissionDockShowsSpoofedTitle() throws {
-    // 直接 fixture 渡しでも permission.title / kind の終端あり OSC・未終端 ESC ] を消さず \u{XXXX} 可視化する。
+    // 直接 fixture 渡しでも permission.title の終端あり OSC・未終端 ESC ] を消さずプレビュー面内へ \u{XXXX} 可視化し、
+    // 生の permission.kind 文字列は画面へ直接表示せず汎用見出しへ丸める。
     let spoofedTitle = "echo ok\u{1B}]0;evil\u{07}done"
     let expectedVisible = "echo ok\\u{001B}]0;evil\\u{0007}done"
     let spoofedKind = "exec\u{1B}]0;hidden\u{07}tag"
@@ -142,12 +149,15 @@ extension HarnessInquiryDockTests {
           toolCallId: "t-spoof", title: spoofedTitle, kind: spoofedKind,
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])))
     let spoofedStrings = try renderedDockStrings(inquiries: [spoofed], language: .en)
-    XCTAssertGreaterThanOrEqual(
-      spoofedStrings.filter { $0 == expectedVisible }.count, 2,
-      "ヘッダと確認材料なし本文の双方で ESC/OSC を消さず \\u{XXXX} 可視表示する")
     XCTAssertTrue(
+      spoofedStrings.contains(L10n.string(.harnessPermissionHeadingGeneric, .en)),
+      "未知の permission.kind は汎用自然文見出しへ丸める")
+    XCTAssertTrue(
+      spoofedStrings.contains(expectedVisible),
+      "プレビュー面内で ESC/OSC を消さず \\u{XXXX} 可視表示する")
+    XCTAssertFalse(
       spoofedStrings.contains(expectedKind),
-      "permission.kind の ESC/OSC も消さず \\u{XXXX} 可視表示する")
+      "生の permission.kind 文字列は画面へ直接表示しない")
     XCTAssertFalse(
       spoofedStrings.contains {
         $0.contains("echo okdone") || $0.contains("exectag") || $0.contains("\u{1B}")
@@ -163,9 +173,9 @@ extension HarnessInquiryDockTests {
           toolCallId: "t-unterm", title: untermTitle,
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])))
     let untermStrings = try renderedDockStrings(inquiries: [untermNoMat], language: .en)
-    XCTAssertGreaterThanOrEqual(
-      untermStrings.filter { $0 == expectedUnterm }.count, 2,
-      "未終端 ESC ] もヘッダと確認材料なし本文の双方で消失せず可視表示する")
+    XCTAssertTrue(
+      untermStrings.contains(expectedUnterm),
+      "未終端 ESC ] もプレビュー面内で消失せず可視表示する")
     XCTAssertFalse(
       untermStrings.contains { $0 == "echo ok" || $0.contains("\u{1B}") })
 
@@ -175,11 +185,14 @@ extension HarnessInquiryDockTests {
         HarnessPermissionInquiry(
           toolCallId: "t-spoof-mat", title: spoofedTitle,
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
-          rawInput: "{\"cmd\":\"ok\"}")))
+          content: [.text("echo safe")], rawInput: "{\"cmd\":\"ok\"}")))
     let spoofedWithMatStrings = try renderedDockStrings(inquiries: [spoofedWithMat], language: .en)
     XCTAssertTrue(
       spoofedWithMatStrings.contains(expectedVisible),
-      "確認材料あり許可ドックのヘッダでも ESC/OSC を消さず \\u{XXXX} 可視表示する")
+      "確認材料あり許可ドックでも非重複タイトルの ESC/OSC をプレビュー面へ \\u{XXXX} 可視表示する")
+    XCTAssertTrue(
+      spoofedWithMatStrings.contains("echo safe"),
+      "確認材料のテキストブロックも併せて描画される")
     XCTAssertFalse(
       spoofedWithMatStrings.contains { $0.contains("echo okdone") || $0.contains("\u{1B}") })
   }
@@ -194,8 +207,8 @@ extension HarnessInquiryDockTests {
           toolCallId: "t-pad", title: paddedCmd,
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])))
     let paddedStrings = try renderedDockStrings(inquiries: [paddedInquiry], language: .en)
-    XCTAssertGreaterThanOrEqual(
-      paddedStrings.filter { $0 == "echo ok…" }.count, 2,
+    XCTAssertTrue(
+      paddedStrings.contains("echo ok…"),
       "空白パディングによる切り詰めでは直前非空白直後に … を付けて省略を明示する")
     XCTAssertFalse(paddedStrings.contains("echo ok"))
 
@@ -209,9 +222,9 @@ extension HarnessInquiryDockTests {
             HarnessACPPermissionOption(optionId: "a", name: "Allow\u{FFFC}", kind: .allowOnce)
           ])))
     let attachmentStrings = try renderedDockStrings(inquiries: [attachmentInquiry], language: .en)
-    XCTAssertGreaterThanOrEqual(
-      attachmentStrings.filter { $0 == "\\u{FFFC}" }.count, 2,
-      "U+FFFC 単独タイトルもヘッダと確認材料なし本文の双方で可視表示する")
+    XCTAssertTrue(
+      attachmentStrings.contains("\\u{FFFC}"),
+      "U+FFFC 単独タイトルもプレビュー面で可視表示する")
     XCTAssertFalse(attachmentStrings.contains { $0.contains("\u{FFFC}") })
   }
 

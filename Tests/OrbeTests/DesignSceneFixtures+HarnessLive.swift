@@ -131,12 +131,11 @@ extension DesignSceneFixtures {
     ]
   }
 
-  /// 許可要求の確認カードを開いたまま、予約入力を展開して次の指示を書いている画面。
+  /// 許可要求の確認カードの下に、下書き入りの最小入力欄が残っている画面。
   static func harnessInquiryPermissionExpandedModel() -> HarnessStreamModel {
     let model = makeLiveStreamModel(
       inquiries: [harnessSamplePermissionInquiry()], hasRunningTurn: true)
-    model.setComposerExpandedDuringInquiry(true)
-    model.composer.updateDraftFromUser("許可後に差分のテストも追加してください")
+    model.insertIntoComposer("許可後に差分のテストも追加してください")
     return model
   }
 

@@ -20,10 +20,10 @@ extension HarnessWindowFocusAndRoutingTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
-    let otherView = makeUnregisteredOtherView(in: body.hostView)
+    let otherView = makeUnregisteredOtherView(in: body.hostView, withSelection: true)
     defer { otherView.removeFromSuperview() }
 
-    // 0. 問い合わせ 0→1 件初回到着ではアンカー外 .other でも before.hadInquiries ガードで奪わない（#9）。
+    // 0. 問い合わせ 0→1 件初回到着ではテキスト選択中の .other から焦点を奪わない。
     stream.focusCoordinator.preferComposer()
     window.makeFirstResponder(otherView)
     XCTAssertNil(
@@ -36,10 +36,10 @@ extension HarnessWindowFocusAndRoutingTests {
     nextTurn()
     XCTAssertTrue(
       window.firstResponder === otherView,
-      "0→1 初回到着ではアンカー外 .other でも焦点を奪わない")
+      "0→1 初回到着ではテキスト選択中の .other から焦点を奪わない")
     XCTAssertEqual(stream.focusCoordinator.preferredRegion, .composer)
 
-    // 1. ライブ中のセッション切替: 入力欄が畳まれていれば .other → hostView、予約入力展開中は入力欄へ同期退避。
+    // 1. ライブ中のセッション切替: 確認カード単体表示中は .other → dock、予約入力展開中は入力欄へ同期退避。
     let permLine = try Support.toolLine(
       "Agent", ["role": "worker", "prompt": "!permission gate-other"])
     hub.submitHuman(permLine)
@@ -53,18 +53,20 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     stream.inspectSession("s2")
     XCTAssertTrue(
-      window.firstResponder === body.hostView,
-      "入力欄が畳まれた確認待ち中のセッション切替で .other から hostView へ同期退避する")
+      window.firstResponder === dock,
+      "確認カード単体表示中のセッション切替で .other から確認カード本体へ同期退避する")
+    XCTAssertEqual(stream.focusCoordinator.preferredRegion, .inquiryDock)
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     stream.inspectSession(nil)
 
-    stream.setComposerExpandedDuringInquiry(true)
+    stream.insertIntoComposer("draft")
     let composer = try awaitMountedComposer(stream: stream, window: window)
+    stream.composer.updateDraftFromUser("")
     window.makeFirstResponder(otherView)
     stream.inspectSession("s2")
     XCTAssertTrue(
       window.firstResponder === composer,
-      "予約入力展開中のセッション切替で .other から入力欄へ同期退避する")
+      "最小入力欄展開中のセッション切替で .other から入力欄へ同期退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     stream.inspectSession(nil)
 
@@ -180,23 +182,108 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
 
-  private func makeUnregisteredOtherView(in hostView: HarnessTabHostView) -> NSTextView {
+  private func makeUnregisteredOtherView(
+    in hostView: HarnessTabHostView,
+    withSelection: Bool = false
+  ) -> NSTextView {
     let other = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
+    if withSelection {
+      other.string = "selected stream text"
+      other.setSelectedRange(NSRange(location: 0, length: 8))
+    }
     hostView.addSubview(other)
     return other
   }
 
-  private func makeSingleChoiceAskLine() throws -> String {
+  func makeSingleChoiceAskLine(question: String = "選択") throws -> String {
     try Support.toolLine(
       "AskUserQuestion",
       [
         "questions": [
           [
-            "question": "選択", "header": "確認",
+            "question": question, "header": "確認",
             "options": [["label": "A", "description": "案A"]], "multiSelect": false,
           ]
         ]
       ])
   }
 
+  func awaitMountedDockFocus(
+    stream: HarnessStreamModel,
+    window: OrbeWindowFake
+  ) throws -> HarnessInquiryFocusView {
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream.focusCoordinator.dockFocusView?.window != nil
+      },
+      timeout: Support.timeout, "dockFocusView マウント")
+    return try XCTUnwrap(stream.focusCoordinator.dockFocusView)
+  }
+
+  func awaitMountedDockOther(
+    stream: HarnessStreamModel,
+    window: OrbeWindowFake
+  ) throws -> MessageTextView {
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream.focusCoordinator.dockOtherTextView?.window != nil
+      },
+      timeout: Support.timeout, "dockOtherTextView マウント")
+    return try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
+  }
+
+  /// 外部挿入で最小入力欄を展開し、入力欄・確認カード・その他欄の実 NSView がそろってマウントされるのを待つ。
+  func awaitFourRegionViews(
+    stream: HarnessStreamModel, window: NSWindow
+  ) throws -> FourRegionViews {
+    // 確認待ち中の入力欄は畳まれて到着するため、外部挿入で最小入力欄を展開して 4 域をそろえる。
+    stream.insertIntoComposer("draft")
+    stream.composer.updateDraftFromUser("")
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream.focusCoordinator.composerTextView?.window != nil
+          && stream.focusCoordinator.dockFocusView?.window != nil
+          && stream.focusCoordinator.dockOtherTextView?.window != nil
+      },
+      timeout: Support.timeout, "4 域の実 NSView がウィンドウへマウントされる")
+    return FourRegionViews(
+      composer: try XCTUnwrap(stream.focusCoordinator.composerTextView),
+      dock: try XCTUnwrap(stream.focusCoordinator.dockFocusView),
+      dockOther: try XCTUnwrap(stream.focusCoordinator.dockOtherTextView))
+  }
+
+  func awaitRegionAnchor(
+    _ region: HarnessFocusCoordinator.ContentRegion,
+    stream: HarnessStreamModel,
+    window: OrbeWindowFake
+  ) throws -> NSView {
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let anchor = stream.focusCoordinator.anchorView(for: region),
+          anchor.window != nil, !anchor.isHiddenOrHasHiddenAncestor
+        else { return false }
+        return anchor.bounds.width > 0 && anchor.bounds.height > 0
+      },
+      timeout: Support.timeout, "領域アンカー \(region) の非空レイアウト完了")
+    return try XCTUnwrap(stream.focusCoordinator.anchorView(for: region))
+  }
+
+  func makeRegionOtherView(
+    matching anchor: NSView,
+    in hostView: HarnessTabHostView,
+    withSelection: Bool = false
+  ) -> NSTextView {
+    let rect = anchor.convert(anchor.bounds, to: hostView)
+    let other = NSTextView(frame: rect)
+    if withSelection {
+      other.string = "selected region text"
+      other.setSelectedRange(NSRange(location: 0, length: 8))
+    }
+    hostView.addSubview(other)
+    return other
+  }
 }

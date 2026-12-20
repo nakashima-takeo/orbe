@@ -20,8 +20,7 @@ extension HarnessStreamLiveActivity {
         mode: .active(
           phase: .connecting, tool: nil, thoughtExcerpt: nil,
           startedAt: input.connectingStartedAt),
-        displayedPhase: .connecting,
-        backgroundWorkingSessions: [])
+        displayedPhase: .connecting)
     }
     guard input.isLive else { return .hidden }
 
@@ -31,26 +30,9 @@ extension HarnessStreamLiveActivity {
     let displayedPhase = displayedProgress?.phase ?? .idle
     let displayedSummary = sessionsById[input.activeDisplayedSessionId]
 
-    let permissionSessionIds = Set(
-      input.inquiries.compactMap { inquiry -> String? in
-        if case .permission = inquiry.kind { return inquiry.sessionId }
-        return nil
-      }
-    )
-
-    let backgroundWorkingSessions = orderedSessions.compactMap { session in
-      (!permissionSessionIds.contains(session.id) && session.state.isActiveExecution)
-        ? makeChip(session, progress: input.liveProgressById[session.id])
-        : nil
-    }
-    let backgroundStartedAt = backgroundWorkingSessions.compactMap(\.turnStartedAt).min()
-
     let mode: Mode
     if !input.inquiries.isEmpty {
-      mode =
-        backgroundWorkingSessions.isEmpty
-        ? .hidden
-        : .backgroundWorking(sessions: backgroundWorkingSessions, startedAt: backgroundStartedAt)
+      mode = .hidden
     } else if displayedSummary?.state == .waitingChild {
       let chips = waitingChildChips(
         parentId: input.activeDisplayedSessionId,
@@ -68,16 +50,25 @@ extension HarnessStreamLiveActivity {
         thoughtExcerpt: thoughtExcerpt,
         startedAt: displayedProgress?.turnStartedAt
       )
-    } else if !backgroundWorkingSessions.isEmpty {
-      mode = .backgroundWorking(sessions: backgroundWorkingSessions, startedAt: backgroundStartedAt)
     } else {
-      mode = .hidden
+      let backgroundWorkingSessions = orderedSessions.compactMap { session in
+        session.state.isActiveExecution
+          ? makeChip(session, progress: input.liveProgressById[session.id])
+          : nil
+      }
+      if !backgroundWorkingSessions.isEmpty {
+        mode = .backgroundWorking(
+          sessions: backgroundWorkingSessions,
+          startedAt: backgroundWorkingSessions.compactMap(\.turnStartedAt).min()
+        )
+      } else {
+        mode = .hidden
+      }
     }
 
     return Self(
       mode: mode,
-      displayedPhase: displayedPhase,
-      backgroundWorkingSessions: backgroundWorkingSessions
+      displayedPhase: displayedPhase
     )
   }
 

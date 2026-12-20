@@ -134,7 +134,6 @@ extension DesignSceneFixtures {
     let model = makeLiveStreamModel(inquiries: harnessSampleInquiries(), hasRunningTurn: true)
     model.inquiryDock.cycleInquiry(delta: 1)
     model.inquiryDock.togglePermissionRawInput()
-    model.inquiryDock.handleDockKey(.right, isRepeat: false)
     return model
   }
 

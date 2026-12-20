@@ -5,13 +5,14 @@ import XCTest
 
 @testable import Orbe
 
-/// ドック実 `NSEvent` 単一関門配送・`Esc` 段階離脱・1 件 `Tab`/`⇧Tab` 復路、
-/// 非ライブ遷移＆複数問い合わせ交代時の同期フォーカス退避、`responderKind` 窓フォールバック、
-/// `overlay == .none` での `insertIntoActiveHarnessComposer`、および `unregister` 一致解除を守る。
+/// ドック実 `NSEvent` 単一関門配送・`Esc` 中断＆350ms ガード・1 件 `Tab`/`⇧Tab` 往復と単体無動作、
+/// 非ライブ遷移＆複数問い合わせ交代時の同期フォーカス退避、`responderKind` 窓フォールバックと `.other` `⌃C` 中断、
+/// および `overlay == .none` での `insertIntoActiveHarnessComposer` を守る。
 extension HarnessWindowFocusAndRoutingTests {
   /// `responder == .dock` への実 `NSEvent` 単一関門配送（未対応キー消費含む）、
-  /// `Esc` の `dockOther → dock → composer` 段階離脱、および 1 件問い合わせ時の `Tab`/`⇧Tab` 復路を守る。
-  func testDockSingleGateKeyDeliveryEscStagedExitAndSingleInquiryTabReturn() throws {
+  /// `Esc` の `.dockOther → .dock` 復帰＆350ms ガード・最小入力欄無動作・1 件 `Tab`/`⇧Tab` 往復＆単体無動作、
+  /// および 350ms 経過後の質問 `.dock` `Esc` 一括中断を守る。
+  func testDockSingleGateKeyDeliveryEscapeInterruptAndSingleInquiryTab() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, _, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
@@ -20,6 +21,8 @@ extension HarnessWindowFocusAndRoutingTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
+    var clock: TimeInterval = 3_000
+    stream.inquiryDock.monotonicNow = { clock }
 
     let askLine = try Support.toolLine(
       "AskUserQuestion",
@@ -50,11 +53,14 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(
       stream.inquiryDock.questionDraft(for: inquiryId, count: 1).items[0].selectedOptionIndex, 1,
       "dock 焦点中の実 NSEvent '2' がドック選択へ届く")
-    XCTAssertTrue(
-      stream.handleLocalKeyDown(NSEvent.key("a", [])), "dock 焦点中の未対応キーは消費する")
+    deliverKeyDown(NSEvent.key("a", []), to: window)
+    XCTAssertTrue(window.firstResponder === views.dock, "未対応キーでドックから焦点が外れない")
+    XCTAssertEqual(
+      stream.inquiryDock.questionDraft(for: inquiryId, count: 1).items[0].selectedOptionIndex, 1,
+      "未対応キーが選択状態を変えない")
     XCTAssertEqual(views.composer.string, "", "未対応キーが入力欄へ漏れない")
 
-    // 2. Esc 段階離脱: dockOther → dock → composer。
+    // 2. 到着時ガードを期限切れにしたうえで dockOther の Esc → dock へ復帰し、再起動した 350ms ガードが Esc 連打を抑止する。
     stream.inquiryDock.selectSingleOption(at: 2, focusOtherIfSelected: false)
     pumpMain(
       until: {
@@ -63,42 +69,68 @@ extension HarnessWindowFocusAndRoutingTests {
       },
       timeout: Support.timeout)
     let otherView = try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
+    clock += 0.5
     window.makeFirstResponder(otherView)
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
-    XCTAssertTrue(window.firstResponder === views.dock, "dockOther の Esc で dock へ離脱")
+    XCTAssertTrue(window.firstResponder === views.dock, "dockOther の Esc で dock へ復帰")
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
-    XCTAssertTrue(window.firstResponder === views.composer, "dock の Esc で composer へ離脱")
+    XCTAssertEqual(hub.inquiries.count, 1, "dockOther 復帰直後 350ms の Esc 連打では中断しない")
 
-    try assertSingleInquiryTabRoundTripAndDraftEsc(stream: stream, window: window, dock: views.dock)
+    try assertSingleInquiryTabAndMinimalComposerEsc(
+      stream: stream, hub: hub, window: window, dock: views.dock,
+      advanceClock: { clock += $0 })
   }
 
-  /// 1 件問い合わせ時の `Tab`/`⇧Tab` 往復（空の入力欄は畳み、dock からは展開して戻る）と、
-  /// 下書きありの入力欄からの `Esc` 往復（展開と下書きを保つ）を守る。
-  private func assertSingleInquiryTabRoundTripAndDraftEsc(
-    stream: HarnessStreamModel, window: OrbeWindowFake, dock: NSView
+  /// 1 件問い合わせ時の `Tab`/`⇧Tab`（最小入力欄表示中は往復、空欄離脱で畳まれ、非表示時は無動作）、
+  /// 最小入力欄での `Esc` 無動作、および 350ms 経過後の質問 `.dock` `Esc` 一括中断を守る。
+  private func assertSingleInquiryTabAndMinimalComposerEsc(
+    stream: HarnessStreamModel,
+    hub: HarnessHub,
+    window: OrbeWindowFake,
+    dock: NSView,
+    advanceClock: (TimeInterval) -> Void
   ) throws {
-    // 1 件問い合わせ時の Tab / ⇧Tab: 空の入力欄は畳んで dock へ、dock からは予約入力を展開して入力欄へ戻る。
+    // 外部挿入で最小入力欄を展開し、下書きがある間は Esc 無動作・Tab / ⇧Tab で往復できる。
+    stream.insertIntoComposer("次の指示")
+    let composer = try awaitComposerLanding(
+      stream: stream, window: window, "外部挿入で最小入力欄を展開して着地する")
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    XCTAssertTrue(window.firstResponder === composer, "確認待ち中の最小入力欄での Esc は無動作")
+    XCTAssertEqual(hub.inquiries.count, 1)
+
+    advanceClock(0.5)
     deliverKeyDown(NSEvent.key("\t", []), to: window)
-    XCTAssertTrue(window.firstResponder === dock)
-    XCTAssertFalse(stream.showsComposerInput, "空の入力欄から Tab で畳んで確認カードへ移る")
+    XCTAssertTrue(window.firstResponder === dock, "下書きあり最小入力欄から Tab で確認カードへ移る")
+    XCTAssertTrue(stream.showsComposerInput, "下書きありでは入力欄を畳まない")
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    XCTAssertEqual(hub.inquiries.count, 1, ".composer → .dock 進入直後 350ms の Esc はガードで抑止する")
     deliverKeyDown(NSEvent.key("\t", []), to: window)
-    _ = try awaitComposerLanding(
-      stream: stream, window: window, "1 件時の dock Tab で予約入力を展開して入力欄へ戻る")
+    XCTAssertTrue(window.firstResponder === composer, "1 件・最小入力欄表示中の dock Tab で入力欄へ戻る")
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === dock)
     deliverKeyDown(NSEvent.key("\u{19}", .shift), to: window)
-    let composer = try awaitComposerLanding(
-      stream: stream, window: window, "1 件時の dock ⇧Tab で予約入力を展開して入力欄へ戻る")
-
-    // 下書きありの入力欄から Esc: 展開を保ったまま確認カードへ移り、dock の Esc で同じ入力欄へ戻る。
-    stream.composer.updateDraftFromUser("次の指示")
-    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
-    XCTAssertTrue(window.firstResponder === dock, "下書きありの Esc で確認カードへ移る")
-    XCTAssertTrue(stream.showsComposerInput, "下書きありでは入力欄を畳まない")
-    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
-    XCTAssertTrue(window.firstResponder === composer, "dock の Esc で展開済みの入力欄へ即着地する")
+    XCTAssertTrue(window.firstResponder === composer, "1 件・最小入力欄表示中の dock ⇧Tab で入力欄へ戻る")
     XCTAssertEqual(stream.composer.draft, "次の指示", "往復で下書きを失わない")
+
+    // 空かつ非変換で Tab 離脱すると最小入力欄が畳まれ、350ms ガードが再起動し、確認カード単体での 1 件 Tab / ⇧Tab は無動作。
     stream.composer.updateDraftFromUser("")
+    advanceClock(0.5)
+    deliverKeyDown(NSEvent.key("\t", []), to: window)
+    XCTAssertTrue(window.firstResponder === dock)
+    XCTAssertFalse(stream.showsComposerInput, "空の最小入力欄から Tab で畳んで確認カードへ移る")
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    XCTAssertEqual(hub.inquiries.count, 1, "空最小入力欄の折りたたみ Tab 直後 350ms の Esc もガードで抑止する")
+    deliverKeyDown(NSEvent.key("\t", []), to: window)
+    XCTAssertTrue(window.firstResponder === dock, "確認カード単体・1 件時の Tab は無動作")
+    XCTAssertFalse(stream.showsComposerInput)
+    deliverKeyDown(NSEvent.key("\u{19}", .shift), to: window)
+    XCTAssertTrue(window.firstResponder === dock, "確認カード単体・1 件時の ⇧Tab は無動作")
+    XCTAssertFalse(stream.showsComposerInput)
+
+    // 350ms 経過後の質問 .dock Esc で一括中断する。
+    advanceClock(0.5)
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    pumpMain(until: { hub.inquiries.isEmpty }, timeout: Support.timeout, "質問カードの Esc で一括中断する")
   }
 
   /// 複数問い合わせ交代・`!isOtherInputAvailable` での `.dockOther → dockFocusView` 同期退避と、
@@ -193,11 +225,10 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
 
-  /// `responderKind` の `hostView?.window` フォールバック（`.other` 判定での `⌃C` 素通し含む）と
-  /// `unregister` の `===` 一致解除を守る。
-  func testResponderFallbackAndUnregisterIdentityGuard() throws {
+  /// `responderKind` の `hostView?.window` フォールバックと、通常稼働中 `.other` の
+  /// 選択中 `⌃C` 素通し／空選択残留 `⌃C` 一括中断を守る。
+  func testResponderKindWindowFallbackAndOtherCtrlC() throws {
     try verifyResponderKindWindowFallback()
-    verifyUnregisterIdentityGuards()
   }
 
   /// `overlay == .none` かつ非焦点状態での `insertIntoActiveHarnessComposer` が
@@ -249,6 +280,8 @@ extension HarnessWindowFocusAndRoutingTests {
 
     // windowNumber == 0 合成イベント（event.window == nil）でも hostView.window.firstResponder を参照する。
     let otherText = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
+    otherText.string = "selected stream text"
+    otherText.setSelectedRange(NSRange(location: 0, length: 8))
     body.hostView.addSubview(otherText)
     let syntheticCtrlC = NSEvent.key("c", .control)
     XCTAssertNil(syntheticCtrlC.window, "前提: 合成イベントは window == nil")
@@ -266,41 +299,14 @@ extension HarnessWindowFocusAndRoutingTests {
 
     hub.submitHuman("!hang")
     pumpMain(until: { hub.hasRunningTurn && stream.hasRunningTurn }, timeout: Support.timeout)
-    XCTAssertFalse(stream.handleLocalKeyDown(syntheticCtrlC), ".other 焦点中の ⌃C は会話中断せず素通し")
+    XCTAssertFalse(
+      stream.handleLocalKeyDown(syntheticCtrlC), "テキスト選択中の .other での ⌃C は会話中断せず素通し")
     XCTAssertTrue(hub.hasRunningTurn)
+
+    otherText.setSelectedRange(NSRange(location: 0, length: 0))
+    XCTAssertTrue(
+      stream.handleLocalKeyDown(syntheticCtrlC), "空選択の .other 残留状態での ⌃C は非確認待ちでも中断する")
+    pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "空選択 .other の ⌃C で中断する")
     otherText.removeFromSuperview()
-  }
-
-  private func verifyUnregisterIdentityGuards() {
-    // unregister は === 一致時のみクリアし、新旧ビュー交差で新ビュー参照を消さない。
-    let coord = HarnessFocusCoordinator()
-    let metrics = MessageTextView.Metrics(
-      font: .systemFont(ofSize: 13), height: 22, lineHeight: 22, leading: 0, trailing: 0)
-    let compA = MessageTextView(metrics: metrics)
-    let compB = MessageTextView(metrics: metrics)
-    coord.registerComposer(compA)
-    coord.registerComposer(compB)
-    coord.unregisterComposer(compA)
-    XCTAssertTrue(coord.composerTextView === compB, "旧ビューの unregister は新ビューを消さない")
-    coord.unregisterComposer(compB)
-    XCTAssertNil(coord.composerTextView)
-
-    let dockA = HarnessInquiryFocusView()
-    let dockB = HarnessInquiryFocusView()
-    coord.registerDockFocus(dockA)
-    coord.registerDockFocus(dockB)
-    coord.unregisterDockFocus(dockA)
-    XCTAssertTrue(coord.dockFocusView === dockB)
-    coord.unregisterDockFocus(dockB)
-    XCTAssertNil(coord.dockFocusView)
-
-    let otherA = MessageTextView(metrics: metrics)
-    let otherB = MessageTextView(metrics: metrics)
-    coord.registerDockOther(otherA)
-    coord.registerDockOther(otherB)
-    coord.unregisterDockOther(otherA)
-    XCTAssertTrue(coord.dockOtherTextView === otherB)
-    coord.unregisterDockOther(otherB)
-    XCTAssertNil(coord.dockOtherTextView)
   }
 }

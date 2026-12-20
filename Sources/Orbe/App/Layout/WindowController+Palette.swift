@@ -18,6 +18,10 @@ extension WindowController {
       }
     }
     syncHarnessPopoverTracking()
+    if model.overlay != .none {
+      syncActiveHarnessFocus(firstResponder: nil)
+    }
+    syncExposedHarnessConfirmGuard()
   }
 
   /// overlay 遷移直後（提示・差し替え・畳み込み）に呼ぶ focus 再確定。去りゆくカードの TextField
@@ -62,6 +66,10 @@ extension WindowController {
       self.model.languageSelect = nil
       self.model.overlay = .none
       continuation()
+      if self.model.overlay == .none {
+        self.focusSelection()
+      }
+      self.reconfirmFocusNextTick()
     }
     model.languageSelect = m
     model.overlay = .languageSelect

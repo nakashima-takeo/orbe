@@ -71,6 +71,27 @@ extension HarnessWindowFocusAndRoutingTests {
     stream.clearTransientHandoffError()
     XCTAssertTrue(window.firstResponder === composer, "一時エラーを閉じると同期で入力欄へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
+
+    // 確認カード単体表示中（選択保護で preferredRegion == .composer のまま）のバナー消滅は確認カード本体へ退避する。
+    let hub = env.hub
+    let selectedBanner = makeRegionOtherView(
+      matching: bannerAnchor, in: body.hostView, withSelection: true)
+    defer { selectedBanner.removeFromSuperview() }
+    stream.presentTransientHandoffError("確認待ち中の一時エラー")
+    _ = try awaitRegionAnchor(.banner, stream: stream, window: window)
+    stream.focusCoordinator.preferComposer()
+    window.makeFirstResponder(selectedBanner)
+    hub.submitHuman("!permission banner-evac")
+    _ = try Support.waitForPermission(in: hub, title: "banner-evac", sessionId: "s1")
+    let dock = try awaitMountedDockFocus(stream: stream, window: window)
+    XCTAssertFalse(stream.showsComposerInput)
+    XCTAssertTrue(window.firstResponder === selectedBanner, "前提: 選択保護でバナー選択が保たれている")
+
+    stream.clearTransientHandoffError()
+    XCTAssertTrue(
+      window.firstResponder === dock,
+      "確認カード単体表示中のバナー消滅でバナー .other を確認カード本体へ同期退避する")
+    XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
 
   /// 全候補枯渇の停止バナーが新しい入力で自動的に消えると、バナー内の `.other` を同期で入力欄へ退避する。

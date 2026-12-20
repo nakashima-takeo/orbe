@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// ハーネス画面下部の浮遊コンポーザーカード（単一カラム 740px・角丸 14）。
-/// 上段（確認カード／ライブキャップ）・予約入力行・入力欄・下部ツールバーを 1 枚の器に収める。
+/// ハーネス画面下部の浮遊コンポーザーカード（単一カラム 740px・角丸 12）。
+/// 確認待ち中は確認カード単体（下書き・変換中・外部挿入時のみ下に最小入力欄を連結、ツールバー無し）として描画し、
+/// 通常時はライブキャップ・予約入力行・入力欄・下部ツールバーを 1 枚の器に収める。
 /// 外枠の面・枠・影は背景とオーバーレイで描き、カード全体はクリップしない。`/` 補完の位置合わせ用に、
 /// ストリームでは入力欄、ドラフトではカード外枠の矩形をアンカーとして画面ルートへ渡す。
 /// ライブ進捗の詳細は購読せず、外枠と上段の切替は粗い真偽（`showsLiveStrip`・`hasActiveInquiry`）だけで決める。
@@ -17,7 +18,6 @@ struct HarnessComposerCardView: View {
     case idle
     case focused
     case running
-    case waiting
   }
 
   private static let composerMetrics = MessageTextView.Metrics(
@@ -55,16 +55,20 @@ struct HarnessComposerCardView: View {
     let tone = shellTone
     return VStack(alignment: .leading, spacing: 0) {
       topSection
-      if stream.isLive, !stream.queuedHumanInputs.isEmpty {
+      if stream.isLive, !stream.queuedHumanInputs.isEmpty,
+        !stream.hasActiveInquiry || stream.showsComposerInput
+      {
         HarnessComposerQueuedRow(
           inputs: stream.queuedHumanInputs,
           isTopEdge: !stream.hasActiveInquiry && !stream.showsLiveStrip
         )
       }
       if stream.showsComposerInput {
-        inputSection
+        inputSection(isMinimalDuringInquiry: stream.hasActiveInquiry)
       }
-      HarnessComposerToolbar(composer: composer, stream: stream)
+      if !stream.hasActiveInquiry {
+        HarnessComposerToolbar(composer: composer, stream: stream)
+      }
     }
     .padding(Theme.Stroke.hairline)
     .background { shellBackground(tone) }
@@ -85,7 +89,9 @@ struct HarnessComposerCardView: View {
   }
 
   private var shellTone: ShellTone {
-    if stream.hasActiveInquiry { return .waiting }
+    if stream.hasActiveInquiry {
+      return stream.focusCoordinator.activeFocus == .composer ? .focused : .idle
+    }
     if stream.showsLiveStrip { return .running }
     if stream.focusCoordinator.activeFocus == .composer { return .focused }
     return .idle
@@ -95,15 +101,17 @@ struct HarnessComposerCardView: View {
   private var topSection: some View {
     if stream.hasActiveInquiry {
       HarnessInquiryDockView(model: inquiryDock, stream: stream)
-      Rectangle()
-        .fill(Color.theme.surface1)
-        .frame(height: Theme.Stroke.hairline)
+      if stream.showsComposerInput {
+        Rectangle()
+          .fill(Color.theme.surface1)
+          .frame(height: Theme.Stroke.hairline)
+      }
     } else if stream.showsLiveStrip {
       HarnessComposerLiveCapView(stream: stream)
     }
   }
 
-  private var inputSection: some View {
+  private func inputSection(isMinimalDuringInquiry: Bool) -> some View {
     HarnessComposerTextField(
       text: composer.draft,
       programmaticSerial: composer.programmaticTextSerial,
@@ -123,7 +131,12 @@ struct HarnessComposerCardView: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.top, Theme.Layout.harnessComposerInputPadTop)
     .padding(.horizontal, Theme.Layout.harnessComposerInputPadX)
-    .padding(.bottom, Theme.Layout.harnessComposerInputPadBottom)
+    .padding(
+      .bottom,
+      isMinimalDuringInquiry
+        ? Theme.Layout.harnessComposerInputPadTop
+        : Theme.Layout.harnessComposerInputPadBottom
+    )
     .anchorPreference(key: HarnessComposerInputAnchorKey.self, value: .bounds) { bounds in
       !stream.isDraft && showsSlashPopup ? bounds : nil
     }
@@ -182,7 +195,6 @@ struct HarnessComposerCardView: View {
     case .idle: Color.theme.harnessComposerBorder
     case .focused: Color.theme.harnessComposerBorderFocus
     case .running: Color.theme.harnessComposerLiveBorder
-    case .waiting: Color.theme.harnessComposerWaitingBorder
     }
   }
 
@@ -190,7 +202,6 @@ struct HarnessComposerCardView: View {
     switch tone {
     case .idle, .focused: .clear
     case .running: Color.theme.harnessComposerLiveHalo
-    case .waiting: Color.theme.harnessComposerWaitingHalo
     }
   }
 }
@@ -241,18 +252,21 @@ private struct HarnessComposerQueuedRow: View {
   }
 }
 
-/// カード上段（ライブキャップ・確認カード・最上段の予約入力行）の上端だけを外枠の内側角丸に合わせる形。
+/// カード上段（ライブキャップ・確認カード・最上段の予約入力行）の角丸を外枠の内側角丸に合わせる形。
 struct HarnessComposerCardTopShape: Shape {
   var isRounded = true
+  var isBottomRounded = false
 
   func path(in rect: CGRect) -> Path {
-    let radius =
+    let topRadius =
       isRounded ? Theme.Layout.harnessComposerCardRadius - Theme.Stroke.hairline : 0
+    let bottomRadius =
+      isBottomRounded ? Theme.Layout.harnessComposerCardRadius - Theme.Stroke.hairline : 0
     return UnevenRoundedRectangle(
-      topLeadingRadius: radius,
-      bottomLeadingRadius: 0,
-      bottomTrailingRadius: 0,
-      topTrailingRadius: radius
+      topLeadingRadius: topRadius,
+      bottomLeadingRadius: bottomRadius,
+      bottomTrailingRadius: bottomRadius,
+      topTrailingRadius: topRadius
     )
     .path(in: rect)
   }

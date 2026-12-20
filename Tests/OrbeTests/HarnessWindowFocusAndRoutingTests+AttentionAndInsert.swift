@@ -90,10 +90,7 @@ extension HarnessWindowFocusAndRoutingTests {
     pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
     _ = try awaitComposerLanding(
       stream: stream, window: window, "問い合わせ全解消時は再マウントした入力欄へ実 firstResponder を戻す")
-    XCTAssertEqual(
-      stream.focusCoordinator.preferredRegion, .composer,
-      "問い合わせ全解消時は優先焦点を入力欄へ戻す")
-    XCTAssertFalse(stream.focusCoordinator.pendingComposerFocus, "着地後は遅延着地要求を解除する")
+    XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
   }
 
   /// 入力欄焦点中でも非変換時の `⌥↑` / `⌥↓` ターンジャンプと `⌃O` 全ログ開閉が動作し、入力欄へ文字を漏らさない。

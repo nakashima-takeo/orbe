@@ -88,10 +88,16 @@ extension DesignFlowSnapshotTests {
       InteractiveFlowStep(
         label: "permission_expanded",
         action: {
-          model.setComposerExpandedDuringInquiry(true, focus: true)
-          model.composer.updateDraftFromUser("許可後に差分のテストも追加してください")
+          model.insertIntoComposer("許可後に差分のテストも追加してください")
         },
-        ready: { model.focusCoordinator.activeFocus == .composer }),
+        ready: { model.showsComposerInput }),
+      InteractiveFlowStep(
+        label: "permission_recollapsed",
+        action: {
+          model.composer.updateDraftFromUser("")
+          model.focusInquiryDock()
+        },
+        ready: { !model.showsComposerInput }),
       InteractiveFlowStep(
         label: "background_working",
         action: {
@@ -112,5 +118,24 @@ extension DesignFlowSnapshotTests {
               hasRunningTurn: false))
         }),
     ]
+  }
+
+  /// 親ハンドオフ境界線の折りたたみ → クリック展開 → `⌃O` 全折りたたみ。
+  func testHarnessHandoffDividerFlow() throws {
+    let model = DesignSceneFixtures.harnessHandoffStreamModel()
+    let handoffId = try XCTUnwrap(
+      model.displayedItems.first { item in
+        if case .parentHandoff = item.kind { return true }
+        return false
+      }?.id)
+    try flow(
+      "harness_handoff_divider_flow", size: NSSize(width: 920, height: 680),
+      render: { harnessFlowStage(model) }, appearances: [true, false],
+      steps: [
+        ("collapsed", {}),
+        ("expanded", { model.toggleLogExpanded(handoffId) }),
+        ("expand_all", { model.toggleExpandAllLogs() }),
+        ("collapse_all", { model.toggleExpandAllLogs() }),
+      ])
   }
 }

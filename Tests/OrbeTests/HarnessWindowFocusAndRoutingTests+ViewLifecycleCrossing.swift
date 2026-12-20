@@ -299,17 +299,4 @@ extension HarnessWindowFocusAndRoutingTests {
         ]
       ])
   }
-
-  private func awaitMountedDockOther(
-    stream: HarnessStreamModel,
-    window: OrbeWindowFake
-  ) throws -> MessageTextView {
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.dockOtherTextView?.window != nil
-      },
-      timeout: Support.timeout, "dockOtherTextView マウント")
-    return try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
-  }
 }

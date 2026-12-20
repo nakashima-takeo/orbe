@@ -21,7 +21,8 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     _ = try awaitMountedComposer(stream: stream, window: window)
     let streamAnchor = try awaitRegionAnchor(.stream, stream: stream, window: window)
-    let streamOther = makeRegionOtherView(matching: streamAnchor, in: body.hostView)
+    let streamOther = makeRegionOtherView(
+      matching: streamAnchor, in: body.hostView, withSelection: true)
     defer { streamOther.removeFromSuperview() }
     XCTAssertEqual(
       stream.focusCoordinator.otherResponderRegion(streamOther, in: body.hostView), .stream)
@@ -43,7 +44,7 @@ extension HarnessWindowFocusAndRoutingTests {
       stream.focusCoordinator.otherResponderRegion(dockOther, in: body.hostView), .dock)
 
     try verifyStreamTriggersEvacuateOnlyStreamOther(
-      env: env, streamOther: streamOther, dockOther: dockOther, keepDockPermId: permS2.id)
+      env: env, dock: dock, others: (streamOther, dockOther), keepDockPermId: permS2.id)
     try verifyDockTriggersEvacuateOnlyDockOther(
       env: env, dock: dock, streamOther: streamOther, dockOther: dockOther)
   }
@@ -86,11 +87,12 @@ extension HarnessWindowFocusAndRoutingTests {
 
   private func verifyStreamTriggersEvacuateOnlyStreamOther(
     env: LiveHarnessWindow,
-    streamOther: NSTextView,
-    dockOther: NSTextView,
+    dock: HarnessInquiryFocusView,
+    others: (stream: NSTextView, dock: NSTextView),
     keepDockPermId: String
   ) throws {
     let (window, body, stream) = (env.window, env.body, env.stream)
+    let (streamOther, dockOther) = (others.stream, others.dock)
     let logId = try XCTUnwrap(
       stream.displayedItems.first { item in
         switch item.kind {
@@ -100,15 +102,16 @@ extension HarnessWindowFocusAndRoutingTests {
         }
       }?.id)
 
-    // 1. セッション切替: dock .other は維持、stream .other は composer へ退避。
+    // 1. セッション切替: dock .other は維持、確認カード単体表示中の stream .other は dock へ退避。
     window.makeFirstResponder(dockOther)
     stream.inspectSession("s2")
     XCTAssertTrue(window.firstResponder === dockOther, "セッション切替でドック .other を壊さない")
     window.makeFirstResponder(streamOther)
     stream.inspectSession(nil)
     XCTAssertTrue(
-      window.firstResponder === body.hostView,
-      "入力欄が畳まれた確認待ち中のセッション切替でストリーム .other をホストへ退避する")
+      window.firstResponder === dock,
+      "確認カード単体表示中のセッション切替でストリーム .other を確認カード本体へ退避する")
+    XCTAssertEqual(stream.focusCoordinator.preferredRegion, .inquiryDock)
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
     // 2. ログ個別折りたたみ（展開は非退避、折りたたみは stream のみ退避し dock 維持）。
@@ -122,7 +125,7 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(streamOther)
     stream.toggleLogExpanded(logId)
     XCTAssertTrue(
-      window.firstResponder === body.hostView, "ログ個別折りたたみでストリーム .other をホストへ退避する")
+      window.firstResponder === dock, "ログ個別折りたたみでストリーム .other を確認カード本体へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
     // 3. ⌃O 全折りたたみ（全展開は非退避、全折りたたみは stream のみ退避し dock 維持）。
@@ -136,7 +139,7 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(streamOther)
     stream.toggleExpandAllLogs()
     XCTAssertTrue(
-      window.firstResponder === body.hostView, "⌃O 全折りたたみでストリーム .other をホストへ退避する")
+      window.firstResponder === dock, "⌃O 全折りたたみでストリーム .other を確認カード本体へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
     // 4. 進行中出力の非空→空（s2 許可を錨に保ちつつ s1 の進行中出力を完了させる）。
@@ -166,9 +169,10 @@ extension HarnessWindowFocusAndRoutingTests {
     pumpMain(until: { stream.pendingProjection.segments.isEmpty }, timeout: Support.timeout)
     XCTAssertTrue(window.firstResponder === dockOther, "進行中出力の消滅でドック .other を壊さない")
 
-    // 4b. stream .other 焦点中に s1 の進行中回答が消滅すると、予約入力を展開していれば入力欄へ同期退避する。
-    stream.setComposerExpandedDuringInquiry(true)
+    // 4b. stream .other 焦点中に s1 の進行中回答が消滅すると、最小入力欄を展開していれば入力欄へ同期退避する。
+    stream.insertIntoComposer("draft")
     let composer = try awaitMountedComposer(stream: stream, window: window)
+    stream.composer.updateDraftFromUser("")
     hub.submitHuman("!say pending-2\n!permission hold-p2")
     let p2 = try Support.waitForPermission(in: hub, title: "hold-p2", sessionId: "s1")
     pumpMain(until: { !stream.pendingProjection.segments.isEmpty }, timeout: Support.timeout)
@@ -332,65 +336,5 @@ extension HarnessWindowFocusAndRoutingTests {
       },
       timeout: Support.timeout, message)
     return try XCTUnwrap(stream.focusCoordinator.composerTextView)
-  }
-
-  func awaitMountedDockFocus(
-    stream: HarnessStreamModel,
-    window: OrbeWindowFake
-  ) throws -> HarnessInquiryFocusView {
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.dockFocusView?.window != nil
-      },
-      timeout: Support.timeout, "dockFocusView マウント")
-    return try XCTUnwrap(stream.focusCoordinator.dockFocusView)
-  }
-
-  /// 予約入力を展開し、入力欄・確認カード・その他欄の実 NSView がそろってマウントされるのを待つ。
-  func awaitFourRegionViews(
-    stream: HarnessStreamModel, window: NSWindow
-  ) throws -> FourRegionViews {
-    // 確認待ち中の入力欄は畳まれて到着するため、予約入力を展開して 4 域をそろえる。
-    stream.setComposerExpandedDuringInquiry(true)
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.composerTextView?.window != nil
-          && stream.focusCoordinator.dockFocusView?.window != nil
-          && stream.focusCoordinator.dockOtherTextView?.window != nil
-      },
-      timeout: Support.timeout, "4 域の実 NSView がウィンドウへマウントされる")
-    return FourRegionViews(
-      composer: try XCTUnwrap(stream.focusCoordinator.composerTextView),
-      dock: try XCTUnwrap(stream.focusCoordinator.dockFocusView),
-      dockOther: try XCTUnwrap(stream.focusCoordinator.dockOtherTextView))
-  }
-
-  func awaitRegionAnchor(
-    _ region: HarnessFocusCoordinator.ContentRegion,
-    stream: HarnessStreamModel,
-    window: OrbeWindowFake
-  ) throws -> NSView {
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        guard let anchor = stream.focusCoordinator.anchorView(for: region),
-          anchor.window != nil, !anchor.isHiddenOrHasHiddenAncestor
-        else { return false }
-        return anchor.bounds.width > 0 && anchor.bounds.height > 0
-      },
-      timeout: Support.timeout, "領域アンカー \(region) の非空レイアウト完了")
-    return try XCTUnwrap(stream.focusCoordinator.anchorView(for: region))
-  }
-
-  func makeRegionOtherView(
-    matching anchor: NSView,
-    in hostView: HarnessTabHostView
-  ) -> NSTextView {
-    let rect = anchor.convert(anchor.bounds, to: hostView)
-    let other = NSTextView(frame: rect)
-    hostView.addSubview(other)
-    return other
   }
 }

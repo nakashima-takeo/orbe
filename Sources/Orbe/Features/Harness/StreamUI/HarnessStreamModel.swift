@@ -87,7 +87,7 @@ final class HarnessStreamModel {
   var displayedItems: [HarnessStreamItem] = []
   var displayedTurnAnchorIDs: [String] = []
   var breadcrumbs: [HarnessBreadcrumbCrumb] = []
-  /// ライブ進捗の詳細。高頻度に変わるため、ライブキャップと確認カードの裏稼働リンクの末端だけが読む。
+  /// ライブ進捗の詳細。高頻度に変わるためライブキャップの末端だけが読む。
   private(set) var liveActivity: HarnessStreamLiveActivity = .hidden
   /// ライブキャップと稼働中カード外枠を出すか（`liveActivity` から導く粗い真偽）。
   private(set) var showsLiveStrip = false
@@ -138,10 +138,10 @@ final class HarnessStreamModel {
   /// 入力の編集・送信と、入力に付随する操作（モデル・承認ポリシー・`/` 補完・入力履歴・外部挿入）ができるか。
   var canCompose: Bool { isLive || isDraft || isFreshFailure }
 
-  /// キーボード（`Esc` 2 回・`⌃C`）で中断できるか。
+  /// `Esc` 2 回連打で中断できるか（稼働中ターンまたは初回接続中）。
   var canInterrupt: Bool { (isLive && hasRunningTurn) || isFreshConnecting }
 
-  /// 停止ボタンを出して中断できるか（確認待ちを含む）。
+  /// 会話を一括中断できるか（`⌃C`・通常ツールバーの停止ボタン・プレビュー中断。確認待ちを含む）。
   var canStop: Bool { canInterrupt || hasActiveInquiry }
 
   /// 入力欄をマウントするか。確認待ちの間は予約入力を展開したときだけマウントする。
@@ -194,12 +194,6 @@ final class HarnessStreamModel {
     reloadAll()
   }
 
-  private func bindFocusCoordinator() {
-    focusCoordinator.onActiveFocusChange = { [weak self] focus in
-      self?.composer.setComposerFocused(focus == .composer)
-    }
-  }
-
   func handleBodyChange(_ change: HarnessTabBody.Change) {
     switch change {
     case .bodyChanged(let recoveredUnsentFirstInput):
@@ -217,6 +211,7 @@ final class HarnessStreamModel {
       inspectSession(sessionId)
     }
     inquiryDock.selectInquiry(forSession: sessionId)
+    collapseEmptyComposerIfNeeded(movingToOther: false)
     focusCoordinator.preferInquiryDock()
     serialCounter &+= 1
     inquiryFocusRequest = HarnessInquiryFocusRequest(sessionId: sessionId, serial: serialCounter)
