@@ -127,6 +127,11 @@ enum HarnessMCPServerFields {
       case .failure(let diagnostic):
         return .failure(diagnostic)
       case .success(let text):
+        if let diagnostic = HarnessExtensionCommandResolver.unsupportedPlaceholder(
+          in: text, key: "env.\(key)")
+        {
+          return .failure(diagnostic)
+        }
         entries.append(
           .init(
             name: key,

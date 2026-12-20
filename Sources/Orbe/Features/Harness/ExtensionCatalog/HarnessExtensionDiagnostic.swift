@@ -63,6 +63,7 @@ enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
   case mcpServerNameCollision(String)
   case unsupportedHookEvent(String)
   case invalidHookCommand
+  case unsupportedPlaceholder(String)
 }
 
 /// 拡張カタログ（プラグイン・単発のスキル・役割・MCP サーバー・フック）とチーム共有ファイル（`CLAUDE.md`／`AGENTS.md`）の定義診断。

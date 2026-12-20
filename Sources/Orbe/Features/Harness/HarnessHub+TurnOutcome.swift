@@ -21,7 +21,7 @@ extension HarnessHub {
         setUnreadCompletion(true)
       }
     }
-    if session.isRoot, case .completed = result {
+    if session.isRoot, case .completed = result, session.waits.isEmpty, !session.hasStartingInbox {
       emitHook(.stop, for: session)
     }
     emitTurnEndedUsageSignal(session, result: result)

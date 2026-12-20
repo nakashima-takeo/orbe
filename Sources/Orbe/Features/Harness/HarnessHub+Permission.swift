@@ -50,24 +50,24 @@ extension HarnessHub {
         session.transcript.markHarnessCall(request.toolCall.toolCallId, merged: merged)
       )
     }
-    if isSelfTool {
-      if let autoOption = request.options.first(where: { $0.kind == .allowOnce }) {
-        session.appendCommitted(.autoApproved(title: subject.historyTitle))
-        return .selected(optionId: autoOption.optionId)
-      }
-    } else {
-      let origin = PermissionOrigin(turn: session.turn, connectionToken: session.connectionToken)
-      if let decided = await decideAutomatically(subject, for: session, origin: origin) {
-        return decided
-      }
+    if isSelfTool, let autoOption = request.options.first(where: { $0.kind == .allowOnce }) {
+      session.appendCommitted(.autoApproved(title: subject.historyTitle))
+      return .selected(optionId: autoOption.optionId)
+    }
+    let origin = PermissionOrigin(turn: session.turn, connectionToken: session.connectionToken)
+    if let decided = await decideAutomatically(
+      subject, for: session, origin: origin, evaluatesHooks: !isSelfTool)
+    {
+      return decided
     }
     return await enqueuePermissionInquiry(subject, for: session)
   }
 
   /// 承認ポリシーとフックで裁定する。`nil` は利用者への問い合わせ。フックの評価中に承認ポリシーが変わった・評価が
-  /// 取り消されたときは、その結果を捨てて最新の状態で評価し直す。
+  /// 取り消されたときは、その結果を捨てて最新の状態で評価し直す。`evaluatesHooks` が偽ならフックを起動しない。
   private func decideAutomatically(
-    _ subject: PermissionSubject, for session: HarnessSession, origin: PermissionOrigin
+    _ subject: PermissionSubject, for session: HarnessSession, origin: PermissionOrigin,
+    evaluatesHooks: Bool
   ) async -> HarnessACPPermissionOutcome? {
     let payload = HarnessHookPermissionPayload(
       tool: HarnessHookToolPayload(
@@ -86,6 +86,7 @@ extension HarnessHub {
         session.appendCommitted(.autoApproved(title: subject.historyTitle))
         return .selected(optionId: option.optionId)
       }
+      guard evaluatesHooks else { return nil }
       let evaluation = await evaluatePermissionHooks(payload, for: session)
       guard isPermissionAlive(session, origin: origin) else { return .cancelled }
       switch evaluation {
@@ -93,30 +94,30 @@ extension HarnessHub {
         return .cancelled
       case .cancelled:
         continue
-      case .decided:
+      case .decided(let decision):
         if approvalPolicy == .never { continue }
+        return selectHookDecision(decision, subject: subject, for: session)
       }
-      return selectHookDecision(evaluation, subject: subject, for: session)
     }
   }
 
   private func selectHookDecision(
-    _ evaluation: HarnessHookPermissionEvaluation, subject: PermissionSubject,
+    _ decision: HarnessHookPermissionDecision, subject: PermissionSubject,
     for session: HarnessSession
   ) -> HarnessACPPermissionOutcome? {
-    switch evaluation {
-    case .decided(.allow):
+    switch decision {
+    case .allow:
       guard let option = subject.request.options.first(where: { $0.kind == .allowOnce }) else {
         return nil
       }
       session.appendCommitted(.autoApproved(title: subject.historyTitle))
       return .selected(optionId: option.optionId)
-    case .decided(.deny):
+    case .deny:
       guard let option = subject.request.options.first(where: { $0.kind == .rejectOnce }) else {
         return nil
       }
       return .selected(optionId: option.optionId)
-    case .decided(.delegate), .cancelled, .terminating:
+    case .delegate:
       return nil
     }
   }

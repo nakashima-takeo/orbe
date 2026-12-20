@@ -19,9 +19,11 @@ enum HarnessExtensionCommandResolver {
   }
 
   static let pluginRootToken = "${PLUGIN_ROOT}"
+  /// 対応しないプレースホルダ。文字のまま渡すとプラグインが意図しないパスを使うため、定義ごと除外する。
+  static let pluginDataToken = "${PLUGIN_DATA}"
   static let maxArgs = 256
 
-  /// 空と制御文字を拒否し、未解決の文字列を返す。
+  /// 空・制御文字・未対応のプレースホルダを拒否し、未解決の文字列を返す。
   static func validateText(_ value: HarnessJSONValue) -> Result<String, HarnessExtensionDiagnostic>
   {
     switch HarnessExtensionJSONDocument.plainText(value, key: "command") {
@@ -35,8 +37,20 @@ enum HarnessExtensionCommandResolver {
       else {
         return .failure(.error(.forbiddenCharacter, "キー「command」に制御文字は使用できません。"))
       }
+      if let diagnostic = unsupportedPlaceholder(in: text, key: "command") {
+        return .failure(diagnostic)
+      }
       return .success(text)
     }
+  }
+
+  /// `${PLUGIN_ROOT}` を置換する前の原文に対して検査する。
+  static func unsupportedPlaceholder(
+    in text: String, key: String
+  ) -> HarnessExtensionDiagnostic? {
+    guard text.contains(pluginDataToken) else { return nil }
+    return .error(
+      .unsupportedPlaceholder(pluginDataToken), "キー「\(key)」の \(pluginDataToken) には対応していません。")
   }
 
   /// 各要素の `${PLUGIN_ROOT}` は `pluginRoot` へ置換する。
@@ -55,6 +69,9 @@ enum HarnessExtensionCommandResolver {
       case .failure(let diagnostic):
         return .failure(diagnostic)
       case .success(let text):
+        if let diagnostic = unsupportedPlaceholder(in: text, key: "args") {
+          return .failure(diagnostic)
+        }
         args.append(expandPluginRoot(text, pluginRoot: pluginRoot))
       }
     }
