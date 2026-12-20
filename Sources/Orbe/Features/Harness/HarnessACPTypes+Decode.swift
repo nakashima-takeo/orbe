@@ -152,6 +152,7 @@ enum HarnessACPDecode {
       status: obj["status"]?.stringValue.map(HarnessACPToolStatus.init(acpValue:)),
       content: obj["content"]?.arrayValue.map(toolContents),
       rawInput: nonNull(obj["rawInput"]),
+      rawOutput: nonNull(obj["rawOutput"]),
       meta: obj["_meta"]?.objectValue
     )
   }

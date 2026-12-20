@@ -3,11 +3,6 @@ import Foundation
 /// 1 セッションの確定履歴・進行中表示・`toolEpoch`・遅延 `tool-content`・メタ補完を管理する。
 @MainActor
 final class HarnessTranscript {
-  struct Effect: Equatable {
-    var appended: [HarnessEntry] = []
-    var pendingChanged = false
-  }
-
   private enum SpeechKind {
     case message
     case thought
@@ -338,5 +333,19 @@ final class HarnessTranscript {
       activeSpeech = ActiveSpeech(kind: kind, text: text, epoch: toolEpoch)
     }
     effect.pendingChanged = true
+  }
+}
+
+extension HarnessTranscript {
+  /// 完了（成功・失敗）が確定したツール呼び出し。完了後に届く更新では作らない。
+  struct CompletedTool: Equatable {
+    let call: HarnessACPToolCallInfo
+    let entry: HarnessToolEntry
+  }
+
+  struct Effect: Equatable {
+    var appended: [HarnessEntry] = []
+    var pendingChanged = false
+    var completedTools: [CompletedTool] = []
   }
 }
