@@ -195,13 +195,13 @@ extension HarnessWindowFocusAndRoutingTests {
     return other
   }
 
-  private func makeSingleChoiceAskLine() throws -> String {
+  func makeSingleChoiceAskLine(question: String = "選択") throws -> String {
     try Support.toolLine(
       "AskUserQuestion",
       [
         "questions": [
           [
-            "question": "選択", "header": "確認",
+            "question": question, "header": "確認",
             "options": [["label": "A", "description": "案A"]], "multiSelect": false,
           ]
         ]
@@ -219,6 +219,19 @@ extension HarnessWindowFocusAndRoutingTests {
       },
       timeout: Support.timeout, "dockFocusView マウント")
     return try XCTUnwrap(stream.focusCoordinator.dockFocusView)
+  }
+
+  func awaitMountedDockOther(
+    stream: HarnessStreamModel,
+    window: OrbeWindowFake
+  ) throws -> MessageTextView {
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream.focusCoordinator.dockOtherTextView?.window != nil
+      },
+      timeout: Support.timeout, "dockOtherTextView マウント")
+    return try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
   }
 
   /// 外部挿入で最小入力欄を展開し、入力欄・確認カード・その他欄の実 NSView がそろってマウントされるのを待つ。

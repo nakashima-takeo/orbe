@@ -20,7 +20,7 @@ extension HarnessWindowFocusAndRoutingTests {
   /// `sync(firstResponder:)`（`evacuateResponder` / `registerView` 経路）が走っても `allowsActiveFocus` に
   /// より `.none` へ正規化され、前面・key・オーバーレイなしのときのみ昇格する。
   func testDirectCoordinatorSyncRespectsAllowsActiveFocusDuringNonKeyAndOverlay() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerRole: true)
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -31,9 +31,9 @@ extension HarnessWindowFocusAndRoutingTests {
     verifyRegisterViewAndInactiveTabRespectAllowsActiveFocus(env: env, composer: composer)
   }
 
-  /// オーバーレイ閉鎖・タブ切替・面切替（エディター `⌘E`・ボード）で `.composer`・選択保護 `.other`・
-  /// `.dockOther` へ復帰する非露出→露出遷移でも `syncExposedHarnessConfirmGuard()` が 350ms ガードを起動し、
-  /// 露出状態のまま継続する再選択・再描画ではガードを再起動しない。
+  /// オーバーレイ閉鎖・タブ切替（端末タブ／別ハーネスタブ直接切替）・面切替（エディター `⌘E`・ボード）で
+  /// `.composer`・選択保護 `.other`・`.dockOther` へ復帰する非露出→露出遷移でも `syncExposedHarnessConfirmGuard()` が
+  /// 350ms ガードを起動し、露出状態のまま継続する再選択・再描画ではガードを再起動しない。
   func testExposedHarnessConfirmGuardArmsOnNonDockReturnsAndDoesNotRestartWhileExposed() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, _, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
@@ -41,15 +41,17 @@ extension HarnessWindowFocusAndRoutingTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
+    let otherHarnessTab = try openUnconnectedHarnessTab(in: wc, dir: TestScratch.caseDir.path)
+    wc.select(.tab(env.tab))
     var clock: TimeInterval = 9_000
     stream.inquiryDock.monotonicNow = { clock }
 
     try verifyExposedGuardOnComposerReturnsAndSteadyExposure(
-      env: env, advanceClock: { clock += $0 })
+      env: env, otherHarnessTab: otherHarnessTab, advanceClock: { clock += $0 })
     try verifyExposedGuardOnSelectionProtectedOtherReturn(
       env: env, advanceClock: { clock += $0 })
     try verifyExposedGuardOnDockOtherReturnsAndSteadyExposure(
-      env: env, advanceClock: { clock += $0 })
+      env: env, otherHarnessTab: otherHarnessTab, advanceClock: { clock += $0 })
   }
 
   /// `showLanguageSelect(then:)` 確定後にオンボーディングへ進まない経路（`overlay == .none` のまま）で
@@ -108,48 +110,45 @@ extension HarnessWindowFocusAndRoutingTests {
     composer.string = "保持"
     window.makeFirstResponder(composer)
 
-    let askLine = try Support.toolLine(
-      "AskUserQuestion",
-      [
-        "questions": [
-          [
-            "question": "非 key 退避", "header": "確認", "multiSelect": false,
-            "options": [["label": "A", "description": ""]],
-          ]
-        ]
-      ])
-    hub.submitHuman(askLine)
-    pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
-    let inquiryId = try XCTUnwrap(stream.inquiryDock.activeInquiryId)
+    let askLine = try makeSingleChoiceAskLine(question: "非 key 退避")
+    let permLine = try Support.toolLine(
+      "Agent", ["role": "worker", "prompt": "!permission nonkey-evacuate"])
+    hub.submitHuman("\(askLine)\n\(permLine)")
+    pumpMain(until: { stream.inquiries.count == 2 }, timeout: Support.timeout)
+    let questionInquiry = try XCTUnwrap(stream.inquiries.first { !$0.isPermission })
+    let permissionInquiry = try XCTUnwrap(stream.inquiries.first { $0.isPermission })
+    if stream.inquiryDock.activeInquiryId != questionInquiry.id {
+      stream.inquiryDock.selectInquiry(forSession: questionInquiry.sessionId)
+    }
+    XCTAssertEqual(stream.inquiryDock.activeInquiryId, questionInquiry.id, "前提: 質問を表示する")
     let dock = try awaitMountedDockFocus(stream: stream, window: window)
     stream.inquiryDock.selectSingleOption(at: 1, focusOtherIfSelected: false)
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.dockOtherTextView?.window != nil
-      },
-      timeout: Support.timeout)
-    let dockOther = try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
+    let dockOther = try awaitMountedDockOther(stream: stream, window: window)
     window.makeFirstResponder(dockOther)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .dockOther)
 
-    // 1. 非 key 中に ownsKeyRouting == true のままその他欄非表示 → handleInquirySubtreeChanged の evacuateResponder。
+    // 1. 非 key 中に ownsKeyRouting == true のまま質問解消で次問い合わせへ交代 →
+    //    handleInquirySubtreeChanged の evacuateResponder(to: dock)。
     window.isKey = false
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .none)
     XCTAssertTrue(body.hostView.ownsKeyRouting, "前提: 非 key 化後も面内焦点で ownsKeyRouting は真")
-    stream.inquiryDock.selectSingleOption(at: 0, focusOtherIfSelected: false)
+    try hub.answer(inquiryId: questionInquiry.id, with: .question(answers: ["A"]))
+    pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
+    flush(window)
+    XCTAssertEqual(
+      stream.inquiryDock.activeInquiryId, permissionInquiry.id, "質問解消で残る許可問い合わせへ交代する")
     XCTAssertTrue(window.firstResponder === dock, "非 key 中でも実 firstResponder は安全に dock へ退避する")
     XCTAssertEqual(
       stream.focusCoordinator.activeFocus, .none,
-      "evacuateResponder の直接 sync でも非 key 中は allowsActiveFocus により .none を保つ")
+      "handleInquirySubtreeChanged の直接 sync でも非 key 中は allowsActiveFocus により .none を保つ")
 
     // 2. 非 key 中の問い合わせ全解消 → handleInquiriesEmptied の evacuateResponder(to: composer)。
-    try hub.answer(inquiryId: inquiryId, with: .question(answers: ["A"]))
-    pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
+    try hub.answer(inquiryId: permissionInquiry.id, with: .permission(optionId: "allow"))
+    pumpMain(until: { stream.inquiries.isEmpty && !hub.hasRunningTurn }, timeout: Support.timeout)
     XCTAssertTrue(window.firstResponder === composer, "非 key 中の全解消でも実焦点は入力欄へ退避する")
     XCTAssertEqual(
       stream.focusCoordinator.activeFocus, .none,
-      "handleInquiriesEmptied の直接 sync でも非 key 中は .none を保つ")
+      "handleInquiriesEmptied の直接 sync でも非 key 中は allowsActiveFocus により .none を保つ")
 
     // 対照: key 復帰で初めて .composer へ昇格する。
     window.isKey = true
@@ -211,6 +210,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
   private func verifyExposedGuardOnComposerReturnsAndSteadyExposure(
     env: LiveHarnessWindow,
+    otherHarnessTab: WorkspaceTab,
     advanceClock: (TimeInterval) -> Void
   ) throws {
     let (wc, window, harnessTab, stream, hub) = (env.wc, env.window, env.tab, env.stream, env.hub)
@@ -227,7 +227,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
     let homeIndex = try XCTUnwrap(wc.store.homeIndex, "前提: Home ワークスペースがボードを持つ")
     for (label, transition) in makeExposureReturnTransitions(
-      wc: wc, harnessTab: harnessTab, homeIndex: homeIndex)
+      wc: wc, harnessTab: harnessTab, otherHarnessTab: otherHarnessTab, homeIndex: homeIndex)
     {
       advanceClock(1.0)
       transition()
@@ -253,6 +253,7 @@ extension HarnessWindowFocusAndRoutingTests {
   private func makeExposureReturnTransitions(
     wc: WindowController,
     harnessTab: WorkspaceTab,
+    otherHarnessTab: WorkspaceTab,
     homeIndex: Int
   ) -> [(String, () -> Void)] {
     [
@@ -264,9 +265,17 @@ extension HarnessWindowFocusAndRoutingTests {
         }
       ),
       (
-        "別タブ切替復帰",
+        "端末タブ切替復帰",
         {
           wc.select(.tab(wc.current.tabs[0]))
+          wc.select(.tab(harnessTab))
+        }
+      ),
+      (
+        "別ハーネスタブ切替復帰",
+        {
+          wc.select(.tab(otherHarnessTab))
+          XCTAssertTrue(wc.lastExposedHarnessTab === otherHarnessTab)
           wc.select(.tab(harnessTab))
         }
       ),
@@ -346,37 +355,22 @@ extension HarnessWindowFocusAndRoutingTests {
 
   private func verifyExposedGuardOnDockOtherReturnsAndSteadyExposure(
     env: LiveHarnessWindow,
+    otherHarnessTab: WorkspaceTab,
     advanceClock: (TimeInterval) -> Void
   ) throws {
     let (wc, window, harnessTab, stream, hub) = (env.wc, env.window, env.tab, env.stream, env.hub)
-    let askLine = try Support.toolLine(
-      "AskUserQuestion",
-      [
-        "questions": [
-          [
-            "question": "自由入力復帰", "header": "確認", "multiSelect": false,
-            "options": [["label": "A", "description": ""]],
-          ]
-        ]
-      ])
-    hub.submitHuman(askLine)
+    hub.submitHuman(try makeSingleChoiceAskLine(question: "自由入力復帰"))
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
     let inquiryId = try XCTUnwrap(stream.inquiryDock.activeInquiryId)
     stream.inquiryDock.selectSingleOption(at: 1, focusOtherIfSelected: false)
     stream.inquiryDock.updateOtherText("途中入力", inquiryId: inquiryId, questionIndex: 0)
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.dockOtherTextView?.window != nil
-      },
-      timeout: Support.timeout)
-    let dockOther = try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
+    let dockOther = try awaitMountedDockOther(stream: stream, window: window)
     window.makeFirstResponder(dockOther)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .dockOther)
 
     let homeIndex = try XCTUnwrap(wc.store.homeIndex)
     for (label, transition) in makeExposureReturnTransitions(
-      wc: wc, harnessTab: harnessTab, homeIndex: homeIndex)
+      wc: wc, harnessTab: harnessTab, otherHarnessTab: otherHarnessTab, homeIndex: homeIndex)
     {
       advanceClock(1.0)
       transition()
