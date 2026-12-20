@@ -205,7 +205,9 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
         labels: (label, pluginLabel))
     }
     if let user = userPlugins[plugin] {
-      guard user.isValid else { return "\(pluginLabel)の定義が不正なため、\(label)は利用できません。" }
+      guard user.isValid else {
+        return "\(pluginLabel)が不正または読み込み上限で打ち切られたため、\(label)は利用できません。"
+      }
       if user.brokenNames(kind).contains(local) { return "\(label)の定義が不正なため利用できません。" }
       return incompleteOrAbsent(
         label, repository: false, user: user.isIncomplete(kind), scope: "の\(pluginLabel)")
