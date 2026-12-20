@@ -163,16 +163,23 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(codes["missing"], [.notFound])
   }
 
-  /// ユーザー層は dotfiles のシンボリックリンク配置を追従し、論理ルート外への `..` とディレクトリを指すパスを拒否する。
-  func testUserExecutableFollowsDotfilesAndClassifiesDirectoryPaths() throws {
+  /// ユーザー層は dotfiles と venv のシンボリックリンクを境界外まで追従しつつ最終成分の名前を起動パスに残し、
+  /// 論理ルート外への `..`・ディレクトリを指すパス・実行権の無いファイルを拒否する。
+  func testUserExecutableFollowsSymlinksKeepsFinalNameAndRejectsInvalidPaths() throws {
     let dotfiles = TestScratch.caseDir.appendingPathComponent("dotfiles/kit")
     try Self.executable(at: dotfiles.appendingPathComponent("bin/run"))
+    let interpreter = TestScratch.caseDir.appendingPathComponent("python/bin/python3.12")
+    try Self.executable(at: interpreter)
+    try Fixture.symlink(dotfiles.appendingPathComponent(".venv/bin/python"), to: interpreter)
+    try Fixture.write("x", to: dotfiles.appendingPathComponent("plain"))
     try Fixture.symlink(home.appendingPathComponent("plugins/kit"), to: dotfiles)
     try Self.mcp(
       in: dotfiles,
       #"""
       {"mcpServers": {
         "run": {"command": "${PLUGIN_ROOT}/bin/run"},
+        "venv": {"command": "${PLUGIN_ROOT}/.venv/bin/python"},
+        "plain": {"command": "${PLUGIN_ROOT}/plain"},
         "slash": {"command": "${PLUGIN_ROOT}/bin/run/"},
         "parent": {"command": "bin/.."},
         "escape": {"command": "bin/../.."}
@@ -185,12 +192,21 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     let entries = catalog.plugin("kit", .user)?.mcpServers ?? []
     let codes = Dictionary(
       uniqueKeysWithValues: entries.map { ($0.server.name, $0.server.diagnostics.map(\.code)) })
+    let root = Fixture.canonicalPath(dotfiles)
     XCTAssertEqual(
       entries.first { $0.server.name == "run" }?.server.transport,
       .stdio(
         command: .packageRelative(
-          resolvedPath: "\(Fixture.canonicalPath(dotfiles))/bin/run", raw: "${PLUGIN_ROOT}/bin/run"),
+          resolvedPath: "\(root)/bin/run", raw: "${PLUGIN_ROOT}/bin/run"),
         args: [], env: []))
+    XCTAssertEqual(
+      entries.first { $0.server.name == "venv" }?.server.transport,
+      .stdio(
+        command: .packageRelative(
+          resolvedPath: "\(root)/.venv/bin/python", raw: "${PLUGIN_ROOT}/.venv/bin/python"),
+        args: [], env: []),
+      "最終成分のシンボリックリンクを剥がさない")
+    XCTAssertEqual(codes["plain"], [.notExecutable])
     XCTAssertEqual(codes["slash"], [.notARegularFile])
     XCTAssertEqual(codes["parent"], [.notARegularFile])
     XCTAssertEqual(codes["escape"], [.symlinkEscape])
