@@ -102,14 +102,14 @@ workspace の[ボード](../chrome/board.md)に何を出すかを読み・変え
 ハーネスの拡張カタログと設定 DB を端末から点検・修正する。各サブコマンドは制御 API の `harness_*` 動詞（[api](api.md#ハーネスの拡張と設定の動詞)）へ 1 対 1 で乗る。
 
 - `orb harness status [--workspace <id|current>] [--dir <absPath>] [--json]` … カタログ全体（プラグイン・単発の要素・診断・MCP サーバー名の衝突・リポジトリの信頼・設定 DB の状態）。
-- `orb harness plugin list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 プラグイン（`名前 由来 状態 有効・無効 上書きの関係 要素数…` のタブ区切り）。カタログに無いプラグインへの DB の設定も、由来の列に `orphaned` / `unknown` を出して末尾に並べる（`plugin unset` で消せる）。
+- `orb harness plugin list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 プラグイン（`名前 由来 状態 有効・無効 上書きの関係 要素数…` のタブ区切り）。カタログに無いプラグインへの DB の設定も、由来の列に `orphaned` / `unknown` を出して末尾に並べる。`orphaned` はユーザー層と対象ディレクトリ（`--dir`、省略時は workspace の rootPath）のリポジトリ層に見当たらないことを示し、他リポジトリや別 worktree での使用は判定しない。DB の設定は名前で全リポジトリに効くため、それらで使っていないことを確かめたうえで `plugin unset` で消せる。
 - `orb harness plugin enable|disable|unset <plugin> [--workspace <id|current>] [--json]` … `--workspace` 無しは global を書く。`unset` は workspace の上書きの解除、global では既定（有効）へ戻す。
 - `orb harness role list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 ロール（実効の優先順と由来を含む）。
 - `orb harness priority list [--workspace <id|current>] [--dir <absPath>] [--json]` … 先頭行に全体既定、続けて DB に設定のあるロール（カタログ上の状態 `active` / `inactive` / `unknown` / `orphaned` を含む）。
 - `orb harness priority set <cli>:<model>... [--role <name>] [--workspace <id|current>] [--json]` / `orb harness priority set --empty [--role <name>] --workspace <id|current> [--json]` … 優先順を書く（`--role` 無しは全体既定）。候補は最初の `:` で CLI 名とモデル名に分ける。`--empty` は workspace の空の上書きで、`--workspace` を要し候補とは併用できない。
-- `orb harness priority unset [--role <name>] [--workspace <id|current>] [--json]` … その scope の設定を消す。`orphaned` のロールの設定もこれで消せる。
+- `orb harness priority unset [--role <name>] [--workspace <id|current>] [--json]` … その scope の設定を消す。`orphaned` のロールの設定も、他リポジトリや別 worktree で使っていないことを確かめたうえでこれで消せる。
 - `orb harness trust list [--json]` … `種別 パス 信頼した時刻` のタブ区切り。
-- `orb harness trust revoke <absPath> [--kind <git|directory>] [--json]` … 信頼を取り消す。`trust list` のパスも、削除済みのリポジトリのディレクトリも渡せる。信頼の付与は設定パレットだけが行い、`orb` からはできない。
+- `orb harness trust revoke <absPath> [--kind <git|directory>] [--json]` … 信頼を取り消す。`trust list` のパスも、削除済みのリポジトリのディレクトリも渡せる。取り消したあとも、渡したディレクトリに別種のスコープの信頼がなお効いていれば（`stillTrustedScope`）、人間向け出力にそのスコープと、それを取り消すコマンドを 1 行添える。信頼の付与は設定パレットだけが行い、`orb` からはできない。
 
 `--workspace`（読む・書く設定の workspace）と `--dir`（リポジトリを探すディレクトリ）は独立した 2 軸で、併用できる。`--dir` と `trust revoke` のパスは絶対パスで渡す——相対パス・`~` 始まりは usage エラー（exit 2）。`--dir` の実在と、プラグイン名・ロール名・CLI 名・モデル名・`--kind` の検証は control が持つ（exit 1）。
 
