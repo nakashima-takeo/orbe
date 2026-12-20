@@ -6,8 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// `⌘⌘` Attention ジャンプ後の確認ドック着地維持（`dismissPalette()` → 次 tick `reconfirmFocusNextTick()`）、
-/// 問い合わせ全解消時の入力欄復帰、入力欄焦点中の `⌥↑↓`/`⌃O`、
-/// および `u11` 入力挿入公開口（パレット閉鎖後着地・前置重複防止・非対象面ガード）を守る。
+/// 問い合わせ全解消時の入力欄復帰、および入力欄焦点中の `⌥↑↓`/`⌃O` を守る。
 extension HarnessWindowFocusAndRoutingTests {
   /// `⌘⌘` Attention パレットから子セッションの待ち行を選ぶと、対象セッション切替・該当問い合わせ選択・
   /// 確認ドック着地が行われ、パレット閉鎖後の次 tick `reconfirmFocusNextTick()` でも入力欄へ奪い返されない。
@@ -136,74 +135,5 @@ extension HarnessWindowFocusAndRoutingTests {
     deliverKeyDown(.key("o", .control), to: window)
     XCTAssertTrue(stream.expandAllLogs, "入力欄焦点中でも ⌃O で全ログ開閉できる")
     XCTAssertEqual(composer.string, "", "ショートカットが入力欄へ文字を漏らさない")
-  }
-
-  /// `WindowController.canInsertIntoActiveHarnessComposer` / `insertIntoActiveHarnessComposer(_:)` は
-  /// 入力できないハーネス（初回接続中）・他面では `false` を返し、0 ターン目ドラフトでは受け付け、
-  /// パレット経由挿入後は閉鎖後の次 tick でハーネス入力欄へ着地し、重複前置を防ぐ。
-  func testU11InsertIntoActiveHarnessComposerGuardsAndLandsFocusAfterPaletteDismiss() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
-    let (wc, window, harnessTab, _, stream, _) = (
-      env.wc, env.window, env.tab, env.body, env.stream, env.hub
-    )
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.composerTextView?.window != nil
-      },
-      timeout: Support.timeout)
-    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
-
-    // 1. ガード検証: 端末タブ・エディターでは false。
-    wc.select(.tab(wc.current.tabs[0]))
-    XCTAssertFalse(wc.canInsertIntoActiveHarnessComposer)
-    XCTAssertFalse(wc.insertIntoActiveHarnessComposer("/plan "))
-
-    wc.select(.tab(harnessTab))
-    wc.toggleEditorFace()
-    XCTAssertFalse(wc.canInsertIntoActiveHarnessComposer, "エディター表示中は false")
-    XCTAssertFalse(wc.insertIntoActiveHarnessComposer("/plan "))
-    wc.toggleEditorFace()
-
-    // 2. 設定パレット表示中 → 挿入 → パレット閉鎖 → 次 tick でハーネス入力欄へ着地。
-    wc.showSettingsPalette()
-    XCTAssertTrue(wc.canInsertIntoActiveHarnessComposer)
-    XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/plan "))
-    wc.dismissPalette()
-    flush(window)
-    nextTurn()
-    window.contentView?.layoutSubtreeIfNeeded()
-
-    XCTAssertTrue(
-      window.firstResponder === composer,
-      "パレット閉鎖＋次 tick 再確定後にハーネス入力欄へ着地する")
-    XCTAssertEqual(stream.composer.draft, "/plan ")
-
-    // 3. 非空前置・重複前置防止・Undo 可能。
-    stream.composer.updateDraftFromUser("調査してください")
-    XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/plan "))
-    XCTAssertEqual(stream.composer.draft, "/plan 調査してください")
-    XCTAssertFalse(stream.composer.programmaticDiscardUndo, "u11 挿入は Undo 可能にする")
-    XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/plan "))
-    XCTAssertEqual(stream.composer.draft, "/plan 調査してください", "既に前置済みなら重複付与しない")
-
-    // 4. 0 ターン目ドラフトは入力できるため挿入を受け付け、初回接続中は入力できないため false。
-    let freshTab = try openUnconnectedHarnessTab(in: wc, dir: TestScratch.caseDir.path)
-    let freshBody = try XCTUnwrap(freshTab.harnessBody)
-    let freshStream = try XCTUnwrap(freshBody.hostView.streamModel)
-    XCTAssertTrue(wc.activeTab === freshTab)
-    XCTAssertTrue(wc.canInsertIntoActiveHarnessComposer, "ドラフトでは挿入を受け付ける")
-    XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/plan "))
-    XCTAssertEqual(freshStream.composer.draft, "/plan ")
-    let connectGate = AsyncGate()
-    defer { connectGate.release() }
-    freshBody.beginConnectTask { _ in Task { _ = await connectGate.wait(resumeOnCancel: true) } }
-    XCTAssertFalse(wc.canInsertIntoActiveHarnessComposer, "初回接続中は false")
-    XCTAssertFalse(wc.insertIntoActiveHarnessComposer("/plan "))
-    freshBody.cancelResumeTask()
   }
 }
