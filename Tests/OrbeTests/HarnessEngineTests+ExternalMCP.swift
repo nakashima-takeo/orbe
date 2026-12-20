@@ -80,12 +80,12 @@ extension HarnessEngineTests {
     typealias Support = HarnessEngineTestSupport
     let userRoot = TestScratch.caseDir.appendingPathComponent("home", isDirectory: true)
     let repo = TestScratch.caseDir.appendingPathComponent("repo", isDirectory: true)
-    try HarnessExtensionCatalogMCPTests.mcp(
+    try ExtensionCatalogFixture.mcp(
       in: userRoot, #"{"mcpServers": {"home-tool": {"command": "/bin/cat"}}}"#)
-    try HarnessExtensionCatalogMCPTests.mcp(
+    try ExtensionCatalogFixture.mcp(
       in: userRoot.appendingPathComponent("plugins/kit"),
       #"{"mcpServers": {"kit-tool": {"command": "/bin/cat"}}}"#)
-    try HarnessExtensionCatalogMCPTests.mcp(
+    try ExtensionCatalogFixture.mcp(
       in: repo.appendingPathComponent(".orbe"),
       #"{"mcpServers": {"repo-tool": {"command": "/bin/cat"}}}"#)
     let configStore = HarnessConfigStore.open()

@@ -28,19 +28,24 @@ extension HarnessStreamStateAndMappingTests {
       .items
     let log = try unwrapLog(try XCTUnwrap(items.first))
     XCTAssertEqual(log.dot, .warning)
-    XCTAssertEqual(
-      log.note,
-      .joined(
-        separator: " · ",
-        [.key(.harnessLogNoteConnected), .formatCount(.harnessLogNoteMCPExcluded, 2)]))
     let ja = LocalizationStore(language: .ja)
+    let en = LocalizationStore(language: .en)
+    XCTAssertEqual(log.note?.resolve(with: ja), "接続 · MCP 2 件除外")
+    XCTAssertEqual(log.note?.resolve(with: en), "Connected · 2 MCP servers excluded")
     let lines = log.bodyBlocks.compactMap { block -> String? in
       guard case .detailLine(let text) = block else { return nil }
       return text.resolve(with: ja)
     }
     XCTAssertEqual(
       Array(lines.suffix(2)),
-      ["MCP サーバー「ext-http」を除外（CLI が HTTP 方式に未対応）", "MCP サーバー「missing」を除外（コマンドが見つかりません）"])
+      ["MCP サーバー「ext-http」を除外（CLI が HTTP 方式に未対応）", "MCP サーバー「missing」を除外（コマンド未検出）"])
+
+    connected.excludedMCPServers = Array(Self.excluded.prefix(1))
+    let single = try unwrapLog(
+      try XCTUnwrap(
+        HarnessStreamEntryMapper.mapCommitted([.connected(connected)], context: context).items
+          .first))
+    XCTAssertEqual(single.note?.resolve(with: en), "Connected · 1 MCP server excluded")
   }
 
   func testHandoffBoundaryCarriesMCPExclusions() {

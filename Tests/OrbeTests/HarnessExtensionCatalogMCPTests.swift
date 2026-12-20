@@ -17,8 +17,8 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
 
   func testStdioAndHTTPServersExpandPluginRootOnlyInArgsAndEnv() throws {
     let kit = home.appendingPathComponent("plugins/kit")
-    try Self.executable(at: kit.appendingPathComponent("bin/server"))
-    try Self.mcp(
+    try Fixture.executable(at: kit.appendingPathComponent("bin/server"))
+    try Fixture.mcp(
       in: kit,
       #"""
       {"$schema": "x", "future": 1, "mcpServers": {
@@ -65,7 +65,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
   }
 
   func testInvalidServerDefinitionsAreExcludedIndividually() throws {
-    try Self.mcp(
+    try Fixture.mcp(
       in: home,
       #"""
       {"mcpServers": {
@@ -119,17 +119,40 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       catalog.full.userStandalone.mcpServers.filter(\.isActive).map(\.server.name), ["ok"])
   }
 
+  /// `/` の直後に結合文字が続いても `/` として分類し、裸コマンド扱いや `..` 成分の見落としを起こさない。
+  func testSlashFollowedByCombiningMarkIsClassifiedByBytes() throws {
+    try Fixture.mcp(
+      in: home,
+      #"""
+      {"mcpServers": {
+        "relative": {"command": "../\u0301x"},
+        "absolute": {"command": "/usr/bin/../\u0301x"}
+      }}
+      """#)
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+
+    XCTAssertTrue(catalog.runtime.mcpServers.isEmpty)
+    let codes = Dictionary(
+      uniqueKeysWithValues: catalog.full.userStandalone.mcpServers.map {
+        ($0.server.name, $0.server.diagnostics.map(\.code))
+      })
+    XCTAssertEqual(codes["relative"], [.symlinkEscape], "パッケージ相対として境界外への脱出を拒否する")
+    XCTAssertEqual(codes["absolute"], [.invalidMCPCommand], "絶対パスの `..` 成分を拒否する")
+  }
+
   /// リポジトリ層は境界外へ出る `..` を拒否し、境界内のシンボリックリンクは最終成分の名前を保ったまま起動パスにする。
   func testRepositoryExecutableStaysConfinedAndKeepsFinalSymlinkName() throws {
     let orbe = repo.appendingPathComponent(".orbe")
     let tool = orbe.appendingPathComponent("plugins/tool")
-    try Self.executable(at: tool.appendingPathComponent(".venv/bin/python3.12"))
+    try Fixture.executable(at: tool.appendingPathComponent(".venv/bin/python3.12"))
     try FileManager.default.createSymbolicLink(
       atPath: tool.appendingPathComponent(".venv/bin/python").path,
       withDestinationPath: "python3.12")
-    try Self.executable(at: repo.appendingPathComponent("outside"))
+    try Fixture.executable(at: repo.appendingPathComponent("outside"))
     try Fixture.write("x", to: tool.appendingPathComponent("plain"))
-    try Self.mcp(
+    try Fixture.mcp(
       in: tool,
       #"""
       {"mcpServers": {
@@ -167,13 +190,13 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
   /// 論理ルート外への `..`・ディレクトリを指すパス・実行権の無いファイルを拒否する。
   func testUserExecutableFollowsSymlinksKeepsFinalNameAndRejectsInvalidPaths() throws {
     let dotfiles = TestScratch.caseDir.appendingPathComponent("dotfiles/kit")
-    try Self.executable(at: dotfiles.appendingPathComponent("bin/run"))
+    try Fixture.executable(at: dotfiles.appendingPathComponent("bin/run"))
     let interpreter = TestScratch.caseDir.appendingPathComponent("python/bin/python3.12")
-    try Self.executable(at: interpreter)
+    try Fixture.executable(at: interpreter)
     try Fixture.symlink(dotfiles.appendingPathComponent(".venv/bin/python"), to: interpreter)
     try Fixture.write("x", to: dotfiles.appendingPathComponent("plain"))
     try Fixture.symlink(home.appendingPathComponent("plugins/kit"), to: dotfiles)
-    try Self.mcp(
+    try Fixture.mcp(
       in: dotfiles,
       #"""
       {"mcpServers": {
@@ -212,28 +235,60 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(codes["escape"], [.symlinkEscape])
   }
 
-  /// 予算が尽きていても `mcp.json` が無いパッケージには打切り診断を出さず、ある場合だけ不完全として打ち切る。
-  func testExhaustedBudgetTruncatesOnlyPackagesWithManifest() throws {
-    try Fixture.budgetExhaustingSkills(in: home)
-    try Self.mcp(in: home.appendingPathComponent("plugins/with"), #"{"mcpServers": {}}"#)
-    try Fixture.skill(in: home.appendingPathComponent("plugins/without"), "s")
+  /// `roles.json` で層予算が尽きた後の `mcp.json` は本文を読まず、セクションを読込不完全として打ち切る。
+  func testManifestAfterRolesExhaustBudgetIsIncomplete() throws {
+    try Fixture.write("指示", to: home.appendingPathComponent("r.md"))
+    let instructionsFile = Self.dotPrefixedPath("r.md")
+    let roles = (0..<Self.countExhaustingBudget(componentsPerPath: Self.dotComponents + 1)).map {
+      String(
+        format: #""r%03d": {"description": "d", "instructionsFile": "%@"}"#, $0, instructionsFile)
+    }
+    try Fixture.roles(in: home, "{" + roles.joined(separator: ",") + "}")
+    try Fixture.mcp(in: home, #"{"mcpServers": {"node": {"command": "node"}}}"#)
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
-    let with = try XCTUnwrap(catalog.plugin("with", .user))
-    XCTAssertEqual(with.plugin.validity, .invalid, "予算が尽きたプラグインは本文を読まない")
-    let without = try XCTUnwrap(catalog.plugin("without", .user))
-    XCTAssertFalse(
-      (without.plugin.package?.diagnostics ?? []).contains { $0.section == .mcp },
-      "mcp.json の無いパッケージへ打切り診断を足さない")
+    let standalone = catalog.full.userStandalone
+    XCTAssertTrue(standalone.rolesIncomplete, "前提: roles.json で予算を使い切る")
+    XCTAssertTrue(standalone.mcpIncomplete)
+    XCTAssertTrue(standalone.mcpServers.isEmpty)
+    XCTAssertTrue(catalog.runtime.mcpServers.isEmpty)
+    XCTAssertEqual(
+      standalone.diagnostics.filter { $0.section == .mcp }.map(\.diagnostic.code),
+      [.layerReadLimitExceeded])
+  }
+
+  /// サーバーのコマンド解決の途中で層予算が尽きたら、手前の有効なサーバーを残して以降を打ち切る。
+  func testBudgetExhaustedMidManifestKeepsEarlierServers() throws {
+    try Fixture.executable(at: home.appendingPathComponent("bin/tool"))
+    let command = "${PLUGIN_ROOT}/" + Self.dotPrefixedPath("bin/tool")
+    let names = (0...Self.countExhaustingBudget(componentsPerPath: Self.dotComponents + 2)).map {
+      String(format: "s%03d", $0)
+    }
+    let servers = names.map { "\"\($0)\": {\"command\": \"\(command)\"}" }
+    try Fixture.mcp(in: home, "{\"mcpServers\": {\(servers.joined(separator: ","))}}")
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+
+    let standalone = catalog.full.userStandalone
+    let kept = standalone.mcpServers.map(\.server.name)
+    XCTAssertFalse(kept.isEmpty, "予算が尽きる前のサーバーは残す")
+    XCTAssertLessThan(kept.count, names.count)
+    XCTAssertEqual(kept, Array(names.prefix(kept.count)))
+    XCTAssertEqual(catalog.runtime.mcpServers.map(\.name), kept, "残したサーバーはすべて有効")
+    XCTAssertTrue(standalone.mcpIncomplete)
+    XCTAssertTrue(catalog.runtime.userRuntimeIncomplete)
+    XCTAssertEqual(standalone.diagnostics.map(\.diagnostic.code), [.layerReadLimitExceeded])
+    XCTAssertEqual(standalone.diagnostics.first?.section, .mcp)
   }
 
   func testOversizedServerListIsTruncatedAsIncomplete() throws {
     let entries = (0...HarnessMCPManifestParser.maxServers).map {
       "\"s\(String(format: "%04d", $0))\": {\"command\": \"node\"}"
     }
-    try Self.mcp(in: home, "{\"mcpServers\": {\(entries.joined(separator: ","))}}")
+    try Fixture.mcp(in: home, "{\"mcpServers\": {\(entries.joined(separator: ","))}}")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
@@ -245,12 +300,15 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       catalog.full.userStandalone.diagnostics.map(\.diagnostic.code), [.entryLimitExceeded])
   }
 
-  static func mcp(in packageRoot: URL, _ json: String) throws {
-    try ExtensionCatalogFixture.write(json, to: packageRoot.appendingPathComponent("mcp.json"))
+  /// ユーザー層は相対パスの成分数で解決成分予算を消費する（`.` 成分も数える）。
+  private static let dotComponents = 2_000
+
+  private static func dotPrefixedPath(_ file: String) -> String {
+    String(repeating: "./", count: dotComponents) + file
   }
 
-  static func executable(at url: URL) throws {
-    try ExtensionCatalogFixture.write("#!/bin/sh\n", to: url)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+  /// 1 件あたり `componentsPerPath` 成分を消費するとき、解決成分予算を必ず使い切る件数。
+  private static func countExhaustingBudget(componentsPerPath: Int) -> Int {
+    HarnessExtensionPackageReader.LayerBudget.maxResolutionSteps / componentsPerPath + 1
   }
 }
