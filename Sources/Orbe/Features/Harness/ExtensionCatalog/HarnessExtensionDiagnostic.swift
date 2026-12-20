@@ -66,6 +66,72 @@ enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
   case unsupportedPlaceholder(String)
 }
 
+extension HarnessExtensionDiagnosticCode {
+  /// 制御 API へ出す安定した識別子（付随値は含めない）。
+  var wireCode: String {
+    switch self {
+    case .notFound: "notFound"
+    case .notADirectory: "notADirectory"
+    case .notARegularFile: "notARegularFile"
+    case .unsupportedFileType: "unsupportedFileType"
+    case .symlinkRejected: "symlinkRejected"
+    case .symlinkEscape: "symlinkEscape"
+    case .symlinkLoop: "symlinkLoop"
+    case .symlinkTargetInvalid: "symlinkTargetInvalid"
+    case .brokenSymlink: "brokenSymlink"
+    case .missingSkillFile: "missingSkillFile"
+    case .fileTooLarge: "fileTooLarge"
+    case .invalidEntryName: "invalidEntryName"
+    case .permissionDenied: "permissionDenied"
+    case .unreadable: "unreadable"
+    case .entryLimitExceeded: "entryLimitExceeded"
+    case .layerReadLimitExceeded: "layerReadLimitExceeded"
+    case .diagnosticLimitExceeded: "diagnosticLimitExceeded"
+    case .invalidUTF8: "invalidUTF8"
+    case .bomNotAllowed: "bomNotAllowed"
+    case .forbiddenCharacter: "forbiddenCharacter"
+    case .invalidJSON: "invalidJSON"
+    case .missingFrontmatter: "missingFrontmatter"
+    case .unterminatedFrontmatter: "unterminatedFrontmatter"
+    case .frontmatterTooLarge: "frontmatterTooLarge"
+    case .tooManyFrontmatterKeys: "tooManyFrontmatterKeys"
+    case .invalidLineEnding: "invalidLineEnding"
+    case .invalidSyntax: "invalidSyntax"
+    case .tabIndentation: "tabIndentation"
+    case .invalidIndentation: "invalidIndentation"
+    case .unsupportedSyntax: "unsupportedSyntax"
+    case .invalidEscape: "invalidEscape"
+    case .duplicateKey: "duplicateKey"
+    case .unknownKey: "unknownKey"
+    case .missingRequiredKey: "missingRequiredKey"
+    case .typeMismatch: "typeMismatch"
+    case .emptyValue: "emptyValue"
+    case .tooManyItems: "tooManyItems"
+    case .invalidPluginName: "invalidPluginName"
+    case .invalidSkillName: "invalidSkillName"
+    case .reservedSkillName: "reservedSkillName"
+    case .invalidRoleName: "invalidRoleName"
+    case .pluginNameMismatch: "pluginNameMismatch"
+    case .skillNameMismatch: "skillNameMismatch"
+    case .conflictingRoleInstructions: "conflictingRoleInstructions"
+    case .invalidInstructionsFile: "invalidInstructionsFile"
+    case .missingInstructionsFile: "missingInstructionsFile"
+    case .invalidMCPServerName: "invalidMCPServerName"
+    case .reservedMCPServerName: "reservedMCPServerName"
+    case .unsupportedMCPTransport: "unsupportedMCPTransport"
+    case .unsupportedMCPField: "unsupportedMCPField"
+    case .invalidMCPCommand: "invalidMCPCommand"
+    case .notExecutable: "notExecutable"
+    case .invalidMCPURL: "invalidMCPURL"
+    case .invalidMCPHeaderName: "invalidMCPHeaderName"
+    case .mcpServerNameCollision: "mcpServerNameCollision"
+    case .unsupportedHookEvent: "unsupportedHookEvent"
+    case .invalidHookCommand: "invalidHookCommand"
+    case .unsupportedPlaceholder: "unsupportedPlaceholder"
+    }
+  }
+}
+
 /// 拡張カタログ（プラグイン・単発のスキル・役割・MCP サーバー・フック）とチーム共有ファイル（`CLAUDE.md`／`AGENTS.md`）の定義診断。
 /// 解析処理ではそのまま投げて中断に使う。
 struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {

@@ -137,5 +137,26 @@ extension ControlServer {
       ["workspaceId": .workspaceId, "kind": .string], .window(addBoardWidget)),
     "remove_board_widget": ControlVerb(
       ["workspaceId": .workspaceId, "kind": .string], .window(removeBoardWidget)),
+    "harness_status": ControlVerb(
+      ["workspaceId": .workspaceId, "dir": .string], .window(harnessStatus)),
+    "harness_plugin_list": ControlVerb(
+      ["workspaceId": .workspaceId, "dir": .string], .window(harnessPluginList)),
+    "harness_plugin_set": ControlVerb(
+      [
+        "plugin": .string, "enabled": .clearable(.bool), "scope": .string,
+        "workspaceId": .workspaceId,
+      ], .window(harnessPluginSet)),
+    "harness_role_list": ControlVerb(
+      ["workspaceId": .workspaceId, "dir": .string], .window(harnessRoleList)),
+    "harness_priority_list": ControlVerb(
+      ["workspaceId": .workspaceId, "dir": .string], .window(harnessPriorityList)),
+    "harness_priority_set": ControlVerb(
+      [
+        "role": .string, "chain": .clearable(.objects), "scope": .string,
+        "workspaceId": .workspaceId,
+      ], .window(harnessPrioritySet)),
+    "harness_trust_list": ControlVerb(.window(harnessTrustList)),
+    "harness_trust_revoke": ControlVerb(
+      ["path": .string, "kind": .string], .window(harnessTrustRevoke)),
   ]
 }

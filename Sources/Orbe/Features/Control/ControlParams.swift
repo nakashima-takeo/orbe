@@ -89,6 +89,9 @@ struct ControlParams {
   func optionalBool(_ key: String) throws(ControlError) -> Bool? {
     try read(key, .bool, Self.asBool)
   }
+  func clearableBool(_ key: String) throws(ControlError) -> ClearableValue<Bool>? {
+    try clearable(key, .bool, Self.asBool)
+  }
 
   func string(_ key: String) throws(ControlError) -> String {
     try required(key, optionalString(key))
@@ -118,6 +121,9 @@ struct ControlParams {
   }
   func optionalObjects(_ key: String) throws(ControlError) -> [[String: Any]]? {
     try read(key, .objects) { $0 as? [[String: Any]] }
+  }
+  func clearableObjects(_ key: String) throws(ControlError) -> ClearableValue<[[String: Any]]>? {
+    try clearable(key, .objects) { $0 as? [[String: Any]] }
   }
 
   /// 型を問わない値（`null` も値）。

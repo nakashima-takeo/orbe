@@ -59,7 +59,13 @@ enum HarnessExtensionCatalogResolver {
       repositoryRuntimeIncomplete: layers.repository?.incomplete ?? false,
       userInspectionIncomplete: layers.userDisabledPlugins?.incomplete ?? false,
       repositoryInspectionIncomplete: (layers.untrustedRepository?.incomplete ?? false)
-        || (layers.repositoryDisabledPlugins?.incomplete ?? false))
+        || (layers.repositoryDisabledPlugins?.incomplete ?? false),
+      userPluginsListIncomplete: [layers.user.plugins, layers.userDisabledPlugins]
+        .contains { $0?.isListIncomplete == true },
+      repositoryPluginsListIncomplete: [
+        layers.repository?.plugins, layers.repositoryDisabledPlugins,
+        layers.untrustedRepository?.plugins,
+      ].contains { $0?.isListIncomplete == true })
   }
 
   private static func pluginEntries(
