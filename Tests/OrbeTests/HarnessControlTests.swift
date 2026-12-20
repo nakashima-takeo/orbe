@@ -6,10 +6,11 @@ import XCTest
 
 /// 実 `WindowController` のハーネスの 8 動詞（target 層）を、隔離された設定 DB で固定する。明示の `dir` の実在確認・
 /// workspace の解決・workspace の rootPath が消えたときに親リポジトリへ遡上しないこと・設定 DB への即時永続化と解除・
-/// 削除済みディレクトリの信頼の取消。
+/// 削除済みディレクトリの信頼の取消・設定 DB を使えないときと終了中の拒否。
 ///
 /// 壊れると何が起きるか: 存在しない `--dir` のタイポが親の git リポジトリへ黙って解決される。`unset` が workspace の
-/// 上書きを残す、または全体の既定を消してしまう。削除済みディレクトリの信頼が取り消せず DB に残り続ける。
+/// 上書きを残す、または全体の既定を消してしまう。削除済みディレクトリの信頼が取り消せず DB に残り続ける。設定 DB を
+/// 使えないときに一覧が空や偽の状態で成功する。終了処理中の書込が DB に届く。
 @MainActor
 final class HarnessControlTests: OrbeTestCase {
   private func makeController(rootPath: String) throws -> WindowController {
@@ -115,6 +116,63 @@ final class HarnessControlTests: OrbeTestCase {
     XCTAssertEqual(
       failure(wc.controlHarnessPrioritySet(role: nil, chain: .clear, scope: .workspace(UUID())))?
         .code, -32004)
+  }
+
+  /// 設定 DB を使えないとき、`harness_status` だけが理由を添えて成功し、他の 7 動詞は空一覧や偽の状態を返さずに拒否する。
+  func testOnlyStatusAnswersWhileTheConfigDatabaseIsUnavailable() throws {
+    let repo = try TempGitRepo(name: "unavailable")
+    let wc = try makeController(rootPath: repo.root)
+    defer { wc.finalizeHarnessForTermination() }
+    wc.harnessConfigStore.close()
+
+    let config = success(wc.controlHarnessStatus(workspaceId: nil, dir: nil))["config"]
+    XCTAssertEqual((config as? [String: Any])?["available"] as? Bool, false)
+    XCTAssertEqual((config as? [String: Any])?["unavailableReason"] as? String, "database closed")
+
+    let refused: [(String, Result<Any, ControlError>)] = [
+      ("plugin_list", wc.controlHarnessPluginList(workspaceId: nil, dir: nil)),
+      ("role_list", wc.controlHarnessRoleList(workspaceId: nil, dir: nil)),
+      ("priority_list", wc.controlHarnessPriorityList(workspaceId: nil, dir: nil)),
+      ("trust_list", wc.controlHarnessTrustList()),
+      ("plugin_set", wc.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .global)),
+      ("priority_set", wc.controlHarnessPrioritySet(role: nil, chain: .clear, scope: .global)),
+      ("trust_revoke", wc.controlHarnessTrustRevoke(path: repo.root, kind: nil)),
+    ]
+    for (verb, result) in refused {
+      XCTAssertEqual(failure(result)?.code, -32000, verb)
+      XCTAssertEqual(
+        failure(result)?.message, "harness config database unavailable: database closed", verb)
+    }
+  }
+
+  /// アプリの終了中は書込の 3 動詞を拒否し、設定 DB に何も書かない。
+  func testWritesAreRefusedWhileTerminatingAndNothingIsPersisted() throws {
+    let repo = try TempGitRepo(name: "terminating")
+    let wc = try makeController(rootPath: repo.root)
+    defer { wc.finalizeHarnessForTermination() }
+    let store = wc.harnessConfigStore
+    let trusted = HarnessRepositoryScope.gitCommonDir("/gone/project/.git")!
+    try store.setRepositoryTrust(scope: trusted)
+    wc.harnessRuntime.markTerminating()
+
+    let chain = [HarnessFallbackCandidate(kind: .claude, model: "opus")]
+    let writes: [(String, Result<Any, ControlError>)] = [
+      (
+        "plugin_set",
+        wc.controlHarnessPluginSet(plugin: "kit", enabled: .set(false), scope: .global)
+      ),
+      ("priority_set", wc.controlHarnessPrioritySet(role: nil, chain: .set(chain), scope: .global)),
+      ("trust_revoke", wc.controlHarnessTrustRevoke(path: "/gone/project", kind: nil)),
+    ]
+    for (verb, result) in writes {
+      XCTAssertEqual(failure(result)?.code, -32000, verb)
+      XCTAssertEqual(failure(result)?.message, "application is terminating", verb)
+    }
+    let snapshot = store.snapshot()
+    XCTAssertTrue(store.isAvailable, "前提: 設定 DB は開いたまま")
+    XCTAssertEqual(snapshot.extensions.plugins.globalDisabled, [])
+    XCTAssertEqual(snapshot.fallback.globalChain, [])
+    XCTAssertTrue(store.isRepositoryTrusted(scope: trusted))
   }
 
   func testTrustListAndRevokeIncludingADeletedDirectory() throws {

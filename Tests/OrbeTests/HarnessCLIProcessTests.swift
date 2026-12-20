@@ -1,13 +1,15 @@
 import Foundation
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
 
-/// 実 `orb harness`（`orbe-cli`）を子プロセスで起動し、実 `WindowController` の設定 DB を読み書きできることと、`orbe-mcp`
-/// がハーネスの動詞を一切出さないことを固定する。
+/// 実 `orb harness`（`orbe-cli`）を子プロセスで起動し、実 `WindowController` の設定 DB を読み書きできること、構文の誤りが
+/// socket に触れず exit 2 になること、人向けの出力の無害化と不完全の警告、`orbe-mcp` がハーネスの動詞を一切出さないことを固定する。
 ///
 /// 壊れると何が起きるか: CLI が組み立てる method 名・params のキーと値（`scope`・`enabled: null`・`chain`）はここでしか検証できない。
-/// `unset` が `enabled: false` を送ると exit 0 のまま無効化が書かれる。ハーネスの動詞が MCP に漏れると、AI が設定や信頼を
+/// `unset` が `enabled: false` を送ると exit 0 のまま無効化が書かれる。未信頼のリポジトリの説明が表に偽の行や列を差し込む。
+/// プラグインの一覧を読めなかったとき、使用中かもしれない設定が警告なく並び、掃除のつもりで消される。ハーネスの動詞が MCP に漏れると、AI が設定や信頼を
 /// 書き換えられる。
 ///
 /// 重要: 実 `NSWindow` に `SurfaceView` を接続する（GhosttyKit 必須）。純ロジック検証ではない。
@@ -59,6 +61,71 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       missing.stderr.contains("-32602: invalid dir: not an existing directory"), missing.stderr)
     let invalidModel = control.orb(["harness", "priority", "set", "gemini:pro"])
     XCTAssertEqual(invalidModel.status, 1, "CLI 名の語彙は control が検証する")
+  }
+
+  /// 構文の誤りは Orbe が起動していなくても usage エラー（exit 2）になり、`--help` は exit 0。
+  func testSyntaxErrorsExitTwoWithoutTheServer() {
+    let refused: [[String]] = [
+      ["status", "--workspace", "main"],
+      ["role", "list", "--dir", "repo"],
+      ["plugin", "list", "--dir", "~/repo"],
+      ["plugin", "enable"],
+      ["priority", "set"],
+      ["priority", "set", "--empty"],
+      ["priority", "set", "--empty", "claude:opus", "--workspace", "current"],
+      ["priority", "set", "claude:"],
+      ["priority", "set", ":opus"],
+      ["priority", "set", "opus"],
+      ["trust", "revoke", "repo"],
+    ]
+    for args in refused {
+      let outcome = ControlProcess.orbWithoutServer(["harness"] + args)
+      XCTAssertEqual(outcome.status, 2, "orb harness \(args): \(outcome.stderr)")
+    }
+    let help = ControlProcess.orbWithoutServer(["harness", "priority", "set", "--help"])
+    XCTAssertEqual(help.status, 0, help.stderr)
+    XCTAssertTrue(help.stdout.contains("orb harness trust revoke"), help.stdout)
+  }
+
+  /// 未信頼のリポジトリの `.orbe/` から読んだ説明に改行やタブがあっても、人向けの表は 1 要素 1 行の列のまま。
+  func testHumanOutputKeepsRowsAndColumnsAgainstUntrustedText() throws {
+    let repo = TestScratch.caseDir.appendingPathComponent("repo")
+    try ExtensionCatalogFixture.roles(
+      in: repo.appendingPathComponent(".orbe"),
+      #"{"writer": {"description": "a\nreview\torphaned\tforged"}}"#)
+    let control = try startControlProcess()
+
+    let outcome = control.orb(["harness", "role", "list", "--dir", repo.path])
+    XCTAssertEqual(outcome.status, 0, outcome.stderr)
+    let lines = outcome.stdout.split(separator: "\n", omittingEmptySubsequences: false)
+    XCTAssertEqual(lines.count, 2, "1 行と末尾の改行だけ: \(outcome.stdout.debugDescription)")
+    let cells = lines[0].split(separator: "\t", omittingEmptySubsequences: false)
+    XCTAssertEqual(cells.count, 7, outcome.stdout.debugDescription)
+    XCTAssertEqual(cells.first, "writer")
+    XCTAssertTrue(
+      cells.last?.hasPrefix("a review orphaned forged") == true, String(cells.last ?? ""))
+  }
+
+  /// プラグインの一覧が読めないと、DB に残る設定は `orphaned` ではなく `unknown` と出て、stderr に 1 行警告する
+  /// （`--json` では警告しない）。
+  func testIncompleteCatalogShowsUnknownAndWarnsOnStderr() throws {
+    let repo = TestScratch.caseDir.appendingPathComponent("repo")
+    try ExtensionCatalogFixture.write("x", to: repo.appendingPathComponent(".orbe/plugins"))
+    let control = try startControlProcess()
+    XCTAssertEqual(control.orb(["harness", "plugin", "disable", "kit"]).status, 0)
+
+    let outcome = control.orb(["harness", "plugin", "list", "--dir", repo.path])
+    XCTAssertEqual(outcome.status, 0, outcome.stderr)
+    XCTAssertEqual(
+      outcome.stdout.trimmingCharacters(in: .newlines),
+      "kit\tunknown\t-\tdisabled\t-\t-\t-\t-\t-\t-")
+    XCTAssertTrue(
+      outcome.stderr.hasPrefix("warning: catalog is incomplete (repositoryInspection"),
+      outcome.stderr)
+
+    let json = control.orb(["harness", "plugin", "list", "--dir", repo.path, "--json"])
+    XCTAssertEqual(json.status, 0, json.stderr)
+    XCTAssertEqual(json.stderr, "")
   }
 
   /// `orbe-mcp` の `tools/list` にハーネスの動詞は無く、`tools/call` で名指ししても `-32602 unknown tool` で拒否する。
