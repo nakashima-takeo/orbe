@@ -1,6 +1,6 @@
 import Foundation
 
-/// `HarnessStreamEntryMapper` の質問・組・モデル・膠着・中断・接続・休止・未配信ログ写像。
+/// `HarnessStreamEntryMapper` の質問・組・モデル・膠着・中断・接続・未配信ログ写像。
 extension HarnessStreamEntryMapper {
   static func mapAskParentAccepted(
     id: String,
@@ -319,13 +319,6 @@ extension HarnessStreamEntryMapper {
       main: .raw("\(safeAgent)\(versionSuffix)\(modelSuffix)"),
       note: .key(info.resumed ? .harnessLogNoteReconnected : .harnessLogNoteConnected),
       bodyBlocks: body.build())
-  }
-
-  static func mapReleased(id: String, exited: Bool) -> HarnessStreamLogItem {
-    makeLog(
-      id: id, dot: .idle, verb: .key(.harnessLogVerbReleased),
-      main: .key(exited ? .harnessLogReleasedExited : .harnessLogReleasedSuspended),
-      note: .key(.harnessLogNoteSuspended))
   }
 
   static func mapUndelivered(id: String, items: [HarnessDelivery]) -> HarnessStreamLogItem {

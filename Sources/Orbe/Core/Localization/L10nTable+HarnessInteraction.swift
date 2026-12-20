@@ -76,6 +76,10 @@ extension L10n {
       "接続後に入力できます",
       "Available after connecting"
     ),
+    .harnessComposerPlaceholderSubagent: (
+      "メイン会話へ送信…",
+      "Send to main conversation…"
+    ),
     .harnessComposerPlaceholderDraft: (
       "指示を入力…（/ でスキル補完）",
       "Enter instructions… (/ for skills)"
@@ -147,9 +151,6 @@ extension L10n {
       "Cannot switch models while a turn is active or queued."
     ),
     .harnessSessionsPaletteEmpty: ("セッションはありません。", "No sessions."),
-    .harnessSessionRunning: ("稼働", "Active"),
-    .harnessSessionSuspended: ("休止", "Suspended"),
-    .harnessSessionCurrentTag: ("閲覧中", "Viewing"),
     .harnessSessionWaitingBadge: ("待ち %lld", "%lld waiting"),
     .harnessApprovalPaletteNextTurnNotice: (
       "Ask・Auto への変更は次ターンから反映されます（Allow all は即時自動承認されます。進行中のターンを止めるには中断してください）。",

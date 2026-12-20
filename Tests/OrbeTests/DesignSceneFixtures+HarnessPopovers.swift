@@ -157,13 +157,20 @@ extension DesignSceneFixtures {
   }
 
   static func harnessSessionsPopoverModel(
-    activeSessionId: String = "s6"
+    activeSessionId: String = "s6",
+    includeDuplicateAndUnsetModel: Bool = false
   ) -> HarnessSessionsPaletteModel {
-    HarnessSessionsPaletteModel(
+    var sessions = harnessSampleSessions()
+    if includeDuplicateAndUnsetModel {
+      sessions.append(
+        HarnessStreamSessionSummary(
+          id: "s7", seq: 7, kind: .agy, parentId: "s1", role: "reviewer", roleSource: .user,
+          model: nil, state: .idle, isConnected: false))
+    }
+    return HarnessSessionsPaletteModel(
       workspaceId: UUID(), tabId: 1,
       snapshot: HarnessSessionsPaletteModel.Snapshot(
-        sessions: harnessSampleSessions(), inquiries: harnessSampleInquiries(),
-        activeSessionId: activeSessionId))
+        sessions: sessions, inquiries: [], activeSessionId: activeSessionId))
   }
 
   // MARK: - Usage

@@ -32,7 +32,7 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 親 `s1` → `開く ›` で子 `s2` → 孫 `s6`（3 段パンくず）→ `⌘⌥↓` 巡回 → パンくず `s1 親` 復帰。
+  /// 親 `s1` → `開く ›` で子 `s2` → 孫 `s6`（3 段パンくず）→ `⌘⌥↓` 巡回 → パンくず `← メイン` 復帰。
   func testHarnessSessionNavigation() throws {
     let model = DesignSceneFixtures.harnessRichStreamModel()
     try flow(

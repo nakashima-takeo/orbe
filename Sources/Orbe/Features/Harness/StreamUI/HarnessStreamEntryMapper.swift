@@ -164,6 +164,8 @@ enum HarnessStreamEntryMapper {
       return .transparent
     case .undelivered(let items) where items.isEmpty:
       return .transparent
+    case .released:
+      return .transparent
     case .delivered(let items):
       guard !items.isEmpty else { return .transparent }
       return .elements(
@@ -179,7 +181,7 @@ enum HarnessStreamEntryMapper {
     case .outcome(let outcome):
       return mapOutcomeEntry(id: baseId, outcome: outcome)
     case .toolRejected, .model, .approvalPolicy, .parentHandoff, .fallbackExhausted, .deadlock,
-      .cancelled, .connected, .released, .undelivered:
+      .cancelled, .connected, .undelivered:
       return .pieces(mapSystemLogEntry(entry, id: baseId, at: index, scan: scan, context: context))
     }
   }
@@ -217,13 +219,11 @@ enum HarnessStreamEntryMapper {
       return [.log(mapCancelled(id: id, cause: cause, waits: waits))]
     case .connected(let info):
       return [.log(mapConnected(id: id, info: info))]
-    case .released(let exited):
-      return [.log(mapReleased(id: id, exited: exited))]
     case .undelivered(let items):
       return [.log(mapUndelivered(id: id, items: items))]
     case .delivered, .thought, .message, .tool, .toolContent, .skillAccepted, .autoApproved,
       .agentStarted, .agentResumed, .askParentAccepted, .askUserAccepted, .userAnswered,
-      .groupHeld, .groupDelivered, .outcome:
+      .groupHeld, .groupDelivered, .outcome, .released:
       return []
     }
   }

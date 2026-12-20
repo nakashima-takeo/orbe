@@ -20,11 +20,11 @@ extension HarnessStreamStateAndMappingTests {
     let entries = buildAll25SampleEntries()
     let projection = HarnessStreamEntryMapper.mapCommitted(entries, context: context)
     XCTAssertEqual(
-      projection.items.count, 21,
-      "確定エントリ全 25 種を静的分類どおりに作業グループ 3 件・発話/回答 2 件・境界線 1 件・構造ログ 15 件へ写像する")
-    XCTAssertEqual(projection.items.standaloneLogs.count, 15)
+      projection.items.count, 20,
+      "確定エントリ全 25 種を静的分類どおりに作業グループ 3 件・発話/回答 2 件・境界線 1 件・構造ログ 14 件へ写像する（.released は透過）")
+    XCTAssertEqual(projection.items.standaloneLogs.count, 14)
     let logs = projection.items.flattenedLogs
-    XCTAssertEqual(logs.count, 28, "単体ログ 15 件＋作業ステップ 13 件（思考・ツール・委譲・質問・回答・組・自動許可）")
+    XCTAssertEqual(logs.count, 27, "単体ログ 14 件＋作業ステップ 13 件（思考・ツール・委譲・質問・回答・組・自動許可）")
 
     assertNonLogItems(items: projection.items)
     assertConnectedAndOutcomeNoiseSuppression(logs: logs)
@@ -85,7 +85,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(reportGroup.delegatedRoles, ["plan"])
     let doneKnown = reportGroup.steps[0].log
     XCTAssertEqual(doneKnown.openSessionId, "s2", "既知子への報告のみ開くアクションを持つ")
-    XCTAssertEqual(doneKnown.note, .key(.harnessLogNoteSuspended), "切断済み子には休止注記が付く")
+    XCTAssertNil(doneKnown.note, "子完了報告ステップには動的休止注記を付けない")
     let doneUnknown = reportGroup.steps[1].log
     XCTAssertNil(doneUnknown.openSessionId, "未知セッション ID には開くアクションを露出しない")
 
@@ -242,6 +242,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(delegates.count, 2)
     XCTAssertEqual(delegates.map(\.dot), [.done, .done])
     XCTAssertEqual(delegates.map(\.main), [.raw("worker"), .raw("worker")])
+    XCTAssertNil(delegates[0].note, "委譲ステップには動的休止注記を付けない")
 
     let askParents = logs.filter { $0.verb == .raw("AskParent") }
     XCTAssertEqual(askParents.map(\.dot), [.done, .done], "作業ステップの AskParent は静かな done ドット")
@@ -280,9 +281,6 @@ extension HarnessStreamStateAndMappingTests {
       cancelledLogs[1].note,
       .plural(
         count: 1, one: .harnessLogNoteRemainingWaitsOne, other: .harnessLogNoteRemainingWaitsOther))
-    XCTAssertEqual(
-      logs.first { $0.verb == .key(.harnessLogVerbReleased) }?.main,
-      .key(.harnessLogReleasedExited))
     XCTAssertEqual(
       logs.filter { $0.verb == .key(.harnessLogVerbUndelivered) }.count, 1,
       "空の undelivered は非表示、非空のみログ化")
@@ -352,6 +350,17 @@ extension HarnessStreamStateAndMappingTests {
     ).items.flattenedLogs
     XCTAssertEqual(doneQuestion.first?.dot, .done, "質問ステップは done")
     XCTAssertNil(doneQuestion.first?.note, "単一質問は件数注記なし")
+
+    let releasedBetweenSteps = HarnessStreamEntryMapper.mapCommitted(
+      [
+        .thought(text: "前の思考"),
+        .released(exited: false),
+        .released(exited: true),
+        .thought(text: "後の思考"),
+      ], context: context
+    ).items
+    XCTAssertEqual(releasedBetweenSteps.count, 1, ".released は exited の真偽を問わず非表示かつ作業区間を分断しない透過")
+    XCTAssertEqual(try? unwrapWorkGroup(releasedBetweenSteps.first).workStepCount, 2)
   }
 
   private func assertPending3Types(context: HarnessStreamEntryMapper.Context) {

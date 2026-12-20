@@ -114,7 +114,7 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(after.items.last?.turnIndex, 0, "進行中回答は確定最終ターンに属する")
   }
 
-  /// 構造イベントとメタなし通常着地完了は作業グループを分断し、初回接続・空の配信/未配信・途中待ち完了は分断しない。
+  /// 構造イベントとメタなし通常着地完了は作業グループを分断し、初回接続・空の配信/未配信・接続解放・途中待ち完了は分断しない。
   /// 委譲・子報告・質問・回答・組操作は作業サマリへ静的集約される。
   func testStructuralEntriesSplitWhileTransparentAndWorkEntriesMerge() throws {
     for (label, entry) in structuralBoundaryEntries() {
@@ -132,11 +132,13 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
       .tool(tool("a", kind: "read", output: "x")),
       .undelivered(items: []),
       .delivered(items: []),
+      .released(exited: false),
+      .released(exited: true),
       .outcome(.completed(waits: [.child("s2")], reportedTo: nil, held: false, meta: nil)),
       .tool(tool("b", kind: "read", output: "y")),
     ])
     XCTAssertEqual(
-      transparent.map(\.id), ["wg-1"], "初回接続・空配信・空未配信・途中待ち完了は表示せず分断もしない")
+      transparent.map(\.id), ["wg-1"], "初回接続・空配信・空未配信・接続解放・途中待ち完了は表示せず分断もしない")
     XCTAssertEqual(transparent.workGroups.first?.workStepCount, 2)
 
     let mergedWork = mapCommitted([
@@ -315,7 +317,6 @@ extension HarnessStreamWorkGroupTests {
       ("中断", .cancelled(cause: .interrupt, waits: [])),
       ("全候補枯渇", .fallbackExhausted(exhausted)),
       ("再開接続", .connected(connected(resumed: true))),
-      ("休止", .released(exited: true)),
       ("子失敗配信", .delivered(items: [.init(kind: .childFailed, summary: "s2 失敗", shown: "boom")])),
       ("注意通知配信", .delivered(items: [.init(kind: .notice, summary: "中断通知", shown: "詳細")])),
       ("未配信", .undelivered(items: [delivery])),

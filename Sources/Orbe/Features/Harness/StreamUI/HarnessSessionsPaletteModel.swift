@@ -7,6 +7,9 @@ final class HarnessSessionsPaletteModel {
   struct Row: Equatable {
     let summary: HarnessStreamSessionSummary
     let depth: Int
+    let isRoot: Bool
+    /// 一覧内で同一役割の非ルートセッションが 2 件以上あるときだけ添える識別用 ID。
+    let disambiguationId: String?
     let inquiryCount: Int
     let isCurrent: Bool
   }
@@ -66,9 +69,15 @@ final class HarnessSessionsPaletteModel {
   }
 
   func activate() {
-    guard let id = selection.value, rows.contains(where: { $0.summary.id == id }) else { return }
-    onSelectSession?(id == "s1" ? nil : id)
+    guard let id = selection.value, let row = rows.first(where: { $0.summary.id == id }) else {
+      return
+    }
+    onSelectSession?(row.isRoot ? nil : row.summary.id)
     onDismiss?()
+  }
+
+  private static func isRootSession(_ summary: HarnessStreamSessionSummary) -> Bool {
+    summary.id == "s1" || summary.parentId == nil
   }
 
   /// `s1` を根とした DFS 先行順（同一親の兄弟は `seq` 昇順、親不在の孤立ノードは末尾へ `seq` 昇順、
@@ -81,8 +90,12 @@ final class HarnessSessionsPaletteModel {
     let sorted = sessions.sorted { $0.seq < $1.seq }
     let validIds = Set(sorted.map(\.id))
     let inquiryCounts = Dictionary(grouping: inquiries, by: \.sessionId).mapValues(\.count)
+    var roleCounts: [String: Int] = [:]
     var childrenByParent: [String: [HarnessStreamSessionSummary]] = [:]
     for session in sorted {
+      if !isRootSession(session), let role = session.role, !role.isEmpty {
+        roleCounts[role, default: 0] += 1
+      }
       if let parentId = session.parentId, validIds.contains(parentId) {
         childrenByParent[parentId, default: []].append(session)
       }
@@ -93,10 +106,19 @@ final class HarnessSessionsPaletteModel {
 
     func visit(_ node: HarnessStreamSessionSummary, depth: Int) {
       guard visited.insert(node.id).inserted else { return }
+      let isRoot = isRootSession(node)
+      let disambiguationId: String? =
+        if !isRoot, let role = node.role, (roleCounts[role] ?? 0) >= 2 {
+          node.id
+        } else {
+          nil
+        }
       result.append(
         Row(
           summary: node,
           depth: min(depth, HarnessSession.maxNestingDepth),
+          isRoot: isRoot,
+          disambiguationId: disambiguationId,
           inquiryCount: inquiryCounts[node.id] ?? 0,
           isCurrent: node.id == activeSessionId
         )

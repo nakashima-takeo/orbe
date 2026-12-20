@@ -128,8 +128,5 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertFalse(
       HarnessSessionPresentation.isSuspended(state: .waitingRecovery, isConnected: false))
     XCTAssertTrue(HarnessSessionState.waitingRecovery.isWorkingState)
-    XCTAssertEqual(
-      HarnessSessionPresentation.stateLabelKey(.waitingRecovery),
-      .harnessSessionStateWaitingRecovery)
   }
 }

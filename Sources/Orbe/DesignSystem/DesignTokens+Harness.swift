@@ -75,7 +75,7 @@ extension Theme.Typography {
   static let harnessMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   /// `gpt-5.4 (codex)` 表記の `(cli)` をモデル名の何倍の大きさで添えるか。
   static let harnessModelPairCliScale: CGFloat = 0.92
-  /// パンくずバーの日本語ラベル・ヒント（sans 11.5）と現在ノード名（sans 11.5 medium）。
+  /// パンくずバーのラベル（sans 11.5）と現在ノード名（sans 11.5 medium）。
   static let harnessBreadcrumb = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessBreadcrumbCurrent = NSFont.systemFont(ofSize: 11.5, weight: .medium)
   /// 利用者・親依頼の発話本文（sans 12.5 medium、行高 1.50）。
@@ -195,10 +195,8 @@ extension Theme.Layout {
   /// `gpt-5.4 (codex)` 表記のモデル名と `(cli)` の間。
   static let harnessModelPairGap: CGFloat = 5
   /// パンくず・バナー・状態パネル・ボタン。
-  static let harnessBreadcrumbPadY: CGFloat = 8
-  static let harnessBreadcrumbItemPadX: CGFloat = 5
-  static let harnessBreadcrumbItemRadius: CGFloat = 5
-  static let harnessBreadcrumbGlyphSize: CGFloat = 10
+  static let harnessBreadcrumbPadY: CGFloat = 7
+  static let harnessBreadcrumbBackArrowSize: CGFloat = 9
   static let harnessBannerPadY: CGFloat = 8
   static let harnessStatePanelMaxWidth: CGFloat = 460
   static let harnessButtonHeight: CGFloat = 26
@@ -278,9 +276,6 @@ extension Theme.Layout {
   static let harnessSlashRowRadius: CGFloat = 6
   static let harnessSlashCommandMinWidth: CGFloat = 128
   static let harnessSlashArrowSize: CGFloat = 9
-  /// `sessions` パレット行の幾何。
-  static let harnessSessionPaletteIndent: CGFloat = 12
-  static let harnessSessionPaletteGlyphSize: CGFloat = 11
 }
 
 extension Theme.Opacity {

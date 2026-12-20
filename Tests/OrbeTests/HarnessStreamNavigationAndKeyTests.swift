@@ -154,15 +154,21 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     panelModel.toggleExpandAllLogs()
     XCTAssertFalse(panelModel.expandAllLogs, "状態パネル表示中は ⌃O で展開状態を変えない")
 
-    // パンくず: 親は空、子は 2 段、孫は 3 段（休止中表示付き）、未知 ID 無視、消滅時は親復帰。
+    // パンくず: 親は空、子は 2 段、孫は 3 段（先頭はメイン・子は役割名・末尾のみモデル対）、未知 ID 無視、消滅時は親復帰。
     XCTAssertTrue(model.breadcrumbs.isEmpty, "親 s1 閲覧時はパンくず非表示")
     model.inspectSession("s999")
     XCTAssertNil(model.inspectedSessionId, "未知セッション ID は無視する")
     model.inspectSession("s6")
     XCTAssertEqual(model.breadcrumbs.map(\.id), ["s1", "s2", "s6"])
     XCTAssertEqual(model.breadcrumbs.map(\.targetSessionId), [nil, "s2", "s6"])
+    XCTAssertEqual(
+      model.breadcrumbs.map(\.label),
+      [.key(.harnessBreadcrumbRootLabel), .raw("plan"), .raw("spec-check")])
     XCTAssertEqual(model.breadcrumbs.map(\.isCurrent), [false, false, true])
-    XCTAssertEqual(model.breadcrumbs.last?.isSuspended, true, "切断済みの孫は休止表示になる")
+    XCTAssertEqual(
+      model.breadcrumbs.map(\.modelPair),
+      [nil, nil, .modelPair(kind: .agy, model: "gemini-3-pro")],
+      "モデル対は現在ノードのみに添える")
 
     // 閲覧中セッション s6 が消滅した .sessionsChanged で親 s1 へ復帰し、進行中出力・カーソル・スクロール要求も更新する。
     model.previewSource = HarnessStreamModel.PreviewSource(
@@ -188,34 +194,6 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     }
 
     try verifyPendingFocusInquiryConsumedOnModelInit()
-  }
-
-  /// パンくずの祖先ノードも閲覧中ノードと同じ休止定義で `isSuspended` を持ち、休止中の親・中間親だけが
-  /// 休止になり、作業中・接続中の祖先は休止にならない。
-  func testBreadcrumbAncestorsKeepSuspendedAxis() {
-    func session(
-      _ id: String, seq: Int, parentId: String?, state: HarnessSessionState, isConnected: Bool
-    ) -> HarnessStreamSessionSummary {
-      HarnessStreamSessionSummary(
-        id: id, seq: seq, kind: .claude, parentId: parentId, role: nil, roleSource: nil,
-        model: nil, state: state, isConnected: isConnected)
-    }
-    let model = HarnessStreamModel.preview(
-      screenMode: .stream(banner: nil),
-      sessions: [
-        session("s1", seq: 1, parentId: nil, state: .idle, isConnected: false),
-        session("s2", seq: 2, parentId: "s1", state: .working, isConnected: true),
-        session("s3", seq: 3, parentId: "s2", state: .idle, isConnected: false),
-        session("s4", seq: 4, parentId: "s3", state: .connecting, isConnected: false),
-        session("s5", seq: 5, parentId: "s4", state: .working, isConnected: true),
-      ]
-    )
-    model.inspectSession("s5")
-    XCTAssertEqual(model.breadcrumbs.map(\.id), ["s1", "s2", "s3", "s4", "s5"])
-    XCTAssertEqual(model.breadcrumbs.map(\.isCurrent), [false, false, false, false, true])
-    XCTAssertEqual(
-      model.breadcrumbs.map(\.isSuspended), [true, false, true, false, false],
-      "休止中の親・中間親だけが休止になり、作業中・接続中の祖先と閲覧中ノードは休止にならない")
   }
 
   /// `HarnessStreamKeyAction` は `keyEquivalent`（`⌘⌥↑↓`）と `localKeyDown`（`⌥↑↓`・`⌃O`）を排他分離し、
@@ -327,27 +305,5 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       sessions: sessions,
       entriesBySession: ["s1": rootEntries, "s2": childEntries, "s6": childEntries]
     )
-  }
-
-  /// パンくずは 4 ノード以上のときだけ途中の祖先を畳め、先頭・直前の親・現在ノードを残す形と、直前の親も畳む形を持つ。
-  func testBreadcrumbCollapseKeepsHeadParentAndCurrent() throws {
-    func crumbs(_ count: Int) -> [HarnessBreadcrumbCrumb] {
-      (1...count).map { seq in
-        HarnessBreadcrumbCrumb(
-          id: "s\(seq)", targetSessionId: seq == 1 ? nil : "s\(seq)", label: .raw("s\(seq)"),
-          modelPair: nil, state: .idle, isSuspended: false, isCurrent: seq == count)
-      }
-    }
-    XCTAssertNil(HarnessBreadcrumbBar.collapse(crumbs(3), keepsParent: true), "3 ノードは畳まない")
-
-    let withParent = try XCTUnwrap(HarnessBreadcrumbBar.collapse(crumbs(5), keepsParent: true))
-    XCTAssertEqual(withParent.head.id, "s1")
-    XCTAssertEqual(withParent.hidden.map(\.id), ["s2", "s3"])
-    XCTAssertEqual(withParent.tail.map(\.id), ["s4", "s5"])
-    XCTAssertEqual(withParent.tail.last?.isCurrent, true)
-
-    let headOnly = try XCTUnwrap(HarnessBreadcrumbBar.collapse(crumbs(5), keepsParent: false))
-    XCTAssertEqual(headOnly.hidden.map(\.id), ["s2", "s3", "s4"])
-    XCTAssertEqual(headOnly.tail.map(\.id), ["s5"])
   }
 }

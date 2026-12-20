@@ -257,23 +257,32 @@ extension HarnessStreamModel {
       cursor = node.parentId.flatMap { sessionsById[$0] }
     }
     chain.reverse()
-    return chain.enumerated().map { idx, node in
+    var result = chain.enumerated().map { idx, node in
       let isCurrent = idx == chain.count - 1
       let isRoot = node.id == rootSessionId || node.parentId == nil
       let label: HarnessDisplayText =
-        isRoot
-        ? .joined(separator: " ", [.raw(node.id), .key(.harnessBreadcrumbRootLabel)])
-        : .raw(node.role.map { "\(node.id) \($0)" } ?? node.id)
+        isRoot ? .key(.harnessBreadcrumbRootLabel) : .raw(node.role ?? node.id)
       return HarnessBreadcrumbCrumb(
         id: node.id,
         targetSessionId: isRoot ? nil : node.id,
         label: label,
         modelPair: isCurrent ? .modelPair(kind: node.kind, model: node.model) : nil,
-        state: node.state,
-        isSuspended: node.isSuspended,
         isCurrent: isCurrent
       )
     }
+    if let first = result.first, !(first.targetSessionId == nil && !first.isCurrent) {
+      result.insert(
+        HarnessBreadcrumbCrumb(
+          id: rootSessionId,
+          targetSessionId: nil,
+          label: .key(.harnessBreadcrumbRootLabel),
+          modelPair: nil,
+          isCurrent: false
+        ),
+        at: 0
+      )
+    }
+    return result
   }
 
   private func deriveSessions(from body: HarnessTabBody) -> [HarnessStreamSessionSummary] {

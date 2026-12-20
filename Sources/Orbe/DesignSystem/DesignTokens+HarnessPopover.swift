@@ -47,6 +47,9 @@ extension Theme.Typography {
   static let harnessPopoverPoolLabel = NSFont.systemFont(ofSize: 10, weight: .regular)
   /// 承認ポリシー行の名前（sans 12 medium）。説明は `harnessPopoverRowSub`。
   static let harnessPopoverPolicyTitle = NSFont.systemFont(ofSize: 12, weight: .medium)
+  /// セッション一覧ポップオーバーの行名（sans 11.5 regular / 親・現在行 medium）。
+  static let harnessPopoverSessionRow = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+  static let harnessPopoverSessionRowStrong = NSFont.systemFont(ofSize: 11.5, weight: .medium)
   /// 詳細 Usage ポップオーバーの節見出し（sans 11 medium）・使用率（mono 11.5）・補足（mono 10.5）。
   static let harnessUsageHeading = NSFont.systemFont(ofSize: 11, weight: .medium)
   static let harnessUsageValue = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
@@ -69,7 +72,7 @@ extension Theme.Layout {
   static let harnessPopoverRadius: CGFloat = 11
   static let harnessPopoverModelWidth: CGFloat = 356
   static let harnessPopoverApprovalWidth: CGFloat = 278
-  static let harnessPopoverSessionsWidth: CGFloat = 356
+  static let harnessPopoverSessionsWidth: CGFloat = 288
   static let harnessPopoverUsageWidth: CGFloat = 326
   static let harnessPopoverMinWidth: CGFloat = 220
   static let harnessPopoverCardGap: CGFloat = 8
@@ -100,6 +103,12 @@ extension Theme.Layout {
   static let harnessPopoverBandPadY: CGFloat = 6
   static let harnessPopoverPolicyPadX: CGFloat = 9
   static let harnessPopoverPolicyPadY: CGFloat = 7.5
+  /// セッション一覧ポップオーバー行の縦余白・深さごとの字下げ・状態グリフと枠幅・現在印。
+  static let harnessPopoverSessionRowPadY: CGFloat = 5
+  static let harnessPopoverSessionIndent: CGFloat = 12
+  static let harnessPopoverSessionGlyphSize: CGFloat = 9.5
+  static let harnessPopoverSessionGlyphSlotWidth: CGFloat = 10
+  static let harnessPopoverSessionCheckSize: CGFloat = 9
   /// 詳細 Usage ポップオーバーの節・バー・枠の 4 列（`5h`/`7d`・バー・使用率・リセット残り）。
   static let harnessUsageSectionPadX: CGFloat = 13
   static let harnessUsageSectionPadY: CGFloat = 11
@@ -199,6 +208,12 @@ extension ThemeFonts {
   var harnessPopoverPoolLabel: Font { Font(Theme.Typography.harnessPopoverPoolLabel as CTFont) }
   var harnessPopoverPolicyTitle: Font {
     Font(Theme.Typography.harnessPopoverPolicyTitle as CTFont)
+  }
+  var harnessPopoverSessionRow: Font {
+    Font(Theme.Typography.harnessPopoverSessionRow as CTFont)
+  }
+  var harnessPopoverSessionRowStrong: Font {
+    Font(Theme.Typography.harnessPopoverSessionRowStrong as CTFont)
   }
   var harnessUsageHeading: Font { Font(Theme.Typography.harnessUsageHeading as CTFont) }
   var harnessUsageValue: Font { Font(Theme.Typography.harnessUsageValue as CTFont) }

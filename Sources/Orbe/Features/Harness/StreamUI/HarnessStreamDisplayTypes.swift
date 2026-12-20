@@ -155,15 +155,13 @@ enum HarnessStatePanelKind: Equatable {
   case unavailable(HarnessTabUnavailableReason)
 }
 
-/// パンくずの 1 ノード。状態（`state`）と休止（`isSuspended`）は直交 2 軸として保持する。
+/// パンくずの 1 ノード。
 struct HarnessBreadcrumbCrumb: Identifiable, Equatable {
   let id: String
   let targetSessionId: String?
   let label: HarnessDisplayText
   /// 現在ノードだけに添えるモデルと CLI。
   let modelPair: HarnessModelPairParts?
-  let state: HarnessSessionState
-  let isSuspended: Bool
   let isCurrent: Bool
 }
 

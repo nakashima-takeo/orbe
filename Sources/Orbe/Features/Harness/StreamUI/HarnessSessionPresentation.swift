@@ -1,62 +1,14 @@
 import SwiftUI
 
-/// セッション状態（全 11 状態）のグリフ・状態ピル・休止判定・短縮表示名を 1 箇所で解決する表示ヘルパ。
-/// パンくず・`sessions` パレット・進行中表示・確認カードの発生元リンクが共有する。
+/// セッション状態（全 11 状態）のグリフ・休止判定・短縮表示名を 1 箇所で解決する表示ヘルパ。
+/// セッション一覧・進行中表示・確認カードの発生元リンクが共有する。
 enum HarnessSessionPresentation {
   /// 実行プロセスが未接続かつ能動実行（接続・作業・回復待ち）以外の休止状態か。
   static func isSuspended(state: HarnessSessionState, isConnected: Bool) -> Bool {
     !isConnected && !state.isActiveExecution
   }
 
-  /// 状態ピルの文言と色調。
-  struct StatePill: Equatable {
-    let label: L10nKey
-    let foreground: Color
-    let background: Color
-  }
-
-  /// 状態軸の文言。`.idle` は状態ピルを持たない（休止軸のみで表す）。
-  static func stateLabelKey(_ state: HarnessSessionState) -> L10nKey? {
-    switch state {
-    case .connecting: .harnessSessionStateConnecting
-    case .working: .harnessSessionStateWorking
-    case .waitingRecovery: .harnessSessionStateWaitingRecovery
-    case .waitingChild: .harnessSessionStateWaitingChild
-    case .waitingParent: .harnessSessionStateWaitingParent
-    case .permission: .harnessSessionStatePermission
-    case .waitingUser: .harnessSessionStateWaitingUser
-    case .done: .harnessSessionStateDone
-    case .failed: .harnessSessionStateFailed
-    case .cancelled: .harnessSessionStateCancelled
-    case .idle: nil
-    }
-  }
-
-  static func statePill(for state: HarnessSessionState) -> StatePill? {
-    guard let label = stateLabelKey(state) else { return nil }
-    switch state {
-    case .connecting, .working, .waitingRecovery, .waitingChild, .waitingParent:
-      return StatePill(
-        label: label, foreground: Color.theme.stateWorking, background: Color.theme.tintWorking)
-    case .permission, .waitingUser:
-      return StatePill(
-        label: label, foreground: Color.theme.stateWaiting, background: Color.theme.tintWaiting)
-    case .done:
-      return StatePill(
-        label: label, foreground: Color.theme.textMuted, background: Color.theme.bgSunken)
-    case .failed:
-      return StatePill(
-        label: label, foreground: Color.theme.danger, background: Color.theme.tintRed)
-    case .cancelled:
-      return StatePill(
-        label: label, foreground: Color.theme.conflict,
-        background: Color.theme.harnessBannerWarningBg)
-    case .idle:
-      return nil
-    }
-  }
-
-  /// セッションの短縮表示名。親は「親」、子は無害化済みの役割名、役割が無ければ ID。
+  /// セッションの短縮表示名。親は「メイン」、子は無害化済みの役割名、役割が無ければ ID。
   static func shortName(
     id: String,
     isRoot: Bool,
@@ -101,7 +53,7 @@ struct HarnessModelPairParts: Equatable, Sendable {
     return "\(model) (\(cli))"
   }
 
-  /// 狭い 1 行（作業ステップ行・ハンドオフ境界ピル）で使う短いモデル名。未設定時は CLI 名を返す。
+  /// 狭い 1 行（作業ステップ行・ハンドオフ境界ピル・セッション一覧）で使う短いモデル名。未設定時は CLI 名を返す。
   var shortDisplayLabel: String {
     guard let model, !model.isEmpty else { return cli }
     return model
