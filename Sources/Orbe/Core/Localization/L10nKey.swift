@@ -779,6 +779,108 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPreviewTruncatedNote
   case settingsHarnessPreviewHint
 
+  // MARK: - リポジトリの信頼・プラグイン（L10nTable+HarnessExtensions）
+  case settingsHarnessRepoTrustLabel
+  case settingsHarnessPluginsLabel
+  case settingsHarnessExtDbUnavailable
+  case settingsHarnessExtTargetUnresolved
+  case settingsHarnessExtTrusted
+  case settingsHarnessExtUntrusted
+  case settingsHarnessExtNeedsReview
+  case settingsHarnessExtCountPlugins
+  case settingsHarnessExtCountStandalone
+  case settingsHarnessExtCountSkills
+  case settingsHarnessExtCountRoles
+  case settingsHarnessExtCountMcp
+  case settingsHarnessExtCountHooks
+  case settingsHarnessExtCountDiagnostics
+  case settingsHarnessPluginsCountOne
+  case settingsHarnessPluginsCountOther
+  case settingsHarnessExtHiddenWarn
+  case settingsHarnessExtOmitted
+  case settingsHarnessExtShowBody
+  case settingsHarnessExtHideBody
+  case settingsHarnessExtShowInstructions
+  case settingsHarnessExtHideInstructions
+  case settingsHarnessExtInvalidBadge
+  case settingsHarnessExtCollisionBadge
+  case settingsHarnessExtReplacesUser
+  case settingsHarnessExtPackageUnreadable
+  case settingsHarnessExtPackageEmpty
+  case settingsHarnessExtPackageIncomplete
+  case settingsHarnessExtEnv
+  case settingsHarnessExtHeaders
+  case settingsHarnessExtDiagnosticLine
+  case settingsHarnessExtMetaDisplayName
+  case settingsHarnessExtMetaVersion
+  case settingsHarnessExtMetaDescription
+  case settingsHarnessExtMetaAuthor
+  case settingsHarnessExtMetaHomepage
+  case settingsHarnessExtMetaRepository
+  case settingsHarnessExtMetaLicense
+  case settingsHarnessExtMetaPrivacyPolicy
+  case settingsHarnessExtMetaTerms
+  case settingsHarnessExtMetaKeywords
+  case settingsHarnessExtSecSkills
+  case settingsHarnessExtSecRoles
+  case settingsHarnessExtSecMcp
+  case settingsHarnessExtSecHooks
+  case settingsHarnessExtSecDiagnostics
+  case settingsHarnessRepoTrustBreadcrumb
+  case settingsHarnessRepoTrustScopeGit
+  case settingsHarnessRepoTrustScopeFolder
+  case settingsHarnessRepoTrustTrustedAt
+  case settingsHarnessRepoTrustWarnRepo
+  case settingsHarnessRepoTrustWarnFolder
+  case settingsHarnessRepoTrustTrustedNote
+  case settingsHarnessRepoTrustTruncatedWarn
+  case settingsHarnessRepoTrustIncompleteWarn
+  case settingsHarnessRepoTrustUnresolvedBody
+  case settingsHarnessRepoTrustActionRepo
+  case settingsHarnessRepoTrustActionFolder
+  case settingsHarnessRepoTrustActionRevoke
+  case settingsHarnessRepoTrustSummaryTitle
+  case settingsHarnessRepoTrustEmpty
+  case settingsHarnessRepoTrustSecPlugins
+  case settingsHarnessRepoTrustSecStandalone
+  case settingsHarnessRepoTrustSecDiagnostics
+  case settingsHarnessRepoTrustHintTrust
+  case settingsHarnessRepoTrustHintRevoke
+  case settingsHarnessRepoTrustHintBack
+  case settingsHarnessPluginsBreadcrumb
+  case settingsHarnessPluginsPlaceholder
+  case settingsHarnessPluginsListHint
+  case settingsHarnessPluginsUntrustedGuide
+  case settingsHarnessPluginsCollisionNote
+  case settingsHarnessPluginsLayerDiagNote
+  case settingsHarnessPluginsEmpty
+  case settingsHarnessPluginsNoMatch
+  case settingsHarnessPluginsLayerRepoReplacing
+  case settingsHarnessPluginsLayerRepo
+  case settingsHarnessPluginsLayerUser
+  case settingsHarnessPluginsLayerUserCandidate
+  case settingsHarnessPluginsStatusEnabled
+  case settingsHarnessPluginsStatusDisabled
+  case settingsHarnessPluginsStatusDisabledWs
+  case settingsHarnessPluginDetailBreadcrumb
+  case settingsHarnessPluginDetailUntrustedRepo
+  case settingsHarnessPluginDetailCandidate
+  case settingsHarnessPluginDetailSecEnablement
+  case settingsHarnessPluginDetailSecRoles
+  case settingsHarnessPluginDetailWorkspace
+  case settingsHarnessPluginDetailWsEffective
+  case settingsHarnessPluginDetailRolesHidden
+  case settingsHarnessPluginDetailInstructions
+  case settingsHarnessPluginDetailHint
+  case settingsHarnessPluginInfoTitle
+  case settingsHarnessPluginInfoLocation
+  case settingsHarnessPluginInfoLayer
+  case settingsHarnessPluginInfoReplacedUser
+  case settingsHarnessPluginInfoCandidate
+  case settingsHarnessPluginInfoBundledTitle
+  case settingsHarnessPluginRoleCrumb
+  case settingsHarnessPluginRoleCaption
+
   // MARK: - ACP アダプタ管理（L10nTable+HarnessAdapters）
   case harnessAdapterLabel
   case harnessAdapterBreadcrumb
@@ -1440,6 +1542,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessRoleInheritGlobal
   case settingsHarnessRoleInheritChain
   case settingsHarnessFallbackHint
+  case settingsHarnessFallbackCaption
   case settingsHarnessFallbackScopeHelp
   case settingsHarnessFallbackMoveUp
   case settingsHarnessFallbackMoveDown

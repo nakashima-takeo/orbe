@@ -44,6 +44,7 @@ extension WindowController {
     wireSettingsPaletteCallbacks(p, workspace: openingWorkspace)
     model.settingsPalette = p
     model.overlay = .settingsPalette
+    p.startHarnessExtensionScan()
     p.focus()
     reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
   }

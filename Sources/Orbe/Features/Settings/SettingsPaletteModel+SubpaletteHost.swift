@@ -57,8 +57,25 @@ extension SettingsPaletteModel {
   }
 
   /// 外部離脱・別オーバーレイ差し替え・アプリ終了向けの冪等な同期フラッシュ口。
+  /// 拡張カタログの走査と設定 DB の変更監視もここで止める。
   func settleSubpalette() {
     leaveActiveSubpalette()
+    MainActor.assumeIsolated { harnessSession?.extensionSummary.cancel() }
+  }
+
+  /// 開封時の拡張カタログ集計をメインスレッド外で始める（root の補足は完了後に差し替わる）。
+  func startHarnessExtensionScan() {
+    MainActor.assumeIsolated { harnessSession?.extensionSummary.startInitialLoadIfNeeded() }
+  }
+
+  /// 要約の更新で root を組み直す（選択位置と絞り込み語は保つ）。サブパレット表示中は次の root 描画に任せる。
+  func bindHarnessExtensionSummary() {
+    MainActor.assumeIsolated {
+      harnessSession?.extensionSummary.onChange = { [weak self] in
+        guard let self, case .root = self.mode else { return }
+        self.rebuild()
+      }
+    }
   }
 
   /// 委譲サブパレットから root へ戻る（`setMode` 冒頭で `leaveActiveSubpalette()` が走る）。
