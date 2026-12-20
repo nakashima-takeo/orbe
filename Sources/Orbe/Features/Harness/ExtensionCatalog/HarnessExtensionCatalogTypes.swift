@@ -28,6 +28,17 @@ enum HarnessExtensionOverrideStatus: Equatable, Sendable {
   case overriddenByRepository
   case overrideCandidate
   case protectedFromCandidate
+
+  /// 制御 API へ出す安定した識別子。
+  var wireName: String {
+    switch self {
+    case .none: "none"
+    case .overridesUser: "overridesUser"
+    case .overriddenByRepository: "overriddenByRepository"
+    case .overrideCandidate: "overrideCandidate"
+    case .protectedFromCandidate: "protectedFromCandidate"
+    }
+  }
 }
 
 /// `plugin.json`（agent-plugins.org v1.1）の既知項目。すべて任意。
@@ -164,4 +175,7 @@ struct HarnessExtensionCatalogView: Equatable, Sendable {
   let repositoryRuntimeIncomplete: Bool
   let userInspectionIncomplete: Bool
   let repositoryInspectionIncomplete: Bool
+  /// 層のプラグイン一覧（実行用・検査用の両予算）に欠落・打切りがあるか。`true` の層ではプラグインの不在を証明できない。
+  let userPluginsListIncomplete: Bool
+  let repositoryPluginsListIncomplete: Bool
 }

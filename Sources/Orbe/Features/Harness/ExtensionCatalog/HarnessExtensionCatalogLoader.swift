@@ -119,6 +119,18 @@ enum HarnessExtensionCatalogLoader {
         inspects: true))
   }
 
+  /// 対象リポジトリとして解決しないと判定済みのパスで読み込む（親ディレクトリの `.git` へ遡上させない）。リポジトリ層は読込失敗として扱う。
+  static func loadForInspection(
+    userRoot: URL = HomeFolder.url,
+    unresolvedRepositoryPath: String,
+    policy: HarnessExtensionCatalogPolicy
+  ) -> HarnessExtensionCatalog {
+    HarnessExtensionCatalogResolver.catalog(
+      load(
+        userRoot: userRoot, target: nil, unresolvedPath: unresolvedRepositoryPath, policy: policy,
+        inspects: true))
+  }
+
   /// 実行用ビューに入りうる単発と有効プラグインの直下に `hooks.json` が存在しうるかを、本文を読まずに判定する。
   /// 未信頼リポジトリ層には触れない。`false` のとき実行用ビューのフックは必ず空。
   static func hasAnyPotentialHooksManifest(

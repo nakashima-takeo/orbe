@@ -350,6 +350,7 @@ func usageBlock(_ lines: [String]) -> String {
 private let allUsageLines =
   configUsageLines + wsUsageLines + tabUsageLines + agentUsageLines + taskUsageLines
   + automationUsageLines + boardUsageLines + sessionUsageLines + waitUsageLines
+  + harnessUsageLines
 
 let topUsage = """
   orb — configure and control the running Orbe instance

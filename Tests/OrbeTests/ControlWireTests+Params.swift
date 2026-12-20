@@ -90,7 +90,7 @@ extension ControlWireTests {
       ("set_wait_condition", ["taskId": 7, "condition": NSNull()]),
       ("delete_task", ["taskId": 7]),
       ("start_task", ["taskId": 7, "branch": "feat/x", "prompt": "直して"]),
-    ] + automationRequests + boardRequests
+    ] + automationRequests + boardRequests + harnessRequests
   }
 
   /// `validRequests` を method 引きにしたもの。
@@ -157,6 +157,12 @@ extension ControlWireTests {
       RequiredParam(method: "add_board_widget", key: "kind", code: -32602),
       RequiredParam(method: "remove_board_widget", key: "workspaceId", code: -32602),
       RequiredParam(method: "remove_board_widget", key: "kind", code: -32602),
+      RequiredParam(method: "harness_plugin_set", key: "plugin", code: -32602),
+      RequiredParam(method: "harness_plugin_set", key: "enabled", code: -32602),
+      RequiredParam(method: "harness_plugin_set", key: "scope", code: -32602),
+      RequiredParam(method: "harness_priority_set", key: "chain", code: -32602),
+      RequiredParam(method: "harness_priority_set", key: "scope", code: -32602),
+      RequiredParam(method: "harness_trust_revoke", key: "path", code: -32602),
     ]
   }
 
