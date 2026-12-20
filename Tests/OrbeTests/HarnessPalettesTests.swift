@@ -147,6 +147,22 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     XCTAssertEqual(dismissed, 1)
   }
 
+  /// セッション一覧の行は深さ 4 までインデントを深め、それより深い行は 4 段で頭打ちにして役割名とモデルの幅を残す。
+  func testSessionRowIndentStopsDeepeningBeyondFourLevels() {
+    func rowWidth(depth: Int) -> CGFloat {
+      let row = HarnessSessionsPaletteModel.Row(
+        summary: HarnessStreamSessionSummary(
+          id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "kit:reviewer",
+          roleSource: .user, model: "m", state: .idle, isConnected: true),
+        depth: depth, inquiryCount: 0, isCurrent: false)
+      let host = NSHostingView(rootView: HarnessSessionPaletteRowView(row: row))
+      host.layoutSubtreeIfNeeded()
+      return host.fittingSize.width
+    }
+    XCTAssertGreaterThan(rowWidth(depth: 4), rowWidth(depth: 3), "深さ 4 まではインデントが深まる")
+    XCTAssertEqual(rowWidth(depth: HarnessSession.maxNestingDepth), rowWidth(depth: 4))
+  }
+
   /// `sessions` ポップオーバーは `s1` 根 DFS 先行順（同一親兄弟 `seq` 昇順・孤立末尾 `seq` 昇順・
   /// 論理深さ）で並び、待ち件数・初期選択・ライブ更新時の ID 錨＆`.pointer` 維持・
   /// 錨消失時の直前位置クランプ・閲覧切替を守る。
@@ -188,9 +204,6 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     XCTAssertEqual(
       palette.rows.map(\.depth), [0, 1, 2, 3, 4, 5, 1, 0, 0],
       "親子関係と一致する論理深さになる")
-    XCTAssertEqual(
-      palette.rows.map { min($0.depth, HarnessSessionPaletteRowView.maxVisualIndentDepth) },
-      [0, 1, 2, 3, 4, 4, 1, 0, 0], "視覚インデントは 4 段で頭打ちにする")
     XCTAssertEqual(palette.rows[2].inquiryCount, 2)
     XCTAssertTrue(palette.rows[2].isCurrent)
     XCTAssertEqual(palette.selectedId, "s5", "初期選択は現在閲覧中セッション s5")
