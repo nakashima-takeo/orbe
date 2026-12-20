@@ -61,13 +61,10 @@ struct HarnessRepositoryTrustModel: Equatable {
     state = Self.state(target: target, config: config)
 
     var builder = HarnessExtensionPreviewBuilder()
-    let conflicted = Set(
-      view.plugins.flatMap(\.mcpServers).filter(\.isConflicted).map(\.server.name)
-        + (view.repositoryStandalone?.mcpServers.filter(\.isConflicted).map(\.server.name) ?? []))
     let repositoryPlugins =
       target == nil ? [] : view.plugins.filter { $0.plugin.source == .repository }
     plugins = builder.section(repositoryPlugins) { builder, entry in
-      Self.pluginCard(entry, conflicted: conflicted, builder: &builder)
+      Self.pluginCard(entry, builder: &builder)
     }
     standalone =
       view.repositoryStandalone.map {
@@ -89,14 +86,15 @@ struct HarnessRepositoryTrustModel: Equatable {
   }
 
   private static func pluginCard(
-    _ entry: HarnessExtensionPluginEntry, conflicted: Set<String>,
-    builder: inout HarnessExtensionPreviewBuilder
+    _ entry: HarnessExtensionPluginEntry, builder: inout HarnessExtensionPreviewBuilder
   ) -> PluginCard {
     let plugin = entry.plugin
+    let conflicted = Set(entry.mcpServers.filter(\.isConflicted).map(\.server.name))
     return PluginCard(
       name: builder.text(plugin.name, .identifier),
       meta: builder.manifest(plugin.manifest),
-      replacesUser: entry.overrideStatus == .overridesUser,
+      replacesUser: entry.overrideStatus == .overridesUser
+        || entry.overrideStatus == .overrideCandidate,
       isInvalid: plugin.validity == .invalid,
       diagnostics: builder.diagnostics(plugin.diagnostics),
       items: plugin.package.map { builder.package($0, conflictedServers: conflicted) })
