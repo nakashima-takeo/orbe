@@ -325,7 +325,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     model.selectTarget(.role(emptyRoleId))
     XCTAssertNil(model.preview.roleUnavailableReason, "前提: 有効役割として解決される")
     XCTAssertFalse(model.preview.sections.contains { $0.kind == .roleBody(emptyRoleId) })
-    XCTAssertFalse(model.hasAppliedRoleBody, "指示が空の有効役割は役割本文なしと判定する")
+    XCTAssertFalse(model.hasAppliedRoleBody, "指示が空の有効役割は役割の指示なしと判定する")
 
     // U+200B のみの本文は正規化後も空にならず出力されるため hasAppliedRoleBody == true。
     let zwspRoleId = HarnessRoleIdentity(name: "zwsp-body", source: .user)
@@ -333,6 +333,6 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let zwspSection = try XCTUnwrap(
       model.preview.sections.first { $0.kind == .roleBody(zwspRoleId) })
     XCTAssertEqual(zwspSection.body, "\u{200B}")
-    XCTAssertTrue(model.hasAppliedRoleBody, "U+200B のみの本文も出力されるため役割本文ありと判定する")
+    XCTAssertTrue(model.hasAppliedRoleBody, "U+200B のみの指示も出力されるため役割の指示ありと判定する")
   }
 }

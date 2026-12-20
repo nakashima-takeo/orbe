@@ -179,9 +179,11 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertFalse(texts.contains("Applied (1 chars)"), "1 文字指示で複数形 chars を出さない")
     XCTAssertTrue(texts.contains("Applied (5 chars)"), "複数文字指示は複数形 chars を表示")
     XCTAssertTrue(
-      texts.contains { $0.contains("No role body") }, "空本文役割では No role body を表示（実際: \(texts)）")
+      texts.contains { $0.contains("No role instructions") },
+      "指示が空の役割では No role instructions を表示（実際: \(texts)）")
     XCTAssertFalse(
-      texts.contains { $0.contains("Role body included") }, "空本文役割で Role body included を出さない")
+      texts.contains { $0.contains("Role instructions included") },
+      "指示が空の役割で Role instructions included を出さない")
     XCTAssertEqual(
       en.plural(
         1, one: .settingsHarnessPreviewCharCountOne, other: .settingsHarnessPreviewCharCountOther),
