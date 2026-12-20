@@ -117,7 +117,7 @@ extension HarnessExtensionPackageReader {
     }
   }
 
-  /// リポジトリ層ではシンボリックリンクを不正候補として露出し、信頼済み時の同名ユーザー定義への暗黙の切替を防ぐ。
+  /// リポジトリ層ではシンボリックリンクを不正候補として露出し、信頼済み時の同名ユーザー層プラグインへの暗黙の切替を防ぐ。
   private func classifySymlink(name: String, bytes: [UInt8], kind: ContainerKind) -> Candidate? {
     if source == .repository {
       guard kind == .plugins || Self.isValidEntryName(name, kind: kind) else { return nil }

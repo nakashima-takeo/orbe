@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 /// 優先順 1 本（全体または役割 × グローバルまたはこの workspace）の編集。一覧の行・並べ替え・削除・上書きの
-/// 作成と解除・検索ピッカーでの追加と置換を持ち、全体のフォールバック面と役割の割り当て面が共用する。
+/// 作成と解除・検索ピッカーでの追加と置換を持つ。
 /// 書き込みは 1 操作ごとに設定 DB へ即時保存する。
 @MainActor
 final class HarnessFallbackChainEditor {
@@ -17,7 +17,7 @@ final class HarnessFallbackChainEditor {
   /// 切替条件（退避しきい値・従量課金枠）を読む実効設定。
   private let conditions: () -> EffectiveSettings
 
-  /// 保存先のスコープ。全体はパレットのスコープ、役割は面のセグメントに従う。
+  /// 保存先のスコープ。全体はパレットのスコープに従う。
   var scope: SettingsScope = .global {
     didSet {
       guard scope != oldValue else { return }
