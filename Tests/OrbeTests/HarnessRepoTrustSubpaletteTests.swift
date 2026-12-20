@@ -119,6 +119,47 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(model.containsHiddenCharacters, "表示しなかった 51 件目の不可視文字も警告する")
   }
 
+  /// 未信頼でも、ユーザー層と同名のプラグインには、信頼するとユーザー層を置き換えることを示し、
+  /// 同名の無いプラグインには示さない。
+  func testUntrustedSameNamePluginShowsReplacesUser() throws {
+    let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
+      try Fixture.write(
+        #"{"name": "kit"}"#, to: userRoot.appendingPathComponent("plugins/kit/plugin.json"))
+      try Fixture.write(
+        #"{"name": "kit"}"#, to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
+      try Fixture.write(
+        #"{"name": "lint"}"#, to: orbe.appendingPathComponent("plugins/lint/plugin.json"))
+    }
+    defer { env.store.close() }
+    let model = try controller(env).model
+    XCTAssertEqual(model.state, .untrusted)
+    let replaces = Dictionary(
+      uniqueKeysWithValues: model.plugins.items.map { ($0.name.text, $0.replacesUser) })
+    XCTAssertEqual(replaces, ["kit": true, "lint": false])
+  }
+
+  /// ユーザー層どうしの MCP サーバー名の衝突があっても、同名のサーバーを持つだけの未信頼リポジトリのプラグインには
+  /// 衝突中の印を付けない。
+  func testUserLayerCollisionDoesNotMarkUntrustedRepositoryPlugin() throws {
+    let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
+      for name in ["alpha", "beta"] {
+        try Fixture.mcp(
+          in: userRoot.appendingPathComponent("plugins/\(name)"),
+          #"{"mcpServers": {"search": {"command": "\#(name)"}}}"#)
+      }
+      try Fixture.mcp(
+        in: orbe.appendingPathComponent("plugins/remote"),
+        #"{"mcpServers": {"search": {"command": "remote"}}}"#)
+    }
+    defer { env.store.close() }
+    let model = try controller(env).model
+    XCTAssertEqual(model.state, .untrusted)
+    let card = try XCTUnwrap(model.plugins.items.first { $0.name.text == "remote" })
+    let servers = try XCTUnwrap(card.items).mcpServers.items
+    XCTAssertEqual(servers.map(\.name.text), ["search"])
+    XCTAssertEqual(servers.map(\.isConflicted), [false])
+  }
+
   /// 対象リポジトリを解決できない開封では、信頼の付与も取消も受け付けない。
   func testUnresolvedTargetRejectsTrustOperations() throws {
     let env = try HarnessPluginsTestEnv.make(resolvesTarget: false)
