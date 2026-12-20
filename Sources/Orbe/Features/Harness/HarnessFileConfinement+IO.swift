@@ -99,7 +99,6 @@ extension HarnessFileConfinement {
     defer { close(boundaryFd) }
     let resolved = try resolveBeneath(
       boundaryFd: boundaryFd,
-      startRelativeDir: [],
       target: relativePath,
       exactCase: exactCase
     )

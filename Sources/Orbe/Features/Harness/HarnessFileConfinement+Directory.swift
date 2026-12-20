@@ -1,14 +1,6 @@
 import Darwin
 import Foundation
 
-extension HarnessFileConfinement.ResolvedTarget {
-  var stat: Darwin.stat {
-    switch self {
-    case .regularFile(_, _, let st), .directory(_, _, let st): st
-    }
-  }
-}
-
 extension HarnessFileConfinement {
   private enum EntryNameLookup {
     case exact([UInt8])

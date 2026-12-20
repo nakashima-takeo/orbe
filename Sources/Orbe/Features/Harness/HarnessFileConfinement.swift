@@ -46,13 +46,6 @@ enum HarnessFileConfinement {
   enum ResolvedTarget {
     case regularFile(fd: Int32, fileId: HarnessPOSIXFileID, stat: stat)
     case directory(fd: Int32, fileId: HarnessPOSIXFileID, stat: stat)
-
-    func closeFd() {
-      switch self {
-      case .regularFile(let fd, _, _), .directory(let fd, _, _):
-        close(fd)
-      }
-    }
   }
 
   struct ConfinedFileResult: Equatable, Sendable {
@@ -65,18 +58,16 @@ extension HarnessFileConfinement {
   /// `..` の事前畳み込みを行わず、開いた実ディレクトリ FD スタック上で左から 1 成分ずつ symlink を展開する。
   static func resolveBeneath(
     boundaryFd: Int32,
-    startRelativeDir: [String],
     target: String,
-    exactCase: Bool = false,
-    initialHops: Int = 0
+    exactCase: Bool = false
   ) throws -> ResolvedTarget {
     try validateRelativeTargetString(target)
-    var dirStack = try openInitialDirectoryStack(boundaryFd: boundaryFd, relative: startRelativeDir)
+    var dirStack = [boundaryFd]
     defer {
       for fd in dirStack.dropFirst() { close(fd) }
     }
 
-    var state = try ResolutionState(target: target, initialHops: initialHops)
+    var state = try ResolutionState(target: target)
     while let comp = state.queue.popLast() {
       if let finalTarget = try stepResolution(
         component: comp, exactCase: exactCase, dirStack: &dirStack, state: &state)
@@ -93,7 +84,7 @@ extension HarnessFileConfinement {
     var hops: Int
     var totalExpanded: Int
 
-    init(target: String, initialHops: Int) throws {
+    init(target: String) throws {
       let utf8 = target.utf8
       let rawParts = utf8.split(separator: 0x2F, omittingEmptySubsequences: false)
       guard rawParts.count <= Limits.maxSymlinkExpandedComponents else {
@@ -101,7 +92,7 @@ extension HarnessFileConfinement {
       }
       self.queue = try Self.decodeReversedComponents(rawParts)
       self.mustBeDirectory = utf8.last == 0x2F
-      self.hops = initialHops
+      self.hops = 0
       self.totalExpanded = rawParts.count
     }
 
@@ -174,27 +165,6 @@ extension HarnessFileConfinement {
       return nil
     }
     return try openFinalTarget(dirFd: currentFd, name: component, stat: st)
-  }
-
-  private static func openInitialDirectoryStack(
-    boundaryFd: Int32, relative: [String]
-  ) throws -> [Int32] {
-    var stack = [boundaryFd]
-    do {
-      for component in relative {
-        guard stack.count < Limits.maxDirectoryStackDepth else { throw Failure.symlinkLoop }
-        let currentFd = stack[stack.count - 1]
-        var st = stat()
-        guard fstatat(currentFd, component, &st, AT_SYMLINK_NOFOLLOW) == 0,
-          (st.st_mode & S_IFMT) == S_IFDIR
-        else { throw Failure.unreadable }
-        stack.append(try openVerifiedDirectory(dirFd: currentFd, name: component, expected: st))
-      }
-      return stack
-    } catch {
-      for fd in stack.dropFirst() { close(fd) }
-      throw error
-    }
   }
 
   private static func openFinalTarget(

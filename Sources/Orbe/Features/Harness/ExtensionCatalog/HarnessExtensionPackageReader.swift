@@ -151,7 +151,7 @@ struct HarnessExtensionPackageReader {
     let resolved: HarnessFileConfinement.ResolvedTarget
     do {
       resolved = try HarnessFileConfinement.resolveBeneath(
-        boundaryFd: fd, startRelativeDir: [], target: relativePath, exactCase: true)
+        boundaryFd: fd, target: relativePath, exactCase: true)
     } catch HarnessFileConfinement.Failure.notFound {
       return nil
     }
