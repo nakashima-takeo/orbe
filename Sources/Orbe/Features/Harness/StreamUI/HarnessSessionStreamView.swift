@@ -2,68 +2,88 @@ import SwiftUI
 
 /// 1 セッション分の履歴と進行中出力を独立描画するビュー（パンくず・バナー・入力欄に非依存）。
 struct HarnessSessionStreamView: View {
+  /// 末尾固定アンカーの ID。すべての下端追従・`↓ 最新へ` ジャンプの共通ターゲット。
+  static let bottomAnchorId = "__harness_stream_bottom_anchor__"
+
   let data: HarnessSessionStreamData
+  let liveStream: HarnessStreamModel
 
   var body: some View {
-    HarnessSessionScrollContentView(data: data)
+    HarnessSessionScrollContentView(data: data, liveStream: liveStream)
       .id(data.sessionId)
   }
 }
 
 private struct HarnessSessionScrollContentView: View {
   let data: HarnessSessionStreamData
+  let liveStream: HarnessStreamModel
 
   @Environment(\.localization) private var localization
-  @Environment(\.chromeFontResolver) private var fontResolver
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var isUserScrolling = false
-  /// 下端到達の最新実測値。`onScrollGeometryChange` は同一更新内で判定が往復すると先の変化しか
-  /// action へ届けないため、変換時に毎回更新し、action では引数ではなくこの値を通知する。
+  /// 下端到達の最新実測値と、明示的な下端追従直後の次描画確定調停。
   @State private var bottomReach = BottomReachLatch()
 
   var body: some View {
     ScrollViewReader { proxy in
       ScrollView(.vertical) {
-        LazyVStack(alignment: .leading, spacing: 0) {
-          if let meta = data.meta {
-            metaLineView(meta)
-          }
-          if data.items.isEmpty {
-            if data.showsEmptyPlaceholder {
-              Text(localization.string(.harnessStreamEmpty))
-                .font(Font.theme.harnessStateBody)
-                .foregroundStyle(Color.theme.textMuted)
-                .padding(.top, Theme.Space.step)
-            }
-          } else {
-            let firstId = data.items.first?.id
-            let afterHandoff = Self.idsFollowingHandoff(data.items)
-            ForEach(data.items) { item in
-              itemView(
-                item, isFirst: item.id == firstId || afterHandoff.contains(item.id),
-                showsStreamingCaret: item.id == data.streamingCaretItemId
-              )
-              .id(item.id)
-              .onScrollVisibilityChange(threshold: 0.01) { visible in
-                data.onItemVisibilityChange(item.id, visible)
+        VStack(alignment: .leading, spacing: 0) {
+          LazyVStack(alignment: .leading, spacing: 0) {
+            if data.items.isEmpty {
+              if data.showsEmptyPlaceholder {
+                Text(localization.string(.harnessStreamEmpty))
+                  .font(Font.theme.harnessStateBody)
+                  .foregroundStyle(Color.theme.textMuted)
+                  .padding(.top, Theme.Space.step)
               }
-              .onDisappear {
-                data.onItemVisibilityChange(item.id, false)
+            } else {
+              let firstId = data.items.first?.id
+              let afterHandoff = Self.idsFollowingHandoff(data.items)
+              ForEach(data.items) { item in
+                itemView(
+                  item, isFirst: item.id == firstId || afterHandoff.contains(item.id),
+                  showsStreamingCaret: item.id == data.streamingCaretItemId
+                )
+                .id(item.id)
+                .onScrollVisibilityChange(threshold: 0.01) { visible in
+                  data.onItemVisibilityChange(item.id, visible)
+                }
+                .onDisappear {
+                  data.onItemVisibilityChange(item.id, false)
+                }
               }
             }
           }
+          HarnessStreamLiveInlineView(
+            stream: liveStream,
+            onAppearHeightGrow: {
+              guard !isUserScrolling, data.isPinnedToBottom() else { return }
+              followBottomAnchor(proxy)
+            }
+          )
+          Color.clear
+            .frame(height: Theme.Layout.harnessStreamPadBottom)
+            .id(HarnessSessionStreamView.bottomAnchorId)
         }
         .padding(.horizontal, Theme.Layout.harnessStreamPadX)
         .padding(.top, Theme.Layout.harnessStreamPadTop)
-        .padding(.bottom, Theme.Layout.harnessStreamPadBottom)
         .frame(maxWidth: Theme.Layout.harnessStreamMaxWidth, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .top)
+      }
+      .onAppear {
+        bottomReach.isDisposed = false
+      }
+      .onDisappear {
+        bottomReach.isDisposed = true
+        bottomReach.isSettlingBottomFollow = false
       }
       .onScrollPhaseChange { oldPhase, newPhase, context in
         let isUser = newPhase == .interacting || newPhase == .decelerating
         let wasUser = oldPhase == .interacting || oldPhase == .decelerating
         isUserScrolling = isUser
         if newPhase == .interacting {
+          bottomReach.isSettlingBottomFollow = false
+          bottomReach.settleGeneration &+= 1
           data.onUserScrollStart()
         }
         if isUser, !Self.isAtBottom(context.geometry) {
@@ -78,14 +98,30 @@ private struct HarnessSessionScrollContentView: View {
         bottomReach.latest = atBottom
         return atBottom
       } action: { _, pinned in
-        data.onNearBottomChange(bottomReach.latest)
+        let latest = bottomReach.latest
+        if latest {
+          bottomReach.isSettlingBottomFollow = false
+          bottomReach.settleGeneration &+= 1
+          data.onNearBottomChange(true)
+        } else {
+          let hasPendingNonAnimatedBottomRequest =
+            data.scrollRequest?.targetId == HarnessSessionStreamView.bottomAnchorId
+            && data.scrollRequest?.animated == false
+          if isUserScrolling
+            || (!bottomReach.isSettlingBottomFollow && !hasPendingNonAnimatedBottomRequest)
+          {
+            data.onNearBottomChange(false)
+          }
+        }
         if isUserScrolling, !pinned {
           data.onBottomPinChange(false)
         }
       }
       .onChange(of: data.scrollRequest, initial: true) { _, request in
         guard let request else { return }
-        if !request.animated || reduceMotion {
+        if request.targetId == HarnessSessionStreamView.bottomAnchorId, !request.animated {
+          followBottomAnchor(proxy)
+        } else if !request.animated || reduceMotion {
           proxy.scrollTo(request.targetId, anchor: request.anchor)
         } else {
           withAnimation(.easeOut(duration: Theme.Motion.base)) {
@@ -94,6 +130,23 @@ private struct HarnessSessionScrollContentView: View {
         }
         data.onConsumeScrollRequest(request.serial)
       }
+    }
+  }
+
+  /// 明示的な非アニメーション下端追従。レイアウト伸長による一時的な `atBottom = false` を
+  /// 次ランループ描画後まで保留し、最下部へ追従済みなら離脱誤判定（チラつき）を出さない。
+  private func followBottomAnchor(_ proxy: ScrollViewProxy) {
+    bottomReach.isSettlingBottomFollow = true
+    bottomReach.settleGeneration &+= 1
+    let generation = bottomReach.settleGeneration
+    proxy.scrollTo(HarnessSessionStreamView.bottomAnchorId, anchor: .bottom)
+    DispatchQueue.main.async {
+      guard !bottomReach.isDisposed,
+        bottomReach.settleGeneration == generation,
+        bottomReach.isSettlingBottomFollow
+      else { return }
+      bottomReach.isSettlingBottomFollow = false
+      data.onNearBottomChange(bottomReach.latest)
     }
   }
 
@@ -109,28 +162,6 @@ private struct HarnessSessionScrollContentView: View {
   private static func isAtBottom(_ geometry: ScrollGeometry) -> Bool {
     (geometry.contentSize.height - geometry.visibleRect.maxY)
       <= Theme.Layout.harnessScrollBottomPinThreshold
-  }
-
-  private func metaLineView(_ meta: HarnessSessionMeta) -> some View {
-    let idPart = meta.role.map { "\(meta.sessionId) (\($0))" } ?? meta.sessionId
-    return HStack(spacing: Theme.Space.note) {
-      fontResolver.text(idPart, base: Theme.Typography.harnessMeta)
-        .lineLimit(1)
-        .layoutPriority(1)
-      Text(verbatim: "·").fixedSize()
-      HarnessModelPairView(
-        parts: .modelPair(kind: meta.kind, model: meta.model), font: Theme.Typography.harnessMeta,
-        modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)
-      if !meta.repoName.isEmpty {
-        Text(verbatim: "· \(meta.repoName)")
-          .lineLimit(1)
-          .fixedSize()
-      }
-    }
-    .font(Font.theme.harnessMeta)
-    .foregroundStyle(Color.theme.harnessTextSubtle)
-    .textSelection(.enabled)
-    .padding(.bottom, Theme.Layout.harnessMetaBottomGap)
   }
 
   @ViewBuilder
@@ -230,7 +261,7 @@ struct HarnessUserTurnCardView: View {
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessUserCardRadius)
     let active = activeHighlight
-    return HStack(alignment: .firstTextBaseline, spacing: Theme.Space.step) {
+    return HStack(alignment: .firstTextBaseline, spacing: Theme.Layout.harnessUserCardGap) {
       Text(verbatim: "❯")
         .font(Font.theme.harnessUserPrompt)
         .foregroundStyle(Color.theme.accentBright)
@@ -335,7 +366,10 @@ struct HarnessUserTurnCardView: View {
   }
 }
 
-/// 下端到達の最新実測値の保持先（描画更新を起こさない参照型）。
+/// 下端到達の最新実測値と明示的追従の保留状態（描画更新を起こさない参照型）。
 private final class BottomReachLatch {
   var latest = false
+  var isSettlingBottomFollow = false
+  var settleGeneration: UInt64 = 0
+  var isDisposed = false
 }

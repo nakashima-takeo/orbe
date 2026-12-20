@@ -54,8 +54,9 @@ extension HarnessLiveStateTests {
               sessionId: "s5", phase: .connecting, tool: nil, turnStartedAt: t1),
           ],
           displayedThoughtExcerpt: nil))
-      XCTAssertEqual(withBg.mode, .hidden, "\(label): 確認待ち中は裏稼働セッションがあってもライブ帯を出さない")
-      XCTAssertFalse(withBg.showsStrip)
+      XCTAssertEqual(withBg.mode, .hidden, "\(label): 確認待ち中は裏稼働セッションがあっても進行中表示を出さない")
+      XCTAssertFalse(withBg.showsInline)
+      XCTAssertFalse(withBg.isBackgroundWorking)
       XCTAssertEqual(
         withBg.displayedPhase, .waitingChild, "\(label): displayedPhase は独立導出")
     }
@@ -207,7 +208,7 @@ extension HarnessLiveStateTests {
   }
 
   /// 全 10 状態のセッションに対して、ツールバーの `workingSessionIds`（稼働系 4 状態のみ `seq` 昇順）・
-  /// ログ行のセッションドット（`agentStarted` の状態分類）・プレビューの進捗導出が一致することを守る。
+  /// 委譲ステップの静かな確定ドット（動的子状態へ依存しない）・プレビューの進捗導出が一致することを守る。
   func testStreamModelWorkingSessionIdsAndLogDotsMatchFourWorkingStates() {
     let sessions: [HarnessStreamSessionSummary] = [
       makeSummary(id: "s10", seq: 10, parentId: "s1", state: .idle),
@@ -235,11 +236,11 @@ extension HarnessLiveStateTests {
       pendingBySession: ["s2": [.thought(text: "\nプレビュー思考\n2行目")]])
 
     XCTAssertEqual(model.workingSessionIds, ["s1", "s2", "s3", "s4"])
-    let logDots = model.displayedItems.standaloneLogs.map(\.dot)
+    let stepDots = model.displayedItems.workGroups.first?.steps.map(\.log.dot) ?? []
     XCTAssertEqual(
-      logDots,
-      [.working, .working, .working, .waiting, .waiting, .done, .warning, .failure, .idle],
-      "ログ行セッションドットが稼働 4 状態・入力待ち 2 状態・完了・中断（警告）・失敗・休止と一致する")
+      stepDots,
+      Array(repeating: .done, count: 9),
+      "委譲ステップは動的な子セッション状態へ依存せず静かな確定ドット（.done）で揃う")
 
     // プレビューは pending から思考フェーズと抜粋を導出する。
     model.inspectSession("s2")

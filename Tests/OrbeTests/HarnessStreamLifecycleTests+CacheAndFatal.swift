@@ -262,7 +262,6 @@ extension HarnessStreamLifecycleTests {
     model.reloadAll()
     XCTAssertFalse(model.isLive, "閉鎖済みタブの reloadAll() で非ライブ化する")
     XCTAssertTrue(model.displayedItems.isEmpty, "閉鎖済みタブの reloadAll() で表示列をクリアする")
-    XCTAssertNil(model.displayedSessionMeta)
     XCTAssertTrue(model.breadcrumbs.isEmpty)
   }
 

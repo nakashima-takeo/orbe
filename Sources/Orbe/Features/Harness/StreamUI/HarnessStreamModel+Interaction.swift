@@ -95,11 +95,11 @@ extension HarnessStreamModel {
     actions.onStreamStateChanged()
   }
 
-  func syncRuntimeSnapshot() {
+  func syncRuntimeSnapshot(allowsLiveAppearAutoScroll: Bool = true) {
     let before = captureRuntimeSyncBefore()
     applyRuntimeFlagsAndChildModels()
     syncAllLiveProgress()
-    rebuildLiveActivity()
+    rebuildLiveActivity(allowsAutoScrollOnAppear: allowsLiveAppearAutoScroll)
     if screenMode.isStream {
       syncTurnSpine()
     }
@@ -342,13 +342,24 @@ extension HarnessStreamModel {
     focusCoordinator.requestComposerFocus(in: boundBody?.hostView)
   }
 
+  /// コンポーザー上段の `↓ 最新へ` ボタンから最下部アンカーへ移動し、下端ピンを再有効化する。
+  func jumpToBottom() {
+    guard case .stream = screenMode else { return }
+    let sid = activeDisplayedSessionId
+    let tracker = scrollTracker(for: sid)
+    tracker.isPinnedToBottom = true
+    tracker.lastJumpedTurnIndex = nil
+    requestScroll(
+      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: true, in: sid)
+    syncActiveTurnIndex()
+  }
+
   private func scrollToBottom(in sessionId: String) {
-    if let tailId = displayedItems.last?.id {
-      let tracker = scrollTracker(for: sessionId)
-      tracker.isPinnedToBottom = true
-      tracker.lastJumpedTurnIndex = nil
-      requestScroll(to: tailId, anchor: .bottom, animated: false, in: sessionId)
-      syncActiveTurnIndex()
-    }
+    let tracker = scrollTracker(for: sessionId)
+    tracker.isPinnedToBottom = true
+    tracker.lastJumpedTurnIndex = nil
+    requestScroll(
+      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: sessionId)
+    syncActiveTurnIndex()
   }
 }

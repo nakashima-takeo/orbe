@@ -31,10 +31,11 @@ extension HarnessStreamStateAndMappingTests {
         child: "s3", childKind: .codex, role: nil, roleSource: nil, skill: nil, group: nil,
         model: "gpt-5.4", assigned: true, autoFallbackDisabled: true))
 
-    let log = try unwrapLog(
-      HarnessStreamEntryMapper.mapCommitted([entry], context: context).items[0])
+    let log = try XCTUnwrap(
+      HarnessStreamEntryMapper.mapCommitted([entry], context: context).items.flattenedLogs.first)
 
     XCTAssertEqual(log.main, .raw("s3"))
+    XCTAssertEqual(log.verb, .key(.harnessLogVerbDelegate))
     XCTAssertEqual(log.modelPair, .modelPair(kind: .codex, model: "gpt-5.4"))
     XCTAssertEqual(
       detailLines(log).first,
@@ -51,10 +52,11 @@ extension HarnessStreamStateAndMappingTests {
         group: nil, model: nil, assigned: false))
     let resumed = HarnessEntry.agentResumed(child: "s2", childKind: .claude, group: nil)
 
-    let items = HarnessStreamEntryMapper.mapCommitted([started, resumed], context: context).items
-    for item in items {
-      let log = try unwrapLog(item)
-      XCTAssertEqual(log.main, .raw("s2  implementer"))
+    let logs = HarnessStreamEntryMapper.mapCommitted([started, resumed], context: context).items
+      .flattenedLogs
+    XCTAssertEqual(logs.count, 2)
+    for log in logs {
+      XCTAssertEqual(log.main, .raw("implementer"))
       XCTAssertEqual(log.modelPair, .modelPair(kind: .claude, model: nil))
       XCTAssertFalse(
         detailLines(log).contains { $0 == .formatString(.harnessLogDetailModel, "gpt-5.4") })

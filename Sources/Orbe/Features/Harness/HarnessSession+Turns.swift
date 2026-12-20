@@ -74,7 +74,9 @@ extension HarnessSession {
 
   var hasContinuousActivity: Bool {
     if isConnecting || turn != nil { return true }
-    if !stopped, opening || hasStartingInbox || recoveryWait != nil { return true }
+    if !stopped, opening || hasStartingInbox || hasPendingTurnContinuation || recoveryWait != nil {
+      return true
+    }
     return !waits.isEmpty && !waits.contains(where: Self.isUserWait) && !waits.contains(.parent)
   }
 

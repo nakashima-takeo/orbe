@@ -208,6 +208,11 @@ extension DesignGallerySnapshotTests {
         expanded.toggleLogExpanded(step.id)
       }
     }
+    if let delegated = expanded.displayedItems.workGroups.first(where: {
+      !$0.delegatedRoles.isEmpty
+    }) {
+      expanded.toggleLogExpanded(delegated.id)
+    }
     try writePNG(
       harnessStage(expanded), size: size, name: "harness_work_group_expanded.png", dir: dir)
   }

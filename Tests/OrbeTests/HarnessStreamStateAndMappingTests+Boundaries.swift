@@ -6,8 +6,9 @@ import XCTest
 /// ストリーム写像の破棄境界・展開ボディ上限・Bidi/ANSI 無害化・親側 `.childQuestion` 最新限定・
 /// 拒否理由／モデルフォールバック／英語単複／`.connecting` 非休止の境界を守る。
 extension HarnessStreamStateAndMappingTests {
-  /// `.groupHeld` は破棄境界（`.cancelled`・`.outcome(.cancelled)`・非ルート `.outcome(.failed)`）
-  /// および旧行・非ライブ時に `.idle` となり、同名組を再生成して完了しても旧世代を配送済み誤判定しない。
+  /// `.groupHeld` のドットは静かな確定表現（`.chevron`）で統一され、破棄境界
+  /// （`.cancelled`・`.outcome(.cancelled)`・非ルート `.outcome(.failed)`）を跨ぐ旧世代の参加行が
+  /// 同名組の再生成・配送で配送済みやライブ進捗へ誤判定されないことを守る。
   func testGroupHeldDiscardBoundariesAndSameNameRegeneration() throws {
     let sessions = [
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
@@ -18,25 +19,23 @@ extension HarnessStreamStateAndMappingTests {
       parentId: "s1", name: "g", isOpen: false, members: ["s3"], pendingMembers: ["s3"])
     let liveCtx = makeMapperContext(isRoot: true, sessions: sessions, activeGroups: [activeGroup])
 
-    // 1. 同一ライブ組の連続 groupHeld は最新行のみ .working、旧行は .idle。非ライブ時も .idle。
+    // 1. 同一ライブ組の連続 groupHeld も非ライブ時も静かな確定ドット（.chevron）へ統一される。
     let consecutive = HarnessStreamEntryMapper.mapCommitted(
       [
         .groupHeld(group: "g", waitingFor: .turnEnd),
         .groupHeld(group: "g", waitingFor: .sessions(["s3"])),
       ],
       context: liveCtx
-    ).items
-    XCTAssertEqual(try unwrapLog(consecutive[0]).dot, .idle, "旧 groupHeld は同時回転しない")
-    XCTAssertEqual(try unwrapLog(consecutive[1]).dot, .working, "最新ライブ groupHeld のみ working")
+    ).items.flattenedLogs
+    XCTAssertEqual(consecutive[0].dot, .chevron, "groupHeld は確定ログとして静かな chevron を使う")
+    XCTAssertEqual(consecutive[1].dot, .chevron, "最新ライブ groupHeld でも作業グループ内にスピナーを出さない")
 
     let nonLiveCtx = makeMapperContext(isRoot: true, sessions: sessions, activeGroups: [])
     let nonLiveHeld = HarnessStreamEntryMapper.mapCommitted(
       [.groupHeld(group: "g", waitingFor: .sessions(["s3"]))],
       context: nonLiveCtx
-    ).items
-    XCTAssertEqual(
-      try unwrapLog(nonLiveHeld[0]).dot, .idle,
-      "activeGroups が空の非ライブ時は単独最新 groupHeld でも .idle になる")
+    ).items.flattenedLogs
+    XCTAssertEqual(nonLiveHeld[0].dot, .chevron)
 
     // 2. .cancelled / .outcome(.cancelled) / 非ルート .outcome(.failed) は破棄境界となる。
     let discardCases: [(isRoot: Bool, boundary: HarnessEntry)] = [
@@ -52,16 +51,20 @@ extension HarnessStreamStateAndMappingTests {
     // 3. 単独弁別: 破棄境界なしでの children 非含有旧子、および members 含有＋破棄境界後の旧行。
     try assertIsolatedGroupGenerationGuards(sessions: sessions)
 
-    // 4. 対照: ルート .outcome(.failed) は組を破棄しないため activeGroup の最新行は .working を保つ。
+    // 4. 対照: ルート .outcome(.failed) は組を破棄しないため activeGroup の参加行はライブ進捗を保つ。
     let rootBeforeFail = HarnessStreamEntryMapper.mapCommitted(
       [
-        .groupHeld(group: "g", waitingFor: .sessions(["s3"])),
+        .agentStarted(
+          .init(
+            child: "s3", childKind: .claude, role: "r2", roleSource: .user, skill: nil,
+            group: "g", model: nil, assigned: true)),
         .outcome(.failed(reason: "root boom", waits: [])),
       ],
       context: liveCtx
-    ).items
+    ).items.flattenedLogs
     XCTAssertEqual(
-      try unwrapLog(rootBeforeFail[0]).dot, .working,
+      rootBeforeFail[0].note,
+      .joined(separator: " · ", [.formatGroupProgress(.harnessLogNoteGroupProgress, "g", 0, 1)]),
       "ルート親の .outcome(.failed) は組を破棄しない")
   }
 
@@ -78,17 +81,17 @@ extension HarnessStreamStateAndMappingTests {
     let otherChildDelivered = HarnessStreamEntryMapper.mapCommitted(
       [startS2, .groupDelivered(group: "g", children: ["s3"])],
       context: nonLiveCtx
-    ).items
+    ).items.flattenedLogs
     XCTAssertEqual(
-      try unwrapLog(otherChildDelivered[0]).note,
+      otherChildDelivered[0].note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "g")]),
       "children に含まれない旧子は破棄境界なしでも配送済みにならない")
     let sameChildDelivered = HarnessStreamEntryMapper.mapCommitted(
       [startS2, .groupDelivered(group: "g", children: ["s2", "s3"])],
       context: nonLiveCtx
-    ).items
+    ).items.flattenedLogs
     XCTAssertEqual(
-      try unwrapLog(sameChildDelivered[0]).note,
+      sameChildDelivered[0].note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupDelivered, "g")]),
       "対照: children に含まれる子は配送済みになる")
 
@@ -99,14 +102,15 @@ extension HarnessStreamStateAndMappingTests {
     let afterDiscard = HarnessStreamEntryMapper.mapCommitted(
       [startS2, .cancelled(cause: .interrupt, waits: [])],
       context: s2LiveCtx
-    ).items
+    ).items.flattenedLogs
     XCTAssertEqual(
-      try unwrapLog(afterDiscard[0]).note,
+      afterDiscard[0].note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "g")]),
       "members に含まれていても破棄境界前の参加行はライブ進捗にならない")
-    let withoutDiscard = HarnessStreamEntryMapper.mapCommitted([startS2], context: s2LiveCtx).items
+    let withoutDiscard = HarnessStreamEntryMapper.mapCommitted([startS2], context: s2LiveCtx)
+      .items.flattenedLogs
     XCTAssertEqual(
-      try unwrapLog(withoutDiscard[0]).note,
+      withoutDiscard[0].note,
       .joined(separator: " · ", [.formatGroupProgress(.harnessLogNoteGroupProgress, "g", 0, 1)]),
       "対照: 破棄境界がなければ同一 activeGroup でライブ進捗になる")
   }
@@ -129,21 +133,21 @@ extension HarnessStreamStateAndMappingTests {
       .groupHeld(group: "g", waitingFor: .sessions(["s3"])),
       .groupDelivered(group: "g", children: ["s3"]),
     ]
-    let items = HarnessStreamEntryMapper.mapCommitted(entries, context: ctx).items
+    let logs = HarnessStreamEntryMapper.mapCommitted(entries, context: ctx).items.flattenedLogs
     XCTAssertEqual(
-      try unwrapLog(items[0]).note,
+      logs[0].note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "g")]),
       "破棄前の旧世代参加行は同名組の再配送で配送済みにならない")
-    XCTAssertEqual(try unwrapLog(items[1]).dot, .idle, "破棄前の groupHeld は idle に留まる")
-    XCTAssertEqual(try unwrapLog(items[4]).dot, .done, "再生成後の groupHeld は done になる")
+    XCTAssertEqual(logs[1].dot, .chevron, "破棄前の groupHeld は静かな確定ドット")
+    XCTAssertEqual(logs[4].dot, .chevron, "再生成後の groupHeld も静かな確定ドット")
 
     let preDiscardOnly = HarnessStreamEntryMapper.mapCommitted(
       [.groupHeld(group: "g", waitingFor: .sessions(["s2"])), boundary],
       context: ctx
-    ).items
+    ).items.flattenedLogs
     XCTAssertEqual(
-      try unwrapLog(preDiscardOnly[0]).dot, .idle,
-      "同名ライブ組があっても破棄境界より前の groupHeld はスピナーを再開しない")
+      preDiscardOnly[0].dot, .chevron,
+      "同名ライブ組があっても破棄境界より前の groupHeld はスピナーを出さない")
   }
 
   /// `BodyBuilder` の 16 ブロック／64 KiB／400 行上限と省略通知、および外部由来テキストの
@@ -244,12 +248,15 @@ extension HarnessStreamStateAndMappingTests {
     ]
     let dirtyItems = HarnessStreamEntryMapper.mapCommitted(dirtyEntries, context: ctx).items
     let connLog = try unwrapLog(dirtyItems[0])
-    let toolLog = try XCTUnwrap(try unwrapWorkGroup(dirtyItems[1]).steps.first?.log)
-    let agentLog = try unwrapLog(dirtyItems[2])
+    let group = try unwrapWorkGroup(dirtyItems[1])
+    XCTAssertEqual(dirtyItems.count, 2, ".connected は境界ログ、.tool・.agentStarted は 1 つの作業グループへ集約される")
+    XCTAssertEqual(group.steps.count, 2)
+    let toolLog = group.steps[0].log
+    let agentLog = group.steps[1].log
     let loc = LocalizationStore(language: .ja)
     XCTAssertEqual(connLog.main.resolve(with: loc), "acp 1 / mod")
     XCTAssertEqual(toolLog.main.resolve(with: loc), "edit  src/evil .swift")
-    XCTAssertEqual(agentLog.main.resolve(with: loc), "s2  r")
+    XCTAssertEqual(agentLog.main.resolve(with: loc), "r")
     XCTAssertEqual(agentLog.modelPair?.plainText, "opus-4-6 (claude)")
     XCTAssertEqual(
       agentLog.note,
@@ -277,27 +284,26 @@ extension HarnessStreamStateAndMappingTests {
     ]
     let ctx = makeMapperContext(sessions: sessions)
 
-    // 1. 親 .childQuestion は同一子の最新未回答のみ .waiting、後続 .agentResumed でクリアされる。
+    // 1. 親 .childQuestion は確定ステップとして静かなドット（.done）へ統一される。
     let twoQuestions = HarnessStreamEntryMapper.mapCommitted(
       [
         .delivered(items: [.init(kind: .childQuestion, summary: "s2 質問1", shown: "q1")]),
         .delivered(items: [.init(kind: .childQuestion, summary: "s2 質問2", shown: "q2")]),
       ], context: ctx
-    ).items
-    XCTAssertEqual(try unwrapLog(twoQuestions[0]).dot, .done, "過去の回答済み childQuestion は done")
-    XCTAssertEqual(try unwrapLog(twoQuestions[1]).dot, .waiting, "最新の未回答 childQuestion のみ waiting")
+    ).items.flattenedLogs
+    XCTAssertEqual(twoQuestions[0].dot, .done)
+    XCTAssertEqual(twoQuestions[1].dot, .done)
 
     let resumedClears = HarnessStreamEntryMapper.mapCommitted(
       [
         .delivered(items: [.init(kind: .childQuestion, summary: "s2 質問1", shown: "q1")]),
         .agentResumed(child: "s2", childKind: .claude, group: nil),
       ], context: ctx
-    ).items
-    XCTAssertEqual(
-      try unwrapLog(resumedClears[0]).dot, .done, "後続 .agentResumed がある childQuestion は done")
+    ).items.flattenedLogs
+    XCTAssertEqual(resumedClears[0].dot, .done)
 
     // 2. .roleSkillUnavailable はスキル利用不可、.roleUnavailable は役割利用不可、fallback current:nil は矢印なし。
-    let miscItems = HarnessStreamEntryMapper.mapCommitted(
+    let miscLogs = HarnessStreamEntryMapper.mapCommitted(
       [
         .toolRejected(tool: "Agent", error: "bad skill", reason: .roleSkillUnavailable),
         .toolRejected(tool: "Agent", error: "bad role", reason: .roleUnavailable),
@@ -309,17 +315,17 @@ extension HarnessStreamStateAndMappingTests {
           .init(kind: .childDone, summary: "s4（d）完了", shown: "ok"),
         ]),
       ], context: ctx
-    ).items
-    XCTAssertEqual(try unwrapLog(miscItems[0]).note, .key(.harnessLogRejectSkillUnavailable))
-    XCTAssertEqual(try unwrapLog(miscItems[1]).note, .key(.harnessLogRejectRoleUnavailable))
-    XCTAssertEqual(try unwrapLog(miscItems[2]).main, .raw("m-req"), "current == nil で末尾矢印を残さない")
-    XCTAssertEqual(try unwrapLog(miscItems[3]).main, .raw("m-req → m-cur"))
+    ).items.flattenedLogs
+    XCTAssertEqual(miscLogs[0].note, .key(.harnessLogRejectSkillUnavailable))
+    XCTAssertEqual(miscLogs[1].note, .key(.harnessLogRejectRoleUnavailable))
+    XCTAssertEqual(miscLogs[2].main, .raw("m-req"), "current == nil で末尾矢印を残さない")
+    XCTAssertEqual(miscLogs[3].main, .raw("m-req → m-cur"))
 
     // 3. .connecting は未接続でも非休止（isSuspended == false）。
     XCTAssertFalse(sessions[2].isSuspended, ".connecting は休止扱いにしない")
     XCTAssertTrue(sessions[3].isSuspended, "未接続の .done は休止扱い")
-    XCTAssertNil(try unwrapLog(miscItems[4]).note, ".connecting の子に休止注記を付けない")
-    XCTAssertEqual(try unwrapLog(miscItems[5]).note, .key(.harnessLogNoteSuspended))
+    XCTAssertNil(miscLogs[4].note, ".connecting の子に休止注記を付けない")
+    XCTAssertEqual(miscLogs[5].note, .key(.harnessLogNoteSuspended))
 
     // 4. 英語単複 5 キー（count == 1 vs 2）。
     assertEnglishPluralsForAllFiveKeys(context: ctx)
@@ -329,7 +335,7 @@ extension HarnessStreamStateAndMappingTests {
     let en = LocalizationStore(language: .en)
     let opt1 = [HarnessACPSelectOption(value: "m1", name: "M1")]
     let opt2 = opt1 + [HarnessACPSelectOption(value: "m2", name: "M2")]
-    let items = HarnessStreamEntryMapper.mapCommitted(
+    let logs = HarnessStreamEntryMapper.mapCommitted(
       [
         .model(.init(result: .listed, requested: nil, current: "m1", options: opt1, error: nil)),
         .model(.init(result: .listed, requested: nil, current: "m1", options: opt2, error: nil)),
@@ -338,13 +344,13 @@ extension HarnessStreamStateAndMappingTests {
         .cancelled(cause: .interrupt, waits: [.parent]),
         .cancelled(cause: .interrupt, waits: [.parent, .child("s2")]),
       ], context: context
-    ).items
-    XCTAssertEqual((try? unwrapLog(items[0]).note)?.resolve(with: en), "1 item")
-    XCTAssertEqual((try? unwrapLog(items[1]).note)?.resolve(with: en), "2 items")
-    XCTAssertEqual((try? unwrapLog(items[2]).note)?.resolve(with: en), "1 wait")
-    XCTAssertEqual((try? unwrapLog(items[3]).note)?.resolve(with: en), "2 waits")
-    XCTAssertEqual((try? unwrapLog(items[4]).note)?.resolve(with: en), "1 remaining wait")
-    XCTAssertEqual((try? unwrapLog(items[5]).note)?.resolve(with: en), "2 remaining waits")
+    ).items.flattenedLogs
+    XCTAssertEqual(logs[0].note?.resolve(with: en), "1 item")
+    XCTAssertEqual(logs[1].note?.resolve(with: en), "2 items")
+    XCTAssertEqual(logs[2].note?.resolve(with: en), "1 wait")
+    XCTAssertEqual(logs[3].note?.resolve(with: en), "2 waits")
+    XCTAssertEqual(logs[4].note?.resolve(with: en), "1 remaining wait")
+    XCTAssertEqual(logs[5].note?.resolve(with: en), "2 remaining waits")
     XCTAssertEqual(
       en.plural(1, one: .harnessDiffHunkSkippedOne, other: .harnessDiffHunkSkippedOther),
       "⋯ 1 line hidden")

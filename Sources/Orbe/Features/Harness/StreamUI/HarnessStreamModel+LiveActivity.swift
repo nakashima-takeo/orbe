@@ -187,7 +187,7 @@ extension HarnessStreamModel {
     rebuildLiveActivity()
   }
 
-  func rebuildLiveActivity() {
+  func rebuildLiveActivity(allowsAutoScrollOnAppear: Bool = true) {
     let sid = activeDisplayedSessionId
     let next = HarnessStreamLiveActivity.derive(
       .init(
@@ -202,7 +202,7 @@ extension HarnessStreamModel {
         connectingStartedAt: connectingStartedAt
       )
     )
-    applyLiveActivity(next)
+    applyLiveActivity(next, allowsAutoScrollOnAppear: allowsAutoScrollOnAppear)
   }
 
   func pendingEntries(for sessionId: String) -> [HarnessPendingEntry] {

@@ -82,15 +82,14 @@ final class HarnessStreamModel {
   private(set) var inquiryFocusRequest: HarnessInquiryFocusRequest?
   var sessionStates: [String: HarnessSessionViewState] = [:]
 
-  var displayedSessionMeta: HarnessSessionMeta?
-  /// 表示中セッションの単一表示列（確定末尾と進行中先頭を継ぎ合わせた唯一の表示状態）。
+  /// 表示中セッションの単一表示列（確定履歴と進行中回答を合成した唯一の表示状態）。
   var displayedItems: [HarnessStreamItem] = []
   var displayedTurnAnchorIDs: [String] = []
   var breadcrumbs: [HarnessBreadcrumbCrumb] = []
-  /// ライブ進捗の詳細。高頻度に変わるためライブキャップの末端だけが読む。
+  /// 進行中状態の詳細。高頻度に変わるためストリーム末尾行とコンポーザー上段行の末端だけが読む。
   private(set) var liveActivity: HarnessStreamLiveActivity = .hidden
-  /// ライブキャップと稼働中カード外枠を出すか（`liveActivity` から導く粗い真偽）。
-  private(set) var showsLiveStrip = false
+  /// コンポーザー上段へ静かな進行中 1 行（スクロール離脱時・裏稼働時）を出すか（粗い真偽）。
+  private(set) var showsComposerLiveStatus = false
   /// 表示中セッションが回答を生成中か（`liveActivity` から導く粗い真偽）。
   private(set) var isDisplayedStreaming = false
   /// 確認待ちの間に予約入力欄を展開しているか。問い合わせが無いときは常に `false`。
@@ -117,6 +116,8 @@ final class HarnessStreamModel {
   /// 進行中末尾の回答 ID（生成中キャレットの付与先）。
   @ObservationIgnored var streamingMessageItemId: String?
   @ObservationIgnored var serialCounter: UInt64 = 0
+  /// 同一セッション内でストリーム末尾進行中行が非表示→表示へ転じた瞬間を検知するための直前値。
+  @ObservationIgnored var lastLiveActivityShowsInline = false
   @ObservationIgnored var lastSyncedScreenMode: HarnessStreamScreenMode = .statePanel(.dormant)
   /// 直近の投影の終わりに上端バナーを出していたか（消える遷移で焦点を退避する判定に使う）。
   @ObservationIgnored var lastSyncedHadBanner = false
@@ -281,13 +282,13 @@ final class HarnessStreamModel {
     let sid = activeDisplayedSessionId
     return HarnessSessionStreamData(
       sessionId: sid,
-      meta: displayedSessionMeta,
       items: displayedItems,
       showsEmptyPlaceholder: !isFreshConnecting && !isFreshFailure && !hasRunningTurn,
       streamingCaretItemId: isDisplayedStreaming ? streamingMessageItemId : nil,
       isStaticPreview: previewNow != nil,
       turnSpine: turnSpine,
       scrollRequest: sessionStates[sid]?.scrollRequest,
+      isPinnedToBottom: { [weak self] in self?.scrollTracker(for: sid).isPinnedToBottom ?? false },
       isLogExpanded: { [weak self] logId in self?.isLogExpanded(logId, in: sid) ?? false },
       onToggleLog: { [weak self] logId in self?.toggleLogExpanded(logId, in: sid) },
       onOpenSession: { [weak self] targetId in self?.inspectSession(targetId) },
@@ -338,21 +339,6 @@ final class HarnessStreamModel {
     )
   }
 
-  /// ライブ進捗の単一更新口。詳細（`liveActivity`）と、外枠・キャップ有無の粗い真偽（`showsLiveStrip`）、
-  /// 生成中キャレット有無の粗い真偽（`isDisplayedStreaming`）を差分同期し、詳細だけが変わる更新で
-  /// 粗い真偽の購読者（カード外枠・ストリーム）を再評価させない。
-  func applyLiveActivity(_ next: HarnessStreamLiveActivity) {
-    if liveActivity != next {
-      liveActivity = next
-    }
-    if showsLiveStrip != next.showsStrip {
-      showsLiveStrip = next.showsStrip
-    }
-    if isDisplayedStreaming != next.isDisplayedStreaming {
-      isDisplayedStreaming = next.isDisplayedStreaming
-    }
-  }
-
   func updateComposerExpandedDuringInquiry(_ expanded: Bool) {
     if isComposerExpandedDuringInquiry != expanded {
       isComposerExpandedDuringInquiry = expanded
@@ -369,5 +355,40 @@ final class HarnessStreamModel {
     if displayedContextUsage != usage {
       displayedContextUsage = usage
     }
+  }
+}
+
+extension HarnessStreamModel {
+  /// 進行中状態の単一更新口。詳細（`liveActivity`）と粗い真偽（`showsComposerLiveStatus`・`isDisplayedStreaming`）を
+  /// 差分同期し、同一セッション内で末尾進行中行が非表示→表示へ転じたときだけ下端ピン追従を発行する。
+  func applyLiveActivity(
+    _ next: HarnessStreamLiveActivity,
+    allowsAutoScrollOnAppear: Bool = true
+  ) {
+    let wasShowingInline = lastLiveActivityShowsInline
+    lastLiveActivityShowsInline = next.showsInline
+    if liveActivity != next { liveActivity = next }
+    if isDisplayedStreaming != next.isDisplayedStreaming {
+      isDisplayedStreaming = next.isDisplayedStreaming
+    }
+    syncComposerLiveStatus()
+    if allowsAutoScrollOnAppear, !wasShowingInline, next.showsInline {
+      autoScrollToBottomIfPinned(in: activeDisplayedSessionId)
+    }
+  }
+
+  /// コンポーザー上段の静かな進行中 1 行の表示可否を単一経路で差分同期する。
+  func syncComposerLiveStatus() {
+    let next: Bool
+    if hasActiveInquiry {
+      next = false
+    } else if liveActivity.showsInline {
+      next = scrollTracker(for: activeDisplayedSessionId).isNearBottom == false
+    } else if liveActivity.isBackgroundWorking {
+      next = true
+    } else {
+      next = false
+    }
+    if showsComposerLiveStatus != next { showsComposerLiveStatus = next }
   }
 }

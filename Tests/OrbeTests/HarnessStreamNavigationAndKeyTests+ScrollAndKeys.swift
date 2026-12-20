@@ -32,9 +32,10 @@ extension HarnessStreamNavigationAndKeyTests {
     )
     XCTAssertTrue(model.scrollTracker(for: "s1").isPinnedToBottom, "既定は下端ピン有効")
 
-    // 1. ピン中の追記は animated: false のワンショット要求を発行し、consumeScrollRequest で消える。
+    // 1. ピン中の追記は animated: false のワンショット要求を末尾固定アンカーへ発行し、consumeScrollRequest で消える。
     model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
     let autoReq = try XCTUnwrap(model.sessionStates["s1"]?.scrollRequest)
+    XCTAssertEqual(autoReq.targetId, HarnessSessionStreamView.bottomAnchorId)
     XCTAssertEqual(autoReq.anchor, .bottom)
     XCTAssertFalse(autoReq.animated, "自動追従は即時スクロール（animated: false）")
     model.consumeScrollRequest(serial: autoReq.serial &+ 99, in: "s1")
@@ -67,6 +68,17 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertNotNil(model.sessionStates["s1"]?.scrollRequest)
     model.markUserScrollStarted(in: "s1")
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "手動スクロール開始で要求をクリア")
+
+    // 5. jumpToBottom() は animated: true で末尾固定アンカーへ移動し下端ピンへ復帰する。
+    model.jumpTurn(.previous)
+    XCTAssertFalse(model.scrollTracker(for: "s1").isPinnedToBottom)
+    model.jumpToBottom()
+    let bottomReq = try XCTUnwrap(model.sessionStates["s1"]?.scrollRequest)
+    XCTAssertEqual(bottomReq.targetId, HarnessSessionStreamView.bottomAnchorId)
+    XCTAssertEqual(bottomReq.anchor, .bottom)
+    XCTAssertTrue(bottomReq.animated, "最新へボタンは animated: true")
+    XCTAssertTrue(model.scrollTracker(for: "s1").isPinnedToBottom)
+    XCTAssertNil(model.scrollTracker(for: "s1").lastJumpedTurnIndex)
   }
 
   /// 実 `HarnessHub` への `submitComposer()`（`scrollToBottom`）で下端ピン復帰と
@@ -102,7 +114,7 @@ extension HarnessStreamNavigationAndKeyTests {
       contentRect: NSRect(x: 0, y: 0, width: 640, height: 320),
       styleMask: [.borderless], backing: .buffered, defer: false)
     let hosting = NSHostingView(
-      rootView: HarnessSessionStreamView(data: model.makeSessionStreamData())
+      rootView: HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
         .frame(width: 640, height: 320)
         .environment(\.localization, LocalizationStore(language: .ja))
         .environment(\.chromeFontResolver, ChromeFontResolver())
@@ -171,12 +183,12 @@ extension HarnessStreamNavigationAndKeyTests {
     scrollView: NSScrollView,
     window: NSWindow
   ) throws {
-    let tailId = try XCTUnwrap(model.displayedItems.last?.id)
-    model.requestScroll(to: tailId, anchor: .bottom, animated: false, in: "s1")
+    scrollManuallyToBottom(scrollView: scrollView, window: window)
+    let tracker = model.scrollTracker(for: "s1")
     pumpMain(
       until: {
         window.contentView?.layoutSubtreeIfNeeded()
-        return model.sessionStates["s1"]?.scrollRequest == nil && self.isAtBottom(scrollView)
+        return tracker.isPinnedToBottom && self.isAtBottom(scrollView)
       },
       timeout: Support.timeout, "初期下端ピンが成立する")
   }
@@ -243,8 +255,8 @@ extension HarnessStreamNavigationAndKeyTests {
     let (window, scrollView) = try mountStreamScrollWindow(model: model)
     defer { window.contentView = nil }
 
-    let tailId = try XCTUnwrap(model.displayedItems.last?.id)
-    model.requestScroll(to: tailId, anchor: .bottom, animated: false, in: "s1")
+    model.requestScroll(
+      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
     pumpMain(
       until: {
         window.contentView?.layoutSubtreeIfNeeded()
@@ -295,7 +307,7 @@ extension HarnessStreamNavigationAndKeyTests {
     return (window, try XCTUnwrap(findScrollView(in: hosting)))
   }
 
-  private func makeScrollBoundaryEntries(messageCount: Int) -> [HarnessEntry] {
+  func makeScrollBoundaryEntries(messageCount: Int) -> [HarnessEntry] {
     [.delivered(items: [HarnessDeliveredItem(kind: .human, summary: "t0", shown: "ターン0")])]
       + (0..<messageCount).map {
         HarnessEntry.message(text: "メッセージ \($0): 高さを稼ぐための本文テキスト")
@@ -310,13 +322,13 @@ extension HarnessStreamNavigationAndKeyTests {
     return nil
   }
 
-  private func isAtBottom(_ scrollView: NSScrollView) -> Bool {
+  func isAtBottom(_ scrollView: NSScrollView) -> Bool {
     guard let doc = scrollView.documentView else { return false }
     return (doc.bounds.height - scrollView.documentVisibleRect.maxY)
       <= Theme.Layout.harnessScrollBottomPinThreshold
   }
 
-  private func sendTrackpadScroll(to scrollView: NSScrollView, dy: Int32, phase: NSEvent.Phase) {
+  func sendTrackpadScroll(to scrollView: NSScrollView, dy: Int32, phase: NSEvent.Phase) {
     guard
       let cgEvent = CGEvent(
         scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0,
@@ -381,13 +393,5 @@ extension HarnessStreamNavigationAndKeyTests {
     ] {
       XCTAssertNil(HarnessStreamKeyAction.dockKey(for: rejected), "対象外・修飾付きキーは dockKey nil")
     }
-  }
-}
-
-private struct ObservedSessionStreamHost: View {
-  let model: HarnessStreamModel
-
-  var body: some View {
-    HarnessSessionStreamView(data: model.makeSessionStreamData())
   }
 }

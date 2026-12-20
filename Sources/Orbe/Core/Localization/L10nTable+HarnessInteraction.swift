@@ -89,21 +89,14 @@ extension L10n {
     .harnessComposerStopHelp: ("会話を中断します（Esc×2）", "Interrupt the conversation (Esc×2)"),
     .harnessComposerSendHelp: ("送信（Enter）", "Send (Enter)"),
     .harnessLivePhaseConnecting: ("接続中", "Connecting"),
-    .harnessLivePhaseWaitingResponse: ("応答待ち", "Waiting for response"),
+    .harnessLivePhaseWaitingResponse: ("応答を待っています", "Waiting for response"),
     .harnessLivePhaseThinking: ("思考中", "Thinking"),
     .harnessLivePhaseRunningTool: ("ツール実行中", "Running tool"),
-    .harnessLivePhaseStreaming: ("生成中", "Generating"),
-    .harnessLivePhaseWaitingChildren: ("子エージェント待機中", "Waiting on subagents"),
-    .harnessLivePhaseBackgroundWorking: ("他セッション稼働中", "Other sessions running"),
-    .harnessLiveDetailConnecting: ("エージェントへ接続しています…", "Connecting to the agent…"),
-    .harnessLiveDetailWaitingResponse: ("応答を待っています…", "Waiting for a response…"),
-    .harnessLiveDetailThinking: ("考えています…", "Thinking…"),
-    .harnessLiveDetailRunningTool: ("ツールを実行しています…", "Running a tool…"),
-    .harnessLiveDetailStreaming: ("回答を生成しています…", "Generating the response…"),
-    .harnessLiveDetailWaitingChildren: (
-      "子エージェントの報告を待っています…",
-      "Waiting for subagent reports…"
-    ),
+    .harnessLivePhaseStreaming: ("回答を生成中", "Generating response"),
+    .harnessLivePhaseWaitingChildren: ("サブエージェントを実行中", "Running subagents"),
+    .harnessLivePhaseBackgroundWorking: ("別セッション稼働中", "Other session running"),
+    .harnessLiveJumpLatest: ("最新へ", "Latest"),
+    .harnessLiveJumpSession: ("%@へ", "Go to %@"),
     .harnessComposerInterruptArmHint: (
       "もう一度 Esc で中断",
       "Press Esc again to interrupt"

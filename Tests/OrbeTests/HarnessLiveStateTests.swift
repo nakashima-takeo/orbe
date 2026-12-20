@@ -148,7 +148,7 @@ final class HarnessLiveStateTests: OrbeTestCase {
         content: item.content, output: "")
       let detail = entry.liveDetail
       let log = HarnessStreamEntryMapper.mapToolLog(
-        id: "l\(idx)", tool: entry, isPending: true, context: context)
+        id: "l\(idx)", tool: entry, context: context)
       XCTAssertEqual(detail, HarnessLiveToolDetail(verb: item.verb, summary: item.summary))
       XCTAssertEqual(log.verb.resolve(with: loc), detail.verb, "ログ行とライブ詳細の動詞が一致する")
       XCTAssertEqual(log.main.resolve(with: loc), detail.summary, "ログ行とライブ詳細の要約が一致する")

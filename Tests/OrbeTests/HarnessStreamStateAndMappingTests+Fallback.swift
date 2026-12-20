@@ -113,7 +113,6 @@ extension HarnessStreamStateAndMappingTests {
     let root = HarnessStreamEntryMapper.mapParentHandoff(
       id: "h", entry: automatic, context: rootContext)
     let rootReason = try XCTUnwrap(root.reason)
-    XCTAssertEqual(rootReason.labelKey, .harnessHandoffTriggerQuota)
     XCTAssertEqual(
       rootReason.text(now: Self.fallbackNow, localization: Self.ja),
       "claude の 5h 枠上限（回復 42m）により自動引き継ぎ")

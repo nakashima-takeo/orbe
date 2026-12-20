@@ -9,7 +9,6 @@ struct HarnessStreamLogRowView: View {
 
   @Environment(\.localization) private var localization
   @State private var isHovered = false
-  @State private var isOpenHovered = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -34,7 +33,7 @@ struct HarnessStreamLogRowView: View {
       }
 
       if let openId = item.openSessionId {
-        openSessionButton(openId)
+        HarnessOpenSessionButton(sessionId: openId, onOpenSession: onOpenSession)
       }
     }
     .padding(.horizontal, Theme.Layout.harnessLogRowPadX)
@@ -105,28 +104,6 @@ struct HarnessStreamLogRowView: View {
     return isHovered && item.isExpandable ? Color.theme.textSecondary : Color.theme.textMuted
   }
 
-  private func openSessionButton(_ sessionId: String) -> some View {
-    Button {
-      onOpenSession(sessionId)
-    } label: {
-      HStack(spacing: Theme.Space.hair) {
-        Text(localization.string(.harnessActionOpenSession))
-          .font(Font.theme.harnessLogAction)
-        MarkGlyph(
-          kind: .chevronRight,
-          width: Theme.Layout.harnessLogChevronSize,
-          color: isOpenHovered ? Color.theme.accentBright : Color.theme.textMuted
-        )
-      }
-      .foregroundStyle(isOpenHovered ? Color.theme.accentBright : Color.theme.textMuted)
-      .padding(.horizontal, Theme.Space.tick)
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .onHover { isOpenHovered = $0 }
-    .fixedSize()
-  }
-
   private var expandedBody: some View {
     HarnessStreamLogBodyView(blocks: item.bodyBlocks, onOpenSession: onOpenSession)
       .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
@@ -136,6 +113,37 @@ struct HarnessStreamLogRowView: View {
       )
       .padding(.top, Theme.Space.tick)
       .padding(.bottom, Theme.Space.step)
+  }
+}
+
+/// 1 行ログと展開作業ステップ行で共用する子セッション遷移ボタン（`開く ›`）。
+struct HarnessOpenSessionButton: View {
+  let sessionId: String
+  let onOpenSession: (String) -> Void
+
+  @Environment(\.localization) private var localization
+  @State private var isHovered = false
+
+  var body: some View {
+    Button {
+      onOpenSession(sessionId)
+    } label: {
+      HStack(spacing: Theme.Space.hair) {
+        Text(localization.string(.harnessActionOpenSession))
+          .font(Font.theme.harnessLogAction)
+        MarkGlyph(
+          kind: .chevronRight,
+          width: Theme.Layout.harnessLogChevronSize,
+          color: isHovered ? Color.theme.accentBright : Color.theme.harnessTextSubtle
+        )
+      }
+      .foregroundStyle(isHovered ? Color.theme.accentBright : Color.theme.harnessTextSubtle)
+      .padding(.horizontal, Theme.Space.tick)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .onHover { isHovered = $0 }
+    .fixedSize()
   }
 }
 

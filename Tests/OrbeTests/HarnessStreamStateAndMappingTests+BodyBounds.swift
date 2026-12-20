@@ -45,13 +45,12 @@ extension HarnessStreamStateAndMappingTests {
       entriesBySession: ["s1": [], "s2": []],
       inspectedSessionId: "s2"
     )
-    XCTAssertNil(model.displayedSessionMeta?.model)
     XCTAssertEqual(
       model.breadcrumbs.last?.modelPair, HarnessModelPairParts(model: nil, cli: "codex"),
       "model == nil では CLI 名だけを出す")
 
     model.inspectSession(nil)
-    XCTAssertEqual(model.displayedSessionMeta?.model, "claude opus")
+    XCTAssertEqual(model.sessions.first { $0.id == "s1" }?.model, "claude opus")
   }
 
   private func assertBodyBuilderTextExhaustionPreventsLaterLeak(
@@ -199,10 +198,10 @@ extension HarnessStreamStateAndMappingTests {
     let opts600 = (0..<600).map { HarnessUserQuestionOption(label: "O\($0)", description: "d") }
     let singleHuge = HarnessUserQuestion(
       question: "Q0", header: "H0", options: opts600, multiSelect: false)
-    let singleLog = try unwrapLog(
+    let singleLog = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted(
         [.askUserAccepted(question: "q-single", questions: [singleHuge])], context: ctx
-      ).items[0])
+      ).items.flattenedLogs.first)
     XCTAssertEqual(singleLog.bodyBlocks.count, 2)
     XCTAssertEqual(singleLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
     if case .prose(let prose) = singleLog.bodyBlocks[0] {
@@ -221,21 +220,21 @@ extension HarnessStreamStateAndMappingTests {
       question: "Q-exact", header: "H-exact", options: exactOpts, multiSelect: false)
     let emptyQuestion = HarnessUserQuestion(
       question: "", header: "", options: [], multiSelect: false)
-    let withEmptyTail = try unwrapLog(
+    let withEmptyTail = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted(
         [.askUserAccepted(question: "q-empty-tail", questions: [fullQuestion, emptyQuestion])],
         context: ctx
-      ).items[0])
+      ).items.flattenedLogs.first)
     XCTAssertEqual(
       withEmptyTail.bodyBlocks.count, 1, "予算満杯後の末尾空質問では偽の省略通知を付けない")
 
     let extraQuestion = HarnessUserQuestion(
       question: "Q-extra", header: "", options: [], multiSelect: false)
-    let withNonEmptyTail = try unwrapLog(
+    let withNonEmptyTail = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted(
         [.askUserAccepted(question: "q-nonempty-tail", questions: [fullQuestion, extraQuestion])],
         context: ctx
-      ).items[0])
+      ).items.flattenedLogs.first)
     XCTAssertEqual(withNonEmptyTail.bodyBlocks.count, 2)
     XCTAssertEqual(withNonEmptyTail.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
 
@@ -252,10 +251,10 @@ extension HarnessStreamStateAndMappingTests {
     }
     let byteHeavyQ = HarnessUserQuestion(
       question: "Q", header: "H", options: byteHeavyOpts, multiSelect: false)
-    let byteLog = try unwrapLog(
+    let byteLog = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted(
         [.askUserAccepted(question: "q-bytes", questions: [byteHeavyQ])], context: ctx
-      ).items[0])
+      ).items.flattenedLogs.first)
     XCTAssertEqual(byteLog.bodyBlocks.count, 2)
     XCTAssertEqual(byteLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
     if case .prose(let prose) = byteLog.bodyBlocks[0] {
@@ -270,10 +269,10 @@ extension HarnessStreamStateAndMappingTests {
       + [HarnessUserQuestionOption(label: "TAIL-OPTION", description: "")]
     let scanHeavyQ = HarnessUserQuestion(
       question: "", header: "", options: scanHeavyOpts, multiSelect: false)
-    let scanLog = try unwrapLog(
+    let scanLog = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted(
         [.askUserAccepted(question: "q-scan", questions: [scanHeavyQ])], context: ctx
-      ).items[0])
+      ).items.flattenedLogs.first)
     XCTAssertEqual(scanLog.bodyBlocks.last, .detailLine(.key(.harnessLogBodyTruncated)))
     let joinedProse = scanLog.bodyBlocks.compactMap { block -> String? in
       if case .prose(let text) = block { return text }

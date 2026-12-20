@@ -75,6 +75,7 @@ extension HarnessStreamModel {
     tracker.isNearBottom = atBottom
     if sessionId == activeDisplayedSessionId {
       syncActiveTurnIndex()
+      syncComposerLiveStatus()
     }
   }
 

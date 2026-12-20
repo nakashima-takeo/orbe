@@ -1,6 +1,6 @@
 import Foundation
 
-/// 作業まとめ行の 1 ステップ。実作業（ツール・思考・孤立遅延差分・スキル受付）と付随記録（自動許可）を区別する。
+/// 作業まとめ行の 1 ステップ。実作業と付随記録（自動許可）を区別する。
 struct HarnessWorkStep: Identifiable, Equatable {
   enum Category: Equatable {
     case read
@@ -11,9 +11,14 @@ struct HarnessWorkStep: Identifiable, Equatable {
     case tool
     case skill
     case thought
+    case delegate
+    case report
+    case group
+    case question
+    case answer
     case autoApproved
 
-    /// 内訳・ステップ行の動詞。ツール系は既存のツール動詞、思考と自動許可はローカライズ語。
+    /// 内訳・ステップ行の動詞。ツール系と組は等幅の識別子、日本語カテゴリはローカライズ語。
     var label: HarnessDisplayText {
       switch self {
       case .read: .raw("Read")
@@ -24,12 +29,34 @@ struct HarnessWorkStep: Identifiable, Equatable {
       case .tool: .raw("Tool")
       case .skill: .raw("Skill")
       case .thought: .key(.harnessWorkThought)
+      case .delegate: .key(.harnessLogVerbDelegate)
+      case .report: .key(.harnessLogVerbReport)
+      case .group: .raw("Group")
+      case .question: .key(.harnessLogVerbQuestion)
+      case .answer: .key(.harnessLogVerbAnswer)
       case .autoApproved: .key(.harnessLogVerbAutoApproved)
       }
     }
 
-    /// 動詞をサンセリフで描くか（ツール系は等幅）。
-    var usesProseVerb: Bool { self == .thought || self == .autoApproved }
+    /// カテゴリ名・単一ステップ要約をサンセリフで描くか（ツール系・スキル・組は等幅）。
+    var usesProseVerb: Bool {
+      switch self {
+      case .thought, .delegate, .report, .question, .answer, .autoApproved:
+        true
+      case .read, .edit, .execute, .search, .fetch, .tool, .skill, .group:
+        false
+      }
+    }
+
+    /// ステップ行の主表示（`main`）をサンセリフで描くか。
+    var usesProseMain: Bool {
+      switch self {
+      case .thought, .delegate, .report, .question, .answer:
+        true
+      case .read, .edit, .execute, .search, .fetch, .tool, .skill, .group, .autoApproved:
+        false
+      }
+    }
   }
 
   let id: String
@@ -37,10 +64,9 @@ struct HarnessWorkStep: Identifiable, Equatable {
   let log: HarnessStreamLogItem
   let isAuxiliary: Bool
   let isFailed: Bool
-  let isRunning: Bool
 }
 
-/// 発話と回答本文の間に連続する作業ステップを 1 行へ畳む作業グループ。集計は実作業ステップのみを対象とする。
+/// 発話と回答本文の間に連続する完了済み作業ステップを 1 行へ畳む作業グループ。集計は実作業ステップのみを対象とする。
 struct HarnessWorkGroup: Identifiable, Equatable {
   struct BreakdownEntry: Equatable {
     let category: HarnessWorkStep.Category
@@ -51,14 +77,16 @@ struct HarnessWorkGroup: Identifiable, Equatable {
   let steps: [HarnessWorkStep]
   let workStepCount: Int
   let breakdown: [BreakdownEntry]
+  /// 作業サマリ見出しへ併記する重複排除済みロール／子名一覧（初出順）。
+  let delegatedRoles: [String]
   let totalDiffStats: HarnessDiffStats?
   let failedCount: Int
-  let isRunning: Bool
   let isThoughtOnly: Bool
 
-  init(id: String, steps: [HarnessWorkStep]) {
+  init(id: String, steps: [HarnessWorkStep], delegatedRoles: [String] = []) {
     self.id = id
     self.steps = steps
+    self.delegatedRoles = delegatedRoles
     var entries: [BreakdownEntry] = []
     var primaryCount = 0
     var added = 0
@@ -81,23 +109,27 @@ struct HarnessWorkGroup: Identifiable, Equatable {
     totalDiffStats =
       added > 0 || removed > 0 ? HarnessDiffStats(added: added, removed: removed) : nil
     failedCount = steps.filter(\.isFailed).count
-    isRunning = steps.contains(where: \.isRunning)
     isThoughtOnly = !entries.isEmpty && entries.allSatisfy { $0.category == .thought }
   }
 
-  /// 要約に示すステップ。実行中の実作業ステップがあればその最後、なければ最後の実作業ステップ。
+  /// 要約に示す最後の実作業ステップ。
   var activeSummaryStep: HarnessWorkStep? {
-    steps.last { !$0.isAuxiliary && $0.isRunning } ?? steps.last { !$0.isAuxiliary }
+    steps.last { !$0.isAuxiliary }
   }
 
   var singlePrimaryStep: HarnessWorkStep? {
     workStepCount == 1 ? steps.first { !$0.isAuxiliary } : nil
   }
 
-  var isExpandable: Bool { steps.count > 1 || (steps.first?.log.isExpandable ?? false) }
+  var isExpandable: Bool {
+    steps.count > 1
+      || (steps.first?.log.isExpandable ?? false)
+      || (steps.first?.log.openSessionId != nil)
+  }
 
-  /// 単一ステップの詳細ボディをまとめ行の直下へ直接出すか（ステップ一覧を経由しない）。
+  /// 単一ステップの詳細ボディをまとめ行の直下へ直接出すか（モデル名や `開く ›` を持つステップはステップ行を経由する）。
   var usesSingleStepDirectBody: Bool {
-    steps.count == 1 && (steps.first?.log.isExpandable ?? false)
+    guard steps.count == 1, let first = steps.first else { return false }
+    return first.log.isExpandable && first.log.openSessionId == nil && first.log.modelPair == nil
   }
 }

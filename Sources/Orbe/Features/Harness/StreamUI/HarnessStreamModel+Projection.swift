@@ -77,11 +77,11 @@ extension HarnessStreamModel {
       if !previouslyWorking.subtracting(workingSessionIds).isEmpty {
         refreshWorkingLocation()
       }
-      resetInspectedSessionIfMissing()
-      rebuildDisplayedMetaAndBreadcrumbs()
+      let didResetSession = resetInspectedSessionIfMissing()
+      rebuildBreadcrumbs()
       rebuildCommittedForDisplayedSession()
       syncDisplayedContextUsage()
-      syncRuntimeSnapshot()
+      syncRuntimeSnapshot(allowsLiveAppearAutoScroll: !didResetSession)
     case .inquiriesChanged:
       inquiries = liveHub?.inquiries ?? []
       rebuildCommittedForDisplayedSession()
@@ -95,9 +95,9 @@ extension HarnessStreamModel {
 
   func rebuildDisplayedSession() {
     lastProjectedPendingEntries = nil
-    rebuildDisplayedMetaAndBreadcrumbs()
+    rebuildBreadcrumbs()
     rebuildCommittedForDisplayedSession()
-    rebuildLiveActivity()
+    rebuildLiveActivity(allowsAutoScrollOnAppear: false)
     syncDisplayedContextUsage()
   }
 
@@ -122,15 +122,24 @@ extension HarnessStreamModel {
     rebuildDisplayedItems()
   }
 
-  /// 進行中投影だけを作り直す（確定キャッシュは参照しない）。生の進行中配列が前回投影と同じなら何もしない。
+  /// 進行中投影だけを作り直す（確定キャッシュは参照しない）。進行中回答に変化が無いツール／思考チャンク更新では
+  /// 表示列差し替えもスクロール要求も行わず、生の進行中配列の空／非空が反転したときだけ発言ジャンプバーを同期する。
   @discardableResult
   func rebuildPendingForDisplayedSession() -> Bool {
     let sid = activeDisplayedSessionId
     let pending = pendingEntries(for: sid)
     guard pending != lastProjectedPendingEntries else { return false }
+    let previousProjection = pendingProjection
+    let hadPending = !(lastProjectedPendingEntries ?? []).isEmpty
     projectPending(pending, for: sid)
-    rebuildDisplayedItems()
-    return true
+    if pendingProjection != previousProjection {
+      rebuildDisplayedItems()
+      return true
+    }
+    if hadPending != !pending.isEmpty {
+      syncTurnSpine()
+    }
+    return false
   }
 
   /// 確定末尾と進行中先頭を合成して単一表示列を差し替える。除去・置換される選択可能サブツリーがあれば
@@ -179,7 +188,7 @@ extension HarnessStreamModel {
         sessionId: sid,
         sessions: sessions,
         inquiries: inquiries,
-        hasPendingItems: !pendingProjection.segments.isEmpty))
+        hasPendingItems: !(lastProjectedPendingEntries ?? []).isEmpty))
     turnSpine.update(sessionId: sid, items: items)
     syncActiveTurnIndex()
   }
@@ -197,7 +206,6 @@ extension HarnessStreamModel {
 
   private func clearStreamContent() {
     inFlightFreshFirstInput = nil
-    displayedSessionMeta = nil
     displayedItems = []
     displayedTurnAnchorIDs = []
     committedProjection = .empty
@@ -206,7 +214,7 @@ extension HarnessStreamModel {
     streamingMessageItemId = nil
     breadcrumbs = []
     liveProgressById = [:]
-    applyLiveActivity(.hidden)
+    applyLiveActivity(.hidden, allowsAutoScrollOnAppear: false)
     pendingMarkdownSlot = nil
     clearCurrentSessionReuseTables()
     setDisplayedContextUsage(nil)
@@ -216,26 +224,9 @@ extension HarnessStreamModel {
     turnSpine.clear()
   }
 
-  private func rebuildDisplayedMetaAndBreadcrumbs() {
+  private func rebuildBreadcrumbs() {
     let sid = activeDisplayedSessionId
     let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
-    if let current = sessionsById[sid] {
-      displayedSessionMeta = HarnessSessionMeta(
-        sessionId: current.id,
-        role: current.role,
-        kind: current.kind,
-        model: current.model,
-        repoName: resolvedRepoName()
-      )
-    } else if isFreshConnecting, sid == rootSessionId, let draft = draftPresentation,
-      let kind = draft.activeKind
-    {
-      displayedSessionMeta = HarnessSessionMeta(
-        sessionId: rootSessionId, role: nil, kind: kind, model: draft.activeModel,
-        repoName: resolvedRepoName())
-    } else {
-      displayedSessionMeta = nil
-    }
     breadcrumbs = buildBreadcrumbs(activeId: sid, sessionsById: sessionsById)
   }
 
@@ -271,14 +262,14 @@ extension HarnessStreamModel {
     }
   }
 
-  private func autoScrollToBottomIfPinned(in sessionId: String) {
+  func autoScrollToBottomIfPinned(in sessionId: String) {
+    guard screenMode.isStream else { return }
     let tracker = scrollTracker(for: sessionId)
     guard tracker.isPinnedToBottom else { return }
-    if let tailId = displayedItems.last?.id {
-      tracker.lastJumpedTurnIndex = nil
-      requestScroll(to: tailId, anchor: .bottom, animated: false, in: sessionId)
-      syncActiveTurnIndex()
-    }
+    tracker.lastJumpedTurnIndex = nil
+    requestScroll(
+      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: sessionId)
+    syncActiveTurnIndex()
   }
 
   private func deriveSessions(from body: HarnessTabBody) -> [HarnessStreamSessionSummary] {
@@ -311,11 +302,5 @@ extension HarnessStreamModel {
     case .dormant, .fresh, .unavailable:
       return []
     }
-  }
-
-  private func resolvedRepoName() -> String {
-    let path = resolvedCwdPath()
-    let name = URL(fileURLWithPath: path).lastPathComponent
-    return name.isEmpty ? path : name
   }
 }

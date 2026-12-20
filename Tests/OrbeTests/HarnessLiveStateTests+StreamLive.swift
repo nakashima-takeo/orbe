@@ -10,7 +10,7 @@ import XCTest
 extension HarnessLiveStateTests {
   /// 実 `HarnessHub` + `HarnessTabBody` + `HarnessStreamModel` 結合で、非表示子の無変化チャンクでは
   /// すべての公開プロパティへ更新通知が発火せず、ツール切替時のみ確定履歴・進行中・セッション一覧・
-  /// ライブ表示の粗い真偽（`showsLiveStrip`・`isDisplayedStreaming`）に触れず `liveActivity` だけが
+  /// ライブ表示の粗い真偽（`showsComposerLiveStatus`・`isDisplayedStreaming`）に触れず `liveActivity` だけが
   /// 差分更新されること、および `inspectSession` 切替時の追随を守る。
   func testStreamModelUpdatesLiveActivityFromHiddenChildWithoutRebuildingCommitted() throws {
     let dir = TestScratch.caseDir
@@ -88,6 +88,17 @@ extension HarnessLiveStateTests {
     body.attachHub(hub)
 
     hub.submitHuman("THINK")
+    verifyThoughtExcerptFirstLineAndSecondLineIsolation(
+      hub: hub, stream: stream, gateLine1: gateLine1, gateLine2: gateLine2, gateDone: gateDone)
+  }
+
+  private func verifyThoughtExcerptFirstLineAndSecondLineIsolation(
+    hub: HarnessHub,
+    stream: HarnessStreamModel,
+    gateLine1: String,
+    gateLine2: String,
+    gateDone: String
+  ) {
     pumpMain(
       until: {
         if case .active(phase: .thinking, _, let excerpt, _) = stream.liveActivity.mode {
@@ -107,11 +118,19 @@ extension HarnessLiveStateTests {
       },
       "1 行目の追記が思考抜粋へ反映される")
 
-    // 2 行目の思考チャンクでは pending 表示は更新される（対照）が、liveActivity は変更通知されない。
+    // 2 行目の思考チャンクではハブの pending へ追記されるが、表示列（displayedItems）も liveActivity も再描画しない。
     let liveChanged = trackObservation { _ = stream.liveActivity }
-    let pendingChanged = trackObservation { _ = stream.displayedItems }
+    let displayedChanged = trackObservation { _ = stream.displayedItems }
     FileManager.default.createFile(atPath: gateLine2, contents: Data())
-    pumpMain(until: { pendingChanged.get() }, "2 行目の思考チャンクが pending へ届く")
+    pumpMain(
+      until: {
+        hub.pendingEntries(forSession: "s1").contains {
+          if case .thought(let text) = $0 { return text.contains("\n") }
+          return false
+        }
+      },
+      "2 行目の思考チャンクがハブの pending へ届く")
+    XCTAssertFalse(displayedChanged.get(), "進行中思考の 2 行目チャンクで displayedItems を再評価しない")
     XCTAssertFalse(liveChanged.get(), "2 行目以降の思考継続チャンクでは liveActivity へ再代入しない")
 
     FileManager.default.createFile(atPath: gateDone, contents: Data())
@@ -149,7 +168,7 @@ extension HarnessLiveStateTests {
     let swapItems = trackObservation { _ = stream.displayedItems }
     let swapSessions = trackObservation { _ = stream.sessions }
     let swapCoarse = trackObservation {
-      _ = stream.showsLiveStrip
+      _ = stream.showsComposerLiveStatus
       _ = stream.isDisplayedStreaming
     }
     FileManager.default.createFile(atPath: gateTool2, contents: Data())
@@ -176,13 +195,14 @@ extension HarnessLiveStateTests {
     }
     stream.inspectSession(nil)
     XCTAssertEqual(stream.activeDisplayedSessionId, "s1")
-    XCTAssertTrue(stream.showsLiveStrip)
+    XCTAssertTrue(stream.liveActivity.showsInline)
 
     FileManager.default.createFile(atPath: gateDone, contents: Data())
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
     XCTAssertEqual(stream.liveActivity.displayedPhase, .completed)
     XCTAssertEqual(stream.liveActivity.mode, .hidden)
-    XCTAssertFalse(stream.showsLiveStrip, "ライブ表示が消えればライブキャップも畳む")
+    XCTAssertFalse(stream.liveActivity.showsInline, "ライブ表示が消えればストリーム末尾進行中行も畳む")
+    XCTAssertFalse(stream.showsComposerLiveStatus)
   }
 
   private func trackObservation(_ access: () -> Void) -> LockedBox<Bool> {

@@ -142,6 +142,45 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s2").contains("再開後"))
   }
 
+  /// 回復待ちから配信済みターンへ再開する直前（`pendingTurnContinuation != nil`）でも稼働状態・
+  /// 連続稼働・切替ブロッカー・中断回収が一貫して保たれ、中断で継続ターンが孤児化しないことを守る。
+  func testPendingTurnContinuationPreservesWorkingInvariantsAndInterruptClearsIt() throws {
+    let (hub, _) = try startHub(chain: [Support.fake(.claude), Support.fake(.codex)])
+    defer { Support.shutdown(hub) }
+
+    let root = hub.rootSession
+    XCTAssertEqual(root.state(hasPermission: false), .idle)
+    XCTAssertFalse(hub.hasRunningTurn)
+
+    let budget = ActiveTurnBudget(
+      originalDeliveries: [
+        HarnessDelivery(kind: .human, summary: "元の依頼", shown: "元の依頼", text: "元の依頼")
+      ],
+      turnStartCommittedCount: 0,
+      startedAt: Date(),
+      startedUptime: 0,
+      hasProgress: false)
+    root.pendingTurnContinuation = (budget, "続行プロンプト")
+
+    XCTAssertTrue(root.hasPendingTurnContinuation)
+    XCTAssertEqual(root.state(hasPermission: false), .working)
+    XCTAssertTrue(root.hasContinuousActivity)
+    XCTAssertTrue(hub.hasRunningTurn)
+    XCTAssertEqual(hub.modelSwitchBlocker, .turnActive)
+    XCTAssertEqual(hub.parentHandoffBlocker, .turnActive)
+
+    _ = hub.interrupt()
+
+    XCTAssertNil(root.pendingTurnContinuation, "中断で継続ターン待ちを確実に回収・クリアする")
+    XCTAssertFalse(root.hasPendingTurnContinuation)
+    XCTAssertFalse(hub.hasRunningTurn)
+    XCTAssertTrue(
+      root.transcript.committed.contains {
+        if case .cancelled(cause: .interrupt, _) = $0 { return true }
+        return false
+      }, "配信済み未完ターンの中断記録が残る")
+  }
+
   func startHubWithWorkerRole(model: String = "fake-small") throws -> HarnessHub {
     let provider = StubHarnessContextProvider()
     provider.registerRole(

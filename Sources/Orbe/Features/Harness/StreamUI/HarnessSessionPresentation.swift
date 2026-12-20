@@ -100,6 +100,12 @@ struct HarnessModelPairParts: Equatable, Sendable {
     guard let model, !model.isEmpty else { return cli }
     return "\(model) (\(cli))"
   }
+
+  /// 狭い 1 行（作業ステップ行・ハンドオフ境界ピル）で使う短いモデル名。未設定時は CLI 名を返す。
+  var shortDisplayLabel: String {
+    guard let model, !model.isEmpty else { return cli }
+    return model
+  }
 }
 
 /// 全 11 状態の Orbe カスタムグリフ。`.cancelled` は中断ログ行と同じ警告記号、

@@ -24,7 +24,7 @@ struct HarnessParentHandoffItem: Identifiable, Equatable, Sendable {
   let totalResumableChildCount: Int
 }
 
-/// 自動引き継ぎの契機と理由（境界線の契機ラベルと展開時の理由行）。残り時間は描画時刻から求める。
+/// 自動引き継ぎの理由（展開時の理由行）。残り時間は描画時刻から求める。
 struct HarnessHandoffReasonItem: Equatable, Sendable {
   let trigger: HarnessHandoffTrigger
   let fromKind: HarnessAgentKind
@@ -37,11 +37,6 @@ struct HarnessHandoffReasonItem: Equatable, Sendable {
   let isChild: Bool
   /// 子セッションの役割（役割なしの子・親は `nil`）。
   let role: String?
-
-  /// 境界線のピルに添える契機ラベル。
-  var labelKey: L10nKey {
-    recoveredFromWait ? .harnessHandoffTriggerRecovered : trigger.labelKey
-  }
 
   /// 展開時の理由行（例: `claude の 5h 枠上限（回復 42m）により自動引き継ぎ`）。
   func text(now: Date, localization: LocalizationStore) -> String {
@@ -80,7 +75,7 @@ struct HarnessHandoffReasonItem: Equatable, Sendable {
 }
 
 extension HarnessHandoffTrigger {
-  /// 自動切替の契機ラベル（境界線のピル・同一 CLI のモデル切替ログの注記）。
+  /// 同一 CLI の自動モデル切替ログに添える契機ラベル。
   var labelKey: L10nKey {
     switch self {
     case .manual, .quotaExhausted: .harnessHandoffTriggerQuota

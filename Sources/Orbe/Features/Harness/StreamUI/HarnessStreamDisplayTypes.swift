@@ -155,14 +155,6 @@ enum HarnessStatePanelKind: Equatable {
   case unavailable(HarnessTabUnavailableReason)
 }
 
-struct HarnessSessionMeta: Equatable {
-  let sessionId: String
-  let role: String?
-  let kind: HarnessAgentKind
-  let model: String?
-  let repoName: String
-}
-
 /// パンくずの 1 ノード。状態（`state`）と休止（`isSuspended`）は直交 2 軸として保持する。
 struct HarnessBreadcrumbCrumb: Identifiable, Equatable {
   let id: String
@@ -268,7 +260,6 @@ struct HarnessSessionViewState {
 /// 1 セッション描画ビュー（`HarnessSessionStreamView`）へ渡す自己完結データ束。
 struct HarnessSessionStreamData {
   let sessionId: String
-  let meta: HarnessSessionMeta?
   let items: [HarnessStreamItem]
   /// 表示項目が無いときに空状態の案内を出すか。
   let showsEmptyPlaceholder: Bool
@@ -279,6 +270,7 @@ struct HarnessSessionStreamData {
   /// 発話カードの着地ハイライトだけを末端で購読するための参照。
   let turnSpine: HarnessTurnSpineModel
   let scrollRequest: HarnessScrollRequest?
+  let isPinnedToBottom: () -> Bool
   let isLogExpanded: (String) -> Bool
   let onToggleLog: (String) -> Void
   let onOpenSession: (String) -> Void
@@ -323,7 +315,20 @@ struct HarnessStreamLiveActivity: Equatable, Sendable {
 
   static let hidden = Self(mode: .hidden, displayedPhase: .idle)
 
-  var showsStrip: Bool { mode != .hidden }
+  /// ストリーム末尾の独立進行中 1 行を表示するモードか（閲覧中セッションが能動稼働または子待ち）。
+  var showsInline: Bool {
+    switch mode {
+    case .active, .waitingChildren: true
+    case .hidden, .backgroundWorking: false
+    }
+  }
+
+  /// 非稼働セッション閲覧中に別セッションが裏稼働しているか。
+  var isBackgroundWorking: Bool {
+    if case .backgroundWorking = mode { return true }
+    return false
+  }
+
   var isDisplayedStreaming: Bool { displayedPhase == .streaming }
   var startedAt: Date? {
     switch mode {
