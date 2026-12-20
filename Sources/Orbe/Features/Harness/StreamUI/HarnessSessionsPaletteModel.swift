@@ -71,8 +71,8 @@ final class HarnessSessionsPaletteModel {
     onDismiss?()
   }
 
-  /// `s1` を根とした DFS 先行順（同一親の兄弟は `seq` 昇順、親不在の孤立ノードは末尾へ `seq` 昇順、
-  /// 深さ上限 `HarnessSession.maxNestingDepth`）。
+  /// `s1` を根とした DFS 先行順（同一親の兄弟は `seq` 昇順、親不在の孤立ノードは末尾へ `seq` 昇順）。
+  /// `depth` は論理深さで上限は `HarnessSession.maxNestingDepth`。視覚インデントの上限は行ビューが持つ。
   static func buildRows(
     sessions: [HarnessStreamSessionSummary],
     inquiries: [HarnessInquiry],

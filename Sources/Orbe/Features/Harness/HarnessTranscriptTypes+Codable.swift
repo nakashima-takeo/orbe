@@ -124,7 +124,7 @@ extension HarnessEntry: Codable {
   enum EntryCodingKeys: String, CodingKey {
     case type, text, id, title, kind, status, content, output
     case resumed, agent, version, role, roleSource, systemPromptDelivery, tools
-    case allowedSkills, allowedRoles, model, exited, items
+    case model, exited, items
     case fromKind, fromModel, toKind, toModel, recentTurnCount
     case changedFiles, totalChangedFileCount, resumableChildren, totalResumableChildCount
     case skill, args, child, childKind, group, assigned
@@ -207,8 +207,6 @@ extension HarnessEntry: Codable {
           systemPromptDelivery: try c.decode(
             HarnessSystemPromptDelivery.self, forKey: .systemPromptDelivery),
           tools: try c.decode([String].self, forKey: .tools),
-          allowedSkills: try c.decodeIfPresent([String].self, forKey: .allowedSkills),
-          allowedRoles: try c.decodeIfPresent([String].self, forKey: .allowedRoles),
           model: try c.decodeIfPresent(String.self, forKey: .model)
         )
       )

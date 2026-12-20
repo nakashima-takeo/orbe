@@ -253,10 +253,9 @@ extension WindowControllerClosedAgentsTests {
     currentWsId: UUID
   ) throws -> WindowController {
     try Support.stageBundledOrbeMcp()
-    let rolesDir = HomeFolder.url.appendingPathComponent("roles", isDirectory: true)
-    try FileManager.default.createDirectory(at: rolesDir, withIntermediateDirectories: true)
-    try Data("---\ndescription: helper\n---\n役割本文\n".utf8)
-      .write(to: rolesDir.appendingPathComponent("helper.md"))
+    try FileManager.default.createDirectory(at: HomeFolder.url, withIntermediateDirectories: true)
+    try Data(#"{"helper": {"description": "helper", "instructions": "役割本文"}}"#.utf8)
+      .write(to: HomeFolder.url.appendingPathComponent("roles.json"))
 
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] =

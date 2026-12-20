@@ -88,12 +88,6 @@ extension WindowControllerHarnessAdapterTests {
       wc.finalizeHarnessForTermination()
     }
 
-    let skillDir = URL(fileURLWithPath: repo.root)
-      .appendingPathComponent(".orbe/skills/check", isDirectory: true)
-    try FileManager.default.createDirectory(at: skillDir, withIntermediateDirectories: true)
-    try Data("---\nname: check\ndescription: check\n---\nbody\n".utf8)
-      .write(to: skillDir.appendingPathComponent("SKILL.md"))
-
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say update", selects: true))
@@ -131,23 +125,6 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(wc.model.settingsPalette === palette)
     XCTAssertTrue(ctrl.detailRows.contains(.errorBanner), "ライブ更新が維持されエラーバナーが反映済み")
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab)
-
-    try assertInitialCatalogScanSurvivesUpdateChanges(in: wc)
-  }
-
-  private func assertInitialCatalogScanSurvivesUpdateChanges(in wc: WindowController) throws {
-    // 開封直後の初期カタログ集計も .updateChanges 往復で破壊されず root 補足へ着地する。
-    wc.dismissPalette()
-    wc.showSettingsPalette()
-    let freshPalette = try XCTUnwrap(wc.model.settingsPalette)
-    wc.showUpdateChanges()
-    wc.dismissUpdateChanges()
-    XCTAssertTrue(wc.model.settingsPalette === freshPalette)
-    pumpMain(
-      until: { freshPalette.harnessSession?.catalogSummary.summary != nil },
-      ".updateChanges 往復後も初期カタログ集計が完了する")
-    let skillIdx = try XCTUnwrap(freshPalette.rootRowIndex(for: .subpalette(.harnessSkills)))
-    XCTAssertEqual(freshPalette.render.rows[skillIdx].detail, "未信頼 1")
   }
 
   /// 設定パレット開封後にアクティブ workspace が別 WS へ切り替わっても、workspace スコープの

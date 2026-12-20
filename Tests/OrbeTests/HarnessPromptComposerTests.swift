@@ -5,11 +5,11 @@ import XCTest
 @testable import Orbe
 
 /// `HarnessPromptComposer` と `HarnessPromptTemplate` の合成順・実行時/プレビュー一致・
-/// 空見出し省略・ツール節と接続採用済み役割の整合・保留除外一覧・`description` 無害化・
+/// 空見出し省略・ツール節と接続採用済み役割の整合・未信頼リポジトリ除外一覧・`description` 無害化・
 /// 利用不可役割プレビュー・不正 `tabCwd` の fail-closed を守る。
 ///
 /// 壊れると何が起きるか: プレビューと実送信プロンプトが食い違う、指示の追記順が崩れる、
-/// 未信頼・保留中のスキルや共有ファイルがプロンプトへ漏れる、または子のツール説明と
+/// 未信頼リポジトリのスキルや共有ファイルがプロンプトへ漏れる、または子のツール説明と
 /// MCP 登録境界が不一致になりエージェントが未公開ツールを呼び続ける。
 @MainActor
 final class HarnessPromptComposerTests: OrbeTestCase {
@@ -46,7 +46,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
 
     let childRole = HarnessRoleDefinition(
       identity: .init(name: "worker", source: .user),
-      prompt: "  r1\r\nr2  ", allowedSkills: ["alpha"], allowedRoles: ["helper"])
+      instructions: "  r1\r\nr2  ")
     let childRuntime = HarnessPromptComposer.composeForRuntime(
       kind: .claude, session: .roleChild(childRole, canSpawnAgent: true), workspaceId: Self.wsId,
       preloaded: loaded, config: snap)
@@ -100,8 +100,8 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     let initial = HarnessSharedInstructionLoader.loadForCLI(
       .claude, target: target, config: store.snapshot())
     let digest = try XCTUnwrap(initial.entries[0].digestSHA256)
-    try store.setTrust(
-      scope: target.scope, kind: .instructionFile, name: "CLAUDE.md", digestSHA256: digest)
+    try store.setSharedInstructionTrust(
+      scope: target.scope, file: .claudeMd, digestSHA256: digest)
 
     let snap1 = store.snapshot()
     let cat1 = loadRuntime(
@@ -111,8 +111,8 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       kind: .claude, target: .root, workspaceId: nil, catalog: cat1, config: snap1)
     XCTAssertEqual(onlyOne.sections.map(\.kind), [.baseTemplate, .sharedInstruction(.claudeMd)])
 
-    try store.setTrust(
-      scope: target.scope, kind: .instructionFile, name: "AGENTS.md", digestSHA256: digest)
+    try store.setSharedInstructionTrust(
+      scope: target.scope, file: .agentsMd, digestSHA256: digest)
     let snap2 = store.snapshot()
     let cat2 = loadRuntime(
       tabCwd: dir.path, workspaceRootPath: dir.path, workspaceId: nil,
@@ -125,21 +125,17 @@ final class HarnessPromptComposerTests: OrbeTestCase {
   }
 
   /// ベーステンプレートの結合契約（`orbeharness`・`HarnessDeliveryKind` 8 種・境界タグ・親の `AskParent` 不可）と、
-  /// 子実行時合成が接続採用済み `role` を正本としてツール節・一覧・本文を保つことを守る。
+  /// 子実行時合成が接続時に採用した役割の定義を正本とし、ツール節・一覧を MCP 公開境界と一致させることを守る。
   func testTemplateContractsAndAdoptedChildRoleAuthoritativeness() throws {
     let base = TestScratch.caseDir.appendingPathComponent("adopted-role", isDirectory: true)
     let userRoot = base.appendingPathComponent("home", isDirectory: true)
     let repo = base.appendingPathComponent("repo", isDirectory: true)
+    try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
     try writeSkill(at: userRoot.appendingPathComponent("skills/s1"), name: "s1", desc: "user skill")
-    try writeSkill(
-      at: repo.appendingPathComponent(".orbe/skills/held-skill"), name: "held-skill",
-      desc: "untrusted")
-    try writeRole(
-      at: userRoot.appendingPathComponent("roles/worker.md"),
-      yaml: "description: d\nallowed-skills: [s1]\n", body: "disk-body")
+    try writeRoles(
+      in: userRoot, #"{"worker": {"description": "d", "instructions": "disk-body"}}"#)
 
-    let rootText = HarnessPromptTemplate.render(
-      mode: .root, hasSkillTool: false, hasAgentTool: false)
+    let rootText = HarnessPromptTemplate.render(mode: .root, hasAgentTool: false)
     XCTAssertTrue(rootText.contains("`\(HarnessMCPServer.serverName)`"))
     XCTAssertTrue(rootText.contains("## Skill"))
     XCTAssertTrue(rootText.contains("## Agent"))
@@ -153,61 +149,51 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       XCTAssertTrue(rootText.contains("`\(kind.rawValue)`"), "kind \(kind.rawValue) を記載")
     }
 
-    // 1. 採用済み role が allowedSkills: [] なら、ディスクで増えていても Skill 節・一覧を省略し採用本文を使う。
-    let lockedEmpty = HarnessRoleDefinition(
-      identity: .init(name: "worker", source: .user),
-      prompt: "   ", allowedSkills: [], allowedRoles: [])
-    let emptyCat = loadRuntime(
+    let catalog = loadRuntime(
       tabCwd: repo.path, workspaceRootPath: repo.path, workspaceId: nil, userRoot: userRoot,
       config: .emptyAvailable)
-    let outEmpty = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .roleChild(lockedEmpty, canSpawnAgent: true), workspaceId: nil,
-      preloaded: emptyCat,
-      config: .emptyAvailable)
-    XCTAssertFalse(outEmpty.sections[0].text.contains("## Skill"))
-    XCTAssertFalse(outEmpty.sections[0].text.contains("## Agent"))
-    XCTAssertFalse(outEmpty.sections[0].text.contains("親セッションからは使用できません"))
-    XCTAssertFalse(outEmpty.sections.contains { $0.kind == .skills })
-    XCTAssertEqual(outEmpty.sections.last?.text, "# あなたの役割: worker", "空本文は余計な空行なし")
 
-    try assertHeldAndStaleChildRoleCompose(repo: repo, userRoot: userRoot)
-  }
+    // 1. 採用済みの役割の指示が空なら役割の節を出さず、ディスク上の指示も使わない。
+    let blank = HarnessRoleDefinition(
+      identity: .init(name: "worker", source: .user), instructions: "   ")
+    let outBlank = HarnessPromptComposer.composeForRuntime(
+      kind: .claude, session: .roleChild(blank, canSpawnAgent: true), workspaceId: nil,
+      preloaded: catalog, config: .emptyAvailable)
+    XCTAssertTrue(outBlank.sections[0].text.contains("## Skill"), "役割ありの子にも Skill を公開する")
+    XCTAssertTrue(outBlank.sections[0].text.contains("## Agent"))
+    XCTAssertFalse(outBlank.sections[0].text.contains("親セッションからは使用できません"))
+    XCTAssertTrue(outBlank.sections.contains { $0.kind == .skills })
+    XCTAssertTrue(outBlank.sections.contains { $0.kind == .roles })
+    XCTAssertFalse(
+      outBlank.sections.contains {
+        if case .roleBody = $0.kind { return true }
+        return false
+      }, "空の指示は役割の節を出さない")
+    XCTAssertFalse(outBlank.text.contains("disk-body"))
 
-  private func assertHeldAndStaleChildRoleCompose(repo: URL, userRoot: URL) throws {
-    // 2. 採用済み role の allowedSkills が保留のみでも Skill ツール節は出力し、一覧は省略。
-    let heldOnly = HarnessRoleDefinition(
-      identity: .init(name: "held-worker", source: .user),
-      prompt: "adopted", allowedSkills: ["held-skill"], allowedRoles: [])
-    try writeRole(
-      at: userRoot.appendingPathComponent("roles/held-worker.md"),
-      yaml: "description: d\nallowed-skills: [held-skill]\n", body: "disk")
-    let heldCat = loadRuntime(
-      tabCwd: repo.path, workspaceRootPath: repo.path, workspaceId: nil, userRoot: userRoot,
-      config: .emptyAvailable)
-    let outHeld = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .roleChild(heldOnly, canSpawnAgent: true), workspaceId: nil,
-      preloaded: heldCat, config: .emptyAvailable)
-    XCTAssertTrue(outHeld.sections[0].text.contains("## Skill"), "MCP 公開境界と一致")
-    XCTAssertFalse(outHeld.sections.contains { $0.kind == .skills }, "保留スキルは一覧に出さない")
-    XCTAssertEqual(outHeld.sections.last?.text, "# あなたの役割: held-worker\n\nadopted")
+    // 2. 深さ上限の役割ありの子は Agent の節と役割の一覧を持たず、スキルの一覧は保つ。
+    let deepest = HarnessPromptComposer.composeForRuntime(
+      kind: .claude, session: .roleChild(blank, canSpawnAgent: false), workspaceId: nil,
+      preloaded: catalog, config: .emptyAvailable)
+    XCTAssertTrue(deepest.sections[0].text.contains("## Skill"))
+    XCTAssertFalse(deepest.sections[0].text.contains("## Agent"))
+    XCTAssertTrue(deepest.sections.contains { $0.kind == .skills })
+    XCTAssertFalse(deepest.sections.contains { $0.kind == .roles })
 
-    // 3. 採用済み role が再走査で失効/別層切替されても、ツール節と採用本文は保ち一覧のみ空にする。
+    // 3. 採用済みの役割が再走査で失効・別層へ切り替わっても、ツール節と採用時の指示を保つ。
     let staleRepoRole = HarnessRoleDefinition(
-      identity: .init(name: "worker", source: .repository),
-      prompt: "pinned-repo", allowedSkills: ["s1"], allowedRoles: ["worker"])
+      identity: .init(name: "worker", source: .repository), instructions: "pinned-repo")
     let outStale = HarnessPromptComposer.composeForRuntime(
       kind: .claude, session: .roleChild(staleRepoRole, canSpawnAgent: true), workspaceId: nil,
-      preloaded: heldCat,
-      config: .emptyAvailable)
+      preloaded: catalog, config: .emptyAvailable)
     XCTAssertTrue(outStale.sections[0].text.contains("## Skill"))
     XCTAssertTrue(outStale.sections[0].text.contains("## Agent"))
-    XCTAssertFalse(outStale.sections.contains { $0.kind == .skills || $0.kind == .roles })
     XCTAssertEqual(outStale.sections.last?.text, "# あなたの役割: worker\n\npinned-repo")
   }
 
-  /// 一覧の保留参照除外・`description` 単一行 500 スカラー無害化・利用不可役割プレビュー理由・
+  /// 一覧の未信頼リポジトリ除外・`description` 単一行無害化・利用不可役割プレビュー理由・
   /// および非空不正 `tabCwd` の fail-closed（`workspaceRootPath` 非フォールバック）を守る。
-  func testListsExcludeHeldSanitizeDescriptionsAndRejectUnavailableOrBadTabCwd() throws {
+  func testListsExcludeUntrustedSanitizeDescriptionsAndRejectUnavailableOrBadTabCwd() throws {
     let base = TestScratch.caseDir.appendingPathComponent("lists-badcwd", isDirectory: true)
     let userRoot = base.appendingPathComponent("home", isDirectory: true)
     let repo = base.appendingPathComponent("repo", isDirectory: true)
@@ -217,15 +203,13 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       at: userRoot.appendingPathComponent("skills/ok-skill"), name: "ok-skill", desc: longDesc)
     try writeSkill(
       at: repo.appendingPathComponent(".orbe/skills/pending"), name: "pending", desc: "untrusted")
-    try writeRole(
-      at: userRoot.appendingPathComponent("roles/lead.md"),
-      yaml: "description: lead role\nallowed-skills: [ok-skill, pending]\n", body: "lead")
-    try writeRole(
-      at: userRoot.appendingPathComponent("roles/wait-only.md"),
-      yaml: "description: wait\nallowed-skills: [pending]\n", body: "wait")
-    try writeRole(
-      at: repo.appendingPathComponent(".orbe/roles/lead.md"),
-      yaml: "description: repo lead\n", body: "repo")
+    try writeRoles(
+      in: userRoot,
+      #"{"lead": {"description": "lead role", "instructions": "lead"}, "wait-only": {"description": "wait"}}"#
+    )
+    try writeRoles(
+      in: repo.appendingPathComponent(".orbe"),
+      #"{"lead": {"description": "repo lead", "instructions": "repo"}}"#)
     try Data("secret-claude".utf8).write(to: repo.appendingPathComponent("CLAUDE.md"))
 
     let store = HarnessConfigStore.open()
@@ -250,11 +234,12 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     let sanitized = String(okLine.dropFirst("- ok-skill: ".count))
     XCTAssertTrue(sanitized.hasPrefix("line1 line2 a"), "複数行・タブを単一行スペース化")
     XCTAssertEqual(sanitized.unicodeScalars.count, HarnessTextSanitizer.maxToolTitleLimit)
-    XCTAssertFalse(skillsText.contains("pending"))
+    XCTAssertFalse(skillsText.contains("pending"), "未信頼リポジトリのスキルは一覧に出さない")
 
     let rolesText = try XCTUnwrap(root.sections.first { $0.kind == .roles }?.text)
-    XCTAssertTrue(rolesText.contains("- lead: lead role（指定できるスキル: ok-skill）"))
-    XCTAssertTrue(rolesText.hasSuffix("- wait-only: wait"), "全スキル保留なら括弧ごと省略")
+    XCTAssertTrue(rolesText.contains("- lead: lead role"))
+    XCTAssertTrue(rolesText.hasSuffix("- wait-only: wait"))
+    XCTAssertFalse(rolesText.contains("repo lead"), "未信頼リポジトリの役割は一覧に出さない")
 
     assertUnavailableRoleAndBadTabCwd(repo: repo, userRoot: userRoot, store: store)
   }
@@ -269,7 +254,8 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     let badRole = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .role(.init(name: "lead", source: .repository)),
       workspaceId: nil, catalog: repoCat, config: snap)
-    XCTAssertEqual(badRole.roleUnavailableReason, "リポジトリ層の役割「lead」は未信頼のため利用できません。")
+    XCTAssertEqual(
+      badRole.roleUnavailableReason, "リポジトリが信頼されていないため、リポジトリ層の役割「lead」は継続できません。")
     XCTAssertFalse(badRole.sections[0].text.contains("## Skill"))
     XCTAssertFalse(badRole.sections[0].text.contains("## Agent"))
     XCTAssertFalse(
@@ -311,12 +297,15 @@ extension HarnessPromptComposerTests {
     let repo = base.appendingPathComponent("repo", isDirectory: true)
     try TempGitRepo.place(at: repo)
     try writeSkill(at: userRoot.appendingPathComponent("skills/alpha"), name: "alpha", desc: "a")
-    try writeRole(
-      at: userRoot.appendingPathComponent("roles/helper.md"), yaml: "description: h\n", body: "hb")
-    try writeRole(
-      at: userRoot.appendingPathComponent("roles/worker.md"),
-      yaml: "description: w\nallowed-skills: [alpha]\nallowed-roles: [helper]\n",
-      body: "  r1\r\nr2  ")
+    try writeRoles(
+      in: userRoot,
+      #"""
+      {
+        "helper": {"description": "h", "instructions": "hb"},
+        "worker": {"description": "w", "instructions": "  r1\r\nr2  "}
+      }
+      """#
+    )
     try Data("claude-doc\r\n".utf8).write(to: repo.appendingPathComponent("CLAUDE.md"))
     try Data("agents-doc".utf8).write(to: repo.appendingPathComponent("AGENTS.md"))
 
@@ -333,8 +322,8 @@ extension HarnessPromptComposerTests {
     let shared = HarnessSharedInstructionLoader.loadForCLI(
       .claude, target: target, config: store.snapshot())
     for entry in shared.entries {
-      try store.setTrust(
-        scope: target.scope, kind: .instructionFile, name: entry.file.rawValue,
+      try store.setSharedInstructionTrust(
+        scope: target.scope, file: entry.file,
         digestSHA256: try XCTUnwrap(entry.digestSHA256))
     }
     return FullFixture(base: base, userRoot: userRoot, repo: repo, store: store)
@@ -354,16 +343,17 @@ extension HarnessPromptComposerTests {
     workspaceId: UUID?,
     userRoot: URL,
     config: HarnessConfigSnapshot
-  ) -> HarnessCatalogLoader.RuntimeLoadResult {
+  ) -> HarnessExtensionRuntimeLoadResult {
     let effectivePath = HarnessRepositoryTarget.effectivePath(
       tabCwd: tabCwd, workspaceRootPath: workspaceRootPath)
-    return HarnessCatalogLoader.loadRuntime(
-      userRoot: userRoot, repositoryPath: effectivePath, workspaceId: workspaceId, config: config)
+    return HarnessExtensionCatalogLoader.loadRuntime(
+      userRoot: userRoot, repositoryPath: effectivePath,
+      policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: workspaceId) })
   }
 
-  func writeRole(at file: URL, yaml: String, body: String) throws {
-    try FileManager.default.createDirectory(
-      at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data("---\n\(yaml)---\n\(body)".utf8).write(to: file)
+  /// `<packageRoot>/roles.json` を書く。
+  func writeRoles(in packageRoot: URL, _ json: String) throws {
+    try FileManager.default.createDirectory(at: packageRoot, withIntermediateDirectories: true)
+    try Data(json.utf8).write(to: packageRoot.appendingPathComponent("roles.json"))
   }
 }

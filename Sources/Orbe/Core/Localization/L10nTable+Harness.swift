@@ -230,8 +230,6 @@ extension L10n {
     .harnessLogDetailModel: ("モデル: %@", "Model: %@"),
     .harnessLogDetailSystemPrompt: ("システムプロンプト: %@", "System prompt: %@"),
     .harnessLogDetailTools: ("公開ツール: %@", "Tools: %@"),
-    .harnessLogDetailAllowedSkills: ("許可スキル: %@", "Allowed skills: %@"),
-    .harnessLogDetailAllowedRoles: ("許可役割: %@", "Allowed roles: %@"),
     .harnessLogDetailGroupHeldTurnEnd: (
       "親のターン終了を待って一括配送されます。",
       "Reports will be delivered together when the parent turn ends."

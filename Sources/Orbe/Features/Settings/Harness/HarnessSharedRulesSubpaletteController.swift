@@ -140,8 +140,7 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
     let l10n = host.localization
     let entry = self.entry(for: file) ?? fallbackEntry(for: file)
     let trustedDigest = snapshot.repositoryTarget.flatMap {
-      configSnapshot.trustedDigest(
-        scope: $0.scope, kind: .instructionFile, name: file.rawValue)
+      configSnapshot.trustedSharedInstructionDigest(scope: $0.scope, file: file)
     }
     palette.breadcrumb = l10n.format(.settingsHarnessSharedDetailBreadcrumb, file.rawValue)
     palette.segments = []
@@ -265,8 +264,8 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
     else { return }
     detailError = nil
     do {
-      try context.configStore.setTrust(
-        scope: scope, kind: .instructionFile, name: file.rawValue, digestSHA256: digest)
+      try context.configStore.setSharedInstructionTrust(
+        scope: scope, file: file, digestSHA256: digest)
       reloadSnapshot()
     } catch {
       handleDetailWriteFailure(error, file: file)
@@ -277,13 +276,11 @@ final class HarnessSharedRulesSubpaletteController: SettingsSubpaletteController
   private func revokeTrust(for file: HarnessSharedInstructionFile) {
     guard snapshot.isConfigAvailable,
       let scope = snapshot.repositoryTarget?.scope,
-      configSnapshot.trustedDigest(
-        scope: scope, kind: .instructionFile, name: file.rawValue) != nil
+      configSnapshot.trustedSharedInstructionDigest(scope: scope, file: file) != nil
     else { return }
     detailError = nil
     do {
-      try context.configStore.revokeTrust(
-        scope: scope, kind: .instructionFile, name: file.rawValue)
+      try context.configStore.revokeSharedInstructionTrust(scope: scope, file: file)
       reloadSnapshot()
     } catch {
       handleDetailWriteFailure(error, file: file)

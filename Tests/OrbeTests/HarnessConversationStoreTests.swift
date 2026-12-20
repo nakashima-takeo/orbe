@@ -322,8 +322,7 @@ extension HarnessConversationStoreTests {
       .connected(
         .init(
           resumed: true, agent: "fake", version: "0.1", role: "worker", roleSource: .repository,
-          systemPromptDelivery: .antigravityMeta, tools: ["Skill", "Agent"],
-          allowedSkills: ["s"], allowedRoles: ["r"], model: "fake-small"
+          systemPromptDelivery: .antigravityMeta, tools: ["Skill", "Agent"], model: "fake-small"
         )),
       .released(exited: true),
       .delivered(items: [delivered]),
@@ -338,7 +337,7 @@ extension HarnessConversationStoreTests {
       .askParentAccepted(question: "方針は？"),
       .askUserAccepted(question: "q1", questions: [question]),
       .userAnswered(question: "q1", answers: ["はい"]),
-      .toolRejected(tool: "Agent", error: "不可", reason: .roleSkillUnavailable),
+      .toolRejected(tool: "Agent", error: "不可", reason: .skillUnavailable),
       .autoApproved(title: "Skill"),
       .groupHeld(group: "g1", waitingFor: .turnEnd),
       .groupHeld(group: "g1", waitingFor: .sessions(["s2", "s3"])),

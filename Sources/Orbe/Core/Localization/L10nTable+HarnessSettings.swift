@@ -190,8 +190,8 @@ extension L10n {
     .settingsHarnessPreviewCatalogSummary: (
       "スキル %lld 件 · 役割 %lld 件", "Skills: %lld · Roles: %lld"
     ),
-    .settingsHarnessPreviewRoleBodyApplied: ("役割本文あり", "Role body included"),
-    .settingsHarnessPreviewRoleBodyMissing: ("役割本文なし", "No role body"),
+    .settingsHarnessPreviewRoleBodyApplied: ("役割の指示あり", "Role instructions included"),
+    .settingsHarnessPreviewRoleBodyMissing: ("役割の指示なし", "No role instructions"),
     .settingsHarnessPreviewHiddenWarn: (
       "不可視文字または制御文字が含まれるため、\\u{XXXX} 形式で可視表示しています（「コピー」は原文をコピーします）。",
       "Contains invisible or control characters, shown as \\u{XXXX} (Copy copies the original text)."

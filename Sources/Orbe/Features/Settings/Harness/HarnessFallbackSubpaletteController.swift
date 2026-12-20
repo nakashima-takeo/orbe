@@ -227,9 +227,8 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
     let note =
       inherited
       ? l10n.string(.settingsInheritedNote) : values.workspaceOverrideNote(descriptor, l10n)
-    let content = HarnessCatalogRowContent(
-      leading: nil, title: label, meta: note, trailingMeta: value, inherited: inherited,
-      showsChevron: false)
+    let content = HarnessSettingsRowContent(
+      title: label, meta: note, trailingMeta: value, inherited: inherited, showsChevron: false)
     return PaletteModel.RowItem(
       label: label + "  " + value, inherited: inherited, customContent: AnyView(content))
   }

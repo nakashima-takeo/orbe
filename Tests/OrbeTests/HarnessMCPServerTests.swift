@@ -17,12 +17,6 @@ final class HarnessMCPServerTests: OrbeTestCase {
     var errorDescription: String? { message }
   }
 
-  private struct ExposureCase {
-    let hasSkill: Bool
-    let hasAgent: Bool
-    let expected: [String]
-  }
-
   private struct ValidationCase {
     let label: String
     let params: String
@@ -82,18 +76,12 @@ final class HarnessMCPServerTests: OrbeTestCase {
       ])
   }
 
-  /// 子セッション `.child` は未許可の `Skill` / `Agent`（`Agent` 不許可時は `ListModels` も）を `tools/list` から除外し、
+  /// 子セッション `.child` は `Skill` を常に公開し、`Agent` 不許可時は `Agent`・`ListModels` を `tools/list` から除外して
   /// 直接呼び出しも `-32602` で拒否する。
-  func testChildExposureOmitsUnpermittedSkillAndAgent() throws {
-    let cases = [
-      ExposureCase(hasSkill: false, hasAgent: false, expected: ["AskParent", "AskUserQuestion"]),
-      ExposureCase(
-        hasSkill: true, hasAgent: false, expected: ["Skill", "AskParent", "AskUserQuestion"]
-      ),
-      ExposureCase(
-        hasSkill: false, hasAgent: true,
-        expected: ["Agent", "ListModels", "AskParent", "AskUserQuestion"]
-      ),
+  func testChildExposureAlwaysHasSkillAndOmitsAgentWithoutSpawn() throws {
+    let cases: [(hasAgent: Bool, expected: [String])] = [
+      (false, ["Skill", "AskParent", "AskUserQuestion"]),
+      (true, ["Skill", "Agent", "ListModels", "AskParent", "AskUserQuestion"]),
     ]
     for combo in cases {
       var agentTools: (HarnessToolExposure.AgentHandler, HarnessToolExposure.ListModelsHandler)?
@@ -101,7 +89,7 @@ final class HarnessMCPServerTests: OrbeTestCase {
         agentTools = ({ "a:\($0.prompt)" }, { _ in "models" })
       }
       let exposure = HarnessToolExposure.child(
-        skill: combo.hasSkill ? { "s:\($0.skill)" } : nil,
+        skill: { "s:\($0.skill)" },
         agent: agentTools,
         askParent: { "p:\($0.question)" },
         askUser: { "u:\($0.questions.count)" }
@@ -118,10 +106,8 @@ final class HarnessMCPServerTests: OrbeTestCase {
       let tools = try XCTUnwrap(try client.readJSON()?["result"]?["tools"]?.arrayValue)
       XCTAssertEqual(tools.compactMap { $0["name"]?.stringValue }, combo.expected)
 
-      if !combo.hasSkill {
-        try sendToolCall(client, id: .int(2), name: "Skill", argsJSON: #"{"skill":"x"}"#)
-        XCTAssertEqual(try client.readJSON()?["error"]?["code"]?.intValue, -32602)
-      }
+      try sendToolCall(client, id: .int(2), name: "Skill", argsJSON: #"{"skill":"x"}"#)
+      XCTAssertEqual(firstText(try client.readJSON()), "s:x")
       if !combo.hasAgent {
         try sendToolCall(client, id: .int(3), name: "Agent", argsJSON: #"{"prompt":"x"}"#)
         XCTAssertEqual(try client.readJSON()?["error"]?["code"]?.intValue, -32602)

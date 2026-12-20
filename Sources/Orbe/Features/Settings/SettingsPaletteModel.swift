@@ -75,7 +75,7 @@ import SwiftUI
   /// 開封時点に紐づく workspace の ID。削除時の設定パレット清算判定に使う。
   let workspaceId: UUID
 
-  /// パレット 1 開封ごとのハーネス可変セッション（非同期件数集計と入口配列を専有）。
+  /// パレット 1 開封ごとのハーネス設定セッション（入口配列を所有）。
   @ObservationIgnored let harnessSession: HarnessSettingsSession?
   /// ルートのハーネスセクションへ登録する委譲サブパレット入口。
   let harnessEntries: [SettingsSubpaletteEntry]
@@ -229,7 +229,6 @@ import SwiftUI
     render.onTab = { [weak self] in self?.handleTab(forward: true) ?? false }
     render.onBacktab = { [weak self] in self?.handleTab(forward: false) ?? false }
     render.onTapSegment = { [weak self] i in self?.tapSegment(i) }
-    bindHarnessCatalogSummary()
     rebuild()
     render.place(rootRowIndex(for: .setting(.fontSize)) ?? 0)
     render.clampSelection()

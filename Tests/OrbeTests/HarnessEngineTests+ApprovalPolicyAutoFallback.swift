@@ -28,7 +28,7 @@ extension HarnessEngineTests {
       named: "af_child",
       config: ApprovalStubConfig(modes: ["default", "auto", "acceptEdits"], initialMode: "default"))
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user), prompt: "w"))
+    provider.registerRole(.init(identity: .init(name: "worker", source: .user), instructions: "w"))
     let hub = try openHub(
       Support.makeOptions(
         kind: .agy, approvalPolicy: .ask, launcher: { $0 == .agy ? rootCmd : childCmd },

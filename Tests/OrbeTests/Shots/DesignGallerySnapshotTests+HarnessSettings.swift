@@ -178,9 +178,7 @@ extension DesignGallerySnapshotTests {
       withIntermediateDirectories: true)
     try fm.createDirectory(at: nonGitDir, withIntermediateDirectories: true)
     try fm.createDirectory(at: dbDir, withIntermediateDirectories: true)
-    let rolesDir = userRoot.appendingPathComponent("roles", isDirectory: true)
     let skillsDir = userRoot.appendingPathComponent("skills/lint-check", isDirectory: true)
-    try fm.createDirectory(at: rolesDir, withIntermediateDirectories: true)
     try fm.createDirectory(at: skillsDir, withIntermediateDirectories: true)
 
     let claudeMd = "# CLAUDE.md\n\n- 設計の一貫性と最小差分を優先する。\n- 変更後は lint とテストを通す。\n"
@@ -190,16 +188,11 @@ extension DesignGallerySnapshotTests {
     try agentsMd.write(
       to: repoDir.appendingPathComponent("AGENTS.md"), atomically: true, encoding: .utf8)
 
-    let roleMd = """
-      ---
-      description: コードレビュー担当の役割
-      allowed-skills:
-        - lint-check
-      ---
-      差分を精査し、欠陥と根拠を簡潔に報告してください。
+    let rolesJSON = """
+      {"reviewer": {"description": "コードレビュー担当の役割", "instructions": "差分を精査し、欠陥と根拠を簡潔に報告してください。"}}
       """
-    try roleMd.write(
-      to: rolesDir.appendingPathComponent("reviewer.md"), atomically: true, encoding: .utf8)
+    try rolesJSON.write(
+      to: userRoot.appendingPathComponent("roles.json"), atomically: true, encoding: .utf8)
     let skillMd = """
       ---
       name: lint-check
@@ -228,10 +221,8 @@ extension DesignGallerySnapshotTests {
     let initial = HarnessSharedInstructionLoader.loadAll(
       target: repoTarget, config: store.snapshot())
     if let claudeDigest = initial.entries.first(where: { $0.file == .claudeMd })?.digestSHA256 {
-      try store.setTrust(
-        scope: repoTarget.scope, kind: .instructionFile,
-        name: HarnessSharedInstructionFile.claudeMd.rawValue,
-        digestSHA256: claudeDigest)
+      try store.setSharedInstructionTrust(
+        scope: repoTarget.scope, file: .claudeMd, digestSHA256: claudeDigest)
     }
   }
 

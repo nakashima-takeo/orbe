@@ -7,8 +7,8 @@ import XCTest
 /// `Agent` の役割なし起動・CLI とモデルの明示指定・ネスト深さ上限の契約。
 ///
 /// 壊れると何が起きるか: 役割を 1 件も作っていない環境で子セッションを起動できない、明示したモデルが選択肢外でも
-/// 起動して接続後に失敗する、明示指定の子が DB 往復で自動引き継ぎ対象へ戻る、役割の許可を役割なしの子で越えられる、
-/// 深い入れ子で子を無制限に増やせる。
+/// 起動して接続後に失敗する、明示指定の子が DB 往復で自動引き継ぎ対象へ戻る、役割ありの子が役割なしの子へ
+/// 作業を委譲できない、深い入れ子で子を無制限に増やせる。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -84,7 +84,6 @@ extension HarnessEngineTests {
 
     let connected = try XCTUnwrap(connectedEntry(hub, "s2"))
     XCTAssertNil(connected.role)
-    XCTAssertNil(connected.allowedRoles, "役割なしの子は起動できる役割を制限しない")
     XCTAssertTrue(connected.tools.contains("Agent"))
     XCTAssertTrue(connected.tools.contains(HarnessMCPToolRegistry.listModelsToolName))
 
@@ -209,32 +208,54 @@ extension HarnessEngineTests {
     XCTAssertTrue(agentStartedEntries(hub).isEmpty)
   }
 
-  /// 役割ありのセッションは `role` を省いた起動・役割なしの子を介した許可の迂回ができない。
-  func testRoleRestrictedCallerCannotOmitRole() throws {
+  /// 役割ありの子も `role` を省いて役割なしの孫を起動し、休止後に `Agent(resume:)` で継続できる。
+  func testRoleChildLaunchesAndResumesRolelessGrandchild() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      .init(identity: .init(name: "lead", source: .user), allowedRoles: ["leaf"]))
-    provider.registerRole(.init(identity: .init(name: "leaf", source: .user)))
+    provider.registerRole(.init(identity: .init(name: "lead", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
 
     let leadPrompt = [
-      try Support.toolLine("Agent", ["prompt": "!say bypass"]),
+      try Support.toolLine("Agent", ["prompt": "!say grandchild-ok"]),
       "!say lead-done",
     ].joined(separator: "\n")
     hub.submitHuman(try Support.toolLine("Agent", ["role": "lead", "prompt": leadPrompt]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
+    pumpMain(
+      until: { Support.messages(in: hub, sessionId: "s3").contains("grandchild-ok") },
+      timeout: Support.timeout, "役割なしの孫が応答する")
 
-    let rejection = try XCTUnwrap(agentRejections(hub, "s2").first)
-    XCTAssertEqual(rejection.reason, .roleUnavailable)
-    XCTAssertNil(hub.sessionSnapshot(id: "s3"))
+    XCTAssertTrue(agentRejections(hub, "s2").isEmpty)
+    let grandchild = try XCTUnwrap(hub.sessionList.first { $0.id == "s3" })
+    XCTAssertEqual(grandchild.parentId, "s2")
+    XCTAssertNil(grandchild.roleIdentity)
+
+    pumpMain(
+      until: {
+        hub.sessionSnapshot(id: "s2")?.isConnected == false
+          && hub.sessionSnapshot(id: "s3")?.isConnected == false
+      },
+      timeout: Support.timeout, "役割ありの子と役割なしの孫が休止する")
+    let resumeGrandchild = try Support.toolLine(
+      "Agent", ["resume": "s3", "prompt": "!say grandchild-again"])
+    hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": resumeGrandchild]))
+    pumpMain(
+      until: { Support.messages(in: hub, sessionId: "s3").contains("grandchild-again") },
+      timeout: Support.timeout, "役割ありの子が役割なしの孫を継続する")
+    XCTAssertTrue(agentRejections(hub, "s2").isEmpty)
+    XCTAssertTrue(
+      hub.entries(forSession: "s2").contains {
+        if case .agentResumed(child: "s3", _, _) = $0 { return true }
+        return false
+      })
   }
 
-  /// 深さ 3 のセッションまでが子を起動でき、深さ 4 の子には `Agent`・`ListModels` を公開せず、子向けの合成でも
+  /// 深さ 9 のセッションまでが子を起動でき、深さ 10 の子には `Agent`・`ListModels` を公開せず、子向けの合成でも
   /// 起動の案内を含めない。
-  func testFourthLevelChildHasNoAgentTool() throws {
+  func testDeepestNestingChildHasNoAgentTool() throws {
+    XCTAssertEqual(HarnessSession.maxNestingDepth, 10)
     let provider = StubHarnessContextProvider()
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
@@ -242,24 +263,25 @@ extension HarnessEngineTests {
     defer { Support.shutdown(hub) }
 
     var prompt = "!say deepest"
-    for _ in 0..<3 {
+    for _ in 1..<HarnessSession.maxNestingDepth {
       prompt = try Support.toolLine("Agent", ["prompt": prompt])
     }
     hub.submitHuman(try Support.toolLine("Agent", ["prompt": prompt]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
 
-    let parents = ["s2": "s1", "s3": "s2", "s4": "s3", "s5": "s4"]
-    for (child, parent) in parents {
-      XCTAssertEqual(hub.sessionList.first { $0.id == child }?.parentId, parent)
+    for depth in 1...HarnessSession.maxNestingDepth {
+      XCTAssertEqual(
+        hub.sessionList.first { $0.id == "s\(depth + 1)" }?.parentId, "s\(depth)",
+        "深さ \(depth) の親子関係")
     }
-    let s4Tools = try XCTUnwrap(connectedEntry(hub, "s4")).tools
-    XCTAssertTrue(s4Tools.contains("Agent"), "深さ 3 は子を起動できる")
-    let s5Tools = try XCTUnwrap(connectedEntry(hub, "s5")).tools
-    XCTAssertFalse(s5Tools.contains("Agent"))
-    XCTAssertFalse(s5Tools.contains(HarnessMCPToolRegistry.listModelsToolName))
+    let penultimateTools = try XCTUnwrap(connectedEntry(hub, "s10")).tools
+    XCTAssertTrue(penultimateTools.contains("Agent"), "深さ 9 は子を起動できる")
+    let deepestTools = try XCTUnwrap(connectedEntry(hub, "s11")).tools
+    XCTAssertFalse(deepestTools.contains("Agent"))
+    XCTAssertFalse(deepestTools.contains(HarnessMCPToolRegistry.listModelsToolName))
     XCTAssertEqual(provider.composedSessions.last, .rolelessChild(canSpawnAgent: false))
     XCTAssertEqual(
-      provider.composedSessions.filter { $0 == .rolelessChild(canSpawnAgent: true) }.count, 3)
+      provider.composedSessions.filter { $0 == .rolelessChild(canSpawnAgent: true) }.count, 9)
   }
 
   /// 役割なしの子は会話を開き直した後も `Agent(resume:)` で継続できる。

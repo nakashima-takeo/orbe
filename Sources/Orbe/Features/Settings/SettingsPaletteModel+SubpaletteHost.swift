@@ -56,33 +56,8 @@ extension SettingsPaletteModel {
     }
   }
 
-  /// パレット専有のハーネス非同期件数セッションを購読する。
-  func bindHarnessCatalogSummary() {
-    MainActor.assumeIsolated {
-      harnessSession?.catalogSummary.onChange = { [weak self] in
-        self?.refreshRootHarnessBadges()
-      }
-    }
-  }
-
-  /// 設定パレット開封時に 1 回だけハーネスカタログ件数をバックグラウンド集計する。
-  func startHarnessCatalogScan() {
-    MainActor.assumeIsolated {
-      harnessSession?.startInitialCatalogScan()
-    }
-  }
-
-  /// 非同期件数到着時に root 表示中であれば選択・クエリを維持したまま補足だけを更新する。
-  func refreshRootHarnessBadges() {
-    guard case .root = mode else { return }
-    rebuild()
-  }
-
-  /// 外部離脱・別オーバーレイ差し替え・アプリ終了向けの冪等な同期フラッシュおよびバックグラウンドキャンセル口。
+  /// 外部離脱・別オーバーレイ差し替え・アプリ終了向けの冪等な同期フラッシュ口。
   func settleSubpalette() {
-    MainActor.assumeIsolated {
-      harnessSession?.cancelBackgroundTasks()
-    }
     leaveActiveSubpalette()
   }
 

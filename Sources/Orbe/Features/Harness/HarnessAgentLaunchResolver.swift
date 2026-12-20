@@ -80,7 +80,7 @@ extension HarnessFallbackResolver {
     }
     if let explicitModel = request.explicitModel {
       let options = modelOptions(kind)
-      guard HarnessCatalogIdentifier.isValidModelName(explicitModel) else {
+      guard HarnessIdentifier.isValidModelName(explicitModel) else {
         return .explicitModelInvalid(
           kind: kind, requested: explicitModel, availableModels: options)
       }

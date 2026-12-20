@@ -315,8 +315,8 @@ struct HarnessHandoffContext {
 }
 
 extension HarnessHandoffContext {
-  /// 対象の直接子のうち続行できるもの。役割ありの子は対象の役割から見た現時点の定義で検証し、役割なしの子は
-  /// 対象が役割なしのときだけ続行できるとみなす。深さの上限に達した対象は `Agent` を持たないため空。
+  /// 対象の直接子のうち続行できるもの。役割ありの子は起動時の所属層に固定した現時点の定義で検証し、役割なしの子は
+  /// 常に続行できるとみなす。深さの上限に達した対象は `Agent` を持たないため空。
   private static func collectResumableChildren(
     target: HarnessSession,
     sessions: [HarnessSession],
@@ -327,12 +327,10 @@ extension HarnessHandoffContext {
       guard child.parentId == target.id, !child.isInitialConnectFailure,
         child.agentSessionId?.isEmpty == false
       else { return nil }
-      if child.roleIdentity == nil, target.roleIdentity != nil { return nil }
       var role: String?
       if let identity = child.roleIdentity {
         guard
-          case .available(let definition) = provider.resolveRoleForResume(
-            identity, callerRole: target.roleIdentity),
+          case .available(let definition) = provider.resolveRoleForResume(identity),
           definition.identity == identity
         else { return nil }
         let sanitized = HarnessTextSanitizer.sanitizeTitle(identity.name)

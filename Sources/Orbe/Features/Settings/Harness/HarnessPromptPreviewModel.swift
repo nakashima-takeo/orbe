@@ -8,7 +8,7 @@ import Foundation
 final class HarnessPromptPreviewModel {
   let context: HarnessSettingsContext
   let configSnapshot: HarnessConfigSnapshot
-  let catalog: HarnessCatalogLoader.RuntimeLoadResult
+  let catalog: HarnessExtensionRuntimeLoadResult
 
   private(set) var activeAgent: HarnessAgentKind
   private(set) var selectedTarget: HarnessPromptPreviewTarget = .root
@@ -38,7 +38,7 @@ final class HarnessPromptPreviewModel {
 
   var isConfigAvailable: Bool { configSnapshot.isAvailable }
 
-  var availableRoles: [HarnessRuntimeRole] { catalog.runtime.roles }
+  var availableRoles: [HarnessExtensionRuntimeRole] { catalog.runtime.roles }
 
   var displayText: String { displayPreview.text }
 

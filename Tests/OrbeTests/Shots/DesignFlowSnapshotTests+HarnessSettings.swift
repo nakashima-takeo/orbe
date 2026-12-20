@@ -150,18 +150,13 @@ extension DesignFlowSnapshotTests {
     try fm.createDirectory(
       at: repoDir.appendingPathComponent(".git", isDirectory: true),
       withIntermediateDirectories: true)
-    try fm.createDirectory(
-      at: userRoot.appendingPathComponent("roles", isDirectory: true),
-      withIntermediateDirectories: true)
+    try fm.createDirectory(at: userRoot, withIntermediateDirectories: true)
     try fm.createDirectory(at: dbDir, withIntermediateDirectories: true)
-    let roleMd = """
-      ---
-      description: 実装レビュー担当
-      ---
-      設計上の問題点を優先して指摘してください。
+    let rolesJSON = """
+      {"reviewer": {"description": "実装レビュー担当", "instructions": "設計上の問題点を優先して指摘してください。"}}
       """
-    try roleMd.write(
-      to: userRoot.appendingPathComponent("roles/reviewer.md"), atomically: true, encoding: .utf8)
+    try rolesJSON.write(
+      to: userRoot.appendingPathComponent("roles.json"), atomically: true, encoding: .utf8)
 
     let configStore = HarnessConfigStore.open(folder: dbDir)
     defer { configStore.close() }

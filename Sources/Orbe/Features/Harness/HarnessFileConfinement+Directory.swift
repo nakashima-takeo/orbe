@@ -1,19 +1,11 @@
 import Darwin
 import Foundation
 
-extension HarnessFileConfinement.ResolvedTarget {
-  var stat: Darwin.stat {
-    switch self {
-    case .regularFile(_, _, let st), .directory(_, _, let st): st
-    }
-  }
-}
-
 extension HarnessFileConfinement {
   private enum EntryNameLookup {
     case exact([UInt8])
     case notFound
-    case fallback(requireExactBytes: Bool)
+    case fallback
   }
 
   private struct DecodedExactFixedAttrs {
@@ -23,16 +15,6 @@ extension HarnessFileConfinement {
     var mountStatus: UInt32?
     var linkCount: UInt32?
     var fixedEnd = 0
-  }
-
-  private struct EntryScanRequest {
-    let dirFd: Int32
-    let name: String
-    let expected: [UInt8]
-    let targetId: HarnessPOSIXFileID
-    let isDirectory: Bool
-    let maxEntries: Int
-    let overflowFailure: Failure
   }
 
   private static let apfsFsTypeBytes: [UInt8] = [0x61, 0x70, 0x66, 0x73]
@@ -98,28 +80,7 @@ extension HarnessFileConfinement {
     case .notFound:
       return false
     case .fallback:
-      return try scanDirectoryEntries(
-        dirFd: dirFd, maxEntries: Limits.maxExactCaseScanEntries, overflowFailure: .unreadable
-      ) { $0 == expected ? true : nil } ?? false
-    }
-  }
-
-  /// symlink 解決トレース用にエントリのオンディスク実名バイト列を一意に確定する。
-  static func resolveActualEntryNameBytes(
-    dirFd: Int32, name: String, stat st: stat, maxEntries: Int,
-    overflowFailure: Failure = .skillTooManyEntries
-  ) throws -> [UInt8] {
-    let isDirectory = (st.st_mode & S_IFMT) == S_IFDIR
-    switch try exactEntryNameBytes(dirFd: dirFd, name: name, stat: st) {
-    case .exact(let actual):
-      return actual
-    case .notFound:
-      throw Failure.unreadable
-    case .fallback(let requireExactBytes):
-      let request = EntryScanRequest(
-        dirFd: dirFd, name: name, expected: Array(name.utf8), targetId: HarnessPOSIXFileID(st),
-        isDirectory: isDirectory, maxEntries: maxEntries, overflowFailure: overflowFailure)
-      return try scanEntryNameBytes(request, requireExactBytes: requireExactBytes)
+      return try containsDirectoryEntry(dirFd: dirFd, nameBytes: expected)
     }
   }
 
@@ -137,9 +98,9 @@ extension HarnessFileConfinement {
     dirFd: Int32, name: String, stat st: stat
   ) throws -> EntryNameLookup {
     let isDirectory = (st.st_mode & S_IFMT) == S_IFDIR
-    if !isDirectory, st.st_nlink > 1 { return .fallback(requireExactBytes: true) }
+    if !isDirectory, st.st_nlink > 1 { return .fallback }
     guard volumeSupportsNativeCommonName(fd: dirFd) else {
-      return .fallback(requireExactBytes: false)
+      return .fallback
     }
     var attrs = attrlist()
     attrs.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
@@ -165,7 +126,7 @@ extension HarnessFileConfinement {
 
   private static func openedEntryNameBytes(fd: Int32) throws -> EntryNameLookup {
     guard volumeSupportsNativeCommonName(fd: fd) else {
-      return .fallback(requireExactBytes: false)
+      return .fallback
     }
     var attrs = attrlist()
     attrs.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
@@ -192,7 +153,7 @@ extension HarnessFileConfinement {
   private static func mapAttrError(_ errnoCode: Int32) throws -> EntryNameLookup {
     switch errnoCode {
     case ENOENT: .notFound
-    case ENOTSUP, EOPNOTSUPP, EINVAL: .fallback(requireExactBytes: false)
+    case ENOTSUP, EOPNOTSUPP, EINVAL: .fallback
     default: throw mapErrno(errnoCode, whenSymlink: false)
     }
   }
@@ -215,12 +176,12 @@ extension HarnessFileConfinement {
     guard let header = decodeAttrHeader(raw, minimumLength: fixedEnd),
       (header.returned.commonattr & attrgroup_t(ATTR_CMN_NAME)) != 0,
       (header.returned.dirattr & attrgroup_t(ATTR_DIR_MOUNTSTATUS)) != 0
-    else { return .fallback(requireExactBytes: false) }
+    else { return .fallback }
     let mountStatus = raw.loadUnaligned(fromByteOffset: mountStatusOffset, as: UInt32.self)
     guard (mountStatus & UInt32(DIR_MNTSTATUS_MNTPOINT)) == 0,
       let bytes = decodeAttrCommonName(
         in: raw, refOffset: attrHeaderBytes, fixedEnd: fixedEnd, totalLength: header.totalLength)
-    else { return .fallback(requireExactBytes: false) }
+    else { return .fallback }
     return .exact(bytes)
   }
 
@@ -231,23 +192,23 @@ extension HarnessFileConfinement {
       let parsed = parseExactFixedAttrs(
         raw, returned: header.returned, totalLength: header.totalLength),
       let device = parsed.device, let fileId = parsed.fileId
-    else { return .fallback(requireExactBytes: false) }
+    else { return .fallback }
     guard device == expectedId.dev, fileId == UInt64(expectedId.ino) else {
       throw Failure.unreadable
     }
     if isDirectory {
       guard let mountStatus = parsed.mountStatus,
         (mountStatus & UInt32(DIR_MNTSTATUS_MNTPOINT)) == 0
-      else { return .fallback(requireExactBytes: false) }
+      else { return .fallback }
     } else {
-      guard let linkCount = parsed.linkCount else { return .fallback(requireExactBytes: false) }
-      if linkCount != 1 { return .fallback(requireExactBytes: true) }
+      guard let linkCount = parsed.linkCount else { return .fallback }
+      if linkCount != 1 { return .fallback }
     }
     guard let nameRefOffset = parsed.nameRefOffset,
       let bytes = decodeAttrCommonName(
         in: raw, refOffset: nameRefOffset, fixedEnd: parsed.fixedEnd,
         totalLength: header.totalLength)
-    else { return .fallback(requireExactBytes: false) }
+    else { return .fallback }
     return .exact(bytes)
   }
 
@@ -314,68 +275,16 @@ extension HarnessFileConfinement {
     return bytes
   }
 
-  private static func scanDirectoryEntries<T>(
-    dirFd: Int32, maxEntries: Int, overflowFailure: Failure, body: ([UInt8]) throws -> T?
-  ) throws -> T? {
+  private static func containsDirectoryEntry(dirFd: Int32, nameBytes: [UInt8]) throws -> Bool {
     let dir = try duplicateAndOpenDir(dirFd)
     defer { closedir(dir) }
     var count = 0
     while let bytes = try nextDirectoryEntryBytes(dir) {
       if HarnessPOSIXConfinement.isDotOrDotDot(bytes) { continue }
       count += 1
-      guard count <= maxEntries else { throw overflowFailure }
-      if let found = try body(bytes) { return found }
+      guard count <= Limits.maxExactCaseScanEntries else { throw Failure.unreadable }
+      if bytes == nameBytes { return true }
     }
-    return nil
-  }
-
-  private static func scanEntryNameBytes(
-    _ req: EntryScanRequest, requireExactBytes: Bool
-  ) throws -> [UInt8] {
-    var matchedById: [UInt8]?
-    let exact = try scanDirectoryEntries(
-      dirFd: req.dirFd, maxEntries: req.maxEntries, overflowFailure: req.overflowFailure
-    ) { bytes -> [UInt8]? in
-      if bytes == req.expected {
-        try verifyEntryFileId(
-          dirFd: req.dirFd, name: req.name, expectedId: req.targetId, requireSingleLink: false)
-        return bytes
-      }
-      guard !requireExactBytes else { return nil }
-      if try entryMatchesFileId(dirFd: req.dirFd, nameBytes: bytes, targetId: req.targetId) {
-        guard matchedById == nil else { throw Failure.unreadable }
-        matchedById = bytes
-      }
-      return nil
-    }
-    if let exact { return exact }
-    guard !requireExactBytes, let actual = matchedById else { throw Failure.unreadable }
-    try verifyEntryFileId(
-      dirFd: req.dirFd, name: req.name, expectedId: req.targetId,
-      requireSingleLink: !req.isDirectory)
-    return actual
-  }
-
-  private static func verifyEntryFileId(
-    dirFd: Int32, name: String, expectedId: HarnessPOSIXFileID, requireSingleLink: Bool
-  ) throws {
-    var entryStat = stat()
-    guard fstatat(dirFd, name, &entryStat, AT_SYMLINK_NOFOLLOW) == 0,
-      HarnessPOSIXFileID(entryStat) == expectedId,
-      !requireSingleLink || entryStat.st_nlink == 1
-    else { throw Failure.unreadable }
-  }
-
-  private static func entryMatchesFileId(
-    dirFd: Int32, nameBytes: [UInt8], targetId: HarnessPOSIXFileID
-  ) throws -> Bool {
-    guard !nameBytes.contains(0), !nameBytes.contains(0x2F),
-      let entryName = String(validating: nameBytes, as: UTF8.self)
-    else { return false }
-    var entryStat = stat()
-    guard fstatat(dirFd, entryName, &entryStat, AT_SYMLINK_NOFOLLOW) == 0 else {
-      throw Failure.unreadable
-    }
-    return HarnessPOSIXFileID(entryStat) == targetId
+    return false
   }
 }

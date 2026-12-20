@@ -11,11 +11,11 @@ import XCTest
 /// 設定 DB の故障で `settings.json` 側の切替条件まで変えられなくなる、root の検索で切替条件に辿り着けない。
 @MainActor
 final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
-  private let workspaceId = UUID()
-  private let opus = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
-  private let gpt = HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")
+  let workspaceId = UUID()
+  let opus = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
+  let gpt = HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")
 
-  private func makeContext(store: HarnessConfigStore) -> HarnessSettingsContext {
+  func makeContext(store: HarnessConfigStore) -> HarnessSettingsContext {
     HarnessSettingsContext(
       configStore: store,
       workspaceId: workspaceId,
@@ -28,7 +28,7 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
       copyToClipboard: { _ in })
   }
 
-  private func open(
+  func open(
     context: HarnessSettingsContext?,
     scope: SettingsScope = .global,
     override: SettingsLayer = SettingsLayer()
@@ -44,7 +44,7 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     return palette
   }
 
-  private func row(
+  func row(
     _ label: String, in palette: SettingsPaletteModel,
     file: StaticString = #filePath, line: UInt = #line
   ) throws -> Int {
@@ -53,11 +53,11 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
       file: file, line: line)
   }
 
-  private func hasRow(_ label: String, in palette: SettingsPaletteModel) -> Bool {
+  func hasRow(_ label: String, in palette: SettingsPaletteModel) -> Bool {
     palette.render.rows.contains { $0.label.hasPrefix(label) }
   }
 
-  private func addCandidate(_ query: String, in palette: SettingsPaletteModel) throws {
+  func addCandidate(_ query: String, in palette: SettingsPaletteModel) throws {
     palette.render.selected = try row("候補を追加", in: palette)
     palette.render.onActivate()
     palette.render.query = query

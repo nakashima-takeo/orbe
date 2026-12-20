@@ -107,7 +107,7 @@ struct HarnessConfigInstructionState: Equatable, Sendable {
 enum HarnessInstructionText {
   enum SharedFileDecodeResult: Equatable, Sendable {
     case success(String)
-    case failure(HarnessCatalogDiagnostic)
+    case failure(HarnessExtensionDiagnostic)
   }
 
   static let maxBytes = HarnessFileConfinement.Limits.maxMarkdownBytes

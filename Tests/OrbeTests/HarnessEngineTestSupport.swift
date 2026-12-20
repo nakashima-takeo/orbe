@@ -27,58 +27,27 @@ final class StubHarnessContextProvider: HarnessContextProvider {
     }
   }
 
-  func resolveSkill(name: String, callerRole: HarnessRoleIdentity?) -> HarnessSkillResolution {
-    if let callerRole {
-      guard let caller = rolesByIdentity[callerRole] else {
-        return .unavailable(reason: "呼び出し元の役割 \(callerRole.name) は無効です。")
-      }
-      guard caller.allowedSkills.contains(name) else {
-        return .unavailable(reason: "役割 \(callerRole.name) にスキル \(name) は許可されていません。")
-      }
-    }
+  func resolveSkill(name: String) -> HarnessSkillResolution {
     guard let skill = skills[name] else {
       return .unavailable(reason: "スキル \(name) がありません。")
     }
     return .available(skill)
   }
 
-  func resolveRoleForStart(
-    name: String,
-    skillName: String?,
-    callerRole: HarnessRoleIdentity?
-  ) -> HarnessStartRoleResolution {
-    if let callerRole {
-      guard let caller = rolesByIdentity[callerRole] else {
-        return .roleUnavailable(reason: "呼び出し元の役割 \(callerRole.name) は無効です。")
-      }
-      guard caller.allowedRoles.contains(name) else {
-        return .roleUnavailable(reason: "役割 \(callerRole.name) から \(name) は起動できません。")
-      }
-    }
+  func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution {
     guard let identity = preferredStartRole[name], let role = rolesByIdentity[identity] else {
       return .roleUnavailable(reason: "役割 \(name) がありません。")
     }
     guard let skillName else {
       return .available(role: role, skill: nil)
     }
-    guard role.allowedSkills.contains(skillName), let skill = skills[skillName] else {
-      return .skillUnavailable(reason: "スキル \(skillName) は役割 \(name) で利用できません。")
+    guard let skill = skills[skillName] else {
+      return .skillUnavailable(reason: "スキル \(skillName) がありません。")
     }
     return .available(role: role, skill: skill)
   }
 
-  func resolveRoleForResume(
-    _ role: HarnessRoleIdentity,
-    callerRole: HarnessRoleIdentity?
-  ) -> HarnessRoleResolution {
-    if let callerRole {
-      guard let caller = rolesByIdentity[callerRole] else {
-        return .unavailable(reason: "呼び出し元の役割 \(callerRole.name) は無効です。")
-      }
-      guard caller.allowedRoles.contains(role.name) else {
-        return .unavailable(reason: "役割 \(callerRole.name) から \(role.name) は継続できません。")
-      }
-    }
+  func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution {
     guard let definition = rolesByIdentity[role] else {
       return .unavailable(reason: "役割 \(role.name)（\(role.source.rawValue)）は無効です。")
     }
@@ -87,7 +56,7 @@ final class StubHarnessContextProvider: HarnessContextProvider {
 
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String {
     composedSessions.append(session)
-    let base = session.roleDefinition?.prompt ?? ""
+    let base = session.roleDefinition?.instructions ?? ""
     if systemPromptPrefix.isEmpty { return base }
     return base.isEmpty ? systemPromptPrefix : "\(systemPromptPrefix)\n\(base)"
   }
@@ -230,7 +199,7 @@ enum HarnessEngineTestSupport {
     state.globalRoleChains = chains.mapValues { [$0] }
     return HarnessFallbackLaunchContext(
       config: HarnessConfigSnapshot(
-        isAvailable: true, unavailableReason: nil, trustRecords: [:], fallback: state),
+        isAvailable: true, unavailableReason: nil, fallback: state),
       workspaceId: defaultWorkspaceId,
       policy: HarnessFallbackPolicyContext(
         threshold: .limitOnly, overagePolicy: .never, reservedPools: [], quotasByKind: [:],

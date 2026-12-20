@@ -18,7 +18,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "codex-worker", source: .user), prompt: "work"))
+        identity: .init(name: "codex-worker", source: .user), instructions: "work"))
 
     let firstRegistry = HarnessHubRegistry()
 
@@ -131,7 +131,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "worker", source: .user), prompt: "w"))
+        identity: .init(name: "worker", source: .user), instructions: "w"))
 
     let convId = UUID().uuidString
     let hub = try openHub(
@@ -222,7 +222,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "limited", source: .user), prompt: "l"))
+        identity: .init(name: "limited", source: .user), instructions: "l"))
 
     let hub = try openHub(
       Support.makeOptions(
