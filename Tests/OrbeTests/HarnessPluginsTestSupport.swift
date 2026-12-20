@@ -25,8 +25,9 @@ struct HarnessPluginsTestEnv {
   }
 
   /// `setUp` で配置を書き、パレットはその後に生成する（`make(prepare:)`）。
+  /// `resolvesTarget: false` は対象リポジトリを解決できなかった開封を再現する。
   static func make(
-    language: Language = .ja,
+    language: Language = .ja, resolvesTarget: Bool = true,
     prepare: (_ userRoot: URL, _ orbe: URL) throws -> Void = { _, _ in }
   ) throws -> HarnessPluginsTestEnv {
     let base = TestScratch.caseDir.appendingPathComponent(
@@ -42,7 +43,8 @@ struct HarnessPluginsTestEnv {
     let context = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main",
       workspaceRootPath: repoRoot.path, tabCwd: repoRoot.path,
-      repositoryTarget: try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoRoot.path)),
+      repositoryTarget: resolvesTarget
+        ? try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoRoot.path)) : nil,
       userRoot: userRoot, scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let palette = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),

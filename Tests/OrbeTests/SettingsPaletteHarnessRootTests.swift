@@ -197,6 +197,22 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     XCTAssertFalse(session.isScanning, "閉鎖で進行中の集計を破棄する")
   }
 
+  /// `CLAUDE.md` / `AGENTS.md` の信頼の変更は拡張カタログに関係しないため、再集計しない。
+  func testSharedInstructionTrustChangeDoesNotRescanExtensions() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let context = try makeContext(store: store)
+    let palette = makePalette(harnessContext: context)
+    let session = try XCTUnwrap(palette.harnessSession?.extensionSummary)
+    palette.startHarnessExtensionScan()
+    XCTAssertTrue(waitUntil { !session.isScanning })
+
+    try store.setSharedInstructionTrust(
+      scope: try XCTUnwrap(context.repositoryTarget).scope, file: .claudeMd,
+      digestSHA256: String(repeating: "a", count: 64))
+    XCTAssertFalse(session.isScanning)
+  }
+
   /// `openSubpalette(_:)` で直接遷移でき、絞り込み経由の潜りでも復帰時に `RootRowIdentity` で
   /// 該当ハーネス行へ選択復元する。未登録 ID は no-op。
   func testOpenSubpaletteAndRootRowIdentityRestoration() throws {

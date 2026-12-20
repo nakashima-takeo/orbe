@@ -75,4 +75,63 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     env.palette.render.onActivate()
     XCTAssertNil(ctrl.errorMessage, "DB 利用不可では書込を試みない")
   }
+
+  /// 不可視文字は、識別子・URL などの機械項目では絵文字の結合子も検出し、表示名などの自然文では
+  /// 絵文字の結合子を誤検出しない。
+  func testHiddenCharacterDetectionDependsOnFieldKind() throws {
+    let family = "👨‍👩‍👧"
+    let env = try HarnessPluginsTestEnv.make { _, orbe in
+      try Fixture.write(
+        #"{"name": "kit", "displayName": "\#(family) Kit", "homepage": "https://exa\u200Dmple.com"}"#,
+        to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
+    }
+    defer { env.store.close() }
+    let model = try controller(env).model
+    let meta = try XCTUnwrap(model.plugins.items.first).meta
+    func field(_ key: L10nKey) throws -> HarnessExtensionText {
+      try XCTUnwrap(meta.first { $0.labelKey == key }).value
+    }
+    let displayName = try field(.settingsHarnessExtMetaDisplayName)
+    let homepage = try field(.settingsHarnessExtMetaHomepage)
+
+    XCTAssertEqual(displayName.text, "\(family) Kit")
+    XCTAssertFalse(displayName.containsHiddenCharacters)
+    XCTAssertEqual(homepage.text, #"https://exa\u{200D}mple.com"#)
+    XCTAssertTrue(homepage.containsHiddenCharacters)
+    XCTAssertTrue(model.containsHiddenCharacters)
+  }
+
+  /// 1 セクションの表示は 50 件までで、省略した件数と切り詰めを示し、省略した定義の不可視文字も検出する。
+  func testSectionShowsFiftyItemsAndStillScansOmittedOnes() throws {
+    let env = try HarnessPluginsTestEnv.make { _, orbe in
+      let roles = (0...50).map { index in
+        let description = index == 50 ? #"末尾\u200B"# : "役割"
+        return String(format: #""r%02d": {"description": "%@"}"#, index, description)
+      }
+      try Fixture.roles(in: orbe, "{" + roles.joined(separator: ", ") + "}")
+    }
+    defer { env.store.close() }
+    let model = try controller(env).model
+
+    XCTAssertEqual(model.standalone.roles.items.count, 50)
+    XCTAssertEqual(model.standalone.roles.omitted, 1)
+    XCTAssertTrue(model.hasTruncatedContent)
+    XCTAssertTrue(model.containsHiddenCharacters, "表示しなかった 51 件目の不可視文字も警告する")
+  }
+
+  /// 対象リポジトリを解決できない開封では、信頼の付与も取消も受け付けない。
+  func testUnresolvedTargetRejectsTrustOperations() throws {
+    let env = try HarnessPluginsTestEnv.make(resolvesTarget: false)
+    defer { env.store.close() }
+    let ctrl = try controller(env)
+    XCTAssertEqual(ctrl.model.state, .unresolved)
+    XCTAssertEqual(
+      env.palette.render.hint,
+      env.palette.localization.string(.settingsHarnessRepoTrustHintBack))
+
+    env.palette.render.onActivate()
+    env.palette.render.onDelete()
+    XCTAssertTrue(env.store.snapshot().extensions.trustedRepositories.isEmpty)
+    XCTAssertNil(ctrl.errorMessage)
+  }
 }

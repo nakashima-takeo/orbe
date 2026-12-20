@@ -129,6 +129,90 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(env.palette.render.rows.first?.failure == true, "先頭に DB 利用不可を出す")
   }
 
+  /// 優先順の編集面で変えた優先順は、詳細へ戻ったときの役割行の要約に反映する。
+  func testRolePriorityChangeIsReflectedInDetailRow() throws {
+    let env = try makeEnv()
+    defer { env.store.close() }
+    let ctrl = try open(env)
+    env.palette.render.onActivate()
+    try select(.role("alpha:reviewer"), in: ctrl, env)
+    env.palette.render.onActivate()
+    try env.store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5")], for: "alpha:reviewer",
+      scope: .global)
+
+    env.palette.render.onEscape()
+    XCTAssertEqual(ctrl.page, .detail("alpha"))
+    let index = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .role("alpha:reviewer")))
+    XCTAssertEqual(env.palette.render.rows[index].label, "alpha:reviewer  codex")
+  }
+
+  /// 優先順の編集中に対象のプラグインが消えたら一覧へ戻り、ピッカーの検索語を一覧の絞り込みへ持ち越さない。
+  func testRemovedPluginWhileEditingReturnsToListWithoutPickerQuery() throws {
+    let env = try makeEnv()
+    defer { env.store.close() }
+    let ctrl = try open(env)
+    env.palette.render.onActivate()
+    try select(.role("alpha:reviewer"), in: ctrl, env)
+    env.palette.render.onActivate()
+    env.palette.render.selected = try XCTUnwrap(ctrl.priorityRows.firstIndex(of: .add))
+    env.palette.render.onActivate()
+    XCTAssertTrue(ctrl.isRolePickerOpen)
+    env.palette.render.query = "opus"
+    env.palette.render.onQueryChange()
+
+    try FileManager.default.removeItem(at: env.userPlugin("alpha"))
+    try env.store.setPluginEnabled(false, for: "beta", scope: .global)
+    XCTAssertEqual(ctrl.page, .list)
+    XCTAssertNil(ctrl.rolePriorityEditor)
+    XCTAssertEqual(env.palette.render.query, "")
+    XCTAssertEqual(ctrl.listRows, [.plugin("beta")])
+  }
+
+  /// 信頼済みリポジトリのプラグインの役割を編集中に信頼が取り消されたら詳細へ戻り、未信頼の役割は編集対象に出さない。
+  func testRevokedRepositoryTrustHidesRolesAndLeavesEditor() throws {
+    let env = try HarnessPluginsTestEnv.make { _, orbe in
+      let kit = orbe.appendingPathComponent("plugins/kit")
+      try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
+      try Fixture.roles(in: kit, #"{"reviewer": {"description": "確認"}}"#)
+    }
+    defer { env.store.close() }
+    try env.store.setRepositoryTrust(scope: env.target.scope)
+    let ctrl = try open(env)
+    env.palette.render.onActivate()
+    try select(.role("kit:reviewer"), in: ctrl, env)
+    env.palette.render.onActivate()
+    XCTAssertNotNil(ctrl.rolePriorityEditor)
+
+    _ = try env.store.revokeRepositoryTrust(scope: env.target.scope)
+    XCTAssertEqual(ctrl.page, .detail("kit"))
+    XCTAssertNil(ctrl.rolePriorityEditor)
+    XCTAssertFalse(ctrl.detailRows.contains(.role("kit:reviewer")))
+    XCTAssertTrue(ctrl.detailRows.contains(.untrustedGuide))
+  }
+
+  /// 定義エラーのプラグインの詳細は、同梱要素を読めなかったことを空のプラグインと区別して示す。
+  func testBrokenPluginDetailIsDistinguishedFromEmptyPlugin() throws {
+    let env = try HarnessPluginsTestEnv.make { userRoot, _ in
+      try Fixture.write(
+        #"{"name": "other"}"#, to: userRoot.appendingPathComponent("plugins/broken/plugin.json"))
+      try Fixture.write(
+        #"{"name": "empty"}"#, to: userRoot.appendingPathComponent("plugins/empty/plugin.json"))
+    }
+    defer { env.store.close() }
+    let ctrl = try open(env)
+    let l10n = env.palette.localization
+    func info(_ name: String) throws -> HarnessPluginDetailInfoModel {
+      HarnessPluginDetailInfoModel(
+        group: try XCTUnwrap(ctrl.group(named: name)), view: ctrl.catalog.full, l10n: l10n)
+    }
+
+    let broken = try info("broken")
+    XCTAssertNil(broken.items, "同梱要素を読み込めなかった")
+    XCTAssertFalse(broken.diagnostics.isEmpty)
+    XCTAssertEqual(try info("empty").items?.isEmpty, true)
+  }
+
   /// 同名のユーザー層とリポジトリ層は、未信頼ではユーザー層が代表で候補の誘導を出し、
   /// 信頼後はリポジトリ層がユーザー層を置き換える。
   func testUntrustedCandidateGuideAndTrustRoundTrip() throws {
