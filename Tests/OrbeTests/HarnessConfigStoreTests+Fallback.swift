@@ -66,6 +66,39 @@ extension HarnessConfigStoreTests {
       "グローバルの空リストは行を持たない")
   }
 
+  /// プラグイン修飾の役割名（最大 129 B）の優先順は、再オープンで退避せずに復元し、役割専用の優先順として解決する。
+  /// 修飾の形を外れた名前は書き込みで拒否する。
+  func testQualifiedRoleFallbackPrioritiesSurviveReopenAsRoleSpecific() throws {
+    let segment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
+    let longest = "\(segment):\(segment)"
+    let folder = TestScratch.caseDir.appendingPathComponent(
+      "qualified-role/config", isDirectory: true)
+    let store = HarnessConfigStore.open(folder: folder)
+    try store.setGlobalFallbackPriority([Self.opus], scope: .global)
+    try store.setRoleFallbackPriority([Self.gpt], for: longest, scope: .global)
+    try store.setRoleFallbackPriority(
+      [Self.gemini], for: "kit:reviewer", scope: .workspace(Self.wsA))
+    for invalid in ["\(longest)a", "kit:", "a:b:c"] {
+      assertStoreError(
+        try store.setRoleFallbackPriority([Self.gpt], for: invalid, scope: .global),
+        .invalidRoleName(invalid))
+    }
+    store.close()
+
+    let reopened = HarnessConfigStore.open(folder: folder)
+    defer { reopened.close() }
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "修飾の役割名で誤退避しない")
+    let global = reopened.resolveRoleFallbackPriority(for: longest, workspaceId: nil)
+    XCTAssertEqual(global.effectiveChain, [Self.gpt], "全体の優先順へフォールバックしない")
+    XCTAssertTrue(global.isRoleSpecific)
+    let workspace = reopened.resolveRoleFallbackPriority(for: "kit:reviewer", workspaceId: Self.wsA)
+    XCTAssertEqual(workspace.effectiveChain, [Self.gemini])
+    XCTAssertTrue(workspace.isRoleSpecific)
+    XCTAssertEqual(
+      reopened.resolveRoleFallbackPriority(for: "kit:reviewer", workspaceId: Self.wsB)
+        .effectiveChain, [Self.opus], "未設定の workspace では全体の優先順を継承する")
+  }
+
   /// workspace の削除は、その workspace の優先順（全体・役割）と指示だけを 1 トランザクションで消す。
   func testDeleteWorkspaceDataRemovesOnlyThatWorkspaceFallbackRows() throws {
     let store = HarnessConfigStore.open()
