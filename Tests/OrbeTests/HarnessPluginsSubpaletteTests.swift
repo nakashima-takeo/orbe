@@ -1,0 +1,164 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// 「プラグイン」サブパレットの一覧・詳細・役割の優先順編集の遷移、絞り込みの隔離、有効化の切替、
+/// 外部変更と DB 破損からの安全な復帰を守る。
+///
+/// 壊れると何が起きるか: 一覧の絞り込み文字列が詳細やピッカーへ持ち越される、無効化したプラグインの役割を
+/// 編集できてしまう、workspace の上書きを解除できない、編集中に対象が消えても古い画面に留まる。
+@MainActor
+final class HarnessPluginsSubpaletteTests: OrbeTestCase {
+  typealias Fixture = ExtensionCatalogFixture
+
+  private func makeEnv() throws -> HarnessPluginsTestEnv {
+    try HarnessPluginsTestEnv.make { userRoot, _ in
+      let alpha = userRoot.appendingPathComponent("plugins/alpha")
+      try Fixture.write(
+        #"{"name": "alpha", "displayName": "Alpha Kit", "keywords": ["lint"]}"#,
+        to: alpha.appendingPathComponent("plugin.json"))
+      try Fixture.roles(in: alpha, #"{"reviewer": {"description": "レビュー担当"}}"#)
+      try Fixture.write(
+        #"{"name": "beta"}"#,
+        to: userRoot.appendingPathComponent("plugins/beta/plugin.json"))
+    }
+  }
+
+  private func open(_ env: HarnessPluginsTestEnv) throws -> HarnessPluginsSubpaletteController {
+    env.palette.openSubpalette(.harnessPlugins)
+    return try XCTUnwrap(env.palette.activeSubpalette as? HarnessPluginsSubpaletteController)
+  }
+
+  private func select(
+    _ row: HarnessPluginRows.DetailRowKind, in ctrl: HarnessPluginsSubpaletteController,
+    _ env: HarnessPluginsTestEnv
+  ) throws {
+    env.palette.render.selected = try XCTUnwrap(ctrl.detailRows.firstIndex(of: row))
+  }
+
+  /// 絞り込みは名前以外（キーワード）にも一致し、詳細への遷移と戻りでクエリを持ち越さない。
+  func testListFilterDetailNavigationAndQueryIsolation() throws {
+    let env = try makeEnv()
+    defer { env.store.close() }
+    let ctrl = try open(env)
+    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .plugin("beta")])
+    XCTAssertTrue(env.palette.render.fieldVisible)
+
+    env.palette.render.query = "lint"
+    env.palette.render.onQueryChange()
+    XCTAssertEqual(ctrl.listRows, [.plugin("alpha")])
+
+    env.palette.render.onActivate()
+    XCTAssertEqual(ctrl.page, .detail("alpha"))
+    XCTAssertEqual(env.palette.render.query, "")
+    XCTAssertFalse(env.palette.render.fieldVisible)
+    XCTAssertNotNil(env.palette.render.customBody, "下段にプラグイン情報を出す")
+
+    env.palette.render.onEscape()
+    XCTAssertEqual(ctrl.page, .list)
+    XCTAssertEqual(env.palette.render.query, "")
+    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .plugin("beta")])
+    XCTAssertEqual(env.palette.render.selected, 0, "戻り先は元のプラグイン行")
+
+    env.palette.render.onLeft()
+    XCTAssertNil(env.palette.activeSubpalette)
+  }
+
+  /// グローバルの無効化で役割の編集行を隠し、workspace の上書きで再び有効にし、`⌫` で継承へ戻す。
+  func testEnablementTogglesHideRolesAndClearWorkspaceOverride() throws {
+    let env = try makeEnv()
+    defer { env.store.close() }
+    let ctrl = try open(env)
+    let workspaceId = env.context.workspaceId
+    env.palette.render.onActivate()
+    XCTAssertTrue(ctrl.detailRows.contains(.role("alpha:reviewer")))
+
+    try select(.globalEnablement, in: ctrl, env)
+    env.palette.render.onActivate()
+    var enablement = env.store.resolvePluginEnablement(for: "alpha", workspaceId: workspaceId)
+    XCTAssertFalse(enablement.isGloballyEnabled)
+    XCTAssertFalse(ctrl.detailRows.contains(.role("alpha:reviewer")), "無効化中は役割を編集させない")
+    XCTAssertTrue(ctrl.detailRows.contains(.rolesHidden))
+    XCTAssertEqual(
+      env.palette.render.selected, ctrl.detailRows.firstIndex(of: .globalEnablement),
+      "切替後も選択行を保つ")
+
+    try select(.workspaceEnablement, in: ctrl, env)
+    env.palette.render.onActivate()
+    enablement = env.store.resolvePluginEnablement(for: "alpha", workspaceId: workspaceId)
+    XCTAssertEqual(enablement.workspaceOverride, true)
+    XCTAssertTrue(enablement.isEnabled)
+    XCTAssertTrue(ctrl.detailRows.contains(.role("alpha:reviewer")))
+
+    env.palette.render.onDelete()
+    enablement = env.store.resolvePluginEnablement(for: "alpha", workspaceId: workspaceId)
+    XCTAssertNil(enablement.workspaceOverride, "⌫ で workspace の上書きを解除する")
+    XCTAssertFalse(enablement.isEnabled)
+  }
+
+  /// 役割の優先順編集はスコープを切り替えられ、外部からの無効化や DB 破損で詳細へ戻る。
+  func testRolePriorityScopeAndSafeReturn() throws {
+    let env = try makeEnv()
+    let ctrl = try open(env)
+    env.palette.render.onActivate()
+    try select(.role("alpha:reviewer"), in: ctrl, env)
+    env.palette.render.onActivate()
+    XCTAssertEqual(
+      ctrl.page, .rolePriority(plugin: "alpha", role: "alpha:reviewer", scope: .global))
+    XCTAssertEqual(
+      env.palette.render.caption,
+      env.palette.localization.string(.settingsHarnessPluginRoleCaption))
+    XCTAssertEqual(env.palette.render.segments.map(\.active), [true, false])
+
+    XCTAssertTrue(env.palette.render.onTab())
+    XCTAssertEqual(
+      ctrl.page, .rolePriority(plugin: "alpha", role: "alpha:reviewer", scope: .workspace))
+
+    try env.store.setPluginEnabled(false, for: "alpha", scope: .global)
+    XCTAssertEqual(ctrl.page, .detail("alpha"), "外部から無効化されたら詳細へ戻る")
+    XCTAssertNil(ctrl.rolePriorityEditor)
+
+    try env.store.setPluginEnabled(true, for: "alpha", scope: .global)
+    try select(.role("alpha:reviewer"), in: ctrl, env)
+    env.palette.render.onActivate()
+    XCTAssertNotNil(ctrl.rolePriorityEditor)
+    env.store.close()
+    XCTAssertEqual(ctrl.page, .detail("alpha"), "DB 破損で編集面から戻る")
+    XCTAssertTrue(env.palette.render.rows.first?.failure == true, "先頭に DB 利用不可を出す")
+  }
+
+  /// 同名のユーザー層とリポジトリ層は、未信頼ではユーザー層が代表で候補の誘導を出し、
+  /// 信頼後はリポジトリ層がユーザー層を置き換える。
+  func testUntrustedCandidateGuideAndTrustRoundTrip() throws {
+    let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
+      try Fixture.write(
+        #"{"name": "kit"}"#, to: userRoot.appendingPathComponent("plugins/kit/plugin.json"))
+      try Fixture.write(
+        #"{"name": "kit"}"#, to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
+    }
+    defer { env.store.close() }
+    let ctrl = try open(env)
+    XCTAssertEqual(ctrl.listRows, [.untrustedGuide, .plugin("kit")])
+    var group = try XCTUnwrap(ctrl.group(named: "kit"))
+    XCTAssertEqual(group.primary.plugin.source, .user)
+    XCTAssertTrue(group.hasUntrustedRepository)
+
+    env.palette.render.selected = 1
+    env.palette.render.onActivate()
+    XCTAssertEqual(ctrl.detailRows.first, .untrustedGuide)
+    env.palette.render.selected = 0
+    env.palette.render.onActivate()
+    XCTAssertEqual(ctrl.page, .repositoryTrust(.detail("kit")))
+
+    env.palette.render.onActivate()
+    XCTAssertTrue(env.store.isRepositoryTrusted(scope: env.target.scope))
+    env.palette.render.onEscape()
+    XCTAssertEqual(ctrl.page, .detail("kit"))
+    XCTAssertFalse(ctrl.detailRows.contains(.untrustedGuide))
+    group = try XCTUnwrap(ctrl.group(named: "kit"))
+    XCTAssertEqual(group.primary.plugin.source, .repository)
+    XCTAssertTrue(group.replacesUser)
+  }
+}

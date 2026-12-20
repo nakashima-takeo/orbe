@@ -149,14 +149,15 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
       "ルートセクション見出しは生成時に大文字化される")
   }
 
-  /// ハーネスセクションの 4 入口が仕様どおりの順序で連続配置される。
-  func testHarnessSectionOrdersAllFourEntries() throws {
+  /// ハーネスセクションの 6 入口が仕様どおりの順序で連続配置される。
+  func testHarnessSectionOrdersAllSixEntries() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     let palette = makePalette(harnessContext: try makeContext(store: store))
 
     let expectedIDs: [SettingsSubpaletteID] = [
-      .harnessInstructions, .harnessSharedRules, .harnessAdapters, .harnessPromptPreview,
+      .harnessInstructions, .harnessSharedRules, .harnessRepositoryTrust, .harnessPlugins,
+      .harnessAdapters, .harnessPromptPreview,
     ]
     XCTAssertEqual(palette.harnessEntries.map(\.id), expectedIDs)
     let indices = try expectedIDs.map {
@@ -165,7 +166,35 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     XCTAssertEqual(indices, Array(indices[0]..<(indices[0] + expectedIDs.count)))
     XCTAssertEqual(
       indices.map { palette.render.rows[$0].label },
-      ["ローカル指示", "チーム共有ルール", "ACP アダプタ", "合成プレビュー"])
+      ["ローカル指示", "チーム共有ルール", "リポジトリの信頼", "プラグイン", "ACP アダプタ", "合成プレビュー"])
+  }
+
+  /// 「リポジトリの信頼」「プラグイン」の補足は開封時の非同期集計の完了で root に反映され、
+  /// 完了前は出さない。閉鎖時は進行中の集計を破棄する。
+  func testExtensionSummaryArrivesAsynchronouslyAndCancelsOnDismiss() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let context = try makeContext(store: store)
+    let orbe = URL(fileURLWithPath: try XCTUnwrap(context.repositoryTarget).worktreeRoot)
+      .appendingPathComponent(".orbe", isDirectory: true)
+    try ExtensionCatalogFixture.write(
+      #"{"name":"lint"}"#, to: orbe.appendingPathComponent("plugins/lint/plugin.json"))
+    let palette = makePalette(harnessContext: context)
+    let trustIndex = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessRepositoryTrust)))
+    let pluginsIndex = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessPlugins)))
+    XCTAssertNil(palette.render.rows[trustIndex].detail, "集計の完了前は補足を出さない")
+
+    palette.startHarnessExtensionScan()
+    XCTAssertTrue(waitUntil { palette.render.rows[trustIndex].detail != nil })
+    XCTAssertEqual(palette.render.rows[trustIndex].detail, "未信頼 · プラグイン 1")
+    XCTAssertEqual(
+      palette.render.rows[pluginsIndex].detail, "1 件 · 要確認", "未信頼のリポジトリ由来は要確認を併記する")
+
+    let session = try XCTUnwrap(palette.harnessSession?.extensionSummary)
+    try store.setRepositoryTrust(scope: try XCTUnwrap(context.repositoryTarget).scope)
+    XCTAssertTrue(session.isScanning, "外部からの信頼付与で再集計を始める")
+    palette.render.onScrimTap()
+    XCTAssertFalse(session.isScanning, "閉鎖で進行中の集計を破棄する")
   }
 
   /// `openSubpalette(_:)` で直接遷移でき、絞り込み経由の潜りでも復帰時に `RootRowIdentity` で
