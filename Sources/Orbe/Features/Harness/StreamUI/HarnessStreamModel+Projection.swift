@@ -84,7 +84,6 @@ extension HarnessStreamModel {
       syncRuntimeSnapshot(allowsLiveAppearAutoScroll: !didResetSession)
     case .inquiriesChanged:
       inquiries = liveHub?.inquiries ?? []
-      rebuildCommittedForDisplayedSession()
       syncRuntimeSnapshot()
     case .recoveredInput(let recovered):
       composer.restoreRecoveredInput(recovered.map(\.shown).joined(separator: "\n"))
@@ -117,7 +116,7 @@ extension HarnessStreamModel {
     displayedTurnAnchorIDs = committedProjection.turnAnchorIDs
     let pending = pendingEntries(for: sid)
     if pending != lastProjectedPendingEntries {
-      projectPending(pending, for: sid)
+      projectPending(pending)
     }
     rebuildDisplayedItems()
   }
@@ -131,7 +130,7 @@ extension HarnessStreamModel {
     guard pending != lastProjectedPendingEntries else { return false }
     let previousProjection = pendingProjection
     let hadPending = !(lastProjectedPendingEntries ?? []).isEmpty
-    projectPending(pending, for: sid)
+    projectPending(pending)
     if pendingProjection != previousProjection {
       rebuildDisplayedItems()
       return true
@@ -193,7 +192,7 @@ extension HarnessStreamModel {
     syncActiveTurnIndex()
   }
 
-  private func projectPending(_ pending: [HarnessPendingEntry], for sessionId: String) {
+  private func projectPending(_ pending: [HarnessPendingEntry]) {
     lastProjectedPendingEntries = pending
     guard !pending.isEmpty else {
       pendingProjection = .empty
@@ -201,7 +200,7 @@ extension HarnessStreamModel {
       return
     }
     pendingProjection = HarnessStreamEntryMapper.mapPending(
-      pending, context: makePendingMappingContext(for: sessionId))
+      pending, markdownBlocks: { pendingMarkdownBlocks(for: $0) })
   }
 
   private func clearStreamContent() {
@@ -220,6 +219,8 @@ extension HarnessStreamModel {
     setDisplayedContextUsage(nil)
     for tracker in scrollTrackers.values {
       tracker.isNearBottom = nil
+      tracker.awaitsInitialBottomMeasurement = true
+      tracker.pendingExpansionUnpin = false
     }
     turnSpine.clear()
   }
@@ -265,11 +266,17 @@ extension HarnessStreamModel {
   func autoScrollToBottomIfPinned(in sessionId: String) {
     guard screenMode.isStream else { return }
     let tracker = scrollTracker(for: sessionId)
-    guard tracker.isPinnedToBottom else { return }
+    guard tracker.isPinnedToBottom, !tracker.pendingExpansionUnpin else { return }
     tracker.lastJumpedTurnIndex = nil
+    if tracker.isNearBottom == false {
+      tracker.isNearBottom = nil
+    }
     requestScroll(
       to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: sessionId)
-    syncActiveTurnIndex()
+    if sessionId == activeDisplayedSessionId {
+      syncActiveTurnIndex()
+      syncComposerLiveStatus()
+    }
   }
 
   private func deriveSessions(from body: HarnessTabBody) -> [HarnessStreamSessionSummary] {

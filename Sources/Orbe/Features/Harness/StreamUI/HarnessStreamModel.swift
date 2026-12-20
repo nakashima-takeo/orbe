@@ -6,36 +6,6 @@ import SwiftUI
 @MainActor
 @Observable
 final class HarnessStreamModel {
-  struct PreviewSource {
-    let screenMode: HarnessStreamScreenMode
-    let cwd: String
-    let sessions: [HarnessStreamSessionSummary]
-    let entriesBySession: [String: [HarnessEntry]]
-    let pendingBySession: [String: [HarnessPendingEntry]]
-    let activeGroupsByParent: [String: [HarnessGroupTracker.GroupSnapshot]]
-    let inquiries: [HarnessInquiry]
-    let waitsBySession: [String: [HarnessWait]]
-    var isLiveOverride: Bool?
-    var hasRunningTurn = false
-    var isModelSwitching = false
-    var approvalPolicy: HarnessApprovalPolicy = .auto
-    var isApprovalPolicySwitching = false
-    var hasUnappliedStrictApprovalDowngrade = false
-    var queuedHumanInputs: [String] = []
-    /// 固定時刻。非 `nil` のとき経過秒・光流・生成中キャレットを時間変化させず静止描画する。
-    var previewNow: Date?
-    /// プレビューセッションのターン開始時刻（経過秒の決定論的描画用）。
-    var previewTurnStartedAt: Date?
-    var contextUsageBySession: [String: HarnessContextUsage] = [:]
-    var workingLocation: HarnessWorkingLocation?
-    var draftPresentation: HarnessDraftPresentation?
-    var isFreshConnecting = false
-    var isFreshFailure = false
-    var pendingFirstInput: String?
-    var connectingStartedAt: Date?
-    var rootExhaustedStop: HarnessFallbackExhaustedDetail?
-  }
-
   let rootSessionId = "s1"
   let actions: HarnessStreamActions
   let localization: LocalizationStore
@@ -263,7 +233,13 @@ final class HarnessStreamModel {
     if current, sid == activeDisplayedSessionId {
       evacuateOtherInStream()
     }
-    state.expandedOverrides[logId] = !current
+    let expanding = !current
+    state.expandedOverrides[logId] = expanding
+    if expanding {
+      serialCounter &+= 1
+      state.expansionSerial = serialCounter
+      scrollTracker(for: sid).pendingExpansionUnpin = true
+    }
     sessionStates[sid] = state
   }
 
@@ -275,6 +251,14 @@ final class HarnessStreamModel {
     expandAllLogs.toggle()
     for sid in sessionStates.keys {
       sessionStates[sid]?.expandedOverrides.removeAll()
+    }
+    if expandAllLogs {
+      let sid = activeDisplayedSessionId
+      serialCounter &+= 1
+      var state = sessionStates[sid] ?? HarnessSessionViewState()
+      state.expansionSerial = serialCounter
+      sessionStates[sid] = state
+      scrollTracker(for: sid).pendingExpansionUnpin = true
     }
   }
 
@@ -288,7 +272,7 @@ final class HarnessStreamModel {
       isStaticPreview: previewNow != nil,
       turnSpine: turnSpine,
       scrollRequest: sessionStates[sid]?.scrollRequest,
-      isPinnedToBottom: { [weak self] in self?.scrollTracker(for: sid).isPinnedToBottom ?? false },
+      expansionSerial: sessionStates[sid]?.expansionSerial ?? 0,
       isLogExpanded: { [weak self] logId in self?.isLogExpanded(logId, in: sid) ?? false },
       onToggleLog: { [weak self] logId in self?.toggleLogExpanded(logId, in: sid) },
       onOpenSession: { [weak self] targetId in self?.inspectSession(targetId) },
@@ -298,6 +282,9 @@ final class HarnessStreamModel {
       onUserScrollStart: { [weak self] in self?.markUserScrollStarted(in: sid) },
       onBottomPinChange: { [weak self] pinned in self?.updateBottomPin(pinned, in: sid) },
       onNearBottomChange: { [weak self] atBottom in self?.updateNearBottom(atBottom, in: sid) },
+      onExpansionLayoutSettled: { [weak self] atBottom in
+        self?.completeExpansionLayout(atBottom: atBottom, in: sid)
+      },
       onConsumeScrollRequest: { [weak self] serial in
         self?.consumeScrollRequest(serial: serial, in: sid)
       }
@@ -317,6 +304,7 @@ final class HarnessStreamModel {
     evacuateOtherInStream()
     let previousId = activeDisplayedSessionId
     sessionStates[previousId]?.scrollRequest = nil
+    scrollTracker(for: previousId).pendingExpansionUnpin = false
     inspectedSessionId = normalized
     let nextId = activeDisplayedSessionId
     sessionStates[nextId]?.scrollRequest = nil
@@ -326,6 +314,8 @@ final class HarnessStreamModel {
     let nextTracker = scrollTracker(for: nextId)
     nextTracker.lastJumpedTurnIndex = nil
     nextTracker.isNearBottom = nil
+    nextTracker.awaitsInitialBottomMeasurement = true
+    nextTracker.pendingExpansionUnpin = false
     turnSpine.clearHighlight()
   }
 
@@ -371,10 +361,10 @@ extension HarnessStreamModel {
     if isDisplayedStreaming != next.isDisplayedStreaming {
       isDisplayedStreaming = next.isDisplayedStreaming
     }
-    syncComposerLiveStatus()
     if allowsAutoScrollOnAppear, !wasShowingInline, next.showsInline {
       autoScrollToBottomIfPinned(in: activeDisplayedSessionId)
     }
+    syncComposerLiveStatus()
   }
 
   /// コンポーザー上段の静かな進行中 1 行の表示可否を単一経路で差分同期する。

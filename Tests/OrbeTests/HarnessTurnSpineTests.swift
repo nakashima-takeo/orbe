@@ -213,8 +213,8 @@ extension HarnessTurnSpineTests {
     HarnessStreamEntryMapper.mapCommitted(
       entries,
       context: HarnessStreamEntryMapper.Context(
-        isRootSession: isRoot, sessionsById: [:], activeGroups: [], activeInquiries: [],
-        sessionWaits: [], markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
+        isRootSession: isRoot, sessionsById: [:], activeGroups: [],
+        markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
         diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) },
         sessionKind: sessionKind))
   }

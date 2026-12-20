@@ -285,7 +285,7 @@ extension HarnessStreamStateAndMappingTests {
     let countingCtx = HarnessStreamEntryMapper.Context(
       isRootSession: true,
       sessionsById: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) }),
-      activeGroups: [], activeInquiries: [], sessionWaits: [],
+      activeGroups: [],
       markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
       diffResult: { oldText, newText in
         counter.reads += 1

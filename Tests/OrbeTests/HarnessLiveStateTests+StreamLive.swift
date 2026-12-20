@@ -8,10 +8,9 @@ import XCTest
 /// 実 `HarnessHub` + `HarnessTabBody` + `HarnessStreamModel` 結合で、
 /// 非表示子の無変化チャンク抑止・ツール切替時の Observation 隔離更新・表示中セッションの思考抜粋 1 行目追随を守る。
 extension HarnessLiveStateTests {
-  /// 実 `HarnessHub` + `HarnessTabBody` + `HarnessStreamModel` 結合で、非表示子の無変化チャンクでは
-  /// すべての公開プロパティへ更新通知が発火せず、ツール切替時のみ確定履歴・進行中・セッション一覧・
-  /// ライブ表示の粗い真偽（`showsComposerLiveStatus`・`isDisplayedStreaming`）に触れず `liveActivity` だけが
-  /// 差分更新されること、および `inspectSession` 切替時の追随を守る。
+  /// 実 `HarnessHub` + `HarnessTabBody` + `HarnessStreamModel` 結合で、非表示子の無変化チャンクや
+  /// 親画面の表示に影響しないツール切替ではすべての公開プロパティへ更新通知が発火せず、
+  /// 進捗のみ内部保持して `inspectSession` 切替時に最新ツールへ即追随することを守る。
   func testStreamModelUpdatesLiveActivityFromHiddenChildWithoutRebuildingCommitted() throws {
     let dir = TestScratch.caseDir
     let gateOut = dir.appendingPathComponent("stream-child-out").path
@@ -41,13 +40,14 @@ extension HarnessLiveStateTests {
     hub.submitHuman(try Support.toolLine("Agent", ["role": "scripted", "prompt": "GO"]))
     pumpMain(
       until: {
-        if case .waitingChildren(let chips, _) = stream.liveActivity.mode {
-          return chips.first?.id == "s2"
-            && chips.first?.tool == HarnessLiveToolDetail(verb: "Bash", summary: "swift build")
+        if case .waitingChildren(let children, _) = stream.liveActivity.mode {
+          return children.first?.id == "s2"
+            && stream.liveProgressById["s2"]?.tool
+              == HarnessLiveToolDetail(verb: "Bash", summary: "swift build")
         }
         return false
       },
-      "親閲覧中に非表示子 s2 のツール 1 が liveActivity へ反映される")
+      "親閲覧中に非表示子 s2 の子待ち表示とツール 1 の内部進捗が同期する")
 
     verifyHiddenChildObservationIsolation(
       hub: hub, stream: stream, gateOut: gateOut, gateTool2: gateTool2, gateDone: gateDone)
@@ -163,7 +163,7 @@ extension HarnessLiveStateTests {
     XCTAssertFalse(outItems.get(), "非表示子の無変化チャンクで親の表示列に触れない")
     XCTAssertFalse(outSessions.get(), "無変化チャンクで sessions を再代入しない")
 
-    // 2. ツール切替: liveActivity のみ通知され、表示列・sessions には通知が出ない。
+    // 2. ツール切替: 親閲覧中の表示は変わらないため liveActivity を含む全公開プロパティへ通知せず内部進捗だけ更新する。
     let swapLive = trackObservation { _ = stream.liveActivity }
     let swapItems = trackObservation { _ = stream.displayedItems }
     let swapSessions = trackObservation { _ = stream.sessions }
@@ -174,13 +174,11 @@ extension HarnessLiveStateTests {
     FileManager.default.createFile(atPath: gateTool2, contents: Data())
     pumpMain(
       until: {
-        if case .waitingChildren(let chips, _) = stream.liveActivity.mode {
-          return chips.first?.tool == HarnessLiveToolDetail(verb: "Read", summary: "README.md")
-        }
-        return false
+        stream.liveProgressById["s2"]?.tool
+          == HarnessLiveToolDetail(verb: "Read", summary: "README.md")
       },
-      "非表示子 s2 のツール切替が liveActivity へ反映される")
-    XCTAssertTrue(swapLive.get(), "ツール切替では liveActivity が更新通知される")
+      "非表示子 s2 のツール切替が liveProgressById へ反映される")
+    XCTAssertFalse(swapLive.get(), "親画面の表記が変わらない非表示子ツール切替では liveActivity を再評価しない")
     XCTAssertFalse(swapItems.get(), "非表示子のツール切替で親の表示列に触れない")
     XCTAssertFalse(swapSessions.get(), "非表示子のツール切替で sessions を再代入しない")
     XCTAssertFalse(swapCoarse.get(), "詳細だけの更新ではコンポーザー上段進行中行・生成中キャレットの粗い真偽へ通知しない")

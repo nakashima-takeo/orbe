@@ -10,7 +10,7 @@ struct HarnessParentHandoffChildItem: Identifiable, Equatable, Sendable {
   let canOpen: Bool
 }
 
-/// セッション内ハンドオフの境界線（`<旧モデル (CLI)> → <新モデル (CLI)>`）と引き継ぎ要約。表示文字列は無害化済み。
+/// セッション内ハンドオフの境界線（`<旧モデル> → <新モデル>`）と引き継ぎ要約。表示文字列は無害化済み。
 struct HarnessParentHandoffItem: Identifiable, Equatable, Sendable {
   let id: String
   let fromPair: HarnessModelPairParts

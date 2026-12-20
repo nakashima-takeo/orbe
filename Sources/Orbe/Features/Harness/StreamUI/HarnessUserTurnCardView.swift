@@ -1,0 +1,127 @@
+import SwiftUI
+
+/// 電紫の面で区切るユーザー発話カード（上端の内側ハイライト＋1px 枠）。発言ジャンプバーの着地ハイライトを
+/// この末端だけで購読し、点灯・フェードの時間遷移はモデルの単一状態機械に従って描く（ビュー側にタイマーを持たない）。
+struct HarnessUserTurnCardView: View {
+  let itemId: String
+  let skill: String?
+  let text: String
+  let isFirst: Bool
+  let spine: HarnessTurnSpineModel
+  let isStaticPreview: Bool
+
+  @Environment(\.chromeFontResolver) private var fontResolver
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var highlightOpacity: Double = 0
+
+  private var activeHighlight: HarnessTurnLandingHighlight? {
+    spine.landingHighlight?.anchorId == itemId ? spine.landingHighlight : nil
+  }
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessUserCardRadius)
+    let active = activeHighlight
+    return HStack(alignment: .firstTextBaseline, spacing: Theme.Layout.harnessUserCardGap) {
+      Text(verbatim: "❯")
+        .font(Font.theme.harnessUserPrompt)
+        .foregroundStyle(Color.theme.accentBright)
+        .fixedSize()
+      userTurnText(skill: skill, text: text)
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .padding(.horizontal, Theme.Layout.harnessUserCardPadX)
+    .padding(.vertical, Theme.Layout.harnessUserCardPadY)
+    .background {
+      shape
+        .fill(Color.theme.harnessUserSurface)
+        .overlay(alignment: .top) {
+          Rectangle()
+            .fill(Color.theme.harnessUserSurfaceHighlight)
+            .frame(height: Theme.Stroke.hairline)
+            .padding(.horizontal, Theme.Layout.harnessUserCardRadius)
+        }
+    }
+    .overlay {
+      shape.strokeBorder(Color.theme.harnessUserSurfaceBorder, lineWidth: Theme.Stroke.hairline)
+    }
+    .overlay { landingHighlightView(shape, active: active) }
+    .onAppear { syncHighlight(active) }
+    .onChange(of: active) { _, next in syncHighlight(next) }
+    .padding(.top, isFirst ? 0 : Theme.Layout.harnessTurnTopGap)
+    .padding(.bottom, Theme.Layout.harnessTurnBottomGap)
+  }
+
+  @ViewBuilder
+  private func userTurnText(skill: String?, text: String) -> some View {
+    if let skill {
+      if text.isEmpty {
+        Text(verbatim: skill)
+          .font(Font.theme.harnessUserSkill)
+          .foregroundStyle(Color.theme.accentBright)
+      } else {
+        (Text(verbatim: "\(skill) ")
+          .font(Font.theme.harnessUserSkill)
+          .foregroundStyle(Color.theme.accentBright)
+          + fontResolver.text(text, base: Theme.Typography.harnessUserBody)
+          .font(Font.theme.harnessUserBody)
+          .foregroundStyle(Color.theme.harnessUserTextStrong))
+          .lineSpacing(
+            Theme.Typography.harnessUserBody.extraLeading(
+              lineHeight: Theme.Typography.harnessUserBodyLineHeight)
+          )
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    } else {
+      fontResolver.text(text, base: Theme.Typography.harnessUserBody)
+        .font(Font.theme.harnessUserBody)
+        .lineSpacing(
+          Theme.Typography.harnessUserBody.extraLeading(
+            lineHeight: Theme.Typography.harnessUserBodyLineHeight)
+        )
+        .foregroundStyle(Color.theme.harnessUserTextStrong)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func landingHighlightView(
+    _ shape: RoundedRectangle, active: HarnessTurnLandingHighlight?
+  ) -> some View {
+    let opacity = reduceMotion || isStaticPreview ? (active == nil ? 0 : 1) : highlightOpacity
+    return
+      shape
+      .fill(Color.theme.harnessTurnLandingFill)
+      .overlay {
+        shape.strokeBorder(
+          Color.theme.harnessTurnLandingBorder,
+          lineWidth: Theme.Layout.harnessTurnLandingBorderWidth)
+      }
+      .opacity(opacity)
+      .allowsHitTesting(false)
+  }
+
+  /// 現在フェーズへ合わせる。`.fading` は開始時刻からの経過に応じた値から残余時間で消す。
+  private func syncHighlight(_ active: HarnessTurnLandingHighlight?) {
+    guard !reduceMotion, !isStaticPreview else { return }
+    var instant = Transaction()
+    instant.disablesAnimations = true
+    switch active?.phase {
+    case nil:
+      withTransaction(instant) { highlightOpacity = 0 }
+    case .lit:
+      withTransaction(instant) { highlightOpacity = 1 }
+    case .fading(let startedAt, let duration):
+      let remaining = max(0, duration - Date().timeIntervalSince(startedAt))
+      let start = duration > 0 ? remaining / duration : 0
+      guard abs(highlightOpacity - start) > 0.05 else {
+        withAnimation(.easeOut(duration: remaining)) { highlightOpacity = 0 }
+        return
+      }
+      // フェード途中で遅延マウントされたカードは、残余に応じた値を一度描いてから残り時間で消す。
+      withTransaction(instant) { highlightOpacity = start }
+      Task { @MainActor in
+        withAnimation(.easeOut(duration: remaining)) { highlightOpacity = 0 }
+      }
+    }
+  }
+}

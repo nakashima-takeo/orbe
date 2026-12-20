@@ -14,11 +14,7 @@ extension HarnessStreamStateAndMappingTests {
         makeSummary(id: "s1", seq: 1, parentId: nil, state: .working, isConnected: true),
         makeSummary(
           id: "s2", seq: 2, parentId: "s1", role: "worker", state: .done, isConnected: false),
-      ],
-      inquiries: [
-        HarnessInquiry(id: "q-open", sessionId: "s1", kind: .question(questions: []))
-      ],
-      waits: [.parent]
+      ]
     )
 
     let entries = buildAll25SampleEntries()
@@ -368,7 +364,7 @@ extension HarnessStreamStateAndMappingTests {
         .thought(text: "思考中"),
         .message(text: "出力中"),
       ],
-      context: context)
+      markdownBlocks: context.markdownBlocks)
     let items = pending.composedItems
     XCTAssertEqual(items.map(\.id), ["p-message-0"], "進行中は回答本文のみを表示列へ投影する")
     XCTAssertTrue(items.allSatisfy { $0.turnIndex == nil }, "確定ターンが無ければ所属ターンなし")

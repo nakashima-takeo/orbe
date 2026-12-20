@@ -25,7 +25,7 @@ extension Theme.Color {
     light: (0xb17b00, 0.08), dark: (0xeec25a, 0.08))
   static let harnessBannerDangerBg = harnessDynAB(
     light: (0xb4144a, 0.09), dark: (0xd16969, 0.11))
-  /// メタ行・ログ補足・作業まとめ行の内訳・diff 行番号の静かな文字色。
+  /// 完了メタ行・ログ補足・作業まとめ行の内訳・diff 行番号の静かな文字色。
   static let harnessTextSubtle = harnessDynAB(
     light: (0x827a98, 1), dark: (0x7d758c, 1))
   /// ユーザー発話カードの電紫 tint 地・極細枠・上端インナーシマー・本文色。
@@ -71,7 +71,7 @@ extension Theme.Color {
 }
 
 extension Theme.Typography {
-  /// メタ行・ログ補足・diff 省略行（mono 10.5）。
+  /// 完了メタ行・ログ補足・diff 省略行（mono 10.5）。
   static let harnessMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   /// `gpt-5.4 (codex)` 表記の `(cli)` をモデル名の何倍の大きさで添えるか。
   static let harnessModelPairCliScale: CGFloat = 0.92

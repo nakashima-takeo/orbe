@@ -189,6 +189,7 @@ extension HarnessStreamNavigationAndKeyTests {
       previewNow: Date(timeIntervalSince1970: 1_700_000_042))
     let (liveWindow, liveScroll) = try mountStreamScrollWindow(model: liveModel)
     defer { liveWindow.contentView = nil }
+    liveModel.updateBottomPin(true, in: "s1")
     liveModel.requestScroll(
       to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
     pumpMain(
@@ -232,6 +233,9 @@ extension HarnessStreamNavigationAndKeyTests {
         return !self.isAtBottom(liveScroll) && liveModel.showsComposerLiveStatus
       },
       timeout: Support.timeout, "ログ展開時は最下端へ引き戻さず自然に離脱表示へ移る")
+    XCTAssertFalse(
+      liveModel.scrollTracker(for: "s1").isPinnedToBottom,
+      "ログ展開で下端外へ出た場合は下端ピンを解除して閲覧位置を保つ")
   }
 
   private func assertInitialActiveLongStreamDoesNotAutoJump(
@@ -251,6 +255,9 @@ extension HarnessStreamNavigationAndKeyTests {
       timeout: Support.timeout, "初回マウントのスクロール位置が計測される")
     XCTAssertFalse(isAtBottom(initialScroll), "初回マウント時点で既稼働の長いセッションを勝手に最下端へ飛ばさない")
     XCTAssertTrue(initialActiveModel.showsComposerLiveStatus)
+    XCTAssertFalse(
+      initialActiveModel.scrollTracker(for: "s1").isPinnedToBottom,
+      "初回描画が下端外の長い稼働セッションは下端ピンを解除して閲覧位置を保つ")
   }
 
   private func liveScrollSummary(state: HarnessSessionState) -> HarnessStreamSessionSummary {

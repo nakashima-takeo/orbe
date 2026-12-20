@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 枠なしの静かな 1 行折りたたみログ行と展開ボディ（ツール・委譲・組・モデル・中断・失敗・通知）。
+/// 枠なしの静かな 1 行折りたたみログ行と展開ボディ（モデル・中断・失敗・通知）。
 struct HarnessStreamLogRowView: View {
   let item: HarnessStreamLogItem
   let isExpanded: Bool
@@ -59,12 +59,6 @@ struct HarnessStreamLogRowView: View {
         .foregroundStyle(mainColor)
         .lineLimit(1)
         .truncationMode(.tail)
-        .layoutPriority(item.modelPair == nil ? 0 : 1)
-      if let pair = item.modelPair {
-        HarnessModelPairView(
-          parts: pair, font: Theme.Typography.harnessLogRow,
-          modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)
-      }
       Spacer(minLength: 0)
       if let stats = item.diffStats {
         HarnessDiffStatsView(stats: stats)
@@ -92,7 +86,6 @@ struct HarnessStreamLogRowView: View {
     switch item.dot {
     case .failure: Color.theme.danger
     case .warning: Color.theme.conflict
-    case .working: Color.theme.stateWorking
     case .waiting: Color.theme.stateWaiting
     case .done, .idle: Color.theme.textMuted
     case .chevron: Color.theme.textSecondary
@@ -147,7 +140,7 @@ struct HarnessOpenSessionButton: View {
   }
 }
 
-/// 1 行ログ・作業ステップ行の先頭グリフ（開閉シェブロン・実行中・待ち・完了・休止・失敗・警告）。
+/// 1 行ログ・作業ステップ行の先頭グリフ（開閉シェブロン・待ち・完了・休止・失敗・警告）。
 struct HarnessLogDotGlyph: View {
   let dot: HarnessStreamLogItem.DotKind
   let isExpandable: Bool
@@ -171,8 +164,6 @@ struct HarnessLogDotGlyph: View {
       } else {
         Color.clear
       }
-    case .working:
-      StatusGlyphView(kind: .working, size: Theme.Layout.harnessLogGlyphSize)
     case .waiting:
       StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessLogGlyphSize)
     case .done:

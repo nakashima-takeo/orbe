@@ -241,8 +241,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
       isRootSession: true,
       sessionsById: [:],
       activeGroups: [],
-      activeInquiries: [],
-      sessionWaits: [],
       markdownBlocks: { _ in [] },
       diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) }
     )

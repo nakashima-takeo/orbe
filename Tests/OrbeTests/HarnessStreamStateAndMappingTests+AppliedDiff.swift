@@ -92,7 +92,7 @@ extension HarnessStreamStateAndMappingTests {
             id: "p-done", title: "p2", kind: "edit", status: .completed, content: [sampleDiff],
             output: "")),
       ],
-      context: ctx
+      markdownBlocks: ctx.markdownBlocks
     )
     XCTAssertTrue(
       pendingProjection.composedItems.isEmpty,

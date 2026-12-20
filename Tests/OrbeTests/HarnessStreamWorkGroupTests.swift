@@ -235,8 +235,6 @@ extension HarnessStreamWorkGroupTests {
           model: "gpt-5.4-codex", state: .done, isConnected: false),
       ],
       activeGroups: [],
-      activeInquiries: [],
-      sessionWaits: [],
       markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
       diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) }
     )
@@ -249,7 +247,8 @@ extension HarnessStreamWorkGroupTests {
   func mapPending(
     _ entries: [HarnessPendingEntry]
   ) -> HarnessStreamEntryMapper.PendingProjection {
-    HarnessStreamEntryMapper.mapPending(entries, context: context())
+    HarnessStreamEntryMapper.mapPending(
+      entries, markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) })
   }
 
   func human(_ text: String) -> HarnessEntry {

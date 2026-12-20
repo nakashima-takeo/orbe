@@ -1,6 +1,6 @@
 import Foundation
 
-/// 確定エントリ列の事前走査（グループ配信・破棄の位置、最新の質問・回復待ちの位置など、後続を見て決める表示の材料）。
+/// 確定エントリ列の事前走査（グループ配信・破棄の位置、最新の回復待ちの位置など、後続を見て決める表示の材料）。
 extension HarnessStreamEntryMapper {
   struct GroupDeliveryRecord {
     let index: Int

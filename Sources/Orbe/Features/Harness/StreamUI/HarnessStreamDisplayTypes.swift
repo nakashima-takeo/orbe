@@ -175,7 +175,6 @@ struct HarnessDiffStats: Equatable, Sendable {
 struct HarnessStreamLogItem: Identifiable, Equatable {
   enum DotKind: Equatable {
     case chevron
-    case working
     case waiting
     case done
     case idle
@@ -255,6 +254,7 @@ struct HarnessInquiryFocusRequest: Equatable {
 struct HarnessSessionViewState {
   var expandedOverrides: [String: Bool] = [:]
   var scrollRequest: HarnessScrollRequest?
+  var expansionSerial: UInt64 = 0
 }
 
 /// 1 セッション描画ビュー（`HarnessSessionStreamView`）へ渡す自己完結データ束。
@@ -265,12 +265,13 @@ struct HarnessSessionStreamData {
   let showsEmptyPlaceholder: Bool
   /// 生成中キャレットを付ける進行中回答の ID（表示中セッションが回答を生成中のときだけ非 `nil`）。
   let streamingCaretItemId: String?
-  /// 固定時刻プレビュー（点滅・光流などの時間変化を静止描画する）か。
+  /// 固定時刻プレビュー（キャレット点滅・着地ハイライトの時間変化を静止描画する）か。
   let isStaticPreview: Bool
   /// 発話カードの着地ハイライトだけを末端で購読するための参照。
   let turnSpine: HarnessTurnSpineModel
   let scrollRequest: HarnessScrollRequest?
-  let isPinnedToBottom: () -> Bool
+  /// 明示的なログ・作業まとめ行展開の世代。展開直後の下端判定を次描画で確定するために渡す。
+  let expansionSerial: UInt64
   let isLogExpanded: (String) -> Bool
   let onToggleLog: (String) -> Void
   let onOpenSession: (String) -> Void
@@ -279,22 +280,27 @@ struct HarnessSessionStreamData {
   let onBottomPinChange: (Bool) -> Void
   /// 実測の下端到達状態（初回を含む）。
   let onNearBottomChange: (Bool) -> Void
+  let onExpansionLayoutSettled: (Bool?) -> Void
   let onConsumeScrollRequest: (UInt64) -> Void
 }
 
-struct HarnessLiveSessionChip: Identifiable, Equatable, Sendable {
+/// 進行中 1 行の連結名・ジャンプ先表記に必要な最小のセッション参照。
+struct HarnessLiveSessionRef: Identifiable, Equatable, Sendable {
   let id: String
-  let parentId: String?
+  let isRoot: Bool
   let role: String?
-  let kind: HarnessAgentKind
-  let model: String?
-  let state: HarnessSessionState
-  let phase: HarnessLivePhase
-  let tool: HarnessLiveToolDetail?
-  let turnStartedAt: Date?
-  let isConnected: Bool
 
-  var isRoot: Bool { parentId == nil }
+  init(id: String, isRoot: Bool, role: String?) {
+    self.id = id
+    self.isRoot = isRoot
+    self.role = role
+  }
+
+  init(_ session: HarnessStreamSessionSummary) {
+    self.id = session.id
+    self.isRoot = session.parentId == nil
+    self.role = session.role
+  }
 }
 
 struct HarnessStreamLiveActivity: Equatable, Sendable {
@@ -306,8 +312,8 @@ struct HarnessStreamLiveActivity: Equatable, Sendable {
       thoughtExcerpt: String?,
       startedAt: Date?
     )
-    case waitingChildren(children: [HarnessLiveSessionChip], startedAt: Date?)
-    case backgroundWorking(sessions: [HarnessLiveSessionChip], startedAt: Date?)
+    case waitingChildren(children: [HarnessLiveSessionRef], startedAt: Date?)
+    case backgroundWorking(sessions: [HarnessLiveSessionRef], startedAt: Date?)
   }
 
   let mode: Mode

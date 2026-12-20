@@ -4,10 +4,14 @@ import SwiftUI
 final class HarnessSessionScrollTracker {
   var visibleItemIDs: Set<String> = []
   var lastJumpedTurnIndex: Int?
-  /// 自動追従ポリシー（既定 `true`）。実測の下端到達とは独立に、追記時の自動スクロール可否だけを決める。
+  /// 自動追従ポリシー（既定 `true`）。下端ピン中の追記・進行中回答伸長で末尾へ追従する。
   var isPinnedToBottom = true
   /// 実測の下端到達状態。未計測は `nil`。
   var isNearBottom: Bool?
+  /// 表示開始・セッション切替後の初回下端実測待ち。初回描画が下端外なら閲覧位置を保つためピンを解く。
+  var awaitsInitialBottomMeasurement = true
+  /// 明示的なログ・作業まとめ展開の直後レイアウト待ち。展開により下端外へ出た場合のみピンを解く。
+  var pendingExpansionUnpin = false
 }
 
 /// セッション別のスクロール追跡・ターンジャンプ・スクロール要求・発言ジャンプバーの現在ターン同期。
@@ -66,16 +70,49 @@ extension HarnessStreamModel {
   }
 
   func updateBottomPin(_ pinned: Bool, in sessionId: String) {
-    scrollTracker(for: sessionId).isPinnedToBottom = pinned
+    let tracker = scrollTracker(for: sessionId)
+    tracker.isPinnedToBottom = pinned
+    if pinned {
+      tracker.awaitsInitialBottomMeasurement = false
+      tracker.pendingExpansionUnpin = false
+    }
   }
 
   func updateNearBottom(_ atBottom: Bool, in sessionId: String) {
     let tracker = scrollTracker(for: sessionId)
-    guard tracker.isNearBottom != atBottom else { return }
+    let unpinForInitialOrExpansion =
+      !atBottom && (tracker.awaitsInitialBottomMeasurement || tracker.pendingExpansionUnpin)
+    tracker.awaitsInitialBottomMeasurement = false
+    if !atBottom {
+      tracker.pendingExpansionUnpin = false
+    }
+    if unpinForInitialOrExpansion {
+      tracker.isPinnedToBottom = false
+    }
+    guard tracker.isNearBottom != atBottom else {
+      if unpinForInitialOrExpansion, sessionId == activeDisplayedSessionId {
+        syncActiveTurnIndex()
+      }
+      return
+    }
     tracker.isNearBottom = atBottom
     if sessionId == activeDisplayedSessionId {
       syncActiveTurnIndex()
       syncComposerLiveStatus()
+    }
+  }
+
+  /// 明示的なログ・作業まとめ展開の直後レイアウト完了時の確定処理。下端外ならピンを解き、下端内なら維持する。
+  func completeExpansionLayout(atBottom: Bool?, in sessionId: String) {
+    let tracker = scrollTracker(for: sessionId)
+    guard tracker.pendingExpansionUnpin else { return }
+    tracker.pendingExpansionUnpin = false
+    if atBottom == false {
+      tracker.isPinnedToBottom = false
+      updateNearBottom(false, in: sessionId)
+      if sessionId == activeDisplayedSessionId {
+        syncActiveTurnIndex()
+      }
     }
   }
 

@@ -198,7 +198,7 @@ final class HarnessSession {
   }
   var hasStartingInbox: Bool { inbox.contains(where: \.startsTurn) }
   var hasPendingTurnContinuation: Bool {
-    !stopped && process == .ready && pendingTurnContinuation != nil
+    !stopped && (process == .ready || process == .closing) && pendingTurnContinuation != nil
   }
   var hasForcedFailureInLineage: Bool {
     var cursor: HarnessSession? = self
@@ -241,7 +241,7 @@ final class HarnessSession {
     if isConnecting { return .connecting }
     if !stopped, recoveryWait != nil { return .waitingRecovery }
     if turn != nil { return hasPermission ? .permission : .working }
-    if !stopped, process == .ready, hasStartingInbox || pendingTurnContinuation != nil {
+    if hasPendingTurnContinuation || (!stopped && process == .ready && hasStartingInbox) {
       return .working
     }
     if !stopped, opening || hasStartingInbox { return .connecting }

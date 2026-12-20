@@ -152,7 +152,6 @@ struct HarnessElapsedTimeText: View {
   private func label(now: Date) -> some View {
     Text(verbatim: Self.format(since: startedAt, now: now))
       .font(Font.theme.harnessLiveElapsed)
-      .monospacedDigit()
       .foregroundStyle(Color.theme.harnessTextSubtle)
   }
 
@@ -169,15 +168,13 @@ struct HarnessElapsedTimeText: View {
 }
 
 /// ストリーム末尾の独立進行中 1 行（`LazyVStack` 外で `stream.liveActivity` のみを直接購読）。
-/// 同一マウント内で非表示→表示へ転じて高さが確定した瞬間だけ、末尾固定アンカーへの自動追従を通知する。
+/// 高さ変化と表示有無だけを親スクロールビューへ通知し、自動追従の要否判定はモデル起点へ一本化する。
 struct HarnessStreamLiveInlineView: View {
   let stream: HarnessStreamModel
-  let onAppearHeightGrow: () -> Void
+  let onHeightChange: (CGFloat) -> Void
+  let onShowsInlineChange: (Bool) -> Void
 
   @Environment(\.localization) private var localization
-  @State private var lastShowsInline: Bool?
-  @State private var awaitsAppearFollow = false
-  @State private var currentHeight: CGFloat = 0
 
   var body: some View {
     let activity = stream.liveActivity
@@ -191,28 +188,11 @@ struct HarnessStreamLiveInlineView: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .onAppear {
-      lastShowsInline = showsInline
-    }
     .onChange(of: showsInline) { _, next in
-      if !next {
-        awaitsAppearFollow = false
-      } else if lastShowsInline == false {
-        if currentHeight > 0 {
-          awaitsAppearFollow = false
-          onAppearHeightGrow()
-        } else {
-          awaitsAppearFollow = true
-        }
-      }
-      lastShowsInline = next
+      onShowsInlineChange(next)
     }
     .onGeometryChange(for: CGFloat.self, of: \.size.height) { _, newHeight in
-      currentHeight = newHeight
-      if awaitsAppearFollow, newHeight > 0 {
-        awaitsAppearFollow = false
-        onAppearHeightGrow()
-      }
+      onHeightChange(newHeight)
     }
   }
 
@@ -248,7 +228,7 @@ struct HarnessStreamLiveInlineView: View {
   }
 }
 
-/// スクロール離脱時・別セッション裏稼働時のみコンポーザー上段へ現れる静かな 1 行（青線・青帯・青枠発光なし）。
+/// スクロール離脱時・別セッション裏稼働時のみコンポーザー上段へ現れる静かな 1 行。
 /// 高頻度に変わる `stream.liveActivity` はこのビューの中だけで購読し、カード本体と入力欄を再評価させない。
 struct HarnessComposerLiveStatusView: View {
   let stream: HarnessStreamModel

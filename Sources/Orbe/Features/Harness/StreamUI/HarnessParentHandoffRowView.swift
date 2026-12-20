@@ -50,7 +50,6 @@ struct HarnessParentHandoffRowView: View {
           )
           .fixedSize()
         }
-        .lineLimit(1)
         .padding(.horizontal, Theme.Layout.harnessHandoffLabelPadX)
         .padding(.vertical, Theme.Layout.harnessHandoffLabelPadY)
         .background(
@@ -140,7 +139,6 @@ struct HarnessParentHandoffRowView: View {
         HarnessDiffStatsView(stats: HarnessDiffStats(added: added, removed: removed))
       }
     }
-    .font(Font.theme.harnessHandoffLabel)
   }
 
   @ViewBuilder

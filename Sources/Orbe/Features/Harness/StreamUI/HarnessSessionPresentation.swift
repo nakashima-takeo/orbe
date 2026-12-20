@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// セッション状態（全 11 状態）のグリフ・状態ピル・休止判定・短縮表示名を 1 箇所で解決する表示ヘルパ。
-/// パンくず・`sessions` パレット・並列子チップ・確認カードの発生元／裏稼働リンクが共有する。
+/// パンくず・`sessions` パレット・進行中表示・確認カードの発生元リンクが共有する。
 enum HarnessSessionPresentation {
   /// 実行プロセスが未接続かつ能動実行（接続・作業・回復待ち）以外の休止状態か。
   static func isSuspended(state: HarnessSessionState, isConnected: Bool) -> Bool {

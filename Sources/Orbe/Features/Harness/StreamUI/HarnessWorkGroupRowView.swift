@@ -144,20 +144,20 @@ struct HarnessWorkGroupRowView: View {
     return localization.format(.harnessWorkThoughtCount, group.workStepCount)
   }
 
-  /// 見出しに添える要約（思考抜粋・委譲ロール併記・単一ステップ要約・カテゴリ内訳）。
+  /// 見出しに添える要約（思考抜粋・単一ステップ要約・複数ステップの委譲ロール併記・カテゴリ内訳）。
   private var detailText: (text: String, isMono: Bool)? {
     if group.isThoughtOnly {
       let excerpt = group.activeSummaryStep.map { $0.log.main.resolve(with: localization) } ?? ""
       return excerpt.isEmpty ? nil : (excerpt, false)
     }
-    if !group.delegatedRoles.isEmpty {
-      return (group.delegatedRoles.joined(separator: ", "), false)
-    }
     if let single = group.singlePrimaryStep {
       let verb = single.category.label.resolve(with: localization)
       let main = single.log.main.resolve(with: localization)
       let text = main.isEmpty ? verb : "\(verb) · \(main)"
-      return (text, !single.category.usesProseVerb)
+      return (text, !single.category.usesProseLabel)
+    }
+    if !group.delegatedRoles.isEmpty {
+      return (group.delegatedRoles.joined(separator: ", "), false)
     }
     let breakdown = group.breakdown.map {
       "\($0.category.label.resolve(with: localization)) \($0.count)"
@@ -236,7 +236,7 @@ private struct HarnessWorkStepRowView: View {
   }
 
   private var rowContent: some View {
-    let verbUsesProse = verbIsProse
+    let verbUsesProse = step.category.usesProseVerb
     return HStack(spacing: Theme.Layout.harnessLogRowGap) {
       HarnessLogDotGlyph(
         dot: step.log.dot, isExpandable: step.log.isExpandable, isExpanded: isExpanded)
@@ -273,15 +273,10 @@ private struct HarnessWorkStepRowView: View {
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
-          .fixedSize()
+          .truncationMode(.tail)
       }
     }
     .contentShape(Rectangle())
-  }
-
-  private var verbIsProse: Bool {
-    if case .raw = step.log.verb { return false }
-    return true
   }
 
   private func verbColor(usesProse: Bool) -> Color {

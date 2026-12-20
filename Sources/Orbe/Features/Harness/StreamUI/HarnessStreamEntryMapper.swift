@@ -11,8 +11,6 @@ enum HarnessStreamEntryMapper {
     let isRootSession: Bool
     let sessionsById: [String: HarnessStreamSessionSummary]
     let activeGroups: [HarnessGroupTracker.GroupSnapshot]
-    let activeInquiries: [HarnessInquiry]
-    let sessionWaits: [HarnessWait]
     let markdownBlocks: (String) -> [PrCommentBlock]
     let diffResult: (String?, String) -> HarnessDiffResult
     var sessionKind: HarnessAgentKind?

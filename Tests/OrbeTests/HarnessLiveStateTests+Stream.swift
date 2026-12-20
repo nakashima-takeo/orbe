@@ -170,8 +170,8 @@ extension HarnessLiveStateTests {
     XCTAssertEqual(idleAll.displayedPhase, .completed)
   }
 
-  /// `.waitingChild` 時は「全子孫の能動実行 ∪ `waits` 直下子（組保留の完了子を含む）」を重複排除し、
-  /// 稼働系 4 状態を `seq` 昇順 → 非稼働系を `seq` 昇順に整列する。
+  /// `.waitingChild` 時は「全子孫の能動実行 ∪ `waits` 直下子のうち稼働系 5 状態」を重複排除し、
+  /// `seq` 昇順に整列する（組保留の完了子は稼働一覧へ含めない）。
   func testLiveActivityWaitingChildrenCollectsDescendantsAndSortsWorkingFirst() {
     let tParent = Date(timeIntervalSince1970: 500)
     let s1 = makeSummary(id: "s1", seq: 1, parentId: nil, state: .waitingChild)
@@ -201,10 +201,8 @@ extension HarnessLiveStateTests {
       return XCTFail("waitingChild 時は .waitingChildren になる")
     }
     XCTAssertEqual(startedAt, tParent)
-    // 稼働系（s3: waitingChild, s4: working 孫, s5: working）が seq 昇順、非稼働系（s2: 組保留 done）が末尾。s6 は対象外。
-    XCTAssertEqual(children.map(\.id), ["s3", "s4", "s5", "s2"])
-    XCTAssertEqual(
-      children[1].tool, HarnessLiveToolDetail(verb: "Read", summary: "A.swift"))
+    // 稼働系（s3: waitingChild, s4: working 孫, s5: working）のみ seq 昇順。組保留の完了子 s2 と無関係な s6 は除外。
+    XCTAssertEqual(children.map(\.id), ["s3", "s4", "s5"])
   }
 
   /// 閲覧中セッションの `liveProgress` が非能動の瞬間でも、`backgroundWorking` へ自分自身を含めないことを守る。

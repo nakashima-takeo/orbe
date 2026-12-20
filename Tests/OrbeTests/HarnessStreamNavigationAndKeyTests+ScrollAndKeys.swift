@@ -146,8 +146,8 @@ extension HarnessStreamNavigationAndKeyTests {
     let (window, scrollView) = try mountStreamScrollWindow(model: model)
     defer { window.contentView = nil }
 
-    // 1. 下端ピンを成立させる（scrollRequest で下端到達 → isAtBottom == true）。
-    try pinStreamToBottom(model: model, scrollView: scrollView, window: window)
+    // 1. 下端ピンを成立させる（scrollManuallyToBottom で下端到達 → isAtBottom == true）。
+    pinStreamToBottom(model: model, scrollView: scrollView, window: window)
     XCTAssertTrue(tracker.isPinnedToBottom)
 
     // 2. 非ユーザー成長で contentSize が伸長し非下端へ移っても下端ピンを維持する。
@@ -182,7 +182,7 @@ extension HarnessStreamNavigationAndKeyTests {
     model: HarnessStreamModel,
     scrollView: NSScrollView,
     window: NSWindow
-  ) throws {
+  ) {
     scrollManuallyToBottom(scrollView: scrollView, window: window)
     let tracker = model.scrollTracker(for: "s1")
     pumpMain(

@@ -22,16 +22,12 @@ extension HarnessStreamStateAndMappingTests {
   func makeMapperContext(
     isRoot: Bool = true,
     sessions: [HarnessStreamSessionSummary],
-    activeGroups: [HarnessGroupTracker.GroupSnapshot] = [],
-    inquiries: [HarnessInquiry] = [],
-    waits: [HarnessWait] = []
+    activeGroups: [HarnessGroupTracker.GroupSnapshot] = []
   ) -> HarnessStreamEntryMapper.Context {
     HarnessStreamEntryMapper.Context(
       isRootSession: isRoot,
       sessionsById: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) }),
       activeGroups: activeGroups,
-      activeInquiries: inquiries,
-      sessionWaits: waits,
       markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
       diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) }
     )

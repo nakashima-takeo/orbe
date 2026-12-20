@@ -56,16 +56,11 @@ extension HarnessStreamEntryMapper {
     }
   }
 
-  /// 進行中出力の 1 区画（進行中回答のみ。進行中ツール・思考はストリーム末尾の独立 1 行へ一本化する）。
-  enum PendingSegment: Equatable {
-    case message(ordinal: Int, blocks: [PrCommentBlock])
-  }
-
   /// 進行中回答の投影（確定キャッシュは参照しない）。
   struct PendingProjection: Equatable {
-    let segments: [PendingSegment]
+    let messageBlocks: [[PrCommentBlock]]
 
-    static let empty = PendingProjection(segments: [])
+    static let empty = PendingProjection(messageBlocks: [])
   }
 
   static func orphanToolContentStep(
@@ -178,16 +173,14 @@ extension HarnessStreamEntryMapper {
   @MainActor
   static func mapPending(
     _ pendingEntries: [HarnessPendingEntry],
-    context: Context
+    markdownBlocks: (String) -> [PrCommentBlock]
   ) -> PendingProjection {
-    var segments: [PendingSegment] = []
-    var messageOrdinal = 0
+    var messageBlocks: [[PrCommentBlock]] = []
     for entry in pendingEntries {
       guard case .message(let text) = entry else { continue }
-      segments.append(.message(ordinal: messageOrdinal, blocks: context.markdownBlocks(text)))
-      messageOrdinal += 1
+      messageBlocks.append(markdownBlocks(text))
     }
-    return PendingProjection(segments: segments)
+    return PendingProjection(messageBlocks: messageBlocks)
   }
 
   /// 確定投影と進行中回答を合成して単一の表示列を作る。確定側の写像結果は再計算しない。
@@ -195,20 +188,17 @@ extension HarnessStreamEntryMapper {
     committed: CommittedProjection,
     pending: PendingProjection
   ) -> (items: [HarnessStreamItem], streamingMessageItemId: String?) {
-    guard !pending.segments.isEmpty else { return (committed.items, nil) }
+    guard !pending.messageBlocks.isEmpty else { return (committed.items, nil) }
     var items = committed.items
     var streamingMessageItemId: String?
     let turnIndex = committed.lastTurnIndex
-    for segment in pending.segments {
-      switch segment {
-      case .message(let ordinal, let blocks):
-        let id = "p-message-\(ordinal)"
-        items.append(
-          HarnessStreamItem(
-            id: id, turnIndex: turnIndex, isTurnAnchor: false,
-            kind: .assistantMessage(blocks: blocks)))
-        streamingMessageItemId = id
-      }
+    for (ordinal, blocks) in pending.messageBlocks.enumerated() {
+      let id = "p-message-\(ordinal)"
+      items.append(
+        HarnessStreamItem(
+          id: id, turnIndex: turnIndex, isTurnAnchor: false,
+          kind: .assistantMessage(blocks: blocks)))
+      streamingMessageItemId = id
     }
     return (items, streamingMessageItemId)
   }

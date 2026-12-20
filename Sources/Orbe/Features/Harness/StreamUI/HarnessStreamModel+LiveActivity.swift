@@ -9,7 +9,7 @@ extension HarnessStreamLiveActivity {
     let displayedWaits: [HarnessWait]
     let liveProgressById: [String: HarnessSessionLiveProgress]
     let displayedThoughtExcerpt: String?
-    /// 初回入力の接続中か（ライブより前の段階で、接続中のライブキャップだけを出す）。
+    /// 初回入力の接続中か（ライブより前の段階で、接続中の進行中表示だけを出す）。
     var isFreshConnecting = false
     var connectingStartedAt: Date?
   }
@@ -34,14 +34,13 @@ extension HarnessStreamLiveActivity {
     if !input.inquiries.isEmpty {
       mode = .hidden
     } else if displayedSummary?.state == .waitingChild {
-      let chips = waitingChildChips(
+      let children = waitingChildRefs(
         parentId: input.activeDisplayedSessionId,
         orderedSessions: orderedSessions,
         sessionsById: sessionsById,
-        displayedWaits: input.displayedWaits,
-        liveProgressById: input.liveProgressById
+        displayedWaits: input.displayedWaits
       )
-      mode = .waitingChildren(children: chips, startedAt: displayedProgress?.turnStartedAt)
+      mode = .waitingChildren(children: children, startedAt: displayedProgress?.turnStartedAt)
     } else if displayedPhase.isActive {
       let thoughtExcerpt = displayedPhase == .thinking ? input.displayedThoughtExcerpt : nil
       mode = .active(
@@ -51,15 +50,15 @@ extension HarnessStreamLiveActivity {
         startedAt: displayedProgress?.turnStartedAt
       )
     } else {
-      let backgroundWorkingSessions = orderedSessions.compactMap { session in
+      let backgroundWorkingSessions = orderedSessions.filter { session in
         session.id != input.activeDisplayedSessionId && session.state.isActiveExecution
-          ? makeChip(session, progress: input.liveProgressById[session.id])
-          : nil
       }
       if !backgroundWorkingSessions.isEmpty {
         mode = .backgroundWorking(
-          sessions: backgroundWorkingSessions,
-          startedAt: backgroundWorkingSessions.compactMap(\.turnStartedAt).min()
+          sessions: backgroundWorkingSessions.map(HarnessLiveSessionRef.init),
+          startedAt: backgroundWorkingSessions.compactMap {
+            input.liveProgressById[$0.id]?.turnStartedAt
+          }.min()
         )
       } else {
         mode = .hidden
@@ -72,13 +71,12 @@ extension HarnessStreamLiveActivity {
     )
   }
 
-  private static func waitingChildChips(
+  private static func waitingChildRefs(
     parentId: String,
     orderedSessions: [HarnessStreamSessionSummary],
     sessionsById: [String: HarnessStreamSessionSummary],
-    displayedWaits: [HarnessWait],
-    liveProgressById: [String: HarnessSessionLiveProgress]
-  ) -> [HarnessLiveSessionChip] {
+    displayedWaits: [HarnessWait]
+  ) -> [HarnessLiveSessionRef] {
     var childrenByParent: [String: [HarnessStreamSessionSummary]] = [:]
     for session in orderedSessions {
       if let pid = session.parentId {
@@ -104,46 +102,14 @@ extension HarnessStreamLiveActivity {
     for wait in displayedWaits {
       guard case .child(let childId) = wait,
         let child = sessionsById[childId],
+        child.state.isWorkingState,
         includedIds.insert(child.id).inserted
       else { continue }
       candidates.append(child)
     }
 
-    candidates.sort { lhs, rhs in
-      let lhsWorking = lhs.state.isWorkingState
-      let rhsWorking = rhs.state.isWorkingState
-      if lhsWorking != rhsWorking { return lhsWorking }
-      return lhs.seq < rhs.seq
-    }
-
-    return candidates.map { makeChip($0, progress: liveProgressById[$0.id]) }
-  }
-
-  private static func makeChip(
-    _ session: HarnessStreamSessionSummary,
-    progress: HarnessSessionLiveProgress?
-  ) -> HarnessLiveSessionChip {
-    let fallbackPhase: HarnessLivePhase =
-      switch session.state {
-      case .connecting: .connecting
-      case .working: .waitingResponse
-      case .waitingChild: .waitingChild
-      case .waitingRecovery: .waitingRecovery
-      case .done: .completed
-      case .permission, .waitingUser, .waitingParent, .cancelled, .failed, .idle: .idle
-      }
-    return HarnessLiveSessionChip(
-      id: session.id,
-      parentId: session.parentId,
-      role: session.role,
-      kind: session.kind,
-      model: session.model,
-      state: session.state,
-      phase: progress?.phase ?? fallbackPhase,
-      tool: progress?.tool,
-      turnStartedAt: progress?.turnStartedAt,
-      isConnected: session.isConnected
-    )
+    candidates.sort { $0.seq < $1.seq }
+    return candidates.map(HarnessLiveSessionRef.init)
   }
 }
 

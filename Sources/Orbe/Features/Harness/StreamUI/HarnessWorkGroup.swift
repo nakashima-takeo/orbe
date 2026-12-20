@@ -38,8 +38,8 @@ struct HarnessWorkStep: Identifiable, Equatable {
       }
     }
 
-    /// カテゴリ名・単一ステップ要約をサンセリフで描くか（ツール系・スキル・組は等幅）。
-    var usesProseVerb: Bool {
+    /// まとめ行のカテゴリ名・単一ステップ要約をサンセリフで描くか（英語識別子のツール・スキル・組は等幅）。
+    var usesProseLabel: Bool {
       switch self {
       case .thought, .delegate, .report, .question, .answer, .autoApproved:
         true
@@ -48,7 +48,17 @@ struct HarnessWorkStep: Identifiable, Equatable {
       }
     }
 
-    /// ステップ行の主表示（`main`）をサンセリフで描くか。
+    /// ステップ行の動詞（`step.log.verb`）をサンセリフで描くか（`AskParent` / `AskUser` を含む英語識別子は等幅）。
+    var usesProseVerb: Bool {
+      switch self {
+      case .thought, .delegate, .report, .answer, .autoApproved:
+        true
+      case .read, .edit, .execute, .search, .fetch, .tool, .skill, .group, .question:
+        false
+      }
+    }
+
+    /// ステップ行の主表示（`step.log.main`）をサンセリフで描くか。
     var usesProseMain: Bool {
       switch self {
       case .thought, .delegate, .report, .question, .answer:

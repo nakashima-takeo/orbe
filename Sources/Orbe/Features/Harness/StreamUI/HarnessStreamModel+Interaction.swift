@@ -293,11 +293,11 @@ extension HarnessStreamModel {
     }
     composer.clearAfterSubmit()
     clearTransientHandoffError()
-    hub.submitHuman(raw)
     if inspectedSessionId != nil {
       inspectSession(nil)
     }
     scrollToBottom(in: rootSessionId)
+    hub.submitHuman(raw)
   }
 
   func interruptConversation() {
@@ -348,6 +348,8 @@ extension HarnessStreamModel {
     let sid = activeDisplayedSessionId
     let tracker = scrollTracker(for: sid)
     tracker.isPinnedToBottom = true
+    tracker.awaitsInitialBottomMeasurement = false
+    tracker.pendingExpansionUnpin = false
     tracker.lastJumpedTurnIndex = nil
     requestScroll(
       to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: true, in: sid)
@@ -357,9 +359,17 @@ extension HarnessStreamModel {
   private func scrollToBottom(in sessionId: String) {
     let tracker = scrollTracker(for: sessionId)
     tracker.isPinnedToBottom = true
+    tracker.awaitsInitialBottomMeasurement = false
+    tracker.pendingExpansionUnpin = false
     tracker.lastJumpedTurnIndex = nil
+    if tracker.isNearBottom == false {
+      tracker.isNearBottom = nil
+    }
     requestScroll(
       to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: sessionId)
-    syncActiveTurnIndex()
+    if sessionId == activeDisplayedSessionId {
+      syncActiveTurnIndex()
+      syncComposerLiveStatus()
+    }
   }
 }

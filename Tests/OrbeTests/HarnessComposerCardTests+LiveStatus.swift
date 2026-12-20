@@ -15,7 +15,7 @@ extension HarnessComposerCardTests {
     let tool = HarnessLiveToolDetail(verb: "Bash", summary: "swift test")
 
     assertActiveLivePresentationRules(startedAt: startedAt, tool: tool, localization: ja)
-    assertGroupAndBackgroundPresentationRules(startedAt: startedAt, tool: tool, localization: ja)
+    assertGroupAndBackgroundPresentationRules(startedAt: startedAt, localization: ja)
     assertComposerLiveStatusVisibilityContract()
   }
 
@@ -81,16 +81,11 @@ extension HarnessComposerCardTests {
 
   private func assertGroupAndBackgroundPresentationRules(
     startedAt: Date,
-    tool: HarnessLiveToolDetail,
     localization ja: LocalizationStore
   ) {
-    let chipRoot = HarnessLiveSessionChip(
-      id: "s1", parentId: nil, role: nil, kind: .claude, model: nil, state: .working,
-      phase: .streaming, tool: nil, turnStartedAt: startedAt, isConnected: true)
+    let chipRoot = HarnessLiveSessionRef(id: "s1", isRoot: true, role: nil)
     let longDirtyRole = "\u{1B}[31m" + String(repeating: "あ", count: 35) + "\u{202E}"
-    let chipLongChild = HarnessLiveSessionChip(
-      id: "s2", parentId: "s1", role: longDirtyRole, kind: .codex, model: nil, state: .working,
-      phase: .runningTool, tool: tool, turnStartedAt: startedAt, isConnected: true)
+    let chipLongChild = HarnessLiveSessionRef(id: "s2", isRoot: false, role: longDirtyRole)
 
     let emptyWaiting = HarnessLiveStatusPresentation.make(
       from: .init(
@@ -133,6 +128,20 @@ extension HarnessComposerCardTests {
     XCTAssertFalse(model.showsComposerLiveStatus, "非アクティブセッションの離脱通知は表示中セッションへ影響しない")
     model.updateNearBottom(true, in: "s1")
     XCTAssertFalse(model.showsComposerLiveStatus, "最下部閲覧中はコンポーザー上段 1 行を出さない")
+    // 下端ピン有効のまま確認カードでスクロール領域が縮小し isNearBottom == false になっていた場合、
+    // 確認カード解消時は非アニメーション下端追従前に古い false をリセットしてチラつかせない。
+    model.updateNearBottom(false, in: "s1")
+    model.inquiries = [Self.permissionInquiry()]
+    model.syncRuntimeSnapshot()
+    XCTAssertFalse(model.showsComposerLiveStatus, "確認カード展開中は常に非表示")
+    model.inquiries = []
+    model.syncRuntimeSnapshot()
+    XCTAssertFalse(model.showsComposerLiveStatus, "下端ピン有効時の確認カード解消で一瞬チラつかせない")
+    XCTAssertEqual(
+      model.sessionStates["s1"]?.scrollRequest?.targetId, HarnessSessionStreamView.bottomAnchorId)
+
+    // 手動離脱（isPinnedToBottom == false）中に確認カードが挟まった場合は、解消後に離脱表示へ復帰する。
+    model.updateBottomPin(false, in: "s1")
     model.updateNearBottom(false, in: "s1")
     XCTAssertTrue(model.showsComposerLiveStatus, "稼働中の上スクロール離脱でコンポーザー上段 1 行が出る")
     model.inquiries = [Self.permissionInquiry()]
@@ -140,7 +149,7 @@ extension HarnessComposerCardTests {
     XCTAssertFalse(model.showsComposerLiveStatus, "確認カード展開中は常に非表示")
     model.inquiries = []
     model.syncRuntimeSnapshot()
-    XCTAssertTrue(model.showsComposerLiveStatus, "確認カード解消後は離脱状態を反映して復帰する")
+    XCTAssertTrue(model.showsComposerLiveStatus, "確認カード解消後は手動離脱状態を反映して復帰する")
     model.updateNearBottom(true, in: "s1")
     XCTAssertFalse(model.showsComposerLiveStatus, "最下部復帰で消える")
 

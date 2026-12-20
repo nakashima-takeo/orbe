@@ -27,8 +27,6 @@ extension HarnessStreamModel {
       isRootSession: isRoot,
       sessionsById: sessionsById,
       activeGroups: activeGroups(forParent: sessionId),
-      activeInquiries: inquiries,
-      sessionWaits: waits(for: sessionId),
       markdownBlocks: { [weak self] text in
         guard let self else { return [] }
         if let reused = collector.nextMarkdown[text] ?? collector.previousMarkdown[text] {
@@ -63,27 +61,7 @@ extension HarnessStreamModel {
     )
   }
 
-  func makePendingMappingContext(for sessionId: String) -> HarnessStreamEntryMapper.Context {
-    let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
-    let isRoot = sessionsById[sessionId]?.parentId == nil
-    return HarnessStreamEntryMapper.Context(
-      isRootSession: isRoot,
-      sessionsById: sessionsById,
-      activeGroups: activeGroups(forParent: sessionId),
-      activeInquiries: inquiries,
-      sessionWaits: waits(for: sessionId),
-      markdownBlocks: { [weak self] text in
-        self?.pendingMarkdownBlocks(for: text) ?? []
-      },
-      diffResult: { oldText, newText in
-        HarnessDiffBuilder.build(oldText: oldText, newText: newText)
-      },
-      sessionRole: sessionsById[sessionId]?.role,
-      isWaitingRecovery: sessionsById[sessionId]?.recoveryWait != nil
-    )
-  }
-
-  private func pendingMarkdownBlocks(for text: String) -> [PrCommentBlock] {
+  func pendingMarkdownBlocks(for text: String) -> [PrCommentBlock] {
     if let slot = pendingMarkdownSlot, slot.text == text {
       return slot.blocks
     }
