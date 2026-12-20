@@ -282,6 +282,7 @@ private func handleSessionInfo(server: FakeACPServer, session: FakeSession) {
     "model": server.currentModel(of: session),
     "mode": server.currentMode(of: session),
     "cwd": session.cwd,
+    "mcpServers": session.mcpServers,
   ]
   if let systemPrompt = session.systemPrompt { info["systemPrompt"] = systemPrompt }
   if let meta = session.meta { info["_meta"] = meta }
