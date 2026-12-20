@@ -131,6 +131,14 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     pumpMain(
       until: { composer.slashCandidates.count == 4 }, timeout: Support.timeout,
       "信頼済みスキル 3 件＋/model が揃う")
+    // 確認待ち中は /model だけを補完候補から除外し、信頼済みスキルはそのまま維持する。
+    composer.sync(cwd: env.repoRoot.path, canCompose: true, canInterrupt: false, hasInquiries: true)
+    XCTAssertEqual(
+      Set(composer.slashCandidates.map(\.name)), ["shared", "repo-trusted", "user-only"],
+      "確認待ち中は /model を除外しつつ信頼済みスキル候補を維持する")
+    composer.sync(
+      cwd: env.repoRoot.path, canCompose: true, canInterrupt: false, hasInquiries: false)
+    XCTAssertEqual(composer.slashCandidates.first?.name, "model", "確認待ち解除で /model が先頭へ復帰する")
     let byName = Dictionary(uniqueKeysWithValues: composer.slashCandidates.map { ($0.name, $0) })
     XCTAssertEqual(byName["shared"]?.kind, .skill(source: .repository, overridesUser: true))
     XCTAssertEqual(byName["repo-trusted"]?.kind, .skill(source: .repository, overridesUser: false))

@@ -242,17 +242,40 @@ extension HarnessPalettesTests {
       timeout: Support.timeout, "同一 CLI の確定は hub.setModel でモデルを切り替えて自動閉鎖する")
     XCTAssertNil(wc.model.harnessModelPalette)
 
-    // 確認待ち到着時は開いていたモデルポップオーバーが自動で閉じる。
+    // 確認待ち到着時は開いていたモデルポップオーバーが自動で閉じ、live target の readState も nil になる。
     wc.showHarnessModelPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
+    let openedModelPalette = try XCTUnwrap(wc.model.harnessModelPalette)
+    var modelDismissed = false
+    openedModelPalette.onDismiss = { modelDismissed = true }
+    let stream = try XCTUnwrap(tab.harnessBody?.hostView.streamModel)
+    let liveApprovalTarget = HarnessApprovalPolicyPaletteTarget.live(stream: stream, hub: hub)
+    let liveApprovalPalette = try XCTUnwrap(
+      HarnessApprovalPolicyPaletteModel(
+        workspaceId: wc.current.id, tabId: tab.id, target: liveApprovalTarget,
+        localization: wc.localization))
+    var approvalDismissed = false
+    liveApprovalPalette.onDismiss = { approvalDismissed = true }
+
     hub.submitHuman("!permission dismiss-model-popover")
     let perm = try Support.waitForPermission(
       in: hub, title: "dismiss-model-popover", sessionId: "s1")
     pumpMain(
       until: { wc.model.overlay == .none && wc.model.harnessModelPalette == nil },
       timeout: Support.timeout, "確認待ち到着でモデルポップオーバーが自動で閉じる")
+    openedModelPalette.sync()
+    XCTAssertTrue(modelDismissed, "確認待ち中はモデル live target の readState が nil となり sync で自動閉鎖する")
+    liveApprovalPalette.sync()
+    XCTAssertTrue(approvalDismissed, "確認待ち中は承認ポリシー live target の readState が nil となり sync で自動閉鎖する")
+    XCTAssertNil(
+      HarnessApprovalPolicyPaletteModel(
+        workspaceId: wc.current.id, tabId: tab.id, target: liveApprovalTarget,
+        localization: wc.localization),
+      "確認待ち中は承認ポリシー live target でパレットを新規生成できない")
     try hub.answer(inquiryId: perm.id, with: .permission(optionId: "allow"))
     pumpMain(until: { hub.inquiries.isEmpty && !hub.hasRunningTurn }, timeout: Support.timeout)
+    XCTAssertNotNil(
+      liveApprovalTarget.readState(), "対照: 確認待ち解消後は承認ポリシー live target の readState が復帰する")
   }
 
   private func verifySessionsPaletteLiveSyncAndOverlayReplacementRelease(
