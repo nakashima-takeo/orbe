@@ -204,6 +204,7 @@ final class HarnessTabBody {
     pendingFocusInquirySessionId = nil
     projectedStatus = nil
     hostView.streamModel?.cancelBackgroundWork()
+    hostView.teardownLinkHover(forClose: true)
     hostView.focusTarget = nil
     hostView.onHarnessKeyEquivalent = nil
     hostView.onHarnessKeyDown = nil

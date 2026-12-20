@@ -135,6 +135,9 @@ final class GroupFacesView: NSView {
     guard !face.isSame(as: shownFace), tabFaces.contains(where: { $0.isSame(as: face) }) else {
       return
     }
+    if case .harness(let host) = shownFace {
+      host.clearHoveredLink()
+    }
     shownFace?.view.isHidden = true
     shownFace = face
     face.view.isHidden = false
@@ -161,8 +164,8 @@ final class GroupFacesView: NSView {
       switch face {
       case .terminal(let terminal):
         terminal.surfaceView.clearHoveredLink()
-      case .harness:
-        break
+      case .harness(let host):
+        host.clearHoveredLink()
       }
     }
   }
@@ -202,8 +205,15 @@ final class GroupFacesView: NSView {
   /// 器か祖先が隠れている・動きを減らす設定なら即時。動きの途中で反転したら、今見えている濃さから逆へ続ける。
   func show(_ next: Mode, animated: Bool) {
     guard next != mode else { return }
-    if next != .tab, case .terminal(let terminal) = shownFace {
-      terminal.surfaceView.clearHoveredLink()
+    if next != .tab {
+      switch shownFace {
+      case .terminal(let terminal):
+        terminal.surfaceView.clearHoveredLink()
+      case .harness(let host):
+        host.clearHoveredLink()
+      case nil:
+        break
+      }
     }
     let previous = mode
     mode = next

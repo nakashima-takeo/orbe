@@ -1,30 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// 描画時にインラインコードの連続ランを識別する `TextAttribute`。
-struct HarnessInlineCodeAttribute: TextAttribute {
-  let chipId: Int
-}
-
-/// リンク下線を描画するランを識別する `TextAttribute`（リンク内コードチップの下にも引く）。
-struct HarnessLinkAttribute: TextAttribute {
-  let linkId: Int
-}
-
-/// 境界 `kern` を付与した末尾 1 文字ランへ共通付与する `TextAttribute`。
-/// CoreText / SwiftUI `Text` は行中・折り返し行末・末尾のいずれでも `typographicBounds` に `kern` を含めるため、
-/// チップ右端・リンク下線右端・キャレット起点はいずれもこの属性値を差し引いて厳密な文字右端を求める。
-struct HarnessBoundaryKernAttribute: TextAttribute {
-  let kern: CGFloat
-}
-
 /// 境界 `kern` 計算済みの 1 インライン描画片。
 struct HarnessInlineSegment: Equatable {
   let text: String
   let style: HarnessMarkdownInlineStyle
   let link: URL?
   let chipId: Int?
-  let linkId: Int?
+  let linkGroupId: Int?
   let trailingKern: CGFloat
 }
 
@@ -53,13 +36,26 @@ enum HarnessInlineCodeSpacing {
     var segments: [HarnessInlineSegment] = []
     segments.reserveCapacity(runs.count * 2)
     var nextChipId = 0
-    var nextLinkId = 0
+    var nextLinkGroupId = 0
+    var activeLink: (url: URL, groupId: Int)?
     for (index, run) in runs.enumerated() {
       let isCode = run.style.contains(.code)
       let chipId: Int? = isCode ? nextChipId : nil
       if isCode { nextChipId += 1 }
-      let linkId: Int? = run.link != nil ? nextLinkId : nil
-      if linkId != nil { nextLinkId += 1 }
+      let linkGroupId: Int?
+      if let url = run.link {
+        if let active = activeLink, active.url == url {
+          linkGroupId = active.groupId
+        } else {
+          let groupId = nextLinkGroupId
+          nextLinkGroupId += 1
+          activeLink = (url, groupId)
+          linkGroupId = groupId
+        }
+      } else {
+        activeLink = nil
+        linkGroupId = nil
+      }
 
       let kern = kerns[index]
       if kern > 0, run.text.count > 1 {
@@ -68,16 +64,16 @@ enum HarnessInlineCodeSpacing {
         segments.append(
           HarnessInlineSegment(
             text: head, style: run.style, link: run.link,
-            chipId: chipId, linkId: linkId, trailingKern: 0))
+            chipId: chipId, linkGroupId: linkGroupId, trailingKern: 0))
         segments.append(
           HarnessInlineSegment(
             text: tail, style: run.style, link: run.link,
-            chipId: chipId, linkId: linkId, trailingKern: kern))
+            chipId: chipId, linkGroupId: linkGroupId, trailingKern: kern))
       } else {
         segments.append(
           HarnessInlineSegment(
             text: run.text, style: run.style, link: run.link,
-            chipId: chipId, linkId: linkId, trailingKern: kern))
+            chipId: chipId, linkGroupId: linkGroupId, trailingKern: kern))
       }
     }
     return segments
@@ -140,132 +136,6 @@ enum HarnessInlineCodeSpacing {
   }
 }
 
-/// インラインコードチップ・常時リンク下線・生成中キャレットを 1 パスで描く `TextRenderer`。
-/// SwiftUI の `displayPadding` はレイアウト折り返し幅や右揃え位置にも加算されてしまうため既定（0）のままにし、
-/// チップ余白・キャレットはテキスト境界の外側へ直接描く。
-struct HarnessMarkdownTextRenderer: TextRenderer {
-  let isCaretVisible: Bool
-
-  private static let chipPadX = Theme.Layout.harnessMdInlineCodePadX
-  private static let chipPadY = Theme.Layout.harnessMdInlineCodePadY
-  private static let chipRadius = Theme.Layout.harnessMdInlineCodeRadius
-
-  func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-    for line in layout {
-      drawCodeChips(in: line, context: &context)
-      context.draw(line)
-      drawLinkUnderlines(in: line, context: &context)
-    }
-    if isCaretVisible, let lastLine = layout.last {
-      drawCaret(after: lastLine, context: &context)
-    }
-  }
-
-  private func drawCodeChips(in line: Text.Layout.Line, context: inout GraphicsContext) {
-    let runs = Array(line)
-    var index = 0
-    while index < runs.count {
-      guard let chipId = runs[index][HarnessInlineCodeAttribute.self]?.chipId else {
-        index += 1
-        continue
-      }
-      var end = index + 1
-      while end < runs.count, runs[end][HarnessInlineCodeAttribute.self]?.chipId == chipId {
-        end += 1
-      }
-      let firstRect = runs[index].typographicBounds.rect
-      let lastRun = runs[end - 1]
-      let lastRect = lastRun.typographicBounds.rect
-      let kern = lastRun[HarnessBoundaryKernAttribute.self]?.kern ?? 0
-      let minX = firstRect.minX
-      let maxX = max(minX, lastRect.maxX - kern)
-      var minY = firstRect.minY
-      var maxY = firstRect.maxY
-      for runIndex in (index + 1)..<end {
-        let r = runs[runIndex].typographicBounds.rect
-        minY = min(minY, r.minY)
-        maxY = max(maxY, r.maxY)
-      }
-      let chipRect = CGRect(
-        x: minX - Self.chipPadX,
-        y: minY - Self.chipPadY,
-        width: (maxX - minX) + Self.chipPadX * 2,
-        height: (maxY - minY) + Self.chipPadY * 2
-      )
-      context.fill(
-        Path(roundedRect: chipRect, cornerRadius: Self.chipRadius),
-        with: .color(Color.theme.harnessMdInlineCodeBg)
-      )
-      let inset = Theme.Stroke.hairline / 2
-      let borderRect = chipRect.insetBy(dx: inset, dy: inset)
-      context.stroke(
-        Path(roundedRect: borderRect, cornerRadius: max(0, Self.chipRadius - inset)),
-        with: .color(Color.theme.harnessMdInlineCodeBorder),
-        lineWidth: Theme.Stroke.hairline
-      )
-      index = end
-    }
-  }
-
-  private func drawLinkUnderlines(in line: Text.Layout.Line, context: inout GraphicsContext) {
-    let runs = Array(line)
-    let textUnderlineY =
-      line.typographicBounds.origin.y + Theme.Layout.harnessMdLinkUnderlineOffset
-    var index = 0
-    while index < runs.count {
-      guard let linkId = runs[index][HarnessLinkAttribute.self]?.linkId else {
-        index += 1
-        continue
-      }
-      var end = index + 1
-      while end < runs.count, runs[end][HarnessLinkAttribute.self]?.linkId == linkId {
-        end += 1
-      }
-      let isCodeChip = runs[index][HarnessInlineCodeAttribute.self] != nil
-      let minX = runs[index].typographicBounds.rect.minX
-      let lastRun = runs[end - 1]
-      let kern = lastRun[HarnessBoundaryKernAttribute.self]?.kern ?? 0
-      let maxX = max(minX, lastRun.typographicBounds.rect.maxX - kern)
-      let underlineY: CGFloat
-      if isCodeChip {
-        var chipMaxY = runs[index].typographicBounds.rect.maxY
-        for runIndex in (index + 1)..<end {
-          chipMaxY = max(chipMaxY, runs[runIndex].typographicBounds.rect.maxY)
-        }
-        underlineY = chipMaxY + Self.chipPadY + Theme.Space.hair
-      } else {
-        underlineY = textUnderlineY
-      }
-      if maxX > minX {
-        context.fill(
-          Path(
-            CGRect(
-              x: minX, y: underlineY, width: maxX - minX, height: Theme.Stroke.hairline)),
-          with: .color(Color.theme.harnessMdLinkUnderline)
-        )
-      }
-      index = end
-    }
-  }
-
-  private func drawCaret(after line: Text.Layout.Line, context: inout GraphicsContext) {
-    let bounds = line.typographicBounds
-    let trailingX: CGFloat
-    if let lastRun = Array(line).last {
-      let kern = lastRun[HarnessBoundaryKernAttribute.self]?.kern ?? 0
-      let chipTail = lastRun[HarnessInlineCodeAttribute.self] != nil ? Self.chipPadX : 0
-      trailingX = max(bounds.origin.x, lastRun.typographicBounds.rect.maxX - kern) + chipTail
-    } else {
-      trailingX = bounds.origin.x + bounds.width
-    }
-    let rect = StreamingCaretTextRenderer.caretRect(trailingX: trailingX, lineBounds: bounds)
-    context.fill(
-      Path(roundedRect: rect, cornerRadius: Theme.Layout.harnessStreamCaretRadius),
-      with: .color(Color.theme.stateWorking)
-    )
-  }
-}
-
 /// ハーネス Markdown のインラインラン列を描画する SwiftUI ビュー（選択コピー・リンク・電紫コードチップ・キャレット対応）。
 struct HarnessMarkdownInlineTextView: View {
   let runs: [HarnessMarkdownInlineRun]
@@ -277,6 +147,10 @@ struct HarnessMarkdownInlineTextView: View {
   var usesMonospacedDigits = false
   var caret: HarnessStreamingCaret?
 
+  @Environment(\.harnessLinkHoverController) private var hoverController
+  @State private var hitStorage = HarnessLinkHitStorage()
+  @State private var hoverItemState = HarnessLinkHoverItemState()
+
   var body: some View {
     let extra = baseFont.extraLeading(lineHeight: lineHeight)
     let segments = HarnessInlineCodeSpacing.buildSegments(from: runs, baseFont: effectiveBaseFont)
@@ -286,21 +160,26 @@ struct HarnessMarkdownInlineTextView: View {
           .padding(.vertical, extra / 2)
       }
     } else {
+      let hasLinks = segments.contains { $0.linkGroupId != nil }
       let textView = buildMergedText(from: segments)
         .lineSpacing(extra)
         .multilineTextAlignment(alignment)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, extra / 2)
-      Group {
-        if let caret {
-          HarnessStreamingCaretTimeline(caret: caret) { visible in
-            textView.textRenderer(HarnessMarkdownTextRenderer(isCaretVisible: visible))
+        .background {
+          if hasLinks, let hoverController {
+            HarnessLinkHitAnchor(
+              storage: hitStorage,
+              itemState: hoverItemState,
+              controller: hoverController)
           }
-        } else {
-          textView.textRenderer(HarnessMarkdownTextRenderer(isCaretVisible: false))
         }
-      }
-      .textSelection(.enabled)
+        .padding(.vertical, extra / 2)
+      HarnessMarkdownRenderedTextView(
+        content: textView,
+        caret: caret,
+        itemState: hoverItemState,
+        hitStorage: hasLinks && hoverController != nil ? hitStorage : nil,
+        tracksHover: hasLinks && hoverController != nil)
     }
   }
 
@@ -345,8 +224,8 @@ struct HarnessMarkdownInlineTextView: View {
     if let chipId = segment.chipId {
       piece = piece.customAttribute(HarnessInlineCodeAttribute(chipId: chipId))
     }
-    if let linkId = segment.linkId {
-      piece = piece.customAttribute(HarnessLinkAttribute(linkId: linkId))
+    if let linkGroupId = segment.linkGroupId, let link = segment.link {
+      piece = piece.customAttribute(HarnessLinkAttribute(linkGroupId: linkGroupId, url: link))
     }
     if segment.trailingKern > 0 {
       piece = piece.customAttribute(HarnessBoundaryKernAttribute(kern: segment.trailingKern))
@@ -396,5 +275,36 @@ struct HarnessMarkdownInlineTextView: View {
   private static func fontWeight(of font: NSFont) -> NSFont.Weight {
     let traits = font.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any]
     return NSFont.Weight(rawValue: (traits?[.weight] as? CGFloat) ?? 0)
+  }
+}
+
+/// ホバー下線強調の観測を末端の `textRenderer` 適用部だけに閉じ込め、親ブロックの `buildMergedText` を再評価させないサブビュー。
+private struct HarnessMarkdownRenderedTextView<Content: View>: View {
+  let content: Content
+  let caret: HarnessStreamingCaret?
+  let itemState: HarnessLinkHoverItemState
+  let hitStorage: HarnessLinkHitStorage?
+  let tracksHover: Bool
+
+  var body: some View {
+    let hoveredLinkGroupId = tracksHover ? itemState.hoveredLinkGroupId : nil
+    Group {
+      if let caret {
+        HarnessStreamingCaretTimeline(caret: caret) { visible in
+          content.textRenderer(
+            HarnessMarkdownTextRenderer(
+              isCaretVisible: visible,
+              hoveredLinkGroupId: hoveredLinkGroupId,
+              hitStorage: hitStorage))
+        }
+      } else {
+        content.textRenderer(
+          HarnessMarkdownTextRenderer(
+            isCaretVisible: false,
+            hoveredLinkGroupId: hoveredLinkGroupId,
+            hitStorage: hitStorage))
+      }
+    }
+    .textSelection(.enabled)
   }
 }

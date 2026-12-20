@@ -116,6 +116,13 @@ extension WindowController {
         host.focus(in: self.window)
       }
     }
+    window.onDidSendPointerEvent = { [weak self] event in
+      guard let self,
+        case .tab(let tab) = self.presentation,
+        let host = tab.harnessBody?.hostView
+      else { return }
+      host.handleDidSendPointerEvent(event)
+    }
   }
 
   private func handleHarnessProjectionChange(

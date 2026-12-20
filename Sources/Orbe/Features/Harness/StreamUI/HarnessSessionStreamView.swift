@@ -4,9 +4,19 @@ import SwiftUI
 struct HarnessSessionStreamView: View {
   let data: HarnessSessionStreamData
 
+  @Environment(\.harnessLinkHoverController) private var linkHoverController
+
   var body: some View {
     HarnessSessionScrollContentView(data: data)
       .id(data.sessionId)
+      .onGeometryChange(for: CGRect.self) { proxy in
+        proxy.frame(in: .harnessScreen)
+      } action: { rect in
+        linkHoverController?.updateStreamViewportRect(rect)
+      }
+      .onDisappear {
+        linkHoverController?.clear()
+      }
   }
 }
 
@@ -16,6 +26,7 @@ private struct HarnessSessionScrollContentView: View {
   @Environment(\.localization) private var localization
   @Environment(\.chromeFontResolver) private var fontResolver
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.harnessLinkHoverController) private var linkHoverController
   @State private var isUserScrolling = false
   /// 下端到達の最新実測値。`onScrollGeometryChange` は同一更新内で判定が往復すると先の変化しか
   /// action へ届けないため、変換時に毎回更新し、action では引数ではなくこの値を通知する。
@@ -60,6 +71,9 @@ private struct HarnessSessionScrollContentView: View {
         .frame(maxWidth: .infinity, alignment: .top)
       }
       .onScrollPhaseChange { oldPhase, newPhase, context in
+        if newPhase != .idle {
+          linkHoverController?.clear()
+        }
         let isUser = newPhase == .interacting || newPhase == .decelerating
         let wasUser = oldPhase == .interacting || oldPhase == .decelerating
         isUserScrolling = isUser

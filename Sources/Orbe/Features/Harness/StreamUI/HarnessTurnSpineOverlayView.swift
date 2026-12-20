@@ -9,6 +9,7 @@ struct HarnessTurnSpineOverlayView: View {
 
   @Environment(\.localization) private var localization
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.harnessLinkHoverController) private var linkHoverController
   @State private var containerSize: CGSize = .zero
   @State private var hoveredTarget: HarnessTurnSpineLayout.Target?
   @State private var windowStart: Int?
@@ -58,6 +59,12 @@ struct HarnessTurnSpineOverlayView: View {
     }
     .onChange(of: previewTarget(geometry)) { _, next in
       if let next { shownPreview = next }
+    }
+    .onChange(of: hoveredTarget != nil) { _, isHovered in
+      linkHoverController?.setTurnSpineHovered(isHovered)
+    }
+    .onDisappear {
+      linkHoverController?.setTurnSpineHovered(false)
     }
   }
 
