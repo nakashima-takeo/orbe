@@ -10,15 +10,6 @@ enum HarnessHookEvent: String, CaseIterable, Equatable, Hashable, Sendable {
   case sessionEnd = "SessionEnd"
 }
 
-/// フックハンドラの起動コマンド。
-enum HarnessExtensionHookCommand: Equatable, Sendable {
-  /// パッケージ境界内で解決した実行ファイル（最終成分のシンボリックリンク名を保持した起動パス）。`raw` は定義の原文。
-  case packageRelative(resolvedPath: String, raw: String)
-  case absolutePath(String)
-  /// 起動時に `PATH` で解決する。
-  case bareCommand(String)
-}
-
 /// `hooks.json` のハンドラ 1 件。`invalid` のとき `command` は `nil`。
 struct HarnessExtensionHookHandler: Equatable, Sendable {
   let event: HarnessHookEvent
@@ -26,7 +17,7 @@ struct HarnessExtensionHookHandler: Equatable, Sendable {
   let plugin: String?
   /// パッケージの正準ルート（子プロセスの作業ディレクトリと環境変数 `PLUGIN_ROOT`）。
   let pluginRootPath: String
-  let command: HarnessExtensionHookCommand?
+  let command: HarnessExtensionCommand?
   let args: [String]
   let validity: HarnessExtensionValidity
   let diagnostics: [HarnessExtensionDiagnostic]
@@ -44,6 +35,6 @@ struct HarnessExtensionRuntimeHook: Equatable, Sendable {
   let source: HarnessRoleSource
   let plugin: String?
   let pluginRootPath: String
-  let command: HarnessExtensionHookCommand
+  let command: HarnessExtensionCommand
   let args: [String]
 }

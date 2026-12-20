@@ -1,17 +1,8 @@
 import Foundation
 
-/// `mcp.json` の stdio `command` の解決形。
-enum HarnessExtensionMCPCommand: Equatable, Sendable {
-  /// パッケージ境界内で検証済みの起動パス（最終成分のシンボリックリンク名を保持する）と記述どおりの値。
-  case packageRelative(resolvedPath: String, raw: String)
-  case absolutePath(String)
-  /// 接続準備時に子プロセスの実行環境の `PATH` で絶対パスへ解決する。
-  case bareCommand(String)
-}
-
 enum HarnessExtensionMCPTransport: Equatable, Sendable {
   case stdio(
-    command: HarnessExtensionMCPCommand, args: [String], env: [HarnessACPMCPServer.EnvEntry])
+    command: HarnessExtensionCommand, args: [String], env: [HarnessACPMCPServer.EnvEntry])
   /// Streamable HTTP。
   case http(url: String, headers: [HarnessACPMCPServer.HTTPHeader])
 }

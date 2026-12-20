@@ -16,7 +16,6 @@ enum HarnessMCPManifestParser {
 
   static let fileName = "mcp.json"
   static let maxServers = 512
-  static let pluginRootToken = "${PLUGIN_ROOT}"
 
   private enum ServerOutcome {
     case parsed(HarnessExtensionMCPServer)
@@ -26,12 +25,6 @@ enum HarnessMCPManifestParser {
   private enum TransportKind {
     case stdio
     case http
-  }
-
-  private enum CommandOutcome {
-    case resolved(HarnessExtensionMCPCommand)
-    case invalid(HarnessExtensionDiagnostic)
-    case truncated
   }
 
   /// トップレベルが壊れている場合はサーバー 0 件の不完全セクションを返す。予算が尽きたサーバー以降は読み込まない。
@@ -138,7 +131,9 @@ enum HarnessMCPManifestParser {
       case .invalid(let diagnostics): return invalid(diagnostics)
       case .valid(let parsed): fields = parsed
       }
-      switch resolveCommand(fields.command, reader: context.reader, budget: &budget) {
+      switch HarnessExtensionCommandResolver.resolve(
+        fields.command, malformed: .invalidMCPCommand, reader: context.reader, budget: &budget)
+      {
       case .resolved(let command):
         transport = .stdio(command: command, args: fields.args, env: fields.env)
       case .invalid(let diagnostic):
@@ -187,61 +182,6 @@ enum HarnessMCPManifestParser {
       let label = HarnessExtensionDiagnostic.safeLabel(type)
       return .failure(
         .error(.unsupportedMCPTransport(type), "MCP サーバーの接続方式「\(label)」には対応していません。"))
-    }
-  }
-
-  /// `${PLUGIN_ROOT}/` で始まるパスと `/` を含む相対パスはパッケージ境界内で解決し、絶対パスは構文だけを検証し、
-  /// `/` を含まない名前は接続時に `PATH` で解決する裸コマンドとして保持する。`/` は直後の結合文字に吸収されないよう
-  /// UTF-8 バイト単位で判定する。
-  private static func resolveCommand(
-    _ command: String, reader: HarnessExtensionPackageReader,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) -> CommandOutcome {
-    typealias Path = HarnessAdapterPathValidator
-    let invalid = CommandOutcome.invalid(
-      .error(.invalidMCPCommand, "キー「command」に指定できない形式のパスです。"))
-    let prefix = (pluginRootToken + "/").utf8
-    if command.utf8.starts(with: prefix) {
-      guard
-        let relative = String(validating: command.utf8.dropFirst(prefix.count), as: UTF8.self),
-        !relative.isEmpty, !Path.hasLeadingSlash(relative), !relative.contains(pluginRootToken)
-      else { return invalid }
-      return resolvePackageRelative(relative, raw: command, reader: reader, budget: &budget)
-    }
-    guard !command.contains(pluginRootToken) else { return invalid }
-    if Path.hasLeadingSlash(command) {
-      guard !Path.hasTrailingSlash(command),
-        !Path.splitSlashUTF8(command).contains(where: Path.isDotDotUTF8)
-      else { return invalid }
-      return .resolved(.absolutePath(command))
-    }
-    if command.utf8.contains(0x2F) {
-      return resolvePackageRelative(command, raw: command, reader: reader, budget: &budget)
-    }
-    guard !Path.isDotUTF8(command), !Path.isDotDotUTF8(command),
-      !command.unicodeScalars.contains(where: \.properties.isWhitespace)
-    else { return invalid }
-    return .resolved(.bareCommand(command))
-  }
-
-  private static func resolvePackageRelative(
-    _ relative: String, raw: String, reader: HarnessExtensionPackageReader,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) -> CommandOutcome {
-    guard !budget.isExhausted else { return .truncated }
-    do {
-      switch try reader.resolveExecutablePath(relative, budget: &budget) {
-      case .resolved(let path):
-        return .resolved(.packageRelative(resolvedPath: path, raw: raw))
-      case .absent:
-        return .invalid(.error(.notFound, "キー「command」で指定した実行ファイルが見つかりません。"))
-      case .notExecutable:
-        return .invalid(.error(.notExecutable, "キー「command」で指定したファイルに実行権限がありません。"))
-      }
-    } catch is HarnessFileConfinement.LayerBudgetExceeded {
-      return .truncated
-    } catch {
-      return .invalid(.fromConfinement((error as? HarnessFileConfinement.Failure) ?? .unreadable))
     }
   }
 }
