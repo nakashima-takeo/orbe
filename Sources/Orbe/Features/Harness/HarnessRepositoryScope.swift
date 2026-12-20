@@ -63,7 +63,8 @@ struct HarnessRepositoryScope: Equatable, Hashable, Sendable {
     return true
   }
 
-  fileprivate static func canonicalizeMacOSPrefix(_ path: String) -> String {
+  /// `/private/{tmp,var,etc}` の実体パスを利用者が目にする `/tmp` 等の表記へそろえる。
+  static func canonicalizeMacOSPrefix(_ path: String) -> String {
     let utf8 = path.utf8
     guard matchesMacOSPrefix(utf8) else { return path }
     return String(validating: utf8.dropFirst("/private".utf8.count), as: UTF8.self) ?? path

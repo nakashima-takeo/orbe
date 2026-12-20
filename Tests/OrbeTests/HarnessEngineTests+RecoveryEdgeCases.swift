@@ -353,15 +353,13 @@ extension HarnessEngineTests {
     registry: HarnessHubRegistry, now: Date
   ) throws {
     final class MismatchProvider: HarnessContextProvider {
-      func resolveSkill(name: String, callerRole: HarnessRoleIdentity?) -> HarnessSkillResolution {
+      func resolveSkill(name: String) -> HarnessSkillResolution {
         .unavailable(reason: "none")
       }
-      func resolveRoleForStart(
-        name: String, skillName: String?, callerRole: HarnessRoleIdentity?
-      ) -> HarnessStartRoleResolution { .roleUnavailable(reason: "none") }
-      func resolveRoleForResume(
-        _ role: HarnessRoleIdentity, callerRole: HarnessRoleIdentity?
-      ) -> HarnessRoleResolution {
+      func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution {
+        .roleUnavailable(reason: "none")
+      }
+      func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution {
         .available(.init(identity: .init(name: role.name, source: .user)))
       }
       func composeSystemPrompt(

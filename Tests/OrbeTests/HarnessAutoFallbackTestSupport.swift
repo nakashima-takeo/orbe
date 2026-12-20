@@ -42,7 +42,7 @@ final class HarnessFallbackWorld {
     state.globalRoleChains = roleChains
     return HarnessFallbackLaunchContext(
       config: HarnessConfigSnapshot(
-        isAvailable: true, unavailableReason: nil, trustRecords: [:], fallback: state),
+        isAvailable: true, unavailableReason: nil, fallback: state),
       workspaceId: HarnessEngineTestSupport.defaultWorkspaceId,
       policy: HarnessFallbackPolicyContext(
         threshold: .limitOnly, overagePolicy: .never, reservedPools: reserved,

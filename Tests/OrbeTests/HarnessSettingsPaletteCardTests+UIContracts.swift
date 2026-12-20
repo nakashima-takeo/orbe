@@ -55,10 +55,9 @@ extension HarnessSettingsPaletteCardTests {
     let userRoot = TestScratch.caseDir.appendingPathComponent(
       "long-role-home-\(UUID().uuidString)", isDirectory: true)
     let longRoleName = String(repeating: "r", count: 64)
-    let rolesDir = userRoot.appendingPathComponent("roles", isDirectory: true)
-    try FileManager.default.createDirectory(at: rolesDir, withIntermediateDirectories: true)
-    try Data("---\ndescription: long\n---\nbody\n".utf8).write(
-      to: rolesDir.appendingPathComponent("\(longRoleName).md"))
+    try FileManager.default.createDirectory(at: userRoot, withIntermediateDirectories: true)
+    try Data(#"{"\#(longRoleName)": {"description": "long", "instructions": "body"}}"#.utf8)
+      .write(to: userRoot.appendingPathComponent("roles.json"))
 
     let fx = try makePalette(store: store, dir: repoDir, userRoot: userRoot)
     let l10n = LocalizationStore(language: .ja)
@@ -152,10 +151,9 @@ extension HarnessSettingsPaletteCardTests {
     let repoDir = try makeDir("card-en-plural", git: true)
     let userRoot = TestScratch.caseDir.appendingPathComponent(
       "en-plural-home-\(UUID().uuidString)", isDirectory: true)
-    let rolesDir = userRoot.appendingPathComponent("roles", isDirectory: true)
-    try FileManager.default.createDirectory(at: rolesDir, withIntermediateDirectories: true)
-    try Data("---\ndescription: empty\n---\n\n".utf8).write(
-      to: rolesDir.appendingPathComponent("blank.md"))
+    try FileManager.default.createDirectory(at: userRoot, withIntermediateDirectories: true)
+    try Data(#"{"blank": {"description": "empty"}}"#.utf8)
+      .write(to: userRoot.appendingPathComponent("roles.json"))
 
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
     let wsId = UUID()

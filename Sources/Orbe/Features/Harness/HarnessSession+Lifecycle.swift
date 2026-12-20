@@ -62,7 +62,6 @@ extension HarnessSession {
   }
 
   struct PreparedConnection {
-    let role: HarnessRoleDefinition?
     let server: HarnessMCPServer
     let options: HarnessACPStartOptions
     let approvalPolicy: HarnessApprovalPolicy
@@ -131,7 +130,7 @@ extension HarnessSession {
   ) throws -> PreparedConnection {
     let roleDef = try resolveRoleForConnect(host: host, resumed: resumed)
     let command = try host.adapterLauncher(kind)
-    let exposure = host.makeToolExposure(for: self, role: roleDef, token: token)
+    let exposure = host.makeToolExposure(for: self, token: token)
     let server = try HarnessMCPServer(
       exposure: exposure,
       relayBinaryPath: host.relayBinaryPath
@@ -167,29 +166,21 @@ extension HarnessSession {
       timing: host.processTiming
     )
     return PreparedConnection(
-      role: roleDef, server: server, options: options,
+      server: server, options: options,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: approvalPolicyRevision
     )
   }
 
-  /// 接続に使う役割定義（親と役割なしの子は `nil`）。役割ありのセッションの下の役割なしの子は、役割の許可を
-  /// 越えるため接続しない。
+  /// 接続に使う役割定義（親と役割なしの子は `nil`）。
   func resolveRoleForConnect(
     host: HarnessSessionHost,
     resumed: Bool
   ) throws -> HarnessRoleDefinition? {
-    guard !isRoot else { return nil }
-    guard let identity = roleIdentity else {
-      if let parentRole = parent?.roleIdentity {
-        throw HarnessHubError.roleUnavailable(
-          HarnessMessages.rolelessChildUnderRoleError(callerRole: parentRole.name))
-      }
-      return nil
-    }
+    guard !isRoot, let identity = roleIdentity else { return nil }
     if !resumed, let snapshot = initialRoleDefinition {
       return snapshot
     }
-    switch host.contextProvider.resolveRoleForResume(identity, callerRole: parent?.roleIdentity) {
+    switch host.contextProvider.resolveRoleForResume(identity) {
     case .available(let definition) where definition.identity == identity:
       return definition
     case .available:
@@ -254,8 +245,6 @@ extension HarnessSession {
       roleSource: roleSource,
       systemPromptDelivery: conn.info.systemPromptDelivery,
       tools: prepared.server.exposedToolNames,
-      allowedSkills: prepared.role?.allowedSkills,
-      allowedRoles: effectiveConnectedAllowedRoles(for: prepared.role),
       model: currentModel
     )
     appendCommitted(.connected(connectedEntry))

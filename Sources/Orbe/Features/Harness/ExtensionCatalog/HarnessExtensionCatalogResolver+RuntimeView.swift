@@ -111,11 +111,7 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
 
   func resolveSkill(name: String) -> HarnessExtensionResolution<HarnessExtensionRuntimeSkill> {
     guard let qualified = HarnessIdentifier.parseSkillName(name) else {
-      let label = HarnessExtensionDiagnostic.safeLabel(name)
-      if HarnessIdentifier.isReservedStandaloneSkillName(name) {
-        return .unavailable(reason: "スキル名「\(label)」は予約されているため使用できません。")
-      }
-      return .unavailable(reason: "スキル名「\(label)」が規約に違反しています。")
+      return .unavailable(reason: Self.invalidSkillNameReason(name))
     }
     if let skill = skillsByName[qualified.rawValue] { return .available(skill) }
     return .unavailable(reason: rejection.reason(for: qualified, kind: .skill))
@@ -165,7 +161,17 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
     source == .repository ? "リポジトリ層" : "ユーザー層"
   }
 
-  private static func invalidRoleNameReason(_ name: String) -> String {
+  /// 字句規約に違反するスキル名を走査前に拒否する理由。
+  static func invalidSkillNameReason(_ name: String) -> String {
+    let label = HarnessExtensionDiagnostic.safeLabel(name)
+    if HarnessIdentifier.isReservedStandaloneSkillName(name) {
+      return "スキル名「\(label)」は予約されているため使用できません。"
+    }
+    return "スキル名「\(label)」が規約に違反しています。"
+  }
+
+  /// 字句規約に違反する役割名を走査前に拒否する理由。
+  static func invalidRoleNameReason(_ name: String) -> String {
     "役割名「\(HarnessExtensionDiagnostic.safeLabel(name))」が規約に違反しています。"
   }
 }

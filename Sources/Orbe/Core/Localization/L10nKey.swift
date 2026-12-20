@@ -779,102 +779,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPreviewTruncatedNote
   case settingsHarnessPreviewHint
 
-  // MARK: - ハーネス設定（スキル・役割カタログ・信頼・割り当て）
-  case settingsHarnessSkillsLabel
-  case settingsHarnessRolesLabel
-  case settingsHarnessCatDbUnavailShort
-  case settingsHarnessCatCountUntrusted
-  case settingsHarnessCatCountInvalid
-  case settingsHarnessCatCountSkipped
-  case settingsHarnessCatPartialUnread
-  case settingsHarnessCatLayerRepo
-  case settingsHarnessCatLayerUser
-  case settingsHarnessCatStatusActive
-  case settingsHarnessCatStatusOverriding
-  case settingsHarnessCatStatusUntrusted
-  case settingsHarnessCatStatusChanged
-  case settingsHarnessCatStatusUnreadable
-  case settingsHarnessCatStatusInvalid
-  case settingsHarnessCatStatusOverridden
-  case settingsHarnessCatStatusAbsent
-  case settingsHarnessCatNoteCandidate
-  case settingsHarnessCatNoteProtected
-  case settingsHarnessCatAbsentSection
-  case settingsHarnessCatTargetUnresolved
-  case settingsHarnessCatDigestUnavail
-  case settingsHarnessCatDiagTitle
-  case settingsHarnessCatPreviewTitle
-  case settingsHarnessCatHiddenWarn
-  case settingsHarnessCatDescTruncWarn
-  case settingsHarnessCatEffectiveDescTitle
-  case settingsHarnessCatCopyRawDesc
-  case settingsHarnessCatEffectiveDescEmpty
-  case settingsHarnessCatDescExpandRaw
-  case settingsHarnessCatDescCollapseRaw
-  case settingsHarnessCatTruncatedWarn
-  case settingsHarnessCatEmptyBody
-  case settingsHarnessCatMoreItems
-  case settingsHarnessSkillBreadcrumb
-  case settingsHarnessSkillDetailCrumb
-  case settingsHarnessSkillListHint
-  case settingsHarnessSkillDbUnavail
-  case settingsHarnessSkillSkippedOne
-  case settingsHarnessSkillSkippedOther
-  case settingsHarnessSkillIncomplete
-  case settingsHarnessSkillEmpty
-  case settingsHarnessSkillDigestLabel
-  case settingsHarnessSkillDigestNote
-  case settingsHarnessSkillOverrideWarn
-  case settingsHarnessSkillOverridden
-  case settingsHarnessSkillAbsentNote
-  case settingsHarnessSkillActionInsert
-  case settingsHarnessSkillHintInsert
-  case settingsHarnessSkillHintInsertRev
-  case settingsHarnessRoleBreadcrumb
-  case settingsHarnessRoleDetailCrumb
-  case settingsHarnessRoleTabCatalog
-  case settingsHarnessRoleTabAssign
-  case settingsHarnessRoleListHint
-  case settingsHarnessRoleAssignHint
-  case settingsHarnessRoleDbUnavail
-  case settingsHarnessRoleSkippedOne
-  case settingsHarnessRoleSkippedOther
-  case settingsHarnessRoleIncomplete
-  case settingsHarnessRoleEmpty
-  case settingsHarnessRoleAssignEmpty
-  case settingsHarnessRoleAssignIncomp
-  case settingsHarnessRoleSecCatalog
-  case settingsHarnessRoleSecOutside
-  case settingsHarnessRoleSkippedNote
-  case settingsHarnessRoleDigestLabel
-  case settingsHarnessRoleDigestNote
-  case settingsHarnessRoleOverrideWarn
-  case settingsHarnessRoleOverridden
-  case settingsHarnessRoleAbsentNote
-  case settingsHarnessRoleRefsTitle
-  case settingsHarnessRoleRefsSkills
-  case settingsHarnessRoleRefsRoles
-  case settingsHarnessRoleRefsEmpty
-  case settingsHarnessRoleRefsUnresolved
-  case settingsHarnessRoleHoldUntrusted
-  case settingsHarnessRoleHoldInvRepo
-  case settingsHarnessRoleHoldInvUser
-  case settingsHarnessRoleHoldRepoLayer
-  case settingsHarnessRoleHoldUserLayer
-  case settingsHarnessRoleAssignCard
-  case settingsHarnessRoleAssignDbUnavail
-  case settingsHarnessRoleEffective
-  case settingsHarnessRoleGlobalLabel
-  case settingsHarnessRoleWsLabel
-  case settingsHarnessRoleWsOverride
-  case settingsHarnessRoleInheritGlobal
-  case settingsHarnessRoleInheritChain
-  case settingsHarnessRolePriorityCrumb
-  case settingsHarnessRoleActionAssign
-  case settingsHarnessRoleHintTrustAssn
-  case settingsHarnessRoleHintTrustBoth
-  case settingsHarnessRoleHintAssign
-  case settingsHarnessRoleHintAssignRev
+  // MARK: - ACP アダプタ管理（L10nTable+HarnessAdapters）
   case harnessAdapterLabel
   case harnessAdapterBreadcrumb
   case harnessAdapterDetailBreadcrumb
@@ -1532,6 +1437,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessFallbackClearOverride
   case settingsHarnessFallbackAdd
   case settingsHarnessFallbackInheritGlobal
+  case settingsHarnessRoleInheritGlobal
+  case settingsHarnessRoleInheritChain
   case settingsHarnessFallbackHint
   case settingsHarnessFallbackScopeHelp
   case settingsHarnessFallbackMoveUp
@@ -1863,8 +1770,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogDetailModel
   case harnessLogDetailSystemPrompt
   case harnessLogDetailTools
-  case harnessLogDetailAllowedSkills
-  case harnessLogDetailAllowedRoles
   case harnessLogDetailGroupHeldTurnEnd
   case harnessLogDetailGroupHeldSessions
   case harnessLogDetailRequestedModel

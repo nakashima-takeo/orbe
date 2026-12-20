@@ -42,10 +42,11 @@ extension WindowController {
           self.store.workspaceIndex(of: t).map { self.workspaces[$0].id }
         }
         return await Task.detached(priority: .userInitiated) {
-          HarnessCatalogLoader.loadRuntime(
+          HarnessExtensionCatalogLoader.loadRuntime(
             repositoryPath: cwd,
-            workspaceId: workspaceId,
-            config: snapshot
+            policyForTarget: {
+              snapshot.extensionCatalogPolicy(target: $0, workspaceId: workspaceId)
+            }
           ).runtime.skills
         }.value
       },

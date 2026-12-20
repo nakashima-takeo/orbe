@@ -85,7 +85,7 @@ extension HarnessStreamEntryMapper {
     let noteKey: L10nKey
     switch reason {
     case .interrupted: noteKey = .harnessLogRejectInterrupted
-    case .skillUnavailable, .roleSkillUnavailable: noteKey = .harnessLogRejectSkillUnavailable
+    case .skillUnavailable: noteKey = .harnessLogRejectSkillUnavailable
     case .roleUnavailable: noteKey = .harnessLogRejectRoleUnavailable
     case .fallbackExhausted: noteKey = .harnessLogRejectFallbackExhausted
     case nil: noteKey = .harnessLogRejectGeneric
@@ -310,12 +310,6 @@ extension HarnessStreamEntryMapper {
     body.appendDetailLine(.formatString(.harnessLogDetailSystemPrompt, delivery))
     if !info.tools.isEmpty {
       body.appendJoinedTitles(info.tools, key: .harnessLogDetailTools)
-    }
-    if let skills = info.allowedSkills, !skills.isEmpty {
-      body.appendJoinedTitles(skills, key: .harnessLogDetailAllowedSkills)
-    }
-    if let roles = info.allowedRoles, !roles.isEmpty {
-      body.appendJoinedTitles(roles, key: .harnessLogDetailAllowedRoles)
     }
     return makeLog(
       id: id, dot: .chevron, verb: .key(.harnessLogVerbConnected),

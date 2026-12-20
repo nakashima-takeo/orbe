@@ -222,6 +222,8 @@ extension L10n {
     .settingsHarnessFallbackInheritGlobal: (
       "全体のフォールバック順を継承", "Inherit harness fallback order"
     ),
+    .settingsHarnessRoleInheritGlobal: ("グローバルを継承", "Inherit global"),
+    .settingsHarnessRoleInheritChain: ("全体順を継承", "Inherit fallback order"),
     .settingsHarnessFallbackHint: (
       "↵ 編集   ⌥↑↓ 順序   ⌫ 削除   ⇥ スコープ   ←/esc 戻る",
       "↵ Edit   ⌥↑↓ Reorder   ⌫ Remove   ⇥ Scope   ←/esc Back"

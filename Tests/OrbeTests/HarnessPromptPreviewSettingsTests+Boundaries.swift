@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// 「合成プレビュー」サブパレットの単一入場スナップショット契約——入場後の外部 DB 破損に対し、
-/// 同一入場中の切替では入場時スナップショットを一貫維持し、再入場で全信頼・指示層を一括 fail-closed する。
+/// 同一入場中の切替では入場時スナップショットを一貫維持し、再入場で信頼・指示層を一括 fail-closed する。
 extension HarnessPromptPreviewSettingsTests {
   private struct CorruptiblePreviewFixture {
     let store: HarnessConfigStore
@@ -33,15 +33,13 @@ extension HarnessPromptPreviewSettingsTests {
     try TempGitRepo.place(at: repo)
     try writeSkill(
       at: userRoot.appendingPathComponent("skills/user-sk"), name: "user-sk", desc: "u")
-    try writeRole(
-      at: userRoot.appendingPathComponent("roles/user-rl.md"), yaml: "description: ur\n", body: "ub"
-    )
+    try writeRoles(in: userRoot, #"{"user-rl": {"description": "ur", "instructions": "ub"}}"#)
     try writeSkill(
       at: repo.appendingPathComponent(".orbe/skills/repo-sk"),
       name: "repo-sk", desc: "REPO_SKILL_DESC")
-    try writeRole(
-      at: repo.appendingPathComponent(".orbe/roles/repo-rl.md"),
-      yaml: "description: REPO_ROLE_DESC\n", body: "REPO_ROLE_BODY")
+    try writeRoles(
+      in: repo.appendingPathComponent(".orbe"),
+      #"{"repo-rl": {"description": "REPO_ROLE_DESC", "instructions": "REPO_ROLE_BODY"}}"#)
     try Data("claude-shared-body\n".utf8).write(to: repo.appendingPathComponent("CLAUDE.md"))
 
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.path))
@@ -56,20 +54,11 @@ extension HarnessPromptPreviewSettingsTests {
     let shared = HarnessSharedInstructionLoader.loadForCLI(
       .claude, target: target, config: store.snapshot())
     let sharedDigest = try XCTUnwrap(shared.entries.first?.digestSHA256)
-    try store.setTrust(
-      scope: target.scope, kind: .instructionFile, name: "CLAUDE.md", digestSHA256: sharedDigest)
+    try store.setSharedInstructionTrust(
+      scope: target.scope, file: .claudeMd, digestSHA256: sharedDigest)
 
-    let fullCatalog = HarnessCatalogLoader.load(
-      userRoot: userRoot, repositoryPath: repo.path, workspaceId: wsId, configStore: store
-    ).full
-    let skillDigest = try XCTUnwrap(
-      fullCatalog.skills.first { $0.name == "repo-sk" && $0.source == .repository }?.digestSHA256)
-    try store.setTrust(
-      scope: target.scope, kind: .skill, name: "repo-sk", digestSHA256: skillDigest)
+    try store.setRepositoryTrust(scope: target.scope)
     let repoRoleId = HarnessRoleIdentity(name: "repo-rl", source: .repository)
-    let roleDigest = try XCTUnwrap(
-      fullCatalog.roles.first { $0.identity == repoRoleId }?.digestSHA256)
-    try store.setTrust(scope: target.scope, kind: .role, name: "repo-rl", digestSHA256: roleDigest)
 
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: wsId, workspaceName: "main",

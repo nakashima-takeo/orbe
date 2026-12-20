@@ -79,12 +79,23 @@ enum HarnessExtensionCatalogLoader {
     repositoryPath: String?,
     policyForTarget: (HarnessRepositoryTarget?) -> HarnessExtensionCatalogPolicy
   ) -> HarnessExtensionRuntimeLoadResult {
-    let layers = load(
-      userRoot: userRoot, repositoryPath: repositoryPath, policyForTarget: policyForTarget,
-      inspects: false)
-    return HarnessExtensionRuntimeLoadResult(
-      repositoryTarget: layers.repositoryTarget,
-      runtime: HarnessExtensionCatalogResolver.runtimeView(layers))
+    let target = repositoryPath.flatMap(HarnessRepositoryTarget.resolve(path:))
+    return runtimeResult(
+      load(
+        userRoot: userRoot, target: target, unresolvedPath: target == nil ? repositoryPath : nil,
+        policy: policyForTarget(target), inspects: false))
+  }
+
+  /// 事前に解決した対象リポジトリへ固定して読み込む（設定画面の開封時に解決した対象を使い続けるため）。
+  static func loadRuntime(
+    userRoot: URL = HomeFolder.url,
+    repositoryTarget: HarnessRepositoryTarget,
+    policy: HarnessExtensionCatalogPolicy
+  ) -> HarnessExtensionRuntimeLoadResult {
+    runtimeResult(
+      load(
+        userRoot: userRoot, target: repositoryTarget, unresolvedPath: nil, policy: policy,
+        inspects: false))
   }
 
   static func loadForInspection(
@@ -92,20 +103,39 @@ enum HarnessExtensionCatalogLoader {
     repositoryPath: String?,
     policyForTarget: (HarnessRepositoryTarget?) -> HarnessExtensionCatalogPolicy
   ) -> HarnessExtensionCatalog {
-    let layers = load(
-      userRoot: userRoot, repositoryPath: repositoryPath, policyForTarget: policyForTarget,
-      inspects: true)
-    return HarnessExtensionCatalogResolver.catalog(layers)
+    let target = repositoryPath.flatMap(HarnessRepositoryTarget.resolve(path:))
+    return HarnessExtensionCatalogResolver.catalog(
+      load(
+        userRoot: userRoot, target: target, unresolvedPath: target == nil ? repositoryPath : nil,
+        policy: policyForTarget(target), inspects: true))
   }
 
+  /// 事前に解決した対象リポジトリへ固定して読み込む（設定画面の開封時に解決した対象を使い続けるため）。
+  static func loadForInspection(
+    userRoot: URL = HomeFolder.url,
+    repositoryTarget: HarnessRepositoryTarget,
+    policy: HarnessExtensionCatalogPolicy
+  ) -> HarnessExtensionCatalog {
+    HarnessExtensionCatalogResolver.catalog(
+      load(
+        userRoot: userRoot, target: repositoryTarget, unresolvedPath: nil, policy: policy,
+        inspects: true))
+  }
+
+  private static func runtimeResult(_ layers: LoadedLayers) -> HarnessExtensionRuntimeLoadResult {
+    HarnessExtensionRuntimeLoadResult(
+      repositoryTarget: layers.repositoryTarget,
+      runtime: HarnessExtensionCatalogResolver.runtimeView(layers))
+  }
+
+  /// `unresolvedPath` は対象リポジトリとして解決できなかったパス（リポジトリ層を読込失敗として扱う）。
   private static func load(
     userRoot: URL,
-    repositoryPath: String?,
-    policyForTarget: (HarnessRepositoryTarget?) -> HarnessExtensionCatalogPolicy,
+    target: HarnessRepositoryTarget?,
+    unresolvedPath: String?,
+    policy: HarnessExtensionCatalogPolicy,
     inspects: Bool
   ) -> LoadedLayers {
-    let target = repositoryPath.flatMap(HarnessRepositoryTarget.resolve(path:))
-    let policy = policyForTarget(target)
     let disabled = policy.disabledPlugins
     let user = loadUserLayer(userRoot, excluded: disabled, loadsExcluded: inspects)
     var repository: LayerOutcome?
@@ -116,9 +146,9 @@ enum HarnessExtensionCatalogLoader {
       } else if inspects {
         untrustedRepository = loadRepositoryLayer(target, excluded: [], loadsExcluded: false).layer
       }
-    } else if let repositoryPath {
+    } else if let unresolvedPath {
       let failed = LayerLoad.failed(
-        source: .repository, path: repositoryPath,
+        source: .repository, path: unresolvedPath,
         diagnostic: .error(.unreadable, "リポジトリパスを解決できません。"))
       repository = LayerOutcome(layer: failed, excludedPlugins: nil)
     }

@@ -115,15 +115,15 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
 
     send(kReturn, "\r", to: window)
     XCTAssertNotNil(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd),
       "詳細面で実 ↵ により信頼付与される")
     send(kReturn, "\r", to: window)
     XCTAssertNotNil(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd),
       "信頼済み時の実 ↵ は誤取消しない")
     send(kBackspace, "\u{7F}", to: window)
     XCTAssertNil(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd),
       "詳細面で実 ⌫ により信頼取消される")
     send(kLeft, "\u{F702}", to: window)
     XCTAssertEqual(sharedCtrl.page, .overview, "詳細面で実 ← により一覧へ 1 段戻る")
@@ -210,21 +210,21 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     XCTAssertEqual(sharedCtrl.page, .fileDetail(.claudeMd), "前提: 詳細面へ遷移した")
     send(kReturn, "\r", repeating: true, to: window)
     XCTAssertNil(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd),
       "詳細遷移直後の Enter リピートで未確認誤信頼しない")
 
     // 押し直した通常 Enter では信頼付与され、直後の Backspace リピートでは取り消されない。
     send(kReturn, "\r", to: window)
     XCTAssertNotNil(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd),
       "押し直した通常 Enter で信頼付与される")
     send(kBackspace, "\u{7F}", repeating: true, to: window)
     XCTAssertNotNil(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd),
       "Backspace リピートで信頼を誤取消しない")
     send(kBackspace, "\u{7F}", to: window)
     XCTAssertNil(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd),
       "押し直した通常 Backspace で信頼取消される")
   }
 

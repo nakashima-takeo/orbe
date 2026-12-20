@@ -67,7 +67,7 @@ extension HarnessHub {
     let initialModelMode: HarnessACPInitialModelMode
     switch selection {
     case .explicit(let raw):
-      guard HarnessCatalogIdentifier.isValidModelName(raw) else {
+      guard HarnessIdentifier.isValidModelName(raw) else {
         let safe =
           HarnessTextSanitizer.sanitizeOptionalTitle(
             raw, limit: HarnessTextSanitizer.defaultTitleLimit)

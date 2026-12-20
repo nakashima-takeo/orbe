@@ -145,7 +145,7 @@ extension HarnessAutoFallbackEngineTests {
   func startHubWithWorkerRole(model: String = "fake-small") throws -> HarnessHub {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
-      .init(identity: .init(name: "worker", source: .user), allowedRoles: ["worker"]))
+      .init(identity: .init(name: "worker", source: .user)))
     return try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(kind: .claude, model: model, contextProvider: provider))

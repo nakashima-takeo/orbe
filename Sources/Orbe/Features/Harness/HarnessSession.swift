@@ -26,11 +26,7 @@ protocol HarnessSessionHost: AnyObject {
   var now: () -> Date { get }
   var monotonicNow: () -> TimeInterval { get }
 
-  func makeToolExposure(
-    for session: HarnessSession,
-    role: HarnessRoleDefinition?,
-    token: UInt64
-  ) -> HarnessToolExposure
+  func makeToolExposure(for session: HarnessSession, token: UInt64) -> HarnessToolExposure
   func handlePermission(
     _ request: HarnessACPPermissionRequest,
     for session: HarnessSession
@@ -181,7 +177,7 @@ final class HarnessSession {
   var roleSource: HarnessRoleSource? { roleIdentity?.source }
   var isRoot: Bool { parent == nil }
   /// 親（`s1`）を 0 とする深さ。上限に達したセッションは子を起動できない。
-  nonisolated static let maxNestingDepth = 4
+  nonisolated static let maxNestingDepth = 10
   var nestingDepth: Int {
     var depth = 0
     var cursor = parent
@@ -192,10 +188,6 @@ final class HarnessSession {
     return depth
   }
   var canSpawnChildByDepth: Bool { nestingDepth < Self.maxNestingDepth }
-  /// 接続記録へ残す起動できる役割（深さの上限に達したセッションは `Agent` を持たないため `nil`）。
-  func effectiveConnectedAllowedRoles(for role: HarnessRoleDefinition?) -> [String]? {
-    canSpawnChildByDepth ? role?.allowedRoles : nil
-  }
   var hasStartingInbox: Bool { inbox.contains(where: \.startsTurn) }
   var hasForcedFailureInLineage: Bool {
     var cursor: HarnessSession? = self

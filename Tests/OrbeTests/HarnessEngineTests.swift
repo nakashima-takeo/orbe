@@ -194,7 +194,7 @@ final class HarnessEngineTests: OrbeTestCase {
       )
     )
     provider.registerRole(
-      .init(identity: .init(name: "lead", source: .user), allowedRoles: ["leaf"]))
+      .init(identity: .init(name: "lead", source: .user)))
     provider.registerRole(.init(identity: .init(name: "leaf", source: .user)))
 
     let launcher = Support.fakeLauncher(argsByKind: [.codex: ["--exit-code", "1"]])
@@ -244,7 +244,7 @@ final class HarnessEngineTests: OrbeTestCase {
   func testChildFailureQuiescesSubtreeAndReportsOnceWhileRootFailureKeepsWaits() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
-      .init(identity: .init(name: "lead", source: .user), allowedRoles: ["leaf"]))
+      .init(identity: .init(name: "lead", source: .user)))
     provider.registerRole(.init(identity: .init(name: "leaf", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
@@ -300,16 +300,8 @@ extension HarnessEngineTests {
   fileprivate static func makeDelegationProvider() -> StubHarnessContextProvider {
     let provider = StubHarnessContextProvider()
     provider.skills["review"] = .init(name: "review", directory: "/skills/review", body: "手順本文")
-    provider.registerRole(
-      .init(
-        identity: .init(name: "lead", source: .user),
-        allowedSkills: ["review"],
-        allowedRoles: ["leaf"]
-      ))
-    provider.registerRole(
-      .init(
-        identity: .init(name: "leaf", source: .repository)
-      ))
+    provider.registerRole(.init(identity: .init(name: "lead", source: .user)))
+    provider.registerRole(.init(identity: .init(name: "leaf", source: .repository)))
     return provider
   }
 
@@ -355,7 +347,9 @@ extension HarnessEngineTests {
         }
       })
     let leafMsg = Support.messages(in: hub, sessionId: "s3")
-    XCTAssertTrue(leafMsg.contains("tools: AskParent,AskUserQuestion"), "許可が空の Skill/Agent は未登録")
+    XCTAssertTrue(
+      leafMsg.contains("tools: Skill,Agent,ListModels,AskParent,AskUserQuestion"),
+      "深さ上限未満の孫は 5 ツールすべてを持つ")
     return try XCTUnwrap(s2Snap.agentSessionId)
   }
 

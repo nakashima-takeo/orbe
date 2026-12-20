@@ -1,5 +1,10 @@
 import Foundation
 
+enum HarnessDiagnosticSeverity: String, Equatable, Sendable {
+  case error
+  case warning
+}
+
 enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
   case notFound
   case notADirectory
@@ -49,7 +54,8 @@ enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
   case missingInstructionsFile
 }
 
-/// 拡張カタログ（プラグイン・単発のスキルと役割）の定義診断。解析処理ではそのまま投げて中断に使う。
+/// 拡張カタログ（プラグイン・単発のスキルと役割）とチーム共有ファイル（`CLAUDE.md`／`AGENTS.md`）の定義診断。
+/// 解析処理ではそのまま投げて中断に使う。
 struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
   let severity: HarnessDiagnosticSeverity
   let code: HarnessExtensionDiagnosticCode
@@ -120,7 +126,7 @@ struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
       .error(.invalidEntryName, "UTF-8 として解釈できないファイル名またはリンク先が含まれています。")
     case .permissionDenied:
       .error(.permissionDenied, "読み取り権限がありません。")
-    case .unreadable, .skillTooLarge, .skillTooManyEntries, .skillDepthExceeded:
+    case .unreadable:
       .error(.unreadable, "ファイルまたはディレクトリを読み取れません。")
     }
   }

@@ -21,10 +21,6 @@ struct HarnessExtensionPackageReader {
 
   static let maxLayerBytes = 67_108_864
 
-  private static let privatePrefixes: [[UInt8]] = [
-    Array("/private/tmp".utf8), Array("/private/var".utf8), Array("/private/etc".utf8),
-  ]
-
   let source: HarnessRoleSource
   let rootPath: String
   let fd: Int32
@@ -79,13 +75,7 @@ struct HarnessExtensionPackageReader {
 
   /// `/private/{tmp,var,etc}` を剥離し、末尾 `/`（`"/"` 除く）を除いた正準パス。
   static func canonicalizeResolvedPath(_ raw: String) -> String {
-    var bytes = Array(raw.utf8)
-    for prefix in privatePrefixes where bytes.starts(with: prefix) {
-      if bytes.count == prefix.count || bytes[prefix.count] == 0x2F {
-        bytes.removeFirst("/private".utf8.count)
-        break
-      }
-    }
+    var bytes = Array(HarnessRepositoryScope.canonicalizeMacOSPrefix(raw).utf8)
     while bytes.count > 1, bytes.last == 0x2F {
       bytes.removeLast()
     }
