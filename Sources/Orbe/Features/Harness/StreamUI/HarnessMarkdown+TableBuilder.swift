@@ -11,15 +11,6 @@ extension HarnessMarkdown {
     var currentRow: [[HarnessMarkdownInlineRun]] = []
     var currentRowIsHeader = false
     var isOverflowed = false
-    private var maxObservedColumns: Int
-
-    init(alignments: [HarnessMarkdownTableAlignment]) {
-      self.alignments = alignments
-      self.maxObservedColumns = alignments.count
-      if alignments.count > HarnessMarkdown.maxTableColumns {
-        self.isOverflowed = true
-      }
-    }
 
     static func overflowed() -> TableBuilder {
       var builder = TableBuilder(alignments: [])
@@ -30,9 +21,6 @@ extension HarnessMarkdown {
     mutating func appendCell(_ runs: [HarnessMarkdownInlineRun]) {
       guard !isOverflowed else { return }
       currentRow.append(runs)
-      if currentRow.count > HarnessMarkdown.maxTableColumns {
-        markOverflowed()
-      }
     }
 
     mutating func finishRow() {
@@ -40,17 +28,13 @@ extension HarnessMarkdown {
         currentRow = []
         return
       }
-      maxObservedColumns = max(maxObservedColumns, currentRow.count)
       if currentRowIsHeader {
         headers = currentRow
       } else {
         rows.append(currentRow)
       }
       currentRow = []
-      let totalRows = 1 + rows.count
-      if maxObservedColumns > HarnessMarkdown.maxTableColumns
-        || totalRows * maxObservedColumns > HarnessMarkdown.maxTableCells
-      {
+      if (1 + rows.count) * alignments.count > HarnessMarkdown.maxTableCells {
         markOverflowed()
       }
     }
@@ -64,10 +48,8 @@ extension HarnessMarkdown {
 
     func build() -> HarnessMarkdownTable? {
       guard !isOverflowed else { return nil }
-      let columnCount = maxObservedColumns
-      guard columnCount > 0, columnCount <= HarnessMarkdown.maxTableColumns,
-        (1 + rows.count) * columnCount <= HarnessMarkdown.maxTableCells
-      else { return nil }
+      let columnCount = alignments.count
+      guard columnCount > 0 else { return nil }
       let normalizedAlignments =
         alignments.count >= columnCount
         ? Array(alignments.prefix(columnCount))
@@ -127,7 +109,7 @@ extension HarnessMarkdown.Converter {
       if builder.isOverflowed {
         let raw = ensureSourceIndex().writtenText(of: node)
         if !raw.isEmpty {
-          appendBlock(.paragraph(runs: [HarnessMarkdownInlineRun(raw)]))
+          appendBlock(.codeBlock(language: nil, code: raw))
         }
       } else if let built = builder.build() {
         appendBlock(.table(built))

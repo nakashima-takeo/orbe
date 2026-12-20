@@ -19,7 +19,7 @@ extension HarnessDiffAndMarkdownTests {
   }
 
   /// 表の列数上限（32）と描画セル総数上限（1,000）の厳密境界を守り、超過時のみ原文を
-  /// 素文字段落へフォールバックする（列欠け行のパディング分・段落直後・引用内を含む）。
+  /// 言語なしコードブロックへフォールバックする（列欠け行のパディング分・段落直後・引用内を含む）。
   func testHarnessMarkdownCapsTableColumnsAndCellsWithRawFallback() throws {
     try assertTableColumnAndCellBoundaries()
     assertTableOverflowRawTextInParagraphAndBlockQuoteContext()
@@ -196,7 +196,7 @@ extension HarnessDiffAndMarkdownTests {
   }
 
   private func assertTableColumnAndCellBoundaries() throws {
-    // 列数上限ちょうど（32 列）は表、33 列は原文の素文字段落へフォールバック。
+    // 列数上限ちょうど（32 列）は表、33 列は原文を言語なしコードブロックへフォールバック。
     let atMaxCols = makeMarkdownTable(columns: HarnessMarkdown.maxTableColumns, bodyRows: 1)
     let atMaxColsBlocks = HarnessMarkdown.blocks(atMaxCols)
     guard case .table(let wideTable)? = atMaxColsBlocks.first, atMaxColsBlocks.count == 1 else {
@@ -208,10 +208,10 @@ extension HarnessDiffAndMarkdownTests {
     let overCols = makeMarkdownTable(columns: HarnessMarkdown.maxTableColumns + 1, bodyRows: 1)
     XCTAssertEqual(
       HarnessMarkdown.blocks(overCols),
-      [.paragraph(runs: [HarnessMarkdownInlineRun(overCols)])],
-      "33 列はネイティブ表にせず原文の素文字段落へ落とす")
+      [.codeBlock(language: nil, code: overCols)],
+      "33 列はネイティブ表にせず原文を言語なしコードブロックへ落とす")
 
-    // 描画セル総数上限ちょうど（20 列 × 50 行 = 1,000 セル）は表、1,001 セルは原文段落。
+    // 描画セル総数上限ちょうど（20 列 × 50 行 = 1,000 セル）は表、1,001 セルは言語なしコードブロック。
     let atMaxCells = makeMarkdownTable(columns: 20, bodyRows: 49)
     let atMaxCellsBlocks = HarnessMarkdown.blocks(atMaxCells)
     guard case .table(let exactCellsTable)? = atMaxCellsBlocks.first, atMaxCellsBlocks.count == 1
@@ -224,17 +224,17 @@ extension HarnessDiffAndMarkdownTests {
     let overByOneCell = makeMarkdownTable(columns: 1, bodyRows: HarnessMarkdown.maxTableCells)
     XCTAssertEqual(
       HarnessMarkdown.blocks(overByOneCell),
-      [.paragraph(runs: [HarnessMarkdownInlineRun(overByOneCell)])],
-      "ヘッダー込み 1,001 セルは原文の素文字段落へ落とす")
+      [.codeBlock(language: nil, code: overByOneCell)],
+      "ヘッダー込み 1,001 セルは原文を言語なしコードブロックへ落とす")
   }
 
   private func assertTableOverflowRawTextInParagraphAndBlockQuoteContext() {
-    // 列欠け行でもパディング後セル総数が上限を超えれば原文段落へ落とす。
+    // 列欠け行でもパディング後セル総数が上限を超えれば言語なしコードブロックへ落とす。
     let paddedOverflow = makeMarkdownTable(columns: 20, bodyRows: 50, shortBody: true)
     XCTAssertEqual(
       HarnessMarkdown.blocks(paddedOverflow),
-      [.paragraph(runs: [HarnessMarkdownInlineRun(paddedOverflow)])],
-      "列欠け行の補完後セル総数（20 × 51 = 1,020）が上限を超えたら原文へ落とす")
+      [.codeBlock(language: nil, code: paddedOverflow)],
+      "列欠け行の補完後セル総数（20 × 51 = 1,020）が上限を超えたら原文コードブロックへ落とす")
 
     // 段落直後（空行なし）と引用内の超過表も、前段落や外側の引用接頭辞を混ぜず原文だけ復元する。
     let overCols = makeMarkdownTable(columns: HarnessMarkdown.maxTableColumns + 1, bodyRows: 1)
@@ -243,15 +243,15 @@ extension HarnessDiffAndMarkdownTests {
       HarnessMarkdown.blocks(afterParagraph),
       [
         .paragraph(runs: [HarnessMarkdownInlineRun("前段落")]),
-        .paragraph(runs: [HarnessMarkdownInlineRun(overCols)]),
+        .codeBlock(language: nil, code: overCols),
       ],
       "段落直後の超過表で前段落の行を二重に取り込まない")
 
     let quotedOverflow = overCols.split(separator: "\n").map { "> \($0)" }.joined(separator: "\n")
     XCTAssertEqual(
       HarnessMarkdown.blocks(quotedOverflow),
-      [.blockQuote(blocks: [.paragraph(runs: [HarnessMarkdownInlineRun(overCols)])])],
-      "引用内の超過表は外側の引用接頭辞を除いた原文段落へ落とす")
+      [.blockQuote(blocks: [.codeBlock(language: nil, code: overCols)])],
+      "引用内の超過表は外側の引用接頭辞を除いた原文コードブロックへ落とす")
   }
 
   private func makeMarkdownTable(columns: Int, bodyRows: Int, shortBody: Bool = false) -> String {
