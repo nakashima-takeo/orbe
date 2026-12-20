@@ -6,7 +6,9 @@ import XCTest
 
 /// 実 `HarnessHubRegistry(configStore:)` + `HarnessLiveContextProvider` 経路で、
 /// リポジトリ層役割の未信頼拒否→リポジトリ信頼付与後の起動（`roleSource == .repository` 永続化）→
-/// 信頼取消後の新規起動および休止子 `Agent(resume:)` 拒否（同名ユーザー層併置時の非すり替え含む）を守る。
+/// 信頼取消後の新規起動および休止子 `Agent(resume:)` 拒否
+/// （同名のユーザー層の役割が併置されても差し替わらないことを含む）と、
+/// 役割とスキルを同時に指定した起動での拒否理由の順序を守る。
 extension HarnessEngineTests {
   private typealias RoleSupport = HarnessEngineTestSupport
 
@@ -47,6 +49,28 @@ extension HarnessEngineTests {
     // 2. 信頼取消直後（再接続なし）: 新規 repo-only・休止子 s2/s3 の resume とも拒否（ユーザー層非すり替え）。
     XCTAssertTrue(try configStore.revokeRepositoryTrust(scope: scope))
     try assertRepoRolesBlockedAfterRevoke(hub: hub, startTurn: 5)
+  }
+
+  /// 役割とスキルを同時に指定した起動では、役割の不在をスキル名の不正より先に返し、役割が有効なときに限り
+  /// スキルを評価する。
+  func testLiveProviderReportsMissingRoleBeforeInvalidSkillName() throws {
+    let userRoot = TestScratch.caseDir.appendingPathComponent("order/home", isDirectory: true)
+    let repo = TestScratch.caseDir.appendingPathComponent("order/repo", isDirectory: true)
+    for dir in [userRoot, repo] {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+    try Data(#"{"worker": {"description": "worker"}}"#.utf8)
+      .write(to: userRoot.appendingPathComponent("roles.json"))
+    let provider = HarnessLiveContextProvider(
+      tabCwd: repo.path, workspaceRootPath: repo.path, workspaceId: RoleSupport.defaultWorkspaceId,
+      userRoot: { userRoot }, configSnapshot: { .emptyAvailable })
+
+    guard
+      case .roleUnavailable = provider.resolveRoleForStart(name: "missing", skillName: "Bad Skill")
+    else { return XCTFail("役割の不在を先に返す") }
+    guard
+      case .skillUnavailable = provider.resolveRoleForStart(name: "worker", skillName: "Bad Skill")
+    else { return XCTFail("有効な役割ではスキル名の不正を返す") }
   }
 
   private struct LiveRepoRoleFixture {

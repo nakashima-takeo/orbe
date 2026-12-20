@@ -7,8 +7,8 @@ import XCTest
 /// `Agent` の役割なし起動・CLI とモデルの明示指定・ネスト深さ上限の契約。
 ///
 /// 壊れると何が起きるか: 役割を 1 件も作っていない環境で子セッションを起動できない、明示したモデルが選択肢外でも
-/// 起動して接続後に失敗する、明示指定の子が DB 往復で自動引き継ぎ対象へ戻る、役割の許可を役割なしの子で越えられる、
-/// 深い入れ子で子を無制限に増やせる。
+/// 起動して接続後に失敗する、明示指定の子が DB 往復で自動引き継ぎ対象へ戻る、役割ありの子が役割なしの子へ
+/// 作業を委譲できない、深い入れ子で子を無制限に増やせる。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
@@ -208,8 +208,8 @@ extension HarnessEngineTests {
     XCTAssertTrue(agentStartedEntries(hub).isEmpty)
   }
 
-  /// 役割ありの子も `role` を省いて役割なしの孫を起動できる。
-  func testRoleChildLaunchesRolelessGrandchild() throws {
+  /// 役割ありの子も `role` を省いて役割なしの孫を起動し、休止後に `Agent(resume:)` で継続できる。
+  func testRoleChildLaunchesAndResumesRolelessGrandchild() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "lead", source: .user)))
     let hub = try Support.awaitMain {
@@ -231,6 +231,25 @@ extension HarnessEngineTests {
     let grandchild = try XCTUnwrap(hub.sessionList.first { $0.id == "s3" })
     XCTAssertEqual(grandchild.parentId, "s2")
     XCTAssertNil(grandchild.roleIdentity)
+
+    pumpMain(
+      until: {
+        hub.sessionSnapshot(id: "s2")?.isConnected == false
+          && hub.sessionSnapshot(id: "s3")?.isConnected == false
+      },
+      timeout: Support.timeout, "役割ありの子と役割なしの孫が休止する")
+    let resumeGrandchild = try Support.toolLine(
+      "Agent", ["resume": "s3", "prompt": "!say grandchild-again"])
+    hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": resumeGrandchild]))
+    pumpMain(
+      until: { Support.messages(in: hub, sessionId: "s3").contains("grandchild-again") },
+      timeout: Support.timeout, "役割ありの子が役割なしの孫を継続する")
+    XCTAssertTrue(agentRejections(hub, "s2").isEmpty)
+    XCTAssertTrue(
+      hub.entries(forSession: "s2").contains {
+        if case .agentResumed(child: "s3", _, _) = $0 { return true }
+        return false
+      })
   }
 
   /// 深さ 9 のセッションまでが子を起動でき、深さ 10 の子には `Agent`・`ListModels` を公開せず、子向けの合成でも
