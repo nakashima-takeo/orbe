@@ -44,15 +44,14 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
   func makePalette(
     store: HarnessConfigStore,
     dir: URL,
-    userRoot: URL = TestScratch.caseDir,
-    copyToClipboard: @escaping (String) -> Void = { _ in }
+    userRoot: URL = TestScratch.caseDir
   ) throws -> PaletteFixture {
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: dir.path))
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main",
       workspaceRootPath: dir.path, tabCwd: dir.path, repositoryTarget: target,
       userRoot: userRoot,
-      scheduleDebounce: { _, _ in {} }, copyToClipboard: copyToClipboard)
+      scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let settings = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
