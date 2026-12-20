@@ -104,6 +104,38 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     XCTAssertEqual(items[0].modelPair?.plainText, "m (claude)")
   }
 
+  /// リストや引用で構造化された Assistant 回答でも内部ブロック数を再帰合算し、単一段落より重みが縮まない。
+  func testStructuredListAndQuoteBlocksAggregateRecursiveWeight() {
+    let listMarkdown = """
+      - 項目 1
+      - 項目 2
+      - 項目 3
+      - 項目 4
+      """
+    let quoteMarkdown = """
+      > 引用 1
+      >
+      > 引用 2
+      >
+      > 引用 3
+      >
+      > 引用 4
+      """
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [session("s1", state: .idle)],
+      entriesBySession: [
+        "s1": [
+          human("t0"), .message(text: "1 段落のみ"), completed(kind: .claude, model: "m"),
+          human("t1"), .message(text: listMarkdown), completed(kind: .claude, model: "m"),
+          human("t2"), .message(text: quoteMarkdown), completed(kind: .claude, model: "m"),
+        ]
+      ])
+    let items = model.turnSpine.items
+    XCTAssertEqual(items.count, 3)
+    XCTAssertGreaterThan(items[1].weight, items[0].weight, "4 項目リストは 1 コンテナでも重みが大きい")
+    XCTAssertGreaterThan(items[2].weight, items[0].weight, "4 段落引用は 1 コンテナでも重みが大きい")
+  }
+
   /// 現在セッションのモデル（実行中の切替を反映した値）は未完了の最終ターンだけに使い、完了済みターンは実際に使ったモデルを保つ。
   func testCurrentSessionModelAppliesOnlyToOpenLastTurn() throws {
     let past: [HarnessEntry] = [
@@ -171,7 +203,7 @@ extension HarnessTurnSpineTests {
       entries,
       context: HarnessStreamEntryMapper.Context(
         isRootSession: isRoot, sessionsById: [:], activeGroups: [], activeInquiries: [],
-        sessionWaits: [], markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
+        sessionWaits: [], markdownBlocks: { HarnessMarkdown.blocks($0) },
         diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) },
         sessionKind: sessionKind))
   }

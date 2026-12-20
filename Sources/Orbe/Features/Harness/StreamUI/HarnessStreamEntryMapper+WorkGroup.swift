@@ -50,7 +50,7 @@ extension HarnessStreamEntryMapper {
   /// 進行中出力の 1 区画（連続する作業ステップ、または進行中回答）。
   enum PendingSegment: Equatable {
     case work(startPendingIndex: Int, steps: [RawWorkStep])
-    case message(ordinal: Int, blocks: [PrCommentBlock])
+    case message(ordinal: Int, blocks: [HarnessMarkdownBlock])
   }
 
   /// 進行中出力の投影。先頭から作業区間と進行中回答を出現順に並べる（確定キャッシュは参照しない）。
