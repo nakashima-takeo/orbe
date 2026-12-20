@@ -47,6 +47,7 @@ final class HarnessTableHoverState {
 }
 
 /// 日本語最小許容幅・water-filling 配分・多列横スクロールを担うネイティブ表 `Layout`。
+/// 各セルはちょうど 1 サブビューであることを前提に添字で引く。
 struct HarnessMarkdownTableLayout: Layout {
   let columnCount: Int
   let bodyRowCount: Int
@@ -299,6 +300,7 @@ struct HarnessMarkdownTableView: View {
     alignment: HarnessMarkdownTableAlignment,
     caret: HarnessStreamingCaret?
   ) -> some View {
+    // 空セルでも HarnessMarkdownTableLayout へ 1 サブビューを渡すため包む。
     ZStack(alignment: frameAlignment(for: alignment)) {
       HarnessMarkdownInlineTextView(
         runs: runs,
@@ -322,6 +324,7 @@ struct HarnessMarkdownTableView: View {
     columnIndex: Int,
     caret: HarnessStreamingCaret?
   ) -> some View {
+    // 空セルでも HarnessMarkdownTableLayout へ 1 サブビューを渡すため包む。
     ZStack(alignment: frameAlignment(for: alignment)) {
       HarnessMarkdownInlineTextView(
         runs: runs,

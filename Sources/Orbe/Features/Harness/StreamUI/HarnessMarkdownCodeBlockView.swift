@@ -132,6 +132,7 @@ struct HarnessMarkdownCodeBlockView: View {
         floatingCopyButton
           .opacity(isVisible ? 1 : 0)
           .allowsHitTesting(isVisible)
+          // 不透明度 0 の要素は SwiftUI が AX から外すため、VoiceOver から常時実行できるよう明示的に戻す。
           .accessibilityHidden(false)
           .padding(.top, Theme.Layout.harnessMdCopyFloatingInset)
           .padding(.trailing, Theme.Layout.harnessMdCopyFloatingInset)

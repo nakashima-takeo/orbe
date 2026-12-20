@@ -191,7 +191,9 @@ extension HarnessMarkdown {
     } else {
       return nil
     }
-    guard afterMarker < bytes.endIndex, isTaskSpace(bytes[afterMarker]) else { return nil }
+    guard afterMarker < bytes.endIndex,
+      bytes[afterMarker] == UInt8(ascii: " ") || bytes[afterMarker] == UInt8(ascii: "\t")
+    else { return nil }
     return afterMarker + 1
   }
 
