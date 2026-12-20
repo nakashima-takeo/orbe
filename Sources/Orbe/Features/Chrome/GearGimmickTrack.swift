@@ -16,7 +16,7 @@ struct GearGimmickPose: Equatable {
   let opacity: Double
 }
 
-/// 案 A（TopBar 下辺沿い）と案 C（ウィンドウ右枠→下枠）の純粋軌道計算。
+/// TopBar 下辺転がりとウィンドウ外周転がりの純粋軌道計算。
 enum GearGimmickTrack {
   static let gearSize: CGFloat = 14
   static let rollRadius: CGFloat = gearSize / 2

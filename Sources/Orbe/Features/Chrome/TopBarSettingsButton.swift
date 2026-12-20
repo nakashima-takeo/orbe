@@ -32,7 +32,7 @@ struct TopBarSettingsButton: View {
     .onTapGesture { handleTap() }
     .onHover { inside in
       hovering = inside
-      if !inside { hoverConsumed = false }
+      if !inside, !hasActiveOverlay { hoverConsumed = false }
     }
     .task(id: shouldDwell) {
       guard shouldDwell else { return }
@@ -65,7 +65,7 @@ struct TopBarSettingsButton: View {
   }
 
   private var fillOpacity: Double { isEngaged ? 0.27 : 0.15 }
-  private var rotationAngle: Double { isEngaged && !reduceMotion ? 90 : 0 }
+  private var rotationAngle: Double { isEngaged && shouldAnimate ? 90 : 0 }
 
   private var surfaceAnimation: Animation? {
     guard shouldAnimate else { return nil }

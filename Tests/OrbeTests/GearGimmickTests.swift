@@ -25,20 +25,21 @@ final class GearGimmickTests: OrbeTestCase {
   /// 常用インスタンスでは環境変数を一切適用せず既定値を守り、隔離インスタンスでのみ有効な上書きを受け付け、
   /// 0・負数・非有限値・未知種別は既定値へ退避する。
   func testPolicyAppliesOverridesOnlyWhenIsolatedAndRejectsInvalidValues() {
-    let overrideEnv = ["ORBE_GEAR_DWELL_SECONDS": "1.5", "ORBE_GEAR_GIMMICK": "c"]
+    let overrideEnv = ["ORBE_GEAR_DWELL_SECONDS": "1.5", "ORBE_GEAR_GIMMICK": "perimeter"]
     let production = GearGimmickPolicy.resolve(isIsolated: false, env: overrideEnv)
     XCTAssertEqual(production.dwellSeconds, GearGimmickPolicy.defaultDwellSeconds)
     XCTAssertNil(production.forcedKind)
 
-    let isolatedC = GearGimmickPolicy.resolve(
-      isIsolated: true, env: ["ORBE_GEAR_DWELL_SECONDS": "1.5", "ORBE_GEAR_GIMMICK": " C "])
-    XCTAssertEqual(isolatedC.dwellSeconds, 1.5, accuracy: 1e-9)
-    XCTAssertEqual(isolatedC.forcedKind, .windowPerimeter)
+    let isolatedPerimeter = GearGimmickPolicy.resolve(
+      isIsolated: true,
+      env: ["ORBE_GEAR_DWELL_SECONDS": "1.5", "ORBE_GEAR_GIMMICK": " PERIMETER "])
+    XCTAssertEqual(isolatedPerimeter.dwellSeconds, 1.5, accuracy: 1e-9)
+    XCTAssertEqual(isolatedPerimeter.forcedKind, .windowPerimeter)
 
-    let isolatedA = GearGimmickPolicy.resolve(
-      isIsolated: true, env: ["ORBE_GEAR_DWELL_SECONDS": "0", "ORBE_GEAR_GIMMICK": "A"])
-    XCTAssertEqual(isolatedA.dwellSeconds, GearGimmickPolicy.defaultDwellSeconds)
-    XCTAssertEqual(isolatedA.forcedKind, .topBarRoll)
+    let isolatedTopBar = GearGimmickPolicy.resolve(
+      isIsolated: true, env: ["ORBE_GEAR_DWELL_SECONDS": "0", "ORBE_GEAR_GIMMICK": "TopBar"])
+    XCTAssertEqual(isolatedTopBar.dwellSeconds, GearGimmickPolicy.defaultDwellSeconds)
+    XCTAssertEqual(isolatedTopBar.forcedKind, .topBarRoll)
 
     for raw in ["-1", "nan", "inf"] {
       let invalid = GearGimmickPolicy.resolve(
@@ -51,7 +52,7 @@ final class GearGimmickTests: OrbeTestCase {
 
   // MARK: - 軌道不変条件
 
-  /// 案 A・案 C とも始端/終端と範囲外時刻でホーム姿勢へ一致し、左端外へ出て右端外から復帰する間、
+  /// TopBar 下辺転がり・ウィンドウ外周転がりとも始端/終端と範囲外時刻でホーム姿勢へ一致し、左端外へ出て右端外から復帰する間、
   /// 不可視状態のまま画面外で折り返して画面内を横断しない。
   func testTracksClampEndpointsAndNeverCrossScreenVisiblyDuringReturn() {
     let geo = sampleGeometry
@@ -216,7 +217,8 @@ final class GearGimmickTests: OrbeTestCase {
     hoverExit(in: harness.window)
     flush(harness.window)
 
-    // 3. 待機中（未発動・未消費）にクリックするとホバーが消費され、パレット開閉後にポインタが残っても再点火しない。
+    // 3. 待機中（未発動・未消費）にクリックするとホバーが消費され、オーバーレイ遮蔽中に hoverExit が挟まっても
+    // 消費状態は維持され、パレット閉鎖後にポインタが残っても再点火しない。
     hoverEnter(at: buttonPoint, in: harness.window)
     XCTAssertFalse(harness.controller.isActive, "前提: 待機到達前のクリック")
     deliverClick(at: buttonPoint, in: harness.window)
@@ -224,11 +226,15 @@ final class GearGimmickTests: OrbeTestCase {
     XCTAssertEqual(harness.settingsTaps, 1)
     harness.state.hasActiveOverlay = true
     flush(harness.window)
+    hoverExit(in: harness.window)
+    flush(harness.window)
     harness.state.hasActiveOverlay = false
+    flush(harness.window)
+    hoverEnter(at: buttonPoint, in: harness.window)
     flush(harness.window)
     XCTAssertTrue(
       holds(for: dwell * 3) { !harness.controller.isActive },
-      "待機中にクリックしたホバーではパレット閉鎖後も再点火しない")
+      "待機中にクリックしたホバーでは遮蔽中 hoverExit を挟んでもパレット閉鎖後に再点火しない")
 
     // 4. ホバー解除→再進入でクリック消費も解ける（対の肯定）。
     hoverExit(in: harness.window)

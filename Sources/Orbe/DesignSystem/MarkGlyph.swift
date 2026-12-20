@@ -83,7 +83,7 @@ enum MarkGlyphKind: Equatable {
     }
   }
 
-  fileprivate var lineWidth: CGFloat {
+  var lineWidth: CGFloat {
     switch self {
     case .success, .failure, .paused, .bandFailure: 1.6
     case .tray, .search: 1.3

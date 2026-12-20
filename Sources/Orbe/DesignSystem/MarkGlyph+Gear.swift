@@ -68,7 +68,7 @@ struct GearGlyph: View {
   var fillOpacity: Double = 0.15
 
   var body: some View {
-    let strokeWidth = 1.25 * (size / 16)
+    let strokeWidth = MarkGlyphKind.gear.lineWidth * (size / 16)
     ZStack {
       GearShape()
         .fill(color, style: FillStyle(eoFill: true))

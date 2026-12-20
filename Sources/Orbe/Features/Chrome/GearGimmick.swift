@@ -4,9 +4,9 @@ import SwiftUI
 /// TopBar 設定歯車の長時間ホバー隠しギミックの種別。
 enum GearGimmickKind: String, Equatable, Sendable {
   /// TopBar 下辺に沿って左外へ転がり消える（99%）。
-  case topBarRoll
+  case topBarRoll = "topbar"
   /// ウィンドウ右枠→下枠に沿って左下外へ転がり消える（1%）。
-  case windowPerimeter
+  case windowPerimeter = "perimeter"
 
   static let perimeterProbability: Double = 0.01
 
@@ -58,15 +58,9 @@ struct GearGimmickPolicy: Equatable, Sendable {
       dwell = defaultDwellSeconds
     }
 
-    let forcedKind: GearGimmickKind?
-    switch env["ORBE_GEAR_GIMMICK"]?
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-      .lowercased()
-    {
-    case "a": forcedKind = .topBarRoll
-    case "c": forcedKind = .windowPerimeter
-    default: forcedKind = nil
-    }
+    let forcedKind = env["ORBE_GEAR_GIMMICK"]
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+      .flatMap(GearGimmickKind.init(rawValue:))
 
     return GearGimmickPolicy(dwellSeconds: dwell, forcedKind: forcedKind)
   }

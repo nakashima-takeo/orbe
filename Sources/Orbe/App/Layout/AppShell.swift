@@ -164,10 +164,6 @@ struct AppShell: View {
           .background(model.contentIsEmpty ? translucency.baseFill : Color.clear)
       }
     }
-    // TopBar 設定歯車の長時間ホバー隠しギミック層（発動中のみ描画・クリック透過・パレット類より下）。
-    .overlayPreferenceValue(TopBarSettingsAnchor.self) { anchor in
-      GearGimmickOverlay(controller: gearGimmick, anchor: anchor)
-    }
     // アップデートの「準備完了」トースト（非モーダル・scrim なし）。モーダル overlay の下に置く
     // （パレット表示中はパレットが前）。Overlay enum に入れないのは modality を伴わないため。
     .overlay(alignment: .bottomTrailing) {
@@ -175,6 +171,10 @@ struct AppShell: View {
         UpdateToastView(state: update)
           .padding(Theme.Space.bar)
       }
+    }
+    // TopBar 設定歯車の長時間ホバー隠しギミック層（発動中のみ描画・クリック透過・パレット類より下）。
+    .overlayPreferenceValue(TopBarSettingsAnchor.self) { anchor in
+      GearGimmickOverlay(controller: gearGimmick, anchor: anchor)
     }
     // パレット・オンボーディング等のフルウィンドウ overlay はネイティブ SwiftUI で重ねる
     // （旧: hostingView へ NSView ファサードを addSubview）。
