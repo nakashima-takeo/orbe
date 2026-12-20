@@ -243,7 +243,7 @@ struct HarnessInquiryQuestionView: View {
         model.updateOtherText($0, inquiryId: inquiryId, questionIndex: questionIndex)
       },
       onCompositionChange: { _ in },
-      onCommit: { model.handleOtherTextCommit() },
+      onCommit: { model.handleOtherTextCommit(inquiryId: inquiryId) },
       onKeyCommand: { cmd in
         cmd == .moveUp ? model.handleOtherTextMoveUp() : false
       }

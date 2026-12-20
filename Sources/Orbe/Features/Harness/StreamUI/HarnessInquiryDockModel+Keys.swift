@@ -234,8 +234,11 @@ extension HarnessInquiryDockModel {
     }
   }
 
-  func handleOtherTextCommit() {
-    guard let inquiry = activeInquiry, case .question(let questions) = inquiry.kind else { return }
+  func handleOtherTextCommit(inquiryId: String) {
+    guard !isConfirmGuardActive else { return }
+    guard let inquiry = activeInquiry, inquiry.id == inquiryId,
+      case .question(let questions) = inquiry.kind
+    else { return }
     stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
     let draft = questionDraft(for: inquiry.id, count: questions.count)
     guard questions.indices.contains(draft.currentQuestionIndex) else { return }

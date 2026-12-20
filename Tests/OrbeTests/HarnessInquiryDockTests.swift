@@ -346,6 +346,7 @@ extension HarnessInquiryDockTests {
     dock.selectSingleOption(at: 0, focusOtherIfSelected: false)
     dock.updateOtherText("only-other", inquiryId: inquiryId, questionIndex: 2)
     dock.handleDockKey(.confirm, isRepeat: false)
+    dock.handleOtherTextCommit(inquiryId: inquiryId)
     XCTAssertEqual(
       dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 2,
       "次問自動遷移直後 350ms 未満は確定を抑止する")
@@ -353,7 +354,7 @@ extension HarnessInquiryDockTests {
     // 問 0 は未回答のままなので最終問確定でも送信せず問 0 へ自動ジャンプし 350ms ガードを再起動する。
     advanceClock(0.5)
     XCTAssertFalse(dock.canTriggerPrimaryQuestionButton(inquiryId: inquiryId, questions: questions))
-    dock.handleOtherTextCommit()
+    dock.handleOtherTextCommit(inquiryId: inquiryId)
     XCTAssertEqual(hub.inquiries.count, 1, "未回答問が残る間は送信しない")
     XCTAssertEqual(
       dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 0,
@@ -365,7 +366,8 @@ extension HarnessInquiryDockTests {
     dock.handleDockKey(.digit(1), isRepeat: false)
     dock.selectQuestionTab(2)
     XCTAssertTrue(dock.canTriggerPrimaryQuestionButton(inquiryId: inquiryId, questions: questions))
-    dock.handleOtherTextCommit()
+    advanceClock(0.5)
+    dock.handleOtherTextCommit(inquiryId: inquiryId)
     XCTAssertTrue(hub.inquiries.isEmpty, "全問回答済みの確定で実ハブへ回答が受理される")
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains(

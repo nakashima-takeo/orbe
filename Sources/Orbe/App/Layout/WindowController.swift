@@ -18,6 +18,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
   weak var pendingAdapterRetryTab: WorkspaceTab?
+  weak var lastExposedHarnessTab: WorkspaceTab?
   /// タブ閉鎖・workspace 削除の `.gesture` 確認シート多重起動を抑止する単一フラグ。
   var isConfirmingClose = false
   // chrome 各面（StatusRow・パレットのカード・端末上に浮く検索バー／補完 popup）へ背景透過/ブラーを
@@ -363,7 +364,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     consumeVisibleTabDone()
     visibleTab?.refreshHarnessWorkingLocation()
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
-    armActiveHarnessConfirmGuardOnBecomeKey()
+    syncExposedHarnessConfirmGuard()
     refreshChrome()
     syncWindowBlur()  // 可視後の初回適用（起動時 init は windowNumber 未確定で CGS ブラーが効かない）
   }
@@ -371,6 +372,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   func windowDidResignKey(_ notification: Notification) {
     optionHold.cancel()
     syncActiveHarnessFocus(firstResponder: nil)
+    syncExposedHarnessConfirmGuard()
   }
 
   // chrome の前面／退いた姿は key でなく main で決める（Orbe のメニューやダイアログが key の間も窓は前面）。

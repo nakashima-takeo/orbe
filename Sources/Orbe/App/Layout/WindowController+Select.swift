@@ -63,8 +63,12 @@ extension WindowController {
     reconcileContent()
     if store.hasBoard(ws) { projectBoardWidgets() }
     // overlay 表示中は入力を奪わない（フォーカス復帰は dismiss 側が担う）。
-    if model.overlay == .none { focusSelection() }
-    syncActiveHarnessFocus(firstResponder: window.firstResponder)
+    if model.overlay == .none {
+      focusSelection()
+    } else {
+      syncActiveHarnessFocus(firstResponder: nil)
+      syncExposedHarnessConfirmGuard()
+    }
     consumeVisibleTabDone()
     refreshChrome()
     scheduleHiddenMounts(for: ws)
@@ -106,6 +110,7 @@ extension WindowController {
     case .empty: window.makeFirstResponder(nil)
     }
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
+    syncExposedHarnessConfirmGuard()
   }
 
 }

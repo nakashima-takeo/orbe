@@ -106,7 +106,6 @@ struct HarnessInquiryDockView: View {
         .help(title)
     }
     .frame(minWidth: 0, alignment: .leading)
-    .layoutPriority(1)
   }
 
   private func questionTabsLeading(inquiryId: String, questions: [HarnessUserQuestion]) -> some View

@@ -63,11 +63,12 @@ enum HarnessPermissionPresentation {
     let hasDiff = visibleContent.contains {
       if case .diff = $0 { true } else { false }
     }
+    let reflectedKind = reflectedHeadingKind(kind: permission.kind, hasDiff: hasDiff)
     let lowered = sanitized.lowercased()
     if lowered == "tool"
-      || lowered == reflectedHeadingKind(kind: permission.kind, hasDiff: hasDiff)
+      || lowered == reflectedKind
       || lowered
-        == HarnessToolEntry.displayVerb(kind: permission.kind, hasDiff: hasDiff)
+        == HarnessToolEntry.displayVerb(kind: reflectedKind, hasDiff: hasDiff)
         .lowercased()
     {
       return nil

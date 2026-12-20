@@ -96,6 +96,7 @@ final class HarnessFocusCoordinator {
   private(set) var activeFocus: ActiveFocus = .none
 
   @ObservationIgnored var onActiveFocusChange: ((ActiveFocus, ActiveFocus) -> Void)?
+  @ObservationIgnored var allowsActiveFocus: () -> Bool = { true }
   @ObservationIgnored var prefersOtherInput = false
   /// 未マウントの入力欄（外部挿入・問い合わせ解消直後）へ、マウント時に着地させる要求。
   @ObservationIgnored private(set) var pendingComposerFocus = false
@@ -114,18 +115,20 @@ final class HarnessFocusCoordinator {
     activeFocus == .dock || activeFocus == .dockOther
   }
 
-  /// `WindowController.syncActiveHarnessFocus` または `dismantleNSView` から呼ばれる唯一の同期口。
+  /// `WindowController.syncActiveHarnessFocus`・同期退避・ビュー登録／解除から呼ばれる唯一の同期口。
+  /// `allowsActiveFocus()` が偽（オーバーレイ表示中・ウィンドウ非 key・非前面タブ）の間は `nil` 扱いで `.none` へ正規化する。
   func sync(firstResponder: NSResponder?) {
+    let effectiveResponder = allowsActiveFocus() ? firstResponder : nil
     let nextFocus: ActiveFocus
-    if let responder = firstResponder, composerViews.contains(responder) {
+    if let responder = effectiveResponder, composerViews.contains(responder) {
       nextFocus = .composer
       preferredRegion = .composer
       prefersOtherInput = false
-    } else if let responder = firstResponder, dockOtherViews.contains(responder) {
+    } else if let responder = effectiveResponder, dockOtherViews.contains(responder) {
       nextFocus = .dockOther
       preferredRegion = .inquiryDock
       prefersOtherInput = true
-    } else if let responder = firstResponder, dockFocusViews.contains(responder) {
+    } else if let responder = effectiveResponder, dockFocusViews.contains(responder) {
       nextFocus = .dock
       preferredRegion = .inquiryDock
       prefersOtherInput = false

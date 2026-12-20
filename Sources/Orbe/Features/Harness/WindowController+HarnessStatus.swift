@@ -20,6 +20,13 @@ extension WindowController {
         body: body, actions: actions, localization: localization,
         usageStore: harnessRuntime.usageStore)
       model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
+      model.focusCoordinator.allowsActiveFocus = { [weak self, weak tab] in
+        guard let self, let tab else { return false }
+        guard self.model.overlay == .none, self.window.isKeyWindow,
+          case .tab(let active) = self.presentation
+        else { return false }
+        return active === tab
+      }
       return model
     }
     body.onChange = { [weak self, weak streamModel] change in
@@ -89,11 +96,23 @@ extension WindowController {
     }
   }
 
-  /// ウィンドウ前面復帰時に確認待ち中の前面ハーネスタブへ 350ms 誤操作ガードを再起動する。
-  func armActiveHarnessConfirmGuardOnBecomeKey() {
-    guard model.overlay == .none,
+  /// 現在ウィンドウ最前面で確認カード操作可能に露出しているハーネスタブ。
+  private var exposedHarnessTab: WorkspaceTab? {
+    guard window.isKeyWindow, model.overlay == .none,
       case .tab(let tab) = presentation,
-      let stream = tab.harnessBody?.hostView.streamModel
+      tab.harnessBody != nil
+    else { return nil }
+    return tab
+  }
+
+  /// 露出ハーネスタブの非露出→露出（別タブ切替を含む）遷移を単一追跡し、確認待ちがあれば 350ms 誤操作ガードを起動する。
+  /// 露出状態のまま継続している場合は再起動しない。
+  func syncExposedHarnessConfirmGuard() {
+    let current = exposedHarnessTab
+    let previous = lastExposedHarnessTab
+    lastExposedHarnessTab = current
+    guard let current, current !== previous,
+      let stream = current.harnessBody?.hostView.streamModel
     else { return }
     MainActor.assumeIsolated {
       if stream.hasActiveInquiry {
