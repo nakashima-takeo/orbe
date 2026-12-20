@@ -66,6 +66,8 @@ extension HarnessSession {
     let options: HarnessACPStartOptions
     let approvalPolicy: HarnessApprovalPolicy
     let approvalPolicyRevision: UInt64
+    /// 接続準備時に送信対象から外した外部 MCP サーバー。
+    let excludedMCPServers: [HarnessExcludedMCPServer]
   }
 
   func connectConnection() async {
@@ -138,6 +140,7 @@ extension HarnessSession {
     let systemPrompt = host.contextProvider.composeSystemPrompt(
       kind: kind,
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
+    let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
     let initialModel = modelOverride ?? (resumed ? currentModel : requestedInitialModel)
     let initialModelMode: HarnessACPInitialModelMode =
       modelOverride != nil ? .required : (resumed ? .fallbackToCurrent : requestedInitialModelMode)
@@ -156,7 +159,7 @@ extension HarnessSession {
       cwd: host.cwd,
       environment: command.environment,
       systemPrompt: systemPrompt,
-      mcpServers: [server.mcpServerSpec],
+      mcpServers: [server.mcpServerSpec] + externalMCP.servers,
       initialModel: initialModel,
       initialModelMode: initialModelMode,
       preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
@@ -167,8 +170,19 @@ extension HarnessSession {
     )
     return PreparedConnection(
       server: server, options: options,
-      approvalPolicy: approvalPolicy, approvalPolicyRevision: approvalPolicyRevision
+      approvalPolicy: approvalPolicy, approvalPolicyRevision: approvalPolicyRevision,
+      excludedMCPServers: externalMCP.excluded
     )
+  }
+
+  /// 外部 MCP サーバーを接続用スナップショットから解決する。裸コマンドの探索には、アダプタの子プロセスが実際に
+  /// 受け取る環境の `PATH` を使う（呼び出し元は `withConnectionContext` 内）。
+  static func resolveExternalMCPServers(
+    host: HarnessSessionHost,
+    command: HarnessAdapterCommand
+  ) -> HarnessResolvedMCPServers {
+    host.contextProvider.resolveMCPServers(
+      searchPATH: HarnessProcess.sanitizedEnvironment(from: command.environment)["PATH"])
   }
 
   /// 接続に使う役割定義（親と役割なしの子は `nil`）。
@@ -245,7 +259,9 @@ extension HarnessSession {
       roleSource: roleSource,
       systemPromptDelivery: conn.info.systemPromptDelivery,
       tools: prepared.server.exposedToolNames,
-      model: currentModel
+      model: currentModel,
+      excludedMCPServers: HarnessExcludedMCPServer.merged(
+        prepared.excludedMCPServers, httpUnsupported: conn.info.excludedHTTPMCPServers)
     )
     appendCommitted(.connected(connectedEntry))
     if let approvalFallbackEntry {

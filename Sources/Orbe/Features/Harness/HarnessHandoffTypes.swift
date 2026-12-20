@@ -100,6 +100,8 @@ struct HarnessParentHandoffEntry: Equatable, Sendable {
   var recoveredFromWait = false
   /// 優先順リスト上の 1 起点の順位。
   var candidateRank: Int?
+  /// 新しい CLI への接続時に送信しなかった外部 MCP サーバー（サーバー名の生 UTF-8 昇順）。
+  var excludedMCPServers: [HarnessExcludedMCPServer] = []
 
   var reasonResetAt: Date? { reasonResetAtMs.map(HarnessConversationPersistence.date) }
 }
@@ -124,7 +126,9 @@ extension HarnessParentHandoffEntry {
       reasonThresholdPercent: try c.decodeIfPresent(Int.self, forKey: .reasonThresholdPercent),
       reasonResetAtMs: try c.decodeIfPresent(Int64.self, forKey: .reasonResetAtMs),
       recoveredFromWait: try c.decodeIfPresent(Bool.self, forKey: .recoveredFromWait) ?? false,
-      candidateRank: try c.decodeIfPresent(Int.self, forKey: .candidateRank)
+      candidateRank: try c.decodeIfPresent(Int.self, forKey: .candidateRank),
+      excludedMCPServers: try c.decodeIfPresent(
+        [HarnessExcludedMCPServer].self, forKey: .excludedMCPServers) ?? []
     )
     guard entry.isConsistent else {
       throw DecodingError.dataCorruptedError(
@@ -149,6 +153,7 @@ extension HarnessParentHandoffEntry {
     try c.encodeIfPresent(reasonResetAtMs, forKey: .reasonResetAtMs)
     if recoveredFromWait { try c.encode(true, forKey: .recoveredFromWait) }
     try c.encodeIfPresent(candidateRank, forKey: .candidateRank)
+    if !excludedMCPServers.isEmpty { try c.encode(excludedMCPServers, forKey: .excludedMCPServers) }
   }
 
   /// 件数の非負・総数と一覧の整合・識別子の非空を満たすか。
@@ -164,6 +169,7 @@ extension HarnessParentHandoffEntry {
       && candidateRank.map { $0 >= 1 } ?? true
       && reasonPoolLabel?.isEmpty != true
       && reasonResetAtMs.map { $0 >= 0 } ?? true
+      && excludedMCPServers.allSatisfy { !$0.name.isEmpty }
   }
 
   /// 契機と理由メタを付けた写し。

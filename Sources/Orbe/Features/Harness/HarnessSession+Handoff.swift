@@ -29,6 +29,8 @@ extension HarnessSession {
     let task: Task<HarnessACPConnection, Error>
     let approvalPolicy: HarnessApprovalPolicy
     let approvalPolicyRevision: UInt64
+    /// 接続準備時に送信対象から外した外部 MCP サーバー。
+    let excludedMCPServers: [HarnessExcludedMCPServer]
   }
 
   /// ハンドオフ確定で新しい CLI の正本へ積む記録。
@@ -82,6 +84,7 @@ extension HarnessSession {
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
     let systemPrompt =
       request.handoffBlock.map { basePrompt.isEmpty ? $0 : basePrompt + "\n\n" + $0 } ?? basePrompt
+    let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
     let approvalPolicy = host.approvalPolicy
     let options = HarnessACPStartOptions(
       kind: targetKind,
@@ -90,7 +93,7 @@ extension HarnessSession {
       cwd: host.cwd,
       environment: command.environment,
       systemPrompt: systemPrompt,
-      mcpServers: [server.mcpServerSpec],
+      mcpServers: [server.mcpServerSpec] + externalMCP.servers,
       initialModel: request.initialModel,
       initialModelMode: request.initialModelMode,
       preferredApprovalModes: targetKind.preferredACPModes(for: approvalPolicy),
@@ -103,7 +106,8 @@ extension HarnessSession {
     let task = Task { try await HarnessACPConnection.start(options, events: events) }
     let prepared = PreparedHandoff(
       kind: targetKind, token: token, server: server, task: task,
-      approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision)
+      approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision,
+      excludedMCPServers: externalMCP.excluded)
     inFlightHandoff = InFlightHandoff(prepared: prepared)
     return prepared
   }
@@ -148,7 +152,9 @@ extension HarnessSession {
       roleSource: roleSource,
       systemPromptDelivery: newConn.info.systemPromptDelivery,
       tools: prepared.server.exposedToolNames,
-      model: currentModel
+      model: currentModel,
+      excludedMCPServers: HarnessExcludedMCPServer.merged(
+        prepared.excludedMCPServers, httpUnsupported: newConn.info.excludedHTTPMCPServers)
     )
     return CommittedHandoff(
       connected: connected,

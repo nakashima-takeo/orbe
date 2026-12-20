@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 別 CLI へのセッション内ハンドオフ（親・子共通）の境界。左右 1px の水平線の中央に
 /// `<旧モデル (CLI)> → <新モデル (CLI)>` と自動引き継ぎの契機ラベルを置き、クリック（または `⌃O`）で
-/// 引き継ぎ要約（自動引き継ぎの理由・直近ターン数・変更ファイル・続きを開ける子セッション）を開く。
+/// 引き継ぎ要約（自動引き継ぎの理由・直近ターン数・変更ファイル・続きを開ける子セッション・除外した MCP サーバー）を開く。
 struct HarnessParentHandoffRowView: View {
   let item: HarnessParentHandoffItem
   let isExpanded: Bool
@@ -41,6 +41,11 @@ struct HarnessParentHandoffRowView: View {
             modelColor: Color.theme.textSecondary, cliColor: Color.theme.harnessTextSubtle)
           if let reason = item.reason {
             Text(l10n.string(reason.labelKey))
+              .font(Font.theme.harnessHandoffLabel)
+              .foregroundStyle(Color.theme.harnessTextSubtle)
+          }
+          if !item.excludedMCPServers.isEmpty {
+            Text(l10n.format(.harnessLogNoteMCPExcluded, item.excludedMCPServers.count))
               .font(Font.theme.harnessHandoffLabel)
               .foregroundStyle(Color.theme.harnessTextSubtle)
           }
@@ -97,6 +102,11 @@ struct HarnessParentHandoffRowView: View {
           childLine(child)
         }
         moreLine(item.totalResumableChildCount - item.resumableChildren.count)
+      }
+      ForEach(Array(item.excludedMCPServers.enumerated()), id: \.offset) { _, excluded in
+        Text(
+          l10n.format(
+            HarnessStreamEntryMapper.mcpExclusionKey(excluded.reason), excluded.name))
       }
     }
     .font(Font.theme.harnessHandoffDetail)
