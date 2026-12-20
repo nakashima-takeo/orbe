@@ -133,7 +133,8 @@ enum HarnessExtensionCatalogLoader {
     _ userRoot: URL, excluded: Set<String>, loadsExcluded: Bool
   ) -> LayerOutcome {
     let path =
-      HarnessExtensionPackageReader.validatedUserRootPath(userRoot) ?? userRoot.absoluteString
+      HarnessExtensionPackageReader.validatedUserRootPath(userRoot).map(
+        HarnessExtensionPackageReader.canonicalizeResolvedPath) ?? userRoot.absoluteString
     let outcome = HarnessExtensionPackageReader.withUserRoot(userRoot) {
       loadLayerContents($0, excluded: excluded, loadsExcluded: loadsExcluded)
     }

@@ -109,4 +109,26 @@ extension HarnessExtensionCatalogLoaderTests {
       ])
     XCTAssertFalse(paths.contains { $0?.hasPrefix("/private/") == true })
   }
+
+  func testUserLayerStripsPrivatePrefixWhenRootIsAbsentOrUnopenable() throws {
+    let caseDir = Fixture.canonicalPath(TestScratch.caseDir)
+    let privateCaseDir = URL(fileURLWithPath: "/private" + caseDir, isDirectory: true)
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: privateCaseDir.path), "前提: 作業ディレクトリが /private 配下")
+    try Fixture.symlink(
+      TestScratch.caseDir.appendingPathComponent("broken-home"),
+      to: TestScratch.caseDir.appendingPathComponent("nowhere"))
+    try Fixture.write("通常ファイル", to: TestScratch.caseDir.appendingPathComponent("file-home"))
+
+    for name in ["missing-home", "broken-home", "file-home"] {
+      let catalog = loadExtensionCatalog(
+        userRoot: privateCaseDir.appendingPathComponent(name), repository: nil,
+        policy: Fixture.policy(trusted: false))
+
+      let expected = caseDir + "/" + name
+      XCTAssertEqual(catalog.full.userStandalone.resolvedRootPath, expected, name)
+      let rootDiagnostics = catalog.full.layerDiagnostics.filter { $0.section == .root }
+      XCTAssertEqual(rootDiagnostics.map(\.path), name == "missing-home" ? [] : [expected], name)
+    }
+  }
 }
