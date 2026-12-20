@@ -48,6 +48,37 @@ final class HarnessRepositoryTrustRevocationTests: OrbeTestCase {
     XCTAssertEqual(
       Revocation.resolve(path: parent.root, kind: .directory, trusted: trusted),
       .notTrusted(resolvedScope: nil), "解決した種別が指定と違えば取り消さない")
+    XCTAssertEqual(
+      Revocation.resolve(path: nested.path, kind: nil, trusted: [parentScope]),
+      .matched(parentScope), "未登録のサブディレクトリは worktree ルートのスコープへ解決する")
+  }
+
+  /// 直接一致で記録を取り消したあと、実在ディレクトリで効いている別種の信頼が残っていれば、それを返す。
+  func testStillTrustedScopeReportsTheResolvedScopeLeftAfterADirectMatch() throws {
+    let repo = try TempGitRepo(name: "coexist")
+    let gitScope = git(canonical(repo.dir) + "/.git")
+    let directoryScope = directory(canonical(repo.dir))
+    let trusted: Set = [gitScope, directoryScope]
+
+    XCTAssertEqual(
+      Revocation.resolve(path: repo.root, kind: .directory, trusted: trusted),
+      .matched(directoryScope))
+    XCTAssertEqual(
+      Revocation.stillTrustedScope(
+        forPath: repo.root, revoked: directoryScope, remainingTrusted: [gitScope]),
+      gitScope)
+    XCTAssertNil(
+      Revocation.stillTrustedScope(
+        forPath: repo.root, revoked: directoryScope, remainingTrusted: []),
+      "解決スコープが信頼済みでなければ返さない")
+    XCTAssertNil(
+      Revocation.stillTrustedScope(
+        forPath: repo.root, revoked: gitScope, remainingTrusted: [directoryScope]),
+      "取り消したスコープ自身が解決スコープなら返さない")
+    XCTAssertNil(
+      Revocation.stillTrustedScope(
+        forPath: repo.root + "/missing", revoked: directoryScope, remainingTrusted: [gitScope]),
+      "不在パスは解決しない")
   }
 
   func testUntrustedExistingDirectoryReportsItsResolvedScope() throws {

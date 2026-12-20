@@ -81,6 +81,20 @@ final class HarnessControlJSONTests: OrbeTestCase {
     XCTAssertEqual(
       unprovable["gone"]?["catalogStatus"] as? String, "unknown", "リポジトリ未解決では不在を証明できない")
     XCTAssertEqual(unprovable["writer"]?["catalogStatus"] as? String, "active")
+
+    try Fixture.roles(in: home, "{")
+    let brokenRoles = roles(
+      HarnessControlJSON.priorityList(
+        inspection(
+          loadExtensionCatalog(
+            userRoot: home, repository: repo,
+            policy: Fixture.policy(trusted: false, disabled: ["kit"])),
+          fallback: fallback)))
+    XCTAssertEqual(
+      brokenRoles["gone"]?["catalogStatus"] as? String, "unknown",
+      "~/roles.json が読めなければ単発ロールの不在を証明できない")
+    XCTAssertEqual(
+      brokenRoles["lost:x"]?["catalogStatus"] as? String, "orphaned", "プラグインのロールは単発の欠けに左右されない")
   }
 
   /// 設定 DB に有効／無効が残るがカタログに無いプラグインは、全層の一覧が完全なときだけ `orphaned`。
@@ -102,6 +116,20 @@ final class HarnessControlJSONTests: OrbeTestCase {
     XCTAssertEqual(unmatched.map { $0["name"] as? String }, ["ghost", "phantom"])
     XCTAssertEqual(unmatched.map { $0["catalogStatus"] as? String }, ["orphaned", "orphaned"])
     XCTAssertEqual(unmatched.last?["workspaceOverride"] as? Bool, true)
+
+    let repositoryPlugins = repo.appendingPathComponent(".orbe/plugins")
+    try Fixture.write("x", to: repositoryPlugins)
+    let repositoryBroken = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: false, disabled: ["kit"]))
+    XCTAssertFalse(repositoryBroken.full.userPluginsListIncomplete, "前提: ユーザー層は読める")
+    XCTAssertTrue(
+      repositoryBroken.full.repositoryPluginsListIncomplete, "前提: 未信頼リポジトリの plugins が読めない")
+    let repositoryUnknown =
+      HarnessControlJSON.pluginList(inspection(repositoryBroken, plugins: plugins))[
+        "unmatchedOverrides"] as? [[String: Any]] ?? []
+    XCTAssertEqual(
+      repositoryUnknown.map { $0["catalogStatus"] as? String }, ["unknown", "unknown"])
+    try FileManager.default.removeItem(at: repositoryPlugins)
 
     try FileManager.default.removeItem(at: home.appendingPathComponent("plugins"))
     try Fixture.write("x", to: home.appendingPathComponent("plugins"))

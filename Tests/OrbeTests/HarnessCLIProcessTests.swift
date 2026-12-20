@@ -14,12 +14,20 @@ import XCTest
 ///
 /// 重要: 実 `NSWindow` に `SurfaceView` を接続する（GhosttyKit 必須）。純ロジック検証ではない。
 final class HarnessCLIProcessTests: OrbeTestCase {
+  private func run(
+    _ control: ControlProcess, _ args: [String], file: StaticString = #filePath, line: UInt = #line
+  ) -> String {
+    let outcome = control.orb(["harness"] + args)
+    XCTAssertEqual(
+      outcome.status, 0, "orb harness \(args) が exit 0 でない: \(outcome.stderr)", file: file,
+      line: line)
+    return outcome.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
   func testHarnessSubcommandsReadAndWriteTheConfigDatabase() throws {
     let control = try startControlProcess()
-    func run(_ args: [String]) -> String {
-      let outcome = control.orb(["harness"] + args)
-      XCTAssertEqual(outcome.status, 0, "orb harness \(args) が exit 0 でない: \(outcome.stderr)")
-      return outcome.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+    func run(_ args: [String], line: UInt = #line) -> String {
+      self.run(control, args, line: line)
     }
 
     let status = control.orbJSON(["harness", "status"])
@@ -33,6 +41,10 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertEqual(
       run(["plugin", "list"]), "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-",
       "カタログに無いプラグインの設定を確認できる")
+    XCTAssertEqual(
+      run(["plugin", "enable", "kit", "--workspace", "current"]),
+      "ok: kit enabled [workspace:\(workspace)]")
+    XCTAssertEqual(run(["plugin", "list"]), "kit\torphaned\t-\tenabled(ws)\t-\t-\t-\t-\t-\t-")
     XCTAssertEqual(
       run(["plugin", "unset", "kit", "--workspace", workspace]),
       "unset: kit [workspace:\(workspace)] (effective: enabled)")
@@ -61,6 +73,55 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       missing.stderr.contains("-32602: invalid dir: not an existing directory"), missing.stderr)
     let invalidModel = control.orb(["harness", "priority", "set", "gemini:pro"])
     XCTAssertEqual(invalidModel.status, 1, "CLI 名の語彙は control が検証する")
+    let invalidKind = control.orb([
+      "harness", "trust", "revoke", "/gone/repo", "--kind", "worktree",
+    ])
+    XCTAssertEqual(invalidKind.status, 1, "--kind の語彙は control が検証する")
+    XCTAssertTrue(invalidKind.stderr.contains("invalid kind"), invalidKind.stderr)
+  }
+
+  /// 同じリポジトリに `directory` と `git` の信頼が併存するとき、`trust list` のパスで取り消すと、なお効いている `git` の
+  /// 信頼とそれを取り消すコマンドを案内する。
+  func testTrustRevokeReportsTheTrustStillInEffect() throws {
+    let repo = try TempGitRepo(name: "coexist")
+    let control = try startControlProcess()
+    let gitScope = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.root)?.scope)
+    let root = String(gitScope.path.dropLast("/.git".count))
+    let directoryScope = try XCTUnwrap(HarnessRepositoryScope.directory(root))
+    try MainActor.assumeIsolated {
+      let store = control.target.harnessConfigStore
+      try store.setRepositoryTrust(scope: gitScope)
+      try store.setRepositoryTrust(scope: directoryScope)
+    }
+
+    let outcome = control.orb(["harness", "trust", "revoke", root])
+    XCTAssertEqual(outcome.status, 0, outcome.stderr)
+    XCTAssertEqual(
+      outcome.stdout,
+      "revoked: directory \(root)\nstill trusted: git \(gitScope.path) "
+        + "(revoke it with: orb harness trust revoke \(gitScope.path) --kind git)\n")
+    XCTAssertEqual(
+      control.orb(["harness", "trust", "revoke", gitScope.path, "--kind", "git"]).stdout,
+      "revoked: git \(gitScope.path)\n", "残る信頼が無ければ案内しない")
+  }
+
+  /// `--workspace <id>` は読取も書込もその WS を対象にし、アクティブ WS の上書きと混ざらない。
+  func testWorkspaceFlagTargetsTheNamedBackgroundWorkspace() throws {
+    let control = try startControlProcess()
+    let background = try XCTUnwrap(
+      control.target.controlListWorkspaces().first { $0["name"] as? String == "background" }?["id"]
+        as? String)
+
+    XCTAssertEqual(
+      run(control, ["plugin", "disable", "kit", "--workspace", background]),
+      "ok: kit disabled [workspace:\(background)]")
+    XCTAssertEqual(
+      run(control, ["plugin", "list", "--workspace", background]),
+      "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-", "指定した背景 WS の上書きを読む")
+    XCTAssertEqual(run(control, ["plugin", "list"]), "", "背景 WS の上書きはアクティブ WS に混ざらない")
+    XCTAssertEqual(
+      run(control, ["plugin", "unset", "kit", "--workspace", background]),
+      "unset: kit [workspace:\(background)] (effective: enabled)")
   }
 
   /// 構文の誤りは Orbe が起動していなくても usage エラー（exit 2）になり、`--help` は exit 0。
