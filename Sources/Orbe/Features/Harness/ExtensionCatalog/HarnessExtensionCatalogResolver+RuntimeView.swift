@@ -151,12 +151,6 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
     return .unavailable(reason: rejection.reason(for: qualified, kind: .role))
   }
 
-  /// 役割名で起動できない理由。起動できる場合は `nil`。
-  func roleUnavailableReason(for name: String) -> String? {
-    if case .unavailable(let reason) = resolveRoleForStart(name: name) { return reason }
-    return nil
-  }
-
   static func layerName(_ source: HarnessRoleSource) -> String {
     source == .repository ? "リポジトリ層" : "ユーザー層"
   }
