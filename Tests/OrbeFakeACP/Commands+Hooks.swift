@@ -6,8 +6,11 @@ import Foundation
 ///   `status`（`completed` / `failed`）と `rawOutput` 付きの `tool_call_update` を送る。
 /// - `!tool-raw-delayed <id> <title> <rawOutputJSON>`: 完了の `tool_call_update` の後に、`rawOutput` だけの
 ///   `tool_call_update` を遅れて送る。
+/// - `!tool-output <id> <rawOutputJSON> <text> <terminalData>`: `_meta.terminal_output_delta` で端末出力を送り、
+///   `rawOutput` と本文 `text` 付きの完了の `tool_call_update` を送る（codex の読み取り系コマンドの形）。
 /// - `!permission-custom <optionsJSON> [title] [rawInputJSON]`: 選択肢を指定して許可を要求する。
-/// - `!permission-cancel [delayMs] [title]`: 許可を要求し、`delayMs`（既定 0）後に `$/cancel_request` を送る。
+/// - `!permission-cancel <readyPath> [title]`: 許可を要求し、`readyPath` のファイルが現れてから（上限 10 秒）
+///   `$/cancel_request` を送る。
 ///
 /// `title` と JSON（末尾以外）は空白を含まない 1 語で書く。結果は `permission: <optionId|cancelled>` で返す。
 func runHookScriptCommand(
@@ -18,6 +21,8 @@ func runHookScriptCommand(
     handleToolRaw(server: server, sessionId: sessionId, rest: rest)
   case "!tool-raw-delayed":
     handleToolRawDelayed(server: server, sessionId: sessionId, rest: rest)
+  case "!tool-output":
+    handleToolOutput(server: server, sessionId: sessionId, rest: rest)
   case "!permission-custom":
     handlePermissionCustom(server: server, sessionId: sessionId, rest: rest)
   case "!permission-cancel":
@@ -63,6 +68,31 @@ private func handleToolRawDelayed(server: FakeACPServer, sessionId: String, rest
   server.sendUpdate(sessionId: sessionId, update: late)
 }
 
+private func handleToolOutput(server: FakeACPServer, sessionId: String, rest: String) {
+  let (id, afterId) = splitHeadAndTail(rest)
+  let (rawOutput, afterOutput) = splitHeadAndTail(afterId)
+  let (text, terminal) = splitHeadAndTail(afterOutput)
+  guard !id.isEmpty else { return }
+  server.sendUpdate(
+    sessionId: sessionId,
+    update: [
+      "sessionUpdate": "tool_call", "toolCallId": id, "title": "read", "kind": "read",
+      "status": "in_progress",
+    ])
+  server.sendUpdate(
+    sessionId: sessionId,
+    update: [
+      "sessionUpdate": "tool_call_update", "toolCallId": id,
+      "_meta": ["terminal_output_delta": ["data": terminal]],
+    ])
+  var done: [String: Any] = [
+    "sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed",
+    "content": [["type": "content", "content": ["type": "text", "text": text]]],
+  ]
+  done["rawOutput"] = decodeJSONValue(rawOutput)
+  server.sendUpdate(sessionId: sessionId, update: done)
+}
+
 private func handlePermissionCustom(server: FakeACPServer, sessionId: String, rest: String) {
   let (optionsJSON, afterOptions) = splitHeadAndTail(rest)
   let (title, rawInput) = splitHeadAndTail(afterOptions)
@@ -83,8 +113,7 @@ private func handlePermissionCustom(server: FakeACPServer, sessionId: String, re
 }
 
 private func handlePermissionCancel(server: FakeACPServer, sessionId: String, rest: String) {
-  let (delayText, title) = splitHeadAndTail(rest)
-  let delay = Double(delayText).map { $0 / 1000 } ?? 0
+  let (readyPath, title) = splitHeadAndTail(rest)
   let response = server.sendClientRequest(
     method: "session/request_permission",
     params: [
@@ -99,7 +128,11 @@ private func handlePermissionCancel(server: FakeACPServer, sessionId: String, re
       ],
     ]
   ) { requestId in
-    DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+    DispatchQueue.global().async {
+      let deadline = Date().addingTimeInterval(10)
+      while !FileManager.default.fileExists(atPath: readyPath), Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.01)
+      }
       server.send([
         "jsonrpc": "2.0", "method": "$/cancel_request", "params": ["requestId": requestId],
       ])

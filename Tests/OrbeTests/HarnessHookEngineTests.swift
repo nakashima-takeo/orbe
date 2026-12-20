@@ -13,11 +13,10 @@ import XCTest
 final class HarnessHookEngineTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
 
-  private var recordDir: URL { TestScratch.caseDir.appendingPathComponent("events") }
+  var recordDir: URL { TestScratch.caseDir.appendingPathComponent("events") }
 
   /// 受け取った標準入力を 1 件 1 ファイルで記録するハンドラ。
-  private func recordingHooks(_ events: [HarnessHookEvent]) throws -> [HarnessExtensionRuntimeHook]
-  {
+  func recordingHooks(_ events: [HarnessHookEvent]) throws -> [HarnessExtensionRuntimeHook] {
     try FileManager.default.createDirectory(at: recordDir, withIntermediateDirectories: true)
     let script = TestScratch.caseDir.appendingPathComponent("record")
     try ExtensionCatalogFixture.executable(
@@ -29,8 +28,7 @@ final class HarnessHookEngineTests: OrbeTestCase {
     }
   }
 
-  private func permissionHook(_ name: String, _ body: String) throws -> HarnessExtensionRuntimeHook
-  {
+  func permissionHook(_ name: String, _ body: String) throws -> HarnessExtensionRuntimeHook {
     let script = TestScratch.caseDir.appendingPathComponent(name)
     try ExtensionCatalogFixture.executable(at: script, body)
     return HarnessExtensionRuntimeHook(
@@ -38,7 +36,7 @@ final class HarnessHookEngineTests: OrbeTestCase {
       pluginRootPath: TestScratch.caseDir.path, command: .absolutePath(script.path), args: [])
   }
 
-  private func recorded() -> [[String: HarnessJSONValue]] {
+  func recorded() -> [[String: HarnessJSONValue]] {
     let files = (try? FileManager.default.contentsOfDirectory(atPath: recordDir.path)) ?? []
     return files.compactMap { name in
       let data = FileManager.default.contents(
@@ -47,19 +45,19 @@ final class HarnessHookEngineTests: OrbeTestCase {
     }
   }
 
-  private func recorded(_ event: HarnessHookEvent) -> [[String: HarnessJSONValue]] {
+  func recorded(_ event: HarnessHookEvent) -> [[String: HarnessJSONValue]] {
     recorded().filter { $0["hook_event_name"] == .string(event.rawValue) }
   }
 
   /// 起動済みの記録がそろうのを待ち、遅れて届く発火が無いことも確かめる。
-  private func awaitRecorded(count: Int, _ message: String) {
+  func awaitRecorded(count: Int, _ message: String) {
     pumpMain(
       until: { self.recorded().filter { !$0.isEmpty }.count >= count }, timeout: Support.timeout,
       message)
     XCTAssertTrue(holds(for: 0.5) { self.recorded().count == count }, message)
   }
 
-  private func startHub(
+  func startHub(
     provider: StubHarnessContextProvider, runner: HarnessHookRunner,
     kind: HarnessAgentKind = .claude, approvalPolicy: HarnessApprovalPolicy = .auto
   ) throws -> HarnessHub {
@@ -94,6 +92,7 @@ final class HarnessHookEngineTests: OrbeTestCase {
     XCTAssertEqual(tools.first?["tool_name"], .string("run"))
     XCTAssertEqual(tools.first?["tool_input"], .object(["a": .int(1)]))
     XCTAssertEqual(tools.first?["tool_result"], .object(["out": .string("x")]))
+    XCTAssertNil(tools.first?["tool_output"], "表示用の内容が無ければ項目を省く")
     XCTAssertEqual(tools.last?["tool_result"], .null, "完了後に届いた rawOutput では発火し直さない")
     XCTAssertEqual(recorded(.stop).first?["is_root"], .bool(true))
 
@@ -234,7 +233,7 @@ final class HarnessHookEngineTests: OrbeTestCase {
     let hub = try startHub(provider: provider, runner: runner)
     defer { Support.shutdown(hub) }
 
-    hub.submitHuman("!permission-cancel 1000 gate")
+    hub.submitHuman("!permission-cancel \(ready) gate")
     Support.waitForOutcomes(in: hub, atLeast: 1)
 
     XCTAssertTrue(FileManager.default.fileExists(atPath: ready), "前提: 取消の時点でフックが実行中")

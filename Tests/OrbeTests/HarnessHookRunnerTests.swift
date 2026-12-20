@@ -11,27 +11,30 @@ import XCTest
 /// 終了後もフックの子が残る。フックがパッケージ外の作業ディレクトリや Orbe 内部の環境変数を受け取る。
 @MainActor
 final class HarnessHookRunnerTests: OrbeTestCase {
-  private typealias Support = HarnessEngineTestSupport
+  typealias Support = HarnessEngineTestSupport
 
-  private let context = HarnessHookSessionContext(
+  let context = HarnessHookSessionContext(
     conversationId: "C1", sessionId: "s1", cwd: "/tmp/work", kind: .claude, isRoot: true,
     role: nil)
 
-  private var root: URL { TestScratch.caseDir }
+  var root: URL { TestScratch.caseDir }
 
-  private func scratch(_ name: String) -> String {
+  func scratch(_ name: String) -> String {
     root.appendingPathComponent(name).path
   }
 
-  private func makeRunner(timeout: TimeInterval = 10) -> HarnessHookRunner {
+  func makeRunner(
+    timeout: TimeInterval = 10, logs: HookLogRecorder = HookLogRecorder()
+  ) -> HarnessHookRunner {
     var limits = HarnessHookRunner.Limits.standard
     limits.nonBlockingTimeout = timeout
     limits.permissionTimeout = timeout
-    return HarnessHookRunner(limits: limits, pathProvider: { "/usr/bin:/bin" })
+    return HarnessHookRunner(
+      limits: limits, pathProvider: { "/usr/bin:/bin" }, logSink: { logs.append($0) })
   }
 
   /// `body` を実行するハンドラ。
-  private func hook(
+  func hook(
     _ name: String, _ body: String, event: HarnessHookEvent = .permissionRequest
   ) throws -> HarnessExtensionRuntimeHook {
     let url = root.appendingPathComponent("hooks/\(name)")
@@ -41,7 +44,7 @@ final class HarnessHookRunnerTests: OrbeTestCase {
       command: .absolutePath(url.path), args: [])
   }
 
-  private func decide(_ decision: String) -> String {
+  func decide(_ decision: String) -> String {
     #"echo '{"decision": "\#(decision)", "reason": "r"}'"#
   }
 
@@ -53,7 +56,7 @@ final class HarnessHookRunnerTests: OrbeTestCase {
       options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)])
   }
 
-  private func evaluate(
+  func evaluate(
     _ hooks: [HarnessExtensionRuntimeHook], runner: HarnessHookRunner? = nil,
     token: HarnessHookRunner.CancellationToken = .init()
   ) throws -> HarnessHookPermissionEvaluation {
@@ -114,27 +117,41 @@ final class HarnessHookRunnerTests: OrbeTestCase {
       .decided(.delegate), "出力上限を超えた出力は、先頭が裁定として読めても採らない")
   }
 
-  func testNonBlockingRunsBeyondConcurrencyWaitAndBeyondQueueAreDropped() throws {
+  func testFrequentLaneWaitsAndDropsBeyondLimitsWithoutBlockingMilestones() throws {
     let started = root.appendingPathComponent("started")
     let release = scratch("release")
+    let milestone = scratch("milestone")
     try FileManager.default.createDirectory(at: started, withIntermediateDirectories: true)
     var limits = HarnessHookRunner.Limits.standard
-    limits.maxConcurrentNonBlocking = 1
-    limits.maxQueuedNonBlocking = 1
-    let runner = HarnessHookRunner(limits: limits, pathProvider: { "/usr/bin:/bin" })
+    limits.frequent = .init(maxConcurrent: 1, maxQueued: 1)
+    let logs = HookLogRecorder()
+    let runner = HarnessHookRunner(
+      limits: limits, pathProvider: { "/usr/bin:/bin" }, logSink: { logs.append($0) })
     let blocking = try hook(
       "blocking",
       """
       mktemp '\(started.path)/run.XXXXXX'
       while [ ! -e '\(release)' ]; do sleep 0.05; done
-      """, event: .stop)
+      """, event: .postToolUse)
     let count = { (try? FileManager.default.contentsOfDirectory(atPath: started.path).count) ?? 0 }
+    let tool = HarnessHookToolPayload(
+      toolUseId: "t1", toolName: "Bash", toolTitle: "ls", toolKind: nil, toolInput: nil)
 
     for _ in 0..<3 {
-      runner.emit(.stop, context: context, source: .fixed([blocking]))
+      runner.emit(
+        .postToolUse(tool, status: .completed, result: .init(raw: nil, output: nil)),
+        context: context, source: .fixed([blocking]))
     }
     pumpMain(until: { count() == 1 }, timeout: Support.timeout, "1 件目が起動する")
     XCTAssertTrue(holds(for: 0.5) { count() == 1 }, "並行上限を超えた分は先行の終了を待つ")
+    XCTAssertEqual(logs.lines, ["[harness-hook] PostToolUse: dropped: frequent queue is full"])
+
+    runner.emit(
+      .sessionEnd(reason: .closed), context: context,
+      source: .fixed([try hook("end", ": > '\(milestone)'", event: .sessionEnd)]))
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: milestone) }, timeout: Support.timeout,
+      "ツール完了の枠が埋まっていても節目のフックは起動する")
 
     FileManager.default.createFile(atPath: release, contents: nil)
     pumpMain(until: { !runner.hasActiveRuns }, timeout: Support.timeout, "保留分まで実行し終える")
@@ -221,9 +238,7 @@ final class HarnessHookRunnerTests: OrbeTestCase {
         conversationId: "C1", sessionId: "s2", cwd: "/tmp/work", kind: .codex, isRoot: false,
         role: "kit:worker"),
       source: .fixed([hook]))
-    pumpMain(
-      until: { FileManager.default.fileExists(atPath: output + ".env") },
-      timeout: Support.timeout, "ハンドラが記録を書き終える")
+    pumpMain(until: { !runner.hasActiveRuns }, timeout: Support.timeout, "ハンドラが記録を書き終える")
     Support.awaitMainVoid { await runner.cancelAllAndWait() }
 
     let json = try XCTUnwrap(

@@ -144,6 +144,91 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
       })
   }
 
+  /// `${PLUGIN_DATA}` は対応しないため、文字のまま渡さず定義ごと除外する。
+  func testPluginDataPlaceholderExcludesHandlersAndMCPServers() throws {
+    try Fixture.hooks(
+      in: home,
+      #"""
+      {"hooks": {"Stop": [
+        {"command": "ok"},
+        {"command": "${PLUGIN_DATA}/run"},
+        {"command": "ok", "args": ["--state-dir", "${PLUGIN_DATA}/policy"]}
+      ]}}
+      """#)
+    try Fixture.mcp(
+      in: home,
+      #"""
+      {"mcpServers": {
+        "ok": {"command": "node"},
+        "command": {"command": "${PLUGIN_DATA}/server"},
+        "args": {"command": "node", "args": ["${PLUGIN_DATA}"]},
+        "env": {"command": "node", "env": {"STATE": "${PLUGIN_ROOT}/${PLUGIN_DATA}"}}
+      }}
+      """#)
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+
+    let unsupported = [HarnessExtensionDiagnosticCode.unsupportedPlaceholder("${PLUGIN_DATA}")]
+    XCTAssertEqual(catalog.runtime.hooks.map(\.command), [.bareCommand("ok")])
+    XCTAssertEqual(
+      catalog.full.userStandalone.hooks.map { $0.handler.diagnostics.map(\.code) },
+      [[], unsupported, unsupported])
+    XCTAssertEqual(catalog.runtime.mcpServers.map(\.name), ["ok"])
+    let codes = Dictionary(
+      uniqueKeysWithValues: catalog.full.userStandalone.mcpServers.map {
+        ($0.server.name, $0.server.diagnostics.map(\.code))
+      })
+    for name in ["command", "args", "env"] {
+      XCTAssertEqual(codes[name], unsupported, name)
+    }
+  }
+
+  /// 解決成分の予算が尽きた時点で読み込みを打ち切り、手前のハンドラは残して、後続のハンドラと後続のイベントは読まない。
+  func testBudgetExhaustedMidManifestKeepsEarlierHandlers() throws {
+    try Fixture.executable(at: home.appendingPathComponent("bin/tool"))
+    let dotComponents = 2_000
+    let command = String(repeating: "./", count: dotComponents) + "bin/tool"
+    let count =
+      HarnessExtensionPackageReader.LayerBudget.maxResolutionSteps / (dotComponents + 2) + 1
+    XCTAssertLessThanOrEqual(count, HarnessHooksManifestParser.maxHandlersPerEvent)
+    let handlers = Array(repeating: "{\"command\": \"\(command)\"}", count: count)
+    try Fixture.hooks(
+      in: home,
+      """
+      {"hooks": {
+        "SessionEnd": [\(handlers.joined(separator: ","))],
+        "Stop": [{"command": "ok"}]
+      }}
+      """)
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+
+    let standalone = catalog.full.userStandalone
+    XCTAssertFalse(standalone.hooks.isEmpty, "予算が尽きる前のハンドラは残す")
+    XCTAssertLessThan(standalone.hooks.count, count)
+    XCTAssertEqual(catalog.runtime.hooks(for: .sessionEnd).count, standalone.hooks.count)
+    XCTAssertTrue(catalog.runtime.hooks(for: .stop).isEmpty, "後続のイベントは読まない")
+    XCTAssertTrue(standalone.hooksIncomplete)
+    XCTAssertEqual(standalone.diagnostics.map(\.diagnostic.code), [.layerReadLimitExceeded])
+    XCTAssertEqual(standalone.diagnostics.first?.section, .hooks)
+  }
+
+  func testHandlersBeyondPerEventLimitAreTruncatedAsIncomplete() throws {
+    let limit = HarnessHooksManifestParser.maxHandlersPerEvent
+    let handlers = Array(repeating: #"{"command": "ok"}"#, count: limit + 1)
+    try Fixture.hooks(in: home, "{\"hooks\": {\"Stop\": [\(handlers.joined(separator: ","))]}}")
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+
+    XCTAssertEqual(catalog.runtime.hooks(for: .stop).count, limit)
+    XCTAssertTrue(catalog.full.userStandalone.hooksIncomplete)
+    XCTAssertEqual(
+      catalog.full.userStandalone.diagnostics.map(\.diagnostic.code), [.entryLimitExceeded])
+  }
+
   func testBrokenTopLevelMarksSectionIncompleteWithoutHandlers() throws {
     try Fixture.hooks(in: home, #"{"Stop": [{"command": "ok"}]}"#)
 
