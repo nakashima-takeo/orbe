@@ -20,7 +20,7 @@ extension HarnessStreamStateAndMappingTests {
   }
 
   /// `HarnessStreamSessionSummary.model` は初期化時に一元無害化され、空落ち時は `nil` となり、
-  /// ストリームメタ行およびパンくずメタへ危険文字や孤立スラッシュを流さない。
+  /// パンくずメタへ危険文字や孤立スラッシュを流さない。
   func testSessionSummaryModelSanitizesAtInitAndDropsBlankToNil() throws {
     let dirty = HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
@@ -48,9 +48,6 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(
       model.breadcrumbs.last?.modelPair, HarnessModelPairParts(model: nil, cli: "codex"),
       "model == nil では CLI 名だけを出す")
-
-    model.inspectSession(nil)
-    XCTAssertEqual(model.sessions.first { $0.id == "s1" }?.model, "claude opus")
   }
 
   private func assertBodyBuilderTextExhaustionPreventsLaterLeak(

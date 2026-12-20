@@ -54,7 +54,7 @@ extension HarnessLiveStateTests {
   }
 
   /// 表示中セッションの思考中は 1 行目の更新だけ `liveActivity` へ追随し、2 行目以降の思考チャンクでは
-  /// 表示列（`displayedItems`）が更新されても `liveActivity` への変更通知が再発火しないことを守る。
+  /// 表示列（`displayedItems`）も `liveActivity` も再評価・通知されないことを守る。
   func testStreamModelDisplayedSessionThoughtExcerptUpdatesFirstLineOnly() throws {
     let dir = TestScratch.caseDir
     let gateLine1 = dir.appendingPathComponent("thought-line1").path
@@ -183,7 +183,7 @@ extension HarnessLiveStateTests {
     XCTAssertTrue(swapLive.get(), "ツール切替では liveActivity が更新通知される")
     XCTAssertFalse(swapItems.get(), "非表示子のツール切替で親の表示列に触れない")
     XCTAssertFalse(swapSessions.get(), "非表示子のツール切替で sessions を再代入しない")
-    XCTAssertFalse(swapCoarse.get(), "詳細だけの更新ではカード外枠・生成中キャレットの粗い真偽へ通知しない")
+    XCTAssertFalse(swapCoarse.get(), "詳細だけの更新ではコンポーザー上段進行中行・生成中キャレットの粗い真偽へ通知しない")
 
     // 3. 表示中セッションを s2 へ切り替えると .active へ即追随し、親復帰→完了で .hidden になる。
     stream.inspectSession("s2")

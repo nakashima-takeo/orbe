@@ -198,7 +198,7 @@ extension DesignSceneFixtures {
     )
   }
 
-  /// 初回送信直後の接続中（仮の発話カード・接続中のライブキャップ・停止ボタン）。
+  /// 初回送信直後の接続中（仮の発話カード・末尾進行中 1 行・停止ボタン）。
   static func harnessFreshConnectingModel() -> HarnessStreamModel {
     HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",

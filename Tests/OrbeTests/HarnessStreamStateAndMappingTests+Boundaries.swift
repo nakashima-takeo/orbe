@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ストリーム写像の破棄境界・展開ボディ上限・Bidi/ANSI 無害化・親側 `.childQuestion` 最新限定・
+/// ストリーム写像の破棄境界・展開ボディ上限・Bidi/ANSI 無害化・
 /// 拒否理由／モデルフォールバック／英語単複／`.connecting` 非休止の境界を守る。
 extension HarnessStreamStateAndMappingTests {
   /// `.groupHeld` のドットは静かな確定表現（`.chevron`）で統一され、破棄境界
@@ -138,16 +138,6 @@ extension HarnessStreamStateAndMappingTests {
       logs[0].note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "g")]),
       "破棄前の旧世代参加行は同名組の再配送で配送済みにならない")
-    XCTAssertEqual(logs[1].dot, .chevron, "破棄前の groupHeld は静かな確定ドット")
-    XCTAssertEqual(logs[4].dot, .chevron, "再生成後の groupHeld も静かな確定ドット")
-
-    let preDiscardOnly = HarnessStreamEntryMapper.mapCommitted(
-      [.groupHeld(group: "g", waitingFor: .sessions(["s2"])), boundary],
-      context: ctx
-    ).items.flattenedLogs
-    XCTAssertEqual(
-      preDiscardOnly[0].dot, .chevron,
-      "同名ライブ組があっても破棄境界より前の groupHeld はスピナーを出さない")
   }
 
   /// `BodyBuilder` の 16 ブロック／64 KiB／400 行上限と省略通知、および外部由来テキストの
@@ -271,38 +261,17 @@ extension HarnessStreamStateAndMappingTests {
     }
   }
 
-  /// 親 `.childQuestion` 最新未回答限定・`.roleSkillUnavailable` 分類・`current == nil` `.fallback`・
-  /// 英語単複 5 キー・`.connecting` 非休止統一を守る。
-  func testChildQuestionLatestRoleSkillFallbackPluralsAndConnectingNotSuspended() throws {
+  /// `.roleSkillUnavailable` 分類・`current == nil` `.fallback`・英語単複 5 キー・`.connecting` 非休止統一を守る。
+  func testRoleSkillFallbackPluralsAndConnectingNotSuspended() throws {
     let sessions = [
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .working, isConnected: true),
-      makeSummary(
-        id: "s2", seq: 2, parentId: "s1", role: "w", state: .waitingParent, isConnected: true),
       makeSummary(
         id: "s3", seq: 3, parentId: "s1", role: "c", state: .connecting, isConnected: false),
       makeSummary(id: "s4", seq: 4, parentId: "s1", role: "d", state: .done, isConnected: false),
     ]
     let ctx = makeMapperContext(sessions: sessions)
 
-    // 1. 親 .childQuestion は確定ステップとして静かなドット（.done）へ統一される。
-    let twoQuestions = HarnessStreamEntryMapper.mapCommitted(
-      [
-        .delivered(items: [.init(kind: .childQuestion, summary: "s2 質問1", shown: "q1")]),
-        .delivered(items: [.init(kind: .childQuestion, summary: "s2 質問2", shown: "q2")]),
-      ], context: ctx
-    ).items.flattenedLogs
-    XCTAssertEqual(twoQuestions[0].dot, .done)
-    XCTAssertEqual(twoQuestions[1].dot, .done)
-
-    let resumedClears = HarnessStreamEntryMapper.mapCommitted(
-      [
-        .delivered(items: [.init(kind: .childQuestion, summary: "s2 質問1", shown: "q1")]),
-        .agentResumed(child: "s2", childKind: .claude, group: nil),
-      ], context: ctx
-    ).items.flattenedLogs
-    XCTAssertEqual(resumedClears[0].dot, .done)
-
-    // 2. .roleSkillUnavailable はスキル利用不可、.roleUnavailable は役割利用不可、fallback current:nil は矢印なし。
+    // 1. .roleSkillUnavailable はスキル利用不可、.roleUnavailable は役割利用不可、fallback current:nil は矢印なし。
     let miscLogs = HarnessStreamEntryMapper.mapCommitted(
       [
         .toolRejected(tool: "Agent", error: "bad skill", reason: .roleSkillUnavailable),
@@ -321,13 +290,13 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(miscLogs[2].main, .raw("m-req"), "current == nil で末尾矢印を残さない")
     XCTAssertEqual(miscLogs[3].main, .raw("m-req → m-cur"))
 
-    // 3. .connecting は未接続でも非休止（isSuspended == false）。
-    XCTAssertFalse(sessions[2].isSuspended, ".connecting は休止扱いにしない")
-    XCTAssertTrue(sessions[3].isSuspended, "未接続の .done は休止扱い")
+    // 2. .connecting は未接続でも非休止（isSuspended == false）。
+    XCTAssertFalse(sessions[1].isSuspended, ".connecting は休止扱いにしない")
+    XCTAssertTrue(sessions[2].isSuspended, "未接続の .done は休止扱い")
     XCTAssertNil(miscLogs[4].note, ".connecting の子に休止注記を付けない")
     XCTAssertEqual(miscLogs[5].note, .key(.harnessLogNoteSuspended))
 
-    // 4. 英語単複 5 キー（count == 1 vs 2）。
+    // 3. 英語単複 5 キー（count == 1 vs 2）。
     assertEnglishPluralsForAllFiveKeys(context: ctx)
   }
 

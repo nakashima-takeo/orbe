@@ -23,9 +23,9 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// `HarnessTurnNavigator.nextTarget` の全境界（0 ターン・メタ行上・起点上・ターン途中・
+  /// `HarnessTurnNavigator.nextTarget` の全境界（0 ターン・ターン前項目上・起点上・ターン途中・
   /// 連続打鍵クランプ・未描画フォールバック）を守る。
-  func testTurnNavigatorCoversZeroTurnsMetaHeaderAnchorMidTurnRapidClampAndUnrendered() {
+  func testTurnNavigatorCoversZeroTurnsPreTurnItemAnchorMidTurnRapidClampAndUnrendered() {
     XCTAssertNil(
       HarnessTurnNavigator.nextTarget(
         direction: .previous, turnAnchorIDs: [], topVisibleItem: nil, lastJumpedIndex: nil))
@@ -35,15 +35,16 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
 
     let anchors = ["t0", "t1", "t2"]
 
-    // メタ行上（turnIndex == nil）は前後とも先頭ターン 0 へ着地。
-    let metaTop = HarnessTurnNavigator.VisibleItem(turnIndex: nil, isTurnAnchor: false)
+    // ターン前項目上（turnIndex == nil）は前後とも先頭ターン 0 へ着地。
+    let preTurnTop = HarnessTurnNavigator.VisibleItem(turnIndex: nil, isTurnAnchor: false)
     XCTAssertEqual(
       HarnessTurnNavigator.nextTarget(
-        direction: .previous, turnAnchorIDs: anchors, topVisibleItem: metaTop, lastJumpedIndex: nil
+        direction: .previous, turnAnchorIDs: anchors, topVisibleItem: preTurnTop,
+        lastJumpedIndex: nil
       ), .init(index: 0, id: "t0"))
     XCTAssertEqual(
       HarnessTurnNavigator.nextTarget(
-        direction: .next, turnAnchorIDs: anchors, topVisibleItem: metaTop, lastJumpedIndex: nil),
+        direction: .next, turnAnchorIDs: anchors, topVisibleItem: preTurnTop, lastJumpedIndex: nil),
       .init(index: 0, id: "t0"))
 
     // ターン起点上（isTurnAnchor == true）は前後 ±1 と端クランプ。
