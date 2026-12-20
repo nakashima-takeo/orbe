@@ -102,6 +102,61 @@ extension HarnessWindowFocusAndRoutingTests {
       env: env, advanceClock: { clock += $0 })
   }
 
+  /// 展開済みの「その他（自由入力）」欄へ直接フォーカスが移った場合（マウスクリック相当）も、
+  /// 空かつ非変換の最小入力欄を自動で畳み、下書きあり・IME 変換中は畳まない。
+  func testDirectDockOtherFocusCollapsesEmptyMinimalComposerAndKeepsDraftOrComposition() throws {
+    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let (wc, window, _, body, stream, hub) = (
+      env.wc, env.window, env.tab, env.body, env.stream, env.hub
+    )
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let askLine = try Support.toolLine(
+      "AskUserQuestion",
+      [
+        "questions": [
+          [
+            "question": "自由入力", "header": "問", "multiSelect": false,
+            "options": [["label": "A", "description": ""]],
+          ]
+        ]
+      ])
+    hub.submitHuman(askLine)
+    pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
+    stream.inquiryDock.selectSingleOption(at: 1, focusOtherIfSelected: false)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream.focusCoordinator.dockOtherTextView?.window != nil
+      },
+      timeout: Support.timeout)
+    let dockOther = try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
+
+    // 対照 1: 下書きあり最小入力欄から展開済みその他欄へ直接移っても畳まない。
+    try expandMinimalComposer(text: "残す下書き", stream: stream, window: window)
+    window.makeFirstResponder(dockOther)
+    XCTAssertTrue(stream.showsComposerInput, "下書きありでは直接 .dockOther 遷移でも畳まない")
+    XCTAssertEqual(stream.composer.draft, "残す下書き")
+
+    // 対照 2: IME 変換中の空最小入力欄から直接移っても畳まない。
+    try expandMinimalComposer(text: "", stream: stream, window: window)
+    stream.composer.setComposing(true)
+    window.makeFirstResponder(dockOther)
+    XCTAssertTrue(stream.showsComposerInput, "IME 変換中は直接 .dockOther 遷移でも畳まない")
+    stream.composer.setComposing(false)
+
+    // 空かつ非変換の最小入力欄から展開済みその他欄へ直接移ると自動で畳まれ、焦点と ownsKeyRouting を保つ。
+    try expandMinimalComposer(text: "", stream: stream, window: window)
+    window.makeFirstResponder(dockOther)
+    XCTAssertFalse(stream.showsComposerInput, "展開済みその他欄への直接遷移で空の最小入力欄を畳む")
+    flush(window)
+    XCTAssertNil(stream.focusCoordinator.composerTextView, "折りたたみ後に最小入力欄がアンマウントされる")
+    XCTAssertTrue(window.firstResponder === dockOther, "アンマウント後もその他欄の焦点を保つ")
+    XCTAssertTrue(body.hostView.ownsKeyRouting)
+  }
+
   // MARK: - Helpers
 
   private func verifyPendingDockMountSecondGuardAbortsOnSelection() throws {
@@ -194,7 +249,7 @@ extension HarnessWindowFocusAndRoutingTests {
     env: LiveHarnessWindow,
     advanceClock: (TimeInterval) -> Void
   ) throws {
-    let (window, body, stream, hub) = (env.window, env.body, env.stream, env.hub)
+    let (window, stream, hub) = (env.window, env.stream, env.hub)
     let askLine = try Support.toolLine(
       "AskUserQuestion",
       [
@@ -215,6 +270,7 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout)
 
     // 1. 対照: 下書きあり最小入力欄では JSON トグル・発生元遷移しても畳まない。
+    let dock = try awaitMountedDockFocus(stream: stream, window: window)
     stream.inquiryDock.selectInquiry(forSession: p1.sessionId)
     let p1Id = try XCTUnwrap(stream.inquiryDock.activeInquiryId)
     try expandMinimalComposer(text: "残す下書き", stream: stream, window: window)
@@ -223,35 +279,39 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(stream.showsComposerInput, "下書きがある間は確認カード操作で最小入力欄を畳まない")
     XCTAssertEqual(stream.composer.draft, "残す下書き")
 
-    // 2. 空・非変換の最小入力欄: JSON トグル・発生元遷移・許可クリック送信・質問主ボタン最終送信で畳まれる。
+    // 2. 空・非変換の最小入力欄: JSON トグル・発生元遷移・許可クリック・質問主ボタンで同期退避しつつ畳まれる。
     try expandMinimalComposer(text: "", stream: stream, window: window)
     stream.inquiryDock.togglePermissionRawInput()
-    XCTAssertFalse(stream.showsComposerInput, "JSON トグルで空の最小入力欄を畳む")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    assertSynchronouslyEvacuatedToDock(
+      env: env, dock: dock, verifyUnmount: true,
+      "JSON トグルで空の最小入力欄を同期退避して畳む")
 
     stream.inspectSession(nil)
     try expandMinimalComposer(text: "", stream: stream, window: window)
     stream.inquiryDock.openSourceSession(p1.sessionId)
-    XCTAssertFalse(stream.showsComposerInput, "発生元遷移で空の最小入力欄を畳む")
     XCTAssertEqual(stream.activeDisplayedSessionId, p1.sessionId)
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    assertSynchronouslyEvacuatedToDock(
+      env: env, dock: dock, verifyUnmount: true,
+      "発生元遷移で空の最小入力欄を同期退避して畳む")
 
     advanceClock(0.50)
     try expandMinimalComposer(text: "", stream: stream, window: window)
     stream.inquiryDock.submitPermissionFromClick(inquiryId: p1Id, optionId: "allow")
-    XCTAssertFalse(stream.showsComposerInput, "許可ボタンクリック送信で空の最小入力欄を畳む")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    assertSynchronouslyEvacuatedToDock(
+      env: env, dock: dock, verifyUnmount: false,
+      "許可ボタンクリック送信で空の最小入力欄を同期退避して畳む")
     pumpMain(until: { stream.inquiries.count == 2 }, timeout: Support.timeout)
 
-    // 質問主ボタンの最終送信でも空の最小入力欄を畳み、残る 2 件目で確認カード単体を保つ。
+    // 質問主ボタンの最終送信でも空の最小入力欄を同期退避して畳み、残る 2 件目で確認カード単体を保つ。
     stream.inquiryDock.selectInquiry(forSession: "s1")
     let qId = try XCTUnwrap(stream.inquiryDock.activeInquiryId)
     XCTAssertTrue(stream.inquiryDock.activeInquiry?.isPermission == false)
     advanceClock(0.50)
     try expandMinimalComposer(text: "", stream: stream, window: window)
     stream.inquiryDock.triggerPrimaryQuestionButton(inquiryId: qId)
-    XCTAssertFalse(stream.showsComposerInput, "質問主ボタンの最終送信で空の最小入力欄を畳む")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    assertSynchronouslyEvacuatedToDock(
+      env: env, dock: dock, verifyUnmount: false,
+      "質問主ボタンの最終送信で空の最小入力欄を同期退避して畳む")
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
   }
 
@@ -259,15 +319,35 @@ extension HarnessWindowFocusAndRoutingTests {
     env: LiveHarnessWindow,
     advanceClock: (TimeInterval) -> Void
   ) throws {
-    let (window, body, stream, hub) = (env.window, env.body, env.stream, env.hub)
+    let (window, stream, hub) = (env.window, env.stream, env.hub)
+    let dock = try awaitMountedDockFocus(stream: stream, window: window)
     let remaining = try XCTUnwrap(stream.inquiryDock.activeInquiry)
     XCTAssertTrue(remaining.isPermission)
     advanceClock(0.50)
     try expandMinimalComposer(text: "", stream: stream, window: window)
     stream.inquiryDock.elevateToNoConfirmationFromClick(inquiryId: remaining.id)
-    XCTAssertFalse(stream.showsComposerInput, "以降すべて自動許可リンクで空の最小入力欄を畳む")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    assertSynchronouslyEvacuatedToDock(
+      env: env, dock: dock, verifyUnmount: false,
+      "以降すべて自動許可リンクで空の最小入力欄を同期退避して畳む")
     pumpMain(until: { hub.inquiries.isEmpty }, timeout: Support.timeout)
+  }
+
+  private func assertSynchronouslyEvacuatedToDock(
+    env: LiveHarnessWindow,
+    dock: HarnessInquiryFocusView,
+    verifyUnmount: Bool,
+    _ label: String
+  ) {
+    let (window, body, stream) = (env.window, env.body, env.stream)
+    XCTAssertFalse(stream.showsComposerInput, label)
+    XCTAssertTrue(window.firstResponder === dock, "\(label): 直後に確認カード本体へ同期退避する")
+    XCTAssertTrue(body.hostView.ownsKeyRouting, label)
+    if verifyUnmount {
+      flush(window)
+      XCTAssertNil(stream.focusCoordinator.composerTextView, "\(label): flush 後に最小入力欄がアンマウントされる")
+      XCTAssertTrue(window.firstResponder === dock, "\(label): アンマウント後も確認カード本体に焦点が残る")
+      XCTAssertTrue(body.hostView.ownsKeyRouting, "\(label): アンマウント後も ownsKeyRouting を維持する")
+    }
   }
 
   private func expandMinimalComposer(

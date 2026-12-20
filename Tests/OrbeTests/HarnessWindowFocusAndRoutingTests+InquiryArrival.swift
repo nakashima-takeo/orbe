@@ -29,6 +29,8 @@ extension HarnessWindowFocusAndRoutingTests {
       env: env, advanceClock: { clock += $0 })
     try verifyEmptyResidualAutoFocusAndDockStayOptionClick(
       env: env, advanceClock: { clock += $0 })
+    try verifyDockGuardCtrlCAndHostOtherTabTransitions(
+      env: env, advanceClock: { clock += $0 })
   }
 
   /// ツールバー由来 3 種ポップオーバー（承認ポリシー・モデル・セッション）は確認到着で自動閉鎖され確認待ち中は
@@ -151,6 +153,56 @@ extension HarnessWindowFocusAndRoutingTests {
       "クリック選択した 2 番目の選択肢がそのまま送信される")
   }
 
+  /// `.dock` 着地直後の 350ms ガード有効中でも `⌃C` は即座に会話を一括中断し、
+  /// 非確認待ちの `.host`/`.other` → `Tab` で入力欄へ、確認待ち中の選択保護 `.other`/`.host` → `Tab` で確認カードへ移る。
+  private func verifyDockGuardCtrlCAndHostOtherTabTransitions(
+    env: LiveHarnessWindow,
+    advanceClock: (TimeInterval) -> Void
+  ) throws {
+    let (window, body, stream, hub) = (env.window, env.body, env.stream, env.hub)
+    let composer = try awaitComposerLanding(
+      stream: stream, window: window, "次シナリオ前に入力欄へ復帰する")
+    let otherView = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
+    body.hostView.addSubview(otherView)
+    defer { otherView.removeFromSuperview() }
+
+    // 1. 非確認待ちの .host / .other から Tab 1 打で入力欄へ移る。
+    window.makeFirstResponder(body.hostView)
+    deliverKeyDown(NSEvent.key("\t", []), to: window)
+    XCTAssertTrue(window.firstResponder === composer, "非確認待ちの .host から Tab 1 打で入力欄へ移る")
+    window.makeFirstResponder(otherView)
+    deliverKeyDown(NSEvent.key("\t", []), to: window)
+    XCTAssertTrue(window.firstResponder === composer, "非確認待ちの .other から Tab 1 打で入力欄へ移る")
+
+    // 2. 選択保護中の .other（確認待ち）および .host から Tab 1 打で確認カード本体へ移る。
+    otherView.string = "keep selection"
+    otherView.setSelectedRange(NSRange(location: 0, length: 4))
+    window.makeFirstResponder(otherView)
+    hub.submitHuman("!permission guard-ctrlc-and-tab")
+    let perm = try Support.waitForPermission(
+      in: hub, title: "guard-ctrlc-and-tab", sessionId: "s1")
+    let dock = try awaitMountedDockFocus(stream: stream, window: window)
+    nextTurn()
+    XCTAssertTrue(window.firstResponder === otherView, "前提: 選択保護で .other に留まる")
+
+    deliverKeyDown(NSEvent.key("\t", []), to: window)
+    XCTAssertTrue(window.firstResponder === dock, "選択保護中の .other から Tab 1 打で確認カード本体へ移る")
+    window.makeFirstResponder(body.hostView)
+    deliverKeyDown(NSEvent.key("\t", []), to: window)
+    XCTAssertTrue(window.firstResponder === dock, "確認待ち中の .host から Tab 1 打で確認カード本体へ移る")
+
+    // 3. .dock 着地直後の 350ms ガード有効中（Enter/Esc 抑止中）でも ⌃C は即座に会話を一括中断する。
+    advanceClock(0.10)
+    deliverKeyDown(NSEvent.key("\r", []), to: window)
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    XCTAssertTrue(
+      hub.inquiries.contains { $0.id == perm.id }, "前提: 350ms ガード中で Enter/Esc は抑止される")
+    deliverKeyDown(NSEvent.key("c", .control), to: window)
+    pumpMain(
+      until: { hub.inquiries.isEmpty && !hub.hasRunningTurn },
+      timeout: Support.timeout, ".dock 350ms ガード有効中でも ⌃C は即座に会話を一括中断する")
+  }
+
   private func verifyOverlayTabAndUsageFocusRestoreAndSuppression(
     env: LiveHarnessWindow,
     inquiryId: String,
@@ -183,7 +235,9 @@ extension HarnessWindowFocusAndRoutingTests {
       "別タブ復帰直後の Enter は .none → .dock 進入の 350ms ガードで抑止される")
 
     // 確認待ち中は実 performKeyEquivalent の ⌘M・ツールバー系 3 種を抑止する。
-    _ = window.performKeyEquivalent(with: NSEvent.key("m", .command))
+    XCTAssertTrue(
+      window.performKeyEquivalent(with: NSEvent.key("m", .command)),
+      "確認待ち中も実 performKeyEquivalent 経由の ⌘M を消費する")
     XCTAssertEqual(wc.model.overlay, .none, "確認待ち中は実 performKeyEquivalent 経由の ⌘M を抑止する")
     wc.showHarnessModelPalette(for: harnessTab)
     wc.showHarnessApprovalPolicyPalette(for: harnessTab)

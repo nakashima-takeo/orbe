@@ -60,7 +60,7 @@ extension HarnessWindowFocusAndRoutingTests {
       "未対応キーが選択状態を変えない")
     XCTAssertEqual(views.composer.string, "", "未対応キーが入力欄へ漏れない")
 
-    // 2. dockOther の Esc → dock へ復帰し、直後 350ms の Esc 連打では中断しない。
+    // 2. 到着時ガードを期限切れにしたうえで dockOther の Esc → dock へ復帰し、再起動した 350ms ガードが Esc 連打を抑止する。
     stream.inquiryDock.selectSingleOption(at: 2, focusOtherIfSelected: false)
     pumpMain(
       until: {
@@ -69,6 +69,7 @@ extension HarnessWindowFocusAndRoutingTests {
       },
       timeout: Support.timeout)
     let otherView = try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
+    clock += 0.5
     window.makeFirstResponder(otherView)
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
     XCTAssertTrue(window.firstResponder === views.dock, "dockOther の Esc で dock へ復帰")
@@ -97,9 +98,12 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === composer, "確認待ち中の最小入力欄での Esc は無動作")
     XCTAssertEqual(hub.inquiries.count, 1)
 
+    advanceClock(0.5)
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === dock, "下書きあり最小入力欄から Tab で確認カードへ移る")
     XCTAssertTrue(stream.showsComposerInput, "下書きありでは入力欄を畳まない")
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    XCTAssertEqual(hub.inquiries.count, 1, ".composer → .dock 進入直後 350ms の Esc はガードで抑止する")
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === composer, "1 件・最小入力欄表示中の dock Tab で入力欄へ戻る")
     deliverKeyDown(NSEvent.key("\t", []), to: window)
@@ -108,11 +112,14 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === composer, "1 件・最小入力欄表示中の dock ⇧Tab で入力欄へ戻る")
     XCTAssertEqual(stream.composer.draft, "次の指示", "往復で下書きを失わない")
 
-    // 空かつ非変換で Tab 離脱すると最小入力欄が畳まれ、確認カード単体での 1 件 Tab / ⇧Tab は無動作。
+    // 空かつ非変換で Tab 離脱すると最小入力欄が畳まれ、350ms ガードが再起動し、確認カード単体での 1 件 Tab / ⇧Tab は無動作。
     stream.composer.updateDraftFromUser("")
+    advanceClock(0.5)
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === dock)
     XCTAssertFalse(stream.showsComposerInput, "空の最小入力欄から Tab で畳んで確認カードへ移る")
+    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    XCTAssertEqual(hub.inquiries.count, 1, "空最小入力欄の折りたたみ Tab 直後 350ms の Esc もガードで抑止する")
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === dock, "確認カード単体・1 件時の Tab は無動作")
     XCTAssertFalse(stream.showsComposerInput)
