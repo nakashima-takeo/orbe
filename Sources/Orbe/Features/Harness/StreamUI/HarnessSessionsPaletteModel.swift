@@ -77,7 +77,7 @@ final class HarnessSessionsPaletteModel {
   }
 
   private static func isRootSession(_ summary: HarnessStreamSessionSummary) -> Bool {
-    summary.id == "s1" || summary.parentId == nil
+    summary.id == "s1"
   }
 
   /// `s1` を根とした DFS 先行順（同一親の兄弟は `seq` 昇順、親不在の孤立ノードは末尾へ `seq` 昇順、

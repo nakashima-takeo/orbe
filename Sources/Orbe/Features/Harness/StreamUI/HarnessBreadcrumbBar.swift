@@ -29,6 +29,18 @@ struct HarnessBreadcrumbBar: View {
       tail: Array(crumbs.suffix(tailCount)))
   }
 
+  /// 畳んだ祖先メニュー内の表示タイトル列。畳んだ祖先内で表示名が重複するときだけ `(<id>)` を添える。
+  static func hiddenMenuTitles(
+    _ crumbs: [HarnessBreadcrumbCrumb],
+    localization: LocalizationStore
+  ) -> [String] {
+    let resolvedLabels = crumbs.map { $0.label.resolve(with: localization) }
+    let labelCounts = Dictionary(grouping: resolvedLabels, by: { $0 }).mapValues(\.count)
+    return zip(crumbs, resolvedLabels).map { crumb, label in
+      (labelCounts[label] ?? 0) >= 2 ? "\(label) (\(crumb.id))" : label
+    }
+  }
+
   var body: some View {
     barContent
       .frame(maxWidth: Theme.Layout.harnessStreamMaxWidth, alignment: .leading)
@@ -174,11 +186,9 @@ private struct HarnessBreadcrumbHiddenMenu: View {
   @State private var isHovered = false
 
   var body: some View {
-    let resolvedLabels = crumbs.map { $0.label.resolve(with: localization) }
-    let labelCounts = Dictionary(grouping: resolvedLabels, by: { $0 }).mapValues(\.count)
+    let titles = HarnessBreadcrumbBar.hiddenMenuTitles(crumbs, localization: localization)
     Menu {
-      ForEach(Array(zip(crumbs, resolvedLabels)), id: \.0.id) { crumb, label in
-        let title = (labelCounts[label] ?? 0) >= 2 ? "\(label) (\(crumb.id))" : label
+      ForEach(Array(zip(crumbs, titles)), id: \.0.id) { crumb, title in
         Button {
           onSelect(crumb.targetSessionId)
         } label: {

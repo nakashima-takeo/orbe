@@ -259,7 +259,7 @@ extension HarnessStreamModel {
     chain.reverse()
     var result = chain.enumerated().map { idx, node in
       let isCurrent = idx == chain.count - 1
-      let isRoot = node.id == rootSessionId || node.parentId == nil
+      let isRoot = node.id == rootSessionId
       let label: HarnessDisplayText =
         isRoot ? .key(.harnessBreadcrumbRootLabel) : .raw(node.role ?? node.id)
       return HarnessBreadcrumbCrumb(

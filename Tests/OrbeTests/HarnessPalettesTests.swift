@@ -206,7 +206,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
   }
 
   /// 一覧内の非ルート同一役割が 2 件以上のときだけ識別用 ID を添え、単独役割・役割なし・ルートには添えない。
-  /// `parentId == nil` のルート行は ID が `s1` 以外でも `isRoot == true` となり、選択時に `nil` を渡す。
+  /// ルート判定は `id == "s1"` に一貫させ、`parentId == nil` でも `id != "s1"` の孤立ノードは非ルートとして扱う。
   func testSessionsPaletteDuplicateRoleDisambiguationAndRootSelectionContract() {
     func summary(
       _ id: String, seq: Int, parent: String?, role: String? = nil
@@ -216,26 +216,31 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
         model: "claude-opus-4-7", state: .idle, isConnected: false)
     }
     let sessions = [
-      summary("root-alt", seq: 1, parent: nil, role: "reviewer"),
-      summary("s2", seq: 2, parent: "root-alt", role: "reviewer"),
-      summary("s3", seq: 3, parent: "root-alt", role: "reviewer"),
-      summary("s4", seq: 4, parent: "root-alt", role: "plan"),
-      summary("s5", seq: 5, parent: "root-alt", role: nil),
-      summary("s6", seq: 6, parent: "root-alt", role: nil),
+      summary("s1", seq: 1, parent: nil, role: "plan"),
+      summary("s2", seq: 2, parent: "s1", role: "reviewer"),
+      summary("s3", seq: 3, parent: "s1", role: "reviewer"),
+      summary("s4", seq: 4, parent: "s1", role: "plan"),
+      summary("s5", seq: 5, parent: "s1", role: nil),
+      summary("s6", seq: 6, parent: "s1", role: nil),
+      summary("root-alt", seq: 7, parent: nil, role: "orphan"),
     ]
     let palette = HarnessSessionsPaletteModel(
       workspaceId: UUID(), tabId: 1,
       snapshot: .init(sessions: sessions, inquiries: [], activeSessionId: "s2"))
 
-    XCTAssertEqual(palette.rows.map(\.isRoot), [true, false, false, false, false, false])
     XCTAssertEqual(
-      palette.rows.map(\.disambiguationId), [nil, "s2", "s3", nil, nil, nil],
+      palette.rows.map(\.isRoot), [true, false, false, false, false, false, false])
+    XCTAssertEqual(
+      palette.rows.map(\.disambiguationId), [nil, "s2", "s3", nil, nil, nil, nil],
       "非ルートで 2 件以上重複する役割だけに ID を添え、ルートの role や役割なし子は対象外")
 
     var selectedTargets: [String?] = []
     palette.onSelectSession = { selectedTargets.append($0) }
+    palette.tap("s1")
     palette.tap("root-alt")
-    XCTAssertEqual(selectedTargets, [nil], "isRoot な行の選択は親復帰の nil を渡す")
+    XCTAssertEqual(
+      selectedTargets, [nil, "root-alt"],
+      "s1 のみ親復帰の nil を渡し、非 s1 の孤立ノードは自身の ID を渡す")
   }
 
   private func verifySessionsPaletteLiveUpdateClampAndActivate(
