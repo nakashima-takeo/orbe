@@ -28,7 +28,7 @@ extension HarnessFocusCoordinator {
       && !context.showsComposerInput
       && context.isComposerDraftEmpty
       && !context.isComposerComposing
-      && !Self.hasActiveTextSelection(context.window?.firstResponder)
+      && !context.hasActiveHarnessTextSelection
     guard canLand else {
       clearPendingAutoDockLanding()
       return .aborted
@@ -97,6 +97,12 @@ extension HarnessFocusCoordinator {
     return false
   }
 
+  /// ハーネス面内に非空のテキスト選択が存在するか判定する（面外の改名欄・ポップオーバー・エディター等の選択を除外する）。
+  static func hasActiveHarnessTextSelection(in hostView: HarnessTabHostView?) -> Bool {
+    guard let hostView, hostView.focusIsInside else { return false }
+    return hasActiveTextSelection(hostView.window?.firstResponder)
+  }
+
   /// イベント起点のテキスト選択判定（ウィンドウ不在の単体テスト経路では登録済み入力欄へフォールバックする）。
   func hasActiveTextSelection(
     for event: NSEvent?,
@@ -137,7 +143,7 @@ extension HarnessFocusCoordinator {
       return prepareComposerForFocus(composer)
     }
     if context.hasActiveInquiry, !context.showsComposerInput,
-      !Self.hasActiveTextSelection(context.window?.firstResponder),
+      !context.hasActiveHarnessTextSelection,
       let dock = dockFocusView, dock.window != nil
     {
       return dock

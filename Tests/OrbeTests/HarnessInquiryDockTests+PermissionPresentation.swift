@@ -275,6 +275,8 @@ extension HarnessInquiryDockTests {
       body.detachForClose()
       Support.shutdown(hub)
     }
+    var clock: TimeInterval = 5_000
+    stream.inquiryDock.monotonicNow = { clock }
     hub.submitHuman("start-empty-options")
     pumpMain(
       until: { stream.inquiryDock.activeInquiry?.isPermission == true }, timeout: Support.timeout)
@@ -284,6 +286,7 @@ extension HarnessInquiryDockTests {
       window.onFirstResponderChange = nil
       window.contentView = nil
     }
+    clock += 0.5
     let interruptTitle = L10n.string(.harnessInquiryInterrupt, .ja)
     let interruptButton = try XCTUnwrap(
       findButton(titled: interruptTitle, in: try accessibilityNodes(in: window)),

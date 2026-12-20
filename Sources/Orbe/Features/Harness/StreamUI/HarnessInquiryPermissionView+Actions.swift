@@ -21,25 +21,45 @@ struct HarnessInquiryPermissionActionsView: View {
     } else {
       let isPolicyBusy = model.isApprovalPolicyBusy
       let isDockActive = stream.focusCoordinator.activeFocus == .dock
-      HStack(alignment: .center, spacing: Theme.Space.step) {
-        TaskPaletteWrapLayout(spacing: Theme.Space.note, lineSpacing: Theme.Space.note) {
-          ForEach(options.indices, id: \.self) { idx in
-            permissionOptionButton(
-              index: idx,
-              option: options[idx],
-              isKeyboardSelected: isDockActive && selectedButtonIndex == idx,
-              isPolicyBusy: isPolicyBusy
-            )
+      let showsElevateLink = stream.isLive && stream.approvalPolicy != .never
+      Group {
+        if showsElevateLink {
+          ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: Theme.Space.step) {
+              optionButtonsWrap(isDockActive: isDockActive, isPolicyBusy: isPolicyBusy)
+                .frame(maxWidth: .infinity, alignment: .leading)
+              elevateToNeverLink(isPolicyBusy: isPolicyBusy)
+                .fixedSize()
+            }
+            VStack(alignment: .leading, spacing: Theme.Space.note) {
+              optionButtonsWrap(isDockActive: isDockActive, isPolicyBusy: isPolicyBusy)
+                .frame(maxWidth: .infinity, alignment: .leading)
+              HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                elevateToNeverLink(isPolicyBusy: isPolicyBusy)
+                  .fixedSize()
+              }
+            }
           }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-
-        if stream.isLive, stream.approvalPolicy != .never {
-          elevateToNeverLink(isPolicyBusy: isPolicyBusy)
-            .fixedSize()
+        } else {
+          optionButtonsWrap(isDockActive: isDockActive, isPolicyBusy: isPolicyBusy)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
       .padding(.top, Theme.Space.hair)
+    }
+  }
+
+  private func optionButtonsWrap(isDockActive: Bool, isPolicyBusy: Bool) -> some View {
+    TaskPaletteWrapLayout(spacing: Theme.Space.note, lineSpacing: Theme.Space.note) {
+      ForEach(options.indices, id: \.self) { idx in
+        permissionOptionButton(
+          index: idx,
+          option: options[idx],
+          isKeyboardSelected: isDockActive && selectedButtonIndex == idx,
+          isPolicyBusy: isPolicyBusy
+        )
+      }
     }
   }
 
@@ -50,7 +70,7 @@ struct HarnessInquiryPermissionActionsView: View {
         .foregroundStyle(Color.theme.textMuted)
         .fixedSize(horizontal: false, vertical: true)
       Button {
-        stream.interruptConversation()
+        model.interruptFromClick(inquiryId: inquiryId)
       } label: {
         Text(localization.string(.harnessInquiryInterrupt))
           .font(Font.theme.harnessButton)

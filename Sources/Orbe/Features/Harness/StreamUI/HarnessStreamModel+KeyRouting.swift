@@ -126,7 +126,7 @@ extension HarnessStreamModel {
       if composer.isSlashPopupOpen {
         composer.completeSlashSelection(via: .tab)
       } else if hasActiveInquiry {
-        leaveComposerTowardInquiry()
+        focusInquiryDock()
       }
       return true
     case .dock:
@@ -150,10 +150,5 @@ extension HarnessStreamModel {
       }
       return true
     }
-  }
-
-  /// 確認待ち中に最小入力欄から確認カードへ戻る。下書きが空かつ非変換なら畳み、下書きがあれば展開を保つ。
-  private func leaveComposerTowardInquiry() {
-    focusInquiryDock()
   }
 }

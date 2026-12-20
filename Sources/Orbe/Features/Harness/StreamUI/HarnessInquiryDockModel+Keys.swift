@@ -253,10 +253,20 @@ extension HarnessInquiryDockModel {
     return true
   }
 
-  func triggerPrimaryQuestionButton() {
-    guard let inquiry = activeInquiry, case .question(let questions) = inquiry.kind else { return }
+  func triggerPrimaryQuestionButton(inquiryId: String) {
+    guard !isConfirmGuardActive else { return }
+    guard let inquiry = activeInquiry, inquiry.id == inquiryId,
+      case .question(let questions) = inquiry.kind
+    else { return }
     stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
     advanceOrSubmitQuestion(inquiryId: inquiry.id, questions: questions)
+  }
+
+  /// 確認カード内の「中断」ボタン（質問常設・許可 0 件時）クリック口（350ms 誤操作保護・ID 錨一致照合）。
+  func interruptFromClick(inquiryId: String) {
+    guard !isConfirmGuardActive else { return }
+    guard let inquiry = activeInquiry, inquiry.id == inquiryId else { return }
+    stream?.interruptConversation()
   }
 
   func openSourceSession(_ sessionId: String) {

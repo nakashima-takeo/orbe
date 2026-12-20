@@ -105,6 +105,7 @@ extension WindowController {
     case .board: board.focus()
     case .empty: window.makeFirstResponder(nil)
     }
+    syncActiveHarnessFocus(firstResponder: window.firstResponder)
   }
 
 }

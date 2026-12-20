@@ -80,8 +80,13 @@ struct TaskPaletteWrapLayout: Layout {
   private func lines(_ subviews: Subviews, width: CGFloat) -> [Line] {
     var lines: [Line] = []
     var line = Line()
+    let maxLineWidth = max(0, width)
     for (index, subview) in subviews.enumerated() {
-      let size = subview.sizeThatFits(.unspecified)
+      var size = subview.sizeThatFits(.unspecified)
+      if width.isFinite, size.width > maxLineWidth {
+        let clamped = subview.sizeThatFits(ProposedViewSize(width: maxLineWidth, height: nil))
+        size = CGSize(width: min(clamped.width, maxLineWidth), height: clamped.height)
+      }
       let added = line.items.isEmpty ? size.width : line.width + spacing + size.width
       if !line.items.isEmpty, added > width {
         lines.append(line)

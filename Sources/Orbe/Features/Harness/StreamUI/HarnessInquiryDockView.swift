@@ -78,8 +78,6 @@ struct HarnessInquiryDockView: View {
       leadingHeader(for: inquiry)
       Spacer(minLength: Theme.Space.step)
       topMeta(for: inquiry)
-        .fixedSize(horizontal: true, vertical: false)
-        .layoutPriority(1)
     }
   }
 
@@ -108,6 +106,7 @@ struct HarnessInquiryDockView: View {
         .help(title)
     }
     .frame(minWidth: 0, alignment: .leading)
+    .layoutPriority(1)
   }
 
   private func questionTabsLeading(inquiryId: String, questions: [HarnessUserQuestion]) -> some View
@@ -115,19 +114,29 @@ struct HarnessInquiryDockView: View {
     let draft = model.questionDraft(for: inquiryId, count: questions.count)
     return HStack(spacing: Theme.Space.beat) {
       StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessInquiryHeaderGlyphSize)
-      ScrollView(.horizontal) {
-        HStack(spacing: Theme.Space.beat) {
-          ForEach(questions.indices, id: \.self) { idx in
-            questionTabButton(
-              index: idx,
-              inquiryId: inquiryId,
-              questions: questions,
-              isCurrent: idx == draft.currentQuestionIndex
-            )
+      ScrollViewReader { proxy in
+        ScrollView(.horizontal) {
+          HStack(spacing: Theme.Space.beat) {
+            ForEach(questions.indices, id: \.self) { idx in
+              questionTabButton(
+                index: idx,
+                inquiryId: inquiryId,
+                questions: questions,
+                isCurrent: idx == draft.currentQuestionIndex
+              )
+              .id(idx)
+            }
           }
         }
+        .scrollIndicators(.never)
+        .onChange(of: draft.currentQuestionIndex, initial: true) { _, target in
+          proxy.scrollTo(target)
+        }
+        .onChange(of: inquiryId) { _, newId in
+          let current = model.questionDraft(for: newId, count: questions.count).currentQuestionIndex
+          proxy.scrollTo(current)
+        }
       }
-      .scrollIndicators(.never)
     }
     .frame(minWidth: 0, alignment: .leading)
   }
@@ -183,15 +192,13 @@ struct HarnessInquiryDockView: View {
   private func topMeta(for inquiry: HarnessInquiry) -> some View {
     let showsSource = inquiry.sessionId != stream.activeDisplayedSessionId
     let extraCount = max(0, model.inquiries.count - 1)
-    if showsSource || extraCount > 0 {
-      HStack(spacing: Theme.Space.step) {
-        if showsSource {
-          sourceLinkButton(sessionId: inquiry.sessionId)
-        }
-        if extraCount > 0 {
-          moreInquiriesButton(extraCount: extraCount)
-        }
-      }
+    if showsSource {
+      sourceLinkButton(sessionId: inquiry.sessionId)
+    }
+    if extraCount > 0 {
+      moreInquiriesButton(extraCount: extraCount)
+        .fixedSize()
+        .layoutPriority(2)
     }
   }
 
@@ -205,11 +212,13 @@ struct HarnessInquiryDockView: View {
         Text(verbatim: name)
           .font(Font.theme.harnessInquiryMeta)
           .lineLimit(1)
+          .truncationMode(.tail)
         MarkGlyph(
           kind: .chevronRight,
           width: Theme.Layout.harnessWorkTrailingChevronSize,
           color: color
         )
+        .fixedSize()
       }
       .foregroundStyle(color)
       .contentShape(Rectangle())

@@ -6,7 +6,6 @@ struct HarnessInquiryQuestionFooterView: View {
   let questions: [HarnessUserQuestion]
   let currentIndex: Int
   let model: HarnessInquiryDockModel
-  let stream: HarnessStreamModel
 
   @Environment(\.localization) private var localization
   @State private var hoveredButton: FooterButton?
@@ -34,7 +33,7 @@ struct HarnessInquiryQuestionFooterView: View {
   private var interruptButton: some View {
     let isHovered = hoveredButton == .interrupt
     return Button {
-      stream.interruptConversation()
+      model.interruptFromClick(inquiryId: inquiryId)
     } label: {
       Text(localization.string(.harnessInquiryInterrupt))
         .font(Font.theme.harnessButton)
@@ -77,7 +76,7 @@ struct HarnessInquiryQuestionFooterView: View {
       inquiryId: inquiryId, questions: questions)
     let isHovered = isEnabled && hoveredButton == .primary
     return Button {
-      model.triggerPrimaryQuestionButton()
+      model.triggerPrimaryQuestionButton(inquiryId: inquiryId)
     } label: {
       Text(verbatim: buttonTitle)
         .font(Font.theme.harnessButtonPrimary)

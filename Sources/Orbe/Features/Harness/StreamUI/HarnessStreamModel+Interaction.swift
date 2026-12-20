@@ -5,6 +5,24 @@ import SwiftUI
 extension HarnessStreamModel {
   var canAcceptComposerInsertion: Bool { canCompose }
 
+  func bindFocusCoordinator() {
+    focusCoordinator.onActiveFocusChange = { [weak self] previous, next in
+      guard let self else { return }
+      self.composer.setComposerFocused(next == .composer)
+      if next == .dock, previous != .dock, self.hasActiveInquiry {
+        self.inquiryDock.armConfirmGuard()
+      }
+      if next == .dock || next == .dockOther,
+        self.hasActiveInquiry,
+        self.isComposerExpandedDuringInquiry,
+        self.composer.draft.isEmpty,
+        !self.composer.isComposing
+      {
+        self.updateComposerExpandedDuringInquiry(false)
+      }
+    }
+  }
+
   func cancelBackgroundWork() {
     composer.cancelBackgroundWork()
     turnSpine.cancelBackgroundWork()
@@ -134,9 +152,7 @@ extension HarnessStreamModel {
       updateComposerExpandedDuringInquiry(true)
       return
     }
-    if let hostView, hostView.focusIsInside,
-      HarnessFocusCoordinator.hasActiveTextSelection(hostView.window?.firstResponder)
-    {
+    if HarnessFocusCoordinator.hasActiveHarnessTextSelection(in: hostView) {
       focusCoordinator.clearPendingAutoDockLanding()
       updateComposerExpandedDuringInquiry(false)
       return
@@ -171,7 +187,8 @@ extension HarnessStreamModel {
       showsComposerInput: showsComposerInput,
       isComposerDraftEmpty: composer.draft.isEmpty,
       isComposerComposing: composer.isComposing,
-      window: boundBody?.hostView.window
+      hasActiveHarnessTextSelection: HarnessFocusCoordinator.hasActiveHarnessTextSelection(
+        in: boundBody?.hostView)
     )
   }
 
@@ -262,11 +279,13 @@ extension HarnessStreamModel {
     guard canCompose else { return }
     let raw = composer.draft
     guard composer.hasSubmittableText else { return }
-    if HarnessSlashCommandParser.parseModelCommand(raw) == .openPalette {
+    if let modelCommand = HarnessSlashCommandParser.parseModelCommand(raw) {
       guard !hasActiveInquiry else { return }
-      composer.clearAfterSubmit()
-      openModelPalette()
-      return
+      if modelCommand == .openPalette {
+        composer.clearAfterSubmit()
+        openModelPalette()
+        return
+      }
     }
     guard let hub = liveHub else {
       if !isLive { submitFreshComposer(raw: raw) }

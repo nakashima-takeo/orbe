@@ -266,7 +266,6 @@ extension Theme.Layout {
   static let harnessInquiryCardGap: CGFloat = 9
   static let harnessInquiryHeaderGlyphSize: CGFloat = 10
   static let harnessInquiryTabUnderlineHeight: CGFloat = 1.5
-  static let harnessInquirySourcePadX: CGFloat = 5
   static let harnessInquiryCmdRadius: CGFloat = 7
   static let harnessInquiryCmdPadX: CGFloat = 10
   static let harnessInquiryCmdPadY: CGFloat = 8
@@ -285,7 +284,6 @@ extension Theme.Layout {
   static let harnessInquiryMaterialMaxHeight: CGFloat = 220
   static let harnessInquiryOtherLineHeight: CGFloat = 18
   static let harnessInquiryOtherHeight: CGFloat = 26
-  static let harnessInquiryGlyphSize: CGFloat = 11
   /// `/` 補完ポップアップの幾何。
   static let harnessSlashMaxHeight: CGFloat = 230
   static let harnessSlashRowPadX: CGFloat = 9
@@ -382,7 +380,6 @@ extension ThemeFonts {
   }
   var harnessInquirySource: Font { Font(Theme.Typography.harnessInquirySource as CTFont) }
   var harnessInquiryMeta: Font { Font(Theme.Typography.harnessInquiryMeta as CTFont) }
-  var harnessInquiryOtherInput: Font { Font(Theme.Typography.harnessInquiryOtherInput as CTFont) }
   var harnessInquiryCommand: Font { Font(Theme.Typography.harnessInquiryCommand as CTFont) }
   var harnessSlashCommand: Font { Font(Theme.Typography.harnessSlashCommand as CTFont) }
   var harnessToolbar: Font { Font(Theme.Typography.harnessToolbar as CTFont) }

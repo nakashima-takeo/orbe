@@ -245,9 +245,11 @@ extension HarnessWindowFocusAndRoutingTests {
 
     // 質問主ボタンの最終送信でも空の最小入力欄を畳み、残る 2 件目で確認カード単体を保つ。
     stream.inquiryDock.selectInquiry(forSession: "s1")
+    let qId = try XCTUnwrap(stream.inquiryDock.activeInquiryId)
     XCTAssertTrue(stream.inquiryDock.activeInquiry?.isPermission == false)
+    advanceClock(0.50)
     try expandMinimalComposer(text: "", stream: stream, window: window)
-    stream.inquiryDock.triggerPrimaryQuestionButton()
+    stream.inquiryDock.triggerPrimaryQuestionButton(inquiryId: qId)
     XCTAssertFalse(stream.showsComposerInput, "質問主ボタンの最終送信で空の最小入力欄を畳む")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)

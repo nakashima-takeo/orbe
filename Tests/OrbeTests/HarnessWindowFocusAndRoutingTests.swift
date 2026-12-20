@@ -261,6 +261,9 @@ extension HarnessWindowFocusAndRoutingTests {
     stream: HarnessStreamModel,
     views: FourRegionViews
   ) {
+    // 4 域往復中に空の最小入力欄が自動折りたたみされないよう下書きを置く。
+    stream.composer.updateDraftFromUser("keep")
+    defer { stream.composer.updateDraftFromUser("") }
     window.makeFirstResponder(views.composer)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
     window.makeFirstResponder(views.dock)

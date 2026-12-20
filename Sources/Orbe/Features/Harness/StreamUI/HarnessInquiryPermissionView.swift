@@ -119,8 +119,7 @@ struct HarnessInquiryPermissionView: View {
     isRawExpanded: Bool
   ) -> some View {
     let displayPath = HarnessPermissionPresentation.diffSectionPath(for: path)
-    let showsStats =
-      !result.isInputTooLarge && !(result.rows.isEmpty && permission.contentTruncated)
+    let showsStats = !result.isInputTooLarge && !permission.contentTruncated
     return VStack(alignment: .leading, spacing: Theme.Space.tick) {
       HStack(spacing: Theme.Space.step) {
         Text(verbatim: displayPath)

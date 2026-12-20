@@ -40,8 +40,7 @@ struct HarnessInquiryQuestionView: View {
           inquiryId: inquiryId,
           questions: questions,
           currentIndex: draft.currentQuestionIndex,
-          model: model,
-          stream: stream
+          model: model
         )
       }
     }
@@ -324,7 +323,7 @@ extension HarnessInquiryQuestionView {
       .padding(.top, Theme.Space.hair)
     } else if index < 9 {
       Text(verbatim: "\(index + 1)")
-        .font(Font.theme.harnessMeta.weight(isSelected ? .semibold : .regular))
+        .font(Font.theme.harnessMeta)
         .foregroundStyle(isSelected ? Color.theme.accentBright : Color.theme.harnessTextSubtle)
         .frame(width: Theme.Layout.harnessInquiryOptionNumWidth, alignment: .center)
         .padding(.top, 1)

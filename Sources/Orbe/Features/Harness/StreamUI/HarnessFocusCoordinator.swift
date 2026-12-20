@@ -89,7 +89,7 @@ final class HarnessFocusCoordinator {
     let showsComposerInput: Bool
     let isComposerDraftEmpty: Bool
     let isComposerComposing: Bool
-    let window: NSWindow?
+    let hasActiveHarnessTextSelection: Bool
   }
 
   private(set) var preferredRegion: Region = .composer

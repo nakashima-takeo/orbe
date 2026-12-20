@@ -138,10 +138,10 @@ final class HarnessStreamModel {
   /// 入力の編集・送信と、入力に付随する操作（モデル・承認ポリシー・`/` 補完・入力履歴・外部挿入）ができるか。
   var canCompose: Bool { isLive || isDraft || isFreshFailure }
 
-  /// キーボード（`Esc` 2 回・`⌃C`）で中断できるか。
+  /// `Esc` 2 回連打で中断できるか（稼働中ターンまたは初回接続中）。
   var canInterrupt: Bool { (isLive && hasRunningTurn) || isFreshConnecting }
 
-  /// 停止ボタンを出して中断できるか（確認待ちを含む）。
+  /// 会話を一括中断できるか（`⌃C`・通常ツールバーの停止ボタン・プレビュー中断。確認待ちを含む）。
   var canStop: Bool { canInterrupt || hasActiveInquiry }
 
   /// 入力欄をマウントするか。確認待ちの間は予約入力を展開したときだけマウントする。
@@ -192,16 +192,6 @@ final class HarnessStreamModel {
     composer.attach(stream: self)
     bindFocusCoordinator()
     reloadAll()
-  }
-
-  private func bindFocusCoordinator() {
-    focusCoordinator.onActiveFocusChange = { [weak self] previous, next in
-      guard let self else { return }
-      self.composer.setComposerFocused(next == .composer)
-      if next == .dock, previous != .dock, self.hasActiveInquiry {
-        self.inquiryDock.armConfirmGuard()
-      }
-    }
   }
 
   func handleBodyChange(_ change: HarnessTabBody.Change) {

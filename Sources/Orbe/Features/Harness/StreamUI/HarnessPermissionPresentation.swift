@@ -28,6 +28,21 @@ enum HarnessPermissionPresentation {
     }
   }
 
+  /// `headingKey(kind:hasDiff:)` が実際に専用見出しへ反映した `kind` のみ返す（見出しへ丸められた未知種別や
+  /// `hasDiff == true` 時の `"delete"` 等は `nil` とし、補足タイトルの誤隠蔽を防ぐ）。
+  private static func reflectedHeadingKind(kind: String?, hasDiff: Bool) -> String? {
+    guard let normalized = kind?.lowercased() else { return nil }
+    if hasDiff {
+      return (normalized == "edit" || normalized == "execute") ? normalized : nil
+    }
+    switch normalized {
+    case "edit", "execute", "delete", "move", "read", "search", "fetch":
+      return normalized
+    default:
+      return nil
+    }
+  }
+
   static func headingKey(for permission: HarnessPermissionInquiry) -> L10nKey {
     let hasDiff = visibleContent(for: permission).contains {
       if case .diff = $0 { true } else { false }
@@ -50,7 +65,7 @@ enum HarnessPermissionPresentation {
     }
     let lowered = sanitized.lowercased()
     if lowered == "tool"
-      || lowered == permission.kind?.lowercased()
+      || lowered == reflectedHeadingKind(kind: permission.kind, hasDiff: hasDiff)
       || lowered
         == HarnessToolEntry.displayVerb(kind: permission.kind, hasDiff: hasDiff)
         .lowercased()
