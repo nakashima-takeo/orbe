@@ -15,7 +15,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     case list
     case detail(String)
     case repositoryTrust(TrustReturn)
-    case rolePriority(plugin: String, role: String, scope: SettingsScope)
+    case rolePriority(plugin: String, role: String)
   }
 
   enum PendingSelection: Equatable {
@@ -37,8 +37,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   var pendingSelection: PendingSelection? = .firstEnabled
   var listRows: [HarnessPluginRows.ListRowKind] = []
   var detailRows: [HarnessPluginRows.DetailRowKind] = []
-  var priorityRows: [HarnessFallbackPriorityRows.RowKind?] = []
-  var rolePriorityEditor: HarnessFallbackChainEditor?
+  private(set) var rolePriority: HarnessRolePriorityPage?
   private var lastRenderedDetail: String?
   private var lastDetailBannerSignature: [String] = []
   private var listener: UUID?
@@ -65,10 +64,18 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
 
   // MARK: - 描画
 
+  /// 外部変更で上位の画面へ戻した描画では、新しい画面へ焦点を置き直す（不可視の入力欄に焦点を残さない）。
   func render(into palette: PaletteModel) -> Int? {
-    enforceInvariants()
-    if case .rolePriority(let plugin, let role, let scope) = page {
-      return renderRolePriority(plugin: plugin, role: role, scope: scope, into: palette)
+    let didFallBack = enforceInvariants()
+    let selection = renderPage(into: palette)
+    if didFallBack { host.focus() }
+    return selection
+  }
+
+  private func renderPage(into palette: PaletteModel) -> Int? {
+    if case .rolePriority = page, let rolePriority {
+      pendingClearQuery = false
+      return rolePriority.render(into: palette)
     }
     if page != .list || pendingClearQuery {
       pendingClearQuery = false
@@ -180,16 +187,26 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
 
   // MARK: - 遷移
 
-  func show(_ next: Page, selecting selection: PendingSelection = .firstEnabled) {
-    if case .rolePriority = page, rolePriorityEditor != nil {
-      rolePriorityEditor?.stop()
-      rolePriorityEditor = nil
-    }
+  func show(
+    _ next: Page, selecting selection: PendingSelection = .firstEnabled,
+    rolePriority nextRolePriority: HarnessRolePriorityPage? = nil
+  ) {
+    stopRolePriority()
+    rolePriority = nextRolePriority
     page = next
     errorMessage = nil
     pendingClearQuery = true
     pendingSelection = selection
     host.requestRebuild(refocus: true)
+  }
+
+  func openRolePriority(plugin: String, role: String) {
+    guard context.configStore.isAvailable else { return }
+    show(
+      .rolePriority(plugin: plugin, role: role),
+      rolePriority: HarnessRolePriorityPage(
+        role: role, context: context, host: host,
+        onDatabaseBroken: { [weak self] message in self?.onDatabaseBroken(message) }))
   }
 
   func returnFromTrust(_ target: TrustReturn) {
@@ -248,8 +265,8 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     switch kind {
     case .databaseFault, .trust, .pluginEnablement:
       reload()
-      enforceInvariants()
-      host.requestRebuild(refocus: false)
+      let didFallBack = enforceInvariants()
+      host.requestRebuild(refocus: didFallBack)
     case .fallbackPriorities:
       config = context.configStore.snapshot()
       guard case .detail = page else { return }
@@ -259,38 +276,51 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     }
   }
 
-  /// 表示中の対象が消えた・編集できなくなったときは、上位の画面へ戻す。
-  func enforceInvariants() {
+  /// 優先順の書込で DB の破損が分かったときは、理由を保持したまま詳細へ戻す。
+  private func onDatabaseBroken(_ message: String) {
+    reload()
+    enforceInvariants()
+    errorMessage = message
+    host.requestRebuild(refocus: true)
+  }
+
+  /// 表示中の対象が消えた・編集できなくなったときは、上位の画面へ戻す。戻したら `true`。
+  @discardableResult
+  func enforceInvariants() -> Bool {
     switch page {
     case .list, .repositoryTrust:
-      return
+      return false
     case .detail(let name):
-      guard group(named: name) == nil else { return }
+      guard group(named: name) == nil else { return false }
       fallBack(to: .list)
-    case .rolePriority(let plugin, let role, _):
+    case .rolePriority(let plugin, let role):
       guard let group = group(named: plugin) else {
         fallBack(to: .list)
-        return
+        return true
       }
       let isEditable =
         context.configStore.isAvailable
         && group.editableRoles.contains { $0.name.rawValue == role }
-      guard !isEditable else { return }
+      guard !isEditable else { return false }
       fallBack(to: .detail(plugin), selecting: .detail(.role(role)))
     }
+    return true
   }
 
   private func fallBack(to next: Page, selecting selection: PendingSelection = .firstEnabled) {
-    rolePriorityEditor?.stop()
-    rolePriorityEditor = nil
+    stopRolePriority()
     page = next
     pendingClearQuery = true
     pendingSelection = selection
   }
 
+  private func stopRolePriority() {
+    rolePriority?.stop()
+    rolePriority = nil
+  }
+
   func willLeave() {
-    rolePriorityEditor?.stop()
-    rolePriorityEditor = nil
+    stopRolePriority()
     guard let listener else { return }
     summary.removeListener(listener)
     self.listener = nil

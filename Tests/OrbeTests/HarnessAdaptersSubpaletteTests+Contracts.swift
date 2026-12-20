@@ -251,7 +251,7 @@ extension HarnessAdaptersSubpaletteTests {
   func makeReopenedPalette(env: Env) -> SettingsPaletteModel {
     let ctx = HarnessSettingsContext(
       configStore: env.configStore, workspaceId: UUID(), workspaceName: "main",
-      workspaceRootPath: env.rootDir.path, tabCwd: env.rootDir.path, repositoryTarget: nil,
+      repositoryTarget: nil,
       adapterResolver: env.resolver, adapterCoordinator: env.coordinator)
     return SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),

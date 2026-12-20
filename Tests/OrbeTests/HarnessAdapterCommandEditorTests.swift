@@ -324,7 +324,7 @@ final class HarnessAdapterCommandEditorTests: OrbeTestCase {
     let coord = HarnessAdapterCoordinator(manager: manager)
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main",
-      workspaceRootPath: rootDir.path, tabCwd: rootDir.path, repositoryTarget: nil,
+      repositoryTarget: nil,
       adapterResolver: resolver, adapterCoordinator: coord)
     let palette = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),

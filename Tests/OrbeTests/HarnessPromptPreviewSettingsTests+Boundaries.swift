@@ -62,7 +62,7 @@ extension HarnessPromptPreviewSettingsTests {
 
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: wsId, workspaceName: "main",
-      workspaceRootPath: repo.path, tabCwd: repo.path, repositoryTarget: target,
+      repositoryTarget: target,
       userRoot: userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     return CorruptiblePreviewFixture(
@@ -89,6 +89,9 @@ extension HarnessPromptPreviewSettingsTests {
 
     let model = HarnessPromptPreviewModel(context: fx.context)
     XCTAssertTrue(model.isConfigAvailable)
+    guard case .trusted = model.repositoryExtensionsState else {
+      return XCTFail("信頼済みの .orbe/ を反映する")
+    }
     XCTAssertTrue(model.availableRoles.contains { $0.identity == fx.repoRoleId })
     XCTAssertTrue(model.preview.text.contains("claude-shared-body"))
     XCTAssertTrue(model.preview.text.contains("REPO_SKILL_DESC"))
@@ -113,6 +116,7 @@ extension HarnessPromptPreviewSettingsTests {
     // 再入場では DB 利用不可となり、ローカル指示・信頼済み共有補完・信頼済みリポジトリ資産を一括遮断する。
     let reentered = HarnessPromptPreviewModel(context: fx.context)
     XCTAssertFalse(reentered.isConfigAvailable)
+    XCTAssertEqual(reentered.repositoryExtensionsState, .databaseUnavailable)
     XCTAssertFalse(reentered.preview.sharedInstructions.isConfigAvailable)
     XCTAssertNil(reentered.instructionCharCount(for: .globalInstruction))
     XCTAssertNil(reentered.instructionCharCount(for: .repositoryInstruction))
@@ -123,5 +127,35 @@ extension HarnessPromptPreviewSettingsTests {
     XCTAssertFalse(reentered.preview.text.contains("REPO_ROLE_DESC"), "リポジトリ役割を遮断する")
     XCTAssertEqual(reentered.preview.skillCount, 1, "ユーザー層スキルのみ残る")
     XCTAssertEqual(reentered.preview.roleCount, 1, "ユーザー層役割のみ残る")
+  }
+
+  /// 未信頼の `.orbe/` は読まずにその理由を状態で示し、開封時に対象を解決できなかったときは作業ディレクトリから
+  /// 解決し直さずユーザー層だけを読む。
+  func testUntrustedAndUnresolvedRepositoryLoadOnlyUserLayer() throws {
+    let base = TestScratch.caseDir.appendingPathComponent(
+      "preview-orbe-\(UUID().uuidString)", isDirectory: true)
+    let userRoot = base.appendingPathComponent("home", isDirectory: true)
+    let repo = base.appendingPathComponent("repo", isDirectory: true)
+    try TempGitRepo.place(at: repo)
+    try writeRoles(in: userRoot, #"{"user-rl": {"description": "ur"}}"#)
+    try writeRoles(in: repo.appendingPathComponent(".orbe"), #"{"repo-rl": {"description": "rr"}}"#)
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    func context(target: HarnessRepositoryTarget?) -> HarnessSettingsContext {
+      HarnessSettingsContext(
+        configStore: store, workspaceId: UUID(), workspaceName: "main", repositoryTarget: target,
+        userRoot: userRoot, scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
+    }
+
+    let untrusted = HarnessPromptPreviewModel(
+      context: context(target: try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.path))))
+    XCTAssertEqual(untrusted.repositoryExtensionsState, .untrusted)
+    XCTAssertEqual(untrusted.availableRoles.map(\.identity.name), ["user-rl"])
+
+    let unresolved = HarnessPromptPreviewModel(context: context(target: nil))
+    XCTAssertEqual(unresolved.repositoryExtensionsState, .unresolved)
+    XCTAssertNil(unresolved.catalog.repositoryTarget)
+    XCTAssertEqual(unresolved.availableRoles.map(\.identity.name), ["user-rl"])
+    XCTAssertFalse(unresolved.hasIncompleteCatalog)
   }
 }

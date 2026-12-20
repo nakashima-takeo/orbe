@@ -25,8 +25,6 @@ final class HarnessFallbackChainEditorTests: OrbeTestCase {
       configStore: store,
       workspaceId: workspaceId,
       workspaceName: "orbe-ws",
-      workspaceRootPath: "",
-      tabCwd: nil,
       repositoryTarget: nil,
       userRoot: TestScratch.caseDir.appendingPathComponent("chain-user", isDirectory: true),
       scheduleDebounce: { _, _ in {} },

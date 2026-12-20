@@ -8,9 +8,11 @@ struct HarnessExtensionText: Equatable {
 }
 
 /// 表示件数の上限で切り詰めた一覧。`omitted` は表示しなかった件数。
+/// `displayCount` は見出しに出す件数（同名の定義を 1 件と数える一覧で、表示行数と異なるときだけ持つ）。
 struct HarnessExtensionPreviewSection<Item: Equatable>: Equatable {
   var items: [Item] = []
   var omitted = 0
+  var displayCount: Int?
 
   var count: Int { items.count + omitted }
   var isEmpty: Bool { count == 0 }
@@ -21,6 +23,12 @@ struct HarnessExtensionDiagnosticItem: Equatable {
   let message: HarnessExtensionText
   let location: HarnessExtensionText?
   let line: Int?
+}
+
+/// 要素に添える補助ピル（2 層の関係など）。
+struct HarnessExtensionBadge: Equatable {
+  let text: String
+  let tone: HarnessExtensionPill.Tone
 }
 
 struct HarnessExtensionPair: Equatable {
@@ -40,6 +48,9 @@ struct HarnessExtensionMCPItem: Equatable {
   let isInvalid: Bool
   let isConflicted: Bool
   let diagnostics: [HarnessExtensionDiagnosticItem]
+  var badges: [HarnessExtensionBadge] = []
+  /// 実行対象ではない（上書き済み・未信頼・定義エラー）。
+  var isInactive = false
 }
 
 struct HarnessExtensionHookItem: Equatable {
@@ -47,6 +58,8 @@ struct HarnessExtensionHookItem: Equatable {
   let target: HarnessExtensionText?
   let isInvalid: Bool
   let diagnostics: [HarnessExtensionDiagnosticItem]
+  var badges: [HarnessExtensionBadge] = []
+  var isInactive = false
 }
 
 /// 役割とスキルに共通する表示項目。`body` は役割の任意指示、またはスキル本文。
@@ -57,6 +70,8 @@ struct HarnessExtensionDocumentItem: Equatable {
   let rawBody: String?
   let isInvalid: Bool
   let diagnostics: [HarnessExtensionDiagnosticItem]
+  var badges: [HarnessExtensionBadge] = []
+  var isInactive = false
 }
 
 struct HarnessExtensionPackageItems: Equatable {
@@ -66,6 +81,8 @@ struct HarnessExtensionPackageItems: Equatable {
   var hooks = HarnessExtensionPreviewSection<HarnessExtensionHookItem>()
   var diagnostics: [HarnessExtensionDiagnosticItem] = []
   var incomplete = false
+  /// フックの見出し直下の注記。
+  var hooksNote: String?
 
   var isEmpty: Bool {
     skills.isEmpty && roles.isEmpty && mcpServers.isEmpty && hooks.isEmpty
@@ -132,18 +149,27 @@ struct HarnessExtensionPreviewBuilder {
   mutating func section<Element, Item>(
     _ elements: [Element], _ build: (inout Self, Element) -> Item
   ) -> HarnessExtensionPreviewSection<Item> {
+    groupedSection(elements.map { [$0] }, build)
+  }
+
+  /// 同名の定義の組（グループ）単位で先頭 `maxItemsPerSection` 組を展開し（組を分断しない）、残りの組は
+  /// 不可視文字の検出だけ行う。`omitted` と見出しの件数は組の数で数える。
+  mutating func groupedSection<Element, Item>(
+    _ groups: [[Element]], _ build: (inout Self, Element) -> Item
+  ) -> HarnessExtensionPreviewSection<Item> {
     var result = HarnessExtensionPreviewSection<Item>()
-    for (index, element) in elements.enumerated() {
+    for (index, group) in groups.enumerated() {
       if index < Self.maxItemsPerSection {
-        result.items.append(build(&self, element))
+        result.items += group.map { build(&self, $0) }
       } else {
         let wasDiscarding = isDiscarding
         isDiscarding = true
-        _ = build(&self, element)
+        group.forEach { _ = build(&self, $0) }
         isDiscarding = wasDiscarding
         result.omitted += 1
       }
     }
+    if groups.contains(where: { $0.count > 1 }) { result.displayCount = groups.count }
     if result.omitted > 0 { hasTruncatedContent = true }
     return result
   }

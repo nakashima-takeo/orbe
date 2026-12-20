@@ -42,7 +42,6 @@ struct HarnessPluginsTestEnv {
     let store = HarnessConfigStore.open(folder: base.appendingPathComponent("db"))
     let context = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main",
-      workspaceRootPath: repoRoot.path, tabCwd: repoRoot.path,
       repositoryTarget: resolvesTarget
         ? try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoRoot.path)) : nil,
       userRoot: userRoot, scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })

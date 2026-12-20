@@ -778,6 +778,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPreviewHiddenWarn
   case settingsHarnessPreviewTruncatedNote
   case settingsHarnessPreviewHint
+  case settingsHarnessPreviewLayerOrbe
+  case settingsHarnessPreviewOrbeUntrusted
+  case settingsHarnessPreviewOrbeDbUnavailable
+  case settingsHarnessPreviewPartiallyLoaded
 
   // MARK: - リポジトリの信頼・プラグイン（L10nTable+HarnessExtensions）
   case settingsHarnessRepoTrustLabel
@@ -878,8 +882,35 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPluginInfoReplacedUser
   case settingsHarnessPluginInfoCandidate
   case settingsHarnessPluginInfoBundledTitle
-  case settingsHarnessPluginRoleCrumb
-  case settingsHarnessPluginRoleCaption
+  case settingsHarnessRolePriorityCrumb
+  case settingsHarnessRolePriorityCaption
+  case settingsHarnessStandaloneLabel
+  case settingsHarnessStandaloneCountOne
+  case settingsHarnessStandaloneCountOther
+  case settingsHarnessStandaloneBreadcrumb
+  case settingsHarnessStandaloneHint
+  case settingsHarnessStandaloneHintBack
+  case settingsHarnessStandaloneUntrustedGuide
+  case settingsHarnessStandaloneUntrustedReview
+  case settingsHarnessStandaloneSecRoles
+  case settingsHarnessStandaloneNoRoles
+  case settingsHarnessStandaloneUser
+  case settingsHarnessStandaloneRepo
+  case settingsHarnessStandaloneRepoOverriding
+  case settingsHarnessStandaloneUserCandidate
+  case settingsHarnessStandaloneInstructions
+  case settingsHarnessStandaloneBadgeOverriding
+  case settingsHarnessStandaloneBadgeOverridden
+  case settingsHarnessStandaloneBadgeUntrusted
+  case settingsHarnessStandaloneBadgeCandidate
+  case settingsHarnessStandaloneLayoutTitle
+  case settingsHarnessStandaloneUserLayer
+  case settingsHarnessStandaloneRepoLayer
+  case settingsHarnessStandaloneDefsTitle
+  case settingsHarnessStandaloneEmpty
+  case settingsHarnessStandaloneIncomplete
+  case settingsHarnessStandaloneTruncatedWarn
+  case settingsHarnessStandaloneHooksNote
 
   // MARK: - ACP アダプタ管理（L10nTable+HarnessAdapters）
   case harnessAdapterLabel

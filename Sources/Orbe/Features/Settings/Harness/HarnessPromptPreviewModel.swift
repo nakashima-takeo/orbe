@@ -38,6 +38,15 @@ final class HarnessPromptPreviewModel {
 
   var isConfigAvailable: Bool { configSnapshot.isAvailable }
 
+  /// 入場時の対象と設定で見た `.orbe/` の状態（実行用カタログへ含めたかの理由）。
+  var repositoryExtensionsState: HarnessRepositoryTrustModel.State {
+    HarnessRepositoryTrustModel.state(target: catalog.repositoryTarget, config: configSnapshot)
+  }
+
+  var hasIncompleteCatalog: Bool {
+    catalog.runtime.userRuntimeIncomplete || catalog.runtime.repositoryRuntimeIncomplete
+  }
+
   var availableRoles: [HarnessExtensionRuntimeRole] { catalog.runtime.roles }
 
   var displayText: String { displayPreview.text }

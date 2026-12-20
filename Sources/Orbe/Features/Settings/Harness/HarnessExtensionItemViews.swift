@@ -120,19 +120,21 @@ struct HarnessExtensionDiagnosticRow: View {
   }
 }
 
-/// 要素 1 件の見出し行（名前・補足ピル）。
+/// 要素 1 件の見出し行（名前・補足ピル）。実行対象でない要素は名前を弱めて示す。
 struct HarnessExtensionItemHeader: View {
   let name: String
   var detail: String?
   var isInvalid = false
   var isConflicted = false
+  var badges: [HarnessExtensionBadge] = []
+  var isInactive = false
   @Environment(\.localization) private var l10n
 
   var body: some View {
     HStack(spacing: Theme.Space.step) {
       Text(name)
         .font(Font.theme.codeSmall)
-        .foregroundStyle(Color.theme.textPrimary)
+        .foregroundStyle(isInactive ? Color.theme.textMuted : Color.theme.textPrimary)
         .lineLimit(1)
         .truncationMode(.middle)
         .textSelection(.enabled)
@@ -141,6 +143,9 @@ struct HarnessExtensionItemHeader: View {
           .font(Font.theme.meta)
           .foregroundStyle(Color.theme.textMuted)
           .lineLimit(1)
+      }
+      ForEach(Array(badges.enumerated()), id: \.offset) { _, badge in
+        HarnessExtensionPill(text: badge.text, tone: badge.tone)
       }
       if isConflicted {
         HarnessExtensionPill(text: l10n.string(.settingsHarnessExtCollisionBadge), tone: .danger)
@@ -161,7 +166,7 @@ struct HarnessExtensionMCPRow: View {
     VStack(alignment: .leading, spacing: Theme.Space.tick) {
       HarnessExtensionItemHeader(
         name: item.name.text, detail: item.transport, isInvalid: item.isInvalid,
-        isConflicted: item.isConflicted)
+        isConflicted: item.isConflicted, badges: item.badges, isInactive: item.isInactive)
       if let target = item.target {
         HarnessExtensionCodeText(text: target)
       }
@@ -188,7 +193,9 @@ struct HarnessExtensionHookRow: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.tick) {
-      HarnessExtensionItemHeader(name: item.event, isInvalid: item.isInvalid)
+      HarnessExtensionItemHeader(
+        name: item.event, isInvalid: item.isInvalid, badges: item.badges,
+        isInactive: item.isInactive)
       if let target = item.target {
         HarnessExtensionCodeText(text: target)
       }
@@ -213,7 +220,9 @@ struct HarnessExtensionDocumentRow: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.tick) {
-      HarnessExtensionItemHeader(name: item.name.text, isInvalid: item.isInvalid)
+      HarnessExtensionItemHeader(
+        name: item.name.text, isInvalid: item.isInvalid, badges: item.badges,
+        isInactive: item.isInactive)
       if let description = item.description, !description.text.isEmpty {
         Text(description.text)
           .font(Font.theme.bodySmall)

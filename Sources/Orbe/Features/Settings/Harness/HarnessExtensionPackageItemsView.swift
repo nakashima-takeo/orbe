@@ -10,7 +10,7 @@ struct HarnessExtensionPackageItemsView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.beat) {
       if !items.mcpServers.isEmpty {
-        group(.settingsHarnessExtCountMcp, items.mcpServers.count) {
+        group(.settingsHarnessExtCountMcp, Self.headingCount(items.mcpServers)) {
           ForEach(Array(items.mcpServers.items.enumerated()), id: \.offset) { _, item in
             HarnessExtensionMCPRow(item: item)
           }
@@ -18,7 +18,13 @@ struct HarnessExtensionPackageItemsView: View {
         }
       }
       if !items.hooks.isEmpty {
-        group(.settingsHarnessExtCountHooks, items.hooks.count) {
+        group(.settingsHarnessExtCountHooks, Self.headingCount(items.hooks)) {
+          if let note = items.hooksNote {
+            Text(note)
+              .font(Font.theme.meta)
+              .foregroundStyle(Color.theme.textMuted)
+              .fixedSize(horizontal: false, vertical: true)
+          }
           ForEach(Array(items.hooks.items.enumerated()), id: \.offset) { _, item in
             HarnessExtensionHookRow(item: item)
           }
@@ -26,7 +32,7 @@ struct HarnessExtensionPackageItemsView: View {
         }
       }
       if !items.roles.isEmpty {
-        group(.settingsHarnessExtCountRoles, items.roles.count) {
+        group(.settingsHarnessExtCountRoles, Self.headingCount(items.roles)) {
           ForEach(Array(items.roles.items.enumerated()), id: \.offset) { _, item in
             HarnessExtensionDocumentRow(item: item, kind: .role, onCopyRaw: onCopyRaw)
           }
@@ -34,7 +40,7 @@ struct HarnessExtensionPackageItemsView: View {
         }
       }
       if !items.skills.isEmpty {
-        group(.settingsHarnessExtCountSkills, items.skills.count) {
+        group(.settingsHarnessExtCountSkills, Self.headingCount(items.skills)) {
           ForEach(Array(items.skills.items.enumerated()), id: \.offset) { _, item in
             HarnessExtensionDocumentRow(item: item, kind: .skill, onCopyRaw: onCopyRaw)
           }
@@ -47,6 +53,10 @@ struct HarnessExtensionPackageItemsView: View {
           style: .warning, message: l10n.string(.settingsHarnessExtPackageIncomplete))
       }
     }
+  }
+
+  private static func headingCount<Item>(_ section: HarnessExtensionPreviewSection<Item>) -> Int {
+    section.displayCount ?? section.count
   }
 
   private func group<Content: View>(

@@ -130,7 +130,7 @@ extension DesignFlowSnapshotTests {
     let context: (HarnessConfigStore) -> HarnessSettingsContext = { store in
       HarnessSettingsContext(
         configStore: store, workspaceId: workspaceId, workspaceName: "orbe",
-        workspaceRootPath: "", tabCwd: nil, repositoryTarget: nil, adapterResolver: resolver,
+        repositoryTarget: nil, adapterResolver: resolver,
         userRoot: root.appendingPathComponent("user", isDirectory: true),
         resolveModelOptions: resolveOptions, usageStore: usageStore)
     }

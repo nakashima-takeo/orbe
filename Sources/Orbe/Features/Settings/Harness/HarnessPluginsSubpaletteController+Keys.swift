@@ -1,6 +1,6 @@
 import Foundation
 
-/// 「プラグイン」サブパレットのキー操作（一覧・詳細・信頼確認面）。役割の優先順編集は `+RolePriority` が持つ。
+/// 「プラグイン」サブパレットのキー操作。役割の優先順編集面では `HarnessRolePriorityPage` へ委ねる。
 extension HarnessPluginsSubpaletteController {
   private var selectedListRow: HarnessPluginRows.ListRowKind? {
     listRows.indices.contains(host.selectedIndex) ? listRows[host.selectedIndex] : nil
@@ -19,7 +19,7 @@ extension HarnessPluginsSubpaletteController {
     case .repositoryTrust:
       trustRepository()
     case .rolePriority:
-      activateRolePriorityRow()
+      rolePriority?.activate()
     }
   }
 
@@ -42,7 +42,7 @@ extension HarnessPluginsSubpaletteController {
     case .repositoryTrust:
       return false
     case .rolePriority:
-      return rightArrowRolePriorityRow()
+      return rolePriority?.right() ?? false
     }
   }
 
@@ -68,10 +68,8 @@ extension HarnessPluginsSubpaletteController {
       show(.list, selecting: .list(.plugin(name)))
     case .repositoryTrust(let target):
       returnFromTrust(target)
-    case .rolePriority(let plugin, let role, _):
-      if let editor = rolePriorityEditor, editor.pickerMode != nil {
-        editor.closePicker()
-      } else {
+    case .rolePriority(let plugin, let role):
+      if rolePriority?.closePicker() != true {
         show(.detail(plugin), selecting: .detail(.role(role)))
       }
     }
@@ -93,27 +91,29 @@ extension HarnessPluginsSubpaletteController {
     case .repositoryTrust:
       revokeRepository()
     case .rolePriority:
-      deleteRolePriorityRow()
+      rolePriority?.delete()
     case .list:
       break
     }
   }
 
   func handleTab(forward: Bool) -> Bool {
-    guard case .rolePriority(let plugin, let role, let scope) = page, !isRolePickerOpen else {
-      return false
-    }
-    switchRoleScope(plugin: plugin, role: role, to: scope == .global ? .workspace : .global)
-    return true
+    guard case .rolePriority = page else { return false }
+    return rolePriority?.toggleScope() ?? false
   }
 
   func handleTapSegment(_ index: Int) {
-    guard case .rolePriority(let plugin, let role, _) = page, !isRolePickerOpen else { return }
-    switchRoleScope(plugin: plugin, role: role, to: index == 0 ? .global : .workspace)
+    guard case .rolePriority = page else { return }
+    rolePriority?.tapSegment(index)
   }
 
   func handleOptionUp() -> Bool { moveRolePriorityRow(up: true) }
   func handleOptionDown() -> Bool { moveRolePriorityRow(up: false) }
+
+  private func moveRolePriorityRow(up: Bool) -> Bool {
+    guard case .rolePriority = page else { return false }
+    return rolePriority?.move(up: up) ?? false
+  }
 
   func handleQueryChange() {
     switch page {
@@ -121,8 +121,7 @@ extension HarnessPluginsSubpaletteController {
       pendingSelection = .firstEnabled
       host.requestRebuild(refocus: false)
     case .rolePriority:
-      guard isRolePickerOpen else { return }
-      rolePriorityEditor?.pickerQueryChanged()
+      rolePriority?.queryChanged()
     case .detail, .repositoryTrust:
       break
     }

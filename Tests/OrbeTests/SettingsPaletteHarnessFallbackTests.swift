@@ -20,8 +20,6 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
       configStore: store,
       workspaceId: workspaceId,
       workspaceName: "orbe-ws",
-      workspaceRootPath: "",
-      tabCwd: nil,
       repositoryTarget: nil,
       userRoot: TestScratch.caseDir.appendingPathComponent("fallback-user", isDirectory: true),
       scheduleDebounce: { _, _ in {} },
