@@ -4,11 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// TopBar 設定歯車・セクション見出し付き設定パレット root・ハーネス設定 3 サブパレットの gallery。
+/// TopBar 設定歯車・セクション見出し付き設定パレット root・ハーネス設定サブパレットの gallery。
 extension DesignGallerySnapshotTests {
   func renderHarnessSettingsSnapshots(dir: URL) throws {
     try renderTopBarSettingsGearSnapshots(dir: dir)
     try renderHarnessSettingsRootAndSubpalettes(dir: dir)
+    try renderHarnessExtensionsSnapshots(dir: dir)
   }
 
   private func renderTopBarSettingsGearSnapshots(dir: URL) throws {
