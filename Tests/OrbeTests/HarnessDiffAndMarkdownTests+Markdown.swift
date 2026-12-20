@@ -3,16 +3,26 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessMarkdown` の構造化 GFM 変換・安全契約（リンク・画像・HTML コメント・コード言語無害化・
-/// インラインコード境界）・タスクリスト内脚注保護・入れ子深さ有界化を守る。
+/// `HarnessMarkdown` の構造化 GFM 変換・表サイズ上限フォールバック・タスクリスト判定・
+/// 安全契約（リンク・画像・HTML コメント・コード言語無害化・インラインコード境界）・
+/// タスクリスト内脚注保護・入れ子深さ有界化を守る。
 extension HarnessDiffAndMarkdownTests {
   /// 見出し H1〜H6（空見出し除外）・GFM 表（列揃えと列数正規化）・番号付き／タイト／ルーズ／
-  /// タスクリスト・水平線・インライン装飾重ね掛け・改行正規化を構造化ツリーへ変換する。
+  /// タスクリスト（本文内 `[x]` 誤判定補正含む）・水平線・インライン装飾重ね掛け・改行正規化を
+  /// 構造化ツリーへ変換する。
   func testHarnessMarkdownBuildsStructuredElementsAndSkipsEmptyHeadings() throws {
     assertHeadingsAndEmptyHeadingExclusion()
     try assertTableAlignmentsAndColumnPadding()
     try assertListsTightLooseAndTasks()
+    try assertTaskListIgnoresCheckboxLiteralsInBody()
     assertInlineStylesLineBreaksAndThematicBreak()
+  }
+
+  /// 表の列数上限（32）と描画セル総数上限（1,000）の厳密境界を守り、超過時のみ原文を
+  /// 素文字段落へフォールバックする（列欠け行のパディング分・段落直後・引用内を含む）。
+  func testHarnessMarkdownCapsTableColumnsAndCellsWithRawFallback() throws {
+    try assertTableColumnAndCellBoundaries()
+    assertTableOverflowRawTextInParagraphAndBlockQuoteContext()
   }
 
   /// リンク許可/拒否・裸 URL オートリンク・画像原文復元・HTML コメント除去・コード言語名無害化＆
@@ -26,7 +36,7 @@ extension HarnessDiffAndMarkdownTests {
   /// タスクリスト内の脚注定義を保護し、深い引用・リスト入れ子でクラッシュせず実ツリー深さを有界化する。
   func testHarnessMarkdownPreservesFootnotesInsideTaskListAndCapsNestingDepth() {
     let taskFootnotes = """
-      - [ ] [^1]: 未完了タスク内注釈
+      - [ ] [^1]: 未完了 [x] タスク内注釈
       - [x] [^2]: 完了タスク内注釈
       - [X] [^3]: 大文字完了タスク内注釈
       """
@@ -34,11 +44,18 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertEqual(
       collectParagraphTexts(in: taskBlocks),
       [
-        "[^1]: 未完了タスク内注釈",
+        "[^1]: 未完了 [x] タスク内注釈",
         "[^2]: 完了タスク内注釈",
         "[^3]: 大文字完了タスク内注釈",
       ],
       "タスクリスト接頭辞の直後にある脚注定義が消失しない")
+    if case .list(let taskFootnoteList)? = taskBlocks.first {
+      XCTAssertEqual(
+        taskFootnoteList.items.map(\.task), [.unchecked, .checked, .checked],
+        "2 パス脚注保護と併用しても本文内 [x] で未完了タスクが完了扱いにならない")
+    } else {
+      XCTFail("タスクリストが生成されていない: \(taskBlocks)")
+    }
 
     // 20,000 段の引用でもスタック溢れせず実コンテナ深さを maxDepth (8) 内に有界化する。
     let deepQuotes = String(repeating: "> ", count: 20_000) + "leaf"
@@ -144,6 +161,112 @@ extension HarnessDiffAndMarkdownTests {
       return XCTFail("入れ子サブリストが保持されていない")
     }
     XCTAssertEqual(nested.items.map(\.plainText), ["入れ子項目"])
+  }
+
+  private func assertTaskListIgnoresCheckboxLiteralsInBody() throws {
+    let source = """
+      - [ ] 記法 `[x]` に対応する
+      - [ ] buy [x] item
+      - [ ] 大文字 [X] を本文に含む
+      - [x] 完了済みで [ ] を含む
+        - [ ] 入れ子未完了 [x] 項目
+
+      1. [ ] 番号付き未完了 [x] 項目
+      2. [X] 番号付き完了 [ ] 項目
+      """
+    let blocks = HarnessMarkdown.blocks(source)
+    guard blocks.count == 2,
+      case .list(let bullets) = blocks[0],
+      case .list(let ordered) = blocks[1]
+    else {
+      return XCTFail("箇条書き・番号付きタスクリスト 2 ブロックを期待したが: \(blocks)")
+    }
+    XCTAssertEqual(
+      bullets.items.map(\.task), [.unchecked, .unchecked, .unchecked, .checked],
+      "本文に [x] / [X] を含んでも先頭印だけで未完了・完了を判定する")
+    guard case .list(let nested)? = bullets.items[3].blocks.last else {
+      return XCTFail("入れ子タスクリストが保持されていない")
+    }
+    XCTAssertEqual(
+      nested.items.map(\.task), [.unchecked],
+      "字下げされた入れ子タスクでも本文の [x] で完了扱いにならない")
+    XCTAssertEqual(
+      ordered.items.map(\.task), [.unchecked, .checked],
+      "番号付きタスクリストでも本文の [x] / [ ] に引きずられない")
+  }
+
+  private func assertTableColumnAndCellBoundaries() throws {
+    // 列数上限ちょうど（32 列）は表、33 列は原文の素文字段落へフォールバック。
+    let atMaxCols = makeMarkdownTable(columns: HarnessMarkdown.maxTableColumns, bodyRows: 1)
+    let atMaxColsBlocks = HarnessMarkdown.blocks(atMaxCols)
+    guard case .table(let wideTable)? = atMaxColsBlocks.first, atMaxColsBlocks.count == 1 else {
+      return XCTFail("上限ちょうどの 32 列表が構築されない: \(atMaxColsBlocks)")
+    }
+    XCTAssertEqual(wideTable.columnCount, HarnessMarkdown.maxTableColumns)
+    XCTAssertEqual(wideTable.rows.count, 1)
+
+    let overCols = makeMarkdownTable(columns: HarnessMarkdown.maxTableColumns + 1, bodyRows: 1)
+    XCTAssertEqual(
+      HarnessMarkdown.blocks(overCols),
+      [.paragraph(runs: [HarnessMarkdownInlineRun(overCols)])],
+      "33 列はネイティブ表にせず原文の素文字段落へ落とす")
+
+    // 描画セル総数上限ちょうど（20 列 × 50 行 = 1,000 セル）は表、1,001 セルは原文段落。
+    let atMaxCells = makeMarkdownTable(columns: 20, bodyRows: 49)
+    let atMaxCellsBlocks = HarnessMarkdown.blocks(atMaxCells)
+    guard case .table(let exactCellsTable)? = atMaxCellsBlocks.first, atMaxCellsBlocks.count == 1
+    else {
+      return XCTFail("上限ちょうど 1,000 セルの表が構築されない: \(atMaxCellsBlocks)")
+    }
+    XCTAssertEqual(exactCellsTable.columnCount, 20)
+    XCTAssertEqual(exactCellsTable.rows.count, 49)
+
+    let overByOneCell = makeMarkdownTable(columns: 1, bodyRows: HarnessMarkdown.maxTableCells)
+    XCTAssertEqual(
+      HarnessMarkdown.blocks(overByOneCell),
+      [.paragraph(runs: [HarnessMarkdownInlineRun(overByOneCell)])],
+      "ヘッダー込み 1,001 セルは原文の素文字段落へ落とす")
+  }
+
+  private func assertTableOverflowRawTextInParagraphAndBlockQuoteContext() {
+    // 列欠け行でもパディング後セル総数が上限を超えれば原文段落へ落とす。
+    let paddedOverflow = makeMarkdownTable(columns: 20, bodyRows: 50, shortBody: true)
+    XCTAssertEqual(
+      HarnessMarkdown.blocks(paddedOverflow),
+      [.paragraph(runs: [HarnessMarkdownInlineRun(paddedOverflow)])],
+      "列欠け行の補完後セル総数（20 × 51 = 1,020）が上限を超えたら原文へ落とす")
+
+    // 段落直後（空行なし）と引用内の超過表も、前段落や外側の引用接頭辞を混ぜず原文だけ復元する。
+    let overCols = makeMarkdownTable(columns: HarnessMarkdown.maxTableColumns + 1, bodyRows: 1)
+    let afterParagraph = "前段落\n" + overCols
+    XCTAssertEqual(
+      HarnessMarkdown.blocks(afterParagraph),
+      [
+        .paragraph(runs: [HarnessMarkdownInlineRun("前段落")]),
+        .paragraph(runs: [HarnessMarkdownInlineRun(overCols)]),
+      ],
+      "段落直後の超過表で前段落の行を二重に取り込まない")
+
+    let quotedOverflow = overCols.split(separator: "\n").map { "> \($0)" }.joined(separator: "\n")
+    XCTAssertEqual(
+      HarnessMarkdown.blocks(quotedOverflow),
+      [.blockQuote(blocks: [.paragraph(runs: [HarnessMarkdownInlineRun(overCols)])])],
+      "引用内の超過表は外側の引用接頭辞を除いた原文段落へ落とす")
+  }
+
+  private func makeMarkdownTable(columns: Int, bodyRows: Int, shortBody: Bool = false) -> String {
+    let header = "| " + (1...columns).map { "h\($0)" }.joined(separator: " | ") + " |"
+    let separator = "| " + Array(repeating: "---", count: columns).joined(separator: " | ") + " |"
+    let rowText =
+      shortBody
+      ? "| x |"
+      : "| " + (1...columns).map { "v\($0)" }.joined(separator: " | ") + " |"
+    var lines = [header, separator]
+    lines.reserveCapacity(2 + bodyRows)
+    for _ in 0..<bodyRows {
+      lines.append(rowText)
+    }
+    return lines.joined(separator: "\n")
   }
 
   private func assertInlineStylesLineBreaksAndThematicBreak() {
