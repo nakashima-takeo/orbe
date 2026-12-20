@@ -162,8 +162,14 @@ extension HarnessInquiryDockTests {
       .init(title: "Tool", kind: "execute", blocks: [text]),
       .init(title: "Execute", kind: "execute", blocks: [text]),
       .init(title: "Delete", kind: "delete", blocks: [text]),
+      .init(title: "Fetch", kind: "fetch", blocks: [text]),
+      .init(title: "Read", kind: "read", blocks: [text]),
+      .init(title: "Search", kind: "search", blocks: [text]),
       .init(title: "Bash", kind: "execute", blocks: [text]),
       .init(title: "Edit", kind: "other", blocks: [diff]),
+      .init(title: "Edit", kind: "fetch", blocks: [diff]),
+      .init(title: "Edit", kind: "read", blocks: [diff]),
+      .init(title: "Edit", kind: "search", blocks: [diff]),
       .init(title: "ls -la", kind: "execute", blocks: [text]),
       .init(title: "Sources/Sub/Foo.swift", kind: "edit", blocks: [diff]),
       .init(title: "Foo.swift", kind: "edit", blocks: [diff]),
@@ -176,12 +182,11 @@ extension HarnessInquiryDockTests {
         "重複タイトル '\(item.title)' はプレビュー先頭へ重複表示しない")
     }
 
-    // fail-open 保持: 見出しへ反映されない未知 kind・hasDiff 時の delete 等・部分パス・固有説明・別コマンドは保持する。
+    // fail-open 保持: 見出しへ反映されない未知 kind・hasDiff 時の delete/fetch/read/search・部分パス・固有説明・別コマンド。
     for (title, kind, blocks) in [
-      ("switch_mode", "switch_mode", [text]),
-      ("Delete", "delete", [diff]),
-      ("Sub/Foo.swift", "edit", [diff]),
-      ("設定ファイルを更新", "edit", [diff]),
+      ("switch_mode", "switch_mode", [text]), ("Delete", "delete", [diff]),
+      ("Fetch", "fetch", [diff]), ("Read", "read", [diff]), ("Search", "search", [diff]),
+      ("Sub/Foo.swift", "edit", [diff]), ("設定ファイルを更新", "edit", [diff]),
       ("git status", "edit", [text]),
     ] {
       let perm = HarnessPermissionInquiry(
@@ -192,7 +197,7 @@ extension HarnessInquiryDockTests {
     }
   }
 
-  private func mountPreviewDockWindow(
+  func mountPreviewDockWindow(
     inquiries: [HarnessInquiry],
     width: CGFloat = 700
   ) -> OrbeWindowFake {
