@@ -3,21 +3,48 @@ import Foundation
 /// 全会話のフック子プロセスを 1 つの台帳で追跡する実行器。`HarnessRuntime` が 1 つだけ所有する。
 ///
 /// カタログの解決・`PATH` の解決・標準入力の構築はバックグラウンドスレッドで行い、メインスレッドではファイルを読まない。子は
-/// `BackgroundProcess` で専用のプロセスグループで起動し、時間・出力量の上限で打ち切る。非ブロックのイベントは並行数と
-/// 保留数に上限を設け、超えた分は捨てる（会話の進行を止めない）。`PermissionRequest` はこの上限と独立に、要求ごとにハンドラを
-/// 直列で実行する。終了処理が始まった後は何も起動しない。
+/// `BackgroundProcess` で専用のプロセスグループで起動し、時間・出力量の上限で打ち切る。非ブロックのイベントは実行枠ごとに
+/// 並行数と保留数の上限を設け、超えた分は捨てる（会話の進行を止めない）。`PermissionRequest` はこの上限と独立に、要求ごとに
+/// ハンドラを直列で実行する。終了処理が始まった後は何も起動しない。失敗・破棄・`deny` はアプリログへ 1 行で記録する。
 @MainActor
 final class HarnessHookRunner {
+  /// 非ブロックのイベントの実行枠。頻度の高いツール完了のフックが、会話の節目のフックを締め出さないよう分ける。
+  enum Lane: String, Sendable {
+    /// `PostToolUse`。
+    case frequent
+    /// `SessionStart`・`UserPromptSubmit`・`Stop`・`SessionEnd`。
+    case milestone
+
+    init(_ notification: HarnessHookNotification) {
+      switch notification {
+      case .postToolUse: self = .frequent
+      case .sessionStart, .userPromptSubmit, .stop, .sessionEnd: self = .milestone
+      }
+    }
+  }
+
+  struct LaneLimits: Sendable {
+    var maxConcurrent: Int
+    var maxQueued: Int
+  }
+
   struct Limits: Sendable {
     var nonBlockingTimeout: TimeInterval = 30
     var permissionTimeout: TimeInterval = 30
     var maxStdoutBytes = 1_048_576
     var maxStderrBytes = 4_096
     var maxStdinBytes = HarnessHookPayload.maxStdinBytes
-    var maxConcurrentNonBlocking = 8
-    var maxQueuedNonBlocking = 64
+    var frequent = LaneLimits(maxConcurrent: 4, maxQueued: 48)
+    var milestone = LaneLimits(maxConcurrent: 4, maxQueued: 32)
 
     static let standard = Limits()
+
+    subscript(lane: Lane) -> LaneLimits {
+      switch lane {
+      case .frequent: frequent
+      case .milestone: milestone
+      }
+    }
   }
 
   /// `PermissionRequest` の評価を取り消すためのトークン。どのスレッドからでも取り消せ、取消時に実行中の子へ SIGTERM を送る。
@@ -59,6 +86,7 @@ final class HarnessHookRunner {
 
   /// 起動の準備が済んだ子プロセス 1 件。
   struct Launch: Sendable {
+    let event: HarnessHookEvent
     let executable: String
     let arguments: [String]
     let environment: [String: String]
@@ -76,27 +104,35 @@ final class HarnessHookRunner {
     let completionTask: Task<BackgroundProcess.Outcome, Never>
   }
 
+  private struct LaneState {
+    var running = 0
+    var queue: [Launch] = []
+  }
+
   private let limits: Limits
   private let pathProvider: @Sendable () -> String
+  let logSink: @Sendable (String) -> Void
   private(set) var isTerminating = false
   private var activeRuns: [UUID: ActiveRun] = [:]
   private var activeResolutionTasks: [UUID: Task<Void, Never>] = [:]
-  private var nonBlockingQueue: [Launch] = []
-  private var runningNonBlocking = 0
+  private var lanes: [Lane: LaneState] = [:]
 
   init(
     limits: Limits = .standard,
-    pathProvider: @escaping @Sendable () -> String = { ShellPATH.shared.value(wait: .settled) }
+    pathProvider: @escaping @Sendable () -> String = { ShellPATH.shared.value(wait: .settled) },
+    logSink: @escaping @Sendable (String) -> Void = { NSLog("%@", $0) }
   ) {
     self.limits = limits
     self.pathProvider = pathProvider
+    self.logSink = logSink
   }
 
   var hasActiveRuns: Bool {
-    !activeRuns.isEmpty || !activeResolutionTasks.isEmpty || !nonBlockingQueue.isEmpty
+    !activeRuns.isEmpty || !activeResolutionTasks.isEmpty
+      || lanes.values.contains { !$0.queue.isEmpty }
   }
 
-  /// 非ブロックのイベントを発火する。結果は待たず、失敗はすべて無視する。
+  /// 非ブロックのイベントを発火する。結果は待たず、失敗は会話へ返さずアプリログへ記録する。
   func emit(
     _ notification: HarnessHookNotification, context: HarnessHookSessionContext,
     source: HarnessHookResolutionSource
@@ -104,17 +140,18 @@ final class HarnessHookRunner {
     guard !isTerminating, !source.isEmpty else { return }
     let maxStdinBytes = limits.maxStdinBytes
     let resolution = Self.prepare(
-      source, event: notification.event, pathProvider: pathProvider
+      source, event: notification.event, pathProvider: pathProvider, logSink: logSink
     ) {
       HarnessHookPayload.stdin(for: notification, context: context, maxBytes: maxStdinBytes)
     }
+    let lane = Lane(notification)
     let id = UUID()
     activeResolutionTasks[id] = Task { [weak self] in
       let launches = await resolution.value
       guard let self else { return }
       self.activeResolutionTasks.removeValue(forKey: id)
       guard !self.isTerminating, !Task.isCancelled else { return }
-      for launch in launches { self.enqueueNonBlocking(launch) }
+      for launch in launches { self.enqueue(launch, lane: lane) }
     }
   }
 
@@ -128,7 +165,7 @@ final class HarnessHookRunner {
     guard !source.isEmpty else { return .decided(.delegate) }
     let maxStdinBytes = limits.maxStdinBytes
     let resolution = Self.prepare(
-      source, event: .permissionRequest, pathProvider: pathProvider
+      source, event: .permissionRequest, pathProvider: pathProvider, logSink: logSink
     ) {
       HarnessHookPayload.stdin(forPermission: payload, context: context, maxBytes: maxStdinBytes)
     }
@@ -150,7 +187,9 @@ final class HarnessHookRunner {
       }
       unregister()
       if let interruption = interruption(token) { return interruption }
-      switch HarnessHookPayload.permissionDecision(from: outcome) {
+      let output = HarnessHookPayload.permissionOutput(from: outcome)
+      record(output)
+      switch output.decision {
       case .deny: return .decided(.deny)
       case .allow: sawAllow = true
       case .delegate: break
@@ -163,7 +202,7 @@ final class HarnessHookRunner {
   /// 以後の起動を不可逆に止め、保留を捨て、実行中の子へ SIGTERM を同期で送る。
   func markTerminating() {
     isTerminating = true
-    nonBlockingQueue.removeAll()
+    for lane in lanes.keys { lanes[lane]?.queue.removeAll() }
     for task in activeResolutionTasks.values { task.cancel() }
     for run in activeRuns.values { run.stopSync() }
   }
@@ -188,23 +227,27 @@ final class HarnessHookRunner {
     return nil
   }
 
-  private func enqueueNonBlocking(_ launch: Launch) {
-    guard nonBlockingQueue.count < limits.maxQueuedNonBlocking else { return }
-    nonBlockingQueue.append(launch)
-    drainNonBlockingQueue()
+  private func enqueue(_ launch: Launch, lane: Lane) {
+    guard lanes[lane, default: LaneState()].queue.count < limits[lane].maxQueued else {
+      log(launch.event, "dropped: \(lane.rawValue) queue is full")
+      return
+    }
+    lanes[lane, default: LaneState()].queue.append(launch)
+    drain(lane)
   }
 
-  private func drainNonBlockingQueue() {
-    while !isTerminating, runningNonBlocking < limits.maxConcurrentNonBlocking,
-      !nonBlockingQueue.isEmpty
+  private func drain(_ lane: Lane) {
+    let maxConcurrent = limits[lane].maxConcurrent
+    while !isTerminating, let state = lanes[lane], state.running < maxConcurrent,
+      let launch = state.queue.first
     {
-      let launch = nonBlockingQueue.removeFirst()
+      lanes[lane]?.queue.removeFirst()
       let started = startRun(launch, timeout: limits.nonBlockingTimeout) { [weak self] in
         guard let self else { return }
-        self.runningNonBlocking -= 1
-        self.drainNonBlockingQueue()
+        self.lanes[lane]?.running -= 1
+        self.drain(lane)
       }
-      if started != nil { runningNonBlocking += 1 }
+      if started != nil { lanes[lane]?.running += 1 }
     }
   }
 
@@ -232,47 +275,17 @@ final class HarnessHookRunner {
           continuation.resume(returning: box.process.run())
         }
       }
-      self?.activeRuns.removeValue(forKey: id)
+      if let self {
+        self.activeRuns.removeValue(forKey: id)
+        if let ending = Self.describe(outcome.ending) {
+          self.log(launch.event, "\(Self.commandLabel(launch.executable)) \(ending)")
+        }
+      }
       onFinish?()
       return outcome
     }
     let run = ActiveRun(stopSync: { box.process.stopSignalSync() }, completionTask: completionTask)
     activeRuns[id] = run
     return run
-  }
-
-  /// カタログの解決・裸コマンドの `PATH` 解決・環境変数と標準入力の構築をバックグラウンドスレッドで行う。起動できない
-  /// ハンドラ（裸コマンドが見つからない）は除く。
-  private nonisolated static func prepare(
-    _ source: HarnessHookResolutionSource, event: HarnessHookEvent,
-    pathProvider: @escaping @Sendable () -> String, stdin: @escaping @Sendable () -> Data
-  ) -> Task<[Launch], Never> {
-    Task.detached(priority: .utility) {
-      let hooks = source.resolve(event)
-      guard !hooks.isEmpty else { return [] }
-      let path = pathProvider()
-      let input = stdin()
-      var base = HarnessProcess.sanitizedEnvironment(from: nil)
-      base["PATH"] = path
-      return hooks.compactMap { hook in
-        let executable: String
-        switch hook.command {
-        case .packageRelative(let resolvedPath, _):
-          executable = resolvedPath
-        case .absolutePath(let absolute):
-          executable = absolute
-        case .bareCommand(let name):
-          guard let resolved = HarnessProcess.resolveExecutable(name, path: path) else {
-            return nil
-          }
-          executable = resolved
-        }
-        var environment = base
-        environment["PLUGIN_ROOT"] = hook.pluginRootPath
-        return Launch(
-          executable: executable, arguments: hook.args, environment: environment,
-          directory: hook.pluginRootPath, stdin: input)
-      }
-    }
   }
 }

@@ -59,19 +59,27 @@ extension HarnessHookToolPayload {
       toolUseId: call.toolCallId, toolName: kind.resolvedHookToolName(call), toolTitle: title,
       toolKind: call.kind, toolInput: call.rawInput)
   }
+}
 
-  /// `rawOutput` を優先し、無ければ表示用の内容（本文・差分のパス・端末出力）を連結した文字列。どちらも無ければ `nil`。
-  static func result(of tool: HarnessTranscript.CompletedTool) -> HarnessJSONValue? {
-    if let rawOutput = tool.call.rawOutput { return rawOutput }
+/// ツール完了の結果。ACP の構造化結果と表示用の内容は別の経路で届くため、両方をそのまま渡す。
+struct HarnessHookToolResult: Equatable, Sendable {
+  /// ACP の `rawOutput`。
+  let raw: HarnessJSONValue?
+  /// 表示用の内容（本文・差分のパス・端末出力）の連結。
+  let output: String?
+}
+
+extension HarnessHookToolResult {
+  init(_ tool: HarnessTranscript.CompletedTool) {
     var parts: [String] = tool.entry.content.map { content in
       switch content {
       case .text(let text): text
       case .diff(let path, _, _): path
       }
     }
-    if !tool.entry.output.isEmpty { parts.append(tool.entry.output) }
+    parts.append(tool.entry.output)
     let joined = parts.filter { !$0.isEmpty }.joined(separator: "\n")
-    return joined.isEmpty ? nil : .string(joined)
+    self.init(raw: tool.call.rawOutput, output: joined.isEmpty ? nil : joined)
   }
 }
 
@@ -99,7 +107,8 @@ enum HarnessHookSessionEndReason: String, Equatable, Sendable {
 enum HarnessHookNotification: Equatable, Sendable {
   case sessionStart(resumed: Bool)
   case userPromptSubmit(prompt: String, skill: String?)
-  case postToolUse(HarnessHookToolPayload, status: HarnessHookToolStatus, result: HarnessJSONValue?)
+  case postToolUse(
+    HarnessHookToolPayload, status: HarnessHookToolStatus, result: HarnessHookToolResult)
   case stop
   case sessionEnd(reason: HarnessHookSessionEndReason)
 
@@ -125,6 +134,20 @@ enum HarnessHookPermissionDecision: Equatable, Sendable {
   case deny
   /// 意見なし（利用者の確認へ委ねる）。
   case delegate
+}
+
+/// `PermissionRequest` のハンドラ 1 件の出力の読み取り結果。
+enum HarnessHookPermissionOutput: Equatable, Sendable {
+  case decided(HarnessHookPermissionDecision, reason: String?)
+  /// 起動失敗・時間切れ・出力上限超過・非ゼロ終了・空出力。
+  case noOpinion
+  /// 終了コード 0 で、空でない出力が裁定の形式に合わない。
+  case malformed
+
+  var decision: HarnessHookPermissionDecision {
+    if case .decided(let decision, _) = self { return decision }
+    return .delegate
+  }
 }
 
 /// `PermissionRequest` の評価結果。途中で取り消された評価は先行ハンドラの `allow` を含めて結果を持たない。

@@ -19,11 +19,15 @@ enum HarnessHookPayload {
     case .userPromptSubmit(let prompt, let skill):
       object["prompt"] = .string(prompt)
       if let skill { object["skill"] = .string(skill) }
-      return truncatingPrompt(object, prompt: prompt, maxBytes: maxBytes)
+      return shortening(&object, text: prompt, key: "prompt", maxBytes: maxBytes)
     case .postToolUse(let tool, let status, let result):
       merge(tool, into: &object)
       object["status"] = .string(status.rawValue)
-      object["tool_result"] = result ?? .null
+      object["tool_result"] = result.raw ?? .null
+      if let output = result.output {
+        object["tool_output"] = .string(output)
+        _ = shortening(&object, text: output, key: "tool_output", maxBytes: maxBytes)
+      }
       return truncating(object, replacing: ["tool_result", "tool_input"], maxBytes: maxBytes)
     case .stop:
       break
@@ -50,25 +54,25 @@ enum HarnessHookPayload {
   }
 
   /// 終了コード 0 の `{"decision": "allow" | "deny" | "ask", "reason": "..."}` だけを裁定として読む。起動失敗・
-  /// 時間切れ・出力上限超過・非ゼロ終了・空出力・不正出力は意見なし。
-  static func permissionDecision(
-    from outcome: BackgroundProcess.Outcome?
-  ) -> HarnessHookPermissionDecision {
-    guard let outcome, outcome.ending == .exited(0), !outcome.stdout.truncated else {
-      return .delegate
-    }
+  /// 時間切れ・出力上限超過・非ゼロ終了・空出力は意見なし、形式に合わない出力は不正出力として意見なし。
+  static func permissionOutput(from outcome: BackgroundProcess.Outcome)
+    -> HarnessHookPermissionOutput
+  {
+    guard outcome.ending == .exited(0), !outcome.stdout.truncated else { return .noOpinion }
     let data = outcome.stdout.data
-    guard !data.allSatisfy(jsonWhitespace.contains),
-      String(validating: data, as: UTF8.self) != nil,
+    guard !data.allSatisfy(jsonWhitespace.contains) else { return .noOpinion }
+    guard String(validating: data, as: UTF8.self) != nil,
       let object = HarnessJSONValue.parse(line: data)?.objectValue,
       Set(object.keys).isSubset(of: decisionKeys),
       let decision = object["decision"]?.stringValue,
       object["reason"].map({ $0.stringValue != nil }) ?? true
-    else { return .delegate }
+    else { return .malformed }
+    let reason = object["reason"]?.stringValue
     switch decision {
-    case "allow": return .allow
-    case "deny": return .deny
-    default: return .delegate
+    case "allow": return .decided(.allow, reason: reason)
+    case "deny": return .decided(.deny, reason: reason)
+    case "ask": return .decided(.delegate, reason: reason)
+    default: return .malformed
     }
   }
 
@@ -123,29 +127,29 @@ enum HarnessHookPayload {
     return data
   }
 
-  /// 本文を UTF-8 の文字境界で短くしていき、上限に収める。
-  private static func truncatingPrompt(
-    _ object: [String: HarnessJSONValue], prompt: String, maxBytes: Int
+  /// 上限を超えていれば、`key` の本文を UTF-8 の文字境界で短くしていき `<key>_truncated` を付ける。空まで短くしても
+  /// 収まらなければ空のまま返す。
+  private static func shortening(
+    _ object: inout [String: HarnessJSONValue], text: String, key: String, maxBytes: Int
   ) -> Data {
     var data = encode(object)
     guard data.count > maxBytes else { return data }
-    var current = object
-    current["prompt_truncated"] = .bool(true)
-    let scalars = Array(prompt.unicodeScalars)
+    object[key + "_truncated"] = .bool(true)
+    let scalars = Array(text.unicodeScalars)
     var kept = scalars.count
-    var promptBytes = prompt.utf8.count
+    var textBytes = text.utf8.count
     while kept > 0 {
-      current["prompt"] = .string(String(String.UnicodeScalarView(scalars[..<kept])))
-      data = encode(current)
+      object[key] = .string(String(String.UnicodeScalarView(scalars[..<kept])))
+      data = encode(object)
       guard data.count > maxBytes else { return data }
-      let target = max(0, promptBytes - (data.count - maxBytes))
-      while kept > 0, promptBytes > target {
+      let target = max(0, textBytes - (data.count - maxBytes))
+      while kept > 0, textBytes > target {
         kept -= 1
-        promptBytes -= scalars[kept].utf8.count
+        textBytes -= scalars[kept].utf8.count
       }
     }
-    current["prompt"] = .string("")
-    return encode(current)
+    object[key] = .string("")
+    return encode(object)
   }
 
   private static func encode(_ object: [String: HarnessJSONValue]) -> Data {

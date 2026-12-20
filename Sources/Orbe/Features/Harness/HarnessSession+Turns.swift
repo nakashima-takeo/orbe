@@ -65,7 +65,7 @@ extension HarnessSession {
       host.emitHook(
         .postToolUse(
           HarnessHookToolPayload(call: tool.call, kind: kind, title: tool.entry.title),
-          status: status, result: HarnessHookToolPayload.result(of: tool)),
+          status: status, result: HarnessHookToolResult(tool)),
         for: self)
     }
   }
