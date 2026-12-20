@@ -85,7 +85,7 @@ struct TopBarSettingsButton: View {
   }
 
   private func handleTap() {
-    hoverConsumed = true
+    if hovering { hoverConsumed = true }
     gimmick?.cancel()
     onTap()
   }
