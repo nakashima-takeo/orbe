@@ -80,16 +80,22 @@ struct HarnessExtensionPackage: Equatable, Sendable {
   let resolvedRootPath: String
   let skills: [HarnessExtensionSkill]
   let roles: [HarnessExtensionRole]
+  /// サーバー名の生 UTF-8 昇順。
+  let mcpServers: [HarnessExtensionMCPServer]
   let skillsIncomplete: Bool
   let rolesIncomplete: Bool
+  let mcpIncomplete: Bool
   let diagnostics: [HarnessExtensionLayerDiagnostic]
+
+  var incomplete: Bool { skillsIncomplete || rolesIncomplete || mcpIncomplete }
 
   static func empty(
     source: HarnessRoleSource, path: String, incomplete: Bool
   ) -> HarnessExtensionPackage {
     HarnessExtensionPackage(
-      source: source, plugin: nil, resolvedRootPath: path, skills: [], roles: [],
-      skillsIncomplete: incomplete, rolesIncomplete: incomplete, diagnostics: [])
+      source: source, plugin: nil, resolvedRootPath: path, skills: [], roles: [], mcpServers: [],
+      skillsIncomplete: incomplete, rolesIncomplete: incomplete, mcpIncomplete: incomplete,
+      diagnostics: [])
   }
 }
 
@@ -109,6 +115,8 @@ struct HarnessExtensionPluginEntry: Equatable, Sendable {
   let isEnabled: Bool
   let isActive: Bool
   let overrideStatus: HarnessExtensionOverrideStatus
+  /// 同梱 `mcp.json` のサーバー。2 層関係はプラグインのものを引き継ぐ。
+  let mcpServers: [HarnessExtensionMCPServerEntry]
 }
 
 struct HarnessExtensionSkillEntry: Equatable, Sendable {
@@ -128,8 +136,10 @@ struct HarnessExtensionStandaloneView: Equatable, Sendable {
   let resolvedRootPath: String
   let skills: [HarnessExtensionSkillEntry]
   let roles: [HarnessExtensionRoleEntry]
+  let mcpServers: [HarnessExtensionMCPServerEntry]
   let skillsIncomplete: Bool
   let rolesIncomplete: Bool
+  let mcpIncomplete: Bool
   let diagnostics: [HarnessExtensionLayerDiagnostic]
 }
 
@@ -142,6 +152,8 @@ struct HarnessExtensionCatalogView: Equatable, Sendable {
   let userStandalone: HarnessExtensionStandaloneView
   let repositoryStandalone: HarnessExtensionStandaloneView?
   let layerDiagnostics: [HarnessExtensionLayerDiagnostic]
+  /// 実行対象の MCP サーバー間の同名衝突（実行用ビューと同じ判定）。サーバー名の生 UTF-8 昇順。
+  let mcpCollisions: [HarnessExtensionMCPCollision]
   let userRuntimeIncomplete: Bool
   let repositoryRuntimeIncomplete: Bool
   let userInspectionIncomplete: Bool

@@ -170,6 +170,11 @@ final class FakeACPServer {
     if config.quotaJSON != nil || config.quotaErrorCode != nil {
       agentCaps["quota"] = [String: Any]()
     }
+    if let raw = config.mcpCapabilitiesJSON,
+      let capabilities = try? JSONSerialization.jsonObject(with: Data(raw.utf8))
+    {
+      agentCaps["mcpCapabilities"] = capabilities
+    }
     return [
       "protocolVersion": 1,
       "agentCapabilities": agentCaps,

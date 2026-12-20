@@ -87,6 +87,9 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
   let skills: [HarnessExtensionRuntimeSkill]
   /// 修飾名の生 UTF-8 昇順。
   let roles: [HarnessExtensionRuntimeRole]
+  /// 2 層合成と衝突除外を経た外部 MCP サーバー（サーバー名の生 UTF-8 昇順）。
+  let mcpServers: [HarnessExtensionRuntimeMCPServer]
+  let mcpCollisions: [HarnessExtensionMCPCollision]
   let userRuntimeIncomplete: Bool
   let repositoryRuntimeIncomplete: Bool
   private let skillsByName: [String: HarnessExtensionRuntimeSkill]
@@ -96,12 +99,15 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
   init(
     skills: [HarnessExtensionRuntimeSkill],
     roles: [HarnessExtensionRuntimeRole],
+    mcp: HarnessExtensionCatalogResolver.MCPResolution,
     userRuntimeIncomplete: Bool,
     repositoryRuntimeIncomplete: Bool,
     rejection: RejectionIndex
   ) {
     self.skills = skills.sorted { $0.name < $1.name }
     self.roles = roles.sorted { $0.name < $1.name }
+    self.mcpServers = mcp.servers
+    self.mcpCollisions = mcp.collisions
     self.userRuntimeIncomplete = userRuntimeIncomplete
     self.repositoryRuntimeIncomplete = repositoryRuntimeIncomplete
     self.skillsByName = Dictionary(skills.map { ($0.name.rawValue, $0) }) { first, _ in first }
@@ -258,18 +264,29 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
 }
 
 extension HarnessExtensionCatalogResolver {
-  /// 第 1 フェーズの読込結果（`user`・`repository`）と無効化プラグイン名だけから構築する。
-  static func runtimeView(_ layers: LoadedLayers) -> HarnessExtensionRuntimeView {
-    let repository = layers.repository
+  /// 実行対象のプラグインのパッケージ。信頼済みリポジトリ層の同名プラグインはユーザー層を丸ごと置き換え、破損や
+  /// 打切りでもユーザー層へ戻さない。
+  static func activePluginPackages(
+    _ layers: LoadedLayers
+  ) -> [(package: HarnessExtensionPackage, overridesUser: Bool)] {
     let userPlugins = pluginsByName(layers.user.plugins.plugins)
-    let repositoryPlugins = pluginsByName(repository?.plugins.plugins ?? [])
-    var packages: [(HarnessExtensionPackage, overridesUser: Bool)] = []
+    let repositoryPlugins = pluginsByName(layers.repository?.plugins.plugins ?? [])
+    var packages: [(package: HarnessExtensionPackage, overridesUser: Bool)] = []
     for name in Set(userPlugins.keys).union(repositoryPlugins.keys) {
       guard let plugin = repositoryPlugins[name] ?? userPlugins[name], plugin.validity == .valid,
         let package = plugin.package
       else { continue }
       packages.append((package, plugin.source == .repository && userPlugins[name] != nil))
     }
+    return packages
+  }
+
+  /// 第 1 フェーズの読込結果（`user`・`repository`）と無効化プラグイン名だけから構築する。
+  static func runtimeView(_ layers: LoadedLayers) -> HarnessExtensionRuntimeView {
+    let repository = layers.repository
+    let userPlugins = pluginsByName(layers.user.plugins.plugins)
+    let repositoryPlugins = pluginsByName(repository?.plugins.plugins ?? [])
+    let packages = activePluginPackages(layers)
     var skills = packages.flatMap { package, overrides in
       package.skills.compactMap { runtimeSkill($0, overridesUser: overrides) }
     }
@@ -288,7 +305,8 @@ extension HarnessExtensionCatalogResolver {
       userPluginsIncomplete: layers.user.plugins.isListIncomplete,
       repositoryPluginsIncomplete: repository?.plugins.isListIncomplete ?? false)
     return HarnessExtensionRuntimeView(
-      skills: skills, roles: roles, userRuntimeIncomplete: layers.user.incomplete,
+      skills: skills, roles: roles, mcp: resolveMCP(layers),
+      userRuntimeIncomplete: layers.user.incomplete,
       repositoryRuntimeIncomplete: repository?.incomplete ?? false, rejection: rejection)
   }
 

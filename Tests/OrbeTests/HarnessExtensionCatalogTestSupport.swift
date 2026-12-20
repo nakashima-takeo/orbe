@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 拡張カタログ（`plugins/`・`skills/`・`roles.json`）のファイル配置を組み立てる。
+/// 拡張カタログ（`plugins/`・`skills/`・`roles.json`・`mcp.json`）のファイル配置を組み立てる。
 enum ExtensionCatalogFixture {
   static func write(_ text: String, to url: URL) throws {
     try write(Data(text.utf8), to: url)
@@ -27,6 +27,15 @@ enum ExtensionCatalogFixture {
 
   static func roles(in packageRoot: URL, _ json: String) throws {
     try write(json, to: packageRoot.appendingPathComponent("roles.json"))
+  }
+
+  static func mcp(in packageRoot: URL, _ json: String) throws {
+    try write(json, to: packageRoot.appendingPathComponent("mcp.json"))
+  }
+
+  static func executable(at url: URL) throws {
+    try write("#!/bin/sh\n", to: url)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
   }
 
   static func symlink(_ link: URL, to destination: URL) throws {

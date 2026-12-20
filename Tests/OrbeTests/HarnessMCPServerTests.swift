@@ -37,8 +37,11 @@ final class HarnessMCPServerTests: OrbeTestCase {
     )
     defer { server.close() }
     XCTAssertEqual(server.mcpServerSpec.name, "orbeharness")
-    XCTAssertEqual(server.mcpServerSpec.args, ["--relay", server.socketPath])
-    XCTAssertEqual(server.mcpServerSpec.env, [])
+    guard case .stdio(_, let args, let env) = server.mcpServerSpec.transport else {
+      return XCTFail("orbeharness は stdio で接続する")
+    }
+    XCTAssertEqual(args, ["--relay", server.socketPath])
+    XCTAssertEqual(env, [])
 
     try assertDirectWireListAndIsError(socketPath: server.socketPath)
 

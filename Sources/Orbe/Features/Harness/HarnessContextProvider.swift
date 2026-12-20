@@ -88,7 +88,15 @@ enum HarnessStartRoleResolution: Equatable, Sendable {
   case skillUnavailable(reason: String)
 }
 
-/// スキル・役割カタログおよびシステムプロンプト合成の動的評価境界。
+/// 接続に加える外部 MCP サーバーと、送信前に除外したサーバー。
+struct HarnessResolvedMCPServers: Equatable, Sendable {
+  static let empty = HarnessResolvedMCPServers(servers: [], excluded: [])
+
+  let servers: [HarnessACPMCPServer]
+  let excluded: [HarnessExcludedMCPServer]
+}
+
+/// スキル・役割カタログ・外部 MCP サーバーおよびシステムプロンプト合成の動的評価境界。
 /// `resolveRoleForResume` が `.available(definition)` を返す場合は `definition.identity == role` を満たす。
 @MainActor
 protocol HarnessContextProvider {
@@ -96,10 +104,16 @@ protocol HarnessContextProvider {
   func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution
   func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String
+  /// 裸コマンドは `searchPATH`（子プロセスの実行環境の `PATH`）で解決する。
+  func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers
   func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T
 }
 
 extension HarnessContextProvider {
+  func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers {
+    .empty
+  }
+
   func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T {
     try body()
   }

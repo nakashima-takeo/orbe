@@ -148,7 +148,7 @@ struct HarnessExtensionPackageReader {
     return File(data: data, path: path)
   }
 
-  private static func canonicalResolvedPath(forFD fd: Int32) -> String? {
+  static func canonicalResolvedPath(forFD fd: Int32) -> String? {
     HarnessPOSIXConfinement.resolvedPath(forFD: fd).map(canonicalizeResolvedPath)
   }
 
@@ -173,7 +173,7 @@ struct HarnessExtensionPackageReader {
       return nil
     }
     switch resolved {
-    case .regularFile(let fileFd, _, _):
+    case .regularFile(let fileFd, _, _, _):
       return fileFd
     case .directory(let dirFd, _, _):
       close(dirFd)
@@ -184,15 +184,23 @@ struct HarnessExtensionPackageReader {
   private func openUserRegularFile(
     _ relativePath: String, budget: inout LayerBudget
   ) throws -> Int32? {
+    try withUserFinalParent(relativePath, budget: &budget) {
+      try Self.openFollowingRegularFile(dirFd: $0, name: $1)
+    }
+  }
+
+  /// ユーザー層の相対パスを開いた FD スタック上で 1 成分ずつ辿り、最終成分の親ディレクトリ FD と成分名を `body` へ
+  /// 渡す。途中のディレクトリが不在なら `nil`。境界を越える `..` と絶対パスは `.symlinkEscape`、ディレクトリを指す
+  /// パス（末尾 `/`・`.`・`..`）は `.notARegularFile`。
+  func withUserFinalParent<T>(
+    _ relativePath: String, budget: inout LayerBudget, _ body: (Int32, String) throws -> T?
+  ) throws -> T? {
     let utf8 = relativePath.utf8
     guard !utf8.isEmpty, !utf8.contains(0),
       utf8.count < HarnessFileConfinement.Limits.maxSymlinkTargetBytes
     else { throw HarnessFileConfinement.Failure.symlinkTargetInvalid }
     guard utf8.first != 0x2F else { throw HarnessFileConfinement.Failure.symlinkEscape }
     let components = relativePath.unicodeScalars.split(separator: "/").map(String.init)
-    guard let last = components.last, last != ".", last != ".." else {
-      throw HarnessFileConfinement.Failure.notARegularFile
-    }
     try budget.consumeResolutionSteps(components.count)
     var stack: [Int32] = [fd]
     defer {
@@ -218,10 +226,15 @@ struct HarnessExtensionPackageReader {
         throw failure
       }
     }
-    return try Self.openFollowingRegularFile(dirFd: stack[stack.count - 1], name: last)
+    guard let last = components.last else { throw HarnessFileConfinement.Failure.notARegularFile }
+    if last == "..", stack.count == 1 { throw HarnessFileConfinement.Failure.symlinkEscape }
+    guard utf8.last != 0x2F, last != ".", last != ".." else {
+      throw HarnessFileConfinement.Failure.notARegularFile
+    }
+    return try body(stack[stack.count - 1], last)
   }
 
-  private static func openFollowingRegularFile(dirFd: Int32, name: String) throws -> Int32? {
+  static func openFollowingRegularFile(dirFd: Int32, name: String) throws -> Int32? {
     var lst = stat()
     guard fstatat(dirFd, name, &lst, AT_SYMLINK_NOFOLLOW) == 0 else {
       if errno == ENOENT { return nil }

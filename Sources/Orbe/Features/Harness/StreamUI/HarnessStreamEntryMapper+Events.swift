@@ -1,6 +1,6 @@
 import Foundation
 
-/// `HarnessStreamEntryMapper` の質問・組・モデル・膠着・中断・接続・休止・未配信ログ写像。
+/// `HarnessStreamEntryMapper` の質問・組・モデル・膠着・中断・休止・未配信ログ写像。
 extension HarnessStreamEntryMapper {
   static func mapAskParentAccepted(
     id: String,
@@ -293,29 +293,6 @@ extension HarnessStreamEntryMapper {
     return makeLog(
       id: id, dot: .warning, verb: .key(.harnessLogVerbCancelled),
       main: .key(cancelCauseKey(cause)), note: note, bodyBlocks: body.build())
-  }
-
-  static func mapConnected(id: String, info: HarnessConnectedEntry) -> HarnessStreamLogItem {
-    let safeAgent = HarnessTextSanitizer.sanitizeTitle(info.agent)
-    let safeVersion = HarnessTextSanitizer.sanitizeOptionalTitle(info.version)
-    let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(info.model)
-    let versionSuffix = safeVersion.map { " \($0)" } ?? ""
-    let modelSuffix = safeModel.map { " / \($0)" } ?? ""
-    var body = BodyBuilder()
-    if let role = HarnessTextSanitizer.sanitizeOptionalTitle(info.role) {
-      body.appendDetailLine(.raw(role))
-    }
-    if let source = info.roleSource { body.appendDetailLine(roleLayerDetail(source)) }
-    let delivery = info.systemPromptDelivery == .standard ? "standard" : "antigravityMeta"
-    body.appendDetailLine(.formatString(.harnessLogDetailSystemPrompt, delivery))
-    if !info.tools.isEmpty {
-      body.appendJoinedTitles(info.tools, key: .harnessLogDetailTools)
-    }
-    return makeLog(
-      id: id, dot: .chevron, verb: .key(.harnessLogVerbConnected),
-      main: .raw("\(safeAgent)\(versionSuffix)\(modelSuffix)"),
-      note: .key(info.resumed ? .harnessLogNoteReconnected : .harnessLogNoteConnected),
-      bodyBlocks: body.build())
   }
 
   static func mapReleased(id: String, exited: Bool) -> HarnessStreamLogItem {

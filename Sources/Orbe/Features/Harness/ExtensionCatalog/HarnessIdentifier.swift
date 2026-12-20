@@ -1,12 +1,14 @@
 import Foundation
 
-/// プラグイン名・スキル名・役割名・モデル名の字句規約。プラグイン・スキル・役割は単一セグメントと
-/// 修飾名 `<plugin>:<name>` を 1 つの規則で扱う。
+/// プラグイン名・スキル名・役割名・MCP サーバー名・モデル名の字句規約。プラグイン・スキル・役割は単一セグメントと
+/// 修飾名 `<plugin>:<name>` を 1 つの規則で扱う。MCP サーバー名はプラグイン修飾を持たない単一の名前空間。
 enum HarnessIdentifier {
   static let maxSegmentBytes = 64
   static let maxQualifiedNameBytes = 129
   static let maxModelScalars = 256
   static let reservedStandaloneSkillName = "model"
+  static let maxMCPServerNameBytes = 128
+  static let reservedMCPServerName = "orbeharness"
 
   /// 修飾名の構造化値。`plugin` が `nil` のときは単発（接頭辞なし）。順序は `rawValue` の生 UTF-8 昇順。
   struct QualifiedName: Hashable, Comparable, Sendable {
@@ -59,6 +61,22 @@ enum HarnessIdentifier {
 
   static func isValidRoleName(_ name: String) -> Bool {
     parseRoleName(name) != nil
+  }
+
+  /// `^[a-zA-Z0-9_-]+$` かつ 1〜128 バイト。
+  static func isValidMCPServerName(_ name: String) -> Bool {
+    let bytes = name.utf8
+    guard !bytes.isEmpty, bytes.count <= maxMCPServerNameBytes else { return false }
+    return bytes.allSatisfy {
+      isLowerAlphaOrDigit($0) || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0)
+        || $0 == UInt8(ascii: "-") || $0 == UInt8(ascii: "_")
+    }
+  }
+
+  /// Orbe 自身の MCP サーバー名（ASCII 大文字小文字を区別しない）。
+  static func isReservedMCPServerName(_ name: String) -> Bool {
+    name.utf8.count == reservedMCPServerName.utf8.count
+      && name.lowercased() == reservedMCPServerName
   }
 
   /// 1〜256 スカラー、前後に空白なし、不可視・なりすまし文字なし。

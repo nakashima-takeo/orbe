@@ -125,6 +125,25 @@ struct HarnessToolEntry: Equatable, Sendable {
   }
 }
 
+/// 接続時に送信しなかった外部 MCP サーバー。サーバー名と理由だけを持ち、環境変数・ヘッダー・URL は持たない。
+struct HarnessExcludedMCPServer: Codable, Equatable, Sendable {
+  enum Reason: String, Codable, Equatable, Sendable {
+    /// 裸コマンドを子プロセスの実行環境の `PATH` で解決できない。
+    case commandNotFound = "command-not-found"
+    /// アダプタが `mcpCapabilities.http` を広告しない。
+    case httpUnsupported = "http-unsupported"
+  }
+
+  let name: String
+  let reason: Reason
+
+  /// 接続準備時の除外とハンドシェイク時の HTTP 除外を、サーバー名の生 UTF-8 昇順にまとめる。
+  static func merged(_ prepared: [Self], httpUnsupported: [String]) -> [Self] {
+    (prepared + httpUnsupported.map { Self(name: $0, reason: .httpUnsupported) })
+      .sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+  }
+}
+
 struct HarnessConnectedEntry: Equatable, Sendable {
   let resumed: Bool
   let agent: String
@@ -134,6 +153,8 @@ struct HarnessConnectedEntry: Equatable, Sendable {
   let systemPromptDelivery: HarnessSystemPromptDelivery
   let tools: [String]
   let model: String?
+  /// サーバー名の生 UTF-8 昇順。
+  var excludedMCPServers: [HarnessExcludedMCPServer] = []
 }
 
 /// `role` と `roleSource` は両方あるか両方無い（役割なしの子）。

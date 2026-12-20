@@ -1770,6 +1770,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogDetailModel
   case harnessLogDetailSystemPrompt
   case harnessLogDetailTools
+  case harnessLogMCPExcludedCommandNotFound
+  case harnessLogMCPExcludedHTTPUnsupported
+  case harnessLogNoteMCPExcludedOne
+  case harnessLogNoteMCPExcludedOther
   case harnessLogDetailGroupHeldTurnEnd
   case harnessLogDetailGroupHeldSessions
   case harnessLogDetailRequestedModel

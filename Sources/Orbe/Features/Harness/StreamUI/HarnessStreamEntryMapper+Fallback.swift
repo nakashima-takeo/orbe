@@ -25,7 +25,11 @@ extension HarnessStreamEntryMapper {
           modelPair: .modelPair(kind: $0.kind, model: $0.model),
           canOpen: context.sessionsById[$0.id] != nil)
       },
-      totalResumableChildCount: entry.totalResumableChildCount
+      totalResumableChildCount: entry.totalResumableChildCount,
+      excludedMCPServers: entry.excludedMCPServers.map {
+        HarnessExcludedMCPServer(
+          name: HarnessTextSanitizer.sanitizeTitle($0.name), reason: $0.reason)
+      }
     )
   }
 

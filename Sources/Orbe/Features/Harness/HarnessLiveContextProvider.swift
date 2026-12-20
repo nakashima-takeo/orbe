@@ -110,6 +110,10 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
     ).text
   }
 
+  func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers {
+    currentContext().loaded.runtime.resolveMCPServers(searchPATH: searchPATH)
+  }
+
   private func currentContext() -> ScopedContext {
     if let scopedContext { return scopedContext }
     let config = configSnapshot()

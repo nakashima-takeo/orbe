@@ -10,8 +10,11 @@ final class StubHarnessContextProvider: HarnessContextProvider {
   var rolesByIdentity: [HarnessRoleIdentity: HarnessRoleDefinition] = [:]
   var preferredStartRole: [String: HarnessRoleIdentity] = [:]
   var systemPromptPrefix = ""
+  var mcpServers = HarnessResolvedMCPServers.empty
   /// 合成を求められたセッションの立場（接続・ハンドオフの順）。
   private(set) var composedSessions: [HarnessPromptSessionContext] = []
+  /// 外部 MCP サーバーの解決に渡された探索 `PATH`（接続・ハンドオフの順）。
+  private(set) var mcpSearchPaths: [String?] = []
 
   func registerRole(_ role: HarnessRoleDefinition, asPreferredStart: Bool = true) {
     rolesByIdentity[role.identity] = role
@@ -52,6 +55,11 @@ final class StubHarnessContextProvider: HarnessContextProvider {
       return .unavailable(reason: "役割 \(role.name)（\(role.source.rawValue)）は無効です。")
     }
     return .available(definition)
+  }
+
+  func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers {
+    mcpSearchPaths.append(searchPATH)
+    return mcpServers
   }
 
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String {
