@@ -1784,6 +1784,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessSessionStateFailed
   case harnessSessionStateCancelled
   case harnessStreamEmpty
+  case harnessLogVerbDelegate
+  case harnessLogVerbQuestion
   case harnessLogVerbReport
   case harnessLogVerbFailed
   case harnessLogVerbAnswer
@@ -1799,7 +1801,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessWorkStepsOther
   case harnessWorkThought
   case harnessWorkThoughtCount
-  case harnessWorkThinking
   case harnessWorkFailedCount
   case harnessTurnSpineRailLabel
   case harnessTurnSpineSegmentLabel
@@ -1933,12 +1934,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLivePhaseStreaming
   case harnessLivePhaseWaitingChildren
   case harnessLivePhaseBackgroundWorking
-  case harnessLiveDetailConnecting
-  case harnessLiveDetailWaitingResponse
-  case harnessLiveDetailThinking
-  case harnessLiveDetailRunningTool
-  case harnessLiveDetailStreaming
-  case harnessLiveDetailWaitingChildren
+  case harnessLiveJumpLatest
+  case harnessLiveJumpSession
   case harnessSlashCommandLayer
   case harnessSlashModelDesc
   case harnessStatusModelSwitching
@@ -2003,12 +2000,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutHarnessModel
   case harnessSessionStateWaitingRecovery
   case harnessLivePhaseWaitingRecovery
-  case harnessLiveDetailWaitingRecovery
   case harnessHandoffTriggerQuota
   case harnessHandoffTriggerThreshold
   case harnessHandoffTriggerReserved
   case harnessHandoffTriggerAdapter
-  case harnessHandoffTriggerRecovered
   case harnessHandoffCauseQuotaPool
   case harnessHandoffCauseQuota
   case harnessHandoffCauseThresholdPool

@@ -5,7 +5,7 @@ extension HarnessStreamModel {
   /// 初回接続中の仮の発話カードの ID。
   static let freshPendingInputItemId = "fresh-pending-input"
 
-  /// 初回接続の開始時刻（ライブキャップの経過秒の起点）。
+  /// 初回接続の開始時刻（進行中表示の経過秒の起点）。
   var connectingStartedAt: Date? {
     if let preview = previewSource { return preview.connectingStartedAt }
     return boundBody?.connectingStartedAt

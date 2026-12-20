@@ -59,9 +59,9 @@ extension Theme.Typography {
   /// 常時 Usage フッター帯の空表示（sans 11）と、フォルダ・ブランチ・`ctx`・`5h`・`7d`・%（mono 11）。
   static let harnessUsageFooter = NSFont.systemFont(ofSize: 11, weight: .regular)
   static let harnessUsageFooterMono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-  /// 親 CLI 切替の境界線の見出し（mono 10.5）と展開要約（sans 11.5）。
+  /// 親 CLI 切替の境界線の見出し（mono 10.5）と展開要約（sans 11）。
   static let harnessHandoffLabel = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
-  static let harnessHandoffDetail = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+  static let harnessHandoffDetail = NSFont.systemFont(ofSize: 11, weight: .regular)
 }
 
 extension Theme.Layout {
@@ -147,10 +147,10 @@ extension Theme.Layout {
   /// フッター帯を含むコンポーザー下端の余白。
   static let harnessComposerOuterPadBottomWithFooter: CGFloat = 12
   /// 親 CLI 切替の 1px 境界線（見出しの間隔・カプセル余白・矢印・開閉印・要約の字下げ）。
-  static let harnessHandoffGap: CGFloat = 10
+  static let harnessHandoffGap: CGFloat = 7
   static let harnessHandoffLabelPadX: CGFloat = 7
   static let harnessHandoffLabelPadY: CGFloat = 2
-  static let harnessHandoffArrowSize: CGFloat = 9
+  static let harnessHandoffArrowSize: CGFloat = 8
   static let harnessHandoffChevronSize: CGFloat = 8
   static let harnessHandoffDetailIndent: CGFloat = 12
   static let harnessHandoffDetailPadX: CGFloat = 12

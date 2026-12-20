@@ -165,7 +165,7 @@ struct HarnessInquiryDockView: View {
         if answered, !isCurrent {
           MarkGlyph(
             kind: .success,
-            width: Theme.Layout.harnessWorkTrailingChevronSize,
+            width: Theme.Layout.harnessInquirySmallGlyphSize,
             color: Color.theme.success
           )
         }
@@ -214,7 +214,7 @@ struct HarnessInquiryDockView: View {
           .truncationMode(.tail)
         MarkGlyph(
           kind: .chevronRight,
-          width: Theme.Layout.harnessWorkTrailingChevronSize,
+          width: Theme.Layout.harnessInquirySmallGlyphSize,
           color: color
         )
         .fixedSize()
@@ -240,7 +240,7 @@ struct HarnessInquiryDockView: View {
           .lineLimit(1)
         MarkGlyph(
           kind: .chevronRight,
-          width: Theme.Layout.harnessWorkTrailingChevronSize,
+          width: Theme.Layout.harnessInquirySmallGlyphSize,
           color: color
         )
       }

@@ -2,31 +2,34 @@ import Foundation
 
 /// ターン結果（`outcome`）の表示片と、完了ターンの着地メタ（種別・モデル・所要時間）の整形。
 extension HarnessStreamEntryMapper {
-  /// ターン結果の表示片。報告先送りはログ行、待ち条件なしの着地完了はメタ行、全候補枯渇による停止は枯渇ログ、
-  /// 子・質問・親待ちへ入る途中完了とメタ未記録の完了は何も出さない。
-  static func mapOutcome(id: String, outcome: HarnessTurnOutcome) -> [MappedPiece] {
+  /// ターン結果の写像。報告先送りはログ行、待ち条件なしの着地完了はメタ行（メタなしは区間境界）、
+  /// 全候補枯渇による停止は枯渇ログ、子・質問・親待ちへの途中完了は作業区間を分断しない透過扱いにする。
+  static func mapOutcomeEntry(id: String, outcome: HarnessTurnOutcome) -> CommittedMapping {
     switch outcome {
     case .completed(let waits, _, let held, let meta):
       if held {
-        return [
+        return .pieces([
           .log(
             makeLog(
               id: id, dot: .idle, verb: .key(.harnessLogVerbReport),
               main: .key(.harnessLogReportDeferredMain),
               note: .key(.harnessLogNoteReportDeferred)))
-        ]
+        ])
       }
-      guard waits.isEmpty, let meta, let display = turnMetaDisplay(meta) else { return [] }
-      return [MappedPiece(id: id, isTurnAnchor: false, kind: .turnMeta(display))]
+      if !waits.isEmpty { return .transparent }
+      guard let meta, let display = turnMetaDisplay(meta) else { return .boundary }
+      return .pieces([MappedPiece(id: id, isTurnAnchor: false, kind: .turnMeta(display))])
     case .cancelled(let cause):
-      return [
+      return .pieces([
         .log(
           makeLog(
             id: id, dot: .warning, verb: .key(.harnessLogVerbCancelled),
             main: .key(cancelCauseKey(cause))))
-      ]
+      ])
     case .failed(_, _, .some(let detail)):
-      return [.log(mapFallbackExhausted(id: id, mode: .stopped, detail: detail, isWaiting: false))]
+      return .pieces([
+        .log(mapFallbackExhausted(id: id, mode: .stopped, detail: detail, isWaiting: false))
+      ])
     case .failed(let reason, let waits, nil):
       var body = BodyBuilder()
       body.appendCode(reason)
@@ -38,13 +41,13 @@ extension HarnessStreamEntryMapper {
           count: waits.count,
           one: .harnessLogNoteWaitsCountOne,
           other: .harnessLogNoteWaitsCountOther)
-      return [
+      return .pieces([
         .log(
           makeLog(
             id: id, dot: .failure, verb: .key(.harnessLogVerbFailed),
             main: .raw(HarnessTextSanitizer.sanitizeTitle(reason, limit: 100)),
             note: note, bodyBlocks: body.build()))
-      ]
+      ])
     }
   }
 

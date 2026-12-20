@@ -4,22 +4,20 @@ import Foundation
 extension HarnessStreamEntryMapper {
   static func mapAskParentAccepted(
     id: String,
-    question: String,
-    isWaiting: Bool
+    question: String
   ) -> HarnessStreamLogItem {
     let summary = HarnessTextSanitizer.sanitizeTitle(question, limit: 100)
     var body = BodyBuilder()
     body.appendProse(question)
     return makeLog(
-      id: id, dot: isWaiting ? .waiting : .done, verb: .raw("AskParent"),
+      id: id, dot: .done, verb: .raw("AskParent"),
       main: .raw(summary), note: .key(.harnessLogNoteAskParent), bodyBlocks: body.build())
   }
 
   static func mapAskUserAccepted(
     id: String,
     questionId: String,
-    questions: [HarnessUserQuestion],
-    isWaiting: Bool
+    questions: [HarnessUserQuestion]
   ) -> HarnessStreamLogItem {
     let first = questions.first
     let rawMain = (first?.header.isEmpty == false ? first?.header : first?.question) ?? questionId
@@ -58,7 +56,7 @@ extension HarnessStreamEntryMapper {
       }
     }
     return makeLog(
-      id: id, dot: isWaiting ? .waiting : .done, verb: .raw("AskUser"),
+      id: id, dot: .done, verb: .raw("AskUser"),
       main: .raw(main), note: note, bodyBlocks: body.build())
   }
 
@@ -112,8 +110,7 @@ extension HarnessStreamEntryMapper {
   static func mapGroupHeld(
     id: String,
     group: String,
-    waitingFor: HarnessGroupWaitingFor,
-    dot: HarnessStreamLogItem.DotKind
+    waitingFor: HarnessGroupWaitingFor
   ) -> HarnessStreamLogItem {
     let safeGroup = HarnessTextSanitizer.sanitizeTitle(group)
     let note: HarnessDisplayText
@@ -131,7 +128,7 @@ extension HarnessStreamEntryMapper {
     body.appendDetailLine(.formatString(.harnessLogDetailGroup, safeGroup))
     body.appendDetailLine(detail)
     return makeLog(
-      id: id, dot: dot, verb: .raw("Group"),
+      id: id, dot: .chevron, verb: .raw("Group"),
       main: .raw(safeGroup), note: note, bodyBlocks: body.build())
   }
 

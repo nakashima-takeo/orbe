@@ -2,9 +2,9 @@ import Foundation
 
 @testable import Orbe
 
-/// 作業まとめ行（完了済の複数ステップ・失敗バッジ・思考のみ・確定＋進行中の実行中統合・`Agent` 構造行）の撮影用フィクスチャ。
+/// 作業まとめ行（完了済みの複数ステップ・失敗バッジ・思考のみ・委譲ロール併記と展開ステップ行）の撮影用フィクスチャ。
 extension DesignSceneFixtures {
-  /// 4 ターンの会話。最終ターンは確定済みステップと進行中ステップが 1 本の実行中まとめ行へ統合される。
+  /// 4 ターンの会話。最終ターンは確定済みステップが作業まとめ行へ畳まれ、進行中ツールは末尾進行中 1 行へ表示される。
   static func harnessWorkGroupModel() -> HarnessStreamModel {
     harnessLiveStageModel(
       sessions: [

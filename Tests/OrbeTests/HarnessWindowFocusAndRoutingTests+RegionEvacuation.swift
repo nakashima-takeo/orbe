@@ -162,11 +162,11 @@ extension HarnessWindowFocusAndRoutingTests {
     // 4a. dock .other 焦点中に s1 の進行中出力が非空→空になっても dock .other を壊さない。
     hub.submitHuman("!say pending-1\n!permission hold-p1")
     let p1 = try Support.waitForPermission(in: hub, title: "hold-p1", sessionId: "s1")
-    pumpMain(until: { !stream.pendingProjection.segments.isEmpty }, timeout: Support.timeout)
+    pumpMain(until: { !stream.pendingProjection.messageBlocks.isEmpty }, timeout: Support.timeout)
     XCTAssertEqual(stream.inquiryDock.activeInquiryId, keepDockPermId)
     window.makeFirstResponder(dockOther)
     try hub.answer(inquiryId: p1.id, with: .permission(optionId: "allow"))
-    pumpMain(until: { stream.pendingProjection.segments.isEmpty }, timeout: Support.timeout)
+    pumpMain(until: { stream.pendingProjection.messageBlocks.isEmpty }, timeout: Support.timeout)
     XCTAssertTrue(window.firstResponder === dockOther, "進行中出力の消滅でドック .other を壊さない")
 
     // 4b. stream .other 焦点中に s1 の進行中回答が消滅すると、最小入力欄を展開していれば入力欄へ同期退避する。
@@ -175,10 +175,10 @@ extension HarnessWindowFocusAndRoutingTests {
     stream.composer.updateDraftFromUser("")
     hub.submitHuman("!say pending-2\n!permission hold-p2")
     let p2 = try Support.waitForPermission(in: hub, title: "hold-p2", sessionId: "s1")
-    pumpMain(until: { !stream.pendingProjection.segments.isEmpty }, timeout: Support.timeout)
+    pumpMain(until: { !stream.pendingProjection.messageBlocks.isEmpty }, timeout: Support.timeout)
     window.makeFirstResponder(streamOther)
     try hub.answer(inquiryId: p2.id, with: .permission(optionId: "allow"))
-    pumpMain(until: { stream.pendingProjection.segments.isEmpty }, timeout: Support.timeout)
+    pumpMain(until: { stream.pendingProjection.messageBlocks.isEmpty }, timeout: Support.timeout)
     XCTAssertTrue(
       window.firstResponder === composer, "進行中回答の消滅でストリーム .other を入力欄へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)

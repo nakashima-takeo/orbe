@@ -95,11 +95,11 @@ extension HarnessStreamModel {
     actions.onStreamStateChanged()
   }
 
-  func syncRuntimeSnapshot() {
+  func syncRuntimeSnapshot(allowsLiveAppearAutoScroll: Bool = true) {
     let before = captureRuntimeSyncBefore()
     applyRuntimeFlagsAndChildModels()
     syncAllLiveProgress()
-    rebuildLiveActivity()
+    rebuildLiveActivity(allowsAutoScrollOnAppear: allowsLiveAppearAutoScroll)
     if screenMode.isStream {
       syncTurnSpine()
     }
@@ -293,11 +293,11 @@ extension HarnessStreamModel {
     }
     composer.clearAfterSubmit()
     clearTransientHandoffError()
-    hub.submitHuman(raw)
     if inspectedSessionId != nil {
       inspectSession(nil)
     }
     scrollToBottom(in: rootSessionId)
+    hub.submitHuman(raw)
   }
 
   func interruptConversation() {
@@ -340,15 +340,5 @@ extension HarnessStreamModel {
     focusCoordinator.composerTextView?.confirmComposition()
     composer.insertPrefix(text)
     focusCoordinator.requestComposerFocus(in: boundBody?.hostView)
-  }
-
-  private func scrollToBottom(in sessionId: String) {
-    if let tailId = displayedItems.last?.id {
-      let tracker = scrollTracker(for: sessionId)
-      tracker.isPinnedToBottom = true
-      tracker.lastJumpedTurnIndex = nil
-      requestScroll(to: tailId, anchor: .bottom, animated: false, in: sessionId)
-      syncActiveTurnIndex()
-    }
   }
 }

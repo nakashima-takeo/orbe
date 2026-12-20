@@ -10,7 +10,7 @@ import XCTest
 /// 予約入力行の表示条件、経過秒・状態表示の整形）を守る。
 ///
 /// 壊れると何が起きるか。完了メタが途中完了や子待ちの区切りにも出る、`60.0s` のような繰り上がり表記が出る。
-/// ライブキャップや生成中キャレットが消えない。確認要求の到着で、入力中の下書きや IME 変換中の文字が
+/// 進行中表示や生成中キャレットが消えない。確認要求の到着で、入力中の下書きや IME 変換中の文字が
 /// 入力欄ごと畳まれて画面から消える。パンくずの状態ピルで状態を見分けられない。
 @MainActor
 final class HarnessComposerCardTests: OrbeTestCase {
@@ -37,20 +37,24 @@ final class HarnessComposerCardTests: OrbeTestCase {
     }
   }
 
-  /// 完了メタ行は待ち条件なし・報告保留なしの着地完了だけに出し、モデル・CLI・所要時間を部品に分けて渡す。
+  /// 完了メタ行は待ち条件なし・報告保留なしの着地完了だけに出し、途中待ち完了は作業区間を分断しない透過、
+  /// メタ未記録の通常着地完了は区間境界にする。
   func testTurnMetaAppearsOnlyForLandedCompletionWithRecordedMeta() {
     let meta = HarnessTurnMeta(kind: .claude, model: "claude-opus-4-6", durationMs: 14_240)
-    let landed = HarnessStreamEntryMapper.mapOutcome(
+    let landed = HarnessStreamEntryMapper.mapOutcomeEntry(
       id: "o1", outcome: .completed(waits: [], reportedTo: nil, held: false, meta: meta))
+    guard case .elements(let landedElements) = landed, landedElements.count == 1,
+      case .piece(let landedPiece) = landedElements[0]
+    else {
+      return XCTFail("着地完了は 1 件の turnMeta piece を返す")
+    }
     XCTAssertEqual(
-      landed.map(\.kind),
-      [
-        .turnMeta(
-          HarnessTurnMetaDisplay(
-            modelPair: HarnessModelPairParts(model: "opus-4-6", cli: "claude"), modelOnly: nil,
-            duration: "14.2s"))
-      ])
-    XCTAssertFalse(landed[0].isTurnAnchor, "完了メタ行はターンジャンプの錨にしない")
+      landedPiece.kind,
+      .turnMeta(
+        HarnessTurnMetaDisplay(
+          modelPair: HarnessModelPairParts(model: "opus-4-6", cli: "claude"), modelOnly: nil,
+          duration: "14.2s")))
+    XCTAssertFalse(landedPiece.isTurnAnchor, "完了メタ行はターンジャンプの錨にしない")
     XCTAssertEqual(
       HarnessStreamEntryMapper.turnMetaDisplay(
         HarnessTurnMeta(kind: .codex, model: nil, durationMs: 900)),
@@ -59,23 +63,32 @@ final class HarnessComposerCardTests: OrbeTestCase {
         duration: "0.9s"),
       "モデル未記録なら CLI と所要時間だけを出す")
 
-    let waiting = HarnessStreamEntryMapper.mapOutcome(
+    let waiting = HarnessStreamEntryMapper.mapOutcomeEntry(
       id: "o2",
       outcome: .completed(waits: [.child("s2")], reportedTo: nil, held: false, meta: meta))
-    XCTAssertTrue(waiting.isEmpty, "子待ちへ入る途中完了には完了メタを出さない")
+    guard case .transparent = waiting else {
+      return XCTFail("子待ちへ入る途中完了は作業区間を分断しない透過になる")
+    }
 
-    let noMeta = HarnessStreamEntryMapper.mapOutcome(
+    let noMeta = HarnessStreamEntryMapper.mapOutcomeEntry(
       id: "o3", outcome: .completed(waits: [], reportedTo: nil, held: false, meta: nil))
-    XCTAssertTrue(noMeta.isEmpty, "メタ未記録の完了は何も出さない")
+    guard case .elements(let noMetaElements) = noMeta, noMetaElements.isEmpty else {
+      return XCTFail("メタ未記録の完了は空要素の区間境界になる")
+    }
 
-    let held = HarnessStreamEntryMapper.mapOutcome(
+    let held = HarnessStreamEntryMapper.mapOutcomeEntry(
       id: "o4", outcome: .completed(waits: [], reportedTo: nil, held: true, meta: meta))
-    XCTAssertFalse(
-      held.contains { if case .turnMeta = $0.kind { true } else { false } },
-      "報告保留の完了には完了メタを出さない")
+    guard case .elements(let heldElements) = held, heldElements.count == 1,
+      case .piece(let heldPiece) = heldElements[0]
+    else {
+      return XCTFail("報告保留の完了は 1 件のログ行になる")
+    }
+    if case .turnMeta = heldPiece.kind {
+      XCTFail("報告保留の完了には完了メタを出さない")
+    }
   }
 
-  /// 生成中のライブ接続が表示不能へ切り替わり表示内容を消去するとき、ライブキャップと生成中キャレットの
+  /// 生成中のライブ接続が表示不能へ切り替わり表示内容を消去するとき、進行中表示と生成中キャレットの
   /// 粗い真偽も畳む。
   func testUnavailableSwitchFromLiveStreamingClearsLiveCoarseFlags() throws {
     typealias Support = HarnessEngineTestSupport
@@ -93,12 +106,17 @@ final class HarnessComposerCardTests: OrbeTestCase {
 
     hub.submitHuman("!say 生成中の回答\n!hang")
     pumpMain(
-      until: { stream.showsLiveStrip && stream.isDisplayedStreaming }, timeout: Support.timeout,
-      "生成中の回答でライブキャップと生成中キャレットが立つ")
+      until: { stream.liveActivity.showsInline && stream.isDisplayedStreaming },
+      timeout: Support.timeout,
+      "生成中の回答でストリーム末尾進行中行と生成中キャレットが立つ")
+
+    stream.updateNearBottom(false, in: stream.activeDisplayedSessionId)
+    XCTAssertTrue(stream.showsComposerLiveStatus, "離脱時はコンポーザー上段 1 行が出る")
 
     body.binding = .unavailable(.corruptConversation)
     XCTAssertEqual(stream.liveActivity, .hidden)
-    XCTAssertFalse(stream.showsLiveStrip, "表示不能への切替でライブキャップを畳む")
+    XCTAssertFalse(stream.liveActivity.showsInline, "表示不能への切替で進行中表示を畳む")
+    XCTAssertFalse(stream.showsComposerLiveStatus, "表示不能への切替でコンポーザー上段 1 行を畳む")
     XCTAssertFalse(stream.isDisplayedStreaming, "表示不能への切替で生成中キャレットを消す")
   }
 
@@ -235,14 +253,14 @@ final class HarnessComposerCardTests: OrbeTestCase {
       model: "claude-opus-4-6", state: state, isConnected: true)
   }
 
-  private static func liveModel() -> HarnessStreamModel {
+  static func liveModel() -> HarnessStreamModel {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [rootSession(state: .working)])
     model.configurePreviewInteraction(isLive: true, hasRunningTurn: true)
     return model
   }
 
-  private static func permissionInquiry() -> HarnessInquiry {
+  static func permissionInquiry() -> HarnessInquiry {
     HarnessInquiry(
       id: "p1", sessionId: "s1",
       kind: .permission(

@@ -4,11 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネスのライブ進捗導出・完了メタ互換・非表示子差分配信・確認待ち中のライブ帯非表示・接続中状態投影を守る。
+/// ハーネスのライブ進捗導出・完了メタ互換・非表示子差分配信・確認待ち中の進行中表示非表示・接続中状態投影を守る。
 ///
 /// 壊れると何が起きるか。完了メタが空メタ化や負値で DB 往復を壊し、既存 v2 会話が読めなくなる。
 /// ライブフェーズやツール詳細・思考抜粋がログ行と食い違う。非表示子の無変化チャンクで不要更新が連発する。
-/// 確認待ち中にライブキャップや外枠の稼働色が誤って表示される。接続中タブの稼働投影が欠落またはフリッカーする。
+/// 確認待ち中に進行中表示が誤って表示される。接続中タブの稼働投影が欠落またはフリッカーする。
 @MainActor
 final class HarnessLiveStateTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -104,7 +104,7 @@ final class HarnessLiveStateTests: OrbeTestCase {
     }
   }
 
-  /// `HarnessToolEntry.liveDetail`（ライブ帯・チップ）の表示動詞・単一 diff パス補完・無害化が
+  /// `HarnessToolEntry.liveDetail`（進行中 1 行の詳細）の表示動詞・単一 diff パス補完・無害化が
   /// `HarnessStreamEntryMapper.mapToolLog`（ログ行）と一致することを守る。
   func testToolLiveDetailMatchesLogMappingVerbAndDiffSummary() {
     struct ToolCase {
@@ -148,7 +148,7 @@ final class HarnessLiveStateTests: OrbeTestCase {
         content: item.content, output: "")
       let detail = entry.liveDetail
       let log = HarnessStreamEntryMapper.mapToolLog(
-        id: "l\(idx)", tool: entry, isPending: true, context: context)
+        id: "l\(idx)", tool: entry, context: context)
       XCTAssertEqual(detail, HarnessLiveToolDetail(verb: item.verb, summary: item.summary))
       XCTAssertEqual(log.verb.resolve(with: loc), detail.verb, "ログ行とライブ詳細の動詞が一致する")
       XCTAssertEqual(log.main.resolve(with: loc), detail.summary, "ログ行とライブ詳細の要約が一致する")
@@ -241,8 +241,6 @@ final class HarnessLiveStateTests: OrbeTestCase {
       isRootSession: true,
       sessionsById: [:],
       activeGroups: [],
-      activeInquiries: [],
-      sessionWaits: [],
       markdownBlocks: { _ in [] },
       diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) }
     )

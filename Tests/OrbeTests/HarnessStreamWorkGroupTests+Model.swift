@@ -1,25 +1,26 @@
 import Foundation
+import Observation
 import XCTest
 
 @testable import Orbe
 
-/// `HarnessStreamModel` の単一表示列（`displayedItems`）が、確定追記と進行中更新の 2 段通知をまたいで
-/// ステップを二重に数えず、作業グループ ID・ステップ ID・手動展開を保つことを守る。
-/// あわせて、進行中末尾を含むターンジャンプの基準と下端ピン追従の対象を守る。
+/// `HarnessStreamModel` の単一表示列（`displayedItems`）が完了済み作業グループ専用であり、
+/// 進行中ツール／思考チャンク更新で表示列やスクロール要求を再評価しないこと、確定追記をまたいで
+/// グループ ID・ステップ ID・手動展開を保つこと、下端追従が末尾固定アンカーへ向かうことを守る。
 extension HarnessStreamWorkGroupTests {
-  /// 1 ステップ目進行中 → 確定＋2 ステップ目進行中 → 自動許可の割り込み → 遅延差分の統合をまたいでも、
-  /// グループ ID とステップ ID・手動展開が維持され、2 段通知の後段は短絡する。
-  func testRunningGroupKeepsIdsAndExpansionAcrossCommitAndLateToolContent() throws {
+  /// 確定済みステップ追記 → 自動許可割り込み → 2 件目確定 → 遅延差分統合をまたいでも、
+  /// グループ ID・ステップ ID・手動展開が維持される。進行中ツールだけの間は作業グループを作らない。
+  func testCommittedGroupKeepsIdsAndExpansionAcrossCommitsAndLateToolContent() throws {
     let model = makeModel(
       entries: [human("依頼")],
       pending: [.tool(tool("t1", kind: "edit", status: .inProgress))])
-    XCTAssertEqual(model.displayedItems.map(\.id), ["c-0-0", "wg-1"])
-    model.toggleLogExpanded("wg-1")
+    XCTAssertEqual(model.displayedItems.map(\.id), ["c-0-0"], "進行中ツールだけでは作業グループを出さない")
 
     advance(
       model, entries: [human("依頼"), .tool(tool("t1", kind: "edit"))],
       pending: [.tool(tool("t2", kind: "execute", status: .inProgress))])
-    try assertGroup(model, id: "wg-1", stepIds: ["wg-1-tool-t1", "wg-1-tool-t2"], isRunning: true)
+    try assertGroup(model, id: "wg-1", stepIds: ["wg-1-tool-t1"])
+    model.toggleLogExpanded("wg-1")
 
     advance(
       model,
@@ -27,8 +28,7 @@ extension HarnessStreamWorkGroupTests {
         human("依頼"), .tool(tool("t1", kind: "edit")), .autoApproved(title: "Bash swift build"),
       ],
       pending: [.tool(tool("t2", kind: "execute", status: .inProgress))])
-    try assertGroup(
-      model, id: "wg-1", stepIds: ["wg-1-tool-t1", "wg-1-c-2", "wg-1-tool-t2"], isRunning: true)
+    try assertGroup(model, id: "wg-1", stepIds: ["wg-1-tool-t1", "wg-1-c-2"])
 
     advance(
       model,
@@ -41,14 +41,14 @@ extension HarnessStreamWorkGroupTests {
       ],
       pending: [])
     let settled = try assertGroup(
-      model, id: "wg-1", stepIds: ["wg-1-tool-t1", "wg-1-c-2", "wg-1-tool-t2"], isRunning: false)
+      model, id: "wg-1", stepIds: ["wg-1-tool-t1", "wg-1-c-2", "wg-1-tool-t2"])
     XCTAssertEqual(
       settled.totalDiffStats, HarnessDiffStats(added: 1, removed: 1), "遅延差分が同じステップへ統合される")
     XCTAssertTrue(model.isLogExpanded("wg-1"), "確定をまたいでも手動展開が閉じない")
   }
 
   /// 実エンジンの通知順（確定追記 → 進行中変更）で並列ツールが逆順に確定しても、どの通知の時点でも
-  /// 同じステップを二重に数えず、グループ ID・ステップ ID・手動展開が保たれる。
+  /// 同じステップを二重に数えず、確定完了した順のステップ ID で 1 グループにまとまり手動展開も保たれる。
   func testParallelToolsCommittingInReverseOrderNeverDoubleCountSteps() throws {
     let transcript = HarnessTranscript(restored: [human("依頼")])
     let model = makeModel(entries: transcript.committed, pending: transcript.pending)
@@ -56,17 +56,107 @@ extension HarnessStreamWorkGroupTests {
       drive(
         model, transcript, transcript.apply(.toolCall(call(id)), kind: .claude, excludedTools: []))
     }
-    try assertGroup(model, id: "wg-1", stepIds: ["wg-1-tool-ta", "wg-1-tool-tb"], isRunning: true)
+    XCTAssertTrue(model.displayedItems.workGroups.isEmpty, "実行中ツールは作業グループへ出さない")
+
+    drive(
+      model, transcript,
+      transcript.apply(
+        .toolCallUpdate(call("tb", status: .completed)), kind: .claude, excludedTools: []))
+    try assertGroup(model, id: "wg-1", stepIds: ["wg-1-tool-tb"])
     model.toggleLogExpanded("wg-1")
 
-    for id in ["tb", "ta"] {
-      drive(
-        model, transcript,
-        transcript.apply(
-          .toolCallUpdate(call(id, status: .completed)), kind: .claude, excludedTools: []))
+    drive(
+      model, transcript,
+      transcript.apply(
+        .toolCallUpdate(call("ta", status: .completed)), kind: .claude, excludedTools: []))
+    try assertGroup(model, id: "wg-1", stepIds: ["wg-1-tool-tb", "wg-1-tool-ta"])
+    XCTAssertTrue(model.isLogExpanded("wg-1"), "後続ツールの確定をまたいでも手動展開が閉じない")
+  }
+
+  /// 進行中のツール出力や思考チャンクの更新だけでは `displayedItems` も `sessionStates`（スクロール要求）も
+  /// 更新されず、ストリーム本体の不要な再評価が起きない。
+  func testPendingToolAndThoughtChunksDoNotRebuildDisplayedItemsOrScrollRequest() {
+    let model = makeModel(
+      entries: [human("依頼"), .tool(tool("t1", kind: "read", output: "ok"))],
+      pending: [.tool(tool("t2", kind: "execute", status: .inProgress, output: "line 1"))])
+    model.sessionStates["s1"]?.scrollRequest = nil
+
+    let itemsChanged = LockedBox(false)
+    let statesChanged = LockedBox(false)
+    withObservationTracking {
+      _ = model.displayedItems
+    } onChange: {
+      itemsChanged.set(true)
     }
-    try assertGroup(model, id: "wg-1", stepIds: ["wg-1-tool-tb", "wg-1-tool-ta"], isRunning: false)
-    XCTAssertTrue(model.isLogExpanded("wg-1"), "確定をまたいでも手動展開が閉じない")
+    withObservationTracking {
+      _ = model.sessionStates
+    } onChange: {
+      statesChanged.set(true)
+    }
+
+    setSource(
+      model,
+      entries: [human("依頼"), .tool(tool("t1", kind: "read", output: "ok"))],
+      pending: [
+        .thought(text: "思考追記"),
+        .tool(tool("t2", kind: "execute", status: .inProgress, output: "line 1\nline 2")),
+      ])
+    model.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
+
+    XCTAssertFalse(itemsChanged.get(), "進行中ツール／思考チャンクで displayedItems を再代入しない")
+    XCTAssertFalse(statesChanged.get(), "進行中ツール／思考チャンクで sessionStates（スクロール要求）を書き換えない")
+    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest)
+  }
+
+  /// ツール・思考のみの進行中出力で生の `pending` が空↔非空に反転したとき、`displayedItems` と
+  /// `sessionStates` を更新しないまま `turnSpine` の最終ターン稼働状態だけ同期することを守る。
+  func testPendingEmptyFlipSyncsTurnSpineWithoutRebuildingDisplayedItems() {
+    let idleSession = HarnessStreamSessionSummary(
+      id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+      model: "claude-opus-4-6", state: .idle, isConnected: true)
+    let entries: [HarnessEntry] = [
+      human("1 ターン目"), .message(text: "回答"), human("2 ターン目"),
+    ]
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [idleSession],
+      entriesBySession: ["s1": entries], pendingBySession: [:])
+    model.sessionStates["s1"]?.scrollRequest = nil
+    XCTAssertEqual(model.turnSpine.items.last?.status, .normal, "前提: pending 空かつ idle なら通常状態")
+
+    let itemsChanged = LockedBox(false)
+    let statesChanged = LockedBox(false)
+    withObservationTracking {
+      _ = model.displayedItems
+    } onChange: {
+      itemsChanged.set(true)
+    }
+    withObservationTracking {
+      _ = model.sessionStates
+    } onChange: {
+      statesChanged.set(true)
+    }
+
+    model.previewSource = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: [idleSession],
+      entriesBySession: ["s1": entries],
+      pendingBySession: ["s1": [.tool(tool("t-live", kind: "read", status: .inProgress))]],
+      activeGroupsByParent: [:], inquiries: [], waitsBySession: [:])
+    model.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
+
+    XCTAssertFalse(itemsChanged.get(), "進行中ツール出現だけでは displayedItems を再構築しない")
+    XCTAssertFalse(statesChanged.get(), "進行中ツール出現だけではスクロール要求を出さない")
+    XCTAssertEqual(
+      model.turnSpine.items.last?.status, .running(.running),
+      "生の pending 空→非空の反転で発言ジャンプバーの最終ターンが稼働中へ同期する")
+
+    model.previewSource = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: [idleSession],
+      entriesBySession: ["s1": entries], pendingBySession: [:],
+      activeGroupsByParent: [:], inquiries: [], waitsBySession: [:])
+    model.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
+    XCTAssertEqual(
+      model.turnSpine.items.last?.status, .normal,
+      "生の pending 非空→空の反転で発言ジャンプバーの最終ターンが通常へ戻る")
   }
 
   /// 進行中の末尾アイテムが可視でも、ターンジャンプは確定最終ターンの先頭を基準に移動する。
@@ -111,34 +201,11 @@ extension HarnessStreamWorkGroupTests {
       model.sessionStates["s1"]?.scrollRequest?.targetId, "c-2-0", "2 ターン目の途中から、その先頭へ戻る")
   }
 
-  /// 実行中ツールの後ろで回答が流れている間にツールが完了しても、作業グループの手動展開は閉じない。
-  /// 既知の不具合: 完了時に回答が先に確定してグループが回答の後ろへ移り、ID が変わって展開が閉じる。
-  func testExpansionSurvivesToolCompletionWhileSpeechStreamsBehindIt() throws {
-    let transcript = HarnessTranscript(restored: [human("依頼")])
-    let model = makeModel(entries: transcript.committed, pending: transcript.pending)
-    drive(
-      model, transcript, transcript.apply(.toolCall(call("t1")), kind: .claude, excludedTools: []))
-    drive(
-      model, transcript,
-      transcript.apply(.agentMessageChunk("確認しています"), kind: .claude, excludedTools: []))
-    let runningId = try XCTUnwrap(model.displayedItems.workGroups.first?.id)
-    model.toggleLogExpanded(runningId)
-
-    drive(
-      model, transcript,
-      transcript.apply(
-        .toolCallUpdate(call("t1", status: .completed)), kind: .claude, excludedTools: []))
-    let settledId = try XCTUnwrap(model.displayedItems.workGroups.first?.id)
-    XCTExpectFailure("回答が先に確定してグループ ID が変わる（起票候補）") {
-      XCTAssertEqual(settledId, runningId)
-      XCTAssertTrue(model.isLogExpanded(settledId), "完了をまたいでも手動展開が閉じない")
-    }
-  }
-
-  /// 下端ピン中の進行中更新は、確定末尾ではなく表示列の末尾（進行中回答）へ追従する。
-  func testPinnedStreamFollowsRunningTailOnPendingUpdate() throws {
+  /// 下端ピン中の進行中回答の伸長は、末尾固定アンカー（`bottomAnchorId`）へ追従する。
+  func testPinnedStreamFollowsBottomAnchorOnStreamingMessageUpdate() throws {
     let model = makeModel(
       entries: [human("依頼")], pending: [.tool(tool("t1", kind: "read", status: .inProgress))])
+    model.updateNearBottom(true, in: "s1")
 
     setSource(
       model, entries: [human("依頼")],
@@ -146,8 +213,9 @@ extension HarnessStreamWorkGroupTests {
     model.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
 
     let request = try XCTUnwrap(model.sessionStates["s1"]?.scrollRequest)
-    XCTAssertEqual(request.targetId, "p-message-0")
+    XCTAssertEqual(request.targetId, HarnessSessionStreamView.bottomAnchorId)
     XCTAssertEqual(request.anchor, .bottom)
+    XCTAssertFalse(request.animated)
   }
 
   private func makeModel(
@@ -216,7 +284,7 @@ extension HarnessStreamWorkGroupTests {
 
   @discardableResult
   private func assertGroup(
-    _ model: HarnessStreamModel, id: String, stepIds: [String], isRunning: Bool,
+    _ model: HarnessStreamModel, id: String, stepIds: [String],
     file: StaticString = #filePath, line: UInt = #line
   ) throws -> HarnessWorkGroup {
     XCTAssertEqual(
@@ -224,7 +292,6 @@ extension HarnessStreamWorkGroupTests {
     let group = try unwrapWorkGroup(model.displayedItems.last, file: file, line: line)
     XCTAssertEqual(group.id, id, file: file, line: line)
     XCTAssertEqual(group.steps.map(\.id), stepIds, file: file, line: line)
-    XCTAssertEqual(group.isRunning, isRunning, file: file, line: line)
     return group
   }
 }

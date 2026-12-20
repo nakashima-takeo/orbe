@@ -2,10 +2,10 @@ import SwiftUI
 
 /// ハーネス画面下部の浮遊コンポーザーカード（単一カラム 740px・角丸 12）。
 /// 確認待ち中は確認カード単体（下書き・変換中・外部挿入時のみ下に最小入力欄を連結、ツールバー無し）として描画し、
-/// 通常時はライブキャップ・予約入力行・入力欄・下部ツールバーを 1 枚の器に収める。
+/// 通常時は条件付き進行中 1 行（スクロール離脱時・裏稼働時のみ）・予約入力行・入力欄・下部ツールバーを 1 枚の器に収める。
 /// 外枠の面・枠・影は背景とオーバーレイで描き、カード全体はクリップしない。`/` 補完の位置合わせ用に、
 /// ストリームでは入力欄、ドラフトではカード外枠の矩形をアンカーとして画面ルートへ渡す。
-/// ライブ進捗の詳細は購読せず、外枠と上段の切替は粗い真偽（`showsLiveStrip`・`hasActiveInquiry`）だけで決める。
+/// 進行中状態の詳細は購読せず、上段の切替は粗い真偽（`showsComposerLiveStatus`・`hasActiveInquiry`）だけで決める。
 /// カードの直下には常時 Usage フッター帯を置く（コンテキスト使用量と使用量の購読は帯の末端に閉じる）。
 struct HarnessComposerCardView: View {
   let composer: HarnessComposerModel
@@ -13,12 +13,6 @@ struct HarnessComposerCardView: View {
   let stream: HarnessStreamModel
 
   @Environment(\.localization) private var localization
-
-  private enum ShellTone {
-    case idle
-    case focused
-    case running
-  }
 
   private static let composerMetrics = MessageTextView.Metrics(
     font: Theme.Typography.harnessComposerInput,
@@ -52,7 +46,7 @@ struct HarnessComposerCardView: View {
   }
 
   private var card: some View {
-    let tone = shellTone
+    let isFocused = stream.focusCoordinator.activeFocus == .composer
     return VStack(alignment: .leading, spacing: 0) {
       topSection
       if stream.isLive, !stream.queuedHumanInputs.isEmpty,
@@ -60,7 +54,7 @@ struct HarnessComposerCardView: View {
       {
         HarnessComposerQueuedRow(
           inputs: stream.queuedHumanInputs,
-          isTopEdge: !stream.hasActiveInquiry && !stream.showsLiveStrip
+          isTopEdge: !stream.hasActiveInquiry && !stream.showsComposerLiveStatus
         )
       }
       if stream.showsComposerInput {
@@ -71,8 +65,8 @@ struct HarnessComposerCardView: View {
       }
     }
     .padding(Theme.Stroke.hairline)
-    .background { shellBackground(tone) }
-    .overlay { shellBorder(tone).allowsHitTesting(false) }
+    .background { shellBackground }
+    .overlay { shellBorder(isFocused: isFocused).allowsHitTesting(false) }
     .transformAnchorPreference(
       key: HarnessComposerInputAnchorKey.self, value: .bounds, transform: recordDraftSlashAnchor)
   }
@@ -88,15 +82,6 @@ struct HarnessComposerCardView: View {
       : Theme.Layout.harnessComposerOuterPadBottom
   }
 
-  private var shellTone: ShellTone {
-    if stream.hasActiveInquiry {
-      return stream.focusCoordinator.activeFocus == .composer ? .focused : .idle
-    }
-    if stream.showsLiveStrip { return .running }
-    if stream.focusCoordinator.activeFocus == .composer { return .focused }
-    return .idle
-  }
-
   @ViewBuilder
   private var topSection: some View {
     if stream.hasActiveInquiry {
@@ -106,8 +91,8 @@ struct HarnessComposerCardView: View {
           .fill(Color.theme.surface1)
           .frame(height: Theme.Stroke.hairline)
       }
-    } else if stream.showsLiveStrip {
-      HarnessComposerLiveCapView(stream: stream)
+    } else if stream.showsComposerLiveStatus {
+      HarnessComposerLiveStatusView(stream: stream)
     }
   }
 
@@ -155,17 +140,11 @@ struct HarnessComposerCardView: View {
       && stream.focusCoordinator.activeFocus == .composer
   }
 
-  private func shellBackground(_ tone: ShellTone) -> some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerCardRadius)
-    return
-      shape
+  private var shellBackground: some View {
+    RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerCardRadius)
       .fill(
         Color.theme.harnessComposerBg.shadow(
           .inner(color: Color.theme.harnessComposerInnerShimmer, radius: 0, x: 0, y: 1))
-      )
-      .shadow(
-        color: haloColor(tone),
-        radius: Theme.Layout.harnessComposerHaloRadius
       )
       .shadow(
         color: Color.theme.harnessComposerShadow,
@@ -176,32 +155,20 @@ struct HarnessComposerCardView: View {
   }
 
   @ViewBuilder
-  private func shellBorder(_ tone: ShellTone) -> some View {
+  private func shellBorder(isFocused: Bool) -> some View {
     let radius = Theme.Layout.harnessComposerCardRadius
     ZStack {
-      if tone == .focused {
+      if isFocused {
         let halo = Theme.Layout.harnessComposerFocusHaloWidth
         RoundedRectangle(cornerRadius: radius + halo)
           .strokeBorder(Color.theme.harnessComposerFocusHalo, lineWidth: halo)
           .padding(-halo)
       }
       RoundedRectangle(cornerRadius: radius)
-        .strokeBorder(borderColor(tone), lineWidth: Theme.Stroke.hairline)
-    }
-  }
-
-  private func borderColor(_ tone: ShellTone) -> Color {
-    switch tone {
-    case .idle: Color.theme.harnessComposerBorder
-    case .focused: Color.theme.harnessComposerBorderFocus
-    case .running: Color.theme.harnessComposerLiveBorder
-    }
-  }
-
-  private func haloColor(_ tone: ShellTone) -> Color {
-    switch tone {
-    case .idle, .focused: .clear
-    case .running: Color.theme.harnessComposerLiveHalo
+        .strokeBorder(
+          isFocused ? Color.theme.harnessComposerBorderFocus : Color.theme.harnessComposerBorder,
+          lineWidth: Theme.Stroke.hairline
+        )
     }
   }
 }
@@ -252,7 +219,7 @@ private struct HarnessComposerQueuedRow: View {
   }
 }
 
-/// カード上段（ライブキャップ・確認カード・最上段の予約入力行）の角丸を外枠の内側角丸に合わせる形。
+/// カード上段（進行中 1 行・確認カード・最上段の予約入力行）の角丸を外枠の内側角丸に合わせる形。
 struct HarnessComposerCardTopShape: Shape {
   var isRounded = true
   var isBottomRounded = false

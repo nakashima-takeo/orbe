@@ -18,7 +18,6 @@ enum HarnessTurnSpineBuilder {
     var diffAdded = 0
     var diffRemoved = 0
     var failedStepCount = 0
-    var hasRunningWorkGroup = false
     var structuralLogCount = 0
     var assistantBlockCount = 0
 
@@ -47,7 +46,7 @@ enum HarnessTurnSpineBuilder {
         precededByHandoff: record.precededByHandoff,
         modelPair: modelPair(record: record, isOpenLastTurn: isOpenLastTurn, current: current),
         status: status(
-          record: record, stats: turnStats, isLastTurn: record.turnIndex == lastIndex,
+          record: record, isLastTurn: record.turnIndex == lastIndex,
           current: current, live: live),
         workStepCount: turnStats.workStepCount,
         totalDiffStats: turnStats.totalDiffStats,
@@ -68,7 +67,6 @@ enum HarnessTurnSpineBuilder {
         stats[turn].diffAdded += group.totalDiffStats?.added ?? 0
         stats[turn].diffRemoved += group.totalDiffStats?.removed ?? 0
         stats[turn].failedStepCount += group.failedCount
-        stats[turn].hasRunningWorkGroup = stats[turn].hasRunningWorkGroup || group.isRunning
       case .log:
         stats[turn].structuralLogCount += 1
       case .assistantMessage(let blocks):
@@ -117,14 +115,13 @@ enum HarnessTurnSpineBuilder {
 
   private static func status(
     record: HarnessStreamEntryMapper.CommittedTurnRecord,
-    stats: TurnStats,
     isLastTurn: Bool,
     current: HarnessStreamSessionSummary?,
     live: LiveContext
   ) -> HarnessTurnSpineItem.Status {
     if live.isLive, isLastTurn,
       let liveStatus = liveStatus(
-        record: record, stats: stats, current: current, live: live)
+        record: record, current: current, live: live)
     {
       return liveStatus
     }
@@ -138,7 +135,6 @@ enum HarnessTurnSpineBuilder {
   /// ライブ中の最終ターンの確認待ち・稼働中判定（既存の `isWaitingInput` / `isWorkingState` 2 軸に揃える）。
   private static func liveStatus(
     record: HarnessStreamEntryMapper.CommittedTurnRecord,
-    stats: TurnStats,
     current: HarnessStreamSessionSummary?,
     live: LiveContext
   ) -> HarnessTurnSpineItem.Status? {
@@ -150,7 +146,7 @@ enum HarnessTurnSpineBuilder {
         && (record.terminalState == .none || state.isWorkingState || state.isWaitingInput))
     if isWaiting { return .waiting(count: max(1, scoped)) }
     let isRunning =
-      stats.hasRunningWorkGroup || live.hasPendingItems || state == .working
+      live.hasPendingItems || state == .working
       || state == .waitingChild || state == .waitingParent || state == .waitingRecovery
       || (state == .connecting && record.terminalState == .none)
     guard isRunning else { return nil }

@@ -79,6 +79,118 @@ extension HarnessEngineTests {
     XCTAssertFalse(hasAutoApprovedEntry(in: hub, sessionId: "s3"))
   }
 
+  /// 継続ターン待ち（`hasPendingTurnContinuation`）のみを抱える子が承認ポリシー `.never` 切替に失敗したとき、
+  /// 稼働中サブツリーとして隔離・親へ失敗報告され、配下の孫が持つ未回答許可が誤って自動承認されないことを守る。
+  func testPendingTurnContinuationChildApprovalFailureIsolatesSubtreeAndCancelsGrandchildPerm()
+    throws
+  {
+    let s3PermLog = TestScratch.caseDir.appendingPathComponent("cont-iso-s3-perm.log").path
+    let hub = try openContinuationIsolationHub(s3PermLogPath: s3PermLog)
+    defer { Support.shutdown(hub) }
+
+    // 子 s2 が孫 s3 を起動してターンを終え（turn == nil, process == .ready, waits == [.child("s3")]）、
+    // 孫 s3 が未回答の許可待ちで静止した状態を作る。
+    hub.submitHuman("spawn:parent-worker:spawn:grand-worker:perm:grand-perm:allow_once")
+    pumpMain(
+      until: {
+        hub.inquiries.count == 1
+          && hub.sessionById["s2"]?.turn == nil
+          && hub.sessionById["s2"]?.process == .ready
+      },
+      timeout: Support.timeout, "子 s2 が子待ちで静止し孫 s3 が許可問い合わせを積む")
+
+    let child = try XCTUnwrap(hub.sessionById["s2"])
+    XCTAssertFalse(child.hasStartingInbox, "前提: 開始待ち受信箱は空")
+    child.pendingTurnContinuation = (
+      ActiveTurnBudget(
+        originalDeliveries: [
+          HarnessDelivery(kind: .fromParent, summary: "依頼", shown: "依頼", text: "依頼")
+        ],
+        turnStartCommittedCount: 0, startedAt: Date(), startedUptime: 0, hasProgress: false),
+      "続行"
+    )
+    XCTAssertTrue(child.hasPendingTurnContinuation)
+
+    let switchResult = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
+    XCTAssertEqual(switchResult, .switched(.never))
+    XCTAssertNil(child.pendingTurnContinuation, "隔離時に子の継続ターン待ちがクリアされる")
+    XCTAssertFalse(try XCTUnwrap(hub.sessionSnapshot(id: "s2")).isConnected)
+    XCTAssertTrue(hub.inquiries.isEmpty)
+    assertContinuationIsolatedOrderAndReason(in: hub, s3PermLog: s3PermLog)
+  }
+
+  private func assertContinuationIsolatedOrderAndReason(in hub: HarnessHub, s3PermLog: String) {
+    XCTAssertFalse(
+      hasAutoApprovedEntry(in: hub, sessionId: "s3"),
+      "隔離サブツリー配下の孫の許可を誤って自動承認しない")
+    pumpMain(
+      until: { self.readLinesIfPresent(atPath: s3PermLog).contains("grand-perm:cancelled") },
+      timeout: Support.timeout, "隔離サブツリー配下の孫許可がキャンセルされる")
+    XCTAssertEqual(readLinesIfPresent(atPath: s3PermLog), ["grand-perm:cancelled"])
+
+    let s2Entries = hub.entries(forSession: "s2")
+    let failedEntries: [(index: Int, reason: String)] = s2Entries.enumerated()
+      .compactMap { index, entry in
+        guard case .outcome(.failed(reason: let reason, waits: _, fallbackExhausted: _)) = entry
+        else { return nil }
+        return (index, reason)
+      }
+    let releasedIdx = s2Entries.firstIndex {
+      if case .released(exited: false) = $0 { return true }
+      return false
+    }
+    XCTAssertEqual(failedEntries.count, 1, "隔離失敗の記録は二重にならず 1 件のみ")
+    XCTAssertNotNil(releasedIdx, "隔離切断後に .released(exited: false) が記録される")
+    if let failed = failedEntries.first {
+      XCTAssertTrue(
+        failed.reason.contains("rejected:bypassPermissions"),
+        "同期封鎖により元の承認ポリシー拒否理由で .outcome(.failed) が記録される")
+      if let releasedIdx {
+        XCTAssertLessThan(
+          failed.index, releasedIdx, ".outcome(.failed) は .released(exited: false) より先に記録される")
+      }
+    }
+    pumpMain(
+      until: {
+        Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }.contains {
+          $0.kind == .childFailed
+        }
+      },
+      timeout: Support.timeout, "継続ターン待ち子の承認ポリシー切替失敗が親へ報告される")
+  }
+
+  private func openContinuationIsolationHub(s3PermLogPath: String) throws -> HarnessHub {
+    let rootCmd = try makeApprovalStubCommand(
+      named: "cont_iso_root",
+      config: ApprovalStubConfig(
+        modes: ["default", "auto", "accept-edits"], initialMode: "default"))
+    let childCmd = try makeApprovalStubCommand(
+      named: "cont_iso_s2",
+      config: ApprovalStubConfig(
+        modes: ["default", "auto", "bypassPermissions"], initialMode: "default",
+        rejectModes: ["bypassPermissions"]))
+    let grandCmd = try makeApprovalStubCommand(
+      named: "cont_iso_s3",
+      config: ApprovalStubConfig(
+        modes: ["workspace-write", "agent", "agent-full-access"],
+        initialMode: "workspace-write", permLogPath: s3PermLogPath))
+    let provider = StubHarnessContextProvider()
+    provider.registerRole(
+      .init(
+        identity: .init(name: "parent-worker", source: .user),
+        prompt: "p", allowedRoles: ["grand-worker"]))
+    provider.registerRole(
+      .init(identity: .init(name: "grand-worker", source: .user), prompt: "g"))
+    let hub = try openHub(
+      Support.makeOptions(
+        kind: .agy, approvalPolicy: .ask,
+        launcher: { $0 == .agy ? rootCmd : ($0 == .claude ? childCmd : grandCmd) },
+        contextProvider: provider, cancelGrace: 5.0))
+    Support.assignRoles(
+      hub, ["parent-worker": Support.fake(.claude), "grand-worker": Support.fake(.codex)])
+    return hub
+  }
+
   private struct MultiFailPaths {
     let s2Ready, s2InGrace, s2Release, s3Ready, s3PermLog, s3McpLog, s3ProbeDone: String
   }

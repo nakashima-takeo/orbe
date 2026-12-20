@@ -121,6 +121,7 @@ extension HarnessHub {
     var interruptedIds = cancelActiveTurns(in: descendants, cause: .interrupt)
     for session in [root] + descendants { session.cancelInFlightHandoff() }
     releaseRecoveryWait(root)
+    root.pendingTurnContinuation = nil
     let deliveredWaitIds = releaseRecoveryWaits(in: descendants)
     for child in descendants { child.cancelReconnecting() }
 
@@ -188,12 +189,14 @@ extension HarnessHub {
     return recovered
   }
 
-  /// 回復待ちを解き、配信済みの未完ターンで待っていたセッションを返す（中断・終了として記録する対象）。
+  /// 回復待ちおよび継続ターン待ちを解き、配信済みの未完ターンで待っていたセッションを返す（中断・終了として記録する対象）。
   private func releaseRecoveryWaits(in targets: [HarnessSession]) -> Set<String> {
     var ids = Set<String>()
     for session in targets {
+      let hadContinuation = session.pendingTurnContinuation != nil
       let released = releaseRecoveryWait(session)
-      if released?.inProgressTurn != nil { ids.insert(session.id) }
+      session.pendingTurnContinuation = nil
+      if released?.inProgressTurn != nil || hadContinuation { ids.insert(session.id) }
     }
     return ids
   }

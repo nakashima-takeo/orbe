@@ -16,7 +16,9 @@ extension HarnessHub {
       return rejectModel(
         requested: value, reason: "親セッションが接続完了状態ではないためモデルを切り替えられません。")
     }
-    guard root.turn == nil, !root.hasStartingInbox || root.recoveryWait != nil else {
+    guard root.turn == nil, !root.hasPendingTurnContinuation,
+      !root.hasStartingInbox || root.recoveryWait != nil
+    else {
       return rejectModel(
         requested: value, reason: "親セッションのターン進行中または開始待ち中はモデルを切り替えられません。")
     }

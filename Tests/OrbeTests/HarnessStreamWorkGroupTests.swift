@@ -4,12 +4,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 作業ステップ（ツール・思考・孤立遅延差分・スキル受付）の作業グループ集約、付随記録（自動許可）の吸収範囲、
-/// 構造イベントによる分断、確定末尾と進行中先頭の合成と ID 採番を守る。
-///
-/// 壊れると何が起きるか。ツール呼び出しが 1 件ずつ縦に並び会話が読めなくなる。`Agent` 起動や承認ポリシー切替が
-/// まとめ行に埋もれる。`Allow all` でステップ数が倍に数えられる。実行中ターンで確定済みと進行中のステップが
-/// 別グループに割れたり、確定のたびにグループ ID が変わって手動展開が閉じたりする。
+/// 確定済み作業ステップの静的集約（ツール・思考・孤立遅延差分・スキル受付・委譲・子報告・子質問・
+/// 回答記録/配信・組保留/配信）、付随記録（自動許可）の吸収範囲、構造イベントと途中待ち完了の分断/透過、
+/// 進行中回答のみを合成する `PendingProjection`、ロール併記と ID 一意性を守る。
 @MainActor
 final class HarnessStreamWorkGroupTests: OrbeTestCase {
   /// 連続する実作業ステップは 1 グループへ集約され、内訳（初出順）・合計 diff・失敗件数・思考のみ判定が一致する。
@@ -47,7 +44,6 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(group.breakdown.first { $0.category == .read }?.count, 2)
     XCTAssertEqual(group.totalDiffStats, HarnessDiffStats(added: 2, removed: 1))
     XCTAssertEqual(group.failedCount, 1)
-    XCTAssertFalse(group.isRunning)
     XCTAssertFalse(group.isThoughtOnly)
 
     let thoughts = try unwrapWorkGroup(items[4])
@@ -56,7 +52,7 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
   }
 
   /// 自動許可は実作業 1 件以上の区間でだけ付随記録として吸収され、ステップ数と内訳に数えない。
-  /// 実作業 0 件の区間（`Agent` 起動の直前など）では作業まとめ行にせず 1 行ログとして露出する。
+  /// 実作業 0 件の区間（モデル切替など構造行の直前）では作業まとめ行にせず 1 行ログとして露出する。
   func testAutoApprovedIsAbsorbedOnlyAlongsidePrimaryWork() throws {
     let items = mapCommitted([
       human("編集してください。"),
@@ -65,8 +61,10 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
       .autoApproved(title: "Bash swift build"),
       .tool(tool("t2", kind: "execute", output: "ok")),
       .message(text: "完了"),
-      .autoApproved(title: "Agent worker"),
-      agentStarted(),
+      .autoApproved(title: "Standalone tool"),
+      .model(
+        HarnessModelEntry(
+          result: .switched, requested: "m", current: "m", options: [], error: nil)),
     ])
 
     XCTAssertEqual(items.map(\.id), ["c-0-0", "wg-1", "c-5", "c-6", "c-7"])
@@ -83,29 +81,42 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(lone.id, "c-6")
   }
 
-  /// 先行する進行中ツールが消えても（ハーネス専用ツールと判明した場合など）、進行中回答 ID と残存ステップ ID は変わらない。
-  func testStreamingMessageAndRemainingStepIdsSurviveLeadingToolRemoval() throws {
+  /// 進行中ツール・思考は表示列へ混ぜず、進行中回答のみを `p-message-0` として合成する。
+  /// 先行する進行中ツールが消えても進行中回答 ID は変わらない。
+  func testPendingProjectsOnlyMessagesAndKeepsMessageIdAcrossToolRemoval() {
     let committed = HarnessStreamEntryMapper.mapCommitted([human("依頼")], context: context())
+    let onlyTools = HarnessStreamEntryMapper.composeDisplayedItems(
+      committed: committed,
+      pending: mapPending([
+        .thought(text: "思考中"),
+        .tool(tool("ta", kind: "read", status: .inProgress)),
+      ]))
+    XCTAssertEqual(onlyTools.items.map(\.id), ["c-0-0"], "進行中ツール・思考は作業グループへ出さない")
+    XCTAssertNil(onlyTools.streamingMessageItemId)
+
     let before = HarnessStreamEntryMapper.composeDisplayedItems(
       committed: committed,
       pending: mapPending([
         .tool(tool("t-orbe", kind: "other", status: .inProgress)),
-        .tool(tool("ta", kind: "read", status: .inProgress)), .message(text: "途中"),
+        .tool(tool("ta", kind: "read", status: .inProgress)),
+        .message(text: "途中"),
       ]))
     let after = HarnessStreamEntryMapper.composeDisplayedItems(
       committed: committed,
       pending: mapPending([
-        .tool(tool("ta", kind: "read", status: .inProgress)), .message(text: "途中"),
+        .tool(tool("ta", kind: "read", status: .inProgress)),
+        .message(text: "途中"),
       ]))
 
-    XCTAssertEqual(before.items.map(\.id), ["c-0-0", "wg-1", "p-message-0"])
-    XCTAssertEqual(after.items.map(\.id), before.items.map(\.id))
+    XCTAssertEqual(before.items.map(\.id), ["c-0-0", "p-message-0"])
+    XCTAssertEqual(after.items.map(\.id), ["c-0-0", "p-message-0"])
     XCTAssertEqual(after.streamingMessageItemId, "p-message-0")
-    XCTAssertEqual(try unwrapWorkGroup(after.items[1]).steps.map(\.id), ["wg-1-tool-ta"])
+    XCTAssertEqual(after.items.last?.turnIndex, 0, "進行中回答は確定最終ターンに属する")
   }
 
-  /// 構造イベントと非表示の通常完了は作業グループを分断し、初回接続と空の未配信は分断しない。
-  func testStructuralEntriesSplitGroupsWhileInitialConnectAndEmptyUndeliveredDoNot() {
+  /// 構造イベントとメタなし通常着地完了は作業グループを分断し、初回接続・空の配信/未配信・途中待ち完了は分断しない。
+  /// 委譲・子報告・質問・回答・組操作は作業サマリへ静的集約される。
+  func testStructuralEntriesSplitWhileTransparentAndWorkEntriesMerge() throws {
     for (label, entry) in structuralBoundaryEntries() {
       let groups = mapCommitted([
         .connected(connected(resumed: false)),
@@ -120,10 +131,36 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
       .connected(connected(resumed: false)),
       .tool(tool("a", kind: "read", output: "x")),
       .undelivered(items: []),
+      .delivered(items: []),
+      .outcome(.completed(waits: [.child("s2")], reportedTo: nil, held: false, meta: nil)),
       .tool(tool("b", kind: "read", output: "y")),
     ])
-    XCTAssertEqual(transparent.map(\.id), ["wg-1"], "初回接続・空の未配信は表示せず分断もしない")
+    XCTAssertEqual(
+      transparent.map(\.id), ["wg-1"], "初回接続・空配信・空未配信・途中待ち完了は表示せず分断もしない")
     XCTAssertEqual(transparent.workGroups.first?.workStepCount, 2)
+
+    let mergedWork = mapCommitted([
+      human("依頼"),
+      .tool(tool("a", kind: "edit", diff: ("a\n", "b\n"))),
+      agentStarted(child: "s2", role: "plan"),
+      .outcome(.completed(waits: [.child("s2")], reportedTo: nil, held: false, meta: nil)),
+      .delivered(items: [
+        HarnessDeliveredItem(kind: .childDone, summary: "s2（plan）完了", shown: "計画完了")
+      ]),
+      agentStarted(child: "s3", role: "reviewer"),
+      .groupHeld(group: "g1", waitingFor: .turnEnd),
+      .groupDelivered(group: "g1", children: ["s3"]),
+      .askParentAccepted(question: "親へ質問"),
+      .askUserAccepted(question: "q1", questions: []),
+      .userAnswered(question: "q1", answers: ["案1"]),
+      .delivered(items: [
+        HarnessDeliveredItem(kind: .userAnswer, summary: "案1", shown: "案1")
+      ]),
+    ])
+    XCTAssertEqual(mergedWork.map(\.id), ["c-0-0", "wg-1"])
+    let group = try unwrapWorkGroup(mergedWork[1])
+    XCTAssertEqual(group.workStepCount, 10)
+    XCTAssertEqual(group.delegatedRoles, ["plan", "reviewer"], "重複排除・初出順でロール名を併記する")
 
     let laterConnect = mapCommitted([
       .connected(connected(resumed: false)),
@@ -134,62 +171,51 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(laterConnect.workGroups.map(\.id), ["wg-1", "wg-3"], "2 回目以降の接続は分断する")
   }
 
-  /// 確定末尾の作業区間と進行中先頭の作業区間は 1 グループへ合流し、確定側の ID を保つ。
-  /// 進行中の回答を挟んだ後続の作業は独立グループになり、進行中アイテムは確定最終ターンの番号を持つ。
-  func testComposeMergesCommittedTailWithPendingHeadUnderCommittedIds() throws {
-    let committed = HarnessStreamEntryMapper.mapCommitted(
-      [
-        human("1 ターン目"), .message(text: "回答"), human("2 ターン目"),
-        .tool(tool("t1", kind: "edit", diff: ("a\n", "b\n"))),
-      ],
-      context: context())
-    let composed = HarnessStreamEntryMapper.composeDisplayedItems(
-      committed: committed,
-      pending: mapPending([
-        .tool(tool("t2", kind: "execute", status: .inProgress)), .message(text: "途中"),
-        .tool(tool("t3", kind: "read", status: .inProgress)),
-      ]))
+  /// 単一 `.delivered` バッチ内で作業ステップと構造行（`.childFailed`）が混在して分断しても、
+  /// 開始サブインデックス付き ID（`wg-<entry>-<sub>`）によりグループ ID とステップ ID が衝突しない。
+  /// 先行ツールと合流した直後のバッチ内分断および `agentResumed` 単独の `delegatedRoles` も検証する。
+  func testMixedDeliveredBatchSplitsWithUniqueSubIndexedGroupIds() throws {
+    let items = mapCommitted([
+      .delivered(items: [
+        HarnessDeliveredItem(kind: .childDone, summary: "s2（plan）完了", shown: "ok1"),
+        HarnessDeliveredItem(kind: .childFailed, summary: "s3（reviewer）失敗", shown: "err"),
+        HarnessDeliveredItem(kind: .childDone, summary: "s2（plan）再完了", shown: "ok2"),
+      ])
+    ])
+    XCTAssertEqual(items.map(\.id), ["wg-0-0", "c-0-1", "wg-0-2"])
+    let first = try unwrapWorkGroup(items[0])
+    let second = try unwrapWorkGroup(items[2])
+    XCTAssertEqual(first.steps.map(\.id), ["wg-0-0-c-0-0"])
+    XCTAssertEqual(second.steps.map(\.id), ["wg-0-2-c-0-2"])
+    XCTAssertEqual(first.delegatedRoles, ["plan"])
+    XCTAssertFalse(
+      first.usesSingleStepDirectBody, "openSessionId を持つ単一子報告はステップ行を経由して開く › を出す")
+    XCTAssertTrue(first.isExpandable)
 
-    XCTAssertEqual(
-      composed.items.map(\.id), ["c-0-0", "c-1", "c-2-0", "wg-3", "p-message-0", "wg-p-2"])
-    XCTAssertEqual(composed.streamingMessageItemId, nil, "末尾が作業区間ならキャレット対象の回答はない")
-    let merged = try unwrapWorkGroup(composed.items[3])
-    XCTAssertEqual(merged.steps.map(\.id), ["wg-3-tool-t1", "wg-3-tool-t2"])
-    XCTAssertTrue(merged.isRunning)
-    XCTAssertEqual(
-      composed.items.suffix(3).map(\.turnIndex), [1, 1, 1], "進行中アイテムは確定最終ターンに属する")
+    // 先行ツール（wg-0）へ先頭 .childDone が合流しつつ、同一 .delivered 内の後続分断は wg-1-2 になる。
+    let withPrecedingTool = mapCommitted([
+      .tool(tool("t1", kind: "read", output: "ok")),
+      .delivered(items: [
+        HarnessDeliveredItem(kind: .childDone, summary: "s2（plan）完了", shown: "ok1"),
+        HarnessDeliveredItem(kind: .childFailed, summary: "s3（reviewer）失敗", shown: "err"),
+        HarnessDeliveredItem(kind: .childDone, summary: "s3（reviewer）再完了", shown: "ok2"),
+      ]),
+    ])
+    XCTAssertEqual(withPrecedingTool.map(\.id), ["wg-0", "c-1-1", "wg-1-2"])
+    let mergedFirst = try unwrapWorkGroup(withPrecedingTool[0])
+    XCTAssertEqual(mergedFirst.steps.map(\.id), ["wg-0-tool-t1", "wg-0-c-1-0"])
+    XCTAssertEqual(mergedFirst.delegatedRoles, ["plan"])
+    let splitSecond = try unwrapWorkGroup(withPrecedingTool[2])
+    XCTAssertEqual(splitSecond.steps.map(\.id), ["wg-1-2-c-1-2"])
+    XCTAssertEqual(splitSecond.delegatedRoles, ["reviewer"])
 
-    let afterMessage = HarnessStreamEntryMapper.composeDisplayedItems(
-      committed: HarnessStreamEntryMapper.mapCommitted(
-        [human("依頼"), .message(text: "回答")], context: context()),
-      pending: mapPending([.tool(tool("t9", kind: "read", status: .inProgress))]))
-    XCTAssertEqual(
-      afterMessage.items.map(\.id), ["c-0-0", "c-1", "wg-2"],
-      "確定末尾が作業でなければ、確定次インデックスで採番し確定後も同じ ID になる")
-  }
-
-  /// 確定末尾が自動許可だけの区間は 1 行ログだが、進行中の実作業が来ると同じ開始位置の ID で 1 グループへ合流する。
-  func testTrailingAutoApprovedJoinsPendingWorkUnderItsStartIndex() throws {
-    let committed = HarnessStreamEntryMapper.mapCommitted(
-      [human("依頼"), .autoApproved(title: "Edit A.swift")], context: context())
-    XCTAssertEqual(committed.items.map(\.id), ["c-0-0", "c-1"])
-
-    let composed = HarnessStreamEntryMapper.composeDisplayedItems(
-      committed: committed,
-      pending: mapPending([.tool(tool("t1", kind: "edit", status: .inProgress))]))
-    XCTAssertEqual(composed.items.map(\.id), ["c-0-0", "wg-1"], "単体ログを差し替えて 1 グループにする")
-    let group = try unwrapWorkGroup(composed.items.last)
-    XCTAssertEqual(group.steps.map(\.id), ["wg-1-c-1", "wg-1-tool-t1"])
-    XCTAssertEqual(group.workStepCount, 1)
-
-    let settled = HarnessStreamEntryMapper.mapCommitted(
-      [
-        human("依頼"), .autoApproved(title: "Edit A.swift"),
-        .tool(tool("t1", kind: "edit", diff: ("a\n", "b\n"))),
-      ],
-      context: context())
-    XCTAssertEqual(settled.items.map(\.id), ["c-0-0", "wg-1"], "確定後もグループ ID とステップ ID が変わらない")
-    XCTAssertEqual(try unwrapWorkGroup(settled.items.last).steps.map(\.id), group.steps.map(\.id))
+    // agentResumed 単独でも役割ありは役割名、役割なし（未知子）は子 ID を delegatedRoles へ収集する。
+    let resumedNamed = try unwrapWorkGroup(
+      mapCommitted([.agentResumed(child: "s2", childKind: .agy, group: nil)]).first)
+    XCTAssertEqual(resumedNamed.delegatedRoles, ["plan"])
+    let resumedRoleless = try unwrapWorkGroup(
+      mapCommitted([.agentResumed(child: "s9", childKind: .codex, group: nil)]).first)
+    XCTAssertEqual(resumedRoleless.delegatedRoles, ["s9"])
   }
 }
 
@@ -200,11 +226,15 @@ extension HarnessStreamWorkGroupTests {
       sessionsById: [
         "s1": HarnessStreamSessionSummary(
           id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-          model: "claude-opus-4-6", state: .working, isConnected: true)
+          model: "claude-opus-4-6", state: .working, isConnected: true),
+        "s2": HarnessStreamSessionSummary(
+          id: "s2", seq: 2, kind: .agy, parentId: "s1", role: "plan", roleSource: .repository,
+          model: "gemini-3-pro", state: .done, isConnected: false),
+        "s3": HarnessStreamSessionSummary(
+          id: "s3", seq: 3, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
+          model: "gpt-5.4-codex", state: .done, isConnected: false),
       ],
       activeGroups: [],
-      activeInquiries: [],
-      sessionWaits: [],
       markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
       diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) }
     )
@@ -217,7 +247,8 @@ extension HarnessStreamWorkGroupTests {
   func mapPending(
     _ entries: [HarnessPendingEntry]
   ) -> HarnessStreamEntryMapper.PendingProjection {
-    HarnessStreamEntryMapper.mapPending(entries, context: context())
+    HarnessStreamEntryMapper.mapPending(
+      entries, markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) })
   }
 
   func human(_ text: String) -> HarnessEntry {
@@ -244,54 +275,50 @@ extension HarnessStreamWorkGroupTests {
       model: "claude-opus-4-6")
   }
 
-  func agentStarted() -> HarnessEntry {
+  func agentStarted(
+    child: String = "s2",
+    role: String? = "plan",
+    kind: HarnessAgentKind = .codex,
+    model: String? = "gpt-5.4-codex",
+    group: String? = nil
+  ) -> HarnessEntry {
     .agentStarted(
       HarnessAgentStartedEntry(
-        child: "s2", childKind: .codex, role: "worker", roleSource: .user, skill: nil,
-        group: nil, model: "gpt-5.4-codex", assigned: true))
+        child: child, childKind: kind, role: role, roleSource: .user, skill: nil,
+        group: group, model: model, assigned: true))
   }
 
   private func structuralBoundaryEntries() -> [(String, HarnessEntry)] {
-    [
-      ("Agent 起動", agentStarted()),
-      ("Agent 再開", .agentResumed(child: "s2", childKind: .codex, group: nil)),
-      ("組保留", .groupHeld(group: "g1", waitingFor: .turnEnd)),
-      ("組配信", .groupDelivered(group: "g1", children: ["s2"])),
-      ("親への質問", .askParentAccepted(question: "質問")),
-      ("利用者への質問", .askUserAccepted(question: "q1", questions: [])),
-      ("回答受領", .userAnswered(question: "q1", answers: ["案1"])),
+    let switched = HarnessModelEntry(
+      result: .switched, requested: "m", current: "m", options: [], error: nil)
+    let policy = HarnessApprovalPolicyEntry(
+      result: .switched, policy: .never, requestedMode: "bypassPermissions",
+      appliedMode: "bypassPermissions", error: nil)
+    let handoff = HarnessParentHandoffEntry(
+      fromKind: .claude, fromModel: nil, toKind: .codex, toModel: nil, recentTurnCount: 0,
+      changedFiles: [], totalChangedFileCount: 0, resumableChildren: [],
+      totalResumableChildCount: 0)
+    let meta = HarnessTurnMeta(kind: .claude, model: "claude-opus-4-6", durationMs: 1_200)
+    let exhausted = HarnessFallbackExhaustedEntry(
+      mode: .stopped, detail: .init(earliestRecoveryAtMs: nil, candidates: []))
+    let delivery = HarnessDelivery(kind: .notice, summary: "通知", shown: "詳細", text: "詳細")
+    return [
       ("ツール拒否", .toolRejected(tool: "Skill", error: "不可", reason: .skillUnavailable)),
-      (
-        "モデル切替",
-        .model(
-          HarnessModelEntry(
-            result: .switched, requested: "m", current: "m", options: [], error: nil))
-      ),
-      (
-        "承認ポリシー切替",
-        .approvalPolicy(
-          .init(
-            result: .switched, policy: .never, requestedMode: "bypassPermissions",
-            appliedMode: "bypassPermissions", error: nil))
-      ),
-      (
-        "親 CLI 切替",
-        .parentHandoff(
-          .init(
-            fromKind: .claude, fromModel: nil, toKind: .codex, toModel: nil, recentTurnCount: 0,
-            changedFiles: [], totalChangedFileCount: 0, resumableChildren: [],
-            totalResumableChildCount: 0))
-      ),
-      ("非表示の通常完了", .outcome(.completed(waits: [], reportedTo: nil, held: false))),
+      ("モデル切替", .model(switched)),
+      ("承認ポリシー切替", .approvalPolicy(policy)),
+      ("親 CLI 切替", .parentHandoff(handoff)),
+      ("非表示の通常着地完了", .outcome(.completed(waits: [], reportedTo: nil, held: false))),
+      ("メタ付き通常着地完了", .outcome(.completed(waits: [], reportedTo: nil, held: false, meta: meta))),
+      ("報告先送り完了", .outcome(.completed(waits: [], reportedTo: nil, held: true))),
       ("失敗", .outcome(.failed(reason: "boom", waits: []))),
+      ("ターン中断結果", .outcome(.cancelled(cause: .interrupt))),
       ("中断", .cancelled(cause: .interrupt, waits: [])),
+      ("全候補枯渇", .fallbackExhausted(exhausted)),
       ("再開接続", .connected(connected(resumed: true))),
       ("休止", .released(exited: true)),
-      (
-        "未配信",
-        .undelivered(items: [HarnessDelivery(kind: .notice, summary: "通知", shown: "詳細", text: "詳細")]
-        )
-      ),
+      ("子失敗配信", .delivered(items: [.init(kind: .childFailed, summary: "s2 失敗", shown: "boom")])),
+      ("注意通知配信", .delivered(items: [.init(kind: .notice, summary: "中断通知", shown: "詳細")])),
+      ("未配信", .undelivered(items: [delivery])),
       ("行き詰まり", .deadlock(waitingChildren: ["s2"])),
       ("回答", .message(text: "途中報告")),
     ]

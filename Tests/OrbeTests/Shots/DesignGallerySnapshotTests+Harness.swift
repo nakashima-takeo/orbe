@@ -15,10 +15,15 @@ extension DesignGallerySnapshotTests {
 
   private func renderHarnessStreamAndStateSnapshots(size: NSSize, dir: URL) throws {
     let rootModel = DesignSceneFixtures.harnessRichStreamModel()
-    if let diffGroup = rootModel.displayedItems.workGroups.first(where: {
-      $0.usesSingleStepDirectBody && $0.totalDiffStats != nil
-    }) {
-      rootModel.toggleLogExpanded(diffGroup.id)
+    let diffGroup = try XCTUnwrap(
+      rootModel.displayedItems.workGroups.first { $0.totalDiffStats != nil },
+      "harness_stream_root の展開対象 diff 作業グループが存在する")
+    let diffStepId = try XCTUnwrap(
+      diffGroup.steps.first { $0.log.diffStats != nil }?.id,
+      "diff 作業グループ内に展開対象ステップが存在する")
+    rootModel.toggleLogExpanded(diffGroup.id)
+    if !diffGroup.usesSingleStepDirectBody {
+      rootModel.toggleLogExpanded(diffStepId)
     }
     try writePNG(
       harnessStage(rootModel), size: size, name: "harness_stream_root.png", dir: dir)
@@ -207,6 +212,11 @@ extension DesignGallerySnapshotTests {
       for step in group.steps where step.category == .edit || step.category == .thought {
         expanded.toggleLogExpanded(step.id)
       }
+    }
+    if let delegated = expanded.displayedItems.workGroups.first(where: {
+      !$0.delegatedRoles.isEmpty
+    }) {
+      expanded.toggleLogExpanded(delegated.id)
     }
     try writePNG(
       harnessStage(expanded), size: size, name: "harness_work_group_expanded.png", dir: dir)

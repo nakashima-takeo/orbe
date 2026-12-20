@@ -311,7 +311,7 @@ extension HarnessInquiryQuestionView {
         if isChecked {
           MarkGlyph(
             kind: .success,
-            width: Theme.Layout.harnessWorkTrailingChevronSize,
+            width: Theme.Layout.harnessInquirySmallGlyphSize,
             color: Color.theme.accentCheckStroke
           )
         }

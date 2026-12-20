@@ -71,24 +71,25 @@ extension HarnessStreamStateAndMappingTests {
       members: ["s3"], pendingMembers: ["s3"])
     let liveContext = makeMapperContext(
       sessions: sessions, activeGroups: [liveSnapshot, staleOldSnapshot])
-    let liveItems = HarnessStreamEntryMapper.mapCommitted(entries, context: liveContext).items
+    let liveLogs = HarnessStreamEntryMapper.mapCommitted(entries, context: liveContext).items
+      .flattenedLogs
 
     XCTAssertEqual(
-      try unwrapLog(liveItems[0]).note,
+      liveLogs[0].note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupDelivered, "reviewers")]),
       "後続に groupDelivered がある旧世代は同名組が再稼働中でも配送済みになる")
     XCTAssertEqual(
-      try unwrapLog(liveItems[2]).note,
+      liveLogs[2].note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "old-group")]),
       "同一子の古い参加行にはライブ進捗を付けず静的組名のみにする")
     XCTAssertEqual(
-      try unwrapLog(liveItems[3]).note,
+      liveLogs[3].note,
       .joined(
         separator: " · ",
         [.formatString(.harnessLogNoteGroupHeld, "reviewers"), .key(.harnessLogNoteResumed)]),
       "ライブ組で既報の子は保留表示になる")
     XCTAssertEqual(
-      try unwrapLog(liveItems[4]).note,
+      liveLogs[4].note,
       .joined(
         separator: " · ",
         [
@@ -97,11 +98,11 @@ extension HarnessStreamStateAndMappingTests {
         ]),
       "ライブ組で未報告の子は reportedMemberCount / members.count を表示する")
     XCTAssertEqual(
-      try unwrapLog(liveItems[5]).note,
+      liveLogs[5].note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "historical")]),
       "activeGroups に無い組は静かに組名のみ表示する")
     XCTAssertEqual(
-      try unwrapLog(liveItems[6]).note,
+      liveLogs[6].note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "reviewers")]),
       "同名ライブ組に属さない過去子は members.contains ガードにより静的組名のみにする")
 
@@ -117,12 +118,12 @@ extension HarnessStreamStateAndMappingTests {
     let reopenedSnapshot = HarnessGroupTracker.GroupSnapshot(
       parentId: "s1", name: "reviewers", isOpen: false,
       members: ["s2", "s3"], pendingMembers: ["s2", "s3"])
-    let reopenedItems = HarnessStreamEntryMapper.mapCommitted(
+    let reopenedLogs = HarnessStreamEntryMapper.mapCommitted(
       reopenedEntries,
       context: makeMapperContext(sessions: sessions, activeGroups: [reopenedSnapshot])
-    ).items
+    ).items.flattenedLogs
     XCTAssertEqual(
-      try unwrapLog(reopenedItems[3]).note,
+      reopenedLogs[3].note,
       .joined(
         separator: " · ",
         [
@@ -131,7 +132,7 @@ extension HarnessStreamStateAndMappingTests {
         ]),
       "group: nil の .agentResumed 追記後も既報の保留表示から 0/2 進捗へ戻る")
     XCTAssertEqual(
-      try unwrapLog(reopenedItems[7]).note,
+      reopenedLogs[7].note,
       .joined(separator: " · ", [.key(.harnessLogNoteResumed)]),
       "group: nil の再オープン行自体は組注記を付けない")
   }

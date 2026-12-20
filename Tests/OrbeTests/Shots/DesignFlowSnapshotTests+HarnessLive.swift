@@ -51,6 +51,19 @@ extension DesignFlowSnapshotTests {
           _ = model.composer.handleInterruptEscape()
         }),
       InteractiveFlowStep(
+        label: "scrolled_away",
+        action: {
+          model.composer.disarmInterrupt()
+          model.updateNearBottom(false, in: "s1")
+        },
+        ready: { model.showsComposerLiveStatus }),
+      InteractiveFlowStep(
+        label: "returned_to_bottom",
+        action: {
+          model.updateNearBottom(true, in: "s1")
+        },
+        ready: { !model.showsComposerLiveStatus }),
+      InteractiveFlowStep(
         label: "streaming",
         action: {
           apply(
