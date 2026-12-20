@@ -45,8 +45,7 @@ extension HarnessInquiryDockTests {
     let stream = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: [qTwo, pEmpty, pThree], hasRunningTurn: true)
     let dock = stream.inquiryDock
-    var clock: TimeInterval = 1_000
-    dock.monotonicNow = { clock }
+    dock.monotonicNow = { 1_000 }
 
     // 1. 質問型: 初期選択 0 から単一 ↑/↓ 循環・Space 維持・←→ 問タブ切替・複数 .space リピート抑止。
     XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).items[0].selectedOptionIndex, 0)

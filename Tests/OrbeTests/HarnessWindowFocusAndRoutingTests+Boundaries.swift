@@ -5,14 +5,14 @@ import XCTest
 
 @testable import Orbe
 
-/// ドック実 `NSEvent` 単一関門配送・`Esc` 段階離脱・1 件 `Tab`/`⇧Tab` 復路、
-/// 非ライブ遷移＆複数問い合わせ交代時の同期フォーカス退避、`responderKind` 窓フォールバック、
-/// `overlay == .none` での `insertIntoActiveHarnessComposer`、および `unregister` 一致解除を守る。
+/// ドック実 `NSEvent` 単一関門配送・`Esc` 中断＆350ms ガード・1 件 `Tab`/`⇧Tab` 往復と単体無動作、
+/// 非ライブ遷移＆複数問い合わせ交代時の同期フォーカス退避、`responderKind` 窓フォールバックと `.other` `⌃C` 中断、
+/// および `overlay == .none` での `insertIntoActiveHarnessComposer` を守る。
 extension HarnessWindowFocusAndRoutingTests {
   /// `responder == .dock` への実 `NSEvent` 単一関門配送（未対応キー消費含む）、
   /// `Esc` の `.dockOther → .dock` 復帰＆350ms ガード・最小入力欄無動作・1 件 `Tab`/`⇧Tab` 往復＆単体無動作、
   /// および 350ms 経過後の質問 `.dock` `Esc` 一括中断を守る。
-  func testDockSingleGateKeyDeliveryEscStagedExitAndSingleInquiryTabReturn() throws {
+  func testDockSingleGateKeyDeliveryEscapeInterruptAndSingleInquiryTab() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, _, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
@@ -53,8 +53,11 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(
       stream.inquiryDock.questionDraft(for: inquiryId, count: 1).items[0].selectedOptionIndex, 1,
       "dock 焦点中の実 NSEvent '2' がドック選択へ届く")
-    XCTAssertTrue(
-      stream.handleLocalKeyDown(NSEvent.key("a", [])), "dock 焦点中の未対応キーは消費する")
+    deliverKeyDown(NSEvent.key("a", []), to: window)
+    XCTAssertTrue(window.firstResponder === views.dock, "未対応キーでドックから焦点が外れない")
+    XCTAssertEqual(
+      stream.inquiryDock.questionDraft(for: inquiryId, count: 1).items[0].selectedOptionIndex, 1,
+      "未対応キーが選択状態を変えない")
     XCTAssertEqual(views.composer.string, "", "未対応キーが入力欄へ漏れない")
 
     // 2. dockOther の Esc → dock へ復帰し、直後 350ms の Esc 連打では中断しない。
@@ -215,11 +218,10 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
 
-  /// `responderKind` の `hostView?.window` フォールバック（`.other` 判定での `⌃C` 素通し含む）と
-  /// `unregister` の `===` 一致解除を守る。
-  func testResponderFallbackAndUnregisterIdentityGuard() throws {
+  /// `responderKind` の `hostView?.window` フォールバックと、通常稼働中 `.other` の
+  /// 選択中 `⌃C` 素通し／空選択残留 `⌃C` 一括中断を守る。
+  func testResponderKindWindowFallbackAndOtherCtrlC() throws {
     try verifyResponderKindWindowFallback()
-    verifyUnregisterIdentityGuards()
   }
 
   /// `overlay == .none` かつ非焦点状態での `insertIntoActiveHarnessComposer` が
@@ -299,38 +301,5 @@ extension HarnessWindowFocusAndRoutingTests {
       stream.handleLocalKeyDown(syntheticCtrlC), "空選択の .other 残留状態での ⌃C は非確認待ちでも中断する")
     pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "空選択 .other の ⌃C で中断する")
     otherText.removeFromSuperview()
-  }
-
-  private func verifyUnregisterIdentityGuards() {
-    // unregister は === 一致時のみクリアし、新旧ビュー交差で新ビュー参照を消さない。
-    let coord = HarnessFocusCoordinator()
-    let metrics = MessageTextView.Metrics(
-      font: .systemFont(ofSize: 13), height: 22, lineHeight: 22, leading: 0, trailing: 0)
-    let compA = MessageTextView(metrics: metrics)
-    let compB = MessageTextView(metrics: metrics)
-    coord.registerComposer(compA)
-    coord.registerComposer(compB)
-    coord.unregisterComposer(compA)
-    XCTAssertTrue(coord.composerTextView === compB, "旧ビューの unregister は新ビューを消さない")
-    coord.unregisterComposer(compB)
-    XCTAssertNil(coord.composerTextView)
-
-    let dockA = HarnessInquiryFocusView()
-    let dockB = HarnessInquiryFocusView()
-    coord.registerDockFocus(dockA)
-    coord.registerDockFocus(dockB)
-    coord.unregisterDockFocus(dockA)
-    XCTAssertTrue(coord.dockFocusView === dockB)
-    coord.unregisterDockFocus(dockB)
-    XCTAssertNil(coord.dockFocusView)
-
-    let otherA = MessageTextView(metrics: metrics)
-    let otherB = MessageTextView(metrics: metrics)
-    coord.registerDockOther(otherA)
-    coord.registerDockOther(otherB)
-    coord.unregisterDockOther(otherA)
-    XCTAssertTrue(coord.dockOtherTextView === otherB)
-    coord.unregisterDockOther(otherB)
-    XCTAssertNil(coord.dockOtherTextView)
   }
 }

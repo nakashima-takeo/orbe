@@ -7,9 +7,9 @@ import XCTest
 @testable import Orbe
 
 /// 確認・許可ドック（`HarnessInquiryDockModel` と `HarnessStreamModel` 結線）の誤確定防止
-/// （初期未選択・2 段確定・リピート抑止）、質問型の単一/複数選択・常設「その他」・空 `options`・
-/// 複数問未回答ジャンプ、許可型の `options` 順序・`optionId` 完全一致・クリック即送信・エラー表示、
-/// および複数問い合わせの ID 錨・下書き辞書保持＆掃除・発信元セッション切替を守る。
+/// （問タブ初回表示時初期選択・未閲覧保護・統一 350ms ガード・リピート抑止）、質問型の単一/複数選択・
+/// 常設「その他」・空 `options`・複数問未回答ジャンプ、許可型の `options` 順序・`optionId` 完全一致・
+/// キー確定とクリック送信・エラー表示、および複数問い合わせの ID 錨・下書き辞書保持＆掃除・発信元セッション切替を守る。
 ///
 /// 壊れると何が起きるか。`⌘⌘` ジャンプ直後の誤打で意図しない権限許可や未完了の質問回答が送信される。
 /// 複数選択の回答順が崩れたり空 `options` の問に回答できなくなったりする。バックグラウンドの問い合わせ増減で
@@ -24,8 +24,8 @@ final class HarnessInquiryDockTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// 質問型で初期未選択・リピート抑止・単一/複数選択フォーマット（定義順＋「その他」`", "` 連結）・
-  /// 空 `options` 常設「その他」・複数問の未回答自動ジャンプを経て実 `HarnessHub` へ回答が届く。
+  /// 質問型で初回表示時初期選択・未閲覧保護・350ms ガード・リピート抑止・単一/複数選択フォーマット
+  /// （定義順＋「その他」`", "` 連結）・空 `options` 非自動展開・複数問の未回答自動ジャンプを経て実 `HarnessHub` へ回答が届く。
   func testQuestionSingleMultiEmptyOptionsAndIncompleteMultiQuestionJumpWithRealHub() throws {
     let env = try makeLiveStream(launcher: nil)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
@@ -82,7 +82,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
 
   /// 許可型は `options` 順序と `optionId` 完全一致を保ち、出現・切替時は 1 番目を初期選択＋350ms ガード、
   /// リピート抑止、クリック（`submitPermissionFromClick`）は保護時間経過後に 1 打即送信、例外時はエラー行を表示してクラッシュしない。
-  func testPermissionOptionsOrderExactOptionIdTwoStepVsClickAndErrorHandling() throws {
+  func testPermissionOptionsOrderExactOptionIdGuardClickAndErrorHandling() throws {
     let answerLog = TestScratch.caseDir.appendingPathComponent("perm-answers.log").path
     let script = try HarnessTestSupport.makePythonScript(
       named: "u9_perm_options.py", body: Self.customPermissionPython(answerLogPath: answerLog))
@@ -247,12 +247,17 @@ extension HarnessInquiryDockTests {
       window.contentView = nil
     }
 
-    // 1 問目は初回表示で 1 番目を選択済み、未閲覧の 2・3 問目は未回答のまま。
+    // 1 問目は初回表示で 1 番目を選択済み、未閲覧の 2・3 問目は未選択・未回答のまま。
     let initialDraft = dock.questionDraft(for: inquiryId, count: 3)
     XCTAssertEqual(initialDraft.items[0].selectedOptionIndex, 0, "単一選択ありは 1 番目を初期選択する")
-    XCTAssertFalse(initialDraft.items[1].hasVisited, "未閲覧の 2 問目は初回適用しない")
-    XCTAssertNil(initialDraft.items[1].cursorIndex)
-    XCTAssertFalse(initialDraft.items[2].hasVisited, "未閲覧の 3 問目は初回適用しない")
+    XCTAssertNil(initialDraft.items[1].cursorIndex, "未閲覧の 2 問目はカーソル未設定のまま保つ")
+    XCTAssertFalse(
+      dock.isQuestionAnswered(at: 1, in: inquiryId, questions: questions),
+      "未閲覧の 2 問目は未回答のまま保つ")
+    XCTAssertNil(initialDraft.items[2].selectedOptionIndex, "未閲覧の 3 問目は未選択のまま保つ")
+    XCTAssertFalse(
+      dock.isQuestionAnswered(at: 2, in: inquiryId, questions: questions),
+      "未閲覧の 3 問目は未回答のまま保つ")
     XCTAssertTrue(dock.canTriggerPrimaryQuestionButton(inquiryId: inquiryId, questions: questions))
 
     // 350ms ガード中は Enter が抑止され、リピート数字も無視される。

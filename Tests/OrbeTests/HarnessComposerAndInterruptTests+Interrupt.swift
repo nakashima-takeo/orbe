@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// 引数なし `/model` 直接送信のパレット一本化、子閲覧からの親送信復帰、
-/// および会話中断（キーボード中断と明示停止ボタンの分離・`Esc` 2 回連打タイムアウト・
+/// および会話中断（確認待ち最小入力欄の `Esc` 無動作・`/model` 抑止・`Esc` 2 回連打タイムアウト・
 /// 非選択限定 `⌃C`・未配信 `shown` の空入力欄限定自動復元）を守る。
 extension HarnessComposerAndInterruptTests {
   /// 引数なし `/model` の直接送信はトランスクリプトを汚さず `model` パレットを開き、
@@ -60,8 +60,8 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("from-child-view"))
   }
 
-  /// 会話中断の条件分離（キーボード中断 vs 明示停止ボタン）、`Esc` 2 回連打タイムアウト・リピート抑止、
-  /// 非選択限定 `⌃C`、および中断回収 `shown` の空入力欄限定自動復元を守る。
+  /// 会話中断の条件（確認待ち最小入力欄の `Esc` 無動作・`/model` 抑止・`Esc` 2 回連打タイムアウト・
+  /// リピート抑止・非選択限定 `⌃C`）および中断回収 `shown` の空入力欄限定自動復元を守る。
   func testConversationInterruptGuardsEscTimeoutCtrlCSelectionAndRecoveredShownRestore() throws {
     let provider = StubHarnessContextProvider()
     provider.skills["greet"] = .init(
@@ -100,7 +100,7 @@ extension HarnessComposerAndInterruptTests {
     try verifyEscTimeoutCtrlCSelectionAndNonEmptyDraftPreservation(
       hub: hub, stream: stream, composerField: composerField)
 
-    // 4. AskUserQuestion 待ち中（hasRunningTurn == false）でも停止ボタン条件と interruptConversation が効く。
+    // 4. AskUserQuestion 待ち中（hasRunningTurn == false）でも中断で質問が撤去される。
     //    また空欄 IME 変換中は restoreRecoveredInput が上書きしない。
     try verifyAskUserWaitingInterruptAndComposingRestoreGuard(hub: hub, stream: stream)
   }
@@ -227,7 +227,7 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertEqual(stream.composer.draft, "restored-when-idle")
     stream.composer.updateDraftFromUser("")
 
-    // AskUserQuestion 待ち（非ターン .waitingUser）でも明示停止条件が成立し中断で質問が撤去される。
+    // AskUserQuestion 待ち（非ターン .waitingUser）でも会話中断で質問が撤去される。
     let askLine = try Support.toolLine(
       "AskUserQuestion",
       [
@@ -246,9 +246,6 @@ extension HarnessComposerAndInterruptTests {
       },
       timeout: Support.timeout, "AskUserQuestion 待ちへ到達")
     XCTAssertFalse(stream.hasRunningTurn)
-    XCTAssertTrue(
-      stream.isLive && (stream.hasRunningTurn || !stream.inquiries.isEmpty),
-      "AskUserQuestion 待ち中でも明示停止ボタン表示条件を満たす")
     stream.interruptConversation()
     pumpMain(until: { hub.inquiries.isEmpty && stream.inquiries.isEmpty }, timeout: Support.timeout)
   }

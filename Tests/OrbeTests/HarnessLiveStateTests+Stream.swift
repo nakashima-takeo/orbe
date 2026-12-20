@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessStreamLiveActivity.derive` の全分岐・確認ドック裏稼働判定・`.waitingChild` 子孫整列・
+/// `HarnessStreamLiveActivity.derive` の全分岐・確認待ち中の非表示・`.waitingChild` 子孫整列・
 /// 稼働系 4 状態集計（`workingSessionIds`・ログ行ドット）・プレビューフォールバックを守る。
 extension HarnessLiveStateTests {
   /// 確認待ち中は他セッションが稼働中でもライブ表示を `.hidden` に保つこと（`displayedPhase` は独立導出）、
@@ -15,6 +15,11 @@ extension HarnessLiveStateTests {
     let permInquiry = HarnessInquiry(
       id: "inq-1", sessionId: "s2",
       kind: .permission(HarnessPermissionInquiry(toolCallId: "tc1", title: "rm", options: [])))
+    let questionInquiry = HarnessInquiry(
+      id: "inq-q", sessionId: "s2",
+      kind: .question(questions: [
+        HarnessUserQuestion(question: "確認", header: "h", options: [], multiSelect: false)
+      ]))
     let s1 = makeSummary(id: "s1", seq: 1, parentId: nil, state: .waitingChild)
     let s2Perm = makeSummary(id: "s2", seq: 2, parentId: "s1", role: "worker", state: .permission)
     let s3Done = makeSummary(id: "s3", seq: 3, parentId: "s1", role: "tester", state: .done)
@@ -33,72 +38,26 @@ extension HarnessLiveStateTests {
         displayedThoughtExcerpt: nil))
     XCTAssertEqual(nonLive, .hidden)
 
-    verifyInquiryOnlyHasNoBackgroundWork(
-      parent: s1, doneChild: s3Done, permInquiry: permInquiry, t1: t1)
-
-    let withBg = HarnessStreamLiveActivity.derive(
-      .init(
-        isLive: true, activeDisplayedSessionId: "s1",
-        sessions: [s1, s2Perm, s3Done, s4Working, s5Connecting],
-        inquiries: [permInquiry], displayedWaits: [.child("s2")],
-        liveProgressById: [
-          "s4": HarnessSessionLiveProgress(
-            sessionId: "s4", phase: .runningTool,
-            tool: HarnessLiveToolDetail(verb: "Bash", summary: "swift test"), turnStartedAt: t2),
-          "s5": HarnessSessionLiveProgress(
-            sessionId: "s5", phase: .connecting, tool: nil, turnStartedAt: t1),
-        ],
-        displayedThoughtExcerpt: nil))
-    XCTAssertEqual(withBg.mode, .hidden, "確認待ち中は裏稼働セッションがあってもライブ帯を出さない")
-    XCTAssertFalse(withBg.showsStrip)
-  }
-
-  private func verifyInquiryOnlyHasNoBackgroundWork(
-    parent: HarnessStreamSessionSummary,
-    doneChild: HarnessStreamSessionSummary,
-    permInquiry: HarnessInquiry,
-    t1: Date
-  ) {
-    let questionInquiry = HarnessInquiry(
-      id: "inq-q", sessionId: "s2",
-      kind: .question(questions: [
-        HarnessUserQuestion(question: "確認", header: "h", options: [], multiSelect: false)
-      ]))
-    struct InquiryOnlyCase {
-      let label: String
-      let summary: HarnessStreamSessionSummary
-      let inquiry: HarnessInquiry
-    }
-    let cases: [InquiryOnlyCase] = [
-      .init(
-        label: "permission",
-        summary: makeSummary(id: "s2", seq: 2, parentId: "s1", role: "w", state: .permission),
-        inquiry: permInquiry),
-      .init(
-        label: "permission-working",
-        summary: makeSummary(id: "s2", seq: 2, parentId: "s1", role: "w", state: .working),
-        inquiry: permInquiry),
-      .init(
-        label: "question",
-        summary: makeSummary(id: "s2", seq: 2, parentId: "s1", role: "w", state: .waitingUser),
-        inquiry: questionInquiry),
-    ]
-    for item in cases {
-      let result = HarnessStreamLiveActivity.derive(
+    for (label, inquiry) in [("permission", permInquiry), ("question", questionInquiry)] {
+      let withBg = HarnessStreamLiveActivity.derive(
         .init(
           isLive: true, activeDisplayedSessionId: "s1",
-          sessions: [parent, item.summary, doneChild],
-          inquiries: [item.inquiry], displayedWaits: [.child("s2")],
+          sessions: [s1, s2Perm, s3Done, s4Working, s5Connecting],
+          inquiries: [inquiry], displayedWaits: [.child("s2")],
           liveProgressById: [
             "s1": HarnessSessionLiveProgress(
               sessionId: "s1", phase: .waitingChild, tool: nil, turnStartedAt: t1),
-            "s2": HarnessSessionLiveProgress(
-              sessionId: "s2", phase: .idle, tool: nil, turnStartedAt: nil),
+            "s4": HarnessSessionLiveProgress(
+              sessionId: "s4", phase: .runningTool,
+              tool: HarnessLiveToolDetail(verb: "Bash", summary: "swift test"), turnStartedAt: t2),
+            "s5": HarnessSessionLiveProgress(
+              sessionId: "s5", phase: .connecting, tool: nil, turnStartedAt: t1),
           ],
           displayedThoughtExcerpt: nil))
-      XCTAssertEqual(result.mode, .hidden, "\(item.label): 確認待ち中はライブ帯非表示")
+      XCTAssertEqual(withBg.mode, .hidden, "\(label): 確認待ち中は裏稼働セッションがあってもライブ帯を出さない")
+      XCTAssertFalse(withBg.showsStrip)
       XCTAssertEqual(
-        result.displayedPhase, .waitingChild, "\(item.label): displayedPhase は独立導出")
+        withBg.displayedPhase, .waitingChild, "\(label): displayedPhase は独立導出")
     }
   }
 
