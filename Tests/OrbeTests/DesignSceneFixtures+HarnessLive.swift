@@ -2,7 +2,7 @@ import Foundation
 
 @testable import Orbe
 
-/// 浮遊コンポーザーカードのライブ表示・確認待ち展開・パンくず全状態の撮影用フィクスチャ。
+/// 浮遊コンポーザーカードのライブ表示・確認待ち展開・パンくず表示の撮影用フィクスチャ。
 extension DesignSceneFixtures {
   /// ライブ表示の撮影用に、セッション・進行中出力・待ち条件・問い合わせを差し替えた稼働中モデルを作る。
   static func harnessLiveStageModel(
@@ -139,7 +139,7 @@ extension DesignSceneFixtures {
     return model
   }
 
-  /// 中断・休止した孫セッションを閲覧し、祖先が稼働・子待ちのパンくずを表示する画面。
+  /// 中断した孫セッションを閲覧するパンくず表示の画面。
   static func harnessBreadcrumbStatesModel() -> HarnessStreamModel {
     let entries: [HarnessEntry] = [
       .delivered(items: [

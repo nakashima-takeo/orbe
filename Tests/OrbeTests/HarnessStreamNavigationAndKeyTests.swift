@@ -131,7 +131,7 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       "セッション切替後も親 s1 の可視追跡状態が独立保持される")
   }
 
-  /// 個別ログ開閉上書きと `⌃O` 全一括切替・子/孫 3 段パンくず（休止表示・消滅時親復帰）・
+  /// 個別ログ開閉上書きと `⌃O` 全一括切替・子/孫 3 段パンくず（消滅時親復帰）・
   /// 背面タブ事前保留 Attention トークンの初期化時消費を守る。
   func testLogExpandOverridesToggleExpandAllBreadcrumbsAndPendingFocusInquiryConsumption() throws {
     let model = makeMultiSessionTurnModel()

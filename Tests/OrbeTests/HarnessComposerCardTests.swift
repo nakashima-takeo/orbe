@@ -217,9 +217,8 @@ final class HarnessComposerCardTests: OrbeTestCase {
       HarnessElapsedTimeText.format(since: start, now: start.addingTimeInterval(-3)), "0:00")
   }
 
-  /// セッション短縮名は親を「メイン」（英語 `"Main"`）、子を役割名、役割が無ければ ID とする。
-  /// 入力欄プレースホルダはライブ会話中の子閲覧時に裏稼働中でも「メイン会話へ送信…」を優先し、非ライブでは「接続後に入力できます」を保つ。
-  func testSessionPresentationShortNameAndSubagentComposerPlaceholder() throws {
+  /// セッション短縮名は親を「メイン」（英語 `"Main"`）、子を無害化済みの役割名、役割が無ければ ID とする。
+  func testSessionPresentationShortName() {
     let ja = LocalizationStore(language: .ja)
     let en = LocalizationStore(language: .en)
     XCTAssertEqual(
@@ -230,11 +229,16 @@ final class HarnessComposerCardTests: OrbeTestCase {
         id: "s1", isRoot: true, role: "planner", localization: en), "Main")
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
-        id: "s2", isRoot: false, role: "reviewer", localization: ja), "reviewer")
+        id: "s2", isRoot: false, role: "rev\u{202E}iewer", localization: ja), "reviewer")
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
         id: "s3", isRoot: false, role: nil, localization: ja), "s3")
+  }
 
+  /// 入力欄プレースホルダは、ライブ会話中の子・孫閲覧時は他稼働・確認待ちより優先して「メイン会話へ送信…」とし、
+  /// 非ライブ時は「接続後に入力できます」、親閲覧時は稼働有無に応じた通常プレースホルダにする。
+  func testSubagentComposerPlaceholderPriority() throws {
+    let ja = LocalizationStore(language: .ja)
     let sessions = [
       Self.rootSession(state: .working),
       HarnessStreamSessionSummary(
@@ -258,26 +262,46 @@ final class HarnessComposerCardTests: OrbeTestCase {
     window.contentView = hosting
     defer { window.contentView = nil }
 
-    func flushPlaceholder() -> String? {
-      hosting.layoutSubtreeIfNeeded()
-      RunLoop.current.run(until: Date().addingTimeInterval(0.02))
-      hosting.layoutSubtreeIfNeeded()
+    func currentPlaceholder() -> String? {
+      flush(window)
       return model.focusCoordinator.composerTextView?.placeholder
     }
 
+    pumpMain(
+      until: {
+        self.flush(window)
+        return model.focusCoordinator.composerTextView != nil
+      }, "入力欄がマウントされる")
     XCTAssertEqual(
-      flushPlaceholder(), ja.string(.harnessComposerPlaceholderSubagent),
+      currentPlaceholder(), ja.string(.harnessComposerPlaceholderSubagent),
       "ライブ会話中の子閲覧時は他セッション稼働中でも「メイン会話へ送信…」を優先表示する")
 
-    model.inspectSession(nil)
+    // 確認待ち中（下書きありで最小入力欄展開時）も子閲覧時は「メイン会話へ送信…」が予約入力より優先される。
+    model.configurePreviewInteraction(isLive: true, hasRunningTurn: false)
+    model.inquiries = [Self.permissionInquiry()]
+    model.syncRuntimeSnapshot()
+    model.insertIntoComposer("確認後の指示")
     XCTAssertEqual(
-      flushPlaceholder(), ja.string(.harnessComposerPlaceholderQueued),
-      "メイン会話へ戻ると稼働中プレースホルダへ戻る")
+      currentPlaceholder(), ja.string(.harnessComposerPlaceholderSubagent),
+      "確認待ち中の最小入力欄でも子閲覧時は「メイン会話へ送信…」を優先表示する")
+
+    model.inquiries = []
+    model.syncRuntimeSnapshot()
+    model.inspectSession(nil)
+    model.configurePreviewInteraction(isLive: true, hasRunningTurn: true)
+    XCTAssertEqual(
+      currentPlaceholder(), ja.string(.harnessComposerPlaceholderQueued),
+      "親閲覧へ戻ると稼働中は予約入力プレースホルダになる")
+
+    model.configurePreviewInteraction(isLive: true, hasRunningTurn: false)
+    XCTAssertEqual(
+      currentPlaceholder(), ja.string(.harnessComposerPlaceholderLive),
+      "親閲覧の通常ライブ待機中は通常プレースホルダになる")
 
     model.inspectSession("s2")
     model.configurePreviewInteraction(isLive: false, hasRunningTurn: false)
     XCTAssertEqual(
-      flushPlaceholder(), ja.string(.harnessComposerPlaceholderOffline),
+      currentPlaceholder(), ja.string(.harnessComposerPlaceholderOffline),
       "非ライブの過去ログ閲覧時は子閲覧中でも「接続後に入力できます」を保つ")
   }
 
