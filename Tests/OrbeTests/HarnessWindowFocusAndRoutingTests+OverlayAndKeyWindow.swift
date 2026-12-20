@@ -66,36 +66,57 @@ extension HarnessWindowFocusAndRoutingTests {
       env: env, advanceClock: { clock += $0 })
   }
 
-  // MARK: - Helpers (#13)
+  // MARK: - Outside Selection Helpers
 
   private func verifyTabRenameSelectionDoesNotAbortPendingAutoDockLanding(
     env: LiveHarnessWindow
   ) throws {
-    let (wc, window, _, body, stream, hub) = (
+    let (wc, window, _, body, stream, _) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
     _ = try awaitMountedComposer(stream: stream, window: window)
 
-    // 1. タブ改名（ハーネス面外で全選択中）に 0→1 確認到着 → 改名欄を奪わず自動着地を保留。
+    // 1. タブ改名（ハーネス面外で全選択中）に確認ドック未マウントのまま 0→1 同期到着 →
+    //    改名欄を奪わず pendingAutoDockLanding == true で保留する。
     let renameEditor = try beginTabRenameWithSelection(wc: wc, window: window, body: body)
-    hub.submitHuman("!permission outside-rename-pending")
-    let first = try Support.waitForPermission(
-      in: hub, title: "outside-rename-pending", sessionId: "s1")
-    let dock = try awaitMountedDockFocus(stream: stream, window: window)
-    nextTurn()
+    let syncPerm = HarnessInquiry(
+      id: "outside-rename-pending", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(
+          toolCallId: "tc-outside-rename", title: "outside-rename-pending",
+          options: [HarnessACPPermissionOption(optionId: "allow", name: "Allow", kind: .allowOnce)])
+      ))
+    stream.inquiries = [syncPerm]
+    stream.syncRuntimeSnapshot()
+    XCTAssertNil(
+      stream.focusCoordinator.dockFocusView,
+      "前提: 同期到着時点では確認ドック未マウントで pendingAutoDockLanding 維持が不可欠")
+    XCTAssertTrue(
+      stream.focusCoordinator.pendingAutoDockLanding,
+      "ハーネス面外の改名選択中に 0→1 到着しても pendingAutoDockLanding が立つ")
     XCTAssertTrue(window.firstResponder === renameEditor, "改名中の確認到着で改名欄の焦点を奪わない")
 
-    // 2. 改名キャンセル（endTabRename → focusSelection）: 面外選択を誤認せず確認カードへ着地する。
+    // 2. 改名キャンセル（endTabRename → focusSelection）: dock 未マウントのままでも面外選択で
+    //    pendingAutoDockLanding を誤破棄せず hostView へ着地し、遅延マウントで dock へ着地する。
     wc.statusModel.onCancelRename()
     XCTAssertTrue(
-      window.firstResponder === dock,
-      "ハーネス面外の改名選択終了時に pendingAutoDockLanding を誤破棄せず確認カードへ着地する")
-    XCTAssertEqual(stream.focusCoordinator.activeFocus, .dock)
+      stream.focusCoordinator.pendingAutoDockLanding,
+      "ハーネス面外の改名選択終了時に pendingAutoDockLanding を誤破棄せず保留を維持する")
+    XCTAssertTrue(
+      window.firstResponder === body.hostView,
+      "確認ドック未マウント時は hostView へ着地して遅延着地を待つ")
 
-    try hub.answer(inquiryId: first.id, with: .permission(optionId: "allow"))
-    Support.waitForOutcomes(in: hub, atLeast: 1)
-    pumpMain(until: { stream.inquiries.isEmpty && !hub.hasRunningTurn }, timeout: Support.timeout)
-    _ = try awaitComposerLanding(stream: stream, window: window, "1 件目解消後に入力欄へ戻る")
+    let dock = try awaitMountedDockFocus(stream: stream, window: window)
+    pumpMain(
+      until: { window.firstResponder === dock },
+      timeout: Support.timeout,
+      "遅延マウントした確認カードへ pendingAutoDockLanding で自動着地する")
+    XCTAssertEqual(stream.focusCoordinator.activeFocus, .dock)
+    XCTAssertFalse(stream.focusCoordinator.pendingAutoDockLanding)
+
+    stream.inquiries = []
+    stream.syncRuntimeSnapshot()
+    _ = try awaitComposerLanding(stream: stream, window: window, "同期シナリオ解消後に入力欄へ戻る")
   }
 
   private func verifyFocusRestoreIgnoresOutsideSelectionButProtectsInsideSelection(
@@ -153,7 +174,7 @@ extension HarnessWindowFocusAndRoutingTests {
     return editor
   }
 
-  // MARK: - Helpers (#14)
+  // MARK: - Non-Text Overlay Dismiss Helpers
 
   private func verifyApprovalPolicyDismissPreservesPendingAutoDockLanding(
     env: LiveHarnessWindow
@@ -274,7 +295,7 @@ extension HarnessWindowFocusAndRoutingTests {
     pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
   }
 
-  // MARK: - Helpers (#15)
+  // MARK: - Key Window Guard Helpers
 
   private func verifyNonKeyBackgroundArrivalReArmsGuardOnBecomeKey(
     env: LiveHarnessWindow,
