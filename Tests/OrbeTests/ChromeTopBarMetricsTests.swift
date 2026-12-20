@@ -20,6 +20,7 @@ final class ChromeTopBarMetricsTests: OrbeTestCase {
   /// 上段の帯に落ちた墨の広がり（pt・上段左上が原点）。
   private struct Ink {
     let leading: CGFloat
+    let trailing: CGFloat
     let centerY: CGFloat
   }
 
@@ -59,6 +60,7 @@ final class ChromeTopBarMetricsTests: OrbeTestCase {
     let scale = CGFloat(rep.pixelsWide) / canvasWidth
     let band = Int(Chrome.headerHeight * scale)
     var leading: Int?
+    var last: Int?
     var weighted = 0.0
     var count = 0.0
     for x in 0..<rep.pixelsWide {
@@ -67,13 +69,17 @@ final class ChromeTopBarMetricsTests: OrbeTestCase {
           continue
         }
         if leading == nil { leading = x }
+        last = x
         weighted += Double(y)
         count += 1
       }
     }
     let first = try XCTUnwrap(leading, "上段に墨が無い（描画が空）")
+    let rightmost = try XCTUnwrap(last, "上段に墨が無い（描画が空）")
     return Ink(
-      leading: CGFloat(first) / scale, centerY: CGFloat(weighted / count) / scale)
+      leading: CGFloat(first) / scale,
+      trailing: canvasWidth - CGFloat(rightmost + 1) / scale,
+      centerY: CGFloat(weighted / count) / scale)
   }
 
   /// 見本系（probe を持たない）と probe が読む前の初回描画は、信号機が上段の縦中央にある
@@ -95,5 +101,14 @@ final class ChromeTopBarMetricsTests: OrbeTestCase {
     XCTAssertEqual(absent.centerY, centered.centerY, accuracy: 0.5, "信号機へ寄せる縦シフトも消える")
     XCTAssertGreaterThan(
       lowered.centerY, centered.centerY + 2, "信号機が下にあれば寄る＝この計測が寄せ量に反応する")
+  }
+
+  /// 上段右端の設定歯車ボタンは左余白と独立した角寄せ余白（`Chrome.headerTrailingPad`）に収まる。
+  func testTopBarTrailingSettingsButtonAlignsToHeaderTrailingPad() throws {
+    let ink = try topBarInk()
+    // ボタン右余白 6pt ＋ ボタン内側左右余白 4pt ＋ 14pt viewBox 内の外縁余白約 0.6pt
+    XCTAssertEqual(
+      ink.trailing, Chrome.headerTrailingPad + 4.6, accuracy: 2,
+      "TopBar 右端の設定歯車が角寄せ余白に収まる")
   }
 }

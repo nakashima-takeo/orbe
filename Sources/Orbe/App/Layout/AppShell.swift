@@ -145,6 +145,8 @@ struct AppShell: View {
   let fontResolver: ChromeFontResolver
   /// 現在言語のホルダー（WindowController 所有）。chrome 全面へ Environment で配り、言語変更で一斉再描画する。
   let localization: LocalizationStore
+  /// TopBar 設定歯車の隠しギミック制御（発動中のみオーバーレイ層をマウント）。
+  @State private var gearGimmick = GearGimmickController()
 
   var body: some View {
     ZStack {
@@ -161,6 +163,10 @@ struct AppShell: View {
           // contentIsEmpty=false で clear に戻り二重 veil を避ける。
           .background(model.contentIsEmpty ? translucency.baseFill : Color.clear)
       }
+    }
+    // TopBar 設定歯車の長時間ホバー隠しギミック層（発動中のみ描画・クリック透過・パレット類より下）。
+    .overlayPreferenceValue(TopBarSettingsAnchor.self) { anchor in
+      GearGimmickOverlay(controller: gearGimmick, anchor: anchor)
     }
     // アップデートの「準備完了」トースト（非モーダル・scrim なし）。モーダル overlay の下に置く
     // （パレット表示中はパレットが前）。Overlay enum に入れないのは modality を伴わないため。
@@ -192,6 +198,8 @@ struct AppShell: View {
     .environment(\.localization, localization)
     .environment(\.windowIsMain, model.windowIsMain)
     .environment(\.tabAddMenuOpen, model.overlay == .tabAddMenu)
+    .environment(\.hasActiveOverlay, model.overlay != .none)
+    .environment(\.gearGimmick, gearGimmick)
   }
 
   /// タブ追加メニューの見出しの名前。今のタブ行で選んでいるタブを含む連の名前を読む（開いた後の cd・ブランチの切り替えに追従する）。
