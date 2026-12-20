@@ -8,7 +8,7 @@ import XCTest
 
 /// 統合モデルポップオーバー（`HarnessModelPaletteModel`）と `sessions` ポップオーバー（`HarnessSessionsPaletteModel`）の
 /// 全 3 CLI 横断の行構成・現在チェック・絞り込み（前方一致優先・`<cli> <語>` 指定・該当なし時の任意 ID）・
-/// 未導入 CLI の設定誘導・入力欄の `←` 保護、および `s1` 根 DFS 先行順（兄弟 `seq` 昇順・孤立末尾・深さ上限 3）・
+/// 未導入 CLI の設定誘導・入力欄の `←` 保護、および `s1` 根 DFS 先行順（兄弟 `seq` 昇順・孤立末尾・深さ上限 4）・
 /// ID 錨追従・閲覧切替を守る。
 ///
 /// 壊れると何が起きるか。別 CLI の候補が出ず親を切り替えられない、未キャッシュ CLI に任意 ID を渡せない、
@@ -206,6 +206,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
   }
 
   /// 一覧内の非ルート同一役割が 2 件以上のときだけ識別用 ID を添え、単独役割・役割なし・ルートには添えない。
+  /// 孤立ノードや制御文字除去後の役割衝突も対象とし、ライブ更新で重複が解消すると ID 併記を外す。
   /// ルート判定は `id == "s1"` に一貫させ、`parentId == nil` でも `id != "s1"` の孤立ノードは非ルートとして扱う。
   func testSessionsPaletteDuplicateRoleDisambiguationAndRootSelectionContract() {
     func summary(
@@ -218,21 +219,31 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     let sessions = [
       summary("s1", seq: 1, parent: nil, role: "plan"),
       summary("s2", seq: 2, parent: "s1", role: "reviewer"),
-      summary("s3", seq: 3, parent: "s1", role: "reviewer"),
+      summary("s3", seq: 3, parent: "s1", role: "rev\u{202E}iewer"),
       summary("s4", seq: 4, parent: "s1", role: "plan"),
       summary("s5", seq: 5, parent: "s1", role: nil),
       summary("s6", seq: 6, parent: "s1", role: nil),
       summary("root-alt", seq: 7, parent: nil, role: "orphan"),
+      summary("s8", seq: 8, parent: "missing", role: "orphan"),
     ]
     let palette = HarnessSessionsPaletteModel(
       workspaceId: UUID(), tabId: 1,
       snapshot: .init(sessions: sessions, inquiries: [], activeSessionId: "s2"))
 
     XCTAssertEqual(
-      palette.rows.map(\.isRoot), [true, false, false, false, false, false, false])
+      palette.rows.map(\.isRoot), [true, false, false, false, false, false, false, false])
     XCTAssertEqual(
-      palette.rows.map(\.disambiguationId), [nil, "s2", "s3", nil, nil, nil, nil],
-      "非ルートで 2 件以上重複する役割だけに ID を添え、ルートの role や役割なし子は対象外")
+      palette.rows.map(\.disambiguationId), [nil, "s2", "s3", nil, nil, nil, "root-alt", "s8"],
+      "非ルートで無害化後に 2 件以上重複する役割（孤立ノード含む）だけに ID を添え、ルートの role や役割なし子は対象外")
+
+    // ライブ更新で重複の片方が消えると残った行の識別用 ID も外れる。
+    palette.update(
+      snapshot: .init(
+        sessions: sessions.filter { $0.id != "s3" && $0.id != "s8" }, inquiries: [],
+        activeSessionId: "s2"))
+    XCTAssertTrue(
+      palette.rows.allSatisfy { $0.disambiguationId == nil },
+      "ライブ更新で同一役割が 1 件へ減ったら識別用 ID を外す")
 
     var selectedTargets: [String?] = []
     palette.onSelectSession = { selectedTargets.append($0) }
