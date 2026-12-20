@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 /// 2 層合成（同名プラグインの丸ごと置換と非フォールバック・単発の有効定義のみの上書き）・プラグイン無効の両層除外・
-/// 未信頼リポジトリのプレビュー限定・再開時の所属層固定を守る。
+/// 未信頼リポジトリのプレビュー限定・再開時の所属層固定・使えない理由の優先順を守る。
 final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 
@@ -27,7 +27,9 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
     let replaced = runtime.resolveSkill(name: "kit:a").value
     XCTAssertEqual(replaced?.description, "リポジトリ版")
     XCTAssertEqual(replaced?.overridesUser, true)
-    XCTAssertNil(runtime.resolveSkill(name: "kit:b").value, "ユーザー層の要素を補わない")
+    XCTAssertEqual(
+      runtime.resolveSkill(name: "kit:b").reason,
+      "スキル「kit:b」が見つかりません（ユーザー層の同名プラグインの定義は使いません）。", "ユーザー層の要素を補わない")
     XCTAssertNil(runtime.resolveRoleForStart(name: "kit:r").value)
     XCTAssertEqual(catalog.plugin("kit", .repository)?.overrideStatus, .overridesUser)
     XCTAssertEqual(catalog.plugin("kit", .repository)?.isActive, true)
@@ -175,6 +177,33 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
       unavailable.resolveRoleForResume(identity("shared", .repository)).reason?.contains(
         "設定を読み込めない")
         == true)
+  }
+
+  /// 実行用ビューにない要素の理由は、定義の破損 → 読込不完全 → 不在の順に、要素の種類ごとに 1 つへ決める。
+  func testRejectionReasonPrefersBrokenDefinitionThenIncompleteLayerThenAbsence() throws {
+    try Fixture.write("---\nname: x\n---\n", to: orbe.appendingPathComponent("skills/x/SKILL.md"))
+    try Fixture.roles(in: orbe, #"{"q": {"description": ""}}"#)
+    try Fixture.write("", to: home.appendingPathComponent("skills"))
+    try Fixture.write("", to: home.appendingPathComponent("plugins"))
+    try Fixture.write("", to: orbe.appendingPathComponent("plugins"))
+
+    let runtime = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: true)
+    ).runtime
+
+    XCTAssertEqual(
+      runtime.resolveSkill(name: "x").reason, "スキル「x」の定義が不正なため利用できません。",
+      "ユーザー層のスキルの読込不完全より定義の破損を示す")
+    XCTAssertEqual(
+      runtime.resolveSkill(name: "ghost").reason, "スキル「ghost」はユーザー層の読み込みが不完全なため利用できません。")
+    XCTAssertEqual(
+      runtime.resolveRoleForStart(name: "q").reason, "役割「q」の定義が不正なため利用できません。")
+    XCTAssertEqual(
+      runtime.resolveRoleForStart(name: "ghost").reason, "役割「ghost」が見つかりません。",
+      "スキルの読込不完全を役割の理由に混ぜない")
+    XCTAssertEqual(
+      runtime.resolveSkill(name: "kit:a").reason,
+      "スキル「kit:a」はリポジトリ層とユーザー層のプラグイン一覧の読み込みが不完全なため利用できません。")
   }
 
   private func statuses(_ entries: [HarnessExtensionSkillEntry]) -> [String: String] {

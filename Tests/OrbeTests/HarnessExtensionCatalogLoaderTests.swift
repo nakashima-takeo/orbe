@@ -76,7 +76,9 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     XCTAssertEqual(
       entry?.plugin.diagnostics.map(\.code), [.pluginNameMismatch(expected: "kit", actual: "other")]
     )
-    XCTAssertNotNil(catalog.runtime.resolveSkill(name: "kit:k-skill").reason)
+    XCTAssertEqual(
+      catalog.runtime.resolveSkill(name: "kit:k-skill").reason,
+      "プラグイン「kit」が不正または読み込み上限で打ち切られたため、スキル「kit:k-skill」は利用できません。")
     XCTAssertNotNil(catalog.runtime.resolveRoleForStart(name: "kit:k-role").reason)
   }
 
