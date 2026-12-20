@@ -137,6 +137,8 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertTrue(stoppedCommitted.isEmpty)
     XCTAssertTrue(stoppedStreaming.isEmpty)
     XCTAssertNil(model.codeHighlightStore.cachedSpans(language: "swift", code: heavySwift))
+    XCTAssertNil(
+      model.codeHighlightStore.streamingFallbackSpans(language: "swift", code: heavySwift))
   }
 
   /// コードブロックの `HighlightTaskKey`・`ResolvedSpans.spansForDisplay` の UTF-8 生比較／生プレフィックス
