@@ -6,9 +6,9 @@ import XCTest
 /// `HarnessStreamEntryMapper` の全確定エントリ＋進行中エントリの静的分類・ノイズ抑止・
 /// `applyToolContents` 統合・`.delivered` 子報告 ID 抽出境界を守る。
 extension HarnessStreamStateAndMappingTests {
-  /// 全確定エントリと 3 種の進行中エントリを写像し、静的 3 区分（作業サマリ集約／構造行露出／非表示）・
+  /// 全 25 確定エントリと 3 種の進行中エントリを写像し、静的 3 区分（作業サマリ集約／構造行露出／非表示）・
   /// 報告先送り・遅延ツール差分統合・承認ポリシー 3 結果・静かな確定ドットの境界を守る。
-  func testEntryMapperCoversAll23CommittedAnd3PendingTypesWithNoiseSuppression() throws {
+  func testEntryMapperCoversAll25CommittedAnd3PendingTypesWithNoiseSuppression() throws {
     let context = makeMapperContext(
       sessions: [
         makeSummary(id: "s1", seq: 1, parentId: nil, state: .working, isConnected: true),
@@ -21,14 +21,14 @@ extension HarnessStreamStateAndMappingTests {
       waits: [.parent]
     )
 
-    let entries = buildAll23SampleEntries()
+    let entries = buildAll25SampleEntries()
     let projection = HarnessStreamEntryMapper.mapCommitted(entries, context: context)
     XCTAssertEqual(
-      projection.items.count, 19,
-      "確定エントリを静的分類どおりに作業グループ 3 件・発話/回答 2 件・構造ログ 14 件へ写像する")
-    XCTAssertEqual(projection.items.standaloneLogs.count, 14)
+      projection.items.count, 21,
+      "確定エントリ全 25 種を静的分類どおりに作業グループ 3 件・発話/回答 2 件・境界線 1 件・構造ログ 15 件へ写像する")
+    XCTAssertEqual(projection.items.standaloneLogs.count, 15)
     let logs = projection.items.flattenedLogs
-    XCTAssertEqual(logs.count, 27, "単体ログ 14 件＋作業ステップ 13 件（思考・ツール・委譲・質問・回答・組・自動許可）")
+    XCTAssertEqual(logs.count, 28, "単体ログ 15 件＋作業ステップ 13 件（思考・ツール・委譲・質問・回答・組・自動許可）")
 
     assertNonLogItems(items: projection.items)
     assertConnectedAndOutcomeNoiseSuppression(logs: logs)
@@ -113,7 +113,7 @@ extension HarnessStreamStateAndMappingTests {
 
   // MARK: - Helpers
 
-  private func buildAll23SampleEntries() -> [HarnessEntry] {
+  private func buildAll25SampleEntries() -> [HarnessEntry] {
     let baseConnected = HarnessConnectedEntry(
       resumed: false, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
       systemPromptDelivery: .standard, tools: ["Skill"], allowedSkills: nil, allowedRoles: nil,
@@ -155,9 +155,21 @@ extension HarnessStreamStateAndMappingTests {
       .autoApproved(title: "Read Foo.swift"),
       .groupHeld(group: "g1", waitingFor: .turnEnd),
       .groupDelivered(group: "g1", children: ["s2"]),
+    ] + buildSystemOutcomeSampleEntries() + buildApprovalPolicySampleEntries()
+  }
+
+  private func buildSystemOutcomeSampleEntries() -> [HarnessEntry] {
+    [
       .model(
         HarnessModelEntry(
           result: .fallback, requested: "m-req", current: "m-cur", options: [], error: "fallback")),
+      .parentHandoff(
+        HarnessParentHandoffEntry(
+          fromKind: .claude, fromModel: "claude-opus-4-6", toKind: .codex, toModel: "gpt-5.4",
+          recentTurnCount: 1, changedFiles: [], totalChangedFileCount: 0, resumableChildren: [],
+          totalResumableChildCount: 0)),
+      .fallbackExhausted(
+        .init(mode: .stopped, detail: .init(earliestRecoveryAtMs: nil, candidates: []))),
       .deadlock(waitingChildren: ["s2"]),
       .outcome(.completed(waits: [], reportedTo: nil, held: false)),
       .outcome(.completed(waits: [], reportedTo: nil, held: true)),
@@ -169,7 +181,7 @@ extension HarnessStreamStateAndMappingTests {
       .undelivered(items: [
         HarnessDelivery(kind: .notice, summary: "保留通知", shown: "詳細", text: "詳細")
       ]),
-    ] + buildApprovalPolicySampleEntries()
+    ]
   }
 
   private func buildApprovalPolicySampleEntries() -> [HarnessEntry] {
@@ -316,14 +328,24 @@ extension HarnessStreamStateAndMappingTests {
       [
         .tool(.init(id: "f", title: "f", kind: nil, status: .failed, content: [], output: "")),
         .tool(.init(id: "u", title: "u", kind: nil, status: .unknown, content: [], output: "")),
-        .tool(.init(id: "p", title: "p", kind: nil, status: .inProgress, content: [], output: "")),
+        .tool(.init(id: "p", title: "p", kind: nil, status: .pending, content: [], output: "")),
+        .tool(.init(id: "r", title: "r", kind: nil, status: .inProgress, content: [], output: "")),
       ], context: context
     ).items
     XCTAssertEqual(toolItems.count, 1, "連続する確定ツールは 1 作業グループへ畳む")
     let toolGroup = try? unwrapWorkGroup(toolItems.first)
     XCTAssertEqual(
-      toolGroup?.steps.map(\.log.dot), [.failure, .warning, .warning],
-      "確定済み異常 pending/inProgress ツールはスピナーにせず warning 扱い")
+      toolGroup?.steps.map(\.log.dot), [.failure, .warning, .warning, .warning],
+      "確定済み異常 unknown/pending/inProgress ツールはスピナーにせず warning 扱い")
+    XCTAssertEqual(
+      toolGroup?.steps.map(\.log.note),
+      [
+        .key(.harnessLogNoteFailed),
+        .key(.harnessLogNoteUnknownStatus),
+        .key(.harnessLogNoteUnknownStatus),
+        .key(.harnessLogNoteUnknownStatus),
+      ],
+      "確定済み異常ツール 3 種にはすべて状態不明注記を添える")
 
     let doneQuestion = HarnessStreamEntryMapper.mapCommitted(
       [

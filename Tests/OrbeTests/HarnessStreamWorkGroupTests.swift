@@ -173,6 +173,7 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
 
   /// 単一 `.delivered` バッチ内で作業ステップと構造行（`.childFailed`）が混在して分断しても、
   /// 開始サブインデックス付き ID（`wg-<entry>-<sub>`）によりグループ ID とステップ ID が衝突しない。
+  /// 先行ツールと合流した直後のバッチ内分断および `agentResumed` 単独の `delegatedRoles` も検証する。
   func testMixedDeliveredBatchSplitsWithUniqueSubIndexedGroupIds() throws {
     let items = mapCommitted([
       .delivered(items: [
@@ -190,6 +191,31 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertFalse(
       first.usesSingleStepDirectBody, "openSessionId を持つ単一子報告はステップ行を経由して開く › を出す")
     XCTAssertTrue(first.isExpandable)
+
+    // 先行ツール（wg-0）へ先頭 .childDone が合流しつつ、同一 .delivered 内の後続分断は wg-1-2 になる。
+    let withPrecedingTool = mapCommitted([
+      .tool(tool("t1", kind: "read", output: "ok")),
+      .delivered(items: [
+        HarnessDeliveredItem(kind: .childDone, summary: "s2（plan）完了", shown: "ok1"),
+        HarnessDeliveredItem(kind: .childFailed, summary: "s3（reviewer）失敗", shown: "err"),
+        HarnessDeliveredItem(kind: .childDone, summary: "s3（reviewer）再完了", shown: "ok2"),
+      ]),
+    ])
+    XCTAssertEqual(withPrecedingTool.map(\.id), ["wg-0", "c-1-1", "wg-1-2"])
+    let mergedFirst = try unwrapWorkGroup(withPrecedingTool[0])
+    XCTAssertEqual(mergedFirst.steps.map(\.id), ["wg-0-tool-t1", "wg-0-c-1-0"])
+    XCTAssertEqual(mergedFirst.delegatedRoles, ["plan"])
+    let splitSecond = try unwrapWorkGroup(withPrecedingTool[2])
+    XCTAssertEqual(splitSecond.steps.map(\.id), ["wg-1-2-c-1-2"])
+    XCTAssertEqual(splitSecond.delegatedRoles, ["reviewer"])
+
+    // agentResumed 単独でも役割ありは役割名、役割なし（未知子）は子 ID を delegatedRoles へ収集する。
+    let resumedNamed = try unwrapWorkGroup(
+      mapCommitted([.agentResumed(child: "s2", childKind: .agy, group: nil)]).first)
+    XCTAssertEqual(resumedNamed.delegatedRoles, ["plan"])
+    let resumedRoleless = try unwrapWorkGroup(
+      mapCommitted([.agentResumed(child: "s9", childKind: .codex, group: nil)]).first)
+    XCTAssertEqual(resumedRoleless.delegatedRoles, ["s9"])
   }
 }
 
@@ -258,52 +284,36 @@ extension HarnessStreamWorkGroupTests {
   }
 
   private func structuralBoundaryEntries() -> [(String, HarnessEntry)] {
-    [
+    let switched = HarnessModelEntry(
+      result: .switched, requested: "m", current: "m", options: [], error: nil)
+    let policy = HarnessApprovalPolicyEntry(
+      result: .switched, policy: .never, requestedMode: "bypassPermissions",
+      appliedMode: "bypassPermissions", error: nil)
+    let handoff = HarnessParentHandoffEntry(
+      fromKind: .claude, fromModel: nil, toKind: .codex, toModel: nil, recentTurnCount: 0,
+      changedFiles: [], totalChangedFileCount: 0, resumableChildren: [],
+      totalResumableChildCount: 0)
+    let meta = HarnessTurnMeta(kind: .claude, model: "claude-opus-4-6", durationMs: 1_200)
+    let exhausted = HarnessFallbackExhaustedEntry(
+      mode: .stopped, detail: .init(earliestRecoveryAtMs: nil, candidates: []))
+    let delivery = HarnessDelivery(kind: .notice, summary: "通知", shown: "詳細", text: "詳細")
+    return [
       ("ツール拒否", .toolRejected(tool: "Skill", error: "不可", reason: .skillUnavailable)),
-      (
-        "モデル切替",
-        .model(
-          HarnessModelEntry(
-            result: .switched, requested: "m", current: "m", options: [], error: nil))
-      ),
-      (
-        "承認ポリシー切替",
-        .approvalPolicy(
-          .init(
-            result: .switched, policy: .never, requestedMode: "bypassPermissions",
-            appliedMode: "bypassPermissions", error: nil))
-      ),
-      (
-        "親 CLI 切替",
-        .parentHandoff(
-          .init(
-            fromKind: .claude, fromModel: nil, toKind: .codex, toModel: nil, recentTurnCount: 0,
-            changedFiles: [], totalChangedFileCount: 0, resumableChildren: [],
-            totalResumableChildCount: 0))
-      ),
+      ("モデル切替", .model(switched)),
+      ("承認ポリシー切替", .approvalPolicy(policy)),
+      ("親 CLI 切替", .parentHandoff(handoff)),
       ("非表示の通常着地完了", .outcome(.completed(waits: [], reportedTo: nil, held: false))),
+      ("メタ付き通常着地完了", .outcome(.completed(waits: [], reportedTo: nil, held: false, meta: meta))),
       ("報告先送り完了", .outcome(.completed(waits: [], reportedTo: nil, held: true))),
       ("失敗", .outcome(.failed(reason: "boom", waits: []))),
+      ("ターン中断結果", .outcome(.cancelled(cause: .interrupt))),
       ("中断", .cancelled(cause: .interrupt, waits: [])),
+      ("全候補枯渇", .fallbackExhausted(exhausted)),
       ("再開接続", .connected(connected(resumed: true))),
       ("休止", .released(exited: true)),
-      (
-        "子失敗配信",
-        .delivered(items: [
-          HarnessDeliveredItem(kind: .childFailed, summary: "s2 失敗", shown: "boom")
-        ])
-      ),
-      (
-        "注意通知配信",
-        .delivered(items: [
-          HarnessDeliveredItem(kind: .notice, summary: "中断通知", shown: "詳細")
-        ])
-      ),
-      (
-        "未配信",
-        .undelivered(items: [HarnessDelivery(kind: .notice, summary: "通知", shown: "詳細", text: "詳細")]
-        )
-      ),
+      ("子失敗配信", .delivered(items: [.init(kind: .childFailed, summary: "s2 失敗", shown: "boom")])),
+      ("注意通知配信", .delivered(items: [.init(kind: .notice, summary: "中断通知", shown: "詳細")])),
+      ("未配信", .undelivered(items: [delivery])),
       ("行き詰まり", .deadlock(waitingChildren: ["s2"])),
       ("回答", .message(text: "途中報告")),
     ]

@@ -104,6 +104,49 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     XCTAssertEqual(items[0].modelPair?.plainText, "m (claude)")
   }
 
+  /// 作業サマリへ静的集約される委譲・子報告・子質問・質問回答・組操作が発言ジャンプバーの
+  /// `workStepCount` へ作業まとめ行と一致して計上され、付随の自動許可を含めないことを守る。
+  func testBuildMatchesWorkGroupStepCountForDelegationReportQuestionAndGroup() throws {
+    let entries: [HarnessEntry] = [
+      human("t0"), .message(text: "完了"), completed(kind: .claude, model: "m"),
+      human("t1"),
+      .agentStarted(
+        .init(
+          child: "s2", childKind: .codex, role: "plan", roleSource: .user, skill: nil, group: "g1",
+          model: "gpt-5.4", assigned: true)),
+      .outcome(.completed(waits: [.child("s2")], reportedTo: nil, held: false, meta: nil)),
+      .delivered(items: [
+        HarnessDeliveredItem(kind: .childDone, summary: "s2（plan）完了", shown: "計画完了"),
+        HarnessDeliveredItem(kind: .childQuestion, summary: "s2（plan）質問", shown: "確認"),
+      ]),
+      .agentResumed(child: "s2", childKind: .codex, group: "g1"),
+      .groupHeld(group: "g1", waitingFor: .turnEnd),
+      .groupDelivered(group: "g1", children: ["s2"]),
+      .askUserAccepted(question: "q1", questions: []),
+      .userAnswered(question: "q1", answers: ["案1"]),
+      .delivered(items: [HarnessDeliveredItem(kind: .userAnswer, summary: "案1", shown: "案1")]),
+      .autoApproved(title: "Read Foo.swift"),
+      .message(text: "完了"),
+      completed(kind: .claude, model: "m"),
+    ]
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      sessions: [
+        session("s1", state: .idle),
+        session("s2", parent: "s1", kind: .codex, model: "gpt-5.4", state: .done),
+      ],
+      entriesBySession: ["s1": entries])
+    let group = try XCTUnwrap(model.displayedItems.workGroups.first)
+    XCTAssertEqual(group.workStepCount, 9, "自動許可を除いた 9 件の作業ステップが 1 グループへ集約される")
+    XCTAssertTrue(model.displayedItems.standaloneLogs.isEmpty, "委譲・報告・質問・組が構造ログへ漏れない")
+    XCTAssertEqual(
+      model.turnSpine.items[1].workStepCount, group.workStepCount,
+      "発言ジャンプバーのステップ数集計が作業まとめ行と 1 対 1 で一致する")
+    XCTAssertEqual(
+      model.turnSpine.items[1].weight, 2.4, accuracy: 0.001,
+      "構造ログへの二重計上が無く 9 作業ステップ＋短回答の重み（2.4）になる")
+  }
+
   /// 現在セッションのモデル（実行中の切替を反映した値）は未完了の最終ターンだけに使い、完了済みターンは実際に使ったモデルを保つ。
   func testCurrentSessionModelAppliesOnlyToOpenLastTurn() throws {
     let past: [HarnessEntry] = [

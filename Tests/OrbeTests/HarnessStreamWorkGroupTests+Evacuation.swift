@@ -16,9 +16,14 @@ extension HarnessStreamWorkGroupTests {
       human("c"), .tool(tool("t4", kind: "execute")),
       human("d"), .thought(text: "考察"),
       human("e"), agentStarted(child: "s2", role: "plan"),
+      human("f"), agentStarted(child: "s99", role: "gone"),
+      human("g"),
+      .delivered(items: [
+        HarnessDeliveredItem(kind: .childDone, summary: "s2（plan）完了", shown: "")
+      ]),
     ])
     let groups = items.workGroups
-    XCTAssertEqual(groups.map(\.id), ["wg-1", "wg-4", "wg-6", "wg-8", "wg-10"])
+    XCTAssertEqual(groups.map(\.id), ["wg-1", "wg-4", "wg-6", "wg-8", "wg-10", "wg-12", "wg-14-0"])
 
     XCTAssertTrue(groups[0].isExpandable)
     XCTAssertFalse(groups[0].usesSingleStepDirectBody, "複数ステップはステップ一覧を経由する 2 段展開")
@@ -36,6 +41,21 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertFalse(
       groups[4].usesSingleStepDirectBody,
       "単一の委譲はモデル名と開く › を出すためステップ行を経由する")
+
+    // 単独弁別: openSessionId == nil && modelPair != nil（未知子の委譲）でも直出しせずステップ行を経由。
+    XCTAssertNil(groups[5].steps.first?.log.openSessionId)
+    XCTAssertNotNil(groups[5].steps.first?.log.modelPair)
+    XCTAssertTrue(groups[5].isExpandable)
+    XCTAssertFalse(
+      groups[5].usesSingleStepDirectBody, "modelPair のみを持つ単一ステップもステップ行を経由する")
+
+    // 単独弁別: openSessionId != nil && modelPair == nil && bodyBlocks.isEmpty（本文空の既知子報告）。
+    XCTAssertEqual(groups[6].steps.first?.log.openSessionId, "s2")
+    XCTAssertNil(groups[6].steps.first?.log.modelPair)
+    XCTAssertFalse(groups[6].steps.first?.log.isExpandable ?? true)
+    XCTAssertTrue(
+      groups[6].isExpandable, "本文が空でも openSessionId があれば開く › を出すため展開可能")
+    XCTAssertFalse(groups[6].usesSingleStepDirectBody)
   }
 
   /// 展開中の選択可能サブツリーが除去・置換されるときだけ退避し、ステップ追加などの非除去更新では退避しない。
@@ -50,8 +70,15 @@ extension HarnessStreamWorkGroupTests {
     let expandedGroup: (String) -> Bool = { $0 == "wg-1" }
     let expandedGroupAndStep: (String) -> Bool = { $0 == "wg-1" || $0 == "wg-1-tool-t1" }
 
+    let three = mapCommitted([
+      human("依頼"),
+      .tool(tool("t1", kind: "edit", diff: ("a\n", "b\n"))),
+      .tool(tool("t2", kind: "read", output: "出力")),
+      .tool(tool("t3", kind: "read", output: "出力 3")),
+    ])
     XCTAssertFalse(evacuates([], two, expandedGroup), "初回表示では退避しない")
-    XCTAssertFalse(evacuates(two, two, expandedGroupAndStep), "構成変化が無ければ退避しない")
+    XCTAssertFalse(
+      evacuates(two, three, expandedGroupAndStep), "2 段展開中へのステップ追加など非除去更新では退避しない")
     XCTAssertTrue(
       evacuates(single, two, expandedGroup), "1 ステップ直出しから 2 段展開への切替で退避する")
     XCTAssertTrue(
@@ -59,12 +86,6 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertFalse(
       evacuates(single, two, { _ in false }), "閉じたグループの構成変化では退避しない")
 
-    let three = mapCommitted([
-      human("依頼"),
-      .tool(tool("t1", kind: "edit", diff: ("a\n", "b\n"))),
-      .tool(tool("t2", kind: "read", output: "出力")),
-      .tool(tool("t3", kind: "read", output: "出力 3")),
-    ])
     let withoutT2 = mapCommitted([
       human("依頼"),
       .tool(tool("t1", kind: "edit", diff: ("a\n", "b\n"))),

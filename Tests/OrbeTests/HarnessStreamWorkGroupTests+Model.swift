@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import Observation
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -81,17 +83,17 @@ extension HarnessStreamWorkGroupTests {
       pending: [.tool(tool("t2", kind: "execute", status: .inProgress, output: "line 1"))])
     model.sessionStates["s1"]?.scrollRequest = nil
 
-    var itemsChanged = false
-    var statesChanged = false
+    let itemsChanged = LockedBox(false)
+    let statesChanged = LockedBox(false)
     withObservationTracking {
       _ = model.displayedItems
     } onChange: {
-      itemsChanged = true
+      itemsChanged.set(true)
     }
     withObservationTracking {
       _ = model.sessionStates
     } onChange: {
-      statesChanged = true
+      statesChanged.set(true)
     }
 
     setSource(
@@ -103,9 +105,60 @@ extension HarnessStreamWorkGroupTests {
       ])
     model.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
 
-    XCTAssertFalse(itemsChanged, "進行中ツール／思考チャンクで displayedItems を再代入しない")
-    XCTAssertFalse(statesChanged, "進行中ツール／思考チャンクで sessionStates（スクロール要求）を書き換えない")
+    XCTAssertFalse(itemsChanged.get(), "進行中ツール／思考チャンクで displayedItems を再代入しない")
+    XCTAssertFalse(statesChanged.get(), "進行中ツール／思考チャンクで sessionStates（スクロール要求）を書き換えない")
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest)
+  }
+
+  /// ツール・思考のみの進行中出力で生の `pending` が空↔非空に反転したとき、`displayedItems` と
+  /// `sessionStates` を更新しないまま `turnSpine` の最終ターン稼働状態だけ同期することを守る。
+  func testPendingEmptyFlipSyncsTurnSpineWithoutRebuildingDisplayedItems() {
+    let idleSession = HarnessStreamSessionSummary(
+      id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+      model: "claude-opus-4-6", state: .idle, isConnected: true)
+    let entries: [HarnessEntry] = [
+      human("1 ターン目"), .message(text: "回答"), human("2 ターン目"),
+    ]
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [idleSession],
+      entriesBySession: ["s1": entries], pendingBySession: [:])
+    model.sessionStates["s1"]?.scrollRequest = nil
+    XCTAssertEqual(model.turnSpine.items.last?.status, .normal, "前提: pending 空かつ idle なら通常状態")
+
+    let itemsChanged = LockedBox(false)
+    let statesChanged = LockedBox(false)
+    withObservationTracking {
+      _ = model.displayedItems
+    } onChange: {
+      itemsChanged.set(true)
+    }
+    withObservationTracking {
+      _ = model.sessionStates
+    } onChange: {
+      statesChanged.set(true)
+    }
+
+    model.previewSource = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: [idleSession],
+      entriesBySession: ["s1": entries],
+      pendingBySession: ["s1": [.tool(tool("t-live", kind: "read", status: .inProgress))]],
+      activeGroupsByParent: [:], inquiries: [], waitsBySession: [:])
+    model.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
+
+    XCTAssertFalse(itemsChanged.get(), "進行中ツール出現だけでは displayedItems を再構築しない")
+    XCTAssertFalse(statesChanged.get(), "進行中ツール出現だけではスクロール要求を出さない")
+    XCTAssertEqual(
+      model.turnSpine.items.last?.status, .running(.running),
+      "生の pending 空→非空の反転で発言ジャンプバーの最終ターンが稼働中へ同期する")
+
+    model.previewSource = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: [idleSession],
+      entriesBySession: ["s1": entries], pendingBySession: [:],
+      activeGroupsByParent: [:], inquiries: [], waitsBySession: [:])
+    model.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
+    XCTAssertEqual(
+      model.turnSpine.items.last?.status, .normal,
+      "生の pending 非空→空の反転で発言ジャンプバーの最終ターンが通常へ戻る")
   }
 
   /// 進行中の末尾アイテムが可視でも、ターンジャンプは確定最終ターンの先頭を基準に移動する。
@@ -164,6 +217,63 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertEqual(request.targetId, HarnessSessionStreamView.bottomAnchorId)
     XCTAssertEqual(request.anchor, .bottom)
     XCTAssertFalse(request.animated)
+  }
+
+  /// 実 `HarnessWorkGroupRowView` で、見出し詳細へ委譲先ロール一覧が並び、展開ステップ行へ短縮モデル名と
+  /// `開く ›` ボタンが描画され、ステップ行の開閉トグルと `開く ›` の子遷移が干渉せず独立動作することを守る。
+  func testWorkGroupRowViewShowsDelegatedRolesHeaderAndExpandedStepModelAndOpenButton() throws {
+    enableSwiftUIAccessibility()
+    let group = try unwrapWorkGroup(
+      mapCommitted([
+        agentStarted(child: "s2", role: "plan"),
+        agentStarted(child: "s3", role: "reviewer"),
+      ]).first)
+    var toggledIds: [String] = []
+    var openedIds: [String] = []
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 280),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: HarnessWorkGroupRowView(
+        group: group,
+        isLogExpanded: { $0 == group.id },
+        onToggle: { toggledIds.append($0) },
+        onOpenSession: { openedIds.append($0) }
+      )
+      .frame(width: 640)
+      .environment(\.localization, LocalizationStore(language: .ja))
+      .environment(\.chromeFontResolver, ChromeFontResolver()))
+    window.contentView = hosting
+    defer { window.contentView = nil }
+
+    let buttons = try accessibilityNodes(in: window).filter { $0.role == .button }
+    let buttonLabels = buttons.map {
+      [$0.label, $0.title].compactMap { $0 }.joined(separator: " ")
+    }
+    XCTAssertTrue(
+      buttonLabels.contains { $0.contains("plan, reviewer") },
+      "まとめ行見出しに初出順の委譲ロール一覧を併記する: \(buttonLabels)")
+    XCTAssertTrue(
+      buttonLabels.contains { $0.contains("plan") && $0.contains("gpt-5.4-codex") },
+      "展開ステップ行に役割名と短縮モデル名を表示する: \(buttonLabels)")
+
+    let openTitle = L10n.string(.harnessActionOpenSession, .ja)
+    let openButtons = buttons.filter {
+      [$0.label, $0.title].compactMap { $0 }.joined(separator: " ") == openTitle
+    }
+    XCTAssertEqual(openButtons.count, 2, "2 件の委譲ステップそれぞれへ独立した『開く』ボタンを置く")
+    XCTAssertTrue(openButtons[0].performPress())
+    XCTAssertEqual(openedIds, ["s2"], "『開く』ボタンは子セッション遷移のみ発火する")
+    XCTAssertTrue(toggledIds.isEmpty, "『開く』ボタン押下はステップ行の開閉トグルと干渉しない")
+
+    let stepButton = try XCTUnwrap(
+      buttons.first {
+        let text = [$0.label, $0.title].compactMap { $0 }.joined(separator: " ")
+        return text.contains("reviewer") && text.contains("gpt-5.4-codex")
+      }, "展開ステップ行の本体トグルボタンが存在する")
+    XCTAssertTrue(stepButton.performPress())
+    XCTAssertEqual(toggledIds, [group.steps[1].id], "ステップ行本体クリックで第 2 段開閉が発火する")
+    XCTAssertEqual(openedIds, ["s2"], "ステップ行本体クリックは子セッション遷移へ干渉しない")
   }
 
   private func makeModel(

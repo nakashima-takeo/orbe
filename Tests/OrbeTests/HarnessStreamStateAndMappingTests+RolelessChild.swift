@@ -70,4 +70,59 @@ extension HarnessStreamStateAndMappingTests {
         })
     }
   }
+
+  /// 子委譲・継続ステップの展開詳細モデル行が `<モデル> (<CLI>)`（`<CLI>-` 接頭辞除去済み・未設定時は CLI 名）に
+  /// 統一されること、孤立した単一 `.agentResumed` でも展開可能でステップ行を経由すること、および
+  /// 役割なし子の `.childDone` / `.childQuestion` が `delegatedRoles` へ子 ID をフォールバックすることを守る。
+  func testDelegationExpandedModelPairAndRolelessReportQuestionDelegatedRoles() throws {
+    let context = makeMapperContext(
+      sessions: [
+        summary(id: "s2", kind: .claude, role: "plan", model: "claude-opus-4-6"),
+        summary(id: "s3", kind: .codex, role: nil, model: "codex-gpt-5.4"),
+      ])
+
+    // 1. agentStarted / agentResumed の 1 行目短縮モデル名と展開詳細 `<モデル> (<CLI>)`。
+    let started = HarnessEntry.agentStarted(
+      .init(
+        child: "s2", childKind: .claude, role: "plan", roleSource: .user, skill: nil, group: nil,
+        model: "claude-opus-4-6", assigned: true))
+    let resumed = HarnessEntry.agentResumed(child: "s3", childKind: .codex, group: nil)
+    let logs = HarnessStreamEntryMapper.mapCommitted([started, resumed], context: context).items
+      .flattenedLogs
+    XCTAssertEqual(logs[0].modelPair?.shortDisplayLabel, "opus-4-6")
+    XCTAssertTrue(
+      detailLines(logs[0]).contains(.formatString(.harnessLogDetailModel, "opus-4-6 (claude)")),
+      "agentStarted 展開詳細は <CLI>- 接頭辞除去済みの `<モデル> (<CLI>)` を示す")
+    XCTAssertEqual(logs[1].modelPair?.shortDisplayLabel, "gpt-5.4")
+    XCTAssertTrue(
+      detailLines(logs[1]).contains(.formatString(.harnessLogDetailModel, "gpt-5.4 (codex)")),
+      "agentResumed 展開詳細も `<モデル> (<CLI>)` を示す")
+
+    // 2. 孤立した単一 .agentResumed（未知子・モデル未設定）でも展開可能かつステップ行経由になる。
+    let orphanItems = HarnessStreamEntryMapper.mapCommitted(
+      [.agentResumed(child: "s9", childKind: .agy, group: nil)], context: context
+    ).items
+    let orphanGroup = try unwrapWorkGroup(orphanItems.first)
+    let orphanLog = try XCTUnwrap(orphanGroup.steps.first?.log)
+    XCTAssertNil(orphanLog.openSessionId)
+    XCTAssertEqual(orphanLog.modelPair?.shortDisplayLabel, "agy")
+    XCTAssertTrue(detailLines(orphanLog).contains(.formatString(.harnessLogDetailModel, "agy")))
+    XCTAssertTrue(orphanGroup.isExpandable, "孤立単一 agentResumed でもモデル行を持つため展開可能")
+    XCTAssertFalse(orphanGroup.usesSingleStepDirectBody, "モデル名を持つためステップ行を経由する")
+
+    // 3. 役割なし子（s3）の .childDone / .childQuestion は delegatedRoles へ子 ID をフォールバックする。
+    let reportGroup = try unwrapWorkGroup(
+      HarnessStreamEntryMapper.mapCommitted(
+        [.delivered(items: [.init(kind: .childDone, summary: "s3 完了", shown: "完了報告")])],
+        context: context
+      ).items.first)
+    XCTAssertEqual(reportGroup.delegatedRoles, ["s3"])
+
+    let questionGroup = try unwrapWorkGroup(
+      HarnessStreamEntryMapper.mapCommitted(
+        [.delivered(items: [.init(kind: .childQuestion, summary: "s3 質問", shown: "確認")])],
+        context: context
+      ).items.first)
+    XCTAssertEqual(questionGroup.delegatedRoles, ["s3"])
+  }
 }
