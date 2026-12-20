@@ -116,10 +116,36 @@ extension HarnessEngineTests {
     XCTAssertNil(child.pendingTurnContinuation, "隔離時に子の継続ターン待ちがクリアされる")
     XCTAssertFalse(try XCTUnwrap(hub.sessionSnapshot(id: "s2")).isConnected)
     XCTAssertTrue(hub.inquiries.isEmpty)
+    assertContinuationIsolatedOrderAndReason(in: hub, s3PermLog: s3PermLog)
+  }
+
+  private func assertContinuationIsolatedOrderAndReason(in hub: HarnessHub, s3PermLog: String) {
     XCTAssertFalse(
       hasAutoApprovedEntry(in: hub, sessionId: "s3"),
       "隔離サブツリー配下の孫の許可を誤って自動承認しない")
+    pumpMain(
+      until: { self.readLinesIfPresent(atPath: s3PermLog).contains("grand-perm:cancelled") },
+      timeout: Support.timeout, "隔離サブツリー配下の孫許可がキャンセルされる")
     XCTAssertEqual(readLinesIfPresent(atPath: s3PermLog), ["grand-perm:cancelled"])
+
+    let s2Entries = hub.entries(forSession: "s2")
+    let failedIdx = s2Entries.firstIndex {
+      if case .outcome(.failed(reason: let reason, waits: _, fallbackExhausted: _)) = $0 {
+        return reason.contains("rejected:bypassPermissions")
+          && reason != HarnessMessages.turnConnectionLostError
+      }
+      return false
+    }
+    let releasedIdx = s2Entries.firstIndex {
+      if case .released(exited: false) = $0 { return true }
+      return false
+    }
+    XCTAssertNotNil(failedIdx, "同期封鎖により元の承認ポリシー拒否理由で .outcome(.failed) が記録される")
+    XCTAssertNotNil(releasedIdx, "隔離切断後に .released(exited: false) が記録される")
+    if let failedIdx, let releasedIdx {
+      XCTAssertLessThan(
+        failedIdx, releasedIdx, ".outcome(.failed) は .released(exited: false) より先に記録される")
+    }
     pumpMain(
       until: {
         Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }.contains {

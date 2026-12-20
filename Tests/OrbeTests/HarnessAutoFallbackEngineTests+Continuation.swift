@@ -144,7 +144,7 @@ extension HarnessAutoFallbackEngineTests {
 
   /// 回復待ちから配信済みターンへ再開する直前（`pendingTurnContinuation != nil`）でも稼働状態・
   /// 連続稼働・`setModel` 拒否・予約入力・切替ブロッカー・中断回収が一貫して保たれ、
-  /// 停止済みや未準備状態では継続ターン待ちとみなされないことを守る。
+  /// 停止済みでは継続ターン待ちとみなされないことを守る。
   func testPendingTurnContinuationPreservesWorkingInvariantsAndInterruptClearsIt() throws {
     let (hub, _) = try startHub(chain: [Support.fake(.claude), Support.fake(.codex)])
     defer { Support.shutdown(hub) }
@@ -217,24 +217,29 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(hub.hasRunningTurn, "子の継続ターン待ちでも hub.hasRunningTurn が立つ")
     XCTAssertTrue(hub.deadlockedChildIds.isEmpty, "継続ターン待ち中は親待ち子を膠着へ誤判定しない")
 
+    // 膠着検証後に waits を空にして、pendingTurnContinuation 由来の中断・終了記録（waits: []）だけを厳密検証する。
+    _ = grand.closeWaits()
+    XCTAssertTrue(grand.waits.isEmpty, "前提: 孫の待ちが空の状態で継続ターン中断記録を検証する")
     grand.pendingTurnContinuation = (budget, "孫の続行")
     hub.quiesceSubtree(root: child)
     XCTAssertNil(child.pendingTurnContinuation, "quiesceSubtree で対象自身の継続ターン待ちをクリアする")
     XCTAssertNil(grand.pendingTurnContinuation, "quiesceSubtree で配下子孫の継続ターン待ちをクリアする")
     XCTAssertTrue(
       grand.transcript.committed.contains {
-        if case .cancelled(cause: .interrupt, _) = $0 { return true }
+        if case .cancelled(cause: .interrupt, waits: let waits) = $0 { return waits.isEmpty }
         return false
-      }, "配下子孫の未完継続ターンへ中断記録が残る")
+      }, "配下子孫の未完継続ターンへ waits 空の中断記録が残る")
 
+    _ = hub.rootSession.closeWaits()
+    XCTAssertTrue(hub.rootSession.waits.isEmpty, "前提: 親の待ちが空の状態で継続ターン終了記録を検証する")
     hub.rootSession.pendingTurnContinuation = (budget, "終了前の続行")
     hub.prepareShutdown()
     XCTAssertNil(hub.rootSession.pendingTurnContinuation, "prepareShutdown で継続ターン待ちを回収・クリアする")
     XCTAssertTrue(
       hub.rootSession.transcript.committed.contains {
-        if case .cancelled(cause: .exit, _) = $0 { return true }
+        if case .cancelled(cause: .exit, waits: let waits) = $0 { return waits.isEmpty }
         return false
-      }, "prepareShutdown で配信済み未完ターンの終了記録が残る")
+      }, "prepareShutdown で配信済み未完ターンの waits 空終了記録が残る")
   }
 
   /// 継続ターン待ちを保持した子セッションの接続が解放されても、`pendingTurnContinuation` が残留せず
@@ -285,7 +290,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s2").contains("復帰完了"))
   }
 
-  private func makeContinuationBudget() -> ActiveTurnBudget {
+  func makeContinuationBudget() -> ActiveTurnBudget {
     ActiveTurnBudget(
       originalDeliveries: [
         HarnessDelivery(kind: .human, summary: "元の依頼", shown: "元の依頼", text: "元の依頼")
