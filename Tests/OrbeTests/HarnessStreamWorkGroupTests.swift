@@ -275,11 +275,17 @@ extension HarnessStreamWorkGroupTests {
       model: "claude-opus-4-6")
   }
 
-  func agentStarted(child: String = "s2", role: String? = "plan") -> HarnessEntry {
+  func agentStarted(
+    child: String = "s2",
+    role: String? = "plan",
+    kind: HarnessAgentKind = .codex,
+    model: String? = "gpt-5.4-codex",
+    group: String? = nil
+  ) -> HarnessEntry {
     .agentStarted(
       HarnessAgentStartedEntry(
-        child: child, childKind: .codex, role: role, roleSource: .user, skill: nil,
-        group: nil, model: "gpt-5.4-codex", assigned: true))
+        child: child, childKind: kind, role: role, roleSource: .user, skill: nil,
+        group: group, model: model, assigned: true))
   }
 
   private func structuralBoundaryEntries() -> [(String, HarnessEntry)] {

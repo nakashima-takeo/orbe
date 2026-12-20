@@ -44,28 +44,44 @@ extension HarnessStreamStateAndMappingTests {
       (false, .outcome(.failed(reason: "child boom", waits: []))),
     ]
     for (isRoot, boundary) in discardCases {
-      let ctx = makeMapperContext(isRoot: isRoot, sessions: sessions, activeGroups: [activeGroup])
-      try assertGroupDiscardBoundary(boundary, context: ctx)
+      try assertGroupDiscardBoundary(boundary, isRoot: isRoot, sessions: sessions)
     }
 
-    // 3. 単独弁別: 破棄境界なしでの children 非含有旧子、および members 含有＋破棄境界後の旧行。
+    // 3. 破棄境界なしでの単独弁別（children 非含有 vs 含有、activeGroup の破棄なし対照）。
     try assertIsolatedGroupGenerationGuards(sessions: sessions)
 
-    // 4. 対照: ルート .outcome(.failed) は組を破棄しないため activeGroup の参加行はライブ進捗を保つ。
+    // 4. 対照: ルート .outcome(.failed) は組を破棄しないためライブ進捗と後続配送の両方を保つ。
+    assertRootFailedDoesNotDiscardGroup(liveContext: liveCtx, nonLiveContext: nonLiveCtx)
+  }
+
+  private func assertRootFailedDoesNotDiscardGroup(
+    liveContext: HarnessStreamEntryMapper.Context,
+    nonLiveContext: HarnessStreamEntryMapper.Context
+  ) {
+    let startS3 = HarnessEntry.agentStarted(
+      .init(
+        child: "s3", childKind: .claude, role: "r2", roleSource: .user, skill: nil,
+        group: "g", model: nil, assigned: true))
     let rootBeforeFail = HarnessStreamEntryMapper.mapCommitted(
-      [
-        .agentStarted(
-          .init(
-            child: "s3", childKind: .claude, role: "r2", roleSource: .user, skill: nil,
-            group: "g", model: nil, assigned: true)),
-        .outcome(.failed(reason: "root boom", waits: [])),
-      ],
-      context: liveCtx
+      [startS3, .outcome(.failed(reason: "root boom", waits: []))],
+      context: liveContext
     ).items.flattenedLogs
     XCTAssertEqual(
       rootBeforeFail[0].note,
       .joined(separator: " · ", [.formatGroupProgress(.harnessLogNoteGroupProgress, "g", 0, 1)]),
-      "ルート親の .outcome(.failed) は組を破棄しない")
+      "ルート親の .outcome(.failed) は組を破棄しない（ライブ進捗）")
+    let rootBeforeFailDelivered = HarnessStreamEntryMapper.mapCommitted(
+      [
+        startS3,
+        .outcome(.failed(reason: "root boom", waits: [])),
+        .groupDelivered(group: "g", children: ["s3"]),
+      ],
+      context: nonLiveContext
+    ).items.flattenedLogs
+    XCTAssertEqual(
+      rootBeforeFailDelivered[0].note,
+      .joined(separator: " · ", [.formatString(.harnessLogNoteGroupDelivered, "g")]),
+      "ルート親の .outcome(.failed) は組を破棄しない（後続配送）")
   }
 
   private func assertIsolatedGroupGenerationGuards(
@@ -95,18 +111,9 @@ extension HarnessStreamStateAndMappingTests {
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupDelivered, "g")]),
       "対照: children に含まれる子は配送済みになる")
 
-    // activeGroups.members に s2 が含まれていても、破棄境界前の旧行はライブ進捗にならない。
     let s2Active = HarnessGroupTracker.GroupSnapshot(
       parentId: "s1", name: "g", isOpen: false, members: ["s2"], pendingMembers: ["s2"])
     let s2LiveCtx = makeMapperContext(isRoot: true, sessions: sessions, activeGroups: [s2Active])
-    let afterDiscard = HarnessStreamEntryMapper.mapCommitted(
-      [startS2, .cancelled(cause: .interrupt, waits: [])],
-      context: s2LiveCtx
-    ).items.flattenedLogs
-    XCTAssertEqual(
-      afterDiscard[0].note,
-      .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "g")]),
-      "members に含まれていても破棄境界前の参加行はライブ進捗にならない")
     let withoutDiscard = HarnessStreamEntryMapper.mapCommitted([startS2], context: s2LiveCtx)
       .items.flattenedLogs
     XCTAssertEqual(
@@ -117,27 +124,47 @@ extension HarnessStreamStateAndMappingTests {
 
   private func assertGroupDiscardBoundary(
     _ boundary: HarnessEntry,
-    context ctx: HarnessStreamEntryMapper.Context
+    isRoot: Bool,
+    sessions: [HarnessStreamSessionSummary]
   ) throws {
-    let entries: [HarnessEntry] = [
-      .agentStarted(
-        .init(
-          child: "s2", childKind: .claude, role: "r1", roleSource: .user, skill: nil,
-          group: "g", model: nil, assigned: true)),
-      .groupHeld(group: "g", waitingFor: .sessions(["s2"])),
+    let startS2 = HarnessEntry.agentStarted(
+      .init(
+        child: "s2", childKind: .claude, role: "r1", roleSource: .user, skill: nil,
+        group: "g", model: nil, assigned: true))
+    let groupOnly = HarnessDisplayText.joined(
+      separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "g")])
+    let groupDeliveredResumed = HarnessDisplayText.joined(
+      separator: " · ",
+      [.formatString(.harnessLogNoteGroupDelivered, "g"), .key(.harnessLogNoteResumed)])
+
+    // 1. 同一子 "s2" の後続 .groupDelivered に対する nextGroupDiscard 遮断（破棄後は配送済みになる対照つき）。
+    let nonLiveCtx = makeMapperContext(isRoot: isRoot, sessions: sessions, activeGroups: [])
+    let deliveryEntries: [HarnessEntry] = [
+      startS2,
       boundary,
-      .agentStarted(
-        .init(
-          child: "s3", childKind: .claude, role: "r2", roleSource: .user, skill: nil,
-          group: "g", model: nil, assigned: true)),
-      .groupHeld(group: "g", waitingFor: .sessions(["s3"])),
-      .groupDelivered(group: "g", children: ["s3"]),
+      .agentResumed(child: "s2", childKind: .claude, group: "g"),
+      .groupDelivered(group: "g", children: ["s2"]),
     ]
-    let logs = HarnessStreamEntryMapper.mapCommitted(entries, context: ctx).items.flattenedLogs
+    let s2DeliveryLogs = HarnessStreamEntryMapper.mapCommitted(
+      deliveryEntries, context: nonLiveCtx
+    ).items.flattenedLogs.filter { $0.openSessionId == "s2" }
+    XCTAssertEqual(s2DeliveryLogs.count, 2)
     XCTAssertEqual(
-      logs[0].note,
-      .joined(separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "g")]),
-      "破棄前の旧世代参加行は同名組の再配送で配送済みにならない")
+      s2DeliveryLogs[0].note, groupOnly,
+      "破棄前の旧世代参加行は同一子の同名組再配送でも配送済みにならない")
+    XCTAssertEqual(
+      s2DeliveryLogs[1].note, groupDeliveredResumed,
+      "対照: 破棄後の新世代参加行は同一子の後続配送で配送済みになる")
+
+    // 2. 同一子 "s2" を含む activeGroup に対する hasGroupDiscard 遮断。
+    let s2Active = HarnessGroupTracker.GroupSnapshot(
+      parentId: "s1", name: "g", isOpen: false, members: ["s2"], pendingMembers: ["s2"])
+    let liveCtx = makeMapperContext(isRoot: isRoot, sessions: sessions, activeGroups: [s2Active])
+    let activeLogs = HarnessStreamEntryMapper.mapCommitted([startS2, boundary], context: liveCtx)
+      .items.flattenedLogs
+    XCTAssertEqual(
+      activeLogs[0].note, groupOnly,
+      "members に含まれる同一子でも破棄境界前の参加行はライブ進捗にならない")
   }
 
   /// `BodyBuilder` の 16 ブロック／64 KiB／400 行上限と省略通知、および外部由来テキストの

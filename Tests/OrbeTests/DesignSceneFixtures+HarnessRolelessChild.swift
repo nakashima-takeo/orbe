@@ -127,14 +127,18 @@ extension DesignSceneFixtures {
         activeSessionId: "s7"))
   }
 
-  /// 役割なしの子 `s3` の起動ログと引き継ぎの境界線だけを開く。
+  /// 役割なしの子 `s3` の起動ステップと引き継ぎの境界線だけを開く。
   static func expandRolelessChildDetails(_ model: HarnessStreamModel) {
     for item in model.displayedItems {
       switch item.kind {
       case .parentHandoff:
         model.toggleLogExpanded(item.id)
-      case .log(let log) where log.main == .raw("s3"):
-        model.toggleLogExpanded(log.id)
+      case .workGroup(let group):
+        guard let step = group.steps.first(where: { $0.log.main == .raw("s3") }) else { continue }
+        model.toggleLogExpanded(group.id)
+        if !group.usesSingleStepDirectBody {
+          model.toggleLogExpanded(step.id)
+        }
       default:
         break
       }

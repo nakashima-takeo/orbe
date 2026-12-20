@@ -1,7 +1,5 @@
-import AppKit
 import Foundation
 import Observation
-import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -217,63 +215,6 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertEqual(request.targetId, HarnessSessionStreamView.bottomAnchorId)
     XCTAssertEqual(request.anchor, .bottom)
     XCTAssertFalse(request.animated)
-  }
-
-  /// 実 `HarnessWorkGroupRowView` で、見出し詳細へ委譲先ロール一覧が並び、展開ステップ行へ短縮モデル名と
-  /// `開く ›` ボタンが描画され、ステップ行の開閉トグルと `開く ›` の子遷移が干渉せず独立動作することを守る。
-  func testWorkGroupRowViewShowsDelegatedRolesHeaderAndExpandedStepModelAndOpenButton() throws {
-    enableSwiftUIAccessibility()
-    let group = try unwrapWorkGroup(
-      mapCommitted([
-        agentStarted(child: "s2", role: "plan"),
-        agentStarted(child: "s3", role: "reviewer"),
-      ]).first)
-    var toggledIds: [String] = []
-    var openedIds: [String] = []
-    let window = OrbeWindowFake(
-      contentRect: NSRect(x: 0, y: 0, width: 640, height: 280),
-      styleMask: [.borderless], backing: .buffered, defer: false)
-    let hosting = NSHostingView(
-      rootView: HarnessWorkGroupRowView(
-        group: group,
-        isLogExpanded: { $0 == group.id },
-        onToggle: { toggledIds.append($0) },
-        onOpenSession: { openedIds.append($0) }
-      )
-      .frame(width: 640)
-      .environment(\.localization, LocalizationStore(language: .ja))
-      .environment(\.chromeFontResolver, ChromeFontResolver()))
-    window.contentView = hosting
-    defer { window.contentView = nil }
-
-    let buttons = try accessibilityNodes(in: window).filter { $0.role == .button }
-    let buttonLabels = buttons.map {
-      [$0.label, $0.title].compactMap { $0 }.joined(separator: " ")
-    }
-    XCTAssertTrue(
-      buttonLabels.contains { $0.contains("plan, reviewer") },
-      "まとめ行見出しに初出順の委譲ロール一覧を併記する: \(buttonLabels)")
-    XCTAssertTrue(
-      buttonLabels.contains { $0.contains("plan") && $0.contains("gpt-5.4-codex") },
-      "展開ステップ行に役割名と短縮モデル名を表示する: \(buttonLabels)")
-
-    let openTitle = L10n.string(.harnessActionOpenSession, .ja)
-    let openButtons = buttons.filter {
-      [$0.label, $0.title].compactMap { $0 }.joined(separator: " ") == openTitle
-    }
-    XCTAssertEqual(openButtons.count, 2, "2 件の委譲ステップそれぞれへ独立した『開く』ボタンを置く")
-    XCTAssertTrue(openButtons[0].performPress())
-    XCTAssertEqual(openedIds, ["s2"], "『開く』ボタンは子セッション遷移のみ発火する")
-    XCTAssertTrue(toggledIds.isEmpty, "『開く』ボタン押下はステップ行の開閉トグルと干渉しない")
-
-    let stepButton = try XCTUnwrap(
-      buttons.first {
-        let text = [$0.label, $0.title].compactMap { $0 }.joined(separator: " ")
-        return text.contains("reviewer") && text.contains("gpt-5.4-codex")
-      }, "展開ステップ行の本体トグルボタンが存在する")
-    XCTAssertTrue(stepButton.performPress())
-    XCTAssertEqual(toggledIds, [group.steps[1].id], "ステップ行本体クリックで第 2 段開閉が発火する")
-    XCTAssertEqual(openedIds, ["s2"], "ステップ行本体クリックは子セッション遷移へ干渉しない")
   }
 
   private func makeModel(

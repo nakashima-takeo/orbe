@@ -213,10 +213,10 @@ extension HarnessStreamStateAndMappingTests {
     let pillText = [pillButton.label, pillButton.title].compactMap { $0 }.joined(separator: " ")
     XCTAssertTrue(pillText.contains("opus-4-7"), "ピルに切替元短縮モデル名を含む: \(pillText)")
     XCTAssertTrue(pillText.contains("gpt-5.4"), "ピルに切替先短縮モデル名を含む: \(pillText)")
-    XCTAssertFalse(pillText.contains("上限切替"), "境界ピルへ旧契機ラベルを出さない: \(pillText)")
+    XCTAssertFalse(pillText.contains("(claude)"), "短縮表記が衝突しない境界ピルは (claude) を併記しない: \(pillText)")
+    XCTAssertFalse(pillText.contains("(codex)"), "短縮表記が衝突しない境界ピルは (codex) を併記しない: \(pillText)")
 
     let texts = try accessibilityStaticTexts(in: window)
-    XCTAssertFalse(texts.contains("上限切替"), "境界ピルへ旧契機ラベルを出さない")
     XCTAssertTrue(texts.contains { $0.contains("5h 枠上限") }, "展開先頭行に自動引き継ぎ理由を出す")
     XCTAssertTrue(texts.contains("+10"))
     XCTAssertTrue(texts.contains("−5"))
