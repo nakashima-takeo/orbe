@@ -22,10 +22,7 @@ extension WindowController {
       model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
       model.focusCoordinator.allowsActiveFocus = { [weak self, weak tab] in
         guard let self, let tab else { return false }
-        guard self.model.overlay == .none, self.window.isKeyWindow,
-          case .tab(let active) = self.presentation
-        else { return false }
-        return active === tab
+        return self.exposedHarnessTab === tab
       }
       return model
     }
@@ -80,15 +77,14 @@ extension WindowController {
   }
 
   /// `OrbeWindow.onFirstResponderChange`・オーバーレイ開閉・ウィンドウ key 切替から実 `firstResponder` を前面ハーネスタブへ同期する。
-  /// オーバーレイ表示中およびウィンドウ非 key 時はハーネスタブがキー裁定を所有しないため全タブを `.none` へ落とし、復帰時の進入を検知させる。
+  /// 非露出時（オーバーレイ表示中・ウィンドウ非 key・非タブ面）はハーネスタブがキー裁定を所有しないため全タブを `.none` へ落とし、復帰時の進入を検知させる。
   func syncActiveHarnessFocus(firstResponder: NSResponder?) {
     MainActor.assumeIsolated {
-      let effectiveResponder = (model.overlay == .none && window.isKeyWindow) ? firstResponder : nil
-      let activeHarness = activeTab?.harnessBody?.hostView.streamModel
+      let activeHarness = exposedHarnessTab?.harnessBody?.hostView.streamModel
       for ref in store.allTabs() {
         guard let stream = ref.tab.harnessBody?.hostView.streamModel else { continue }
         if stream === activeHarness {
-          stream.syncFirstResponder(effectiveResponder)
+          stream.syncFirstResponder(firstResponder)
         } else if stream.focusCoordinator.activeFocus != .none {
           stream.syncFirstResponder(nil)
         }
@@ -96,7 +92,7 @@ extension WindowController {
     }
   }
 
-  /// 現在ウィンドウ最前面で確認カード操作可能に露出しているハーネスタブ。
+  /// 現在ウィンドウ最前面で操作可能に露出しているハーネスタブ。
   private var exposedHarnessTab: WorkspaceTab? {
     guard window.isKeyWindow, model.overlay == .none,
       case .tab(let tab) = presentation,
