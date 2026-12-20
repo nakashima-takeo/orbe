@@ -251,8 +251,8 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
       enforceInvariants()
       host.requestRebuild(refocus: false)
     case .fallbackPriorities:
-      guard case .detail = page else { return }
       config = context.configStore.snapshot()
+      guard case .detail = page else { return }
       host.requestRebuild(refocus: false)
     case .reservedPools, .manualSelection:
       break
