@@ -45,9 +45,13 @@ struct HarnessParentHandoffRowView: View {
               .foregroundStyle(Color.theme.harnessTextSubtle)
           }
           if !item.excludedMCPServers.isEmpty {
-            Text(l10n.format(.harnessLogNoteMCPExcluded, item.excludedMCPServers.count))
-              .font(Font.theme.harnessHandoffLabel)
-              .foregroundStyle(Color.theme.harnessTextSubtle)
+            Text(
+              l10n.plural(
+                item.excludedMCPServers.count, one: .harnessLogNoteMCPExcludedOne,
+                other: .harnessLogNoteMCPExcludedOther)
+            )
+            .font(Font.theme.harnessHandoffLabel)
+            .foregroundStyle(Color.theme.harnessTextSubtle)
           }
           MarkGlyph(
             kind: isExpanded ? .chevronDown : .chevronRight,

@@ -231,14 +231,15 @@ extension L10n {
     .harnessLogDetailSystemPrompt: ("システムプロンプト: %@", "System prompt: %@"),
     .harnessLogDetailTools: ("公開ツール: %@", "Tools: %@"),
     .harnessLogMCPExcludedCommandNotFound: (
-      "MCP サーバー「%@」を除外（コマンドが見つかりません）",
+      "MCP サーバー「%@」を除外（コマンド未検出）",
       "Excluded MCP server \"%@\" (command not found)"
     ),
     .harnessLogMCPExcludedHTTPUnsupported: (
       "MCP サーバー「%@」を除外（CLI が HTTP 方式に未対応）",
       "Excluded MCP server \"%@\" (the CLI does not support HTTP)"
     ),
-    .harnessLogNoteMCPExcluded: ("MCP 除外 %lld", "%lld MCP excluded"),
+    .harnessLogNoteMCPExcludedOne: ("MCP %lld 件除外", "%lld MCP server excluded"),
+    .harnessLogNoteMCPExcludedOther: ("MCP %lld 件除外", "%lld MCP servers excluded"),
     .harnessLogDetailGroupHeldTurnEnd: (
       "親のターン終了を待って一括配送されます。",
       "Reports will be delivered together when the parent turn ends."

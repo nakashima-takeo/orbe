@@ -21,6 +21,8 @@ struct HarnessExtensionMCPServer: Equatable, Sendable {
   let name: String
   let source: HarnessRoleSource
   let plugin: String?
+  /// パッケージの正準ルート（`${PLUGIN_ROOT}` の展開値と stdio の環境変数 `PLUGIN_ROOT`）。
+  let pluginRootPath: String
   let transport: HarnessExtensionMCPTransport?
   let validity: HarnessExtensionValidity
   let diagnostics: [HarnessExtensionDiagnostic]
@@ -52,5 +54,6 @@ struct HarnessExtensionMCPCollision: Equatable, Sendable {
 struct HarnessExtensionRuntimeMCPServer: Equatable, Sendable {
   let name: String
   let origin: HarnessExtensionMCPSource
+  let pluginRootPath: String
   let transport: HarnessExtensionMCPTransport
 }

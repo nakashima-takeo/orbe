@@ -80,7 +80,7 @@ extension HarnessExtensionCatalogResolver {
     return HarnessExtensionRuntimeMCPServer(
       name: server.name,
       origin: HarnessExtensionMCPSource(source: server.source, plugin: server.plugin),
-      transport: transport)
+      pluginRootPath: server.pluginRootPath, transport: transport)
   }
 
   private static func collision(
@@ -109,8 +109,11 @@ extension HarnessExtensionCatalogResolver {
 }
 
 extension HarnessExtensionRuntimeView {
+  private static let pluginRootEnvironmentName = "PLUGIN_ROOT"
+
   /// 裸コマンドを `searchPATH`（子プロセスの実行環境の `PATH`）で絶対パスへ解決し、ACP へ送る定義を組み立てる。
-  /// 解決できない裸コマンドは送らず除外として返す。
+  /// 解決できない裸コマンドは送らず除外として返す。stdio の `env` は定義中の `PLUGIN_ROOT` を除き、
+  /// 末尾へパッケージの正準ルートを値とする `PLUGIN_ROOT` を加える。
   func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers {
     var servers: [HarnessACPMCPServer] = []
     var excluded: [HarnessExcludedMCPServer] = []
@@ -128,8 +131,12 @@ extension HarnessExtensionRuntimeView {
           excluded.append(HarnessExcludedMCPServer(name: server.name, reason: .commandNotFound))
           continue
         }
+        let pluginRoot = HarnessACPMCPServer.EnvEntry(
+          name: Self.pluginRootEnvironmentName, value: server.pluginRootPath)
         servers.append(
-          HarnessACPMCPServer(name: server.name, command: executable, args: args, env: env))
+          HarnessACPMCPServer(
+            name: server.name, command: executable, args: args,
+            env: env.filter { $0.name != pluginRoot.name } + [pluginRoot]))
       case .http(let url, let headers):
         servers.append(.http(name: server.name, url: url, headers: headers))
       }

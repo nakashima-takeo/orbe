@@ -30,7 +30,12 @@ extension HarnessStreamEntryMapper {
       note: hasExclusions
         ? .joined(
           separator: " · ",
-          [note, .formatCount(.harnessLogNoteMCPExcluded, info.excludedMCPServers.count)])
+          [
+            note,
+            .plural(
+              count: info.excludedMCPServers.count, one: .harnessLogNoteMCPExcludedOne,
+              other: .harnessLogNoteMCPExcludedOther),
+          ])
         : note,
       bodyBlocks: body.build())
   }

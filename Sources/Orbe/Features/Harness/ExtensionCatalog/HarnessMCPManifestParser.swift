@@ -112,7 +112,8 @@ enum HarnessMCPManifestParser {
     let invalid = { (diagnostics: [HarnessExtensionDiagnostic]) in
       ServerOutcome.parsed(
         HarnessExtensionMCPServer(
-          name: name, source: context.reader.source, plugin: context.plugin, transport: nil,
+          name: name, source: context.reader.source, plugin: context.plugin,
+          pluginRootPath: context.reader.rootPath, transport: nil,
           validity: .invalid, diagnostics: diagnostics))
     }
     if let diagnostic = nameDiagnostic(name) { return invalid([diagnostic]) }
@@ -148,7 +149,8 @@ enum HarnessMCPManifestParser {
     }
     return .parsed(
       HarnessExtensionMCPServer(
-        name: name, source: context.reader.source, plugin: context.plugin, transport: transport,
+        name: name, source: context.reader.source, plugin: context.plugin,
+        pluginRootPath: context.reader.rootPath, transport: transport,
         validity: .valid, diagnostics: []))
   }
 
@@ -189,33 +191,34 @@ enum HarnessMCPManifestParser {
   }
 
   /// `${PLUGIN_ROOT}/` で始まるパスと `/` を含む相対パスはパッケージ境界内で解決し、絶対パスは構文だけを検証し、
-  /// `/` を含まない名前は接続時に `PATH` で解決する裸コマンドとして保持する。
+  /// `/` を含まない名前は接続時に `PATH` で解決する裸コマンドとして保持する。`/` は直後の結合文字に吸収されないよう
+  /// UTF-8 バイト単位で判定する。
   private static func resolveCommand(
     _ command: String, reader: HarnessExtensionPackageReader,
     budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> CommandOutcome {
+    typealias Path = HarnessAdapterPathValidator
     let invalid = CommandOutcome.invalid(
       .error(.invalidMCPCommand, "キー「command」に指定できない形式のパスです。"))
-    let prefix = pluginRootToken + "/"
-    if command.hasPrefix(prefix) {
-      let relative = String(command.dropFirst(prefix.count))
-      guard !relative.isEmpty, !relative.hasPrefix("/"), !relative.contains(pluginRootToken) else {
-        return invalid
-      }
+    let prefix = (pluginRootToken + "/").utf8
+    if command.utf8.starts(with: prefix) {
+      guard
+        let relative = String(validating: command.utf8.dropFirst(prefix.count), as: UTF8.self),
+        !relative.isEmpty, !Path.hasLeadingSlash(relative), !relative.contains(pluginRootToken)
+      else { return invalid }
       return resolvePackageRelative(relative, raw: command, reader: reader, budget: &budget)
     }
     guard !command.contains(pluginRootToken) else { return invalid }
-    if command.hasPrefix("/") {
-      let components = command.split(separator: "/", omittingEmptySubsequences: false)
-      guard command != "/", !command.hasSuffix("/"), !components.contains("..") else {
-        return invalid
-      }
+    if Path.hasLeadingSlash(command) {
+      guard !Path.hasTrailingSlash(command),
+        !Path.splitSlashUTF8(command).contains(where: Path.isDotDotUTF8)
+      else { return invalid }
       return .resolved(.absolutePath(command))
     }
-    if command.contains("/") {
+    if command.utf8.contains(0x2F) {
       return resolvePackageRelative(command, raw: command, reader: reader, budget: &budget)
     }
-    guard command != ".", command != "..",
+    guard !Path.isDotUTF8(command), !Path.isDotDotUTF8(command),
       !command.unicodeScalars.contains(where: \.properties.isWhitespace)
     else { return invalid }
     return .resolved(.bareCommand(command))
