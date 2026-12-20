@@ -34,6 +34,8 @@ enum HarnessExtensionCatalogResolver {
 
   private static func fullView(_ layers: LoadedLayers) -> HarnessExtensionCatalogView {
     let isTrusted = isRepositoryTrusted(layers)
+    let mcp = resolveMCP(layers)
+    let collided = mcp.collidedNames
     let repositoryLayer = layers.repository ?? layers.untrustedRepository
     let repositoryStandalone = repositoryLayer?.standalone
     let layerDiagnostics = [layers.user, layers.repository, layers.untrustedRepository]
@@ -43,13 +45,16 @@ enum HarnessExtensionCatalogResolver {
     return HarnessExtensionCatalogView(
       repositoryTarget: layers.repositoryTarget,
       policy: layers.policy,
-      plugins: pluginEntries(layers, isTrusted: isTrusted),
+      plugins: pluginEntries(layers, isTrusted: isTrusted, collided: collided),
       userStandalone: standaloneView(
-        layers.user.standalone, counterpart: repositoryStandalone, isTrusted: isTrusted),
+        layers.user.standalone, counterpart: repositoryStandalone, isTrusted: isTrusted,
+        collided: collided),
       repositoryStandalone: repositoryStandalone.map {
-        standaloneView($0, counterpart: layers.user.standalone, isTrusted: isTrusted)
+        standaloneView(
+          $0, counterpart: layers.user.standalone, isTrusted: isTrusted, collided: collided)
       },
       layerDiagnostics: (layerDiagnostics + disabledDiagnostics).flatMap { $0 },
+      mcpCollisions: mcp.collisions,
       userRuntimeIncomplete: layers.user.incomplete,
       repositoryRuntimeIncomplete: layers.repository?.incomplete ?? false,
       userInspectionIncomplete: layers.userDisabledPlugins?.incomplete ?? false,
@@ -58,7 +63,7 @@ enum HarnessExtensionCatalogResolver {
   }
 
   private static func pluginEntries(
-    _ layers: LoadedLayers, isTrusted: Bool
+    _ layers: LoadedLayers, isTrusted: Bool, collided: Set<String>
   ) -> [HarnessExtensionPluginEntry] {
     let disabled = layers.policy.disabledPlugins
     let userPlugins = layers.user.plugins.plugins + (layers.userDisabledPlugins?.plugins ?? [])
@@ -76,17 +81,19 @@ enum HarnessExtensionCatalogResolver {
       let statuses = overrideStatuses(
         repositoryExists: repositoryByName[plugin.name] != nil,
         userExists: userByName[plugin.name] != nil, isTrusted: isTrusted, overrides: true)
+      let isActive: Bool
+      let status: HarnessExtensionOverrideStatus
       switch plugin.source {
       case .repository:
-        return HarnessExtensionPluginEntry(
-          plugin: plugin, isEnabled: isEnabled, isActive: isTrusted && isEnabled && isValid,
-          overrideStatus: statuses.repository)
+        (isActive, status) = (isTrusted && isEnabled && isValid, statuses.repository)
       case .user:
         let isReplaced = isTrusted && repositoryByName[plugin.name] != nil
-        return HarnessExtensionPluginEntry(
-          plugin: plugin, isEnabled: isEnabled, isActive: isEnabled && isValid && !isReplaced,
-          overrideStatus: statuses.user)
+        (isActive, status) = (isEnabled && isValid && !isReplaced, statuses.user)
       }
+      return HarnessExtensionPluginEntry(
+        plugin: plugin, isEnabled: isEnabled, isActive: isActive, overrideStatus: status,
+        mcpServers: pluginMCPEntries(
+          plugin, isActive: isActive, overrideStatus: status, collided: collided))
     }
     return entries.sorted { lhs, rhs in
       guard lhs.plugin.name.utf8.elementsEqual(rhs.plugin.name.utf8) else {
@@ -98,7 +105,8 @@ enum HarnessExtensionCatalogResolver {
 
   /// 単発の 2 層関係。リポジトリ層の定義は有効な場合だけ同名のユーザー層定義を上書きする。
   private static func standaloneView(
-    _ package: HarnessExtensionPackage, counterpart: HarnessExtensionPackage?, isTrusted: Bool
+    _ package: HarnessExtensionPackage, counterpart: HarnessExtensionPackage?, isTrusted: Bool,
+    collided: Set<String>
   ) -> HarnessExtensionStandaloneView {
     let isRepository = package.source == .repository
     let skills = package.skills.map { skill in
@@ -117,11 +125,14 @@ enum HarnessExtensionCatalogResolver {
     }
     return HarnessExtensionStandaloneView(
       source: package.source, resolvedRootPath: package.resolvedRootPath, skills: skills,
-      roles: roles, skillsIncomplete: package.skillsIncomplete,
-      rolesIncomplete: package.rolesIncomplete, diagnostics: package.diagnostics)
+      roles: roles,
+      mcpServers: standaloneMCPEntries(
+        package, counterpart: counterpart, isTrusted: isTrusted, collided: collided),
+      skillsIncomplete: package.skillsIncomplete, rolesIncomplete: package.rolesIncomplete,
+      mcpIncomplete: package.mcpIncomplete, diagnostics: package.diagnostics)
   }
 
-  private static func standaloneRelation(
+  static func standaloneRelation(
     validity: HarnessExtensionValidity, otherValidity: HarnessExtensionValidity?,
     isRepository: Bool, isTrusted: Bool
   ) -> (status: HarnessExtensionOverrideStatus, isActive: Bool) {

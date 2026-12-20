@@ -21,10 +21,7 @@ enum HarnessExtensionCatalogLoader {
     var diagnostics: [HarnessExtensionLayerDiagnostic] = []
 
     var incomplete: Bool {
-      isListIncomplete
-        || plugins.contains {
-          $0.package.map { $0.skillsIncomplete || $0.rolesIncomplete } ?? false
-        }
+      isListIncomplete || plugins.contains { $0.package?.incomplete ?? false }
     }
   }
 
@@ -36,7 +33,7 @@ enum HarnessExtensionCatalogLoader {
     var diagnostics: [HarnessExtensionLayerDiagnostic] = []
 
     var incomplete: Bool {
-      standalone.skillsIncomplete || standalone.rolesIncomplete || plugins.incomplete
+      standalone.incomplete || plugins.incomplete
     }
 
     static func absent(source: HarnessRoleSource, path: String) -> LayerLoad {
@@ -201,7 +198,7 @@ enum HarnessExtensionCatalogLoader {
     }
   }
 
-  /// 単発（`roles.json` → `skills/`）、続けて `excluded` 以外のプラグインを層の予算で読み、`loadsExcluded` のときだけ
+  /// 単発（`roles.json` → `mcp.json` → `skills/`）、続けて `excluded` 以外のプラグインを層の予算で読み、`loadsExcluded` のときだけ
   /// `excluded` のプラグインを独立した予算で読む。
   private static func loadLayerContents(
     _ reader: HarnessExtensionPackageReader, excluded: Set<String>, loadsExcluded: Bool

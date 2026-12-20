@@ -103,7 +103,7 @@ extension HarnessFileConfinement {
       exactCase: exactCase
     )
     switch resolved {
-    case .regularFile(let fd, _, _):
+    case .regularFile(let fd, _, _, _):
       defer { close(fd) }
       return try streamReadAndHash(fd: fd, maxBytes: maxBytes)
     case .directory(let fd, _, _):

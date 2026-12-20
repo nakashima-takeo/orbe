@@ -43,7 +43,9 @@ enum HarnessFileConfinement {
   }
 
   enum ResolvedTarget {
-    case regularFile(fd: Int32, fileId: HarnessPOSIXFileID, stat: stat)
+    /// `entryPath` は最終成分を初めて辿った時点の親ディレクトリの実体パスと成分名を連結したもの（最終成分自身の
+    /// シンボリックリンクを剥がさない）。
+    case regularFile(fd: Int32, fileId: HarnessPOSIXFileID, stat: stat, entryPath: String)
     case directory(fd: Int32, fileId: HarnessPOSIXFileID, stat: stat)
   }
 
@@ -85,6 +87,7 @@ extension HarnessFileConfinement {
     var mustBeDirectory: Bool
     var hops: Int
     var totalExpanded: Int
+    var entryPath: String?
 
     init(target: String) throws {
       let utf8 = target.utf8
@@ -96,6 +99,20 @@ extension HarnessFileConfinement {
       self.mustBeDirectory = utf8.last == 0x2F
       self.hops = 0
       self.totalExpanded = rawParts.count
+    }
+
+    /// 最終成分の位置に初めて着いたときだけ、親ディレクトリの実体パスと成分名を記録する。
+    mutating func recordEntryPathIfFinal(component: String, parentFd: Int32) throws {
+      guard entryPath == nil, queue.isEmpty, !mustBeDirectory else { return }
+      guard let parentPath = HarnessPOSIXConfinement.resolvedPath(forFD: parentFd) else {
+        throw Failure.unreadable
+      }
+      entryPath = (parentPath as NSString).appendingPathComponent(component)
+    }
+
+    func recordedEntryPath() throws -> String {
+      guard let entryPath else { throw Failure.unreadable }
+      return entryPath
     }
 
     mutating func expandSymlink(_ linkTarget: String) throws {
@@ -154,6 +171,7 @@ extension HarnessFileConfinement {
     {
       throw Failure.notFound
     }
+    try state.recordEntryPathIfFinal(component: component, parentFd: currentFd)
     let mode = st.st_mode & S_IFMT
     if mode == S_IFLNK {
       let linkBytes = try readlinkatBytes(dirFd: currentFd, name: component)
@@ -166,11 +184,12 @@ extension HarnessFileConfinement {
       dirStack.append(try openVerifiedDirectory(dirFd: currentFd, name: component, expected: st))
       return nil
     }
-    return try openFinalTarget(dirFd: currentFd, name: component, stat: st)
+    return try openFinalTarget(
+      dirFd: currentFd, name: component, stat: st, entryPath: try state.recordedEntryPath())
   }
 
   private static func openFinalTarget(
-    dirFd: Int32, name: String, stat st: stat
+    dirFd: Int32, name: String, stat st: stat, entryPath: String
   ) throws -> ResolvedTarget {
     switch st.st_mode & S_IFMT {
     case S_IFREG:
@@ -180,7 +199,8 @@ extension HarnessFileConfinement {
         close(fd)
         throw Failure.unreadable
       }
-      return .regularFile(fd: fd, fileId: HarnessPOSIXFileID(opened), stat: opened)
+      return .regularFile(
+        fd: fd, fileId: HarnessPOSIXFileID(opened), stat: opened, entryPath: entryPath)
     case S_IFDIR:
       let fd = try openVerifiedDirectory(dirFd: dirFd, name: name, expected: st)
       var opened = stat()
