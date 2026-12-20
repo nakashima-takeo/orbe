@@ -255,8 +255,7 @@ extension HarnessFocusCoordinator {
     return true
   }
 
-  /// 今見えている着地先（入力欄 → 確認操作中なら確認カード → ホスト）。背景の `.other` 消滅で
-  /// 利用者が選んでいない確認カードへ焦点が入らないよう、確認カードは確認操作を優先しているときだけ選ぶ。
+  /// 入力欄表示中なら入力欄、確認カード単体表示中または確認操作優先中なら確認カード本体、それ以外はホストを返す。
   private func composeFocusTargetOrHost(
     in hostView: HarnessTabHostView,
     canCompose: Bool,
@@ -266,9 +265,10 @@ extension HarnessFocusCoordinator {
     if canCompose, showsComposerInput, let composer = composerTextView, composer.window != nil {
       return prepareComposerForFocus(composer)
     }
-    if hasActiveInquiry, preferredRegion == .inquiryDock,
+    if hasActiveInquiry, !showsComposerInput || preferredRegion == .inquiryDock,
       let dock = dockFocusView, dock.window != nil
     {
+      preferInquiryDock(otherInput: false)
       return dock
     }
     return hostView

@@ -271,6 +271,8 @@ extension HarnessWindowFocusAndRoutingTests {
 
     // windowNumber == 0 合成イベント（event.window == nil）でも hostView.window.firstResponder を参照する。
     let otherText = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
+    otherText.string = "selected stream text"
+    otherText.setSelectedRange(NSRange(location: 0, length: 8))
     body.hostView.addSubview(otherText)
     let syntheticCtrlC = NSEvent.key("c", .control)
     XCTAssertNil(syntheticCtrlC.window, "前提: 合成イベントは window == nil")
@@ -288,8 +290,14 @@ extension HarnessWindowFocusAndRoutingTests {
 
     hub.submitHuman("!hang")
     pumpMain(until: { hub.hasRunningTurn && stream.hasRunningTurn }, timeout: Support.timeout)
-    XCTAssertFalse(stream.handleLocalKeyDown(syntheticCtrlC), ".other 焦点中の ⌃C は会話中断せず素通し")
+    XCTAssertFalse(
+      stream.handleLocalKeyDown(syntheticCtrlC), "テキスト選択中の .other での ⌃C は会話中断せず素通し")
     XCTAssertTrue(hub.hasRunningTurn)
+
+    otherText.setSelectedRange(NSRange(location: 0, length: 0))
+    XCTAssertTrue(
+      stream.handleLocalKeyDown(syntheticCtrlC), "空選択の .other 残留状態での ⌃C は非確認待ちでも中断する")
+    pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "空選択 .other の ⌃C で中断する")
     otherText.removeFromSuperview()
   }
 

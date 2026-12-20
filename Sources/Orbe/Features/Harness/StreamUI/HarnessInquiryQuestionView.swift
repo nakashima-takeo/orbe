@@ -170,46 +170,56 @@ struct HarnessInquiryQuestionView: View {
     let isHighlighted = isRowHighlighted(otherIndex, multi: question.multiSelect, draft: itemDraft)
     let isChecked = itemDraft.checkedIndices.contains(otherIndex)
     let showsInput = question.multiSelect ? isChecked : itemDraft.selectedOptionIndex == otherIndex
+    let leadingWidth =
+      question.multiSelect
+      ? Theme.Layout.harnessInquiryCheckboxSize
+      : Theme.Layout.harnessInquiryOptionNumWidth
 
-    return HStack(alignment: .top, spacing: Theme.Space.step) {
-      rowLeadingIndicator(
-        index: otherIndex, isMulti: question.multiSelect,
-        isSelected: isHighlighted, isChecked: isChecked
-      )
-      VStack(alignment: .leading, spacing: 5) {
-        Button {
-          if question.multiSelect {
-            model.toggleMultiOption(at: otherIndex, focusOtherIfChecked: true)
-          } else {
-            model.selectSingleOption(at: otherIndex, focusOtherIfSelected: true)
-          }
-        } label: {
+    return VStack(alignment: .leading, spacing: 5) {
+      Button {
+        if question.multiSelect {
+          model.toggleMultiOption(at: otherIndex, focusOtherIfChecked: true)
+        } else {
+          model.selectSingleOption(at: otherIndex, focusOtherIfSelected: true)
+        }
+      } label: {
+        HStack(alignment: .top, spacing: Theme.Space.step) {
+          rowLeadingIndicator(
+            index: otherIndex, isMulti: question.multiSelect,
+            isSelected: isHighlighted, isChecked: isChecked
+          )
           Text(localization.string(.harnessInquiryOtherLabel))
             .font(Font.theme.harnessInquiryOptionLabel)
             .foregroundStyle(Color.theme.textPrimary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+          if !question.multiSelect, isHighlighted {
+            MarkGlyph(
+              kind: .success,
+              width: Theme.Layout.harnessInquiryOptionCheckSize,
+              color: Color.theme.accentBright
+            )
+            .padding(.top, Theme.Space.hair)
+          }
         }
-        .buttonStyle(.plain)
-
-        if showsInput {
-          otherInputField(itemDraft: itemDraft, questionIndex: questionIndex)
-        }
+        .padding(.horizontal, Theme.Layout.harnessInquiryOptionPadX)
+        .padding(.top, Theme.Layout.harnessInquiryOptionPadY)
+        .padding(.bottom, showsInput ? 0 : Theme.Layout.harnessInquiryOptionPadY)
+        .contentShape(Rectangle())
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .buttonStyle(.plain)
+
+      if showsInput {
+        otherInputField(itemDraft: itemDraft, questionIndex: questionIndex)
+          .padding(
+            .leading, Theme.Layout.harnessInquiryOptionPadX + leadingWidth + Theme.Space.step
+          )
+          .padding(.trailing, Theme.Layout.harnessInquiryOptionPadX)
+          .padding(.bottom, Theme.Layout.harnessInquiryOptionPadY)
+      }
     }
-    .padding(.horizontal, Theme.Layout.harnessInquiryOptionPadX)
-    .padding(.vertical, Theme.Layout.harnessInquiryOptionPadY)
+    .frame(maxWidth: .infinity, alignment: .leading)
     .background(rowBackground(index: otherIndex, isSelected: isHighlighted))
     .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessInquiryOptionRadius))
-    .contentShape(Rectangle())
-    .onTapGesture {
-      if question.multiSelect {
-        model.toggleMultiOption(at: otherIndex, focusOtherIfChecked: true)
-      } else {
-        model.selectSingleOption(at: otherIndex, focusOtherIfSelected: true)
-      }
-    }
     .onHover {
       hoveredRowIndex = $0 ? otherIndex : (hoveredRowIndex == otherIndex ? nil : hoveredRowIndex)
     }

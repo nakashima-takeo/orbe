@@ -44,7 +44,7 @@ extension HarnessWindowFocusAndRoutingTests {
       stream.focusCoordinator.otherResponderRegion(dockOther, in: body.hostView), .dock)
 
     try verifyStreamTriggersEvacuateOnlyStreamOther(
-      env: env, streamOther: streamOther, dockOther: dockOther, keepDockPermId: permS2.id)
+      env: env, dock: dock, others: (streamOther, dockOther), keepDockPermId: permS2.id)
     try verifyDockTriggersEvacuateOnlyDockOther(
       env: env, dock: dock, streamOther: streamOther, dockOther: dockOther)
   }
@@ -87,11 +87,12 @@ extension HarnessWindowFocusAndRoutingTests {
 
   private func verifyStreamTriggersEvacuateOnlyStreamOther(
     env: LiveHarnessWindow,
-    streamOther: NSTextView,
-    dockOther: NSTextView,
+    dock: HarnessInquiryFocusView,
+    others: (stream: NSTextView, dock: NSTextView),
     keepDockPermId: String
   ) throws {
     let (window, body, stream) = (env.window, env.body, env.stream)
+    let (streamOther, dockOther) = (others.stream, others.dock)
     let logId = try XCTUnwrap(
       stream.displayedItems.first { item in
         switch item.kind {
@@ -101,15 +102,16 @@ extension HarnessWindowFocusAndRoutingTests {
         }
       }?.id)
 
-    // 1. セッション切替: dock .other は維持、stream .other は composer へ退避。
+    // 1. セッション切替: dock .other は維持、確認カード単体表示中の stream .other は dock へ退避。
     window.makeFirstResponder(dockOther)
     stream.inspectSession("s2")
     XCTAssertTrue(window.firstResponder === dockOther, "セッション切替でドック .other を壊さない")
     window.makeFirstResponder(streamOther)
     stream.inspectSession(nil)
     XCTAssertTrue(
-      window.firstResponder === body.hostView,
-      "入力欄が畳まれた確認待ち中のセッション切替でストリーム .other をホストへ退避する")
+      window.firstResponder === dock,
+      "確認カード単体表示中のセッション切替でストリーム .other を確認カード本体へ退避する")
+    XCTAssertEqual(stream.focusCoordinator.preferredRegion, .inquiryDock)
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
     // 2. ログ個別折りたたみ（展開は非退避、折りたたみは stream のみ退避し dock 維持）。
@@ -123,7 +125,7 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(streamOther)
     stream.toggleLogExpanded(logId)
     XCTAssertTrue(
-      window.firstResponder === body.hostView, "ログ個別折りたたみでストリーム .other をホストへ退避する")
+      window.firstResponder === dock, "ログ個別折りたたみでストリーム .other を確認カード本体へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
     // 3. ⌃O 全折りたたみ（全展開は非退避、全折りたたみは stream のみ退避し dock 維持）。
@@ -137,7 +139,7 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(streamOther)
     stream.toggleExpandAllLogs()
     XCTAssertTrue(
-      window.firstResponder === body.hostView, "⌃O 全折りたたみでストリーム .other をホストへ退避する")
+      window.firstResponder === dock, "⌃O 全折りたたみでストリーム .other を確認カード本体へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
     // 4. 進行中出力の非空→空（s2 許可を錨に保ちつつ s1 の進行中出力を完了させる）。

@@ -104,28 +104,10 @@ extension HarnessStreamModel {
     case .dock, .host:
       interruptConversation()
       return true
-    case .composer:
+    case .composer, .dockOther, .other:
       guard
         !focusCoordinator.hasActiveTextSelection(
-          for: event, responderKind: .composer, in: boundBody?.hostView)
-      else {
-        return false
-      }
-      interruptConversation()
-      return true
-    case .dockOther:
-      guard
-        !focusCoordinator.hasActiveTextSelection(
-          for: event, responderKind: .dockOther, in: boundBody?.hostView)
-      else {
-        return false
-      }
-      interruptConversation()
-      return true
-    case .other:
-      guard hasActiveInquiry,
-        !focusCoordinator.hasActiveTextSelection(
-          for: event, responderKind: .other, in: boundBody?.hostView)
+          for: event, responderKind: responder, in: boundBody?.hostView)
       else {
         return false
       }

@@ -78,6 +78,7 @@ extension HarnessInquiryDockModel {
       formattedAnswer(for: questions[$0], draft: draft.items[$0])
     }
     guard answers.count == questions.count else { return }
+    stream?.collapseEmptyComposerIfNeeded(movingToOther: false)
     submitAnswer(inquiryId: inquiryId, answer: .question(answers: answers))
   }
 
@@ -258,8 +259,15 @@ extension HarnessInquiryDockModel {
     advanceOrSubmitQuestion(inquiryId: inquiry.id, questions: questions)
   }
 
+  func openSourceSession(_ sessionId: String) {
+    guard let stream else { return }
+    stream.collapseEmptyComposerIfNeeded(movingToOther: false)
+    stream.inspectSession(sessionId)
+  }
+
   func togglePermissionRawInput() {
     guard let inquiry = activeInquiry, inquiry.isPermission else { return }
+    stream?.collapseEmptyComposerIfNeeded(movingToOther: false)
     var draft = permissionDraft(for: inquiry.id)
     if draft.isRawInputExpanded, let stream {
       stream.focusCoordinator.evacuateOtherInDock(in: stream.boundBody?.hostView)
@@ -271,6 +279,7 @@ extension HarnessInquiryDockModel {
   func submitPermissionFromClick(inquiryId: String, optionId: String) {
     guard !isApprovalPolicyBusy, !isConfirmGuardActive else { return }
     guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
+    stream?.collapseEmptyComposerIfNeeded(movingToOther: false)
     submitAnswer(inquiryId: inquiry.id, answer: .permission(optionId: optionId))
   }
 
@@ -296,6 +305,7 @@ extension HarnessInquiryDockModel {
       case .permission(let permission) = inquiry.kind,
       !permission.options.isEmpty
     else { return }
+    stream.collapseEmptyComposerIfNeeded(movingToOther: false)
     setElevatingApprovalPolicy(true)
     setErrorMessage(nil)
     Task { @MainActor [weak self] in

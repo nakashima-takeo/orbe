@@ -39,7 +39,7 @@ extension HarnessWindowFocusAndRoutingTests {
       "0→1 初回到着ではテキスト選択中の .other から焦点を奪わない")
     XCTAssertEqual(stream.focusCoordinator.preferredRegion, .composer)
 
-    // 1. ライブ中のセッション切替: 入力欄が畳まれていれば .other → hostView、予約入力展開中は入力欄へ同期退避。
+    // 1. ライブ中のセッション切替: 確認カード単体表示中は .other → dock、予約入力展開中は入力欄へ同期退避。
     let permLine = try Support.toolLine(
       "Agent", ["role": "worker", "prompt": "!permission gate-other"])
     hub.submitHuman(permLine)
@@ -53,8 +53,9 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     stream.inspectSession("s2")
     XCTAssertTrue(
-      window.firstResponder === body.hostView,
-      "入力欄が畳まれた確認待ち中のセッション切替で .other から hostView へ同期退避する")
+      window.firstResponder === dock,
+      "確認カード単体表示中のセッション切替で .other から確認カード本体へ同期退避する")
+    XCTAssertEqual(stream.focusCoordinator.preferredRegion, .inquiryDock)
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     stream.inspectSession(nil)
 

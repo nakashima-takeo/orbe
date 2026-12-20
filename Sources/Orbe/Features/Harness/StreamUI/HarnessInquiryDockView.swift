@@ -199,7 +199,7 @@ struct HarnessInquiryDockView: View {
     let name = sourceName(for: sessionId)
     let color = isSourceHovered ? Color.theme.textPrimary : Color.theme.textMuted
     return Button {
-      stream.inspectSession(sessionId)
+      model.openSourceSession(sessionId)
     } label: {
       HStack(spacing: 3) {
         Text(verbatim: name)
