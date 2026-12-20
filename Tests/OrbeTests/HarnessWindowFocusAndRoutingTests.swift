@@ -237,7 +237,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
       provider.registerRole(
         HarnessRoleDefinition(
           identity: HarnessRoleIdentity(name: "worker", source: .user),
-          prompt: "work", allowedSkills: [], allowedRoles: []))
+          instructions: "work"))
     }
     let hub = try Support.awaitMain {
       try await wc.harnessHubRegistry.openNew(

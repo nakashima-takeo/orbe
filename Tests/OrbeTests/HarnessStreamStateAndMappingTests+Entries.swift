@@ -114,11 +114,10 @@ extension HarnessStreamStateAndMappingTests {
   private func buildAll23SampleEntries() -> [HarnessEntry] {
     let baseConnected = HarnessConnectedEntry(
       resumed: false, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
-      systemPromptDelivery: .standard, tools: ["Skill"], allowedSkills: nil, allowedRoles: nil,
-      model: "claude-opus-4-6")
+      systemPromptDelivery: .standard, tools: ["Skill"], model: "claude-opus-4-6")
     let resumedConnected = HarnessConnectedEntry(
       resumed: true, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
-      systemPromptDelivery: .standard, tools: [], allowedSkills: nil, allowedRoles: nil, model: nil)
+      systemPromptDelivery: .standard, tools: [], model: nil)
     return [
       .connected(baseConnected),
       .connected(resumedConnected),
@@ -297,7 +296,7 @@ extension HarnessStreamStateAndMappingTests {
   private func assertOppositeBranches(context: HarnessStreamEntryMapper.Context) {
     let conn = HarnessConnectedEntry(
       resumed: false, agent: "acp", version: "1", role: nil, roleSource: nil,
-      systemPromptDelivery: .standard, tools: [], allowedSkills: nil, allowedRoles: nil, model: nil)
+      systemPromptDelivery: .standard, tools: [], model: nil)
     let connItems = HarnessStreamEntryMapper.mapCommitted(
       [.connected(conn), .connected(conn)], context: context
     ).items

@@ -95,8 +95,8 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     XCTAssertEqual(composer.draft, "only-b")
   }
 
-  /// `/` 補完は `/model` を同期即表示し、実 `HarnessCatalogLoader.loadRuntime` 経由で
-  /// 信頼済み有効スキル（層・上書き印付き）のみを載せて未信頼・不正スキルを除外する。
+  /// `/` 補完は `/model` を同期即表示し、実 `HarnessExtensionCatalogLoader.loadRuntime` 経由で
+  /// 信頼済みリポジトリとユーザー層の有効スキル（層・上書き印付き）のみを載せて不正スキルを除外する。
   /// `/model` とスキルの確定分離、`Esc` 同一トークン再非表示、世代逆転防止も守る。
   func testSlashCompletionFiltersTrustedSkillsSplitsTriggersKeepsEscDismissAndGuardsGeneration()
     throws
@@ -110,8 +110,9 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
       loadTrustedSkills: { cwd in
         let snapshot = env.store.snapshot()
         return await Task.detached(priority: .userInitiated) {
-          HarnessCatalogLoader.loadRuntime(
-            userRoot: env.userRoot, repositoryPath: cwd, workspaceId: nil, config: snapshot
+          HarnessExtensionCatalogLoader.loadRuntime(
+            userRoot: env.userRoot, repositoryPath: cwd,
+            policyForTarget: { snapshot.extensionCatalogPolicy(target: $0, workspaceId: nil) }
           ).runtime.skills
         }.value
       }
@@ -127,7 +128,7 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     XCTAssertEqual(composer.slashCandidates.first?.name, "model")
     XCTAssertEqual(composer.slashCandidates.first?.kind, .command)
 
-    // 非同期読込完了: 信頼済み有効スキルのみ（未信頼・不正スキルは除外、上書き印付き）。
+    // 非同期読込完了: 有効スキルのみ（不正スキルは除外、上書き印付き）。
     pumpMain(
       until: { composer.slashCandidates.count == 4 }, timeout: Support.timeout,
       "信頼済みスキル 3 件＋/model が揃う")
@@ -140,7 +141,6 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     XCTAssertEqual(
       byName["user-only"]?.description, expectedUserDesc,
       "実 SKILL.md の複数行・200 スカラ超の description が単一行化・200 スカラへ切り詰められる")
-    XCTAssertNil(byName["repo-untrusted"], "未信頼リポジトリスキルは `/` 補完に出さない")
     XCTAssertNil(byName["Invalid Name"], "不正スキルは `/` 補完に出さない")
 
     verifySlashFilteringTriggersAndEscDismiss(
@@ -201,22 +201,12 @@ extension HarnessComposerAndInterruptTests {
       at: repoRoot.appendingPathComponent(".orbe/skills/repo-trusted/SKILL.md"),
       name: "repo-trusted", desc: "trusted")
     try writeSkill(
-      at: repoRoot.appendingPathComponent(".orbe/skills/repo-untrusted/SKILL.md"),
-      name: "repo-untrusted", desc: "untrusted")
-    try writeSkill(
       at: repoRoot.appendingPathComponent(".orbe/skills/Invalid Name/SKILL.md"),
       name: "Invalid Name", desc: "invalid")
 
     let store = HarnessConfigStore.open()
-    let full = HarnessCatalogLoader.load(
-      userRoot: userRoot, repositoryPath: repoRoot.path, workspaceId: nil, configStore: store)
-    let scope = try XCTUnwrap(full.full.repositoryTarget?.scope)
-    for name in ["shared", "repo-trusted"] {
-      let entry = try XCTUnwrap(
-        full.full.skills.first { $0.source == .repository && $0.name == name })
-      try store.setTrust(
-        scope: scope, kind: .skill, name: name, digestSHA256: try XCTUnwrap(entry.digestSHA256))
-    }
+    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoRoot.path))
+    try store.setRepositoryTrust(scope: target.scope)
     return CatalogFixture(userRoot: userRoot, repoRoot: repoRoot, store: store)
   }
 
@@ -316,13 +306,14 @@ extension HarnessComposerAndInterruptTests {
     }
     var callCount = 0
     var firstReturned = false
-    let staleSkill = HarnessRuntimeSkill(
-      definition: HarnessSkillDefinition(name: "stale-old", directory: "/old", body: ""),
-      description: "stale", source: .user, overridesUser: false)
-    let freshSkill = HarnessRuntimeSkill(
-      definition: HarnessSkillDefinition(name: "fresh-new", directory: "/new", body: ""),
-      description: "\u{1B}[31mfresh\u{202E}\nline2\u{E0041}\u{1B}[0m", source: .user,
-      overridesUser: false)
+    let staleSkill = HarnessExtensionRuntimeSkill(
+      name: .init(plugin: nil, localName: "stale-old"), source: .user,
+      directoryPath: "/old", description: "stale",
+      body: "", overridesUser: false)
+    let freshSkill = HarnessExtensionRuntimeSkill(
+      name: .init(plugin: nil, localName: "fresh-new"), source: .user,
+      directoryPath: "/new", description: "\u{1B}[31mfresh\u{202E}\nline2\u{E0041}\u{1B}[0m",
+      body: "", overridesUser: false)
 
     let actions = HarnessStreamActions(loadTrustedSkills: { _ in
       callCount += 1

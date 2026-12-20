@@ -6,7 +6,7 @@ import XCTest
 
 /// `HarnessHubRegistry` による `HarnessLiveContextProvider` 自動動的結線、linked worktree 間の
 /// 指示・方針共有と workspace 独立、ID 指定再開時のプロンプト更新、明示 `contextProvider` 優先、
-/// および `/スキル`・`Skill` ツール・`Agent(skill:)` 3 経路の即時信頼/改変反映を
+/// および `/スキル`・`Skill` ツール・`Agent(skill:)` 3 経路へのリポジトリ信頼の即時反映を
 /// 本物の `orbe-fake-acp`・`orbe-mcp`・SQLite 越しに守る。
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
@@ -26,9 +26,8 @@ extension HarnessEngineTests {
 
     let hubMain = try openLiveHub(registry: registry, cwd: fx.mainRepo.path, workspaceId: fx.wsA)
     let mainSnap = fx.configStore.snapshot()
-    let mainCat = HarnessCatalogLoader.loadRuntime(
-      userRoot: fx.userRoot, repositoryPath: fx.mainRepo.path,
-      workspaceId: fx.wsA, config: mainSnap)
+    let mainCat = loadLiveCatalog(
+      userRoot: fx.userRoot, repo: fx.mainRepo, workspaceId: fx.wsA, config: mainSnap)
     let expectedMain = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .root, workspaceId: fx.wsA, catalog: mainCat, config: mainSnap
     ).text
@@ -57,9 +56,8 @@ extension HarnessEngineTests {
     }
     let resumedPrompt = try XCTUnwrap(fetchSystemPromptText(in: resumed, sessionId: "s1", turn: 2))
     let resumedSnap = fx.configStore.snapshot()
-    let resumedCat = HarnessCatalogLoader.loadRuntime(
-      userRoot: fx.userRoot, repositoryPath: fx.mainRepo.path,
-      workspaceId: fx.wsA, config: resumedSnap)
+    let resumedCat = loadLiveCatalog(
+      userRoot: fx.userRoot, repo: fx.mainRepo, workspaceId: fx.wsA, config: resumedSnap)
     let expectedResumed = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .root, workspaceId: fx.wsA, catalog: resumedCat, config: resumedSnap
     ).text
@@ -75,9 +73,9 @@ extension HarnessEngineTests {
   }
 
   /// `/スキル`・`Skill` ツール・`Agent(skill:)` の 3 経路に絶対パス `スキルのディレクトリ` 付き本文が
-  /// 届き、信頼付与・付属ファイル 1 バイト改変・信頼取消が再接続なしで即時反映され、
+  /// 届き、リポジトリの信頼付与・信頼取消が再接続なしで即時反映され、付属ファイルの変更では信頼が失効せず、
   /// 休止子の `Agent(resume:)` 再接続時に最新プロンプトが再合成されることを守る。
-  func testLiveSkillThreePathsAndImmediateTrustAndTamperReflection() throws {
+  func testLiveSkillThreePathsAndImmediateRepositoryTrustReflection() throws {
     let fx = try makeLiveSkillFixture()
     let configStore = HarnessConfigStore.open()
     defer { configStore.close() }
@@ -86,7 +84,7 @@ extension HarnessEngineTests {
     let hub = try openLiveHub(
       registry: registry, cwd: fx.repo.path, workspaceId: Support.defaultWorkspaceId)
 
-    // 1. 未信頼時は 3 経路とも利用不可（/check は展開されず素通し）。
+    // 1. リポジトリ未信頼時は 3 経路とも利用不可（/check は展開されず素通し）。
     hub.submitHuman("/check\n!echo")
     Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertEqual(lastMessage(in: hub, sessionId: "s1"), "/check\n!echo", "未信頼は展開しない")
@@ -97,26 +95,25 @@ extension HarnessEngineTests {
     hub.submitHuman(badCalls)
     Support.waitForOutcomes(in: hub, atLeast: 2)
     XCTAssertEqual(countRejectedTools(in: hub, tool: "Skill", reason: .skillUnavailable), 1)
-    XCTAssertEqual(countRejectedTools(in: hub, tool: "Agent", reason: .roleSkillUnavailable), 1)
+    XCTAssertEqual(countRejectedTools(in: hub, tool: "Agent", reason: .skillUnavailable), 1)
 
-    // 2. 信頼付与直後（再接続なし）に 3 経路すべてが開通し、絶対パス付き共通書式が届く。
+    // 2. リポジトリの信頼付与直後（再接続なし）に 3 経路すべてが開通し、絶対パス付き共通書式が届く。
+    // 付属ファイルの変更ではリポジトリの信頼は失効しない。
     let (scope, expectedDir) = try trustRepoSkill(
       name: "check", userRoot: fx.userRoot, repo: fx.repo, configStore: configStore)
+    try Data("v2\n".utf8).write(to: fx.refFile)
     try assertThreePathsDeliverSkillBody(hub: hub, expectedDir: expectedDir)
 
-    // 3. 付属ファイル 1 バイト改変と信頼取消が再接続なしで即時反映される。
-    try Data("v2\n".utf8).write(to: fx.refFile)
-    try assertSkillBlockedNow(hub: hub, startTurn: 5, label: "付属ファイル改変")
-    try Data("v1\n".utf8).write(to: fx.refFile)
-    XCTAssertTrue(try configStore.revokeTrust(scope: scope, kind: .skill, name: "check"))
-    try assertSkillBlockedNow(hub: hub, startTurn: 7, label: "信頼取消")
+    // 3. リポジトリの信頼取消が再接続なしで即時反映される。
+    XCTAssertTrue(try configStore.revokeRepositoryTrust(scope: scope))
+    try assertSkillBlockedNow(hub: hub, startTurn: 5, label: "信頼取消")
 
     // 4. 休止した子 s2 は次回 Agent(resume:) 再接続時に更新後ローカル指示を反映する。
     try configStore.setInstruction("child-resume-note", scope: .global)
     hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!session-info"]))
     pumpMain(
       until: {
-        Support.outcomeCount(in: hub, sessionId: "s1") >= 11
+        Support.outcomeCount(in: hub, sessionId: "s1") >= 9
           && hub.sessionSnapshot(id: "s2")?.isConnected == false
       },
       timeout: Support.timeout, "s2 resume と再休止")
@@ -169,8 +166,8 @@ extension HarnessEngineTests {
       .orbeAppend, file: .claudeMd, agent: .claude, scope: .repository(target.scope))
     let shared = HarnessSharedInstructionLoader.loadForCLI(
       .claude, target: target, config: configStore.snapshot())
-    try configStore.setTrust(
-      scope: target.scope, kind: .instructionFile, name: "CLAUDE.md",
+    try configStore.setSharedInstructionTrust(
+      scope: target.scope, file: .claudeMd,
       digestSHA256: try XCTUnwrap(shared.entries[0].digestSHA256))
     return LiveWorktreeFixture(
       userRoot: userRoot, mainRepo: mainRepo, linkedWt: linkedWt,
@@ -188,11 +185,18 @@ extension HarnessEngineTests {
     try Data("---\nname: check\ndescription: repo check\n---\n手順本文\n".utf8)
       .write(to: skillDir.appendingPathComponent("SKILL.md"))
     try Data("v1\n".utf8).write(to: refFile)
-    try FileManager.default.createDirectory(
-      at: userRoot.appendingPathComponent("roles"), withIntermediateDirectories: true)
-    try Data("---\ndescription: worker\nallowed-skills: [check]\n---\n子の役割本文\n".utf8)
-      .write(to: userRoot.appendingPathComponent("roles/worker.md"))
+    try FileManager.default.createDirectory(at: userRoot, withIntermediateDirectories: true)
+    try Data(#"{"worker": {"description": "worker", "instructions": "子の役割本文"}}"#.utf8)
+      .write(to: userRoot.appendingPathComponent("roles.json"))
     return LiveSkillFixture(userRoot: userRoot, repo: repo, refFile: refFile)
+  }
+
+  func loadLiveCatalog(
+    userRoot: URL, repo: URL, workspaceId: UUID?, config: HarnessConfigSnapshot
+  ) -> HarnessExtensionRuntimeLoadResult {
+    HarnessExtensionCatalogLoader.loadRuntime(
+      userRoot: userRoot, repositoryPath: repo.path,
+      policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: workspaceId) })
   }
 
   func openLiveHub(
@@ -226,7 +230,7 @@ extension HarnessEngineTests {
     try Data("team-rule-v1".utf8).write(to: claudeMd)
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: fx.mainRepo.path))
     XCTAssertTrue(
-      try fx.configStore.revokeTrust(scope: target.scope, kind: .instructionFile, name: "CLAUDE.md")
+      try fx.configStore.revokeSharedInstructionTrust(scope: target.scope, file: .claudeMd)
     )
     let revokedHub = try openLiveHub(
       registry: registry, cwd: fx.mainRepo.path, workspaceId: fx.wsA)
@@ -254,14 +258,14 @@ extension HarnessEngineTests {
   private func trustRepoSkill(
     name: String, userRoot: URL, repo: URL, configStore: HarnessConfigStore
   ) throws -> (HarnessRepositoryScope, String) {
-    let loaded = HarnessCatalogLoader.load(
-      userRoot: userRoot, repositoryPath: repo.path, workspaceId: nil, configStore: configStore)
-    let entry = try XCTUnwrap(loaded.full.skills.first { $0.identity.name == name })
-    let scope = try XCTUnwrap(loaded.full.repositoryTarget?.scope)
-    try configStore.setTrust(
-      scope: scope, kind: .skill, name: name, digestSHA256: try XCTUnwrap(entry.digestSHA256))
-    XCTAssertTrue(entry.directoryPath.hasPrefix("/"))
-    return (scope, entry.directoryPath)
+    let scope = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.path)).scope
+    try configStore.setRepositoryTrust(scope: scope)
+    let loaded = loadLiveCatalog(
+      userRoot: userRoot, repo: repo, workspaceId: nil, config: configStore.snapshot())
+    let skill = try XCTUnwrap(loaded.runtime.skills.first { $0.name.rawValue == name })
+    XCTAssertEqual(skill.source, .repository)
+    XCTAssertTrue(skill.directoryPath.hasPrefix("/"))
+    return (scope, skill.directoryPath)
   }
 
   private func assertThreePathsDeliverSkillBody(hub: HarnessHub, expectedDir: String) throws {
@@ -294,15 +298,15 @@ extension HarnessEngineTests {
     let infoRange = try XCTUnwrap(s2Msg.range(of: "__INFO__", options: .backwards))
     XCTAssertTrue(
       s2Msg[toolsRange.upperBound..<infoRange.lowerBound].contains(
-        "tools: Skill,AskParent,AskUserQuestion"))
+        "tools: Skill,Agent,ListModels,AskParent,AskUserQuestion"))
     let childSys1 = try XCTUnwrap(parseSystemPromptJSON(String(s2Msg[infoRange.upperBound...])))
     XCTAssertTrue(childSys1.contains("## Skill"))
-    XCTAssertFalse(childSys1.contains("## Agent"), "MCP 公開境界と一致")
+    XCTAssertTrue(childSys1.contains("## Agent"), "MCP 公開境界と一致")
   }
 
   private func assertSkillBlockedNow(hub: HarnessHub, startTurn: Int, label: String) throws {
     let beforeSkill = countRejectedTools(in: hub, tool: "Skill", reason: .skillUnavailable)
-    let beforeAgent = countRejectedTools(in: hub, tool: "Agent", reason: .roleSkillUnavailable)
+    let beforeAgent = countRejectedTools(in: hub, tool: "Agent", reason: .skillUnavailable)
     hub.submitHuman("/check\n!echo")
     Support.waitForOutcomes(in: hub, atLeast: startTurn + 1)
     XCTAssertEqual(lastMessage(in: hub, sessionId: "s1"), "/check\n!echo", "\(label): /check 非展開")
@@ -316,7 +320,7 @@ extension HarnessEngineTests {
       countRejectedTools(in: hub, tool: "Skill", reason: .skillUnavailable),
       beforeSkill + 1, "\(label): Skill ツール拒否")
     XCTAssertEqual(
-      countRejectedTools(in: hub, tool: "Agent", reason: .roleSkillUnavailable),
+      countRejectedTools(in: hub, tool: "Agent", reason: .skillUnavailable),
       beforeAgent + 1, "\(label): Agent(skill:) 拒否")
   }
 

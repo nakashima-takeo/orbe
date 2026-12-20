@@ -39,23 +39,15 @@ struct HarnessSkillDefinition: Equatable, Sendable {
 
 struct HarnessRoleDefinition: Equatable, Sendable {
   let identity: HarnessRoleIdentity
-  let prompt: String
-  let allowedSkills: [String]
-  let allowedRoles: [String]
+  /// `nil` は指示なし（子システムプロンプトへ役割の指示を追記しない）。
+  let instructions: String?
 
   var name: String { identity.name }
   var source: HarnessRoleSource { identity.source }
 
-  init(
-    identity: HarnessRoleIdentity,
-    prompt: String = "",
-    allowedSkills: [String] = [],
-    allowedRoles: [String] = []
-  ) {
+  init(identity: HarnessRoleIdentity, instructions: String? = nil) {
     self.identity = identity
-    self.prompt = prompt
-    self.allowedSkills = allowedSkills
-    self.allowedRoles = allowedRoles
+    self.instructions = instructions
   }
 }
 
@@ -97,21 +89,12 @@ enum HarnessStartRoleResolution: Equatable, Sendable {
 }
 
 /// スキル・役割カタログおよびシステムプロンプト合成の動的評価境界。
-/// 親セッションからの評価は `callerRole == nil`、子・孫は自身の `roleIdentity` を渡す。
-/// `callerRole` が指定された際に該当役割が失効・未存在・非信頼であれば fail-closed（利用不可）を返し、
 /// `resolveRoleForResume` が `.available(definition)` を返す場合は `definition.identity == role` を満たす。
 @MainActor
 protocol HarnessContextProvider {
-  func resolveSkill(name: String, callerRole: HarnessRoleIdentity?) -> HarnessSkillResolution
-  func resolveRoleForStart(
-    name: String,
-    skillName: String?,
-    callerRole: HarnessRoleIdentity?
-  ) -> HarnessStartRoleResolution
-  func resolveRoleForResume(
-    _ role: HarnessRoleIdentity,
-    callerRole: HarnessRoleIdentity?
-  ) -> HarnessRoleResolution
+  func resolveSkill(name: String) -> HarnessSkillResolution
+  func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution
+  func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String
   func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T
 }
@@ -127,26 +110,19 @@ struct HarnessEmptyContextProvider: HarnessContextProvider, Sendable {
   // swiftlint:disable:next unneeded_synthesized_initializer
   nonisolated init() {}
 
-  func resolveSkill(name: String, callerRole: HarnessRoleIdentity?) -> HarnessSkillResolution {
+  func resolveSkill(name: String) -> HarnessSkillResolution {
     .unavailable(reason: "スキル「\(name)」は利用できません。")
   }
 
-  func resolveRoleForStart(
-    name: String,
-    skillName: String?,
-    callerRole: HarnessRoleIdentity?
-  ) -> HarnessStartRoleResolution {
+  func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution {
     .roleUnavailable(reason: "役割「\(name)」は利用できません。")
   }
 
-  func resolveRoleForResume(
-    _ role: HarnessRoleIdentity,
-    callerRole: HarnessRoleIdentity?
-  ) -> HarnessRoleResolution {
+  func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution {
     .unavailable(reason: "役割「\(role.name)」は利用できません。")
   }
 
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String {
-    session.roleDefinition?.prompt ?? ""
+    session.roleDefinition?.instructions ?? ""
   }
 }

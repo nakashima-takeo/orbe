@@ -4,7 +4,9 @@ import SQLite3
 /// ハーネス設定 DB の同期 CRUD と起動時全列検査。更新はすべて `ON CONFLICT ... DO UPDATE` を用いる。
 final class HarnessConfigDatabase {
   struct LoadedState {
-    let trustRecords: [HarnessTrustKey: HarnessTrustRecord]
+    let sharedInstructionTrust:
+      [HarnessSharedInstructionTrustKey: HarnessSharedInstructionTrustRecord]
+    let extensions: HarnessExtensionConfigState
     let fallback: HarnessFallbackConfigState
     let instructions: HarnessConfigInstructionState
   }
@@ -28,48 +30,43 @@ final class HarnessConfigDatabase {
   /// 違反時は `SQLITE_CORRUPT` を投げ、`StateDatabase` の `config-broken-<日時>` 退避へ委ねる。
   static func verifyAndLoadInitial(_ db: SQLiteDatabase) throws -> LoadedState {
     let database = HarnessConfigDatabase(db)
-    let trust = try database.loadAndVerifyTrustRecords()
-    let fallback = try database.loadAndVerifyFallbackState()
-    let instructions = try database.loadAndVerifyInstructions()
-    return LoadedState(trustRecords: trust, fallback: fallback, instructions: instructions)
+    return LoadedState(
+      sharedInstructionTrust: try database.loadAndVerifySharedInstructionTrust(),
+      extensions: try database.loadAndVerifyExtensionState(),
+      fallback: try database.loadAndVerifyFallbackState(),
+      instructions: try database.loadAndVerifyInstructions())
   }
 
-  func upsertTrust(_ record: HarnessTrustRecord) throws {
+  func upsertSharedInstructionTrust(_ record: HarnessSharedInstructionTrustRecord) throws {
     try db.run(
       """
-      INSERT INTO repository_trust (
-        repo_scope_kind, repo_scope_path, target_kind, target_name, digest_sha256, trusted_at
+      INSERT INTO shared_instruction_trust (
+        repo_scope_kind, repo_scope_path, file_name, digest_sha256, trusted_at
       )
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(repo_scope_kind, repo_scope_path, target_kind, target_name) DO UPDATE SET
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(repo_scope_kind, repo_scope_path, file_name) DO UPDATE SET
         digest_sha256 = excluded.digest_sha256,
         trusted_at = excluded.trusted_at
       """,
       [
         .text(record.scope.kind.rawValue),
         .text(record.scope.path),
-        .text(record.kind.rawValue),
-        .text(record.name),
+        .text(record.file.rawValue),
         .text(record.digestSHA256),
         .integer(HarnessConfigPersistence.millis(record.trustedAt)),
       ]
     )
   }
 
-  func deleteTrust(
-    scope: HarnessRepositoryScope, kind: HarnessTrustTargetKind, name: String
+  func deleteSharedInstructionTrust(
+    scope: HarnessRepositoryScope, file: HarnessSharedInstructionFile
   ) throws -> Bool {
     try db.run(
       """
-      DELETE FROM repository_trust
-      WHERE repo_scope_kind = ? AND repo_scope_path = ? AND target_kind = ? AND target_name = ?
+      DELETE FROM shared_instruction_trust
+      WHERE repo_scope_kind = ? AND repo_scope_path = ? AND file_name = ?
       """,
-      [
-        .text(scope.kind.rawValue),
-        .text(scope.path),
-        .text(kind.rawValue),
-        .text(name),
-      ]
+      [.text(scope.kind.rawValue), .text(scope.path), .text(file.rawValue)]
     )
     return try changesCount() > 0
   }
@@ -79,7 +76,7 @@ final class HarnessConfigDatabase {
     var deleted = 0
     for table in [
       "workspace_instructions", "workspace_fallback_priorities",
-      "workspace_role_fallback_priorities",
+      "workspace_role_fallback_priorities", "workspace_plugin_states",
     ] {
       try db.run("DELETE FROM \(table) WHERE workspace_id = ?", [idText])
       deleted += try changesCount()
@@ -87,42 +84,44 @@ final class HarnessConfigDatabase {
     return deleted
   }
 
-  private func loadAndVerifyTrustRecords() throws -> [HarnessTrustKey: HarnessTrustRecord] {
-    var records: [HarnessTrustKey: HarnessTrustRecord] = [:]
+  private func loadAndVerifySharedInstructionTrust() throws
+    -> [HarnessSharedInstructionTrustKey: HarnessSharedInstructionTrustRecord]
+  {
+    var records: [HarnessSharedInstructionTrustKey: HarnessSharedInstructionTrustRecord] = [:]
     _ = try db.select(
       """
-      SELECT repo_scope_kind, repo_scope_path, target_kind, target_name, digest_sha256, trusted_at
-      FROM repository_trust
+      SELECT repo_scope_kind, repo_scope_path, file_name, digest_sha256, trusted_at
+      FROM shared_instruction_trust
       """,
       []
     ) { statement in
-      guard let kindRaw = statement.text(at: 0),
-        let scopeKind = HarnessRepositoryScopeKind(rawValue: kindRaw),
-        let scopePath = statement.text(at: 1),
-        let scope = HarnessRepositoryScope(kind: scopeKind, path: scopePath),
-        let targetKindRaw = statement.text(at: 2),
-        let targetKind = HarnessTrustTargetKind(rawValue: targetKindRaw),
-        let targetName = statement.text(at: 3),
-        HarnessConfigPersistence.isValidTargetName(targetName, kind: targetKind),
-        let digest = statement.text(at: 4),
+      guard let scope = Self.decodeScope(statement, kindAt: 0, pathAt: 1),
+        let file = statement.text(at: 2).flatMap(HarnessSharedInstructionFile.init(rawValue:)),
+        let digest = statement.text(at: 3),
         HarnessConfigPersistence.isValidDigestSHA256(digest),
-        let trustedAtMillis = statement.optionalInt64(at: 5)
+        let trustedAtMillis = statement.optionalInt64(at: 4)
       else {
-        throw Self.corrupt("invalid repository_trust row")
+        throw Self.corrupt("invalid shared_instruction_trust row")
       }
-      let record = HarnessTrustRecord(
-        scope: scope,
-        kind: targetKind,
-        name: targetName,
-        digestSHA256: digest,
-        trustedAt: HarnessConfigPersistence.date(trustedAtMillis)
-      )
+      let record = HarnessSharedInstructionTrustRecord(
+        scope: scope, file: file, digestSHA256: digest,
+        trustedAt: HarnessConfigPersistence.date(trustedAtMillis))
       guard records[record.key] == nil else {
-        throw Self.corrupt("duplicate repository_trust key")
+        throw Self.corrupt("duplicate shared_instruction_trust key")
       }
       records[record.key] = record
     }
     return records
+  }
+
+  static func decodeScope(
+    _ statement: SQLiteStatement, kindAt kindIndex: Int, pathAt pathIndex: Int
+  ) -> HarnessRepositoryScope? {
+    guard
+      let kind = statement.text(at: kindIndex).flatMap(HarnessRepositoryScopeKind.init(rawValue:)),
+      let path = statement.text(at: pathIndex)
+    else { return nil }
+    return HarnessRepositoryScope(kind: kind, path: path)
   }
 
   func changesCount() throws -> Int {

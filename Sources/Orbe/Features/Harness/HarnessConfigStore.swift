@@ -7,6 +7,7 @@ enum HarnessConfigChangeKind: Equatable, Sendable {
   case reservedPools
   case manualSelection
   case trust
+  case pluginEnablement
   case databaseFault
 }
 
@@ -20,7 +21,9 @@ final class HarnessConfigStore {
     didSet { isAvailable = database != nil }
   }
   @ObservationIgnored private(set) var unavailableReason: String?
-  @ObservationIgnored private var trustRecordsByKey: [HarnessTrustKey: HarnessTrustRecord]
+  @ObservationIgnored private var sharedInstructionTrust:
+    [HarnessSharedInstructionTrustKey: HarnessSharedInstructionTrustRecord]
+  @ObservationIgnored var extensionState: HarnessExtensionConfigState
   @ObservationIgnored var fallbackState: HarnessFallbackConfigState {
     didSet { reservedPools = fallbackState.reservedPools }
   }
@@ -42,7 +45,8 @@ final class HarnessConfigStore {
       self.database = opened.database
       self.isAvailable = true
       self.unavailableReason = nil
-      self.trustRecordsByKey = opened.initialState.trustRecords
+      self.sharedInstructionTrust = opened.initialState.sharedInstructionTrust
+      self.extensionState = opened.initialState.extensions
       self.fallbackState = opened.initialState.fallback
       self.reservedPools = opened.initialState.fallback.reservedPools
       self.instructionState = opened.initialState.instructions
@@ -50,7 +54,8 @@ final class HarnessConfigStore {
       self.database = nil
       self.isAvailable = false
       self.unavailableReason = reason
-      self.trustRecordsByKey = [:]
+      self.sharedInstructionTrust = [:]
+      self.extensionState = .empty
       self.fallbackState = .empty
       self.reservedPools = []
       self.instructionState = .empty
@@ -90,32 +95,27 @@ final class HarnessConfigStore {
     notifyChange(.databaseFault)
   }
 
-  func setTrust(
+  func setSharedInstructionTrust(
     scope: HarnessRepositoryScope,
-    kind: HarnessTrustTargetKind,
-    name: String,
+    file: HarnessSharedInstructionFile,
     digestSHA256: String,
     at: Date = Date()
   ) throws {
     let database = try requireDatabase()
-    guard HarnessConfigPersistence.isValidTargetName(name, kind: kind) else {
-      throw HarnessConfigStoreError.invalidTargetName(name)
-    }
     guard HarnessConfigPersistence.isValidDigestSHA256(digestSHA256) else {
       throw HarnessConfigStoreError.invalidDigest(digestSHA256)
     }
-    let record = HarnessTrustRecord(
+    let record = HarnessSharedInstructionTrustRecord(
       scope: scope,
-      kind: kind,
-      name: name,
+      file: file,
       digestSHA256: digestSHA256,
       trustedAt: HarnessConfigPersistence.storedInstant(at)
     )
     do {
       try database.transaction {
-        try database.upsertTrust(record)
+        try database.upsertSharedInstructionTrust(record)
       }
-      trustRecordsByKey[record.key] = record
+      sharedInstructionTrust[record.key] = record
       notifyChange(.trust)
     } catch {
       faultIfBroken(error)
@@ -124,21 +124,16 @@ final class HarnessConfigStore {
   }
 
   @discardableResult
-  func revokeTrust(
-    scope: HarnessRepositoryScope,
-    kind: HarnessTrustTargetKind,
-    name: String
+  func revokeSharedInstructionTrust(
+    scope: HarnessRepositoryScope, file: HarnessSharedInstructionFile
   ) throws -> Bool {
     let database = try requireDatabase()
-    guard HarnessConfigPersistence.isValidTargetName(name, kind: kind) else {
-      throw HarnessConfigStoreError.invalidTargetName(name)
-    }
-    let key = HarnessTrustKey(scope: scope, kind: kind, name: name)
     do {
       let removed = try database.transaction {
-        try database.deleteTrust(scope: scope, kind: kind, name: name)
+        try database.deleteSharedInstructionTrust(scope: scope, file: file)
       }
-      trustRecordsByKey.removeValue(forKey: key)
+      sharedInstructionTrust.removeValue(
+        forKey: HarnessSharedInstructionTrustKey(scope: scope, file: file))
       notifyChange(.trust)
       return removed
     } catch {
@@ -147,32 +142,27 @@ final class HarnessConfigStore {
     }
   }
 
-  func trustedDigest(
-    scope: HarnessRepositoryScope,
-    kind: HarnessTrustTargetKind,
-    name: String
+  func trustedSharedInstructionDigest(
+    scope: HarnessRepositoryScope, file: HarnessSharedInstructionFile
   ) -> String? {
-    guard isAvailable else { return nil }
-    return trustRecordsByKey[HarnessTrustKey(scope: scope, kind: kind, name: name)]?.digestSHA256
+    snapshot().trustedSharedInstructionDigest(scope: scope, file: file)
   }
 
-  func trustRecords(scope: HarnessRepositoryScope? = nil) -> [HarnessTrustRecord] {
+  /// スコープ、ファイル名の順に生 UTF-8 昇順。
+  func sharedInstructionTrustRecords(
+    scope: HarnessRepositoryScope? = nil
+  ) -> [HarnessSharedInstructionTrustRecord] {
     guard isAvailable else { return [] }
-    let filtered = trustRecordsByKey.values.filter { record in
-      scope == nil || record.scope == scope
+    let records = sharedInstructionTrust.values.filter { scope == nil || $0.scope == scope }
+    return records.sorted { lhs, rhs in
+      if lhs.scope != rhs.scope { return Self.scopePrecedes(lhs.scope, rhs.scope) }
+      return lhs.file.rawValue.utf8.lexicographicallyPrecedes(rhs.file.rawValue.utf8)
     }
-    return filtered.sorted { lhs, rhs in
-      if lhs.scope.kind.rawValue != rhs.scope.kind.rawValue {
-        return lhs.scope.kind.rawValue < rhs.scope.kind.rawValue
-      }
-      if !lhs.scope.path.utf8.elementsEqual(rhs.scope.path.utf8) {
-        return lhs.scope.path.utf8.lexicographicallyPrecedes(rhs.scope.path.utf8)
-      }
-      if lhs.kind.rawValue != rhs.kind.rawValue {
-        return lhs.kind.rawValue < rhs.kind.rawValue
-      }
-      return lhs.name.utf8.lexicographicallyPrecedes(rhs.name.utf8)
-    }
+  }
+
+  static func scopePrecedes(_ lhs: HarnessRepositoryScope, _ rhs: HarnessRepositoryScope) -> Bool {
+    if lhs.kind != rhs.kind { return lhs.kind.rawValue < rhs.kind.rawValue }
+    return lhs.path.utf8.lexicographicallyPrecedes(rhs.path.utf8)
   }
 
   @discardableResult
@@ -184,8 +174,11 @@ final class HarnessConfigStore {
       }
       fallbackState.workspaceChains.removeValue(forKey: workspaceId)
       fallbackState.workspaceRoleChains.removeValue(forKey: workspaceId)
+      let removedPluginOverrides =
+        extensionState.plugins.workspaceOverrides.removeValue(forKey: workspaceId) != nil
       instructionState.workspaceInstructions.removeValue(forKey: workspaceId)
       notifyChange(.fallbackPriorities)
+      if removedPluginOverrides { notifyChange(.pluginEnablement) }
       return deleted
     } catch {
       faultIfBroken(error)
@@ -200,7 +193,8 @@ final class HarnessConfigStore {
     return HarnessConfigSnapshot(
       isAvailable: true,
       unavailableReason: nil,
-      trustRecords: trustRecordsByKey,
+      sharedInstructionTrust: sharedInstructionTrust,
+      extensions: extensionState,
       fallback: fallbackState,
       instructions: instructionState
     )
@@ -214,7 +208,8 @@ final class HarnessConfigStore {
   }
 
   private func clearCaches() {
-    trustRecordsByKey = [:]
+    sharedInstructionTrust = [:]
+    extensionState = .empty
     fallbackState = .empty
     instructionState = .empty
   }

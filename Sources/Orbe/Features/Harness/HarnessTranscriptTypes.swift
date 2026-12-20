@@ -133,8 +133,6 @@ struct HarnessConnectedEntry: Equatable, Sendable {
   let roleSource: HarnessRoleSource?
   let systemPromptDelivery: HarnessSystemPromptDelivery
   let tools: [String]
-  let allowedSkills: [String]?
-  let allowedRoles: [String]?
   let model: String?
 }
 
@@ -156,8 +154,24 @@ enum HarnessToolRejectReason: String, Codable, Equatable, Sendable {
   case interrupted
   case skillUnavailable = "skill-unavailable"
   case roleUnavailable = "role-unavailable"
-  case roleSkillUnavailable = "role-skill-unavailable"
   case fallbackExhausted = "fallback-exhausted"
+}
+
+extension HarnessToolRejectReason {
+  /// 過去の会話記録にある `role-skill-unavailable` は `skillUnavailable` として読む。
+  init(from decoder: Decoder) throws {
+    let container = try decoder.singleValueContainer()
+    let raw = try container.decode(String.self)
+    if raw == "role-skill-unavailable" {
+      self = .skillUnavailable
+      return
+    }
+    guard let reason = Self(rawValue: raw) else {
+      throw DecodingError.dataCorruptedError(
+        in: container, debugDescription: "unknown tool reject reason: \(raw)")
+    }
+    self = reason
+  }
 }
 
 enum HarnessGroupWaitingFor: Equatable, Sendable {

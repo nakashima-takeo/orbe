@@ -1,9 +1,11 @@
 import Foundation
 
-/// プラグイン名・スキル名・役割名の統一字句規約。単一セグメントと修飾名 `<plugin>:<name>` を 1 つの規則で扱う。
+/// プラグイン名・スキル名・役割名・モデル名の字句規約。プラグイン・スキル・役割は単一セグメントと
+/// 修飾名 `<plugin>:<name>` を 1 つの規則で扱う。
 enum HarnessIdentifier {
   static let maxSegmentBytes = 64
   static let maxQualifiedNameBytes = 129
+  static let maxModelScalars = 256
   static let reservedStandaloneSkillName = "model"
 
   /// 修飾名の構造化値。`plugin` が `nil` のときは単発（接頭辞なし）。順序は `rawValue` の生 UTF-8 昇順。
@@ -57,6 +59,16 @@ enum HarnessIdentifier {
 
   static func isValidRoleName(_ name: String) -> Bool {
     parseRoleName(name) != nil
+  }
+
+  /// 1〜256 スカラー、前後に空白なし、不可視・なりすまし文字なし。
+  static func isValidModelName(_ model: String) -> Bool {
+    let scalars = model.unicodeScalars
+    guard !scalars.isEmpty, scalars.count <= maxModelScalars else { return false }
+    guard model.trimmingCharacters(in: .whitespacesAndNewlines) == model else { return false }
+    return !scalars.contains {
+      HarnessTextSanitizer.isHiddenOrSpoofingScalar($0, mode: .singleLineCommand)
+    }
   }
 
   /// 禁止文字検査（NUL・DEL・`\t`/`\n` 以外の制御文字・Bidi 制御・行/段落区切り）。

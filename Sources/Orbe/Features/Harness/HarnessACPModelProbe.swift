@@ -163,7 +163,7 @@ enum HarnessAgyModelsParse {
       let rawName = rawLine[rawLine.index(after: tab)...].trimmingCharacters(in: .whitespaces)
       guard !rawId.isEmpty else { continue }
       let (id, name) = normalize(id: rawId, name: rawName)
-      guard HarnessCatalogIdentifier.isValidModelName(id), seen.insert(id).inserted else {
+      guard HarnessIdentifier.isValidModelName(id), seen.insert(id).inserted else {
         continue
       }
       result.append(HarnessACPSelectOption(value: id, name: name.isEmpty ? id : name))
@@ -177,7 +177,7 @@ enum HarnessAgyModelsParse {
       let suffix = "-\(effort)"
       guard lowered.hasSuffix(suffix) else { continue }
       let base = String(id.dropLast(suffix.count))
-      guard !base.isEmpty, HarnessCatalogIdentifier.isValidModelName(base) else { break }
+      guard !base.isEmpty, HarnessIdentifier.isValidModelName(base) else { break }
       let nameSuffix = " (\(effort))"
       let trimmedName =
         name.lowercased().hasSuffix(nameSuffix) ? String(name.dropLast(nameSuffix.count)) : name

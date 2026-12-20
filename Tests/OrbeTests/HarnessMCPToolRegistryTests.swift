@@ -87,7 +87,7 @@ final class HarnessMCPToolRegistryTests: OrbeTestCase {
     XCTAssertTrue(recorder.agentInputs.isEmpty)
   }
 
-  /// `Agent` を持たない子（深さの上限・`allowed-roles` が空）には `Agent` も `ListModels` も公開しない。
+  /// `Agent` を持たない子（ネスト深さの上限）には `Agent` も `ListModels` も公開しない。
   func testChildWithoutAgentHidesAgentAndListModels() {
     let recorder = Recorder()
     let withAgent = makeRegistry(recorder: recorder, childAgent: true)

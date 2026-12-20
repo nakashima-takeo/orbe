@@ -147,7 +147,7 @@ extension HarnessPalettesTests {
     provider.registerRole(
       HarnessRoleDefinition(
         identity: HarnessRoleIdentity(name: "worker", source: .user),
-        prompt: "work"))
+        instructions: "work"))
     let env = try makeLivePaletteWindow("ws-live-pal", contextProvider: provider)
     let (wc, tab, hub) = (env.wc, env.tab, env.hub)
     defer {

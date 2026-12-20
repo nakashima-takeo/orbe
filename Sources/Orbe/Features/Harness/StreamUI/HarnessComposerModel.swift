@@ -350,7 +350,7 @@ extension HarnessComposerModel {
       else { return }
       self.loadedSlashSkills = skills.map { skill in
         HarnessSlashCandidate(
-          name: skill.name,
+          name: skill.name.rawValue,
           description: HarnessTextSanitizer.sanitizeTitle(
             skill.description, limit: HarnessTextSanitizer.defaultTitleLimit),
           kind: .skill(source: skill.source, overridesUser: skill.overridesUser)

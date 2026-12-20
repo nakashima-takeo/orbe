@@ -92,8 +92,8 @@ extension HarnessHandoffContextTests {
     XCTAssertEqual(inProgress.changedFiles.map(\.path), ["a.swift"])
   }
 
-  /// 役割ありの対象からは役割なしの子を続行できる子に並べず、深さ上限の対象は子を起動できないので並べない。
-  func testResumableChildrenFollowRoleAndDepthBoundaries() throws {
+  /// 役割ありの対象からも役割なしの子を続行できる子に並べ、深さ上限の対象は子を起動できないので並べない。
+  func testResumableChildrenIncludeRolelessAndFollowDepthBoundary() throws {
     let underRole = try Fixture.extract(
       root: [Fixture.delivered(.human, "委譲")],
       children: [
@@ -102,16 +102,17 @@ extension HarnessHandoffContextTests {
         .init(id: "s4", parentId: "s2", entries: []),
       ],
       target: "s2")
-    XCTAssertEqual(underRole.resumableChildren.map(\.id), ["s4"])
+    XCTAssertEqual(underRole.resumableChildren.map(\.id), ["s3", "s4"])
 
-    let chain = (2...6).map { index in
+    let deepestDepth = HarnessSession.maxNestingDepth
+    let chain = (2...(deepestDepth + 2)).map { index in
       Fixture.Child(id: "s\(index)", parentId: "s\(index - 1)", role: nil, entries: [])
     }
     let deepest = try Fixture.extract(
-      root: [Fixture.delivered(.human, "委譲")], children: chain, target: "s5")
-    XCTAssertTrue(deepest.resumableChildren.isEmpty, "深さ 4 は子を続行できない")
+      root: [Fixture.delivered(.human, "委譲")], children: chain, target: "s\(deepestDepth + 1)")
+    XCTAssertTrue(deepest.resumableChildren.isEmpty, "深さ 10 は子を続行できない")
     let parentOfDeepest = try Fixture.extract(
-      root: [Fixture.delivered(.human, "委譲")], children: chain, target: "s4")
-    XCTAssertEqual(parentOfDeepest.resumableChildren.map(\.id), ["s5"])
+      root: [Fixture.delivered(.human, "委譲")], children: chain, target: "s\(deepestDepth)")
+    XCTAssertEqual(parentOfDeepest.resumableChildren.map(\.id), ["s\(deepestDepth + 1)"])
   }
 }

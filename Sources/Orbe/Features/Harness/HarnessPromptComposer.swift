@@ -57,18 +57,17 @@ struct HarnessSystemPromptPreview: Equatable, Sendable {
 enum HarnessPromptComposer {
   private struct ResolvedContext {
     let repositoryTarget: HarnessRepositoryTarget?
-    let runtime: HarnessCatalogRuntimeView
+    let runtime: HarnessExtensionRuntimeView
     let sharedInstructions: HarnessCLISharedInstructionsSnapshot
   }
 
   private struct SessionPlan {
     let mode: HarnessPromptTemplate.RoleMode
-    let hasSkillTool: Bool
     let hasAgentTool: Bool
     let roleIdentity: HarnessRoleIdentity?
     let roleBodyDefinition: HarnessRoleDefinition?
-    let skills: [HarnessRuntimeSkill]
-    let roles: [HarnessRuntimeRole]
+    let skills: [HarnessExtensionRuntimeSkill]
+    let roles: [HarnessExtensionRuntimeRole]
     let roleUnavailableReason: String?
   }
 
@@ -76,7 +75,7 @@ enum HarnessPromptComposer {
     kind: HarnessAgentKind,
     session: HarnessPromptSessionContext,
     workspaceId: UUID?,
-    preloaded: HarnessCatalogLoader.RuntimeLoadResult,
+    preloaded: HarnessExtensionRuntimeLoadResult,
     config: HarnessConfigSnapshot
   ) -> HarnessSystemPromptPreview {
     let context = makeResolvedContext(
@@ -86,12 +85,13 @@ enum HarnessPromptComposer {
       kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
   }
 
-  /// 読み込み済みの実行用カタログと設定スナップショット・チーム共有ファイルからプレビューを合成する。
+  /// 読み込み済みの実行用カタログと設定スナップショット・チーム共有ファイルからプレビューを合成する。役割は
+  /// 継続と同じ規則（所属層の一致・有効・信頼済み）で解決し、利用できなければツールの節と一覧を持たない。
   static func previewRuntime(
     kind: HarnessAgentKind,
     target: HarnessPromptPreviewTarget,
     workspaceId: UUID?,
-    catalog: HarnessCatalogLoader.RuntimeLoadResult,
+    catalog: HarnessExtensionRuntimeLoadResult,
     config: HarnessConfigSnapshot
   ) -> HarnessSystemPromptPreview {
     switch target {
@@ -99,16 +99,22 @@ enum HarnessPromptComposer {
       return composeForRuntime(
         kind: kind, session: .root, workspaceId: workspaceId, preloaded: catalog, config: config)
     case .role(let identity):
-      if let active = catalog.runtime.rolesByName[identity.name], active.identity == identity {
+      switch catalog.runtime.resolveRoleForResume(identity) {
+      case .available(let active):
+        let definition = HarnessRoleDefinition(
+          identity: active.identity, instructions: active.instructions)
         return composeForRuntime(
-          kind: kind, session: .roleChild(active.definition, canSpawnAgent: true),
+          kind: kind, session: .roleChild(definition, canSpawnAgent: true),
           workspaceId: workspaceId, preloaded: catalog, config: config)
+      case .unavailable(let reason):
+        let context = makeResolvedContext(
+          kind: kind, target: catalog.repositoryTarget, runtime: catalog.runtime, config: config)
+        let plan = SessionPlan(
+          mode: .unavailableRole, hasAgentTool: false, roleIdentity: identity,
+          roleBodyDefinition: nil, skills: [], roles: [], roleUnavailableReason: reason)
+        return buildPreview(
+          kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
       }
-      let context = makeResolvedContext(
-        kind: kind, target: catalog.repositoryTarget, runtime: catalog.runtime, config: config)
-      let plan = makeUnavailableRolePlan(identity: identity, runtime: context.runtime)
-      return buildPreview(
-        kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
     }
   }
 
@@ -135,61 +141,32 @@ extension HarnessPromptComposer {
   private static func makeResolvedContext(
     kind: HarnessAgentKind,
     target: HarnessRepositoryTarget?,
-    runtime: HarnessCatalogRuntimeView,
+    runtime: HarnessExtensionRuntimeView,
     config: HarnessConfigSnapshot
   ) -> ResolvedContext {
     let shared = HarnessSharedInstructionLoader.loadForCLI(kind, target: target, config: config)
     return ResolvedContext(repositoryTarget: target, runtime: runtime, sharedInstructions: shared)
   }
 
-  /// 親と役割なしの子は全スキル・全役割を使える。役割ありの子は役割の許可の範囲に限る。深さの上限に達した子は
-  /// `Agent` を持たない。
+  /// 親・子とも全スキルを使える。役割を起動できるのは親と、ネスト深さの上限に達していない子に限る。
   private static func makeRuntimePlan(
-    session: HarnessPromptSessionContext, runtime: HarnessCatalogRuntimeView
+    session: HarnessPromptSessionContext, runtime: HarnessExtensionRuntimeView
   ) -> SessionPlan {
-    let role: HarnessRoleDefinition
-    let canSpawnAgent: Bool
     switch session {
     case .root:
       return SessionPlan(
-        mode: .root, hasSkillTool: true, hasAgentTool: true,
-        roleIdentity: nil, roleBodyDefinition: nil,
+        mode: .root, hasAgentTool: true, roleIdentity: nil, roleBodyDefinition: nil,
         skills: runtime.skills, roles: runtime.roles, roleUnavailableReason: nil)
     case .rolelessChild(let canSpawn):
       return SessionPlan(
-        mode: .rolelessChild, hasSkillTool: true, hasAgentTool: canSpawn,
-        roleIdentity: nil, roleBodyDefinition: nil,
+        mode: .rolelessChild, hasAgentTool: canSpawn, roleIdentity: nil, roleBodyDefinition: nil,
         skills: runtime.skills, roles: canSpawn ? runtime.roles : [], roleUnavailableReason: nil)
-    case .roleChild(let definition, let canSpawn):
-      role = definition
-      canSpawnAgent = canSpawn
+    case .roleChild(let role, let canSpawn):
+      return SessionPlan(
+        mode: .roleChild, hasAgentTool: canSpawn, roleIdentity: role.identity,
+        roleBodyDefinition: role, skills: runtime.skills, roles: canSpawn ? runtime.roles : [],
+        roleUnavailableReason: nil)
     }
-    let hasSkillTool = !role.allowedSkills.isEmpty
-    let hasAgentTool = canSpawnAgent && !role.allowedRoles.isEmpty
-    let activeRole: HarnessRuntimeRole?
-    if let candidate = runtime.rolesByName[role.name], candidate.identity == role.identity {
-      activeRole = candidate
-    } else {
-      activeRole = nil
-    }
-    let skills =
-      hasSkillTool ? activeRole.map { resolveRuntimeSkills(for: $0, in: runtime) } ?? [] : []
-    let roles =
-      hasAgentTool ? activeRole.map { resolveRuntimeRoles(for: $0, in: runtime) } ?? [] : []
-    return SessionPlan(
-      mode: .roleChild, hasSkillTool: hasSkillTool, hasAgentTool: hasAgentTool,
-      roleIdentity: role.identity, roleBodyDefinition: role,
-      skills: skills, roles: roles, roleUnavailableReason: nil)
-  }
-
-  private static func makeUnavailableRolePlan(
-    identity: HarnessRoleIdentity,
-    runtime: HarnessCatalogRuntimeView
-  ) -> SessionPlan {
-    SessionPlan(
-      mode: .roleChild, hasSkillTool: false, hasAgentTool: false,
-      roleIdentity: identity, roleBodyDefinition: nil,
-      skills: [], roles: [], roleUnavailableReason: runtime.roleUnavailableReason(for: identity))
   }
 
   private static func buildPreview(
@@ -199,16 +176,15 @@ extension HarnessPromptComposer {
     plan: SessionPlan,
     context: ResolvedContext
   ) -> HarnessSystemPromptPreview {
-    let baseText = HarnessPromptTemplate.render(
-      mode: plan.mode, hasSkillTool: plan.hasSkillTool, hasAgentTool: plan.hasAgentTool)
+    let baseText = HarnessPromptTemplate.render(mode: plan.mode, hasAgentTool: plan.hasAgentTool)
     var sections: [HarnessPromptSection] = [
       HarnessPromptSection(kind: .baseTemplate, text: baseText, body: baseText)
     ]
     appendInstructionSections(
       into: &sections, context: context, workspaceId: workspaceId, config: config)
-    appendCatalogSections(into: &sections, plan: plan, runtime: context.runtime)
-    if let role = plan.roleBodyDefinition {
-      sections.append(makeRoleBodySection(role: role))
+    appendCatalogSections(into: &sections, plan: plan)
+    if let roleBody = plan.roleBodyDefinition.flatMap(makeRoleBodySection) {
+      sections.append(roleBody)
     }
     return HarnessSystemPromptPreview(
       kind: kind, role: plan.roleIdentity, repositoryTarget: context.repositoryTarget,
@@ -255,26 +231,26 @@ extension HarnessPromptComposer {
 
   private static func appendCatalogSections(
     into sections: inout [HarnessPromptSection],
-    plan: SessionPlan,
-    runtime: HarnessCatalogRuntimeView
+    plan: SessionPlan
   ) {
     if !plan.skills.isEmpty {
       let lines = plan.skills.map(formatSkillLine).joined(separator: "\n")
       sections.append(.init(kind: .skills, text: "## 使えるスキル\n\n\(lines)", body: lines))
     }
     if !plan.roles.isEmpty {
-      let lines = plan.roles.map { formatRoleLine($0, runtime: runtime) }.joined(separator: "\n")
+      let lines = plan.roles.map(formatRoleLine).joined(separator: "\n")
       sections.append(.init(kind: .roles, text: "## 起動できる役割\n\n\(lines)", body: lines))
     }
   }
 
-  private static func makeRoleBodySection(role: HarnessRoleDefinition) -> HarnessPromptSection {
-    let trimmedBody = HarnessInstructionText.normalizeForPrompt(role.prompt)
-    let text =
-      trimmedBody.isEmpty
-      ? "# あなたの役割: \(role.name)"
-      : "# あなたの役割: \(role.name)\n\n\(trimmedBody)"
-    return HarnessPromptSection(kind: .roleBody(role.identity), text: text, body: trimmedBody)
+  /// 役割に指示があり、正規化後も空でないときだけ作る。
+  private static func makeRoleBodySection(role: HarnessRoleDefinition) -> HarnessPromptSection? {
+    guard let instructions = role.instructions else { return nil }
+    let trimmedBody = HarnessInstructionText.normalizeForPrompt(instructions)
+    guard !trimmedBody.isEmpty else { return nil }
+    return HarnessPromptSection(
+      kind: .roleBody(role.identity), text: "# あなたの役割: \(role.name)\n\n\(trimmedBody)",
+      body: trimmedBody)
   }
 
   private static func normalizedInstruction(
@@ -285,35 +261,17 @@ extension HarnessPromptComposer {
     return normalized.isEmpty ? nil : normalized
   }
 
-  private static func resolveRuntimeSkills(
-    for role: HarnessRuntimeRole, in runtime: HarnessCatalogRuntimeView
-  ) -> [HarnessRuntimeSkill] {
-    role.resolvedSkills.compactMap { ref in
-      runtime.skillsByName[ref.name].flatMap { $0.source == ref.source ? $0 : nil }
-    }
+  private static func formatSkillLine(_ skill: HarnessExtensionRuntimeSkill) -> String {
+    formatLine(name: skill.name.rawValue, description: skill.description)
   }
 
-  private static func resolveRuntimeRoles(
-    for role: HarnessRuntimeRole, in runtime: HarnessCatalogRuntimeView
-  ) -> [HarnessRuntimeRole] {
-    role.resolvedRoles.compactMap { ref in
-      runtime.rolesByName[ref.name].flatMap { $0.source == ref.source ? $0 : nil }
-    }
+  private static func formatRoleLine(_ role: HarnessExtensionRuntimeRole) -> String {
+    formatLine(name: role.name.rawValue, description: role.description)
   }
 
-  private static func formatSkillLine(_ skill: HarnessRuntimeSkill) -> String {
-    let description = sanitizeDescription(skill.description)
-    return description.isEmpty ? "- \(skill.name)" : "- \(skill.name): \(description)"
-  }
-
-  private static func formatRoleLine(
-    _ role: HarnessRuntimeRole, runtime: HarnessCatalogRuntimeView
-  ) -> String {
-    let description = sanitizeDescription(role.description)
-    let base = description.isEmpty ? "- \(role.name)" : "- \(role.name): \(description)"
-    let skillNames = resolveRuntimeSkills(for: role, in: runtime).map(\.name)
-    guard !skillNames.isEmpty else { return base }
-    return "\(base)（指定できるスキル: \(skillNames.joined(separator: ", "))）"
+  private static func formatLine(name: String, description raw: String) -> String {
+    let description = sanitizeDescription(raw)
+    return description.isEmpty ? "- \(name)" : "- \(name): \(description)"
   }
 
   static func sanitizeDescription(_ raw: String) -> String {

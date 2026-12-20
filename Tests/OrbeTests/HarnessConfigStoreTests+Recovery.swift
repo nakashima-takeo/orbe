@@ -12,20 +12,34 @@ extension HarnessConfigStoreTests {
     [
       (
         "private-prefix",
-        "INSERT INTO repository_trust VALUES ('directory', '/private/tmp/x', 'skill', 's', '\(Self.digest1)', 1)"
+        "INSERT INTO shared_instruction_trust VALUES ('directory', '/private/tmp/x', 'CLAUDE.md', '\(Self.digest1)', 1)"
       ),
       (
         "dotdot-path",
-        "INSERT INTO repository_trust VALUES ('git', '/tmp/../x', 'skill', 's', '\(Self.digest1)', 1)"
-      ),
-      (
-        "reserved-skill",
-        "INSERT INTO repository_trust VALUES ('directory', '/tmp/x', 'skill', 'model', '\(Self.digest1)', 1)"
+        "INSERT INTO shared_instruction_trust VALUES ('git', '/tmp/../x', 'CLAUDE.md', '\(Self.digest1)', 1)"
       ),
       (
         "upper-digest",
-        "INSERT INTO repository_trust VALUES "
-          + "('directory', '/tmp/x', 'skill', 's', '\(String(repeating: "A", count: 64))', 1)"
+        "INSERT INTO shared_instruction_trust VALUES "
+          + "('directory', '/tmp/x', 'AGENTS.md', '\(String(repeating: "A", count: 64))', 1)"
+      ),
+      (
+        "trusted-repository-dotdot-path",
+        "INSERT INTO trusted_repositories VALUES ('directory', '/tmp/../x', 1)"
+      ),
+      (
+        "bad-global-plugin-name",
+        "INSERT INTO global_disabled_plugins VALUES ('Bad', 1)"
+      ),
+      (
+        "bad-workspace-plugin-name",
+        "INSERT INTO workspace_plugin_states VALUES "
+          + "('11111111-1111-4111-8111-111111111111', 'a:b', 0, 1)"
+      ),
+      (
+        "lower-uuid-plugin-state",
+        "INSERT INTO workspace_plugin_states VALUES "
+          + "('11111111-1111-4111-8111-11111111111a', 'tools', 1, 1)"
       ),
       (
         "bad-role-name",
@@ -89,7 +103,8 @@ extension HarnessConfigStoreTests {
       let recovered = HarnessConfigStore.open(folder: configFolder)
       defer { recovered.close() }
       XCTAssertTrue(recovered.isAvailable, "\(label): 空 DB で再作成")
-      XCTAssertEqual(recovered.trustRecords(), [], "\(label): 違反データは復元されない")
+      XCTAssertEqual(recovered.sharedInstructionTrustRecords(), [], "\(label): 違反データは復元されない")
+      XCTAssertEqual(recovered.snapshot().extensions, .empty, "\(label): 違反データは復元されない")
       XCTAssertEqual(try quarantinedNames(for: configFolder).count, 1, "\(label): 退避 1 件")
       XCTAssertEqual(try Data(contentsOf: convSentinel), Data("keep".utf8), "\(label): 会話 DB 無傷")
     }
@@ -110,17 +125,17 @@ extension HarnessConfigStoreTests {
     let symlinkScope = try XCTUnwrap(HarnessRepositoryScope.directory(normalizedSwapped))
 
     let seed = HarnessConfigStore.open(folder: folder)
-    try seed.setTrust(scope: missingScope, kind: .skill, name: "s", digestSHA256: Self.digest1)
-    try seed.setTrust(scope: symlinkScope, kind: .role, name: "r", digestSHA256: Self.digest2)
+    try seed.setSharedInstructionTrust(
+      scope: missingScope, file: .claudeMd, digestSHA256: Self.digest1)
+    try seed.setRepositoryTrust(scope: symlinkScope)
     seed.close()
 
     let reopened = HarnessConfigStore.open(folder: folder)
     defer { reopened.close() }
     XCTAssertEqual(try quarantinedNames(for: folder), [], "健全 DB を誤退避しない")
     XCTAssertEqual(
-      reopened.trustedDigest(scope: missingScope, kind: .skill, name: "s"), Self.digest1)
-    XCTAssertEqual(
-      reopened.trustedDigest(scope: symlinkScope, kind: .role, name: "r"), Self.digest2)
+      reopened.trustedSharedInstructionDigest(scope: missingScope, file: .claudeMd), Self.digest1)
+    XCTAssertTrue(reopened.isRepositoryTrusted(scope: symlinkScope))
   }
 
   /// 排他ロック中は 2 つ目の接続を退避せず拒否し、`close()` はキャッシュを空にしてロックを解放する。
@@ -130,18 +145,19 @@ extension HarnessConfigStoreTests {
     var faults: [String] = []
 
     let first = HarnessConfigStore.open(folder: folder, onFault: { faults.append($0) })
-    try first.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest1)
+    try first.setSharedInstructionTrust(scope: scope, file: .claudeMd, digestSHA256: Self.digest1)
 
     let second = HarnessConfigStore.open(folder: folder)
     XCTAssertFalse(second.isAvailable, "排他ロック中は拒否")
-    XCTAssertNil(second.trustedDigest(scope: scope, kind: .skill, name: "s"))
+    XCTAssertNil(second.trustedSharedInstructionDigest(scope: scope, file: .claudeMd))
     XCTAssertFalse(second.snapshot().isAvailable)
     XCTAssertEqual(try quarantinedNames(for: folder), [], "ロック競合で退避しない")
     let refusedReason = second.unavailableReason
     second.close()
     XCTAssertEqual(second.unavailableReason, refusedReason, "拒否後の close は理由を上書きしない")
     XCTAssertThrowsError(
-      try second.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest2)
+      try second.setSharedInstructionTrust(
+        scope: scope, file: .claudeMd, digestSHA256: Self.digest2)
     ) { error in
       guard case HarnessConfigStoreError.databaseUnavailable = error else {
         return XCTFail("期待と異なるエラー: \(error)")
@@ -151,13 +167,14 @@ extension HarnessConfigStoreTests {
     first.close()
     first.close()
     XCTAssertFalse(first.isAvailable)
-    XCTAssertEqual(first.trustRecords(), [], "close でキャッシュ全消去")
+    XCTAssertEqual(first.sharedInstructionTrustRecords(), [], "close でキャッシュ全消去")
     XCTAssertEqual(faults, [], "明示 close は onFault を発火しない")
 
     let third = HarnessConfigStore.open(folder: folder)
     defer { third.close() }
     XCTAssertTrue(third.isAvailable, "close 後に再オープン可能")
-    XCTAssertEqual(third.trustedDigest(scope: scope, kind: .skill, name: "s"), Self.digest1)
+    XCTAssertEqual(
+      third.trustedSharedInstructionDigest(scope: scope, file: .claudeMd), Self.digest1)
   }
 
   /// 非破損のトランザクション失敗はメモリキャッシュを維持し `onFault` を鳴らさない。
@@ -173,31 +190,34 @@ extension HarnessConfigStoreTests {
       opening: .opened(.init(database: HarnessConfigDatabase(raw), initialState: loaded)),
       onFault: { faults.append($0) })
     let scope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/abort"))
-    try store.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest1)
+    try store.setSharedInstructionTrust(scope: scope, file: .claudeMd, digestSHA256: Self.digest1)
 
     try raw.exec(
       """
-      CREATE TRIGGER block_trust BEFORE UPDATE ON repository_trust
+      CREATE TRIGGER block_trust BEFORE UPDATE ON shared_instruction_trust
       BEGIN SELECT RAISE(ABORT, 'blocked'); END;
       """)
     XCTAssertThrowsError(
-      try store.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest2)
+      try store.setSharedInstructionTrust(scope: scope, file: .claudeMd, digestSHA256: Self.digest2)
     ) { error in
       guard case HarnessConfigStoreError.operationFailed = error else {
         return XCTFail("期待と異なるエラー: \(error)")
       }
     }
     XCTAssertTrue(store.isAvailable)
-    XCTAssertEqual(store.trustedDigest(scope: scope, kind: .skill, name: "s"), Self.digest1)
+    XCTAssertEqual(
+      store.trustedSharedInstructionDigest(scope: scope, file: .claudeMd), Self.digest1)
     XCTAssertEqual(faults, [])
   }
 
-  /// 運転中破損時は接続と信頼／優先順キャッシュを空にして `onFault` を 1 回だけ通知し、原本を退避しない。
+  /// 運転中破損時は接続と信頼／プラグイン有効状態／優先順キャッシュを空にして `onFault` を 1 回だけ通知し、原本を退避しない。
   func testRuntimeCorruptionClearsCachesFaultsOnceWithoutQuarantine() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("corrupt/config", isDirectory: true)
     let scope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/corrupt"))
     let seed = HarnessConfigStore.open(folder: folder)
-    try seed.setTrust(scope: scope, kind: .skill, name: "s", digestSHA256: Self.digest1)
+    try seed.setSharedInstructionTrust(scope: scope, file: .claudeMd, digestSHA256: Self.digest1)
+    try seed.setRepositoryTrust(scope: scope)
+    try seed.setPluginEnabled(false, for: "tools", scope: .global)
     try seed.setRoleFallbackPriority(
       [HarnessFallbackCandidate(kind: .codex, model: "o3")], for: "r", scope: .global)
     seed.close()
@@ -220,14 +240,17 @@ extension HarnessConfigStoreTests {
     try raw.exec("PRAGMA shrink_memory;")
 
     XCTAssertThrowsError(
-      try store.setTrust(scope: scope, kind: .skill, name: "other", digestSHA256: Self.digest2)
+      try store.setSharedInstructionTrust(scope: scope, file: .agentsMd, digestSHA256: Self.digest2)
     ) { error in
       guard case HarnessConfigStoreError.operationFailed = error else {
         return XCTFail("初回は operationFailed: \(error)")
       }
     }
     XCTAssertFalse(store.isAvailable)
-    XCTAssertNil(store.trustedDigest(scope: scope, kind: .skill, name: "s"), "信頼キャッシュ消去")
+    XCTAssertNil(
+      store.trustedSharedInstructionDigest(scope: scope, file: .claudeMd), "信頼キャッシュ消去")
+    XCTAssertFalse(store.isRepositoryTrusted(scope: scope), "リポジトリ信頼キャッシュ消去")
+    XCTAssertEqual(store.disabledPlugins(workspaceId: nil), [], "プラグイン有効状態キャッシュ消去")
     XCTAssertEqual(
       store.resolveRoleFallbackPriority(for: "r", workspaceId: nil).effectiveChain, [],
       "優先順キャッシュ消去")

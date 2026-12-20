@@ -41,7 +41,7 @@ extension HarnessEngineTests {
         initialMode: "workspace-write", pidPath: childPidPath))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "w", source: .user), prompt: "w"))
+    provider.registerRole(.init(identity: .init(name: "w", source: .user), instructions: "w"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -201,7 +201,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "syncer", source: .user), prompt: "s"
+        identity: .init(name: "syncer", source: .user), instructions: "s"
       ))
 
     let hub = try openHub(
@@ -328,7 +328,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "sync-child", source: .user), prompt: "s"))
+        identity: .init(name: "sync-child", source: .user), instructions: "s"))
 
     let hub = try openHub(
       Support.makeOptions(

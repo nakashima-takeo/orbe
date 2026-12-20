@@ -255,7 +255,7 @@ extension HarnessTranscriptTests {
       [.diff(path: "\\u{0020}README.md\\u{0020}", oldText: "a\n", newText: "b\n")])
 
     // 3. U+FFFC（NSAttachmentCharacter）はモデル名検証・コマンドプレビュー・rawInput JSON でも捕捉する。
-    XCTAssertFalse(HarnessCatalogIdentifier.isValidModelName("model\u{FFFC}"))
+    XCTAssertFalse(HarnessIdentifier.isValidModelName("model\u{FFFC}"))
     XCTAssertEqual(HarnessAdapterPresentation.shortCommand("cmd\u{FFFC}arg"), "cmd\\u{FFFC}arg")
     let jsonRaw = HarnessTextSanitizer.formatPermissionRawInput(.string("a\u{FFFC}b"))
     XCTAssertEqual(jsonRaw.text, "\"a\\uFFFCb\"")
