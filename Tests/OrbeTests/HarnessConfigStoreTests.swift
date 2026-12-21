@@ -7,7 +7,7 @@ import XCTest
 /// ハーネス設定 DB ストア（`HarnessConfigStore` / `HarnessConfigPersistence` / `HarnessConfigDatabase`）
 /// の永続往復・名前空間分離・入力検証・`ORBE_STATE_DIR` 隔離を守る。
 ///
-/// 壊れると何が起きるか: 再起動後にリポジトリ信頼記録が失われる、不正な優先順や温存が保存されて次回起動で
+/// 壊れると何が起きるか: 再起動後にチーム共有ファイルの信頼記録が失われる、不正な優先順や温存が保存されて次回起動で
 /// DB ごと退避される、退避時に会話 DB まで巻き込まれる、または運転中破損時に旧信頼キャッシュが残留して
 /// 信頼取消ができなくなる。
 @MainActor
@@ -19,96 +19,101 @@ final class HarnessConfigStoreTests: OrbeTestCase {
   nonisolated static let digest1 = String(repeating: "a", count: 64)
   nonisolated static let digest2 = String(repeating: "b", count: 64)
 
-  /// 信頼記録の upsert・ミリ秒丸め・`revokeTrust`・`(kind, path)` 分離・ソート・再オープン復元を守る。
-  func testTrustRecordsRoundTripUpdateRevokeAndIsolateScopeKinds() throws {
+  /// チーム共有ファイルの信頼記録の upsert・ミリ秒丸め・取消・`(kind, path)` 分離・ソート・再オープン復元を守る。
+  func testSharedInstructionTrustRoundTripUpdateRevokeAndIsolateScopeKinds() throws {
     let gitScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/repo"))
     let dirScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/repo"))
 
     let store = HarnessConfigStore.open()
     XCTAssertTrue(store.isAvailable)
-    try store.setTrust(
-      scope: gitScope, kind: .skill, name: "review", digestSHA256: Self.digest1, at: Self.baseTime)
-    try store.setTrust(
-      scope: dirScope, kind: .skill, name: "review", digestSHA256: Self.digest2, at: Self.baseTime)
-    try store.setTrust(
-      scope: gitScope, kind: .role, name: "model", digestSHA256: Self.digest1, at: Self.baseTime)
-    try store.setTrust(
-      scope: gitScope, kind: .skill, name: "review", digestSHA256: Self.digest2, at: Self.laterTime)
+    try store.setSharedInstructionTrust(
+      scope: gitScope, file: .claudeMd, digestSHA256: Self.digest1, at: Self.baseTime)
+    try store.setSharedInstructionTrust(
+      scope: dirScope, file: .claudeMd, digestSHA256: Self.digest2, at: Self.baseTime)
+    try store.setSharedInstructionTrust(
+      scope: gitScope, file: .agentsMd, digestSHA256: Self.digest1, at: Self.baseTime)
+    try store.setSharedInstructionTrust(
+      scope: gitScope, file: .claudeMd, digestSHA256: Self.digest2, at: Self.laterTime)
     XCTAssertEqual(
-      store.trustedDigest(scope: gitScope, kind: .skill, name: "review"), Self.digest2)
-    XCTAssertTrue(try store.revokeTrust(scope: dirScope, kind: .skill, name: "review"))
-    XCTAssertFalse(try store.revokeTrust(scope: dirScope, kind: .skill, name: "review"))
+      store.trustedSharedInstructionDigest(scope: gitScope, file: .claudeMd), Self.digest2)
+    XCTAssertTrue(try store.revokeSharedInstructionTrust(scope: dirScope, file: .claudeMd))
+    XCTAssertFalse(try store.revokeSharedInstructionTrust(scope: dirScope, file: .claudeMd))
     store.close()
 
     let reopened = HarnessConfigStore.open()
     defer { reopened.close() }
-    let records = reopened.trustRecords()
+    let records = reopened.sharedInstructionTrustRecords()
     XCTAssertEqual(records.count, 2)
-    XCTAssertEqual(records.map(\.kind), [.role, .skill], "決定論的昇順")
+    XCTAssertEqual(records.map(\.file), [.agentsMd, .claudeMd], "決定論的昇順")
     XCTAssertEqual(records[1].digestSHA256, Self.digest2)
     XCTAssertEqual(
       records[1].trustedAt, HarnessConfigPersistence.storedInstant(Self.laterTime),
       "ミリ秒丸めで DB 往復一致")
-    XCTAssertNil(reopened.trustedDigest(scope: dirScope, kind: .skill, name: "review"))
+    XCTAssertNil(reopened.trustedSharedInstructionDigest(scope: dirScope, file: .claudeMd))
   }
 
-  /// `repository_trust` は NFC・NFD スコープを生 UTF-8 で共存させ、再オープンで誤退避せず、
+  /// `shared_instruction_trust` は NFC・NFD スコープを生 UTF-8 で共存させ、再オープンで誤退避せず、
   /// 片方の取消が他方へ波及せず、一覧を生 UTF-8 バイト昇順で返す。
-  func testTrustRecordsIsolateAndSortNfcNfdScopesByRawUtf8() throws {
+  func testSharedInstructionTrustIsolatesAndSortsNfcNfdScopesByRawUtf8() throws {
     let nfc = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304C}/.git"))
     let nfd = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304B}\u{3099}/.git"))
     let folder = TestScratch.caseDir.appendingPathComponent(
       "trust-nfc-nfd/config", isDirectory: true)
 
     let store = HarnessConfigStore.open(folder: folder)
-    try store.setTrust(
-      scope: nfc, kind: .skill, name: "deploy", digestSHA256: Self.digest1, at: Self.baseTime)
-    try store.setTrust(
-      scope: nfd, kind: .skill, name: "deploy", digestSHA256: Self.digest2, at: Self.baseTime)
-    XCTAssertEqual(store.trustedDigest(scope: nfc, kind: .skill, name: "deploy"), Self.digest1)
-    XCTAssertEqual(store.trustedDigest(scope: nfd, kind: .skill, name: "deploy"), Self.digest2)
+    try store.setSharedInstructionTrust(
+      scope: nfc, file: .claudeMd, digestSHA256: Self.digest1, at: Self.baseTime)
+    try store.setSharedInstructionTrust(
+      scope: nfd, file: .claudeMd, digestSHA256: Self.digest2, at: Self.baseTime)
+    XCTAssertEqual(store.trustedSharedInstructionDigest(scope: nfc, file: .claudeMd), Self.digest1)
+    XCTAssertEqual(store.trustedSharedInstructionDigest(scope: nfd, file: .claudeMd), Self.digest2)
     // U+304B (E3 81 8B) < U+304C (E3 81 8C) のため生 UTF-8 昇順は NFD が先。
     XCTAssertEqual(
-      store.trustRecords().map { Array($0.scope.path.utf8) },
+      store.sharedInstructionTrustRecords().map { Array($0.scope.path.utf8) },
       [Array(nfd.path.utf8), Array(nfc.path.utf8)],
-      "trustRecords は生 UTF-8 バイト昇順")
+      "sharedInstructionTrustRecords は生 UTF-8 バイト昇順")
     store.close()
 
     let reopened = HarnessConfigStore.open(folder: folder)
     XCTAssertEqual(try quarantinedNames(for: folder), [], "NFC/NFD 共存で誤退避しない")
-    XCTAssertEqual(reopened.trustedDigest(scope: nfc, kind: .skill, name: "deploy"), Self.digest1)
-    XCTAssertEqual(reopened.trustedDigest(scope: nfd, kind: .skill, name: "deploy"), Self.digest2)
-    XCTAssertTrue(try reopened.revokeTrust(scope: nfd, kind: .skill, name: "deploy"))
-    XCTAssertFalse(try reopened.revokeTrust(scope: nfd, kind: .skill, name: "deploy"))
-    XCTAssertEqual(reopened.trustedDigest(scope: nfc, kind: .skill, name: "deploy"), Self.digest1)
+    XCTAssertEqual(
+      reopened.trustedSharedInstructionDigest(scope: nfc, file: .claudeMd), Self.digest1)
+    XCTAssertEqual(
+      reopened.trustedSharedInstructionDigest(scope: nfd, file: .claudeMd), Self.digest2)
+    XCTAssertTrue(try reopened.revokeSharedInstructionTrust(scope: nfd, file: .claudeMd))
+    XCTAssertFalse(try reopened.revokeSharedInstructionTrust(scope: nfd, file: .claudeMd))
+    XCTAssertEqual(
+      reopened.trustedSharedInstructionDigest(scope: nfc, file: .claudeMd), Self.digest1)
     reopened.close()
 
     let afterRevoke = HarnessConfigStore.open(folder: folder)
     defer { afterRevoke.close() }
-    XCTAssertNil(afterRevoke.trustedDigest(scope: nfd, kind: .skill, name: "deploy"))
+    XCTAssertNil(afterRevoke.trustedSharedInstructionDigest(scope: nfd, file: .claudeMd))
     XCTAssertEqual(
-      afterRevoke.trustedDigest(scope: nfc, kind: .skill, name: "deploy"), Self.digest1)
+      afterRevoke.trustedSharedInstructionDigest(scope: nfc, file: .claudeMd), Self.digest1)
   }
 
-  /// 書込時バリデーションが不正名・予約スキル名 `model`・不正 SHA-256・不正な優先順・不正なプール ID を拒否し、
+  /// 書込時バリデーションが不正なプラグイン名・不正 SHA-256・不正な優先順・不正なプール ID を拒否し、
   /// 状態を変えない。
   func testWriteValidationRejectsInvalidInputsWithoutMutatingState() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     let scope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/val"))
 
+    for badPlugin in ["", "Bad", "a:b", "-lead", String(repeating: "a", count: 65)] {
+      assertStoreError(
+        try store.setPluginEnabled(false, for: badPlugin, scope: .global),
+        .invalidPluginName(badPlugin))
+      assertStoreError(
+        try store.setPluginEnabled(true, for: badPlugin, scope: .workspace(Self.wsA)),
+        .invalidPluginName(badPlugin))
+    }
     assertStoreError(
-      try store.setTrust(scope: scope, kind: .skill, name: "model", digestSHA256: Self.digest1),
-      .invalidTargetName("model"))
-    assertStoreError(
-      try store.setTrust(scope: scope, kind: .role, name: "Bad", digestSHA256: Self.digest1),
-      .invalidTargetName("Bad"))
-    assertStoreError(
-      try store.setTrust(
-        scope: scope, kind: .skill, name: "ok", digestSHA256: String(repeating: "A", count: 64)),
+      try store.setSharedInstructionTrust(
+        scope: scope, file: .claudeMd, digestSHA256: String(repeating: "A", count: 64)),
       .invalidDigest(String(repeating: "A", count: 64)))
     assertStoreError(
-      try store.setTrust(scope: scope, kind: .skill, name: "ok", digestSHA256: "short"),
+      try store.setSharedInstructionTrust(scope: scope, file: .claudeMd, digestSHA256: "short"),
       .invalidDigest("short"))
 
     let valid = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
@@ -140,7 +145,8 @@ final class HarnessConfigStoreTests: OrbeTestCase {
       assertStoreError(
         try store.setPoolReserved(true, kind: .claude, poolId: badPool), .invalidPoolId(badPool))
     }
-    XCTAssertEqual(store.trustRecords(), [])
+    XCTAssertEqual(store.sharedInstructionTrustRecords(), [])
+    XCTAssertEqual(store.snapshot().extensions, .empty)
     XCTAssertEqual(store.snapshot().fallback.globalChain, [])
     XCTAssertNil(store.lastManualSelection())
     XCTAssertTrue(store.snapshot().fallback.reservedPools.isEmpty)

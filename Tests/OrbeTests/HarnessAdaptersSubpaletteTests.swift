@@ -49,7 +49,7 @@ final class HarnessAdaptersSubpaletteTests: OrbeTestCase {
     let store = HarnessConfigStore.open()
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main",
-      workspaceRootPath: rootDir.path, tabCwd: rootDir.path, repositoryTarget: nil,
+      repositoryTarget: nil,
       adapterResolver: resolver, adapterCoordinator: coord, copyToClipboard: copyToClipboard)
     let palette = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),

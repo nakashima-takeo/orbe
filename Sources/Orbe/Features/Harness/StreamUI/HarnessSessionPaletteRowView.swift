@@ -2,6 +2,9 @@ import SwiftUI
 
 /// セッション一覧ポップオーバーの 1 行（DFS 深さインデント・状態グリフ・役割・モデル・待ち件数・稼働/休止・閲覧中タグ）。
 struct HarnessSessionPaletteRowView: View {
+  /// 深い階層でも役割名とモデルの表示幅を残すため、インデントはこの段数で頭打ちにする。
+  static let maxVisualIndentDepth = 4
+
   let row: HarnessSessionsPaletteModel.Row
 
   @Environment(\.localization) private var localization
@@ -11,7 +14,10 @@ struct HarnessSessionPaletteRowView: View {
     HStack(spacing: Theme.Space.step) {
       if row.depth > 0 {
         Color.clear
-          .frame(width: CGFloat(row.depth) * Theme.Layout.harnessSessionPaletteIndent, height: 1)
+          .frame(
+            width: CGFloat(min(row.depth, Self.maxVisualIndentDepth))
+              * Theme.Layout.harnessSessionPaletteIndent,
+            height: 1)
       }
       HarnessSessionStateGlyph(
         state: row.summary.state,

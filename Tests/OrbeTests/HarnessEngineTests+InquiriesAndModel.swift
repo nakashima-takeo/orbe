@@ -286,6 +286,30 @@ extension HarnessEngineTests {
     XCTAssertEqual(unreadEvents.first, true)
   }
 
+  /// `/<plugin>:<skill>` はスキルとして展開し、ローカル名が `model` のプラグインのスキルも `/model` として扱わない。
+  func testSlashInputExpandsPluginQualifiedSkillsIncludingPluginModel() throws {
+    let provider = StubHarnessContextProvider()
+    for name in ["kit:model", "kit:review"] {
+      provider.skills[name] = .init(name: name, directory: "/\(name)", body: "!say \(name)-ran")
+    }
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
+    }
+    defer { Support.shutdown(hub) }
+
+    hub.submitHuman("/kit:model")
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
+    hub.submitHuman("/kit:review 差分")
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
+
+    let delivered = Support.deliveredItems(in: hub, sessionId: "s1").joined()
+    XCTAssertEqual(delivered.filter { $0.kind == .skill }.count, 2)
+    XCTAssertFalse(
+      hub.entries(forSession: "s1").contains {
+        if case .model(let entry) = $0 { entry.result == .listed } else { false }
+      }, "モデルの一覧を出さない")
+  }
+
   private func assertSlashModelAndCacheSync(
     hub: HarnessHub, registry: HarnessHubRegistry, store: HarnessConversationStore
   ) throws {

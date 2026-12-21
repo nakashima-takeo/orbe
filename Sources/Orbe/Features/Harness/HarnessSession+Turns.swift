@@ -45,8 +45,29 @@ extension HarnessSession {
     if case .agentMessageChunk(let chunk) = update {
       trackAgyQuotaWarning(chunk)
     }
-    emitEffect(
-      transcript.apply(update, kind: kind, excludedTools: currentTranscriptExcludedTools))
+    let effect = transcript.apply(
+      update, kind: kind, excludedTools: currentTranscriptExcludedTools)
+    emitEffect(effect)
+    emitPostToolUseHooks(effect.completedTools, host: host)
+  }
+
+  /// 自前ツールは公開の有無と履歴への記録によらず全種を除く。
+  private func emitPostToolUseHooks(
+    _ completed: [HarnessTranscript.CompletedTool], host: HarnessSessionHost
+  ) {
+    for tool in completed {
+      guard
+        !kind.isToolOfServer(
+          tool.call, server: HarnessMCPServer.serverName,
+          toolNames: HarnessMCPToolRegistry.allToolNames),
+        let status = HarnessHookToolStatus(entryStatus: tool.entry.status)
+      else { continue }
+      host.emitHook(
+        .postToolUse(
+          HarnessHookToolPayload(call: tool.call, kind: kind, title: tool.entry.title),
+          status: status, result: HarnessHookToolResult(tool)),
+        for: self)
+    }
   }
 
   private func handlePermission(

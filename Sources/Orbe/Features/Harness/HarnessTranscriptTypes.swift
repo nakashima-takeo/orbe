@@ -125,6 +125,25 @@ struct HarnessToolEntry: Equatable, Sendable {
   }
 }
 
+/// 接続時に送信しなかった外部 MCP サーバー。サーバー名と理由だけを持ち、環境変数・ヘッダー・URL は持たない。
+struct HarnessExcludedMCPServer: Codable, Equatable, Sendable {
+  enum Reason: String, Codable, Equatable, Sendable {
+    /// 裸コマンドを子プロセスの実行環境の `PATH` で解決できない。
+    case commandNotFound = "command-not-found"
+    /// アダプタが `mcpCapabilities.http` を広告しない。
+    case httpUnsupported = "http-unsupported"
+  }
+
+  let name: String
+  let reason: Reason
+
+  /// 接続準備時の除外とハンドシェイク時の HTTP 除外を、サーバー名の生 UTF-8 昇順にまとめる。
+  static func merged(_ prepared: [Self], httpUnsupported: [String]) -> [Self] {
+    (prepared + httpUnsupported.map { Self(name: $0, reason: .httpUnsupported) })
+      .sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+  }
+}
+
 struct HarnessConnectedEntry: Equatable, Sendable {
   let resumed: Bool
   let agent: String
@@ -133,9 +152,9 @@ struct HarnessConnectedEntry: Equatable, Sendable {
   let roleSource: HarnessRoleSource?
   let systemPromptDelivery: HarnessSystemPromptDelivery
   let tools: [String]
-  let allowedSkills: [String]?
-  let allowedRoles: [String]?
   let model: String?
+  /// サーバー名の生 UTF-8 昇順。
+  var excludedMCPServers: [HarnessExcludedMCPServer] = []
 }
 
 /// `role` と `roleSource` は両方あるか両方無い（役割なしの子）。
@@ -156,8 +175,24 @@ enum HarnessToolRejectReason: String, Codable, Equatable, Sendable {
   case interrupted
   case skillUnavailable = "skill-unavailable"
   case roleUnavailable = "role-unavailable"
-  case roleSkillUnavailable = "role-skill-unavailable"
   case fallbackExhausted = "fallback-exhausted"
+}
+
+extension HarnessToolRejectReason {
+  /// 過去の会話記録にある `role-skill-unavailable` は `skillUnavailable` として読む。
+  init(from decoder: Decoder) throws {
+    let container = try decoder.singleValueContainer()
+    let raw = try container.decode(String.self)
+    if raw == "role-skill-unavailable" {
+      self = .skillUnavailable
+      return
+    }
+    guard let reason = Self(rawValue: raw) else {
+      throw DecodingError.dataCorruptedError(
+        in: container, debugDescription: "unknown tool reject reason: \(raw)")
+    }
+    self = reason
+  }
 }
 
 enum HarnessGroupWaitingFor: Equatable, Sendable {

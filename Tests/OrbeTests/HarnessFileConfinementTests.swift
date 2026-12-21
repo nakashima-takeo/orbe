@@ -1,17 +1,15 @@
 import CryptoKit
-import Darwin
 import Foundation
 import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
 
-/// `HarnessFileConfinement` の逐次 FD 相対解決（`RESOLVE_BENEATH` 相当）・`readConfinedFile`・
-/// スキルマニフェスト SHA-256 のセキュリティ境界と決定論性を守る。
+/// `HarnessFileConfinement` の逐次 FD 相対解決（`RESOLVE_BENEATH` 相当）と `readConfinedFile` の
+/// セキュリティ境界と決定論性を守る。
 ///
-/// 壊れると何が起きるか: リポジトリ内の `.orbe/` symlink から `.env` や worktree 外のファイルが
-/// 読み込まれる、symlink bomb や相互ディレクトリ循環で走査が停止しない、または付属ファイル・
-/// 実行権限の改変が SHA-256 信頼判定をすり抜ける。
+/// 壊れると何が起きるか: リポジトリ内の symlink から `.env` や worktree 外のファイルが
+/// 読み込まれる、または symlink bomb で解決が停止しない。
 final class HarnessFileConfinementTests: OrbeTestCase {
   /// 絶対 symlink・単純 `..` 脱出・兄弟ディレクトリ symlink 経由の事前畳み込み回避を拒否し、
   /// 境界内の正当な相対 symlink は受理する。
@@ -140,20 +138,12 @@ final class HarnessFileConfinementTests: OrbeTestCase {
     try link(at: boundary.appendingPathComponent("out_dir"), to: root.path)
     try link(at: boundary.appendingPathComponent("mid.md"), to: "out_dir/\u{0301}/secret.md")
 
-    let rolesFd = open(boundary.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-    XCTAssertGreaterThanOrEqual(rolesFd, 0)
-    defer { close(rolesFd) }
-
-    assertFailure(
-      try HarnessFileConfinement.readRepositoryRole(rolesDirFd: rolesFd, fileName: "escape.md"),
-      .symlinkEscape)
-    assertFailure(
-      try HarnessFileConfinement.readRepositoryRole(
-        rolesDirFd: rolesFd, fileName: "escape-vs.md"),
-      .symlinkEscape)
-    assertFailure(
-      try HarnessFileConfinement.readRepositoryRole(rolesDirFd: rolesFd, fileName: "mid.md"),
-      .symlinkEscape)
+    for name in ["escape.md", "escape-vs.md", "mid.md"] {
+      assertFailure(
+        try HarnessFileConfinement.readConfinedFile(
+          boundaryPath: boundary.path, relativePath: name),
+        .symlinkEscape)
+    }
     assertFailure(
       try HarnessFileConfinement.readConfinedFile(
         boundaryPath: boundary.path, relativePath: "/\u{0301}nonexistent", exactCase: false),
@@ -178,18 +168,5 @@ final class HarnessFileConfinementTests: OrbeTestCase {
     } catch {
       XCTFail("想定外のエラー: \(error)", file: file, line: line)
     }
-  }
-
-  func readSkill(in skillsDir: URL, name: String) throws -> HarnessFileConfinement.SkillReadResult {
-    let fd = open(skillsDir.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-    XCTAssertGreaterThanOrEqual(fd, 0)
-    defer { close(fd) }
-    return try HarnessFileConfinement.readRepositorySkill(skillsDirFd: fd, directoryName: name)
-  }
-
-  func openDirFd(_ url: URL) -> Int32 {
-    let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-    XCTAssertGreaterThanOrEqual(fd, 0)
-    return fd
   }
 }

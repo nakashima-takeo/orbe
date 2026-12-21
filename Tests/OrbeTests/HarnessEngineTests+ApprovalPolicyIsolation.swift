@@ -31,10 +31,10 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "good", source: .user), prompt: "g"))
+        identity: .init(name: "good", source: .user), instructions: "g"))
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "bad", source: .user), prompt: "b"))
+        identity: .init(name: "bad", source: .user), instructions: "b"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -90,11 +90,10 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "mid", source: .user), prompt: "m",
-        allowedRoles: ["leaf"]))
+        identity: .init(name: "mid", source: .user), instructions: "m"))
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "leaf", source: .user), prompt: "l"))
+        identity: .init(name: "leaf", source: .user), instructions: "l"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -141,7 +140,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "sync-fail", source: .user), prompt: "f"))
+        identity: .init(name: "sync-fail", source: .user), instructions: "f"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -253,7 +252,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "delayed", source: .user), prompt: "d"))
+        identity: .init(name: "delayed", source: .user), instructions: "d"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -312,7 +311,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       HarnessRoleDefinition(
-        identity: .init(name: "sync-child", source: .user), prompt: "s"))
+        identity: .init(name: "sync-child", source: .user), instructions: "s"))
 
     let hub = try openHub(
       Support.makeOptions(

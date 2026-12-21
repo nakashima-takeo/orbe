@@ -57,7 +57,7 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
     case "!quota-release":
       server.releaseDeferredQuota()
     default:
-      break
+      runHookScriptCommand(command, rest: rest, server: server, sessionId: session.id)
     }
   }
   return .stop(stopReason)
@@ -74,7 +74,7 @@ private func promptErrorCommand(
   return promptError(tail)
 }
 
-private func emitChunk(server: FakeACPServer, sessionId: String, kind: String, text: String) {
+func emitChunk(server: FakeACPServer, sessionId: String, kind: String, text: String) {
   server.sendUpdate(
     sessionId: sessionId,
     update: ["sessionUpdate": kind, "content": ["type": "text", "text": text]]
@@ -243,7 +243,7 @@ private func defaultPermissionOptions() -> [[String: Any]] {
   ]
 }
 
-private func extractPermissionOutcome(_ response: [String: Any]?) -> String {
+func extractPermissionOutcome(_ response: [String: Any]?) -> String {
   guard let result = response?["result"] as? [String: Any],
     let outcome = result["outcome"] as? [String: Any],
     outcome["outcome"] as? String == "selected",
@@ -282,6 +282,7 @@ private func handleSessionInfo(server: FakeACPServer, session: FakeSession) {
     "model": server.currentModel(of: session),
     "mode": server.currentMode(of: session),
     "cwd": session.cwd,
+    "mcpServers": session.mcpServers,
   ]
   if let systemPrompt = session.systemPrompt { info["systemPrompt"] = systemPrompt }
   if let meta = session.meta { info["_meta"] = meta }

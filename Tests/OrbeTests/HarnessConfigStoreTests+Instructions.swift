@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス設定 DB のローカル指示 3 層・チーム共有方針 2 層・`instruction_file` 信頼記録の
+/// ハーネス設定 DB のローカル指示 3 層・チーム共有方針 2 層・チーム共有ファイルの信頼記録の
 /// 永続往復、生 UTF-8 キー整合（NFC/NFD）、入力検証順、`deleteWorkspaceData` 原子回収、
 /// 起動時 FS 非依存全列検証（旧 3 表スキーマ退避含む）、および障害時キャッシュ全消去を守る。
 extension HarnessConfigStoreTests {
@@ -61,7 +61,7 @@ extension HarnessConfigStoreTests {
   }
 
   /// チーム共有方針の解決順（repo 上書き → global → default `cli-native`）、外側辞書キー除去、
-  /// NFC/NFD 独立、および `instruction_file` 信頼記録の往復とファイル名検証を守る。
+  /// NFC/NFD 独立、およびチーム共有ファイルの信頼記録の往復を守る。
   func testSharedPoliciesResolutionCleanupAndInstructionFileTrust() throws {
     let nfcScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304C}/.git"))
     let nfdScope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/\u{304B}\u{3099}/.git"))
@@ -137,23 +137,16 @@ extension HarnessConfigStoreTests {
       reopened.sharedInstructionPolicy(
         file: .agentsMd, agent: .codex, scope: .repository(dirScope)),
       .orbeAppend)
-    XCTAssertEqual(reopened.trustRecords().map(\.name), ["AGENTS.md", "CLAUDE.md", "lint"])
+    XCTAssertEqual(reopened.sharedInstructionTrustRecords().map(\.file), [.agentsMd, .claudeMd])
   }
 
   private func assertInstructionFileTrust(
     in store: HarnessConfigStore, scope: HarnessRepositoryScope
   ) throws {
-    try store.setTrust(
-      scope: scope, kind: .instructionFile, name: "CLAUDE.md", digestSHA256: Self.digest1)
-    try store.setTrust(
-      scope: scope, kind: .instructionFile, name: "AGENTS.md", digestSHA256: Self.digest2)
-    try store.setTrust(scope: scope, kind: .skill, name: "lint", digestSHA256: Self.digest1)
-    for invalidName in ["claude.md", "README.md", "review", ""] {
-      assertStoreError(
-        try store.setTrust(
-          scope: scope, kind: .instructionFile, name: invalidName, digestSHA256: Self.digest1),
-        .invalidTargetName(invalidName))
-    }
+    try store.setSharedInstructionTrust(
+      scope: scope, file: .claudeMd, digestSHA256: Self.digest1)
+    try store.setSharedInstructionTrust(
+      scope: scope, file: .agentsMd, digestSHA256: Self.digest2)
   }
 
   /// 書込検証順（利用可否 → UTF-8 1 MiB 上限 → NUL 禁止 → 空白削除）と、
@@ -221,7 +214,7 @@ extension HarnessConfigStoreTests {
     }
   }
 
-  /// 新規 5 表・`instruction_file` の起動時全列検証違反は退避再作成され、表が v1 と食い違う v1 の DB は
+  /// 新規 5 表・チーム共有ファイルの信頼記録の起動時全列検証違反は退避再作成され、表が v1 と食い違う v1 の DB は
   /// 移行せず原本を変更しないまま使用せず、不在パスの健全データは維持され、運転中破損で指示・方針キャッシュが空になることを守る。
   func testInstructionStartupViolationsLegacySchemaAndFailClosedCaches() throws {
     let oversized = String(repeating: "a", count: HarnessInstructionText.maxBytes + 1)
@@ -237,8 +230,9 @@ extension HarnessConfigStoreTests {
       ),
       (
         "trust-bad-file",
-        "INSERT INTO repository_trust VALUES "
-          + "('directory', '/tmp/x', 'instruction_file', 'claude.md', '\(Self.digest1)', 1)"
+        "PRAGMA ignore_check_constraints = ON; "
+          + "INSERT INTO shared_instruction_trust VALUES "
+          + "('directory', '/tmp/x', 'claude.md', '\(Self.digest1)', 1)"
       ),
       (
         "policy-bad-mode",

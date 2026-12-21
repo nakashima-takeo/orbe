@@ -42,6 +42,9 @@ extension ControlWireTests {
       "pause_automation",
       "delete_automation", "list_automation_proposals", "try_automation", "get_automation_trial",
       "list_board_widgets", "add_board_widget", "remove_board_widget",
+      "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_role_list",
+      "harness_priority_list", "harness_priority_set", "harness_trust_list",
+      "harness_trust_revoke",
     ]
     let fixtures = fixtures(fake)
 

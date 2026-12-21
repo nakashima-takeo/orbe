@@ -10,9 +10,9 @@ import XCTest
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  /// `.never` からの厳格化切替待機窓中に届いた `session/request_permission` は自動承認されず
-  /// `inquiryQueue` へ保留され、厳格化成功時は手動確認へ引き継ぎ、
-  /// 親失敗・事前検証拒否で `.never` 維持終了した場合のみ自動解消される。
+  /// `.never` からの厳格化切替待機窓中に届いた `session/request_permission` は自動承認も手動確認への投入もされず
+  /// 切替の完了を待ち、厳格化成功時は判定し直して手動確認へ回り、
+  /// 親失敗・事前検証拒否で `.never` 維持終了した場合のみ自動許可される。
   func testStricteningFromNeverHoldsPermissionsUntilOutcomeAndAutoResolvesOnlyOnRevert() throws {
     try verifyStricteningSuccessHandsOffHeldPermissionToManual()
     try verifyStricteningParentFailureAutoResolvesHeldPermission()
@@ -41,7 +41,7 @@ extension HarnessEngineTests {
         initialMode: "workspace-write", pidPath: childPidPath))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "w", source: .user), prompt: "w"))
+    provider.registerRole(.init(identity: .init(name: "w", source: .user), instructions: "w"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -110,18 +110,21 @@ extension HarnessEngineTests {
 
     pumpMain(
       until: {
-        FileManager.default.fileExists(atPath: entered) && hub.inquiries.count == 1
+        FileManager.default.fileExists(atPath: entered)
+          && hub.stricteningPermissionWaiters.count == 1
       },
-      timeout: Support.timeout, "厳格化待機窓中に届いた許可要求が自動承認されず inquiryQueue へ保留される")
+      timeout: Support.timeout, "厳格化待機窓中に届いた許可要求は切替の完了を待つ")
     XCTAssertTrue(
       holds(for: 0.15) {
-        self.readLinesIfPresent(atPath: permLog).isEmpty && hub.inquiries.count == 1
-      }, "厳格化待機窓中に自動応答されない")
+        self.readLinesIfPresent(atPath: permLog).isEmpty && hub.inquiries.isEmpty
+      }, "厳格化待機窓中は自動応答も手動確認への投入もしない")
     XCTAssertFalse(hasAutoApprovedEntry(in: hub, sessionId: "s1"))
 
     try touchFlag(atPath: release)
     pumpMain(until: { switchRes == .switched(.ask) }, timeout: Support.timeout)
-    XCTAssertEqual(hub.inquiries.count, 1, "厳格化成功後は保留許可を手動確認へ引き継ぐ")
+    pumpMain(
+      until: { hub.inquiries.count == 1 }, timeout: Support.timeout,
+      "厳格化成功後は判定し直して手動確認へ回す")
     XCTAssertTrue(readLinesIfPresent(atPath: permLog).isEmpty)
     XCTAssertFalse(hasAutoApprovedEntry(in: hub, sessionId: "s1"))
 
@@ -154,13 +157,14 @@ extension HarnessEngineTests {
 
     pumpMain(
       until: {
-        FileManager.default.fileExists(atPath: entered) && hub.inquiries.count == 1
+        FileManager.default.fileExists(atPath: entered)
+          && hub.stricteningPermissionWaiters.count == 1
       },
       timeout: Support.timeout)
     XCTAssertTrue(
       holds(for: 0.15) {
-        self.readLinesIfPresent(atPath: permLog).isEmpty && hub.inquiries.count == 1
-      }, "親 RPC 完了前は自動承認せず保留する")
+        self.readLinesIfPresent(atPath: permLog).isEmpty && hub.inquiries.isEmpty
+      }, "親 RPC 完了前は自動承認せず切替の完了を待つ")
 
     try touchFlag(atPath: release)
     pumpMain(
@@ -201,7 +205,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "syncer", source: .user), prompt: "s"
+        identity: .init(name: "syncer", source: .user), instructions: "s"
       ))
 
     let hub = try openHub(
@@ -223,15 +227,15 @@ extension HarnessEngineTests {
     try touchFlag(atPath: connGo)
     pumpMain(until: { FileManager.default.fileExists(atPath: syncIn) }, timeout: Support.timeout)
 
-    // 子のターン前収束中に .ask 厳格化を開始 → 待機窓で親許可が保留され、収束後の事前拒否で自動解消。
+    // 子のターン前収束中に .ask 厳格化を開始 → 待機窓で親許可が切替の完了を待ち、収束後の事前拒否で自動許可。
     var switchRes: HarnessSetApprovalPolicyResult?
     Task { @MainActor in switchRes = await hub.setApprovalPolicy(.ask) }
     pumpMain(until: { hub.isApprovalPolicySwitching }, timeout: Support.timeout)
     try touchFlag(atPath: askStarted)
-    pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
+    pumpMain(until: { hub.stricteningPermissionWaiters.count == 1 }, timeout: Support.timeout)
     XCTAssertTrue(
       holds(for: 0.15) {
-        self.readLinesIfPresent(atPath: permLog).isEmpty && hub.inquiries.count == 1
+        self.readLinesIfPresent(atPath: permLog).isEmpty && hub.inquiries.isEmpty
       })
 
     try touchFlag(atPath: syncGo)
@@ -328,7 +332,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "sync-child", source: .user), prompt: "s"))
+        identity: .init(name: "sync-child", source: .user), instructions: "s"))
 
     let hub = try openHub(
       Support.makeOptions(

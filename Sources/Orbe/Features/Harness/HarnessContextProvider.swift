@@ -39,23 +39,15 @@ struct HarnessSkillDefinition: Equatable, Sendable {
 
 struct HarnessRoleDefinition: Equatable, Sendable {
   let identity: HarnessRoleIdentity
-  let prompt: String
-  let allowedSkills: [String]
-  let allowedRoles: [String]
+  /// `nil` は指示なし（子システムプロンプトへ役割の指示を追記しない）。
+  let instructions: String?
 
   var name: String { identity.name }
   var source: HarnessRoleSource { identity.source }
 
-  init(
-    identity: HarnessRoleIdentity,
-    prompt: String = "",
-    allowedSkills: [String] = [],
-    allowedRoles: [String] = []
-  ) {
+  init(identity: HarnessRoleIdentity, instructions: String? = nil) {
     self.identity = identity
-    self.prompt = prompt
-    self.allowedSkills = allowedSkills
-    self.allowedRoles = allowedRoles
+    self.instructions = instructions
   }
 }
 
@@ -96,29 +88,40 @@ enum HarnessStartRoleResolution: Equatable, Sendable {
   case skillUnavailable(reason: String)
 }
 
-/// スキル・役割カタログおよびシステムプロンプト合成の動的評価境界。
-/// 親セッションからの評価は `callerRole == nil`、子・孫は自身の `roleIdentity` を渡す。
-/// `callerRole` が指定された際に該当役割が失効・未存在・非信頼であれば fail-closed（利用不可）を返し、
+/// 接続に加える外部 MCP サーバーと、送信前に除外したサーバー。
+struct HarnessResolvedMCPServers: Equatable, Sendable {
+  static let empty = HarnessResolvedMCPServers(servers: [], excluded: [])
+
+  let servers: [HarnessACPMCPServer]
+  let excluded: [HarnessExcludedMCPServer]
+}
+
+/// スキル・役割カタログ・外部 MCP サーバーおよびシステムプロンプト合成の動的評価境界。
 /// `resolveRoleForResume` が `.available(definition)` を返す場合は `definition.identity == role` を満たす。
 @MainActor
 protocol HarnessContextProvider {
-  func resolveSkill(name: String, callerRole: HarnessRoleIdentity?) -> HarnessSkillResolution
-  func resolveRoleForStart(
-    name: String,
-    skillName: String?,
-    callerRole: HarnessRoleIdentity?
-  ) -> HarnessStartRoleResolution
-  func resolveRoleForResume(
-    _ role: HarnessRoleIdentity,
-    callerRole: HarnessRoleIdentity?
-  ) -> HarnessRoleResolution
+  func resolveSkill(name: String) -> HarnessSkillResolution
+  func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution
+  func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String
+  /// 裸コマンドは `searchPATH`（子プロセスの実行環境の `PATH`）で解決する。
+  func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers
   func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T
+  /// フックの解決元を I/O なしで捕捉する（カタログの読込は発火後に裏のスレッドで行う）。
+  func captureHookResolutionSource() -> HarnessHookResolutionSource
 }
 
 extension HarnessContextProvider {
+  func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers {
+    .empty
+  }
+
   func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T {
     try body()
+  }
+
+  func captureHookResolutionSource() -> HarnessHookResolutionSource {
+    .none
   }
 }
 
@@ -127,26 +130,19 @@ struct HarnessEmptyContextProvider: HarnessContextProvider, Sendable {
   // swiftlint:disable:next unneeded_synthesized_initializer
   nonisolated init() {}
 
-  func resolveSkill(name: String, callerRole: HarnessRoleIdentity?) -> HarnessSkillResolution {
+  func resolveSkill(name: String) -> HarnessSkillResolution {
     .unavailable(reason: "スキル「\(name)」は利用できません。")
   }
 
-  func resolveRoleForStart(
-    name: String,
-    skillName: String?,
-    callerRole: HarnessRoleIdentity?
-  ) -> HarnessStartRoleResolution {
+  func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution {
     .roleUnavailable(reason: "役割「\(name)」は利用できません。")
   }
 
-  func resolveRoleForResume(
-    _ role: HarnessRoleIdentity,
-    callerRole: HarnessRoleIdentity?
-  ) -> HarnessRoleResolution {
+  func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution {
     .unavailable(reason: "役割「\(role.name)」は利用できません。")
   }
 
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String {
-    session.roleDefinition?.prompt ?? ""
+    session.roleDefinition?.instructions ?? ""
   }
 }

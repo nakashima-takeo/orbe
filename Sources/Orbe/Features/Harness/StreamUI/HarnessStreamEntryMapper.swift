@@ -124,7 +124,8 @@ enum HarnessStreamEntryMapper {
       return .workStep(skillStep(skill: skill, args: args, at: index))
     case .autoApproved(let title):
       return .workStep(autoApprovedStep(title: title, at: index))
-    case .connected(let info) where index == scan.firstConnectedIndex && !info.resumed:
+    case .connected(let info)
+    where index == scan.firstConnectedIndex && !info.resumed && info.excludedMCPServers.isEmpty:
       return .transparent
     case .undelivered(let items) where items.isEmpty:
       return .transparent

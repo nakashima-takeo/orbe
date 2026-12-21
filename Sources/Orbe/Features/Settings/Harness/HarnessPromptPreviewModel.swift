@@ -8,7 +8,7 @@ import Foundation
 final class HarnessPromptPreviewModel {
   let context: HarnessSettingsContext
   let configSnapshot: HarnessConfigSnapshot
-  let catalog: HarnessCatalogLoader.RuntimeLoadResult
+  let catalog: HarnessExtensionRuntimeLoadResult
 
   private(set) var activeAgent: HarnessAgentKind
   private(set) var selectedTarget: HarnessPromptPreviewTarget = .root
@@ -38,7 +38,16 @@ final class HarnessPromptPreviewModel {
 
   var isConfigAvailable: Bool { configSnapshot.isAvailable }
 
-  var availableRoles: [HarnessRuntimeRole] { catalog.runtime.roles }
+  /// 入場時の対象と設定で見た `.orbe/` の状態（実行用カタログへ含めたかの理由）。
+  var repositoryExtensionsState: HarnessRepositoryTrustModel.State {
+    HarnessRepositoryTrustModel.state(target: catalog.repositoryTarget, config: configSnapshot)
+  }
+
+  var hasIncompleteCatalog: Bool {
+    catalog.runtime.userRuntimeIncomplete || catalog.runtime.repositoryRuntimeIncomplete
+  }
+
+  var availableRoles: [HarnessExtensionRuntimeRole] { catalog.runtime.roles }
 
   var displayText: String { displayPreview.text }
 

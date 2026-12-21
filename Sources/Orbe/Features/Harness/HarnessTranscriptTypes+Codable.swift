@@ -124,7 +124,7 @@ extension HarnessEntry: Codable {
   enum EntryCodingKeys: String, CodingKey {
     case type, text, id, title, kind, status, content, output
     case resumed, agent, version, role, roleSource, systemPromptDelivery, tools
-    case allowedSkills, allowedRoles, model, exited, items
+    case model, exited, items
     case fromKind, fromModel, toKind, toModel, recentTurnCount
     case changedFiles, totalChangedFileCount, resumableChildren, totalResumableChildCount
     case skill, args, child, childKind, group, assigned
@@ -133,7 +133,7 @@ extension HarnessEntry: Codable {
     case policy, requestedMode, appliedMode, appliesOnNextTurn
     case outcome, waits, reportedTo, held, cause, durationMs
     case trigger, reasonPoolLabel, reasonThresholdPercent, reasonResetAtMs, recoveredFromWait
-    case candidateRank, mode, fallbackExhausted, autoFallbackDisabled
+    case candidateRank, mode, fallbackExhausted, autoFallbackDisabled, excludedMCPServers
   }
 
   init(from decoder: Decoder) throws {
@@ -197,21 +197,24 @@ extension HarnessEntry: Codable {
   ) throws -> HarnessEntry? {
     switch type {
     case "connected":
-      return .connected(
-        HarnessConnectedEntry(
-          resumed: try c.decode(Bool.self, forKey: .resumed),
-          agent: try c.decode(String.self, forKey: .agent),
-          version: try c.decode(String.self, forKey: .version),
-          role: try c.decodeIfPresent(String.self, forKey: .role),
-          roleSource: try c.decodeIfPresent(HarnessRoleSource.self, forKey: .roleSource),
-          systemPromptDelivery: try c.decode(
-            HarnessSystemPromptDelivery.self, forKey: .systemPromptDelivery),
-          tools: try c.decode([String].self, forKey: .tools),
-          allowedSkills: try c.decodeIfPresent([String].self, forKey: .allowedSkills),
-          allowedRoles: try c.decodeIfPresent([String].self, forKey: .allowedRoles),
-          model: try c.decodeIfPresent(String.self, forKey: .model)
-        )
+      let entry = HarnessConnectedEntry(
+        resumed: try c.decode(Bool.self, forKey: .resumed),
+        agent: try c.decode(String.self, forKey: .agent),
+        version: try c.decode(String.self, forKey: .version),
+        role: try c.decodeIfPresent(String.self, forKey: .role),
+        roleSource: try c.decodeIfPresent(HarnessRoleSource.self, forKey: .roleSource),
+        systemPromptDelivery: try c.decode(
+          HarnessSystemPromptDelivery.self, forKey: .systemPromptDelivery),
+        tools: try c.decode([String].self, forKey: .tools),
+        model: try c.decodeIfPresent(String.self, forKey: .model),
+        excludedMCPServers: try c.decodeIfPresent(
+          [HarnessExcludedMCPServer].self, forKey: .excludedMCPServers) ?? []
       )
+      guard entry.excludedMCPServers.allSatisfy({ !$0.name.isEmpty }) else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .excludedMCPServers, in: c, debugDescription: "empty excluded MCP server name")
+      }
+      return .connected(entry)
     case "released":
       return .released(exited: try c.decode(Bool.self, forKey: .exited))
     case "delivered":

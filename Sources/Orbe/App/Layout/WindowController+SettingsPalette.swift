@@ -44,9 +44,9 @@ extension WindowController {
     wireSettingsPaletteCallbacks(p, workspace: openingWorkspace)
     model.settingsPalette = p
     model.overlay = .settingsPalette
+    p.startHarnessExtensionScan()
     p.focus()
     reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
-    p.startHarnessCatalogScan()
   }
 
   private func wireSettingsPaletteCallbacks(
@@ -155,8 +155,6 @@ extension WindowController {
         configStore: harnessRuntime.configStore,
         workspaceId: openingWorkspace.id,
         workspaceName: openingWorkspace.name,
-        workspaceRootPath: openingWorkspace.rootPath,
-        tabCwd: activeCwd,
         repositoryTarget: target,
         adapterResolver: harnessRuntime.adapterResolver,
         adapterCoordinator: harnessRuntime.adapterCoordinator,
@@ -164,18 +162,6 @@ extension WindowController {
           guard let self else { return .empty }
           return HarnessModelCatalog.resolveOptions(
             for: kind, hubRegistry: self.harnessRuntime.hubRegistry)
-        },
-        canInsertIntoComposer: { [weak self, weak openingWorkspace] in
-          guard let self, let openingWorkspace, self.current === openingWorkspace else {
-            return false
-          }
-          return self.canInsertIntoActiveHarnessComposer
-        },
-        insertIntoComposer: { [weak self, weak openingWorkspace] text in
-          guard let self, let openingWorkspace, self.current === openingWorkspace else {
-            return false
-          }
-          return self.insertIntoActiveHarnessComposer(text)
         },
         usageStore: harnessRuntime.usageStore,
         modelProbeStore: harnessRuntime.modelProbeStore,

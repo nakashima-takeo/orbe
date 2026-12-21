@@ -92,7 +92,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "iso-codex", source: .user), prompt: "c"))
+        identity: .init(name: "iso-codex", source: .user), instructions: "c"))
 
     let hub = try openHub(
       Support.makeOptions(

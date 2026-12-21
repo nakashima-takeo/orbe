@@ -13,11 +13,8 @@ extension HarnessHub {
         handleSlashModel(argument: slash.argument)
         return
       }
-      if HarnessCatalogIdentifier.isValidSkillName(slash.command),
-        case .available(let skill) = contextProvider.resolveSkill(
-          name: slash.command,
-          callerRole: nil
-        )
+      if HarnessIdentifier.isValidSkillName(slash.command),
+        case .available(let skill) = contextProvider.resolveSkill(name: slash.command)
       {
         let delivery = HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument)
         releaseRootRecoveryWaitForNewInput()

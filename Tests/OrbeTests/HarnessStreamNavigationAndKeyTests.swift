@@ -262,7 +262,7 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     provider.registerRole(
       HarnessRoleDefinition(
         identity: HarnessRoleIdentity(name: "worker", source: .user),
-        prompt: "work", allowedSkills: [], allowedRoles: []))
+        instructions: "work"))
     let hub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(cwd: TestScratch.caseDir.path, contextProvider: provider))

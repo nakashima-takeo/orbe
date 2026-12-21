@@ -40,8 +40,8 @@ struct HarnessAskUserInput: Equatable, Sendable {
   let questions: [HarnessUserQuestion]
 }
 
-/// 親セッションは 5 ツールを常時公開する。子セッションは役割の許可が空の `Skill` / `Agent` と、ネスト深さの上限に
-/// 達したセッションの `Agent` を登録しない（`ListModels` は `Agent` と常に対で公開する）。
+/// 親セッションは 5 ツールを常時公開する。子セッションはネスト深さの上限に達したセッションの `Agent` を登録しない
+/// （`ListModels` は `Agent` と常に対で公開する）。
 enum HarnessToolExposure {
   typealias SkillHandler = (HarnessSkillInput) async throws -> String
   typealias AgentHandler = (HarnessAgentInput) async throws -> String
@@ -57,7 +57,7 @@ enum HarnessToolExposure {
     askUser: AskUserHandler
   )
   case child(
-    skill: SkillHandler?,
+    skill: SkillHandler,
     agent: (AgentHandler, ListModelsHandler)?,
     askParent: AskParentHandler,
     askUser: AskUserHandler
@@ -78,6 +78,10 @@ struct HarnessMCPToolRegistry {
   }
 
   static let listModelsToolName = "ListModels"
+  /// 自前ツールの全種（公開の有無によらない）。
+  static let allToolNames: Set<String> = [
+    "Skill", "Agent", listModelsToolName, "AskParent", "AskUserQuestion",
+  ]
 
   let toolDefinitions: [HarnessJSONValue]
   let toolNames: [String]
@@ -85,7 +89,7 @@ struct HarnessMCPToolRegistry {
   let toolNameSet: Set<String>
   /// 専用の確定エントリを持ち、通常のツール履歴へ記録しないツール（`ListModels` は通常どおり記録する）。
   let transcriptExcludedToolNameSet: Set<String>
-  private let skill: HarnessToolExposure.SkillHandler?
+  private let skill: HarnessToolExposure.SkillHandler
   private let agent: HarnessToolExposure.AgentHandler?
   private let listModels: HarnessToolExposure.ListModelsHandler?
   private let askParent: HarnessToolExposure.AskParentHandler
@@ -107,12 +111,8 @@ struct HarnessMCPToolRegistry {
       self.askUser = askUser
     }
 
-    var defs: [HarnessJSONValue] = []
-    var names: [String] = []
-    if self.skill != nil {
-      defs.append(Self.skillDefinition)
-      names.append("Skill")
-    }
+    var defs: [HarnessJSONValue] = [Self.skillDefinition]
+    var names = ["Skill"]
     if self.agent != nil {
       defs.append(Self.agentDefinition)
       names.append("Agent")
@@ -166,11 +166,8 @@ struct HarnessMCPToolRegistry {
   ) throws -> Invocation {
     switch name {
     case "Skill":
-      guard let handler = skill else {
-        throw HarnessMCPValidationError(message: "未登録のツールです: \(name)")
-      }
       let input = try Self.validateSkill(arguments)
-      return { try await handler(input) }
+      return { [skill] in try await skill(input) }
     case "Agent":
       guard let handler = agent else {
         throw HarnessMCPValidationError(message: "未登録のツールです: \(name)")

@@ -94,6 +94,9 @@ extension HarnessHubRegistry {
     switch entry {
     case .starting(let current), .active(let current):
       hub = current
+      if closure != nil, !isShuttingDown {
+        hub.emitSessionEndIfNeeded(reason: .closed)
+      }
       hub.prepareShutdown()
       task = hub.startShutdownTask()
       entries[canonicalId] = .stopping(hub: hub, task: task)

@@ -1,5 +1,15 @@
 import Foundation
 
+enum HarnessTrustState: String, Equatable, Sendable {
+  case trusted
+  case untrusted
+}
+
+enum HarnessUntrustedReason: Equatable, Sendable {
+  case notRecorded
+  case digestChanged
+}
+
 enum HarnessSharedInstructionStatus: Equatable, Sendable {
   case skippedCliNative
   case repositoryUnresolved
@@ -10,7 +20,7 @@ enum HarnessSharedInstructionStatus: Equatable, Sendable {
     trustState: HarnessTrustState,
     untrustedReason: HarnessUntrustedReason?
   )
-  case invalid(diagnostic: HarnessCatalogDiagnostic)
+  case invalid(diagnostic: HarnessExtensionDiagnostic)
 
   var content: String? {
     if case .loaded(let content, _, _, _) = self { return content }
@@ -227,11 +237,7 @@ enum HarnessSharedInstructionLoader {
     case .failure(let diagnostic):
       return (.invalid(diagnostic: diagnostic), false)
     case .success(let content):
-      let recorded = config.trustedDigest(
-        scope: target.scope,
-        kind: .instructionFile,
-        name: file.rawValue
-      )
+      let recorded = config.trustedSharedInstructionDigest(scope: target.scope, file: file)
       if recorded == readResult.digestSHA256 {
         return (
           .loaded(

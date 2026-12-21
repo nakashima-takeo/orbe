@@ -42,7 +42,7 @@ extension HarnessEngineTests {
         permLogPath: childPermLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "w", source: .user), prompt: "w"))
+    provider.registerRole(.init(identity: .init(name: "w", source: .user), instructions: "w"))
 
     let convId = UUID().uuidString
     var fatalReason: String?
@@ -156,7 +156,7 @@ extension HarnessEngineTests {
         emptyOptionsModes: ["agent-full-access"], modeLogPath: childLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "w", source: .user), prompt: "w"))
+    provider.registerRole(.init(identity: .init(name: "w", source: .user), instructions: "w"))
 
     var fatalReason: String?
     let hub = try openHub(

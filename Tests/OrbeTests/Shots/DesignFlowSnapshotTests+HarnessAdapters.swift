@@ -198,7 +198,7 @@ extension DesignFlowSnapshotTests {
     let repoTarget = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
     let context = HarnessSettingsContext(
       configStore: configStore, workspaceId: UUID(), workspaceName: "orbe-dev",
-      workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
+      repositoryTarget: repoTarget,
       adapterResolver: resolver, adapterCoordinator: coordinator)
     let palette = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),

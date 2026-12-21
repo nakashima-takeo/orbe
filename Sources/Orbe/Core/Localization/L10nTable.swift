@@ -8,8 +8,9 @@ import Foundation
 /// `L10nTable+PullRequest.swift`＋`L10nTable+SourceControl.swift`＋`L10nTable+ItemList.swift`＋
 /// `L10nTable+Explorer.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Diff.swift`＋
 /// `L10nTable+Harness.swift`＋`L10nTable+HarnessInteraction.swift`＋`L10nTable+HarnessSettings.swift`＋
-/// `L10nTable+HarnessCatalog.swift`＋`L10nTable+HarnessAdapters.swift`＋
-/// `L10nTable+HarnessAdapterErrors.swift`＋`L10nTable+HarnessFallbackRecovery.swift`）を `table` が結合する。
+/// `L10nTable+HarnessAdapters.swift`＋
+/// `L10nTable+HarnessAdapterErrors.swift`＋`L10nTable+HarnessFallbackRecovery.swift`＋
+/// `L10nTable+HarnessExtensions.swift`）を `table` が結合する。
 enum L10n {
   static let table: [L10nKey: (ja: String, en: String)] =
     baseTable
@@ -31,10 +32,10 @@ enum L10n {
     .merging(harnessTable) { a, _ in a }
     .merging(harnessInteractionTable) { a, _ in a }
     .merging(harnessSettingsTable) { a, _ in a }
-    .merging(harnessCatalogSettingsTable) { a, _ in a }
     .merging(harnessAdaptersTable) { a, _ in a }
     .merging(harnessAdapterErrorsTable) { a, _ in a }
     .merging(harnessFallbackRecoveryTable) { a, _ in a }
+    .merging(harnessExtensionsTable) { a, _ in a }
 
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
     // MARK: Menu
