@@ -87,10 +87,9 @@ private struct Builder {
     !blocksAllModels && !blocksOtherCLI(kind)
   }
 
-  private func headerFetchAction(
+  private func structuralFetchAction(
     for entry: HarnessModelCatalogEntry
   ) -> HarnessModelPopoverSection.HeaderFetchAction? {
-    guard !input.isSubmitting else { return nil }
     if entry.isUncachedAvailable { return .fetch }
     if entry.optionSource == .cached && entry.isAdapterAvailable && !entry.isCurrentRoot
       && !(entry.kind == .agy && entry.hasAuthoritativeCache)
@@ -98,6 +97,12 @@ private struct Builder {
       return .refetch
     }
     return nil
+  }
+
+  private func headerFetchAction(
+    for entry: HarnessModelCatalogEntry
+  ) -> HarnessModelPopoverSection.HeaderFetchAction? {
+    input.isSubmitting ? nil : structuralFetchAction(for: entry)
   }
 
   func section(for entry: HarnessModelCatalogEntry) -> HarnessModelPopoverSection? {
@@ -126,7 +131,8 @@ private struct Builder {
         splitsPools: kind == .agy && activePools.count >= 2, headerPool: primaryPool,
         reservedText: l10n.string(.harnessUsageReservedInline))
       let lines = optionLines(entry, layout: layout)
-      let failures = lines.isEmpty ? [] : failureRows(kind)
+      let failures =
+        !lines.isEmpty && structuralFetchAction(for: entry) != nil ? failureRows(kind) : []
       if layout.splitsPools, !lines.isEmpty {
         headerPool = nil
         groups = layout.groups(kind, lines: lines, pools: activePools, tail: failures)
@@ -189,7 +195,6 @@ private struct Builder {
       rows.append(layout.line(spec, enabled: enabled).row)
     }
     let defaultLabel = l10n.string(.harnessModelPopoverDefaultModel)
-    var appendedFailures = false
     if query.listsWholeSection(kind) || matches(kind, defaultLabel) {
       let isCurrent = isDraftCurrent && state.currentModel == nil
       rows.append(
@@ -200,15 +205,13 @@ private struct Builder {
           action: isCurrent
             ? .closeCurrent : .select(.init(kind: kind, model: .cliDefault)),
           isEnabled: enabled, isAutoSelectable: true))
-      rows += failureRows(kind)
-      appendedFailures = true
     }
     if query.scopedKind == kind, !query.rawTerm.isEmpty,
       HarnessCatalogIdentifier.isValidModelName(query.rawTerm)
     {
       rows.append(customRow(kind: kind, modelId: query.rawTerm, autoSelectable: true))
     }
-    if !appendedFailures, !rows.isEmpty {
+    if !rows.isEmpty {
       rows += failureRows(kind)
     }
     return rows
