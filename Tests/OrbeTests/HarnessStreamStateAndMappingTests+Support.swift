@@ -10,13 +10,11 @@ extension HarnessStreamStateAndMappingTests {
     seq: Int,
     parentId: String?,
     role: String? = nil,
-    state: HarnessSessionState = .idle,
-    isConnected: Bool = true
+    state: HarnessSessionState = .idle
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: seq, kind: .claude, parentId: parentId, role: role,
-      roleSource: role == nil ? nil : .user, model: "claude-opus-4-6", state: state,
-      isConnected: isConnected)
+      roleSource: role == nil ? nil : .user, model: "claude-opus-4-6", state: state)
   }
 
   func makeMapperContext(

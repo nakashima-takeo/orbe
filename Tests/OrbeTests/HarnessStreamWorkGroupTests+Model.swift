@@ -113,7 +113,7 @@ extension HarnessStreamWorkGroupTests {
   func testPendingEmptyFlipSyncsTurnSpineWithoutRebuildingDisplayedItems() {
     let idleSession = HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-      model: "claude-opus-4-6", state: .idle, isConnected: true)
+      model: "claude-opus-4-6", state: .idle)
     let entries: [HarnessEntry] = [
       human("1 ターン目"), .message(text: "回答"), human("2 ターン目"),
     ]
@@ -325,7 +325,7 @@ extension HarnessStreamWorkGroupTests {
   private func session() -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-      model: "claude-opus-4-6", state: .working, isConnected: true)
+      model: "claude-opus-4-6", state: .working)
   }
 
   @discardableResult

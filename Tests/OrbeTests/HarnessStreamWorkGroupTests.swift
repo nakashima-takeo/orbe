@@ -270,13 +270,13 @@ extension HarnessStreamWorkGroupTests {
       sessionsById: [
         "s1": HarnessStreamSessionSummary(
           id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-          model: "claude-opus-4-6", state: .working, isConnected: true),
+          model: "claude-opus-4-6", state: .working),
         "s2": HarnessStreamSessionSummary(
           id: "s2", seq: 2, kind: .agy, parentId: "s1", role: "plan", roleSource: .repository,
-          model: "gemini-3-pro", state: .done, isConnected: false),
+          model: "gemini-3-pro", state: .done),
         "s3": HarnessStreamSessionSummary(
           id: "s3", seq: 3, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
-          model: "gpt-5.4-codex", state: .done, isConnected: false),
+          model: "gpt-5.4-codex", state: .done),
       ],
       activeGroups: [],
       markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },

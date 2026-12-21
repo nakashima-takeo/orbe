@@ -11,7 +11,7 @@ extension DesignSceneFixtures {
         harnessLiveSession("s1", seq: 1, state: .working),
         harnessLiveSession(
           "s2", seq: 2, kind: .codex, parentId: "s1", role: "reviewer", model: "gpt-5.4-codex",
-          state: .done, isConnected: false),
+          state: .done),
       ],
       entriesBySession: [
         "s1": harnessWorkGroupEntries(runningTurn: harnessWorkGroupRunningSteps())

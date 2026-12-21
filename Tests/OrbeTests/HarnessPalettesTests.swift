@@ -153,20 +153,20 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
   func testSessionsPaletteDfsPreorderSiblingSeqOrphansDepthClampAnchorAndSelection() {
     func summary(
       _ id: String, seq: Int, parent: String?, role: String? = nil,
-      state: HarnessSessionState = .idle, connected: Bool = true
+      state: HarnessSessionState = .idle
     ) -> HarnessStreamSessionSummary {
       HarnessStreamSessionSummary(
         id: id, seq: seq, kind: .claude, parentId: parent, role: role, roleSource: .user,
-        model: "m", state: state, isConnected: connected)
+        model: "m", state: state)
     }
     let sessions = [
       summary("s8", seq: 8, parent: "missing"),
-      summary("s3", seq: 3, parent: "s1", role: "review", state: .connecting, connected: false),
+      summary("s3", seq: 3, parent: "s1", role: "review", state: .connecting),
       summary("s6", seq: 6, parent: "s5", role: "leaf-3"),
       summary("s1", seq: 1, parent: nil),
       summary("s7", seq: 7, parent: "s6", role: "leaf-4"),
       summary("s10", seq: 10, parent: "s7"),
-      summary("s4", seq: 4, parent: "missing", state: .done, connected: false),
+      summary("s4", seq: 4, parent: "missing", state: .done),
       summary("s2", seq: 2, parent: "s1", role: "plan"),
       summary("s5", seq: 5, parent: "s2", role: "impl"),
     ]
@@ -214,7 +214,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     ) -> HarnessStreamSessionSummary {
       HarnessStreamSessionSummary(
         id: id, seq: seq, kind: .claude, parentId: parent, role: role, roleSource: .user,
-        model: "claude-opus-4-7", state: .idle, isConnected: false)
+        model: "claude-opus-4-7", state: .idle)
     }
     let sessions = [
       summary("s1", seq: 1, parent: nil, role: "plan"),

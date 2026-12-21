@@ -129,6 +129,43 @@ extension HarnessStreamNavigationAndKeyTests {
       crumbs: crumbs, width: narrowWidth, id: "s12", expectedTarget: "s12")
   }
 
+  /// 中間祖先ホバーは役割名と識別用 ID の 0pt 境界跨ぎで enter/exit が逆転しても消灯せず、
+  /// 対象自身の離脱や別ノード移動でも一貫したホバー対象を保つ。
+  func testBreadcrumbAncestorHoverSurvivesZeroPointBoundaryCrossing() {
+    var current: HarnessBreadcrumbBar.AncestorHoverTarget?
+
+    current = HarnessBreadcrumbBar.updatedAncestorHover(
+      current: current, target: .label("s12"), isHovered: true)
+    XCTAssertEqual(current?.crumbId, "s12")
+
+    // label → disambiguationId への 0pt 境界跨ぎ（enter 先行 → 旧パーツ exit 後着）でも消灯しない。
+    current = HarnessBreadcrumbBar.updatedAncestorHover(
+      current: current, target: .disambiguationId("s12"), isHovered: true)
+    current = HarnessBreadcrumbBar.updatedAncestorHover(
+      current: current, target: .label("s12"), isHovered: false)
+    XCTAssertEqual(current, .disambiguationId("s12"))
+    XCTAssertEqual(current?.crumbId, "s12")
+
+    // 逆向き（disambiguationId → label）の逆転でも消灯しない。
+    current = HarnessBreadcrumbBar.updatedAncestorHover(
+      current: current, target: .label("s12"), isHovered: true)
+    current = HarnessBreadcrumbBar.updatedAncestorHover(
+      current: current, target: .disambiguationId("s12"), isHovered: false)
+    XCTAssertEqual(current, .label("s12"))
+
+    // 別祖先へ移った直後に旧祖先の exit が届いても新祖先のホバーを消さない。
+    current = HarnessBreadcrumbBar.updatedAncestorHover(
+      current: current, target: .label("s13"), isHovered: true)
+    current = HarnessBreadcrumbBar.updatedAncestorHover(
+      current: current, target: .label("s12"), isHovered: false)
+    XCTAssertEqual(current, .label("s13"))
+
+    // 現在ホバー中パーツ自身の exit で消灯する。
+    current = HarnessBreadcrumbBar.updatedAncestorHover(
+      current: current, target: .label("s13"), isHovered: false)
+    XCTAssertNil(current)
+  }
+
   private func disambiguationSession(
     _ id: String,
     seq: Int,
@@ -139,7 +176,7 @@ extension HarnessStreamNavigationAndKeyTests {
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: seq, kind: kind, parentId: parentId, role: role, roleSource: nil,
-      model: model, state: .idle, isConnected: false)
+      model: model, state: .idle)
   }
 
   private func assertCollapsedHiddenMenuTitles(_ crumbs: [HarnessBreadcrumbCrumb]) throws {

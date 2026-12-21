@@ -109,7 +109,7 @@ final class HarnessTurnSpineTests: OrbeTestCase {
       live: .init(
         isLive: false, sessionId: "s2",
         sessions: [
-          session("s2", parent: "s1", kind: .codex, model: nil, state: .done, isConnected: false)
+          session("s2", parent: "s1", kind: .codex, model: nil, state: .done)
         ],
         inquiries: [], hasPendingItems: false))
     XCTAssertEqual(
@@ -239,17 +239,17 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     XCTAssertEqual(status(connecting, []), .running(.running), "未完了ターンの接続中は稼働中")
     let failed = base + [.outcome(.failed(reason: "x", waits: []))]
     var idle = sessions
-    idle[0] = session("s1", state: .idle, isConnected: false)
+    idle[0] = session("s1", state: .idle)
     XCTAssertEqual(status(idle, [], entries: failed), .failed)
-    XCTAssertEqual(status(idle, []), .normal, "未接続の .idle は稼働表示にしない")
+    XCTAssertEqual(status(idle, []), .normal, ".idle は稼働表示にしない")
     var done = sessions
-    done[0] = session("s1", state: .done, isConnected: false)
-    XCTAssertEqual(status(done, []), .normal, "未接続の .done は稼働表示にしない")
+    done[0] = session("s1", state: .done)
+    XCTAssertEqual(status(done, []), .normal, ".done は稼働表示にしない")
     var recovering = sessions
-    recovering[0] = session("s1", state: .waitingRecovery, isConnected: false)
+    recovering[0] = session("s1", state: .waitingRecovery)
     XCTAssertEqual(
       status(recovering, []), .running(.waitingRecovery),
-      "回復待ちは未接続でも稼働系（回復待ち）として表示する")
+      ".waitingRecovery は稼働系（回復待ち）として表示する")
   }
 }
 
@@ -294,11 +294,11 @@ extension HarnessTurnSpineTests {
 
   func session(
     _ id: String, parent: String? = nil, kind: HarnessAgentKind = .claude,
-    model: String? = "claude-opus-4-6", state: HarnessSessionState, isConnected: Bool = true
+    model: String? = "claude-opus-4-6", state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: Int(id.dropFirst()) ?? 1, kind: kind, parentId: parent, role: nil,
-      roleSource: nil, model: model, state: state, isConnected: isConnected)
+      roleSource: nil, model: model, state: state)
   }
 
   func tool(

@@ -75,7 +75,6 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
   let roleSource: HarnessRoleSource?
   let model: String?
   let state: HarnessSessionState
-  let isConnected: Bool
   /// 回復待ちの写し（待っていなければ `nil`）。
   let recoveryWait: HarnessRecoveryWaitSnapshot?
 
@@ -90,7 +89,6 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     roleSource: HarnessRoleSource?,
     model: String?,
     state: HarnessSessionState,
-    isConnected: Bool,
     recoveryWait: HarnessRecoveryWaitSnapshot? = nil
   ) {
     self.id = id
@@ -101,7 +99,6 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     self.roleSource = roleSource
     self.model = HarnessTextSanitizer.sanitizeOptionalTitle(model)
     self.state = state
-    self.isConnected = isConnected
     self.recoveryWait = recoveryWait
   }
 
@@ -115,7 +112,6 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       roleSource: snapshot.roleSource,
       model: snapshot.model,
       state: snapshot.state,
-      isConnected: snapshot.isConnected,
       recoveryWait: snapshot.recoveryWait
     )
   }
@@ -129,8 +125,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       role: saved.role,
       roleSource: saved.roleSource,
       model: saved.model,
-      state: .idle,
-      isConnected: false
+      state: .idle
     )
   }
 
@@ -143,8 +138,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       role: frozen.role,
       roleSource: frozen.roleSource,
       model: frozen.model,
-      state: .idle,
-      isConnected: false
+      state: .idle
     )
   }
 }
@@ -325,7 +319,7 @@ struct HarnessLiveSessionRef: Identifiable, Equatable, Sendable {
 
   init(_ session: HarnessStreamSessionSummary) {
     self.id = session.id
-    self.isRoot = session.parentId == nil
+    self.isRoot = session.isRoot
     self.role = session.role
   }
 }

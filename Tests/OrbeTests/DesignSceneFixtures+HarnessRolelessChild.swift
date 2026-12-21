@@ -16,7 +16,7 @@ extension DesignSceneFixtures {
         "s3", seq: 3, kind: .codex, parentId: "s1", model: "gpt-5.4", state: childState),
       harnessLiveSession(
         "s4", seq: 4, kind: .agy, parentId: "s1", role: "reviewer", model: "claude-opus-5-5",
-        state: .done, isConnected: false),
+        state: .done),
       harnessLiveSession(
         "s5", seq: 5, parentId: "s3", role: "explorer", model: "claude-opus-4-7",
         state: .waitingChild),

@@ -25,18 +25,18 @@ extension HarnessStreamStateAndMappingTests {
     let dirty = HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
       model: "\u{1B}[31mclaude\u{202E}\nopus\u{E0041}\u{1B}[0m",
-      state: .working, isConnected: true)
+      state: .working)
     XCTAssertEqual(dirty.model, "claude opus")
 
     let blankOnly = HarnessStreamSessionSummary(
       id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
       model: " \u{202E}\u{001B}[31m\n\u{0007}\u{E0041} ",
-      state: .idle, isConnected: true)
+      state: .idle)
     XCTAssertNil(blankOnly.model, "制御文字・Bidi・空白のみのモデル名は nil へ正規化する")
 
     let emptyModel = HarnessStreamSessionSummary(
       id: "s3", seq: 3, kind: .agy, parentId: "s1", role: "rev", roleSource: .user,
-      model: "", state: .idle, isConnected: true)
+      model: "", state: .idle)
     XCTAssertNil(emptyModel.model)
 
     let model = HarnessStreamModel.preview(

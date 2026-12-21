@@ -38,7 +38,7 @@ extension HarnessStreamNavigationAndKeyTests {
     ) -> HarnessStreamSessionSummary {
       HarnessStreamSessionSummary(
         id: id, seq: seq, kind: .claude, parentId: parentId, role: role, roleSource: nil,
-        model: model, state: .idle, isConnected: false)
+        model: model, state: .idle)
     }
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),

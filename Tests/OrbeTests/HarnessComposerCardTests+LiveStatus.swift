@@ -140,10 +140,10 @@ extension HarnessComposerCardTests {
   private func assertComposerLiveStatusVisibilityContract() {
     let workingRoot = HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-      model: "claude-opus-4-6", state: .working, isConnected: true)
+      model: "claude-opus-4-6", state: .working)
     let idleChild = HarnessStreamSessionSummary(
       id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
-      model: "gpt-5.4", state: .done, isConnected: false)
+      model: "gpt-5.4", state: .done)
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [workingRoot, idleChild],
       entriesBySession: ["s1": [], "s2": []])
@@ -226,7 +226,7 @@ extension HarnessComposerCardTests {
       screenMode: .stream(banner: nil),
       sessions: [
         Self.summary(id: "s1", kind: .claude, state: .working),
-        Self.summary(id: "s2", kind: .codex, role: "reviewer", state: .done, isConnected: false),
+        Self.summary(id: "s2", kind: .codex, role: "reviewer", state: .done),
       ],
       entriesBySession: ["s1": [], "s2": []],
       previewNow: Date(timeIntervalSince1970: 1_700_000_042))
@@ -305,14 +305,13 @@ extension HarnessComposerCardTests {
     id: String,
     kind: HarnessAgentKind,
     role: String? = nil,
-    state: HarnessSessionState,
-    isConnected: Bool = true
+    state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: Int(id.dropFirst()) ?? 1, kind: kind, parentId: role == nil ? nil : "s1",
       role: role, roleSource: role == nil ? nil : .user,
       model: kind == .claude ? "claude-opus-4-6" : "gpt-5.4",
-      state: state, isConnected: isConnected)
+      state: state)
   }
 
   /// 初回接続時に起動時フォールバックで退避先が決まったとき、ツールバーのモデル表示が退避先

@@ -11,9 +11,9 @@ extension HarnessStreamStateAndMappingTests {
   func testEntryMapperCoversAll25CommittedAnd3PendingTypesWithNoiseSuppression() throws {
     let context = makeMapperContext(
       sessions: [
-        makeSummary(id: "s1", seq: 1, parentId: nil, state: .working, isConnected: true),
+        makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
         makeSummary(
-          id: "s2", seq: 2, parentId: "s1", role: "worker", state: .done, isConnected: false),
+          id: "s2", seq: 2, parentId: "s1", role: "worker", state: .done),
       ]
     )
 
@@ -50,11 +50,11 @@ extension HarnessStreamStateAndMappingTests {
     // 2. 既知セッション照合時のみ openSessionId が付き、要素単位で作業サマリと構造行へ分類される。
     let context = makeMapperContext(
       sessions: [
-        makeSummary(id: "s1", seq: 1, parentId: nil, state: .working, isConnected: true),
+        makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
         makeSummary(
-          id: "s2", seq: 2, parentId: "s1", role: "plan", state: .done, isConnected: false),
+          id: "s2", seq: 2, parentId: "s1", role: "plan", state: .done),
         makeSummary(
-          id: "s3", seq: 3, parentId: "s1", role: "impl", state: .waitingParent, isConnected: true),
+          id: "s3", seq: 3, parentId: "s1", role: "impl", state: .waitingParent),
       ])
     let delivered: [HarnessEntry] = [
       .delivered(items: [

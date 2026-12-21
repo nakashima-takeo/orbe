@@ -16,7 +16,6 @@ extension HarnessStreamStateAndMappingTests {
     HarnessStreamSessionSummary(
       id: id, seq: seq, kind: .codex, parentId: parentId, role: role,
       roleSource: role == nil ? nil : .user, model: "gpt-5.4", state: .waitingRecovery,
-      isConnected: parentId == nil,
       recoveryWait: HarnessRecoveryWaitSnapshot(
         earliestRecoveryAt: inMinutes.map {
           Self.bannerNow.addingTimeInterval(TimeInterval($0 * 60))

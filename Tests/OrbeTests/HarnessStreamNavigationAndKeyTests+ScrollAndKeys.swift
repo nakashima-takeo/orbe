@@ -15,10 +15,10 @@ extension HarnessStreamNavigationAndKeyTests {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .working, isConnected: true),
+        model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
-        model: "gpt-5.4-codex", state: .idle, isConnected: true),
+        model: "gpt-5.4-codex", state: .idle),
     ]
     let entries: [HarnessEntry] = [
       .delivered(items: [HarnessDeliveredItem(kind: .human, summary: "t0", shown: "質問0")]),
@@ -136,7 +136,7 @@ extension HarnessStreamNavigationAndKeyTests {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .working, isConnected: true)
+        model: "claude-opus-4-6", state: .working)
     ]
     let initialEntries = makeScrollBoundaryEntries(messageCount: 16)
     let model = HarnessStreamModel.preview(
@@ -246,7 +246,7 @@ extension HarnessStreamNavigationAndKeyTests {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .working, isConnected: true)
+        model: "claude-opus-4-6", state: .working)
     ]
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: sessions,

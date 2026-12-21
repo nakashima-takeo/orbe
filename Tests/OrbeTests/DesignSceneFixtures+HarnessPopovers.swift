@@ -165,7 +165,7 @@ extension DesignSceneFixtures {
       sessions.append(
         HarnessStreamSessionSummary(
           id: "s7", seq: 7, kind: .agy, parentId: "s1", role: "reviewer", roleSource: .user,
-          model: nil, state: .idle, isConnected: false))
+          model: nil, state: .idle))
     }
     return HarnessSessionsPaletteModel(
       workspaceId: UUID(), tabId: 1,
@@ -294,10 +294,10 @@ extension DesignSceneFixtures {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-7", state: hasRunningTurn ? .working : .idle, isConnected: true),
+        model: "claude-opus-4-7", state: hasRunningTurn ? .working : .idle),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "reviewer", roleSource: nil,
-        model: "gpt-5.4", state: .working, isConnected: true),
+        model: "gpt-5.4", state: .working),
     ]
     let entries: [String: [HarnessEntry]] = [
       "s1": [
@@ -333,10 +333,10 @@ extension DesignSceneFixtures {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
-        model: "gpt-5.4", state: .idle, isConnected: true),
+        model: "gpt-5.4", state: .idle),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "reviewer", roleSource: nil,
-        model: "claude-sonnet-4-6", state: .idle, isConnected: false),
+        model: "claude-sonnet-4-6", state: .idle),
     ]
     let handoff = HarnessParentHandoffEntry(
       fromKind: .claude, fromModel: "claude-opus-4-7", toKind: .codex, toModel: "gpt-5.4",

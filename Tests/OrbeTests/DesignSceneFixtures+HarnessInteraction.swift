@@ -153,7 +153,7 @@ extension DesignSceneFixtures {
     let sessions: [HarnessStreamSessionSummary] = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
-        model: "gpt-5.4", state: .working, isConnected: true)
+        model: "gpt-5.4", state: .working)
     ]
     let entriesBySession: [String: [HarnessEntry]] = [
       "s1": [

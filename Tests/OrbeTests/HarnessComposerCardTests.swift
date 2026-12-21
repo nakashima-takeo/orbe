@@ -243,7 +243,7 @@ final class HarnessComposerCardTests: OrbeTestCase {
       Self.rootSession(state: .working),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
-        model: "gpt-5.4", state: .done, isConnected: false),
+        model: "gpt-5.4", state: .done),
     ]
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: sessions, inspectedSessionId: "s2")
@@ -308,7 +308,7 @@ final class HarnessComposerCardTests: OrbeTestCase {
   private static func rootSession(state: HarnessSessionState) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-      model: "claude-opus-4-6", state: state, isConnected: true)
+      model: "claude-opus-4-6", state: state)
   }
 
   static func liveModel() -> HarnessStreamModel {

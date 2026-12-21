@@ -39,13 +39,11 @@ extension DesignSceneFixtures {
     parentId: String? = nil,
     role: String? = nil,
     model: String = "claude-opus-4-6",
-    state: HarnessSessionState,
-    isConnected: Bool = true
+    state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: seq, kind: kind, parentId: parentId, role: role,
-      roleSource: role == nil ? nil : .user, model: model, state: state,
-      isConnected: isConnected)
+      roleSource: role == nil ? nil : .user, model: model, state: state)
   }
 
   static let harnessSampleQueuedInputs = [
@@ -157,7 +155,7 @@ extension DesignSceneFixtures {
           state: .waitingChild),
         harnessLiveSession(
           "s3", seq: 3, kind: .codex, parentId: "s2", role: "spec-check",
-          model: "gpt-5.4-codex", state: .cancelled, isConnected: false),
+          model: "gpt-5.4-codex", state: .cancelled),
       ],
       entriesBySession: ["s1": harnessLiveConversationEntries(), "s3": entries],
       inspectedSessionId: "s3",

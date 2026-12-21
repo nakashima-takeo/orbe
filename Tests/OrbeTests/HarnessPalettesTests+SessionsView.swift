@@ -24,16 +24,16 @@ extension HarnessPalettesTests {
         "s1", seq: 1, parent: nil, kind: .claude, model: "claude-opus-4-7", state: .working),
       viewSummary(
         "s2", seq: 2, parent: "s1", role: "reviewer", kind: .codex, model: "codex-gpt-5.4",
-        state: .idle, connected: false),
+        state: .idle),
       viewSummary(
         "s3", seq: 3, parent: "s1", role: "reviewer", kind: .agy, model: nil,
-        state: .done, connected: false),
+        state: .done),
       viewSummary(
         "s4", seq: 4, parent: "s1", role: "plan", kind: .claude, model: "claude-sonnet-4-6",
         state: .working),
       viewSummary(
         "s5", seq: 5, parent: "s1", role: nil, kind: .agy, model: nil,
-        state: .idle, connected: false),
+        state: .idle),
     ]
     let inquiries = ["q1", "q2"].map { id in
       HarnessInquiry(
@@ -150,12 +150,11 @@ extension HarnessPalettesTests {
     role: String? = nil,
     kind: HarnessAgentKind = .claude,
     model: String? = "claude-opus-4-7",
-    state: HarnessSessionState = .idle,
-    connected: Bool = true
+    state: HarnessSessionState = .idle
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: seq, kind: kind, parentId: parent, role: role, roleSource: .user,
-      model: model, state: state, isConnected: connected)
+      model: model, state: state)
   }
 
   private func renderSessionsCard(

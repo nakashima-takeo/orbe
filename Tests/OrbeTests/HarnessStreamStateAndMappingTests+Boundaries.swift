@@ -291,7 +291,7 @@ extension HarnessStreamStateAndMappingTests {
   /// `.roleSkillUnavailable` 分類・`current == nil` `.fallback`・英語単複 5 キーの境界を守る。
   func testRoleSkillFallbackAndEnglishPlurals() throws {
     let ctx = makeMapperContext(sessions: [
-      makeSummary(id: "s1", seq: 1, parentId: nil, state: .working, isConnected: true)
+      makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)
     ])
 
     // 1. .roleSkillUnavailable はスキル利用不可、.roleUnavailable は役割利用不可、fallback current:nil は矢印なし。

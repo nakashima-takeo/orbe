@@ -10,7 +10,30 @@ struct HarnessBreadcrumbBar: View {
 
   @Environment(\.localization) private var localization
   @Environment(\.chromeFontResolver) private var fontResolver
-  @State private var hoveredAncestorId: String?
+  @State private var hoveredAncestor: AncestorHoverTarget?
+
+  /// 中間祖先ノード内のホバー対象パーツ（役割名と識別用 ID の 0pt 境界跨ぎでの enter/exit 逆転を吸収する）。
+  enum AncestorHoverTarget: Hashable {
+    case label(String)
+    case disambiguationId(String)
+
+    var crumbId: String {
+      switch self {
+      case .label(let id), .disambiguationId(let id): id
+      }
+    }
+  }
+
+  static func updatedAncestorHover(
+    current: AncestorHoverTarget?,
+    target: AncestorHoverTarget,
+    isHovered: Bool
+  ) -> AncestorHoverTarget? {
+    if isHovered {
+      return target
+    }
+    return current == target ? nil : current
+  }
 
   /// 途中の祖先を畳んだ並び。畳めるのは 4 ノード以上のときだけ。
   struct Collapsed: Equatable {
@@ -54,6 +77,9 @@ struct HarnessBreadcrumbBar: View {
         Rectangle()
           .fill(Color.theme.surface1)
           .frame(height: Theme.Stroke.hairline)
+      }
+      .onChange(of: crumbs) { _, _ in
+        hoveredAncestor = nil
       }
   }
 
@@ -106,24 +132,11 @@ struct HarnessBreadcrumbBar: View {
             disambiguationIdText(disambiguationId, isHovered: false)
           }
         case .node(let crumb) where index == 0:
-          HarnessBreadcrumbBackButton(crumb: crumb, onSelect: onSelectSession)
+          HarnessBreadcrumbBackButton(crumb: crumb, onSelect: selectSession)
         case .node(let crumb):
-          let isHovered = hoveredAncestorId == crumb.id
-          HarnessBreadcrumbAncestorButton(
-            crumb: crumb,
-            isHovered: isHovered,
-            onHoverChange: { setAncestorHover(crumb.id, isHovered: $0) },
-            onSelect: onSelectSession
-          )
-          if let disambiguationId = crumb.disambiguationId {
-            disambiguationIdText(disambiguationId, isHovered: isHovered)
-              .padding(.vertical, Theme.Space.hair)
-              .contentShape(Rectangle())
-              .onHover { setAncestorHover(crumb.id, isHovered: $0) }
-              .onTapGesture { onSelectSession(crumb.targetSessionId) }
-          }
+          ancestorChildren(crumb)
         case .hidden(let hidden):
-          HarnessBreadcrumbHiddenMenu(crumbs: hidden, onSelect: onSelectSession)
+          HarnessBreadcrumbHiddenMenu(crumbs: hidden, onSelect: selectSession)
         }
       }
       Spacer(minLength: modelPair == nil ? 0 : Theme.Space.step)
@@ -160,6 +173,25 @@ struct HarnessBreadcrumbBar: View {
     }
   }
 
+  /// 中間祖先の役割名ボタンと識別用 ID を入れ子 `HStack` にせずフラット 1 層へ展開する。
+  @ViewBuilder
+  private func ancestorChildren(_ crumb: HarnessBreadcrumbCrumb) -> some View {
+    let isHovered = hoveredAncestor?.crumbId == crumb.id
+    HarnessBreadcrumbAncestorButton(
+      crumb: crumb,
+      isHovered: isHovered,
+      onHoverChange: { setAncestorHover(.label(crumb.id), isHovered: $0) },
+      onSelect: selectSession
+    )
+    if let disambiguationId = crumb.disambiguationId {
+      disambiguationIdText(disambiguationId, isHovered: isHovered)
+        .padding(.vertical, Theme.Space.hair)
+        .contentShape(Rectangle())
+        .onHover { setAncestorHover(.disambiguationId(crumb.id), isHovered: $0) }
+        .onTapGesture { selectSession(crumb.targetSessionId) }
+    }
+  }
+
   private func disambiguationIdText(_ id: String, isHovered: Bool) -> some View {
     Text(verbatim: id)
       .font(Font.theme.harnessMeta)
@@ -169,12 +201,14 @@ struct HarnessBreadcrumbBar: View {
       .padding(.leading, Theme.Space.tick)
   }
 
-  private func setAncestorHover(_ id: String, isHovered: Bool) {
-    if isHovered {
-      hoveredAncestorId = id
-    } else if hoveredAncestorId == id {
-      hoveredAncestorId = nil
-    }
+  private func setAncestorHover(_ target: AncestorHoverTarget, isHovered: Bool) {
+    hoveredAncestor = Self.updatedAncestorHover(
+      current: hoveredAncestor, target: target, isHovered: isHovered)
+  }
+
+  private func selectSession(_ targetSessionId: String?) {
+    hoveredAncestor = nil
+    onSelectSession(targetSessionId)
   }
 }
 

@@ -277,13 +277,13 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .working, isConnected: true),
+        model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "plan", roleSource: .repository,
-        model: "gpt-5.4-codex", state: .working, isConnected: true),
+        model: "gpt-5.4-codex", state: .working),
       HarnessStreamSessionSummary(
         id: "s6", seq: 3, kind: .agy, parentId: "s2", role: "spec-check", roleSource: .user,
-        model: "gemini-3-pro", state: .done, isConnected: false),
+        model: "gemini-3-pro", state: .done),
     ]
     let rootEntries: [HarnessEntry] = [
       .delivered(items: [HarnessDeliveredItem(kind: .fromParent, summary: "非起点", shown: "x")]),

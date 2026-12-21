@@ -25,7 +25,7 @@ extension HarnessLiveStateTests {
     let s3Done = makeSummary(id: "s3", seq: 3, parentId: "s1", role: "tester", state: .done)
     let s4Working = makeSummary(id: "s4", seq: 4, parentId: "s1", role: "coder", state: .working)
     let s5Connecting = makeSummary(
-      id: "s5", seq: 5, parentId: "s1", role: "rev", state: .connecting, isConnected: false)
+      id: "s5", seq: 5, parentId: "s1", role: "rev", state: .connecting)
 
     let nonLive = HarnessStreamLiveActivity.derive(
       .init(
@@ -123,9 +123,9 @@ extension HarnessLiveStateTests {
     let s3Done = makeSummary(id: "s3", seq: 3, parentId: "s1", role: "tester", state: .done)
     let s4Working = makeSummary(id: "s4", seq: 4, parentId: "s1", role: "coder", state: .working)
     let s5Connecting = makeSummary(
-      id: "s5", seq: 5, parentId: "s1", role: "rev", state: .connecting, isConnected: false)
+      id: "s5", seq: 5, parentId: "s1", role: "rev", state: .connecting)
     let s6Recovering = makeSummary(
-      id: "s6", seq: 6, parentId: "s1", role: "retry", state: .waitingRecovery, isConnected: false)
+      id: "s6", seq: 6, parentId: "s1", role: "retry", state: .waitingRecovery)
     let s7WaitParent = makeSummary(
       id: "s7", seq: 7, parentId: "s1", role: "sub", state: .waitingParent)
 
@@ -260,9 +260,9 @@ extension HarnessLiveStateTests {
       makeSummary(id: "s8", seq: 8, parentId: "s1", state: .done),
       makeSummary(id: "s7", seq: 7, parentId: "s1", state: .waitingUser),
       makeSummary(id: "s6", seq: 6, parentId: "s1", state: .permission),
-      makeSummary(id: "s5", seq: 5, parentId: "s1", state: .waitingRecovery, isConnected: false),
+      makeSummary(id: "s5", seq: 5, parentId: "s1", state: .waitingRecovery),
       makeSummary(id: "s4", seq: 4, parentId: "s1", state: .waitingParent),
-      makeSummary(id: "s3", seq: 3, parentId: "s1", state: .connecting, isConnected: false),
+      makeSummary(id: "s3", seq: 3, parentId: "s1", state: .connecting),
       makeSummary(id: "s2", seq: 2, parentId: "s1", state: .working),
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .waitingChild),
     ]
@@ -300,12 +300,10 @@ extension HarnessLiveStateTests {
     seq: Int,
     parentId: String?,
     role: String? = nil,
-    state: HarnessSessionState,
-    isConnected: Bool = true
+    state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: seq, kind: .claude, parentId: parentId, role: role,
-      roleSource: role == nil ? nil : .user, model: "claude-opus-4-6", state: state,
-      isConnected: isConnected)
+      roleSource: role == nil ? nil : .user, model: "claude-opus-4-6", state: state)
   }
 }
