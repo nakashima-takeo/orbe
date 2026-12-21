@@ -76,7 +76,7 @@ struct HarnessModelPopoverCard: View {
             HarnessModelPopoverSectionHeader(
               section: section, isFirst: index == 0, now: now,
               threshold: model.content.threshold,
-              onRefresh: { model.fetchModels(for: section.kind, force: true) })
+              onFetch: { model.fetchModels(for: section.kind, force: $0) })
             ForEach(section.groups) { group in
               if let pool = group.pool {
                 HarnessModelPopoverPoolSubheader(
@@ -158,17 +158,6 @@ struct HarnessModelPopoverCard: View {
     case .error:
       MarkGlyph(kind: .warning, width: 11, color: Color.theme.danger)
         .frame(width: Theme.Layout.harnessPopoverCheckWidth)
-    case .action:
-      Group {
-        if row.isFetching {
-          StatusGlyphView(kind: .working, size: Theme.Layout.harnessPopoverCheckGlyph)
-        } else {
-          MarkGlyph(
-            kind: .refresh, width: Theme.Layout.harnessPopoverActionGlyph,
-            color: Color.theme.harnessTextSubtle)
-        }
-      }
-      .frame(width: Theme.Layout.harnessPopoverCheckWidth)
     case .model, .phrase, .info:
       HarnessPopoverCheckSlot(isChecked: row.isCurrent)
     }
@@ -177,7 +166,6 @@ struct HarnessModelPopoverCard: View {
   private func labelFont(_ style: HarnessModelPopoverRow.Style) -> Font {
     switch style {
     case .model: Font.theme.harnessPopoverRowMono
-    case .action: Font.theme.harnessPopoverRowAction
     case .error: Font.theme.harnessPopoverRowSub
     case .phrase, .setup, .info: Font.theme.harnessPopoverRow
     }
@@ -187,40 +175,36 @@ struct HarnessModelPopoverCard: View {
     switch row.style {
     case .info: Color.theme.textMuted
     case .error: Color.theme.danger
-    case .action: selected ? Color.theme.textPrimary : Color.theme.textMuted
     case .model, .phrase, .setup:
       selected || row.isCurrent ? Color.theme.textPrimary : Color.theme.textSecondary
     }
   }
 }
 
-/// CLI 見出し（左に CLI 名、右に別 CLI 切替不可の理由か代表プールの使用量と、モデル候補の再取得ボタン）。
+/// CLI 見出し（左に CLI 名、右に別 CLI 切替不可の理由か代表プールの使用量と、モデル候補の取得／再取得ボタン）。
 private struct HarnessModelPopoverSectionHeader: View {
   let section: HarnessModelPopoverSection
   let isFirst: Bool
   let now: Date
   let threshold: HarnessFallbackThreshold
-  let onRefresh: () -> Void
+  let onFetch: (_ force: Bool) -> Void
+
+  @State private var isActionHovered = false
   @Environment(\.localization) private var l10n
 
   var body: some View {
-    HStack(spacing: Theme.Space.step) {
-      Text(section.kind.rawValue)
-        .font(Font.theme.harnessPopoverSection)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
-      Spacer(minLength: 0)
-      if let reason = section.blockReason {
-        Text(reason)
-          .font(Font.theme.harnessPopoverRowSub)
-          .foregroundStyle(Color.theme.stateWaiting)
-          .lineLimit(1)
-      } else if section.isHeaderPoolReserved {
-        HarnessReservedInlineText()
-      } else if let pool = section.headerPool {
-        HarnessQuotaInlineText(pool: pool, now: now, threshold: threshold)
-      }
-      if section.showsRefreshButton {
-        refreshButton
+    Group {
+      if section.headerFetchAction == .fetch {
+        ViewThatFits(in: .horizontal) {
+          headerRow(compactAction: false, truncatesMeta: false)
+          headerRow(compactAction: true, truncatesMeta: false)
+          headerRow(compactAction: true, truncatesMeta: true)
+        }
+      } else {
+        ViewThatFits(in: .horizontal) {
+          headerRow(compactAction: true, truncatesMeta: false)
+          headerRow(compactAction: true, truncatesMeta: true)
+        }
       }
     }
     .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
@@ -232,24 +216,110 @@ private struct HarnessModelPopoverSectionHeader: View {
     .padding(.bottom, Theme.Layout.harnessPopoverSectionPadBottom)
   }
 
-  private var refreshButton: some View {
-    Button(action: onRefresh) {
+  private var hasMeta: Bool {
+    section.blockReason != nil || section.isHeaderPoolReserved || section.headerPool != nil
+  }
+
+  private func headerRow(compactAction: Bool, truncatesMeta: Bool) -> some View {
+    HStack(spacing: 0) {
+      Text(section.kind.rawValue)
+        .font(Font.theme.harnessPopoverSection)
+        .foregroundStyle(Color.theme.harnessTextSubtle)
+        .lineLimit(1)
+        .fixedSize()
+      Spacer(minLength: Theme.Space.step)
+        .layoutPriority(-1)
+      if let reason = section.blockReason {
+        metaReason(reason, truncates: truncatesMeta)
+      } else if section.isHeaderPoolReserved {
+        HarnessReservedInlineText(allowsTruncation: truncatesMeta)
+      } else if let pool = section.headerPool {
+        HarnessQuotaInlineText(
+          pool: pool, now: now, threshold: threshold, allowsTruncation: truncatesMeta)
+      }
+      if let action = section.headerFetchAction {
+        actionButton(action, compact: compactAction)
+          .padding(.leading, hasMeta ? Theme.Layout.harnessUsageInlineGap : 0)
+      }
+    }
+  }
+
+  private func metaReason(_ reason: String, truncates: Bool) -> some View {
+    Text(reason)
+      .font(Font.theme.harnessPopoverRowSub)
+      .foregroundStyle(Color.theme.stateWaiting)
+      .lineLimit(1)
+      .truncationMode(.tail)
+      .fixedSize(horizontal: !truncates, vertical: true)
+  }
+
+  private func actionButton(
+    _ action: HarnessModelPopoverSection.HeaderFetchAction,
+    compact: Bool
+  ) -> some View {
+    Button {
+      onFetch(action == .refetch)
+    } label: {
       Group {
-        if section.isFetching {
-          StatusGlyphView(kind: .working, size: Theme.Layout.harnessUsageRefreshGlyph)
+        if action == .fetch && !compact {
+          HStack(spacing: Theme.Space.tick) {
+            actionGlyph(action)
+            Text(
+              l10n.string(
+                section.isFetching ? .harnessUsageLoading : .harnessModelPopoverFetchAction)
+            )
+            .font(Font.theme.harnessPopoverRowSub)
+            .foregroundStyle(
+              section.isFetching ? Color.theme.textMuted : Color.theme.accentBright)
+          }
+          .lineLimit(1)
+          .fixedSize()
         } else {
-          MarkGlyph(
-            kind: .refresh, width: Theme.Layout.harnessUsageRefreshGlyph,
-            color: Color.theme.harnessTextSubtle)
+          actionGlyph(action)
+            .frame(width: Theme.Layout.harnessPopoverCheckWidth)
+            .fixedSize()
         }
       }
-      .frame(width: Theme.Layout.harnessPopoverCheckWidth)
+      .padding(.vertical, Theme.Space.hair)
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .onHover { isActionHovered = $0 }
     .disabled(section.isFetching)
-    .help(l10n.string(.harnessModelPopoverRefetchModels))
-    .accessibilityLabel(l10n.string(.harnessModelPopoverRefetchModels))
+    .help(actionHelp(action))
+    .accessibilityLabel(actionAccessibilityLabel(action))
+  }
+
+  @ViewBuilder
+  private func actionGlyph(_ action: HarnessModelPopoverSection.HeaderFetchAction) -> some View {
+    if section.isFetching {
+      StatusGlyphView(kind: .working, size: Theme.Layout.harnessUsageRefreshGlyph)
+    } else {
+      let color: Color =
+        switch action {
+        case .fetch: Color.theme.accentBright
+        case .refetch: isActionHovered ? Color.theme.textPrimary : Color.theme.harnessTextSubtle
+        }
+      MarkGlyph(kind: .refresh, width: Theme.Layout.harnessUsageRefreshGlyph, color: color)
+    }
+  }
+
+  private func actionHelp(_ action: HarnessModelPopoverSection.HeaderFetchAction) -> String {
+    if section.isFetching { return l10n.string(.harnessModelPopoverFetchingModels) }
+    switch action {
+    case .fetch: return "\(l10n.string(.harnessModelPopoverFetchModels)) (⌘R)"
+    case .refetch: return "\(l10n.string(.harnessModelPopoverRefetchModels)) (⌘R)"
+    }
+  }
+
+  private func actionAccessibilityLabel(
+    _ action: HarnessModelPopoverSection.HeaderFetchAction
+  ) -> String {
+    if section.isFetching { return l10n.string(.harnessModelPopoverFetchingModels) }
+    switch action {
+    case .fetch: return l10n.string(.harnessModelPopoverFetchModels)
+    case .refetch: return l10n.string(.harnessModelPopoverRefetchModels)
+    }
   }
 }
 
@@ -283,6 +353,7 @@ private struct HarnessModelPopoverPoolSubheader: View {
 
 /// 見出し右端の `温存中`（使用量の代わりに控えめに示す）。
 private struct HarnessReservedInlineText: View {
+  var allowsTruncation = false
   @Environment(\.localization) private var l10n
 
   var body: some View {
@@ -290,6 +361,7 @@ private struct HarnessReservedInlineText: View {
       .font(Font.theme.harnessPopoverRowSub)
       .foregroundStyle(Color.theme.harnessTextSubtle)
       .lineLimit(1)
-      .fixedSize()
+      .truncationMode(.tail)
+      .fixedSize(horizontal: !allowsTruncation, vertical: true)
   }
 }

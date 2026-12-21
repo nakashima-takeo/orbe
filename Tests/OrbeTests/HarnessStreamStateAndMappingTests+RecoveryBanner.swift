@@ -3,10 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 回復待ち・全候補枯渇の停止の上端バナー（優先順位・文言・操作）と、回復待ちのセッション表示を守る。
+/// 回復待ち・全候補枯渇の停止の上端バナー（優先順位・文言・操作）を守る。
 ///
-/// 壊れると何が起きるか: 子の回復待ちに親画面から気づけず開けない、待機を止める操作が無い、停止の通知が
-/// 回復待ちを隠す、休止中の子の回復待ちが休止として表示される。
+/// 壊れると何が起きるか: 子の回復待ちに親画面から気づけず開けない、待機を止める操作が無い、
+/// 停止の通知が回復待ちを隠す、確認待ち中にモデル選択操作が露出する。
 extension HarnessStreamStateAndMappingTests {
   private static let bannerNow = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -16,7 +16,6 @@ extension HarnessStreamStateAndMappingTests {
     HarnessStreamSessionSummary(
       id: id, seq: seq, kind: .codex, parentId: parentId, role: role,
       roleSource: role == nil ? nil : .user, model: "gpt-5.4", state: .waitingRecovery,
-      isConnected: parentId == nil,
       recoveryWait: HarnessRecoveryWaitSnapshot(
         earliestRecoveryAt: inMinutes.map {
           Self.bannerNow.addingTimeInterval(TimeInterval($0 * 60))
@@ -108,15 +107,29 @@ extension HarnessStreamStateAndMappingTests {
 
     stopped.dismissExhaustedStopBanner()
     XCTAssertNil(stopped.liveFallbackBanner)
-  }
 
-  /// 回復待ちは稼働中として表示し、接続していない子でも休止とは示さない。
-  func testWaitingRecoveryPresentation() {
-    XCTAssertFalse(
-      HarnessSessionPresentation.isSuspended(state: .waitingRecovery, isConnected: false))
-    XCTAssertTrue(HarnessSessionState.waitingRecovery.isWorkingState)
+    // 確認待ち中は回復待ち／停止バナーのモデル選択操作を抑止する。
+    let perm = HarnessInquiry(
+      id: "p-banner", sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(toolCallId: "tc1", title: "Run", options: [])))
+    let waitingDuringInquiry = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      sessions: [waitingSummary("s1", seq: 1, parentId: nil, inMinutes: 42)],
+      inquiries: [perm], previewNow: Self.bannerNow,
+      localization: LocalizationStore(language: .ja))
     XCTAssertEqual(
-      HarnessSessionPresentation.stateLabelKey(.waitingRecovery),
-      .harnessSessionStateWaitingRecovery)
+      waitingDuringInquiry.liveFallbackBanner?.secondaryActions,
+      [.openUsagePopover, .interruptConversation],
+      "確認待ち中は回復待ちバナーに .selectModel を出さない")
+
+    let stoppedDuringInquiry = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      sessions: [rootIdle],
+      inquiries: [perm], previewNow: Self.bannerNow, rootExhaustedStop: detail,
+      localization: LocalizationStore(language: .ja))
+    XCTAssertNil(
+      stoppedDuringInquiry.liveFallbackBanner?.primaryAction,
+      "確認待ち中は停止バナーに .selectModel を出さない")
   }
 }

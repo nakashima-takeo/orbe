@@ -23,7 +23,8 @@ extension DesignFlowSnapshotTests {
           ("handoff", { current = handoff }),
         ])
 
-      let sessions = DesignSceneFixtures.harnessSessionsPopoverModel(activeSessionId: "s6")
+      let sessions = DesignSceneFixtures.harnessSessionsPopoverModel(
+        activeSessionId: "s6", includeDuplicateAndUnsetModel: true)
       let anchor = HarnessPopoverShotAnchor(stream: rich, kind: .sessions)
       try flow(
         name + "_sessions", size: size,

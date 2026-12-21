@@ -6,6 +6,7 @@ struct HarnessDiffBlockView: View {
   let result: HarnessDiffResult
   var allowsEditorInspect = true
   var isTruncatedSource = false
+  var showsPathHeader = true
 
   @Environment(\.localization) private var localization
   @State private var viewportWidth: CGFloat = 0
@@ -18,7 +19,7 @@ struct HarnessDiffBlockView: View {
       : HarnessTextSanitizer.sanitizeApprovalIdentifier(
         path, limit: HarnessTextSanitizer.maxToolTitleLimit)
     VStack(alignment: .leading, spacing: Theme.Space.hair) {
-      if !displayPath.isEmpty {
+      if showsPathHeader, !displayPath.isEmpty {
         Text(verbatim: displayPath)
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.textMuted)

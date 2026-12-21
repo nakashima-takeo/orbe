@@ -4,10 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 親ハンドオフの進行中を、連続稼働・ライブ進捗・タブの状態投影・ライブキャップへ「接続中」として一貫して投影し、
+/// 親ハンドオフの進行中を、連続稼働・ライブ進捗・タブの状態投影・進行中表示へ「接続中」として一貫して投影し、
 /// 確定・失敗・中断で解除することを、実 `HarnessHub` + `HarnessTabBody` + `HarnessStreamModel` 結合で守る。
 ///
-/// 壊れると何が起きるか: 切替中のライブキャップが経過秒なしの「接続中」になる、切替後も経過秒や `working` が残る、
+/// 壊れると何が起きるか: 切替中の進行中表示が経過秒なしの「接続中」になる、切替後も経過秒や `working` が残る、
 /// 切替中に開始時刻が巻き戻って経過秒が跳ぶ。
 extension HarnessParentHandoffEngineTests {
   private struct LiveSurface {
@@ -16,7 +16,7 @@ extension HarnessParentHandoffEngineTests {
     let stream: HarnessStreamModel
   }
 
-  /// 静止した親の切替開始で連続稼働を始め、接続中フェーズと開始時刻をライブキャップへ投影し、
+  /// 静止した親の切替開始で連続稼働を始め、接続中フェーズと開始時刻を進行中表示へ投影し、
   /// 切替中の再導出では開始時刻を据え置き、中断で `idle` と非表示へ戻す。
   func testInFlightHandoffProjectsConnectingLiveActivityUntilInterrupted() throws {
     let launcher = Support.fakeLauncher(argsByKind: [.codex: ["--no-connect"]])

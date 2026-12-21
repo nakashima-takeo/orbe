@@ -10,28 +10,22 @@ extension HarnessStreamStateAndMappingTests {
     seq: Int,
     parentId: String?,
     role: String? = nil,
-    state: HarnessSessionState = .idle,
-    isConnected: Bool = true
+    state: HarnessSessionState = .idle
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: seq, kind: .claude, parentId: parentId, role: role,
-      roleSource: role == nil ? nil : .user, model: "claude-opus-4-6", state: state,
-      isConnected: isConnected)
+      roleSource: role == nil ? nil : .user, model: "claude-opus-4-6", state: state)
   }
 
   func makeMapperContext(
     isRoot: Bool = true,
     sessions: [HarnessStreamSessionSummary],
-    activeGroups: [HarnessGroupTracker.GroupSnapshot] = [],
-    inquiries: [HarnessInquiry] = [],
-    waits: [HarnessWait] = []
+    activeGroups: [HarnessGroupTracker.GroupSnapshot] = []
   ) -> HarnessStreamEntryMapper.Context {
     HarnessStreamEntryMapper.Context(
       isRootSession: isRoot,
       sessionsById: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) }),
       activeGroups: activeGroups,
-      activeInquiries: inquiries,
-      sessionWaits: waits,
       markdownBlocks: { HarnessMarkdown.blocks($0) },
       diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) }
     )

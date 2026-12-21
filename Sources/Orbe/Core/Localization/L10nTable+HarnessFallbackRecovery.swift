@@ -4,13 +4,11 @@ import Foundation
 extension L10n {
   static let harnessFallbackRecoveryTable: [L10nKey: (ja: String, en: String)] = [
     .harnessSessionStateWaitingRecovery: ("回復待ち", "Waiting for quota"),
-    .harnessLivePhaseWaitingRecovery: ("利用枠の回復待ち", "Waiting for quota"),
-    .harnessLiveDetailWaitingRecovery: ("利用枠の回復を待っています…", "Waiting for quota to recover…"),
+    .harnessLivePhaseWaitingRecovery: ("利用枠の回復を待っています", "Waiting for quota"),
     .harnessHandoffTriggerQuota: ("上限切替", "Limit switch"),
     .harnessHandoffTriggerThreshold: ("しきい値切替", "Threshold switch"),
     .harnessHandoffTriggerReserved: ("温存切替", "Reserve switch"),
     .harnessHandoffTriggerAdapter: ("自動切替", "Auto switch"),
-    .harnessHandoffTriggerRecovered: ("回復再開", "Resumed"),
     .harnessHandoffCauseQuotaPool: ("%1$@ の %2$@ 枠上限", "the %1$@ %2$@ limit"),
     .harnessHandoffCauseQuota: ("%@ の利用枠上限", "the %@ usage limit"),
     .harnessHandoffCauseThresholdPool: (

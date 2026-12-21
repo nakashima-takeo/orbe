@@ -6,11 +6,11 @@ import XCTest
 
 /// 0 ターン目ドラフト待機（遅延接続・初回送信時接続）の `WindowController` 結線——初回入力なし起動のドラフト待機と
 /// 未送信閉鎖の非永続、初回送信 → 接続中 → `.live`、接続中の中断と直後の再送信、同期診断による即時失敗と入力欄の保持、
-/// 失敗バナーの閉じる操作、3 CLI 溝切替と `/model <id>`——を守る。
+/// 失敗バナーの閉じる操作、モデル選択と `/model <id>`——を守る。
 ///
 /// 壊れると何が起きるか。タブを開いただけで ACP プロセスが起動し、未送信のまま閉じたタブが会話 DB と閉じた会話一覧を
 /// 汚す。初回送信の直後に何も表示されない、または中断・失敗で書いた依頼が消える。中断直後の再送信が衝突エラーになる。
-/// 未導入 CLI への送信で偽の「接続中」が一瞬出る。CLI を切り替えても別 CLI のモデル ID が残る。
+/// 未導入 CLI への送信で偽の「接続中」が一瞬出る。別 CLI のモデルを選んだときに他 CLI の手動選択モデル記憶が消える。
 extension HarnessLaunchAndFirstInputTests {
   /// 初回入力なしの起動は ACP を起動せずドラフトで待機し、未送信のまま閉じても会話 DB と閉じた会話一覧に残らない。
   func testDraftLaunchStaysUnconnectedAndUnsentCloseLeavesNoTrace() throws {
@@ -148,7 +148,7 @@ extension HarnessLaunchAndFirstInputTests {
   }
 
   /// 同期診断で利用できない CLI への送信は、接続中を経由せずに失敗バナーへ移り、入力欄を消さない。
-  /// バナーの `×` でドラフトへ戻り、溝切替で未導入 CLI を選ぶと 1 行案内が出て、送信は同じ CLI の失敗になる。
+  /// バナーの `×` でドラフトへ戻り、未導入 CLI を選ぶと 1 行案内が出て、送信は同じ CLI の失敗になる。
   func testUnavailableCLISubmitFailsWithoutConnectingAndKeepsComposer() throws {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
@@ -178,23 +178,23 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertNil(body.connectFailure)
     XCTAssertEqual(stream.composer.draft, "未導入で送る依頼", "ドラフト復帰でも入力欄を保つ")
 
-    stream.selectDraftCLI(.codex)
+    stream.actions.onSetDraftModel(nil, .codex)
     XCTAssertEqual(body.draftConfig?.kind, .codex)
     XCTAssertEqual(
       stream.draftPresentation?.selectedAdapterProblem, .adapterNotInstalled(.codex),
-      "未導入 CLI を選ぶと溝切替の下に 1 行案内を出す")
+      "未導入 CLI を選ぶとフッター帯の下に 1 行案内を出す")
     stream.submitComposer()
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex), "選択した CLI の失敗にする")
     XCTAssertEqual(stream.composer.draft, "未導入で送る依頼")
 
-    stream.selectDraftCLI(.agy)
+    stream.actions.onSetDraftModel(nil, .agy)
     XCTAssertNil(body.connectFailure, "別 CLI の選択は失敗を解除してドラフトへ戻す")
     XCTAssertEqual(stream.screenMode, .draft(banner: nil))
   }
 
-  /// ドラフトの `/model <id>` は接続せず現在の CLI のモデルへ即時反映し、直近の手動選択として記録する。
-  /// 溝切替は別 CLI のモデル ID を持ち越さず、戻った CLI では直近に手動選択したモデルを復元する。
-  func testDraftGrooveSwitchAndSlashModelUpdateDraftWithoutConnecting() throws {
+  /// ドラフトの `/model <id>` とモデル選択は接続せず現在の CLI・モデルへ即時反映し、直近の手動選択として記録する。
+  /// 別 CLI へ切り替えても他 CLI のモデル記憶を保つ。
+  func testDraftModelSelectionAndSlashModelUpdateDraftWithoutConnecting() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
     global[SettingKeys.harnessAdapterCommandCodex] =
@@ -218,16 +218,13 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(recorded.lastManualSelection()?.kind, .claude)
     XCTAssertEqual(recorded.lastManualModel(for: .claude), "claude-sonnet-4-6")
 
-    stream.selectDraftCLI(.claude)
-    XCTAssertEqual(body.draftConfig?.model, "claude-sonnet-4-6", "同じ CLI の再選択はモデルを保つ")
-
-    stream.selectDraftCLI(.codex)
+    stream.actions.onSetDraftModel("gpt-5.4", .codex)
     XCTAssertEqual(body.draftConfig?.kind, .codex)
-    XCTAssertNil(body.draftConfig?.model, "別 CLI への切替で別 CLI のモデル ID を持ち越さない")
+    XCTAssertEqual(body.draftConfig?.model, "gpt-5.4")
     XCTAssertEqual(wc.harnessConfigStore.snapshot().lastManualSelection()?.kind, .codex)
-
-    stream.selectDraftCLI(.claude)
-    XCTAssertEqual(body.draftConfig?.model, "claude-sonnet-4-6", "戻った CLI は直近の手動選択モデルを復元する")
+    XCTAssertEqual(
+      wc.harnessConfigStore.snapshot().lastManualModel(for: .claude), "claude-sonnet-4-6",
+      "別 CLI へ切り替えても前 CLI の手動選択モデル記憶を保つ")
     XCTAssertFalse(body.isConnecting)
   }
 

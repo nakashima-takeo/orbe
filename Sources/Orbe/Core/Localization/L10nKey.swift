@@ -1810,15 +1810,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerFallbackExhaustedRecovery
   case harnessBannerFallbackAdapterOnly
   case harnessBreadcrumbRootLabel
-  case harnessBreadcrumbInputHint
-  case harnessBreadcrumbDormant
-  case harnessSessionStateConnecting
-  case harnessSessionStateWorking
   case harnessSessionStateWaitingChild
   case harnessSessionStateWaitingParent
-  case harnessSessionStatePermission
   case harnessSessionStateWaitingUser
-  case harnessSessionStateDone
   case harnessSessionStateFailed
   case harnessSessionStateCancelled
   case harnessStreamEmpty
@@ -1826,6 +1820,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessMarkdownCopied
   case harnessMarkdownTaskChecked
   case harnessMarkdownTaskUnchecked
+  case harnessLogVerbDelegate
+  case harnessLogVerbQuestion
   case harnessLogVerbReport
   case harnessLogVerbFailed
   case harnessLogVerbAnswer
@@ -1835,13 +1831,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogVerbWarning
   case harnessLogVerbCancelled
   case harnessLogVerbConnected
-  case harnessLogVerbReleased
   case harnessLogVerbUndelivered
   case harnessWorkStepsOne
   case harnessWorkStepsOther
   case harnessWorkThought
   case harnessWorkThoughtCount
-  case harnessWorkThinking
   case harnessWorkFailedCount
   case harnessTurnSpineRailLabel
   case harnessTurnSpineSegmentLabel
@@ -1853,8 +1847,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogNoteRunning
   case harnessLogNoteUnknownStatus
   case harnessLogNoteFailed
-  case harnessLogNoteSuspended
-  case harnessLogNoteDoneSuspended
   case harnessLogNoteResumed
   case harnessLogNoteAskParent
   case harnessLogNoteQuestionCount
@@ -1890,8 +1882,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogReportDeferredMain
   case harnessLogCancelByInterrupt
   case harnessLogCancelByExit
-  case harnessLogReleasedExited
-  case harnessLogReleasedSuspended
   case harnessRoleSourceUser
   case harnessRoleSourceRepository
   case harnessLogDetailRoleLayer
@@ -1935,13 +1925,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   // MARK: Harness Interaction（確認ドック・入力欄・補完・パレット）
   case harnessInquiryDefaultTitle
   case harnessInquiryOpenSourceHelp
-  case harnessInquiryBackgroundWorking
-  case harnessInquiryBackgroundWorkingMore
+  case harnessInquiryMoreCount
   case harnessInquiryOtherLabel
   case harnessInquiryOtherPlaceholder
-  case harnessInquiryHintSingle
-  case harnessInquiryHintMulti
-  case harnessInquiryHintTabCycle
+  case harnessInquiryInterrupt
+  case harnessInquiryBack
   case harnessInquiryNext
   case harnessInquirySubmit
   case harnessInquiryTruncatedContent
@@ -1949,12 +1937,20 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessInquiryHideRawInput
   case harnessInquiryNoPermissionOptions
   case harnessInquiryElevateToNever
-  case harnessInquiryCounter
-  case harnessInquiryPreviousLabel
-  case harnessInquiryNextLabel
+  case harnessInquiryElevateToNeverHelp
+  case harnessPermissionHeadingEditAndExecute
+  case harnessPermissionHeadingEdit
+  case harnessPermissionHeadingExecute
+  case harnessPermissionHeadingDelete
+  case harnessPermissionHeadingMove
+  case harnessPermissionHeadingRead
+  case harnessPermissionHeadingSearch
+  case harnessPermissionHeadingFetch
+  case harnessPermissionHeadingGeneric
   case harnessComposerPlaceholderLive
   case harnessComposerPlaceholderQueued
   case harnessComposerPlaceholderOffline
+  case harnessComposerPlaceholderSubagent
   case harnessComposerPlaceholderDraft
   case harnessComposerPlaceholderConnecting
   case harnessDraftHeading
@@ -1964,10 +1960,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessComposerStop
   case harnessComposerStopHelp
   case harnessComposerSendHelp
-  case harnessComposerExpandInput
-  case harnessComposerCollapseInput
-  case harnessComposerExpandInputHelp
-  case harnessComposerDraftRetained
   case harnessComposerInterruptArmHint
   case harnessLivePhaseConnecting
   case harnessLivePhaseWaitingResponse
@@ -1976,12 +1968,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLivePhaseStreaming
   case harnessLivePhaseWaitingChildren
   case harnessLivePhaseBackgroundWorking
-  case harnessLiveDetailConnecting
-  case harnessLiveDetailWaitingResponse
-  case harnessLiveDetailThinking
-  case harnessLiveDetailRunningTool
-  case harnessLiveDetailStreaming
-  case harnessLiveDetailWaitingChildren
+  case harnessLiveJumpLatest
+  case harnessLiveJumpSession
   case harnessSlashCommandLayer
   case harnessSlashModelDesc
   case harnessStatusModelSwitching
@@ -1998,9 +1986,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelBlockerNotReady
   case harnessModelBlockerTurnActive
   case harnessSessionsPaletteEmpty
-  case harnessSessionRunning
-  case harnessSessionSuspended
-  case harnessSessionCurrentTag
   case harnessSessionWaitingBadge
   case harnessApprovalPaletteNextTurnNotice
   case harnessApprovalPaletteErrorFallback
@@ -2009,14 +1994,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessApprovalBlockerModelSwitching
   case harnessApprovalBlockerNotReady
   case harnessModelPopoverPlaceholder
-  case harnessModelPopoverStartDefault
-  case harnessModelPopoverDraftDefault
+  case harnessModelPopoverDefaultModel
   case harnessModelPopoverStartCustom
   case harnessModelPopoverDraftCustom
   case harnessModelPopoverUncached
   case harnessModelPopoverAdapterMissing
   case harnessModelPopoverAdapterError
   case harnessModelPopoverOpenSettings
+  case harnessModelPopoverFetchAction
   case harnessModelPopoverFetchModels
   case harnessModelPopoverFetchingModels
   case harnessModelPopoverRefetchModels
@@ -2046,12 +2031,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutHarnessModel
   case harnessSessionStateWaitingRecovery
   case harnessLivePhaseWaitingRecovery
-  case harnessLiveDetailWaitingRecovery
   case harnessHandoffTriggerQuota
   case harnessHandoffTriggerThreshold
   case harnessHandoffTriggerReserved
   case harnessHandoffTriggerAdapter
-  case harnessHandoffTriggerRecovered
   case harnessHandoffCauseQuotaPool
   case harnessHandoffCauseQuota
   case harnessHandoffCauseThresholdPool

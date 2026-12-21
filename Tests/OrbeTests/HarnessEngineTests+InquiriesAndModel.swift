@@ -103,8 +103,8 @@ extension HarnessEngineTests {
     let mapped = HarnessStreamEntryMapper.mapCommitted(
       entries,
       context: .init(
-        isRootSession: true, sessionsById: [:], activeGroups: [], activeInquiries: [],
-        sessionWaits: [], markdownBlocks: { _ in [] }, diffResult: { _, _ in emptyDiff }))
+        isRootSession: true, sessionsById: [:], activeGroups: [],
+        markdownBlocks: { _ in [] }, diffResult: { _, _ in emptyDiff }))
     let notes: [HarnessDisplayText] = mapped.items.compactMap { item in
       if case .log(let log) = item.kind, log.dot == .failure { return log.note }
       return nil

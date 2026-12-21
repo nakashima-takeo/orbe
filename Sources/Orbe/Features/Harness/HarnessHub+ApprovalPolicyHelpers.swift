@@ -167,7 +167,7 @@ extension HarnessHub {
         token: session.connectionToken,
         pump: session.turn != nil ? session.pumpTask : nil,
         hadTurn: session.turn != nil,
-        hadStarting: session.hasStartingInbox
+        hadStarting: session.hasStartingInbox || session.hasPendingTurnContinuation
       )
     }
     let quiescingFailedIds = Set(

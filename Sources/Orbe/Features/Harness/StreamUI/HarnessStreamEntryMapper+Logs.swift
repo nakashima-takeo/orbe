@@ -2,112 +2,137 @@ import Foundation
 
 /// `HarnessStreamEntryMapper` の配信・ツール・スキル・委譲ログ写像。
 extension HarnessStreamEntryMapper {
-  static func mapDeliveredItem(
-    id: String,
+  static func mapDeliveredElement(
+    entryIndex: Int,
+    subIndex: Int,
     item: HarnessDeliveredItem,
-    scan: ScanInfo,
     context: Context
-  ) -> MappedPiece {
+  ) -> MappedElement {
+    let id = "c-\(entryIndex)-\(subIndex)"
     switch item.kind {
     case .human:
-      return MappedPiece(
-        id: id, isTurnAnchor: context.isRootSession,
-        kind: .userTurn(skill: nil, text: item.shown))
+      return .piece(
+        MappedPiece(
+          id: id, isTurnAnchor: context.isRootSession,
+          kind: .userTurn(skill: nil, text: item.shown)))
     case .skill:
       let parsed = parseSkillTurn(summary: item.summary, shown: item.shown)
-      return MappedPiece(
-        id: id, isTurnAnchor: context.isRootSession,
-        kind: .userTurn(skill: parsed.skill, text: parsed.text))
+      return .piece(
+        MappedPiece(
+          id: id, isTurnAnchor: context.isRootSession,
+          kind: .userTurn(skill: parsed.skill, text: parsed.text)))
     case .fromParent:
-      return MappedPiece(
-        id: id, isTurnAnchor: !context.isRootSession,
-        kind: .userTurn(skill: nil, text: item.shown))
+      return .piece(
+        MappedPiece(
+          id: id, isTurnAnchor: !context.isRootSession,
+          kind: .userTurn(skill: nil, text: item.shown)))
     case .childDone:
-      let childId = matchedSessionId(from: item.summary, in: context.sessionsById)
-      let note: HarnessDisplayText? = childId.flatMap { cid in
-        context.sessionsById[cid].flatMap { $0.isSuspended ? .key(.harnessLogNoteSuspended) : nil }
-      }
-      return makeDeliveredLogPiece(
-        id: id, item: item,
-        meta: DeliveredLogMeta(
-          dot: .done, verb: .key(.harnessLogVerbReport), note: note, openSessionId: childId))
+      return mapChildDoneElement(
+        id: id, entryIndex: entryIndex, subIndex: subIndex, item: item, context: context)
     case .childFailed:
       let childId = matchedSessionId(from: item.summary, in: context.sessionsById)
-      return makeDeliveredLogPiece(
-        id: id, item: item,
-        meta: DeliveredLogMeta(
-          dot: .failure, verb: .key(.harnessLogVerbFailed), openSessionId: childId))
+      return .piece(
+        .log(
+          makeDeliveredLog(
+            id: id, item: item,
+            meta: DeliveredLogMeta(
+              dot: .failure, verb: .key(.harnessLogVerbFailed), openSessionId: childId))))
     case .childQuestion:
-      let childId = matchedSessionId(from: item.summary, in: context.sessionsById)
-      let isWaiting =
-        childId.flatMap { cid in
-          scan.latestChildQuestionIdByChild[cid] == id
-            && context.sessionsById[cid]?.state == .waitingParent
-        } ?? false
-      return makeDeliveredLogPiece(
-        id: id, item: item,
-        meta: DeliveredLogMeta(
-          dot: isWaiting ? .waiting : .done, verb: .raw("AskParent"), openSessionId: childId))
+      return mapChildQuestionElement(
+        id: id, entryIndex: entryIndex, subIndex: subIndex, item: item, context: context)
     case .userAnswer:
-      return makeDeliveredLogPiece(
-        id: id, item: item, meta: DeliveredLogMeta(dot: .done, verb: .key(.harnessLogVerbAnswer)))
-    case .notice:
-      return makeDeliveredLogPiece(
+      let log = makeDeliveredLog(
         id: id, item: item,
-        meta: DeliveredLogMeta(dot: .warning, verb: .key(.harnessLogVerbNotice)))
+        meta: DeliveredLogMeta(dot: .done, verb: .key(.harnessLogVerbAnswer)))
+      return .workStep(
+        RawWorkStep(
+          key: .entrySub(entryIndex, subIndex), category: .answer, log: log,
+          isAuxiliary: false, isFailed: false))
+    case .notice:
+      return .piece(
+        .log(
+          makeDeliveredLog(
+            id: id, item: item,
+            meta: DeliveredLogMeta(dot: .warning, verb: .key(.harnessLogVerbNotice)))))
     }
+  }
+
+  private static func mapChildDoneElement(
+    id: String,
+    entryIndex: Int,
+    subIndex: Int,
+    item: HarnessDeliveredItem,
+    context: Context
+  ) -> MappedElement {
+    let childId = matchedSessionId(from: item.summary, in: context.sessionsById)
+    let summary = childId.flatMap { context.sessionsById[$0] }
+    let log = makeDeliveredLog(
+      id: id, item: item,
+      meta: DeliveredLogMeta(
+        dot: .done, verb: .key(.harnessLogVerbReport), openSessionId: childId))
+    return .workStep(
+      RawWorkStep(
+        key: .entrySub(entryIndex, subIndex), category: .report, log: log,
+        isAuxiliary: false, isFailed: false, delegatedRole: summary?.role ?? childId))
+  }
+
+  private static func mapChildQuestionElement(
+    id: String,
+    entryIndex: Int,
+    subIndex: Int,
+    item: HarnessDeliveredItem,
+    context: Context
+  ) -> MappedElement {
+    let childId = matchedSessionId(from: item.summary, in: context.sessionsById)
+    let summary = childId.flatMap { context.sessionsById[$0] }
+    let log = makeDeliveredLog(
+      id: id, item: item,
+      meta: DeliveredLogMeta(dot: .done, verb: .raw("AskParent"), openSessionId: childId))
+    return .workStep(
+      RawWorkStep(
+        key: .entrySub(entryIndex, subIndex), category: .question, log: log,
+        isAuxiliary: false, isFailed: false, delegatedRole: summary?.role ?? childId))
   }
 
   private struct DeliveredLogMeta {
     let dot: HarnessStreamLogItem.DotKind
     let verb: HarnessDisplayText
-    var note: HarnessDisplayText?
     var openSessionId: String?
   }
 
-  private static func makeDeliveredLogPiece(
+  private static func makeDeliveredLog(
     id: String,
     item: HarnessDeliveredItem,
     meta: DeliveredLogMeta
-  ) -> MappedPiece {
+  ) -> HarnessStreamLogItem {
     let safeSummary = HarnessTextSanitizer.sanitizeTitle(item.summary)
     var body = BodyBuilder()
     body.appendDeliveryBody(kind: item.kind, text: item.shown)
-    return .log(
-      makeLog(
-        id: id, dot: meta.dot, verb: meta.verb, main: .raw(safeSummary),
-        note: meta.note, openSessionId: meta.openSessionId, bodyBlocks: body.build()))
+    return makeLog(
+      id: id, dot: meta.dot, verb: meta.verb, main: .raw(safeSummary),
+      openSessionId: meta.openSessionId, bodyBlocks: body.build())
   }
 
   static func mapToolLog(
     id: String,
     tool: HarnessToolEntry,
-    isPending: Bool,
     context: Context
   ) -> HarnessStreamLogItem {
-    let allowsEditorInspect = !isPending && tool.status == .completed
+    let allowsEditorInspect = tool.status == .completed
     let projection = buildToolContent(
       tool.content, output: tool.output, allowsEditorInspect: allowsEditorInspect, context: context)
     let dot: HarnessStreamLogItem.DotKind
     let note: HarnessDisplayText?
-    if isPending {
-      dot = .working
-      note = .key(.harnessLogNoteRunning)
-    } else {
-      switch tool.status {
-      case .completed:
-        dot = .chevron
-        note = nil
-      case .failed:
-        dot = .failure
-        note = .key(.harnessLogNoteFailed)
-      case .unknown:
-        dot = .warning
-        note = .key(.harnessLogNoteUnknownStatus)
-      case .pending, .inProgress:
-        dot = .working
-        note = .key(.harnessLogNoteRunning)
-      }
+    switch tool.status {
+    case .completed:
+      dot = .chevron
+      note = nil
+    case .failed:
+      dot = .failure
+      note = .key(.harnessLogNoteFailed)
+    case .unknown, .pending, .inProgress:
+      dot = .warning
+      note = .key(.harnessLogNoteUnknownStatus)
     }
     let verb = HarnessToolEntry.displayVerb(kind: tool.kind, hasDiff: projection.hasDiff)
     let safeTitle = HarnessTextSanitizer.sanitizeTitle(
@@ -157,13 +182,13 @@ extension HarnessStreamEntryMapper {
     let summary = context.sessionsById[info.child]
     let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(
       info.model ?? currentModel(of: summary, ifKind: info.childKind))
-    let main = childLabel(info.child, role: info.role)
+    let modelPair = HarnessModelPairParts.modelPair(kind: info.childKind, model: safeModel)
+    let main = HarnessTextSanitizer.sanitizeOptionalTitle(info.role) ?? info.child
     var noteParts: [HarnessDisplayText] = []
     if let group = info.group {
       noteParts.append(
         groupNote(group: group, childId: info.child, cursor: cursor, context: context))
     }
-    if let stateNote = childSuspendedNote(summary) { noteParts.append(stateNote) }
 
     var body = BodyBuilder()
     if let roleSource = info.roleSource {
@@ -177,17 +202,15 @@ extension HarnessStreamEntryMapper {
     if let group = HarnessTextSanitizer.sanitizeOptionalTitle(info.group) {
       body.appendDetailLine(.formatString(.harnessLogDetailGroup, group))
     }
-    if let safeModel {
-      body.appendDetailLine(.formatString(.harnessLogDetailModel, safeModel))
-    }
+    body.appendDetailLine(.formatString(.harnessLogDetailModel, modelPair.plainText))
     let openId = summary != nil ? info.child : nil
     if let openId {
       body.appendSessionLink(
         sessionId: openId, label: .formatString(.harnessLogDetailOpenChild, openId))
     }
     return makeLog(
-      id: cursor.id, dot: sessionDot(summary?.state), verb: .raw("Agent"), main: .raw(main),
-      modelPair: .modelPair(kind: info.childKind, model: safeModel),
+      id: cursor.id, dot: .done, verb: .key(.harnessLogVerbDelegate), main: .raw(main),
+      modelPair: modelPair,
       note: noteParts.isEmpty ? nil : .joined(separator: " · ", noteParts),
       openSessionId: openId, bodyBlocks: body.build())
   }
@@ -206,13 +229,12 @@ extension HarnessStreamEntryMapper {
     }
     noteParts.append(.key(.harnessLogNoteResumed))
     let model = currentModel(of: summary, ifKind: childKind)
+    let modelPair = HarnessModelPairParts.modelPair(kind: childKind, model: model)
     var body = BodyBuilder()
     if let roleSource = summary?.roleSource {
       body.appendDetailLine(roleLayerDetail(roleSource))
     }
-    if let model {
-      body.appendDetailLine(.formatString(.harnessLogDetailModel, model))
-    }
+    body.appendDetailLine(.formatString(.harnessLogDetailModel, modelPair.plainText))
     if let safeGroup = HarnessTextSanitizer.sanitizeOptionalTitle(group) {
       body.appendDetailLine(.formatString(.harnessLogDetailGroup, safeGroup))
     }
@@ -222,15 +244,10 @@ extension HarnessStreamEntryMapper {
         sessionId: openId, label: .formatString(.harnessLogDetailOpenChild, openId))
     }
     return makeLog(
-      id: cursor.id, dot: sessionDot(summary?.state), verb: .raw("Agent"),
-      main: .raw(childLabel(child, role: summary?.role)),
-      modelPair: .modelPair(kind: childKind, model: model),
+      id: cursor.id, dot: .done, verb: .key(.harnessLogVerbDelegate),
+      main: .raw(summary?.role ?? child),
+      modelPair: modelPair,
       note: .joined(separator: " · ", noteParts), openSessionId: openId, bodyBlocks: body.build())
-  }
-
-  /// 子の表示名（`s2  implementer`、役割が無ければ `s3`）。
-  private static func childLabel(_ childId: String, role: String?) -> String {
-    HarnessTextSanitizer.sanitizeOptionalTitle(role).map { "\(childId)  \($0)" } ?? childId
   }
 
   /// 子の現在のモデル。記録時と CLI が違えば（別の CLI へ引き継ぎ済み）、そのモデルを記録時の CLI と組まない。
@@ -333,26 +350,6 @@ extension HarnessStreamEntryMapper {
       return .formatString(.harnessLogNoteGroupHeld, safeGroup)
     }
     return .formatString(.harnessLogNoteGroupOnly, safeGroup)
-  }
-
-  private static func sessionDot(_ state: HarnessSessionState?) -> HarnessStreamLogItem.DotKind {
-    guard let state else { return .idle }
-    if state.isWorkingState { return .working }
-    if state.isWaitingInput { return .waiting }
-    switch state {
-    case .done: return .done
-    case .failed: return .failure
-    case .cancelled: return .warning
-    default: return .idle
-    }
-  }
-
-  private static func childSuspendedNote(
-    _ summary: HarnessStreamSessionSummary?
-  ) -> HarnessDisplayText? {
-    guard let summary, summary.isSuspended else { return nil }
-    if summary.state == .done { return .key(.harnessLogNoteDoneSuspended) }
-    return .key(.harnessLogNoteSuspended)
   }
 
   private static func matchedSessionId(

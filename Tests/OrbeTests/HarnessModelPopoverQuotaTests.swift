@@ -12,53 +12,56 @@ import XCTest
 /// 何も起きない再取得ボタンが出る。上限に達したモデルが使える見た目のまま選ばれる、使用量が見出しから消える。
 @MainActor
 final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
-  private func row(_ palette: HarnessModelPaletteModel, _ id: String) -> HarnessModelPopoverRow? {
+  func row(_ palette: HarnessModelPaletteModel, _ id: String) -> HarnessModelPopoverRow? {
     palette.content.rows.first { $0.id == id }
   }
 
-  private func section(
+  func section(
     _ content: HarnessModelPopoverContent, _ kind: HarnessAgentKind
   ) -> HarnessModelPopoverSection? {
     content.sections.first { $0.kind == kind }
   }
 
-  /// 未取得の CLI は取得の行から候補を取得し、取得中はその行を押せなくし、失敗は失敗の行で示し、取得できたら候補を並べる。
-  func testUncachedCLIFetchRowFetchesAndListsCandidates() throws {
+  /// 未取得の CLI は見出しの取得操作から候補を取得し、取得中は取得中状態になり、失敗は既定行直下に示し、
+  /// 取得できたら候補を並べる。
+  func testUncachedCLIFetchHeaderActionFetchesAndListsCandidates() throws {
     let scene = HarnessModelFetchScene()
     let palette = try XCTUnwrap(scene.palette)
     let gate = AsyncGate()
     scene.provider.gates.set([gate])
     scene.provider.outcomes.set([.codex: .failed("応答がありません。")])
 
-    XCTAssertEqual(row(palette, "codex/fetch")?.action, .fetchModels(.codex))
-    palette.tap("codex/fetch")
+    XCTAssertEqual(section(palette.content, .codex)?.headerFetchAction, .fetch)
+    XCTAssertEqual(section(palette.content, .codex)?.rows.map(\.id), ["codex/default"])
+    palette.fetchModels(for: .codex, force: false)
     pumpMain(until: { scene.probeStore.status(for: .codex) == .fetching })
     palette.sync()
-    XCTAssertEqual(row(palette, "codex/fetch")?.isFetching, true)
-    XCTAssertEqual(row(palette, "codex/fetch")?.isEnabled, false, "取得中は押せない")
+    XCTAssertEqual(section(palette.content, .codex)?.isFetching, true)
 
     gate.release()
     pumpMain(until: { scene.probeStore.status(for: .codex) != .fetching })
     palette.sync()
+    XCTAssertEqual(
+      section(palette.content, .codex)?.rows.map(\.id), ["codex/default", "codex/fetch-error"])
     XCTAssertEqual(row(palette, "codex/fetch-error")?.label, "応答がありません。")
 
     let fetched = HarnessModelChoice(
       configId: "model", currentValue: "gpt-5.4",
       options: [HarnessACPSelectOption(value: "gpt-5.4", name: "gpt-5.4")])
     scene.provider.outcomes.set([.codex: .fetched(choice: fetched, origin: .acp)])
-    palette.tap("codex/fetch")
+    palette.fetchModels(for: .codex, force: false)
     pumpMain(until: { scene.probeStore.cacheRevision > 0 })
     palette.sync()
     XCTAssertNotNil(row(palette, "codex/option/gpt-5.4"))
-    XCTAssertNil(row(palette, "codex/fetch"), "取得済みの CLI に取得の行を残さない")
+    XCTAssertEqual(section(palette.content, .codex)?.headerFetchAction, .refetch)
   }
 
   /// キャッシュ済みの CLI には見出しに再取得の操作を出すが、実接続で得た `agy` の正本は再取得しないので出さない。
   func testRefreshButtonIsHiddenForAuthoritativeAgyCache() throws {
     let scene = HarnessModelFetchScene()
     let palette = try XCTUnwrap(scene.palette)
-    XCTAssertEqual(section(palette.content, .agy)?.showsRefreshButton, true, "近似の候補は再取得できる")
-    XCTAssertEqual(section(palette.content, .claude)?.showsRefreshButton, false, "稼働中の親はライブ候補")
+    XCTAssertEqual(section(palette.content, .agy)?.headerFetchAction, .refetch, "近似の候補は再取得できる")
+    XCTAssertNil(section(palette.content, .claude)?.headerFetchAction, "稼働中の親はライブ候補")
 
     let authoritative = HarnessModelChoice(
       configId: "model", currentValue: "gemini-3-pro",
@@ -68,7 +71,7 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
     pumpMain(until: { scene.probeStore.cacheRevision > 0 })
     palette.sync()
 
-    XCTAssertEqual(section(palette.content, .agy)?.showsRefreshButton, false)
+    XCTAssertNil(section(palette.content, .agy)?.headerFetchAction)
   }
 
   /// `agy` の候補は効く枠ごとのサブ見出しへ振り分け、候補が未取得のときは見出しの使用量を残す。
@@ -168,11 +171,11 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
       until: { self.row(palette, "claude/option/claude-sonnet-4-6")?.isUnavailable == true },
       "利用枠の変化で減光する")
 
-    palette.tap("codex/fetch")
+    palette.fetchModels(for: .codex, force: false)
     pumpMain(
-      until: { self.row(palette, "codex/fetch")?.isFetching == true }, "取得状態の変化で取得中を示す")
+      until: { self.section(palette.content, .codex)?.isFetching == true }, "取得状態の変化で取得中を示す")
     gate.release()
     pumpMain(
-      until: { self.row(palette, "codex/fetch")?.isFetching == false }, "取得の完了で取得中を解く")
+      until: { self.section(palette.content, .codex)?.isFetching == false }, "取得の完了で取得中を解く")
   }
 }

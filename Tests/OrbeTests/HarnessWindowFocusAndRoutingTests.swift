@@ -63,7 +63,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
       wc: wc, window: window, host: body.hostView, stream: stream, views: views)
     let composer = try verifyTabAndBacktabSingleGateCycling(
       window: window, stream: stream, views: views)
-    verifyIMECompositionProtectsAllSingleGateKeys(
+    try verifyIMECompositionProtectsAllSingleGateKeys(
       window: window, stream: stream, hub: hub, composer: composer)
   }
 
@@ -261,6 +261,9 @@ extension HarnessWindowFocusAndRoutingTests {
     stream: HarnessStreamModel,
     views: FourRegionViews
   ) {
+    // 4 域往復中に空の最小入力欄が自動折りたたみされないよう下書きを置く。
+    stream.composer.updateDraftFromUser("keep")
+    defer { stream.composer.updateDraftFromUser("") }
     window.makeFirstResponder(views.composer)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
     window.makeFirstResponder(views.dock)
@@ -311,25 +314,22 @@ extension HarnessWindowFocusAndRoutingTests {
         return stream.focusCoordinator.dockOtherTextView?.window != nil
       },
       timeout: Support.timeout)
-    let latestOther = try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
-    XCTAssertTrue(window.makeFirstResponder(latestOther))
+    XCTAssertTrue(
+      window.makeFirstResponder(try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)))
     deliverKeyDown(tabKey, to: window)
     XCTAssertEqual(stream.inquiryDock.activeInquiryId, secondId)
     XCTAssertTrue(window.firstResponder === views.dock, "その他欄の Tab でドック選択域へ戻る")
     deliverKeyDown(backtabKey, to: window)
 
-    // 複数問い合わせで入力欄を畳んでいても、ドックの Esc で予約入力を展開して入力欄へ戻る。
+    // 確認カード単体で最小入力欄が畳まれている状態から最小入力欄を展開すると、/model は補完から除外される。
     XCTAssertFalse(stream.showsComposerInput)
-    deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
+    expandMinimalComposerDuringInquiry("draft", stream: stream)
     let composer = try awaitComposerLanding(
-      stream: stream, window: window, "複数問い合わせ時もドックの Esc で予約入力を展開して入力欄へ戻る")
-
-    // 予約入力を展開した入力欄で補完展開中の Tab: ドックへ移らず "/model " へ補完展開する。
-    stream.composer.updateDraftFromUser("/")
-    XCTAssertTrue(stream.composer.isSlashPopupOpen)
-    deliverKeyDown(tabKey, to: window)
-    XCTAssertEqual(stream.composer.draft, "/model ")
-    XCTAssertTrue(window.firstResponder === composer)
+      stream: stream, window: window, "確認待ち中の最小入力欄へ着地する")
+    stream.composer.updateDraftFromUser("/mo")
+    XCTAssertFalse(
+      stream.composer.slashCandidates.contains { $0.name == "model" },
+      "確認待ち中の最小入力欄では /model を `/` 補完候補に出さない")
     stream.composer.updateDraftFromUser("")
     flush(window)
     return composer
@@ -340,26 +340,20 @@ extension HarnessWindowFocusAndRoutingTests {
     stream: HarnessStreamModel,
     hub: HarnessHub,
     composer: MessageTextView
-  ) {
+  ) throws {
     let down = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
     window.makeFirstResponder(composer)
-
-    let mark = {
-      composer.setMarkedText(
+    let markIn: (MessageTextView) -> Void = { target in
+      target.setMarkedText(
         "へんかん", selectedRange: NSRange(location: 4, length: 0),
         replacementRange: NSRange(location: NSNotFound, length: 0))
-      XCTAssertTrue(composer.hasMarkedText())
+      XCTAssertTrue(target.hasMarkedText())
     }
     let expandBefore = stream.expandAllLogs
     let inquiryBefore = stream.inquiryDock.activeInquiryId
     let scrollBefore = stream.sessionStates["s1"]?.scrollRequest
-
-    for event in [
-      NSEvent.key("\t", []),
-      NSEvent.key(down, .option),
-      NSEvent.key("o", .control),
-    ] {
-      mark()
+    for event in [NSEvent.key("\t", []), NSEvent.key(down, .option), NSEvent.key("o", .control)] {
+      markIn(composer)
       deliverKeyDown(event, to: window)
       XCTAssertTrue(window.firstResponder === composer, "変換中はフォーカスが入力欄から動かない")
       XCTAssertEqual(stream.expandAllLogs, expandBefore, "変換中は ⌃O を誤発火させない")
@@ -368,27 +362,35 @@ extension HarnessWindowFocusAndRoutingTests {
         stream.sessionStates["s1"]?.scrollRequest, scrollBefore, "変換中は ⌥↓ を誤発火させない")
     }
 
-    // Esc・⌃C はドック非展開かつ稼働中ターン（非変換なら発火する条件）で IME 保護を検証する。
+    // 確認待ち解消後の通常入力欄では /model が `/` 補完へ復帰し、実窓単一関門の Tab で展開できる。
     _ = hub.interrupt()
     pumpMain(until: { !hub.hasRunningTurn && stream.inquiries.isEmpty }, timeout: Support.timeout)
+    let activeComposer = try awaitMountedComposer(stream: stream, window: window)
+    window.makeFirstResponder(activeComposer)
+    stream.composer.updateDraftFromUser("/mo")
+    XCTAssertEqual(stream.composer.slashCandidates.first?.name, "model")
+    deliverKeyDown(NSEvent.key("\t", []), to: window)
+    XCTAssertEqual(stream.composer.draft, "/model ", "通常時は実窓単一関門の Tab で `/` 補完を展開する")
+    stream.composer.updateDraftFromUser("")
+    flush(window)
+
+    // Esc・⌃C はドック非展開かつ稼働中ターン（非変換なら発火する条件）で IME 保護を検証する。
     hub.submitHuman("!hang")
     pumpMain(until: { hub.hasRunningTurn && stream.hasRunningTurn }, timeout: Support.timeout)
-    composer.string = ""
-    composer.setSelectedRange(NSRange(location: 0, length: 0))
-
-    mark()
+    activeComposer.string = ""
+    activeComposer.setSelectedRange(NSRange(location: 0, length: 0))
+    markIn(activeComposer)
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
     XCTAssertFalse(stream.composer.isInterruptArmed, "変換中の Esc は中断アームしない")
     XCTAssertTrue(hub.hasRunningTurn)
-
-    mark()
+    markIn(activeComposer)
     deliverKeyDown(NSEvent.key("c", .control), to: window)
     XCTAssertTrue(hub.hasRunningTurn, "変換中の ⌃C は会話を中断しない")
 
     // 対照: 非変換に戻すと同条件で Esc アームと ⌃C 即中断が発火する。
-    composer.unmarkText()
-    composer.string = ""
-    composer.setSelectedRange(NSRange(location: 0, length: 0))
+    activeComposer.unmarkText()
+    activeComposer.string = ""
+    activeComposer.setSelectedRange(NSRange(location: 0, length: 0))
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
     XCTAssertTrue(stream.composer.isInterruptArmed, "対照: 非変換の Esc は中断アームする")
     deliverKeyDown(NSEvent.key("c", .control), to: window)

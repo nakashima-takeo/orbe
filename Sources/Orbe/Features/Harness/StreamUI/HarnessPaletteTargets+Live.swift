@@ -46,7 +46,9 @@ extension HarnessModelPaletteTarget {
     let initialStatuses = initialCatalog.adapterStatuses
     return HarnessModelPaletteTarget(
       readState: { [weak stream, weak hub] in
-        guard let hub = boundLiveHub(stream, hub) else { return nil }
+        guard let hub = boundLiveHub(stream, hub), stream?.hasActiveInquiry != true else {
+          return nil
+        }
         let root = hub.sessionSnapshot(id: "s1")
         return HarnessModelTargetState(
           currentKind: root?.kind ?? hub.rootSession.kind,
@@ -105,7 +107,9 @@ extension HarnessApprovalPolicyPaletteTarget {
   {
     HarnessApprovalPolicyPaletteTarget(
       readState: { [weak stream, weak hub] in
-        guard let hub = boundLiveHub(stream, hub) else { return nil }
+        guard let hub = boundLiveHub(stream, hub), stream?.hasActiveInquiry != true else {
+          return nil
+        }
         return HarnessApprovalPolicyTargetState(
           kind: hub.sessionSnapshot(id: "s1")?.kind ?? hub.rootSession.kind,
           currentPolicy: hub.approvalPolicy,

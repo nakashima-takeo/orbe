@@ -1,43 +1,69 @@
 import Foundation
 
-/// ハーネスの確認カード、浮遊コンポーザーカード（入力欄・ツールバー・ライブキャップ）、`/` 補完、カード直結ポップオーバー 4 種・
+/// ハーネスの確認カード、浮遊コンポーザーカード（入力欄・ツールバー・進行中表示）、`/` 補完、カード直結ポップオーバー 4 種・
 /// 常時 Usage フッター帯の文言分冊。
 extension L10n {
   static let harnessInteractionTable: [L10nKey: (ja: String, en: String)] = [
     .harnessInquiryDefaultTitle: ("確認", "Confirmation"),
     .harnessInquiryOpenSourceHelp: ("%@ のセッションを開く", "Open the %@ session"),
-    .harnessInquiryBackgroundWorking: ("%@ 稼働中", "%@ running"),
-    .harnessInquiryBackgroundWorkingMore: ("%@ ほか %lld 稼働中", "%@ and %lld more running"),
+    .harnessInquiryMoreCount: ("ほか %lld 件", "%lld more"),
     .harnessInquiryOtherLabel: ("その他（自由入力）", "Other (custom input)"),
     .harnessInquiryOtherPlaceholder: ("回答を入力…", "Enter response…"),
-    .harnessInquiryHintSingle: (
-      "↑↓ / 1-9 選択 · ↵ 確定 · Esc 入力欄",
-      "↑↓ / 1-9 Select · ↵ Confirm · Esc Input"
-    ),
-    .harnessInquiryHintMulti: (
-      "↑↓ 移動 · Space 切替 · ↵ 確定 · Esc 入力欄",
-      "↑↓ Move · Space Toggle · ↵ Confirm · Esc Input"
-    ),
-    .harnessInquiryHintTabCycle: ("Tab 切替", "Tab Switch"),
+    .harnessInquiryInterrupt: ("中断", "Interrupt"),
+    .harnessInquiryBack: ("戻る", "Back"),
     .harnessInquiryNext: ("次へ", "Next"),
-    .harnessInquirySubmit: ("回答", "Submit"),
+    .harnessInquirySubmit: ("回答を送信", "Submit"),
     .harnessInquiryTruncatedContent: (
       "表示上限を超えたため一部の内容を省略しました。",
       "Some content was omitted due to the display limit."
     ),
-    .harnessInquiryShowRawInput: ("引数 JSON を表示", "Show arguments JSON"),
-    .harnessInquiryHideRawInput: ("引数 JSON を隠す", "Hide arguments JSON"),
+    .harnessInquiryShowRawInput: ("JSON", "JSON"),
+    .harnessInquiryHideRawInput: ("JSON を隠す", "Hide JSON"),
     .harnessInquiryNoPermissionOptions: (
-      "応答可能な選択肢がありません。下の停止ボタンから会話を中断できます。",
-      "No response options are available. You can interrupt the conversation using the stop button below."
+      "応答可能な選択肢がありません。会話を中断できます。",
+      "No response options are available. You can interrupt the conversation."
     ),
-    .harnessInquiryElevateToNever: (
-      "この会話は Allow all で続ける",
-      "Continue this conversation with Allow all"
+    .harnessInquiryElevateToNever: ("以降すべて自動許可", "Auto-approve all"),
+    .harnessInquiryElevateToNeverHelp: (
+      "この会話の承認ポリシーを Allow all に変更します",
+      "Switch this conversation's approval policy to Allow all"
     ),
-    .harnessInquiryCounter: ("%lld / %lld", "%lld / %lld"),
-    .harnessInquiryPreviousLabel: ("前の問い合わせ", "Previous inquiry"),
-    .harnessInquiryNextLabel: ("次の問い合わせ", "Next inquiry"),
+    .harnessPermissionHeadingEditAndExecute: (
+      "ファイル編集とコマンド実行を許可しますか",
+      "Allow editing files and running a command?"
+    ),
+    .harnessPermissionHeadingEdit: (
+      "ファイルの編集を許可しますか",
+      "Allow editing files?"
+    ),
+    .harnessPermissionHeadingExecute: (
+      "コマンドの実行を許可しますか",
+      "Allow running this command?"
+    ),
+    .harnessPermissionHeadingDelete: (
+      "ファイルの削除を許可しますか",
+      "Allow deleting files?"
+    ),
+    .harnessPermissionHeadingMove: (
+      "ファイルの移動を許可しますか",
+      "Allow moving files?"
+    ),
+    .harnessPermissionHeadingRead: (
+      "ファイルの読み取りを許可しますか",
+      "Allow reading files?"
+    ),
+    .harnessPermissionHeadingSearch: (
+      "検索の実行を許可しますか",
+      "Allow searching?"
+    ),
+    .harnessPermissionHeadingFetch: (
+      "外部データの取得を許可しますか",
+      "Allow fetching external data?"
+    ),
+    .harnessPermissionHeadingGeneric: (
+      "操作の実行を許可しますか",
+      "Allow this action?"
+    ),
     .harnessComposerPlaceholderLive: (
       "続けて指示を入力…（/ でスキル補完）",
       "Continue with instructions… (/ for skills)"
@@ -49,6 +75,10 @@ extension L10n {
     .harnessComposerPlaceholderOffline: (
       "接続後に入力できます",
       "Available after connecting"
+    ),
+    .harnessComposerPlaceholderSubagent: (
+      "メイン会話へ送信…",
+      "Send to main conversation…"
     ),
     .harnessComposerPlaceholderDraft: (
       "指示を入力…（/ でスキル補完）",
@@ -62,29 +92,15 @@ extension L10n {
     .harnessComposerStop: ("停止", "Stop"),
     .harnessComposerStopHelp: ("会話を中断します（Esc×2）", "Interrupt the conversation (Esc×2)"),
     .harnessComposerSendHelp: ("送信（Enter）", "Send (Enter)"),
-    .harnessComposerExpandInput: ("予約入力", "Queue input"),
-    .harnessComposerCollapseInput: ("入力を閉じる", "Close input"),
-    .harnessComposerExpandInputHelp: (
-      "確認待ちの間に次の指示を予約入力します（Tab）",
-      "Queue the next instruction while waiting for confirmation (Tab)"
-    ),
-    .harnessComposerDraftRetained: ("入力中の下書きがあります", "A draft is retained"),
     .harnessLivePhaseConnecting: ("接続中", "Connecting"),
-    .harnessLivePhaseWaitingResponse: ("応答待ち", "Waiting for response"),
+    .harnessLivePhaseWaitingResponse: ("応答を待っています", "Waiting for response"),
     .harnessLivePhaseThinking: ("思考中", "Thinking"),
     .harnessLivePhaseRunningTool: ("ツール実行中", "Running tool"),
-    .harnessLivePhaseStreaming: ("生成中", "Generating"),
-    .harnessLivePhaseWaitingChildren: ("子エージェント待機中", "Waiting on subagents"),
-    .harnessLivePhaseBackgroundWorking: ("他セッション稼働中", "Other sessions running"),
-    .harnessLiveDetailConnecting: ("エージェントへ接続しています…", "Connecting to the agent…"),
-    .harnessLiveDetailWaitingResponse: ("応答を待っています…", "Waiting for a response…"),
-    .harnessLiveDetailThinking: ("考えています…", "Thinking…"),
-    .harnessLiveDetailRunningTool: ("ツールを実行しています…", "Running a tool…"),
-    .harnessLiveDetailStreaming: ("回答を生成しています…", "Generating the response…"),
-    .harnessLiveDetailWaitingChildren: (
-      "子エージェントの報告を待っています…",
-      "Waiting for subagent reports…"
-    ),
+    .harnessLivePhaseStreaming: ("回答を生成中", "Generating response"),
+    .harnessLivePhaseWaitingChildren: ("サブエージェントを実行中", "Running subagents"),
+    .harnessLivePhaseBackgroundWorking: ("別セッション稼働中", "Other session running"),
+    .harnessLiveJumpLatest: ("最新へ", "Latest"),
+    .harnessLiveJumpSession: ("%@へ", "Go to %@"),
     .harnessComposerInterruptArmHint: (
       "もう一度 Esc で中断",
       "Press Esc again to interrupt"
@@ -135,9 +151,6 @@ extension L10n {
       "Cannot switch models while a turn is active or queued."
     ),
     .harnessSessionsPaletteEmpty: ("セッションはありません。", "No sessions."),
-    .harnessSessionRunning: ("稼働", "Active"),
-    .harnessSessionSuspended: ("休止", "Suspended"),
-    .harnessSessionCurrentTag: ("閲覧中", "Viewing"),
     .harnessSessionWaitingBadge: ("待ち %lld", "%lld waiting"),
     .harnessApprovalPaletteNextTurnNotice: (
       "Ask・Auto への変更は次ターンから反映されます（Allow all は即時自動承認されます。進行中のターンを止めるには中断してください）。",
@@ -165,14 +178,14 @@ extension L10n {
       "Cannot switch approval policy while the parent session is not ready."
     ),
     .harnessModelPopoverPlaceholder: ("モデルや CLI を検索…", "Search models or CLIs…"),
-    .harnessModelPopoverStartDefault: ("%@ 既定モデルで開始", "Start %@ with the default model"),
-    .harnessModelPopoverDraftDefault: ("%@ 既定モデル", "%@ default model"),
+    .harnessModelPopoverDefaultModel: ("既定モデル", "Default model"),
     .harnessModelPopoverStartCustom: ("%@ で「%@」を指定して開始", "Start %@ with “%@”"),
     .harnessModelPopoverDraftCustom: ("%@ で「%@」を指定", "Use %@ with “%@”"),
     .harnessModelPopoverUncached: ("未取得", "Not loaded"),
     .harnessModelPopoverAdapterMissing: ("未導入", "Not installed"),
     .harnessModelPopoverAdapterError: ("設定エラー", "Setup error"),
     .harnessModelPopoverOpenSettings: ("設定 ›", "Settings ›"),
+    .harnessModelPopoverFetchAction: ("取得", "Load"),
     .harnessModelPopoverFetchModels: ("モデル候補を取得", "Load model options"),
     .harnessModelPopoverFetchingModels: ("モデル候補を取得中…", "Loading model options…"),
     .harnessModelPopoverRefetchModels: ("モデル候補を再取得", "Reload model options"),

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 確認・許可ドックの独立状態モデル（ID 錨による問い合わせ追従・問別下書き・2 段確定・diff キャッシュ）。
+/// 確認・許可ドックの独立状態モデル（ID 錨による問い合わせ追従・問別下書き・遅延初期選択・単一 350ms ガード・diff キャッシュ）。
 @MainActor
 @Observable
 final class HarnessInquiryDockModel {
@@ -9,6 +9,7 @@ final class HarnessInquiryDockModel {
     var checkedIndices: Set<Int> = []
     var cursorIndex: Int?
     var otherText = ""
+    var hasVisited = false
   }
 
   struct QuestionInquiryDraft: Equatable {
@@ -21,13 +22,13 @@ final class HarnessInquiryDockModel {
     var isRawInputExpanded = false
   }
 
-  static let permissionClickGuardInterval: TimeInterval = 0.35
+  static let confirmGuardInterval: TimeInterval = 0.35
 
   @ObservationIgnored weak var stream: HarnessStreamModel?
   @ObservationIgnored var monotonicNow: () -> TimeInterval = {
     ProcessInfo.processInfo.systemUptime
   }
-  @ObservationIgnored private var activeInquiryActivatedAt: TimeInterval?
+  @ObservationIgnored private var confirmGuardActivatedAt: TimeInterval?
   @ObservationIgnored private var permissionDiffCache = HarnessBoundedCache<
     HarnessDiffCacheKey, HarnessDiffResult
   >(limit: 32)
@@ -40,8 +41,21 @@ final class HarnessInquiryDockModel {
   private(set) var otherTextProgrammaticSerial: UInt64 = 0
   private(set) var isElevatingApprovalPolicy = false
 
+  func setElevatingApprovalPolicy(_ value: Bool) {
+    isElevatingApprovalPolicy = value
+  }
+
   var isApprovalPolicyBusy: Bool {
     stream?.isApprovalPolicySwitching == true || isElevatingApprovalPolicy
+  }
+
+  var isConfirmGuardActive: Bool {
+    guard let activatedAt = confirmGuardActivatedAt else { return false }
+    return monotonicNow() - activatedAt < Self.confirmGuardInterval
+  }
+
+  func armConfirmGuard() {
+    confirmGuardActivatedAt = monotonicNow()
   }
 
   func attach(stream: HarnessStreamModel) {
@@ -85,6 +99,7 @@ final class HarnessInquiryDockModel {
       permissionDraftsById = permissionDraftsById.filter { validIds.contains($0.key) }
     }
 
+    var rebuiltQuestionIds: Set<String> = []
     for inquiry in next {
       switch inquiry.kind {
       case .question(let questions):
@@ -93,6 +108,7 @@ final class HarnessInquiryDockModel {
             currentQuestionIndex: 0,
             items: Array(repeating: QuestionItemDraft(), count: questions.count)
           )
+          rebuiltQuestionIds.insert(inquiry.id)
         }
       case .permission:
         if permissionDraftsById[inquiry.id] == nil {
@@ -106,7 +122,18 @@ final class HarnessInquiryDockModel {
     } else {
       activeInquiryId = next.first?.id
     }
-    handleActiveInquiryChanged(from: previousActiveId)
+    if activeInquiryId != previousActiveId {
+      handleActiveInquiryChanged(from: previousActiveId)
+    } else if let currentId = activeInquiryId, let active = activeInquiry {
+      switch active.kind {
+      case .question:
+        if rebuiltQuestionIds.contains(currentId) {
+          ensureInitialSelectionForCurrentTab(inquiryId: currentId)
+        }
+      case .permission(let permission):
+        syncActivePermissionSelection(inquiryId: currentId, permission: permission)
+      }
+    }
   }
 
   func selectInquiry(forSession sessionId: String) {
@@ -136,12 +163,67 @@ final class HarnessInquiryDockModel {
     guard activeInquiryId != previousId else { return }
     errorMessage = nil
     otherTextProgrammaticSerial &+= 1
-    activeInquiryActivatedAt = activeInquiryId == nil ? nil : monotonicNow()
-    for targetId in [previousId, activeInquiryId].compactMap({ $0 }) {
-      if var draft = permissionDraftsById[targetId], draft.selectedButtonIndex != nil {
-        draft.selectedButtonIndex = nil
-        permissionDraftsById[targetId] = draft
+    if let previousId, var draft = permissionDraftsById[previousId],
+      draft.selectedButtonIndex != nil
+    {
+      draft.selectedButtonIndex = nil
+      permissionDraftsById[previousId] = draft
+    }
+    guard let newId = activeInquiryId, let inquiry = activeInquiry else {
+      confirmGuardActivatedAt = nil
+      return
+    }
+    armConfirmGuard()
+    switch inquiry.kind {
+    case .question:
+      ensureInitialSelectionForCurrentTab(inquiryId: newId)
+    case .permission(let permission):
+      var draft = permissionDraft(for: newId)
+      draft.selectedButtonIndex = permission.options.isEmpty ? nil : 0
+      permissionDraftsById[newId] = draft
+    }
+  }
+
+  /// 問タブ初回表示時の初期選択を適用する。未閲覧タブには触れず、選択肢 0 件時は自動展開しない。
+  func ensureInitialSelectionForCurrentTab(inquiryId: String) {
+    guard let inquiry = inquiries.first(where: { $0.id == inquiryId }),
+      case .question(let questions) = inquiry.kind
+    else { return }
+    let draft = questionDraft(for: inquiryId, count: questions.count)
+    let idx = draft.currentQuestionIndex
+    guard questions.indices.contains(idx), !draft.items[idx].hasVisited else { return }
+    let question = questions[idx]
+    mutateQuestionDraft(inquiryId, count: questions.count) { d in
+      d.items[idx].hasVisited = true
+      guard !question.options.isEmpty else { return }
+      if question.multiSelect {
+        if d.items[idx].cursorIndex == nil {
+          d.items[idx].cursorIndex = 0
+        }
+      } else if d.items[idx].selectedOptionIndex == nil {
+        d.items[idx].selectedOptionIndex = 0
       }
+    }
+  }
+
+  private func syncActivePermissionSelection(
+    inquiryId: String,
+    permission: HarnessPermissionInquiry
+  ) {
+    var draft = permissionDraft(for: inquiryId)
+    let expected: Int?
+    if permission.options.isEmpty {
+      expected = nil
+    } else if let current = draft.selectedButtonIndex,
+      permission.options.indices.contains(current)
+    {
+      expected = current
+    } else {
+      expected = 0
+    }
+    if draft.selectedButtonIndex != expected {
+      draft.selectedButtonIndex = expected
+      permissionDraftsById[inquiryId] = draft
     }
   }
 
@@ -166,15 +248,53 @@ final class HarnessInquiryDockModel {
     }
   }
 
+  func setErrorMessage(_ message: String?) {
+    errorMessage = message
+  }
+
+  func bumpOtherTextProgrammaticSerial() {
+    otherTextProgrammaticSerial &+= 1
+  }
+
+  func updatePermissionDraft(_ inquiryId: String, draft: PermissionInquiryDraft) {
+    permissionDraftsById[inquiryId] = draft
+  }
+
+  func mutateQuestionDraft(
+    _ inquiryId: String,
+    count: Int,
+    _ mutate: (inout QuestionInquiryDraft) -> Void
+  ) {
+    var draft = questionDraft(for: inquiryId, count: count)
+    mutate(&draft)
+    questionDraftsById[inquiryId] = draft
+  }
+
+  func submitAnswer(inquiryId: String, answer: HarnessInquiryAnswer) {
+    guard let stream else { return }
+    if let failure = stream.submitInquiryAnswer(inquiryId: inquiryId, answer: answer) {
+      errorMessage = failure
+    } else {
+      errorMessage = nil
+    }
+  }
+}
+
+extension HarnessInquiryDockModel {
   func selectQuestionTab(_ index: Int) {
     guard let inquiry = activeInquiry, case .question(let questions) = inquiry.kind,
       questions.indices.contains(index)
     else { return }
-    stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
-    mutateQuestionDraft(inquiry.id, count: questions.count) { draft in
-      draft.currentQuestionIndex = index
+    let previousIndex = questionDraft(for: inquiry.id, count: questions.count).currentQuestionIndex
+    if previousIndex != index {
+      stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
+      mutateQuestionDraft(inquiry.id, count: questions.count) { draft in
+        draft.currentQuestionIndex = index
+      }
+      ensureInitialSelectionForCurrentTab(inquiryId: inquiry.id)
+      armConfirmGuard()
+      otherTextProgrammaticSerial &+= 1
     }
-    otherTextProgrammaticSerial &+= 1
     stream?.focusInquiryDock()
   }
 
@@ -233,125 +353,6 @@ final class HarnessInquiryDockModel {
     }
     if activeInquiryId == inquiryId {
       errorMessage = nil
-    }
-  }
-
-  func handleOtherTextCommit() {
-    guard let inquiry = activeInquiry, case .question(let questions) = inquiry.kind else { return }
-    stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
-    let draft = questionDraft(for: inquiry.id, count: questions.count)
-    guard questions.indices.contains(draft.currentQuestionIndex) else { return }
-    let trimmed = draft.items[draft.currentQuestionIndex].otherText.trimmingCharacters(
-      in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
-    advanceOrSubmitQuestion(inquiryId: inquiry.id, questions: questions)
-  }
-
-  func handleOtherTextMoveUp() -> Bool {
-    guard stream?.focusCoordinator.dockOtherTextView?.isCaretAtFirstVisualLine ?? true else {
-      return false
-    }
-    stream?.focusInquiryDock()
-    return true
-  }
-
-  func triggerPrimaryQuestionButton() {
-    guard let inquiry = activeInquiry, case .question(let questions) = inquiry.kind else { return }
-    stream?.focusCoordinator.dockOtherTextView?.confirmComposition()
-    advanceOrSubmitQuestion(inquiryId: inquiry.id, questions: questions)
-  }
-
-  func togglePermissionRawInput() {
-    guard let inquiry = activeInquiry, inquiry.isPermission else { return }
-    var draft = permissionDraft(for: inquiry.id)
-    if draft.isRawInputExpanded, let stream {
-      stream.focusCoordinator.evacuateOtherInDock(in: stream.boundBody?.hostView)
-    }
-    draft.isRawInputExpanded.toggle()
-    permissionDraftsById[inquiry.id] = draft
-  }
-
-  func submitPermissionFromClick(inquiryId: String, optionId: String) {
-    guard !isApprovalPolicyBusy else { return }
-    guard let inquiry = activeInquiry, inquiry.id == inquiryId, inquiry.isPermission else { return }
-    if let activatedAt = activeInquiryActivatedAt,
-      monotonicNow() - activatedAt < Self.permissionClickGuardInterval
-    {
-      return
-    }
-    submitAnswer(inquiryId: inquiry.id, answer: .permission(optionId: optionId))
-  }
-
-  /// 主窓単一関門（`firstResponder === dockFocusView`）から届くドック操作キーを処理する。
-  func handleDockKey(_ key: HarnessDockKey, isRepeat: Bool) {
-    if isRepeat, key.ignoresRepeat { return }
-    guard let inquiry = activeInquiry else { return }
-    switch inquiry.kind {
-    case .question(let questions):
-      handleQuestionDockKey(key, inquiryId: inquiry.id, questions: questions)
-    case .permission(let permission):
-      handlePermissionDockKey(key, inquiryId: inquiry.id, permission: permission)
-    }
-  }
-
-  func setErrorMessage(_ message: String?) {
-    errorMessage = message
-  }
-
-  func bumpOtherTextProgrammaticSerial() {
-    otherTextProgrammaticSerial &+= 1
-  }
-
-  func updatePermissionDraft(_ inquiryId: String, draft: PermissionInquiryDraft) {
-    permissionDraftsById[inquiryId] = draft
-  }
-
-  func mutateQuestionDraft(
-    _ inquiryId: String,
-    count: Int,
-    _ mutate: (inout QuestionInquiryDraft) -> Void
-  ) {
-    var draft = questionDraft(for: inquiryId, count: count)
-    mutate(&draft)
-    questionDraftsById[inquiryId] = draft
-  }
-
-  func submitAnswer(inquiryId: String, answer: HarnessInquiryAnswer) {
-    guard let stream else { return }
-    if let failure = stream.submitInquiryAnswer(inquiryId: inquiryId, answer: answer) {
-      errorMessage = failure
-    } else {
-      errorMessage = nil
-    }
-  }
-}
-
-extension HarnessInquiryDockModel {
-  /// 許可確認ドックから「この会話は Allow all で続ける」へ昇格する（350ms 誤クリック保護・切替中一元抑止・ID 錨エラー帰属）。
-  func elevateToNoConfirmationFromClick(inquiryId: String) {
-    guard !isApprovalPolicyBusy, let stream, stream.isLive, stream.approvalPolicy != .never else {
-      return
-    }
-    guard let inquiry = activeInquiry,
-      inquiry.id == inquiryId,
-      case .permission(let permission) = inquiry.kind,
-      !permission.options.isEmpty
-    else { return }
-    if let activatedAt = activeInquiryActivatedAt,
-      monotonicNow() - activatedAt < Self.permissionClickGuardInterval
-    {
-      return
-    }
-    isElevatingApprovalPolicy = true
-    errorMessage = nil
-    Task { @MainActor [weak self] in
-      defer { self?.isElevatingApprovalPolicy = false }
-      let result = await stream.elevateApprovalPolicyToNever()
-      guard let self, self.activeInquiryId == inquiryId, self.stream?.isLive == true else { return }
-      if case .rejected(let reason) = result {
-        let fallback = stream.localization.string(.harnessApprovalPaletteErrorFallback)
-        self.errorMessage = HarnessTextSanitizer.sanitizeErrorMessage(reason, fallback: fallback)
-      }
     }
   }
 }

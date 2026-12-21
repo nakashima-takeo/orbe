@@ -190,7 +190,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       scheduleDebounce: { _, _ in {} },
       copyToClipboard: { copiedTexts.append($0) })
 
-    try fx.store.recordManualAgentSelection(kind: .agy)
+    try fx.store.recordManualSelection(kind: .agy, model: nil)
     try fx.store.setGlobalFallbackPriority(
       [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")], scope: .global)
     let palette = SettingsPaletteModel(

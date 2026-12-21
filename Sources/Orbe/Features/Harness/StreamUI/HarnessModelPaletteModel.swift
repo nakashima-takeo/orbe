@@ -111,6 +111,37 @@ final class HarnessModelPaletteModel {
     Task { @MainActor in _ = await store.fetchModels(for: kind, force: force) }
   }
 
+  /// モデルポップオーバー表示中の `⌘R` による候補取得・再取得。
+  /// 選択行の CLI が取得／再取得対象ならその CLI のみ（取得中なら何もしない）、それ以外は表示中の未取得 CLI を優先し、
+  /// 未取得が無く未選択のときだけ表示中の再取得可能 CLI を再取得する。
+  @discardableResult
+  func fetchModelsFromKeyboard() -> [HarnessAgentKind] {
+    guard !isSubmitting else { return [] }
+    if let selectedId,
+      let selectedSection = content.sections.first(where: {
+        $0.rows.contains(where: { $0.id == selectedId })
+      }),
+      let action = selectedSection.headerFetchAction
+    {
+      guard !selectedSection.isFetching else { return [] }
+      fetchModels(for: selectedSection.kind, force: action == .refetch)
+      return [selectedSection.kind]
+    }
+    let uncachedSections = content.sections.filter { $0.headerFetchAction == .fetch }
+    if !uncachedSections.isEmpty {
+      let targets = uncachedSections.filter { !$0.isFetching }.map(\.kind)
+      for kind in targets { fetchModels(for: kind, force: false) }
+      return targets
+    }
+    guard selectedId == nil else { return [] }
+    let refetchTargets =
+      content.sections
+      .filter { $0.headerFetchAction == .refetch && !$0.isFetching }
+      .map(\.kind)
+    for kind in refetchTargets { fetchModels(for: kind, force: true) }
+    return refetchTargets
+  }
+
   // MARK: - 選択
 
   private var selectableIds: [String] {
@@ -159,8 +190,6 @@ final class HarnessModelPaletteModel {
       target.openAdapterSettings(kind)
     case .select(let selection):
       submit(selection)
-    case .fetchModels(let kind):
-      fetchModels(for: kind, force: false)
     }
   }
 

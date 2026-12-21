@@ -104,7 +104,7 @@ extension WindowControllerHarnessSettingsTests {
       palette.render.placeholder, L10n.string(.settingsHarnessFallbackPickerPlaceholder, .ja),
       "前提: 共通ピッカーが開いた")
     XCTAssertTrue(
-      palette.render.rows.contains { $0.label == "claude-opus-4-6" && $0.enabled },
+      palette.render.rows.contains { $0.label == "opus-4-6" && $0.enabled },
       "hubRegistry キャッシュ候補が共通ピッカーへ配線される")
   }
 }

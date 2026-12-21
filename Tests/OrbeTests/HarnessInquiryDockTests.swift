@@ -7,9 +7,9 @@ import XCTest
 @testable import Orbe
 
 /// 確認・許可ドック（`HarnessInquiryDockModel` と `HarnessStreamModel` 結線）の誤確定防止
-/// （初期未選択・2 段確定・リピート抑止）、質問型の単一/複数選択・常設「その他」・空 `options`・
-/// 複数問未回答ジャンプ、許可型の `options` 順序・`optionId` 完全一致・クリック即送信・エラー表示、
-/// および複数問い合わせの ID 錨・下書き辞書保持＆掃除・発信元セッション切替を守る。
+/// （問タブ初回表示時初期選択・未閲覧保護・統一 350ms ガード・リピート抑止）、質問型の単一/複数選択・
+/// 常設「その他」・空 `options`・複数問未回答ジャンプ、許可型の `options` 順序・`optionId` 完全一致・
+/// キー確定とクリック送信・エラー表示、および複数問い合わせの ID 錨・下書き辞書保持＆掃除・発信元セッション切替を守る。
 ///
 /// 壊れると何が起きるか。`⌘⌘` ジャンプ直後の誤打で意図しない権限許可や未完了の質問回答が送信される。
 /// 複数選択の回答順が崩れたり空 `options` の問に回答できなくなったりする。バックグラウンドの問い合わせ増減で
@@ -24,8 +24,8 @@ final class HarnessInquiryDockTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// 質問型で初期未選択・リピート抑止・単一/複数選択フォーマット（定義順＋「その他」`", "` 連結）・
-  /// 空 `options` 常設「その他」・複数問の未回答自動ジャンプを経て実 `HarnessHub` へ回答が届く。
+  /// 質問型で初回表示時初期選択・未閲覧保護・350ms ガード・リピート抑止・単一/複数選択フォーマット
+  /// （定義順＋「その他」`", "` 連結）・空 `options` 非自動展開・複数問の未回答自動ジャンプを経て実 `HarnessHub` へ回答が届く。
   func testQuestionSingleMultiEmptyOptionsAndIncompleteMultiQuestionJumpWithRealHub() throws {
     let env = try makeLiveStream(launcher: nil)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
@@ -34,6 +34,8 @@ final class HarnessInquiryDockTests: OrbeTestCase {
       Support.shutdown(hub)
     }
     let dock = stream.inquiryDock
+    var clock: TimeInterval = 500
+    dock.monotonicNow = { clock }
 
     let askLine = try Support.toolLine(
       "AskUserQuestion",
@@ -70,15 +72,17 @@ final class HarnessInquiryDockTests: OrbeTestCase {
       return XCTFail("質問型問い合わせが期待される")
     }
 
-    try verifyInitialUnselectedAndOtherFocusDiscipline(
-      dock: dock, stream: stream, inquiryId: inquiry.id, questions: questions)
+    try verifyInitialSelectionGuardAndOtherFocusDiscipline(
+      dock: dock, stream: stream, inquiryId: inquiry.id, questions: questions,
+      advanceClock: { clock += $0 })
     verifyMultiSelectDefinitionOrderAndIncompleteJump(
-      dock: dock, hub: hub, inquiryId: inquiry.id, questions: questions)
+      dock: dock, hub: hub, inquiryId: inquiry.id, questions: questions,
+      advanceClock: { clock += $0 })
   }
 
-  /// 許可型は `options` 順序と `optionId` 完全一致を保ち、キーボードは初期未選択 2 段確定＋リピート抑止、
-  /// クリック（`submitPermissionFromClick`）は保護時間経過後に 1 打即送信、例外時はエラー行を表示してクラッシュしない。
-  func testPermissionOptionsOrderExactOptionIdTwoStepVsClickAndErrorHandling() throws {
+  /// 許可型は `options` 順序と `optionId` 完全一致を保ち、出現・切替時は 1 番目を初期選択＋350ms ガード、
+  /// リピート抑止、クリック（`submitPermissionFromClick`）は保護時間経過後に 1 打即送信、例外時はエラー行を表示してクラッシュしない。
+  func testPermissionOptionsOrderExactOptionIdGuardClickAndErrorHandling() throws {
     let answerLog = TestScratch.caseDir.appendingPathComponent("perm-answers.log").path
     let script = try HarnessTestSupport.makePythonScript(
       named: "u9_perm_options.py", body: Self.customPermissionPython(answerLogPath: answerLog))
@@ -98,10 +102,10 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     pumpMain(until: { dock.activeInquiry?.isPermission == true }, timeout: Support.timeout)
     let first = try XCTUnwrap(dock.activeInquiry)
 
-    // 初期未選択で Enter しても送信されない。
-    XCTAssertNil(dock.permissionDraft(for: first.id).selectedButtonIndex)
+    // 出現時は 1 番目を初期選択し、350ms ガード中は Enter しても誤送信されない。
+    XCTAssertEqual(dock.permissionDraft(for: first.id).selectedButtonIndex, 0)
     dock.handleDockKey(.confirm, isRepeat: false)
-    XCTAssertEqual(hub.inquiries.count, 1, "初期未選択の Enter で誤送信しない")
+    XCTAssertEqual(hub.inquiries.count, 1, "出現直後 350ms 以内の Enter で誤送信しない")
 
     // 不正 optionId 送信はエラー表示に留まりクラッシュしない。
     uptime += 0.5
@@ -113,7 +117,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     dock.togglePermissionRawInput()
     XCTAssertTrue(dock.permissionDraft(for: first.id).isRawInputExpanded)
     dock.handleDockKey(.digit(1), isRepeat: true)
-    XCTAssertNil(dock.permissionDraft(for: first.id).selectedButtonIndex, "リピート数字は無視する")
+    XCTAssertEqual(dock.permissionDraft(for: first.id).selectedButtonIndex, 0, "リピート数字は無視する")
     dock.handleDockKey(.digit(1), isRepeat: false)
     XCTAssertEqual(dock.permissionDraft(for: first.id).selectedButtonIndex, 1)
     dock.handleDockKey(.confirm, isRepeat: true)
@@ -121,12 +125,12 @@ final class HarnessInquiryDockTests: OrbeTestCase {
     dock.handleDockKey(.confirm, isRepeat: false)
     XCTAssertNil(dock.errorMessage)
 
-    // 2 件目到着: 未選択のまま保護時間経過後のクリック（submitPermissionFromClick）で 1 打即送信。
+    // 2 件目到着: 1 番目を初期選択＋350ms 保護再起動、保護時間経過後のクリックで 1 打即送信。
     pumpMain(
       until: { dock.activeInquiry != nil && dock.activeInquiry?.id != first.id },
       timeout: Support.timeout, "2 件目の許可要求到着")
     let second = try XCTUnwrap(dock.activeInquiry)
-    XCTAssertNil(dock.permissionDraft(for: second.id).selectedButtonIndex)
+    XCTAssertEqual(dock.permissionDraft(for: second.id).selectedButtonIndex, 0)
     uptime += 0.5
     dock.submitPermissionFromClick(inquiryId: second.id, optionId: "opt_reject_custom")
     Support.waitForOutcomes(in: hub, atLeast: 1)
@@ -230,11 +234,12 @@ extension HarnessInquiryDockTests {
     return (window, focusView)
   }
 
-  private func verifyInitialUnselectedAndOtherFocusDiscipline(
+  private func verifyInitialSelectionGuardAndOtherFocusDiscipline(
     dock: HarnessInquiryDockModel,
     stream: HarnessStreamModel,
     inquiryId: String,
-    questions: [HarnessUserQuestion]
+    questions: [HarnessUserQuestion],
+    advanceClock: (TimeInterval) -> Void
   ) throws {
     let (window, focusView) = try mountDockWindow(dock: dock, stream: stream)
     defer {
@@ -242,12 +247,24 @@ extension HarnessInquiryDockTests {
       window.contentView = nil
     }
 
-    // 初期未選択: ボタン無効・Enter 無効・リピート無効。
-    XCTAssertFalse(dock.canTriggerPrimaryQuestionButton(inquiryId: inquiryId, questions: questions))
+    // 1 問目は初回表示で 1 番目を選択済み、未閲覧の 2・3 問目は未選択・未回答のまま。
+    let initialDraft = dock.questionDraft(for: inquiryId, count: 3)
+    XCTAssertEqual(initialDraft.items[0].selectedOptionIndex, 0, "単一選択ありは 1 番目を初期選択する")
+    XCTAssertNil(initialDraft.items[1].cursorIndex, "未閲覧の 2 問目はカーソル未設定のまま保つ")
+    XCTAssertFalse(
+      dock.isQuestionAnswered(at: 1, in: inquiryId, questions: questions),
+      "未閲覧の 2 問目は未回答のまま保つ")
+    XCTAssertNil(initialDraft.items[2].selectedOptionIndex, "未閲覧の 3 問目は未選択のまま保つ")
+    XCTAssertFalse(
+      dock.isQuestionAnswered(at: 2, in: inquiryId, questions: questions),
+      "未閲覧の 3 問目は未回答のまま保つ")
+    XCTAssertTrue(dock.canTriggerPrimaryQuestionButton(inquiryId: inquiryId, questions: questions))
+
+    // 350ms ガード中は Enter が抑止され、リピート数字も無視される。
     dock.handleDockKey(.confirm, isRepeat: false)
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 0)
-    dock.handleDockKey(.digit(0), isRepeat: true)
-    XCTAssertNil(dock.questionDraft(for: inquiryId, count: 3).items[0].selectedOptionIndex)
+    dock.handleDockKey(.digit(1), isRepeat: true)
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 3).items[0].selectedOptionIndex, 0)
 
     // 「その他」行（index 2）へキーボード選択しても即座には dockOther へ焦点を奪わない。
     dock.handleDockKey(.digit(2), isRepeat: false)
@@ -266,7 +283,8 @@ extension HarnessInquiryDockTests {
       window.firstResponder === focusView,
       "キーボード選択で「その他」欄がマウントされても焦点を奪わない")
 
-    // 空の「その他」で Enter を押して初めて明示的に dockOther へ焦点が移る。
+    // 350ms 経過後の空「その他」Enter で初めて明示的に dockOther へ焦点が移る。
+    advanceClock(0.5)
     dock.handleDockKey(.confirm, isRepeat: false)
     let other = try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
     XCTAssertTrue(
@@ -294,11 +312,13 @@ extension HarnessInquiryDockTests {
     dock: HarnessInquiryDockModel,
     hub: HarnessHub,
     inquiryId: String,
-    questions: [HarnessUserQuestion]
+    questions: [HarnessUserQuestion],
+    advanceClock: (TimeInterval) -> Void
   ) {
-    // 問 0 を未回答のまま → 問 1（複数選択）へ移動し、逆順で Z(2)・X(0)・「その他」(3) をトグル。
+    // 問 0 を未回答のまま期限切れ後に問 1 へ移動 → 初回表示 cursor=0・未チェックかつ 350ms ガード再起動。
+    advanceClock(0.5)
     dock.selectQuestionTab(1)
-    dock.handleDockKey(.down, isRepeat: false)  // cursor -> 0
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 3).items[1].cursorIndex, 0)
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 3).items[1].checkedIndices, [])
     dock.handleDockKey(.digit(2), isRepeat: false)  // Z
     dock.handleDockKey(.space, isRepeat: false)  // cursor=2(Z) を外す → 再トグルで Z を戻す
@@ -310,25 +330,44 @@ extension HarnessInquiryDockTests {
       for: questions[1], draft: dock.questionDraft(for: inquiryId, count: 3).items[1])
     XCTAssertEqual(formatted, "X, Z, custom", "複数選択は定義順ラベル＋トリム済みその他を ', ' 連結")
 
-    // 問 1 確定 → 問 2（空 options 問）へ進む。
+    // selectQuestionTab 直後 350ms 未満の確定・Esc は抑止され、経過後の確定で問 2 へ自動遷移する。
+    dock.handleDockKey(.confirm, isRepeat: false)
+    dock.handleDockEscape()
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 1)
+    XCTAssertEqual(hub.inquiries.count, 1, "問タブ切替直後 350ms 未満は確定・Esc 中断を抑止する")
+    advanceClock(0.5)
     dock.handleDockKey(.confirm, isRepeat: false)
     XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 2)
+    XCTAssertNil(
+      dock.questionDraft(for: inquiryId, count: 3).items[2].selectedOptionIndex,
+      "選択肢 0 件の問では「その他」を自動展開しない")
+    dock.handleDockEscape()
+    XCTAssertEqual(hub.inquiries.count, 1, "次問自動遷移直後 350ms 未満は Esc 中断を抑止する")
     dock.selectSingleOption(at: 0, focusOtherIfSelected: false)
     dock.updateOtherText("only-other", inquiryId: inquiryId, questionIndex: 2)
+    dock.handleDockKey(.confirm, isRepeat: false)
+    dock.handleOtherTextCommit(inquiryId: inquiryId)
+    XCTAssertEqual(
+      dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 2,
+      "次問自動遷移直後 350ms 未満は確定を抑止する")
 
-    // 問 0 はまだ空「その他」（未回答）のままなので、最終問確定でも送信せず問 0 へ自動ジャンプする。
+    // 問 0 は未回答のままなので最終問確定でも送信せず問 0 へ自動ジャンプし 350ms ガードを再起動する。
+    advanceClock(0.5)
     XCTAssertFalse(dock.canTriggerPrimaryQuestionButton(inquiryId: inquiryId, questions: questions))
-    dock.handleOtherTextCommit()
+    dock.handleOtherTextCommit(inquiryId: inquiryId)
     XCTAssertEqual(hub.inquiries.count, 1, "未回答問が残る間は送信しない")
     XCTAssertEqual(
       dock.questionDraft(for: inquiryId, count: 3).currentQuestionIndex, 0,
       "未回答の最初の問（問 0）へ自動ジャンプする")
+    dock.handleDockEscape()
+    XCTAssertEqual(hub.inquiries.count, 1, "未回答問への自動ジャンプ直後 350ms 未満も Esc 中断を抑止する")
 
     // 問 0 で「案B」を選び、最終問から確定すると全 3 問の回答が実ハブへ送信される。
     dock.handleDockKey(.digit(1), isRepeat: false)
     dock.selectQuestionTab(2)
     XCTAssertTrue(dock.canTriggerPrimaryQuestionButton(inquiryId: inquiryId, questions: questions))
-    dock.handleOtherTextCommit()
+    advanceClock(0.5)
+    dock.handleOtherTextCommit(inquiryId: inquiryId)
     XCTAssertTrue(hub.inquiries.isEmpty, "全問回答済みの確定で実ハブへ回答が受理される")
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains(
@@ -357,43 +396,5 @@ extension HarnessInquiryDockTests {
     }
     body.attachHub(hub)
     return LiveStreamFixture(hub: hub, body: body, stream: stream)
-  }
-
-  private static func customPermissionPython(answerLogPath: String) -> String {
-    """
-    import json, sys
-    log_path = \(HarnessEngineTests.jsonLiteral(answerLogPath))
-    prompt_id = None
-    def send(obj):
-      print(json.dumps(obj), flush=True)
-    def perm_options():
-      return [
-        {"optionId": "opt_allow_once", "name": "今回のみ", "kind": "allow_once"},
-        {"optionId": "opt_allow_always", "name": "常に許可", "kind": "allow_always"},
-        {"optionId": "opt_reject_custom", "name": "拒否", "kind": "reject_once"}
-      ]
-    for line in sys.stdin:
-      msg = json.loads(line)
-      m, mid = msg.get("method"), msg.get("id")
-      if m == "initialize":
-        send({"jsonrpc":"2.0","id":mid,"result":{"protocolVersion":1,
-          "agentCapabilities":{"sessionCapabilities":{"resume":{},"systemPrompt":{}}}}})
-      elif m == "session/new":
-        mo = \(HarnessTestSupport.defaultModeConfigOptionPython)
-        send({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1","configOptions":[mo]}})
-      elif m == "session/prompt":
-        prompt_id = mid
-        send({"jsonrpc":"2.0","id":"perm1","method":"session/request_permission","params":{
-          "sessionId":"s1","toolCall":{"toolCallId":"t1","title":"Bash 1","kind":"execute",
-          "rawInput":{"cmd":"echo 1"}},"options":perm_options()}})
-      elif mid == "perm1" and "result" in msg:
-        open(log_path, "a").write(msg["result"]["outcome"]["optionId"] + "\\n")
-        send({"jsonrpc":"2.0","id":"perm2","method":"session/request_permission","params":{
-          "sessionId":"s1","toolCall":{"toolCallId":"t2","title":"Bash 2","kind":"execute"},
-          "options":perm_options()}})
-      elif mid == "perm2" and "result" in msg:
-        open(log_path, "a").write(msg["result"]["outcome"]["optionId"] + "\\n")
-        send({"jsonrpc":"2.0","id":prompt_id,"result":{"stopReason":"end_turn"}})
-    """
   }
 }

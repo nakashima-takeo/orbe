@@ -5,7 +5,7 @@ extension HarnessStreamModel {
   /// 初回接続中の仮の発話カードの ID。
   static let freshPendingInputItemId = "fresh-pending-input"
 
-  /// 初回接続の開始時刻（ライブキャップの経過秒の起点）。
+  /// 初回接続の開始時刻（進行中表示の経過秒の起点）。
   var connectingStartedAt: Date? {
     if let preview = previewSource { return preview.connectingStartedAt }
     return boundBody?.connectingStartedAt
@@ -78,14 +78,6 @@ extension HarnessStreamModel {
   func returnToDraft() {
     guard isFreshFailure else { return }
     actions.onReturnToDraft()
-  }
-
-  /// ドラフトの CLI を切り替え、入力欄の焦点を保つ。
-  func selectDraftCLI(_ kind: HarnessAgentKind) {
-    guard canCompose, !isLive else { return }
-    actions.onSelectDraftCLI(kind)
-    usageStore?.refreshIfStale(kinds: [kind])
-    focusComposer()
   }
 
   /// ドラフト・初回失敗での送信。`/model <id>` は接続せずドラフトのモデルへ反映する。

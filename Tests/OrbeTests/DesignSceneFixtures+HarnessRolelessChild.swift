@@ -16,7 +16,7 @@ extension DesignSceneFixtures {
         "s3", seq: 3, kind: .codex, parentId: "s1", model: "gpt-5.4", state: childState),
       harnessLiveSession(
         "s4", seq: 4, kind: .agy, parentId: "s1", role: "reviewer", model: "claude-opus-5-5",
-        state: .done, isConnected: false),
+        state: .done),
       harnessLiveSession(
         "s5", seq: 5, parentId: "s3", role: "explorer", model: "claude-opus-4-7",
         state: .waitingChild),
@@ -137,14 +137,18 @@ extension DesignSceneFixtures {
         activeSessionId: "s13"))
   }
 
-  /// 役割なしの子 `s3` の起動ログと引き継ぎの境界線だけを開く。
+  /// 役割なしの子 `s3` の起動ステップと引き継ぎの境界線だけを開く。
   static func expandRolelessChildDetails(_ model: HarnessStreamModel) {
     for item in model.displayedItems {
       switch item.kind {
       case .parentHandoff:
         model.toggleLogExpanded(item.id)
-      case .log(let log) where log.main == .raw("s3"):
-        model.toggleLogExpanded(log.id)
+      case .workGroup(let group):
+        guard let step = group.steps.first(where: { $0.log.main == .raw("s3") }) else { continue }
+        model.toggleLogExpanded(group.id)
+        if !group.usesSingleStepDirectBody {
+          model.toggleLogExpanded(step.id)
+        }
       default:
         break
       }

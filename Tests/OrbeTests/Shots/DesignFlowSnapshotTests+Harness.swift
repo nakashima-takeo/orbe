@@ -7,25 +7,32 @@ import XCTest
 
 /// ハーネス単一ストリーム UI の振る舞いスナップショット（ログ開閉・子セッション切替・ターンジャンプ・確認ドック・入力欄・カード直結ポップオーバー・親ハンドオフ境界線）。
 extension DesignFlowSnapshotTests {
-  /// 単一 diff ステップの作業まとめ行クリックによる詳細直出し → `⌃O` 全展開 → `⌃O` 全折りたたみ。
+  /// diff を含む作業まとめ行展開→diff ステップ展開 → `⌃O` 全展開 → `⌃O` 全折りたたみ。
   func testHarnessStreamLogs() throws {
     let model = DesignSceneFixtures.harnessRichStreamModel()
-    let diffLogId = try XCTUnwrap(
-      model.displayedItems.workGroups.first {
-        $0.usesSingleStepDirectBody && $0.totalDiffStats != nil
-      }?.id)
+    let diffGroup = try XCTUnwrap(
+      model.displayedItems.workGroups.first { $0.totalDiffStats != nil })
+    let diffStepId = diffGroup.steps.first { $0.log.diffStats != nil }?.id
     try flow(
       "harness_stream_logs", size: NSSize(width: 920, height: 680),
       render: { harnessFlowStage(model) },
       steps: [
         ("collapsed", {}),
-        ("diff_open", { model.toggleLogExpanded(diffLogId) }),
+        (
+          "diff_open",
+          {
+            model.toggleLogExpanded(diffGroup.id)
+            if !diffGroup.usesSingleStepDirectBody, let diffStepId {
+              model.toggleLogExpanded(diffStepId)
+            }
+          }
+        ),
         ("expand_all", { model.toggleExpandAllLogs() }),
         ("collapse_all", { model.toggleExpandAllLogs() }),
       ])
   }
 
-  /// 親 `s1` → `開く ›` で子 `s2` → 孫 `s6`（3 段パンくず）→ `⌘⌥↓` 巡回 → パンくず `s1 親` 復帰。
+  /// 親 `s1` → `開く ›` で子 `s2` → 孫 `s6`（3 段パンくず）→ `⌘⌥↓` 巡回 → パンくず `← メイン` 復帰。
   func testHarnessSessionNavigation() throws {
     let model = DesignSceneFixtures.harnessRichStreamModel()
     try flow(
@@ -77,29 +84,31 @@ extension DesignFlowSnapshotTests {
     }
   }
 
-  /// 質問単一選択 → 複数問遷移 → 複数選択トグル → 許可ドック巡回（1 枚の host と実焦点で維持）。
+  /// 質問初期選択 → 2 問目複数選択 → 複数選択トグル → 許可ドック選択輪郭 → JSON 展開（1 枚の host と実焦点で維持）。
   func testHarnessInquiryFlow() throws {
     let model = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: DesignSceneFixtures.harnessSampleInquiries(),
       hasRunningTurn: true
     )
+    var clock: TimeInterval = 1_000
+    model.inquiryDock.monotonicNow = { clock }
     try runInteractiveHarnessFlow(
       name: "harness_inquiry_flow",
       model: model,
       focus: .dock,
       size: NSSize(width: 920, height: 680),
       steps: [
-        InteractiveFlowStep(label: "unselected", action: {}),
-        InteractiveFlowStep(
-          label: "single_selected",
-          action: { model.inquiryDock.handleDockKey(.digit(0), isRepeat: false) }),
+        InteractiveFlowStep(label: "initial_selected", action: {}),
         InteractiveFlowStep(
           label: "question_2_multi",
-          action: { model.inquiryDock.handleDockKey(.confirm, isRepeat: false) }),
+          action: {
+            clock += 1.0
+            model.inquiryDock.handleDockKey(.confirm, isRepeat: false)
+          }),
         InteractiveFlowStep(
           label: "multi_toggled",
           action: {
-            model.inquiryDock.handleDockKey(.digit(0), isRepeat: false)
+            model.inquiryDock.handleDockKey(.space, isRepeat: false)
             model.inquiryDock.handleDockKey(.digit(1), isRepeat: false)
           }),
         InteractiveFlowStep(
@@ -107,6 +116,11 @@ extension DesignFlowSnapshotTests {
           action: {
             model.inquiryDock.cycleInquiry(delta: 1)
             model.inquiryDock.handleDockKey(.right, isRepeat: false)
+          }),
+        InteractiveFlowStep(
+          label: "permission_json",
+          action: {
+            model.inquiryDock.togglePermissionRawInput()
           }),
       ]
     )
@@ -318,25 +332,6 @@ extension DesignFlowSnapshotTests {
             palette.sync()
           }
         ),
-      ])
-  }
-
-  /// 親ハンドオフ境界線の折りたたみ → クリック展開 → `⌃O` 全折りたたみ。
-  func testHarnessHandoffDividerFlow() throws {
-    let model = DesignSceneFixtures.harnessHandoffStreamModel()
-    let handoffId = try XCTUnwrap(
-      model.displayedItems.first { item in
-        if case .parentHandoff = item.kind { return true }
-        return false
-      }?.id)
-    try flow(
-      "harness_handoff_divider_flow", size: NSSize(width: 920, height: 680),
-      render: { harnessFlowStage(model) }, appearances: [true, false],
-      steps: [
-        ("collapsed", {}),
-        ("expanded", { model.toggleLogExpanded(handoffId) }),
-        ("expand_all", { model.toggleExpandAllLogs() }),
-        ("collapse_all", { model.toggleExpandAllLogs() }),
       ])
   }
 

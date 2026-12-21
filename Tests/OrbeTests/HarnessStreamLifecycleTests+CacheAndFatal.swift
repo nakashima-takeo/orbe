@@ -96,10 +96,10 @@ extension HarnessStreamLifecycleTests {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .working, isConnected: true),
+        model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
-        model: "gpt-5.4-codex", state: .working, isConnected: true),
+        model: "gpt-5.4-codex", state: .working),
     ]
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
@@ -183,10 +183,10 @@ extension HarnessStreamLifecycleTests {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .working, isConnected: true),
+        model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
-        model: "gpt-5.4-codex", state: .idle, isConnected: true),
+        model: "gpt-5.4-codex", state: .idle),
     ]
     let diffEntries: [HarnessEntry] = (0..<135).map { idx in
       .tool(
@@ -262,7 +262,6 @@ extension HarnessStreamLifecycleTests {
     model.reloadAll()
     XCTAssertFalse(model.isLive, "閉鎖済みタブの reloadAll() で非ライブ化する")
     XCTAssertTrue(model.displayedItems.isEmpty, "閉鎖済みタブの reloadAll() で表示列をクリアする")
-    XCTAssertNil(model.displayedSessionMeta)
     XCTAssertTrue(model.breadcrumbs.isEmpty)
   }
 

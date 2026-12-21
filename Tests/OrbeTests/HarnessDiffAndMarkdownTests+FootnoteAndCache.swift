@@ -201,10 +201,10 @@ extension HarnessDiffAndMarkdownTests {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: nil, state: .working, isConnected: true),
+        model: nil, state: .working),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "w", roleSource: .user,
-        model: nil, state: .idle, isConnected: true),
+        model: nil, state: .idle),
     ]
     // s1 で (nfc, nfc) を先行キャッシュ (.empty) した後、s2 で 4 種の別ペアを投影しても衝突しない。
     let model = HarnessStreamModel.preview(

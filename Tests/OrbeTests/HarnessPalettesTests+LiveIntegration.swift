@@ -96,8 +96,11 @@ extension HarnessPalettesTests {
       }
       captions.insert(caption)
       XCTAssertTrue(
-        palette.content.rows.allSatisfy { $0.style == .action ? $0.isEnabled : !$0.isEnabled },
-        "切替を伴わないモデル候補の取得だけは止めない")
+        palette.content.rows.allSatisfy { !$0.isEnabled },
+        "Stage 1 ブロック中は全モデル行を止める")
+      XCTAssertEqual(
+        palette.content.sections.first { $0.kind == .agy }?.headerFetchAction, .fetch,
+        "切替を伴わないモデル候補の取得は見出しに残す")
       XCTAssertTrue(palette.content.sections.allSatisfy { $0.blockReason == nil })
     }
     XCTAssertEqual(captions.count, 5, "排他ブロック 5 種が個別の理由文言を表示する")
@@ -116,9 +119,9 @@ extension HarnessPalettesTests {
       for kind in [HarnessAgentKind.codex, .agy] {
         let section = try XCTUnwrap(sections[kind])
         XCTAssertEqual(section.blockReason, loc.string(key))
-        XCTAssertTrue(
-          section.rows.allSatisfy { $0.style == .action ? $0.isEnabled : !$0.isEnabled })
+        XCTAssertTrue(section.rows.allSatisfy { !$0.isEnabled })
       }
+      XCTAssertEqual(sections[.agy]?.headerFetchAction, .fetch)
     }
   }
 
@@ -226,14 +229,12 @@ extension HarnessPalettesTests {
     XCTAssertTrue(claudeRows().allSatisfy(\.isEnabled))
 
     // 進行中ターン開始で開いているポップオーバーがライブ同期されて切替不可になる。
-    hub.submitHuman("!permission block-model-sync")
-    let perm = try Support.waitForPermission(
-      in: hub, title: "block-model-sync", sessionId: "s1")
+    hub.submitHuman("!hang")
     pumpMain(
       until: { palette.statusBand != nil && claudeRows().allSatisfy { !$0.isEnabled } },
       timeout: Support.timeout, "開いているモデルポップオーバーが turnActive へライブ同期される")
 
-    try hub.answer(inquiryId: perm.id, with: .permission(optionId: "allow"))
+    _ = hub.interrupt()
     pumpMain(
       until: { palette.statusBand == nil && claudeRows().allSatisfy(\.isEnabled) },
       timeout: Support.timeout, "ターン完了後にモデルポップオーバーが再び選べる")
@@ -243,6 +244,41 @@ extension HarnessPalettesTests {
       until: { wc.model.overlay == .none && hub.sessionSnapshot(id: "s1")?.model == "fake-large" },
       timeout: Support.timeout, "同一 CLI の確定は hub.setModel でモデルを切り替えて自動閉鎖する")
     XCTAssertNil(wc.model.harnessModelPalette)
+
+    // 確認待ち到着時は開いていたモデルポップオーバーが自動で閉じ、live target の readState も nil になる。
+    wc.showHarnessModelPalette(for: tab)
+    XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
+    let openedModelPalette = try XCTUnwrap(wc.model.harnessModelPalette)
+    var modelDismissed = false
+    openedModelPalette.onDismiss = { modelDismissed = true }
+    let stream = try XCTUnwrap(tab.harnessBody?.hostView.streamModel)
+    let liveApprovalTarget = HarnessApprovalPolicyPaletteTarget.live(stream: stream, hub: hub)
+    let liveApprovalPalette = try XCTUnwrap(
+      HarnessApprovalPolicyPaletteModel(
+        workspaceId: wc.current.id, tabId: tab.id, target: liveApprovalTarget,
+        localization: wc.localization))
+    var approvalDismissed = false
+    liveApprovalPalette.onDismiss = { approvalDismissed = true }
+
+    hub.submitHuman("!permission dismiss-model-popover")
+    let perm = try Support.waitForPermission(
+      in: hub, title: "dismiss-model-popover", sessionId: "s1")
+    pumpMain(
+      until: { wc.model.overlay == .none && wc.model.harnessModelPalette == nil },
+      timeout: Support.timeout, "確認待ち到着でモデルポップオーバーが自動で閉じる")
+    openedModelPalette.sync()
+    XCTAssertTrue(modelDismissed, "確認待ち中はモデル live target の readState が nil となり sync で自動閉鎖する")
+    liveApprovalPalette.sync()
+    XCTAssertTrue(approvalDismissed, "確認待ち中は承認ポリシー live target の readState が nil となり sync で自動閉鎖する")
+    XCTAssertNil(
+      HarnessApprovalPolicyPaletteModel(
+        workspaceId: wc.current.id, tabId: tab.id, target: liveApprovalTarget,
+        localization: wc.localization),
+      "確認待ち中は承認ポリシー live target でパレットを新規生成できない")
+    try hub.answer(inquiryId: perm.id, with: .permission(optionId: "allow"))
+    pumpMain(until: { hub.inquiries.isEmpty && !hub.hasRunningTurn }, timeout: Support.timeout)
+    XCTAssertNotNil(
+      liveApprovalTarget.readState(), "対照: 確認待ち解消後は承認ポリシー live target の readState が復帰する")
   }
 
   private func verifySessionsPaletteLiveSyncAndOverlayReplacementRelease(

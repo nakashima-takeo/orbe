@@ -6,37 +6,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class HarnessStreamModel {
-  struct PreviewSource {
-    let screenMode: HarnessStreamScreenMode
-    let cwd: String
-    let sessions: [HarnessStreamSessionSummary]
-    let entriesBySession: [String: [HarnessEntry]]
-    let pendingBySession: [String: [HarnessPendingEntry]]
-    let activeGroupsByParent: [String: [HarnessGroupTracker.GroupSnapshot]]
-    let inquiries: [HarnessInquiry]
-    let waitsBySession: [String: [HarnessWait]]
-    var isLiveOverride: Bool?
-    var hasRunningTurn = false
-    var isModelSwitching = false
-    var approvalPolicy: HarnessApprovalPolicy = .auto
-    var isApprovalPolicySwitching = false
-    var hasUnappliedStrictApprovalDowngrade = false
-    var queuedHumanInputs: [String] = []
-    /// 固定時刻。非 `nil` のとき経過秒・光流・生成中キャレットを時間変化させず静止描画する。
-    var previewNow: Date?
-    /// プレビューセッションのターン開始時刻（経過秒の決定論的描画用）。
-    var previewTurnStartedAt: Date?
-    var contextUsageBySession: [String: HarnessContextUsage] = [:]
-    var workingLocation: HarnessWorkingLocation?
-    var draftPresentation: HarnessDraftPresentation?
-    var isFreshConnecting = false
-    var isFreshFailure = false
-    var pendingFirstInput: String?
-    var connectingStartedAt: Date?
-    var rootExhaustedStop: HarnessFallbackExhaustedDetail?
-  }
-
-  let rootSessionId = "s1"
+  let rootSessionId = HarnessStreamSessionSummary.rootSessionId
   let actions: HarnessStreamActions
   let localization: LocalizationStore
   let focusCoordinator = HarnessFocusCoordinator()
@@ -82,15 +52,14 @@ final class HarnessStreamModel {
   private(set) var inquiryFocusRequest: HarnessInquiryFocusRequest?
   var sessionStates: [String: HarnessSessionViewState] = [:]
 
-  var displayedSessionMeta: HarnessSessionMeta?
-  /// 表示中セッションの単一表示列（確定末尾と進行中先頭を継ぎ合わせた唯一の表示状態）。
+  /// 表示中セッションの単一表示列（確定履歴と進行中回答を合成した唯一の表示状態）。
   var displayedItems: [HarnessStreamItem] = []
   var displayedTurnAnchorIDs: [String] = []
   var breadcrumbs: [HarnessBreadcrumbCrumb] = []
-  /// ライブ進捗の詳細。高頻度に変わるため、ライブキャップと確認カードの裏稼働リンクの末端だけが読む。
+  /// 進行中状態の詳細。高頻度に変わるためストリーム末尾行とコンポーザー上段行の末端だけが読む。
   private(set) var liveActivity: HarnessStreamLiveActivity = .hidden
-  /// ライブキャップと稼働中カード外枠を出すか（`liveActivity` から導く粗い真偽）。
-  private(set) var showsLiveStrip = false
+  /// コンポーザー上段へ静かな進行中 1 行（スクロール離脱時・裏稼働時）を出すか（粗い真偽）。
+  private(set) var showsComposerLiveStatus = false
   /// 表示中セッションが回答を生成中か（`liveActivity` から導く粗い真偽）。
   private(set) var isDisplayedStreaming = false
   /// 確認待ちの間に予約入力欄を展開しているか。問い合わせが無いときは常に `false`。
@@ -119,6 +88,8 @@ final class HarnessStreamModel {
   /// 進行中末尾の回答 ID（生成中キャレットの付与先）。
   @ObservationIgnored var streamingMessageItemId: String?
   @ObservationIgnored var serialCounter: UInt64 = 0
+  /// 同一セッション内でストリーム末尾進行中行が非表示→表示へ転じた瞬間を検知するための直前値。
+  @ObservationIgnored var lastLiveActivityShowsInline = false
   @ObservationIgnored var lastSyncedScreenMode: HarnessStreamScreenMode = .statePanel(.dormant)
   /// 直近の投影の終わりに上端バナーを出していたか（消える遷移で焦点を退避する判定に使う）。
   @ObservationIgnored var lastSyncedHadBanner = false
@@ -137,13 +108,13 @@ final class HarnessStreamModel {
   /// カード直結ポップオーバーの配置（0 ターン目の中央カードは下、ストリームは上）。
   var popoverPlacement: HarnessPopoverPlacement { isDraft ? .below : .above }
 
-  /// 入力の編集・送信と、入力に付随する操作（モデル・承認ポリシー・`/` 補完・入力履歴・外部挿入）ができるか。
+  /// 入力の編集・送信と、入力に付随する操作（モデル・承認ポリシー・`/` 補完・入力履歴）ができるか。
   var canCompose: Bool { isLive || isDraft || isFreshFailure }
 
-  /// キーボード（`Esc` 2 回・`⌃C`）で中断できるか。
+  /// `Esc` 2 回連打で中断できるか（稼働中ターンまたは初回接続中）。
   var canInterrupt: Bool { (isLive && hasRunningTurn) || isFreshConnecting }
 
-  /// 停止ボタンを出して中断できるか（確認待ちを含む）。
+  /// 会話を一括中断できるか（`⌃C`・通常ツールバーの停止ボタン・プレビュー中断。確認待ちを含む）。
   var canStop: Bool { canInterrupt || hasActiveInquiry }
 
   /// 入力欄をマウントするか。確認待ちの間は予約入力を展開したときだけマウントする。
@@ -196,12 +167,6 @@ final class HarnessStreamModel {
     reloadAll()
   }
 
-  private func bindFocusCoordinator() {
-    focusCoordinator.onActiveFocusChange = { [weak self] focus in
-      self?.composer.setComposerFocused(focus == .composer)
-    }
-  }
-
   func handleBodyChange(_ change: HarnessTabBody.Change) {
     switch change {
     case .bodyChanged(let recoveredUnsentFirstInput):
@@ -219,6 +184,7 @@ final class HarnessStreamModel {
       inspectSession(sessionId)
     }
     inquiryDock.selectInquiry(forSession: sessionId)
+    collapseEmptyComposerIfNeeded(movingToOther: false)
     focusCoordinator.preferInquiryDock()
     serialCounter &+= 1
     inquiryFocusRequest = HarnessInquiryFocusRequest(sessionId: sessionId, serial: serialCounter)
@@ -269,7 +235,15 @@ final class HarnessStreamModel {
     if current, sid == activeDisplayedSessionId {
       evacuateOtherInStream()
     }
-    state.expandedOverrides[logId] = !current
+    let expanding = !current
+    state.expandedOverrides[logId] = expanding
+    serialCounter &+= 1
+    if expanding {
+      state.scrollRequest = nil
+      state.layoutSettleRequest = HarnessLayoutSettleRequest(kind: .expand, serial: serialCounter)
+    } else {
+      state.layoutSettleRequest = HarnessLayoutSettleRequest(kind: .collapse, serial: serialCounter)
+    }
     sessionStates[sid] = state
   }
 
@@ -281,14 +255,24 @@ final class HarnessStreamModel {
     expandAllLogs.toggle()
     for sid in sessionStates.keys {
       sessionStates[sid]?.expandedOverrides.removeAll()
+      sessionStates[sid]?.layoutSettleRequest = nil
     }
+    let sid = activeDisplayedSessionId
+    serialCounter &+= 1
+    var state = sessionStates[sid] ?? HarnessSessionViewState()
+    if expandAllLogs {
+      state.scrollRequest = nil
+      state.layoutSettleRequest = HarnessLayoutSettleRequest(kind: .expand, serial: serialCounter)
+    } else {
+      state.layoutSettleRequest = HarnessLayoutSettleRequest(kind: .collapse, serial: serialCounter)
+    }
+    sessionStates[sid] = state
   }
 
   func makeSessionStreamData() -> HarnessSessionStreamData {
     let sid = activeDisplayedSessionId
     return HarnessSessionStreamData(
       sessionId: sid,
-      meta: displayedSessionMeta,
       items: displayedItems,
       showsEmptyPlaceholder: !isFreshConnecting && !isFreshFailure && !hasRunningTurn,
       streamingCaretItemId: isDisplayedStreaming ? streamingMessageItemId : nil,
@@ -296,7 +280,9 @@ final class HarnessStreamModel {
       highlightStore: codeHighlightStore,
       turnSpine: turnSpine,
       scrollRequest: sessionStates[sid]?.scrollRequest,
+      layoutSettleRequest: sessionStates[sid]?.layoutSettleRequest,
       isLogExpanded: { [weak self] logId in self?.isLogExpanded(logId, in: sid) ?? false },
+      canAutoFollowBottom: { [weak self] in self?.canAutoFollowBottom(in: sid) ?? false },
       onToggleLog: { [weak self] logId in self?.toggleLogExpanded(logId, in: sid) },
       onOpenSession: { [weak self] targetId in self?.inspectSession(targetId) },
       onItemVisibilityChange: { [weak self] itemId, visible in
@@ -305,6 +291,9 @@ final class HarnessStreamModel {
       onUserScrollStart: { [weak self] in self?.markUserScrollStarted(in: sid) },
       onBottomPinChange: { [weak self] pinned in self?.updateBottomPin(pinned, in: sid) },
       onNearBottomChange: { [weak self] atBottom in self?.updateNearBottom(atBottom, in: sid) },
+      onLayoutSettled: { [weak self] serial, atBottom in
+        self?.completeLayoutSettle(serial: serial, atBottom: atBottom, in: sid)
+      },
       onConsumeScrollRequest: { [weak self] serial in
         self?.consumeScrollRequest(serial: serial, in: sid)
       }
@@ -324,15 +313,15 @@ final class HarnessStreamModel {
     evacuateOtherInStream()
     let previousId = activeDisplayedSessionId
     sessionStates[previousId]?.scrollRequest = nil
+    clearLayoutSettleRequest(in: previousId)
     inspectedSessionId = normalized
     let nextId = activeDisplayedSessionId
     sessionStates[nextId]?.scrollRequest = nil
+    clearLayoutSettleRequest(in: nextId)
     pendingMarkdownSlot = nil
     lastProjectedPendingEntries = nil
     clearCurrentSessionReuseTables()
-    let nextTracker = scrollTracker(for: nextId)
-    nextTracker.lastJumpedTurnIndex = nil
-    nextTracker.isNearBottom = nil
+    scrollTracker(for: nextId).resetForSessionSwitch()
     turnSpine.clearHighlight()
   }
 
@@ -344,21 +333,6 @@ final class HarnessStreamModel {
       hasActiveInquiry: hasActiveInquiry,
       showsComposerInput: showsComposerInput
     )
-  }
-
-  /// ライブ進捗の単一更新口。詳細（`liveActivity`）と、外枠・キャップ有無の粗い真偽（`showsLiveStrip`）、
-  /// 生成中キャレット有無の粗い真偽（`isDisplayedStreaming`）を差分同期し、詳細だけが変わる更新で
-  /// 粗い真偽の購読者（カード外枠・ストリーム）を再評価させない。
-  func applyLiveActivity(_ next: HarnessStreamLiveActivity) {
-    if liveActivity != next {
-      liveActivity = next
-    }
-    if showsLiveStrip != next.showsStrip {
-      showsLiveStrip = next.showsStrip
-    }
-    if isDisplayedStreaming != next.isDisplayedStreaming {
-      isDisplayedStreaming = next.isDisplayedStreaming
-    }
   }
 
   func updateComposerExpandedDuringInquiry(_ expanded: Bool) {
@@ -377,5 +351,40 @@ final class HarnessStreamModel {
     if displayedContextUsage != usage {
       displayedContextUsage = usage
     }
+  }
+}
+
+extension HarnessStreamModel {
+  /// 進行中状態の単一更新口。詳細（`liveActivity`）と粗い真偽（`showsComposerLiveStatus`・`isDisplayedStreaming`）を
+  /// 差分同期し、同一セッション内で末尾進行中行が非表示→表示へ転じたときだけ下端ピン追従を発行する。
+  func applyLiveActivity(
+    _ next: HarnessStreamLiveActivity,
+    allowsAutoScrollOnAppear: Bool = true
+  ) {
+    let wasShowingInline = lastLiveActivityShowsInline
+    lastLiveActivityShowsInline = next.showsInline
+    if liveActivity != next { liveActivity = next }
+    if isDisplayedStreaming != next.isDisplayedStreaming {
+      isDisplayedStreaming = next.isDisplayedStreaming
+    }
+    if allowsAutoScrollOnAppear, !wasShowingInline, next.showsInline {
+      autoScrollToBottomIfPinned(in: activeDisplayedSessionId)
+    }
+    syncComposerLiveStatus()
+  }
+
+  /// コンポーザー上段の静かな進行中 1 行の表示可否を単一経路で差分同期する。
+  func syncComposerLiveStatus() {
+    let next: Bool
+    if hasActiveInquiry {
+      next = false
+    } else if liveActivity.showsInline {
+      next = scrollTracker(for: activeDisplayedSessionId).isNearBottom == false
+    } else if liveActivity.isBackgroundWorking {
+      next = true
+    } else {
+      next = false
+    }
+    if showsComposerLiveStatus != next { showsComposerLiveStatus = next }
   }
 }

@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// 別 CLI へのセッション内ハンドオフ（親・子共通）の境界。左右 1px の水平線の中央に
-/// `<旧モデル (CLI)> → <新モデル (CLI)>` と自動引き継ぎの契機ラベルを置き、クリック（または `⌃O`）で
-/// 引き継ぎ要約（自動引き継ぎの理由・直近ターン数・変更ファイル・続きを開ける子セッション・除外した MCP サーバー）を開く。
+/// `<旧モデル> → <新モデル>`（除外 MCP があれば件数注記を併記）を置き、クリック（または `⌃O`）で引き継ぎ要約
+/// （自動引き継ぎの理由・直近ターン数・変更ファイル・続きを開ける子セッション・除外した MCP サーバー）を開く。
 struct HarnessParentHandoffRowView: View {
   let item: HarnessParentHandoffItem
   let isExpanded: Bool
@@ -24,26 +24,26 @@ struct HarnessParentHandoffRowView: View {
   }
 
   private var divider: some View {
-    HStack(spacing: Theme.Space.step) {
+    let labels = pillLabels
+    return HStack(spacing: Theme.Space.step) {
       rule
       Button(action: onToggle) {
         HStack(spacing: Theme.Space.note) {
-          HarnessModelPairView(
-            parts: item.fromPair, font: Theme.Typography.harnessHandoffLabel,
-            modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)
+          Text(verbatim: labels.from)
+            .font(Font.theme.harnessHandoffLabel)
+            .foregroundStyle(Color.theme.harnessTextSubtle)
+            .lineLimit(1)
+            .truncationMode(.tail)
           MarkGlyph(
             kind: .arrowRight, width: Theme.Layout.harnessHandoffArrowSize,
             color: Color.theme.harnessTextSubtle
           )
           .fixedSize()
-          HarnessModelPairView(
-            parts: item.toPair, font: Theme.Typography.harnessHandoffLabel,
-            modelColor: Color.theme.textSecondary, cliColor: Color.theme.harnessTextSubtle)
-          if let reason = item.reason {
-            Text(l10n.string(reason.labelKey))
-              .font(Font.theme.harnessHandoffLabel)
-              .foregroundStyle(Color.theme.harnessTextSubtle)
-          }
+          Text(verbatim: labels.to)
+            .font(Font.theme.harnessHandoffLabel)
+            .foregroundStyle(Color.theme.textSecondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
           if !item.excludedMCPServers.isEmpty {
             Text(
               l10n.plural(
@@ -52,6 +52,8 @@ struct HarnessParentHandoffRowView: View {
             )
             .font(Font.theme.harnessHandoffLabel)
             .foregroundStyle(Color.theme.harnessTextSubtle)
+            .lineLimit(1)
+            .truncationMode(.tail)
           }
           MarkGlyph(
             kind: isExpanded ? .chevronDown : .chevronRight,
@@ -59,7 +61,6 @@ struct HarnessParentHandoffRowView: View {
           )
           .fixedSize()
         }
-        .lineLimit(1)
         .padding(.horizontal, Theme.Layout.harnessHandoffLabelPadX)
         .padding(.vertical, Theme.Layout.harnessHandoffLabelPadY)
         .background(
@@ -74,6 +75,22 @@ struct HarnessParentHandoffRowView: View {
       .layoutPriority(1)
       rule
     }
+  }
+
+  /// ピル表記。通常は短いモデル名同士（未設定は CLI 名）、別 CLI で短縮表記が一致するときのみ CLI を併記する。
+  private var pillLabels: (from: String, to: String) {
+    Self.pillLabels(from: item.fromPair, to: item.toPair)
+  }
+
+  static func pillLabels(
+    from: HarnessModelPairParts, to: HarnessModelPairParts
+  ) -> (from: String, to: String) {
+    let fromShort = from.shortDisplayLabel
+    let toShort = to.shortDisplayLabel
+    if fromShort == toShort, from.cli != to.cli {
+      return (from.plainText, to.plainText)
+    }
+    return (fromShort, toShort)
   }
 
   private var rule: some View {
@@ -114,7 +131,7 @@ struct HarnessParentHandoffRowView: View {
       }
     }
     .font(Font.theme.harnessHandoffDetail)
-    .foregroundStyle(Color.theme.textSecondary)
+    .foregroundStyle(Color.theme.textMuted)
     .textSelection(.enabled)
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, Theme.Layout.harnessHandoffDetailPadX)
@@ -127,19 +144,17 @@ struct HarnessParentHandoffRowView: View {
   }
 
   private func changedFileLine(_ file: HarnessHandoffChangedFile) -> some View {
-    HStack(spacing: Theme.Space.step) {
+    let added = file.addedLines ?? 0
+    let removed = file.removedLines ?? 0
+    return HStack(spacing: Theme.Space.step) {
       Text(file.path)
         .font(Font.theme.harnessHandoffLabel)
         .lineLimit(1)
         .truncationMode(.middle)
-      if let added = file.addedLines {
-        Text("+\(added)").foregroundStyle(Color.theme.success)
-      }
-      if let removed = file.removedLines {
-        Text("−\(removed)").foregroundStyle(Color.theme.danger)
+      if added > 0 || removed > 0 {
+        HarnessDiffStatsView(stats: HarnessDiffStats(added: added, removed: removed))
       }
     }
-    .font(Font.theme.harnessHandoffLabel)
   }
 
   @ViewBuilder

@@ -9,7 +9,7 @@ import SwiftUI
 final class ChromeHostingView: NSHostingView<AppShell> {
   /// タブ非依存 window コマンドのハンドラ。overlay 中は false を返して不活性化する（WindowController が配線）。
   var onWindowCommand: ((WindowCommand) -> Bool)?
-  /// 前面 overlay が自分で受ける局所キー（ハーネスのモデルポップオーバーを閉じる `⌘M`）。受けたら true。
+  /// 前面 overlay が自分で受ける局所キー（ハーネスのモデルポップオーバーを閉じる `⌘M` や候補取得 `⌘R`）。受けたら true。
   var onOverlayKeyEquivalent: ((NSEvent) -> Bool)?
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {

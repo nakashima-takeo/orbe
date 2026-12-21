@@ -6,7 +6,8 @@ extension WindowController {
   func showHarnessModelPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
     let palette: HarnessModelPaletteModel? = MainActor.assumeIsolated {
-      guard stream.canCompose, let target = makeHarnessModelTarget(stream: stream, tab: tab),
+      guard stream.canCompose, !stream.hasActiveInquiry,
+        let target = makeHarnessModelTarget(stream: stream, tab: tab),
         let p = HarnessModelPaletteModel(
           workspaceId: current.id, tabId: tab.id, target: target, localization: localization)
       else { return nil }
@@ -71,7 +72,7 @@ extension WindowController {
   func showHarnessApprovalPolicyPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
     let palette: HarnessApprovalPolicyPaletteModel? = MainActor.assumeIsolated {
-      guard stream.canCompose else { return nil }
+      guard stream.canCompose, !stream.hasActiveInquiry else { return nil }
       let target: HarnessApprovalPolicyPaletteTarget =
         stream.liveHub.map { .live(stream: stream, hub: $0) } ?? .draft(stream: stream)
       guard
@@ -91,7 +92,8 @@ extension WindowController {
 
   func showHarnessSessionsPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
-    let palette: HarnessSessionsPaletteModel = MainActor.assumeIsolated {
+    let palette: HarnessSessionsPaletteModel? = MainActor.assumeIsolated {
+      guard !stream.hasActiveInquiry else { return nil }
       let p = HarnessSessionsPaletteModel(
         workspaceId: current.id, tabId: tab.id, snapshot: sessionsSnapshot(of: stream))
       p.onSelectSession = { [weak stream] target in
@@ -103,6 +105,7 @@ extension WindowController {
       }
       return p
     }
+    guard let palette else { return }
     model.harnessSessionsPalette = palette
     presentHarnessPopover(.harnessSessionsPalette, stream: stream) { palette.focus() }
   }
@@ -123,13 +126,20 @@ extension WindowController {
     presentHarnessPopover(.harnessUsagePopover, stream: stream) { popover.focus() }
   }
 
-  /// `⌘M` を受けたモデルポップオーバーを閉じる（変換中は欄へ任せ、リピートは消費だけする）。
+  /// モデルポップオーバー表示中の `⌘M`（閉じる）・`⌘R`（候補取得・再取得）を扱う（変換中は欄へ任せ、リピートは消費だけする）。
   func handleOverlayKey(_ event: NSEvent) -> Bool {
     guard model.overlay == .harnessModelPalette,
-      HarnessStreamKeyAction.keyEquivalent(for: event) == .toggleModelPalette,
+      let action = HarnessModelPopoverKeyAction.action(for: event),
       IMEComposition.composingTextView(in: window) == nil
     else { return false }
-    if !event.isARepeat { dismissPalette() }
+    if !event.isARepeat {
+      switch action {
+      case .dismiss:
+        dismissPalette()
+      case .fetchModels:
+        MainActor.assumeIsolated { _ = model.harnessModelPalette?.fetchModelsFromKeyboard() }
+      }
+    }
     return true
   }
 
@@ -145,8 +155,23 @@ extension WindowController {
   }
 
   /// ストリーム状態・セッション・問い合わせ変化に合わせて開いているポップオーバーを同期更新する。
+  /// 確認待ち中はツールバー由来 3 種（モデル・承認ポリシー・セッション）を自動閉鎖し、Usage は維持する。
   func syncOpenHarnessPalettes(for tab: WorkspaceTab) {
     guard let binding = openHarnessPopoverBinding, binding.tabId == tab.id else { return }
+    let stream = tab.harnessBody?.hostView.streamModel
+    let shouldDismissForInquiry = MainActor.assumeIsolated {
+      guard let stream, stream.hasActiveInquiry else { return false }
+      switch model.overlay {
+      case .harnessModelPalette, .harnessApprovalPolicyPalette, .harnessSessionsPalette:
+        return true
+      default:
+        return false
+      }
+    }
+    if shouldDismissForInquiry {
+      dismissPalette()
+      return
+    }
     MainActor.assumeIsolated {
       switch model.overlay {
       case .harnessModelPalette:
@@ -154,7 +179,7 @@ extension WindowController {
       case .harnessApprovalPolicyPalette:
         model.harnessApprovalPolicyPalette?.sync()
       case .harnessSessionsPalette:
-        guard let stream = tab.harnessBody?.hostView.streamModel else { return }
+        guard let stream else { return }
         model.harnessSessionsPalette?.update(snapshot: sessionsSnapshot(of: stream))
       default:
         break

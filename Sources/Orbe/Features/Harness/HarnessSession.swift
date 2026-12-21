@@ -191,6 +191,9 @@ final class HarnessSession {
   }
   var canSpawnChildByDepth: Bool { nestingDepth < Self.maxNestingDepth }
   var hasStartingInbox: Bool { inbox.contains(where: \.startsTurn) }
+  var hasPendingTurnContinuation: Bool {
+    !stopped && (process == .ready || process == .closing) && pendingTurnContinuation != nil
+  }
   var hasForcedFailureInLineage: Bool {
     var cursor: HarnessSession? = self
     while let current = cursor {
@@ -232,7 +235,9 @@ final class HarnessSession {
     if isConnecting { return .connecting }
     if !stopped, recoveryWait != nil { return .waitingRecovery }
     if turn != nil { return hasPermission ? .permission : .working }
-    if !stopped, process == .ready, hasStartingInbox { return .working }
+    if hasPendingTurnContinuation || (!stopped && process == .ready && hasStartingInbox) {
+      return .working
+    }
     if !stopped, opening || hasStartingInbox { return .connecting }
     if waits.contains(where: Self.isUserWait) { return .waitingUser }
     if waits.contains(.parent) { return .waitingParent }

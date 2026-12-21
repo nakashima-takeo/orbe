@@ -9,7 +9,7 @@ extension HarnessStreamLiveActivity {
     let displayedWaits: [HarnessWait]
     let liveProgressById: [String: HarnessSessionLiveProgress]
     let displayedThoughtExcerpt: String?
-    /// 初回入力の接続中か（ライブより前の段階で、接続中のライブキャップだけを出す）。
+    /// 初回入力の接続中か（ライブより前の段階で、接続中の進行中表示だけを出す）。
     var isFreshConnecting = false
     var connectingStartedAt: Date?
   }
@@ -20,8 +20,7 @@ extension HarnessStreamLiveActivity {
         mode: .active(
           phase: .connecting, tool: nil, thoughtExcerpt: nil,
           startedAt: input.connectingStartedAt),
-        displayedPhase: .connecting,
-        backgroundWorkingSessions: [])
+        displayedPhase: .connecting)
     }
     guard input.isLive else { return .hidden }
 
@@ -31,35 +30,17 @@ extension HarnessStreamLiveActivity {
     let displayedPhase = displayedProgress?.phase ?? .idle
     let displayedSummary = sessionsById[input.activeDisplayedSessionId]
 
-    let permissionSessionIds = Set(
-      input.inquiries.compactMap { inquiry -> String? in
-        if case .permission = inquiry.kind { return inquiry.sessionId }
-        return nil
-      }
-    )
-
-    let backgroundWorkingSessions = orderedSessions.compactMap { session in
-      (!permissionSessionIds.contains(session.id) && session.state.isActiveExecution)
-        ? makeChip(session, progress: input.liveProgressById[session.id])
-        : nil
-    }
-    let backgroundStartedAt = backgroundWorkingSessions.compactMap(\.turnStartedAt).min()
-
     let mode: Mode
     if !input.inquiries.isEmpty {
-      mode =
-        backgroundWorkingSessions.isEmpty
-        ? .hidden
-        : .backgroundWorking(sessions: backgroundWorkingSessions, startedAt: backgroundStartedAt)
+      mode = .hidden
     } else if displayedSummary?.state == .waitingChild {
-      let chips = waitingChildChips(
+      let children = waitingChildRefs(
         parentId: input.activeDisplayedSessionId,
         orderedSessions: orderedSessions,
         sessionsById: sessionsById,
-        displayedWaits: input.displayedWaits,
-        liveProgressById: input.liveProgressById
+        displayedWaits: input.displayedWaits
       )
-      mode = .waitingChildren(children: chips, startedAt: displayedProgress?.turnStartedAt)
+      mode = .waitingChildren(children: children, startedAt: displayedProgress?.turnStartedAt)
     } else if displayedPhase.isActive {
       let thoughtExcerpt = displayedPhase == .thinking ? input.displayedThoughtExcerpt : nil
       mode = .active(
@@ -68,26 +49,34 @@ extension HarnessStreamLiveActivity {
         thoughtExcerpt: thoughtExcerpt,
         startedAt: displayedProgress?.turnStartedAt
       )
-    } else if !backgroundWorkingSessions.isEmpty {
-      mode = .backgroundWorking(sessions: backgroundWorkingSessions, startedAt: backgroundStartedAt)
     } else {
-      mode = .hidden
+      let backgroundWorkingSessions = orderedSessions.filter { session in
+        session.id != input.activeDisplayedSessionId && session.state.isActiveExecution
+      }
+      if !backgroundWorkingSessions.isEmpty {
+        mode = .backgroundWorking(
+          sessions: backgroundWorkingSessions.map(HarnessLiveSessionRef.init),
+          startedAt: backgroundWorkingSessions.compactMap {
+            input.liveProgressById[$0.id]?.turnStartedAt
+          }.min()
+        )
+      } else {
+        mode = .hidden
+      }
     }
 
     return Self(
       mode: mode,
-      displayedPhase: displayedPhase,
-      backgroundWorkingSessions: backgroundWorkingSessions
+      displayedPhase: displayedPhase
     )
   }
 
-  private static func waitingChildChips(
+  private static func waitingChildRefs(
     parentId: String,
     orderedSessions: [HarnessStreamSessionSummary],
     sessionsById: [String: HarnessStreamSessionSummary],
-    displayedWaits: [HarnessWait],
-    liveProgressById: [String: HarnessSessionLiveProgress]
-  ) -> [HarnessLiveSessionChip] {
+    displayedWaits: [HarnessWait]
+  ) -> [HarnessLiveSessionRef] {
     var childrenByParent: [String: [HarnessStreamSessionSummary]] = [:]
     for session in orderedSessions {
       if let pid = session.parentId {
@@ -113,46 +102,14 @@ extension HarnessStreamLiveActivity {
     for wait in displayedWaits {
       guard case .child(let childId) = wait,
         let child = sessionsById[childId],
+        child.state.isWorkingState,
         includedIds.insert(child.id).inserted
       else { continue }
       candidates.append(child)
     }
 
-    candidates.sort { lhs, rhs in
-      let lhsWorking = lhs.state.isWorkingState
-      let rhsWorking = rhs.state.isWorkingState
-      if lhsWorking != rhsWorking { return lhsWorking }
-      return lhs.seq < rhs.seq
-    }
-
-    return candidates.map { makeChip($0, progress: liveProgressById[$0.id]) }
-  }
-
-  private static func makeChip(
-    _ session: HarnessStreamSessionSummary,
-    progress: HarnessSessionLiveProgress?
-  ) -> HarnessLiveSessionChip {
-    let fallbackPhase: HarnessLivePhase =
-      switch session.state {
-      case .connecting: .connecting
-      case .working: .waitingResponse
-      case .waitingChild: .waitingChild
-      case .waitingRecovery: .waitingRecovery
-      case .done: .completed
-      case .permission, .waitingUser, .waitingParent, .cancelled, .failed, .idle: .idle
-      }
-    return HarnessLiveSessionChip(
-      id: session.id,
-      parentId: session.parentId,
-      role: session.role,
-      kind: session.kind,
-      model: session.model,
-      state: session.state,
-      phase: progress?.phase ?? fallbackPhase,
-      tool: progress?.tool,
-      turnStartedAt: progress?.turnStartedAt,
-      isConnected: session.isConnected
-    )
+    candidates.sort { $0.seq < $1.seq }
+    return candidates.map(HarnessLiveSessionRef.init)
   }
 }
 
@@ -196,7 +153,7 @@ extension HarnessStreamModel {
     rebuildLiveActivity()
   }
 
-  func rebuildLiveActivity() {
+  func rebuildLiveActivity(allowsAutoScrollOnAppear: Bool = true) {
     let sid = activeDisplayedSessionId
     let next = HarnessStreamLiveActivity.derive(
       .init(
@@ -211,7 +168,7 @@ extension HarnessStreamModel {
         connectingStartedAt: connectingStartedAt
       )
     )
-    applyLiveActivity(next)
+    applyLiveActivity(next, allowsAutoScrollOnAppear: allowsAutoScrollOnAppear)
   }
 
   func pendingEntries(for sessionId: String) -> [HarnessPendingEntry] {

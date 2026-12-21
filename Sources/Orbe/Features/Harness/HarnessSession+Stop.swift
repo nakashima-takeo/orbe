@@ -12,6 +12,7 @@ extension HarnessSession {
     inFlightHandoff?.prepared.task.cancel()
     connection?.cancel()
     cancelPendingTurnWork()
+    pendingTurnContinuation = nil
     failOpen(HarnessHubError.hubClosed)
 
     let task = Task { @MainActor in
@@ -184,6 +185,7 @@ extension HarnessSession {
     guard let conn = connection else {
       if expectedToken == nil, process != .connecting, process != .closing {
         process = .none
+        pendingTurnContinuation = nil
       }
       return false
     }
@@ -200,10 +202,20 @@ extension HarnessSession {
     if process == .closing {
       process = .none
     }
+    let hadPendingContinuation = pendingTurnContinuation != nil
+    pendingTurnContinuation = nil
     if let host, !host.isClosing {
       emitEffect(transcript.closeRunning())
       transcript.resetConnectionToolTracking()
       appendCommitted(.released(exited: exited))
+      if hadPendingContinuation, !stopped {
+        fallbackCycle = FallbackCycleLedger()
+        if waits.isEmpty {
+          activityStartedAt = hasStartingInbox ? host.now() : nil
+        }
+        host.onSessionTurnEnded(
+          self, result: .failed(.general(HarnessMessages.turnConnectionLostError)))
+      }
       host.onSessionStateChanged(self)
     } else {
       transcript.resetConnectionToolTracking()
