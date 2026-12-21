@@ -49,7 +49,7 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: dir.path))
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main",
-      workspaceRootPath: dir.path, tabCwd: dir.path, repositoryTarget: target,
+      repositoryTarget: target,
       userRoot: userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let settings = SettingsPaletteModel(

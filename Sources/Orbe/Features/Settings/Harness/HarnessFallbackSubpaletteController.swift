@@ -51,7 +51,7 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
     palette.fieldIsFilter = false
     palette.placeholder = ""
     palette.segments = []
-    palette.caption = ""
+    palette.caption = l10n.string(.settingsHarnessFallbackCaption)
     palette.customBody = nil
     palette.customBodyFocusesCard = false
     palette.breadcrumb = l10n.string(.settingsHarnessFallbackBreadcrumb)

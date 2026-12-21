@@ -313,7 +313,7 @@ extension HarnessSharedRulesSettingsTests {
       let target = HarnessRepositoryTarget(worktreeRoot: item.path, scope: scope)
       let ctx = HarnessSettingsContext(
         configStore: store, workspaceId: UUID(), workspaceName: "ws",
-        workspaceRootPath: "/tmp", tabCwd: nil, repositoryTarget: target)
+        repositoryTarget: target)
       XCTAssertEqual(ctx.sanitizedTargetName, item.expected)
       XCTAssertEqual(ctx.targetHeaderPill(l10n: l10n).label, item.expected)
     }

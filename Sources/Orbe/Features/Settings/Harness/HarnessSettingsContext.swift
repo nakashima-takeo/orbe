@@ -10,8 +10,6 @@ struct HarnessSettingsContext {
   let configStore: HarnessConfigStore
   let workspaceId: UUID
   let workspaceName: String
-  let workspaceRootPath: String
-  let tabCwd: String?
   let repositoryTarget: HarnessRepositoryTarget?
   let adapterResolver: HarnessAdapterResolver
   let adapterCoordinator: HarnessAdapterCoordinator
@@ -33,8 +31,6 @@ struct HarnessSettingsContext {
     configStore: HarnessConfigStore,
     workspaceId: UUID,
     workspaceName: String,
-    workspaceRootPath: String,
-    tabCwd: String?,
     repositoryTarget: HarnessRepositoryTarget?,
     adapterResolver: HarnessAdapterResolver = HarnessAdapterResolver(),
     adapterCoordinator: HarnessAdapterCoordinator? = nil,
@@ -51,8 +47,6 @@ struct HarnessSettingsContext {
     self.configStore = configStore
     self.workspaceId = workspaceId
     self.workspaceName = workspaceName
-    self.workspaceRootPath = workspaceRootPath
-    self.tabCwd = tabCwd
     self.repositoryTarget = repositoryTarget
     self.adapterResolver = adapterResolver
     self.adapterCoordinator =
@@ -97,7 +91,8 @@ struct HarnessSettingsContext {
       now: usageStore?.now() ?? Date())
   }
 
-  /// 合成プレビューで使用する実行用カタログ読込（開封時に解決済みの `repositoryTarget` へ固定する）。
+  /// 合成プレビューで使用する実行用カタログ読込（開封時に解決済みの `repositoryTarget` へ固定し、
+  /// 対象未解決のときはユーザー層だけを読む）。
   func loadRuntimeCatalog(config: HarnessConfigSnapshot) -> HarnessExtensionRuntimeLoadResult {
     if let repositoryTarget {
       return HarnessExtensionCatalogLoader.loadRuntime(
@@ -107,10 +102,15 @@ struct HarnessSettingsContext {
     }
     let workspaceId = workspaceId
     return HarnessExtensionCatalogLoader.loadRuntime(
-      userRoot: userRoot,
-      repositoryPath: HarnessRepositoryTarget.effectivePath(
-        tabCwd: tabCwd, workspaceRootPath: workspaceRootPath),
+      userRoot: userRoot, repositoryPath: nil,
       policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: workspaceId) })
+  }
+
+  /// 設定確認用の全件読込の入力（開封時に解決済みの `repositoryTarget` へ固定する）。
+  func extensionScanRequest(config: HarnessConfigSnapshot) -> HarnessExtensionScanRequest {
+    HarnessExtensionScanRequest(
+      userRoot: userRoot, repositoryTarget: repositoryTarget, workspaceId: workspaceId,
+      config: config)
   }
 
   /// サブパレット共通のヘッダ右端ピル（解決済み対象名、または未解決ラベル）。
@@ -167,19 +167,21 @@ struct HarnessSettingsContext {
   }
 }
 
-/// 設定パレット 1 インスタンスごとのハーネスの入口配列を所有する。
+/// 設定パレット 1 インスタンスごとのハーネスの入口配列と拡張カタログ要約を所有する。
 @MainActor
 final class HarnessSettingsSession {
   let context: HarnessSettingsContext
+  let extensionSummary: HarnessExtensionSummarySession
   private(set) lazy var entries: [SettingsSubpaletteEntry] = makeEntries()
 
   init(context: HarnessSettingsContext) {
     self.context = context
+    self.extensionSummary = HarnessExtensionSummarySession(context: context)
   }
 
   private func makeEntries() -> [SettingsSubpaletteEntry] {
     let ctx = context
-    return [
+    let local = [
       SettingsSubpaletteEntry(
         id: .harnessInstructions,
         labelKey: .settingsHarnessInstructionsLabel,
@@ -194,6 +196,8 @@ final class HarnessSettingsSession {
           HarnessSharedRulesSubpaletteController(context: ctx, host: host)
         }
       ),
+    ]
+    return local + makeExtensionEntries() + [
       SettingsSubpaletteEntry(
         id: .harnessAdapters,
         labelKey: .harnessAdapterLabel,
@@ -206,6 +210,44 @@ final class HarnessSettingsSession {
         labelKey: .settingsHarnessPreviewLabel,
         makeController: { host in
           HarnessPromptPreviewSubpaletteController(context: ctx, host: host)
+        }
+      ),
+    ]
+  }
+
+  /// `.orbe/` とユーザー層の拡張（リポジトリの信頼・プラグイン・ローカル単発）。補足は開封時の非同期要約から出す。
+  private func makeExtensionEntries() -> [SettingsSubpaletteEntry] {
+    let ctx = context
+    let summary = extensionSummary
+    return [
+      SettingsSubpaletteEntry(
+        id: .harnessRepositoryTrust,
+        labelKey: .settingsHarnessRepoTrustLabel,
+        detail: { l10n in
+          MainActor.assumeIsolated { summary.repositoryTrustDetail(l10n: l10n) }
+        },
+        makeController: { host in
+          HarnessRepoTrustSubpaletteController(context: ctx, host: host, summary: summary)
+        }
+      ),
+      SettingsSubpaletteEntry(
+        id: .harnessPlugins,
+        labelKey: .settingsHarnessPluginsLabel,
+        detail: { l10n in
+          MainActor.assumeIsolated { summary.pluginsDetail(l10n: l10n) }
+        },
+        makeController: { host in
+          HarnessPluginsSubpaletteController(context: ctx, host: host, summary: summary)
+        }
+      ),
+      SettingsSubpaletteEntry(
+        id: .harnessStandalone,
+        labelKey: .settingsHarnessStandaloneLabel,
+        detail: { l10n in
+          MainActor.assumeIsolated { summary.standaloneDetail(l10n: l10n) }
+        },
+        makeController: { host in
+          HarnessStandaloneSubpaletteController(context: ctx, host: host, summary: summary)
         }
       ),
     ]

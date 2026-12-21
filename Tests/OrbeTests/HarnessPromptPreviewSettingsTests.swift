@@ -108,12 +108,10 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       workspaceId: fx.workspaceId, catalog: catalog, config: config)
     XCTAssertEqual(missingPreview.roleUnavailableReason, "役割「missing」が見つかりません。")
 
-    // #38: context.repositoryTarget が固定されていれば tabCwd が別パスでも再解決せず固定対象を使う。
-    let otherDir = fx.base.appendingPathComponent("other-dir", isDirectory: true)
-    try FileManager.default.createDirectory(at: otherDir, withIntermediateDirectories: true)
+    // 開封時に解決した context.repositoryTarget を基準に読み込む。
     let pinnedCtx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
-      workspaceRootPath: otherDir.path, tabCwd: otherDir.path, repositoryTarget: fx.target,
+      repositoryTarget: fx.target,
       userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let pinnedModel = HarnessPromptPreviewModel(context: pinnedCtx, initialAgent: .claude)
@@ -129,7 +127,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     defer { fx.store.close() }
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
-      workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
+      repositoryTarget: fx.target,
       userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
 
@@ -187,7 +185,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     var copiedTexts: [String] = []
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
-      workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
+      repositoryTarget: fx.target,
       userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} },
       copyToClipboard: { copiedTexts.append($0) })
@@ -252,7 +250,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
 
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
-      workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
+      repositoryTarget: fx.target,
       userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
 
@@ -298,7 +296,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     var copied: [String] = []
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
-      workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
+      repositoryTarget: fx.target,
       userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { copied.append($0) })
 

@@ -229,6 +229,7 @@ import SwiftUI
     render.onTab = { [weak self] in self?.handleTab(forward: true) ?? false }
     render.onBacktab = { [weak self] in self?.handleTab(forward: false) ?? false }
     render.onTapSegment = { [weak self] i in self?.tapSegment(i) }
+    bindHarnessExtensionSummary()
     rebuild()
     render.place(rootRowIndex(for: .setting(.fontSize)) ?? 0)
     render.clampSelection()

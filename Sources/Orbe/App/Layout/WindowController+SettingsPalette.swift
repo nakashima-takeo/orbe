@@ -44,6 +44,7 @@ extension WindowController {
     wireSettingsPaletteCallbacks(p, workspace: openingWorkspace)
     model.settingsPalette = p
     model.overlay = .settingsPalette
+    p.startHarnessExtensionScan()
     p.focus()
     reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
   }
@@ -154,8 +155,6 @@ extension WindowController {
         configStore: harnessRuntime.configStore,
         workspaceId: openingWorkspace.id,
         workspaceName: openingWorkspace.name,
-        workspaceRootPath: openingWorkspace.rootPath,
-        tabCwd: activeCwd,
         repositoryTarget: target,
         adapterResolver: harnessRuntime.adapterResolver,
         adapterCoordinator: harnessRuntime.adapterCoordinator,
