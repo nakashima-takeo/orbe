@@ -141,7 +141,8 @@ extension Ghostty {
         target.open()
       case .confirm(let url):
         UntrustedLinkAlert.confirm(
-          url, display: link.displayString(for: decision), language: language, in: view?.window)
+          url, display: link.displayString(for: decision), origin: .terminal, language: language,
+          in: view?.window)
       case .block(let reason):
         UntrustedLinkAlert.block(
           reason, display: link.displayString(for: decision), copy: link.copyString,

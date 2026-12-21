@@ -1521,8 +1521,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case boardAskPlaceholder
   case boardAskClaudeMissing
 
-  // MARK: - Link（OSC 8 リンクの確認・ブロック）
+  // MARK: - Link（リンクの確認・ブロック）
   case linkConfirmTitle
+  case linkConfirmTitleEditor
   case linkConfirmMessage
   case linkConfirmMessageDefaultApp
   case linkConfirmOpen

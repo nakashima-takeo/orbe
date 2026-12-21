@@ -1,14 +1,28 @@
 import AppKit
 
-/// OSC 8 リンクの confirm / block を NSAlert で見せる（終了確認・エディタ未検出と同じ作法・現在言語）。
+/// リンクの confirm / block を NSAlert で見せる（終了確認・エディタ未検出と同じ作法・現在言語）。
 /// 対象文字列は等幅・選択可の accessory に出す。surface の窓があればシートで、無ければアプリモーダル。
 enum UntrustedLinkAlert {
-  static func confirm(_ url: URL, display: String, language: Language, in window: NSWindow?) {
+  enum Origin {
+    case terminal
+    case editor
+
+    fileprivate var confirmTitleKey: L10nKey {
+      switch self {
+      case .terminal: return .linkConfirmTitle
+      case .editor: return .linkConfirmTitleEditor
+      }
+    }
+  }
+
+  static func confirm(
+    _ url: URL, display: String, origin: Origin, language: Language, in window: NSWindow?
+  ) {
     let workspace = NSWorkspace.shared
     let handler = workspace.urlForApplication(toOpen: url)
       .map { $0.deletingPathExtension().lastPathComponent }
     let alert = NSAlert()
-    alert.messageText = L10n.string(.linkConfirmTitle, language)
+    alert.messageText = L10n.string(origin.confirmTitleKey, language)
     alert.informativeText =
       handler.map { L10n.format(.linkConfirmMessage, language, $0) }
       ?? L10n.string(.linkConfirmMessageDefaultApp, language)

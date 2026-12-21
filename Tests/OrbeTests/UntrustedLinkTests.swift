@@ -115,11 +115,83 @@ final class UntrustedLinkTests: OrbeTestCase {
     XCTAssertEqual(decision("file://other-host.local\(file.path)"), .block(.remoteFile))
   }
 
-  /// query や fragment の付いたファイルリンクは開かない。
+  /// query や fragment の付いたファイルリンクは開かない（既定・端末規則）。
   func testFileLinkWithQueryOrFragmentIsBlockedAsMalformed() throws {
     let file = try makeFile("notes.txt")
     XCTAssertEqual(decision("file://\(file.path)?x=1"), .block(.malformed))
+    XCTAssertEqual(decision("file://\(file.path)?"), .block(.malformed))
     XCTAssertEqual(decision("file://\(file.path)#L1"), .block(.malformed))
+    XCTAssertEqual(decision("file://\(file.path)#L1-L5"), .block(.malformed))
+    XCTAssertEqual(decision("file://\(file.path)#"), .block(.malformed))
+  }
+
+  /// `allowsFileLineFragment: true`（エディター面規則）ではテキストファイルに限り `#L<行>` と
+  /// `#L<開始>-L<終了>` を受理し、不正なフラグメント・クエリ付き・非テキストへのフラグメントはブロックする。
+  func testEditorLineFragmentAllowsValidTextLinesAndBlocksInvalidOrNonText() throws {
+    let text = try makeFile("notes.txt")
+    let spaced = try makeFile("my notes.txt")
+    let japanese = try makeFile("設計書.md")
+    let link = dir.appendingPathComponent("alias.txt")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: text)
+
+    func editorDecision(_ raw: String) -> UntrustedLink.Decision {
+      UntrustedLink(raw, localHosts: [Self.localHost], allowsFileLineFragment: true).decision
+    }
+
+    XCTAssertEqual(
+      editorDecision("file://\(text.path)#L10"), .allow(.text(canonical(text), lines: .line(10))))
+    XCTAssertEqual(
+      editorDecision("file://\(text.path)#L10-L20"),
+      .allow(.text(canonical(text), lines: .range(10...20))))
+    XCTAssertEqual(
+      editorDecision("file://\(text.path)#L10-L10"),
+      .allow(.text(canonical(text), lines: .range(10...10))))
+    XCTAssertEqual(
+      editorDecision("file://\(link.path)#L3"), .allow(.text(canonical(text), lines: .line(3))))
+    XCTAssertEqual(
+      editorDecision("file://\(japanese.path)#L2-L4"),
+      .allow(.text(canonical(japanese), lines: .range(2...4))))
+    let encodedSpaced = spaced.path.replacingOccurrences(of: " ", with: "%20")
+    XCTAssertEqual(
+      editorDecision("file://\(encodedSpaced)#L7"),
+      .allow(.text(canonical(spaced), lines: .line(7))))
+
+    // 不正なフラグメント・クエリ併用・空フラグメントはすべて malformed。
+    for suffix in [
+      "#", "#section", "#L", "#L0", "#L01", "#L1-L02", "#L20-L10", "#l10", "#L1-2",
+      "#L10-L20-L30", "#L%31", "?x=1", "?", "?x=1#L10", "?#L10",
+    ] {
+      XCTAssertEqual(
+        editorDecision("file://\(text.path)\(suffix)"), .block(.malformed), suffix)
+    }
+
+    // テキスト以外のファイル（画像・フォルダ・確認対象・危険ファイル）への #L はすべて malformed。
+    let image = try makeFile("pic.png", Self.binaryContent)
+    let folder = try makeDirectory("sub")
+    let archive = try makeFile("bundle.zip", Self.binaryContent)
+    let workspace = try makeFile("evil.code-workspace", Data("{}".utf8))
+    let app = try makeDirectory("Fake.app")
+    let webloc = try makeFile("ref.webloc")
+    for nonText in [image, folder, archive, workspace, app, webloc] {
+      XCTAssertEqual(
+        editorDecision("file://\(nonText.path)#L10"), .block(.malformed), nonText.lastPathComponent)
+    }
+
+    // 不可視文字を含む場合はフラグメント有無に関わらず unsafeCharacters が優先する。
+    XCTAssertEqual(
+      editorDecision("file://\(text.path)#L1\u{202E}"), .block(.unsafeCharacters))
+  }
+
+  /// `Target.open(openText:)` はテキストファイルに限り注入された開き手へ実体 URL と行指定を渡す。
+  func testTargetOpenInjectsTextOpenerWithLineTarget() throws {
+    let file = try makeFile("open.txt")
+    var received: (URL, UntrustedLink.LineTarget?)?
+    let target = UntrustedLink.Target.text(canonical(file), lines: .range(2...5))
+    target.open { url, lines in
+      received = (url, lines)
+    }
+    XCTAssertEqual(received?.0, canonical(file))
+    XCTAssertEqual(received?.1, .range(2...5))
   }
 
   // MARK: - 表示文字列

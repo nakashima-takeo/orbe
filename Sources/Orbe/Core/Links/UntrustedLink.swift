@@ -1,9 +1,9 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// 見えている文字列と別の対象を隠せるリンク（OSC 8 で端末出力が指すリンクと、PR のコメントの本文のリンク）。
-/// 端末のリンクは、開く前に allow / confirm / block の 3 値で判定する（`decision`）。判定は URL 文字列・ローカル
-/// host 名の集合・ファイルシステムの状態だけから決まる。PR のコメントの本文のリンクは、web とメールの URL だけを
+/// 外部入力に由来するリンク（端末出力の OSC 8・エディター面のコード本文・PR コメント本文など）。
+/// 開く前に allow / confirm / block の 3 値で判定する（`decision`）。判定は URL 文字列・ローカル
+/// host 名の集合・ファイルシステムの状態だけから決まる。PR コメントなどの本文リンクは、web とメールの URL だけを
 /// 押せるリンクにする（`webURL`。URL 文字列だけから決まる）。
 ///
 /// ローカルファイルの危険はファイルの型ではなく Launch Services が選ぶ handler にある（拡張子の無い
@@ -25,8 +25,8 @@ struct UntrustedLink {
   enum Target: Equatable {
     /// URL の既定アプリ（web・mail）。
     case url(URL)
-    /// GUI コードエディタ（無ければ plain text の既定アプリ）。実行しない。
-    case text(URL)
+    /// テキストファイル（`allowsFileLineFragment` 有効時の行指定を伴いうる）。実行しない。
+    case text(URL, lines: LineTarget? = nil)
     /// ファイルの型で引いた既定アプリ（画像・PDF・音声/動画）。
     case typed(URL, UTType)
     /// Finder でフォルダ自身を開く。
@@ -45,10 +45,17 @@ struct UntrustedLink {
   let raw: String
   /// `file://` の host としてこのマシンを指すと認める名前（小文字）。空 host と `localhost` を常に含む。
   let localHosts: Set<String>
+  /// `file://` のテキストファイルに対して `#L<行>`・`#L<開始>-L<終了>` のフラグメントを受理するか。
+  let allowsFileLineFragment: Bool
 
-  init(_ raw: String, localHosts: Set<String> = Self.machineHostNames()) {
+  init(
+    _ raw: String,
+    localHosts: Set<String> = Self.machineHostNames(),
+    allowsFileLineFragment: Bool = false
+  ) {
     self.raw = raw
     self.localHosts = Set(localHosts.map { $0.lowercased() }).union(["", "localhost"])
+    self.allowsFileLineFragment = allowsFileLineFragment
   }
 
   /// coreutils `ls`・ripgrep・fd・cargo は `file://<gethostname()>/path` を出すので、同じ取り方で得た
@@ -155,12 +162,20 @@ struct UntrustedLink {
   }
 
   private func fileDecision(_ url: URL) -> Decision {
-    // query/fragment はファイルシステム上の対象を指さず、ハンドラごとに解釈が揺れる。
-    guard url.isFileURL, url.query == nil, url.fragment == nil else { return .block(.malformed) }
+    // query はファイルシステム上の対象を指さない。fragment はオプトイン時のテキスト行指定のみ受理する。
+    guard url.isFileURL, url.query(percentEncoded: true) == nil else { return .block(.malformed) }
+    let lines: LineTarget?
+    if let fragment = url.fragment(percentEncoded: true) {
+      guard allowsFileLineFragment, let parsed = LineTarget.parse(fragment) else {
+        return .block(.malformed)
+      }
+      lines = parsed
+    } else {
+      lines = nil
+    }
     guard localHosts.contains((url.host ?? "").lowercased()) else { return .block(.remoteFile) }
 
-    // 端末出力の綴りではなく実体で判定する。`..` と symlink を畳み、無害そうな名前の裏の実行ファイルを
-    // 見逃さない。
+    // 元の綴りではなく実体で判定する。`..` と symlink を畳み、無害そうな名前の裏の実行ファイルを見逃さない。
     guard let canonical = Self.canonicalFileURL(url) else { return .block(.inaccessibleFile) }
     let values: URLResourceValues
     do {
@@ -172,9 +187,12 @@ struct UntrustedLink {
     }
     let isDirectory = values.isDirectory == true
     guard isDirectory || values.isRegularFile == true else { return .block(.inaccessibleFile) }
-    return Self.familyDecision(
+    let family = Self.familyDecision(
       canonical, type: values.contentType ?? .data, isDirectory: isDirectory,
       isPackage: values.isPackage == true)
+    guard let lines else { return family }
+    guard case .allow(.text(let targetURL, _)) = family else { return .block(.malformed) }
+    return .allow(.text(targetURL, lines: lines))
   }
 
   /// 実在する通常ファイル／ディレクトリを内容の家族に振り分け、開き先を決める。
@@ -265,6 +283,42 @@ struct UntrustedLink {
       return true
     default:
       return false
+    }
+  }
+}
+
+extension UntrustedLink {
+  enum LineTarget: Equatable, Sendable {
+    /// 1 起算の単一行（`#L10`）。
+    case line(Int)
+    /// 1 起算の閉区間（`#L10-L20`、`lowerBound <= upperBound`）。
+    case range(ClosedRange<Int>)
+
+    /// パーセント符号化前の生フラグメント（`url.fragment(percentEncoded: true)`）を厳格に解析する。
+    /// `#L<正の整数>` または `#L<開始>-L<終了>`（先頭ゼロ不可・ASCII 数字のみ・`開始 <= 終了`）のみ受理する。
+    static func parse(_ fragment: String) -> LineTarget? {
+      guard fragment.hasPrefix("L") else { return nil }
+      let rest = fragment.dropFirst()
+      if let dash = rest.firstIndex(of: "-") {
+        let startPart = rest[..<dash]
+        let afterDash = rest[rest.index(after: dash)...]
+        guard afterDash.hasPrefix("L") else { return nil }
+        let endPart = afterDash.dropFirst()
+        guard let start = parsePositiveLineNumber(startPart),
+          let end = parsePositiveLineNumber(endPart),
+          start <= end
+        else { return nil }
+        return .range(start...end)
+      }
+      guard let line = parsePositiveLineNumber(rest) else { return nil }
+      return .line(line)
+    }
+
+    private static func parsePositiveLineNumber(_ part: Substring) -> Int? {
+      guard !part.isEmpty, let first = part.unicodeScalars.first, first >= "1", first <= "9",
+        part.unicodeScalars.allSatisfy({ $0 >= "0" && $0 <= "9" })
+      else { return nil }
+      return Int(part)
     }
   }
 }
