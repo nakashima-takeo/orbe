@@ -175,7 +175,7 @@ extension Ghostty {
 
   /// MOUSE_SHAPE: 端末内のポインタ形状通知（通常テキストの I ビーム・⌘ ホバーリンクの指カーソル・
   /// マウス対応 TUI の矢印・OSC 22 指定形状など）。
-  /// main スレッド由来（マウス移動・修飾キー変化）のみ世代番号を添え、IO スレッド由来の TUI 形状切替は素通しする。
+  /// 遅延到着で害が出る `POINTER` のみ `applyMouseShape` 側で世代照合するため、main スレッド実行時に世代番号を添える。
   private func handleMouseShape(_ action: ghostty_action_s, target: ghostty_target_s) -> Bool {
     guard let surf = surface(of: target) else { return true }
     let shape = action.action.mouse_shape

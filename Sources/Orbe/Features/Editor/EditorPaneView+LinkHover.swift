@@ -29,14 +29,12 @@ extension EditorPaneView {
       clearHoveredLink()
       return
     }
-    let viewport = linkHoverViewportRect
-    guard !viewport.isEmpty else {
+    guard !linkHoverViewportRect.isEmpty else {
       clearHoveredLink()
       return
     }
     let overlay = ensureLinkHoverOverlay()
-    if overlay.frame != viewport { overlay.frame = viewport }
-    overlay.updateTopTrailingReserved(linkHoverTopTrailingReserved())
+    layoutLinkHover()
     overlay.update(url: url, windowPoint: windowPoint)
     if overlay.isHidden { overlay.isHidden = false }
   }
@@ -72,7 +70,7 @@ extension EditorPaneView {
       x: viewport.minX,
       y: viewport.minY,
       width: viewport.width,
-      height: LinkHoverPlacement.inset + 32)
+      height: LinkHoverPlacement.inset + LinkHoverPlacement.estimatedChipHeight)
     var reserved: CGFloat = 0
     for itemFrame in dockHost.itemFrames where !itemFrame.isEmpty {
       let inBelowBar = belowBar.convert(itemFrame, from: dockHost)
@@ -90,8 +88,6 @@ extension EditorPaneView {
       translucency: translucency ?? ChromeTranslucency(),
       updateState: updateState)
     overlay.autoresizingMask = []
-    overlay.frame = linkHoverViewportRect
-    overlay.updateTopTrailingReserved(linkHoverTopTrailingReserved())
     belowBar.addSubview(overlay, positioned: .below, relativeTo: dockHost)
     linkHover = overlay
     return overlay

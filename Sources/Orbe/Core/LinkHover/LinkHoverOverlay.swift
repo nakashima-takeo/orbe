@@ -112,7 +112,7 @@ import SwiftUI
 
   private func recomputeLayoutIfGeometryChanged() {
     guard cachedParsed != nil else { return }
-    let frameInWindow = window != nil ? convert(bounds, to: nil) : frame
+    let frameInWindow = convert(bounds, to: nil)
     guard bounds.size != lastLayoutBoundsSize || frameInWindow != lastFrameInWindow else { return }
     recomputeLayout(toastVisible: updateState?.toastVisible ?? false)
   }
@@ -122,14 +122,13 @@ import SwiftUI
       if model.display != nil { model.display = nil }
       return
     }
-    let currentFrameInWindow = window != nil ? convert(bounds, to: nil) : frame
+    let currentFrameInWindow = convert(bounds, to: nil)
     lastLayoutBoundsSize = bounds.size
     lastFrameInWindow = currentFrameInWindow
 
-    let localPoint = window != nil ? convert(windowPoint, from: nil) : windowPoint
+    let localPoint = convert(windowPoint, from: nil)
     let toastOverlaps =
-      toastVisible
-      && (window == nil || currentFrameInWindow.minY < UpdateToastView.linkHoverClearanceHeight)
+      toastVisible && currentFrameInWindow.minY < UpdateToastView.linkHoverClearanceHeight
     let bottomTrailingReserved = toastOverlaps ? UpdateToastView.linkHoverReservedTrailing : 0
     let placement = LinkHoverPlacement.resolve(
       pointer: localPoint,

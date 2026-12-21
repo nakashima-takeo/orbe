@@ -120,6 +120,11 @@ final class SurfaceView: NSView {
 
   // MARK: - ライフサイクル
 
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if newWindow == nil { clearHoveredLink(detaching: true) }
+    super.viewWillMove(toWindow: newWindow)
+  }
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     rewireWindowObservers()

@@ -36,10 +36,11 @@ extension SurfaceView {
   }
 
   /// libghostty の `MOUSE_SHAPE` 通知を反映する。
-  /// クリア後に遅延到着した main スレッド由来通知は世代不一致で破棄し、非キー窓・非表示・非所有時の `POINTER` は取り込まない。
+  /// 遅延到着で害が出る `POINTER` のみ世代照合とキー窓・可視・ポインタ所有を検証し、
+  /// 非リンク形状（通常テキスト・TUI 形状等）は割り込みクリア後も取り込む。
   func applyMouseShape(_ shape: ghostty_action_mouse_shape_e, generation: UInt64?) {
-    if let generation, generation != hoverLinkGeneration { return }
     if shape == GHOSTTY_MOUSE_SHAPE_POINTER {
+      if let generation, generation != hoverLinkGeneration { return }
       guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor,
         ownsPointer(at: window.mouseLocationOutsideOfEventStream)
       else { return }
@@ -52,15 +53,16 @@ extension SurfaceView {
   }
 
   /// 現在のホバープレビューを即座に消し、世代を進めて保留中の古い非同期通知を無効化する。
-  /// リンクホバー用の指カーソル中であれば直前の非リンク形状へ戻し、所有時のみ即時適用する。
-  func clearHoveredLink() {
+  /// リンクホバー用の指カーソル中であれば直前の非リンク形状へ戻し、可視・所有時（窓離脱を除く）は即時適用する。
+  /// 非表示化・窓離脱・非所有時は、窓内に指カーソルが残留している場合のみ矢印へ戻してカーソル矩形を再評価させる。
+  func clearHoveredLink(detaching: Bool = false) {
     hoverLinkGeneration &+= 1
     hideHoveredLink()
     guard mouseShape == GHOSTTY_MOUSE_SHAPE_POINTER else { return }
     mouseShape = nonLinkMouseShape
-    guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { return }
+    guard let window, window.isKeyWindow else { return }
     let windowPoint = window.mouseLocationOutsideOfEventStream
-    if ownsPointer(at: windowPoint) {
+    if !detaching, !isHiddenOrHasHiddenAncestor, ownsPointer(at: windowPoint) {
       resolvedCursor.set()
     } else if NSCursor.current === NSCursor.pointingHand, let contentView = window.contentView {
       let pointInContent = contentView.convert(windowPoint, from: nil)
