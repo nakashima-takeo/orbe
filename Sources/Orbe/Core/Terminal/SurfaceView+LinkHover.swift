@@ -24,7 +24,7 @@ extension SurfaceView {
       hideHoveredLink()
       return
     }
-    let windowPoint = currentWindowMouseLocation(window)
+    let windowPoint = window.mouseLocationOutsideOfEventStream
     guard ownsPointer(at: windowPoint) else {
       hideHoveredLink()
       return
@@ -36,11 +36,13 @@ extension SurfaceView {
   }
 
   /// libghostty の `MOUSE_SHAPE` 通知を反映する。
-  /// クリア後に遅延到着した main スレッド由来通知は世代不一致で破棄し、非キー窓・非表示時の `POINTER` は取り込まない。
+  /// クリア後に遅延到着した main スレッド由来通知は世代不一致で破棄し、非キー窓・非表示・非所有時の `POINTER` は取り込まない。
   func applyMouseShape(_ shape: ghostty_action_mouse_shape_e, generation: UInt64?) {
     if let generation, generation != hoverLinkGeneration { return }
     if shape == GHOSTTY_MOUSE_SHAPE_POINTER {
-      guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { return }
+      guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor,
+        ownsPointer(at: window.mouseLocationOutsideOfEventStream)
+      else { return }
     }
     mouseShape = shape
     if shape != GHOSTTY_MOUSE_SHAPE_POINTER {
@@ -57,7 +59,7 @@ extension SurfaceView {
     guard mouseShape == GHOSTTY_MOUSE_SHAPE_POINTER else { return }
     mouseShape = nonLinkMouseShape
     guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { return }
-    let windowPoint = currentWindowMouseLocation(window)
+    let windowPoint = window.mouseLocationOutsideOfEventStream
     if ownsPointer(at: windowPoint) {
       resolvedCursor.set()
     } else if NSCursor.current === NSCursor.pointingHand, let contentView = window.contentView {

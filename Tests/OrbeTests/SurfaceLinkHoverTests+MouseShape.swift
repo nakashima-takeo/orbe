@@ -195,36 +195,49 @@ extension SurfaceLinkHoverTests {
   ) throws {
     let (window, surface, ptr) = (fx.window, fx.surface, fx.surfacePtr)
 
-    // 前面ビュー遮蔽中（!ownsPointer）は applyMouseShape も cursorUpdate もカーソルを奪わない。
+    // 前面ビュー遮蔽中（!ownsPointer）は applyMouseShape(POINTER) を取り込まず、cursorUpdate もカーソルを奪わない。
     let cover = NSView(frame: fx.tab.group.view.bounds)
     fx.tab.group.view.addSubview(cover)
     NSCursor.crosshair.set()
     XCTAssertTrue(dispatchMouseShape(GHOSTTY_MOUSE_SHAPE_POINTER, surface: ptr))
     nextTurn()
+    XCTAssertEqual(surface.mouseShape, GHOSTTY_MOUSE_SHAPE_DEFAULT, "前面ビュー遮蔽中の POINTER は取り込まない")
     XCTAssertTrue(NSCursor.current === NSCursor.crosshair, "前面ビュー上のカーソルを奪わない")
     surface.cursorUpdate(with: syntheticCursor)
     XCTAssertTrue(NSCursor.current === NSCursor.crosshair, "非所有時の cursorUpdate でカーソルを奪わない")
+    cover.removeFromSuperview()
 
-    // 非所有でも既に別カーソルなら clearHoveredLink は奪わず、pointingHand 残留時のみ窓内で .arrow へ戻す。
+    // 所有中に POINTER を取得した直後に前面ビューへ遮蔽された場合、既に別カーソルなら奪わず、
+    // pointingHand 残留時のみ窓内で .arrow へ戻す。
+    XCTAssertTrue(dispatchMouseShape(GHOSTTY_MOUSE_SHAPE_POINTER, surface: ptr))
+    nextTurn()
+    XCTAssertEqual(surface.mouseShape, GHOSTTY_MOUSE_SHAPE_POINTER)
+    fx.tab.group.view.addSubview(cover)
+    NSCursor.crosshair.set()
     surface.clearHoveredLink()
+    XCTAssertEqual(surface.mouseShape, GHOSTTY_MOUSE_SHAPE_DEFAULT)
     XCTAssertTrue(NSCursor.current === NSCursor.crosshair, "前面ビューのカーソルを clearHoveredLink で潰さない")
+    cover.removeFromSuperview()
 
     XCTAssertTrue(dispatchMouseShape(GHOSTTY_MOUSE_SHAPE_POINTER, surface: ptr))
     nextTurn()
-    NSCursor.pointingHand.set()
+    XCTAssertTrue(NSCursor.current === NSCursor.pointingHand)
+    fx.tab.group.view.addSubview(cover)
     surface.clearHoveredLink()
+    XCTAssertEqual(surface.mouseShape, GHOSTTY_MOUSE_SHAPE_DEFAULT)
     XCTAssertTrue(NSCursor.current === NSCursor.arrow, "窓内で指カーソルが残留していれば矢印へ戻す")
+    cover.removeFromSuperview()
 
-    // 窓外ポインタ時は他アプリのカーソルを奪わない。
+    // 所有中に POINTER を取得した後にポインタが窓外へ出た場合、clearHoveredLink で他アプリのカーソルを奪わない。
     XCTAssertTrue(dispatchMouseShape(GHOSTTY_MOUSE_SHAPE_POINTER, surface: ptr))
     nextTurn()
-    NSCursor.pointingHand.set()
+    XCTAssertTrue(NSCursor.current === NSCursor.pointingHand)
     window.pointer = NSPoint(x: -50, y: -50)
     surface.clearHoveredLink()
+    XCTAssertEqual(surface.mouseShape, GHOSTTY_MOUSE_SHAPE_DEFAULT)
     XCTAssertTrue(NSCursor.current === NSCursor.pointingHand, "窓外ポインタ時はカーソルを上書きしない")
 
     window.pointer = center
-    cover.removeFromSuperview()
   }
 
   private nonisolated static func dispatchMouseShape(

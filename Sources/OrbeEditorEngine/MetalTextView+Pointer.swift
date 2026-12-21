@@ -257,13 +257,15 @@ extension MetalTextView {
   private func isLinkPress(
     target: SurfaceTarget, localPoint: CGPoint, event: NSEvent, on surface: MetalTextSurface
   ) -> Bool {
-    guard !event.modifierFlags.contains(.control) else { return false }
+    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    guard !flags.contains(.control) else { return false }
     switch target {
     case .button(_, let button):
       return button.linkPreview != nil
     case .body:
-      return event.modifierFlags.contains(.command) && surface.focused
-        && surface.hit(localPoint)?.area == .text && surface.linkMatch(at: localPoint) != nil
+      return flags.intersection([.command, .shift, .option]) == .command && event.clickCount == 1
+        && surface.focused && surface.hit(localPoint)?.area == .text
+        && surface.linkMatch(at: localPoint) != nil
     case .leadingMark, .foldBand, .gutterButton, .numberSelect, .rowBand, .gutterSpace, .field,
       .zoneText, .zoneSpace:
       return false

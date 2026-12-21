@@ -13,7 +13,7 @@ extension SurfaceView {
 
   func syncPointerCursorIfOwned() {
     guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor,
-      ownsPointer(at: currentWindowMouseLocation(window))
+      ownsPointer(at: window.mouseLocationOutsideOfEventStream)
     else { return }
     resolvedCursor.set()
   }
