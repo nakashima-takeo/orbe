@@ -79,7 +79,7 @@ final class LinkHoverOverlayTests: OrbeTestCase {
   }
 
   /// ホバー表示中に `UpdateState` のトースト可視が切り替わると、追加のポインタ移動なしで
-  /// 即座に退避・復帰し、窓下端から十分上にあるオーバーレイ（コンポーザー直上など）はトーストと重複扱いしない。
+  /// 即座に退避・復帰し、窓下端から十分上にあるオーバーレイはトーストと重複扱いしない。
   func testOverlayRepositionsImmediatelyWhenUpdateToastVisibilityChanges() {
     let window = OrbeWindowFake()
     let size = NSSize(width: 800, height: 500)
@@ -106,7 +106,7 @@ final class LinkHoverOverlayTests: OrbeTestCase {
     flush(window)
     XCTAssertEqual(overlay.model.corner, .topLeft, "ホバー中のトースト出現で即座に左上へ退避する")
 
-    // コンポーザー領域分だけオーバーレイ下端が上にある場合（>= linkHoverClearanceHeight）はトーストと重ならない。
+    // オーバーレイ下端が更新トーストの占有高（linkHoverClearanceHeight）以上にある場合はトーストと重ならない。
     overlay.frame = NSRect(
       x: 0, y: UpdateToastView.linkHoverClearanceHeight + 12,
       width: size.width, height: size.height - (UpdateToastView.linkHoverClearanceHeight + 12))
