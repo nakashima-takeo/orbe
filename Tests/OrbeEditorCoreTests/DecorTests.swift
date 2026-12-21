@@ -104,8 +104,10 @@ final class DecorTests: XCTestCase {
       urls("\"file://\\(file.path)\" \"https://\\(host)/api\" https://[invalid https://。"),
       [], "Swift 文字列補間や壊れた構文は検出しない")
     XCTAssertEqual(
-      urls("file://のリンク 「file://」 file://. file://localhost"),
-      [], "パス開始の / が無い file:// 記述は検出しない")
+      urls(
+        "file://のリンク 「file://」 file://. file://localhost file://localhost?a/b file://localhost#a/b"
+      ),
+      [], "パス開始の / が無い file:// 記述（?・# 以降にのみ / がある場合を含む）は検出しない")
     XCTAssertEqual(
       urls("profile:///tmp/a x-file:///tmp/a foo.https://a.b a+https://a.b"),
       [], "RFC 3986 スキーム文字の直後はスキーム途中として除外する")

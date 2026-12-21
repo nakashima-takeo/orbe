@@ -69,11 +69,17 @@ final class SurfaceMouseTests: EngineTestCase {
     XCTAssertEqual(opened.surface.selectedRange, lines, "印の列は何もしない")
   }
 
-  /// ⌘だけのクリックは URL を離したときに開き、動かして離せば開かない（その間は選択も伸びない）。
+  /// ⌘だけのクリックは URL を離したときに面の取引の外で開き、動かして離せば開かない（その間は選択も伸びない）。
   func testCommandClickOpensALinkOnRelease() throws {
     let opened = try open("see https://example.com/a and file:///tmp/a.txt#L10 now\n")
     _ = host(opened)
     let host = RecordingHost()
+    var settledInsideOpenLink: [Bool] = []
+    host.onOpenLink = { _ in
+      var settled = false
+      transactMetalTextSurfaces({}, then: { settled = true })
+      settledInsideOpenLink.append(settled)
+    }
     opened.surface.host = host
     let on = point(opened, row: 0, column: 10)
     try mouse(opened, .leftMouseDown, at: on, flags: .command)
@@ -85,6 +91,9 @@ final class SurfaceMouseTests: EngineTestCase {
     try mouse(opened, .leftMouseDown, at: onFile, flags: .command)
     try mouse(opened, .leftMouseUp, at: onFile, flags: .command)
     XCTAssertEqual(host.links, ["https://example.com/a", "file:///tmp/a.txt#L10"])
+    XCTAssertEqual(
+      settledInsideOpenLink, [true, true],
+      "openLink は surface.input の取引外で呼ばれるため、中でまとめた取引の確定後仕事が即座に走る")
 
     try mouse(opened, .leftMouseDown, at: on, flags: .command)
     try mouse(opened, .leftMouseDragged, at: point(opened, row: 0, column: 20), flags: .command)

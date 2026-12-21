@@ -70,24 +70,34 @@ final class SurfaceDecorTests: EngineTestCase {
     return config.topInset + CGFloat(row) * config.lineHeight + config.baseline + 3 + 0.25
   }
 
-  /// URL の下線は ⌘ を押してその URL の上にポインタがあるときだけ、区間の左端から右端まで、基線の 3 下に文字と同じ色で
-  /// 引く。末尾の句読点には引かない。普段・⌘ を離す・ポインタが URL の外、では引かない。
+  /// URL（`http(s)://`・`file://`）の下線は ⌘ を押してその URL の上にポインタがあるときだけ、区間の左端から右端まで、
+  /// 基線の 3 下に文字と同じ色で引く。末尾の句読点には引かない。普段・⌘ を離す・ポインタが URL の外、では引かない。
   func testLinkUnderlineShowsOnlyUnderTheCommandHoveredURL() throws {
-    let opened = try focusedHost("see https://example.com/a. ok\n", name: "a.txt")
-    let y = underlineY(opened)
-    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y), "普段は下線が無い")
+    let opened = try focusedHost(
+      "see https://example.com/a. ok\nsee file:///a.txt. ok\n", name: "a.txt")
+    let y0 = underlineY(opened, row: 0)
+    let y1 = underlineY(opened, row: 1)
+    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y0), "普段は下線が無い")
+    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y1), "file:// も普段は下線が無い")
 
     hover(opened, at: point(opened, row: 0, column: 10))
     let shot = try pixelShot(opened)
-    XCTAssertEqual(shot.rgb(x(opened, 10.5), y), [204, 204, 204], "URL の中は文字の色")
-    XCTAssertEqual(shot.rgb(x(opened, 4.5), y), [204, 204, 204], "URL の左端から")
-    XCTAssertFalse(shot.hasInk(x(opened, 3.5), y), "URL の前には無い")
-    XCTAssertFalse(shot.hasInk(x(opened, 25.5), y), "末尾の句読点には無い")
+    XCTAssertEqual(shot.rgb(x(opened, 10.5), y0), [204, 204, 204], "URL の中は文字の色")
+    XCTAssertEqual(shot.rgb(x(opened, 4.5), y0), [204, 204, 204], "URL の左端から")
+    XCTAssertFalse(shot.hasInk(x(opened, 3.5), y0), "URL の前には無い")
+    XCTAssertFalse(shot.hasInk(x(opened, 25.5), y0), "末尾の句読点には無い")
+
+    hover(opened, at: point(opened, row: 1, column: 10))
+    let fileShot = try pixelShot(opened)
+    XCTAssertEqual(fileShot.rgb(x(opened, 10.5), y1), [204, 204, 204], "file:// の下線も文字の色")
+    XCTAssertEqual(fileShot.rgb(x(opened, 4.5), y1), [204, 204, 204], "file:// の左端から")
+    XCTAssertFalse(fileShot.hasInk(x(opened, 3.5), y1), "file:// の前には無い")
+    XCTAssertFalse(fileShot.hasInk(x(opened, 17.5), y1), "file:// の末尾句読点には無い")
 
     hover(opened, at: point(opened, row: 0, column: 10), command: false)
-    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y), "⌘ を離せば消える")
+    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y0), "⌘ を離せば消える")
     hover(opened, at: point(opened, row: 0, column: 1))
-    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y), "ポインタが URL の外なら引かない")
+    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y0), "ポインタが URL の外なら引かない")
   }
 
   /// 面に焦点が無ければ、⌘ を押して URL の上にいても下線は引かない（指にもならない）。

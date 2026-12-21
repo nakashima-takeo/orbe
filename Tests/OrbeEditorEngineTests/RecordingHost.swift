@@ -29,7 +29,12 @@ final class RecordingHost: TextSurfaceHost {
     return menu
   }
 
-  func openLink(_ raw: String) { links.append(raw) }
+  var onOpenLink: ((String) -> Void)?
+
+  func openLink(_ raw: String) {
+    links.append(raw)
+    onOpenLink?(raw)
+  }
 
   /// 載せる側が使う Esc の数（テストが置く）。使えば数を減らし、受けた数を数える。
   var escapesToConsume = 0

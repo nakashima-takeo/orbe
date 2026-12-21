@@ -249,6 +249,7 @@ final class TextRopeTests: XCTestCase {
   }
 
   /// 行は `\n` だけで割る——CRLF の `\r` は行の中身、単独の `\r` と U+2028 は行を割らない。末尾の改行の後は空行が 1 つ。
+  /// `contentRange(ofRow:)` は行末の `\n` とその直前の `\r` を除き、範囲外の行は先頭・末尾の空区間へ丸める。
   func testLinesSplitOnlyOnLineFeed() {
     let rope = TextRope("a\r\nb\rc\u{2028}d\n")
     XCTAssertEqual(rope.lineCount, 3)
@@ -258,6 +259,17 @@ final class TextRopeTests: XCTestCase {
     XCTAssertEqual(rope.lineEnd(2), 9)
     XCTAssertEqual(rope.rows(of: NSRange(location: 0, length: 4)), 0...1)
     XCTAssertEqual(rope.rows(of: NSRange(location: 3, length: 0)), 1...1)
+    XCTAssertEqual(
+      rope.contentRange(ofRow: 0), NSRange(location: 0, length: 1), "CRLF の \\r\\n を除く")
+    XCTAssertEqual(
+      rope.contentRange(ofRow: 1), NSRange(location: 3, length: 5), "行途中の単独 \\r は残し末尾 \\n を除く")
+    XCTAssertEqual(rope.contentRange(ofRow: 2), NSRange(location: 9, length: 0), "末尾の空行")
+    XCTAssertEqual(rope.contentRange(ofRow: -1), NSRange(location: 0, length: 0), "負行は先頭の空区間")
+    XCTAssertEqual(
+      rope.contentRange(ofRow: 9), NSRange(location: rope.length, length: 0), "超過行は末尾の空区間")
+    let noTrailingLF = TextRope("x\nyz")
+    XCTAssertEqual(
+      noTrailingLF.contentRange(ofRow: 1), NSRange(location: 2, length: 2), "末尾改行なしの最終行")
   }
 
   /// tree-sitter の読み口は、オフセットからその塊の終わりまでをバッファへ写し、続けて読めば本文全体になる。サロゲートの
