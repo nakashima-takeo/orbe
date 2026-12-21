@@ -98,21 +98,13 @@ extension HarnessPalettesTests {
   /// 開いているモデルポップオーバーの `⌘M` は、検索欄が変換中なら IME へ任せて閉じない。
   func testCommandMDoesNotCloseModelPopoverWhileSearchFieldIsComposing() throws {
     let env = try makeLivePaletteWindow("ws-ime")
-    let (wc, window) = (env.wc, env.window)
+    let wc = env.wc
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
     let composer = try XCTUnwrap(env.stream.focusCoordinator.composerTextView)
-    wc.showHarnessModelPalette(for: env.tab)
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        guard let field = window.firstResponder as? NSTextView else { return false }
-        return field !== composer
-      },
-      timeout: Support.timeout, "モデルポップオーバーの検索欄へフォーカスが移る")
-    let field = try XCTUnwrap(window.firstResponder as? NSTextView)
+    let field = try openModelPopoverSearchField(in: env, excluding: composer)
     let commandM = try XCTUnwrap(
       NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
@@ -130,8 +122,9 @@ extension HarnessPalettesTests {
     XCTAssertEqual(wc.model.overlay, .none)
   }
 
-  /// モデルポップオーバーの `⌘R` は、非表示・別オーバーレイ・検索欄の IME 変換中は素通しし、
-  /// 非変換時のみ候補取得を起動する。リピートと対象 0 件時は実行せずイベントだけを消費して背面へ漏らさない。
+  /// 実窓の `performKeyEquivalent` 経由の `⌘R` は、通常画面ではタブ改名を発火させ、別オーバーレイと
+  /// モデルポップオーバー検索欄の IME 変換中は素通ししてどちらも発火させず、非変換時のみ候補取得を起動する。
+  /// リピートと対象 0 件時もモデルポップオーバー表示中は消費し、背面タブ改名は一切発火させない。
   func testCommandRFetchesInModelPopoverRespectsIMEAndRepeatAndConsumesNoOp() throws {
     let probeProvider = StubHarnessModelProbeProvider()
     let gate = AsyncGate()
@@ -150,52 +143,70 @@ extension HarnessPalettesTests {
       wc.finalizeHarnessForTermination()
     }
 
+    let composer = try XCTUnwrap(env.stream.focusCoordinator.composerTextView)
+    window.makeFirstResponder(composer)
     let commandR = try makeCommandREvent(isRepeat: false)
     let commandRRepeat = try makeCommandREvent(isRepeat: true)
 
-    // 1. ポップオーバー非表示時および別オーバーレイ表示時は素通しする。
-    XCTAssertFalse(wc.handleOverlayKey(commandR), "非表示時は ⌘R を奪わない")
+    // 1. 通常画面の ⌘R は背面タブ改名を発火させ、別オーバーレイ表示中はどちらも発火させない。
+    XCTAssertTrue(window.performKeyEquivalent(with: commandR), "通常画面の ⌘R はタブ改名へ届く")
+    XCTAssertNotNil(wc.statusModel.editingIndex, "通常画面の ⌘R でタブ改名が発火する")
+    XCTAssertTrue(probeProvider.calls.get().isEmpty, "通常画面の ⌘R では候補取得を起動しない")
+    wc.endTabRename()
+    XCTAssertNil(wc.statusModel.editingIndex)
+
     wc.showHarnessUsagePopover(for: env.tab)
-    XCTAssertFalse(wc.handleOverlayKey(commandR), "別オーバーレイ表示中は ⌘R を奪わない")
+    XCTAssertFalse(window.performKeyEquivalent(with: commandR), "別オーバーレイ表示中は ⌘R を奪わない")
+    XCTAssertNil(wc.statusModel.editingIndex, "別オーバーレイ表示中は背面タブ改名が発火しない")
     wc.dismissPalette()
 
-    // 2. モデルポップオーバー表示中、検索欄 IME 変換中は素通しして取得しない。
-    let composer = try XCTUnwrap(env.stream.focusCoordinator.composerTextView)
-    wc.showHarnessModelPalette(for: env.tab)
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        guard let field = window.firstResponder as? NSTextView else { return false }
-        return field !== composer
-      },
-      timeout: Support.timeout, "モデルポップオーバーの検索欄へフォーカスが移る")
-    let field = try XCTUnwrap(window.firstResponder as? NSTextView)
+    // 2. モデルポップオーバー表示中、検索欄 IME 変換中は素通しし、候補取得もタブ改名も発火しない。
+    let field = try openModelPopoverSearchField(in: env, excluding: composer)
     field.setMarkedText(
       "あ", selectedRange: NSRange(location: 1, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
-    XCTAssertFalse(wc.handleOverlayKey(commandR), "IME 変換中の ⌘R は素通しする")
+    XCTAssertFalse(window.performKeyEquivalent(with: commandR), "IME 変換中の ⌘R は素通しする")
     nextTurn()
+    XCTAssertNil(wc.statusModel.editingIndex, "IME 変換中も背面タブ改名は発火しない")
     XCTAssertEqual(wc.harnessRuntime.modelProbeStore.status(for: .codex), .idle)
     XCTAssertTrue(probeProvider.calls.get().isEmpty)
 
-    // 3. 非変換時: リピートは消費して実行せず、通常打鍵で未取得 codex の取得を起動する。
+    // 3. 非変換時: リピートは消費して実行せず、通常打鍵で未取得 codex の取得を起動しタブ改名は発火しない。
     field.unmarkText()
-    XCTAssertTrue(wc.handleOverlayKey(commandRRepeat), "リピートは消費する")
+    XCTAssertTrue(window.performKeyEquivalent(with: commandRRepeat), "リピートは窓境界で消費する")
     nextTurn()
+    XCTAssertNil(wc.statusModel.editingIndex, "リピート時に背面タブ改名は発火しない")
     XCTAssertEqual(wc.harnessRuntime.modelProbeStore.status(for: .codex), .idle, "リピートでは取得を起動しない")
     XCTAssertTrue(probeProvider.calls.get().isEmpty, "リピートでは取得を起動しない")
 
-    XCTAssertTrue(wc.handleOverlayKey(commandR), "非変換時の ⌘R を受理する")
+    XCTAssertTrue(window.performKeyEquivalent(with: commandR), "非変換時の ⌘R を窓境界で受理する")
+    XCTAssertNil(wc.statusModel.editingIndex, "モデルポップオーバー表示中の ⌘R で背面タブ改名は発火しない")
     pumpMain(
       until: { probeProvider.calls.get().map(\.kind) == [.codex] },
       "未取得 codex のプローブが起動する")
 
-    // 4. 対象 0 件（全未取得が取得中／絞り込み一致なし）でもポップオーバー表示中は消費して背面へ漏らさない。
+    // 4. 対象 0 件でもポップオーバー表示中は消費し、背面タブ改名も追加取得も起こさない。
     wc.model.harnessModelPalette?.sync()
-    XCTAssertTrue(wc.handleOverlayKey(commandR), "対象 0 件でもポップオーバー表示中は消費する")
+    XCTAssertTrue(window.performKeyEquivalent(with: commandR), "対象 0 件でもポップオーバー表示中は消費する")
     nextTurn()
     XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
+    XCTAssertNil(wc.statusModel.editingIndex, "対象 0 件でも背面タブ改名は発火しない")
     XCTAssertEqual(probeProvider.calls.get().map(\.kind), [.codex], "追加プローブは起動しない")
+  }
+
+  private func openModelPopoverSearchField(
+    in env: LivePaletteWindow,
+    excluding composer: NSTextView
+  ) throws -> NSTextView {
+    env.wc.showHarnessModelPalette(for: env.tab)
+    pumpMain(
+      until: {
+        env.window.contentView?.layoutSubtreeIfNeeded()
+        guard let field = env.window.firstResponder as? NSTextView else { return false }
+        return field !== composer
+      },
+      timeout: Support.timeout, "モデルポップオーバーの検索欄へフォーカスが移る")
+    return try XCTUnwrap(env.window.firstResponder as? NSTextView)
   }
 
   private func makeCommandREvent(isRepeat: Bool) throws -> NSEvent {
