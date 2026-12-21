@@ -1,6 +1,7 @@
 import AppKit
+import GhosttyKit
 
-/// 端末リンクの ⌘ ホバー URL プレビュー制御（遅延マウント・世代ガード・破棄）。
+/// 端末リンクの ⌘ ホバー URL プレビューおよび `MOUSE_SHAPE` ポインタ形状制御（遅延マウント・世代ガード・破棄）。
 extension SurfaceView {
   /// 検索バー表示中に `.topLeft` 退避チップから控除する上端右側占有幅。
   static let linkHoverSearchBarReservedTrailing: CGFloat =
@@ -23,7 +24,7 @@ extension SurfaceView {
       hideHoveredLink()
       return
     }
-    let windowPoint = window.mouseLocationOutsideOfEventStream
+    let windowPoint = currentWindowMouseLocation(window)
     guard ownsPointer(at: windowPoint) else {
       hideHoveredLink()
       return
@@ -34,10 +35,38 @@ extension SurfaceView {
     if overlay.isHidden { overlay.isHidden = false }
   }
 
+  /// libghostty の `MOUSE_SHAPE` 通知を反映する。
+  /// クリア後に遅延到着した main スレッド由来通知は世代不一致で破棄し、非キー窓・非表示時の `POINTER` は取り込まない。
+  func applyMouseShape(_ shape: ghostty_action_mouse_shape_e, generation: UInt64?) {
+    if let generation, generation != hoverLinkGeneration { return }
+    if shape == GHOSTTY_MOUSE_SHAPE_POINTER {
+      guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { return }
+    }
+    mouseShape = shape
+    if shape != GHOSTTY_MOUSE_SHAPE_POINTER {
+      nonLinkMouseShape = shape
+    }
+    syncPointerCursorIfOwned()
+  }
+
   /// 現在のホバープレビューを即座に消し、世代を進めて保留中の古い非同期通知を無効化する。
+  /// リンクホバー用の指カーソル中であれば直前の非リンク形状へ戻し、所有時のみ即時適用する。
   func clearHoveredLink() {
     hoverLinkGeneration &+= 1
     hideHoveredLink()
+    guard mouseShape == GHOSTTY_MOUSE_SHAPE_POINTER else { return }
+    mouseShape = nonLinkMouseShape
+    guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { return }
+    let windowPoint = currentWindowMouseLocation(window)
+    if ownsPointer(at: windowPoint) {
+      resolvedCursor.set()
+    } else if NSCursor.current === NSCursor.pointingHand, let contentView = window.contentView {
+      let pointInContent = contentView.convert(windowPoint, from: nil)
+      if contentView.bounds.contains(pointInContent) {
+        NSCursor.arrow.set()
+        window.invalidateCursorRects(for: contentView)
+      }
+    }
   }
 
   /// ウィンドウからデタッチされたときにオーバーレイを破棄する（再アタッチ時は最新の環境で遅延再生成する）。

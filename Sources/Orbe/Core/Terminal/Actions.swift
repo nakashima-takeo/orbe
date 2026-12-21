@@ -68,6 +68,9 @@ extension Ghostty {
     case GHOSTTY_ACTION_MOUSE_OVER_LINK:
       return handleMouseOverLink(action, target: target)
 
+    case GHOSTTY_ACTION_MOUSE_SHAPE:
+      return handleMouseShape(action, target: target)
+
     default:
       // 未対応アクションは未処理として返す
       return false
@@ -166,6 +169,20 @@ extension Ghostty {
       Thread.isMainThread ? MainActor.assumeIsolated { view(for: surf)?.hoverLinkGeneration } : nil
     DispatchQueue.main.async { [weak self] in
       self?.view(for: surf)?.applyHoveredLink(url, generation: generation)
+    }
+    return true
+  }
+
+  /// MOUSE_SHAPE: 端末内のポインタ形状通知（通常テキストの I ビーム・⌘ ホバーリンクの指カーソル・
+  /// マウス対応 TUI の矢印・OSC 22 指定形状など）。
+  /// main スレッド由来（マウス移動・修飾キー変化）のみ世代番号を添え、IO スレッド由来の TUI 形状切替は素通しする。
+  private func handleMouseShape(_ action: ghostty_action_s, target: ghostty_target_s) -> Bool {
+    guard let surf = surface(of: target) else { return true }
+    let shape = action.action.mouse_shape
+    let generation: UInt64? =
+      Thread.isMainThread ? MainActor.assumeIsolated { view(for: surf)?.hoverLinkGeneration } : nil
+    DispatchQueue.main.async { [weak self] in
+      self?.view(for: surf)?.applyMouseShape(shape, generation: generation)
     }
     return true
   }

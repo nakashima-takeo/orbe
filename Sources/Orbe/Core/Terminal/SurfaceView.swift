@@ -357,10 +357,15 @@ final class SurfaceView: NSView {
   var searchSelected: Int?
   var searchTotal: Int?
 
-  // MARK: - リンクホバープレビュー（メソッド実体は SurfaceView+LinkHover.swift）
+  // MARK: - リンクホバープレビュー・ポインタ形状（メソッド実体は SurfaceView+LinkHover.swift / SurfaceView+Mouse.swift）
 
   var linkHover: LinkHoverOverlay?
   var hoverLinkGeneration: UInt64 = 0
+  var mouseShape: ghostty_action_mouse_shape_e = GHOSTTY_MOUSE_SHAPE_TEXT
+  var nonLinkMouseShape: ghostty_action_mouse_shape_e = GHOSTTY_MOUSE_SHAPE_TEXT
+  var currentWindowMouseLocation: (NSWindow) -> NSPoint = {
+    $0.mouseLocationOutsideOfEventStream
+  }
 
   // MARK: - 補完ドロップダウン（メソッド実体は SurfaceView+Completion.swift）
 
