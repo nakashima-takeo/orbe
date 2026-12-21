@@ -15,20 +15,19 @@ struct HarnessRepositoryTrustModel: Equatable {
     let meta: [HarnessExtensionMetaField]
     let replacesUser: Bool
     let isInvalid: Bool
-    let diagnostics: [HarnessExtensionDiagnosticItem]
+    let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
     /// `nil` は定義エラーで配下を読み込んでいない。
     let items: HarnessExtensionPackageItems?
   }
 
   let state: State
   let targetName: String?
-  let targetPath: String?
   let orbePath: String?
   let isGitScope: Bool
   let errorMessage: String?
   let plugins: HarnessExtensionPreviewSection<PluginCard>
   let standalone: HarnessExtensionPackageItems
-  let layerDiagnostics: [HarnessExtensionDiagnosticItem]
+  let layerDiagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let isIncomplete: Bool
   let containsHiddenCharacters: Bool
   let hasTruncatedContent: Bool
@@ -40,7 +39,8 @@ struct HarnessRepositoryTrustModel: Equatable {
   }
 
   var isEmpty: Bool {
-    plugins.isEmpty && standalone.isEmpty && layerDiagnostics.isEmpty && !isIncomplete
+    plugins.isEmpty && standalone.isEmpty && standalone.diagnostics.isEmpty
+      && layerDiagnostics.isEmpty && !isIncomplete
   }
 
   @MainActor
@@ -52,7 +52,6 @@ struct HarnessRepositoryTrustModel: Equatable {
     let target = context.repositoryTarget
     self.errorMessage = errorMessage
     targetName = context.sanitizedTargetName
-    targetPath = target.map { HarnessSettingsContext.abbreviateHomePath($0.worktreeRoot) }
     orbePath = target.map {
       HarnessSettingsContext.abbreviateHomePath(
         HarnessExtensionPackageReader.joinedPath($0.worktreeRoot, ".orbe"))

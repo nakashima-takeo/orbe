@@ -9,8 +9,8 @@ struct HarnessPluginDetailInfoModel: Equatable {
   let relation: String?
   /// `nil` は定義エラーで配下を読み込んでいない（空のプラグインと区別する）。
   let items: HarnessExtensionPackageItems?
-  let diagnostics: [HarnessExtensionDiagnosticItem]
-  let collisions: [HarnessExtensionDiagnosticItem]
+  let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
+  let collisions: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let containsHiddenCharacters: Bool
 
   init(group: HarnessPluginGroup, view: HarnessExtensionCatalogView, l10n: LocalizationStore) {
@@ -63,7 +63,8 @@ struct HarnessPluginDetailInfoView: View {
       }
       if !model.diagnostics.isEmpty || !model.collisions.isEmpty {
         HarnessExtensionCard(title: l10n.string(.settingsHarnessExtSecDiagnostics)) {
-          HarnessExtensionDiagnosticList(items: model.diagnostics + model.collisions)
+          HarnessExtensionDiagnosticList(section: model.diagnostics)
+          HarnessExtensionDiagnosticList(section: model.collisions)
         }
       }
     }

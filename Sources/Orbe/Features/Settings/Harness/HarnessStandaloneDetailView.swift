@@ -30,9 +30,10 @@ struct HarnessStandaloneDetailView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
       }
-      if !model.diagnostics.isEmpty {
+      if !model.diagnostics.isEmpty || !model.collisions.isEmpty {
         HarnessExtensionCard(title: l10n.string(.settingsHarnessExtSecDiagnostics)) {
-          HarnessExtensionDiagnosticList(items: model.diagnostics)
+          HarnessExtensionDiagnosticList(section: model.diagnostics)
+          HarnessExtensionDiagnosticList(section: model.collisions)
         }
       }
     }

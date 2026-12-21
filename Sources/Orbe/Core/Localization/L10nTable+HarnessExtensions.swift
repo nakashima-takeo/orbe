@@ -58,10 +58,6 @@ extension L10n {
     .settingsHarnessExtMetaPrivacyPolicy: ("プライバシーポリシー", "Privacy policy"),
     .settingsHarnessExtMetaTerms: ("利用規約", "Terms of service"),
     .settingsHarnessExtMetaKeywords: ("キーワード", "Keywords"),
-    .settingsHarnessExtSecSkills: ("スキル", "Skills"),
-    .settingsHarnessExtSecRoles: ("役割", "Roles"),
-    .settingsHarnessExtSecMcp: ("MCP サーバー", "MCP Servers"),
-    .settingsHarnessExtSecHooks: ("フック", "Hooks"),
     .settingsHarnessExtSecDiagnostics: ("診断", "Diagnostics"),
     .settingsHarnessRolePriorityCrumb: ("‹ %@", "‹ %@"),
     .settingsHarnessRolePriorityCaption: (
@@ -83,11 +79,15 @@ extension L10n {
       "このリポジトリを信頼すると、.orbe/ 配下のフック（Orbe の子プロセスとして Orbe と同じ権限で実行）、"
         + "MCP サーバー（CLI アダプタが起動）、およびそれらから呼ぶスクリプトの実行を許可します。"
         + "これらは承認ポリシーと CLI のサンドボックスでは止まりません。"
+        + "この信頼は他の worktree と今後チェックアウトするブランチ・PR の .orbe/ にも適用されますが、"
+        + "この画面に表示されるのは現在の worktree の内容だけです。"
         + "信頼は .orbe/ 配下の編集では失効しないため、内容を確認してから信頼してください。",
       "Trusting this repository allows hooks under .orbe/ (run as Orbe child processes with "
         + "Orbe's permissions), MCP servers (started by the CLI adapter), and the scripts they "
-        + "call to run. Approval policies and CLI sandboxes do not stop them. Trust does not "
-        + "expire when files under .orbe/ are edited, so review the contents before trusting."
+        + "call to run. Approval policies and CLI sandboxes do not stop them. This trust also "
+        + "applies to .orbe/ in other worktrees and in branches and PRs checked out later, but "
+        + "this screen shows only the current worktree. Trust does not expire when files under "
+        + ".orbe/ are edited, so review the contents before trusting."
     ),
     .settingsHarnessRepoTrustWarnFolder: (
       "このフォルダを信頼すると、.orbe/ 配下のフック（Orbe の子プロセスとして Orbe と同じ権限で実行）、"
@@ -101,10 +101,14 @@ extension L10n {
     ),
     .settingsHarnessRepoTrustTrustedNote: (
       ".orbe/ 配下のフック・MCP サーバー・それらから呼ぶスクリプトは、承認ポリシーと CLI のサンドボックスの外で"
-        + "実行されます。編集では信頼が失効しないため、止めるには信頼を取り消すか、プラグインを無効化してください。",
+        + "実行されます。編集では信頼が失効しないため、止めるには信頼を取り消すか、プラグインを無効化してください。"
+        + "フックは次の発火から止まりますが、接続中の会話の MCP サーバーは、その会話が接続し直す"
+        + "（会話を閉じる・CLI を切り替える・再接続する）まで動き続けます。",
       "Hooks, MCP servers, and the scripts they call under .orbe/ run outside approval policies "
         + "and CLI sandboxes. Editing does not revoke trust; to stop them, revoke trust or "
-        + "disable the plugin."
+        + "disable the plugin. Hooks stop from their next run, but MCP servers of a connected "
+        + "conversation keep running until that conversation reconnects (closing the "
+        + "conversation, switching the CLI, or reconnecting)."
     ),
     .settingsHarnessRepoTrustTruncatedWarn: (
       "表示上限を超えた部分を省略しています。省略した部分を含め、.orbe/ 全体が信頼の対象になります。",
@@ -128,7 +132,7 @@ extension L10n {
     .settingsHarnessRepoTrustActionRevoke: ("信頼を取り消す", "Revoke Trust"),
     .settingsHarnessRepoTrustSummaryTitle: (".orbe/ の構成", "Contents of .orbe/"),
     .settingsHarnessRepoTrustEmpty: (
-      "このリポジトリの .orbe/ に定義はありません。", "There are no definitions under .orbe/."
+      ".orbe/ に定義はありません。", "There are no definitions under .orbe/."
     ),
     .settingsHarnessRepoTrustSecPlugins: ("プラグイン（.orbe/plugins/）", "Plugins (.orbe/plugins/)"),
     .settingsHarnessRepoTrustSecStandalone: ("単発の定義（.orbe/ 直下）", "Standalone Definitions (.orbe/)"),
@@ -189,6 +193,7 @@ extension L10n {
     .settingsHarnessPluginDetailHint: (
       "↵ 切替・編集   ⌫ 継承に戻す   ←/esc 戻る", "↵ Toggle/Edit   ⌫ Revert to inherited   ←/esc Back"
     ),
+    .settingsHarnessPluginDetailHintBack: ("←/esc 戻る", "←/esc Back"),
     .settingsHarnessPluginInfoTitle: ("プラグイン情報", "Plugin"),
     .settingsHarnessPluginInfoLocation: ("配置", "Location"),
     .settingsHarnessPluginInfoLayer: ("層", "Layer"),

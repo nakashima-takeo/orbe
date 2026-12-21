@@ -5,10 +5,7 @@ import Foundation
 /// サブパレット自身の書込は `performMutation` で囲み、同期通知による二重走査を起こさない。
 @MainActor
 final class HarnessExtensionSummarySession {
-  typealias Loader = @Sendable (HarnessExtensionScanRequest) -> HarnessExtensionCatalog
-
   private let context: HarnessSettingsContext
-  private let loader: Loader
   private(set) var summary: HarnessExtensionSummary?
   /// 要約が変わったとき（root の再描画契機）。
   var onChange: () -> Void = {}
@@ -21,9 +18,8 @@ final class HarnessExtensionSummarySession {
   private var isPerformingSelfMutation = false
   private var listeners: [UUID: (HarnessConfigChangeKind) -> Void] = [:]
 
-  init(context: HarnessSettingsContext, loader: @escaping Loader = { $0.load() }) {
+  init(context: HarnessSettingsContext) {
     self.context = context
-    self.loader = loader
   }
 
   deinit {
@@ -74,7 +70,7 @@ final class HarnessExtensionSummarySession {
   }
 
   /// 同期で読み込んだカタログで要約を確定し、進行中の走査を無効にする。
-  func update(from catalog: HarnessExtensionCatalog, config: HarnessConfigSnapshot) {
+  private func update(from catalog: HarnessExtensionCatalog, config: HarnessConfigSnapshot) {
     invalidateScan()
     lastObservedExtensions = config.extensions
     apply(HarnessExtensionSummary(catalog: catalog))
@@ -150,10 +146,9 @@ final class HarnessExtensionSummarySession {
     let config = context.configStore.snapshot()
     lastObservedExtensions = config.extensions
     let request = context.extensionScanRequest(config: config)
-    let loader = loader
     let expected = generation
     activeTask = Task { [weak self] in
-      let catalog = await Task.detached(priority: .userInitiated) { loader(request) }.value
+      let catalog = await Task.detached(priority: .userInitiated) { request.load() }.value
       guard !Task.isCancelled, let self, self.generation == expected else { return }
       self.activeTask = nil
       self.apply(HarnessExtensionSummary(catalog: catalog))

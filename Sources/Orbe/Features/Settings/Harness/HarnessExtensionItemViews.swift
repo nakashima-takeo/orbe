@@ -176,14 +176,15 @@ struct HarnessExtensionMCPRow: View {
         )
         .font(Font.theme.meta)
         .foregroundStyle(Color.theme.textMuted)
-        ForEach(Array(item.pairs.enumerated()), id: \.offset) { _, pair in
+        ForEach(Array(item.pairs.items.enumerated()), id: \.offset) { _, pair in
           HarnessExtensionCodeText(
             text: HarnessExtensionText(
               text: pair.key.text + (item.pairsAreHeaders ? ": " : "=") + pair.value.text,
               containsHiddenCharacters: false, truncated: false))
         }
+        HarnessExtensionOmittedNote(count: item.pairs.omitted)
       }
-      HarnessExtensionDiagnosticList(items: item.diagnostics)
+      HarnessExtensionDiagnosticList(section: item.diagnostics)
     }
   }
 }
@@ -199,7 +200,7 @@ struct HarnessExtensionHookRow: View {
       if let target = item.target {
         HarnessExtensionCodeText(text: target)
       }
-      HarnessExtensionDiagnosticList(items: item.diagnostics)
+      HarnessExtensionDiagnosticList(section: item.diagnostics)
     }
   }
 }
@@ -242,7 +243,7 @@ struct HarnessExtensionDocumentRow: View {
             .background(RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(Color.theme.bgSunken))
         }
       }
-      HarnessExtensionDiagnosticList(items: item.diagnostics)
+      HarnessExtensionDiagnosticList(section: item.diagnostics)
     }
   }
 
@@ -288,14 +289,15 @@ struct HarnessExtensionDocumentRow: View {
 }
 
 struct HarnessExtensionDiagnosticList: View {
-  let items: [HarnessExtensionDiagnosticItem]
+  let section: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
 
   var body: some View {
-    if !items.isEmpty {
+    if !section.isEmpty {
       VStack(alignment: .leading, spacing: Theme.Space.tick) {
-        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+        ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
           HarnessExtensionDiagnosticRow(item: item)
         }
+        HarnessExtensionOmittedNote(count: section.omitted)
       }
     }
   }

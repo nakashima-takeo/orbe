@@ -64,7 +64,8 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
 
   // MARK: - 描画
 
-  /// 外部変更で上位の画面へ戻した描画では、新しい画面へ焦点を置き直す（不可視の入力欄に焦点を残さない）。
+  /// 表示中の対象が消えた・編集できなくなったときはここで上位の画面へ戻し、新しい画面へ焦点を置き直す
+  /// （不可視の入力欄やカードに焦点を残さない）。書込・外部変更はこの描画に強制復帰を委ねる。
   func render(into palette: PaletteModel) -> Int? {
     let didFallBack = enforceInvariants()
     let selection = renderPage(into: palette)
@@ -120,6 +121,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     }
   }
 
+  /// 上段が空のときは下段だけの面になり、カードがキーを受ける（`←` / `Esc` で戻れるようにする）。
   private func renderDetail(name: String, into palette: PaletteModel) -> Int? {
     guard let group = group(named: name) else { return nil }
     let l10n = host.localization
@@ -131,8 +133,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     palette.headerPills = [context.targetHeaderPill(l10n: l10n)]
     palette.segments = []
     palette.caption = ""
-    palette.customBodyFocusesCard = false
-    palette.hint = l10n.string(.settingsHarnessPluginDetailHint)
     let built = HarnessPluginRows.buildDetail(
       HarnessPluginRows.DetailInput(
         group: group, config: config, workspaceId: context.workspaceId,
@@ -140,6 +140,10 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
         errorMessage: errorMessage, l10n: l10n))
     detailRows = built.kinds
     palette.rows = built.items
+    palette.customBodyFocusesCard = built.items.isEmpty
+    palette.hint = l10n.string(
+      built.items.contains(where: \.enabled)
+        ? .settingsHarnessPluginDetailHint : .settingsHarnessPluginDetailHintBack)
     let info = HarnessPluginDetailInfoModel(group: group, view: catalog.full, l10n: l10n)
     let copy = context.copyToClipboard
     palette.customBody = AnyView(
@@ -232,7 +236,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
       errorMessage = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
     }
     reload()
-    enforceInvariants()
     pendingSelection = selection
     host.requestRebuild(refocus: false)
   }
@@ -265,8 +268,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     switch kind {
     case .databaseFault, .trust, .pluginEnablement:
       reload()
-      let didFallBack = enforceInvariants()
-      host.requestRebuild(refocus: didFallBack)
+      host.requestRebuild(refocus: false)
     case .fallbackPriorities:
       config = context.configStore.snapshot()
       guard case .detail = page else { return }
@@ -279,14 +281,12 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   /// 優先順の書込で DB の破損が分かったときは、理由を保持したまま詳細へ戻す。
   private func onDatabaseBroken(_ message: String) {
     reload()
-    enforceInvariants()
     errorMessage = message
     host.requestRebuild(refocus: true)
   }
 
   /// 表示中の対象が消えた・編集できなくなったときは、上位の画面へ戻す。戻したら `true`。
-  @discardableResult
-  func enforceInvariants() -> Bool {
+  private func enforceInvariants() -> Bool {
     switch page {
     case .list, .repositoryTrust:
       return false

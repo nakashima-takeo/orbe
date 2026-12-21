@@ -175,7 +175,7 @@ struct HarnessRepositoryTrustPreview: View {
       if !model.layerDiagnostics.isEmpty {
         sectionTitle(.settingsHarnessRepoTrustSecDiagnostics)
         HarnessExtensionCard {
-          HarnessExtensionDiagnosticList(items: model.layerDiagnostics)
+          HarnessExtensionDiagnosticList(section: model.layerDiagnostics)
         }
       }
     }
@@ -212,7 +212,7 @@ struct HarnessRepositoryTrustPreview: View {
         HarnessExtensionPill(text: l10n.string(.settingsHarnessExtReplacesUser), tone: .waiting)
       }
       HarnessExtensionMetaFieldsView(fields: card.meta)
-      HarnessExtensionDiagnosticList(items: card.diagnostics)
+      HarnessExtensionDiagnosticList(section: card.diagnostics)
       if let items = card.items {
         HarnessExtensionPackageItemsView(items: items, onCopyRaw: onCopyRaw)
       } else {

@@ -47,7 +47,7 @@ struct HarnessExtensionPackageItemsView: View {
           HarnessExtensionOmittedNote(count: items.skills.omitted)
         }
       }
-      HarnessExtensionDiagnosticList(items: items.diagnostics)
+      HarnessExtensionDiagnosticList(section: items.diagnostics)
       if items.incomplete {
         HarnessSettingsBanner(
           style: .warning, message: l10n.string(.settingsHarnessExtPackageIncomplete))

@@ -35,7 +35,8 @@ struct HarnessStandaloneModel: Equatable {
   let counts: HarnessStandaloneCounts
   let items: HarnessExtensionPackageItems
   let isIncomplete: Bool
-  let diagnostics: [HarnessExtensionDiagnosticItem]
+  let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
+  let collisions: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let containsHiddenCharacters: Bool
   let hasTruncatedContent: Bool
 
@@ -90,10 +91,9 @@ struct HarnessStandaloneModel: Equatable {
     let layerDiagnostics =
       view.layerDiagnostics.filter { $0.section == .root } + user.diagnostics
       + (repository?.diagnostics ?? [])
-    let collisions = view.mcpCollisions.filter { $0.sources.contains { $0.plugin == nil } }
-    diagnostics =
-      builder.layerDiagnostics(layerDiagnostics)
-      + builder.diagnostics(collisions.map(\.diagnostic))
+    diagnostics = builder.layerDiagnostics(layerDiagnostics)
+    collisions = builder.diagnostics(
+      view.mcpCollisions.filter { $0.sources.contains { $0.plugin == nil } }.map(\.diagnostic))
     containsHiddenCharacters = builder.containsHiddenCharacters
     hasTruncatedContent = builder.hasTruncatedContent
   }
@@ -108,11 +108,22 @@ struct HarnessStandaloneModel: Equatable {
   }
 }
 
-/// 単発 1 件と、その 2 層の関係を示す補助ピル・減光。
-struct HarnessStandalonePlaced<Entry> {
+/// 単発の要素。`isActive` は実行対象か（2 層合成・信頼・健全性・MCP サーバー名の衝突を解決済み）を示す。
+protocol HarnessStandaloneEntry {
+  var isActive: Bool { get }
+}
+
+extension HarnessExtensionSkillEntry: HarnessStandaloneEntry {}
+extension HarnessExtensionRoleEntry: HarnessStandaloneEntry {}
+extension HarnessExtensionMCPServerEntry: HarnessStandaloneEntry {}
+extension HarnessExtensionHookEntry: HarnessStandaloneEntry {}
+
+/// 単発 1 件と、その 2 層の関係を示す補助ピル。実行対象でない要素は減光する。
+struct HarnessStandalonePlaced<Entry: HarnessStandaloneEntry> {
   let entry: Entry
   let badges: [HarnessExtensionBadge]
-  let isInactive: Bool
+
+  var isInactive: Bool { !entry.isActive }
 
   func apply(to item: HarnessExtensionMCPItem) -> HarnessExtensionMCPItem {
     var item = item
@@ -138,12 +149,13 @@ struct HarnessStandalonePlaced<Entry> {
 
 /// 単発の 2 層合成の規則（信頼済みリポジトリ層の有効な定義だけが同名のユーザー層を上書きし、破損時は
 /// ユーザー層が残る。フックは上書きせず合算する）を、並び順と補助ピルへ反映する。
+/// 減光は要素の実行可否に従う。
 struct HarnessStandaloneRelation {
   let isTrusted: Bool
   let l10n: LocalizationStore
 
   /// 名前の生 UTF-8 昇順の組。組の中は 2 層合成の優先側を先に置く。
-  func arrange<Entry>(
+  func arrange<Entry: HarnessStandaloneEntry>(
     user: [Entry], repository: [Entry], name: (Entry) -> String, isValid: (Entry) -> Bool
   ) -> [[HarnessStandalonePlaced<Entry>]] {
     let userByName = Dictionary(
@@ -156,7 +168,7 @@ struct HarnessStandaloneRelation {
     return names.map { name in
       switch (userByName[name], repositoryByName[name]) {
       case (let user?, let repository?): pair(user: user, repository: repository, isValid: isValid)
-      case (let user?, nil): [placed(user, [badge(.settingsHarnessStandaloneUser)], !isValid(user))]
+      case (let user?, nil): [placed(user, [badge(.settingsHarnessStandaloneUser)])]
       case (nil, let repository?): [repositoryOnly(repository, isValid: isValid(repository))]
       case (nil, nil): []
       }
@@ -167,15 +179,13 @@ struct HarnessStandaloneRelation {
   func hooks(
     user: [HarnessExtensionHookEntry], repository: [HarnessExtensionHookEntry]
   ) -> [HarnessStandalonePlaced<HarnessExtensionHookEntry>] {
-    user.map {
-      placed($0, [badge(.settingsHarnessStandaloneUser)], $0.handler.validity == .invalid)
-    } + repository.map { repositoryOnly($0, isValid: $0.handler.validity == .valid) }
+    user.map { placed($0, [badge(.settingsHarnessStandaloneUser)]) }
+      + repository.map { repositoryOnly($0, isValid: $0.handler.validity == .valid) }
   }
 
-  private func pair<Entry>(
+  private func pair<Entry: HarnessStandaloneEntry>(
     user: Entry, repository: Entry, isValid: (Entry) -> Bool
   ) -> [HarnessStandalonePlaced<Entry>] {
-    let userValid = isValid(user)
     guard isTrusted else {
       return [
         placed(
@@ -183,36 +193,34 @@ struct HarnessStandaloneRelation {
           [
             badge(.settingsHarnessStandaloneUser),
             badge(.settingsHarnessStandaloneBadgeCandidate, .waiting),
-          ],
-          !userValid),
-        placed(repository, [badge(.settingsHarnessStandaloneBadgeUntrusted, .waiting)], true),
+          ]),
+        placed(repository, [badge(.settingsHarnessStandaloneBadgeUntrusted, .waiting)]),
       ]
     }
     if isValid(repository) {
       return [
-        placed(repository, [badge(.settingsHarnessStandaloneBadgeOverriding, .success)], false),
-        placed(user, [badge(.settingsHarnessStandaloneBadgeOverridden)], true),
+        placed(repository, [badge(.settingsHarnessStandaloneBadgeOverriding, .success)]),
+        placed(user, [badge(.settingsHarnessStandaloneBadgeOverridden)]),
       ]
     }
-    let userSide = placed(user, [badge(.settingsHarnessStandaloneUser)], !userValid)
-    let repositorySide = placed(repository, [badge(.settingsHarnessStandaloneRepo)], true)
-    return userValid ? [userSide, repositorySide] : [repositorySide, userSide]
+    let userSide = placed(user, [badge(.settingsHarnessStandaloneUser)])
+    let repositorySide = placed(repository, [badge(.settingsHarnessStandaloneRepo)])
+    return isValid(user) ? [userSide, repositorySide] : [repositorySide, userSide]
   }
 
-  private func repositoryOnly<Entry>(_ entry: Entry, isValid: Bool) -> HarnessStandalonePlaced<
-    Entry
-  > {
-    guard isTrusted else {
-      return placed(entry, [badge(.settingsHarnessStandaloneBadgeUntrusted, .waiting)], true)
-    }
-    return placed(
-      entry, [badge(.settingsHarnessStandaloneRepo, isValid ? .success : .plain)], !isValid)
-  }
-
-  private func placed<Entry>(
-    _ entry: Entry, _ badges: [HarnessExtensionBadge], _ isInactive: Bool
+  private func repositoryOnly<Entry: HarnessStandaloneEntry>(
+    _ entry: Entry, isValid: Bool
   ) -> HarnessStandalonePlaced<Entry> {
-    HarnessStandalonePlaced(entry: entry, badges: badges, isInactive: isInactive)
+    guard isTrusted else {
+      return placed(entry, [badge(.settingsHarnessStandaloneBadgeUntrusted, .waiting)])
+    }
+    return placed(entry, [badge(.settingsHarnessStandaloneRepo, isValid ? .success : .plain)])
+  }
+
+  private func placed<Entry: HarnessStandaloneEntry>(
+    _ entry: Entry, _ badges: [HarnessExtensionBadge]
+  ) -> HarnessStandalonePlaced<Entry> {
+    HarnessStandalonePlaced(entry: entry, badges: badges)
   }
 
   private func badge(

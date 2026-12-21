@@ -43,11 +43,11 @@ struct HarnessExtensionMCPItem: Equatable {
   /// stdio はコマンドと引数、HTTP は URL。
   let target: HarnessExtensionText?
   /// stdio は環境変数、HTTP はヘッダー。
-  let pairs: [HarnessExtensionPair]
+  let pairs: HarnessExtensionPreviewSection<HarnessExtensionPair>
   let pairsAreHeaders: Bool
   let isInvalid: Bool
   let isConflicted: Bool
-  let diagnostics: [HarnessExtensionDiagnosticItem]
+  let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   var badges: [HarnessExtensionBadge] = []
   /// 実行対象ではない（上書き済み・未信頼・定義エラー）。
   var isInactive = false
@@ -57,7 +57,7 @@ struct HarnessExtensionHookItem: Equatable {
   let event: String
   let target: HarnessExtensionText?
   let isInvalid: Bool
-  let diagnostics: [HarnessExtensionDiagnosticItem]
+  let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   var badges: [HarnessExtensionBadge] = []
   var isInactive = false
 }
@@ -69,7 +69,7 @@ struct HarnessExtensionDocumentItem: Equatable {
   let body: HarnessExtensionText?
   let rawBody: String?
   let isInvalid: Bool
-  let diagnostics: [HarnessExtensionDiagnosticItem]
+  let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   var badges: [HarnessExtensionBadge] = []
   var isInactive = false
 }
@@ -79,7 +79,7 @@ struct HarnessExtensionPackageItems: Equatable {
   var roles = HarnessExtensionPreviewSection<HarnessExtensionDocumentItem>()
   var mcpServers = HarnessExtensionPreviewSection<HarnessExtensionMCPItem>()
   var hooks = HarnessExtensionPreviewSection<HarnessExtensionHookItem>()
-  var diagnostics: [HarnessExtensionDiagnosticItem] = []
+  var diagnostics = HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>()
   var incomplete = false
   /// フックの見出し直下の注記。
   var hooksNote: String?
@@ -96,12 +96,16 @@ struct HarnessExtensionMetaField: Equatable {
 
 /// 未信頼の定義を表示用へ整形する。実行・識別子系は厳格な単一行、自然文は複数行（絵文字合成を許容）で
 /// 不可視文字を可視化し、件数上限で表示しなかった定義も含めて不可視文字の有無を全件走査する。
+/// 一覧の件数上限に加え、プレビュー全体で共有する描画行の予算（要素・環境変数とヘッダーの各組・診断を
+/// 各 1 行と数える）を持ち、入れ子の一覧が掛け算で描画量を増やさないようにする。
 struct HarnessExtensionPreviewBuilder {
   static let identifierScalars = 512
   static let commandScalars = 4_096
   static let descriptionScalars = 1_024
   static let bodyScalars = HarnessTextSanitizer.defaultUntrustedDisplayScalars
   static let maxItemsPerSection = 50
+  static let maxPairsPerItem = 20
+  static let maxTotalRenderedLines = 400
 
   enum Kind {
     case identifier
@@ -128,8 +132,13 @@ struct HarnessExtensionPreviewBuilder {
 
   private(set) var containsHiddenCharacters = false
   private(set) var hasTruncatedContent = false
-  /// 件数上限を超えた定義の走査中（出力は捨て、不可視文字の検出だけ行う）。
+  /// 件数上限または描画行の予算を超えた定義の走査中（出力は捨て、不可視文字の検出だけ行う）。
   private var isDiscarding = false
+  private var remainingLines: Int
+
+  init(maxRenderedLines: Int = Self.maxTotalRenderedLines) {
+    remainingLines = maxRenderedLines
+  }
 
   mutating func text(_ raw: String, _ kind: Kind) -> HarnessExtensionText {
     let preview = HarnessTextSanitizer.formatForUntrustedDisplay(
@@ -145,51 +154,66 @@ struct HarnessExtensionPreviewBuilder {
     raw.map { text($0, kind) }
   }
 
-  /// 先頭 `maxItemsPerSection` 件を表示用に整形し、残りは不可視文字の検出だけ行う。
+  /// 先頭 `limit` 件を描画行の予算の範囲で表示用に整形し、残りは不可視文字の検出だけ行う。
   mutating func section<Element, Item>(
-    _ elements: [Element], _ build: (inout Self, Element) -> Item
+    _ elements: [Element], limit: Int = Self.maxItemsPerSection,
+    _ build: (inout Self, Element) -> Item
   ) -> HarnessExtensionPreviewSection<Item> {
-    groupedSection(elements.map { [$0] }, build)
+    groupedSection(elements.map { [$0] }, limit: limit, build)
   }
 
-  /// 同名の定義の組（グループ）単位で先頭 `maxItemsPerSection` 組を展開し（組を分断しない）、残りの組は
-  /// 不可視文字の検出だけ行う。`omitted` と見出しの件数は組の数で数える。
+  /// 同名の定義の組（グループ）単位で先頭 `limit` 組を描画行の予算の範囲で展開し（組を分断しない）、
+  /// 残りの組は不可視文字の検出だけ行う。予算に収まらない組が出た時点で予算を使い切ったものとし、以降の
+  /// 組と一覧も展開しない。`omitted` と見出しの件数は組の数で数える。
   mutating func groupedSection<Element, Item>(
-    _ groups: [[Element]], _ build: (inout Self, Element) -> Item
+    _ groups: [[Element]], limit: Int = Self.maxItemsPerSection,
+    _ build: (inout Self, Element) -> Item
   ) -> HarnessExtensionPreviewSection<Item> {
     var result = HarnessExtensionPreviewSection<Item>()
     for (index, group) in groups.enumerated() {
-      if index < Self.maxItemsPerSection {
-        result.items += group.map { build(&self, $0) }
-      } else {
-        let wasDiscarding = isDiscarding
-        isDiscarding = true
-        group.forEach { _ = build(&self, $0) }
-        isDiscarding = wasDiscarding
+      guard !isDiscarding, index < limit, group.count <= remainingLines else {
+        if !isDiscarding, index < limit { remainingLines = 0 }
+        scanOnly(group, build)
         result.omitted += 1
+        continue
       }
+      remainingLines -= group.count
+      result.items += group.map { build(&self, $0) }
     }
     if groups.contains(where: { $0.count > 1 }) { result.displayCount = groups.count }
     if result.omitted > 0 { hasTruncatedContent = true }
     return result
   }
 
+  private mutating func scanOnly<Element, Item>(
+    _ elements: [Element], _ build: (inout Self, Element) -> Item
+  ) {
+    let wasDiscarding = isDiscarding
+    isDiscarding = true
+    elements.forEach { _ = build(&self, $0) }
+    isDiscarding = wasDiscarding
+  }
+
   mutating func diagnostics(
     _ diagnostics: [HarnessExtensionDiagnostic], path: String? = nil
-  ) -> [HarnessExtensionDiagnosticItem] {
-    diagnostics.map { diagnostic in
-      HarnessExtensionDiagnosticItem(
-        isError: diagnostic.severity == .error,
-        message: text(diagnostic.message, .description),
-        location: optionalText(path.map(HarnessSettingsContext.abbreviateHomePath), .identifier),
-        line: diagnostic.line)
-    }
+  ) -> HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem> {
+    section(diagnostics) { $0.diagnostic($1, path: path) }
   }
 
   mutating func layerDiagnostics(
     _ diagnostics: [HarnessExtensionLayerDiagnostic]
-  ) -> [HarnessExtensionDiagnosticItem] {
-    diagnostics.flatMap { self.diagnostics([$0.diagnostic], path: $0.path) }
+  ) -> HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem> {
+    section(diagnostics) { $0.diagnostic($1.diagnostic, path: $1.path) }
+  }
+
+  private mutating func diagnostic(
+    _ diagnostic: HarnessExtensionDiagnostic, path: String?
+  ) -> HarnessExtensionDiagnosticItem {
+    HarnessExtensionDiagnosticItem(
+      isError: diagnostic.severity == .error,
+      message: text(diagnostic.message, .description),
+      location: optionalText(path.map(HarnessSettingsContext.abbreviateHomePath), .identifier),
+      line: diagnostic.line)
   }
 
   mutating func mcpServer(
@@ -202,18 +226,19 @@ struct HarnessExtensionPreviewBuilder {
       return HarnessExtensionMCPItem(
         name: name, transport: "stdio",
         target: text(Self.commandLine(command, args: args), .command),
-        pairs: env.map { pair($0.name, $0.value) }, pairsAreHeaders: false,
+        pairs: pairs(env.map { ($0.name, $0.value) }), pairsAreHeaders: false,
         isInvalid: server.validity == .invalid, isConflicted: isConflicted,
         diagnostics: diagnostics)
     case .http(let url, let headers):
       return HarnessExtensionMCPItem(
         name: name, transport: "HTTP", target: text(url, .command),
-        pairs: headers.map { pair($0.name, $0.value) }, pairsAreHeaders: true,
+        pairs: pairs(headers.map { ($0.name, $0.value) }), pairsAreHeaders: true,
         isInvalid: server.validity == .invalid, isConflicted: isConflicted,
         diagnostics: diagnostics)
     case nil:
       return HarnessExtensionMCPItem(
-        name: name, transport: nil, target: nil, pairs: [], pairsAreHeaders: false,
+        name: name, transport: nil, target: nil, pairs: HarnessExtensionPreviewSection(),
+        pairsAreHeaders: false,
         isInvalid: true, isConflicted: isConflicted, diagnostics: diagnostics)
     }
   }
@@ -300,8 +325,12 @@ struct HarnessExtensionPreviewBuilder {
       truncated: parts.contains(where: \.truncated))
   }
 
-  private mutating func pair(_ key: String, _ value: String) -> HarnessExtensionPair {
-    HarnessExtensionPair(key: text(key, .identifier), value: text(value, .command))
+  private mutating func pairs(
+    _ pairs: [(key: String, value: String)]
+  ) -> HarnessExtensionPreviewSection<HarnessExtensionPair> {
+    section(pairs, limit: Self.maxPairsPerItem) {
+      HarnessExtensionPair(key: $0.text($1.key, .identifier), value: $0.text($1.value, .command))
+    }
   }
 
   /// 記述どおりのコマンドと引数。空白を含む引数と空の引数は二重引用符で囲み、区切りを読めるようにする。

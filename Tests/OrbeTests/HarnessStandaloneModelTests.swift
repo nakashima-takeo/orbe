@@ -76,7 +76,7 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertEqual(mcp.map(\.isConflicted), [true, false])
     XCTAssertEqual(mcp.map { $0.badges.map(\.text) }, [["ユーザー"], ["リポジトリ"]])
     XCTAssertEqual(mcp.last?.badges.first?.tone, .plain, "破損した定義に成功の色を付けない")
-    XCTAssertEqual(mcp.map(\.isInactive), [false, true])
+    XCTAssertEqual(mcp.map(\.isInactive), [true, true], "プラグインと衝突したユーザー層も接続しないため減光する")
 
     let hooks = model.items.hooks.items
     XCTAssertEqual(hooks.map { $0.badges.map(\.text) }, [["ユーザー"], ["リポジトリ"]])

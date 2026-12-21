@@ -825,10 +825,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessExtMetaPrivacyPolicy
   case settingsHarnessExtMetaTerms
   case settingsHarnessExtMetaKeywords
-  case settingsHarnessExtSecSkills
-  case settingsHarnessExtSecRoles
-  case settingsHarnessExtSecMcp
-  case settingsHarnessExtSecHooks
   case settingsHarnessExtSecDiagnostics
   case settingsHarnessRepoTrustBreadcrumb
   case settingsHarnessRepoTrustScopeGit
@@ -876,6 +872,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPluginDetailRolesHidden
   case settingsHarnessPluginDetailInstructions
   case settingsHarnessPluginDetailHint
+  case settingsHarnessPluginDetailHintBack
   case settingsHarnessPluginInfoTitle
   case settingsHarnessPluginInfoLocation
   case settingsHarnessPluginInfoLayer

@@ -48,7 +48,8 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
 
   // MARK: - 描画
 
-  /// 外部変更で上位の画面へ戻した描画では、新しい画面へ焦点を置き直す（不可視の入力欄に焦点を残さない）。
+  /// 編集中の役割が編集できなくなったときはここで一覧へ戻し、焦点を置き直す（不可視の入力欄に焦点を
+  /// 残さない）。外部変更・DB の破損はこの描画に強制復帰を委ねる。
   func render(into palette: PaletteModel) -> Int? {
     let didFallBack = enforceInvariants()
     let selection = renderPage(into: palette)
@@ -187,8 +188,7 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
     switch kind {
     case .databaseFault, .trust, .pluginEnablement:
       reload()
-      let didFallBack = enforceInvariants()
-      host.requestRebuild(refocus: didFallBack)
+      host.requestRebuild(refocus: false)
     case .fallbackPriorities:
       config = context.configStore.snapshot()
       guard page == .overview else { return }
@@ -201,14 +201,12 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
   /// 優先順の書込で DB の破損が分かったときは、理由を保持したまま一覧へ戻す。
   private func onDatabaseBroken(_ message: String) {
     reload()
-    enforceInvariants()
     errorMessage = message
     host.requestRebuild(refocus: true)
   }
 
   /// 編集中の役割が実行対象でなくなった・DB を使えなくなったときは一覧へ戻す。戻したら `true`。
-  @discardableResult
-  func enforceInvariants() -> Bool {
+  private func enforceInvariants() -> Bool {
     guard case .rolePriority(let role) = page else { return false }
     let isEditable =
       context.configStore.isAvailable
