@@ -218,15 +218,6 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertFalse(request.animated)
   }
 
-  private func makeModel(
-    entries: [HarnessEntry], pending: [HarnessPendingEntry]
-  ) -> HarnessStreamModel {
-    HarnessStreamModel.preview(
-      screenMode: .stream(banner: nil), sessions: [session()],
-      entriesBySession: ["s1": entries], pendingBySession: ["s1": pending])
-  }
-
-  /// 実エンジンと同じ順序（確定追記 → 進行中変更）で 2 段通知する。
   /// `.released(exited: false / true)` を含む過去会話を実 SQLite DB へ保存・再読込し、`HarnessStreamModel` で
   /// 表示投影しても破損せず、接続解放エントリを出力せず前後の作業ステップを 1 作業グループのまま保つことを守る。
   func testSavedConversationWithReleasedEntriesLoadsAndMapsTransparently() throws {
@@ -273,6 +264,15 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertEqual(group.workStepCount, 2)
   }
 
+  private func makeModel(
+    entries: [HarnessEntry], pending: [HarnessPendingEntry]
+  ) -> HarnessStreamModel {
+    HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: [session()],
+      entriesBySession: ["s1": entries], pendingBySession: ["s1": pending])
+  }
+
+  /// 実エンジンと同じ順序（確定追記 → 進行中変更）で 2 段通知する。
   private func advance(
     _ model: HarnessStreamModel, entries: [HarnessEntry], pending: [HarnessPendingEntry]
   ) {
