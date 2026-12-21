@@ -45,23 +45,23 @@ extension HarnessModelPopoverRows {
       kind: HarnessAgentKind
     ) -> [HarnessModelCatalogOption] {
       if listsWholeSection(kind) { return options }
-      let hits = options.filter { option in
+      var prefixHits: [HarnessModelCatalogOption] = []
+      var partialHits: [HarnessModelCatalogOption] = []
+      for option in options {
         let display =
           HarnessModelPairParts.displayModelName(kind: kind, model: option.value, limit: 120)
           ?? option.displayValue
-        return option.value.lowercased().contains(term)
-          || display.lowercased().contains(term)
-          || option.displayName.lowercased().contains(term)
+        let targets = [
+          option.value.lowercased(), display.lowercased(), option.displayName.lowercased(),
+        ]
+        guard targets.contains(where: { $0.contains(term) }) else { continue }
+        if targets.contains(where: { $0.hasPrefix(term) }) {
+          prefixHits.append(option)
+        } else {
+          partialHits.append(option)
+        }
       }
-      let isPrefix: (HarnessModelCatalogOption) -> Bool = { option in
-        let display =
-          HarnessModelPairParts.displayModelName(kind: kind, model: option.value, limit: 120)
-          ?? option.displayValue
-        return option.value.lowercased().hasPrefix(term)
-          || display.lowercased().hasPrefix(term)
-          || option.displayName.lowercased().hasPrefix(term)
-      }
-      return hits.filter(isPrefix) + hits.filter { !isPrefix($0) }
+      return prefixHits + partialHits
     }
 
     func matchesModel(_ modelId: String, kind: HarnessAgentKind) -> Bool {

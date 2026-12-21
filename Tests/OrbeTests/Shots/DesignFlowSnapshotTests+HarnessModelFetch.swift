@@ -34,7 +34,7 @@ extension DesignFlowSnapshotTests {
     if let narrowCard {
       ZStack {
         Color.theme.bgBase
-        GlassPanel(cornerRadius: Theme.Radius.lg) {
+        GlassPanel(level: .popup, cornerRadius: Theme.Layout.harnessPopoverRadius) {
           HarnessModelPopoverCard(model: narrowCard.palette, maxHeight: 420)
             .frame(width: narrowCard.width)
         }
@@ -121,7 +121,7 @@ extension DesignFlowSnapshotTests {
         {
           setNarrowCard(
             HarnessModelFetchNarrowCard(
-              palette: palette, language: .ja, width: Theme.Layout.harnessPopoverMinWidth))
+              palette: scene.makePalette(language: .en), language: .en, width: 300))
         }
       ),
       (

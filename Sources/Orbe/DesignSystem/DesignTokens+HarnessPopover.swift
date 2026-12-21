@@ -37,7 +37,7 @@ extension Theme.Typography {
   static let harnessPopoverRow = NSFont.systemFont(ofSize: 12, weight: .regular)
   static let harnessPopoverRowMono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   static let harnessPopoverRowSub = NSFont.systemFont(ofSize: 10.5, weight: .regular)
-  /// 行右端の超過枠の要約（mono 10.5）とモデル候補の取得など操作行の文言（sans 11.5）。
+  /// 行右端の超過枠の要約（mono 10.5）と設定パレット検索ピッカーの操作行の文言（sans 11.5）。
   static let harnessPopoverRowSubMono = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let harnessPopoverRowAction = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   /// CLI 見出し（mono 10 semibold）と見出し右端の使用率（mono 10）。
@@ -89,7 +89,7 @@ extension Theme.Layout {
   static let harnessPopoverRowGap: CGFloat = 8
   static let harnessPopoverCheckWidth: CGFloat = 12
   static let harnessPopoverCheckGlyph: CGFloat = 11
-  /// 操作行の行頭の再取得印。
+  /// 設定パレット検索ピッカーの操作行の行頭印。
   static let harnessPopoverActionGlyph: CGFloat = 10.5
   static let harnessPopoverSectionPadTop: CGFloat = 7
   static let harnessPopoverSectionPadBottom: CGFloat = 3

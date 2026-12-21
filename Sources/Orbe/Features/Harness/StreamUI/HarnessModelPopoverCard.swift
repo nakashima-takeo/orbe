@@ -244,21 +244,13 @@ private struct HarnessModelPopoverSectionHeader: View {
     }
   }
 
-  @ViewBuilder
   private func metaReason(_ reason: String, truncates: Bool) -> some View {
-    if truncates {
-      Text(reason)
-        .font(Font.theme.harnessPopoverRowSub)
-        .foregroundStyle(Color.theme.stateWaiting)
-        .lineLimit(1)
-        .truncationMode(.tail)
-    } else {
-      Text(reason)
-        .font(Font.theme.harnessPopoverRowSub)
-        .foregroundStyle(Color.theme.stateWaiting)
-        .lineLimit(1)
-        .fixedSize()
-    }
+    Text(reason)
+      .font(Font.theme.harnessPopoverRowSub)
+      .foregroundStyle(Color.theme.stateWaiting)
+      .lineLimit(1)
+      .truncationMode(.tail)
+      .fixedSize(horizontal: !truncates, vertical: true)
   }
 
   private func actionButton(
@@ -365,18 +357,11 @@ private struct HarnessReservedInlineText: View {
   @Environment(\.localization) private var l10n
 
   var body: some View {
-    if allowsTruncation {
-      Text(l10n.string(.harnessUsageReservedInline))
-        .font(Font.theme.harnessPopoverRowSub)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
-        .lineLimit(1)
-        .truncationMode(.tail)
-    } else {
-      Text(l10n.string(.harnessUsageReservedInline))
-        .font(Font.theme.harnessPopoverRowSub)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
-        .lineLimit(1)
-        .fixedSize()
-    }
+    Text(l10n.string(.harnessUsageReservedInline))
+      .font(Font.theme.harnessPopoverRowSub)
+      .foregroundStyle(Color.theme.harnessTextSubtle)
+      .lineLimit(1)
+      .truncationMode(.tail)
+      .fixedSize(horizontal: !allowsTruncation, vertical: true)
   }
 }

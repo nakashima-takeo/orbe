@@ -71,16 +71,10 @@ struct HarnessQuotaInlineText: View {
   var allowsTruncation = false
 
   var body: some View {
-    if allowsTruncation {
-      content
-        .font(Font.theme.harnessPopoverSectionMeta)
-        .lineLimit(1)
-    } else {
-      content
-        .font(Font.theme.harnessPopoverSectionMeta)
-        .lineLimit(1)
-        .fixedSize()
-    }
+    content
+      .font(Font.theme.harnessPopoverSectionMeta)
+      .lineLimit(1)
+      .fixedSize(horizontal: !allowsTruncation, vertical: true)
   }
 
   private var content: some View {

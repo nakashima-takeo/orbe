@@ -87,6 +87,7 @@ private struct Builder {
     !blocksAllModels && !blocksOtherCLI(kind)
   }
 
+  /// 送信中かに関わらず構造的に取得・再取得できるか（失敗行の露出判定にも使い、送信中のちらつきを防ぐ）。
   private func structuralFetchAction(
     for entry: HarnessModelCatalogEntry
   ) -> HarnessModelPopoverSection.HeaderFetchAction? {
@@ -195,7 +196,7 @@ private struct Builder {
       rows.append(layout.line(spec, enabled: enabled).row)
     }
     let defaultLabel = l10n.string(.harnessModelPopoverDefaultModel)
-    if query.listsWholeSection(kind) || matches(kind, defaultLabel) {
+    if query.listsWholeSection(kind) || defaultLabel.lowercased().contains(query.term) {
       let isCurrent = isDraftCurrent && state.currentModel == nil
       rows.append(
         HarnessModelPopoverRow(
@@ -292,12 +293,6 @@ private struct Builder {
       action: .select(.init(kind: kind, model: .explicit(modelId))),
       isEnabled: modelRowsEnabled(kind), isAutoSelectable: autoSelectable)
   }
-
-  /// CLI 名一致・照合語の部分一致で行を残すか。
-  private func matches(_ kind: HarnessAgentKind, _ texts: String?...) -> Bool {
-    if query.listsWholeSection(kind) { return true }
-    return texts.contains { $0?.lowercased().contains(query.term) == true }
-  }
 }
 
 /// どの CLI にも一致しなかった語の扱い。
@@ -312,7 +307,7 @@ extension Builder {
         kind: entry.kind, blockReason: blockReason(for: entry.kind),
         headerPool: headerPool,
         isHeaderPoolReserved: headerPool.map { isReserved(entry.kind, $0.id) } ?? false,
-        headerFetchAction: input.isSubmitting ? nil : .fetch,
+        headerFetchAction: headerFetchAction(for: entry),
         isFetching: input.probeStatuses[entry.kind] == .fetching,
         groups: [
           HarnessModelPopoverGroup(

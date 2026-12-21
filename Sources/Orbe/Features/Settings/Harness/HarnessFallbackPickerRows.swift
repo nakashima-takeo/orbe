@@ -126,7 +126,11 @@ private struct PickerBuilder {
     }
     appendFetchRows(entry, into: &body)
     if query.scopedKind == kind, acceptsFreeModelId,
-      !entry.options.contains(where: { $0.value == query.rawTerm })
+      !entry.options.contains(where: {
+        $0.value.lowercased() == query.term
+          || HarnessModelPairParts.displayModelName(kind: kind, model: $0.value, limit: 120)?
+            .lowercased() == query.term
+      })
     {
       appendCreate(kind, into: &body)
     }
