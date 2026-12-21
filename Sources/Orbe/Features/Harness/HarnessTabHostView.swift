@@ -155,6 +155,22 @@ final class HarnessTabHostView: NSView {
   }
 }
 
+/// ハーネスタブ本体（`HarnessTabScreenView`）を載せる専用 `NSHostingView`。
+/// テキスト選択に伴う `SwiftUI` 側の `cursorUpdate`・`layout` による I ビーム上書きからリンクホバー中の指カーソルを守る。
+final class HarnessHostingView<Content: View>: NSHostingView<Content> {
+  weak var linkHoverController: HarnessLinkHoverController?
+
+  override func cursorUpdate(with event: NSEvent) {
+    if linkHoverController?.handleHostingCursorUpdate() == true { return }
+    super.cursorUpdate(with: event)
+  }
+
+  override func layout() {
+    super.layout()
+    linkHoverController?.reapplyCursorAfterHostingUpdate()
+  }
+}
+
 private struct HarnessPlaceholderView: View {
   let translucency: ChromeTranslucency
 

@@ -9,6 +9,84 @@ import XCTest
 /// 手動 `updateTrackingAreas` も手動 `host.mouseMoved` も使わず `OrbeWindow.sendEvent` だけで
 /// リンクホバー 3 点（下線強調・指カーソル・左下 URL プレビュー）の成立と全解除を守る。
 extension HarnessLinkHoverTests {
+  /// `OrbeWindow` は既定で `acceptsMouseMovedEvents == true` であり、実アプリ同一構成で
+  /// `HarnessHostingView.cursorUpdate(with:)` 直接配送・`layout()`・`beforeWaiting` RunLoop コミット後の
+  /// いずれでも `SwiftUI` の I ビーム上書きを退けて指カーソルを維持し、通常文字へ移るとオブザーバーを外して
+  /// `super.cursorUpdate(with:)` へ委譲する。
+  func testOrbeWindowAcceptsMouseMovedAndHarnessHostingViewProtectsPointingHandCursor() throws {
+    let realWindow = OrbeWindow()
+    holdUntilTestEnds(realWindow)
+    XCTAssertTrue(
+      realWindow.acceptsMouseMovedEvents,
+      "OrbeWindow は既定で acceptsMouseMovedEvents を有効化する")
+
+    let fx = try makeRealAppHarnessFixture()
+    let (window, host, controller) = (fx.window, fx.host, fx.controller)
+    XCTAssertTrue(window.acceptsMouseMovedEvents, "サブクラス OrbeWindowFake でも有効である")
+    XCTAssertFalse(controller.hasPostCommitCursorObserver, "非ホバー時は RunLoop オブザーバーを張らない")
+
+    // 1. リンク上ホバー成立で post-commit オブザーバーが張られ、指カーソルになる。
+    let hostingView = host.installedContentView
+    let linkMove = try makeMouseEvent(.mouseMoved, at: fx.linkWindowPoint, in: window)
+    NSCursor.arrow.set()
+    window.pointer = fx.linkWindowPoint
+    deliverMouseMovedToTrackingAreas(in: hostingView, event: linkMove)
+    window.sendEvent(linkMove)
+    XCTAssertTrue(controller.isHoveringLink)
+    XCTAssertTrue(controller.hasPostCommitCursorObserver, "ホバー中のみ post-commit オブザーバーを張る")
+    XCTAssertTrue(NSCursor.current === NSCursor.pointingHand)
+
+    // 2. OrbeWindow.sendEvent を通らない HarnessHostingView.cursorUpdate(with:) 直接配送でも
+    //    実 PointerBridge の I ビーム上書きを退けて指カーソルを維持する。
+    let syntheticCursor = try makeEnterExitEvent(.cursorUpdate, at: .zero, in: window)
+    NSCursor.iBeam.set()
+    hostingView.cursorUpdate(with: syntheticCursor)
+    XCTAssertTrue(controller.isHoveringLink)
+    XCTAssertTrue(
+      NSCursor.current === NSCursor.pointingHand,
+      "HarnessHostingView.cursorUpdate 直接配送でも PointerBridge の I ビームへ上書きされない")
+
+    // 3. UpdateGroup.dispatchActions() 相当の I ビーム上書き直後の layout() で即座に指カーソルへ戻す。
+    NSCursor.iBeam.set()
+    hostingView.layout()
+    XCTAssertTrue(
+      NSCursor.current === NSCursor.pointingHand,
+      "HarnessHostingView.layout() 直後に指カーソルを再確定する")
+
+    // 4. CA::Transaction 相当の I ビーム上書き直後の RunLoop 回転（order 2_000_001）で指カーソルへ戻す。
+    NSCursor.iBeam.set()
+    RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+    XCTAssertTrue(
+      NSCursor.current === NSCursor.pointingHand,
+      "beforeWaiting order 2_000_001 の RunLoop オブザーバーで指カーソルを再確定する")
+
+    // 5. 通常テキストへ移動するとオブザーバーを解除し、HarnessHostingView.cursorUpdate が super へ委譲して
+    //    実 PointerBridge の I ビームへ復帰する。
+    let plainMove = try makeMouseEvent(.mouseMoved, at: fx.plainWindowPoint, in: window)
+    window.pointer = fx.plainWindowPoint
+    deliverMouseMovedToTrackingAreas(in: hostingView, event: plainMove)
+    window.sendEvent(plainMove)
+    XCTAssertFalse(controller.isHoveringLink)
+    XCTAssertFalse(controller.hasPostCommitCursorObserver, "非ホバー遷移で RunLoop オブザーバーを解除する")
+    NSCursor.pointingHand.set()
+    hostingView.cursorUpdate(with: syntheticCursor)
+    XCTAssertFalse(controller.isHoveringLink)
+    XCTAssertTrue(
+      NSCursor.current === NSCursor.iBeam,
+      "非リンク通常文字上では super.cursorUpdate へ委譲して I ビームへ復帰する")
+  }
+
+  /// オフスクリーン環境で `SwiftUI.PointerBridge` へ実ポインタ位置を同期させる補助。
+  private func deliverMouseMovedToTrackingAreas(in view: NSView, event: NSEvent) {
+    for area in view.trackingAreas {
+      if let owner = area.owner as? NSObject,
+        owner.responds(to: #selector(NSResponder.mouseMoved(with:)))
+      {
+        owner.perform(#selector(NSResponder.mouseMoved(with:)), with: event)
+      }
+    }
+  }
+
   /// 実 `OrbeWindow.sendEvent(.mouseMoved)` だけで下線強調・指カーソル・左下 URL プレビューが成立し、
   /// 合成 `.cursorUpdate`・`.mouseEntered` で維持され、リンク外・StatusRow・`.mouseExited`・
   /// `.leftMouseDragged`・実スクロールで確実に解除される。

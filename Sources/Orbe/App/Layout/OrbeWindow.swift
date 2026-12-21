@@ -32,6 +32,17 @@ class OrbeWindow: NSWindow {
   private weak var outerPreviousResponder: NSResponder?
   private weak var outerPreviousFieldEditorHost: NSView?
 
+  override init(
+    contentRect: NSRect,
+    styleMask style: NSWindow.StyleMask,
+    backing backingStoreType: NSWindow.BackingStoreType,
+    defer flag: Bool
+  ) {
+    super.init(
+      contentRect: contentRect, styleMask: style, backing: backingStoreType, defer: flag)
+    acceptsMouseMovedEvents = true
+  }
+
   /// 主窓の大きさとスタイルで作る。
   convenience init() {
     self.init(

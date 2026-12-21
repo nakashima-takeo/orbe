@@ -42,12 +42,13 @@ extension WindowController {
     }
     body.hostView.streamModel = streamModel
 
-    let hostingView = NSHostingView(
+    let hostingView = HarnessHostingView(
       rootView: HarnessTabScreenView(model: streamModel)
         .environment(\.chromeTranslucency, chromeTranslucency)
         .environment(\.localization, localization)
         .environment(\.chromeFontResolver, fontResolver)
     )
+    hostingView.linkHoverController = body.hostView.linkHoverController
     body.hostView.setContent(hostingView)
   }
 

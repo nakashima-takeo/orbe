@@ -7,7 +7,7 @@ import AppKit
     weak var view: HarnessLinkHitAnchorView?
   }
 
-  private weak var hostView: HarnessTabHostView?
+  weak var hostView: HarnessTabHostView?
   private var anchors: [ObjectIdentifier: WeakAnchor] = [:]
   private weak var activeAnchor: HarnessLinkHitAnchorView?
   private var activeLinkGroupId: Int?
@@ -16,7 +16,8 @@ import AppKit
   private var isTurnSpineHovered = false
   private var streamViewportSwiftUIRect: CGRect?
   private var revalidationScheduled = false
-  private var needsCursorRestoreIfPointingHand = false
+  var needsCursorRestoreIfPointingHand = false
+  nonisolated(unsafe) var postCommitCursorObserver: CFRunLoopObserver?
 
   var currentWindowMouseLocation: (NSWindow) -> NSPoint = {
     $0.mouseLocationOutsideOfEventStream
@@ -25,6 +26,13 @@ import AppKit
   var isHoveringLink: Bool { activeAnchor != nil && activeURL != nil }
   var hoveredURL: String? { activeURL }
   var observedClipViewCount: Int { clipViewObservers.count }
+  var hasPostCommitCursorObserver: Bool { postCommitCursorObserver != nil }
+
+  deinit {
+    if let observer = postCommitCursorObserver {
+      CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+  }
 
   func attach(to hostView: HarnessTabHostView) {
     self.hostView = hostView
@@ -135,6 +143,7 @@ import AppKit
 
   func clear(restoreCursor: Bool = true) {
     let wasHovering = isHoveringLink
+    removePostCommitCursorObserver()
     removeClipViewObservers()
     activeAnchor?.itemState.hoveredLinkGroupId = nil
     activeAnchor = nil
@@ -212,6 +221,7 @@ import AppKit
     activeLinkGroupId = hit.linkGroupId
     activeURL = hit.url.absoluteString
     needsCursorRestoreIfPointingHand = false
+    installPostCommitCursorObserverIfNeeded()
     hostView.showLinkHoverOverlay(
       url: hit.url.absoluteString, windowPoint: windowPoint, viewportRect: viewportRect)
   }
@@ -261,17 +271,6 @@ import AppKit
     let center = NotificationCenter.default
     for observer in clipViewObservers { center.removeObserver(observer) }
     clipViewObservers.removeAll()
-  }
-
-  private func restoreDefaultCursor(at windowPoint: NSPoint? = nil) {
-    guard let hostView, let window = hostView.window, window.isKeyWindow else { return }
-    guard NSCursor.current === NSCursor.pointingHand else { return }
-    let targetView = window.contentView ?? hostView
-    let resolvedPoint = windowPoint ?? currentWindowMouseLocation(window)
-    let point = targetView.convert(resolvedPoint, from: nil)
-    guard targetView.bounds.contains(point) else { return }
-    NSCursor.arrow.set()
-    window.invalidateCursorRects(for: targetView)
   }
 
   private static func isScrollerOrDescendant(_ view: NSView) -> Bool {
