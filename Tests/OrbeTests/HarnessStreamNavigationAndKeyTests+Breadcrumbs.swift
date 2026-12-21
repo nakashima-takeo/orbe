@@ -6,17 +6,27 @@ import XCTest
 
 @testable import Orbe
 
-/// パンくずの経路構築（深さ 4・役割なし子・孤立ノードのルート復帰前置）、畳みメニュー重複 ID 併記、
-/// 幅に応じた 3 段階 `…` 畳み・極狭幅での非 0pt 消失・クリック遷移・未設定モデル表示を守る。
+/// パンくずの経路構築（深さ 4・役割なし子・孤立ノードのルート復帰前置）、幅に応じた 3 段階 `…` 畳み、
+/// 極狭幅での非 0pt 消失・クリック遷移・未設定モデル表示を守る。
 extension HarnessStreamNavigationAndKeyTests {
-  private struct BreadcrumbRenderSnapshot {
+  struct BreadcrumbRenderSnapshot {
     let labels: [String]
     let framesByText: [String: NSRect]
+    let buttonFramesByText: [String: [NSRect]]
+    let staticTextFramesByText: [String: [NSRect]]
     let hasMenuButton: Bool
     let maxRightEdge: CGFloat
 
     func width(of exactText: String) -> CGFloat {
       framesByText[exactText]?.width ?? 0
+    }
+
+    func buttonFrames(of exactText: String) -> [NSRect] {
+      buttonFramesByText[exactText] ?? []
+    }
+
+    func staticTextFrames(of exactText: String) -> [NSRect] {
+      staticTextFramesByText[exactText] ?? []
     }
   }
 
@@ -51,6 +61,9 @@ extension HarnessStreamNavigationAndKeyTests {
         .raw("test-writer"),
       ])
     XCTAssertEqual(model.breadcrumbs.map(\.isCurrent), [false, false, false, false, true])
+    XCTAssertTrue(
+      model.breadcrumbs.allSatisfy { $0.disambiguationId == nil },
+      "重複のない会話ではパンくずの全ノードに識別用 ID を添えない")
     XCTAssertEqual(
       model.breadcrumbs.last?.modelPair, .modelPair(kind: .claude, model: "claude-sonnet-4-6"))
 
@@ -69,61 +82,6 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertEqual(
       model.breadcrumbs.map(\.label), [.key(.harnessBreadcrumbRootLabel), .raw("orphan-root")],
       "非 s1 ノードはメインへ化けさせず自身の役割名を保つ")
-  }
-
-  /// パンくずは 4 ノード以上のときだけ途中の祖先を畳め、畳んだ祖先メニューでは解決済み表示名が
-  /// 2 件以上重複するノードにだけ `(<id>)` を併記する。
-  func testBreadcrumbCollapseAndHiddenMenuDuplicateDisambiguation() throws {
-    func crumbs(_ count: Int) -> [HarnessBreadcrumbCrumb] {
-      (1...count).map { seq in
-        HarnessBreadcrumbCrumb(
-          id: "s\(seq)", targetSessionId: seq == 1 ? nil : "s\(seq)", label: .raw("s\(seq)"),
-          modelPair: nil, isCurrent: seq == count)
-      }
-    }
-    XCTAssertNil(HarnessBreadcrumbBar.collapse(crumbs(3), keepsParent: true), "3 ノードは畳まない")
-
-    let withParent = try XCTUnwrap(HarnessBreadcrumbBar.collapse(crumbs(5), keepsParent: true))
-    XCTAssertEqual(withParent.head.id, "s1")
-    XCTAssertEqual(withParent.hidden.map(\.id), ["s2", "s3"])
-    XCTAssertEqual(withParent.tail.map(\.id), ["s4", "s5"])
-    XCTAssertEqual(withParent.tail.last?.isCurrent, true)
-
-    let headOnly = try XCTUnwrap(HarnessBreadcrumbBar.collapse(crumbs(5), keepsParent: false))
-    XCTAssertEqual(headOnly.hidden.map(\.id), ["s2", "s3", "s4"])
-    XCTAssertEqual(headOnly.tail.map(\.id), ["s5"])
-
-    let hidden: [HarnessBreadcrumbCrumb] = [
-      .init(
-        id: "s2", targetSessionId: "s2", label: .raw("reviewer"), disambiguationId: "s2",
-        modelPair: nil, isCurrent: false),
-      .init(id: "s3", targetSessionId: "s3", label: .raw("plan"), modelPair: nil, isCurrent: false),
-      .init(
-        id: "s4", targetSessionId: "s4", label: .raw("reviewer"), disambiguationId: "s4",
-        modelPair: nil, isCurrent: false),
-      .init(id: "s5", targetSessionId: "s5", label: .raw("s5"), modelPair: nil, isCurrent: false),
-    ]
-    let ja = LocalizationStore(language: .ja)
-    XCTAssertEqual(
-      HarnessBreadcrumbBar.hiddenMenuTitles(hidden, localization: ja),
-      ["reviewer (s2)", "plan", "reviewer (s4)", "s5"],
-      "会話全体で解決済みの識別用 ID があるノードにだけ (<id>) を併記する")
-
-    let localizedPair: [HarnessBreadcrumbCrumb] = [
-      .init(
-        id: "s2", targetSessionId: "s2", label: .key(.harnessBreadcrumbRootLabel),
-        disambiguationId: "s2", modelPair: nil, isCurrent: false),
-      .init(
-        id: "s3", targetSessionId: "s3", label: .raw("メイン"), disambiguationId: "s3",
-        modelPair: nil, isCurrent: false),
-    ]
-    XCTAssertEqual(
-      HarnessBreadcrumbBar.hiddenMenuTitles(localizedPair, localization: ja),
-      ["メイン (s2)", "メイン (s3)"], "ローカライズ後のラベルへ解決済みの識別用 ID を添える")
-    XCTAssertEqual(
-      HarnessBreadcrumbBar.hiddenMenuTitles(
-        localizedPair, localization: LocalizationStore(language: .en)),
-      ["Main (s2)", "メイン (s3)"], "解決済みの識別用 ID は言語・畳み幅に依らず一貫して出る")
   }
 
   /// 5 ノードのパンくずバーは十分な幅で全ノードを出し、収まらない幅ではモデル名が実際に省略されるより先に
@@ -234,7 +192,7 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertEqual(selected, [nil, "s2"], "先頭リンクは親復帰の nil、中間祖先は対象セッション ID を通知する")
   }
 
-  private func renderBreadcrumbSnapshot(
+  func renderBreadcrumbSnapshot(
     crumbs: [HarnessBreadcrumbCrumb],
     width: CGFloat,
     onSelect: @escaping (String?) -> Void = { _ in },
@@ -260,6 +218,8 @@ extension HarnessStreamNavigationAndKeyTests {
       }, "パンくずバーの AX 幾何計算が完了する")
     var labels: [String] = []
     var framesByText: [String: NSRect] = [:]
+    var buttonFramesByText: [String: [NSRect]] = [:]
+    var staticTextFramesByText: [String: [NSRect]] = [:]
     for node in nodes {
       for candidate in [node.title, node.stringValue, node.label] {
         let trimmed = (candidate ?? "").trimmingCharacters(in: .whitespaces)
@@ -267,6 +227,12 @@ extension HarnessStreamNavigationAndKeyTests {
           labels.append(trimmed)
           if framesByText[trimmed] == nil, node.frame.width > 0 {
             framesByText[trimmed] = node.frame
+          }
+          if node.role == .button, node.frame.width > 0 {
+            buttonFramesByText[trimmed, default: []].append(node.frame)
+          }
+          if node.role == .staticText, node.frame.width > 0 {
+            staticTextFramesByText[trimmed, default: []].append(node.frame)
           }
           break
         }
@@ -277,7 +243,8 @@ extension HarnessStreamNavigationAndKeyTests {
       nodes.filter { $0.role == .staticText || $0.role == .button || $0.role == .menuButton }
       .map(\.frame.maxX).max() ?? 0
     let snapshot = BreadcrumbRenderSnapshot(
-      labels: labels, framesByText: framesByText, hasMenuButton: hasMenuButton,
+      labels: labels, framesByText: framesByText, buttonFramesByText: buttonFramesByText,
+      staticTextFramesByText: staticTextFramesByText, hasMenuButton: hasMenuButton,
       maxRightEdge: maxRightEdge)
     try inspect?(snapshot, nodes)
     return snapshot
