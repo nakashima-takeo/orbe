@@ -54,38 +54,6 @@ final class HarnessTabHostView: NSView {
     syncLinkHoverOverlayFrame()
   }
 
-  override func updateTrackingAreas() {
-    trackingAreas.forEach { removeTrackingArea($0) }
-    super.updateTrackingAreas()
-    addTrackingArea(
-      NSTrackingArea(
-        rect: .zero,
-        options: [
-          .mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect,
-        ],
-        owner: self, userInfo: nil))
-  }
-
-  override func mouseMoved(with event: NSEvent) {
-    linkHoverController.handlePointerMove(at: event.locationInWindow)
-  }
-
-  override func mouseEntered(with event: NSEvent) {
-    linkHoverController.handlePointerMove(at: event.locationInWindow)
-  }
-
-  override func cursorUpdate(with event: NSEvent) {
-    let windowPoint =
-      event.type == .cursorUpdate
-      ? (window?.mouseLocationOutsideOfEventStream ?? event.locationInWindow)
-      : event.locationInWindow
-    linkHoverController.handlePointerMove(at: windowPoint)
-  }
-
-  override func mouseExited(with event: NSEvent) {
-    linkHoverController.clear(restoreCursor: true)
-  }
-
   override func viewDidHide() {
     super.viewDidHide()
     clearHoveredLink()

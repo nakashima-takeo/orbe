@@ -57,7 +57,8 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     let (window, host, controller) = (fx.window, fx.host, fx.controller)
 
     let linkPoint = fx.linkWindowPoint
-    host.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: linkPoint, in: window))
+    window.pointer = linkPoint
+    window.sendEvent(try makeMouseEvent(.mouseMoved, at: linkPoint, in: window))
     XCTAssertTrue(controller.isHoveringLink, "通常ホバー（⌘ なし）でリンクホバーが成立する")
     XCTAssertEqual(controller.hoveredURL, fx.url.absoluteString)
     XCTAssertEqual(fx.anchor.itemState.hoveredLinkGroupId, fx.linkRect.linkGroupId)
@@ -66,17 +67,19 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     XCTAssertNil(host.linkHover?.hitTest(NSPoint(x: 20, y: 20)), "オーバーレイは hitTest を透過する")
 
     // 同一ブロック内の非リンク文字へ移すと即座に解除される。
-    host.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: fx.plainWindowPoint, in: window))
+    window.pointer = fx.plainWindowPoint
+    window.sendEvent(try makeMouseEvent(.mouseMoved, at: fx.plainWindowPoint, in: window))
     XCTAssertFalse(controller.isHoveringLink)
     XCTAssertNil(fx.anchor.itemState.hoveredLinkGroupId)
     XCTAssertNil(visibleHoverText(host))
 
     // 再ホバー後、NSScroller がポインタ下にあるときは貫通させない。
-    host.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: linkPoint, in: window))
+    window.pointer = linkPoint
+    window.sendEvent(try makeMouseEvent(.mouseMoved, at: linkPoint, in: window))
     XCTAssertTrue(controller.isHoveringLink)
     let scroller = NSScroller(frame: host.bounds)
     host.addSubview(scroller)
-    host.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: linkPoint, in: window))
+    window.sendEvent(try makeMouseEvent(.mouseMoved, at: linkPoint, in: window))
     XCTAssertFalse(controller.isHoveringLink, "NSScroller 上ではリンクホバーを貫通させない")
     scroller.removeFromSuperview()
 
@@ -89,20 +92,18 @@ final class HarnessLinkHoverTests: OrbeTestCase {
       "hostOverlay", at: linkPoint, fx: fx,
       trigger: {
         host.isHostOverlayPresented = { true }
-        host.mouseMoved(with: try self.makeMouseEvent(.mouseMoved, at: linkPoint, in: window))
+        window.sendEvent(try self.makeMouseEvent(.mouseMoved, at: linkPoint, in: window))
       },
       restore: { host.isHostOverlayPresented = { false } })
     try assertClearTrigger(
       "leftMouseDragged", at: linkPoint, fx: fx,
       trigger: {
-        host.handleDidSendPointerEvent(
-          try self.makeMouseEvent(.leftMouseDragged, at: linkPoint, in: window))
+        window.sendEvent(try self.makeMouseEvent(.leftMouseDragged, at: linkPoint, in: window))
       })
     try assertClearTrigger(
       "rightMouseDown", at: linkPoint, fx: fx,
       trigger: {
-        host.handleDidSendPointerEvent(
-          try self.makeMouseEvent(.rightMouseDown, at: linkPoint, in: window))
+        window.sendEvent(try self.makeMouseEvent(.rightMouseDown, at: linkPoint, in: window))
       })
     try assertClearTrigger(
       "resignKey", at: linkPoint, fx: fx,
@@ -133,6 +134,9 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     window.contentView = faces
 
     let host = HarnessTabHostView()
+    window.onDidSendPointerEvent = { [weak host] event in
+      host?.handleDidSendPointerEvent(event)
+    }
     faces.add(face: .harness(host))
     faces.show(face: .harness(host))
     flush(window)
@@ -159,7 +163,8 @@ final class HarnessLinkHoverTests: OrbeTestCase {
 
     XCTAssertEqual(host.linkHoverController.observedClipViewCount, 0, "非ホバー時は監視数ゼロ")
     let windowPoint = anchor.convert(NSPoint(x: 40, y: 10), to: nil)
-    host.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: windowPoint, in: window))
+    window.pointer = windowPoint
+    window.sendEvent(try makeMouseEvent(.mouseMoved, at: windowPoint, in: window))
     XCTAssertTrue(host.linkHoverController.isHoveringLink)
     XCTAssertEqual(host.linkHoverController.observedClipViewCount, 1, "ホバー中は祖先 NSClipView を動的購読する")
 
@@ -170,7 +175,7 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     XCTAssertEqual(host.linkHoverController.observedClipViewCount, 0, "解除後は購読も即解放する")
 
     // GroupFacesView 切替（エディター切替・全面全消去）でも即解除される。
-    host.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: windowPoint, in: window))
+    window.sendEvent(try makeMouseEvent(.mouseMoved, at: windowPoint, in: window))
     XCTAssertTrue(host.linkHoverController.isHoveringLink)
     faces.show(.editor, animated: false)
     XCTAssertFalse(host.linkHoverController.isHoveringLink, "エディター切替で即解除する")
@@ -178,7 +183,7 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     flush(window)
 
     // デタッチ（ワークスペース切替相当）でオーバーレイを破棄しつつ、再アタッチ後にホバーを再開できる。
-    host.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: windowPoint, in: window))
+    window.sendEvent(try makeMouseEvent(.mouseMoved, at: windowPoint, in: window))
     XCTAssertNotNil(host.linkHover)
     faces.removeFromSuperview()
     XCTAssertNil(host.linkHover, "デタッチ時にオーバーレイを破棄する")
@@ -186,7 +191,7 @@ final class HarnessLinkHoverTests: OrbeTestCase {
 
     window.contentView = faces
     flush(window)
-    host.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: windowPoint, in: window))
+    window.sendEvent(try makeMouseEvent(.mouseMoved, at: windowPoint, in: window))
     XCTAssertEqual(visibleHoverText(host), url.absoluteString, "再アタッチ後もリンクホバーが機能する")
   }
 
@@ -197,7 +202,7 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     let (window, host, controller) = (fx.window, fx.host, fx.controller)
 
     window.pointer = fx.linkWindowPoint
-    host.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: fx.linkWindowPoint, in: window))
+    window.sendEvent(try makeMouseEvent(.mouseMoved, at: fx.linkWindowPoint, in: window))
     XCTAssertTrue(controller.isHoveringLink)
     XCTAssertEqual(visibleHoverText(host), fx.url.absoluteString)
 
@@ -206,13 +211,13 @@ final class HarnessLinkHoverTests: OrbeTestCase {
         with: .cursorUpdate, location: .zero, modifierFlags: [], timestamp: 0,
         windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0,
         userData: nil))
-    host.cursorUpdate(with: syntheticCursorUpdate)
+    window.sendEvent(syntheticCursorUpdate)
     XCTAssertTrue(controller.isHoveringLink, "合成 .cursorUpdate でもウィンドウの現在ポインタでホバーを維持する")
     XCTAssertEqual(visibleHoverText(host), fx.url.absoluteString)
 
     // ポインタが非リンク文字へ移っていれば合成 .cursorUpdate でも解除される。
     window.pointer = fx.plainWindowPoint
-    host.cursorUpdate(with: syntheticCursorUpdate)
+    window.sendEvent(syntheticCursorUpdate)
     XCTAssertFalse(controller.isHoveringLink)
     XCTAssertNil(visibleHoverText(host))
   }
@@ -240,6 +245,9 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     let host = HarnessTabHostView()
     host.frame = NSRect(origin: .zero, size: size)
     window.contentView = host
+    window.onDidSendPointerEvent = { [weak host] event in
+      host?.handleDidSendPointerEvent(event)
+    }
     let controller = host.linkHoverController
     controller.updateStreamViewportRect(CGRect(x: 0, y: 0, width: 800, height: 360))
 
@@ -287,7 +295,8 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     trigger: () throws -> Void,
     restore: () -> Void = {}
   ) throws {
-    fx.host.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: point, in: fx.window))
+    fx.window.pointer = point
+    fx.window.sendEvent(try makeMouseEvent(.mouseMoved, at: point, in: fx.window))
     XCTAssertTrue(fx.controller.isHoveringLink, "前提(\(label)): ホバー成立")
     try trigger()
     XCTAssertFalse(fx.controller.isHoveringLink, "\(label) で即解除される")
@@ -295,7 +304,7 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     restore()
   }
 
-  private func findAnchor(in view: NSView) -> HarnessLinkHitAnchorView? {
+  func findAnchor(in view: NSView) -> HarnessLinkHitAnchorView? {
     if let anchor = view as? HarnessLinkHitAnchorView { return anchor }
     for sub in view.subviews {
       if let found = findAnchor(in: sub) { return found }
@@ -303,13 +312,13 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     return nil
   }
 
-  private func visibleHoverText(_ host: HarnessTabHostView) -> String? {
+  func visibleHoverText(_ host: HarnessTabHostView) -> String? {
     guard let overlay = host.linkHover, !overlay.isHidden, let display = overlay.model.display
     else { return nil }
     return display.runs.map(\.text).joined()
   }
 
-  private func makeMouseEvent(
+  func makeMouseEvent(
     _ type: NSEvent.EventType, at windowPoint: NSPoint, in window: NSWindow
   ) throws -> NSEvent {
     try XCTUnwrap(

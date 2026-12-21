@@ -24,7 +24,8 @@ class OrbeWindow: NSWindow {
   /// `.flagsChanged` を `super.sendEvent` より前に受ける最小フック。
   var onFlagsChanged: ((NSEvent) -> Void)?
 
-  /// `.mouseMoved`・`.cursorUpdate`・`.leftMouseDragged`・`.rightMouseDown` の `super.sendEvent` 直後に呼ばれる最小フック。
+  /// `.mouseMoved`・`.mouseEntered`・`.mouseExited`・`.cursorUpdate`・`.leftMouseDragged`・`.rightMouseDown` の
+  /// `super.sendEvent` 直後に呼ばれる最小フック。
   var onDidSendPointerEvent: ((NSEvent) -> Void)?
 
   private var makeFirstResponderDepth = 0
@@ -135,7 +136,8 @@ class OrbeWindow: NSWindow {
     }
     super.sendEvent(event)
     switch event.type {
-    case .mouseMoved, .cursorUpdate, .leftMouseDragged, .rightMouseDown:
+    case .mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate, .leftMouseDragged,
+      .rightMouseDown:
       onDidSendPointerEvent?(event)
     default:
       break

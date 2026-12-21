@@ -114,6 +114,10 @@ private final class HarnessLinkHoverFlowStage {
       contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
     window.isKey = true
     window.contentView = host
+    let hostForEvents = host
+    window.onDidSendPointerEvent = { [weak hostForEvents] event in
+      hostForEvents?.handleDidSendPointerEvent(event)
+    }
 
     let root = HarnessTabScreenView(model: model)
       .environment(\.chromeTranslucency, translucency)
@@ -158,7 +162,8 @@ private final class HarnessLinkHoverFlowStage {
         with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0,
         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0,
         pressure: 0))
-    host.mouseMoved(with: event)
+    window.pointer = point
+    window.sendEvent(event)
     settle(0.08)
     XCTAssertEqual(host.linkHoverController.hoveredURL, url)
     XCTAssertEqual(host.linkHover?.model.corner, expectCorner)

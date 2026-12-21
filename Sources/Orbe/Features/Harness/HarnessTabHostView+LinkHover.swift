@@ -18,6 +18,10 @@ import AppKit
   private var revalidationScheduled = false
   private var needsCursorRestoreIfPointingHand = false
 
+  var currentWindowMouseLocation: (NSWindow) -> NSPoint = {
+    $0.mouseLocationOutsideOfEventStream
+  }
+
   var isHoveringLink: Bool { activeAnchor != nil && activeURL != nil }
   var hoveredURL: String? { activeURL }
   var observedClipViewCount: Int { clipViewObservers.count }
@@ -107,15 +111,22 @@ import AppKit
     switch event.type {
     case .leftMouseDragged, .rightMouseDown:
       clear(restoreCursor: true)
-    case .mouseMoved, .cursorUpdate:
+    case .mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate:
+      guard let hostView, let window = hostView.window else {
+        clear(restoreCursor: false)
+        return
+      }
+      let windowPoint =
+        event.type == .mouseMoved
+        ? event.locationInWindow
+        : currentWindowMouseLocation(window)
+      handlePointerMove(at: windowPoint, duringPointerEvent: true)
       if isHoveringLink {
         needsCursorRestoreIfPointingHand = false
         NSCursor.pointingHand.set()
       } else if needsCursorRestoreIfPointingHand {
         needsCursorRestoreIfPointingHand = false
-        if NSCursor.current === NSCursor.pointingHand {
-          restoreDefaultCursor()
-        }
+        restoreDefaultCursor(at: windowPoint)
       }
     default:
       break
@@ -221,7 +232,7 @@ import AppKit
   private func revalidateActiveHover() {
     revalidationScheduled = false
     guard isHoveringLink, let window = hostView?.window else { return }
-    handlePointerMove(at: window.mouseLocationOutsideOfEventStream, duringPointerEvent: false)
+    handlePointerMove(at: currentWindowMouseLocation(window), duringPointerEvent: false)
   }
 
   private func rewireClipViewObservers(
@@ -252,13 +263,15 @@ import AppKit
     clipViewObservers.removeAll()
   }
 
-  private func restoreDefaultCursor() {
+  private func restoreDefaultCursor(at windowPoint: NSPoint? = nil) {
     guard let hostView, let window = hostView.window, window.isKeyWindow else { return }
-    let point = hostView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-    if hostView.bounds.contains(point) {
-      NSCursor.arrow.set()
-    }
-    window.invalidateCursorRects(for: hostView)
+    guard NSCursor.current === NSCursor.pointingHand else { return }
+    let targetView = window.contentView ?? hostView
+    let resolvedPoint = windowPoint ?? currentWindowMouseLocation(window)
+    let point = targetView.convert(resolvedPoint, from: nil)
+    guard targetView.bounds.contains(point) else { return }
+    NSCursor.arrow.set()
+    window.invalidateCursorRects(for: targetView)
   }
 
   private static func isScrollerOrDescendant(_ view: NSView) -> Bool {
