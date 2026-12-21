@@ -68,7 +68,7 @@ extension SettingsPaletteModel {
     MainActor.assumeIsolated { harnessSession?.extensionSummary.startInitialLoadIfNeeded() }
   }
 
-  /// 要約の更新で root を組み直す（選択位置と絞り込み語は保つ）。サブパレット表示中は次の root 描画に任せる。
+  /// 要約・優先順の更新で root を組み直す（選択位置と絞り込み語は保つ）。サブパレット表示中は次の root 描画に任せる。
   func bindHarnessExtensionSummary() {
     MainActor.assumeIsolated {
       harnessSession?.extensionSummary.onChange = { [weak self] in

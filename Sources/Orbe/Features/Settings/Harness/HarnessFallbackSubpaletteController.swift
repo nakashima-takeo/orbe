@@ -42,10 +42,9 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
 
   func render(into palette: PaletteModel) -> Int? {
     editor?.scope = host.scope
-    if isPickerOpen, let editor {
+    if let editor, editor.beginRender(into: palette) {
       return editor.renderPicker(into: palette)
     }
-    editor?.applyPendingQueryClear(to: palette)
     let l10n = host.localization
     palette.fieldVisible = false
     palette.fieldIsFilter = false
@@ -124,8 +123,7 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
     rows.indices.contains(host.selectedIndex) ? rows[host.selectedIndex] : nil
   }
 
-  /// 設定 DB が使えなくなったらピッカーは開いていても一覧として扱う。
-  private var isPickerOpen: Bool { editor?.pickerMode != nil && isPriorityEditable }
+  private var isPickerOpen: Bool { editor?.isPickerOpen == true }
 
   func handleActivate() {
     if isPickerOpen {

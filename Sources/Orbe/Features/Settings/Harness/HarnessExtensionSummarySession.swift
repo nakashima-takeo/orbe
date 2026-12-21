@@ -1,13 +1,13 @@
 import Foundation
 
 /// 設定パレット 1 開封ごとの拡張カタログ要約。開封時の初回集計をメインスレッド外で 1 回だけ走らせ、
-/// 設定 DB の外部変更（信頼・プラグイン有効化・破損）を root と開いているサブパレットへ配る。
+/// 設定 DB の外部変更（信頼・プラグイン有効化・優先順・破損）を root と開いているサブパレットへ通知する。
 /// サブパレット自身の書込は `performMutation` で囲み、同期通知による二重走査を起こさない。
 @MainActor
 final class HarnessExtensionSummarySession {
   private let context: HarnessSettingsContext
   private(set) var summary: HarnessExtensionSummary?
-  /// 要約が変わったとき（root の再描画契機）。
+  /// 要約または優先順が変わったとき（root の再描画契機）。
   var onChange: () -> Void = {}
 
   private var hasStarted = false
@@ -130,6 +130,7 @@ final class HarnessExtensionSummarySession {
       }
     case .fallbackPriorities:
       notifyListeners(kind)
+      onChange()
     case .reservedPools, .manualSelection:
       break
     }

@@ -29,9 +29,7 @@ final class HarnessRolePriorityPage {
     editor.start()
   }
 
-  var isPickerOpen: Bool {
-    editor.pickerMode != nil && context.configStore.isAvailable
-  }
+  var isPickerOpen: Bool { editor.isPickerOpen }
 
   func stop() {
     editor.stop()
@@ -48,10 +46,9 @@ final class HarnessRolePriorityPage {
 
   func render(into palette: PaletteModel) -> Int? {
     editor.scope = scope
-    if isPickerOpen {
+    if editor.beginRender(into: palette) {
       return editor.renderPicker(into: palette)
     }
-    editor.applyPendingQueryClear(to: palette)
     palette.query = ""
     palette.clearScrollEdgeRequest()
     let l10n = host.localization
