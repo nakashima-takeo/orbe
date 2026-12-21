@@ -20,6 +20,7 @@ final class HarnessTextMeasurer {
         height: .greatestFiniteMagnitude))
     container.lineFragmentPadding = 0
     container.widthTracksTextView = false
+    container.lineBreakMode = .byWordWrapping
     lineLayout = HarnessLineLayoutDelegate(lineHeight: lineHeight, font: font)
     layoutManager.backgroundLayoutEnabled = false
     layoutManager.delegate = lineLayout
@@ -33,13 +34,11 @@ final class HarnessTextMeasurer {
     width: CGFloat,
     lineHeight: CGFloat,
     baseFont: NSFont,
-    lineBreakMode: NSLineBreakMode,
     showsCaret: Bool,
     endsWithCodeChip: Bool
   ) -> CGSize {
     lineLayout.update(lineHeight: lineHeight, font: baseFont)
     container.size = NSSize(width: max(1, width), height: .greatestFiniteMagnitude)
-    container.lineBreakMode = lineBreakMode
     storage.setAttributedString(attributedString)
     return HarnessTextLayoutManager.measureLayout(
       layoutManager: layoutManager,

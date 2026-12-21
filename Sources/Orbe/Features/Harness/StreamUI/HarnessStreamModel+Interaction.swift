@@ -21,7 +21,6 @@ extension HarnessStreamModel {
     }
   }
   func cancelBackgroundWork() {
-    boundBody?.hostView.clearHoveredLink()
     composer.cancelBackgroundWork()
     turnSpine.cancelBackgroundWork()
     codeHighlightStore.cancelAll()

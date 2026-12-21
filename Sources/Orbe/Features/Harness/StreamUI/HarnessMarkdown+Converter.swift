@@ -20,18 +20,6 @@ extension HarnessMarkdown {
     case popBlockQuote, popList, popRealListItem, popFlattenedListItem, transparent, flattenList
   }
 
-  struct PendingRun {
-    var text: String
-    let style: HarnessMarkdownInlineStyle
-    let link: URL?
-    let linkId: Int?
-  }
-
-  struct LinkEntry {
-    let url: URL?
-    let id: Int?
-  }
-
   struct Converter {
     private let source: String
     private var sourceIndex: SourceIndex?
@@ -94,7 +82,7 @@ extension HarnessMarkdown {
         let destination = HarnessMarkdown.string(cmark_node_get_url(node))
         let url = UntrustedLink(destination, localHosts: []).webURL
         let id = url != nil ? allocateLinkId() : nil
-        links.append(HarnessMarkdown.LinkEntry(url: url, id: id))
+        links.append(LinkEntry(url: url, id: id))
       case CMARK_NODE_IMAGE: appendInlineRun("![")
       case CMARK_NODE_HTML_INLINE:
         appendInlineRun(MarkdownHTMLComments.strip(HarnessMarkdown.literal(node)))
@@ -267,12 +255,23 @@ extension HarnessMarkdown {
         return
       }
     }
-
   }
 }
 
 extension HarnessMarkdown.Converter {
-  mutating func emitCodeBlock(_ node: HarnessMarkdown.Node) {
+  private struct PendingRun {
+    var text: String
+    let style: HarnessMarkdownInlineStyle
+    let link: URL?
+    let linkId: Int?
+  }
+
+  private struct LinkEntry {
+    let url: URL?
+    let id: Int?
+  }
+
+  private mutating func emitCodeBlock(_ node: HarnessMarkdown.Node) {
     let raw = HarnessMarkdown.literal(node)
     let code = raw.hasSuffix("\n") ? String(raw.dropLast()) : raw
     let fence = HarnessMarkdown.string(cmark_node_get_fence_info(node))
@@ -281,7 +280,7 @@ extension HarnessMarkdown.Converter {
     appendBlock(.codeBlock(language: language, code: code))
   }
 
-  mutating func emitHTMLBlock(_ node: HarnessMarkdown.Node) {
+  private mutating func emitHTMLBlock(_ node: HarnessMarkdown.Node) {
     let raw = HarnessMarkdown.literal(node)
     let cleaned = MarkdownHTMLComments.strip(raw.hasSuffix("\n") ? String(raw.dropLast()) : raw)
     if !cleaned.isEmpty { appendBlock(.paragraph(runs: [HarnessMarkdownInlineRun(cleaned)])) }
@@ -308,13 +307,13 @@ extension HarnessMarkdown.Converter {
     return inlineRuns
   }
 
-  mutating func allocateLinkId() -> Int {
+  private mutating func allocateLinkId() -> Int {
     let id = nextLinkId
     nextLinkId += 1
     return id
   }
 
-  mutating func flushPendingRun() {
+  private mutating func flushPendingRun() {
     if let pending = pendingRun {
       inlineRuns.append(
         HarnessMarkdownInlineRun(
@@ -323,7 +322,7 @@ extension HarnessMarkdown.Converter {
     }
   }
 
-  mutating func appendTextWithAutolinks(_ string: String) {
+  private mutating func appendTextWithAutolinks(_ string: String) {
     guard collectingInlines, !string.isEmpty else { return }
     guard links.isEmpty, LinkDetector.mayContainLinks(string.utf16) else {
       appendInlineRun(string)
@@ -340,7 +339,7 @@ extension HarnessMarkdown.Converter {
       let written = units.substring(with: match.range)
       let url = UntrustedLink(written, localHosts: []).webURL
       let id = url != nil ? allocateLinkId() : nil
-      links.append(HarnessMarkdown.LinkEntry(url: url, id: id))
+      links.append(LinkEntry(url: url, id: id))
       appendInlineRun(written)
       flushPendingRun()
       links.removeLast()
@@ -349,7 +348,7 @@ extension HarnessMarkdown.Converter {
     appendInlineRun(units.substring(from: location))
   }
 
-  mutating func appendInlineCode(_ code: String) {
+  private mutating func appendInlineCode(_ code: String) {
     guard collectingInlines, !code.isEmpty else { return }
     flushPendingRun()
     var style: HarnessMarkdownInlineStyle = [.code]
@@ -361,7 +360,7 @@ extension HarnessMarkdown.Converter {
         code, style: style, link: activeLink?.url, linkId: activeLink?.id))
   }
 
-  mutating func appendInlineRun(_ text: String) {
+  private mutating func appendInlineRun(_ text: String) {
     guard collectingInlines, !text.isEmpty else { return }
     var style = HarnessMarkdownInlineStyle()
     if strongDepth > 0 { style.insert(.strong) }
@@ -374,7 +373,7 @@ extension HarnessMarkdown.Converter {
       pendingRun?.text += text
     } else {
       flushPendingRun()
-      pendingRun = HarnessMarkdown.PendingRun(
+      pendingRun = PendingRun(
         text: text, style: style, link: link, linkId: linkId)
     }
   }

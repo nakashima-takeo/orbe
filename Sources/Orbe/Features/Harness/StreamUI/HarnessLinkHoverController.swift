@@ -65,7 +65,6 @@ final class HarnessLinkHoverController {
     let ownerChanged = activeOwner !== owner
     if ownerChanged {
       activeOwner?.setHoveredLinkId(nil)
-      activeOwner?.cancelPendingLinkInteraction()
       stopDynamicObservers()
     }
     activeOwner = owner
@@ -89,10 +88,39 @@ final class HarnessLinkHoverController {
     activeLink = nil
     stopDynamicObservers()
     previousOwner?.setHoveredLinkId(nil)
-    previousOwner?.cancelPendingLinkInteraction()
     onHideOverlay?()
     if wasActive {
       restoreCursorAfterClear(previousOwner: previousOwner, detaching: detaching)
+    }
+  }
+
+  /// ホバー中リンクの可視性・ポインタ所有・当たり一致を再検証し、一致していればオーバーレイ枠を同期して維持する。
+  /// 過去ターン閲覧中の末尾追記などでポインタ下のリンクが変わらない場合はホバーを消さない。
+  func revalidateActiveHover() {
+    guard activeOwner != nil || activeLink != nil else { return }
+    guard let owner = activeOwner, let link = activeLink else {
+      clearAll()
+      return
+    }
+    onSyncOverlayFrame?()
+    guard let window = owner.window, window.isKeyWindow, !owner.isHiddenOrHasHiddenAncestor,
+      canShowLinkHover()
+    else {
+      clearAll()
+      return
+    }
+    let windowPoint = window.mouseLocationOutsideOfEventStream
+    let localPoint = owner.convert(windowPoint, from: nil)
+    let visibleBounds = owner.bounds.intersection(owner.visibleRect)
+    guard !visibleBounds.isNull, !visibleBounds.isEmpty, visibleBounds.contains(localPoint),
+      owner.ownsPointer(at: windowPoint),
+      owner.linkHit(at: localPoint)?.id == link.id
+    else {
+      clearAll()
+      return
+    }
+    if let onApplyOverlay, !onApplyOverlay(link.url.absoluteString, windowPoint) {
+      clearAll()
     }
   }
 
@@ -155,7 +183,7 @@ final class HarnessLinkHoverController {
   }
 
   private func handleStreamAnchorFrameDidChange() {
-    guard let anchor = observedAnchorView, let owner = activeOwner, let link = activeLink else {
+    guard let anchor = observedAnchorView, activeOwner != nil, activeLink != nil else {
       clearAll()
       return
     }
@@ -168,27 +196,7 @@ final class HarnessLinkHoverController {
       return
     }
     lastAnchorTopInWindow = top
-    onSyncOverlayFrame?()
-
-    guard let window = owner.window, window.isKeyWindow, !owner.isHiddenOrHasHiddenAncestor,
-      canShowLinkHover()
-    else {
-      clearAll()
-      return
-    }
-    let windowPoint = window.mouseLocationOutsideOfEventStream
-    let localPoint = owner.convert(windowPoint, from: nil)
-    let visibleBounds = owner.bounds.intersection(owner.visibleRect)
-    guard !visibleBounds.isNull, !visibleBounds.isEmpty, visibleBounds.contains(localPoint),
-      owner.ownsPointer(at: windowPoint),
-      owner.linkHit(at: localPoint)?.id == link.id
-    else {
-      clearAll()
-      return
-    }
-    if let onApplyOverlay, !onApplyOverlay(link.url.absoluteString, windowPoint) {
-      clearAll()
-    }
+    revalidateActiveHover()
   }
 
   private func restoreCursorAfterClear(

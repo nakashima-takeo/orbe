@@ -159,14 +159,14 @@ final class GroupFacesView: NSView {
   }
 
   /// 配下の端末面・ハーネス面・エディター面のリンクホバープレビューを一括消去する。
-  func clearAllHoveredLinks() {
+  func clearAllHoveredLinks(detaching: Bool) {
     for face in tabFaces {
-      clearHoveredLink(in: face, detaching: true)
+      clearHoveredLink(in: face, detaching: detaching)
     }
     editor.clearHoveredLink()
   }
 
-  private func clearHoveredLink(in face: TabFace, detaching: Bool = false) {
+  private func clearHoveredLink(in face: TabFace, detaching: Bool) {
     switch face {
     case .terminal(let terminal):
       terminal.surfaceView.clearHoveredLink(detaching: detaching)
@@ -178,7 +178,7 @@ final class GroupFacesView: NSView {
   /// 器か祖先が隠れた・現れた。窓に付いていない器にも届く。
   override func viewDidHide() {
     super.viewDidHide()
-    clearAllHoveredLinks()
+    clearAllHoveredLinks(detaching: true)
     syncRendering()
   }
 

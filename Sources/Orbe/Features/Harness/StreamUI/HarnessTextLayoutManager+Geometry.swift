@@ -302,7 +302,7 @@ extension HarnessTextLayoutManager {
         height: max(0, hitBottom - hitTop)
       )
       return UnderlineSegment(
-        payload: payload, isCodeChip: true, underlineRect: underlineRect, hitRect: hitRect)
+        payload: payload, underlineRect: underlineRect, hitRect: hitRect)
     }
     let underlineY = baselineY + Theme.Layout.harnessMdLinkUnderlineOffset
     let underlineRect = NSRect(x: minX, y: underlineY, width: maxX - minX, height: hairline)
@@ -315,7 +315,7 @@ extension HarnessTextLayoutManager {
       height: max(0, hitBottom - hitTop)
     )
     return UnderlineSegment(
-      payload: payload, isCodeChip: false, underlineRect: underlineRect, hitRect: hitRect)
+      payload: payload, underlineRect: underlineRect, hitRect: hitRect)
   }
 
   private func isControlGlyph(at glyphIndex: Int) -> Bool {

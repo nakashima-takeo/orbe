@@ -83,7 +83,6 @@ final class HarnessTextLayoutManager: NSLayoutManager {
 
   struct UnderlineSegment {
     let payload: HarnessInlineLinkPayload
-    let isCodeChip: Bool
     let underlineRect: NSRect
     let hitRect: NSRect
   }

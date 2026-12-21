@@ -15,21 +15,18 @@ extension HarnessTabHostView {
       !linkHoverController.isSlashPopupVisible,
       NSEvent.pressedMouseButtons == 0
     else { return false }
-    if let streamModel {
-      return streamModel.screenMode.isStream
-    }
-    return true
+    return streamModel?.screenMode.isStream == true
   }
 
   /// ホバーチップの配置基準となるストリーム本文ビューポート矩形（非 flipped `HarnessTabHostView` 座標系）。
   /// 上端バナー・パンくず・下部コンポーザーを除いた `.stream` アンカー領域へ合わせる。
   var linkHoverViewportRect: NSRect {
-    if let anchor = streamModel?.focusCoordinator.anchorView(for: .stream) {
-      guard anchor.window === window, !anchor.isHiddenOrHasHiddenAncestor else { return .zero }
-      let converted = convert(anchor.bounds, from: anchor).intersection(bounds)
-      return converted.isNull ? .zero : converted
-    }
-    return streamModel == nil ? bounds : .zero
+    guard let anchor = streamModel?.focusCoordinator.anchorView(for: .stream),
+      anchor.window === window,
+      !anchor.isHiddenOrHasHiddenAncestor
+    else { return .zero }
+    let converted = convert(anchor.bounds, from: anchor).intersection(bounds)
+    return converted.isNull ? .zero : converted
   }
 
   func wireLinkHoverController() {
@@ -55,6 +52,10 @@ extension HarnessTabHostView {
 
   func clearHoveredLink(detaching: Bool = false) {
     linkHoverController.clearAll(detaching: detaching)
+  }
+
+  func revalidateHoveredLink() {
+    linkHoverController.revalidateActiveHover()
   }
 
   func teardownLinkHover() {

@@ -49,6 +49,7 @@ class HarnessSelectableTextView: NSTextView {
     let size: CGSize
   }
 
+  private var appliedSource: NSAttributedString?
   private var unspecifiedCache: (revision: UInt64, size: CGSize)?
   private var constrainedCache: ConstrainedSizeCache?
 
@@ -100,7 +101,7 @@ class HarnessSelectableTextView: NSTextView {
       && configuredBaseFont == config.baseFont
       && harnessLayoutManager.showsCaret == config.showsCaret
       && endsWithCodeChip == config.endsWithCodeChip
-      && ownedStorage.isEqual(to: config.attributedString)
+      && appliedSource?.isEqual(to: config.attributedString) == true
     if same { return false }
 
     wrapMode = config.wrapMode
@@ -118,6 +119,7 @@ class HarnessSelectableTextView: NSTextView {
     syncTextContainerWidth()
 
     ownedStorage.setAttributedString(config.attributedString)
+    appliedSource = config.attributedString.copy() as? NSAttributedString
     contentRevision &+= 1
     unspecifiedCache = nil
     constrainedCache = nil
@@ -198,7 +200,6 @@ class HarnessSelectableTextView: NSTextView {
         width: logicalW,
         lineHeight: targetLineHeight,
         baseFont: configuredBaseFont,
-        lineBreakMode: .byWordWrapping,
         showsCaret: harnessLayoutManager.showsCaret,
         endsWithCodeChip: endsWithCodeChip
       )
@@ -219,9 +220,6 @@ class HarnessSelectableTextView: NSTextView {
     }
     let measured: CGSize
     if let container = textContainer {
-      if abs(container.size.width - Self.unconstrainedWidth) > 0.01 {
-        container.size = NSSize(width: Self.unconstrainedWidth, height: .greatestFiniteMagnitude)
-      }
       measured = HarnessTextLayoutManager.measureLayout(
         layoutManager: harnessLayoutManager,
         in: container,
@@ -248,7 +246,6 @@ class HarnessSelectableTextView: NSTextView {
       width: Self.unconstrainedWidth,
       lineHeight: targetLineHeight,
       baseFont: configuredBaseFont,
-      lineBreakMode: .byWordWrapping,
       showsCaret: harnessLayoutManager.showsCaret,
       endsWithCodeChip: endsWithCodeChip
     )

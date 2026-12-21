@@ -11,11 +11,18 @@ import XCTest
 extension HarnessLinkHoverTests {
   private struct TransitionCase {
     let label: String
+    let expectedCursor: NSCursor
     let enter: () -> Void
     let leave: () -> Void
 
-    init(_ label: String, _ enter: @escaping () -> Void, _ leave: @escaping () -> Void) {
+    init(
+      _ label: String,
+      expectedCursor: NSCursor = .arrow,
+      _ enter: @escaping () -> Void,
+      _ leave: @escaping () -> Void
+    ) {
       self.label = label
+      self.expectedCursor = expectedCursor
       self.enter = enter
       self.leave = leave
     }
@@ -46,9 +53,9 @@ extension HarnessLinkHoverTests {
     XCTAssertFalse(NSCursor.current === NSCursor.pointingHand)
     wc.dismissPalette()
 
-    // 3. 横断遷移（タブ改名・エディター・⌥ 透かし・別タブ切替・ホスト非表示）で即消去＋矢印復帰。
+    // 3. 横断遷移（タブ改名は面可視のまま I ビーム復帰、去る面・非表示・遮蔽は矢印復帰）で即消去。
     let transitions: [TransitionCase] = [
-      .init("タブ改名開始", { wc.beginTabRename() }, { wc.endTabRename() }),
+      .init("タブ改名開始", expectedCursor: .iBeam, { wc.beginTabRename() }, { wc.endTabRename() }),
       .init(
         "エディター切替", { faces.show(.editor, animated: false) }, { faces.show(.tab, animated: false) }),
       .init("⌥ 透かし", { faces.show(.peek, animated: false) }, { faces.show(.tab, animated: false) }),
@@ -62,7 +69,8 @@ extension HarnessLinkHoverTests {
       transition.enter()
       XCTAssertNil(visibleHoverText(host), "\(transition.label) で即消去")
       XCTAssertTrue(
-        NSCursor.current === NSCursor.arrow, "\(transition.label) で窓内残留指カーソルを矢印へ戻す")
+        NSCursor.current === transition.expectedCursor,
+        "\(transition.label) で期待するカーソルへ復帰する")
       transition.leave()
     }
 
