@@ -80,14 +80,6 @@ extension HarnessStreamModel {
     actions.onReturnToDraft()
   }
 
-  /// ドラフトの CLI を切り替え、入力欄の焦点を保つ。
-  func selectDraftCLI(_ kind: HarnessAgentKind) {
-    guard canCompose, !isLive else { return }
-    actions.onSelectDraftCLI(kind)
-    usageStore?.refreshIfStale(kinds: [kind])
-    focusComposer()
-  }
-
   /// ドラフト・初回失敗での送信。`/model <id>` は接続せずドラフトのモデルへ反映する。
   func submitFreshComposer(raw: String) {
     if case .setModel(let model) = HarnessSlashCommandParser.parseModelCommand(raw) {

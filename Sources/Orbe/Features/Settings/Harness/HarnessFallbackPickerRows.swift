@@ -87,12 +87,8 @@ private struct PickerBuilder {
     return input.chain[index]
   }
 
-  private func listsWholeSection(_ kind: HarnessAgentKind) -> Bool {
-    query.isEmpty || query.namesKind(kind) || (query.scopedKind == kind && query.term.isEmpty)
-  }
-
   private func matches(_ kind: HarnessAgentKind, _ text: String) -> Bool {
-    listsWholeSection(kind) || text.lowercased().contains(query.term)
+    query.listsWholeSection(kind) || text.lowercased().contains(query.term)
   }
 
   /// 1 CLI 分の見出しと行を足し、検索に一致したモデル行の数を返す。
@@ -102,7 +98,7 @@ private struct PickerBuilder {
   ) -> Int {
     let kind = entry.kind
     var body = HarnessFallbackPickerRows.BuildResult()
-    let options = entry.options.filter { matches(kind, $0.value) || matches(kind, $0.displayValue) }
+    let options = query.filterOptions(entry.options, kind: kind)
     let quota = input.policy.quotasByKind[kind] ?? .idle(kind)
     let activePools = quota.activePools(at: input.policy.now)
     let splitsPools = kind == .agy && activePools.count >= 2
@@ -122,7 +118,7 @@ private struct PickerBuilder {
     } else {
       options.forEach { appendOption($0, kind: kind, into: &body) }
     }
-    if entry.options.isEmpty, !entry.isAdapterAvailable, listsWholeSection(kind) {
+    if entry.options.isEmpty, !entry.isAdapterAvailable, query.listsWholeSection(kind) {
       body.append(
         .info,
         PaletteModel.RowItem(
@@ -130,7 +126,11 @@ private struct PickerBuilder {
     }
     appendFetchRows(entry, into: &body)
     if query.scopedKind == kind, acceptsFreeModelId,
-      !entry.options.contains(where: { $0.value == query.rawTerm })
+      !entry.options.contains(where: {
+        $0.value.lowercased() == query.term
+          || HarnessModelPairParts.displayModelName(kind: kind, model: $0.value, limit: 120)?
+            .lowercased() == query.term
+      })
     {
       appendCreate(kind, into: &body)
     }
@@ -157,7 +157,9 @@ private struct PickerBuilder {
     into result: inout HarnessFallbackPickerRows.BuildResult
   ) {
     let candidate = HarnessFallbackCandidate(kind: kind, model: option.value)
-    let title = option.displayValue
+    let title =
+      HarnessModelPairParts.displayModelName(kind: kind, model: option.value, limit: 120)
+      ?? option.displayValue
     if candidate == currentCandidate {
       result.append(.current, optionRow(title: title, isCurrent: true, trailing: nil))
     } else if input.chain.contains(candidate) {
@@ -213,7 +215,7 @@ private struct PickerBuilder {
         isFetching ? .info : .fetch(kind),
         PaletteModel.RowItem(label: label, enabled: !isFetching, customContent: AnyView(content)))
     }
-    if listsWholeSection(kind), case .failed(let message) = input.probeStatuses[kind] {
+    if query.listsWholeSection(kind), case .failed(let message) = input.probeStatuses[kind] {
       result.append(
         .info,
         PaletteModel.RowItem(

@@ -7,20 +7,17 @@ struct HarnessModelPopoverRow: Identifiable, Equatable {
     case closeCurrent
     case select(HarnessModelTargetSelection)
     case openSettings(HarnessAgentKind)
-    case fetchModels(HarnessAgentKind)
   }
 
   enum Style: Equatable {
     /// モデル ID を等幅で示す候補行。
     case model
-    /// 既定モデルで開始・任意 ID 指定などの案内文行。
+    /// 既定モデル・任意 ID 指定などの案内文行。
     case phrase
     /// アダプタ未導入・設定エラーの警告行。
     case setup
     /// 選べない案内行。
     case info
-    /// モデル候補の取得など、切替以外の操作行。
-    case action
     /// CLI 別のモデル候補取得の失敗表示。
     case error
   }
@@ -43,13 +40,12 @@ struct HarnessModelPopoverRow: Identifiable, Equatable {
   let isEnabled: Bool
   /// 開封時・絞り込み時の初期選択に置いてよい行か。
   let isAutoSelectable: Bool
-  var isFetching = false
   /// 利用枠のしきい値到達・温存で自動選択の対象外（減光する。選択・確定はできる）。
   var isUnavailable = false
   var trailingTone: TrailingTone = .normal
 
-  /// 操作できない行として減光するか（取得中・失敗の表示行は状態を読ませるため減光しない）。
-  var dimsAsDisabled: Bool { !isEnabled && !isFetching && style != .error }
+  /// 操作できない行として減光するか（失敗の表示行は状態を読ませるため減光しない）。
+  var dimsAsDisabled: Bool { !isEnabled && style != .error }
 }
 
 /// CLI 見出し内の利用枠ごとの行のまとまり（`pool == nil` はサブ見出しなし）。
@@ -63,6 +59,13 @@ struct HarnessModelPopoverGroup: Identifiable, Equatable {
 
 /// 1 CLI 分の見出しと行。
 struct HarnessModelPopoverSection: Identifiable, Equatable {
+  enum HeaderFetchAction: Equatable {
+    /// 未取得 CLI の初回候補取得（`force: false`）。
+    case fetch
+    /// キャッシュ済み CLI の再取得（`force: true`）。
+    case refetch
+  }
+
   let kind: HarnessAgentKind
   /// 別 CLI への切替だけを止める理由（見出し右端に出す）。
   let blockReason: String?
@@ -70,8 +73,8 @@ struct HarnessModelPopoverSection: Identifiable, Equatable {
   let headerPool: HarnessQuotaPool?
   /// 見出しのプールが温存中（右端に使用量の代わりに `温存中` を出す）。
   var isHeaderPoolReserved = false
-  /// 見出し右端にモデル候補の再取得ボタンを置くか。
-  let showsRefreshButton: Bool
+  /// 見出し右端に置くモデル候補の取得／再取得アクション。
+  let headerFetchAction: HeaderFetchAction?
   let isFetching: Bool
   let groups: [HarnessModelPopoverGroup]
 

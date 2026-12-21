@@ -4,8 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-/// 0 ターン目ドラフトの操作の流れ（直近選択の復元 → 溝切替 → ポップオーバー・`/` 補完 → 初回送信 → 中断 → 失敗 →
-/// ドラフトへ戻る → 全候補不可のバナー）。
+/// 0 ターン目ドラフトの操作の流れ（直近選択の復元 → モデルポップオーバーで別 CLI 切替と Usage 同期 → `/` 補完 →
+/// 承認ポリシーポップオーバー → 初回送信 → 中断 → 失敗 → ドラフトへ戻る → 全候補不可のバナー）。
 extension DesignFlowSnapshotTests {
   func testHarnessDraftFlow() throws {
     for dark in [true, false] {
@@ -29,10 +29,12 @@ extension DesignFlowSnapshotTests {
     let firstInput = "単一ストリーム UI の設計案を確認してください。"
     return [
       InteractiveFlowStep(label: "landing", action: { driver.restoreLastSelection() }),
-      InteractiveFlowStep(label: "groove_codex", action: { stream.selectDraftCLI(.codex) }),
       InteractiveFlowStep(
         label: "model_popover_below", action: { driver.openPopover(.model) },
         ready: { driver.anchor?.isShown ?? false }),
+      InteractiveFlowStep(
+        label: "switched_to_codex",
+        action: { driver.modelPalette?.tap("codex/option/gpt-5.4") }),
       InteractiveFlowStep(
         label: "slash_below",
         action: {
@@ -81,9 +83,6 @@ private final class HarnessDraftFlowDriver {
   @ObservationIgnored private(set) var draft = HarnessDraftConfig(
     kind: .claude, model: "claude-opus-4-7")
   @ObservationIgnored private var pendingFirstInput: String?
-  @ObservationIgnored private let lastManualModels: [HarnessAgentKind: String] = [
-    .claude: "claude-opus-4-7", .codex: "gpt-5.4",
-  ]
   @ObservationIgnored private let environment = DesignSceneFixtures.harnessDraftEnvironment(
     available: Set(HarnessAgentKind.allCases))
 
@@ -95,7 +94,7 @@ private final class HarnessDraftFlowDriver {
     HarnessStreamActions(
       onSubmitFreshFirstInput: { [weak self] raw in self?.beginConnect(raw) ?? false },
       onCancelFreshConnect: { [weak self] in self?.cancelConnect() },
-      onSelectDraftCLI: { [weak self] kind in self?.selectCLI(kind) },
+      onSetDraftModel: { [weak self] model, kind in self?.selectModel(model, kind: kind) },
       onReturnToDraft: { [weak self] in self?.project(.draft(banner: nil)) },
       loadTrustedSkills: { _ in DesignSceneFixtures.harnessSampleSlashSkills() })
   }
@@ -121,8 +120,21 @@ private final class HarnessDraftFlowDriver {
     if kind == .approvalPolicy {
       approvalPalette = Self.approvalPalette(stream: stream)
     } else {
-      modelPalette = DesignSceneFixtures.harnessDraftModelPopoverModel(
-        stream: stream, usageStore: usageStore)
+      let palette = DesignSceneFixtures.harnessDraftModelPopoverModel(
+        stream: stream, usageStore: usageStore,
+        onApply: { [weak stream] selection in
+          guard let stream else { return .rejected("閉じています") }
+          let model: String? =
+            switch selection.model {
+            case .explicit(let id): id
+            case .cliDefault: nil
+            }
+          stream.actions.onSetDraftModel(model, selection.kind)
+          stream.usageStore?.refreshIfStale(kinds: [selection.kind])
+          return .switched(kind: selection.kind, model: stream.draftPresentation?.model)
+        })
+      palette.onDismiss = { [weak self] in self?.closePopover() }
+      modelPalette = palette
     }
     anchor = HarnessPopoverShotAnchor(stream: stream, kind: kind)
   }
@@ -164,8 +176,8 @@ private final class HarnessDraftFlowDriver {
     project(.draft(banner: banner))
   }
 
-  private func selectCLI(_ kind: HarnessAgentKind) {
-    draft.select(kind: kind, model: lastManualModels[kind])
+  private func selectModel(_ model: String?, kind: HarnessAgentKind) {
+    draft.select(kind: kind, model: model)
     project(.draft(banner: nil))
   }
 

@@ -79,7 +79,7 @@ extension HarnessLaunchAndFirstInputTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
-    try wc.harnessConfigStore.recordManualAgentSelection(kind: .claude)
+    try wc.harnessConfigStore.recordManualSelection(kind: .claude, model: nil)
 
     let savedTab = wc.current.tabs[1]
     let savedBody = try XCTUnwrap(savedTab.harnessBody)

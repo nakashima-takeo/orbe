@@ -27,7 +27,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     palette.content.rows.first { $0.id == id }
   }
 
-  /// 全 3 CLI の節・現在チェックと初期選択・未キャッシュ CLI の「既定モデルで開始」行と、
+  /// 全 3 CLI の節・現在チェックと初期選択・未キャッシュ CLI の「既定モデル」行と、
   /// 大小非区別の前方一致優先絞り込み（`.pointer` → `.keyboard`）・CLI 名一致・ライブ候補追従を守る。
   func testModelPopoverSectionsCurrentCheckDefaultsAndFiltering() throws {
     let loc = LocalizationStore(language: .ja)
@@ -43,7 +43,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       row(palette, "codex/option/gpt-5.4")?.action,
       .select(.init(kind: .codex, model: .explicit("gpt-5.4"))))
     let agyDefault = try XCTUnwrap(row(palette, "agy/default"))
-    XCTAssertEqual(agyDefault.label, loc.format(.harnessModelPopoverStartDefault, "agy"))
+    XCTAssertEqual(agyDefault.label, loc.string(.harnessModelPopoverDefaultModel))
     XCTAssertEqual(agyDefault.trailing, loc.string(.harnessModelPopoverUncached))
     XCTAssertEqual(agyDefault.action, .select(.init(kind: .agy, model: .cliDefault)))
 

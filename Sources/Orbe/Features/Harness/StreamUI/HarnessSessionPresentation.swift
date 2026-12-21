@@ -48,23 +48,33 @@ struct HarnessModelPairParts: Equatable, Sendable {
   let model: String?
   let cli: String
 
-  /// モデル ID が `<cli>-` で始まる（大文字小文字無視）とき、除去後が空でなければ接頭辞を除く。
+  /// モデル名を表示用に無害化し、先頭の重複 `<cli>-` 接頭辞（大文字小文字無視）を省く。
+  /// 除去後が空になる場合は無害化済みの原本を返し、入力が `nil` または無害化後に空なら `nil` を返す。
+  static func displayModelName(
+    kind: HarnessAgentKind,
+    model: String?,
+    limit: Int = HarnessTextSanitizer.defaultTitleLimit
+  ) -> String? {
+    guard let safe = HarnessTextSanitizer.sanitizeOptionalTitle(model, limit: limit),
+      !safe.isEmpty
+    else { return nil }
+    let prefix = "\(kind.rawValue)-"
+    if safe.lowercased().hasPrefix(prefix) {
+      let rest = String(safe.dropFirst(prefix.count))
+      if !rest.isEmpty { return rest }
+    }
+    return safe
+  }
+
   /// モデル未設定時は `unsetLabel` をモデル名の位置に置く（無ければ CLI 名だけ）。
   static func modelPair(
     kind: HarnessAgentKind,
     model: String?,
     unsetLabel: String? = nil
   ) -> HarnessModelPairParts {
-    guard let safe = HarnessTextSanitizer.sanitizeOptionalTitle(model), !safe.isEmpty else {
-      return HarnessModelPairParts(model: unsetLabel, cli: kind.rawValue)
-    }
-    let prefix = "\(kind.rawValue)-"
-    var short = safe
-    if safe.lowercased().hasPrefix(prefix) {
-      let rest = String(safe.dropFirst(prefix.count))
-      if !rest.isEmpty { short = rest }
-    }
-    return HarnessModelPairParts(model: short, cli: kind.rawValue)
+    HarnessModelPairParts(
+      model: displayModelName(kind: kind, model: model) ?? unsetLabel,
+      cli: kind.rawValue)
   }
 
   var plainText: String {

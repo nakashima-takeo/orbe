@@ -9,8 +9,8 @@ import XCTest
 /// 継承の区別、直近選択の 2 表の整合——を守る。
 ///
 /// 壊れると何が起きるか。更新後の初回起動でリポジトリ信頼やローカル指示が消える。WS の「フォールバックなし」の
-/// 上書きがグローバル継承に化ける。削除した workspace の優先順が DB に残り続ける。溝切替で別 CLI のモデル記憶が
-/// 消え、戻したときに直近のモデルが復元されない。
+/// 上書きがグローバル継承に化ける。削除した workspace の優先順が DB に残り続ける。別 CLI の選択で他 CLI のモデル記憶が
+/// 消え、Agent でその CLI だけを指定した新規起動時に直近の手動選択モデルが使われない。
 extension HarnessConfigStoreTests {
   private static let opus = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
   private static let gpt = HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")
@@ -141,17 +141,17 @@ extension HarnessConfigStoreTests {
     XCTAssertTrue(store.isPoolReserved(kind: .claude, poolId: "plan"), "温存は workspace に属さない")
   }
 
-  /// 直近の手動選択は CLI（1 行）と CLI 別のモデル（CLI ごと 1 行）の 2 表で持ち、溝切替は CLI だけを更新して
-  /// CLI 別のモデル記憶を保つ。CLI 既定を選び直すとその CLI のモデル記憶だけを消す。
+  /// 直近の手動選択は CLI（1 行）と CLI 別のモデル（CLI ごと 1 行）の 2 表で持ち、別 CLI を選んでも
+  /// 他 CLI のモデル記憶を保つ。CLI 既定を選び直すとその CLI のモデル記憶だけを消す。
   func testManualSelectionKeepsPerCLIModelsAcrossAgentSwitches() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("manual/config", isDirectory: true)
     let store = HarnessConfigStore.open(folder: folder)
     try store.recordManualSelection(kind: .claude, model: "claude-opus-4-6")
     try store.recordManualSelection(kind: .codex, model: "gpt-5.4")
-    try store.recordManualAgentSelection(kind: .claude)
     XCTAssertEqual(
-      store.lastManualSelection(), HarnessManualSelection(kind: .claude, model: "claude-opus-4-6"))
-    XCTAssertEqual(store.lastManualModel(for: .codex), "gpt-5.4", "溝切替は他 CLI の記憶を消さない")
+      store.lastManualSelection(), HarnessManualSelection(kind: .codex, model: "gpt-5.4"))
+    XCTAssertEqual(
+      store.lastManualModel(for: .claude), "claude-opus-4-6", "別 CLI の選択は他 CLI の記憶を消さない")
 
     try store.recordManualSelection(kind: .codex, model: nil)
     XCTAssertEqual(store.lastManualSelection(), HarnessManualSelection(kind: .codex, model: nil))
