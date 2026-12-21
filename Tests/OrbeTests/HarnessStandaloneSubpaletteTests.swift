@@ -108,6 +108,38 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(env.palette.render.rows[index].label, "writer  codex")
   }
 
+  /// 役割の workspace 上書きへ候補を追加するピッカーを開いている間に外部から上書きを解除されたら、ピッカーを
+  /// 閉じて検索欄を空にし、同じ役割の一覧の `この workspace で上書き` へ焦点を戻す。
+  func testExternalRoleOverrideRemovalClosesPicker() throws {
+    let env = try makeEnv()
+    defer { env.store.close() }
+    _ = env.store.addChangeObserver { [signals = env.context.policySignals] _ in signals.bump() }
+    let ctrl = try open(env)
+    try select(.role("writer"), in: ctrl, env)
+    XCTAssertTrue(env.palette.render.onRight())
+    XCTAssertTrue(env.palette.render.onTab())
+    let page = try XCTUnwrap(ctrl.rolePriority)
+    env.palette.render.selected = try XCTUnwrap(page.rows.firstIndex(of: .createOverride))
+    env.palette.render.onActivate()
+    env.palette.render.selected = try XCTUnwrap(page.rows.firstIndex(of: .add))
+    env.palette.render.onActivate()
+    env.palette.render.query = "codex"
+    env.palette.render.onQueryChange()
+    XCTAssertTrue(page.isPickerOpen, "前提: ピッカーを開いている")
+    let focusToken = env.palette.render.focusToken
+
+    try env.store.removeRoleFallbackPriority(
+      for: "writer", scope: .workspace(env.context.workspaceId))
+    XCTAssertTrue(waitUntil { !env.palette.render.fieldVisible }, "ピッカーを閉じる")
+    XCTAssertFalse(page.isPickerOpen)
+    XCTAssertEqual(ctrl.page, .rolePriority("writer"), "役割の優先順の面に留まる")
+    XCTAssertEqual(env.palette.render.query, "")
+    XCTAssertGreaterThan(env.palette.render.focusToken, focusToken, "入力欄から一覧へ焦点を戻す")
+    XCTAssertEqual(
+      env.palette.render.selected, page.rows.firstIndex(of: .createOverride),
+      "上書きが無くなったので `この workspace で上書き` を選ぶ")
+  }
+
   /// リポジトリ層だけの役割を編集中に信頼が取り消されたら一覧へ戻り、選択を先頭の選択可能行へ置き直す。
   /// ユーザー層にも同名の役割があれば、取り消し後はその役割が実行対象になる。優先順は役割名単位のため、編集は続く。
   func testRevokedTrustWhileEditingFallsBackToOverview() throws {
