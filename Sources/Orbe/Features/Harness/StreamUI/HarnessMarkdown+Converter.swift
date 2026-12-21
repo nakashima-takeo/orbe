@@ -20,10 +20,16 @@ extension HarnessMarkdown {
     case popBlockQuote, popList, popRealListItem, popFlattenedListItem, transparent, flattenList
   }
 
-  private struct PendingRun {
+  struct PendingRun {
     var text: String
     let style: HarnessMarkdownInlineStyle
     let link: URL?
+    let linkId: Int?
+  }
+
+  struct LinkEntry {
+    let url: URL?
+    let id: Int?
   }
 
   struct Converter {
@@ -39,7 +45,8 @@ extension HarnessMarkdown {
     private var strongDepth = 0
     private var emphasisDepth = 0
     private var strikeDepth = 0
-    private var links: [URL?] = []
+    private var links: [LinkEntry] = []
+    private var nextLinkId = 0
 
     init(source: String) {
       self.source = source
@@ -83,8 +90,11 @@ extension HarnessMarkdown {
       case CMARK_NODE_EMPH: emphasisDepth += 1
       case CMARK_NODE_STRONG: strongDepth += 1
       case CMARK_NODE_LINK:
+        flushPendingRun()
         let destination = HarnessMarkdown.string(cmark_node_get_url(node))
-        links.append(UntrustedLink(destination, localHosts: []).webURL)
+        let url = UntrustedLink(destination, localHosts: []).webURL
+        let id = url != nil ? allocateLinkId() : nil
+        links.append(HarnessMarkdown.LinkEntry(url: url, id: id))
       case CMARK_NODE_IMAGE: appendInlineRun("![")
       case CMARK_NODE_HTML_INLINE:
         appendInlineRun(MarkdownHTMLComments.strip(HarnessMarkdown.literal(node)))
@@ -113,6 +123,7 @@ extension HarnessMarkdown {
       case CMARK_NODE_EMPH: emphasisDepth = max(0, emphasisDepth - 1)
       case CMARK_NODE_STRONG: strongDepth = max(0, strongDepth - 1)
       case CMARK_NODE_LINK:
+        flushPendingRun()
         if !links.isEmpty { links.removeLast() }
       case CMARK_NODE_IMAGE:
         let url = HarnessMarkdown.string(cmark_node_get_url(node))
@@ -257,96 +268,114 @@ extension HarnessMarkdown {
       }
     }
 
-    // MARK: - Leaf Blocks & Inlines
+  }
+}
 
-    private mutating func emitCodeBlock(_ node: Node) {
-      let raw = HarnessMarkdown.literal(node)
-      let code = raw.hasSuffix("\n") ? String(raw.dropLast()) : raw
-      let fence = HarnessMarkdown.string(cmark_node_get_fence_info(node))
-      let token = fence.split(whereSeparator: \.isWhitespace).first.map(String.init)
-      let language = token.flatMap { HarnessTextSanitizer.sanitizeOptionalTitle($0, limit: 64) }
-      appendBlock(.codeBlock(language: language, code: code))
-    }
+extension HarnessMarkdown.Converter {
+  mutating func emitCodeBlock(_ node: HarnessMarkdown.Node) {
+    let raw = HarnessMarkdown.literal(node)
+    let code = raw.hasSuffix("\n") ? String(raw.dropLast()) : raw
+    let fence = HarnessMarkdown.string(cmark_node_get_fence_info(node))
+    let token = fence.split(whereSeparator: \.isWhitespace).first.map(String.init)
+    let language = token.flatMap { HarnessTextSanitizer.sanitizeOptionalTitle($0, limit: 64) }
+    appendBlock(.codeBlock(language: language, code: code))
+  }
 
-    private mutating func emitHTMLBlock(_ node: Node) {
-      let raw = HarnessMarkdown.literal(node)
-      let cleaned = MarkdownHTMLComments.strip(raw.hasSuffix("\n") ? String(raw.dropLast()) : raw)
-      if !cleaned.isEmpty { appendBlock(.paragraph(runs: [HarnessMarkdownInlineRun(cleaned)])) }
-    }
+  mutating func emitHTMLBlock(_ node: HarnessMarkdown.Node) {
+    let raw = HarnessMarkdown.literal(node)
+    let cleaned = MarkdownHTMLComments.strip(raw.hasSuffix("\n") ? String(raw.dropLast()) : raw)
+    if !cleaned.isEmpty { appendBlock(.paragraph(runs: [HarnessMarkdownInlineRun(cleaned)])) }
+  }
 
-    mutating func ensureSourceIndex() -> SourceIndex {
-      if let existing = sourceIndex { return existing }
-      let built = SourceIndex(source: source)
-      sourceIndex = built
-      return built
-    }
+  mutating func ensureSourceIndex() -> HarnessMarkdown.SourceIndex {
+    if let existing = sourceIndex { return existing }
+    let built = HarnessMarkdown.SourceIndex(source: source)
+    sourceIndex = built
+    return built
+  }
 
-    mutating func beginInlineCollection() {
-      collectingInlines = true
-      inlineRuns = []
+  mutating func beginInlineCollection() {
+    collectingInlines = true
+    inlineRuns = []
+    pendingRun = nil
+    nextLinkId = 0
+  }
+
+  mutating func finishInlineCollection() -> [HarnessMarkdownInlineRun] {
+    flushPendingRun()
+    collectingInlines = false
+    defer { inlineRuns = [] }
+    return inlineRuns
+  }
+
+  mutating func allocateLinkId() -> Int {
+    let id = nextLinkId
+    nextLinkId += 1
+    return id
+  }
+
+  mutating func flushPendingRun() {
+    if let pending = pendingRun {
+      inlineRuns.append(
+        HarnessMarkdownInlineRun(
+          pending.text, style: pending.style, link: pending.link, linkId: pending.linkId))
       pendingRun = nil
     }
+  }
 
-    mutating func finishInlineCollection() -> [HarnessMarkdownInlineRun] {
+  mutating func appendTextWithAutolinks(_ string: String) {
+    guard collectingInlines, !string.isEmpty else { return }
+    guard links.isEmpty, LinkDetector.mayContainLinks(string.utf16) else {
+      appendInlineRun(string)
+      return
+    }
+    let units = string as NSString
+    var location = 0
+    for match in LinkDetector.links(in: string) {
+      appendInlineRun(
+        units.substring(
+          with: NSRange(location: location, length: match.range.location - location))
+      )
       flushPendingRun()
-      collectingInlines = false
-      defer { inlineRuns = [] }
-      return inlineRuns
-    }
-
-    private mutating func flushPendingRun() {
-      if let pending = pendingRun {
-        inlineRuns.append(
-          HarnessMarkdownInlineRun(pending.text, style: pending.style, link: pending.link))
-        pendingRun = nil
-      }
-    }
-
-    private mutating func appendTextWithAutolinks(_ string: String) {
-      guard collectingInlines, !string.isEmpty else { return }
-      guard links.isEmpty, LinkDetector.mayContainLinks(string.utf16) else {
-        appendInlineRun(string)
-        return
-      }
-      let units = string as NSString
-      var location = 0
-      for match in LinkDetector.links(in: string) {
-        appendInlineRun(
-          units.substring(
-            with: NSRange(location: location, length: match.range.location - location))
-        )
-        let written = units.substring(with: match.range)
-        links.append(UntrustedLink(written, localHosts: []).webURL)
-        appendInlineRun(written)
-        links.removeLast()
-        location = NSMaxRange(match.range)
-      }
-      appendInlineRun(units.substring(from: location))
-    }
-
-    private mutating func appendInlineCode(_ code: String) {
-      guard collectingInlines, !code.isEmpty else { return }
+      let written = units.substring(with: match.range)
+      let url = UntrustedLink(written, localHosts: []).webURL
+      let id = url != nil ? allocateLinkId() : nil
+      links.append(HarnessMarkdown.LinkEntry(url: url, id: id))
+      appendInlineRun(written)
       flushPendingRun()
-      var style: HarnessMarkdownInlineStyle = [.code]
-      if strikeDepth > 0 { style.insert(.strikethrough) }
-      // 隣接するインラインコードランはチップ境界を保持するためマージしない。
-      inlineRuns.append(
-        HarnessMarkdownInlineRun(code, style: style, link: links.last.flatMap { $0 }))
+      links.removeLast()
+      location = NSMaxRange(match.range)
     }
+    appendInlineRun(units.substring(from: location))
+  }
 
-    private mutating func appendInlineRun(_ text: String) {
-      guard collectingInlines, !text.isEmpty else { return }
-      var style = HarnessMarkdownInlineStyle()
-      if strongDepth > 0 { style.insert(.strong) }
-      if emphasisDepth > 0 { style.insert(.emphasis) }
-      if strikeDepth > 0 { style.insert(.strikethrough) }
-      let link = links.last.flatMap { $0 }
-      if pendingRun?.style == style, pendingRun?.link == link {
-        pendingRun?.text += text
-      } else {
-        flushPendingRun()
-        pendingRun = PendingRun(text: text, style: style, link: link)
-      }
+  mutating func appendInlineCode(_ code: String) {
+    guard collectingInlines, !code.isEmpty else { return }
+    flushPendingRun()
+    var style: HarnessMarkdownInlineStyle = [.code]
+    if strikeDepth > 0 { style.insert(.strikethrough) }
+    // 隣接するインラインコードランはチップ境界を保持するためマージしない。
+    let activeLink = links.last
+    inlineRuns.append(
+      HarnessMarkdownInlineRun(
+        code, style: style, link: activeLink?.url, linkId: activeLink?.id))
+  }
+
+  mutating func appendInlineRun(_ text: String) {
+    guard collectingInlines, !text.isEmpty else { return }
+    var style = HarnessMarkdownInlineStyle()
+    if strongDepth > 0 { style.insert(.strong) }
+    if emphasisDepth > 0 { style.insert(.emphasis) }
+    if strikeDepth > 0 { style.insert(.strikethrough) }
+    let activeLink = links.last
+    let link = activeLink?.url
+    let linkId = activeLink?.id
+    if pendingRun?.style == style, pendingRun?.link == link, pendingRun?.linkId == linkId {
+      pendingRun?.text += text
+    } else {
+      flushPendingRun()
+      pendingRun = HarnessMarkdown.PendingRun(
+        text: text, style: style, link: link, linkId: linkId)
     }
   }
 }

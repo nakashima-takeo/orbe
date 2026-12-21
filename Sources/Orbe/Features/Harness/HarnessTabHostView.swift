@@ -4,6 +4,11 @@ import SwiftUI
 /// Z=0 層（`GroupFacesView.tabFace`）に載るハーネスタブ専用 `NSView` ホスト。
 /// 透過ウィンドウで背景を塞がないよう自身と子ビューの両方を非不透明レイヤとする。
 final class HarnessTabHostView: NSView {
+  let translucency: ChromeTranslucency
+  let linkHoverController = HarnessLinkHoverController()
+  var linkHover: LinkHoverOverlay?
+  var windowObservers: [NSObjectProtocol] = []
+
   private var contentView: NSView
   private var hasInstalledContent = false
 
@@ -13,19 +18,29 @@ final class HarnessTabHostView: NSView {
   var onHarnessKeyEquivalent: ((NSEvent) -> Bool)?
   var onHarnessKeyDown: ((NSEvent) -> Bool)?
   weak var streamModel: HarnessStreamModel?
+  weak var updateStateOverride: UpdateState?
 
   override var acceptsFirstResponder: Bool { true }
 
   init(translucency: ChromeTranslucency = ChromeTranslucency()) {
+    self.translucency = translucency
     let placeholder = NSHostingView(rootView: HarnessPlaceholderView(translucency: translucency))
     contentView = placeholder
     super.init(frame: .zero)
     wantsLayer = true
     layer?.isOpaque = false
     install(placeholder)
+    wireLinkHoverController()
   }
 
   required init?(coder: NSCoder) { fatalError("not supported") }
+
+  deinit {
+    let center = NotificationCenter.default
+    for token in windowObservers {
+      center.removeObserver(token)
+    }
+  }
 
   /// 最小プレースホルダを実 UI ビューへ差し替える。
   func setContent(_ view: NSView) {
@@ -33,6 +48,28 @@ final class HarnessTabHostView: NSView {
     install(view)
     contentView = view
     hasInstalledContent = true
+  }
+
+  override func layout() {
+    super.layout()
+    layoutLinkHover()
+  }
+
+  override func viewDidHide() {
+    super.viewDidHide()
+    clearHoveredLink()
+  }
+
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if newWindow == nil {
+      clearHoveredLink()
+    }
+    super.viewWillMove(toWindow: newWindow)
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    updateLinkHoverWindowObservers()
   }
 
   /// タブ選択・クリックでの焦点の着地。作業場所（フォルダ・ブランチ）もこの契機で読み直す。
@@ -104,7 +141,11 @@ final class HarnessTabHostView: NSView {
     view.layer?.isOpaque = false
     view.frame = bounds
     view.autoresizingMask = [.width, .height]
-    addSubview(view)
+    if let linkHover, linkHover.superview === self {
+      addSubview(view, positioned: .below, relativeTo: linkHover)
+    } else {
+      addSubview(view)
+    }
   }
 }
 

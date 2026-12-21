@@ -3,6 +3,10 @@ import SwiftUI
 /// 生成中キャレットの表示指定。`isStatic` は固定時刻プレビューで点滅させず常時表示にする。
 struct HarnessStreamingCaret: Equatable {
   let isStatic: Bool
+
+  /// キャレットが本文右端から占有する幅（字との間隔＋棒の幅）。
+  static let trailingExtent =
+    Theme.Layout.harnessStreamCaretLeadingGap + Theme.Layout.harnessStreamCaretWidth
 }
 
 /// 生成中キャレット共通の点滅時計（定数エポック起点・`Theme.Motion.blink / 2` 周期）。
@@ -53,57 +57,5 @@ struct HarnessStreamingCaretBar: View {
         .opacity(visible ? 1 : 0)
     }
     .accessibilityHidden(true)
-  }
-}
-
-/// コードブロック等の単純 `Text` 末尾へ点滅キャレットを重ねるモディファイア。
-struct HarnessStreamingCaretModifier: ViewModifier {
-  let caret: HarnessStreamingCaret?
-
-  func body(content: Content) -> some View {
-    if let caret {
-      HarnessStreamingCaretTimeline(caret: caret) { visible in
-        content
-          .textRenderer(StreamingCaretTextRenderer(isCaretVisible: visible))
-      }
-      .padding(.trailing, StreamingCaretTextRenderer.trailingExtent)
-    } else {
-      content
-    }
-  }
-}
-
-/// 本文の行をそのまま描き、最終行の字幅の直後へ角丸の縦棒キャレットを重ねる描画器。
-struct StreamingCaretTextRenderer: TextRenderer {
-  let isCaretVisible: Bool
-
-  /// キャレットが本文の右へはみ出す幅（字との間隔＋棒の幅）。
-  static let trailingExtent =
-    Theme.Layout.harnessStreamCaretLeadingGap + Theme.Layout.harnessStreamCaretWidth
-
-  func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-    for line in layout {
-      context.draw(line)
-    }
-    guard isCaretVisible, let bounds = layout.last?.typographicBounds else { return }
-    let rect = Self.caretRect(trailingX: bounds.origin.x + bounds.width, lineBounds: bounds)
-    context.fill(
-      Path(roundedRect: rect, cornerRadius: Theme.Layout.harnessStreamCaretRadius),
-      with: .color(Color.theme.stateWorking)
-    )
-  }
-
-  /// 字幅の右端 `trailingX` から間隔を空け、行の字面（ascent〜descent）の中央へ縦棒を置く。
-  static func caretRect(trailingX: CGFloat, lineBounds bounds: Text.Layout.TypographicBounds)
-    -> CGRect
-  {
-    let height = Theme.Layout.harnessStreamCaretHeight
-    let centerY = bounds.origin.y - (bounds.ascent - bounds.descent) / 2
-    return CGRect(
-      x: trailingX + Theme.Layout.harnessStreamCaretLeadingGap,
-      y: centerY - height / 2,
-      width: Theme.Layout.harnessStreamCaretWidth,
-      height: height
-    )
   }
 }

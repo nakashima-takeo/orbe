@@ -1,23 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// 描画時にインラインコードの連続ランを識別する `TextAttribute`。
-struct HarnessInlineCodeAttribute: TextAttribute {
-  let chipId: Int
-}
-
-/// リンク下線を描画するランを識別する `TextAttribute`（リンク内コードチップの下にも引く）。
-struct HarnessLinkAttribute: TextAttribute {
-  let linkId: Int
-}
-
-/// 境界 `kern` を付与した末尾 1 文字ランへ共通付与する `TextAttribute`。
-/// CoreText / SwiftUI `Text` は行中・折り返し行末・末尾のいずれでも `typographicBounds` に `kern` を含めるため、
-/// チップ右端・リンク下線右端・キャレット起点はいずれもこの属性値を差し引いて厳密な文字右端を求める。
-struct HarnessBoundaryKernAttribute: TextAttribute {
-  let kern: CGFloat
-}
-
 /// 境界 `kern` 計算済みの 1 インライン描画片。
 struct HarnessInlineSegment: Equatable {
   let text: String
@@ -40,7 +23,8 @@ enum HarnessInlineCodeSpacing {
   }
 
   /// `[HarnessMarkdownInlineRun]` を境界 `kern` 付きの描画セグメント列へ展開する。
-  /// `\n` 境界には `kern` を付与しない。
+  /// `\n` 境界には `kern` を付与しない。`run.linkId` が与えられていればそれを引き継ぎ、
+  /// 単体テスト等で未採番のリンクランには衝突しない決定論的 ID を補う。
   static func buildSegments(
     from rawRuns: [HarnessMarkdownInlineRun],
     baseFont: NSFont
@@ -53,13 +37,22 @@ enum HarnessInlineCodeSpacing {
     var segments: [HarnessInlineSegment] = []
     segments.reserveCapacity(runs.count * 2)
     var nextChipId = 0
-    var nextLinkId = 0
+    var nextFallbackLinkId = (runs.compactMap(\.linkId).max() ?? -1) + 1
     for (index, run) in runs.enumerated() {
       let isCode = run.style.contains(.code)
       let chipId: Int? = isCode ? nextChipId : nil
       if isCode { nextChipId += 1 }
-      let linkId: Int? = run.link != nil ? nextLinkId : nil
-      if linkId != nil { nextLinkId += 1 }
+      let linkId: Int?
+      if run.link != nil {
+        if let assigned = run.linkId {
+          linkId = assigned
+        } else {
+          linkId = nextFallbackLinkId
+          nextFallbackLinkId += 1
+        }
+      } else {
+        linkId = nil
+      }
 
       let kern = kerns[index]
       if kern > 0, run.text.count > 1 {
@@ -105,7 +98,6 @@ enum HarnessInlineCodeSpacing {
           runs[index - 1].style.contains(.code),
           !(runs[index - 1].text.last?.isNewline ?? true)
         {
-          // コード → 空白 1 文字 → コード: 余剰を均等配分（後半分を空白へ）。
           let w = lastChar == " " ? spaceWidth : characterWidth(lastChar, font: baseFont)
           kerns[index] = max(0, doubleGap - w) / 2
         } else if lastChar.isWhitespace {
@@ -119,7 +111,6 @@ enum HarnessInlineCodeSpacing {
           runs[index + 2].style.contains(.code),
           !(runs[index + 2].text.first?.isNewline ?? true)
         {
-          // コード → 空白 1 文字 → コード: 余剰を均等配分（前半分を前コード末尾へ）。
           let w = firstChar == " " ? spaceWidth : characterWidth(firstChar, font: baseFont)
           kerns[index] = max(0, doubleGap - w) / 2
         } else if firstChar.isWhitespace {
@@ -140,133 +131,7 @@ enum HarnessInlineCodeSpacing {
   }
 }
 
-/// インラインコードチップ・常時リンク下線・生成中キャレットを 1 パスで描く `TextRenderer`。
-/// SwiftUI の `displayPadding` はレイアウト折り返し幅や右揃え位置にも加算されてしまうため既定（0）のままにし、
-/// チップ余白・キャレットはテキスト境界の外側へ直接描く。
-struct HarnessMarkdownTextRenderer: TextRenderer {
-  let isCaretVisible: Bool
-
-  private static let chipPadX = Theme.Layout.harnessMdInlineCodePadX
-  private static let chipPadY = Theme.Layout.harnessMdInlineCodePadY
-  private static let chipRadius = Theme.Layout.harnessMdInlineCodeRadius
-
-  func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-    for line in layout {
-      drawCodeChips(in: line, context: &context)
-      context.draw(line)
-      drawLinkUnderlines(in: line, context: &context)
-    }
-    if isCaretVisible, let lastLine = layout.last {
-      drawCaret(after: lastLine, context: &context)
-    }
-  }
-
-  private func drawCodeChips(in line: Text.Layout.Line, context: inout GraphicsContext) {
-    let runs = Array(line)
-    var index = 0
-    while index < runs.count {
-      guard let chipId = runs[index][HarnessInlineCodeAttribute.self]?.chipId else {
-        index += 1
-        continue
-      }
-      var end = index + 1
-      while end < runs.count, runs[end][HarnessInlineCodeAttribute.self]?.chipId == chipId {
-        end += 1
-      }
-      let firstRect = runs[index].typographicBounds.rect
-      let lastRun = runs[end - 1]
-      let lastRect = lastRun.typographicBounds.rect
-      let kern = lastRun[HarnessBoundaryKernAttribute.self]?.kern ?? 0
-      let minX = firstRect.minX
-      let maxX = max(minX, lastRect.maxX - kern)
-      var minY = firstRect.minY
-      var maxY = firstRect.maxY
-      for runIndex in (index + 1)..<end {
-        let r = runs[runIndex].typographicBounds.rect
-        minY = min(minY, r.minY)
-        maxY = max(maxY, r.maxY)
-      }
-      let chipRect = CGRect(
-        x: minX - Self.chipPadX,
-        y: minY - Self.chipPadY,
-        width: (maxX - minX) + Self.chipPadX * 2,
-        height: (maxY - minY) + Self.chipPadY * 2
-      )
-      context.fill(
-        Path(roundedRect: chipRect, cornerRadius: Self.chipRadius),
-        with: .color(Color.theme.harnessMdInlineCodeBg)
-      )
-      let inset = Theme.Stroke.hairline / 2
-      let borderRect = chipRect.insetBy(dx: inset, dy: inset)
-      context.stroke(
-        Path(roundedRect: borderRect, cornerRadius: max(0, Self.chipRadius - inset)),
-        with: .color(Color.theme.harnessMdInlineCodeBorder),
-        lineWidth: Theme.Stroke.hairline
-      )
-      index = end
-    }
-  }
-
-  private func drawLinkUnderlines(in line: Text.Layout.Line, context: inout GraphicsContext) {
-    let runs = Array(line)
-    let textUnderlineY =
-      line.typographicBounds.origin.y + Theme.Layout.harnessMdLinkUnderlineOffset
-    var index = 0
-    while index < runs.count {
-      guard let linkId = runs[index][HarnessLinkAttribute.self]?.linkId else {
-        index += 1
-        continue
-      }
-      var end = index + 1
-      while end < runs.count, runs[end][HarnessLinkAttribute.self]?.linkId == linkId {
-        end += 1
-      }
-      let isCodeChip = runs[index][HarnessInlineCodeAttribute.self] != nil
-      let minX = runs[index].typographicBounds.rect.minX
-      let lastRun = runs[end - 1]
-      let kern = lastRun[HarnessBoundaryKernAttribute.self]?.kern ?? 0
-      let maxX = max(minX, lastRun.typographicBounds.rect.maxX - kern)
-      let underlineY: CGFloat
-      if isCodeChip {
-        var chipMaxY = runs[index].typographicBounds.rect.maxY
-        for runIndex in (index + 1)..<end {
-          chipMaxY = max(chipMaxY, runs[runIndex].typographicBounds.rect.maxY)
-        }
-        underlineY = chipMaxY + Self.chipPadY + Theme.Space.hair
-      } else {
-        underlineY = textUnderlineY
-      }
-      if maxX > minX {
-        context.fill(
-          Path(
-            CGRect(
-              x: minX, y: underlineY, width: maxX - minX, height: Theme.Stroke.hairline)),
-          with: .color(Color.theme.harnessMdLinkUnderline)
-        )
-      }
-      index = end
-    }
-  }
-
-  private func drawCaret(after line: Text.Layout.Line, context: inout GraphicsContext) {
-    let bounds = line.typographicBounds
-    let trailingX: CGFloat
-    if let lastRun = Array(line).last {
-      let kern = lastRun[HarnessBoundaryKernAttribute.self]?.kern ?? 0
-      let chipTail = lastRun[HarnessInlineCodeAttribute.self] != nil ? Self.chipPadX : 0
-      trailingX = max(bounds.origin.x, lastRun.typographicBounds.rect.maxX - kern) + chipTail
-    } else {
-      trailingX = bounds.origin.x + bounds.width
-    }
-    let rect = StreamingCaretTextRenderer.caretRect(trailingX: trailingX, lineBounds: bounds)
-    context.fill(
-      Path(roundedRect: rect, cornerRadius: Theme.Layout.harnessStreamCaretRadius),
-      with: .color(Color.theme.stateWorking)
-    )
-  }
-}
-
-/// ハーネス Markdown のインラインラン列を描画する SwiftUI ビュー（選択コピー・リンク・電紫コードチップ・キャレット対応）。
+/// ハーネス Markdown のインラインラン列を描画するビュー（AppKit TextKit 1 選択コピー・リンクホバー・電紫コードチップ・キャレット対応）。
 struct HarnessMarkdownInlineTextView: View {
   let runs: [HarnessMarkdownInlineRun]
   let baseFont: NSFont
@@ -277,34 +142,63 @@ struct HarnessMarkdownInlineTextView: View {
   var usesMonospacedDigits = false
   var caret: HarnessStreamingCaret?
 
+  @Environment(\.harnessLinkHover) private var linkHoverController
+
   var body: some View {
-    let extra = baseFont.extraLeading(lineHeight: lineHeight)
-    let segments = HarnessInlineCodeSpacing.buildSegments(from: runs, baseFont: effectiveBaseFont)
+    let font = effectiveBaseFont
+    let targetLineHeight = font.pointSize * lineHeight
+    let segments = HarnessInlineCodeSpacing.buildSegments(from: runs, baseFont: font)
     if segments.isEmpty {
       if let caret {
         HarnessStreamingCaretBar(caret: caret)
-          .padding(.vertical, extra / 2)
+          .frame(height: targetLineHeight, alignment: .center)
       }
     } else {
-      let textView = buildMergedText(from: segments)
-        .lineSpacing(extra)
-        .multilineTextAlignment(alignment)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, extra / 2)
-      Group {
-        if let caret {
-          HarnessStreamingCaretTimeline(caret: caret) { visible in
-            textView.textRenderer(HarnessMarkdownTextRenderer(isCaretVisible: visible))
+      let endsWithCodeChip = segments.last?.chipId != nil
+      let hasLinks = segments.contains { $0.link != nil && $0.linkId != nil }
+      let bleed = Self.computeBleed(
+        baseFont: font,
+        targetLineHeight: targetLineHeight,
+        showsCaret: caret != nil,
+        endsWithCodeChip: endsWithCodeChip
+      )
+      let attributed = buildAttributedString(
+        from: segments, baseFont: font, targetLineHeight: targetLineHeight)
+      let config = HarnessSelectableTextView.ContentConfiguration(
+        attributedString: attributed,
+        baseFont: font,
+        lineHeight: targetLineHeight,
+        wrapMode: .wrapped,
+        bleed: bleed,
+        showsCaret: caret != nil,
+        endsWithCodeChip: endsWithCodeChip
+      )
+      if let caret {
+        HarnessStreamingCaretTimeline(caret: caret) { visible in
+          HarnessBleedLayout(bleed: bleed) {
+            HarnessInlineTextRepresentable(
+              config: config,
+              hasLinks: hasLinks,
+              isCaretVisible: visible,
+              linkHoverController: linkHoverController
+            )
           }
-        } else {
-          textView.textRenderer(HarnessMarkdownTextRenderer(isCaretVisible: false))
+        }
+      } else {
+        HarnessBleedLayout(bleed: bleed) {
+          HarnessInlineTextRepresentable(
+            config: config,
+            hasLinks: hasLinks,
+            isCaretVisible: false,
+            linkHoverController: linkHoverController
+          )
         }
       }
-      .textSelection(.enabled)
     }
   }
 
   private static let strongWeight = fontWeight(of: Theme.Typography.harnessMdBodyStrong)
+  private static let obliqueAngle: CGFloat = 0.21
 
   private var effectiveBaseFont: NSFont {
     guard usesMonospacedDigits else { return baseFont }
@@ -312,63 +206,101 @@ struct HarnessMarkdownInlineTextView: View {
       ofSize: baseFont.pointSize, weight: Self.fontWeight(of: baseFont))
   }
 
-  private func buildMergedText(from segments: [HarnessInlineSegment]) -> Text {
-    let pieces = segments.map(makeSegmentText)
-    return mergeBalanced(pieces[...])
+  /// フォント実測メトリクスからチップ・リンク下線・キャレットのはみ出しを厳密算出する。
+  static func computeBleed(
+    baseFont: NSFont,
+    targetLineHeight: CGFloat,
+    showsCaret: Bool,
+    endsWithCodeChip: Bool
+  ) -> HarnessSelectableTextView.Bleed {
+    let codeFont = Theme.Typography.harnessMdInlineCode
+    let chipPadX = Theme.Layout.harnessMdInlineCodePadX
+    let chipPadY = Theme.Layout.harnessMdInlineCodePadY
+    let hair = Theme.Space.hair
+    let hairline = Theme.Stroke.hairline
+    let underlineOffset = Theme.Layout.harnessMdLinkUnderlineOffset
+    let baseline = HarnessLineLayoutDelegate.computeBaseline(
+      lineHeight: targetLineHeight, font: baseFont)
+
+    let caretHalf = Theme.Layout.harnessStreamCaretHeight / 2
+    let caretCenterY = baseline - (baseFont.ascender + baseFont.descender) / 2
+    let topExtent = max(codeFont.ascender + chipPadY - baseline, -(caretCenterY - caretHalf))
+    let chipBottom = baseline - codeFont.descender + chipPadY + hair + hairline
+    let linkBottom = baseline + underlineOffset + hairline
+    let caretBottom = caretCenterY + caretHalf
+    let maxBottom = max(chipBottom, max(linkBottom, caretBottom))
+
+    let caretExtent = HarnessStreamingCaret.trailingExtent
+    let trailingExtent: CGFloat
+    if showsCaret {
+      trailingExtent = endsWithCodeChip ? (chipPadX + caretExtent) : max(chipPadX, caretExtent)
+    } else {
+      trailingExtent = max(chipPadX, caretExtent)
+    }
+
+    return HarnessSelectableTextView.Bleed(
+      top: max(0, ceil(topExtent)),
+      leading: ceil(chipPadX),
+      bottom: max(0, ceil(maxBottom - targetLineHeight)),
+      trailing: ceil(trailingExtent)
+    )
   }
 
-  private func mergeBalanced(_ slice: ArraySlice<Text>) -> Text {
-    guard let first = slice.first else { return Text(verbatim: "") }
-    if slice.count == 1 { return first }
-    let mid = slice.startIndex + slice.count / 2
-    let left = mergeBalanced(slice[slice.startIndex..<mid])
-    let right = mergeBalanced(slice[mid..<slice.endIndex])
-    return Text("\(left)\(right)")
+  private func buildAttributedString(
+    from segments: [HarnessInlineSegment],
+    baseFont: NSFont,
+    targetLineHeight: CGFloat
+  ) -> NSAttributedString {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = targetLineHeight
+    paragraph.maximumLineHeight = targetLineHeight
+    paragraph.lineBreakMode = .byWordWrapping
+    paragraph.alignment = nsTextAlignment
+
+    let result = NSMutableAttributedString()
+    for segment in segments {
+      var attrs: [NSAttributedString.Key: Any] = [
+        .font: resolvedNSFont(for: segment.style, baseFont: baseFont),
+        .foregroundColor: resolvedColor(for: segment),
+        .paragraphStyle: paragraph,
+      ]
+      if segment.style.contains(.strikethrough) {
+        attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+      }
+      if segment.style.contains(.emphasis), !segment.style.contains(.code) {
+        attrs[.obliqueness] = Self.obliqueAngle
+      }
+      if segment.trailingKern > 0 {
+        attrs[.kern] = segment.trailingKern
+        attrs[.harnessBoundaryKern] = segment.trailingKern
+      } else if tracking != 0, !segment.style.contains(.code) {
+        attrs[.kern] = tracking
+      }
+      if let chipId = segment.chipId {
+        attrs[.harnessInlineCodeChipId] = chipId
+      }
+      if let link = segment.link, let linkId = segment.linkId {
+        attrs[.harnessLinkInstance] = HarnessInlineLinkPayload(id: linkId, url: link)
+      }
+      result.append(NSAttributedString(string: segment.text, attributes: attrs))
+    }
+    return result
   }
 
-  private func makeSegmentText(_ segment: HarnessInlineSegment) -> Text {
-    var attributed = AttributedString(segment.text)
-    attributed.font = resolvedFont(for: segment.style)
-    attributed.foregroundColor = Color(nsColor: resolvedColor(for: segment))
-    if segment.style.contains(.strikethrough) {
-      attributed.strikethroughStyle = .single
+  private var nsTextAlignment: NSTextAlignment {
+    switch alignment {
+    case .leading: .left
+    case .center: .center
+    case .trailing: .right
     }
-    if let link = segment.link {
-      attributed.link = link
-    }
-    if segment.trailingKern > 0 {
-      attributed.kern = segment.trailingKern
-    } else if tracking != 0, !segment.style.contains(.code) {
-      attributed.kern = tracking
-    }
-    var piece = Text(attributed)
-    if let chipId = segment.chipId {
-      piece = piece.customAttribute(HarnessInlineCodeAttribute(chipId: chipId))
-    }
-    if let linkId = segment.linkId {
-      piece = piece.customAttribute(HarnessLinkAttribute(linkId: linkId))
-    }
-    if segment.trailingKern > 0 {
-      piece = piece.customAttribute(HarnessBoundaryKernAttribute(kern: segment.trailingKern))
-    }
-    return piece
   }
 
-  private func resolvedFont(for style: HarnessMarkdownInlineStyle) -> Font {
+  private func resolvedNSFont(
+    for style: HarnessMarkdownInlineStyle, baseFont: NSFont
+  ) -> NSFont {
     if style.contains(.code) {
-      return Font(Theme.Typography.harnessMdInlineCode as CTFont)
+      return Theme.Typography.harnessMdInlineCode
     }
-    let base = resolvedNSFont(for: style)
-    if style.contains(.emphasis) {
-      // 日本語（Hiragino Sans）には斜体書体が存在しないため、約 12° の合成斜体で和欧を揃える。
-      var matrix = CGAffineTransform(a: 1, b: 0, c: 0.21, d: 1, tx: 0, ty: 0)
-      let oblique = CTFontCreateCopyWithAttributes(base as CTFont, base.pointSize, &matrix, nil)
-      return Font(oblique)
-    }
-    return Font(base as CTFont)
-  }
-
-  private func resolvedNSFont(for style: HarnessMarkdownInlineStyle) -> NSFont {
     let baseWeight = Self.fontWeight(of: baseFont)
     let weight: NSFont.Weight =
       style.contains(.strong)
@@ -396,5 +328,47 @@ struct HarnessMarkdownInlineTextView: View {
   private static func fontWeight(of font: NSFont) -> NSFont.Weight {
     let traits = font.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any]
     return NSFont.Weight(rawValue: (traits?[.weight] as? CGFloat) ?? 0)
+  }
+}
+
+private struct HarnessInlineTextRepresentable: NSViewRepresentable {
+  let config: HarnessSelectableTextView.ContentConfiguration
+  let hasLinks: Bool
+  let isCaretVisible: Bool
+  let linkHoverController: HarnessLinkHoverController?
+
+  func makeNSView(context: Context) -> HarnessInlineLinkTextView {
+    let view = HarnessInlineLinkTextView()
+    view.linkHoverController = linkHoverController
+    view.applyContentIfNeeded(config)
+    view.setHasLinks(hasLinks)
+    view.setCaretVisible(isCaretVisible)
+    return view
+  }
+
+  func updateNSView(_ nsView: HarnessInlineLinkTextView, context: Context) {
+    if nsView.linkHoverController !== linkHoverController {
+      nsView.linkHoverController?.clearHover(owner: nsView)
+      nsView.linkHoverController = linkHoverController
+    }
+    let changed = nsView.applyContentIfNeeded(config)
+    nsView.setHasLinks(hasLinks)
+    if changed {
+      nsView.cancelPendingLinkInteraction()
+      nsView.linkHoverController?.clearHover(owner: nsView)
+    }
+    nsView.setCaretVisible(isCaretVisible)
+  }
+
+  func sizeThatFits(
+    _ proposal: ProposedViewSize, nsView: HarnessInlineLinkTextView, context: Context
+  ) -> CGSize? {
+    nsView.fittingSize(for: proposal)
+  }
+
+  static func dismantleNSView(_ nsView: HarnessInlineLinkTextView, coordinator: ()) {
+    nsView.cancelPendingLinkInteraction()
+    nsView.linkHoverController?.clearHover(owner: nsView)
+    nsView.linkHoverController = nil
   }
 }

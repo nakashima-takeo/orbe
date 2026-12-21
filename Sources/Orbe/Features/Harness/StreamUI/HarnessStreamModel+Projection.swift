@@ -104,6 +104,7 @@ extension HarnessStreamModel {
   }
 
   func rebuildDisplayedSession() {
+    boundBody?.hostView.clearHoveredLink()
     lastProjectedPendingEntries = nil
     rebuildBreadcrumbs()
     rebuildCommittedForDisplayedSession()
@@ -181,6 +182,7 @@ extension HarnessStreamModel {
     }
     streamingMessageItemId = composed.streamingMessageItemId
     if displayedItems != items {
+      boundBody?.hostView.clearHoveredLink()
       displayedItems = items
     }
     scrollTracker(for: sid).visibleItemIDs.formIntersection(items.map(\.id))
@@ -215,6 +217,7 @@ extension HarnessStreamModel {
   }
 
   private func clearStreamContent() {
+    boundBody?.hostView.clearHoveredLink()
     inFlightFreshFirstInput = nil
     displayedItems = []
     displayedTurnAnchorIDs = []

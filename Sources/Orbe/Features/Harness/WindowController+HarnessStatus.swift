@@ -51,6 +51,7 @@ extension WindowController {
         .environment(\.chromeTranslucency, chromeTranslucency)
         .environment(\.localization, localization)
         .environment(\.chromeFontResolver, fontResolver)
+        .environment(\.harnessLinkHover, body.hostView.linkHoverController)
     )
     body.hostView.setContent(hostingView)
   }

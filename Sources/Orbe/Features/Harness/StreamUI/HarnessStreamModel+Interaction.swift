@@ -21,6 +21,7 @@ extension HarnessStreamModel {
     }
   }
   func cancelBackgroundWork() {
+    boundBody?.hostView.clearHoveredLink()
     composer.cancelBackgroundWork()
     turnSpine.cancelBackgroundWork()
     codeHighlightStore.cancelAll()
@@ -107,6 +108,9 @@ extension HarnessStreamModel {
   /// 投影の更新で消える領域・入力可否の変化に合わせて焦点を調停する。
   private func reconcileFocusAfterRuntimeSync(from before: RuntimeSyncBefore) {
     let hostView = boundBody?.hostView
+    if before.previousScreenMode != screenMode || before.hadBanner != (displayedBanner != nil) {
+      hostView?.clearHoveredLink()
+    }
     if before.previousScreenMode.isStatePanel, !screenMode.isStatePanel {
       focusCoordinator.evacuateOtherInStatePanel(in: hostView)
     }

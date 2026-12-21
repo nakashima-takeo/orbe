@@ -230,6 +230,9 @@ final class HarnessStreamModel {
 
   func toggleLogExpanded(_ logId: String, in sessionId: String? = nil) {
     let sid = sessionId ?? activeDisplayedSessionId
+    if sid == activeDisplayedSessionId {
+      boundBody?.hostView.clearHoveredLink()
+    }
     var state = sessionStates[sid] ?? HarnessSessionViewState()
     let current = state.expandedOverrides[logId] ?? expandAllLogs
     if current, sid == activeDisplayedSessionId {
@@ -249,6 +252,7 @@ final class HarnessStreamModel {
 
   func toggleExpandAllLogs() {
     guard screenMode.isStream else { return }
+    boundBody?.hostView.clearHoveredLink()
     if expandAllLogs {
       evacuateOtherInStream()
     }
@@ -310,6 +314,7 @@ final class HarnessStreamModel {
   }
 
   private func applyDisplayedSessionSwitch(to normalized: String?) {
+    boundBody?.hostView.clearHoveredLink()
     evacuateOtherInStream()
     let previousId = activeDisplayedSessionId
     sessionStates[previousId]?.scrollRequest = nil
