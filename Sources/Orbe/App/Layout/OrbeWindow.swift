@@ -24,24 +24,9 @@ class OrbeWindow: NSWindow {
   /// `.flagsChanged` を `super.sendEvent` より前に受ける最小フック。
   var onFlagsChanged: ((NSEvent) -> Void)?
 
-  /// `.mouseMoved`・`.mouseEntered`・`.mouseExited`・`.cursorUpdate`・`.leftMouseDragged`・`.rightMouseDown` の
-  /// `super.sendEvent` 直後に呼ばれる最小フック。
-  var onDidSendPointerEvent: ((NSEvent) -> Void)?
-
   private var makeFirstResponderDepth = 0
   private weak var outerPreviousResponder: NSResponder?
   private weak var outerPreviousFieldEditorHost: NSView?
-
-  override init(
-    contentRect: NSRect,
-    styleMask style: NSWindow.StyleMask,
-    backing backingStoreType: NSWindow.BackingStoreType,
-    defer flag: Bool
-  ) {
-    super.init(
-      contentRect: contentRect, styleMask: style, backing: backingStoreType, defer: flag)
-    acceptsMouseMovedEvents = true
-  }
 
   /// 主窓の大きさとスタイルで作る。
   convenience init() {
@@ -146,12 +131,5 @@ class OrbeWindow: NSWindow {
       return
     }
     super.sendEvent(event)
-    switch event.type {
-    case .mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate, .leftMouseDragged,
-      .rightMouseDown:
-      onDidSendPointerEvent?(event)
-    default:
-      break
-    }
   }
 }

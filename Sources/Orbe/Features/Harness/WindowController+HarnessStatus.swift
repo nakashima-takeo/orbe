@@ -42,13 +42,12 @@ extension WindowController {
     }
     body.hostView.streamModel = streamModel
 
-    let hostingView = HarnessHostingView(
+    let hostingView = NSHostingView(
       rootView: HarnessTabScreenView(model: streamModel)
         .environment(\.chromeTranslucency, chromeTranslucency)
         .environment(\.localization, localization)
         .environment(\.chromeFontResolver, fontResolver)
     )
-    hostingView.linkHoverController = body.hostView.linkHoverController
     body.hostView.setContent(hostingView)
   }
 
@@ -116,13 +115,6 @@ extension WindowController {
         else { return }
         host.focus(in: self.window)
       }
-    }
-    window.onDidSendPointerEvent = { [weak self] event in
-      guard let self,
-        case .tab(let tab) = self.presentation,
-        let host = tab.harnessBody?.hostView
-      else { return }
-      host.handleDidSendPointerEvent(event)
     }
   }
 

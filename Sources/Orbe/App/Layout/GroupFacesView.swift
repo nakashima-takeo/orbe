@@ -135,9 +135,6 @@ final class GroupFacesView: NSView {
     guard !face.isSame(as: shownFace), tabFaces.contains(where: { $0.isSame(as: face) }) else {
       return
     }
-    if case .harness(let host) = shownFace {
-      host.clearHoveredLink()
-    }
     shownFace?.view.isHidden = true
     shownFace = face
     face.view.isHidden = false
@@ -158,14 +155,11 @@ final class GroupFacesView: NSView {
     }
   }
 
-  /// 配下の全タブ面とエディター面のリンクホバープレビューを一括消去する。
+  /// 配下の端末面とエディター面のリンクホバープレビューを一括消去する。
   func clearAllHoveredLinks() {
     for face in tabFaces {
-      switch face {
-      case .terminal(let terminal):
+      if case .terminal(let terminal) = face {
         terminal.surfaceView.clearHoveredLink()
-      case .harness(let host):
-        host.clearHoveredLink()
       }
     }
     editor.clearHoveredLink()
@@ -206,15 +200,8 @@ final class GroupFacesView: NSView {
   /// 器か祖先が隠れている・動きを減らす設定なら即時。動きの途中で反転したら、今見えている濃さから逆へ続ける。
   func show(_ next: Mode, animated: Bool) {
     guard next != mode else { return }
-    if next != .tab {
-      switch shownFace {
-      case .terminal(let terminal):
-        terminal.surfaceView.clearHoveredLink()
-      case .harness(let host):
-        host.clearHoveredLink()
-      case nil:
-        break
-      }
+    if next != .tab, case .terminal(let terminal) = shownFace {
+      terminal.surfaceView.clearHoveredLink()
     }
     let previous = mode
     if previous == .editor {

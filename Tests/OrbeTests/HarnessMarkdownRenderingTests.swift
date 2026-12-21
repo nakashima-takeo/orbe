@@ -274,18 +274,13 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     XCTAssertNotNil(c1Tail.chipId)
     XCTAssertEqual(c1Head.chipId, c1Tail.chipId, "分割された同一コードランは同じ chipId を持つ")
     XCTAssertNotEqual(c1Tail.chipId, c2Seg.chipId, "隣接コードランは独立 chipId を持つ")
-    XCTAssertNotNil(c1Tail.linkGroupId, "リンク内コードランにも下線・ホバー用 linkGroupId が付く")
-    XCTAssertEqual(
-      c1Head.linkGroupId, c1Tail.linkGroupId, "分割された同一リンク内コードランは同じ linkGroupId を持つ")
-    XCTAssertEqual(
-      c1Tail.linkGroupId, c2Seg.linkGroupId,
-      "同一 URL で連続するリンク内コードランは一体強調のため同じ linkGroupId を共有する")
+    XCTAssertNotNil(c1Tail.linkId, "リンク内コードランにも下線用 linkId が付く")
+    XCTAssertEqual(c1Head.linkId, c1Tail.linkId, "分割された同一リンク内コードランは同じ linkId を持つ")
+    XCTAssertNotEqual(c1Tail.linkId, c2Seg.linkId, "隣接リンク内コードランは独立 linkId を持つ")
     XCTAssertEqual(c1Tail.link, link, "リンク内コードでもクリック先 URL は維持する")
-    XCTAssertNil(c3Seg.linkGroupId, "リンク外のインラインコードには linkGroupId を付けない")
+    XCTAssertNil(c3Seg.linkId, "リンク外のインラインコードには下線用 linkId を付けない")
     let plainLinkSeg = try XCTUnwrap(edgeSegs.last)
-    XCTAssertNotNil(plainLinkSeg.linkGroupId, "通常リンクランには linkGroupId が付く")
-    XCTAssertNotEqual(
-      c1Tail.linkGroupId, plainLinkSeg.linkGroupId, "非リンクを挟んだ同一 URL は別 linkGroupId になる")
+    XCTAssertNotNil(plainLinkSeg.linkId, "通常リンクランには下線用 linkId が付く")
   }
 
   func makeHighlightStore(limit: Int = HarnessCodeHighlightStore.defaultCacheLimit)

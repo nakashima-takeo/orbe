@@ -5,7 +5,6 @@ extension HarnessStreamModel {
   /// 全状態を投影し直す。`recoveredUnsentFirstInput` は接続の失敗・中断で戻った未送信の初回入力で、
   /// 同じ投影の中で入力欄へ戻す（画面モードの切替と入力欄の内容を同一ターンで揃える）。
   func reloadAll(recoveredUnsentFirstInput: String? = nil) {
-    boundBody?.hostView.clearHoveredLink()
     let before = captureRuntimeSyncBefore()
     if let preview = previewSource {
       screenMode = preview.screenMode
@@ -197,7 +196,6 @@ extension HarnessStreamModel {
   }
 
   private func clearStreamContent() {
-    boundBody?.hostView.clearHoveredLink()
     inFlightFreshFirstInput = nil
     displayedSessionMeta = nil
     displayedItems = []

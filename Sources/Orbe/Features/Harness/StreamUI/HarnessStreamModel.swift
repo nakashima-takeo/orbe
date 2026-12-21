@@ -321,7 +321,6 @@ final class HarnessStreamModel {
   }
 
   private func applyDisplayedSessionSwitch(to normalized: String?) {
-    boundBody?.hostView.clearHoveredLink()
     evacuateOtherInStream()
     let previousId = activeDisplayedSessionId
     sessionStates[previousId]?.scrollRequest = nil

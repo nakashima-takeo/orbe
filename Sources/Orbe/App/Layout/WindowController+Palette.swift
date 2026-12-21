@@ -231,7 +231,7 @@ extension WindowController {
     }
   }
 
-  /// アクティブウィンドウに載っている全面（端末・ハーネス・エディター）のリンクホバープレビューを消去する。
+  /// アクティブウィンドウに載っている端末面とエディター面のリンクホバープレビューを消去する。
   func clearAllHoveredLinks() {
     for case let faces as GroupFacesView in model.content.subviews {
       faces.clearAllHoveredLinks()

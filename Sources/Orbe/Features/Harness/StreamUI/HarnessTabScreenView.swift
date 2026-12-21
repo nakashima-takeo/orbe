@@ -9,11 +9,6 @@ struct HarnessTabScreenView: View {
 
   @Environment(\.chromeTranslucency) private var translucency
   @Environment(\.localization) private var localization
-  @Environment(\.harnessLinkHoverController) private var envLinkHoverController
-
-  private var linkHoverController: HarnessLinkHoverController? {
-    envLinkHoverController ?? model.boundBody?.hostView.linkHoverController
-  }
 
   var body: some View {
     Group {
@@ -29,12 +24,8 @@ struct HarnessTabScreenView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .environment(\.harnessDisplayNow, model.previewNow)
-    .environment(\.harnessLinkHoverController, linkHoverController)
     .background(translucency.baseFill)
     .coordinateSpace(.harnessScreen)
-    .onChange(of: model.composer.isSlashPopupOpen) { _, isOpen in
-      if isOpen { linkHoverController?.clear() }
-    }
   }
 
   private var composeScreen: some View {

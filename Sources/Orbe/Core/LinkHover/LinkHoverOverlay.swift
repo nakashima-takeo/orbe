@@ -9,7 +9,7 @@ import SwiftUI
   var maxWidth: CGFloat = 0
 }
 
-/// 3 面共通のリンクホバー URL プレビューを載せる全面非対話オーバーレイ（非 flipped 座標系）。
+/// 端末・エディター共通のリンクホバー URL プレビューを載せる全面非対話オーバーレイ（非 flipped 座標系）。
 /// AppKit 側で `hitTest` を `nil` に遮断し、内部 `NSVisualEffectView` によるポインタ・クリック干渉を構造的に防ぐ。
 /// 外部入力は窓座標（`windowPoint`）に統一し、`recomputeLayout` のたびに最新のローカル座標・幅・トースト重複を導出する。
 @MainActor final class LinkHoverOverlay: NSView {
