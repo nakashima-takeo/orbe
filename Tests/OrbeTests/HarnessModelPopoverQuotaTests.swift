@@ -32,7 +32,7 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
     scene.provider.outcomes.set([.codex: .failed("応答がありません。")])
 
     XCTAssertEqual(section(palette.content, .codex)?.headerFetchAction, .fetch)
-    XCTAssertNil(row(palette, "codex/fetch"), "独立した取得行は存在しない")
+    XCTAssertEqual(section(palette.content, .codex)?.rows.map(\.id), ["codex/default"])
     palette.fetchModels(for: .codex, force: false)
     pumpMain(until: { scene.probeStore.status(for: .codex) == .fetching })
     palette.sync()

@@ -12,8 +12,11 @@ import XCTest
 extension HarnessPalettesTests {
   /// 未キャッシュ CLI は、モデル未指定なら既定行を現在とし、指定モデルなら指定行を現在として既定行は選び直せる。
   func testDraftUncachedCLIMarksDefaultOrSpecifiedCurrentRow() throws {
+    let loc = LocalizationStore(language: .ja)
     let unspecified = draftStub(kind: .agy, model: nil).makePalette()
     let defaultRow = try XCTUnwrap(row(unspecified, "agy/default"))
+    XCTAssertEqual(defaultRow.label, loc.string(.harnessModelPopoverDefaultModel))
+    XCTAssertEqual(defaultRow.trailing, loc.string(.harnessModelPopoverUncached))
     XCTAssertTrue(defaultRow.isCurrent, "モデル未指定のドラフトは既定行を現在とする")
     XCTAssertEqual(defaultRow.action, .closeCurrent)
     XCTAssertNil(row(unspecified, "agy/current"), "モデル未指定では指定行を出さない")

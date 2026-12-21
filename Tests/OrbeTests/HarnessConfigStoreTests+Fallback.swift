@@ -9,8 +9,8 @@ import XCTest
 /// 継承の区別、直近選択の 2 表の整合——を守る。
 ///
 /// 壊れると何が起きるか。更新後の初回起動でリポジトリ信頼やローカル指示が消える。WS の「フォールバックなし」の
-/// 上書きがグローバル継承に化ける。削除した workspace の優先順が DB に残り続ける。溝切替で別 CLI のモデル記憶が
-/// 消え、戻したときに直近のモデルが復元されない。
+/// 上書きがグローバル継承に化ける。削除した workspace の優先順が DB に残り続ける。別 CLI の選択で他 CLI のモデル記憶が
+/// 消え、その CLI へ戻ったときに直近のモデルが復元されない。
 extension HarnessConfigStoreTests {
   private static let opus = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
   private static let gpt = HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")

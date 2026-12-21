@@ -159,7 +159,7 @@ extension DesignSceneFixtures {
       environment: harnessDraftEnvironment(available: available))
   }
 
-  /// 0 ターン目ドラフト画面（中央の見出し・カード・Usage フッター帯・3 CLI 溝切替）。
+  /// 0 ターン目ドラフト画面（中央の見出し・カード・Usage フッター帯）。
   static func harnessDraftModel(
     kind: HarnessAgentKind? = .claude,
     available: Set<HarnessAgentKind> = Set(HarnessAgentKind.allCases),
@@ -174,7 +174,7 @@ extension DesignSceneFixtures {
       actions: actions)
   }
 
-  /// 未導入の CLI を選択中の 0 ターン目ドラフト（溝切替の下に 1 行案内）。
+  /// 未導入の CLI を選択中の 0 ターン目ドラフト（フッター帯の下に 1 行案内）。
   static func harnessDraftUninstalledCLIModel(_ kind: HarnessAgentKind = .codex)
     -> HarnessStreamModel
   {
