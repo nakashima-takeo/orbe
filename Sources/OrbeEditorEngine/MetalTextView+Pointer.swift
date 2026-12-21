@@ -53,9 +53,15 @@ extension MetalTextView {
     guard let place else { return }
     place.inputScope {
       place.pointerScope {
-        let hit = ownedHit(at: event.locationInWindow)
-        trackPointer(at: event.locationInWindow, hit: hit, flags: event.modifierFlags)
-        syncHoveredLink(at: event.locationInWindow, hit: hit, flags: event.modifierFlags)
+        let isSyntheticCursorUpdate = event.type == .cursorUpdate
+        let windowPoint =
+          isSyntheticCursorUpdate
+          ? (window?.mouseLocationOutsideOfEventStream ?? event.locationInWindow)
+          : event.locationInWindow
+        let flags = isSyntheticCursorUpdate ? currentModifierFlags() : event.modifierFlags
+        let hit = ownedHit(at: windowPoint)
+        trackPointer(at: windowPoint, hit: hit, flags: flags)
+        syncHoveredLink(at: windowPoint, hit: hit, flags: flags)
         place.notePointerTargets()
       }
     }
@@ -79,9 +85,15 @@ extension MetalTextView {
     guard let place else { return }
     place.inputScope {
       place.pointerScope {
+        let flags =
+          event.type == .mouseEntered
+            && event.modifierFlags.isDisjoint(with: .deviceIndependentFlagsMask)
+          ? currentModifierFlags() : event.modifierFlags
         let hit = ownedHit(at: event.locationInWindow)
-        hover(at: event.locationInWindow, hit: hit)
-        syncHoveredLink(at: event.locationInWindow, hit: hit, flags: event.modifierFlags)
+        let inside = trackPointer(at: event.locationInWindow, hit: hit, flags: flags)
+        let effectiveHit = inside ? hit : nil
+        hover(at: event.locationInWindow, hit: effectiveHit)
+        syncHoveredLink(at: event.locationInWindow, hit: effectiveHit, flags: flags)
         place.notePointerTargets()
       }
     }
@@ -106,7 +118,7 @@ extension MetalTextView {
     guard let place, !place.isRefreshingPointer, let window else { return }
     place.pointerScope(shown: shown) {
       let windowPoint = window.mouseLocationOutsideOfEventStream
-      let flags = NSEvent.modifierFlags
+      let flags = currentModifierFlags()
       let hit = window.isKeyWindow ? ownedHit(at: windowPoint) : nil
       let inside =
         window.isKeyWindow && trackPointer(at: windowPoint, hit: hit, flags: flags)

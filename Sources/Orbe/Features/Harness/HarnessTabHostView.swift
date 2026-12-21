@@ -75,7 +75,11 @@ final class HarnessTabHostView: NSView {
   }
 
   override func cursorUpdate(with event: NSEvent) {
-    linkHoverController.handlePointerMove(at: event.locationInWindow)
+    let windowPoint =
+      event.type == .cursorUpdate
+      ? (window?.mouseLocationOutsideOfEventStream ?? event.locationInWindow)
+      : event.locationInWindow
+    linkHoverController.handlePointerMove(at: windowPoint)
   }
 
   override func mouseExited(with event: NSEvent) {

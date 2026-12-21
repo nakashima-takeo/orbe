@@ -31,7 +31,7 @@ extension SurfaceView {
     let overlay = ensureLinkHoverOverlay()
     overlay.updateTopTrailingReserved(linkHoverTopTrailingReserved)
     overlay.update(url: url, windowPoint: windowPoint)
-    overlay.isHidden = false
+    if overlay.isHidden { overlay.isHidden = false }
   }
 
   /// 現在のホバープレビューを即座に消し、世代を進めて保留中の古い非同期通知を無効化する。
@@ -64,7 +64,7 @@ extension SurfaceView {
 
   private func hideHoveredLink() {
     linkHover?.clear()
-    linkHover?.isHidden = true
+    if let overlay = linkHover, !overlay.isHidden { overlay.isHidden = true }
   }
 
   private func ensureLinkHoverOverlay() -> LinkHoverOverlay {

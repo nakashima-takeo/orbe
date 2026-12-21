@@ -310,12 +310,12 @@ extension HarnessTabHostView {
       overlay.frame = viewportRect
     }
     overlay.update(url: url, windowPoint: windowPoint)
-    overlay.isHidden = false
+    if overlay.isHidden { overlay.isHidden = false }
   }
 
   func hideLinkHoverOverlay() {
     linkHover?.clear()
-    linkHover?.isHidden = true
+    if let overlay = linkHover, !overlay.isHidden { overlay.isHidden = true }
   }
 
   private func ensureLinkHoverOverlay() -> LinkHoverOverlay {

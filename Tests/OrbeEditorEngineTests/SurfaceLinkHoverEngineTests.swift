@@ -119,6 +119,45 @@ final class SurfaceLinkHoverEngineTests: EngineTestCase {
     try assertZoneLinkClears(at: commentLinkWin, view: view, host: host, window: window)
   }
 
+  /// AppKit 合成の `.cursorUpdate`（座標 `(0, 0)`・修飾キー空）や修飾キー空の `.mouseEntered` が届いても、
+  /// 現在のポインタ位置と修飾キー状態を参照して `⌘` ホバーの下線・プレビューがちらつかず維持・解除される。
+  func testSyntheticCursorUpdateAndMouseEnteredPreserveCommandHoverState() throws {
+    let rawURL = "https://example.com/cursor-update-stable"
+    let host = RecordingHost()
+    let fx = makeCodeDocument(text: "see \(rawURL) here\n", host: host)
+    let (surface, stack, window) = (fx.surface, fx.stack, fx.window)
+    let view = stack.place.view
+    let urlPoint = try XCTUnwrap(findURLPoint(in: surface, rawURL: rawURL))
+    let windowPoint = view.convert(urlPoint, to: nil)
+    window.pointer = windowPoint
+
+    var liveFlags: NSEvent.ModifierFlags = [.command]
+    view.currentModifierFlags = { liveFlags }
+
+    // 1. ⌘ ホバー成立中に AppKit 合成 .cursorUpdate（location: .zero, flags: []）が届いても維持される。
+    view.mouseMoved(
+      with: try makeMouseEvent(.mouseMoved, at: windowPoint, flags: [.command], in: window))
+    XCTAssertNotNil(surface.linkPointer)
+    XCTAssertEqual(host.latestHoveredLink, rawURL)
+
+    let syntheticCursorUpdate = try makeEnterExitEvent(.cursorUpdate, at: .zero, in: window)
+    view.cursorUpdate(with: syntheticCursorUpdate)
+    XCTAssertNotNil(surface.linkPointer, "合成 .cursorUpdate でも ⌘ 押下中は下線を維持する")
+    XCTAssertEqual(host.latestHoveredLink, rawURL, "合成 .cursorUpdate でも ⌘ 押下中はプレビューを維持する")
+
+    // 2. ⌘ が離れている状態で合成 .cursorUpdate が届けば下線・プレビューともに消去される。
+    liveFlags = []
+    view.cursorUpdate(with: syntheticCursorUpdate)
+    XCTAssertNil(surface.linkPointer, "⌘ 非押下時の合成 .cursorUpdate では下線を消去する")
+    XCTAssertNil(host.latestHoveredLink, "⌘ 非押下時の合成 .cursorUpdate ではプレビューを消去する")
+
+    // 3. ⌘ 押下中に修飾キー空の .mouseEntered が届いても下線とプレビューが揃う。
+    liveFlags = [.command]
+    view.mouseEntered(with: try makeEnterExitEvent(.mouseEntered, at: windowPoint, in: window))
+    XCTAssertNotNil(surface.linkPointer, "修飾キー空の .mouseEntered でも ⌘ 押下中は下線を付ける")
+    XCTAssertEqual(host.latestHoveredLink, rawURL, "修飾キー空の .mouseEntered でも ⌘ 押下中はプレビューを出す")
+  }
+
   // MARK: - Helpers
 
   private struct CodeFixture {
@@ -289,9 +328,15 @@ final class SurfaceLinkHoverEngineTests: EngineTestCase {
   }
 
   private func makeExitEvent(at windowPoint: NSPoint, in window: NSWindow) throws -> NSEvent {
+    try makeEnterExitEvent(.mouseExited, at: windowPoint, in: window)
+  }
+
+  private func makeEnterExitEvent(
+    _ type: NSEvent.EventType, at windowPoint: NSPoint, in window: NSWindow
+  ) throws -> NSEvent {
     try XCTUnwrap(
       NSEvent.enterExitEvent(
-        with: .mouseExited, location: windowPoint, modifierFlags: [], timestamp: 0,
+        with: type, location: windowPoint, modifierFlags: [], timestamp: 0,
         windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0,
         userData: nil))
   }

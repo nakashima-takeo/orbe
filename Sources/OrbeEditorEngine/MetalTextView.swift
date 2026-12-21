@@ -53,6 +53,8 @@ final class MetalTextView: TextSurfaceInputView {
   var hoveredLink: HoveredLinkState?
   weak var lastHoveredLinkHost: (any TextSurfaceHost)?
   var hasHoveredLink: Bool { hoveredLink != nil }
+  /// 現在の修飾キー状態（既定は `NSEvent.modifierFlags`）。テストは合成イベント検証用に差し替える。
+  var currentModifierFlags: () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags }
   /// 窓の hit-test を、焦点を取らない所の判定を省いて引いている最中（→ `frontmostView(at:)`）。
   private(set) var skipsFocuslessHit = false
   /// サービスに平文を送り・受けられると、アプリで 1 回だけ届け出た。

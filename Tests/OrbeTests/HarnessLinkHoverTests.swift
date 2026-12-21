@@ -190,6 +190,33 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     XCTAssertEqual(visibleHoverText(host), url.absoluteString, "再アタッチ後もリンクホバーが機能する")
   }
 
+  /// ホバー中に AppKit 合成の `.cursorUpdate`（座標 `(0, 0)`）が届いても、
+  /// ウィンドウの現在ポインタ位置を参照してリンクホバーを維持する。
+  func testSyntheticCursorUpdateUsesWindowPointerAndPreservesHover() throws {
+    let fx = try makeRenderedMarkdownHost()
+    let (window, host, controller) = (fx.window, fx.host, fx.controller)
+
+    window.pointer = fx.linkWindowPoint
+    host.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: fx.linkWindowPoint, in: window))
+    XCTAssertTrue(controller.isHoveringLink)
+    XCTAssertEqual(visibleHoverText(host), fx.url.absoluteString)
+
+    let syntheticCursorUpdate = try XCTUnwrap(
+      NSEvent.enterExitEvent(
+        with: .cursorUpdate, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0,
+        userData: nil))
+    host.cursorUpdate(with: syntheticCursorUpdate)
+    XCTAssertTrue(controller.isHoveringLink, "合成 .cursorUpdate でもウィンドウの現在ポインタでホバーを維持する")
+    XCTAssertEqual(visibleHoverText(host), fx.url.absoluteString)
+
+    // ポインタが非リンク文字へ移っていれば合成 .cursorUpdate でも解除される。
+    window.pointer = fx.plainWindowPoint
+    host.cursorUpdate(with: syntheticCursorUpdate)
+    XCTAssertFalse(controller.isHoveringLink)
+    XCTAssertNil(visibleHoverText(host))
+  }
+
   // MARK: - Fixture
 
   private struct RenderedFixture {
