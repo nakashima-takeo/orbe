@@ -148,6 +148,7 @@ extension HarnessTranscript {
       status: incoming.status ?? existing.status,
       content: incoming.content.flatMap { $0.isEmpty ? nil : $0 } ?? existing.content,
       rawInput: incoming.rawInput ?? existing.rawInput,
+      rawOutput: incoming.rawOutput ?? existing.rawOutput,
       meta: mergeDictionaries(existing.meta, incoming.meta)
     )
   }
@@ -198,6 +199,7 @@ extension HarnessTranscript {
       finishedToolTitles[id] = title
       mergedCalls.removeValue(forKey: id)
       appendEntry(.tool(entry), into: &effect)
+      effect.completedTools.append(CompletedTool(call: merged, entry: entry))
     } else {
       runningOrder.append(id)
       runningById[id] = entry
@@ -211,9 +213,10 @@ extension HarnessTranscript {
     guard let entry = runningById.removeValue(forKey: id) else { return }
     runningOrder.removeAll { $0 == id }
     finishedToolTitles[id] = entry.title
-    mergedCalls.removeValue(forKey: id)
+    let merged = mergedCalls.removeValue(forKey: id)
     runningToolEpochs.removeValue(forKey: id)
     appendEntry(.tool(entry), into: &effect)
+    if let merged { effect.completedTools.append(CompletedTool(call: merged, entry: entry)) }
     effect.pendingChanged = true
   }
 

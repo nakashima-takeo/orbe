@@ -75,10 +75,10 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   /// 0→1 到着時に自動着地が保留されたあと、マウント／オーバーレイ閉鎖までの間にテキスト選択が開始された場合、
-  /// または外部挿入で最小入力欄が開いた場合は、着地直前の第 2 ガードで自動着地が中止される。
-  func testDelayedAutoDockLandingSecondGuardAbortsOnSelectionOrExternalInsert() throws {
+  /// または問い合わせが解消した場合は、着地直前の第 2 ガードで自動着地が中止される。
+  func testDelayedAutoDockLandingSecondGuardAbortsOnSelectionOrResolution() throws {
     try verifyPendingDockMountSecondGuardAbortsOnSelection()
-    try verifyOverlayPendingSecondGuardAbortsOnExternalInsert()
+    try verifyOverlayPendingSecondGuardAbortsOnResolution()
   }
 
   /// 空かつ非変換の最小入力欄が開いている状態で確認カード側の各ボタン操作（`JSON` トグル・発生元遷移・
@@ -195,7 +195,7 @@ extension HarnessWindowFocusAndRoutingTests {
       "未マウント保留中にテキスト選択を開始したら、第 2 ガードで自動着地を中止し選択を保護する")
   }
 
-  private func verifyOverlayPendingSecondGuardAbortsOnExternalInsert() throws {
+  private func verifyOverlayPendingSecondGuardAbortsOnResolution() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
     let (wc, window, _, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
@@ -206,23 +206,21 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     _ = try awaitMountedComposer(stream: stream, window: window)
 
-    // オーバーレイ開中に 0→1 到着（保留）→ 待機中に外部挿入で最小入力欄を展開 → 閉鎖時は最小入力欄へ着地。
+    // オーバーレイ開中に 0→1 到着（保留）→ 待機中に問い合わせが解消 → 閉鎖時は自動着地を中止し入力欄へ着地。
     wc.showSettingsPalette()
     XCTAssertEqual(wc.model.overlay, .settingsPalette)
-    hub.submitHuman("!permission delayed-insert-abort")
+    hub.submitHuman("!permission delayed-resolve-abort")
     let second = try Support.waitForPermission(
-      in: hub, title: "delayed-insert-abort", sessionId: "s1")
+      in: hub, title: "delayed-resolve-abort", sessionId: "s1")
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
-    XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/plan "))
+    try hub.answer(inquiryId: second.id, with: .permission(optionId: "allow"))
+    pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
     wc.dismissPalette()
     let composer = try awaitComposerLanding(
       stream: stream, window: window,
-      "オーバーレイ保留中に外部挿入で最小入力欄が開いたら、第 2 ガードで自動着地を中止し入力欄へ着地する")
-    XCTAssertEqual(stream.composer.draft, "/plan ")
+      "オーバーレイ保留中に問い合わせが解消したら、第 2 ガードで自動着地を中止し入力欄へ着地する")
     XCTAssertTrue(stream.showsComposerInput)
     XCTAssertTrue(window.firstResponder === composer)
-    try hub.answer(inquiryId: second.id, with: .permission(optionId: "allow"))
-    pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
   }
 
   private func verifyAccessibleSelectionCtrlC(
@@ -355,7 +353,7 @@ extension HarnessWindowFocusAndRoutingTests {
     stream: HarnessStreamModel,
     window: OrbeWindowFake
   ) throws {
-    stream.insertIntoComposer("seed")
+    expandMinimalComposerDuringInquiry("seed", stream: stream)
     let composer = try awaitComposerLanding(
       stream: stream, window: window, "検証用の最小入力欄を展開して着地する")
     stream.composer.updateDraftFromUser(text)

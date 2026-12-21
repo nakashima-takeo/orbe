@@ -279,7 +279,7 @@ extension HarnessStreamWorkGroupTests {
           model: "gpt-5.4-codex", state: .done),
       ],
       activeGroups: [],
-      markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
+      markdownBlocks: { HarnessMarkdown.blocks($0) },
       diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) }
     )
   }
@@ -292,7 +292,7 @@ extension HarnessStreamWorkGroupTests {
     _ entries: [HarnessPendingEntry]
   ) -> HarnessStreamEntryMapper.PendingProjection {
     HarnessStreamEntryMapper.mapPending(
-      entries, markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) })
+      entries, markdownBlocks: { HarnessMarkdown.blocks($0) })
   }
 
   func human(_ text: String) -> HarnessEntry {
@@ -315,8 +315,7 @@ extension HarnessStreamWorkGroupTests {
   func connected(resumed: Bool) -> HarnessConnectedEntry {
     HarnessConnectedEntry(
       resumed: resumed, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
-      systemPromptDelivery: .standard, tools: [], allowedSkills: nil, allowedRoles: nil,
-      model: "claude-opus-4-6")
+      systemPromptDelivery: .standard, tools: [], model: "claude-opus-4-6")
   }
 
   func agentStarted(

@@ -26,7 +26,7 @@ extension HarnessStreamStateAndMappingTests {
       isRootSession: isRoot,
       sessionsById: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) }),
       activeGroups: activeGroups,
-      markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
+      markdownBlocks: { HarnessMarkdown.blocks($0) },
       diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) }
     )
   }

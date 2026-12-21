@@ -3,13 +3,13 @@ import Foundation
 /// `HarnessStreamModel` の写像コンテキスト。確定側はセッション内再利用表と有界キャッシュ、進行中側は単一スロットを使い分ける。
 extension HarnessStreamModel {
   final class CommittedReuseCollector {
-    let previousMarkdown: [String: [PrCommentBlock]]
+    let previousMarkdown: [String: [HarnessMarkdownBlock]]
     let previousDiff: [HarnessDiffCacheKey: HarnessDiffResult]
-    var nextMarkdown: [String: [PrCommentBlock]] = [:]
+    var nextMarkdown: [String: [HarnessMarkdownBlock]] = [:]
     var nextDiff: [HarnessDiffCacheKey: HarnessDiffResult] = [:]
 
     init(
-      previousMarkdown: [String: [PrCommentBlock]],
+      previousMarkdown: [String: [HarnessMarkdownBlock]],
       previousDiff: [HarnessDiffCacheKey: HarnessDiffResult]
     ) {
       self.previousMarkdown = previousMarkdown
@@ -34,7 +34,7 @@ extension HarnessStreamModel {
           return reused
         }
         let blocks = self.committedMarkdownCache.value(for: text) {
-          PrCommentMarkdown.blocks(text, style: .harnessStream)
+          HarnessMarkdown.blocks(text)
         }
         collector.nextMarkdown[text] = blocks
         return blocks
@@ -61,11 +61,11 @@ extension HarnessStreamModel {
     )
   }
 
-  func pendingMarkdownBlocks(for text: String) -> [PrCommentBlock] {
+  func pendingMarkdownBlocks(for text: String) -> [HarnessMarkdownBlock] {
     if let slot = pendingMarkdownSlot, slot.text == text {
       return slot.blocks
     }
-    let blocks = PrCommentMarkdown.blocks(text, style: .harnessStream)
+    let blocks = HarnessMarkdown.blocks(text)
     pendingMarkdownSlot = (text: text, blocks: blocks)
     return blocks
   }

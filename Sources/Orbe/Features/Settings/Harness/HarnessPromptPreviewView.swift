@@ -9,7 +9,7 @@ struct HarnessPromptPreviewView: View {
     VStack(alignment: .leading, spacing: Theme.Space.beat) {
       topControlRow
       statusBanners
-      layerSummaryCard
+      HarnessPromptPreviewSummaryCard(model: model)
       promptBodyCard
     }
     .padding(.horizontal, Theme.Space.bar)
@@ -105,140 +105,6 @@ struct HarnessPromptPreviewView: View {
       HarnessSettingsBanner(
         style: .warning, message: l10n.string(.settingsHarnessPreviewDbUnavailable))
     }
-  }
-
-  private var layerSummaryCard: some View {
-    VStack(alignment: .leading, spacing: Theme.Space.note) {
-      Text(l10n.string(.settingsHarnessPreviewSummaryTitle))
-        .font(Font.theme.meta)
-        .foregroundStyle(Color.theme.textMuted)
-
-      Grid(
-        alignment: .leadingFirstTextBaseline,
-        horizontalSpacing: Theme.Space.beat, verticalSpacing: Theme.Space.tick
-      ) {
-        summaryRow(
-          label: l10n.string(.settingsHarnessPreviewLayerGlobal),
-          value: globalInstructionStatus)
-        summaryRow(
-          label: l10n.string(.settingsHarnessPreviewLayerShared),
-          value: sharedInstructionsSummary)
-        summaryRow(
-          label: l10n.string(.settingsHarnessPreviewLayerRepo),
-          value: repositoryInstructionStatus)
-        summaryRow(
-          label: l10n.string(.settingsHarnessPreviewLayerWorkspace),
-          value: workspaceInstructionStatus)
-      }
-
-      Rectangle()
-        .fill(Color.theme.surface1)
-        .frame(height: Theme.Stroke.hairline)
-        .padding(.vertical, Theme.Space.hair)
-
-      catalogSummaryLine
-    }
-    .padding(.vertical, Theme.Space.beat)
-    .padding(.horizontal, Theme.Space.beat)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Color.theme.bgSunken))
-    .overlay(
-      RoundedRectangle(cornerRadius: Theme.Radius.md)
-        .strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline))
-  }
-
-  private func summaryRow(label: String, value: String) -> some View {
-    GridRow {
-      Text(label)
-        .font(Font.theme.meta)
-        .foregroundStyle(Color.theme.textMuted)
-      Text(value)
-        .font(Font.theme.codeSmall)
-        .foregroundStyle(Color.theme.textSecondary)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-  }
-
-  private var globalInstructionStatus: String {
-    if let count = model.instructionCharCount(for: .globalInstruction) {
-      return appliedCharLabel(count)
-    }
-    return l10n.string(.settingsHarnessPreviewUnset)
-  }
-
-  private var repositoryInstructionStatus: String {
-    if let count = model.instructionCharCount(for: .repositoryInstruction) {
-      return appliedCharLabel(count)
-    }
-    guard let target = model.preview.repositoryTarget else {
-      return l10n.string(.settingsHarnessPreviewUnresolved)
-    }
-    if target.gitCommonDir == nil {
-      return l10n.string(.settingsHarnessPreviewNonGit)
-    }
-    return l10n.string(.settingsHarnessPreviewUnset)
-  }
-
-  private var workspaceInstructionStatus: String {
-    if let count = model.instructionCharCount(for: .workspaceInstruction) {
-      return appliedCharLabel(count)
-    }
-    return l10n.string(.settingsHarnessPreviewUnset)
-  }
-
-  private var sharedInstructionsSummary: String {
-    model.preview.sharedInstructions.entries.map { entry in
-      "\(entry.file.rawValue): \(sharedEntryStatus(entry))"
-    }
-    .joined(separator: " / ")
-  }
-
-  private func sharedEntryStatus(_ entry: HarnessCLISharedInstructionEntry) -> String {
-    if let content = entry.includedContent {
-      return appliedCharLabel(content.count)
-    }
-    if entry.policy.mode == .cliNative {
-      return l10n.string(.settingsHarnessSharedModeCliNative)
-    }
-    switch entry.status {
-    case .loaded(_, _, .trusted, _):
-      return l10n.string(.settingsHarnessPreviewSharedEmpty)
-    case .loaded(_, _, .untrusted, _):
-      return l10n.string(.settingsHarnessPreviewSharedUntrusted)
-    case .invalid:
-      return l10n.string(.settingsHarnessPreviewSharedInvalid)
-    case .absent:
-      return l10n.string(.settingsHarnessPreviewSharedAbsent)
-    case .repositoryUnresolved:
-      return l10n.string(.settingsHarnessPreviewUnresolved)
-    case .skippedCliNative:
-      return l10n.string(.settingsHarnessSharedModeCliNative)
-    }
-  }
-
-  private func appliedCharLabel(_ count: Int) -> String {
-    l10n.plural(
-      count, one: .settingsHarnessPreviewAppliedOne, other: .settingsHarnessPreviewAppliedOther)
-  }
-
-  private var catalogSummaryLine: some View {
-    let base = l10n.format(
-      .settingsHarnessPreviewCatalogSummary,
-      model.preview.skillCount, model.preview.roleCount)
-    let text: String =
-      if case .role = model.selectedTarget {
-        base + " · "
-          + l10n.string(
-            model.hasAppliedRoleBody
-              ? .settingsHarnessPreviewRoleBodyApplied
-              : .settingsHarnessPreviewRoleBodyMissing)
-      } else {
-        base
-      }
-    return Text(text)
-      .font(Font.theme.meta)
-      .foregroundStyle(Color.theme.textMuted)
   }
 
   private var promptBodyCard: some View {

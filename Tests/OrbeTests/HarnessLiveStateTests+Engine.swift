@@ -17,7 +17,7 @@ extension HarnessLiveStateTests {
     provider.registerRole(
       HarnessRoleDefinition(
         identity: HarnessRoleIdentity(name: "worker", source: .user),
-        prompt: "work", allowedSkills: [], allowedRoles: []))
+        instructions: "work"))
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
     Support.assignRoles(registry, ["worker": Support.fake(.codex)])
@@ -73,7 +73,7 @@ extension HarnessLiveStateTests {
     provider.registerRole(
       HarnessRoleDefinition(
         identity: HarnessRoleIdentity(name: "worker", source: .user),
-        prompt: "work", allowedSkills: [], allowedRoles: []))
+        instructions: "work"))
 
     let registry = HarnessHubRegistry()
     defer {

@@ -66,7 +66,7 @@ extension HarnessStreamModel {
     _ child: HarnessStreamSessionSummary,
     isViewingChild: Bool
   ) -> HarnessDisplayText {
-    let role = child.role.map { HarnessTextSanitizer.sanitizeTitle($0, limit: 80) }
+    let role = child.role.map { HarnessTextSanitizer.sanitizeTitle($0) }
     switch (isViewingChild, role) {
     case (true, let role?):
       return .formatStrings(.harnessBannerRecoveryWaitSelfRole, [child.id, role])

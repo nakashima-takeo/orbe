@@ -23,6 +23,12 @@ enum HarnessMessages {
     )
   }
 
+  /// `humanSkill` が要約に残したスキル名。
+  static func skillName(ofHumanSkill delivery: HarnessDelivery) -> String? {
+    guard delivery.kind == .skill, delivery.summary.hasPrefix("/") else { return nil }
+    return String(delivery.summary.dropFirst())
+  }
+
   static func skillToolResult(skill: HarnessSkillDefinition, args: String?) -> String {
     formatSkillBody(skill: skill, args: args, tailHeading: "引数")
   }

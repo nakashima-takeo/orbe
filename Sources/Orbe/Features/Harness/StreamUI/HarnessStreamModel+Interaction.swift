@@ -1,10 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// ハーネス画面のフォーカス操作・確認待ち中の予約入力展開・送信・会話中断＆回収復元・`u11` 入力挿入。
+/// ハーネス画面のフォーカス操作・確認待ち中の予約入力展開・送信・会話中断＆回収復元。
 extension HarnessStreamModel {
-  var canAcceptComposerInsertion: Bool { canCompose }
-
   func bindFocusCoordinator() {
     focusCoordinator.onActiveFocusChange = { [weak self] previous, next in
       guard let self else { return }
@@ -22,10 +20,10 @@ extension HarnessStreamModel {
       }
     }
   }
-
   func cancelBackgroundWork() {
     composer.cancelBackgroundWork()
     turnSpine.cancelBackgroundWork()
+    codeHighlightStore.cancelAll()
   }
 
   func resolvedCwdPath() -> String {
@@ -329,16 +327,5 @@ extension HarnessStreamModel {
     } catch {
       return error.localizedDescription
     }
-  }
-
-  /// `u11` スキル詳細の「入力欄へ挿入」から呼ばれる公開挿入口。
-  func insertIntoComposer(_ text: String) {
-    guard canAcceptComposerInsertion else { return }
-    if hasActiveInquiry {
-      updateComposerExpandedDuringInquiry(true)
-    }
-    focusCoordinator.composerTextView?.confirmComposition()
-    composer.insertPrefix(text)
-    focusCoordinator.requestComposerFocus(in: boundBody?.hostView)
   }
 }

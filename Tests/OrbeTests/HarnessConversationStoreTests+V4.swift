@@ -4,10 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話 DB v4 の契約（v3 からの無損失な作り直し・役割なしの子・自動引き継ぎの無効化の保存）を守る。
+/// 会話 DB v4 の契約（v3 からの無損失な作り直し・役割なしの子・自動引き継ぎの無効化の保存・過去エントリの読み込み）を守る。
 ///
 /// 壊れると何が起きるか: 既存会話 DB が退避されて履歴を失う、作り直した `sessions` の自己参照外部キーが消えた表を
-/// 指したまま残り子の保存が壊れる、明示指定で起動した子が再開後に自動で引き継がれる。
+/// 指したまま残り子の保存が壊れる、明示指定で起動した子が再開後に自動で引き継がれる、過去の会話を開けなくなる。
 extension HarnessConversationStoreTests {
   /// v3 の会話 DB を開くと退避せず v4 へ移行し、会話・セッション・エントリをそのまま復元する。作り直した
   /// `sessions` の自己参照外部キーは `sessions` を指し、移行後も子を保存できる。
@@ -173,5 +173,52 @@ extension HarnessConversationStoreTests {
     ] {
       XCTAssertThrowsError(try decoder.decode(HarnessEntry.self, from: Data(halfRole.utf8)))
     }
+  }
+
+  /// 過去の会話記録にある接続エントリの許可リスト（`allowedSkills`・`allowedRoles`）と拒否理由
+  /// `role-skill-unavailable` を読み込みで失敗させず、許可リストは捨て、拒否理由はスキル利用不可として読む。
+  func testLegacyConnectedAllowListsAndRoleSkillRejectReasonDecode() throws {
+    let connected = HarnessEntry.connected(
+      .init(
+        resumed: false, agent: "fake", version: "0.1", role: "worker", roleSource: .user,
+        systemPromptDelivery: .standard, tools: ["Skill", "Agent"], model: "fake-small"))
+    let rejected = HarnessEntry.toolRejected(
+      tool: "Agent", error: "不可", reason: .skillUnavailable)
+    let id = UUID().uuidString
+    do {
+      let store = openStore()
+      _ = seedConversation(in: store, id: id, entries: [connected, rejected])
+      store.close()
+    }
+
+    do {
+      let raw = try rawDatabase()
+      let payloads = try raw.select(
+        "SELECT seq, payload_json FROM entries WHERE conversation_id = ? ORDER BY seq ASC",
+        [.text(id)]
+      ) { (Int($0.int64(at: 0)), $0.text(at: 1) ?? "") }
+      XCTAssertEqual(payloads.count, 2)
+      let legacyPatches: [[String: Any]] = [
+        ["allowedSkills": ["s"], "allowedRoles": ["r"]],
+        ["reason": "role-skill-unavailable"],
+      ]
+      for ((seq, json), patch) in zip(payloads, legacyPatches) {
+        var object = try XCTUnwrap(
+          try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        object.merge(patch) { _, legacy in legacy }
+        let legacy = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        try raw.run(
+          "UPDATE entries SET payload_json = ? WHERE conversation_id = ? AND seq = ?",
+          [
+            .text(try XCTUnwrap(String(bytes: legacy, encoding: .utf8))), .text(id),
+            .integer(Int64(seq)),
+          ])
+      }
+    }
+
+    let reopened = openStore()
+    defer { reopened.close() }
+    XCTAssertEqual(
+      try reopened.loadConversation(id: id).sessions.first?.entries, [connected, rejected])
   }
 }

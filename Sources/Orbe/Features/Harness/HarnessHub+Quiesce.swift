@@ -6,6 +6,7 @@ extension HarnessHub {
   func interrupt() -> [HarnessDelivery] {
     guard !closing else { return [] }
     setUnreadCompletion(false)
+    cancelPermissionHooks()
     var interruptedIds = Set<String>()
     var recoveredHumans: [HarnessDelivery] = []
     var removedInquiries = false
@@ -38,6 +39,7 @@ extension HarnessHub {
     closing = true
     setUnreadCompletion(false)
     isBatchingDB = true
+    cancelPermissionHooks()
     resumeApprovalPolicySwitchWaiters()
 
     let inTurnIds = cancelAndCloseTurnsForExit().union(releaseRecoveryWaits(in: sessionList))
@@ -103,6 +105,7 @@ extension HarnessHub {
 
   func triggerFatalShutdown(message: String) {
     guard !closing else { return }
+    emitSessionEndIfNeeded(reason: .fatalExit)
     prepareShutdown()
     let task = startShutdownTask()
     onFatalShutdownStarted?(task)
@@ -117,6 +120,7 @@ extension HarnessHub {
     let descendantIds = Set(descendants.map(\.id))
     let subtreeIds = descendantIds.union([root.id])
 
+    cancelPermissionHooks { subtreeIds.contains($0) }
     let removedInquiries = inquiryQueue.close(forSessions: subtreeIds)
     var interruptedIds = cancelActiveTurns(in: descendants, cause: .interrupt)
     for session in [root] + descendants { session.cancelInFlightHandoff() }

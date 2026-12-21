@@ -52,7 +52,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "slow", source: .user), prompt: "s"))
+        identity: .init(name: "slow", source: .user), instructions: "s"))
 
     let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 0.2, exitWaitGrace: 1)
     let hub = try openHub(
@@ -113,7 +113,7 @@ extension HarnessEngineTests {
         gateConnectEnteredPath: connIn, gateConnectReleasePath: connGo))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "w", source: .user), prompt: "w"))
+    provider.registerRole(.init(identity: .init(name: "w", source: .user), instructions: "w"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -198,8 +198,8 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "good", source: .user), prompt: "g"))
-    provider.registerRole(.init(identity: .init(name: "bad", source: .user), prompt: "b"))
+        identity: .init(name: "good", source: .user), instructions: "g"))
+    provider.registerRole(.init(identity: .init(name: "bad", source: .user), instructions: "b"))
 
     var fatalReason: String?
     let hub = try openHub(
@@ -260,7 +260,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "agy-def", source: .user), prompt: "a")
+        identity: .init(name: "agy-def", source: .user), instructions: "a")
     )
 
     let hub = try openHub(
@@ -294,7 +294,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "agy-def", source: .user), prompt: "a")
+        identity: .init(name: "agy-def", source: .user), instructions: "a")
     )
 
     let hub = try openHub(

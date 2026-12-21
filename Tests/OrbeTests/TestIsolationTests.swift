@@ -11,15 +11,17 @@ import XCTest
 /// 中身は「開発者のマシンの状態」を測るものへ変質し、CI と挙動が食い違う。
 final class TestIsolationTests: OrbeTestCase {
 
-  /// 端末およびハーネス設定のクリップボードはシステム全域の general ではなく、テストごとの一意名の pasteboard。
+  /// 端末および UI 共通のクリップボードはシステム全域の general ではなく、テストごとの一意名の pasteboard。
   /// 外れると `swift test` のたびに開発者のクリップボードが置き換わり、履歴アプリへ流れる。
+  @MainActor
   func testTerminalPasteboardIsNotTheGeneralPasteboard() {
     XCTAssertNotEqual(Ghostty.pasteboard.name, NSPasteboard.general.name)
-    XCTAssertNotEqual(HarnessSettingsContext.defaultPasteboard.name, NSPasteboard.general.name)
-    XCTAssertEqual(HarnessSettingsContext.defaultPasteboard.name, Ghostty.pasteboard.name)
+    XCTAssertNotEqual(AppPasteboard.current.name, NSPasteboard.general.name)
+    XCTAssertEqual(AppPasteboard.current.name, Ghostty.pasteboard.name)
+    AppPasteboard.copy("isolated-app-copy")
+    XCTAssertEqual(AppPasteboard.current.string(forType: .string), "isolated-app-copy")
     HarnessSettingsContext.defaultCopyToClipboard("isolated-harness-copy")
-    XCTAssertEqual(
-      HarnessSettingsContext.defaultPasteboard.string(forType: .string), "isolated-harness-copy")
+    XCTAssertEqual(AppPasteboard.current.string(forType: .string), "isolated-harness-copy")
   }
 
   /// テストの中では、SwiftUI のホバーが読むポインタの非表示（`+[NSCursor _isHidden]`）が、利用者の実際の状態に依らず

@@ -76,7 +76,7 @@ private struct PickerBuilder {
 
   /// CLI 名だけではない、登録できるモデル ID が入力されているか。
   var acceptsFreeModelId: Bool {
-    !query.rawTerm.isEmpty && HarnessCatalogIdentifier.isValidModelName(query.rawTerm)
+    !query.rawTerm.isEmpty && HarnessIdentifier.isValidModelName(query.rawTerm)
       && HarnessAgentKind(rawValue: query.term) == nil
   }
 
@@ -180,7 +180,7 @@ private struct PickerBuilder {
     let candidate = HarnessFallbackCandidate(kind: kind, model: query.rawTerm)
     let title = l10n.format(
       .settingsHarnessFallbackPickerCreate, kind.rawValue,
-      HarnessCatalogPresentation.safeDisplayName(query.rawTerm))
+      HarnessTextSanitizer.sanitizeTitle(query.rawTerm, limit: 120))
     if candidate == currentCandidate {
       result.append(.current, optionRow(title: title, isCurrent: true, trailing: nil))
       return

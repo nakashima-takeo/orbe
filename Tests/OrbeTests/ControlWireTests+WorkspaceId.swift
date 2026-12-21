@@ -22,6 +22,8 @@ extension ControlWireTests {
         "config_set",
         "rename_workspace", "set_workspace_root", "remove_workspace", "list_tasks", "add_task",
         "update_task", "list_board_widgets", "add_board_widget", "remove_board_widget",
+        "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_role_list",
+        "harness_priority_list", "harness_priority_set",
       ], "workspaceId を読む動詞の全部")
 
     let clearable: Set<String> = ["add_task", "update_task"]

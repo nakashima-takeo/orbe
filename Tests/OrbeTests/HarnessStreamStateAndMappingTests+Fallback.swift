@@ -227,6 +227,31 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertFalse(texts.contains("-0"), "削除 0 行は -0 を表示しない")
   }
 
+  /// プラグイン修飾の役割名（最大 129 B）は、続きを開ける子と引き継ぎ理由で途中を切らずに示す。
+  func testParentHandoffKeepsLongestQualifiedRoleName() throws {
+    let segment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
+    let longest = "\(segment):\(segment)"
+    let entry = HarnessParentHandoffEntry(
+      fromKind: .claude, fromModel: "opus-4-7", toKind: .codex, toModel: "gpt-5.4",
+      recentTurnCount: 1, changedFiles: [], totalChangedFileCount: 0,
+      resumableChildren: [.init(id: "s3", role: longest, kind: .codex, model: "gpt-5.4")],
+      totalResumableChildCount: 1
+    ).withReason(
+      trigger: .quotaExhausted,
+      meta: HarnessHandoffReasonMeta(
+        poolLabel: "5h", thresholdPercent: nil, resetAtMs: nil, recoveredFromWait: false,
+        candidateRank: 1))
+
+    var context = makeMapperContext(isRoot: false, sessions: [])
+    context.sessionRole = longest
+    let mapped = HarnessStreamEntryMapper.mapParentHandoff(id: "h", entry: entry, context: context)
+    XCTAssertEqual(mapped.resumableChildren.first?.role, longest)
+    let reason = try XCTUnwrap(mapped.reason)
+    XCTAssertTrue(
+      reason.text(now: Self.fallbackNow, localization: Self.ja).contains(longest),
+      "引き継ぎ理由に役割名の全文を含む")
+  }
+
   /// 同一 CLI の自動のモデル切替は、静かな 1 行ログの注記に契機を添える。
   func testAutomaticModelSwitchNoteCarriesTrigger() throws {
     let logs = try mapLogs(

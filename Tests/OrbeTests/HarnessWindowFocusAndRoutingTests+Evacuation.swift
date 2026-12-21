@@ -59,7 +59,7 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
     stream.inspectSession(nil)
 
-    stream.insertIntoComposer("draft")
+    expandMinimalComposerDuringInquiry("draft", stream: stream)
     let composer = try awaitMountedComposer(stream: stream, window: window)
     stream.composer.updateDraftFromUser("")
     window.makeFirstResponder(otherView)
@@ -234,12 +234,18 @@ extension HarnessWindowFocusAndRoutingTests {
     return try XCTUnwrap(stream.focusCoordinator.dockOtherTextView)
   }
 
-  /// 外部挿入で最小入力欄を展開し、入力欄・確認カード・その他欄の実 NSView がそろってマウントされるのを待つ。
+  /// テスト補助: 確認待ち中に下書き入りの最小入力欄が展開された状態を作り、入力欄へ焦点を要求する。
+  func expandMinimalComposerDuringInquiry(_ text: String, stream: HarnessStreamModel) {
+    stream.updateComposerExpandedDuringInquiry(true)
+    stream.composer.updateDraftFromUser(text)
+    stream.focusCoordinator.requestComposerFocus(in: stream.boundBody?.hostView)
+  }
+
+  /// 最小入力欄を展開し、入力欄・確認カード・その他欄の実 NSView がそろってマウントされるのを待つ。
   func awaitFourRegionViews(
     stream: HarnessStreamModel, window: NSWindow
   ) throws -> FourRegionViews {
-    // 確認待ち中の入力欄は畳まれて到着するため、外部挿入で最小入力欄を展開して 4 域をそろえる。
-    stream.insertIntoComposer("draft")
+    expandMinimalComposerDuringInquiry("draft", stream: stream)
     stream.composer.updateDraftFromUser("")
     pumpMain(
       until: {

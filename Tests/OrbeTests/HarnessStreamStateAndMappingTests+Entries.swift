@@ -112,11 +112,10 @@ extension HarnessStreamStateAndMappingTests {
   private func buildAll25SampleEntries() -> [HarnessEntry] {
     let baseConnected = HarnessConnectedEntry(
       resumed: false, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
-      systemPromptDelivery: .standard, tools: ["Skill"], allowedSkills: nil, allowedRoles: nil,
-      model: "claude-opus-4-6")
+      systemPromptDelivery: .standard, tools: ["Skill"], model: "claude-opus-4-6")
     let resumedConnected = HarnessConnectedEntry(
       resumed: true, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
-      systemPromptDelivery: .standard, tools: [], allowedSkills: nil, allowedRoles: nil, model: nil)
+      systemPromptDelivery: .standard, tools: [], model: nil)
     return [
       .connected(baseConnected),
       .connected(resumedConnected),
@@ -205,7 +204,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(groups[0].steps.first?.log.bodyBlocks, [.prose("方針を検討")])
     XCTAssertEqual(groups[1].delegatedRoles, ["worker"])
     let assistantText = items.compactMap { item -> String? in
-      if case .assistantMessage(let blocks) = item.kind { return blocks.first?.text.string }
+      if case .assistantMessage(let blocks) = item.kind { return blocks.first?.plainText }
       return nil
     }
     XCTAssertEqual(assistantText, ["回答本文"])
@@ -311,7 +310,7 @@ extension HarnessStreamStateAndMappingTests {
   private func assertOppositeBranches(context: HarnessStreamEntryMapper.Context) {
     let conn = HarnessConnectedEntry(
       resumed: false, agent: "acp", version: "1", role: nil, roleSource: nil,
-      systemPromptDelivery: .standard, tools: [], allowedSkills: nil, allowedRoles: nil, model: nil)
+      systemPromptDelivery: .standard, tools: [], model: nil)
     let connItems = HarnessStreamEntryMapper.mapCommitted(
       [.connected(conn), .connected(conn)], context: context
     ).items
@@ -367,7 +366,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(items.map(\.id), ["p-message-0"], "進行中は回答本文のみを表示列へ投影する")
     XCTAssertTrue(items.allSatisfy { $0.turnIndex == nil }, "確定ターンが無ければ所属ターンなし")
     if case .assistantMessage(let blocks) = items[0].kind {
-      XCTAssertEqual(blocks.first?.text.string, "出力中")
+      XCTAssertEqual(blocks.first?.plainText, "出力中")
     } else {
       XCTFail("進行中メッセージが assistantMessage にならない")
     }

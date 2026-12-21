@@ -62,11 +62,12 @@ extension HarnessSession {
   }
 
   struct PreparedConnection {
-    let role: HarnessRoleDefinition?
     let server: HarnessMCPServer
     let options: HarnessACPStartOptions
     let approvalPolicy: HarnessApprovalPolicy
     let approvalPolicyRevision: UInt64
+    /// 接続準備時に送信対象から外した外部 MCP サーバー。
+    let excludedMCPServers: [HarnessExcludedMCPServer]
   }
 
   func connectConnection() async {
@@ -131,7 +132,7 @@ extension HarnessSession {
   ) throws -> PreparedConnection {
     let roleDef = try resolveRoleForConnect(host: host, resumed: resumed)
     let command = try host.adapterLauncher(kind)
-    let exposure = host.makeToolExposure(for: self, role: roleDef, token: token)
+    let exposure = host.makeToolExposure(for: self, token: token)
     let server = try HarnessMCPServer(
       exposure: exposure,
       relayBinaryPath: host.relayBinaryPath
@@ -139,6 +140,7 @@ extension HarnessSession {
     let systemPrompt = host.contextProvider.composeSystemPrompt(
       kind: kind,
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
+    let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
     let initialModel = modelOverride ?? (resumed ? currentModel : requestedInitialModel)
     let initialModelMode: HarnessACPInitialModelMode =
       modelOverride != nil ? .required : (resumed ? .fallbackToCurrent : requestedInitialModelMode)
@@ -157,7 +159,7 @@ extension HarnessSession {
       cwd: host.cwd,
       environment: command.environment,
       systemPrompt: systemPrompt,
-      mcpServers: [server.mcpServerSpec],
+      mcpServers: [server.mcpServerSpec] + externalMCP.servers,
       initialModel: initialModel,
       initialModelMode: initialModelMode,
       preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
@@ -167,29 +169,32 @@ extension HarnessSession {
       timing: host.processTiming
     )
     return PreparedConnection(
-      role: roleDef, server: server, options: options,
-      approvalPolicy: approvalPolicy, approvalPolicyRevision: approvalPolicyRevision
+      server: server, options: options,
+      approvalPolicy: approvalPolicy, approvalPolicyRevision: approvalPolicyRevision,
+      excludedMCPServers: externalMCP.excluded
     )
   }
 
-  /// 接続に使う役割定義（親と役割なしの子は `nil`）。役割ありのセッションの下の役割なしの子は、役割の許可を
-  /// 越えるため接続しない。
+  /// 外部 MCP サーバーを接続用スナップショットから解決する。裸コマンドの探索には、アダプタの子プロセスが実際に
+  /// 受け取る環境の `PATH` を使う（呼び出し元は `withConnectionContext` 内）。
+  static func resolveExternalMCPServers(
+    host: HarnessSessionHost,
+    command: HarnessAdapterCommand
+  ) -> HarnessResolvedMCPServers {
+    host.contextProvider.resolveMCPServers(
+      searchPATH: HarnessProcess.sanitizedEnvironment(from: command.environment)["PATH"])
+  }
+
+  /// 接続に使う役割定義（親と役割なしの子は `nil`）。
   func resolveRoleForConnect(
     host: HarnessSessionHost,
     resumed: Bool
   ) throws -> HarnessRoleDefinition? {
-    guard !isRoot else { return nil }
-    guard let identity = roleIdentity else {
-      if let parentRole = parent?.roleIdentity {
-        throw HarnessHubError.roleUnavailable(
-          HarnessMessages.rolelessChildUnderRoleError(callerRole: parentRole.name))
-      }
-      return nil
-    }
+    guard !isRoot, let identity = roleIdentity else { return nil }
     if !resumed, let snapshot = initialRoleDefinition {
       return snapshot
     }
-    switch host.contextProvider.resolveRoleForResume(identity, callerRole: parent?.roleIdentity) {
+    switch host.contextProvider.resolveRoleForResume(identity) {
     case .available(let definition) where definition.identity == identity:
       return definition
     case .available:
@@ -254,9 +259,9 @@ extension HarnessSession {
       roleSource: roleSource,
       systemPromptDelivery: conn.info.systemPromptDelivery,
       tools: prepared.server.exposedToolNames,
-      allowedSkills: prepared.role?.allowedSkills,
-      allowedRoles: effectiveConnectedAllowedRoles(for: prepared.role),
-      model: currentModel
+      model: currentModel,
+      excludedMCPServers: HarnessExcludedMCPServer.merged(
+        prepared.excludedMCPServers, httpUnsupported: conn.info.excludedHTTPMCPServers)
     )
     appendCommitted(.connected(connectedEntry))
     if let approvalFallbackEntry {
@@ -267,6 +272,10 @@ extension HarnessSession {
     }
     host.onSessionConnected(self, modelChoice: choice)
     publishConnectedQuota(conn, host: host)
+    // 親の会話開始・再開はレジストリが登録確定時に発火する。
+    if !isRoot, !resumed {
+      host.emitHook(.sessionStart(resumed: false), for: self)
+    }
     succeedOpen()
     host.onSessionStateChanged(self)
   }

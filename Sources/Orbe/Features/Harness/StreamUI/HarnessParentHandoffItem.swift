@@ -22,6 +22,8 @@ struct HarnessParentHandoffItem: Identifiable, Equatable, Sendable {
   let totalChangedFileCount: Int
   let resumableChildren: [HarnessParentHandoffChildItem]
   let totalResumableChildCount: Int
+  /// 新しい CLI への接続時に送信しなかった外部 MCP サーバー。
+  let excludedMCPServers: [HarnessExcludedMCPServer]
 }
 
 /// 自動引き継ぎの理由（展開時の理由行）。残り時間は描画時刻から求める。

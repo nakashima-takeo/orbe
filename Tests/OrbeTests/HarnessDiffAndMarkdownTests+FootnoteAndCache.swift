@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `.harnessStream` の 2 パス AST 脚注定義保護（#1）および生 UTF-8 ベースの
+/// `HarnessMarkdown` の 2 パス AST 脚注定義保護（#1）および生 UTF-8 ベースの
 /// `HarnessDiffCacheKey` 非衝突（#2: `Equatable`/`Hashable`/`committedDiffCache`/`permissionDiffCache`）を守る。
 extension HarnessDiffAndMarkdownTests {
   /// 2 パス AST 脚注保護が引用過消費フェンス・タブ付き引用フェンス・HTML ブロック・先頭 `|` 省略表・
@@ -69,9 +69,9 @@ extension HarnessDiffAndMarkdownTests {
       > [^5]: inside-tab-quoted-fence
       > ```
       """
-    let blocks = PrCommentMarkdown.blocks(source, style: .harnessStream)
-    let codes = blocks.filter { $0.kind == .code }.map(\.text.string)
-    let texts = blocks.filter { $0.kind == .text }.map(\.text.string)
+    let blocks = HarnessMarkdown.blocks(source)
+    let codes = collectCodeBlocks(in: blocks)
+    let texts = collectParagraphTexts(in: blocks)
     XCTAssertEqual(
       codes,
       [
@@ -101,7 +101,7 @@ extension HarnessDiffAndMarkdownTests {
 
       [^4]: after-two-line-pre
       """
-    let htmlTexts = PrCommentMarkdown.blocks(htmlSource, style: .harnessStream).map(\.text.string)
+    let htmlTexts = collectParagraphTexts(in: HarnessMarkdown.blocks(htmlSource))
     XCTAssertTrue(
       htmlTexts.contains { $0.contains("[^1]: inside-details") && !$0.contains("\\[^1]") },
       "<details> HTML ブロック内に \\ を混入しない")
@@ -126,7 +126,7 @@ extension HarnessDiffAndMarkdownTests {
       --- | ---
       [^3]: attached-cell | val2
       """
-    let tableTexts = PrCommentMarkdown.blocks(tableSource, style: .harnessStream).map(\.text.string)
+    let tableTexts = HarnessMarkdown.blocks(tableSource).map(\.plainText)
     XCTAssertTrue(
       tableTexts.contains { $0.contains("[^1]: standalone-cell") && !$0.contains("\\[^1]") },
       "単独の先頭 | 省略表へ \\ を混入しない")
@@ -146,7 +146,7 @@ extension HarnessDiffAndMarkdownTests {
       prefix <span title="a
       [^2]: inside-html-inline">ok</span> suffix
       """
-    let texts = PrCommentMarkdown.blocks(source, style: .harnessStream).map(\.text.string)
+    let texts = collectParagraphTexts(in: HarnessMarkdown.blocks(source))
     XCTAssertTrue(
       texts.contains { $0.contains("[^1]: inside-inline-code") && !$0.contains("\\[^1]") },
       "複数行インラインコードスパンへ \\ を混入しない")
@@ -171,9 +171,9 @@ extension HarnessDiffAndMarkdownTests {
 
           [^5]: four-space-continuation
       """
-    let blocks = PrCommentMarkdown.blocks(source, style: .harnessStream)
-    let codes = blocks.filter { $0.kind == .code }.map(\.text.string)
-    let texts = blocks.filter { $0.kind == .text }.map(\.text.string)
+    let blocks = HarnessMarkdown.blocks(source)
+    let codes = collectCodeBlocks(in: blocks)
+    let texts = collectParagraphTexts(in: blocks)
     XCTAssertEqual(codes, ["code"], "リスト内未閉鎖フェンスのコード本体のみがコードブロックになる")
     XCTAssertTrue(
       texts.contains("[^1]: after-list-unclosed"),
@@ -277,5 +277,43 @@ extension HarnessDiffAndMarkdownTests {
     let result: HarnessDiffResult? =
       if case .diff(_, let diff, _)? = log.bodyBlocks.first { diff } else { nil }
     return try XCTUnwrap(result, "diff ブロックが取得できない: \(log)")
+  }
+
+  func collectCodeBlocks(in blocks: [HarnessMarkdownBlock]) -> [String] {
+    var result: [String] = []
+    for block in blocks {
+      switch block {
+      case .codeBlock(_, let code):
+        result.append(code)
+      case .blockQuote(let inner):
+        result.append(contentsOf: collectCodeBlocks(in: inner))
+      case .list(let list):
+        for item in list.items {
+          result.append(contentsOf: collectCodeBlocks(in: item.blocks))
+        }
+      case .heading, .paragraph, .table, .thematicBreak:
+        break
+      }
+    }
+    return result
+  }
+
+  func collectParagraphTexts(in blocks: [HarnessMarkdownBlock]) -> [String] {
+    var result: [String] = []
+    for block in blocks {
+      switch block {
+      case .paragraph(let runs):
+        result.append(runs.plainText)
+      case .blockQuote(let inner):
+        result.append(contentsOf: collectParagraphTexts(in: inner))
+      case .list(let list):
+        for item in list.items {
+          result.append(contentsOf: collectParagraphTexts(in: item.blocks))
+        }
+      case .heading, .codeBlock, .table, .thematicBreak:
+        break
+      }
+    }
+    return result
   }
 }

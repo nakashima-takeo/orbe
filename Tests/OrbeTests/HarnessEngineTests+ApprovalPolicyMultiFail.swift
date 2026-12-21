@@ -178,9 +178,9 @@ extension HarnessEngineTests {
     provider.registerRole(
       .init(
         identity: .init(name: "parent-worker", source: .user),
-        prompt: "p", allowedRoles: ["grand-worker"]))
+        instructions: "p"))
     provider.registerRole(
-      .init(identity: .init(name: "grand-worker", source: .user), prompt: "g"))
+      .init(identity: .init(name: "grand-worker", source: .user), instructions: "g"))
     let hub = try openHub(
       Support.makeOptions(
         kind: .agy, approvalPolicy: .ask,
@@ -215,10 +215,10 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "fail-a", source: .user), prompt: "a"))
+        identity: .init(name: "fail-a", source: .user), instructions: "a"))
     provider.registerRole(
       .init(
-        identity: .init(name: "fail-b", source: .user), prompt: "b"
+        identity: .init(name: "fail-b", source: .user), instructions: "b"
       ))
     let hub = try openHub(
       Support.makeOptions(

@@ -71,14 +71,16 @@ final class HarnessStreamModel {
 
   @ObservationIgnored var liveProgressById: [String: HarnessSessionLiveProgress] = [:]
   @ObservationIgnored var scrollTrackers: [String: HarnessSessionScrollTracker] = [:]
-  @ObservationIgnored var committedMarkdownCache = HarnessBoundedCache<String, [PrCommentBlock]>(
-    limit: 256)
+  @ObservationIgnored var committedMarkdownCache = HarnessBoundedCache<
+    String, [HarnessMarkdownBlock]
+  >(limit: 256)
   @ObservationIgnored var committedDiffCache = HarnessBoundedCache<
     HarnessDiffCacheKey, HarnessDiffResult
   >(limit: 128)
-  @ObservationIgnored var currentSessionMarkdownReuse: [String: [PrCommentBlock]] = [:]
+  @ObservationIgnored var currentSessionMarkdownReuse: [String: [HarnessMarkdownBlock]] = [:]
   @ObservationIgnored var currentSessionDiffReuse: [HarnessDiffCacheKey: HarnessDiffResult] = [:]
-  @ObservationIgnored var pendingMarkdownSlot: (text: String, blocks: [PrCommentBlock])?
+  @ObservationIgnored var pendingMarkdownSlot: (text: String, blocks: [HarnessMarkdownBlock])?
+  @ObservationIgnored let codeHighlightStore = HarnessCodeHighlightStore()
   /// 確定履歴の投影（確定キャッシュ専用）・進行中出力の投影（非キャッシュ）・直近に投影した生の進行中配列。
   @ObservationIgnored var committedProjection = HarnessStreamEntryMapper.CommittedProjection.empty
   @ObservationIgnored var pendingProjection = HarnessStreamEntryMapper.PendingProjection.empty
@@ -275,6 +277,7 @@ final class HarnessStreamModel {
       showsEmptyPlaceholder: !isFreshConnecting && !isFreshFailure && !hasRunningTurn,
       streamingCaretItemId: isDisplayedStreaming ? streamingMessageItemId : nil,
       isStaticPreview: previewNow != nil,
+      highlightStore: codeHighlightStore,
       turnSpine: turnSpine,
       scrollRequest: sessionStates[sid]?.scrollRequest,
       layoutSettleRequest: sessionStates[sid]?.layoutSettleRequest,

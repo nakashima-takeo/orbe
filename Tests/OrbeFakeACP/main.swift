@@ -41,7 +41,10 @@ final class FakeACPServer {
     ])
   }
 
-  func sendClientRequest(method: String, params: [String: Any]) -> [String: Any]? {
+  /// 応答を待つ。`onSent` は要求の送信直後に要求 ID を受け取る（`$/cancel_request` の送信に使う）。
+  func sendClientRequest(
+    method: String, params: [String: Any], onSent: ((Int) -> Void)? = nil
+  ) -> [String: Any]? {
     let condition = NSCondition()
     stateLock.lock()
     let id = nextClientRequestId
@@ -50,6 +53,7 @@ final class FakeACPServer {
     stateLock.unlock()
 
     send(["jsonrpc": "2.0", "id": id, "method": method, "params": params])
+    onSent?(id)
 
     condition.lock()
     while true {
@@ -169,6 +173,11 @@ final class FakeACPServer {
     agentCaps["sessionCapabilities"] = sessionCaps
     if config.quotaJSON != nil || config.quotaErrorCode != nil {
       agentCaps["quota"] = [String: Any]()
+    }
+    if let raw = config.mcpCapabilitiesJSON,
+      let capabilities = try? JSONSerialization.jsonObject(with: Data(raw.utf8))
+    {
+      agentCaps["mcpCapabilities"] = capabilities
     }
     return [
       "protocolVersion": 1,

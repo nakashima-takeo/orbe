@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// ハーネスタブの状態投影・ストリーム UI マウント・フォーカス同期・`u11` 入力挿入・`OrbeWindow` イベントフック配線。
+/// ハーネスタブの状態投影・ストリーム UI マウント・フォーカス同期・`OrbeWindow` イベントフック配線。
 extension WindowController {
   func wireHarnessBody(_ body: HarnessTabBody, for tab: WorkspaceTab) {
     body.hostView.isHostOverlayPresented = { [weak self] in
@@ -53,27 +53,6 @@ extension WindowController {
         .environment(\.chromeFontResolver, fontResolver)
     )
     body.hostView.setContent(hostingView)
-  }
-
-  /// 前面ハーネスタブの入力欄へスキル等テキストを挿入可能か（`u11` 公開口）。
-  var canInsertIntoActiveHarnessComposer: Bool {
-    guard case .tab(let tab) = presentation,
-      let streamModel = tab.harnessBody?.hostView.streamModel
-    else { return false }
-    return MainActor.assumeIsolated { streamModel.canAcceptComposerInsertion }
-  }
-
-  /// 前面ハーネスタブの入力欄へテキストを前置挿入する（`u11` 公開口）。
-  @discardableResult
-  func insertIntoActiveHarnessComposer(_ text: String) -> Bool {
-    guard case .tab(let tab) = presentation,
-      let streamModel = tab.harnessBody?.hostView.streamModel
-    else { return false }
-    let canAccept = MainActor.assumeIsolated { streamModel.canAcceptComposerInsertion }
-    guard canAccept else { return false }
-    MainActor.assumeIsolated { streamModel.insertIntoComposer(text) }
-    if model.overlay == .none { focusSelection() }
-    return true
   }
 
   /// `OrbeWindow.onFirstResponderChange`・オーバーレイ開閉・ウィンドウ key 切替から実 `firstResponder` を前面ハーネスタブへ同期する。

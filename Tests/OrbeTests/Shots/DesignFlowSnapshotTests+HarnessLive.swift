@@ -78,6 +78,21 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
+  private func harnessLivePermissionStageModel(includeInquiry: Bool) -> HarnessStreamModel {
+    Fixtures.harnessLiveStageModel(
+      sessions: Fixtures.harnessLiveParallelSessions(
+        parentState: includeInquiry ? .permission : .working),
+      pendingBySession: Fixtures.harnessLiveParallelChildPending(),
+      inquiries: includeInquiry
+        ? [
+          HarnessInquiry(
+            id: "p-live", sessionId: "s1",
+            kind: Fixtures.harnessSamplePermissionInquiry().kind)
+        ]
+        : [],
+      hasRunningTurn: true)
+  }
+
   /// 確認待ちの折りたたみと予約入力の展開、裏稼働、完了までの段。
   private func harnessLiveSettleSteps(
     model: HarnessStreamModel, apply: @escaping (HarnessStreamModel) -> Void
@@ -85,23 +100,14 @@ extension DesignFlowSnapshotTests {
     [
       InteractiveFlowStep(
         label: "permission_collapsed",
-        action: {
-          apply(
-            Fixtures.harnessLiveStageModel(
-              sessions: Fixtures.harnessLiveParallelSessions(parentState: .permission),
-              pendingBySession: Fixtures.harnessLiveParallelChildPending(),
-              inquiries: [
-                HarnessInquiry(
-                  id: "p-live", sessionId: "s1",
-                  kind: Fixtures.harnessSamplePermissionInquiry().kind)
-              ],
-              hasRunningTurn: true))
-        },
+        action: { apply(self.harnessLivePermissionStageModel(includeInquiry: true)) },
         ready: { !model.showsComposerInput }),
       InteractiveFlowStep(
         label: "permission_expanded",
         action: {
-          model.insertIntoComposer("許可後に差分のテストも追加してください")
+          apply(self.harnessLivePermissionStageModel(includeInquiry: false))
+          model.composer.updateDraftFromUser("許可後に差分のテストも追加してください")
+          apply(self.harnessLivePermissionStageModel(includeInquiry: true))
         },
         ready: { model.showsComposerInput }),
       InteractiveFlowStep(

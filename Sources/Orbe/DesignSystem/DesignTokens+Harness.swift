@@ -3,7 +3,7 @@ import SwiftUI
 
 /// ハーネスストリーム UI のトークン。
 extension Theme.Color {
-  /// Assistant 本文内のインラインコード・コードブロックと確認カードのコマンド面の淡地。
+  /// 確認カードのコマンド面の淡地。
   static let harnessCodeBg = harnessDynAB(
     light: (0x3a3151, 0.055), dark: (0xffffff, 0.048))
   /// diff 追加行の淡地（`diff.added` 基調）。
@@ -85,12 +85,6 @@ extension Theme.Typography {
   static let harnessUserPrompt = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .semibold)
   /// 発話先頭の `/skill` タグ（mono 11.5 medium）。
   static let harnessUserSkill = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .medium)
-  /// Assistant Markdown 本文（sans 13.5 regular / semibold、行高 1.68）。
-  static let harnessAssistantBody = NSFont.systemFont(ofSize: 13.5, weight: .regular)
-  static let harnessAssistantBodyStrong = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
-  static let harnessAssistantBodyLineHeight: CGFloat = 1.68
-  /// Assistant 本文内のインラインコード・コードブロック（mono 11.5）。
-  static let harnessAssistantCode = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   /// 1 行折りたたみログ（mono 11.5）とインライン操作語（sans 10.5）。
   static let harnessLogRow = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
   static let harnessLogAction = NSFont.systemFont(ofSize: 10.5, weight: .regular)
@@ -184,14 +178,6 @@ extension Theme.Layout {
   static let harnessDiffLineNumberWidth: CGFloat = 32
   static let harnessDiffSignWidth: CGFloat = 14
   static let harnessDiffRowHeight: CGFloat = 18
-  /// 共有 Markdown（`.harnessStream`）の寸法。
-  static let harnessMarkdownBlockGap: CGFloat = 7
-  static let harnessMarkdownListIndent: CGFloat = 18
-  static let harnessMarkdownListMarkerGap: CGFloat = 6
-  static let harnessMarkdownQuoteBar: CGFloat = 2
-  static let harnessMarkdownQuoteGap: CGFloat = 8
-  static let harnessMarkdownCodePad: CGFloat = 10
-  static let harnessMarkdownCodeRadius: CGFloat = 6
   /// `gpt-5.4 (codex)` 表記のモデル名と `(cli)` の間。
   static let harnessModelPairGap: CGFloat = 5
   /// パンくず・バナー・状態パネル・ボタン。

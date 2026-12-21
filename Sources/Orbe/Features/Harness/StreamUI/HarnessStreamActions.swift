@@ -15,7 +15,9 @@ struct HarnessStreamActions {
   var onSetDraftModel: (_ model: String?, _ kind: HarnessAgentKind) -> Void = { _, _ in }
   var onReturnToDraft: () -> Void = {}
   var loadInputHistory: (_ cwd: String) -> [String] = { _ in [] }
-  var loadTrustedSkills: @MainActor (_ cwd: String) async -> [HarnessRuntimeSkill] = { _ in [] }
+  var loadTrustedSkills: @MainActor (_ cwd: String) async -> [HarnessExtensionRuntimeSkill] = { _ in
+    []
+  }
   var onStreamStateChanged: () -> Void = {}
 
   static let none = HarnessStreamActions()

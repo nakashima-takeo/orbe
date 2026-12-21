@@ -58,7 +58,7 @@ extension HarnessStreamEntryMapper {
 
   /// 進行中回答の投影（確定キャッシュは参照しない）。
   struct PendingProjection: Equatable {
-    let messageBlocks: [[PrCommentBlock]]
+    let messageBlocks: [[HarnessMarkdownBlock]]
 
     static let empty = PendingProjection(messageBlocks: [])
   }
@@ -173,9 +173,9 @@ extension HarnessStreamEntryMapper {
   @MainActor
   static func mapPending(
     _ pendingEntries: [HarnessPendingEntry],
-    markdownBlocks: (String) -> [PrCommentBlock]
+    markdownBlocks: (String) -> [HarnessMarkdownBlock]
   ) -> PendingProjection {
-    var messageBlocks: [[PrCommentBlock]] = []
+    var messageBlocks: [[HarnessMarkdownBlock]] = []
     for entry in pendingEntries {
       guard case .message(let text) = entry else { continue }
       messageBlocks.append(markdownBlocks(text))

@@ -70,12 +70,28 @@ enum HarnessTurnSpineBuilder {
       case .log:
         stats[turn].structuralLogCount += 1
       case .assistantMessage(let blocks):
-        stats[turn].assistantBlockCount += blocks.count
+        stats[turn].assistantBlockCount += blocks.reduce(0) { $0 + weightBlockCount($1) }
       case .userTurn, .turnMeta, .parentHandoff:
         break
       }
     }
     return stats
+  }
+
+  /// 発言ジャンプバーのターン重み集計用ブロック数（リスト・引用の内部を再帰合算する）。
+  private static func weightBlockCount(_ block: HarnessMarkdownBlock) -> Int {
+    switch block {
+    case .heading, .paragraph, .codeBlock, .table, .thematicBreak:
+      return 1
+    case .blockQuote(let blocks):
+      return max(1, blocks.reduce(0) { $0 + weightBlockCount($1) })
+    case .list(let list):
+      return max(
+        1,
+        list.items.reduce(0) { total, item in
+          total + max(1, item.blocks.reduce(0) { $0 + weightBlockCount($1) })
+        })
+    }
   }
 
   /// 離散ターン重み。ストリーミング中の 1 文字変化では揺れない段階値だけで決める。

@@ -7,7 +7,7 @@ import XCTest
 /// 早期打ち切り、`fallback` 孤立矢印防止、および `HarnessStreamSessionSummary.model` 無害化を守る。
 extension HarnessStreamStateAndMappingTests {
   /// `BodyBuilder` のテキスト予算枯渇・累積走査上限、および巨大配列
-  /// （`options`/`tools`/`allowedSkills`/`allowedRoles`/`questions`/`tool.content`）の早期打ち切りを守る。
+  /// （`options`/`tools`/`questions`/`tool.content`）の早期打ち切りを守る。
   func testBodyBuilderTruncatedExhaustionHugeArrayCutoffAndFallbackArrow() throws {
     let sessions = [makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)]
     let ctx = makeMapperContext(sessions: sessions)
@@ -147,12 +147,9 @@ extension HarnessStreamStateAndMappingTests {
     let fallbackEntry = HarnessModelEntry(
       result: .fallback, requested: nil, current: "m-cur", options: [], error: nil)
     let hugeTools = (0..<2_000).map { "tool-\($0)" }
-    let hugeSkills = (0..<2_000).map { "skill-\($0)" }
-    let hugeRoles = (0..<2_000).map { "role-\($0)" }
     let connectedEntry = HarnessConnectedEntry(
       resumed: true, agent: "claude", version: "1.0", role: nil, roleSource: nil,
-      systemPromptDelivery: .standard, tools: hugeTools,
-      allowedSkills: hugeSkills, allowedRoles: hugeRoles, model: "m0")
+      systemPromptDelivery: .standard, tools: hugeTools, model: "m0")
     let modelItems = HarnessStreamEntryMapper.mapCommitted(
       [.model(listedEntry), .model(fallbackEntry), .connected(connectedEntry)],
       context: ctx
@@ -166,10 +163,6 @@ extension HarnessStreamStateAndMappingTests {
     let connectedLog = try unwrapLog(modelItems[2])
     assertDetailLineJoined(
       in: connectedLog.bodyBlocks, key: .harnessLogDetailTools, prefix: "tool-0, tool-1")
-    assertDetailLineJoined(
-      in: connectedLog.bodyBlocks, key: .harnessLogDetailAllowedSkills, prefix: "skill-0, skill-1")
-    assertDetailLineJoined(
-      in: connectedLog.bodyBlocks, key: .harnessLogDetailAllowedRoles, prefix: "role-0, role-1")
   }
 
   private func assertDetailLineJoined(
@@ -286,7 +279,7 @@ extension HarnessStreamStateAndMappingTests {
       isRootSession: true,
       sessionsById: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) }),
       activeGroups: [],
-      markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
+      markdownBlocks: { HarnessMarkdown.blocks($0) },
       diffResult: { oldText, newText in
         counter.reads += 1
         return HarnessDiffBuilder.build(oldText: oldText, newText: newText)

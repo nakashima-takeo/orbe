@@ -4,63 +4,16 @@ import XCTest
 
 @testable import Orbe
 
-/// ハーネス設定 DB の v1 → v2 移行と、フォールバック優先順・直近手動選択・プール温存の 7 表の契約——既存 6 表を
-/// 無損失で保つ移行、単一の役割割り当ての撤去、CRUD と再オープン復元、workspace 削除時の掃除、WS の空上書きと
-/// 継承の区別、直近選択の 2 表の整合——を守る。
+/// ハーネス設定 DB のフォールバック優先順・直近手動選択・プール温存の 7 表の契約——CRUD と再オープン復元、
+/// workspace 削除時の掃除、WS の空上書きと継承の区別、直近選択の 2 表の整合——を守る。
 ///
-/// 壊れると何が起きるか。更新後の初回起動でリポジトリ信頼やローカル指示が消える。WS の「フォールバックなし」の
-/// 上書きがグローバル継承に化ける。削除した workspace の優先順が DB に残り続ける。別 CLI の選択で他 CLI のモデル記憶が
-/// 消え、Agent でその CLI だけを指定した新規起動時に直近の手動選択モデルが使われない。
+/// 壊れると何が起きるか。WS の「フォールバックなし」の上書きがグローバル継承に化ける。削除した workspace の
+/// 優先順が DB に残り続ける。別 CLI の選択で他 CLI のモデル記憶が消え、Agent でその CLI だけを指定した
+/// 新規起動時に直近の手動選択モデルが使われない。
 extension HarnessConfigStoreTests {
   private static let opus = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
   private static let gpt = HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")
   private static let gemini = HarnessFallbackCandidate(kind: .agy, model: "gemini-3-pro")
-
-  /// v1 の DB は既存 6 表のデータを保ったまま v2 へ移り、単一の役割割り当て 2 表を撤去して新 7 表を空で作る。
-  func testV1DatabaseMigratesToV2KeepingExistingTables() throws {
-    let folder = TestScratch.caseDir.appendingPathComponent("migrate-v1/config", isDirectory: true)
-    let dirScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/migrate"))
-    let gitDir = try XCTUnwrap(HarnessGitCommonDir("/tmp/migrate/.git"))
-
-    let seed = HarnessConfigStore.open(folder: folder)
-    try seed.setTrust(
-      scope: dirScope, kind: .skill, name: "review", digestSHA256: Self.digest1, at: Self.baseTime)
-    try seed.setInstruction("global-note", scope: .global, at: Self.baseTime)
-    try seed.setInstruction("repo-note", scope: .repository(gitDir), at: Self.baseTime)
-    try seed.setInstruction("ws-note", scope: .workspace(Self.wsA), at: Self.baseTime)
-    try seed.setSharedInstructionPolicy(
-      .orbeAppend, file: .claudeMd, agent: .codex, scope: .global, at: Self.baseTime)
-    try seed.setSharedInstructionPolicy(
-      .cliNative, file: .agentsMd, agent: .claude, scope: .repository(dirScope), at: Self.baseTime)
-    let before = seed.snapshot()
-    seed.close()
-
-    try downgradeToV1(folder: folder)
-
-    let migrated = HarnessConfigStore.open(folder: folder)
-    XCTAssertTrue(migrated.isAvailable)
-    XCTAssertEqual(try quarantinedNames(for: folder), [], "v1 は退避せず移行する")
-    let after = migrated.snapshot()
-    XCTAssertEqual(after.trustRecords, before.trustRecords, "信頼記録を保つ")
-    XCTAssertEqual(after.instructions, before.instructions, "ローカル指示とチーム共有方針を保つ")
-    XCTAssertEqual(after.fallback, .empty, "旧割り当ては新しい優先順へ移さない")
-    migrated.close()
-
-    let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
-    let tables = Set(
-      try raw.select("SELECT name FROM sqlite_master WHERE type = 'table'", []) {
-        $0.text(at: 0) ?? ""
-      })
-    XCTAssertFalse(tables.contains("global_role_assignments"))
-    XCTAssertFalse(tables.contains("workspace_role_assignments"))
-    XCTAssertTrue(
-      tables.isSuperset(of: [
-        "global_fallback_priority", "workspace_fallback_priorities",
-        "global_role_fallback_priorities", "workspace_role_fallback_priorities",
-        "last_manual_selection", "last_manual_cli_models", "reserved_quota_pools",
-      ]))
-    XCTAssertEqual(try raw.select("PRAGMA user_version", []) { $0.int(at: 0) }, [2])
-  }
 
   /// 全体・役割の優先順は再オープンで復元し、グローバルの空リストは行削除、WS の空リストは空の上書きとして残す。
   func testFallbackPrioritiesRoundTripAndDistinguishEmptyOverrideFromInheritance() throws {
@@ -112,6 +65,39 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(
       try raw.select("SELECT COUNT(*) FROM global_fallback_priority", []) { $0.int(at: 0) }, [0],
       "グローバルの空リストは行を持たない")
+  }
+
+  /// プラグイン修飾の役割名（最大 129 B）の優先順は、再オープンで退避せずに復元し、役割専用の優先順として解決する。
+  /// 修飾の形を外れた名前は書き込みで拒否する。
+  func testQualifiedRoleFallbackPrioritiesSurviveReopenAsRoleSpecific() throws {
+    let segment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
+    let longest = "\(segment):\(segment)"
+    let folder = TestScratch.caseDir.appendingPathComponent(
+      "qualified-role/config", isDirectory: true)
+    let store = HarnessConfigStore.open(folder: folder)
+    try store.setGlobalFallbackPriority([Self.opus], scope: .global)
+    try store.setRoleFallbackPriority([Self.gpt], for: longest, scope: .global)
+    try store.setRoleFallbackPriority(
+      [Self.gemini], for: "kit:reviewer", scope: .workspace(Self.wsA))
+    for invalid in ["\(longest)a", "kit:", "a:b:c"] {
+      assertStoreError(
+        try store.setRoleFallbackPriority([Self.gpt], for: invalid, scope: .global),
+        .invalidRoleName(invalid))
+    }
+    store.close()
+
+    let reopened = HarnessConfigStore.open(folder: folder)
+    defer { reopened.close() }
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "修飾の役割名で誤退避しない")
+    let global = reopened.resolveRoleFallbackPriority(for: longest, workspaceId: nil)
+    XCTAssertEqual(global.effectiveChain, [Self.gpt], "全体の優先順へフォールバックしない")
+    XCTAssertTrue(global.isRoleSpecific)
+    let workspace = reopened.resolveRoleFallbackPriority(for: "kit:reviewer", workspaceId: Self.wsA)
+    XCTAssertEqual(workspace.effectiveChain, [Self.gemini])
+    XCTAssertTrue(workspace.isRoleSpecific)
+    XCTAssertEqual(
+      reopened.resolveRoleFallbackPriority(for: "kit:reviewer", workspaceId: Self.wsB)
+        .effectiveChain, [Self.opus], "未設定の workspace では全体の優先順を継承する")
   }
 
   /// workspace の削除は、その workspace の優先順（全体・役割）と指示だけを 1 トランザクションで消す。
@@ -219,38 +205,5 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(try quarantinedNames(for: folder), [], "正準等価な ID の共存で誤退避しない")
     XCTAssertTrue(reopened.isAvailable)
     XCTAssertEqual(reopened.reservedPools.count, 2)
-  }
-
-  /// 新しく作った v2 の DB を、v1 の構成（役割割り当て 2 表あり・新 7 表なし）へ戻して行を入れる。
-  private func downgradeToV1(folder: URL) throws {
-    let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
-    try raw.exec(
-      """
-      DROP TABLE global_fallback_priority;
-      DROP TABLE workspace_fallback_priorities;
-      DROP TABLE global_role_fallback_priorities;
-      DROP TABLE workspace_role_fallback_priorities;
-      DROP TABLE last_manual_selection;
-      DROP TABLE last_manual_cli_models;
-      DROP TABLE reserved_quota_pools;
-      CREATE TABLE global_role_assignments (
-        role_name TEXT PRIMARY KEY CHECK (length(role_name) > 0),
-        agent TEXT NOT NULL CHECK (agent IN ('claude', 'codex', 'agy')),
-        model TEXT CHECK (model IS NULL OR length(model) > 0),
-        updated_at INTEGER NOT NULL
-      ) STRICT;
-      CREATE TABLE workspace_role_assignments (
-        workspace_id TEXT NOT NULL CHECK (length(workspace_id) = 36),
-        role_name TEXT NOT NULL CHECK (length(role_name) > 0),
-        agent TEXT NOT NULL CHECK (agent IN ('claude', 'codex', 'agy')),
-        model TEXT CHECK (model IS NULL OR length(model) > 0),
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (workspace_id, role_name)
-      ) STRICT;
-      INSERT INTO global_role_assignments VALUES ('reviewer', 'codex', 'gpt-5.4', 0);
-      INSERT INTO workspace_role_assignments
-        VALUES ('\(Self.wsA.uuidString)', 'reviewer', 'claude', NULL, 0);
-      PRAGMA user_version = 1;
-      """)
   }
 }

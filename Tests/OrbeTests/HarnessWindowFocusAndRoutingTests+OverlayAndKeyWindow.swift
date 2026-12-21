@@ -42,9 +42,10 @@ extension HarnessWindowFocusAndRoutingTests {
     }
 
     let dock = try verifyApprovalPolicyDismissPreservesPendingAutoDockLanding(env: env)
-    let minimalComposer = try verifyUsageDismissPreservesPendingComposerFocus(env: env, dock: dock)
+    let (draftDock, minimalComposer) = try verifyUsageDismissPreservesPendingComposerFocus(
+      env: env, dock: dock)
     try verifySameTabAttentionJumpPreservesInquiryDockOverDraftComposer(
-      env: env, dock: dock, minimalComposer: minimalComposer)
+      env: env, dock: draftDock, minimalComposer: minimalComposer)
   }
 
   /// `windowDidResignKey` / `windowDidBecomeKey` により非 key 時は `activeFocus` を `.none` へ落とし、
@@ -228,28 +229,41 @@ extension HarnessWindowFocusAndRoutingTests {
   private func verifyUsageDismissPreservesPendingComposerFocus(
     env: LiveHarnessWindow,
     dock: HarnessInquiryFocusView
-  ) throws -> MessageTextView {
-    let (wc, window, harnessTab, _, stream, _) = (
+  ) throws -> (dock: HarnessInquiryFocusView, minimalComposer: MessageTextView) {
+    let (wc, window, harnessTab, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
     XCTAssertTrue(window.firstResponder === dock)
     XCTAssertFalse(stream.showsComposerInput)
+    let activeId = try XCTUnwrap(stream.inquiryDock.activeInquiryId)
 
     // Usage ポップオーバー（非テキスト系）開中は旧 dock が firstResponder に残る。
     wc.showHarnessUsagePopover(for: harnessTab)
     XCTAssertEqual(wc.model.overlay, .harnessUsagePopover)
     XCTAssertTrue(window.firstResponder === dock, "前提: Usage ポップオーバー中は旧 dock が残る")
 
-    XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/plan "))
+    // 開中に問い合わせが全解消すると pendingComposerFocus が立ち、閉鎖時に旧 dock で上書きされない。
+    try hub.answer(inquiryId: activeId, with: .permission(optionId: "allow"))
+    pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
     wc.dismissPalette()
-    let minimalComposer = try awaitComposerLanding(
+    let composer = try awaitComposerLanding(
       stream: stream, window: window,
-      "Usage ポップオーバー閉鎖で旧 dock に pendingComposerFocus を上書きされず最小入力欄へ着地する")
+      "Usage ポップオーバー閉鎖で旧 dock に pendingComposerFocus を上書きされず入力欄へ着地する")
     flush(window)
     nextTurn()
-    XCTAssertTrue(window.firstResponder === minimalComposer, "次 tick 再確定後も最小入力欄に留まる")
+    XCTAssertTrue(window.firstResponder === composer, "次 tick 再確定後も入力欄に留まる")
+
+    // 下書きあり状態で 0→1 許可到着させ、次検証用の「下書きあり最小入力欄」を用意する。
+    stream.composer.updateDraftFromUser("/plan ")
+    hub.submitHuman("!permission overlay-attention-with-draft")
+    _ = try Support.waitForPermission(
+      in: hub, title: "overlay-attention-with-draft", sessionId: "s1")
+    let draftDock = try awaitMountedDockFocus(stream: stream, window: window)
+    let minimalComposer = try awaitMountedComposer(stream: stream, window: window)
+    XCTAssertTrue(stream.showsComposerInput)
+    XCTAssertTrue(window.firstResponder === minimalComposer)
     XCTAssertEqual(stream.composer.draft, "/plan ")
-    return minimalComposer
+    return (draftDock, minimalComposer)
   }
 
   private func verifySameTabAttentionJumpPreservesInquiryDockOverDraftComposer(

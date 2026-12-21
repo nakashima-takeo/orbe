@@ -73,6 +73,17 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(text(elapsed.liveFallbackBanner), "子セッション s2 が利用枠の回復を待っています（まもなく再確認）")
   }
 
+  /// 回復待ちの子の役割名は、プラグイン修飾の最長（129 B）でも途中を切らずに示す。
+  func testRecoveryWaitBannerKeepsLongestQualifiedRoleName() throws {
+    let segment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
+    let longest = "\(segment):\(segment)"
+    let model = bannerModel(sessions: [
+      makeSummary(id: "s1", seq: 1, parentId: nil),
+      waitingSummary("s2", seq: 2, parentId: "s1", role: longest, inMinutes: 42),
+    ])
+    XCTAssertTrue(try XCTUnwrap(text(model.liveFallbackBanner)).contains("（\(longest)）"))
+  }
+
   /// 親の即停止の通知は回復待ちが無いときだけ示し、閉じる操作とモデルの選び直しを持つ。
   func testExhaustedStopBannerYieldsToRecoveryWaits() {
     let detail = HarnessFallbackExhaustedDetail(

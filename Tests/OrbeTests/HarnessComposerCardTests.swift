@@ -121,7 +121,7 @@ final class HarnessComposerCardTests: OrbeTestCase {
   }
 
   /// 問い合わせ 0→1 到着時、空の下書きかつ非変換なら確認カード単体へ畳み、下書きがあるか IME 変換中なら最小入力欄を保つ。
-  /// 外部挿入で最小入力欄が開き、空かつ非変換で離脱すると再び畳まれ、全解消で通常入力欄へ戻る。
+  /// 下書きがある間は確認カードへ移っても畳まず、空かつ非変換で離脱すると再び畳まれ、全解消で通常入力欄へ戻る。
   func testInquiryArrivalCollapsesEmptyComposerButKeepsDraftOrCompositionExpanded() {
     let collapsing = Self.liveModel()
     collapsing.inquiries = [Self.permissionInquiry()]
@@ -129,13 +129,6 @@ final class HarnessComposerCardTests: OrbeTestCase {
     XCTAssertFalse(collapsing.showsComposerInput, "空の下書きで到着したら入力欄を畳む")
     collapsing.focusComposer()
     XCTAssertFalse(collapsing.showsComposerInput, "畳まれている状態から focusComposer だけでは展開しない")
-    collapsing.insertIntoComposer("/plan ")
-    XCTAssertTrue(collapsing.showsComposerInput, "外部挿入で最小入力欄が展開する")
-    collapsing.focusInquiryDock()
-    XCTAssertTrue(collapsing.showsComposerInput, "下書きがある間は確認カードへ移っても畳まない")
-    collapsing.composer.updateDraftFromUser("")
-    collapsing.focusInquiryDock()
-    XCTAssertFalse(collapsing.showsComposerInput, "空かつ非変換で離脱すると最小入力欄を畳む")
     collapsing.inquiries = []
     collapsing.syncRuntimeSnapshot()
     XCTAssertTrue(collapsing.showsComposerInput, "全解消で入力欄を戻す")
@@ -146,6 +139,14 @@ final class HarnessComposerCardTests: OrbeTestCase {
     drafting.syncRuntimeSnapshot()
     XCTAssertTrue(drafting.showsComposerInput, "下書き入力中の到着では展開を保つ")
     XCTAssertEqual(drafting.composer.draft, "次の指示")
+    drafting.focusInquiryDock()
+    XCTAssertTrue(drafting.showsComposerInput, "下書きがある間は確認カードへ移っても畳まない")
+    drafting.composer.updateDraftFromUser("")
+    drafting.focusInquiryDock()
+    XCTAssertFalse(drafting.showsComposerInput, "空かつ非変換で離脱すると最小入力欄を畳む")
+    drafting.inquiries = []
+    drafting.syncRuntimeSnapshot()
+    XCTAssertTrue(drafting.showsComposerInput, "全解消で入力欄を戻す")
 
     let composing = Self.liveModel()
     composing.composer.setComposing(true)
@@ -196,7 +197,11 @@ final class HarnessComposerCardTests: OrbeTestCase {
     XCTAssertNil(model.focusCoordinator.composerTextView?.window, "確認カード単体表示中は入力欄をマウントしない")
 
     // 3. 確認待ち・最小入力欄展開中: 予約入力行と入力欄は表示されるが、ツールバーは引き続き非表示。
-    model.insertIntoComposer("/plan ")
+    model.inquiries = []
+    model.syncRuntimeSnapshot()
+    model.composer.updateDraftFromUser("/plan ")
+    model.inquiries = [Self.permissionInquiry()]
+    model.syncRuntimeSnapshot()
     let minimalInputNodes = try accessibilityNodes(in: window)
     let minimalInputTexts = try accessibilityStaticTexts(in: window)
     XCTAssertNil(
@@ -278,9 +283,9 @@ final class HarnessComposerCardTests: OrbeTestCase {
 
     // 確認待ち中（下書きありで最小入力欄展開時）も子閲覧時は「メイン会話へ送信…」が予約入力より優先される。
     model.configurePreviewInteraction(isLive: true, hasRunningTurn: false)
+    model.composer.updateDraftFromUser("確認後の指示")
     model.inquiries = [Self.permissionInquiry()]
     model.syncRuntimeSnapshot()
-    model.insertIntoComposer("確認後の指示")
     XCTAssertEqual(
       currentPlaceholder(), ja.string(.harnessComposerPlaceholderSubagent),
       "確認待ち中の最小入力欄でも子閲覧時は「メイン会話へ送信…」を優先表示する")

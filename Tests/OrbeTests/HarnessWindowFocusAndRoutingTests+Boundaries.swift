@@ -6,8 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// ドック実 `NSEvent` 単一関門配送・`Esc` 中断＆350ms ガード・1 件 `Tab`/`⇧Tab` 往復と単体無動作、
-/// 非ライブ遷移＆複数問い合わせ交代時の同期フォーカス退避、`responderKind` 窓フォールバックと `.other` `⌃C` 中断、
-/// および `overlay == .none` での `insertIntoActiveHarnessComposer` を守る。
+/// 非ライブ遷移＆複数問い合わせ交代時の同期フォーカス退避、`responderKind` 窓フォールバックと `.other` `⌃C` 中断を守る。
 extension HarnessWindowFocusAndRoutingTests {
   /// `responder == .dock` への実 `NSEvent` 単一関門配送（未対応キー消費含む）、
   /// `Esc` の `.dockOther → .dock` 復帰＆350ms ガード・最小入力欄無動作・1 件 `Tab`/`⇧Tab` 往復＆単体無動作、
@@ -90,10 +89,10 @@ extension HarnessWindowFocusAndRoutingTests {
     dock: NSView,
     advanceClock: (TimeInterval) -> Void
   ) throws {
-    // 外部挿入で最小入力欄を展開し、下書きがある間は Esc 無動作・Tab / ⇧Tab で往復できる。
-    stream.insertIntoComposer("次の指示")
+    // 最小入力欄を展開し、下書きがある間は Esc 無動作・Tab / ⇧Tab で往復できる。
+    expandMinimalComposerDuringInquiry("次の指示", stream: stream)
     let composer = try awaitComposerLanding(
-      stream: stream, window: window, "外部挿入で最小入力欄を展開して着地する")
+      stream: stream, window: window, "最小入力欄を展開して着地する")
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
     XCTAssertTrue(window.firstResponder === composer, "確認待ち中の最小入力欄での Esc は無動作")
     XCTAssertEqual(hub.inquiries.count, 1)
@@ -229,36 +228,6 @@ extension HarnessWindowFocusAndRoutingTests {
   /// 選択中 `⌃C` 素通し／空選択残留 `⌃C` 一括中断を守る。
   func testResponderKindWindowFallbackAndOtherCtrlC() throws {
     try verifyResponderKindWindowFallback()
-  }
-
-  /// `overlay == .none` かつ非焦点状態での `insertIntoActiveHarnessComposer` が
-  /// `focusSelection()` により実焦点を入力欄へ移すことを守る。
-  func testInsertIntoComposerWithOverlayNoneFocusesComposer() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
-    let (wc, window, _, _, stream, _) = (
-      env.wc, env.window, env.tab, env.body, env.stream, env.hub
-    )
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.composerTextView?.window != nil
-      },
-      timeout: Support.timeout)
-    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
-
-    window.makeFirstResponder(nil)
-    XCTAssertEqual(wc.model.overlay, .none)
-    XCTAssertFalse(window.firstResponder === composer)
-
-    XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/review "))
-    XCTAssertTrue(
-      window.firstResponder === composer,
-      "overlay == .none かつ非焦点状態でも focusSelection により実焦点が入力欄へ移る")
-    XCTAssertEqual(stream.composer.draft, "/review ")
   }
 
   private func verifyResponderKindWindowFallback() throws {

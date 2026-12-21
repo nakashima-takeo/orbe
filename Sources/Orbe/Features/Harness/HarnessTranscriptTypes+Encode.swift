@@ -45,9 +45,10 @@ extension HarnessEntry {
       try c.encodeIfPresent(info.roleSource, forKey: .roleSource)
       try c.encode(info.systemPromptDelivery, forKey: .systemPromptDelivery)
       try c.encode(info.tools, forKey: .tools)
-      try c.encodeIfPresent(info.allowedSkills, forKey: .allowedSkills)
-      try c.encodeIfPresent(info.allowedRoles, forKey: .allowedRoles)
       try c.encodeIfPresent(info.model, forKey: .model)
+      if !info.excludedMCPServers.isEmpty {
+        try c.encode(info.excludedMCPServers, forKey: .excludedMCPServers)
+      }
     case .released(let exited):
       try c.encode(exited, forKey: .exited)
     case .delivered(let items):

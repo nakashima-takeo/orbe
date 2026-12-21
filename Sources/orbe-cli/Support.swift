@@ -196,8 +196,8 @@ func takeFlag(_ args: inout [String], _ name: String) -> Bool {
 }
 
 /// config の `--workspace [<id|current>]`（optional-value）の解決結果。書き込み先が 3 つ実在するので
-/// 3 態を持つ。値を省けるのは config 系だけで、他ドメインは `takeWorkspaceId` が `<id|current>`
-/// 必須で扱う——この非対称は spec の表記（`docs/spec/control/cli.md`）に揃えたもの。
+/// 3 態を持つ。値を省けるのは config 系だけで、他ドメインは `<id|current>` を必須とする——この
+/// 非対称は spec の表記（`docs/spec/control/cli.md`）に揃えたもの。
 enum WorkspaceTarget {
   case none  // --workspace 未指定
   case active  // --workspace のみ（値なし）
@@ -350,6 +350,7 @@ func usageBlock(_ lines: [String]) -> String {
 private let allUsageLines =
   configUsageLines + wsUsageLines + tabUsageLines + agentUsageLines + taskUsageLines
   + automationUsageLines + boardUsageLines + sessionUsageLines + waitUsageLines
+  + harnessUsageLines
 
 let topUsage = """
   orb — configure and control the running Orbe instance

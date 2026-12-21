@@ -261,13 +261,13 @@ enum TestIsolation {
     HarnessUsageProviderFactory.makeOverride = { BlockedHarnessUsageProvider() }
     HarnessModelProbeProviderFactory.makeOverride = { BlockedHarnessModelProbeProvider() }
 
-    // 端末およびハーネス設定のクリップボード。general はシステム全域の実環境で、書けば履歴アプリや
+    // 端末および UI 共通のクリップボード。general はシステム全域の実環境で、書けば履歴アプリや
     // ユニバーサルクリップボードへ流れ、落ちたテストは開発者の中身を戻せない。テストごとに一意名の pasteboard へ向ける。
     let pasteboard = NSPasteboard(
       name: NSPasteboard.Name(
         "dev.orbe.tests.\(stateDir.lastPathComponent).\(dir.lastPathComponent)"))
     Ghostty.pasteboard = pasteboard
-    HarnessSettingsContext.defaultPasteboard = pasteboard
+    AppPasteboard.current = pasteboard
   }
 
   /// テスト 1 件の終わり（`tearDown` の後）。

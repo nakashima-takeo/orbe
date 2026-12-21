@@ -1,7 +1,7 @@
 ---
 title: 制御 API（外部 → Orbe）
-description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/タスク/自動化/ボードのウィジェットを操作し、タスクから作業を始める out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
-updated: 2026-12-19
+description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/ハーネス/タスク/自動化/ボードのウィジェットを操作し、タスクから作業を始める out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
+updated: 2026-12-21
 ---
 
 # 制御 API（外部 → Orbe）
@@ -24,7 +24,7 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 - `-32602` params の欠落・型不一致・値域外と、動詞が受けない引数の鍵（入れ子のオブジェクトの欄を含む）・オブジェクトでない params・封筒の知らない鍵と `caller` の形の誤り。定義の中の参照（`set_automation`・`try_automation` の定義のノードの鍵・workspace と、書く前の定義の試走の範囲の鍵）が解けないのもここ。
 - `-32004` 宛先（tab / workspace / タスク / 自動化・自動化のノード・自動化の試走）が見つからない。宛先 ID を解決へ直に渡すメソッド（`get_tab_text` / `send_text` / `send_key` / `report_agent` / `completion_accept`）は `tabId` の欠落もここに落ちる（型の違う `tabId` は、ほかの引数と同じく `-32602`）。
 - `-32006` `wait_for_event` の `after` が履歴の保持範囲より古い（対処は seq を取り直す。呼び出し側のバグである `-32602` と分ける）。
-- `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `start_task` / `restore_sessions` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・消せない workspace の削除・Home の root 変更・`start_task` の作業場の用意の失敗・`prompt_agent` の busy / 未 mount・ready 待ち中のエージェント消滅・道の重なる流しがある自動化の `run_automation`・自動化を使えないセッションの自動化の読み書き・定義を読めない自動化への操作・`set_automation` と直す定義の `try_automation` の版の食い違い・ボードを持たない workspace のボードのウィジェットの操作）。
+- `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `start_task` / `restore_sessions` / `harness_plugin_set` / `harness_priority_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・消せない workspace の削除・Home の root 変更・`start_task` の作業場の用意の失敗・`prompt_agent` の busy / 未 mount・ready 待ち中のエージェント消滅・道の重なる流しがある自動化の `run_automation`・自動化を使えないセッションの自動化の読み書き・定義を読めない自動化への操作・`set_automation` と直す定義の `try_automation` の版の食い違い・ボードを持たない workspace のボードのウィジェットの操作）。
 
 無応答契約を持つのは `completion_update` / `completion_end` の 2 つだけで、他は必ず 1 行応答を返す——読めない行にも返すことで、クライアントが応答待ちでハングしない。無応答の 2 つは、断るべき要求（知らない鍵・型違い・オブジェクトでない params・知らない鍵を持つか形の誤った封筒）を何もせずに捨てる。
 
@@ -62,7 +62,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 ## ツール
 
-JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツールの `inputSchema` の欄はその動詞が受ける引数の鍵とちょうど同じ（裏で動く agent の回の道具は、`run_tool` を通る別の名前の集まり → [MCP ブリッジ](#mcp-ブリッジ)）。ただし `report_agent`・`config_*`・workspace CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`completion_*`・`run_tool` は socket 専用で、普段のツールには出さない。`report_agent` を呼ぶのは状態報告の `orbe-report`（→ [agent/notify](../agent/notify.md)）、`config_*`・workspace CRUD・`focus_tab`/`close_tab` を呼ぶのは `orb`（→ [cli](cli.md)）、`completion_*` を呼ぶのは zsh の補完の widget（→ [completion](../palette/completion.md)）。`run_tool` を呼ぶのは、回の札を持つ `orbe-mcp`。`open_file`/`open_diff` を呼ぶ同梱のクライアントは無く、呼び手が control.sock へ直に要求を書いて呼ぶ。
+JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツールの `inputSchema` の欄はその動詞が受ける引数の鍵とちょうど同じ（裏で動く agent の回の道具は、`run_tool` を通る別の名前の集まり → [MCP ブリッジ](#mcp-ブリッジ)）。ただし `report_agent`・`config_*`・workspace CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`completion_*`・`run_tool`・`harness_*` は socket 専用で、普段のツールには出さない。`report_agent` を呼ぶのは状態報告の `orbe-report`（→ [agent/notify](../agent/notify.md)）、`config_*`・workspace CRUD・`focus_tab`/`close_tab`・`harness_*` を呼ぶのは `orb`（→ [cli](cli.md)）、`completion_*` を呼ぶのは zsh の補完の widget（→ [completion](../palette/completion.md)）。`run_tool` を呼ぶのは、回の札を持つ `orbe-mcp`。`open_file`/`open_diff` を呼ぶ同梱のクライアントは無く、呼び手が control.sock へ直に要求を書いて呼ぶ。
 
 - `list_workspaces` → `{workspaces:[…]}` … id・name・rootPath・active・tabCount・activated・dormantAgentCount・hasBoard。`hasBoard` はその workspace が[ボード](../chrome/board.md)を持つか（今は Home だけが true）で、ボードのウィジェットの 3 動詞の宛先を外から選ぶ唯一の手がかり——Home の root を知らない agent でも宛先を選べ、ボードを持つ workspace が増えても呼び手は変わらない。`activated` は配下にmaterialize開始済みタブが1枚以上あるかを表す現在値で、0タブまたは全タブ未activatedならfalse。`dormantAgentCount` は現在残る未消費の復元チケット（休眠端末エージェントと永続復元・閉じたエージェント復元の休眠ハーネスタブの合算。新規起動ハーネスタブは背景でも即時起床するため含まない）タブ数で、混在workspaceでは `activated: true` と正の値が同時に成立する。0タブworkspaceを前面化した場合は `active: true, activated: false, dormantAgentCount: 0` となる。
 - `list_tabs {workspaceId?}` → `{tabs:[…], seq}` … tabId・workspaceId・workspaceName・kind（`"terminal"` | `"harness"`）・title（両形態共通の報告タイトル。端末は `surface.title`、ハーネスは `conversationTitle` で未取得は `""`）・cwd（休眠ハーネスタブは選択再結合前の保存キャッシュ値。DB 正本 `cwd` を事前参照するのは `open_file` / `open_diff` のみで、再結合による収束時もハーネスタブは `pwd` イベントを発火しないため最新値は `list_tabs` で再取得する）・agentState（端末の状態語または接続中・接続済みハーネスタブの投影状態語 `"waiting"` / `"working"` / `"done"` / `"idle"`。接続試行中のハーネスタブは `"working"` を返し、失敗・取消で消去、初回入力なし接続完了で `"idle"` へ遷移する。未報告・未接続・休眠は `null`）・agentSessionId（端末 resume 用・未設定またはハーネスタブは `null`）・active（その workspace で選択中のタブ。背景 workspace でも 1 枚 true で、前面かは `list_workspaces` の `active` と合わせて分かる。[ボード](../chrome/board.md)を選んでいる workspace ではどのタブも false）。`workspaceId` 省略は全 workspace 横断、指定でその workspace のタブだけ（未知 id は `-32004`）。タブ順。ボードはタブではないので出ない。`seq` は snapshot 時点の履歴位置で、tab の状態と同じ瞬間の値。
@@ -158,6 +158,31 @@ JSON-RPC メソッド = MCP の普段のツール名の 1:1 で、各ツール�
   - `workspaceId`・`kind` の欠落・型違いと知らない種類（理由に知っている種類を添える）は `-32602`、未知の workspace は `-32004`、ボードを持たない workspace は `-32000`。断ったとき並びは変わらない。
   - 置く・外すは人の選択・焦点・前面の workspace を動かさず（前面ならボードがすぐ描き直る）、`automation` を外しても自動化そのもの（`list_automations`）は消えず、`add_board_widget` 1 回で戻せる。画面の構成を変える口だが、人の作業を奪わず失うものが無いので、3 動詞とも MCP に出す。ウィジェットの変化はイベントにならない。
 - `completion_update` / `completion_end` / `completion_accept` … コマンド補完用（[completion](../palette/completion.md)）。前 2 つは**無応答**で、宛先不在でも、断るべき要求でも応答を出さない（打鍵ごとの update が accept fd に行を積まない）。`completion_accept` はウィンドウを問わず、タブが解けなければ `-32004`。読めない行にはエラー行を返すため、accept fd から読める行が accept 応答だけとは限らない——クライアントは `id` で自分の応答を選ぶ（[completion](../palette/completion.md)）。socket 専用。
+
+### ハーネスの拡張と設定の動詞
+
+`harness_*` の 8 動詞は、ハーネスの拡張（プラグイン・単発のスキル・ロール・MCP サーバー・フック）の読込結果と、設定 DB が持つプラグインの有効・無効、フォールバックの優先順、リポジトリの信頼を読み書きする。人が端末から点検・修正するための口で、agent に自分の拡張や信頼を変えさせないため MCP には出さない。リポジトリを信頼する動詞は持たない——信頼の付与は設定パレットで人だけが行う。
+
+- `harness_status {workspaceId?, dir?}` → `{workspace, targetPath, userRoot, config, repository, incomplete, plugins, unmatchedPluginOverrides, standalone, layerDiagnostics, mcpCollisions}` … 拡張カタログの全体。プラグインは無効・未信頼のものも含め、要素ごとに有効性・実効（`active`）・上書きの関係・診断を持つ。`config` は `{available, unavailableReason?}`。
+- `harness_plugin_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, plugins, unmatchedOverrides}` … プラグインの一覧と、カタログに無いプラグインへの DB の設定。
+- `harness_role_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, roles}` … ロールの一覧。各ロールは実効の優先順（`priority`）を持つ。
+- `harness_priority_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, default, roles}` … 全体既定と、DB に設定のあるロールの優先順。各要素は実効の並び・由来（`workspace` / `global` / `inheritedGlobal` / `unset`）・global の値・workspace の上書き（無ければ `null`、空の上書きは `[]`）を持ち、ロールは `catalogStatus` を持つ。
+- `harness_plugin_set {plugin, enabled, scope, workspaceId?}` → `{ok, plugin, scope, workspaceId?, enabled, globalEnabled, workspaceOverride?}` … `enabled` は真偽か `null`。`null` は workspace では上書きの解除、global では既定（有効）へ戻す。
+- `harness_priority_set {role?, chain, scope, workspaceId?}` → `{ok, role?, scope, workspaceId?, priority}` … `role` 省略は全体既定。`chain` は `{cli, model}` の配列（`cli` は `claude` / `codex` / `agy`、64 件まで、重複不可）か `null`（その scope の設定の解除）。
+- `harness_trust_list` → `{repositories:[{kind, path, trustedAt}]}` … 信頼済みのリポジトリ。
+- `harness_trust_revoke {path, kind?}` → `{ok, revoked, scope?, stillTrustedScope?}` … 信頼の取消。`kind` は `git` / `directory`。
+
+読取の 4 動詞は 2 軸を独立に取る。`workspaceId`（省略はアクティブ WS）は読む設定の workspace、`dir`（省略はその workspace の rootPath）はリポジトリを探すディレクトリ。`dir` は実在するディレクトリの絶対パスでなければならない。省略時の rootPath が実在しなければ、親へ遡ってリポジトリを探さず、リポジトリ未解決（`repository.resolved:false`）としてユーザー層と DB の設定を返す。
+
+書き込みの `scope` は `global` / `workspace`。`workspace` は `workspaceId` 省略でアクティブ WS、`global` に `workspaceId` を添えると `-32602`。
+
+`incomplete` は読込の欠け（ユーザー層・リポジトリ層それぞれの、実行用と点検用）を示す。カタログに無い名前への DB の設定は、ユーザー層と調べたディレクトリ（`dir`、省略時はその workspace の rootPath）のリポジトリ層の範囲で、該当する一覧や定義の読込に欠けや破損が無く、リポジトリも解決したうえで見当たらなければ `orphaned`、そうでなければ不在を確かめられない `unknown` とする。DB の設定は名前で全リポジトリに効くため、他リポジトリや別 worktree で使われている可能性は `orphaned` の判定範囲外。ロールの `catalogStatus` はこの 2 値に、実効のロールの `active` と、カタログにあるが実効でない `inactive` を加えた 4 値。
+
+信頼の取消は次の順に解決する。① `path` が登録済みのスコープのパスとバイト列で一致すればそれを取り消す（`trust list` の出力をそのまま渡せる）。② 実在するディレクトリなら、ハーネスの起動と同じ規則でリポジトリを解決し、そのスコープが登録済みなら取り消す。③ 実在しないパスは、`kind` が `git` か省略のとき `<path>/.git` の git スコープを 1 段だけ照合する（削除済みのリポジトリの取消）。登録済みのスコープに直接一致した場合・通常ファイル等の非ディレクトリ・実在しないパスは親ディレクトリへ遡らない（② の実在ディレクトリのみ、リポジトリ内のサブディレクトリから worktree ルートを解決する）。複数のスコープに一致すれば `-32602`（`kind` の指定を求める）。登録が無ければ `revoked:false` で成功する。取り消したあとも、`path` が実在するディレクトリで、② の規則で解決したスコープが取り消したスコープと別で、なお信頼済みであれば、そのスコープを `stillTrustedScope`（`{kind, path}`）で返す（① の直接一致で同じリポジトリの別種の記録を取り消した場合がこれに当たる）。それ以外では省く。
+
+検証の順は、プロトコル層で型・必須・語彙・識別子・パスの字句（`-32602`）→ `dir` の実在（`-32602`）→ workspace（`-32004`）→ アプリの終了中（書き込みと取消のみ、`-32000`）→ 設定 DB（`-32000`）。設定 DB が使えないとき、`harness_status` だけは `config.available:false` と理由を添えて成功し、ほかの 7 動詞は `-32000` で拒否する。
+
+応答に環境変数とヘッダーの値を載せない。MCP サーバーは stdio なら環境変数の名前（`envKeys`）、http ならヘッダーの名前（`headerNames`）だけを出し、値は出さない。スキルの本文とロールの指示の本文も出さない。MCP サーバーの `url` と、MCP サーバー・フックの `args`（`${PLUGIN_ROOT}` だけ展開した値）は定義の値をそのまま出す。
 
 ### ハーネスタブに対する動詞の分類と検証順
 

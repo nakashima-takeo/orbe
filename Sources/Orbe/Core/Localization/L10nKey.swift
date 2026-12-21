@@ -778,103 +778,138 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPreviewHiddenWarn
   case settingsHarnessPreviewTruncatedNote
   case settingsHarnessPreviewHint
+  case settingsHarnessPreviewLayerOrbe
+  case settingsHarnessPreviewOrbeUntrusted
+  case settingsHarnessPreviewOrbeDbUnavailable
+  case settingsHarnessPreviewPartiallyLoaded
 
-  // MARK: - ハーネス設定（スキル・役割カタログ・信頼・割り当て）
-  case settingsHarnessSkillsLabel
-  case settingsHarnessRolesLabel
-  case settingsHarnessCatDbUnavailShort
-  case settingsHarnessCatCountUntrusted
-  case settingsHarnessCatCountInvalid
-  case settingsHarnessCatCountSkipped
-  case settingsHarnessCatPartialUnread
-  case settingsHarnessCatLayerRepo
-  case settingsHarnessCatLayerUser
-  case settingsHarnessCatStatusActive
-  case settingsHarnessCatStatusOverriding
-  case settingsHarnessCatStatusUntrusted
-  case settingsHarnessCatStatusChanged
-  case settingsHarnessCatStatusUnreadable
-  case settingsHarnessCatStatusInvalid
-  case settingsHarnessCatStatusOverridden
-  case settingsHarnessCatStatusAbsent
-  case settingsHarnessCatNoteCandidate
-  case settingsHarnessCatNoteProtected
-  case settingsHarnessCatAbsentSection
-  case settingsHarnessCatTargetUnresolved
-  case settingsHarnessCatDigestUnavail
-  case settingsHarnessCatDiagTitle
-  case settingsHarnessCatPreviewTitle
-  case settingsHarnessCatHiddenWarn
-  case settingsHarnessCatDescTruncWarn
-  case settingsHarnessCatEffectiveDescTitle
-  case settingsHarnessCatCopyRawDesc
-  case settingsHarnessCatEffectiveDescEmpty
-  case settingsHarnessCatDescExpandRaw
-  case settingsHarnessCatDescCollapseRaw
-  case settingsHarnessCatTruncatedWarn
-  case settingsHarnessCatEmptyBody
-  case settingsHarnessCatMoreItems
-  case settingsHarnessSkillBreadcrumb
-  case settingsHarnessSkillDetailCrumb
-  case settingsHarnessSkillListHint
-  case settingsHarnessSkillDbUnavail
-  case settingsHarnessSkillSkippedOne
-  case settingsHarnessSkillSkippedOther
-  case settingsHarnessSkillIncomplete
-  case settingsHarnessSkillEmpty
-  case settingsHarnessSkillDigestLabel
-  case settingsHarnessSkillDigestNote
-  case settingsHarnessSkillOverrideWarn
-  case settingsHarnessSkillOverridden
-  case settingsHarnessSkillAbsentNote
-  case settingsHarnessSkillActionInsert
-  case settingsHarnessSkillHintInsert
-  case settingsHarnessSkillHintInsertRev
-  case settingsHarnessRoleBreadcrumb
-  case settingsHarnessRoleDetailCrumb
-  case settingsHarnessRoleTabCatalog
-  case settingsHarnessRoleTabAssign
-  case settingsHarnessRoleListHint
-  case settingsHarnessRoleAssignHint
-  case settingsHarnessRoleDbUnavail
-  case settingsHarnessRoleSkippedOne
-  case settingsHarnessRoleSkippedOther
-  case settingsHarnessRoleIncomplete
-  case settingsHarnessRoleEmpty
-  case settingsHarnessRoleAssignEmpty
-  case settingsHarnessRoleAssignIncomp
-  case settingsHarnessRoleSecCatalog
-  case settingsHarnessRoleSecOutside
-  case settingsHarnessRoleSkippedNote
-  case settingsHarnessRoleDigestLabel
-  case settingsHarnessRoleDigestNote
-  case settingsHarnessRoleOverrideWarn
-  case settingsHarnessRoleOverridden
-  case settingsHarnessRoleAbsentNote
-  case settingsHarnessRoleRefsTitle
-  case settingsHarnessRoleRefsSkills
-  case settingsHarnessRoleRefsRoles
-  case settingsHarnessRoleRefsEmpty
-  case settingsHarnessRoleRefsUnresolved
-  case settingsHarnessRoleHoldUntrusted
-  case settingsHarnessRoleHoldInvRepo
-  case settingsHarnessRoleHoldInvUser
-  case settingsHarnessRoleHoldRepoLayer
-  case settingsHarnessRoleHoldUserLayer
-  case settingsHarnessRoleAssignCard
-  case settingsHarnessRoleAssignDbUnavail
-  case settingsHarnessRoleEffective
-  case settingsHarnessRoleGlobalLabel
-  case settingsHarnessRoleWsLabel
-  case settingsHarnessRoleWsOverride
-  case settingsHarnessRoleInheritGlobal
-  case settingsHarnessRoleInheritChain
+  // MARK: - リポジトリの信頼・プラグイン（L10nTable+HarnessExtensions）
+  case settingsHarnessRepoTrustLabel
+  case settingsHarnessPluginsLabel
+  case settingsHarnessExtDbUnavailable
+  case settingsHarnessExtTargetUnresolved
+  case settingsHarnessExtTrusted
+  case settingsHarnessExtUntrusted
+  case settingsHarnessExtNeedsReview
+  case settingsHarnessExtCountPlugins
+  case settingsHarnessExtCountStandalone
+  case settingsHarnessExtCountSkills
+  case settingsHarnessExtCountRoles
+  case settingsHarnessExtCountMcp
+  case settingsHarnessExtCountHooks
+  case settingsHarnessExtCountDiagnostics
+  case settingsHarnessPluginsCountOne
+  case settingsHarnessPluginsCountOther
+  case settingsHarnessExtHiddenWarn
+  case settingsHarnessExtOmitted
+  case settingsHarnessExtShowBody
+  case settingsHarnessExtHideBody
+  case settingsHarnessExtShowInstructions
+  case settingsHarnessExtHideInstructions
+  case settingsHarnessExtInvalidBadge
+  case settingsHarnessExtCollisionBadge
+  case settingsHarnessExtReplacesUser
+  case settingsHarnessExtPackageUnreadable
+  case settingsHarnessExtPackageEmpty
+  case settingsHarnessExtPackageIncomplete
+  case settingsHarnessExtEnv
+  case settingsHarnessExtHeaders
+  case settingsHarnessExtDiagnosticLine
+  case settingsHarnessExtMetaDisplayName
+  case settingsHarnessExtMetaVersion
+  case settingsHarnessExtMetaDescription
+  case settingsHarnessExtMetaAuthor
+  case settingsHarnessExtMetaHomepage
+  case settingsHarnessExtMetaRepository
+  case settingsHarnessExtMetaLicense
+  case settingsHarnessExtMetaPrivacyPolicy
+  case settingsHarnessExtMetaTerms
+  case settingsHarnessExtMetaKeywords
+  case settingsHarnessExtSecDiagnostics
+  case settingsHarnessRepoTrustBreadcrumb
+  case settingsHarnessRepoTrustScopeGit
+  case settingsHarnessRepoTrustScopeFolder
+  case settingsHarnessRepoTrustTrustedAt
+  case settingsHarnessRepoTrustWarnRepo
+  case settingsHarnessRepoTrustWarnFolder
+  case settingsHarnessRepoTrustTrustedNote
+  case settingsHarnessRepoTrustTruncatedWarn
+  case settingsHarnessRepoTrustIncompleteWarn
+  case settingsHarnessRepoTrustUnresolvedBody
+  case settingsHarnessRepoTrustActionRepo
+  case settingsHarnessRepoTrustActionFolder
+  case settingsHarnessRepoTrustActionRevoke
+  case settingsHarnessRepoTrustSummaryTitle
+  case settingsHarnessRepoTrustEmpty
+  case settingsHarnessRepoTrustSecPlugins
+  case settingsHarnessRepoTrustSecStandalone
+  case settingsHarnessRepoTrustSecDiagnostics
+  case settingsHarnessRepoTrustHintTrust
+  case settingsHarnessRepoTrustHintRevoke
+  case settingsHarnessRepoTrustHintBack
+  case settingsHarnessPluginsBreadcrumb
+  case settingsHarnessPluginsPlaceholder
+  case settingsHarnessPluginsListHint
+  case settingsHarnessPluginsUntrustedGuide
+  case settingsHarnessPluginsCollisionNote
+  case settingsHarnessPluginsLayerDiagNote
+  case settingsHarnessPluginsEmpty
+  case settingsHarnessPluginsNoMatch
+  case settingsHarnessPluginsLayerRepoReplacing
+  case settingsHarnessPluginsLayerRepo
+  case settingsHarnessPluginsLayerUser
+  case settingsHarnessPluginsLayerUserCandidate
+  case settingsHarnessPluginsStatusEnabled
+  case settingsHarnessPluginsStatusDisabled
+  case settingsHarnessPluginsStatusDisabledWs
+  case settingsHarnessPluginDetailBreadcrumb
+  case settingsHarnessPluginDetailUntrustedRepo
+  case settingsHarnessPluginDetailCandidate
+  case settingsHarnessPluginDetailSecEnablement
+  case settingsHarnessPluginDetailSecRoles
+  case settingsHarnessPluginDetailWorkspace
+  case settingsHarnessPluginDetailWsEffective
+  case settingsHarnessPluginDetailRolesHidden
+  case settingsHarnessPluginDetailInstructions
+  case settingsHarnessPluginDetailHint
+  case settingsHarnessPluginDetailHintBack
+  case settingsHarnessPluginInfoTitle
+  case settingsHarnessPluginInfoLocation
+  case settingsHarnessPluginInfoLayer
+  case settingsHarnessPluginInfoReplacedUser
+  case settingsHarnessPluginInfoCandidate
+  case settingsHarnessPluginInfoBundledTitle
   case settingsHarnessRolePriorityCrumb
-  case settingsHarnessRoleActionAssign
-  case settingsHarnessRoleHintTrustAssn
-  case settingsHarnessRoleHintTrustBoth
-  case settingsHarnessRoleHintAssign
-  case settingsHarnessRoleHintAssignRev
+  case settingsHarnessRolePriorityCaption
+  case settingsHarnessStandaloneLabel
+  case settingsHarnessStandaloneCountOne
+  case settingsHarnessStandaloneCountOther
+  case settingsHarnessStandaloneBreadcrumb
+  case settingsHarnessStandaloneHint
+  case settingsHarnessStandaloneHintBack
+  case settingsHarnessStandaloneUntrustedGuide
+  case settingsHarnessStandaloneUntrustedReview
+  case settingsHarnessStandaloneSecRoles
+  case settingsHarnessStandaloneNoRoles
+  case settingsHarnessStandaloneUser
+  case settingsHarnessStandaloneRepo
+  case settingsHarnessStandaloneRepoOverriding
+  case settingsHarnessStandaloneUserCandidate
+  case settingsHarnessStandaloneInstructions
+  case settingsHarnessStandaloneBadgeOverriding
+  case settingsHarnessStandaloneBadgeOverridden
+  case settingsHarnessStandaloneBadgeUntrusted
+  case settingsHarnessStandaloneBadgeCandidate
+  case settingsHarnessStandaloneLayoutTitle
+  case settingsHarnessStandaloneUserLayer
+  case settingsHarnessStandaloneRepoLayer
+  case settingsHarnessStandaloneDefsTitle
+  case settingsHarnessStandaloneEmpty
+  case settingsHarnessStandaloneIncomplete
+  case settingsHarnessStandaloneTruncatedWarn
+  case settingsHarnessStandaloneHooksNote
+
+  // MARK: - ACP アダプタ管理（L10nTable+HarnessAdapters）
   case harnessAdapterLabel
   case harnessAdapterBreadcrumb
   case harnessAdapterDetailBreadcrumb
@@ -1532,7 +1567,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessFallbackClearOverride
   case settingsHarnessFallbackAdd
   case settingsHarnessFallbackInheritGlobal
+  case settingsHarnessRoleInheritGlobal
+  case settingsHarnessRoleInheritChain
   case settingsHarnessFallbackHint
+  case settingsHarnessFallbackCaption
   case settingsHarnessFallbackScopeHelp
   case settingsHarnessFallbackMoveUp
   case settingsHarnessFallbackMoveDown
@@ -1778,6 +1816,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessSessionStateFailed
   case harnessSessionStateCancelled
   case harnessStreamEmpty
+  case harnessMarkdownCopy
+  case harnessMarkdownCopied
+  case harnessMarkdownTaskChecked
+  case harnessMarkdownTaskUnchecked
   case harnessLogVerbDelegate
   case harnessLogVerbQuestion
   case harnessLogVerbReport
@@ -1853,8 +1895,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogDetailModel
   case harnessLogDetailSystemPrompt
   case harnessLogDetailTools
-  case harnessLogDetailAllowedSkills
-  case harnessLogDetailAllowedRoles
+  case harnessLogMCPExcludedCommandNotFound
+  case harnessLogMCPExcludedHTTPUnsupported
+  case harnessLogNoteMCPExcludedOne
+  case harnessLogNoteMCPExcludedOther
   case harnessLogDetailGroupHeldTurnEnd
   case harnessLogDetailGroupHeldSessions
   case harnessLogDetailRequestedModel

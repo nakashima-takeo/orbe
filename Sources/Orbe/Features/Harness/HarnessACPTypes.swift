@@ -1,36 +1,6 @@
 import Darwin
 import Foundation
 
-struct HarnessACPMCPServer: Equatable, Sendable {
-  struct EnvEntry: Equatable, Sendable {
-    let name: String
-    let value: String
-  }
-
-  let name: String
-  let command: String
-  let args: [String]
-  let env: [EnvEntry]
-
-  init(name: String, command: String, args: [String], env: [EnvEntry] = []) {
-    self.name = name
-    self.command = command
-    self.args = args
-    self.env = env
-  }
-
-  var jsonValue: HarnessJSONValue {
-    .object([
-      "name": .string(name),
-      "command": .string(command),
-      "args": .array(args.map(HarnessJSONValue.string)),
-      "env": .array(
-        env.map { .object(["name": .string($0.name), "value": .string($0.value)]) }
-      ),
-    ])
-  }
-}
-
 enum HarnessSystemPromptDelivery: Equatable, Sendable {
   case standard
   case antigravityMeta
@@ -84,6 +54,8 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   let approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?
   /// `initialize` 応答の `agentCapabilities.quota` 広告（`quota/status` 対応）。
   let supportsQuota: Bool
+  /// アダプタが `mcpCapabilities.http` を広告しないため送信しなかった HTTP 方式の MCP サーバー名（送信順）。
+  let excludedHTTPMCPServers: [String]
 
   init(
     name: String,
@@ -92,7 +64,8 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     initialModel: HarnessACPInitialModelOutcome?,
     initialApprovalMode: HarnessACPModeApplyOutcome?,
     approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?,
-    supportsQuota: Bool = false
+    supportsQuota: Bool = false,
+    excludedHTTPMCPServers: [String] = []
   ) {
     self.name = name
     self.version = version
@@ -101,6 +74,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     self.initialApprovalMode = initialApprovalMode
     self.approvalPolicyDowngrade = approvalPolicyDowngrade
     self.supportsQuota = supportsQuota
+    self.excludedHTTPMCPServers = excludedHTTPMCPServers
   }
 }
 
@@ -199,7 +173,30 @@ struct HarnessACPToolCallInfo: Equatable, Sendable {
   let status: HarnessACPToolStatus?
   let content: [HarnessACPToolContent]?
   let rawInput: HarnessJSONValue?
+  let rawOutput: HarnessJSONValue?
   let meta: [String: HarnessJSONValue]?
+
+  init(
+    toolCallId: String,
+    title: String?,
+    name: String?,
+    kind: String?,
+    status: HarnessACPToolStatus?,
+    content: [HarnessACPToolContent]?,
+    rawInput: HarnessJSONValue?,
+    rawOutput: HarnessJSONValue? = nil,
+    meta: [String: HarnessJSONValue]?
+  ) {
+    self.toolCallId = toolCallId
+    self.title = title
+    self.name = name
+    self.kind = kind
+    self.status = status
+    self.content = content
+    self.rawInput = rawInput
+    self.rawOutput = rawOutput
+    self.meta = meta
+  }
 }
 
 typealias HarnessACPToolCallUpdate = HarnessACPToolCallInfo

@@ -237,7 +237,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
       provider.registerRole(
         HarnessRoleDefinition(
           identity: HarnessRoleIdentity(name: "worker", source: .user),
-          prompt: "work", allowedSkills: [], allowedRoles: []))
+          instructions: "work"))
     }
     let hub = try Support.awaitMain {
       try await wc.harnessHubRegistry.openNew(
@@ -321,11 +321,11 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === views.dock, "その他欄の Tab でドック選択域へ戻る")
     deliverKeyDown(backtabKey, to: window)
 
-    // 確認カード単体で最小入力欄が畳まれている間、外部挿入で最小入力欄を展開でき、/model は補完から除外される。
+    // 確認カード単体で最小入力欄が畳まれている状態から最小入力欄を展開すると、/model は補完から除外される。
     XCTAssertFalse(stream.showsComposerInput)
-    stream.insertIntoComposer("draft")
+    expandMinimalComposerDuringInquiry("draft", stream: stream)
     let composer = try awaitComposerLanding(
-      stream: stream, window: window, "確認待ち中に外部挿入で最小入力欄を展開して入力欄へ着地する")
+      stream: stream, window: window, "確認待ち中の最小入力欄へ着地する")
     stream.composer.updateDraftFromUser("/mo")
     XCTAssertFalse(
       stream.composer.slashCandidates.contains { $0.name == "model" },

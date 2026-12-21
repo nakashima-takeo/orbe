@@ -243,6 +243,7 @@ extension HarnessHub {
   }
 
   func resolvePendingPermissionsForNever() {
+    cancelPermissionHooks()
     var drainedToResume: [(HarnessInquiryQueue.DrainedPermission, HarnessACPPermissionOutcome)] = []
     withDatabaseBatch {
       drainedToResume = drainPermissionsInBatch()

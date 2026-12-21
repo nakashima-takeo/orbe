@@ -170,7 +170,7 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === dockOther, "進行中出力の消滅でドック .other を壊さない")
 
     // 4b. stream .other 焦点中に s1 の進行中回答が消滅すると、最小入力欄を展開していれば入力欄へ同期退避する。
-    stream.insertIntoComposer("draft")
+    expandMinimalComposerDuringInquiry("draft", stream: stream)
     let composer = try awaitMountedComposer(stream: stream, window: window)
     stream.composer.updateDraftFromUser("")
     hub.submitHuman("!say pending-2\n!permission hold-p2")

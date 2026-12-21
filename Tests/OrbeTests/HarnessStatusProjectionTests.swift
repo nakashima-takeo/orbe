@@ -20,7 +20,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     provider.registerRole(
       HarnessRoleDefinition(
         identity: HarnessRoleIdentity(name: "worker", source: .user),
-        prompt: "work", allowedSkills: [], allowedRoles: []))
+        instructions: "work"))
     return provider
   }
 

@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// 別 CLI へのセッション内ハンドオフ（親・子共通）の境界。左右 1px の水平線の中央に
-/// `<旧モデル> → <新モデル>` を置き、クリック（または `⌃O`）で引き継ぎ要約
-/// （自動引き継ぎの理由・直近ターン数・変更ファイル・続きを開ける子セッション）を開く。
+/// `<旧モデル> → <新モデル>`（除外 MCP があれば件数注記を併記）を置き、クリック（または `⌃O`）で引き継ぎ要約
+/// （自動引き継ぎの理由・直近ターン数・変更ファイル・続きを開ける子セッション・除外した MCP サーバー）を開く。
 struct HarnessParentHandoffRowView: View {
   let item: HarnessParentHandoffItem
   let isExpanded: Bool
@@ -44,6 +44,15 @@ struct HarnessParentHandoffRowView: View {
             .foregroundStyle(Color.theme.textSecondary)
             .lineLimit(1)
             .truncationMode(.tail)
+          if !item.excludedMCPServers.isEmpty {
+            Text(
+              l10n.plural(
+                item.excludedMCPServers.count, one: .harnessLogNoteMCPExcludedOne,
+                other: .harnessLogNoteMCPExcludedOther)
+            )
+            .font(Font.theme.harnessHandoffLabel)
+            .foregroundStyle(Color.theme.harnessTextSubtle)
+          }
           MarkGlyph(
             kind: isExpanded ? .chevronDown : .chevronRight,
             width: Theme.Layout.harnessHandoffChevronSize, color: Color.theme.harnessTextSubtle
@@ -112,6 +121,11 @@ struct HarnessParentHandoffRowView: View {
           childLine(child)
         }
         moreLine(item.totalResumableChildCount - item.resumableChildren.count)
+      }
+      ForEach(Array(item.excludedMCPServers.enumerated()), id: \.offset) { _, excluded in
+        Text(
+          l10n.format(
+            HarnessStreamEntryMapper.mcpExclusionKey(excluded.reason), excluded.name))
       }
     }
     .font(Font.theme.harnessHandoffDetail)

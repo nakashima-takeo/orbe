@@ -253,8 +253,7 @@ extension HarnessStreamStateAndMappingTests {
       output: "")
     let dirtyConnected = HarnessConnectedEntry(
       resumed: true, agent: "acp\u{202E}\n", version: "1\u{202E}", role: nil, roleSource: nil,
-      systemPromptDelivery: .standard, tools: [], allowedSkills: nil, allowedRoles: nil,
-      model: "mod\u{202E}\n")
+      systemPromptDelivery: .standard, tools: [], model: "mod\u{202E}\n")
     let dirtyEntries: [HarnessEntry] = [
       .connected(dirtyConnected),
       .tool(dirtyTool),
@@ -288,16 +287,16 @@ extension HarnessStreamStateAndMappingTests {
     }
   }
 
-  /// `.roleSkillUnavailable` 分類・`current == nil` `.fallback`・英語単複 5 キーの境界を守る。
-  func testRoleSkillFallbackAndEnglishPlurals() throws {
+  /// `.skillUnavailable` 分類・`current == nil` `.fallback`・英語単複 5 キーの境界を守る。
+  func testSkillUnavailableFallbackAndEnglishPlurals() throws {
     let ctx = makeMapperContext(sessions: [
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)
     ])
 
-    // 1. .roleSkillUnavailable はスキル利用不可、.roleUnavailable は役割利用不可、fallback current:nil は矢印なし。
+    // 1. .skillUnavailable はスキル利用不可、.roleUnavailable は役割利用不可、fallback current:nil は矢印なし。
     let miscLogs = HarnessStreamEntryMapper.mapCommitted(
       [
-        .toolRejected(tool: "Agent", error: "bad skill", reason: .roleSkillUnavailable),
+        .toolRejected(tool: "Agent", error: "bad skill", reason: .skillUnavailable),
         .toolRejected(tool: "Agent", error: "bad role", reason: .roleUnavailable),
         .model(.init(result: .fallback, requested: "m-req", current: nil, options: [], error: nil)),
         .model(

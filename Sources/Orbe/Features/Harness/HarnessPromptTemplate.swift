@@ -2,24 +2,25 @@ import Foundation
 
 /// ハーネスセッションへ注入する静的ベーステンプレート。
 enum HarnessPromptTemplate {
-  /// セッションの立場。役割ありの子は `role` を省略した新規起動ができない。
+  /// セッションの立場。`unavailableRole` は利用できない役割の合成プレビューで、ツールの節を出力しない。
   enum RoleMode: Equatable, Sendable {
     case root
     case rolelessChild
     case roleChild
+    case unavailableRole
   }
 
-  static func render(mode: RoleMode, hasSkillTool: Bool, hasAgentTool: Bool) -> String {
+  static func render(mode: RoleMode, hasAgentTool: Bool) -> String {
     var sections = [introSection]
     if mode == .rolelessChild {
       sections.append(rolelessChildSection)
     }
-    if mode == .root || hasSkillTool {
+    if mode != .unavailableRole {
       sections.append(skillSection)
-    }
-    if mode == .root || hasAgentTool {
-      sections.append(agentSection(mode: mode))
-      sections.append(listModelsSection)
+      if mode == .root || hasAgentTool {
+        sections.append(agentSection)
+        sections.append(listModelsSection)
+      }
     }
     sections.append(askParentSection(isRoot: mode == .root))
     sections.append(askUserQuestionSection)
@@ -48,47 +49,31 @@ enum HarnessPromptTemplate {
     使用できるのは「使えるスキル」に記載されたスキルのみです。
     """
 
-  private static func agentSection(mode: RoleMode) -> String {
-    let launch: String
-    let skill: String
-    if mode == .roleChild {
-      launch =
-        "- 新規起動は「起動できる役割」から選んだ `role` と `prompt` を指定します。`role` は省略できません。"
-        + "`cli`・`model`・`skill`・`group` は任意です。"
-      skill = "- `skill` は新規起動時のみ指定でき、対象役割の「指定できるスキル」に記載されたスキルのみ使用可能です。"
-    } else {
-      launch =
-        "- 新規起動は `prompt` を指定します。`role`・`cli`・`model`・`skill`・`group` は任意です。"
-        + "`role` を省略すると役割なしの子セッションを起動します。"
-      skill =
-        "- `skill` は新規起動時のみ指定できます。`role` を指定した場合は対象役割の「指定できるスキル」、"
-        + "省略した場合は「使えるスキル」に記載されたスキルのみ使用可能です。"
-    }
-    return """
-      ## Agent
+  private static let agentSection = """
+    ## Agent
 
-      子セッションを新規起動するか、直接の子セッションへ続行メッセージを送ります。
+    子セッションを新規起動するか、直接の子セッションへ続行メッセージを送ります。
 
-      \(launch)
-      - `cli` と `model` を省略すると、Orbe がフォールバック優先順（未設定なら呼び出し元と同じ CLI とモデル）から起動先を決めます。\
-      作業途中や続行時に利用枠が尽きた場合は、優先順の別の候補へ自動で引き継ぎます。
-      - `cli` または `model` を指定すると、その起動先だけを使います。利用枠の不足や選択肢外のモデルでは別の候補へ切り替えずに失敗を返し、\
-      作業途中や続行時にも自動で引き継ぎません。指定する前に `ListModels` で選べるモデルと利用枠を確認してください。
-      - `cli` だけを指定すると、優先順にあるその CLI の先頭のモデル、無ければその CLI で直近に選んだモデル、無ければ CLI の既定モデルを使います。
-      - `model` だけを指定すると、役割専用の優先順があればその先頭の CLI、無ければ呼び出し元と同じ CLI のモデルとして扱います。\
-      別の CLI のモデルを指定する場合は `cli` も指定してください。
-      \(skill)
-      - 続行送信は `resume`（直接の子セッション識別子）と `prompt` を指定します。\
-      `resume` は `role`・`cli`・`model`・`skill` と同時に指定できません（`group` は指定できます）。
-      - 子セッションのネスト深さの上限は \(HarnessSession.maxNestingDepth) です。\
-      親セッションを深さ 0 とし、深さ \(HarnessSession.maxNestingDepth) の子セッションでは `Agent` と `ListModels` を使用できません。
-      - 複数の子セッションを並列に起動する場合は、同一ターン内で続けて `Agent` を呼び終えてからターンを終えてください。
-      - `group` を指定すると複数の子の報告をまとめて受け取れます。メンバーはターン終了時に確定し、全員が完了または失敗するまで報告は保留されて一括配信されます。確定済みで未完了のグループ名は再利用できません。
-      - `resume` で `group` を指定できるのは報告済みの子セッションのみです。`group` を指定しない `resume` は、\
-      未配信のグループに属する報告済みの子セッションであればそのグループを維持し、配信済みまたは未所属であれば単独扱いになります。
-      - 子セッションからの質問はグループに関係なく即時に届きます。回答する場合は `Agent` に `resume` と `prompt` を指定して送ってください。
-      """
-  }
+    - 新規起動は `prompt` を指定します。`role`・`cli`・`model`・`skill`・`group` は任意です。\
+    `role` は「起動できる役割」から選び、省略すると役割なしの子セッションを起動します。
+    - `cli` と `model` を省略すると、Orbe がフォールバック優先順（未設定なら呼び出し元と同じ CLI とモデル）から起動先を決めます。\
+    作業途中や続行時に利用枠が尽きた場合は、優先順の別の候補へ自動で引き継ぎます。
+    - `cli` または `model` を指定すると、その起動先だけを使います。利用枠の不足や選択肢外のモデルでは別の候補へ切り替えずに失敗を返し、\
+    作業途中や続行時にも自動で引き継ぎません。指定する前に `ListModels` で選べるモデルと利用枠を確認してください。
+    - `cli` だけを指定すると、優先順にあるその CLI の先頭のモデル、無ければその CLI で直近に選んだモデル、無ければ CLI の既定モデルを使います。
+    - `model` だけを指定すると、役割専用の優先順があればその先頭の CLI、無ければ呼び出し元と同じ CLI のモデルとして扱います。\
+    別の CLI のモデルを指定する場合は `cli` も指定してください。
+    - `skill` は新規起動時のみ指定でき、「使えるスキル」に記載されたスキルのみ使用可能です。
+    - 続行送信は `resume`（直接の子セッション識別子）と `prompt` を指定します。\
+    `resume` は `role`・`cli`・`model`・`skill` と同時に指定できません（`group` は指定できます）。
+    - 子セッションのネスト深さの上限は \(HarnessSession.maxNestingDepth) です。\
+    親セッションを深さ 0 とし、深さ \(HarnessSession.maxNestingDepth) の子セッションでは `Agent` と `ListModels` を使用できません。
+    - 複数の子セッションを並列に起動する場合は、同一ターン内で続けて `Agent` を呼び終えてからターンを終えてください。
+    - `group` を指定すると複数の子の報告をまとめて受け取れます。メンバーはターン終了時に確定し、全員が完了または失敗するまで報告は保留されて一括配信されます。確定済みで未完了のグループ名は再利用できません。
+    - `resume` で `group` を指定できるのは報告済みの子セッションのみです。`group` を指定しない `resume` は、\
+    未配信のグループに属する報告済みの子セッションであればそのグループを維持し、配信済みまたは未所属であれば単独扱いになります。
+    - 子セッションからの質問はグループに関係なく即時に届きます。回答する場合は `Agent` に `resume` と `prompt` を指定して送ってください。
+    """
 
   private static let listModelsSection = """
     ## ListModels

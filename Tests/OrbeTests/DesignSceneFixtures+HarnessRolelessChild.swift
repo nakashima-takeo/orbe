@@ -2,7 +2,7 @@ import Foundation
 
 @testable import Orbe
 
-/// 役割なしの子 `s3`（明示指定の `gpt-5.4 (codex)`）と、その下で深さ 4 の `s7` まで続く連鎖を持つ会話。
+/// 役割なしの子 `s3`（明示指定の `gpt-5.4 (codex)`）と、その下でネスト深さ上限 10 の `s13` まで続く連鎖を持つ会話。
 extension DesignSceneFixtures {
   static func harnessRolelessChildSessions(live: Bool) -> [HarnessStreamSessionSummary] {
     let childState: HarnessSessionState = live ? .working : .idle
@@ -25,8 +25,18 @@ extension DesignSceneFixtures {
         state: .waitingChild),
       harnessLiveSession(
         "s7", seq: 7, kind: .codex, parentId: "s6", role: "test-writer", model: "gpt-5.4",
-        state: childState),
-    ]
+        state: .waitingChild),
+    ] + rolelessDeepChain(state: childState)
+  }
+
+  /// `s7`（深さ 4）の下で深さ 10 の `s13` まで続く役割なしの子の連鎖。
+  private static func rolelessDeepChain(state: HarnessSessionState) -> [HarnessStreamSessionSummary]
+  {
+    (8...13).map { seq in
+      harnessLiveSession(
+        "s\(seq)", seq: seq, kind: .codex, parentId: "s\(seq - 1)", model: "gpt-5.4",
+        state: seq == 13 ? state : .waitingChild)
+    }
   }
 
   private static func rolelessAgentStarted(
@@ -84,7 +94,7 @@ extension DesignSceneFixtures {
         ]),
         rolelessAgentStarted("s5", role: "explorer", kind: .claude, model: "claude-opus-4-7"),
       ],
-      "s7": [
+      "s13": [
         .delivered(items: [
           HarnessDeliveredItem(kind: .fromParent, summary: deepRequest, shown: deepRequest)
         ]),
@@ -124,7 +134,7 @@ extension DesignSceneFixtures {
       workspaceId: UUID(), tabId: 1,
       snapshot: HarnessSessionsPaletteModel.Snapshot(
         sessions: harnessRolelessChildSessions(live: true), inquiries: [],
-        activeSessionId: "s7"))
+        activeSessionId: "s13"))
   }
 
   /// 役割なしの子 `s3` の起動ステップと引き継ぎの境界線だけを開く。

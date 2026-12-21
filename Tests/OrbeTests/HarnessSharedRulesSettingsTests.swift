@@ -36,8 +36,6 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
       configStore: store,
       workspaceId: UUID(),
       workspaceName: workspaceName,
-      workspaceRootPath: dir?.path ?? "/nonexistent/orbe-unresolved",
-      tabCwd: dir?.path,
       repositoryTarget: target,
       userRoot: TestScratch.caseDir,
       scheduleDebounce: { _, _ in {} },
@@ -172,7 +170,7 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     try Data("改ざん後のルール本文\n".utf8).write(to: claudeFile)
     palette.render.onActivate()
     XCTAssertEqual(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd),
       previewedDigest, "改ざん後の未確認本文ではなくプレビュー時点の固定ダイジェストを記録")
     guard
       case .loaded(_, let newDigest, .untrusted, .digestChanged) =
@@ -185,7 +183,7 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     // 改ざん後の最新内容を確認したうえで再度 Enter を押すと最新ダイジェストで信頼済みになる。
     palette.render.onActivate()
     XCTAssertEqual(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"), newDigest)
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd), newDigest)
     guard case .loaded(_, _, .trusted, nil) = ctrl.snapshot.entries.first?.status else {
       return XCTFail("最新ダイジェストで信頼済みになるはず")
     }
@@ -193,12 +191,12 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     // 信頼済み状態で Enter を再押下しても誤取消しない（対: ⌫ なら取り消される）。
     palette.render.onActivate()
     XCTAssertEqual(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"), newDigest,
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd), newDigest,
       "信頼済み時の Enter は no-op")
 
     palette.render.onDelete()
     XCTAssertNil(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"),
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd),
       "⌫ で信頼を取り消す")
 
     // Esc は詳細面から一覧へ 1 段だけ戻り、元ファイルの状態行へ選択を復元する。
@@ -236,10 +234,10 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
 
     // 2. 過去の信頼記録があれば .invalid・.skippedCliNative とも活性になり、詳細面で ⌫ 取消後は非活性へ戻る。
     let oldDigest = String(repeating: "a", count: 64)
-    try store.setTrust(
-      scope: repoScope, kind: .instructionFile, name: "CLAUDE.md", digestSHA256: oldDigest)
-    try store.setTrust(
-      scope: repoScope, kind: .instructionFile, name: "AGENTS.md", digestSHA256: oldDigest)
+    try store.setSharedInstructionTrust(
+      scope: repoScope, file: .claudeMd, digestSHA256: oldDigest)
+    try store.setSharedInstructionTrust(
+      scope: repoScope, file: .agentsMd, digestSHA256: oldDigest)
 
     let (withTrustPalette, withTrustCtrl) = try openSharedRules(context: ctx)
     let invalidWithTrustIdx = try rowIndex(of: .fileStatus(.claudeMd), in: withTrustCtrl)
@@ -253,7 +251,7 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     XCTAssertEqual(withTrustCtrl.page, .fileDetail(.claudeMd))
     withTrustPalette.render.onDelete()
     XCTAssertNil(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "CLAUDE.md"))
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .claudeMd))
     withTrustPalette.render.onLeft()
     XCTAssertEqual(withTrustCtrl.page, .overview)
     XCTAssertFalse(
@@ -274,7 +272,7 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
     XCTAssertEqual(absentTrustCtrl.page, .fileDetail(.agentsMd))
     absentTrustPalette.render.onDelete()
     XCTAssertNil(
-      store.trustedDigest(scope: repoScope, kind: .instructionFile, name: "AGENTS.md"))
+      store.trustedSharedInstructionDigest(scope: repoScope, file: .agentsMd))
     absentTrustPalette.render.onLeft()
     XCTAssertEqual(absentTrustCtrl.page, .overview)
     XCTAssertFalse(
@@ -310,7 +308,7 @@ final class HarnessSharedRulesSettingsTests: OrbeTestCase {
       """
       CREATE TRIGGER block_policy BEFORE INSERT ON global_shared_instruction_policies
       BEGIN SELECT RAISE(ABORT, 'policy-blocked'); END;
-      CREATE TRIGGER block_trust_insert BEFORE INSERT ON repository_trust
+      CREATE TRIGGER block_trust_insert BEFORE INSERT ON shared_instruction_trust
       BEGIN SELECT RAISE(ABORT, 'trust-blocked'); END;
       """)
 

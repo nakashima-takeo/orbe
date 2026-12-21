@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 役割なしの子 `s3` の表示（ライブチップ・起動ログ・引き継ぎ境界の子リンク）と、深さ 4 の子 `s7` のパンくず
+/// 役割なしの子 `s3` の表示（ライブチップ・起動ログ・引き継ぎ境界の子リンク）と、深さ 10 の子 `s13` のパンくず
 /// （標準幅と狭い窓での途中の祖先の縮約）・セッション切替パレット。
 extension DesignFlowSnapshotTests {
   func testHarnessRolelessChildFlow() throws {
@@ -35,7 +35,7 @@ extension DesignFlowSnapshotTests {
               }
             }
           ),
-          ("deepest_child", { settled.inspectSession("s7") }),
+          ("deepest_child", { settled.inspectSession("s13") }),
         ])
 
       let sessions = DesignSceneFixtures.harnessRolelessChildSessionsPopoverModel()

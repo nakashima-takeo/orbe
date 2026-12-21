@@ -1,33 +1,21 @@
-import AppKit
 import Foundation
 
 /// ハーネス系設定サブパレットが共有する依存コンテキスト。
 @MainActor
 struct HarnessSettingsContext {
-  /// 既定クリップボード書込先（テスト隔離では `TestIsolation` がケース専用 pasteboard へ差し替える）。
-  nonisolated(unsafe) static var defaultPasteboard: NSPasteboard = .general
-
   let configStore: HarnessConfigStore
   let workspaceId: UUID
   let workspaceName: String
-  let workspaceRootPath: String
-  let tabCwd: String?
   let repositoryTarget: HarnessRepositoryTarget?
   let adapterResolver: HarnessAdapterResolver
   let adapterCoordinator: HarnessAdapterCoordinator
   let userRoot: URL
   /// デバウンス予約 seam（返り値のクロージャでキャンセル可能）。既定は DispatchWorkItem(main)。
   let scheduleDebounce: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
-  /// クリップボード書込 seam。既定は `defaultPasteboard`（本番は `NSPasteboard.general`）。
+  /// クリップボード書込 seam。既定は `AppPasteboard.current`（本番は `NSPasteboard.general`）。
   let copyToClipboard: (String) -> Void
   /// CLI 別モデル候補の軽量解決 seam（ライブ優先・キャッシュ補完、I/O ゼロ）。
   let resolveModelOptions: (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions
-  /// 前面ライブハーネス入力欄へスキル挿入可能か判定する seam。
-  let canInsertIntoComposer: () -> Bool
-  /// 前面ライブハーネス入力欄へテキストを前置挿入する seam。
-  let insertIntoComposer: (String) -> Bool
-  /// 開封時 1 回のバックグラウンドカタログ件数集計 seam。
-  let loadCatalogSummaryAsync: @Sendable (HarnessCatalogScanRequest) async -> HarnessCatalogSummary
   /// 優先順の評価に使う利用枠（nil は利用枠を未取得として扱う）。
   let usageStore: HarnessUsageStore?
   /// 共通ピッカーのモデル候補取得（nil は取得行を出さない）。
@@ -39,8 +27,6 @@ struct HarnessSettingsContext {
     configStore: HarnessConfigStore,
     workspaceId: UUID,
     workspaceName: String,
-    workspaceRootPath: String,
-    tabCwd: String?,
     repositoryTarget: HarnessRepositoryTarget?,
     adapterResolver: HarnessAdapterResolver = HarnessAdapterResolver(),
     adapterCoordinator: HarnessAdapterCoordinator? = nil,
@@ -50,12 +36,6 @@ struct HarnessSettingsContext {
     copyToClipboard: @escaping (String) -> Void = HarnessSettingsContext.defaultCopyToClipboard,
     resolveModelOptions:
       @escaping (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions = { _ in .empty },
-    canInsertIntoComposer: @escaping () -> Bool = { false },
-    insertIntoComposer: @escaping (String) -> Bool = { _ in false },
-    loadCatalogSummaryAsync:
-      @escaping @Sendable (HarnessCatalogScanRequest) async -> HarnessCatalogSummary = {
-        await HarnessSettingsContext.defaultLoadCatalogSummary($0)
-      },
     usageStore: HarnessUsageStore? = nil,
     modelProbeStore: HarnessModelProbeStore? = nil,
     policySignals: HarnessFallbackPolicySignals? = nil
@@ -63,8 +43,6 @@ struct HarnessSettingsContext {
     self.configStore = configStore
     self.workspaceId = workspaceId
     self.workspaceName = workspaceName
-    self.workspaceRootPath = workspaceRootPath
-    self.tabCwd = tabCwd
     self.repositoryTarget = repositoryTarget
     self.adapterResolver = adapterResolver
     self.adapterCoordinator =
@@ -76,15 +54,12 @@ struct HarnessSettingsContext {
     self.scheduleDebounce = scheduleDebounce
     self.copyToClipboard = copyToClipboard
     self.resolveModelOptions = resolveModelOptions
-    self.canInsertIntoComposer = canInsertIntoComposer
-    self.insertIntoComposer = insertIntoComposer
-    self.loadCatalogSummaryAsync = loadCatalogSummaryAsync
     self.usageStore = usageStore
     self.modelProbeStore = modelProbeStore
     self.policySignals = policySignals ?? HarnessFallbackPolicySignals()
   }
 
-  /// パレット 1 開封ごとの可変セッション（非同期件数集計＋入口配列）を生成する。
+  /// パレット 1 開封ごとのセッション（入口配列）を生成する。
   func makeSession() -> HarnessSettingsSession {
     HarnessSettingsSession(context: self)
   }
@@ -112,73 +87,26 @@ struct HarnessSettingsContext {
       now: usageStore?.now() ?? Date())
   }
 
-  /// 非同期集計とスキル・役割サブパレットで共用する全件カタログ読込。
-  func loadFullCatalog(config: HarnessConfigSnapshot) -> HarnessCatalog {
-    Self.loadFullCatalog(
-      HarnessCatalogScanRequest(
-        userRoot: userRoot,
-        repositoryTarget: repositoryTarget,
-        tabCwd: tabCwd,
-        workspaceRootPath: workspaceRootPath,
-        workspaceId: workspaceId,
-        configSnapshot: config))
-  }
-
-  /// `repositoryTarget == nil` 時は実効パス経由で読み込み、不正パス時の不完全フラグを実行時と一致させる。
-  nonisolated static func loadFullCatalog(
-    _ request: HarnessCatalogScanRequest
-  ) -> HarnessCatalog {
-    if let repositoryTarget = request.repositoryTarget {
-      return HarnessCatalogLoader.load(
-        userRoot: request.userRoot,
-        repositoryTarget: repositoryTarget,
-        workspaceId: request.workspaceId,
-        config: request.configSnapshot)
-    }
-    let effectivePath = HarnessRepositoryTarget.effectivePath(
-      tabCwd: request.tabCwd, workspaceRootPath: request.workspaceRootPath)
-    return HarnessCatalogLoader.load(
-      userRoot: request.userRoot,
-      repositoryPath: effectivePath,
-      workspaceId: request.workspaceId,
-      config: request.configSnapshot)
-  }
-
-  /// 合成プレビューで使用する実行用カタログ読込（開封時に解決済みの `repositoryTarget` へ固定する）。
-  func loadRuntimeCatalog(
-    config: HarnessConfigSnapshot
-  ) -> HarnessCatalogLoader.RuntimeLoadResult {
+  /// 合成プレビューで使用する実行用カタログ読込（開封時に解決済みの `repositoryTarget` へ固定し、
+  /// 対象未解決のときはユーザー層だけを読む）。
+  func loadRuntimeCatalog(config: HarnessConfigSnapshot) -> HarnessExtensionRuntimeLoadResult {
     if let repositoryTarget {
-      return HarnessCatalogLoader.loadRuntime(
+      return HarnessExtensionCatalogLoader.loadRuntime(
         userRoot: userRoot,
         repositoryTarget: repositoryTarget,
-        workspaceId: workspaceId,
-        config: config)
+        policy: config.extensionCatalogPolicy(target: repositoryTarget, workspaceId: workspaceId))
     }
-    let effectivePath = HarnessRepositoryTarget.effectivePath(
-      tabCwd: tabCwd, workspaceRootPath: workspaceRootPath)
-    return HarnessCatalogLoader.loadRuntime(
-      userRoot: userRoot,
-      repositoryPath: effectivePath,
-      workspaceId: workspaceId,
-      config: config)
+    let workspaceId = workspaceId
+    return HarnessExtensionCatalogLoader.loadRuntime(
+      userRoot: userRoot, repositoryPath: nil,
+      policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: workspaceId) })
   }
 
-  nonisolated static func defaultLoadCatalogSummary(
-    _ request: HarnessCatalogScanRequest
-  ) async -> HarnessCatalogSummary {
-    let detached = Task.detached(priority: .userInitiated) {
-      if Task.isCancelled {
-        return HarnessCatalogSummary(isConfigAvailable: request.configSnapshot.isAvailable)
-      }
-      let catalog = loadFullCatalog(request)
-      return HarnessCatalogSummary(from: catalog.full)
-    }
-    return await withTaskCancellationHandler {
-      await detached.value
-    } onCancel: {
-      detached.cancel()
-    }
+  /// 設定確認用の全件読込の入力（開封時に解決済みの `repositoryTarget` へ固定する）。
+  func extensionScanRequest(config: HarnessConfigSnapshot) -> HarnessExtensionScanRequest {
+    HarnessExtensionScanRequest(
+      userRoot: userRoot, repositoryTarget: repositoryTarget, workspaceId: workspaceId,
+      config: config)
   }
 
   /// サブパレット共通のヘッダ右端ピル（解決済み対象名、または未解決ラベル）。
@@ -228,9 +156,94 @@ struct HarnessSettingsContext {
 
   nonisolated static func defaultCopyToClipboard(_ text: String) {
     MainActor.assumeIsolated {
-      let pasteboard = defaultPasteboard
-      pasteboard.clearContents()
-      pasteboard.setString(text, forType: .string)
+      AppPasteboard.copy(text)
     }
+  }
+}
+
+/// 設定パレット 1 インスタンスごとのハーネスの入口配列と拡張カタログ要約を所有する。
+@MainActor
+final class HarnessSettingsSession {
+  let context: HarnessSettingsContext
+  let extensionSummary: HarnessExtensionSummarySession
+  private(set) lazy var entries: [SettingsSubpaletteEntry] = makeEntries()
+
+  init(context: HarnessSettingsContext) {
+    self.context = context
+    self.extensionSummary = HarnessExtensionSummarySession(context: context)
+  }
+
+  private func makeEntries() -> [SettingsSubpaletteEntry] {
+    let ctx = context
+    let local = [
+      SettingsSubpaletteEntry(
+        id: .harnessInstructions,
+        labelKey: .settingsHarnessInstructionsLabel,
+        makeController: { host in
+          HarnessInstructionsSubpaletteController(context: ctx, host: host)
+        }
+      ),
+      SettingsSubpaletteEntry(
+        id: .harnessSharedRules,
+        labelKey: .settingsHarnessSharedRulesLabel,
+        makeController: { host in
+          HarnessSharedRulesSubpaletteController(context: ctx, host: host)
+        }
+      ),
+    ]
+    return local + makeExtensionEntries() + [
+      SettingsSubpaletteEntry(
+        id: .harnessAdapters,
+        labelKey: .harnessAdapterLabel,
+        makeController: { host in
+          HarnessAdaptersSubpaletteController(context: ctx, host: host)
+        }
+      ),
+      SettingsSubpaletteEntry(
+        id: .harnessPromptPreview,
+        labelKey: .settingsHarnessPreviewLabel,
+        makeController: { host in
+          HarnessPromptPreviewSubpaletteController(context: ctx, host: host)
+        }
+      ),
+    ]
+  }
+
+  /// `.orbe/` とユーザー層の拡張（リポジトリの信頼・プラグイン・ローカル単発）。補足は開封時の非同期要約から出す。
+  private func makeExtensionEntries() -> [SettingsSubpaletteEntry] {
+    let ctx = context
+    let summary = extensionSummary
+    return [
+      SettingsSubpaletteEntry(
+        id: .harnessRepositoryTrust,
+        labelKey: .settingsHarnessRepoTrustLabel,
+        detail: { l10n in
+          MainActor.assumeIsolated { summary.repositoryTrustDetail(l10n: l10n) }
+        },
+        makeController: { host in
+          HarnessRepoTrustSubpaletteController(context: ctx, host: host, summary: summary)
+        }
+      ),
+      SettingsSubpaletteEntry(
+        id: .harnessPlugins,
+        labelKey: .settingsHarnessPluginsLabel,
+        detail: { l10n in
+          MainActor.assumeIsolated { summary.pluginsDetail(l10n: l10n) }
+        },
+        makeController: { host in
+          HarnessPluginsSubpaletteController(context: ctx, host: host, summary: summary)
+        }
+      ),
+      SettingsSubpaletteEntry(
+        id: .harnessStandalone,
+        labelKey: .settingsHarnessStandaloneLabel,
+        detail: { l10n in
+          MainActor.assumeIsolated { summary.standaloneDetail(l10n: l10n) }
+        },
+        makeController: { host in
+          HarnessStandaloneSubpaletteController(context: ctx, host: host, summary: summary)
+        }
+      ),
+    ]
   }
 }

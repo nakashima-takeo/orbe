@@ -178,6 +178,7 @@ extension HarnessHub {
   }
 
   func resumeApprovalPolicySwitchWaiters() {
+    resumeStricteningPermissionWaiters()
     guard !approvalPolicySwitchWaiters.isEmpty else { return }
     let waiters = approvalPolicySwitchWaiters
     approvalPolicySwitchWaiters.removeAll()

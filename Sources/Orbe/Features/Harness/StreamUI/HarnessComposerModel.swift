@@ -164,24 +164,6 @@ final class HarnessComposerModel {
     }
   }
 
-  /// `u11` スキル「入力欄へ挿入」向け前置挿入（空ならそのまま、非空かつ未付与なら前置、付与済みは維持）。
-  func insertPrefix(_ prefix: String) {
-    guard !prefix.isEmpty else { return }
-    let next: String
-    if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      next = prefix
-    } else if draft.hasPrefix(prefix) {
-      next = draft
-    } else {
-      next = prefix + draft
-    }
-    historyIndex = nil
-    historyEntries = []
-    stashedDraft = nil
-    disarmInterrupt()
-    replaceDraftProgrammatically(next, discardUndo: false)
-  }
-
   // MARK: - `/` 補完
 
   func dismissSlashPopup() {
@@ -353,7 +335,7 @@ extension HarnessComposerModel {
       else { return }
       self.loadedSlashSkills = skills.map { skill in
         HarnessSlashCandidate(
-          name: skill.name,
+          name: skill.name.rawValue,
           description: HarnessTextSanitizer.sanitizeTitle(
             skill.description, limit: HarnessTextSanitizer.defaultTitleLimit),
           kind: .skill(source: skill.source, overridesUser: skill.overridesUser)

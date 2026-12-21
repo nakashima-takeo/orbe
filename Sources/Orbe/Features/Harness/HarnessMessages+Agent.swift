@@ -26,16 +26,6 @@ extension HarnessMessages {
     "ネスト深さの上限（\(maxDepth)）に達しているため、子エージェントを起動できません。"
   }
 
-  static func agentRoleRequiredForRestrictedCallerError(callerRole: String) -> String {
-    let safeRole = HarnessTextSanitizer.sanitizeTitle(callerRole)
-    return "役割「\(safeRole)」のセッションから子エージェントを新規起動するには、起動できる役割から role を指定してください。"
-  }
-
-  static func rolelessChildUnderRoleError(callerRole: String) -> String {
-    let safeRole = HarnessTextSanitizer.sanitizeTitle(callerRole)
-    return "役割「\(safeRole)」のセッションの下にある役割なしの子セッションは継続できません。"
-  }
-
   static func agentExplicitModelInvalidError(
     kind: HarnessAgentKind, requested: String, availableModels: [String]
   ) -> String {

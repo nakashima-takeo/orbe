@@ -83,7 +83,7 @@ extension HarnessStreamModel {
   /// ドラフト・初回失敗での送信。`/model <id>` は接続せずドラフトのモデルへ反映する。
   func submitFreshComposer(raw: String) {
     if case .setModel(let model) = HarnessSlashCommandParser.parseModelCommand(raw) {
-      if let kind = draftPresentation?.kind, HarnessCatalogIdentifier.isValidModelName(model) {
+      if let kind = draftPresentation?.kind, HarnessIdentifier.isValidModelName(model) {
         composer.clearAfterSubmit()
         recoveredFreshFailureInput = nil
         actions.onSetDraftModel(model, kind)

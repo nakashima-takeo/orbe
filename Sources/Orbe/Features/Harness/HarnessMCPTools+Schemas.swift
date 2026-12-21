@@ -41,7 +41,7 @@ extension HarnessMCPToolRegistry {
         "properties": .object([
           "prompt": stringProperty("子エージェントへの依頼またはメッセージ"),
           "role": stringProperty(
-            "新規起動する子エージェントの役割名（役割なしのセッションからは省略でき、省略時は役割なしで起動）"),
+            "新規起動する子エージェントの役割名（`<plugin>:<role>` も可。省略時は役割なしで起動）"),
           "cli": cliProperty(
             "新規起動する子エージェントの CLI（指定時は利用枠不足でも別候補へ切り替えずに失敗を返す）"),
           "model": stringProperty(

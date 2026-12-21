@@ -234,7 +234,7 @@ struct HarnessTurnMetaDisplay: Equatable {
 struct HarnessStreamItem: Identifiable, Equatable {
   enum Kind: Equatable {
     case userTurn(skill: String?, text: String)
-    case assistantMessage(blocks: [PrCommentBlock])
+    case assistantMessage(blocks: [HarnessMarkdownBlock])
     case log(HarnessStreamLogItem)
     case workGroup(HarnessWorkGroup)
     /// 着地完了ターン末尾の静かな 1 行メタ（`<model> (<cli>) · <所要時間>`）。
@@ -287,6 +287,8 @@ struct HarnessSessionStreamData {
   let streamingCaretItemId: String?
   /// 固定時刻プレビュー（キャレット点滅・着地ハイライトの時間変化を静止描画する）か。
   let isStaticPreview: Bool
+  /// コードブロック構文ハイライトの非観測ストア（タブ単位で所有）。
+  let highlightStore: HarnessCodeHighlightStore
   /// 発話カードの着地ハイライトだけを末端で購読するための参照。
   let turnSpine: HarnessTurnSpineModel
   let scrollRequest: HarnessScrollRequest?

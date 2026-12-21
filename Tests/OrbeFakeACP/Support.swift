@@ -50,6 +50,8 @@ struct FakeACPConfig {
   var quotaDefers = false
   /// このモデルへの切替（`session/set_config_option`）を JSON-RPC エラーで拒否する（切替失敗の検証用）。
   var rejectedModel: String?
+  /// `agentCapabilities.mcpCapabilities` として広告するオブジェクト（JSON 文字列）。未指定なら広告しない。
+  var mcpCapabilitiesJSON: String?
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -85,6 +87,8 @@ struct FakeACPConfig {
         if let raw = nextValue(), let code = Int(raw) { config.quotaErrorCode = code }
       case "--quota-defer": config.quotaDefers = true
       case "--reject-model": config.rejectedModel = nextValue()
+      case "--mcp-http": config.mcpCapabilitiesJSON = #"{"http":true}"#
+      case "--mcp-capabilities-json": config.mcpCapabilitiesJSON = nextValue()
       case "--quota-file":
         if let path = nextValue() {
           config.quotaJSON = try? String(contentsOfFile: path, encoding: .utf8)
@@ -109,6 +113,9 @@ final class FakeSession {
   let cwd: String
   let systemPrompt: Any?
   let meta: Any?
+  /// 受信した `mcpServers` 配列そのもの（`!session-info` で返す）。
+  let mcpServers: [Any]
+  /// Orbe の `orbeharness` サーバー（ツール呼び出しの中継先）。
   let mcpServer: MCPServerConfig?
   var model: String
   var mode: String
@@ -130,11 +137,12 @@ final class FakeSession {
     self.meta = params["_meta"]
     self.model = initialModel
     self.mode = initialMode
+    self.mcpServers = params["mcpServers"] as? [Any] ?? []
     if let servers = params["mcpServers"] as? [[String: Any]],
-      let first = servers.first,
-      let command = first["command"] as? String
+      let harness = servers.first(where: { $0["name"] as? String == "orbeharness" }),
+      let command = harness["command"] as? String
     {
-      self.mcpServer = MCPServerConfig(command: command, args: first["args"] as? [String] ?? [])
+      self.mcpServer = MCPServerConfig(command: command, args: harness["args"] as? [String] ?? [])
     } else {
       self.mcpServer = nil
     }

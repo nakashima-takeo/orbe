@@ -2,6 +2,9 @@ import SwiftUI
 
 /// セッション一覧ポップオーバーの 1 行（深さインデント・状態グリフ・短縮名・重複時 ID・現在閲覧中チェック印・待ち件数・短縮モデル名）。
 struct HarnessSessionPaletteRowView: View {
+  /// 深い階層でも役割名とモデルの表示幅を残すため、インデントはこの段数で頭打ちにする。
+  static let maxVisualIndentDepth = 4
+
   let row: HarnessSessionsPaletteModel.Row
   let isSelected: Bool
 
@@ -78,6 +81,9 @@ struct HarnessSessionPaletteRowView: View {
         .lineLimit(1)
         .truncationMode(.tail)
     }
-    .padding(.leading, CGFloat(row.depth) * Theme.Layout.harnessPopoverSessionIndent)
+    .padding(
+      .leading,
+      CGFloat(min(row.depth, Self.maxVisualIndentDepth))
+        * Theme.Layout.harnessPopoverSessionIndent)
   }
 }

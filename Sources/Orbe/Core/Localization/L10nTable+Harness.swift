@@ -126,6 +126,10 @@ extension L10n {
     .harnessSessionStateFailed: ("失敗", "Failed"),
     .harnessSessionStateCancelled: ("中断", "Cancelled"),
     .harnessStreamEmpty: ("まだ履歴はありません。", "No messages yet."),
+    .harnessMarkdownCopy: ("コピー", "Copy"),
+    .harnessMarkdownCopied: ("コピー済み", "Copied"),
+    .harnessMarkdownTaskChecked: ("完了済みタスク", "Completed task"),
+    .harnessMarkdownTaskUnchecked: ("未完了タスク", "Incomplete task"),
   ]
 
   private static let harnessStreamLogTable: [L10nKey: (ja: String, en: String)] = [
@@ -220,8 +224,16 @@ extension L10n {
     .harnessLogDetailModel: ("モデル: %@", "Model: %@"),
     .harnessLogDetailSystemPrompt: ("システムプロンプト: %@", "System prompt: %@"),
     .harnessLogDetailTools: ("公開ツール: %@", "Tools: %@"),
-    .harnessLogDetailAllowedSkills: ("許可スキル: %@", "Allowed skills: %@"),
-    .harnessLogDetailAllowedRoles: ("許可役割: %@", "Allowed roles: %@"),
+    .harnessLogMCPExcludedCommandNotFound: (
+      "MCP サーバー「%@」を除外（コマンド未検出）",
+      "Excluded MCP server \"%@\" (command not found)"
+    ),
+    .harnessLogMCPExcludedHTTPUnsupported: (
+      "MCP サーバー「%@」を除外（CLI が HTTP 方式に未対応）",
+      "Excluded MCP server \"%@\" (the CLI does not support HTTP)"
+    ),
+    .harnessLogNoteMCPExcludedOne: ("MCP %lld 件除外", "%lld MCP server excluded"),
+    .harnessLogNoteMCPExcludedOther: ("MCP %lld 件除外", "%lld MCP servers excluded"),
     .harnessLogDetailGroupHeldTurnEnd: (
       "親のターン終了を待って一括配送されます。",
       "Reports will be delivered together when the parent turn ends."

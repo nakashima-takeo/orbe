@@ -11,7 +11,7 @@ enum HarnessStreamEntryMapper {
     let isRootSession: Bool
     let sessionsById: [String: HarnessStreamSessionSummary]
     let activeGroups: [HarnessGroupTracker.GroupSnapshot]
-    let markdownBlocks: (String) -> [PrCommentBlock]
+    let markdownBlocks: (String) -> [HarnessMarkdownBlock]
     let diffResult: (String?, String) -> HarnessDiffResult
     var sessionKind: HarnessAgentKind?
     /// 表示中セッションの役割（役割なしの子・親は `nil`）。
@@ -161,8 +161,9 @@ enum HarnessStreamEntryMapper {
       return .workStep(
         groupDeliveredStep(group: group, children: children, at: index, context: context))
     case .connected(let info)
-    where (index == scan.firstConnectedIndex && !info.resumed)
-      || (!context.isRootSession && info.resumed):
+    where info.excludedMCPServers.isEmpty
+      && ((index == scan.firstConnectedIndex && !info.resumed)
+        || (!context.isRootSession && info.resumed)):
       return .transparent
     case .undelivered(let items) where items.isEmpty:
       return .transparent

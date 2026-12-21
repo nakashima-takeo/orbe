@@ -153,6 +153,7 @@ final class FakeControlTarget: ControlTarget {
   private(set) var boardLists: [UUID] = []
   private(set) var addedBoardWidgets: [(workspaceId: UUID, widget: BoardWidget)] = []
   private(set) var removedBoardWidgets: [(workspaceId: UUID, widget: BoardWidget)] = []
+  var harnessCalls: [FakeHarnessCall] = []
 
   // MARK: - 宛先
 

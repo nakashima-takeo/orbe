@@ -73,7 +73,7 @@ extension HarnessSharedRulesSettingsTests {
     let disabledCliIdx = try rowIndex(of: .cliPolicy(file: .claudeMd, agent: .claude), in: ctrl1)
     XCTAssertFalse(palette1.render.rows[disabledCliIdx].enabled)
 
-    // 2. 信頼取消（revokeTrust）中の DB 破損でも同様に一覧面へ自動復帰する。
+    // 2. 信頼取消（revokeSharedInstructionTrust）中の DB 破損でも同様に一覧面へ自動復帰する。
     let fx2 = try openCorruptibleStore(subdir: "shared-detail-revoke-corrupt")
     defer { fx2.store.close() }
     let repoDir2 = try makeDir("detail-corrupt-2", git: true)
@@ -86,8 +86,8 @@ extension HarnessSharedRulesSettingsTests {
       HarnessSharedInstructionLoader.loadAll(
         target: ctx2.repositoryTarget, config: fx2.store.snapshot()
       ).entries.first?.digestSHA256)
-    try fx2.store.setTrust(
-      scope: scope2, kind: .instructionFile, name: "CLAUDE.md", digestSHA256: digest2)
+    try fx2.store.setSharedInstructionTrust(
+      scope: scope2, file: .claudeMd, digestSHA256: digest2)
 
     let (palette2, ctrl2) = try openSharedRules(context: ctx2)
     palette2.render.selected = try rowIndex(of: .fileStatus(.claudeMd), in: ctrl2)
@@ -145,10 +145,10 @@ extension HarnessSharedRulesSettingsTests {
     let digest = try XCTUnwrap(
       HarnessSharedInstructionLoader.loadAll(target: ctx.repositoryTarget, config: store.snapshot())
         .entries.first?.digestSHA256)
-    try store.setTrust(
-      scope: scope, kind: .instructionFile, name: "CLAUDE.md", digestSHA256: digest)
-    try store.setTrust(
-      scope: scope, kind: .instructionFile, name: "AGENTS.md",
+    try store.setSharedInstructionTrust(
+      scope: scope, file: .claudeMd, digestSHA256: digest)
+    try store.setSharedInstructionTrust(
+      scope: scope, file: .agentsMd,
       digestSHA256: String(repeating: "b", count: 64))
 
     let (palette, ctrl) = try openSharedRules(context: ctx)
@@ -162,8 +162,8 @@ extension HarnessSharedRulesSettingsTests {
     // 外部経路から live configStore を書き換えた直後にタブ往復（再描画のみ）を実行する。
     try store.setSharedInstructionPolicy(
       .cliNative, file: .claudeMd, agent: .claude, scope: .global)
-    try store.revokeTrust(scope: scope, kind: .instructionFile, name: "CLAUDE.md")
-    try store.revokeTrust(scope: scope, kind: .instructionFile, name: "AGENTS.md")
+    try store.revokeSharedInstructionTrust(scope: scope, file: .claudeMd)
+    try store.revokeSharedInstructionTrust(scope: scope, file: .agentsMd)
 
     XCTAssertTrue(palette.render.onTab())
     XCTAssertTrue(palette.render.onTab())
@@ -313,7 +313,7 @@ extension HarnessSharedRulesSettingsTests {
       let target = HarnessRepositoryTarget(worktreeRoot: item.path, scope: scope)
       let ctx = HarnessSettingsContext(
         configStore: store, workspaceId: UUID(), workspaceName: "ws",
-        workspaceRootPath: "/tmp", tabCwd: nil, repositoryTarget: target)
+        repositoryTarget: target)
       XCTAssertEqual(ctx.sanitizedTargetName, item.expected)
       XCTAssertEqual(ctx.targetHeaderPill(l10n: l10n).label, item.expected)
     }

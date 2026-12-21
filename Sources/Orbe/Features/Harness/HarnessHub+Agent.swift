@@ -91,17 +91,10 @@ extension HarnessHub {
       throw Self.reject(
         HarnessMessages.agentNestingDepthLimitError(maxDepth: HarnessSession.maxNestingDepth))
     }
-    // 役割ありのセッションが役割なしの子を作ると、役割の許可（起動できる役割・使えるスキル）を越えられる。
-    if let callerRole = parent.roleIdentity, input.role == nil {
-      throw HarnessHubError.toolRejected(
-        message: HarnessMessages.agentRoleRequiredForRestrictedCallerError(
-          callerRole: callerRole.name),
-        reason: .roleUnavailable)
-    }
     if let group = input.group {
       try groupTracker.assertOpen(parentId: parent.id, name: group)
     }
-    let (roleDef, skillDef) = try resolveAgentRoleAndSkill(input, parent: parent)
+    let (roleDef, skillDef) = try resolveAgentRoleAndSkill(input)
     switch try resolveAgentTarget(input, role: roleDef, parent: parent, probe: probe) {
     case .launch(let target):
       return .accepted(
@@ -113,22 +106,20 @@ extension HarnessHub {
   }
 
   private func resolveAgentRoleAndSkill(
-    _ input: HarnessAgentInput, parent: HarnessSession
+    _ input: HarnessAgentInput
   ) throws -> (HarnessRoleDefinition?, HarnessSkillDefinition?) {
     if let roleName = input.role {
-      switch contextProvider.resolveRoleForStart(
-        name: roleName, skillName: input.skill, callerRole: parent.roleIdentity)
-      {
+      switch contextProvider.resolveRoleForStart(name: roleName, skillName: input.skill) {
       case .available(let role, let skill):
         return (role, skill)
       case .roleUnavailable(let reason):
         throw HarnessHubError.toolRejected(message: reason, reason: .roleUnavailable)
       case .skillUnavailable(let reason):
-        throw HarnessHubError.toolRejected(message: reason, reason: .roleSkillUnavailable)
+        throw HarnessHubError.toolRejected(message: reason, reason: .skillUnavailable)
       }
     }
     guard let skillName = input.skill else { return (nil, nil) }
-    switch contextProvider.resolveSkill(name: skillName, callerRole: parent.roleIdentity) {
+    switch contextProvider.resolveSkill(name: skillName) {
     case .available(let skill):
       return (nil, skill)
     case .unavailable(let reason):
@@ -263,7 +254,7 @@ extension HarnessHub {
     guard !child.isInitialConnectFailure else {
       throw Self.reject(HarnessMessages.initialConnectFailedChildError(childId: child.id))
     }
-    try verifyResumableRole(of: child, parent: parent)
+    try verifyResumableRole(of: child)
     if input.group != nil, parent.waitsFor(.child(child.id)) {
       throw Self.reject(HarnessMessages.childStillWaitingGroupError(childId: child.id))
     }
@@ -285,18 +276,10 @@ extension HarnessHub {
     return HarnessMessages.agentResumedResult(childId: child.id, group: input.group)
   }
 
-  /// 役割ありの子は呼び出し元の役割から見た現時点の定義で検証する。役割なしの子は呼び出し元も役割なしのときだけ
-  /// 継続できる。
-  private func verifyResumableRole(of child: HarnessSession, parent: HarnessSession) throws {
-    guard let roleIdentity = child.roleIdentity else {
-      if let callerRole = parent.roleIdentity {
-        throw Self.reject(
-          HarnessMessages.rolelessChildUnderRoleError(callerRole: callerRole.name),
-          reason: .roleUnavailable)
-      }
-      return
-    }
-    switch contextProvider.resolveRoleForResume(roleIdentity, callerRole: parent.roleIdentity) {
+  /// 役割ありの子は起動時の所属層に固定した現時点の定義で検証する。役割なしの子は常に継続できる。
+  private func verifyResumableRole(of child: HarnessSession) throws {
+    guard let roleIdentity = child.roleIdentity else { return }
+    switch contextProvider.resolveRoleForResume(roleIdentity) {
     case .available(let definition) where definition.identity == roleIdentity:
       return
     case .available:

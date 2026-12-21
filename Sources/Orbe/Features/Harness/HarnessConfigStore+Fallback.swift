@@ -62,7 +62,7 @@ extension HarnessConfigStore {
     at: Date = Date()
   ) throws {
     let database = try requireDatabase()
-    guard HarnessConfigPersistence.isValidRoleName(roleName) else {
+    guard HarnessIdentifier.isValidRoleName(roleName) else {
       throw HarnessConfigStoreError.invalidRoleName(roleName)
     }
     try Self.validate(chain)
@@ -98,7 +98,7 @@ extension HarnessConfigStore {
     for roleName: String, scope: HarnessFallbackScope
   ) throws -> Bool {
     let database = try requireDatabase()
-    guard HarnessConfigPersistence.isValidRoleName(roleName) else {
+    guard HarnessIdentifier.isValidRoleName(roleName) else {
       throw HarnessConfigStoreError.invalidRoleName(roleName)
     }
     let removed: Bool
@@ -136,7 +136,7 @@ extension HarnessConfigStore {
   /// 手動で選んだ CLI とモデルを記憶する（`model == nil` は CLI 既定の選択で、その CLI のモデル記憶を消す）。
   func recordManualSelection(kind: HarnessAgentKind, model: String?, at: Date = Date()) throws {
     let database = try requireDatabase()
-    if let model, !HarnessConfigPersistence.isValidModel(model) {
+    if let model, !HarnessIdentifier.isValidModelName(model) {
       throw HarnessConfigStoreError.invalidModel(model)
     }
     let storedAt = HarnessConfigPersistence.storedInstant(at)
@@ -207,7 +207,7 @@ extension HarnessConfigStore {
     guard chain.count <= HarnessFallbackCandidate.maxChainCount,
       Set(chain).count == chain.count
     else { throw HarnessConfigStoreError.invalidFallbackChain }
-    if let invalid = chain.first(where: { !HarnessConfigPersistence.isValidModel($0.model) }) {
+    if let invalid = chain.first(where: { !HarnessIdentifier.isValidModelName($0.model) }) {
       throw HarnessConfigStoreError.invalidModel(invalid.model)
     }
   }

@@ -253,7 +253,6 @@ extension DesignGallerySnapshotTests {
   ) -> SettingsPaletteModel {
     let context = HarnessSettingsContext(
       configStore: env.configStore, workspaceId: UUID(), workspaceName: "orbe-dev",
-      workspaceRootPath: env.repoDir.path, tabCwd: env.repoDir.path,
       repositoryTarget: env.repoTarget,
       adapterResolver: resolverOverride ?? env.resolver,
       adapterCoordinator: coordinatorOverride ?? env.coordinator)
