@@ -99,13 +99,45 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertEqual(layout.subheads.map { $0.pool?.id }, ["gpt-5.4", "gpt-5.3-codex", nil])
   }
 
-  /// `<cli>-` 接頭辞だけを省き、未設定は代替表記、制御文字は除いて `<model> (<cli>)` の部品にする。
+  /// 表示用の `<cli>-` 接頭辞除去（大小無視・除去後空維持・ハイフンなし維持・別 CLI 非除去・制御文字無害化・
+  /// `nil`/空・上限切り詰め）と、それを共有する `<model> (<cli>)` の部品生成を守る。
   func testModelPairParts() {
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "claude-opus-4-7"), "opus-4-7")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "CLAUDE-Sonnet-4-6"),
+      "Sonnet-4-6", "大文字小文字無視で接頭辞を除き、残りの大文字小文字は保つ")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "claude-"), "claude-",
+      "除去後に空になる場合は原本を維持する")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "CLAUDE-"), "CLAUDE-")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "claude"), "claude",
+      "ハイフン無しは除去しない")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "claude_opus"), "claude_opus")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .agy, model: "claude-sonnet-4-6"),
+      "claude-sonnet-4-6", "別 CLI の接頭辞は除去しない")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(
+        kind: .claude, model: "\u{202E}claude-\u{0007}opus-4-7"),
+      "opus-4-7", "制御文字・Bidi を無害化した後に接頭辞を除去する")
+    XCTAssertNil(HarnessModelPairParts.displayModelName(kind: .claude, model: nil))
+    XCTAssertNil(HarnessModelPairParts.displayModelName(kind: .claude, model: ""))
+    XCTAssertNil(HarnessModelPairParts.displayModelName(kind: .claude, model: "  \u{202E}\n\t  "))
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(
+        kind: .claude, model: "claude-1234567890", limit: 12),
+      "12345")
+
     func plain(_ kind: HarnessAgentKind, _ model: String?, unset: String? = nil) -> String {
       HarnessModelPairParts.modelPair(kind: kind, model: model, unsetLabel: unset).plainText
     }
     XCTAssertEqual(plain(.claude, "claude-opus-4-7"), "opus-4-7 (claude)")
     XCTAssertEqual(plain(.codex, "gpt-5.4"), "gpt-5.4 (codex)")
+    XCTAssertEqual(plain(.agy, "claude-sonnet-4-6"), "claude-sonnet-4-6 (agy)")
     XCTAssertEqual(plain(.claude, "claude-"), "claude- (claude)")
     XCTAssertEqual(plain(.agy, nil, unset: "既定"), "既定 (agy)")
     XCTAssertEqual(plain(.agy, nil), "agy")

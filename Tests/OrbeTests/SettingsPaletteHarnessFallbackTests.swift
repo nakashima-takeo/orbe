@@ -226,4 +226,93 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
       XCTAssertTrue(palette.activeSubpalette is HarnessFallbackSubpaletteController)
     }
   }
+
+  /// フォールバック候補ピッカーはモデルポップオーバーと同じ `<cli>-` 接頭辞除去と共有検索（原本 ID・除去後名称・
+  /// `displayName`・前方一致優先、`agy` 複数プール分割含む）を用い、登録・比較・任意 ID 追加行では原本モデル ID を保つ。
+  func testFallbackPickerSharesPrefixStrippingSearchAndPreservesOriginalModelIds() throws {
+    let build = makePrefixSearchPickerBuilder()
+
+    let full = build("")
+    let fullPairs = zip(full.kinds, full.items.map(\.label))
+    XCTAssertTrue(fullPairs.contains { $0.0 == .current && $0.1 == "opus-4-6" })
+    XCTAssertTrue(fullPairs.contains { $0.0 == .info && $0.1 == "opus-4-7" }, "原本 ID で既登録を照合する")
+    XCTAssertTrue(
+      fullPairs.contains {
+        $0.0 == .option(HarnessFallbackCandidate(kind: .agy, model: "agy-gemini-pro"))
+          && $0.1 == "gemini-pro"
+      })
+    XCTAssertTrue(
+      fullPairs.contains {
+        $0.0 == .option(HarnessFallbackCandidate(kind: .agy, model: "claude-sonnet-4-6"))
+          && $0.1 == "claude-sonnet-4-6"
+      },
+      "agy 配下の他 CLI 接頭辞は除去せず原本モデル ID を保つ")
+
+    let nonHeaderLabels: (HarnessFallbackPickerRows.BuildResult) -> [String] = { result in
+      zip(result.kinds, result.items.map(\.label)).filter { $0.0 != .header }.map(\.1)
+    }
+    XCTAssertEqual(
+      nonHeaderLabels(build("opus")), ["opus-4-7", "opus-4-6", "beta-opus"],
+      "除去後名称の前方一致を先頭へ安定分割する")
+    XCTAssertEqual(nonHeaderLabels(build("claude-opus")), ["opus-4-7", "opus-4-6"])
+    XCTAssertEqual(
+      build("special").kinds.filter { $0 != .header },
+      [.option(HarnessFallbackCandidate(kind: .claude, model: "claude-x1"))])
+    XCTAssertEqual(
+      nonHeaderLabels(build("gemini")), ["gemini-pro", "beta-gemini"],
+      "agy 複数プール分割時も除去後名称の前方一致を優先する")
+
+    let custom = build("claude claude-new-1")
+    let createPair = try XCTUnwrap(
+      zip(custom.kinds, custom.items.map(\.label)).first {
+        $0.0 == .create(HarnessFallbackCandidate(kind: .claude, model: "claude-new-1"))
+      })
+    XCTAssertTrue(createPair.1.contains("claude-new-1"), "任意 ID 追加行は原本モデル ID を保つ")
+  }
+
+  private func makePrefixSearchPickerBuilder() -> (String) -> HarnessFallbackPickerRows.BuildResult
+  {
+    let claudeOptions = [
+      HarnessModelCatalogOption(
+        value: "beta-opus", displayName: "Beta Opus", displayValue: "beta-opus"),
+      HarnessModelCatalogOption(
+        value: "claude-opus-4-7", displayName: "Flagship", displayValue: "claude-opus-4-7"),
+      HarnessModelCatalogOption(
+        value: "claude-opus-4-6", displayName: "Legacy", displayValue: "claude-opus-4-6"),
+      HarnessModelCatalogOption(
+        value: "claude-x1", displayName: "Special Alpha", displayValue: "claude-x1"),
+    ]
+    let agyOptions = [
+      HarnessModelCatalogOption(
+        value: "agy-gemini-pro", displayName: "Gemini Pro", displayValue: "agy-gemini-pro"),
+      HarnessModelCatalogOption(
+        value: "beta-gemini", displayName: "Beta Gemini", displayValue: "beta-gemini"),
+      HarnessModelCatalogOption(
+        value: "claude-sonnet-4-6", displayName: "Claude Sonnet", displayValue: "claude-sonnet-4-6"),
+    ]
+    let catalog = HarnessModelCatalog.build(
+      adapterStatuses: HarnessFallbackFixtures.statuses(),
+      resolvedOptions: [
+        .claude: HarnessModelCatalogResolvedOptions(source: .cached, options: claudeOptions),
+        .codex: .empty,
+        .agy: HarnessModelCatalogResolvedOptions(source: .cached, options: agyOptions),
+      ])
+    let agyQuota = HarnessFallbackFixtures.quota(
+      .agy,
+      pools: [
+        HarnessFallbackFixtures.pool("gemini", label: "Gemini Models", fiveHour: 20),
+        HarnessFallbackFixtures.pool("claude-gpt", label: "Claude & GPT", fiveHour: 40),
+      ])
+    let policy = HarnessFallbackFixtures.policy(quotas: [agyQuota], available: nil)
+    let chain = [
+      HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6"),
+      HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7"),
+    ]
+    return { query in
+      HarnessFallbackPickerRows.build(
+        .init(
+          query: query, chain: chain, mode: .replace(0), catalog: catalog, probeStatuses: [:],
+          canFetchModels: true, policy: policy, l10n: LocalizationStore(language: .ja)))
+    }
+  }
 }
