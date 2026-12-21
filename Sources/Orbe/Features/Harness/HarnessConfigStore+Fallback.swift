@@ -158,22 +158,6 @@ extension HarnessConfigStore {
     notifyChange(.manualSelection)
   }
 
-  /// 3 CLI の溝切替。全体の直近 CLI だけを更新し、CLI 別のモデル記憶は保つ。
-  func recordManualAgentSelection(kind: HarnessAgentKind, at: Date = Date()) throws {
-    let database = try requireDatabase()
-    let storedAt = HarnessConfigPersistence.storedInstant(at)
-    do {
-      try database.transaction {
-        try database.upsertLastManualAgent(kind, updatedAt: storedAt)
-      }
-      fallbackState.lastManualAgent = kind
-    } catch {
-      faultIfBroken(error)
-      throw mapError(error)
-    }
-    notifyChange(.manualSelection)
-  }
-
   func lastManualSelection() -> HarnessManualSelection? {
     isAvailable ? fallbackState.lastManualSelection : nil
   }

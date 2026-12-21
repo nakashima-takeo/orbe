@@ -111,7 +111,10 @@ extension DesignSceneFixtures {
 
   /// 0 ターン目ドラフトのモデルポップオーバー（現在値は `stream` のドラフトの CLI と実効モデル）。
   static func harnessDraftModelPopoverModel(
-    stream: HarnessStreamModel, usageStore: HarnessUsageStore? = nil
+    stream: HarnessStreamModel, usageStore: HarnessUsageStore? = nil,
+    onApply: @escaping (HarnessModelTargetSelection) -> HarnessModelTargetResult = {
+      .switched(kind: $0.kind, model: nil)
+    }
   ) -> HarnessModelPaletteModel {
     let base = harnessPreviewCatalog()
     let catalog = HarnessModelCatalogSnapshot(
@@ -129,7 +132,7 @@ extension DesignSceneFixtures {
       },
       initialCatalog: catalog,
       refreshCatalog: { catalog },
-      applySelection: .sync { .switched(kind: $0.kind, model: nil) },
+      applySelection: .sync(onApply),
       openAdapterSettings: { _ in },
       usageStore: usageStore,
       modelProbeStore: nil,

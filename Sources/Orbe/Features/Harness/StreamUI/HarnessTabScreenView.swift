@@ -47,7 +47,7 @@ struct HarnessTabScreenView: View {
       )
       .zIndex(2)
       if model.isDraft {
-        HarnessDraftFooterControlsView(model: model)
+        HarnessDraftAdapterNoticeView(model: model)
         Spacer(minLength: Theme.Layout.harnessDraftMinVerticalPad)
         Color.clear.frame(maxHeight: Theme.Layout.harnessDraftVisualBalanceOffset)
       }

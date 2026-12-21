@@ -96,8 +96,11 @@ extension HarnessPalettesTests {
       }
       captions.insert(caption)
       XCTAssertTrue(
-        palette.content.rows.allSatisfy { $0.style == .action ? $0.isEnabled : !$0.isEnabled },
-        "切替を伴わないモデル候補の取得だけは止めない")
+        palette.content.rows.allSatisfy { !$0.isEnabled },
+        "Stage 1 ブロック中は全モデル行を止める")
+      XCTAssertEqual(
+        palette.content.sections.first { $0.kind == .agy }?.headerFetchAction, .fetch,
+        "切替を伴わないモデル候補の取得は見出しに残す")
       XCTAssertTrue(palette.content.sections.allSatisfy { $0.blockReason == nil })
     }
     XCTAssertEqual(captions.count, 5, "排他ブロック 5 種が個別の理由文言を表示する")
@@ -116,9 +119,9 @@ extension HarnessPalettesTests {
       for kind in [HarnessAgentKind.codex, .agy] {
         let section = try XCTUnwrap(sections[kind])
         XCTAssertEqual(section.blockReason, loc.string(key))
-        XCTAssertTrue(
-          section.rows.allSatisfy { $0.style == .action ? $0.isEnabled : !$0.isEnabled })
+        XCTAssertTrue(section.rows.allSatisfy { !$0.isEnabled })
       }
+      XCTAssertEqual(sections[.agy]?.headerFetchAction, .fetch)
     }
   }
 

@@ -145,7 +145,7 @@ extension WindowControllerHarnessSettingsTests {
     palette.render.onActivate()
     XCTAssertTrue(roleCtrl.isAssignmentPickerOpen)
     XCTAssertTrue(
-      palette.render.rows.contains { $0.label == "claude-opus-4-6" && $0.enabled },
+      palette.render.rows.contains { $0.label == "opus-4-6" && $0.enabled },
       "hubRegistry キャッシュ候補が共通ピッカーへ配線される")
   }
 

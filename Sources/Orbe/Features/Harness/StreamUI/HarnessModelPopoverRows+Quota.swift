@@ -6,7 +6,6 @@ extension HarnessModelPopoverRows {
     let id: String
     let kind: HarnessAgentKind
     let modelId: String
-    var label: String?
     let isCurrent: Bool
     let action: HarnessModelPopoverRow.Action
   }
@@ -48,7 +47,9 @@ extension HarnessModelPopoverRows {
       }
       let row = HarnessModelPopoverRow(
         id: spec.id, kind: spec.kind, style: .model,
-        label: spec.label ?? HarnessTextSanitizer.sanitizeTitle(spec.modelId, limit: 120),
+        label: HarnessModelPairParts.displayModelName(
+          kind: spec.kind, model: spec.modelId, limit: 120)
+          ?? HarnessTextSanitizer.sanitizeTitle(spec.modelId, limit: 120),
         trailing: trailing?.text, isCurrent: spec.isCurrent,
         action: spec.action, isEnabled: enabled, isAutoSelectable: true,
         isUnavailable: !evaluation.isLaunchable, trailingTone: trailing?.tone ?? .normal)

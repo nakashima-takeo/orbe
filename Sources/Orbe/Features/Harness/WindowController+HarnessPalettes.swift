@@ -126,13 +126,20 @@ extension WindowController {
     presentHarnessPopover(.harnessUsagePopover, stream: stream) { popover.focus() }
   }
 
-  /// `⌘M` を受けたモデルポップオーバーを閉じる（変換中は欄へ任せ、リピートは消費だけする）。
+  /// モデルポップオーバー表示中の `⌘M`（閉じる）・`⌘R`（候補取得・再取得）を扱う（変換中は欄へ任せ、リピートは消費だけする）。
   func handleOverlayKey(_ event: NSEvent) -> Bool {
     guard model.overlay == .harnessModelPalette,
-      HarnessStreamKeyAction.keyEquivalent(for: event) == .toggleModelPalette,
+      let action = HarnessModelPopoverKeyAction.action(for: event),
       IMEComposition.composingTextView(in: window) == nil
     else { return false }
-    if !event.isARepeat { dismissPalette() }
+    if !event.isARepeat {
+      switch action {
+      case .dismiss:
+        dismissPalette()
+      case .fetchModels:
+        MainActor.assumeIsolated { _ = model.harnessModelPalette?.fetchModelsFromKeyboard() }
+      }
+    }
     return true
   }
 

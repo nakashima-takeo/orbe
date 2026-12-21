@@ -62,7 +62,7 @@ extension HarnessPalettesTests {
   func testDraftSpecifiedModelOutsideOptionsGetsSingleCurrentRow() throws {
     let custom = draftStub(kind: .claude, model: "claude-custom-1").makePalette()
     XCTAssertEqual(row(custom, "claude/current")?.isCurrent, true)
-    XCTAssertEqual(custom.content.rows.filter { $0.label == "claude-custom-1" }.count, 1)
+    XCTAssertEqual(custom.content.rows.filter { $0.label == "custom-1" }.count, 1)
     XCTAssertEqual(custom.selectedId, "claude/current")
 
     let listed = draftStub(kind: .claude, model: "claude-sonnet-4-6").makePalette()

@@ -1950,14 +1950,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessApprovalBlockerModelSwitching
   case harnessApprovalBlockerNotReady
   case harnessModelPopoverPlaceholder
-  case harnessModelPopoverStartDefault
-  case harnessModelPopoverDraftDefault
+  case harnessModelPopoverDefaultModel
   case harnessModelPopoverStartCustom
   case harnessModelPopoverDraftCustom
   case harnessModelPopoverUncached
   case harnessModelPopoverAdapterMissing
   case harnessModelPopoverAdapterError
   case harnessModelPopoverOpenSettings
+  case harnessModelPopoverFetchAction
   case harnessModelPopoverFetchModels
   case harnessModelPopoverFetchingModels
   case harnessModelPopoverRefetchModels

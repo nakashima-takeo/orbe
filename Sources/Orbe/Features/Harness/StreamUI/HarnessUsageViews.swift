@@ -68,22 +68,37 @@ struct HarnessQuotaInlineText: View {
   let pool: HarnessQuotaPool
   let now: Date
   let threshold: HarnessFallbackThreshold
+  var allowsTruncation = false
 
   var body: some View {
+    if allowsTruncation {
+      content
+        .font(Font.theme.harnessPopoverSectionMeta)
+        .lineLimit(1)
+    } else {
+      content
+        .font(Font.theme.harnessPopoverSectionMeta)
+        .lineLimit(1)
+        .fixedSize()
+    }
+  }
+
+  private var content: some View {
     HStack(spacing: Theme.Layout.harnessUsageInlineGap) {
       if let five = pool.fiveHour {
         part(.fiveHour, five)
+          .truncationMode(.tail)
+          .layoutPriority(allowsTruncation ? 1 : 0)
       }
       if pool.fiveHour != nil, pool.weekly != nil {
         HarnessUsageDivider()
+          .fixedSize()
       }
       if let weekly = pool.weekly {
         part(.weekly, weekly)
+          .truncationMode(.tail)
       }
     }
-    .font(Font.theme.harnessPopoverSectionMeta)
-    .lineLimit(1)
-    .fixedSize()
   }
 
   private func part(_ slot: HarnessQuotaPool.Slot, _ window: HarnessQuotaWindow) -> some View {

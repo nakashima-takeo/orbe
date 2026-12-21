@@ -34,5 +34,41 @@ extension HarnessModelPopoverRows {
     func admits(_ kind: HarnessAgentKind) -> Bool {
       scopedKind == nil || scopedKind == kind
     }
+
+    func listsWholeSection(_ kind: HarnessAgentKind) -> Bool {
+      isEmpty || namesKind(kind) || (scopedKind == kind && term.isEmpty)
+    }
+
+    /// 原本 ID・接頭辞除去後の表示名・`displayName` のいずれかで絞り込み、前方一致を先頭へ並べる。
+    func filterOptions(
+      _ options: [HarnessModelCatalogOption],
+      kind: HarnessAgentKind
+    ) -> [HarnessModelCatalogOption] {
+      if listsWholeSection(kind) { return options }
+      let hits = options.filter { option in
+        let display =
+          HarnessModelPairParts.displayModelName(kind: kind, model: option.value, limit: 120)
+          ?? option.displayValue
+        return option.value.lowercased().contains(term)
+          || display.lowercased().contains(term)
+          || option.displayName.lowercased().contains(term)
+      }
+      let isPrefix: (HarnessModelCatalogOption) -> Bool = { option in
+        let display =
+          HarnessModelPairParts.displayModelName(kind: kind, model: option.value, limit: 120)
+          ?? option.displayValue
+        return option.value.lowercased().hasPrefix(term)
+          || display.lowercased().hasPrefix(term)
+          || option.displayName.lowercased().hasPrefix(term)
+      }
+      return hits.filter(isPrefix) + hits.filter { !isPrefix($0) }
+    }
+
+    func matchesModel(_ modelId: String, kind: HarnessAgentKind) -> Bool {
+      if listsWholeSection(kind) { return true }
+      if modelId.lowercased().contains(term) { return true }
+      return HarnessModelPairParts.displayModelName(kind: kind, model: modelId, limit: 120)?
+        .lowercased().contains(term) == true
+    }
   }
 }

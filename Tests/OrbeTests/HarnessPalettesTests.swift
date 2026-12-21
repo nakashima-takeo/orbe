@@ -43,7 +43,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       row(palette, "codex/option/gpt-5.4")?.action,
       .select(.init(kind: .codex, model: .explicit("gpt-5.4"))))
     let agyDefault = try XCTUnwrap(row(palette, "agy/default"))
-    XCTAssertEqual(agyDefault.label, loc.format(.harnessModelPopoverStartDefault, "agy"))
+    XCTAssertEqual(agyDefault.label, loc.string(.harnessModelPopoverDefaultModel))
     XCTAssertEqual(agyDefault.trailing, loc.string(.harnessModelPopoverUncached))
     XCTAssertEqual(agyDefault.action, .select(.init(kind: .agy, model: .cliDefault)))
 

@@ -69,26 +69,12 @@ extension WindowController {
       guard let self, let tab else { return }
       MainActor.assumeIsolated { self.cancelFreshHarnessConnect(for: tab) }
     }
-    actions.onSelectDraftCLI = { [weak self, weak tab] kind in
-      MainActor.assumeIsolated { self?.selectDraftCLI(kind, for: tab) }
-    }
     actions.onSetDraftModel = { [weak self, weak tab] model, kind in
       MainActor.assumeIsolated { self?.selectDraftModel(kind: kind, model: model, for: tab) }
     }
     actions.onReturnToDraft = { [weak tab] in
       MainActor.assumeIsolated { tab?.harnessBody?.clearFreshConnectFailure() }
     }
-  }
-
-  /// ドラフトの 3 CLI 溝切替。別の CLI へ移るときはその CLI で直近に手動選択したモデルを復元し、直近の CLI として記録する。
-  @MainActor
-  func selectDraftCLI(_ kind: HarnessAgentKind, for tab: WorkspaceTab?) {
-    guard let body = tab?.harnessBody, let draft = body.draftConfig, draft.kind != kind else {
-      return
-    }
-    let restored = harnessConfigStore.snapshot().lastManualModel(for: kind)
-    body.updateFreshDraft({ $0.select(kind: kind, model: restored) }, clearFailure: true)
-    try? harnessConfigStore.recordManualAgentSelection(kind: kind)
   }
 
   /// ドラフトのモデルの手動選択（`⌘M`・`/model <id>`）。直近の手動選択として記録する。

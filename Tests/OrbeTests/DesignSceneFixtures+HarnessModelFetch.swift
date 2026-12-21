@@ -32,6 +32,7 @@ final class HarnessModelFetchScene {
   let stream: HarnessStreamModel
   /// 本番の `HarnessRuntime` と同じく、利用枠の変化を判定材料の変更リビジョンへ集約する。
   let policySignals = HarnessFallbackPolicySignals()
+  var parentHandoffBlocker: HarnessParentHandoffBlocker?
   private(set) var palette: HarnessModelPaletteModel!
   private var options: [HarnessAgentKind: HarnessModelCatalogResolvedOptions]
 
@@ -81,6 +82,16 @@ final class HarnessModelFetchScene {
           source: .acpError)))
   }
 
+  func clearOptions(for kind: HarnessAgentKind) {
+    options[kind] = .empty
+  }
+
+  func makePalette(language: Language) -> HarnessModelPaletteModel {
+    HarnessModelPaletteModel(
+      workspaceId: UUID(), tabId: 1, target: makeTarget(),
+      localization: LocalizationStore(language: language))!
+  }
+
   /// 取得を始め、取得中になるまで待って一覧へ反映する。
   func beginFetch(_ kind: HarnessAgentKind, force: Bool) {
     palette.fetchModels(for: kind, force: force)
@@ -99,7 +110,10 @@ final class HarnessModelFetchScene {
 
   private func makeTarget() -> HarnessModelPaletteTarget {
     HarnessModelPaletteTarget(
-      readState: { DesignSceneFixtures.harnessModelTargetState() },
+      readState: { [weak self] in
+        DesignSceneFixtures.harnessModelTargetState(
+          parentHandoffBlocker: self?.parentHandoffBlocker)
+      },
       initialCatalog: catalog(),
       refreshCatalog: { [weak self] in
         self?.catalog() ?? DesignSceneFixtures.harnessPreviewCatalog()
