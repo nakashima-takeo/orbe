@@ -44,10 +44,13 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     item.badges.map(\.text)
   }
 
-  /// 信頼済みのリポジトリ層の有効な定義は上書きして先に並び、破損した定義はユーザー層を残して後ろに並ぶ。
-  /// フックは上書きせず、ユーザー層 → リポジトリ層の順に合算する。
+  /// 信頼済みのリポジトリ層の有効な定義は上書きして先に並び、破損した定義はユーザー層を残して後ろに並ぶ
+  /// （ユーザー層がプラグインと衝突していても並びは変わらない）。フックは上書きせず、ユーザー層 → リポジトリ層の順に合算する。
   func testTrustedLayersOrderByCompositionAndKeepUserOnBrokenRepository() throws {
     let layers = try makeLayers()
+    let kit = layers.userRoot.appendingPathComponent("plugins/kit")
+    try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
+    try Fixture.mcp(in: kit, #"{"mcpServers": {"docs": {"command": "/bin/cat"}}}"#)
     try Fixture.roles(
       in: layers.userRoot, #"{"reviewer": {"description": "個人"}, "writer": {"description": "文"}}"#)
     try Fixture.mcp(
@@ -70,6 +73,7 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
 
     let mcp = model.items.mcpServers.items
     XCTAssertEqual(mcp.map(\.isInvalid), [false, true], "破損したリポジトリ層より有効なユーザー層を先に並べる")
+    XCTAssertEqual(mcp.map(\.isConflicted), [true, false])
     XCTAssertEqual(mcp.map { $0.badges.map(\.text) }, [["ユーザー"], ["リポジトリ"]])
     XCTAssertEqual(mcp.last?.badges.first?.tone, .plain, "破損した定義に成功の色を付けない")
     XCTAssertEqual(mcp.map(\.isInactive), [false, true])
@@ -78,6 +82,23 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertEqual(hooks.map { $0.badges.map(\.text) }, [["ユーザー"], ["リポジトリ"]])
     XCTAssertEqual(model.counts.hooks, 2, "フックは 2 層を合算して数える")
     XCTAssertNotNil(model.items.hooksNote)
+  }
+
+  /// 信頼済みのリポジトリ層だけにある定義・フックは、破損していれば成功の色を付けず減光する。
+  func testTrustedRepositoryOnlyBrokenDefinitionsAreNotShownAsActive() throws {
+    let layers = try makeLayers()
+    try Fixture.roles(in: layers.orbe, #"{"Bad Name": {"description": "不正な名前"}}"#)
+    try Fixture.hooks(
+      in: layers.orbe,
+      #"{"hooks": {"SessionStart": [{"command": "/usr/bin/true"}, {"command": "/a/../b"}]}}"#)
+
+    let model = try makeModel(layers, trusted: true)
+    let role = try XCTUnwrap(model.items.roles.items.first)
+    XCTAssertEqual(role.badges, [HarnessExtensionBadge(text: "リポジトリ", tone: .plain)])
+    XCTAssertTrue(role.isInactive)
+    let hooks = model.items.hooks.items
+    XCTAssertEqual(hooks.map(\.badges.first?.tone), [.success, .plain])
+    XCTAssertEqual(hooks.map(\.isInactive), [false, true])
   }
 
   /// 未信頼のリポジトリ層は同名でもユーザー層を先に並べ、両方に未信頼の関係を示して無効として減光する。

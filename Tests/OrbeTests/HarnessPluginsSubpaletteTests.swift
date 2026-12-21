@@ -13,8 +13,8 @@ import XCTest
 final class HarnessPluginsSubpaletteTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 
-  private func makeEnv() throws -> HarnessPluginsTestEnv {
-    try HarnessPluginsTestEnv.make { userRoot, _ in
+  private func makeEnv(corruptible: Bool = false) throws -> HarnessPluginsTestEnv {
+    try HarnessPluginsTestEnv.make(corruptible: corruptible) { userRoot, _ in
       let alpha = userRoot.appendingPathComponent("plugins/alpha")
       try Fixture.write(
         #"{"name": "alpha", "displayName": "Alpha Kit", "keywords": ["lint"]}"#,
@@ -98,9 +98,13 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertFalse(enablement.isEnabled)
   }
 
-  /// 役割の優先順編集はスコープを切り替えられ、外部からの無効化や DB 破損で詳細へ戻る。
+  /// 役割の優先順編集はスコープを切り替えられ、外部からの無効化や、書込で分かった DB 破損で詳細へ戻る。
   func testRolePriorityScopeAndSafeReturn() throws {
-    let env = try makeEnv()
+    let env = try makeEnv(corruptible: true)
+    defer { env.store.close() }
+    try env.store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5")], for: "alpha:reviewer",
+      scope: .global)
     let ctrl = try open(env)
     env.palette.render.onActivate()
     try select(.role("alpha:reviewer"), in: ctrl, env)
@@ -124,10 +128,17 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     try env.store.setPluginEnabled(true, for: "alpha", scope: .global)
     try select(.role("alpha:reviewer"), in: ctrl, env)
     env.palette.render.onActivate()
-    XCTAssertNotNil(ctrl.rolePriority)
-    env.store.close()
+    XCTAssertEqual(ctrl.rolePriority?.scope, .global)
+    env.palette.render.selected = try XCTUnwrap(
+      ctrl.rolePriority?.rows.firstIndex(of: .candidate(0)))
+    try env.corruptDatabase()
+    env.palette.render.onDelete()
     XCTAssertEqual(ctrl.page, .detail("alpha"), "DB 破損で編集面から戻る")
-    XCTAssertTrue(env.palette.render.rows.first?.failure == true, "先頭に DB 利用不可を出す")
+    let banner = try XCTUnwrap(env.palette.render.rows.first)
+    XCTAssertTrue(banner.failure)
+    XCTAssertNotEqual(
+      banner.label, env.palette.localization.string(.settingsHarnessDbUnavailable),
+      "汎用の DB 利用不可ではなく書込の失敗理由を出す")
   }
 
   /// 優先順の編集面で変えた優先順は、詳細へ戻ったときの役割行の要約に反映する。

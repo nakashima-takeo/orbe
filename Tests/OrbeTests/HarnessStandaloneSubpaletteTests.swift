@@ -15,8 +15,8 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
 
   /// ユーザー層に役割 `reviewer`・`writer`、未信頼の `.orbe/` に同名で上書きする `reviewer`・リポジトリ層だけの
   /// `triage`・フックを置く。
-  private func makeEnv() throws -> HarnessPluginsTestEnv {
-    try HarnessPluginsTestEnv.make { userRoot, orbe in
+  private func makeEnv(corruptible: Bool = false) throws -> HarnessPluginsTestEnv {
+    try HarnessPluginsTestEnv.make(corruptible: corruptible) { userRoot, orbe in
       try Fixture.roles(
         in: userRoot,
         #"""
@@ -137,18 +137,27 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(env.palette.render.selected, 0, "消えた役割の代わりに先頭の選択可能行を選ぶ")
   }
 
-  /// 編集中の DB 破損で一覧へ戻り、先頭に DB 利用不可を出して役割を選べなくする。
+  /// 編集中の書込で DB の破損が分かったら一覧へ戻り、先頭に失敗の理由を出して役割を選べなくする。
   func testDatabaseFaultWhileEditingFallsBackWithBanner() throws {
-    let env = try makeEnv()
+    let env = try makeEnv(corruptible: true)
+    defer { env.store.close() }
+    try env.store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5")], for: "writer", scope: .global)
     let ctrl = try open(env)
     try select(.role("writer"), in: ctrl, env)
     env.palette.render.onActivate()
-    XCTAssertNotNil(ctrl.rolePriority)
+    env.palette.render.selected = try XCTUnwrap(
+      ctrl.rolePriority?.rows.firstIndex(of: .candidate(0)))
 
-    env.store.close()
+    try env.corruptDatabase()
+    env.palette.render.onDelete()
     XCTAssertEqual(ctrl.page, .overview)
     XCTAssertEqual(ctrl.rows.first, .errorBanner)
-    XCTAssertTrue(env.palette.render.rows.first?.failure == true)
+    let banner = try XCTUnwrap(env.palette.render.rows.first)
+    XCTAssertTrue(banner.failure)
+    XCTAssertNotEqual(
+      banner.label, env.palette.localization.string(.settingsHarnessDbUnavailable),
+      "汎用の DB 利用不可ではなく書込の失敗理由を出す")
     XCTAssertFalse(ctrl.rows.contains(.untrustedGuide), "DB 利用不可では信頼の誘導を出さない")
     let index = try XCTUnwrap(ctrl.rows.firstIndex(of: .role("writer")))
     XCTAssertFalse(env.palette.render.rows[index].enabled)
