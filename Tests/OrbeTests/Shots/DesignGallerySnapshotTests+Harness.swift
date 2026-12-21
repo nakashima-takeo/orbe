@@ -9,8 +9,25 @@ extension DesignGallerySnapshotTests {
   func renderHarnessSnapshots(dir: URL) throws {
     let size = NSSize(width: 920, height: 680)
     try renderHarnessStreamAndStateSnapshots(size: size, dir: dir)
+    try renderHarnessMarkdownSnapshots(dir: dir)
     try renderHarnessInteractiveAndPaletteSnapshots(size: size, dir: dir)
     try renderHarnessTurnSpineSnapshots(dir: dir)
+  }
+
+  /// ハーネス Assistant Markdown の全要素・エッジケース・実会話ショット（Dark / Light ペア）。
+  private func renderHarnessMarkdownSnapshots(dir: URL) throws {
+    try writePNG(
+      harnessStage(DesignSceneFixtures.harnessMarkdownConversationModel()),
+      size: NSSize(width: 920, height: 1_040),
+      name: "harness_markdown_conversation.png", dir: dir)
+    try writePNG(
+      harnessStage(DesignSceneFixtures.harnessMarkdownHeadingsAndCodeModel()),
+      size: NSSize(width: 920, height: 1_320),
+      name: "harness_markdown_headings_code.png", dir: dir)
+    try writePNG(
+      harnessStage(DesignSceneFixtures.harnessMarkdownTablesListsQuotesModel()),
+      size: NSSize(width: 920, height: 1_440),
+      name: "harness_markdown_tables_lists_quotes.png", dir: dir)
   }
 
   private func renderHarnessStreamAndStateSnapshots(size: NSSize, dir: URL) throws {

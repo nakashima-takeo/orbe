@@ -205,7 +205,7 @@ extension HarnessStreamWorkGroupTests {
       activeGroups: [],
       activeInquiries: [],
       sessionWaits: [],
-      markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
+      markdownBlocks: { HarnessMarkdown.blocks($0) },
       diffResult: { HarnessDiffBuilder.build(oldText: $0, newText: $1) }
     )
   }

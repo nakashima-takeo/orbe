@@ -8,7 +8,8 @@ enum Chrome {
   static let tabRowHeight: CGFloat = 28  // 下段（セグメント形タブ行）
   static let barHeight: CGFloat = headerHeight + tabRowHeight
   static let leftColumn: CGFloat = 80  // 信号機ボタンを避ける左の柱
-  static let edgePad: CGFloat = 16  // TopBar の左右余白
+  static let edgePad: CGFloat = 16  // TopBar の通常左余白（信号機不在時）
+  static let headerTrailingPad: CGFloat = 6  // TopBar の右余白（角寄せ）
   static let tabRowPadY: CGFloat = 3  // タブ行の上下余白
   static let tabGap: CGFloat = 5  // セグメント間
   // タブ行の左右端の余白。端の隙間はセグメント間と同じリズムなので tabGap から導く。
@@ -142,7 +143,7 @@ struct StatusRowView: View {
         onTap: model.onOpenSettings)
     }
     .padding(.leading, headerLayout.leading)
-    .padding(.trailing, Chrome.edgePad)
+    .padding(.trailing, Chrome.headerTrailingPad)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     .offset(y: headerLayout.yShift)
     .animation(headerLayoutAnimation, value: model.trafficLights.isOverChrome)

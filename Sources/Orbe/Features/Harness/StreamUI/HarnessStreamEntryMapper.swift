@@ -13,7 +13,7 @@ enum HarnessStreamEntryMapper {
     let activeGroups: [HarnessGroupTracker.GroupSnapshot]
     let activeInquiries: [HarnessInquiry]
     let sessionWaits: [HarnessWait]
-    let markdownBlocks: (String) -> [PrCommentBlock]
+    let markdownBlocks: (String) -> [HarnessMarkdownBlock]
     let diffResult: (String?, String) -> HarnessDiffResult
     var sessionKind: HarnessAgentKind?
     /// 表示中セッションの役割（役割なしの子・親は `nil`）。

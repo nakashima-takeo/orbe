@@ -10,6 +10,10 @@ struct HarnessBoundedCache<Key: Hashable, Value> {
     self.limit = max(1, limit)
   }
 
+  func existingValue(for key: Key) -> Value? {
+    storage[key]
+  }
+
   mutating func value(for key: Key, make: () -> Value) -> Value {
     if let cached = storage[key] { return cached }
     let created = make()
