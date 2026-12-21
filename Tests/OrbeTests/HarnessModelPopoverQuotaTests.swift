@@ -12,11 +12,11 @@ import XCTest
 /// 何も起きない再取得ボタンが出る。上限に達したモデルが使える見た目のまま選ばれる、使用量が見出しから消える。
 @MainActor
 final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
-  private func row(_ palette: HarnessModelPaletteModel, _ id: String) -> HarnessModelPopoverRow? {
+  func row(_ palette: HarnessModelPaletteModel, _ id: String) -> HarnessModelPopoverRow? {
     palette.content.rows.first { $0.id == id }
   }
 
-  private func section(
+  func section(
     _ content: HarnessModelPopoverContent, _ kind: HarnessAgentKind
   ) -> HarnessModelPopoverSection? {
     content.sections.first { $0.kind == kind }
