@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// セッション状態（全 11 状態）のグリフ・休止判定・短縮表示名を 1 箇所で解決する表示ヘルパ。
-/// セッション一覧・進行中表示・確認カードの発生元リンクが共有する。
+/// セッション状態（全 11 状態）のグリフ・短縮表示名・重複識別 ID を 1 箇所で解決する表示ヘルパ。
+/// セッション一覧・パンくず・進行中表示・確認カードの発生元リンクが共有する。
 enum HarnessSessionPresentation {
-  /// 実行プロセスが未接続かつ能動実行（接続・作業・回復待ち）以外の休止状態か。
-  static func isSuspended(state: HarnessSessionState, isConnected: Bool) -> Bool {
-    !isConnected && !state.isActiveExecution
+  /// 非ルートセッションの解決済み短縮表示名。無害化済みの役割名があればそれ、無ければ ID。
+  static func nonRootDisplayName(id: String, role: String?) -> String {
+    if let role = HarnessTextSanitizer.sanitizeOptionalTitle(role), !role.isEmpty {
+      return role
+    }
+    return id
   }
 
   /// セッションの短縮表示名。親は「メイン」、子は無害化済みの役割名、役割が無ければ ID。
@@ -16,10 +19,26 @@ enum HarnessSessionPresentation {
     localization: LocalizationStore
   ) -> String {
     if isRoot { return localization.string(.harnessBreadcrumbRootLabel) }
-    if let role = HarnessTextSanitizer.sanitizeOptionalTitle(role), !role.isEmpty {
-      return role
+    return nonRootDisplayName(id: id, role: role)
+  }
+
+  /// 会話内の非ルートセッション間で解決済み表示名が 2 件以上重複するとき、表示名が自身の ID と異なる行へ
+  /// 識別用 ID を割り当てる。セッション一覧・パンくず本体・畳みメニューが共有する。
+  static func disambiguationIds(
+    for sessions: [HarnessStreamSessionSummary]
+  ) -> [String: String] {
+    var resolved: [(id: String, name: String)] = []
+    var counts: [String: Int] = [:]
+    for session in sessions where !session.isRoot {
+      let name = nonRootDisplayName(id: session.id, role: session.role)
+      resolved.append((session.id, name))
+      counts[name, default: 0] += 1
     }
-    return id
+    var result: [String: String] = [:]
+    for entry in resolved where (counts[entry.name] ?? 0) >= 2 && entry.name != entry.id {
+      result[entry.id] = entry.id
+    }
+    return result
   }
 }
 
@@ -60,11 +79,9 @@ struct HarnessModelPairParts: Equatable, Sendable {
   }
 }
 
-/// 全 11 状態の Orbe カスタムグリフ。`.cancelled` は中断ログ行と同じ警告記号、
-/// `.idle` は休止（`isSuspended`）のときだけ休止記号にする。
+/// 全 11 状態の Orbe カスタムグリフ。`.cancelled` は中断ログ行と同じ警告記号にする。
 struct HarnessSessionStateGlyph: View {
   let state: HarnessSessionState
-  var isSuspended = false
   let size: CGFloat
 
   var body: some View {
@@ -80,7 +97,7 @@ struct HarnessSessionStateGlyph: View {
     case .cancelled:
       MarkGlyph(kind: .warning, width: size, color: Color.theme.conflict)
     case .idle:
-      StatusGlyphView(kind: isSuspended ? .dormant : .idle, size: size)
+      StatusGlyphView(kind: .idle, size: size)
     }
   }
 }

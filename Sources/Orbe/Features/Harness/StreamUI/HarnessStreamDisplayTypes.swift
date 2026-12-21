@@ -65,6 +65,8 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
 }
 
 struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
+  static let rootSessionId = "s1"
+
   let id: String
   let seq: Int
   let kind: HarnessAgentKind
@@ -77,9 +79,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
   /// 回復待ちの写し（待っていなければ `nil`）。
   let recoveryWait: HarnessRecoveryWaitSnapshot?
 
-  var isSuspended: Bool {
-    HarnessSessionPresentation.isSuspended(state: state, isConnected: isConnected)
-  }
+  var isRoot: Bool { id == Self.rootSessionId }
 
   init(
     id: String,
@@ -160,9 +160,27 @@ struct HarnessBreadcrumbCrumb: Identifiable, Equatable {
   let id: String
   let targetSessionId: String?
   let label: HarnessDisplayText
+  /// 会話内の非ルートセッション間で表示名が重複するときだけ添える識別用 ID。
+  let disambiguationId: String?
   /// 現在ノードだけに添えるモデルと CLI。
   let modelPair: HarnessModelPairParts?
   let isCurrent: Bool
+
+  init(
+    id: String,
+    targetSessionId: String?,
+    label: HarnessDisplayText,
+    disambiguationId: String? = nil,
+    modelPair: HarnessModelPairParts?,
+    isCurrent: Bool
+  ) {
+    self.id = id
+    self.targetSessionId = targetSessionId
+    self.label = label
+    self.disambiguationId = disambiguationId
+    self.modelPair = modelPair
+    self.isCurrent = isCurrent
+  }
 }
 
 struct HarnessDiffStats: Equatable, Sendable {

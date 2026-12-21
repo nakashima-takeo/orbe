@@ -160,7 +160,9 @@ enum HarnessStreamEntryMapper {
     case .groupDelivered(let group, let children):
       return .workStep(
         groupDeliveredStep(group: group, children: children, at: index, context: context))
-    case .connected(let info) where index == scan.firstConnectedIndex && !info.resumed:
+    case .connected(let info)
+    where (index == scan.firstConnectedIndex && !info.resumed)
+      || (!context.isRootSession && info.resumed):
       return .transparent
     case .undelivered(let items) where items.isEmpty:
       return .transparent

@@ -317,9 +317,9 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(miscLogs[2].main, .raw("m-req"), "current == nil で末尾矢印を残さない")
     XCTAssertEqual(miscLogs[3].main, .raw("m-req → m-cur"))
 
-    // 2. .connecting は未接続でも非休止（isSuspended == false）、未接続の .done は休止扱い。子完了報告に注記は付かない。
-    XCTAssertFalse(sessions[1].isSuspended, ".connecting は休止扱いにしない")
-    XCTAssertTrue(sessions[2].isSuspended, "未接続の .done は休止扱い")
+    // 2. .connecting は能動実行、未接続の .done は非能動。子完了報告に注記は付かない。
+    XCTAssertTrue(sessions[1].state.isActiveExecution, ".connecting は能動実行として扱う")
+    XCTAssertFalse(sessions[2].state.isActiveExecution, ".done は能動実行ではない")
     XCTAssertNil(miscLogs[4].note, ".connecting 子の完了報告に注記は付かない")
     XCTAssertNil(miscLogs[5].note, "未接続完了子の報告にも注記は付かない")
 

@@ -29,7 +29,6 @@ struct HarnessSessionPaletteRowView: View {
     HStack(spacing: 0) {
       HarnessSessionStateGlyph(
         state: row.summary.state,
-        isSuspended: row.summary.isSuspended,
         size: Theme.Layout.harnessPopoverSessionGlyphSize
       )
       .frame(width: Theme.Layout.harnessPopoverSessionGlyphSlotWidth, alignment: .center)

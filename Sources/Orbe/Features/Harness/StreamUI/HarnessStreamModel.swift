@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class HarnessStreamModel {
-  let rootSessionId = "s1"
+  let rootSessionId = HarnessStreamSessionSummary.rootSessionId
   let actions: HarnessStreamActions
   let localization: LocalizationStore
   let focusCoordinator = HarnessFocusCoordinator()

@@ -95,31 +95,35 @@ extension HarnessStreamNavigationAndKeyTests {
 
     let hidden: [HarnessBreadcrumbCrumb] = [
       .init(
-        id: "s2", targetSessionId: "s2", label: .raw("reviewer"), modelPair: nil, isCurrent: false),
+        id: "s2", targetSessionId: "s2", label: .raw("reviewer"), disambiguationId: "s2",
+        modelPair: nil, isCurrent: false),
       .init(id: "s3", targetSessionId: "s3", label: .raw("plan"), modelPair: nil, isCurrent: false),
       .init(
-        id: "s4", targetSessionId: "s4", label: .raw("reviewer"), modelPair: nil, isCurrent: false),
+        id: "s4", targetSessionId: "s4", label: .raw("reviewer"), disambiguationId: "s4",
+        modelPair: nil, isCurrent: false),
       .init(id: "s5", targetSessionId: "s5", label: .raw("s5"), modelPair: nil, isCurrent: false),
     ]
     let ja = LocalizationStore(language: .ja)
     XCTAssertEqual(
       HarnessBreadcrumbBar.hiddenMenuTitles(hidden, localization: ja),
       ["reviewer (s2)", "plan", "reviewer (s4)", "s5"],
-      "畳んだ祖先内で重複する表示名にだけ ID を併記する")
+      "会話全体で解決済みの識別用 ID があるノードにだけ (<id>) を併記する")
 
     let localizedPair: [HarnessBreadcrumbCrumb] = [
       .init(
         id: "s2", targetSessionId: "s2", label: .key(.harnessBreadcrumbRootLabel),
+        disambiguationId: "s2", modelPair: nil, isCurrent: false),
+      .init(
+        id: "s3", targetSessionId: "s3", label: .raw("メイン"), disambiguationId: "s3",
         modelPair: nil, isCurrent: false),
-      .init(id: "s3", targetSessionId: "s3", label: .raw("メイン"), modelPair: nil, isCurrent: false),
     ]
     XCTAssertEqual(
       HarnessBreadcrumbBar.hiddenMenuTitles(localizedPair, localization: ja),
-      ["メイン (s2)", "メイン (s3)"], "ローカライズ解決後の表示名が一致した場合も重複として ID を併記する")
+      ["メイン (s2)", "メイン (s3)"], "ローカライズ後のラベルへ解決済みの識別用 ID を添える")
     XCTAssertEqual(
       HarnessBreadcrumbBar.hiddenMenuTitles(
         localizedPair, localization: LocalizationStore(language: .en)),
-      ["Main", "メイン"], "解決後の表示名が異なれば重複扱いにしない")
+      ["Main (s2)", "メイン (s3)"], "解決済みの識別用 ID は言語・畳み幅に依らず一貫して出る")
   }
 
   /// 5 ノードのパンくずバーは十分な幅で全ノードを出し、収まらない幅ではモデル名が実際に省略されるより先に

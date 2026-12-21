@@ -10,6 +10,7 @@ struct HarnessBreadcrumbBar: View {
 
   @Environment(\.localization) private var localization
   @Environment(\.chromeFontResolver) private var fontResolver
+  @State private var hoveredAncestorId: String?
 
   /// 途中の祖先を畳んだ並び。畳めるのは 4 ノード以上のときだけ。
   struct Collapsed: Equatable {
@@ -29,15 +30,17 @@ struct HarnessBreadcrumbBar: View {
       tail: Array(crumbs.suffix(tailCount)))
   }
 
-  /// 畳んだ祖先メニュー内の表示タイトル列。畳んだ祖先内で表示名が重複するときだけ `(<id>)` を添える。
+  /// 畳んだ祖先メニュー内の表示タイトル列。会話全体で解決済みの識別用 ID があるノードだけ `(<id>)` を添える。
   static func hiddenMenuTitles(
     _ crumbs: [HarnessBreadcrumbCrumb],
     localization: LocalizationStore
   ) -> [String] {
-    let resolvedLabels = crumbs.map { $0.label.resolve(with: localization) }
-    let labelCounts = Dictionary(grouping: resolvedLabels, by: { $0 }).mapValues(\.count)
-    return zip(crumbs, resolvedLabels).map { crumb, label in
-      (labelCounts[label] ?? 0) >= 2 ? "\(label) (\(crumb.id))" : label
+    crumbs.map { crumb in
+      let label = crumb.label.resolve(with: localization)
+      if let disambiguationId = crumb.disambiguationId {
+        return "\(label) (\(disambiguationId))"
+      }
+      return label
     }
   }
 
@@ -99,10 +102,26 @@ struct HarnessBreadcrumbBar: View {
           .foregroundStyle(Color.theme.textPrimary)
           .lineLimit(1)
           .truncationMode(.tail)
+          if let disambiguationId = crumb.disambiguationId {
+            disambiguationIdText(disambiguationId, isHovered: false)
+          }
         case .node(let crumb) where index == 0:
           HarnessBreadcrumbBackButton(crumb: crumb, onSelect: onSelectSession)
         case .node(let crumb):
-          HarnessBreadcrumbAncestorButton(crumb: crumb, onSelect: onSelectSession)
+          let isHovered = hoveredAncestorId == crumb.id
+          HarnessBreadcrumbAncestorButton(
+            crumb: crumb,
+            isHovered: isHovered,
+            onHoverChange: { setAncestorHover(crumb.id, isHovered: $0) },
+            onSelect: onSelectSession
+          )
+          if let disambiguationId = crumb.disambiguationId {
+            disambiguationIdText(disambiguationId, isHovered: isHovered)
+              .padding(.vertical, Theme.Space.hair)
+              .contentShape(Rectangle())
+              .onHover { setAncestorHover(crumb.id, isHovered: $0) }
+              .onTapGesture { onSelectSession(crumb.targetSessionId) }
+          }
         case .hidden(let hidden):
           HarnessBreadcrumbHiddenMenu(crumbs: hidden, onSelect: onSelectSession)
         }
@@ -138,6 +157,23 @@ struct HarnessBreadcrumbBar: View {
         .foregroundStyle(Color.theme.harnessTextSubtle)
         .lineLimit(1)
         .fixedSize()
+    }
+  }
+
+  private func disambiguationIdText(_ id: String, isHovered: Bool) -> some View {
+    Text(verbatim: id)
+      .font(Font.theme.harnessMeta)
+      .foregroundStyle(isHovered ? Color.theme.textSecondary : Color.theme.harnessTextSubtle)
+      .lineLimit(1)
+      .fixedSize()
+      .padding(.leading, Theme.Space.tick)
+  }
+
+  private func setAncestorHover(_ id: String, isHovered: Bool) {
+    if isHovered {
+      hoveredAncestorId = id
+    } else if hoveredAncestorId == id {
+      hoveredAncestorId = nil
     }
   }
 }
@@ -215,11 +251,12 @@ private struct HarnessBreadcrumbHiddenMenu: View {
 /// 中間の祖先ノード。クリックでそのセッションへ移る。
 private struct HarnessBreadcrumbAncestorButton: View {
   let crumb: HarnessBreadcrumbCrumb
+  let isHovered: Bool
+  let onHoverChange: (Bool) -> Void
   let onSelect: (String?) -> Void
 
   @Environment(\.localization) private var localization
   @Environment(\.chromeFontResolver) private var fontResolver
-  @State private var isHovered = false
 
   var body: some View {
     Button {
@@ -236,6 +273,6 @@ private struct HarnessBreadcrumbAncestorButton: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .onHover { isHovered = $0 }
+    .onHover(perform: onHoverChange)
   }
 }

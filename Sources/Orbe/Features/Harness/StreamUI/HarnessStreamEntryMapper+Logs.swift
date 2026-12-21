@@ -97,7 +97,6 @@ extension HarnessStreamEntryMapper {
   private struct DeliveredLogMeta {
     let dot: HarnessStreamLogItem.DotKind
     let verb: HarnessDisplayText
-    var note: HarnessDisplayText?
     var openSessionId: String?
   }
 
@@ -111,7 +110,7 @@ extension HarnessStreamEntryMapper {
     body.appendDeliveryBody(kind: item.kind, text: item.shown)
     return makeLog(
       id: id, dot: meta.dot, verb: meta.verb, main: .raw(safeSummary),
-      note: meta.note, openSessionId: meta.openSessionId, bodyBlocks: body.build())
+      openSessionId: meta.openSessionId, bodyBlocks: body.build())
   }
 
   static func mapToolLog(

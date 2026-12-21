@@ -123,10 +123,9 @@ extension HarnessStreamStateAndMappingTests {
       "確認待ち中は停止バナーに .selectModel を出さない")
   }
 
-  /// 回復待ちは稼働中として表示し、接続していない子でも休止とは示さない。
+  /// 回復待ちは接続状態に関わらず稼働中として表示する。
   func testWaitingRecoveryPresentation() {
-    XCTAssertFalse(
-      HarnessSessionPresentation.isSuspended(state: .waitingRecovery, isConnected: false))
+    XCTAssertTrue(HarnessSessionState.waitingRecovery.isActiveExecution)
     XCTAssertTrue(HarnessSessionState.waitingRecovery.isWorkingState)
   }
 }

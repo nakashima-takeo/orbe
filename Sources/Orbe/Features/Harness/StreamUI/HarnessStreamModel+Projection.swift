@@ -240,15 +240,16 @@ extension HarnessStreamModel {
 
   private func rebuildBreadcrumbs() {
     let sid = activeDisplayedSessionId
-    let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
-    breadcrumbs = buildBreadcrumbs(activeId: sid, sessionsById: sessionsById)
+    breadcrumbs = buildBreadcrumbs(activeId: sid, sessions: sessions)
   }
 
   private func buildBreadcrumbs(
     activeId: String,
-    sessionsById: [String: HarnessStreamSessionSummary]
+    sessions: [HarnessStreamSessionSummary]
   ) -> [HarnessBreadcrumbCrumb] {
+    let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
     guard inspectedSessionId != nil, let leaf = sessionsById[activeId] else { return [] }
+    let disambiguationIds = HarnessSessionPresentation.disambiguationIds(for: sessions)
     var chain: [HarnessStreamSessionSummary] = []
     var visited: Set<String> = []
     var cursor: HarnessStreamSessionSummary? = leaf
@@ -259,18 +260,21 @@ extension HarnessStreamModel {
     chain.reverse()
     var result = chain.enumerated().map { idx, node in
       let isCurrent = idx == chain.count - 1
-      let isRoot = node.id == rootSessionId
+      let isRoot = node.isRoot
       let label: HarnessDisplayText =
-        isRoot ? .key(.harnessBreadcrumbRootLabel) : .raw(node.role ?? node.id)
+        isRoot
+        ? .key(.harnessBreadcrumbRootLabel)
+        : .raw(HarnessSessionPresentation.nonRootDisplayName(id: node.id, role: node.role))
       return HarnessBreadcrumbCrumb(
         id: node.id,
         targetSessionId: isRoot ? nil : node.id,
         label: label,
+        disambiguationId: disambiguationIds[node.id],
         modelPair: isCurrent ? .modelPair(kind: node.kind, model: node.model) : nil,
         isCurrent: isCurrent
       )
     }
-    if let first = result.first, !(first.targetSessionId == nil && !first.isCurrent) {
+    if let first = result.first, first.id != rootSessionId {
       result.insert(
         HarnessBreadcrumbCrumb(
           id: rootSessionId,

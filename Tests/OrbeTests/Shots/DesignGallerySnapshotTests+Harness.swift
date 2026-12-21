@@ -124,6 +124,13 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       harnessStage(DesignSceneFixtures.harnessBreadcrumbStatesModel()),
       size: size, name: "harness_breadcrumb_states.png", dir: dir)
+    try writePNG(
+      harnessStage(DesignSceneFixtures.harnessBreadcrumbDuplicateModel()),
+      size: size, name: "harness_breadcrumb_duplicate.png", dir: dir)
+    try writePNG(
+      harnessStage(DesignSceneFixtures.harnessBreadcrumbDuplicateModel(longRoles: true)),
+      size: NSSize(width: 470, height: 680), name: "harness_breadcrumb_duplicate_narrow.png",
+      dir: dir)
   }
 
   struct InteractiveHarnessShot {
