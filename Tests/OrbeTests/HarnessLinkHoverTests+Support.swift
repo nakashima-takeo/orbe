@@ -227,20 +227,32 @@ extension HarnessLinkHoverTests {
     _ markdown: String,
     in window: OrbeWindowFake,
     width: CGFloat,
+    showsCaret: Bool = false,
     controller: HarnessLinkHoverController?
   ) {
-    guard let hosting = window.contentView as? NSHostingView<AnyView> else { return }
     let runs: [HarnessMarkdownInlineRun]
     switch HarnessMarkdown.blocks(markdown).first {
     case .paragraph(let r)?, .heading(_, let r)?: runs = r
     default: runs = [HarnessMarkdownInlineRun(markdown)]
     }
+    updateMountedInlineRuns(
+      runs, in: window, width: width, showsCaret: showsCaret, controller: controller)
+  }
+
+  func updateMountedInlineRuns(
+    _ runs: [HarnessMarkdownInlineRun],
+    in window: OrbeWindowFake,
+    width: CGFloat,
+    showsCaret: Bool = false,
+    controller: HarnessLinkHoverController?
+  ) {
+    guard let hosting = window.contentView as? NSHostingView<AnyView> else { return }
     hosting.rootView = AnyView(
       HarnessMarkdownInlineTextView(
         runs: runs,
         baseFont: Theme.Typography.harnessMdBody,
         lineHeight: Theme.Typography.harnessMdBodyLineHeight,
-        caret: nil
+        caret: showsCaret ? HarnessStreamingCaret(isStatic: true) : nil
       )
       .frame(width: width, alignment: .leading)
       .padding(10)
