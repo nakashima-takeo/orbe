@@ -5,7 +5,7 @@ import AppKit
 extension HarnessTabHostView {
   /// 所属ウィンドウのアップデート状態（`UpdateToastView` の表示有無参照用）。
   var updateState: UpdateState? {
-    updateStateOverride ?? (window?.delegate as? WindowController)?.updateState
+    (window?.delegate as? WindowController)?.updateState
   }
 
   /// ハーネス面がリンクホバープレビューを表示してよいかの単一ゲート。
@@ -53,12 +53,12 @@ extension HarnessTabHostView {
     }
   }
 
-  func clearHoveredLink() {
-    linkHoverController.clearAll()
+  func clearHoveredLink(detaching: Bool = false) {
+    linkHoverController.clearAll(detaching: detaching)
   }
 
   func teardownLinkHover() {
-    clearHoveredLink()
+    clearHoveredLink(detaching: true)
     linkHover?.removeFromSuperview()
     linkHover = nil
   }

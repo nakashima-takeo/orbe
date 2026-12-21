@@ -18,7 +18,6 @@ final class HarnessTabHostView: NSView {
   var onHarnessKeyEquivalent: ((NSEvent) -> Bool)?
   var onHarnessKeyDown: ((NSEvent) -> Bool)?
   weak var streamModel: HarnessStreamModel?
-  weak var updateStateOverride: UpdateState?
 
   override var acceptsFirstResponder: Bool { true }
 
@@ -62,7 +61,7 @@ final class HarnessTabHostView: NSView {
 
   override func viewWillMove(toWindow newWindow: NSWindow?) {
     if newWindow == nil {
-      clearHoveredLink()
+      clearHoveredLink(detaching: true)
     }
     super.viewWillMove(toWindow: newWindow)
   }

@@ -243,7 +243,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   override func viewWillMove(toWindow newWindow: NSWindow?) {
     if newWindow == nil {
       cancelPendingLinkInteraction()
-      linkHoverController?.clearHover(owner: self)
+      linkHoverController?.clearHover(owner: self, detaching: true)
     }
     super.viewWillMove(toWindow: newWindow)
   }

@@ -1,18 +1,20 @@
 import AppKit
+import OrbeTestSupport
 import SwiftUI
 import XCTest
 
 @testable import Orbe
 
 /// ハーネス Assistant 本文 Markdown リンクの通常ホバー（修飾キー不要）の視覚 flow（Dark / Light 両外観）。
-/// 実 `HarnessTabHostView` + 実 `HarnessTabScreenView` + 実 `LinkHoverOverlay` + 実 `UpdateToastView` 上で、
-/// 通常ホバー（本文ビューポート左下・コンポーザー上・下線強調）→ 複合リンク／隣接同一 URL 単体強調 →
-/// 下端帯＋更新トースト共存時の左上退避 → 危険文字 `\u{202E}` 強調 → リンク外移動で即消去、を撮影する。
+/// 実 `WindowController` + 実 `HarnessTabHostView` + 実 `HarnessTabScreenView` + 実 `LinkHoverOverlay` +
+/// 実 `UpdateToastView` 上で、通常ホバー（本文ビューポート左下・コンポーザー上・下線強調）→
+/// 同一 URL 隣接リンク単体強調 → 下端帯＋更新トースト共存時の左上退避 → `userinfo@` 偽装 URL 強調 →
+/// リンク外移動で即消去、を撮影する。
 extension DesignFlowSnapshotTests {
   func testHarnessLinkHover() throws {
     let dir = previewDir("flows")
     for dark in [true, false] {
-      let stage = try HarnessLinkHoverFlowStage(size: NSSize(width: 920, height: 620), dark: dark)
+      let stage = try HarnessLinkHoverFlowStage(size: NSSize(width: 920, height: 640), dark: dark)
       defer { stage.tearDown() }
 
       try stage.hover(
@@ -48,62 +50,46 @@ private final class HarnessLinkHoverFlowStage {
     "https://github.com@evil.example/nakashima-takeo/orbe/pull/714"
 
   private let window: OrbeWindowFake
-  private let container: NSView
+  private let controller: WindowController
   private let host: HarnessTabHostView
-  private let body: HarnessTabBody
-  private let toastHost: PassthroughHostingView<HarnessFlowToastLayer>
   private let stream: HarnessStreamModel
-  private let updateState: UpdateState
 
   init(size: NSSize, dark: Bool) throws {
-    let translucency = ChromeTranslucency()
-    updateState = UpdateState(currentVersion: "0.27.0")
-    host = HarnessTabHostView(translucency: translucency)
-    host.updateStateOverride = updateState
-    body = HarnessTabBody(
-      conversationId: UUID(), cwd: "/Users/demo/github/orbe", hostView: host, binding: .dormant)
-    stream = HarnessStreamModel(
-      body: body, actions: .none, localization: LocalizationStore(language: .ja),
-      usageStore: DesignSceneFixtures.harnessPreviewUsageStore())
-    host.streamModel = stream
-    Self.populatePreview(into: stream)
-
-    let screenHost = NSHostingView(
-      rootView: HarnessTabScreenView(model: stream)
-        .environment(\.chromeTranslucency, translucency)
-        .environment(\.localization, LocalizationStore(language: .ja))
-        .environment(\.chromeFontResolver, ChromeFontResolver())
-        .environment(\.harnessLinkHover, host.linkHoverController)
-    )
-    host.setContent(screenHost)
-
-    container = NSView(frame: NSRect(origin: .zero, size: size))
-    host.frame = container.bounds
-    host.autoresizingMask = [.width, .height]
-    container.addSubview(host)
-
-    toastHost = PassthroughHostingView(
-      rootView: HarnessFlowToastLayer(updateState: updateState, translucency: translucency))
-    toastHost.wantsLayer = true
-    toastHost.layer?.isOpaque = false
-    toastHost.frame = container.bounds
-    toastHost.autoresizingMask = [.width, .height]
-    container.addSubview(toastHost)
+    let dir = TestScratch.caseDir.path
+    AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
+    let state = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(
+          name: "main", rootPath: dir, activeTab: 0,
+          tabs: [TabState(cwd: dir, agent: nil, explicitTitle: nil)])
+      ])
+    try JSONEncoder().encode(state).write(to: try XCTUnwrap(WorkspacePersistence.fileURL))
 
     let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     window = OrbeWindowFake(
-      contentRect: container.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+      contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered,
+      defer: false)
     window.appearance = appearance
-    container.appearance = appearance
+    controller = WindowController(window: window)
+    window.contentView?.appearance = appearance
     window.isKey = true
-    window.contentView = container
+
+    let opened = try XCTUnwrap(
+      controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+    let harnessTab = try XCTUnwrap(controller.controlResolveTab(opened.tabId))
+    harnessTab.harnessBody?.cancelResumeTask()
+    host = try XCTUnwrap(harnessTab.harnessBody?.hostView)
+    stream = try XCTUnwrap(host.streamModel)
+    Self.populatePreview(into: stream)
     settle()
   }
 
   func tearDown() {
     host.teardownLinkHover()
+    controller.finalizeHarnessForTermination()
     window.contentView = nil
-    stream.cancelBackgroundWork()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.02))
   }
 
   func hover(
@@ -145,8 +131,9 @@ private final class HarnessLinkHoverFlowStage {
   }
 
   func capture(index: Int, label: String, dark: Bool, dir: URL) throws {
-    let rep = try XCTUnwrap(container.bitmapImageRepForCachingDisplay(in: container.bounds))
-    container.cacheDisplay(in: container.bounds, to: rep)
+    let target = try XCTUnwrap(window.contentView)
+    let rep = try XCTUnwrap(target.bitmapImageRepForCachingDisplay(in: target.bounds))
+    target.cacheDisplay(in: target.bounds, to: rep)
     let file = dir.appendingPathComponent(
       String(
         format: "harness_link_hover_%02d_%@%@.png", index, label, dark ? "" : "_light"))
@@ -155,6 +142,7 @@ private final class HarnessLinkHoverFlowStage {
   }
 
   private func syncToast(visible: Bool) {
+    let updateState = controller.updateState
     if visible, !updateState.toastVisible {
       updateState.markReady(
         UpdateState.ReadyInfo(
@@ -195,9 +183,9 @@ private final class HarnessLinkHoverFlowStage {
   }
 
   private func settle() {
-    container.layoutSubtreeIfNeeded()
+    window.contentView?.layoutSubtreeIfNeeded()
     RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-    container.layoutSubtreeIfNeeded()
+    window.contentView?.layoutSubtreeIfNeeded()
   }
 
   private static func populatePreview(into stream: HarnessStreamModel) {
@@ -242,27 +230,5 @@ private final class HarnessLinkHoverFlowStage {
       workingLocation: DesignSceneFixtures.harnessWorkingLocation()
     )
     stream.reloadAll()
-  }
-}
-
-private final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
-private struct HarnessFlowToastLayer: View {
-  let updateState: UpdateState
-  let translucency: ChromeTranslucency
-
-  var body: some View {
-    ZStack(alignment: .bottomTrailing) {
-      Color.clear
-      if updateState.toastVisible {
-        UpdateToastView(state: updateState)
-          .padding(Theme.Space.bar)
-      }
-    }
-    .allowsHitTesting(false)
-    .environment(\.chromeTranslucency, translucency)
-    .environment(\.localization, LocalizationStore(language: .ja))
   }
 }

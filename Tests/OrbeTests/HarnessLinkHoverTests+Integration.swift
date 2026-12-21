@@ -50,41 +50,10 @@ extension HarnessLinkHoverTests {
   /// 実 `WindowController`・`GroupFacesView` 経路でパレット・タブ改名・エディター切替・`⌥` 透かし・
   /// タブ切替・非表示・デタッチによる即消去および抑止中再出現拒否を守る。
   func testWindowControllerAndGroupFacesClearHarnessLinkHover() throws {
-    let dir = TestScratch.caseDir.path
-    AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
-    let state = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "main", rootPath: dir, activeTab: 0,
-          tabs: [TabState(cwd: dir, agent: nil, explicitTitle: nil)])
-      ])
-    try JSONEncoder().encode(state).write(to: workspacesFile())
-
-    let window = OrbeWindowFake()
-    window.setContentSize(NSSize(width: 920, height: 640))
-    let wc = WindowController(window: window)
-    holdUntilTestEnds(window)
-    addTeardownBlock {
-      MainActor.assumeIsolated {
-        wc.finalizeHarnessForTermination()
-        nextTurn()
-      }
-    }
-    window.isKey = true
-
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    harnessTab.harnessBody?.cancelResumeTask()
-    let body = try XCTUnwrap(harnessTab.harnessBody)
-    let host = body.hostView
-    let stream = try XCTUnwrap(host.streamModel)
-    let faces = harnessTab.group.view
-    installSampleMarkdownPreview(into: stream)
-    flush(window)
-
-    let textView = try XCTUnwrap(
-      findAll(HarnessInlineLinkTextView.self, in: host).first { $0.hasLinks })
+    let fx = try makeWindowControllerHarnessFixture()
+    let (window, wc, faces, host, textView) = (
+      fx.window, fx.controller, fx.faces, fx.host, fx.textView
+    )
     let linkRect = try hitRect(for: "https://example.com/composite", in: textView).rect
 
     // パレット表示中はクリア＆再出現拒否。
@@ -124,23 +93,17 @@ extension HarnessLinkHoverTests {
     XCTAssertNil(host.linkHover, "デタッチで LinkHoverOverlay を破棄")
   }
 
-  /// 更新トースト表示中かつストリーム下端が `UpdateToastView.linkHoverClearanceHeight` 未満のとき、
-  /// トーストと重ならない配置へ退避する。
+  /// 実 `WindowController.updateState` の更新トースト表示中かつストリーム下端が
+  /// `UpdateToastView.linkHoverClearanceHeight` 未満のとき、トーストと重ならない配置へ退避する。
   func testUpdateToastClearanceRetreatsHarnessLinkHover() throws {
-    let fx = try makeHostedHarnessStreamFixture()
-    let (window, host, stream, textView) = (fx.window, fx.host, fx.stream, fx.textView)
-    defer {
-      host.teardownLinkHover()
-      window.contentView = nil
-      stream.cancelBackgroundWork()
-    }
+    let fx = try makeWindowControllerHarnessFixture()
+    let (wc, host, textView) = (fx.controller, fx.host, fx.textView)
 
-    let updateState = UpdateState(currentVersion: "0.27.0")
-    updateState.markReady(
+    wc.updateState.markReady(
       UpdateState.ReadyInfo(
         version: "0.28.0", notes: DesignSceneFixtures.updateSampleNotes, date: nil,
         size: 13_000_000))
-    host.updateStateOverride = updateState
+    flush(fx.window)
 
     // 1 行コンポーザー時のストリーム領域下端（窓座標 minY）が 116pt 未満であることを確認。
     let viewportInWindow = host.convert(host.linkHoverViewportRect, to: nil)
@@ -162,6 +125,54 @@ extension HarnessLinkHoverTests {
 // MARK: - Integration Helpers
 
 extension HarnessLinkHoverTests {
+  private struct WindowControllerHarnessFixture {
+    let window: OrbeWindowFake
+    let controller: WindowController
+    let faces: GroupFacesView
+    let host: HarnessTabHostView
+    let textView: HarnessInlineLinkTextView
+  }
+
+  private func makeWindowControllerHarnessFixture() throws -> WindowControllerHarnessFixture {
+    let dir = TestScratch.caseDir.path
+    AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
+    let state = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(
+          name: "main", rootPath: dir, activeTab: 0,
+          tabs: [TabState(cwd: dir, agent: nil, explicitTitle: nil)])
+      ])
+    try JSONEncoder().encode(state).write(to: workspacesFile())
+
+    let window = OrbeWindowFake()
+    window.setContentSize(NSSize(width: 920, height: 640))
+    let wc = WindowController(window: window)
+    holdUntilTestEnds(window)
+    addTeardownBlock {
+      MainActor.assumeIsolated {
+        wc.finalizeHarnessForTermination()
+        nextTurn()
+      }
+    }
+    window.isKey = true
+
+    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+    let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    harnessTab.harnessBody?.cancelResumeTask()
+    let body = try XCTUnwrap(harnessTab.harnessBody)
+    let host = body.hostView
+    let stream = try XCTUnwrap(host.streamModel)
+    let faces = harnessTab.group.view
+    installSampleMarkdownPreview(into: stream)
+    flush(window)
+
+    let textView = try XCTUnwrap(
+      findAll(HarnessInlineLinkTextView.self, in: host).first { $0.hasLinks })
+    return WindowControllerHarnessFixture(
+      window: window, controller: wc, faces: faces, host: host, textView: textView)
+  }
+
   private struct HostedStreamFixture {
     let window: OrbeWindowFake
     let host: HarnessTabHostView

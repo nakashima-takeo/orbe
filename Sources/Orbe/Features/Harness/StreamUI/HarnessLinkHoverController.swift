@@ -77,12 +77,12 @@ final class HarnessLinkHoverController {
     return true
   }
 
-  func clearHover(owner: HarnessInlineLinkTextView) {
+  func clearHover(owner: HarnessInlineLinkTextView, detaching: Bool = false) {
     guard activeOwner === owner else { return }
-    clearAll()
+    clearAll(detaching: detaching)
   }
 
-  func clearAll() {
+  func clearAll(detaching: Bool = false) {
     let previousOwner = activeOwner
     let wasActive = previousOwner != nil || activeLink != nil
     activeOwner = nil
@@ -92,7 +92,7 @@ final class HarnessLinkHoverController {
     previousOwner?.cancelPendingLinkInteraction()
     onHideOverlay?()
     if wasActive {
-      restoreCursorAfterClear(previousOwner: previousOwner)
+      restoreCursorAfterClear(previousOwner: previousOwner, detaching: detaching)
     }
   }
 
@@ -191,10 +191,15 @@ final class HarnessLinkHoverController {
     }
   }
 
-  private func restoreCursorAfterClear(previousOwner: HarnessInlineLinkTextView?) {
+  private func restoreCursorAfterClear(
+    previousOwner: HarnessInlineLinkTextView?, detaching: Bool
+  ) {
     guard let window = previousOwner?.window ?? hostWindow(), window.isKeyWindow else { return }
     let windowPoint = window.mouseLocationOutsideOfEventStream
-    if let previousOwner, !previousOwner.isHiddenOrHasHiddenAncestor,
+    if !detaching,
+      canShowLinkHover(),
+      let previousOwner,
+      !previousOwner.isHiddenOrHasHiddenAncestor,
       previousOwner.ownsPointer(at: windowPoint)
     {
       NSCursor.iBeam.set()

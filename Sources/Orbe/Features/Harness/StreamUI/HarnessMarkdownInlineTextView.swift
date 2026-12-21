@@ -368,7 +368,7 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
 
   static func dismantleNSView(_ nsView: HarnessInlineLinkTextView, coordinator: ()) {
     nsView.cancelPendingLinkInteraction()
-    nsView.linkHoverController?.clearHover(owner: nsView)
+    nsView.linkHoverController?.clearHover(owner: nsView, detaching: true)
     nsView.linkHoverController = nil
   }
 }
