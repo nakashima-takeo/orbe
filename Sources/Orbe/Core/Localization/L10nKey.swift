@@ -1526,6 +1526,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case linkConfirmTitleEditor
   case linkConfirmMessage
   case linkConfirmMessageDefaultApp
+  case linkConfirmMessageExternalGitRepo
   case linkConfirmOpen
   case linkBlockedTitle
   case linkBlockedOK

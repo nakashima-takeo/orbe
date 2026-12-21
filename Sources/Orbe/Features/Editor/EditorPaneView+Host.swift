@@ -54,16 +54,17 @@ extension EditorPaneView: TextSurfaceHost {
     }
   }
 
-  /// テキストファイルリンクを開く。現在の作業場とは別の git リポジトリ（入れ子を含む）に属する場合は、
-  /// 外部リポジトリ設定での git 起動を避けるため確認シートを挟む。
+  /// テキストファイルリンクを開く。連の根が属する worktree とは別の worktree（同じリポジトリの別 worktree や
+  /// 入れ子リポジトリを含む）に属する場合は、そのリポジトリの設定での git 起動を避けるため確認シートを挟む。
   private func openTextLink(_ url: URL, lines: UntrustedLink.LineTarget?, link: UntrustedLink) {
     let directory = (GitWorktreeRoot.normalizedPath(url.path) as NSString).deletingLastPathComponent
-    let fileRepoRoot = GitWorktreeRoot.locate(cwd: directory)
-    let workspaceRepoRoot = GitWorktreeRoot.locate(cwd: tree.root)
-    if let fileRepoRoot, fileRepoRoot != workspaceRepoRoot {
+    let fileWorktreeRoot = GitWorktreeRoot.locate(cwd: directory)
+    let groupWorktreeRoot = GitWorktreeRoot.locate(cwd: tree.root)
+    if let fileWorktreeRoot, fileWorktreeRoot != groupWorktreeRoot {
       UntrustedLinkAlert.confirm(
         url, display: link.displayString(for: .confirm(url)), origin: .editor,
-        language: localization.language, in: window, handlerName: "Orbe"
+        language: localization.language, in: window,
+        message: L10n.string(.linkConfirmMessageExternalGitRepo, localization.language)
       ) { [weak self] in
         self?.open(url, as: .pinned, lines: lines)
       }

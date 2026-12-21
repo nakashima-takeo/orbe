@@ -248,6 +248,11 @@ enum L10n {
       "このリンクは既定のアプリで開かれます。宛先に心当たりがあり、信頼できる場合だけ開いてください。",
       "This link will open in the default application. Open it only if you recognize and trust the destination."
     ),
+    .linkConfirmMessageExternalGitRepo: (
+      "現在の作業ツリー外の git リポジトリに含まれるファイルです。Orbe で開くと、そのリポジトリの設定で git が実行されます。",
+      "This file belongs to a git repository outside the current worktree. "
+        + "Opening it in Orbe runs git with that repository’s configuration."
+    ),
     .linkConfirmOpen: ("開く", "Open Link"),
     .linkBlockedTitle: ("Orbe はこのリンクを開きませんでした", "Orbe Blocked This Link"),
     .linkBlockedOK: ("OK", "OK"),
