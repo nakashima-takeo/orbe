@@ -5,245 +5,169 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessTabHostView`・`HarnessLinkHoverController`・`GroupFacesView`・`WindowController` を通した
-/// 通常ホバー（修飾キー不要）・複合リンク／隣接同一 URL リンクの単体強調・コンポーザー／更新トースト退避・
-/// スクロール／`/` 補完／パレット／改名／面切替／ログ開閉／アンカー上端移動／非アクティブ／デタッチの全解除経路を守る。
+/// `HarnessTabHostView`・`HarnessLinkHoverController`・`HarnessTabScreenView`・`HarnessStreamModel` の
+/// 通常ホバー（修飾キー不要）・複合リンク内コードチップ強調・隣接同一 URL 分離・正規化 URL 表示・
+/// 複数段落交差 `mouseExited` 保護・ホバー中限定の動的監視（縦横スクロール・`.stream` アンカー変化）・
+/// 実 `/` 補完連動・モデル構造変化による全解除経路を守る。
 extension HarnessLinkHoverTests {
-  /// 実ハーネスストリーム上で通常ホバー（修飾キー不要）が指カーソル・ホバー中リンク単体の下線強調・
-  /// ストリーム本文ビューポート左下への `LinkHoverOverlay` 配置へ到達し、複合リンク一体強調と
-  /// 同一 URL 隣接リンク単体分離、および全解除経路（スクロール・`/` 補完・ログ開閉・画面切替・
-  /// アンカー上端移動・非アクティブ・デタッチ）が即座に機能する。
-  func testHarnessHostEndToEndNormalHoverIsolationAndClearPaths() throws {
+  /// 実ハーネスストリーム上で修飾キーなしの通常ホバーが、複合リンク（テキスト＋コードチップ左パディング帯）・
+  /// 隣接同一 URL リンクの左→右切替・IDN 正規化 URL・複数段落交差 `mouseExited` 保護・
+  /// リンク外移動での `iBeam` 復帰とビューポート左下（コンポーザー上）配置を満たす。
+  func testHarnessHostNormalHoverCompositeCodeChipNormalizedURLAndCrossParagraph() throws {
     let fx = try makeHostedHarnessStreamFixture()
-    let (window, host, stream, textView) = (fx.window, fx.host, fx.stream, fx.textView)
+    let (window, host, stream) = (fx.window, fx.host, fx.stream)
     defer {
       host.teardownLinkHover()
       window.contentView = nil
       stream.cancelBackgroundWork()
     }
 
-    let compositeHit = try hitRect(for: "https://example.com/composite", in: textView)
-    let sameHits = allHitRects(for: "https://example.com/same", in: textView)
-    XCTAssertEqual(sameHits.count, 2, "前提: 同一 URL 隣接リンクは別々の当たり矩形を持つ")
+    let firstView = fx.firstLinkView
+    let secondView = fx.secondLinkView
+    let compositeHits = allHitRects(for: "https://example.com/composite", in: firstView)
+    XCTAssertGreaterThanOrEqual(compositeHits.count, 3, "前提: 複合リンクにテキストとコードチップ矩形がある")
+    let sameHits = allHitRects(for: "https://example.com/same", in: firstView)
+    XCTAssertEqual(sameHits.count, 2, "前提: 同一 URL 隣接リンクが 2 個体ある")
     XCTAssertNotEqual(sameHits[0].payload.id, sameHits[1].payload.id)
 
-    // 1. 複合リンク（テキスト＋インラインコード）へ通常ホバー（修飾キーなし）。
-    try sendHover(at: compositeHit.rect, in: textView, window: window)
+    // 1. 複合リンクのテキスト部・コードチップ左パディング帯双方で指カーソル＋同一 linkId 強調＋左下配置。
+    NSCursor.arrow.set()
+    try sendHover(at: compositeHits[0].rect, in: firstView, window: window)
     let overlay = try XCTUnwrap(host.linkHover)
     XCTAssertFalse(overlay.isHidden)
+    XCTAssertTrue(NSCursor.current === NSCursor.pointingHand, "リンク通常ホバーで指カーソルになる")
     XCTAssertEqual(visibleHoverText(host), "https://example.com/composite")
-    XCTAssertEqual(textView.harnessLayoutManager.hoveredLinkId, compositeHit.payload.id)
+    XCTAssertEqual(firstView.harnessLayoutManager.hoveredLinkId, compositeHits[0].payload.id)
     XCTAssertEqual(overlay.frame, host.linkHoverViewportRect, "コンポーザー上の本文ビューポートへ配置")
-    XCTAssertGreaterThan(overlay.frame.minY, 40, "コンポーザー領域と重ならない上側矩形である")
+    XCTAssertGreaterThan(overlay.frame.minY, 40, "コンポーザー領域より上に配置される")
 
-    // 2. 同一 URL 隣接リンクの左側のみホバー → 左側 linkId だけが強調対象。
-    try sendHover(at: sameHits[0].rect, in: textView, window: window)
-    XCTAssertEqual(textView.harnessLayoutManager.hoveredLinkId, sameHits[0].payload.id)
-    XCTAssertNotEqual(textView.harnessLayoutManager.hoveredLinkId, sameHits[1].payload.id)
+    let chipHit = compositeHits[1]
+    let chipLeftPad = NSPoint(x: chipHit.rect.minX + 1.5, y: chipHit.rect.midY)
+    try sendHover(atLocalPoint: chipLeftPad, in: firstView, window: window)
+    XCTAssertTrue(NSCursor.current === NSCursor.pointingHand)
+    XCTAssertEqual(
+      firstView.harnessLayoutManager.hoveredLinkId, compositeHits[0].payload.id,
+      "リンク内コードチップのパディング帯でも同一 linkId 全体が強調される")
 
-    // 3. リンク外移動・右クリック・`/` 補完・ログ開閉・セッション／表示更新・非アクティブ化で即消去。
-    try assertStreamClearTriggers(
-      window: window, host: host, stream: stream, textView: textView,
-      linkRect: compositeHit.rect)
+    // 2. 同一 URL 隣接リンクの左→右切替・IDN 正規化 URL・別段落交差 mouseExited 保護・リンク外 iBeam 復帰。
+    try assertAdjacentNormalizedCrossParagraphAndExitToIBeam(
+      window: window, host: host, firstView: firstView, secondView: secondView, sameHits: sameHits)
   }
 
-  /// 実 `WindowController`・`GroupFacesView` 経路でパレット・タブ改名・エディター切替・`⌥` 透かし・
-  /// タブ切替・非表示・デタッチによる即消去および抑止中再出現拒否を守る。
-  func testWindowControllerAndGroupFacesClearHarnessLinkHover() throws {
-    let fx = try makeWindowControllerHarnessFixture()
-    let (window, wc, faces, host, textView) = (
-      fx.window, fx.controller, fx.faces, fx.host, fx.textView
-    )
+  /// ホバー中限定の動的監視（縦スクロール・表横スクロール・`.stream` アンカー下端追従 vs 上端移動クリア）・
+  /// `scrollWheel`・右クリック・実 `/` 補完表示・ログ開閉・セッション／表示更新・画面モード切替・
+  /// 非 key／非アクティブによる即消去を守る。
+  func testStreamDynamicObserversSlashPopupAndModelClearTriggers() throws {
+    let fx = try makeHostedHarnessStreamFixture()
+    let (window, host, stream, textView) = (fx.window, fx.host, fx.stream, fx.firstLinkView)
+    defer {
+      host.teardownLinkHover()
+      window.contentView = nil
+      stream.cancelBackgroundWork()
+    }
     let linkRect = try hitRect(for: "https://example.com/composite", in: textView).rect
 
-    // パレット表示中はクリア＆再出現拒否。
-    try sendHover(at: linkRect, in: textView, window: window)
-    XCTAssertNotNil(visibleHoverText(host))
-    wc.showWorkspacePalette()
-    XCTAssertNil(visibleHoverText(host), "前面パレットで即消去")
-    try sendHover(at: linkRect, in: textView, window: window)
-    XCTAssertNil(visibleHoverText(host), "前面パレット表示中は再出現を拒否")
-    wc.dismissPalette()
-
-    // タブ改名・エディター切替・⌥ 透かし・タブ切替で即消去。
-    try sendHover(at: linkRect, in: textView, window: window)
-    wc.beginTabRename()
-    XCTAssertNil(visibleHoverText(host), "タブ改名開始で即消去")
-    wc.endTabRename()
-
-    try sendHover(at: linkRect, in: textView, window: window)
-    faces.show(.editor, animated: false)
-    XCTAssertNil(visibleHoverText(host), "エディター切替で即消去")
-    faces.show(.tab, animated: false)
-
-    try sendHover(at: linkRect, in: textView, window: window)
-    faces.show(.peek, animated: false)
-    XCTAssertNil(visibleHoverText(host), "⌥ 透かしで即消去")
-    faces.show(.tab, animated: false)
-
-    try sendHover(at: linkRect, in: textView, window: window)
-    wc.select(0)
-    XCTAssertNil(visibleHoverText(host), "別タブ切替で即消去")
-    wc.select(1)
-
-    // デタッチでオーバーレイ破棄。
-    try sendHover(at: linkRect, in: textView, window: window)
-    XCTAssertNotNil(host.linkHover)
-    host.removeFromSuperview()
-    XCTAssertNil(host.linkHover, "デタッチで LinkHoverOverlay を破棄")
-  }
-
-  /// 実 `WindowController.updateState` の更新トースト表示中かつストリーム下端が
-  /// `UpdateToastView.linkHoverClearanceHeight` 未満のとき、トーストと重ならない配置へ退避する。
-  func testUpdateToastClearanceRetreatsHarnessLinkHover() throws {
-    let fx = try makeWindowControllerHarnessFixture()
-    let (wc, host, textView) = (fx.controller, fx.host, fx.textView)
-
-    wc.updateState.markReady(
-      UpdateState.ReadyInfo(
-        version: "0.28.0", notes: DesignSceneFixtures.updateSampleNotes, date: nil,
-        size: 13_000_000))
-    flush(fx.window)
-
-    // 1 行コンポーザー時のストリーム領域下端（窓座標 minY）が 116pt 未満であることを確認。
-    let viewportInWindow = host.convert(host.linkHoverViewportRect, to: nil)
-    XCTAssertLessThan(viewportInWindow.minY, UpdateToastView.linkHoverClearanceHeight)
-
-    let linkHit = try hitRect(for: "https://example.com/composite", in: textView)
-    let bottomLeftWindowPoint = host.convert(
-      NSPoint(x: host.linkHoverViewportRect.minX + 60, y: host.linkHoverViewportRect.minY + 12),
-      to: nil)
-    _ = host.linkHoverController.updateHover(
-      owner: textView, link: linkHit.payload, windowPoint: bottomLeftWindowPoint)
-    let overlay = try XCTUnwrap(host.linkHover)
-    XCTAssertEqual(
-      overlay.model.corner, .topLeft,
-      "下端帯重なり＋トースト表示中は右下トーストを避けて左上へ退避する")
+    try assertScrollRightClickAndRealSlashPopupClear(
+      window: window, host: host, stream: stream, textView: textView, linkRect: linkRect,
+      tableLinkView: fx.tableLinkView)
+    try assertModelTransitionsAnchorAndWindowStateClear(
+      window: window, host: host, stream: stream, textView: textView, linkRect: linkRect)
   }
 }
 
-// MARK: - Integration Helpers
+// MARK: - Stream Assertion Helpers
 
 extension HarnessLinkHoverTests {
-  private struct WindowControllerHarnessFixture {
-    let window: OrbeWindowFake
-    let controller: WindowController
-    let faces: GroupFacesView
-    let host: HarnessTabHostView
-    let textView: HarnessInlineLinkTextView
+  private func assertAdjacentNormalizedCrossParagraphAndExitToIBeam(
+    window: OrbeWindowFake,
+    host: HarnessTabHostView,
+    firstView: HarnessInlineLinkTextView,
+    secondView: HarnessInlineLinkTextView,
+    sameHits: [HarnessTextLayoutManager.LinkHitRect]
+  ) throws {
+    try sendHover(at: sameHits[0].rect, in: firstView, window: window)
+    XCTAssertEqual(firstView.harnessLayoutManager.hoveredLinkId, sameHits[0].payload.id)
+    try sendHover(at: sameHits[1].rect, in: firstView, window: window)
+    XCTAssertEqual(firstView.harnessLayoutManager.hoveredLinkId, sameHits[1].payload.id)
+
+    let normalized = "https://xn--r8jz45g.jp/%E3%83%86%E3%82%B9%E3%83%88"
+    let idnHit = try hitRect(for: normalized, in: firstView)
+    try sendHover(at: idnHit.rect, in: firstView, window: window)
+    XCTAssertEqual(visibleHoverText(host), normalized, "IDN と非 ASCII パスは正規化 URL を表示する")
+
+    let secondHit = try hitRect(for: "https://example.com/second", in: secondView)
+    try sendHover(at: secondHit.rect, in: secondView, window: window)
+    XCTAssertEqual(visibleHoverText(host), "https://example.com/second")
+    XCTAssertNil(firstView.harnessLayoutManager.hoveredLinkId, "旧段落の強調は即座に消える")
+    firstView.mouseExited(with: try makeEnterExitEvent(.mouseExited, in: window))
+    XCTAssertEqual(visibleHoverText(host), "https://example.com/second", "旧段落の遅延 exit で誤消去しない")
+    XCTAssertTrue(NSCursor.current === NSCursor.pointingHand)
+
+    let nonLinkLocal = NSPoint(
+      x: secondView.logicalBounds.minX + 2, y: secondView.logicalBounds.midY)
+    XCTAssertNil(secondView.linkHit(at: nonLinkLocal), "前提: 非リンク文字座標")
+    try sendHover(atLocalPoint: nonLinkLocal, in: secondView, window: window)
+    XCTAssertNil(visibleHoverText(host), "リンク外移動で即消去される")
+    XCTAssertNil(secondView.harnessLayoutManager.hoveredLinkId)
+    XCTAssertTrue(NSCursor.current === NSCursor.iBeam, "同一本文内のリンク外では I ビームへ戻る")
   }
 
-  private func makeWindowControllerHarnessFixture() throws -> WindowControllerHarnessFixture {
-    let dir = TestScratch.caseDir.path
-    AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
-    let state = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "main", rootPath: dir, activeTab: 0,
-          tabs: [TabState(cwd: dir, agent: nil, explicitTitle: nil)])
-      ])
-    try JSONEncoder().encode(state).write(to: workspacesFile())
-
-    let window = OrbeWindowFake()
-    window.setContentSize(NSSize(width: 920, height: 640))
-    let wc = WindowController(window: window)
-    holdUntilTestEnds(window)
-    addTeardownBlock {
-      MainActor.assumeIsolated {
-        wc.finalizeHarnessForTermination()
-        nextTurn()
-      }
+  // swiftlint:disable:next function_parameter_count
+  private func assertScrollRightClickAndRealSlashPopupClear(
+    window: OrbeWindowFake,
+    host: HarnessTabHostView,
+    stream: HarnessStreamModel,
+    textView: HarnessInlineLinkTextView,
+    linkRect: NSRect,
+    tableLinkView: HarnessInlineLinkTextView
+  ) throws {
+    let resetHover: () throws -> Void = {
+      try self.sendHover(at: linkRect, in: textView, window: window)
+      XCTAssertNotNil(self.visibleHoverText(host))
     }
-    window.isKey = true
 
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    harnessTab.harnessBody?.cancelResumeTask()
-    let body = try XCTUnwrap(harnessTab.harnessBody)
-    let host = body.hostView
-    let stream = try XCTUnwrap(host.streamModel)
-    let faces = harnessTab.group.view
-    installSampleMarkdownPreview(into: stream)
+    try resetHover()
+    let streamClip = try XCTUnwrap(enclosingClipViews(of: textView).first)
+    NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: streamClip)
+    XCTAssertNil(visibleHoverText(host), "ストリーム縦スクロール bounds 変化で即消去")
+
+    let tableHit = try hitRect(for: "https://example.com/table-link", in: tableLinkView)
+    try sendHover(at: tableHit.rect, in: tableLinkView, window: window)
+    XCTAssertEqual(visibleHoverText(host), "https://example.com/table-link")
+    let tableClip = try XCTUnwrap(enclosingClipViews(of: tableLinkView).first)
+    XCTAssertFalse(tableClip === streamClip, "前提: 表セルは内側の横スクロール NSClipView を持つ")
+    NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: tableClip)
+    XCTAssertNil(visibleHoverText(host), "表の横スクロール bounds 変化で即消去")
+
+    try resetHover()
+    let scrollCG = try XCTUnwrap(
+      CGEvent(
+        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -12, wheel2: 0,
+        wheel3: 0))
+    textView.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: scrollCG)))
+    XCTAssertNil(visibleHoverText(host), "scrollWheel で即消去")
+
+    try resetHover()
+    let winPoint = textView.convert(NSPoint(x: linkRect.midX, y: linkRect.midY), to: nil)
+    _ = textView.menu(for: try makeMouseEvent(.rightMouseDown, at: winPoint, in: window))
+    XCTAssertNil(visibleHoverText(host), "右クリックメニュー要求で即消去")
+
+    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
+    XCTAssertTrue(window.makeFirstResponder(composer))
+    stream.syncFirstResponder(composer)
+    try resetHover()
+    stream.composer.updateDraftFromUser("/mode")
     flush(window)
-
-    let textView = try XCTUnwrap(
-      findAll(HarnessInlineLinkTextView.self, in: host).first { $0.hasLinks })
-    return WindowControllerHarnessFixture(
-      window: window, controller: wc, faces: faces, host: host, textView: textView)
-  }
-
-  private struct HostedStreamFixture {
-    let window: OrbeWindowFake
-    let host: HarnessTabHostView
-    let body: HarnessTabBody
-    let stream: HarnessStreamModel
-    let textView: HarnessInlineLinkTextView
-  }
-
-  private func makeHostedHarnessStreamFixture() throws -> HostedStreamFixture {
-    let host = HarnessTabHostView()
-    let body = HarnessTabBody(
-      conversationId: UUID(), cwd: "/Users/demo/github/orbe", hostView: host, binding: .dormant)
-    let stream = HarnessStreamModel(
-      body: body, actions: .none, localization: LocalizationStore(language: .ja))
-    host.streamModel = stream
-    installSampleMarkdownPreview(into: stream)
-
-    let hosting = NSHostingView(
-      rootView: HarnessTabScreenView(model: stream)
-        .environment(\.chromeTranslucency, ChromeTranslucency())
-        .environment(\.localization, LocalizationStore(language: .ja))
-        .environment(\.chromeFontResolver, ChromeFontResolver())
-        .environment(\.harnessLinkHover, host.linkHoverController)
-    )
-    host.setContent(hosting)
-
-    let size = NSSize(width: 920, height: 640)
-    host.frame = NSRect(origin: .zero, size: size)
-    let window = holdUntilTestEnds(
-      OrbeWindowFake(
-        contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false))
-    window.isKey = true
-    window.contentView = host
+    XCTAssertTrue(host.linkHoverController.isSlashPopupVisible, "前提: 実 slashPopupLayer が可視を同期")
+    XCTAssertNil(visibleHoverText(host), "実 / 補完表示で即消去")
+    try sendHover(at: linkRect, in: textView, window: window)
+    XCTAssertNil(visibleHoverText(host), "/ 補完表示中は再出現を拒否")
+    stream.composer.updateDraftFromUser("")
     flush(window)
-
-    let textView = try XCTUnwrap(
-      findAll(HarnessInlineLinkTextView.self, in: host).first { $0.hasLinks })
-    return HostedStreamFixture(
-      window: window, host: host, body: body, stream: stream, textView: textView)
+    XCTAssertFalse(host.linkHoverController.isSlashPopupVisible)
   }
 
-  private func installSampleMarkdownPreview(into stream: HarnessStreamModel) {
-    let markdown = """
-      リンク複合テスト: [前 `code` 後](https://example.com/composite) \
-      [左](https://example.com/same)[右](https://example.com/same)
-      """
-    let entries: [HarnessEntry] = [
-      .delivered(items: [HarnessDeliveredItem(kind: .human, summary: "確認", shown: "確認")]),
-      .thought(text: "リンクの確認手順を整理しました"),
-      .message(text: markdown),
-    ]
-    let sessions = [
-      HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-7", state: .idle)
-    ]
-    stream.previewSource = HarnessStreamModel.PreviewSource(
-      screenMode: .stream(banner: nil),
-      cwd: "/Users/demo/github/orbe",
-      sessions: sessions,
-      entriesBySession: ["s1": entries],
-      pendingBySession: [:],
-      activeGroupsByParent: [:],
-      inquiries: [],
-      waitsBySession: [:],
-      previewNow: Date(timeIntervalSinceReferenceDate: 1_000)
-    )
-    stream.reloadAll()
-  }
-
-  private func assertStreamClearTriggers(
+  private func assertModelTransitionsAnchorAndWindowStateClear(
     window: OrbeWindowFake,
     host: HarnessTabHostView,
     stream: HarnessStreamModel,
@@ -255,85 +179,93 @@ extension HarnessLinkHoverTests {
       XCTAssertNotNil(self.visibleHoverText(host))
     }
 
-    // 1. 祖先 NSScrollView の bounds 変化で即クリア。
+    let workGroupId = try XCTUnwrap(
+      stream.displayedItems.compactMap { item -> String? in
+        if case .workGroup(let group) = item.kind { return group.id }
+        return nil
+      }.first)
     try resetHover()
-    let clipView = try XCTUnwrap(findEnclosingClipView(of: textView))
-    NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clipView)
-    XCTAssertNil(visibleHoverText(host), "祖先スクロール bounds 変化で即消去")
+    stream.toggleLogExpanded(workGroupId)
+    XCTAssertNil(visibleHoverText(host), "個別作業まとめ行開閉で即消去")
 
-    // 2. 右クリックコンテキストメニュー要求で即クリア。
-    try resetHover()
-    let winPoint = textView.convert(NSPoint(x: linkRect.midX, y: linkRect.midY), to: nil)
-    _ = textView.menu(for: try makeMouseEvent(.rightMouseDown, at: winPoint, in: window))
-    XCTAssertNil(visibleHoverText(host), "右クリックメニュー要求で即消去")
-
-    // 3. `/` 補完表示で即クリア＆表示中は再出現拒否。
-    try resetHover()
-    host.linkHoverController.setSlashPopupVisible(true)
-    XCTAssertNil(visibleHoverText(host), "/ 補完表示で即消去")
-    try sendHover(at: linkRect, in: textView, window: window)
-    XCTAssertNil(visibleHoverText(host), "/ 補完表示中は再出現を拒否")
-    host.linkHoverController.setSlashPopupVisible(false)
-
-    // 4. ログ展開・⌃O 全展開で即クリア。
     try resetHover()
     stream.toggleExpandAllLogs()
     XCTAssertNil(visibleHoverText(host), "⌃O 一括開閉で即消去")
 
-    // 5. ウィンドウ非 key・アプリ非アクティブ・ビュー非表示で即クリア。
     try resetHover()
+    stream.inspectSession("s2")
+    XCTAssertNil(visibleHoverText(host), "子セッション切替で即消去")
+    stream.inspectSession(nil)
+    flush(window)
+
+    let refreshedView = try XCTUnwrap(
+      findAll(HarnessInlineLinkTextView.self, in: host).first {
+        !allHitRects(for: "https://example.com/composite", in: $0).isEmpty
+      })
+    let refreshedRect = try hitRect(for: "https://example.com/composite", in: refreshedView).rect
+    try sendHover(at: refreshedRect, in: refreshedView, window: window)
+    XCTAssertNotNil(visibleHoverText(host))
+    installSampleMarkdownPreview(into: stream, extraNote: " 更新")
+    XCTAssertNil(visibleHoverText(host), "表示列差し替えで即消去")
+    flush(window)
+
+    try assertStreamAnchorResizeFollowAndTopShiftClear(window: window, host: host, stream: stream)
+
+    let liveView = try XCTUnwrap(
+      findAll(HarnessInlineLinkTextView.self, in: host).first {
+        !allHitRects(for: "https://example.com/composite", in: $0).isEmpty
+      })
+    let liveRect = try hitRect(for: "https://example.com/composite", in: liveView).rect
+    try sendHover(at: liveRect, in: liveView, window: window)
     window.isKey = false
     XCTAssertNil(visibleHoverText(host), "windowDidResignKey で即消去")
     window.isKey = true
 
-    try resetHover()
-    NotificationCenter.default.post(
-      name: NSApplication.didResignActiveNotification, object: NSApp)
+    try sendHover(at: liveRect, in: liveView, window: window)
+    NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
     XCTAssertNil(visibleHoverText(host), "appDidResignActive で即消去")
 
-    try resetHover()
-    host.isHidden = true
-    XCTAssertNil(visibleHoverText(host), "host 非表示で即消去")
-    host.isHidden = false
+    try sendHover(at: liveRect, in: liveView, window: window)
+    installSampleMarkdownPreview(into: stream, screenMode: .draft(banner: nil))
+    XCTAssertNil(visibleHoverText(host), "ドラフト画面モード切替で即消去")
   }
 
-  private func hitRect(for url: String, in textView: HarnessInlineLinkTextView) throws
-    -> HarnessTextLayoutManager.LinkHitRect
-  {
-    try XCTUnwrap(allHitRects(for: url, in: textView).first)
-  }
-
-  private func allHitRects(for url: String, in textView: HarnessInlineLinkTextView)
-    -> [HarnessTextLayoutManager.LinkHitRect]
-  {
-    guard let container = textView.textContainer else { return [] }
-    return textView.harnessLayoutManager
-      .linkHitRects(in: container, origin: textView.textContainerOrigin)
-      .filter { $0.payload.url.absoluteString == url }
-  }
-
-  private func sendHover(
-    at rect: NSRect, in textView: HarnessInlineLinkTextView, window: OrbeWindowFake
+  private func assertStreamAnchorResizeFollowAndTopShiftClear(
+    window: OrbeWindowFake,
+    host: HarnessTabHostView,
+    stream: HarnessStreamModel
   ) throws {
-    let winPoint = textView.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
-    window.pointer = winPoint
-    textView.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: winPoint, in: window))
-  }
+    let view = try XCTUnwrap(
+      findAll(HarnessInlineLinkTextView.self, in: host).first {
+        !allHitRects(for: "https://example.com/composite", in: $0).isEmpty
+      })
+    let rect = try hitRect(for: "https://example.com/composite", in: view).rect
+    try sendHover(at: rect, in: view, window: window)
+    let anchor = try XCTUnwrap(stream.focusCoordinator.anchorView(for: .stream))
+    let originalFrame = anchor.frame
+    defer { anchor.frame = originalFrame }
+    let initialTop = anchor.convert(anchor.bounds, to: nil).maxY
 
-  private func visibleHoverText(_ host: HarnessTabHostView) -> String? {
-    guard let overlay = host.linkHover, !overlay.isHidden, let display = overlay.model.display
-    else { return nil }
-    return display.runs.map(\.text).joined()
-  }
+    let isSuperFlipped = anchor.superview?.isFlipped ?? false
+    let shrunkBottom = NSRect(
+      x: originalFrame.minX,
+      y: isSuperFlipped ? originalFrame.minY : originalFrame.minY + 32,
+      width: originalFrame.width,
+      height: originalFrame.height - 32
+    )
+    anchor.frame = shrunkBottom
+    XCTAssertEqual(anchor.convert(anchor.bounds, to: nil).maxY, initialTop, accuracy: 0.5)
+    XCTAssertNotNil(visibleHoverText(host), "下端のみ変化時はリンク一致ならホバー継続")
+    XCTAssertEqual(host.linkHover?.frame, host.linkHoverViewportRect, "オーバーレイ枠が新下端へ追従")
 
-  private func findEnclosingClipView(of view: NSView) -> NSClipView? {
-    var current = view.superview
-    while let node = current {
-      if let scroll = node as? NSScrollView {
-        return scroll.contentView
-      }
-      current = node.superview
-    }
-    return nil
+    let shiftedTop = NSRect(
+      x: originalFrame.minX,
+      y: isSuperFlipped ? originalFrame.minY + 28 : originalFrame.minY,
+      width: originalFrame.width,
+      height: originalFrame.height - 28
+    )
+    anchor.frame = shiftedTop
+    XCTAssertLessThan(anchor.convert(anchor.bounds, to: nil).maxY, initialTop - 10)
+    XCTAssertNil(visibleHoverText(host), "アンカー上端移動で即消去される")
   }
 }

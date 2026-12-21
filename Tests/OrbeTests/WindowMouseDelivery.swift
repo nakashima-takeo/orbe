@@ -21,6 +21,7 @@ extension OrbeTestCase {
   /// テストが押して離すを `NSApp.sendEvent` で送るのは、この関数だけにする（`.swiftlint.yml` の `test_mouse_delivery`）。
   func deliverClick(
     at location: NSPoint, in window: NSWindow, clickCount: Int = 1,
+    modifierFlags: NSEvent.ModifierFlags = [],
     file: StaticString = #filePath, line: UInt = #line
   ) {
     guard window.isVisible else {
@@ -30,7 +31,7 @@ extension OrbeTestCase {
     let eventNumber = MouseEventNumber.next()
     let make = { (type: NSEvent.EventType) in
       NSEvent.mouseEvent(
-        with: type, location: location, modifierFlags: [],
+        with: type, location: location, modifierFlags: modifierFlags,
         timestamp: now, windowNumber: window.windowNumber,
         context: nil, eventNumber: eventNumber, clickCount: clickCount,
         pressure: type == .leftMouseDown ? 1 : 0)!
