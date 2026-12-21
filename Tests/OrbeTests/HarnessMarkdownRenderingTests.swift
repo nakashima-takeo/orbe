@@ -181,9 +181,12 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     let registry = LanguageRegistry(queriesRoot: Self.buildQueriesRoot)
     let realSpans = registry.highlightSync(code: code, language: "swift")
     let colored = HarnessMarkdownCodeBlockView.attributedCode(code, spans: realSpans)
-    let funcRange = try XCTUnwrap(colored.range(of: "func"))
-    let expectedKeyword = Color(nsColor: try XCTUnwrap(Theme.Color.syntaxRoleColors[.keyword]))
-    XCTAssertEqual(colored[funcRange].foregroundColor, expectedKeyword)
+    let funcRange = (code as NSString).range(of: "func")
+    XCTAssertNotEqual(funcRange.location, NSNotFound)
+    let expectedKeyword = try XCTUnwrap(Theme.Color.syntaxRoleColors[.keyword])
+    XCTAssertEqual(
+      colored.attribute(.foregroundColor, at: funcRange.location, effectiveRange: nil) as? NSColor,
+      expectedKeyword)
 
     let hostileSpans = [
       HighlightSpan(range: NSRange(location: 0, length: 3), role: .keyword),
@@ -192,9 +195,11 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
       HighlightSpan(range: NSRange(location: 0, length: 999), role: .type),  // 範囲超過
     ]
     let safe = HarnessMarkdownCodeBlockView.attributedCode(code, spans: hostileSpans)
-    XCTAssertEqual(String(safe.characters), code)
-    let letRange = try XCTUnwrap(safe.range(of: "let"))
-    XCTAssertEqual(safe[letRange].foregroundColor, expectedKeyword)
+    XCTAssertEqual(safe.string, code)
+    let letRange = (code as NSString).range(of: "let")
+    XCTAssertEqual(
+      safe.attribute(.foregroundColor, at: letRange.location, effectiveRange: nil) as? NSColor,
+      expectedKeyword)
   }
 
   /// インラインコードの 6 隣接パターン・改行境界・全角空白・リンク内コードで、不可視文字非混入・
