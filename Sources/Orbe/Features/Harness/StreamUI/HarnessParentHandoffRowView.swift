@@ -52,6 +52,8 @@ struct HarnessParentHandoffRowView: View {
             )
             .font(Font.theme.harnessHandoffLabel)
             .foregroundStyle(Color.theme.harnessTextSubtle)
+            .lineLimit(1)
+            .truncationMode(.tail)
           }
           MarkGlyph(
             kind: isExpanded ? .chevronDown : .chevronRight,

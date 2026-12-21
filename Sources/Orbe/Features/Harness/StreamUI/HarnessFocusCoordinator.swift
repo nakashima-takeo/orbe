@@ -98,7 +98,7 @@ final class HarnessFocusCoordinator {
   @ObservationIgnored var onActiveFocusChange: ((ActiveFocus, ActiveFocus) -> Void)?
   @ObservationIgnored var allowsActiveFocus: () -> Bool = { true }
   @ObservationIgnored var prefersOtherInput = false
-  /// 未マウントの入力欄（外部挿入・問い合わせ解消直後）へ、マウント時に着地させる要求。
+  /// 未マウントの入力欄（問い合わせ解消直後）へ、マウント時に着地させる要求。
   @ObservationIgnored private(set) var pendingComposerFocus = false
   /// 問い合わせ 0→1 到着時の未確定な自動着地要求（着地直前の第 2 ガードを通過して初めて確定する）。
   @ObservationIgnored private(set) var pendingAutoDockLanding = false

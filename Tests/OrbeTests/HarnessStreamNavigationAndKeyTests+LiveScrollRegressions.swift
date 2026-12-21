@@ -124,22 +124,18 @@ extension HarnessStreamNavigationAndKeyTests {
 
     tracker.lastJumpedTurnIndex = 0
     sendTrackpadScroll(to: scrollView, dy: 60, phase: .began)
-    window.contentView?.layoutSubtreeIfNeeded()
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return tracker.lastJumpedTurnIndex == nil
-      },
-      timeout: Support.timeout, "保留中の手動スクロール開始（.interacting）で onUserScrollStart が呼ばれる")
+    flushSyncLayout(window)
+    XCTAssertNil(
+      tracker.lastJumpedTurnIndex,
+      "保留中の手動スクロール開始（.interacting）で RunLoop を回さず同期に onUserScrollStart が呼ばれる")
+    XCTAssertEqual(tracker.isNearBottom, false, "保留中の手動スクロール開始で isNearBottom が即座に同期する")
+    XCTAssertTrue(model.showsComposerLiveStatus)
     sendTrackpadScroll(to: scrollView, dy: 60, phase: .changed)
     window.contentView?.layoutSubtreeIfNeeded()
     sendTrackpadScroll(to: scrollView, dy: 0, phase: .ended)
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return tracker.isNearBottom == false && model.showsComposerLiveStatus
-      },
-      timeout: Support.timeout, "保留中の手動スクロール開始・終了で isNearBottom と離脱表示が同期する")
+    flushSyncLayout(window)
+    XCTAssertEqual(tracker.isNearBottom, false, "保留中の手動スクロール終了後も isNearBottom と離脱表示が同期する")
+    XCTAssertTrue(model.showsComposerLiveStatus)
     XCTAssertFalse(tracker.isPinnedToBottom)
   }
 
@@ -176,11 +172,8 @@ extension HarnessStreamNavigationAndKeyTests {
   /// 最下部ピン状態から非アニメーション下端追従の保留窓へ入り、同一ターン内で非下端ジオメトリ変化を
   /// 抑止させた状態（実位置は下端外・SwiftUI 前回値は false・モデル `isNearBottom` は true）を作る。
   private func enterSuppressedOffBottomStateDuringBottomFollow(
-    model: HarnessStreamModel,
-    session: HarnessStreamSessionSummary,
-    baseEntries: [HarnessEntry],
-    scrollView: NSScrollView,
-    window: NSWindow
+    model: HarnessStreamModel, session: HarnessStreamSessionSummary, baseEntries: [HarnessEntry],
+    scrollView: NSScrollView, window: NSWindow
   ) throws {
     let tracker = model.scrollTracker(for: "s1")
     model.updateBottomPin(true, in: "s1")
@@ -198,10 +191,7 @@ extension HarnessStreamNavigationAndKeyTests {
 
     model.requestScroll(
       to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
-    CATransaction.flush()
-    window.contentView?.needsLayout = true
-    window.contentView?.layoutSubtreeIfNeeded()
-    CATransaction.flush()
+    flushSyncLayout(window)
     XCTAssertNil(
       model.sessionStates["s1"]?.scrollRequest, "前提: 非アニメーション下端追従要求が消費されて保留窓へ入る")
     let grown =
@@ -216,6 +206,14 @@ extension HarnessStreamNavigationAndKeyTests {
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertFalse(isAtBottom(scrollView), "前提: 保留窓中の伸長で実スクロール位置が下端外へ出ている")
     XCTAssertEqual(tracker.isNearBottom, true, "前提: 保留抑止によりモデル側の isNearBottom は true のまま")
+  }
+
+  /// RunLoop を回さずに SwiftUI のトランザクションとレイアウトを同期反映する。
+  private func flushSyncLayout(_ window: NSWindow) {
+    CATransaction.flush()
+    window.contentView?.needsLayout = true
+    window.contentView?.layoutSubtreeIfNeeded()
+    CATransaction.flush()
   }
 
   private func assertSessionSwitchOffBottomUnpinsAndBlocksFollow() throws {

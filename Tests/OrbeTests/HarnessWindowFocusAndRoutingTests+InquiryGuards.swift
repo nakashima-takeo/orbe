@@ -7,7 +7,7 @@ import XCTest
 @testable import Orbe
 
 /// SwiftUI `.textSelection(.enabled)`（`NSTextView` 非準拠の `NSView`）に相当する公開 `NSAccessibility`
-/// 選択判定・0→1 遅延着地の第 2 ガード中止（待機中のテキスト選択開始・外部挿入）・および確認カード側
+/// 選択判定・0→1 遅延着地の第 2 ガード中止（待機中のテキスト選択開始・問い合わせ解消）・および確認カード側
 /// ボタン操作（許可クリック・質問主ボタン・`JSON` トグル・自動許可・発生元遷移）での空・非変換最小入力欄の
 /// 同期退避折りたたみを守る。
 extension HarnessWindowFocusAndRoutingTests {

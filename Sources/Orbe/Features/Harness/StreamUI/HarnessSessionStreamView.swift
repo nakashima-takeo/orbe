@@ -214,7 +214,9 @@ private struct HarnessSessionScrollContentView: View {
   }
 
   private func handleLayoutSettleRequest(_ request: HarnessLayoutSettleRequest?) {
-    guard let request else { return }
+    guard let request,
+      liveStream.sessionStates[data.sessionId]?.layoutSettleRequest?.serial == request.serial
+    else { return }
     if request.kind == .expand {
       bottomReach.cancelFollowWait()
     }
