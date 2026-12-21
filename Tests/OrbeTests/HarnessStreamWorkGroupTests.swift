@@ -163,14 +163,56 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     let group = try unwrapWorkGroup(mergedWork[1])
     XCTAssertEqual(group.workStepCount, 10)
     XCTAssertEqual(group.delegatedRoles, ["plan", "reviewer"], "重複排除・初出順でロール名を併記する")
+  }
 
-    let laterConnect = mapCommitted([
+  /// 子・孫セッションの再開接続（`resumed: true`）は非表示かつ作業グループを分断しない一方、
+  /// 親セッションの再開接続と、親・子とも 2 回目以降の非再開接続は構造ログとして露出し作業区間を分断する。
+  func testConnectedTransparencyDiffersBetweenChildResumedAndRootOrLaterFresh() throws {
+    let resumedBetweenTools: [HarnessEntry] = [
+      .connected(connected(resumed: false)),
+      .tool(tool("a", kind: "read", output: "x")),
+      .connected(connected(resumed: true)),
+      .tool(tool("b", kind: "read", output: "y")),
+    ]
+
+    // 1. 子・孫の再開接続は透過（ログ非表示・作業グループ非分断）。
+    let childResumed = mapCommitted(resumedBetweenTools, isRoot: false)
+    XCTAssertEqual(childResumed.map(\.id), ["wg-1"], "子の再開接続はログを出さず前後の作業を 1 グループに保つ")
+    XCTAssertTrue(childResumed.standaloneLogs.isEmpty)
+    XCTAssertEqual(childResumed.workGroups.first?.workStepCount, 2)
+
+    // 2. 対照: 親の再開接続は構造ログとして露出し作業グループを分断する。
+    let rootResumed = mapCommitted(resumedBetweenTools, isRoot: true)
+    XCTAssertEqual(rootResumed.map(\.id), ["wg-1", "c-2", "wg-3"], "親の再開接続は構造行として区間を分断する")
+    XCTAssertEqual(rootResumed.standaloneLogs.first?.note, .key(.harnessLogNoteReconnected))
+
+    // 3. 対照: 2 回目以降の非再開接続は親・子いずれでも構造ログとして露出し作業グループを分断する。
+    let laterFreshEntries: [HarnessEntry] = [
       .connected(connected(resumed: false)),
       .tool(tool("a", kind: "read", output: "x")),
       .connected(connected(resumed: false)),
       .tool(tool("b", kind: "read", output: "y")),
-    ])
-    XCTAssertEqual(laterConnect.workGroups.map(\.id), ["wg-1", "wg-3"], "2 回目以降の接続は分断する")
+    ]
+    for isRoot in [true, false] {
+      let laterFresh = mapCommitted(laterFreshEntries, isRoot: isRoot)
+      XCTAssertEqual(
+        laterFresh.map(\.id), ["wg-1", "c-2", "wg-3"],
+        "2 回目の非再開接続は isRoot=\(isRoot) でも構造行として区間を分断する")
+      XCTAssertEqual(laterFresh.standaloneLogs.first?.note, .key(.harnessLogNoteConnected))
+    }
+
+    // 4. 子で初回が再開接続、2 回目が非再開接続の順でも、初回は透過・2 回目は露出分断する。
+    let childResumedThenFresh = mapCommitted(
+      [
+        .connected(connected(resumed: true)),
+        .tool(tool("a", kind: "read", output: "x")),
+        .connected(connected(resumed: false)),
+        .tool(tool("b", kind: "read", output: "y")),
+      ], isRoot: false)
+    XCTAssertEqual(
+      childResumedThenFresh.map(\.id), ["wg-1", "c-2", "wg-3"],
+      "初回が再開接続でも 2 回目の非再開接続は透過にせず分断する")
+    XCTAssertEqual(childResumedThenFresh.standaloneLogs.first?.note, .key(.harnessLogNoteConnected))
   }
 
   /// 単一 `.delivered` バッチ内で作業ステップと構造行（`.childFailed`）が混在して分断しても、
@@ -222,9 +264,9 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
 }
 
 extension HarnessStreamWorkGroupTests {
-  func context() -> HarnessStreamEntryMapper.Context {
+  func context(isRoot: Bool = true) -> HarnessStreamEntryMapper.Context {
     HarnessStreamEntryMapper.Context(
-      isRootSession: true,
+      isRootSession: isRoot,
       sessionsById: [
         "s1": HarnessStreamSessionSummary(
           id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
@@ -242,8 +284,8 @@ extension HarnessStreamWorkGroupTests {
     )
   }
 
-  func mapCommitted(_ entries: [HarnessEntry]) -> [HarnessStreamItem] {
-    HarnessStreamEntryMapper.mapCommitted(entries, context: context()).items
+  func mapCommitted(_ entries: [HarnessEntry], isRoot: Bool = true) -> [HarnessStreamItem] {
+    HarnessStreamEntryMapper.mapCommitted(entries, context: context(isRoot: isRoot)).items
   }
 
   func mapPending(

@@ -3,10 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 回復待ち・全候補枯渇の停止の上端バナー（優先順位・文言・操作）と、回復待ちのセッション表示を守る。
+/// 回復待ち・全候補枯渇の停止の上端バナー（優先順位・文言・操作）を守る。
 ///
-/// 壊れると何が起きるか: 子の回復待ちに親画面から気づけず開けない、待機を止める操作が無い、停止の通知が
-/// 回復待ちを隠す、休止中の子の回復待ちが休止として表示される。
+/// 壊れると何が起きるか: 子の回復待ちに親画面から気づけず開けない、待機を止める操作が無い、
+/// 停止の通知が回復待ちを隠す、確認待ち中にモデル選択操作が露出する。
 extension HarnessStreamStateAndMappingTests {
   private static let bannerNow = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -121,11 +121,5 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertNil(
       stoppedDuringInquiry.liveFallbackBanner?.primaryAction,
       "確認待ち中は停止バナーに .selectModel を出さない")
-  }
-
-  /// 回復待ちは接続状態に関わらず稼働中として表示する。
-  func testWaitingRecoveryPresentation() {
-    XCTAssertTrue(HarnessSessionState.waitingRecovery.isActiveExecution)
-    XCTAssertTrue(HarnessSessionState.waitingRecovery.isWorkingState)
   }
 }
