@@ -184,6 +184,18 @@ final class SurfaceLinkHoverEngineTests: EngineTestCase {
       host.latestHoveredLink, fx.overviewURL,
       "同一矩形のまま linkPreview のみ変わった描き直しでもホバー URL が更新される")
 
+    // PR 概要のリンク押下中はホバーを維持し、⌃ クリック押下では即消去する（isStackLinkPress）。
+    view.mouseDown(
+      with: try makeMouseEvent(.leftMouseDown, at: overviewLinkWin, flags: [], in: window))
+    XCTAssertEqual(host.latestHoveredLink, fx.overviewURL, "PR 概要のリンク押下中はホバーを維持する")
+    view.mouseUp(
+      with: try makeMouseEvent(.leftMouseUp, at: overviewLinkWin, flags: [], in: window))
+    view.mouseDown(
+      with: try makeMouseEvent(.leftMouseDown, at: overviewLinkWin, flags: [.control], in: window))
+    XCTAssertNil(host.latestHoveredLink, "PR 概要の ⌃ クリック押下では即消去する")
+    view.mouseUp(
+      with: try makeMouseEvent(.leftMouseUp, at: overviewLinkWin, flags: [.control], in: window))
+
     // 2. linkPreview == nil の UI ボタン上ではプレビューを出さない。
     let uiButtonWin = view.convert(CGPoint(x: 180, y: 20), to: nil)
     window.pointer = uiButtonWin
