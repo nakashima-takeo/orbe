@@ -68,9 +68,9 @@ updated: 2026-12-21
 
 ## ⌘ ホバー時の URL プレビュー
 
-端末上のリンクへ `⌘` キーを押しながらポインタを載せると、libghostty が `MOUSE_OVER_LINK` アクションで通知する遷移先文字列を、端末・ハーネス・エディターの 3 面で共有する浮遊フロストガラス・チップへ即時表示する。正規表現で検出したリンク・OSC 8 ハイパーリンクの双方が対象で、開く前に真の遷移先と危険文字の有無を確かめられるようにする。通知の送出可否は libghostty の `link-previews` 設定（既定 `true`、`~/.config/ghostty` のユーザー設定を尊重）に従う。
+端末上のリンクへ `⌘` キーを押しながらポインタを載せると、libghostty が `MOUSE_OVER_LINK` アクションで通知する遷移先文字列を、端末・エディター共通の浮遊フロストガラス・チップへ即時表示する。正規表現で検出したリンク・OSC 8 ハイパーリンクの双方が対象で、開く前に真の遷移先と危険文字の有無を確かめられるようにする。通知の送出可否は libghostty の `link-previews` 設定（既定 `true`、`~/.config/ghostty` のユーザー設定を尊重）に従う。
 
-以下に示す表示形式・構造保護の中央省略・退避・非対話の規則は、ハーネス面（→ [agent/harness-stream](../agent/harness-stream.md#履歴進行中出力の表示とログ開閉)）およびエディター面（→ [editor/code](../editor/code.md#行の装備)・[editor/pull-request-comments](../editor/pull-request-comments.md#スレッドの姿と操作)・[editor/pull-request-overview](../editor/pull-request-overview.md#概要の区画)）のリンクホバープレビューと共通である。
+以下に示す表示形式・構造保護の中央省略・退避・非対話の規則は、エディター面（→ [editor/code](../editor/code.md#行の装備)・[editor/pull-request-comments](../editor/pull-request-comments.md#スレッドの姿と操作)・[editor/pull-request-overview](../editor/pull-request-overview.md#概要の区画)）のリンクホバープレビューと共通である。
 
 - **表示文字列の扱い（端末固有）**: `MOUSE_OVER_LINK` はリンクの由来（正規表現か OSC 8 か）を伝えない。正規表現で検出された裸のファイルパスも `file://` への書き換えやファイル I/O を行わず、通知された生文字列のまま表示する（不正な OSC 8 相対リンクとの混同を防ぎ、ホバー中の I/O 負荷をゼロに保つため）。
 - **2 トーン強調**:
