@@ -122,8 +122,17 @@ extension HarnessStreamNavigationAndKeyTests {
       model: model, session: working, baseEntries: baseEntries, scrollView: scrollView,
       window: window)
 
+    tracker.lastJumpedTurnIndex = 0
     sendTrackpadScroll(to: scrollView, dy: 60, phase: .began)
+    window.contentView?.layoutSubtreeIfNeeded()
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return tracker.lastJumpedTurnIndex == nil
+      },
+      timeout: Support.timeout, "保留中の手動スクロール開始（.interacting）で onUserScrollStart が呼ばれる")
     sendTrackpadScroll(to: scrollView, dy: 60, phase: .changed)
+    window.contentView?.layoutSubtreeIfNeeded()
     sendTrackpadScroll(to: scrollView, dy: 0, phase: .ended)
     pumpMain(
       until: {
@@ -189,7 +198,12 @@ extension HarnessStreamNavigationAndKeyTests {
 
     model.requestScroll(
       to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
+    CATransaction.flush()
+    window.contentView?.needsLayout = true
     window.contentView?.layoutSubtreeIfNeeded()
+    CATransaction.flush()
+    XCTAssertNil(
+      model.sessionStates["s1"]?.scrollRequest, "前提: 非アニメーション下端追従要求が消費されて保留窓へ入る")
     let grown =
       baseEntries + (0..<24).map { HarnessEntry.message(text: "追記 \($0): 保留窓中に高さを大きく伸長する本文") }
     model.previewSource = HarnessStreamModel.PreviewSource(
@@ -198,6 +212,7 @@ extension HarnessStreamNavigationAndKeyTests {
       activeGroupsByParent: [:], inquiries: [], waitsBySession: [:],
       previewNow: Date(timeIntervalSince1970: 1_700_000_042))
     model.rebuildCommittedForDisplayedSession()
+    window.contentView?.needsLayout = true
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertFalse(isAtBottom(scrollView), "前提: 保留窓中の伸長で実スクロール位置が下端外へ出ている")
     XCTAssertEqual(tracker.isNearBottom, true, "前提: 保留抑止によりモデル側の isNearBottom は true のまま")
@@ -236,16 +251,12 @@ extension HarnessStreamNavigationAndKeyTests {
 
   private func assertShortLogExpandKeepsBottomPin() throws {
     let working = liveScrollSummary(state: .working)
+    let shortTool = HarnessToolEntry(
+      id: "t-short", title: "ok", kind: "execute", status: .completed, content: [],
+      output: "one-line")
     let shortModel = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [working],
-      entriesBySession: [
-        "s1": [
-          .tool(
-            HarnessToolEntry(
-              id: "t-short", title: "ok", kind: "execute", status: .completed, content: [],
-              output: "one-line"))
-        ]
-      ],
+      entriesBySession: ["s1": [.tool(shortTool)]],
       previewNow: Date(timeIntervalSince1970: 1_700_000_042))
     let (shortWindow, _) = try mountStreamScrollWindow(model: shortModel)
     defer { shortWindow.contentView = nil }
@@ -271,17 +282,12 @@ extension HarnessStreamNavigationAndKeyTests {
   private func assertExpandAllLogsUnpinsAndBlocksFollow() throws {
     let working = liveScrollSummary(state: .working)
     let longOutput = (0..<24).map { "all-line-\($0)" }.joined(separator: "\n")
+    let allTool = HarnessToolEntry(
+      id: "t-all", title: "all.log", kind: "execute", status: .completed, content: [],
+      output: longOutput)
     let longModel = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [working],
-      entriesBySession: [
-        "s1": makeScrollBoundaryEntries(messageCount: 14)
-          + [
-            .tool(
-              HarnessToolEntry(
-                id: "t-all", title: "all.log", kind: "execute", status: .completed, content: [],
-                output: longOutput))
-          ]
-      ],
+      entriesBySession: ["s1": makeScrollBoundaryEntries(messageCount: 14) + [.tool(allTool)]],
       previewNow: Date(timeIntervalSince1970: 1_700_000_042))
     let (longWindow, longScroll) = try mountStreamScrollWindow(model: longModel)
     defer { longWindow.contentView = nil }

@@ -118,7 +118,7 @@ private struct HarnessSessionScrollContentView: View {
     let wasUser = oldPhase == .interacting || oldPhase == .decelerating
     bottomReach.isUserScrolling = isUser
     let atBottom = Self.isAtBottom(geometry)
-    if newPhase == .interacting {
+    if newPhase == .interacting || (isUser && !wasUser) {
       bottomReach.cancelFollowWait()
       bottomReach.cancelLayoutSettleWait()
       bottomReach.latest = atBottom
@@ -154,9 +154,9 @@ private struct HarnessSessionScrollContentView: View {
       bottomReach.settleGeneration &+= 1
       data.onNearBottomChange(true)
     } else {
+      let pending = liveStream.sessionStates[data.sessionId]?.scrollRequest
       let hasPendingNonAnimatedBottomRequest =
-        data.scrollRequest?.targetId == HarnessSessionStreamView.bottomAnchorId
-        && data.scrollRequest?.animated == false
+        pending?.targetId == HarnessSessionStreamView.bottomAnchorId && pending?.animated == false
       if bottomReach.isUserScrolling
         || (!bottomReach.isSuppressingUnpinReport && !hasPendingNonAnimatedBottomRequest)
       {
@@ -169,9 +169,11 @@ private struct HarnessSessionScrollContentView: View {
   }
 
   private func handleScrollRequest(_ request: HarnessScrollRequest?, proxy: ScrollViewProxy) {
-    guard let request else { return }
+    guard let request,
+      liveStream.sessionStates[data.sessionId]?.scrollRequest?.serial == request.serial
+    else { return }
     if request.targetId == HarnessSessionStreamView.bottomAnchorId, !request.animated {
-      followBottomAnchor(proxy)
+      if !bottomReach.isUserScrolling { followBottomAnchor(proxy) }
     } else {
       let wasSuppressing = bottomReach.isSuppressingUnpinReport
       bottomReach.cancelFollowWait()
@@ -324,11 +326,8 @@ extension HarnessSessionScrollContentView {
       )
     case .workGroup(let group):
       HarnessWorkGroupRowView(
-        group: group,
-        isLogExpanded: data.isLogExpanded,
-        onToggle: data.onToggleLog,
-        onOpenSession: data.onOpenSession
-      )
+        group: group, isLogExpanded: data.isLogExpanded,
+        onToggle: data.onToggleLog, onOpenSession: data.onOpenSession)
     }
   }
 
