@@ -240,6 +240,39 @@ final class HarnessPopoverContractTests: OrbeTestCase {
       Key.keyEquivalent(for: try event(",", .command)), "仮想キー 46 が別の文字になる配列（AZERTY の `,`）では扱わない")
   }
 
+  /// モデルポップオーバー専用のキー分類は `⌘M` を閉鎖、`⌘R`（文字または空文字の物理キー 15）を候補取得へ割り当て、
+  /// 余分な修飾・別文字写像を拒否する。通常画面の `HarnessStreamKeyAction` は `⌘R` を拾わない。
+  func testModelPopoverKeyActionHandlesCommandMAndCommandRWithoutLeakingToStream() throws {
+    func event(_ chars: String, _ flags: NSEvent.ModifierFlags, keyCode: UInt16 = 15) throws
+      -> NSEvent
+    {
+      try XCTUnwrap(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+          context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false,
+          keyCode: keyCode))
+    }
+    typealias PopoverKey = HarnessModelPopoverKeyAction
+    XCTAssertEqual(PopoverKey.action(for: try event("m", .command, keyCode: 46)), .dismiss)
+    XCTAssertEqual(PopoverKey.action(for: try event("M", .command, keyCode: 46)), .dismiss)
+    XCTAssertEqual(PopoverKey.action(for: try event("", .command, keyCode: 46)), .dismiss)
+    XCTAssertEqual(PopoverKey.action(for: try event("r", .command)), .fetchModels)
+    XCTAssertEqual(PopoverKey.action(for: try event("R", .command)), .fetchModels)
+    XCTAssertEqual(PopoverKey.action(for: try event("", .command)), .fetchModels)
+
+    XCTAssertNil(PopoverKey.action(for: try event("r", [])))
+    XCTAssertNil(PopoverKey.action(for: try event("r", [.command, .shift])))
+    XCTAssertNil(PopoverKey.action(for: try event("r", [.command, .option])))
+    XCTAssertNil(PopoverKey.action(for: try event("r", [.command, .control])))
+    XCTAssertNil(
+      PopoverKey.action(for: try event("p", .command)), "物理キー 15 が別文字に写像される配列では扱わない")
+    XCTAssertNil(PopoverKey.action(for: try event("k", .command, keyCode: 40)))
+
+    XCTAssertNil(HarnessStreamKeyAction.keyEquivalent(for: try event("r", .command)))
+    XCTAssertNil(HarnessStreamKeyAction.keyEquivalent(for: try event("R", .command)))
+    XCTAssertNil(HarnessStreamKeyAction.keyEquivalent(for: try event("", .command)))
+  }
+
   /// 親ハンドオフは境界線 1 行へ投影し、旧・新の `<model> (<cli>)`、要約の件数、開ける子だけを示す。
   /// 展開状態は個別クリックと `⌃O` の全展開の双方で切り替わる。
   func testParentHandoffDividerProjectionAndExpansion() throws {

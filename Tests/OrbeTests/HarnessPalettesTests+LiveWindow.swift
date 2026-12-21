@@ -129,4 +129,80 @@ extension HarnessPalettesTests {
     XCTAssertTrue(wc.handleOverlayKey(commandM))
     XCTAssertEqual(wc.model.overlay, .none)
   }
+
+  /// モデルポップオーバーの `⌘R` は、非表示・別オーバーレイ・検索欄の IME 変換中は素通しし、
+  /// 非変換時のみ候補取得を起動する。リピートと対象 0 件時は実行せずイベントだけを消費して背面へ漏らさない。
+  func testCommandRFetchesInModelPopoverRespectsIMEAndRepeatAndConsumesNoOp() throws {
+    let probeProvider = StubHarnessModelProbeProvider()
+    let gate = AsyncGate()
+    probeProvider.gates.set([gate])
+    HarnessModelProbeProviderFactory.makeOverride = { probeProvider }
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandCodex] =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
+    SettingsPersistence.saveGlobal(global)
+
+    let env = try makeLivePaletteWindow("ws-cmd-r")
+    let (wc, window) = (env.wc, env.window)
+    defer {
+      gate.release()
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    let commandR = try makeCommandREvent(isRepeat: false)
+    let commandRRepeat = try makeCommandREvent(isRepeat: true)
+
+    // 1. ポップオーバー非表示時および別オーバーレイ表示時は素通しする。
+    XCTAssertFalse(wc.handleOverlayKey(commandR), "非表示時は ⌘R を奪わない")
+    wc.showHarnessUsagePopover(for: env.tab)
+    XCTAssertFalse(wc.handleOverlayKey(commandR), "別オーバーレイ表示中は ⌘R を奪わない")
+    wc.dismissPalette()
+
+    // 2. モデルポップオーバー表示中、検索欄 IME 変換中は素通しして取得しない。
+    let composer = try XCTUnwrap(env.stream.focusCoordinator.composerTextView)
+    wc.showHarnessModelPalette(for: env.tab)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let field = window.firstResponder as? NSTextView else { return false }
+        return field !== composer
+      },
+      timeout: Support.timeout, "モデルポップオーバーの検索欄へフォーカスが移る")
+    let field = try XCTUnwrap(window.firstResponder as? NSTextView)
+    field.setMarkedText(
+      "あ", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertFalse(wc.handleOverlayKey(commandR), "IME 変換中の ⌘R は素通しする")
+    nextTurn()
+    XCTAssertEqual(wc.harnessRuntime.modelProbeStore.status(for: .codex), .idle)
+    XCTAssertTrue(probeProvider.calls.get().isEmpty)
+
+    // 3. 非変換時: リピートは消費して実行せず、通常打鍵で未取得 codex の取得を起動する。
+    field.unmarkText()
+    XCTAssertTrue(wc.handleOverlayKey(commandRRepeat), "リピートは消費する")
+    nextTurn()
+    XCTAssertEqual(wc.harnessRuntime.modelProbeStore.status(for: .codex), .idle, "リピートでは取得を起動しない")
+    XCTAssertTrue(probeProvider.calls.get().isEmpty, "リピートでは取得を起動しない")
+
+    XCTAssertTrue(wc.handleOverlayKey(commandR), "非変換時の ⌘R を受理する")
+    pumpMain(
+      until: { probeProvider.calls.get().map(\.kind) == [.codex] },
+      "未取得 codex のプローブが起動する")
+
+    // 4. 対象 0 件（全未取得が取得中／絞り込み一致なし）でもポップオーバー表示中は消費して背面へ漏らさない。
+    wc.model.harnessModelPalette?.sync()
+    XCTAssertTrue(wc.handleOverlayKey(commandR), "対象 0 件でもポップオーバー表示中は消費する")
+    nextTurn()
+    XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
+    XCTAssertEqual(probeProvider.calls.get().map(\.kind), [.codex], "追加プローブは起動しない")
+  }
+
+  private func makeCommandREvent(isRepeat: Bool) throws -> NSEvent {
+    try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
+        context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: isRepeat,
+        keyCode: 15))
+  }
 }
