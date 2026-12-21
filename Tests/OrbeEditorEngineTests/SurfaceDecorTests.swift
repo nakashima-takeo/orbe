@@ -204,5 +204,13 @@ final class SurfaceDecorTests: EngineTestCase {
     hover(opened, at: webPoint)
     XCTAssertEqual(opened.surface.link(at: webPoint)?.raw, "https://example.com/a")
     XCTAssertTrue(try pixelShot(opened).hasInk(x(opened, 10.5), y0), ".web でも https:// は下線が出る")
+
+    // .all へ戻しても .web のキャッシュが残留せず file:// 下線・当たりが復帰する。
+    opened.surface.setPresentation(
+      SurfacePresentation(showsMinimap: false, linkSchemes: .all), rows: SurfaceRows())
+    hover(opened, at: filePoint)
+    XCTAssertEqual(opened.surface.link(at: filePoint)?.raw, "file:///tmp/a.txt")
+    XCTAssertTrue(
+      try pixelShot(opened).hasInk(x(opened, 10.5), y1), ".all 復帰後もキャッシュ混線せず file:// 下線が戻る")
   }
 }
