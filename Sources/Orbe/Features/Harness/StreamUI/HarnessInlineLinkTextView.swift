@@ -46,6 +46,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   }
 
   private static let dragSlop: CGFloat = 4.0
+  private static let selectionModifiers: NSEvent.ModifierFlags = [.shift, .option, .control]
 
   weak var linkHoverController: HarnessLinkHoverController?
 
@@ -53,6 +54,18 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   private var linkTrackingArea: NSTrackingArea?
   private var pendingLinkPress: PendingLinkPress?
   private var linkDragAnchor: Int?
+
+  /// 通常単発のリンク押下配送中だけ AppKit による自動 `makeFirstResponder` を抑止し、
+  /// コンポーザー入力欄などの焦点を奪わずに 4pt スロップ判定へ渡す。
+  override var acceptsFirstResponder: Bool {
+    if let event = (window as? OrbeWindow)?.dispatchingEvent,
+      window?.firstResponder !== self,
+      singlePlainLinkHit(for: event) != nil
+    {
+      return false
+    }
+    return super.acceptsFirstResponder
+  }
 
   func setHasLinks(_ next: Bool) {
     guard hasLinks != next else { return }
@@ -150,12 +163,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   override func mouseDown(with event: NSEvent) {
     cancelPendingLinkInteraction()
     let localPoint = convert(event.locationInWindow, from: nil)
-    let selectionModifiers: NSEvent.ModifierFlags = [.shift, .option, .control]
-    if hasLinks,
-      event.clickCount == 1,
-      event.modifierFlags.isDisjoint(with: selectionModifiers),
-      let hit = linkHit(at: localPoint)
-    {
+    if let hit = singlePlainLinkHit(for: event) {
       pendingLinkPress = PendingLinkPress(
         link: hit,
         downPointInWindow: event.locationInWindow,
@@ -249,6 +257,16 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   }
 
   // MARK: - Private Helpers
+
+  private func singlePlainLinkHit(for event: NSEvent) -> HarnessInlineLinkPayload? {
+    guard hasLinks,
+      event.type == .leftMouseDown,
+      event.clickCount == 1,
+      event.modifierFlags.isDisjoint(with: Self.selectionModifiers)
+    else { return nil }
+    let localPoint = convert(event.locationInWindow, from: nil)
+    return linkHit(at: localPoint)
+  }
 
   private func evaluatePointerHover(at windowPoint: NSPoint) {
     if NSEvent.pressedMouseButtons == 0 {
