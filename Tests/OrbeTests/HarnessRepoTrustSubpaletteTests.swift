@@ -119,6 +119,105 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(model.containsHiddenCharacters, "表示しなかった 51 件目の不可視文字も警告する")
   }
 
+  /// プラグイン × MCP サーバー × 環境変数の入れ子でも、描画する行の合計はプレビュー全体の予算に収まり、
+  /// 予算を超えて表示しなかった定義の不可視文字も検出する。
+  func testNestedPreviewStaysWithinRenderedLineBudget() throws {
+    let env = try HarnessPluginsTestEnv.make { _, orbe in
+      for plugin in 0..<4 {
+        let servers = (0..<50).map { server in
+          let pairs = (0..<30).map { key in
+            let hidden = plugin == 3 && server == 49 && key == 29
+            return #""K\#(key)": "\#(hidden ? #"v\u200B"# : "v")""#
+          }
+          let variables = pairs.joined(separator: ", ")
+          return #""s\#(server)": {"command": "/bin/cat", "env": {\#(variables)}}"#
+        }
+        try Fixture.mcp(
+          in: orbe.appendingPathComponent("plugins/p\(plugin)"),
+          #"{"mcpServers": {\#(servers.joined(separator: ", "))}}"#)
+      }
+    }
+    defer { env.store.close() }
+    let model = try controller(env).model
+
+    XCTAssertEqual(model.plugins.count, 4)
+    XCTAssertGreaterThan(model.plugins.omitted, 0, "予算を使い切った後のプラグインは省略する")
+    let firstServer = try XCTUnwrap(model.plugins.items.first?.items?.mcpServers.items.first)
+    XCTAssertEqual(firstServer.pairs.items.count, HarnessExtensionPreviewBuilder.maxPairsPerItem)
+    XCTAssertEqual(firstServer.pairs.omitted, 30 - HarnessExtensionPreviewBuilder.maxPairsPerItem)
+    XCTAssertLessThanOrEqual(
+      Self.renderedLines(model), HarnessExtensionPreviewBuilder.maxTotalRenderedLines)
+    XCTAssertTrue(model.hasTruncatedContent)
+    XCTAssertTrue(model.containsHiddenCharacters, "予算を超えて表示しなかった定義の不可視文字も警告する")
+  }
+
+  /// 同名の組は予算の境目でも分断せず、収まらない組が出たら、以降の組も後続の一覧も展開しない。
+  func testRenderedLineBudgetKeepsGroupsWholeAndStopsAfterOverflow() {
+    var builder = HarnessExtensionPreviewBuilder(maxRenderedLines: 3)
+    let grouped = builder.groupedSection([["a", "b"], ["c", "d"], ["e"]]) {
+      $0.text($1, .identifier).text
+    }
+    XCTAssertEqual(grouped.items, ["a", "b"])
+    XCTAssertEqual(grouped.omitted, 2, "残り 1 行に収まらない組で予算を使い切り、後続の組も展開しない")
+    let next = builder.section(["f\u{200B}"]) { $0.text($1, .identifier).text }
+    XCTAssertTrue(next.items.isEmpty)
+    XCTAssertEqual(next.omitted, 1)
+    XCTAssertTrue(builder.hasTruncatedContent)
+    XCTAssertTrue(builder.containsHiddenCharacters)
+  }
+
+  /// 要素が 0 件でも診断だけある `.orbe/` は、構成に「定義はありません」と出さない。
+  func testDiagnosticsOnlyRepositoryIsNotEmpty() throws {
+    let env = try HarnessPluginsTestEnv.make { _, orbe in
+      try Fixture.mcp(in: orbe, #"{"foo": 1, "mcpServers": {}}"#)
+    }
+    defer { env.store.close() }
+    let model = try controller(env).model
+    XCTAssertTrue(model.standalone.isEmpty)
+    XCTAssertFalse(model.standalone.diagnostics.isEmpty)
+    XCTAssertFalse(model.isEmpty)
+  }
+
+  /// 確認面からの信頼付与は自身の変更として扱い、変更通知を自分へ配らない（外部変更は配る）。
+  func testOwnTrustWriteDoesNotNotifyListeners() throws {
+    let env = try makeEnv()
+    defer { env.store.close() }
+    _ = try controller(env)
+    let session = try XCTUnwrap(env.palette.harnessSession?.extensionSummary)
+    var notified = 0
+    let listener = session.addListener { _ in notified += 1 }
+    defer { session.removeListener(listener) }
+
+    env.palette.render.onActivate()
+    XCTAssertTrue(env.store.isRepositoryTrusted(scope: env.target.scope))
+    XCTAssertEqual(notified, 0)
+
+    _ = try env.store.revokeRepositoryTrust(scope: env.target.scope)
+    XCTAssertEqual(notified, 1)
+  }
+
+  /// 描画する行の合計（プラグインと単発の要素・環境変数とヘッダーの各組・診断）。
+  private static func renderedLines(_ model: HarnessRepositoryTrustModel) -> Int {
+    func lines(_ diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>) -> Int
+    {
+      diagnostics.items.count
+    }
+    func lines(_ items: HarnessExtensionPackageItems) -> Int {
+      let mcp = items.mcpServers.items.reduce(0) {
+        $0 + 1 + $1.pairs.items.count + lines($1.diagnostics)
+      }
+      let hooks = items.hooks.items.reduce(0) { $0 + 1 + lines($1.diagnostics) }
+      let documents = (items.roles.items + items.skills.items).reduce(0) {
+        $0 + 1 + lines($1.diagnostics)
+      }
+      return mcp + hooks + documents + lines(items.diagnostics)
+    }
+    let plugins = model.plugins.items.reduce(0) {
+      $0 + 1 + lines($1.diagnostics) + ($1.items.map(lines) ?? 0)
+    }
+    return plugins + lines(model.standalone) + lines(model.layerDiagnostics)
+  }
+
   /// 未信頼でも、ユーザー層と同名のプラグインには、信頼するとユーザー層を置き換えることを示し、
   /// 同名の無いプラグインには示さない。
   func testUntrustedSameNamePluginShowsReplacesUser() throws {

@@ -84,6 +84,23 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertNotNil(model.items.hooksNote)
   }
 
+  /// 上書き中のリポジトリ層の MCP サーバーも、有効なプラグインと同名で衝突すれば接続しないため減光する。
+  func testCollidingOverridingMCPServerIsDimmed() throws {
+    let layers = try makeLayers()
+    let kit = layers.userRoot.appendingPathComponent("plugins/kit")
+    try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
+    try Fixture.mcp(in: kit, #"{"mcpServers": {"github": {"command": "/bin/cat"}}}"#)
+    try Fixture.mcp(
+      in: layers.userRoot, #"{"mcpServers": {"github": {"command": "/bin/echo"}}}"#)
+    try Fixture.mcp(in: layers.orbe, #"{"mcpServers": {"github": {"command": "/bin/sh"}}}"#)
+
+    let mcp = try makeModel(layers, trusted: true).items.mcpServers.items
+    XCTAssertEqual(
+      mcp.map { $0.badges.map(\.text) }, [["リポジトリ（上書き中）"], ["ユーザー（上書きにより無効）"]])
+    XCTAssertEqual(mcp.map(\.isConflicted), [true, false])
+    XCTAssertEqual(mcp.map(\.isInactive), [true, true])
+  }
+
   /// 信頼済みのリポジトリ層だけにある定義・フックは、破損していれば成功の色を付けず減光する。
   func testTrustedRepositoryOnlyBrokenDefinitionsAreNotShownAsActive() throws {
     let layers = try makeLayers()
@@ -161,5 +178,51 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     summary = load()
     XCTAssertEqual(summary.standaloneCount, 2)
     XCTAssertEqual(summary.standaloneDetail(l10n: l10n), "2 件 · 要確認")
+  }
+
+  /// 有効なプラグインどうしの MCP サーバー名の衝突はプラグインだけの要確認にし、単発の要確認に含めない。
+  func testSummaryPluginOnlyCollisionDoesNotMarkStandalone() throws {
+    let layers = try makeLayers()
+    for name in ["alpha", "beta"] {
+      let plugin = layers.userRoot.appendingPathComponent("plugins/\(name)")
+      try Fixture.write(#"{"name": "\#(name)"}"#, to: plugin.appendingPathComponent("plugin.json"))
+      try Fixture.mcp(in: plugin, #"{"mcpServers": {"search": {"command": "/bin/cat"}}}"#)
+    }
+    let summary = HarnessExtensionSummary(
+      catalog: loadExtensionCatalog(
+        userRoot: layers.userRoot, repository: layers.repo, policy: Fixture.policy(trusted: false)))
+    XCTAssertTrue(summary.hasPluginAttention)
+    XCTAssertFalse(summary.hasStandaloneAttention)
+  }
+
+  /// 単発の MCP サーバーが有効なプラグインと同名で衝突したら、単発の要確認にする。
+  func testSummaryStandaloneCollisionWithPluginMarksStandalone() throws {
+    let layers = try makeLayers()
+    try Fixture.mcp(
+      in: layers.userRoot, #"{"mcpServers": {"search": {"command": "/bin/echo"}}}"#)
+    let load = {
+      HarnessExtensionSummary(
+        catalog: self.loadExtensionCatalog(
+          userRoot: layers.userRoot, repository: layers.repo, policy: Fixture.policy(trusted: false)
+        ))
+    }
+    XCTAssertFalse(load().hasStandaloneAttention)
+
+    let kit = layers.userRoot.appendingPathComponent("plugins/kit")
+    try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
+    try Fixture.mcp(in: kit, #"{"mcpServers": {"search": {"command": "/bin/cat"}}}"#)
+    XCTAssertTrue(load().hasStandaloneAttention)
+  }
+
+  /// 単発の `roles.json` だけが壊れていても、root「プラグイン」に要確認を付けない。
+  func testSummaryStandaloneOnlyBreakageDoesNotMarkPlugins() throws {
+    let layers = try makeLayers()
+    try Fixture.roles(in: layers.userRoot, "{")
+    let summary = HarnessExtensionSummary(
+      catalog: loadExtensionCatalog(
+        userRoot: layers.userRoot, repository: layers.repo, policy: Fixture.policy(trusted: false)))
+    XCTAssertTrue(summary.hasStandaloneAttention)
+    XCTAssertFalse(summary.hasPluginAttention)
+    XCTAssertNil(summary.pluginsDetail(l10n: LocalizationStore(language: .ja)))
   }
 }

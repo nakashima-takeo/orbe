@@ -189,14 +189,16 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     XCTAssertNil(palette.render.rows[trustIndex].detail, "集計の完了前は補足を出さない")
     XCTAssertNil(palette.render.rows[standaloneIndex].detail)
 
+    let session = try XCTUnwrap(palette.harnessSession?.extensionSummary)
     palette.startHarnessExtensionScan()
+    XCTAssertTrue(session.isScanning, "初回集計はメインスレッド外で実行する")
+    XCTAssertNil(palette.render.rows[trustIndex].detail, "集計の完了まで補足を出さない")
     XCTAssertTrue(waitUntil { palette.render.rows[trustIndex].detail != nil })
     XCTAssertEqual(palette.render.rows[trustIndex].detail, "未信頼 · プラグイン 1 · 単発 1")
     XCTAssertEqual(
       palette.render.rows[pluginsIndex].detail, "1 件 · 要確認", "未信頼のリポジトリ由来は要確認を併記する")
     XCTAssertEqual(palette.render.rows[standaloneIndex].detail, "1 件 · 要確認")
 
-    let session = try XCTUnwrap(palette.harnessSession?.extensionSummary)
     try store.setRepositoryTrust(scope: try XCTUnwrap(context.repositoryTarget).scope)
     XCTAssertTrue(session.isScanning, "外部からの信頼付与で再集計を始める")
     palette.render.onScrimTap()

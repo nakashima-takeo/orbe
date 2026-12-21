@@ -4,33 +4,27 @@ import XCTest
 
 @testable import Orbe
 
-/// 「リポジトリの信頼」「プラグイン」サブパレットのテスト環境（ユーザー層・git リポジトリ・設定 DB・パレット）。
+/// 「リポジトリの信頼」「プラグイン」「ローカル単発」サブパレットのテスト環境（ユーザー層・git リポジトリ・設定 DB・パレット）。
 @MainActor
 struct HarnessPluginsTestEnv {
   let userRoot: URL
-  let repoRoot: URL
   let store: HarnessConfigStore
   let context: HarnessSettingsContext
   let palette: SettingsPaletteModel
   /// 実行中の DB 破損を再現できる接続（`make(corruptible: true)` のときだけ持つ）。
   private var corruptible: (database: SQLiteDatabase, file: URL)?
 
-  var orbe: URL { repoRoot.appendingPathComponent(".orbe", isDirectory: true) }
   var target: HarnessRepositoryTarget { context.repositoryTarget! }
 
   func userPlugin(_ name: String) -> URL {
     userRoot.appendingPathComponent("plugins/\(name)", isDirectory: true)
   }
 
-  func repoPlugin(_ name: String) -> URL {
-    orbe.appendingPathComponent("plugins/\(name)", isDirectory: true)
-  }
-
   /// `setUp` で配置を書き、パレットはその後に生成する（`make(prepare:)`）。
   /// `resolvesTarget: false` は対象リポジトリを解決できなかった開封を再現する。
   /// `corruptible: true` は `corruptDatabase()` で実行中の DB 破損を起こせる接続で開く。
   static func make(
-    language: Language = .ja, resolvesTarget: Bool = true, corruptible: Bool = false,
+    resolvesTarget: Bool = true, corruptible: Bool = false,
     prepare: (_ userRoot: URL, _ orbe: URL) throws -> Void = { _, _ in }
   ) throws -> HarnessPluginsTestEnv {
     let base = TestScratch.caseDir.appendingPathComponent(
@@ -65,9 +59,9 @@ struct HarnessPluginsTestEnv {
     let palette = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
-      localization: LocalizationStore(language: language), harnessContext: context)
+      localization: LocalizationStore(language: .ja), harnessContext: context)
     return HarnessPluginsTestEnv(
-      userRoot: userRoot, repoRoot: repoRoot, store: store, context: context, palette: palette,
+      userRoot: userRoot, store: store, context: context, palette: palette,
       corruptible: corruptibleDatabase)
   }
 
@@ -80,12 +74,5 @@ struct HarnessPluginsTestEnv {
     try handle.write(contentsOf: Data(repeating: 0xFF, count: size))
     try handle.close()
     try database.exec("PRAGMA shrink_memory;")
-  }
-
-  /// 表示中の行のうち `label` で始まる行を選ぶ。
-  func select(labelPrefix: String, file: StaticString = #filePath, line: UInt = #line) throws {
-    palette.render.selected = try XCTUnwrap(
-      palette.render.rows.firstIndex { $0.label.hasPrefix(labelPrefix) },
-      "行が見つからない: \(labelPrefix)", file: file, line: line)
   }
 }

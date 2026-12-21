@@ -13,7 +13,7 @@ import XCTest
 final class HarnessPluginsSubpaletteTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 
-  private func makeEnv(corruptible: Bool = false) throws -> HarnessPluginsTestEnv {
+  func makeEnv(corruptible: Bool = false) throws -> HarnessPluginsTestEnv {
     try HarnessPluginsTestEnv.make(corruptible: corruptible) { userRoot, _ in
       let alpha = userRoot.appendingPathComponent("plugins/alpha")
       try Fixture.write(
@@ -26,12 +26,12 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     }
   }
 
-  private func open(_ env: HarnessPluginsTestEnv) throws -> HarnessPluginsSubpaletteController {
+  func open(_ env: HarnessPluginsTestEnv) throws -> HarnessPluginsSubpaletteController {
     env.palette.openSubpalette(.harnessPlugins)
     return try XCTUnwrap(env.palette.activeSubpalette as? HarnessPluginsSubpaletteController)
   }
 
-  private func select(
+  func select(
     _ row: HarnessPluginRows.DetailRowKind, in ctrl: HarnessPluginsSubpaletteController,
     _ env: HarnessPluginsTestEnv
   ) throws {
@@ -61,6 +61,12 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(env.palette.render.query, "")
     XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .plugin("beta")])
     XCTAssertEqual(env.palette.render.selected, 0, "戻り先は元のプラグイン行")
+
+    env.palette.render.selected = 1
+    env.palette.render.onActivate()
+    XCTAssertEqual(ctrl.page, .detail("beta"))
+    env.palette.render.onEscape()
+    XCTAssertEqual(env.palette.render.selected, 1, "先頭でない行から入っても元の行へ戻る")
 
     env.palette.render.onLeft()
     XCTAssertNil(env.palette.activeSubpalette)
@@ -157,6 +163,7 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(ctrl.page, .detail("alpha"))
     let index = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .role("alpha:reviewer")))
     XCTAssertEqual(env.palette.render.rows[index].label, "alpha:reviewer  codex")
+    XCTAssertEqual(env.palette.render.selected, index, "戻り先は編集した役割の行")
   }
 
   /// 優先順の編集中に対象のプラグインが消えたら一覧へ戻り、ピッカーの検索語を一覧の絞り込みへ持ち越さない。
