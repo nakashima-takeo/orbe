@@ -13,7 +13,7 @@ extension HarnessStreamStateAndMappingTests {
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: Int(id.dropFirst()) ?? 0, kind: kind, parentId: "s1", role: role,
-      roleSource: role == nil ? nil : .user, model: model, state: .idle, isConnected: true)
+      roleSource: role == nil ? nil : .user, model: model, state: .idle)
   }
 
   private func detailLines(_ log: HarnessStreamLogItem) -> [HarnessDisplayText] {

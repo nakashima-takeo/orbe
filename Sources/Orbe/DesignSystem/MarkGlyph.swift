@@ -53,7 +53,7 @@ enum MarkGlyphKind: Equatable {
   case folder
   /// 左向きのシェブロン（複数問い合わせの戻る操作）。viewBox 12×12。
   case chevronLeft
-  /// 右向きのシェブロン（折りたたみ閉・パンくず区切り）。viewBox 12×12。
+  /// 右向きのシェブロン（折りたたみ閉）。viewBox 12×12。
   case chevronRight
   /// 下向きのシェブロン（折りたたみ開）。viewBox 12×12。
   case chevronDown

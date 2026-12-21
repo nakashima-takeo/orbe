@@ -79,6 +79,44 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     XCTAssertEqual(records[3].inferredKind, .codex, "境界が無ければ表示中セッションの CLI を使う")
   }
 
+  /// 子・孫セッションの再開接続はストリーム上で透過（ログ非表示・作業グループ非分断）になっても、
+  /// ターンジャンプ用のモデル前方伝播（`inferredModel` 更新および `model == nil` 時の直前モデル維持）を保つ。
+  func testChildTransparentResumedConnectedPropagatesInferredModel() throws {
+    let entries: [HarnessEntry] = [
+      .connected(connected(resumed: false, model: "gpt-5.4")),
+      .delivered(items: [HarnessDeliveredItem(kind: .fromParent, summary: "依頼", shown: "依頼 1")]),
+      .tool(tool("a", kind: "read")),
+      .connected(connected(resumed: true, model: "gpt-5.5")),
+      .tool(tool("b", kind: "read")),
+      .outcome(.completed(waits: [], reportedTo: "s1", held: false, meta: nil)),
+      .delivered(items: [HarnessDeliveredItem(kind: .fromParent, summary: "依頼", shown: "依頼 2")]),
+      .outcome(.completed(waits: [], reportedTo: "s1", held: false, meta: nil)),
+      .connected(connected(resumed: true, model: nil)),
+      .delivered(items: [HarnessDeliveredItem(kind: .fromParent, summary: "依頼", shown: "依頼 3")]),
+    ]
+    let projection = map(entries, isRoot: false, sessionKind: .codex)
+
+    XCTAssertTrue(projection.items.standaloneLogs.isEmpty, "子の初回非再開・再開接続はいずれもログ行を出さない")
+    XCTAssertEqual(projection.items.workGroups.map(\.id), ["wg-2"], "子の再開接続を挟んでも作業グループが分断されない")
+    XCTAssertEqual(projection.items.workGroups.first?.workStepCount, 2)
+    XCTAssertEqual(
+      projection.turnRecords.map(\.inferredModel), ["gpt-5.4", "gpt-5.5", "gpt-5.5"],
+      "透過した再開接続でもモデル更新が後続ターンへ伝播し、model == nil の再開では直前モデルを保つ")
+
+    let spineItems = HarnessTurnSpineBuilder.build(
+      records: projection.turnRecords,
+      displayedItems: projection.items,
+      live: .init(
+        isLive: false, sessionId: "s2",
+        sessions: [
+          session("s2", parent: "s1", kind: .codex, model: nil, state: .done)
+        ],
+        inquiries: [], hasPendingItems: false))
+    XCTAssertEqual(
+      spineItems.map { $0.modelPair?.plainText },
+      ["gpt-5.4 (codex)", "gpt-5.5 (codex)", "gpt-5.5 (codex)"])
+  }
+
   /// 作業まとめ行の統計を合算し、重みは段階値だけで決まり、自然高さは見本の範囲（27〜45pt）に収まる。
   func testBuildAggregatesWorkGroupStatsAndDiscreteWeight() throws {
     let model = HarnessStreamModel.preview(
@@ -203,6 +241,15 @@ final class HarnessTurnSpineTests: OrbeTestCase {
     var idle = sessions
     idle[0] = session("s1", state: .idle)
     XCTAssertEqual(status(idle, [], entries: failed), .failed)
+    XCTAssertEqual(status(idle, []), .normal, ".idle は稼働表示にしない")
+    var done = sessions
+    done[0] = session("s1", state: .done)
+    XCTAssertEqual(status(done, []), .normal, ".done は稼働表示にしない")
+    var recovering = sessions
+    recovering[0] = session("s1", state: .waitingRecovery)
+    XCTAssertEqual(
+      status(recovering, []), .running(.waitingRecovery),
+      ".waitingRecovery は稼働系（回復待ち）として表示する")
   }
 }
 
@@ -247,11 +294,11 @@ extension HarnessTurnSpineTests {
 
   func session(
     _ id: String, parent: String? = nil, kind: HarnessAgentKind = .claude,
-    model: String = "claude-opus-4-6", state: HarnessSessionState
+    model: String? = "claude-opus-4-6", state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: Int(id.dropFirst()) ?? 1, kind: kind, parentId: parent, role: nil,
-      roleSource: nil, model: model, state: state, isConnected: true)
+      roleSource: nil, model: model, state: state)
   }
 
   func tool(

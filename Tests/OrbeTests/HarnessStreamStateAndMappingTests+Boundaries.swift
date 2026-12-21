@@ -4,7 +4,7 @@ import XCTest
 @testable import Orbe
 
 /// ストリーム写像の破棄境界・展開ボディ上限・Bidi/ANSI 無害化・
-/// 拒否理由／モデルフォールバック／英語単複／`.connecting` 非休止の境界を守る。
+/// 拒否理由／モデルフォールバック／英語単複の境界を守る。
 extension HarnessStreamStateAndMappingTests {
   /// `.groupHeld` のドットは静かな確定表現（`.chevron`）で統一され、破棄境界
   /// （`.cancelled`・`.outcome(.cancelled)`・非ルート `.outcome(.failed)`）を跨ぐ旧世代の参加行が
@@ -288,15 +288,11 @@ extension HarnessStreamStateAndMappingTests {
     }
   }
 
-  /// `.roleSkillUnavailable` 分類・`current == nil` `.fallback`・英語単複 5 キー・`.connecting` 非休止統一を守る。
-  func testRoleSkillFallbackPluralsAndConnectingNotSuspended() throws {
-    let sessions = [
-      makeSummary(id: "s1", seq: 1, parentId: nil, state: .working, isConnected: true),
-      makeSummary(
-        id: "s3", seq: 3, parentId: "s1", role: "c", state: .connecting, isConnected: false),
-      makeSummary(id: "s4", seq: 4, parentId: "s1", role: "d", state: .done, isConnected: false),
-    ]
-    let ctx = makeMapperContext(sessions: sessions)
+  /// `.roleSkillUnavailable` 分類・`current == nil` `.fallback`・英語単複 5 キーの境界を守る。
+  func testRoleSkillFallbackAndEnglishPlurals() throws {
+    let ctx = makeMapperContext(sessions: [
+      makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)
+    ])
 
     // 1. .roleSkillUnavailable はスキル利用不可、.roleUnavailable は役割利用不可、fallback current:nil は矢印なし。
     let miscLogs = HarnessStreamEntryMapper.mapCommitted(
@@ -306,10 +302,6 @@ extension HarnessStreamStateAndMappingTests {
         .model(.init(result: .fallback, requested: "m-req", current: nil, options: [], error: nil)),
         .model(
           .init(result: .fallback, requested: "m-req", current: "m-cur", options: [], error: nil)),
-        .delivered(items: [
-          .init(kind: .childDone, summary: "s3（c）完了", shown: "ok"),
-          .init(kind: .childDone, summary: "s4（d）完了", shown: "ok"),
-        ]),
       ], context: ctx
     ).items.flattenedLogs
     XCTAssertEqual(miscLogs[0].note, .key(.harnessLogRejectSkillUnavailable))
@@ -317,13 +309,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(miscLogs[2].main, .raw("m-req"), "current == nil で末尾矢印を残さない")
     XCTAssertEqual(miscLogs[3].main, .raw("m-req → m-cur"))
 
-    // 2. .connecting は未接続でも非休止（isSuspended == false）。
-    XCTAssertFalse(sessions[1].isSuspended, ".connecting は休止扱いにしない")
-    XCTAssertTrue(sessions[2].isSuspended, "未接続の .done は休止扱い")
-    XCTAssertNil(miscLogs[4].note, ".connecting の子に休止注記を付けない")
-    XCTAssertEqual(miscLogs[5].note, .key(.harnessLogNoteSuspended))
-
-    // 3. 英語単複 5 キー（count == 1 vs 2）。
+    // 2. 英語単複 5 キー（count == 1 vs 2）。
     assertEnglishPluralsForAllFiveKeys(context: ctx)
   }
 

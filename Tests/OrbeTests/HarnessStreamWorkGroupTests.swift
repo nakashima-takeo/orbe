@@ -114,7 +114,7 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(after.items.last?.turnIndex, 0, "進行中回答は確定最終ターンに属する")
   }
 
-  /// 構造イベントとメタなし通常着地完了は作業グループを分断し、初回接続・空の配信/未配信・途中待ち完了は分断しない。
+  /// 構造イベントとメタなし通常着地完了は作業グループを分断し、初回接続・空の配信/未配信・接続解放・途中待ち完了は分断しない。
   /// 委譲・子報告・質問・回答・組操作は作業サマリへ静的集約される。
   func testStructuralEntriesSplitWhileTransparentAndWorkEntriesMerge() throws {
     for (label, entry) in structuralBoundaryEntries() {
@@ -132,11 +132,13 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
       .tool(tool("a", kind: "read", output: "x")),
       .undelivered(items: []),
       .delivered(items: []),
+      .released(exited: false),
+      .released(exited: true),
       .outcome(.completed(waits: [.child("s2")], reportedTo: nil, held: false, meta: nil)),
       .tool(tool("b", kind: "read", output: "y")),
     ])
     XCTAssertEqual(
-      transparent.map(\.id), ["wg-1"], "初回接続・空配信・空未配信・途中待ち完了は表示せず分断もしない")
+      transparent.map(\.id), ["wg-1"], "初回接続・空配信・空未配信・接続解放・途中待ち完了は表示せず分断もしない")
     XCTAssertEqual(transparent.workGroups.first?.workStepCount, 2)
 
     let mergedWork = mapCommitted([
@@ -161,14 +163,56 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     let group = try unwrapWorkGroup(mergedWork[1])
     XCTAssertEqual(group.workStepCount, 10)
     XCTAssertEqual(group.delegatedRoles, ["plan", "reviewer"], "重複排除・初出順でロール名を併記する")
+  }
 
-    let laterConnect = mapCommitted([
+  /// 子・孫セッションの再開接続（`resumed: true`）は非表示かつ作業グループを分断しない一方、
+  /// 親セッションの再開接続と、親・子とも 2 回目以降の非再開接続は構造ログとして露出し作業区間を分断する。
+  func testConnectedTransparencyDiffersBetweenChildResumedAndRootOrLaterFresh() throws {
+    let resumedBetweenTools: [HarnessEntry] = [
+      .connected(connected(resumed: false)),
+      .tool(tool("a", kind: "read", output: "x")),
+      .connected(connected(resumed: true)),
+      .tool(tool("b", kind: "read", output: "y")),
+    ]
+
+    // 1. 子・孫の再開接続は透過（ログ非表示・作業グループ非分断）。
+    let childResumed = mapCommitted(resumedBetweenTools, isRoot: false)
+    XCTAssertEqual(childResumed.map(\.id), ["wg-1"], "子の再開接続はログを出さず前後の作業を 1 グループに保つ")
+    XCTAssertTrue(childResumed.standaloneLogs.isEmpty)
+    XCTAssertEqual(childResumed.workGroups.first?.workStepCount, 2)
+
+    // 2. 対照: 親の再開接続は構造ログとして露出し作業グループを分断する。
+    let rootResumed = mapCommitted(resumedBetweenTools, isRoot: true)
+    XCTAssertEqual(rootResumed.map(\.id), ["wg-1", "c-2", "wg-3"], "親の再開接続は構造行として区間を分断する")
+    XCTAssertEqual(rootResumed.standaloneLogs.first?.note, .key(.harnessLogNoteReconnected))
+
+    // 3. 対照: 2 回目以降の非再開接続は親・子いずれでも構造ログとして露出し作業グループを分断する。
+    let laterFreshEntries: [HarnessEntry] = [
       .connected(connected(resumed: false)),
       .tool(tool("a", kind: "read", output: "x")),
       .connected(connected(resumed: false)),
       .tool(tool("b", kind: "read", output: "y")),
-    ])
-    XCTAssertEqual(laterConnect.workGroups.map(\.id), ["wg-1", "wg-3"], "2 回目以降の接続は分断する")
+    ]
+    for isRoot in [true, false] {
+      let laterFresh = mapCommitted(laterFreshEntries, isRoot: isRoot)
+      XCTAssertEqual(
+        laterFresh.map(\.id), ["wg-1", "c-2", "wg-3"],
+        "2 回目の非再開接続は isRoot=\(isRoot) でも構造行として区間を分断する")
+      XCTAssertEqual(laterFresh.standaloneLogs.first?.note, .key(.harnessLogNoteConnected))
+    }
+
+    // 4. 子で初回が再開接続、2 回目が非再開接続の順でも、初回は透過・2 回目は露出分断する。
+    let childResumedThenFresh = mapCommitted(
+      [
+        .connected(connected(resumed: true)),
+        .tool(tool("a", kind: "read", output: "x")),
+        .connected(connected(resumed: false)),
+        .tool(tool("b", kind: "read", output: "y")),
+      ], isRoot: false)
+    XCTAssertEqual(
+      childResumedThenFresh.map(\.id), ["wg-1", "c-2", "wg-3"],
+      "初回が再開接続でも 2 回目の非再開接続は透過にせず分断する")
+    XCTAssertEqual(childResumedThenFresh.standaloneLogs.first?.note, .key(.harnessLogNoteConnected))
   }
 
   /// 単一 `.delivered` バッチ内で作業ステップと構造行（`.childFailed`）が混在して分断しても、
@@ -220,19 +264,19 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
 }
 
 extension HarnessStreamWorkGroupTests {
-  func context() -> HarnessStreamEntryMapper.Context {
+  func context(isRoot: Bool = true) -> HarnessStreamEntryMapper.Context {
     HarnessStreamEntryMapper.Context(
-      isRootSession: true,
+      isRootSession: isRoot,
       sessionsById: [
         "s1": HarnessStreamSessionSummary(
           id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-          model: "claude-opus-4-6", state: .working, isConnected: true),
+          model: "claude-opus-4-6", state: .working),
         "s2": HarnessStreamSessionSummary(
           id: "s2", seq: 2, kind: .agy, parentId: "s1", role: "plan", roleSource: .repository,
-          model: "gemini-3-pro", state: .done, isConnected: false),
+          model: "gemini-3-pro", state: .done),
         "s3": HarnessStreamSessionSummary(
           id: "s3", seq: 3, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
-          model: "gpt-5.4-codex", state: .done, isConnected: false),
+          model: "gpt-5.4-codex", state: .done),
       ],
       activeGroups: [],
       markdownBlocks: { PrCommentMarkdown.blocks($0, style: .harnessStream) },
@@ -240,8 +284,8 @@ extension HarnessStreamWorkGroupTests {
     )
   }
 
-  func mapCommitted(_ entries: [HarnessEntry]) -> [HarnessStreamItem] {
-    HarnessStreamEntryMapper.mapCommitted(entries, context: context()).items
+  func mapCommitted(_ entries: [HarnessEntry], isRoot: Bool = true) -> [HarnessStreamItem] {
+    HarnessStreamEntryMapper.mapCommitted(entries, context: context(isRoot: isRoot)).items
   }
 
   func mapPending(
@@ -315,7 +359,6 @@ extension HarnessStreamWorkGroupTests {
       ("中断", .cancelled(cause: .interrupt, waits: [])),
       ("全候補枯渇", .fallbackExhausted(exhausted)),
       ("再開接続", .connected(connected(resumed: true))),
-      ("休止", .released(exited: true)),
       ("子失敗配信", .delivered(items: [.init(kind: .childFailed, summary: "s2 失敗", shown: "boom")])),
       ("注意通知配信", .delivered(items: [.init(kind: .notice, summary: "中断通知", shown: "詳細")])),
       ("未配信", .undelivered(items: [delivery])),

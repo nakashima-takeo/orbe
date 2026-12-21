@@ -240,15 +240,16 @@ extension HarnessStreamModel {
 
   private func rebuildBreadcrumbs() {
     let sid = activeDisplayedSessionId
-    let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
-    breadcrumbs = buildBreadcrumbs(activeId: sid, sessionsById: sessionsById)
+    breadcrumbs = buildBreadcrumbs(activeId: sid, sessions: sessions)
   }
 
   private func buildBreadcrumbs(
     activeId: String,
-    sessionsById: [String: HarnessStreamSessionSummary]
+    sessions: [HarnessStreamSessionSummary]
   ) -> [HarnessBreadcrumbCrumb] {
+    let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
     guard inspectedSessionId != nil, let leaf = sessionsById[activeId] else { return [] }
+    let disambiguationIds = HarnessSessionPresentation.disambiguationIds(for: sessions)
     var chain: [HarnessStreamSessionSummary] = []
     var visited: Set<String> = []
     var cursor: HarnessStreamSessionSummary? = leaf
@@ -257,23 +258,35 @@ extension HarnessStreamModel {
       cursor = node.parentId.flatMap { sessionsById[$0] }
     }
     chain.reverse()
-    return chain.enumerated().map { idx, node in
+    var result = chain.enumerated().map { idx, node in
       let isCurrent = idx == chain.count - 1
-      let isRoot = node.id == rootSessionId || node.parentId == nil
+      let isRoot = node.isRoot
       let label: HarnessDisplayText =
         isRoot
-        ? .joined(separator: " ", [.raw(node.id), .key(.harnessBreadcrumbRootLabel)])
-        : .raw(node.role.map { "\(node.id) \($0)" } ?? node.id)
+        ? .key(.harnessBreadcrumbRootLabel)
+        : .raw(HarnessSessionPresentation.nonRootDisplayName(id: node.id, role: node.role))
       return HarnessBreadcrumbCrumb(
         id: node.id,
         targetSessionId: isRoot ? nil : node.id,
         label: label,
+        disambiguationId: disambiguationIds[node.id],
         modelPair: isCurrent ? .modelPair(kind: node.kind, model: node.model) : nil,
-        state: node.state,
-        isSuspended: node.isSuspended,
         isCurrent: isCurrent
       )
     }
+    if let first = result.first, first.id != rootSessionId {
+      result.insert(
+        HarnessBreadcrumbCrumb(
+          id: rootSessionId,
+          targetSessionId: nil,
+          label: .key(.harnessBreadcrumbRootLabel),
+          modelPair: nil,
+          isCurrent: false
+        ),
+        at: 0
+      )
+    }
+    return result
   }
 
   private func deriveSessions(from body: HarnessTabBody) -> [HarnessStreamSessionSummary] {

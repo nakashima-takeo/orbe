@@ -1,62 +1,17 @@
 import SwiftUI
 
-/// セッション状態（全 11 状態）のグリフ・状態ピル・休止判定・短縮表示名を 1 箇所で解決する表示ヘルパ。
-/// パンくず・`sessions` パレット・進行中表示・確認カードの発生元リンクが共有する。
+/// セッション状態（全 11 状態）のグリフ・短縮表示名・重複識別 ID を 1 箇所で解決する表示ヘルパ。
+/// セッション一覧・パンくず・進行中表示・確認カードの発生元リンクが共有する。
 enum HarnessSessionPresentation {
-  /// 実行プロセスが未接続かつ能動実行（接続・作業・回復待ち）以外の休止状態か。
-  static func isSuspended(state: HarnessSessionState, isConnected: Bool) -> Bool {
-    !isConnected && !state.isActiveExecution
-  }
-
-  /// 状態ピルの文言と色調。
-  struct StatePill: Equatable {
-    let label: L10nKey
-    let foreground: Color
-    let background: Color
-  }
-
-  /// 状態軸の文言。`.idle` は状態ピルを持たない（休止軸のみで表す）。
-  static func stateLabelKey(_ state: HarnessSessionState) -> L10nKey? {
-    switch state {
-    case .connecting: .harnessSessionStateConnecting
-    case .working: .harnessSessionStateWorking
-    case .waitingRecovery: .harnessSessionStateWaitingRecovery
-    case .waitingChild: .harnessSessionStateWaitingChild
-    case .waitingParent: .harnessSessionStateWaitingParent
-    case .permission: .harnessSessionStatePermission
-    case .waitingUser: .harnessSessionStateWaitingUser
-    case .done: .harnessSessionStateDone
-    case .failed: .harnessSessionStateFailed
-    case .cancelled: .harnessSessionStateCancelled
-    case .idle: nil
+  /// 非ルートセッションの解決済み短縮表示名。無害化済みの役割名があればそれ、無ければ ID。
+  static func nonRootDisplayName(id: String, role: String?) -> String {
+    if let role = HarnessTextSanitizer.sanitizeOptionalTitle(role), !role.isEmpty {
+      return role
     }
+    return id
   }
 
-  static func statePill(for state: HarnessSessionState) -> StatePill? {
-    guard let label = stateLabelKey(state) else { return nil }
-    switch state {
-    case .connecting, .working, .waitingRecovery, .waitingChild, .waitingParent:
-      return StatePill(
-        label: label, foreground: Color.theme.stateWorking, background: Color.theme.tintWorking)
-    case .permission, .waitingUser:
-      return StatePill(
-        label: label, foreground: Color.theme.stateWaiting, background: Color.theme.tintWaiting)
-    case .done:
-      return StatePill(
-        label: label, foreground: Color.theme.textMuted, background: Color.theme.bgSunken)
-    case .failed:
-      return StatePill(
-        label: label, foreground: Color.theme.danger, background: Color.theme.tintRed)
-    case .cancelled:
-      return StatePill(
-        label: label, foreground: Color.theme.conflict,
-        background: Color.theme.harnessBannerWarningBg)
-    case .idle:
-      return nil
-    }
-  }
-
-  /// セッションの短縮表示名。親は「親」、子は無害化済みの役割名、役割が無ければ ID。
+  /// セッションの短縮表示名。親は「メイン」、子は無害化済みの役割名、役割が無ければ ID。
   static func shortName(
     id: String,
     isRoot: Bool,
@@ -64,10 +19,26 @@ enum HarnessSessionPresentation {
     localization: LocalizationStore
   ) -> String {
     if isRoot { return localization.string(.harnessBreadcrumbRootLabel) }
-    if let role = HarnessTextSanitizer.sanitizeOptionalTitle(role), !role.isEmpty {
-      return role
+    return nonRootDisplayName(id: id, role: role)
+  }
+
+  /// 会話内の非ルートセッション間で解決済み表示名が 2 件以上重複するとき、表示名が自身の ID と異なる行へ
+  /// 識別用 ID を割り当てる。セッション一覧・パンくず本体・畳みメニューが共有する。
+  static func disambiguationIds(
+    for sessions: [HarnessStreamSessionSummary]
+  ) -> [String: String] {
+    var resolved: [(id: String, name: String)] = []
+    var counts: [String: Int] = [:]
+    for session in sessions where !session.isRoot {
+      let name = nonRootDisplayName(id: session.id, role: session.role)
+      resolved.append((session.id, name))
+      counts[name, default: 0] += 1
     }
-    return id
+    var result: [String: String] = [:]
+    for entry in resolved where (counts[entry.name] ?? 0) >= 2 && entry.name != entry.id {
+      result[entry.id] = entry.id
+    }
+    return result
   }
 }
 
@@ -101,18 +72,16 @@ struct HarnessModelPairParts: Equatable, Sendable {
     return "\(model) (\(cli))"
   }
 
-  /// 狭い 1 行（作業ステップ行・ハンドオフ境界ピル）で使う短いモデル名。未設定時は CLI 名を返す。
+  /// 狭い 1 行（作業ステップ行・ハンドオフ境界ピル・セッション一覧）で使う短いモデル名。未設定時は CLI 名を返す。
   var shortDisplayLabel: String {
     guard let model, !model.isEmpty else { return cli }
     return model
   }
 }
 
-/// 全 11 状態の Orbe カスタムグリフ。`.cancelled` は中断ログ行と同じ警告記号、
-/// `.idle` は休止（`isSuspended`）のときだけ休止記号にする。
+/// 全 11 状態の Orbe カスタムグリフ。`.cancelled` は中断ログ行と同じ警告記号にする。
 struct HarnessSessionStateGlyph: View {
   let state: HarnessSessionState
-  var isSuspended = false
   let size: CGFloat
 
   var body: some View {
@@ -128,7 +97,7 @@ struct HarnessSessionStateGlyph: View {
     case .cancelled:
       MarkGlyph(kind: .warning, width: size, color: Color.theme.conflict)
     case .idle:
-      StatusGlyphView(kind: isSuspended ? .dormant : .idle, size: size)
+      StatusGlyphView(kind: .idle, size: size)
     }
   }
 }

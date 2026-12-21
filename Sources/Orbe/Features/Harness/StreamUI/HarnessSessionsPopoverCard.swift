@@ -53,10 +53,11 @@ struct HarnessSessionsPopoverCard: View {
   }
 
   private func rowView(_ row: HarnessSessionsPaletteModel.Row) -> some View {
-    HarnessSessionPaletteRowView(row: row)
+    let isSelected = model.selectedId == row.summary.id
+    return HarnessSessionPaletteRowView(row: row, isSelected: isSelected)
       .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
-      .padding(.vertical, Theme.Space.tick)
-      .harnessPopoverRowBackground(isSelected: model.selectedId == row.summary.id)
+      .padding(.vertical, Theme.Layout.harnessPopoverSessionRowPadY)
+      .harnessPopoverRowBackground(isSelected: isSelected)
       .onHover { inside in if inside { model.hover(row.summary.id) } }
       .onTapGesture { model.tap(row.summary.id) }
   }

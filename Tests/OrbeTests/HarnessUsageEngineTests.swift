@@ -172,10 +172,10 @@ final class HarnessUsageEngineTests: OrbeTestCase {
       sessions: [
         HarnessStreamSessionSummary(
           id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-          model: "claude-opus-4-6", state: .working, isConnected: true),
+          model: "claude-opus-4-6", state: .working),
         HarnessStreamSessionSummary(
           id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
-          model: "gpt-5.4-codex", state: .idle, isConnected: true),
+          model: "gpt-5.4-codex", state: .idle),
       ],
       contextUsageBySession: ["s1": usageS1, "s2": usageS2])
     XCTAssertEqual(preview.displayedContextUsage, usageS1)

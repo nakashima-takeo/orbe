@@ -31,22 +31,22 @@ extension DesignSceneFixtures {
     [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .working, isConnected: true),
+        model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .agy, parentId: "s1", role: "plan", roleSource: .repository,
-        model: "gemini-3-pro", state: .done, isConnected: false),
+        model: "gemini-3-pro", state: .done),
       HarnessStreamSessionSummary(
         id: "s3", seq: 3, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
-        model: "gpt-5.4-codex", state: .done, isConnected: false),
+        model: "gpt-5.4-codex", state: .done),
       HarnessStreamSessionSummary(
         id: "s4", seq: 4, kind: .claude, parentId: "s1", role: "spec-reviewer", roleSource: .user,
-        model: "claude-opus-4-6", state: .working, isConnected: true),
+        model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
         id: "s5", seq: 5, kind: .claude, parentId: "s1", role: "implement", roleSource: .user,
-        model: "claude-opus-4-6", state: .permission, isConnected: true),
+        model: "claude-opus-4-6", state: .permission),
       HarnessStreamSessionSummary(
         id: "s6", seq: 6, kind: .claude, parentId: "s2", role: "spec-check", roleSource: .user,
-        model: "claude-sonnet-4-6", state: .done, isConnected: false),
+        model: "claude-sonnet-4-6", state: .done),
     ]
   }
 
@@ -100,7 +100,7 @@ extension DesignSceneFixtures {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .idle, isConnected: true)
+        model: "claude-opus-4-6", state: .idle)
     ]
     var entries: [HarnessEntry] = []
     for turn in 1...4 {

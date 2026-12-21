@@ -11,7 +11,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか。完了メタが途中完了や子待ちの区切りにも出る、`60.0s` のような繰り上がり表記が出る。
 /// 進行中表示や生成中キャレットが消えない。確認要求の到着で、入力中の下書きや IME 変換中の文字が
-/// 入力欄ごと畳まれて画面から消える。パンくずの状態ピルで状態を見分けられない。
+/// 入力欄ごと畳まれて画面から消える。子セッション閲覧中の入力欄で送信先がメイン会話だと分からない。
 @MainActor
 final class HarnessComposerCardTests: OrbeTestCase {
   override func setUpWithError() throws {
@@ -217,9 +217,8 @@ final class HarnessComposerCardTests: OrbeTestCase {
       HarnessElapsedTimeText.format(since: start, now: start.addingTimeInterval(-3)), "0:00")
   }
 
-  /// セッション短縮名は親を「メイン」（英語 `"Main"`）、子を役割名、役割が無ければ ID とする。
-  /// 状態ピルは `.idle` 以外の 10 状態がそれぞれ別の文言で判別でき、`.idle` はピルを持たない（休止軸だけで表す）。
-  func testSessionPresentationShortNameAndDistinctStatePills() {
+  /// セッション短縮名は親を「メイン」（英語 `"Main"`）、子を無害化済みの役割名、役割が無ければ ID とする。
+  func testSessionPresentationShortName() {
     let ja = LocalizationStore(language: .ja)
     let en = LocalizationStore(language: .en)
     XCTAssertEqual(
@@ -230,27 +229,86 @@ final class HarnessComposerCardTests: OrbeTestCase {
         id: "s1", isRoot: true, role: "planner", localization: en), "Main")
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
-        id: "s2", isRoot: false, role: "reviewer", localization: ja), "reviewer")
+        id: "s2", isRoot: false, role: "rev\u{202E}iewer", localization: ja), "reviewer")
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
         id: "s3", isRoot: false, role: nil, localization: ja), "s3")
+  }
 
-    XCTAssertNil(HarnessSessionPresentation.statePill(for: .idle))
-    let states: [HarnessSessionState] = [
-      .connecting, .working, .waitingChild, .waitingParent, .waitingRecovery, .permission,
-      .waitingUser, .done, .failed, .cancelled,
+  /// 入力欄プレースホルダは、ライブ会話中の子・孫閲覧時は他稼働・確認待ちより優先して「メイン会話へ送信…」とし、
+  /// 非ライブ時は「接続後に入力できます」、親閲覧時は稼働有無に応じた通常プレースホルダにする。
+  func testSubagentComposerPlaceholderPriority() throws {
+    let ja = LocalizationStore(language: .ja)
+    let sessions = [
+      Self.rootSession(state: .working),
+      HarnessStreamSessionSummary(
+        id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
+        model: "gpt-5.4", state: .done),
     ]
-    let labels = states.compactMap { state in
-      HarnessSessionPresentation.statePill(for: state).map { ja.string($0.label) }
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), sessions: sessions, inspectedSessionId: "s2")
+    model.configurePreviewInteraction(isLive: true, hasRunningTurn: true)
+
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 760, height: 320),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: HarnessComposerCardView(
+        composer: model.composer, inquiryDock: model.inquiryDock, stream: model
+      )
+      .frame(width: 760)
+      .environment(\.localization, ja)
+      .environment(\.chromeFontResolver, ChromeFontResolver()))
+    window.contentView = hosting
+    defer { window.contentView = nil }
+
+    func currentPlaceholder() -> String? {
+      flush(window)
+      return model.focusCoordinator.composerTextView?.placeholder
     }
-    XCTAssertEqual(labels.count, states.count, "休止以外の全 10 状態は状態ピルを持つ")
-    XCTAssertEqual(Set(labels).count, states.count, "状態ピルの文言で 10 状態を判別できる")
+
+    pumpMain(
+      until: {
+        self.flush(window)
+        return model.focusCoordinator.composerTextView != nil
+      }, "入力欄がマウントされる")
+    XCTAssertEqual(
+      currentPlaceholder(), ja.string(.harnessComposerPlaceholderSubagent),
+      "ライブ会話中の子閲覧時は他セッション稼働中でも「メイン会話へ送信…」を優先表示する")
+
+    // 確認待ち中（下書きありで最小入力欄展開時）も子閲覧時は「メイン会話へ送信…」が予約入力より優先される。
+    model.configurePreviewInteraction(isLive: true, hasRunningTurn: false)
+    model.inquiries = [Self.permissionInquiry()]
+    model.syncRuntimeSnapshot()
+    model.insertIntoComposer("確認後の指示")
+    XCTAssertEqual(
+      currentPlaceholder(), ja.string(.harnessComposerPlaceholderSubagent),
+      "確認待ち中の最小入力欄でも子閲覧時は「メイン会話へ送信…」を優先表示する")
+
+    model.inquiries = []
+    model.syncRuntimeSnapshot()
+    model.inspectSession(nil)
+    model.configurePreviewInteraction(isLive: true, hasRunningTurn: true)
+    XCTAssertEqual(
+      currentPlaceholder(), ja.string(.harnessComposerPlaceholderQueued),
+      "親閲覧へ戻ると稼働中は予約入力プレースホルダになる")
+
+    model.configurePreviewInteraction(isLive: true, hasRunningTurn: false)
+    XCTAssertEqual(
+      currentPlaceholder(), ja.string(.harnessComposerPlaceholderLive),
+      "親閲覧の通常ライブ待機中は通常プレースホルダになる")
+
+    model.inspectSession("s2")
+    model.configurePreviewInteraction(isLive: false, hasRunningTurn: false)
+    XCTAssertEqual(
+      currentPlaceholder(), ja.string(.harnessComposerPlaceholderOffline),
+      "非ライブの過去ログ閲覧時は子閲覧中でも「接続後に入力できます」を保つ")
   }
 
   private static func rootSession(state: HarnessSessionState) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-      model: "claude-opus-4-6", state: state, isConnected: true)
+      model: "claude-opus-4-6", state: state)
   }
 
   static func liveModel() -> HarnessStreamModel {

@@ -66,13 +66,10 @@ extension HarnessStreamEntryMapper {
   ) -> MappedElement {
     let childId = matchedSessionId(from: item.summary, in: context.sessionsById)
     let summary = childId.flatMap { context.sessionsById[$0] }
-    let note: HarnessDisplayText? = summary.flatMap {
-      $0.isSuspended ? .key(.harnessLogNoteSuspended) : nil
-    }
     let log = makeDeliveredLog(
       id: id, item: item,
       meta: DeliveredLogMeta(
-        dot: .done, verb: .key(.harnessLogVerbReport), note: note, openSessionId: childId))
+        dot: .done, verb: .key(.harnessLogVerbReport), openSessionId: childId))
     return .workStep(
       RawWorkStep(
         key: .entrySub(entryIndex, subIndex), category: .report, log: log,
@@ -100,7 +97,6 @@ extension HarnessStreamEntryMapper {
   private struct DeliveredLogMeta {
     let dot: HarnessStreamLogItem.DotKind
     let verb: HarnessDisplayText
-    var note: HarnessDisplayText?
     var openSessionId: String?
   }
 
@@ -114,7 +110,7 @@ extension HarnessStreamEntryMapper {
     body.appendDeliveryBody(kind: item.kind, text: item.shown)
     return makeLog(
       id: id, dot: meta.dot, verb: meta.verb, main: .raw(safeSummary),
-      note: meta.note, openSessionId: meta.openSessionId, bodyBlocks: body.build())
+      openSessionId: meta.openSessionId, bodyBlocks: body.build())
   }
 
   static func mapToolLog(
@@ -193,7 +189,6 @@ extension HarnessStreamEntryMapper {
       noteParts.append(
         groupNote(group: group, childId: info.child, cursor: cursor, context: context))
     }
-    if let stateNote = childSuspendedNote(summary) { noteParts.append(stateNote) }
 
     var body = BodyBuilder()
     if let roleSource = info.roleSource {
@@ -355,14 +350,6 @@ extension HarnessStreamEntryMapper {
       return .formatString(.harnessLogNoteGroupHeld, safeGroup)
     }
     return .formatString(.harnessLogNoteGroupOnly, safeGroup)
-  }
-
-  private static func childSuspendedNote(
-    _ summary: HarnessStreamSessionSummary?
-  ) -> HarnessDisplayText? {
-    guard let summary, summary.isSuspended else { return nil }
-    if summary.state == .done { return .key(.harnessLogNoteDoneSuspended) }
-    return .key(.harnessLogNoteSuspended)
   }
 
   private static func matchedSessionId(

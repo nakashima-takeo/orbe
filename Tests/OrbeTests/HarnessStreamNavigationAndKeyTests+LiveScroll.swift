@@ -21,7 +21,7 @@ extension HarnessStreamNavigationAndKeyTests {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .working, isConnected: true)
+        model: "claude-opus-4-6", state: .working)
     ]
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: sessions,
@@ -96,10 +96,10 @@ extension HarnessStreamNavigationAndKeyTests {
   {
     let idleRoot = HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-      model: "claude-opus-4-6", state: .idle, isConnected: true)
+      model: "claude-opus-4-6", state: .idle)
     let workingChild = HarnessStreamSessionSummary(
       id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
-      model: "gpt-5.4", state: .working, isConnected: true)
+      model: "gpt-5.4", state: .working)
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [idleRoot, workingChild],
       entriesBySession: ["s1": [.message(text: "親")], "s2": [.message(text: "子")]])
@@ -308,6 +308,6 @@ extension HarnessStreamNavigationAndKeyTests {
   func liveScrollSummary(state: HarnessSessionState) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-      model: "claude-opus-4-6", state: state, isConnected: true)
+      model: "claude-opus-4-6", state: state)
   }
 }

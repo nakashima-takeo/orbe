@@ -131,6 +131,7 @@ struct HarnessComposerCardView: View {
     if stream.isFreshConnecting { return .harnessComposerPlaceholderConnecting }
     if stream.isDraft || stream.isFreshFailure { return .harnessComposerPlaceholderDraft }
     if !stream.isLive { return .harnessComposerPlaceholderOffline }
+    if stream.inspectedSessionId != nil { return .harnessComposerPlaceholderSubagent }
     if stream.hasRunningTurn || stream.hasActiveInquiry { return .harnessComposerPlaceholderQueued }
     return .harnessComposerPlaceholderLive
   }

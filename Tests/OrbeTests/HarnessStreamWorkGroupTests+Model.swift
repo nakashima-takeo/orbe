@@ -113,7 +113,7 @@ extension HarnessStreamWorkGroupTests {
   func testPendingEmptyFlipSyncsTurnSpineWithoutRebuildingDisplayedItems() {
     let idleSession = HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-      model: "claude-opus-4-6", state: .idle, isConnected: true)
+      model: "claude-opus-4-6", state: .idle)
     let entries: [HarnessEntry] = [
       human("1 ターン目"), .message(text: "回答"), human("2 ターン目"),
     ]
@@ -218,6 +218,52 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertFalse(request.animated)
   }
 
+  /// `.released(exited: false / true)` を含む過去会話を実 SQLite DB へ保存・再読込し、`HarnessStreamModel` で
+  /// 表示投影しても破損せず、接続解放エントリを出力せず前後の作業ステップを 1 作業グループのまま保つことを守る。
+  func testSavedConversationWithReleasedEntriesLoadsAndMapsTransparently() throws {
+    let conversationId = UUID()
+    let idString = conversationId.uuidString
+    let savedEntries: [HarnessEntry] = [
+      .thought(text: "前の調査"),
+      .released(exited: false),
+      .released(exited: true),
+      .thought(text: "後の確認"),
+    ]
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    do {
+      let store = HarnessConversationStore.open()
+      XCTAssertTrue(
+        store.syncConversation(
+          .init(
+            conversationId: idString, cwd: "/tmp/ws", workspaceId: UUID(),
+            workspaceRootPath: "/tmp/ws", title: "過去会話", createdAt: now, updatedAt: now,
+            clearClosure: false, approvalPolicy: .auto,
+            sessions: [
+              .init(
+                id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+                model: "claude-opus-4-7", agentSessionId: "agent-s1", startSeq: 0,
+                newEntries: savedEntries)
+            ])))
+      store.close()
+    }
+
+    let reopened = HarnessConversationStore.open()
+    defer { reopened.close() }
+    let loaded = try reopened.loadConversation(id: idString)
+    XCTAssertEqual(loaded.sessions.first?.entries, savedEntries, "DB 往復で .released 2 種を欠落なく保持する")
+
+    let body = HarnessTabBody(
+      conversationId: conversationId, cwd: "/tmp/ws", hostView: HarnessTabHostView(),
+      binding: .saved(loaded, failure: nil))
+    defer { body.detachForClose() }
+    let stream = HarnessStreamModel(body: body)
+    XCTAssertEqual(
+      stream.displayedItems.map(\.id), ["wg-0"],
+      "過去会話の .released(exited: false / true) は非表示のまま作業区間を分断しない")
+    let group = try unwrapWorkGroup(stream.displayedItems.first)
+    XCTAssertEqual(group.workStepCount, 2)
+  }
+
   private func makeModel(
     entries: [HarnessEntry], pending: [HarnessPendingEntry]
   ) -> HarnessStreamModel {
@@ -279,7 +325,7 @@ extension HarnessStreamWorkGroupTests {
   private func session() -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-      model: "claude-opus-4-6", state: .working, isConnected: true)
+      model: "claude-opus-4-6", state: .working)
   }
 
   @discardableResult

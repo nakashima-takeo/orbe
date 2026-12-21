@@ -126,6 +126,12 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertEqual(model.maxHeight, model.edgeY - 40)
     XCTAssertEqual(model.frameMinY, model.edgeY - model.maxHeight)
 
+    let sessions = HarnessPopoverLayout.compute(
+      kind: .sessions, anchor: .init(card: card, trigger: trigger, placement: .above),
+      windowSize: windowSize, topSafeInset: 40)
+    XCTAssertEqual(sessions.width, Theme.Layout.harnessPopoverSessionsWidth)
+    XCTAssertEqual(sessions.x, trigger.minX)
+
     let farTrigger = CGRect(x: 800, y: 600, width: 30, height: 22)
     let clamped = HarnessPopoverLayout.compute(
       kind: .model, anchor: .init(card: card, trigger: farTrigger, placement: .above),
@@ -158,6 +164,7 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     let card = CGRect(x: 24, y: 300, width: 212, height: 80)
     for (kind, trigger) in [
       (HarnessPopoverAnchorKind.model, CGRect(x: 150, y: 356, width: 60, height: 22)),
+      (.sessions, CGRect(x: 150, y: 356, width: 60, height: 22)),
       (.usage, CGRect(x: 30, y: 386, width: 200, height: 20)),
     ] {
       let frame = HarnessPopoverLayout.compute(

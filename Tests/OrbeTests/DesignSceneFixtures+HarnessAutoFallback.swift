@@ -99,11 +99,11 @@ extension DesignSceneFixtures {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
-        model: "gpt-5.4", state: rootWaiting ? .waitingRecovery : .idle, isConnected: true,
+        model: "gpt-5.4", state: rootWaiting ? .waitingRecovery : .idle,
         recoveryWait: rootWaiting ? waitSnapshot : nil),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "implementer", roleSource: .user,
-        model: "gpt-5.4", state: childWaiting ? .waitingRecovery : .idle, isConnected: true,
+        model: "gpt-5.4", state: childWaiting ? .waitingRecovery : .idle,
         recoveryWait: childWaiting ? waitSnapshot : nil),
     ]
     var entries: [String: [HarnessEntry]] = [

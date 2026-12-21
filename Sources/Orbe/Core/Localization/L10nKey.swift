@@ -1772,15 +1772,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerFallbackExhaustedRecovery
   case harnessBannerFallbackAdapterOnly
   case harnessBreadcrumbRootLabel
-  case harnessBreadcrumbInputHint
-  case harnessBreadcrumbDormant
-  case harnessSessionStateConnecting
-  case harnessSessionStateWorking
   case harnessSessionStateWaitingChild
   case harnessSessionStateWaitingParent
-  case harnessSessionStatePermission
   case harnessSessionStateWaitingUser
-  case harnessSessionStateDone
   case harnessSessionStateFailed
   case harnessSessionStateCancelled
   case harnessStreamEmpty
@@ -1795,7 +1789,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogVerbWarning
   case harnessLogVerbCancelled
   case harnessLogVerbConnected
-  case harnessLogVerbReleased
   case harnessLogVerbUndelivered
   case harnessWorkStepsOne
   case harnessWorkStepsOther
@@ -1812,8 +1805,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogNoteRunning
   case harnessLogNoteUnknownStatus
   case harnessLogNoteFailed
-  case harnessLogNoteSuspended
-  case harnessLogNoteDoneSuspended
   case harnessLogNoteResumed
   case harnessLogNoteAskParent
   case harnessLogNoteQuestionCount
@@ -1849,8 +1840,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogReportDeferredMain
   case harnessLogCancelByInterrupt
   case harnessLogCancelByExit
-  case harnessLogReleasedExited
-  case harnessLogReleasedSuspended
   case harnessRoleSourceUser
   case harnessRoleSourceRepository
   case harnessLogDetailRoleLayer
@@ -1917,6 +1906,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessComposerPlaceholderLive
   case harnessComposerPlaceholderQueued
   case harnessComposerPlaceholderOffline
+  case harnessComposerPlaceholderSubagent
   case harnessComposerPlaceholderDraft
   case harnessComposerPlaceholderConnecting
   case harnessDraftHeading
@@ -1952,9 +1942,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelBlockerNotReady
   case harnessModelBlockerTurnActive
   case harnessSessionsPaletteEmpty
-  case harnessSessionRunning
-  case harnessSessionSuspended
-  case harnessSessionCurrentTag
   case harnessSessionWaitingBadge
   case harnessApprovalPaletteNextTurnNotice
   case harnessApprovalPaletteErrorFallback

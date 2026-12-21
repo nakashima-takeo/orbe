@@ -11,20 +11,20 @@ extension HarnessStreamStateAndMappingTests {
   func testEntryMapperCoversAll25CommittedAnd3PendingTypesWithNoiseSuppression() throws {
     let context = makeMapperContext(
       sessions: [
-        makeSummary(id: "s1", seq: 1, parentId: nil, state: .working, isConnected: true),
+        makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
         makeSummary(
-          id: "s2", seq: 2, parentId: "s1", role: "worker", state: .done, isConnected: false),
+          id: "s2", seq: 2, parentId: "s1", role: "worker", state: .done),
       ]
     )
 
     let entries = buildAll25SampleEntries()
     let projection = HarnessStreamEntryMapper.mapCommitted(entries, context: context)
     XCTAssertEqual(
-      projection.items.count, 21,
-      "確定エントリ全 25 種を静的分類どおりに作業グループ 3 件・発話/回答 2 件・境界線 1 件・構造ログ 15 件へ写像する")
-    XCTAssertEqual(projection.items.standaloneLogs.count, 15)
+      projection.items.count, 20,
+      "確定エントリ全 25 種を静的分類どおりに作業グループ 3 件・発話/回答 2 件・境界線 1 件・構造ログ 14 件へ写像する（.released は透過）")
+    XCTAssertEqual(projection.items.standaloneLogs.count, 14)
     let logs = projection.items.flattenedLogs
-    XCTAssertEqual(logs.count, 28, "単体ログ 15 件＋作業ステップ 13 件（思考・ツール・委譲・質問・回答・組・自動許可）")
+    XCTAssertEqual(logs.count, 27, "単体ログ 14 件＋作業ステップ 13 件（思考・ツール・委譲・質問・回答・組・自動許可）")
 
     assertNonLogItems(items: projection.items)
     assertConnectedAndOutcomeNoiseSuppression(logs: logs)
@@ -50,11 +50,11 @@ extension HarnessStreamStateAndMappingTests {
     // 2. 既知セッション照合時のみ openSessionId が付き、要素単位で作業サマリと構造行へ分類される。
     let context = makeMapperContext(
       sessions: [
-        makeSummary(id: "s1", seq: 1, parentId: nil, state: .working, isConnected: true),
+        makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
         makeSummary(
-          id: "s2", seq: 2, parentId: "s1", role: "plan", state: .done, isConnected: false),
+          id: "s2", seq: 2, parentId: "s1", role: "plan", state: .done),
         makeSummary(
-          id: "s3", seq: 3, parentId: "s1", role: "impl", state: .waitingParent, isConnected: true),
+          id: "s3", seq: 3, parentId: "s1", role: "impl", state: .waitingParent),
       ])
     let delivered: [HarnessEntry] = [
       .delivered(items: [
@@ -85,7 +85,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(reportGroup.delegatedRoles, ["plan"])
     let doneKnown = reportGroup.steps[0].log
     XCTAssertEqual(doneKnown.openSessionId, "s2", "既知子への報告のみ開くアクションを持つ")
-    XCTAssertEqual(doneKnown.note, .key(.harnessLogNoteSuspended), "切断済み子には休止注記が付く")
+    XCTAssertNil(doneKnown.note, "子完了報告ステップに注記は付かない")
     let doneUnknown = reportGroup.steps[1].log
     XCTAssertNil(doneUnknown.openSessionId, "未知セッション ID には開くアクションを露出しない")
 
@@ -242,6 +242,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(delegates.count, 2)
     XCTAssertEqual(delegates.map(\.dot), [.done, .done])
     XCTAssertEqual(delegates.map(\.main), [.raw("worker"), .raw("worker")])
+    XCTAssertNil(delegates[0].note, "組なしの委譲ステップに注記は付かない")
 
     let askParents = logs.filter { $0.verb == .raw("AskParent") }
     XCTAssertEqual(askParents.map(\.dot), [.done, .done], "作業ステップの AskParent は静かな done ドット")
@@ -280,9 +281,6 @@ extension HarnessStreamStateAndMappingTests {
       cancelledLogs[1].note,
       .plural(
         count: 1, one: .harnessLogNoteRemainingWaitsOne, other: .harnessLogNoteRemainingWaitsOther))
-    XCTAssertEqual(
-      logs.first { $0.verb == .key(.harnessLogVerbReleased) }?.main,
-      .key(.harnessLogReleasedExited))
     XCTAssertEqual(
       logs.filter { $0.verb == .key(.harnessLogVerbUndelivered) }.count, 1,
       "空の undelivered は非表示、非空のみログ化")

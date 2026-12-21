@@ -65,6 +65,8 @@ indirect enum HarnessDisplayText: Equatable, Sendable {
 }
 
 struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
+  static let rootSessionId = "s1"
+
   let id: String
   let seq: Int
   let kind: HarnessAgentKind
@@ -73,13 +75,10 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
   let roleSource: HarnessRoleSource?
   let model: String?
   let state: HarnessSessionState
-  let isConnected: Bool
   /// 回復待ちの写し（待っていなければ `nil`）。
   let recoveryWait: HarnessRecoveryWaitSnapshot?
 
-  var isSuspended: Bool {
-    HarnessSessionPresentation.isSuspended(state: state, isConnected: isConnected)
-  }
+  var isRoot: Bool { id == Self.rootSessionId }
 
   init(
     id: String,
@@ -90,7 +89,6 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     roleSource: HarnessRoleSource?,
     model: String?,
     state: HarnessSessionState,
-    isConnected: Bool,
     recoveryWait: HarnessRecoveryWaitSnapshot? = nil
   ) {
     self.id = id
@@ -101,7 +99,6 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     self.roleSource = roleSource
     self.model = HarnessTextSanitizer.sanitizeOptionalTitle(model)
     self.state = state
-    self.isConnected = isConnected
     self.recoveryWait = recoveryWait
   }
 
@@ -115,7 +112,6 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       roleSource: snapshot.roleSource,
       model: snapshot.model,
       state: snapshot.state,
-      isConnected: snapshot.isConnected,
       recoveryWait: snapshot.recoveryWait
     )
   }
@@ -129,8 +125,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       role: saved.role,
       roleSource: saved.roleSource,
       model: saved.model,
-      state: .idle,
-      isConnected: false
+      state: .idle
     )
   }
 
@@ -143,8 +138,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       role: frozen.role,
       roleSource: frozen.roleSource,
       model: frozen.model,
-      state: .idle,
-      isConnected: false
+      state: .idle
     )
   }
 }
@@ -155,16 +149,32 @@ enum HarnessStatePanelKind: Equatable {
   case unavailable(HarnessTabUnavailableReason)
 }
 
-/// パンくずの 1 ノード。状態（`state`）と休止（`isSuspended`）は直交 2 軸として保持する。
+/// パンくずの 1 ノード。
 struct HarnessBreadcrumbCrumb: Identifiable, Equatable {
   let id: String
   let targetSessionId: String?
   let label: HarnessDisplayText
+  /// 会話内の非ルートセッション間で表示名が重複するときだけ添える識別用 ID。
+  let disambiguationId: String?
   /// 現在ノードだけに添えるモデルと CLI。
   let modelPair: HarnessModelPairParts?
-  let state: HarnessSessionState
-  let isSuspended: Bool
   let isCurrent: Bool
+
+  init(
+    id: String,
+    targetSessionId: String?,
+    label: HarnessDisplayText,
+    disambiguationId: String? = nil,
+    modelPair: HarnessModelPairParts?,
+    isCurrent: Bool
+  ) {
+    self.id = id
+    self.targetSessionId = targetSessionId
+    self.label = label
+    self.disambiguationId = disambiguationId
+    self.modelPair = modelPair
+    self.isCurrent = isCurrent
+  }
 }
 
 struct HarnessDiffStats: Equatable, Sendable {
@@ -309,7 +319,7 @@ struct HarnessLiveSessionRef: Identifiable, Equatable, Sendable {
 
   init(_ session: HarnessStreamSessionSummary) {
     self.id = session.id
-    self.isRoot = session.parentId == nil
+    self.isRoot = session.isRoot
     self.role = session.role
   }
 }

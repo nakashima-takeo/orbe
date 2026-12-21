@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 子・孫セッション閲覧時のみスクロール領域直上へ固定表示するパンくずバー。
-/// 状態軸（全 11 状態のグリフ・状態ピル）と休止軸（`isSuspended`）を直交して表す。
+/// 左から `← メイン / <祖先> / <現在>` を並べ、右端へ現在ノードの `<モデル> (<CLI>)` を添える。
 /// 4 ノード以上で全ノードが収まらない幅では、先頭・直前の親・現在ノードを残して途中の祖先を `…` のメニューへ畳み、
 /// それでも収まらなければ直前の親も畳む。
 struct HarnessBreadcrumbBar: View {
@@ -9,6 +9,31 @@ struct HarnessBreadcrumbBar: View {
   let onSelectSession: (String?) -> Void
 
   @Environment(\.localization) private var localization
+  @Environment(\.chromeFontResolver) private var fontResolver
+  @State private var hoveredAncestor: AncestorHoverTarget?
+
+  /// 中間祖先ノード内のホバー対象パーツ（役割名と識別用 ID の 0pt 境界跨ぎでの enter/exit 逆転を吸収する）。
+  enum AncestorHoverTarget: Hashable {
+    case label(String)
+    case disambiguationId(String)
+
+    var crumbId: String {
+      switch self {
+      case .label(let id), .disambiguationId(let id): id
+      }
+    }
+  }
+
+  static func updatedAncestorHover(
+    current: AncestorHoverTarget?,
+    target: AncestorHoverTarget,
+    isHovered: Bool
+  ) -> AncestorHoverTarget? {
+    if isHovered {
+      return target
+    }
+    return current == target ? nil : current
+  }
 
   /// 途中の祖先を畳んだ並び。畳めるのは 4 ノード以上のときだけ。
   struct Collapsed: Equatable {
@@ -28,34 +53,48 @@ struct HarnessBreadcrumbBar: View {
       tail: Array(crumbs.suffix(tailCount)))
   }
 
-  var body: some View {
-    HStack(spacing: Theme.Space.step) {
-      if let withParent = Self.collapse(crumbs, keepsParent: true),
-        let headOnly = Self.collapse(crumbs, keepsParent: false)
-      {
-        ViewThatFits(in: .horizontal) {
-          chain(crumbs.map(Segment.node))
-          chain(segments(withParent))
-          chain(segments(headOnly))
-        }
-      } else {
-        chain(crumbs.map(Segment.node))
+  /// 畳んだ祖先メニュー内の表示タイトル列。会話全体で解決済みの識別用 ID があるノードだけ `(<id>)` を添える。
+  static func hiddenMenuTitles(
+    _ crumbs: [HarnessBreadcrumbCrumb],
+    localization: LocalizationStore
+  ) -> [String] {
+    crumbs.map { crumb in
+      let label = crumb.label.resolve(with: localization)
+      if let disambiguationId = crumb.disambiguationId {
+        return "\(label) (\(disambiguationId))"
       }
-      Spacer(minLength: Theme.Space.step)
-      Text(localization.string(.harnessBreadcrumbInputHint))
-        .font(Font.theme.harnessBreadcrumb)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
-        .lineLimit(1)
-        .fixedSize()
+      return label
     }
-    .frame(maxWidth: Theme.Layout.harnessStreamMaxWidth)
-    .padding(.horizontal, Theme.Layout.harnessStreamPadX)
-    .padding(.vertical, Theme.Layout.harnessBreadcrumbPadY)
-    .frame(maxWidth: .infinity)
-    .overlay(alignment: .bottom) {
-      Rectangle()
-        .fill(Color.theme.surface1)
-        .frame(height: Theme.Stroke.hairline)
+  }
+
+  var body: some View {
+    barContent
+      .frame(maxWidth: Theme.Layout.harnessStreamMaxWidth, alignment: .leading)
+      .padding(.horizontal, Theme.Layout.harnessStreamPadX)
+      .padding(.vertical, Theme.Layout.harnessBreadcrumbPadY)
+      .frame(maxWidth: .infinity)
+      .overlay(alignment: .bottom) {
+        Rectangle()
+          .fill(Color.theme.surface1)
+          .frame(height: Theme.Stroke.hairline)
+      }
+      .onChange(of: crumbs) { _, _ in
+        hoveredAncestor = nil
+      }
+  }
+
+  @ViewBuilder
+  private var barContent: some View {
+    if let withParent = Self.collapse(crumbs, keepsParent: true),
+      let headOnly = Self.collapse(crumbs, keepsParent: false)
+    {
+      ViewThatFits(in: .horizontal) {
+        barRow(crumbs.map(Segment.node))
+        barRow(segments(withParent))
+        barRow(segments(headOnly))
+      }
+    } else {
+      barRow(crumbs.map(Segment.node))
     }
   }
 
@@ -68,28 +107,143 @@ struct HarnessBreadcrumbBar: View {
     [.node(collapsed.head), .hidden(collapsed.hidden)] + collapsed.tail.map(Segment.node)
   }
 
-  private func chain(_ segments: [Segment]) -> some View {
-    HStack(spacing: Theme.Space.note) {
+  /// 全要素をフラットな 1 層 `HStack(spacing: 0)` に並べ、余白の二重膨張と優先度偏りによる 0pt 消失を防ぐ。
+  private func barRow(_ segments: [Segment]) -> some View {
+    let modelPair = crumbs.last?.modelPair
+    return HStack(spacing: 0) {
       ForEach(segments.indices, id: \.self) { index in
         if index > 0 {
-          MarkGlyph(
-            kind: .chevronRight,
-            width: Theme.Layout.harnessLogChevronSize,
-            color: Color.theme.harnessTextSubtle
-          )
+          Text(verbatim: "/")
+            .font(Font.theme.harnessBreadcrumb)
+            .foregroundStyle(Color.theme.harnessTextSubtle)
+            .fixedSize()
+            .padding(.horizontal, Theme.Space.note)
         }
         switch segments[index] {
         case .node(let crumb) where crumb.isCurrent:
-          HarnessBreadcrumbCurrentNode(crumb: crumb)
-            .layoutPriority(1)
+          fontResolver.text(
+            crumb.label.resolve(with: localization), base: Theme.Typography.harnessBreadcrumbCurrent
+          )
+          .font(Font.theme.harnessBreadcrumbCurrent)
+          .foregroundStyle(Color.theme.textPrimary)
+          .lineLimit(1)
+          .truncationMode(.tail)
+          if let disambiguationId = crumb.disambiguationId {
+            disambiguationIdText(disambiguationId, isHovered: false)
+          }
+        case .node(let crumb) where index == 0:
+          HarnessBreadcrumbBackButton(crumb: crumb, onSelect: selectSession)
         case .node(let crumb):
-          HarnessBreadcrumbAncestorButton(crumb: crumb, onSelect: onSelectSession)
+          ancestorChildren(crumb)
         case .hidden(let hidden):
-          HarnessBreadcrumbHiddenMenu(crumbs: hidden, onSelect: onSelectSession)
+          HarnessBreadcrumbHiddenMenu(crumbs: hidden, onSelect: selectSession)
         }
+      }
+      Spacer(minLength: modelPair == nil ? 0 : Theme.Space.step)
+        .layoutPriority(-1)
+      if let pair = modelPair {
+        modelPairChildren(pair)
       }
     }
     .lineLimit(1)
+  }
+
+  /// モデル名と `(<CLI>)` を入れ子 `HStack` にせずフラット 1 層へ展開し、固定幅部を含む複合子の
+  /// 早期省略を防ぐ。
+  @ViewBuilder
+  private func modelPairChildren(_ pair: HarnessModelPairParts) -> some View {
+    if let model = pair.model, !model.isEmpty {
+      Text(verbatim: model)
+        .font(Font.theme.harnessMeta)
+        .foregroundStyle(Color.theme.harnessTextSubtle)
+        .lineLimit(1)
+        .truncationMode(.tail)
+      Text(verbatim: "(\(pair.cli))")
+        .font(Font(HarnessModelPairView.cliFont(for: Theme.Typography.harnessMeta) as CTFont))
+        .foregroundStyle(Color.theme.harnessTextSubtle)
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.leading, Theme.Layout.harnessModelPairGap)
+    } else {
+      Text(verbatim: pair.cli)
+        .font(Font.theme.harnessMeta)
+        .foregroundStyle(Color.theme.harnessTextSubtle)
+        .lineLimit(1)
+        .fixedSize()
+    }
+  }
+
+  /// 中間祖先の役割名ボタンと識別用 ID を入れ子 `HStack` にせずフラット 1 層へ展開する。
+  @ViewBuilder
+  private func ancestorChildren(_ crumb: HarnessBreadcrumbCrumb) -> some View {
+    let isHovered = hoveredAncestor?.crumbId == crumb.id
+    HarnessBreadcrumbAncestorButton(
+      crumb: crumb,
+      isHovered: isHovered,
+      onHoverChange: { setAncestorHover(.label(crumb.id), isHovered: $0) },
+      onSelect: selectSession
+    )
+    if let disambiguationId = crumb.disambiguationId {
+      disambiguationIdText(disambiguationId, isHovered: isHovered)
+        .padding(.vertical, Theme.Space.hair)
+        .contentShape(Rectangle())
+        .onHover { setAncestorHover(.disambiguationId(crumb.id), isHovered: $0) }
+        .onTapGesture { selectSession(crumb.targetSessionId) }
+    }
+  }
+
+  private func disambiguationIdText(_ id: String, isHovered: Bool) -> some View {
+    Text(verbatim: id)
+      .font(Font.theme.harnessMeta)
+      .foregroundStyle(isHovered ? Color.theme.textSecondary : Color.theme.harnessTextSubtle)
+      .lineLimit(1)
+      .fixedSize()
+      .padding(.leading, Theme.Space.tick)
+  }
+
+  private func setAncestorHover(_ target: AncestorHoverTarget, isHovered: Bool) {
+    hoveredAncestor = Self.updatedAncestorHover(
+      current: hoveredAncestor, target: target, isHovered: isHovered)
+  }
+
+  private func selectSession(_ targetSessionId: String?) {
+    hoveredAncestor = nil
+    onSelectSession(targetSessionId)
+  }
+}
+
+/// 先頭の戻るリンク（`← メイン`）。クリックでメイン会話へ戻る。
+private struct HarnessBreadcrumbBackButton: View {
+  let crumb: HarnessBreadcrumbCrumb
+  let onSelect: (String?) -> Void
+
+  @Environment(\.localization) private var localization
+  @Environment(\.chromeFontResolver) private var fontResolver
+  @State private var isHovered = false
+
+  var body: some View {
+    let color = isHovered ? Color.theme.textPrimary : Color.theme.textSecondary
+    Button {
+      onSelect(crumb.targetSessionId)
+    } label: {
+      HStack(spacing: Theme.Space.tick) {
+        MarkGlyph(
+          kind: .arrowLeft,
+          width: Theme.Layout.harnessBreadcrumbBackArrowSize,
+          color: color
+        )
+        fontResolver.text(
+          crumb.label.resolve(with: localization), base: Theme.Typography.harnessBreadcrumb
+        )
+        .font(Font.theme.harnessBreadcrumb)
+        .foregroundStyle(color)
+      }
+      .padding(.vertical, Theme.Space.hair)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .fixedSize()
+    .onHover { isHovered = $0 }
   }
 }
 
@@ -99,116 +253,60 @@ private struct HarnessBreadcrumbHiddenMenu: View {
   let onSelect: (String?) -> Void
 
   @Environment(\.localization) private var localization
+  @State private var isHovered = false
 
   var body: some View {
+    let titles = HarnessBreadcrumbBar.hiddenMenuTitles(crumbs, localization: localization)
     Menu {
-      ForEach(crumbs) { crumb in
-        Button(crumb.label.resolve(with: localization)) {
+      ForEach(Array(zip(crumbs, titles)), id: \.0.id) { crumb, title in
+        Button {
           onSelect(crumb.targetSessionId)
+        } label: {
+          Text(verbatim: title)
         }
       }
     } label: {
       Text(verbatim: "…")
         .font(Font.theme.harnessBreadcrumb)
-        .foregroundStyle(Color.theme.accentBright)
-        .padding(.horizontal, Theme.Layout.harnessBreadcrumbItemPadX)
+        .foregroundStyle(isHovered ? Color.theme.textPrimary : Color.theme.textMuted)
+        .padding(.vertical, Theme.Space.hair)
+        .contentShape(Rectangle())
     }
     .menuStyle(.button)
     .buttonStyle(.plain)
     .menuIndicator(.hidden)
     .fixedSize()
+    .onHover { isHovered = $0 }
     .help(localization.string(.harnessBreadcrumbHiddenAncestors))
+    .accessibilityLabel(localization.string(.harnessBreadcrumbHiddenAncestors))
   }
 }
 
-/// 祖先ノード（状態グリフ＋役割名）。クリックでそのセッションへ移る。
+/// 中間の祖先ノード。クリックでそのセッションへ移る。
 private struct HarnessBreadcrumbAncestorButton: View {
   let crumb: HarnessBreadcrumbCrumb
+  let isHovered: Bool
+  let onHoverChange: (Bool) -> Void
   let onSelect: (String?) -> Void
 
   @Environment(\.localization) private var localization
   @Environment(\.chromeFontResolver) private var fontResolver
-  @State private var isHovered = false
 
   var body: some View {
     Button {
       onSelect(crumb.targetSessionId)
     } label: {
-      HStack(spacing: Theme.Space.tick) {
-        HarnessSessionStateGlyph(
-          state: crumb.state,
-          isSuspended: crumb.isSuspended,
-          size: Theme.Layout.harnessBreadcrumbGlyphSize
-        )
-        fontResolver.text(
-          crumb.label.resolve(with: localization), base: Theme.Typography.harnessBreadcrumb
-        )
-        .font(Font.theme.harnessBreadcrumb)
-        .foregroundStyle(Color.theme.accentBright)
-      }
-      .padding(.horizontal, Theme.Layout.harnessBreadcrumbItemPadX)
+      fontResolver.text(
+        crumb.label.resolve(with: localization), base: Theme.Typography.harnessBreadcrumb
+      )
+      .font(Font.theme.harnessBreadcrumb)
+      .foregroundStyle(isHovered ? Color.theme.textPrimary : Color.theme.textMuted)
+      .lineLimit(1)
+      .truncationMode(.tail)
       .padding(.vertical, Theme.Space.hair)
-      .background(isHovered ? Color.theme.hoverFill : Color.clear)
-      .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessBreadcrumbItemRadius))
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .onHover { isHovered = $0 }
-  }
-}
-
-/// 現在ノード（状態グリフ＋役割名＋状態ピル＋休止表示＋CLI・モデル）。
-private struct HarnessBreadcrumbCurrentNode: View {
-  let crumb: HarnessBreadcrumbCrumb
-
-  @Environment(\.localization) private var localization
-  @Environment(\.chromeFontResolver) private var fontResolver
-
-  var body: some View {
-    HStack(spacing: Theme.Space.note) {
-      HarnessSessionStateGlyph(
-        state: crumb.state,
-        isSuspended: crumb.isSuspended,
-        size: Theme.Layout.harnessBreadcrumbGlyphSize
-      )
-      fontResolver.text(
-        crumb.label.resolve(with: localization), base: Theme.Typography.harnessBreadcrumbCurrent
-      )
-      .font(Font.theme.harnessBreadcrumbCurrent)
-      .foregroundStyle(Color.theme.textPrimary)
-      .lineLimit(1)
-      .layoutPriority(1)
-      if let pill = HarnessSessionPresentation.statePill(for: crumb.state) {
-        statePill(
-          localization.string(pill.label), foreground: pill.foreground,
-          background: pill.background)
-        if crumb.isSuspended {
-          Text(verbatim: "· \(localization.string(.harnessBreadcrumbDormant))")
-            .font(Font.theme.harnessBreadcrumb)
-            .foregroundStyle(Color.theme.harnessTextSubtle)
-            .fixedSize()
-        }
-      } else if crumb.isSuspended {
-        statePill(
-          localization.string(.harnessBreadcrumbDormant),
-          foreground: Color.theme.harnessTextSubtle, background: Color.theme.bgSunken)
-      }
-      if let pair = crumb.modelPair {
-        HarnessModelPairView(
-          parts: pair, font: Theme.Typography.harnessMeta,
-          modelColor: Color.theme.harnessTextSubtle, cliColor: Color.theme.harnessTextSubtle)
-      }
-    }
-  }
-
-  private func statePill(_ label: String, foreground: Color, background: Color) -> some View {
-    Text(verbatim: label)
-      .font(Font.theme.harnessToolbarBadge)
-      .foregroundStyle(foreground)
-      .padding(.horizontal, Theme.Space.note)
-      .padding(.vertical, 1)
-      .background(background)
-      .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
-      .fixedSize()
+    .onHover(perform: onHoverChange)
   }
 }

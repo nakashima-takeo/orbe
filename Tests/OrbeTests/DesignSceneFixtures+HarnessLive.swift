@@ -2,7 +2,7 @@ import Foundation
 
 @testable import Orbe
 
-/// 浮遊コンポーザーカードのライブ表示・確認待ち展開・パンくず全状態の撮影用フィクスチャ。
+/// 浮遊コンポーザーカードのライブ表示・確認待ち展開・パンくず表示の撮影用フィクスチャ。
 extension DesignSceneFixtures {
   /// ライブ表示の撮影用に、セッション・進行中出力・待ち条件・問い合わせを差し替えた稼働中モデルを作る。
   static func harnessLiveStageModel(
@@ -39,13 +39,11 @@ extension DesignSceneFixtures {
     parentId: String? = nil,
     role: String? = nil,
     model: String = "claude-opus-4-6",
-    state: HarnessSessionState,
-    isConnected: Bool = true
+    state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: seq, kind: kind, parentId: parentId, role: role,
-      roleSource: role == nil ? nil : .user, model: model, state: state,
-      isConnected: isConnected)
+      roleSource: role == nil ? nil : .user, model: model, state: state)
   }
 
   static let harnessSampleQueuedInputs = [
@@ -139,7 +137,7 @@ extension DesignSceneFixtures {
     return model
   }
 
-  /// 中断・休止した孫セッションを閲覧し、祖先が稼働・子待ちのパンくずを表示する画面。
+  /// 中断した孫セッションを閲覧するパンくず表示の画面。
   static func harnessBreadcrumbStatesModel() -> HarnessStreamModel {
     let entries: [HarnessEntry] = [
       .delivered(items: [
@@ -157,7 +155,33 @@ extension DesignSceneFixtures {
           state: .waitingChild),
         harnessLiveSession(
           "s3", seq: 3, kind: .codex, parentId: "s2", role: "spec-check",
-          model: "gpt-5.4-codex", state: .cancelled, isConnected: false),
+          model: "gpt-5.4-codex", state: .cancelled),
+      ],
+      entriesBySession: ["s1": harnessLiveConversationEntries(), "s3": entries],
+      inspectedSessionId: "s3",
+      hasRunningTurn: true)
+  }
+
+  /// 会話内に同一役割が重複するパンくず表示の画面（標準幅と 470pt 狭幅の長名省略確認用）。
+  static func harnessBreadcrumbDuplicateModel(longRoles: Bool = false) -> HarnessStreamModel {
+    let role = longRoles ? "architecture-reviewer-primary" : "reviewer"
+    let model = longRoles ? "claude-sonnet-4-6-extended" : "claude-sonnet-4-6"
+    let entries: [HarnessEntry] = [
+      .delivered(items: [
+        HarnessDeliveredItem(
+          kind: .fromParent, summary: "重複役割のレビュー", shown: "境界値と狭幅レイアウトを点検してください")
+      ]),
+      .message(text: "重複する役割名の直後に控えめな ID を添え、狭幅では役割名から省略します。"),
+    ]
+    return harnessLiveStageModel(
+      sessions: [
+        harnessLiveSession("s1", seq: 1, state: .working),
+        harnessLiveSession(
+          "s2", seq: 2, kind: .codex, parentId: "s1", role: role, model: "gpt-5.4",
+          state: .waitingChild),
+        harnessLiveSession(
+          "s3", seq: 3, kind: .claude, parentId: "s2", role: role, model: model,
+          state: .working),
       ],
       entriesBySession: ["s1": harnessLiveConversationEntries(), "s3": entries],
       inspectedSessionId: "s3",
