@@ -7,14 +7,6 @@ extension TextRope {
   /// 合成文字の区間を探すために、位置の前後それぞれに読む単位の数。
   private static let clusterWindow = 64
 
-  /// 行の中身の区間（行末の改行と、その前の `\r` を除く）。
-  func contentRange(ofRow row: Int) -> NSRange {
-    let start = lineStart(row)
-    var end = row + 1 < lineCount ? lineStart(row + 1) - 1 : length
-    if end > start, unit(at: end - 1) == 0x0D { end -= 1 }
-    return NSRange(location: start, length: end - start)
-  }
-
   /// 位置の単位（本文の外なら nil）。
   func unit(at offset: Int) -> UInt16? {
     guard offset >= 0, offset < length else { return nil }

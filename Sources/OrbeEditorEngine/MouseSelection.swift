@@ -34,7 +34,7 @@ final class MouseSelection: NSObject {
   enum Drag {
     case text
     case numbers
-    case link(URL, NSPoint)
+    case link(MetalTextSurface.LinkHit, NSPoint)
     /// 選択の字の上を押した（本文のドラッグの候補）。離したらキャレットを置く位置とその付きと、押した位置（窓の座標）。
     case candidate(Int, upstream: Bool, NSPoint)
     /// 絵の差し込みの選べる文を選んでいる。
@@ -133,9 +133,9 @@ final class MouseSelection: NSObject {
     self.view = view
     view.window?.makeFirstResponder(view)
     if hit.area == .text, flags.intersection([.command, .shift, .option]) == .command,
-      event.clickCount == 1, let url = surface.link(at: point)
+      event.clickCount == 1, let linkHit = surface.link(at: point)
     {
-      drag = .link(url, event.locationInWindow)
+      drag = .link(linkHit, event.locationInWindow)
       return
     }
     let current = site.editor.state.cursors
@@ -299,19 +299,20 @@ final class MouseSelection: NSObject {
     }
   }
 
-  func mouseUp(_ event: NSEvent, in view: NSView) {
+  @discardableResult
+  func mouseUp(_ event: NSEvent, in view: NSView) -> String? {
     stopAutoscroll()
     defer { drag = nil }
     if case .candidate(let offset, let upstream, _) = drag {
       site?.editor.select(CursorList(Cursor(offset, upstream: upstream)), reveal: .minimal)
-      return
+      return nil
     }
-    if releasePress(at: local(event.locationInWindow, in: view)) { return }
-    guard case .link(let url, let down) = drag, let surface else { return }
+    if releasePress(at: local(event.locationInWindow, in: view)) { return nil }
+    guard case .link(let linkHit, let down) = drag, let surface else { return nil }
     guard Self.moved(event, from: down) <= Self.clickSlop,
-      surface.link(at: local(event.locationInWindow, in: view)) == url
-    else { return }
-    surface.host?.openLink(url)
+      surface.link(at: local(event.locationInWindow, in: view)) == linkHit
+    else { return nil }
+    return linkHit.raw
   }
 
   /// 押した位置（窓の座標）から動いた距離。

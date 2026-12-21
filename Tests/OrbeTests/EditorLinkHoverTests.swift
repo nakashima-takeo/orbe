@@ -23,6 +23,7 @@ final class EditorLinkHoverTests: OrbeTestCase {
       https://example.com/auto
       [連絡](mailto:security@orbe.dev)
       [ローカル](file:///etc/hosts)
+      file:///etc/hosts
       [脚本](javascript:alert(1))
       """
     let body = PrCommentBody.make(source, comment: "c1", suggestion: nil, width: 600)
@@ -226,7 +227,7 @@ final class EditorLinkHoverTests: OrbeTestCase {
 // MARK: - Helpers
 
 extension EditorLinkHoverTests {
-  fileprivate struct TransitionCase {
+  struct TransitionCase {
     let label: String
     let enter: () -> Void
     let leave: () -> Void
@@ -237,7 +238,7 @@ extension EditorLinkHoverTests {
     }
   }
 
-  fileprivate struct EditorPaneFixture {
+  struct EditorPaneFixture {
     let window: OrbeWindowFake
     let group: TabGroup
     let faces: GroupFacesView
@@ -246,14 +247,14 @@ extension EditorLinkHoverTests {
     let fileB: URL
   }
 
-  fileprivate struct WindowControllerEditorFixture {
+  struct WindowControllerEditorFixture {
     let window: OrbeWindowFake
     let controller: WindowController
     let faces: GroupFacesView
     let pane: EditorPaneView
   }
 
-  fileprivate func makeEditorPaneFixture() throws -> EditorPaneFixture {
+  func makeEditorPaneFixture() throws -> EditorPaneFixture {
     let dir = TestScratch.caseDir.path
     let fileA = TestScratch.caseDir.appendingPathComponent("a.swift")
     let fileB = TestScratch.caseDir.appendingPathComponent("b.swift")
@@ -317,7 +318,7 @@ extension EditorLinkHoverTests {
       window: window, controller: controller, faces: faces, pane: pane)
   }
 
-  fileprivate func hoverCodeURL(
+  func hoverCodeURL(
     _ rawURL: String, in document: EditorDocument, window: OrbeWindowFake
   ) throws {
     let surface = try XCTUnwrap(document.surface as? MetalTextSurface)
@@ -329,7 +330,7 @@ extension EditorLinkHoverTests {
     var localPoint: CGPoint?
     for step in 0..<100 {
       let candidate = CGPoint(x: startX + CGFloat(step) * 6, y: y)
-      if surface.linkMatch(at: candidate)?.raw == rawURL {
+      if surface.link(at: candidate)?.raw == rawURL {
         localPoint = candidate
         break
       }
@@ -346,7 +347,7 @@ extension EditorLinkHoverTests {
     view.mouseMoved(with: event)
   }
 
-  fileprivate func assertOverlayZOrder(
+  func assertOverlayZOrder(
     _ overlay: LinkHoverOverlay, in pane: EditorPaneView, above bodyView: NSView
   ) throws {
     let subs = pane.belowBar.subviews
@@ -359,7 +360,7 @@ extension EditorLinkHoverTests {
     XCTAssertLessThan(overlayIdx, dockIdx, "ホバーオーバーレイは dockHost より背面")
   }
 
-  fileprivate func visibleHoverText(_ pane: EditorPaneView) -> String? {
+  func visibleHoverText(_ pane: EditorPaneView) -> String? {
     guard let overlay = pane.linkHover, !overlay.isHidden, let display = overlay.model.display
     else { return nil }
     return display.runs.map(\.text).joined()

@@ -102,23 +102,24 @@ extension MetalTextSurface {
     return text.grapheme(containing: piece.lineStart + piece.base + piece.stops.offsets[glyph])
   }
 
-  /// 点の下の字が URL の中なら、その URL と本文上の元記述文字列（パーセント符号化前）。
-  func linkMatch(at point: CGPoint) -> (url: URL, raw: String)? {
+  struct LinkHit: Equatable {
+    let row: Int
+    let range: NSRange
+    let raw: String
+  }
+
+  /// 点の下の字が URL の中なら、その行・行内区間・元記述文字列（パーセント符号化前）。
+  func link(at point: CGPoint) -> LinkHit? {
     guard let text = currentContent?.text, let character = character(at: point) else { return nil }
     let row = text.row(containing: character.location)
     let start = text.lineStart(row)
     let length = min(NSMaxRange(text.contentRange(ofRow: row)) - start, LineShaper.limit)
     let line = text.substring(NSRange(location: start, length: length))
     guard
-      let match = LinkDetector.links(in: line).first(where: {
+      let match = LinkDetector.links(in: line, schemes: .all).first(where: {
         NSLocationInRange(character.location - start, $0.range)
       })
     else { return nil }
-    return (match.url, (line as NSString).substring(with: match.range))
-  }
-
-  /// 点の下の字が URL の中なら、その URL。
-  func link(at point: CGPoint) -> URL? {
-    linkMatch(at: point)?.url
+    return LinkHit(row: row, range: match.range, raw: match.raw)
   }
 }

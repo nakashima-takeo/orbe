@@ -71,22 +71,28 @@ final class SurfaceMouseTests: EngineTestCase {
 
   /// ⌘だけのクリックは URL を離したときに開き、動かして離せば開かない（その間は選択も伸びない）。
   func testCommandClickOpensALinkOnRelease() throws {
-    let opened = try open("see https://example.com/a now\n")
+    let opened = try open("see https://example.com/a and file:///tmp/a.txt#L10 now\n")
     _ = host(opened)
     let host = RecordingHost()
     opened.surface.host = host
     let on = point(opened, row: 0, column: 10)
     try mouse(opened, .leftMouseDown, at: on, flags: .command)
     try mouse(opened, .leftMouseUp, at: on, flags: .command)
-    XCTAssertEqual(host.links, [URL(string: "https://example.com/a")!])
+    XCTAssertEqual(host.links, ["https://example.com/a"])
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 0, length: 0), "選択は動かない")
+
+    let onFile = point(opened, row: 0, column: 35)
+    try mouse(opened, .leftMouseDown, at: onFile, flags: .command)
+    try mouse(opened, .leftMouseUp, at: onFile, flags: .command)
+    XCTAssertEqual(host.links, ["https://example.com/a", "file:///tmp/a.txt#L10"])
+
     try mouse(opened, .leftMouseDown, at: on, flags: .command)
     try mouse(opened, .leftMouseDragged, at: point(opened, row: 0, column: 20), flags: .command)
     try mouse(opened, .leftMouseUp, at: point(opened, row: 0, column: 20), flags: .command)
-    XCTAssertEqual(host.links.count, 1, "動かして離せば開かない")
+    XCTAssertEqual(host.links.count, 2, "動かして離せば開かない")
     XCTAssertEqual(opened.surface.selectedRange.length, 0, "その間は選択が伸びない")
     try click(opened, row: 0, column: 10)
-    XCTAssertEqual(host.links.count, 1, "素のクリックはキャレットを置くだけ")
+    XCTAssertEqual(host.links.count, 2, "素のクリックはキャレットを置くだけ")
     XCTAssertEqual(opened.surface.caretLocation, 10)
   }
 

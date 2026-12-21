@@ -162,8 +162,8 @@ public protocol TextSurfaceHost: AnyObject {
   func insertionText(forFiles urls: [URL]) -> String
   /// 右クリックのメニュー。項目は target を持たず、焦点の面へ届く。
   func contextMenu() -> NSMenu
-  /// 本文の URL が ⌘クリックされた。
-  func openLink(_ url: URL)
+  /// 本文の URL が ⌘クリックされた。元記述文字列（パーセント符号化前）を渡す。
+  func openLink(_ raw: String)
   /// ホバー中のリンク（本文の ⌘ ホバー・絵の差し込みの通常ホバー）が変化した。`url` が `nil` で消去、`windowPoint` は窓座標。
   func hoveredLinkDidChange(_ url: String?, at windowPoint: NSPoint?)
   /// 面で Esc が押された（変換中でない）。載せる側が使えば true——面は使われなかった Esc だけを自分で使う（カーソルを

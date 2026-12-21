@@ -92,7 +92,7 @@ extension MouseSelection {
     }
     guard flags.contains(.command), surface.focused,
       surface.hit(point)?.area == .text,
-      let match = surface.linkMatch(at: point)
+      let match = surface.link(at: point)
     else { return nil }
     return (match.raw, true)
   }

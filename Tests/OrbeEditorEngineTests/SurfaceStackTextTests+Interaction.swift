@@ -229,7 +229,7 @@ extension SurfaceStackTextTests {
 private final class CutCopyPasteHost: TextSurfaceHost {
   func openFiles(_ urls: [URL]) {}
   func insertionText(forFiles urls: [URL]) -> String { "" }
-  func openLink(_ url: URL) {}
+  func openLink(_ raw: String) {}
   func consumeEscape() -> Bool { false }
 
   func contextMenu() -> NSMenu {

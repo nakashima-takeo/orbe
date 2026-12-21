@@ -249,6 +249,6 @@ extension SurfaceWrapTests {
       "前提: URL は 1 つの段に収まる")
     let column = CGFloat(indent.count + location + url.utf16.count - 1 - wrap.start(of: segment))
     XCTAssertEqual(
-      opened.surface.link(at: point(opened, row: segment, column: column)), URL(string: url))
+      opened.surface.link(at: point(opened, row: segment, column: column))?.raw, url)
   }
 }

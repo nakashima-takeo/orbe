@@ -228,7 +228,7 @@ extension SurfaceLinkHoverEngineTests {
     let startX = surface.surfaceLayout.column + 2
     for step in 0..<80 {
       let pt = CGPoint(x: startX + CGFloat(step) * 6, y: y)
-      if surface.linkMatch(at: pt)?.raw == rawURL { return pt }
+      if surface.link(at: pt)?.raw == rawURL { return pt }
     }
     return nil
   }

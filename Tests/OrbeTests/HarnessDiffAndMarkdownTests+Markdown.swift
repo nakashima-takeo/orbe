@@ -288,7 +288,7 @@ extension HarnessDiffAndMarkdownTests {
       [安全](https://example.com/ok) [メール](mailto:a@example.com) \
       [JS](javascript:alert(1)) [ファイル](file:///etc/passwd) \
       [裸入り](https://outer.example) \
-      裸 https://bare.example/path と ![図](https://img.example/a.png "説明")
+      裸 https://bare.example/path と file:///etc/hosts と ![図](https://img.example/a.png "説明")
       """
     let blocks = HarnessMarkdown.blocks(source)
     guard case .paragraph(let runs)? = blocks.first else {

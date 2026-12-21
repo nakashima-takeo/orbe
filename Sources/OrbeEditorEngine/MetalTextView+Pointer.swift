@@ -265,7 +265,7 @@ extension MetalTextView {
     case .body:
       return flags.intersection([.command, .shift, .option]) == .command && event.clickCount == 1
         && surface.focused && surface.hit(localPoint)?.area == .text
-        && surface.linkMatch(at: localPoint) != nil
+        && surface.link(at: localPoint) != nil
     case .leadingMark, .foldBand, .gutterButton, .numberSelect, .rowBand, .gutterSpace, .field,
       .zoneText, .zoneSpace:
       return false
@@ -295,9 +295,14 @@ extension MetalTextView {
       return
     }
     guard let surface = activePointerSurface() else { return }
+    var linkToOpen: String?
     surface.input {
       if overview.mouseUp(at: point) { return }
-      pointer.mouseUp(event, in: self)
+      linkToOpen = pointer.mouseUp(event, in: self)
+    }
+    if let linkToOpen {
+      clearHoveredLink()
+      surface.host?.openLink(linkToOpen)
     }
   }
 

@@ -310,14 +310,13 @@ extension HarnessMarkdown {
       }
       let units = string as NSString
       var location = 0
-      for match in LinkDetector.links(in: string) {
+      for match in LinkDetector.links(in: string, schemes: .web) {
         appendInlineRun(
           units.substring(
             with: NSRange(location: location, length: match.range.location - location))
         )
-        let written = units.substring(with: match.range)
-        links.append(UntrustedLink(written, localHosts: []).webURL)
-        appendInlineRun(written)
+        links.append(UntrustedLink(match.raw, localHosts: []).webURL)
+        appendInlineRun(match.raw)
         links.removeLast()
         location = NSMaxRange(match.range)
       }

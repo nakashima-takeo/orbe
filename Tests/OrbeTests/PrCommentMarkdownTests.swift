@@ -125,6 +125,9 @@ final class PrCommentMarkdownTests: OrbeTestCase {
     XCTAssertTrue(
       PrCommentMarkdown.blocks("見て https://example.com/\u{202E}a")[0].links.isEmpty,
       "本文に直接書いた URL も明示のリンクと同じ判定で、危ない字を含めば押せない")
+    let bareFile = PrCommentMarkdown.blocks("見て file:///etc/hosts です")[0]
+    XCTAssertTrue(bareFile.links.isEmpty, "本文に直接書いた file:// はリンク化しない")
+    XCTAssertEqual(bareFile.text.styles.count, 1, "file:// の前後で無駄なスタイルラン分割を生まない")
   }
 
   /// タスクの記法は書かれた字のまま（大文字の X も、同じ行の後ろに [x] があっても、中身の無いタスクも）。

@@ -35,8 +35,23 @@ extension EditorPaneView: TextSurfaceHost {
     return menu
   }
 
-  func openLink(_ url: URL) {
-    NSWorkspace.shared.open(url)
+  func openLink(_ raw: String) {
+    let link = UntrustedLink(raw, allowsFileLineFragment: true)
+    let decision = link.decision
+    switch decision {
+    case .allow(let target):
+      target.open { [weak self] url, lines in
+        self?.open(url, as: .pinned, lines: lines)
+      }
+    case .confirm(let url):
+      UntrustedLinkAlert.confirm(
+        url, display: link.displayString(for: decision), origin: .editor,
+        language: localization.language, in: window)
+    case .block(let reason):
+      UntrustedLinkAlert.block(
+        reason, display: link.displayString(for: decision), copy: link.copyString,
+        language: localization.language, in: window)
+    }
   }
 
   func hoveredLinkDidChange(_ url: String?, at windowPoint: NSPoint?) {

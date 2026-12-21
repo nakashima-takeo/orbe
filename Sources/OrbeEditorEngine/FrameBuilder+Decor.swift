@@ -15,7 +15,8 @@ struct LineDecor: Sendable {
     whitespace = WhitespaceRuns.runs(in: line)
     links =
       LinkDetector.mayContainLinks(line)
-      ? LinkDetector.links(in: String(decoding: line, as: UTF16.self)).map(\.range) : []
+      ? LinkDetector.links(in: String(decoding: line, as: UTF16.self), schemes: .all).map(\.range)
+      : []
   }
 
   init(whitespace: [Range<Int>], links: [NSRange]) {
