@@ -227,7 +227,7 @@ final class EditorLinkHoverTests: OrbeTestCase {
 // MARK: - Helpers
 
 extension EditorLinkHoverTests {
-  struct TransitionCase {
+  fileprivate struct TransitionCase {
     let label: String
     let enter: () -> Void
     let leave: () -> Void
@@ -238,7 +238,7 @@ extension EditorLinkHoverTests {
     }
   }
 
-  struct EditorPaneFixture {
+  fileprivate struct EditorPaneFixture {
     let window: OrbeWindowFake
     let group: TabGroup
     let faces: GroupFacesView
@@ -247,14 +247,14 @@ extension EditorLinkHoverTests {
     let fileB: URL
   }
 
-  struct WindowControllerEditorFixture {
+  fileprivate struct WindowControllerEditorFixture {
     let window: OrbeWindowFake
     let controller: WindowController
     let faces: GroupFacesView
     let pane: EditorPaneView
   }
 
-  func makeEditorPaneFixture() throws -> EditorPaneFixture {
+  fileprivate func makeEditorPaneFixture() throws -> EditorPaneFixture {
     let dir = TestScratch.caseDir.path
     let fileA = TestScratch.caseDir.appendingPathComponent("a.swift")
     let fileB = TestScratch.caseDir.appendingPathComponent("b.swift")
@@ -319,16 +319,32 @@ extension EditorLinkHoverTests {
   }
 
   func hoverCodeURL(
-    _ rawURL: String, in document: EditorDocument, window: OrbeWindowFake
+    _ rawURL: String, in document: EditorDocument, window: OrbeWindowFake, row: Int = 0
   ) throws {
     let surface = try XCTUnwrap(document.surface as? MetalTextSurface)
-    let view = document.surface.placeView
+    let winPoint = try findWindowPoint(for: rawURL, in: surface, row: row, window: window)
+    window.pointer = winPoint
+    let event = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .mouseMoved, location: winPoint, modifierFlags: [.command], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
+    )
+    surface.placeView.mouseMoved(with: event)
+  }
+
+  func findWindowPoint(
+    for rawURL: String, in surface: MetalTextSurface, row: Int, window: OrbeWindowFake
+  ) throws -> NSPoint {
+    let view = surface.placeView
     XCTAssertTrue(window.makeFirstResponder(view), "前提: テキスト面へフォーカスを移せる")
     surface.flush()
-    let y = surface.topInset + surface.config.lineHeight / 2
+    let y =
+      surface.topInset
+      + CGFloat(surface.rows.y(ofLine: row) - surface.scrollPosition.y)
+      + surface.config.lineHeight / 2
     let startX = surface.surfaceLayout.column + 2
     var localPoint: CGPoint?
-    for step in 0..<100 {
+    for step in 0..<120 {
       let candidate = CGPoint(x: startX + CGFloat(step) * 6, y: y)
       if surface.link(at: candidate)?.raw == rawURL {
         localPoint = candidate
@@ -337,17 +353,10 @@ extension EditorLinkHoverTests {
     }
     let found = try XCTUnwrap(localPoint, "前提: 本文中の URL 座標が見つかる: \(rawURL)")
     let origin = surface.place?.origin(of: surface) ?? .zero
-    let winPoint = view.convert(CGPoint(x: found.x + origin.x, y: found.y + origin.y), to: nil)
-    window.pointer = winPoint
-    let event = try XCTUnwrap(
-      NSEvent.mouseEvent(
-        with: .mouseMoved, location: winPoint, modifierFlags: [.command], timestamp: 0,
-        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
-    )
-    view.mouseMoved(with: event)
+    return view.convert(CGPoint(x: found.x + origin.x, y: found.y + origin.y), to: nil)
   }
 
-  func assertOverlayZOrder(
+  fileprivate func assertOverlayZOrder(
     _ overlay: LinkHoverOverlay, in pane: EditorPaneView, above bodyView: NSView
   ) throws {
     let subs = pane.belowBar.subviews
