@@ -8,7 +8,7 @@ extension Renderer {
     guard let content = material.content else { return }
     slot.lines.beginFrame(
       version: content.version, tabColumns: material.tabColumns,
-      wrapWidth: material.rows.wrapping?.width)
+      wrapWidth: material.rows.wrapping?.width, linkSchemes: material.arrangement.linkSchemes)
   }
 
   /// 横に見せる区間の、区間の x（本文の座標）・その行の幅・本文の列の幅。

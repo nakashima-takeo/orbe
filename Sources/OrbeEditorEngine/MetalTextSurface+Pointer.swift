@@ -116,7 +116,7 @@ extension MetalTextSurface {
     let length = min(NSMaxRange(text.contentRange(ofRow: row)) - start, LineShaper.limit)
     let line = text.substring(NSRange(location: start, length: length))
     guard
-      let match = LinkDetector.links(in: line, schemes: .all).first(where: {
+      let match = LinkDetector.links(in: line, schemes: presentation.linkSchemes).first(where: {
         NSLocationInRange(character.location - start, $0.range)
       })
     else { return nil }

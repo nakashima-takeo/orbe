@@ -82,6 +82,9 @@ final class UntrustedLinkTests: OrbeTestCase {
     ] {
       XCTAssertEqual(decision(raw), .confirm(URL(string: raw)!), raw)
     }
+    XCTAssertEqual(
+      decision("https://例.jp/パス"),
+      .allow(.url(URL(string: "https://xn--fsq.jp/%E3%83%91%E3%82%B9")!)))
   }
 
   // MARK: - file の host

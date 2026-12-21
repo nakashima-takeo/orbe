@@ -213,13 +213,13 @@ extension EditorLinkHoverTests {
 // MARK: - Helpers
 
 extension EditorLinkHoverTests {
-  fileprivate struct BarePaneFixture {
+  struct BarePaneFixture {
     let window: OrbeWindowFake
     let group: TabGroup
     let pane: EditorPaneView
   }
 
-  fileprivate struct AlertSheetContent {
+  struct AlertSheetContent {
     let labels: [String]
     let targetText: String?
   }
@@ -231,7 +231,7 @@ extension EditorLinkHoverTests {
     let hoverToken: String
   }
 
-  fileprivate func makeBareEditorPane(
+  func makeBareEditorPane(
     root: String, language: Language? = nil
   ) -> BarePaneFixture {
     let window = OrbeWindowFake()
@@ -301,8 +301,9 @@ extension EditorLinkHoverTests {
       file: file, line: line)
   }
 
-  fileprivate func dismissAlertSheet(
-    on window: OrbeWindowFake, context: String
+  func dismissAlertSheet(
+    on window: OrbeWindowFake, context: String,
+    returnCode: NSApplication.ModalResponse = .alertFirstButtonReturn
   ) throws -> AlertSheetContent {
     let sheet = try XCTUnwrap(window.attachedSheet, "シートが提示される: \(context)")
     var labels: [String] = []
@@ -310,7 +311,7 @@ extension EditorLinkHoverTests {
     if let content = sheet.contentView {
       collectAlertContent(in: content, labels: &labels, targetText: &targetText)
     }
-    window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+    window.endSheet(sheet, returnCode: returnCode)
     XCTAssertNil(window.attachedSheet)
     return AlertSheetContent(labels: labels, targetText: targetText)
   }

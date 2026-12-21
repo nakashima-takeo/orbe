@@ -268,7 +268,7 @@ extension FrameBuilder {
     let text = material.content.text
     let cache = source.zones.lines(field: field.serial, material)
     let tabColumns = material.tabColumns
-    cache.beginFrame(version: material.content.version, tabColumns: tabColumns)
+    cache.beginFrame(version: material.content.version, tabColumns: tabColumns, linkSchemes: [])
     if let reveal = material.reveal {
       revealField(reveal, material, width: Double(field.frame.width), cache: cache, c)
     }

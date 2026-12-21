@@ -6,7 +6,7 @@ import Foundation
 /// 安全判定は呼び出し側へ委ねる。字（書記素）を左から 1 度だけ読む走査で、どのスレッドからも呼べる（描画スレッドが装備の
 /// 素として引く）。
 public enum LinkDetector {
-  public struct Schemes: OptionSet, Sendable {
+  public struct Schemes: OptionSet, Hashable, Sendable {
     public let rawValue: UInt8
     public init(rawValue: UInt8) { self.rawValue = rawValue }
     public static let web = Schemes(rawValue: 1 << 0)

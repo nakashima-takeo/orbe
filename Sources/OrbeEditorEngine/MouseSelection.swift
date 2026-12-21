@@ -299,7 +299,6 @@ final class MouseSelection: NSObject {
     }
   }
 
-  @discardableResult
   func mouseUp(_ event: NSEvent, in view: NSView) -> String? {
     stopAutoscroll()
     defer { drag = nil }

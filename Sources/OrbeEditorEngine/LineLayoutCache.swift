@@ -144,10 +144,15 @@ final class LineLayoutCache {
   static let capacity = 4096
   static let weightBudget = 2_000_000
 
+  private struct ReadKey: Hashable {
+    let source: LineShaper.Source
+    let linkSchemes: LinkDetector.Schemes
+  }
+
   /// 段の表（重みは、行の中身・グリフ・キャレットの位置の単位の数）と、読みの表（重みは、行の中身・描く単位の列・装備の
   /// 単位の数）。
   private var entries = Bounded<Key, LaidOutLine>()
-  private var reads = Bounded<LineShaper.Source, (shown: LineShaper.Displayed, decor: LineDecor)>()
+  private var reads = Bounded<ReadKey, (shown: LineShaper.Displayed, decor: LineDecor)>()
   private var clock: UInt64 = 0
   /// 段の表の項目の数と、持つ単位の数。
   var count: Int { entries.count }
@@ -165,6 +170,7 @@ final class LineLayoutCache {
   private var rowsVersion: Int?
   private var rowsTabColumns: Int?
   private var rowsWrapWidth: Double?
+  private var rowsLinkSchemes: LinkDetector.Schemes = .all
   /// 全行で最も広い行の幅と、それを測った版とタブの桁。
   private struct Widest {
     let version: Int
@@ -192,15 +198,21 @@ final class LineLayoutCache {
     }
   }
 
-  /// コマを組み始める。前のコマの段が版 `version`・タブの桁 `tabColumns`・折り返しの幅 `wrapWidth`（折り返さなければ nil）
-  /// のものでなければ全部捨てる。
-  func beginFrame(version: Int, tabColumns: Int, wrapWidth: Double? = nil) {
-    if rowsVersion != version || rowsTabColumns != tabColumns || rowsWrapWidth != wrapWidth {
+  /// コマを組み始める。前のコマの段が版 `version`・タブの桁 `tabColumns`・折り返しの幅 `wrapWidth`（折り返さなければ nil）・
+  /// リンク検出スキーム `linkSchemes` のものでなければ全部捨てる。
+  func beginFrame(
+    version: Int, tabColumns: Int, wrapWidth: Double? = nil,
+    linkSchemes: LinkDetector.Schemes = .all
+  ) {
+    if rowsVersion != version || rowsTabColumns != tabColumns || rowsWrapWidth != wrapWidth
+      || rowsLinkSchemes != linkSchemes
+    {
       drawnRows.removeAll(keepingCapacity: true)
     }
     rowsVersion = version
     rowsTabColumns = tabColumns
     rowsWrapWidth = wrapWidth
+    rowsLinkSchemes = linkSchemes
     frameRows.removeAll(keepingCapacity: true)
     shapedInFrame = 0
   }
@@ -278,14 +290,14 @@ final class LineLayoutCache {
     return laid
   }
 
-  /// 行の中身 `source` の描く単位の列と装備の素。行の中身を鍵に覚え、同じ中身の行は作り直さない。
+  /// 行の中身 `source` の描く単位の列と装備の素。行の中身とリンク検出スキームを鍵に覚え、同じ条件の行は作り直さない。
   func read(_ source: LineShaper.Source) -> (shown: LineShaper.Displayed, decor: LineDecor) {
     clock += 1
-    let key = Hashed(source)
+    let key = Hashed(ReadKey(source: source, linkSchemes: rowsLinkSchemes))
     if let found = reads.access(key, now: clock, { $0.value }) { return found }
     readTotal += 1
     let shown = LineShaper.display(source)
-    let decor = LineDecor(source)
+    let decor = LineDecor(source, schemes: rowsLinkSchemes)
     reads.insert(
       (shown, decor), for: key, weight: source.head.count + shown.units.count + decor.weight,
       now: clock)

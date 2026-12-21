@@ -41,7 +41,7 @@ extension EditorPaneView: TextSurfaceHost {
     switch decision {
     case .allow(let target):
       target.open { [weak self] url, lines in
-        self?.open(url, as: .pinned, lines: lines)
+        self?.openTextLink(url, lines: lines, link: link)
       }
     case .confirm(let url):
       UntrustedLinkAlert.confirm(
@@ -52,6 +52,24 @@ extension EditorPaneView: TextSurfaceHost {
         reason, display: link.displayString(for: decision), copy: link.copyString,
         language: localization.language, in: window)
     }
+  }
+
+  /// テキストファイルリンクを開く。現在の作業場とは別の git リポジトリ（入れ子を含む）に属する場合は、
+  /// 外部リポジトリ設定での git 起動を避けるため確認シートを挟む。
+  private func openTextLink(_ url: URL, lines: UntrustedLink.LineTarget?, link: UntrustedLink) {
+    let directory = (GitWorktreeRoot.normalizedPath(url.path) as NSString).deletingLastPathComponent
+    let fileRepoRoot = GitWorktreeRoot.locate(cwd: directory)
+    let workspaceRepoRoot = GitWorktreeRoot.locate(cwd: tree.root)
+    if let fileRepoRoot, fileRepoRoot != workspaceRepoRoot {
+      UntrustedLinkAlert.confirm(
+        url, display: link.displayString(for: .confirm(url)), origin: .editor,
+        language: localization.language, in: window, handlerName: "Orbe"
+      ) { [weak self] in
+        self?.open(url, as: .pinned, lines: lines)
+      }
+      return
+    }
+    open(url, as: .pinned, lines: lines)
   }
 
   func hoveredLinkDidChange(_ url: String?, at windowPoint: NSPoint?) {
