@@ -10,7 +10,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか。タブを開いただけで ACP プロセスが起動し、未送信のまま閉じたタブが会話 DB と閉じた会話一覧を
 /// 汚す。初回送信の直後に何も表示されない、または中断・失敗で書いた依頼が消える。中断直後の再送信が衝突エラーになる。
-/// 未導入 CLI への送信で偽の「接続中」が一瞬出る。CLI を切り替えても別 CLI のモデル ID が残る。
+/// 未導入 CLI への送信で偽の「接続中」が一瞬出る。別 CLI のモデルを選んだときに他 CLI の手動選択モデル記憶が消える。
 extension HarnessLaunchAndFirstInputTests {
   /// 初回入力なしの起動は ACP を起動せずドラフトで待機し、未送信のまま閉じても会話 DB と閉じた会話一覧に残らない。
   func testDraftLaunchStaysUnconnectedAndUnsentCloseLeavesNoTrace() throws {

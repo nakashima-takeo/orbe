@@ -10,7 +10,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか。更新後の初回起動でリポジトリ信頼やローカル指示が消える。WS の「フォールバックなし」の
 /// 上書きがグローバル継承に化ける。削除した workspace の優先順が DB に残り続ける。別 CLI の選択で他 CLI のモデル記憶が
-/// 消え、その CLI へ戻ったときに直近のモデルが復元されない。
+/// 消え、Agent でその CLI だけを指定した新規起動時に直近の手動選択モデルが使われない。
 extension HarnessConfigStoreTests {
   private static let opus = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
   private static let gpt = HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")

@@ -15,7 +15,11 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
   private let opus = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
   private let gpt = HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")
 
-  private func makeContext(store: HarnessConfigStore) -> HarnessSettingsContext {
+  private func makeContext(
+    store: HarnessConfigStore,
+    resolveModelOptions:
+      @escaping (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions = { _ in .empty }
+  ) -> HarnessSettingsContext {
     HarnessSettingsContext(
       configStore: store,
       workspaceId: workspaceId,
@@ -25,7 +29,8 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
       repositoryTarget: nil,
       userRoot: TestScratch.caseDir.appendingPathComponent("fallback-user", isDirectory: true),
       scheduleDebounce: { _, _ in {} },
-      copyToClipboard: { _ in })
+      copyToClipboard: { _ in },
+      resolveModelOptions: resolveModelOptions)
   }
 
   private func open(
@@ -270,8 +275,13 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     XCTAssertTrue(createPair.1.contains("claude-new-1"), "任意 ID 追加行は原本モデル ID を保つ")
   }
 
-  private func makePrefixSearchPickerBuilder() -> (String) -> HarnessFallbackPickerRows.BuildResult
-  {
+  private func makePrefixSearchPickerBuilder(
+    chain: [HarnessFallbackCandidate] = [
+      HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6"),
+      HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7"),
+    ],
+    mode: HarnessFallbackPickerRows.Mode = .replace(0)
+  ) -> (String) -> HarnessFallbackPickerRows.BuildResult {
     let claudeOptions = [
       HarnessModelCatalogOption(
         value: "beta-opus", displayName: "Beta Opus", displayValue: "beta-opus"),
@@ -304,15 +314,81 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
         HarnessFallbackFixtures.pool("claude-gpt", label: "Claude & GPT", fiveHour: 40),
       ])
     let policy = HarnessFallbackFixtures.policy(quotas: [agyQuota], available: nil)
-    let chain = [
-      HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6"),
-      HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7"),
-    ]
     return { query in
       HarnessFallbackPickerRows.build(
         .init(
-          query: query, chain: chain, mode: .replace(0), catalog: catalog, probeStatuses: [:],
+          query: query, chain: chain, mode: mode, catalog: catalog, probeStatuses: [:],
           canFetchModels: true, policy: policy, l10n: LocalizationStore(language: .ja)))
     }
+  }
+}
+
+extension SettingsPaletteHarnessFallbackTests {
+  /// `<CLI> <除去後表示名>` 入力時は未登録でも既登録でも偽の任意 ID 追加行を出さず、既登録時の `firstEnabled`
+  /// 自動選択による誤登録を防ぐ。候補外のモデル名は従来通り任意 ID 追加行を出し、`agy` 配下の他 CLI 接頭辞モデルも
+  /// 原本 ID 一致で偽追加行を出さない。
+  func testFallbackPickerSuppressesDuplicateCreateRowForStrippedDisplayName() throws {
+    let opus47 = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7")
+    let agySonnet = HarnessFallbackCandidate(kind: .agy, model: "claude-sonnet-4-6")
+
+    // 1. 未登録: 除去後表示名（大小違い含む）と agy 配下原本 ID のいずれも正規候補行のみで偽の任意 ID 追加行を出さない。
+    let unregistered = makePrefixSearchPickerBuilder(chain: [], mode: .add)
+    for query in ["claude opus-4-7", "claude OPUS-4-7"] {
+      XCTAssertEqual(
+        unregistered(query).kinds.filter { $0 != .header }, [.option(opus47)],
+        "未登録の「\(query)」は正規候補行のみを出し偽の任意 ID 追加行を出さない")
+    }
+    for query in ["agy claude-sonnet-4-6", "agy CLAUDE-SONNET-4-6"] {
+      XCTAssertEqual(
+        unregistered(query).kinds.filter { $0 != .header }, [.option(agySonnet)],
+        "agy 配下の「\(query)」は既存一致で偽の任意 ID 追加行を出さない")
+    }
+    XCTAssertEqual(
+      unregistered("claude opus-9-9").kinds.filter { $0 != .header },
+      [.create(HarnessFallbackCandidate(kind: .claude, model: "opus-9-9"))],
+      "対照: 候補に存在しないモデル名は任意 ID 追加行を出す")
+
+    // 2. 既登録: 除去後表示名入力で偽の任意 ID 追加行が出ず、実パレット経由でも firstEnabled 自動選択・誤登録が起きない。
+    let registered = makePrefixSearchPickerBuilder(chain: [opus47], mode: .add)
+    for query in ["claude opus-4-7", "claude OPUS-4-7"] {
+      let result = registered(query)
+      XCTAssertEqual(result.kinds.filter { $0 != .header }, [.info], "既登録の「\(query)」は偽追加行を出さない")
+      XCTAssertTrue(result.items.allSatisfy { !$0.enabled })
+    }
+
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    try store.setGlobalFallbackPriority([opus47], scope: .global)
+    let claudeCached = HarnessModelCatalogResolvedOptions(
+      source: .cached,
+      options: [
+        HarnessModelCatalogOption(
+          value: "claude-opus-4-7", displayName: "Flagship", displayValue: "claude-opus-4-7")
+      ])
+    let palette = open(
+      context: makeContext(
+        store: store,
+        resolveModelOptions: { $0 == .claude ? claudeCached : .empty }))
+    palette.render.selected = try row("候補を追加", in: palette)
+    palette.render.onActivate()
+
+    for query in ["claude opus-4-7", "claude OPUS-4-7"] {
+      palette.render.query = query
+      palette.render.onQueryChange()
+      XCTAssertNil(palette.render.firstEnabledRowIndex, "既登録の「\(query)」では有効行が自動選択されない")
+      palette.render.onActivate()
+      XCTAssertEqual(
+        store.snapshot().fallback.globalChain, [opus47], "既登録の「\(query)」で偽 ID を誤登録しない")
+      XCTAssertTrue(palette.render.fieldVisible, "誤登録でピッカーが閉じない")
+    }
+
+    palette.render.query = "claude opus-9-9"
+    palette.render.onQueryChange()
+    XCTAssertNotNil(palette.render.firstEnabledRowIndex, "対照: 候補外 ID は任意 ID 追加行が選ばれる")
+    palette.render.onActivate()
+    XCTAssertEqual(
+      store.snapshot().fallback.globalChain,
+      [opus47, HarnessFallbackCandidate(kind: .claude, model: "opus-9-9")])
+    XCTAssertFalse(palette.render.fieldVisible)
   }
 }
