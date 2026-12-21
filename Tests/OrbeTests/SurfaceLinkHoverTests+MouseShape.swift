@@ -6,8 +6,8 @@ import XCTest
 @testable import Orbe
 
 /// 端末面の `GHOSTTY_ACTION_MOUSE_SHAPE` 制御（リンク指カーソル切替・合成 `.cursorUpdate` 非ちらつき・
-/// 世代ガード・IO スレッド由来 TUI 形状受理・非キー／非表示／非所有時の `POINTER` 拒否・前面ビュー非侵食・
-/// `clearHoveredLink` での非リンク形状復帰と窓内残留リセット／窓外非干渉）を守る。
+/// `POINTER` 限定の世代ガード・割り込みクリアを跨ぐ非リンク形状受理・非キー／非表示／非所有時の `POINTER` 拒否・
+/// 前面ビュー非侵食・`clearHoveredLink` での非リンク形状復帰と非表示／窓離脱／窓内残留リセット・窓外非干渉）を守る。
 ///
 /// 壊れると何が起きるか。リンクの `⌘` ホバーで指カーソルにならず解除後に指カーソルが張り付く、
 /// マウス対応 TUI の矢印復帰が壊れる、検索バー・前面オーバーレイ・他アプリ上のカーソルを端末が奪う。
@@ -43,28 +43,21 @@ extension SurfaceLinkHoverTests {
     XCTAssertTrue(NSCursor.current === NSCursor.iBeam, "遅延 POINTER が内部形状へ残留していない")
   }
 
-  /// IO スレッド由来（`generation == nil`）の TUI 形状切替は `clearHoveredLink` 後も受理され、
+  /// `POINTER` 以外の TUI 非リンク形状は main スレッド上の割り込み `clearHoveredLink` を跨いでも受理され、
   /// 非キー窓・非表示時の `POINTER` は取り込まれず、解除時は TUI の非リンク形状（矢印）へ戻る。
-  func testMouseShapeAcceptsBackgroundTuiShapeAndRejectsNonKeyOrHiddenPointer() throws {
+  func testMouseShapeAcceptsNonLinkShapeAcrossClearAndRejectsNonKeyOrHiddenPointer() throws {
     let fx = try makeTerminalFixture()
     let (window, surface, ptr) = (fx.window, fx.surface, fx.surfacePtr)
     let center = surfacePoint(surface, x: 200, y: 200)
     window.pointer = center
     let syntheticCursor = try makeCursorUpdateEvent(in: window)
 
-    // 1. 背景スレッド（IO 由来）の TUI DEFAULT は直後の clearHoveredLink を跨いでも受理される。
+    // 1. main スレッド由来の TUI 非リンク形状（DEFAULT）は直後の clearHoveredLink を跨いでも破棄されず受理される。
     NSCursor.iBeam.set()
-    let dispatched = expectation(description: "背景スレッドから TUI 形状を送出する")
-    let rawBits = UInt(bitPattern: ptr)
-    DispatchQueue.global(qos: .userInitiated).async {
-      if let bgPtr = UnsafeMutableRawPointer(bitPattern: rawBits) {
-        _ = Self.dispatchMouseShape(GHOSTTY_MOUSE_SHAPE_DEFAULT, surface: bgPtr)
-      }
-      dispatched.fulfill()
-    }
-    wait(for: [dispatched], timeout: 2)
+    XCTAssertTrue(dispatchMouseShape(GHOSTTY_MOUSE_SHAPE_DEFAULT, surface: ptr))
     surface.clearHoveredLink()
-    pumpMain(until: { NSCursor.current === NSCursor.arrow }, timeout: 2, "TUI の DEFAULT で矢印になる")
+    nextTurn()
+    XCTAssertTrue(NSCursor.current === NSCursor.arrow, "非リンク形状は clearHoveredLink で破棄されず矢印になる")
 
     // 2. 非キー窓および非表示中の POINTER は取り込まない（復帰後の cursorUpdate でも矢印を維持）。
     window.isKey = false
@@ -150,7 +143,34 @@ extension SurfaceLinkHoverTests {
     XCTAssertTrue(NSCursor.current === NSCursor.iBeam, "窓内復帰時には非リンク形状へ戻っている")
   }
 
-  private nonisolated static func dispatchMouseShape(
+  /// リンクホバーで指カーソルを得た後に端末面が非表示化（`isHidden = true`）または窓から離脱
+  /// （`removeFromSuperview()`）しても、窓内に指カーソルを取り残さず矢印へ復帰させる。
+  func testMouseShapeResetsResidualPointerOnHideAndWindowDetach() throws {
+    let fx = try makeTerminalFixture()
+    let (window, surface, ptr) = (fx.window, fx.surface, fx.surfacePtr)
+    let center = surfacePoint(surface, x: 200, y: 200)
+    window.pointer = center
+    let syntheticCursor = try makeCursorUpdateEvent(in: window)
+
+    // 1. 非表示化（viewDidHide → clearHoveredLink）で残留指カーソルを矢印へ戻し、再表示時は元の I ビームに戻る。
+    XCTAssertTrue(dispatchMouseShape(GHOSTTY_MOUSE_SHAPE_POINTER, surface: ptr))
+    nextTurn()
+    XCTAssertTrue(NSCursor.current === NSCursor.pointingHand)
+    surface.isHidden = true
+    XCTAssertTrue(NSCursor.current === NSCursor.arrow, "非表示化で窓内の残留指カーソルを矢印へ戻す")
+    surface.isHidden = false
+    surface.cursorUpdate(with: syntheticCursor)
+    XCTAssertTrue(NSCursor.current === NSCursor.iBeam, "再表示後は元の非リンク形状へ戻っている")
+
+    // 2. 窓離脱（viewWillMove(toWindow: nil) → clearHoveredLink(detaching: true)）で矢印へ戻す。
+    XCTAssertTrue(dispatchMouseShape(GHOSTTY_MOUSE_SHAPE_POINTER, surface: ptr))
+    nextTurn()
+    XCTAssertTrue(NSCursor.current === NSCursor.pointingHand)
+    surface.removeFromSuperview()
+    XCTAssertTrue(NSCursor.current === NSCursor.arrow, "窓離脱時に去る端末面の残留指カーソルを矢印へ戻す")
+  }
+
+  private func dispatchMouseShape(
     _ shape: ghostty_action_mouse_shape_e, surface: ghostty_surface_t
   ) -> Bool {
     var target = ghostty_target_s()
@@ -160,12 +180,6 @@ extension SurfaceLinkHoverTests {
     action.tag = GHOSTTY_ACTION_MOUSE_SHAPE
     action.action.mouse_shape = shape
     return Ghostty.shared.handleAction(nil, target, action)
-  }
-
-  private func dispatchMouseShape(
-    _ shape: ghostty_action_mouse_shape_e, surface: ghostty_surface_t
-  ) -> Bool {
-    Self.dispatchMouseShape(shape, surface: surface)
   }
 
   private func makeCursorUpdateEvent(in window: NSWindow) throws -> NSEvent {

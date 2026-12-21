@@ -190,8 +190,16 @@ final class EditorLinkHoverTests: OrbeTestCase {
     let clearTriggers: [TransitionCase] = [
       .init("タブ改名開始", { wc.beginTabRename() }, { wc.endTabRename() }),
       .init(
-        "エディター→端末切替", { faces.show(.tab, animated: false) },
-        { faces.show(.editor, animated: false) }),
+        "エディター→端末切替（フェード中）",
+        {
+          faces.reduceMotion = false
+          faces.show(.tab, animated: true)
+          XCTAssertTrue(faces.isFading, "前提: エディター→端末切替フェード中である")
+        },
+        {
+          faces.show(.editor, animated: false)
+          faces.reduceMotion = true
+        }),
       .init("windowDidResignKey", { window.isKey = false }, { window.isKey = true }),
       .init(
         "appDidResignActive",
