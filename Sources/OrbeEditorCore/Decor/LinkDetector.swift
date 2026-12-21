@@ -54,7 +54,7 @@ public enum LinkDetector {
       var candidate = line[index..<end]
       trim(&candidate)
       if candidate.endIndex > matched.body,
-        !matched.isFile || candidate[matched.body...].unicodeScalars.contains("/")
+        !matched.isFile || hasFilePathStart(candidate[matched.body...])
       {
         let raw = String(candidate)
         if URL(string: raw, encodingInvalidCharacters: true) != nil {
@@ -85,6 +85,14 @@ public enum LinkDetector {
       return (line.index(index, offsetBy: 7), true)
     }
     return nil
+  }
+
+  /// `file://` の本体（`?`・`#` より手前の authority + path 部）にパス開始の ASCII `/` を含むか。
+  /// `LinkHoverFormatter.parseFile` と同一の境界で判定する。
+  private static func hasFilePathStart(_ body: Substring) -> Bool {
+    let scalars = body.unicodeScalars
+    let suffixStart = scalars.firstIndex { $0 == "?" || $0 == "#" } ?? scalars.endIndex
+    return scalars[..<suffixStart].contains("/")
   }
 
   private static func isSchemeCharacter(_ character: Character) -> Bool {
