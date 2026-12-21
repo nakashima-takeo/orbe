@@ -7,7 +7,7 @@ import XCTest
 
 /// ドック実 `NSEvent` 単一関門配送・`Esc` 段階離脱・1 件 `Tab`/`⇧Tab` 復路、
 /// 非ライブ遷移＆複数問い合わせ交代時の同期フォーカス退避、`responderKind` 窓フォールバック、
-/// `overlay == .none` での `insertIntoActiveHarnessComposer`、および `unregister` 一致解除を守る。
+/// および `unregister` 一致解除を守る。
 extension HarnessWindowFocusAndRoutingTests {
   /// `responder == .dock` への実 `NSEvent` 単一関門配送（未対応キー消費含む）、
   /// `Esc` の `dockOther → dock → composer` 段階離脱、および 1 件問い合わせ時の `Tab`/`⇧Tab` 復路を守る。
@@ -198,36 +198,6 @@ extension HarnessWindowFocusAndRoutingTests {
   func testResponderFallbackAndUnregisterIdentityGuard() throws {
     try verifyResponderKindWindowFallback()
     verifyUnregisterIdentityGuards()
-  }
-
-  /// `overlay == .none` かつ非焦点状態での `insertIntoActiveHarnessComposer` が
-  /// `focusSelection()` により実焦点を入力欄へ移すことを守る。
-  func testInsertIntoComposerWithOverlayNoneFocusesComposer() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
-    let (wc, window, _, _, stream, _) = (
-      env.wc, env.window, env.tab, env.body, env.stream, env.hub
-    )
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.composerTextView?.window != nil
-      },
-      timeout: Support.timeout)
-    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
-
-    window.makeFirstResponder(nil)
-    XCTAssertEqual(wc.model.overlay, .none)
-    XCTAssertFalse(window.firstResponder === composer)
-
-    XCTAssertTrue(wc.insertIntoActiveHarnessComposer("/review "))
-    XCTAssertTrue(
-      window.firstResponder === composer,
-      "overlay == .none かつ非焦点状態でも focusSelection により実焦点が入力欄へ移る")
-    XCTAssertEqual(stream.composer.draft, "/review ")
   }
 
   private func verifyResponderKindWindowFallback() throws {

@@ -194,7 +194,7 @@ enum HarnessHandoffContextFixture {
   ) throws -> HarnessHandoffContext {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
-      .init(identity: .init(name: "worker", source: .user), allowedRoles: ["worker"]))
+      .init(identity: .init(name: "worker", source: .user)))
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let sessions: [HarnessSavedSession] =
       [
@@ -257,7 +257,6 @@ enum HarnessHandoffContextFixture {
     .connected(
       .init(
         resumed: false, agent: "fake", version: "1", role: nil, roleSource: nil,
-        systemPromptDelivery: .standard, tools: [], allowedSkills: nil, allowedRoles: nil,
-        model: nil))
+        systemPromptDelivery: .standard, tools: [], model: nil))
   }
 }

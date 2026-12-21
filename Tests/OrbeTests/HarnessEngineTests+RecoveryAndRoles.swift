@@ -79,7 +79,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.skills["allowed"] = .init(name: "allowed", directory: "/s", body: "b")
     let repoWorker = HarnessRoleIdentity(name: "worker", source: .repository)
-    provider.registerRole(.init(identity: repoWorker, allowedSkills: ["allowed"]))
+    provider.registerRole(.init(identity: repoWorker))
 
     let id = try seedPastChildAndAssertStartRejects(registry: registry, provider: provider)
 
@@ -186,7 +186,7 @@ extension HarnessEngineTests {
       if case .toolRejected(_, _, let reason) = entry { return reason }
       return nil
     }
-    XCTAssertEqual(rejects, [.roleUnavailable, .roleSkillUnavailable])
+    XCTAssertEqual(rejects, [.roleUnavailable, .skillUnavailable])
     Support.awaitMainVoid { await registry.shutdown(conversationId: id) }
     return id
   }

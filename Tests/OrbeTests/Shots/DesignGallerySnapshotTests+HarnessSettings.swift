@@ -4,11 +4,12 @@ import XCTest
 
 @testable import Orbe
 
-/// TopBar 設定歯車・セクション見出し付き設定パレット root・ハーネス設定 3 サブパレットの gallery。
+/// TopBar 設定歯車・セクション見出し付き設定パレット root・ハーネス設定サブパレットの gallery。
 extension DesignGallerySnapshotTests {
   func renderHarnessSettingsSnapshots(dir: URL) throws {
     try renderTopBarSettingsGearSnapshots(dir: dir)
     try renderHarnessSettingsRootAndSubpalettes(dir: dir)
+    try renderHarnessExtensionsSnapshots(dir: dir)
   }
 
   private func renderTopBarSettingsGearSnapshots(dir: URL) throws {
@@ -40,46 +41,41 @@ extension DesignGallerySnapshotTests {
   }
 
   private func renderHarnessSettingsRootAndSubpalettes(dir: URL) throws {
-    let fixtureRoot = TestScratch.caseDir.appendingPathComponent(
-      "harness-gallery-\(UUID().uuidString)", isDirectory: true)
-    let repoDir = fixtureRoot.appendingPathComponent("orbe-demo", isDirectory: true)
-    let nonGitDir = fixtureRoot.appendingPathComponent("scratch-notes", isDirectory: true)
-    let userRoot = fixtureRoot.appendingPathComponent("user-home", isDirectory: true)
-    let dbDir = fixtureRoot.appendingPathComponent("config-db", isDirectory: true)
-    try prepareHarnessGalleryFixture(
-      repoDir: repoDir, nonGitDir: nonGitDir, userRoot: userRoot, dbDir: dbDir)
-
-    let configStore = HarnessConfigStore.open(folder: dbDir)
-    defer { configStore.close() }
-    let repoTarget = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
+    let fixture = try HarnessExtensionShotFixture.make(name: "harness-gallery")
+    defer { fixture.store.close() }
+    try fixture.trustRepository()
+    let nonGitDir = fixture.base.appendingPathComponent("scratch-notes", isDirectory: true)
+    try FileManager.default.createDirectory(at: nonGitDir, withIntermediateDirectories: true)
     let nonGitTarget = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: nonGitDir.path))
-    let workspaceId = UUID()
     try seedHarnessGalleryConfig(
-      store: configStore, repoTarget: repoTarget, workspaceId: workspaceId)
+      store: fixture.store, repoTarget: fixture.target, workspaceId: fixture.workspaceId)
 
-    let gitContext = HarnessSettingsContext(
-      configStore: configStore, workspaceId: workspaceId, workspaceName: "orbe-dev",
-      workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
-      userRoot: userRoot)
+    let gitContext = fixture.context
     let nonGitContext = HarnessSettingsContext(
-      configStore: configStore, workspaceId: workspaceId, workspaceName: "notes",
-      workspaceRootPath: nonGitDir.path, tabCwd: nonGitDir.path, repositoryTarget: nonGitTarget,
-      userRoot: userRoot)
+      configStore: fixture.store, workspaceId: fixture.workspaceId, workspaceName: "notes",
+      repositoryTarget: nonGitTarget,
+      userRoot: fixture.userRoot)
 
     let l10n = LocalizationStore(language: .ja)
     let rootStage = NSSize(width: 500, height: 520)
     let rootPalette = makeHarnessPalette(context: gitContext)
+    rootPalette.startHarnessExtensionScan()
+    let standaloneIndex = try XCTUnwrap(
+      rootPalette.rootRowIndex(for: .subpalette(.harnessStandalone)))
+    XCTAssertTrue(waitUntil { rootPalette.render.rows[standaloneIndex].detail != nil })
     rootPalette.render.selected =
       rootPalette.rootRowIndex(for: .subpalette(.harnessPromptPreview)) ?? 0
     try writePNG(
       paletteSnapshot(rootPalette.render, canvas: rootStage).environment(\.localization, l10n),
       size: rootStage,
       name: "palette_settings_root_harness.png", dir: dir)
+    rootPalette.settleSubpalette()
 
     try renderHarnessInstructionsGallery(
       gitContext: gitContext, nonGitContext: nonGitContext, dir: dir)
     try renderHarnessSharedRulesGallery(context: gitContext, dir: dir)
     try renderHarnessPromptPreviewGallery(context: gitContext, dir: dir)
+    try renderHarnessStandaloneGallery(dir: dir)
   }
 
   private func renderHarnessInstructionsGallery(
@@ -118,8 +114,7 @@ extension DesignGallerySnapshotTests {
     let unavailableStore = HarnessConfigStore(opening: .refused("locked by another process"))
     let unavailableContext = HarnessSettingsContext(
       configStore: unavailableStore, workspaceId: gitContext.workspaceId,
-      workspaceName: gitContext.workspaceName, workspaceRootPath: gitContext.workspaceRootPath,
-      tabCwd: gitContext.tabCwd, repositoryTarget: gitContext.repositoryTarget,
+      workspaceName: gitContext.workspaceName, repositoryTarget: gitContext.repositoryTarget,
       userRoot: gitContext.userRoot)
     let unavailable = makeHarnessPalette(context: unavailableContext)
     unavailable.openSubpalette(.harnessInstructions)
@@ -169,48 +164,6 @@ extension DesignGallerySnapshotTests {
       name: "palette_settings_harness_prompt_preview.png", dir: dir)
   }
 
-  private func prepareHarnessGalleryFixture(
-    repoDir: URL, nonGitDir: URL, userRoot: URL, dbDir: URL
-  ) throws {
-    let fm = FileManager.default
-    try fm.createDirectory(
-      at: repoDir.appendingPathComponent(".git", isDirectory: true),
-      withIntermediateDirectories: true)
-    try fm.createDirectory(at: nonGitDir, withIntermediateDirectories: true)
-    try fm.createDirectory(at: dbDir, withIntermediateDirectories: true)
-    let rolesDir = userRoot.appendingPathComponent("roles", isDirectory: true)
-    let skillsDir = userRoot.appendingPathComponent("skills/lint-check", isDirectory: true)
-    try fm.createDirectory(at: rolesDir, withIntermediateDirectories: true)
-    try fm.createDirectory(at: skillsDir, withIntermediateDirectories: true)
-
-    let claudeMd = "# CLAUDE.md\n\n- 設計の一貫性と最小差分を優先する。\n- 変更後は lint とテストを通す。\n"
-    let agentsMd = "# AGENTS.md\n\n- レビュー指摘には根拠と再現手順を添える。\n"
-    try claudeMd.write(
-      to: repoDir.appendingPathComponent("CLAUDE.md"), atomically: true, encoding: .utf8)
-    try agentsMd.write(
-      to: repoDir.appendingPathComponent("AGENTS.md"), atomically: true, encoding: .utf8)
-
-    let roleMd = """
-      ---
-      description: コードレビュー担当の役割
-      allowed-skills:
-        - lint-check
-      ---
-      差分を精査し、欠陥と根拠を簡潔に報告してください。
-      """
-    try roleMd.write(
-      to: rolesDir.appendingPathComponent("reviewer.md"), atomically: true, encoding: .utf8)
-    let skillMd = """
-      ---
-      name: lint-check
-      description: フォーマットと静的解析を実行
-      ---
-      swift format と swiftlint を実行して違反を確認します。
-      """
-    try skillMd.write(
-      to: skillsDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
-  }
-
   private func seedHarnessGalleryConfig(
     store: HarnessConfigStore, repoTarget: HarnessRepositoryTarget, workspaceId: UUID
   ) throws {
@@ -228,14 +181,12 @@ extension DesignGallerySnapshotTests {
     let initial = HarnessSharedInstructionLoader.loadAll(
       target: repoTarget, config: store.snapshot())
     if let claudeDigest = initial.entries.first(where: { $0.file == .claudeMd })?.digestSHA256 {
-      try store.setTrust(
-        scope: repoTarget.scope, kind: .instructionFile,
-        name: HarnessSharedInstructionFile.claudeMd.rawValue,
-        digestSHA256: claudeDigest)
+      try store.setSharedInstructionTrust(
+        scope: repoTarget.scope, file: .claudeMd, digestSHA256: claudeDigest)
     }
   }
 
-  private func makeHarnessPalette(context: HarnessSettingsContext) -> SettingsPaletteModel {
+  func makeHarnessPalette(context: HarnessSettingsContext) -> SettingsPaletteModel {
     var global = SettingsLayer()
     global[SettingKeys.fontSize] = 14
     global[SettingKeys.defaultAgent] = "claude"

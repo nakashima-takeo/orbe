@@ -182,7 +182,11 @@ final class HarnessACPConnection: @unchecked Sendable {
       initRaw,
       defaultName: options.kind.rawValue
     )
-    sessionId = try await openSession(options: options, delivery: initResult.systemPromptDelivery)
+    let supportsHTTP = initResult.mcpCapabilities.http
+    let excludedHTTP = supportsHTTP ? [] : options.mcpServers.filter(\.isHTTP).map(\.name)
+    sessionId = try await openSession(
+      options: options, delivery: initResult.systemPromptDelivery,
+      mcpServers: options.mcpServers.filter { supportsHTTP || !$0.isHTTP })
     let initialModel: HarnessACPInitialModelOutcome?
     if let requested = options.initialModel {
       initialModel = try await applyInitialModel(
@@ -203,7 +207,8 @@ final class HarnessACPConnection: @unchecked Sendable {
       initialModel: initialModel,
       initialApprovalMode: initialApprovalMode,
       approvalPolicyDowngrade: approvalPolicyDowngrade,
-      supportsQuota: initResult.supportsQuota
+      supportsQuota: initResult.supportsQuota,
+      excludedHTTPMCPServers: excludedHTTP
     )
     try markEstablished()
   }
@@ -249,26 +254,6 @@ final class HarnessACPConnection: @unchecked Sendable {
     }
   }
 
-  private func openSession(
-    options: HarnessACPStartOptions,
-    delivery: HarnessSystemPromptDelivery
-  ) async throws -> String {
-    var params = Self.buildSessionParams(options: options, delivery: delivery)
-    if let resumeId = options.resumeSessionId {
-      params["sessionId"] = .string(resumeId)
-      let raw = try await sendRequest(method: "session/resume", params: params)
-      guard raw.objectValue != nil else {
-        throw HarnessACPError.invalidResponse(method: "session/resume", detail: "オブジェクトではありません")
-      }
-      return resumeId
-    }
-    let raw = try await sendRequest(method: "session/new", params: params)
-    guard let newId = raw["sessionId"]?.stringValue, !newId.isEmpty else {
-      throw HarnessACPError.invalidResponse(method: "session/new", detail: "sessionId がありません")
-    }
-    return newId
-  }
-
   private func markEstablished() throws {
     try ioQueue.sync {
       if exited, let reason = exitReason {
@@ -278,34 +263,6 @@ final class HarnessACPConnection: @unchecked Sendable {
       if Task.isCancelled { throw CancellationError() }
       established = true
     }
-  }
-
-  private static func buildSessionParams(
-    options: HarnessACPStartOptions,
-    delivery: HarnessSystemPromptDelivery
-  ) -> [String: HarnessJSONValue] {
-    var params: [String: HarnessJSONValue] = [
-      "cwd": .string(options.cwd),
-      "mcpServers": .array(options.mcpServers.map(\.jsonValue)),
-    ]
-    var meta = options.kind.sessionMeta
-    if !options.systemPrompt.isEmpty {
-      switch delivery {
-      case .standard:
-        params["systemPrompt"] = .object([
-          "mode": .string("append"),
-          "content": .array([
-            .object(["type": .string("text"), "text": .string(options.systemPrompt)])
-          ]),
-        ])
-      case .antigravityMeta:
-        meta["antigravity"] = .object([
-          "systemPrompt": .object(["append": .string(options.systemPrompt)])
-        ])
-      }
-    }
-    if !meta.isEmpty { params["_meta"] = .object(meta) }
-    return params
   }
 
   private static func modelOption(

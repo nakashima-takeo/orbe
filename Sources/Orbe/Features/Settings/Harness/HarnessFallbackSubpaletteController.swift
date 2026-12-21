@@ -42,16 +42,15 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
 
   func render(into palette: PaletteModel) -> Int? {
     editor?.scope = host.scope
-    if isPickerOpen, let editor {
+    if let editor, editor.beginRender(into: palette) {
       return editor.renderPicker(into: palette)
     }
-    editor?.applyPendingQueryClear(to: palette)
     let l10n = host.localization
     palette.fieldVisible = false
     palette.fieldIsFilter = false
     palette.placeholder = ""
     palette.segments = []
-    palette.caption = ""
+    palette.caption = l10n.string(.settingsHarnessFallbackCaption)
     palette.customBody = nil
     palette.customBodyFocusesCard = false
     palette.breadcrumb = l10n.string(.settingsHarnessFallbackBreadcrumb)
@@ -124,8 +123,7 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
     rows.indices.contains(host.selectedIndex) ? rows[host.selectedIndex] : nil
   }
 
-  /// 設定 DB が使えなくなったらピッカーは開いていても一覧として扱う。
-  private var isPickerOpen: Bool { editor?.pickerMode != nil && isPriorityEditable }
+  private var isPickerOpen: Bool { editor?.isPickerOpen == true }
 
   func handleActivate() {
     if isPickerOpen {
@@ -227,9 +225,8 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
     let note =
       inherited
       ? l10n.string(.settingsInheritedNote) : values.workspaceOverrideNote(descriptor, l10n)
-    let content = HarnessCatalogRowContent(
-      leading: nil, title: label, meta: note, trailingMeta: value, inherited: inherited,
-      showsChevron: false)
+    let content = HarnessSettingsRowContent(
+      title: label, meta: note, trailingMeta: value, inherited: inherited, showsChevron: false)
     return PaletteModel.RowItem(
       label: label + "  " + value, inherited: inherited, customContent: AnyView(content))
   }

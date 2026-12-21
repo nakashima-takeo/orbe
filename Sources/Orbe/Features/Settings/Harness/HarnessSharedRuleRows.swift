@@ -63,8 +63,7 @@ enum HarnessSharedRuleRows {
           label: entry.file.rawValue, chevron: false, enabled: false, sectionHeader: true))
 
       let trustedDigest = snapshot.repositoryTarget.flatMap {
-        configSnapshot.trustedDigest(
-          scope: $0.scope, kind: .instructionFile, name: entry.file.rawValue)
+        configSnapshot.trustedSharedInstructionDigest(scope: $0.scope, file: entry.file)
       }
       kinds.append(.fileStatus(entry.file))
       items.append(

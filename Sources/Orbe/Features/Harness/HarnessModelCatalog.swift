@@ -46,7 +46,7 @@ struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
     self.init(
       source: source,
       options: HarnessModelCatalog.sanitizeOptions(from: choice),
-      currentModel: HarnessCatalogIdentifier.isValidModelName(current) ? current : nil)
+      currentModel: HarnessIdentifier.isValidModelName(current) ? current : nil)
   }
 }
 
@@ -95,7 +95,7 @@ enum HarnessModelCatalog {
     var result: [HarnessModelCatalogOption] = []
     result.reserveCapacity(min(rawOptions.count, maxOptions))
     for option in rawOptions {
-      guard HarnessCatalogIdentifier.isValidModelName(option.value) else { continue }
+      guard HarnessIdentifier.isValidModelName(option.value) else { continue }
       guard seen.insert(option.value).inserted else { continue }
       let safeValue = HarnessTextSanitizer.sanitizeTitle(option.value, limit: 120)
       guard !safeValue.isEmpty else { continue }

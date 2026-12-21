@@ -3,7 +3,6 @@ import Foundation
 extension HarnessHub {
   func makeToolExposure(
     for session: HarnessSession,
-    role: HarnessRoleDefinition?,
     token: UInt64
   ) -> HarnessToolExposure {
     let skill = makeToolHandler(name: "Skill", session: session, token: token) {
@@ -27,13 +26,9 @@ extension HarnessHub {
         skill: skill, agent: agent, listModels: listModels, askParent: askParent, askUser: askUser)
     }
 
-    // 役割なしの子は役割による制限を受けない。`Agent` は深さの上限に達したセッションへ公開しない。
-    let allowSkill = role.map { !$0.allowedSkills.isEmpty } ?? true
-    let allowAgent =
-      session.canSpawnChildByDepth && (role.map { !$0.allowedRoles.isEmpty } ?? true)
     return .child(
-      skill: allowSkill ? skill : nil,
-      agent: allowAgent ? (agent, listModels) : nil,
+      skill: skill,
+      agent: session.canSpawnChildByDepth ? (agent, listModels) : nil,
       askParent: askParent,
       askUser: askUser
     )
@@ -131,7 +126,7 @@ extension HarnessHub {
   }
 
   private func executeSkill(_ input: HarnessSkillInput, session: HarnessSession) throws -> String {
-    switch contextProvider.resolveSkill(name: input.skill, callerRole: session.roleIdentity) {
+    switch contextProvider.resolveSkill(name: input.skill) {
     case .unavailable(let reason):
       throw HarnessHubError.toolRejected(message: reason, reason: .skillUnavailable)
     case .available(let skill):

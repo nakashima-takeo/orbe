@@ -28,11 +28,16 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       .write(to: dir.appendingPathComponent("SKILL.md"))
   }
 
-  func writeRole(at file: URL, yaml: String, body: String) throws {
-    try FileManager.default.createDirectory(
-      at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data("---\n\(yaml)---\n\(body)".utf8).write(to: file)
+  /// `<packageRoot>/roles.json` を書く。
+  func writeRoles(in packageRoot: URL, _ json: String) throws {
+    try FileManager.default.createDirectory(at: packageRoot, withIntermediateDirectories: true)
+    try Data(json.utf8).write(to: packageRoot.appendingPathComponent("roles.json"))
   }
+
+  static let fixtureRolesJSON = #"""
+    "helper": {"description": "h", "instructions": "hb"},
+    "worker": {"description": "w", "instructions": "worker-body"}
+    """#
 
   private func makeFixture() throws -> Fixture {
     let base = TestScratch.caseDir.appendingPathComponent(
@@ -43,12 +48,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
 
     try writeSkill(at: userRoot.appendingPathComponent("skills/alpha"), name: "alpha", desc: "a")
     try writeSkill(at: userRoot.appendingPathComponent("skills/beta"), name: "beta", desc: "b")
-    try writeRole(
-      at: userRoot.appendingPathComponent("roles/helper.md"), yaml: "description: h\n", body: "hb")
-    try writeRole(
-      at: userRoot.appendingPathComponent("roles/worker.md"),
-      yaml: "description: w\nallowed-skills: [alpha]\nallowed-roles: [helper]\n",
-      body: "worker-body")
+    try writeRoles(in: userRoot, "{\(Self.fixtureRolesJSON)}")
     try Data("claude-shared-body\n".utf8).write(to: repo.appendingPathComponent("CLAUDE.md"))
 
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.path))
@@ -63,8 +63,8 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let shared = HarnessSharedInstructionLoader.loadForCLI(
       .claude, target: target, config: store.snapshot())
     let digest = try XCTUnwrap(shared.entries.first?.digestSHA256)
-    try store.setTrust(
-      scope: target.scope, kind: .instructionFile, name: "CLAUDE.md", digestSHA256: digest)
+    try store.setSharedInstructionTrust(
+      scope: target.scope, file: .claudeMd, digestSHA256: digest)
 
     return Fixture(
       base: base, userRoot: userRoot, repo: repo, store: store, target: target, workspaceId: wsId)
@@ -77,9 +77,9 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let fx = try makeFixture()
     defer { fx.store.close() }
     let config = fx.store.snapshot()
-    let catalog = HarnessCatalogLoader.loadRuntime(
+    let catalog = HarnessExtensionCatalogLoader.loadRuntime(
       userRoot: fx.userRoot, repositoryPath: fx.repo.path,
-      workspaceId: fx.workspaceId, config: config)
+      policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: fx.workspaceId) })
 
     let rootPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .root, workspaceId: fx.workspaceId, catalog: catalog, config: config)
@@ -90,7 +90,9 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertEqual(rootPreview.skillCount, 2, "親は有効スキル 2 件を全て採用")
     XCTAssertEqual(rootPreview.roleCount, 2, "親は有効役割 2 件を全て採用")
 
-    let workerDef = try XCTUnwrap(catalog.runtime.rolesByName["worker"]?.definition)
+    let worker = try XCTUnwrap(catalog.runtime.roles.first { $0.name.rawValue == "worker" })
+    let workerDef = HarnessRoleDefinition(
+      identity: worker.identity, instructions: worker.instructions)
     let workerPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .role(workerDef.identity),
       workspaceId: fx.workspaceId, catalog: catalog, config: config)
@@ -98,20 +100,18 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       kind: .claude, session: .roleChild(workerDef, canSpawnAgent: true),
       workspaceId: fx.workspaceId, preloaded: catalog, config: config)
     XCTAssertEqual(workerPreview, workerCompose, "有効役割で previewRuntime と composeForRuntime が一致")
-    XCTAssertEqual(workerPreview.skillCount, 1, "worker は allowed-skills 絞り込み後の 1 件")
-    XCTAssertEqual(workerPreview.roleCount, 1, "worker は allowed-roles 絞り込み後の 1 件")
+    XCTAssertEqual(workerPreview.skillCount, 2, "役割ありの子も有効スキルを全て採用")
+    XCTAssertEqual(workerPreview.roleCount, 2, "役割ありの子も有効役割を全て採用")
 
     let missingPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .role(.init(name: "missing", source: .user)),
       workspaceId: fx.workspaceId, catalog: catalog, config: config)
-    XCTAssertEqual(missingPreview.roleUnavailableReason, "ユーザー層の役割「missing」が見つかりません。")
+    XCTAssertEqual(missingPreview.roleUnavailableReason, "役割「missing」が見つかりません。")
 
-    // #38: context.repositoryTarget が固定されていれば tabCwd が別パスでも再解決せず固定対象を使う。
-    let otherDir = fx.base.appendingPathComponent("other-dir", isDirectory: true)
-    try FileManager.default.createDirectory(at: otherDir, withIntermediateDirectories: true)
+    // 開封時に解決した context.repositoryTarget を基準に読み込む。
     let pinnedCtx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
-      workspaceRootPath: otherDir.path, tabCwd: otherDir.path, repositoryTarget: fx.target,
+      repositoryTarget: fx.target,
       userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let pinnedModel = HarnessPromptPreviewModel(context: pinnedCtx, initialAgent: .claude)
@@ -127,7 +127,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     defer { fx.store.close() }
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
-      workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
+      repositoryTarget: fx.target,
       userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
 
@@ -146,7 +146,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     try fx.store.setInstruction("global-updated", scope: .global)
     try fx.store.setSharedInstructionPolicy(
       .orbeAppend, file: .claudeMd, agent: .codex, scope: .global)
-    try fx.store.revokeTrust(scope: fx.target.scope, kind: .instructionFile, name: "CLAUDE.md")
+    try fx.store.revokeSharedInstructionTrust(scope: fx.target.scope, file: .claudeMd)
 
     // 同一入場中の切替は、入場時の単一スナップショットとカタログを一貫保持する。
     model.selectAgent(.codex)
@@ -185,7 +185,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     var copiedTexts: [String] = []
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
-      workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
+      repositoryTarget: fx.target,
       userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} },
       copyToClipboard: { copiedTexts.append($0) })
@@ -244,13 +244,13 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     try writeSkill(
       at: fx.repo.appendingPathComponent(".orbe/skills/evil-skill"),
       name: "evil-skill", desc: "UNTRUSTED_SKILL_SECRET")
-    try writeRole(
-      at: fx.repo.appendingPathComponent(".orbe/roles/evil-role.md"),
-      yaml: "description: evil\n", body: "UNTRUSTED_ROLE_SECRET")
+    try writeRoles(
+      in: fx.repo.appendingPathComponent(".orbe"),
+      #"{"evil-role": {"description": "evil", "instructions": "UNTRUSTED_ROLE_SECRET"}}"#)
 
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
-      workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
+      repositoryTarget: fx.target,
       userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
 
@@ -278,26 +278,25 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertFalse(denied.text.contains("UNTRUSTED_ROLE_SECRET"))
   }
 
-  /// `HarnessPromptSection.body` 基準の文字数算出（複数段落 `\n\n` 含む）、空本文役割での
+  /// `HarnessPromptSection.body` 基準の文字数算出（複数段落 `\n\n` 含む）、空の指示の役割での
   /// `hasAppliedRoleBody == false`、および不可視文字を含むプロンプトの可視エスケープと生原文コピーを検証する。
   func testSectionBodyCharCountEmptyRoleBodyAndHiddenCharacterPreview() throws {
     let fx = try makeFixture()
     defer { fx.store.close() }
 
-    // 本文が空白・改行のみの有効役割、U+200B のみの有効役割、および複数段落・1 文字の指示を設定する。
-    try writeRole(
-      at: fx.userRoot.appendingPathComponent("roles/empty-body.md"),
-      yaml: "description: empty role\n", body: "  \r\n\t ")
-    try writeRole(
-      at: fx.userRoot.appendingPathComponent("roles/zwsp-body.md"),
-      yaml: "description: zwsp role\n", body: "\u{200B}")
+    // 指示が空白・改行のみの有効役割、U+200B のみの有効役割、および複数段落・1 文字の指示を設定する。
+    try writeRoles(
+      in: fx.userRoot,
+      "{\(Self.fixtureRolesJSON), "
+        + #""empty-body": {"description": "empty role", "instructions": "  \r\n\t "}, "#
+        + #""zwsp-body": {"description": "zwsp role", "instructions": "\u200b"}}"#)
     try fx.store.setInstruction("  para1\r\n\r\npara2\u{202E}  ", scope: .global)
     try fx.store.setInstruction("X", scope: .workspace(fx.workspaceId))
 
     var copied: [String] = []
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
-      workspaceRootPath: fx.repo.path, tabCwd: fx.repo.path, repositoryTarget: fx.target,
+      repositoryTarget: fx.target,
       userRoot: fx.userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { copied.append($0) })
 
@@ -319,14 +318,12 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertEqual(copied, [model.preview.text])
     XCTAssertTrue(copied[0].contains("\u{202E}"), "コピーはエスケープ前の生原本をそのまま渡す")
 
-    // 空本文の有効役割を選択したとき、.roleBody セクションはあるが body 空のため hasAppliedRoleBody == false。
+    // 指示が空の有効役割を選択したとき、役割の節を出さず hasAppliedRoleBody == false。
     let emptyRoleId = HarnessRoleIdentity(name: "empty-body", source: .user)
     model.selectTarget(.role(emptyRoleId))
-    let roleSection = try XCTUnwrap(
-      model.preview.sections.first { $0.kind == .roleBody(emptyRoleId) })
-    XCTAssertEqual(roleSection.text, "# あなたの役割: empty-body")
-    XCTAssertEqual(roleSection.body, "")
-    XCTAssertFalse(model.hasAppliedRoleBody, "空本文の有効役割は役割本文なしと判定する")
+    XCTAssertNil(model.preview.roleUnavailableReason, "前提: 有効役割として解決される")
+    XCTAssertFalse(model.preview.sections.contains { $0.kind == .roleBody(emptyRoleId) })
+    XCTAssertFalse(model.hasAppliedRoleBody, "指示が空の有効役割は役割の指示なしと判定する")
 
     // U+200B のみの本文は正規化後も空にならず出力されるため hasAppliedRoleBody == true。
     let zwspRoleId = HarnessRoleIdentity(name: "zwsp-body", source: .user)
@@ -334,6 +331,6 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     let zwspSection = try XCTUnwrap(
       model.preview.sections.first { $0.kind == .roleBody(zwspRoleId) })
     XCTAssertEqual(zwspSection.body, "\u{200B}")
-    XCTAssertTrue(model.hasAppliedRoleBody, "U+200B のみの本文も出力されるため役割本文ありと判定する")
+    XCTAssertTrue(model.hasAppliedRoleBody, "U+200B のみの指示も出力されるため役割の指示ありと判定する")
   }
 }

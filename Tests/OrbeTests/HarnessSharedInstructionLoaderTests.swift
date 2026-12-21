@@ -68,7 +68,6 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
       globalSharedPolicies: [.init(file: .claudeMd, agent: .claude): .orbeAppend])
     let unavailable = HarnessConfigSnapshot(
       isAvailable: false, unavailableReason: "down",
-      trustRecords: [:],
       instructions: poisonedState)
     let unavailAll = HarnessSharedInstructionLoader.loadAll(target: nil, config: unavailable)
     XCTAssertFalse(unavailAll.isConfigAvailable)
@@ -92,7 +91,6 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
     // ③ 対象 CLI のみ cli-native なら loadForCLI は未読込、loadAll は他 CLI の orbe-append で読込。
     let codexOnly = HarnessConfigSnapshot(
       isAvailable: true, unavailableReason: nil,
-      trustRecords: [:],
       instructions: .init(
         globalSharedPolicies: [.init(file: .claudeMd, agent: .codex): .orbeAppend]))
     let forClaude = HarnessSharedInstructionLoader.loadForCLI(
@@ -188,10 +186,10 @@ final class HarnessSharedInstructionLoaderTests: OrbeTestCase {
     XCTAssertTrue(initial.entries[0].canTrust)
 
     let blankDigest = try XCTUnwrap(initial.entries[1].digestSHA256)
-    try store.setTrust(
-      scope: mainTarget.scope, kind: .instructionFile, name: "CLAUDE.md", digestSHA256: digest)
-    try store.setTrust(
-      scope: mainTarget.scope, kind: .instructionFile, name: "AGENTS.md", digestSHA256: blankDigest)
+    try store.setSharedInstructionTrust(
+      scope: mainTarget.scope, file: .claudeMd, digestSHA256: digest)
+    try store.setSharedInstructionTrust(
+      scope: mainTarget.scope, file: .agentsMd, digestSHA256: blankDigest)
 
     // CLI 非依存共有 + linked worktree 共有 + 空白ファイルは includedContent nil。
     let codexLinked = HarnessSharedInstructionLoader.loadForCLI(
@@ -227,13 +225,13 @@ extension HarnessSharedInstructionLoaderTests {
       return XCTFail("改行変更でも .digestChanged になるべき: \(tampered.entries[0].status)")
     }
     XCTAssertEqual(
-      store.trustedDigest(scope: mainTarget.scope, kind: .instructionFile, name: "CLAUDE.md"),
+      store.trustedSharedInstructionDigest(scope: mainTarget.scope, file: .claudeMd),
       originalDigest, "改変しても既存信頼記録を自動削除しない")
 
     try store.setSharedInstructionPolicy(
       .cliNative, file: .claudeMd, agent: .claude, scope: .repository(mainTarget.scope))
     XCTAssertEqual(
-      store.trustedDigest(scope: mainTarget.scope, kind: .instructionFile, name: "CLAUDE.md"),
+      store.trustedSharedInstructionDigest(scope: mainTarget.scope, file: .claudeMd),
       originalDigest, "cli-native 戻しでも信頼記録を保持")
 
     let plainSnap = HarnessSharedInstructionLoader.loadAll(
@@ -288,7 +286,7 @@ extension HarnessSharedInstructionLoaderTests {
     let maxBytes = HarnessInstructionText.maxBytes
 
     for (name, target, code) in [
-      ("abs-link", outside.path, HarnessCatalogDiagnosticCode.symlinkEscape),
+      ("abs-link", outside.path, HarnessExtensionDiagnosticCode.symlinkEscape),
       ("parent-escape", "../outside.md", .symlinkEscape),
       ("broken", "missing.md", .brokenSymlink),
       ("dot-link", ".", .notARegularFile),
@@ -313,7 +311,7 @@ extension HarnessSharedInstructionLoaderTests {
     for (name, bytes, code) in [
       (
         "too-large", Data(repeating: 0x78, count: maxBytes + 1),
-        HarnessCatalogDiagnosticCode.fileTooLarge
+        HarnessExtensionDiagnosticCode.fileTooLarge
       ),
       ("nul-byte", Data([0x61, 0x00, 0x62]), .forbiddenCharacter),
       ("bad-utf8", Data([0xFF, 0xFE]), .invalidUTF8),
@@ -363,7 +361,7 @@ extension HarnessSharedInstructionLoaderTests {
 
   private func assertCase(
     _ base: URL, _ name: String, config: HarnessConfigSnapshot,
-    expected: HarnessCatalogDiagnosticCode, setup: (URL) throws -> Void,
+    expected: HarnessExtensionDiagnosticCode, setup: (URL) throws -> Void,
     file: StaticString = #filePath, line: UInt = #line
   ) throws {
     let dir = base.appendingPathComponent(name, isDirectory: true)
@@ -380,7 +378,7 @@ extension HarnessSharedInstructionLoaderTests {
   }
 
   private func diagnosticCode(_ status: HarnessSharedInstructionStatus)
-    -> HarnessCatalogDiagnosticCode?
+    -> HarnessExtensionDiagnosticCode?
   {
     if case .invalid(let diag) = status { return diag.code }
     return nil
@@ -394,7 +392,6 @@ extension HarnessSharedInstructionLoaderTests {
     }
     return HarnessConfigSnapshot(
       isAvailable: true, unavailableReason: nil,
-      trustRecords: [:],
       instructions: .init(globalSharedPolicies: Dictionary(uniqueKeysWithValues: pairs)))
   }
 }

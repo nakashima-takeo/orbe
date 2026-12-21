@@ -76,7 +76,8 @@ extension DesignSceneFixtures {
           ],
           content: [
             .diff(
-              path: "Sources/Orbe/Features/Harness/HarnessCatalogLoader.swift",
+              path:
+                "Sources/Orbe/Features/Harness/ExtensionCatalog/HarnessExtensionCatalogLoader.swift",
               oldText: permissionOldDiff,
               newText: permissionNewDiff
             ),
@@ -90,36 +91,26 @@ extension DesignSceneFixtures {
     )
   }
 
-  static func harnessSampleSlashSkills() -> [HarnessRuntimeSkill] {
+  static func harnessSampleSlashSkills() -> [HarnessExtensionRuntimeSkill] {
     [
-      HarnessRuntimeSkill(
-        definition: HarnessSkillDefinition(
-          name: "plan", directory: "/repo/.orbe/skills/plan", body: "plan body"),
+      HarnessExtensionRuntimeSkill(
+        name: .init(plugin: nil, localName: "plan"), source: .repository,
+        directoryPath: "/repo/.orbe/skills/plan",
         description: "orbe 向け計画作成（docs/spec 更新と preview 確認を含む）",
-        source: .repository,
-        overridesUser: true
-      ),
-      HarnessRuntimeSkill(
-        definition: HarnessSkillDefinition(
-          name: "visual-check", directory: "/repo/.orbe/skills/visual-check", body: "check body"),
+        body: "plan body", overridesUser: true),
+      HarnessExtensionRuntimeSkill(
+        name: .init(plugin: nil, localName: "visual-check"), source: .repository,
+        directoryPath: "/repo/.orbe/skills/visual-check",
         description: "in-process preview と flow で描画を検証する",
-        source: .repository,
-        overridesUser: false
-      ),
-      HarnessRuntimeSkill(
-        definition: HarnessSkillDefinition(
-          name: "ship", directory: "/Users/demo/orbe/skills/ship", body: "ship body"),
-        description: "調査からマージまでを一気通貫で進める",
-        source: .user,
-        overridesUser: false
-      ),
-      HarnessRuntimeSkill(
-        definition: HarnessSkillDefinition(
-          name: "review", directory: "/Users/demo/orbe/skills/review", body: "review body"),
-        description: "変更差分を複数観点でレビューし採否案を返す",
-        source: .user,
-        overridesUser: false
-      ),
+        body: "check body", overridesUser: false),
+      HarnessExtensionRuntimeSkill(
+        name: .init(plugin: nil, localName: "ship"), source: .user,
+        directoryPath: "/Users/demo/orbe/skills/ship", description: "調査からマージまでを一気通貫で進める",
+        body: "ship body", overridesUser: false),
+      HarnessExtensionRuntimeSkill(
+        name: .init(plugin: nil, localName: "review"), source: .user,
+        directoryPath: "/Users/demo/orbe/skills/review", description: "変更差分を複数観点でレビューし採否案を返す",
+        body: "review body", overridesUser: false),
     ]
   }
 

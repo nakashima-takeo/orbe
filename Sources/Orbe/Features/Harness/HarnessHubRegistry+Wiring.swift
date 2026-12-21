@@ -1,8 +1,9 @@
 import Foundation
 
 extension HarnessHubRegistry {
-  /// アプリ共有の使用量・モデル候補へ届く口を会話へ結線する。`ListModels` は会話が属する workspace の設定で動く。
+  /// アプリ共有の使用量・モデル候補・フック実行器へ届く口を会話へ結線する。`ListModels` は会話が属する workspace の設定で動く。
   func wireRuntimeServices(hub: HarnessHub, workspaceId: UUID) {
+    hub.hookRunner = hookRunner
     hub.agyQuotaVerifier = { [weak self] model in
       await self?.agyQuotaVerifier?(model) ?? .inconclusive
     }

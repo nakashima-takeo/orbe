@@ -230,8 +230,7 @@ extension HarnessTurnSpineTests {
   func connected(resumed: Bool, model: String?) -> HarnessConnectedEntry {
     HarnessConnectedEntry(
       resumed: resumed, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
-      systemPromptDelivery: .standard, tools: [], allowedSkills: nil, allowedRoles: nil,
-      model: model)
+      systemPromptDelivery: .standard, tools: [], model: model)
   }
 
   func session(

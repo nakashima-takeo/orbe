@@ -157,11 +157,10 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "mid", source: .user), prompt: "m",
-        allowedRoles: ["leaf"]))
+        identity: .init(name: "mid", source: .user), instructions: "m"))
     provider.registerRole(
       .init(
-        identity: .init(name: "leaf", source: .user), prompt: "l"))
+        identity: .init(name: "leaf", source: .user), instructions: "l"))
     let hub = try openHub(
       Support.makeOptions(
         approvalPolicy: .ask,
@@ -240,14 +239,13 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
       .init(
-        identity: .init(name: "mid", source: .user), prompt: "m",
-        allowedRoles: ["leaf-fail", "leaf-ok"]))
+        identity: .init(name: "mid", source: .user), instructions: "m"))
     provider.registerRole(
       .init(
-        identity: .init(name: "leaf-fail", source: .user), prompt: "f"))
+        identity: .init(name: "leaf-fail", source: .user), instructions: "f"))
     provider.registerRole(
       .init(
-        identity: .init(name: "leaf-ok", source: .user), prompt: "o")
+        identity: .init(name: "leaf-ok", source: .user), instructions: "o")
     )
     let hub = try openHub(
       Support.makeOptions(

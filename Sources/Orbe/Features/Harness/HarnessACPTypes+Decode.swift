@@ -6,6 +6,7 @@ enum HarnessACPDecode {
     let agentVersion: String
     let systemPromptDelivery: HarnessSystemPromptDelivery
     let supportsQuota: Bool
+    let mcpCapabilities: HarnessACPMCPCapabilities
   }
 
   static func initializeResult(
@@ -40,8 +41,13 @@ enum HarnessACPDecode {
       agentName: name,
       agentVersion: version,
       systemPromptDelivery: delivery,
-      supportsQuota: capabilities?["quota"]?.objectValue != nil
+      supportsQuota: capabilities?["quota"]?.objectValue != nil,
+      mcpCapabilities: mcpCapabilities(capabilities?["mcpCapabilities"])
     )
+  }
+
+  private static func mcpCapabilities(_ value: HarnessJSONValue?) -> HarnessACPMCPCapabilities {
+    HarnessACPMCPCapabilities(http: value?.objectValue?["http"] == .bool(true))
   }
 
   static func stopReason(_ value: HarnessJSONValue) throws -> HarnessACPStopReason {
@@ -146,6 +152,7 @@ enum HarnessACPDecode {
       status: obj["status"]?.stringValue.map(HarnessACPToolStatus.init(acpValue:)),
       content: obj["content"]?.arrayValue.map(toolContents),
       rawInput: nonNull(obj["rawInput"]),
+      rawOutput: nonNull(obj["rawOutput"]),
       meta: obj["_meta"]?.objectValue
     )
   }

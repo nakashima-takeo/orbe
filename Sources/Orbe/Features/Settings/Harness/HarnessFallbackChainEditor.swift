@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 /// 優先順 1 本（全体または役割 × グローバルまたはこの workspace）の編集。一覧の行・並べ替え・削除・上書きの
-/// 作成と解除・検索ピッカーでの追加と置換を持ち、全体のフォールバック面と役割の割り当て面が共用する。
+/// 作成と解除・検索ピッカーでの追加と置換を持つ。
 /// 書き込みは 1 操作ごとに設定 DB へ即時保存する。
 @MainActor
 final class HarnessFallbackChainEditor {
@@ -13,11 +13,11 @@ final class HarnessFallbackChainEditor {
 
   let target: Target
   let context: HarnessSettingsContext
-  private let host: SettingsSubpaletteHost
+  let host: SettingsSubpaletteHost
   /// 切替条件（退避しきい値・従量課金枠）を読む実効設定。
-  private let conditions: () -> EffectiveSettings
+  let conditions: () -> EffectiveSettings
 
-  /// 保存先のスコープ。全体はパレットのスコープ、役割は面のセグメントに従う。
+  /// 保存先のスコープ。全体はパレットのスコープに従う。
   var scope: SettingsScope = .global {
     didSet {
       guard scope != oldValue else { return }
@@ -26,21 +26,21 @@ final class HarnessFallbackChainEditor {
     }
   }
   /// 開いているピッカー（nil は優先順の一覧）。
-  private(set) var pickerMode: HarnessFallbackPickerRows.Mode?
+  var pickerMode: HarnessFallbackPickerRows.Mode?
   /// 直前の書き込みの失敗理由（一覧の先頭に出す）。
-  private(set) var writeError: String?
+  var writeError: String?
   /// 書き込みで設定 DB の破損が分かったとき（呼び出し元が優先順を失敗理由の表示へ切り替える）。
   var onDatabaseBroken: (String) -> Void = { _ in }
 
-  private var pickerKinds: [HarnessFallbackPickerRows.RowKind] = []
-  private var pickerError: String?
-  private var pendingListRow: HarnessFallbackPriorityRows.RowKind?
-  private var pendingPickerSelection: PickerSelection?
-  private var pendingClearQuery = false
-  private var isObserving = false
-  private var fetchTasks: [HarnessAgentKind: Task<Void, Never>] = [:]
+  var pickerKinds: [HarnessFallbackPickerRows.RowKind] = []
+  var pickerError: String?
+  var pendingListRow: HarnessFallbackPriorityRows.RowKind?
+  var pendingPickerSelection: PickerSelection?
+  var pendingClearQuery = false
+  private(set) var isObserving = false
+  var fetchTasks: [HarnessAgentKind: Task<Void, Never>] = [:]
 
-  private enum PickerSelection {
+  enum PickerSelection {
     case initial
     case firstEnabled
   }
@@ -57,7 +57,7 @@ final class HarnessFallbackChainEditor {
     self.conditions = conditions
   }
 
-  private var storeScope: HarnessFallbackScope {
+  var storeScope: HarnessFallbackScope {
     scope == .global ? .global : .workspace(context.workspaceId)
   }
 
@@ -218,7 +218,7 @@ final class HarnessFallbackChainEditor {
   }
 
   @discardableResult
-  private func save(
+  func save(
     _ chain: [HarnessFallbackCandidate],
     scope: HarnessFallbackScope,
     from origin: HarnessFallbackPriorityRows.RowKind,
@@ -258,132 +258,6 @@ final class HarnessFallbackChainEditor {
         pendingListRow = origin
       }
       return false
-    }
-  }
-}
-
-extension HarnessFallbackChainEditor {
-  private func openPicker(_ mode: HarnessFallbackPickerRows.Mode) {
-    writeError = nil
-    pickerError = nil
-    pickerMode = mode
-    pendingClearQuery = true
-    pendingPickerSelection = .initial
-    host.requestRebuild(refocus: true)
-  }
-
-  /// ピッカーを閉じて一覧へ戻る（`Esc`・現在値の確定）。
-  func closePicker() {
-    guard let mode = pickerMode else { return }
-    pickerMode = nil
-    pickerError = nil
-    pendingClearQuery = true
-    switch mode {
-    case .add: pendingListRow = .add
-    case .replace(let index): pendingListRow = .candidate(index)
-    }
-    host.requestRebuild(refocus: true)
-  }
-
-  /// ピッカーの開閉で検索欄を空にする要求を消化する。一覧とピッカーのどちらの描画でも最初に呼ぶ。
-  func applyPendingQueryClear(to palette: PaletteModel) {
-    guard pendingClearQuery else { return }
-    pendingClearQuery = false
-    palette.query = ""
-  }
-
-  func renderPicker(into palette: PaletteModel) -> Int? {
-    let l10n = host.localization
-    applyPendingQueryClear(to: palette)
-    palette.fieldVisible = true
-    palette.fieldIsFilter = false
-    palette.placeholder = l10n.string(.settingsHarnessFallbackPickerPlaceholder)
-    palette.breadcrumb = l10n.string(.settingsHarnessFallbackPickerCrumb)
-    palette.headerPills = []
-    palette.segments = []
-    palette.caption = ""
-    palette.customBody = nil
-    palette.customBodyFocusesCard = false
-    palette.hint = l10n.string(.settingsHarnessFallbackPickerHint)
-
-    var result = HarnessFallbackPickerRows.build(
-      HarnessFallbackPickerRows.Input(
-        query: palette.query,
-        chain: storedChain(in: context.configStore.snapshot()) ?? [],
-        mode: pickerMode ?? .add,
-        catalog: context.modelCatalog(settings: host.effectiveWorkspaceSettings),
-        probeStatuses: context.modelProbeStore?.statusByKind ?? [:],
-        canFetchModels: context.modelProbeStore != nil,
-        policy: context.fallbackPolicy(conditions: conditions(), adapterStatuses: nil),
-        l10n: l10n))
-    if let pickerError {
-      result.kinds.insert(.info, at: 0)
-      result.items.insert(
-        PaletteModel.RowItem(label: pickerError, enabled: false, failure: true), at: 0)
-    }
-    pickerKinds = result.kinds
-    palette.rows = result.items
-
-    defer { pendingPickerSelection = nil }
-    switch pendingPickerSelection {
-    case .initial: return HarnessFallbackPickerRows.initialSelection(result)
-    case .firstEnabled: return result.items.firstIndex(where: \.enabled)
-    case nil: return nil
-    }
-  }
-
-  func activatePicker(at index: Int) {
-    guard let mode = pickerMode, pickerKinds.indices.contains(index) else { return }
-    switch pickerKinds[index] {
-    case .option(let candidate), .create(let candidate):
-      commit(candidate, mode: mode)
-    case .current:
-      closePicker()
-    case .fetch(let kind):
-      fetchModels(for: kind)
-    case .header, .info:
-      break
-    }
-  }
-
-  func pickerQueryChanged() {
-    pickerError = nil
-    pendingPickerSelection = .firstEnabled
-    host.requestRebuild(refocus: false)
-  }
-
-  private func commit(
-    _ candidate: HarnessFallbackCandidate, mode: HarnessFallbackPickerRows.Mode
-  ) {
-    guard var chain = storedChain(in: context.configStore.snapshot()),
-      !chain.contains(candidate)
-    else { return }
-    let row: HarnessFallbackPriorityRows.RowKind
-    switch mode {
-    case .add:
-      chain.append(candidate)
-      row = .candidate(chain.count - 1)
-    case .replace(let index):
-      guard chain.indices.contains(index) else { return }
-      chain[index] = candidate
-      row = .candidate(index)
-    }
-    if save(chain, scope: storeScope, from: row, selecting: row) {
-      pickerMode = nil
-      pendingClearQuery = true
-    }
-    host.requestRebuild(refocus: true)
-  }
-
-  private func fetchModels(for kind: HarnessAgentKind) {
-    guard let probeStore = context.modelProbeStore, fetchTasks[kind] == nil else { return }
-    let command = host.effectiveWorkspaceSettings[SettingKeys.harnessAdapterCommand(for: kind)]
-    fetchTasks[kind] = Task { [weak self] in
-      _ = await probeStore.fetchModels(
-        for: kind, customAdapterCommand: .some(command), force: false)
-      guard let self else { return }
-      self.fetchTasks[kind] = nil
-      if self.isObserving { self.host.requestRebuild(refocus: false) }
     }
   }
 }

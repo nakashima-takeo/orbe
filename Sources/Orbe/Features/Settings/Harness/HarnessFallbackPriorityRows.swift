@@ -101,8 +101,8 @@ enum HarnessFallbackPriorityRows {
   }
 
   private static func infoRow(title: String, summary: String?) -> PaletteModel.RowItem {
-    let content = HarnessCatalogRowContent(
-      leading: nil, title: title, trailingMeta: summary, inherited: true, showsChevron: false)
+    let content = HarnessSettingsRowContent(
+      title: title, trailingMeta: summary, inherited: true, showsChevron: false)
     return PaletteModel.RowItem(
       label: title, enabled: false, inherited: true, customContent: AnyView(content))
   }

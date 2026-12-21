@@ -56,34 +56,26 @@ extension SettingsPaletteModel {
     }
   }
 
-  /// パレット専有のハーネス非同期件数セッションを購読する。
-  func bindHarnessCatalogSummary() {
+  /// 外部離脱・別オーバーレイ差し替え・アプリ終了向けの冪等な同期フラッシュ口。
+  /// 拡張カタログの走査と設定 DB の変更監視もここで止める。
+  func settleSubpalette() {
+    leaveActiveSubpalette()
+    MainActor.assumeIsolated { harnessSession?.extensionSummary.cancel() }
+  }
+
+  /// 開封時の拡張カタログ集計をメインスレッド外で始める（root の補足は完了後に差し替わる）。
+  func startHarnessExtensionScan() {
+    MainActor.assumeIsolated { harnessSession?.extensionSummary.startInitialLoadIfNeeded() }
+  }
+
+  /// 要約・優先順の更新で root を組み直す（選択位置と絞り込み語は保つ）。サブパレット表示中は次の root 描画に任せる。
+  func bindHarnessExtensionSummary() {
     MainActor.assumeIsolated {
-      harnessSession?.catalogSummary.onChange = { [weak self] in
-        self?.refreshRootHarnessBadges()
+      harnessSession?.extensionSummary.onChange = { [weak self] in
+        guard let self, case .root = self.mode else { return }
+        self.rebuild()
       }
     }
-  }
-
-  /// 設定パレット開封時に 1 回だけハーネスカタログ件数をバックグラウンド集計する。
-  func startHarnessCatalogScan() {
-    MainActor.assumeIsolated {
-      harnessSession?.startInitialCatalogScan()
-    }
-  }
-
-  /// 非同期件数到着時に root 表示中であれば選択・クエリを維持したまま補足だけを更新する。
-  func refreshRootHarnessBadges() {
-    guard case .root = mode else { return }
-    rebuild()
-  }
-
-  /// 外部離脱・別オーバーレイ差し替え・アプリ終了向けの冪等な同期フラッシュおよびバックグラウンドキャンセル口。
-  func settleSubpalette() {
-    MainActor.assumeIsolated {
-      harnessSession?.cancelBackgroundTasks()
-    }
-    leaveActiveSubpalette()
   }
 
   /// 委譲サブパレットから root へ戻る（`setMode` 冒頭で `leaveActiveSubpalette()` が走る）。

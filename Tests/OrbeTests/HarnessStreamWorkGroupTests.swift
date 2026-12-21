@@ -240,8 +240,7 @@ extension HarnessStreamWorkGroupTests {
   func connected(resumed: Bool) -> HarnessConnectedEntry {
     HarnessConnectedEntry(
       resumed: resumed, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
-      systemPromptDelivery: .standard, tools: [], allowedSkills: nil, allowedRoles: nil,
-      model: "claude-opus-4-6")
+      systemPromptDelivery: .standard, tools: [], model: "claude-opus-4-6")
   }
 
   func agentStarted() -> HarnessEntry {

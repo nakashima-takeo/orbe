@@ -24,12 +24,13 @@ extension HarnessSession {
 
   struct PreparedHandoff {
     let kind: HarnessAgentKind
-    let role: HarnessRoleDefinition?
     let token: UInt64
     let server: HarnessMCPServer
     let task: Task<HarnessACPConnection, Error>
     let approvalPolicy: HarnessApprovalPolicy
     let approvalPolicyRevision: UInt64
+    /// 接続準備時に送信対象から外した外部 MCP サーバー。
+    let excludedMCPServers: [HarnessExcludedMCPServer]
   }
 
   /// ハンドオフ確定で新しい CLI の正本へ積む記録。
@@ -76,13 +77,14 @@ extension HarnessSession {
     let roleDef = try resolveRoleForConnect(host: host, resumed: true)
     let command = try host.adapterLauncher(targetKind)
     let token = allocateConnectionToken()
-    let exposure = host.makeToolExposure(for: self, role: roleDef, token: token)
+    let exposure = host.makeToolExposure(for: self, token: token)
     let server = try HarnessMCPServer(exposure: exposure, relayBinaryPath: host.relayBinaryPath)
     let basePrompt = host.contextProvider.composeSystemPrompt(
       kind: targetKind,
       session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
     let systemPrompt =
       request.handoffBlock.map { basePrompt.isEmpty ? $0 : basePrompt + "\n\n" + $0 } ?? basePrompt
+    let externalMCP = Self.resolveExternalMCPServers(host: host, command: command)
     let approvalPolicy = host.approvalPolicy
     let options = HarnessACPStartOptions(
       kind: targetKind,
@@ -91,7 +93,7 @@ extension HarnessSession {
       cwd: host.cwd,
       environment: command.environment,
       systemPrompt: systemPrompt,
-      mcpServers: [server.mcpServerSpec],
+      mcpServers: [server.mcpServerSpec] + externalMCP.servers,
       initialModel: request.initialModel,
       initialModelMode: request.initialModelMode,
       preferredApprovalModes: targetKind.preferredACPModes(for: approvalPolicy),
@@ -103,8 +105,9 @@ extension HarnessSession {
     let events = makeACPEvents(token: token)
     let task = Task { try await HarnessACPConnection.start(options, events: events) }
     let prepared = PreparedHandoff(
-      kind: targetKind, role: roleDef, token: token, server: server, task: task,
-      approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision)
+      kind: targetKind, token: token, server: server, task: task,
+      approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision,
+      excludedMCPServers: externalMCP.excluded)
     inFlightHandoff = InFlightHandoff(prepared: prepared)
     return prepared
   }
@@ -149,9 +152,9 @@ extension HarnessSession {
       roleSource: roleSource,
       systemPromptDelivery: newConn.info.systemPromptDelivery,
       tools: prepared.server.exposedToolNames,
-      allowedSkills: prepared.role?.allowedSkills,
-      allowedRoles: effectiveConnectedAllowedRoles(for: prepared.role),
-      model: currentModel
+      model: currentModel,
+      excludedMCPServers: HarnessExcludedMCPServer.merged(
+        prepared.excludedMCPServers, httpUnsupported: newConn.info.excludedHTTPMCPServers)
     )
     return CommittedHandoff(
       connected: connected,

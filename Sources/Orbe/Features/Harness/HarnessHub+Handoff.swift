@@ -67,7 +67,7 @@ extension HarnessHub {
     let initialModelMode: HarnessACPInitialModelMode
     switch selection {
     case .explicit(let raw):
-      guard HarnessCatalogIdentifier.isValidModelName(raw) else {
+      guard HarnessIdentifier.isValidModelName(raw) else {
         let safe =
           HarnessTextSanitizer.sanitizeOptionalTitle(
             raw, limit: HarnessTextSanitizer.defaultTitleLimit)
@@ -224,19 +224,19 @@ extension HarnessHub {
         return committed
       }
       session.transcript.resetToolTrackingForHandoff()
-      session.appendCommitted(
-        .parentHandoff(
-          HarnessParentHandoffEntry(
-            fromKind: attempt.fromKind,
-            fromModel: attempt.fromModel,
-            toKind: session.kind,
-            toModel: session.currentModel,
-            recentTurnCount: context.recentTurnCount,
-            changedFiles: context.changedFiles,
-            totalChangedFileCount: context.totalChangedFileCount,
-            resumableChildren: context.resumableChildren,
-            totalResumableChildCount: context.totalResumableChildCount
-          ).withReason(trigger: attempt.spec.trigger, meta: attempt.spec.reasonMeta)))
+      var boundary = HarnessParentHandoffEntry(
+        fromKind: attempt.fromKind,
+        fromModel: attempt.fromModel,
+        toKind: session.kind,
+        toModel: session.currentModel,
+        recentTurnCount: context.recentTurnCount,
+        changedFiles: context.changedFiles,
+        totalChangedFileCount: context.totalChangedFileCount,
+        resumableChildren: context.resumableChildren,
+        totalResumableChildCount: context.totalResumableChildCount
+      ).withReason(trigger: attempt.spec.trigger, meta: attempt.spec.reasonMeta)
+      boundary.excludedMCPServers = committed.connected.excludedMCPServers
+      session.appendCommitted(.parentHandoff(boundary))
       if let approvalFallback = committed.approvalFallback {
         session.appendCommitted(.approvalPolicy(approvalFallback))
       }

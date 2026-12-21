@@ -15,7 +15,7 @@ extension HarnessEngineTests {
   func testSpontaneousCancelledStopReasonFailsChildAndRoot() throws {
     let provider = StubHarnessContextProvider()
     provider.registerRole(
-      .init(identity: .init(name: "parent-role", source: .user), allowedRoles: ["leaf"]))
+      .init(identity: .init(name: "parent-role", source: .user)))
     provider.registerRole(.init(identity: .init(name: "leaf", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))

@@ -199,7 +199,7 @@ private struct Builder {
       rows += failureRows(kind)
     }
     if query.scopedKind == kind, !query.rawTerm.isEmpty,
-      HarnessCatalogIdentifier.isValidModelName(query.rawTerm)
+      HarnessIdentifier.isValidModelName(query.rawTerm)
     {
       rows.append(customRow(kind: kind, modelId: query.rawTerm, autoSelectable: true))
     }
@@ -351,7 +351,7 @@ extension Builder {
   }
 
   private func isFallbackModelId(_ text: String) -> Bool {
-    HarnessCatalogIdentifier.isValidModelName(text)
+    HarnessIdentifier.isValidModelName(text)
       && HarnessAgentKind(rawValue: text.lowercased()) == nil
   }
 }

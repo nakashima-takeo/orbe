@@ -175,7 +175,7 @@ extension HarnessConfigDatabase {
       "SELECT role_name, entries_json, updated_at FROM global_role_fallback_priorities", []
     ) { statement in
       guard let roleName = statement.text(at: 0),
-        HarnessConfigPersistence.isValidRoleName(roleName),
+        HarnessIdentifier.isValidRoleName(roleName),
         statement.optionalInt64(at: 2) != nil,
         let chain = Self.decodeChain(statement.text(at: 1)), !chain.isEmpty
       else { throw Self.corrupt("invalid global_role_fallback_priorities row") }
@@ -192,7 +192,7 @@ extension HarnessConfigDatabase {
     ) { statement in
       guard let workspaceId = HarnessConfigPersistence.decodeCanonicalUUID(statement.text(at: 0)),
         let roleName = statement.text(at: 1),
-        HarnessConfigPersistence.isValidRoleName(roleName),
+        HarnessIdentifier.isValidRoleName(roleName),
         statement.optionalInt64(at: 3) != nil,
         let chain = Self.decodeChain(statement.text(at: 2))
       else { throw Self.corrupt("invalid workspace_role_fallback_priorities row") }
@@ -220,7 +220,7 @@ extension HarnessConfigDatabase {
     let modelsSQL = "SELECT agent, model, updated_at FROM last_manual_cli_models"
     _ = try db.select(modelsSQL, []) { statement in
       guard let agent = statement.text(at: 0).flatMap(HarnessAgentKind.init(rawValue:)),
-        let model = statement.text(at: 1), HarnessConfigPersistence.isValidModel(model),
+        let model = statement.text(at: 1), HarnessIdentifier.isValidModelName(model),
         statement.optionalInt64(at: 2) != nil
       else { throw Self.corrupt("invalid last_manual_cli_models row") }
       guard state.lastManualCLIModels[agent] == nil else {
@@ -265,7 +265,7 @@ extension HarnessConfigDatabase {
     for element in array {
       guard let object = element as? [String: Any], Set(object.keys) == ["agent", "model"],
         let agent = (object["agent"] as? String).flatMap(HarnessAgentKind.init(rawValue:)),
-        let model = object["model"] as? String, HarnessConfigPersistence.isValidModel(model)
+        let model = object["model"] as? String, HarnessIdentifier.isValidModelName(model)
       else { return nil }
       let candidate = HarnessFallbackCandidate(kind: agent, model: model)
       guard seen.insert(candidate).inserted else { return nil }

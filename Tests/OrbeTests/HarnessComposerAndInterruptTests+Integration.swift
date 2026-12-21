@@ -13,9 +13,10 @@ extension HarnessComposerAndInterruptTests {
   /// 実 `HarnessComposerCardView` マウント経由で、履歴（`isSyncing` 再入抑止＋`discardUndo: true`）・
   /// `/` 補完確定（`onCommit`＋`discardUndo: false` `undo()`）・IME 変換・6 行 `sizeThatFits` 上限を検証する。
   func testComposerCardViewAppKitIntegrationHistoryCompletionUndoIMEAndSixLineCap() throws {
-    let sharedSkill = HarnessRuntimeSkill(
-      definition: HarnessSkillDefinition(name: "shared", directory: "/s", body: ""),
-      description: "shared", source: .user, overridesUser: false)
+    let sharedSkill = HarnessExtensionRuntimeSkill(
+      name: .init(plugin: nil, localName: "shared"), source: .user,
+      directoryPath: "/s", description: "shared",
+      body: "", overridesUser: false)
     let actions = HarnessStreamActions(
       loadInputHistory: { _ in ["hist-latest", "hist-older"] },
       loadTrustedSkills: { _ in [sharedSkill] }
@@ -130,9 +131,10 @@ extension HarnessComposerAndInterruptTests {
     defer { escGate.release() }
     var started = false
     var finished = false
-    let deploy = HarnessRuntimeSkill(
-      definition: HarnessSkillDefinition(name: "deploy", directory: "/d", body: ""),
-      description: "deploy", source: .user, overridesUser: false)
+    let deploy = HarnessExtensionRuntimeSkill(
+      name: .init(plugin: nil, localName: "deploy"), source: .user,
+      directoryPath: "/d", description: "deploy",
+      body: "", overridesUser: false)
 
     let actions = HarnessStreamActions(loadTrustedSkills: { _ in
       started = true
@@ -164,9 +166,10 @@ extension HarnessComposerAndInterruptTests {
       implicitGate.release()
     }
     var callCount = 0
-    let deploy = HarnessRuntimeSkill(
-      definition: HarnessSkillDefinition(name: "deploy", directory: "/d", body: ""),
-      description: "deploy", source: .user, overridesUser: false)
+    let deploy = HarnessExtensionRuntimeSkill(
+      name: .init(plugin: nil, localName: "deploy"), source: .user,
+      directoryPath: "/d", description: "deploy",
+      body: "", overridesUser: false)
 
     let actions = HarnessStreamActions(loadTrustedSkills: { _ in
       callCount += 1
@@ -216,9 +219,10 @@ extension HarnessComposerAndInterruptTests {
 
   private func verifyHistorySlashSuppressionAndFocusBlurReload() {
     var availableSkills = [
-      HarnessRuntimeSkill(
-        definition: HarnessSkillDefinition(name: "alpha", directory: "/a", body: ""),
-        description: "a", source: .user, overridesUser: false)
+      HarnessExtensionRuntimeSkill(
+        name: .init(plugin: nil, localName: "alpha"), source: .user,
+        directoryPath: "/a", description: "a",
+        body: "", overridesUser: false)
     ]
     var loadCount = 0
     let actions = HarnessStreamActions(
@@ -257,9 +261,10 @@ extension HarnessComposerAndInterruptTests {
     stream.focusCoordinator.setSimulatedFocus(.none)
     XCTAssertFalse(composer.isSlashPopupOpen, "フォーカス離脱で補完ポップアップを閉じる")
     availableSkills.append(
-      HarnessRuntimeSkill(
-        definition: HarnessSkillDefinition(name: "beta", directory: "/b", body: ""),
-        description: "b", source: .user, overridesUser: false))
+      HarnessExtensionRuntimeSkill(
+        name: .init(plugin: nil, localName: "beta"), source: .user,
+        directoryPath: "/b", description: "b",
+        body: "", overridesUser: false))
     stream.focusCoordinator.setSimulatedFocus(.composer)
     pumpMain(until: {
       loadCount > loadsBeforeBlur && composer.slashCandidates.contains { $0.name == "beta" }
