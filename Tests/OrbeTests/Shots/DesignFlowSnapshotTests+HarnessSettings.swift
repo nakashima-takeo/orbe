@@ -28,7 +28,7 @@ extension DesignFlowSnapshotTests {
 
     let gitContext = HarnessSettingsContext(
       configStore: configStore, workspaceId: workspaceId, workspaceName: "orbe-dev",
-      workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
+      repositoryTarget: repoTarget,
       userRoot: rootDir,
       scheduleDebounce: { _, action in
         pendingSave = action
@@ -36,7 +36,7 @@ extension DesignFlowSnapshotTests {
       })
     let nonGitContext = HarnessSettingsContext(
       configStore: configStore, workspaceId: workspaceId, workspaceName: "notes",
-      workspaceRootPath: nonGitDir.path, tabCwd: nonGitDir.path, repositoryTarget: nonGitTarget,
+      repositoryTarget: nonGitTarget,
       userRoot: rootDir)
 
     let settings = makeHarnessFlowPalette(context: gitContext)
@@ -91,7 +91,7 @@ extension DesignFlowSnapshotTests {
     let repoTarget = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
     let context = HarnessSettingsContext(
       configStore: configStore, workspaceId: UUID(), workspaceName: "orbe-dev",
-      workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
+      repositoryTarget: repoTarget,
       userRoot: rootDir)
 
     let settings = makeHarnessFlowPalette(context: context)
@@ -141,66 +141,44 @@ extension DesignFlowSnapshotTests {
   }
 
   func testSettingsPaletteHarnessPromptPreview() throws {
-    let rootDir = TestScratch.caseDir.appendingPathComponent(
-      "flow-harness-preview-\(UUID().uuidString)", isDirectory: true)
-    let repoDir = rootDir.appendingPathComponent("orbe-repo", isDirectory: true)
-    let userRoot = rootDir.appendingPathComponent("user-home", isDirectory: true)
-    let dbDir = rootDir.appendingPathComponent("db", isDirectory: true)
-    let fm = FileManager.default
-    try fm.createDirectory(
-      at: repoDir.appendingPathComponent(".git", isDirectory: true),
-      withIntermediateDirectories: true)
-    try fm.createDirectory(at: userRoot, withIntermediateDirectories: true)
-    try fm.createDirectory(at: dbDir, withIntermediateDirectories: true)
-    let rolesJSON = """
-      {"reviewer": {"description": "実装レビュー担当", "instructions": "設計上の問題点を優先して指摘してください。"}}
-      """
-    try rolesJSON.write(
-      to: userRoot.appendingPathComponent("roles.json"), atomically: true, encoding: .utf8)
-
-    let configStore = HarnessConfigStore.open(folder: dbDir)
-    defer { configStore.close() }
-    let repoTarget = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
-    if let commonDir = repoTarget.gitCommonDir {
-      try configStore.setInstruction("最小差分で実装する。", scope: .repository(commonDir))
+    let fixture = try HarnessExtensionShotFixture.make(name: "flow-harness-preview")
+    defer { fixture.store.close() }
+    try fixture.trustRepository()
+    if let commonDir = fixture.target.gitCommonDir {
+      try fixture.store.setInstruction("最小差分で実装する。", scope: .repository(commonDir))
     }
-    try configStore.setInstruction("日本語で応答する。", scope: .global)
+    try fixture.store.setInstruction("日本語で応答する。", scope: .global)
 
-    let context = HarnessSettingsContext(
-      configStore: configStore, workspaceId: UUID(), workspaceName: "orbe-dev",
-      workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: repoTarget,
-      userRoot: userRoot)
-
-    let settings = makeHarnessFlowPalette(context: context)
-    let stage = NSSize(width: 540, height: 540)
+    let settings = makeHarnessFlowPalette(context: fixture.context)
+    let stage = NSSize(width: 540, height: 600)
     let entryIdx = try XCTUnwrap(settings.rootRowIndex(for: .subpalette(.harnessPromptPreview)))
+    func selectRole(_ name: String) {
+      guard let ctrl = settings.activeSubpalette as? HarnessPromptPreviewSubpaletteController,
+        let role = ctrl.previewModel.availableRoles.first(where: { $0.name.rawValue == name })
+      else { return XCTFail("役割 \(name) が合成プレビューの候補にない") }
+      ctrl.previewModel.selectTarget(.role(role.identity))
+    }
 
     try flow(
       "settings_palette_harness_prompt_preview", size: stage,
       render: { jaPaletteSnapshot(settings.render, canvas: stage) },
+      appearances: [true, false],
       steps: [
         ("root", { settings.render.selected = entryIdx }),
         ("claude_root", { settings.render.onActivate() }),
         ("tab_codex", { _ = settings.render.onTab() }),
-        (
-          "role_selected",
-          {
-            if let ctrl = settings.activeSubpalette as? HarnessPromptPreviewSubpaletteController,
-              let firstRole = ctrl.previewModel.availableRoles.first
-            {
-              ctrl.previewModel.selectTarget(.role(firstRole.identity))
-            }
-          }
-        ),
+        ("role_with_instructions", { selectRole("auto:review") }),
+        ("role_without_instructions", { selectRole("auto:plan") }),
       ])
+    settings.settleSubpalette()
   }
 
-  private func jaPaletteSnapshot(_ model: PaletteModel, canvas: NSSize) -> some View {
+  func jaPaletteSnapshot(_ model: PaletteModel, canvas: NSSize) -> some View {
     paletteSnapshot(model, canvas: canvas).environment(
       \.localization, LocalizationStore(language: .ja))
   }
 
-  private func makeHarnessFlowPalette(context: HarnessSettingsContext) -> SettingsPaletteModel {
+  func makeHarnessFlowPalette(context: HarnessSettingsContext) -> SettingsPaletteModel {
     var global = SettingsLayer()
     global[SettingKeys.fontSize] = 14
     global[SettingKeys.defaultAgent] = "claude"

@@ -170,8 +170,10 @@ extension L10n {
     .settingsHarnessPreviewCopy: ("コピー", "Copy"),
     .settingsHarnessPreviewCopied: ("コピー済み", "Copied"),
     .settingsHarnessPreviewDbUnavailable: (
-      "設定データベースを利用できないため、ローカル指示・信頼記録は反映されていません。",
-      "Settings database is unavailable; local instructions and trust records are not included."
+      "設定データベースを利用できないため、ローカル指示・チーム共有設定・リポジトリ信頼・プラグイン設定は"
+        + "反映されていません。",
+      "Settings database is unavailable; local instructions, team shared settings, repository "
+        + "trust, and plugin settings are not applied."
     ),
     .settingsHarnessPreviewSummaryTitle: ("合成構成", "Composition"),
     .settingsHarnessPreviewLayerGlobal: ("グローバル指示", "Global instructions"),
@@ -201,5 +203,9 @@ extension L10n {
       "Showing the first 32,768 characters. Use Copy for the full text."
     ),
     .settingsHarnessPreviewHint: ("⇥ CLI を切替   ←/esc 戻る", "⇥ Switch CLI   ←/esc Back"),
+    .settingsHarnessPreviewLayerOrbe: ("リポジトリ .orbe/", "Repository .orbe/"),
+    .settingsHarnessPreviewOrbeUntrusted: ("未信頼（非読込）", "Untrusted (not loaded)"),
+    .settingsHarnessPreviewOrbeDbUnavailable: ("DB 利用不可（非読込）", "DB unavailable (not loaded)"),
+    .settingsHarnessPreviewPartiallyLoaded: ("一部未読込", "Partially loaded"),
   ]
 }

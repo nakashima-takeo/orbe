@@ -49,6 +49,14 @@ final class HarnessExtensionSummarySession {
     return summary?.pluginsDetail(l10n: l10n)
   }
 
+  /// root「ローカル単発」行の補足（初回集計の完了前は出さない）。
+  func standaloneDetail(l10n: LocalizationStore) -> String? {
+    guard context.configStore.isAvailable else {
+      return l10n.string(.settingsHarnessExtDbUnavailable)
+    }
+    return summary?.standaloneDetail(l10n: l10n)
+  }
+
   /// 開封時の初回集計。2 回目以降の呼び出しは何もしない。
   func startInitialLoadIfNeeded() {
     guard !hasStarted else { return }

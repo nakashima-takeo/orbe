@@ -21,7 +21,7 @@ extension DesignGallerySnapshotTests {
     try store.setPluginEnabled(false, for: "formatter", scope: .global)
     let context = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "orbe-dev",
-      workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: target,
+      repositoryTarget: target,
       userRoot: userRoot)
 
     try renderExtensionRootSummary(context: context, dir: dir)

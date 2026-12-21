@@ -155,8 +155,6 @@ extension WindowController {
         configStore: harnessRuntime.configStore,
         workspaceId: openingWorkspace.id,
         workspaceName: openingWorkspace.name,
-        workspaceRootPath: openingWorkspace.rootPath,
-        tabCwd: activeCwd,
         repositoryTarget: target,
         adapterResolver: harnessRuntime.adapterResolver,
         adapterCoordinator: harnessRuntime.adapterCoordinator,

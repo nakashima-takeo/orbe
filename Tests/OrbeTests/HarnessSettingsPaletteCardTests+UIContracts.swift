@@ -162,7 +162,7 @@ extension HarnessSettingsPaletteCardTests {
 
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: wsId, workspaceName: "main",
-      workspaceRootPath: repoDir.path, tabCwd: repoDir.path, repositoryTarget: target,
+      repositoryTarget: target,
       userRoot: userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let model = HarnessPromptPreviewModel(context: ctx)

@@ -6,6 +6,7 @@ enum SettingsSubpaletteID: Hashable, Sendable {
   case harnessSharedRules
   case harnessRepositoryTrust
   case harnessPlugins
+  case harnessStandalone
   case harnessAdapters
   case harnessPromptPreview
   case harnessFallback

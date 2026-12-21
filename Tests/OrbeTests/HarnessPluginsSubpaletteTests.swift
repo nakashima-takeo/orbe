@@ -13,8 +13,8 @@ import XCTest
 final class HarnessPluginsSubpaletteTests: OrbeTestCase {
   typealias Fixture = ExtensionCatalogFixture
 
-  private func makeEnv() throws -> HarnessPluginsTestEnv {
-    try HarnessPluginsTestEnv.make { userRoot, _ in
+  private func makeEnv(corruptible: Bool = false) throws -> HarnessPluginsTestEnv {
+    try HarnessPluginsTestEnv.make(corruptible: corruptible) { userRoot, _ in
       let alpha = userRoot.appendingPathComponent("plugins/alpha")
       try Fixture.write(
         #"{"name": "alpha", "displayName": "Alpha Kit", "keywords": ["lint"]}"#,
@@ -98,35 +98,47 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertFalse(enablement.isEnabled)
   }
 
-  /// 役割の優先順編集はスコープを切り替えられ、外部からの無効化や DB 破損で詳細へ戻る。
+  /// 役割の優先順編集はスコープを切り替えられ、外部からの無効化や、書込で分かった DB 破損で詳細へ戻る。
   func testRolePriorityScopeAndSafeReturn() throws {
-    let env = try makeEnv()
+    let env = try makeEnv(corruptible: true)
+    defer { env.store.close() }
+    try env.store.setRoleFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5")], for: "alpha:reviewer",
+      scope: .global)
     let ctrl = try open(env)
     env.palette.render.onActivate()
     try select(.role("alpha:reviewer"), in: ctrl, env)
     env.palette.render.onActivate()
-    XCTAssertEqual(
-      ctrl.page, .rolePriority(plugin: "alpha", role: "alpha:reviewer", scope: .global))
+    XCTAssertEqual(ctrl.page, .rolePriority(plugin: "alpha", role: "alpha:reviewer"))
+    XCTAssertEqual(ctrl.rolePriority?.scope, .global)
     XCTAssertEqual(
       env.palette.render.caption,
-      env.palette.localization.string(.settingsHarnessPluginRoleCaption))
+      env.palette.localization.string(.settingsHarnessRolePriorityCaption))
     XCTAssertEqual(env.palette.render.segments.map(\.active), [true, false])
 
     XCTAssertTrue(env.palette.render.onTab())
-    XCTAssertEqual(
-      ctrl.page, .rolePriority(plugin: "alpha", role: "alpha:reviewer", scope: .workspace))
+    XCTAssertEqual(ctrl.rolePriority?.scope, .workspace)
 
+    let focusToken = env.palette.render.focusToken
     try env.store.setPluginEnabled(false, for: "alpha", scope: .global)
     XCTAssertEqual(ctrl.page, .detail("alpha"), "外部から無効化されたら詳細へ戻る")
-    XCTAssertNil(ctrl.rolePriorityEditor)
+    XCTAssertNotEqual(env.palette.render.focusToken, focusToken, "戻した面へ焦点を置き直す")
+    XCTAssertNil(ctrl.rolePriority)
 
     try env.store.setPluginEnabled(true, for: "alpha", scope: .global)
     try select(.role("alpha:reviewer"), in: ctrl, env)
     env.palette.render.onActivate()
-    XCTAssertNotNil(ctrl.rolePriorityEditor)
-    env.store.close()
+    XCTAssertEqual(ctrl.rolePriority?.scope, .global)
+    env.palette.render.selected = try XCTUnwrap(
+      ctrl.rolePriority?.rows.firstIndex(of: .candidate(0)))
+    try env.corruptDatabase()
+    env.palette.render.onDelete()
     XCTAssertEqual(ctrl.page, .detail("alpha"), "DB 破損で編集面から戻る")
-    XCTAssertTrue(env.palette.render.rows.first?.failure == true, "先頭に DB 利用不可を出す")
+    let banner = try XCTUnwrap(env.palette.render.rows.first)
+    XCTAssertTrue(banner.failure)
+    XCTAssertNotEqual(
+      banner.label, env.palette.localization.string(.settingsHarnessDbUnavailable),
+      "汎用の DB 利用不可ではなく書込の失敗理由を出す")
   }
 
   /// 優先順の編集面で変えた優先順は、詳細へ戻ったときの役割行の要約に反映する。
@@ -155,16 +167,16 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     env.palette.render.onActivate()
     try select(.role("alpha:reviewer"), in: ctrl, env)
     env.palette.render.onActivate()
-    env.palette.render.selected = try XCTUnwrap(ctrl.priorityRows.firstIndex(of: .add))
+    env.palette.render.selected = try XCTUnwrap(ctrl.rolePriority?.rows.firstIndex(of: .add))
     env.palette.render.onActivate()
-    XCTAssertTrue(ctrl.isRolePickerOpen)
+    XCTAssertEqual(ctrl.rolePriority?.isPickerOpen, true)
     env.palette.render.query = "opus"
     env.palette.render.onQueryChange()
 
     try FileManager.default.removeItem(at: env.userPlugin("alpha"))
     try env.store.setPluginEnabled(false, for: "beta", scope: .global)
     XCTAssertEqual(ctrl.page, .list)
-    XCTAssertNil(ctrl.rolePriorityEditor)
+    XCTAssertNil(ctrl.rolePriority)
     XCTAssertEqual(env.palette.render.query, "")
     XCTAssertEqual(ctrl.listRows, [.plugin("beta")])
   }
@@ -182,11 +194,11 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     env.palette.render.onActivate()
     try select(.role("kit:reviewer"), in: ctrl, env)
     env.palette.render.onActivate()
-    XCTAssertNotNil(ctrl.rolePriorityEditor)
+    XCTAssertNotNil(ctrl.rolePriority)
 
     _ = try env.store.revokeRepositoryTrust(scope: env.target.scope)
     XCTAssertEqual(ctrl.page, .detail("kit"))
-    XCTAssertNil(ctrl.rolePriorityEditor)
+    XCTAssertNil(ctrl.rolePriority)
     XCTAssertFalse(ctrl.detailRows.contains(.role("kit:reviewer")))
     XCTAssertTrue(ctrl.detailRows.contains(.untrustedGuide))
   }

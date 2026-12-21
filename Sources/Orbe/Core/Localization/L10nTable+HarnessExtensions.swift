@@ -1,9 +1,10 @@
 import Foundation
 
-/// 設定パレット「リポジトリの信頼」「プラグイン」サブパレットと root 要約の日英辞書。
+/// 設定パレット「リポジトリの信頼」「プラグイン」「ローカル単発」サブパレットと root 要約の日英辞書。
 extension L10n {
   static let harnessExtensionsTable: [L10nKey: (ja: String, en: String)] =
     commonTable.merging(repositoryTrustTable) { a, _ in a }.merging(pluginsTable) { a, _ in a }
+    .merging(standaloneTable) { a, _ in a }
 
   private static let commonTable: [L10nKey: (ja: String, en: String)] = [
     .settingsHarnessRepoTrustLabel: ("リポジトリの信頼", "Repository Trust"),
@@ -62,6 +63,13 @@ extension L10n {
     .settingsHarnessExtSecMcp: ("MCP サーバー", "MCP Servers"),
     .settingsHarnessExtSecHooks: ("フック", "Hooks"),
     .settingsHarnessExtSecDiagnostics: ("診断", "Diagnostics"),
+    .settingsHarnessRolePriorityCrumb: ("‹ %@", "‹ %@"),
+    .settingsHarnessRolePriorityCaption: (
+      "未設定または空のときは全体の既定優先順を継承します。"
+        + "設定時はこの候補だけで評価し、全体の既定優先順へは退避しません。",
+      "When unset or empty, the global default priority is inherited. When set, only these "
+        + "candidates are evaluated, with no fallback to the global default."
+    ),
   ]
 
   private static let repositoryTrustTable: [L10nKey: (ja: String, en: String)] = [
@@ -190,12 +198,64 @@ extension L10n {
       "Untrusted replacement candidate: %@ (review its contents and diagnostics in Repository Trust)"
     ),
     .settingsHarnessPluginInfoBundledTitle: ("同梱要素", "Bundled Items"),
-    .settingsHarnessPluginRoleCrumb: ("‹ %@", "‹ %@"),
-    .settingsHarnessPluginRoleCaption: (
-      "未設定または空のときは全体の既定優先順を継承します。"
-        + "設定時はこの候補だけで評価し、全体の既定優先順へは退避しません。",
-      "When unset or empty, the global default priority is inherited. When set, only these "
-        + "candidates are evaluated, with no fallback to the global default."
+  ]
+
+  private static let standaloneTable: [L10nKey: (ja: String, en: String)] = [
+    .settingsHarnessStandaloneLabel: ("ローカル単発", "Local Standalone"),
+    .settingsHarnessStandaloneCountOne: ("%lld 件", "%lld item"),
+    .settingsHarnessStandaloneCountOther: ("%lld 件", "%lld items"),
+    .settingsHarnessStandaloneBreadcrumb: ("‹ ローカル単発", "‹ Local Standalone"),
+    .settingsHarnessStandaloneHint: ("↵ 確認・編集   ←/esc 戻る", "↵ Review/Edit   ←/esc Back"),
+    .settingsHarnessStandaloneHintBack: ("←/esc 戻る", "←/esc Back"),
+    .settingsHarnessStandaloneUntrustedGuide: (
+      "未信頼リポジトリの単発定義（%lld 件）— 確認して信頼",
+      "Untrusted repository standalone definitions (%lld) — review and trust"
+    ),
+    .settingsHarnessStandaloneUntrustedReview: (
+      "未信頼リポジトリの単発定義（要確認）— 確認して信頼",
+      "Untrusted repository standalone definitions (needs review) — review and trust"
+    ),
+    .settingsHarnessStandaloneSecRoles: ("役割（モデル優先順）", "Roles (Model Priority)"),
+    .settingsHarnessStandaloneNoRoles: (
+      "有効な単発役割はありません（未信頼または定義エラーのため優先順を編集できません）。",
+      "No active standalone roles (untrusted or invalid roles cannot have their priority edited)."
+    ),
+    .settingsHarnessStandaloneUser: ("ユーザー", "User"),
+    .settingsHarnessStandaloneRepo: ("リポジトリ", "Repository"),
+    .settingsHarnessStandaloneRepoOverriding: (
+      "リポジトリ（ユーザー層を上書き）", "Repository (overrides user)"
+    ),
+    .settingsHarnessStandaloneUserCandidate: (
+      "ユーザー · 未信頼候補あり", "User · untrusted candidate"
+    ),
+    .settingsHarnessStandaloneInstructions: ("指示あり", "Has instructions"),
+    .settingsHarnessStandaloneBadgeOverriding: ("リポジトリ（上書き中）", "Repository (overriding)"),
+    .settingsHarnessStandaloneBadgeOverridden: (
+      "ユーザー（上書きにより無効）", "User (inactive, overridden)"
+    ),
+    .settingsHarnessStandaloneBadgeUntrusted: (
+      "リポジトリ · 未信頼のため無効", "Repository · inactive (untrusted)"
+    ),
+    .settingsHarnessStandaloneBadgeCandidate: ("未信頼候補あり", "Untrusted candidate"),
+    .settingsHarnessStandaloneLayoutTitle: ("配置と構成", "Location and Contents"),
+    .settingsHarnessStandaloneUserLayer: ("ユーザー層", "User layer"),
+    .settingsHarnessStandaloneRepoLayer: ("リポジトリ層", "Repository layer"),
+    .settingsHarnessStandaloneDefsTitle: ("単発の定義", "Standalone Definitions"),
+    .settingsHarnessStandaloneEmpty: (
+      "ユーザー層・リポジトリ層ともに単発の定義はありません。",
+      "There are no standalone definitions in the user or repository layer."
+    ),
+    .settingsHarnessStandaloneIncomplete: (
+      "読み込み上限の超過または読み込み失敗により、単発定義の一部を読み込めていません。",
+      "Some standalone definitions could not be loaded because a read limit was exceeded or "
+        + "reading failed."
+    ),
+    .settingsHarnessStandaloneTruncatedWarn: (
+      "表示上限を超えた部分を省略しています。", "Content beyond the display limit is omitted."
+    ),
+    .settingsHarnessStandaloneHooksNote: (
+      "フックは上書きされず、ユーザー層 → 信頼済みリポジトリ層の順で合算実行されます。",
+      "Hooks are not overridden; user layer hooks run first, then trusted repository layer hooks."
     ),
   ]
 }

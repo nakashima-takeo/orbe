@@ -22,7 +22,7 @@ struct HarnessExtensionScanRequest: Sendable {
   }
 }
 
-/// 設定パレット root の「リポジトリの信頼」「プラグイン」行の補足に使う、全件ビューの要約。
+/// 設定パレット root の「リポジトリの信頼」「プラグイン」「ローカル単発」行の補足に使う、全件ビューの要約。
 struct HarnessExtensionSummary: Equatable {
   let isConfigAvailable: Bool
   let hasRepositoryTarget: Bool
@@ -31,8 +31,10 @@ struct HarnessExtensionSummary: Equatable {
   let repositoryStandaloneCount: Int
   /// リポジトリ層に診断・不正な定義・読込の不完全があるか。
   let repositoryNeedsReview: Bool
-  /// ユーザー層の単発要素（スキル・役割・MCP サーバー・フック）の件数。
-  let userStandaloneCount: Int
+  /// 2 層の単発の論理件数（`HarnessStandaloneCounts`）。
+  let standaloneCount: Int
+  /// 単発に関わる要確認（プラグインだけの不完全・診断・衝突は含めない）。
+  let hasStandaloneAttention: Bool
   /// プラグイン名単位の件数。
   let pluginCount: Int
   /// プラグインに関わる要確認（層の単発要素だけの不完全は含めない）。
@@ -50,7 +52,15 @@ struct HarnessExtensionSummary: Equatable {
     let repositoryPlugins = view.plugins.filter { $0.plugin.source == .repository }
     repositoryPluginCount = repositoryPlugins.count
     repositoryStandaloneCount = view.repositoryStandalone.map(Self.elementCount) ?? 0
-    userStandaloneCount = Self.elementCount(view.userStandalone)
+    standaloneCount = HarnessStandaloneCounts(view: view).total
+    hasStandaloneAttention =
+      view.layerDiagnostics.contains { $0.section == .root }
+      || Self.standaloneNeedsReview(view.userStandalone)
+      || view.repositoryStandalone.map {
+        (!view.policy.isRepositoryTrusted && Self.elementCount($0) > 0)
+          || Self.standaloneNeedsReview($0)
+      } == true
+      || view.mcpCollisions.contains { $0.sources.contains { $0.plugin == nil } }
     repositoryNeedsReview =
       view.layerDiagnostics.contains { $0.source == .repository }
       || view.repositoryRuntimeIncomplete || view.repositoryInspectionIncomplete
@@ -103,6 +113,17 @@ struct HarnessExtensionSummary: Equatable {
     return hasPluginAttention ? Self.joined([count, review]) : count
   }
 
+  /// 「ローカル単発」行の補足。単発が無く要確認も無ければ出さない。
+  func standaloneDetail(l10n: LocalizationStore) -> String? {
+    guard isConfigAvailable else { return l10n.string(.settingsHarnessExtDbUnavailable) }
+    let review = l10n.string(.settingsHarnessExtNeedsReview)
+    guard standaloneCount > 0 else { return hasStandaloneAttention ? review : nil }
+    let count = l10n.plural(
+      standaloneCount, one: .settingsHarnessStandaloneCountOne,
+      other: .settingsHarnessStandaloneCountOther)
+    return hasStandaloneAttention ? Self.joined([count, review]) : count
+  }
+
   static func joined(_ parts: [String]) -> String {
     parts.joined(separator: " · ")
   }
@@ -120,8 +141,7 @@ struct HarnessExtensionSummary: Equatable {
   }
 
   private static func standaloneNeedsReview(_ view: HarnessExtensionStandaloneView) -> Bool {
-    view.skillsIncomplete || view.rolesIncomplete || view.mcpIncomplete || view.hooksIncomplete
-      || !view.diagnostics.isEmpty
+    HarnessStandaloneModel.isIncomplete(view) || !view.diagnostics.isEmpty
       || view.skills.contains { $0.skill.validity == .invalid || !$0.skill.diagnostics.isEmpty }
       || view.roles.contains { $0.role.validity == .invalid || !$0.role.diagnostics.isEmpty }
       || view.mcpServers.contains {

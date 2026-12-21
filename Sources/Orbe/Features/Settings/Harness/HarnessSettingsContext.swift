@@ -10,8 +10,6 @@ struct HarnessSettingsContext {
   let configStore: HarnessConfigStore
   let workspaceId: UUID
   let workspaceName: String
-  let workspaceRootPath: String
-  let tabCwd: String?
   let repositoryTarget: HarnessRepositoryTarget?
   let adapterResolver: HarnessAdapterResolver
   let adapterCoordinator: HarnessAdapterCoordinator
@@ -33,8 +31,6 @@ struct HarnessSettingsContext {
     configStore: HarnessConfigStore,
     workspaceId: UUID,
     workspaceName: String,
-    workspaceRootPath: String,
-    tabCwd: String?,
     repositoryTarget: HarnessRepositoryTarget?,
     adapterResolver: HarnessAdapterResolver = HarnessAdapterResolver(),
     adapterCoordinator: HarnessAdapterCoordinator? = nil,
@@ -51,8 +47,6 @@ struct HarnessSettingsContext {
     self.configStore = configStore
     self.workspaceId = workspaceId
     self.workspaceName = workspaceName
-    self.workspaceRootPath = workspaceRootPath
-    self.tabCwd = tabCwd
     self.repositoryTarget = repositoryTarget
     self.adapterResolver = adapterResolver
     self.adapterCoordinator =
@@ -97,7 +91,8 @@ struct HarnessSettingsContext {
       now: usageStore?.now() ?? Date())
   }
 
-  /// 合成プレビューで使用する実行用カタログ読込（開封時に解決済みの `repositoryTarget` へ固定する）。
+  /// 合成プレビューで使用する実行用カタログ読込（開封時に解決済みの `repositoryTarget` へ固定し、
+  /// 対象未解決のときはユーザー層だけを読む）。
   func loadRuntimeCatalog(config: HarnessConfigSnapshot) -> HarnessExtensionRuntimeLoadResult {
     if let repositoryTarget {
       return HarnessExtensionCatalogLoader.loadRuntime(
@@ -107,9 +102,7 @@ struct HarnessSettingsContext {
     }
     let workspaceId = workspaceId
     return HarnessExtensionCatalogLoader.loadRuntime(
-      userRoot: userRoot,
-      repositoryPath: HarnessRepositoryTarget.effectivePath(
-        tabCwd: tabCwd, workspaceRootPath: workspaceRootPath),
+      userRoot: userRoot, repositoryPath: nil,
       policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: workspaceId) })
   }
 
@@ -188,8 +181,7 @@ final class HarnessSettingsSession {
 
   private func makeEntries() -> [SettingsSubpaletteEntry] {
     let ctx = context
-    let summary = extensionSummary
-    return [
+    let local = [
       SettingsSubpaletteEntry(
         id: .harnessInstructions,
         labelKey: .settingsHarnessInstructionsLabel,
@@ -204,6 +196,30 @@ final class HarnessSettingsSession {
           HarnessSharedRulesSubpaletteController(context: ctx, host: host)
         }
       ),
+    ]
+    return local + makeExtensionEntries() + [
+      SettingsSubpaletteEntry(
+        id: .harnessAdapters,
+        labelKey: .harnessAdapterLabel,
+        makeController: { host in
+          HarnessAdaptersSubpaletteController(context: ctx, host: host)
+        }
+      ),
+      SettingsSubpaletteEntry(
+        id: .harnessPromptPreview,
+        labelKey: .settingsHarnessPreviewLabel,
+        makeController: { host in
+          HarnessPromptPreviewSubpaletteController(context: ctx, host: host)
+        }
+      ),
+    ]
+  }
+
+  /// `.orbe/` とユーザー層の拡張（リポジトリの信頼・プラグイン・ローカル単発）。補足は開封時の非同期要約から出す。
+  private func makeExtensionEntries() -> [SettingsSubpaletteEntry] {
+    let ctx = context
+    let summary = extensionSummary
+    return [
       SettingsSubpaletteEntry(
         id: .harnessRepositoryTrust,
         labelKey: .settingsHarnessRepoTrustLabel,
@@ -225,17 +241,13 @@ final class HarnessSettingsSession {
         }
       ),
       SettingsSubpaletteEntry(
-        id: .harnessAdapters,
-        labelKey: .harnessAdapterLabel,
+        id: .harnessStandalone,
+        labelKey: .settingsHarnessStandaloneLabel,
+        detail: { l10n in
+          MainActor.assumeIsolated { summary.standaloneDetail(l10n: l10n) }
+        },
         makeController: { host in
-          HarnessAdaptersSubpaletteController(context: ctx, host: host)
-        }
-      ),
-      SettingsSubpaletteEntry(
-        id: .harnessPromptPreview,
-        labelKey: .settingsHarnessPreviewLabel,
-        makeController: { host in
-          HarnessPromptPreviewSubpaletteController(context: ctx, host: host)
+          HarnessStandaloneSubpaletteController(context: ctx, host: host, summary: summary)
         }
       ),
     ]

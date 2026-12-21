@@ -76,8 +76,6 @@ final class HarnessInstructionsSettingsTests: OrbeTestCase {
       configStore: store,
       workspaceId: workspaceId,
       workspaceName: "main-ws",
-      workspaceRootPath: dir?.path ?? "/nonexistent/orbe-missing",
-      tabCwd: dir?.path,
       repositoryTarget: target,
       userRoot: TestScratch.caseDir,
       scheduleDebounce: { delay, action in debounce.schedule(delay: delay, action: action) },
