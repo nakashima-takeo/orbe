@@ -51,6 +51,19 @@ extension DesignFlowSnapshotTests {
           _ = model.composer.handleInterruptEscape()
         }),
       InteractiveFlowStep(
+        label: "scrolled_away",
+        action: {
+          model.composer.disarmInterrupt()
+          model.updateNearBottom(false, in: "s1")
+        },
+        ready: { model.showsComposerLiveStatus }),
+      InteractiveFlowStep(
+        label: "returned_to_bottom",
+        action: {
+          model.updateNearBottom(true, in: "s1")
+        },
+        ready: { !model.showsComposerLiveStatus }),
+      InteractiveFlowStep(
         label: "streaming",
         action: {
           apply(
@@ -65,6 +78,21 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
+  private func harnessLivePermissionStageModel(includeInquiry: Bool) -> HarnessStreamModel {
+    Fixtures.harnessLiveStageModel(
+      sessions: Fixtures.harnessLiveParallelSessions(
+        parentState: includeInquiry ? .permission : .working),
+      pendingBySession: Fixtures.harnessLiveParallelChildPending(),
+      inquiries: includeInquiry
+        ? [
+          HarnessInquiry(
+            id: "p-live", sessionId: "s1",
+            kind: Fixtures.harnessSamplePermissionInquiry().kind)
+        ]
+        : [],
+      hasRunningTurn: true)
+  }
+
   /// 確認待ちの折りたたみと予約入力の展開、裏稼働、完了までの段。
   private func harnessLiveSettleSteps(
     model: HarnessStreamModel, apply: @escaping (HarnessStreamModel) -> Void
@@ -72,26 +100,23 @@ extension DesignFlowSnapshotTests {
     [
       InteractiveFlowStep(
         label: "permission_collapsed",
-        action: {
-          apply(
-            Fixtures.harnessLiveStageModel(
-              sessions: Fixtures.harnessLiveParallelSessions(parentState: .permission),
-              pendingBySession: Fixtures.harnessLiveParallelChildPending(),
-              inquiries: [
-                HarnessInquiry(
-                  id: "p-live", sessionId: "s1",
-                  kind: Fixtures.harnessSamplePermissionInquiry().kind)
-              ],
-              hasRunningTurn: true))
-        },
+        action: { apply(self.harnessLivePermissionStageModel(includeInquiry: true)) },
         ready: { !model.showsComposerInput }),
       InteractiveFlowStep(
         label: "permission_expanded",
         action: {
-          model.setComposerExpandedDuringInquiry(true, focus: true)
+          apply(self.harnessLivePermissionStageModel(includeInquiry: false))
           model.composer.updateDraftFromUser("許可後に差分のテストも追加してください")
+          apply(self.harnessLivePermissionStageModel(includeInquiry: true))
         },
-        ready: { model.focusCoordinator.activeFocus == .composer }),
+        ready: { model.showsComposerInput }),
+      InteractiveFlowStep(
+        label: "permission_recollapsed",
+        action: {
+          model.composer.updateDraftFromUser("")
+          model.focusInquiryDock()
+        },
+        ready: { !model.showsComposerInput }),
       InteractiveFlowStep(
         label: "background_working",
         action: {
@@ -112,5 +137,24 @@ extension DesignFlowSnapshotTests {
               hasRunningTurn: false))
         }),
     ]
+  }
+
+  /// 親ハンドオフ境界線の折りたたみ → クリック展開 → `⌃O` 全折りたたみ。
+  func testHarnessHandoffDividerFlow() throws {
+    let model = DesignSceneFixtures.harnessHandoffStreamModel()
+    let handoffId = try XCTUnwrap(
+      model.displayedItems.first { item in
+        if case .parentHandoff = item.kind { return true }
+        return false
+      }?.id)
+    try flow(
+      "harness_handoff_divider_flow", size: NSSize(width: 920, height: 680),
+      render: { harnessFlowStage(model) }, appearances: [true, false],
+      steps: [
+        ("collapsed", {}),
+        ("expanded", { model.toggleLogExpanded(handoffId) }),
+        ("expand_all", { model.toggleExpandAllLogs() }),
+        ("collapse_all", { model.toggleExpandAllLogs() }),
+      ])
   }
 }

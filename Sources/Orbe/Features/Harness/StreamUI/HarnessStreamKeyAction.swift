@@ -10,7 +10,7 @@ enum HarnessStreamKeyAction: Equatable {
   case cycleNextSession
   case toggleModelPalette
 
-  private static let relevantModifiers: NSEvent.ModifierFlags = [
+  fileprivate static let relevantModifiers: NSEvent.ModifierFlags = [
     .command, .option, .control, .shift,
   ]
   private static let keyCodeC: UInt16 = 8
@@ -153,6 +153,27 @@ enum HarnessLocalControlKey: Equatable {
   case controlC
   case tab
   case backtab
+}
+
+/// モデルポップオーバー表示中のみ `ChromeHostingView.performKeyEquivalent` が受理するキー。
+enum HarnessModelPopoverKeyAction: Equatable {
+  case dismiss
+  case fetchModels
+
+  private static let keyCodeR: UInt16 = 15
+
+  static func action(for event: NSEvent) -> HarnessModelPopoverKeyAction? {
+    if HarnessStreamKeyAction.keyEquivalent(for: event) == .toggleModelPalette {
+      return .dismiss
+    }
+    let modifiers = event.modifierFlags.intersection(HarnessStreamKeyAction.relevantModifiers)
+    guard modifiers == .command else { return nil }
+    let char = event.charactersIgnoringModifiers?.lowercased()
+    if char == "r" || ((char ?? "").isEmpty && event.keyCode == keyCodeR) {
+      return .fetchModels
+    }
+    return nil
+  }
 }
 
 enum HarnessDockKey: Equatable {

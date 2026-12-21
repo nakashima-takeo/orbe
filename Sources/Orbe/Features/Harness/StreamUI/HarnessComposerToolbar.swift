@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// 浮遊コンポーザーカード下部の枠なしゴーストツールバー。
-/// 左はモデル・承認ポリシー・（複数時のみ）セッション、右は `Esc` 中断アーム案内・確認待ち中の予約入力トグル・
-/// 単一アクションボタン（停止／送信。停止は初回接続中と確認待ちの間も出す）。幅が逼迫したときに譲るのはモデル名だけで、承認ポリシーと右端は潰さない。
+/// 左はモデル・承認ポリシー・（複数時のみ）セッション、右は `Esc` 中断アーム案内・
+/// 単一アクションボタン（停止／送信）。幅が逼迫したときに譲るのはモデル名だけで、承認ポリシーと右端は潰さない。
 struct HarnessComposerToolbar: View {
   let composer: HarnessComposerModel
   let stream: HarnessStreamModel
@@ -14,12 +14,10 @@ struct HarnessComposerToolbar: View {
     case model
     case approvalPolicy
     case sessions
-    case inquiryToggle
     case action
   }
 
   var body: some View {
-    let isCompact = stream.hasActiveInquiry && !stream.showsComposerInput
     HStack(spacing: Theme.Space.step) {
       HStack(spacing: Theme.Layout.harnessComposerToolbarGap) {
         modelButton
@@ -37,12 +35,7 @@ struct HarnessComposerToolbar: View {
         .fixedSize(horizontal: true, vertical: false)
         .layoutPriority(2)
     }
-    .padding(
-      .top,
-      isCompact
-        ? Theme.Layout.harnessComposerToolbarPadTopCompact
-        : Theme.Layout.harnessComposerToolbarPadTop
-    )
+    .padding(.top, Theme.Layout.harnessComposerToolbarPadTop)
     .padding(.horizontal, Theme.Layout.harnessComposerToolbarPadX)
     .padding(.bottom, Theme.Layout.harnessComposerToolbarPadBottom)
   }
@@ -58,10 +51,10 @@ struct HarnessComposerToolbar: View {
   private var modelLabel: ModelButtonLabel {
     let unset = localization.string(.harnessStatusModelUnset)
     if let draft = stream.draftPresentation {
-      guard let kind = draft.kind else {
+      guard let kind = draft.activeKind else {
         return .text(localization.string(.harnessDraftNoAdapterLabel))
       }
-      return .pair(.modelPair(kind: kind, model: draft.model, unsetLabel: unset))
+      return .pair(.modelPair(kind: kind, model: draft.activeModel, unsetLabel: unset))
     }
     let root = stream.sessions.first { $0.id == stream.rootSessionId } ?? stream.sessions.first
     guard let root else { return .text("—") }
@@ -87,7 +80,7 @@ struct HarnessComposerToolbar: View {
             .truncationMode(.tail)
         }
         if stream.isModelSwitching {
-          StatusGlyphView(kind: .working, size: Theme.Layout.harnessLiveChipGlyphSize)
+          StatusGlyphView(kind: .working, size: Theme.Layout.harnessComposerToolbarGlyphSize)
             .fixedSize()
           Text(localization.string(.harnessStatusModelSwitching))
             .font(Font.theme.harnessToolbar)
@@ -144,7 +137,7 @@ struct HarnessComposerToolbar: View {
               isHovered: isHovered, isOpen: stream.activePopoverKind == .approvalPolicy))
         }
         if stream.isApprovalPolicySwitching {
-          StatusGlyphView(kind: .working, size: Theme.Layout.harnessLiveChipGlyphSize)
+          StatusGlyphView(kind: .working, size: Theme.Layout.harnessComposerToolbarGlyphSize)
         }
       }
       .lineLimit(1)
@@ -171,7 +164,7 @@ struct HarnessComposerToolbar: View {
     } label: {
       HStack(spacing: Theme.Space.tick) {
         if !stream.workingSessionIds.isEmpty {
-          StatusGlyphView(kind: .working, size: Theme.Layout.harnessLiveChipGlyphSize)
+          StatusGlyphView(kind: .working, size: Theme.Layout.harnessComposerToolbarGlyphSize)
         }
         Text(localization.format(.harnessStatusSessionCount, stream.sessions.count))
           .font(Font.theme.harnessToolbar)
@@ -191,13 +184,10 @@ struct HarnessComposerToolbar: View {
     HStack(spacing: Theme.Layout.harnessComposerToolbarGap) {
       if composer.isInterruptArmed {
         Text(localization.string(.harnessComposerInterruptArmHint))
-          .font(Font.theme.harnessLiveDetailProse)
+          .font(Font.theme.harnessToolbar)
           .foregroundStyle(Color.theme.stateWaiting)
           .lineLimit(1)
           .padding(.trailing, Theme.Space.tick)
-      }
-      if stream.hasActiveInquiry {
-        inquiryComposeToggle
       }
       if stream.canStop {
         stopButton
@@ -205,38 +195,6 @@ struct HarnessComposerToolbar: View {
         sendButton
       }
     }
-  }
-
-  private var inquiryComposeToggle: some View {
-    let isExpanded = stream.isComposerExpandedDuringInquiry
-    let isHovered = hovered == .inquiryToggle
-    return Button {
-      stream.setComposerExpandedDuringInquiry(!isExpanded, focus: !isExpanded)
-    } label: {
-      HStack(spacing: Theme.Space.tick) {
-        if !isExpanded, !composer.draft.isEmpty {
-          Circle()
-            .fill(Color.theme.accentBright)
-            .frame(
-              width: Theme.Layout.harnessComposerDraftDotSize,
-              height: Theme.Layout.harnessComposerDraftDotSize
-            )
-            .accessibilityLabel(localization.string(.harnessComposerDraftRetained))
-        }
-        Text(
-          localization.string(
-            isExpanded ? .harnessComposerCollapseInput : .harnessComposerExpandInput)
-        )
-        .font(Font.theme.harnessToolbar)
-      }
-      .foregroundStyle(
-        isExpanded || isHovered ? Color.theme.textPrimary : Color.theme.textMuted
-      )
-      .modifier(GhostButtonChrome(isHovered: isHovered, isOpen: isExpanded))
-    }
-    .buttonStyle(.plain)
-    .help(localization.string(.harnessComposerExpandInputHelp))
-    .onHover { hovered = $0 ? .inquiryToggle : (hovered == .inquiryToggle ? nil : hovered) }
   }
 
   private var stopButton: some View {
@@ -283,7 +241,7 @@ struct HarnessComposerToolbar: View {
     } label: {
       MarkGlyph(
         kind: .arrowUp,
-        width: Theme.Layout.harnessLiveCapGlyphSize,
+        width: Theme.Layout.harnessComposerSendGlyphSize,
         color: isReady ? Color.theme.onAccent : Color.theme.harnessSendIdleFg
       )
       .frame(
@@ -324,7 +282,7 @@ private struct GhostButtonChrome: ViewModifier {
       .padding(.horizontal, Theme.Layout.harnessComposerToolbarButtonPadX)
       .frame(height: Theme.Layout.harnessComposerToolbarButtonHeight)
       .background(Color.theme.surfaceInk.opacity(opacity))
-      .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius))
+      .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerToolbarButtonRadius))
       .contentShape(Rectangle())
   }
 }
@@ -348,11 +306,11 @@ private struct HarnessToolbarAmberPill: View {
     .background(Color.theme.surfaceInk.opacity(isOpen ? Theme.Opacity.harnessGhostOpen : 0))
     .background(Color.theme.harnessBannerWarningBg)
     .overlay(
-      RoundedRectangle(cornerRadius: Theme.Layout.harnessLiveChipRadius)
+      RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerToolbarButtonRadius)
         .strokeBorder(
           Color.theme.stateWaiting.opacity(Theme.Opacity.harnessDangerWarningBorder),
           lineWidth: Theme.Stroke.hairline)
     )
-    .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessLiveChipRadius))
+    .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerToolbarButtonRadius))
   }
 }

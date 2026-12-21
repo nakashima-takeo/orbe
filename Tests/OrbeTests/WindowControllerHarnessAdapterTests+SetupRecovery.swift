@@ -112,7 +112,7 @@ extension WindowControllerHarnessAdapterTests {
 
     // 2. codex: ShellPATH に実行体が無く未解決のまま → 再接続せず autoRetried == false・未導入として停止を維持。
     wc.dismissPalette()
-    try wc.harnessConfigStore.recordManualAgentSelection(kind: .codex)
+    try wc.harnessConfigStore.recordManualSelection(kind: .codex, model: nil)
     let codexOpened = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say still-broken", selects: true))

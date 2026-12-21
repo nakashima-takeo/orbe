@@ -20,7 +20,7 @@ extension HarnessStreamNavigationAndKeyTests {
       sessions: [
         HarnessStreamSessionSummary(
           id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-          model: "claude-opus-4-6", state: .idle, isConnected: true)
+          model: "claude-opus-4-6", state: .idle)
       ],
       entriesBySession: ["s1": longFirstTurn + shortLastTurn])
     let (window, scrollView) = try mountStreamScrollWindow(model: model, height: 200)

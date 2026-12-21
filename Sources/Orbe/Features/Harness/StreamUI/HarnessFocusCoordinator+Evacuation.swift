@@ -99,6 +99,7 @@ extension HarnessFocusCoordinator {
   /// 問い合わせ全解消時、確認カード領域の焦点（または確認待ちでホストへ退避していた焦点）を入力欄へ戻す
   /// （ストリーム選択は壊さない）。入力欄が畳まれていて未マウントなら、ホストに留めて再マウント時に着地させる。
   func handleInquiriesEmptied(in hostView: HarnessTabHostView?, canCompose: Bool) {
+    clearPendingAutoDockLanding()
     let wasInDock =
       preferredRegion == .inquiryDock || activeFocus == .dock || activeFocus == .dockOther
     if wasInDock {
@@ -130,8 +131,7 @@ extension HarnessFocusCoordinator {
     }
   }
 
-  /// 問い合わせ 0→1 到着で入力欄を自動で畳むとき、入力欄の焦点だけをホストへ同期退避する。
-  /// 確認カードへは移さない（打鍵直前の到着でキーボード承認が走る事故を防ぐ）。優先領域とストリーム選択は変えない。
+  /// 問い合わせ 0→1 到着で入力欄を畳む前に、入力欄の焦点をホストへ同期退避してアンマウント中の `ownsKeyRouting` を保つ。
   func evacuateComposerToHostOnInquiryArrival(in hostView: HarnessTabHostView?) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window,
       classifyResponder(window.firstResponder, in: hostView) == .composer
@@ -140,15 +140,23 @@ extension HarnessFocusCoordinator {
     evacuateResponder(to: hostView, fallback: hostView, in: window)
   }
 
-  /// 利用者操作（入力を閉じる・空欄での `Esc` / `Tab`）で入力欄を畳むとき、入力欄の焦点を確認カードへ同期退避する。
-  func evacuateComposerToDockOnManualCollapse(in hostView: HarnessTabHostView?) {
-    preferInquiryDock(otherInput: false)
+  /// 確認待ち中の空の最小入力欄を畳む前に、入力欄の焦点を遷移先（未マウントなら `dockFocusView ?? hostView`）へ
+  /// 同期退避して `ownsKeyRouting` を保つ。
+  func evacuateComposerForInquiryCollapse(
+    movingToOther: Bool,
+    in hostView: HarnessTabHostView?
+  ) {
+    preferInquiryDock(otherInput: movingToOther)
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window,
       classifyResponder(window.firstResponder, in: hostView) == .composer
     else { return }
     composerTextView?.confirmComposition()
-    let dock: NSResponder? = dockFocusView?.window != nil ? dockFocusView : nil
-    evacuateResponder(to: dock ?? hostView, fallback: hostView, in: window)
+    let primary: NSResponder? =
+      movingToOther
+      ? (dockOtherTextView?.window != nil ? dockOtherTextView : nil)
+      : (dockFocusView?.window != nil ? dockFocusView : nil)
+    let fallbackDock: NSResponder? = dockFocusView?.window != nil ? dockFocusView : nil
+    evacuateResponder(to: primary ?? fallbackDock ?? hostView, fallback: hostView, in: window)
   }
 
   /// 問い合わせ交代または「その他」欄非表示時に、確認ドック内の焦点（`.dockOther` / ドック領域 `.other`）を
@@ -229,6 +237,7 @@ extension HarnessFocusCoordinator {
   /// 入力できなくなったときに `hostView` 以外の任意焦点を同期的に `hostView` へ退避する。
   func evacuateToHostIfNeeded(in hostView: HarnessTabHostView?) {
     clearPendingComposerFocus()
+    clearPendingAutoDockLanding()
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
     evacuateResponder(to: hostView, fallback: hostView, in: window)
   }
@@ -246,8 +255,7 @@ extension HarnessFocusCoordinator {
     return true
   }
 
-  /// 今見えている着地先（入力欄 → 確認操作中なら確認カード → ホスト）。背景の `.other` 消滅で
-  /// 利用者が選んでいない確認カードへ焦点が入らないよう、確認カードは確認操作を優先しているときだけ選ぶ。
+  /// 入力欄表示中なら入力欄、確認カード単体表示中または確認操作優先中なら確認カード本体、それ以外はホストを返す。
   private func composeFocusTargetOrHost(
     in hostView: HarnessTabHostView,
     canCompose: Bool,
@@ -257,9 +265,10 @@ extension HarnessFocusCoordinator {
     if canCompose, showsComposerInput, let composer = composerTextView, composer.window != nil {
       return prepareComposerForFocus(composer)
     }
-    if hasActiveInquiry, preferredRegion == .inquiryDock,
+    if hasActiveInquiry, !showsComposerInput || preferredRegion == .inquiryDock,
       let dock = dockFocusView, dock.window != nil
     {
+      preferInquiryDock(otherInput: false)
       return dock
     }
     return hostView

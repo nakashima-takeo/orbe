@@ -1,14 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// 浮遊コンポーザーカード上段へ変形して入る確認カード（上端 2px 待ち色ライン・発生元リンク・裏稼働 1 リンク・
-/// 複数問い合わせページャ・純粋フォーカサー）。カードの外枠・背景はコンポーザーカードが持つ。
+/// 浮遊コンポーザーカード内へ静かに収まる確認カード（質問・権限申請の上段 1 行と純粋フォーカサー）。
+/// カードの外枠・背景はコンポーザーカードが持つ。
 struct HarnessInquiryDockView: View {
   let model: HarnessInquiryDockModel
   let stream: HarnessStreamModel
 
   @Environment(\.localization) private var localization
+  @State private var hoveredTabIndex: Int?
   @State private var isSourceHovered = false
+  @State private var isMoreHovered = false
 
   var body: some View {
     if case .stream = stream.screenMode, stream.isLive, let inquiry = model.activeInquiry {
@@ -29,9 +31,8 @@ struct HarnessInquiryDockView: View {
   }
 
   private func dockCard(for inquiry: HarnessInquiry) -> some View {
-    let isFocused = stream.focusCoordinator.isDockFocused
-    return VStack(alignment: .leading, spacing: Theme.Layout.harnessInquiryCardGap) {
-      headerRow(for: inquiry)
+    VStack(alignment: .leading, spacing: Theme.Layout.harnessInquiryCardGap) {
+      topRow(for: inquiry)
       switch inquiry.kind {
       case .question(let questions):
         HarnessInquiryQuestionView(
@@ -58,15 +59,12 @@ struct HarnessInquiryDockView: View {
     .padding(.top, Theme.Layout.harnessInquiryCardPadTop)
     .padding(.bottom, Theme.Layout.harnessInquiryCardPadBottom)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .overlay(alignment: .top) {
-      Rectangle()
-        .fill(
-          Color.theme.stateWaiting.opacity(
-            isFocused ? 1 : Theme.Opacity.harnessWaitingAccentUnfocused)
-        )
-        .frame(height: Theme.Layout.harnessComposerTopAccentHeight)
-    }
-    .clipShape(HarnessComposerCardTopShape())
+    .clipShape(
+      HarnessComposerCardTopShape(
+        isRounded: true,
+        isBottomRounded: !stream.showsComposerInput
+      )
+    )
     .contentShape(Rectangle())
     .onTapGesture {
       if stream.focusCoordinator.activeFocus != .dockOther {
@@ -75,9 +73,30 @@ struct HarnessInquiryDockView: View {
     }
   }
 
-  private func headerRow(for inquiry: HarnessInquiry) -> some View {
-    let title = titleText(for: inquiry)
-    return HStack(spacing: Theme.Space.note) {
+  private func topRow(for inquiry: HarnessInquiry) -> some View {
+    HStack(spacing: Theme.Space.step) {
+      leadingHeader(for: inquiry)
+      Spacer(minLength: Theme.Space.step)
+      topMeta(for: inquiry)
+    }
+  }
+
+  @ViewBuilder
+  private func leadingHeader(for inquiry: HarnessInquiry) -> some View {
+    switch inquiry.kind {
+    case .question(let questions) where questions.count > 1:
+      questionTabsLeading(inquiryId: inquiry.id, questions: questions)
+    case .question(let questions):
+      singleHeadingLeading(title: singleQuestionTitle(inquiryId: inquiry.id, questions: questions))
+    case .permission(let permission):
+      singleHeadingLeading(
+        title: localization.string(HarnessPermissionPresentation.headingKey(for: permission))
+      )
+    }
+  }
+
+  private func singleHeadingLeading(title: String) -> some View {
+    HStack(spacing: Theme.Space.note) {
       StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessInquiryHeaderGlyphSize)
       Text(verbatim: title)
         .font(Font.theme.harnessInquiryHeader)
@@ -85,112 +104,152 @@ struct HarnessInquiryDockView: View {
         .lineLimit(1)
         .truncationMode(.tail)
         .help(title)
-      if let kindTag = permissionKindTag(for: inquiry) {
-        Text(verbatim: kindTag)
-          .font(Font.theme.harnessMeta)
-          .foregroundStyle(Color.theme.harnessTextSubtle)
+    }
+    .frame(minWidth: 0, alignment: .leading)
+  }
+
+  private func questionTabsLeading(inquiryId: String, questions: [HarnessUserQuestion]) -> some View
+  {
+    let draft = model.questionDraft(for: inquiryId, count: questions.count)
+    return HStack(spacing: Theme.Space.beat) {
+      StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessInquiryHeaderGlyphSize)
+      ScrollViewReader { proxy in
+        ScrollView(.horizontal) {
+          HStack(spacing: Theme.Space.beat) {
+            ForEach(questions.indices, id: \.self) { idx in
+              questionTabButton(
+                index: idx,
+                inquiryId: inquiryId,
+                questions: questions,
+                isCurrent: idx == draft.currentQuestionIndex
+              )
+              .id(idx)
+            }
+          }
+        }
+        .scrollIndicators(.never)
+        .onChange(of: draft.currentQuestionIndex, initial: true) { _, target in
+          proxy.scrollTo(target)
+        }
+        .onChange(of: inquiryId) { _, newId in
+          let current = model.questionDraft(for: newId, count: questions.count).currentQuestionIndex
+          proxy.scrollTo(current)
+        }
+      }
+    }
+    .frame(minWidth: 0, alignment: .leading)
+  }
+
+  private func questionTabButton(
+    index: Int,
+    inquiryId: String,
+    questions: [HarnessUserQuestion],
+    isCurrent: Bool
+  ) -> some View {
+    let header = HarnessTextSanitizer.sanitizeTitle(questions[index].header)
+    let title = header.isEmpty ? "\(index + 1)" : header
+    let answered = model.isQuestionAnswered(at: index, in: inquiryId, questions: questions)
+    let isHovered = hoveredTabIndex == index
+    let foreground: Color =
+      isCurrent
+      ? Color.theme.textPrimary
+      : (isHovered ? Color.theme.textSecondary : Color.theme.textMuted)
+    return Button {
+      model.selectQuestionTab(index)
+    } label: {
+      HStack(spacing: Theme.Space.tick) {
+        Text(verbatim: title)
+          .font(Font.theme.harnessInquirySource.weight(isCurrent ? .semibold : .regular))
+          .foregroundStyle(foreground)
           .lineLimit(1)
-          .truncationMode(.tail)
-          .padding(.horizontal, Theme.Space.note)
-          .padding(.vertical, 1)
-          .background(Color.theme.bgSunken)
-          .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
+        if answered, !isCurrent {
+          MarkGlyph(
+            kind: .success,
+            width: Theme.Layout.harnessInquirySmallGlyphSize,
+            color: Color.theme.success
+          )
+        }
       }
-      sourceView(for: inquiry)
-        .fixedSize(horizontal: true, vertical: false)
-        .layoutPriority(1)
-      Spacer(minLength: Theme.Space.step)
-      HarnessInquiryBackgroundWorkLink(stream: stream)
-        .layoutPriority(1)
-      if model.inquiries.count > 1, let index = model.activeInquiryIndex {
-        inquiryPager(currentIndex: index, total: model.inquiries.count)
+      .padding(.top, 1)
+      .padding(.bottom, Theme.Space.tick)
+      .overlay(alignment: .bottom) {
+        if isCurrent {
+          Capsule()
+            .fill(Color.theme.accentBright)
+            .frame(height: Theme.Layout.harnessInquiryTabUnderlineHeight)
+        }
       }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .onHover {
+      hoveredTabIndex = $0 ? index : (hoveredTabIndex == index ? nil : hoveredTabIndex)
     }
   }
 
   @ViewBuilder
-  private func sourceView(for inquiry: HarnessInquiry) -> some View {
-    let name = sourceName(for: inquiry.sessionId)
-    HStack(spacing: Theme.Space.note) {
-      Text(verbatim: "·")
-        .font(Font.theme.harnessInquirySource)
-        .foregroundStyle(Color.theme.harnessLogGuide)
-      if inquiry.sessionId == stream.activeDisplayedSessionId {
-        Text(verbatim: name)
-          .font(Font.theme.harnessInquirySource)
-          .foregroundStyle(Color.theme.harnessTextSubtle)
-          .lineLimit(1)
-      } else {
-        Button {
-          stream.inspectSession(inquiry.sessionId)
-        } label: {
-          HStack(spacing: Theme.Space.hair) {
-            Text(verbatim: name)
-              .font(Font.theme.harnessInquirySource)
-              .lineLimit(1)
-            MarkGlyph(
-              kind: .chevronRight,
-              width: Theme.Layout.harnessComposerToolbarChevronSize,
-              color: isSourceHovered ? Color.theme.textPrimary : Color.theme.textMuted
-            )
-          }
-          .foregroundStyle(isSourceHovered ? Color.theme.textPrimary : Color.theme.textMuted)
-          .padding(.horizontal, Theme.Layout.harnessInquirySourcePadX)
-          .padding(.vertical, 1)
-          .background(
-            Color.theme.surfaceInk.opacity(isSourceHovered ? Theme.Opacity.harnessGhostHover : 0)
-          )
-          .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
-          .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(localization.format(.harnessInquiryOpenSourceHelp, name))
-        .onHover { isSourceHovered = $0 }
-      }
+  private func topMeta(for inquiry: HarnessInquiry) -> some View {
+    let showsSource = inquiry.sessionId != stream.activeDisplayedSessionId
+    let extraCount = max(0, model.inquiries.count - 1)
+    if showsSource {
+      sourceLinkButton(sessionId: inquiry.sessionId)
+    }
+    if extraCount > 0 {
+      moreInquiriesButton(extraCount: extraCount)
+        .fixedSize()
+        .layoutPriority(2)
     }
   }
 
-  private func inquiryPager(currentIndex: Int, total: Int) -> some View {
-    HStack(spacing: Theme.Space.tick) {
-      Button {
-        model.cycleInquiry(delta: -1)
-        stream.focusInquiryDock()
-      } label: {
-        MarkGlyph(
-          kind: .chevronLeft,
-          width: Theme.Layout.harnessLogChevronSize,
-          color: Color.theme.textMuted
-        )
-        .padding(Theme.Space.hair)
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel(localization.string(.harnessInquiryPreviousLabel))
-
-      Text(localization.format(.harnessInquiryCounter, currentIndex + 1, total))
-        .font(Font.theme.harnessMeta)
-        .foregroundStyle(Color.theme.textSecondary)
-
-      Button {
-        model.cycleInquiry(delta: 1)
-        stream.focusInquiryDock()
-      } label: {
+  private func sourceLinkButton(sessionId: String) -> some View {
+    let name = sourceName(for: sessionId)
+    let color = isSourceHovered ? Color.theme.textPrimary : Color.theme.textMuted
+    return Button {
+      model.openSourceSession(sessionId)
+    } label: {
+      HStack(spacing: 3) {
+        Text(verbatim: name)
+          .font(Font.theme.harnessInquiryMeta)
+          .lineLimit(1)
+          .truncationMode(.tail)
         MarkGlyph(
           kind: .chevronRight,
-          width: Theme.Layout.harnessLogChevronSize,
-          color: Color.theme.textMuted
+          width: Theme.Layout.harnessInquirySmallGlyphSize,
+          color: color
         )
-        .padding(Theme.Space.hair)
-        .contentShape(Rectangle())
+        .fixedSize()
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel(localization.string(.harnessInquiryNextLabel))
-
-      Text(verbatim: "· Tab")
-        .font(Font.theme.harnessMeta)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
+      .foregroundStyle(color)
+      .contentShape(Rectangle())
     }
-    .fixedSize()
+    .buttonStyle(.plain)
+    .help(localization.format(.harnessInquiryOpenSourceHelp, name))
+    .onHover { isSourceHovered = $0 }
+  }
+
+  private func moreInquiriesButton(extraCount: Int) -> some View {
+    let label = localization.format(.harnessInquiryMoreCount, extraCount)
+    let color = isMoreHovered ? Color.theme.textPrimary : Color.theme.textMuted
+    return Button {
+      model.cycleInquiry(delta: 1)
+      stream.focusInquiryDock()
+    } label: {
+      HStack(spacing: 3) {
+        Text(verbatim: label)
+          .font(Font.theme.harnessInquiryMeta)
+          .lineLimit(1)
+        MarkGlyph(
+          kind: .chevronRight,
+          width: Theme.Layout.harnessInquirySmallGlyphSize,
+          color: color
+        )
+      }
+      .foregroundStyle(color)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
+    .onHover { isMoreHovered = $0 }
   }
 
   private func errorRow(_ message: String) -> some View {
@@ -209,25 +268,14 @@ struct HarnessInquiryDockView: View {
     }
   }
 
-  private func titleText(for inquiry: HarnessInquiry) -> String {
-    switch inquiry.kind {
-    case .question(let questions):
-      let draft = model.questionDraft(for: inquiry.id, count: questions.count)
-      if questions.indices.contains(draft.currentQuestionIndex) {
-        let header = HarnessTextSanitizer.sanitizeTitle(
-          questions[draft.currentQuestionIndex].header)
-        if !header.isEmpty { return header }
-      }
-      return localization.string(.harnessInquiryDefaultTitle)
-    case .permission(let permission):
-      return HarnessTextSanitizer.sanitizeApprovalSingleLine(
-        permission.title, limit: HarnessTextSanitizer.maxToolTitleLimit)
+  private func singleQuestionTitle(inquiryId: String, questions: [HarnessUserQuestion]) -> String {
+    let draft = model.questionDraft(for: inquiryId, count: questions.count)
+    if questions.indices.contains(draft.currentQuestionIndex) {
+      let header = HarnessTextSanitizer.sanitizeTitle(
+        questions[draft.currentQuestionIndex].header)
+      if !header.isEmpty { return header }
     }
-  }
-
-  private func permissionKindTag(for inquiry: HarnessInquiry) -> String? {
-    guard case .permission(let permission) = inquiry.kind else { return nil }
-    return HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(permission.kind)
+    return localization.string(.harnessInquiryDefaultTitle)
   }
 
   private func sourceName(for sessionId: String) -> String {
@@ -238,63 +286,6 @@ struct HarnessInquiryDockView: View {
       role: session?.role,
       localization: localization
     )
-  }
-}
-
-/// 確認カードのヘッダ右端の裏稼働 1 リンク。高頻度に変わる `liveActivity` はこの末端だけが購読する。
-/// 表示中以外の稼働セッションがあれば先頭へ移るリンク、表示中セッション自身だけなら移動しない静かな稼働表示。
-struct HarnessInquiryBackgroundWorkLink: View {
-  let stream: HarnessStreamModel
-
-  @Environment(\.localization) private var localization
-  @State private var isHovered = false
-
-  var body: some View {
-    let chips = stream.liveActivity.backgroundWorkingSessions
-    let others = chips.filter { $0.id != stream.activeDisplayedSessionId }
-    if let target = others.first ?? chips.first {
-      let label = linkLabel(target: target, extraCount: max(0, others.count - 1))
-      if others.isEmpty {
-        content(label: label, color: Color.theme.harnessTextSubtle)
-      } else {
-        Button {
-          stream.inspectSession(target.isRoot ? nil : target.id)
-        } label: {
-          content(
-            label: label,
-            color: isHovered ? Color.theme.textPrimary : Color.theme.textMuted
-          )
-          .background(
-            Color.theme.surfaceInk.opacity(isHovered ? Theme.Opacity.harnessGhostHover : 0)
-          )
-          .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessLiveChipRadius))
-          .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-      }
-    }
-  }
-
-  private func content(label: String, color: Color) -> some View {
-    HStack(spacing: Theme.Space.tick) {
-      StatusGlyphView(kind: .working, size: Theme.Layout.harnessLiveChipGlyphSize)
-      Text(verbatim: label)
-        .font(Font.theme.harnessInquirySource)
-        .foregroundStyle(color)
-        .lineLimit(1)
-        .truncationMode(.tail)
-    }
-    .padding(.horizontal, Theme.Layout.harnessInquirySourcePadX)
-    .padding(.vertical, Theme.Space.hair)
-  }
-
-  private func linkLabel(target: HarnessLiveSessionChip, extraCount: Int) -> String {
-    let name = HarnessSessionPresentation.shortName(
-      id: target.id, isRoot: target.isRoot, role: target.role, localization: localization)
-    return extraCount > 0
-      ? localization.format(.harnessInquiryBackgroundWorkingMore, name, extraCount)
-      : localization.format(.harnessInquiryBackgroundWorking, name)
   }
 }
 

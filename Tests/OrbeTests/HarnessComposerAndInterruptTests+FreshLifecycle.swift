@@ -6,11 +6,11 @@ import XCTest
 @testable import Orbe
 
 /// 初回接続からライブへの移行と、入力欄の補助判定の契約——`.live` 昇格から親の確定発話が届くまでの仮の発話カードの
-/// 連続表示と消滅時の焦点退避、自動再接続で送り直す原文の条件、確認待ち中の停止ボタン、`/` 補完の配置と
+/// 連続表示と消滅時の焦点退避、自動再接続で送り直す原文の条件、`/` 補完の配置と
 /// 余白不足で描かない間のキー操作——を守る。
 ///
 /// 壊れると何が起きるか。接続完了の瞬間に送った依頼のカードが一瞬消えてちらつく、または消えたカードに焦点が残る。
-/// 変換中・空・`/model` の入力欄が自動再接続で勝手に送信される。確認待ちの間に停止ボタンが消える。
+/// 変換中・空・`/model` の入力欄が自動再接続で勝手に送信される。
 /// 背の低い窓で見えない `/` 補完が Enter・↑↓・Tab・Esc を奪い、送信できない。
 extension HarnessComposerAndInterruptTests {
   /// 初回接続中 → `.live` 昇格（確定発話の到着前）→ 確定発話の到着の各段で、仮の発話カードを途切れず示し、
@@ -81,21 +81,6 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertNil(failedStream(recovered: "/model").autoRetryFreshInput(), "`/model` はポップオーバー指示")
     XCTAssertNil(
       failedStream(recovered: "/model gpt-5.4").autoRetryFreshInput(), "`/model <id>` はモデル指定")
-  }
-
-  /// 確認待ちの間はキーボード中断を受けないが、停止ボタンは出し続ける。
-  func testCanStopStaysDuringActiveInquiryWithoutKeyboardInterrupt() {
-    let model = HarnessStreamModel.preview(
-      screenMode: .stream(banner: nil),
-      inquiries: [DesignSceneFixtures.harnessSamplePermissionInquiry()])
-    var source = model.previewSource
-    source?.isLiveOverride = true
-    source?.hasRunningTurn = false
-    model.previewSource = source
-    model.reloadAll()
-    XCTAssertTrue(model.hasActiveInquiry)
-    XCTAssertFalse(model.canInterrupt)
-    XCTAssertTrue(model.canStop, "確認待ちの間も停止ボタンを出す")
   }
 
   /// ドラフトはカード直下へ下向き、ストリームは入力欄の直上へ上向きに置き、残りの高さで縮める。

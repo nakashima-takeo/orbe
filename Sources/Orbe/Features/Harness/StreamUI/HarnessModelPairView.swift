@@ -34,6 +34,10 @@ struct HarnessModelPairView: View {
   }
 
   private var cliFont: NSFont {
+    Self.cliFont(for: font)
+  }
+
+  static func cliFont(for font: NSFont) -> NSFont {
     NSFont(
       descriptor: font.fontDescriptor,
       size: font.pointSize * Theme.Typography.harnessModelPairCliScale) ?? font

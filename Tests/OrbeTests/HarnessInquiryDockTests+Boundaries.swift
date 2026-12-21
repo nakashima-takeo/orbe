@@ -45,8 +45,10 @@ extension HarnessInquiryDockTests {
     let stream = DesignSceneFixtures.makeLiveStreamModel(
       inquiries: [qTwo, pEmpty, pThree], hasRunningTurn: true)
     let dock = stream.inquiryDock
+    dock.monotonicNow = { 1_000 }
 
-    // 1. 質問型: 単一 ↑/↓ 循環・Space 初回のみ 0 選択・←→ 問タブ切替・複数 .space リピート抑止。
+    // 1. 質問型: 初期選択 0 から単一 ↑/↓ 循環・Space 維持・←→ 問タブ切替・複数 .space リピート抑止。
+    XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).items[0].selectedOptionIndex, 0)
     dock.handleDockKey(.up, isRepeat: false)
     XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).items[0].selectedOptionIndex, 2)
     dock.handleDockKey(.down, isRepeat: false)
@@ -59,6 +61,7 @@ extension HarnessInquiryDockTests {
       "単一選択で既に選択済みの Space は選択を変えない")
     dock.handleDockKey(.right, isRepeat: false)
     XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).currentQuestionIndex, 1)
+    XCTAssertEqual(dock.questionDraft(for: "q-two", count: 2).items[1].cursorIndex, 0)
     dock.handleDockKey(.space, isRepeat: true)
     XCTAssertTrue(
       dock.questionDraft(for: "q-two", count: 2).items[1].checkedIndices.isEmpty,
@@ -117,15 +120,20 @@ extension HarnessInquiryDockTests {
     hub.submitHuman(askLine)
     pumpMain(until: { stream.inquiryDock.activeInquiry != nil }, timeout: Support.timeout)
     let dock = stream.inquiryDock
+    var clock: TimeInterval = 2_000
+    dock.monotonicNow = { clock }
     let (window, focusView) = try mountDockWindow(dock: dock, stream: stream)
     defer {
       window.onFirstResponderChange = nil
       window.contentView = nil
     }
 
-    // カーソルを「その他」(index 1) へ移動し、未チェック状態から Enter → チェック＋遅延マウント着地。
+    // カーソルを「その他」(index 1) へ移動し、350ms 経過後の未チェック状態から Enter → チェック＋遅延マウント着地。
     XCTAssertNil(stream.focusCoordinator.dockOtherTextView)
+    let inquiryId = try XCTUnwrap(dock.activeInquiryId)
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 1).items[0].cursorIndex, 0)
     dock.handleDockKey(.up, isRepeat: false)
+    clock += 0.5
     dock.handleDockKey(.confirm, isRepeat: false)
     XCTAssertNil(
       stream.resolveFocusTarget(),
@@ -174,6 +182,66 @@ extension HarnessInquiryDockTests {
 
     dock.submitPermissionFromClick(inquiryId: perm.id, optionId: "allow")
     XCTAssertTrue(hub.inquiries.isEmpty, "保護期間内のクリック直後でも 350ms 経過後の押し直しは成功する")
+  }
+
+  /// 質問カードの主ボタン（`triggerPrimaryQuestionButton`）およびカード内「中断」ボタン（`interruptFromClick`）が
+  /// 350ms ガードと `inquiryId` 一致を強制し、複数問「次へ」の 350ms 内連打で未閲覧問の初期選択を誤送信しないことを守る。
+  func testQuestionPrimaryAndInterruptClickRespect350msGuardAndInquiryId() throws {
+    let env = try makeLiveStream(launcher: nil)
+    let (hub, body, stream) = (env.hub, env.body, env.stream)
+    defer {
+      body.detachForClose()
+      Support.shutdown(hub)
+    }
+    let dock = stream.inquiryDock
+    var clock: TimeInterval = 12_000
+    dock.monotonicNow = { clock }
+
+    let askLine = try Support.toolLine(
+      "AskUserQuestion",
+      [
+        "questions": [
+          [
+            "question": "1 問目", "header": "問1", "multiSelect": false,
+            "options": [["label": "A", "description": ""], ["label": "B", "description": ""]],
+          ],
+          [
+            "question": "2 問目", "header": "問2", "multiSelect": false,
+            "options": [["label": "C", "description": ""], ["label": "D", "description": ""]],
+          ],
+        ]
+      ])
+    hub.submitHuman(askLine)
+    pumpMain(until: { dock.activeInquiry != nil }, timeout: Support.timeout)
+    let inquiryId = try XCTUnwrap(dock.activeInquiryId)
+
+    // 1. 出現直後 350ms 未満は主ボタン・中断ボタンともに抑止する。
+    clock += 0.34
+    dock.triggerPrimaryQuestionButton(inquiryId: inquiryId)
+    dock.interruptFromClick(inquiryId: inquiryId)
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).currentQuestionIndex, 0)
+    XCTAssertEqual(hub.inquiries.count, 1, "出現直後 350ms 未満は質問主ボタン・中断ボタンを抑止する")
+
+    // 2. 350ms 経過後も inquiryId 不一致は抑止する。
+    clock += 0.01
+    dock.triggerPrimaryQuestionButton(inquiryId: "stale-id")
+    dock.interruptFromClick(inquiryId: "stale-id")
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).currentQuestionIndex, 0)
+    XCTAssertEqual(hub.inquiries.count, 1, "inquiryId 不一致では主ボタン・中断ボタンを実行しない")
+
+    // 3. 一致 ID で「次へ」→ 2 問目へ移動し初期選択 0 が立つが、直後 350ms 未満の連打・中断は抑止する。
+    dock.triggerPrimaryQuestionButton(inquiryId: inquiryId)
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).currentQuestionIndex, 1)
+    XCTAssertEqual(dock.questionDraft(for: inquiryId, count: 2).items[1].selectedOptionIndex, 0)
+    clock += 0.10
+    dock.triggerPrimaryQuestionButton(inquiryId: inquiryId)
+    dock.interruptFromClick(inquiryId: inquiryId)
+    XCTAssertEqual(hub.inquiries.count, 1, "「次へ」直後 350ms 未満の連打で未閲覧問を即送信・中断しない")
+
+    // 4. 350ms 経過後の「中断」クリックで会話が一括中断される（対の検証）。
+    clock += 0.30
+    dock.interruptFromClick(inquiryId: inquiryId)
+    pumpMain(until: { hub.inquiries.isEmpty }, timeout: Support.timeout, "350ms 経過後の中断クリックで中断する")
   }
 
   /// 「その他」欄で IME 変換中に問タブ／ページャを切り替えても確定文字列が切替先の下書きを汚染せず、
@@ -281,5 +349,43 @@ extension HarnessInquiryDockTests {
     XCTAssertFalse(stream.inquiryDock.handleOtherTextMoveUp(), "2 行目の ↑ はドックへ抜けない")
     field.setSelectedRange(NSRange(location: 0, length: 0))
     XCTAssertTrue(stream.inquiryDock.handleOtherTextMoveUp(), "1 行目の ↑ はドックへ戻る")
+  }
+
+  static func customPermissionPython(answerLogPath: String) -> String {
+    """
+    import json, sys
+    log_path = \(HarnessEngineTests.jsonLiteral(answerLogPath))
+    prompt_id = None
+    def send(obj):
+      print(json.dumps(obj), flush=True)
+    def perm_options():
+      return [
+        {"optionId": "opt_allow_once", "name": "今回のみ", "kind": "allow_once"},
+        {"optionId": "opt_allow_always", "name": "常に許可", "kind": "allow_always"},
+        {"optionId": "opt_reject_custom", "name": "拒否", "kind": "reject_once"}
+      ]
+    for line in sys.stdin:
+      msg = json.loads(line)
+      m, mid = msg.get("method"), msg.get("id")
+      if m == "initialize":
+        send({"jsonrpc":"2.0","id":mid,"result":{"protocolVersion":1,
+          "agentCapabilities":{"sessionCapabilities":{"resume":{},"systemPrompt":{}}}}})
+      elif m == "session/new":
+        mo = \(HarnessTestSupport.defaultModeConfigOptionPython)
+        send({"jsonrpc":"2.0","id":mid,"result":{"sessionId":"s1","configOptions":[mo]}})
+      elif m == "session/prompt":
+        prompt_id = mid
+        send({"jsonrpc":"2.0","id":"perm1","method":"session/request_permission","params":{
+          "sessionId":"s1","toolCall":{"toolCallId":"t1","title":"Bash 1","kind":"execute",
+          "rawInput":{"cmd":"echo 1"}},"options":perm_options()}})
+      elif mid == "perm1" and "result" in msg:
+        open(log_path, "a").write(msg["result"]["outcome"]["optionId"] + "\\n")
+        send({"jsonrpc":"2.0","id":"perm2","method":"session/request_permission","params":{
+          "sessionId":"s1","toolCall":{"toolCallId":"t2","title":"Bash 2","kind":"execute"},
+          "options":perm_options()}})
+      elif mid == "perm2" and "result" in msg:
+        open(log_path, "a").write(msg["result"]["outcome"]["optionId"] + "\\n")
+        send({"jsonrpc":"2.0","id":prompt_id,"result":{"stopReason":"end_turn"}})
+    """
   }
 }

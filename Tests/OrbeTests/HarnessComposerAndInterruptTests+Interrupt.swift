@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// 引数なし `/model` 直接送信のパレット一本化、子閲覧からの親送信復帰、
-/// および会話中断（キーボード中断と明示停止ボタンの分離・`Esc` 2 回連打タイムアウト・
+/// および会話中断（確認待ち最小入力欄の `Esc` 無動作・`/model` 抑止・`Esc` 2 回連打タイムアウト・
 /// 非選択限定 `⌃C`・未配信 `shown` の空入力欄限定自動復元）を守る。
 extension HarnessComposerAndInterruptTests {
   /// 引数なし `/model` の直接送信はトランスクリプトを汚さず `model` パレットを開き、
@@ -60,8 +60,8 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("from-child-view"))
   }
 
-  /// 会話中断の条件分離（キーボード中断 vs 明示停止ボタン）、`Esc` 2 回連打タイムアウト・リピート抑止、
-  /// 非選択限定 `⌃C`、および中断回収 `shown` の空入力欄限定自動復元を守る。
+  /// 会話中断の条件（確認待ち最小入力欄の `Esc` 無動作・`/model` 抑止・`Esc` 2 回連打タイムアウト・
+  /// リピート抑止・非選択限定 `⌃C`）および中断回収 `shown` の空入力欄限定自動復元を守る。
   func testConversationInterruptGuardsEscTimeoutCtrlCSelectionAndRecoveredShownRestore() throws {
     let provider = StubHarnessContextProvider()
     provider.skills["greet"] = .init(
@@ -92,24 +92,26 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertFalse(stream.composer.isInterruptArmed)
     XCTAssertFalse(stream.handleLocalKeyDown(ctrlC))
 
-    // 2. 確認ドック展開中（permission 待ち）: キーボード中断は無効、明示停止＋shown 復元は有効。
-    try verifyDockBlocksKeyboardInterruptWhileExplicitStopRestoresShown(
-      hub: hub, stream: stream, esc: esc, ctrlC: ctrlC)
+    // 2. 確認待ち中（permission 待ち）: 最小入力欄の Esc は無動作・/model 単独送信は抑止、非選択 ⌃C は一括中断＋shown 復元。
+    try verifyInquiryWaitingEscapeModelGuardAndCtrlCInterrupt(
+      hub: hub, stream: stream, composerField: composerField, esc: esc, ctrlC: ctrlC)
 
     // 3. 補完・ドック非展開かつ稼働中（!hang）: Esc タイムアウト・選択中 ⌃C 抑止・非空欄非上書き復元。
     try verifyEscTimeoutCtrlCSelectionAndNonEmptyDraftPreservation(
       hub: hub, stream: stream, composerField: composerField)
 
-    // 4. AskUserQuestion 待ち中（hasRunningTurn == false）でも停止ボタン条件と interruptConversation が効く。
+    // 4. AskUserQuestion 待ち中（hasRunningTurn == false）でも /model <id> 抑止・canStop／⌃C 中断が効く。
     //    また空欄 IME 変換中は restoreRecoveredInput が上書きしない。
-    try verifyAskUserWaitingInterruptAndComposingRestoreGuard(hub: hub, stream: stream)
+    try verifyAskUserWaitingInterruptAndComposingRestoreGuard(
+      hub: hub, stream: stream, composerField: composerField)
   }
 
   // MARK: - Helpers
 
-  private func verifyDockBlocksKeyboardInterruptWhileExplicitStopRestoresShown(
+  private func verifyInquiryWaitingEscapeModelGuardAndCtrlCInterrupt(
     hub: HarnessHub,
     stream: HarnessStreamModel,
+    composerField: MessageTextView,
     esc: NSEvent,
     ctrlC: NSEvent
   ) throws {
@@ -117,19 +119,36 @@ extension HarnessComposerAndInterruptTests {
     _ = try Support.waitForPermission(in: hub, title: "gate-stop", sessionId: "s1")
     pumpMain(until: { stream.inquiries.first?.isPermission == true })
 
-    // 確認ドック展開中: キーボード中断（Esc 連打・⌃C）は無効。
+    // 確認待ち中の最小入力欄での Esc は無動作（中断アーム・拒否・離脱を行わない）。
+    composerField.string = ""
+    composerField.setSelectedRange(NSRange(location: 0, length: 0))
+    composerField.window?.makeFirstResponder(composerField)
+    stream.focusCoordinator.sync(firstResponder: composerField)
     XCTAssertTrue(stream.handleLocalKeyDown(esc))
-    XCTAssertFalse(stream.composer.isInterruptArmed, "ドック展開中は Esc で中断アームしない")
+    XCTAssertFalse(stream.composer.isInterruptArmed, "確認待ち中の最小入力欄では Esc で中断アームしない")
     XCTAssertTrue(stream.handleLocalKeyDown(esc))
-    XCTAssertFalse(stream.handleLocalKeyDown(ctrlC), "ドック展開中は ⌃C で中断しない")
     XCTAssertEqual(hub.inquiries.count, 1)
 
-    // 稼働中にスキル入力を待機させ、明示停止ボタン経路で中断 → 空入力欄へ shown 原文が自動復元される。
+    // 確認待ち中の /model 単独および /model <id> 送信は抑止され、hub へ流さず下書きも消さない。
+    for command in ["/model", "/model fake-large"] {
+      stream.composer.updateDraftFromUser(command)
+      stream.submitComposer()
+      XCTAssertEqual(stream.composer.draft, command, "確認待ち中の \(command) 送信は抑止して下書きを保つ")
+      XCTAssertEqual(hub.queuedHumanInputs, [], "確認待ち中の \(command) 送信を hub.submitHuman へ流さない")
+    }
+
+    // 選択中 ⌃C は素通し、非選択 ⌃C は確認待ち中でも一括中断し空欄へ shown 原文を自動復元する。
+    composerField.string = "sel"
+    composerField.setSelectedRange(NSRange(location: 0, length: 3))
+    XCTAssertFalse(stream.handleLocalKeyDown(ctrlC), "選択中 ⌃C は確認待ち中でも素通し")
+    XCTAssertEqual(hub.inquiries.count, 1)
+
     hub.submitHuman("/greet raw-args")
     XCTAssertEqual(stream.queuedHumanInputs, ["/greet raw-args"])
-    XCTAssertTrue(stream.hasRunningTurn || !stream.inquiries.isEmpty)
+    composerField.string = ""
+    composerField.setSelectedRange(NSRange(location: 0, length: 0))
     stream.composer.updateDraftFromUser("")
-    stream.interruptConversation()
+    XCTAssertTrue(stream.handleLocalKeyDown(ctrlC), "確認待ち中も非選択 ⌃C で一括中断する")
     XCTAssertEqual(
       stream.composer.draft, "/greet raw-args",
       "展開済みプロンプトではなく利用者の入力原文 shown が空入力欄へ自動復元される")
@@ -199,7 +218,8 @@ extension HarnessComposerAndInterruptTests {
 
   private func verifyAskUserWaitingInterruptAndComposingRestoreGuard(
     hub: HarnessHub,
-    stream: HarnessStreamModel
+    stream: HarnessStreamModel,
+    composerField: MessageTextView
   ) throws {
     // 空欄でも IME 変換中（isComposing == true）は回収文で上書きしない。
     stream.composer.updateDraftFromUser("")
@@ -211,7 +231,7 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertEqual(stream.composer.draft, "restored-when-idle")
     stream.composer.updateDraftFromUser("")
 
-    // AskUserQuestion 待ち（非ターン .waitingUser）でも明示停止条件が成立し中断で質問が撤去される。
+    // AskUserQuestion 待ち（非ターン .waitingUser）: /model <id> 抑止と canStop 経由の ⌃C 一括中断。
     let askLine = try Support.toolLine(
       "AskUserQuestion",
       [
@@ -229,11 +249,26 @@ extension HarnessComposerAndInterruptTests {
           && hub.sessionSnapshot(id: "s1")?.state == .waitingUser
       },
       timeout: Support.timeout, "AskUserQuestion 待ちへ到達")
+    let modelBefore = hub.sessionSnapshot(id: "s1")?.model
+    stream.composer.updateDraftFromUser("/model fake-large")
+    stream.submitComposer()
+    nextTurn()
+    XCTAssertEqual(stream.composer.draft, "/model fake-large", "質問待ち中の /model <id> も抑止する")
+    XCTAssertEqual(
+      hub.sessionSnapshot(id: "s1")?.model, modelBefore,
+      "親ターン待機中の質問待ちでも /model <id> で即モデル切替されない")
+
     XCTAssertFalse(stream.hasRunningTurn)
+    XCTAssertFalse(stream.canInterrupt, "質問待ち（非稼働ターン）では Esc 2 回中断の対象外")
+    XCTAssertTrue(stream.canStop, "質問待ち中は canStop が成立する")
+    stream.composer.updateDraftFromUser("")
+    composerField.string = ""
+    composerField.setSelectedRange(NSRange(location: 0, length: 0))
+    composerField.window?.makeFirstResponder(composerField)
+    stream.focusCoordinator.sync(firstResponder: composerField)
     XCTAssertTrue(
-      stream.isLive && (stream.hasRunningTurn || !stream.inquiries.isEmpty),
-      "AskUserQuestion 待ち中でも明示停止ボタン表示条件を満たす")
-    stream.interruptConversation()
+      stream.handleLocalKeyDown(NSEvent.key("c", .control)),
+      "AskUserQuestion 待ち中でも非選択 ⌃C で一括中断する")
     pumpMain(until: { hub.inquiries.isEmpty && stream.inquiries.isEmpty }, timeout: Support.timeout)
   }
 }

@@ -45,7 +45,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     try JSONEncoder().encode(file).write(to: workspacesFile())
     let wc = WindowController(window: OrbeWindowFake())
     if let manualAgent {
-      try wc.harnessConfigStore.recordManualAgentSelection(kind: manualAgent)
+      try wc.harnessConfigStore.recordManualSelection(kind: manualAgent, model: nil)
     }
     return wc
   }

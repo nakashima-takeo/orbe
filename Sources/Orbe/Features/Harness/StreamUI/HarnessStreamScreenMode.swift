@@ -2,7 +2,7 @@ import Foundation
 
 enum HarnessStreamScreenMode: Equatable {
   case statePanel(HarnessStatePanelKind)
-  /// 0 ターン目ドラフト。全候補不可のときは入力欄と 3 CLI 溝を保ったまま上端にバナーを出す。
+  /// 0 ターン目ドラフト。全候補不可のときは入力欄を保ったまま上端にバナーを出す。
   case draft(banner: HarnessStreamBanner?)
   case stream(banner: HarnessStreamBanner?)
 

@@ -15,7 +15,7 @@ extension HarnessStreamStateAndMappingTests {
 
     try assertCommittedToolStatusesAppliedDiffFlag(sampleDiff: sampleDiff, context: ctx)
     try assertDelayedAndOrphanToolContentAppliedDiffFlag(sampleDiff: sampleDiff, context: ctx)
-    try assertPendingToolAppliedDiffFlag(sampleDiff: sampleDiff, context: ctx)
+    assertPendingToolAppliedDiffFlag(sampleDiff: sampleDiff, context: ctx)
   }
 
   private func assertCommittedToolStatusesAppliedDiffFlag(
@@ -80,8 +80,8 @@ extension HarnessStreamStateAndMappingTests {
   private func assertPendingToolAppliedDiffFlag(
     sampleDiff: HarnessACPToolContent,
     context ctx: HarnessStreamEntryMapper.Context
-  ) throws {
-    let pendingItems = HarnessStreamEntryMapper.mapPending(
+  ) {
+    let pendingProjection = HarnessStreamEntryMapper.mapPending(
       [
         .tool(
           .init(
@@ -92,14 +92,11 @@ extension HarnessStreamStateAndMappingTests {
             id: "p-done", title: "p2", kind: "edit", status: .completed, content: [sampleDiff],
             output: "")),
       ],
-      context: ctx
-    ).composedItems.flattenedLogs
-    XCTAssertFalse(
-      try extractAllowsEditorInspect(from: pendingItems[0]),
-      "pending 進行中ツールは allowsEditorInspect == false")
-    XCTAssertFalse(
-      try extractAllowsEditorInspect(from: pendingItems[1]),
-      "pending 経路では status == .completed でも allowsEditorInspect == false")
+      markdownBlocks: ctx.markdownBlocks
+    )
+    XCTAssertTrue(
+      pendingProjection.composedItems.isEmpty,
+      "進行中ツールはストリームアイテムへ写像されず進行中 1 行へ一本化されるため未確定 diff 検査口を生じない")
   }
 
   private func extractAllowsEditorInspect(from log: HarnessStreamLogItem) throws -> Bool {

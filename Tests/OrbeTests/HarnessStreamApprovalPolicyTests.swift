@@ -27,8 +27,6 @@ final class HarnessStreamApprovalPolicyTests: OrbeTestCase {
       isRootSession: true,
       sessionsById: [:],
       activeGroups: [],
-      activeInquiries: [],
-      sessionWaits: [],
       markdownBlocks: { _ in [] },
       diffResult: { _, _ in
         HarnessDiffResult(rows: [], addedCount: 0, removedCount: 0, truncatedRowCount: 0)

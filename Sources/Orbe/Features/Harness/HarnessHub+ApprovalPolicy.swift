@@ -354,7 +354,10 @@ extension HarnessHub {
     for failed: [FailedChildApprovalOutcome]
   ) -> Set<String> {
     var quiescingSubtree: Set<String> = []
-    for item in failed where item.session.turn != nil || item.session.hasStartingInbox {
+    for item in failed
+    where item.session.turn != nil || item.session.hasStartingInbox
+      || item.session.hasPendingTurnContinuation
+    {
       quiescingSubtree.insert(item.session.id)
       for descendant in collectDescendants(of: item.session.id) {
         quiescingSubtree.insert(descendant.id)

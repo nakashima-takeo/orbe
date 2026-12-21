@@ -31,22 +31,22 @@ extension DesignSceneFixtures {
     [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .working, isConnected: true),
+        model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .agy, parentId: "s1", role: "plan", roleSource: .repository,
-        model: "gemini-3-pro", state: .done, isConnected: false),
+        model: "gemini-3-pro", state: .done),
       HarnessStreamSessionSummary(
         id: "s3", seq: 3, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
-        model: "gpt-5.4-codex", state: .done, isConnected: false),
+        model: "gpt-5.4-codex", state: .done),
       HarnessStreamSessionSummary(
         id: "s4", seq: 4, kind: .claude, parentId: "s1", role: "spec-reviewer", roleSource: .user,
-        model: "claude-opus-4-6", state: .working, isConnected: true),
+        model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
         id: "s5", seq: 5, kind: .claude, parentId: "s1", role: "implement", roleSource: .user,
-        model: "claude-opus-4-6", state: .permission, isConnected: true),
+        model: "claude-opus-4-6", state: .permission),
       HarnessStreamSessionSummary(
         id: "s6", seq: 6, kind: .claude, parentId: "s2", role: "spec-check", roleSource: .user,
-        model: "claude-sonnet-4-6", state: .done, isConnected: false),
+        model: "claude-sonnet-4-6", state: .done),
     ]
   }
 
@@ -100,7 +100,7 @@ extension DesignSceneFixtures {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .idle, isConnected: true)
+        model: "claude-opus-4-6", state: .idle)
     ]
     var entries: [HarnessEntry] = []
     for turn in 1...4 {
@@ -159,7 +159,7 @@ extension DesignSceneFixtures {
       environment: harnessDraftEnvironment(available: available))
   }
 
-  /// 0 ターン目ドラフト画面（中央の見出し・カード・Usage フッター帯・3 CLI 溝切替）。
+  /// 0 ターン目ドラフト画面（中央の見出し・カード・Usage フッター帯）。
   static func harnessDraftModel(
     kind: HarnessAgentKind? = .claude,
     available: Set<HarnessAgentKind> = Set(HarnessAgentKind.allCases),
@@ -174,7 +174,7 @@ extension DesignSceneFixtures {
       actions: actions)
   }
 
-  /// 未導入の CLI を選択中の 0 ターン目ドラフト（溝切替の下に 1 行案内）。
+  /// 未導入の CLI を選択中の 0 ターン目ドラフト（フッター帯の下に 1 行案内）。
   static func harnessDraftUninstalledCLIModel(_ kind: HarnessAgentKind = .codex)
     -> HarnessStreamModel
   {
@@ -198,7 +198,7 @@ extension DesignSceneFixtures {
     )
   }
 
-  /// 初回送信直後の接続中（仮の発話カード・接続中のライブキャップ・停止ボタン）。
+  /// 初回送信直後の接続中（仮の発話カード・末尾進行中 1 行・停止ボタン）。
   static func harnessFreshConnectingModel() -> HarnessStreamModel {
     HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",

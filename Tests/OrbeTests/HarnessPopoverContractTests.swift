@@ -99,13 +99,45 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertEqual(layout.subheads.map { $0.pool?.id }, ["gpt-5.4", "gpt-5.3-codex", nil])
   }
 
-  /// `<cli>-` 接頭辞だけを省き、未設定は代替表記、制御文字は除いて `<model> (<cli>)` の部品にする。
+  /// 表示用の `<cli>-` 接頭辞除去（大小無視・除去後空維持・ハイフンなし維持・別 CLI 非除去・制御文字無害化・
+  /// `nil`/空・上限切り詰め）と、それを共有する `<model> (<cli>)` の部品生成を守る。
   func testModelPairParts() {
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "claude-opus-4-7"), "opus-4-7")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "CLAUDE-Sonnet-4-6"),
+      "Sonnet-4-6", "大文字小文字無視で接頭辞を除き、残りの大文字小文字は保つ")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "claude-"), "claude-",
+      "除去後に空になる場合は原本を維持する")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "CLAUDE-"), "CLAUDE-")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "claude"), "claude",
+      "ハイフン無しは除去しない")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .claude, model: "claude_opus"), "claude_opus")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(kind: .agy, model: "claude-sonnet-4-6"),
+      "claude-sonnet-4-6", "別 CLI の接頭辞は除去しない")
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(
+        kind: .claude, model: "\u{202E}claude-\u{0007}opus-4-7"),
+      "opus-4-7", "制御文字・Bidi を無害化した後に接頭辞を除去する")
+    XCTAssertNil(HarnessModelPairParts.displayModelName(kind: .claude, model: nil))
+    XCTAssertNil(HarnessModelPairParts.displayModelName(kind: .claude, model: ""))
+    XCTAssertNil(HarnessModelPairParts.displayModelName(kind: .claude, model: "  \u{202E}\n\t  "))
+    XCTAssertEqual(
+      HarnessModelPairParts.displayModelName(
+        kind: .claude, model: "claude-1234567890", limit: 12),
+      "12345")
+
     func plain(_ kind: HarnessAgentKind, _ model: String?, unset: String? = nil) -> String {
       HarnessModelPairParts.modelPair(kind: kind, model: model, unsetLabel: unset).plainText
     }
     XCTAssertEqual(plain(.claude, "claude-opus-4-7"), "opus-4-7 (claude)")
     XCTAssertEqual(plain(.codex, "gpt-5.4"), "gpt-5.4 (codex)")
+    XCTAssertEqual(plain(.agy, "claude-sonnet-4-6"), "claude-sonnet-4-6 (agy)")
     XCTAssertEqual(plain(.claude, "claude-"), "claude- (claude)")
     XCTAssertEqual(plain(.agy, nil, unset: "既定"), "既定 (agy)")
     XCTAssertEqual(plain(.agy, nil), "agy")
@@ -125,6 +157,12 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertEqual(model.edgeY, card.minY - Theme.Layout.harnessPopoverCardGap)
     XCTAssertEqual(model.maxHeight, model.edgeY - 40)
     XCTAssertEqual(model.frameMinY, model.edgeY - model.maxHeight)
+
+    let sessions = HarnessPopoverLayout.compute(
+      kind: .sessions, anchor: .init(card: card, trigger: trigger, placement: .above),
+      windowSize: windowSize, topSafeInset: 40)
+    XCTAssertEqual(sessions.width, Theme.Layout.harnessPopoverSessionsWidth)
+    XCTAssertEqual(sessions.x, trigger.minX)
 
     let farTrigger = CGRect(x: 800, y: 600, width: 30, height: 22)
     let clamped = HarnessPopoverLayout.compute(
@@ -158,6 +196,7 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     let card = CGRect(x: 24, y: 300, width: 212, height: 80)
     for (kind, trigger) in [
       (HarnessPopoverAnchorKind.model, CGRect(x: 150, y: 356, width: 60, height: 22)),
+      (.sessions, CGRect(x: 150, y: 356, width: 60, height: 22)),
       (.usage, CGRect(x: 30, y: 386, width: 200, height: 20)),
     ] {
       let frame = HarnessPopoverLayout.compute(
@@ -199,6 +238,39 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     XCTAssertNil(Key.keyEquivalent(for: try event("k", .command, keyCode: 40)))
     XCTAssertNil(
       Key.keyEquivalent(for: try event(",", .command)), "仮想キー 46 が別の文字になる配列（AZERTY の `,`）では扱わない")
+  }
+
+  /// モデルポップオーバー専用のキー分類は `⌘M` を閉鎖、`⌘R`（文字または空文字の物理キー 15）を候補取得へ割り当て、
+  /// 余分な修飾・別文字写像を拒否する。通常画面の `HarnessStreamKeyAction` は `⌘R` を拾わない。
+  func testModelPopoverKeyActionHandlesCommandMAndCommandRWithoutLeakingToStream() throws {
+    func event(_ chars: String, _ flags: NSEvent.ModifierFlags, keyCode: UInt16 = 15) throws
+      -> NSEvent
+    {
+      try XCTUnwrap(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+          context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false,
+          keyCode: keyCode))
+    }
+    typealias PopoverKey = HarnessModelPopoverKeyAction
+    XCTAssertEqual(PopoverKey.action(for: try event("m", .command, keyCode: 46)), .dismiss)
+    XCTAssertEqual(PopoverKey.action(for: try event("M", .command, keyCode: 46)), .dismiss)
+    XCTAssertEqual(PopoverKey.action(for: try event("", .command, keyCode: 46)), .dismiss)
+    XCTAssertEqual(PopoverKey.action(for: try event("r", .command)), .fetchModels)
+    XCTAssertEqual(PopoverKey.action(for: try event("R", .command)), .fetchModels)
+    XCTAssertEqual(PopoverKey.action(for: try event("", .command)), .fetchModels)
+
+    XCTAssertNil(PopoverKey.action(for: try event("r", [])))
+    XCTAssertNil(PopoverKey.action(for: try event("r", [.command, .shift])))
+    XCTAssertNil(PopoverKey.action(for: try event("r", [.command, .option])))
+    XCTAssertNil(PopoverKey.action(for: try event("r", [.command, .control])))
+    XCTAssertNil(
+      PopoverKey.action(for: try event("p", .command)), "物理キー 15 が別文字に写像される配列では扱わない")
+    XCTAssertNil(PopoverKey.action(for: try event("k", .command, keyCode: 40)))
+
+    XCTAssertNil(HarnessStreamKeyAction.keyEquivalent(for: try event("r", .command)))
+    XCTAssertNil(HarnessStreamKeyAction.keyEquivalent(for: try event("R", .command)))
+    XCTAssertNil(HarnessStreamKeyAction.keyEquivalent(for: try event("", .command)))
   }
 
   /// 親ハンドオフは境界線 1 行へ投影し、旧・新の `<model> (<cli>)`、要約の件数、開ける子だけを示す。

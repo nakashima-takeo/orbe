@@ -125,7 +125,6 @@ extension DesignSceneFixtures {
     let model = makeLiveStreamModel(inquiries: harnessSampleInquiries(), hasRunningTurn: true)
     model.inquiryDock.cycleInquiry(delta: 1)
     model.inquiryDock.togglePermissionRawInput()
-    model.inquiryDock.handleDockKey(.right, isRepeat: false)
     return model
   }
 
@@ -145,7 +144,7 @@ extension DesignSceneFixtures {
     let sessions: [HarnessStreamSessionSummary] = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
-        model: "gpt-5.4", state: .working, isConnected: true)
+        model: "gpt-5.4", state: .working)
     ]
     let entriesBySession: [String: [HarnessEntry]] = [
       "s1": [

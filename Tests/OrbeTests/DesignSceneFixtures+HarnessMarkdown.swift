@@ -160,7 +160,7 @@ extension DesignSceneFixtures {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-7", state: pendingReply == nil ? .idle : .working, isConnected: true)
+        model: "claude-opus-4-7", state: pendingReply == nil ? .idle : .working)
     ]
     let entries: [HarnessEntry] = [
       .delivered(items: [

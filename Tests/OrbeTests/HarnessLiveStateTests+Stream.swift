@@ -4,23 +4,28 @@ import XCTest
 
 @testable import Orbe
 
-/// `HarnessStreamLiveActivity.derive` の全分岐・確認ドック裏稼働判定・`.waitingChild` 子孫整列・
-/// 稼働系 4 状態集計（`workingSessionIds`・ログ行ドット）・プレビューフォールバックを守る。
+/// `HarnessStreamLiveActivity.derive` の全分岐・確認待ち中の非表示・裏稼働の自セッション除外・
+/// `.waitingChild` 子孫整列・稼働系 5 状態集計（`workingSessionIds`）・静かな確定ドット・プレビュー導出を守る。
 extension HarnessLiveStateTests {
-  /// 確認ドック展開時の裏稼働判定（許可待ち自身を状態に関わらず除外した `.working` / `.connecting` の有無・
-  /// 質問待ちのみでの裏稼働なし・最小 `startedAt`）と非ライブ時の `.hidden` を検証する。
-  func testLiveActivityDeriveInquiryDockBackgroundWorkAndNonLiveHidden() {
+  /// 確認待ち中は他セッションが稼働中でも進行中表示を `.hidden` に保つこと（`displayedPhase` は独立導出）、
+  /// および非ライブ時の `.hidden` を検証する。
+  func testLiveActivityDeriveInquiryDockHidesLiveStatusAndNonLiveHidden() {
     let t1 = Date(timeIntervalSince1970: 100)
     let t2 = Date(timeIntervalSince1970: 200)
     let permInquiry = HarnessInquiry(
       id: "inq-1", sessionId: "s2",
       kind: .permission(HarnessPermissionInquiry(toolCallId: "tc1", title: "rm", options: [])))
+    let questionInquiry = HarnessInquiry(
+      id: "inq-q", sessionId: "s2",
+      kind: .question(questions: [
+        HarnessUserQuestion(question: "確認", header: "h", options: [], multiSelect: false)
+      ]))
     let s1 = makeSummary(id: "s1", seq: 1, parentId: nil, state: .waitingChild)
     let s2Perm = makeSummary(id: "s2", seq: 2, parentId: "s1", role: "worker", state: .permission)
     let s3Done = makeSummary(id: "s3", seq: 3, parentId: "s1", role: "tester", state: .done)
     let s4Working = makeSummary(id: "s4", seq: 4, parentId: "s1", role: "coder", state: .working)
     let s5Connecting = makeSummary(
-      id: "s5", seq: 5, parentId: "s1", role: "rev", state: .connecting, isConnected: false)
+      id: "s5", seq: 5, parentId: "s1", role: "rev", state: .connecting)
 
     let nonLive = HarnessStreamLiveActivity.derive(
       .init(
@@ -33,75 +38,27 @@ extension HarnessLiveStateTests {
         displayedThoughtExcerpt: nil))
     XCTAssertEqual(nonLive, .hidden)
 
-    verifyInquiryOnlyHasNoBackgroundWork(
-      parent: s1, doneChild: s3Done, permInquiry: permInquiry, t1: t1)
-
-    let withBg = HarnessStreamLiveActivity.derive(
-      .init(
-        isLive: true, activeDisplayedSessionId: "s1",
-        sessions: [s1, s2Perm, s3Done, s4Working, s5Connecting],
-        inquiries: [permInquiry], displayedWaits: [.child("s2")],
-        liveProgressById: [
-          "s4": HarnessSessionLiveProgress(
-            sessionId: "s4", phase: .runningTool,
-            tool: HarnessLiveToolDetail(verb: "Bash", summary: "swift test"), turnStartedAt: t2),
-          "s5": HarnessSessionLiveProgress(
-            sessionId: "s5", phase: .connecting, tool: nil, turnStartedAt: t1),
-        ],
-        displayedThoughtExcerpt: nil))
-    XCTAssertEqual(withBg.backgroundWorkingSessions.map(\.id), ["s4", "s5"])
-    XCTAssertEqual(withBg.startedAt, t1, "裏稼働帯の startedAt は裏稼働群の最小 turnStartedAt")
-    XCTAssertEqual(
-      withBg.mode, .backgroundWorking(sessions: withBg.backgroundWorkingSessions, startedAt: t1))
-  }
-
-  private func verifyInquiryOnlyHasNoBackgroundWork(
-    parent: HarnessStreamSessionSummary,
-    doneChild: HarnessStreamSessionSummary,
-    permInquiry: HarnessInquiry,
-    t1: Date
-  ) {
-    let questionInquiry = HarnessInquiry(
-      id: "inq-q", sessionId: "s2",
-      kind: .question(questions: [
-        HarnessUserQuestion(question: "確認", header: "h", options: [], multiSelect: false)
-      ]))
-    struct InquiryOnlyCase {
-      let label: String
-      let summary: HarnessStreamSessionSummary
-      let inquiry: HarnessInquiry
-    }
-    let cases: [InquiryOnlyCase] = [
-      .init(
-        label: "permission",
-        summary: makeSummary(id: "s2", seq: 2, parentId: "s1", role: "w", state: .permission),
-        inquiry: permInquiry),
-      .init(
-        label: "permission-working",
-        summary: makeSummary(id: "s2", seq: 2, parentId: "s1", role: "w", state: .working),
-        inquiry: permInquiry),
-      .init(
-        label: "question",
-        summary: makeSummary(id: "s2", seq: 2, parentId: "s1", role: "w", state: .waitingUser),
-        inquiry: questionInquiry),
-    ]
-    for item in cases {
-      let result = HarnessStreamLiveActivity.derive(
+    for (label, inquiry) in [("permission", permInquiry), ("question", questionInquiry)] {
+      let withBg = HarnessStreamLiveActivity.derive(
         .init(
           isLive: true, activeDisplayedSessionId: "s1",
-          sessions: [parent, item.summary, doneChild],
-          inquiries: [item.inquiry], displayedWaits: [.child("s2")],
+          sessions: [s1, s2Perm, s3Done, s4Working, s5Connecting],
+          inquiries: [inquiry], displayedWaits: [.child("s2")],
           liveProgressById: [
             "s1": HarnessSessionLiveProgress(
               sessionId: "s1", phase: .waitingChild, tool: nil, turnStartedAt: t1),
-            "s2": HarnessSessionLiveProgress(
-              sessionId: "s2", phase: .idle, tool: nil, turnStartedAt: nil),
+            "s4": HarnessSessionLiveProgress(
+              sessionId: "s4", phase: .runningTool,
+              tool: HarnessLiveToolDetail(verb: "Bash", summary: "swift test"), turnStartedAt: t2),
+            "s5": HarnessSessionLiveProgress(
+              sessionId: "s5", phase: .connecting, tool: nil, turnStartedAt: t1),
           ],
           displayedThoughtExcerpt: nil))
-      XCTAssertEqual(result.mode, .hidden, "\(item.label): 問い合わせ対象のみなら裏稼働なし")
-      XCTAssertTrue(result.backgroundWorkingSessions.isEmpty, "\(item.label): 裏稼働セッションなし")
+      XCTAssertEqual(withBg.mode, .hidden, "\(label): 確認待ち中は裏稼働セッションがあっても進行中表示を出さない")
+      XCTAssertFalse(withBg.showsInline)
+      XCTAssertFalse(withBg.isBackgroundWorking)
       XCTAssertEqual(
-        result.displayedPhase, .waitingChild, "\(item.label): displayedPhase は独立導出")
+        withBg.displayedPhase, .waitingChild, "\(label): displayedPhase は独立導出")
     }
   }
 
@@ -157,26 +114,45 @@ extension HarnessLiveStateTests {
   }
 
   private func verifyNonWorkingBackgroundAndIdleHidden() {
+    let t1 = Date(timeIntervalSince1970: 100)
     let t2 = Date(timeIntervalSince1970: 200)
+    let t3 = Date(timeIntervalSince1970: 300)
     let s1Idle = makeSummary(id: "s1", seq: 1, parentId: nil, state: .idle)
+    let s2WaitChild = makeSummary(
+      id: "s2", seq: 2, parentId: "s1", role: "lead", state: .waitingChild)
     let s3Done = makeSummary(id: "s3", seq: 3, parentId: "s1", role: "tester", state: .done)
     let s4Working = makeSummary(id: "s4", seq: 4, parentId: "s1", role: "coder", state: .working)
+    let s5Connecting = makeSummary(
+      id: "s5", seq: 5, parentId: "s1", role: "rev", state: .connecting)
+    let s6Recovering = makeSummary(
+      id: "s6", seq: 6, parentId: "s1", role: "retry", state: .waitingRecovery)
+    let s7WaitParent = makeSummary(
+      id: "s7", seq: 7, parentId: "s1", role: "sub", state: .waitingParent)
 
     let inspectingDone = HarnessStreamLiveActivity.derive(
       .init(
-        isLive: true, activeDisplayedSessionId: "s3", sessions: [s1Idle, s3Done, s4Working],
+        isLive: true, activeDisplayedSessionId: "s3",
+        sessions: [
+          s7WaitParent, s6Recovering, s5Connecting, s4Working, s3Done, s2WaitChild, s1Idle,
+        ],
         inquiries: [], displayedWaits: [],
         liveProgressById: [
           "s3": HarnessSessionLiveProgress(
             sessionId: "s3", phase: .completed, tool: nil, turnStartedAt: nil),
           "s4": HarnessSessionLiveProgress(
             sessionId: "s4", phase: .streaming, tool: nil, turnStartedAt: t2),
+          "s5": HarnessSessionLiveProgress(
+            sessionId: "s5", phase: .connecting, tool: nil, turnStartedAt: t1),
+          "s6": HarnessSessionLiveProgress(
+            sessionId: "s6", phase: .waitingRecovery, tool: nil, turnStartedAt: t3),
         ],
         displayedThoughtExcerpt: nil))
     XCTAssertEqual(inspectingDone.displayedPhase, .completed)
     if case .backgroundWorking(let chips, let started) = inspectingDone.mode {
-      XCTAssertEqual(chips.map(\.id), ["s4"])
-      XCTAssertEqual(started, t2)
+      XCTAssertEqual(
+        chips.map(\.id), ["s4", "s5", "s6"],
+        "isActiveExecution の 3 状態のみ抽出し seq 昇順に並べる（waitingChild / waitingParent 等は除外）")
+      XCTAssertEqual(started, t1, "複数裏稼働セッションの最小 turnStartedAt を経過時刻起点にする")
     } else {
       XCTFail("非稼働子閲覧中でも他稼働があれば .backgroundWorking になる")
     }
@@ -194,9 +170,9 @@ extension HarnessLiveStateTests {
     XCTAssertEqual(idleAll.displayedPhase, .completed)
   }
 
-  /// `.waitingChild` 時は「全子孫の能動実行 ∪ `waits` 直下子（組保留の完了子を含む）」を重複排除し、
-  /// 稼働系 4 状態を `seq` 昇順 → 非稼働系を `seq` 昇順に整列する。
-  func testLiveActivityWaitingChildrenCollectsDescendantsAndSortsWorkingFirst() {
+  /// `.waitingChild` 時は「全子孫の能動実行 ∪ `waits` 直下子のうち稼働系 5 状態」を重複排除し、
+  /// `seq` 昇順に整列する（組保留の完了子や非稼働の待ち・失敗子は稼働一覧へ含めない）。
+  func testLiveActivityWaitingChildrenCollectsWorkingDescendantsAndActiveWaitsOnly() {
     let tParent = Date(timeIntervalSince1970: 500)
     let s1 = makeSummary(id: "s1", seq: 1, parentId: nil, state: .waitingChild)
     let s2DoneHeld = makeSummary(id: "s2", seq: 2, parentId: "s1", role: "a", state: .done)
@@ -205,13 +181,23 @@ extension HarnessLiveStateTests {
     let s4GrandWorking = makeSummary(
       id: "s4", seq: 4, parentId: "s3", role: "c", state: .working)
     let s5Working = makeSummary(id: "s5", seq: 5, parentId: "s1", role: "d", state: .working)
-    let s6UnrelatedDone = makeSummary(id: "s6", seq: 6, parentId: "s1", role: "e", state: .done)
+    let s6WaitingParent = makeSummary(
+      id: "s6", seq: 6, parentId: "s1", role: "e", state: .waitingParent)
+    let s7Permission = makeSummary(id: "s7", seq: 7, parentId: "s1", role: "f", state: .permission)
+    let s8Failed = makeSummary(id: "s8", seq: 8, parentId: "s1", role: "g", state: .failed)
+    let s9UnrelatedDone = makeSummary(id: "s9", seq: 9, parentId: "s1", role: "h", state: .done)
 
     let activity = HarnessStreamLiveActivity.derive(
       .init(
         isLive: true, activeDisplayedSessionId: "s1",
-        sessions: [s6UnrelatedDone, s5Working, s4GrandWorking, s3WaitingChild, s2DoneHeld, s1],
-        inquiries: [], displayedWaits: [.child("s2"), .child("s3"), .child("s5")],
+        sessions: [
+          s9UnrelatedDone, s8Failed, s7Permission, s6WaitingParent, s5Working, s4GrandWorking,
+          s3WaitingChild, s2DoneHeld, s1,
+        ],
+        inquiries: [],
+        displayedWaits: [
+          .child("s2"), .child("s3"), .child("s5"), .child("s6"), .child("s7"), .child("s8"),
+        ],
         liveProgressById: [
           "s1": HarnessSessionLiveProgress(
             sessionId: "s1", phase: .waitingChild, tool: nil, turnStartedAt: tParent),
@@ -225,24 +211,58 @@ extension HarnessLiveStateTests {
       return XCTFail("waitingChild 時は .waitingChildren になる")
     }
     XCTAssertEqual(startedAt, tParent)
-    // 稼働系（s3: waitingChild, s4: working 孫, s5: working）が seq 昇順、非稼働系（s2: 組保留 done）が末尾。s6 は対象外。
-    XCTAssertEqual(children.map(\.id), ["s3", "s4", "s5", "s2"])
-    XCTAssertEqual(
-      children[1].tool, HarnessLiveToolDetail(verb: "Read", summary: "A.swift"))
+    // 稼働系（s3: waitingChild, s4: working 孫, s5: working, s6: waitingParent）のみ seq 昇順。
+    // 組保留の完了子 s2・非稼働 waits（s7: permission, s8: failed）・無関係 s9 は除外。
+    XCTAssertEqual(children.map(\.id), ["s3", "s4", "s5", "s6"])
   }
 
-  /// 全 10 状態のセッションに対して、ツールバーの `workingSessionIds`（稼働系 4 状態のみ `seq` 昇順）・
-  /// ログ行のセッションドット（`agentStarted` の状態分類）・プレビューの進捗導出が一致することを守る。
-  func testStreamModelWorkingSessionIdsAndLogDotsMatchFourWorkingStates() {
+  /// 閲覧中セッションの `liveProgress` が非能動の瞬間でも、`backgroundWorking` へ自分自身を含めないことを守る。
+  func testLiveActivityBackgroundWorkingExcludesActiveDisplayedSession() {
+    let t1 = Date(timeIntervalSince1970: 100)
+    let s1Working = makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)
+    let s2Working = makeSummary(id: "s2", seq: 2, parentId: "s1", role: "worker", state: .working)
+
+    let onlySelf = HarnessStreamLiveActivity.derive(
+      .init(
+        isLive: true, activeDisplayedSessionId: "s1", sessions: [s1Working], inquiries: [],
+        displayedWaits: [],
+        liveProgressById: [
+          "s1": HarnessSessionLiveProgress(
+            sessionId: "s1", phase: .idle, tool: nil, turnStartedAt: t1)
+        ],
+        displayedThoughtExcerpt: nil))
+    XCTAssertEqual(onlySelf.mode, .hidden, "自分自身を別セッション裏稼働として出さない")
+
+    let withOther = HarnessStreamLiveActivity.derive(
+      .init(
+        isLive: true, activeDisplayedSessionId: "s1", sessions: [s1Working, s2Working],
+        inquiries: [], displayedWaits: [],
+        liveProgressById: [
+          "s1": HarnessSessionLiveProgress(
+            sessionId: "s1", phase: .idle, tool: nil, turnStartedAt: t1),
+          "s2": HarnessSessionLiveProgress(
+            sessionId: "s2", phase: .streaming, tool: nil, turnStartedAt: t1),
+        ],
+        displayedThoughtExcerpt: nil))
+    guard case .backgroundWorking(let sessions, _) = withOther.mode else {
+      return XCTFail("他の稼働セッションだけ裏稼働へ出す")
+    }
+    XCTAssertEqual(sessions.map(\.id), ["s2"], "表示中セッション自身 s1 を裏稼働一覧から除外する")
+  }
+
+  /// 全 11 状態のセッションに対して、ツールバーの `workingSessionIds`（稼働系 5 状態のみ `seq` 昇順）・
+  /// 委譲ステップの静かな確定ドット（動的子状態へ依存しない）・プレビューの進捗導出が一致することを守る。
+  func testStreamModelWorkingSessionIdsAndStaticDelegateDotsCoverAllElevenStates() {
     let sessions: [HarnessStreamSessionSummary] = [
-      makeSummary(id: "s10", seq: 10, parentId: "s1", state: .idle),
-      makeSummary(id: "s9", seq: 9, parentId: "s1", state: .failed),
-      makeSummary(id: "s8", seq: 8, parentId: "s1", state: .cancelled),
-      makeSummary(id: "s7", seq: 7, parentId: "s1", state: .done),
-      makeSummary(id: "s6", seq: 6, parentId: "s1", state: .waitingUser),
-      makeSummary(id: "s5", seq: 5, parentId: "s1", state: .permission),
+      makeSummary(id: "s11", seq: 11, parentId: "s1", state: .idle),
+      makeSummary(id: "s10", seq: 10, parentId: "s1", state: .failed),
+      makeSummary(id: "s9", seq: 9, parentId: "s1", state: .cancelled),
+      makeSummary(id: "s8", seq: 8, parentId: "s1", state: .done),
+      makeSummary(id: "s7", seq: 7, parentId: "s1", state: .waitingUser),
+      makeSummary(id: "s6", seq: 6, parentId: "s1", state: .permission),
+      makeSummary(id: "s5", seq: 5, parentId: "s1", state: .waitingRecovery),
       makeSummary(id: "s4", seq: 4, parentId: "s1", state: .waitingParent),
-      makeSummary(id: "s3", seq: 3, parentId: "s1", state: .connecting, isConnected: false),
+      makeSummary(id: "s3", seq: 3, parentId: "s1", state: .connecting),
       makeSummary(id: "s2", seq: 2, parentId: "s1", state: .working),
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .waitingChild),
     ]
@@ -259,12 +279,12 @@ extension HarnessLiveStateTests {
       ],
       pendingBySession: ["s2": [.thought(text: "\nプレビュー思考\n2行目")]])
 
-    XCTAssertEqual(model.workingSessionIds, ["s1", "s2", "s3", "s4"])
-    let logDots = model.displayedItems.standaloneLogs.map(\.dot)
+    XCTAssertEqual(model.workingSessionIds, ["s1", "s2", "s3", "s4", "s5"])
+    let stepDots = model.displayedItems.workGroups.first?.steps.map(\.log.dot) ?? []
     XCTAssertEqual(
-      logDots,
-      [.working, .working, .working, .waiting, .waiting, .done, .warning, .failure, .idle],
-      "ログ行セッションドットが稼働 4 状態・入力待ち 2 状態・完了・中断（警告）・失敗・休止と一致する")
+      stepDots,
+      Array(repeating: .done, count: 10),
+      "委譲ステップは動的な子セッション状態へ依存せず静かな確定ドット（.done）で揃う")
 
     // プレビューは pending から思考フェーズと抜粋を導出する。
     model.inspectSession("s2")
@@ -280,12 +300,10 @@ extension HarnessLiveStateTests {
     seq: Int,
     parentId: String?,
     role: String? = nil,
-    state: HarnessSessionState,
-    isConnected: Bool = true
+    state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: seq, kind: .claude, parentId: parentId, role: role,
-      roleSource: role == nil ? nil : .user, model: "claude-opus-4-6", state: state,
-      isConnected: isConnected)
+      roleSource: role == nil ? nil : .user, model: "claude-opus-4-6", state: state)
   }
 }

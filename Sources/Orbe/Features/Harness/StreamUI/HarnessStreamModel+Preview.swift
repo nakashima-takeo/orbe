@@ -2,6 +2,36 @@ import Foundation
 
 /// 見本系（ギャラリー・フロー・プレビュー）が使う、ハブを持たない静止ストリーム画面の組み立て。
 extension HarnessStreamModel {
+  struct PreviewSource {
+    let screenMode: HarnessStreamScreenMode
+    let cwd: String
+    let sessions: [HarnessStreamSessionSummary]
+    let entriesBySession: [String: [HarnessEntry]]
+    let pendingBySession: [String: [HarnessPendingEntry]]
+    let activeGroupsByParent: [String: [HarnessGroupTracker.GroupSnapshot]]
+    let inquiries: [HarnessInquiry]
+    let waitsBySession: [String: [HarnessWait]]
+    var isLiveOverride: Bool?
+    var hasRunningTurn = false
+    var isModelSwitching = false
+    var approvalPolicy: HarnessApprovalPolicy = .auto
+    var isApprovalPolicySwitching = false
+    var hasUnappliedStrictApprovalDowngrade = false
+    var queuedHumanInputs: [String] = []
+    /// 固定時刻。非 `nil` のとき経過秒・光沢シマー・生成中キャレットを時間変化させず静止描画する。
+    var previewNow: Date?
+    /// プレビューセッションのターン開始時刻（経過秒の決定論的描画用）。
+    var previewTurnStartedAt: Date?
+    var contextUsageBySession: [String: HarnessContextUsage] = [:]
+    var workingLocation: HarnessWorkingLocation?
+    var draftPresentation: HarnessDraftPresentation?
+    var isFreshConnecting = false
+    var isFreshFailure = false
+    var pendingFirstInput: String?
+    var connectingStartedAt: Date?
+    var rootExhaustedStop: HarnessFallbackExhaustedDetail?
+  }
+
   static func preview(
     screenMode: HarnessStreamScreenMode,
     cwd: String = "/Users/demo/orbe",

@@ -47,7 +47,7 @@ struct HarnessTabScreenView: View {
       )
       .zIndex(2)
       if model.isDraft {
-        HarnessDraftFooterControlsView(model: model)
+        HarnessDraftAdapterNoticeView(model: model)
         Spacer(minLength: Theme.Layout.harnessDraftMinVerticalPad)
         Color.clear.frame(maxHeight: Theme.Layout.harnessDraftVisualBalanceOffset)
       }
@@ -93,7 +93,7 @@ struct HarnessTabScreenView: View {
         model.inspectSession(target)
       }
     }
-    HarnessSessionStreamView(data: model.makeSessionStreamData())
+    HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .overlay(alignment: .trailing) {
         HarnessTurnSpineOverlayView(

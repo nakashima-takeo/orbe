@@ -7,12 +7,12 @@ import XCTest
 
 /// 入力欄（`HarnessComposerModel` と `HarnessStreamModel+Interaction`）の `cwd` 別入力履歴、
 /// `/` スラッシュ補完（`/model` 同期即表示・実カタログ信頼フィルタ・確定分離・`Esc` 再非表示・
-/// 世代逆転防止・引数なし `/model` パレット一本化）、および会話中断（誤爆保護・`Esc` 2 回連打タイムアウト・
-/// 非選択 `⌃C`・明示停止ボタン条件・未配信 `shown` の空欄限定自動復元）を守る。
+/// 世代逆転防止・引数なし `/model` パレット一本化）、および会話中断（`Esc` 2 回連打タイムアウト・
+/// 確認待ち最小入力欄の `Esc` 無動作・非選択 `⌃C`・未配信 `shown` の空欄限定自動復元）を守る。
 ///
 /// 壊れると何が起きるか。複数行編集中に `↑` で下書きが消え、別リポジトリの履歴が混ざる。
 /// 未信頼リポジトリスキルが `/` 補完へ漏れるか遅着ロードで候補が先祖返りする。
-/// 確認ドック展開中・テキスト選択中・膠着中に会話が誤中断され、中断時に未配信入力が消失または上書きされる。
+/// テキスト選択中や確認待ち最小入力欄の `Esc` で会話が誤中断され、中断時に未配信入力が消失または上書きされる。
 @MainActor
 final class HarnessComposerAndInterruptTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -132,6 +132,14 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     pumpMain(
       until: { composer.slashCandidates.count == 4 }, timeout: Support.timeout,
       "信頼済みスキル 3 件＋/model が揃う")
+    // 確認待ち中は /model だけを補完候補から除外し、信頼済みスキルはそのまま維持する。
+    composer.sync(cwd: env.repoRoot.path, canCompose: true, canInterrupt: false, hasInquiries: true)
+    XCTAssertEqual(
+      Set(composer.slashCandidates.map(\.name)), ["shared", "repo-trusted", "user-only"],
+      "確認待ち中は /model を除外しつつ信頼済みスキル候補を維持する")
+    composer.sync(
+      cwd: env.repoRoot.path, canCompose: true, canInterrupt: false, hasInquiries: false)
+    XCTAssertEqual(composer.slashCandidates.first?.name, "model", "確認待ち解除で /model が先頭へ復帰する")
     let byName = Dictionary(uniqueKeysWithValues: composer.slashCandidates.map { ($0.name, $0) })
     XCTAssertEqual(byName["shared"]?.kind, .skill(source: .repository, overridesUser: true))
     XCTAssertEqual(byName["repo-trusted"]?.kind, .skill(source: .repository, overridesUser: false))

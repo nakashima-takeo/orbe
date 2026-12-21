@@ -23,9 +23,9 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
   }
 
-  /// `HarnessTurnNavigator.nextTarget` の全境界（0 ターン・メタ行上・起点上・ターン途中・
+  /// `HarnessTurnNavigator.nextTarget` の全境界（0 ターン・ターン前項目上・起点上・ターン途中・
   /// 連続打鍵クランプ・未描画フォールバック）を守る。
-  func testTurnNavigatorCoversZeroTurnsMetaHeaderAnchorMidTurnRapidClampAndUnrendered() {
+  func testTurnNavigatorCoversZeroTurnsPreTurnItemAnchorMidTurnRapidClampAndUnrendered() {
     XCTAssertNil(
       HarnessTurnNavigator.nextTarget(
         direction: .previous, turnAnchorIDs: [], topVisibleItem: nil, lastJumpedIndex: nil))
@@ -35,15 +35,16 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
 
     let anchors = ["t0", "t1", "t2"]
 
-    // メタ行上（turnIndex == nil）は前後とも先頭ターン 0 へ着地。
-    let metaTop = HarnessTurnNavigator.VisibleItem(turnIndex: nil, isTurnAnchor: false)
+    // ターン前項目上（turnIndex == nil）は前後とも先頭ターン 0 へ着地。
+    let preTurnTop = HarnessTurnNavigator.VisibleItem(turnIndex: nil, isTurnAnchor: false)
     XCTAssertEqual(
       HarnessTurnNavigator.nextTarget(
-        direction: .previous, turnAnchorIDs: anchors, topVisibleItem: metaTop, lastJumpedIndex: nil
+        direction: .previous, turnAnchorIDs: anchors, topVisibleItem: preTurnTop,
+        lastJumpedIndex: nil
       ), .init(index: 0, id: "t0"))
     XCTAssertEqual(
       HarnessTurnNavigator.nextTarget(
-        direction: .next, turnAnchorIDs: anchors, topVisibleItem: metaTop, lastJumpedIndex: nil),
+        direction: .next, turnAnchorIDs: anchors, topVisibleItem: preTurnTop, lastJumpedIndex: nil),
       .init(index: 0, id: "t0"))
 
     // ターン起点上（isTurnAnchor == true）は前後 ±1 と端クランプ。
@@ -130,7 +131,7 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       "セッション切替後も親 s1 の可視追跡状態が独立保持される")
   }
 
-  /// 個別ログ開閉上書きと `⌃O` 全一括切替・子/孫 3 段パンくず（休止表示・消滅時親復帰）・
+  /// 個別ログ開閉上書きと `⌃O` 全一括切替・子/孫 3 段パンくず（消滅時親復帰）・
   /// 背面タブ事前保留 Attention トークンの初期化時消費を守る。
   func testLogExpandOverridesToggleExpandAllBreadcrumbsAndPendingFocusInquiryConsumption() throws {
     let model = makeMultiSessionTurnModel()
@@ -153,15 +154,21 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     panelModel.toggleExpandAllLogs()
     XCTAssertFalse(panelModel.expandAllLogs, "状態パネル表示中は ⌃O で展開状態を変えない")
 
-    // パンくず: 親は空、子は 2 段、孫は 3 段（休止中表示付き）、未知 ID 無視、消滅時は親復帰。
+    // パンくず: 親は空、子は 2 段、孫は 3 段（先頭はメイン・子は役割名・末尾のみモデル対）、未知 ID 無視、消滅時は親復帰。
     XCTAssertTrue(model.breadcrumbs.isEmpty, "親 s1 閲覧時はパンくず非表示")
     model.inspectSession("s999")
     XCTAssertNil(model.inspectedSessionId, "未知セッション ID は無視する")
     model.inspectSession("s6")
     XCTAssertEqual(model.breadcrumbs.map(\.id), ["s1", "s2", "s6"])
     XCTAssertEqual(model.breadcrumbs.map(\.targetSessionId), [nil, "s2", "s6"])
+    XCTAssertEqual(
+      model.breadcrumbs.map(\.label),
+      [.key(.harnessBreadcrumbRootLabel), .raw("plan"), .raw("spec-check")])
     XCTAssertEqual(model.breadcrumbs.map(\.isCurrent), [false, false, true])
-    XCTAssertEqual(model.breadcrumbs.last?.isSuspended, true, "切断済みの孫は休止表示になる")
+    XCTAssertEqual(
+      model.breadcrumbs.map(\.modelPair),
+      [nil, nil, .modelPair(kind: .agy, model: "gemini-3-pro")],
+      "モデル対は現在ノードのみに添える")
 
     // 閲覧中セッション s6 が消滅した .sessionsChanged で親 s1 へ復帰し、進行中出力・カーソル・スクロール要求も更新する。
     model.previewSource = HarnessStreamModel.PreviewSource(
@@ -187,34 +194,6 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     }
 
     try verifyPendingFocusInquiryConsumedOnModelInit()
-  }
-
-  /// パンくずの祖先ノードも閲覧中ノードと同じ休止定義で `isSuspended` を持ち、休止中の親・中間親だけが
-  /// 休止になり、作業中・接続中の祖先は休止にならない。
-  func testBreadcrumbAncestorsKeepSuspendedAxis() {
-    func session(
-      _ id: String, seq: Int, parentId: String?, state: HarnessSessionState, isConnected: Bool
-    ) -> HarnessStreamSessionSummary {
-      HarnessStreamSessionSummary(
-        id: id, seq: seq, kind: .claude, parentId: parentId, role: nil, roleSource: nil,
-        model: nil, state: state, isConnected: isConnected)
-    }
-    let model = HarnessStreamModel.preview(
-      screenMode: .stream(banner: nil),
-      sessions: [
-        session("s1", seq: 1, parentId: nil, state: .idle, isConnected: false),
-        session("s2", seq: 2, parentId: "s1", state: .working, isConnected: true),
-        session("s3", seq: 3, parentId: "s2", state: .idle, isConnected: false),
-        session("s4", seq: 4, parentId: "s3", state: .connecting, isConnected: false),
-        session("s5", seq: 5, parentId: "s4", state: .working, isConnected: true),
-      ]
-    )
-    model.inspectSession("s5")
-    XCTAssertEqual(model.breadcrumbs.map(\.id), ["s1", "s2", "s3", "s4", "s5"])
-    XCTAssertEqual(model.breadcrumbs.map(\.isCurrent), [false, false, false, false, true])
-    XCTAssertEqual(
-      model.breadcrumbs.map(\.isSuspended), [true, false, true, false, false],
-      "休止中の親・中間親だけが休止になり、作業中・接続中の祖先と閲覧中ノードは休止にならない")
   }
 
   /// `HarnessStreamKeyAction` は `keyEquivalent`（`⌘⌥↑↓`）と `localKeyDown`（`⌥↑↓`・`⌃O`）を排他分離し、
@@ -298,13 +277,13 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     let sessions = [
       HarnessStreamSessionSummary(
         id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
-        model: "claude-opus-4-6", state: .working, isConnected: true),
+        model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
         id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "plan", roleSource: .repository,
-        model: "gpt-5.4-codex", state: .working, isConnected: true),
+        model: "gpt-5.4-codex", state: .working),
       HarnessStreamSessionSummary(
         id: "s6", seq: 3, kind: .agy, parentId: "s2", role: "spec-check", roleSource: .user,
-        model: "gemini-3-pro", state: .done, isConnected: false),
+        model: "gemini-3-pro", state: .done),
     ]
     let rootEntries: [HarnessEntry] = [
       .delivered(items: [HarnessDeliveredItem(kind: .fromParent, summary: "非起点", shown: "x")]),
@@ -326,27 +305,5 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       sessions: sessions,
       entriesBySession: ["s1": rootEntries, "s2": childEntries, "s6": childEntries]
     )
-  }
-
-  /// パンくずは 4 ノード以上のときだけ途中の祖先を畳め、先頭・直前の親・現在ノードを残す形と、直前の親も畳む形を持つ。
-  func testBreadcrumbCollapseKeepsHeadParentAndCurrent() throws {
-    func crumbs(_ count: Int) -> [HarnessBreadcrumbCrumb] {
-      (1...count).map { seq in
-        HarnessBreadcrumbCrumb(
-          id: "s\(seq)", targetSessionId: seq == 1 ? nil : "s\(seq)", label: .raw("s\(seq)"),
-          modelPair: nil, state: .idle, isSuspended: false, isCurrent: seq == count)
-      }
-    }
-    XCTAssertNil(HarnessBreadcrumbBar.collapse(crumbs(3), keepsParent: true), "3 ノードは畳まない")
-
-    let withParent = try XCTUnwrap(HarnessBreadcrumbBar.collapse(crumbs(5), keepsParent: true))
-    XCTAssertEqual(withParent.head.id, "s1")
-    XCTAssertEqual(withParent.hidden.map(\.id), ["s2", "s3"])
-    XCTAssertEqual(withParent.tail.map(\.id), ["s4", "s5"])
-    XCTAssertEqual(withParent.tail.last?.isCurrent, true)
-
-    let headOnly = try XCTUnwrap(HarnessBreadcrumbBar.collapse(crumbs(5), keepsParent: false))
-    XCTAssertEqual(headOnly.hidden.map(\.id), ["s2", "s3", "s4"])
-    XCTAssertEqual(headOnly.tail.map(\.id), ["s5"])
   }
 }

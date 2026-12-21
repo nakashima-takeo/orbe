@@ -1,6 +1,6 @@
 import Foundation
 
-/// 確定履歴（25 種）および進行中エントリ（3 種）をストリーム表示アイテムへ変換し、連続する作業ステップを作業グループへ畳む純関数群。
+/// 確定履歴（25 種）および進行中回答をストリーム表示アイテムへ変換し、連続する作業ステップを作業グループへ畳む純関数群。
 enum HarnessStreamEntryMapper {
   static let maxBodyBlocks = 16
   static let maxBodyTextBytes = 64 * 1024
@@ -11,8 +11,6 @@ enum HarnessStreamEntryMapper {
     let isRootSession: Bool
     let sessionsById: [String: HarnessStreamSessionSummary]
     let activeGroups: [HarnessGroupTracker.GroupSnapshot]
-    let activeInquiries: [HarnessInquiry]
-    let sessionWaits: [HarnessWait]
     let markdownBlocks: (String) -> [HarnessMarkdownBlock]
     let diffResult: (String?, String) -> HarnessDiffResult
     var sessionKind: HarnessAgentKind?
@@ -25,15 +23,10 @@ enum HarnessStreamEntryMapper {
   struct CommittedProjection {
     let items: [HarnessStreamItem]
     let turnAnchorIDs: [String]
-    /// `applyToolContents` 適用後の正規化確定配列の件数（次に確定するエントリの位置）。
-    let nextEntryIndex: Int
-    /// 確定末尾でまだ閉じていない作業区間（後続の進行中作業ステップと 1 グループへ合流させる）。
-    let trailingOpenWorkRun: OpenWorkRun?
     /// ターンごとの確定メタ（`turnAnchorIDs` と同数・同順）。
     let turnRecords: [CommittedTurnRecord]
 
-    static let empty = CommittedProjection(
-      items: [], turnAnchorIDs: [], nextEntryIndex: 0, trailingOpenWorkRun: nil, turnRecords: [])
+    static let empty = CommittedProjection(items: [], turnAnchorIDs: [], turnRecords: [])
 
     /// 進行中由来のアイテムへ付ける所属ターン番号（確定末尾の最終ターン）。
     var lastTurnIndex: Int? { turnAnchorIDs.isEmpty ? nil : turnAnchorIDs.count - 1 }
@@ -55,11 +48,20 @@ enum HarnessStreamEntryMapper {
     }
   }
 
-  /// 確定エントリ 1 件の写像結果。作業ステップ・表示片（空ならアイテムを出さない境界）・透過（境界にしない非表示）。
-  enum CommittedMapping {
+  /// 要素単位の写像結果（作業サマリへ集約するステップ、または構造行として露出する表示片）。
+  enum MappedElement {
     case workStep(RawWorkStep)
-    case pieces([MappedPiece])
+    case piece(MappedPiece)
+  }
+
+  /// 確定エントリ 1 件の写像結果。要素列（空ならアイテムを出さない区間境界）または透過（分断しない非表示）。
+  enum CommittedMapping {
+    case elements([MappedElement])
     case transparent
+
+    static func workStep(_ step: RawWorkStep) -> Self { .elements([.workStep(step)]) }
+    static func pieces(_ pieces: [MappedPiece]) -> Self { .elements(pieces.map { .piece($0) }) }
+    static let boundary: Self = .elements([])
   }
 
   @MainActor
@@ -76,19 +78,36 @@ enum HarnessStreamEntryMapper {
     for (entryIndex, entry) in entries.enumerated() {
       turns.observe(entry: entry)
       switch mapEntry(entry, at: entryIndex, scan: scan, context: context) {
-      case .workStep(let step):
-        var run = openRun ?? OpenWorkRun(startEntryIndex: entryIndex)
-        run.append(step)
-        openRun = run
       case .transparent:
         continue
-      case .pieces(let pieces):
-        if let run = openRun {
-          builder.append(run.closedPieces())
-          openRun = nil
+      case .elements(let elements):
+        if elements.isEmpty {
+          if let run = openRun {
+            builder.append(run.closedPieces())
+            openRun = nil
+          }
+          continue
         }
-        builder.append(pieces)
-        turns.observe(pieces: pieces)
+        for element in elements {
+          switch element {
+          case .workStep(let step):
+            var run =
+              openRun
+              ?? OpenWorkRun(
+                startEntryIndex: entryIndex,
+                startSubIndex: step.startSubIndex
+              )
+            run.append(step)
+            openRun = run
+          case .piece(let piece):
+            if let run = openRun {
+              builder.append(run.closedPieces())
+              openRun = nil
+            }
+            builder.append([piece])
+            turns.observe(pieces: [piece])
+          }
+        }
       }
     }
     if let run = openRun {
@@ -97,8 +116,6 @@ enum HarnessStreamEntryMapper {
     return CommittedProjection(
       items: builder.items,
       turnAnchorIDs: builder.turnAnchorIDs,
-      nextEntryIndex: entries.count,
-      trailingOpenWorkRun: openRun,
       turnRecords: turns.records
     )
   }
@@ -113,46 +130,61 @@ enum HarnessStreamEntryMapper {
     let baseId = "c-\(index)"
     switch entry {
     case .tool(let tool):
-      return .workStep(toolStep(tool, logId: baseId, isPending: false, context: context))
+      return .workStep(toolStep(tool, logId: baseId, context: context))
     case .toolContent(let toolId, let title, let content):
       return .workStep(
         orphanToolContentStep(
           toolId: toolId, title: title, content: content, at: index, context: context))
     case .thought(let text):
-      return .workStep(thoughtStep(text: text, logId: baseId, isPending: false))
+      return .workStep(thoughtStep(text: text, logId: baseId))
     case .skillAccepted(let skill, let args):
       return .workStep(skillStep(skill: skill, args: args, at: index))
     case .autoApproved(let title):
       return .workStep(autoApprovedStep(title: title, at: index))
+    case .agentStarted(let info):
+      let cursor = EntryCursor(id: baseId, index: index, scan: scan)
+      return .workStep(agentStartedStep(info: info, cursor: cursor, context: context))
+    case .agentResumed(let child, let kind, let group):
+      let cursor = EntryCursor(id: baseId, index: index, scan: scan)
+      return .workStep(
+        agentResumedStep(
+          child: child, childKind: kind, group: group, cursor: cursor, context: context))
+    case .askParentAccepted(let question):
+      return .workStep(askParentStep(question: question, at: index))
+    case .askUserAccepted(let questionId, let questions):
+      return .workStep(askUserStep(questionId: questionId, questions: questions, at: index))
+    case .userAnswered(let questionId, let answers):
+      return .workStep(userAnsweredStep(questionId: questionId, answers: answers, at: index))
+    case .groupHeld(let group, let waitingFor):
+      return .workStep(groupHeldStep(group: group, waitingFor: waitingFor, at: index))
+    case .groupDelivered(let group, let children):
+      return .workStep(
+        groupDeliveredStep(group: group, children: children, at: index, context: context))
     case .connected(let info)
-    where index == scan.firstConnectedIndex && !info.resumed && info.excludedMCPServers.isEmpty:
+    where info.excludedMCPServers.isEmpty
+      && ((index == scan.firstConnectedIndex && !info.resumed)
+        || (!context.isRootSession && info.resumed)):
       return .transparent
     case .undelivered(let items) where items.isEmpty:
       return .transparent
+    case .released:
+      return .transparent
     case .delivered(let items):
-      return .pieces(
+      guard !items.isEmpty else { return .transparent }
+      return .elements(
         items.enumerated().map { subIndex, item in
-          mapDeliveredItem(
-            id: "\(baseId)-\(subIndex)", item: item, scan: scan, context: context)
+          mapDeliveredElement(
+            entryIndex: index, subIndex: subIndex, item: item, context: context)
         })
     case .message(let text):
       let blocks = context.markdownBlocks(text)
       return .pieces([
         MappedPiece(id: baseId, isTurnAnchor: false, kind: .assistantMessage(blocks: blocks))
       ])
-    case .agentStarted(let info):
-      let cursor = EntryCursor(id: baseId, index: index, scan: scan)
-      return .pieces([.log(mapAgentStarted(info: info, cursor: cursor, context: context))])
-    case .agentResumed(let child, let kind, let group):
-      let cursor = EntryCursor(id: baseId, index: index, scan: scan)
-      return .pieces([
-        .log(
-          mapAgentResumed(
-            child: child, childKind: kind, group: group, cursor: cursor, context: context))
-      ])
-    case .askParentAccepted, .askUserAccepted, .userAnswered, .toolRejected, .groupHeld,
-      .groupDelivered, .model, .approvalPolicy, .parentHandoff, .fallbackExhausted, .deadlock,
-      .outcome, .cancelled, .connected, .released, .undelivered:
+    case .outcome(let outcome):
+      return mapOutcomeEntry(id: baseId, outcome: outcome)
+    case .toolRejected, .model, .approvalPolicy, .parentHandoff, .fallbackExhausted, .deadlock,
+      .cancelled, .connected, .undelivered:
       return .pieces(mapSystemLogEntry(entry, id: baseId, at: index, scan: scan, context: context))
     }
   }
@@ -165,27 +197,8 @@ enum HarnessStreamEntryMapper {
     context: Context
   ) -> [MappedPiece] {
     switch entry {
-    case .askParentAccepted(let question):
-      let waiting = scan.latestAskParentIndex == index && context.sessionWaits.contains(.parent)
-      return [.log(mapAskParentAccepted(id: id, question: question, isWaiting: waiting))]
-    case .askUserAccepted(let questionId, let questions):
-      let waiting =
-        context.activeInquiries.contains { $0.id == questionId }
-        || context.sessionWaits.contains(.user(questionId))
-      return [
-        .log(
-          mapAskUserAccepted(
-            id: id, questionId: questionId, questions: questions, isWaiting: waiting))
-      ]
-    case .userAnswered(let questionId, let answers):
-      return [.log(mapUserAnswered(id: id, questionId: questionId, answers: answers))]
     case .toolRejected(let tool, let error, let reason):
       return [.log(mapToolRejected(id: id, tool: tool, error: error, reason: reason))]
-    case .groupHeld(let group, let waitingFor):
-      let dot = groupHeldDot(group: group, at: index, scan: scan, context: context)
-      return [.log(mapGroupHeld(id: id, group: group, waitingFor: waitingFor, dot: dot))]
-    case .groupDelivered(let group, let children):
-      return [.log(mapGroupDelivered(id: id, group: group, children: children, context: context))]
     case .model(let modelEntry):
       return [.log(mapModel(id: id, entry: modelEntry))]
     case .approvalPolicy(let policyEntry):
@@ -205,36 +218,17 @@ enum HarnessStreamEntryMapper {
       ]
     case .deadlock(let waitingChildren):
       return [.log(mapDeadlock(id: id, waitingChildren: waitingChildren, context: context))]
-    case .outcome(let outcome):
-      return mapOutcome(id: id, outcome: outcome)
     case .cancelled(let cause, let waits):
       return [.log(mapCancelled(id: id, cause: cause, waits: waits))]
     case .connected(let info):
       return [.log(mapConnected(id: id, info: info))]
-    case .released(let exited):
-      return [.log(mapReleased(id: id, exited: exited))]
     case .undelivered(let items):
       return [.log(mapUndelivered(id: id, items: items))]
     case .delivered, .thought, .message, .tool, .toolContent, .skillAccepted, .autoApproved,
-      .agentStarted, .agentResumed:
+      .agentStarted, .agentResumed, .askParentAccepted, .askUserAccepted, .userAnswered,
+      .groupHeld, .groupDelivered, .outcome, .released:
       return []
     }
-  }
-
-  private static func groupHeldDot(
-    group: String,
-    at index: Int,
-    scan: ScanInfo,
-    context: Context
-  ) -> HarnessStreamLogItem.DotKind {
-    if scan.hasLaterGroupDelivery(group: group, after: index) { return .done }
-    if !scan.hasGroupDiscard(after: index),
-      scan.latestGroupHeldIndex[group] == index,
-      context.activeGroups.contains(where: { $0.name == group })
-    {
-      return .working
-    }
-    return .idle
   }
 }
 

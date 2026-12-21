@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 許可確認ドックからの「この会話は Allow all で続ける」昇格アクションにおける
+/// 許可確認ドックからの「以降すべて自動許可」昇格アクションにおける
 /// 350ms 誤クリック保護・切替中のクリック／重複昇格／単一関門キーボード一元抑止・
 /// 非同期失敗時の ID 錨（ライブ中別問い合わせ切替）＆ライブ照合エラー帰属・
 /// 選択肢 0 件／質問型／`.never` 会話での非昇格を守る。
@@ -56,8 +56,11 @@ extension HarnessInquiryDockTests {
     dock.submitPermissionFromClick(inquiryId: inquiry.id, optionId: "opt_reject")
     dock.handleDockKey(.digit(1), isRepeat: false)
     dock.handleDockKey(.confirm, isRepeat: false)
-    XCTAssertNil(dock.permissionDraft(for: inquiry.id).selectedButtonIndex)
-    XCTAssertEqual(hub.inquiries.count, 1, "切替中は単発許可・拒否が送信されない")
+    dock.handleDockEscape()
+    XCTAssertEqual(
+      dock.permissionDraft(for: inquiry.id).selectedButtonIndex, 0,
+      "切替中はキーボード選択移動も抑止され初期選択のまま変わらない")
+    XCTAssertEqual(hub.inquiries.count, 1, "切替中は単発許可・拒否・Esc 拒否が送信されない")
 
     // 3. ゲート解放で昇格完了し、重複昇格による余分な RPC や拒否履歴なしで一括解消される。
     try Data("go".utf8).write(to: URL(fileURLWithPath: releasePath))

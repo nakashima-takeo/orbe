@@ -7,6 +7,9 @@ final class HarnessSessionsPaletteModel {
   struct Row: Equatable {
     let summary: HarnessStreamSessionSummary
     let depth: Int
+    let isRoot: Bool
+    /// 会話内の非ルートセッション間で表示名が重複するときだけ添える識別用 ID。
+    let disambiguationId: String?
     let inquiryCount: Int
     let isCurrent: Bool
   }
@@ -66,8 +69,10 @@ final class HarnessSessionsPaletteModel {
   }
 
   func activate() {
-    guard let id = selection.value, rows.contains(where: { $0.summary.id == id }) else { return }
-    onSelectSession?(id == "s1" ? nil : id)
+    guard let id = selection.value, let row = rows.first(where: { $0.summary.id == id }) else {
+      return
+    }
+    onSelectSession?(row.isRoot ? nil : row.summary.id)
     onDismiss?()
   }
 
@@ -81,6 +86,7 @@ final class HarnessSessionsPaletteModel {
     let sorted = sessions.sorted { $0.seq < $1.seq }
     let validIds = Set(sorted.map(\.id))
     let inquiryCounts = Dictionary(grouping: inquiries, by: \.sessionId).mapValues(\.count)
+    let disambiguationIds = HarnessSessionPresentation.disambiguationIds(for: sorted)
     var childrenByParent: [String: [HarnessStreamSessionSummary]] = [:]
     for session in sorted {
       if let parentId = session.parentId, validIds.contains(parentId) {
@@ -97,6 +103,8 @@ final class HarnessSessionsPaletteModel {
         Row(
           summary: node,
           depth: min(depth, HarnessSession.maxNestingDepth),
+          isRoot: node.isRoot,
+          disambiguationId: disambiguationIds[node.id],
           inquiryCount: inquiryCounts[node.id] ?? 0,
           isCurrent: node.id == activeSessionId
         )
@@ -106,7 +114,7 @@ final class HarnessSessionsPaletteModel {
       }
     }
 
-    if let root = sorted.first(where: { $0.id == "s1" }) {
+    if let root = sorted.first(where: \.isRoot) {
       visit(root, depth: 0)
     }
     for node in sorted where node.parentId == nil && !visited.contains(node.id) {

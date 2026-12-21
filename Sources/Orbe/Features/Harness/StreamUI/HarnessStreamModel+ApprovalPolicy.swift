@@ -19,7 +19,7 @@ extension HarnessStreamModel {
   }
 
   func openApprovalPolicyPalette() {
-    guard canCompose else { return }
+    guard canCompose, !hasActiveInquiry else { return }
     actions.onOpenApprovalPolicyPalette()
   }
 
