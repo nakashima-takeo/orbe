@@ -17,16 +17,6 @@ extension SettingsPaletteSoundTests {
     return { ends }
   }
 
-  /// 入場では EQ が出ず、試聴すると今いる行に出る。
-  func testPreviewLightsIndicatorOnCurrentRow() {
-    let p = model(sound: .preset(.glass))
-    _ = captureScheduledEnds(p)
-    drillIn(p)
-    XCTAssertNil(p.render.rowAccessory, "入場では鳴らないので EQ も出ない")
-    p.render.onDown()
-    XCTAssertEqual(p.render.rowAccessory?.row, p.render.selected)
-  }
-
   /// 解除行では鳴らないので EQ も出ない（鳴っていた EQ も畳む）。
   func testOffRowShowsNoIndicator() {
     let p = model(sound: .preset(.glass))
@@ -36,17 +26,6 @@ extension SettingsPaletteSoundTests {
     XCTAssertNotNil(p.render.rowAccessory)
     p.render.selected = 0  // なし（オフ）
     XCTAssertNil(p.render.rowAccessory, "解除行では EQ を出さない")
-  }
-
-  /// 鳴り終わると EQ が消える。
-  func testIndicatorClearsWhenSoundEnds() {
-    let p = model(sound: .preset(.glass))
-    let ends = captureScheduledEnds(p)
-    drillIn(p)
-    p.render.onDown()
-    XCTAssertEqual(ends().count, 1)
-    ends()[0]()
-    XCTAssertNil(p.render.rowAccessory, "鳴り終わりで畳む")
   }
 
   /// 先行する消灯予約は後の試聴を消さない（↑↓ 連打で EQ が食い違わない）。

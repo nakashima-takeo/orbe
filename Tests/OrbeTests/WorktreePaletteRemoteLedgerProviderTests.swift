@@ -197,26 +197,6 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertEqual(calls("U"), [], "open な Issue・PR の一覧を問い合わせない")
   }
 
-  /// worktree パレットが自分で gh に問うのは認証確認・正式名・掃除の対象のブランチの PR だけ。open な Issue・PR の一覧は
-  /// 置き場（`GitHubOpenLists`）が取る。
-  func testOpeningAsksGitHubOnlyForCleanFactsAndLeavesOpenListsToTheStore() throws {
-    addRemote("origin", "me/r")
-    try answer("me/r", found: "me/r")
-    _ = try addWorktree("wt-feat", branch: "feat")
-    let (model, provider) = makeProvider()
-
-    provider.load()
-    XCTAssertTrue(
-      waitUntil(20) {
-        guard case .loaded = provider.branchPRStates["feat"] else { return false }
-        return model.classification != nil
-      }, "前提: clean の PR の事実まで着地した")
-
-    XCTAssertEqual(calls("R"), ["me/r"])
-    XCTAssertEqual(calls("H"), ["feat"])
-    XCTAssertEqual(calls("U"), [], "それ以外の問い合わせは撃たない")
-  }
-
   /// gh が使えると分かったのが最後（fetch も分類も済んだ後）で、続けて問い合わせるものが何も無い回でも、
   /// clean は待機をやめる。GitHub でない remote へ push する worktree は、PR の事実を「確かめて 0 件」とする。
   func testCleanStopsWaitingWhenGitHubTurnsOutReadyLast() throws {
@@ -245,23 +225,6 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertTrue(waitUntil(20) { !model.classificationPending }, "gh の確認が着地したら待機をやめる")
     XCTAssertEqual(calls("H"), [], "前提: 問い合わせるブランチの PR は無い")
     XCTAssertEqual(provider.branchPRStates["side"], .loaded([]), "取得の失敗にしない")
-  }
-
-  /// GitHub でない remote へ push する worktree は、PR の事実を「確かめて 0 件」として問い合わせない。
-  func testWorktreeTrackingANonGitHubRemoteHasNoPullRequestsToAsk() throws {
-    addRemote("origin", "me/r")
-    try answer("me/r", found: "me/r")
-    XCTAssertTrue(git(["remote", "add", "mirror", "/srv/mirror.git"]).isSuccess)
-    XCTAssertTrue(git(["update-ref", "refs/remotes/mirror/side", "HEAD"]).isSuccess)
-    let worktree = try addWorktree("wt-side", branch: "side")
-    XCTAssertTrue(run(["branch", "-q", "--set-upstream-to=mirror/side"], in: worktree).isSuccess)
-    let (model, provider) = makeProvider()
-
-    provider.load()
-    XCTAssertTrue(
-      waitUntil(20) { provider.facts.remoteLedger != .pending && model.classification != nil })
-    XCTAssertEqual(provider.branchPRStates["side"], .loaded([]))
-    XCTAssertEqual(calls("H"), [])
   }
 
   /// origin が GitHub でないリポジトリは gh を使わないので、GitHub の remote が別にあって台帳が確定

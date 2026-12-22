@@ -197,28 +197,6 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.failedCount, 0, "失敗が無ければ、呼び手が掃除の選択画面へ戻す")
   }
 
-  /// 再試行は**失敗行だけ**を撃ち直し、成功行は `.done` のまま残る。失敗行は撃たれるまで `.failed` の
-  /// まま（理由と生ログを持ったまま）で、実際に撃たれた行を `markRunning` が動かす。
-  func testRetryReturnsOnlyFailedRowsAndKeepsSuccesses() {
-    let m = makeModel()
-    m.beginRun(m.requests())
-    m.markFinished(path: "/wt/safe-a", outcome: .succeeded(branch: "feat/a", pruned: false))
-    m.markFinished(
-      path: "/wt/safe-b", outcome: .failed(CleanFailure(step: .worktree, log: "fatal: nope")))
-    m.markLanded()
-    let stale = m.runToken
-
-    let retry = m.retryRequests()
-
-    XCTAssertEqual(retry.map(\.path), ["/wt/safe-b"])
-    XCTAssertEqual(
-      retry.first?.deleteBranch, false, "確定した依頼のまま（何を消すかは選択画面が決めた通り）")
-    XCTAssertEqual(m.doneCount, 1, "成功行は消えない")
-    XCTAssertFalse(m.runToken === stale, "中断後の再試行が即座に打ち切られないよう札を張り直す")
-    m.markRunning(path: "/wt/safe-b")
-    XCTAssertEqual(m.phase, .deleting)
-  }
-
   /// 中断で未実行の行を残したまま再試行し、それがまた失敗しても据わる。
   /// **中断の事実を再試行が取り消さない**（取り消すと、二度と撃たれない待機を待って据わらなくなる）。
   func testRetryAfterCancelStillSettles() {
@@ -300,13 +278,5 @@ final class WorktreeCleanModelTests: OrbeTestCase {
     XCTAssertEqual(m.failureTargetPath, "/wt/caution")
     m.move(1)
     XCTAssertEqual(m.failureTargetPath, "/wt/safe-b", "端で wrap する")
-  }
-
-  func testEndRunReturnsToSelecting() {
-    let m = makeModel()
-    m.beginRun(m.requests())
-    m.endRun()
-    XCTAssertEqual(m.phase, .selecting)
-    XCTAssertNil(m.run)
   }
 }

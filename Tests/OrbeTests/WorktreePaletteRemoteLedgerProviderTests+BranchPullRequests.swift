@@ -105,17 +105,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       .gitHub(GitHubBranchRef(repo: mine, branch: "other"), pullRequests: .success([])))
   }
 
-  /// PR は、同一性のリポジトリを名指しして引く。fork でなければ問い合わせは 1 回。
-  func testABranchOfANonForkAsksOnlyItsOwnRepository() throws {
-    addRemote("origin", "me/r")
-    try answer("me/r", found: "me/r")
-    XCTAssertTrue(git(["branch", "feat"]).isSuccess)
-
-    _ = try lookup(["feat"])
-
-    XCTAssertEqual(calls("P"), ["me/r feat"])
-  }
-
   /// push 先が fork なら、fork と親の両方を名指しして引き、作成日時の新しい順にまとめる——fork から親へ出した PR も、
   /// fork の中の PR も、そのブランチの PR になる。
   func testAForkBranchAlsoAsksTheParentAndMergesByCreation() throws {

@@ -3,16 +3,16 @@ import XCTest
 
 @testable import Orbe
 
-/// Issue・PR のブランチを手元で見つけるまでの待ちと、PR の head と同じ名前のローカルブランチの扱い
-/// （`WorktreeBranchPlanner.plan(for:)`）。ブランチが手元に無い間は提示時の fetch の着地まで、PR の head と同名の
-/// ローカルブランチは同一性（push 先の remote の正式名＋名前）が分かるまで用意の仕方を決めない。
+/// Issue・PR の用意の仕方を決めるまでの待ちが、fetch・gh の確認・正式名の着地で解けること。ブランチが手元に無い間は
+/// 提示時の fetch の着地まで、PR の head と同名のローカルブランチは同一性（push 先の remote の正式名＋名前）が
+/// 分かるまで決めない。着地の前後それぞれの決め方は `WorktreeBranchPlanTests` が値で確かめる。
 ///
-/// 壊れると何が起きるか: 同僚の新しい PR から作業を始めると、fetch が着地する前に「見つからない」で決まる。Issue では
-/// push 済みの issue/<N> と分岐した同名のブランチを切る。gh の無い環境で、PR の head と同名の自分のブランチを
-/// 確かめないまま開く。origin の URL が改名前の名前だと、本体のリポジトリの Issue を扱えない。
+/// 壊れると何が起きるか: 同僚の新しい PR から作業を始めると、fetch が着地する前に「見つからない」で決まる。gh の無い
+/// 環境で、PR の head と同名の自分のブランチを確かめないまま開く。origin の URL が改名前の名前だと、本体のリポジトリの
+/// Issue を扱えない。
 extension WorktreePaletteRemoteLedgerProviderTests {
   /// `repository`（owner/name）の github.com の origin を、ローカルの bare リポジトリで立てる。
-  private func serveOrigin(_ repository: String, branches: [String] = []) throws
+  private func serveOrigin(_ repository: String, branches: [String]) throws
     -> LocalGitHubRemote
   {
     try LocalGitHubRemote(repository, branches: branches, in: root, scratch: dir.path)
@@ -70,44 +70,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       facts.branchPlanner.plan(for: subject),
       .open(.remoteBranch(name: "origin/feat", existingWorktree: nil)),
       "届いたブランチを開く")
-  }
-
-  /// 着地しても見つからなければ、見つからない理由で決まる。
-  func testAPullRequestBranchMissingEvenAfterTheFetchIsNotFound() throws {
-    let origin = try serveOrigin("me/r")
-    try answer("me/r", found: "me/r")
-    try holdFetch()
-    let facts = load()
-    let subject = pullRequest(230, head: GitHubBranchRef(repo: mine, branch: "gone"))
-    XCTAssertEqual(facts.branchPlanner.plan(for: subject), .pending, "前提: 着地まで決めない")
-
-    try releaseFetch()
-
-    XCTAssertTrue(waitUntil(20) { facts.branchPlanner.plan(for: subject) != .pending })
-    XCTAssertTrue(origin.wasFetched, "前提: fetch はローカルの origin で済んだ")
-    XCTAssertEqual(facts.branchPlanner.plan(for: subject), .unavailable(.notFound("gone")))
-  }
-
-  /// fork の構成（origin が自分の fork、upstream が Issue のリポジトリ）。push 先の origin の issue/<N> がまだ手元に
-  /// 無ければ、upstream の issue/<N> が手元にあっても提示時の fetch の着地まで決めない。
-  func testAnIssueBranchNotYetFetchedFromThePushRemoteWaitsForTheFetchThenOpensIt() throws {
-    let origin = try serveOrigin("me/r", branches: ["issue/12"])
-    addRemote("upstream", "org/r")
-    XCTAssertTrue(git(["update-ref", "refs/remotes/upstream/issue/12", "HEAD"]).isSuccess)
-    try holdFetch()
-    let facts = load()
-    let subject = try issue("org/r", 12)
-    XCTAssertEqual(
-      facts.branchPlanner.plan(for: subject), .pending, "push 先のブランチが手元に無い間は、fetch の着地まで決めない")
-
-    try releaseFetch()
-
-    XCTAssertTrue(waitUntil(20) { facts.branchPlanner.plan(for: subject) != .pending })
-    XCTAssertTrue(origin.wasFetched, "前提: fetch はローカルの origin で済んだ")
-    XCTAssertEqual(
-      facts.branchPlanner.plan(for: subject),
-      .open(.remoteBranch(name: "origin/issue/12", existingWorktree: nil)),
-      "push 済みのブランチを開く（upstream のブランチも、同名の新しいブランチも選ばない）")
   }
 
   // MARK: - PR の head と同じ名前のローカルブランチ

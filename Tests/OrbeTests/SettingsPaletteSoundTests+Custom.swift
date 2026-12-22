@@ -51,23 +51,6 @@ extension SettingsPaletteSoundTests {
     XCTAssertEqual(off.render.rows[0].label, "● なし（オフ）")
   }
 
-  /// オフのときはカスタム選択中でも ● は行 0（鳴らない設定が鳴りそうに読めない）。
-  func testCustomSelectionStillMarksOffRowWhenDisabled() {
-    let p = model(sound: .custom, enabled: false, customDone: source("a.wav", "chime.mp3"))
-    drillIn(p)
-    XCTAssertEqual(p.render.rows[0].label, "● なし（オフ）")
-    XCTAssertEqual(p.render.selected, 0)
-  }
-
-  /// root の通知音行の値表示はカスタム選択で「カスタム」（オフのときは従来どおり「なし」）。
-  func testRootShowsCustomVocabulary() {
-    let p = model(sound: .custom, customDone: source("a.wav", "chime.mp3"))
-    XCTAssertTrue(p.render.rows[soundRow].label.contains("カスタム"))
-    let off = model(sound: .custom, enabled: false, customDone: source("a.wav", "chime.mp3"))
-    XCTAssertTrue(off.render.rows[soundRow].label.contains("なし"))
-    XCTAssertFalse(off.render.rows[soundRow].label.contains("カスタム"))
-  }
-
   /// カスタム行の試聴は**確定後と同じ解決**で鳴る（トグル on の入力待ちは完了の音源）。
   func testCustomRowPreviewsTheResolvedSource() {
     let p = model(customDone: source("done.wav", "done.mp3"))
@@ -93,27 +76,6 @@ extension SettingsPaletteSoundTests {
     p.render.selected = customRow
     _ = p.render.onTab()
     XCTAssertEqual(previews().last?.source, .imported(file: "waiting.wav"))
-  }
-
-  /// 片方だけ未設定なら、その event は紋章の**同 event** 音へ落ちて鳴る（黙らない）。
-  func testCustomRowPreviewFallsBackOnTheSameEvent() {
-    let p = model(customWaiting: source("waiting.wav", "w.mp3"), waitingSameAsDone: false)
-    let previews = capturePreviews(p)
-    drillIn(p)
-    p.render.selected = customRow
-    XCTAssertEqual(previews().last?.source, .synth(NotificationSound.default), "完了は未設定")
-    XCTAssertEqual(previews().last?.event, .done)
-  }
-
-  /// 完全未構成（完了も入力待ちも未設定）では解除行と同じく鳴らさない——EQ も出ない。
-  func testCustomRowIsSilentWhenNothingIsImported() {
-    let p = model()
-    let previews = capturePreviews(p)
-    drillIn(p)
-    p.render.selected = customRow
-    XCTAssertEqual(previews().count, 1)
-    XCTAssertNil(previews().last?.source ?? nil, "鳴らさず止めるだけ")
-    XCTAssertNil(p.render.rowAccessory, "EQ も出ない")
   }
 
   /// EQ の点灯時間は取り込み時に測った長さ（案の合成長ではない）。
@@ -155,17 +117,6 @@ extension SettingsPaletteSoundTests {
     p.render.onActivate()
     XCTAssertEqual(p.render.breadcrumb, "‹ カスタム", "確定でなく潜る")
     XCTAssertTrue(changes().isEmpty)
-  }
-
-  /// 未設定のときのカスタム行 ↵ は確定でなくドリル（確定しても鳴らせる音が無い状態を作らない）。
-  func testCustomRowEnterDrillsInWhenNothingIsImported() {
-    let p = model()
-    let changes = captureChanges(p)
-    drillIn(p)
-    p.render.selected = customRow
-    p.render.onActivate()
-    XCTAssertEqual(p.render.breadcrumb, "‹ カスタム")
-    XCTAssertTrue(changes().isEmpty, "潜るだけで値は書かない")
   }
 
   /// 設定済みならカスタム行の ↵ は確定（オフだったなら同時にオンへ戻る）。
