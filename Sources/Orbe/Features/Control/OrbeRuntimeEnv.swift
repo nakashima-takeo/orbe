@@ -36,8 +36,9 @@ enum OrbeRuntimeEnv {
     "AI_AGENT",
   ]
 
-  /// シェル統合の機能一覧。libghostty は有効な機能が 1 つも無いとこの変数を設定しないので、起動時に外さないと、
+  /// シェル統合の機能一覧。libghostty は有効な機能が 1 つも無いとこの変数を設定しないので、起動時に空にしないと、
   /// 親のタブの値がそのままタブへ渡って Orbe の既定（`orbe-defaults.conf` の `shell-integration-features`）に勝つ。
+  /// 変数ごと外さないのは、この変数が無いと同梱の nushell 統合が `ssh` と `sudo` をエラーにするため。
   static let shellFeaturesName = "GHOSTTY_SHELL_FEATURES"
 
   /// PATH から Orbe の GUI 本体のディレクトリを除く。親のタブから継いだ PATH に残っていると、大文字小文字を区別しない

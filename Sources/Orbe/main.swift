@@ -11,7 +11,7 @@ signal(SIGPIPE, SIG_IGN)
 for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames {
   unsetenv(key)
 }
-unsetenv(OrbeRuntimeEnv.shellFeaturesName)
+setenv(OrbeRuntimeEnv.shellFeaturesName, "", 1)
 if let path = ProcessInfo.processInfo.environment["PATH"] {
   setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)
 }
