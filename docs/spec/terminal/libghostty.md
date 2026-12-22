@@ -1,7 +1,7 @@
 ---
 title: libghostty の外部契約
 description: 固定 SHA で焼いて取り込む ghostty のターミナルライブラリ（MIT）。Orbe の実装が乗る、変えられない境界
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # libghostty の外部契約
@@ -25,7 +25,7 @@ ghostty のターミナル描画ライブラリ。MIT ライセンスで、Orbe 
 surface の出力ストリーム由来のイベントは `action_cb`（`ghostty_action_tag_e`, `include/ghostty.h`）経由でのみ host に届く。何が出て何が出ないかの境界は固定されている。
 
 - **host に露出する OSC・リンク由来 action**: `SET_TITLE`/`SET_TAB_TITLE`（OSC 0/2）, `PWD`（OSC 7）, `DESKTOP_NOTIFICATION`（OSC 9 / 777）, `PROGRESS_REPORT`（OSC 9;4）, `MOUSE_OVER_LINK`（正規表現リンク・OSC 8 ハイパーリンク双方のホバー URL 通知。`OPEN_URL` と異なり由来の `kind` を持たず、離脱時は空文字列で通知される。送出有無は config `link-previews`〔`true`／`false`／`osc8`、既定 `true`〕に従い、`link-previews = osc8` 指定時に OSC 8 リンクから隣接する正規表現リンクへ直接移動した場合は空のクリア通知が送出されない）, `MOUSE_SHAPE`（通常テキストの I ビーム・`⌘` ホバーリンクの指カーソル・マウス対応 TUI の矢印・OSC 22 指定形状などのポインタ形状通知。通知は由来を持たず、`POINTER` は OSC 22 でも届き同値は再送されない。リンク上での `POINTER` は `MOUSE_OVER_LINK` より先に届き、`link-previews` 設定により `MOUSE_OVER_LINK` が送出されない場合がある。また `⌘` ホバー中にフォーカスを喪失した際はリセット通知が送出されないため、host 側で解除時に非リンク形状へ戻す必要がある）, `COLOR_CHANGE`（OSC 4/10/11）。
-- **`OPEN_URL` は URL の由来を `kind` で区別する**: 正規表現で検出したリンク（`UNKNOWN`／`TEXT`／`HTML`）と OSC 8 ハイパーリンク（`OSC8`）。OSC 8 は表示文字列と別の対象を指せる端末出力なので、host が信頼しない経路に通す（→ [links](links.md)）。libghostty は macOS で OSC 8 のフォールバックオープンを持たず、host が未処理を返しても開かれない。OSC 8 の検出自体は config `link-osc8` が持つ。
+- **`OPEN_URL` は文字列の由来を `kind` で区別する**: 画面の文字列から正規表現で検出したリンク（`UNKNOWN`）、OSC 8 ハイパーリンク（`OSC8`）、libghostty 自身が画面の内容を書き出したファイル（`TEXT`／`HTML`。常に絶対パス）。前の 2 つは端末のプログラムが書いた入力なので、host が信頼できない入力向けの経路に通す（→ [links](links.md)）。`UNKNOWN` の相対パスは、libghostty が端末の作業フォルダー（OSC 7）を基準に解決し、実在すれば絶対パスにして渡す。解決できなければ、画面の文字列のまま渡す。libghostty は macOS で OSC 8 のフォールバックオープンを持たず、host が未処理を返しても開かれない。OSC 8 の検出自体は config `link-osc8` が制御する。
 - **OSC 52 clipboard と Kitty clipboard（OSC 5522）は action_cb を経ず、専用のクリップボードコールバックで host に渡る**（`read_clipboard_cb`／`confirm_read_clipboard_cb`／`write_clipboard_cb`、`include/ghostty.h`）。拒否は config（`clipboard-read`／`clipboard-write`）と `ghostty_surface_deny_clipboard_request` で表す。`clipboard-read = deny` は Kitty の paste event（mode 5522）に伴うパスワード付き read も、パスワードによる許可を見る前に拒否する。`ask` では確認が要る読み取り（OSC 52 read、パスワード許可の無い Kitty read）が `confirm_read_clipboard_cb` に回り、host が拒否しても応答は `deny` と異なる（OSC 52: 中身あり→空の応答、空→無応答。データだけを求める Kitty read: 中身あり→EPERM、空→成功。型一覧も併せて求める Kitty read は空でも EPERM）。paste event のパスワード付き read は許可済みとして確認を経ず、型一覧だけの Kitty read も確認免除で応答される。Orbe は端末アプリ発の読み取りを config で断っている（→ [core](core.md)）。
 - **内部完結で host に来ない**: OSC 66/21 kitty・OSC 133 semantic prompt など。
 - **独自/未知の OSC 番号は受け取れない**: OSC パーサ（`src/terminal/osc.zig`）はホワイトリスト方式で、未知番号は `.invalid` に遷移して全バイトを破棄する。
@@ -42,6 +42,10 @@ in-band の境界とは別に、host から能動的に画面テキストを取�
 - 入力注入は `ghostty_surface_text`（テキスト。ペースト相当で自己実行しない）と `ghostty_surface_key`（keycode/mods/text のキーイベント）。
 
 帰結: 「画面/PTY は読み出せない」は誤り——可視範囲もスクロールバックも host から読める。Orbe の制御 API（[control/api](../control/api.md)）はこの 3 経路に乗っている。
+
+## 検索の件数
+
+スクロールバック検索（→ [search](search.md)）の件数は、総数の `SEARCH_TOTAL` と位置の `SEARCH_SELECTED` で別々に届く。負の値は「無い」を表し、検索を終えたときと検索語を空にしたときに、両方が負で届く。総数の 0 は「一致が無い」とは限らない——履歴を探している途中にも届き、検索語が別の語に変わって前の検索を止めたときにも、続く「位置なし」と組で届く。新しい検索語の総数は、0 でもその後に必ず届く。探し終えたかは通知されない。ASCII の大文字小文字だけが違う検索語への変更では、検索をやり直さず、どちらも届かない。典拠は pin した ghostty の `src/terminal/search/Thread.zig`・`src/Surface.zig`。
 
 ## フォント
 
