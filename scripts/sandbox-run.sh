@@ -9,6 +9,7 @@
 #
 # 本物の Orbe（常用の workspaces・control.sock・OS 側の設定）には一切触れない:
 # - state の隔離: ORBE_STATE_DIR を mktemp -d に向ける（workspaces・control.sock がその直下へ隔離される）。
+#   値はコピーの Info.plist（LSEnvironment）に書く。起動の引数で渡すと、終了して開き直したときに隔離が外れる。
 #   control.sock は AF_UNIX の sun_path 104 バイト上限を超えると警告なく無効化されるので、mktemp -d より深い場所は選ばない。
 # - 環境の隔離: 親 Orbe がタブへ注入した ORBE_SOCK / ORBE_TAB（親インスタンス）、ORBE_REPORT_BIN / ORBE_BUNDLE_ID /
 #   GHOSTTY_* / TERMINFO（親バンドル）、ZDOTDIR（親の補完 shim）を外す。ORBE_STATE_DIR は state しか隔離せず
@@ -60,8 +61,9 @@ PY
 
 # 渡された .app を、別 identity のアプリ（Orbe Sandbox）としてコピーする。
 make_copy() {
-  local app="$1" copy="$2" entitlements="$3"
-  cp -Rc "$app" "$copy"
+  local app="$1" state_dir="$2" copy="$2/.sandbox/Orbe.app" entitlements="$2/.sandbox/entitlements.plist"
+  # -H: シンボリックリンクを渡されても、実体をコピーする。リンクのままでは、以降の書き換えが元の .app に及ぶ。
+  cp -RHc "$app" "$copy"
   # 署名し直したコピーに quarantine が残っていると、Gatekeeper が起動を止める。
   xattr -dr com.apple.quarantine "$copy"
   # SUFeedURL が無ければ更新サイクルは始まらない。更新を適用すると、元の bundle ID の Orbe が隔離なしで起動し直す。
@@ -69,6 +71,7 @@ make_copy() {
     -c "Set :CFBundleIdentifier dev.orbe.app.sandbox" \
     -c "Set :CFBundleName Orbe Sandbox" \
     -c "Set :CFBundleDisplayName Orbe Sandbox" \
+    -c "Add :LSEnvironment:ORBE_STATE_DIR string $state_dir" \
     -c "Delete :SUFeedURL" "$copy/Contents/Info.plist"
   # 元の実行条件（hardened runtime・entitlements）を引き継ぐ。足す entitlement は、ad-hoc 署名の本体が
   # Developer ID 署名の同梱 framework を読み込むために要る。同梱物の署名には触れない（--deep を付けない）。
@@ -101,7 +104,8 @@ do_start() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   state_dir="$(mktemp -d)"
-  local sock="$state_dir/control.sock" log="$state_dir/orbe.log" own="$state_dir/.sandbox"
+  mkdir "$state_dir/.sandbox"  # 片付けてよい state dir の印。コピーと管理用の記録もここに置く
+  local sock="$state_dir/control.sock" log="$state_dir/orbe.log"
   fail() {
     echo "FAIL: $1" >&2
     [ ! -f "$log" ] || { echo "--- $log (tail)" >&2; tail -n 20 "$log" >&2; }
@@ -109,11 +113,9 @@ do_start() {
   }
 
   # 見本の state（workspaces.json など）は起動する前に置く。起動時に読まれる。
-  [ -z "$seed" ] || cp -R "$seed/." "$state_dir/"
   # 見本が以前の隔離インスタンスの state dir でも、その .app と記録は使わない。
-  rm -rf "$own"
-  mkdir "$own"
-  make_copy "$app" "$own/Orbe.app" "$own/entitlements.plist"
+  [ -z "$seed" ] || rsync -rl --exclude=/.sandbox "$seed/" "$state_dir/" >&2
+  make_copy "$app" "$state_dir"
 
   local scrub=(env
     -u ORBE_STATE_DIR -u ORBE_SOCK -u ORBE_TAB

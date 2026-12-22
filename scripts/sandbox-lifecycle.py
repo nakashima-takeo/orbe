@@ -9,8 +9,10 @@
       インスタンスと、そこから起動したプロセスを終わらせ、state dir を消す。終わらないプロセスがあれば、
       pid を示して非 0 で返し、state dir は残す。
 
-インスタンスの範囲は coalition で決める。LaunchServices の起動ごとに番号が付き、子孫は setsid や二重 fork で
-切り離されても、アプリが終わった後も、同じ番号に属する。
+終わらせる範囲は次の 2 つ。
+- 起動したインスタンスの coalition に属するプロセス。coalition には LaunchServices の起動ごとに番号が付き、
+  子孫は setsid や二重 fork で切り離されても、アプリが終わった後も、同じ番号に属する。
+- コピーの中の実行ファイルで動いているプロセス。人が終了して開き直したインスタンスは、別の coalition になる。
 """
 
 import contextlib
@@ -43,18 +45,28 @@ def coalition(pid):
     return info[0] if size == ctypes.sizeof(info) else None
 
 
-def members(target):
+def executable(pid):
+    """実行ファイルのパス。読めなければ空文字列。"""
+    path = ctypes.create_string_buffer(4096)  # PROC_PIDPATHINFO_MAXSIZE
+    libproc.proc_pidpath(pid, path, ctypes.sizeof(path))
+    return os.fsdecode(path.value)
+
+
+def members(target, copy):
+    def belongs(pid):
+        return (target is not None and coalition(pid) == target) or executable(pid).startswith(copy)
+
     def scan():
-        return [pid for pid in map(int, run("ps", "-axo", "pid=").split()) if coalition(pid) == target]
+        return [pid for pid in map(int, run("ps", "-axo", "pid=").split()) if belongs(pid)]
 
     # 走査が 1 回だけだと、走査の間に子を起動して終了したプロセスがあれば、その子が漏れる。
     return scan() or scan()
 
 
-def end_processes(target):
+def end_processes(target, copy):
     for sig in (signal.SIGTERM, signal.SIGKILL):
         signaled, limit = set(), time.monotonic() + GRACE_SEC
-        while alive := members(target):
+        while alive := members(target, copy):
             if time.monotonic() > limit:
                 break
             for pid in set(alive) - signaled:
@@ -76,6 +88,26 @@ def record_path(state_dir):
     return os.path.join(state_dir, ".sandbox", "coalition")
 
 
+def recorded_coalition(state_dir):
+    """起動したインスタンスの coalition。起動の前に中断したときと、番号が振り直される Mac の再起動の後は None。"""
+    if not os.path.exists(record_path(state_dir)):
+        return None
+    with open(record_path(state_dir)) as record:
+        session, target = record.read().split()
+    return int(target) if session == boot_session() else None
+
+
+def remove(state_dir):
+    # .sandbox は最後に消す。途中で止まっても、もう一度 stop すれば続きから片付く。
+    for name in set(os.listdir(state_dir)) - {".sandbox"}:
+        path = os.path.join(state_dir, name)
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        else:
+            os.unlink(path)
+    shutil.rmtree(state_dir)
+
+
 def lock(state_dir):
     """起動と片付けを排他にする。片付けは起動の記録が済むのを待ち、片付けた後の起動は失敗する。"""
     fd = os.open(os.path.join(state_dir, ".sandbox"), os.O_RDONLY)
@@ -89,13 +121,16 @@ def stop(state_dir):
     if not os.path.isdir(state_dir):
         print(f"==> 既に片付いている: {state_dir}")
         return
-    if os.path.exists(record_path(state_dir)):
-        with open(record_path(state_dir)) as record:
-            session, target = record.read().split()
-        # 番号は再起動すると振り直される。
-        if session == boot_session():
-            end_processes(int(target))
-    shutil.rmtree(state_dir)
+    if os.path.isdir(os.path.join(state_dir, ".sandbox")):
+        copy = os.path.join(os.path.realpath(state_dir), ".sandbox", "Orbe.app", "")
+        end_processes(recorded_coalition(state_dir), copy)
+        remove(state_dir)
+    else:
+        # .sandbox を作る前に中断した state dir は空なので、rmdir で消える。
+        try:
+            os.rmdir(state_dir)
+        except OSError as error:
+            sys.exit(f"エラー: 隔離インスタンスの state dir ではないので消さない（.sandbox が無い）: {error}")
     print(f"==> 片付け完了: {state_dir}")
 
 
@@ -103,7 +138,7 @@ def open_app(state_dir, log):
     """コピーを起動し、coalition を記録して pid を返す。"""
     app = os.path.join(state_dir, ".sandbox", "Orbe.app")
     session = boot_session()
-    run("open", "-n", "--env", f"ORBE_STATE_DIR={state_dir}", "--stdout", log, "--stderr", log, app)
+    run("open", "-n", "--stdout", log, "--stderr", log, app)
     pid = int(run("pgrep", "-of", f"{app}/Contents/MacOS/"))
     target = coalition(pid)
     if target in (None, coalition(os.getpid())):
@@ -127,6 +162,7 @@ def launch(state_dir, log, deadline):
         print(reply)
         return
 
+    os.close(reader)
     os.setsid()
     os.chdir("/")
     null = os.open(os.devnull, os.O_RDWR)
