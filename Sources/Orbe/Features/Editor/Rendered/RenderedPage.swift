@@ -47,10 +47,12 @@ struct RenderedPage {
       "action": {"type": "ignore-previous-rules"}}]
     """
 
-  /// コンパイルした読み込みの規則。
+  /// コンパイルした読み込みの規則。WebKit がコンパイルの結果をファイルに書くので、置き場を state ディレクトリに作る。
   static func compiledRules() async throws -> WKContentRuleList {
-    let directory = FileManager.default.temporaryDirectory
-      .appendingPathComponent("orbe-rendered-rules", isDirectory: true)
+    guard
+      let directory = StateDir.base()?
+        .appendingPathComponent("rendered-rules", isDirectory: true)
+    else { throw CocoaError(.fileNoSuchFile) }
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     guard
       let list = try await WKContentRuleListStore(url: directory)?.compileContentRuleList(
