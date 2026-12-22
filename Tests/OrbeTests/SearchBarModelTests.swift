@@ -92,5 +92,9 @@ final class SearchBarModelTests: OrbeTestCase {
     terminal.updateSearchTotal(0)
     XCTAssertEqual(model.countText(l10n), l10n.string(.searchNoMatch), "新しい検索語の総数が 0")
     XCTAssertTrue(model.countIsNoMatch)
+
+    terminal.updateSearchTotal(0)
+    terminal.updateSearchSelected(nil)
+    XCTAssertNil(model.countText(l10n), "0 件だった検索を止めた合図の後も出さない")
   }
 }
