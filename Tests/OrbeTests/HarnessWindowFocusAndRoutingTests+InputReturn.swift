@@ -187,6 +187,41 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === dock)
   }
 
+  /// 確認待ち中に下書き入りの最小入力欄が見えていても、確認カード内の選択した文字からは打鍵と `⌘V` で焦点を移さない。
+  func testTypingAndPasteDoNotReturnFromSelectableTextInInquiryDock() throws {
+    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let (wc, window, stream) = (env.wc, env.window, env.stream)
+    let host = env.body.hostView
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let composer = try awaitMountedComposer(stream: stream, window: window)
+    window.makeFirstResponder(composer)
+    composer.insertText("下書き", replacementRange: NSRange(location: NSNotFound, length: 0))
+    env.hub.submitHuman("!permission selectable-dock")
+    _ = try Support.waitForPermission(in: env.hub, title: "selectable-dock", sessionId: "s1")
+    _ = try awaitMountedDockFocus(stream: stream, window: window)
+    XCTAssertTrue(stream.showsComposerInput, "前提: 最小入力欄が見えている")
+
+    let anchor = try awaitRegionAnchor(.dock, stream: stream, window: window)
+    let selectable = makeRegionOtherView(matching: anchor, in: host, withSelection: true)
+    defer { selectable.removeFromSuperview() }
+    selectable.isEditable = false
+    XCTAssertEqual(stream.focusCoordinator.otherResponderRegion(selectable, in: host), .dock)
+    AppPasteboard.copy("貼り付け")
+    window.makeFirstResponder(selectable)
+
+    deliverKeyDown(.key("1", []), to: window)
+    XCTAssertFalse(window.performKeyEquivalent(with: .key("v")))
+    XCTAssertTrue(window.firstResponder === selectable)
+    XCTAssertEqual(stream.composer.draft, "下書き")
+
+    window.makeFirstResponder(host)
+    deliverKeyDown(.key("1", []), to: window)
+    XCTAssertEqual(stream.composer.draft, "下書き1", "ホスト面からは入力欄へ戻る")
+  }
+
   /// 貼り付けと文字入力の開始の分類と、機能キー・制御文字・`⌘` / `⌃` 付きの除外。
   func testPasteAndTypingKeyClassification() throws {
     XCTAssertTrue(HarnessStreamKeyAction.isPasteKeyEquivalent(.key("v")))

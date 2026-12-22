@@ -243,8 +243,8 @@ final class HarnessFocusCoordinator {
   }
 
   /// 打鍵・貼り付けを受けさせるため入力欄へ焦点を移し、移した入力欄を返す。対象はホスト面と読み取り専用の選択ビューに
-  /// 焦点があるときだけで、確認カードと編集可能な欄からは奪わない。続けて同じイベントを配送できるよう、
-  /// 入力コンテキストも同期に切り替える。
+  /// 焦点があるときだけで、確認カード（選択できる文字を含む）と編集可能な欄からは奪わない。続けて同じイベントを配送できるよう、
+  /// 入力コンテキストも同期的に切り替える。
   @discardableResult
   func returnFocusToComposerForInput(
     in hostView: HarnessTabHostView?,
@@ -254,8 +254,7 @@ final class HarnessFocusCoordinator {
     guard canCompose, showsComposerInput, let hostView, hostView.ownsKeyRouting,
       let window = hostView.window
     else { return nil }
-    let kind = classifyResponder(window.firstResponder, in: hostView)
-    guard kind == .host || (kind == .other && !Self.isEditableTextInput(window.firstResponder)),
+    guard canYieldFocusToComposer(window.firstResponder, in: hostView),
       let composer = composerTextView, composer.window === window
     else { return nil }
     preferComposer()
@@ -265,6 +264,18 @@ final class HarnessFocusCoordinator {
       context.activate()
     }
     return target
+  }
+
+  private func canYieldFocusToComposer(
+    _ responder: NSResponder?, in hostView: HarnessTabHostView
+  ) -> Bool {
+    switch classifyResponder(responder, in: hostView) {
+    case .host: true
+    case .other:
+      !Self.isEditableTextInput(responder)
+        && otherResponderRegion(responder, in: hostView) != .dock
+    case .composer, .dock, .dockOther: false
+    }
   }
 
   private static func isEditableTextInput(_ responder: NSResponder?) -> Bool {
