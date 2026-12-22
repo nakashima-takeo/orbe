@@ -71,9 +71,10 @@ custom_rules:
     name: "OrbeJobCore は環境を読まない"
     included: ".*/Sources/OrbeJobCore/.*\\.swift"
     # 同じ入力から同じ予定を求めるため。環境の読み取りは Foundation だけで書けるので、import の検査では検出できない。
-    regex: "\\bDate\\s*\\(\\s*\\)|\\.\\s*(?:now|current|autoupdatingCurrent)\\b|\\bProcess\\b"
-    match_kinds: [identifier, typeidentifier]
-    message: "今の時刻と Mac のタイムゾーンは引数で受け取る。外部プロセスは使う側が起動する"
+    # 見るのは代表的な綴りだけ。ほかの経路（`gettimeofday` や、タイムゾーンを設定しない `Calendar(identifier:)` など）は検出しない。
+    regex: "\\bDate\\s*(?:(?:=\\s*)?\\.\\s*init\\s*)?\\(\\s*\\)|\\.\\s*(?:now|current|autoupdatingCurrent)\\b|\\b(?:timeIntervalSinceNow|Process|ProcessInfo|UserDefaults|FileManager)\\b|\\b(?:Data|String)\\s*\\(\\s*contentsOf(?:File)?\\b"
+    match_kinds: [keyword, identifier, typeidentifier]
+    message: "今の時刻と Mac のタイムゾーンは引数で受け取る。保存と外部プロセスは使う側に置く"
     severity: error
 
   nslog_literal_format:
