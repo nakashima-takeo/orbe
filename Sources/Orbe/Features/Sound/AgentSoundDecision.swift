@@ -16,8 +16,8 @@ enum ResolvedSource: Equatable, Hashable {
 
 /// 「鳴らすか・何を鳴らすか」の判断（純関数）。設定だけを見るのでテストで全組み合わせを機械検証できる。
 ///
-/// 「見ているか」と「どの音か」はここに入れない——窓とタブ・タスク画面の状態と知らせの種類に依存するため、
-/// 知らせを組む側（`WindowController.agentNotification(for:)` / `taskNotification`）が先に解く。
+/// 「見ているか」と「どの音か」はここに入れない——窓とタブの状態に依存するため、知らせを組む側
+/// （`WindowController.agentNotification(for:)`）が先に解く。
 enum AgentSoundDecision {
   struct Plan: Equatable {
     let source: ResolvedSource

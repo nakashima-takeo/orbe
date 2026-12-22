@@ -9,14 +9,13 @@ extension WindowController: ControlTarget {
       [
         "id": ws.id.uuidString, "name": ws.name, "rootPath": ws.rootPath,
         "active": i == activeWorkspace, "tabCount": ws.tabs.count, "activated": ws.activated,
-        "dormantAgentCount": ws.dormantAgentCount(), "hasBoard": store.hasBoard(ws),
+        "dormantAgentCount": ws.dormantAgentCount(),
       ]
     }
   }
 
   /// タブを列挙する（list_tabs）。workspaceId 指定でその workspace のタブだけ（未知 id は -32004）。`active` は「その
-  /// workspace で選択中のタブ」——背景 workspace でも 1 枚 true（ボードを選んでいる workspace ではどれも false）で、前面かは
-  /// `list_workspaces` の `active` で分かる。
+  /// workspace で選択中のタブ」——背景 workspace でも 1 枚 true で、前面かは `list_workspaces` の `active` で分かる。
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
     if let workspaceId, !workspaces.contains(where: { $0.id == workspaceId }) {
       return .failure(ControlError(code: -32004, message: "workspace not found"))
@@ -119,7 +118,7 @@ extension WindowController: ControlTarget {
 
   /// 背景/休眠 workspace を前面化し、選択タブを即時 mount／再結合したうえで隠れ端末タブを順次 mount する
   /// （隠れハーネスタブは休眠維持。制御 API の activate_workspace）。
-  /// 切替実体は `switchWorkspace(to:)` に委譲（既アクティブ no-op・0タブはボードか空表示〔自動起動なし〕・mount・
+  /// 切替実体は `switchWorkspace(to:)` に委譲（既アクティブ no-op・0タブは空表示〔自動起動なし〕・mount・
   /// フォーカス・保存を既存経路が担う）。
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])? {
     guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else { return nil }
@@ -131,7 +130,7 @@ extension WindowController: ControlTarget {
   // MARK: - タブ操作（focus・close）
 
   /// 指定タブへフォーカスする（focus_tab）。別 WS ならその WS をアクティブにし（途中の画面は描かない）、タブを選んで
-  /// （ボードを選んでいてもタブへ移り、エディターを開いていれば閉じる）その端末へ first responder を移す（既フォーカスでも
+  /// （エディターを開いていれば閉じる）その端末へ first responder を移す（既フォーカスでも
   /// 成功＝冪等）。Attention / メニューバーの「そのタブへ移動」も同じ経路を通る。
   func controlFocusTab(tabId: Int) -> Result<Any, ControlError> {
     guard let tab = controlResolveTab(tabId), let index = store.workspaceIndex(of: tab) else {

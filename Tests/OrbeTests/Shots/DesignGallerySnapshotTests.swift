@@ -60,7 +60,6 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try renderPaletteSnapshots(dir: dir, cardSize: cardSize)
 
     try renderWorktreePaletteSnapshots(dir: dir)
-    try renderTaskPaletteSnapshots(dir: dir)
 
     // エディター面は StatusRow の段より前に撮る。連（segments）の段を撮った後は、この test の中で
     // main queue のブロックが入れ子の run loop で捌かれなくなり（原因未特定・test 内の状態）、
@@ -83,7 +82,6 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try renderStatusRowSnapshots(dir: dir)
     try renderStatusRowSegmentSnapshots(dir: dir)
     try renderStatusRowEditorSnapshots(dir: dir)
-    try renderBoardSnapshots(dir: dir)
     try renderWorkspaceCreateSnapshots(dir: dir)
     try renderUpdateSnapshots(dir: dir)
     try renderAttentionSnapshots(dir: dir)
@@ -233,13 +231,12 @@ final class DesignGallerySnapshotTests: ShotTestCase {
       chromeBand(fitting, size: size), size: size, name: "statusrow_fitting.png", dir: dir)
   }
 
-  /// エディター焦点の段——ボードのセル・2 トーンの現在地と PR の diff の現在地・選択タブの done グリフ。renaming は改名中の
+  /// エディター焦点の段——2 トーンの現在地と PR の diff の現在地・選択タブの done グリフ。renaming は改名中の
   /// 選択面。
   private func renderStatusRowEditorSnapshots(dir: URL) throws {
     let size = statusRowStageSize
     let editor = StatusRowModel()
     editor.workspace = "orbe"
-    editor.boardLabel = "orbe"
     editor.strip = TabStrip(
       titles: ["window-look", "editor", "~/notes"],
       glyphs: [.done, .working, nil],

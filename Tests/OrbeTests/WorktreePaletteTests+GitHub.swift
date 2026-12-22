@@ -133,6 +133,24 @@ extension WorktreePaletteTests {
     XCTAssertEqual(try XCTUnwrap(unknown.listSummary.chipBar).chips.map(\.count), [nil, nil])
   }
 
+  /// 「レビュー依頼」の札は、自分にレビューを頼んでいる PR だけを数えて出す。レビュー依頼の PR 番号がまだ届いていなければ数えない。
+  func testReviewRequestedChipShowsOnlyThePullRequestsAskingForMyReview() throws {
+    let count = { (p: WorktreePaletteModel) in
+      try XCTUnwrap(p.listSummary.chipBar?.chips.first { $0.filter == .reviewRequested }).count
+    }
+    let p = gitHubModel()
+    p.selectCategory(.pullRequests)
+    XCTAssertEqual(try count(p), 2)
+    p.toggleFilter(.reviewRequested)
+    XCTAssertEqual(p.labels, ["#218", "#211"])
+
+    var repository = gitHubRepository()
+    repository.gitHub.reviewRequests = nil
+    let unknown = makeModel(.repository(repository))
+    unknown.selectCategory(.pullRequests)
+    XCTAssertNil(try count(unknown))
+  }
+
   /// 今のカテゴリに一致が無く、すべてには一致があるときだけ、すべての件数を案内する。
   func testCrossCategoryHintAppearsOnlyWhenThisCategoryHasNoMatch() {
     let p = gitHubModel()
@@ -279,7 +297,7 @@ extension WorktreePaletteTests {
           number: 200, title: "fork", updatedAt: Date(timeIntervalSince1970: 0), author: "guest",
           bodyText: "", assignees: [], labels: [],
           pullRequest: .init(
-            isDraft: false, review: nil, checks: nil, reviewers: [], teams: [],
+            isDraft: false, review: nil, checks: nil,
             headRefName: "patch-1", headRepository: GitHubRepoName(nameWithOwner: "guest/orbe"),
             baseRefName: "main", additions: 0, deletions: 0)))
     }

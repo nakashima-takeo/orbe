@@ -3,31 +3,28 @@ import XCTest
 
 @testable import Orbe
 
-/// 裏の 1 回——終わり方を見分け、3 つの上限で打ち切り、止めればグループごと止まり、正常に終わっても背景に残した孫ごと片付き、
-/// pipe を握ったまま逃げた孫がいても返る。
+/// 裏の 1 回——終わり方を見分け、経過時間と出力量の上限で打ち切り、止めればグループごと止まり、正常に終わっても
+/// 背景に残した孫ごと片付き、pipe を握ったまま逃げた孫がいても返る。
 ///
-/// 壊れると何が起きるか。返らない子を待つ予定が永久に止まる。打ち切ったはずの claude の子（MCP サーバー・ツールの実行）が
-/// 生き残る。正常に終わった実行が背景に残したプロセスが、Orbe を終えるまで積み上がる。出力の上限が効かず、暴走した出力で
-/// メモリを使い切る。無出力の上限を外した実行が、出力の無い間に切られるか、経過時間を過ぎても止まらない。
+/// 壊れると何が起きるか。返らない子を待つ処理が永久に止まる。打ち切ったはずの実行の孫プロセスが生き残る。正常に終わった
+/// 実行が背景に残したプロセスが、Orbe を終えるまで積み上がる。出力の上限が効かず、暴走した出力でメモリを使い切る。
 final class BackgroundProcessTests: OrbeTestCase {
   /// 上限と猶予を見るテストは、手で進める時計を渡した実行（`timed`）で駆動する。上限と猶予は、時計を進めたときにだけ来る。
   let clock = ManualClock()
-  /// `timed` の実行へ渡す予約の時計。テストは、この渡し先の予約と時刻の読みだけを見る。
+  /// `timed` の実行へ渡す予約の時計。テストは、この時計に張られた予約だけを見る。
   lazy var runTimers = clock.makeTimers()
   /// 経過の上限の既定。
   static let elapsedLimit: TimeInterval = 30
-  /// 黙った子を無出力の上限で切るテストの、無出力の上限。経過の上限の既定より短い。
-  static let idleLimit: TimeInterval = 10
   func spec(
-    _ script: String, elapsed: TimeInterval = elapsedLimit, idle: TimeInterval? = 30,
-    stdout: BackgroundProcess.Stdout = .collect(.init(limit: 1 << 20, overflowStops: true)),
+    _ script: String, elapsed: TimeInterval = elapsedLimit,
+    stdout: BackgroundProcess.Capture = .init(limit: 1 << 20, overflowStops: true),
     stderr: BackgroundProcess.Capture = .init(limit: 1 << 20, overflowStops: true),
     stdin: Data? = nil
   ) -> BackgroundProcess.Spec {
     BackgroundProcess.Spec(
       executable: "/bin/sh", arguments: ["-c", script],
       environment: ProcessInfo.processInfo.environment, directory: TestScratch.caseDir.path,
-      stdin: stdin, elapsedLimit: elapsed, idleLimit: idle, stdout: stdout, stderr: stderr)
+      stdin: stdin, elapsedLimit: elapsed, stdout: stdout, stderr: stderr)
   }
 
   func timed(_ spec: BackgroundProcess.Spec) -> BackgroundProcess {
@@ -91,7 +88,7 @@ final class BackgroundProcessTests: OrbeTestCase {
     FileManager.default.createFile(atPath: path, contents: nil)
   }
 
-  private func awaitFile(
+  func awaitFile(
     _ path: String, _ message: String, file: StaticString = #filePath, line: UInt = #line
   ) {
     pumpMain(
@@ -150,7 +147,7 @@ final class BackgroundProcessTests: OrbeTestCase {
 
   /// 渡すデータが無ければ標準入力は空。読もうとする子が入力待ちで固まらない。
   func testStdinWithoutDataIsEmpty() throws {
-    let result = try run(spec("cat; echo end", idle: 5))
+    let result = try run(spec("cat; echo end", elapsed: 5))
 
     XCTAssertEqual(result.outcome.ending, .exited(0))
     XCTAssertEqual(text(result.outcome.stdout), "end\n")
@@ -176,7 +173,7 @@ final class BackgroundProcessTests: OrbeTestCase {
     let result = try run(
       spec(
         "head -c 100000 /dev/zero; sleep 30",
-        stdout: .collect(.init(limit: 1000, overflowStops: true))))
+        stdout: .init(limit: 1000, overflowStops: true)))
 
     XCTAssertEqual(result.outcome.ending, .limited(.output))
     XCTAssertEqual(result.outcome.stdout.data.count, 1000)
@@ -193,40 +190,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertEqual(result.outcome.stderr.data.count, 100)
     XCTAssertTrue(result.outcome.stderr.truncated)
     XCTAssertEqual(text(result.outcome.stdout), "done\n")
-  }
-
-  // MARK: - 行
-
-  func testLinesAreDeliveredOneByOneAndOversizedLinesAreDropped() throws {
-    let lines = LinesRecorder()
-    let result = try run(
-      spec(
-        #"printf 'a\nbb\n'; head -c 100 /dev/zero | tr '\0' x; printf '\nc'"#,
-        stdout: .lines(maxLength: 10, onLine: lines.receive)))
-
-    XCTAssertEqual(result.outcome.ending, .exited(0))
-    XCTAssertEqual(lines.received, ["a", "bb", "c"], "改行で終わらない最後の行も渡す")
-    XCTAssertEqual(result.outcome.droppedLines, 1)
-    XCTAssertTrue(result.outcome.stdout.data.isEmpty, "行で受ける出力は貯めない")
-  }
-
-  func testRefusedLineStopsWithOutputLimit() throws {
-    let lines = LinesRecorder(refusing: "stop")
-    let result = try run(
-      spec("echo ok; echo stop; sleep 30", stdout: .lines(maxLength: 100, onLine: lines.receive)))
-
-    XCTAssertEqual(result.outcome.ending, .limited(.output))
-    XCTAssertLessThan(result.elapsed, 5)
-  }
-
-  /// 読み手が続ける意味を失った行では、出力の上限ではなく「止めた」で終わる。
-  func testLineThatStopsTheRunEndsAsStopped() throws {
-    let lines = LinesRecorder(refusing: "stop", with: .stopped)
-    let result = try run(
-      spec("echo ok; echo stop; sleep 30", stdout: .lines(maxLength: 100, onLine: lines.receive)))
-
-    XCTAssertEqual(result.outcome.ending, .stopped)
-    XCTAssertLessThan(result.elapsed, 5)
   }
 
   // MARK: - 停止と片付け
@@ -290,11 +253,11 @@ final class BackgroundProcessTests: OrbeTestCase {
 
   /// 打ち切ると、グループにいる孫まで止まる。
   func testLimitStopsGrandchildren() throws {
-    let pending = start(timed(spec("sleep 30 & \(recordPID); wait", idle: Self.idleLimit)))
+    let pending = start(timed(spec("sleep 30 & \(recordPID); wait")))
     awaitFile(pidFile, "前提: 孫が起動している")
-    clock.advance(to: try awaitLimit(expected: Self.idleLimit).deadline)
+    clock.advance(to: try awaitLimit(expected: Self.elapsedLimit).deadline)
 
-    XCTAssertEqual(try outcome(of: pending).ending, .limited(.idle))
+    XCTAssertEqual(try outcome(of: pending).ending, .limited(.elapsed))
     XCTAssertTrue(try isGone(pidIn: pidFile))
   }
 
@@ -354,26 +317,5 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertEqual(try outcome(of: pending).ending, .exited(0))
     XCTAssertTrue(
       try isAlive(pidIn: pidFile), "前提: 逃げた孫が pipe を握っていて EOF は来ていない（猶予で返った）")
-  }
-}
-
-/// 行の受け手。裏の直列キューで呼ばれる。
-private final class LinesRecorder: @unchecked Sendable {
-  private let lock = NSLock()
-  private var lines: [String] = []
-  private let refusing: String?
-  private let cut: BackgroundProcess.Ending
-
-  init(refusing: String? = nil, with cut: BackgroundProcess.Ending = .limited(.output)) {
-    self.refusing = refusing
-    self.cut = cut
-  }
-
-  var received: [String] { lock.withLock { lines } }
-
-  func receive(_ line: Data) -> BackgroundProcess.Ending? {
-    let text = String(bytes: line, encoding: .utf8) ?? ""
-    lock.withLock { lines.append(text) }
-    return text == refusing ? cut : nil
   }
 }

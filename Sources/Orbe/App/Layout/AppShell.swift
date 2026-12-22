@@ -13,7 +13,7 @@ import SwiftUI
   /// 前面 overlay の種別。`AppShell` が `.overlay` で対応する SwiftUI を compose する。
   enum Overlay {
     case none, languageSelect, workspacePalette, workspaceCreate, agentPalette, worktreePalette,
-      taskPalette, settingsPalette, onboarding, updateChanges, attentionPalette,
+      settingsPalette, onboarding, updateChanges, attentionPalette,
       closedAgentsPalette, help, tabAddMenu, harnessModelPalette, harnessApprovalPolicyPalette,
       harnessSessionsPalette, harnessUsagePopover, harnessStashPopover
 
@@ -25,7 +25,7 @@ import SwiftUI
       case .languageSelect, .onboarding, .updateChanges:
         true
       case .none, .workspacePalette, .workspaceCreate, .agentPalette, .worktreePalette,
-        .taskPalette, .settingsPalette, .attentionPalette, .closedAgentsPalette, .help, .tabAddMenu,
+        .settingsPalette, .attentionPalette, .closedAgentsPalette, .help, .tabAddMenu,
         .harnessModelPalette, .harnessApprovalPolicyPalette, .harnessSessionsPalette,
         .harnessUsagePopover, .harnessStashPopover:
         false
@@ -47,9 +47,9 @@ import SwiftUI
 
   /// 上段 chrome（ネイティブ SwiftUI `StatusRowView` の状態）。
   let statusModel: StatusRowModel
-  /// 端末・エディター・ボードの器（`reconcileContent()` 専有）。
+  /// 端末・エディターの器（`reconcileContent()` 専有）。
   let content: NSView
-  /// アクティブ workspace の選択が空（タブが 0 でボードも無い）か。true のとき content の地は端末もボードも塗らないため、
+  /// アクティブ workspace の選択が空（タブが 0）か。true のとき content の地を端末が塗らないため、
   /// AppShell が baseFill（透過設定追従）で埋める（透過ウィンドウ越しにデスクトップが透けるのを防ぐ）。
   var contentIsEmpty = false
   /// 窓が main window か（WindowController が main の得失で書く）。false の間 chrome は退いた姿で描く。
@@ -84,7 +84,6 @@ import SwiftUI
   var worktreePalette: WorktreePaletteModel?
   /// worktree パレットの非同期データ供給元（palette と寿命を揃える。dismiss で解放）。
   var worktreePaletteProvider: WorktreePaletteDataProvider?
-  var taskPalette: TaskPaletteModel?
   var settingsPalette: SettingsPaletteModel?
   var attentionPalette: AttentionPaletteModel?
   var closedAgentsPalette: ClosedAgentsPaletteModel?
@@ -121,7 +120,6 @@ import SwiftUI
     case .workspaceCreate: workspaceCreate?.focus()
     case .agentPalette: agentPalette?.focus()
     case .worktreePalette: worktreePalette?.focus()
-    case .taskPalette: taskPalette?.focus()
     case .settingsPalette: settingsPalette?.focus()
     case .attentionPalette: attentionPalette?.focus()
     case .closedAgentsPalette: closedAgentsPalette?.focus()
@@ -166,7 +164,7 @@ struct AppShell: View {
           .background(TrafficLightsProbe(model: model.statusModel))
         NSViewContainer(view: model.content)
           // 空のときのみ端末と同濃度の地で埋める（surface が無く BackgroundGlow も透過時は塗らないため）。
-          // baseFill は effectiveOpacity 追従なので背景不透明度の設定変更にライブで従う。タブかボードが載れば
+          // baseFill は effectiveOpacity 追従なので背景不透明度の設定変更にライブで従う。タブが載れば
           // contentIsEmpty=false で clear に戻り二重 veil を避ける。
           .background(model.contentIsEmpty ? translucency.baseFill : Color.clear)
       }
@@ -230,8 +228,6 @@ struct AppShell: View {
       if let palette = model.agentPalette { PaletteOverlay(model: palette.render) }
     case .worktreePalette:
       if let palette = model.worktreePalette { WorktreePaletteOverlay(model: palette) }
-    case .taskPalette:
-      if let palette = model.taskPalette { TaskPaletteOverlay(model: palette) }
     case .settingsPalette:
       if let palette = model.settingsPalette { PaletteOverlay(model: palette.render) }
     case .attentionPalette:

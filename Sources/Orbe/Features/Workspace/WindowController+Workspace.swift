@@ -4,15 +4,9 @@ import AppKit
 /// WindowController 本体からタブ管理・復元・chrome 更新と関心を分離する。
 extension WindowController {
   /// Home がちょうど 1 つあり、root が専用フォルダを指す状態へそろえ、保存を予約する。
-  /// フォルダそのものの用意は UI 言語の確定を待つ（`prepareHomeFolder`）。
   func ensureHome() {
     store.ensureHome(rootPath: HomeFolder.url.path)
     scheduleSave()
-  }
-
-  /// Home のフォルダを現在の UI 言語の雛形で用意する（Orbe の操作の指示は書き直し、CLAUDE.md は無ければ作る）。
-  func prepareHomeFolder() {
-    HomeFolder.prepare(language: localization.language)
   }
 
   func switchWorkspace(to index: Int) {
@@ -23,7 +17,7 @@ extension WindowController {
 
   /// アクティブ workspace を表示する（今の状態を描く。空ならシェルは起こさない）。workspace の切替（`switchWorkspace`）・
   /// 復元・閉じた後の MRU 繰上げが共有する。選ぶものを決めて別の workspace へ移る経路（`focus_tab`・`open_file`・
-  /// `open_diff`・自動化の知らせ）は `select(_:inWorkspaceAt:inEditor:)` を通る。
+  /// `open_diff`）は `select(_:inWorkspaceAt:inEditor:)` を通る。
   func activateCurrent() {
     store.recordWorkspaceUse(current)  // 前面へ出すこと自体が利用（空でも MRU を進める）
     renderSelection()

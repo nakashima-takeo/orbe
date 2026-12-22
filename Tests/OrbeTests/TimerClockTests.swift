@@ -6,7 +6,8 @@ import XCTest
 ///
 /// 裏の 1 回（`BackgroundProcess`）の打ち切りのテストは、手で進める時計の上で走るので、実時間で期限が来る経路を通るのはここだけ。
 /// 壊れると、予約が走らない場合は、終わらない子プロセスが上限で打ち切られない。取り消しの閉包を捨てた猶予の予約が消える場合は、
-/// SIGKILL と汲み出しの猶予が効かず、`run` が返らない。取り消しが効かない場合は、取り消したはずの上限の判定が、終わった実行の上で走る。
+/// SIGKILL と汲み出しの猶予が効かず、`run` が返らない。取り消しが効かない場合は、取り消したはずの上限の打ち切りが、
+/// 終わった実行の上で走る。
 final class TimerClockTests: OrbeTestCase {
   private let clock = TimerClock.uptime
   private let queue = DispatchQueue(label: "dev.orbe.tests.timer-clock")

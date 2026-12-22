@@ -46,8 +46,7 @@ extension SettingsPaletteModel {
     case .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
       .menuBarNotificationDuration:
       .notifications
-    case .worktreeDir, .scmAutoFetch,
-      .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays:
+    case .worktreeDir, .scmAutoFetch:
       .workflow
     case .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
       .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,

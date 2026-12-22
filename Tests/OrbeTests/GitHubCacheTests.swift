@@ -28,7 +28,8 @@ final class GitHubCacheTests: OrbeTestCase {
       "名指しするリポジトリはホストも付ける（GH_HOST に左右されない）")
   }
 
-  /// gh に頼む欄（`--json`）だけを持つ出力から、clean と PR の自動の結び付けが読む値（head・URL・作成日時）が揃う。
+  /// gh に頼む欄（`--json`）だけを持つ出力から、clean・ブランチの PR を引く段・その段の答えを使うエディターが
+  /// 読む値（head・URL・作成日時）が揃う。
   func testBranchPRFetchRequestsEveryFieldThePullRequestIsReadFrom() throws {
     let arguments = GitHubCLI.branchPRArguments(head: "feat")
     let fields = try XCTUnwrap(arguments.firstIndex(of: "--json")) + 1

@@ -78,8 +78,8 @@ final class EditorTypingPerfTests: OrbeTestCase {
     let root = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     for (label, path, needle) in [
-      ("japanese-markdown", "docs/spec/chrome/board.md", "。"),
-      ("symbols-after-japanese", "docs/spec/palette/tasks.md", "▪ claude 入力待ち"),
+      ("japanese-markdown", "docs/spec/editor/faces.md", "。"),
+      ("symbols-after-japanese", "docs/spec/palette/worktree.md", "▪ タブ中"),
       ("long-japanese-paragraph", "docs/spec/editor/code.md", "を丸ごと置き換える"),
     ] {
       let text = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)

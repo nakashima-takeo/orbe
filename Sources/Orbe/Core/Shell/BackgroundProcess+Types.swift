@@ -9,18 +9,8 @@ extension BackgroundProcess {
     var directory: String
     var stdin: Data?
     var elapsedLimit: TimeInterval
-    var idleLimit: TimeInterval?
-    var stdout: Stdout
+    var stdout: Capture
     var stderr: Capture
-  }
-
-  /// 標準出力の扱い。
-  enum Stdout {
-    /// 上限まで貯める。
-    case collect(Capture)
-    /// 1 行ずつ渡し、貯めない。`maxLength` を超えた行は渡さずに捨て、`Outcome.droppedLines` に数える。
-    /// `onLine` が終わり方（出力量の上限・止めた）を返したら、それで打ち切る。nil なら続ける。呼ばれるのは裏の直列キュー。
-    case lines(maxLength: Int, onLine: (Data) -> Ending?)
   }
 
   /// 貯める出力の上限。`overflowStops` が偽なら、超えた分を捨てて走らせ続ける。
@@ -41,9 +31,8 @@ extension BackgroundProcess {
     var truncated = false
   }
 
-  enum Limit: Equatable, CaseIterable {
+  enum Limit: Equatable {
     case elapsed
-    case idle
     case output
   }
 
@@ -60,7 +49,6 @@ extension BackgroundProcess {
     let ending: Ending
     let stdout: Captured
     let stderr: Captured
-    let droppedLines: Int
   }
 }
 

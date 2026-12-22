@@ -62,3 +62,10 @@ extension FakeControlTarget {
     return outcome(["ok": true, "revoked": false])
   }
 }
+
+extension ClearableValue {
+  /// 指定された値。`.clear` は nil。
+  fileprivate var value: Value? {
+    if case .set(let value) = self { value } else { nil }
+  }
+}

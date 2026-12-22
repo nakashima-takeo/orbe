@@ -182,8 +182,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   // 終了時に残存ハーネス子プロセス・DB ロック・デバウンス待ちの構成変更を取りこぼさず確定させる。
   func applicationWillTerminate(_ notification: Notification) {
     ControlServer.shared.stop()
-    BackgroundRuns.shared.stopAll()
-    windowController?.settleTaskPaletteEditing()
     windowController?.settleSettingsPaletteEditing()
     MainActor.assumeIsolated { windowController?.finalizeHarnessForTermination() }
     windowController?.flushSave()

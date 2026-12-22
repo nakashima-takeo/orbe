@@ -1,9 +1,7 @@
 import Foundation
 
 /// 外部やエージェントが Orbe を操作するための domain 操作（main でのみ呼ぶ）。実体は WindowController で、ControlServer が main へ hop して叩く。
-protocol ControlTarget:
-  ControlTaskTarget, ControlAutomationTarget, ControlBoardTarget, ControlHarnessTarget
-{
+protocol ControlTarget: ControlHarnessTarget {
   func controlListWorkspaces() -> [[String: Any]]
   /// タブを列挙する。workspaceId 指定でその workspace のタブだけ。未知 id は -32004。
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>

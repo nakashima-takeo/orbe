@@ -6,7 +6,7 @@ import XCTest
 
 /// `HarnessTabBody` の接続中 `"working"` 投影・`batchProjection`・`attachHub`（`firstInput` 有無）・
 /// `finishConnectTask` 世代保護・`detachForClose` 遮断、および `WindowController` 統合（タブバー・TopBar・
-/// Worktree 集約・`list_tabs`・`wait_for_event`・`finalizeHarnessForTermination` 先行終了ガード）を守る。
+/// `list_tabs`・`wait_for_event`・`finalizeHarnessForTermination` 先行終了ガード）を守る。
 extension HarnessLiveStateTests {
   /// `HarnessTabBody` の接続開始・連続開始・`finishConnectTask` トークン保護・`attachHub`（`firstInput` あり/なし）・
   /// 失敗/取消復帰・`detachForClose` でフリッカーや重複 emit や誤 `clear` が起きないことを検証する。
@@ -65,7 +65,7 @@ extension HarnessLiveStateTests {
     try verifySavedAttachFailureCancelAndDetachGuard(registry: registry, gate: gate)
   }
 
-  /// 親の再開接続中（`body.isConnecting`）はタブ・TopBar ロールアップ・Worktree 集約・`list_tabs`・
+  /// 親の再開接続中（`body.isConnecting`）はタブ・TopBar ロールアップ・`list_tabs`・
   /// `wait_for_event` が `"working"` を観測し（通知音なし）、接続失敗で `"clear"` へ戻る。
   /// （対: `testFinalizeHarnessForTerminationSuppressesClearEmitWhileConnecting` の否定条件は、
   /// ここで失敗時 `clear` が制御キューへ同期配送されて届くことを前提とする）
@@ -103,7 +103,6 @@ extension HarnessLiveStateTests {
 
     XCTAssertEqual(harnessTab.agentState, "working", "接続中ハーネスタブは working を投影する")
     XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces)["working"], 1, "TopBar ロールアップへ計上される")
-    XCTAssertEqual(wc.worktreeAgents.agents[dir]?.state, .working, "Worktree 集約も接続中 working を反映する")
     let listed = try wc.controlListTabs(workspaceId: wc.current.id).get()
     let row = try XCTUnwrap(listed.first { $0["tabId"] as? Int == harnessTab.id })
     XCTAssertEqual(row["agentState"] as? String, "working", "list_tabs も接続中 working を返す")
@@ -116,7 +115,6 @@ extension HarnessLiveStateTests {
     gate.release()
     pumpMain(until: { harnessTab.agentState == nil }, "接続失敗後に投影が消去される")
     wc.flushChrome()
-    XCTAssertNil(wc.worktreeAgents.agents[dir], "接続失敗後は Worktree 集約からも消える")
     let clearEvt = try XCTUnwrap(
       (wire.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any],
       "接続失敗時は agent_state: clear が制御キューへ同期配送される（これが成り立たなくなれば "
