@@ -73,6 +73,7 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 - [config](spec/platform/config.md) — 設定の 3 層読み込みとテーマ
 - [persistence](spec/platform/persistence.md) — 構成の永続と復元・resume
 - [session-log](spec/platform/session-log.md) — エージェントセッションの開始・終了の記録と復元
+- [jobs](spec/platform/jobs.md) — ジョブのカレンダー・予定の計算・起動できなかった回の補完
 - [git](spec/platform/git.md) — Git 操作・worktree の作成と削除
 - [shell-path](spec/platform/shell-path.md) — GUI 起動時の子プロセス PATH の解決
 - [channel](spec/platform/channel.md) — dev / release ビルドチャネル
