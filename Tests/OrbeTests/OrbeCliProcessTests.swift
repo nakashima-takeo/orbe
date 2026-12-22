@@ -188,9 +188,9 @@ final class OrbeCliProcessTests: OrbeTestCase {
     }
   }
 
-  /// `session log`: 2 行・`--limit` はファイル順の末尾を残して stderr で告げる・人向けの行の title 列
-  /// （closed だけ）・相対 `--since` の 3 単位・`--until`・`--session`。境界は 90 分前の opened を 1 行足して
-  /// 見る（サーバは in-process と同じファイルを読む）。
+  /// `session log`: opened → closed の 2 行・`--limit` はファイル順の末尾を残して落としたことを stderr で告げる・人向けの
+  /// 行の title 列（closed だけ）・相対 `--since` の 3 単位・`--until`・`--session`・人向けのセルの制御文字の置き換え。
+  /// 境界と置き換えは 90 分前の opened を 1 行足して見る（サーバは in-process と同じファイルを読む）。
   private func driveSessionLog(_ control: ControlProcess, sessionId: String) throws {
     let log = try XCTUnwrap(control.orbJSON(["session", "log"])["events"] as? [[String: Any]])
     XCTAssertEqual(
@@ -214,7 +214,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
     try SessionLogWriter.append(
       SessionEvent(
         ts: Date().addingTimeInterval(-90 * 60), kind: .opened,
-        workspace: .init(name: "main", rootPath: "/tmp"), cwd: "/tmp",
+        workspace: .init(name: "main", rootPath: "/tmp"), cwd: "/tmp/a\tb\u{202E}c\u{2066}d 🧑‍💻",
         agent: .init(command: "claude", sessionId: oldId)),
       to: XCTUnwrap(AgentSessionLog.fileURL))
     let recent = step(control, ["session", "log", "--since", "30m"], expect: sessionId)
@@ -227,7 +227,12 @@ final class OrbeCliProcessTests: OrbeTestCase {
     XCTAssertEqual(columns.last?[7], "controlAPI", "session log: 人向けの行に origin が載る: \(recent)")
     XCTAssertFalse(recent.contains(oldId), "session log --since 30m: 90 分前の行は落ちる: \(recent)")
     for since in ["2h", "1d"] {
-      step(control, ["session", "log", "--since", since], expect: oldId)
+      let old = step(control, ["session", "log", "--since", since], expect: oldId)
+        .split(separator: "\n").first { $0.contains(oldId) }?
+        .split(separator: "\t", omittingEmptySubsequences: false)
+      XCTAssertEqual(
+        old?[5], "/tmp/a b c d 🧑‍💻",
+        "session log: タブ文字と双方向制御文字は空白になり、ZWJ でつないだ絵文字は残る")
     }
     let hourAgo = SessionEvent.iso8601(Date().addingTimeInterval(-3600))
     XCTAssertEqual(
