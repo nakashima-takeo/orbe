@@ -30,9 +30,17 @@ class SnapshotTestCase: OrbeTestCase {
     if let ready { pumpMain(until: ready, "載せ直した面の読み直しが終わる") }
     settleBeforeCapture()
 
-    guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
-    host.cacheDisplay(in: host.bounds, to: rep)
-    return rep.representation(using: .png, properties: [:])
+    return capturePNG(host)
+  }
+
+  /// `view` をその場で描いて PNG にする。描いた画像は戻る前に手放す——gallery は 1 つのテストで数百枚を撮るので、テストの
+  /// 終わりまで残すとメモリを使い切る。
+  func capturePNG(_ view: NSView) -> Data? {
+    autoreleasepool {
+      guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+      view.cacheDisplay(in: view.bounds, to: rep)
+      return rep.representation(using: .png, properties: [:])
+    }
   }
 
   /// 撮る直前に呼ぶ。既定は何もしない（`cacheDisplay` は、その場で描く）。

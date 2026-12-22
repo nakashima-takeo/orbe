@@ -183,10 +183,9 @@ extension DesignGallerySnapshotTests {
         model.cancelBackgroundWork()
       }
       mountAndFocusInteractiveHarness(shot: shot, model: model, host: host, window: window)
-      let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-      host.cacheDisplay(in: host.bounds, to: rep)
+      let data = try XCTUnwrap(capturePNG(host))
       let url = dir.appendingPathComponent(dark ? shot.name : "\(base)_light.png")
-      try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
+      try data.write(to: url)
       print("[gallery] wrote \(url.path)")
     }
   }
