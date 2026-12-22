@@ -33,7 +33,7 @@ enum HomeFolder {
     do {
       try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     } catch {
-      NSLog("[home] folder not created: \(error)")
+      NSLog("%@", "[home] folder not created: \(error)")
     }
   }
 }
