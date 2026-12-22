@@ -18,6 +18,20 @@ extension EditorDiffPerfTests {
     ]
   }
 
+  /// 取り直す前の比べ——区間は `earlierHunks`、対はその区間に入るもの。
+  static func earlier(_ comparison: LineComparison) -> LineComparison {
+    let hunks = earlierHunks(comparison.hunks)
+    var pairs = LinePairs()
+    var next = hunks.startIndex
+    for entry in comparison.pairs.entries {
+      while next < hunks.endIndex, hunks[next].newLines.upperBound <= entry.row.new { next += 1 }
+      guard next < hunks.endIndex else { break }
+      guard hunks[next].newLines.contains(entry.row.new) else { continue }
+      pairs.append(entry.row, comparison.pairs.spans[entry.spans])
+    }
+    return LineComparison(hunks: hunks, pairs: pairs)
+  }
+
   /// 1 行がおよそ `length` 字の日本語と英数字の段落と空の行を交互に、`bytes` を超えるまで並べた本文（段落ごとに中身を変える）。
   static func paragraphs(length: Int, bytes: Int) -> String {
     let phrases = [
