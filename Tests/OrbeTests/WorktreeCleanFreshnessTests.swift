@@ -238,12 +238,12 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
         unsavedDocuments: [document])
     }
 
-    XCTAssertEqual(
-      first[tab.path],
-      .failed(CleanFailure(step: .inUse(.tab(cwd: tab.path, agentState: nil)), log: "")))
-    XCTAssertEqual(
-      first[edit.path],
-      .failed(CleanFailure(step: .inUse(.unsavedDocument(path: document)), log: "")))
+    let tabInUse = CleanOutcome.failed(
+      CleanFailure(step: .inUse(.tab(cwd: tab.path, agentState: nil)), log: ""))
+    let documentInUse = CleanOutcome.failed(
+      CleanFailure(step: .inUse(.unsavedDocument(path: document)), log: ""))
+    XCTAssertEqual(first[tab.path], tabInUse)
+    XCTAssertEqual(first[edit.path], documentInUse)
     XCTAssertEqual(first[free.path], .succeeded(branch: "feat/free", pruned: false))
     let branches = git(["branch"]).stdoutText
     for kept in [tab, edit] {
@@ -251,7 +251,12 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
       XCTAssertTrue(branches.contains(try XCTUnwrap(kept.branch)))
     }
 
-    usage = WorktreeUsage()
+    // 使われているうちに削除を始めれば、汚れを調べている間に使われなくなっても残す（その間に保存された変更は、
+    // 調べた結果に出ないことがある）。
+    let released = delete([tab, edit], with: provider) { usage = WorktreeUsage() }
+    XCTAssertEqual(released[tab.path], tabInUse)
+    XCTAssertEqual(released[edit.path], documentInUse)
+
     XCTAssertTrue(waitUntil(30) { !provider.classificationPending })
     let retried = delete([tab, edit], with: provider)
     XCTAssertEqual(retried[tab.path], .succeeded(branch: "feat/tab", pruned: false))

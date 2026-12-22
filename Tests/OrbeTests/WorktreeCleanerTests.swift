@@ -109,6 +109,19 @@ final class WorktreeCleanerTests: OrbeTestCase {
     XCTAssertFalse(git(["worktree", "list"]).stdoutText.contains(wt.path), "登録が残らない")
   }
 
+  /// 一覧を読んだ時点で実体が無かった worktree も、削除の直前に実体が戻っていれば、未コミットの変更を確かめる。
+  /// 省くと、外付けディスクの再接続や同じパスへの作り直しで戻った変更を、確かめずに消す。
+  func testWorktreeThatReappearedIsCheckedBeforeDeletion() throws {
+    let wt = try addWorktree("wt-back", branch: "feat/back")
+    try write("a.txt", "edited", in: wt.path)
+    cleaner = makeCleaner(prunablePaths: [wt.path])
+
+    let outcomes = try run([wt.request(deleteBranch: false)])
+
+    XCTAssertEqual(outcomes[wt.path], .failed(CleanFailure(step: .dirty, log: "")))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: wt.path))
+  }
+
   /// ブランチ削除だけが落ちた行の再試行は、**worktree のステップを飛ばしてブランチ削除から撃つ**。
   /// 飛ばさないと、実体の無いパスへの status で必ず落ち「未コミットの変更がある」と逆の理由が出る。
   func testRetryOfABranchFailureDeletesTheBranchAlone() throws {
