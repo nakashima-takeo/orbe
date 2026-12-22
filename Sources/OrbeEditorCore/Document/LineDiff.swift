@@ -43,7 +43,8 @@ public struct LineHunk: Equatable, Sendable {
 ///
 /// 区間の列の形: 昇順・重ならない（区間の間に文脈の行を挟む）・両側とも本文の中（件数 0 の側の境は `0...行数`）・区間の
 /// 外の行は両側で 1 対 1。編集でずらしたハンク（`VersionedEdit.track`）も同じ形を保つ。差分の出力では、さらに区間の外で
-/// 対応する行が同じ中身で、最小とは限らない（上限を越えた残りは 1 区間）。
+/// 対応する行が同じ中身で、最小とは限らない（上限を越えた残りは 1 区間）。追加だけ・削除だけの区間は、足した・消した
+/// 塊の切れ目に寄せてある。
 public enum LineDiff {
   /// 差分を取る手間の上限。超えれば、共通の先頭・末尾を落とした残り全体を 1 つの変更区間にする（時間を有界にする）。
   public enum Limit: Equatable, Sendable {
@@ -105,7 +106,7 @@ public enum LineDiff {
 
   /// 空の本文と空でない本文の行差分を、行を割らずに端の行だけで決める（本文が写しなら、空の本文との diff を本文の
   /// 大きさに依らない手間で出す）。空の本文の 1 行は、本文の先頭か末尾の空の行とだけ対応させる（途中の空の行には
-  /// 結ばない）。`isNew` なら本文が新しい側（両側とも空なら区間は無い）。
+  /// 結ばない）。区間は初めから塊の切れ目にある。`isNew` なら本文が新しい側（両側とも空なら区間は無い）。
   private static func againstEmpty(_ text: Ends?, isNew: Bool) -> [LineHunk] {
     guard let text else { return [] }
     let firstIsEmpty = text.first == newline
@@ -125,21 +126,27 @@ public enum LineDiff {
   ) -> [LineHunk] {
     let old = lines(of: baseUnits)
     let new = lines(of: currentUnits)
-    let bothEndInNewline = baseUnits.last == newline && currentUnits.last == newline
-    let (prefix, suffix) = commonEnds(old, new, tail: bothEndInNewline ? 1 : 0)
-    let oldRest = old[prefix..<(old.count - suffix)]
-    let newRest = new[prefix..<(new.count - suffix)]
-    guard !oldRest.isEmpty || !newRest.isEmpty else { return [] }
-    let whole = [
-      hunk(oldStart: prefix, oldCount: oldRest.count, newStart: prefix, newCount: newRest.count)
-    ]
-    if case .lines(let maximum) = limit, oldRest.count + newRest.count > maximum { return whole }
-    let (oldIDs, newIDs) = identities(oldRest, newRest)
+    let tail = baseUnits.last == newline && currentUnits.last == newline ? 1 : 0
+    let (prefix, suffix) = commonEnds(old, new, tail: tail)
+    let rest = restHunks(
+      old[prefix..<(old.count - suffix)], new[prefix..<(new.count - suffix)], prefix: prefix,
+      limit: limit)
+    return alignedToBlocks(rest, old, new, tail: tail)
+  }
+
+  /// 共通の先頭 `prefix` 行と共通の末尾を落とした残りの行差分。
+  private static func restHunks(
+    _ old: ArraySlice<Line>, _ new: ArraySlice<Line>, prefix: Int, limit: Limit
+  ) -> [LineHunk] {
+    guard !old.isEmpty || !new.isEmpty else { return [] }
+    let whole = [hunk(oldStart: prefix, oldCount: old.count, newStart: prefix, newCount: new.count)]
+    if case .lines(let maximum) = limit, old.count + new.count > maximum { return whole }
+    let (oldIDs, newIDs) = identities(old, new)
     if case .edits(let maximum) = limit, !withinEdits(oldIDs, newIDs, maximum) { return whole }
     let difference = newIDs.difference(from: oldIDs)
-    var removed = [Bool](repeating: false, count: oldRest.count)
+    var removed = [Bool](repeating: false, count: old.count)
     for case .remove(let offset, _, _) in difference.removals { removed[offset] = true }
-    var inserted = [Bool](repeating: false, count: newRest.count)
+    var inserted = [Bool](repeating: false, count: new.count)
     for case .insert(let offset, _, _) in difference.insertions { inserted[offset] = true }
     return collect(removed: removed, inserted: inserted, offset: prefix)
   }
@@ -232,7 +239,7 @@ public enum LineDiff {
 
   /// 行の中身（改行を含まない）。行の同一性は UTF-16 の単位の列——`String ==` の正準等価（NFC と NFD を同じとみなす）では
   /// なく、git が違うと言う行をここも違うと言う。
-  private typealias Line = ArraySlice<UInt16>
+  typealias Line = ArraySlice<UInt16>
 
   private static func lines(of units: ContiguousArray<UInt16>) -> [Line] {
     var result: [Line] = []
