@@ -11,7 +11,8 @@ extension HarnessStreamStateAndMappingTests {
   func testDiffCarriesSourceOnlyForCompletedTools() {
     let sessions = [makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)]
     let ctx = makeMapperContext(sessions: sessions)
-    let sampleDiff = HarnessACPToolContent.diff(path: "a.swift", oldText: "old\n", newText: "new\n")
+    let sampleDiff = HarnessACPToolContent.diff(
+      path: "dir/a\tb.swift", oldText: "old\n", newText: "new\n")
 
     assertCommittedToolStatusesDiffSource(sampleDiff: sampleDiff, context: ctx)
     assertDelayedAndOrphanToolContentDiffSource(sampleDiff: sampleDiff, context: ctx)
@@ -105,7 +106,7 @@ extension HarnessStreamStateAndMappingTests {
       return false
     }
     if let source {
-      XCTAssertEqual(source, HarnessDiffSource(path: "a.swift", newText: "new\n"))
+      XCTAssertEqual(source, HarnessDiffSource(path: "dir/a\tb.swift", newText: "new\n"))
     }
     return source != nil
   }
