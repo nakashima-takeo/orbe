@@ -93,9 +93,14 @@ do_start() {
   local build_id
   build_id="$(/usr/libexec/PlistBuddy -c 'Print :OrbeBuildID' "$app/Contents/Info.plist" 2>/dev/null || echo unknown)"
 
-  local state_dir; state_dir="$(mktemp -d)"
-  # 成功を返すまでは、失敗でも中断でも片付ける。関数の外で中断されても読めるように、パスはここで展開しておく。
-  trap "python3 '$LIFECYCLE' stop '$state_dir' >&2" EXIT
+  # 成功を返すまでは、失敗でも中断でも片付ける。シグナルにもトラップを置くのは、実行中のコマンドが終わってから
+  # 片付けるため。無いと、コピーの書き込みと片付けが重なって state dir が残り、SIGINT は無視されることもある。
+  state_dir=""
+  trap '[ -z "$state_dir" ] || python3 "$LIFECYCLE" stop "$state_dir" >&2' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  state_dir="$(mktemp -d)"
   local sock="$state_dir/control.sock" log="$state_dir/orbe.log" own="$state_dir/.sandbox"
   fail() {
     echo "FAIL: $1" >&2
