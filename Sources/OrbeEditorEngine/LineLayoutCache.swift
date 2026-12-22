@@ -20,8 +20,8 @@ struct LaidOutLine {
   /// 打ち切って描かない単位の数と、行末に出す印（打ち切っていなければ nil）。
   var omitted = 0
   var omittedMark: OmittedMark?
-  /// 行の中の位置と x の対応（キャレット・選択の地・強調の地・装備・横の「見えるところまで」が要る行だけ。要るまで
-  /// 作らない）。
+  /// 行の中の位置と x の対応（キャレット・字の範囲の地・選択の地・強調の地・装備・横の「見えるところまで」が要る行だけ。
+  /// 要るまで作らない）。
   var carets: CaretMap?
   /// 行の装備の素。
   var decor: LineDecor

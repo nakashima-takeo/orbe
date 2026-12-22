@@ -155,7 +155,7 @@ private final class DiffStage {
 
   init(
     queries: URL,
-    scene make: (URL, URL) throws -> EditorDiffFixtures.Scene =
+    scene make: @MainActor (URL, URL) throws -> EditorDiffFixtures.Scene =
       EditorDiffFixtures.scene(queriesRoot:in:)
   ) throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
