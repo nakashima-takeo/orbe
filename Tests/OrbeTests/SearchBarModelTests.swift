@@ -50,8 +50,7 @@ final class SearchBarModelTests: OrbeTestCase {
     XCTAssertEqual(terminal.countText(l10n), "3+", "端末の打ち切り")
   }
 
-  /// 総数が 0 なら「一致なし」。総数が無い（端末は負の値を「無い」として渡す）なら未確定で、件数を出さない。検索語が空なら、
-  /// 総数が届いても件数を出さない。
+  /// 総数が 0 なら「一致なし」。総数が無ければ未確定で、件数を出さない。検索語が空なら、総数が届いても件数を出さない。
   func testNoMatchSaysSoAndAnUnknownTotalOrEmptyNeedleShowsNoCount() {
     let model = model()
 
@@ -66,5 +65,30 @@ final class SearchBarModelTests: OrbeTestCase {
     model.updateCount(selected: 1, total: 3)
     XCTAssertNil(model.countText(l10n), "検索語が空なら出さない")
     XCTAssertFalse(model.countIsNoMatch)
+  }
+
+  /// 端末の検索語を変えると、libghostty は前の検索を止めた合図（総数 0 と位置なし）を先に送る。合図の後は件数を出さず、
+  /// 新しい検索語の総数として 0 が届いてから「一致なし」を出す。大文字小文字だけの変更では何も送らないので、出ている件数を保つ。
+  func testTheTerminalReadsTheStopOfThePreviousSearchAsUnknownNotAsNoMatch() throws {
+    let terminal = SurfaceView(frame: .zero, cwd: "/tmp")
+    terminal.showSearch()
+    let bar = try XCTUnwrap(terminal.searchBar)
+    let model = bar.rootView.model
+    model.needle = "e"
+    terminal.updateSearchTotal(3)
+
+    bar.onNeedleChange?("E")
+    terminal.updateSearchSelected(1)
+    let count = try XCTUnwrap(model.countText(l10n), "大文字小文字だけの変更で件数が消えた")
+    XCTAssertTrue(count.hasSuffix("/3"), "大文字小文字だけの変更の後に次へ進む: \(count)")
+
+    terminal.updateSearchTotal(0)
+    terminal.updateSearchSelected(nil)
+    XCTAssertNil(model.countText(l10n), "前の検索を止めた合図の後は出さない")
+    XCTAssertFalse(model.countIsNoMatch, "前の検索を止めた合図は警告の色にしない")
+
+    terminal.updateSearchTotal(0)
+    XCTAssertEqual(model.countText(l10n), l10n.string(.searchNoMatch), "新しい検索語の総数が 0")
+    XCTAssertTrue(model.countIsNoMatch)
   }
 }
