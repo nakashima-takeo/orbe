@@ -164,16 +164,16 @@ private struct HarnessSessionScrollContentView: View {
       return
     }
     let pending = liveStream.sessionStates[data.sessionId]?.scrollRequest
-    let hasPendingNonAnimatedBottomRequest =
-      pending?.targetId == HarnessSessionStreamView.bottomAnchorId && pending?.animated == false
+    let hasPendingImmediateBottomRequest =
+      pending?.movesImmediatelyToBottom(reduceMotion: reduceMotion) == true
     if bottomReach.isUserScrolling {
       let isJumpingToBottom =
         bottomReach.isConvergingToBottom
-        || (hasPendingNonAnimatedBottomRequest && pending?.origin == .userJump)
+        || (hasPendingImmediateBottomRequest && pending?.origin == .userJump)
       guard !isJumpingToBottom else { return }
       data.onNearBottomChange(false)
       data.onBottomPinChange(false)
-    } else if !bottomReach.isSuppressingUnpinReport, !hasPendingNonAnimatedBottomRequest {
+    } else if !bottomReach.isSuppressingUnpinReport, !hasPendingImmediateBottomRequest {
       data.onNearBottomChange(false)
     }
   }
@@ -182,7 +182,7 @@ private struct HarnessSessionScrollContentView: View {
     guard let request,
       liveStream.sessionStates[data.sessionId]?.scrollRequest?.serial == request.serial
     else { return }
-    if request.targetId == HarnessSessionStreamView.bottomAnchorId, !request.animated {
+    if request.movesImmediatelyToBottom(reduceMotion: reduceMotion) {
       moveToBottom(origin: request.origin, proxy: proxy)
     } else if request.targetId == HarnessSessionStreamView.topAnchorId {
       moveToTop(proxy)

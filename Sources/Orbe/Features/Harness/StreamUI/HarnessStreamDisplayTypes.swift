@@ -261,6 +261,11 @@ struct HarnessScrollRequest: Equatable {
   let animated: Bool
   let origin: Origin
   let serial: UInt64
+
+  /// 末尾への即時移動か。Reduce Motion ではアニメーション付きの要求でも即時に移動する。
+  func movesImmediatelyToBottom(reduceMotion: Bool) -> Bool {
+    targetId == HarnessSessionStreamView.bottomAnchorId && (!animated || reduceMotion)
+  }
 }
 
 struct HarnessLayoutSettleRequest: Equatable {

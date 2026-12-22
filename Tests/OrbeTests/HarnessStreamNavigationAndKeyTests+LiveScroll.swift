@@ -302,6 +302,32 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertTrue(initialActiveModel.showsComposerLiveStatus)
   }
 
+  func mountStreamScrollWindow(
+    model: HarnessStreamModel, height: CGFloat = 140, reduceMotion: Bool = false
+  ) throws -> (OffscreenOrbeWindowFake, NSScrollView) {
+    let window = OffscreenOrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 420, height: height),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: ObservedSessionStreamHost(model: model)
+        .frame(width: 420, height: height)
+        .environment(\.localization, LocalizationStore(language: .ja))
+        .environment(\.chromeFontResolver, ChromeFontResolver())
+        .environment(\._accessibilityReduceMotion, reduceMotion))
+    window.contentView = hosting
+    placeOffscreen(window)
+    flush(window)
+    return (window, try XCTUnwrap(findScrollView(in: hosting)))
+  }
+
+  private func findScrollView(in view: NSView) -> NSScrollView? {
+    if let sv = view as? NSScrollView { return sv }
+    for sub in view.subviews {
+      if let found = findScrollView(in: sub) { return found }
+    }
+    return nil
+  }
+
   /// 自動追従と同じ経路の末尾移動を要求する。
   func requestAutoFollow(_ model: HarnessStreamModel) {
     model.requestScroll(

@@ -293,36 +293,11 @@ extension HarnessStreamNavigationAndKeyTests {
     flush(window)
   }
 
-  func mountStreamScrollWindow(
-    model: HarnessStreamModel, height: CGFloat = 140
-  ) throws -> (OffscreenOrbeWindowFake, NSScrollView) {
-    let window = OffscreenOrbeWindowFake(
-      contentRect: NSRect(x: 0, y: 0, width: 420, height: height),
-      styleMask: [.borderless], backing: .buffered, defer: false)
-    let hosting = NSHostingView(
-      rootView: ObservedSessionStreamHost(model: model)
-        .frame(width: 420, height: height)
-        .environment(\.localization, LocalizationStore(language: .ja))
-        .environment(\.chromeFontResolver, ChromeFontResolver()))
-    window.contentView = hosting
-    placeOffscreen(window)
-    flush(window)
-    return (window, try XCTUnwrap(findScrollView(in: hosting)))
-  }
-
   func makeScrollBoundaryEntries(messageCount: Int) -> [HarnessEntry] {
     [.delivered(items: [HarnessDeliveredItem(kind: .human, summary: "t0", shown: "ターン0")])]
       + (0..<messageCount).map {
         HarnessEntry.message(text: "メッセージ \($0): 高さを稼ぐための本文テキスト")
       }
-  }
-
-  private func findScrollView(in view: NSView) -> NSScrollView? {
-    if let sv = view as? NSScrollView { return sv }
-    for sub in view.subviews {
-      if let found = findScrollView(in: sub) { return found }
-    }
-    return nil
   }
 
   func isAtBottom(_ scrollView: NSScrollView) -> Bool {
