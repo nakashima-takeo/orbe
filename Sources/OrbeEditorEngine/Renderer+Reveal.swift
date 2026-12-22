@@ -31,7 +31,8 @@ extension Renderer {
     let row = text.row(containing: location)
     let start = text.lineStart(row)
     let line = slot.lines.line(
-      row: row, source: { material.rows.source(row: row, in: text).source },
+      row: row, insertions: material.rows.insertedCharacters.insertions(into: row),
+      source: { material.rows.source(row: row, in: text).source },
       tabColumns: material.tabColumns, config: slot.config, fonts: fonts, carets: true)
     guard let carets = line.carets else { return nil }
     let map = material.rows.map(ofLine: row)

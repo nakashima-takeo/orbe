@@ -72,8 +72,37 @@ struct PlacedInsertedCharacters: Sendable {
   }
 }
 
+/// 行 1 つへ差し込む字と、字を取る行。描いた段を使い回せるかは、これを比べて判断する——組んだ字は、差し込みと、字を取る
+/// 出どころの本文で決まる。
+struct LineInsertions: Equatable, Sendable {
+  /// 字を取る出どころの番号（→ `PlacedInsertedCharacters.Source.id`）と、並びの出どころの添字。
+  let sourceID: Int
+  let source: Int
+  /// 字を取る、出どころの行。
+  let line: Int
+  private(set) var spans: ArraySlice<InsertedCharacters.Span>
+
+  /// 並び全体の差し込みの配列を保持しないコピー。
+  var detached: LineInsertions {
+    var copy = self
+    copy.spans = ArraySlice(Array(spans))
+    return copy
+  }
+}
+
 /// 描く字の列。
 extension PlacedInsertedCharacters {
+  /// 行 `line` へ差し込む字（無ければ nil）。
+  func insertions(into line: Int, of source: Int? = nil) -> LineInsertions? {
+    guard !characters.isEmpty, let inserted = characters.inserted(into: line, of: source) else {
+      return nil
+    }
+    let row = inserted.row
+    return LineInsertions(
+      sourceID: sources[row.source].id, source: row.source, line: row.sourceLine,
+      spans: inserted.spans)
+  }
+
   /// 行 `line` の、文書の列と描く位置の対応。
   func map(ofLine line: Int, of source: Int? = nil) -> ShownMap {
     guard !characters.isEmpty else { return .identity }

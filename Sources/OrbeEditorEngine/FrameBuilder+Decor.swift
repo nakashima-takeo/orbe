@@ -1,23 +1,26 @@
 import Foundation
 import OrbeEditorCore
 
-/// 行の装備の素——見せる空白の並び・URL の区間（どれも組んだ列の中の位置）。行の中身とリンク検出スキーム
-/// （`linkSchemes`）で決まるので、組版のキャッシュがその組を鍵に覚え（`LineLayoutCache.read`）、変わらない限り作り直さない。
+/// 行の装備の素——見せる空白の並び（差し込んだ字の空白を含む）・URL の区間（途中に差し込んだ字を含む。どれも組んだ列の中の
+/// 位置）。行の中身とリンク検出スキーム（`linkSchemes`）で決まるので、組版のキャッシュがその組を鍵に覚え
+/// （`LineLayoutCache.read`）、変わらない限り作り直さない。
 /// 規則は Core の純関数（`WhitespaceRuns`・`LinkDetector`）。
 struct LineDecor: Sendable {
   var whitespace: [Range<ShownOffset>]
   var links: [Range<ShownOffset>]
 
-  /// 読むのは描きうる先頭（`LineShaper.Source`）の UTF-16 単位で、URL を含みうる行だけ字に直して読む（対の片割れは
-  /// U+FFFD（1 単位）に読むので、位置はずれない）。
+  /// 読むのは描きうる先頭（`LineShaper.Source`）の UTF-16 単位で、URL は本文の字だけを、URL を含みうる行に限って文字列に
+  /// デコードして読む（サロゲートペアの片割れは U+FFFD（1 単位）として読むので、位置はずれない）。
   init(_ source: LineShaper.Source, schemes: LinkDetector.Schemes) {
-    let line = source.head
-    whitespace = WhitespaceRuns.runs(in: line).map(source.offsets)
+    whitespace = WhitespaceRuns.runs(in: source.head).map(source.offsets)
+    let line = source.body
     links =
       !schemes.isEmpty && LinkDetector.mayContainLinks(line)
-      ? LinkDetector.links(in: String(decoding: line, as: UTF16.self), schemes: schemes)
-        .map { source.offsets($0.range.location..<NSMaxRange($0.range)) }
-      : []
+      ? LinkDetector.links(in: String(decoding: line, as: UTF16.self), schemes: schemes).map {
+        source.map.shown(
+          ofColumn: $0.range.location)..<source.map.shown(
+            ofColumn: NSMaxRange($0.range), upstream: true)
+      } : []
   }
 
   init(whitespace: [Range<ShownOffset>], links: [Range<ShownOffset>]) {
@@ -81,8 +84,8 @@ extension FrameBuilder {
     }
   }
 
-  /// ⌘ を押したポインタの下の URL（行 `row` の中の位置。行の段のどれかの字の上にポインタがあれば、その URL）。
-  func hoveredLink(in rows: [RowInFrame], row: Int, _ c: Context) -> Range<ShownOffset>? {
+  /// ⌘ を押したポインタの下の URL（行 `row` の列。行の段のどれかの本文の字の上にポインタがあれば、その URL）。
+  func hoveredLink(in rows: [RowInFrame], row: Int, _ c: Context) -> Range<Int>? {
     guard let pointer = c.linkPointer else { return nil }
     let g = c.g
     for item in rows where item.row == row {
@@ -92,40 +95,43 @@ extension FrameBuilder {
       }
       let originX = c.indented(item.indent).originX
       for link in item.laid.decor.links {
-        let left = originX + Double(carets.x(at: link.lowerBound)) * g.scale
-        let right = originX + Double(carets.x(at: link.upperBound)) * g.scale
-        if pointer.x >= left, pointer.x < right { return link.absolute(from: item.range.start) }
+        let shown = link.absolute(from: item.range.start)
+        let columns = item.map.column(at: shown.lowerBound)..<item.map.column(at: shown.upperBound)
+        for part in item.map.shown(ofColumns: columns, in: item.range) {
+          let left = originX + Double(carets.x(at: part.lowerBound)) * g.scale
+          let right = originX + Double(carets.x(at: part.upperBound)) * g.scale
+          if pointer.x >= left, pointer.x < right { return columns }
+        }
       }
     }
     return nil
   }
 
-  /// URL `link`（行の中の位置）の、段 `row` に掛かる部分に下線を引く。
+  /// URL `link`（行の列）の、段 `row` に描く字に下線を引く。
   func drawLinkUnderline(
-    _ row: RowInFrame, link: Range<ShownOffset>, rowTop: Double,
-    window: ClosedRange<ShownOffset>?, _ c: Context
+    _ row: RowInFrame, link: Range<Int>, rowTop: Double, window: ClosedRange<ShownOffset>?,
+    _ c: Context
   ) {
-    let line = row.laid
     let g = c.g
     let originX = c.originX
     let s = g.scale
-    let local = link.relative(to: row.range.start)
-    guard let carets = line.carets, let window, local.upperBound > window.lowerBound,
-      local.lowerBound <= window.upperBound, local.upperBound > 0, local.lowerBound < line.end
-    else { return }
+    guard let carets = row.laid.carets, let window else { return }
     let baseline = rowTop + (Double(c.config.baseline) * s).rounded()
     let top = (baseline + Double(c.config.decorations.linkUnderlineOffset) * s).rounded()
     let thickness = max(
       1, (Double(c.config.decorations.linkUnderlineThickness) * s).rounded())
-    let left = originX + Double(carets.x(at: local.lowerBound)) * s
-    let right = originX + Double(carets.x(at: local.upperBound)) * s
-    let location = row.start + row.map.column(at: link.lowerBound)
+    let location = row.start + link.lowerBound
     let role = c.roles.roles(in: NSRange(location: location, length: 1)).first?.role
-    decorShapes.append(
-      ShapeInstance(
-        rect: SIMD4(
-          Float(left.rounded()), Float(top), Float(right.rounded() - left.rounded()),
-          Float(thickness)),
-        color: c.palette.ink(role).color.packed, radius: 0, kind: 0))
+    for part in row.map.shown(ofColumns: link, in: row.range)
+    where part.upperBound > window.lowerBound && part.lowerBound <= window.upperBound {
+      let left = originX + Double(carets.x(at: part.lowerBound)) * s
+      let right = originX + Double(carets.x(at: part.upperBound)) * s
+      decorShapes.append(
+        ShapeInstance(
+          rect: SIMD4(
+            Float(left.rounded()), Float(top), Float(right.rounded() - left.rounded()),
+            Float(thickness)),
+          color: c.palette.ink(role).color.packed, radius: 0, kind: 0))
+    }
   }
 }

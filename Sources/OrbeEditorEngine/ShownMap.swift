@@ -20,6 +20,13 @@ struct SegmentRange: Equatable {
     return end.map { offset < $0 || (offset == $0 && upstream) } ?? true
   }
 
+  /// 描く位置の区間 `range` のうち、この段に描く分（位置は段の頭から。無ければ nil）。
+  func part(of range: Range<ShownOffset>) -> Range<ShownOffset>? {
+    let lower = max(range.lowerBound, start)
+    let upper = end.map { min($0, range.upperBound) } ?? range.upperBound
+    return lower < upper ? (lower..<upper).relative(to: start) : nil
+  }
+
   /// 描く単位の列 `shown` の中の、段の区間。
   func units(in shown: LineShaper.Displayed) -> Range<ShownOffset> { start..<(end ?? shown.end) }
 }
@@ -86,6 +93,19 @@ struct ShownMap: Hashable {
     }
     if start < end { pieces.append(start..<end) }
     return pieces.map { $0.relative(to: segment.start) }
+  }
+
+  /// 描く位置 `offset` の本文の字と、間に差し込みの無い字の続き。
+  func text(around offset: ShownOffset) -> Range<ShownOffset> {
+    let next = first { $0.shown.lowerBound > offset }
+    let lower = next > 0 ? insertions[next - 1].shown.upperBound : 0
+    return lower..<(next < insertions.count ? insertions[next].shown.lowerBound : ShownOffset(.max))
+  }
+
+  /// 描く位置の区間 `range` に字の掛かる差し込み。
+  func insertions(in range: Range<ShownOffset>) -> ArraySlice<Insertion> {
+    let low = first { $0.shown.upperBound > range.lowerBound }
+    return insertions[low..<max(low, first { $0.shown.lowerBound >= range.upperBound })]
   }
 
   /// `reaches` が真になる最初の差し込みの番号（昇順に偽から真へ 1 度だけ変わる条件で引く。無ければ差し込みの数）。

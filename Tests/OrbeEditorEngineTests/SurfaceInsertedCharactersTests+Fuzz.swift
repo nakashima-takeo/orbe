@@ -124,9 +124,10 @@ extension SurfaceInsertedCharactersTests {
       rows: SurfaceRows(insertions: insertions, sources: sources, insertedCharacters: inserted))
   }
 
-  /// 本文 `text` の行へ、出どころ `sources` から差し込む字。行の長さを超える付き先と字の範囲も混ぜる。
+  /// 本文 `text` の行へ、出どころ `sources` から、見え方 `styles` 個のどれかで差し込む字。行の長さを超える付き先と字の範囲も
+  /// 混ぜる。
   func rows(
-    _ text: TextRope, _ sources: [TextRope], _ generator: inout SplitMix
+    _ text: TextRope, _ sources: [TextRope], styles: Int = 1, _ generator: inout SplitMix
   ) -> InsertedCharacters.Rows {
     var rows = InsertedCharacters.Rows()
     for line in 0..<text.lineCount where Bool.random(using: &generator) {
@@ -142,7 +143,9 @@ extension SurfaceInsertedCharactersTests {
         let isLong = Int.random(in: 0..<3, using: &generator) == 0
         from = start + Int.random(in: 0..<(isLong ? 120 : 12), using: &generator)
         guard from <= sourceLength + 2 else { break }
-        spans.append(InsertedCharacters.Span(columns: column..<end, text: start..<from, style: 0))
+        let style = styles == 1 ? 0 : Int.random(in: 0..<styles, using: &generator)
+        spans.append(
+          InsertedCharacters.Span(columns: column..<end, text: start..<from, style: style))
         column = max(end, column + 1) + Int.random(in: 0..<9, using: &generator)
       }
       rows.append(
