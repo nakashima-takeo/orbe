@@ -208,11 +208,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
       linkHoverController?.clearAll()
       let upLocal = convert(event.locationInWindow, from: nil)
       if linkHit(at: upLocal)?.id == press.link.id {
-        if let controller = linkHoverController {
-          controller.openURL(press.link.url)
-        } else {
-          NSWorkspace.shared.open(press.link.url)
-        }
+        openLink(press.link.url)
       }
       return
     }
@@ -233,6 +229,16 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
     cancelPendingLinkInteraction()
     linkHoverController?.clearAll()
     return super.menu(for: event)
+  }
+
+  override func linkMenuItems(at localPoint: NSPoint) -> [ActionMenu.Item] {
+    guard let url = linkHit(at: localPoint)?.url else { return [] }
+    return [
+      ActionMenu.Item(localization.string(.linkOpen), true) { [weak self] in self?.openLink(url) },
+      ActionMenu.Item(localization.string(.linkCopy), true) {
+        AppPasteboard.copy(url.absoluteString)
+      },
+    ]
   }
 
   override func scrollWheel(with event: NSEvent) {
@@ -260,6 +266,14 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   }
 
   // MARK: - Private Helpers
+
+  private func openLink(_ url: URL) {
+    if let controller = linkHoverController {
+      controller.openURL(url)
+    } else {
+      NSWorkspace.shared.open(url)
+    }
+  }
 
   private func singlePlainLinkHit(for event: NSEvent) -> HarnessInlineLinkPayload? {
     guard hasLinks,

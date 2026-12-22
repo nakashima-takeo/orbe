@@ -138,7 +138,7 @@ extension HarnessStreamLifecycleTests {
     XCTAssertEqual(
       model.committedProjection.items, committedBefore, "pendingChanged では確定投影を作り直さない")
     guard
-      case .assistantMessage(let pendingBlocks)? = model.displayedItems.first(where: {
+      case .assistantMessage(let pendingBlocks, _)? = model.displayedItems.first(where: {
         $0.id == "p-message-0"
       })?.kind
     else {

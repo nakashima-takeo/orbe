@@ -214,15 +214,7 @@ extension MetalTextView {
   /// AppKit が開く直前に足す項目のうち、AutoFill を取り除く（Writing Tools はメニューに足させない。サービスは残す）。
   override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
     super.willOpenMenu(menu, with: event)
-    for item in menu.items.reversed() where Self.isAutoFill(item) {
-      menu.removeItem(item)
-    }
-  }
-
-  /// AutoFill の項目か（公開の識別子が無いので、AppKit が付ける識別子と操作の名前で見分ける）。
-  private static func isAutoFill(_ item: NSMenuItem) -> Bool {
-    let names = [item.identifier?.rawValue, item.action.map(NSStringFromSelector)].compactMap { $0 }
-    return names.contains { $0.localizedCaseInsensitiveContains("autofill") }
+    menu.removeAutoFillItems()
   }
 }
 

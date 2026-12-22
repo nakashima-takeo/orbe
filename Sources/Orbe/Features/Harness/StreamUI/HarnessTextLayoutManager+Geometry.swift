@@ -40,6 +40,24 @@ extension HarnessTextLayoutManager {
       .first { $0.rect.contains(localPoint) }?.payload
   }
 
+  /// 点が字形の矩形に載っているときだけ、その文字位置を返す（行末より右や行間の余白は `nil`）。
+  func characterIndex(
+    onGlyphAt localPoint: NSPoint, in container: NSTextContainer, origin: NSPoint
+  ) -> Int? {
+    ensureLayout(for: container)
+    guard numberOfGlyphs > 0, let storage = textStorage else { return nil }
+    let point = NSPoint(x: localPoint.x - origin.x, y: localPoint.y - origin.y)
+    let glyph = glyphIndex(for: point, in: container)
+    let character = characterIndexForGlyph(at: glyph)
+    let glyphRect = boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+    guard glyphRect.contains(point), character < storage.length else { return nil }
+    let unit = (storage.string as NSString).character(at: character)
+    guard let scalar = UnicodeScalar(unit), CharacterSet.newlines.contains(scalar) else {
+      return character
+    }
+    return nil
+  }
+
   func boundingRectForLink(
     id: Int, in container: NSTextContainer, origin: NSPoint
   ) -> NSRect? {

@@ -254,9 +254,10 @@ enum L10n {
         + "Opening it in Orbe runs git with that repository’s configuration."
     ),
     .linkConfirmOpen: ("開く", "Open Link"),
+    .linkOpen: ("リンクを開く", "Open Link"),
+    .linkCopy: ("リンクをコピー", "Copy Link"),
     .linkBlockedTitle: ("Orbe はこのリンクを開きませんでした", "Orbe Blocked This Link"),
     .linkBlockedOK: ("OK", "OK"),
-    .linkBlockedCopy: ("リンクをコピー", "Copy Link"),
     .linkBlockedMalformed: (
       "対象が Orbe の開ける形のリンクではありません（scheme や宛先が無い、ファイルに query や fragment が付いている等）。",
       "The target is not a link Orbe can open (no scheme, no recipient, or a file link with a query or fragment)."

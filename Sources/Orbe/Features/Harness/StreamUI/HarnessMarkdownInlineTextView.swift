@@ -340,6 +340,7 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
   func makeNSView(context: Context) -> HarnessInlineLinkTextView {
     let view = HarnessInlineLinkTextView()
     view.linkHoverController = linkHoverController
+    view.applyMenuContext(from: context.environment)
     view.applyContentIfNeeded(config)
     view.setHasLinks(hasLinks)
     view.setCaretVisible(isCaretVisible)
@@ -351,6 +352,7 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
       nsView.linkHoverController?.clearHover(owner: nsView)
       nsView.linkHoverController = linkHoverController
     }
+    nsView.applyMenuContext(from: context.environment)
     let changed = nsView.applyContentIfNeeded(config)
     nsView.setHasLinks(hasLinks)
     if changed {

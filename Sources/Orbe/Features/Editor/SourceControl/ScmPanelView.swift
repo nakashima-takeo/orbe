@@ -65,10 +65,12 @@ private struct ScmTabs: View {
   /// …（項目は開いた時点の姿で照らす）。
   private func moreMenu() -> NSMenu {
     let canNetwork = panel.commitState.canNetwork
-    return ScmMenu.make([
-      ScmMenu.Item(l10n.string(.editorScmPull), canNetwork, panel.pull),
-      ScmMenu.Item(l10n.string(.editorScmPush), canNetwork, panel.control.push),
-      ScmMenu.Item(l10n.string(.editorScmFetch), canNetwork, panel.control.fetch),
+    return ActionMenu.make([
+      [
+        ActionMenu.Item(l10n.string(.editorScmPull), canNetwork, panel.pull),
+        ActionMenu.Item(l10n.string(.editorScmPush), canNetwork, panel.control.push),
+        ActionMenu.Item(l10n.string(.editorScmFetch), canNetwork, panel.control.fetch),
+      ]
     ])
   }
 }

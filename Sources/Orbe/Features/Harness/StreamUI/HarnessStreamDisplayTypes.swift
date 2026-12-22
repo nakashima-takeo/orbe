@@ -234,7 +234,8 @@ struct HarnessTurnMetaDisplay: Equatable {
 struct HarnessStreamItem: Identifiable, Equatable {
   enum Kind: Equatable {
     case userTurn(skill: String?, text: String)
-    case assistantMessage(blocks: [HarnessMarkdownBlock])
+    /// `copySource` は確定した回答の原文。進行中の回答では `nil`。
+    case assistantMessage(blocks: [HarnessMarkdownBlock], copySource: String?)
     case log(HarnessStreamLogItem)
     case workGroup(HarnessWorkGroup)
     /// 着地完了ターン末尾の静かな 1 行メタ（`<model> (<cli>) · <所要時間>`）。

@@ -334,8 +334,10 @@ extension HarnessSessionScrollContentView {
       HarnessUserTurnCardView(
         itemId: item.id, skill: skill, text: text, isFirst: isFirst,
         spine: data.turnSpine, isStaticPreview: data.isStaticPreview)
-    case .assistantMessage(let blocks):
-      assistantMessageView(blocks, showsStreamingCaret: showsStreamingCaret)
+    case .assistantMessage(let blocks, let copySource):
+      HarnessAssistantMessageView(
+        blocks: blocks, copySource: copySource, highlightStore: data.highlightStore,
+        showsStreamingCaret: showsStreamingCaret, isStaticPreview: data.isStaticPreview)
     case .turnMeta(let display):
       turnMetaView(display)
     case .parentHandoff(let handoff):
@@ -357,19 +359,6 @@ extension HarnessSessionScrollContentView {
         group: group, isLogExpanded: data.isLogExpanded,
         onToggle: data.onToggleLog, onOpenSession: data.onOpenSession)
     }
-  }
-
-  private func assistantMessageView(
-    _ blocks: [HarnessMarkdownBlock], showsStreamingCaret: Bool
-  ) -> some View {
-    HarnessMarkdownView(
-      blocks: blocks,
-      highlightStore: data.highlightStore,
-      showsStreamingCaret: showsStreamingCaret,
-      isStaticPreview: data.isStaticPreview
-    )
-    .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
-    .padding(.vertical, Theme.Layout.harnessAssistantGapY)
   }
 
   /// ターン完了の着地メタ（モデル・CLI・所要時間）。等幅・控えめな色で本文と分ける。
