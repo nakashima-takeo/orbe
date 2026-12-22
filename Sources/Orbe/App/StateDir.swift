@@ -14,6 +14,6 @@ enum StateDir {
   /// `ORBE_STATE_DIR` で隔離した検証用のインスタンスか。隔離したインスタンスは state フォルダの外を書かない。
   static var isIsolated: Bool { isolatedBase != nil }
 
-  /// このインスタンスの bundle ID（チャネル identity）。タブへ注入し、実体化コピーへも刻む。
-  static var bundleId: String { OrbePaths.bundleId }
+  /// このビルドのチャネル identity。タブへ注入し、実体化コピーへも刻む。
+  static var channelBundleId: String { OrbePaths.channelBundleId }
 }

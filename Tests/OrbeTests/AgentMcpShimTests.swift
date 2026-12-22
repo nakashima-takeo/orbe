@@ -116,7 +116,8 @@ final class AgentMcpShimTests: OrbeTestCase {
   func testMatchingChannelExecsTheTabsBridge() throws {
     for definition in Definition.allCases {
       try? FileManager.default.removeItem(at: mcpLog)
-      assertDelegated(try runShim(definition, bundleId: StateDir.bundleId, stdin: [toolsList]))
+      assertDelegated(
+        try runShim(definition, bundleId: StateDir.channelBundleId, stdin: [toolsList]))
     }
   }
 
