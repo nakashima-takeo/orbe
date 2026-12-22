@@ -1,6 +1,13 @@
 import Foundation
 
 extension GitRunner {
+  /// git の出力を読む。不正なバイトだけを U+FFFD に置き換える——UTF-8 でない著者名や題（古い git・他の VCS から取り込んだ
+  /// 履歴）は `--encoding=UTF-8` でも変換されずに出るので、厳密に読むと、同じ出力に並ぶほかの行ごと失う。
+  static func lossyUTF8(_ bytes: Data) -> String {
+    // swiftlint:disable:next optional_data_string_conversion
+    String(decoding: bytes, as: UTF8.self)
+  }
+
   struct Output {
     let status: Int32
     let stdout: Data
@@ -12,8 +19,8 @@ extension GitRunner {
     let exited: Bool
 
     var timedOut: Bool { ending == .timedOut }
-    var stdoutText: String { String(bytes: stdout, encoding: .utf8) ?? "" }
-    var stderrText: String { String(bytes: stderr, encoding: .utf8) ?? "" }
+    var stdoutText: String { GitRunner.lossyUTF8(stdout) }
+    var stderrText: String { GitRunner.lossyUTF8(stderr) }
     var isSuccess: Bool { status == 0 }
   }
 
