@@ -31,7 +31,7 @@ extension TabGroupTests {
     XCTAssertEqual(received, [.closeTab, .nextTab])
   }
 
-  /// 端末固有の chrome キー（フォント）は消費して何も起こさず、両面のキーのうち ⌘F は面が取り（空状態では何も
+  /// 端末固有の chrome キー（フォント）は消費して何も起こさず、各面共通のキーのうち ⌘F は面が取り（空状態では何も
   /// 起きない）、⌘↑ と通常キーは先取りせずに流す。
   func testEditorPaneSwallowsTerminalOnlyKeysAndPassesSharedKeys() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
@@ -46,7 +46,7 @@ extension TabGroupTests {
     XCTAssertFalse(
       pane.performKeyEquivalent(
         with: .key(String(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!))),
-      "⌘↑ は両面のキー＝テキスト面へ流す")
+      "⌘↑ は各面共通のキー＝テキスト面へ流す")
     XCTAssertFalse(pane.performKeyEquivalent(with: .key("a", [])), "通常キーは先取りしない")
 
     XCTAssertEqual(received, [], "window コマンドにはならない")

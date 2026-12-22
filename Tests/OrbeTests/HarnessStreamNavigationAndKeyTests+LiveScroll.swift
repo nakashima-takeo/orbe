@@ -34,8 +34,7 @@ extension HarnessStreamNavigationAndKeyTests {
 
     // 1. 最下部到達時はコンポーザー上段の進行中行は非表示。
     model.updateBottomPin(true, in: "s1")
-    model.requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
+    requestAutoFollow(model)
     pumpMain(
       until: {
         window.contentView?.layoutSubtreeIfNeeded()
@@ -164,8 +163,7 @@ extension HarnessStreamNavigationAndKeyTests {
       screenMode: .stream(banner: nil), sessions: [session],
       entriesBySession: ["s1": [.message(text: "短い回答")]],
       previewNow: Date(timeIntervalSince1970: 1_700_000_042))
-    shortModel.requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
+    requestAutoFollow(shortModel)
     let (shortWindow, _) = try mountStreamScrollWindow(model: shortModel)
     defer { shortWindow.contentView = nil }
     pumpMain(
@@ -205,8 +203,7 @@ extension HarnessStreamNavigationAndKeyTests {
     let (liveWindow, liveScroll) = try mountStreamScrollWindow(model: liveModel)
     defer { liveWindow.contentView = nil }
     liveModel.updateBottomPin(true, in: "s1")
-    liveModel.requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
+    requestAutoFollow(liveModel)
     pumpMain(
       until: {
         liveWindow.contentView?.layoutSubtreeIfNeeded()
@@ -303,6 +300,39 @@ extension HarnessStreamNavigationAndKeyTests {
       "初回下端外のピン解除後は追記や進行中回答伸長でも閲覧位置を奪わない")
     XCTAssertFalse(isAtBottom(initialScroll))
     XCTAssertTrue(initialActiveModel.showsComposerLiveStatus)
+  }
+
+  func mountStreamScrollWindow(
+    model: HarnessStreamModel, height: CGFloat = 140, reduceMotion: Bool = false
+  ) throws -> (OffscreenOrbeWindowFake, NSScrollView) {
+    let window = OffscreenOrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 420, height: height),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let hosting = NSHostingView(
+      rootView: ObservedSessionStreamHost(model: model)
+        .frame(width: 420, height: height)
+        .environment(\.localization, LocalizationStore(language: .ja))
+        .environment(\.chromeFontResolver, ChromeFontResolver())
+        .environment(\._accessibilityReduceMotion, reduceMotion))
+    window.contentView = hosting
+    placeOffscreen(window)
+    flush(window)
+    return (window, try XCTUnwrap(findScrollView(in: hosting)))
+  }
+
+  private func findScrollView(in view: NSView) -> NSScrollView? {
+    if let sv = view as? NSScrollView { return sv }
+    for sub in view.subviews {
+      if let found = findScrollView(in: sub) { return found }
+    }
+    return nil
+  }
+
+  /// 自動追従と同じ経路の末尾移動を要求する。
+  func requestAutoFollow(_ model: HarnessStreamModel) {
+    model.requestScroll(
+      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false,
+      origin: .autoFollow, in: "s1")
   }
 
   func liveScrollSummary(state: HarnessSessionState) -> HarnessStreamSessionSummary {

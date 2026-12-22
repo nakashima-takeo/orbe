@@ -179,7 +179,8 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       activeGroupsByParent: [:], inquiries: [], waitsBySession: [:]
     )
     model.scrollTracker(for: "s1").lastJumpedTurnIndex = 0
-    model.requestScroll(to: "stale-anchor", anchor: .top, animated: true, in: "s1")
+    model.requestScroll(
+      to: "stale-anchor", anchor: .top, animated: true, origin: .userJump, in: "s1")
     model.sessions = model.sessions.filter { $0.id != "s6" }
     model.handleBodyChange(.hubEvent(.sessionsChanged))
     XCTAssertNil(model.inspectedSessionId, "閲覧中セッション消滅時は親 s1 へ戻る")

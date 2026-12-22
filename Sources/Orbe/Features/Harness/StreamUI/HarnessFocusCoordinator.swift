@@ -242,6 +242,46 @@ final class HarnessFocusCoordinator {
     applyFocusIfOwned(hostView, in: hostView)
   }
 
+  /// 打鍵・貼り付けを受けさせるため入力欄へ焦点を移し、移した入力欄を返す。移すのはホスト面と読み取り専用の選択ビューに
+  /// 焦点があるときだけで、編集可能な欄からは奪わない。未回答の問い合わせがある間は、確認カードへ答えるつもりの打鍵が
+  /// 下書きへ入って誤って送信されるのを防ぐため移さない。続けて同じイベントを配送できるよう、入力コンテキストも同期的に切り替える。
+  @discardableResult
+  func returnFocusToComposerForInput(
+    in hostView: HarnessTabHostView?,
+    canCompose: Bool,
+    hasActiveInquiry: Bool
+  ) -> MessageTextView? {
+    guard canCompose, !hasActiveInquiry, let hostView, hostView.ownsKeyRouting,
+      let window = hostView.window
+    else { return nil }
+    guard canYieldFocusToComposer(window.firstResponder, in: hostView),
+      let composer = composerTextView, composer.window === window
+    else { return nil }
+    preferComposer()
+    let target = prepareComposerForFocus(composer)
+    guard window.makeFirstResponder(target), window.firstResponder === target else { return nil }
+    if let context = target.inputContext, NSTextInputContext.current !== context {
+      context.activate()
+    }
+    return target
+  }
+
+  private func canYieldFocusToComposer(
+    _ responder: NSResponder?, in hostView: HarnessTabHostView
+  ) -> Bool {
+    switch classifyResponder(responder, in: hostView) {
+    case .host: true
+    case .other: !Self.isEditableTextInput(responder)
+    case .composer, .dock, .dockOther: false
+    }
+  }
+
+  private static func isEditableTextInput(_ responder: NSResponder?) -> Bool {
+    if let textView = responder as? NSTextView { return textView.isEditable }
+    if let textField = responder as? NSTextField { return textField.isEditable }
+    return false
+  }
+
   /// マウントされた入力欄へ待機中の着地要求を反映する。
   func applyPendingComposerFocusIfOwned(
     in hostView: HarnessTabHostView?,

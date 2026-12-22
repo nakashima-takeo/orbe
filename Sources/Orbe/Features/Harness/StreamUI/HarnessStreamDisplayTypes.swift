@@ -250,10 +250,22 @@ struct HarnessStreamItem: Identifiable, Equatable {
 }
 
 struct HarnessScrollRequest: Equatable {
+  /// 移動の起点。自動追従は手動スクロール中に行わず、利用者の明示操作による移動は慣性減速中でも行う。
+  enum Origin: Equatable {
+    case autoFollow
+    case userJump
+  }
+
   let targetId: String
   let anchor: UnitPoint
   let animated: Bool
+  let origin: Origin
   let serial: UInt64
+
+  /// 末尾への即時移動か。Reduce Motion ではアニメーション付きの要求でも即時に移動する。
+  func movesImmediatelyToBottom(reduceMotion: Bool) -> Bool {
+    targetId == HarnessSessionStreamView.bottomAnchorId && (!animated || reduceMotion)
+  }
 }
 
 struct HarnessLayoutSettleRequest: Equatable {

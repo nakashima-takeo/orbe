@@ -63,7 +63,7 @@ final class MessageTextView: NSTextView {
   /// 1 行のときに欄の高さが `metrics.height` になる上下の余白。
   private let verticalInset: CGFloat
   /// 欄の文の属性（字体・段落・色）。
-  fileprivate let attributes: [NSAttributedString.Key: Any]
+  let attributes: [NSAttributedString.Key: Any]
   /// 行の高さを決めた欄の行の組み方（2 つの組みの両方に当てる。組みは持ち主を弱く持つので、ここで持つ）。
   private let lineLayout: MessageLineLayout?
 
@@ -303,6 +303,24 @@ final class MessageTextView: NSTextView {
 }
 
 extension MessageTextView {
+  /// 中身が見えている高さを越え、縦にスクロールできるか。長い貼り付けの直後でも全文を組まないよう、見えている高さを
+  /// 少し越える分までだけ組んで判定する。
+  var canScrollVertically: Bool {
+    guard let scrollView = enclosingScrollView else { return false }
+    let visibleHeight = scrollView.contentView.bounds.height
+    guard visibleHeight > 0 else { return false }
+    if bounds.height > visibleHeight + 1 { return true }
+    guard let layout = layoutManager, let container = textContainer, container.size.width > 0 else {
+      return false
+    }
+    let verticalInsets = textContainerInset.height * 2
+    layout.ensureLayout(
+      forBoundingRect: NSRect(
+        x: 0, y: 0, width: container.size.width, height: max(1, visibleHeight - verticalInsets + 2)),
+      in: container)
+    return layout.usedRect(for: container).height + verticalInsets > visibleHeight + 1
+  }
+
   /// キャレットが先頭の視覚行にあるか（空欄・未レイアウト時は論理改行で判定）。
   var isCaretAtFirstVisualLine: Bool {
     let text = string as NSString
