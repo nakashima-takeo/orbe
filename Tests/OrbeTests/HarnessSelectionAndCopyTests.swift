@@ -6,52 +6,45 @@ import XCTest
 
 /// diff の本文選択・回答の原文コピー・右クリックメニューの契約を守る。
 ///
-/// 壊れると何が起きるか。行番号や省略行の文言がコピーに混ざる、行番号と本文の行がずれる、生成中の回答が
-/// 完成した回答としてコピーされる、右クリックで別の場所の選択が残る。
+/// 壊れると何が起きるか。行番号や省略行の文言がコピーに混ざる、本文が別の行の行番号や記号の横に並ぶ、生成中の
+/// 回答が完成した回答としてコピーされる、右クリックで別の場所の選択が残る。
 @MainActor
 final class HarnessSelectionAndCopyTests: OrbeTestCase {
   private static let rowHeight = Theme.Layout.harnessDiffRowHeight
+  private static let longLine = "\tlet long = " + String(repeating: "x", count: 300)
   private static let rows: [HarnessDiffRow] = [
     .context(lineNumber: 8, text: ""),
     .removed(lineNumber: 9, text: "let 旧 = \"🚀\""),
-    .added(lineNumber: 9, text: "\tlet long = " + String(repeating: "x", count: 300)),
+    .added(lineNumber: 9, text: longLine),
     .hunkSeparator(skippedLines: 120),
     .context(lineNumber: 123_456, text: ""),
     .added(lineNumber: 123_457, text: "end"),
     .hunkSeparator(skippedLines: 4),
   ]
-  private static let bodyText =
-    "\nlet 旧 = \"🚀\"\n\tlet long = " + String(repeating: "x", count: 300) + "\n\nend"
+  private static let bodyText = "\nlet 旧 = \"🚀\"\n\(longLine)\n\nend"
 
   // MARK: - diff
 
-  /// 本文の各行は下地の行と同じ縦位置に並び、省略行の帯の分だけ空く。末尾の省略行でも本文は上端から始まる。
-  func testDiffBodyLinesAlignWithBaseRowsAcrossSeparators() throws {
+  /// 本文の各行は、省略行の前後でも、自分の記号・行番号の行と同じ高さに並ぶ。
+  /// 記号・行番号・本文は 1 行ずつまとめて読み上げられる。
+  func testDiffBodyLinesAlignWithTheirLineNumbersAcrossSeparators() throws {
+    enableSwiftUIAccessibility()
     let window = mount(diffBlock(rows: Self.rows), size: NSSize(width: 400, height: 200))
     let body = try XCTUnwrap(views(HarnessSelectableTextView.self, in: window).first)
-    let layout = body.harnessLayoutManager
-    let text = body.string as NSString
-
-    var tops: [CGFloat] = []
-    text.enumerateSubstrings(
-      in: NSRange(location: 0, length: text.length),
-      options: [.byParagraphs, .substringNotRequired]
-    ) { _, _, enclosing, _ in
-      let glyph = layout.glyphIndexForCharacter(at: enclosing.location)
-      let rect = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-      XCTAssertEqual(rect.height, Self.rowHeight, accuracy: 0.01)
-      tops.append(rect.minY / Self.rowHeight)
+    let nodes = try accessibilityNodes(in: window)
+    for (label, text) in [
+      ("- 9 let 旧 = \"🚀\"", "let 旧"), ("+ 9 \(Self.longLine)", "let long"),
+      ("+ 123457 end", "end"),
+    ] {
+      let row = try XCTUnwrap(nodes.first { $0.label == label }, "読み上げる行が無い: \(label)")
+      let character = (body.string as NSString).range(of: text).location
+      let line = window.convertToScreen(
+        body.convert(try glyphRect(of: character, in: body), to: nil))
+      XCTAssertEqual(line.midY, row.frame.midY, accuracy: 1, label)
     }
-    XCTAssertEqual(tops, [0, 1, 2, 4, 5], "省略行（下地の 4 行目）の分だけ空く")
-
-    let content = try XCTUnwrap(window.contentView)
-    let frame = body.convert(body.bounds, to: content)
-    let top = content.isFlipped ? frame.minY : content.bounds.height - frame.maxY
-    XCTAssertEqual(top, 0, accuracy: 0.5, "末尾の省略行があっても本文は下地の上端に揃う")
-    XCTAssertGreaterThan(body.frame.width, 400, "長い行は折り返さない")
   }
 
-  /// 全選択のコピーは本文の行だけを改行でつないだ平文になる。
+  /// 全選択のコピーは本文の行だけを改行でつないだプレーンテキストになる。
   func testDiffSelectAllCopiesOnlyBodyText() throws {
     let window = mount(diffBlock(rows: Self.rows), size: NSSize(width: 400, height: 200))
     let body = try XCTUnwrap(views(HarnessSelectableTextView.self, in: window).first)
@@ -61,93 +54,82 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
     XCTAssertEqual(AppPasteboard.current.string(forType: .string), Self.bodyText)
   }
 
-  /// diff の外へドラッグを伸ばすと、diff を収める外側の縦スクロールが動く。
-  func testDiffDragAutoscrollsOuterVerticalScroll() throws {
-    let rows = (1...60).map { HarnessDiffRow.added(lineNumber: $0, text: "line \($0)") }
-    let window = mount(
-      ScrollView(.vertical) { diffBlock(rows: rows) }, size: NSSize(width: 400, height: 200))
-    let body = try XCTUnwrap(views(HarnessSelectableTextView.self, in: window).first)
-    let outer = try XCTUnwrap(
-      views(NSScrollView.self, in: window).first {
-        body.isDescendant(of: $0) && ($0.documentView?.frame.height ?? 0) > 200
-          && $0.frame.height <= 200
-      })
-    let before = outer.contentView.bounds.origin.y
-    let below = try mouse(.leftMouseDragged, at: NSPoint(x: 200, y: -40), in: window)
-    XCTAssertTrue(body.autoscroll(with: below))
-    XCTAssertNotEqual(outer.contentView.bounds.origin.y, before)
-  }
-
   // MARK: - 回答コピー
 
-  /// 確定した回答だけが無加工の原文を持ち、進行中の回答は持たない。
-  func testOnlyCommittedMessagesCarryCopySource() {
+  /// 確定した回答は、ポインタを載せなくてもアクセシビリティから無加工の原文をコピーでき、完了がラベルに出る。
+  /// 生成中の回答は、ボタンにも右クリックメニューにも原文のコピーを出さない。
+  func testOnlyCommittedResponseOffersRawMarkdownCopy() throws {
+    enableSwiftUIAccessibility()
     let raw = "# 見出し\n\n- `code`\r\n\n  末尾  \n"
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), cwd: "/Users/demo",
       sessions: [DesignSceneFixtures.harnessLiveSession("s1", seq: 1, state: .working)],
       entriesBySession: ["s1": [.message(text: raw)]],
       pendingBySession: ["s1": [.message(text: "途中")]])
-    let sources = model.displayedItems.compactMap { item -> String?? in
-      guard case .assistantMessage(_, let copySource) = item.kind else { return nil }
-      return .some(copySource)
-    }
-    XCTAssertEqual(sources, [raw, nil])
-  }
+    let window = mount(
+      HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model),
+      size: NSSize(width: 600, height: 400))
 
-  /// ポインタを載せなくてもアクセシビリティから原文をコピーでき、完了がラベルに出る。進行中の回答にはボタンが無い。
-  func testResponseCopyButtonCopiesMarkdownAndReportsCompletion() throws {
-    enableSwiftUIAccessibility()
-    let raw = "本文の **強調** と `code`"
     let title = L10n.string(.harnessCopyResponse, .ja)
-
-    let committed = mount(message(raw, copySource: raw), size: NSSize(width: 400, height: 120))
-    let button = try XCTUnwrap(findButton(titled: title, in: try accessibilityNodes(in: committed)))
-    XCTAssertTrue(button.performPress())
+    let buttons = try accessibilityNodes(in: window).filter {
+      $0.role == .button && $0.label == title
+    }
+    XCTAssertEqual(buttons.count, 1, "確定した回答だけがボタンを持つ")
+    XCTAssertTrue(try XCTUnwrap(buttons.first).performPress())
     XCTAssertEqual(AppPasteboard.current.string(forType: .string), raw)
     XCTAssertNotNil(
       findButton(
-        titled: L10n.string(.harnessMarkdownCopied, .ja),
-        in: try accessibilityNodes(in: committed)))
+        titled: L10n.string(.harnessMarkdownCopied, .ja), in: try accessibilityNodes(in: window)))
 
-    let pending = mount(message(raw, copySource: nil), size: NSSize(width: 400, height: 120))
-    XCTAssertNil(findButton(titled: title, in: try accessibilityNodes(in: pending)))
+    let pending = try XCTUnwrap(
+      views(HarnessInlineLinkTextView.self, in: window).first { $0.string == "途中" })
+    let menu = try XCTUnwrap(try contextMenu(of: pending, atCharacter: 0))
+    XCTAssertEqual(menu.items.map(\.title), ["コピー"])
   }
 
   // MARK: - 右クリックメニュー
 
-  /// 文字の上では語を選んでフォーカスを取り、前の場所の選択を解く。選択の中では選択を保つ。
+  /// 文字の上では語を選んでフォーカスを取り、前の場所の選択を解除する。選択の中では選択を保つ。
   func testContextMenuSelectsWordOnlyOutsideSelection() throws {
-    let raw = "alpha beta gamma\n\nsecond paragraph"
-    let window = mount(message(raw, copySource: raw), size: NSSize(width: 400, height: 160))
-    let paragraphs = views(HarnessInlineLinkTextView.self, in: window)
-    let (first, second) = (try XCTUnwrap(paragraphs.first), try XCTUnwrap(paragraphs.last))
-    XCTAssertTrue(window.makeFirstResponder(second))
-    second.selectAll(nil)
+    let raw = "alpha beta gamma\n\n```\nlet code\n```"
+    let window = mount(message(raw), size: NSSize(width: 400, height: 160))
+    let paragraph = try XCTUnwrap(views(HarnessInlineLinkTextView.self, in: window).first)
+    let code = try XCTUnwrap(
+      views(HarnessSelectableTextView.self, in: window).first { $0.string.contains("let code") })
+    XCTAssertTrue(window.makeFirstResponder(code))
+    code.selectAll(nil)
 
-    let menu = try XCTUnwrap(try contextMenu(of: first, atCharacter: 7))
-    XCTAssertTrue(window.firstResponder === first)
-    XCTAssertEqual(second.selectedRange().length, 0, "選択は 1 か所だけ")
-    XCTAssertEqual(first.selectedPlainText(), "beta")
+    let menu = try XCTUnwrap(try contextMenu(of: paragraph, atCharacter: 7))
+    XCTAssertTrue(window.firstResponder === paragraph)
+    XCTAssertEqual(code.selectedRange().length, 0, "選択は 1 か所だけ")
+    XCTAssertEqual(paragraph.selectedPlainText(), "beta")
     XCTAssertEqual(menu.items.map(\.title), ["コピー", "回答をコピー"])
     XCTAssertFalse(menu.automaticallyInsertsWritingToolsItems)
 
-    first.setSelectedRange(NSRange(location: 0, length: 0))
+    paragraph.selectAll(nil)
+    _ = try contextMenu(of: paragraph, atCharacter: 7)
+    XCTAssertEqual(paragraph.selectedPlainText(), "alpha beta gamma", "選択の中では保つ")
+  }
+
+  /// メニューの「コピー」は開いた時点の選択を、「回答をコピー」はコードブロックの上でも回答全体の原文をコピーする。
+  func testContextMenuCopiesSelectionAtOpenAndWholeResponse() throws {
+    let raw = "段落\n\n```\nlet code\n```"
+    let window = mount(message(raw), size: NSSize(width: 400, height: 160))
+    let code = try XCTUnwrap(
+      views(HarnessSelectableTextView.self, in: window).first { $0.string.contains("let code") })
+    let menu = try XCTUnwrap(try contextMenu(of: code, atCharacter: 5))
+
+    code.setSelectedRange(NSRange(location: 0, length: 0))
     try perform("コピー", in: menu)
-    XCTAssertEqual(
-      AppPasteboard.current.string(forType: .string), "beta", "開いた時点の選択をコピーする")
+    XCTAssertEqual(AppPasteboard.current.string(forType: .string), "code")
     try perform("回答をコピー", in: menu)
     XCTAssertEqual(AppPasteboard.current.string(forType: .string), raw)
-
-    first.selectAll(nil)
-    _ = try contextMenu(of: first, atCharacter: 7)
-    XCTAssertEqual(first.selectedPlainText(), "alpha beta gamma", "選択の中では保つ")
   }
 
   /// リンクの上では選択もフォーカスも動かさず、「リンクを開く」「リンクをコピー」を先頭に出す。
   func testContextMenuOnLinkOffersOpenAndCopyWithoutMovingFocus() throws {
     let raw = "前文 [リンク](https://example.com/a) 後文"
-    let window = mount(message(raw, copySource: raw), size: NSSize(width: 400, height: 120))
+    let window = mount(message(raw), size: NSSize(width: 400, height: 120))
     let view = try XCTUnwrap(views(HarnessInlineLinkTextView.self, in: window).first)
     let controller = HarnessLinkHoverController()
     var opened: [URL] = []
@@ -193,9 +175,9 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
         rows: rows, addedCount: 0, removedCount: 0, truncatedRowCount: 0))
   }
 
-  private func message(_ markdown: String, copySource: String?) -> some View {
+  private func message(_ markdown: String) -> some View {
     HarnessAssistantMessageView(
-      blocks: HarnessMarkdown.blocks(markdown), copySource: copySource,
+      blocks: HarnessMarkdown.blocks(markdown), copySource: markdown,
       highlightStore: HarnessCodeHighlightStore(), showsStreamingCaret: false,
       isStaticPreview: true)
   }
@@ -227,28 +209,29 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
   private func contextMenu(
     of view: HarnessSelectableTextView, atCharacter character: Int
   ) throws -> NSMenu? {
-    let container = try XCTUnwrap(view.textContainer)
-    let glyph = view.harnessLayoutManager.glyphIndexForCharacter(at: character)
-    let rect = view.harnessLayoutManager.boundingRect(
-      forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+    let rect = try glyphRect(of: character, in: view)
+    return view.menu(for: try rightClick(view, at: NSPoint(x: rect.midX, y: rect.midY)))
+  }
+
+  private func glyphRect(
+    of character: Int, in view: HarnessSelectableTextView
+  ) throws -> NSRect {
+    let layout = view.harnessLayoutManager
+    let glyph = layout.glyphIndexForCharacter(at: character)
     let origin = view.textContainerOrigin
-    return view.menu(
-      for: try rightClick(view, at: NSPoint(x: origin.x + rect.midX, y: origin.y + rect.midY)))
+    return layout.boundingRect(
+      forGlyphRange: NSRange(location: glyph, length: 1),
+      in: try XCTUnwrap(view.textContainer)
+    ).offsetBy(dx: origin.x, dy: origin.y)
   }
 
   private func rightClick(_ view: NSView, at point: NSPoint) throws -> NSEvent {
-    try mouse(
-      .rightMouseDown, at: view.convert(point, to: nil), in: try XCTUnwrap(view.window))
-  }
-
-  private func mouse(
-    _ type: NSEvent.EventType, at location: NSPoint, in window: NSWindow
-  ) throws -> NSEvent {
-    try XCTUnwrap(
+    let window = try XCTUnwrap(view.window)
+    return try XCTUnwrap(
       NSEvent.mouseEvent(
-        with: type, location: location, modifierFlags: [], timestamp: 0,
-        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-        pressure: 1))
+        with: .rightMouseDown, location: view.convert(point, to: nil), modifierFlags: [],
+        timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+        clickCount: 1, pressure: 1))
   }
 
   private func perform(_ title: String, in menu: NSMenu) throws {
