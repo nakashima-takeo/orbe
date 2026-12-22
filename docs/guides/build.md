@@ -62,7 +62,7 @@ open build/Orbe.app
 
 `git worktree add` で切った作業場でも、何も準備せずに同じコマンドで動く。`GhosttyKit.zip`（約 40MB）は初回の `swift build` で取得され、ユーザー単位のキャッシュ（`~/Library/Caches/org.swift.swiftpm`）に残るので、2 つ目以降の作業場では再ダウンロードしない。展開先は作業場ごとの `.build`。
 
-`build/Orbe.app` と `/Applications/Orbe Dev.app` は同じ bundle id なので、state も control.sock も共有する。1 つの state ディレクトリを使える Orbe は同時に 1 つなので（[persistence](../spec/platform/persistence.md#state-ディレクトリの専有)）、常用の Orbe Dev を起動したまま新ビルドを起こすと、`open` でも実行ファイルの直接起動（`.build/debug/Orbe` を含む）でも、常用の Orbe Dev が前面に出て新ビルドは終了する（症状は「新ビルドにしたのに直っていない」という遠い形で出る）。入れ替えるには先に常用を quit するか、本物に触らず確かめるなら `ORBE_STATE_DIR` で隔離する（`scripts/sandbox-run.sh start`。手順は `.claude/skills/sandbox-run`）。
+`build/Orbe.app` と `/Applications/Orbe Dev.app` は同じ bundle id なので、state も control.sock も共有する。1 つの state ディレクトリを使える Orbe は同時に 1 つなので（[persistence](../spec/platform/persistence.md#state-ディレクトリの専有)）、常用の Orbe Dev を起動したまま新ビルドを起動すると、`open` でも実行ファイルの直接起動（`.build/debug/Orbe` を含む）でも、常用の Orbe Dev が前面に出るだけで、新ビルドのウィンドウは開かない（症状は「新ビルドにしたのに直っていない」という遠い形で出る）。入れ替えるには先に常用を quit するか、本物に触らず確かめるなら `ORBE_STATE_DIR` で隔離する（`scripts/sandbox-run.sh start`。手順は `.claude/skills/sandbox-run`）。
 
 `build-app.sh` は `swift build -c release` の後、SwiftPM が `GhosttyKit.zip` を展開した先（`.build/artifacts/<作業場のディレクトリ名の小文字>/GhosttyKit/`）から share とフォントを Orbe.app に同梱する。見つからなければ止まる。
 
