@@ -1,18 +1,24 @@
 import AppKit
 import OrbeEditorCore
 
-/// 本体の差し替えと解放——文書の並びと差分の並びの付け外し、検索・出現強調の結び直し、本体フォーカスの引き継ぎ。
+/// 本体の差し替えと解放——文書の並び・整形表示・差分の並びの付け外し、検索・出現強調の結び直し、本体フォーカスの引き継ぎ。
 extension EditorPaneView {
-  /// 本体が文書なら、その文書（ファイル内検索・出現の強調・一致の地の相手）。
+  /// 本体がコード表示なら、その文書（出現の強調・一致の地の相手）。
   var document: EditorDocument? {
     if case .document(let shown) = body { return shown.document }
     return nil
   }
 
-  /// 本体で編集する文書——文書の本体ならその文書、差分の本体ならキーの行き先の区画の新しい側の文書（無ければ nil）。
-  var editedDocument: EditorDocument? { document ?? diffList?.editedDocument }
+  /// ファイル内検索の欄の相手（文書の本体でなければ nil）。
+  var finder: (any EditorFinder)? { rendered ?? (document == nil ? nil : search) }
 
-  /// 本体を置き換える 1 か所——前の本体を外し、新しい本体を載せて面への 1 つの取引にまとめる。
+  /// 本体で編集する文書——文書の本体（コード表示・整形表示）ならその文書、差分の本体ならキーの行き先の区画の新しい側の文書（無ければ nil）。
+  var editedDocument: EditorDocument? {
+    document ?? rendered?.document ?? diffList?.editedDocument
+  }
+
+  /// 本体を置き換える 1 か所——前の本体を外し、新しい本体を載せて面への 1 つの取引にまとめる。整形表示の面は、エディター面が見えているときの
+  /// 配置で借りる（→ `prepareBodyIfVisible`）。ファイル内検索の欄の相手が替われば、欄の検索語を新しい相手に入れる。
   /// 焦点が本体にあれば新しい行き先へ移す（判定は前の面を外す前に取る）。前の本体が差分の並びなら、外す取引より前に変更行
   /// 選択を解く——バナーを消して補正を戻した位置を確定してから外すので、並びが保つ位置にも、個別の差分が文書の並びへ返す
   /// 先頭の行（外す取引の中で、確定の前の値として読む）にも、バナーの分が残らない。
@@ -20,6 +26,7 @@ extension EditorPaneView {
     guard !next.isSame(as: body) else { return }
     clearHoveredLink()
     let hadFocusInside = focusIsInBody
+    let previousFinder = finder
     diffList?.clearLineSelection()
     transactSurfaces {
       unbind(body)
@@ -27,9 +34,11 @@ extension EditorPaneView {
       switch next {
       case .document(let shown):
         documentLook.apply(to: shown.document.surface)
-        shown.placeReturnedPosition()
+        shown.placeHeldPosition()
         shown.document.surface.host = self
         installBody(shown.view)
+      case .rendered(let shown):
+        wire(shown)
       case .diff(let list):
         showDiff(list)
       case .pullRequestNotice, .empty: break
@@ -37,8 +46,9 @@ extension EditorPaneView {
       placeBodySurfaces()
     }
     layoutLinkHover()
-    if document == nil { closeSearch() }
+    if finder == nil { closeSearch() }
     search.bind(document)
+    if finder !== previousFinder { finder?.seed(findField.model?.needle ?? "") }
     occurrences.bind(document, focused: window?.firstResponder === focusTarget)
     bindEditedDocument()
     pushFindGround()
@@ -68,6 +78,8 @@ extension EditorPaneView {
       shown.view.removeFromSuperview()
       shown.document.surface.setHighlights([], for: .findMatch)
       shown.document.surface.setHighlights([], for: .currentFindMatch)
+    case .rendered(let shown):
+      shown.release()
     case .diff(let list):
       hideDiff(list)
     case .pullRequestNotice, .empty: break

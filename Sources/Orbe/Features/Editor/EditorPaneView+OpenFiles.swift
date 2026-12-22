@@ -66,7 +66,7 @@ extension EditorPaneView {
       EditorShellModel.CurrentFile(
         directory: parent.isEmpty ? "" : parent + "/",
         name: document.url.lastPathComponent, isPreview: isPreview,
-        mark: EditorItemListRow.Mark(document),
+        mark: EditorItemListRow.Mark(document), form: session.form(of: document.url),
         showsKeepOpenKey: isPreview && showsSearchPanel && projectSearch.focusedArea == .results))
   }
 

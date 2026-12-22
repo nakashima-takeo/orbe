@@ -16,7 +16,7 @@ import OrbeEditorCore
 /// 取り直し（VS Code `FindModel` と同じ間引き）、その間は編集に合わせて一致の区間をずらしておく。問いは同じなので、
 /// 取り直しを待たずにずらした一致で操作できる。
 @MainActor
-final class EditorSearch {
+final class EditorSearch: EditorFinder {
   static let refreshDelay: TimeInterval = 0.1
 
   /// 一致を待っている間に、届いたら行う操作。

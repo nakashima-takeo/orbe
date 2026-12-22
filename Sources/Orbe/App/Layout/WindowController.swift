@@ -105,7 +105,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   // 連のエディターが文書を開くときの面の作り方。打ち切った行の印の文言は、面を作る時点の UI の言語で決まる。
   private(set) lazy var editorSurfaces = EditorSurfaces(
     registry: MainActor.assumeIsolated { AppSyntaxRegistry.current() },
-    language: { [weak self] in self?.localization.language ?? .systemDefault })
+    language: { [weak self] in self?.localization.language ?? .systemDefault },
+    rendered: MainActor.assumeIsolated { RenderedView(root: BundledResources.root) })
   // ボードの状態と器（どちらも 1 つだけ）。前面の workspace がボードを持つ間、器が content に載り、そのボードを映す。
   private(set) lazy var board: BoardModel = {
     let automation = BoardAutomationModel(runner: automationRunner)
