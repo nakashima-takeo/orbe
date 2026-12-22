@@ -1,7 +1,7 @@
 ---
 title: 設定
 description: キュレート既定 → user 設定 → GUI 生成 conf の後勝ち 3 層読み込みと、テーマ（Auto/Dark/Light 外観スイッチ）によるライト/ダーク決定
-updated: 2026-12-19
+updated: 2026-12-22
 ---
 
 # 設定
@@ -27,7 +27,7 @@ ghostty の conf をどう読み、GUI の設定変更をどう端末へ届け�
 - **日本語コードポイント範囲を `Hiragino Sans W3` へ固定する `font-codepoint-map`** … CJK フォールバックが起動文脈の優先言語に依存して中華字形になるのを防ぐ。解決順の最上位で名前解決するため、プライマリ等幅に不干渉。ウェイトを W3 と明示するのは、ファミリ名だけだと極細の W0 まで全マッチするため。UI 言語切替はプロセスのロケールに触れない（[localization](localization.md)）ので、この固定は日英どちらでも不変。部首補助・囲み CJK・CJK 互換も同じ行に入れるのはサイズでなく決定論化のため——同梱チェーンがほぼ持たず、discovery か「先に画面へ出た方の map face」に落ちて実行ごとに書体が変わりうる（効くのは Hiragino が実際に持つ範囲だけで、持たない分は従来の解決順へ落ちる）。ただし **VS16 付きの絵文字表現を持つ点（`〰〽㊗㊙`）は範囲から切り欠く**——map の override は presentation 判定より先に確定し、検証も presentation を問わないため、モノクロ face で固定されて絵文字表現が置換文字に落ちるため。
 - **囲み英数字と記号の一部を `Hiragino Sans W3` へ委譲する `font-codepoint-map`**（日本語固定とは別行・同一ファミリ）… これらは East Asian Width が Ambiguous/Neutral で 1 セル幅に落ち、欧文等幅の小さい字形が出て周囲の日本語に対し極端に小さく見える。日本語フォントで描けば正円・同書体で揃う。委譲しないと discovery が解き、monospace 優先の Score で登録済み JuliaMono（半角字形）が勝ちやすく環境依存にもなるため、map で環境非依存に固定する意味もある。対象は **libghostty がシンボルと見なすブロックに限る**——そこだけがグリフ制約でセル内に収まり、外（`※`・`●■▲`・`⌘`）は制約が掛からず全角字形が隣セルへはみ出す。**VS16 でカラー絵文字になる点（`Ⓜ⚠☁` 等）も外す**——理由は上の切り欠きと同じで、モノクロ固定により絵文字表現が置換文字に落ちる。この 2 条件でレンジが飛び地に割れており、絵文字由来の穴を埋めると無言で壊れるので `swift test` が両方を検証する。全角字形を 1 セル幅で描くため、前後のセルの中身によって制約枠が 1↔2 セルに変わり描画サイズが動く。
 - 背景不透明度は既定でわずかに透ける（設定パレットの既定と対称。GUI 未介入でも初期から透過）、`background-blur` も既定 ON。
-- **`shell-integration-features = no-cursor,no-title`** … cursor はプロンプトでの bar 上書きを止めブロックを効かせ、title は自動タイトル送出を止めてタブ名を chrome の precedence へ委ねる（→ [chrome](../chrome/chrome.md)）。
+- **`shell-integration-features = no-cursor,no-title,no-path`** … cursor はプロンプトでの bar 上書きを止めブロックを効かせ、title は自動タイトル送出を止めてタブ名を chrome の precedence へ委ねる（→ [chrome](../chrome/chrome.md)）。path は GUI 本体のディレクトリを PATH に足すのを止め、大文字小文字を区別しないファイルシステムで `orbe` が GUI 本体 `Orbe` に解決されないようにする（→ [cli](../control/cli.md#配布path)）。
 - **`macos-option-as-alt = true`** … 物理 Option+<文字>と制御チャネルの `alt+<文字>`（→ [control/api](../control/api.md)）を Alt（Meta）として符号化する。未設定時の libghostty の自動判定は US / USInternational レイアウトだけ true で、ABC・JIS は false——Option+B が `∫`、`send_key alt+b` が legacy 端末で素の `b` になる——ため既定で固定する。代償は、JIS 物理キーボードで `¥` キーを `\` に切り替えていない環境の `Option+¥`（`\`）と、ラテン系非 US 配列（German 等）で Option から打つ `{ } [ ] | \ @ ~` が Alt になること。`~/.config/ghostty` で `false` に戻せる。
 - **`clipboard-read = deny`** … 端末アプリ発のクリップボード読み取り（OSC 52 / Kitty clipboard）を libghostty で断つ（→ [terminal/core](../terminal/core.md)）。OSC 52 の読み取り要求には応答しないので、応答を待つ端末アプリは待ち時間の後に空として扱う。`~/.config/ghostty` で `allow` に戻せる。`ask` にすると、確認が要る読み取りは Orbe の確認コールバックが拒否するので中身は渡らないが、応答は `deny` と異なり、クリップボードが空かどうかが端末アプリに分かる。
 - **`copy-on-select = clipboard`・`middle-click-action = clipboard-paste`** … 選択するだけで NSPasteboard に入り、中クリックで NSPasteboard の文字列をペーストする（→ [terminal/core](../terminal/core.md)）。libghostty の macOS 既定では、選択しても自動コピーせず（`none`）、中クリックは selection クリップボードからのペースト（`primary-paste`）で selection クリップボードを持たない Orbe では無反応になるため、Orbe の既定として明示する。
