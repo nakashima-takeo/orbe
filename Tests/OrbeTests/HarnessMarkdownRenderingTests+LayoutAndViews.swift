@@ -156,7 +156,7 @@ extension HarnessMarkdownRenderingTests {
     XCTAssertGreaterThan(tableHost.fittingSize.height, 0, "空セルを含む表の高さが 0 に潰れない")
     let emptyDocWidth = try XCTUnwrap(findHorizontalScrollDocumentWidth(in: tableHost))
     XCTAssertGreaterThan(emptyDocWidth, 0, "空セルを含む表の幅が 0 に潰れない")
-    let emptyTexts = try accessibilityStaticTexts(in: window).joined(separator: "\n")
+    let emptyTexts = try accessibilityReadableTexts(in: window).joined(separator: "\n")
     XCTAssertTrue(emptyTexts.contains("列 A"))
     XCTAssertTrue(emptyTexts.contains("行 1"))
     XCTAssertTrue(emptyTexts.contains("値 1"))
@@ -178,7 +178,7 @@ extension HarnessMarkdownRenderingTests {
     XCTAssertGreaterThan(tableHost.fittingSize.height, 0, "列欠け行＋キャレットの表高が 0 に潰れない")
     let streamDocWidth = try XCTUnwrap(findHorizontalScrollDocumentWidth(in: tableHost))
     XCTAssertGreaterThan(streamDocWidth, 0, "列欠け行＋キャレットの表幅が 0 に潰れない")
-    let streamTexts = try accessibilityStaticTexts(in: window).joined(separator: "\n")
+    let streamTexts = try accessibilityReadableTexts(in: window).joined(separator: "\n")
     XCTAssertTrue(streamTexts.contains("見出し 1"))
     XCTAssertTrue(streamTexts.contains("見出し 3"))
     XCTAssertTrue(streamTexts.contains("受信中"))
@@ -309,7 +309,7 @@ extension HarnessMarkdownRenderingTests {
       labels.contains(L10n.string(.harnessMarkdownTaskChecked, .en)),
       "完了済みタスクのチェックボックスがアクセシビリティラベルを持つ: \(labels)")
 
-    let texts = try accessibilityStaticTexts(in: window)
+    let texts = try accessibilityReadableTexts(in: window)
     let joined = texts.joined(separator: "\n")
     XCTAssertTrue(
       joined.contains("段落の alpha と beta と gamma"),

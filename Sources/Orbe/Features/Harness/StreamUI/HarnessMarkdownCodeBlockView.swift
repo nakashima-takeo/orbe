@@ -186,7 +186,7 @@ struct HarnessMarkdownCodeBlockView: View {
 
   private var codeBodyView: some View {
     let font = Theme.Typography.harnessMdCode
-    let extra = font.extraLeading(lineHeight: Theme.Typography.harnessMdCodeLineHeight)
+    let targetLineHeight = font.pointSize * Theme.Typography.harnessMdCodeLineHeight
     let padX = Theme.Layout.harnessMdCodePadX
     let padY = Theme.Layout.harnessMdCodePadY
     return ScrollView(.horizontal) {
@@ -194,17 +194,28 @@ struct HarnessMarkdownCodeBlockView: View {
         if code.isEmpty {
           if let caret {
             HarnessStreamingCaretBar(caret: caret)
-              .padding(.vertical, extra / 2)
+              .frame(height: targetLineHeight, alignment: .center)
           } else {
-            Color.clear.frame(height: font.pointSize * Theme.Typography.harnessMdCodeLineHeight)
+            Color.clear.frame(height: targetLineHeight)
           }
         } else {
-          Text(Self.attributedCode(code, spans: activeSpans))
-            .lineSpacing(extra)
-            .padding(.vertical, extra / 2)
-            .modifier(HarnessStreamingCaretModifier(caret: caret))
-            .fixedSize(horizontal: true, vertical: false)
-            .textSelection(.enabled)
+          let attributed = Self.attributedCode(code, spans: activeSpans)
+          let config = HarnessSelectableTextView.ContentConfiguration(
+            attributedString: attributed,
+            baseFont: font,
+            lineHeight: targetLineHeight,
+            wrapMode: .unwrapped,
+            bleed: .zero,
+            showsCaret: caret != nil,
+            endsWithCodeChip: false
+          )
+          if let caret {
+            HarnessStreamingCaretTimeline(caret: caret) { visible in
+              HarnessCodeBlockTextRepresentable(config: config, isCaretVisible: visible)
+            }
+          } else {
+            HarnessCodeBlockTextRepresentable(config: config, isCaretVisible: false)
+          }
         }
       }
       .padding(.horizontal, padX)
@@ -261,33 +272,57 @@ struct HarnessMarkdownCodeBlockView: View {
     if isCopied { isCopied = false }
   }
 
-  /// UTF-16 オフセットの `[HighlightSpan]` を単一走査で `AttributedString` へ適用する。
-  static func attributedCode(_ code: String, spans: [HighlightSpan]) -> AttributedString {
-    var result = AttributedString(code)
-    result.font = Font.theme.harnessMdCode
-    result.foregroundColor = Color.theme.textPrimary
+  /// UTF-16 オフセットの `[HighlightSpan]` を単一走査で `NSAttributedString` へ適用する。
+  static func attributedCode(_ code: String, spans: [HighlightSpan]) -> NSAttributedString {
+    let font = Theme.Typography.harnessMdCode
+    let targetLineHeight = font.pointSize * Theme.Typography.harnessMdCodeLineHeight
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = targetLineHeight
+    paragraph.maximumLineHeight = targetLineHeight
+    paragraph.lineBreakMode = .byClipping
+    let baseAttributes: [NSAttributedString.Key: Any] = [
+      .font: font,
+      .foregroundColor: Theme.Color.textPrimary,
+      .paragraphStyle: paragraph,
+    ]
+    let result = NSMutableAttributedString(string: code, attributes: baseAttributes)
     guard !spans.isEmpty else { return result }
-    let utf16 = code.utf16
+    let totalLength = (code as NSString).length
     let roleColors = Theme.Color.syntaxRoleColors
     var utf16Offset = 0
-    var stringIndex = utf16.startIndex
     for span in spans {
       let start = span.range.location
       let end = NSMaxRange(span.range)
-      guard start >= utf16Offset, start < end, end <= utf16.count,
+      guard start >= utf16Offset, start < end, end <= totalLength,
         let color = roleColors[span.role]
       else { continue }
-      let startIdx = utf16.index(stringIndex, offsetBy: start - utf16Offset)
-      let endIdx = utf16.index(startIdx, offsetBy: end - start)
       utf16Offset = end
-      stringIndex = endIdx
-      if let attrStart = AttributedString.Index(startIdx, within: result),
-        let attrEnd = AttributedString.Index(endIdx, within: result)
-      {
-        result[attrStart..<attrEnd].foregroundColor = Color(nsColor: color)
-      }
+      result.addAttribute(.foregroundColor, value: color, range: span.range)
     }
     return result
+  }
+}
+
+private struct HarnessCodeBlockTextRepresentable: NSViewRepresentable {
+  let config: HarnessSelectableTextView.ContentConfiguration
+  let isCaretVisible: Bool
+
+  func makeNSView(context: Context) -> HarnessSelectableTextView {
+    let view = HarnessSelectableTextView()
+    view.applyContentIfNeeded(config)
+    view.setCaretVisible(isCaretVisible)
+    return view
+  }
+
+  func updateNSView(_ nsView: HarnessSelectableTextView, context: Context) {
+    nsView.applyContentIfNeeded(config)
+    nsView.setCaretVisible(isCaretVisible)
+  }
+
+  func sizeThatFits(
+    _ proposal: ProposedViewSize, nsView: HarnessSelectableTextView, context: Context
+  ) -> CGSize? {
+    nsView.fittingSize(for: proposal)
   }
 }
 

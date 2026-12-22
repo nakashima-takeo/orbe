@@ -24,6 +24,10 @@ class OrbeWindow: NSWindow {
   /// `.flagsChanged` を `super.sendEvent` より前に受ける最小フック。
   var onFlagsChanged: ((NSEvent) -> Void)?
 
+  /// `super.sendEvent(_:)` が現在配送中のイベント（配送外は `nil`）。
+  /// `NSApp.currentEvent` と異なり合成イベント配送でも配送中の実イベントを返す。
+  private(set) var dispatchingEvent: NSEvent?
+
   private var makeFirstResponderDepth = 0
   private weak var outerPreviousResponder: NSResponder?
   private weak var outerPreviousFieldEditorHost: NSView?
@@ -126,10 +130,16 @@ class OrbeWindow: NSWindow {
     }
     if event.type == .leftMouseDown {
       let postAction = onWillLeftMouseDown?(event)
+      let previousEvent = dispatchingEvent
+      dispatchingEvent = event
       super.sendEvent(event)
+      dispatchingEvent = previousEvent
       postAction?()
       return
     }
+    let previousEvent = dispatchingEvent
+    dispatchingEvent = event
+    defer { dispatchingEvent = previousEvent }
     super.sendEvent(event)
   }
 }

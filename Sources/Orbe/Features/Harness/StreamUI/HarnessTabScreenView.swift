@@ -9,6 +9,7 @@ struct HarnessTabScreenView: View {
 
   @Environment(\.chromeTranslucency) private var translucency
   @Environment(\.localization) private var localization
+  @Environment(\.harnessLinkHover) private var harnessLinkHover
 
   var body: some View {
     Group {
@@ -114,6 +115,12 @@ struct HarnessTabScreenView: View {
       .allowsHitTesting(false)
       .onChange(of: hasAnchor && placement == nil, initial: true) { _, suppressed in
         model.composer.setSlashPopupDisplaySuppressed(suppressed)
+      }
+      .onChange(of: placement != nil, initial: true) { _, visible in
+        harnessLinkHover?.setSlashPopupVisible(visible)
+      }
+      .onDisappear {
+        harnessLinkHover?.setSlashPopupVisible(false)
       }
     if let placement {
       HarnessSlashPopupView(model: model.composer, maxHeight: placement.maxHeight)

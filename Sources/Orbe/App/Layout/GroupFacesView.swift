@@ -135,7 +135,10 @@ final class GroupFacesView: NSView {
     guard !face.isSame(as: shownFace), tabFaces.contains(where: { $0.isSame(as: face) }) else {
       return
     }
-    shownFace?.view.isHidden = true
+    if let previous = shownFace {
+      clearHoveredLink(in: previous, detaching: true)
+      previous.view.isHidden = true
+    }
     shownFace = face
     face.view.isHidden = false
     editor.underlayKind = face.underlayKind
@@ -155,20 +158,27 @@ final class GroupFacesView: NSView {
     }
   }
 
-  /// 配下の端末面とエディター面のリンクホバープレビューを一括消去する。
-  func clearAllHoveredLinks() {
+  /// 配下の端末面・ハーネス面・エディター面のリンクホバープレビューを一括消去する。
+  func clearAllHoveredLinks(detaching: Bool) {
     for face in tabFaces {
-      if case .terminal(let terminal) = face {
-        terminal.surfaceView.clearHoveredLink()
-      }
+      clearHoveredLink(in: face, detaching: detaching)
     }
     editor.clearHoveredLink()
+  }
+
+  private func clearHoveredLink(in face: TabFace, detaching: Bool) {
+    switch face {
+    case .terminal(let terminal):
+      terminal.surfaceView.clearHoveredLink(detaching: detaching)
+    case .harness(let host):
+      host.clearHoveredLink(detaching: detaching)
+    }
   }
 
   /// 器か祖先が隠れた・現れた。窓に付いていない器にも届く。
   override func viewDidHide() {
     super.viewDidHide()
-    clearAllHoveredLinks()
+    clearAllHoveredLinks(detaching: true)
     syncRendering()
   }
 
@@ -200,8 +210,8 @@ final class GroupFacesView: NSView {
   /// 器か祖先が隠れている・動きを減らす設定なら即時。動きの途中で反転したら、今見えている濃さから逆へ続ける。
   func show(_ next: Mode, animated: Bool) {
     guard next != mode else { return }
-    if next != .tab, case .terminal(let terminal) = shownFace {
-      terminal.surfaceView.clearHoveredLink()
+    if next != .tab, let shownFace {
+      clearHoveredLink(in: shownFace, detaching: true)
     }
     let previous = mode
     if previous == .editor {

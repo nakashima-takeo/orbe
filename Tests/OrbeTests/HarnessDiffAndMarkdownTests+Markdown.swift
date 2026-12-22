@@ -320,7 +320,7 @@ extension HarnessDiffAndMarkdownTests {
       nestedRuns,
       [
         HarnessMarkdownInlineRun(
-          "https://inner.example", link: URL(string: "https://outer.example"))
+          "https://inner.example", link: URL(string: "https://outer.example"), linkId: 0)
       ])
   }
 
