@@ -195,7 +195,7 @@ extension DesignGallerySnapshotTests {
     overrideFontSize: Int? = nil, overrideTheme: ThemeMode? = nil,
     notificationSound: AgentSoundChoice? = nil, customDone: CustomSoundSource? = nil,
     overrideNotificationDuration: Int? = nil, claudeCommand: String? = nil,
-    overrideClaudeCommand: String? = nil, language: Language = .ja
+    overrideClaudeCommand: String? = nil
   ) -> SettingsPaletteModel {
     var global = SettingsLayer()
     global[SettingKeys.fontSize] = 14
@@ -215,6 +215,6 @@ extension DesignGallerySnapshotTests {
       values: ScopedSettingsValues(global: global, override: override),
       fontNames: ["Menlo", "Monaco", "SF Mono"],
       agents: ["claude", "codex", "agy"],
-      localization: LocalizationStore(language: language))
+      localization: LocalizationStore(language: .ja))
   }
 }
