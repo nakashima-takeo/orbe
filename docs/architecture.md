@@ -66,7 +66,7 @@ Sources/
                          Worktree / WorktreePalette）
     DesignSystem/        トークン・パレット・共有コンポーネント（正は design/）
   OrbePaths/             state dir / control.sock 解決の共有土台（Foundation のみ）
-  OrbeJobCore/           ジョブのカレンダーと予定の計算（今の時刻・画面・保存・外部プロセスに触れない。Foundation のみ）
+  OrbeJobCore/           ジョブの定義の検証・条件式の評価・予定の計算（今の時刻・画面・保存・外部プロセスに触れない。Foundation のみ）
   OrbeSound/             通知音の純 DSP 層（合成語彙・カタログ・レンダラ・取り込み・解析。Foundation のみ）
   orbe-cli/              orb 実行ターゲット
   orbe-mcp/              MCP ブリッジ実行ターゲット
