@@ -42,12 +42,14 @@ final class HarnessStreamModel {
   var isFreshFailure = false
   /// 初回接続中に送っている Stash の `seq`。
   var connectingStashSeq: Int?
-  /// 初回接続の失敗でやり直す対象。
-  var freshRetryTarget: HarnessFreshRetryTarget = .composer(original: nil)
+  /// 初回接続に失敗した入力（失敗中だけ持つ）。再試行と自動再接続はこれで接続をやり直し、別の文へ振り替えない。
+  var failedFreshInput: HarnessHumanInput?
   var sessions: [HarnessStreamSessionSummary] = []
   var inquiries: [HarnessInquiry] = []
   var isLive = false
   var hasRunningTurn = false
+  /// 送った文が予約に入るか。
+  var queuesHumanInput = false
   var isModelSwitching = false
   var approvalPolicy: HarnessApprovalPolicy = .auto
   var isApprovalPolicySwitching = false

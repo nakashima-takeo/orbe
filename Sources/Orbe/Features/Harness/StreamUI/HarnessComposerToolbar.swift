@@ -201,7 +201,10 @@ struct HarnessComposerToolbar: View {
       .modifier(GhostButtonChrome(isHovered: isHovered, isOpen: isOpen))
     }
     .buttonStyle(.plain)
-    .help(localization.string(.harnessStashOpenHelp))
+    .help(
+      localization.string(
+        stream.canStashComposer ? .harnessStashOpenHelp : .harnessStashOpenShortcutHelp)
+    )
     .harnessPopoverAnchor(.stash, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .stash : (hovered == .stash ? nil : hovered) }
   }
@@ -265,7 +268,8 @@ struct HarnessComposerToolbar: View {
   }
 
   private var sendButton: some View {
-    let isReady = stream.canCompose && composer.hasSubmittableText
+    let isReady = stream.canSubmit(
+      hasText: composer.hasSubmittableText, text: composer.draft)
     let isHovered = isReady && hovered == .action
     return Button {
       stream.submitComposer()

@@ -105,7 +105,7 @@ final class HarnessStashPopoverModel {
   }
 
   func remove(seq: Int) {
-    stream.removeStashItem(seq: seq)
+    stream.stash.remove(seq: seq)
     syncRows()
   }
 

@@ -65,16 +65,19 @@ extension HarnessStreamModel {
         preview.isLiveOverride
         ?? (screenMode.isStream && !screenMode.hasBanner && !preview.isFreshConnecting)
       hasRunningTurn = preview.hasRunningTurn
+      queuesHumanInput = preview.queuesHumanInput
       isModelSwitching = preview.isModelSwitching
       queuedHumanInputs = preview.queuedHumanInputs
     } else if let hub = liveHub {
       isLive = true
       hasRunningTurn = hub.hasRunningTurn
+      queuesHumanInput = hub.queuesHumanInput
       isModelSwitching = hub.isModelSwitching || hub.isParentHandoffInProgress
       queuedHumanInputs = hub.queuedHumanInputs
     } else {
       isLive = false
       hasRunningTurn = false
+      queuesHumanInput = false
       isModelSwitching = false
       queuedHumanInputs = []
       transientHandoffError = nil
@@ -313,7 +316,7 @@ extension HarnessStreamModel {
   func consume(_ input: HarnessHumanInput) {
     switch input.origin {
     case .composer: composer.clearAfterSubmit()
-    case .stash(let seq): removeStashItem(seq: seq)
+    case .stash(let seq): stash.remove(seq: seq)
     }
   }
 

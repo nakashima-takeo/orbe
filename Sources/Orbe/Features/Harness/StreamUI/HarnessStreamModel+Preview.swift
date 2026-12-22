@@ -31,6 +31,10 @@ extension HarnessStreamModel {
     var connectingStartedAt: Date?
     var rootExhaustedStop: HarnessFallbackExhaustedDetail?
     var stashItems: [HarnessStashItem] = []
+
+    var queuesHumanInput: Bool {
+      hasRunningTurn || isModelSwitching || isApprovalPolicySwitching
+    }
   }
 
   static func preview(

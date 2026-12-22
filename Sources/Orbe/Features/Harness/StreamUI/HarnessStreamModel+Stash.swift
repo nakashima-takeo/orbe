@@ -1,6 +1,6 @@
 import Foundation
 
-/// 会話の Stash の表示・保存・削除と、配信されなかった入力の戻し先。
+/// 会話の Stash の表示・保存と、配信されなかった入力の戻し先。
 extension HarnessStreamModel {
   /// 画面に示す Stash。初回接続中に送っている項目は、結果が決まるまで除く。
   var displayedStashItems: [HarnessStashItem] {
@@ -35,14 +35,6 @@ extension HarnessStreamModel {
   func openStashPopover() {
     guard !screenMode.isStatePanel else { return }
     actions.onOpenStashPopover()
-  }
-
-  /// 項目を取り除く。失敗した初回送信の対象なら、やり直す対象も消す（次に加えた項目が同じ `seq` を取りうるため）。
-  func removeStashItem(seq: Int) {
-    stash.remove(seq: seq)
-    if case .stash(let failed) = freshRetryTarget, failed.seq == seq {
-      freshRetryTarget = .removedStash
-    }
   }
 
   /// 配信されなかった入力を戻す。入力欄が空なら改行でつないで入力欄へ、書きかけがあれば 1 件ずつ、先に送るはず

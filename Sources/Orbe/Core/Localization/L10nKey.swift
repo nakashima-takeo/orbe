@@ -1993,6 +1993,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessSessionsPaletteEmpty
   case harnessStashCount
   case harnessStashOpenHelp
+  case harnessStashOpenShortcutHelp
   case harnessStashSaveComposer
   case harnessStashSaveComposerHelp
   case harnessStashEmpty

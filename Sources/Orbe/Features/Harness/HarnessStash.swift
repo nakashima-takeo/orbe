@@ -15,6 +15,8 @@ struct HarnessStashItem: Equatable, Sendable, Identifiable {
 final class HarnessStash {
   /// `seq` の降順（新しいものが先頭）。
   private(set) var items: [HarnessStashItem] = []
+  /// 最後に付けた `seq`。取り除いた項目の `seq` を別の項目が引き継がないよう、一覧とは別に持つ。
+  @ObservationIgnored private var lastSeq = 0
   @ObservationIgnored var onChange: (([HarnessStashItem]) -> Void)?
 
   nonisolated init() {}
@@ -27,7 +29,8 @@ final class HarnessStash {
   @discardableResult
   func add(_ text: String) -> HarnessStashItem? {
     guard let text = Self.storable(text) else { return nil }
-    let item = HarnessStashItem(seq: (items.first?.seq ?? 0) + 1, text: text)
+    lastSeq += 1
+    let item = HarnessStashItem(seq: lastSeq, text: text)
     items.insert(item, at: 0)
     onChange?(items)
     return item
@@ -51,6 +54,7 @@ final class HarnessStash {
   /// 保存済みの一覧で始める。
   func load(_ saved: [HarnessStashItem]) {
     items = saved
+    lastSeq = saved.first?.seq ?? 0
   }
 
   /// SQLite の `length()` は U+0000 を文字列の終端とみなし、先頭にあると本文が非空の制約に反するため、

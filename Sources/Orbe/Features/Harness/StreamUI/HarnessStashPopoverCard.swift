@@ -37,8 +37,9 @@ struct HarnessStashPopoverCard: View {
       onEscape: { model.onDismiss?() }
     )
     .onKeyPress(keys: [.return]) { press in
-      guard model.editedRow != nil, press.modifiers == .command else { return .ignored }
-      if !KeyInput(press).isRepeat { model.submitEditing() }
+      let input = KeyInput(press)
+      guard model.editedRow != nil, input.modifiers == .command else { return .ignored }
+      if !input.isRepeat { model.submitEditing() }
       return .handled
     }
     .simultaneousGesture(TapGesture().onEnded { model.focus() })
@@ -88,12 +89,14 @@ struct HarnessStashPopoverCard: View {
   private func itemView(_ item: HarnessStashItem) -> some View {
     let row = HarnessStashPopoverModel.Row.item(seq: item.seq)
     if model.editedRow == row {
-      HarnessStashEditorView(model: model, sendLabel: sendLabel)
-        .padding(.horizontal, Theme.Layout.harnessStashEditorPadX)
-        .padding(.vertical, Theme.Layout.harnessStashCardPadY)
-        .harnessStashCardSurface(
-          fill: Color.theme.surfaceInk.opacity(Theme.Opacity.harnessStashCardEditing),
-          border: Color.theme.harnessComposerBorderFocus)
+      HarnessStashEditorView(
+        model: model, maxLines: Theme.Layout.harnessStashEditorMaxLines, sendLabel: sendLabel
+      )
+      .padding(.horizontal, Theme.Layout.harnessStashEditorPadX)
+      .padding(.vertical, Theme.Layout.harnessStashCardPadY)
+      .harnessStashCardSurface(
+        fill: Color.theme.surfaceInk.opacity(Theme.Opacity.harnessStashCardEditing),
+        border: Color.theme.harnessComposerBorderFocus)
     } else {
       HarnessStashItemCard(
         item: item, isSelected: model.editedRow == nil && model.selectedRow == row,
@@ -110,7 +113,7 @@ struct HarnessStashPopoverCard: View {
       Rectangle().fill(Color.theme.harnessStashDivider).frame(height: Theme.Stroke.hairline)
       Group {
         if model.editedRow == .add {
-          HarnessStashEditorView(model: model, sendLabel: sendLabel)
+          HarnessStashEditorView(model: model, maxLines: addMaxLines, sendLabel: sendLabel)
             .padding(.horizontal, Theme.Layout.harnessStashAddRowPadX)
             .padding(.vertical, Theme.Layout.harnessStashAddRowPadY)
         } else {
@@ -120,6 +123,16 @@ struct HarnessStashPopoverCard: View {
       .padding(.horizontal, Theme.Layout.harnessStashAddBarPadX)
       .padding(.vertical, Theme.Layout.harnessStashAddBarPadY)
     }
+  }
+
+  /// 追加欄の最大の行数。追加欄は一覧と違って器の中でスクロールしないため、ボタンまで器に収まる行数に抑える。
+  private var addMaxLines: Int {
+    let nonEditorHeight =
+      Theme.Stroke.hairline * 3
+      + (Theme.Layout.harnessStashAddBarPadY + Theme.Layout.harnessStashAddRowPadY) * 2
+      + Theme.Layout.harnessStashEditorGap + Theme.Layout.harnessStashMiniButtonHeight
+    let fitting = Int((maxHeight - nonEditorHeight) / HarnessStashEditorView.lineHeight)
+    return min(max(fitting, 1), Theme.Layout.harnessStashEditorMaxLines)
   }
 
   private func rowText(_ text: String) -> some View {
@@ -164,19 +177,18 @@ struct HarnessStashPopoverCard: View {
 
   /// 送ると予約になる間は、送信先を示す。
   private var sendLabel: String {
-    l10n.string(
-      model.stream.hasRunningTurn || model.stream.hasActiveInquiry
-        ? .harnessStashSendToQueue : .harnessStashSend)
+    l10n.string(model.stream.queuesHumanInput ? .harnessStashSendToQueue : .harnessStashSend)
   }
 }
 
 /// 項目の編集欄と、下端の追加欄（複数行の入力欄と右寄せのボタン列）。
 private struct HarnessStashEditorView: View {
   @Bindable var model: HarnessStashPopoverModel
+  let maxLines: Int
   let sendLabel: String
   @Environment(\.localization) private var l10n
 
-  private static let lineHeight =
+  static let lineHeight =
     Theme.Typography.harnessStashBody.pointSize * Theme.Typography.harnessStashBodyLineHeight
   private static let metrics = MessageTextView.Metrics(
     font: Theme.Typography.harnessStashBody, height: lineHeight, lineHeight: lineHeight,
@@ -191,7 +203,7 @@ private struct HarnessStashEditorView: View {
         accessibilityLabel: l10n.string(isAdding ? .harnessStashAddRow : .harnessStashEditField),
         metrics: Self.metrics,
         minHeight: Theme.Layout.harnessStashEditorMinHeight,
-        maxLines: Theme.Layout.harnessStashEditorMaxLines,
+        maxLines: maxLines,
         placeholderColor: Theme.Color.harnessTextSubtle,
         focusToken: model.focusToken,
         onTextView: { model.editorTextView = $0 },
