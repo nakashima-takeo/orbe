@@ -1,6 +1,12 @@
 import AppKit
 import SwiftUI
 
+/// ハーネス面が実行する面ローカルの chrome 操作。
+enum HarnessFaceChromeAction: Equatable {
+  case scrollToTop
+  case scrollToBottom
+}
+
 /// Z=0 層（`GroupFacesView.tabFace`）に載るハーネスタブ専用 `NSView` ホスト。
 /// 透過ウィンドウで背景を塞がないよう自身と子ビューの両方を非不透明レイヤとする。
 final class HarnessTabHostView: NSView {
@@ -16,6 +22,8 @@ final class HarnessTabHostView: NSView {
   var isHostOverlayPresented: () -> Bool = { false }
   var onWindowCommand: (WindowCommand) -> Void = { _ in }
   var onHarnessKeyEquivalent: ((NSEvent) -> Bool)?
+  /// 処理したら `true`。会話ストリームを表示していないときは `false` で入力欄へ素通しする。
+  var onHarnessFaceAction: ((HarnessFaceChromeAction) -> Bool)?
   var onHarnessKeyDown: ((NSEvent) -> Bool)?
   weak var streamModel: HarnessStreamModel?
 
@@ -111,14 +119,21 @@ final class HarnessTabHostView: NSView {
     guard let action = Keybindings.chromeAction(for: event) else {
       return super.performKeyEquivalent(with: event)
     }
-    switch action.harnessRouting {
+    switch action.scope {
     case .window(let command):
       onWindowCommand(command)
       return true
-    case .block:
-      return true
-    case .passthrough:
-      return super.performKeyEquivalent(with: event)
+    case .faceLocal(let local):
+      switch local {
+      case .scrollToTop:
+        return onHarnessFaceAction?(.scrollToTop) == true || super.performKeyEquivalent(with: event)
+      case .scrollToBottom:
+        return onHarnessFaceAction?(.scrollToBottom) == true
+          || super.performKeyEquivalent(with: event)
+      case .increaseFontSize, .decreaseFontSize, .resetFontSize, .find, .saveDocument,
+        .toggleEditorSidebar, .toggleEditorItemList:
+        return true
+      }
     }
   }
 
