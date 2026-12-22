@@ -1,7 +1,7 @@
 ---
 title: エージェント通知の配管
 description: エージェント CLI の hook が状態とセッション ID を .app 同梱 CLI 経由で制御ソケットへ報告し、発信元タブに保持する配管
-updated: 2026-12-08
+updated: 2026-12-22
 ---
 
 # エージェント通知の配管
@@ -21,6 +21,8 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 - `ORBE_BUNDLE_ID`（このインスタンスのチャネル identity）。dev / release のプラグインは別枠として両方 enabled になるため、シムが自チャネル以外の呼び出しを落とすのに使う（[plugin-package](plugin-package.md)）。
 
 これらの印はタブに属する。Orbe 自身は読まないので、別の Orbe のタブから起動されたときは、注入するのと同じ定義の集合を起動時に自分の環境から外す。残すと git の hook・エディタ・裏で回す agent（[background](../platform/background.md)）など全ての子が親のタブを名乗り、親の Orbe のタブの状態として報告してしまう。注入しない変数（`ORBE_STATE_DIR` など）は外さない。
+
+親のタブからは、シェル統合の機能一覧（`GHOSTTY_SHELL_FEATURES`）と、PATH に載った Orbe の GUI 本体のディレクトリも継ぐことがあり、これらも起動時に外す。残すと、Orbe の既定で止めたシェル統合の機能がタブで有効になり（[libghostty](../terminal/libghostty.md#性質)）、タブの `orbe` が GUI 本体に解決される（[cli](../control/cli.md#配布path)）。PATH から外すのは、本番・Dev・旧版を問わず、`.app/Contents/MacOS` の形をしていて、中に実行可能な `Orbe` がある項目。`.app` の中に限るのは、利用者自身の `~/bin/orbe` がある `~/bin` を外さないため。
 
 ## `orbe-report <agent> <state>` の契約
 

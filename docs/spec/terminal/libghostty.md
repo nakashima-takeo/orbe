@@ -1,7 +1,7 @@
 ---
 title: libghostty の外部契約
 description: 固定 SHA で焼いて取り込む ghostty のターミナルライブラリ（MIT）。Orbe の実装が乗る、変えられない境界
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # libghostty の外部契約
@@ -19,6 +19,11 @@ ghostty のターミナル描画ライブラリ。MIT ライセンスで、Orbe 
 - **リソース自動検出。** shell-integration / themes / terminfo を実行体からの相対で検出する（`Contents/Resources/terminfo/78/xterm-ghostty` をセンチネルに climb）。これが在れば `GHOSTTY_RESOURCES_DIR` は不要で、`.app` は自己完結する。
 - macOS では `login`（setuid root）経由で shell を起動する。
 - cwd はシェルが OSC 7 で報告した値（`terminal.getPwd()`）に依存する。
+- **タブの環境は、host プロセスの環境を土台に決まった順で組み立てる。** 典拠は pin した ghostty の `src/termio/Exec.zig`・`src/termio/shell_integration.zig`。
+  1. 実行体のディレクトリを `GHOSTTY_BIN_DIR` に入れ、PATH の末尾にも足す。
+  2. 有効なシェル統合の機能（config `shell-integration-features`）を `GHOSTTY_SHELL_FEATURES` に入れる。有効な機能が 1 つも無ければ設定しないので、host プロセスの環境に値があれば、それがそのままタブへ渡る。
+  3. host が surface に渡した環境変数で上書きする。host が PATH を渡せば、1 で足した分は残らない。
+  4. シェルが起動し、`GHOSTTY_SHELL_FEATURES` に `path` があれば、シェル統合のスクリプトが `GHOSTTY_BIN_DIR` を PATH の末尾に足す。3 より後なので、host が PATH を渡しても防げない。
 
 ## host へ渡る in-band シグナル（OSC 受信の境界）
 
