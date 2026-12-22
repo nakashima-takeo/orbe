@@ -54,16 +54,23 @@ struct OperatingClock {
 
   /// 運用日 `day` の `time` の日時。夏時間で存在しない時刻は次に存在する時刻、2 度来る時刻は 1 度目。
   func instant(on day: CivilDate, at time: TimeOfDay) -> Date {
-    let date = civilDate(on: day, at: time)
-    // 00:00 が存在しない日があるので、正午から日の始まりを求める。
-    let noon = DateComponents(year: date.year, month: date.month, day: date.day, hour: 12)
-    guard let midday = gregorian.date(from: noon),
-      let instant = gregorian.date(
-        bySettingHour: time.hour, minute: time.minute, second: 0,
-        of: gregorian.startOfDay(for: midday),
-        matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward)
-    else { preconditionFailure("西暦の日付と時刻は、必ず日時に直せる") }
-    return instant
+    let timeZone = gregorian.timeZone
+    let minutes = (civilDate(on: day, at: time).dayNumber * 24 + time.hour) * 60 + time.minute
+    let readAsUTC = Date(timeIntervalSince1970: TimeInterval(minutes * 60))
+    // readAsUTC から時差を引けば日時になるが、時差は日時が決まるまで分からない。時差は 1 日に満たないので、求める日時は
+    // readAsUTC の前後 1 日以内にあり、その間で時差が切り替わるなら、切り替えの前と後の時差は両端で読める。
+    let offsetBefore = timeZone.secondsFromGMT(for: readAsUTC.addingTimeInterval(-86400))
+    let offsetAfter = timeZone.secondsFromGMT(for: readAsUTC.addingTimeInterval(86400))
+    // 2 度来る時刻はどちらの時差でも成り立つので、1 度目になる切り替え前の時差から試す。
+    let instantBefore = readAsUTC.addingTimeInterval(-TimeInterval(offsetBefore))
+    if timeZone.secondsFromGMT(for: instantBefore) == offsetBefore { return instantBefore }
+    let instantAfter = readAsUTC.addingTimeInterval(-TimeInterval(offsetAfter))
+    if timeZone.secondsFromGMT(for: instantAfter) == offsetAfter { return instantAfter }
+    // どちらの時差でも成り立たない時刻は、切り替えで飛ばされている。次に存在する時刻は、切り替えの瞬間。
+    guard let transition = timeZone.nextDaylightSavingTimeTransition(after: instantAfter) else {
+      preconditionFailure("飛ばされた時刻の前後には、必ず時差の切り替えがある")
+    }
+    return transition
   }
 
   func start(of day: CivilDate) -> Date { instant(on: day, at: dayBoundary) }
