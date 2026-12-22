@@ -138,7 +138,6 @@ extension WindowController {
       reconcileContent()
       refreshChrome()
     }
-    reloadPalette()
     scheduleSave()
   }
 }
