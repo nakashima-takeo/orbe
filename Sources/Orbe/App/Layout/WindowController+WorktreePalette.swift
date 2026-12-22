@@ -21,7 +21,8 @@ extension WindowController {
       localization: localization,
       worktreeTemplate: settingsStore.effective(override: workspace.settingsOverride)[
         SettingKeys.worktreeDir],
-      tabs: worktreeTabSnapshots(), previousBase: workspace.lastWorktreeBase, openLists: .shared)
+      usage: { [weak self] in self?.worktreeUsage() ?? WorktreeUsage() },
+      previousBase: workspace.lastWorktreeBase, openLists: .shared)
     let guiAgents = resolveGUIAgentState(in: workspace)
     p.setTargets(agents: guiAgents.options, defaultCommand: guiAgents.defaultCommand)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
@@ -178,18 +179,20 @@ extension WindowController {
     }
   }
 
-  /// 全 workspace × 全タブ（休眠 workspace も含む）の、開いた時点の値（cwd・表示名・agent の状態・アクティブか）。
-  /// 「そのパスをタブが開いている worktree は消せない」の判定材料で、Branches の一覧のタブの割り当ての材料でもある。
+  /// 今の worktree の使われ方。全 workspace（休眠を含む）のタブ（cwd・表示名・agent の状態・アクティブか）と未保存の文書。
+  /// 掃除の「使用中」の判定材料で、タブは Branches の一覧の割り当ての材料でもある。
   /// 休眠ハーネスタブはエントリ復号・`faultIfBroken` 副作用なしの軽量照会で DB 正本 `cwd` を優先し、
   /// 取得できない場合のみキャッシュ `cwd` へフォールバックする。
-  private func worktreeTabSnapshots() -> [WorktreeTabSnapshot] {
+  private func worktreeUsage() -> WorktreeUsage {
     let active = activeTab
-    return store.allTabs().map { ref in
-      WorktreeTabSnapshot(
-        cwd: worktreeSnapshotCwd(for: ref.tab),
-        title: ref.tab.displayTitle(workspaceRoot: workspaces[ref.workspaceIndex].rootPath),
-        agentState: ref.tab.agentState, isActive: ref.tab === active)
-    }
+    return WorktreeUsage(
+      tabs: store.allTabs().map { ref in
+        WorktreeTabSnapshot(
+          cwd: worktreeSnapshotCwd(for: ref.tab),
+          title: ref.tab.displayTitle(workspaceRoot: workspaces[ref.workspaceIndex].rootPath),
+          agentState: ref.tab.agentState, isActive: ref.tab === active)
+      },
+      unsavedDocuments: MainActor.assumeIsolated { unsavedDocuments().map(\.url.path) })
   }
 
   private func worktreeSnapshotCwd(for tab: WorkspaceTab) -> String {
