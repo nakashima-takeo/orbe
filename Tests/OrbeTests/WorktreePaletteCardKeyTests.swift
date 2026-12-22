@@ -9,8 +9,8 @@ import XCTest
 /// ⇧⇥ は AppKit では backtab の文字で届き、SwiftUI の `.tab` 判定だけでは拾えない形がある——拾えないと
 /// ⇧⇥ が起動先を回したり、焦点が入力欄から外へ逃げて ↑↓ と打鍵が効かなくなる。ベースを選ぶ画面は
 /// 入力欄を一覧と使い回すので、行き先の切り替えを誤ると、絞り込みが一覧の入力を書き換える・戻った後に
-/// キーが効かない・↵ が別の候補に決まる、のどれかになる。別の画面で押し続けた ↵ のリピートが届くと、人が行を選ぶ前に
-/// 起動する。
+/// キーが効かない・↵ が別の候補に決まる、のどれかになる。左レールの ↵ やベースを選ぶ画面の ↵ を押し続けたリピートが
+/// 確定に届くと、人が行を選ぶ前に起動する。
 @MainActor
 final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
 
@@ -65,8 +65,8 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(model.selectedBaseChoice?.name, "origin/main")
   }
 
-  /// 押し始めを見ていない ↵ のリピートだけが入力欄に届いても確定しない（別の画面の ↵ の押し始めでこの画面に替わり、
-  /// 残りのリピートが入力欄の確定へ届く経路）。押し直した ↵ では確定する。
+  /// ベースを選ぶ画面に届いた ↵ のリピートでは決めない（「ほか…」の ↵ を押し続けると、同じ入力欄のままこの画面に替わり、
+  /// 残りのリピートが入力欄の確定へ届く）。押し直した ↵ では決める。
   func testEnterKeyRepeatAloneInTheFieldDecidesNothing() {
     let model = DesignSceneFixtures.worktreePaletteBasePickerModel()
     let window = mount(model)
@@ -123,9 +123,9 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     for character in text { send(0, String(character), to: window) }
   }
 
-  /// 別の画面で押し始めた ↵ を押し続け、この画面に差し替わった後のリピートだけが入力欄に届いても、人が行を選ぶ前に
-  /// 実行しない。押した瞬間の ↵ は実行する。
-  func testEnterKeyRepeatFromAnotherScreenDoesNotExecute() {
+  /// 一覧に届いた ↵ のリピートでは、選んでいる行を実行しない（左レールの ↵ やベースを選ぶ画面の ↵ を押し続けると、同じ入力欄の
+  /// まま一覧に移り、残りのリピートが入力欄の確定へ届く）。押した瞬間の ↵ は実行する。
+  func testEnterKeyRepeatAloneInTheListDoesNotExecute() {
     let model = DesignSceneFixtures.worktreePaletteModel()
     var executed: [WorktreeDestination] = []
     model.onExecute = { destination, _ in executed.append(destination) }

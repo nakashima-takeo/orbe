@@ -4,7 +4,7 @@ import XCTest
 
 /// タブの印——Orbe が起動時に外す集合は、タブへ注入する集合と同じ定義から出る。
 ///
-/// 壊れると何が起きるか。別の Orbe のタブから起動した Orbe の子（git の hook・エディタ・裏の agent）が親のタブを名乗り、
+/// 壊れると何が起きるか。別の Orbe のタブから起動した Orbe の子（git の hook・エディタなど）が親のタブを名乗り、
 /// 親の Orbe のタブの状態として報告する。注入しない `ORBE_STATE_DIR` まで外すと、隔離インスタンスの子が本物の state を掴む。
 final class OrbeRuntimeEnvTests: OrbeTestCase {
   /// タブへ注入する印は全て外す一覧に入っていて、注入しない変数は入っていない。

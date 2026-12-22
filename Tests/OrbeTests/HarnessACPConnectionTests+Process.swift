@@ -126,7 +126,7 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(exitBox.get()?.cause, .stdinBroken(EPIPE), "最初の原因が .requested で上書きされない")
   }
 
-  /// ACP 子プロセスから Orbe マーカー・実行トークン・親セッション継承マーカーが除去され、
+  /// ACP 子プロセスから Orbe マーカー・親セッション継承マーカーが除去され、
   /// 通常変数が維持され、`/` 無しコマンド名が渡された `environment["PATH"]` から解決される。
   func testChildEnvironmentStripsMarkersAndResolvesFromCustomPath() throws {
     let binDir = TestScratch.caseDir.appendingPathComponent("custom-bin")

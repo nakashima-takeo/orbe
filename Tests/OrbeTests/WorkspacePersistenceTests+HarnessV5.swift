@@ -104,7 +104,8 @@ extension WorkspacePersistenceTests {
     }
   }
 
-  /// v4 は全 11 項目とトップレベル項目を無損失で v5 の端末タブへ移行し、既存 8 項目の寛容デコードも共有する。
+  /// v4 は、現行形式にある項目（トップレベル項目を含む）をすべて無損失で v5 へ移行し（タブは端末タブになる）、
+  /// 寛容デコードも v5 と共有する。
   func testV4MigratesAllFieldsLosslesslyAndPreservesLenientDecoding() throws {
     let wsId = UUID(uuidString: "11111111-1111-4111-8111-111111111111")!
     let homeId = UUID(uuidString: "22222222-2222-4222-8222-222222222222")!

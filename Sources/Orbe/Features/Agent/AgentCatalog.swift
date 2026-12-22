@@ -1,6 +1,6 @@
 import Foundation
 
-/// 検出されたエージェント CLI。path は解決済み絶対パス（非対話実行・プラグイン登録にも使う）。
+/// 検出されたエージェント CLI。path は解決済み絶対パス。
 struct AgentCLI: Equatable {
   let command: String
   let path: String
@@ -53,8 +53,9 @@ final class AgentCatalog {
   /// `firstInput` は新規の起動に最初の入力を添える席。
   /// `requiredArguments` は Orbe が起動するとき（新規・再開）コマンド名の直後に必ず置く引数。codex の `--no-daemon` は、
   /// hook と MCP サーバーをタブの端末で動く codex の子として起動させる——共有のデーモン経由だと、hook と MCP サーバーが
-  /// デーモンを起動した時点の端末の環境で走り、別のタブを名乗る。agy の `--dangerously-skip-permissions` は、コマンド実行
-  /// などの 1 手ごとの確認を出させない——agy の hook はその確認の待ちを知らせないので、確認を出す agy はタブの状態に表れない。
+  /// デーモンを起動した時点の端末の環境で走り、タブの環境を受け継がない。agy の `--dangerously-skip-permissions` は、
+  /// コマンド実行などの 1 手ごとの確認を出させない——agy の hook はその確認の待ちを知らせないので、確認を出す agy は
+  /// タブの状態に表れない。
   /// 再開のコマンドを組む時点では会話がどう始まったかを知る材料が無いので、手で始めた会話の再開にも付く。
   struct AgentProfile {
     let command: String
