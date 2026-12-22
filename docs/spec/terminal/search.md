@@ -12,7 +12,7 @@ updated: 2026-12-22
 
 検索そのものは libghostty が持つ。host は `ghostty_surface_binding_action` の `search:<needle>` / `navigate_search:next|previous` / `end_search` を駆動し、件数を `SEARCH_TOTAL` / `SEARCH_SELECTED` アクションで受け取るだけ。対応はリテラル一致のみ（正規表現非対応）。
 
-件数の根拠は、libghostty から届いた通知だけにする。検索語が変わっても、host が件数を消すことはしない——大文字小文字だけが違う検索語への変更では、libghostty は検索をやり直さず件数も送り直さないので、host が消すと戻らない。それ以外の変更では、libghostty は前の検索を止めた合図として「総数 0」と「位置なし」を続けて送る。host はこの並びを 0 件ではなく未確定と読む。新しい検索語の総数は、0 でも必ず届く。
+件数の根拠は、libghostty から届いた通知だけにする（届き方は [libghostty](libghostty.md#検索の件数)）。検索語が変わっても、host が件数を消すことはしない——変えても通知が届かない場合があり、host が消すと戻らない。総数 0 に続けて「位置なし」が届いたら、前の検索を止めた合図なので、0 件ではなく未確定と読む。
 
 ## UI
 
