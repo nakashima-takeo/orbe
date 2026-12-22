@@ -10,10 +10,6 @@ import OrbeEditorCore
 /// diff を区画の中身にする差分の並び（`EditorDiffList`）。
 @MainActor
 final class EditorDiff {
-  /// diff の上限——diff を出している間の行差分の上限。編集の数で切るので、大きなファイルの離れた変更も行ごとに取り、
-  /// 裏の時間は 1MB 級でも 1 秒未満に収まる。
-  static let hunkLimit = LineDiff.Limit.edits(10_000)
-
   let id: Key
   let source: any EditorDiffSource
   let surfaces: EditorSurfaces
@@ -61,11 +57,11 @@ final class EditorDiff {
   private(set) var newSource: String??
   private(set) var oldSide = DiffRows.Side(nil)
   private(set) var newRevisionSide = DiffRows.Side(nil)
-  /// 裏で計算中の 2 層版・3 層ステージ済み・3 層版の行差分と、計算済みの 3 層ステージ済み行差分キャッシュ。
+  /// 裏で計算中の 2 層版・3 層ステージ済み・3 層版の行の比べと、計算済みの 3 層ステージ済みの比べのキャッシュ。
   var revisionsComputing: RevisionSpec?
   var stagedComputing: SideTexts?
   var layeredRevisionsComputing: LayeredRevisions?
-  var stagedHunksCache: (texts: SideTexts, hunks: [LineHunk])?
+  var stagedComparisonCache: (texts: SideTexts, comparison: LineComparison)?
   /// 見せている側と並びが、出どころの今の材料に揃っていない。
   var pending = false
   /// 見せていない間に変わった。
@@ -151,7 +147,7 @@ final class EditorDiff {
 
   /// 2 層版の行差分（2 層版でなければ空）。
   var revisionHunks: [LineHunk] {
-    if case .revisions(_, let hunks, _, _) = resolved { return hunks }
+    if case .revisions(_, let comparison, _, _) = resolved { return comparison.hunks }
     return []
   }
 
@@ -177,7 +173,7 @@ final class EditorDiff {
     follow(document)
   }
 
-  /// 解決状態を切り替え、中間文書（`middle`）・`index` 有効行上限・3 層ステージ済みハンクキャッシュの寿命を揃える。
+  /// 解決状態を切り替え、中間文書（`middle`）・`index` 有効行上限・3 層ステージ済みの比べのキャッシュの寿命を揃える。
   func setResolved(_ next: ResolvedState, indexSide: DiffStage.SideText? = nil) {
     let previousIndex = resolved.layeredIndex
     resolved = next
@@ -192,7 +188,7 @@ final class EditorDiff {
     } else {
       layeredIndexSide = .absent
       dropMiddle()
-      stagedHunksCache = nil
+      stagedComparisonCache = nil
     }
   }
 
@@ -213,7 +209,7 @@ final class EditorDiff {
     document.onHunksChange = { [weak self] in self?.hunksDidChange($0) }
     document.onEdit = { [weak self] in self?.documentTextDidChange() }
     document.onViewportChange = { [weak self] in self?.viewportDidChange() }
-    document.hunkLimit = Self.hunkLimit
+    document.comparisonPurpose = .diff
   }
 
   /// 初めての位置を決めた画面を出す直前の、色の上限待ち（diff ごとに 1 回）。
@@ -244,7 +240,7 @@ final class EditorDiff {
     document.onHunksChange = nil
     document.onEdit = nil
     document.onViewportChange = nil
-    document.hunkLimit = LineDiff.gutter
+    document.comparisonPurpose = .marks
   }
 
   func dropOldSurface() {

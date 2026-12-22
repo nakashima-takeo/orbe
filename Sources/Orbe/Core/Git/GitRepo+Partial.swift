@@ -367,7 +367,7 @@ extension GitRepo {
           : (old.body.utf8.first != 0x0A && selection.oldLines.contains(0))
         return touchedFirstLine ? other.hasBOM : base.hasBOM
       }
-      let hunks = LineDiff.hunks(old: old.body, new: new.body, limit: .edits(10_000))
+      let hunks = LineDiff.hunks(old: old.body, new: new.body, limit: LineDiff.diff)
       let touchedFirstLine = hunks.contains { hunk in
         (hunk.oldLines.contains(0) && selection.oldLines.contains(0))
           || (hunk.newLines.contains(0) && selection.newLines.contains(0))

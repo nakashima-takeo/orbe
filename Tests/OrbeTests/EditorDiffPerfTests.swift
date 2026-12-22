@@ -64,7 +64,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
       // 取り直す前の並び（区間の一部が違う並び）を、開くときと同じく構成と一緒に置いておく。
       SurfaceLook(presentation: DiffStyle.inline, rows: rows(Self.earlierHunks(hunks)))
         .apply(to: surface)
-      document.hunkLimit = LineDiff.diff
+      document.comparisonPurpose = .diff
       surface.flush()
       started = CACurrentMediaTime()
       surface.setPresentation(DiffStyle.inline, rows: rows(hunks))
@@ -101,7 +101,7 @@ final class EditorDiffPerfTests: OrbeTestCase {
     let earlier = DiffRows.side(Self.earlierHunks(hunks), old: sides.old, new: sides.new)
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.left).apply(to: left)
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.right).apply(to: right)
-    document.hunkLimit = LineDiff.diff
+    document.comparisonPurpose = .diff
     let stack = try XCTUnwrap(
       makeMetalSurfaceStack(style: style, overview: .thumbs) as? MetalSurfaceStack)
     stack.viewStateDidChange(

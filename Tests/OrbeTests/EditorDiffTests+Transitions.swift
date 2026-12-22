@@ -291,7 +291,7 @@ extension EditorDiffTests {
         LineHunk(old: 0..<DiffRows.Side(oldRope).lines, new: 0..<DiffRows.Side(newRope).lines)
       ]
     }
-    return DiffRows.hunks(old: oldRope, new: newRope, limit: EditorDiff.hunkLimit)
+    return DiffRows.hunks(old: oldRope, new: newRope, limit: LineDiff.diff)
   }
 
   private func newRevisionText(_ diff: EditorDiff) -> String? {

@@ -49,7 +49,7 @@ public enum LinePatch {
     new: Content,
     selection: Selection,
     direction: Direction,
-    limit: LineDiff.Limit = .edits(10_000)
+    limit: LineDiff.Limit = LineDiff.diff
   ) -> Result {
     let base = direction == .forward ? old : new
     let output: Content

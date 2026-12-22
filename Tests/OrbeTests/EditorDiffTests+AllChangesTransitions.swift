@@ -8,7 +8,7 @@ import XCTest
 
 /// 「すべての変更」の非同期・動的遷移（時点整合・intent-to-add の `2 .R`/`1 .D`・無視削除の動的遷移とコミット・`dismiss()` 裏計算抑止）。
 extension EditorDiffTests {
-  /// 3 層で `index` が差し替わったとき、`stagedHunks` の裏計算が終わっても `document.hunksBase` が新しい `index` に
+  /// 3 層で `index` が差し替わったとき、ステージ済みの比べの裏計算が終わっても `document.hunksBase` が新しい `index` に
   /// 追いつくまでは `pending == true` のまま古い `HEAD`・`index`・並び計画を混ぜずに待ち、追いついた時点で適用する。
   func testAllChangesWaitsForMatchingIndexBeforeApplyingLayeredRows() throws {
     let head1 = "one\ntwo\nthree\nfour\n"
@@ -35,12 +35,12 @@ extension EditorDiffTests {
       "初期の 3 層が揃う")
     let planBefore = diff.appliedPlan
 
-    // 新しい HEAD/index へ切り替えて stagedHunks の裏計算だけ先に完了させ、doc.hunksBase != index2 の途中状態を検証する。
+    // 新しい HEAD/index へ切り替えてステージ済みの比べの裏計算だけ先に完了させ、doc.hunksBase != index2 の途中状態を検証する。
     source.resolution = .layeredDocument(EditorDiff.LayeredDocument(head: head2, index: index2))
     source.onChange?(.material)
     pumpMain(
-      until: { diff.stagedHunksCache?.texts == EditorDiff.SideTexts(old: head2, new: index2) },
-      "新しい index2 の stagedHunks 裏計算が完了する")
+      until: { diff.stagedComparisonCache?.texts == EditorDiff.SideTexts(old: head2, new: index2) },
+      "新しい index2 のステージ済みの比べの裏計算が完了する")
     XCTAssertTrue(diff.pending, "hunksBase が新しい index2 に追いつくまで pending のまま待つ")
     XCTAssertEqual(diff.oldSource, .some(head1), "追いつく前に新しい HEAD を混ぜない")
     XCTAssertEqual(diff.middleSource, index1, "追いつく前に新しい index へ差し替えない")
@@ -198,7 +198,7 @@ extension EditorDiffTests {
     presentationChanges = 0
 
     // 同じ規模の裏計算が確実に完了するまで待ち、非表示中の副作用が無いことを確かめる。
-    let limit = EditorDiff.hunkLimit
+    let limit = LineDiff.diff
     var done = false
     Task.detached(priority: .userInitiated) {
       _ = DiffRows.hunks(old: TextRope(headText), new: TextRope(nextIndex), limit: limit)

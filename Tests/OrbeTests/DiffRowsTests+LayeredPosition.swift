@@ -13,9 +13,9 @@ extension DiffRowsTests {
     workLines[4] = "EDITED4"
     let work = workLines.joined(separator: "\n") + "\n"
     let amSegs = DiffLayers.merge(
-      staged: DiffRows.hunks(old: nil, new: TextRope(index), limit: EditorDiff.hunkLimit),
+      staged: DiffRows.hunks(old: nil, new: TextRope(index), limit: LineDiff.diff),
       unstaged: DiffRows.hunks(
-        old: TextRope(index), new: TextRope(work), limit: EditorDiff.hunkLimit))
+        old: TextRope(index), new: TextRope(work), limit: LineDiff.diff))
     XCTAssertEqual(amSegs.count, 3, "前提: AM 分割で head 0..<0 を共有する 3 セグメント")
 
     for side in [false, true] {
@@ -49,9 +49,9 @@ extension DiffRowsTests {
     let work = "k0\na=3\nk2\nk3\n"
     let segs = DiffLayers.merge(
       staged: DiffRows.hunks(
-        old: TextRope(head), new: TextRope(index), limit: EditorDiff.hunkLimit),
+        old: TextRope(head), new: TextRope(index), limit: LineDiff.diff),
       unstaged: DiffRows.hunks(
-        old: TextRope(index), new: TextRope(work), limit: EditorDiff.hunkLimit))
+        old: TextRope(index), new: TextRope(work), limit: LineDiff.diff))
     let upperIndex = LineRow(line: 1, offset: -2)
     let backUpper = DiffRows.layeredLineRow(
       of: DiffRows.layeredAnchor(at: upperIndex, segs, side: false), segs, side: false)
@@ -80,10 +80,10 @@ extension DiffRowsTests {
     for sample in samples {
       let sHunks = DiffRows.hunks(
         old: sample.head.map(TextRope.init), new: sample.index.map(TextRope.init),
-        limit: EditorDiff.hunkLimit)
+        limit: LineDiff.diff)
       let uHunks = DiffRows.hunks(
         old: sample.index.map(TextRope.init), new: sample.work.map(TextRope.init),
-        limit: EditorDiff.hunkLimit)
+        limit: LineDiff.diff)
       let segments = DiffLayers.merge(staged: sHunks, unstaged: uHunks)
       if sample.name == "複数行部分重なり" {
         XCTAssertEqual(segments.count, 1, "前提: 単一の .overlap セグメント")
@@ -111,8 +111,8 @@ extension DiffRowsTests {
   func testLayeredIndexLinesTracksVisibleSliceInLargeOverlap() {
     let lines = (0..<1_000).map { "line\($0)" }.joined(separator: "\n") + "\n"
     let adSegs = DiffLayers.merge(
-      staged: DiffRows.hunks(old: nil, new: TextRope(lines), limit: EditorDiff.hunkLimit),
-      unstaged: DiffRows.hunks(old: TextRope(lines), new: nil, limit: EditorDiff.hunkLimit))
+      staged: DiffRows.hunks(old: nil, new: TextRope(lines), limit: LineDiff.diff),
+      unstaged: DiffRows.hunks(old: TextRope(lines), new: nil, limit: LineDiff.diff))
     let count = adSegs[0].index.count
     for side in [false, true] {
       // 下段先頭は offset = -count（index 行 0 付近）
@@ -133,8 +133,8 @@ extension DiffRowsTests {
     let headLines = (0..<1_000).map { "head\($0)" }.joined(separator: "\n") + "\n"
     let mdSegs = DiffLayers.merge(
       staged: DiffRows.hunks(
-        old: TextRope(headLines), new: TextRope(lines), limit: EditorDiff.hunkLimit),
-      unstaged: DiffRows.hunks(old: TextRope(lines), new: nil, limit: EditorDiff.hunkLimit))
+        old: TextRope(headLines), new: TextRope(lines), limit: LineDiff.diff),
+      unstaged: DiffRows.hunks(old: TextRope(lines), new: nil, limit: LineDiff.diff))
     let mdCount = mdSegs[0].index.count
     XCTAssertEqual(
       DiffRows.layeredIndexLines(
@@ -253,9 +253,9 @@ extension DiffRowsTests {
   {
     DiffLayers.merge(
       staged: DiffRows.hunks(
-        old: head.map(TextRope.init), new: index.map(TextRope.init), limit: EditorDiff.hunkLimit),
+        old: head.map(TextRope.init), new: index.map(TextRope.init), limit: LineDiff.diff),
       unstaged: DiffRows.hunks(
-        old: index.map(TextRope.init), new: work.map(TextRope.init), limit: EditorDiff.hunkLimit))
+        old: index.map(TextRope.init), new: work.map(TextRope.init), limit: LineDiff.diff))
   }
 
   private func carryLayered(
@@ -272,9 +272,9 @@ extension DiffRowsTests {
     let work = "c0\na=3\nc1\nb=10\nc2\n"
     let segments = DiffLayers.merge(
       staged: DiffRows.hunks(
-        old: TextRope(head), new: TextRope(index), limit: EditorDiff.hunkLimit),
+        old: TextRope(head), new: TextRope(index), limit: LineDiff.diff),
       unstaged: DiffRows.hunks(
-        old: TextRope(index), new: TextRope(work), limit: EditorDiff.hunkLimit))
+        old: TextRope(index), new: TextRope(work), limit: LineDiff.diff))
 
     XCTAssertEqual(
       DiffRows.layeredOldLines(
@@ -303,8 +303,8 @@ extension DiffRowsTests {
     let mdIndex = (0..<200).map { "i\($0)" }.joined(separator: "\n") + "\n"
     let mdSegs = DiffLayers.merge(
       staged: DiffRows.hunks(
-        old: TextRope(mdHead), new: TextRope(mdIndex), limit: EditorDiff.hunkLimit),
-      unstaged: DiffRows.hunks(old: TextRope(mdIndex), new: nil, limit: EditorDiff.hunkLimit))
+        old: TextRope(mdHead), new: TextRope(mdIndex), limit: LineDiff.diff),
+      unstaged: DiffRows.hunks(old: TextRope(mdIndex), new: nil, limit: LineDiff.diff))
     XCTAssertEqual(
       DiffRows.layeredOldLines(
         from: LineRow(line: 0, offset: -502), runs: [], count: 40, mdSegs),

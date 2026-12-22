@@ -222,9 +222,9 @@ extension EditorDiff {
     switch change {
     case .changed:
       sourcesDidChange()
-    case .caughtUp:
-      guard presented != nil, !stale, let surface = newSurface,
-        placement != .placed || carried != nil
+    case .arrived:
+      guard presented != nil, !stale, let document, document.hunksAreCurrent,
+        let surface = newSurface, placement != .placed || carried != nil
       else { return }
       placeFirstView(on: surface)
     }
@@ -335,9 +335,9 @@ extension EditorDiff {
       guard let document else { return nil }
       let side = DiffRows.Side(document.text)
       return .twoWay(hunks: [LineHunk(old: 0..<oldSide.lines, new: 0..<side.lines)], newSide: side)
-    case .revisions(_, let hunks, _, _):
-      return .twoWay(hunks: hunks, newSide: newRevisionSide)
-    case .layeredDocument(_, let index, let stagedHunks, let unstagedReplaces, _):
+    case .revisions(_, let comparison, _, _):
+      return .twoWay(hunks: comparison.hunks, newSide: newRevisionSide)
+    case .layeredDocument(_, let index, let staged, let unstagedReplaces, _):
       guard let document else { return nil }
       let side = DiffRows.Side(document.text)
       let unstagedHunks: [LineHunk]
@@ -353,11 +353,11 @@ extension EditorDiff {
       }
       return .layered(
         segments: DiffLayers.merge(
-          staged: stagedHunks, unstaged: unstagedHunks,
+          staged: staged.hunks, unstaged: unstagedHunks,
           stagedIndexValidLimit: oldSide.isAbsent ? layeredIndexSide.oneSidedLimit : nil),
         newSide: side)
-    case .layeredRevisions(_, let segments):
-      return .layered(segments: segments, newSide: newRevisionSide)
+    case .layeredRevisions(_, let layers):
+      return .layered(segments: layers.segments, newSide: newRevisionSide)
     }
   }
 

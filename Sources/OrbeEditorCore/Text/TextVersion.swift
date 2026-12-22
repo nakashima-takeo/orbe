@@ -47,6 +47,9 @@ public struct VersionedEdit: Sendable {
   /// 中身を変えた行。
   public let rows: EditedRows
 
+  /// 編集の位置（字の範囲のずらしに使う → `RowRanges.track`）。
+  var span: EditSpan { EditSpan(start: start, oldEnd: oldEnd, newEnd: newEnd) }
+
   /// 行の数を変える編集か。行の数を変えない編集はハンクを変えない（→ `track`）。
   var shiftsLines: Bool { rows.newEnd != rows.oldEnd }
 

@@ -14,7 +14,7 @@ extension DiffStageTests {
     // old = "", new = "a\nb"（両側実在）: old のダミー 0 行目は選択不可・破棄件数に含めない
     let validAdd = DiffStage.ValidLines(old: emptyRope, new: contentRope)
     XCTAssertEqual(validAdd, DiffStage.ValidLines(oldLimit: 0, newLimit: nil))
-    let addHunks = DiffRows.hunks(old: emptyRope, new: contentRope, limit: EditorDiff.hunkLimit)
+    let addHunks = DiffRows.hunks(old: emptyRope, new: contentRope, limit: LineDiff.diff)
     let addMode = DiffStage.Mode.twoWay(bucket: .unstaged, valid: validAdd)
     let addInline = DiffRows.stagedInline(
       addHunks, new: DiffRows.Side(contentRope), stage: .init(mode: addMode, selection: nil))
@@ -40,7 +40,7 @@ extension DiffStageTests {
     // old = "a\nb", new = ""（両側実在）: new のダミー 0 行目は選択不可
     let validDel = DiffStage.ValidLines(old: contentRope, new: emptyRope)
     XCTAssertEqual(validDel, DiffStage.ValidLines(oldLimit: nil, newLimit: 0))
-    let delHunks = DiffRows.hunks(old: contentRope, new: emptyRope, limit: EditorDiff.hunkLimit)
+    let delHunks = DiffRows.hunks(old: contentRope, new: emptyRope, limit: LineDiff.diff)
     let delInline = DiffRows.stagedInline(
       delHunks, new: DiffRows.Side(emptyRope),
       stage: .init(mode: .twoWay(bucket: .unstaged, valid: validDel), selection: nil))
@@ -72,7 +72,7 @@ extension DiffStageTests {
     let lineCount = 10_000
     let text = String(repeating: "x\n", count: lineCount)
     let rope = TextRope(text)
-    let hunks = DiffRows.hunks(old: nil, new: rope, limit: EditorDiff.hunkLimit)
+    let hunks = DiffRows.hunks(old: nil, new: rope, limit: LineDiff.diff)
     let valid = DiffStage.ValidLines(old: nil, new: rope)
     let mode = DiffStage.Mode.twoWay(bucket: .unstaged, valid: valid)
 
@@ -111,7 +111,7 @@ extension DiffStageTests {
     let lineCount = 10_000
     let rope = TextRope(String(repeating: "x\n", count: lineCount))
 
-    let delHunks = DiffRows.hunks(old: rope, new: nil, limit: EditorDiff.hunkLimit)
+    let delHunks = DiffRows.hunks(old: rope, new: nil, limit: LineDiff.diff)
     let delValid = DiffStage.ValidLines(old: rope, new: nil)
     let delSide = DiffRows.stagedSide(
       delHunks, old: DiffRows.Side(rope), new: DiffRows.Side(nil),
@@ -128,7 +128,7 @@ extension DiffStageTests {
     XCTAssertEqual(delSide.actions[0].target, .hunk(old: 0..<lineCount, new: 0..<0))
     XCTAssertEqual(delSide.actions[0].lineCount, lineCount)
 
-    let addHunks = DiffRows.hunks(old: nil, new: rope, limit: EditorDiff.hunkLimit)
+    let addHunks = DiffRows.hunks(old: nil, new: rope, limit: LineDiff.diff)
     let addValid = DiffStage.ValidLines(old: nil, new: rope)
     let addSide = DiffRows.stagedSide(
       addHunks, old: DiffRows.Side(nil), new: DiffRows.Side(rope),

@@ -160,7 +160,7 @@ final class LinePatchTests: XCTestCase {
   func testHunkAndLineSelectionAndUnchangedLinesExclusion() {
     let old = "1\n2\n3\n4\n5\n"
     let new = "1\nTWO\nTHREE\n4\nFIVE\n"
-    let hunks = LineDiff.hunks(old: old, new: new, limit: .edits(10_000))
+    let hunks = LineDiff.hunks(old: old, new: new, limit: LineDiff.diff)
     XCTAssertEqual(hunks.count, 2)
 
     // 1 つ目のハンクだけステージ
@@ -252,7 +252,7 @@ final class LinePatchTests: XCTestCase {
     let nfc = "caf\u{E9}\n"
     let nfd = "cafe\u{301}\n"
     XCTAssertEqual(nfc, nfd, "前提: String.== では等しい")
-    let hunks = LineDiff.hunks(old: nfc, new: nfd, limit: .edits(10_000))
+    let hunks = LineDiff.hunks(old: nfc, new: nfd, limit: LineDiff.diff)
     XCTAssertEqual(hunks.count, 1)
 
     let applied = LinePatch.apply(

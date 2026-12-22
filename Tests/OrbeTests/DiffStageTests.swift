@@ -23,7 +23,7 @@ final class DiffStageTests: OrbeTestCase {
   func testOneSidedTrailingNewlineSentinelExcluded() throws {
     let addedRope = TextRope("a\nb\n")
     let addedValid = DiffStage.ValidLines(old: nil, new: addedRope)
-    let addedHunks = DiffRows.hunks(old: nil, new: addedRope, limit: EditorDiff.hunkLimit)
+    let addedHunks = DiffRows.hunks(old: nil, new: addedRope, limit: LineDiff.diff)
     let addedMode = DiffStage.Mode.twoWay(bucket: .unstaged, valid: addedValid)
     let addedBuilt = DiffRows.stagedInline(
       addedHunks, new: DiffRows.Side(addedRope), stage: .init(mode: addedMode, selection: nil))
@@ -45,7 +45,7 @@ final class DiffStageTests: OrbeTestCase {
 
     let removedRope = TextRope("a\nb\n")
     let removedValid = DiffStage.ValidLines(old: removedRope, new: nil)
-    let removedHunks = DiffRows.hunks(old: removedRope, new: nil, limit: EditorDiff.hunkLimit)
+    let removedHunks = DiffRows.hunks(old: removedRope, new: nil, limit: LineDiff.diff)
     let removedBuilt = DiffRows.stagedInline(
       removedHunks, new: DiffRows.Side(nil),
       stage: .init(mode: .twoWay(bucket: .unstaged, valid: removedValid), selection: nil))
@@ -88,7 +88,7 @@ final class DiffStageTests: OrbeTestCase {
   func testDeletedFileSideLeftExcludesTrailingNewlineSentinel() throws {
     let removedRope = TextRope("a\nb\n")
     let removedValid = DiffStage.ValidLines(old: removedRope, new: nil)
-    let removedHunks = DiffRows.hunks(old: removedRope, new: nil, limit: EditorDiff.hunkLimit)
+    let removedHunks = DiffRows.hunks(old: removedRope, new: nil, limit: LineDiff.diff)
 
     for bucket in [DiffStageBucket.staged, DiffStageBucket.unstaged] {
       let side = DiffRows.stagedSide(
@@ -116,7 +116,7 @@ final class DiffStageTests: OrbeTestCase {
   func testEmptyNoNewlineAndBothPresentLinesAreNotExcluded() {
     let emptyRope = TextRope("")
     let emptyAdded = DiffRows.stagedInline(
-      DiffRows.hunks(old: nil, new: emptyRope, limit: EditorDiff.hunkLimit),
+      DiffRows.hunks(old: nil, new: emptyRope, limit: LineDiff.diff),
       new: DiffRows.Side(emptyRope),
       stage: .init(
         mode: .twoWay(bucket: .unstaged, valid: DiffStage.ValidLines(old: nil, new: emptyRope)),
@@ -126,7 +126,7 @@ final class DiffStageTests: OrbeTestCase {
       emptyAdded.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0]))
 
     let emptyRemoved = DiffRows.stagedInline(
-      DiffRows.hunks(old: emptyRope, new: nil, limit: EditorDiff.hunkLimit),
+      DiffRows.hunks(old: emptyRope, new: nil, limit: LineDiff.diff),
       new: DiffRows.Side(nil),
       stage: .init(
         mode: .twoWay(bucket: .staged, valid: DiffStage.ValidLines(old: emptyRope, new: nil)),
@@ -138,7 +138,7 @@ final class DiffStageTests: OrbeTestCase {
     // 1 バイト改行のみ "\n": 行 0 は実体行、行 1 は末尾センチネルとして除外
     let singleLF = TextRope("\n")
     let lfBuilt = DiffRows.stagedInline(
-      DiffRows.hunks(old: nil, new: singleLF, limit: EditorDiff.hunkLimit),
+      DiffRows.hunks(old: nil, new: singleLF, limit: LineDiff.diff),
       new: DiffRows.Side(singleLF),
       stage: .init(
         mode: .twoWay(bucket: .unstaged, valid: DiffStage.ValidLines(old: nil, new: singleLF)),
@@ -148,7 +148,7 @@ final class DiffStageTests: OrbeTestCase {
 
     let noNewlineRope = TextRope("a\nb")
     let noNewlineBuilt = DiffRows.stagedInline(
-      DiffRows.hunks(old: nil, new: noNewlineRope, limit: EditorDiff.hunkLimit),
+      DiffRows.hunks(old: nil, new: noNewlineRope, limit: LineDiff.diff),
       new: DiffRows.Side(noNewlineRope),
       stage: .init(
         mode: .twoWay(
@@ -160,7 +160,7 @@ final class DiffStageTests: OrbeTestCase {
     let bothOld = TextRope("a")
     let bothNew = TextRope("a\n")
     let bothBuilt = DiffRows.stagedInline(
-      DiffRows.hunks(old: bothOld, new: bothNew, limit: EditorDiff.hunkLimit),
+      DiffRows.hunks(old: bothOld, new: bothNew, limit: LineDiff.diff),
       new: DiffRows.Side(bothNew),
       stage: .init(
         mode: .twoWay(bucket: .unstaged, valid: DiffStage.ValidLines(old: bothOld, new: bothNew)),
@@ -186,9 +186,9 @@ final class DiffStageTests: OrbeTestCase {
   func testAllChangesAMSentinelOnlySegmentHasNoButtonsOrSelectGroup() throws {
     let indexRope = TextRope("a\nb\n")
     let worktreeRope = TextRope("a\nB\n")
-    let stagedHunks = DiffRows.hunks(old: nil, new: indexRope, limit: EditorDiff.hunkLimit)
+    let stagedHunks = DiffRows.hunks(old: nil, new: indexRope, limit: LineDiff.diff)
     let unstagedHunks = DiffRows.hunks(
-      old: indexRope, new: worktreeRope, limit: EditorDiff.hunkLimit)
+      old: indexRope, new: worktreeRope, limit: LineDiff.diff)
     let segments = DiffLayers.merge(staged: stagedHunks, unstaged: unstagedHunks)
     XCTAssertEqual(
       segments.count, 3, "seg0: 行0 staged / seg1: 行1 overlap / seg2: 行2 sentinel staged")

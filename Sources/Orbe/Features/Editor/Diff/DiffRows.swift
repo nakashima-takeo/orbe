@@ -30,6 +30,14 @@ enum DiffRows {
     return [LineHunk(old: 0..<old.lines, new: 0..<new.lines)]
   }
 
+  /// diff に出す、古い側と新しい側の行の比べ（nil は版が無い側。片側が無ければ対は無い）。
+  static func comparison(old: TextRope?, new: TextRope?) -> LineComparison {
+    guard let old, let new else {
+      return LineComparison(hunks: hunks(old: old, new: new, limit: LineDiff.diff))
+    }
+    return LineComparison(old: old, new: new, for: .diff)
+  }
+
   /// インライン——新しい側の面に、区間の削除行を「古い側の行を指す差し込み」として区間の新しい側の始まりの境に置き、追加の
   /// 区間に型「追加」、文脈の区間に旧番号の始まりを渡す（差し込みの出どころは呼び手が添える）。畳み（`folds`）は新しい側の
   /// 行を畳む。注記（`notes`）があれば、絵の差し込みを行の下に置き、コメントできる行には印の組（まとまりの番号。同じまとまりの

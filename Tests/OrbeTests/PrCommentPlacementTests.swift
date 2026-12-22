@@ -1,4 +1,5 @@
 import OrbeTestSupport
+import OrbeEditorCore
 import XCTest
 
 @testable import Orbe
@@ -83,7 +84,7 @@ final class PrCommentPlacementTests: OrbeTestCase {
     let spot = { (text: String) in
       PrCommentPlacement.target(
         of: range, from: EditorDiff.SideTexts(old: self.base, new: self.base),
-        to: EditorDiff.SideTexts(old: self.base, new: text), limit: EditorDiff.hunkLimit)
+        to: EditorDiff.SideTexts(old: self.base, new: text), limit: LineDiff.diff)
     }
     let moved = spot("zero\n" + base)
     XCTAssertFalse(moved.isGone)
@@ -109,7 +110,7 @@ final class PrCommentPlacementTests: OrbeTestCase {
     let spot = { (old: String, new: String) in
       PrCommentPlacement.target(
         of: range, from: EditorDiff.SideTexts(old: self.base, new: changed),
-        to: EditorDiff.SideTexts(old: old, new: new), limit: EditorDiff.hunkLimit)
+        to: EditorDiff.SideTexts(old: old, new: new), limit: LineDiff.diff)
     }
     let pushed = spot(base, "zero\n" + changed)
     XCTAssertFalse(pushed.isGone)

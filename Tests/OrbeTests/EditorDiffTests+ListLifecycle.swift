@@ -10,8 +10,8 @@ import XCTest
 /// 列の差し替え（残るファイルの区画の状態は残り、抜けたファイルの状態は手放す。ステージでファイルが抜けても、ほかのファイルの
 /// 畳みは戻らない）。
 extension EditorDiffTests {
-  /// 一覧で区画が `wanted` から外れる（畳む）と、`perform` の外側で同期に `detach` されて文書と `hunkLimit` が戻る。
-  /// 直後に一覧を閉じても文書が残留せず、直後に同ファイルの個別 diff を開いて次ターンへ進んでも `hunkLimit` と編集追従が壊れない。
+  /// 一覧で区画が `wanted` から外れる（畳む）と、`perform` の外側で同期に `detach` されて文書と `comparisonPurpose` が戻る。
+  /// 直後に一覧を閉じても文書が残留せず、直後に同ファイルの個別 diff を開いて次ターンへ進んでも `comparisonPurpose` と編集追従が壊れない。
   func testCollapsingASectionDetachesSynchronouslyWithoutLeakingOrCorruptingReopenedSingle() throws
   {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
@@ -32,26 +32,27 @@ extension EditorDiffTests {
     var docA: EditorDocument? = try XCTUnwrap(list.diff(of: keyA)?.document)
     weak var weakDocA: EditorDocument?
     weakDocA = docA
-    XCTAssertEqual(docA?.hunkLimit, EditorDiff.hunkLimit, "前提: diff 上限が掛かっている")
+    XCTAssertEqual(docA?.comparisonPurpose, .diff, "前提: diff のための比べになっている")
     XCTAssertTrue(editor.holds(try XCTUnwrap(docA)), "前提: セッションが文書を保持している")
     XCTAssertTrue(list.diff(of: keyB)?.document === sharedB, "前提: b.txt は同一文書を共有")
 
-    // 1. 畳んで wanted から外れた時点で同期に detach され、hunkLimit 復帰とセッションからの実解放が行われる。
+    // 1. 畳んで wanted から外れた時点で同期に detach され、comparisonPurpose 復帰とセッションからの実解放が行われる。
     list.setCollapsed(true, of: keyA)
     XCTAssertTrue(list.pendingDetach.isEmpty, "perform のトランザクション内で同期に drain 済み")
-    XCTAssertEqual(docA?.hunkLimit, LineDiff.gutter, "同期にガター上限へ戻る")
+    XCTAssertEqual(docA?.comparisonPurpose, .marks, "同期に行の印のための比べへ戻る")
     XCTAssertFalse(editor.holds(try XCTUnwrap(docA)), "開いている列に無い文書はセッションから外れる")
     docA = nil
     pumpMain(until: { weakDocA == nil }, "EditorSession.held にも残らず文書が実解放される")
 
     // 2. 共有文書を持つ区画を畳んだ同一ターンに同ファイルの個別 diff を開いても、遅延 detach によるコールバック破壊が起きない。
     list.setCollapsed(true, of: keyB)
-    XCTAssertEqual(sharedB.hunkLimit, LineDiff.gutter, "同期に一度ガター上限へ戻る")
+    XCTAssertEqual(sharedB.comparisonPurpose, .marks, "同期に一度行の印のための比べへ戻る")
     let single = try editor.openDiff(keyB, returnTo: .dynamic(keeping: .section(.changes)))
     XCTAssertTrue(single.document === sharedB, "前提: 個別も同じ文書インスタンスを使う")
-    XCTAssertEqual(sharedB.hunkLimit, EditorDiff.hunkLimit)
+    XCTAssertEqual(sharedB.comparisonPurpose, .diff)
     nextTurn()
-    XCTAssertEqual(sharedB.hunkLimit, EditorDiff.hunkLimit, "次ターンでも hunkLimit が上書き破壊されない")
+    XCTAssertEqual(
+      sharedB.comparisonPurpose, .diff, "次ターンでも comparisonPurpose が上書き破壊されない")
     XCTAssertNotNil(sharedB.onHunksChange, "次ターンでも編集追従コールバックが消されない")
   }
 

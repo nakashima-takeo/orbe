@@ -85,12 +85,12 @@ struct ComparisonOutcome: Sendable {
   let same: Bool
 }
 
-/// 行差分の結果。
+/// 底の本文との行の比べの結果。
 struct HunksOutcome: Sendable {
   let version: Int
-  /// どの baseline と上限に対する差分か（baseline か上限を置き直すたびに進む番号）。
+  /// どの baseline と目的に対する結果か（baseline か目的を置き直すたびに進む番号）。
   let generation: Int
-  let hunks: [LineHunk]
+  let comparison: LineComparison
 }
 
 /// 区間の列の問いの結果。
@@ -107,7 +107,7 @@ struct RangesOutcome: Sendable {
 actor DocumentAnalysis {
   private enum Work: Sendable {
     case comparison(synced: TextRope)
-    case hunks(baseline: String, limit: LineDiff.Limit, generation: Int)
+    case hunks(baseline: String, purpose: LineComparison.Purpose, generation: Int)
     case ranges(AnalysisRequest)
   }
 
@@ -153,12 +153,13 @@ actor DocumentAnalysis {
 
   /// 行差分を頼む（main）。
   nonisolated func postHunks(
-    text: TextRope, version: Int, baseline: String, limit: LineDiff.Limit, generation: Int
+    text: TextRope, version: Int, baseline: String, purpose: LineComparison.Purpose,
+    generation: Int
   ) {
     post {
       $0.hunks = Job(
         text: text, version: version,
-        work: .hunks(baseline: baseline, limit: limit, generation: generation))
+        work: .hunks(baseline: baseline, purpose: purpose, generation: generation))
     }
   }
 
@@ -189,9 +190,10 @@ actor DocumentAnalysis {
         let outcome = ComparisonOutcome(
           version: job.version, same: job.text.hasSameContent(as: synced))
         inbox.deposit { $0.comparison = outcome }
-      case .hunks(let baseline, let limit, let generation):
-        let hunks = LineDiff.hunks(base: baseline, current: job.text, limit: limit)
-        let outcome = HunksOutcome(version: job.version, generation: generation, hunks: hunks)
+      case .hunks(let baseline, let purpose, let generation):
+        let outcome = HunksOutcome(
+          version: job.version, generation: generation,
+          comparison: LineComparison(base: baseline, current: job.text, for: purpose))
         inbox.deposit { $0.hunks = outcome }
       case .ranges(let request):
         let outcome = RangesOutcome(
