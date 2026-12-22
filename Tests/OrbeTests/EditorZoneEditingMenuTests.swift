@@ -182,7 +182,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     XCTAssertEqual(scene.thread.field.string, reply, "入力欄も変わらない")
   }
 
-  /// 本文が主なら、同じキーと右クリックの貼り付けは本文に効く（入力欄は変わらない）。
+  /// 本文が主なら、同じキーと右クリックのカット・コピー・ペーストは本文に効く（入力欄は変わらない）。
   func testEditingKeysAndTheContextMenuWorkInTheBody() throws {
     let scene = try scene()
     let reply = scene.thread.field.string
@@ -200,6 +200,13 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     XCTAssertEqual(documentText(scene), Self.source)
     XCTAssertEqual(try contextMenu(at: nil, choose: .menuPaste, scene), true)
     XCTAssertEqual(documentText(scene).count, Self.source.count * 2, "右クリックのペーストは本文に貼る")
+    let pasted = documentText(scene)
+    XCTAssertTrue(try press("a", .command, scene))
+    XCTAssertEqual(try contextMenu(at: nil, choose: .menuCopy, scene), true)
+    XCTAssertEqual(clipboard(scene), pasted, "右クリックのコピーは本文の選択を写す")
+    XCTAssertEqual(documentText(scene), pasted, "コピーは本文を変えない")
+    XCTAssertEqual(try contextMenu(at: nil, choose: .menuCut, scene), true)
+    XCTAssertEqual(documentText(scene), "", "右クリックのカットは本文の選択を切り取る")
     XCTAssertEqual(scene.thread.field.string, reply, "入力欄は変わらない")
   }
 }
