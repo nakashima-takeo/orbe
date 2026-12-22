@@ -85,10 +85,10 @@ extension SurfacePointerTests {
     ] {
       window.sendEvent(NSEvent.mouse(type, at: location, in: window))
     }
-    // CGEvent から作るイベントはウィンドウを持たず、ウィンドウの配送では相手が決まらない。
+    // CGEvent から作るイベントはウィンドウを持たないので、AppKit が選ぶ相手（`hitTest`）へ直に渡す。
     let target = try XCTUnwrap(window.contentView?.hitTest(point))
-    target.otherMouseDown(with: try middleButton(.otherMouseDown))
-    target.otherMouseUp(with: try middleButton(.otherMouseUp))
+    target.otherMouseDown(with: try middleButton(.otherMouseDown, at: point))
+    target.otherMouseUp(with: try middleButton(.otherMouseUp, at: point))
     let scroll = try XCTUnwrap(
       CGEvent(
         scrollWheelEvent2Source: SyntheticInput.source, units: .line, wheelCount: 1, wheel1: -3,
@@ -107,11 +107,16 @@ extension SurfacePointerTests {
     return String(try XCTUnwrap(String(bytes: bytes, encoding: .utf8)).dropLast())
   }
 
-  private func middleButton(_ type: CGEventType) throws -> NSEvent {
+  /// `locationInWindow` が `point` になる中ボタンのイベント。端末の外の位置にすると、libghostty が覚えるポインタの位置も
+  /// 端末の外になり、続くスクロールは端末に届いても報告されない。
+  private func middleButton(_ type: CGEventType, at point: NSPoint) throws -> NSEvent {
     let event = try XCTUnwrap(
       CGEvent(
         mouseEventSource: SyntheticInput.source, mouseType: type, mouseCursorPosition: .zero,
         mouseButton: .center))
+    // CGEvent の位置は左上が原点。左上の点の `locationInWindow.y` が、左下を原点にした画面の高さになる。
+    let top = try XCTUnwrap(NSEvent(cgEvent: event)).locationInWindow.y
+    event.location = CGPoint(x: point.x, y: top - point.y)
     return try XCTUnwrap(NSEvent(cgEvent: event))
   }
 }
