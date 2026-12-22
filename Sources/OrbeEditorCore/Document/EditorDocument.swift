@@ -27,7 +27,7 @@ public final class EditorDocument {
   public private(set) var text: TextRope
   /// 文書全体の役割の並び。裏の最新の結果を、その後の編集に合わせてずらしたもの。
   public private(set) var roles: RoleRuns
-  /// 本文の版と、届いていない結果を今の版まで写すための編集の記録。
+  /// 本文の版と、裏の結果を今の版まで写すための編集の記録。
   private var log = EditLog()
   /// 本文の版（編集 1 回で 1 進む）。
   public var version: Int { log.version }
@@ -305,8 +305,8 @@ public final class EditorDocument {
     if synced, isDiskChanged { reconcileWithDisk() }
   }
 
-  /// 結果を待っている版のうち最も古いものまでの編集を捨てる。構文の裏の仕事は、最後に受け取った版より後ろのどの版の結果も
-  /// 置きうる。
+  /// 裏の結果を今の版へ写すのに、もう使わない編集を捨てる。比べの分をどの版から残すかは `recordsSince` が決める。構文の裏の
+  /// 仕事は、最後に受け取った版より後ろのどの版の結果も置きうる。
   private func discardSettledEdits() {
     var oldest = version
     if let received = reception.receivedVersion { oldest = min(oldest, received) }
@@ -325,8 +325,8 @@ extension EditorDocument: TextSurfaceDelegate {
     guard !edits.isEmpty else { return }
     var applied: [VersionedEdit] = []
     applied.reserveCapacity(edits.count)
-    for whole in edits.reversed() {
-      applied.append(apply(whole.narrowed(replacing: text.units(in: whole.range))))
+    for (edit, span) in EditSpan.applying(edits, to: text) {
+      applied.append(apply(edit, at: span))
     }
     if !isReplacingFromDisk, diskSync.textDidChange(length: text.length) {
       analysis.postComparison(text: text, version: version, synced: diskSync.snapshot.text)
@@ -343,14 +343,9 @@ extension EditorDocument: TextSurfaceDelegate {
     onEdit?()
   }
 
-  private func apply(_ edit: TextEdit) -> VersionedEdit {
-    let start = text.point(at: edit.range.location)
-    let oldEnd = text.point(at: NSMaxRange(edit.range))
-    let keepsStartRow = keepsStartRow(edit, start: start, oldEnd: oldEnd)
+  private func apply(_ edit: TextEdit, at span: EditSpan) -> VersionedEdit {
     text.replace(edit.range, with: edit.replacement)
-    let newEnd = text.point(at: NSMaxRange(edit.newRange))
-    let record = log.append(
-      edit, start: start, oldEnd: oldEnd, newEnd: newEnd, keepsStartRow: keepsStartRow)
+    let record = log.append(edit, at: span)
     roles.apply(edit)
     reception.worker?.post(record, text: text)
     return record

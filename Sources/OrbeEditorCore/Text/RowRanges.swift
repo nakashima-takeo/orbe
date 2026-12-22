@@ -58,12 +58,12 @@ public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
 /// 編集でのずらし。
 extension RowRanges {
   /// 当てた順の編集の列（どれもその直前の本文の座標）で、最初の編集の前の本文に対する範囲を、最後の編集の後の本文へ写す。
-  /// 行は、編集の後に中身が続く行へ付け替え（→ `EditSpan.placement(of:)`）、置き換えた区間に掛かる・接する範囲は、置換後の
+  /// 行は、編集の後に残った字の付く行へ付け替え（→ `EditSpan.placement(of:)`）、置き換えた区間に掛かる・接する範囲は、置換後の
   /// 区間まで広げて 1 つにまとめる。新しい範囲は作らない。
   ///
   /// 行の列を「今の編集より前」（`front` の手前）と「掛かる・後ろ」（`back` 以降。行に `shift` を足して読む）に分けて持つ
   /// ので、後ろから当てた束の手間は、編集の数と行の数の和に比例する。変わる所が無ければ配列に書かない——描く材料と共有して
-  /// いる配列は、書くと全体が写される。
+  /// いる配列は、書くと全体がコピーされる。
   mutating func track(through edits: some Sequence<EditSpan>) {
     var (front, back) = (entries.count, entries.count)
     var shift = 0
@@ -101,7 +101,7 @@ extension RowRanges {
       var entry = entries[back]
       if let placement = edit.placement(of: entry.row.line + shift) {
         entry.row.line = placement.row
-        entry.spans = replace(placement.columns, in: entry.spans)
+        if let columns = placement.columns { entry.spans = replace(columns, in: entry.spans) }
         hasGaps = hasGaps || entry.spans != entries[back].spans
         if entries[front] != entry { entries[front] = entry }
         front += 1
@@ -119,22 +119,27 @@ extension RowRanges {
     entries[target] = entry
   }
 
-  /// 行の中の置換 `edit` で、その行の範囲（`spans` の `indices`）をずらす。まとめて減った分は `indices` の後ろを空ける。
+  /// 行の中の置換 `edit` で、その行の範囲（`spans` の `indices`）をずらす。
+  /// 範囲をまとめて数が減った分は、`indices` の後ろを空ける。
   private mutating func replace(_ edit: ColumnEdit, in indices: Range<Int>) -> Range<Int> {
     var first = indices.lowerBound
-    while first < indices.upperBound, spans[first].columns.upperBound < edit.lower { first += 1 }
+    while first < indices.upperBound, spans[first].columns.upperBound < edit.old.lowerBound {
+      first += 1
+    }
     var end = first
-    while end < indices.upperBound, spans[end].columns.lowerBound <= edit.oldUpper { end += 1 }
-    let change = edit.newUpper - edit.oldUpper
+    while end < indices.upperBound, spans[end].columns.lowerBound <= edit.old.upperBound {
+      end += 1
+    }
+    let change = edit.new.upperBound - edit.old.upperBound
     var next = first
     if first < end {
       var merged = spans[first]
       merged.extend(through: spans[end - 1])
       let columns = merged.columns
-      merged.columns =
-        min(
-          columns.lowerBound, edit.lower)..<(columns.upperBound > edit.oldUpper
-        ? columns.upperBound + change : edit.newUpper)
+      let startsBefore = columns.lowerBound < edit.old.lowerBound
+      let endsAfter = columns.upperBound > edit.old.upperBound
+      let lower = startsBefore ? columns.lowerBound : edit.new.lowerBound
+      merged.columns = lower..<(endsAfter ? columns.upperBound + change : edit.new.upperBound)
       if spans[first] != merged { spans[first] = merged }
       next += 1
     }
@@ -159,60 +164,4 @@ extension RowRanges {
     }
     spans = packed
   }
-}
-
-/// 編集 1 つの始まりと終わりの位置（前の終わりは編集の前の本文、後の終わりは編集の後の本文の位置）。
-struct EditSpan: Equatable, Sendable {
-  let start: TextPoint
-  let oldEnd: TextPoint
-  let newEnd: TextPoint
-
-  /// 編集の束 `batch`（束の前の本文 `text` の座標で、重ならない昇順）を文書が当てるときの、編集の列の位置。文書は後ろから
-  /// 1 つずつ、変わらない先頭と末尾を落とした編集（→ `TextEdit.narrowed`）にして当てる。
-  static func applying(_ batch: [TextEdit], to text: TextRope) -> [EditSpan] {
-    let edits = batch.map { $0.narrowed(replacing: text.units(in: $0.range)) }
-    let rows = text.rows(
-      ofAscending: edits.flatMap { edit in
-        [edit.range.location, NSMaxRange(edit.range)].map { NSRange(location: $0, length: 0) }
-      }
-    ).map(\.lowerBound)
-    return edits.indices.reversed().map { index in
-      let edit = edits[index]
-      let (first, last) = (rows[2 * index], rows[2 * index + 1])
-      let firstStart = text.lineStart(first)
-      let start = TextPoint(row: first, column: edit.range.location - firstStart)
-      let lastStart = last == first ? firstStart : text.lineStart(last)
-      let breaks = edit.replacement.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 }
-      let tail = edit.replacement.count - (edit.replacement.lastIndex(of: 0x0A).map { $0 + 1 } ?? 0)
-      return EditSpan(
-        start: start, oldEnd: TextPoint(row: last, column: NSMaxRange(edit.range) - lastStart),
-        newEnd: TextPoint(row: first + breaks, column: breaks == 0 ? start.column + tail : tail))
-    }
-  }
-
-  /// 編集に掛かる行 `row`（編集の前の本文の `start.row...oldEnd.row`）の残った字が付く編集の後の行と、その行の中の置換。
-  /// 残った字が無い行と、前の行の残った字の後ろへつながる行は nil。
-  func placement(of row: Int) -> (row: Int, columns: ColumnEdit)? {
-    let endsInStartRow = newEnd.row == start.row
-    if row == start.row, start.column > 0 {
-      return (
-        row,
-        ColumnEdit(
-          lower: start.column,
-          oldUpper: endsInStartRow && oldEnd.row == row ? oldEnd.column : .max,
-          newUpper: endsInStartRow ? newEnd.column : start.column)
-      )
-    }
-    guard row == oldEnd.row, start.column == 0 || !endsInStartRow else { return nil }
-    return (
-      newEnd.row, ColumnEdit(lower: 0, oldUpper: oldEnd.column, newUpper: newEnd.column)
-    )
-  }
-}
-
-/// 1 行の中の置換——桁 `lower..<oldUpper` を `lower..<newUpper` にする。行の終わりまで置き換えるなら `oldUpper` は `Int.max`。
-struct ColumnEdit: Equatable {
-  let lower: Int
-  let oldUpper: Int
-  let newUpper: Int
 }

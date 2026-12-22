@@ -118,8 +118,9 @@ final class RoleRunsTests: XCTestCase {
     for index in 0..<5 {
       _ = log.append(
         TextEdit(range: NSRange(location: index, length: 0), replacement: "x"),
-        start: TextPoint(row: 0, column: index), oldEnd: TextPoint(row: 0, column: index),
-        newEnd: TextPoint(row: 0, column: index + 1), keepsStartRow: false)
+        at: EditSpan(
+          start: TextPoint(row: 0, column: index), oldEnd: TextPoint(row: 0, column: index),
+          newEnd: TextPoint(row: 0, column: index + 1)))
     }
     XCTAssertEqual(log.version, 5)
     XCTAssertEqual(log.edits(since: 2)?.map(\.version), [3, 4, 5])

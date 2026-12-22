@@ -47,8 +47,8 @@ public struct LineComparison: Equatable, Sendable {
 
 extension LineComparison {
   /// 当てた順の編集の列で、最初の編集の前の本文に対する結果を、最後の編集の後の本文に対するものへ写す（区間は
-  /// `VersionedEdit.track`、対は `RowRanges.track`）。区間のずらしは、区間に入っている行を区間の外へ出さないので、対の両端は
-  /// 同じ区間に入ったまま動く。
+  /// `VersionedEdit.track`、対は `RowRanges.track`）。どちらも、編集が始まりの行の中身を変えるかを同じ判定（→ `EditSpan`）で
+  /// 決めるので、対の両端は同じ区間に入ったまま動く。
   func tracked(through edits: some Collection<VersionedEdit>) -> LineComparison {
     guard !edits.isEmpty else { return self }
     var pairs = pairs

@@ -86,6 +86,6 @@ extension SurfaceCharacters {
   /// 面の編集の束（束の前の本文 `text` の座標で、重ならない昇順）で、文書の行の範囲をずらす。文書が対をずらすのと同じ編集で
   /// ずらす（→ `EditSpan.applying`）ので、対から作り直した範囲と一致する。
   public mutating func track(through edits: [TextEdit], in text: TextRope) {
-    document.track(through: EditSpan.applying(edits, to: text))
+    document.track(through: EditSpan.applying(edits, to: text).lazy.map(\.span))
   }
 }
