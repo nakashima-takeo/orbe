@@ -89,48 +89,19 @@ extension WindowController {
           else { return }
           self.performCloseWorkspace(currentIndex, origin: .gesture)
         }
-      ))
+      ), closing: workspace.tabs)
   }
 
   private func performCloseWorkspace(_ index: Int, origin: TabCloseOrigin) {
     guard !isTerminatingHarness, workspaces.indices.contains(index) else { return }
     let ws = workspaces[index]
-    struct HarnessClosureItem {
-      let body: HarnessTabBody
-      let title: String?
-    }
-    let removedId = ws.id
-    let removedRoot = ws.rootPath.isEmpty ? nil : ws.rootPath
-    let harnessClosures: [HarnessClosureItem] = ws.tabs.compactMap { tab in
-      guard let body = tab.harnessBody else { return nil }
-      return HarnessClosureItem(
-        body: body,
-        title: body.closureTitle(explicitTitle: tab.explicitTitle)
-      )
-    }
     let outcome = store.closeWorkspace(index, origin: origin)
     guard outcome != .invalid else { return }
-    dismissSettingsPaletteIfBound(to: removedId)
-    if !harnessClosures.isEmpty {
-      MainActor.assumeIsolated {
-        for item in harnessClosures {
-          item.body.detachForClose()
-          harnessHubRegistry.beginShutdown(
-            conversationId: item.body.conversationId.uuidString,
-            closure: HarnessConversationClosure(
-              origin: origin.sessionLogOrigin, title: item.title),
-            workspaceRootPath: removedRoot,
-            matchingWorkspaceId: removedId
-          )
-          harnessConversationStore.discardUnsavedStash(
-            conversationId: item.body.conversationId.uuidString)
-        }
-        rescheduleFallbackRecoveryCheck()
-      }
-    }
+    dismissSettingsPaletteIfBound(to: ws.id)
+    closeHarnessConversations(of: ws.tabs, in: ws, origin: origin)
     MainActor.assumeIsolated {
       do {
-        _ = try harnessConfigStore.deleteWorkspaceData(workspaceId: removedId)
+        _ = try harnessConfigStore.deleteWorkspaceData(workspaceId: ws.id)
       } catch {
         NSLog("%@", "[harness] failed to delete workspace config data: \(error)")
       }

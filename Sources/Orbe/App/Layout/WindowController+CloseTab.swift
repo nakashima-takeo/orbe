@@ -38,14 +38,15 @@ extension WindowController {
           guard let self, let tab else { return }
           self.performClose(tab, origin: .gesture)
         }
-      ))
+      ), closing: [tab])
   }
 
-  /// タブ閉鎖・workspace 削除で共有する `.gesture` 確認再評価ループ。
-  func beginGestureClose(_ target: GestureCloseTarget) {
+  /// タブ閉鎖・workspace 削除で共有する `.gesture` 確認再評価ループ。`tabs` の会話で書いている途中の文は、
+  /// 失われる Stash の件数に含めるため、最初の評価の前に保存する。
+  func beginGestureClose(_ target: GestureCloseTarget, closing tabs: [WorkspaceTab]) {
     guard !isConfirmingClose else { return }
     isConfirmingClose = true
-    settleHarnessStashEditing()
+    settleHarnessStashEditing(in: tabs)
     continueGestureClose(target, confirmed: GestureCloseConfirmation())
   }
 
@@ -122,26 +123,11 @@ extension WindowController {
   func performClose(_ tab: WorkspaceTab, origin: TabCloseOrigin) {
     guard !isTerminatingHarness else { return }
     if statusModel.editingIndex != nil { endTabRename() }
-    let ws = store.workspaceIndex(of: tab).map { workspaces[$0] }
-    let workspaceId = ws?.id
-    let rootPath = ws.flatMap { $0.rootPath.isEmpty ? nil : $0.rootPath }
-    let closureTitle = tab.harnessBody?.closureTitle(explicitTitle: tab.explicitTitle)
+    guard let index = store.workspaceIndex(of: tab) else { return }
+    let ws = workspaces[index]
     let outcome = store.removeTab(tab, origin: origin)
     guard outcome != .notFound else { return }
-    if case .harness(let body) = tab.body {
-      MainActor.assumeIsolated {
-        body.detachForClose()
-        harnessHubRegistry.beginShutdown(
-          conversationId: body.conversationId.uuidString,
-          closure: HarnessConversationClosure(origin: origin.sessionLogOrigin, title: closureTitle),
-          workspaceRootPath: rootPath,
-          matchingWorkspaceId: workspaceId
-        )
-        harnessConversationStore.discardUnsavedStash(
-          conversationId: body.conversationId.uuidString)
-        rescheduleFallbackRecoveryCheck()
-      }
-    }
+    closeHarnessConversations(of: [tab], in: ws, origin: origin)
     switch outcome {
     case .notFound:
       return
@@ -153,5 +139,31 @@ extension WindowController {
     }
     reloadPalette()
     scheduleSave()
+  }
+
+  /// store から外したタブのハーネス会話を閉じる唯一の合流点。切り離すと Stash の変更が保存先へ届かなくなるため、
+  /// 書いている途中の文を先に保存する。
+  func closeHarnessConversations(
+    of tabs: [WorkspaceTab], in workspace: Workspace, origin: TabCloseOrigin
+  ) {
+    guard tabs.contains(where: { $0.harnessBody != nil }) else { return }
+    settleHarnessStashEditing(in: tabs)
+    MainActor.assumeIsolated {
+      for tab in tabs {
+        guard let body = tab.harnessBody else { continue }
+        let conversationId = body.conversationId.uuidString
+        body.detachForClose()
+        harnessHubRegistry.beginShutdown(
+          conversationId: conversationId,
+          closure: HarnessConversationClosure(
+            origin: origin.sessionLogOrigin,
+            title: body.closureTitle(explicitTitle: tab.explicitTitle)),
+          workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
+          matchingWorkspaceId: workspace.id
+        )
+        harnessConversationStore.discardUnsavedStash(conversationId: conversationId)
+      }
+      rescheduleFallbackRecoveryCheck()
+    }
   }
 }

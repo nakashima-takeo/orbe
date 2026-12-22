@@ -32,6 +32,16 @@ extension WindowController {
     MainActor.assumeIsolated { model.harnessStashPopover?.commitEditing() }
   }
 
+  /// 書いている文が `tabs` の会話のものなら保存する。ほかの会話の編集は続ける。
+  func settleHarnessStashEditing(in tabs: [WorkspaceTab]) {
+    MainActor.assumeIsolated {
+      guard let popover = model.harnessStashPopover,
+        tabs.contains(where: { $0.id == popover.tabId })
+      else { return }
+      popover.commitEditing()
+    }
+  }
+
   /// 閉じると失われる、保存されていない Stash の件数。
   func unsavedStashCount(in tabs: [WorkspaceTab]) -> Int {
     MainActor.assumeIsolated {
