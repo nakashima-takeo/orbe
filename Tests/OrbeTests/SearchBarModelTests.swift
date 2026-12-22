@@ -67,8 +67,9 @@ final class SearchBarModelTests: OrbeTestCase {
     XCTAssertFalse(model.countIsNoMatch)
   }
 
-  /// 端末の検索語を変えると、libghostty は前の検索を止めた合図（総数 0 と位置なし）を先に送る。合図の後は件数を出さず、
-  /// 新しい検索語の総数として 0 が届いてから「一致なし」を出す。大文字小文字だけの変更では何も送らないので、出ている件数を保つ。
+  /// 端末の検索語を変えると、libghostty は前の検索を止めた合図（総数 0 と位置なし）を先に送る。2 つは別々に届き、間に描画が
+  /// 挟まりうるので、総数 0 だけが届いた時点でも「一致なし」を出さない。合図の後は件数を出さず、新しい検索語の総数として 0 が
+  /// 届いてから「一致なし」を出す。大文字小文字だけの変更では何も送らないので、出ている件数を保つ。
   func testTheTerminalReadsTheStopOfThePreviousSearchAsUnknownNotAsNoMatch() throws {
     let terminal = SurfaceView(frame: .zero, cwd: "/tmp")
     terminal.showSearch()
@@ -83,6 +84,7 @@ final class SearchBarModelTests: OrbeTestCase {
     XCTAssertTrue(count.hasSuffix("/3"), "大文字小文字だけの変更の後に次へ進む: \(count)")
 
     terminal.updateSearchTotal(0)
+    XCTAssertFalse(model.countIsNoMatch, "前の検索を止めた合図のうち、総数 0 だけが届いた時点")
     terminal.updateSearchSelected(nil)
     XCTAssertNil(model.countText(l10n), "前の検索を止めた合図の後は出さない")
     XCTAssertFalse(model.countIsNoMatch, "前の検索を止めた合図は警告の色にしない")
