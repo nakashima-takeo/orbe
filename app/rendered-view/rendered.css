@@ -1,0 +1,349 @@
+:root {
+  color-scheme: light dark;
+}
+
+html {
+  background: var(--ground);
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  font: var(--body-size) / var(--body-leading) -apple-system, sans-serif;
+  overflow-wrap: break-word;
+  -webkit-text-size-adjust: none;
+}
+
+main {
+  display: flow-root;
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 28px 40px 64px;
+}
+
+main > :first-child {
+  margin-top: 0;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+::highlight(orbe-find) {
+  background-color: var(--find);
+}
+
+::highlight(orbe-find-current) {
+  background-color: var(--find-current);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 26px 0 10px;
+  color: var(--strong);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+h1 {
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+  font-size: 24px;
+}
+
+h2 {
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+  font-size: 19px;
+}
+
+h3 {
+  font-size: 16px;
+}
+
+h4 {
+  font-size: 14px;
+}
+
+h5,
+h6 {
+  font-size: 13px;
+}
+
+h6 {
+  color: var(--muted);
+}
+
+p,
+ul,
+ol,
+dl,
+blockquote,
+pre,
+table,
+details,
+figure {
+  margin: 0 0 14px;
+}
+
+strong,
+b,
+th,
+dt,
+summary {
+  color: var(--strong);
+  font-weight: 600;
+}
+
+a[data-link] {
+  color: var(--link);
+  cursor: pointer;
+}
+
+a[data-link]:hover {
+  text-decoration: underline;
+  text-underline-offset: 2.5px;
+}
+
+del,
+s,
+strike {
+  color: var(--muted);
+}
+
+code,
+kbd,
+samp,
+tt {
+  padding: 1.5px 4px;
+  border-radius: 4px;
+  background: var(--sunk);
+  font: 0.86em ui-monospace, monospace;
+}
+
+kbd {
+  border: 1px solid var(--line);
+}
+
+mark {
+  background: var(--find);
+  color: inherit;
+}
+
+small,
+sub,
+sup {
+  font-size: 0.8em;
+}
+
+sub,
+sup {
+  line-height: 0;
+}
+
+hr {
+  height: 1px;
+  margin: 24px 0;
+  border: 0;
+  background: var(--line);
+}
+
+pre {
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--sunk);
+  font: var(--code-size) / var(--code-leading) ui-monospace, monospace;
+  overflow-wrap: normal;
+}
+
+pre code {
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+
+ul,
+ol {
+  padding-left: 24px;
+}
+
+li > ul,
+li > ol {
+  margin: 4px 0 0;
+}
+
+li + li {
+  margin-top: 4px;
+}
+
+li > p {
+  margin-bottom: 8px;
+}
+
+li::marker {
+  color: var(--muted);
+}
+
+dd {
+  margin: 0 0 8px 24px;
+}
+
+li:has(> input) {
+  position: relative;
+  list-style: none;
+}
+
+input {
+  position: absolute;
+  top: calc((var(--body-size) * var(--body-leading) - 14px) / 2);
+  left: -22px;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  appearance: none;
+}
+
+input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+input:checked::before {
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  width: 3px;
+  height: 7px;
+  border: solid var(--on-accent);
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  transform: rotate(45deg);
+}
+
+blockquote {
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+
+blockquote > :last-child,
+li > :last-child,
+details > :last-child {
+  margin-bottom: 0;
+}
+
+table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 0 solid var(--line);
+  border-width: 1px 0 0 1px;
+  border-spacing: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* 文書の指定（align・valign・width）は、CSS より弱い。指定の在る要素には既定を当てない。 */
+table:not([width]) {
+  width: max-content;
+}
+
+table[align="center"] {
+  margin-right: auto;
+  margin-left: auto;
+}
+
+/* 和文はどの字の間でも折れるので、下限が無いと狭い面で 1 字ずつの列に潰れる。 */
+th,
+td {
+  min-width: 5em;
+  padding: 6px 12px;
+  border: 0 solid var(--line);
+  border-width: 0 1px 1px 0;
+}
+
+th:not([align]) {
+  text-align: start;
+}
+
+th:not([valign]),
+td:not([valign]) {
+  vertical-align: top;
+}
+
+th {
+  background: var(--sunk);
+}
+
+img {
+  max-width: 100%;
+  -webkit-user-drag: none;
+}
+
+img:not([align]) {
+  vertical-align: middle;
+}
+
+img[width][height] {
+  height: auto;
+}
+
+.alternative {
+  padding: 1px 6px;
+  border: 1px dashed var(--muted);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 0.86em;
+}
+
+.alternative:empty {
+  display: none;
+}
+
+summary {
+  cursor: default;
+}
+
+details[open] > summary {
+  margin-bottom: 8px;
+}
+
+.role-0 {
+  color: var(--role-0);
+}
+
+.role-1 {
+  color: var(--role-1);
+}
+
+.role-2 {
+  color: var(--role-2);
+}
+
+.role-3 {
+  color: var(--role-3);
+}
+
+.role-4 {
+  color: var(--role-4);
+}
+
+.role-5 {
+  color: var(--role-5);
+}
+
+.role-6 {
+  color: var(--role-6);
+}
+
+.role-7 {
+  color: var(--role-7);
+}
