@@ -18,7 +18,8 @@ final class CompletionShimTests: OrbeTestCase {
 
   private var home: URL!
   private var log: URL!
-  // `activate()` が書くプロセス env はハーネスの管轄外＝自分で戻す（zsh 駆動側は env を継承しないので無関係）。
+  // `activate()` が書くプロセス env は、ハーネスがテストごとには張り直さない＝自分で戻す（zsh 駆動側は env を
+  // 継承しないので無関係）。
   private var savedZdotdir: String?
   private var savedOrbeUserZdotdir: String?
 

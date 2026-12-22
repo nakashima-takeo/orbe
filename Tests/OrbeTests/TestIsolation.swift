@@ -177,6 +177,7 @@ enum TestIsolation {
   /// - zsh にしないのは、起動の途中で端末を失うと、個人の設定を読まなくても終わらずに残るため。
   /// - `/etc/profile` を読むのは、利用者のログインシェルと同じく `path_helper` に `PATH` を並べ替えさせるため。
   /// - dash に引数を渡さないのは、`-l` を渡すと利用者の `~/.profile` を読むため。
+  /// - `ENV` を空にするのは、対話の dash が `ENV` の指すファイルを読むため。
   /// - `ZDOTDIR` も張るのは、`SHELL` に依らず起動される zsh があるため（補完の候補を作る `/bin/zsh -c` と、このプロセスの
   ///   親が launchd のときに libghostty が起動するログインシェル）。
   private static func installShell(in dir: URL) {
@@ -255,8 +256,8 @@ enum TestIsolation {
     HomeFolder.urlOverride = dir.appendingPathComponent(
       "home", isDirectory: true)
 
-    // 子プロセス PATH の probe。張らないと `WindowController` を立てる多数のテストが開発者の
-    // 実ログインシェルを起こし、手元の dotfiles で結果が変わる（CI と手元で違う PATH を見る）。
+    // 子プロセス PATH の probe。張らないと `WindowController` を立てる多数のテストが `SHELL`（`shell`）を起動し、
+    // PATH を得られない（`shell` は渡された引数を実行しない）。
     ShellPATH.shared = ShellPATH(probe: { "/usr/bin:/bin" })
     // 子プロセス PATH に必ず足す既知のディレクトリ。既定は Homebrew などのインストール先を含むので、テストが置いた偽物で
     // ない gh・agent（開発者のログイン済みの gh を含む）が見つかり、偽の gh を置き忘れたテスト 1 本で本物の GitHub へ
