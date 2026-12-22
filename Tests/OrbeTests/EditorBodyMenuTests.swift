@@ -190,6 +190,17 @@ final class EditorBodyMenuTests: OrbeTestCase {
       AppPasteboard.current.string(forType: .string), "file://other/missing/a\\u{200B}b#L10-L20")
   }
 
+  /// 「ファイル内を検索」は、「同じ文字列をすべて選択」と同じ語を探す。空白の無い日本語の行でも、押した語だけが検索語になる。
+  func testFindInFileSearchesThePressedWord() throws {
+    let hosted = try host("この関数は設定ファイルを読み込んでから、端末へ渡す。\n")
+    let menu = try rightClick(hosted, row: 0, column: 16)
+    try choose(.editorMenuFindInFile, in: menu)
+    XCTAssertEqual(hosted.pane.search.needle, "ファイル")
+
+    try choose(.editorMenuSelectAllOccurrences, in: menu)
+    XCTAssertEqual(hosted.document.text.substring(hosted.surface.selectedRange), "ファイル")
+  }
+
   /// 「差分を開く」は変化のあるファイルでだけ出て、作業ツリー側に変化があればその差分を、無ければステージ済みの差分を開く。
   func testOpenDiffShowsTheSideThatHoldsTheChange() throws {
     let repo = try TempGitRepo()

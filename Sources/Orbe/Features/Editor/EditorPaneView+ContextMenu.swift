@@ -64,13 +64,14 @@ extension EditorPaneView {
     ]
   }
 
+  /// 検索する文字列は、1 行以内の選択か、「同じ文字列をすべて選択」が選ぶのと同じ語。
   private func searchItems(_ pressed: SurfaceMenuTarget.Body, in document: EditorDocument)
     -> [ActionMenu.Item]
   {
     guard pressed.link == nil, !pressed.isOnLineNumbers else { return [] }
     let selected = Self.singleLineText(of: pressed.selection, in: document)
-    guard selected != nil || pressed.word != nil else { return [] }
-    var items = [item(.editorMenuFindInFile) { $0.showSearch() }]
+    guard let needle = selected ?? pressed.word.map(document.text.substring) else { return [] }
+    var items = [item(.editorMenuFindInFile) { $0.showSearch(seed: needle) }]
     if let selected {
       items.append(item(.editorMenuFindInProject) { $0.showProjectSearch(seed: selected) })
     }
