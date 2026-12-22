@@ -116,7 +116,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
         WorktreeCleanFacts(
           path: "/wt/agent-hooks", branch: "feature/agent-hooks", track: .gone,
           openPR: .none, containment: .patchEquivalent(target: "main"),
-          occupancy: TabOccupancy(cwd: "/wt/agent-hooks", agentState: state))
+          occupancy: .tab(cwd: "/wt/agent-hooks", agentState: state))
       ).chips
     }
     XCTAssertEqual(chips("working"), [.agentWorking])

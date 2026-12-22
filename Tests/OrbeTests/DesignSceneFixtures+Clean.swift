@@ -143,7 +143,7 @@ extension DesignSceneFixtures {
       WorktreeCleanFacts(
         path: path("agent-hooks"), branch: "feature/agent-hooks",
         upstream: "origin/feature/agent-hooks", track: .gone,
-        openPR: .none, occupancy: TabOccupancy(cwd: path("agent-hooks"), agentState: "working")),
+        openPR: .none, occupancy: .tab(cwd: path("agent-hooks"), agentState: "working")),
       // 軸B: PR merged（安全・ブランチも消える）
       WorktreeCleanFacts(
         path: path("dispatch-delete"), branch: "feat/dispatch-delete",

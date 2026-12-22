@@ -87,9 +87,11 @@ extension L10n {
     .worktreeCleanFailedOperation: (
       "git 操作が進行中のため中止しました", "Stopped: a git operation is in progress"
     ),
-    .worktreeCleanFailedWorktree: (
-      "削除できませんでした — タブで使用中の可能性", "Couldn't delete — may be in use by a tab"
+    .worktreeCleanFailedTabOpen: ("タブで使用中のため中止しました", "Stopped: in use by a tab"),
+    .worktreeCleanFailedUnsavedDocument: (
+      "エディターに未保存の変更があるため中止しました", "Stopped: there are unsaved changes in the editor"
     ),
+    .worktreeCleanFailedWorktree: ("削除できませんでした", "Couldn't delete"),
     .worktreeCleanFailedBranch: (
       "worktree は削除 · ブランチは残しました", "Worktree removed · branch kept"
     ),
@@ -106,6 +108,7 @@ extension L10n {
     .worktreeCleanAgentWorking: ("agent 作業中", "agent working"),
     .worktreeCleanAgentWaiting: ("agent 入力待ち", "agent waiting for input"),
     .worktreeCleanTabOpen: ("タブで表示中", "Open in a tab"),
+    .worktreeCleanUnsavedDocument: ("未保存の変更", "Unsaved changes"),
     .worktreeCleanUnverified: ("情報取得に失敗", "Couldn't fetch info"),
     .worktreePaletteRefreshSection: ("開き方", "How to open"),
     .worktreePaletteRefreshTitle: ("最新化して作成", "Update, then create"),

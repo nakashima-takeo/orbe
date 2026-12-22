@@ -24,12 +24,14 @@ struct WorktreeCleaner {
   let localization: LocalizationStore
   /// 実体が無い worktree のパス（削除直前の status 再確認を省く対象）。
   let prunablePaths: Set<String>
+  /// このパスの中にある、今の占有（呼ぶたびに読み直す）。
+  let occupancy: (String) -> WorktreeOccupancy?
 
   /// 1 件ずつ撃ち、**各件の頭で中断の札を見る**。撃った 1 件は完走させる（途中で殺すと管理ディレクトリが
   /// 半端に残る）ので、中断が止めるのはまだ撃っていない残りだけ。
   ///
-  /// 削除の直前に status と停止中の git 操作をもう一度確かめるのは、分類時の値が最大で数十秒前のもの
-  /// だから。**確かめる述語は `WorktreeCleanClassifier.passesSafety` の作業ツリー側と同じ 2 つ**——
+  /// 削除の直前に status・停止中の git 操作・占有をもう一度確かめるのは、分類時の値が画面を開いたときのもの
+  /// だから。**確かめる述語は `WorktreeCleanClassifier.passesSafety` が見る作業ツリー側の 2 つと占有**——
   /// 「初期チェックに入る条件」と「撃つ直前に確かめる条件」を食い違わせない
   /// （status が空でも rebase 途中の worktree は消さない）。
   /// ブランチ側は「確定した時点の先端であるときだけ消す」を `repo.deleteBranch` の `expectedOid`
@@ -77,6 +79,11 @@ struct WorktreeCleaner {
       }
     }
     let remove = {
+      // status の結果を待つ間にもタブは開くので、占有は `worktree remove` と同じメインスレッドの処理の中で見る。
+      if let occupancy = occupancy(request.path) {
+        finish(.failed(CleanFailure(step: .inUse(occupancy), log: "")))
+        return
+      }
       repo.removeWorktree(path: request.path) { failure in
         if let failure {
           fail(.worktree, failure)

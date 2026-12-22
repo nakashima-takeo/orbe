@@ -40,13 +40,13 @@ struct WorktreeBranchMain: Equatable {
 
 /// 一覧の 1 項目（本体以外の worktree、または未 checkout のブランチ）。
 struct WorktreeBranchItem: Equatable {
-  /// 段。タブの割り当ては、掃除の画面（clean）が「使用中」を決めるのと同じ規則（`WorktreeTabAssignment`）。
+  /// 段。タブの割り当ての規則は `WorktreeTabAssignment.assign`。
   enum Tier: Equatable {
     /// タブが 1 枚も割り当たらない worktree。
     case unoccupied
     /// どの worktree でも checkout されていないブランチ（ローカルの後にリモート）。
     case notCheckedOut
-    /// タブが 1 枚以上割り当たる worktree（復元待ちのタブだけでもここ。掃除の画面の「使用中」と一致する）。
+    /// タブが 1 枚以上割り当たる worktree（復元待ちのタブだけでもここ。掃除の画面では必ず「使用中」に入る）。
     case occupied
   }
 

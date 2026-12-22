@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットに渡すタブ占有（`TabOccupancy`）が全 workspace × 全タブ（休眠 workspace も含む）
+/// worktree パレットに渡すタブの占有（`WorktreeOccupancy.tab`）が全 workspace × 全タブ（休眠 workspace も含む）
 /// から組まれることを固定する。占有は「そのパスをタブが開いている worktree は消せない」の判定材料で、
 /// 前面 workspace だけを見ると背景で開いたままの worktree を掃除できてしまう。どのタブがアクティブかは Branches の
 /// 一覧の「現在」の材料で、取り違えると別の worktree に「現在」が付く。
@@ -44,15 +44,15 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     wc.showWorktreePalette()
     defer { wc.dismissPalette() }
 
-    let occupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.tabOccupancies)
+    let occupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.usage.occupancies)
     XCTAssertEqual(
       occupancies,
       [
-        TabOccupancy(cwd: "/tmp/wt/a/reported", agentState: "working"),
-        TabOccupancy(cwd: "/tmp/wt/c", agentState: nil),
+        .tab(cwd: "/tmp/wt/a/reported", agentState: "working"),
+        .tab(cwd: "/tmp/wt/c", agentState: nil),
       ], "全 workspace の全タブを実効 cwd と agent 状態で載せる（休眠 workspace も落とさない）")
     XCTAssertEqual(
-      wc.model.worktreePaletteProvider?.tabs.map(\.isActive), [true, false],
+      wc.model.worktreePaletteProvider?.usage.tabs.map(\.isActive), [true, false],
       "アクティブなのは前面 workspace で選ばれているタブだけ")
   }
 
@@ -86,9 +86,9 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     XCTAssertFalse(dormantMissing.activated)
 
     wc.showWorktreePalette()
-    let occupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.tabOccupancies)
+    let occupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.usage.occupancies)
     XCTAssertEqual(
-      occupancies.map(\.cwd),
+      occupancies.map(\.path),
       ["/tmp/wt/active", "/tmp/wt/canonical-harness", "/tmp/wt/missing-in-db"])
     XCTAssertFalse(dormantCanonical.activated, "占有判定で休眠ハーネスタブを起こさない")
     XCTAssertFalse(dormantMissing.activated, "フォールバック時も休眠ハーネスタブを起こさない")
@@ -100,9 +100,9 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     XCTAssertFalse(wc.harnessConversationStore.isAvailable)
     wc.showWorktreePalette()
     defer { wc.dismissPalette() }
-    let fallbackOccupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.tabOccupancies)
+    let fallbackOccupancies = try XCTUnwrap(wc.model.worktreePaletteProvider?.usage.occupancies)
     XCTAssertEqual(
-      fallbackOccupancies.map(\.cwd),
+      fallbackOccupancies.map(\.path),
       ["/tmp/wt/active", "/tmp/wt/stale-cache", "/tmp/wt/missing-in-db"],
       "DB 利用不可時は休眠ハーネスタブのキャッシュ cwd へフォールバックする")
     XCTAssertFalse(dormantCanonical.activated)
