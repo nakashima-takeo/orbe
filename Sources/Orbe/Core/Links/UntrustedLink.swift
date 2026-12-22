@@ -2,9 +2,9 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// 外部入力に由来するリンク（端末の画面の文字列から見つけたリンクと OSC 8 リンク・エディター面のコード本文・PR コメント本文など）。
-/// 開く前に allow / confirm / block の 3 値で判定する（`decision`）。判定は URL 文字列・ローカル
-/// host 名の集合・ファイルシステムの状態だけから決まる。PR コメントなどの本文リンクは、web とメールの URL だけを
-/// 押せるリンクにする（`webURL`。URL 文字列だけから決まる）。
+/// 開く前に allow / confirm / block の 3 値で判定する（`decision`）。判定は、リンクの文字列・呼び出し元が有効にした指定
+/// （`allowsFileLineFragment` など）・ローカル host 名の集合・ファイルシステムの状態だけから決まる。PR コメントなどの
+/// 本文リンクは、web とメールの URL だけを押せるリンクにする（`webURL`。URL 文字列だけから決まる）。
 ///
 /// ローカルファイルの危険はファイルの型ではなく Launch Services が選ぶ handler にある（拡張子の無い
 /// 実行ファイルや `.command` は Terminal、`.py` は IDLE、`.jnlp` は JavaLauncher、`.fileloc` は中で
@@ -109,13 +109,15 @@ struct UntrustedLink {
     }
 
     // `URL(string:)` は相対参照も受け入れる。後段が base に対して勝手に解決しないよう scheme を要求する。
-    if let url = URL(string: raw), let scheme = url.scheme?.lowercased(), !scheme.isEmpty {
+    let url = URL(string: raw)
+    if let url, let scheme = url.scheme?.lowercased(), !scheme.isEmpty {
       return .url(url, scheme: scheme)
     }
     guard allowsSchemelessPath else { return .blocked(.malformed) }
     // 相対パスは、Orbe のプロセスの作業フォルダーを基準に解決すると無関係なファイルを指すので、存在しないものとして扱う。
+    // URL として読めない文字列（port が数字でない `http://localhost:$PORT/` など）は、相対パスではないので不正な形式とする。
     let path = NSString(string: raw).expandingTildeInPath
-    guard path.hasPrefix("/") else { return .blocked(.inaccessibleFile) }
+    guard path.hasPrefix("/") else { return .blocked(url == nil ? .malformed : .inaccessibleFile) }
     return .url(URL(fileURLWithPath: path), scheme: "file")
   }
 
@@ -195,9 +197,10 @@ struct UntrustedLink {
     }
     let isDirectory = values.isDirectory == true
     guard isDirectory || values.isRegularFile == true else { return .block(.inaccessibleFile) }
-    let family = Self.familyDecision(
+    var family = Self.familyDecision(
       canonical, type: values.contentType ?? .data, isDirectory: isDirectory,
       isPackage: values.isPackage == true, opensHTML: opensHTMLInBrowser)
+    if case .allow = family, Self.mayOpenAsWorkspace(canonical) { family = .confirm(canonical) }
     guard fragment != nil else { return family }
     if case .allow(.typed(_, .html)) = family { return family }
     guard let lines, case .allow(.text(let targetURL, _)) = family else {
@@ -215,26 +218,25 @@ struct UntrustedLink {
     // スクリプトが実行ビットで unix 実行形式の型に、`.ts` の TypeScript が MPEG-2 TS の型になるため
     // （中身がテキストなら編集対象で、実行も再生もしない）。
     if forwardingTypes.contains(where: type.conforms(to:)) { return .block(.unsafeFile) }
-    if canonical.pathExtension.lowercased() == editorWorkspaceExtension {
-      return .confirm(canonical)
+    // 内容の家族は通常ファイルの分類。フォルダーの型にもテキストや音声に準拠するもの（`.itlp`・`.band`）があり、テキストとして
+    // エディタに渡すと、フォルダーがワークスペースとして開く。
+    if isDirectory {
+      if executableTypes.contains(where: type.conforms(to:)) { return .block(.unsafeFile) }
+      return isPackage ? .confirm(canonical) : .allow(.folder(canonical))
     }
     if visualTypes.contains(where: type.conforms(to:)) { return .allow(.typed(canonical, type)) }
     // 名前だけが HTML の実行バイナリを、NUL の有無で除く。UTF-8 でない HTML もあるので、文字コードは見ない。
-    if opensHTML, !isDirectory, type.conforms(to: .html),
-      let head = leadingBytes(canonical), !head.contains(0)
-    {
+    if opensHTML, type.conforms(to: .html), let head = leadingBytes(canonical), !head.contains(0) {
       return .allow(.typed(canonical, .html))
     }
     if type.conforms(to: .text) { return .allow(.text(canonical)) }
-    if !isDirectory,
-      contentDecidedTypes.contains(where: type.conforms(to:)) || hasNoDeclaredType(type),
+    if contentDecidedTypes.contains(where: type.conforms(to:)) || hasNoDeclaredType(type),
       looksLikeText(canonical)
     {
       return .allow(.text(canonical))
     }
     if type.conforms(to: .audiovisualContent) { return .allow(.typed(canonical, type)) }
     if executableTypes.contains(where: type.conforms(to:)) { return .block(.unsafeFile) }
-    if isDirectory, !isPackage { return .allow(.folder(canonical)) }
     return .confirm(canonical)
   }
 
@@ -250,9 +252,16 @@ struct UntrustedLink {
   private static let forwardingTypes: [UTType] =
     [.internetLocation, UTType("public.stored-url"), .aliasFile].compactMap { $0 }
 
-  /// VS Code 系エディタのワークスペース。中身はテキストだが、エディタはワークスペースとして開き、
-  /// Cursor 等は信頼の確認なしにその中のタスクを自動実行する。中身判定より前に confirm へ回す。
-  private static let editorWorkspaceExtension = "code-workspace"
+  /// エディタの CLI に渡すと、そのファイルではなくワークスペースやフォルダーが開きうる名前か。Cursor 等は信頼の確認なしに
+  /// 中のタスクを自動実行するので、この名前のものは allow にしない。VS Code 系は `..code-workspace` もワークスペースとして
+  /// 開き（`pathExtension` は空を返す）、引数の末尾の空白とタブを削ってから開く。`hasSuffix` は直前の文字と結合した
+  /// `.` や空白を見落とすので、バイト列で比べる。
+  private static func mayOpenAsWorkspace(_ url: URL) -> Bool {
+    let path = url.path.lowercased().utf8
+    let suffix = ".code-workspace".utf8
+    return path.last == UInt8(ascii: " ") || path.last == UInt8(ascii: "\t")
+      || path.suffix(suffix.count).elementsEqual(suffix)
+  }
 
   /// アプリ・実行形式（`.app`・unix 実行形式・`.dylib`・`.jar`・`.exe` 等）。中身がテキストでない限り開かない。
   private static let executableTypes: [UTType] = [.application, .executable]
