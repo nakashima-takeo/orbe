@@ -124,6 +124,8 @@ extension ProjectSearchPaneTests {
     let pane = hosted.pane
     pane.switchScreen(.changes)
     pane.toggleSidebar()
+    // 閉じた列に在った焦点を本体へ戻す処理は、main のキューの次の仕事で走る。
+    nextTurn()
 
     pane.showProjectSearch(seed: nil)
     XCTAssertEqual(
