@@ -35,6 +35,21 @@ extension MessageTextViewTests {
     XCTAssertEqual(field.string, "a b c d")
   }
 
+  /// 変換中に貼り付けると、変換中の文字を確定してからその後ろへ入れる。
+  func testPasteConfirmsCompositionBeforeInserting() {
+    let field = pasteField()
+    field.setMarkedText(
+      "へんかん", selectedRange: NSRange(location: 4, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertTrue(field.hasMarkedText(), "前提: 変換中")
+
+    AppPasteboard.copy("貼り付け")
+    field.paste(nil)
+    XCTAssertFalse(field.hasMarkedText())
+    XCTAssertEqual(field.string, "へんかん貼り付け")
+    XCTAssertEqual(field.selectedRange(), NSRange(location: 8, length: 0))
+  }
+
   func testPasteIsUnavailableWithoutTextOrWhenReadOnly() {
     let field = pasteField()
     let item = NSMenuItem(title: "", action: #selector(NSText.paste(_:)), keyEquivalent: "")

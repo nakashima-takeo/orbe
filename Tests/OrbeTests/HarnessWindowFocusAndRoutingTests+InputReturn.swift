@@ -227,6 +227,16 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(HarnessStreamKeyAction.isPasteKeyEquivalent(.key("v")))
     XCTAssertFalse(HarnessStreamKeyAction.isPasteKeyEquivalent(.key("v", [.command, .shift])))
     XCTAssertFalse(HarnessStreamKeyAction.isPasteKeyEquivalent(.key("c")))
+    for (characters, isPaste) in [("", true), ("k", false)] {
+      let physicalV = try XCTUnwrap(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
+          context: nil, characters: characters, charactersIgnoringModifiers: characters,
+          isARepeat: false, keyCode: 9))
+      XCTAssertEqual(
+        HarnessStreamKeyAction.isPasteKeyEquivalent(physicalV), isPaste,
+        "V の物理キーは文字が空のときだけ貼り付けとみなす: \(characters)")
+    }
 
     for text in ["a", "あ", " ", "1"] {
       XCTAssertTrue(HarnessStreamKeyAction.isTypingTrigger(.key(text, [])), text)

@@ -23,7 +23,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
   }
 
   /// `WindowController.wireHarnessBody` で実ストリーム UI を結線したハーネスタブを閉じると、
-  /// 4 フックが解除され、所有チェーン全体が循環せず `deinit` 解放されて `tab_closed` が届く。
+  /// 5 フックが解除され、所有チェーン全体が循環せず `deinit` 解放されて `tab_closed` が届く。
   func testWiredHarnessTabCloseDeinitializesOwnershipChainAndEmitsTabClosed() throws {
     let (wc, window) = try makeWindowControllerWithTerminalTab()
     defer {
@@ -49,6 +49,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
       XCTAssertNotNil(body.onFocusInquiry, "前提: wireHarnessBody が onFocusInquiry を結線している")
       XCTAssertNotNil(host.onHarnessKeyEquivalent)
       XCTAssertNotNil(host.onHarnessKeyDown)
+      XCTAssertNotNil(host.onHarnessFaceAction)
 
       weakTab = tab
       weakBody = body
@@ -196,6 +197,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     XCTAssertNil(body.onFocusInquiry, "閉鎖時に onFocusInquiry が解除される")
     XCTAssertNil(host.onHarnessKeyEquivalent, "閉鎖時にキー等価フックが解除される")
     XCTAssertNil(host.onHarnessKeyDown, "閉鎖時に局所キーフックが解除される")
+    XCTAssertNil(host.onHarnessFaceAction, "閉鎖時に面ローカル操作フックが解除される")
   }
 
   func makeMinimalSavedConversation(id: UUID, cwd: String) -> HarnessSavedConversation {
