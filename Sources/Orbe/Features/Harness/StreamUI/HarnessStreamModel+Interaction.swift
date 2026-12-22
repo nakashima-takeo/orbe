@@ -208,6 +208,11 @@ extension HarnessStreamModel {
     focusCoordinator.requestComposerFocus(in: boundBody?.hostView)
   }
 
+  /// 落とされたファイルのパスを入力欄へ入れられるか（入力欄が編集でき、`window` に表示されている）。
+  func canReceiveFileDrop(in window: NSWindow) -> Bool {
+    canCompose && showsComposerInput && focusCoordinator.composerTextView?.window === window
+  }
+
   func focusInquiryDock() {
     guard isLive, !inquiries.isEmpty else { return }
     collapseEmptyComposerIfNeeded(movingToOther: false)
