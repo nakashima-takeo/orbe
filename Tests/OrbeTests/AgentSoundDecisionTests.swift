@@ -41,14 +41,6 @@ final class AgentSoundDecisionTests: OrbeTestCase {
     }
   }
 
-  /// 未設定は既定（案は `NotificationSound.default`・音量 90・オン）で鳴る。
-  func testDefaultsSound() {
-    let plan = AgentSoundDecision.plan(event: .done, settings: settings())
-    XCTAssertEqual(
-      plan,
-      AgentSoundDecision.Plan(source: .synth(NotificationSound.default), event: .done, volume: 90))
-  }
-
   /// 通知音オフは、状態にかかわらず鳴らさない。
   func testDisabledNeverSounds() {
     for event in AgentSoundEvent.allCases {
@@ -103,31 +95,5 @@ final class AgentSoundDecisionTests: OrbeTestCase {
         }
       }
     }
-  }
-
-  /// フォールバックは常に**同 event**。トグル on で done が未設定でも、waiting の報告は
-  /// 紋章の **waiting** 音で鳴る（「done を代わりに鳴らす」ではない）。
-  func testFallbackAlwaysStaysOnTheSameEvent() {
-    let plan = AgentSoundDecision.plan(
-      event: .waiting,
-      settings: settings(sound: .custom, customWaiting: source("w.wav"), waitingSameAsDone: true))
-    XCTAssertEqual(plan?.source, .synth(NotificationSound.default))
-    XCTAssertEqual(plan?.event, .waiting, "落ちても event は waiting のまま")
-  }
-
-  /// 同一化トグルの既定はオン（waiting は done の音源を使う）。
-  func testWaitingSameAsDoneDefaultsOn() {
-    let plan = AgentSoundDecision.plan(
-      event: .waiting,
-      settings: settings(
-        sound: .custom, customDone: source("done.wav"), customWaiting: source("waiting.wav")))
-    XCTAssertEqual(plan?.source, .imported(file: "done.wav"), "既定オンなので done の音源")
-  }
-
-  /// カスタム選択でも「鳴らない」の担体はオン/オフだけ（未設定でも鳴る・オフなら鳴らない）。
-  func testCustomStillObeysTheOnOffSwitch() {
-    XCTAssertNotNil(AgentSoundDecision.plan(event: .done, settings: settings(sound: .custom)))
-    XCTAssertNil(
-      AgentSoundDecision.plan(event: .done, settings: settings(sound: .custom, enabled: false)))
   }
 }

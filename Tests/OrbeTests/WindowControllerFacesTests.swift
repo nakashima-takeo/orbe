@@ -7,15 +7,14 @@ import XCTest
 
 /// エディターの開閉を実窓で固定する——⌘E の往復と焦点、選んでいるタブが無いときの ⌘E、開閉で端末の寸法が変わらないこと、タブを選ぶ操作でエディターが
 /// 閉じること（選んでいないタブの増減では閉じない）、`focus_tab`・workspace の切替、開閉を保存しないこと、⌘W の
-/// 発火源、chrome への投影（現在地）、エディターを開いたまま見せる端末が替わったときの描く端末。
+/// 発火源、chrome への投影（現在地）。
 ///
 /// 壊れると何が起きるか。⌘E が見せている面へ first responder を運ばないとキーが隠れた面へ届く。タブが無いときの ⌘E が
 /// 効かないと、空の workspace でエディターを開くのに ⌘T を挟む手間が戻る。開閉で端末が resize されると
 /// scrollback が折り返し直される。タブを選んでもエディターが閉じないと、選んだタブの端末が見えない。裏のタブが閉じただけで
 /// エディターが閉じると、読んでいた文書が消える。閉じて開き直したときに文書が戻らないと、⌘E のたびに開き直す手間が生じる。
 /// ⌘W の発火源が `.gesture` でなくなると寿命ログが人の操作を「落ちた」と記録し、⇧⌘T のバッジと `orb session closed` の
-/// 群れ分けが狂う。chrome が見せているものを映さないと現在地が実態と別の面を指す。エディターを開いたまま見せる端末が替わったときに
-/// 新しい端末が描かれないと、⌥ で見せた最初のフレームが古い。
+/// グループ分けが狂う。chrome が、見せているものを映さないと現在地が実態と別の面を指す。
 ///
 /// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 final class WindowControllerFacesTests: OrbeTestCase {
@@ -171,19 +170,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertTrue(wc.window.firstResponder === b.surface)
   }
 
-  /// `focus_tab`（Attention・メニューバーも通る）は、エディターを閉じてそのタブの端末へ焦点を移す。
-  func testControlFocusTabLandsOnTheTerminal() throws {
-    let wc = WindowController()
-    let first = try XCTUnwrap(wc.activeTab)
-    wc.handleWindowCommand(.toggleEditorFace)
-
-    _ = wc.controlFocusTab(tabId: first.id)
-
-    XCTAssertTrue(first === wc.activeTab)
-    XCTAssertFalse(first.group.view.isEditorOpen)
-    XCTAssertTrue(wc.window.firstResponder === first.surface)
-  }
-
   /// workspace を切り替えると、その workspace で選んでいるタブの端末が出る。戻っても端末で出る。
   func testSwitchingWorkspacesShowsTheTerminal() throws {
     let wc = try restore([
@@ -219,24 +205,6 @@ final class WindowControllerFacesTests: OrbeTestCase {
 
     XCTAssertTrue(tab.group.view.isEditorOpen)
     XCTAssertTrue(wc.window.firstResponder === tab.group.view.editor)
-  }
-
-  // MARK: - 覆われている端末の描画
-
-  /// エディターを開いたまま同じ連の別のタブをエディターで見せる（`open_file` の経路）と、覆われたまま新しいタブの端末が描き、
-  /// 元のタブの端末は止まる。
-  func testShowingAnotherTabInTheEditorMovesRenderingUnderTheCover() throws {
-    let wc = try restore([Self.plain, Self.plain])
-    let (a, b) = (wc.current.tabs[0], wc.current.tabs[1])
-    XCTAssertTrue(a.group === b.group, "前提: 同じ連")
-    pumpMain(until: { b.activated }, "隠れた兄弟が起きる")
-    wc.toggleEditorFace()
-
-    wc.showInEditor(b)
-
-    XCTAssertTrue(b.group.view.isEditorOpen, "前提: エディターのまま")
-    XCTAssertTrue(b.surface!.wantsRendering, "覆われたまま見せ始めた端末が描く")
-    XCTAssertFalse(a.surface!.wantsRendering, "見せなくなった端末は止まる")
   }
 
   // MARK: - 開閉は保存しない

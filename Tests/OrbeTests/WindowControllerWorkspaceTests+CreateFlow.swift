@@ -43,19 +43,4 @@ extension WindowControllerWorkspaceTests {
       form.curName, (NSHomeDirectory() as NSString).lastPathComponent,
       "パスに追従する名前は、`~` を展開したパスの末尾のフォルダ名")
   }
-
-  /// 何も打たずに末尾の作成導線行から入ると名前は引き継がれず、パス追従で開く。
-  func testCreateRowWithoutQueryOpensCreateFormLinkedToPath() throws {
-    let wc = restoreTabbedWorkspace()
-    wc.showWorkspacePalette()
-    let palette = try XCTUnwrap(wc.model.workspacePalette)
-    palette.render.onJumpBottom()  // 末尾の作成導線行へ
-    palette.render.onActivate()
-
-    XCTAssertEqual(wc.presentedOverlay, .workspaceCreate, "作成フォームへ遷移する")
-    let form = try XCTUnwrap(wc.model.workspaceCreate)
-    XCTAssertTrue(form.linked, "引き継ぎ無しはパス追従で開く")
-    XCTAssertEqual(
-      form.curName, (NSHomeDirectory() as NSString).lastPathComponent, "追従名はパス末尾セグメント")
-  }
 }

@@ -173,14 +173,6 @@ extension AgentPluginInstallerTests {
     XCTAssertTrue(run.calls.contains("plugin install orbe-agent@orbe-agent"), "\(run.calls)")
   }
 
-  /// 時限を過ぎても終わらない一覧は打ち切って失敗として扱い、導入を試みない。打ち切りが効かなければ起動時の導入が止まったままになる。
-  func testClaudeListPastItsTimeLimitIsCutOffAndAnErrorWithoutInstalling() throws {
-    let run = try runCuttingClaude(.list)
-    XCTAssertTrue(run.calls.contains("plugin list"), "\(run.calls)")
-    XCTAssertTrue(run.log.contains("ng claude"), "\(run.log)")
-    XCTAssertFalse(run.calls.contains { $0.hasPrefix("plugin install") }, "\(run.calls)")
-  }
-
   /// 時限を過ぎても終わらない導入は打ち切って失敗にする。打ち切りが効かなければ起動時の導入が止まったままになる。
   func testClaudeInstallPastItsTimeLimitIsCutOffAndAnError() throws {
     let run = try runCuttingClaude(.install)

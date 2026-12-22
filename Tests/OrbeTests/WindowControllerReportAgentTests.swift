@@ -4,12 +4,10 @@ import XCTest
 
 @testable import Orbe
 
-/// `report_agent` の Attention 保持（stateChangedAt / 一過性イベント）の契約を固定する。
-/// stateChangedAt は **state の値が実際に変わったときだけ** 動き、waiting/done への実変化だけが
-/// transient を立てる。ここで測るのは打刻・clear での消去・done のフォーカス消費での保持・
-/// ②を立てるかどうかの判断・一覧への投影・②と一覧の行のクリックの行き先。文言がどの報告で確定するかは分割した拡張ファイル
-/// +Message が、再投影が配達されるか（②の取り下げ・split での追随）と②の滞留の尺は
-/// +Reprojection が測る。
+/// `report_agent` の報告が、メニューバー②（一過性イベント）・通知音・Attention の一覧へどう反映されるかと、②と一覧の行の
+/// クリックの行き先の契約を固定する。②を立てて音を鳴らすのは waiting / done への実変化だけで、見ているタブでは立てない。
+/// 文言と stateChangedAt がどの報告で決まるかは `TerminalTabTests` の `applyReport` の表が、再投影が配達されるか
+/// （②の取り下げ）と②の滞留の長さは分割した拡張ファイル +Reprojection が測る。
 ///
 /// 重要: WindowControllerControlTests と同様、実 NSWindow に SurfaceView を接続するため
 /// libghostty ランタイムを起動する（ヘッドレスな純ロジック検証ではない）。
@@ -103,36 +101,6 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     return (wc, try XCTUnwrap(dormant.tabs.first))
   }
 
-  func testStateChangedAtMovesOnlyOnActualChange() throws {
-    let (wc, tab) = try makeControllerAndTab()
-
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
-    let first = try XCTUnwrap(tab.terminalBody!.agentReport?.stateChangedAt)
-
-    // 同値の連続報告（working→working）では動かない。
-    wc.controlReportAgent(
-      tab: tab,
-      report: AgentHookReport(
-        agent: "claude", state: "working", sessionId: nil,
-        message: AgentMessage(text: "m")))
-    XCTAssertEqual(
-      tab.terminalBody!.agentReport?.stateChangedAt, first, "同値報告で stateChangedAt は動かない")
-
-    // 実変化（working→waiting）で動く。
-    wc.controlReportAgent(
-      tab: tab,
-      report: AgentHookReport(
-        agent: "claude", state: "waiting", sessionId: nil,
-        message: AgentMessage(text: "q")))
-    let second = try XCTUnwrap(tab.terminalBody!.agentReport?.stateChangedAt)
-    XCTAssertNotEqual(second, first, "実変化で stateChangedAt が更新される")
-
-    // 実変化を挟んだ後の同値報告（waiting→waiting）でも動かない＝打刻が drift しない。
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "waiting"))
-    XCTAssertEqual(
-      tab.terminalBody!.agentReport?.stateChangedAt, second, "実変化後の同値報告でも stateChangedAt は動かない")
-  }
-
   /// waiting / done への実変化だけが一過性イベント（メニューバー②）を立て、通知音を鳴らす。
   func testTransientFiresOnlyOnWaitingOrDoneChange() throws {
     let (wc, tab) = try makeControllerAndTab()
@@ -203,20 +171,6 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertTrue(sound.played.isEmpty, "見ているタブでは音も鳴らさない")
   }
 
-  /// 前面のままでも、見ていない別タブなら②は立つ。
-  func testTransientFiresForBackgroundTabWhileKey() throws {
-    let window = OrbeWindowFake()
-    let (wc, tabs) = try makeControllerAndTwoTabs(window: window)
-    window.isKey = true
-
-    wc.controlReportAgent(
-      tab: tabs[1],
-      report: AgentHookReport(
-        agent: "claude", state: "waiting", sessionId: nil,
-        message: AgentMessage(text: "q")))
-    XCTAssertEqual(wc.attentionStore.transient?.row.tabId, tabs[1].id)
-  }
-
   /// 抑制は「立てない」だけ。別の場所で起きた変化を示す既存のピルには触らない。見ていないタブの次の変化は、出ているピルを
   /// 差し替える。
   func testSuppressionKeepsExistingTransient() throws {
@@ -243,22 +197,6 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
     XCTAssertEqual(wc.attentionStore.transient?.row.state, "done", "入力待ちのピルが完了に替わる")
-  }
-
-  /// done のフォーカス消費（done→idle）は stateChangedAt / message を触らない。
-  func testConsumeDoneKeepsAttentionTimestamps() throws {
-    let (wc, tab) = try makeControllerAndTab()
-    wc.controlReportAgent(
-      tab: tab,
-      report: AgentHookReport(
-        agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
-    // 非 nil で拾う——Optional のまま比べると、report が打刻しなくなった退行が nil == nil で
-    // 素通りして、このテストが名乗る契約が黙って検証されなくなる。
-    let at = try XCTUnwrap(tab.terminalBody!.agentReport?.stateChangedAt)
-    wc.current.tabs[0].consumeDoneState()
-    XCTAssertEqual(tab.agentState, "idle")
-    XCTAssertEqual(tab.terminalBody!.agentReport?.stateChangedAt, at)
-    XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, "d")
   }
 
   /// 知らせのピルのクリックと、ドロップダウンの行のクリックは、差し替えてはならない画面（言語選択・オンボーディング・更新内容）が

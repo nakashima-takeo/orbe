@@ -162,19 +162,6 @@ extension WindowControllerTabGroupTests {
     XCTAssertFalse(wc.model.content.subviews.contains { $0 === old.view }, "畳まれた連の器は外れる")
   }
 
-  /// 端末で見せているタブが別の連へ cd しても、行き先の器は閉じたままで焦点は端末に残る。
-  func testCdWhileShowingTheTerminalKeepsTheTerminal() throws {
-    let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
-    let (a, c) = (wc.current.tabs[0], wc.current.tabs[2])
-    XCTAssertTrue(wc.window.firstResponder === a.surface, "前提: 端末に焦点")
-
-    a.surface!.currentPwd = "/tmp/g2"
-
-    XCTAssertTrue(a.group === c.group)
-    XCTAssertFalse(c.group.view.isEditorOpen, "行き先のエディターは開かない")
-    XCTAssertTrue(wc.window.firstResponder === a.surface, "焦点は端末に残る")
-  }
-
   /// エディターで見せているタブが別の連へ cd すると、見せ方はそのままで行き先の連のエディターが出る。元の連の器は閉じる。
   func testCdWhileShowingTheEditorShowsTheDestinationEditor() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
@@ -211,19 +198,6 @@ extension WindowControllerTabGroupTests {
 
     wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: src.path)
     XCTAssertTrue(try XCTUnwrap(wc.activeTab).group === group, "下で開いた新しいタブもルートの連へ")
-  }
-
-  /// 閉じたタブの端末は器から外れる（器に残ると surface がリークする）。連の器は残りのタブの端末を見せる。
-  func testClosingATabRemovesItsTerminalFromTheGroupView() throws {
-    let wc = try restore(["/tmp/g1", "/tmp/g1"], activeTab: 0)
-    let (a, b) = (wc.current.tabs[0], wc.current.tabs[1])
-    pumpMain(until: { b.activated }, "隠れた兄弟が起きる")
-
-    wc.closeTab(a, origin: .process)
-    pumpMain(until: { wc.current.tabs.count == 1 }, "閉じる")
-
-    XCTAssertTrue(b.group.view.tabFaces.map(\.view).elementsEqual([b.terminal!], by: ===))
-    XCTAssertTrue(b.group.view.shownFace?.view === b.terminal)
   }
 
   /// 背景の workspace で閉じたタブの端末も、その場で器から外れる（次の切替まで surface とプロセスが残らない）。

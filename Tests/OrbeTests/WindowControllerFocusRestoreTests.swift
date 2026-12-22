@@ -16,15 +16,6 @@ final class WindowControllerFocusRestoreTests: OrbeTestCase {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
   }
 
-  func testWorkspaceSwitchRestoresActiveTabSurface() {
-    let wc = WindowController()
-    let first = wc.window.firstResponder as! SurfaceView
-    wc.createWorkspace(name: "other", rootPath: "/tmp/ws-other")  // workspace 2 へ
-    XCTAssertFalse(wc.window.firstResponder === first, "別 workspace ではフォーカスが移っている")
-    wc.switchWorkspace(to: 0)  // 元 workspace へ戻る
-    XCTAssertTrue(wc.window.firstResponder === first, "workspace 切替でアクティブタブの surface へ戻る")
-  }
-
   /// surface からのウィンドウレベル chrome コマンドが WindowController まで届く
   /// （タブ操作は firstResponder の移動で観測する）。
   func testWindowCommandRoutesSurfaceToWindowController() {

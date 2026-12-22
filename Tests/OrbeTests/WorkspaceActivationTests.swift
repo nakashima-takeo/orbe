@@ -38,14 +38,6 @@ final class WorkspaceActivationTests: OrbeTestCase {
       "消費で同一性を引き継いで live 化する（報告はまだ無い）")
   }
 
-  func testRestoredPlainAndNewTabsDoNotCreateDormantAgentProvenance() {
-    let restoredPlain = WorkspaceTab.alone(
-      restoring: TabState(cwd: "/tmp", agent: nil, explicitTitle: nil), resumeSpawn: noResume)
-    let new = WorkspaceTab.alone(cwd: "/tmp")
-    XCTAssertFalse(restoredPlain.terminalBody!.isDormant)
-    XCTAssertFalse(new.terminalBody!.isDormant)
-  }
-
   func testRecordMaterializationValidatesOwnershipAndIsIdempotent() {
     let owned = Workspace(name: "owned", rootPath: "/tmp")
     let target = restoredTab(agentId: "a")

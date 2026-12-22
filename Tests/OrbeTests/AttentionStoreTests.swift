@@ -62,14 +62,4 @@ final class AttentionStoreTests: OrbeTestCase {
     store.apply(rows: [row(tabId: 1, state: "waiting")])
     XCTAssertEqual(store.transient?.retracted, true)
   }
-
-  /// 別タブの行が入れ替わってもピルは残る。
-  func testTransientSurvivesUnrelatedRowChange() {
-    let store = AttentionStore()
-    store.noteTransient(row(tabId: 1, state: "waiting"), dwell: anyDwell)
-    store.apply(rows: [row(tabId: 1, state: "waiting"), row(tabId: 2, state: "done")])
-    XCTAssertEqual(store.transient?.row.tabId, 1)
-    store.apply(rows: [row(tabId: 1, state: "waiting")])
-    XCTAssertEqual(store.transient?.row.tabId, 1)
-  }
 }

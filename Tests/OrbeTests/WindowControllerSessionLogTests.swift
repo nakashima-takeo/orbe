@@ -74,18 +74,6 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     XCTAssertEqual(try fileEvents().last?.closeTitle, "release notes", "人が付けた名前はそのまま載る")
   }
 
-  func testClosedCarriesTheExplicitTitleWhenTheTabHasOne() throws {
-    let wc = try restore([plain("main", rootPath: "/tmp/root")])
-    let tab = try XCTUnwrap(wc.current.tabs.first)
-    tab.explicitTitle = "release notes"
-    wc.controlReportAgent(
-      tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
-
-    wc.closeTab(tab, origin: .gesture)
-
-    XCTAssertEqual(try fileEvents().last?.closeTitle, "release notes", "タブバーに出ていた語がそのまま載る")
-  }
-
   func testRemoveWorkspaceViaControlClosesAsControlAPI() throws {
     let wc = try restore([plain("main"), plain("doomed")])
     let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)

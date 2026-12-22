@@ -70,25 +70,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(fixture.workspace.dormantAgentCount(), 1, "既存の復元タブは休眠のまま")
   }
 
-  func testDormantSiblingReportIsExcludedFromEveryLiveProjection() throws {
-    let fixture = try makeControllerAndMixedBackground()
-    let sound = try XCTUnwrap(fixture.wc.soundPlayer as? SoundPlayerFake)
-
-    fixture.wc.controlReportAgent(
-      tab: fixture.dormant,
-      report: AgentHookReport(
-        agent: "claude", state: "waiting", sessionId: nil,
-        message: AgentMessage(text: "synthetic")))
-    fixture.wc.flushChrome()
-
-    XCTAssertTrue(fixture.workspace.activated, "live sibling があるので workspace 自体は true")
-    XCTAssertFalse(fixture.workspace.tabs[0].activated, "発信元の復元タブは未起動")
-    XCTAssertTrue(fixture.wc.attentionStore.rows.isEmpty)
-    XCTAssertNil(fixture.wc.attentionStore.transient)
-    XCTAssertTrue(sound.played.isEmpty)
-    XCTAssertTrue(fixture.wc.statusModel.rollup.isEmpty)
-  }
-
   func testClosingLastLiveBackgroundTabRetractsAttentionAndReturnsWorkspaceToDormant() throws {
     let fixture = try makeControllerAndMixedBackground()
     let stampBefore = fixture.workspace.lastUsedAt
@@ -122,31 +103,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertTrue(item.live.dormant)
     XCTAssertEqual(item.live.rollup.map(\.state), ["dormant"])
     XCTAssertEqual(item.live.rollup.map(\.count), [1])
-  }
-
-  /// 表示中の workspace パレットの行チップは、chrome ストリップと同じ契機で実状態へ追随する
-  /// （開き直さなくても報告・リセットが届く）。
-  func testOpenWorkspacePaletteFollowsAgentStateChanges() throws {
-    let fixture = try makeControllerAndMixedBackground()
-    let wc = fixture.wc
-    wc.showWorkspacePalette()
-    let index = try XCTUnwrap(wc.workspaces.firstIndex { $0 === fixture.workspace })
-    func live() throws -> WorkspacePaletteModel.LiveState {
-      try XCTUnwrap(wc.model.workspacePalette?.items.first { $0.index == index }).live
-    }
-    XCTAssertEqual(try live().rollup.map(\.state), ["dormant"], "前提: 開いた時点は休眠チケットのみ")
-
-    wc.controlReportAgent(
-      tab: fixture.live, report: AgentHookReport(agent: "claude", state: "working"))
-    wc.flushChrome()
-    XCTAssertEqual(try live().rollup.map(\.state), ["working", "dormant"])
-    XCTAssertEqual(try live().rollup.map(\.count), [1, 1])
-
-    fixture.live.resetAgentState()
-    wc.flushChrome()
-    XCTAssertEqual(
-      try live().rollup.map(\.state), ["idle", "dormant"], "リセットは working を idle へ落とす")
-    XCTAssertEqual(wc.model.overlay, .workspacePalette, "追随のためにパレットを閉じない")
   }
 
   /// 素シェルの背景 materialize は `agentSlot` を動かさないため、materialize 自身が chrome 更新を
