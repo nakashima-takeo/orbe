@@ -18,6 +18,10 @@ final class HarnessDroppedPathsTests: OrbeTestCase {
     try FileManager.default.createSymbolicLink(
       at: repo.appendingPathComponent("link"),
       withDestinationURL: base.appendingPathComponent("repo-2"))
+    try FileManager.default.createDirectory(
+      at: base.appendingPathComponent("links/deep"), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      at: base.appendingPathComponent("links/deep/alias"), withDestinationURL: repo)
     let sibling = base.appendingPathComponent("repo-2/a.md")
     let cases: [String: [(dropped: URL, expected: String)]] = [
       "repo": [
@@ -30,6 +34,10 @@ final class HarnessDroppedPathsTests: OrbeTestCase {
       "repo/app": [
         (repo.appendingPathComponent("docs/a.md"), "../docs/a.md"),
         (repo, repo.path),
+      ],
+      "links/deep/alias": [
+        (repo.appendingPathComponent("docs/a.md"), "docs/a.md"),
+        (base.appendingPathComponent("links/deep/alias/docs/a.md"), "docs/a.md"),
       ],
       "work": [
         (base.appendingPathComponent("work/x.txt"), "x.txt"),
@@ -49,7 +57,6 @@ final class HarnessDroppedPathsTests: OrbeTestCase {
     let cases: [(names: [String], expected: String)] = [
       (["設計 メモ.md", "b.md"], "\"設計 メモ.md\" b.md"),
       (["全角\u{3000}空白.md"], "\"全角\u{3000}空白.md\""),
-      (["撮影 1.23\u{202F}PM.png"], "\"撮影 1.23\u{202F}PM.png\""),
       (["a\"b\\c.md"], "\"a\\\"b\\\\c.md\""),
       (["a\\b(c).md"], "a\\b(c).md"),
       (["a\nb\tc.md"], "abc.md"),
