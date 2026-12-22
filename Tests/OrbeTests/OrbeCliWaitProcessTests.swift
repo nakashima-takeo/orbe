@@ -12,8 +12,8 @@ import XCTest
 ///
 /// `--timeout-ms` は必ず `ControlProcess.processTimeout`（20 秒）より十分小さく取る。
 final class OrbeCliWaitProcessTests: OrbeTestCase {
-  /// 時間切れを測る待機の宛先。**実在しないタブ**を指す——fixture のタブは起きたシェルが
-  /// OSC 7 で `pwd` を撃つので、フィルタ無しで待つと本物のイベントで起きてしまい、
+  /// 時間切れを測る待機の宛先。**実在しないタブ**を指す——実在するタブは、状態・タイトル・cwd が
+  /// 変わるたびにイベントを出すので、フィルタ無しで待つと本物のイベントで起きうる。起きると、
   /// 時間切れの経路を測れない（測っているつもりで exit 0 の側を見ることになる）。
   private let silentTab = "999999"
 
