@@ -49,6 +49,8 @@ class HarnessSelectableTextView: NSTextView {
     let size: CGSize
   }
 
+  /// 最後に反映した入力。`NSTextStorage` は字形の無い文字の `.font` を代替フォントへ補正して
+  /// 入力と一致しなくなるため、同一内容の判定にはこちらを使う。
   private var appliedSource: NSAttributedString?
   private var unspecifiedCache: (revision: UInt64, size: CGSize)?
   private var constrainedCache: ConstrainedSizeCache?

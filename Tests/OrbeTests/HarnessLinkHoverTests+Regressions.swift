@@ -5,10 +5,10 @@ import XCTest
 
 @testable import Orbe
 
-/// PR #718 レビュー指摘由来の回帰契約を守る:
+/// 選択・ホバー・押下保留の維持と解除の契約を守る:
 /// 日本語・絵文字本文／コードブロックの同一内容再適用で選択・ホバー・押下保留を維持すること、
 /// 押下中の `clearHoveredLink` でクリック保留を捨てないこと、および生成中表示列差し替えの再検証と
-/// `reloadAll` 非経由のバナー出現／消滅クリア。
+/// 表列幅変化・`reloadAll` 非経由のバナー出現／消滅クリア。
 extension HarnessLinkHoverTests {
   /// 日本語・絵文字を含むインライン本文およびコードブロックに対して同一内容の `updateNSView`
   /// （キャレット点滅や親再評価相当）を再適用しても内容変更扱いされず、テキスト選択・リンクホバー・
@@ -132,6 +132,71 @@ extension HarnessLinkHoverTests {
       window: window, host: host, stream: stream, baseSource: baseSource,
       baseEntries: baseEntries, linkRect: linkRect, textView: textView)
   }
+
+  /// 表の先頭行リンクへホバー中、後続行の長いセル追加で列幅が変わりリンクが右へ移動したとき、
+  /// 配置確定後の `updateTrackingAreas()` 再検証でプレビューが消去される。
+  func testTableColumnWidthShiftClearsHoverOnUpdateTrackingAreas() throws {
+    let fx = try makeHostedHarnessStreamFixture()
+    let (window, host, stream) = (fx.window, fx.host, fx.stream)
+    defer {
+      host.teardownLinkHover()
+      window.contentView = nil
+      stream.cancelBackgroundWork()
+    }
+
+    let baseSource = try XCTUnwrap(stream.previewSource)
+    let shortTable = """
+      | 列1 | 列2 |
+      | --- | --- |
+      | a | [表リンク](https://example.com/table-shift) |
+      | b | 末尾セル |
+      """
+    stream.previewSource = makePreviewSource(
+      base: baseSource, entriesS1: [], pendingS1: [.message(text: shortTable)])
+    stream.reloadAll()
+    flush(window)
+
+    let linkView = try XCTUnwrap(
+      findAll(HarnessInlineLinkTextView.self, in: host).first {
+        !allHitRects(for: "https://example.com/table-shift", in: $0).isEmpty
+      })
+    let initialRevision = linkView.contentRevision
+    let initialHit = try hitRect(for: "https://example.com/table-shift", in: linkView)
+    let initialMinXInWindow = linkView.convert(initialHit.rect, to: nil).minX
+    try sendHover(at: initialHit.rect, in: linkView, window: window)
+    XCTAssertEqual(visibleHoverText(host), "https://example.com/table-shift")
+
+    let widenedTable = """
+      | 列1 | 列2 |
+      | --- | --- |
+      | a | [表リンク](https://example.com/table-shift) |
+      | b | 末尾セル |
+      | 非常に長い列幅拡張セル文字列によって一列目が大きく右へ広がるデータ | c |
+      """
+    stream.previewSource = makePreviewSource(
+      base: baseSource, entriesS1: [], pendingS1: [.message(text: widenedTable)])
+    XCTAssertTrue(stream.rebuildPendingForDisplayedSession())
+    flush(window)
+
+    let shiftedView = try XCTUnwrap(
+      findAll(HarnessInlineLinkTextView.self, in: host).first {
+        !allHitRects(for: "https://example.com/table-shift", in: $0).isEmpty
+      })
+    XCTAssertTrue(shiftedView === linkView, "前提: 同一セルビューが再利用される")
+    XCTAssertEqual(
+      shiftedView.contentRevision, initialRevision,
+      "前提: 先頭行セルは内容・キャレットとも不変のまま再配置される")
+    let shiftedHit = try hitRect(for: "https://example.com/table-shift", in: shiftedView)
+    let shiftedMinXInWindow = shiftedView.convert(shiftedHit.rect, to: nil).minX
+    XCTAssertGreaterThan(
+      shiftedMinXInWindow, initialMinXInWindow + 30,
+      "前提: 後続行の長いセル追加で先頭行 2 列目のリンクが右へ移動する")
+
+    shiftedView.updateTrackingAreas()
+    XCTAssertNil(
+      visibleHoverText(host),
+      "列幅変化でリンクがポインタ下から右へ移動すると配置確定後の再検証でプレビューが消える")
+  }
 }
 
 // MARK: - Regression Helpers
@@ -183,12 +248,14 @@ extension HarnessLinkHoverTests {
     linkRect: NSRect,
     textView: HarnessInlineLinkTextView
   ) throws {
-    // ポインタがリンク外へずれた状態で進行中更新が来ると再検証が即座に消去する。
+    // ポインタがリンク外へずれた状態で進行中更新が来ると、配置確定後の再検証で消去する。
     window.pointer = NSPoint(x: 4, y: 4)
     stream.previewSource = makePreviewSource(
       base: baseSource, entriesS1: baseEntries,
       pendingS1: [.message(text: "さらに進行中追記")])
     XCTAssertTrue(stream.rebuildPendingForDisplayedSession())
+    flush(window)
+    textView.updateTrackingAreas()
     XCTAssertNil(visibleHoverText(host), "再検証時にポインタ下のリンク一致が崩れていれば即消去する")
 
     // ホバー中リンク自体が消滅する確定差し替えでも即消去する。

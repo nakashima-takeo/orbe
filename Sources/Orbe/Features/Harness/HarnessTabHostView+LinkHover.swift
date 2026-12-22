@@ -54,10 +54,6 @@ extension HarnessTabHostView {
     linkHoverController.clearAll(detaching: detaching)
   }
 
-  func revalidateHoveredLink() {
-    linkHoverController.revalidateActiveHover()
-  }
-
   func teardownLinkHover() {
     clearHoveredLink(detaching: true)
     linkHover?.removeFromSuperview()

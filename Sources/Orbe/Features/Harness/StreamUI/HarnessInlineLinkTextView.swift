@@ -131,6 +131,9 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
     )
     addTrackingArea(area)
     linkTrackingArea = area
+    if linkHoverController?.activeOwner === self {
+      linkHoverController?.revalidateActiveHover()
+    }
   }
 
   override func resetCursorRects() {

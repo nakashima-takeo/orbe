@@ -55,7 +55,7 @@ extension HarnessLinkHoverTests {
   }
 
   /// ホバー中限定の動的監視（縦スクロール・表横スクロール・`.stream` アンカー下端追従 vs 上端移動クリア）・
-  /// `scrollWheel`・右クリック・実 `/` 補完表示・ログ開閉・セッション／表示更新・画面モード切替・
+  /// `scrollWheel`・右クリック・実 `/` 補完表示・ログ開閉・セッション切替・`reloadAll`・画面モード切替・
   /// 非 key／非アクティブによる即消去を守る。
   func testStreamDynamicObserversSlashPopupAndModelClearTriggers() throws {
     let fx = try makeHostedHarnessStreamFixture()
@@ -206,7 +206,7 @@ extension HarnessLinkHoverTests {
     try sendHover(at: refreshedRect, in: refreshedView, window: window)
     XCTAssertNotNil(visibleHoverText(host))
     installSampleMarkdownPreview(into: stream, extraNote: " 更新")
-    XCTAssertNil(visibleHoverText(host), "表示列差し替えで即消去")
+    XCTAssertNil(visibleHoverText(host), "reloadAll で即消去")
     flush(window)
 
     try assertStreamAnchorResizeFollowAndTopShiftClear(window: window, host: host, stream: stream)

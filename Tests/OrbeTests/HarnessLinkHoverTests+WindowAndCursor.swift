@@ -82,8 +82,8 @@ extension HarnessLinkHoverTests {
     XCTAssertTrue(NSCursor.current === NSCursor.arrow, "窓離脱で残留指カーソルを矢印へ戻す")
   }
 
-  /// タブ閉鎖経路（`detachForClose()` → 窓離脱）で、`cancelBackgroundWork()` が先に
-  /// `iBeam` へ潰さず、離脱時の窓内残留指カーソル矢印復帰とオーバーレイ破棄が機能する。
+  /// タブ閉鎖経路（`detachForClose()` → 窓離脱）で、窓内に残留した指カーソルを矢印へ戻し、
+  /// オーバーレイを破棄する。
   func testDetachForCloseThenWindowRemovalRestoresArrowCursor() throws {
     let fx = try makeWindowControllerHarnessFixture()
     let (window, host, textView) = (fx.window, fx.host, fx.textView)

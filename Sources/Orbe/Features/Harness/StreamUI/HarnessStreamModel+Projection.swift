@@ -183,7 +183,6 @@ extension HarnessStreamModel {
     streamingMessageItemId = composed.streamingMessageItemId
     if displayedItems != items {
       displayedItems = items
-      boundBody?.hostView.revalidateHoveredLink()
     }
     scrollTracker(for: sid).visibleItemIDs.formIntersection(items.map(\.id))
     syncTurnSpine()
