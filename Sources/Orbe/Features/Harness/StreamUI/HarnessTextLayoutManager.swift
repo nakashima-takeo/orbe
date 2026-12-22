@@ -38,6 +38,7 @@ extension NSAttributedString.Key {
 }
 
 /// 全行の行高を一定に固定し、主フォントの字面を行の上下中央へ配置する TextKit 1 デリゲート。
+/// 段落前の余白（`paragraphSpacingBefore`）は行高に含めず、行の上に空ける。
 final class HarnessLineLayoutDelegate: NSObject, NSLayoutManagerDelegate {
   private(set) var lineHeight: CGFloat
   private(set) var baseline: CGFloat
@@ -66,6 +67,8 @@ final class HarnessLineLayoutDelegate: NSObject, NSLayoutManagerDelegate {
     in textContainer: NSTextContainer,
     forGlyphRange glyphRange: NSRange
   ) -> Bool {
+    let spacingBefore = lineFragmentUsedRect.pointee.minY - lineFragmentRect.pointee.minY
+    lineFragmentRect.pointee.origin.y += spacingBefore
     lineFragmentRect.pointee.size.height = lineHeight
     lineFragmentUsedRect.pointee.size.height = lineHeight
     baselineOffset.pointee = baseline

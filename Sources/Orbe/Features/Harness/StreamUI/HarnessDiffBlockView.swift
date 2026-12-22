@@ -9,7 +9,6 @@ struct HarnessDiffBlockView: View {
   var showsPathHeader = true
 
   @Environment(\.localization) private var localization
-  @State private var viewportWidth: CGFloat = 0
 
   var body: some View {
     let displayPath =
@@ -40,21 +39,8 @@ struct HarnessDiffBlockView: View {
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.textMuted)
       } else {
-        ScrollView(.horizontal) {
-          VStack(alignment: .leading, spacing: 0) {
-            ForEach(result.rows.indices, id: \.self) { index in
-              rowView(result.rows[index])
-            }
-          }
-          .frame(minWidth: viewportWidth, alignment: .leading)
-        }
-        .scrollIndicators(.never)
-        .onGeometryChange(for: CGFloat.self) {
-          $0.size.width
-        } action: {
-          viewportWidth = $0
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
+        HarnessDiffRowsView(rows: result.rows)
+          .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
         if result.truncatedRowCount > 0 {
           Text(
             localization.plural(
@@ -72,63 +58,146 @@ struct HarnessDiffBlockView: View {
       }
     }
   }
+}
+
+/// 動かない下地（行番号・記号・背景・省略行）に、横スクロールする本文 1 枚を重ねた行一覧。
+/// 両者は同じ行高 `harnessDiffRowHeight` から縦位置を決め、本文は省略行の分だけ段落前を空ける。
+private struct HarnessDiffRowsView: View {
+  let rows: [HarnessDiffRow]
+
+  private static let rowHeight = Theme.Layout.harnessDiffRowHeight
+
+  @Environment(\.localization) private var localization
+
+  var body: some View {
+    let lineNumberWidth = lineNumberWidth
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(rows.indices, id: \.self) { index in
+        baseRow(rows[index], lineNumberWidth: lineNumberWidth)
+      }
+    }
+    .overlay(alignment: .topLeading) {
+      ScrollView(.horizontal) {
+        HarnessSelectableTextRepresentable(config: bodyConfiguration)
+          .padding(.trailing, Theme.Space.step)
+      }
+      .scrollIndicators(.never)
+      .padding(
+        .leading,
+        Theme.Space.tick + lineNumberWidth + Theme.Space.step + Theme.Layout.harnessDiffSignWidth)
+    }
+  }
+
+  private var lineNumberWidth: CGFloat {
+    let sample = "\(rows.compactMap { $0.line?.number }.max() ?? 0)" as NSString
+    let measured = ceil(sample.size(withAttributes: [.font: Theme.Typography.harnessMeta]).width)
+    return max(Theme.Layout.harnessDiffLineNumberWidth, measured)
+  }
+
+  private var bodyConfiguration: HarnessSelectableTextView.ContentConfiguration {
+    HarnessSelectableTextView.ContentConfiguration(
+      attributedString: attributedBody,
+      baseFont: Theme.Typography.harnessLogBodyCode,
+      lineHeight: Self.rowHeight,
+      wrapMode: .unwrapped,
+      bleed: .zero,
+      showsCaret: false,
+      endsWithCodeChip: false
+    )
+  }
+
+  private var attributedBody: NSAttributedString {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = Self.rowHeight
+    paragraph.maximumLineHeight = Self.rowHeight
+    paragraph.lineBreakMode = .byClipping
+    let paragraphAfterSeparator = NSMutableParagraphStyle()
+    paragraphAfterSeparator.setParagraphStyle(paragraph)
+    paragraphAfterSeparator.paragraphSpacingBefore = Self.rowHeight
+
+    let result = NSMutableAttributedString()
+    let lastLineIndex = rows.lastIndex { $0.line != nil }
+    var followsSeparator = false
+    for (index, row) in rows.enumerated() {
+      guard let line = row.line else {
+        followsSeparator = true
+        continue
+      }
+      result.append(
+        NSAttributedString(
+          string: index == lastLineIndex ? line.text : line.text + "\n",
+          attributes: [
+            .font: Theme.Typography.harnessLogBodyCode,
+            .foregroundColor: Theme.Color.textPrimary,
+            .paragraphStyle: followsSeparator ? paragraphAfterSeparator : paragraph,
+          ]))
+      followsSeparator = false
+    }
+    return result
+  }
 
   @ViewBuilder
-  private func rowView(_ row: HarnessDiffRow) -> some View {
-    switch row {
-    case .added(let lineNumber, let text):
-      diffLine(
-        lineNumber: lineNumber, sign: "+", signColor: Color.theme.diffAdded,
-        background: Color.theme.harnessDiffAddedBg, text: text)
-    case .removed(let lineNumber, let text):
-      diffLine(
-        lineNumber: lineNumber, sign: "-", signColor: Color.theme.diffRemoved,
-        background: Color.theme.harnessDiffRemovedBg, text: text)
-    case .context(let lineNumber, let text):
-      diffLine(
-        lineNumber: lineNumber, sign: " ", signColor: Color.theme.harnessTextSubtle,
-        background: .clear, text: text)
-    case .hunkSeparator(let skipped):
+  private func baseRow(_ row: HarnessDiffRow, lineNumberWidth: CGFloat) -> some View {
+    if let line = row.line {
+      HStack(alignment: .firstTextBaseline, spacing: 0) {
+        Text(verbatim: "\(line.number)")
+          .font(Font.theme.harnessMeta)
+          .foregroundStyle(Color.theme.harnessTextSubtle)
+          .frame(width: lineNumberWidth, alignment: .trailing)
+          .padding(.trailing, Theme.Space.step)
+        Text(verbatim: line.sign)
+          .font(Font.theme.harnessDiffSign)
+          .foregroundStyle(line.signColor)
+          .frame(width: Theme.Layout.harnessDiffSignWidth, alignment: .leading)
+      }
+      .padding(.leading, Theme.Space.tick)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(height: Self.rowHeight)
+      .background(line.background)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text(verbatim: "\(line.sign) \(line.number) \(line.text)"))
+    } else if case .hunkSeparator(let skipped) = row {
       Text(
         localization.plural(
           skipped, one: .harnessDiffHunkSkippedOne, other: .harnessDiffHunkSkippedOther)
       )
       .font(Font.theme.harnessMeta)
       .foregroundStyle(Color.theme.harnessTextSubtle)
+      .lineLimit(1)
       .padding(.horizontal, Theme.Space.step)
-      .padding(.vertical, Theme.Space.hair)
       .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(height: Self.rowHeight)
       .background(Color.theme.bgSunken)
     }
   }
+}
 
-  private func diffLine(
-    lineNumber: Int,
-    sign: String,
-    signColor: Color,
-    background: Color,
-    text: String
-  ) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 0) {
-      Text(verbatim: "\(lineNumber)")
-        .font(Font.theme.harnessMeta)
-        .foregroundStyle(Color.theme.harnessTextSubtle)
-        .frame(width: Theme.Layout.harnessDiffLineNumberWidth, alignment: .trailing)
-        .padding(.trailing, Theme.Space.step)
-      Text(verbatim: sign)
-        .font(Font.theme.harnessDiffSign)
-        .foregroundStyle(signColor)
-        .frame(width: Theme.Layout.harnessDiffSignWidth, alignment: .leading)
-      Text(verbatim: text)
-        .font(Font.theme.harnessLogBodyCode)
-        .foregroundStyle(Color.theme.textPrimary)
-        .textSelection(.enabled)
-        .fixedSize(horizontal: true, vertical: false)
+extension HarnessDiffRow {
+  fileprivate struct Line {
+    let number: Int
+    let text: String
+    let sign: String
+    let signColor: Color
+    let background: Color
+  }
+
+  /// 省略行では `nil`。
+  fileprivate var line: Line? {
+    switch self {
+    case .added(let number, let text):
+      Line(
+        number: number, text: text, sign: "+", signColor: Color.theme.diffAdded,
+        background: Color.theme.harnessDiffAddedBg)
+    case .removed(let number, let text):
+      Line(
+        number: number, text: text, sign: "-", signColor: Color.theme.diffRemoved,
+        background: Color.theme.harnessDiffRemovedBg)
+    case .context(let number, let text):
+      Line(
+        number: number, text: text, sign: " ", signColor: Color.theme.harnessTextSubtle,
+        background: .clear)
+    case .hunkSeparator:
+      nil
     }
-    .frame(minHeight: Theme.Layout.harnessDiffRowHeight, alignment: .leading)
-    .padding(.leading, Theme.Space.tick)
-    .padding(.trailing, Theme.Space.step)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(background)
   }
 }

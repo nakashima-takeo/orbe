@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// ハーネス Assistant 本文・コードブロック共用の読み取り専用 TextKit 1 `NSTextView` 基盤。
+/// ハーネス Assistant 本文・コードブロック・diff 本文共用の読み取り専用 TextKit 1 `NSTextView` 基盤。
 /// ビューあたり `NSLayoutManager` 1 本・2 スロット計測キャッシュ・ブリード透過 `hitTest`・
 /// プレーンテキスト限定コピー・キャレット最小再描画・外観追従・非アクティブ選択クリアを担う。
 class HarnessSelectableTextView: NSTextView {
