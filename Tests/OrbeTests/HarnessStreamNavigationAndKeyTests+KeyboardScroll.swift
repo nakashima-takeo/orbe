@@ -119,7 +119,7 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertLessThanOrEqual(scrollView.contentView.bounds.minY, 1, "前提: 先頭にいる")
 
     XCTAssertTrue(model.handleFaceAction(.scrollToBottom))
-    settleKeyboardScroll(window, turns: 20)
+    awaitBottomConvergence(window, model)
     XCTAssertTrue(isAtBottom(scrollView))
     XCTAssertTrue(tracker.isPinnedToBottom)
     XCTAssertEqual(tracker.isNearBottom, true)
@@ -140,7 +140,7 @@ extension HarnessStreamNavigationAndKeyTests {
     }
 
     XCTAssertTrue(model.handleFaceAction(.scrollToBottom))
-    settleKeyboardScroll(window, turns: 20)
+    awaitBottomConvergence(window, model)
     XCTAssertTrue(isAtBottom(scrollView))
     XCTAssertTrue(tracker.isPinnedToBottom)
     sendTrackpadScroll(to: scrollView, dy: 0, phase: .ended)
@@ -331,7 +331,7 @@ extension HarnessStreamNavigationAndKeyTests {
   // MARK: - Helpers
 
   /// `longTailCount` は、末尾に続ける可視高より長い回答の件数。
-  private func makeKeyboardScrollModel(
+  func makeKeyboardScrollModel(
     turnCount: Int, longTailCount: Int = 0
   ) -> HarnessStreamModel {
     let entries = (0..<turnCount).flatMap { turn -> [HarnessEntry] in
@@ -356,7 +356,7 @@ extension HarnessStreamNavigationAndKeyTests {
       previewNow: Date(timeIntervalSince1970: 1_700_000_042))
   }
 
-  private func awaitKeyboardScroll(
+  func awaitKeyboardScroll(
     _ window: NSWindow, _ message: String, until condition: @escaping () -> Bool
   ) {
     pumpMain(
@@ -366,7 +366,15 @@ extension HarnessStreamNavigationAndKeyTests {
       }, timeout: Support.timeout, message)
   }
 
-  private func settleKeyboardScroll(_ window: NSWindow, turns: Int = 4) {
+  /// 末尾への明示移動の要求が消費され、行の高さの確定に伴う移動のし直しが終わるまで待つ。
+  func awaitBottomConvergence(_ window: NSWindow, _ model: HarnessStreamModel) {
+    awaitKeyboardScroll(window, "末尾への収束が終わる") {
+      model.sessionStates["s1"]?.scrollRequest == nil
+        && model.scrollTracker(for: "s1").scrollLatch?.isConvergingToBottom == false
+    }
+  }
+
+  func settleKeyboardScroll(_ window: NSWindow, turns: Int = 4) {
     for _ in 0..<turns { flush(window) }
   }
 }
