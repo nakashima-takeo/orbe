@@ -50,12 +50,17 @@ final class StateDirLockTests: OrbeTestCase {
     XCTAssertNoThrow(try acquire())
   }
 
-  /// ロックファイルを作れないときは、専有中とは区別される。
+  /// ロックファイルを作れないときも、ファイルシステムがロックに対応しないときも、専有中とは区別される。
   func testDirectoryThatCannotBeLockedIsNotReportedAsHeld() {
     let missing = directory.appendingPathComponent("missing", isDirectory: true)
-
     guard case .unavailable = StateDirLock.acquire(in: missing) else {
-      return XCTFail("専有を確かめられないことが分からない")
+      return XCTFail("ロックファイルを作れないことが分からない")
+    }
+
+    // ロックに対応しないファイルシステムの代わりに、`flock` を受け付けない FIFO をロックファイルの場所に置く。
+    XCTAssertEqual(mkfifo(lockFile.path, 0o600), 0)
+    guard case .unavailable = StateDirLock.acquire(in: directory) else {
+      return XCTFail("ロックに対応しないことが分からない")
     }
   }
 
