@@ -10,7 +10,7 @@ final class LineShaperTests: XCTestCase {
   private let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) as CTFont
 
   private func source(_ string: String) -> LineShaper.Source {
-    LineShaper.source(row: 0, in: TextRope(string)).source
+    LineShaper.source(fieldRow: 0, in: TextRope(string)).source
   }
 
   private var cell: CGFloat {
@@ -20,8 +20,9 @@ final class LineShaperTests: XCTestCase {
   /// 行は `\n` で割り、行末の `\r` は描かない（途中の `\r` は記号で見せる）。
   func testTrailingCarriageReturnIsNotDrawn() {
     let text = TextRope("ab\r\ncd\r\n")
-    XCTAssertEqual(LineShaper.source(row: 0, in: text).source.length, 2)
-    XCTAssertEqual(LineShaper.display(LineShaper.source(row: 1, in: text).source).units.count, 2)
+    XCTAssertEqual(LineShaper.source(fieldRow: 0, in: text).source.length, 2)
+    XCTAssertEqual(
+      LineShaper.display(LineShaper.source(fieldRow: 1, in: text).source).units.count, 2)
     XCTAssertEqual(
       Array(LineShaper.display(source("a\rb")).units), [0x61, 0x240D, 0x62], "途中の CR は ␍")
   }
@@ -32,7 +33,7 @@ final class LineShaperTests: XCTestCase {
     let long = String(repeating: "x", count: LineShaper.headLimit + 5)
     let text = TextRope(long + "\r\n" + long + "\n" + long + "\r")
     for row in 0..<3 {
-      let line = LineShaper.source(row: row, in: text).source
+      let line = LineShaper.source(fieldRow: row, in: text).source
       XCTAssertEqual(line.length, LineShaper.headLimit + 5, "行 \(row) の長さ")
       XCTAssertEqual(line.head.count, LineShaper.headLimit, "行 \(row) の読む先頭")
     }
@@ -276,7 +277,7 @@ final class LineShaperTests: XCTestCase {
   /// 1 行で描くのは 10000 単位まで（書記素の境で切る）。残りは描かず、その数を返す。行の中身は先頭しか読まない。
   func testLongLinesStopAtTheLimitOnAGraphemeBoundary() {
     let long = String(repeating: "a", count: 9_999) + "👍🏽" + String(repeating: "b", count: 500_000)
-    let line = LineShaper.source(row: 0, in: TextRope(long)).source
+    let line = LineShaper.source(fieldRow: 0, in: TextRope(long)).source
     XCTAssertLessThan(line.head.count, 10_100, "先頭しか読まない")
     let units = LineShaper.display(line).units
     let omitted = LineShaper.display(line).omitted
@@ -285,7 +286,7 @@ final class LineShaperTests: XCTestCase {
     let shaped = LineShaper.shape(line, font: font, tabWidth: cell * 4)
     XCTAssertEqual(shaped.omitted, omitted)
     let thai = String(repeating: "a", count: 9_999) + "กำ" + String(repeating: "b", count: 100)
-    let thaiLine = LineShaper.source(row: 0, in: TextRope(thai)).source
+    let thaiLine = LineShaper.source(fieldRow: 0, in: TextRope(thai)).source
     XCTAssertEqual(LineShaper.display(thaiLine).units.count, 9_999, "タイ語の SARA AM も書記素ごと")
   }
 }

@@ -85,6 +85,15 @@ extension RowLayout {
     return wrap(ofInserted: line, inBlock: block)
   }
 
+  /// 座標 `row` が指す項目の、列と描く位置の対応。
+  func map(of row: LineRow) -> ShownMap {
+    guard row.offset < 0 else { return map(ofLine: row.line) }
+    guard let (block, line) = inserted(of: row), case .lines(let lines) = contents[block] else {
+      return .identity
+    }
+    return map(ofInserted: lines[line])
+  }
+
   /// 座標 `row`（`offset` が負）が指す差し込んだ行の塊と、塊の中の行（行の前に差し込んだ行が無ければ nil）。差し込んだ行の
   /// 番号が差し込んだ行の数を超えれば、最初の差し込んだ行。
   private func inserted(of row: LineRow) -> (block: Int, line: Int)? {

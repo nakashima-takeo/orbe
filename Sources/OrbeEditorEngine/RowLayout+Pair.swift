@@ -37,14 +37,20 @@ extension RowLayout {
     return row.line + max(first, end + max(row.offset, first - end))
   }
 
-  /// 項目 `index` の折り返し（1 段の項目は nil）と段の数。項目が無ければ nil。
-  func segments(ofItem index: Int) -> (wrap: WrappedLine?, count: Int)? {
+  /// 上から `index` 番目の差し込んだ行（塊をまたいで数える）の項目の番号。
+  func itemIndex(ofInserted index: Int) -> Int { (boundary(ofInserted: index) ?? 0) + index }
+
+  /// 項目 `index` の折り返し（1 段の項目は nil）と、列と描く位置の対応。項目が無ければ nil。
+  func segments(ofItem index: Int) -> (wrap: WrappedLine?, map: ShownMap)? {
     guard let wrapping, index >= 0, index < itemCount else { return nil }
     let at = place(ofItem: index)
-    let wrap =
-      insertedBlock(from: at).map { $0.boundary <= at.line } ?? false
-      ? wrapping.inserted.wrap(ofLine: at.inserted) : wrapping.lines.wrap(ofLine: at.line)
-    return (wrap, wrap?.segments ?? 1)
+    guard let block = insertedBlock(from: at), block.boundary <= at.line,
+      case .lines(let lines) = contents[block.block]
+    else { return (wrapping.lines.wrap(ofLine: at.line), map(ofLine: at.line)) }
+    return (
+      wrapping.inserted.wrap(ofLine: at.inserted),
+      map(ofInserted: lines[at.inserted - insertedStarts[block.block]])
+    )
   }
 
   /// 揃え直す項目——`all` か、項目の番号の区間の列（昇順。2 つの並びに共通の番号）。

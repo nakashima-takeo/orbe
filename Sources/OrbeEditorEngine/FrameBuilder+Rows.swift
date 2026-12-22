@@ -176,7 +176,7 @@ extension FrameBuilder {
         row + 1, rowTop: top, inset: c.gutter.otherInset, font: font, ink: override?.numberColor, c)
     }
     let text = InsertedText(
-      row: row, origin: origin,
+      row: row, source: inserted.source, origin: origin,
       characters: source.material.characters.spans(ofSource: inserted.source, line: row))
     drawInsertedText(text, at: item, cache: cache, c)
   }
@@ -184,6 +184,7 @@ extension FrameBuilder {
   /// 差し込んだ行の字の元——出どころの写しの行と、その行の字の範囲。
   private struct InsertedText {
     let row: Int
+    let source: Int
     let origin: SurfaceContent
     let characters: ArraySlice<SurfaceCharacters.Span>
   }
@@ -194,8 +195,9 @@ extension FrameBuilder {
     _ text: InsertedText, at item: (block: Int, line: Int), cache: LineLayoutCache, _ c: Context
   ) {
     let g = c.g
-    let (lineSource, start) = LineShaper.source(row: text.row, in: text.origin.text)
-    let map = ShownMap.identity
+    let (lineSource, start) = g.rows.insertedCharacters.source(
+      line: text.row, of: text.source, in: text.origin.text)
+    let map = lineSource.map
     let needsCarets = !text.characters.isEmpty
     guard let wrap = g.rows.wrap(ofInserted: item.line, inBlock: item.block) else {
       let top = g.insertedTop(block: item.block, line: item.line)
@@ -361,7 +363,8 @@ extension FrameBuilder {
           if laid == nil {
             if read == nil {
               read = cache.read(
-                LineShaper.source(start: start, next: row < lastRow ? end : nil, in: text))
+                g.rows.insertedCharacters.source(
+                  line: row, start: start, next: row < lastRow ? end : nil, in: text))
             }
             let (shown, decor) = read!
             let units = range.units(in: shown)

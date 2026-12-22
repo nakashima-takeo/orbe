@@ -44,10 +44,12 @@ enum LineShaper {
   /// 描きうる先頭として読む単位の数（書記素の境を探すために、上限より余分に読む）。
   static let headLimit = limit + Grapheme.reach
 
-  /// 行の中身のうち描きうる先頭（上限と余分まで）と、行の長さ（行末の改行と `\r` を除く）。長い行でも読むのは先頭だけ。
+  /// 描く字の列の元——行の中身（行の中へ差し込む字を継ぎ足したもの）のうち描きうる先頭（上限と余分まで）と、行の長さ（行末の
+  /// 改行と `\r` を除く）と、文書の列との対応。長い行でも読むのは先頭だけ。
   struct Source: Hashable {
     var head: ContiguousArray<UInt16>
     var length: Int
+    var map = ShownMap.identity
 
     /// 行の中身の終わり（打ち切って描かない部分を含む）。
     var end: ShownOffset { ShownOffset(length) }
@@ -58,8 +60,8 @@ enum LineShaper {
     }
   }
 
-  /// 文書の行 `row` の中身と行頭のオフセット。
-  static func source(row: Int, in text: TextRope) -> (source: Source, start: Int) {
+  /// 入力欄の文の行 `row` の中身と行頭のオフセット（文書の行は `RowLayout.source`）。
+  static func source(fieldRow row: Int, in text: TextRope) -> (source: Source, start: Int) {
     let start = text.lineStart(row)
     let next = row + 1 < text.lineCount ? text.lineStart(row + 1) : nil
     return (source(start: start, next: next, in: text), start)
@@ -71,7 +73,7 @@ enum LineShaper {
     return Source(head: ContiguousArray(units.prefix(headLimit)), length: units.count)
   }
 
-  /// 行頭 `start` から次の行頭 `next`（最後の行なら nil）までの行の中身。読むのは描きうる先頭と、それより長い行だけ
+  /// 行頭 `start` から次の行頭 `next`（最後の行なら nil）までの行の中身（差し込みを含まない）。読むのは描きうる先頭と、それより長い行だけ
   /// 行末の 1 単位（`\r` か）。
   static func source(start: Int, next: Int?, in text: TextRope) -> Source {
     let end = next.map { $0 - 1 } ?? text.length

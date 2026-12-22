@@ -24,27 +24,124 @@ struct SegmentRange: Equatable {
   func units(in shown: LineShaper.Displayed) -> Range<ShownOffset> { start..<(end ?? shown.end) }
 }
 
-/// 1 行の、文書の列と描く位置の対応。
+/// 1 行の、文書の列と描く位置の対応。差し込んだ字は、文書の列を持たない——差し込みの列 1 つが、差し込みの前と後ろの 2 つの
+/// 描く位置を持ち、付き（`Cursor.upstream`）なら前、そうでなければ後ろを指す。
 struct ShownMap: Hashable {
-  static let identity = ShownMap()
-
-  /// 列 `column` の描く位置。
-  func shown(ofColumn column: Int, upstream: Bool = false) -> ShownOffset { ShownOffset(column) }
-
-  /// 描く位置 `offset` より前にある本文の字の数。
-  func column(at offset: ShownOffset) -> Int { offset.index }
-
-  /// 列の区間 `columns` の字のうち、段 `segment` に描く字の区間（位置は段の頭から）。
-  func shown(ofColumns columns: Range<Int>, in segment: SegmentRange) -> [Range<ShownOffset>] {
-    let lower = max(shown(ofColumn: columns.lowerBound), segment.start)
-    let upper = shown(ofColumn: columns.upperBound, upstream: true)
-    let end = segment.end.map { min(upper, $0) } ?? upper
-    guard lower < end else { return [] }
-    return [lower.relative(to: segment.start)..<end.relative(to: segment.start)]
+  /// 差し込み 1 か所——差し込む列と、差し込んだ字の描く位置。
+  struct Insertion: Hashable {
+    let column: Int
+    var shown: Range<ShownOffset>
   }
 
-  /// 描く位置 `offset` に、段 `segment` の中で立つキャレットの列と付き。
+  static let identity = ShownMap()
+
+  /// 差し込み（列の昇順。字の無い差し込みは持たない）。空なら、列と描く位置は等しい。
+  private(set) var insertions: [Insertion] = []
+
+  init() {}
+
+  /// 行へ字 `spans` を差し込んだときの対応。
+  init(_ spans: ArraySlice<InsertedCharacters.Span>) {
+    var added = 0
+    for span in spans where !span.text.isEmpty {
+      let column = span.columns.lowerBound
+      let start = ShownOffset(column + added)
+      added += span.text.count
+      let shown = start..<start + span.text.count
+      if let last = insertions.last, last.column == column {
+        insertions[insertions.count - 1].shown = last.shown.lowerBound..<shown.upperBound
+      } else {
+        insertions.append(Insertion(column: column, shown: shown))
+      }
+    }
+  }
+
+  /// 列 `column` の描く位置。その列に差し込みがあれば、差し込みの後ろ（付き `upstream` なら前）。
+  func shown(ofColumn column: Int, upstream: Bool = false) -> ShownOffset {
+    let index = first { $0.column > column || (upstream && $0.column == column) }
+    guard index > 0 else { return ShownOffset(column) }
+    let last = insertions[index - 1]
+    return last.shown.upperBound + (column - last.column)
+  }
+
+  /// 描く位置 `offset` より前にある本文の字の数。
+  func column(at offset: ShownOffset) -> Int {
+    let index = first { $0.shown.lowerBound > offset }
+    guard index > 0 else { return offset.index }
+    let last = insertions[index - 1]
+    return last.column + max(0, last.shown.upperBound.distance(to: offset))
+  }
+
+  /// 列の区間 `columns` の字のうち、段 `segment` に描く字の区間（昇順。間の差し込みで分かれる。位置は段の頭から）。
+  func shown(ofColumns columns: Range<Int>, in segment: SegmentRange) -> [Range<ShownOffset>] {
+    guard !columns.isEmpty else { return [] }
+    let upper = shown(ofColumn: columns.upperBound, upstream: true)
+    let end = segment.end.map { min(upper, $0) } ?? upper
+    var start = max(shown(ofColumn: columns.lowerBound), segment.start)
+    var pieces: [Range<ShownOffset>] = []
+    for insertion in insertions[first(where: { $0.shown.upperBound > start })...] {
+      guard start < end, insertion.shown.lowerBound < end else { break }
+      if start < insertion.shown.lowerBound { pieces.append(start..<insertion.shown.lowerBound) }
+      start = insertion.shown.upperBound
+    }
+    if start < end { pieces.append(start..<end) }
+    return pieces.map { $0.relative(to: segment.start) }
+  }
+
+  /// `reaches` が真になる最初の差し込みの番号（昇順に偽から真へ 1 度だけ変わる条件で引く。無ければ差し込みの数）。
+  private func first(where reaches: (Insertion) -> Bool) -> Int {
+    var (low, high) = (0, insertions.count)
+    while low < high {
+      let middle = (low + high) / 2
+      if reaches(insertions[middle]) { high = middle } else { low = middle + 1 }
+    }
+    return low
+  }
+}
+
+/// 描く位置が指す字と、キャレットの位置。
+extension ShownMap {
+  /// 描く位置が指す字——本文の列 `column` の字か、その列の差し込みの `inserted` 文字目。
+  struct Target: Equatable {
+    var column: Int
+    var inserted: Int?
+  }
+
+  func target(at offset: ShownOffset) -> Target {
+    guard let insertion = insertion(at: offset), offset < insertion.shown.upperBound else {
+      return Target(column: column(at: offset))
+    }
+    return Target(
+      column: insertion.column, inserted: insertion.shown.lowerBound.distance(to: offset))
+  }
+
+  /// 字 `target` の描く位置。その差し込みか、その字が無ければ、列の描く位置。
+  func shown(of target: Target) -> ShownOffset {
+    let start = shown(ofColumn: target.column, upstream: true)
+    guard let inserted = target.inserted, let insertion = insertion(at: start),
+      inserted < insertion.shown.count
+    else { return shown(ofColumn: target.column) }
+    return start + inserted
+  }
+
+  /// 描く位置 `offset` に、段 `segment` の中で立つキャレットの列と付き。差し込みに接する位置は、段の中に描かれる端（前か後ろ）の
+  /// うち近い方に立つ。どちらの端も段の中に描かれなければ、描く位置の近い方。
   func caret(at offset: ShownOffset, in segment: SegmentRange) -> (column: Int, upstream: Bool) {
-    (column(at: offset), offset == segment.end)
+    guard let insertion = insertion(at: offset) else {
+      return (column(at: offset), offset == segment.end)
+    }
+    let (lower, upper) = (insertion.shown.lowerBound, insertion.shown.upperBound)
+    let isBefore = segment.holds(lower, upstream: true)
+    let isNearer = lower.distance(to: offset) <= offset.distance(to: upper)
+    return (
+      insertion.column, isBefore == segment.holds(upper, upstream: false) ? isNearer : isBefore
+    )
+  }
+
+  /// 描く位置 `offset` を、両端を含めて字の範囲に含む差し込み（無ければ nil）。
+  func insertion(at offset: ShownOffset) -> Insertion? {
+    let index = first { $0.shown.upperBound >= offset }
+    guard index < insertions.count, insertions[index].shown.lowerBound <= offset else { return nil }
+    return insertions[index]
   }
 }

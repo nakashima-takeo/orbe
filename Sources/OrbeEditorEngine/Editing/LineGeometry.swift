@@ -106,7 +106,7 @@ struct ShapedLineGeometry: LineGeometry {
 
   /// 行 `row` の段 `segment` を組んだ字の位置。
   func stops(_ segment: Int, row: Int) -> SegmentStops {
-    let (source, start) = LineShaper.source(row: row, in: text)
+    let (source, start) = rows.source(row: row, in: text)
     let shown = LineShaper.display(source)
     let wrap = rows.wrap(ofLine: row)
     let segment = min(max(0, segment), (wrap?.segments ?? 1) - 1)
@@ -115,7 +115,7 @@ struct ShapedLineGeometry: LineGeometry {
       shown.segment(range.units(in: shown), last: range.end == nil), tabWidth: tabWidth)
     return SegmentStops(
       range: range, indent: segment > 0 ? CGFloat(wrap?.indent ?? 0) : 0, stops: stops,
-      lineStart: start, map: rows.map(ofLine: row), lineEnd: source.end)
+      lineStart: start, map: source.map, lineEnd: source.end)
   }
 
   func place(ofColumn column: Int, row: Int, upstream: Bool) -> (segment: Int, x: CGFloat) {
@@ -176,8 +176,9 @@ struct MarkedLineGeometry {
     var end = min(NSMaxRange(marked), NSMaxRange(text.contentRange(ofRow: row)))
     if let tail = rows.columns(ofSegment: segment, line: row).tail { end = min(end, start + tail) }
     range = NSRange(location: marked.location, length: max(0, end - marked.location))
-    let shown = LineShaper.display(LineShaper.source(row: row, in: text).source)
-    let from = min(rows.map(ofLine: row).shown(ofColumn: column), shown.end)
+    let source = rows.source(row: row, in: text).source
+    let shown = LineShaper.display(source)
+    let from = min(source.map.shown(ofColumn: column), shown.end)
     let head = cache.stops(
       shown.segment(SegmentRange(segment, of: wrap).start..<from, last: false), tabWidth: tabWidth)
     anchor = (segment > 0 ? CGFloat(wrap?.indent ?? 0) : 0) + head.width

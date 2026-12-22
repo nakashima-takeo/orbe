@@ -85,7 +85,7 @@ extension MetalTextView: NSDraggingSource {
     let config = surface.config
     let p = surface.scrollPosition
     let layout = surface.rows
-    let (source, start) = LineShaper.source(row: row, in: text)
+    let (source, start) = layout.source(row: row, in: text)
     let lineFrom = max(selection.location, start) - start
     let lineTo = min(NSMaxRange(selection), NSMaxRange(text.contentRange(ofRow: row))) - start
     let shown = LineShaper.display(source)

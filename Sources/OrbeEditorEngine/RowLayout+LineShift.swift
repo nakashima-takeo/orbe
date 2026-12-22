@@ -149,13 +149,15 @@ extension RowLayout {
 
   /// 折り返しを待つ行——面自身の編集が掛かった行（編集の後の行の区間で、昇順。折り返していた行は 1 段の行に置き換えて
   /// ある）と、区間ごとの前の折り返しの手がかり（行の数を変えない、行 1 つの編集だけ）と、置き換えで行ごとの折り返しの
-  /// 木を変えたか、行の数を変えたまとまりが在るか（増える編集と減る編集が打ち消し合って、束の全体では行の数が同じでも）。
+  /// 木を変えたか、行の数を変えたまとまりが在るか（増える編集と減る編集が打ち消し合って、束の全体では行の数が同じでも）と、
+  /// 編集の時点までに行の中へ差し込む字を置き直した回数（その後に置き直されていれば、前の折り返しは手がかりにならない）。
   /// `shift` が返し、束を当てた後の本文で `rewrap` に渡す。
   struct Unwrapped {
     var lines: [Range<Int>] = []
     var resumes: [LineWrap.Resume?] = []
     var changed = false
     var shiftsLines = false
+    var placements = 0
   }
 
   /// `unwrap` の読むだけの半分——編集のまとまりごとに、折り返しを待つ行と前の折り返しの手がかりを `unwrapped` に足し、
@@ -179,8 +181,8 @@ extension RowLayout {
         old.map {
           LineWrap.Resume(
             old: $0,
-            edited: map(ofLine: lines.lowerBound)
-              .shown(ofColumn: group.start - before.lineStart(lines.lowerBound), upstream: true))
+            edited: insertedCharacters.unchanged(
+              before: group.start - before.lineStart(lines.lowerBound), ofLine: lines.lowerBound))
         }
       )
       let plain =

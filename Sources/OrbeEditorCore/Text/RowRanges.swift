@@ -53,6 +53,40 @@ public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
     }
     return low
   }
+
+  /// 行 `line` の範囲のそれぞれを `update` で書き換える（始まりの順は変えない）。変われば true——変わらなければ配列に
+  /// 書かない。
+  mutating func updateSpans(of line: Int, _ update: (inout Span) -> Void) -> Bool {
+    let index = firstEntry(atOrAfter: line)
+    guard index < entries.count, entries[index].row.line == line else { return false }
+    var changed = false
+    for index in entries[index].spans {
+      var span = spans[index]
+      update(&span)
+      guard span != spans[index] else { continue }
+      spans[index] = span
+      changed = true
+    }
+    return changed
+  }
+
+  /// 前の列 `old` と違う行（昇順）——片方にしか無い行と、行か範囲の違う行と、`isStale` が真になる行。
+  func changedLines(from old: RowRanges, isStale: (Row) -> Bool) -> [Int] {
+    var changed: [Int] = []
+    var before = old.entries.startIndex
+    for entry in entries {
+      while before < old.entries.count, old.entries[before].row.line < entry.row.line {
+        changed.append(old.entries[before].row.line)
+        before += 1
+      }
+      let isKept =
+        before < old.entries.count && old.entries[before].row == entry.row
+        && old.spans[old.entries[before].spans] == spans[entry.spans] && !isStale(entry.row)
+      if !isKept { changed.append(entry.row.line) }
+      if before < old.entries.count, old.entries[before].row.line == entry.row.line { before += 1 }
+    }
+    return changed + old.entries[before...].map(\.row.line)
+  }
 }
 
 /// 編集でのずらし。
@@ -62,12 +96,13 @@ extension RowRanges {
   /// 区間まで広げて 1 つにまとめる。新しい範囲は作らない。
   ///
   /// 行の列を「今の編集より前」（`front` の手前）と「掛かる・後ろ」（`back` 以降。行に `shift` を足して読む）に分けて持つ
-  /// ので、後ろから当てた束の手間は、編集の数と行の数の和に比例する。変わる所が無ければ配列に書かない——描く材料と共有して
-  /// いる配列は、書くと全体がコピーされる。
-  mutating func track(through edits: some Sequence<EditSpan>) {
+  /// ので、後ろから当てた束の手間は、編集の数と行の数の和に比例する。変わる所が無ければ配列に書かず（描く材料と共有して
+  /// いる配列は、書くと全体がコピーされる）、false を返す。
+  @discardableResult
+  mutating func track(through edits: some Sequence<EditSpan>) -> Bool {
     var (front, back) = (entries.count, entries.count)
     var shift = 0
-    var hasGaps = false
+    var (changed, hasGaps) = (false, false)
     for edit in edits {
       if front == back, shift == 0 {
         front = firstEntry(atOrAfter: edit.start.row)
@@ -81,27 +116,36 @@ extension RowRanges {
         (front, back) = (front - 1, back - 1)
         move(front, to: back, by: -shift)
       }
-      if replaceTouched(by: edit, shift: shift, front: &front, back: &back) { hasGaps = true }
-      shift += edit.newEnd.row - edit.oldEnd.row
+      if replaceTouched(by: edit, shift: shift, front: &front, back: &back, changed: &changed) {
+        hasGaps = true
+      }
+      let change = edit.newEnd.row - edit.oldEnd.row
+      shift += change
+      changed = changed || (change != 0 && back < entries.count)
     }
     if shift != 0 {
       for index in back..<entries.count { entries[index].row.line += shift }
     }
     if front < back { entries.removeSubrange(front..<back) }
     if hasGaps { pack() }
+    return changed || hasGaps
   }
 
   /// 編集 `edit` に掛かる行（`back` 以降の先頭）を、付き先の行へ移して `front` の後ろに置く。外した行かまとめた範囲が
-  /// あれば true。
+  /// あれば true。行か範囲が動けば `changed` を true にする。
   private mutating func replaceTouched(
-    by edit: EditSpan, shift: Int, front: inout Int, back: inout Int
+    by edit: EditSpan, shift: Int, front: inout Int, back: inout Int, changed: inout Bool
   ) -> Bool {
     var hasGaps = false
     while back < entries.count, entries[back].row.line + shift <= edit.oldEnd.row {
       var entry = entries[back]
-      if let placement = edit.placement(of: entry.row.line + shift) {
+      let line = entry.row.line + shift
+      if let placement = edit.placement(of: line) {
+        changed = changed || placement.row != line
         entry.row.line = placement.row
-        if let columns = placement.columns { entry.spans = replace(columns, in: entry.spans) }
+        if let columns = placement.columns {
+          entry.spans = replace(columns, in: entry.spans, changed: &changed)
+        }
         hasGaps = hasGaps || entry.spans != entries[back].spans
         if entries[front] != entry { entries[front] = entry }
         front += 1
@@ -119,9 +163,11 @@ extension RowRanges {
     entries[target] = entry
   }
 
-  /// 行の中の置換 `edit` で、その行の範囲（`spans` の `indices`）をずらす。
+  /// 行の中の置換 `edit` で、その行の範囲（`spans` の `indices`）をずらす。変われば `changed` を true にする。
   /// 範囲をまとめて数が減った分は、`indices` の後ろを空ける。
-  private mutating func replace(_ edit: ColumnEdit, in indices: Range<Int>) -> Range<Int> {
+  private mutating func replace(
+    _ edit: ColumnEdit, in indices: Range<Int>, changed: inout Bool
+  ) -> Range<Int> {
     var first = indices.lowerBound
     while first < indices.upperBound, spans[first].columns.upperBound < edit.old.lowerBound {
       first += 1
@@ -140,10 +186,14 @@ extension RowRanges {
       let endsAfter = columns.upperBound > edit.old.upperBound
       let lower = startsBefore ? columns.lowerBound : edit.new.lowerBound
       merged.columns = lower..<(endsAfter ? columns.upperBound + change : edit.new.upperBound)
-      if spans[first] != merged { spans[first] = merged }
+      if spans[first] != merged {
+        spans[first] = merged
+        changed = true
+      }
       next += 1
     }
     guard change != 0 || next != end else { return indices }
+    changed = changed || end < indices.upperBound
     for index in end..<indices.upperBound {
       var span = spans[index]
       span.columns = (span.columns.lowerBound + change)..<(span.columns.upperBound + change)

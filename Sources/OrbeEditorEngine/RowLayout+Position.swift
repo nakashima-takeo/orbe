@@ -3,8 +3,13 @@ import OrbeEditorCore
 
 /// 縦の並びの中の位置・見えている範囲（→ `RowLayout`）。
 extension RowLayout {
-  /// 文書の行 `line` の、文書の列と描く位置の対応。
-  func map(ofLine line: Int) -> ShownMap { .identity }
+  /// 縦の位置にあるもの——文書の行（と、その行の上端から何段下か。行の高さより小さく、段の数以上になりうる——字を引く
+  /// ときは `clampedTextSegment` で止める）か、塊か、畳みの帯（畳みの添字）。
+  enum Item: Equatable {
+    case line(Int, segment: Int)
+    case block(Int)
+    case band(Int)
+  }
 
   /// 文書の行 `line` の列 `column` を描く段（→ `WrappedLine.segment`）。
   func segment(ofColumn column: Int, line: Int, upstream: Bool = false) -> Int {

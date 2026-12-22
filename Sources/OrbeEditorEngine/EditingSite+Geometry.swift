@@ -48,7 +48,7 @@ extension EditingSite {
     else { return nil }
     let row = Int(((point.y - origin.y) / field.style.lineHeight).rounded(.down))
     guard (0..<text.lineCount).contains(row) else { return nil }
-    let (source, start) = LineShaper.source(row: row, in: text)
+    let (source, start) = LineShaper.source(fieldRow: row, in: text)
     let stops = lineStops.stops(LineShaper.display(source), tabWidth: tabWidth)
     let x = point.x - origin.x
     guard x < stops.width, let glyph = stops.glyph(atX: x) else { return nil }
