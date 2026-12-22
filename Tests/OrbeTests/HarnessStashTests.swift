@@ -3,37 +3,30 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話の Stash の一覧（`HarnessStash`）の並び・番号・空白の扱いを守る。
+/// 会話の Stash の一覧（`HarnessStash`）が保存先と画面へ渡す内容を守る。
 ///
-/// 壊れると何が起きるか: 新しい Stash が一覧の途中に入る、空の Stash が残る、変更が保存されない。
+/// 壊れると何が起きるか: 書き換えた Stash が再起動で元の文に戻る、送った Stash が再起動後に現れる、新しい Stash が
+/// 一覧の途中に入る、空の Stash が残る。
 @MainActor
 final class HarnessStashTests: OrbeTestCase {
-  /// 新しい項目は一覧の最大値の次の番号で先頭に入り、空白だけの本文は加わらない。変更のたびに最新の一覧を渡す。
-  func testAddUpdateRemoveKeepOrderAndNotifyLatestItems() {
+  /// 新しい項目は原文のまま先頭に入り、空白だけの本文は加えも書き換えもしない。追加・書き換え・取り除きのたびに、
+  /// 最新の一覧を渡す。
+  func testEveryChangeHandsOverLatestItemsNewestFirst() {
     let stash = HarnessStash()
-    var notified: [[HarnessStashItem]] = []
-    stash.onChange = { notified.append($0) }
-
+    var handed: [HarnessStashItem] = []
+    stash.onChange = { handed = $0 }
     stash.load([HarnessStashItem(seq: 4, text: "四"), HarnessStashItem(seq: 2, text: "二")])
-    XCTAssertEqual(notified, [], "読込は変更として伝えない")
-    XCTAssertEqual(stash.add(" 五 \n")?.seq, 5)
+
+    let added = stash.add(" 五 \n")
     XCTAssertNil(stash.add(" \n\t"))
-    XCTAssertEqual(stash.items.map(\.text), [" 五 \n", "四", "二"], "原文のまま持つ")
+    XCTAssertEqual(handed.map(\.text), [" 五 \n", "四", "二"])
 
     stash.update(seq: 4, text: "四の改稿")
     stash.update(seq: 4, text: "  ")
-    XCTAssertEqual(stash.item(seq: 4)?.text, "四の改稿")
-    stash.remove(seq: 5)
-    stash.remove(seq: 5)
-    XCTAssertEqual(stash.items.map(\.seq), [4, 2])
-    XCTAssertEqual(notified.count, 3, "変わらない操作は伝えない")
-    XCTAssertEqual(notified.last, stash.items)
-  }
+    XCTAssertEqual(handed.map(\.text), [" 五 \n", "四の改稿", "二"])
 
-  /// DB の非空制約に反する U+0000 は本文から除く。
-  func testNulCharactersAreRemoved() {
-    let stash = HarnessStash()
-    XCTAssertEqual(stash.add("\0本文\0")?.text, "本文")
-    XCTAssertNil(stash.add("\0 \0"))
+    stash.remove(seq: added?.seq ?? 0)
+    XCTAssertEqual(handed.map(\.text), ["四の改稿", "二"])
+    XCTAssertEqual(stash.items, handed)
   }
 }

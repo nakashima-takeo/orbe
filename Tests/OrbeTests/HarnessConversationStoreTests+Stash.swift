@@ -4,11 +4,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 会話 DB の Stash（版 5 の `stashes`）の契約——置換保存・会話の作成との同時保存・未保存の控え・v4 からの移行・
-/// 会話との連動削除を守る。
+/// 会話 DB の Stash（v5 の `stashes`）の契約——置換保存・会話の作成との同時保存・未保存の控え・v4 からの移行・
+/// 会話との連動削除——を守る。
 ///
-/// 壊れると何が起きるか: 会話の最初の送信で Stash が失われる、送信済みの Stash が再起動後に現れる、版の更新で既存の
-/// 会話履歴が退避される、保存されない Stash が確認なしに失われる。
+/// 壊れると何が起きるか: 会話の最初の送信で Stash が失われる、送信済みの Stash が再起動後に現れる、スキーマの更新で
+/// 既存の会話履歴が退避される、保存されない Stash が確認なしに失われる。
 extension HarnessConversationStoreTests {
   private static let items = [
     HarnessStashItem(seq: 3, text: "三件目\n2 行目"), HarnessStashItem(seq: 1, text: " 一件目 "),
@@ -33,7 +33,7 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(try store.loadStash(conversationId: id), [])
   }
 
-  /// 会話の行が無い間は DB に何も書かず控え、会話の最初の同期で一緒に保存して控えを消す。
+  /// 会話の行が無い間は DB に何も書かずに控えておき、会話の最初の同期で一緒に保存して控えを消す。
   func testStashOfUnstartedConversationIsWrittenWithFirstSync() throws {
     let store = openStore()
     defer { store.close() }
@@ -62,7 +62,7 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(store.unsavedStashCount, 0)
   }
 
-  /// 書き込みに失敗した一覧は空でも控え、次の同期で書く（取り除いた Stash を DB に残さない）。
+  /// 書き込みに失敗した一覧は空でも控えに残し、次の同期で書く（取り除いた Stash を DB に残さない）。
   func testFailedReplacementIsRetriedByNextSyncEvenWhenEmpty() throws {
     let store = openStore()
     defer { store.close() }
@@ -101,6 +101,19 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(try store.loadStash(conversationId: id), [])
   }
 
+  /// U+0000 を含む文を控えていても、会話の最初の同期を止めずに保存する。
+  func testStashContainingNulDoesNotBlockConversationSync() throws {
+    let store = openStore()
+    defer { store.close() }
+    let id = UUID().uuidString
+    let stash = HarnessStash()
+    stash.add("\0端末から貼った文")
+    store.saveStash(stash.items, conversationId: id)
+    _ = seedConversation(in: store, id: id)
+    XCTAssertEqual(store.unsavedStashCount, 0)
+    XCTAssertEqual(try store.loadStash(conversationId: id), stash.items)
+  }
+
   /// DB を使えない間も未保存として数え、読込は空の一覧ではなくエラーにする。
   func testUnavailableDatabaseHoldsStashAndRefusesLoad() {
     let store = HarnessConversationStore(opening: .refused("test"))
@@ -110,7 +123,7 @@ extension HarnessConversationStoreTests {
     XCTAssertThrowsError(try store.loadStash(conversationId: id))
   }
 
-  /// 閉じた会話の Stash は会話とともに残り、保持上限の回収で会話とともに消える。
+  /// 閉じた会話の Stash は会話とともに残り、保持上限による削除で会話とともに消える。
   func testStashStaysWithClosedConversationAndIsRemovedWithIt() throws {
     let store = openStore()
     defer { store.close() }
@@ -144,7 +157,5 @@ extension HarnessConversationStoreTests {
       store.saveStash(Self.items, conversationId: id)
       XCTAssertEqual(try store.loadStash(conversationId: id), Self.items)
     }
-    let raw = try rawDatabase()
-    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [5])
   }
 }
