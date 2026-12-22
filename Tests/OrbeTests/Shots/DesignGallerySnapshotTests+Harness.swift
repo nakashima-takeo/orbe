@@ -244,6 +244,9 @@ extension DesignGallerySnapshotTests {
     }
     try writePNG(
       harnessStage(expanded), size: size, name: "harness_work_group_expanded.png", dir: dir)
+    try writePNG(
+      harnessStage(DesignSceneFixtures.harnessOpenFileModel()),
+      size: size, name: "harness_open_file_logs.png", dir: dir)
   }
 
   func harnessStage(_ model: HarnessStreamModel) -> some View {
