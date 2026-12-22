@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 連続する完了済み作業ステップを畳んだ静かな 1 行作業まとめ行。
-/// まとめ行で第 1 段（ステップ一覧。モデル名・`開く ›` の無い単一ステップは詳細を直出し）、ステップ行で第 2 段（詳細）を開閉する。
+/// まとめ行で第 1 段（ステップ一覧。モデル名・子セッション遷移口の無い単一ステップは詳細を直出し）、ステップ行で第 2 段（詳細）を開閉する。
 struct HarnessWorkGroupRowView: View {
   let group: HarnessWorkGroup
   let fileLinks: HarnessFileLinkContext
