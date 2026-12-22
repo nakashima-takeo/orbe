@@ -40,11 +40,14 @@ public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
     return spans[entries[index].spans]
   }
 
-  func firstEntry(atOrAfter line: Int) -> Int {
+  func firstEntry(atOrAfter line: Int) -> Int { firstEntry { $0.line >= line } }
+
+  /// `reaches` が真になる最初の行の、`entries` の添字（行の昇順に偽から真へ 1 度だけ変わる条件で引く）。
+  func firstEntry(where reaches: (Row) -> Bool) -> Int {
     var (low, high) = (0, entries.count)
     while low < high {
       let middle = (low + high) / 2
-      if entries[middle].row.line < line { low = middle + 1 } else { high = middle }
+      if reaches(entries[middle].row) { high = middle } else { low = middle + 1 }
     }
     return low
   }

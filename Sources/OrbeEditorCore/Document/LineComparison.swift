@@ -71,7 +71,7 @@ public typealias LinePairs = RowRanges<LinePair, CharacterChange>
 extension LinePairs {
   /// 新しい側の本文を底にした別の比べの区間 `hunks` で、対の新しい側をその比べの新しい側の行へ移す。変わっていない行は両側で
   /// 同じ中身なので、字の範囲はそのまま使える。変わった行の対は外す。
-  func carried(through hunks: [LineHunk]) -> LinePairs {
+  public func carried(through hunks: [LineHunk]) -> LinePairs {
     var result = LinePairs()
     var next = hunks[...]
     var shift = 0
@@ -90,6 +90,11 @@ extension LinePairs {
 
 /// 書き換え前の行と後の行の対（0 始まり）。
 public struct LinePair: RangedRow {
+  public enum Side: Sendable {
+    case old
+    case new
+  }
+
   public let old: Int
   public var new: Int
 

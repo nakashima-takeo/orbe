@@ -317,6 +317,8 @@ extension EditorDiff {
     let staged: LineComparison
     let unstaged: LineComparison
     let segments: [DiffLayers.Segment]
+    /// `staged` の対の新しい側を、作業ツリーの行へ移したもの（→ `LinePairs.carried(through:)`）。
+    let stagedInWorktree: LinePairs
 
     init(staged: LineComparison, unstaged: LineComparison, stagedIndexValidLimit: Int?) {
       self.staged = staged
@@ -324,6 +326,7 @@ extension EditorDiff {
       segments = DiffLayers.merge(
         staged: staged.hunks, unstaged: unstaged.hunks,
         stagedIndexValidLimit: stagedIndexValidLimit)
+      stagedInWorktree = staged.pairs.carried(through: unstaged.hunks)
     }
   }
 

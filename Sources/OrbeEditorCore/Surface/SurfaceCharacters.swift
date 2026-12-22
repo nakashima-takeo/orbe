@@ -52,6 +52,26 @@ public struct SurfaceCharacters: Equatable, Sendable {
   }
 }
 
+extension SurfaceCharacters.Rows {
+  /// 対 `pairs` の側 `side` の変わった字を、見え方 `style` の範囲として後ろに足す。足すのは行が `lines` に入る対だけで、行は
+  /// `offset` だけずらす。
+  public mutating func append(
+    _ pairs: LinePairs, _ side: LinePair.Side, in lines: Range<Int> = 0..<Int.max,
+    movedBy offset: Int = 0, style: Int
+  ) {
+    let isOld = side == .old
+    let line = { (pair: LinePair) in isOld ? pair.old : pair.new }
+    for entry in pairs.entries[pairs.firstEntry { line($0) >= lines.lowerBound }...] {
+      guard line(entry.row) < lines.upperBound else { break }
+      append(
+        SurfaceCharacters.Row(line: line(entry.row) + offset),
+        pairs.spans[entry.spans].lazy.map {
+          SurfaceCharacters.Span(columns: isOld ? $0.old : $0.new, style: style)
+        })
+    }
+  }
+}
+
 /// 面が打鍵と描画のたびに呼ぶ口。`RowRanges` の操作は型の決まった関数でここに包む——モジュールの境を越えて呼ぶと、特殊化
 /// されない。
 extension SurfaceCharacters {

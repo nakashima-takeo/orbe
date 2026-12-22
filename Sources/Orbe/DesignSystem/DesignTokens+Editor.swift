@@ -156,7 +156,7 @@ extension Theme.Color {
     }
   }
 
-  private static func editorHex(_ hex: Int, alpha: CGFloat = 1) -> NSColor {
+  static func editorHex(_ hex: Int, alpha: CGFloat = 1) -> NSColor {
     NSColor(
       srgbRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
       blue: CGFloat(hex & 0xff) / 255, alpha: alpha)

@@ -18,8 +18,10 @@ extension EditorDiff {
     let stage = stageContext(mode: nextStageMode, clearingSelection: planChanged)
     gutterActions = []
     var left: (any TextSurface)?
+    let characters = mode == .side ? sideCharacters(for: plan) : DiffRows.SideCharacters()
     let context = ApplyContext(
-      mode: mode, notes: notes, folds: folds, stage: stage, old: old, surface: surface)
+      mode: mode, notes: notes, folds: folds, stage: stage, characters: characters, old: old,
+      surface: surface)
     surfaces.transact {
       switch plan {
       case .twoWay(let hunks, let newSide):
@@ -46,6 +48,7 @@ extension EditorDiff {
     let notes: DiffRows.Notes
     let folds: [DiffFolds.Fold]
     let stage: DiffStage.Context?
+    let characters: DiffRows.SideCharacters
     let old: RevisionDocument
     let surface: any TextSurface
   }
@@ -100,6 +103,8 @@ extension EditorDiff {
     } else {
       rows = DiffRows.side(hunks, old: oldSide, new: newSide, notes: c.notes, folds: c.folds)
     }
+    rows.left.characters = c.characters.left
+    rows.right.characters = c.characters.right
     rows.left.leadingMarkTarget = comments
     rows.right.leadingMarkTarget = comments
     rows.left.foldTarget = self
@@ -187,6 +192,8 @@ extension EditorDiff {
     let sources: [any SurfaceRowSource] = middle.map { [$0] } ?? []
     rows.left.sources = sources
     rows.right.sources = sources
+    rows.left.characters = c.characters.left
+    rows.right.characters = c.characters.right
     rows.left.foldTarget = self
     rows.right.foldTarget = self
     let language = surfaces.language()
@@ -216,18 +223,6 @@ extension EditorDiff {
     if placement != .placed || carried != nil { placeFirstView(on: surface) }
     if surfacesAreSized { revealRequested() }
     sendVisibleRemovedLines(on: surface)
-  }
-
-  func hunksDidChange(_ change: EditorDocument.HunksChange) {
-    switch change {
-    case .changed:
-      sourcesDidChange()
-    case .arrived:
-      guard presented != nil, !stale, let document, document.hunksAreCurrent,
-        let surface = newSurface, placement != .placed || carried != nil
-      else { return }
-      placeFirstView(on: surface)
-    }
   }
 
   /// 見えている範囲から、差し込み行の出どころ（古い側・3 層の中間）の色付け優先行を渡す。
