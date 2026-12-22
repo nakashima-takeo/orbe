@@ -97,10 +97,13 @@ final class RenderedStage {
 
   private func placeOverlay() throws {
     guard let view = pane.rendered?.view, let web = view.responder as? WKWebView else { return }
-    var image: NSImage?
-    web.takeSnapshot(with: nil) { found, _ in image = found }
-    pumpMain(until: { image != nil }, "WebKit のスナップショット")
-    overlay.image = image
+    // 見えていない窓では、直前の強調が 1 枚目に載らないことがある。1 枚目を撮ると描き直され、2 枚目には必ず載る。
+    for _ in 0..<2 {
+      var image: NSImage?
+      web.takeSnapshot(with: nil) { found, _ in image = found }
+      pumpMain(until: { image != nil }, "WebKit のスナップショット")
+      overlay.image = image
+    }
     overlay.frame = view.bounds
     view.addSubview(overlay)
   }
