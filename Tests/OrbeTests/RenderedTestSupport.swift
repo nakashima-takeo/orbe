@@ -175,7 +175,7 @@ extension OrbeTestCase {
   }
 
   /// Esc を押したイベント。
-  func escape(in window: NSWindow) -> NSEvent {
+  func escapeKey(in window: NSWindow) -> NSEvent {
     NSEvent.keyEvent(
       with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
       windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",

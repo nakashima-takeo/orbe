@@ -79,7 +79,7 @@ final class RenderedPaneTests: OrbeTestCase {
     }
 
     openFind()
-    deliverKeyDown(escape(in: window), to: window)
+    deliverKeyDown(escapeKey(in: window), to: window)
     pumpMain(until: { pane.findField.model == nil }, "欄の Esc で閉じる")
     flush(window)
     XCTAssertTrue(
@@ -88,7 +88,7 @@ final class RenderedPaneTests: OrbeTestCase {
 
     openFind()
     XCTAssertTrue(window.makeFirstResponder(view.responder))
-    deliverKeyDown(escape(in: window), to: window)
+    deliverKeyDown(escapeKey(in: window), to: window)
     pumpMain(until: { pane.findField.model == nil }, "本体の Esc でも閉じる")
     XCTAssertTrue(window.firstResponder === view.responder)
   }
