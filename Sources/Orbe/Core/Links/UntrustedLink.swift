@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 /// 外部入力に由来するリンク（端末出力の OSC 8・エディター面のコード本文・PR コメント本文など）。
 /// 開く前に allow / confirm / block の 3 値で判定する（`decision`）。判定は URL 文字列・ローカル
 /// host 名の集合・ファイルシステムの状態だけから決まる。PR コメントなどの本文リンクは、web とメールの URL だけを
-/// 押せるリンクにする（`webURL`。URL 文字列だけから決まる）。
+/// 押せるリンクにする（`webURL`。URL 文字列だけから決まる）。URL ではなくパスで届くローカルファイル（ハーネスのログ）は
+/// `init(localPath:)` から同じ判定を通す。
 ///
 /// ローカルファイルの危険はファイルの型ではなく Launch Services が選ぶ handler にある（拡張子の無い
 /// 実行ファイルや `.command` は Terminal、`.py` は IDLE、`.jnlp` は JavaLauncher、`.fileloc` は中で
@@ -42,7 +43,13 @@ struct UntrustedLink {
     case block(BlockReason)
   }
 
+  private enum Form {
+    case url
+    case localPath
+  }
+
   let raw: String
+  private let form: Form
   /// `file://` の host としてこのマシンを指すと認める名前（小文字）。空 host と `localhost` を常に含む。
   let localHosts: Set<String>
   /// `file://` のテキストファイルに対して `#L<行>`・`#L<開始>-L<終了>` のフラグメントを受理するか。
@@ -54,8 +61,17 @@ struct UntrustedLink {
     allowsFileLineFragment: Bool = false
   ) {
     self.raw = raw
+    form = .url
     self.localHosts = Set(localHosts.map { $0.lowercased() }).union(["", "localhost"])
     self.allowsFileLineFragment = allowsFileLineFragment
+  }
+
+  /// ローカルファイルの絶対パス。URL として解釈しないので、`#`・`?`・`%` もファイル名の文字として扱う。
+  init(localPath: String) {
+    raw = localPath
+    form = .localPath
+    localHosts = []
+    allowsFileLineFragment = false
   }
 
   /// coreutils `ls`・ripgrep・fd・cargo は `file://<gethostname()>/path` を出すので、同じ取り方で得た
@@ -67,6 +83,7 @@ struct UntrustedLink {
   }
 
   var decision: Decision {
+    guard form == .url else { return localPathDecision }
     switch parsed {
     case .blocked(let reason): return .block(reason)
     case .url(let url, let scheme):
@@ -161,6 +178,14 @@ struct UntrustedLink {
     return result
   }
 
+  private var localPathDecision: Decision {
+    guard raw.hasPrefix("/") else { return .block(.malformed) }
+    guard !raw.unicodeScalars.contains(where: Self.isUnsafeCharacter) else {
+      return .block(.unsafeCharacters)
+    }
+    return Self.entityDecision(URL(fileURLWithPath: raw))
+  }
+
   private func fileDecision(_ url: URL) -> Decision {
     // query はファイルシステム上の対象を指さない。fragment はオプトイン時のテキスト行指定のみ受理する。
     guard url.isFileURL, url.query(percentEncoded: true) == nil else { return .block(.malformed) }
@@ -174,9 +199,16 @@ struct UntrustedLink {
       lines = nil
     }
     guard localHosts.contains((url.host ?? "").lowercased()) else { return .block(.remoteFile) }
+    let family = Self.entityDecision(url)
+    guard let lines, family != .block(.inaccessibleFile) else { return family }
+    guard case .allow(.text(let targetURL, _)) = family else { return .block(.malformed) }
+    return .allow(.text(targetURL, lines: lines))
+  }
 
+  /// ファイル URL の実体を確かめ、内容の家族で開き先を決める。
+  private static func entityDecision(_ url: URL) -> Decision {
     // 元の綴りではなく実体で判定する。`..` と symlink を畳み、無害そうな名前の裏の実行ファイルを見逃さない。
-    guard let canonical = Self.canonicalFileURL(url) else { return .block(.inaccessibleFile) }
+    guard let canonical = canonicalFileURL(url) else { return .block(.inaccessibleFile) }
     let values: URLResourceValues
     do {
       values = try canonical.resourceValues(forKeys: [
@@ -187,12 +219,9 @@ struct UntrustedLink {
     }
     let isDirectory = values.isDirectory == true
     guard isDirectory || values.isRegularFile == true else { return .block(.inaccessibleFile) }
-    let family = Self.familyDecision(
+    return familyDecision(
       canonical, type: values.contentType ?? .data, isDirectory: isDirectory,
       isPackage: values.isPackage == true)
-    guard let lines else { return family }
-    guard case .allow(.text(let targetURL, _)) = family else { return .block(.malformed) }
-    return .allow(.text(targetURL, lines: lines))
   }
 
   /// 実在する通常ファイル／ディレクトリを内容の家族に振り分け、開き先を決める。
