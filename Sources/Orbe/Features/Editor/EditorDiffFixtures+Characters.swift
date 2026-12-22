@@ -36,6 +36,10 @@
 
       """
 
+    /// `design` の段落を、折り返しの境をまたいで書き換えたもの。
+    private static let designRewritten = design.replacingOccurrences(
+      of: "間に挟まったら畳まずに積む", with: "間に入って途切れたら、そこで畳むのをやめて新しく積み始める")
+
     /// 3 層の断片。`capacity` は index と作業ツリーの両方、`interval` は index だけ、`accepts` は作業ツリーだけで書き換える。
     private static func policy(capacity: Int, interval: Int, accepts: String) -> String {
       """
@@ -71,7 +75,7 @@
         "Sources/HookPolicy.swift",
         policy(capacity: 256, interval: 33, accepts: "!event.isStale && event.isVisible"), in: dir)
       try write("Sources/HookBuffer.swift", charactersEdited, in: dir)
-      try write("docs/design.md", designEdited, in: dir)
+      try write("docs/design.md", designRewritten, in: dir)
       return open(dir, queriesRoot: queriesRoot)
     }
   }
