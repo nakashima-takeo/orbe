@@ -173,7 +173,7 @@ extension SurfaceRowsTests {
     try MetalTextSurface.zones(validating: rows, lineCount: 10, sourceLines: [3], rowBands: 1)
   }
 
-  /// 字の範囲の見え方は 1 つとして、字の範囲も検査する。
+  /// 字の範囲も検査する（字の範囲の見え方は 1 つとする）。
   private static func contractViolation(_ rows: SurfaceRows) -> RowsViolation? {
     do {
       _ = try contractZones(rows)

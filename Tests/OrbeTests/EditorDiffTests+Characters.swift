@@ -59,17 +59,17 @@ extension EditorDiffTests {
     let kinds: [(path: String, kind: EditorDiff.Kind)] = [
       ("work.txt", .workingTree), ("index.txt", .staged),
     ]
-    for (path, _) in kinds { try repo.write(path, "let limit = 64\n") }
+    for (path, _) in kinds { try repo.write(path, "let limit = 4096\n") }
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "limit"]).isSuccess)
-    for (path, _) in kinds { try repo.write(path, "let limit = 256\n") }
+    for (path, _) in kinds { try repo.write(path, "let limit = 64\n") }
     XCTAssertTrue(repo.git(["add", "index.txt"]).isSuccess)
     let (tab, _) = tab(width: Self.sideWidth)
     for (path, kind) in kinds {
       let diff = try tab.group.editor.openDiff(id(path, kind))
       waitMarked(
-        diff, left: Marked(document: ["let limit = [-64-]"]),
-        right: Marked(document: ["let limit = {+256+}"]), path)
+        diff, left: Marked(document: ["let limit = [-4096-]"]),
+        right: Marked(document: ["let limit = {+64+}"]), path)
     }
   }
 
