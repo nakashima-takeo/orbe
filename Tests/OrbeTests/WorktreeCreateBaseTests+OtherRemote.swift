@@ -113,6 +113,7 @@ extension WorktreeCreateBaseTests {
     let created = try resolve(provider, .newBranch(name: "issue/60", base: .ref("upstream/feat")))
 
     XCTAssertEqual(head(of: created), oid(["rev-parse", "main"], cwd: local), "ローカルブランチから作る")
+    XCTAssertTrue(exists("refs/heads/issue/60"), "指定した名前のブランチを作る")
     XCTAssertEqual(
       oid(["rev-parse", "refs/remotes/upstream/feat"], cwd: local), fetched,
       "remote のブランチを fetch しない")

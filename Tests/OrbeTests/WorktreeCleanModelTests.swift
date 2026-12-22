@@ -234,6 +234,7 @@ final class WorktreeCleanModelTests: OrbeTestCase {
 
     let retry = m.retryRequests()
     XCTAssertEqual(retry.map(\.path), ["/wt/safe-a"], "撃ち直すのは失敗行だけ")
+    XCTAssertEqual(m.runToken?.isCancelled, false, "中断済みのトークンで撃ち直さない")
     m.markRunning(path: "/wt/safe-a")
     m.markFinished(path: "/wt/safe-a", outcome: .failed(failure))
     m.markLanded()

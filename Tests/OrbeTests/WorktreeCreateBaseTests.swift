@@ -147,12 +147,16 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
       run(["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"], cwd: local).isSuccess)
     let provider = try startWithSlowFetch()
     XCTAssertEqual(provider.facts.defaultBranchName, "main", "前提: 提示時の名前はフォールバック")
-    let path = try createdPath(
-      prepareReleasingTheFetch(provider, .newBranch(name: "issue/44", base: .defaultBranch)))
+    let outcome = try prepareReleasingTheFetch(
+      provider, .newBranch(name: "issue/44", base: .defaultBranch))
+    guard case .created(let path, let base) = outcome else {
+      throw CreationFailed(detail: String(describing: outcome))
+    }
     XCTAssertEqual(
       oid(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd: local), "origin/main",
       "前提: fetch が origin/HEAD を作り直している")
     XCTAssertEqual(head(of: path), originTip("main"), "fetch 後に解決した origin/main が base")
+    XCTAssertEqual(base, "origin/main", "作成に使ったベースの名前を返す")
   }
 
   // MARK: - ヘルパ

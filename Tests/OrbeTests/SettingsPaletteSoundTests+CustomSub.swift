@@ -89,7 +89,7 @@ extension SettingsPaletteSoundTests {
     XCTAssertEqual(p.render.rowAccessory?.row, 0, "その行に EQ が出る")
   }
 
-  /// 入力待ちの行の取り込みは waiting のキーへ書き、waiting として鳴らす。
+  /// 入力待ちの行の取り込みは waiting のキーへ書き、waiting として鳴らし、その行に EQ を出す。
   func testImportIntoTheWaitingRow() {
     let p = model(waitingSameAsDone: false)
     drillIntoCustom(p)
@@ -103,6 +103,7 @@ extension SettingsPaletteSoundTests {
     p.render.onActivate()
     XCTAssertEqual(changes().map(\.id), [.notificationSoundCustomWaiting])
     XCTAssertEqual(previews().last?.event, .waiting)
+    XCTAssertEqual(p.render.rowAccessory?.row, 1, "その行に EQ が出る")
   }
 
   /// キャンセル（パネルを閉じた）は no-op——値も書かず、鳴らさず、理由も出さない。

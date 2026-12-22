@@ -168,7 +168,7 @@ extension WorktreePaletteTests {
     XCTAssertEqual(executed, [.newBranch(name: "feat/x", base: .defaultBranch)])
   }
 
-  /// 名前を打ってすぐの ↵（答えより前）は預かり、有効と分かったら作成する。
+  /// 名前を打ってすぐの ↵（答えより前）は預かり、有効と分かったら作成する。直前の答えで出ている作成行のタップも預かる。
   func testEnterBeforeTheAnswerIsHeldThenCreates() {
     let p = makeCreatableModel()
     var executed: [WorktreeDestination] = []
@@ -182,6 +182,11 @@ extension WorktreePaletteTests {
     p.applyBranchNameCheck("feat/quick", isValid: true)
     XCTAssertEqual(
       executed, [.newBranch(name: "feat/quick", base: .ref("origin/release/0.8"))])
+
+    type("feat/tapped", into: p, valid: nil)
+    p.activate(at: 0)
+    XCTAssertTrue(p.hasPendingActivation, "作成行のタップも預かる")
+    XCTAssertEqual(executed.count, 1, "まだ git が有効と答えていない名前では作らない")
   }
 
   /// 預かった ↵ は、名前が無効と分かって選べる行が無ければ何もしない（ロックも解ける）。

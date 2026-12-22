@@ -134,8 +134,8 @@ final class SettingsPaletteTests: OrbeTestCase {
     model().rootRowIndex(for: id)!
   }
 
-  /// stepper の値域と刻みは spec の合意値（不透明度 20–100%、表示時間 5–180 秒・5 秒刻み）。
-  /// 1 押しで刻み幅だけ動き、端では書かない。フォントサイズは上の 4 本、音量は通知音のテストが持つ。
+  /// stepper の値域と刻みは spec の合意値（フォントサイズ 6–72pt、不透明度 20–100%、表示時間 5–180 秒・5 秒刻み）。
+  /// 1 押しで刻み幅だけ動き、端では書かない。音量は通知音のテストで確かめる。
   func testSteppersMoveByTheirStepAndStopAtTheSpecBounds() {
     struct Stepper {
       let id: SettingID
@@ -145,6 +145,7 @@ final class SettingsPaletteTests: OrbeTestCase {
       let step: Int
     }
     let steppers = [
+      Stepper(id: .fontSize, key: SettingKeys.fontSize, low: 6, high: 72, step: 1),
       Stepper(
         id: .backgroundOpacity, key: SettingKeys.backgroundOpacity, low: 20, high: 100, step: 1),
       Stepper(

@@ -58,17 +58,22 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     }
   }
 
-  /// 非 git の場所は「このディレクトリ」の 1 行だけで、作成行もベースの選択肢も材料を持たない。
+  /// 非 git の場所は「このディレクトリ」の 1 行だけで、作成行もベースの選択肢も材料を持たない。開いた直後の ↵ は
+  /// 一覧が届いたらその行を開く。
   func testOutsideARepositoryListsOnlyThisDirectory() {
     let model = WorktreePaletteModel()
     let provider = WorktreePaletteDataProvider(
       cwd: dir.path, model: model, localization: LocalizationStore(language: .ja),
       worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
+    var executed: [WorktreeDestination] = []
+    model.onExecute = { destination, _ in executed.append(destination) }
+    model.activate()
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.hasLoadedOnce })
     XCTAssertEqual(model.items.map(\.action), [.open(.directory(path: dir.path))])
     XCTAssertNil(model.newBranchRules)
     XCTAssertNil(model.baseFacts)
+    XCTAssertEqual(executed, [.directory(path: dir.path)], "一覧より前の ↵ を空振りさせない")
   }
 
   /// ベースの事実: 前回は今の列挙にあるときだけ、現在は今の worktree のブランチ。作成行の規則は

@@ -37,13 +37,18 @@ extension SettingsPaletteSoundTests {
     XCTAssertEqual(configured.render.rows[customRow].detail, "chime.mp3")
   }
 
-  /// カスタムを選んでいるときは ● と初期ハイライトがカスタム行に乗る（案の行には乗らない）。
+  /// カスタムを選んでいるときは ● と初期ハイライトがカスタム行に乗る（案の行には乗らない）。オフのときは
+  /// カスタムを選んでいても ● は行 0（鳴らない設定が鳴るように見えない）。
   func testCustomRowCarriesTheMarkerWhenSelected() {
     let p = model(sound: .custom, customDone: source("a.wav", "chime.mp3"))
     drillIn(p)
     XCTAssertEqual(p.render.rows[customRow].label, "● カスタム")
     XCTAssertEqual(p.render.selected, customRow)
     XCTAssertEqual(p.render.rows.filter { $0.label.hasPrefix("● ") }.count, 1)
+
+    let off = model(sound: .custom, enabled: false, customDone: source("a.wav", "chime.mp3"))
+    drillIn(off)
+    XCTAssertEqual(off.render.rows[0].label, "● なし（オフ）")
   }
 
   /// オフのときはカスタム選択中でも ● は行 0（鳴らない設定が鳴りそうに読めない）。
@@ -121,13 +126,16 @@ extension SettingsPaletteSoundTests {
     XCTAssertEqual(delays.last, 4.25)
   }
 
-  /// 入力待ちだけ取り込んだ状態でも ↵ は確定する——その行は現に取り込んだ音を鳴らしており、
-  /// 「鳴るのに選べない」行を作らないため（試聴と確定は同じ 1 つの述語で判定する）。
+  /// 入力待ちだけ取り込んだ状態でも、行へ移れば試聴が鳴り、↵ は確定する——「鳴るのに選べない」行を作らないため
+  /// （試聴と確定は同じ 1 つの述語で判定する）。取り込んでいない完了の試聴は、紋章の完了の音で鳴る。
   func testCustomRowEnterConfirmsWhenOnlyWaitingIsImported() {
     let p = model(customWaiting: source("waiting.wav", "w.mp3"), waitingSameAsDone: false)
+    let previews = capturePreviews(p)
     drillIn(p)
     let changes = captureChanges(p)
     p.render.selected = customRow
+    XCTAssertEqual(previews().last?.source, .synth(NotificationSound.default), "完了は未設定")
+    XCTAssertEqual(previews().last?.event, .done)
     p.render.onActivate()
     XCTAssertEqual(changes().map(\.id), [.notificationSound])
     XCTAssertEqual(changes().first?.value, .string("custom"))

@@ -103,10 +103,13 @@ extension SettingsPaletteTests {
     XCTAssertEqual(p.render.rows[customRow].detail, "~/wt/{repo}/{slug}", "一致しない現在値を補足に出す")
   }
 
-  /// 一致するプリセットがあるときの「カスタム…」行は補足を持たない（現在値の在処が二重に出ない）。
+  /// 未設定は既定のプリセットと一致し、● と初期選択がその行に乗る。一致するプリセットがあるときの「カスタム…」行は
+  /// 補足を持たない（現在値の在処が二重に出ない）。
   func testWorktreeDirCustomRowHasNoDetailWhenPresetMatches() {
     let p = model()
     drillIntoWorktreeDir(p)
+    XCTAssertEqual(p.render.selected, 0, "既定と一致する行を初期選択")
+    XCTAssertTrue(p.render.rows[0].label.hasPrefix("● "))
     XCTAssertNil(p.render.rows[customRow].detail)
   }
 

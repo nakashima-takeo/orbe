@@ -28,7 +28,8 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     return try XCTUnwrap(repo)
   }
 
-  /// 同一性が GitHub のブランチと決まれば、head がリポジトリまで含めてその同一性と等しい PR だけを返す。
+  /// 同一性が GitHub のブランチと決まれば、head がリポジトリまで含めてその同一性と等しい PR だけを返す。PR は、
+  /// 同一性のリポジトリを名指しして引き、fork でなければ問い合わせは 1 回。
   func testTheBranchAnswersItsIdentityAndOnlyItsOwnPullRequests() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r")
@@ -50,6 +51,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       return XCTFail("GitHub のブランチと決まり、PR の一覧が返る: \(String(describing: found.branches["feat"]))")
     }
     XCTAssertEqual(pullRequests.map(\.number), [8, 7])
+    XCTAssertEqual(calls("P"), ["me/r feat"])
   }
 
   /// GitHub でないリポジトリは gh に問い合わせず、台帳も同一性も持たない。
