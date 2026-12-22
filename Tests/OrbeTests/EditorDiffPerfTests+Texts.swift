@@ -1,7 +1,8 @@
 import Foundation
 import OrbeEditorCore
 
-/// diff の計測の本文と区間——長い行の日本語の段落とその書き換え・ASCII の行・取り直す前の区間の列。
+/// diff の計測の本文と区間——長い行の日本語の段落とその書き換え・字を等間隔に替えた漢字の行・ASCII の行・取り直す前の
+/// 区間の列。
 extension EditorDiffPerfTests {
   /// 取り直す前の区間の列——区間が 2 つ以上なら、10 個に 1 個を除いたもの（取り直すと、その区間の削除行が加わる）。1 つ
   /// なら、真ん中で 2 つに割ったもの（取り直すと、同じ削除行のまま区間の形だけが変わる）。
@@ -69,6 +70,27 @@ extension EditorDiffPerfTests {
     lines.enumerated().flatMap { index, line in
       index % every == every - 1 ? [line, added(index / every)] : [line]
     }.joined(separator: "\n")
+  }
+
+  /// 1 行 `length` 字の漢字（1 字が 1 語になる）の行を `lines` 行と、どの行も字の 2/5 を等間隔に替えた本文。替える字の
+  /// 割合は、行が対になる中で差分が最も重くなる形にしてある。
+  static func rewrittenCharacters(lines: Int, length: Int) -> (old: String, new: String) {
+    var seed: UInt64 = 7
+    let character = { () -> UInt16 in
+      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      return 0x4E00 + UInt16((seed >> 33) % 20_000)
+    }
+    let old = (0..<lines).map { _ in (0..<length).map { _ in character() } }
+    let new = old.map { line -> [UInt16] in
+      var line = line
+      let count = length * 2 / 5
+      for k in 0..<count { line[k * length / count] = character() }
+      return line
+    }
+    let text = { (lines: [[UInt16]]) in
+      lines.map { String(decoding: $0, as: UTF16.self) }.joined(separator: "\n")
+    }
+    return (text(old), text(new))
   }
 
   /// 長さ `length` の ASCII の行（Swift の宣言の形）を `count` 行。
