@@ -93,15 +93,17 @@ final class LineDiffTests: XCTestCase {
     XCTAssertEqual(LineDiff.hunks(base: "a\n\nb\n", current: TextRope("a\n")), [hunk(2, 2, 1, 0)])
   }
 
+  /// 塊 `block` を足す・消す例。`before` と `after` は、その前後の行。
+  private struct Case {
+    let name: String
+    let before: String
+    let block: String
+    let after: String
+  }
+
   /// 前後と同じ行（閉じ括弧・空行・説明コメント）を持つ塊を足す・消すと、その塊の行だけが追加・削除になる。変更がその
   /// 塊だけの本文でも、ほかの行も変わった本文でも、字下げがタブでも、改行が CRLF でも同じ。
   func testAnAddedOrRemovedBlockIsExactlyItsOwnHunk() {
-    struct Case {
-      let name: String
-      let before: String
-      let block: String
-      let after: String
-    }
     let cases = [
       Case(
         name: "前後と同じ説明コメントの付いた関数", before: "/// 説明\nfunc a() {}\n\n",
@@ -146,50 +148,77 @@ final class LineDiffTests: XCTestCase {
     }
   }
 
-  /// 上下の行の変更と一緒に関数を足す・消すと、差分がその関数を途中の閉じ括弧で 2 つに割っても、1 つの追加・削除になる。
-  func testABlockWithOtherChangesAboveAndBelowStaysInOneHunk() {
-    let before = "func a() {\n  if x {\n    one()\n  }\n}\n\n"
-    let block = "func b() {\n  if y {\n    two()\n  }\n  three()\n}\n\n"
-    let after = "func c() {\n  four()\n}\n"
-    let without = before + after + "終 1\n"
-    let with = "版 2\n" + before + block + after + "終 2\n"
-    XCTAssertEqual(
-      LineDiff.hunks(old: without, new: with),
-      [hunk(0, 0, 1, 1), hunk(6, 0, 8, 7), hunk(10, 1, 18, 1)])
-    XCTAssertEqual(
-      LineDiff.hunks(old: with, new: without),
-      [hunk(1, 1, 0, 0), hunk(8, 7, 6, 0), hunk(18, 1, 10, 1)])
+  /// 上下の行の変更と一緒に塊を足す・消すと、差分がその塊をいくつかの区間に割っても、1 つの追加・削除になる。
+  func testABlockSplitByTheDiffBecomesOneHunk() {
+    let cases = [
+      Case(
+        name: "閉じ括弧で 2 つに割れる関数", before: "func a() {\n  if x {\n    one()\n  }\n}\n\n",
+        block: "func b() {\n  if y {\n    two()\n  }\n  three()\n}\n\n",
+        after: "func c() {\n  four()\n}\n"),
+      Case(
+        name: "3 つに割れる、空行のある関数", before: "\nfunc f() {\n\n  run()\n}\n\n",
+        block: "func f() {\n  run()\n\n  go()\n}\n\n", after: "func c() {\n  go()\n}\n\n"),
+      Case(
+        name: "3 つに割れ、隣の 2 つだけをつなぐと切れ目が悪くなる関数",
+        before: "\nfunc a() {\n  open()\n\n  run()\n\n  run()\n}\n\n",
+        block: "func f() {\n  run()\n}\n\n", after: "func f() {\n  open()\n  close()\n}\n\n"),
+      Case(
+        name: "3 つに割れ、説明コメントの区間が次の区間と接しない関数",
+        before: "\nfunc a() {\n  go()\n}\n\n",
+        block: "/// 説明\nfunc f() {\n  open()\n}\n\n", after: "func f() {\n\n  run()\n}\n"),
+      Case(
+        name: "1 行の要素で始まる、配列の 3 つの要素", before: "[\n  Case(\n    \"a\",\n      n: 1),\n",
+        block:
+          "  Case(\"b\"),\n  Case(\n    \"c\",\n      n: 2),\n  Case(\n    \"d\",\n      n: 2),\n",
+        after: "  Case(\n    \"e\",\n      n: 3),\n]\n"),
+    ]
+    for item in cases {
+      let lines = { (text: String) in text.filter { $0 == "\n" }.count }
+      let (start, count) = (1 + lines(item.before), lines(item.block))
+      let end = start + lines(item.after) + 1
+      let without = "版 1\n" + item.before + item.after + "終 1\n"
+      let with = "版 2\n" + item.before + item.block + item.after + "終 2\n"
+      XCTAssertEqual(
+        LineDiff.hunks(old: without, new: with),
+        [hunk(1, 1, 1, 1), hunk(start, 0, start + 1, count), hunk(end, 1, end + count, 1)],
+        "追加: \(item.name)")
+      XCTAssertEqual(
+        LineDiff.hunks(old: with, new: without),
+        [hunk(1, 1, 1, 1), hunk(start + 1, count, start, 0), hunk(end + count, 1, end, 1)],
+        "削除: \(item.name)")
+    }
   }
 
-  /// 関数の最後に足した 1 行と、その次に足した関数は、別々の追加・削除のまま（つなぐと、元からある閉じ括弧が入り、足した
-  /// 関数の閉じ括弧が外れる）。
+  /// 関数の最後に足した 1 行と、その次に足した関数は、差分が関数を 2 つに割っても、別々の追加・削除のまま（つなぐと、
+  /// 元からある閉じ括弧が入り、足した関数の閉じ括弧が外れる）。
   func testABlockIsNotJoinedToASeparateChangeInTheBlockBefore() {
-    let before = "func a() {\n  run()\n"
-    let after = "func c() {\n  stop()\n}\n"
+    let before = "func a() {\n  open()\n"
+    let after = "func f() {\n\n  run()\n}\n"
     let without = "版 1\n" + before + "}\n\n" + after + "終 1\n"
     let with =
-      "版 2\n" + before + "  log()\n}\n\nfunc b() {\n  go()\n}\n\n" + after + "終 2\n"
+      "版 2\n" + before + "  log()\n}\n\nfunc f() {\n  close()\n  run()\n  run()\n}\n\n" + after
+      + "終 2\n"
     XCTAssertEqual(
       LineDiff.hunks(old: without, new: with),
-      [hunk(1, 1, 1, 1), hunk(3, 0, 4, 1), hunk(5, 0, 7, 4), hunk(9, 1, 14, 1)])
+      [hunk(1, 1, 1, 1), hunk(3, 0, 4, 1), hunk(5, 0, 7, 6), hunk(10, 1, 17, 1)])
     XCTAssertEqual(
       LineDiff.hunks(old: with, new: without),
-      [hunk(1, 1, 1, 1), hunk(4, 1, 3, 0), hunk(7, 4, 5, 0), hunk(14, 1, 9, 1)])
+      [hunk(1, 1, 1, 1), hunk(4, 1, 3, 0), hunk(7, 6, 5, 0), hunk(17, 1, 10, 1)])
   }
 
-  /// 足した配列の要素と、その次の要素の先頭に足した 1 行は、別々の追加・削除のまま（つなぐと、足した要素の開き括弧が外れ、
-  /// 元からある開き括弧が入る）。
+  /// 足した関数と、その次の関数の先頭に足した 1 行も、別々の追加・削除のまま（つなぐと、足した関数の最初の行が外れ、
+  /// 元からある関数の最初の行が入る）。
   func testABlockIsNotJoinedToASeparateChangeInTheBlockAfter() {
-    let after = "    \"kind\": 1\n  }\n]\n"
-    let without = "版 1\n[\n  {\n" + after + "終 1\n"
+    let before = "func a() {\n  go()\n}\n\n"
+    let without = "版 1\n" + before + "func f() {\n  run()\n}\n終 1\n"
     let with =
-      "版 2\n[\n  {\n    \"kind\": 2\n  },\n  {\n    \"name\": 3,\n" + after + "終 2\n"
+      "版 2\n" + before + "func f() {\n  go()\n  go()\n}\n\nfunc f() {\n  log()\n  run()\n}\n終 2\n"
     XCTAssertEqual(
       LineDiff.hunks(old: without, new: with),
-      [hunk(1, 1, 1, 1), hunk(2, 0, 3, 3), hunk(3, 0, 7, 1), hunk(7, 1, 11, 1)])
+      [hunk(1, 1, 1, 1), hunk(5, 0, 6, 5), hunk(6, 0, 12, 1), hunk(9, 1, 15, 1)])
     XCTAssertEqual(
       LineDiff.hunks(old: with, new: without),
-      [hunk(1, 1, 1, 1), hunk(3, 3, 2, 0), hunk(7, 1, 3, 0), hunk(11, 1, 7, 1)])
+      [hunk(1, 1, 1, 1), hunk(6, 5, 5, 0), hunk(12, 1, 6, 0), hunk(15, 1, 9, 1)])
   }
 
   /// 閉じ括弧の行から始まる抜粋どうしでも、足した・消した文だけが追加・削除になる。

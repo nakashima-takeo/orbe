@@ -1,98 +1,138 @@
 /// 区切り位置——追加だけ・削除だけの区間は、前後に同じ行がある分だけ、差分として等しいままずらせる。その中で、
 /// 足した・消した塊の切れ目に最も合う位置へ寄せる。書き換えの区間は動かさない。
 extension LineDiff {
-  /// 区間を後ろから順に寄せる（次の区間が後ろへ動いて空いた所まで使える）。差分が 1 つの塊を 2 つの区間に割っていれば、
+  /// 区間を後ろから順に寄せる（直後の区間が後ろへ動いて空いた所まで使える）。差分が 1 つの塊をいくつかの区間に割っていれば、
   /// 1 つにつなぐ。つながない隣の区間との間には文脈を 1 行残し、本文の末尾の `tail` 行は越えない——改行で終わる本文
   /// どうしの末尾の空の行が区間に入ると、行単位のステージで末尾の改行が消えるため。
   static func alignedToBlocks(
     _ hunks: [LineHunk], _ old: [Line], _ new: [Line], tail: Int
   ) -> [LineHunk] {
-    lazy var oldSide = Side(\.oldLines, of: old, tail: tail)
-    lazy var newSide = Side(\.newLines, of: new, tail: tail)
+    lazy var additions = Side(isAddition: true, text: new, other: old, tail: tail)
+    lazy var deletions = Side(isAddition: false, text: old, other: new, tail: tail)
     var aligned: [LineHunk] = []
-    for index in hunks.indices.reversed() {
-      var hunk = hunks[index]
-      if hunk.oldCount == 0 || hunk.newCount == 0 {
-        let side = hunk.oldCount == 0 ? newSide : oldSide
-        let previous = index > 0 ? hunks[index - 1] : nil
-        hunk = side.aligned(hunk, after: previous, before: aligned.last)
-        while let next = aligned.last, let touching = side.joined(hunk, next) {
-          let whole = side.aligned(touching, after: previous, before: aligned.dropLast().last)
-          // 1 つの塊が割れたのなら、どちらの区間も片方の端が塊の途中にあり、つなげば切れ目は悪くならない。どちらかより
-          // 悪くなるなら、別々に足した・消した塊なのでつながない。
-          guard side.score(of: whole) <= side.score(of: hunk),
-            side.score(of: whole) <= side.score(of: next)
-          else { break }
-          aligned.removeLast()
-          hunk = whole
-        }
+    var rest = hunks[...]
+    while let last = rest.last {
+      guard last.oldCount == 0 || last.newCount == 0 else {
+        aligned.append(last)
+        rest = rest.dropLast()
+        continue
       }
-      aligned.append(hunk)
+      let isAddition = last.oldCount == 0
+      let previous = rest.lastIndex { isAddition ? $0.oldCount > 0 : $0.newCount > 0 }
+      let run = rest[(previous.map { $0 + 1 } ?? 0)...]
+      rest = rest[..<run.startIndex]
+      let side = isAddition ? additions : deletions
+      aligned += side.aligned(run, after: rest.last, before: aligned.last)
     }
     return aligned.reversed()
   }
 
-  /// 追加だけ・削除だけの区間が行を持つ側の本文（追加なら新しい側、削除なら古い側）。
+  /// 追加だけ・削除だけの 1 区間。反対側の本文の境 `position` に入る——境より前の行は `before` だけ、後ろの行は
+  /// `after` だけ行番号がずれて、両側で対応する。
+  private struct Block {
+    var position: Int
+    let before: Int
+    let after: Int
+    /// 差分として等しいままずらせる、いちばん前の位置（`after` だけで決まる）。
+    let earliest: Int
+    /// 差分として等しいままずらせる、いちばん後ろの位置（`before` だけで決まる）。
+    let latest: Int
+    /// この区間と、それより後ろに並ぶ区間の `earliest` のうち、いちばん前のもの。
+    var foremost: Int
+
+    /// 区間の行。
+    var lines: Range<Int> { (position + before)..<(position + after) }
+
+    /// この区間から、後ろに並ぶ区間 `last` までを 1 つにつないだもの（間の区間も含む。差分として等しい位置が無ければ nil）。
+    func joined(through last: Block) -> Block? {
+      guard last.earliest <= latest else { return nil }
+      return Block(
+        position: latest, before: before, after: last.after, earliest: last.earliest,
+        latest: latest, foremost: last.earliest)
+    }
+  }
+
+  /// 追加だけ（削除だけ）の区間を寄せる処理。`text` は区間の行がある側の本文（追加なら新しい側、削除なら古い側）、`other`
+  /// は反対側の本文。
   private struct Side {
-    private let lines: KeyPath<LineHunk, Range<Int>>
+    private let isAddition: Bool
     private let text: [Line]
-    /// 区間を収める行の終わり。
-    private let end: Int
+    private let other: [Line]
+    private let tail: Int
     private let boundaries: BlockBoundaries
 
-    init(_ lines: KeyPath<LineHunk, Range<Int>>, of text: [Line], tail: Int) {
-      self.lines = lines
+    init(isAddition: Bool, text: [Line], other: [Line], tail: Int) {
+      self.isAddition = isAddition
       self.text = text
-      end = text.count - tail
+      self.other = other
+      self.tail = tail
       boundaries = BlockBoundaries(text)
     }
 
-    /// `hunk` を、前後の区間との間に文脈を 1 行残す範囲で、最も良い切れ目へずらしたもの。
+    /// 並んだ区間 `run` を寄せたもの（後ろから順）。`previous` と `next` は、並びの前後の区間。
     func aligned(
-      _ hunk: LineHunk, after previous: LineHunk?, before next: LineHunk?
-    ) -> LineHunk {
-      let range = hunk[keyPath: lines]
-      let lower = previous.map { $0[keyPath: lines].upperBound + 1 } ?? 0
-      let upper = next.map { $0[keyPath: lines].lowerBound - 1 } ?? end
-      let starts = equivalentStarts(of: range, from: lower, to: upper)
-      return hunk.shifted(
-        by: boundaries.bestStart(of: starts, length: range.count) - range.lowerBound)
+      _ run: ArraySlice<LineHunk>, after previous: LineHunk?, before next: LineHunk?
+    ) -> [LineHunk] {
+      let lower = previous.map { otherLines(of: $0).upperBound + 1 } ?? 0
+      let upper = next.map { otherLines(of: $0).lowerBound - 1 } ?? other.count - tail
+      var aligned: [Block] = []
+      for index in run.indices.reversed() {
+        let from = index > run.startIndex ? otherLines(of: run[index - 1]).upperBound + 1 : lower
+        var block = placed(
+          self.block(run[index], in: lower...upper), from: from,
+          to: aligned.last.map { $0.position - 1 } ?? upper)
+        for offset in aligned.indices.reversed() {
+          let last = aligned[offset]
+          guard last.foremost <= block.latest else { break }
+          guard let joined = block.joined(through: last) else { continue }
+          let whole = placed(
+            joined, from: from, to: offset > 0 ? aligned[offset - 1].position - 1 : upper)
+          // つなぐと内側の境は無くなるので、残る外側の境だけを比べる。悪くなるなら、別々の塊か、塊の一部しか加えて
+          // いないかなので、つながずにその先の区間も見る。
+          let apart = block.lines.lowerBound..<last.lines.upperBound
+          guard boundaries.score(of: whole.lines) <= boundaries.score(of: apart) else { continue }
+          aligned.removeSubrange(offset...)
+          block = whole
+        }
+        block.foremost = min(block.earliest, aligned.last?.foremost ?? block.earliest)
+        aligned.append(block)
+      }
+      return aligned.map { block in
+        let position = block.position..<block.position
+        return isAddition
+          ? LineHunk(old: position, new: block.lines) : LineHunk(old: block.lines, new: position)
+      }
     }
 
-    /// `hunk` と次の `next` がどちらも追加だけ（削除だけ）で、差分として等しいままずらして接するなら、1 つにつないだもの。
-    func joined(_ hunk: LineHunk, _ next: LineHunk) -> LineHunk? {
-      let (oldCount, newCount) = (hunk.oldCount + next.oldCount, hunk.newCount + next.newCount)
-      guard oldCount == 0 || newCount == 0 else { return nil }
-      let (range, nextRange) = (hunk[keyPath: lines], next[keyPath: lines])
-      let last = equivalentStarts(
-        of: range, from: range.lowerBound, to: nextRange.lowerBound
-      ).upperBound
-      let nextFirst = equivalentStarts(
-        of: nextRange, from: range.upperBound, to: nextRange.upperBound
-      ).lowerBound
-      guard last + range.count >= nextFirst else { return nil }
-      let shifted = hunk.shifted(by: last - range.lowerBound)
-      return LineHunk(
-        oldStart: shifted.oldStart, oldCount: oldCount, newStart: shifted.newStart,
-        newCount: newCount)
+    private func otherLines(of hunk: LineHunk) -> Range<Int> {
+      isAddition ? hunk.oldLines : hunk.newLines
     }
 
-    /// 区間の始まりと終わりの境の悪さ（→ `BlockBoundaries.score(of:)`）。
-    func score(of hunk: LineHunk) -> (depth: Int, seam: Int) {
-      boundaries.score(of: hunk[keyPath: lines])
+    /// `hunk` と、`bounds` の中でずらせる範囲。
+    private func block(_ hunk: LineHunk, in bounds: ClosedRange<Int>) -> Block {
+      let lines = isAddition ? hunk.newLines : hunk.oldLines
+      let position = otherLines(of: hunk).lowerBound
+      let (before, after) = (lines.lowerBound - position, lines.upperBound - position)
+      var earliest = position
+      while earliest > bounds.lowerBound, other[earliest - 1] == text[earliest - 1 + after] {
+        earliest -= 1
+      }
+      var latest = position
+      while latest < bounds.upperBound, other[latest] == text[latest + before] { latest += 1 }
+      return Block(
+        position: position, before: before, after: after, earliest: earliest, latest: latest,
+        foremost: earliest)
     }
 
-    /// 行 `range` の追加・削除と差分として等しい区間の、始まりの行の範囲（区間は `lower` 行目から `upper` 行目の手前
-    /// までに収める）。
-    private func equivalentStarts(
-      of range: Range<Int>, from lower: Int, to upper: Int
-    ) -> ClosedRange<Int> {
-      let length = range.count
-      var first = range.lowerBound
-      while first > lower, text[first - 1] == text[first - 1 + length] { first -= 1 }
-      var last = range.lowerBound
-      while last + length < upper, text[last] == text[last + length] { last += 1 }
-      return first...last
+    /// `block` を、`from` から `to` までの位置のうち、最も良い切れ目へずらしたもの。
+    private func placed(_ block: Block, from: Int, to: Int) -> Block {
+      let positions = max(block.earliest, from)...min(block.latest, to)
+      let start = boundaries.bestStart(
+        of: (positions.lowerBound + block.before)...(positions.upperBound + block.before),
+        length: block.lines.count)
+      var placed = block
+      placed.position = start - block.before
+      return placed
     }
   }
 
@@ -152,14 +192,5 @@ extension LineDiff {
       }
       return nil
     }
-  }
-}
-
-extension LineHunk {
-  /// 両側を `lines` 行ずらしたもの。
-  fileprivate func shifted(by lines: Int) -> LineHunk {
-    LineHunk(
-      oldStart: oldStart + lines, oldCount: oldCount, newStart: newStart + lines,
-      newCount: newCount)
   }
 }
