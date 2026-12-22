@@ -127,12 +127,12 @@ extension WindowControllerHarnessAdapterTests {
         name: "書き換え後", sends: false,
         change: { _, stream, seq in stream.stash.update(seq: seq, text: "!say edited") }),
       Case(
-        name: "取り除いて同じ番号を取り直した後", sends: false,
+        name: "取り除いて同じ文を加えた後", sends: false,
         change: { _, stream, seq in
           for item in stream.stash.items where item.seq >= seq {
-            stream.removeStashItem(seq: item.seq)
+            stream.stash.remove(seq: item.seq)
           }
-          XCTAssertEqual(stream.stash.add("!say original")?.seq, seq, "前提: 番号の再利用")
+          stream.stash.add("!say original")
           XCTAssertFalse(stream.canRetryFreshInput, "対象が消えたら再試行を押せない")
         }),
     ]

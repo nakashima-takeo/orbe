@@ -28,7 +28,7 @@ extension HarnessStreamStateAndMappingTests {
       let actions = HarnessStreamActions(
         onRetryConnect: { retryCount += 1 },
         onOpenAdapterSettings: { openedKinds.append($0) })
-      let composer = HarnessComposerModel()
+      let stream = HarnessStreamModel.preview(screenMode: .stream(banner: nil))
 
       let freshView = HarnessStreamBannerView(
         banner: HarnessStreamBanner(
@@ -36,7 +36,7 @@ extension HarnessStreamStateAndMappingTests {
           primaryAction: .configureAdapter(setupError.focusKind),
           secondaryActions: [.retryFreshSubmit], dismissAction: .returnToDraft),
         actions: actions,
-        canRetryFreshSubmit: { composer.hasSubmittableText },
+        canRetryFreshSubmit: { stream.canRetryFreshInput },
         onRetryFreshSubmit: { freshRetryCount += 1 },
         onDismiss: { dismissed.append($0) }
       ).environment(\.localization, l10n)
@@ -46,8 +46,8 @@ extension HarnessStreamStateAndMappingTests {
         freshTexts.contains(setupError.localizedMessage(lang)), "\(lang): 診断文言が表示言語で描画される")
       _ = try XCTUnwrap(findButton(titled: retryTitle, in: accessibilityNodes(in: freshWin)))
         .performPress()
-      XCTAssertEqual(freshRetryCount, 0, "\(lang): やり直す対象が無ければ再試行を押せない")
-      composer.replaceDraftProgrammatically("first-task", discardUndo: true)
+      XCTAssertEqual(freshRetryCount, 0, "\(lang): 入力欄が空なら再試行を押せない")
+      stream.composer.replaceDraftProgrammatically("first-task", discardUndo: true)
       let freshNodes = try accessibilityNodes(in: freshWin)
       XCTAssertTrue(
         try XCTUnwrap(findButton(titled: configureTitle, in: freshNodes)).performPress())

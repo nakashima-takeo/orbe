@@ -21,6 +21,35 @@ extension DesignFlowSnapshotTests {
     }
   }
 
+  /// 既定の大きさ（800×500）のウィンドウから上端のバーを除いた高さのドラフトで、追加欄に長い文を書いたとき。
+  func testHarnessStashLongAdditionFlow() throws {
+    for dark in [true, false] {
+      let driver = HarnessStashFlowDriver()
+      let stream = DesignSceneFixtures.harnessDraftModel(
+        stashItems: DesignSceneFixtures.harnessSampleStashItems, actions: driver.actions)
+      driver.stream = stream
+      try runInteractiveHarnessFlow(
+        InteractiveFlowTarget(
+          name: "harness_stash_long_addition_flow", model: stream, focus: .composer,
+          size: NSSize(width: 800, height: 500 - Chrome.barHeight), dark: dark),
+        root: HarnessStashFlowStage(stream: stream, driver: driver),
+        steps: [
+          InteractiveFlowStep(
+            label: "opened", action: { stream.handleStashKey() },
+            ready: { driver.anchor?.isShown ?? false }),
+          InteractiveFlowStep(
+            label: "adding", action: { driver.popover?.beginEditing(.add) },
+            ready: { driver.popover?.editorTextView?.window != nil }),
+          InteractiveFlowStep(
+            label: "long_text",
+            action: {
+              driver.popover?.editedText = (1...14).map { "\($0). 確認する観点を 1 行で書く。" }
+                .joined(separator: "\n")
+            }),
+        ])
+    }
+  }
+
   private func harnessStashFlowSteps(
     stream: HarnessStreamModel, driver: HarnessStashFlowDriver
   ) -> [InteractiveFlowStep] {

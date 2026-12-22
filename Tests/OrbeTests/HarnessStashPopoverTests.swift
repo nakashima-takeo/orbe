@@ -157,6 +157,40 @@ final class HarnessStashPopoverTests: PaletteCardWindowTestCase {
     XCTAssertEqual(sent, ["a"], "一覧の Enter は選択中の項目を送る")
   }
 
+  /// `⌘↵` は CapsLock が入っていても、編集欄の文を保存して送る。
+  func testCommandReturnSubmitsEditingWithCapsLockOn() {
+    var sent: [String] = []
+    let popover = makePopover(["一"], onSend: { sent.append($0) })
+    let window = host(
+      NSHostingView(
+        rootView: HarnessStashPopoverCard(model: popover, maxHeight: 480)
+          .frame(width: 452)
+          .environment(\.localization, LocalizationStore(language: .ja))),
+      size: NSSize(width: 480, height: 500))
+    popover.beginEditing(.item(seq: 1))
+    flush(window)
+    pumpMain(until: { window.firstResponder is MessageTextView }, "編集欄にフォーカスが入る")
+    popover.editedText = "一の改稿"
+    flush(window)
+
+    send(36, "\r", [.command, .capsLock], to: window)
+    XCTAssertEqual(sent, ["一の改稿"])
+  }
+
+  /// 追加欄に長い文を書いても、器に許す最大の高さを超えない（ボタンが器の外へ出ない）。
+  func testCardStaysWithinMaxHeightWhileAddingLongText() {
+    let limit = Theme.Layout.harnessPopoverStashMinHeight
+    let popover = makePopover(["二", "一"])
+    popover.beginEditing(.add)
+    popover.editedText = Array(repeating: "行", count: 30).joined(separator: "\n")
+    let hosting = NSHostingView(
+      rootView: HarnessStashPopoverCard(model: popover, maxHeight: limit)
+        .frame(width: 452)
+        .environment(\.localization, LocalizationStore(language: .ja)))
+    _ = host(hosting, size: NSSize(width: 480, height: 500))
+    pumpMain(until: { abs(hosting.fittingSize.height - limit) < 1 }, "最大の高さで止まる")
+  }
+
   /// 変換中の字は、クリックで保存・追加したり閉じたりしても確定して残る。
   func testCommitConfirmsMarkedText() throws {
     let popover = makePopover(["一"])
