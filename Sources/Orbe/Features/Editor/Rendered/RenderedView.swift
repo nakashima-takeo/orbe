@@ -150,19 +150,17 @@ final class RenderedView: NSView {
   }
 
   /// 描画の子プロセスが終わったか、殻のページが働かない。面の中身を捨て、次に借りられたときに作り直す。見えている借り手には
-  /// 失敗を知らせる——同じ文書を自動で開き直すと、落ちることを繰り返す。
+  /// 失敗を知らせる——同じ文書を自動で開き直すと、落ちることを繰り返す。知らせるのは捨てる前——先に捨てると、面の持つ焦点が窓へ
+  /// 落ち、替わりの見せ方へ移らない。
   private func discard() {
-    let wasVisible = isVisible
-    let client = client
-    self.client = nil
+    isLoaded = false
+    if isVisible { client?.viewDidFail() }
+    client?.release()
     number += 1
     web?.removeFromSuperview()
     web = nil
     loading = nil
-    isLoaded = false
     finishLoading(.failure(URLError(.cancelled)))
-    client?.release()
-    if wasVisible { client?.viewDidFail() }
   }
 
   /// 描く側からの知らせ `message`。前の回の知らせは捨てる。
