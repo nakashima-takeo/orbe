@@ -5,18 +5,17 @@ import SwiftUI
 /// 本バーは needle 入力・件数表示・次/前ジャンプのトリガを呼ぶ側へ渡すだけ。状態の型（`SearchBarModel`）は、エディターの
 /// ファイル内検索の欄と共有する。
 ///
-/// 中身は `NSHostingView<SearchField>`（純 SwiftUI）＋ `SearchBarModel`。入力欄は SwiftUI の
-/// `TextField`。次へ＝`onSubmit`（IME 確定の Enter では発火しない）、前へ＝Shift+Return を
-/// `onKeyPress` で限定捕捉、閉じる＝Esc。focus は `@FocusState`＋model のトークン。
+/// 中身は `SearchField`（純 SwiftUI）＋ `SearchBarModel`。入力欄は SwiftUI の `TextField`。次へ＝`onSubmit`（IME 確定の
+/// Enter では発火しない）、前へ＝Shift+Return を `onKeyPress` で限定捕捉、閉じる＝Esc。focus は `@FocusState`＋model の
+/// トークン。
 /// 公開 API は AppKit のまま維持し、配線（`SurfaceView+Search`）は不変。
-final class SearchBar: NSView {
+final class SearchBar: SurfaceFrontView<SearchField> {
   /// 検索バー本体の固定幅（入力欄固定幅＋左右パディング）。
   static let barWidth: CGFloat = SearchField.fieldWidth + Theme.Space.step * 2
   /// 端末右端からの余白。
   static let trailingInset: CGFloat = Theme.Space.bar
 
   private let model = SearchBarModel()
-  private let host: NSHostingView<SearchField>
 
   var onNeedleChange: ((String) -> Void)? {
     didSet { model.onNeedleChange = onNeedleChange }
@@ -28,23 +27,10 @@ final class SearchBar: NSView {
   /// 背景透過・現在言語ホルダー（WindowController 所有）を root へ渡す。透過時は端末上でも veil 濃度を揃え、
   /// 現在言語はプレースホルダ・件数表示を選択言語で描き設定切替に一斉追従させる（別 NSHostingView root ゆえ明示注入）。
   init(translucency: ChromeTranslucency, localization: LocalizationStore) {
-    host = NSHostingView(
+    super.init(
       rootView: SearchField(model: model, translucency: translucency, localization: localization))
-    super.init(frame: .zero)
+    // 親（SurfaceView）は top/trailing しか張らない。サイズは中身（SwiftUI）から導く。
     translatesAutoresizingMaskIntoConstraints = false
-
-    // SwiftUI 背景の alpha を端末面まで通す（透過時に素通し半透明が端末へ抜けるよう不透明ラスタを止める）。
-    host.wantsLayer = true
-    host.layer?.isOpaque = false
-    host.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(host)
-    // 親（SurfaceView）は top/trailing しか張らない。サイズは host の中身（SwiftUI）から導く。
-    NSLayoutConstraint.activate([
-      host.leadingAnchor.constraint(equalTo: leadingAnchor),
-      host.trailingAnchor.constraint(equalTo: trailingAnchor),
-      host.topAnchor.constraint(equalTo: topAnchor),
-      host.bottomAnchor.constraint(equalTo: bottomAnchor),
-    ])
   }
   required init?(coder: NSCoder) { fatalError("not supported") }
 
