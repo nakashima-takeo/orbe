@@ -69,7 +69,7 @@ extension RootFilesTests {
   }
 
   /// git 管理外の根はディスクを走査し、既定の除外だけが効く（`.gitignore` は効かない）。中で `.git` を持つフォルダには git の
-  /// 決まりを当て、git が失敗する（壊れた `.git`）フォルダは走査する。
+  /// 決まりを当て、git が失敗する（壊れた `.git`）フォルダは走査する。先頭に BOM の付いた名前は、BOM を付けたまま出る。
   func testUnmanagedRootListsEverythingButDefaultExcludes() throws {
     let plain = TestScratch.caseDir.appendingPathComponent(
       "orbe-plain-\(UUID().uuidString)", isDirectory: true)
@@ -78,6 +78,7 @@ extension RootFilesTests {
       (".gitignore", "*.log\n"), ("x.log", "l\n"), ("docs/readme.md", "r\n"),
       ("node_modules/m.js", "m\n"), (".DS_Store", "d\n"), ("inner/.gitignore", "gen/\n"),
       ("inner/src.c", "c\n"), ("inner/gen/g.txt", "g\n"), ("broken/f.txt", "f\n"),
+      ("\u{FEFF}bom/\u{FEFF}note.md", "n\n"),
     ] {
       try repo.write(path, text, in: root)
     }
@@ -91,7 +92,7 @@ extension RootFilesTests {
       paths.sorted(),
       [
         ".gitignore", "broken/f.txt", "docs/readme.md", "inner/.gitignore", "inner/src.c",
-        "x.log",
+        "x.log", "\u{FEFF}bom/\u{FEFF}note.md",
       ])
     XCTAssertFalse(paths.contains("broken/.git"), "絞り込まないツリーと同じく `.git` は出ない")
   }

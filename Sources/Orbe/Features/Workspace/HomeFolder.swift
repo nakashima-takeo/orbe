@@ -44,7 +44,7 @@ enum HomeFolder {
       try HomeTemplate.rules(language, home: url.path).write(
         to: rules, atomically: true, encoding: .utf8)
     } catch {
-      NSLog("[home] rules not written: \(error)")
+      NSLog("%@", "[home] rules not written: \(error)")
     }
   }
 
@@ -66,7 +66,7 @@ enum HomeFolder {
       guard !fm.fileExists(atPath: url.path) else { return }
       try fm.moveItem(at: staged, to: url)
     } catch {
-      NSLog("[home] prepare failed: \(error)")
+      NSLog("%@", "[home] prepare failed: \(error)")
     }
   }
 }

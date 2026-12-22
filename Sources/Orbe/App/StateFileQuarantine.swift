@@ -46,13 +46,13 @@ struct StateFileQuarantine {
     let dest = dir.appendingPathComponent(prefix + stamp.string(from: Date()) + suffix)
     do {
       try fm.moveItem(at: url, to: dest)
-      NSLog("[state] quarantined unreadable \(url.lastPathComponent) to \(dest.path)")
+      NSLog("%@", "[state] quarantined unreadable \(url.lastPathComponent) to \(dest.path)")
     } catch {
       // 原本が実際に残っているときだけガードを立てる。原本ごと消えていたら守る対象が無く、
       // ここで立てるとそのセッションの内容が無言で一切保存されなくなる。
       guard fm.fileExists(atPath: url.path) else { return }
       unsalvagedOriginal = url
-      NSLog("[state] quarantine failed, save disabled: \(url.path)")
+      NSLog("%@", "[state] quarantine failed, save disabled: \(url.path)")
     }
   }
 }
