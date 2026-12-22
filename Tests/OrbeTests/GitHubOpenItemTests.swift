@@ -38,6 +38,25 @@ final class GitHubOpenItemTests: OrbeTestCase {
       GitHubBranchRef(repo: GitHubRepoName(nameWithOwner: "alice/r"), branch: "fix/x"))
   }
 
+  /// CI の結果は、GitHub の集約の状態を成功・失敗・実行中に分類して読む。チェックの無い PR は結果を持たず、一覧に残る。
+  func testPullRequestNodeReadsTheCheckRollup() throws {
+    let checks = { (rollup: String) in
+      try self.decode(
+        #"""
+        {"__typename":"PullRequest","number":1,"title":"t","updatedAt":"2026-10-04T12:00:00Z",
+         "headRefName":"b","baseRefName":"main","additions":0,"deletions":0,
+         "commits":{"nodes":[{"commit":{"statusCheckRollup":\#(rollup)}}]}}
+        """#
+      ).pullRequest?.checks
+    }
+
+    XCTAssertEqual(try checks(#"{"state":"SUCCESS"}"#), .success)
+    XCTAssertEqual(try checks(#"{"state":"ERROR"}"#), .failure, "コミットステータスのエラー")
+    XCTAssertEqual(try checks(#"{"state":"PENDING"}"#), .pending)
+    XCTAssertEqual(try checks(#"{"state":"EXPECTED"}"#), .pending, "まだ報告の無い必須のチェック")
+    XCTAssertNil(try checks("null"))
+  }
+
   /// head のリポジトリが消えた PR も一覧に入る。head のブランチ名は残り、照合に使う head は無い。
   func testPullRequestWhoseHeadRepositoryIsGoneKeepsItsBranchName() throws {
     let item = try decode(
