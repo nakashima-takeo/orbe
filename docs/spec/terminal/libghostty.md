@@ -21,7 +21,7 @@ ghostty のターミナル描画ライブラリ。MIT ライセンスで、Orbe 
 - cwd はシェルが OSC 7 で報告した値（`terminal.getPwd()`）に依存する。
 - **タブの環境は、host プロセスの環境を土台に決まった順で組み立てる。** 典拠は pin した ghostty の `src/termio/Exec.zig`・`src/termio/shell_integration.zig`。
   1. 実行体のディレクトリを `GHOSTTY_BIN_DIR` に入れ、PATH の末尾にも足す。
-  2. 有効なシェル統合の機能（config `shell-integration-features`）を `GHOSTTY_SHELL_FEATURES` に入れる。有効な機能が 1 つも無ければ設定しないので、host プロセスの環境に値があれば、それがそのままタブへ渡る。
+  2. 有効なシェル統合の機能（config `shell-integration-features`）を `GHOSTTY_SHELL_FEATURES` に入れる。有効な機能が 1 つも無ければ設定しないので、host プロセスの環境に値があれば、それがそのままタブへ渡る。同梱の nushell 統合は、この変数が無いと `ssh` と `sudo` をエラーにする（空なら動く）。
   3. host が surface に渡した環境変数で上書きする。host が PATH を渡せば、1 で足した分は残らない。
   4. シェルが起動し、`GHOSTTY_SHELL_FEATURES` に `path` があれば、シェル統合のスクリプトが `GHOSTTY_BIN_DIR` を PATH の末尾に足す。3 より後なので、host が PATH を渡しても防げない。
 
