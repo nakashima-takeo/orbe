@@ -58,6 +58,8 @@ enum CleanChip: Equatable, Identifiable {
   case agentWorking
   case agentWaiting
   case tabOpen
+  /// エディターに未保存の変更がある。
+  case unsavedDocument
   case locked
   case mainWorktree
 
@@ -79,6 +81,7 @@ enum CleanChip: Equatable, Identifiable {
     case .agentWorking: return "agentWorking"
     case .agentWaiting: return "agentWaiting"
     case .tabOpen: return "tabOpen"
+    case .unsavedDocument: return "unsavedDocument"
     case .locked: return "locked"
     case .mainWorktree: return "mainWorktree"
     }
@@ -88,7 +91,7 @@ enum CleanChip: Equatable, Identifiable {
     switch self {
     case .mergedPR, .mergedInto, .onRemote: return .safe
     case .uncommitted, .untracked, .inProgress, .remoteAhead, .unpushed, .openPR, .ownCommits,
-      .locked, .agentWaiting, .unverified:
+      .locked, .agentWaiting, .unsavedDocument, .unverified:
       return .loss
     case .prunable, .gone, .tabOpen, .mainWorktree:
       return .neutral
@@ -113,7 +116,7 @@ enum CleanChip: Equatable, Identifiable {
   /// 使用状況は「ピルを増やす」のではなく群の移動そのものが表す。
   var isPill: Bool {
     switch self {
-    case .agentWorking, .agentWaiting, .tabOpen, .mainWorktree:
+    case .agentWorking, .agentWaiting, .tabOpen, .unsavedDocument, .mainWorktree:
       return false
     default:
       return true
@@ -159,12 +162,26 @@ struct CleanRow: Identifiable, Equatable {
   let deletesBranchImplicitly: Bool
 }
 
-/// 掃除の画面（clean）が読むタブの占有（`WorktreeTabSnapshot.occupancy` の射影）。
-struct TabOccupancy: Equatable {
-  /// タブの実効 cwd。
-  let cwd: String
-  /// agent の状態（`working` / `waiting` / `done` / `idle`）。素のシェルなら nil。
-  let agentState: String?
+/// worktree の占有 1 つ。そのディレクトリを消すと巻き込まれるもの。
+enum WorktreeOccupancy: Equatable {
+  /// タブ。`cwd` は実効 cwd、`agentState` は agent の状態（`working` / `waiting` / `done` / `idle`。素のシェルなら nil）。
+  case tab(cwd: String, agentState: String?)
+  /// エディターの未保存の文書。編集はディスクに無く、`git status` に出ない。
+  case unsavedDocument(path: String)
+
+  var path: String {
+    switch self {
+    case .tab(let cwd, _): return cwd
+    case .unsavedDocument(let path): return path
+    }
+  }
+
+  var agentState: String? {
+    switch self {
+    case .tab(_, let agentState): return agentState
+    case .unsavedDocument: return nil
+    }
+  }
 }
 
 /// 紐づく closed PR（掃除の推定と caution の理由に使う）。
@@ -198,7 +215,7 @@ enum CleanOpenPR: Equatable {
   case open(Int)
 }
 
-/// 分類の入力 1 件。git / gh / タブ走査から採った事実と、その事実がまだ動いているか
+/// 分類の入力 1 件。git / gh / worktree の使われ方から採った事実と、その事実がまだ動いているか
 /// （`isProbing` / `openPR` の未着地）だけを持ち、subprocess には依存しない。
 struct WorktreeCleanFacts: Equatable {
   let path: String
@@ -224,8 +241,8 @@ struct WorktreeCleanFacts: Equatable {
   let containment: GitBranchContainment?
   /// 停止している git 操作。
   let operation: GitWorktreeOperationState
-  /// このパスを開いているタブ（複数あれば状態を 1 つに畳んだもの）。
-  let occupancy: TabOccupancy?
+  /// このパスの中にある占有（複数あれば代表の 1 つ）。
+  let occupancy: WorktreeOccupancy?
   /// この path の行の判断に要る実測（status・取り込み判定・停止中の操作）の着地をまだ待っている。
   let isProbing: Bool
 
@@ -238,7 +255,7 @@ struct WorktreeCleanFacts: Equatable {
     track: GitUpstreamTrack? = nil, closedPR: WorktreeCleanPR? = nil,
     openPR: CleanOpenPR = .pending,
     status: GitWorktreeStatusCounts? = nil, containment: GitBranchContainment? = nil,
-    operation: GitWorktreeOperationState = .unknown, occupancy: TabOccupancy? = nil,
+    operation: GitWorktreeOperationState = .unknown, occupancy: WorktreeOccupancy? = nil,
     isProbing: Bool = false
   ) {
     self.path = path

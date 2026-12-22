@@ -9,19 +9,20 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
 
   /// 本体は並びの外に置き、残りは段の順に、段の中はブランチの新しい順（detached は段の末尾）に並ぶ。実体の無い
   /// worktree は項目にならず、そのブランチは未 checkout の段にも出ない。同名のローカルがあるリモートは出さない。
+  /// 入れ子の worktree に居るタブは、内側の worktree にだけ付く。
   func testItemsAreOrderedByTierWithMainApart() {
     let input = WorktreeBranchListBuilder.Input(
       worktrees: [
         worktree("/repo", "main", isMain: true),
         worktree("/wt/a", "feat/a"),
-        worktree("/wt/busy", "feat/busy"),
+        worktree("/wt/a/busy", "feat/busy"),
         worktree("/wt/detached", nil),
         worktree("/wt/e", "feat/e"),
         worktree("/wt/gone", "feat/gone", isPrunable: true),
       ],
       localBranches: ["feat/e", "feat/busy", "feat/c", "feat/a", "main", "feat/gone"].map(branch),
       remoteBranches: ["origin/feat/c", "origin/feat/d"].map(branch),
-      tabs: [tab("/wt/busy/src")])
+      tabs: [tab("/wt/a/busy/src")])
 
     let list = WorktreeBranchListBuilder.build(input)
 
@@ -34,7 +35,7 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
       [
         .directory(path: "/wt/e"), .directory(path: "/wt/a"), .directory(path: "/wt/detached"),
         .localBranch(name: "feat/c"), .remoteBranch(name: "origin/feat/d", existingWorktree: nil),
-        .directory(path: "/wt/busy"),
+        .directory(path: "/wt/a/busy"),
       ])
   }
 

@@ -88,7 +88,7 @@ final class TabGroup {
     }
   }
 
-  /// 閉じれば失われる文書（未保存の列）。閉じる・終了の確認が読む。
+  /// 閉じれば失われる文書（未保存の列）。閉じる・終了の確認と、worktree の掃除の使用中の判定が読む。
   func unsavedDocuments() -> [EditorDocument] {
     MainActor.assumeIsolated { editor.documentsToDiscard() }
   }

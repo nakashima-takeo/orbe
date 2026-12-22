@@ -248,6 +248,8 @@ struct WorktreeCleanRunRow: View {
       switch failure.step {
       case .dirty: return l10n.string(.worktreeCleanFailedDirty)
       case .operationInProgress: return l10n.string(.worktreeCleanFailedOperation)
+      case .inUse(.tab): return l10n.string(.worktreeCleanFailedTabOpen)
+      case .inUse(.unsavedDocument): return l10n.string(.worktreeCleanFailedUnsavedDocument)
       case .worktree: return l10n.string(.worktreeCleanFailedWorktree)
       case .branch: return l10n.string(.worktreeCleanFailedBranch)
       }

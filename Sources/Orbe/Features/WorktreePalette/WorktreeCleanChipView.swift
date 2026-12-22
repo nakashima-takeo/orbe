@@ -48,6 +48,7 @@ struct WorktreeCleanChip: View {
     case .agentWorking: return l10n.string(.worktreeCleanAgentWorking)
     case .agentWaiting: return l10n.string(.worktreeCleanAgentWaiting)
     case .tabOpen: return l10n.string(.worktreeCleanTabOpen)
+    case .unsavedDocument: return l10n.string(.worktreeCleanUnsavedDocument)
     case .locked: return "locked"
     case .mainWorktree: return "main worktree"
     }

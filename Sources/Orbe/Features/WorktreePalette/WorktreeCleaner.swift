@@ -22,14 +22,17 @@ struct WorktreeCleaner {
   let repo: GitRepo
   /// 打ち切り（stderr が空になる）の文言を現在言語で出すためのストア。
   let localization: LocalizationStore
-  /// 実体が無い worktree のパス（削除直前の status 再確認を省く対象）。
+  /// 列挙した時点で実体が無かった worktree のパス。削除の直前にも無いものだけ、status と停止中の git 操作の
+  /// 再確認を省く。
   let prunablePaths: Set<String>
+  /// このパスの中にある、今の占有（呼ぶたびに読み直す）。
+  let occupancy: (String) -> WorktreeOccupancy?
 
   /// 1 件ずつ撃ち、**各件の頭で中断の札を見る**。撃った 1 件は完走させる（途中で殺すと管理ディレクトリが
   /// 半端に残る）ので、中断が止めるのはまだ撃っていない残りだけ。
   ///
-  /// 削除の直前に status と停止中の git 操作をもう一度確かめるのは、分類時の値が最大で数十秒前のもの
-  /// だから。**確かめる述語は `WorktreeCleanClassifier.passesSafety` の作業ツリー側と同じ 2 つ**——
+  /// 削除の直前に status・停止中の git 操作・占有をもう一度確かめるのは、分類時の値が取得した時点のもので、その後の
+  /// 変化を含まないから。**確かめる述語は `WorktreeCleanClassifier.passesSafety` が見る作業ツリー側の 2 つと占有**——
   /// 「初期チェックに入る条件」と「撃つ直前に確かめる条件」を食い違わせない
   /// （status が空でも rebase 途中の worktree は消さない）。
   /// ブランチ側は「確定した時点の先端であるときだけ消す」を `repo.deleteBranch` の `expectedOid`
@@ -56,12 +59,23 @@ struct WorktreeCleaner {
 
   /// 1 件を撃つ。関門 → `worktree remove` → ブランチ削除の順で、途中で落ちたらそこで結果を返す。
   private func delete(_ request: CleanDeleteRequest, finish: @escaping (CleanOutcome) -> Void) {
-    let pruned = prunablePaths.contains(request.path)
+    // 列挙の後に実体が戻ることがある（外付けディスクの再接続・同じパスへの作り直し）。git が実体なしと判定するのと同じ
+    // `.git` の有無で見る。
+    let pruned =
+      prunablePaths.contains(request.path)
+      && !FileManager.default.fileExists(
+        atPath: (request.path as NSString).appendingPathComponent(".git"))
     func fail(_ failureStep: CleanFailureStep, _ failure: GitWorktreeCleanFailure) {
       // 打ち切りでは stderr が空になりうる。サブラインが空欄で開かないよう文言を代わりに載せる。
       let log =
         failure.timedOut && failure.log.isEmpty ? localization.string(.gitTimedOut) : failure.log
       finish(.failed(CleanFailure(step: failureStep, log: log)))
+    }
+    /// 占有があれば、削除を実行せずに中止する。
+    func stopsForOccupancy() -> Bool {
+      guard let occupancy = occupancy(request.path) else { return false }
+      finish(.failed(CleanFailure(step: .inUse(occupancy), log: "")))
+      return true
     }
     let deleteBranch = {
       guard let branch = request.branch, request.deleteBranch else {
@@ -77,6 +91,8 @@ struct WorktreeCleaner {
       }
     }
     let remove = {
+      // status の結果を待つ間にもタブは開くので、占有は `worktree remove` と同じメインスレッドの処理の中で見る。
+      guard !stopsForOccupancy() else { return }
       repo.removeWorktree(path: request.path) { failure in
         if let failure {
           fail(.worktree, failure)
@@ -95,6 +111,8 @@ struct WorktreeCleaner {
       remove()
       return
     }
+    // status の実行中に保存された変更は、status にも後の占有の確認にも出ないので、status の前にも占有を見る。
+    guard !stopsForOccupancy() else { return }
     // 関門で止めた行は git を撃っていないので生ログを持たない（行の理由だけが残る）。
     repo.worktreeIsClean(at: request.path) { isClean in
       guard isClean else {
