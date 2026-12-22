@@ -26,4 +26,4 @@ updated: 2026-12-22
 - **バンドルを持たない実行体（`orb`・`orbe-mcp`）は `Bundle.main.bundleIdentifier` が取れない**ため、state の置き場もチャネル identity から解決する。同一チャネルでビルドされた GUI と CLI は必ず同じ state / control.sock を解決する。
 - **state は bundle ID 由来で全分離**（[persistence](persistence.md)）。dev と release は workspaces・settings・control.sock・UserDefaults を共有せず、同時起動できる。Home のフォルダもチャネルごとに別の名前で、共有しない。
 - dev は Sparkle の更新確認に行かない（[update](update.md) の起動ゲート）。
-- **OS が bundle ID で分ける設定は、dev・release・隔離起動で別々。** 通知センターの許可（[automation](automation.md#通知センター)）はそれぞれ初回に 1 回問い、フォルダなどへのアクセスの許可と UserDefaults も分かれる。隔離起動は「Orbe Sandbox」の名前で動くので、検証が常用の Orbe の設定に触れない。隔離インスタンスどうしはこの設定を共有する。起動ごとに別の bundle ID にすると、OS の設定画面と設定ファイルに使い捨ての項目が増え続けるため。
+- **OS が bundle ID で分ける設定は、dev・release・隔離起動で別々。** 通知センターの許可（[automation](automation.md#通知センター)）・フォルダなどへのアクセスの許可・UserDefaults がこれに当たる。隔離起動は「Orbe Sandbox」の名前で動くので、検証が常用の Orbe の設定に触れない。state の隔離（`ORBE_STATE_DIR`）もコピーの Info.plist が持つので、終了して開き直しても、常用の state・Home・各 CLI へのプラグイン登録に触れない。隔離インスタンスどうしは UserDefaults を共有する。フォルダなどへのアクセスの許可は、OS がコピーの ad-hoc 署名とも照合するので、別のビルドの隔離インスタンスには引き継がれない。起動ごとに別の bundle ID にしないのは、OS の設定画面と設定ファイルに使い捨ての項目が増え続けるため。
