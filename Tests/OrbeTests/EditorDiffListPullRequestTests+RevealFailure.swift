@@ -9,7 +9,7 @@ import XCTest
 /// 表示不可区画や未用意区画への見せる頼みが失敗したときのキーの行き先の復帰と、なめらかな送り中の自動選定抑止。
 extension EditorDiffListPullRequestTests {
   /// 未用意区画への置けないスレッド reveal 失敗で、非同期の面確定後の `settlePlacing()` 経由で宛先面へ `keySurface`・
-  /// `keySection`・本文主が移り、`revealing` が解消される。
+  /// `keySection`・本文主が移り、`revealing` が解消される。見えていなかった宛先の区画の頭へ送る。
   func testUnpreparedSectionRevealFailureSettlesKeySurfaceViaSettlePlacing() throws {
     let hooks = try key("src/agent/StateHooks.swift")
     let readme = try key("README.md")
@@ -19,7 +19,8 @@ extension EditorDiffListPullRequestTests {
       until: {
         self.list.diff(of: hooks)?.content == .ready
           && self.list.diff(of: hooks)?.comments?.isSettled == true
-      }, "前提: 先頭側の StateHooks.swift が用意済み")
+          && !stack.visibleSections.contains(AnyHashable(readme))
+      }, "前提: 先頭側の StateHooks.swift が用意済みで、README.md は見えていない")
     let hooksSurface = try XCTUnwrap(list.diff(of: hooks)?.newSurface)
     stack.keySurface = hooksSurface
     XCTAssertEqual(list.keySection, hooks, "前提: 元区画 StateHooks.swift がキー行き先")
@@ -27,6 +28,8 @@ extension EditorDiffListPullRequestTests {
     // README.md を畳んで未用意（prepared[readme] == nil）にする。
     list.setCollapsed(true, of: readme)
     XCTAssertNil(list.diff(of: readme), "前提: README.md は未用意")
+    XCTAssertFalse(
+      stack.visibleSections.contains(AnyHashable(readme)), "前提: 畳んでも README.md は見えていない")
 
     list.reveal(.thread("T_gone", comment: "C_gone"), in: readme, motion: .editorSmooth)
     pumpMain(
@@ -41,6 +44,7 @@ extension EditorDiffListPullRequestTests {
     XCTAssertTrue(
       stack.keySurface === readmeSurface,
       "settlePlacing() 経由の失敗着地で keySurface が宛先区画の新しい側の面へ移る")
+    XCTAssertTrue(stack.visibleSections.contains(AnyHashable(readme)), "宛先区画の頭へ送る")
     XCTAssertEqual(list.keySection, readme)
     XCTAssertTrue(stack.isBodyPrimary)
     XCTAssertNil(list.revealing)

@@ -40,8 +40,9 @@ final class EditorPaneSurfaceTests: OrbeTestCase {
     }
   }
 
-  /// 面は 1 回の操作の編集を束で文書へ渡す。検索の一致は、その束（複数行の字下げ）とその undo を編集ごとに畳んで、
-  /// 取り直しを待たずに本文の一致の位置に付いていく。壊れると、字下げや ⌘Z の後に一致の地が本文とずれて見える。
+  /// 面は 1 回の操作の編集を束で文書へ渡す。検索の一致は、その束（複数行の字下げ）とその undo を編集ごとに反映して、
+  /// 再検索を待たずに本文の一致の位置に付いていき、ずれた一致は面へ渡し直される。壊れると、字下げや ⌘Z の後に一致の地が
+  /// 本文とずれて見える。
   func testSearchMatchesFollowTheBatchesOfTheSurface() throws {
     let tab = WorkspaceTab.alone(cwd: TestScratch.caseDir.path, editorSurfaces: surfaces)
     let window = hostEditor(tab, width: 900, height: 500)
@@ -58,11 +59,18 @@ final class EditorPaneSurfaceTests: OrbeTestCase {
     responder.selectAll(nil)
     responder.insertTab(nil)
     let text = { document.text.substring(NSRange(location: 0, length: document.text.length)) }
+    let surface = try engine(document)
+    let ground = {
+      surface.flush()
+      return surface.material.read().highlights[.findMatch]
+    }
     XCTAssertTrue(text().hasPrefix("    let value0"), "前提: 各行を字下げした")
     XCTAssertEqual(pane.search.matches, occurrences(of: "value", in: text()))
+    XCTAssertEqual(ground(), pane.search.matches, "字下げの後の一致の地")
     try XCTUnwrap(responder.undoManager).undo()
     XCTAssertEqual(text(), lines(30), "前提: 戻した")
     XCTAssertEqual(pane.search.matches, occurrences(of: "value", in: text()))
+    XCTAssertEqual(ground(), pane.search.matches, "戻した後の一致の地")
   }
 
   private func occurrences(of needle: String, in text: String) -> [NSRange] {

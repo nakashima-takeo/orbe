@@ -160,6 +160,16 @@ extension EditorDiffTests {
       until: { next.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "置けなくなったスレッドが残る")
     XCTAssertEqual(zone.notice, .detached)
     XCTAssertEqual(zone.composer.text, "返信の書きかけ")
+    remote.failure = .unreachable
+    zone.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
+    XCTAssertEqual(
+      remote.writes,
+      [
+        .reply(
+          GitHubReply(
+            thread: "T", body: "返信の書きかけ", delivery: .toPendingReview, resolve: false))
+      ], "行に付いていなくても返信は送る")
+    pumpMain(until: { zone.band != nil }, "前提: 返信が通らず、書きかけが残る")
 
     remote.threads = []
     try XCTUnwrap(diff.comments).state.reload()
@@ -167,7 +177,7 @@ extension EditorDiffTests {
     XCTAssertEqual(zone.composer.text, "返信の書きかけ")
     XCTAssertNotNil(next.rows.block(ofZone: ObjectIdentifier(zone)))
     zone.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
-    XCTAssertEqual(remote.writes, [], "消えたスレッドへは書かない")
+    XCTAssertEqual(remote.writes.count, 1, "消えたスレッドへは書かない")
   }
 
   /// PR に push があっても、diff が新しい先頭の版を見せるまでの間、置いていたスレッドは並びから外れない（返信の書きかけの
