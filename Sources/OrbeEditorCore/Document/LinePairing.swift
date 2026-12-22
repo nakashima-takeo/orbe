@@ -13,22 +13,28 @@ enum LinePairing {
   ) -> LinePairs {
     guard isWithinLimits(hunks, old: old, new: new) else { return LinePairs() }
     var result = LinePairs()
-    var table = TokenTable()
     var difference = SequenceDiff()
+    var similarity = LineSimilarity()
     for hunk in hunks where hunk.oldCount > 0 && hunk.newCount > 0 {
-      let oldTokens = hunk.oldLines.map { LineTokens(old[$0], &table) }
-      let newTokens = hunk.newLines.map { LineTokens(new[$0], &table) }
-      for match in matches(oldTokens, newTokens, &difference) {
+      let (oldLines, newLines) = (old[hunk.oldLines], new[hunk.newLines])
+      var table = TokenTable(for: [oldLines, newLines].joined())
+      let oldTokens = oldLines.map { LineTokens($0, &table) }
+      let newTokens = newLines.map { LineTokens($0, &table) }
+      for match in matches(oldTokens, newTokens, &difference, &similarity) {
         let (before, after) = (oldTokens[match.old], newTokens[match.new])
-        guard let runs = difference.runs(before.ids, after.ids),
-          isSimilar(common: before.visibleLength(of: runs), before, after)
+        guard
+          let runs = match.isSameExceptSpaces
+            ? runsAroundSpaces(before, after) : difference.runs(before.ids, after.ids)
         else { continue }
-        let pair = LinePair(
-          old: hunk.oldLines.lowerBound + match.old, new: hunk.newLines.lowerBound + match.new)
+        let changes = CharacterDiff(runs, old: before, new: after)
+        guard
+          LineSimilarity.isSimilar(
+            common: changes.commonLength, total: before.visibleLength + after.visibleLength)
+        else { continue }
         result.append(
-          pair,
-          CharacterDiff.changes(
-            runs, old: before, new: after, oldLine: old[pair.old], newLine: new[pair.new]))
+          LinePair(
+            old: hunk.oldLines.lowerBound + match.old, new: hunk.newLines.lowerBound + match.new),
+          changes.characterChanges())
       }
     }
     return result
@@ -47,17 +53,23 @@ enum LinePairing {
   }
 
   /// 対の候補（区間の中の行の添字）。
-  private typealias Match = (old: Int, new: Int)
+  private struct Match {
+    let old: Int
+    let new: Int
+    let isSameExceptSpaces: Bool
+  }
 
-  /// 空白を除けば同じ行を先に結び、その間ごとに、似ている行を結ぶ。
+  /// 空白を除けば同じ行を先に対にし、その間ごとに、似ている行を対にする。
   private static func matches(
-    _ old: [LineTokens], _ new: [LineTokens], _ difference: inout SequenceDiff
+    _ old: [LineTokens], _ new: [LineTokens], _ difference: inout SequenceDiff,
+    _ similarity: inout LineSimilarity
   ) -> [Match] {
     var result: [Match] = []
-    var next: Match = (0, 0)
-    let end: Match = (old.count, new.count)
+    var next = (old: 0, new: 0)
+    let end = Match(old: old.count, new: new.count, isSameExceptSpaces: false)
     for anchor in sameExceptSpaces(old, new, &difference) + [end] {
-      result += similarLines(old[next.old..<anchor.old], new[next.new..<anchor.new])
+      result += similarity.similarLines(old[next.old..<anchor.old], new[next.new..<anchor.new])
+        .map { Match(old: $0.old, new: $0.new, isSameExceptSpaces: false) }
       if anchor.old < end.old { result.append(anchor) }
       next = (anchor.old + 1, anchor.new + 1)
     }
@@ -85,144 +97,31 @@ enum LinePairing {
     let runs = difference.runs(
       oldLines.compactMap { oldNumbers[$0] }, newLines.compactMap { newNumbers[$0] })
     return (runs ?? []).flatMap { run in
-      (0..<run.count).map { (oldLines[run.old + $0], newLines[run.new + $0]) }
+      (0..<run.count).map {
+        Match(
+          old: oldLines[run.old + $0], new: newLines[run.new + $0], isSameExceptSpaces: true)
+      }
     }
   }
-}
 
-/// 似ている行の結び方。
-extension LinePairing {
-  /// 少ない側の 1 行と比べる、多い側の行の幅の片側（行数の比で対応する位置の行の前後にこの数ずつ）。
-  private static let reach = 25
-  /// 両側の行の数の積がこれ以下なら、全部の組を比べる。
-  private static let maximumWholeProduct = 2_500
-
-  /// 共通の字数 `common`（空白を除く）が、対にする基準——両側の字数の平均の 6 割——に届くか。
-  private static func isSimilar(common: Int, _ old: LineTokens, _ new: LineTokens) -> Bool {
-    2 * common * 10 >= 6 * (old.visibleLength + new.visibleLength)
-  }
-
-  /// 順序を保って、似ている度合いの合計が最大になる組。度合いは語の並びを問わずに測る（並びを保った度合いは、組が決まって
-  /// から `pairs` が確かめる）。幅は行の少ない側の行ごとに決めるので、変更を逆向きに見ても比べる組は変わらない。
-  private static func similarLines(
-    _ old: ArraySlice<LineTokens>, _ new: ArraySlice<LineTokens>
-  ) -> [Match] {
-    guard !old.isEmpty, !new.isEmpty else { return [] }
-    let (oldStart, newStart) = (old.startIndex, new.startIndex)
-    let oldBags = old.map(TokenBag.init)
-    let newBags = new.map(TokenBag.init)
-    if old.count > new.count {
-      return bestMatches(newBags, oldBags).map { (oldStart + $0.many, newStart + $0.few) }
+  /// 空白を除けば同じ 2 行の、一致する並び。空白でない語は順に 1 つずつ一致し、その間の空白は前後から揃える。
+  private static func runsAroundSpaces(_ old: LineTokens, _ new: LineTokens) -> [SequenceDiff.Run] {
+    let words = { (tokens: LineTokens) in
+      tokens.kinds.indices.filter { tokens.kinds[$0] != .space } + [tokens.count]
     }
-    return bestMatches(oldBags, newBags).map { (oldStart + $0.few, newStart + $0.many) }
-  }
-
-  /// 少ない側 `few` と多い側 `many` の組。`totals` は、少ない側の行以降と多い側の行以降で作れる合計の最大（行ごとに、比べる
-  /// 幅の分だけ持つ）。
-  private static func bestMatches(
-    _ few: [TokenBag], _ many: [TokenBag]
-  ) -> [(few: Int, many: Int)] {
-    let isWhole = few.count * many.count <= maximumWholeProduct
-    let windows = few.indices.map { row -> Range<Int> in
-      guard !isWhole else { return 0..<many.count }
-      let center = row * many.count / few.count
-      return max(0, center - reach)..<min(many.count, center + reach + 1)
+    var runs: [SequenceDiff.Run] = []
+    var next = (old: 0, new: 0)
+    for (oldWord, newWord) in zip(words(old), words(new)) {
+      let (oldSpaces, newSpaces) = (old.ids[next.old..<oldWord], new.ids[next.new..<newWord])
+      let shorter = min(oldSpaces.count, newSpaces.count)
+      let prefix = zip(oldSpaces, newSpaces).prefix { $0 == $1 }.count
+      let suffix = min(
+        shorter - prefix, zip(oldSpaces.reversed(), newSpaces.reversed()).prefix { $0 == $1 }.count)
+      runs.append(.init(old: next.old, new: next.new, count: prefix))
+      next = (min(oldWord + 1, old.count), min(newWord + 1, new.count))
+      runs.append(
+        .init(old: oldWord - suffix, new: newWord - suffix, count: next.old - oldWord + suffix))
     }
-    var starts = [0]
-    for window in windows { starts.append(starts[starts.count - 1] + window.count) }
-    var similarities = [Int32](repeating: 0, count: starts[few.count])
-    var totals = similarities
-    let total = { (totals: [Int32], row: Int, column: Int) -> Int32 in
-      guard row < windows.count, column < windows[row].upperBound else { return 0 }
-      return totals[starts[row] + max(0, column - windows[row].lowerBound)]
-    }
-    for row in few.indices.reversed() {
-      let window = windows[row]
-      for column in window.reversed() {
-        let index = starts[row] + column - window.lowerBound
-        let similarity = few[row].similarity(to: many[column])
-        var best = max(total(totals, row + 1, column), total(totals, row, column + 1))
-        if similarity > 0 { best = max(best, total(totals, row + 1, column + 1) + similarity) }
-        similarities[index] = similarity
-        totals[index] = best
-      }
-    }
-    var result: [(few: Int, many: Int)] = []
-    var (row, column) = (0, 0)
-    while row < few.count {
-      let window = windows[row]
-      column = max(column, window.lowerBound)
-      guard column < window.upperBound else {
-        row += 1
-        continue
-      }
-      let index = starts[row] + column - window.lowerBound
-      let similarity = similarities[index]
-      if similarity > 0, totals[index] == total(totals, row + 1, column + 1) + similarity {
-        result.append((row, column))
-        (row, column) = (row + 1, column + 1)
-      } else if total(totals, row + 1, column) == totals[index] {
-        row += 1
-      } else {
-        column += 1
-      }
-    }
-    return result
-  }
-
-  /// 1 行の語を番号順に並べ、同じ語をまとめたもの（空白は除く）。
-  private struct TokenBag {
-    private var entries: [(id: Int32, length: Int32)] = []
-    private let length: Int
-
-    init(_ tokens: LineTokens) {
-      length = tokens.visibleLength
-      let visible = (0..<tokens.count).filter { tokens.kinds[$0] != .space }
-      let sorted = visible.map { (tokens.ids[$0], Int32(tokens.length($0..<($0 + 1)))) }
-        .sorted { $0.0 < $1.0 }
-      for (id, length) in sorted {
-        if entries.last?.id == id {
-          entries[entries.count - 1].length += length
-        } else {
-          entries.append((id, length))
-        }
-      }
-    }
-
-    /// 似ている度合い（0…65,536。対にする基準に届かなければ 0）。空白だけの行どうしは基準ちょうどとみなし、字のある行の
-    /// 対を優先する。
-    func similarity(to other: TokenBag) -> Int32 {
-      let sum = length + other.length
-      let score = { (common: Int) in Int32(2 * common * 65_536 / sum) }
-      let isEnough = { (common: Int) in 2 * common * 10 >= 6 * sum }
-      guard sum > 0 else { return 65_536 * 6 / 10 }
-      // 長さの差だけで基準に届かない組は、語を比べない。
-      guard isEnough(min(length, other.length)) else { return 0 }
-      var common: Int32 = 0
-      var (index, otherIndex) = (0, 0)
-      while index < entries.count, otherIndex < other.entries.count {
-        let (entry, otherEntry) = (entries[index], other.entries[otherIndex])
-        if entry.id == otherEntry.id { common += min(entry.length, otherEntry.length) }
-        if entry.id <= otherEntry.id { index += 1 }
-        if otherEntry.id <= entry.id { otherIndex += 1 }
-      }
-      return isEnough(Int(common)) ? score(Int(common)) : 0
-    }
-  }
-}
-
-extension LineTokens {
-  /// 一致する並び `runs`（自分が古い側）の、空白を除いた字数。
-  fileprivate func visibleLength(of runs: [SequenceDiff.Run]) -> Int {
-    var length = visibleLength
-    var next = 0
-    let end = SequenceDiff.Run(old: count, new: 0, count: 0)
-    for run in runs + [end] {
-      for token in next..<run.old where kinds[token] != .space {
-        length -= self.length(token..<(token + 1))
-      }
-      next = run.old + run.count
-    }
-    return length
+    return runs
   }
 }

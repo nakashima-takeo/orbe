@@ -131,7 +131,7 @@ final class LineComparisonTests: XCTestCase {
   /// 打ち切りは字の数で決めるので、同じ本文ならいつでも同じ結果になる。
   func testRewritesBeyondTheLimitsKeepTheHunksWithoutMarks() {
     let word = String(repeating: "a", count: LinePairing.maximumUnits / 2 - 2)
-    let characters = (0..<1_000).map { UInt16(0x4E00 + $0) }
+    let characters = (0..<2 * SequenceDiff.maximumEdits).map { UInt16(0x4E00 + $0) }
     let rewritten = { (count: Int) -> String in
       var line = characters
       for k in 0..<count { line[k * 3] += 0x1000 }
