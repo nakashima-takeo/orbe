@@ -36,7 +36,7 @@ extension MessageTextView {
 
   override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
     if item.action == #selector(paste(_:)) || item.action == #selector(pasteAsPlainText(_:)) {
-      return isEditable && AppPasteboard.current.string(forType: .string)?.isEmpty == false
+      return isEditable && AppPasteboard.current.availableType(from: [.string]) != nil
     }
     return super.validateUserInterfaceItem(item)
   }
