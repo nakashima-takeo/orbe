@@ -1,7 +1,7 @@
 ---
 title: レイアウト
 description: window の SwiftUI ホスト構成・workspace / 連 / タブ / 面 / surface の構造・content の照合・一方向参照・フォーカス管理・ショートカット・オーバーレイ提示機構
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # レイアウト
@@ -83,4 +83,4 @@ workspace で作業を始める**基点**は、選んでいるタブの実効 cw
 
 ## GUI エディタ起動（Cmd+Shift+E）
 
-基点（選んでいるタブの cwd〔OSC 7 報告値、無ければ初期 cwd〕、選んでいるタブが無ければ workspace の root path）を GUI エディタでフォルダとして開く。エディタは `$VISUAL` → `$EDITOR`（GUI エディタのときのみ採用）→ PATH 検索（`code`/`cursor`/`windsurf`/`zed`/`subl` の先頭ヒット）で決定し、解決・起動は子プロセス PATH（[shell-path](../platform/shell-path.md)）で行う——GUI アプリの限定 PATH を回避するため。解決できたときだけプロセス内に覚える。未検出は `NSAlert`。同じ解決を OSC 8 リンク（→ [terminal/links](../terminal/links.md)）のテキストファイルにも使い、そこではフォルダの代わりにファイルパスを渡す。
+基点（選んでいるタブの cwd〔OSC 7 報告値、無ければ初期 cwd〕、選んでいるタブが無ければ workspace の root path）を GUI エディタでフォルダとして開く。エディタは `$VISUAL` → `$EDITOR`（GUI エディタのときのみ採用）→ PATH 検索（`code`/`cursor`/`windsurf`/`zed`/`subl` の先頭ヒット）で決定し、解決・起動は子プロセス PATH（[shell-path](../platform/shell-path.md)）で行う——GUI アプリの限定 PATH を回避するため。解決できたときだけプロセス内に覚える。未検出は `NSAlert`。同じ解決を端末のリンク（→ [terminal/links](../terminal/links.md)）のテキストファイルにも使い、そこではフォルダの代わりにファイルパスを渡す。
