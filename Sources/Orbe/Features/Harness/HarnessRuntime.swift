@@ -240,8 +240,8 @@ final class HarnessRuntime {
     )
   }
 
-  /// 会話 DB・設定 DB 双方の SQLite `EXCLUSIVE` ロック取得済み（`isAvailable`）を
-  /// 同一 `StateDir` 多重起動に対する fail-closed 排他条件として実行する。
+  /// 会話 DB・設定 DB の両方が使える（`isAvailable`）ときだけ実行する。使えないときは、state ディレクトリの専有
+  /// （`StateDirLock`）を持たない相手が DB を持ち、消す世代を使っていることがある。
   @discardableResult
   func pruneUnusedAdaptersOnLaunch() -> Task<Void, Never>? {
     guard !isTerminating, !didStartLaunchPrune,

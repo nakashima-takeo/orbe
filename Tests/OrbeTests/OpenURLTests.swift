@@ -5,41 +5,16 @@ import XCTest
 
 @testable import Orbe
 
-/// `OpenURL.resolve` の URL／ローカルパス解決規則と、`Ghostty.handleAction(GHOSTTY_ACTION_OPEN_URL)` が
-/// OSC 8 リンクを `UntrustedLink` 判定・`UntrustedLinkAlert` シート提示へ繋ぐ実配線を守る。
+/// `Ghostty.handleAction(GHOSTTY_ACTION_OPEN_URL)` が端末のリンクを `UntrustedLink` 判定・`UntrustedLinkAlert` シート提示へ
+/// 繋ぐ実配線を守る。
 ///
-/// 壊れると何が起きるか。プレーンなパスや `~` が開けない、または端末出力の不可視文字入り OSC 8 URL や
-/// 独自スキームが警告シートを出さずに素通りする。
-final class OpenURLResolverTests: OrbeTestCase {
-  func testSchemeURLPassesThrough() {
-    let https = OpenURL.resolve("https://example.com/a?b=1")
-    XCTAssertEqual(https.scheme, "https")
-    XCTAssertEqual(https.absoluteString, "https://example.com/a?b=1")
-    XCTAssertEqual(OpenURL.resolve("mailto:a@example.com").scheme, "mailto")
-  }
-
-  func testSchemelessAbsolutePathBecomesFileURL() {
-    let url = OpenURL.resolve("/etc/hosts")
-    XCTAssertTrue(url.isFileURL)
-    XCTAssertEqual(url.path, "/etc/hosts")
-  }
-
-  func testTildeExpandsToHome() {
-    let home = NSHomeDirectory()
-    let url = OpenURL.resolve("~/Documents/file.txt")
-    XCTAssertTrue(url.isFileURL)
-    XCTAssertEqual(url.path, "\(home)/Documents/file.txt")
-  }
-
-  func testBareHostWithoutSchemeIsFilePath() {
-    // scheme を持たない "example.com" はファイルパス扱い（誤ってスキーム化しない）。
-    XCTAssertTrue(OpenURL.resolve("example.com").isFileURL)
-  }
-
-  /// `Ghostty.handleAction(OPEN_URL, kind: .osc8)` が不可視文字入り HTTP URL でブロックシート、
-  /// 独自スキーム URL で確認シートを該当 `SurfaceView` のウィンドウへ提示する実配線を守る。
+/// 壊れると何が起きるか。端末出力の不可視文字入り URL・独自スキーム・アプリのパスが、警告シートを出さずに素通りする。画面に
+/// 見えているファイルのパスを `⌘クリック` しても開かない。逆に OSC 8 のリンクが、見えている文字列と別の HTML をブラウザで開く。
+final class OpenURLTests: OrbeTestCase {
+  /// OSC 8 リンクも画面の文字列から見つけたリンクも、判定を通し、開かない理由のシートか確認シートを該当
+  /// `SurfaceView` のウィンドウへ提示する。scheme の無いパスと `#…` 付きの HTML を受け付けるのは、画面の文字列から見つけたリンクだけ。
   @MainActor
-  func testHandleOpenURLOSC8PresentsBlockAndConfirmSheets() throws {
+  func testTerminalLinksPresentBlockAndConfirmSheetsByOrigin() throws {
     AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
     let dir = TestScratch.caseDir.appendingPathComponent("open-url-e2e", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -59,22 +34,31 @@ final class OpenURLResolverTests: OrbeTestCase {
     let surface = try XCTUnwrap(wc.activeTab?.surface)
     let surfacePtr = try XCTUnwrap(surface.surfacePtr)
 
-    // 1. 不可視文字（Bidi 制御文字）入り OSC 8 HTTP URL はブロックシートを提示する。
-    let spoofed = "http://example.com/\u{202E}evil"
-    XCTAssertTrue(
-      dispatchOpenURL(spoofed, kind: GHOSTTY_ACTION_OPEN_URL_KIND_OSC8, surface: surfacePtr))
-    pumpMain(until: { window.attachedSheet != nil }, timeout: 5, "不可視文字入り OSC 8 URL でブロックシートを提示する")
-    let blockSheet = try XCTUnwrap(window.attachedSheet)
-    let blockLabels = collectLabels(in: blockSheet.contentView)
-    XCTAssertTrue(blockLabels.contains(L10n.string(.linkBlockedTitle, .ja)))
-    XCTAssertTrue(blockLabels.contains(L10n.string(.linkBlockedUnsafeCharacters, .ja)))
-    window.endSheet(blockSheet, returnCode: .alertFirstButtonReturn)
-    XCTAssertNil(window.attachedSheet)
+    // 1. 開かないリンクは理由のシートを提示する。開く判定になるリンクは外部アプリを起動するので、由来ごとの読み方の
+    //    違いは、存在しないファイルに対して出る「開かない理由」で見る。
+    let osc8 = GHOSTTY_ACTION_OPEN_URL_KIND_OSC8
+    let detected = GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN
+    let blocked = { (raw: String, kind: ghostty_action_open_url_kind_e, reason: L10nKey) in
+      XCTAssertTrue(self.dispatchOpenURL(raw, kind: kind, surface: surfacePtr))
+      pumpMain(until: { window.attachedSheet != nil }, timeout: 5, "ブロックシートを提示する: \(raw)")
+      let sheet = try XCTUnwrap(window.attachedSheet)
+      let labels = self.collectLabels(in: sheet.contentView)
+      XCTAssertTrue(labels.contains(L10n.string(.linkBlockedTitle, .ja)), raw)
+      XCTAssertTrue(labels.contains(L10n.string(reason, .ja)), "\(raw): \(labels)")
+      window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+      XCTAssertNil(window.attachedSheet)
+    }
+    try blocked("http://example.com/\u{202E}evil", osc8, .linkBlockedUnsafeCharacters)
+    let absent = dir.appendingPathComponent("absent.html").path
+    for raw in [absent, "file://\(absent)#top"] {
+      try blocked(raw, detected, .linkBlockedInaccessibleFile)
+      try blocked(raw, osc8, .linkBlockedMalformed)
+    }
 
     // 2. 独自スキームの OSC 8 URL は端末用タイトルの確認シートを提示する（キャンセル応答で外部アプリは起動しない）。
     XCTAssertTrue(
       dispatchOpenURL(
-        "vscode://file/tmp/a", kind: GHOSTTY_ACTION_OPEN_URL_KIND_OSC8, surface: surfacePtr))
+        "vscode://file/tmp/a", kind: osc8, surface: surfacePtr))
     pumpMain(until: { window.attachedSheet != nil }, timeout: 5, "独自スキーム OSC 8 URL で確認シートを提示する")
     let confirmSheet = try XCTUnwrap(window.attachedSheet)
     let confirmLabels = collectLabels(in: confirmSheet.contentView)

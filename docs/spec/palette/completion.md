@@ -1,7 +1,7 @@
 ---
 title: コマンド補完
 description: zsh の zle フックが control.sock 経由で編集バッファを送り、JavaScriptCore 埋め込みの spec エンジンが候補を算出、カーソル位置のドロップダウンから $BUFFER を直接書き換える
-updated: 2026-11-21
+updated: 2026-12-22
 ---
 
 # コマンド補完
@@ -34,7 +34,7 @@ updated: 2026-11-21
 
 ## host 側 UI
 
-popup は端末ビューに載せた SwiftUI ホスト。**focusable な要素を持たず**端末が first responder のまま——popup 表示中も通常文字入力・IME がそのまま PTY に届く。位置は libghostty の IME point から毎 update 算出してカーソルに追従し、画面下端で溢れるならカーソル上に、右端で溢れるなら左へ寄せる。見た目は補完専用のガラスパネル popup で、背景透過設定に連動して薄まり、ブラー OFF では素通し半透明になる（[config](../platform/config.md)）。popup 表示中かつ IME 非変換中のときだけ ↑/↓（選択移動）・⌘↑/⌘↓（先頭/末尾候補へジャンプ）・Esc（消去）を chrome キーより先取りし、それ以外・popup 非表示時は素通しする（popup を閉じれば ⌘↑↓ は従来どおり端末スクロールバック先頭/末尾）。⌘⇧↑↓ は popup 表示中も横取りしない。
+popup は端末ビューに載せた SwiftUI ホスト。**focusable な要素を持たず**端末が first responder のまま——popup 表示中も通常文字入力・IME がそのまま PTY に届く。候補と詳細カードの上のクリックとスクロールは端末へ届かず（→ [terminal/core](../terminal/core.md#入力クリップボード)）、クリックしても端末は first responder のまま。位置は libghostty の IME point から毎 update 算出してカーソルに追従し、画面下端で溢れるならカーソル上に、右端で溢れるなら左へ寄せる。見た目は補完専用のガラスパネル popup で、背景透過設定に連動して薄まり、ブラー OFF では素通し半透明になる（[config](../platform/config.md)）。popup 表示中かつ IME 非変換中のときだけ ↑/↓（選択移動）・⌘↑/⌘↓（先頭/末尾候補へジャンプ）・Esc（消去）を chrome キーより先取りし、それ以外・popup 非表示時は素通しする（popup を閉じれば ⌘↑↓ は従来どおり端末スクロールバック先頭/末尾）。⌘⇧↑↓ は popup 表示中も横取りしない。
 
 ### レイアウト（素の候補リスト）
 

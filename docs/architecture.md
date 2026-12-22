@@ -1,7 +1,7 @@
 ---
 title: 全体構成
 description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
-updated: 2026-10-10
+updated: 2026-12-22
 ---
 
 # 全体構成
@@ -47,6 +47,7 @@ flowchart LR
 | `app-state.json` | アプリの内部簿記（PATH キャッシュ・UI 言語など） | 同上 |
 | `gui.conf` | 設定パレットが再生成する ghostty conf の最終層 | [platform/config](spec/platform/config.md) |
 | `control.sock` | 制御チャネルの Unix socket | [control/api](spec/control/api.md) |
+| `instance.lock` | state dir の専有（同時に使う GUI プロセスを 1 つに保つ） | [platform/persistence](spec/platform/persistence.md#state-ディレクトリの専有) |
 
 ## Sources/ モジュール構成
 

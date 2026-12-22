@@ -5,18 +5,16 @@ import SwiftUI
 /// 本バーは needle 入力・件数表示・次/前ジャンプのトリガを呼ぶ側へ渡すだけ。状態の型（`SearchBarModel`）は、エディターの
 /// ファイル内検索の欄と共有する。
 ///
-/// 中身は `NSHostingView<SearchField>`（純 SwiftUI）＋ `SearchBarModel`。入力欄は SwiftUI の
-/// `TextField`。次へ＝`onSubmit`（IME 確定の Enter では発火しない）、前へ＝Shift+Return を
-/// `onKeyPress` で限定捕捉、閉じる＝Esc。focus は `@FocusState`＋model のトークン。
-/// 公開 API は AppKit のまま維持し、配線（`SurfaceView+Search`）は不変。
-final class SearchBar: NSView {
+/// 中身は `SearchField`（純 SwiftUI）＋ `SearchBarModel`。入力欄は SwiftUI の `TextField`。次へ＝`onSubmit`（IME 確定の
+/// Enter では発火しない）、前へ＝Shift+Return を `onKeyPress` で限定捕捉、閉じる＝Esc。focus は `@FocusState`＋model の
+/// トークン。
+final class SearchBar: SurfaceFrontView<SearchField> {
   /// 検索バー本体の固定幅（入力欄固定幅＋左右パディング）。
   static let barWidth: CGFloat = SearchField.fieldWidth + Theme.Space.step * 2
   /// 端末右端からの余白。
   static let trailingInset: CGFloat = Theme.Space.bar
 
   private let model = SearchBarModel()
-  private let host: NSHostingView<SearchField>
 
   var onNeedleChange: ((String) -> Void)? {
     didSet { model.onNeedleChange = onNeedleChange }
@@ -28,23 +26,10 @@ final class SearchBar: NSView {
   /// 背景透過・現在言語ホルダー（WindowController 所有）を root へ渡す。透過時は端末上でも veil 濃度を揃え、
   /// 現在言語はプレースホルダ・件数表示を選択言語で描き設定切替に一斉追従させる（別 NSHostingView root ゆえ明示注入）。
   init(translucency: ChromeTranslucency, localization: LocalizationStore) {
-    host = NSHostingView(
+    super.init(
       rootView: SearchField(model: model, translucency: translucency, localization: localization))
-    super.init(frame: .zero)
+    // 親（SurfaceView）は top/trailing しか張らない。サイズは中身（SwiftUI）から導く。
     translatesAutoresizingMaskIntoConstraints = false
-
-    // SwiftUI 背景の alpha を端末面まで通す（透過時に素通し半透明が端末へ抜けるよう不透明ラスタを止める）。
-    host.wantsLayer = true
-    host.layer?.isOpaque = false
-    host.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(host)
-    // 親（SurfaceView）は top/trailing しか張らない。サイズは host の中身（SwiftUI）から導く。
-    NSLayoutConstraint.activate([
-      host.leadingAnchor.constraint(equalTo: leadingAnchor),
-      host.trailingAnchor.constraint(equalTo: trailingAnchor),
-      host.topAnchor.constraint(equalTo: topAnchor),
-      host.bottomAnchor.constraint(equalTo: bottomAnchor),
-    ])
   }
   required init?(coder: NSCoder) { fatalError("not supported") }
 
@@ -67,7 +52,7 @@ final class SearchBar: NSView {
   var focused = false {
     didSet { if focused != oldValue { onFocusChange?() } }
   }
-  /// ヒット総数（nil＝未検索で件数非表示・0＝一致なし・>0＝件数）。文言は View が現在言語で描く。
+  /// ヒット総数（nil＝検索していないか件数が未確定で、件数非表示・0＝一致なし・>0＝件数）。文言は View が現在言語で描く。
   var matchTotal: Int?
   /// 現在ヒット index（`selected/total` 表示に使う。nil なら総数のみ）。
   var matchSelected: Int?
@@ -89,27 +74,18 @@ final class SearchBar: NSView {
   /// focus かつ非空（＝入力中）のときだけ focus リングを出す（§5.5）。
   var typing: Bool { focused && !needle.isEmpty }
 
-  /// ヒット件数を更新する（selected/total は呼ぶ側が押す。端末は libghostty の通知由来で、負値は nil で渡る）。
-  /// `limited` は呼ぶ側が一致を上限で打ち切った（件数を「total+」と見せる）。検索語が空なら件数を出さず、total が無いか 0 なら
-  /// 一致なし。
+  /// ヒット件数を更新する（selected/total は呼ぶ側が渡す。端末は libghostty の通知由来で、負値は nil で渡る）。
+  /// `limited` は、呼ぶ側が一致を上限で打ち切ったことを表す（件数を「total+」と見せる）。検索語が空か、total が無い
+  /// （件数が未確定）なら件数を出さず、0 なら一致なし。
   func updateCount(selected: Int?, total: Int?, limited: Bool = false) {
-    matchLimited = false
-    if needle.isEmpty {
-      matchTotal = nil
-      matchSelected = nil
-      return
-    }
-    guard let total, total > 0 else {
-      matchTotal = 0
-      matchSelected = nil
-      return
-    }
+    let total = needle.isEmpty ? nil : total
+    let hasMatches = (total ?? 0) > 0
     matchTotal = total
-    matchSelected = selected
-    matchLimited = limited
+    matchSelected = hasMatches ? selected : nil
+    matchLimited = hasMatches && limited
   }
 
-  /// 件数の文（未検索は nil＝非表示）。一致なし＝文言、`selected` があれば `n/total`、無ければ `?/total` か件数。
+  /// 件数の文（総数が無ければ nil＝非表示）。一致なしならその旨の文言、`selected` があれば `n/total`、無ければ `?/total` か件数。
   func countText(_ localization: LocalizationStore) -> String? {
     guard let total = matchTotal else { return nil }
     if total == 0 { return localization.string(.searchNoMatch) }

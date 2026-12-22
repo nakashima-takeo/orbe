@@ -188,11 +188,11 @@ extension GitRepo {
       bodyBytes = bodyBytes.dropLast()
     }
     return CommitMetadata(
-      author: lossyUTF8(fields[0]),
+      author: GitRunner.lossyUTF8(fields[0]),
       authoredAt: String(bytes: fields[1], encoding: .utf8)
         .flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:)),
-      subject: lossyUTF8(fields[2]),
-      body: lossyUTF8(bodyBytes))
+      subject: GitRunner.lossyUTF8(fields[2]),
+      body: GitRunner.lossyUTF8(bodyBytes))
   }
 
   /// `diff-tree -r -z -M --raw --numstat` の出力を解析してファイル一覧へ結合する。
