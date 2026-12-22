@@ -319,7 +319,7 @@ extension OrbeCliProcessTests {
     let tab = try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
     let surface = tab.surface!
 
-    // シェルが rc を読み終える前に送ると tty の type-ahead に賭けることになる。プロンプトを待つ。
+    // シェルの起動が終わる前に送ると tty の type-ahead に賭けることになる。プロンプトを待つ。
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
         !(surface.controlReadText(scrollback: false) ?? "")

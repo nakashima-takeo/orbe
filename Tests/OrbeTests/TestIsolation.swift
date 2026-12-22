@@ -91,6 +91,9 @@ enum TestIsolation {
   /// Orbe の state dir（`control.sock` の置き場・子プロセスの `ORBE_STATE_DIR`）。`TestScratch.root` そのもの。
   private(set) nonisolated(unsafe) static var stateDir: URL!
 
+  /// 端末のタブが起動するシェル（`SHELL` の値）。利用者個人のシェルの設定を読まない。
+  private(set) nonisolated(unsafe) static var shell: URL!
+
   /// AF_UNIX の `sun_path` 上限は 104 バイト。`<stateDir>/control.sock` を足しても収まるよう、
   /// stateDir 自体をこの長さで抑える（超える環境では無言で制御 API が無効化するので落とす）。
   static let maxRootPathBytes = 90
@@ -111,7 +114,8 @@ enum TestIsolation {
     // 2. state dir（本番と同じ ORBE_STATE_DIR 経路）。永続ファイルは下の `beginCase` が caseDir へ
     //    張り直すので、この根の直下に出るのは `c<連番>` の caseDir 群と、パス長のために直下へ
     //    置かざるを得ない AF_UNIX socket（`control.sock` / `OrbeReportWireTests` の `r.sock`）と
-    //    補完の学習ストアと、テストをまたぐ fixture（`GitFixtureTemplate` のテンプレート）だけ。
+    //    補完の学習ストアと、テストをまたぐ fixture（`GitFixtureTemplate` のテンプレート）と、端末のシェル
+    //    （`shell`）と zsh の設定の置き場（`zdotdir`）だけ。
     //    子プロセス（`ControlProcess.childEnv`）へ渡すのもこの根で、in-process 側の caseDir とは違う。
     setenv(OrbePaths.stateDirEnvVar, dir.path, 1)
     // git は開発者の global / system 設定（署名・hook・除外・fsmonitor 等）を読まない。`GitRunner` は
@@ -139,6 +143,7 @@ enum TestIsolation {
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("app", isDirectory: true)
     setenv("GHOSTTY_RESOURCES_DIR", appResources.path, 1)
+    installShell(in: dir)
 
     // 3. 補完の学習ストア。`CompletionLearning.shared` は初回タッチ時の `fileURL` で in-memory
     //    ストアを焼くため、まだ誰も書いていないこの時点で固定して即タッチする。
@@ -163,6 +168,31 @@ enum TestIsolation {
 
     // 6. 毎テストの隔離。以降の全テストへ効く。
     TestScratch.addCaseHooks(begin: beginCase, end: endCase)
+  }
+
+  /// 端末のシェルを、利用者個人の設定を読まないものに決める。libghostty は `SHELL` を `ghostty_init` で 1 度だけ取り込む
+  /// ので、どのテスト本体よりも前に張る。張らないと、開発者の `.zshrc` などが読まれ、そこから起動したプロセスがテストの
+  /// 終了後も残る。
+  ///
+  /// - zsh にしないのは、起動の途中で端末を失うと、個人の設定を読まなくても終わらずに残るため。
+  /// - `/etc/profile` を読むのは、利用者のログインシェルと同じく `path_helper` に `PATH` を並べ替えさせるため。
+  /// - dash に引数を渡さないのは、`-l` を渡すと利用者の `~/.profile` を読むため。
+  /// - `ZDOTDIR` も張るのは、`SHELL` に依らず起動される zsh があるため（補完の候補を作る `/bin/zsh -c` と、このプロセスの
+  ///   親が launchd のときに libghostty が起動するログインシェル）。
+  private static func installShell(in dir: URL) {
+    let script = dir.appendingPathComponent("shell")
+    let zdotdir = dir.appendingPathComponent("zdotdir", isDirectory: true)
+    do {
+      try "#!/bin/sh\n. /etc/profile\nENV= exec /bin/dash\n"
+        .write(to: script, atomically: true, encoding: .utf8)
+      try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+      try FileManager.default.createDirectory(at: zdotdir, withIntermediateDirectories: true)
+    } catch {
+      fatalError("端末のシェルを用意できない: \(error)")
+    }
+    shell = script
+    setenv("SHELL", script.path, 1)
+    setenv("ZDOTDIR", zdotdir.path, 1)
   }
 
   /// テスト 1 件の作業ディレクトリ（`TestScratch.caseDir`）の下へ、隔離の seam を向け直す。

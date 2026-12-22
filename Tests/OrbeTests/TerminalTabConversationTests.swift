@@ -32,12 +32,12 @@ final class TerminalTabConversationTests: OrbeTestCase {
   /// シェルで手で起こした agent（ここでは sleep）: 前面にいて動いている間だけ貼ってよく、Ctrl+Z で止めてシェルが前面に
   /// 戻った間・終わった後は貼らない。`fg` で戻せば、また貼ってよい。
   func testAgentStartedFromTheShellTakesInputOnlyWhileItIsTheRunningForeground() throws {
-    let (controller, tab) = try openTab("/bin/zsh -f -i")
+    let (controller, tab) = try openTab(TestIsolation.shell.path)
     defer { withExtendedLifetime(controller) {} }
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
-        (tab.surface!.controlReadText(scrollback: true) ?? "").contains("%")
-      }, "zsh のプロンプトが出ない")
+        (tab.surface!.controlReadText(scrollback: true) ?? "").contains("$")
+      }, "シェルのプロンプトが出ない")
     let shell = try foreground(tab)
 
     run(tab, "sleep 600")
@@ -104,12 +104,12 @@ final class TerminalTabConversationTests: OrbeTestCase {
 
   /// 前面がシェルへ戻った後に届いた agent の報告は、シェルを agent として覚えない（シェルは報告者の祖先でも）。
   func testReportArrivingAfterTheShellRegainedTheForegroundTakesNoInput() throws {
-    let (controller, tab) = try openTab("/bin/zsh -f -i")
+    let (controller, tab) = try openTab(TestIsolation.shell.path)
     defer { withExtendedLifetime(controller) {} }
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
-        (tab.surface!.controlReadText(scrollback: true) ?? "").contains("%")
-      }, "zsh のプロンプトが出ない")
+        (tab.surface!.controlReadText(scrollback: true) ?? "").contains("$")
+      }, "シェルのプロンプトが出ない")
     let shell = try foreground(tab)
     run(tab, "sleep 600")
     let agent = try foreground(tab, other: shell)
@@ -124,12 +124,12 @@ final class TerminalTabConversationTests: OrbeTestCase {
 
   /// hook を制御端末から切り離して（setsid で）起こしても、報告者から辿れば端末を持つ agent のグループに当たる。
   func testTerminalGroupWalksUpToTheProcessHoldingTheTerminal() throws {
-    let (controller, tab) = try openTab("/bin/zsh -f -i")
+    let (controller, tab) = try openTab(TestIsolation.shell.path)
     defer { withExtendedLifetime(controller) {} }
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
-        (tab.surface!.controlReadText(scrollback: true) ?? "").contains("%")
-      }, "zsh のプロンプトが出ない")
+        (tab.surface!.controlReadText(scrollback: true) ?? "").contains("$")
+      }, "シェルのプロンプトが出ない")
     let shell = try foreground(tab)
     let pidFile = TestScratch.caseDir.appendingPathComponent("hook.pid").path
     run(
