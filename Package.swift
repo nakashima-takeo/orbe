@@ -212,6 +212,11 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .testTarget(
+      name: "OrbeJobCoreTests",
+      dependencies: ["OrbeJobCore"],
+      swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
+    .testTarget(
       name: "OrbeEditorCoreTests",
       dependencies: ["OrbeEditorCore", "OrbeTestSupport"],
       resources: [.copy("Fixtures")],
