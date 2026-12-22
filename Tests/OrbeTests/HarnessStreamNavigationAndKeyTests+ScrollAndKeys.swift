@@ -109,6 +109,7 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertNil(model.scrollTracker(for: "s1").lastJumpedTurnIndex, "送信の末尾移動でジャンプカーソル解除")
     let submitReq = try XCTUnwrap(model.sessionStates["s1"]?.scrollRequest)
     XCTAssertFalse(submitReq.animated)
+    XCTAssertEqual(submitReq.origin, .userJump, "送信直後の自動追従が明示移動の起点を消さない")
 
     // 実 HarnessSessionStreamView の初期 onChange がワンショット要求を消費して nil に戻す。
     let window = OrbeWindowFake(

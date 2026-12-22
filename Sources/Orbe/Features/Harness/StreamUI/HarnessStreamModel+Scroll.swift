@@ -324,6 +324,7 @@ extension HarnessStreamModel {
     }
   }
 
+  /// 未消費の要求が利用者の明示操作による末尾移動なら、自動追従で置き換えてもその起点を引き継ぐ。
   private func requestBottomScroll(
     animated: Bool, origin: HarnessScrollRequest.Origin, in sessionId: String
   ) {
@@ -332,9 +333,12 @@ extension HarnessStreamModel {
     if !animated, tracker.isNearBottom == false {
       tracker.isNearBottom = nil
     }
+    let pending = sessionStates[sessionId]?.scrollRequest
+    let supersedesUserJump =
+      pending?.targetId == HarnessSessionStreamView.bottomAnchorId && pending?.origin == .userJump
     requestScroll(
       to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: animated,
-      origin: origin, in: sessionId)
+      origin: supersedesUserJump ? .userJump : origin, in: sessionId)
     if sessionId == activeDisplayedSessionId {
       syncActiveTurnIndex()
       syncComposerLiveStatus()
