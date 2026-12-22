@@ -129,7 +129,7 @@ extension EditCommands {
       let row = text.row(containing: end.position)
       let place = env.geometry.place(
         ofColumn: end.position - text.lineStart(row), row: row, upstream: end.upstream)
-      let target = stepped(from: (row, place.segment), by: lines, env.rows)
+      let target = stepped(from: (row, place.segment), by: lines, env.rows, text)
       guard target.row >= 0, target.row < text.lineCount else { return end }
       let x = end.desiredX ?? place.x
       let found = env.geometry.column(atX: x, row: target.row, segment: target.segment)

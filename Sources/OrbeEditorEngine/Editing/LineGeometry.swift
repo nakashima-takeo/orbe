@@ -126,22 +126,35 @@ struct ShapedLineGeometry: LineGeometry {
     )
   }
 
-  /// x にいちばん近い描く位置を、書記素の境へ寄せる（組版の字の単位と OS の書記素が違えば、x の近い方の端）。
+  /// x にいちばん近い描く位置を、キャレットの立てる所へ寄せる。両端が段の中に見えている差し込みの上なら x の近い方の端へ、
+  /// 本文の字の途中なら書記素の境へ（組版の字の単位と OS の書記素が違えば、段の中に見えている端のうち x の近い方へ）。答えの
+  /// 位置は、本文の字のある段なら、必ずその段に描く。
   func column(atX x: CGFloat, row: Int, segment: Int) -> (column: Int, upstream: Bool) {
     let piece = stops(segment, row: row)
     let (range, map, start) = (piece.range, piece.map, piece.lineStart)
     let end = range.end ?? piece.lineEnd
     let x = x - piece.indent
-    guard x >= 0 else { return map.caret(at: range.start, in: range) }
-    guard x <= piece.stops.width else { return map.caret(at: end, in: range) }
-    let found = piece.stops.line.offset(nearestX: x).absolute(from: range.start)
+    let nearer = { (lower: ShownOffset, upper: ShownOffset) in
+      abs(x - piece.x(at: lower)) <= abs(piece.x(at: upper) - x) ? lower : upper
+    }
+    var found = x < 0 ? range.start : end
+    if (0...piece.stops.width).contains(x) {
+      found = piece.stops.line.offset(nearestX: x).absolute(from: range.start)
+      if let inserted = map.insertion(at: found)?.shown, inserted.lowerBound >= range.start,
+        inserted.upperBound <= end
+      {
+        found = nearer(inserted.lowerBound, inserted.upperBound)
+      }
+    }
     let column = map.column(at: found)
     let cluster = text.grapheme(containing: start + column)
     guard cluster.location < start + column else { return map.caret(at: found, in: range) }
-    let left = max(map.shown(ofColumn: cluster.location - start), range.start)
-    let right = min(map.shown(ofColumn: NSMaxRange(cluster) - start, upstream: true), end)
-    let isLeft = abs(x - piece.x(at: left)) <= abs(piece.x(at: right) - x)
-    return map.caret(at: isLeft ? left : right, in: range)
+    let left = map.shown(ofColumn: cluster.location - start)
+    let right = map.shown(ofColumn: NSMaxRange(cluster) - start, upstream: true)
+    if left < range.start || right > end {
+      return map.caret(at: left >= range.start ? left : right <= end ? right : found, in: range)
+    }
+    return map.caret(at: nearer(left, right), in: range)
   }
 }
 
@@ -159,8 +172,8 @@ struct MarkedLineGeometry {
   private let anchor: CGFloat
   private let stops: LineStopsCache.Stops
 
-  /// 未確定の先頭より前の中身が変換の前のままでなければ（IME が未確定の内側を指して先頭が後ろへずれた）nil。`rows` は今の
-  /// 本文の縦の並び。
+  /// 未確定の先頭より前の中身が変換の前のままでないとき（IME が未確定の内側を指して先頭が後ろへずれた）か、先頭の行の
+  /// 未確定の途中か終わりに字を差し込んでいるときは nil。`rows` は今の本文の縦の並び。
   init?(
     _ composition: Composition, text: TextRope, rows: RowLayout, cache: LineStopsCache,
     tabWidth: CGFloat
@@ -177,6 +190,8 @@ struct MarkedLineGeometry {
     if let tail = rows.columns(ofSegment: segment, line: row).tail { end = min(end, start + tail) }
     range = NSRange(location: marked.location, length: max(0, end - marked.location))
     let source = rows.source(row: row, in: text).source
+    guard !source.map.insertions.contains(where: { $0.column > column && $0.column <= end - start })
+    else { return nil }
     let shown = LineShaper.display(source)
     let from = min(source.map.shown(ofColumn: column), shown.end)
     let head = cache.stops(

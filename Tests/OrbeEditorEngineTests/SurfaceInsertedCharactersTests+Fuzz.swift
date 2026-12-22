@@ -55,11 +55,15 @@ extension SurfaceInsertedCharactersTests {
     }
   }
 
-  private func line(_ generator: inout SplitMix) -> String {
-    let pieces = [
-      "word ", "日本語、", "(x) ", "\t", "identifier_", "👍🏽", "\u{202E}", "e\u{301}", "    ", "\r",
-    ]
-    return (0..<Int.random(in: 0..<24, using: &generator)).map { _ in
+  /// 左から右へ並ぶ字だけの断片。
+  static let leftToRight = [
+    "word ", "日本語、", "(x) ", "\t", "identifier_", "👍🏽", "e\u{301}", "    ",
+  ]
+
+  func line(
+    _ generator: inout SplitMix, of pieces: [String] = leftToRight + ["\u{202E}", "\r"]
+  ) -> String {
+    (0..<Int.random(in: 0..<24, using: &generator)).map { _ in
       pieces.randomElement(using: &generator)!
     }.joined()
   }
@@ -73,16 +77,20 @@ extension SurfaceInsertedCharactersTests {
   /// 種類 `kind` の編集。
   private func edit(_ opened: Opened, _ kind: Int, _ generator: inout SplitMix) {
     let surface = opened.surface
-    let length = opened.document.text.length
-    let place = { (generator: inout SplitMix) in Int.random(in: 0...length, using: &generator) }
-    let start = place(&generator)
-    let count = kind < 3 ? 0 : Int.random(in: 0...min(length - start, 40), using: &generator)
-    surface.selectedRange = NSRange(location: start, length: count)
+    let text = opened.document.text
+    /// `lower` 以上の位置（書記素の境）。
+    let place = { (lower: Int, upper: Int, generator: inout SplitMix) in
+      let offset = Int.random(in: lower...min(upper, text.length), using: &generator)
+      return offset < text.length ? max(lower, text.grapheme(containing: offset).location) : offset
+    }
+    let start = place(0, .max, &generator)
+    let end = kind < 3 ? start : place(start, start + 40, &generator)
+    surface.selectedRange = NSRange(location: start, length: end - start)
     let typed = ["x", " ", "語", "\n", "\r", "\r\n", "long words here "]
     switch kind {
     case 0, 3, 4: surface.placed.view.insertText(typed.randomElement(using: &generator)!)
     case 1:
-      let others = (0..<3).map { _ in Cursor(place(&generator)) }
+      let others = (0..<3).map { _ in Cursor(place(0, .max, &generator)) }
       surface.inputScope {
         surface.editor.select(CursorList(Cursor(start), others: others), reveal: .none)
       }
@@ -117,7 +125,7 @@ extension SurfaceInsertedCharactersTests {
   }
 
   /// 本文 `text` の行へ、出どころ `sources` から差し込む字。行の長さを超える付き先と字の範囲も混ぜる。
-  private func rows(
+  func rows(
     _ text: TextRope, _ sources: [TextRope], _ generator: inout SplitMix
   ) -> InsertedCharacters.Rows {
     var rows = InsertedCharacters.Rows()
@@ -131,7 +139,8 @@ extension SurfaceInsertedCharactersTests {
         let isWide = Int.random(in: 0..<3, using: &generator) == 0
         let end = column + Int.random(in: 0..<(isWide ? 60 : 5), using: &generator)
         let start = from + Int.random(in: 0..<4, using: &generator)
-        from = start + Int.random(in: 0..<12, using: &generator)
+        let isLong = Int.random(in: 0..<3, using: &generator) == 0
+        from = start + Int.random(in: 0..<(isLong ? 120 : 12), using: &generator)
         guard from <= sourceLength + 2 else { break }
         spans.append(InsertedCharacters.Span(columns: column..<end, text: start..<from, style: 0))
         column = max(end, column + 1) + Int.random(in: 0..<9, using: &generator)

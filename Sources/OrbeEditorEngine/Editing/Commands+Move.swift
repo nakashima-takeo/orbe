@@ -104,25 +104,26 @@ extension EditCommands {
     return cursor.moved(to: target, extending: extending)
   }
 
-  /// ⌘→——行末へ。折り返した行の最後でない段では段の終わり（付き）へ動き、段の終わりに居れば文書の行末へ進む。
+  /// ⌘→——行末へ。折り返した行の、後ろに本文の字が続く段では段の終わり（付き）へ動き、段の終わりに居れば文書の行末へ進む。
   private static func end(_ cursor: Cursor, extending: Bool, _ env: EditingEnvironment) -> Cursor {
     let text = env.text
     let row = text.row(containing: cursor.position)
-    let start = text.lineStart(row)
+    let content = text.contentRange(ofRow: row)
+    let start = content.location
     let segment = env.rows.segment(
       ofColumn: cursor.position - start, line: row, upstream: cursor.upstream)
-    if let tail = env.rows.columns(ofSegment: segment, line: row).tail,
+    if let tail = env.rows.columns(ofSegment: segment, line: row).tail, tail < content.length,
       cursor.position != start + tail
     {
       return cursor.moved(to: start + tail, extending: extending, upstream: true)
     }
-    return cursor.moved(to: NSMaxRange(text.contentRange(ofRow: row)), extending: extending)
+    return cursor.moved(to: NSMaxRange(content), extending: extending)
   }
 
   /// ↑↓とページ送り（VS Code の `MoveOperations.vertical`）。横位置は覚えた x（無ければ今の位置の x。行の左端から）で、先頭の
   /// 段より上は文書の先頭、最後の段より下は文書の末尾。選択があって伸ばさないなら、↑は始まり・↓は終わりから動く。↑↓は段を
   /// 1 つ（折り返さない行は 1 行が 1 段）、ページ送りは縦の並びでページの高さだけ離れた所の段（差し込みの上なら、進む向きの
-  /// 先の段）へ。着く段が畳んだ行なら、横位置を保って進む向きの先の最初の見えている行の段へ（→ `RowLayout.landing`）。着いた
+  /// 先の段）へ。着く段が畳んだ行か差し込んだ字だけの段なら、横位置を保って進む向きの先の段へ（→ `RowLayout.stop`）。着いた
   /// 所が段の終わりより右なら、付きを持つ。
   private static func vertical(
     _ cursor: Cursor, by lines: Int, extending: Bool, _ env: EditingEnvironment
@@ -136,16 +137,11 @@ extension EditCommands {
     let place = env.geometry.place(
       ofColumn: from - text.lineStart(row), row: row, upstream: cursor.upstream(at: from))
     let x = cursor.desiredX ?? place.x
-    var target =
+    let origin = (row: row, segment: place.segment)
+    let target =
       abs(lines) > 1
-      ? paged(from: (row, place.segment), by: lines, env.rows)
-      : stepped(from: (row, place.segment), by: lines, env.rows)
-    if (0..<text.lineCount).contains(target.row) {
-      let line = env.rows.landing(target.row, toward: lines, lineCount: text.lineCount)
-      if line != target.row {
-        target = (line, line > target.row ? 0 : env.rows.segments(ofLine: line) - 1)
-      }
-    }
+      ? env.rows.stop(from: paged(from: origin, by: lines, env.rows), toward: lines, in: text)
+      : stepped(from: origin, by: lines, env.rows, text)
     if target.row < 0 {
       return cursor.moved(to: 0, extending: extending, desiredX: from == 0 ? nil : x)
     }
@@ -159,19 +155,19 @@ extension EditCommands {
       upstream: found.upstream)
   }
 
-  /// 文書の行 `from.row` の段 `from.segment` から `lines`（1 か −1）段離れた段。文書の外は、その外の行の段 0。
+  /// 文書の行 `from.row` の段 `from.segment` から `lines`（1 か −1）の向きに、↑↓ が止まる次の段（→ `RowLayout.stop`）。文書の
+  /// 外は、その外の行の段 0。
   static func stepped(
-    from: (row: Int, segment: Int), by lines: Int, _ rows: RowLayout
+    from: (row: Int, segment: Int), by lines: Int, _ rows: RowLayout, _ text: TextRope
   ) -> (row: Int, segment: Int) {
-    if lines < 0 {
-      guard from.segment == 0 else { return (from.row, from.segment - 1) }
-      let row = from.row - 1
-      return (row, row >= 0 ? rows.segments(ofLine: row) - 1 : 0)
+    var next = (row: from.row, segment: from.segment + lines)
+    if next.segment < 0 {
+      next.row -= 1
+      next.segment = next.row >= 0 ? rows.segments(ofLine: next.row) - 1 : 0
+    } else if next.segment >= rows.segments(ofLine: from.row) {
+      next = (from.row + 1, 0)
     }
-    guard from.segment + 1 >= rows.segments(ofLine: from.row) else {
-      return (from.row, from.segment + 1)
-    }
-    return (from.row + 1, 0)
+    return rows.stop(from: next, toward: lines, in: text)
   }
 
   /// 文書の行 `from.row` の段 `from.segment` から縦の並びで `lines` 段の高さだけ離れた所の段。行の高さのうち段の数を超える

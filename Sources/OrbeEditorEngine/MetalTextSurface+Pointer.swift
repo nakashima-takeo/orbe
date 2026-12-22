@@ -80,8 +80,8 @@ extension MetalTextSurface {
       area: area, row: row, offset: text.lineStart(row) + found.column, upstream: found.upstream)
   }
 
-  /// 点を含む書記素。点が文書の行の字の上でなければ（行番号の列・行末より右・字の無い行・差し込み・最終行より下の空き
-  /// 地）nil。当たりと同じ組版の行から引くので、右から左の字の並びでも見た目の字に当たる。`position` はスクロールの位置
+  /// 点を含む書記素。点が文書の行の字の上でなければ（行番号の列・行末より右・字の無い行・差し込み・差し込んだ字・最終行より
+  /// 下の空き地）nil。当たりと同じ組版の行から引くので、右から左の字の並びでも見た目の字に当たる。`position` はスクロールの位置
   /// （省けば今の位置）。
   func character(at point: CGPoint, position: SIMD2<Double>? = nil) -> NSRange? {
     guard let text = currentContent?.text else { return nil }
@@ -99,8 +99,9 @@ extension MetalTextSurface {
     guard x >= 0, x < piece.stops.width, let glyph = piece.stops.glyph(atX: x) else {
       return nil
     }
-    let shown = piece.stops.offsets[glyph].absolute(from: piece.range.start)
-    return text.grapheme(containing: piece.lineStart + piece.map.column(at: shown))
+    let target = piece.map.target(at: piece.stops.offsets[glyph].absolute(from: piece.range.start))
+    guard target.inserted == nil else { return nil }
+    return text.grapheme(containing: piece.lineStart + target.column)
   }
 
   struct LinkHit: Equatable {
