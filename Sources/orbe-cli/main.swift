@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import OrbePaths
 
-// Orbe 自身を構成・操作する CLI（config / ws / tab / agent / task / automation / board / session / wait / harness）。
+// Orbe 自身を構成・操作する CLI（config / ws / tab / agent / session / wait / harness）。
 // control.sock（改行区切り JSON-RPC 2.0）へ 1 リクエスト 1 接続で直接送る薄いクライアント。GUI 本体と同じ制御契約面を叩く。socket 解決は
 // OrbePaths.controlSocketPath()（ORBE_STATE_DIR 直下・最優先 → ORBE_SOCK → Apple 規定の既定パス）に
 // 一本化し、GUI 本体・mcp と同一実装を共有する。
@@ -73,15 +73,13 @@ func readResponseLine(_ fd: Int32) -> Data {
   return buf
 }
 
-/// `callerTabId` は要求の封筒に載せる呼び出し元タブ（読む動詞を呼ぶサブコマンドだけが渡す）。
-func controlRequest(method: String, params: [String: Any], callerTabId: Int?) -> RPCResult {
+func controlRequest(method: String, params: [String: Any]) -> RPCResult {
   guard let fd = connectControl() else {
     return .transport("Orbe not running (cannot connect \(socketPath))")
   }
   defer { close(fd) }
 
-  var req: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
-  if let callerTabId { req["caller"] = ["tabId": callerTabId] }
+  let req: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
   guard var data = try? JSONSerialization.data(withJSONObject: req) else {
     return .transport("request encode failed")
   }
@@ -126,12 +124,6 @@ case "tab":
   runTab(Array(args.dropFirst()))
 case "agent":
   runAgent(Array(args.dropFirst()))
-case "task":
-  runTask(Array(args.dropFirst()))
-case "automation":
-  runAutomation(Array(args.dropFirst()))
-case "board":
-  runBoard(Array(args.dropFirst()))
 case "session":
   runSession(Array(args.dropFirst()))
 case "wait":

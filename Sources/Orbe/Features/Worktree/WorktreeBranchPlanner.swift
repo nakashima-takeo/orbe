@@ -1,7 +1,7 @@
 import Foundation
 
-/// 対象（Issue・PR・名指しのブランチ）から手元のブランチと用意の仕方を決める材料と、その決め方。事実の層
-/// （`WorktreeRepoFacts`）の値をある時点でコピーした値で、タスクにもパレットにも依らない——同じ材料からは、いつ
+/// 対象（Issue・PR）から手元のブランチと用意の仕方を決める材料と、その決め方。事実の層
+/// （`WorktreeRepoFacts`）の値をある時点でコピーしたもので、画面に依らない——同じ材料からは、いつ
 /// 誰が計算しても同じ答えになる。名前の照合は、組むときに作った集合で引く（全項目を照合しても、ブランチの数との
 /// 積にならない）。
 struct WorktreeBranchPlanner: Equatable {
@@ -84,17 +84,8 @@ struct WorktreeBranchPlanner: Equatable {
   /// 対象のブランチ。決まる順は、対象が手元のリポジトリから扱えるか → そのブランチが手元にあるか（無ければ
   /// 提示時の fetch の着地まで決めない）。扱えない理由が重なるときは、head のリポジトリが消えた → remote が無い →
   /// 未決 → 同名のローカルブランチが確かめられない → 手元に無い・作れない、の順に先のものを答える。
-  func branchTarget(_ subject: WorktreeBranchSubject) -> WorktreeBranchTarget {
+  private func branchTarget(_ subject: WorktreeBranchSubject) -> WorktreeBranchTarget {
     awaitingFetch(resolvedBranchTarget(subject))
-  }
-
-  /// `repo` を指す remote が手元にあるか。まだ分からなければ nil。
-  func hasRemote(for repo: GitHubRepoName) -> Bool? {
-    switch remotes(of: repo) {
-    case .matched: true
-    case .none: false
-    case .pending: nil
-    }
   }
 
   /// ブランチの行き先 → 用意の仕方。worktree → ローカルブランチ → `remotes` のブランチの順に、今の列挙から
@@ -163,16 +154,10 @@ struct WorktreeBranchPlanner: Equatable {
       case .unverified: return .unavailable(.localBranchUnverified(head.branch))
       case .pending: return .pending
       }
-    case .named(let name, let repo?):
-      return workBranchTarget(name, in: repo)
-    case .named(let name, nil):
-      return .branch(
-        name: name, pullRequest: nil,
-        remotes: pushRemoteFirst([GitHubRemoteLedger.Resolved.defaultRemote]))
     }
   }
 
-  /// Issue・名指しのブランチ。利用者が作って push する作業ブランチなので、新しいブランチの push 先の remote を
+  /// Issue の作業ブランチ。利用者が作って push するブランチなので、新しいブランチの push 先の remote を
   /// 先頭に、そのリポジトリを指す remote も続けて探す（fork の構成では両者が違う）。push 先があっても、そのリポジトリを
   /// 指す remote が無ければ扱えない（無関係なリポジトリの対象からブランチを切らない）。
   private func workBranchTarget(_ name: String, in repo: GitHubRepoName) -> WorktreeBranchTarget {
@@ -196,8 +181,8 @@ struct WorktreeBranchPlanner: Equatable {
     return remotes[name] != nil ? name : nil
   }
 
-  /// ローカルブランチの同一性（`GitHubBranchIdentities`。worktree パレットの掃除と PR の自動の結び付けも同じ規則で求める）が
-  /// `head` と等しいか。gh が使えないと決まったら、PR の自動の結び付けと同じく確かめられないものとして扱う。
+  /// ローカルブランチの同一性（`GitHubBranchIdentities`。worktree パレットの掃除も同じ規則で求める）が
+  /// `head` と等しいか。gh が使えないと決まったら、確かめられないものとして扱う。
   private func localBranch(_ name: String, matches head: GitHubBranchRef) -> HeadMatch {
     guard let gitHubState else { return .pending }
     guard gitHubState == .ready else { return .unverified }

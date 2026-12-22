@@ -62,11 +62,10 @@ extension WindowController {
 
   /// content と器の中身を、タブの状態と選択に揃える（冪等。状態を変えた経路の終わりで毎回呼ぶ）。保つ不変条件は 3 つ。
   /// - 器の端末面に入っているのは、その連の materialize 済みのタブの端末だけ（器を窓に付けても休眠タブは起きない）。
-  /// - content に載っているのは、前面の workspace の器のうち端末を 1 枚以上持つものと、前面の workspace がボードを持てば
-  ///   ボードの面だけ。
+  /// - content に載っているのは、前面の workspace の器のうち端末を 1 枚以上持つものだけ。
   /// - 見えるのは選択が指すもの 1 つ。タブならその連の器（器の見せ方は、エディターで見せているならエディター、透かしている
-  ///   なら透かし、そうでなければそのタブの端末）、ボードならボードの面、空なら何も見せず 0 タブの地を出す。前面の workspace の
-  ///   ほかの器は端末の見せ方で、content に載っていない器も同じ（載せる前に見せ方を写し、外す器は端末にしてから外す）。見せ方は
+  ///   なら透かし、そうでなければそのタブの端末）、空なら何も見せず 0 タブの地を出す。前面の workspace のほかの器は端末の
+  ///   見せ方で、content に載っていない器も同じ（載せる前に見せ方を写し、外す器は端末にしてから外す）。見せ方は
   ///   即時に写し、同じ値なら器は何もしない（進行中の動きを切らない）。
   ///
   /// 焦点は当てない（器を外す・隠すと焦点は落ちうる。当て直すのは呼び手）。器は窓に付く前に大きさと可視を確定させる——窓に付いた瞬間の可視性で面
@@ -88,7 +87,6 @@ extension WindowController {
       }
       wanted.append(view)
     }
-    if store.hasBoard(current) { wanted.append(placeBoard()) }
     for sub in model.content.subviews where !wanted.contains(where: { $0 === sub }) {
       (sub as? GroupFacesView)?.show(.tab, animated: false)
       sub.removeFromSuperview()
@@ -119,16 +117,6 @@ extension WindowController {
       fitToContent(group.view)
       missing.forEach(group.view.add(face:))
     }
-  }
-
-  /// ボードの面を content の大きさにし、ボードを選んでいるときだけ見せて content に載せる。
-  private func placeBoard() -> NSView {
-    let view = boardView
-    view.autoresizingMask = [.width, .height]
-    if view.frame != model.content.bounds { view.frame = model.content.bounds }
-    view.isHidden = current.selection != .board
-    if view.superview !== model.content { model.content.addSubview(view) }
-    return view
   }
 
   /// 器を content の大きさにする（窓に付く前に中身の寸法を確定させる）。

@@ -40,12 +40,6 @@ final class FakeControlTarget: ControlTarget {
 
   // MARK: - 記録
 
-  struct ReadTrial {
-    let trialId: Int
-    let wait: Bool
-    let timeoutMs: Int
-  }
-
   struct ReportedAgent {
     let tabId: Int
     let agent: String
@@ -54,7 +48,6 @@ final class FakeControlTarget: ControlTarget {
     let messageText: String?
     let messageSource: String?
     let reason: String?
-    let reporterGroup: pid_t?
   }
   struct Spawn {
     let workspaceId: UUID?
@@ -91,24 +84,6 @@ final class FakeControlTarget: ControlTarget {
     let workspaceId: UUID
     let rootPath: String
   }
-  struct AddedTask {
-    let draft: TaskDraft
-    let workspaceId: ClearableValue<UUID>?
-    let callerTabId: Int?
-    let worktree: String?
-  }
-  struct UpdatedTask {
-    let taskId: Int
-    let update: TaskUpdate
-    let workspaceId: ClearableValue<UUID>?
-    let worktree: ClearableValue<String>?
-  }
-  struct SetWaitCondition {
-    let taskId: Int
-    let condition: ClearableValue<WaitConditionRequest>
-    let callerTabId: Int?
-  }
-
   private(set) var reportedAgents: [ReportedAgent] = []
   private(set) var spawns: [Spawn] = []
   private(set) var agentSpawns: [AgentSpawn] = []
@@ -135,24 +110,6 @@ final class FakeControlTarget: ControlTarget {
   private(set) var openedDiffs: [OpenedDiff] = []
   private(set) var closedTabIds: [Int] = []
   private(set) var restoredSessionIds: [[String]] = []
-  private(set) var taskLists: [UUID?] = []
-  private(set) var addedTasks: [AddedTask] = []
-  private(set) var updatedTasks: [UpdatedTask] = []
-  private(set) var setWaitConditions: [SetWaitCondition] = []
-  private(set) var deletedTaskIds: [Int] = []
-  private(set) var startedTasks: [TaskStartRequest] = []
-  var setAutomations: [FakeSetAutomation] = []
-  var runLists: [FakeRunList] = []
-  var runTools: [FakeRunTool] = []
-  var ranAutomations: [(automationId: Int, nodeKey: String?)] = []
-  var pausedAutomations: [FakePause] = []
-  var deletedAutomationIds: [Int] = []
-  var proposalLists: [Int?] = []
-  var triedAutomations: [FakeTry] = []
-  var readTrials: [ReadTrial] = []
-  private(set) var boardLists: [UUID] = []
-  private(set) var addedBoardWidgets: [(workspaceId: UUID, widget: BoardWidget)] = []
-  private(set) var removedBoardWidgets: [(workspaceId: UUID, widget: BoardWidget)] = []
   var harnessCalls: [FakeHarnessCall] = []
 
   // MARK: - 宛先
@@ -254,7 +211,7 @@ final class FakeControlTarget: ControlTarget {
       ReportedAgent(
         tabId: tab.id, agent: report.agent, state: report.state, sessionId: report.sessionId,
         messageText: report.message?.text, messageSource: report.message?.source,
-        reason: report.reason, reporterGroup: report.reporterGroup))
+        reason: report.reason))
   }
 
   func controlFocusTab(tabId: Int) -> Result<Any, ControlError> {
@@ -314,67 +271,5 @@ final class FakeControlTarget: ControlTarget {
   func controlRestoreSessions(sessionIds: [String]) -> Result<Any, ControlError> {
     restoredSessionIds.append(sessionIds)
     return outcome(["results": sessionIds.map { ["sessionId": $0, "status": "restored"] }])
-  }
-
-  func controlListTasks(workspaceId: UUID?) -> Result<Any, ControlError> {
-    taskLists.append(workspaceId)
-    return outcome(["tasks": []])
-  }
-
-  func controlAddTask(
-    _ draft: TaskDraft, workspaceId: ClearableValue<UUID>?, callerTabId: Int?, worktree: String?
-  ) -> Result<Any, ControlError> {
-    addedTasks.append(
-      AddedTask(
-        draft: draft, workspaceId: workspaceId, callerTabId: callerTabId, worktree: worktree))
-    return outcome(["task": ["taskId": 1, "title": draft.title]])
-  }
-
-  func controlUpdateTask(
-    taskId: Int, _ update: TaskUpdate, workspaceId: ClearableValue<UUID>?,
-    worktree: ClearableValue<String>?
-  ) -> Result<Any, ControlError> {
-    updatedTasks.append(
-      UpdatedTask(taskId: taskId, update: update, workspaceId: workspaceId, worktree: worktree))
-    return outcome(["task": ["taskId": taskId]])
-  }
-
-  func controlSetWaitCondition(
-    taskId: Int, _ condition: ClearableValue<WaitConditionRequest>, callerTabId: Int?
-  ) -> Result<Any, ControlError> {
-    setWaitConditions.append(
-      SetWaitCondition(taskId: taskId, condition: condition, callerTabId: callerTabId))
-    return outcome(["task": ["taskId": taskId]])
-  }
-
-  func controlDeleteTask(taskId: Int) -> Result<Any, ControlError> {
-    deletedTaskIds.append(taskId)
-    return outcome(["ok": true])
-  }
-
-  func controlStartTask(
-    _ request: TaskStartRequest, completion: @escaping (Result<Any, ControlError>) -> Void
-  ) {
-    startedTasks.append(request)
-    completion(outcome(["workdir": "/w"]))
-  }
-}
-
-/// ボードのウィジェットの 3 動詞。
-extension FakeControlTarget {
-  func controlListBoardWidgets(workspaceId: UUID) -> Result<Any, ControlError> {
-    boardLists.append(workspaceId)
-    return outcome(["widgets": [["kind": "automation"]]])
-  }
-
-  func controlAddBoardWidget(workspaceId: UUID, widget: BoardWidget) -> Result<Any, ControlError> {
-    addedBoardWidgets.append((workspaceId, widget))
-    return outcome(["widgets": [["kind": "automation"]]])
-  }
-
-  func controlRemoveBoardWidget(workspaceId: UUID, widget: BoardWidget) -> Result<Any, ControlError>
-  {
-    removedBoardWidgets.append((workspaceId, widget))
-    return outcome(["widgets": [Any]()])
   }
 }

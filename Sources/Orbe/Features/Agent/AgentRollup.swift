@@ -12,8 +12,7 @@ enum AgentRollup {
 
   /// タブグリフに出す（＝リセットできる）状態の集合（`WorkspaceTab.agentStateKind` / `resetAgentState`）。
   /// 順序は同じ worktree の複数タブを 1 状態へ畳むときに使う（waiting > working > done。worktree パレットの掃除の
-  /// `WorktreeCleanClassifier` と、タスク画面の行の agent の `WorktreeAgentActivity`）。idle は
-  /// どちらにも入らない。表示順の `stateOrder` とは用途が異なる別概念。
+  /// `WorktreeCleanClassifier`）。idle は入らない。表示順の `stateOrder` とは用途が異なる別概念。
   static let priorityOrder = ["waiting", "working", "done"]
 
   /// 件数に数える状態種別。これ以外（nil 等）はロールアップに数えない。

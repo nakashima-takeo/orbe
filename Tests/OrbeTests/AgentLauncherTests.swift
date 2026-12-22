@@ -107,11 +107,10 @@ final class AgentLauncherTests: OrbeTestCase {
       "PATH 未検出かつカスタム未設定は再開不能で nil")
 
     let spawned = try XCTUnwrap(
-      launcher.resumeSpawn(
-        for: session, customCommand: "ENV=1 my-claude", firstInput: "続き"))
+      launcher.resumeSpawn(for: session, customCommand: "ENV=1 my-claude"))
     XCTAssertTrue(spawned.command.hasPrefix("/bin/sh -c -- "), spawned.command)
     XCTAssertTrue(spawned.command.contains("ENV=1 my-claude \"$@\""), spawned.command)
-    XCTAssertTrue(spawned.command.contains("--resume sess-1 -- '続き'"), spawned.command)
+    XCTAssertTrue(spawned.command.contains("--resume sess-1"), spawned.command)
   }
 
   /// `launchDefault` は注入された `effectiveSettings`（カスタム設定のみの未検出エージェントと

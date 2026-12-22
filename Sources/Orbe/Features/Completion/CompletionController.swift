@@ -1,12 +1,10 @@
 import AppKit
-import SwiftUI
 
-/// 補完 popup の facade（SearchBar に倣う）。`NSHostingView<CompletionList>` を `SurfaceView` に
-/// 重ねる。focusable な要素を持たず端末がフォーカスを維持する。候補・選択 index を保持し、
-/// accept のために直近 update の buffer と置換範囲も覚える（位置は SurfaceView が ime_point から置く）。
-final class CompletionController: NSView {
+/// 補完 popup の facade（SearchBar に倣う）。`CompletionList` を `SurfaceView` に重ねる。focusable な要素を持たず端末が
+/// フォーカスを維持する。候補・選択 index を保持し、accept のために直近 update の buffer と置換範囲も覚える（popup の位置は
+/// SurfaceView が ime_point を基に決めて置く）。
+final class CompletionController: SurfaceFrontView<CompletionList> {
   private let model = CompletionListModel()
-  private let host: NSHostingView<CompletionList>
 
   /// 直近 update の編集状態（accept がこれと選択候補から適用結果を組む）。
   private(set) var buffer = ""
@@ -17,24 +15,9 @@ final class CompletionController: NSView {
   /// これを読む——rank と record が同一の engine 事実を共有し、非対称が構造的に起きない。
   private(set) var scopes = CompletionLearning.LearningScopes(staticScope: "", dynamicScope: "")
 
-  override var acceptsFirstResponder: Bool { false }
-
   /// 背景透過ホルダー（WindowController 所有）を root へ渡し、透過時は端末上でも veil 濃度を揃える。
   init(translucency: ChromeTranslucency) {
-    host = NSHostingView(rootView: CompletionList(model: model, translucency: translucency))
-    super.init(frame: .zero)
-    wantsLayer = true
-    // SwiftUI 背景の alpha を端末面まで通す（透過時に素通し半透明が端末へ抜けるよう不透明ラスタを止める）。
-    host.wantsLayer = true
-    host.layer?.isOpaque = false
-    host.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(host)
-    NSLayoutConstraint.activate([
-      host.leadingAnchor.constraint(equalTo: leadingAnchor),
-      host.trailingAnchor.constraint(equalTo: trailingAnchor),
-      host.topAnchor.constraint(equalTo: topAnchor),
-      host.bottomAnchor.constraint(equalTo: bottomAnchor),
-    ])
+    super.init(rootView: CompletionList(model: model, translucency: translucency))
   }
   required init?(coder: NSCoder) { fatalError("not supported") }
 
@@ -85,11 +68,5 @@ final class CompletionController: NSView {
     guard let choice = current, !choice.description.isEmpty else { return nil }
     return CompletionDetail(
       name: choice.value, kind: CompletionKind.from(choice.type), description: choice.description)
-  }
-
-  /// 中身に合わせた推奨サイズ（SurfaceView が ime_point 基準で frame を置くのに使う）。
-  var preferredSize: NSSize {
-    host.layoutSubtreeIfNeeded()
-    return host.fittingSize
   }
 }

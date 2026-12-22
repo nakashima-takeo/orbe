@@ -4,7 +4,7 @@ import XCTest
 @testable import Orbe
 
 /// Issue・PR のブランチを手元で見つけるまでの待ちと、PR の head と同じ名前のローカルブランチの扱い
-/// （`WorktreeRepoFacts.plan(for:)`）。ブランチが手元に無い間は提示時の fetch の着地まで、PR の head と同名の
+/// （`WorktreeBranchPlanner.plan(for:)`）。ブランチが手元に無い間は提示時の fetch の着地まで、PR の head と同名の
 /// ローカルブランチは同一性（push 先の remote の正式名＋名前）が分かるまで用意の仕方を決めない。
 ///
 /// 壊れると何が起きるか: 同僚の新しい PR から作業を始めると、fetch が着地する前に「見つからない」で決まる。Issue では
@@ -60,14 +60,15 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let subject = pullRequest(230, head: GitHubBranchRef(repo: mine, branch: "feat"))
 
     XCTAssertFalse(facts.remoteFetchLanded, "前提: fetch はまだ着地していない")
-    XCTAssertEqual(facts.plan(for: subject), .pending, "手元に無いブランチは fetch の着地まで決めない")
+    XCTAssertEqual(facts.branchPlanner.plan(for: subject), .pending, "手元に無いブランチは fetch の着地まで決めない")
 
     try releaseFetch()
 
-    XCTAssertTrue(waitUntil(20) { facts.plan(for: subject) != .pending })
+    XCTAssertTrue(waitUntil(20) { facts.branchPlanner.plan(for: subject) != .pending })
     XCTAssertTrue(origin.wasFetched, "前提: fetch はローカルの origin で済んだ")
     XCTAssertEqual(
-      facts.plan(for: subject), .open(.remoteBranch(name: "origin/feat", existingWorktree: nil)),
+      facts.branchPlanner.plan(for: subject),
+      .open(.remoteBranch(name: "origin/feat", existingWorktree: nil)),
       "届いたブランチを開く")
   }
 
@@ -78,13 +79,13 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     try holdFetch()
     let facts = load()
     let subject = pullRequest(230, head: GitHubBranchRef(repo: mine, branch: "gone"))
-    XCTAssertEqual(facts.plan(for: subject), .pending, "前提: 着地まで決めない")
+    XCTAssertEqual(facts.branchPlanner.plan(for: subject), .pending, "前提: 着地まで決めない")
 
     try releaseFetch()
 
-    XCTAssertTrue(waitUntil(20) { facts.plan(for: subject) != .pending })
+    XCTAssertTrue(waitUntil(20) { facts.branchPlanner.plan(for: subject) != .pending })
     XCTAssertTrue(origin.wasFetched, "前提: fetch はローカルの origin で済んだ")
-    XCTAssertEqual(facts.plan(for: subject), .unavailable(.notFound("gone")))
+    XCTAssertEqual(facts.branchPlanner.plan(for: subject), .unavailable(.notFound("gone")))
   }
 
   /// fork の構成（origin が自分の fork、upstream が Issue のリポジトリ）。push 先の origin の issue/<N> がまだ手元に
@@ -97,14 +98,14 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let facts = load()
     let subject = try issue("org/r", 12)
     XCTAssertEqual(
-      facts.plan(for: subject), .pending, "push 先のブランチが手元に無い間は、fetch の着地まで決めない")
+      facts.branchPlanner.plan(for: subject), .pending, "push 先のブランチが手元に無い間は、fetch の着地まで決めない")
 
     try releaseFetch()
 
-    XCTAssertTrue(waitUntil(20) { facts.plan(for: subject) != .pending })
+    XCTAssertTrue(waitUntil(20) { facts.branchPlanner.plan(for: subject) != .pending })
     XCTAssertTrue(origin.wasFetched, "前提: fetch はローカルの origin で済んだ")
     XCTAssertEqual(
-      facts.plan(for: subject),
+      facts.branchPlanner.plan(for: subject),
       .open(.remoteBranch(name: "origin/issue/12", existingWorktree: nil)),
       "push 済みのブランチを開く（upstream のブランチも、同名の新しいブランチも選ばない）")
   }
@@ -120,16 +121,16 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let facts = load()
     let subject = pullRequest(230, head: GitHubBranchRef(repo: mine, branch: "docs/readme-en"))
     XCTAssertTrue(waitUntil(20) { calls("R").contains("me/r") }, "前提: 正式名を問い合わせている")
-    XCTAssertEqual(facts.plan(for: subject), .pending, "正式名が届くまで決めない")
+    XCTAssertEqual(facts.branchPlanner.plan(for: subject), .pending, "正式名が届くまで決めない")
 
     try ungate("resolve")
 
-    XCTAssertTrue(waitUntil(20) { facts.plan(for: subject) != .pending })
-    XCTAssertEqual(facts.plan(for: subject), .open(.localBranch(name: "docs/readme-en")))
+    XCTAssertTrue(waitUntil(20) { facts.branchPlanner.plan(for: subject) != .pending })
+    XCTAssertEqual(
+      facts.branchPlanner.plan(for: subject), .open(.localBranch(name: "docs/readme-en")))
   }
 
-  /// gh が使えなければ同一性を確かめられないので、PR の head と同名のローカルブランチは使わない（PR の自動の
-  /// 結び付けと同じ側）。Issue の issue/<N> は名前で決まるので、gh が無くても使う。
+  /// gh が使えなければ同一性を確かめられないので、PR の head と同名のローカルブランチは使わない。Issue の issue/<N> は名前で決まるので、gh が無くても使う。
   func testWithoutGhAPullRequestDoesNotUseTheSameNamedBranchButAnIssueUsesItsBranchByName() throws {
     addRemote("origin", "me/r")
     ShellPATH.shared = ShellPATH(probe: { "/usr/bin:/bin" })
@@ -142,15 +143,16 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
     XCTAssertTrue(
       waitUntil(20) {
-        facts.remoteFetchLanded && facts.plan(for: pullRequest) != .pending
-          && facts.plan(for: issue) != .pending
+        facts.remoteFetchLanded && facts.branchPlanner.plan(for: pullRequest) != .pending
+          && facts.branchPlanner.plan(for: issue) != .pending
       })
 
     XCTAssertEqual(
-      facts.plan(for: pullRequest), .unavailable(.localBranchUnverified("docs/readme-en")),
+      facts.branchPlanner.plan(for: pullRequest),
+      .unavailable(.localBranchUnverified("docs/readme-en")),
       "PR: 同名のブランチを使わない")
     XCTAssertEqual(
-      facts.plan(for: issue), .open(.localBranch(name: "issue/221")), "Issue: 名前で決まる")
+      facts.branchPlanner.plan(for: issue), .open(.localBranch(name: "issue/221")), "Issue: 名前で決まる")
   }
 
   // MARK: - 正式名
@@ -163,12 +165,14 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let facts = load()
     let subject = try issue("me/r", 221)
     XCTAssertTrue(waitUntil(20) { calls("R").contains("me/old-name") }, "前提: 正式名を問い合わせている")
-    XCTAssertEqual(facts.plan(for: subject), .pending, "正式名が届くまで決めない")
+    XCTAssertEqual(facts.branchPlanner.plan(for: subject), .pending, "正式名が届くまで決めない")
 
     try ungate("resolve")
 
     XCTAssertTrue(
-      waitUntil(20) { facts.remoteFetchLanded && facts.plan(for: subject) != .pending })
-    XCTAssertEqual(facts.plan(for: subject), .create(name: "issue/221"))
+      waitUntil(20) {
+        facts.remoteFetchLanded && facts.branchPlanner.plan(for: subject) != .pending
+      })
+    XCTAssertEqual(facts.branchPlanner.plan(for: subject), .create(name: "issue/221"))
   }
 }

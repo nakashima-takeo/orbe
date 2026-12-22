@@ -77,20 +77,7 @@ extension ControlWireTests {
       ("completion_accept", ["tabId": tab]),
       ("session_log", ["since": "2026-01-01T00:00:00.000Z", "limit": 10]),
       ("restore_sessions", ["sessionIds": ["sess-1"]]),
-      ("list_tasks", ["workspaceId": ws]),
-      (
-        "add_task",
-        [
-          "title": "経費精算", "status": "in_progress", "priority": "high", "due": "2026-10-06",
-          "waitingReason": "返事", "description": "詳細", "workspaceId": ws,
-          "links": [["kind": "pr", "repo": "o/n", "number": 214]],
-        ]
-      ),
-      ("update_task", ["taskId": 7, "title": "改題"]),
-      ("set_wait_condition", ["taskId": 7, "condition": NSNull()]),
-      ("delete_task", ["taskId": 7]),
-      ("start_task", ["taskId": 7, "branch": "feat/x", "prompt": "直して"]),
-    ] + automationRequests + boardRequests + harnessRequests
+    ] + harnessRequests
   }
 
   /// `validRequests` を method 引きにしたもの。
@@ -140,23 +127,6 @@ extension ControlWireTests {
       RequiredParam(method: "remove_workspace", key: "workspaceId", code: -32602),
       RequiredParam(method: "completion_accept", key: "tabId", code: -32004),
       RequiredParam(method: "restore_sessions", key: "sessionIds", code: -32602),
-      RequiredParam(method: "add_task", key: "title", code: -32602),
-      RequiredParam(method: "update_task", key: "taskId", code: -32602),
-      RequiredParam(method: "set_wait_condition", key: "taskId", code: -32602),
-      RequiredParam(method: "set_wait_condition", key: "condition", code: -32602),
-      RequiredParam(method: "delete_task", key: "taskId", code: -32602),
-      RequiredParam(method: "start_task", key: "taskId", code: -32602),
-      RequiredParam(method: "set_automation", key: "definition", code: -32602),
-      RequiredParam(method: "run_automation", key: "automationId", code: -32602),
-      RequiredParam(method: "pause_automation", key: "automationId", code: -32602),
-      RequiredParam(method: "pause_automation", key: "paused", code: -32602),
-      RequiredParam(method: "delete_automation", key: "automationId", code: -32602),
-      RequiredParam(method: "get_automation_trial", key: "trialId", code: -32602),
-      RequiredParam(method: "list_board_widgets", key: "workspaceId", code: -32602),
-      RequiredParam(method: "add_board_widget", key: "workspaceId", code: -32602),
-      RequiredParam(method: "add_board_widget", key: "kind", code: -32602),
-      RequiredParam(method: "remove_board_widget", key: "workspaceId", code: -32602),
-      RequiredParam(method: "remove_board_widget", key: "kind", code: -32602),
       RequiredParam(method: "harness_plugin_set", key: "plugin", code: -32602),
       RequiredParam(method: "harness_plugin_set", key: "enabled", code: -32602),
       RequiredParam(method: "harness_plugin_set", key: "scope", code: -32602),
@@ -277,9 +247,6 @@ extension ControlWireTests {
       "messageSource は AgentMessage.source へ畳まれる。-32602 ガードが無く欠落しても目に見えないため、"
         + "この経路以外にこの語を固定する手段が無い（#50 が名指しした穴）")
     XCTAssertEqual(reported?.reason, "other", "reason が名前どおり届く（セッションログの closed に載る語）")
-    XCTAssertEqual(
-      reported?.reporterGroup, ProcessGroup.terminalGroup(of: getpid()),
-      "報告者は params でなく接続の向こうのプロセス（ここではテスト自身）から辿る")
   }
 
   /// `spawn` の optional 4 件が名前どおり target へ届く（`select` 以外はガードが無い）。

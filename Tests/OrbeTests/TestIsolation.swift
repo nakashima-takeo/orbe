@@ -64,8 +64,6 @@ extension OrbeTestCase {
   func settingsFile() throws -> URL { try XCTUnwrap(SettingsPersistence.fileURL) }
   func appStateFile() throws -> URL { try XCTUnwrap(AppStatePersistence.fileURL) }
   func guiConfFile() throws -> URL { try XCTUnwrap(GuiConfig.fileURL) }
-  func tasksFile() throws -> URL { try XCTUnwrap(TaskPersistence.fileURL) }
-  func automationsFolder() throws -> URL { try XCTUnwrap(AutomationPersistence.folder) }
   func harnessConversationsFolder() throws -> URL {
     try XCTUnwrap(HarnessConversationPersistence.folder)
   }
@@ -111,7 +109,8 @@ enum TestIsolation {
     // 2. state dir（本番と同じ ORBE_STATE_DIR 経路）。永続ファイルは下の `beginCase` が caseDir へ
     //    張り直すので、この根の直下に出るのは `c<連番>` の caseDir 群と、パス長のために直下へ
     //    置かざるを得ない AF_UNIX socket（`control.sock` / `OrbeReportWireTests` の `r.sock`）と
-    //    補完の学習ストアと、テストをまたぐ fixture（`GitFixtureTemplate` のテンプレート）だけ。
+    //    補完の学習ストアと、テストをまたぐ fixture（`GitFixtureTemplate` のテンプレート）と、端末のシェル
+    //    （`shell`）と zsh の設定の置き場（`zdotdir`）だけ。
     //    子プロセス（`ControlProcess.childEnv`）へ渡すのもこの根で、in-process 側の caseDir とは違う。
     setenv(OrbePaths.stateDirEnvVar, dir.path, 1)
     // git は開発者の global / system 設定（署名・hook・除外・fsmonitor 等）を読まない。`GitRunner` は
@@ -139,6 +138,7 @@ enum TestIsolation {
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("app", isDirectory: true)
     setenv("GHOSTTY_RESOURCES_DIR", appResources.path, 1)
+    installShell(in: dir)
 
     // 3. 補完の学習ストア。`CompletionLearning.shared` は初回タッチ時の `fileURL` で in-memory
     //    ストアを焼くため、まだ誰も書いていないこの時点で固定して即タッチする。
@@ -165,6 +165,34 @@ enum TestIsolation {
     TestScratch.addCaseHooks(begin: beginCase, end: endCase)
   }
 
+  /// 端末のシェルを、利用者個人の設定を読まないものに決める。libghostty は `SHELL` を `ghostty_init` で 1 度だけ取り込む
+  /// ので、どのテスト本体よりも前に張る。張らないと、開発者の `.zshrc` などが読まれ、そこから起動したプロセスがテストの
+  /// 終了後も残る。
+  ///
+  /// - zsh にしないのは、起動の途中で端末を失うと、個人の設定を読まなくても終わらずに残るため。
+  /// - `/etc/profile` を読むのは、利用者のログインシェルと同じく `path_helper` に `PATH` を並べ替えさせるため。
+  /// - dash に引数を渡さないのは、`-l` を渡すと利用者の `~/.profile` を読むため。
+  /// - `BASH_ENV` と `ENV` を外すのは、libghostty がシェルの前に起動する bash と、対話の dash が、それぞれの指すファイルを
+  ///   読むため。
+  /// - `ZDOTDIR` も張るのは、`SHELL` に依らず起動される zsh があるため（補完の候補を作る `/bin/zsh -c` と、このプロセスの
+  ///   親が launchd のときに libghostty が起動するログインシェル）。
+  private static func installShell(in dir: URL) {
+    let script = dir.appendingPathComponent("shell")
+    let zdotdir = dir.appendingPathComponent("zdotdir", isDirectory: true)
+    do {
+      try "#!/bin/sh\n. /etc/profile\nexec /bin/dash\n"
+        .write(to: script, atomically: true, encoding: .utf8)
+      try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+      try FileManager.default.createDirectory(at: zdotdir, withIntermediateDirectories: true)
+    } catch {
+      fatalError("端末のシェルを用意できない: \(error)")
+    }
+    setenv("SHELL", script.path, 1)
+    setenv("ZDOTDIR", zdotdir.path, 1)
+    unsetenv("BASH_ENV")
+    unsetenv("ENV")
+  }
+
   /// テスト 1 件の作業ディレクトリ（`TestScratch.caseDir`）の下へ、隔離の seam を向け直す。
   ///
   /// 値の素性（永続ファイル・Home のフォルダ・同梱リソース根・プラグイン実体化先・ghostty user 層・通知音の再生層・
@@ -185,9 +213,6 @@ enum TestIsolation {
     AppStatePersistence.fileURLOverride = dir.appendingPathComponent("app-state.json")
     GuiConfig.fileURLOverride = dir.appendingPathComponent("gui.conf")
     AgentSessionLog.fileURLOverride = dir.appendingPathComponent("agent-sessions.jsonl")
-    TaskPersistence.fileURLOverride = dir.appendingPathComponent("tasks.json")
-    AutomationPersistence.folderOverride = dir.appendingPathComponent(
-      "automations", isDirectory: true)
 
     // 同梱リソースの探索根。既定は Xcode の bin を指しており空でも中立でもないため、管理下の
     // 空ディレクトリを用意する（層1 の `orbe-defaults.conf` は不在になる）。テストが同梱物を
@@ -209,10 +234,6 @@ enum TestIsolation {
     // 向ける（`WindowController` を立てるテストは軒並み agent の状態報告を流すため、張らないと鳴る）。
     AgentSoundOutput.makeOverride = { SoundPlayerFake() }
 
-    // 通知センター。テストの実行体はアプリのバンドルでないので生成点が「使えない」部品にするが、通知センターは人の
-    // システム設定に項目が残る実環境なので、ここでも記録だけするフェイクへ向ける。
-    SystemNotifierOutput.makeOverride = { SystemNotifierFake() }
-
     // 取り込んだカスタム音源の置き場。既定は `ORBE_STATE_DIR` 直下＝テスト間で共有される根なので、
     // 書いたファイルが次のテストへ残る。他の永続と同じく caseDir の下へ張り直す。
     CustomSoundStore.directoryURLOverride = dir.appendingPathComponent("sounds", isDirectory: true)
@@ -225,8 +246,8 @@ enum TestIsolation {
     HomeFolder.urlOverride = dir.appendingPathComponent(
       "home", isDirectory: true)
 
-    // 子プロセス PATH の probe。張らないと `WindowController` を立てる多数のテストが開発者の
-    // 実ログインシェルを起こし、手元の dotfiles で結果が変わる（CI と手元で違う PATH を見る）。
+    // 子プロセス PATH の probe。張らないと `WindowController` を立てる多数のテストが `SHELL`（`shell`）を起動し、
+    // PATH を得られない（`shell` は渡された引数を実行しない）。
     ShellPATH.shared = ShellPATH(probe: { "/usr/bin:/bin" })
     // 子プロセス PATH に必ず足す既知のディレクトリ。既定は Homebrew などのインストール先を含むので、テストが置いた偽物で
     // ない gh・agent（開発者のログイン済みの gh を含む）が見つかり、偽の gh を置き忘れたテスト 1 本で本物の GitHub へ

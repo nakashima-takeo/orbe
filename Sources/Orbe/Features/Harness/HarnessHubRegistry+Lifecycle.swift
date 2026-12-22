@@ -31,15 +31,6 @@ extension HarnessHubRegistry {
     }
   }
 
-  func isStarting(conversationId: String) -> Bool {
-    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId)
-    else { return false }
-    if case .starting(let hub) = entries[canonical] {
-      return !hub.isClosing
-    }
-    return false
-  }
-
   func hasActiveOrWaitingWork(conversationId: String) -> Bool {
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId),
       let entry = entries[canonical]

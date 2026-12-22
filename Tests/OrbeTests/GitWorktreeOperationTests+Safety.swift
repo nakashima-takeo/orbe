@@ -5,10 +5,10 @@ import XCTest
 
 @testable import Orbe
 
-/// `GitWorktreeOperationProbe.gitDir` と `GitWorktreeRoot.defaultBranch` の安全読込境界を守る。
+/// `GitWorktreeOperationProbe.gitDir` と `GitWorktreeRoot.branch` がファイルを安全に読み込むための境界を守る。
 ///
-/// 壊れると何が起きるか: symlink や FIFO・巨大 `.git` / `commondir` でメインスレッドが詰まるか
-/// 意図しないパスを読み、worktree 停止操作の検知や既定ブランチ判定が誤動作する。
+/// 壊れると何が起きるか: symlink や FIFO・巨大な `.git` / `HEAD` があると、メインスレッドが詰まるか、
+/// 意図しないパスを読み、停止している git 操作の検知やブランチの表示が誤動作する。
 extension GitWorktreeOperationTests {
   /// `.git` の symlink・FIFO・8,192 B 超過・NUL・非 UTF-8・非先頭行 `gitdir:`・単独 `\r` を拒否し、
   /// 8,192 B ちょうどと `..` を含む相対／絶対 `gitdir:` は正規化して受理する。
@@ -57,57 +57,7 @@ extension GitWorktreeOperationTests {
       "1 行 CRLF と相対パスは正規化して解決")
   }
 
-  /// `defaultBranch` は `commondir` が symlink・サイズ超過・NUL のときに `gitDir` へ安全にフォールバックする。
-  func testDefaultBranchFallsBackWhenCommonDirPointerIsUnsafe() throws {
-    let base = TestScratch.caseDir.appendingPathComponent("commondir-safety", isDirectory: true)
-    let common = base.appendingPathComponent("common", isDirectory: true)
-    let originHead = common.appendingPathComponent("refs/remotes/origin/HEAD")
-    try FileManager.default.createDirectory(
-      at: originHead.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try "ref: refs/remotes/origin/develop\n".write(
-      to: originHead, atomically: true, encoding: .utf8)
-
-    let cases: [(String, (URL) throws -> Void)] = [
-      (
-        "symlink",
-        { url in
-          let linkTarget = base.appendingPathComponent("target-common-ptr")
-          try (common.path + "\n").write(to: linkTarget, atomically: true, encoding: .utf8)
-          try FileManager.default.createSymbolicLink(
-            atPath: url.path, withDestinationPath: linkTarget.path)
-        }
-      ),
-      (
-        "oversized",
-        { url in
-          let head = common.path + "\n"
-          let pad = String(
-            repeating: "z",
-            count: GitWorktreeOperationProbe.maxPointerFileBytes - head.utf8.count + 1)
-          try Data((head + pad).utf8).write(to: url)
-        }
-      ),
-      (
-        "nul",
-        { url in
-          try Data((common.path + "\0\n").utf8).write(to: url)
-        }
-      ),
-    ]
-
-    for (label, writeCommonDir) in cases {
-      let wt = try makeEmptyDir(base.appendingPathComponent("wt-\(label)"))
-      let wtGit = try makeEmptyDir(base.appendingPathComponent("git-\(label)"))
-      try "gitdir: \(wtGit.path)\n".write(
-        to: wt.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
-      try writeCommonDir(wtGit.appendingPathComponent("commondir"))
-      XCTAssertEqual(
-        GitWorktreeRoot.defaultBranch(at: wt.path), "main",
-        "\(label) な commondir は参照せず gitDir へフォールバック")
-    }
-  }
-
-  /// CRLF 複数行の `.git` / `commondir` は 1 行目のみ解決し、先頭 CRLF 空行と LF なし末尾 `\r` は拒否する。
+  /// CRLF で複数行ある `.git` は 1 行目のみ解決し、先頭の CRLF 空行と、LF を伴わない末尾の `\r` は拒否する。
   func testCRLFMultilinePointerReadsOnlyFirstLine() throws {
     let base = TestScratch.caseDir.appendingPathComponent("crlf-ptr", isDirectory: true)
     let targetDir = try makeEmptyDir(base.appendingPathComponent("real-git"))
@@ -123,72 +73,34 @@ extension GitWorktreeOperationTests {
     XCTAssertNil(
       GitWorktreeOperationProbe.parseGitDirPointer(from: "gitdir: /a\r", worktreeAt: wt.path),
       "LF なし末尾 CR の gitdir: は拒否")
-
-    let common = try makeEmptyDir(base.appendingPathComponent("common"))
-    let originHead = common.appendingPathComponent("refs/remotes/origin/HEAD")
-    try FileManager.default.createDirectory(
-      at: originHead.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data("ref: refs/remotes/origin/develop\n".utf8).write(to: originHead)
-
-    try Data("\(common.path)\r\nextra\r\n".utf8)
-      .write(to: targetDir.appendingPathComponent("commondir"))
-    XCTAssertEqual(
-      GitWorktreeRoot.defaultBranch(at: wt.path), "develop",
-      "CRLF 複数行 commondir の 1 行目のみ参照")
-
-    try Data("\r\n\(common.path)\n".utf8)
-      .write(to: targetDir.appendingPathComponent("commondir"))
-    XCTAssertEqual(
-      GitWorktreeRoot.defaultBranch(at: wt.path), "main",
-      "先頭 CRLF 空行 commondir は無効扱いでフォールバック")
   }
 
-  /// `HEAD` と `origin/HEAD` が symlink・FIFO・サイズ超過のときブロックせず `nil` を返す。
-  func testSymbolicRefRejectsSymlinkFifoAndOversizedFiles() throws {
+  /// `branch` は `HEAD` が symlink・FIFO・サイズ超過のときブロックせず `nil` を返す。
+  func testBranchRejectsSymlinkFifoAndOversizedHead() throws {
     let base = try makeEmptyDir(
-      TestScratch.caseDir.appendingPathComponent("symref-safety", isDirectory: true))
+      TestScratch.caseDir.appendingPathComponent("head-safety", isDirectory: true))
+    let line = "ref: refs/heads/feat\n"
     let realHead = base.appendingPathComponent("real-head")
-    let realOrigin = base.appendingPathComponent("real-origin")
-    try Data("ref: refs/heads/feat\n".utf8).write(to: realHead)
-    try Data("ref: refs/remotes/origin/develop\n".utf8).write(to: realOrigin)
-    let overLine = "ref: refs/heads/feat\n"
-    let overData = Data(
-      (overLine
-        + String(
-          repeating: "x",
-          count: GitWorktreeOperationProbe.maxPointerFileBytes - overLine.utf8.count + 1)).utf8)
+    try Data(line.utf8).write(to: realHead)
+    let padding = String(
+      repeating: "x", count: GitWorktreeOperationProbe.maxPointerFileBytes - line.utf8.count + 1)
 
-    for (label, install) in [
+    let cases: [(String, (URL) throws -> Void)] = [
       (
         "symlink",
-        { (head: URL, origin: URL) throws in
+        { head in
           try FileManager.default.createSymbolicLink(
             atPath: head.path, withDestinationPath: realHead.path)
-          try FileManager.default.createSymbolicLink(
-            atPath: origin.path, withDestinationPath: realOrigin.path)
         }
       ),
-      (
-        "fifo",
-        { (head: URL, origin: URL) throws in
-          XCTAssertEqual(mkfifo(head.path, 0o600), 0)
-          XCTAssertEqual(mkfifo(origin.path, 0o600), 0)
-        }
-      ),
-      (
-        "oversized",
-        { (head: URL, origin: URL) throws in
-          try overData.write(to: head)
-          try overData.write(to: origin)
-        }
-      ),
-    ] {
+      ("fifo", { head in XCTAssertEqual(mkfifo(head.path, 0o600), 0) }),
+      ("oversized", { head in try Data((line + padding).utf8).write(to: head) }),
+    ]
+    for (label, install) in cases {
       let repo = try makeEmptyDir(base.appendingPathComponent("repo-\(label)"))
-      let originDir = try makeEmptyDir(repo.appendingPathComponent(".git/refs/remotes/origin"))
-      try install(
-        repo.appendingPathComponent(".git/HEAD"), originDir.appendingPathComponent("HEAD"))
+      let gitDir = try makeEmptyDir(repo.appendingPathComponent(".git"))
+      try install(gitDir.appendingPathComponent("HEAD"))
       XCTAssertNil(GitWorktreeRoot.branch(at: repo.path), "\(label): HEAD を拒否")
-      XCTAssertNil(GitWorktreeRoot.defaultBranch(at: repo.path), "\(label): origin/HEAD を拒否")
     }
   }
 

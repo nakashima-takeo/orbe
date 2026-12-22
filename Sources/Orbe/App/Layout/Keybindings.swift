@@ -23,7 +23,7 @@ enum ChromeAction {
   case scrollToTop  // スクロールバック先頭へジャンプ
   case scrollToBottom  // スクロールバック末尾へジャンプ
   case toggleHelp  // ヘルプオーバーレイ（ショートカットチートシート）をトグル開閉
-  case toggleEditorFace  // エディターを開く・閉じる。選んでいるタブが無ければ root の連の左端のタブ（連が無ければ root で起こす新しいタブ）をエディターで開く
+  case toggleEditorFace  // エディターを開く・閉じる。選んでいるタブが無ければ shell の新しいタブを開いてエディターで見せる
   case saveDocument  // エディター焦点の文書を保存
   case toggleEditorSidebar  // エディターの左の列（ツリー）を開く・閉じる
   case toggleEditorItemList  // エディターの上のバーの今の項目の一覧を開く・閉じる

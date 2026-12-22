@@ -44,7 +44,7 @@ extension EditorDiffListPullRequestTests {
 
   static func makeHostContent(
     number: Int, paths: [String], base: String, head: String,
-    state: GitHubItemSummary.State, viewed: Set<String> = []
+    state: GitHubPullRequestState, viewed: Set<String> = []
   ) -> GitHubPullRequestContent {
     GitHubPullRequestContent(
       nodeID: "PR_\(number)", number: number, title: "PR #\(number)",
@@ -126,7 +126,7 @@ private final class ActiveNumberBox {
   }
 
   func makeContentAt(
-    _ number: Int, _ paths: [String], _ commit: String, _ state: GitHubItemSummary.State,
+    _ number: Int, _ paths: [String], _ commit: String, _ state: GitHubPullRequestState,
     viewed: Set<String> = []
   ) -> GitHubPullRequestContent {
     EditorDiffListPullRequestTests.makeHostContent(
@@ -134,7 +134,7 @@ private final class ActiveNumberBox {
   }
 
   func makeContentWithState(
-    _ number: Int, _ paths: [String], _ state: GitHubItemSummary.State
+    _ number: Int, _ paths: [String], _ state: GitHubPullRequestState
   ) -> GitHubPullRequestContent {
     makeContentAt(number, paths, head, state)
   }
