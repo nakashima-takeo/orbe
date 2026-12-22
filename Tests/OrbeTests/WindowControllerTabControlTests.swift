@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -157,7 +158,10 @@ final class WindowControllerTabControlTests: OrbeTestCase {
 
   // MARK: - controlFocusTab
 
-  /// 別 WS のタブを focus すると、その WS がアクティブになる。
+  /// 別 WS のタブを focus すると、その WS がアクティブになり、そのタブの端末がフォーカスを受ける。パレットが開いている間は選択だけが
+  /// 移り、フォーカスはパレットを閉じたときに移る。
+  ///
+  /// 壊れると何が起きるか: パレットに打っている文字・esc・↵ が、agent の focus_tab を機に裏の端末へ届く。
   func testFocusTabAcrossWorkspacesActivatesTarget() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("background")])
     XCTAssertEqual(wc.window.title, "main", "前提: main がアクティブ")
@@ -173,6 +177,19 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     XCTAssertTrue(
       wc.window.firstResponder === wc.current.selectedTab?.surface,
       "first responder はそのタブの surface へ移る")
+
+    wc.showWorkspacePalette()
+    pumpMain(until: { wc.window.firstResponder is NSTextView }, "前提: パレットの入力欄にフォーカス")
+    let field = wc.window.firstResponder
+    let main = try XCTUnwrap(wc.workspaces.first { $0.name == "main" }?.tabs.first)
+    guard case .success = wc.controlFocusTab(tabId: main.id) else {
+      return XCTFail("focus_tab は success")
+    }
+    XCTAssertTrue(wc.activeTab === main, "パレットが開いていても選択は移る")
+    XCTAssertTrue(wc.window.firstResponder === field, "フォーカスはパレットの入力欄のまま")
+
+    wc.dismissPalette()
+    XCTAssertTrue(wc.window.firstResponder === main.surface, "パレットを閉じると、フォーカスは選択が移った先の端末へ移る")
   }
 
   /// 同じ WS の非選択タブを focus すると選択が移る。
