@@ -59,6 +59,7 @@ private final class HarnessFileDropFlowStage {
   private let controller: WindowController
   private let host: HarnessTabHostView
   private let stream: HarnessStreamModel
+  private var pasteboards: [NSPasteboard] = []
 
   var cwd: String { stream.resolvedCwdPath() }
   var draft: String { stream.composer.draft }
@@ -93,6 +94,7 @@ private final class HarnessFileDropFlowStage {
   }
 
   func tearDown() {
+    pasteboards.forEach { $0.releaseGlobally() }
     controller.finalizeHarnessForTermination()
     window.contentView = nil
     RunLoop.current.run(until: Date().addingTimeInterval(0.02))
@@ -135,6 +137,7 @@ private final class HarnessFileDropFlowStage {
 
   private func drag(_ urls: [URL]) -> FakeDraggingInfo {
     let pasteboard = NSPasteboard.withUniqueName()
+    pasteboards.append(pasteboard)
     pasteboard.writeObjects(urls.map { $0 as NSURL })
     return FakeDraggingInfo(at: NSPoint(x: 460, y: 340), pasteboard: pasteboard)
   }
