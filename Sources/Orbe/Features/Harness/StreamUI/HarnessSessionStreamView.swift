@@ -17,11 +17,6 @@ struct HarnessSessionStreamView: View {
 }
 
 private struct HarnessSessionScrollContentView: View {
-  private struct ScrollViewportMetrics: Equatable {
-    let atBottom: Bool
-    let viewportHeight: CGFloat
-  }
-
   let data: HarnessSessionStreamData
   let liveStream: HarnessStreamModel
 
@@ -49,13 +44,10 @@ private struct HarnessSessionScrollContentView: View {
       .onScrollPhaseChange { oldPhase, newPhase, context in
         handleScrollPhaseChange(oldPhase: oldPhase, newPhase: newPhase, geometry: context.geometry)
       }
-      .onScrollGeometryChange(for: ScrollViewportMetrics.self) { geometry in
-        let atBottom = HarnessStreamScrollMath.isAtBottom(geometry)
-        bottomReach.latest = atBottom
-        return ScrollViewportMetrics(
-          atBottom: atBottom,
-          viewportHeight: HarnessStreamScrollMath.quantizedHeight(geometry.containerSize.height)
-        )
+      .onScrollGeometryChange(for: HarnessStreamScrollMetrics.self) { geometry in
+        let metrics = HarnessStreamScrollMetrics(geometry)
+        bottomReach.latest = metrics.atBottom
+        return metrics
       } action: { oldMetrics, newMetrics in
         handleScrollGeometryChange(oldMetrics: oldMetrics, newMetrics: newMetrics, proxy: proxy)
       }
@@ -132,6 +124,8 @@ private struct HarnessSessionScrollContentView: View {
       data.onUserScrollStart()
       data.onNearBottomChange(atBottom)
     }
+    // 収束中の下端外は行の高さの確定によるもので、利用者の離脱ではない。
+    guard !bottomReach.isConvergingToBottom else { return }
     if isUser, !atBottom {
       data.onBottomPinChange(false)
     }
@@ -143,10 +137,17 @@ private struct HarnessSessionScrollContentView: View {
   }
 
   private func handleScrollGeometryChange(
-    oldMetrics: ScrollViewportMetrics,
-    newMetrics: ScrollViewportMetrics,
+    oldMetrics: HarnessStreamScrollMetrics,
+    newMetrics: HarnessStreamScrollMetrics,
     proxy: ScrollViewProxy
   ) {
+    if newMetrics.contentHeight != oldMetrics.contentHeight {
+      bottomReach.contentHeightDidChange()
+      guard
+        newMetrics.atBottom != oldMetrics.atBottom
+          || newMetrics.viewportHeight != oldMetrics.viewportHeight
+      else { return }
+    }
     let latest = bottomReach.latest ?? newMetrics.atBottom
     let viewportShrank =
       oldMetrics.viewportHeight > 0
@@ -160,18 +161,20 @@ private struct HarnessSessionScrollContentView: View {
       bottomReach.isSettlingBottomFollow = false
       bottomReach.settleGeneration &+= 1
       data.onNearBottomChange(true)
-    } else {
-      let pending = liveStream.sessionStates[data.sessionId]?.scrollRequest
-      let hasPendingNonAnimatedBottomRequest =
-        pending?.targetId == HarnessSessionStreamView.bottomAnchorId && pending?.animated == false
-      if bottomReach.isUserScrolling
-        || (!bottomReach.isSuppressingUnpinReport && !hasPendingNonAnimatedBottomRequest)
-      {
-        data.onNearBottomChange(false)
-      }
+      return
     }
-    if bottomReach.isUserScrolling, !latest {
+    let pending = liveStream.sessionStates[data.sessionId]?.scrollRequest
+    let hasPendingNonAnimatedBottomRequest =
+      pending?.targetId == HarnessSessionStreamView.bottomAnchorId && pending?.animated == false
+    if bottomReach.isUserScrolling {
+      let isJumpingToBottom =
+        bottomReach.isConvergingToBottom
+        || (hasPendingNonAnimatedBottomRequest && pending?.origin == .userJump)
+      guard !isJumpingToBottom else { return }
+      data.onNearBottomChange(false)
       data.onBottomPinChange(false)
+    } else if !bottomReach.isSuppressingUnpinReport, !hasPendingNonAnimatedBottomRequest {
+      data.onNearBottomChange(false)
     }
   }
 
@@ -198,18 +201,15 @@ private struct HarnessSessionScrollContentView: View {
     case .userJump:
       bottomReach.beginIntent(.jumpToBottom(animated: false))
       followBottomAnchor(proxy)
-      bottomReach.scheduleBottomConvergence(proxy: proxy, onComplete: data.onNearBottomChange)
+      bottomReach.convergeToBottom(
+        move: { bottomReach.scrollToBottom(proxy) },
+        onSettled: data.onNearBottomChange)
     }
   }
 
   private func moveToTop(_ proxy: ScrollViewProxy) {
     bottomReach.beginIntent(.jumpToTop)
-    if !bottomReach.scrollToTopDirectly() {
-      proxy.scrollTo(HarnessSessionStreamView.topAnchorId, anchor: .top)
-    }
-    if let latest = bottomReach.latest {
-      data.onNearBottomChange(latest)
-    }
+    proxy.scrollTo(HarnessSessionStreamView.topAnchorId, anchor: .top)
     bottomReach.scheduleKeyboardSettle(data.onNearBottomChange)
   }
 
@@ -220,11 +220,12 @@ private struct HarnessSessionScrollContentView: View {
     if !isBottom || wasSuppressing, let latest = bottomReach.latest {
       data.onNearBottomChange(latest)
     }
+    let scroll = { proxy.scrollTo(request.targetId, anchor: request.anchor) }
     if !request.animated || reduceMotion {
-      proxy.scrollTo(request.targetId, anchor: request.anchor)
+      scroll()
     } else {
-      withAnimation(.easeOut(duration: Theme.Motion.base)) {
-        proxy.scrollTo(request.targetId, anchor: request.anchor)
+      bottomReach.performAnimatedMove {
+        withAnimation(.easeOut(duration: Theme.Motion.base)) { scroll() }
       }
     }
   }
@@ -235,7 +236,7 @@ private struct HarnessSessionScrollContentView: View {
     bottomReach.awaitsLiveInlineAppear = false
     if !bottomReach.isUserScrolling {
       followBottomAnchor(proxy)
-    } else if !bottomReach.isSettlingBottomFollow, let latest = bottomReach.latest {
+    } else if !bottomReach.isSuppressingUnpinReport, let latest = bottomReach.latest {
       data.onNearBottomChange(latest)
     }
   }
@@ -244,7 +245,7 @@ private struct HarnessSessionScrollContentView: View {
     guard !showsInline else { return }
     let wasAwaiting = bottomReach.awaitsLiveInlineAppear
     bottomReach.awaitsLiveInlineAppear = false
-    if wasAwaiting, !bottomReach.isSettlingBottomFollow, let latest = bottomReach.latest {
+    if wasAwaiting, !bottomReach.isSuppressingUnpinReport, let latest = bottomReach.latest {
       data.onNearBottomChange(latest)
     }
   }
@@ -273,7 +274,7 @@ private struct HarnessSessionScrollContentView: View {
     bottomReach.isSettlingBottomFollow = true
     bottomReach.settleGeneration &+= 1
     let generation = bottomReach.settleGeneration
-    proxy.scrollTo(HarnessSessionStreamView.bottomAnchorId, anchor: .bottom)
+    bottomReach.scrollToBottom(proxy)
     DispatchQueue.main.async {
       guard !bottomReach.isDisposed,
         bottomReach.settleGeneration == generation,
@@ -281,7 +282,7 @@ private struct HarnessSessionScrollContentView: View {
       else { return }
       guard !bottomReach.isUserScrolling, data.canAutoFollowBottom() else {
         bottomReach.isSettlingBottomFollow = false
-        if !bottomReach.awaitsLiveInlineAppear, let latest = bottomReach.latest {
+        if !bottomReach.isSuppressingUnpinReport, let latest = bottomReach.latest {
           data.onNearBottomChange(latest)
         }
         return
@@ -300,14 +301,14 @@ private struct HarnessSessionScrollContentView: View {
     bottomReach.isSettlingBottomFollow = true
     bottomReach.settleGeneration &+= 1
     let generation = bottomReach.settleGeneration
-    proxy.scrollTo(HarnessSessionStreamView.bottomAnchorId, anchor: .bottom)
+    bottomReach.scrollToBottom(proxy)
     DispatchQueue.main.async {
       guard !bottomReach.isDisposed,
         bottomReach.settleGeneration == generation,
         bottomReach.isSettlingBottomFollow
       else { return }
       bottomReach.isSettlingBottomFollow = false
-      if !bottomReach.awaitsLiveInlineAppear, let latest = bottomReach.latest {
+      if !bottomReach.isSuppressingUnpinReport, let latest = bottomReach.latest {
         data.onNearBottomChange(latest)
       }
     }

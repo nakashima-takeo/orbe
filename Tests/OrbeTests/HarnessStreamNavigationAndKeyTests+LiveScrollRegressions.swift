@@ -177,8 +177,7 @@ extension HarnessStreamNavigationAndKeyTests {
   ) throws {
     let tracker = model.scrollTracker(for: "s1")
     model.updateBottomPin(true, in: "s1")
-    model.requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
+    requestAutoFollow(model)
     pumpMain(
       until: {
         window.contentView?.layoutSubtreeIfNeeded()
@@ -189,8 +188,7 @@ extension HarnessStreamNavigationAndKeyTests {
       timeout: Support.timeout, "最下部ピンを確立する")
     nextTurn()
 
-    model.requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
+    requestAutoFollow(model)
     flushSyncLayout(window)
     XCTAssertNil(
       model.sessionStates["s1"]?.scrollRequest, "前提: 非アニメーション下端追従要求が消費されて保留窓へ入る")
@@ -290,8 +288,7 @@ extension HarnessStreamNavigationAndKeyTests {
     let (longWindow, longScroll) = try mountStreamScrollWindow(model: longModel)
     defer { longWindow.contentView = nil }
     longModel.updateBottomPin(true, in: "s1")
-    longModel.requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
+    requestAutoFollow(longModel)
     pumpMain(
       until: {
         longWindow.contentView?.layoutSubtreeIfNeeded()

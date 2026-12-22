@@ -108,6 +108,138 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(model.showsComposerLiveStatus)
   }
 
+  /// 可視高を大きく超える長い回答が末尾に続く会話でも、先頭からの 1 回の `⌘↓` で最新回答の末尾へ着地する。
+  func testJumpToBottomLandsWhenLastAnswersExceedViewport() throws {
+    let model = makeKeyboardScrollModel(turnCount: 60, longTailCount: 4)
+    let tracker = model.scrollTracker(for: "s1")
+    let (window, scrollView) = try mountStreamScrollWindow(model: model, height: 400)
+    defer { window.contentView = nil }
+    XCTAssertTrue(model.handleFaceAction(.scrollToTop))
+    settleKeyboardScroll(window)
+    XCTAssertLessThanOrEqual(scrollView.contentView.bounds.minY, 1, "前提: 先頭にいる")
+
+    XCTAssertTrue(model.handleFaceAction(.scrollToBottom))
+    settleKeyboardScroll(window, turns: 20)
+    XCTAssertTrue(isAtBottom(scrollView))
+    XCTAssertTrue(tracker.isPinnedToBottom)
+    XCTAssertEqual(tracker.isNearBottom, true)
+  }
+
+  /// 長大会話の先頭付近で手動スクロールしている途中でも、`⌘↓` は末尾へ着地して下端ピンを保つ。
+  func testJumpToBottomLandsDuringManualScrollingNearTopOfLongStream() throws {
+    let model = makeKeyboardScrollModel(turnCount: 300)
+    let tracker = model.scrollTracker(for: "s1")
+    let (window, scrollView) = try mountStreamScrollWindow(model: model, height: 400)
+    defer { window.contentView = nil }
+    XCTAssertTrue(model.handleFaceAction(.scrollToTop))
+    settleKeyboardScroll(window)
+    sendTrackpadScroll(to: scrollView, dy: 0, phase: .began)
+    sendTrackpadScroll(to: scrollView, dy: -200, phase: .changed)
+    awaitKeyboardScroll(window, "前提: 手動スクロール中になる") {
+      tracker.scrollLatch?.isUserScrolling == true
+    }
+
+    XCTAssertTrue(model.handleFaceAction(.scrollToBottom))
+    settleKeyboardScroll(window, turns: 20)
+    XCTAssertTrue(isAtBottom(scrollView))
+    XCTAssertTrue(tracker.isPinnedToBottom)
+    sendTrackpadScroll(to: scrollView, dy: 0, phase: .ended)
+    settleKeyboardScroll(window)
+    XCTAssertTrue(isAtBottom(scrollView))
+    XCTAssertTrue(tracker.isPinnedToBottom)
+    XCTAssertEqual(tracker.isNearBottom, true)
+  }
+
+  /// 末尾への収束は、手動スクロール中でも下端が安定するまで続き、新しい操作で止まり、届かなければ有限回で終わる。
+  func testBottomConvergenceContinuesWhileScrollingAndStopsOnNewIntentOrLimit() {
+    let document = FlippedDocumentView(frame: NSRect(x: 0, y: 0, width: 100, height: 1_000))
+    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 100, height: 400))
+    scrollView.documentView = document
+    let latch = BottomReachLatch()
+    latch.attachScrollView(scrollView)
+    latch.isUserScrolling = true
+    var moves = 0
+    var settled: [Bool] = []
+    func converge(growingTimes: Int) {
+      moves = 0
+      settled = []
+      latch.convergeToBottom(
+        move: {
+          moves += 1
+          scrollView.contentView.scroll(
+            to: NSPoint(x: 0, y: document.frame.height - scrollView.contentView.bounds.height))
+          if moves <= growingTimes {
+            document.setFrameSize(NSSize(width: 100, height: document.frame.height + 1_000))
+          }
+        }, onSettled: { settled.append($0) })
+    }
+
+    converge(growingTimes: 5)
+    pumpMain(until: { !latch.isConvergingToBottom }, timeout: Support.timeout)
+    XCTAssertEqual(moves, 6, "伸びるたびに移動し直す")
+    XCTAssertEqual(settled, [true])
+
+    document.setFrameSize(NSSize(width: 100, height: document.frame.height + 1_000))
+    converge(growingTimes: 5)
+    nextTurn()
+    latch.beginIntent(.userScrollStart)
+    let movesAtCancel = moves
+    for _ in 0..<4 { nextTurn() }
+    XCTAssertGreaterThan(movesAtCancel, 0, "前提: 収束の途中で取り消す")
+    XCTAssertEqual(moves, movesAtCancel, "新しい操作の後は移動しない")
+    XCTAssertEqual(settled, [])
+
+    converge(growingTimes: .max)
+    pumpMain(until: { !latch.isConvergingToBottom }, timeout: Support.timeout)
+    XCTAssertEqual(settled, [false], "届かないまま有限回で終わる")
+  }
+
+  /// `⌘↓` の直後に同じターンで `⌘↑` を押しても、先行の末尾移動で引き戻されず先頭に留まる。
+  func testJumpToTopSupersedesJumpToBottomInSameTurn() throws {
+    let model = makeKeyboardScrollModel(turnCount: 200)
+    let tracker = model.scrollTracker(for: "s1")
+    let (window, scrollView) = try mountStreamScrollWindow(model: model, height: 400)
+    defer { window.contentView = nil }
+    XCTAssertTrue(model.handleFaceAction(.scrollToTop))
+    settleKeyboardScroll(window)
+
+    for flushesBetween in [false, true] {
+      XCTAssertTrue(model.handleFaceAction(.scrollToBottom))
+      if flushesBetween {
+        CATransaction.flush()
+        XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "前提: 末尾移動が始まっている")
+      }
+      XCTAssertTrue(model.handleFaceAction(.scrollToTop))
+      settleKeyboardScroll(window, turns: 20)
+      XCTAssertLessThanOrEqual(scrollView.contentView.bounds.minY, 1, "\(flushesBetween)")
+      XCTAssertFalse(tracker.isPinnedToBottom)
+      XCTAssertEqual(tracker.isNearBottom, false)
+    }
+  }
+
+  /// `⌘↓` の移動が始まった直後のターンジャンプも、末尾へ引き戻されず対象の発話へ着地する。
+  func testTurnJumpSupersedesJumpToBottomInSameTurn() throws {
+    let model = makeKeyboardScrollModel(turnCount: 200)
+    let tracker = model.scrollTracker(for: "s1")
+    let (window, scrollView) = try mountStreamScrollWindow(model: model, height: 400)
+    defer { window.contentView = nil }
+    XCTAssertTrue(model.handleFaceAction(.scrollToTop))
+    settleKeyboardScroll(window)
+
+    XCTAssertTrue(model.handleFaceAction(.scrollToBottom))
+    CATransaction.flush()
+    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "前提: 末尾移動が始まっている")
+    model.jumpToTurn(index: 0)
+    awaitKeyboardScroll(window, "先頭ターンへ着地する") {
+      tracker.visibleItemIDs.contains(model.displayedTurnAnchorIDs[0])
+        && tracker.isNearBottom == false
+    }
+    settleKeyboardScroll(window, turns: 20)
+    XCTAssertFalse(isAtBottom(scrollView))
+    XCTAssertTrue(tracker.visibleItemIDs.contains(model.displayedTurnAnchorIDs[0]))
+    XCTAssertFalse(tracker.isPinnedToBottom)
+  }
+
   /// 1 画面に収まる会話の `Home` は下端ピンだけを外し、`↓ 最新へ` は出さない。
   func testJumpToTopUnpinsShortStreamWithoutShowingLiveStatus() throws {
     let model = HarnessStreamModel.preview(
@@ -189,7 +321,10 @@ extension HarnessStreamNavigationAndKeyTests {
 
   // MARK: - Helpers
 
-  private func makeKeyboardScrollModel(turnCount: Int) -> HarnessStreamModel {
+  /// `longTailCount` は、末尾に続ける可視高より長い回答の件数。
+  private func makeKeyboardScrollModel(
+    turnCount: Int, longTailCount: Int = 0
+  ) -> HarnessStreamModel {
     let entries = (0..<turnCount).flatMap { turn -> [HarnessEntry] in
       [
         .delivered(items: [
@@ -201,9 +336,15 @@ extension HarnessStreamNavigationAndKeyTests {
             + "\n\n```swift\nlet wide = \"\(String(repeating: "x", count: 200))\"\n```"),
       ]
     }
+    let longTail = (0..<longTailCount).map { index in
+      HarnessEntry.message(
+        text: (0..<(40 + index * 15)).map { "長い回答 \(index) の段落 \($0) です。" }
+          .joined(separator: "\n\n"))
+    }
     return HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [liveScrollSummary(state: .working)],
-      entriesBySession: ["s1": entries], previewNow: Date(timeIntervalSince1970: 1_700_000_042))
+      entriesBySession: ["s1": entries + longTail],
+      previewNow: Date(timeIntervalSince1970: 1_700_000_042))
   }
 
   private func awaitKeyboardScroll(
@@ -216,8 +357,8 @@ extension HarnessStreamNavigationAndKeyTests {
       }, timeout: Support.timeout, message)
   }
 
-  private func settleKeyboardScroll(_ window: NSWindow) {
-    for _ in 0..<4 { flush(window) }
+  private func settleKeyboardScroll(_ window: NSWindow, turns: Int = 4) {
+    for _ in 0..<turns { flush(window) }
   }
 }
 

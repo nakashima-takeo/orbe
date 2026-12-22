@@ -53,6 +53,19 @@ enum HarnessStreamScrollMath {
   }
 }
 
+/// ストリームの縦スクロールの監視値。高さは端数の揺れを変化とみなさないよう量子化する。
+struct HarnessStreamScrollMetrics: Equatable {
+  let atBottom: Bool
+  let viewportHeight: CGFloat
+  let contentHeight: CGFloat
+
+  init(_ geometry: ScrollGeometry) {
+    atBottom = HarnessStreamScrollMath.isAtBottom(geometry)
+    viewportHeight = HarnessStreamScrollMath.quantizedHeight(geometry.containerSize.height)
+    contentHeight = HarnessStreamScrollMath.quantizedHeight(geometry.contentSize.height)
+  }
+}
+
 /// ストリームの縦 `ScrollView` の実体（`NSScrollView`）を `latch` へ渡す不可視ビュー。
 /// 最上段の余白に置き、内側にあるコードブロックや表の横スクロール領域を捕捉しないようにする。
 struct HarnessStreamScrollViewBridge: NSViewRepresentable {
@@ -119,6 +132,16 @@ final class BottomReachLatch {
     case layoutSettle(HarnessLayoutSettleRequest.Kind)
   }
 
+  /// 末尾への明示移動の収束状態。
+  private struct BottomConvergence {
+    var remainingMoves = 12
+    var stableTurns = 0
+    let move: @MainActor () -> Void
+    let onSettled: @MainActor (Bool) -> Void
+  }
+
+  private static let convergenceStableTurns = 3
+
   var latest: Bool?
   var isUserScrolling = false
   var isSettlingBottomFollow = false
@@ -130,10 +153,15 @@ final class BottomReachLatch {
 
   private weak var scrollView: NSScrollView?
   private var keyboardSettleGeneration: UInt64 = 0
-  private var convergenceGeneration: UInt64 = 0
+  private var convergence: BottomConvergence?
+  private var moveGeneration: UInt64 = 0
+  /// 現在のターンで発行した末尾への `scrollTo` の数。
+  private var bottomMovesInTurn = 0
+
+  var isConvergingToBottom: Bool { convergence != nil }
 
   var isSuppressingUnpinReport: Bool {
-    isSettlingBottomFollow || awaitsLiveInlineAppear
+    isSettlingBottomFollow || awaitsLiveInlineAppear || isConvergingToBottom
   }
 
   func attachScrollView(_ scrollView: NSScrollView) {
@@ -154,7 +182,7 @@ final class BottomReachLatch {
     cancelFollowWait()
     cancelLayoutSettleWait()
     cancelKeyboardSettleWait()
-    cancelBottomConvergence()
+    cancelPendingMove()
   }
 
   func beginIntent(_ intent: ScrollIntent) {
@@ -163,13 +191,13 @@ final class BottomReachLatch {
     case .userScrollStart, .keyboardPage, .jumpToTop, .jumpToTarget, .jumpToBottom(animated: true):
       cancelFollowWait()
       cancelLayoutSettleWait()
-      cancelBottomConvergence()
+      cancelPendingMove()
     case .jumpToBottom(animated: false):
       cancelLayoutSettleWait()
-      cancelBottomConvergence()
+      cancelPendingMove()
     case .layoutSettle(.expand):
       cancelFollowWait()
-      cancelBottomConvergence()
+      cancelPendingMove()
     case .autoFollowBottom, .layoutSettle(.collapse):
       break
     }
@@ -190,7 +218,6 @@ final class BottomReachLatch {
     onImmediate: @MainActor (Bool) -> Void,
     onSettled: @escaping @MainActor (Bool) -> Void
   ) {
-    beginIntent(.keyboardPage)
     guard let scrollView, let document = scrollView.documentView else { return }
     let clipView = scrollView.contentView
     scroll(
@@ -204,56 +231,94 @@ final class BottomReachLatch {
     scheduleKeyboardSettle(onSettled)
   }
 
-  /// 先頭へ直接移動する。背後のスクロールビューを捕捉していなければ何もせず `false`。
-  func scrollToTopDirectly() -> Bool {
-    guard let scrollView, let document = scrollView.documentView else { return false }
-    let clipView = scrollView.contentView
-    scroll(
-      scrollView,
-      toY: HarnessStreamScrollMath.verticalBounds(
-        documentBounds: document.bounds, clipBounds: clipView.bounds,
-        contentInsets: clipView.contentInsets, isFlipped: document.isFlipped
-      ).topY)
-    latest = measureAtBottom()
-    return true
-  }
-
   /// 次のメインターンで実測し直して `onSettled` へ渡す。後続の操作・手動スクロールで取り消す。
   func scheduleKeyboardSettle(_ onSettled: @escaping @MainActor (Bool) -> Void) {
     keyboardSettleGeneration &+= 1
     let generation = keyboardSettleGeneration
-    DispatchQueue.main.async { [self] in
-      guard !isDisposed, keyboardSettleGeneration == generation, !isUserScrolling,
-        let atBottom = measureAtBottom() ?? latest
-      else { return }
-      latest = atBottom
-      onSettled(atBottom)
+    measureNextTurn { [self] in
+      keyboardSettleGeneration == generation && !isUserScrolling
+    } onMeasured: {
+      onSettled($0)
     }
   }
 
-  /// 末尾への移動が推定高の誤差で下端手前に止まったとき、下端へ届くまで有限回だけ移動し直す。
-  func scheduleBottomConvergence(
-    proxy: ScrollViewProxy,
-    remainingRetries: Int = 2,
-    onComplete: @escaping @MainActor (Bool) -> Void
+  /// 末尾への明示移動を下端へ収束させる。遅延生成される行は表示されて初めて高さが確定し、着地した後に文書が伸びるため、
+  /// 下端に着いた状態がレイアウト変化なしに数ターン続くまで `move` で移動し直す。`beginIntent` による後続の操作で取り消す。
+  func convergeToBottom(
+    move: @escaping @MainActor () -> Void,
+    onSettled: @escaping @MainActor (Bool) -> Void
   ) {
-    convergenceGeneration &+= 1
-    let generation = convergenceGeneration
+    cancelPendingMove()
+    convergence = BottomConvergence(move: move, onSettled: onSettled)
+    scheduleConvergenceCheck()
+  }
+
+  func scrollToBottom(_ proxy: ScrollViewProxy) {
+    proxy.scrollTo(HarnessSessionStreamView.bottomAnchorId, anchor: .bottom)
+    bottomMovesInTurn += 1
+    DispatchQueue.main.async { [self] in bottomMovesInTurn -= 1 }
+  }
+
+  /// アニメーション付きで移動する。末尾への `scrollTo` と同じターンに重ねると末尾へ寄せられるため、そのときだけ次の
+  /// メインターンで始める。始める前なら `beginIntent` による後続の操作で取り消す。
+  func performAnimatedMove(_ move: @escaping @MainActor () -> Void) {
+    guard bottomMovesInTurn > 0 else {
+      move()
+      return
+    }
+    let generation = moveGeneration
     DispatchQueue.main.async { [self] in
-      guard !isDisposed, convergenceGeneration == generation, !isUserScrolling else { return }
-      let atBottom = measureAtBottom() ?? latest ?? false
-      if !atBottom, remainingRetries > 0 {
-        proxy.scrollTo(HarnessSessionStreamView.bottomAnchorId, anchor: .bottom)
-        scheduleBottomConvergence(
-          proxy: proxy, remainingRetries: remainingRetries - 1, onComplete: onComplete)
-        return
-      }
-      latest = atBottom
-      onComplete(atBottom)
+      guard moveGeneration == generation else { return }
+      move()
     }
   }
 
-  func cancelFollowWait() {
+  /// 文書の高さが変わったことを収束へ伝える。
+  func contentHeightDidChange() {
+    convergence?.stableTurns = 0
+  }
+
+  private func scheduleConvergenceCheck() {
+    let generation = moveGeneration
+    measureNextTurn { [self] in
+      moveGeneration == generation
+    } onMeasured: { [self] in
+      advanceConvergence(atBottom: $0)
+    }
+  }
+
+  /// 次のメインターンで、未反映の描画更新とレイアウトを確定させてから下端到達を実測する。確定の最中に後続の操作がこの実測を
+  /// 取り消すことがあるので、`isCurrent` は確定の前後で確かめる。
+  private func measureNextTurn(
+    while isCurrent: @escaping @MainActor () -> Bool,
+    onMeasured: @escaping @MainActor (Bool) -> Void
+  ) {
+    DispatchQueue.main.async { [self] in
+      guard isCurrent() else { return }
+      scrollView?.window?.contentView?.layoutSubtreeIfNeeded()
+      guard isCurrent() else { return }
+      let atBottom = measureAtBottom() ?? latest ?? false
+      latest = atBottom
+      onMeasured(atBottom)
+    }
+  }
+
+  private func advanceConvergence(atBottom: Bool) {
+    guard var current = convergence else { return }
+    current.stableTurns = atBottom ? current.stableTurns + 1 : 0
+    guard current.stableTurns < Self.convergenceStableTurns, atBottom || current.remainingMoves > 0
+    else {
+      cancelPendingMove()
+      current.onSettled(atBottom)
+      return
+    }
+    if !atBottom { current.remainingMoves -= 1 }
+    convergence = current
+    if !atBottom { current.move() }
+    scheduleConvergenceCheck()
+  }
+
+  private func cancelFollowWait() {
     isSettlingBottomFollow = false
     awaitsLiveInlineAppear = false
     settleGeneration &+= 1
@@ -267,8 +332,9 @@ final class BottomReachLatch {
     keyboardSettleGeneration &+= 1
   }
 
-  private func cancelBottomConvergence() {
-    convergenceGeneration &+= 1
+  private func cancelPendingMove() {
+    convergence = nil
+    moveGeneration &+= 1
   }
 
   private func scroll(_ scrollView: NSScrollView, toY y: CGFloat) {

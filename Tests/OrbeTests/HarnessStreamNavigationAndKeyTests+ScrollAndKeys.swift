@@ -257,8 +257,7 @@ extension HarnessStreamNavigationAndKeyTests {
     defer { window.contentView = nil }
 
     model.updateBottomPin(true, in: "s1")
-    model.requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: "s1")
+    requestAutoFollow(model)
     pumpMain(
       until: {
         window.contentView?.layoutSubtreeIfNeeded()

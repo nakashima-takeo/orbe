@@ -248,6 +248,7 @@ final class HarnessStreamModel {
       state.layoutSettleRequest = HarnessLayoutSettleRequest(kind: .collapse, serial: serialCounter)
     }
     sessionStates[sid] = state
+    scrollTracker(for: sid).scrollLatch?.beginIntent(.layoutSettle(expanding ? .expand : .collapse))
   }
 
   func toggleExpandAllLogs() {
@@ -271,6 +272,8 @@ final class HarnessStreamModel {
       state.layoutSettleRequest = HarnessLayoutSettleRequest(kind: .collapse, serial: serialCounter)
     }
     sessionStates[sid] = state
+    scrollTracker(for: sid).scrollLatch?.beginIntent(
+      .layoutSettle(expandAllLogs ? .expand : .collapse))
   }
 
   func makeSessionStreamData() -> HarnessSessionStreamData {
