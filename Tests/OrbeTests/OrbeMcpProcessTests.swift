@@ -230,7 +230,9 @@ final class OrbeMcpProcessTests: OrbeTestCase {
     let tab = try liveTabId(control)
 
     let probe = executionProbe()
-    runInTab(control, tab: tab, command: "seq 1 200; \(probe.command)")
+    // 先頭の `echo` は、`1` を必ず行頭から出すため。入力がプロンプトより先に届くと、行編集をしない dash では、最初の
+    // 出力がプロンプトと同じ行に続く。
+    runInTab(control, tab: tab, command: "echo; seq 1 200; \(probe.command)")
     XCTAssertTrue(
       waitForExecution(control, tab: tab, marker: probe.marker), "seq の出力が出切らない")
 

@@ -11,7 +11,8 @@ import XCTest
 final class CompletionTests: OrbeTestCase {
   private var dir: URL!
   private var zshrc: URL!
-  // `zshrcURL` はプロセス env を読む。env はハーネスの管轄外＝自分で戻す。
+  // `zshrcURL` はプロセス env の `ZDOTDIR` と `ORBE_USER_ZDOTDIR` を読む。ハーネスはこの 2 つを
+  // テストごとには張り直さない＝自分で戻す。
   private var savedZdotdir: String?
   private var savedOrbeUserZdotdir: String?
 

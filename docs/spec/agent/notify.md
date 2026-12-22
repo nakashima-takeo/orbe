@@ -22,6 +22,8 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 
 これらの印はタブに属する。Orbe 自身は読まないので、別の Orbe のタブから起動されたときは、タブへ注入する変数と同じ定義の集合を、起動時に自分の環境から外す。残すと git の hook・エディタなど全ての子が親のタブを名乗り、親の Orbe のタブの状態として報告してしまう。注入しない変数（`ORBE_STATE_DIR` など）は外さない。
 
+親のタブからは、シェル統合の機能一覧（`GHOSTTY_SHELL_FEATURES`）と、PATH に載った Orbe の GUI 本体のディレクトリも継ぐことがある。起動時に、機能一覧は空にし、ディレクトリは PATH から外す。残すと、Orbe の既定で止めたシェル統合の機能がタブで有効になり（[libghostty](../terminal/libghostty.md#性質)）、タブの `orbe` が GUI 本体に解決される（[cli](../control/cli.md#配布path)）。機能一覧を継いでいないときも空の値を設定するのは、同梱の nushell 統合がこの変数を必須とするため（[libghostty](../terminal/libghostty.md#性質)）。PATH から外すのは、本番・Dev・旧版を問わず、`.app/Contents/MacOS` の形をしていて、中に実行可能な `Orbe` がある項目。`.app` の中に限るのは、利用者自身の `~/bin/orbe` がある `~/bin` を外さないため。
+
 ## `orbe-report <agent> <state>` の契約
 
 - `ORBE_TAB`・`ORBE_SOCK` のどちらかが無ければ即 no-op（Orbe 外）。Orbe が動いておらず socket 接続に失敗しても no-op。

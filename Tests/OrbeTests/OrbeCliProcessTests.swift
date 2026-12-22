@@ -138,7 +138,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
     let second = control.orbJSON(["tab", "new", "--dir", "/tmp"])
     let secondTab = try XCTUnwrap(second["tabId"] as? Int, "tab new: 2 枚目の tabId を返さない")
 
-    // tab text は生テキストを返す（`--json` なら text キー）。中身はシェルの rc 次第なので
+    // tab text は生テキストを返す（`--json` なら text キー）。中身はシェルの起動の進み具合で変わるので
     // ここで見るのは「読める形で返る」ことだけ——実際の描画内容は agent / mcp のテストが見る。
     XCTAssertNotNil(
       control.orbJSON(["tab", "text", "\(openedTab)"])["text"] as? String,
@@ -313,7 +313,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
   /// **どの** `orb` が走ってもこのインスタンスの socket へ届いて後半が通ってしまう。
   ///
   /// 後半は socket 到達——`orb tab new` がこのインスタンスへ届けば、タブが 2 枚になったこと自体が
-  /// それを示す。観測をタブ集合の実変化で取るのは、タブのテキストがプロンプトのテーマや rc に依るため。
+  /// それを示す。観測をタブ集合の実変化で取るのは、タブのテキストがシェルのプロンプトの形に依るため。
   func testBareOrbResolvesToBundledCliInsideTab() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
@@ -331,7 +331,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
       resolved.stdout.trimmingCharacters(in: .whitespacesAndNewlines), bundled,
       "タブの PATH 先頭が同梱 orb へ解決しない（前置が外れると別インスタンスの orb に落ちる）")
 
-    // シェルが rc を読み終える前に送ると tty の type-ahead に賭けることになり、失われた入力は
+    // シェルの起動が終わる前に送ると tty の type-ahead に賭けることになり、失われた入力は
     // `controlSendText` の無言 no-op として誰も報告しない。プロンプトが描かれてから送る。
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
@@ -339,11 +339,20 @@ final class OrbeCliProcessTests: OrbeTestCase {
           .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       }, "シェルのプロンプトが描かれない（この後の入力は捨てられうる）")
 
-    surface.controlSendText("orb tab new")
+    surface.controlSendText("echo \"$0\"; orb tab new")
     surface.controlSendKey(try XCTUnwrap(ControlKey.parse("enter")))
 
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) { control.target.current.tabs.count == 2 },
       "bare `orb` がタブ内で解決していない: \(surface.controlReadText(scrollback: true) ?? "")")
+
+    // シェルを指定しないタブは、開発者のシェルの設定を読まない dash（`TestIsolation.installShell`）で起動する。親プロセスが
+    // launchd の場合を除くのは、libghostty が `SHELL` を読まないため。
+    if getppid() != 1 {
+      XCTAssertTrue(
+        waitUntil(ControlProcess.tabSettleTimeout) {
+          (surface.controlReadText(scrollback: true) ?? "").contains("/bin/dash")
+        }, "シェルを指定しないタブが、隔離ハーネスの決めたシェルで起動していない（開発者のシェルの設定が読まれる）")
+    }
   }
 }
