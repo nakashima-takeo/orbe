@@ -76,7 +76,7 @@ final class HarnessLineLayoutDelegate: NSObject, NSLayoutManagerDelegate {
   }
 }
 
-/// ハーネス Assistant 本文・コードブロック専用の TextKit 1 レイアウトマネージャ。
+/// ハーネス Assistant 本文・コードブロック・diff 本文共用の TextKit 1 レイアウトマネージャ。
 /// インラインコードチップ・常時／ホバー強調リンク下線・生成中キャレットの描画と当たり矩形を単一計算源で共有する。
 final class HarnessTextLayoutManager: NSLayoutManager {
   struct LinkHitRect {
