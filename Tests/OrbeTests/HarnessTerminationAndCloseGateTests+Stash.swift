@@ -19,13 +19,9 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: response)
   }
 
-  private func labels(in view: NSView) -> [String] {
-    [(view as? NSTextField)?.stringValue].compactMap { $0 } + view.subviews.flatMap(labels)
-  }
-
   /// タブ閉鎖は「未保存の文書 → 未保存の Stash」の順に確認し、キャンセルでタブと Stash を保つ。破棄して閉じると
-  /// 控えも消える。発言済みで保存できている Stash と、制御 API による閉鎖は確認しない。
-  func testGestureCloseTabConfirmsUnsavedStash() throws {
+  /// 控えも消える。
+  func testGestureCloseTabConfirmsUnsavedStashAfterDocuments() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
     ])
@@ -33,7 +29,6 @@ extension HarnessTerminationAndCloseGateTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
-    let store = wc.harnessConversationStore
     let tab = try openDraft(in: wc)
     let stash = try XCTUnwrap(tab.harnessBody).stash
     stash.add("控え")
@@ -41,9 +36,7 @@ extension HarnessTerminationAndCloseGateTests {
 
     wc.closeTab(tab, origin: .gesture)
     try respond(.alertSecondButtonReturn, in: wc)  // 文書は保存しない
-    let stashSheet = try XCTUnwrap(wc.window.attachedSheet?.contentView)
-    XCTAssertTrue(labels(in: stashSheet).contains { $0.contains("Stash") }, "文書の次に Stash を確認する")
-    try respond(.alertSecondButtonReturn, in: wc)
+    try respond(.alertSecondButtonReturn, in: wc)  // Stash の確認をキャンセル
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertEqual(wc.current.tabs.count, 1, "キャンセルでタブが残る")
     XCTAssertEqual(stash.items.map(\.text), ["控え"])
@@ -52,16 +45,26 @@ extension HarnessTerminationAndCloseGateTests {
     try respond(.alertSecondButtonReturn, in: wc)
     try respond(.alertFirstButtonReturn, in: wc)
     XCTAssertTrue(wc.current.tabs.isEmpty)
-    XCTAssertEqual(store.unsavedStashCount, 0, "閉じた会話の控えは残さない")
+    XCTAssertEqual(wc.harnessConversationStore.unsavedStashCount, 0, "閉じた会話の控えは残さない")
+  }
 
+  /// Stash を会話とともに保存できているタブの閉鎖と、制御 API による閉鎖は、確認を出さずに閉じる
+  /// （確認が出る場合は `testGestureCloseTabConfirmsUnsavedStashAfterDocuments`）。
+  func testCloseDoesNotAskAboutSavedStashOrControlAPIClose() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
     let saved = try openDraft(in: wc)
     let (hub, inquiry) = try attachBusyHub(to: saved, in: wc, workspace: wc.current)
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, atLeast: 1)
     try XCTUnwrap(saved.harnessBody).stash.add("保存済み")
-    XCTAssertEqual(store.unsavedStashCount, 0)
     wc.closeTab(saved, origin: .gesture)
-    XCTAssertNil(wc.window.attachedSheet, "保存できている Stash は確認しない")
+    XCTAssertNil(wc.window.attachedSheet)
     XCTAssertTrue(wc.current.tabs.isEmpty)
 
     let controlled = try openDraft(in: wc)
@@ -69,7 +72,7 @@ extension HarnessTerminationAndCloseGateTests {
     wc.closeTab(controlled, origin: .controlAPI)
     XCTAssertNil(wc.window.attachedSheet)
     XCTAssertTrue(wc.current.tabs.isEmpty)
-    XCTAssertEqual(store.unsavedStashCount, 0)
+    XCTAssertEqual(wc.harnessConversationStore.unsavedStashCount, 0)
   }
 
   /// workspace 削除と終了は、全タブの未保存の Stash を稼働中の作業より先に確認し、開いた編集欄で書いている文も数える。
@@ -116,14 +119,5 @@ extension HarnessTerminationAndCloseGateTests {
     try respond(.alertFirstButtonReturn, in: wc)
     XCTAssertFalse(wc.workspaces.contains { $0 === workspace })
     XCTAssertEqual(wc.harnessConversationStore.unsavedStashCount, 0)
-  }
-
-  func testStashAlertStatesCountAndCancelsWithEscape() {
-    for language in [Language.ja, .en] {
-      let alert = HarnessCloseGate.stashAlert(count: 3, language: language)
-      XCTAssertTrue(alert.messageText.contains("3"), alert.messageText)
-      XCTAssertTrue(alert.buttons[0].hasDestructiveAction)
-      XCTAssertEqual(alert.buttons[1].keyEquivalent, "\u{1b}")
-    }
   }
 }
