@@ -56,6 +56,27 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(restored.stash.items.map(\.text), ["残る文"])
   }
 
+  /// 接続中の中断は、送っていた Stash を元の位置に表示し直し、入力欄の書きかけには触れない。
+  func testInterruptedStashSendReappearsInPlace() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let (body, stream) = try launchDraft(in: wc)
+    let middle = try addThreeStashesAndDraft(body: body, stream: stream)
+    XCTAssertTrue(stream.submit(.stash(middle)))
+    XCTAssertEqual(stream.displayedStashItems.map(\.text), ["三", "一"], "前提: 接続中の項目は一覧から除いている")
+
+    stream.interruptConversation()
+    XCTAssertFalse(body.isConnecting)
+    XCTAssertEqual(stream.displayedStashItems.map(\.text), ["三", "!say original", "一"])
+    XCTAssertEqual(stream.composer.draft, "書きかけ")
+  }
+
   /// 接続に失敗した Stash は元の位置に残り、再試行は入力欄ではなくその項目の今の本文を送る。
   func testFailedStashSendStaysInPlaceAndRetrySendsOnlyThatItem() throws {
     let wc = try restoreWorkspaces(
@@ -87,21 +108,27 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(stream.composer.draft, "書きかけ")
   }
 
-  /// 自動再接続は、失敗した Stash が原文のままなら送り、書き換えた・取り除いた後は送らずドラフトへ戻す。
+  /// 自動再接続は、失敗した Stash が原文のままなら送り、編集中・書き換えた後・取り除いた後は送らずドラフトへ戻す。
   func testReconcileResendsFailedStashOnlyWhileUnchanged() throws {
     struct Case {
       let name: String
       let sends: Bool
-      let change: (HarnessStreamModel, Int) -> Void
+      let change: (WindowController, HarnessStreamModel, Int) throws -> Void
     }
     let cases = [
-      Case(name: "原文のまま", sends: true, change: { _, _ in }),
+      Case(name: "原文のまま", sends: true, change: { _, _, _ in }),
+      Case(
+        name: "編集中", sends: false,
+        change: { wc, _, seq in
+          wc.showHarnessStashPopover(for: try XCTUnwrap(wc.activeTab))
+          try XCTUnwrap(wc.model.harnessStashPopover).beginEditing(.item(seq: seq))
+        }),
       Case(
         name: "書き換え後", sends: false,
-        change: { $0.stash.update(seq: $1, text: "!say edited") }),
+        change: { _, stream, seq in stream.stash.update(seq: seq, text: "!say edited") }),
       Case(
         name: "取り除いて同じ番号を取り直した後", sends: false,
-        change: { stream, seq in
+        change: { _, stream, seq in
           for item in stream.stash.items where item.seq >= seq {
             stream.removeStashItem(seq: item.seq)
           }
@@ -119,7 +146,7 @@ extension WindowControllerHarnessAdapterTests {
       }
       let (body, stream) = try launchDraft(in: wc)
       let failed = try failMiddleStashSend(body: body, stream: stream)
-      testCase.change(stream, failed.seq)
+      try testCase.change(wc, stream, failed.seq)
       let itemsBefore = body.stash.items
 
       wc.settingsStore.applyGlobal(
@@ -131,7 +158,7 @@ extension WindowControllerHarnessAdapterTests {
       XCTAssertEqual(body.isConnecting, sends, name)
       XCTAssertEqual(body.stash.items, itemsBefore, "\(name): 送り終えるまで一覧の正本に残る")
       XCTAssertEqual(stream.composer.draft, "書きかけ", name)
-      if !sends { XCTAssertNil(body.connectFailure, "\(name): 失敗を解いてドラフトへ戻す") }
+      if !sends { XCTAssertNil(body.connectFailure, "\(name): 失敗状態を解除してドラフトへ戻す") }
       wc.settingsStore.applyGlobal(
         SettingChange(SettingKeys.harnessAdapterCommandClaude, ""))
     }
@@ -144,13 +171,21 @@ extension WindowControllerHarnessAdapterTests {
     return (body, try XCTUnwrap(body.hostView.streamModel))
   }
 
-  private func failMiddleStashSend(
+  /// 送る Stash を真ん中に置いた 3 件と、入力欄の書きかけ。
+  private func addThreeStashesAndDraft(
     body: HarnessTabBody, stream: HarnessStreamModel
   ) throws -> HarnessStashItem {
     body.stash.add("一")
     let middle = try XCTUnwrap(body.stash.add("!say original"))
     body.stash.add("三")
     stream.composer.updateDraftFromUser("書きかけ")
+    return middle
+  }
+
+  private func failMiddleStashSend(
+    body: HarnessTabBody, stream: HarnessStreamModel
+  ) throws -> HarnessStashItem {
+    let middle = try addThreeStashesAndDraft(body: body, stream: stream)
     XCTAssertFalse(stream.submit(.stash(middle)), "前提: 接続を開始できない")
     return middle
   }
