@@ -79,7 +79,9 @@ extension WindowController {
             self.store.removalBlocker(currentIndex) == nil
           else { return nil }
           let unsaved = workspace.groups.flatMap { $0.unsavedDocuments() }
-          return (unsaved, self.activeOrWaitingHarnessCount(in: workspace))
+          return GestureCloseState(
+            unsaved: unsaved, unsavedStashCount: self.unsavedStashCount(in: workspace.tabs),
+            busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace))
         },
         perform: { [weak self, weak workspace] in
           guard let self, let workspace,
@@ -120,6 +122,8 @@ extension WindowController {
             workspaceRootPath: removedRoot,
             matchingWorkspaceId: removedId
           )
+          harnessConversationStore.discardUnsavedStash(
+            conversationId: item.body.conversationId.uuidString)
         }
         rescheduleFallbackRecoveryCheck()
       }

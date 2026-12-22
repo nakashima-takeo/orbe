@@ -24,6 +24,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  var confirmUnsavedStash: (Int, Language) -> Bool = { count, language in
+    MainActor.assumeIsolated {
+      HarnessCloseGate.shouldProceed(
+        HarnessCloseGate.stashAlert(count: count, language: language).runModal())
+    }
+  }
+
   var confirmBusy: (HarnessCloseGate.QuitBusyKind, Language) -> Bool = { kind, language in
     MainActor.assumeIsolated {
       HarnessCloseGate.shouldProceed(
@@ -150,11 +157,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     replyToShouldTerminate(true)
   }
 
-  /// 未保存文書→端末プロセス＋ハーネス会話（統合 1 回）の順で終了確認する。
+  /// 未保存の文書→未保存の Stash→端末プロセス＋ハーネス会話（統合 1 回）の順で終了確認する。
   private func confirmQuitIfNeeded(windowController target: WindowController?) -> Bool {
     let language = target?.localization.language ?? .systemDefault
     if let unsaved = target?.unsavedDocuments(), !unsaved.isEmpty {
       guard confirmUnsaved(unsaved, language) else { return false }
+    }
+    target?.settleHarnessStashEditing()
+    let unsavedStashCount = MainActor.assumeIsolated {
+      target?.harnessConversationStore.unsavedStashCount ?? 0
+    }
+    if unsavedStashCount > 0 {
+      guard confirmUnsavedStash(unsavedStashCount, language) else { return false }
     }
     let hasTerminal = hasTerminalProcessForQuit()
     let harnessCount = target?.activeOrWaitingHarnessConversationCount() ?? 0

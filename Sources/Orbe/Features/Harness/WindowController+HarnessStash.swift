@@ -1,6 +1,6 @@
 import AppKit
 
-/// Stash ポップオーバーの提示・表示中の `⌃S`・書いている文の確定。
+/// Stash ポップオーバーの提示・表示中の `⌃S`・書いている文の確定と、保存されていない Stash を失う前の確認。
 extension WindowController {
   func showHarnessStashPopover(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
@@ -30,5 +30,31 @@ extension WindowController {
   /// Stash ポップオーバーで書いている文を保存する。
   func settleHarnessStashEditing() {
     MainActor.assumeIsolated { model.harnessStashPopover?.commitEditing() }
+  }
+
+  /// 閉じると失われる、保存されていない Stash の件数。
+  func unsavedStashCount(in tabs: [WorkspaceTab]) -> Int {
+    MainActor.assumeIsolated {
+      tabs.compactMap(\.harnessBody).reduce(0) {
+        $0
+          + harnessConversationStore.unsavedStashCount(
+            conversationId: $1.conversationId.uuidString)
+      }
+    }
+  }
+
+  func confirmDiscardStash(
+    count: Int, then proceed: @escaping () -> Void, onCancel: @escaping () -> Void
+  ) {
+    MainActor.assumeIsolated {
+      HarnessCloseGate.stashAlert(count: count, language: localization.language)
+        .beginSheetModal(for: window) { response in
+          if HarnessCloseGate.shouldProceed(response) {
+            proceed()
+          } else {
+            onCancel()
+          }
+        }
+    }
   }
 }
