@@ -159,12 +159,17 @@ final class WindowControllerTabControlTests: OrbeTestCase {
   // MARK: - controlFocusTab
 
   /// 別 WS のタブを focus すると、その WS がアクティブになり、そのタブの端末がフォーカスを受ける。パレットが開いている間は選択だけが
-  /// 移り、フォーカスはパレットを閉じたときに移る。
+  /// 移り、フォーカスはパレットを閉じたときに移る。移った先の端末で検索バーが開いていても同じ。
   ///
-  /// 壊れると何が起きるか: パレットに打っている文字・esc・↵ が、agent の focus_tab を機に裏の端末へ届く。
+  /// 壊れると何が起きるか: パレットに打っている文字・esc・↵ が、agent の focus_tab を機に裏の端末や検索欄へ届く。
   func testFocusTabAcrossWorkspacesActivatesTarget() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("background")])
     XCTAssertEqual(wc.window.title, "main", "前提: main がアクティブ")
+    let main = try XCTUnwrap(wc.activeTab)
+    let terminal = try XCTUnwrap(main.surface)
+    terminal.showSearch()
+    let searchBar = try XCTUnwrap(terminal.searchBar)
+    pumpMain(until: { wc.window.firstResponder is NSTextView }, "前提: main の検索欄にフォーカス")
     let bgId = try XCTUnwrap(workspaceUUID(row(wc, name: "background")?["id"]))
     let bgTab = try XCTUnwrap(
       try wc.controlListTabs(workspaceId: nil).get().first {
@@ -180,16 +185,22 @@ final class WindowControllerTabControlTests: OrbeTestCase {
 
     wc.showWorkspacePalette()
     pumpMain(until: { wc.window.firstResponder is NSTextView }, "前提: パレットの入力欄にフォーカス")
-    let field = wc.window.firstResponder
-    let main = try XCTUnwrap(wc.workspaces.first { $0.name == "main" }?.tabs.first)
     guard case .success = wc.controlFocusTab(tabId: main.id) else {
       return XCTFail("focus_tab は success")
     }
     XCTAssertTrue(wc.activeTab === main, "パレットが開いていても選択は移る")
-    XCTAssertTrue(wc.window.firstResponder === field, "フォーカスはパレットの入力欄のまま")
+    // 検索欄がフォーカスを取るとすれば、それは端末の面が載った後の描画のときなので、実時間で見張る。
+    XCTAssertTrue(
+      holds(for: 0.3) {
+        (wc.window.firstResponder as? NSView)?.isDescendant(of: searchBar) == false
+      }, "検索欄はフォーカスを取らない")
+    insertText("a", into: wc.window)
+    XCTAssertEqual(wc.model.workspacePalette?.render.query, "a", "文字はパレットに入る")
+    XCTAssertEqual(
+      MainActor.assumeIsolated { searchBar.rootView.model.needle }, "", "文字は検索欄に入らない")
 
     wc.dismissPalette()
-    XCTAssertTrue(wc.window.firstResponder === main.surface, "パレットを閉じると、フォーカスは選択が移った先の端末へ移る")
+    XCTAssertTrue(wc.window.firstResponder === terminal, "パレットを閉じると、フォーカスは選択が移った先の端末へ移る")
   }
 
   /// 同じ WS の非選択タブを focus すると選択が移る。
