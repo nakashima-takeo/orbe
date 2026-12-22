@@ -92,18 +92,18 @@ enum LinePairing {
 
 /// 似ている行の結び方。
 extension LinePairing {
-  /// 少ない側の 1 行と比べる、多い側の行の幅の片側（その行の前後にこの数ずつ）。
+  /// 少ない側の 1 行と比べる、多い側の行の幅の片側（行数の比で対応する位置の行の前後にこの数ずつ）。
   private static let reach = 25
   /// 両側の行の数の積がこれ以下なら、全部の組を比べる。
   private static let maximumWholeProduct = 2_500
 
-  /// 共通の字数 `common`（空白を除く）が、対にする基準——両側の字数の和に対して 6 割——に届くか。
+  /// 共通の字数 `common`（空白を除く）が、対にする基準——両側の字数の平均の 6 割——に届くか。
   private static func isSimilar(common: Int, _ old: LineTokens, _ new: LineTokens) -> Bool {
     2 * common * 10 >= 6 * (old.visibleLength + new.visibleLength)
   }
 
   /// 順序を保って、似ている度合いの合計が最大になる組。度合いは語の並びを問わずに測る（並びを保った度合いは、組が決まって
-  /// から `pairs` が確かめる）。幅を行の少ない側に掛けるので、変更を逆向きに見ても比べる組は変わらない。
+  /// から `pairs` が確かめる）。幅は行の少ない側の行ごとに決めるので、変更を逆向きに見ても比べる組は変わらない。
   private static func similarLines(
     _ old: ArraySlice<LineTokens>, _ new: ArraySlice<LineTokens>
   ) -> [Match] {

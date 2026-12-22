@@ -35,8 +35,8 @@ enum CharacterDiff {
     }
   }
 
-  /// 変更に挟まれた短い一致を変更に含めて、色の断片を減らす。片方でも書き換えで、一致が両側の変更より長くなく、3 字以上の
-  /// 英字の語を含まないときだけ含める。
+  /// 変更に挟まれた短い一致を変更に含めて、色の断片を減らす。前後の変更の片方でも書き換えで、一致が前後の
+  /// どちらの変更より長くなく、3 字以上の英字の語を含まないときだけ含める。
   private static func joined(
     _ changes: [TokenChange], old: LineTokens, new: LineTokens
   ) -> [TokenChange] {
@@ -59,7 +59,8 @@ enum CharacterDiff {
     return result
   }
 
-  /// 追加だけ・削除だけの範囲は、前後に同じ語がある分だけずらせる。行頭の字下げの中なら字の直前へ、それ以外は前へ寄せる。
+  /// 追加だけ・削除だけの範囲は、前後に同じ語がある分だけずらせる。行頭の字下げの中なら後ろ（字下げの次の字の
+  /// 直前）へ、それ以外は前へ寄せる。
   private static func shift(_ changes: inout [TokenChange], old: LineTokens, new: LineTokens) {
     for index in changes.indices where !changes[index].isRewrite {
       let isAddition = changes[index].old.isEmpty
@@ -291,7 +292,7 @@ struct SequenceDiff {
     Int(trace[edits * (edits + 1) / 2 + (diagonal + edits) / 2])
   }
 
-  /// 編集の数を 1 ずつ増やしながら両端の終わりまで進め、届いた編集の数を返す。上限までに届かなければ nil。
+  /// 編集の数を 1 ずつ増やしながら両方の列の終わりまで進め、届いた編集の数を返す。上限までに届かなければ nil。
   private static func advance(
     _ old: ArraySlice<Int32>, _ new: ArraySlice<Int32>, reach: inout [Int32], trace: inout [Int32]
   ) -> Int? {

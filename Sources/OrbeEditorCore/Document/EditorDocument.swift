@@ -51,7 +51,7 @@ public final class EditorDocument {
       restartHunks()
     }
   }
-  /// baseline と何のために比べるか（手間の上限と、対まで求めるかが決まる）。既定は行の印。変えると裏へ頼み直す。
+  /// baseline との比べの目的（手間の上限と、対まで求めるかが決まる）。既定は行の印。変えると裏へ頼み直す。
   public var comparisonPurpose = LineComparison.Purpose.marks {
     didSet {
       guard comparisonPurpose != oldValue else { return }

@@ -29,8 +29,9 @@ final class EditorDocumentBackgroundTests: XCTestCase {
 
   // MARK: - 古い版の結果
 
-  /// 何のために比べるかは文書が受け取る値で、変えると裏へ頼み直し、既定（行の印）では 1 区間に畳む大きな書き換えも行ごとの
-  /// 区間になる。戻せば畳んだ区間に戻る。ハンクの底（`hunksBase`）は、底を置き直したときだけ、届くまで前の底のまま。
+  /// 何のために比べるかは文書が受け取る値で、変えると裏へ頼み直す。diff に変えれば、既定（行の印）では 1 区間に
+  /// 畳む大きな書き換えも行ごとの区間になる。戻せば畳んだ区間に戻る。ハンクの底（`hunksBase`）は、底を置き直した
+  /// ときだけ、届くまで前の底のまま。
   func testTheComparisonPurposeIsTheDocumentsAndRequestsAgain() throws {
     let n = LineDiff.maximumComparedLines
     let old = (0..<n).map { "old \($0)\n" }.joined()

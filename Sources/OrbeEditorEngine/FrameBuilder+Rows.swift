@@ -240,7 +240,7 @@ extension FrameBuilder {
     return drawText(laid, at: place, visible, roles: &roles, c)
   }
 
-  /// 字を置く段（折り返さない行なら行全体）——頭の、役割の並びの座標のオフセットと、上端の y と、段に掛かる字の範囲。
+  /// 字を置く段（折り返さない行なら行全体）——役割の並びの座標で表した頭のオフセットと、上端の y と、段に掛かる字の範囲。
   struct SegmentPlace {
     let start: Int
     let top: Double

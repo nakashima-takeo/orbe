@@ -49,9 +49,9 @@ struct ComparisonReception {
   /// 結果をまだ 1 つも置いていない間の、最初に頼んだ版。
   private var firstRequest: Int?
 
-  /// 編集の記録を残す起点の版（baseline が無ければ nil）——置いている結果の版。これより後ろの版の結果が届きうるのと、底の行を
-  /// 今の本文の行へ移すのに要る。次の結果が届くまで動かないので、裏の行差分 1 回が打鍵の間隔より長くても、打ち続けている間に
-  /// 届く古い版の結果を今の版へ写して置ける。
+  /// 編集の記録を残す起点の版（baseline が無ければ nil）——置いている結果の版。まだ結果を置いていなければ、最初に頼んだ版。
+  /// これより後ろの版の結果が届きうるので記録が要り、底の行を今の本文の行へ移すのにも要る。この版は次の結果が届くまで
+  /// 動かないので、裏の行差分 1 回が打鍵の間隔より長くても、打ち続けている間に届く古い版の結果を今の版へ写して置ける。
   var recordsSince: Int? { settled?.version ?? firstRequest }
 
   mutating func restart() { generation += 1 }
@@ -61,7 +61,7 @@ struct ComparisonReception {
     if firstRequest == nil { firstRequest = version }
   }
 
-  /// 裏の結果を、版からの編集 `edits` で今の版へ写して置く。区間か底の値が変わったら true。
+  /// 裏の結果を、その版より後の編集 `edits` で今の版へ写して置く。区間か底の値が変わったら true。
   mutating func settle(
     _ outcome: HunksOutcome, base: String?, edits: ArraySlice<VersionedEdit>
   ) -> Bool {

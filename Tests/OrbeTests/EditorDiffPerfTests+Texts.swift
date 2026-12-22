@@ -72,8 +72,8 @@ extension EditorDiffPerfTests {
     }.joined(separator: "\n")
   }
 
-  /// 1 行 `length` 字の漢字（1 字が 1 語になる）の行を `lines` 行と、どの行も字の 2/5 を等間隔に替えた本文。替える字の
-  /// 割合は、行が対になる中で差分が最も重くなる形にしてある。
+  /// 1 行 `length` 字の漢字（1 字が 1 語になる）の行を `lines` 行並べた本文と、そのどの行も字の 2/5 を等間隔に替えた
+  /// 本文。替える字の割合は、行が対になる範囲で差分が最も重くなるようにしてある。
   static func rewrittenCharacters(lines: Int, length: Int) -> (old: String, new: String) {
     var seed: UInt64 = 7
     let character = { () -> UInt16 in
