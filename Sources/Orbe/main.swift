@@ -30,6 +30,7 @@ case .held(let holder):
   NSApplication.shared.setActivationPolicy(.prohibited)
   holder.flatMap(NSRunningApplication.init(processIdentifier:))?.activate()
   NSLog(
+    "%@",
     "[state] state directory is in use by another Orbe (pid \(holder.map(String.init) ?? "unknown")), exiting"
   )
   exit(0)
