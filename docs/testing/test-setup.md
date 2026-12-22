@@ -1,7 +1,7 @@
 ---
 title: テスト基盤の導入メモ
 description: 新テストアーキテクチャの実現手段・ツール選定・本番および既存テスト改修の要点と落とし穴
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # テスト基盤の導入メモ
@@ -134,4 +134,3 @@ updated: 2026-12-22
   - macOS 26 の SwiftUI は、非アクティブなアプリの key でないウィンドウがクリックされると、そのウィンドウが key になれなくても有効化のクリックとみなす。このとき `NSHostingView` の `acceptsFirstMouse` が false なら、クリックをジェスチャへ渡さない（macOS 27 は渡す）。ウィンドウに key と答えさせても（`isKeyWindow` の上書き）、`window.sendEvent` で送っても、クリックは渡らない。`NSHostingView` を本番コードの部品（`EditorPaneView`）が内側で作るのでサブクラスも `allowsWindowActivationEvents` も差し込めず、`placeOffscreen` は並べている間だけ `NSView.acceptsFirstMouse` の実装を true を返すものに入れ替える。
   - `NSWindow` は既定で `isReleasedWhenClosed == true` のため、ARC 下で `close()` を呼ぶと二重解放クラッシュする。テストのウィンドウは並べないので閉じる操作は要らず（画面外へ並べたウィンドウは `placeOffscreen` が下ろす）、足場が持つ参照を手放せば解放される。
   - `NSEvent.addLocalMonitorForEvents` は解除漏れがあると後続の全テストの入力を奪うため、`deinit` / `tearDown` で必ず `removeMonitor` する。ローカルモニタは `NSApp.sendEvent` の中で呼ばれ、`window.sendEvent` やビューのメソッドの直接呼び出しでは呼ばれない。
-- **一時ディレクトリの隔離漏れ**: `BackgroundRuns.swift` が一時作業ディレクトリとして `FileManager.default.temporaryDirectory` を直参照しており、`TestScratch` の管理外へ残骸が出るため、注入可能に改める。
