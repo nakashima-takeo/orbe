@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// 中身は `SearchField`（純 SwiftUI）＋ `SearchBarModel`。入力欄は SwiftUI の `TextField`。次へ＝`onSubmit`（IME 確定の
 /// Enter では発火しない）、前へ＝Shift+Return を `onKeyPress` で限定捕捉、閉じる＝Esc。focus は `@FocusState`＋model の
-/// トークン。
+/// 要求。
 final class SearchBar: SurfaceFrontView<SearchField> {
   /// 検索バー本体の固定幅（入力欄固定幅＋左右パディング）。
   static let barWidth: CGFloat = SearchField.fieldWidth + Theme.Space.step * 2
@@ -15,6 +15,8 @@ final class SearchBar: SurfaceFrontView<SearchField> {
   static let trailingInset: CGFloat = Theme.Space.bar
 
   private let model = SearchBarModel()
+  /// 窓に載ったら入力欄へフォーカスを入れる。
+  private var focusesFieldOnAttach = false
 
   var onNeedleChange: ((String) -> Void)? {
     didSet { model.onNeedleChange = onNeedleChange }
@@ -33,10 +35,21 @@ final class SearchBar: SurfaceFrontView<SearchField> {
   }
   required init?(coder: NSCoder) { fatalError("not supported") }
 
-  /// 入力欄を first responder にする。トークンを進めて SwiftUI 側の `@FocusState` を立てる
-  /// （`SurfaceView` は addSubview 直後にこれを呼ぶ。SwiftUI が描画後に focus を確定する）。
+  /// 入力欄を first responder にするよう、1 回だけ求める（SwiftUI が描画後に focus を確定する）。窓に載っていなければ、
+  /// 載ったときに求める——窓の外で配置された欄には、SwiftUI の `@FocusState` が効かない。
   func focusField() {
-    model.focusToken &+= 1
+    guard window != nil else {
+      focusesFieldOnAttach = true
+      return
+    }
+    model.focusRequested = true
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    guard window != nil, focusesFieldOnAttach else { return }
+    focusesFieldOnAttach = false
+    focusField()
   }
 
   /// ヒット件数表示を更新する（→ `SearchBarModel.updateCount`）。
@@ -62,8 +75,8 @@ final class SearchBar: SurfaceFrontView<SearchField> {
   var showsUnknownPosition = false
   /// 一致なし（danger 色）か。
   var countIsNoMatch: Bool { matchTotal == 0 }
-  /// 端末のバーの `focusField()` が進める focus トリガ。SwiftUI が監視して `@FocusState` を立てる。
-  var focusToken = 0
+  /// 端末のバーの `focusField()` が立てる、入力欄へフォーカスを入れる要求（その場の 1 回きり。欄が当てて消す）。
+  var focusRequested = false
 
   var onNeedleChange: ((String) -> Void)?
   var onNext: (() -> Void)?
@@ -175,7 +188,12 @@ struct SearchField: View {
     )
     .onChange(of: isFocused) { model.focused = isFocused }
     .onChange(of: model.needle) { model.onNeedleChange?(model.needle) }
-    .onChange(of: model.focusToken, initial: true) { isFocused = true }
+    // `initial` は、端末の面が別の器や窓へ載り直すたびに走る。当てた要求を消し、載り直しではフォーカスを取らない。
+    .onChange(of: model.focusRequested, initial: true) {
+      guard model.focusRequested else { return }
+      model.focusRequested = false
+      isFocused = true
+    }
   }
 }
 
