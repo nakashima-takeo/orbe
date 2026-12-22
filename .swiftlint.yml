@@ -72,7 +72,9 @@ custom_rules:
     included: ".*/Sources/OrbeJobCore/.*\\.swift"
     # 同じ入力から同じ予定を求めるため。環境の読み取りは Foundation だけで書けるので、import の検査では検出できない。
     # 見るのは代表的な綴りだけ。ほかの経路（`gettimeofday` や、タイムゾーンを設定しない `Calendar(identifier:)` など）は検出しない。
-    regex: "\\bDate\\s*(?:(?:=\\s*)?\\.\\s*init\\s*)?\\(\\s*\\)|\\.\\s*(?:now|current|autoupdatingCurrent)\\b|\\b(?:timeIntervalSinceNow|Process|ProcessInfo|UserDefaults|FileManager)\\b|\\b(?:Data|String)\\s*\\(\\s*contentsOf(?:File)?\\b"
+    # `.now`・`.current` は、下に挙げた型に続くものと、前に何も付かないものだけを見る（`q.now` のような、引数で受け取った値のプロパティは見ない）。
+    # 自前の列挙は、`.current` だけだと `TimeZone` のものと区別できず検出するので、`M.current` のように型名を付けて書く。
+    regex: "\\bDate\\s*(?:(?:=\\s*)?\\.\\s*init\\s*)?\\(\\s*\\)|(?:\\b(?:Date|TimeZone|(?:NS)?(?:Calendar|Locale)|(?:Continuous|Suspending)Clock|Dispatch(?:Wall)?Time)\\s*(?:\\(\\s*\\)\\s*)?|(?<![\\w)\\]}?!\\\\]))\\.\\s*(?:now|current|autoupdatingCurrent)\\b|\\b(?:timeIntervalSinceNow|Process|ProcessInfo|UserDefaults|FileManager)\\b|\\b(?:Data|String)\\s*\\(\\s*contentsOf(?:File)?\\b|\\.\\s*write\\s*\\(\\s*to(?:File)?\\s*:(?!\\s*&)"
     match_kinds: [keyword, identifier, typeidentifier]
     message: "今の時刻と Mac のタイムゾーンは引数で受け取る。保存と外部プロセスは使う側に置く"
     severity: error
