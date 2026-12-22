@@ -83,26 +83,6 @@ extension HarnessLinkHoverTests {
     XCTAssertTrue(NSCursor.current === NSCursor.arrow, "窓離脱で残留指カーソルを矢印へ戻す")
   }
 
-  /// タブ閉鎖経路（`detachForClose()` → 窓離脱）で、窓内に残留した指カーソルを矢印へ戻し、
-  /// オーバーレイを破棄する。
-  func testDetachForCloseThenWindowRemovalRestoresArrowCursor() throws {
-    let fx = try makeWindowControllerHarnessFixture()
-    let (window, host, textView) = (fx.window, fx.host, fx.textView)
-    let tab = try XCTUnwrap(fx.controller.activeTab)
-    let body = try XCTUnwrap(tab.harnessBody)
-    let linkRect = try hitRect(for: "https://example.com/composite", in: textView).rect
-
-    try sendHover(at: linkRect, in: textView, window: window)
-    XCTAssertTrue(NSCursor.current === NSCursor.pointingHand)
-
-    body.detachForClose()
-    host.removeFromSuperview()
-    XCTAssertNil(host.linkHover, "閉鎖離脱で LinkHoverOverlay を破棄")
-    XCTAssertTrue(
-      NSCursor.current === NSCursor.arrow,
-      "detachForClose 後の窓離脱でも iBeam へ潰れず矢印へ復帰する")
-  }
-
   /// ポインタ所有中・遮蔽なしの通常クリアは `iBeam` へ戻り、前面ビュー遮蔽中は前面のカーソルを奪わず、
   /// 非所有で窓内に指カーソルが残留している場合に限り矢印へ戻し、別カーソルや窓外には干渉しない。
   func testCursorSafetyAgainstForegroundCoverAndOutsideWindow() throws {

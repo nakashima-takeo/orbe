@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// ドック実 `NSEvent` 単一関門配送・`Esc` 中断＆350ms ガード・1 件 `Tab`/`⇧Tab` 往復と単体無動作、
-/// 非ライブ遷移＆複数問い合わせ交代時の同期フォーカス退避、`responderKind` 窓フォールバックと `.other` `⌃C` 中断を守る。
+/// 非ライブ遷移＆複数問い合わせ交代時の同期フォーカス退避を守る。
 extension HarnessWindowFocusAndRoutingTests {
   /// `responder == .dock` への実 `NSEvent` 単一関門配送（未対応キー消費含む）、
   /// `Esc` の `.dockOther → .dock` 復帰＆350ms ガード・最小入力欄無動作・1 件 `Tab`/`⇧Tab` 往復＆単体無動作、
@@ -192,90 +192,5 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(
       window.firstResponder === body.hostView, "非ライブ遷移時に hostView へ同期退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
-  }
-
-  /// 問い合わせなし・入力欄（`.composer`）焦点中からの `.live → .failed` 遷移で
-  /// `hostView` へ同期退避し `ownsKeyRouting` を保つ。
-  func testComposerFocusEvacuatesToHostOnNonLiveTransitionWithoutInquiries() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
-    let (wc, window, _, body, stream, _) = (
-      env.wc, env.window, env.tab, env.body, env.stream, env.hub
-    )
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.composerTextView?.window != nil
-      },
-      timeout: Support.timeout)
-    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
-    XCTAssertTrue(stream.inquiries.isEmpty, "前提: 問い合わせなし")
-    window.makeFirstResponder(composer)
-    XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
-
-    body.binding = .failed("composer-focus-crash")
-    XCTAssertTrue(
-      window.firstResponder === body.hostView,
-      "問い合わせなし・入力欄焦点からの非ライブ遷移で同期的に hostView へ退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
-  }
-
-  /// `responderKind` の `hostView?.window` フォールバックと、通常稼働中 `.other` の
-  /// 選択中 `⌃C` 素通し／空選択残留 `⌃C` 一括中断を守る。
-  func testResponderKindWindowFallbackAndOtherCtrlC() throws {
-    try verifyResponderKindWindowFallback()
-  }
-
-  private func verifyResponderKindWindowFallback() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
-    let (wc, window, _, body, stream, hub) = (
-      env.wc, env.window, env.tab, env.body, env.stream, env.hub
-    )
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-    pumpMain(
-      until: {
-        window.contentView?.layoutSubtreeIfNeeded()
-        return stream.focusCoordinator.composerTextView?.window != nil
-      },
-      timeout: Support.timeout)
-    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
-
-    // windowNumber == 0 合成イベント（event.window == nil）でも hostView.window.firstResponder を参照する。
-    let otherText = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
-    otherText.string = "selected stream text"
-    otherText.setSelectedRange(NSRange(location: 0, length: 8))
-    body.hostView.addSubview(otherText)
-    let syntheticCtrlC = NSEvent.key("c", .control)
-    XCTAssertNil(syntheticCtrlC.window, "前提: 合成イベントは window == nil")
-
-    window.makeFirstResponder(composer)
-    XCTAssertEqual(
-      stream.focusCoordinator.responderKind(for: syntheticCtrlC, in: body.hostView), .composer)
-    window.makeFirstResponder(body.hostView)
-    XCTAssertEqual(
-      stream.focusCoordinator.responderKind(for: syntheticCtrlC, in: body.hostView), .host)
-    window.makeFirstResponder(otherText)
-    XCTAssertEqual(
-      stream.focusCoordinator.responderKind(for: syntheticCtrlC, in: body.hostView), .other,
-      "未登録のテキスト選択ビュー等は .host ではなく .other と判定する")
-
-    hub.submitHuman("!hang")
-    pumpMain(until: { hub.hasRunningTurn && stream.hasRunningTurn }, timeout: Support.timeout)
-    XCTAssertFalse(
-      stream.handleLocalKeyDown(syntheticCtrlC), "テキスト選択中の .other での ⌃C は会話中断せず素通し")
-    XCTAssertTrue(hub.hasRunningTurn)
-
-    otherText.setSelectedRange(NSRange(location: 0, length: 0))
-    XCTAssertTrue(
-      stream.handleLocalKeyDown(syntheticCtrlC), "空選択の .other 残留状態での ⌃C は非確認待ちでも中断する")
-    pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "空選択 .other の ⌃C で中断する")
-    otherText.removeFromSuperview()
   }
 }

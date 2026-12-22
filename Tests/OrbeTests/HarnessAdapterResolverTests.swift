@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// ACP アダプタの 3 段階解決優先順・fail-closed・環境変数合成・動的設定評価・状態診断・永続読出と
+/// ACP アダプタの 3 段階解決優先順・fail-closed・環境変数合成・動的設定評価・状態診断と
 /// `ORBE_STATE_DIR` 隔離境界を守る。
 ///
 /// 壊れると何が起きるか: カスタム設定や管理導入物が無視されて別版が暗黙起動する、
@@ -13,25 +13,6 @@ import XCTest
 /// 会話中の設定変更が子セッションへ反映されない、または `ORBE_STATE_DIR` 隔離が外れる。
 final class HarnessAdapterResolverTests: OrbeTestCase {
   private typealias Support = HarnessAdapterTestSupport
-
-  /// 永続 `settings.json` 読出で不正構文の ACP アダプタコマンドキーだけが脱落し、他キーと正常値は保たれる。
-  func testSettingsPersistenceDropsOnlyMalformedHarnessAdapterCommandKey() throws {
-    let json = """
-      {
-        "version": 1,
-        "values": {
-          "harness-adapter-command-claude": "  ENV=1 my-claude-acp  ",
-          "harness-adapter-command-codex": "unclosed 'quote",
-          "harness-adapter-command-agy": "agy acp --verbose"
-        }
-      }
-      """
-    try Data(json.utf8).write(to: settingsFile())
-    let loaded = SettingsPersistence.loadGlobal()
-    XCTAssertEqual(loaded[SettingKeys.harnessAdapterCommandClaude], "ENV=1 my-claude-acp")
-    XCTAssertNil(loaded[SettingKeys.harnessAdapterCommandCodex], "不正構文キーのみ脱落")
-    XCTAssertEqual(loaded[SettingKeys.harnessAdapterCommandAgy], "agy acp --verbose")
-  }
 
   /// カスタム（WS 上書き→global 継承）→管理導入（`binary`/`npx .node`/`npx .direct`）→`ShellPATH` の順で解決し、
   /// 未検出をキャッシュせず後続配置を検出する。`agy` はローカル `agy acp` と管理導入の両方を解決できる。

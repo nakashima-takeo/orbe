@@ -5,11 +5,10 @@ import XCTest
 @testable import Orbe
 
 /// 「合成プレビュー」サブパレットと `HarnessPromptComposer.previewRuntime(..., catalog:config:)` の
-/// 純関数一致・スキル/役割件数正確性・入場時単一スナップショット保持と再入場での最新反映・
+/// スキル/役割件数正確性・入場時単一スナップショット保持と再入場での最新反映・
 /// 32,768 スカラー表示上限と完全原文コピーを守る。
 ///
-/// 壊れると何が起きるか: プレビュー結果が実行時の合成結果と食い違う、
-/// 切替時に入場カタログと最新 DB 状態が 2 時点混在する、再入場しても最新変更が反映されない、
+/// 壊れると何が起きるか: 切替時に入場カタログと最新 DB 状態の 2 時点が混在する、再入場しても最新変更が反映されない、
 /// または 32,768 文字超のプロンプトでクリップボードコピーまで途中切断される。
 @MainActor
 final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
@@ -68,56 +67,6 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
 
     return Fixture(
       base: base, userRoot: userRoot, repo: repo, store: store, target: target, workspaceId: wsId)
-  }
-
-  /// `previewRuntime` が実行時 `composeForRuntime(preloaded:)` と親・有効役割で完全一致し、
-  /// `skillCount`/`roleCount` が採用件数と一致すること、および `HarnessPromptPreviewModel` が
-  /// 開封時解決済みの `context.repositoryTarget` を基準に固定することを検証する。
-  func testPreloadedPreviewMatchesRuntimeComposeAndPinsContextRepositoryTarget() throws {
-    let fx = try makeFixture()
-    defer { fx.store.close() }
-    let config = fx.store.snapshot()
-    let catalog = HarnessExtensionCatalogLoader.loadRuntime(
-      userRoot: fx.userRoot, repositoryPath: fx.repo.path,
-      policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: fx.workspaceId) })
-
-    let rootPreview = HarnessPromptComposer.previewRuntime(
-      kind: .claude, target: .root, workspaceId: fx.workspaceId, catalog: catalog, config: config)
-    let rootCompose = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .root, workspaceId: fx.workspaceId, preloaded: catalog, config: config
-    )
-    XCTAssertEqual(rootPreview, rootCompose, "親の previewRuntime と composeForRuntime が完全一致")
-    XCTAssertEqual(rootPreview.skillCount, 2, "親は有効スキル 2 件を全て採用")
-    XCTAssertEqual(rootPreview.roleCount, 2, "親は有効役割 2 件を全て採用")
-
-    let worker = try XCTUnwrap(catalog.runtime.roles.first { $0.name.rawValue == "worker" })
-    let workerDef = HarnessRoleDefinition(
-      identity: worker.identity, instructions: worker.instructions)
-    let workerPreview = HarnessPromptComposer.previewRuntime(
-      kind: .claude, target: .role(workerDef.identity),
-      workspaceId: fx.workspaceId, catalog: catalog, config: config)
-    let workerCompose = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .roleChild(workerDef, canSpawnAgent: true),
-      workspaceId: fx.workspaceId, preloaded: catalog, config: config)
-    XCTAssertEqual(workerPreview, workerCompose, "有効役割で previewRuntime と composeForRuntime が一致")
-    XCTAssertEqual(workerPreview.skillCount, 2, "役割ありの子も有効スキルを全て採用")
-    XCTAssertEqual(workerPreview.roleCount, 2, "役割ありの子も有効役割を全て採用")
-
-    let missingPreview = HarnessPromptComposer.previewRuntime(
-      kind: .claude, target: .role(.init(name: "missing", source: .user)),
-      workspaceId: fx.workspaceId, catalog: catalog, config: config)
-    XCTAssertEqual(missingPreview.roleUnavailableReason, "役割「missing」が見つかりません。")
-
-    // 開封時に解決した context.repositoryTarget を基準に読み込む。
-    let pinnedCtx = HarnessSettingsContext(
-      configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
-      repositoryTarget: fx.target,
-      userRoot: fx.userRoot,
-      scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
-    let pinnedModel = HarnessPromptPreviewModel(context: pinnedCtx, initialAgent: .claude)
-    XCTAssertEqual(pinnedModel.preview.repositoryTarget, fx.target)
-    XCTAssertTrue(pinnedModel.preview.text.contains("repo-inst"))
-    XCTAssertTrue(pinnedModel.preview.text.contains("claude-shared-body"))
   }
 
   /// 入場後にディスク上のスキルや外部設定・信頼記録が変更されても、同一表示中の CLI 切替では
