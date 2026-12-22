@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// ハーネスタブ内の 4 焦点域（ホスト・下部入力欄・確認ドック選択域・ドック「その他」入力欄）を
+/// ハーネスタブ内の 5 焦点域（ホスト・下部入力欄・確認ドック選択域・ドック「その他」入力欄・検索欄）を
 /// AppKit の実 `firstResponder` を単一真実源として調停する。
 @MainActor
 @Observable
@@ -16,12 +16,14 @@ final class HarnessFocusCoordinator {
     case composer
     case dock
     case dockOther
+    case search
   }
 
   enum ResponderKind: Equatable {
     case composer
     case dock
     case dockOther
+    case search
     case host
     case other
   }
@@ -55,9 +57,12 @@ final class HarnessFocusCoordinator {
   @ObservationIgnored private(set) var pendingComposerFocus = false
   /// 問い合わせ 0→1 到着時の未確定な自動着地要求（着地直前の第 2 ガードを通過して初めて確定する）。
   @ObservationIgnored private(set) var pendingAutoDockLanding = false
+  /// 開いた検索欄への着地要求。着地するか検索を閉じるまで保つ。
+  @ObservationIgnored var pendingSearchFocus = false
   @ObservationIgnored private var composerViews = WeakViewList<MessageTextView>()
   @ObservationIgnored private var dockFocusViews = WeakViewList<HarnessInquiryFocusView>()
   @ObservationIgnored private var dockOtherViews = WeakViewList<MessageTextView>()
+  @ObservationIgnored var searchViews = WeakViewList<MessageTextView>()
   @ObservationIgnored private var regionAnchorViews: [ContentRegion: WeakViewList<NSView>] = [:]
 
   var composerTextView: MessageTextView? { composerViews.preferred }
@@ -85,6 +90,12 @@ final class HarnessFocusCoordinator {
       nextFocus = .dock
       preferredRegion = .inquiryDock
       prefersOtherInput = false
+    } else if let responder = effectiveResponder, searchViews.contains(responder) {
+      // 検索欄に焦点を置いた後は、確認カードが組み直されても焦点を奪わせない。
+      nextFocus = .search
+      preferredRegion = .composer
+      prefersOtherInput = false
+      pendingSearchFocus = false
     } else {
       nextFocus = .none
     }
@@ -225,7 +236,7 @@ final class HarnessFocusCoordinator {
     switch classifyResponder(responder, in: hostView) {
     case .host: true
     case .other: !Self.isEditableTextInput(responder)
-    case .composer, .dock, .dockOther: false
+    case .composer, .dock, .dockOther, .search: false
     }
   }
 
@@ -264,6 +275,7 @@ final class HarnessFocusCoordinator {
       case .composer: return .composer
       case .dock: return .dock
       case .dockOther: return .dockOther
+      case .search: return .search
       case .none: return .host
       }
     }
@@ -276,7 +288,7 @@ final class HarnessFocusCoordinator {
     let changed = previous != focus
     activeFocus = focus
     switch focus {
-    case .composer:
+    case .composer, .search:
       preferComposer()
     case .dock:
       preferInquiryDock(otherInput: false)
@@ -290,7 +302,7 @@ final class HarnessFocusCoordinator {
     }
   }
 
-  private func registerView<V: NSView>(
+  func registerView<V: NSView>(
     _ view: V,
     list: ReferenceWritableKeyPath<HarnessFocusCoordinator, WeakViewList<V>>
   ) {
@@ -303,7 +315,7 @@ final class HarnessFocusCoordinator {
     }
   }
 
-  private func unregisterView<V: NSView>(
+  func unregisterView<V: NSView>(
     _ view: V,
     list: ReferenceWritableKeyPath<HarnessFocusCoordinator, WeakViewList<V>>,
     focus: ActiveFocus
@@ -323,6 +335,7 @@ final class HarnessFocusCoordinator {
     if let responder, composerViews.contains(responder) { return .composer }
     if let responder, dockOtherViews.contains(responder) { return .dockOther }
     if let responder, dockFocusViews.contains(responder) { return .dock }
+    if let responder, searchViews.contains(responder) { return .search }
     if let responder, let hostView, responder === hostView { return .host }
     return .other
   }

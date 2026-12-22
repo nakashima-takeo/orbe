@@ -32,6 +32,7 @@ struct HarnessDiffBlockView: View {
     VStack(alignment: .leading, spacing: Theme.Space.hair) {
       if showsPathHeader, !displayPath.isEmpty {
         pathHeader(displayPath)
+          .harnessSearchPart(.path)
           .font(Font.theme.harnessMeta)
           .lineLimit(1)
           .truncationMode(.middle)
@@ -48,6 +49,7 @@ struct HarnessDiffBlockView: View {
           .foregroundStyle(Color.theme.textMuted)
       } else {
         HarnessDiffRowsView(rows: result.rows, link: link)
+          .harnessSearchPart(.text)
           .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
         if result.truncatedRowCount > 0 {
           notice(
@@ -73,12 +75,13 @@ struct HarnessDiffBlockView: View {
       }
       .help(localization.format(.harnessOpenFileHelp, displayPath))
     } else {
-      Text(verbatim: displayPath)
+      HarnessSearchableText(string: displayPath)
         .foregroundStyle(Color.theme.textMuted)
         .textSelection(.enabled)
     }
   }
 
+  /// 会話の文字列ではないので、検索の一致を塗らない。
   @ViewBuilder
   private func notice(_ text: String, line: Int?) -> some View {
     Group {
@@ -88,6 +91,7 @@ struct HarnessDiffBlockView: View {
         Text(verbatim: text).foregroundStyle(Color.theme.textMuted)
       }
     }
+    .environment(\.harnessSearchScope, nil)
     .font(Font.theme.harnessMeta)
   }
 }
@@ -119,7 +123,7 @@ private struct HarnessDiffRowsView: View {
     }
     .overlay(alignment: .topLeading) {
       ScrollView(.horizontal) {
-        HarnessSelectableTextRepresentable(config: bodyConfiguration)
+        HarnessSelectableText(config: bodyConfiguration)
           .padding(.trailing, Theme.Space.step)
       }
       .scrollIndicators(.never)

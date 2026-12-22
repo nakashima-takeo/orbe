@@ -17,6 +17,7 @@ final class HarnessStreamModel {
   /// フッター帯・Usage・`⌘M` が読むフォールバックの判定材料（タブ所属 workspace の実効設定と温存）。
   @ObservationIgnored var fallbackPolicy = HarnessFallbackPolicyReader()
   let turnSpine = HarnessTurnSpineModel()
+  let search = HarnessStreamSearchModel()
 
   @ObservationIgnored private weak var body: HarnessTabBody?
   @ObservationIgnored var previewSource: PreviewSource?
@@ -147,6 +148,7 @@ final class HarnessStreamModel {
     self.usageStore = usageStore
     inquiryDock.attach(stream: self)
     composer.attach(stream: self)
+    search.attach(stream: self)
     bindFocusCoordinator()
     reloadAll()
     if let pendingSessionId = body.consumePendingFocusInquirySessionId() {
@@ -168,6 +170,7 @@ final class HarnessStreamModel {
     self.usageStore = usageStore
     inquiryDock.attach(stream: self)
     composer.attach(stream: self)
+    search.attach(stream: self)
     bindFocusCoordinator()
     reloadAll()
   }
@@ -292,6 +295,7 @@ final class HarnessStreamModel {
     clearCurrentSessionReuseTables()
     scrollTracker(for: nextId).resetForSessionSwitch()
     turnSpine.clearHighlight()
+    search.sessionDidSwitch()
   }
 
   /// ストリーム領域の `.other` 選択を、入力欄・確認カード・ホストの順で今見えている着地先へ同期退避する。

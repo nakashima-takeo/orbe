@@ -67,6 +67,7 @@ extension HarnessStreamModel {
     let sid = activeDisplayedSessionId
     let anchorId = displayedTurnAnchorIDs[index]
     let tracker = scrollTracker(for: sid)
+    search.discardPendingStep()
     tracker.scrollLatch?.beginIntent(.jumpToTarget)
     tracker.lastJumpedTurnIndex = index
     tracker.isPinnedToBottom = false
@@ -76,6 +77,29 @@ extension HarnessStreamModel {
     if highlight {
       turnSpine.triggerLandingHighlight(anchorId: anchorId, isStaticPreview: previewNow != nil)
     }
+  }
+
+  /// 検索の一致が見える位置へ移動し、下端ピンを外す。一致を隠している折りたたみは開き、そのままにする。
+  func jumpToSearchMatch(_ match: HarnessSearchMatch) {
+    let sid = activeDisplayedSessionId
+    prepareExplicitScrollNavigation(.jumpToTarget, in: sid)
+    scrollTracker(for: sid).isPinnedToBottom = false
+    for logId in match.expansionIDs where !isLogExpanded(logId, in: sid) {
+      sessionStates[sid, default: HarnessSessionViewState()].expandedOverrides[logId] = true
+    }
+    requestScroll(
+      to: match.fragment.itemId, anchor: .top, animated: false, origin: .searchMatch, in: sid)
+    syncActiveTurnIndex()
+  }
+
+  /// 検索の一致への移動だけを止める。
+  func cancelSearchMove() {
+    let sid = activeDisplayedSessionId
+    search.discardPendingStep()
+    if sessionStates[sid]?.scrollRequest?.origin == .searchMatch {
+      sessionStates[sid]?.scrollRequest = nil
+    }
+    scrollTracker(for: sid).scrollLatch?.cancelSearchMatchConvergence()
   }
 
   /// 会話の先頭へ移動し、下端ピンを外す。1 画面に収まる会話でも外す。
@@ -140,6 +164,7 @@ extension HarnessStreamModel {
 
   /// 送信・初回接続で会話の末尾へ移動する。
   func scrollToBottom(in sessionId: String) {
+    search.discardPendingStep()
     let tracker = scrollTracker(for: sessionId)
     tracker.isPinnedToBottom = true
     tracker.awaitsInitialBottomMeasurement = false
@@ -164,6 +189,7 @@ extension HarnessStreamModel {
   }
 
   func markUserScrollStarted(in sessionId: String) {
+    search.discardPendingStep()
     scrollTracker(for: sessionId).lastJumpedTurnIndex = nil
     sessionStates[sessionId]?.scrollRequest = nil
     clearLayoutSettleRequest(in: sessionId)
@@ -307,6 +333,7 @@ extension HarnessStreamModel {
     _ intent: BottomReachLatch.ScrollIntent, in sessionId: String
   ) {
     composer.disarmInterrupt()
+    search.discardPendingStep()
     boundBody?.hostView.clearHoveredLink()
     let tracker = scrollTracker(for: sessionId)
     tracker.scrollLatch?.beginIntent(intent)

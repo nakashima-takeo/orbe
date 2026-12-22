@@ -269,6 +269,8 @@ struct HarnessScrollRequest: Equatable {
   enum Origin: Equatable {
     case autoFollow
     case userJump
+    /// 現在の検索の一致が見えるまで移動する。
+    case searchMatch
   }
 
   let targetId: String
@@ -319,6 +321,8 @@ struct HarnessSessionStreamData {
   let fileLinks: HarnessFileLinkContext
   /// 発話カードの着地ハイライトだけを末端で購読するための参照。
   let turnSpine: HarnessTurnSpineModel
+  /// 一致の色を末端で購読するための参照。
+  let search: HarnessStreamSearchModel
   let scrollRequest: HarnessScrollRequest?
   /// 明示的なログ・作業まとめ行の展開・折りたたみ直後の下端判定を次描画で確定するための消費型要求。
   let layoutSettleRequest: HarnessLayoutSettleRequest?

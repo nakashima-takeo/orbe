@@ -23,6 +23,7 @@ struct HarnessWorkGroupRowView: View {
           HarnessStreamLogBodyView(
             blocks: step.log.bodyBlocks, fileLinks: fileLinks, onOpenSession: onOpenSession
           )
+          .harnessSearchPart(.step(step.id))
           .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
           .harnessGuideRail(
             indent: Theme.Layout.harnessWorkTreeIndent,
@@ -71,7 +72,8 @@ struct HarnessWorkGroupRowView: View {
     HStack(spacing: Theme.Space.note) {
       leadingGlyph(isOpen: isOpen)
         .frame(width: Theme.Layout.harnessLogDotWidth, alignment: .center)
-      Text(group.headline(localization))
+      HarnessSearchableText(string: group.headline(localization))
+        .harnessSearchPart(.headline)
         .font(Font.theme.harnessWorkSummary)
         .foregroundStyle(
           isHovered && isClickable ? Color.theme.textSecondary : Color.theme.textMuted
@@ -82,7 +84,8 @@ struct HarnessWorkGroupRowView: View {
         Text(verbatim: "·")
           .font(Font.theme.harnessWorkDetail)
           .foregroundStyle(Color.theme.harnessTextSubtle)
-        Text(detail.text)
+        HarnessSearchableText(string: detail.text)
+          .harnessSearchPart(.summary)
           .font(detail.isMono ? Font.theme.harnessWorkDetailMono : Font.theme.harnessWorkDetail)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
@@ -154,7 +157,9 @@ struct HarnessWorkGroupRowView: View {
           isExpanded: step.log.isExpandable && isLogExpanded(step.id),
           fileLinks: fileLinks,
           onToggle: { onToggle(step.id) },
-          onOpenSession: onOpenSession)
+          onOpenSession: onOpenSession
+        )
+        .harnessSearchPart(.step(step.id))
       }
     }
     .harnessGuideRail(
@@ -234,13 +239,15 @@ private struct HarnessWorkStepRowView: View {
     return HStack(spacing: Theme.Layout.harnessLogRowGap) {
       HarnessLogDotGlyph(
         dot: step.log.dot, isExpandable: step.log.isExpandable, isExpanded: isExpanded)
-      Text(step.log.verb.resolve(with: localization))
+      HarnessSearchableText(string: step.log.verb.resolve(with: localization))
+        .harnessSearchPart(.verb)
         .font(verbUsesProse ? Font.theme.harnessWorkDetail : Font.theme.harnessWorkDetailMono)
         .foregroundStyle(verbColor(usesProse: verbUsesProse))
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
         .frame(minWidth: Theme.Layout.harnessWorkStepVerbWidth, alignment: .leading)
-      Text(step.log.main.resolve(with: localization))
+      HarnessSearchableText(string: step.log.main.resolve(with: localization))
+        .harnessSearchPart(.main)
         .font(
           step.category.usesProseMain
             ? Font.theme.harnessWorkDetail : Font.theme.harnessWorkDetailMono
@@ -250,7 +257,8 @@ private struct HarnessWorkStepRowView: View {
         .truncationMode(.tail)
         .layoutPriority(step.log.modelPair == nil ? 0 : 1)
       if let pair = step.log.modelPair {
-        Text(verbatim: pair.shortDisplayLabel)
+        HarnessSearchableText(string: pair.shortDisplayLabel)
+          .harnessSearchPart(.model)
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
@@ -262,6 +270,7 @@ private struct HarnessWorkStepRowView: View {
       }
       if let note = step.log.note {
         HarnessDisplayTextView(text: note)
+          .harnessSearchPart(.note)
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)

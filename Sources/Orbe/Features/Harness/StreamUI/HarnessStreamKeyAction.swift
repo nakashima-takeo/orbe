@@ -165,6 +165,18 @@ enum HarnessStreamKeyAction: Equatable {
     return nil
   }
 
+  /// 検索欄の `Enter`（次）と `⇧Enter`（前）。
+  static func searchStep(for event: NSEvent) -> HarnessTurnDirection? {
+    let modifiers = event.modifierFlags.intersection(relevantModifiers)
+    guard modifiers.isEmpty || modifiers == .shift else { return nil }
+    let raw = event.charactersIgnoringModifiers ?? ""
+    guard
+      event.specialKey == .carriageReturn || event.specialKey == .enter
+        || (raw.isEmpty && [keyCodeReturn, keyCodeKeypadEnter].contains(event.keyCode))
+    else { return nil }
+    return modifiers == .shift ? .previous : .next
+  }
+
   /// 確認・許可ドック非テキスト域（`firstResponder === dockFocusView`）で受理する操作キー。
   static func dockKey(for event: NSEvent) -> HarnessDockKey? {
     let modifiers = event.modifierFlags.intersection(relevantModifiers)

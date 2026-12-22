@@ -11,18 +11,21 @@ struct HarnessModelPairView: View {
   var body: some View {
     HStack(spacing: Theme.Layout.harnessModelPairGap) {
       if let model = parts.namedModel {
-        Text(verbatim: model)
+        HarnessSearchableText(string: model)
+          .harnessSearchPart(.model)
           .font(Font(font as CTFont))
           .foregroundStyle(modelColor)
           .lineLimit(1)
           .truncationMode(.tail)
-        Text(verbatim: parts.cliLabel)
+        HarnessSearchableText(string: parts.cliLabel)
+          .harnessSearchPart(.cli)
           .font(Font(cliFont as CTFont))
           .foregroundStyle(cliColor)
           .lineLimit(1)
           .fixedSize(horizontal: true, vertical: false)
       } else {
-        Text(verbatim: parts.cliLabel)
+        HarnessSearchableText(string: parts.cliLabel)
+          .harnessSearchPart(.cli)
           .font(Font(font as CTFont))
           .foregroundStyle(modelColor)
           .lineLimit(1)

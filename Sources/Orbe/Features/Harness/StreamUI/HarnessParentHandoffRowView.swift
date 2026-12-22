@@ -30,7 +30,8 @@ struct HarnessParentHandoffRowView: View {
       rule
       Button(action: onToggle) {
         HStack(spacing: Theme.Space.note) {
-          Text(verbatim: labels.from)
+          HarnessSearchableText(string: labels.from)
+            .harnessSearchPart(.from)
             .font(Font.theme.harnessHandoffLabel)
             .foregroundStyle(Color.theme.harnessTextSubtle)
             .lineLimit(1)
@@ -40,13 +41,15 @@ struct HarnessParentHandoffRowView: View {
             color: Color.theme.harnessTextSubtle
           )
           .fixedSize()
-          Text(verbatim: labels.to)
+          HarnessSearchableText(string: labels.to)
+            .harnessSearchPart(.to)
             .font(Font.theme.harnessHandoffLabel)
             .foregroundStyle(Color.theme.textSecondary)
             .lineLimit(1)
             .truncationMode(.tail)
           if let note = item.excludedMCPNote(l10n) {
-            Text(note)
+            HarnessSearchableText(string: note)
+              .harnessSearchPart(.note)
               .font(Font.theme.harnessHandoffLabel)
               .foregroundStyle(Color.theme.harnessTextSubtle)
               .lineLimit(1)
@@ -83,8 +86,9 @@ struct HarnessParentHandoffRowView: View {
 
   private var detail: some View {
     VStack(alignment: .leading, spacing: Theme.Space.tick) {
-      ForEach(Array(item.detailLines.enumerated()), id: \.offset) { _, line in
+      ForEach(Array(item.detailLines.enumerated()), id: \.offset) { index, line in
         detailLine(line)
+          .harnessSearchPart(.line(index))
       }
     }
     .font(Font.theme.harnessHandoffDetail)
@@ -138,9 +142,12 @@ struct HarnessParentHandoffRowView: View {
   @ViewBuilder
   private func childLine(_ child: HarnessParentHandoffChildItem) -> some View {
     let label = HStack(spacing: Theme.Space.step) {
-      Text(child.id).font(Font.theme.harnessHandoffLabel)
+      HarnessSearchableText(string: child.id)
+        .harnessSearchPart(.main)
+        .font(Font.theme.harnessHandoffLabel)
       if let role = child.role {
-        Text(role)
+        HarnessSearchableText(string: role)
+          .harnessSearchPart(.note)
       }
       HarnessModelPairView(
         parts: child.modelPair, font: Theme.Typography.harnessHandoffLabel,

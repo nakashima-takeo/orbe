@@ -8,6 +8,15 @@ struct HarnessStreamItemView: View {
   let data: HarnessSessionStreamData
 
   var body: some View {
+    content
+      .environment(
+        \.harnessSearchScope,
+        HarnessSearchScope(
+          model: data.search, fragment: HarnessSearchFragmentID(itemId: item.id)))
+  }
+
+  @ViewBuilder
+  private var content: some View {
     switch item.kind {
     case .userTurn(let skill, let text):
       HarnessUserTurnCardView(
@@ -50,7 +59,8 @@ struct HarnessStreamItemView: View {
         HarnessModelPairView(
           parts: pair, font: Theme.Typography.harnessMeta, modelColor: color, cliColor: color)
       } else if let model = display.modelOnly {
-        Text(verbatim: model)
+        HarnessSearchableText(string: model)
+          .harnessSearchPart(.model)
           .lineLimit(1)
           .truncationMode(.tail)
       }
@@ -58,7 +68,9 @@ struct HarnessStreamItemView: View {
         if display.modelPair != nil || display.modelOnly != nil {
           Text(verbatim: "·").fixedSize()
         }
-        Text(verbatim: duration).fixedSize()
+        HarnessSearchableText(string: duration)
+          .harnessSearchPart(.duration)
+          .fixedSize()
       }
     }
     .font(Font.theme.harnessMeta)

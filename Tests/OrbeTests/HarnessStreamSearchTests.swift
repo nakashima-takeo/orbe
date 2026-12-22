@@ -1,0 +1,147 @@
+import AppKit
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// ハーネスの会話内検索（`⌘F`）を守る。
+///
+/// 壊れると何が起きるか。件数に数えた一致に色が付かず、`Enter` で移っても何も見えない。語を打つだけで会話が動く。回答が
+/// 伸びるたびに選んでいた一致が変わる。検索の途中に確認カードが届くと、打っていた文字がカードの操作になる。
+@MainActor
+final class HarnessStreamSearchTests: OrbeTestCase {
+  private let size = NSSize(width: 920, height: 680)
+
+  private func makeStage(
+    _ source: HarnessStreamModel.PreviewSource, size: NSSize? = nil
+  ) throws -> HarnessSearchStage {
+    let stage = try HarnessSearchStage(source: source, size: size ?? self.size)
+    placeOffscreen(stage.window)
+    addTeardownBlock { @MainActor in stage.tearDown() }
+    return stage
+  }
+
+  private func makeLongStage() throws -> HarnessSearchStage {
+    try makeStage(
+      DesignSceneFixtures.harnessSearchSource(reply: DesignSceneFixtures.harnessSearchReplyHead))
+  }
+
+  /// 数えた一致には、必ずその語を描いているビューがある（一覧と画面の対応）。
+  func testEveryCountedMatchIsDrawnOnScreen() throws {
+    let cases: [(model: HarnessStreamModel, needles: [String])] = [
+      (DesignSceneFixtures.harnessWorkGroupModel(), ["Harness", "swift", "ステップ"]),
+      (DesignSceneFixtures.harnessMarkdownTablesListsQuotesModel(), ["a", "の"]),
+      (DesignSceneFixtures.harnessMarkdownHeadingsAndCodeModel(), ["let", "の"]),
+      (DesignSceneFixtures.harnessHandoffStreamModel(), ["5", "s", "フッター"]),
+      (DesignSceneFixtures.harnessRichStreamModel(), ["e", "の"]),
+    ]
+    for (model, needles) in cases {
+      let stage = try makeStage(
+        try XCTUnwrap(model.previewSource), size: NSSize(width: 920, height: 6_000))
+      stage.stream.toggleExpandAllLogs()
+      stage.settle()
+      for needle in needles {
+        stage.openSearch(typing: needle)
+        XCTAssertFalse(stage.search.matches.isEmpty, "前提: 見本に「\(needle)」がある")
+        for _ in stage.search.matches.indices {
+          stage.search.step(.next)
+          stage.window.contentView?.layoutSubtreeIfNeeded()
+          let current = try XCTUnwrap(stage.search.current)
+          let view = stage.search.currentMatchView
+          XCTAssertNotNil(view?.currentSearchMatchRect, "「\(needle)」: \(current)")
+        }
+        stage.stream.closeSearch()
+      }
+    }
+  }
+
+  /// 語を打つだけでは会話を動かさず、`Enter` は折りたたみと横スクロールの先にある一致まで順に見せ、末尾から先頭へ循環する。
+  func testTypingKeepsPositionAndReturnRevealsHiddenMatchesInOrder() throws {
+    let stage = try makeLongStage()
+    stage.scrollToBottom()
+    let before = try stage.scrollOffset()
+    stage.openSearch(typing: DesignSceneFixtures.harnessSearchNeedle)
+    XCTAssertEqual(try stage.scrollOffset(), before, accuracy: 0.5)
+    XCTAssertEqual(stage.search.bar.matchTotal, 7)
+    XCTAssertEqual(stage.search.bar.matchSelected, 7, "見えている位置から数える")
+    let tracker = stage.stream.scrollTracker(for: "s1")
+    XCTAssertTrue(tracker.isPinnedToBottom)
+
+    for selected in 1...7 {
+      deliverKeyDown(.specialKey(.carriageReturn), to: stage.window)
+      stage.waitFor({ stage.search.bar.matchSelected == selected }, "\(selected) 番目へ進む")
+      stage.awaitCurrentMatch("\(selected) 番目")
+      XCTAssertFalse(tracker.isPinnedToBottom, "移動したら、追記で末尾へ引き戻さない")
+    }
+    deliverKeyDown(.specialKey(.carriageReturn, .shift), to: stage.window)
+    XCTAssertEqual(stage.search.bar.matchSelected, 6)
+    stage.awaitCurrentMatch("⇧Enter で戻った先")
+  }
+
+  /// 応答中の回答の一致を選んでいるとき、回答が伸びても確定しても、選んだ一致と会話の位置を保つ。
+  func testCurrentMatchSurvivesReplyGrowthAndCompletion() throws {
+    let stage = try makeLongStage()
+    stage.openSearch(typing: DesignSceneFixtures.harnessSearchNeedle)
+    deliverKeyDown(.specialKey(.carriageReturn, .shift), to: stage.window)
+    stage.waitFor({ stage.search.bar.matchSelected == 7 }, "先頭の一致から応答中の回答の一致へ戻る")
+    stage.awaitCurrentMatch("応答中の回答")
+    let landed = try stage.scrollOffset()
+
+    let reply =
+      DesignSceneFixtures.harnessSearchReplyHead + DesignSceneFixtures.harnessSearchReplyTail
+      + "\n\n`sessionToken` の廃止は最後に行います。"
+    stage.stream.previewSource = DesignSceneFixtures.harnessSearchSource(reply: reply)
+    stage.stream.handleBodyChange(.hubEvent(.pendingChanged(sessionId: "s1")))
+    stage.waitFor({ stage.search.bar.matchTotal == 8 }, "伸びた回答の一致を数える")
+    stage.settle()
+    XCTAssertEqual(stage.search.bar.matchSelected, 7)
+    XCTAssertEqual(try stage.scrollOffset(), landed, accuracy: 0.5)
+
+    let pending = try XCTUnwrap(stage.search.current)
+    stage.show(DesignSceneFixtures.harnessSearchCompletedSource(reply: reply))
+    stage.waitFor({ stage.search.current != pending }, "確定した回答の一致へ引き継ぐ")
+    XCTAssertEqual(stage.search.bar.matchSelected, 7)
+    XCTAssertEqual(stage.search.bar.matchTotal, 8)
+  }
+
+  /// 検索欄に打っている途中で確認カードが届いても、焦点と打鍵は検索欄に残る。
+  func testInquiryArrivalKeepsSearchFieldFocus() throws {
+    let stage = try makeLongStage()
+    stage.openSearch(typing: "項目")
+    stage.show(
+      DesignSceneFixtures.harnessSearchSource(
+        reply: DesignSceneFixtures.harnessSearchReplyHead,
+        inquiries: [DesignSceneFixtures.harnessSamplePermissionInquiry()]))
+    stage.waitFor({ stage.stream.focusCoordinator.dockFocusView != nil }, "確認カードが出る")
+    stage.settle(0.3)
+    XCTAssertEqual(stage.focus, .search)
+    deliverKeyDown(.key("1", []), to: stage.window)
+    XCTAssertEqual(stage.search.bar.needle, "項目1", "数字キーは検索欄に入る")
+  }
+
+  /// `Esc` は、検索欄では入力欄へ戻り、本文では焦点を動かさずに閉じる。どちらも語・件数・色を捨てる。
+  func testEscapeClosesSearchAndLandsByFocus() throws {
+    let stage = try makeLongStage()
+    stage.openSearch(typing: "項目")
+    deliverKeyDown(.key("\u{1b}", []), to: stage.window)
+    stage.waitFor({ stage.focus == .composer }, "入力欄へ戻る")
+    assertSearchIsCleared(stage)
+
+    stage.openSearch(typing: "項目")
+    XCTAssertTrue(stage.window.makeFirstResponder(stage.host))
+    deliverKeyDown(.key("\u{1b}", []), to: stage.window)
+    stage.settle()
+    XCTAssertTrue(stage.window.firstResponder === stage.host)
+    assertSearchIsCleared(stage)
+  }
+
+  private func assertSearchIsCleared(
+    _ stage: HarnessSearchStage, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertFalse(stage.search.isPresented, file: file, line: line)
+    XCTAssertEqual(stage.search.bar.needle, "", file: file, line: line)
+    XCTAssertNil(stage.search.bar.matchTotal, file: file, line: line)
+    XCTAssertEqual(stage.search.highlightedNeedle, "", file: file, line: line)
+    XCTAssertNil(stage.search.current, file: file, line: line)
+  }
+}

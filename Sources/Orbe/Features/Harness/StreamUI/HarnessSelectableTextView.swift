@@ -58,6 +58,8 @@ class HarnessSelectableTextView: NSTextView {
   private var appliedSource: NSAttributedString?
   private var unspecifiedCache: (revision: UInt64, size: CGSize)?
   private var constrainedCache: ConstrainedSizeCache?
+  /// 最後に検索の一致を求めたときの語と内容。
+  private var searched: (needle: String, revision: UInt64) = ("", 0)
 
   init() {
     let storage = NSTextStorage()
@@ -344,5 +346,24 @@ class HarnessSelectableTextView: NSTextView {
     case (nil, let b?): b
     case (nil, nil): nil
     }
+  }
+}
+
+extension HarnessSelectableTextView {
+  /// 検索の一致を塗り直す。内容の反映の後に呼ぶ。文字の属性・寸法・選択には触れず、現在の一致の文字色だけを表示の上で替える。
+  func applySearchHighlight(_ highlight: HarnessSearchHighlight?) {
+    let needle = highlight?.needle ?? ""
+    let isStale = searched != (needle, contentRevision)
+    if isStale {
+      searched = (needle, contentRevision)
+      harnessLayoutManager.searchRanges =
+        needle.isEmpty ? [] : HarnessStreamSearchIndex.ranges(of: needle, in: string)
+    }
+    guard isStale || harnessLayoutManager.currentSearchIndex != highlight?.currentOrdinal else {
+      return
+    }
+    harnessLayoutManager.currentSearchIndex = highlight?.currentOrdinal
+    harnessLayoutManager.updateCurrentSearchTextColor()
+    needsDisplay = true
   }
 }

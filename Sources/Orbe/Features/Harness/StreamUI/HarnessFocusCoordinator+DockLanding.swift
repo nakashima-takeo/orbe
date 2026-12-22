@@ -117,15 +117,20 @@ extension HarnessFocusCoordinator {
       return Self.hasActiveTextSelection(composerTextView)
     case .dockOther:
       return Self.hasActiveTextSelection(dockOtherTextView)
+    case .search:
+      return Self.hasActiveTextSelection(searchTextView)
     case .dock, .host, .other:
       return false
     }
   }
 
   /// `HarnessTabHostView.focusTarget` から呼ばれる焦点先解決。
-  /// 未確定の 0→1 自動着地要求があるときは第 2 ガードを通して判定し、通常時は優先域・最小入力欄・
-  /// 確認カード単体（非選択時）の順に解決する。
+  /// 開いた検索欄への着地待ちを最優先し、未確定の 0→1 自動着地要求があるときは第 2 ガードを通して判定し、通常時は
+  /// 優先域・最小入力欄・確認カード単体（非選択時）の順に解決する。
   func resolveFocusTarget(context: FocusResolutionContext) -> NSResponder? {
+    if pendingSearchFocus, let field = searchTextView, field.window != nil {
+      return field
+    }
     switch resolvePendingAutoDockLanding(context: context) {
     case .land(let dock):
       return dock

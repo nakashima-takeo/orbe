@@ -11,6 +11,7 @@ extension HarnessStreamModel {
       highlightStore: codeHighlightStore,
       fileLinks: HarnessFileLinkContext(model: self, scope: fileReferenceScope),
       turnSpine: turnSpine,
+      search: search,
       scrollRequest: sessionStates[sid]?.scrollRequest,
       layoutSettleRequest: sessionStates[sid]?.layoutSettleRequest,
       isLogExpanded: { [weak self] logId in self?.isLogExpanded(logId, in: sid) ?? false },

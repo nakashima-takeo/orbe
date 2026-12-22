@@ -32,6 +32,37 @@ enum HarnessStreamScrollMath {
     return min(max(target, min(limits.topY, limits.bottomY)), max(limits.topY, limits.bottomY))
   }
 
+  /// 検索の一致を見せる `clipBounds.origin.y`。検索バーに隠れずに見えているか、端に着いていてそれ以上動けなければ今の位置、
+  /// 見えていなければ一致の行を中央へ寄せる位置。
+  static func searchTargetY(
+    matchRect: NSRect, documentBounds: NSRect, clipBounds: NSRect, contentInsets: NSEdgeInsets,
+    isFlipped: Bool
+  ) -> CGFloat {
+    let topInset = contentInsets.top + Theme.Layout.harnessSearchRevealTopInset
+    let minY = clipBounds.minY + (isFlipped ? topInset : contentInsets.bottom)
+    let maxY = clipBounds.maxY - (isFlipped ? contentInsets.bottom : topInset)
+    guard matchRect.minY < minY || matchRect.maxY > maxY else { return clipBounds.minY }
+    let limits = verticalBounds(
+      documentBounds: documentBounds, clipBounds: clipBounds, contentInsets: contentInsets,
+      isFlipped: isFlipped)
+    let target = clipBounds.minY + matchRect.midY - (minY + maxY) / 2
+    return min(max(target, min(limits.topY, limits.bottomY)), max(limits.topY, limits.bottomY))
+  }
+
+  /// 検索の一致が横の表示範囲に収まる `clipBounds.origin.x`。収まっていれば今の位置。
+  static func searchTargetX(
+    matchRect: NSRect, documentBounds: NSRect, clipBounds: NSRect
+  ) -> CGFloat {
+    guard matchRect.minX < clipBounds.minX || matchRect.maxX > clipBounds.maxX else {
+      return clipBounds.minX
+    }
+    let target =
+      matchRect.width > clipBounds.width
+      ? matchRect.minX : matchRect.midX - clipBounds.width / 2
+    let trailingX = max(documentBounds.minX, documentBounds.maxX - clipBounds.width)
+    return min(max(target, documentBounds.minX), trailingX)
+  }
+
   static func isAtBottom(
     documentBounds: NSRect, clipBounds: NSRect, contentInsets: NSEdgeInsets, isFlipped: Bool,
     threshold: CGFloat = Theme.Layout.harnessScrollBottomPinThreshold

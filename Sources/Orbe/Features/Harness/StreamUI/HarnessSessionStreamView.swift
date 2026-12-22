@@ -182,7 +182,9 @@ private struct HarnessSessionScrollContentView: View {
     guard let request,
       liveStream.sessionStates[data.sessionId]?.scrollRequest?.serial == request.serial
     else { return }
-    if request.movesImmediatelyToBottom(reduceMotion: reduceMotion) {
+    if request.origin == .searchMatch {
+      moveToSearchMatch(proxy)
+    } else if request.movesImmediatelyToBottom(reduceMotion: reduceMotion) {
       moveToBottom(origin: request.origin, proxy: proxy)
     } else if request.targetId == HarnessSessionStreamView.topAnchorId {
       moveToTop(proxy)
@@ -198,7 +200,7 @@ private struct HarnessSessionScrollContentView: View {
       guard !bottomReach.isUserScrolling else { return }
       bottomReach.beginIntent(.autoFollowBottom)
       followBottomAnchor(proxy)
-    case .userJump:
+    case .userJump, .searchMatch:
       bottomReach.beginIntent(.jumpToBottom(animated: false))
       followBottomAnchor(proxy)
       bottomReach.convergeToBottom(
@@ -211,6 +213,14 @@ private struct HarnessSessionScrollContentView: View {
     bottomReach.beginIntent(.jumpToTop)
     proxy.scrollTo(HarnessSessionStreamView.topAnchorId, anchor: .top)
     bottomReach.scheduleKeyboardSettle(data.onNearBottomChange)
+  }
+
+  private func moveToSearchMatch(_ proxy: ScrollViewProxy) {
+    bottomReach.beginIntent(.jumpToTarget)
+    if let latest = bottomReach.latest { data.onNearBottomChange(latest) }
+    bottomReach.convergeToSearchMatch(
+      in: data.search, revealItem: { proxy.scrollTo($0, anchor: .top) },
+      onSettled: data.onNearBottomChange)
   }
 
   private func moveToTarget(_ request: HarnessScrollRequest, proxy: ScrollViewProxy) {
