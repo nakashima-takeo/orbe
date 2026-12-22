@@ -93,7 +93,7 @@ extension WindowController: ControlTarget {
     guard terminal.surface.surfacePtr != nil else {
       return ControlError(code: -32000, message: "tab not mounted")
     }
-    terminal.surface.controlSendText(text)
+    terminal.surface.pasteText(text)
     terminal.surface.controlSendKey(ControlKey.enter)
     return nil
   }

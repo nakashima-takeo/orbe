@@ -59,7 +59,7 @@ extension WindowController {
       }
       _ = controlFocusTab(tabId: tab.id)
       if terminal.acceptsConversationInput {
-        terminal.surface.controlSendText(input)
+        terminal.surface.pasteText(input)
         terminal.surface.controlSendKey(ControlKey.enter)
         taskStore.clearResolution(taskId)
       }

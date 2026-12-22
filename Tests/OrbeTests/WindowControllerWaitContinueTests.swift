@@ -128,7 +128,7 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
           reporterGroup: foregroundReporter(dump.tab)))
       XCTAssertNil(deliver(wc, id))
 
-      dump.tab.surface!.controlSendText("x")
+      dump.tab.surface!.pasteText("x")
       XCTAssertEqual(dump.next(), TtyDumpTab.hex("x"), "\(state): 目印より先に何も届いていない")
       XCTAssertNotNil(resolution(wc, id), "\(state): 起きたことは残る（もう一度 ⌘↵ を押せる）")
     }
@@ -144,7 +144,7 @@ final class WindowControllerWaitContinueTests: OrbeTestCase {
     XCTAssertNil(deliver(wc, id))
     kill(-group, SIGCONT)
 
-    dump.tab.surface!.controlSendText("x")
+    dump.tab.surface!.pasteText("x")
     XCTAssertEqual(dump.next(), TtyDumpTab.hex("x"), "止まっている間に何も届いていない")
     XCTAssertNotNil(resolution(wc, id), "起きたことは残る")
   }

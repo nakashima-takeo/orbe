@@ -202,7 +202,7 @@ final class TerminalTabConversationTests: OrbeTestCase {
   }
 
   private func run(_ tab: WorkspaceTab, _ line: String) {
-    tab.surface!.controlSendText(line)
+    tab.surface!.pasteText(line)
     tab.surface!.controlSendKey(ControlKey.enter)
   }
 }
