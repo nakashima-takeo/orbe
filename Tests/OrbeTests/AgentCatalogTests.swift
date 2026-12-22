@@ -90,36 +90,33 @@ final class AgentCatalogTests: OrbeTestCase {
       "/bin/claude --resume 27d05777-57b4-4baa-9532-bc4cac1375cb", "UUID は許可")
   }
 
+  /// 再開の引数は CLI ごとの形で置く。Orbe が必ず付ける引数はその前（コマンド名の直後）に置く。
+  func testResumeCommandUsesEachCLIsResumeForm() {
+    XCTAssertEqual(
+      AgentCatalog.resumeCommand(detected("codex", path: "/bin/codex"), sessionId: "s-1"),
+      "/bin/codex --no-daemon resume s-1")
+    XCTAssertEqual(
+      AgentCatalog.resumeCommand(detected("agy", path: "/bin/agy"), sessionId: "s-1"),
+      "/bin/agy --dangerously-skip-permissions --conversation s-1")
+  }
+
   /// 会話の最初の入力は、その CLI の席に 1 つのシェルの単語として添える（位置引数ならオプションの終わり `--` の後ろ、
   /// agy は `-i` の値）。`-` で始まる入力も、CLI のオプションとしては読まれない。
-  func testResumeCommandAddsTheFirstInputAtEachCLIsSeat() {
+  func testStartCommandAddsTheFirstInputAtEachCLIsSeat() {
     XCTAssertEqual(
-      AgentCatalog.resumeCommand(
-        detected("claude", path: "/bin/claude"), sessionId: "s-1", firstInput: "解けた"),
-      "/bin/claude --resume s-1 -- '解けた'")
+      AgentCatalog.startCommand(detected("codex", path: "/bin/codex"), firstInput: "頼み"),
+      "/bin/codex --no-daemon -- '頼み'")
     XCTAssertEqual(
-      AgentCatalog.resumeCommand(
-        detected("codex", path: "/bin/codex"), sessionId: "s-1", firstInput: "done"),
-      "/bin/codex --no-daemon resume s-1 -- done")
-    XCTAssertEqual(
-      AgentCatalog.resumeCommand(
-        detected("agy", path: "/bin/agy"), sessionId: "s-1", firstInput: "done"),
-      "/bin/agy --dangerously-skip-permissions --conversation s-1 -i done")
+      AgentCatalog.startCommand(detected("agy", path: "/bin/agy"), firstInput: "done"),
+      "/bin/agy --dangerously-skip-permissions -i done")
     XCTAssertEqual(
       AgentCatalog.startCommand(
         detected("claude", path: "/bin/claude"), firstInput: "- 箇条書き"),
       "/bin/claude -- '- 箇条書き'")
   }
 
-  /// codex は新規起動でも、デーモンを使わない引数をコマンド名の直後に置く（再開の形は上のテストが固定する）。
-  func testCodexStartsWithoutTheDaemon() {
-    XCTAssertEqual(
-      AgentCatalog.startCommand(detected("codex", path: "/bin/codex"), firstInput: "頼み"),
-      "/bin/codex --no-daemon -- '頼み'")
-  }
-
   /// 席に置けない制御文字（改行・タブ以外の C0・DEL・C1）は空白にして添える。NUL はコマンドの C 文字列をそこで切り、
-  /// 起動を壊す。新規起動でも再開でも同じ。
+  /// 起動を壊す。
   func testFirstInputControlCharactersOtherThanNewlineAndTabBecomeSpaces() {
     let input = "a\u{0}b\u{1B}[1mc\u{7F}d\u{85}e\nf\tg"
     let seated = "'a b [1mc d e\nf\tg'"
@@ -127,24 +124,19 @@ final class AgentCatalogTests: OrbeTestCase {
       AgentCatalog.startCommand(
         detected("claude", path: "/bin/claude"), firstInput: input),
       "/bin/claude -- \(seated)")
-    XCTAssertEqual(
-      AgentCatalog.resumeCommand(
-        detected("claude", path: "/bin/claude"), sessionId: "s-1", firstInput: input),
-      "/bin/claude --resume s-1 -- \(seated)")
   }
 
-  /// 外の人が書いた文面（確認の出力）を含む入力でも、シェルは 1 語として読み、何も実行しない。
+  /// 外の人が書いた文面を含む入力でも、シェルは 1 語として読み、何も実行しない。
   func testFirstInputReachesTheCLIAsOneWordWithoutRunningAnything() throws {
     let input = "レビューが付いた\n@sato: it's $(touch pwned) `touch pwned2`; \"x\""
-    let command = try XCTUnwrap(
-      AgentCatalog.resumeCommand(
-        detected("codex", path: "/bin/codex"), sessionId: "s-1", firstInput: input))
+    let command = AgentCatalog.startCommand(
+      detected("codex", path: "/bin/codex"), firstInput: input)
     let dir = TestScratch.caseDir.appendingPathComponent("run")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/sh")
     process.arguments = [
-      "-c", "set -- " + command.dropFirst("/bin/codex ".count) + "; printf %s \"$5\"",
+      "-c", "set -- " + command.dropFirst("/bin/codex ".count) + "; printf %s \"$3\"",
     ]
     process.currentDirectoryURL = dir
     let pipe = Pipe()
@@ -226,8 +218,8 @@ final class AgentCatalogTests: OrbeTestCase {
       "カスタム設定でも不正 sessionId は拒否する")
 
     let firstInput = "確認: $(touch pwned) `touch pwned2`; 'quote'"
-    let command = try XCTUnwrap(
-      AgentCatalog.resumeCommand(customCodex, sessionId: "s-1", firstInput: firstInput))
+    let command = AgentCatalog.startCommand(
+      customCodex, arguments: ["resume", "s-1"], firstInput: firstInput)
     XCTAssertTrue(command.hasPrefix("/bin/sh -c -- "), "先頭は -- 付き /bin/sh -c: \(command)")
 
     let process = Process()

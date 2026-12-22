@@ -54,7 +54,7 @@ struct TabStrip: Equatable {
   /// （タイトル・グリフだけの更新では変わらない）。掴みの破棄トリガはこれを観る。
   var dragStructure: [[Int?]] { segments.map { $0.cells.map(\.tabId) } }
 
-  /// 選んでいるタブを含む連の番号。ボード・空・範囲外の選択では nil。
+  /// 選んでいるタブを含む連の番号。空・範囲外の選択では nil。
   func segmentIndex(of selection: StatusRowModel.Selection) -> Int? {
     guard case .tab(let i) = selection else { return nil }
     return segments.firstIndex { $0.range.contains(i) }

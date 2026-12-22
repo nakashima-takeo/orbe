@@ -31,7 +31,7 @@ final class ChromeTopBarMetricsTests: OrbeTestCase {
     let model = StatusRowModel()
     model.update(
       StatusRowModel.Snapshot(
-        workspace: "WWWW", strip: TabStrip(), selection: .empty, boardLabel: nil,
+        workspace: "WWWW", strip: TabStrip(), selection: .empty,
         location: nil, rollup: []))
     configure(model)
 

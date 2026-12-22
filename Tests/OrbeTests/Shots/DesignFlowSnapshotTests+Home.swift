@@ -4,18 +4,23 @@ import XCTest
 @testable import Orbe
 
 extension DesignFlowSnapshotTests {
-  /// Home: 最上段の Home 行（休眠で減光・state フォルダの下の長いパス）→ 2 段目の default → 他、の一覧と、
+  /// Home: タブ 0 枚の Home の空の画面 → 最上段の Home 行（タブが無く減光）→ 2 段目の default → 他、の一覧と、
   /// 行ごとに出し分ける詳細メニュー（Home 行は改名だけ・通常行は改名／ディレクトリ／削除）を撮る。
   func testWorkspaceHome() throws {
-    let size = NSSize(width: 500, height: 320)
-    let workspace = WorkspacePaletteModel(localization: LocalizationStore(language: .ja))
-    let stateDir = NSHomeDirectory() + "/Library/Application Support/dev.orbe.app.dev"
+    let size = NSSize(width: 640, height: 320)
+    let localization = LocalizationStore(language: .ja)
+    let workspace = WorkspacePaletteModel(localization: localization)
+    let homeDir = NSHomeDirectory() + "/orbe"
+    let status = StatusRowModel()
+    status.workspace = "Home"
+    let shell = AppShellModel(statusModel: status, content: NSView())
+    shell.contentIsEmpty = true
     let items = [
       WorkspacePaletteModel.Item(
-        index: 2, name: "Home", isActive: false, dir: stateDir + "/home",
-        canSetDir: false, canClose: false, live: .init(rollup: [], dormant: true)),
+        index: 2, name: "Home", isActive: true, dir: homeDir, canSetDir: false,
+        canClose: false, live: .init(rollup: [], dormant: true)),
       WorkspacePaletteModel.Item(
-        index: 0, name: "default", isActive: true, dir: NSHomeDirectory(), canSetDir: true,
+        index: 0, name: "default", isActive: false, dir: NSHomeDirectory(), canSetDir: true,
         canClose: true, live: .init(rollup: [(state: "working", count: 1)], dormant: false)),
       WorkspacePaletteModel.Item(
         index: 1, name: "infra", isActive: false, dir: NSHomeDirectory() + "/code/infra",
@@ -23,13 +28,20 @@ extension DesignFlowSnapshotTests {
     ]
     try flow(
       "workspace_home", size: size,
-      render: { paletteSnapshot(workspace.render, canvas: size) },
+      render: {
+        AppShell(
+          model: shell, translucency: ChromeTranslucency(), agentIconResolver: AgentIconResolver(),
+          fontResolver: ChromeFontResolver(), localization: localization)
+      },
       steps: [
+        ("empty", {}),
         (
           "list",
           {
             workspace.setItems(items)
             workspace.selectActiveRow()
+            shell.workspacePalette = workspace
+            shell.overlay = .workspacePalette
           }
         ),
         (

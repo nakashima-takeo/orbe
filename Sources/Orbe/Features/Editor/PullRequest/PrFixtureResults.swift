@@ -33,7 +33,7 @@
           name: name, workflow: "CI", state: state,
           url: "https://github.com/orbe/orbe/actions/runs/1/job/\(name)", duration: seconds)
       }
-      let decision: GitHubItemSummary.ReviewDecision?
+      let decision: GitHubReviewDecision?
       var opinions: [GitHubPullRequestResults.Opinion] = []
       let checks: [Check]
       switch shape {

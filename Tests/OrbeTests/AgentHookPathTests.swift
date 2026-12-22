@@ -79,7 +79,10 @@ final class AgentHookPathTests: OrbeTestCase {
     XCTAssertEqual(
       env["ORBE_REPORT_BIN"], BundledResources.root?.appendingPathComponent("bin/orbe-report").path,
       "同梱 orbe-report の絶対パスが注入される")
-    XCTAssertEqual(env["ORBE_BUNDLE_ID"], StateDir.bundleId, "シムのチャネルゲートが突き合わせる identity")
+    // テストのプロセスの bundle ID は Orbe のものではないので、bundle ID だけを差し替えた隔離起動と同じ条件になる。
+    XCTAssertEqual(
+      env["ORBE_BUNDLE_ID"], "dev.orbe.app.dev",
+      "常用の Orbe Dev がプラグインに刻んだチャネルを、プロセスの bundle ID によらず名乗る")
 
     let took = runShim(
       shim, env: env, state: "waiting", stdin: #"{"session_id":"s-1","message":"許可しますか"}"#)
@@ -91,26 +94,6 @@ final class AgentHookPathTests: OrbeTestCase {
     XCTAssertEqual(
       tab.terminalBody!.agentSlot.session?.sessionId, "s-1",
       "stdin の session_id が resume 鍵としてタブまで届く")
-  }
-
-  /// タブの中の agent が起こした hook の報告だけが、会話へ貼ってよい前面を覚えさせる。同じタブを名乗っても、タブの
-  /// 端末の外（tmux のペイン・ここではテストのプロセス）から来た報告は前面を覚えさせない。
-  func testOnlyAHookFromTheTabsForegroundLetsTheConversationTakeInput() throws {
-    let control = try startControlProcess(workspaces: ["main"])
-    let shim = try stagePlugin()
-    let tabId = try control.target.controlSpawn(
-      workspaceId: nil, cwd: nil,
-      command: "/bin/sh -c 'echo {} | /bin/sh \(shim.path) claude idle; exec /bin/sleep 600'"
-    ).get()
-    let tab = try XCTUnwrap(control.target.controlResolveTab(tabId))
-
-    XCTAssertTrue(
-      waitUntil(5) { tab.terminalBody!.acceptsConversationInput },
-      "タブの前面の hook の報告で貼ってよくならない（agentState=\(tab.agentState ?? "nil")）")
-
-    runShim(shim, env: tabEnv(tab), state: "idle", stdin: "{}")
-    XCTAssertTrue(
-      waitUntil(5) { !tab.terminalBody!.acceptsConversationInput }, "タブの外から来た報告で前面を覚えたまま")
   }
 
   /// タブの端末で動く codex（デーモンを使わない codex）が実行した hook は、そのタブに状態とセッション ID を付ける。codex と

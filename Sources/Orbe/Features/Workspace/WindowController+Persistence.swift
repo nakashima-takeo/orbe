@@ -16,7 +16,6 @@ extension WindowController {
       ws.lastUsedAt = state.lastUsedAt
       ws.settingsOverride = state.settingsOverride
       ws.lastWorktreeBase = state.lastWorktreeBase
-      ws.boardWidgets = state.boardWidgets
       // 全 workspace 横断でハーネス conversationId の重複（2 個目以降）を除去し、activeTab を写像する。
       let (filteredTabs, activeIndex) = Self.deduplicateHarnessTabs(
         state.tabs, activeTab: state.activeTab, seen: &seenConversationIds)
@@ -27,9 +26,7 @@ extension WindowController {
           group(forKey: key, in: ws) ?? makeGroup(key: key, state: groupStates[key]?.editor)
         ws.tabs.append(makeTab(from: tab, group: group, in: ws))
       }
-      if state.boardSelected {
-        ws.selection = .board
-      } else if let activeIndex, ws.tabs.indices.contains(activeIndex) {
+      if let activeIndex, ws.tabs.indices.contains(activeIndex) {
         ws.selection = .tab(ws.tabs[activeIndex])
       }
       restored.append(ws)
@@ -39,7 +36,7 @@ extension WindowController {
       workspaces: restored,
       activeWorkspace: min(max(0, file.activeWorkspace), restored.count - 1),
       homeWorkspaceId: file.homeWorkspaceId)
-    activateCurrent()  // 復元アクティブが0タブ（休眠保存）ならボードか空表示（シェルは起こさない）
+    activateCurrent()  // 復元アクティブが0タブ（休眠保存）なら空表示（シェルは起こさない）
   }
 
   private static func deduplicateHarnessTabs(
@@ -65,12 +62,11 @@ extension WindowController {
   func makeTab(from state: TabState, group: TabGroup, in workspace: Workspace) -> WorkspaceTab {
     switch state.payload {
     case .terminal(let agent):
-      let resume: WorkspaceTab.ResumeSpawn = { [weak self, weak workspace] session, input in
+      let resume: WorkspaceTab.ResumeSpawn = { [weak self, weak workspace] session in
         guard let self else { return nil }
         let custom = self.settingsStore.effective(override: workspace?.settingsOverride)
           .agentLaunchCommand(for: session.command)
-        return self.agentLauncher.resumeSpawn(
-          for: session, customCommand: custom, firstInput: input)
+        return self.agentLauncher.resumeSpawn(for: session, customCommand: custom)
       }
       return wire(
         WorkspaceTab(
@@ -163,11 +159,9 @@ extension WindowController {
       workspaces: workspaces.map { ws in
         WorkspaceState(
           name: ws.name, rootPath: ws.rootPath, activeTab: ws.selectedTabIndex ?? 0,
-          boardSelected: ws.selection == .board,
           tabs: ws.tabs.map { $0.tabState() }, groups: ws.groups.compactMap { $0.groupState() },
           lastUsedAt: ws.lastUsedAt, settingsOverride: ws.settingsOverride,
-          lastWorktreeBase: ws.lastWorktreeBase, id: ws.id,
-          boardWidgets: ws.boardWidgets)
+          lastWorktreeBase: ws.lastWorktreeBase, id: ws.id)
       },
       windowSize: rememberedWindowSize, homeWorkspaceId: store.homeWorkspaceId)
   }

@@ -10,7 +10,7 @@ import SQLite3
 ///
 /// 開いた接続は DB を排他で持ち続ける——state ディレクトリの専有（`StateDirLock`）を持たない相手への守り。そうした相手が先に
 /// DB を持っていれば、開く時点の検査で読みも拒まれ、そのセッションはその DB を読まず書かない。待たない（2 つの Orbe が同じ
-/// DB の予定を両方とも回し、副作用を二重に起こさないため）。
+/// DB を別々のメモリの状態から書いて互いの変更を失わせないため）。
 enum StateDatabase {
   private static let fileName = "db.sqlite"
 

@@ -41,7 +41,7 @@ struct GitHubPullRequestContent: Equatable {
   let title: String
   let url: String
   let isDraft: Bool
-  let state: GitHubItemSummary.State
+  let state: GitHubPullRequestState
   /// 説明（書かれた Markdown のまま）。
   let body: String
   /// 作者の login。消えたアカウントなら nil。
@@ -128,7 +128,7 @@ enum GitHubPullRequestQuery {
 
     init(from decoder: Decoder) throws {
       let node = try PullRequestNode<FirstNode>.read(decoder)
-      guard let state = GitHubItemSummary.State(rawValue: node.state) else {
+      guard let state = GitHubPullRequestState(rawValue: node.state) else {
         throw DecodingError.dataCorrupted(
           .init(codingPath: decoder.codingPath, debugDescription: "unknown state \(node.state)"))
       }

@@ -4,7 +4,7 @@ import OrbePaths
 import OrbeProcess
 
 // Orbe 制御チャネルの MCP ブリッジ。MCP(stdio・改行区切り JSON-RPC 2.0) を喋り、
-// tools/call を Orbe.app の control.sock（同じく JSON-RPC）へ、要求の封筒に呼び出し元タブを載せて転送する薄い層。
+// tools/call を Orbe.app の control.sock（同じく JSON-RPC）へ転送する薄い層。
 // ツール定義をここに置くことで、Orbe 本体を再ビルド/再起動せずツールを反復できる。
 
 if CommandLine.arguments.dropFirst().first == "--relay" {
@@ -21,25 +21,8 @@ let servesTools =
   CommandLine.arguments.dropFirst().first.map {
     InvokerGate.admitsCaller(agent: $0, as: .mcpServer)
   } ?? true
-/// 裏で動く agent に Orbe が渡したときの、その回の札（環境の ORBE_RUN_TOKEN）。あれば、その回の道具（ORBE_RUN_TOOLS）だけを出す。
-let runToken = ProcessInfo.processInfo.environment["ORBE_RUN_TOKEN"].flatMap {
-  $0.isEmpty ? nil : $0
-}
-let runToolNames = Set(
-  (ProcessInfo.processInfo.environment["ORBE_RUN_TOOLS"] ?? "").split(separator: ",").map(
-    String.init))
-let servedTools: [[String: Any]] =
-  if !servesTools {
-    []
-  } else if runToken == nil {
-    tools
-  } else {
-    runTools.filter { runToolNames.contains($0["name"] as? String ?? "") }
-  }
+let servedTools: [[String: Any]] = servesTools ? tools : []
 let servedToolNames = Set(servedTools.compactMap { $0["name"] as? String })
-/// 呼び出し元タブは、ブリッジを起こした agent のタブ（環境の ORBE_TAB）。どの動詞が読むかを知らずに全呼び出しの封筒へ載せ、
-/// agent の引数には触れない（agent が名乗る手間も名乗り間違いも生まれない）。
-let callerTabId = ProcessInfo.processInfo.environment["ORBE_TAB"].flatMap(Int.init)
 
 // MARK: - control.sock クライアント（1 リクエスト 1 接続・同期）
 
@@ -82,8 +65,7 @@ func controlRequest(method: String, params: [String: Any]) -> ControlResult {
   }
   defer { close(fd) }
 
-  var req: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
-  if let callerTabId { req["caller"] = ["tabId": callerTabId] }
+  let req: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
   guard var data = try? JSONSerialization.data(withJSONObject: req) else {
     return .err("encode failed")
   }
@@ -147,10 +129,6 @@ func handle(_ message: [String: Any]) {
       return
     }
     let args = params["arguments"] as? [String: Any] ?? [:]
-    if let runToken {
-      runTool(id: id, token: runToken, name: name, arguments: args)
-      return
-    }
     switch controlRequest(method: name, params: args) {
     case .ok(let value):
       reply(id: id, result: ["content": [["type": "text", "text": jsonText(value)]]])
@@ -166,25 +144,6 @@ func handle(_ message: [String: Any]) {
   default:
     // notifications/initialized 等は通知なので無視。未知の request にはエラーを返す。
     if let id { replyError(id: id, code: -32601, message: "method not found: \(method)") }
-  }
-}
-
-/// その回の道具を Orbe の `run_tool` へ渡し、答えの塊をそのまま返す（断った答えは isError）。
-func runTool(id: Any, token: String, name: String, arguments: [String: Any]) {
-  switch controlRequest(
-    method: "run_tool", params: ["token": token, "name": name, "arguments": arguments])
-  {
-  case .ok(let value):
-    let answer = value as? [String: Any] ?? [:]
-    let texts = answer["texts"] as? [String] ?? []
-    reply(
-      id: id,
-      result: [
-        "content": texts.map { ["type": "text", "text": $0] },
-        "isError": answer["isError"] as? Bool ?? false,
-      ])
-  case .err(let err):
-    reply(id: id, result: ["content": [["type": "text", "text": err]], "isError": true])
   }
 }
 

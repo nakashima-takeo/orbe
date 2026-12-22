@@ -63,7 +63,7 @@ extension HarnessHookRunner {
     case .exited(0), .stopped: nil
     case .exited(let code): "exited with status \(code)"
     case .signaled(let signal): "terminated by signal \(signal)"
-    case .limited(.elapsed), .limited(.idle): "timed out"
+    case .limited(.elapsed): "timed out"
     case .limited(.output): "exceeded the output limit"
     case .launchFailed(let code): "failed to launch (errno \(code))"
     }

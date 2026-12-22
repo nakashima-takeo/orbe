@@ -26,18 +26,18 @@ final class AgentSoundDecisionTests: OrbeTestCase {
     return EffectiveSettings(layer)
   }
 
-  /// agent の知らせは waiting / done だけが鳴る。working / idle / clear・未知の状態は鳴らさない。
-  func testAgentNoticeSoundsOnlyOnWaitingAndDone() {
-    func agent(_ state: String) -> WindowController.ChromeNotification {
+  /// 知らせは waiting / done だけが鳴る。working / idle / clear・未知の状態は鳴らさない。
+  func testNotificationSoundsOnlyOnWaitingAndDone() {
+    func notification(_ state: String) -> WindowController.ChromeNotification {
       let row = AttentionRow(
         tabId: 1, workspaceName: "ws", tabTitle: "tab", state: state, message: nil,
         stateChangedAt: Date())
-      return .init(notice: .agent(row), settings: settings())
+      return .init(row: row, settings: settings())
     }
-    XCTAssertEqual(agent("done").soundEvent, .done)
-    XCTAssertEqual(agent("waiting").soundEvent, .waiting)
+    XCTAssertEqual(notification("done").soundEvent, .done)
+    XCTAssertEqual(notification("waiting").soundEvent, .waiting)
     for state in ["working", "idle", "clear", "dormant", ""] {
-      XCTAssertNil(agent(state).soundEvent, state)
+      XCTAssertNil(notification(state).soundEvent, state)
     }
   }
 

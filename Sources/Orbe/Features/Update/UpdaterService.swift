@@ -15,10 +15,10 @@ import Sparkle
 /// 即インストール＆再起動できる。終了時の自動適用はどのみち Sparkle が保証する）。
 ///
 /// 起動ゲート:
-/// - `.app` 以外（テスト・素の `swift build` バイナリ）は Info.plist に `SUFeedURL` が無く常に不活性。
+/// - Info.plist に `SUFeedURL` が無い実行体（`.app` 以外と、隔離起動のコピー）は、チャネルによらず常に不活性。
 /// - dev チャネル（`OrbePaths.channel`）のビルドは defaults/起動引数の `SUFeedURL` 上書きがあるときだけ開始する
-///   （dev/sandbox インスタンスが GitHub へ確認に行かない。localhost appcast でのテストは可能）。
-/// - release チャネルのビルドは常に開始。
+///   （開発ビルドが GitHub へ確認に行かない。localhost appcast でのテストは可能）。
+/// - release チャネルのビルドは、`SUFeedURL` があれば開始する。
 ///
 /// 言語モード 5・main スレッド規律（プロジェクト方針: libghostty 同様、明示ディスパッチで扱う）。
 /// SPUUpdater の API は main thread 前提で、呼び出し元（WindowController/AppDelegate）は常に main。

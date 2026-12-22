@@ -18,9 +18,9 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 - `ORBE_SOCK`（このインスタンスの socket パス・隔離インスタンスは `ORBE_STATE_DIR` 解決ぶん）。
 - `ORBE_REPORT_BIN`（`.app` 内 `orbe-report` の絶対パス）。`swift run`（バンドル無し）では未解決→未注入で hook は no-op。binary は走っている `.app` 自身のものを指すため、プロトコル skew が起きない。
 - `ORBE_MCP_BIN`（`.app` 内 `orbe-mcp` の絶対パス）。`swift run`（バンドル無し）では未解決→未注入で、プラグインの MCP シムは空サーバーになる（[plugin-package](plugin-package.md)）。
-- `ORBE_BUNDLE_ID`（このインスタンスのチャネル identity）。dev / release のプラグインは別枠として両方 enabled になるため、シムが自チャネル以外の呼び出しを落とすのに使う（[plugin-package](plugin-package.md)）。
+- `ORBE_BUNDLE_ID`（チャネルの bundle ID。隔離起動ではプロセスの bundle ID と違う——[channel](../platform/channel.md)）。dev / release のプラグインは別枠として両方 enabled になるため、シムが自チャネル以外の呼び出しを落とすのに使う（[plugin-package](plugin-package.md)）。
 
-これらの印はタブに属する。Orbe 自身は読まないので、別の Orbe のタブから起動されたときは、注入するのと同じ定義の集合を起動時に自分の環境から外す。残すと git の hook・エディタ・裏で回す agent（[background](../platform/background.md)）など全ての子が親のタブを名乗り、親の Orbe のタブの状態として報告してしまう。注入しない変数（`ORBE_STATE_DIR` など）は外さない。
+これらの印はタブに属する。Orbe 自身は読まないので、別の Orbe のタブから起動されたときは、タブへ注入する変数と同じ定義の集合を、起動時に自分の環境から外す。残すと git の hook・エディタなど全ての子が親のタブを名乗り、親の Orbe のタブの状態として報告してしまう。注入しない変数（`ORBE_STATE_DIR` など）は外さない。
 
 親のタブからは、シェル統合の機能一覧（`GHOSTTY_SHELL_FEATURES`）と、PATH に載った Orbe の GUI 本体のディレクトリも継ぐことがある。起動時に、機能一覧は空にし、ディレクトリは PATH から外す。残すと、Orbe の既定で止めたシェル統合の機能がタブで有効になり（[libghostty](../terminal/libghostty.md#性質)）、タブの `orbe` が GUI 本体に解決される（[cli](../control/cli.md#配布path)）。機能一覧を継いでいないときも空の値を設定するのは、同梱の nushell 統合がこの変数を必須とするため（[libghostty](../terminal/libghostty.md#性質)）。PATH から外すのは、本番・Dev・旧版を問わず、`.app/Contents/MacOS` の形をしていて、中に実行可能な `Orbe` がある項目。`.app` の中に限るのは、利用者自身の `~/bin/orbe` がある `~/bin` を外さないため。
 
@@ -38,7 +38,7 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 - `state=="done"` でもバックグラウンドの作業が残っていれば `working` に読み替える——claude・agy の Stop はバックグラウンド作業（bg のコマンド・bg サブエージェント）の残存時も発火するため。作業が残っているかの表現は CLI ごとに違い、claude は stdin の `background_tasks` に running が 1 つでもあること、agy は stdin の `fullyIdle` が false であること。フィールド欠落・空配列・型不一致は読み替えずそのまま `done`。agy では、後続の `done` を運ぶのは、バックグラウンドのコマンドやサブエージェントの終わりで親がもう一度回すターンの Stop。作業が Stop を伴わずに消えると、次の報告まで `working` が残る。判定・抽出は pure 関数として切り出す。
 - `waiting` / `done` は表示用の文言と**その出所**も stdin から取り出して載せる（`waiting` は permission 通知の文言〔出所は通知〕、無ければ待っているツールの先頭質問文〔出所はツール。claude の AskUserQuestion・agy の ask_question のどちらの payload の形からも取る〕。`done` は最終アシスタント応答〔出所はツール〕）。出所は**どの payload フィールドから取ったか**そのもので、別途の判定を持たない。C0 制御文字（改行・タブ以外）を落とし、trim して空なら載せず、長文は切って制御ソケットの 1 行上限に対して防御する——文言は `orb agent prompt` の stdout として端末へそのまま流れるので、入口で無害化する。当該フィールドを持たない CLI は自然に文言なし。
 - SessionEnd 相当の hook が終了理由（claude の `reason`: `clear` / `logout` / `prompt_input_exit` / `other` 等）を渡す CLI では、それを文言と同じ無害化（C0 制御文字除去・trim・長さ上限）を通して `report_agent` の `reason` に載せる。持たない CLI は自然に無し。
-- 接続は 1 リクエスト 1 接続・同期で、応答の 1 行を受けるまで（または Orbe が切るまで）接続を保ってから閉じる。Orbe は接続の向こうのプロセスから報告者のプロセスグループをたどる（→ [launch](launch.md) の会話へ貼ってよいタブ）ので、報告者が先に消えるとたどれない。送受信の待ちには上限があり、Orbe が応答しなくても hook を長く止めない。終了コードは報告の成否によらず 0。
+- 接続は 1 リクエスト 1 接続・同期で、応答の 1 行を受けるまで（または Orbe が切るまで）接続を保ってから閉じる——hook が終わる時点で報告が Orbe に反映されているようにするため。送受信の待ちには上限があり、Orbe が応答しなくても hook を長く止めない。終了コードは報告の成否によらず 0。
 
 ## 状態の保持と reset
 

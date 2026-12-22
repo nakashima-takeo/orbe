@@ -25,7 +25,7 @@ final class ManualClock: @unchecked Sendable {
     let owner: Int
   }
 
-  /// 予約の時計の、1 つの渡し先。この渡し先が時刻を読んだ回数と張った予約を、同じ時刻を使うほかの渡し先のものと見分ける。
+  /// 予約の時計の、1 つの渡し先。この渡し先が張った予約を、同じ時刻を使うほかの渡し先のものと見分ける。
   struct Timers {
     let id: Int
     /// 本番の型へ渡す、予約の時計。
@@ -57,7 +57,6 @@ final class ManualClock: @unchecked Sendable {
   private var reservations: [Int: Armed] = [:]
   private var nextID = 0
   private var reads = 0
-  private var readsByOwner: [Int: Int] = [:]
 
   /// いまの時刻（止める時計の時刻）。読んでも `readings` は増えない。
   var now: WaitClock.Instant { lock.withLock { current.wait } }
@@ -68,9 +67,6 @@ final class ManualClock: @unchecked Sendable {
   /// 本番の型が時刻を読んだ回数（2 つの時計の合計）。出力を受け取るたびに時刻を読む型では、出力が届いたことを、
   /// `readings` が増えたことで待てる。
   var readings: Int { lock.withLock { reads } }
-
-  /// `timers` を渡した本番の型が、予約の時計の時刻を読んだ回数。
-  func readings(of timers: Timers) -> Int { lock.withLock { readsByOwner[timers.id, default: 0] } }
 
   /// いま眠っている待ち手。眠った順。
   var asleep: [Sleeper] {
@@ -135,7 +131,6 @@ final class ManualClock: @unchecked Sendable {
       now: { [self] in
         lock.withLock {
           reads += 1
-          readsByOwner[owner, default: 0] += 1
           return current.timer
         }
       },
