@@ -6,6 +6,7 @@ import SwiftUI
 struct HarnessParentHandoffRowView: View {
   let item: HarnessParentHandoffItem
   let isExpanded: Bool
+  let fileLinks: HarnessFileLinkContext
   let onToggle: () -> Void
   let onOpenSession: (String) -> Void
 
@@ -143,14 +144,17 @@ struct HarnessParentHandoffRowView: View {
     .padding(.top, Theme.Space.note)
   }
 
-  private func changedFileLine(_ file: HarnessHandoffChangedFile) -> some View {
+  private func changedFileLine(_ file: HarnessParentHandoffFileItem) -> some View {
     let added = file.addedLines ?? 0
     let removed = file.removedLines ?? 0
     return HStack(spacing: Theme.Space.step) {
-      Text(file.path)
-        .font(Font.theme.harnessHandoffLabel)
-        .lineLimit(1)
-        .truncationMode(.middle)
+      HarnessFileLinkText(text: file.displayPath, copyText: file.path) {
+        fileLinks.open(HarnessFileOpenRequest(path: file.path, position: nil))
+      }
+      .font(Font.theme.harnessHandoffLabel)
+      .lineLimit(1)
+      .truncationMode(.middle)
+      .help(l10n.format(.harnessOpenFileHelp, file.path))
       if added > 0 || removed > 0 {
         HarnessDiffStatsView(stats: HarnessDiffStats(added: added, removed: removed))
       }

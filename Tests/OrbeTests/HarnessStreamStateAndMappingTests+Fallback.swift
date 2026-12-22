@@ -200,7 +200,10 @@ extension HarnessStreamStateAndMappingTests {
       styleMask: [.borderless], backing: .buffered, defer: false)
     let hosting = NSHostingView(
       rootView: HarnessParentHandoffRowView(
-        item: item, isExpanded: true, onToggle: {}, onOpenSession: { _ in }
+        item: item, isExpanded: true,
+        fileLinks: HarnessFileLinkContext(
+          model: .preview(screenMode: .stream(banner: nil)), scope: HarnessFileReferenceScope()),
+        onToggle: {}, onOpenSession: { _ in }
       )
       .frame(width: 640)
       .environment(\.localization, Self.ja)

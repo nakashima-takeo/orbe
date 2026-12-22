@@ -67,7 +67,9 @@ final class HarnessStreamModel {
   /// 表示中セッションのコンテキスト使用量。高頻度に変わるため確定履歴・進行中表示とは独立に更新する（非ライブ時は `nil`）。
   private(set) var displayedContextUsage: HarnessContextUsage?
   /// 作業場所（フォルダ・ブランチ）。`refreshWorkingLocation()` の契機でだけ読み直す。
-  private(set) var workingLocation: HarnessWorkingLocation?
+  var workingLocation: HarnessWorkingLocation?
+  /// ログが指すファイルの実在確認の基準。`refreshWorkingLocation()` で進む。
+  var fileReferenceScope = HarnessFileReferenceScope()
 
   @ObservationIgnored var liveProgressById: [String: HarnessSessionLiveProgress] = [:]
   @ObservationIgnored var scrollTrackers: [String: HarnessSessionScrollTracker] = [:]
@@ -81,6 +83,7 @@ final class HarnessStreamModel {
   @ObservationIgnored var currentSessionDiffReuse: [HarnessDiffCacheKey: HarnessDiffResult] = [:]
   @ObservationIgnored var pendingMarkdownSlot: (text: String, blocks: [HarnessMarkdownBlock])?
   @ObservationIgnored let codeHighlightStore = HarnessCodeHighlightStore()
+  @ObservationIgnored let fileReferenceStore: HarnessFileReferenceStore
   /// 確定履歴の投影（確定キャッシュ専用）・進行中出力の投影（非キャッシュ）・直近に投影した生の進行中配列。
   @ObservationIgnored var committedProjection = HarnessStreamEntryMapper.CommittedProjection.empty
   @ObservationIgnored var pendingProjection = HarnessStreamEntryMapper.PendingProjection.empty
@@ -138,6 +141,7 @@ final class HarnessStreamModel {
     usageStore: HarnessUsageStore? = nil
   ) {
     self.body = body
+    fileReferenceStore = HarnessFileReferenceStore()
     self.actions = actions
     self.localization = localization
     self.usageStore = usageStore
@@ -158,6 +162,7 @@ final class HarnessStreamModel {
   ) {
     self.body = nil
     self.previewSource = preview
+    fileReferenceStore = preview.fileReferenceStore
     self.actions = actions
     self.localization = localization
     self.usageStore = usageStore
@@ -189,19 +194,6 @@ final class HarnessStreamModel {
     serialCounter &+= 1
     inquiryFocusRequest = HarnessInquiryFocusRequest(sessionId: sessionId, serial: serialCounter)
     handleDockFocusViewAttached()
-  }
-
-  /// 作業場所を読み直し、値が変わったときだけ更新する。初期表示・会話の差し替え・ターン完了・タブ選択・前面復帰で呼び、
-  /// 高頻度の使用量通知やストリーミングでは呼ばない（`git checkout` への追従はこの契機の粒度で足りる）。
-  func refreshWorkingLocation() {
-    let next =
-      if let preview = previewSource {
-        preview.workingLocation
-      } else {
-        HarnessWorkingLocation.resolve(cwd: resolvedCwdPath())
-      }
-    guard next != workingLocation else { return }
-    workingLocation = next
   }
 
   func inspectSession(_ sessionId: String?) {
@@ -285,6 +277,7 @@ final class HarnessStreamModel {
       streamingCaretItemId: isDisplayedStreaming ? streamingMessageItemId : nil,
       isStaticPreview: previewNow != nil,
       highlightStore: codeHighlightStore,
+      fileLinks: HarnessFileLinkContext(model: self, scope: fileReferenceScope),
       turnSpine: turnSpine,
       scrollRequest: sessionStates[sid]?.scrollRequest,
       layoutSettleRequest: sessionStates[sid]?.layoutSettleRequest,

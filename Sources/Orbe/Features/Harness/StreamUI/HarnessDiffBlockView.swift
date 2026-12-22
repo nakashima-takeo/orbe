@@ -4,7 +4,8 @@ import SwiftUI
 struct HarnessDiffBlockView: View {
   let path: String
   let result: HarnessDiffResult
-  var allowsEditorInspect = true
+  /// 適用済みの差分を開く口。`nil` は未適用で、どこも押せない。
+  var link: HarnessDiffLink?
   var isTruncatedSource = false
   var showsPathHeader = true
 
@@ -12,51 +13,79 @@ struct HarnessDiffBlockView: View {
 
   var body: some View {
     let displayPath =
-      allowsEditorInspect
-      ? HarnessTextSanitizer.sanitizeTitle(
+      link == nil
+      ? HarnessTextSanitizer.sanitizeApprovalIdentifier(
         path, limit: HarnessTextSanitizer.maxToolTitleLimit)
-      : HarnessTextSanitizer.sanitizeApprovalIdentifier(
+      : HarnessTextSanitizer.sanitizeTitle(
         path, limit: HarnessTextSanitizer.maxToolTitleLimit)
     VStack(alignment: .leading, spacing: Theme.Space.hair) {
       if showsPathHeader, !displayPath.isEmpty {
-        Text(verbatim: displayPath)
+        pathHeader(displayPath)
           .font(Font.theme.harnessMeta)
-          .foregroundStyle(Color.theme.textMuted)
           .lineLimit(1)
           .truncationMode(.middle)
-          .textSelection(.enabled)
           .padding(.bottom, Theme.Space.hair)
       }
       if result.isInputTooLarge || (result.rows.isEmpty && isTruncatedSource) {
-        Text(
+        notice(
           localization.string(
-            allowsEditorInspect ? .harnessDiffInputTooLarge : .harnessDiffInputTooLargePreview)
-        )
-        .font(Font.theme.harnessMeta)
-        .foregroundStyle(Color.theme.textMuted)
+            link == nil ? .harnessDiffInputTooLargePreview : .harnessDiffInputTooLarge),
+          line: nil)
       } else if result.rows.isEmpty {
         Text(localization.string(.harnessDiffEmpty))
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.textMuted)
       } else {
-        HarnessDiffRowsView(rows: result.rows)
+        HarnessDiffRowsView(rows: result.rows, link: link)
           .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
         if result.truncatedRowCount > 0 {
-          Text(
+          notice(
             localization.plural(
               result.truncatedRowCount,
-              one: allowsEditorInspect
-                ? .harnessDiffTruncatedNoticeOne : .harnessDiffTruncatedPreviewOne,
-              other: allowsEditorInspect
-                ? .harnessDiffTruncatedNoticeOther : .harnessDiffTruncatedPreviewOther
-            )
+              one: link == nil ? .harnessDiffTruncatedPreviewOne : .harnessDiffTruncatedNoticeOne,
+              other: link == nil
+                ? .harnessDiffTruncatedPreviewOther : .harnessDiffTruncatedNoticeOther
+            ),
+            line: result.rows.last { $0.newLineNumber != nil }?.newLineNumber
           )
-          .font(Font.theme.harnessMeta)
-          .foregroundStyle(Color.theme.textMuted)
           .padding(.top, Theme.Space.tick)
         }
       }
     }
+  }
+
+  @ViewBuilder
+  private func pathHeader(_ displayPath: String) -> some View {
+    if let link {
+      HarnessFileLinkText(text: displayPath, copyText: displayPath) {
+        link.open(line: result.firstChangedLineNumber)
+      }
+      .help(localization.format(.harnessOpenFileHelp, displayPath))
+    } else {
+      Text(verbatim: displayPath)
+        .foregroundStyle(Color.theme.textMuted)
+        .textSelection(.enabled)
+    }
+  }
+
+  @ViewBuilder
+  private func notice(_ text: String, line: Int?) -> some View {
+    Group {
+      if let link {
+        HarnessFileLinkText(text: text) { link.open(line: line) }
+      } else {
+        Text(verbatim: text).foregroundStyle(Color.theme.textMuted)
+      }
+    }
+    .font(Font.theme.harnessMeta)
+  }
+}
+
+extension HarnessDiffResult {
+  /// 最初の追加行、無ければ最初の文脈行の、新しい側の行番号。
+  fileprivate var firstChangedLineNumber: Int? {
+    let added = rows.first { if case .added = $0 { true } else { false } }
+    return (added ?? rows.first { $0.newLineNumber != nil })?.newLineNumber
   }
 }
 
@@ -64,6 +93,7 @@ struct HarnessDiffBlockView: View {
 /// 両者は同じ行高 `harnessDiffRowHeight` から縦位置を決め、本文は省略行の分だけ段落前を空ける。
 private struct HarnessDiffRowsView: View {
   let rows: [HarnessDiffRow]
+  let link: HarnessDiffLink?
 
   private static let rowHeight = Theme.Layout.harnessDiffRowHeight
 
@@ -141,23 +171,9 @@ private struct HarnessDiffRowsView: View {
   @ViewBuilder
   private func baseRow(_ row: HarnessDiffRow, lineNumberWidth: CGFloat) -> some View {
     if let line = row.line {
-      HStack(alignment: .firstTextBaseline, spacing: 0) {
-        Text(verbatim: "\(line.number)")
-          .font(Font.theme.harnessMeta)
-          .foregroundStyle(Color.theme.harnessTextSubtle)
-          .frame(width: lineNumberWidth, alignment: .trailing)
-          .padding(.trailing, Theme.Space.step)
-        Text(verbatim: line.sign)
-          .font(Font.theme.harnessDiffSign)
-          .foregroundStyle(line.signColor)
-          .frame(width: Theme.Layout.harnessDiffSignWidth, alignment: .leading)
-      }
-      .padding(.leading, Theme.Space.tick)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .frame(height: Self.rowHeight)
-      .background(line.background)
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(Text(verbatim: "\(line.sign) \(line.number) \(line.text)"))
+      HarnessDiffBaseRowView(
+        line: line, lineNumberWidth: lineNumberWidth,
+        link: row.newLineNumber == nil ? nil : link)
     } else if case .hunkSeparator(let skipped) = row {
       Text(
         localization.plural(
@@ -174,8 +190,84 @@ private struct HarnessDiffRowsView: View {
   }
 }
 
+/// 1 行分の下地（行番号・記号・全幅の背景）。行番号と記号の幅だけが押せる。ホバーの状態を 1 行に閉じ、ポインタの移動で
+/// 行一覧と本文を作り直さない。
+private struct HarnessDiffBaseRowView: View {
+  let line: HarnessDiffRow.Line
+  let lineNumberWidth: CGFloat
+  let link: HarnessDiffLink?
+
+  @State private var isHovered = false
+
+  var body: some View {
+    gutter
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(line.background)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text(verbatim: "\(line.sign) \(line.number) \(line.text)"))
+      .modifier(
+        HarnessDiffRowAccessibility(open: link.map { link in { link.open(line: line.number) } }))
+  }
+
+  @ViewBuilder
+  private var gutter: some View {
+    if let link {
+      Button {
+        link.open(line: line.number)
+      } label: {
+        gutterLabel
+      }
+      .buttonStyle(.plain)
+      .pointerStyle(.link)
+      .onHover { isHovered = $0 }
+    } else {
+      gutterLabel
+    }
+  }
+
+  private var gutterLabel: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 0) {
+      Text(verbatim: "\(line.number)")
+        .font(Font.theme.harnessMeta)
+        .foregroundStyle(isHovered ? Color.theme.accentBright : Color.theme.harnessTextSubtle)
+        .frame(width: lineNumberWidth, alignment: .trailing)
+        .padding(.trailing, Theme.Space.step)
+      Text(verbatim: line.sign)
+        .font(Font.theme.harnessDiffSign)
+        .foregroundStyle(line.signColor)
+        .frame(width: Theme.Layout.harnessDiffSignWidth, alignment: .leading)
+    }
+    .padding(.leading, Theme.Space.tick)
+    .frame(height: Theme.Layout.harnessDiffRowHeight)
+    .contentShape(Rectangle())
+  }
+}
+
+/// 押せる行だけを、行全体で 1 つのボタンとして読み上げる。
+private struct HarnessDiffRowAccessibility: ViewModifier {
+  let open: (() -> Void)?
+
+  func body(content: Content) -> some View {
+    if let open {
+      content
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, open)
+    } else {
+      content
+    }
+  }
+}
+
 extension HarnessDiffRow {
-  fileprivate struct Line {
+  /// 新しい側の行番号。削除行と省略行では `nil`。
+  fileprivate var newLineNumber: Int? {
+    switch self {
+    case .added(let number, _), .context(let number, _): number
+    case .removed, .hunkSeparator: nil
+    }
+  }
+
+  fileprivate struct Line: Equatable {
     let number: Int
     let text: String
     let sign: String

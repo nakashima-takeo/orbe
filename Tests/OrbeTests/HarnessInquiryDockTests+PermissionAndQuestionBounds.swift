@@ -77,7 +77,7 @@ extension HarnessInquiryDockTests {
   }
 
   /// 許可ドックの `permission.title` は 201〜500 スカラを切り捨てず保持し、
-  /// 許可ドック内 diff では `allowsEditorInspect: false` により `⌘E` を案内しない。
+  /// 許可ドック内 diff は未適用なので `⌘E` を案内しない。
   func testPermissionDockKeeps500ScalarTitleAndOmitsCommandEInDiffNotice() throws {
     let title350 = String(repeating: "c", count: 342) + "-END-CMD"
     let noMaterial = HarnessInquiry(

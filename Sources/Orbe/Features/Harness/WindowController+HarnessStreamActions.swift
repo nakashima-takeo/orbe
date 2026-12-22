@@ -55,6 +55,10 @@ extension WindowController {
         self.syncOpenHarnessPalettes(for: tab)
       }
     )
+    actions.onOpenFile = { [weak self, weak tab] request, cwd in
+      guard let self, let tab else { return }
+      MainActor.assumeIsolated { self.openHarnessFile(request, cwd: cwd, from: tab) }
+    }
     bindFreshDraftActions(to: &actions, for: tab)
     return actions
   }

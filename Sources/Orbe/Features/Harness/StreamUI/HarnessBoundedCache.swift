@@ -1,6 +1,6 @@
 import Foundation
 
-/// 上限付き挿入順キャッシュ（確定 Markdown・確定 diff 専用）。
+/// 上限付き挿入順キャッシュ。
 struct HarnessBoundedCache<Key: Hashable, Value> {
   private let limit: Int
   private var storage: [Key: Value] = [:]

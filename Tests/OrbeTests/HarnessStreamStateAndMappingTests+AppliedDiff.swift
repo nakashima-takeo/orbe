@@ -3,25 +3,25 @@ import XCTest
 
 @testable import Orbe
 
-/// ストリームログの `BodyBlock.diff(..., allowsEditorInspect:)` が適用済み diff
-/// （完了済み `.tool` および統合済み遅延 `.toolContent`）でのみ `true` になることを守る（#24）。
+/// ストリームログの `BodyBlock.diff(..., source:)` が適用済み diff
+/// （完了済み `.tool` および統合済み遅延 `.toolContent`）でのみ原本を持つことを守る（#24）。
 extension HarnessStreamStateAndMappingTests {
-  /// `.tool(.completed)`（遅延 `.toolContent` 統合含む）のみ `allowsEditorInspect == true`、
-  /// 非完了ステータス・`mapPending`・孤立 `.toolContent` はすべて `false` であることを守る。
-  func testAppliedDiffAllowsEditorInspectOnlyForCompletedTools() throws {
+  /// `.tool(.completed)`（遅延 `.toolContent` 統合含む）のみ原本を持ち、
+  /// 非完了ステータス・`mapPending`・孤立 `.toolContent` はすべて持たないことを守る。
+  func testDiffCarriesSourceOnlyForCompletedTools() {
     let sessions = [makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)]
     let ctx = makeMapperContext(sessions: sessions)
     let sampleDiff = HarnessACPToolContent.diff(path: "a.swift", oldText: "old\n", newText: "new\n")
 
-    try assertCommittedToolStatusesAppliedDiffFlag(sampleDiff: sampleDiff, context: ctx)
-    try assertDelayedAndOrphanToolContentAppliedDiffFlag(sampleDiff: sampleDiff, context: ctx)
-    assertPendingToolAppliedDiffFlag(sampleDiff: sampleDiff, context: ctx)
+    assertCommittedToolStatusesDiffSource(sampleDiff: sampleDiff, context: ctx)
+    assertDelayedAndOrphanToolContentDiffSource(sampleDiff: sampleDiff, context: ctx)
+    assertPendingToolDiffSource(sampleDiff: sampleDiff, context: ctx)
   }
 
-  private func assertCommittedToolStatusesAppliedDiffFlag(
+  private func assertCommittedToolStatusesDiffSource(
     sampleDiff: HarnessACPToolContent,
     context ctx: HarnessStreamEntryMapper.Context
-  ) throws {
+  ) {
     let statuses: [(HarnessToolEntryStatus, Bool)] = [
       (.completed, true),
       (.inProgress, false),
@@ -38,16 +38,16 @@ extension HarnessStreamStateAndMappingTests {
     let mapped = HarnessStreamEntryMapper.mapCommitted(statusEntries, context: ctx).items
       .flattenedLogs
     for (idx, pair) in statuses.enumerated() {
-      let allows = try extractAllowsEditorInspect(from: mapped[idx])
+      let hasSource = hasDiffSource(from: mapped[idx])
       XCTAssertEqual(
-        allows, pair.1, "status == \(pair.0) の allowsEditorInspect は \(pair.1) であるべき")
+        hasSource, pair.1, "status == \(pair.0) の原本の有無は \(pair.1) であるべき")
     }
   }
 
-  private func assertDelayedAndOrphanToolContentAppliedDiffFlag(
+  private func assertDelayedAndOrphanToolContentDiffSource(
     sampleDiff: HarnessACPToolContent,
     context ctx: HarnessStreamEntryMapper.Context
-  ) throws {
+  ) {
     let entries: [HarnessEntry] = [
       .tool(
         .init(id: "d-ok", title: "ok", kind: "edit", status: .completed, content: [], output: "")),
@@ -64,20 +64,20 @@ extension HarnessStreamStateAndMappingTests {
     let items = HarnessStreamEntryMapper.mapCommitted(entries, context: ctx).items.flattenedLogs
     XCTAssertEqual(items.count, 4, "3 件は元 .tool へ統合され、1 件は孤立ステップになる")
     XCTAssertTrue(
-      try extractAllowsEditorInspect(from: items[0]),
-      "完了済み .tool へ統合された遅延 .toolContent は allowsEditorInspect == true")
+      hasDiffSource(from: items[0]),
+      "完了済み .tool へ統合された遅延 .toolContent は原本を持つ")
     XCTAssertFalse(
-      try extractAllowsEditorInspect(from: items[1]),
-      "失敗 .tool へ統合された遅延 .toolContent は allowsEditorInspect == false")
+      hasDiffSource(from: items[1]),
+      "失敗 .tool へ統合された遅延 .toolContent は原本を持たない")
     XCTAssertFalse(
-      try extractAllowsEditorInspect(from: items[2]),
-      "進行中 .tool へ統合された遅延 .toolContent は allowsEditorInspect == false")
+      hasDiffSource(from: items[2]),
+      "進行中 .tool へ統合された遅延 .toolContent は原本を持たない")
     XCTAssertFalse(
-      try extractAllowsEditorInspect(from: items[3]),
-      "孤立 .toolContent（mapOrphanToolContent）は allowsEditorInspect == false")
+      hasDiffSource(from: items[3]),
+      "孤立 .toolContent（mapOrphanToolContent）は原本を持たない")
   }
 
-  private func assertPendingToolAppliedDiffFlag(
+  private func assertPendingToolDiffSource(
     sampleDiff: HarnessACPToolContent,
     context ctx: HarnessStreamEntryMapper.Context
   ) {
@@ -99,9 +99,14 @@ extension HarnessStreamStateAndMappingTests {
       "進行中ツールはストリームアイテムへ写像されず進行中 1 行へ一本化されるため未確定 diff 検査口を生じない")
   }
 
-  private func extractAllowsEditorInspect(from log: HarnessStreamLogItem) throws -> Bool {
-    let allows: Bool? =
-      if case .diff(_, _, let flag)? = log.bodyBlocks.first { flag } else { nil }
-    return try XCTUnwrap(allows, "先頭ブロックが .diff ではない: \(log.bodyBlocks)")
+  private func hasDiffSource(from log: HarnessStreamLogItem) -> Bool {
+    guard case .diff(_, _, let source)? = log.bodyBlocks.first else {
+      XCTFail("先頭ブロックが .diff ではない: \(log.bodyBlocks)")
+      return false
+    }
+    if let source {
+      XCTAssertEqual(source, HarnessDiffSource(path: "a.swift", newText: "new\n"))
+    }
+    return source != nil
   }
 }
