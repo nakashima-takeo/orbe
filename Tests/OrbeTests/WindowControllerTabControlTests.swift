@@ -91,7 +91,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     XCTAssertEqual(row(wc, name: "sleepers")?["dormantAgentCount"] as? Int, 0)
   }
 
-  /// 前面の close は残存 tab を描き直して起こすため、背景 close と違い activated は true のまま。描き直しは選択を記録し
+  /// 前面で選んでいたタブの close は残存 tab を描き直して起こすため、背景 close と違い activated は true のまま。描き直しは選択を記録し
   /// 直さないので MRU は進めない。
   func testClosingLiveTabInForegroundMixedWorkspaceMaterializesRemainingTab() throws {
     let wc = try restore(

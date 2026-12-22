@@ -204,9 +204,8 @@ final class WindowController: NSObject, NSWindowDelegate {
     optionHold.onChange = { [weak self] in self?.optionHoldDidChange() }
   }
 
-  /// アクティブ workspace のタブ順が変わった（並び替え・cd 再判定）。改名中のタブの位置がずれていれば改名を取り消し
-  /// （count 不変で StatusRowView 側の onChange は検知できない）、current.tabs 順を再投影して新順を workspaces.json へ
-  /// （1 秒デバウンス）。
+  /// アクティブ workspace のタブ順が変わった（並び替え・cd 再判定）。改名中のタブの位置がずれていれば改名を取り消し、
+  /// current.tabs 順を再投影して新順を workspaces.json へ（1 秒デバウンス）。
   private func tabsDidReorder() {
     endTabRenameIfDetached()
     refreshChrome()
