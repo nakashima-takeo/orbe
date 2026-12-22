@@ -6,8 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff の計測。`ORBE_EDITOR_PERF=1` のときだけ走る（`scripts/perf-editor.sh` が回す）。大きな書き換え——1MB の Swift で
-/// 編集の数が diff の上限の近く・上限越え・全行の 3 つと、変わった行の字数が対を求める上限の近くの 2 つ——で、裏の比べ
+/// diff の計測。`ORBE_EDITOR_PERF=1` のときだけ走る（`scripts/perf-editor.sh` が回す）。大きな書き換え（→ `LargeRewrite`）で、裏の比べ
 /// 1 回の時間（上限の値の根拠）と、取り直した並びを作って、並びの在る面（インラインの 1 面と並列の 2 面）に置き直す main の
 /// 仕事を記録し、作業ツリー diff の中の打鍵 1 回の main の仕事を測る。diff を開く 1 回は `testOpeningAWorkingTreeDiff`、
 /// 裏の結果を受け取る 1 回は `testReceivingResultsInASideBySideDiff` が測り、並列の diff の打鍵・開く 1 回・見せ方や画面が
@@ -22,21 +21,8 @@ final class EditorDiffPerfTests: OrbeTestCase {
   }
 
   func testLargeRewrite() throws {
-    let source = EditorTypingPerfTests.swiftSource(bytes: 1_000_000)
-    let lines = source.components(separatedBy: "\n")
-    let changing = { (every: Int) in
-      lines.enumerated().map { $0 % every == 3 ? $1 + " // changed" : $1 }.joined(separator: "\n")
-    }
-    let longLines = Self.rewrittenCharacters(lines: 450, length: 555)
-    let manyLines = Self.rewrittenCharacters(lines: 4_900, length: 51)
-    let cases = [
-      ("500k characters in long lines", longLines.old, longLines.new),
-      ("500k characters in many lines", manyLines.old, manyLines.new),
-      ("1MB edits near the bound", source, changing(9)),
-      ("1MB edits over the bound", source, changing(4)),
-      ("1MB whole rewrite", source, lines.map { $0 + " // rewritten" }.joined(separator: "\n")),
-    ]
-    for (label, old, new) in cases {
+    for rewrite in LargeRewrite.all() {
+      let (label, old, new) = (rewrite.label, rewrite.old, rewrite.new)
       let (oldRope, newRope) = (TextRope(old), TextRope(new))
       var started = CACurrentMediaTime()
       let comparison = LineComparison(old: oldRope, new: newRope, for: .diff)

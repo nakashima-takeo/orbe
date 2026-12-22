@@ -106,3 +106,65 @@ extension EditorDiffPerfTests {
     }
   }
 }
+
+/// 計測に使う大きな書き換え。1MB の Swift で、編集の数が diff の上限の近く・上限のすぐ手前（続けて一致する行が最も短い、
+/// 1 行おきの書き換え）・上限越え・全行の 4 つと、変わった行の字数が対を求める上限の近くの 5 つ——長い行、1 行の変更が
+/// 上限いっぱいの長い行、多くの行、全部の行の組を比べる最も大きい区間が続く、似た行と似ていない行。
+@MainActor
+struct LargeRewrite {
+  let label: String
+  let old: String
+  let new: String
+
+  static func all() -> [LargeRewrite] {
+    let source = EditorTypingPerfTests.swiftSource(bytes: 1_000_000)
+    let lines = source.components(separatedBy: "\n")
+    let changing = { (isChanged: (Int) -> Bool) in
+      lines.enumerated().map { isChanged($0) ? $1 + " // changed" : $1 }.joined(separator: "\n")
+    }
+    let kanji = { (label: String, lines: Int, length: Int, rows: Int?) in
+      let texts = EditorDiffPerfTests.rewrittenCharacters(lines: lines, length: length)
+      return LargeRewrite(
+        label: label, old: sectioned(texts.old, every: rows), new: sectioned(texts.new, every: rows)
+      )
+    }
+    return [
+      kanji("500k characters in long lines", 450, 555, nil),
+      kanji("500k characters in lines at the edit bound", 200, 1_250, nil),
+      kanji("500k characters in many lines", 4_900, 51, nil),
+      kanji("500k characters in 158-line sections", 31 * 158, 50, 158),
+      LargeRewrite(
+        label: "500k characters of unlike words in 158-line sections",
+        old: sectioned(wordLines(count: 31 * 158, seed: 7), every: 158),
+        new: sectioned(wordLines(count: 31 * 158, seed: 11), every: 158)),
+      LargeRewrite(label: "1MB edits near the bound", old: source, new: changing { $0 % 9 == 3 }),
+      LargeRewrite(
+        label: "1MB edits on every other line", old: source,
+        new: changing { $0 % 2 == 1 && $0 < 9_800 }),
+      LargeRewrite(label: "1MB edits over the bound", old: source, new: changing { $0 % 4 == 3 }),
+      LargeRewrite(
+        label: "1MB whole rewrite", old: source,
+        new: lines.map { $0 + " // rewritten" }.joined(separator: "\n")),
+    ]
+  }
+
+  /// 本文 `text` の `rows` 行ごとの前に、両側で同じ行を足した本文（nil なら `text` のまま）。
+  private static func sectioned(_ text: String, every rows: Int?) -> String {
+    guard let rows else { return text }
+    return text.components(separatedBy: "\n").enumerated().flatMap { index, line in
+      index % rows == 0 ? ["// section \(index / rows)", line] : [line]
+    }.joined(separator: "\n")
+  }
+
+  /// 乱数の英字 4 字の語を 10 個並べた行を `count` 行。
+  private static func wordLines(count: Int, seed: UInt64) -> String {
+    var seed = seed
+    let letter = { () -> UInt16 in
+      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      return 0x61 + UInt16((seed >> 33) % 26)
+    }
+    let word = { String(decoding: (0..<4).map { _ in letter() }, as: UTF16.self) }
+    return (0..<count).map { _ in (0..<10).map { _ in word() }.joined(separator: " ") }
+      .joined(separator: "\n")
+  }
+}
