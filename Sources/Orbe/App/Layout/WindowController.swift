@@ -276,7 +276,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
 
   /// OSC 7 の cwd 報告を受けた。根が変わっていれば連を付け替え（`moveToGroup`）、隣接不変条件が破れていれば
-  /// タブを移し、content を照合し、行の cwd 表示を更新し、永続保存を予約する。
+  /// タブを移し、content を照合し、行の cwd 表示を更新し、永続保存を予約する。連を移ると端末の面が載り直すので、検索欄に
+  /// 打っている最中ならそこへ、そうでなければ見せているものへフォーカスを戻す。
   private func tabDidReportPwd(_ tab: WorkspaceTab?) {
     guard let tab else { return }
     let key = GitWorktreeRoot.root(of: tab.cwd)
@@ -286,10 +287,11 @@ final class WindowController: NSObject, NSWindowDelegate {
       return
     }
     let old = tab.group
+    let restoreSearchFocus = tab.terminalBody?.surface.searchBar?.fieldFocusRestorer()
     moveToGroup(tab, key: key)
     let reordered = store.regroup(tab) == activeWorkspace
     reconcileContent()
-    if tab.group !== old, tab === activeTab { focusSelection() }
+    if tab.group !== old, tab === activeTab { (restoreSearchFocus ?? focusSelection)() }
     if reordered {
       tabsDidReorder()
     } else {

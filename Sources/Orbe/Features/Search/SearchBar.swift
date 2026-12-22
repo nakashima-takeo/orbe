@@ -15,8 +15,6 @@ final class SearchBar: SurfaceFrontView<SearchField> {
   static let trailingInset: CGFloat = Theme.Space.bar
 
   private let model = SearchBarModel()
-  /// 窓に載ったら入力欄へフォーカスを入れる。
-  private var focusesFieldOnAttach = false
 
   var onNeedleChange: ((String) -> Void)? {
     didSet { model.onNeedleChange = onNeedleChange }
@@ -35,21 +33,23 @@ final class SearchBar: SurfaceFrontView<SearchField> {
   }
   required init?(coder: NSCoder) { fatalError("not supported") }
 
-  /// 入力欄を first responder にするよう、1 回だけ求める（SwiftUI が描画後に focus を確定する）。窓に載っていなければ、
-  /// 載ったときに求める——窓の外で配置された欄には、SwiftUI の `@FocusState` が効かない。
+  /// 入力欄を first responder にするよう、1 回だけ求める（SwiftUI が描画後に focus を確定する）。
   func focusField() {
-    guard window != nil else {
-      focusesFieldOnAttach = true
-      return
-    }
     model.focusRequested = true
   }
 
-  override func viewDidMoveToWindow() {
-    super.viewDidMoveToWindow()
-    guard window != nil, focusesFieldOnAttach else { return }
-    focusesFieldOnAttach = false
-    focusField()
+  /// 入力欄がフォーカスを持っていれば、今のキャレットの位置へフォーカスを戻す処理を返す。端末の面を別の器へ移す側が、
+  /// 移す前に取り、移した後に呼ぶ。面が窓から外れると欄はフォーカスを失い、入れ直しただけでは全選択になって、次の文字が
+  /// それまでの入力を置き換える。
+  func fieldFocusRestorer() -> (() -> Void)? {
+    guard let editor = window?.firstResponder as? NSTextView, editor.isDescendant(of: self),
+      let field = editor.delegate as? NSTextField
+    else { return nil }
+    let selection = editor.selectedRange()
+    return {
+      field.window?.makeFirstResponder(field)
+      field.currentEditor()?.selectedRange = selection
+    }
   }
 
   /// ヒット件数表示を更新する（→ `SearchBarModel.updateCount`）。
