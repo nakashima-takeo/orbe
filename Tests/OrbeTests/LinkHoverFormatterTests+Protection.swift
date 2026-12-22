@@ -178,21 +178,21 @@ extension LinkHoverFormatterTests {
   }
 
   /// 下段帯右下退避で自然幅が収まる間はポインタ X 非依存の定数幅を返し、
-  /// `.topLeft` 退避時のみ上端右側占有幅（`SearchBar`）を許容幅から控除する。
+  /// `.topLeft` 退避時のみ上端右側占有幅を許容幅から控除する。
   func testPlacementStabilizesBottomRightWidthAndReservesTopTrailing() {
     let viewport = CGSize(width: 800, height: 500)
     let rightA = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 80, y: 20), viewportSize: viewport,
-      estimatedChipWidth: 300, toastVisible: false)
+      estimatedChipWidth: 300)
     let rightB = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 160, y: 20), viewportSize: viewport,
-      estimatedChipWidth: 300, toastVisible: false)
+      estimatedChipWidth: 300)
     XCTAssertEqual(rightA, .init(corner: .bottomRight, maxWidth: 300))
     XCTAssertEqual(rightB, rightA, "右下退避で自然幅が収まる間はポインタ X 移動で maxWidth が変わらない")
 
     let rightTight = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 160, y: 20), viewportSize: viewport,
-      estimatedChipWidth: 700, toastVisible: false)
+      estimatedChipWidth: 700)
     XCTAssertEqual(
       rightTight,
       .init(
@@ -200,23 +200,26 @@ extension LinkHoverFormatterTests {
         maxWidth: viewport.width - LinkHoverPlacement.inset - 160
           - LinkHoverPlacement.avoidanceMarginX))
 
-    let searchReserved = LinkHoverPlacement.searchBarReservedTrailing
+    let searchReserved = SurfaceView.linkHoverSearchBarReservedTrailing
+    let toastReserved = UpdateToastView.linkHoverReservedTrailing
     let expectedTopLeft = viewport.width - LinkHoverPlacement.inset - searchReserved
     let topLeftByToast = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 100, y: 20), viewportSize: viewport,
-      estimatedChipWidth: 500, toastVisible: true, topTrailingReserved: searchReserved)
+      estimatedChipWidth: 500, bottomTrailingReserved: toastReserved,
+      topTrailingReserved: searchReserved)
     XCTAssertEqual(topLeftByToast, .init(corner: .topLeft, maxWidth: expectedTopLeft))
 
     let topLeftByNarrowToast = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 300, y: 200), viewportSize: CGSize(width: 600, height: 500),
-      estimatedChipWidth: 500, toastVisible: true, topTrailingReserved: searchReserved)
+      estimatedChipWidth: 500, bottomTrailingReserved: toastReserved,
+      topTrailingReserved: searchReserved)
     XCTAssertEqual(
       topLeftByNarrowToast,
       .init(corner: .topLeft, maxWidth: 600 - LinkHoverPlacement.inset - searchReserved))
 
     let bottomUnaffected = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 400, y: 200), viewportSize: viewport,
-      estimatedChipWidth: 500, toastVisible: false, topTrailingReserved: searchReserved)
+      estimatedChipWidth: 500, topTrailingReserved: searchReserved)
     XCTAssertEqual(
       bottomUnaffected,
       .init(corner: .bottomLeft, maxWidth: viewport.width - LinkHoverPlacement.inset * 2))

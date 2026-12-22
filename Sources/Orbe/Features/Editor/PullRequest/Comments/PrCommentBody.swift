@@ -333,7 +333,8 @@ private struct Parts {
               id: PrCommentControl.link(comment: comment, index: id),
               frame: CGRect(
                 x: left + span.lowerBound, y: top, width: span.upperBound - span.lowerBound,
-                height: PrCommentBody.lineHeight))))
+                height: PrCommentBody.lineHeight),
+              linkPreview: url.absoluteString)))
       }
     }
   }

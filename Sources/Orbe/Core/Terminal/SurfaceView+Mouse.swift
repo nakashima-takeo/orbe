@@ -3,8 +3,19 @@ import GhosttyKit
 
 /// マウス / スクロール入力を libghostty へ橋渡しする。
 extension SurfaceView {
+  var resolvedCursor: NSCursor {
+    TerminalMouseCursor.cursor(for: mouseShape)
+  }
+
   func ownsPointer(at windowPoint: NSPoint) -> Bool {
     window?.contentView?.hitTest(windowPoint) === self
+  }
+
+  func syncPointerCursorIfOwned() {
+    guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor,
+      ownsPointer(at: window.mouseLocationOutsideOfEventStream)
+    else { return }
+    resolvedCursor.set()
   }
 
   private func mousePos(_ event: NSEvent) {
@@ -29,11 +40,12 @@ extension SurfaceView {
 
   override func mouseDragged(with event: NSEvent) { mousePos(event) }
 
-  /// mouseMoved / mouseEntered を受けるための tracking area。これが無いと mouseMoved が
+  /// mouseMoved / mouseEntered / cursorUpdate を受けるための tracking area。これが無いと mouseMoved が
   /// 一切呼ばれず libghostty にマウス位置が伝わらないため、マウスレポート有効な TUI
   /// （Claude Code 等）でクリックするまでスクロールが効かない（位置が viewport 内に
   /// 確立されるまで libghostty はマウスレポートを送らない）。`.inVisibleRect` で
-  /// クリップ追従、`.activeAlways` で非キー時もレポートを通す。
+  /// クリップ追従、`.activeAlways` で非キー時もレポートを通し、`.cursorUpdate` は
+  /// キー窓中のみ有効な別エリアとして登録する。
   override func updateTrackingAreas() {
     trackingAreas.forEach { removeTrackingArea($0) }
     super.updateTrackingAreas()
@@ -42,6 +54,15 @@ extension SurfaceView {
         rect: .zero,
         options: [.mouseMoved, .mouseEnteredAndExited, .inVisibleRect, .activeAlways],
         owner: self, userInfo: nil))
+    addTrackingArea(
+      NSTrackingArea(
+        rect: .zero,
+        options: [.cursorUpdate, .inVisibleRect, .activeInKeyWindow],
+        owner: self, userInfo: nil))
+  }
+
+  override func cursorUpdate(with event: NSEvent) {
+    syncPointerCursorIfOwned()
   }
 
   override func mouseEntered(with event: NSEvent) {
@@ -49,6 +70,9 @@ extension SurfaceView {
     // enter で viewport 内に位置を確立する。マウスレポート送出可否がこの位置に依存する。
     mousePos(event)
     updateHoverPointer(at: event.locationInWindow)
+    if window?.isKeyWindow == true, !isHiddenOrHasHiddenAncestor {
+      resolvedCursor.set()
+    }
   }
 
   override func mouseExited(with event: NSEvent) {

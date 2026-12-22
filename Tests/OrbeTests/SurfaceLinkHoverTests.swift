@@ -218,14 +218,19 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     let cmdDown = try makeFlagsChanged(keyCode: UInt16(kVK_Command), flags: [.command], in: window)
     let cmdUp = try makeFlagsChanged(keyCode: UInt16(kVK_Command), flags: [], in: window)
 
-    // 1. OSC 8 リンクへの ⌘ ホバーで実遷移先 URL が表示される。
+    // 1. OSC 8 リンクへの ⌘ ホバーで実遷移先 URL と指カーソルが表示される。
     let pOsc8 = cellCenter(in: surface, col: 2, row: 0)
     window.pointer = pOsc8
+    NSCursor.arrow.set()
     surface.mouseMoved(with: try makeMouseEvent(.mouseMoved, at: pOsc8, flags: [], in: window))
     surface.flagsChanged(with: cmdDown)
     pumpMain(
-      until: { self.visibleHoverText(surface) == "orbe-test://hover-e2e" },
-      timeout: 5, "実 libghostty から OSC 8 リンクのホバー URL が表示される")
+      until: {
+        self.visibleHoverText(surface) == "orbe-test://hover-e2e"
+          && surface.mouseShape == GHOSTTY_MOUSE_SHAPE_POINTER
+      },
+      timeout: 5, "実 libghostty から OSC 8 リンクのホバー URL と指カーソルが反映される")
+    XCTAssertTrue(NSCursor.current === NSCursor.pointingHand)
 
     // 2. 正規表現 HTTPS リンクへ移動すると 2 トーン表示へ切り替わる。
     let pRegex = cellCenter(in: surface, col: 4, row: 1)
@@ -255,9 +260,11 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
     XCTAssertNil(window.attachedSheet)
 
-    // 4. ⌘ 解放でホバーが消える。
+    // 4. ⌘ 解放でホバーが消え、通常テキストの I ビームへ戻る。
     surface.flagsChanged(with: cmdUp)
     XCTAssertNil(visibleHoverText(surface))
+    XCTAssertEqual(surface.mouseShape, GHOSTTY_MOUSE_SHAPE_TEXT)
+    XCTAssertTrue(NSCursor.current === NSCursor.iBeam)
   }
 
   /// 検索バー（`⌘F`）表示中に `.topLeft` へ退避したホバーチップは `SearchBar` の占有幅を控除し、
@@ -284,7 +291,8 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     XCTAssertFalse(overlay.isHidden)
     XCTAssertEqual(overlay.model.corner, .topLeft)
     let expectedWithSearch =
-      max(0, surfaceWidth - LinkHoverPlacement.inset - LinkHoverPlacement.searchBarReservedTrailing)
+      max(
+        0, surfaceWidth - LinkHoverPlacement.inset - SurfaceView.linkHoverSearchBarReservedTrailing)
     XCTAssertEqual(overlay.model.maxWidth, expectedWithSearch, "検索バー表示中は右側占有幅を控除する")
 
     searchBar.onClose?()

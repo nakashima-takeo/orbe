@@ -155,9 +155,20 @@ final class GroupFacesView: NSView {
     }
   }
 
+  /// 配下の端末面とエディター面のリンクホバープレビューを一括消去する。
+  func clearAllHoveredLinks() {
+    for face in tabFaces {
+      if case .terminal(let terminal) = face {
+        terminal.surfaceView.clearHoveredLink()
+      }
+    }
+    editor.clearHoveredLink()
+  }
+
   /// 器か祖先が隠れた・現れた。窓に付いていない器にも届く。
   override func viewDidHide() {
     super.viewDidHide()
+    clearAllHoveredLinks()
     syncRendering()
   }
 
@@ -193,6 +204,9 @@ final class GroupFacesView: NSView {
       terminal.surfaceView.clearHoveredLink()
     }
     let previous = mode
+    if previous == .editor {
+      editor.clearHoveredLink()
+    }
     mode = next
     if next == .peek { showArrowPointer() }
     let target: Fade? =

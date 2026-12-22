@@ -8,6 +8,12 @@ import SwiftUI
 /// ✕ も放置も同じ結果（終了時適用）——「今すぐ再起動」は近道であって義務ではない。
 struct UpdateToastView: View {
   static let cardWidth: CGFloat = 340
+  static let estimatedCardHeight: CGFloat = 92
+  static let linkHoverReservedTrailing: CGFloat =
+    cardWidth + Theme.Space.bar + LinkHoverPlacement.inset
+  /// 窓下端から更新トーストが占める縦方向クリアランス（`AppShell` 下端余白＋カード想定高＋ホバーチップ余白）。
+  static let linkHoverClearanceHeight: CGFloat =
+    Theme.Space.bar + estimatedCardHeight + LinkHoverPlacement.inset
   let state: UpdateState
   @Environment(\.localization) private var l10n
 

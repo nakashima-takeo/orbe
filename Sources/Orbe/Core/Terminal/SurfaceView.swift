@@ -120,6 +120,11 @@ final class SurfaceView: NSView {
 
   // MARK: - ライフサイクル
 
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if newWindow == nil { clearHoveredLink(detaching: true) }
+    super.viewWillMove(toWindow: newWindow)
+  }
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     rewireWindowObservers()
@@ -279,7 +284,6 @@ final class SurfaceView: NSView {
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
     updateSize()
-    updateLinkHoverViewportSize()
   }
 
   override func viewDidChangeBackingProperties() {
@@ -358,10 +362,12 @@ final class SurfaceView: NSView {
   var searchSelected: Int?
   var searchTotal: Int?
 
-  // MARK: - リンクホバープレビュー（メソッド実体は SurfaceView+LinkHover.swift）
+  // MARK: - リンクホバープレビュー・ポインタ形状（メソッド実体は SurfaceView+LinkHover.swift / SurfaceView+Mouse.swift）
 
   var linkHover: LinkHoverOverlay?
   var hoverLinkGeneration: UInt64 = 0
+  var mouseShape: ghostty_action_mouse_shape_e = GHOSTTY_MOUSE_SHAPE_TEXT
+  var nonLinkMouseShape: ghostty_action_mouse_shape_e = GHOSTTY_MOUSE_SHAPE_TEXT
 
   // MARK: - 補完ドロップダウン（メソッド実体は SurfaceView+Completion.swift）
 

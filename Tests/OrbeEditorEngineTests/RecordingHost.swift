@@ -6,7 +6,14 @@ import OrbeEditorCore
 final class RecordingHost: TextSurfaceHost {
   private(set) var openedFiles: [[URL]] = []
   private(set) var links: [URL] = []
+  private(set) var hoveredLinks: [(url: String?, point: NSPoint?)] = []
   private(set) var menus = 0
+
+  var latestHoveredLink: String? { hoveredLinks.last?.url }
+
+  func hoveredLinkDidChange(_ url: String?, at windowPoint: NSPoint?) {
+    hoveredLinks.append((url, windowPoint))
+  }
 
   func openFiles(_ urls: [URL]) { openedFiles.append(urls) }
 

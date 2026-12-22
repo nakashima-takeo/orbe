@@ -9,8 +9,9 @@ import SwiftUI
   var maxWidth: CGFloat = 0
 }
 
-/// 端末リンクの ⌘ ホバー URL プレビューを載せる全面非対話オーバーレイ。
+/// 端末・エディター共通のリンクホバー URL プレビューを載せる全面非対話オーバーレイ（非 flipped 座標系）。
 /// AppKit 側で `hitTest` を `nil` に遮断し、内部 `NSVisualEffectView` によるポインタ・クリック干渉を構造的に防ぐ。
+/// 外部入力は窓座標（`windowPoint`）に統一し、`recomputeLayout` のたびに最新のローカル座標・幅・トースト重複を導出する。
 @MainActor final class LinkHoverOverlay: NSView {
   let model = LinkHoverModel()
   private let host: NSHostingView<LinkHoverCanvas>
@@ -19,10 +20,11 @@ import SwiftUI
   private var rawURL: String?
   private var cachedParsed: LinkHoverFormatter.Parsed?
   private var cachedEstimatedWidth: CGFloat = 0
-  private var pointer: NSPoint = .zero
-  private var viewportSize: CGSize = .zero
+  private var windowPoint: NSPoint = .zero
   private var topTrailingReserved: CGFloat = 0
   private var lastPlacement: LinkHoverPlacement.Result?
+  private var lastLayoutBoundsSize: CGSize = .zero
+  private var lastFrameInWindow: NSRect = .null
 
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override var acceptsFirstResponder: Bool { false }
@@ -55,9 +57,26 @@ import SwiftUI
   override func layout() {
     super.layout()
     if host.frame != bounds { host.frame = bounds }
+    recomputeLayoutIfGeometryChanged()
   }
 
-  func update(url: String, pointer: NSPoint, viewportSize: CGSize) {
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    if host.frame != bounds { host.frame = bounds }
+    recomputeLayoutIfGeometryChanged()
+  }
+
+  override func setFrameOrigin(_ newOrigin: NSPoint) {
+    super.setFrameOrigin(newOrigin)
+    recomputeLayoutIfGeometryChanged()
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    recomputeLayoutIfGeometryChanged()
+  }
+
+  func update(url: String, windowPoint: NSPoint) {
     let urlChanged = url != rawURL
     if urlChanged {
       rawURL = url
@@ -66,19 +85,12 @@ import SwiftUI
       cachedEstimatedWidth = LinkHoverFormatter.estimatedChipWidth(for: parsed)
       lastPlacement = nil
     }
-    self.pointer = pointer
-    self.viewportSize = viewportSize
+    self.windowPoint = windowPoint
     recomputeLayout(toastVisible: updateState?.toastVisible ?? false)
   }
 
-  func updatePointer(_ pointer: NSPoint, viewportSize: CGSize) {
-    self.pointer = pointer
-    self.viewportSize = viewportSize
-    recomputeLayout(toastVisible: updateState?.toastVisible ?? false)
-  }
-
-  func updateViewportSize(_ viewportSize: CGSize) {
-    self.viewportSize = viewportSize
+  func updatePointer(windowPoint: NSPoint) {
+    self.windowPoint = windowPoint
     recomputeLayout(toastVisible: updateState?.toastVisible ?? false)
   }
 
@@ -93,7 +105,16 @@ import SwiftUI
     cachedParsed = nil
     cachedEstimatedWidth = 0
     lastPlacement = nil
+    lastLayoutBoundsSize = .zero
+    lastFrameInWindow = .null
     if model.display != nil { model.display = nil }
+  }
+
+  private func recomputeLayoutIfGeometryChanged() {
+    guard cachedParsed != nil else { return }
+    let frameInWindow = convert(bounds, to: nil)
+    guard bounds.size != lastLayoutBoundsSize || frameInWindow != lastFrameInWindow else { return }
+    recomputeLayout(toastVisible: updateState?.toastVisible ?? false)
   }
 
   private func recomputeLayout(toastVisible: Bool) {
@@ -101,11 +122,19 @@ import SwiftUI
       if model.display != nil { model.display = nil }
       return
     }
+    let currentFrameInWindow = convert(bounds, to: nil)
+    lastLayoutBoundsSize = bounds.size
+    lastFrameInWindow = currentFrameInWindow
+
+    let localPoint = convert(windowPoint, from: nil)
+    let toastOverlaps =
+      toastVisible && currentFrameInWindow.minY < UpdateToastView.linkHoverClearanceHeight
+    let bottomTrailingReserved = toastOverlaps ? UpdateToastView.linkHoverReservedTrailing : 0
     let placement = LinkHoverPlacement.resolve(
-      pointer: pointer,
-      viewportSize: viewportSize,
+      pointer: localPoint,
+      viewportSize: bounds.size,
       estimatedChipWidth: cachedEstimatedWidth,
-      toastVisible: toastVisible,
+      bottomTrailingReserved: bottomTrailingReserved,
       topTrailingReserved: topTrailingReserved)
     if placement == lastPlacement, model.display != nil { return }
     lastPlacement = placement
@@ -118,7 +147,7 @@ import SwiftUI
   }
 }
 
-/// 端末全面サイズの中で確定済みの隅へチップを 0ms 即時配置するキャンバス。
+/// 対象ビューポート全面の中で確定済みの隅へチップを 0ms 即時配置するキャンバス。
 struct LinkHoverCanvas: View {
   var model: LinkHoverModel
   var translucency = ChromeTranslucency()

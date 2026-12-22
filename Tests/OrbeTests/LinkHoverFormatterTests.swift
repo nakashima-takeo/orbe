@@ -271,23 +271,23 @@ final class LinkHoverFormatterTests: OrbeTestCase {
     assertFitsWidth(fittedFile, maxTextWidth: 260)
   }
 
-  /// 配置は既定左下とし、下段帯のポインタ重複時は空き幅に応じて右下（左右狭幅や更新トースト表示中は左上）へ
-  /// 退避し、更新トースト表示中はトースト領域へ重ねない。
+  /// 配置は既定左下とし、下段帯のポインタ重複時は空き幅に応じて右下（左右狭幅や下端右側占有ありでは左上）へ
+  /// 退避し、下端右側占有ありのときはその領域へ重ねない。
   func testPlacementAvoidsLowerLeftPointerAndRespectsToast() {
     let viewport = CGSize(width: 800, height: 500)
     let fullMax = viewport.width - LinkHoverPlacement.inset * 2
-    let toastLeftCap =
-      viewport.width - LinkHoverPlacement.inset - LinkHoverPlacement.toastReservedTrailing
+    let toastReserved = UpdateToastView.linkHoverReservedTrailing
+    let toastLeftCap = viewport.width - LinkHoverPlacement.inset - toastReserved
 
-    // 1. トースト非表示: 下段帯外は既定左下、下段帯の左寄りは右下退避、右寄りは左下維持、極狭は左上。
+    // 1. 下端右側占有なし: 下段帯外は既定左下、下段帯の左寄りは右下退避、右寄りは左下維持、極狭は左上。
     let normal = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 100, y: 120), viewportSize: viewport,
-      estimatedChipWidth: 500, toastVisible: false)
+      estimatedChipWidth: 500)
     XCTAssertEqual(normal, .init(corner: .bottomLeft, maxWidth: fullMax))
 
     let retreatRight = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 100, y: 20), viewportSize: viewport,
-      estimatedChipWidth: 500, toastVisible: false)
+      estimatedChipWidth: 500)
     XCTAssertEqual(retreatRight.corner, .bottomRight)
     XCTAssertLessThanOrEqual(
       retreatRight.maxWidth,
@@ -295,35 +295,35 @@ final class LinkHoverFormatterTests: OrbeTestCase {
 
     let keepLeftCapped = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 500, y: 20), viewportSize: viewport,
-      estimatedChipWidth: 600, toastVisible: false)
+      estimatedChipWidth: 600)
     XCTAssertEqual(keepLeftCapped.corner, .bottomLeft)
     XCTAssertLessThanOrEqual(
       keepLeftCapped.maxWidth, 500 - LinkHoverPlacement.inset - LinkHoverPlacement.avoidanceMarginX)
 
     let narrowCenter = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 200, y: 20), viewportSize: CGSize(width: 400, height: 500),
-      estimatedChipWidth: 500, toastVisible: false)
+      estimatedChipWidth: 500)
     XCTAssertEqual(narrowCenter.corner, .topLeft)
 
-    // 2. 更新トースト表示中: 余裕があれば左下をトースト手前で制限、狭幅・左下重複時は左上へ退避。
+    // 2. 更新トースト等による下端右側占有あり: 余裕があれば左下を占有手前で制限、狭幅・左下重複時は左上へ退避。
     let withToast = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 400, y: 200), viewportSize: viewport,
-      estimatedChipWidth: 500, toastVisible: true)
+      estimatedChipWidth: 500, bottomTrailingReserved: toastReserved)
     XCTAssertEqual(withToast, .init(corner: .bottomLeft, maxWidth: toastLeftCap))
 
     let narrowWithToastLong = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 300, y: 200), viewportSize: CGSize(width: 600, height: 500),
-      estimatedChipWidth: 500, toastVisible: true)
+      estimatedChipWidth: 500, bottomTrailingReserved: toastReserved)
     XCTAssertEqual(narrowWithToastLong.corner, .topLeft)
 
     let narrowWithToastShort = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 300, y: 200), viewportSize: CGSize(width: 600, height: 500),
-      estimatedChipWidth: 180, toastVisible: true)
+      estimatedChipWidth: 180, bottomTrailingReserved: toastReserved)
     XCTAssertEqual(narrowWithToastShort.corner, .bottomLeft)
 
     let pointerWithToast = LinkHoverPlacement.resolve(
       pointer: NSPoint(x: 100, y: 20), viewportSize: viewport,
-      estimatedChipWidth: 500, toastVisible: true)
+      estimatedChipWidth: 500, bottomTrailingReserved: toastReserved)
     XCTAssertEqual(pointerWithToast.corner, .topLeft)
   }
 

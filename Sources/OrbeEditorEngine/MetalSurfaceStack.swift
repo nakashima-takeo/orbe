@@ -152,6 +152,7 @@ final class MetalSurfaceStack: SurfaceStack {
     }
     previous?.updateFocus(false)
     next?.updateFocus(focused)
+    place.viewIfLoaded?.clearCommandHoveredLink()
     place.syncInputContext()
     delegate?.stackDidChangeKeySurface(self)
   }

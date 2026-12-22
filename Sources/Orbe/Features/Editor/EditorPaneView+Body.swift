@@ -18,6 +18,7 @@ extension EditorPaneView {
   /// 先頭の行（外す取引の中で、確定の前の値として読む）にも、バナーの分が残らない。
   func show(_ next: EditorBody) {
     guard !next.isSame(as: body) else { return }
+    clearHoveredLink()
     let hadFocusInside = focusIsInBody
     diffList?.clearLineSelection()
     transactSurfaces {
@@ -35,6 +36,7 @@ extension EditorPaneView {
       }
       placeBodySurfaces()
     }
+    layoutLinkHover()
     if document == nil { closeSearch() }
     search.bind(document)
     occurrences.bind(document, focused: window?.firstResponder === focusTarget)
@@ -50,6 +52,7 @@ extension EditorPaneView {
 
   /// 見せている本体を、セッションに告げずに手放す（連の統合や終了の前に呼ぶ）。焦点は動かさない。
   func releaseBody() {
+    clearHoveredLink()
     unbind(body)
     body = .empty
     search.bind(nil)

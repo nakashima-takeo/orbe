@@ -6,6 +6,7 @@ extension EditorPaneView {
   /// 居る）。
   override func viewWillMove(toWindow newWindow: NSWindow?) {
     if newWindow == nil {
+      clearHoveredLink()
       confirm.close(.faceHidden)
       popup.close(.faceHidden)
     }
@@ -14,13 +15,17 @@ extension EditorPaneView {
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    if window == nil { itemList.close(.faceHidden) }
+    if window == nil {
+      teardownLinkHover()
+      itemList.close(.faceHidden)
+    }
     updateLiveness()
     updateEventMonitor()
   }
 
   override func viewDidHide() {
     super.viewDidHide()
+    clearHoveredLink()
     itemList.close(.faceHidden)
     popup.close(.faceHidden)
     confirm.close(.faceHidden)

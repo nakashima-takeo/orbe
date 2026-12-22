@@ -57,7 +57,7 @@ final class MetalTextSurface: TextSurface {
   private(set) var lineBreak = LineBreak.lf
   /// 面に焦点がある（置き場の view が first responder で、窓が key）。
   private(set) var focused = false
-  private var linkPointer: CGPoint?
+  private(set) var linkPointer: CGPoint?
   /// キャレットを点滅させるか（→ `setCaretBlinks`）。
   private(set) var caretBlinks = CaretBlinking.systemPreference
   /// 進行中の取引（→ `transact`）。

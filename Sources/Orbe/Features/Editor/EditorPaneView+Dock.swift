@@ -20,7 +20,10 @@ extension EditorPaneView {
       localization: localization,
       fontResolver: fontResolver,
       translucency: translucency ?? ChromeTranslucency(),
-      framesDidChange: { [weak self] frames in self?.dockHost.itemFrames = frames })
+      framesDidChange: { [weak self] frames in
+        self?.dockHost.itemFrames = frames
+        self?.updateLinkHoverTopTrailingReserved()
+      })
   }
 
   /// フォーカスが置き場の host の配下（ポップアップと、その下に並ぶ物）にあるか。
@@ -52,6 +55,7 @@ extension EditorPaneView {
   /// 開いた。一覧の器が開いていれば閉じ、開く前のフォーカスの場所を覚え、一覧のためのフォーカスの預かりを終え、置き直して
   /// から、フォーカスの行き先の見張りを始める。
   private func popupDidOpen() {
+    clearHoveredLink()
     if itemList.isOpen { itemList.close(.otherOpened) }
     popupReturn = focusPlace
     endListFocusHold()
@@ -68,6 +72,7 @@ extension EditorPaneView {
     popupFocusWatch = nil
     containerDidClose(dismissal)
     if dismissal.returnsFocus { returnFocus(to: popupReturn) }
+    updateLinkHoverTopTrailingReserved()
     needsLayout = true
   }
 

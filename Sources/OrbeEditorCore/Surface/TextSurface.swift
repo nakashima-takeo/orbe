@@ -164,6 +164,8 @@ public protocol TextSurfaceHost: AnyObject {
   func contextMenu() -> NSMenu
   /// 本文の URL が ⌘クリックされた。
   func openLink(_ url: URL)
+  /// ホバー中のリンク（本文の ⌘ ホバー・絵の差し込みの通常ホバー）が変化した。`url` が `nil` で消去、`windowPoint` は窓座標。
+  func hoveredLinkDidChange(_ url: String?, at windowPoint: NSPoint?)
   /// 面で Esc が押された（変換中でない）。載せる側が使えば true——面は使われなかった Esc だけを自分で使う（カーソルを
   /// 1 本に戻す・選択を解く）。順序は VS Code と同じく、載せる側の部品（検索バー）が先。
   func consumeEscape() -> Bool
@@ -202,6 +204,10 @@ extension TextSurface {
   {
     reveal(zone, from: top, to: bottom, policy: policy, motion: .instant)
   }
+}
+
+extension TextSurfaceHost {
+  public func hoveredLinkDidChange(_ url: String?, at windowPoint: NSPoint?) {}
 }
 
 extension TextSurfaceDelegate {

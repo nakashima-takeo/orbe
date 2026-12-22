@@ -250,8 +250,8 @@ extension MetalTextSurface {
 
   /// ポインタの位置でホバーやカーソル形が変わる要素を持っている、またはホバー中か。
   var hasInteractivePointerTargets: Bool {
-    rows.hasZones || hoveredButton != nil || showsLeadingMarks || leadingMarkHover != nil
-      || rows.hasBands || foldBandHover != nil || rows.hasRowBands
+    rows.hasZones || hoveredButton != nil || linkPointer != nil || showsLeadingMarks
+      || leadingMarkHover != nil || rows.hasBands || foldBandHover != nil || rows.hasRowBands
       || presentation.actionGutter != nil || gutterButtonHover != nil
       || rows.hasNumberSelect || numberSelectHover != nil
       || (stack?.layout.divider.highlight != nil && stack?.pointer != nil)

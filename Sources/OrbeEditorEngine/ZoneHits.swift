@@ -9,6 +9,7 @@ struct ZoneHits {
     var id: AnyHashable
     var frame: CGRect
     var cursor: NSCursor
+    var linkPreview: String?
   }
 
   struct Field {
@@ -179,7 +180,7 @@ struct ZoneLabelKey: Hashable {
 
 extension ZoneHits {
   /// 当たりの表 `other` と、ポインタの下で当たるものが同じか——層の数と原点が同じで、層ごとに、写した層が同じか、押せる場所
-  /// （id・矩形・ポインタの形）と入力欄（矩形・欄）と選べる字の行（まとまり・原点・帯・幅・範囲）が同じ。
+  /// （id・矩形・ポインタの形・リンクプレビュー）と入力欄（矩形・欄）と選べる字の行（まとまり・原点・帯・幅・範囲）が同じ。
   func hasSameTargets(as other: ZoneHits) -> Bool {
     layers.count == other.layers.count
       && zip(layers, other.layers).allSatisfy { mine, theirs in
@@ -194,6 +195,7 @@ extension ZoneHits.Layer {
   func hasSameTargets(as other: ZoneHits.Layer) -> Bool {
     buttons.elementsEqual(other.buttons) {
       $0.id == $1.id && $0.frame == $1.frame && $0.cursor === $1.cursor
+        && $0.linkPreview == $1.linkPreview
     }
       && fields.elementsEqual(other.fields) { $0.frame == $1.frame && $0.field === $1.field }
       && lines.elementsEqual(other.lines) {

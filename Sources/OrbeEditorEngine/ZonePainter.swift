@@ -131,7 +131,9 @@ final class ZonePainter {
         }
       case .button(let button):
         hits.buttons.append(
-          ZoneHits.Button(id: button.id, frame: button.frame, cursor: button.cursor))
+          ZoneHits.Button(
+            id: button.id, frame: button.frame, cursor: button.cursor,
+            linkPreview: button.linkPreview))
       case .field(let field):
         hits.fields.append(ZoneHits.Field(frame: field.frame, field: field.field))
         material.fields.append(ZoneMaterial.Field(serial: serial(field.field), frame: field.frame))

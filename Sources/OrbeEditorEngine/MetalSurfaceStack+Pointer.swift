@@ -117,7 +117,7 @@ extension MetalSurfaceStack {
   }
 
   /// 当たり `hit` の押せる場所。
-  private func button(for hit: StackHit) -> (ZoneEntry, ZoneHits.Button)? {
+  func button(for hit: StackHit) -> (ZoneEntry, ZoneHits.Button)? {
     guard let (entry, local) = entry(of: hit), let button = entry.hits.button(at: local)
     else { return nil }
     return (entry, button)
