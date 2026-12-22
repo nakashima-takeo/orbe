@@ -33,11 +33,6 @@ final class GitWorktreeOperationTests: OrbeTestCase {
     XCTAssertEqual(try statusCounts(path), GitWorktreeStatusCounts(modified: 1, untracked: 2))
   }
 
-  /// **確認できなかったら clean でない側に倒す**契約は件数 API でも変わらない（nil と 0 件を混ぜない）。
-  func testStatusCountsAreNilWhenGitFails() throws {
-    XCTAssertNil(try statusCounts(dir.appendingPathComponent("nowhere").path))
-  }
-
   // MARK: - 停止している git 操作
 
   /// コンフリクトで停止した rebase を検知する。

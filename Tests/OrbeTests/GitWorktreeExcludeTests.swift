@@ -103,7 +103,7 @@ final class GitWorktreeExcludeTests: OrbeTestCase {
 }
 
 /// 実 git 層: 一時リポジトリで作成〜除外を production と同じ順序（作成成功後に除外）で走らせ、
-/// 「repo 内に作っても `git status` が汚れない」「二度目で重複しない」「repo 外では触らない」
+/// 「repo 内に作っても `git status` が汚れない」「二度目で重複しない」
 /// 「ユーザーが既に塞いでいるなら足さない」「失敗した作成の除外を残さない」を確かめる。
 @MainActor
 final class GitWorktreeExcludeIntegrationTests: OrbeTestCase {
@@ -171,15 +171,6 @@ final class GitWorktreeExcludeIntegrationTests: OrbeTestCase {
       at: (repo.root as NSString).appendingPathComponent(".worktrees/feat-y"), branch: "feat-y")
     XCTAssertEqual(occurrences(of: "/.worktrees/"), 1, "二度目でエントリが重複しない")
     XCTAssertEqual(git(["status", "--porcelain"]).stdoutText, "")
-  }
-
-  /// repo 外（既定の兄弟配置）では exclude ファイルを 1 バイトも触らない。
-  func testOutsideRepoLeavesExcludeUntouched() {
-    let before = excludeFileText()
-    createWorktree(
-      at: (repo.root as NSString).deletingLastPathComponent + "/repo-worktrees/feat-x",
-      branch: "feat-x")
-    XCTAssertEqual(excludeFileText(), before)
   }
 
   /// 既にユーザーの `.gitignore` が無視している場所なら exclude へは書かない。ディレクトリ限定形

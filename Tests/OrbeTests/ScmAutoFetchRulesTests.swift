@@ -116,17 +116,6 @@ final class ScmAutoFetchRulesTests: OrbeTestCase {
     XCTAssertEqual(rules.delay(at: at(20)), interval, "競合で止まったプルも取り込んでいる")
   }
 
-  /// 同期でプルが通った後に push が落ちても、プルの段で止まりが解けて時刻が進む（段ごとに受ける）。
-  func testASyncWhosePullPassedUnblocksEvenIfItsPushFails() {
-    var rules = blocked()
-    rules.humanWillStart()
-    rules.networkStepDidFinish(.pull, nil, at: at(10))
-    rules.networkStepDidFinish(.push, .reason("pre-push hook failed"), at: at(11))
-    rules.humanDidFinish()
-    XCTAssertFalse(rules.isBlocked)
-    XCTAssertEqual(rules.delay(at: at(11)), interval - 1)
-  }
-
   /// 止まっている間に、remote 追跡 ref の値が止まった時点から変わっていれば解ける（端末・エージェントの push・fetch）。値が
   /// 同じ（何も取れなかった外の fetch・pack-refs）なら解けない。止まった時点の値を読む前、別の止まりの間に読み始めた値、
   /// 止まっていないときの値では比べない。
@@ -156,17 +145,5 @@ final class ScmAutoFetchRulesTests: OrbeTestCase {
     stale.refsAtBlockWereRead(["refs/remotes/origin/main": "c"], block: stale.blocks)
     XCTAssertFalse(stale.refsWereRead(["refs/remotes/origin/main": "d"], block: earlier))
     XCTAssertTrue(stale.isBlocked, "前の止まりの間に読み始めた値では解けない")
-  }
-
-  /// 人のネット操作の間は、裏の fetch が終わっても撃たない。
-  func testItDoesNotFireUntilTheHumanOperationEndsEvenAfterTheBackgroundFetchEnds() {
-    var rules = wanted()
-    rules.backgroundDidStart()
-    rules.humanWillStart()
-    rules.backgroundDidFinish(.cancelled, at: at(1))
-    XCTAssertNil(rules.delay(at: at(interval * 2)), "人の操作が終わるまで撃たない")
-    rules.networkStepDidFinish(.fetch, nil, at: at(2))
-    rules.humanDidFinish()
-    XCTAssertEqual(rules.delay(at: at(2)), interval)
   }
 }

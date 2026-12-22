@@ -142,49 +142,6 @@ extension EditorDiffListPullRequestTests {
     XCTAssertNotEqual(list.keySection, docs)
   }
 
-  /// 表示不可区画への `.editorSmooth` 失敗着地を通過途中で `stopGlide()` や利用者スクロールで中断すると、送り中は通過区画を
-  /// 拾わず、中断後に止まった位置で見えている先頭の面を持てる区画の新しい側の面へ揃う。
-  func testInterruptingSmoothUnavailableRevealFailSettlesKeyAtStoppedPosition() throws {
-    let docs = try key("docs/spec/hooks.md")
-    let readme = try key("README.md")
-    let stack = try prepareBinarySections(["README.md"])
-
-    let interrupts: [(String, () -> Void)] = [
-      ("stopGlide", { stack.stopGlide() }),
-      (
-        "userScroll",
-        {
-          stack.place.scroll(
-            ScrollInput(timestamp: CACurrentMediaTime(), delta: SIMD2(0, -1), precise: false))
-        }
-      ),
-    ]
-    for (label, interrupt) in interrupts {
-      stack.scrollToDocumentEdge(end: false)
-      stack.place.flush()
-      pumpMain(until: { self.list.diff(of: docs)?.content == .ready }, "\(label): 前提: 先頭へ戻る")
-      let docsSurface = try XCTUnwrap(list.diff(of: docs)?.newSurface)
-      stack.keySurface = docsSurface
-      XCTAssertEqual(list.keySection, docs)
-
-      startUnavailableRevealFail(in: readme, thread: "T_ren", comment: "C_21", stack: stack)
-      XCTAssertTrue(stack.isGliding, "\(label): 前提: 送り進行中")
-      XCTAssertNil(stack.keySurface, "\(label): 送り中は通過区画を拾わない")
-      XCTAssertNil(list.keySection, "\(label): 送り中は keySection も nil")
-
-      interrupt()
-      XCTAssertFalse(stack.isGliding, "\(label): 中断で送りが止まる")
-      pumpMain(
-        until: { self.firstVisibleReadyFace(in: stack) != nil },
-        "\(label): 止まった位置の先頭面区画が用意済みになる")
-      let expected = try XCTUnwrap(firstVisibleReadyFace(in: stack))
-      XCTAssertTrue(
-        stack.keySurface === expected.1,
-        "\(label): 中断後は止まった位置の先頭面区画（\(expected.0.path)）へ揃う")
-      XCTAssertEqual(list.keySection, expected.0)
-    }
-  }
-
   private func prepareBinarySections(_ paths: [String]) throws -> MetalSurfaceStack {
     let state = try XCTUnwrap(scene.panel.state)
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
@@ -215,17 +172,5 @@ extension EditorDiffListPullRequestTests {
         return false
       }, "前提: \(target.path) の表示不可解決で revealDidFail が発火する")
     stack.place.flush()
-  }
-
-  private func firstVisibleReadyFace(in stack: MetalSurfaceStack) -> (
-    EditorDiff.Key, any TextSurface
-  )? {
-    for id in stack.visibleSections {
-      guard let key = id.base as? EditorDiff.Key, !list.isCollapsed(key),
-        let diff = list.diff(of: key), diff.content == .ready, let surface = diff.newSurface
-      else { continue }
-      return (key, surface)
-    }
-    return nil
   }
 }

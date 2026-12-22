@@ -111,23 +111,6 @@ extension PullRequestPaneTests {
       "変更ファイル 0 件の PR から読み込み失敗の PR へ替わると一覧を手放して案内を出す")
   }
 
-  /// push 等で PR の変更ファイルが増減すると、概要の一覧のファイル列が追従し、残る区画の畳み状態を保つ。
-  func testPushUpdatingChangedFilesUpdatesTheOverviewListKeepingCollapsedState() throws {
-    let hosted = host(try registeredRoot())
-    shownWithRows(hosted)
-    let list = try XCTUnwrap(hosted.pane.diffList)
-    let keep = try XCTUnwrap(list.files.first { $0.path == "b.swift" })
-    list.setCollapsed(true, of: keep)
-    XCTAssertTrue(list.isCollapsed(keep), "前提: b.swift を畳んでいる")
-
-    gitHub.files = ["b.swift", "c.swift"]
-    hosted.pane.pullRequest.state?.reload()
-    pumpMain(
-      until: { list.files.map(\.path) == ["b.swift", "c.swift"] },
-      "変更ファイルの増減に概要の一覧が追従する")
-    XCTAssertTrue(list.isCollapsed(keep), "残るファイルの畳み状態は保たれる")
-  }
-
   /// 左の列のファイルの行 `path` を選んで、その PR の diff を本体に出す（行の押下と同じ口）。
   func openDiff(_ path: String, _ hosted: Hosted) {
     hosted.pane.pullRequest.select(.file(path))

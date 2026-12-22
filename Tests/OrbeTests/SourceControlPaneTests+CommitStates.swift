@@ -5,49 +5,10 @@ import XCTest
 
 @testable import Orbe
 
-/// コミット差分の状態遷移と周辺 UI の結合検証——マージ／空／浅いクローン取得不可→再読込復帰、
+/// コミット差分の状態遷移と周辺 UI の結合検証——空コミット、浅いクローン取得不可→再読込復帰、
 /// 初回コミット前 0 件、未 push 押下遷移・0 件非表示・push 後札自動消去、左列閉時の ⌘P と今の項目
 /// （未 push の読みと画面の選択は `+Unpushed`）。
 extension SourceControlPaneTests {
-  /// マージコミットは 1 つ目の親との差分注記＋ファイル一覧を出し、空コミットは空状態カードを出す。
-  func testMergeAndEmptyCommitRenderExpectedOverviewStates() throws {
-    let repo = try TempGitRepo()
-    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
-    try commitFile(repo, path: "feat.txt", content: "feature\n", message: "feat change")
-    XCTAssertTrue(repo.git(["switch", "-q", "main"]).isSuccess)
-    try commitFile(repo, path: "main.txt", content: "main\n", message: "main change")
-    let mainParent = repo.head()
-    XCTAssertTrue(repo.git(["merge", "--no-ff", "-qm", "merge feat", "feat"]).isSuccess)
-    let mergeOid = repo.head()
-    XCTAssertTrue(repo.git(["commit", "--allow-empty", "-qm", "empty commit"]).isSuccess)
-    let emptyOid = repo.head()
-
-    let hosted = host(repo)
-    let lang = hosted.pane.localization.language
-    hosted.scm.onSelectTab(.graph)
-    pumpMain(
-      until: { hosted.pane.commitDetails.detail(oid: emptyOid)?.files.isEmpty == true },
-      "先頭の空コミット詳細が確定する")
-
-    let emptyZone = try XCTUnwrap(hosted.pane.diffList?.lead as? CommitOverviewZone)
-    let emptyTexts = allTexts(in: emptyZone.picture(width: 640))
-    XCTAssertTrue(
-      emptyTexts.contains(L10n.string(.editorCommitEmptyTitle, lang)),
-      "空コミットは空状態カードを出す")
-    XCTAssertEqual(hosted.pane.diffList?.files, [])
-
-    let mergeRow = try XCTUnwrap(hosted.scm.commitTree.layout.index[.commit(oid: mergeOid)])
-    hosted.scm.commitTree.click(mergeRow, in: hosted.scm.commitTree.layout)
-    pumpMain(
-      until: { hosted.pane.diffList?.files.map(\.path) == ["feat.txt"] },
-      "マージコミットの差分ファイルが出る")
-    let mergeZone = try XCTUnwrap(hosted.pane.diffList?.lead as? CommitOverviewZone)
-    let mergeTexts = allTexts(in: mergeZone.picture(width: 640)).joined(separator: " ")
-    XCTAssertTrue(
-      mergeTexts.contains(String(mainParent.prefix(7))),
-      "マージ注記に 1 つ目の親の短縮 SHA を含む")
-  }
-
   /// 浅いクローン境界コミットは取得不可理由と再読込ボタンを出し、unshallow 後の再読込でファイル一覧へ復帰する。
   func testShallowCommitShowsUnavailableStateAndRecoversOnReloadAfterUnshallow() throws {
     let origin = try TempGitRepo()

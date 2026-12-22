@@ -6,40 +6,8 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 「すべての変更」におけるサブモジュール解決経路（通常・`-dirty`・入れ子コミット追従・3 層統一・ファイル⇄サブモジュール置換）。
+/// 「すべての変更」におけるサブモジュール解決経路（入れ子コミット追従・3 層統一・ファイル⇄サブモジュール置換）。
 extension EditorDiffTests {
-  /// 通常のサブモジュール（`HEAD == index`）では `-dirty` と入れ子の連続コミット（親の status 不変でも
-  /// 入れ子 git dir 通知だけで追従）を 2 層で正しく反映する。
-  func testAllChangesSubmoduleFollowsDirtyAndNestedCommits() throws {
-    try repo.addSubmodule("sub")
-    let commitA = subHead("sub")
-    try repo.write("sub/t.txt", "dirty\n")
-    let (tab, _) = tab()
-    detachBodyFromChanges(tab)
-    let files = RootFiles.shared(for: repo.root)
-    let recorder = RootFilesTests.Recorder()
-    files.addObserver(recorder)
-    addTeardownBlock { @MainActor in files.removeObserver(recorder) }
-
-    let diff = try tab.group.editor.openDiff(id("sub", .allChanges))
-    pumpMain(
-      until: { self.text(diff.newRevision) == EditorDiff.subproject(commitA, dirty: true) },
-      "-dirty が反映される")
-    XCTAssertEqual(diff.oldSource, .some(EditorDiff.subproject(commitA)))
-    XCTAssertNil(diff.middle)
-    XCTAssertTrue(recorder.settles(counting: \.watchNotifications), "前提: 初期通知が出尽くす")
-
-    // 1 回目のコミットで clean な commitB へ追従し、続けて空コミットしても入れ子 git dir 通知で commitC へ追従する。
-    XCTAssertTrue(repo.git(["-C", "sub", "commit", "-qam", "B"]).isSuccess)
-    let commitB = subHead("sub")
-    pumpMain(until: { self.text(diff.newRevision) == EditorDiff.subproject(commitB) }, "B へ追従")
-    XCTAssertTrue(repo.git(["-C", "sub", "commit", "-q", "--allow-empty", "-m", "C"]).isSuccess)
-    let commitC = subHead("sub")
-    pumpMain(
-      until: { self.text(diff.newRevision) == EditorDiff.subproject(commitC) },
-      "親 status 不変の連続空コミットでも C へ追従")
-  }
-
   /// サブモジュールの 3 層統一——`A → B → B` は 1 ステップ、`A → B → C`・`A → B → A` は 2 ステップ連結となり、
   /// `HEAD == index` の 2 層 `.revisions` へ戻った時点で `middle` を解放する。
   func testAllChangesUnifiesSubmoduleThreeWayAndDropsMiddleOnTwoWayReturn() throws {

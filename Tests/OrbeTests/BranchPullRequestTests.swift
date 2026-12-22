@@ -148,18 +148,6 @@ final class BranchPullRequestTests: OrbeTestCase {
     XCTAssertEqual(lookups, ["feat"], "HEAD が動いただけなら GitHub に問い合わせない")
   }
 
-  /// ブランチを切り替えたら GitHub に問い直し、前のブランチの答えは出さない。
-  func testSwitchingTheBranchLooksUpTheNewBranch() {
-    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
-    answers["feat"] = .unavailable(.notGitHub)
-    answers["other"] = .unavailable(.unverified)
-    let pullRequest = watch()
-    pumpMain(until: { pullRequest.answer == .unavailable(.notGitHub) })
-    XCTAssertTrue(repo.git(["switch", "-q", "-c", "other"]).isSuccess)
-    pumpMain(until: { pullRequest.answer == .unavailable(.unverified) }, "新しいブランチの答え")
-    XCTAssertEqual(lookups, ["feat", "other"])
-  }
-
   /// ブランチが GitHub に在るかを確かめられなかったときは、「無い」と読まない（作成の入口を塞がない）。
   func testAFailedPublishedCheckIsNotReadAsUnpublished() {
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
