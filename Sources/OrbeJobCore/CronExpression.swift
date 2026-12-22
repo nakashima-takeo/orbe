@@ -107,6 +107,7 @@ public enum CronError: Error, Equatable, Sendable {
   case fieldCount
   /// 範囲外・逆順の範囲・刻み 0・解釈できない文字。値は欄に書かれた文字列。
   case invalidField(CronExpression.Field, String)
+  /// 日と曜日の両方が `*` 以外。
   case dayAndWeekday
   case neverMatches
 }

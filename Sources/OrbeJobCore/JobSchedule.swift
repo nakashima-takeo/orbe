@@ -7,13 +7,13 @@ public struct JobSchedule: Equatable, Sendable {
     case businessDays(BusinessDays, at: Set<TimeOfDay>)
     /// 暦の日付で照合する。
     case dates(DateRule, onClosedDay: ClosedDayPolicy)
-    /// `from` を最初の回として、一定の経過時間で刻む。
+    /// `from` を最初の刻みとして、一定の経過時間で数える。
     case interval(minutes: Int, from: Date, onClosedDay: ClosedDayPolicy)
   }
 
   public enum BusinessDays: Equatable, Sendable {
     case every
-    /// 月初から数えて N 番目の営業日。
+    /// 月初から数えて N 番目の営業日。無い月には起動しない。
     case nth(Int)
     /// 月の最後の営業日。
     case last

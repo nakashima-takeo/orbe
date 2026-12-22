@@ -14,7 +14,7 @@ public enum MisfirePolicy: Equatable, Sendable {
   /// 定刻の起動とみなす遅れの幅。タイマーは予定の時刻より必ずわずかに遅れて発火する。
   private static let onTime: TimeInterval = 60
 
-  /// 今起動する回（昇順）。`due` は、まだ起動していない `now` 以前の予定日時（昇順）。
+  /// 今起動する回（昇順）。`due` には、まだ起動していない `now` 以前の予定日時を昇順で渡す（検査しない）。
   public func starts(due: [Date], now: Date) -> [Date] {
     guard let latest = due.last else { return [] }
     let delay = now.timeIntervalSince(latest)

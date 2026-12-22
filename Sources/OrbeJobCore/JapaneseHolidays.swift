@@ -35,7 +35,7 @@ enum JapaneseHolidays {
     }
   }
 
-  /// 春分・秋分の日付の予測。正式な日付は前年の官報で決まる。
+  /// 春分・秋分の日付の予測。正式な日付は前年の官報で決まる。天文計算と一致するのは 2099 年まで。
   private static func equinoxDay(_ year: Int, base: Double) -> Int {
     let elapsed = year - 1980
     return Int(base + 0.242194 * Double(elapsed)) - elapsed / 4
