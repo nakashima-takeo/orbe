@@ -103,7 +103,6 @@ extension HarnessLiveStateTests {
 
     XCTAssertEqual(harnessTab.agentState, "working", "接続中ハーネスタブは working を投影する")
     XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces)["working"], 1, "TopBar ロールアップへ計上される")
-    XCTAssertEqual(wc.worktreeAgents.agents[dir]?.state, .working, "Worktree 集約も接続中 working を反映する")
     let listed = try wc.controlListTabs(workspaceId: wc.current.id).get()
     let row = try XCTUnwrap(listed.first { $0["tabId"] as? Int == harnessTab.id })
     XCTAssertEqual(row["agentState"] as? String, "working", "list_tabs も接続中 working を返す")
@@ -116,7 +115,6 @@ extension HarnessLiveStateTests {
     gate.release()
     pumpMain(until: { harnessTab.agentState == nil }, "接続失敗後に投影が消去される")
     wc.flushChrome()
-    XCTAssertNil(wc.worktreeAgents.agents[dir], "接続失敗後は Worktree 集約からも消える")
     let clearEvt = try XCTUnwrap(
       (wire.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any],
       "接続失敗時は agent_state: clear が制御キューへ同期配送される（これが成り立たなくなれば "

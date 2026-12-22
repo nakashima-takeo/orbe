@@ -7,8 +7,7 @@ indirect enum ControlParamType: Equatable {
   case bool
   case string
   case strings
-  /// JSON オブジェクト。中身はそのオブジェクトを読む持ち主が自分の欄で照らす。
-  case object
+  /// JSON オブジェクトの配列。中身はそのオブジェクトを読む持ち主が自分の欄で照らす。
   case objects
   /// workspace の ID（`Workspace.id` の UUID の文字列。大文字小文字を問わない）。省略は動詞の既定の workspace を指すので、
   /// 型違いを省略と読むと別の workspace を触る。今の workspace に解くのは target の側（無ければ -32004）。
@@ -19,20 +18,23 @@ indirect enum ControlParamType: Equatable {
   case clearable(ControlParamType)
 }
 
+/// JSON の `null` に当たる「外す」を、値の指定と区別して運ぶ。
+enum ClearableValue<Value> {
+  case set(Value)
+  case clear
+}
+
 /// 動詞の引数の読み手。動詞の表の行（受ける鍵と型）から作り、行に無い鍵があれば作れない（`unknown <鍵>`）。値は読むときに
 /// 行の型で確かめ、違えば `invalid <鍵>`——どの動詞も型違いを省略と同じに読まない。ハンドラは引数をここからだけ読み、宛先の
 /// 解決と値の確かめより先に全部読む。行に無い鍵を読むのはプログラムの誤り（テストの中で落ちる）。
 struct ControlParams {
-  /// 要求の封筒が伝える呼び出し元のタブ（引数ではない）。
-  let callerTabId: Int?
   private let values: [String: Any]
   private let types: [String: ControlParamType]
-  /// 入れ子のオブジェクトの欄の場所の前置き（`condition.`・`links[0].`）。
+  /// 入れ子のオブジェクトの欄の場所の前置き（`chain[0].`）。
   private let prefix: String
 
   init(
-    _ values: [String: Any], accepting types: [String: ControlParamType], prefix: String = "",
-    callerTabId: Int? = nil
+    _ values: [String: Any], accepting types: [String: ControlParamType], prefix: String = ""
   ) throws(ControlError) {
     if let unknown = values.keys.sorted().first(where: { types[$0] == nil }) {
       throw ControlError(code: -32602, message: "unknown \(prefix)\(unknown)")
@@ -40,14 +42,12 @@ struct ControlParams {
     self.values = values
     self.types = types
     self.prefix = prefix
-    self.callerTabId = callerTabId
   }
 
   /// 要求の封筒が持つ鍵。
-  private static let envelopeKeys: Set = ["jsonrpc", "id", "method", "params", "caller"]
+  private static let envelopeKeys: Set = ["jsonrpc", "id", "method", "params"]
 
-  /// 要求の `params`（省いた要求は引数なし）と封筒の `caller`（`{tabId}`）から作る。封筒の知らない鍵も断る（書き損じた
-  /// `params` や `caller` を省略と読まない）。
+  /// 要求の `params`（省いた要求は引数なし）から作る。封筒の知らない鍵も断る（書き損じた `params` を省略と読まない）。
   init(request: [String: Any], accepting types: [String: ControlParamType]) throws(ControlError) {
     if let unknown = request.keys.sorted().first(where: { !Self.envelopeKeys.contains($0) }) {
       throw ControlError(code: -32602, message: "unknown \(unknown)")
@@ -58,15 +58,7 @@ struct ControlParams {
     case let object as [String: Any]: values = object
     default: throw ControlError(code: -32602, message: "invalid params")
     }
-    try self.init(values, accepting: types, callerTabId: try Self.caller(request["caller"]))
-  }
-
-  private static func caller(_ raw: Any?) throws(ControlError) -> Int? {
-    guard let raw else { return nil }
-    guard let object = raw as? [String: Any], object.count == 1,
-      let tabId = object["tabId"].flatMap(Self.asInt)
-    else { throw ControlError(code: -32602, message: "invalid caller") }
-    return tabId
+    try self.init(values, accepting: types)
   }
 
   func missing(_ key: String) -> ControlError {
@@ -99,9 +91,6 @@ struct ControlParams {
   func optionalString(_ key: String) throws(ControlError) -> String? {
     try read(key, .string) { $0 as? String }
   }
-  func clearableString(_ key: String) throws(ControlError) -> ClearableValue<String>? {
-    try clearable(key, .string) { $0 as? String }
-  }
 
   func strings(_ key: String) throws(ControlError) -> [String] {
     try required(key, optionalStrings(key))
@@ -110,18 +99,6 @@ struct ControlParams {
     try read(key, .strings) { $0 as? [String] }
   }
 
-  func object(_ key: String) throws(ControlError) -> [String: Any] {
-    try required(key, optionalObject(key))
-  }
-  func optionalObject(_ key: String) throws(ControlError) -> [String: Any]? {
-    try read(key, .object) { $0 as? [String: Any] }
-  }
-  func clearableObject(_ key: String) throws(ControlError) -> ClearableValue<[String: Any]>? {
-    try clearable(key, .object) { $0 as? [String: Any] }
-  }
-  func optionalObjects(_ key: String) throws(ControlError) -> [[String: Any]]? {
-    try read(key, .objects) { $0 as? [[String: Any]] }
-  }
   func clearableObjects(_ key: String) throws(ControlError) -> ClearableValue<[[String: Any]]>? {
     try clearable(key, .objects) { $0 as? [[String: Any]] }
   }
@@ -138,10 +115,6 @@ struct ControlParams {
   }
   func optionalWorkspaceId() throws(ControlError) -> UUID? {
     try read(Self.workspaceKey, .workspaceId, Self.asWorkspaceId)
-  }
-  /// `null` で「なし」にできる workspace の ID（タスクの付き先）。
-  func clearableWorkspaceId() throws(ControlError) -> ClearableValue<UUID>? {
-    try clearable(Self.workspaceKey, .workspaceId, Self.asWorkspaceId)
   }
 
   private func required<T>(_ key: String, _ value: T?) throws(ControlError) -> T {

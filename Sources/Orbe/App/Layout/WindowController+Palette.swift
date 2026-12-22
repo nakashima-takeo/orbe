@@ -41,11 +41,9 @@ extension WindowController {
 
   /// 起動時の初回フロー。preferredLanguage 未設定なら言語選択を Onboarding の前段に出し、確定後に
   /// 既存 Onboarding へ進む。言語ゲートは Onboarding ゲート（導入済みフラグ ＋ 同梱プラグイン有無）とは独立。
-  /// Home のフォルダは雛形の言語が要るので、言語選択の確定時に用意する（選択済みなら init が用意済み）。
   func showFirstRunFlow() {
     if AppStatePersistence.load()?.preferredLanguage == nil {
       showLanguageSelect { [weak self] in
-        self?.prepareHomeFolder()
         self?.agentLauncher.showOnboardingIfNeeded()
       }
     } else {
@@ -188,14 +186,12 @@ extension WindowController {
   }
 
   func dismissPalette() {
-    settleTaskPaletteEditing()
     model.overlay = .none
     model.languageSelect = nil
     model.workspacePalette = nil
     model.workspaceCreate = nil
     model.worktreePalette = nil
     model.worktreePaletteProvider = nil
-    model.taskPalette = nil
     model.settingsPalette = nil
     model.attentionPalette = nil
     model.closedAgentsPalette = nil

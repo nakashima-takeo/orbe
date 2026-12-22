@@ -133,7 +133,7 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
       stdin: nil,
       elapsedLimit: Self.elapsedLimit,
       idleLimit: Self.idleLimit,
-      stdout: .collect(.init(limit: Self.captureLimit, overflowStops: false)),
+      stdout: .init(limit: Self.captureLimit, overflowStops: false),
       stderr: .init(limit: Self.captureLimit, overflowStops: false, retention: .tail)
     )
     let box = ProcessBox(BackgroundProcess(spec))

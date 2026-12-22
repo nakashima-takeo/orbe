@@ -2,12 +2,11 @@ import XCTest
 
 @testable import Orbe
 
-/// workspace の ID（`Workspace.id`。制御の宛先で、タスク・自動化が workspace を指す値）を、workspaces.json から寛容に読むことを
-/// 固定する。
+/// workspace の ID（`Workspace.id`。制御の宛先）を、workspaces.json から寛容に読むことを固定する。
 ///
 /// 壊れると何が起きるか: 後から足したこの項目が無い・読めないだけでファイル全体を落とすと、更新直後の
 /// 初回起動で全 workspace 構成が退避され既定構成になる。ID を振り損ねて workspace 同士で重なると、
-/// 片方に付けたタスクがもう片方にも付いて見え、制御からは片方にしか届かない。往復で値が保たれることは、`WorkspacesFile` の等値で
+/// 制御からは片方にしか届かない。往復で値が保たれることは、`WorkspacesFile` の等値で
 /// 見る既存の往復テスト（`WindowControllerRestoreTests` ほか）が持つ。
 final class WorkspacePersistentIdTests: OrbeTestCase {
   private func write(_ workspaces: [String], top extra: String = "") throws {

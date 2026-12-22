@@ -7,7 +7,7 @@ import XCTest
 
 /// `orbe-mcp --relay` の CLI 境界（既存経路非評価・終了コード・`stdout` `EPIPE`・上流エラー伝播）を守る。
 extension HarnessMCPServerTests {
-  /// `--relay` は `ORBE_RUN_TOKEN`/`ORBE_TAB`/無効 `ORBE_STATE_DIR` や detached 状態に影響されず中継し、
+  /// `--relay` は `ORBE_TAB`/無効 `ORBE_STATE_DIR` や detached 状態に影響されず中継し、
   /// 引数不正は終了コード `2`、パス長超過・接続失敗は終了コード `1` を返す。
   func testRelayBypassesControlEnvAndReportsArgumentAndConnectExitCodes() throws {
     let server = try HarnessMCPServer(
@@ -20,8 +20,6 @@ extension HarnessMCPServerTests {
     let pollEnv = [
       "PATH": "/usr/bin:/bin",
       "ORBE_STATE_DIR": TestScratch.caseDir.appendingPathComponent("no-such-state").path,
-      "ORBE_RUN_TOKEN": "should-be-ignored",
-      "ORBE_RUN_TOOLS": "list_tabs",
       "ORBE_TAB": "999999",
     ]
     let ping = #"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"# + "\n"

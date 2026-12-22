@@ -266,7 +266,7 @@ final class HarnessHookRunner {
           stdin: launch.stdin,
           elapsedLimit: timeout,
           idleLimit: nil,
-          stdout: .collect(.init(limit: limits.maxStdoutBytes, overflowStops: true)),
+          stdout: .init(limit: limits.maxStdoutBytes, overflowStops: true),
           stderr: .init(limit: limits.maxStderrBytes, overflowStops: false, retention: .tail))))
     let id = UUID()
     let completionTask = Task { [weak self] in

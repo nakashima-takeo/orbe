@@ -53,13 +53,9 @@ extension HarnessProcess {
     let stderrFD: Int32
   }
 
-  private static let extraStrippedEnvKeys = ["ORBE_RUN_TOKEN", "ORBE_RUN_TOOLS"]
-
   static func sanitizedEnvironment(from base: [String: String]?) -> [String: String] {
     var env = base ?? ProcessInfo.processInfo.environment
-    for key in OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
-      + extraStrippedEnvKeys
-    {
+    for key in OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers {
       env.removeValue(forKey: key)
     }
     return env

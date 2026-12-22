@@ -1,7 +1,7 @@
 import Foundation
 
-/// 人が積み上げた内容を持つ state の原本（workspaces.json・tasks.json・automations.json と、DB を入れたフォルダ）の、
-/// 「在るのに使えなかった原本」を守る規律。退避 → 最新 1 件だけ残す → 退避できなければその場所へ書かない、を 1 か所で持つ。
+/// 人が積み上げた内容を持つ state の原本（workspaces.json と、DB を入れたフォルダ）が
+/// 「在るのに使えなかった」ときに、その原本を守る規律。退避 → 最新 1 件だけ残す → 退避できなければその場所へ書かない、を 1 か所で持つ。
 ///
 /// 読み手は使えなかった原本を見つけたら `quarantine(_:)` を呼び、書き手は `permitsWrite(to:)` を通す。
 /// 直後の既定起動が打つ `.atomic` write は原本を完全に潰すので、退避しないと復元手段が消える。
@@ -31,7 +31,7 @@ struct StateFileQuarantine {
     let dir = url.deletingLastPathComponent()
     let prefix = url.deletingPathExtension().lastPathComponent + "-broken-"
     let suffix = url.pathExtension.isEmpty ? "" : "." + url.pathExtension
-    // 同じ名前の拡張子違い（`automations-broken-<日時>.json` と `automations-broken-<日時>`）を互いに消さないよう、形の完全一致で選ぶ。
+    // 同じ名前の拡張子違い（`<名前>-broken-<日時>.json` と `<名前>-broken-<日時>`）を互いに消さないよう、形の完全一致で選ぶ。
     let staleName =
       "^" + NSRegularExpression.escapedPattern(for: prefix) + #"\d{8}-\d{6}"#
       + NSRegularExpression.escapedPattern(for: suffix) + "$"

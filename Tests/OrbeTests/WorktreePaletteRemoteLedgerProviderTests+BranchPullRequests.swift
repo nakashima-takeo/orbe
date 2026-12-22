@@ -6,7 +6,7 @@ import XCTest
 /// ブランチの PR を引く段（`GitHubBranchPullRequestLookup`）。ブランチごとに GitHub 上の同一性と、
 /// PR の一覧（head がその同一性と等しいものだけ）または引けない理由を答え、リポジトリの台帳も返す。
 ///
-/// 壊れると何が起きるか: 他人の fork の同名ブランチに立った PR がタスクに付く。引けない理由を取り違える
+/// 壊れると何が起きるか: 他人の fork の同名ブランチに立った PR がブランチに付く。引けない理由を取り違える
 /// （GitHub でないリポジトリを「確かめられない」と答える・gh の失敗を「PR が無い」と答える）。
 extension WorktreePaletteRemoteLedgerProviderTests {
   private func lookup(_ branches: Set<String>, cache: GitHubCache = GitHubCache()) throws

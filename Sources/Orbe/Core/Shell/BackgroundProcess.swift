@@ -29,7 +29,6 @@ final class BackgroundProcess {
 
   private var stdoutCaptured = Captured()
   private var stderrCaptured = Captured()
-  private var lines: LineSplitter?
   private var stdoutEOF = false
   private var stderrEOF = false
 
@@ -43,7 +42,6 @@ final class BackgroundProcess {
     self.clock = clock
     startedAt = clock.now()
     lastActivity = startedAt
-    if case .lines(let maxLength, _) = spec.stdout { lines = LineSplitter(maxLength: maxLength) }
   }
 
   /// 実行して終わりまで待つ。呼び出し元スレッドを塞ぐので、裏のスレッドから呼ぶ。1 インスタンスにつき 1 回だけ。
@@ -61,9 +59,7 @@ final class BackgroundProcess {
     }
     if started { done.wait() }
     return queue.sync {
-      Outcome(
-        ending: ending ?? .stopped, stdout: stdoutCaptured, stderr: stderrCaptured,
-        droppedLines: lines?.dropped ?? 0)
+      Outcome(ending: ending ?? .stopped, stdout: stdoutCaptured, stderr: stderrCaptured)
     }
   }
 
@@ -249,31 +245,16 @@ final class BackgroundProcess {
   // MARK: - 出力
 
   private func receive(_ data: Data, isStdout: Bool) {
-    guard isStdout else {
+    if isStdout {
+      capture(data, into: &stdoutCaptured, spec.stdout)
+    } else {
       capture(data, into: &stderrCaptured, spec.stderr)
-      return
     }
-    switch spec.stdout {
-    case .collect(let rule): capture(data, into: &stdoutCaptured, rule)
-    case .lines: deliverLines { $0.feed(data, onLine: $1) }
-    }
-  }
-
-  /// 行を受け手へ渡し、受け手が終わり方を返したらそれで打ち切る。
-  private func deliverLines(_ body: (inout LineSplitter, (Data) -> Bool) -> Bool) {
-    guard case .lines(_, let onLine) = spec.stdout, lines != nil else { return }
-    var cut: Ending?
-    let proceeds = body(&lines!) { line in
-      cut = onLine(line)
-      return cut == nil
-    }
-    if !proceeds, let cut { terminate(cut) }
   }
 
   private func noteEOF(isStdout: Bool) {
     if isStdout {
       stdoutEOF = true
-      deliverLines { $0.finish(onLine: $1) }
     } else {
       stderrEOF = true
     }

@@ -20,7 +20,7 @@ final class BackgroundProcessTests: OrbeTestCase {
   static let idleLimit: TimeInterval = 10
   func spec(
     _ script: String, elapsed: TimeInterval = elapsedLimit, idle: TimeInterval? = 30,
-    stdout: BackgroundProcess.Stdout = .collect(.init(limit: 1 << 20, overflowStops: true)),
+    stdout: BackgroundProcess.Capture = .init(limit: 1 << 20, overflowStops: true),
     stderr: BackgroundProcess.Capture = .init(limit: 1 << 20, overflowStops: true),
     stdin: Data? = nil
   ) -> BackgroundProcess.Spec {
@@ -176,7 +176,7 @@ final class BackgroundProcessTests: OrbeTestCase {
     let result = try run(
       spec(
         "head -c 100000 /dev/zero; sleep 30",
-        stdout: .collect(.init(limit: 1000, overflowStops: true))))
+        stdout: .init(limit: 1000, overflowStops: true)))
 
     XCTAssertEqual(result.outcome.ending, .limited(.output))
     XCTAssertEqual(result.outcome.stdout.data.count, 1000)
@@ -193,40 +193,6 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertEqual(result.outcome.stderr.data.count, 100)
     XCTAssertTrue(result.outcome.stderr.truncated)
     XCTAssertEqual(text(result.outcome.stdout), "done\n")
-  }
-
-  // MARK: - 行
-
-  func testLinesAreDeliveredOneByOneAndOversizedLinesAreDropped() throws {
-    let lines = LinesRecorder()
-    let result = try run(
-      spec(
-        #"printf 'a\nbb\n'; head -c 100 /dev/zero | tr '\0' x; printf '\nc'"#,
-        stdout: .lines(maxLength: 10, onLine: lines.receive)))
-
-    XCTAssertEqual(result.outcome.ending, .exited(0))
-    XCTAssertEqual(lines.received, ["a", "bb", "c"], "改行で終わらない最後の行も渡す")
-    XCTAssertEqual(result.outcome.droppedLines, 1)
-    XCTAssertTrue(result.outcome.stdout.data.isEmpty, "行で受ける出力は貯めない")
-  }
-
-  func testRefusedLineStopsWithOutputLimit() throws {
-    let lines = LinesRecorder(refusing: "stop")
-    let result = try run(
-      spec("echo ok; echo stop; sleep 30", stdout: .lines(maxLength: 100, onLine: lines.receive)))
-
-    XCTAssertEqual(result.outcome.ending, .limited(.output))
-    XCTAssertLessThan(result.elapsed, 5)
-  }
-
-  /// 読み手が続ける意味を失った行では、出力の上限ではなく「止めた」で終わる。
-  func testLineThatStopsTheRunEndsAsStopped() throws {
-    let lines = LinesRecorder(refusing: "stop", with: .stopped)
-    let result = try run(
-      spec("echo ok; echo stop; sleep 30", stdout: .lines(maxLength: 100, onLine: lines.receive)))
-
-    XCTAssertEqual(result.outcome.ending, .stopped)
-    XCTAssertLessThan(result.elapsed, 5)
   }
 
   // MARK: - 停止と片付け
@@ -354,26 +320,5 @@ final class BackgroundProcessTests: OrbeTestCase {
     XCTAssertEqual(try outcome(of: pending).ending, .exited(0))
     XCTAssertTrue(
       try isAlive(pidIn: pidFile), "前提: 逃げた孫が pipe を握っていて EOF は来ていない（猶予で返った）")
-  }
-}
-
-/// 行の受け手。裏の直列キューで呼ばれる。
-private final class LinesRecorder: @unchecked Sendable {
-  private let lock = NSLock()
-  private var lines: [String] = []
-  private let refusing: String?
-  private let cut: BackgroundProcess.Ending
-
-  init(refusing: String? = nil, with cut: BackgroundProcess.Ending = .limited(.output)) {
-    self.refusing = refusing
-    self.cut = cut
-  }
-
-  var received: [String] { lock.withLock { lines } }
-
-  func receive(_ line: Data) -> BackgroundProcess.Ending? {
-    let text = String(bytes: line, encoding: .utf8) ?? ""
-    lock.withLock { lines.append(text) }
-    return text == refusing ? cut : nil
   }
 }

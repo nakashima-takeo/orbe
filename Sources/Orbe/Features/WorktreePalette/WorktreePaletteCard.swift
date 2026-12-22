@@ -181,7 +181,7 @@ struct WorktreePaletteCard: View {
         focused: focus == .field, font: Font.theme.title, color: Color.theme.textMuted
       )
       // 実行＝onSubmit（IME 変換確定の Enter では発火しない＝誤爆しない）。行タップと同じ決定 funnel。
-      // 押し続けた ↵ のリピートでは確定しない（タスク画面で ⌘↵ を押し始めて worktree パレットに替わっても、押し続けたリピートで行を開かない）。
+      // 押し続けた ↵ のリピートでは確定しない（他の画面で押し始めた ↵ を押し続けたままこのパレットに替わっても、行を開かない）。
       .onSubmitIgnoringKeyRepeat { model.submit() }
       .onKeyPress { WorktreePaletteFieldKeys.handle(KeyInput($0), model: model) }
       .background(WorktreePaletteFieldCaretOnReturn(focus: focus))

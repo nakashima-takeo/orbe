@@ -1,12 +1,12 @@
 import Foundation
 
-/// GitHub タブの問い合わせと書き込み（既定のリポジトリ・open 一覧・レビュー依頼・自分の追加）。
+/// open な Issue・PR の一覧の問い合わせ（既定のリポジトリ・open 一覧・レビュー依頼）。
 extension GitHubCLI {
   /// `root` で gh が既定とするリポジトリ（set-default → upstream → github → origin の順に gh が選ぶ）の
   /// 正式名。gh の有無と認証を先に確かめて理由を分け、`gh repo view` が失敗した・読めないときは
   /// 「見つからない」（オフラインと区別しない）。github.com 以外のホスト（GitHub Enterprise）のリポジトリも
-  /// 「見つからない」——以後の問い合わせと書き込みは github.com を名指しするので、同じ owner/name の別の
-  /// リポジトリを読み書きしないため。メインで返る。
+  /// 「見つからない」——以後の問い合わせは github.com を名指しするので、同じ owner/name の別の
+  /// リポジトリを読まないため。メインスレッドで返る。
   func defaultRepository(
     root: String,
     completion: @escaping (Result<GitHubRepoName, GitHubRepositoryUnavailable>) -> Void
@@ -150,45 +150,6 @@ extension GitHubCLI {
     ]
   }
 
-  /// 自分（`login`）を項目の担当者かレビュアーに足し、応答の担当者・個人宛のレビュー依頼の login を返す
-  /// （nil = 失敗）。成否は呼び出し側が、返った列に自分が入っているかで決める——GitHub は push 権限の
-  /// 無い担当者を黙って捨てて成功を返す。メインで返る。
-  func addSelf(
-    as role: GitHubSelfRole, to item: GitHubItemID, login: String,
-    completion: @escaping ([String]?) -> Void
-  ) {
-    queue.async {
-      let result: [String]? = self.resolveGh().flatMap { gh in
-        let args = Self.addSelfArguments(as: role, to: item, login: login)
-        switch role {
-        case .assignee:
-          let response: AssigneesResponse? = self.fetchSync(
-            gh, args, cwd: NSHomeDirectory(), call: .write)
-          return response?.assignees.map(\.login)
-        case .reviewer:
-          let response: ReviewersResponse? = self.fetchSync(
-            gh, args, cwd: NSHomeDirectory(), call: .write)
-          return response?.requestedReviewers.map(\.login)
-        }
-      }
-      DispatchQueue.main.async { completion(result) }
-    }
-  }
-
-  /// 書き込みの引数（REST）。担当者は Issue も PR も同じ issues の口。`gh issue edit` / `gh pr edit` を
-  /// 使わないのは、`--add-reviewer` が `@me` を受けず、権限の無い担当者の黙った無視が終了コードに出ないため。
-  static func addSelfArguments(as role: GitHubSelfRole, to item: GitHubItemID, login: String)
-    -> [String]
-  {
-    let path =
-      switch role {
-      case .assignee: "repos/\(item.repo.value)/issues/\(item.number)/assignees"
-      case .reviewer: "repos/\(item.repo.value)/pulls/\(item.number)/requested_reviewers"
-      }
-    let field = role == .assignee ? "assignees[]" : "reviewers[]"
-    return ["api", "--hostname", "github.com", "-X", "POST", path, "-f", "\(field)=\(login)"]
-  }
-
   /// ページの列を回す。次のページがあり、件数が上限未満の間だけ続け、最後のページは残り件数だけ頼む。
   /// `page` と `finished` はメインへ届いた順に載せる（メインキューへの async は順序を保つ）。
   private func fetchPages<T: Decodable>(
@@ -250,18 +211,7 @@ private struct UserLogin: Decodable {
   let login: String
 }
 
-/// 担当者を足した応答（Issue）。
-private struct AssigneesResponse: Decodable {
-  let assignees: [UserLogin]
-}
-
-/// レビュアーを足した応答（PR）。
-private struct ReviewersResponse: Decodable {
-  enum CodingKeys: String, CodingKey { case requestedReviewers = "requested_reviewers" }
-  let requestedReviewers: [UserLogin]
-}
-
-/// GitHub タブのリポジトリ（worktree パレットと同じ基点で gh が既定とするもの）を決められない理由。
+/// 一覧を取るリポジトリ（gh が既定とするもの）を決められない理由。
 enum GitHubRepositoryUnavailable: Error, Equatable {
   case ghMissing, ghUnauthed
   /// gh が既定のリポジトリを返さなかった（GitHub のリポジトリが無い・オフライン）。
@@ -272,9 +222,4 @@ enum GitHubRepositoryUnavailable: Error, Equatable {
 struct GitHubReviewRequests: Equatable {
   let login: String
   let numbers: Set<Int>
-}
-
-/// 項目に自分を足すときの役割。
-enum GitHubSelfRole: Equatable {
-  case assignee, reviewer
 }

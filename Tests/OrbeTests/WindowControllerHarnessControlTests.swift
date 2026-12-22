@@ -5,11 +5,11 @@ import XCTest
 @testable import Orbe
 
 /// `WindowController` におけるハーネスタブ向け制御 API 契約（`list_tabs` の `kind`/`reportedTitle`・
-/// `list_workspaces`・`activate_workspace`・`focus_tab`・単独連 `open_file`/`open_diff`・`caller` 部分適用・
+/// `list_workspaces`・`activate_workspace`・`focus_tab`・単独連 `open_file`/`open_diff`・
 /// 確認なし `close_tab`/`remove_workspace` および終了確定後 `-32000` 拒否）を守る。
 ///
 /// 壊れると何が起きるか。外部クライアントがタブ種別を判別できず端末専用動詞を試し撃ちする。
-/// ハーネス起点タスクが端末会話再開へ誤結線される。終了確定後の制御 API 要求で二重閉鎖が起きる。
+/// 終了確定後の制御 API 要求で二重閉鎖が起きる。
 @MainActor
 final class WindowControllerHarnessControlTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
@@ -163,45 +163,6 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     XCTAssertEqual(
       tab.group.view.editor.diff?.id,
       EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree))
-  }
-
-  /// `caller: {tabId}` がハーネスタブのとき、共通属性（既定 WS / `directory`）のみ採用し端末属性は付与しない。
-  func testCallerHarnessTabAppliesOnlyCommonAttributesToTaskAndWaitCondition() throws {
-    let subDir = TestScratch.caseDir.appendingPathComponent("caller-sub", isDirectory: true)
-    try FileManager.default.createDirectory(at: subDir, withIntermediateDirectories: true)
-    let wc = try restore(
-      0,
-      [
-        WorkspaceState(name: "front", rootPath: TestScratch.caseDir.path, activeTab: 0, tabs: []),
-        WorkspaceState(
-          name: "target", rootPath: subDir.path, activeTab: 0,
-          tabs: [.harness(cwd: subDir.path, conversationId: UUID())]),
-      ])
-    defer { wc.finalizeHarnessForTermination() }
-
-    let targetWs = wc.workspaces[1]
-    let harnessTab = targetWs.tabs[0]
-    var draft = TaskDraft(title: "確認タスク")
-    draft.waitingReason = "待ち"
-    let added =
-      try wc.controlAddTask(draft, workspaceId: nil, callerTabId: harnessTab.id).get()
-      as? [String: Any]
-    let task = try XCTUnwrap(added?["task"] as? [String: Any])
-    let taskId = try XCTUnwrap(task["taskId"] as? Int)
-    XCTAssertEqual(task["workspaceId"] as? String, targetWs.id.uuidString, "既定 WS を採用")
-    XCTAssertNil(task["createdBy"], "createdBy を付与しない")
-
-    let req = WaitConditionRequest(
-      description: "完了待ち", command: "exit 1", everyMinutes: 10,
-      deadline: Date().addingTimeInterval(3600))
-    let updated =
-      try wc.controlSetWaitCondition(
-        taskId: taskId, .set(req), callerTabId: harnessTab.id
-      ).get() as? [String: Any]
-    let wait = try XCTUnwrap((updated?["task"] as? [String: Any])?["waiting"] as? [String: Any])
-    let cond = try XCTUnwrap(wait["condition"] as? [String: Any])
-    XCTAssertEqual(cond["directory"] as? String, subDir.path, "caller.cwd を採用")
-    XCTAssertNil(cond["agent"], "conversation を付与しない")
   }
 
   private func attachPermissionBusyHub(

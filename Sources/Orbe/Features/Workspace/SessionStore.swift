@@ -39,14 +39,13 @@ struct TabRef {
 /// タブ配列の不変条件「同じ `groupKey` のタブは配列上で必ず隣接する」の唯一の保証者。変異点
 /// （挿入・cd 再判定・並び替え・セグメント移動・load の正規化）がすべてこれを守り、
 /// 「セグメント」はドメイン型ではなく `segments(of:)` が配列から導く連。
-/// 選択（`Workspace.selection`）の不変条件と、ボードのウィジェットの並び（`Workspace.boardWidgets`）の「1 種類 1 つ」の
-/// 唯一の保証者でもある。
+/// 選択（`Workspace.selection`）の不変条件の唯一の保証者でもある。
 /// Foundation のみに依存する（同モジュール型 `Workspace`/`WorkspaceTab` の名前参照は
 /// フレームワーク import を要さない）。
 final class SessionStore {
   private(set) var workspaces: [Workspace]
   private(set) var activeWorkspace: Int
-  /// Home（Orbe 自身の窓口になる、消せない workspace）の `Workspace.id`。一覧の側が 1 つだけを指す。
+  /// Home（リポジトリに依らない、消せない workspace）の `Workspace.id`。一覧の側が 1 つだけを指す。
   /// 指す先が一覧に無ければ Home は無い。それ以外の workspace を「通常の workspace」と呼ぶ。
   private(set) var homeWorkspaceId: UUID?
   var current: Workspace { workspaces[activeWorkspace] }
@@ -65,19 +64,13 @@ final class SessionStore {
     self.homeWorkspaceId = homeWorkspaceId
     for ws in workspaces {
       ws.tabs = Self.grouped(ws.tabs)
-      ws.boardWidgets = ws.boardWidgets.map(Self.distinct)
       settle(ws)
     }
   }
 
-  // MARK: - ボードと選択の不変条件
+  // MARK: - 選択の不変条件
 
-  /// ボードを持つか。今は Home だけが持つ。
-  func hasBoard(_ workspace: Workspace) -> Bool {
-    homeWorkspaceId != nil && workspace.id == homeWorkspaceId
-  }
-
-  /// 選択が不変条件を満たしていなければ、休む先（ボード → 先頭のタブ → 空）へ寄せる。
+  /// 選択が不変条件を満たしていなければ、既定の選択（先頭のタブ → 空）へ寄せる。
   private func settle(_ ws: Workspace) {
     if isValid(ws.selection, in: ws) { return }
     ws.selection = restingSelection(of: ws)
@@ -86,20 +79,18 @@ final class SessionStore {
   private func isValid(_ selection: Workspace.Selection, in ws: Workspace) -> Bool {
     switch selection {
     case .tab(let tab): return ws.tabs.contains { $0 === tab }
-    case .board: return hasBoard(ws)
-    case .empty: return ws.tabs.isEmpty && !hasBoard(ws)
+    case .empty: return ws.tabs.isEmpty
     }
   }
 
   private func restingSelection(of ws: Workspace) -> Workspace.Selection {
-    if hasBoard(ws) { return .board }
-    return ws.tabs.first.map { .tab($0) } ?? .empty
+    ws.tabs.first.map { .tab($0) } ?? .empty
   }
 
   // MARK: - Home
 
   /// 「Home がちょうど 1 つあり、root が `rootPath`」へそろえる（起動時に復元の後で 1 回）。
-  /// 指している workspace があれば root を上書きし、無ければ「Home」を末尾に足して指す（選択はボード）。前面の
+  /// 指している workspace があれば root を上書きし、無ければ「Home」を末尾に足して指す。前面の
   /// workspace は動かさず、タブも作らない。root は毎起動導く値なので、保存されていた root は使わない。
   func ensureHome(rootPath: String) {
     if let i = homeIndex {
@@ -109,7 +100,6 @@ final class SessionStore {
     let ws = Workspace(name: "Home", rootPath: rootPath)
     workspaces.append(ws)
     homeWorkspaceId = ws.id
-    settle(ws)
   }
 
   /// Home の位置。無ければ nil。
@@ -143,7 +133,7 @@ final class SessionStore {
 
   // MARK: - 純ドメイン読み
 
-  /// 指定 workspace の選んでいるタブの実効 cwd（`WorkspaceTab.cwd`）。ボード・空は nil。
+  /// 指定 workspace の選んでいるタブの実効 cwd（`WorkspaceTab.cwd`）。空は nil。
   /// workspace index の妥当性は呼び出し側が保証する。
   private func tabCwd(inWorkspaceAt i: Int) -> String? {
     workspaces[i].selectedTab?.cwd
@@ -173,9 +163,9 @@ final class SessionStore {
     Set(allTabs().compactMap { $0.tab.terminalBody?.agentSlot.session?.sessionId })
   }
 
-  /// 指定 workspace で作業を始める基点——選んでいるタブの実効 cwd、選んでいるタブが無い（ボード・空）ならその workspace の
-  /// rootPath。新しいタブの初期 cwd（`openTab`・`openHarnessTab`・`launchHarnessTab`）、worktree パレット・タスク画面が
-  /// リポジトリを探す場所、⌘⇧E の開く場所が読む。上段の現在地（見せているものに追従し、ボードでは出ない）とは別の値。
+  /// 指定 workspace で作業を始める基点——選んでいるタブの実効 cwd、選んでいるタブが無い（空）ならその workspace の
+  /// rootPath。新しいタブの初期 cwd（`openTab`・`openHarnessTab`・`launchHarnessTab`）、worktree パレットが
+  /// リポジトリを探す場所、⌘⇧E で開く場所は、この値を使う。上段の現在地（見せているものに追従する）とは別の値。
   /// nil を surface へ渡すと ghostty がホームへ解決してしまうため、ここで必ず確定させる。
   /// workspace index の妥当性は呼び出し側が保証する。
   func baseDirectory(inWorkspaceAt i: Int) -> String {
@@ -204,7 +194,7 @@ final class SessionStore {
   }
 
   /// `index` の workspace をアクティブにし、その選択を記録する。範囲外の index と、不変条件に反する選択は拒み（false）、
-  /// アクティブな workspace も替えない。タブかボードを前面に出すのは workspace の利用なので MRU を進める。空は何も前面に
+  /// アクティブな workspace も替えない。タブを前面に出すのは workspace の利用なので MRU を進める。空は何も前面に
   /// 出さないので進めない（空の workspace への切替は、切替そのものを利用として呼び出し側が記録する）。
   /// ビュー除去/mount/focus/chrome は呼び出し側（WindowController.select）が担う。
   @discardableResult func recordSelection(
@@ -219,7 +209,7 @@ final class SessionStore {
     return true
   }
 
-  /// 次の選択。「ボード（持つなら先頭）＋タブ列」を環として 1 つ進める。空なら nil。
+  /// 次の選択。タブ列を環として 1 つ進める。空なら nil。
   func nextSelection() -> Workspace.Selection? { cycledSelection(by: 1) }
 
   /// 前の選択（`nextSelection` の逆回り）。
@@ -227,7 +217,7 @@ final class SessionStore {
 
   private func cycledSelection(by step: Int) -> Workspace.Selection? {
     let ws = current
-    let ring = (hasBoard(ws) ? [Workspace.Selection.board] : []) + ws.tabs.map { .tab($0) }
+    let ring = ws.tabs.map { Workspace.Selection.tab($0) }
     guard let i = ring.firstIndex(of: ws.selection) else { return nil }
     return ring[(i + step + ring.count) % ring.count]
   }
@@ -294,8 +284,8 @@ final class SessionStore {
   }
 
   /// タブを配列から外して分岐を返す。選択は閉じたタブを選んでいたときだけ動く——右隣（末尾なら左隣）へ、
-  /// ただし 2 枚以上の連の右端だったときは同じ連の左隣へ（フォーカスは連の中に留める）。タブが 0 になれば、ボードを
-  /// 持つならボード、持たなければ空（workspace は退避せずその場に残す）。
+  /// ただし 2 枚以上の連の右端だったときは同じ連の左隣へ（フォーカスは連の中に留める）。タブが 0 になれば
+  /// 空（workspace は退避せずその場に残す）。
   /// 配列から外す前に同一性の終わりをタブへ告げる（`detach`）。
   func removeTab(_ tab: WorkspaceTab, origin: TabCloseOrigin) -> CloseTabOutcome {
     guard

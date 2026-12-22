@@ -8,7 +8,7 @@ import XCTest
 /// v4 → v5 の無損失移行および寛容デコード共有を守る。
 ///
 /// 壊れると何が起きるか。破損・手編集のハーネスタブが端末タブへ無言誤変換される。
-/// 既存 v4 構成のワークスペース設定・エディター状態・ボード構成がアップグレードで失われる。
+/// 既存 v4 構成のワークスペース設定・エディター状態がアップグレードで失われる。
 extension WorkspacePersistenceTests {
   private func quarantineFiles() throws -> [URL] {
     let dir = try workspacesFile().deletingLastPathComponent()
@@ -108,8 +108,7 @@ extension WorkspacePersistenceTests {
   func testV4MigratesAllFieldsLosslesslyAndPreservesLenientDecoding() throws {
     let wsId = UUID(uuidString: "11111111-1111-4111-8111-111111111111")!
     let homeId = UUID(uuidString: "22222222-2222-4222-8222-222222222222")!
-    let widget = try XCTUnwrap(BoardWidget.allCases.first)
-    let json = makeV4MigrationJSON(wsId: wsId, homeId: homeId, widgetKind: widget.rawValue)
+    let json = makeV4MigrationJSON(wsId: wsId, homeId: homeId)
 
     let loaded = try XCTUnwrap(try loadRawJSON(json))
     XCTAssertEqual(loaded.version, WorkspacePersistence.version)
@@ -119,11 +118,9 @@ extension WorkspacePersistenceTests {
 
     let full = loaded.workspaces[0]
     XCTAssertEqual(full.id, wsId)
-    XCTAssertTrue(full.boardSelected)
     XCTAssertEqual(full.lastUsedAt, Date(timeIntervalSinceReferenceDate: 1000))
     XCTAssertEqual(full.lastWorktreeBase, "main")
     XCTAssertEqual(full.settingsOverride?[SettingKeys.fontSize], 15)
-    XCTAssertEqual(full.boardWidgets, [widget])
     XCTAssertEqual(full.groups.count, 1)
     XCTAssertEqual(full.groups[0].editor.search.pattern, "needle")
     XCTAssertEqual(
@@ -135,10 +132,8 @@ extension WorkspacePersistenceTests {
       ])
 
     let lenient = loaded.workspaces[1]
-    XCTAssertFalse(lenient.boardSelected)
     XCTAssertNil(lenient.lastWorktreeBase)
     XCTAssertNil(lenient.settingsOverride)
-    XCTAssertEqual(lenient.boardWidgets, [widget])
     XCTAssertEqual(lenient.groups.map(\.root), ["/ok"])
     XCTAssertEqual(lenient.tabs, [.terminal(cwd: "/other")])
 
@@ -146,7 +141,7 @@ extension WorkspacePersistenceTests {
     XCTAssertEqual(WorkspacePersistence.load(), loaded, "移行後の再保存・再読込も一致する")
   }
 
-  private func makeV4MigrationJSON(wsId: UUID, homeId: UUID, widgetKind: String) -> String {
+  private func makeV4MigrationJSON(wsId: UUID, homeId: UUID) -> String {
     """
     {
       "version": 4,
@@ -155,10 +150,9 @@ extension WorkspacePersistenceTests {
       "homeWorkspaceId": "\(homeId.uuidString)",
       "workspaces": [
         {
-          "name": "full", "rootPath": "/repo", "activeTab": 0, "boardSelected": true,
+          "name": "full", "rootPath": "/repo", "activeTab": 0,
           "persistentId": "\(wsId.uuidString)", "lastUsedAt": 1000, "lastWorktreeBase": "main",
           "settingsOverride": {"font-size": 15, "unknown-key": true},
-          "boardWidgets": [{"kind": "\(widgetKind)"}],
           "groups": [{
             "root": "/repo",
             "editor": {
@@ -174,9 +168,8 @@ extension WorkspacePersistenceTests {
           }]
         },
         {
-          "name": "lenient", "rootPath": "/other", "activeTab": 0, "boardSelected": "bad",
+          "name": "lenient", "rootPath": "/other", "activeTab": 0,
           "persistentId": "not-uuid", "lastWorktreeBase": 123, "settingsOverride": "bad",
-          "boardWidgets": [{"kind": "unknown-widget"}, {"kind": "\(widgetKind)"}],
           "groups": [{"root": "/broken", "editor": {}}, {"root": "/ok", "editor": {"screen": "changes"}}],
           "tabs": [{"cwd": "/other"}]
         }

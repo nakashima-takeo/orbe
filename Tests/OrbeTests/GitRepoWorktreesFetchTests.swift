@@ -7,8 +7,8 @@ import XCTest
 /// remote のブランチ 1 本を指定した fetch。最後のものは origin 以外の remote に使う）は、remote 追跡 ref を
 /// 取り込み、FETCH_HEAD を書かない（実 git）。
 ///
-/// 壊れると、端末で `git fetch <remote> <ref>` の後に FETCH_HEAD を使う手順（checkout・cherry-pick・reset）が、worktree パレットや
-/// `start_task` を挟んだだけで別のコミットへ黙って向かう。
+/// 壊れると、端末で `git fetch <remote> <ref>` の後に FETCH_HEAD を使う手順（checkout・cherry-pick・reset）が、worktree パレットを
+/// 挟んだだけで別のコミットへ黙って向かう。
 final class GitRepoWorktreesFetchTests: OrbeTestCase {
   func testPaletteFetchesLeaveFetchHeadAlone() throws {
     let repo = try TempGitRepo()

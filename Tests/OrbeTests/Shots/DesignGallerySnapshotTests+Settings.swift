@@ -33,11 +33,11 @@ extension DesignGallerySnapshotTests {
       name: "palette_settings_root_agent_cmd.png", dir: dir)
 
     // 設定行の下端（この後に言語行が続く）。一覧は上限 320 で内部スクロールに入るため、音量からの
-    // 末尾の行は選択をそこへ置かないと画に出ない。stepper の行（音量・表示時間・自動化の保持）が
+    // 末尾の行は選択をそこへ置かないと画に出ない。stepper の行（音量・表示時間）が
     // 同じ「ラベル␣␣値＋単位」で並ぶか、最長になる WS 上書き注記つきの行が 500 幅に収まるかを見る。
     let settingsTail = settingsPaletteModel(overrideNotificationDuration: 180)
     settingsTail.render.selected =
-      settingsTail.rootRowIndex(for: .automationEventRetentionDays) ?? 0
+      settingsTail.rootRowIndex(for: .scmAutoFetch) ?? 0
     try writePNG(
       paletteSnapshot(settingsTail.render, canvas: rootStage), size: rootStage,
       name: "palette_settings_root_tail.png", dir: dir)
@@ -50,17 +50,6 @@ extension DesignGallerySnapshotTests {
       name: "palette_settings_theme.png", dir: dir)
 
     try renderNotificationSoundSnapshots(dir: dir, cardSize: cardSize)
-
-    // 自動化の保持の 3 行（回数・日数・追記の日数）。一覧は上限 320 で内部スクロールに入るので、選択を 3 行目（追記の日数）に
-    // 置いて 3 行を画に出し、単位の付いた値を両言語で見る。
-    for language in [Language.ja, .en] {
-      let automation = settingsPaletteModel(language: language)
-      automation.render.selected =
-        automation.rootRowIndex(for: .automationEventRetentionDays) ?? 0
-      try writePNG(
-        paletteSnapshot(automation.render, canvas: rootStage), size: rootStage,
-        name: "palette_settings_root_automation\(language == .ja ? "" : "_en").png", dir: dir)
-    }
 
     try renderAgentLaunchCommandSnapshots(dir: dir)
     try renderHarnessSettingsSnapshots(dir: dir)

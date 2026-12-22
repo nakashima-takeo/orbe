@@ -123,7 +123,7 @@ struct GitHubRepoName: Hashable {
   /// アカウントの ssh config の慣習）のときだけ真。
   /// `github.company.com` のような GitHub Enterprise は偽——問い合わせと書き込みは github.com を名指しする
   /// ので、別のホストの owner/name を github.com で読み書きしないため。可用性の判定
-  /// （`GitRepo.originIsGitHub`）・台帳・GitHub タブの既定のリポジトリが共にこの 1 つの規則を読む。
+  /// （`GitRepo.originIsGitHub`）・台帳・open 一覧の既定のリポジトリが共にこの 1 つの規則を読む。
   static func isGitHub(remoteURL url: String) -> Bool {
     guard let (host, isSSH) = host(of: url) else { return false }
     return host == "github.com" || host == "ssh.github.com"
@@ -234,7 +234,7 @@ struct GitHubBranchPR: Decodable, Equatable {
   }
 
   /// `ref` のブランチの PR。`--head` はブランチ名でしか絞れず他人の fork の同名ブランチに立った PR も
-  /// 返るので、ブランチと突き合わせるのは head が等しいものだけ（worktree パレットの掃除と PR の自動の結び付けが
+  /// 返るので、ブランチと突き合わせるのは head が等しいものだけ（worktree パレットの掃除と、ブランチの PR を引く段が
   /// 共にこの規則を通る）。並びは保つ。
   static func filter(_ pullRequests: [GitHubBranchPR], headedBy ref: GitHubBranchRef)
     -> [GitHubBranchPR]
@@ -267,10 +267,10 @@ struct GitHubOpenItem: Equatable {
   /// PR だけが持つ値。
   struct PullRequest: Equatable {
     let isDraft: Bool
-    let review: GitHubItemSummary.ReviewDecision?
-    let checks: GitHubItemSummary.Checks?
+    let review: GitHubReviewDecision?
+    let checks: GitHubCheckRollup?
     /// 個人宛のレビュー依頼の login。
-    var reviewers: [String]
+    let reviewers: [String]
     /// チーム宛のレビュー依頼（`org/slug`）。
     let teams: [String]
     let headRefName: String
@@ -294,23 +294,13 @@ struct GitHubOpenItem: Equatable {
   /// 本文の平文（GitHub が Markdown を描画した後の文字列。HTML コメントは消えている。無ければ空）。
   let bodyText: String
   /// 担当者の login（先頭 10 人）。
-  var assignees: [String]
+  let assignees: [String]
   /// ラベルの名前（先頭 10 件）。取るのは Issue だけで、PR は空。
   let labels: [String]
   /// PR なら値がある。nil は Issue。
-  var pullRequest: PullRequest?
+  let pullRequest: PullRequest?
 
   var kind: GitHubItemKind { pullRequest == nil ? .issue : .pr }
-
-  /// 表示の規則（`GitHubItemText`）に渡す値。open 一覧の項目なので状態は open。
-  var summary: GitHubItemSummary {
-    GitHubItemSummary(
-      title: title, state: .open,
-      pullRequest: pullRequest.map {
-        GitHubItemSummary.PullRequest(
-          isDraft: $0.isDraft, review: $0.review, checks: $0.checks, author: author)
-      })
-  }
 }
 
 extension GitHubOpenItem: Decodable {
@@ -351,7 +341,7 @@ extension GitHubOpenItem: Decodable {
     pullRequest = PullRequest(
       isDraft: try c.decodeIfPresent(Bool.self, forKey: .isDraft) ?? false,
       review: try c.decodeIfPresent(String.self, forKey: .reviewDecision).flatMap(
-        GitHubItemSummary.ReviewDecision.init(rawValue:)),
+        GitHubReviewDecision.init(rawValue:)),
       checks: try c.decodeIfPresent(GitHubLastCommit.self, forKey: .commits)?.checks,
       reviewers: reviewers.compactMap { $0.typename == "User" ? $0.login : nil },
       teams: reviewers.compactMap { reviewer in

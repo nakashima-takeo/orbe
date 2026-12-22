@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// GitHub タブのリポジトリの open な Issue・PR の一覧の置き場（@Observable・main のみ・アプリで 1 つ）で
+/// リポジトリの open な Issue・PR の一覧の置き場（@Observable・main のみ・アプリで 1 つ）で
 /// あり、取得の合流点。値は保存せずメモリにだけ持ち、次に開いたときは前回の答えで先に描く。画面は一覧を
 /// 写さずここを読む。
 ///
@@ -10,11 +10,10 @@ import Observation
 /// - **リポジトリ → 一覧**: Issue・PR の一覧と、自分にレビューを頼んでいる PR の番号。一覧はページが届くたびに
 ///   伸び、上限まで取り終えるのに数十秒かかりうるので、取得は画面より長生きする。取得の持ち主をリポジトリ・
 ///   種別ごとにここへ置くことで、同じ一覧の取得は常に 1 本になり、画面を閉じても上限まで続く。
-/// - **項目 → 書き込みの失敗**: 自分をアサイン・レビュアーにする書き込みの失敗。次に試すか成功すれば消える。
 @Observable final class GitHubOpenLists {
   static let shared = GitHubOpenLists(source: .gh(.shared), viewer: .shared)
 
-  /// GitHub への問い合わせと書き込み。どれもメインで返る。
+  /// GitHub への問い合わせ。どれもメインで返る。
   struct Source {
     var defaultRepository:
       (
@@ -29,12 +28,6 @@ import Observation
       ) -> Void
     var reviewRequests:
       (_ repo: GitHubRepoName, _ completion: @escaping (GitHubReviewRequests?) -> Void) -> Void
-    /// 応答の担当者か個人宛のレビュー依頼の login を返す（nil = 失敗）。
-    var addSelf:
-      (
-        _ role: GitHubSelfRole, _ item: GitHubItemID, _ login: String,
-        _ completion: @escaping ([String]?) -> Void
-      ) -> Void
 
     static func gh(_ cli: GitHubCLI) -> Source {
       Source(
@@ -45,8 +38,7 @@ import Observation
           case .pr: cli.openPullRequests(repo: repo, page: page, finished: finished)
           }
         },
-        reviewRequests: { cli.reviewRequests(repo: $0, completion: $1) },
-        addSelf: { cli.addSelf(as: $0, to: $1, login: $2, completion: $3) })
+        reviewRequests: { cli.reviewRequests(repo: $0, completion: $1) })
     }
   }
 
@@ -84,8 +76,6 @@ import Observation
 
   private(set) var roots: [String: Root]
   private(set) var repositories: [GitHubRepoName: Repository]
-  /// 書き込みに失敗した項目と、そのときの役割。
-  private(set) var writeFailures: [GitHubItemID: GitHubSelfRole] = [:]
   @ObservationIgnored private var refreshes: [RefreshKey: Refresh] = [:]
   @ObservationIgnored private var resolvingRoots: Set<String> = []
   @ObservationIgnored private var requestingReviews: Set<GitHubRepoName> = []
@@ -100,11 +90,9 @@ import Observation
   /// 1 本の取り直しの状態。
   private struct Refresh {
     /// 開始時点の一覧。まだ届いていない古い範囲をこれで埋める。
-    var previous: [GitHubOpenItem]?
+    let previous: [GitHubOpenItem]?
     /// 今回届いた分。
     var fresh: [GitHubOpenItem] = []
-    /// この取得の間に差し込んだ書き換え（番号ごと）。後から届くページにも当てる。
-    var patches: [Int: [(inout GitHubOpenItem) -> Void]] = [:]
   }
 
   init(
@@ -138,30 +126,6 @@ import Observation
     }
   }
 
-  /// 自分を項目の担当者かレビュアーに足す。成功したら応答の値でその 1 件だけを一覧に差し込み、失敗したら
-  /// 項目に記録する（画面の寿命に依らない）。`completion` は成否。自分の login が分からなければ書かない。
-  func addSelf(
-    as role: GitHubSelfRole, to id: GitHubItemID, kind: GitHubItemKind,
-    completion: @escaping (Bool) -> Void
-  ) {
-    guard let login = viewer.login else { return completion(false) }
-    writeFailures[id] = nil
-    source.addSelf(role, id, login) { people in
-      guard let people, people.contains(where: { $0.lowercased() == login.lowercased() }) else {
-        self.writeFailures[id] = role
-        return completion(false)
-      }
-      self.patch(id, kind) { item in
-        switch role {
-        case .assignee: item.assignees = people
-        case .reviewer: item.pullRequest?.reviewers = people
-        }
-      }
-      if role == .reviewer { self.repositories[id.repo]?.reviewRequests?.insert(id.number) }
-      completion(true)
-    }
-  }
-
   /// 規則:
   /// - ページ: 今回分に足し（今回分に既にある番号は先のものを残す）、前回の残りとつないだ一覧を書く。
   /// - 完了: 今回分で置き換える。
@@ -179,9 +143,7 @@ import Observation
       { nodes in
         guard var refresh = self.refreshes[key] else { return }
         var seen = Set(refresh.fresh.map(\.number))
-        refresh.fresh += nodes.filter { seen.insert($0.number).inserted }.map { node in
-          refresh.patches[node.number, default: []].reduce(into: node) { $1(&$0) }
-        }
+        refresh.fresh += nodes.filter { seen.insert($0.number).inserted }
         self.refreshes[key] = refresh
         self.update(repo, kind) {
           $0.items = Self.merge(fresh: refresh.fresh, previous: refresh.previous)
@@ -215,27 +177,6 @@ import Observation
     case .issue: change(&repositories[repo, default: Repository()].issues)
     case .pr: change(&repositories[repo, default: Repository()].pullRequests)
     }
-  }
-
-  /// 一覧の 1 件を書き換える。進行中の取得の「前回」と「今回分」と、これから届くページにも当てる——差し込む
-  /// 前に問い合わせた古いページが後から届いても、差し込んだ値を消さないため。
-  private func patch(
-    _ id: GitHubItemID, _ kind: GitHubItemKind,
-    _ change: @escaping (inout GitHubOpenItem) -> Void
-  ) {
-    let apply = { (items: inout [GitHubOpenItem]?) in
-      guard let index = items?.firstIndex(where: { $0.number == id.number }) else { return }
-      change(&items![index])
-    }
-    update(id.repo, kind) { apply(&$0.items) }
-    let key = RefreshKey(repo: id.repo, kind: kind)
-    guard var refresh = refreshes[key] else { return }
-    apply(&refresh.previous)
-    var fresh: [GitHubOpenItem]? = refresh.fresh
-    apply(&fresh)
-    refresh.fresh = fresh ?? []
-    refresh.patches[id.number, default: []].append(change)
-    refreshes[key] = refresh
   }
 
   /// 取り直し途中の一覧。今回届いた分の後ろに、前回の一覧のうち「今回分に含まれる要素で前回の並びの

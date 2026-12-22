@@ -141,8 +141,6 @@ extension HarnessACPConnectionTests {
     var inputEnv: [String: String] = [
       "PATH": binDir.path,
       "KEEP_CUSTOM_AUTH": "token-ok",
-      "ORBE_RUN_TOKEN": "run-secret",
-      "ORBE_RUN_TOOLS": "list_tabs",
     ]
     for key in OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers {
       inputEnv[key] = "leaked"
@@ -161,11 +159,7 @@ extension HarnessACPConnectionTests {
     HarnessTestSupport.closeConnection(conn)
 
     let dumped = try XCTUnwrap(HarnessTestSupport.readJSON(atPath: envDump).objectValue)
-    let expectedStripped =
-      OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers + [
-        "ORBE_RUN_TOKEN", "ORBE_RUN_TOOLS",
-      ]
-    for key in expectedStripped {
+    for key in OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers {
       XCTAssertNil(dumped[key], "\(key) は子プロセスへ渡されない")
     }
     XCTAssertEqual(dumped["KEEP_CUSTOM_AUTH"]?.stringValue, "token-ok")

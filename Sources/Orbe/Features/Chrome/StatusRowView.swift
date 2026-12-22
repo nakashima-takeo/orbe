@@ -39,8 +39,8 @@ extension View {
 /// 最上段 chrome をネイティブ SwiftUI で描く（TopBar＋TabBar・§5.1）。
 /// 上段=現在地（workspace 名・build-id・焦点の面の現在地、左）とステータスストリップ（右端）、テキストは
 /// 信号機の縦中央へ整列・背景は透明（最背面の BackgroundGlow が見える）。下段=全幅セグメント形タブ行
-/// （地 tabRowBg・ボードを持つ workspace では左端に固定のボードのセル・同 worktree のタブを連ねた DSTabSegment・
-/// 選んでいるタブの連の右端の連内「＋」・shrink＋横スクロール・末尾の `worktree` ボタン）。
+/// （地 tabRowBg・同 worktree のタブを連ねた DSTabSegment・選んでいるタブの連の右端の連内「＋」・shrink＋横スクロール・
+/// 末尾の `worktree` ボタン）。
 /// 罫線は持たない（tabRowBg の濃度差が境界）。背景に窓ドラッグ（タブ/ボタンのクリックは奪わない）。
 /// 窓が main でない間は文字とタブを退いた姿で描く（状態グリフの色は保つ）。
 struct StatusRowView: View {
@@ -172,96 +172,88 @@ struct StatusRowView: View {
   private var tabStrip: some View {
     GeometryReader { geo in
       let strip = model.strip
-      let boardLabel = model.boardLabel
       let plusSegment = strip.segmentIndex(of: model.selection)
       let worktreeWidth = worktreeButtonWidth()
-      // ボードのセルは ScrollView の外（左端）に置き、その予約幅を行の利用可能幅から引く。
-      // ボードはスクロールの外なので、横スクロールしても左端に残り、並び替えの幾何（x=0 起点）にも入らない。
-      let available = geo.size.width - boardReserve(boardLabel)
+      let available = geo.size.width
       let widths = tabWidths(
         strip, available: available,
         accessories: StatusTabLayout.Accessories(
           plusSegment: plusSegment, trailingWidth: worktreeWidth))
-      HStack(spacing: 0) {
-        if let boardLabel {
-          boardCell(boardLabel)
-        }
-        ScrollViewReader { proxy in
-          ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Chrome.tabGap) {
-              ForEach(strip.segments.indices, id: \.self) { s in
-                let segment = strip.segments[s]
-                let grabbed = drag.flatMap { $0.source == .segment(s) ? $0 : nil }
-                DSTabSegment(
-                  kind: segment.isGroup
-                    ? .group(colorIndex: segment.colorIndex) : .single
-                ) {
-                  if segment.isGroup {
-                    DSSegmentBar(colorIndex: segment.colorIndex)
-                      .gesture(
-                        dragGesture(
-                          .segment(s), widths: widths, segments: strip.ranges,
-                          plusSegment: plusSegment))
-                  }
-                  ForEach(segment.cells) { cell in
-                    // 2 枚以上の連ではセルを掴む。単独タブはセルがセグメントそのもの（境界へ落とす）。
-                    tabCell(cell, divided: segment.isGroup, width: widths[cell.index])
-                      .gesture(
-                        dragGesture(
-                          segment.isGroup ? .tab(cell.index) : .segment(s), widths: widths,
-                          segments: strip.ranges, plusSegment: plusSegment),
-                        including: model.editingIndex == cell.index ? .subviews : .all)
-                  }
-                  if s == plusSegment {
-                    DSSegmentPlus(open: tabAddMenuOpen, action: model.onOpenTabAddMenu)
-                      .anchorPreference(key: TabAddMenuAnchor.self, value: .bounds) {
-                        TabAddMenuAnchor(plus: $0)
-                      }
-                  }
+      ScrollViewReader { proxy in
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: Chrome.tabGap) {
+            ForEach(strip.segments.indices, id: \.self) { s in
+              let segment = strip.segments[s]
+              let grabbed = drag.flatMap { $0.source == .segment(s) ? $0 : nil }
+              DSTabSegment(
+                kind: segment.isGroup
+                  ? .group(colorIndex: segment.colorIndex) : .single
+              ) {
+                if segment.isGroup {
+                  DSSegmentBar(colorIndex: segment.colorIndex)
+                    .gesture(
+                      dragGesture(
+                        .segment(s), widths: widths, segments: strip.ranges,
+                        plusSegment: plusSegment))
                 }
-                // 掴んだセグメントは指に追従（slot は残す＝commit-on-drop）・前面へ・わずかに透かして浮きを示す。
-                .offset(x: grabbed?.translation ?? 0)
-                .zIndex(grabbed == nil ? 0 : 1)
-                .opacity(grabbed == nil ? 1 : 0.85)
+                ForEach(segment.cells) { cell in
+                  // 2 枚以上の連ではセルを掴む。単独タブはセルがセグメントそのもの（境界へ落とす）。
+                  tabCell(cell, divided: segment.isGroup, width: widths[cell.index])
+                    .gesture(
+                      dragGesture(
+                        segment.isGroup ? .tab(cell.index) : .segment(s), widths: widths,
+                        segments: strip.ranges, plusSegment: plusSegment),
+                      including: model.editingIndex == cell.index ? .subviews : .all)
+                }
+                if s == plusSegment {
+                  DSSegmentPlus(open: tabAddMenuOpen, action: model.onOpenTabAddMenu)
+                    .anchorPreference(key: TabAddMenuAnchor.self, value: .bounds) {
+                      TabAddMenuAnchor(plus: $0)
+                    }
+                }
               }
-              StatusWorktreeButton(width: worktreeWidth, action: model.onOpenWorktreePalette)
+              // 掴んだセグメントは指に追従（slot は残す＝commit-on-drop）・前面へ・わずかに透かして浮きを示す。
+              .offset(x: grabbed?.translation ?? 0)
+              .zIndex(grabbed == nil ? 0 : 1)
+              .opacity(grabbed == nil ? 1 : 0.85)
             }
-            .frame(minWidth: available, alignment: .leading)
-            .frame(height: Chrome.tabHeight)
-            // 挿入キャレット（離せばここに入る）。隣接タブはずらさない。
-            .overlay(alignment: .leading) {
-              if let drag {
-                Rectangle()
-                  .fill(Color.theme.accentBright)
-                  .frame(width: 2, height: Chrome.tabHeight)
-                  .offset(x: Self.insertionCaretX(drag))
-                  .allowsHitTesting(false)
-              }
+            StatusWorktreeButton(width: worktreeWidth, action: model.onOpenWorktreePalette)
+          }
+          .frame(minWidth: available, alignment: .leading)
+          .frame(height: Chrome.tabHeight)
+          // 挿入キャレット（離せばここに入る）。隣接タブはずらさない。
+          .overlay(alignment: .leading) {
+            if let drag {
+              Rectangle()
+                .fill(Color.theme.accentBright)
+                .frame(width: 2, height: Chrome.tabHeight)
+                .offset(x: Self.insertionCaretX(drag))
+                .allowsHitTesting(false)
             }
           }
-          // グループの枠は器の外側 1px の描画のはみ出し。ScrollView 自前のクリップは viewport ちょうどで
-          // これを切るので、クリップを外し、枠ぶんだけ広げた矩形で自分でクリップする。
-          .scrollClipDisabled()
-          .clipShape(Rectangle().inset(by: -DSTabSegmentMetrics.frameOutset))
-          .transformAnchorPreference(key: TabAddMenuAnchor.self, value: .bounds) {
-            $0.viewport = $1
-          }
-          .onChange(of: model.selection) { _, new in
-            if case .tab(let i) = new { proxy.scrollTo(i, anchor: .center) }
-          }
-          // 編集開始時、編集タブが横スクロール域外でも可視域へ入れる。
-          .onChange(of: model.editingIndex) { _, new in
-            if let n = new { proxy.scrollTo(n, anchor: .center) }
-          }
-          .onChange(of: model.strip.dragStructure) { _, _ in
-            // 掴み中にタブ集合・順序・連構造が変わったら（shell exit・cd 再判定等）掴み状態を破棄する。
-            // 凍結した幾何が実体とずれ、掴んでいた View は構造ごと消えて onEnded が来ない。
-            dragState.discard()
-            if case .tab(let i) = model.selection { proxy.scrollTo(i, anchor: .center) }
-          }
-          // 連内「＋」が別の連へ移ると、凍結した幾何と実物が「＋」の幅だけずれる。
-          .onChange(of: plusSegment) { _, _ in dragState.discard() }
         }
+        // グループの枠は器の外側 1px の描画のはみ出し。ScrollView 自前のクリップは viewport ちょうどで
+        // これを切るので、クリップを外し、枠ぶんだけ広げた矩形で自分でクリップする。
+        .scrollClipDisabled()
+        .clipShape(Rectangle().inset(by: -DSTabSegmentMetrics.frameOutset))
+        .transformAnchorPreference(key: TabAddMenuAnchor.self, value: .bounds) {
+          $0.viewport = $1
+        }
+        .onChange(of: model.selection) { _, new in
+          if case .tab(let i) = new { proxy.scrollTo(i, anchor: .center) }
+        }
+        // 編集開始時、編集タブが横スクロール域外でも可視域へ入れる。
+        .onChange(of: model.editingIndex) { _, new in
+          if let n = new { proxy.scrollTo(n, anchor: .center) }
+        }
+        .onChange(of: model.strip.dragStructure) { _, _ in
+          // 掴み中にタブ集合・順序・連構造が変わったら（shell exit・cd 再判定等）掴み状態を破棄する。
+          // 凍結した幾何が実体とずれ、掴んでいた View は構造ごと消えて onEnded が来ない。
+          dragState.discard()
+          if case .tab(let i) = model.selection { proxy.scrollTo(i, anchor: .center) }
+        }
+        // 連内「＋」が別の連へ移ると、凍結した幾何と実物が「＋」の幅だけずれる。
+        .onChange(of: plusSegment) { _, _ in dragState.discard() }
       }
     }
     .frame(maxWidth: .infinity, maxHeight: Chrome.tabHeight)
@@ -300,23 +292,6 @@ struct StatusRowView: View {
     .zIndex(grabbed == nil ? 0 : 1)
     .opacity(grabbed == nil ? 1 : 0.85)
     .id(i)  // scrollTo(選んでいるタブ) は平坦 index
-  }
-
-  /// ボードのセル（単独タブの器・家のグリフと workspace 名）と右の区切り。選ぶだけで、閉じる・動かす・メニューの
-  /// ジェスチャは付けない。
-  private func boardCell(_ label: String) -> some View {
-    HStack(spacing: Chrome.tabGap) {
-      DSTabSegment {
-        DSTab(
-          title: label, active: model.selection == .board, leadingSymbol: "house",
-          action: model.onSelectBoard, receded: !windowIsMain)
-      }
-      .frame(width: boardCellWidth(label))
-      Rectangle()
-        .fill(Color.theme.tabDivider)
-        .frame(width: Theme.Stroke.hairline, height: Chrome.tabHeight)
-    }
-    .padding(.trailing, Chrome.tabGap)
   }
 }
 
