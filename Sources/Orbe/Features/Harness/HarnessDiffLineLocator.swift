@@ -7,14 +7,17 @@ enum HarnessDiffLineLocator {
   /// 上下それぞれに照合する行数の上限。
   private static let maxContextRows = 200
 
-  /// 断片 `fragment` の `number` 行目に対応する、`document` の 1 起算の行番号。一致が最も長い場所が 1 つに決まらなければ
-  /// `nil`。
+  /// 断片 `fragment` の `number` 行目に対応する、`document` の 1 起算の行番号。一致が最も長い場所が 1 つに決まらないか、
+  /// 一致が場所の根拠として足りなければ `nil`。
   static func line(for number: Int, in fragment: String, document: TextRope) -> Int? {
     var ids: [String: Int] = [:]
+    var wordIDs: Set<Int> = []
     var fragmentRows = rows(of: TextRope(fragment)) { content in
       if let id = ids[content] { return id }
-      ids[content] = ids.count
-      return ids.count - 1
+      let id = ids.count
+      ids[content] = id
+      if content.contains(where: { $0.isLetter || $0.isNumber }) { wordIDs.insert(id) }
+      return id
     }
     // 末尾の改行の後ろは行ではない。文書の空行と一致する行としては数えない。
     if fragment.utf8.last == 0x0A { fragmentRows.removeLast() }
@@ -22,20 +25,24 @@ enum HarnessDiffLineLocator {
     guard fragmentRows.indices.contains(origin) else { return nil }
     let documentRows = rows(of: document) { ids[$0] }
 
-    var best: (row: Int, length: Int)?
+    var best: (row: Int, matched: ClosedRange<Int>)?
     var isUnique = false
     for row in documentRows.indices where documentRows[row] == fragmentRows[origin] {
-      let length =
-        matchLength(fragmentRows, documentRows, from: (origin, row), step: -1)
-        + matchLength(fragmentRows, documentRows, from: (origin, row), step: 1)
-      if let current = best, length <= current.length {
-        if length == current.length { isUnique = false }
+      let above = matchLength(fragmentRows, documentRows, from: (origin, row), step: -1)
+      let below = matchLength(fragmentRows, documentRows, from: (origin, row), step: 1)
+      let matched = (origin - above)...(origin + below)
+      if let current = best, matched.count <= current.matched.count {
+        if matched.count == current.matched.count { isUnique = false }
       } else {
-        best = (row, length)
+        best = (row, matched)
         isUnique = true
       }
     }
     guard let best, isUnique else { return nil }
+    // 元の行が消え、`}` や `return nil` のようなありふれた行だけが別の場所に残っていることがある。
+    let isWholeFragment = best.matched.count == fragmentRows.count
+    let wordRowCount = fragmentRows[best.matched].count { $0.map(wordIDs.contains) ?? false }
+    guard isWholeFragment || wordRowCount >= 2 else { return nil }
     return best.row + 1
   }
 
