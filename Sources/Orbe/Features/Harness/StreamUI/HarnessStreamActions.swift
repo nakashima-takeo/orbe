@@ -10,7 +10,7 @@ struct HarnessStreamActions {
   var onOpenSessionsPalette: () -> Void = {}
   var onOpenUsagePopover: () -> Void = {}
   /// 0 ターン目の初回入力で接続を始める。接続を開始したときだけ `true`。
-  var onSubmitFreshFirstInput: (_ raw: String) -> Bool = { _ in false }
+  var onSubmitFreshFirstInput: (_ input: HarnessHumanInput) -> Bool = { _ in false }
   var onCancelFreshConnect: () -> Void = {}
   var onSetDraftModel: (_ model: String?, _ kind: HarnessAgentKind) -> Void = { _, _ in }
   var onReturnToDraft: () -> Void = {}

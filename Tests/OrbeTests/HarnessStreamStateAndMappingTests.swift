@@ -144,7 +144,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
           tone: .danger, message: .formatString(.harnessBannerFreshConnectFailed, "起動失敗"),
           primary: .retryFreshSubmit, secondary: .openModelPalette)))
 
-    body.beginConnectTask(pendingFirstInput: "最初の依頼") { _ in
+    body.beginConnectTask(pendingFirstInput: .composer("最初の依頼")) { _ in
       Task { _ = await gate.wait(resumeOnCancel: true) }
     }
     XCTAssertEqual(

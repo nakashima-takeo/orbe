@@ -12,7 +12,7 @@ import XCTest
 extension HarnessStreamStateAndMappingTests {
   /// `.adapterSetupRequired` の初回失敗バナー（`.fresh`）と再開失敗バナー（`.saved`）が日英双方で
   /// 診断文言・「ACP アダプタを設定…」主操作・再試行副操作・右端 `×` を描画し、押下で各コールバックを発火する。
-  /// 初回失敗の再試行は入力欄に送れる文字があるときだけ押せる。
+  /// 初回失敗の再試行は、やり直す対象があるときだけ押せる。
   func testAdapterSetupRequiredBannersRenderLocalizedActionsAndInvokeCallbacks() throws {
     enableSwiftUIAccessibility()
     let setupError = HarnessAdapterError.corruptManagedAdapter(.claude, "broken")
@@ -35,7 +35,8 @@ extension HarnessStreamStateAndMappingTests {
           tone: .warning, isConnecting: false, message: .adapterError(setupError),
           primaryAction: .configureAdapter(setupError.focusKind),
           secondaryActions: [.retryFreshSubmit], dismissAction: .returnToDraft),
-        actions: actions, composer: composer,
+        actions: actions,
+        canRetryFreshSubmit: { composer.hasSubmittableText },
         onRetryFreshSubmit: { freshRetryCount += 1 },
         onDismiss: { dismissed.append($0) }
       ).environment(\.localization, l10n)
@@ -45,14 +46,14 @@ extension HarnessStreamStateAndMappingTests {
         freshTexts.contains(setupError.localizedMessage(lang)), "\(lang): 診断文言が表示言語で描画される")
       _ = try XCTUnwrap(findButton(titled: retryTitle, in: accessibilityNodes(in: freshWin)))
         .performPress()
-      XCTAssertEqual(freshRetryCount, 0, "\(lang): 入力欄が空なら再試行を押せない")
+      XCTAssertEqual(freshRetryCount, 0, "\(lang): やり直す対象が無ければ再試行を押せない")
       composer.replaceDraftProgrammatically("first-task", discardUndo: true)
       let freshNodes = try accessibilityNodes(in: freshWin)
       XCTAssertTrue(
         try XCTUnwrap(findButton(titled: configureTitle, in: freshNodes)).performPress())
       XCTAssertTrue(try XCTUnwrap(findButton(titled: retryTitle, in: freshNodes)).performPress())
       XCTAssertTrue(try XCTUnwrap(findButton(titled: dismissTitle, in: freshNodes)).performPress())
-      XCTAssertEqual(freshRetryCount, 1, "\(lang): 初回失敗の再試行は入力欄の送信へ直結する")
+      XCTAssertEqual(freshRetryCount, 1, "\(lang): 初回失敗の再試行を呼び出し元へ渡す")
       XCTAssertEqual(dismissed, [.returnToDraft], "\(lang): 右端 × はドラフト復帰を渡す")
 
       let bannerView = HarnessStreamBannerView(

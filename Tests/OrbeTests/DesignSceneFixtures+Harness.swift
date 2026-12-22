@@ -208,7 +208,7 @@ extension DesignSceneFixtures {
         presentation: harnessDraftPresentation(
           kind: .claude, available: Set(HarnessAgentKind.allCases)),
         isConnecting: true,
-        pendingFirstInput: "単一ストリーム UI の設計案を確認してください。",
+        pendingFirstInput: .composer("単一ストリーム UI の設計案を確認してください。"),
         connectingStartedAt: harnessPreviewTurnStartedAt)
     )
   }

@@ -13,6 +13,12 @@ extension WindowController {
       guard let self, let tab else { return }
       self.handleHarnessProjectionChange(change, for: tab)
     }
+    let conversationId = body.conversationId.uuidString
+    MainActor.assumeIsolated {
+      body.stash.onChange = { [weak conversationStore = harnessConversationStore] items in
+        conversationStore?.saveStash(items, conversationId: conversationId)
+      }
+    }
 
     let actions = makeHarnessStreamActions(for: tab)
     let streamModel = MainActor.assumeIsolated {

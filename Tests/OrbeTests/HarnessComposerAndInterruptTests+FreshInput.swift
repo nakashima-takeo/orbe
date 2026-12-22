@@ -72,8 +72,8 @@ extension HarnessComposerAndInterruptTests {
     var submitted: [String] = []
     var startsConnect = false
     var actions = HarnessStreamActions()
-    actions.onSubmitFreshFirstInput = { raw in
-      submitted.append(raw)
+    actions.onSubmitFreshFirstInput = { input in
+      submitted.append(input.text)
       return startsConnect
     }
     let stream = makeDraftStream(actions: actions)
@@ -103,8 +103,8 @@ extension HarnessComposerAndInterruptTests {
     var selectedModels: [String] = []
     var paletteOpened = 0
     var actions = HarnessStreamActions()
-    actions.onSubmitFreshFirstInput = { raw in
-      submitted.append(raw)
+    actions.onSubmitFreshFirstInput = { input in
+      submitted.append(input.text)
       return true
     }
     actions.onSetDraftModel = { model, kind in
@@ -167,7 +167,9 @@ extension HarnessComposerAndInterruptTests {
 
     let connecting = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
-      fresh: .init(presentation: presentation, isConnecting: true, pendingFirstInput: "接続中の依頼"),
+      fresh: .init(
+        presentation: presentation, isConnecting: true,
+        pendingFirstInput: .composer("接続中の依頼")),
       actions: actions)
     XCTAssertFalse(connecting.canCompose, "接続中は入力できない")
     XCTAssertTrue(connecting.canInterrupt)

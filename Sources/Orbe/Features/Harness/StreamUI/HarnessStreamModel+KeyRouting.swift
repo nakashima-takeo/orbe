@@ -23,6 +23,16 @@ extension HarnessStreamModel {
     }
   }
 
+  func cycleSession(_ direction: HarnessTurnDirection) {
+    guard sessions.count > 1 else { return }
+    let currentIndex = sessions.firstIndex { $0.id == activeDisplayedSessionId } ?? 0
+    let count = sessions.count
+    let nextIndex =
+      direction == .next ? (currentIndex + 1) % count : (currentIndex - 1 + count) % count
+    let nextId = sessions[nextIndex].id
+    inspectSession(nextId == rootSessionId ? nil : nextId)
+  }
+
   /// 主窓 `OrbeWindow.sendEvent` 単一関門から届く非変換時 `.keyDown` を優先順に一元裁定する。
   func handleLocalKeyDown(_ event: NSEvent) -> Bool {
     if let streamAction = HarnessStreamKeyAction.localKeyDown(for: event) {

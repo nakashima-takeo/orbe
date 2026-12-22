@@ -62,9 +62,9 @@ extension WindowController {
   /// 0 ターン目（ドラフト・初回接続中・初回失敗）の操作。
   private func bindFreshDraftActions(to actions: inout HarnessStreamActions, for tab: WorkspaceTab)
   {
-    actions.onSubmitFreshFirstInput = { [weak self, weak tab] raw in
+    actions.onSubmitFreshFirstInput = { [weak self, weak tab] input in
       guard let self, let tab else { return false }
-      return MainActor.assumeIsolated { self.submitFreshFirstInput(raw, for: tab) }
+      return MainActor.assumeIsolated { self.submitFreshFirstInput(input, for: tab) }
     }
     actions.onCancelFreshConnect = { [weak self, weak tab] in
       guard let self, let tab else { return }
