@@ -111,6 +111,8 @@ private struct HarnessDiffRowsView: View {
     paragraph.minimumLineHeight = Self.rowHeight
     paragraph.maximumLineHeight = Self.rowHeight
     paragraph.lineBreakMode = .byClipping
+    // 既定のタブ位置は 28pt 間隔で 12 個までしか無く、それより右のタブは間隔を指定しないと幅が 0 になる。
+    paragraph.defaultTabInterval = 28
     let paragraphAfterSeparator = NSMutableParagraphStyle()
     paragraphAfterSeparator.setParagraphStyle(paragraph)
     paragraphAfterSeparator.paragraphSpacingBefore = Self.rowHeight

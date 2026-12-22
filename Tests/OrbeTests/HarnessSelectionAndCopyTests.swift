@@ -54,6 +54,27 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
     XCTAssertEqual(AppPasteboard.current.string(forType: .string), Self.bodyText)
   }
 
+  /// 行のどこにあるタブも、省略行の直後の行でも、前後の文字を離して見せる。
+  func testDiffTabsKeepSeparatingTextFarFromLineStart() throws {
+    let comment = "\t// c"
+    let window = mount(
+      diffBlock(rows: [
+        .added(lineNumber: 1, text: String(repeating: "x", count: 60) + comment),
+        .added(lineNumber: 2, text: String(repeating: "\t", count: 14) + "deep"),
+        .hunkSeparator(skippedLines: 3),
+        .added(lineNumber: 6, text: String(repeating: "y", count: 60) + comment),
+      ]), size: NSSize(width: 400, height: 200))
+    let body = try XCTUnwrap(views(HarnessSelectableTextView.self, in: window).first)
+    let text = body.string as NSString
+    let tabs = (0..<text.length).filter { text.character(at: $0) == 0x09 }
+    XCTAssertEqual(tabs.count, 16)
+    for tab in tabs {
+      let start = try glyphRect(of: tab, in: body).minX
+      let next = try glyphRect(of: tab + 1, in: body).minX
+      XCTAssertGreaterThan(next - start, 1, "位置 \(tab) のタブに幅が無い")
+    }
+  }
+
   // MARK: - 回答コピー
 
   /// 確定した回答は、ポインタを載せなくてもアクセシビリティから無加工の原文をコピーでき、完了がラベルに出る。
