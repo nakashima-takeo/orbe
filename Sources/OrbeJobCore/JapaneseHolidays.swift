@@ -1,5 +1,5 @@
 /// 国の休日。
-public enum NationalHolidays: Sendable {
+public enum NationalHolidays: String, CaseIterable, Sendable {
   case japan
 
   func contains(_ day: CivilDate) -> Bool {

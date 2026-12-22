@@ -26,7 +26,7 @@ public struct JobSchedule: Equatable, Sendable {
   }
 
   /// 休業日に当たった回の扱い。
-  public enum ClosedDayPolicy: Sendable {
+  public enum ClosedDayPolicy: String, CaseIterable, Sendable {
     case skip, nextBusinessDay, previousBusinessDay, runAnyway
   }
 
@@ -45,7 +45,7 @@ public struct JobSchedule: Equatable, Sendable {
       try Self.validate(dates)
       self.rule = rule
     case .interval(let minutes, let origin, let policy):
-      guard (1...Self.longestInterval).contains(minutes) else {
+      guard Self.intervals.contains(minutes) else {
         throw .intervalOutOfRange(minutes: minutes)
       }
       let shifts = policy == .nextBusinessDay || policy == .previousBusinessDay
@@ -75,9 +75,9 @@ public struct JobSchedule: Equatable, Sendable {
     }
   }
 
-  private static let dayNumbers = 1...31
+  static let dayNumbers = 1...31
   private static let minutesPerDay = 24 * 60
-  private static let longestInterval = 365 * minutesPerDay
+  static let intervals = 1...365 * minutesPerDay
 }
 
 public enum ScheduleError: Error, Equatable, Sendable {
