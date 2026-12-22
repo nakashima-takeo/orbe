@@ -65,17 +65,35 @@ final class OpenURLResolverTests: OrbeTestCase {
       dispatchOpenURL(spoofed, kind: GHOSTTY_ACTION_OPEN_URL_KIND_OSC8, surface: surfacePtr))
     pumpMain(until: { window.attachedSheet != nil }, timeout: 5, "不可視文字入り OSC 8 URL でブロックシートを提示する")
     let blockSheet = try XCTUnwrap(window.attachedSheet)
+    let blockLabels = collectLabels(in: blockSheet.contentView)
+    XCTAssertTrue(blockLabels.contains(L10n.string(.linkBlockedTitle, .ja)))
+    XCTAssertTrue(blockLabels.contains(L10n.string(.linkBlockedUnsafeCharacters, .ja)))
     window.endSheet(blockSheet, returnCode: .alertFirstButtonReturn)
     XCTAssertNil(window.attachedSheet)
 
-    // 2. 独自スキームの OSC 8 URL は確認シートを提示する（キャンセル応答で外部アプリは起動しない）。
+    // 2. 独自スキームの OSC 8 URL は端末用タイトルの確認シートを提示する（キャンセル応答で外部アプリは起動しない）。
     XCTAssertTrue(
       dispatchOpenURL(
         "vscode://file/tmp/a", kind: GHOSTTY_ACTION_OPEN_URL_KIND_OSC8, surface: surfacePtr))
     pumpMain(until: { window.attachedSheet != nil }, timeout: 5, "独自スキーム OSC 8 URL で確認シートを提示する")
     let confirmSheet = try XCTUnwrap(window.attachedSheet)
+    let confirmLabels = collectLabels(in: confirmSheet.contentView)
+    XCTAssertTrue(
+      confirmLabels.contains(L10n.string(.linkConfirmTitle, .ja)),
+      "端末 OSC 8 の確認シートは端末用タイトルを維持する: \(confirmLabels)")
     window.endSheet(confirmSheet, returnCode: .alertFirstButtonReturn)
     XCTAssertNil(window.attachedSheet)
+  }
+
+  @MainActor
+  private func collectLabels(in root: NSView?) -> [String] {
+    guard let root else { return [] }
+    var out: [String] = []
+    if let field = root as? NSTextField, !field.stringValue.isEmpty {
+      out.append(field.stringValue)
+    }
+    for sub in root.subviews { out.append(contentsOf: collectLabels(in: sub)) }
+    return out
   }
 
   private func dispatchOpenURL(

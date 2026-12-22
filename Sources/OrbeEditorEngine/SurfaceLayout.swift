@@ -133,6 +133,7 @@ struct SurfaceArrangement: Equatable, Sendable {
   var rowBands: [RowBandArrangement] = []
   var actionGutter: ActionGutterArrangement?
   var numberSelectDragOverride: Int?
+  var linkSchemes: LinkDetector.Schemes = .all
   /// 置き場が渡す配置（表示の構成を置き直しても変わらない）。
   var placing = PlacingArrangement()
 
@@ -154,6 +155,7 @@ struct SurfaceArrangement: Equatable, Sendable {
     rowBands = presentation.rowBands.map(RowBandArrangement.init)
     actionGutter = presentation.actionGutter.map(ActionGutterArrangement.init)
     numberSelectDragOverride = presentation.numberSelectDragOverride
+    linkSchemes = presentation.linkSchemes
   }
 }
 

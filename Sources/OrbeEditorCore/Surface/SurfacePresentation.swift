@@ -45,6 +45,8 @@ public struct SurfacePresentation: Equatable {
   public var numberSelectHover: NSColor?
   /// 行番号ドラッグ選択中のプレビューに当てる行の上書き（`lineOverrides` の番号。nil なら番号列のホバー色のみ）。
   public var numberSelectDragOverride: Int?
+  /// 本文でリンクとして検出するスキーム群（既定は `http(s)://` と `file://` の両方）。
+  public var linkSchemes: LinkDetector.Schemes
 
   public init(
     showsMinimap: Bool = true, numberColumns: Int = 1, numbersOwnLines: Bool = true,
@@ -53,7 +55,8 @@ public struct SurfacePresentation: Equatable {
     lineStyles: [LineStyle] = [], lineOverrides: [LineOverride] = [],
     leadingMark: LeadingMark? = nil, gapStyle: Int? = nil, foldBand: FoldBand? = nil,
     rowBands: [RowBand] = [], actionGutter: ActionGutter? = nil,
-    numberSelectHover: NSColor? = nil, numberSelectDragOverride: Int? = nil
+    numberSelectHover: NSColor? = nil, numberSelectDragOverride: Int? = nil,
+    linkSchemes: LinkDetector.Schemes = .all
   ) {
     precondition(numberColumns == 1 || numberColumns == 2, "番号の列は 1 か 2")
     self.showsMinimap = showsMinimap
@@ -72,6 +75,7 @@ public struct SurfacePresentation: Equatable {
     self.actionGutter = actionGutter
     self.numberSelectHover = numberSelectHover
     self.numberSelectDragOverride = numberSelectDragOverride
+    self.linkSchemes = linkSchemes
   }
 
   /// コードの面の構成。

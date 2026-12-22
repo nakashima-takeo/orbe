@@ -1,21 +1,23 @@
 import Foundation
 import OrbeEditorCore
 
-/// 行の装備の素——見せる空白の並び・URL の区間（どれも行内の UTF-16 の位置）。行の中身だけで決まるので、組版の
-/// キャッシュが行の中身を鍵に覚え（`LineLayoutCache.read`）、行の中身が変わらない限り作り直さない。規則は Core の純関数
-/// （`WhitespaceRuns`・`LinkDetector`）。
+/// 行の装備の素——見せる空白の並び・URL の区間（どれも行内の UTF-16 の位置）。行の中身とリンク検出スキーム
+/// （`linkSchemes`）で決まるので、組版のキャッシュがその組を鍵に覚え（`LineLayoutCache.read`）、変わらない限り作り直さない。
+/// 規則は Core の純関数（`WhitespaceRuns`・`LinkDetector`）。
 struct LineDecor: Sendable {
   var whitespace: [Range<Int>]
   var links: [NSRange]
 
   /// 読むのは描きうる先頭（`LineShaper.Source`）の UTF-16 単位で、URL を含みうる行だけ字に直して読む（対の片割れは
   /// U+FFFD（1 単位）に読むので、位置はずれない）。
-  init(_ source: LineShaper.Source) {
+  init(_ source: LineShaper.Source, schemes: LinkDetector.Schemes) {
     let line = source.head
     whitespace = WhitespaceRuns.runs(in: line)
     links =
-      LinkDetector.mayContainLinks(line)
-      ? LinkDetector.links(in: String(decoding: line, as: UTF16.self)).map(\.range) : []
+      !schemes.isEmpty && LinkDetector.mayContainLinks(line)
+      ? LinkDetector.links(in: String(decoding: line, as: UTF16.self), schemes: schemes)
+        .map(\.range)
+      : []
   }
 
   init(whitespace: [Range<Int>], links: [NSRange]) {

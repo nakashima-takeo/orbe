@@ -176,7 +176,7 @@ private final class EditorCodeLinkHoverStage {
         + surface.config.lineHeight / 2
       for x in stride(
         from: surface.surfaceLayout.text.minX + 4, to: surface.surfaceLayout.text.maxX, by: 6)
-      where surface.linkMatch(at: CGPoint(x: x, y: y))?.raw == rawURL {
+      where surface.link(at: CGPoint(x: x, y: y))?.raw == rawURL {
         return CGPoint(x: x, y: y)
       }
     }

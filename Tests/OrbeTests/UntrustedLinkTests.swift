@@ -82,6 +82,9 @@ final class UntrustedLinkTests: OrbeTestCase {
     ] {
       XCTAssertEqual(decision(raw), .confirm(URL(string: raw)!), raw)
     }
+    XCTAssertEqual(
+      decision("https://例.jp/パス"),
+      .allow(.url(URL(string: "https://xn--fsq.jp/%E3%83%91%E3%82%B9")!)))
   }
 
   // MARK: - file の host
@@ -115,11 +118,106 @@ final class UntrustedLinkTests: OrbeTestCase {
     XCTAssertEqual(decision("file://other-host.local\(file.path)"), .block(.remoteFile))
   }
 
-  /// query や fragment の付いたファイルリンクは開かない。
+  /// query や fragment の付いたファイルリンクは開かない（既定・端末規則）。
   func testFileLinkWithQueryOrFragmentIsBlockedAsMalformed() throws {
     let file = try makeFile("notes.txt")
     XCTAssertEqual(decision("file://\(file.path)?x=1"), .block(.malformed))
+    XCTAssertEqual(decision("file://\(file.path)?"), .block(.malformed))
     XCTAssertEqual(decision("file://\(file.path)#L1"), .block(.malformed))
+    XCTAssertEqual(decision("file://\(file.path)#L1-L5"), .block(.malformed))
+    XCTAssertEqual(decision("file://\(file.path)#"), .block(.malformed))
+  }
+
+  /// `allowsFileLineFragment: true`（エディター面規則）では、型テキストおよび中身判定テキスト
+  /// （`.zig`・実行ビット付き無拡張子スクリプト・`.ts`）に限り `#L<行>`・`#L<開始>-L<終了>` を受理する。
+  func testEditorLineFragmentAllowsValidTextLinesIncludingContentDetectedText() throws {
+    let text = try makeFile("notes.txt")
+    let spaced = try makeFile("my notes.txt")
+    let japanese = try makeFile("設計書.md")
+    let zig = try makeFile("main.zig", Data("const x = 1;\n".utf8))
+    let script = try makeFile("tool", Data("#!/bin/sh\necho hi\n".utf8), executable: true)
+    let ts = try makeFile("index.ts", Data("export const a = 1;\n".utf8))
+    let link = dir.appendingPathComponent("alias.txt")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: text)
+
+    func editorDecision(_ raw: String) -> UntrustedLink.Decision {
+      UntrustedLink(raw, localHosts: [Self.localHost], allowsFileLineFragment: true).decision
+    }
+
+    XCTAssertEqual(
+      editorDecision("file://\(text.path)#L10"), .allow(.text(canonical(text), lines: .line(10))))
+    XCTAssertEqual(
+      editorDecision("file://\(text.path)#L10-L20"),
+      .allow(.text(canonical(text), lines: .range(10...20))))
+    XCTAssertEqual(
+      editorDecision("file://\(text.path)#L10-L10"),
+      .allow(.text(canonical(text), lines: .range(10...10))))
+    XCTAssertEqual(
+      editorDecision("file://\(link.path)#L3"), .allow(.text(canonical(text), lines: .line(3))))
+    XCTAssertEqual(
+      editorDecision("file://\(japanese.path)#L2-L4"),
+      .allow(.text(canonical(japanese), lines: .range(2...4))))
+    let encodedSpaced = spaced.path.replacingOccurrences(of: " ", with: "%20")
+    XCTAssertEqual(
+      editorDecision("file://\(encodedSpaced)#L7"),
+      .allow(.text(canonical(spaced), lines: .line(7))))
+    XCTAssertEqual(
+      editorDecision("file://\(zig.path)#L2"), .allow(.text(canonical(zig), lines: .line(2))))
+    XCTAssertEqual(
+      editorDecision("file://\(script.path)#L1-L3"),
+      .allow(.text(canonical(script), lines: .range(1...3))))
+    XCTAssertEqual(
+      editorDecision("file://\(ts.path)#L4"), .allow(.text(canonical(ts), lines: .line(4))))
+  }
+
+  /// `allowsFileLineFragment: true` でも、不正なフラグメント・クエリ・オーバーフロー・非テキストへの `#L` は
+  /// `.malformed` でブロックし、不可視文字・別ホスト・不在の優先順位と表示／コピー文字列を保つ。
+  func testEditorLineFragmentBlocksInvalidSyntaxNonTextAndPreservesPriority() throws {
+    let text = try makeFile("notes.txt")
+
+    func editorLink(_ raw: String) -> UntrustedLink {
+      UntrustedLink(raw, localHosts: [Self.localHost], allowsFileLineFragment: true)
+    }
+
+    for suffix in [
+      "#", "#section", "#L", "#L0", "#L01", "#L1-L02", "#L20-L10", "#l10", "#L1-2",
+      "#L10-L20-L30", "#L%31", "#L99999999999999999999999", "?x=1", "?", "?x=1#L10", "?#L10",
+    ] {
+      XCTAssertEqual(
+        editorLink("file://\(text.path)\(suffix)").decision, .block(.malformed), suffix)
+    }
+
+    let nonTexts = [
+      try makeFile("pic.png", Self.binaryContent),
+      try makeFile("clip.mp4", Self.binaryContent),
+      try makeFile("bin.zig", Self.binaryContent),
+      try makeDirectory("sub"),
+      try makeFile("bundle.zip", Self.binaryContent),
+      try makeFile("evil.code-workspace", Data("{}".utf8)),
+      try makeDirectory("Fake.app"),
+      try makeFile("ref.webloc"),
+    ]
+    for nonText in nonTexts {
+      XCTAssertEqual(
+        editorLink("file://\(nonText.path)#L10").decision, .block(.malformed),
+        nonText.lastPathComponent)
+    }
+
+    XCTAssertEqual(
+      editorLink("file://\(text.path)#L1\u{202E}").decision, .block(.unsafeCharacters))
+    let remoteRaw = "file://other-host.local\(text.path)#L10"
+    let remote = editorLink(remoteRaw)
+    XCTAssertEqual(remote.decision, .block(.remoteFile))
+    XCTAssertEqual(remote.displayString(for: remote.decision), remoteRaw)
+    XCTAssertEqual(remote.copyString, canonical(text).path)
+
+    let absentRaw = "file://\(dir.path)/absent.txt#L10"
+    XCTAssertEqual(editorLink(absentRaw).decision, .block(.inaccessibleFile))
+
+    let malformedRaw = "file://\(text.path)#L0"
+    let malformed = editorLink(malformedRaw)
+    XCTAssertEqual(malformed.displayString(for: malformed.decision), malformedRaw)
+    XCTAssertEqual(malformed.copyString, canonical(text).path)
   }
 
   // MARK: - 表示文字列

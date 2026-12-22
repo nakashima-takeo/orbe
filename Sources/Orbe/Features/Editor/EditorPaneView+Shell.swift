@@ -124,9 +124,11 @@ extension EditorPaneView {
     sidebar.setOpen(!sidebar.isOpen)
   }
 
-  /// 骨から `mode` で開いて Files の画面を選ぶ。読めないときは beep（`open_file` と同じ理由でエラー面は持たない）し、画面を
-  /// 選ばない。開けたらその行を選択して焦点を面へ——既に今の文書ならセッションは変わらないので、選択はここで明示に移す。
-  func open(_ url: URL, as mode: EditorSession.OpenMode) {
+  /// 骨・リンクから `mode` で開いて Files の画面を選ぶ。読めないときは beep（`open_file` と同じ理由でエラー面は持たない）し、
+  /// 画面を選ばない。開けたらその行を選択し、行指定があれば配置を確定させて該当行（範囲なら選択）を中央へ送り、焦点を面へ移す。
+  func open(
+    _ url: URL, as mode: EditorSession.OpenMode, lines: UntrustedLink.LineTarget? = nil
+  ) {
     guard let group else { return }
     let document: EditorDocument
     do {
@@ -137,7 +139,29 @@ extension EditorPaneView {
     }
     group.editor.selectScreen(.files)
     tree.reveal(document.url)
+    if let lines {
+      layoutSubtreeIfNeeded()
+      let range = Self.selectionRange(for: lines, in: document.text)
+      document.surface.selectedRange = range
+      document.surface.reveal(range, policy: .center)
+    }
     focusEditor()
+  }
+
+  /// 行指定（1 起算）を本文の UTF-16 選択区間へ変換する（文書行数を超える番号は最終行へ丸める）。
+  static func selectionRange(for lines: UntrustedLink.LineTarget, in text: TextRope) -> NSRange {
+    let maxRow = max(0, text.lineCount - 1)
+    switch lines {
+    case .line(let line):
+      let row = min(max(0, line - 1), maxRow)
+      return NSRange(location: text.lineStart(row), length: 0)
+    case .range(let range):
+      let startRow = min(max(0, range.lowerBound - 1), maxRow)
+      let endRow = min(max(0, range.upperBound - 1), maxRow)
+      let start = text.lineStart(startRow)
+      let end = NSMaxRange(text.contentRange(ofRow: endRow))
+      return NSRange(location: start, length: max(0, end - start))
+    }
   }
 
   /// 開いている文書 `url` を今の文書にして Files の画面を選び、ツリーでその行を選択して焦点を本文へ移す（開いている文書の

@@ -70,24 +70,34 @@ final class SurfaceDecorTests: EngineTestCase {
     return config.topInset + CGFloat(row) * config.lineHeight + config.baseline + 3 + 0.25
   }
 
-  /// URL の下線は ⌘ を押してその URL の上にポインタがあるときだけ、区間の左端から右端まで、基線の 3 下に文字と同じ色で
-  /// 引く。末尾の句読点には引かない。普段・⌘ を離す・ポインタが URL の外、では引かない。
+  /// URL（`http(s)://`・`file://`）の下線は ⌘ を押してその URL の上にポインタがあるときだけ、区間の左端から右端まで、
+  /// 基線の 3 下に文字と同じ色で引く。末尾の句読点には引かない。普段・⌘ を離す・ポインタが URL の外、では引かない。
   func testLinkUnderlineShowsOnlyUnderTheCommandHoveredURL() throws {
-    let opened = try focusedHost("see https://example.com/a. ok\n", name: "a.txt")
-    let y = underlineY(opened)
-    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y), "普段は下線が無い")
+    let opened = try focusedHost(
+      "see https://example.com/a. ok\nsee file:///a.txt. ok\n", name: "a.txt")
+    let y0 = underlineY(opened, row: 0)
+    let y1 = underlineY(opened, row: 1)
+    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y0), "普段は下線が無い")
+    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y1), "file:// も普段は下線が無い")
 
     hover(opened, at: point(opened, row: 0, column: 10))
     let shot = try pixelShot(opened)
-    XCTAssertEqual(shot.rgb(x(opened, 10.5), y), [204, 204, 204], "URL の中は文字の色")
-    XCTAssertEqual(shot.rgb(x(opened, 4.5), y), [204, 204, 204], "URL の左端から")
-    XCTAssertFalse(shot.hasInk(x(opened, 3.5), y), "URL の前には無い")
-    XCTAssertFalse(shot.hasInk(x(opened, 25.5), y), "末尾の句読点には無い")
+    XCTAssertEqual(shot.rgb(x(opened, 10.5), y0), [204, 204, 204], "URL の中は文字の色")
+    XCTAssertEqual(shot.rgb(x(opened, 4.5), y0), [204, 204, 204], "URL の左端から")
+    XCTAssertFalse(shot.hasInk(x(opened, 3.5), y0), "URL の前には無い")
+    XCTAssertFalse(shot.hasInk(x(opened, 25.5), y0), "末尾の句読点には無い")
+
+    hover(opened, at: point(opened, row: 1, column: 10))
+    let fileShot = try pixelShot(opened)
+    XCTAssertEqual(fileShot.rgb(x(opened, 10.5), y1), [204, 204, 204], "file:// の下線も文字の色")
+    XCTAssertEqual(fileShot.rgb(x(opened, 4.5), y1), [204, 204, 204], "file:// の左端から")
+    XCTAssertFalse(fileShot.hasInk(x(opened, 3.5), y1), "file:// の前には無い")
+    XCTAssertFalse(fileShot.hasInk(x(opened, 17.5), y1), "file:// の末尾句読点には無い")
 
     hover(opened, at: point(opened, row: 0, column: 10), command: false)
-    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y), "⌘ を離せば消える")
+    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y0), "⌘ を離せば消える")
     hover(opened, at: point(opened, row: 0, column: 1))
-    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y), "ポインタが URL の外なら引かない")
+    XCTAssertFalse(try pixelShot(opened).hasInk(x(opened, 10.5), y0), "ポインタが URL の外なら引かない")
   }
 
   /// 面に焦点が無ければ、⌘ を押して URL の上にいても下線は引かない（指にもならない）。
@@ -166,5 +176,41 @@ final class SurfaceDecorTests: EngineTestCase {
     let shot = try pixelShot(opened)
     XCTAssertTrue(shot.hasInk(x(opened, head), underlineY(opened, row: segment)), "前の段の部分")
     XCTAssertTrue(shot.hasInk(x(opened, 1.5), underlineY(opened, row: segment + 1)), "次の段の部分")
+  }
+
+  /// `presentation.linkSchemes` が `.web` の面では `file://` の下線もポインタ当たりも無効になり、
+  /// `.all` との切替でも行キャッシュが混線しない。
+  func testLinkSchemesRestrictsUnderlineAndHitTestWithoutCacheBleed() throws {
+    let opened = try focusedHost(
+      "see https://example.com/a ok\nsee file:///tmp/a.txt ok\n", name: "a.txt")
+    let webPoint = point(opened, row: 0, column: 10)
+    let filePoint = point(opened, row: 1, column: 10)
+    let y0 = underlineY(opened, row: 0)
+    let y1 = underlineY(opened, row: 1)
+
+    // 前提: 既定（.all）では file:// も当たる・下線が出る。
+    hover(opened, at: filePoint)
+    XCTAssertEqual(opened.surface.link(at: filePoint)?.raw, "file:///tmp/a.txt")
+    XCTAssertTrue(try pixelShot(opened).hasInk(x(opened, 10.5), y1), "前提: .all では file:// に下線")
+
+    // .web へ切り替えると file:// は当たりも下線も消え、https:// は有効のまま。
+    opened.surface.setPresentation(
+      SurfacePresentation(showsMinimap: false, linkSchemes: .web), rows: SurfaceRows())
+    hover(opened, at: filePoint)
+    XCTAssertNil(opened.surface.link(at: filePoint), ".web では file:// が非リンク")
+    XCTAssertFalse(
+      try pixelShot(opened).hasInk(x(opened, 10.5), y1), ".web 切替後はキャッシュ混線せず file:// 下線が消える")
+
+    hover(opened, at: webPoint)
+    XCTAssertEqual(opened.surface.link(at: webPoint)?.raw, "https://example.com/a")
+    XCTAssertTrue(try pixelShot(opened).hasInk(x(opened, 10.5), y0), ".web でも https:// は下線が出る")
+
+    // .all へ戻しても .web のキャッシュが残留せず file:// 下線・当たりが復帰する。
+    opened.surface.setPresentation(
+      SurfacePresentation(showsMinimap: false, linkSchemes: .all), rows: SurfaceRows())
+    hover(opened, at: filePoint)
+    XCTAssertEqual(opened.surface.link(at: filePoint)?.raw, "file:///tmp/a.txt")
+    XCTAssertTrue(
+      try pixelShot(opened).hasInk(x(opened, 10.5), y1), ".all 復帰後もキャッシュ混線せず file:// 下線が戻る")
   }
 }

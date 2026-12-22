@@ -311,13 +311,12 @@ extension PrCommentMarkdown {
       }
       let units = string as NSString
       var location = 0
-      for link in LinkDetector.links(in: string) {
+      for link in LinkDetector.links(in: string, schemes: .web) {
         add(
           units.substring(with: NSRange(location: location, length: link.range.location - location))
         )
-        let written = units.substring(with: link.range)
-        links.append(PrCommentMarkdown.allowed(written))
-        add(written)
+        links.append(PrCommentMarkdown.allowed(link.raw))
+        add(link.raw)
         links.removeLast()
         location = NSMaxRange(link.range)
       }

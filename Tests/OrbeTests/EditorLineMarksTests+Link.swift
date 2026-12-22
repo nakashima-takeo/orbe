@@ -38,7 +38,7 @@ extension EditorLineMarksTests {
     }
 
     try click(onURL, [.command])
-    XCTAssertEqual(links.opened.map(\.absoluteString), ["https://a.b/c"])
+    XCTAssertEqual(links.opened, ["https://a.b/c"])
 
     try click(onURL, [])
     XCTAssertEqual(links.opened.count, 1, "素のクリックは開かない")
@@ -71,7 +71,7 @@ extension EditorLineMarksTests {
     responder.mouseDown(with: try mouse(.leftMouseDown, onURL, [.command], in: window))
     XCTAssertEqual(links.opened, [], "押しただけでは開かない")
     responder.mouseUp(with: try mouse(.leftMouseUp, onURL, [.command], in: window))
-    XCTAssertEqual(links.opened.map(\.absoluteString), ["https://a.b/c"], "離して開く")
+    XCTAssertEqual(links.opened, ["https://a.b/c"], "離して開く")
 
     responder.mouseDown(with: try mouse(.leftMouseDown, onURL, [.command], in: window))
     let away = NSPoint(x: onURL.x - 6 * cell, y: onURL.y)  // "see " の上（URL の外）
@@ -92,10 +92,10 @@ extension EditorLineMarksTests {
 /// URL の ⌘クリックの行き先を記録する、面を載せる側の偽物（面は弱く持つので、テストが持っておく）。
 @MainActor
 private final class LinkRecorder: TextSurfaceHost {
-  private(set) var opened: [URL] = []
+  private(set) var opened: [String] = []
   func openFiles(_ urls: [URL]) {}
   func insertionText(forFiles urls: [URL]) -> String { "" }
   func contextMenu() -> NSMenu { NSMenu() }
-  func openLink(_ url: URL) { opened.append(url) }
+  func openLink(_ raw: String) { opened.append(raw) }
   func consumeEscape() -> Bool { false }
 }

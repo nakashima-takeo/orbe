@@ -330,17 +330,16 @@ extension HarnessMarkdown.Converter {
     }
     let units = string as NSString
     var location = 0
-    for match in LinkDetector.links(in: string) {
+    for match in LinkDetector.links(in: string, schemes: .web) {
       appendInlineRun(
         units.substring(
           with: NSRange(location: location, length: match.range.location - location))
       )
       flushPendingRun()
-      let written = units.substring(with: match.range)
-      let url = UntrustedLink(written, localHosts: []).webURL
+      let url = UntrustedLink(match.raw, localHosts: []).webURL
       let id = url != nil ? allocateLinkId() : nil
       links.append(LinkEntry(url: url, id: id))
-      appendInlineRun(written)
+      appendInlineRun(match.raw)
       flushPendingRun()
       links.removeLast()
       location = NSMaxRange(match.range)

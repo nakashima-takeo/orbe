@@ -87,12 +87,14 @@ final class SurfaceLinkHoverEngineTests: EngineTestCase {
       XCTAssertEqual(host.latestHoveredLink, rawURL, "前提: ⌘ ホバーが成立している")
     }
 
-    // 1. 対の陽性: 単独 ⌘ シングルクリック押下中はホバーを維持する。
+    // 1. 対の陽性: 単独 ⌘ シングルクリック押下中はホバーを維持し、離して開く瞬間にホバーを消去する。
     try armHover()
     view.mouseDown(
       with: try makeMouseEvent(.leftMouseDown, at: urlWin, flags: [.command], in: window))
     XCTAssertEqual(host.latestHoveredLink, rawURL, "単独 ⌘ シングルクリック押下中はホバーを維持する")
     view.mouseUp(with: try makeMouseEvent(.leftMouseUp, at: urlWin, flags: [.command], in: window))
+    XCTAssertNil(host.latestHoveredLink, "⌘ クリック発火時にホバーを即消去する")
+    XCTAssertEqual(host.links, [rawURL])
 
     // 2. 選択操作となる修飾クリック・ダブルクリック・⌃ クリック・非リンク押下では即消去する。
     let clearPresses: [PressCase] = [

@@ -39,6 +39,16 @@ public struct TextRope: Sendable {
     row + 1 < lineCount ? lineStart(row + 1) : length
   }
 
+  /// 0 始まりの行の中身の区間（行末の `\n` と、その前の `\r` を除く）。負の行は先頭、行の数を越える行は末尾の空区間。
+  public func contentRange(ofRow row: Int) -> NSRange {
+    guard row >= 0 else { return NSRange(location: 0, length: 0) }
+    guard row < lineCount else { return NSRange(location: length, length: 0) }
+    let start = lineStart(row)
+    var end = row + 1 < lineCount ? lineStart(row + 1) - 1 : length
+    if end > start, units(in: NSRange(location: end - 1, length: 1)).first == 0x0D { end -= 1 }
+    return NSRange(location: start, length: end - start)
+  }
+
   /// オフセットを含む行（その前にある `\n` の数）。
   public func row(containing offset: Int) -> Int {
     let offset = min(max(0, offset), length)

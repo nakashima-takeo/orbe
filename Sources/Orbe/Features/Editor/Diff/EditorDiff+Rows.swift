@@ -369,6 +369,7 @@ extension EditorDiff {
     presentation.numbersOwnLines = !absent
     presentation.foldBand = band
     presentation.rowBands = rowBands
+    presentation.linkSchemes = id.kind.screen == .pullRequest ? .web : .all
     return SurfaceLook(presentation: presentation, rows: rows)
   }
 

@@ -73,30 +73,65 @@ final class DecorTests: XCTestCase {
 
   // MARK: - URL
 
-  private func urls(_ line: String) -> [String] {
-    LinkDetector.links(in: line).map(\.url.absoluteString)
+  private func urls(_ line: String, schemes: LinkDetector.Schemes = .all) -> [String] {
+    LinkDetector.links(in: line, schemes: schemes).map(\.raw)
   }
 
-  func testLinksStartWithHttpAndStopAtStructuralCharacters() {
+  func testLinksStartWithAllowedSchemesAndStopAtStructuralCharacters() {
     XCTAssertEqual(
-      urls("see https://example.com/a?b=1#c and http://x.y"),
+      urls("see https://example.com/a?b=1#c and http://x.y and file:///tmp/a.txt#L10-L20"),
       [
-        "https://example.com/a?b=1#c", "http://x.y",
+        "https://example.com/a?b=1#c", "http://x.y", "file:///tmp/a.txt#L10-L20",
       ])
     XCTAssertEqual(
-      urls("<https://a.b/c> \"https://d.e\" `https://f.g`"),
+      urls("<https://a.b/c> \"https://d.e\" `file:///f/g.swift`"),
       [
-        "https://a.b/c", "https://d.e", "https://f.g",
+        "https://a.b/c", "https://d.e", "file:///f/g.swift",
       ])
-    XCTAssertEqual(urls("ftp://a.b example.com www.x.y"), [], "http(s) 以外・bare domain は取らない")
-    XCTAssertEqual(urls("https://"), [], "本体が無ければ取らない")
+    XCTAssertEqual(urls("ftp://a.b example.com www.x.y"), [], "対象外スキーム・bare domain は取らない")
+    XCTAssertEqual(urls("https:// file://"), [], "本体が無ければ取らない")
+    XCTAssertEqual(
+      urls("see file:///tmp/a.txt and https://example.com", schemes: .web),
+      ["https://example.com"], ".web 指定時は file:// を検出しない")
+    XCTAssertEqual(
+      urls("see file:///tmp/a.txt and https://example.com", schemes: .file),
+      ["file:///tmp/a.txt"], ".file 指定時は http(s):// を検出しない")
+  }
+
+  /// コード本文や日本語文書中の非リンク記述・スキーム途中一致を誤検出せず、元記述文字列をそのまま保持する。
+  func testFileURLBoundariesAndRawPreservation() {
+    XCTAssertEqual(
+      urls("\"file://\\(file.path)\" \"https://\\(host)/api\" https://[invalid https://。"),
+      [], "Swift 文字列補間や壊れた構文は検出しない")
+    XCTAssertEqual(
+      urls(
+        "file://のリンク 「file://」 file://. file://localhost file://localhost?a/b file://localhost#a/b"
+      ),
+      [], "パス開始の / が無い file:// 記述（?・# 以降にのみ / がある場合を含む）は検出しない")
+    XCTAssertEqual(
+      urls("profile:///tmp/a x-file:///tmp/a foo.https://a.b a+https://a.b"),
+      [], "RFC 3986 スキーム文字の直後はスキーム途中として除外する")
+    XCTAssertEqual(
+      urls(
+        "(file:///a) [file:///b] 'file:///c' url:file:///d href=file:///e prefix_file:///f 参照file:///g"
+      ),
+      [
+        "file:///a", "file:///b", "file:///c", "file:///d", "file:///e", "file:///f", "file:///g",
+      ], "非スキーム文字や日本語の直後は検出する")
+    XCTAssertEqual(
+      urls("file:/// file://localhost/ file:///tmp/設計.md#L10 file:///tmp/a%20b.txt"),
+      ["file:///", "file://localhost/", "file:///tmp/設計.md#L10", "file:///tmp/a%20b.txt"])
+    XCTAssertEqual(
+      urls("file:///tmp/\u{202E}a.txt https://example.com/\u{200B}a"),
+      ["file:///tmp/\u{202E}a.txt", "https://example.com/\u{200B}a"],
+      "不可視・Bidi 制御文字はパーセント符号化せず元記述文字列のまま返す")
   }
 
   /// 字を読まずに単位だけで見分ける口は URL を取りこぼさない——URL のある行を「無い」と答えない。
   func testTheQuickCheckNeverMissesALink() {
     for line in [
-      "see https://example.com/a and http://x.y", "https:/a.b", "a :// b", "http:/ /x", "x:/", "",
-      "日本語 https://a.b/c 😀",
+      "see https://example.com/a and http://x.y", "file:///tmp/a.txt", "https:/a.b", "a :// b",
+      "http:/ /x", "x:/", "", "日本語 https://a.b/c 😀", "日本語 file:///tmp/a.txt",
     ] where !urls(line).isEmpty {
       XCTAssertTrue(LinkDetector.mayContainLinks(line.utf16), line)
     }
@@ -106,8 +141,10 @@ final class DecorTests: XCTestCase {
   func testTrailingPunctuationAndUnbalancedClosersAreTrimmed() {
     XCTAssertEqual(urls("https://a.b/c."), ["https://a.b/c"])
     XCTAssertEqual(
-      LinkDetector.links(in: "(https://a.b/c).").map(\.range), [NSRange(location: 1, length: 13)])
+      LinkDetector.links(in: "(https://a.b/c).", schemes: .all).map(\.range),
+      [NSRange(location: 1, length: 13)])
     XCTAssertEqual(urls("(https://a.b/c)."), ["https://a.b/c"])
+    XCTAssertEqual(urls("(file:///tmp/a.txt)."), ["file:///tmp/a.txt"])
     XCTAssertEqual(
       urls("https://en.wikipedia.org/wiki/Foo_(bar)"), ["https://en.wikipedia.org/wiki/Foo_(bar)"])
     XCTAssertEqual(urls("[https://a.b/c]"), ["https://a.b/c"])
@@ -117,11 +154,11 @@ final class DecorTests: XCTestCase {
   }
 
   func testLinkRangesAreUTF16OffsetsWithinTheLine() {
-    let links = LinkDetector.links(in: "日本語 https://a.b/c 😀 https://d.e/")
+    let links = LinkDetector.links(in: "日本語 https://a.b/c 😀 file:///d/e", schemes: .all)
     XCTAssertEqual(
-      links.map(\.range), [NSRange(location: 4, length: 13), NSRange(location: 21, length: 12)])
+      links.map(\.range), [NSRange(location: 4, length: 13), NSRange(location: 21, length: 11)])
     XCTAssertEqual(
-      urls("https://例.jp/パス"), ["https://xn--fsq.jp/%E3%83%91%E3%82%B9"],
-      "URL として解けない文字は符号化して渡す（ホストは punycode）")
+      urls("https://例.jp/パス"), ["https://例.jp/パス"],
+      "非 ASCII 文字も符号化せず元記述文字列のまま返す")
   }
 }

@@ -23,6 +23,7 @@ final class EditorLinkHoverTests: OrbeTestCase {
       https://example.com/auto
       [連絡](mailto:security@orbe.dev)
       [ローカル](file:///etc/hosts)
+      file:///etc/hosts
       [脚本](javascript:alert(1))
       """
     let body = PrCommentBody.make(source, comment: "c1", suggestion: nil, width: 600)
@@ -317,33 +318,42 @@ extension EditorLinkHoverTests {
       window: window, controller: controller, faces: faces, pane: pane)
   }
 
-  fileprivate func hoverCodeURL(
-    _ rawURL: String, in document: EditorDocument, window: OrbeWindowFake
+  func hoverCodeURL(
+    _ rawURL: String, in document: EditorDocument, window: OrbeWindowFake, row: Int = 0
   ) throws {
     let surface = try XCTUnwrap(document.surface as? MetalTextSurface)
-    let view = document.surface.placeView
-    XCTAssertTrue(window.makeFirstResponder(view), "前提: テキスト面へフォーカスを移せる")
-    surface.flush()
-    let y = surface.topInset + surface.config.lineHeight / 2
-    let startX = surface.surfaceLayout.column + 2
-    var localPoint: CGPoint?
-    for step in 0..<100 {
-      let candidate = CGPoint(x: startX + CGFloat(step) * 6, y: y)
-      if surface.linkMatch(at: candidate)?.raw == rawURL {
-        localPoint = candidate
-        break
-      }
-    }
-    let found = try XCTUnwrap(localPoint, "前提: 本文中の URL 座標が見つかる: \(rawURL)")
-    let origin = surface.place?.origin(of: surface) ?? .zero
-    let winPoint = view.convert(CGPoint(x: found.x + origin.x, y: found.y + origin.y), to: nil)
+    let winPoint = try findWindowPoint(for: rawURL, in: surface, row: row, window: window)
     window.pointer = winPoint
     let event = try XCTUnwrap(
       NSEvent.mouseEvent(
         with: .mouseMoved, location: winPoint, modifierFlags: [.command], timestamp: 0,
         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
     )
-    view.mouseMoved(with: event)
+    surface.placeView.mouseMoved(with: event)
+  }
+
+  func findWindowPoint(
+    for rawURL: String, in surface: MetalTextSurface, row: Int, window: OrbeWindowFake
+  ) throws -> NSPoint {
+    let view = surface.placeView
+    XCTAssertTrue(window.makeFirstResponder(view), "前提: テキスト面へフォーカスを移せる")
+    surface.flush()
+    let y =
+      surface.topInset
+      + CGFloat(surface.rows.y(ofLine: row) - surface.scrollPosition.y)
+      + surface.config.lineHeight / 2
+    let startX = surface.surfaceLayout.column + 2
+    var localPoint: CGPoint?
+    for step in 0..<120 {
+      let candidate = CGPoint(x: startX + CGFloat(step) * 6, y: y)
+      if surface.link(at: candidate)?.raw == rawURL {
+        localPoint = candidate
+        break
+      }
+    }
+    let found = try XCTUnwrap(localPoint, "前提: 本文中の URL 座標が見つかる: \(rawURL)")
+    let origin = surface.place?.origin(of: surface) ?? .zero
+    return view.convert(CGPoint(x: found.x + origin.x, y: found.y + origin.y), to: nil)
   }
 
   fileprivate func assertOverlayZOrder(
@@ -359,7 +369,7 @@ extension EditorLinkHoverTests {
     XCTAssertLessThan(overlayIdx, dockIdx, "ホバーオーバーレイは dockHost より背面")
   }
 
-  fileprivate func visibleHoverText(_ pane: EditorPaneView) -> String? {
+  func visibleHoverText(_ pane: EditorPaneView) -> String? {
     guard let overlay = pane.linkHover, !overlay.isHidden, let display = overlay.model.display
     else { return nil }
     return display.runs.map(\.text).joined()
