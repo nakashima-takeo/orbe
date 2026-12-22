@@ -48,7 +48,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       number: number, title: "pr \(number)", updatedAt: Date(timeIntervalSince1970: 0),
       author: "someone", bodyText: "", assignees: [], labels: [],
       pullRequest: .init(
-        isDraft: false, review: nil, checks: nil, reviewers: [], teams: [], headRefName: head,
+        isDraft: false, review: nil, checks: nil, headRefName: head,
         headRepository: GitHubRepoName(nameWithOwner: repository), baseRefName: "main",
         additions: 0, deletions: 0))
   }

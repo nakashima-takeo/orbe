@@ -4,15 +4,14 @@ import XCTest
 
 /// open 一覧の 1 項目（`GitHubOpenItem`）を GraphQL の `issues` / `pullRequests` のノードから読む規則。
 ///
-/// 壊れると何が起きるか: PR が Issue の区分に出る。チーム宛のレビュー依頼が個人宛と読まれ、「レビュー依頼 ·
-/// あなた宛」と誤って出る、または「自分をレビュアーにする」の判定が狂う。消えたアカウントの作成者が 1 件
-/// 混じっただけで、そのページの項目がまるごと出なくなる。
+/// 壊れると何が起きるか: PR が Issue の区分に出る。PR の CI・レビューの判定・head のブランチが違う値で出る。
+/// 作成者のアカウントが消えた項目が 1 件混じっただけで、そのページの項目がまるごと出なくなる。
 final class GitHubOpenItemTests: OrbeTestCase {
   private func decode(_ json: String) throws -> GitHubOpenItem {
     try JSONDecoder().decode(GitHubOpenItem.self, from: Data(json.utf8))
   }
 
-  func testPullRequestNodeSplitsPersonalAndTeamReviewRequests() throws {
+  func testPullRequestNodeReadsItsValues() throws {
     let item = try decode(
       #"""
       {"__typename":"PullRequest","number":214,"title":"t","updatedAt":"2026-10-04T12:00:00Z",
@@ -20,12 +19,7 @@ final class GitHubOpenItemTests: OrbeTestCase {
        "isDraft":true,"reviewDecision":"CHANGES_REQUESTED","bodyText":"概要",
        "headRefName":"fix/x","baseRefName":"main","headRepository":{"name":"r"},
        "headRepositoryOwner":{"login":"alice"},"additions":12,"deletions":3,
-       "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]},
-       "reviewRequests":{"nodes":[
-         {"requestedReviewer":{"__typename":"User","login":"me"}},
-         {"requestedReviewer":{"__typename":"Team","slug":"core","organization":{"login":"orbe"}}},
-         {"requestedReviewer":{"__typename":"Bot"}},
-         {"requestedReviewer":null}]}}
+       "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}}
       """#)
 
     XCTAssertEqual(item.kind, .pr)
@@ -36,8 +30,7 @@ final class GitHubOpenItemTests: OrbeTestCase {
     XCTAssertEqual(
       item.pullRequest,
       .init(
-        isDraft: true, review: .changesRequested, checks: .failure, reviewers: ["me"],
-        teams: ["orbe/core"], headRefName: "fix/x",
+        isDraft: true, review: .changesRequested, checks: .failure, headRefName: "fix/x",
         headRepository: GitHubRepoName(nameWithOwner: "alice/r"), baseRefName: "main",
         additions: 12, deletions: 3))
     XCTAssertEqual(

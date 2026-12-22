@@ -269,10 +269,6 @@ struct GitHubOpenItem: Equatable {
     let isDraft: Bool
     let review: GitHubReviewDecision?
     let checks: GitHubCheckRollup?
-    /// 個人宛のレビュー依頼の login。
-    let reviewers: [String]
-    /// チーム宛のレビュー依頼（`org/slug`）。
-    let teams: [String]
     let headRefName: String
     /// head 側のリポジトリ。消えていれば nil。
     let headRepository: GitHubRepoName?
@@ -307,7 +303,7 @@ extension GitHubOpenItem: Decodable {
   private enum CodingKeys: String, CodingKey {
     case typename = "__typename"
     case number, title, updatedAt, author, bodyText, assignees, labels, isDraft, reviewDecision,
-      commits, reviewRequests, headRefName, baseRefName, additions, deletions
+      commits, headRefName, baseRefName, additions, deletions
   }
 
   /// 更新日時が読めない項目は、壊れた応答として、その一覧の取得を失敗で終える（並べ直しの鍵が無い）。
@@ -335,21 +331,11 @@ extension GitHubOpenItem: Decodable {
       pullRequest = nil
       return
     }
-    let reviewers =
-      try c.decodeIfPresent(OpenItemReviewRequests.self, forKey: .reviewRequests)?.nodes?
-      .compactMap { $0?.requestedReviewer } ?? []
     pullRequest = PullRequest(
       isDraft: try c.decodeIfPresent(Bool.self, forKey: .isDraft) ?? false,
       review: try c.decodeIfPresent(String.self, forKey: .reviewDecision).flatMap(
         GitHubReviewDecision.init(rawValue:)),
       checks: try c.decodeIfPresent(GitHubLastCommit.self, forKey: .commits)?.checks,
-      reviewers: reviewers.compactMap { $0.typename == "User" ? $0.login : nil },
-      teams: reviewers.compactMap { reviewer in
-        guard reviewer.typename == "Team", let slug = reviewer.slug,
-          let organization = reviewer.organization?.login
-        else { return nil }
-        return "\(organization)/\(slug)"
-      },
       headRefName: try c.decode(String.self, forKey: .headRefName),
       headRepository: try PullRequestHeadRepository(from: decoder).name,
       baseRefName: try c.decode(String.self, forKey: .baseRefName),
@@ -362,21 +348,3 @@ private struct OpenItemLogin: Decodable { let login: String? }
 private struct OpenItemLogins: Decodable { let nodes: [OpenItemLogin?]? }
 private struct OpenItemLabel: Decodable { let name: String? }
 private struct OpenItemLabels: Decodable { let nodes: [OpenItemLabel?]? }
-
-private struct OpenItemReviewRequests: Decodable {
-  struct Node: Decodable { let requestedReviewer: OpenItemReviewer? }
-  let nodes: [Node?]?
-}
-
-/// `User` は login、`Team` は所属の組織と slug。ほかの種別は読まない。
-private struct OpenItemReviewer: Decodable {
-  enum CodingKeys: String, CodingKey {
-    case typename = "__typename"
-    case login, slug, organization
-  }
-
-  let typename: String
-  let login: String?
-  let slug: String?
-  let organization: OpenItemLogin?
-}

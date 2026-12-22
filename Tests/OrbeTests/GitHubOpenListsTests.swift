@@ -24,7 +24,7 @@ final class GitHubOpenListsTests: OrbeTestCase {
       number: number, title: "pr \(number)", updatedAt: Date(timeIntervalSince1970: 0),
       author: nil, bodyText: "", assignees: [], labels: [],
       pullRequest: .init(
-        isDraft: false, review: nil, checks: nil, reviewers: [], teams: [], headRefName: "feat",
+        isDraft: false, review: nil, checks: nil, headRefName: "feat",
         headRepository: nil, baseRefName: "main", additions: 0, deletions: 0))
   }
 

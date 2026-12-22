@@ -76,7 +76,7 @@ extension DesignSceneFixtures {
           number: 220, title: "docs: typo in README", updatedAt: designOpenedAt, author: "guest",
           bodyText: "README の誤字を直しました。", assignees: [], labels: [],
           pullRequest: .init(
-            isDraft: false, review: nil, checks: nil, reviewers: [], teams: [],
+            isDraft: false, review: nil, checks: nil,
             headRefName: "patch-1", headRepository: GitHubRepoName(nameWithOwner: "guest/orbe"),
             baseRefName: "main", additions: 1, deletions: 1)),
         at: 0)
@@ -93,7 +93,7 @@ extension DesignSceneFixtures {
           number: 222, title: "feat: run automations from MCP", updatedAt: designOpenedAt,
           author: "me", bodyText: "MCP から自動化を走らせられるようにする。", assignees: [], labels: [],
           pullRequest: .init(
-            isDraft: false, review: nil, checks: .pending, reviewers: [], teams: [],
+            isDraft: false, review: nil, checks: .pending,
             headRefName: "feat/mcp-automation",
             headRepository: GitHubRepoName(nameWithOwner: "orbe-dev/orbe"), baseRefName: "main",
             additions: 120, deletions: 8)),

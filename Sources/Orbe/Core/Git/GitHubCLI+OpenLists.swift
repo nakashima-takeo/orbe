@@ -39,7 +39,7 @@ extension GitHubCLI {
   static let openPullRequestLimit = 500
   /// issue の 1 ページの件数（GitHub GraphQL の上限）。
   static let openIssuePageSize = 100
-  /// PR の 1 ページの件数。PR はレビュー状態・CI・レビュー依頼・head・差分の行数と本文の平文の算出で重く、GitHub が
+  /// PR の 1 ページの件数。PR はレビュー状態・CI・head・差分の行数と本文の平文の算出で重く、GitHub が
   /// サーバ側で打ち切る 10 秒を 1 ページが越えると、そのページから先が取れない。PR の多い 5 リポジトリ（kubernetes・
   /// rust・flutter・vscode・cli）で 5 ページずつ取る実測を繰り返すと、1 ページの所要の最大は 25 件で 8.3 秒、
   /// 22 件で 8.7 秒、20 件で 6.4 秒（20 件は計 92 ページ）。20 件で 7 秒以内に収める。
@@ -91,9 +91,7 @@ extension GitHubCLI {
       repo: repo, connection: "pullRequests",
       fields: openItemFields + " isDraft reviewDecision headRefName baseRefName "
         + "headRepository{name} headRepositoryOwner{login} additions deletions "
-        + "commits(last:1){nodes{commit{statusCheckRollup{state}}}} "
-        + "reviewRequests(first:20){nodes{requestedReviewer{"
-        + "__typename ...on User{login} ...on Team{slug organization{login}}}}}",
+        + "commits(last:1){nodes{commit{statusCheckRollup{state}}}}",
       first: first, after: after)
   }
 

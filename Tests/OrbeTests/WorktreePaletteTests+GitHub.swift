@@ -279,7 +279,7 @@ extension WorktreePaletteTests {
           number: 200, title: "fork", updatedAt: Date(timeIntervalSince1970: 0), author: "guest",
           bodyText: "", assignees: [], labels: [],
           pullRequest: .init(
-            isDraft: false, review: nil, checks: nil, reviewers: [], teams: [],
+            isDraft: false, review: nil, checks: nil,
             headRefName: "patch-1", headRepository: GitHubRepoName(nameWithOwner: "guest/orbe"),
             baseRefName: "main", additions: 0, deletions: 0)))
     }
