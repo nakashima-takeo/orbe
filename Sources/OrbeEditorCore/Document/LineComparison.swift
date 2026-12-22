@@ -47,21 +47,13 @@ public struct LineComparison: Equatable, Sendable {
 
 extension LineComparison {
   /// 当てた順の編集の列で、最初の編集の前の本文に対する結果を、最後の編集の後の本文に対するものへ写す（区間は
-  /// `VersionedEdit.track`、対は `RowRanges.track`）。両端が同じ区間に入らなくなった対は外す。
+  /// `VersionedEdit.track`、対は `RowRanges.track`）。区間のずらしは、区間に入っている行を区間の外へ出さないので、対の両端は
+  /// 同じ区間に入ったまま動く。
   func tracked(through edits: some Collection<VersionedEdit>) -> LineComparison {
     guard !edits.isEmpty else { return self }
-    let hunks = VersionedEdit.track(hunks, through: edits)
     var pairs = pairs
     pairs.track(through: edits.lazy.map(\.span))
-    if edits.contains(where: \.shiftsLines) {
-      var next = hunks[...]
-      pairs.keep { pair in
-        next = next.drop { $0.oldLines.upperBound <= pair.old }
-        return next.first.map { $0.oldLines.contains(pair.old) && $0.newLines.contains(pair.new) }
-          ?? false
-      }
-    }
-    return LineComparison(hunks: hunks, pairs: pairs)
+    return LineComparison(hunks: VersionedEdit.track(hunks, through: edits), pairs: pairs)
   }
 }
 

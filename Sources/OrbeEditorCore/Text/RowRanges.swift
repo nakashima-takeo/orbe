@@ -1,3 +1,5 @@
+import Foundation
+
 /// `RowRanges` の行。`line` は、編集でずらす本文の行。
 public protocol RangedRow: Equatable, Sendable {
   var line: Int { get set }
@@ -146,14 +148,6 @@ extension RowRanges {
     return indices.lowerBound..<next
   }
 
-  /// `isKept` が偽の行を、範囲ごと外す（行の昇順に 1 回ずつ問う）。
-  mutating func keep(where isKept: (Row) -> Bool) {
-    let kept = entries.filter { isKept($0.row) }
-    guard kept.count < entries.count else { return }
-    entries = kept
-    pack()
-  }
-
   /// 外した行と、まとめた範囲の空きを詰める。
   private mutating func pack() {
     var packed: [Span] = []
@@ -168,15 +162,32 @@ extension RowRanges {
 }
 
 /// 編集 1 つの始まりと終わりの位置（前の終わりは編集の前の本文、後の終わりは編集の後の本文の位置）。
-public struct EditSpan: Equatable, Sendable {
-  public let start: TextPoint
-  public let oldEnd: TextPoint
-  public let newEnd: TextPoint
+struct EditSpan: Equatable, Sendable {
+  let start: TextPoint
+  let oldEnd: TextPoint
+  let newEnd: TextPoint
 
-  public init(start: TextPoint, oldEnd: TextPoint, newEnd: TextPoint) {
-    self.start = start
-    self.oldEnd = oldEnd
-    self.newEnd = newEnd
+  /// 編集の束 `batch`（束の前の本文 `text` の座標で、重ならない昇順）を文書が当てるときの、編集の列の位置。文書は後ろから
+  /// 1 つずつ、変わらない先頭と末尾を落とした編集（→ `TextEdit.narrowed`）にして当てる。
+  static func applying(_ batch: [TextEdit], to text: TextRope) -> [EditSpan] {
+    let edits = batch.map { $0.narrowed(replacing: text.units(in: $0.range)) }
+    let rows = text.rows(
+      ofAscending: edits.flatMap { edit in
+        [edit.range.location, NSMaxRange(edit.range)].map { NSRange(location: $0, length: 0) }
+      }
+    ).map(\.lowerBound)
+    return edits.indices.reversed().map { index in
+      let edit = edits[index]
+      let (first, last) = (rows[2 * index], rows[2 * index + 1])
+      let firstStart = text.lineStart(first)
+      let start = TextPoint(row: first, column: edit.range.location - firstStart)
+      let lastStart = last == first ? firstStart : text.lineStart(last)
+      let breaks = edit.replacement.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 }
+      let tail = edit.replacement.count - (edit.replacement.lastIndex(of: 0x0A).map { $0 + 1 } ?? 0)
+      return EditSpan(
+        start: start, oldEnd: TextPoint(row: last, column: NSMaxRange(edit.range) - lastStart),
+        newEnd: TextPoint(row: first + breaks, column: breaks == 0 ? start.column + tail : tail))
+    }
   }
 
   /// 編集に掛かる行 `row`（編集の前の本文の `start.row...oldEnd.row`）の残った字が付く編集の後の行と、その行の中の置換。
