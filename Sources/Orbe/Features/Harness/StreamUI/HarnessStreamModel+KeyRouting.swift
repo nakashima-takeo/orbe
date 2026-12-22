@@ -89,7 +89,7 @@ extension HarnessStreamModel {
   @discardableResult
   private func returnFocusToComposer() -> MessageTextView? {
     focusCoordinator.returnFocusToComposerForInput(
-      in: boundBody?.hostView, canCompose: canCompose, showsComposerInput: showsComposerInput)
+      in: boundBody?.hostView, canCompose: canCompose, hasActiveInquiry: hasActiveInquiry)
   }
 
   private func performScrollKey(_ key: HarnessStreamScrollKey) {
