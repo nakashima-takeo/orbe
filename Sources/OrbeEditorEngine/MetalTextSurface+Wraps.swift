@@ -241,6 +241,12 @@ extension MetalTextSurface {
   }
 }
 
+/// 差し込んだ行の出どころを弱く保持する枠（diff 終了後に古い版を握り続けない）。
+@MainActor
+struct WeakRowSource {
+  weak var value: (any SurfaceRowSource)?
+}
+
 /// 差し込んだ行の出どころ 1 件から引いたもの（main だけが持つ）——並びを置いたときに引いた出どころの写し（差し込んだ行の
 /// 折り返しを計算する本文）と、今の並びの差し込んだ行が指すその出どころの行の UTF-8 のバイト数の合計と、出どころの行ごとの
 /// 折り返しの覚え。

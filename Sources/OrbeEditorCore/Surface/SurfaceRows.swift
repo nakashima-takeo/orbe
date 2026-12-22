@@ -10,6 +10,9 @@ public struct SurfaceRows {
   public var spans: [LineSpan]
   /// 差し込んだ行が指す行の出どころの配列（行を指す差し込んだ行が無ければ空でよい）。
   public var sources: [any SurfaceRowSource]
+  /// 見え方を替える字の範囲（文書の行の範囲は、置く時点の文書の写しの行で書く。行は昇順、行の中の範囲は昇順で交わらない）。
+  /// 面自身の編集で字に付いて動く（→ `TextSurface.setPresentation`）。範囲だけを置き直すなら `TextSurface.setCharacters`。
+  public var characters: SurfaceCharacters
   /// 行の頭の印の知らせを受けるもの（面は弱く持つ。最後に置いた並びの受け手だけが受ける——中身が今と同じ並びを置けば、
   /// 面は並びを置き直さず、受け手だけを付け替える）。
   public var leadingMarkTarget: (any SurfaceLeadingMarkTarget)?
@@ -31,7 +34,7 @@ public struct SurfaceRows {
 
   public init(
     insertions: [RowInsertion] = [], spans: [LineSpan] = [],
-    sources: [any SurfaceRowSource] = [],
+    sources: [any SurfaceRowSource] = [], characters: SurfaceCharacters = SurfaceCharacters(),
     leadingMarkTarget: (any SurfaceLeadingMarkTarget)? = nil, folds: [Range<Int>] = [],
     foldTarget: (any SurfaceFoldTarget)? = nil,
     actionGutterTarget: (any SurfaceActionGutterTarget)? = nil,
@@ -40,6 +43,7 @@ public struct SurfaceRows {
     self.insertions = insertions
     self.spans = spans
     self.sources = sources
+    self.characters = characters
     self.leadingMarkTarget = leadingMarkTarget
     self.folds = folds
     self.foldTarget = foldTarget
