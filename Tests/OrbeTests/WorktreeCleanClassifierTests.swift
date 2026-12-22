@@ -125,6 +125,17 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
     XCTAssertEqual(chips(nil), [.tabOpen], "素のシェルでもタブが開いていれば使用中")
   }
 
+  /// エディターに未保存の変更がある worktree は、ほかの条件がすべて安全でも使用中（消すと、ディスクに無い編集を失う）。
+  func testUnsavedDocumentKeepsAnOtherwiseSafeWorktreeInUse() {
+    let r = row(
+      WorktreeCleanFacts(
+        path: "/wt/x", branch: "feat/x", track: .gone, openPR: .none, status: clean,
+        containment: .patchEquivalent(target: "main"), operation: .none,
+        occupancy: .unsavedDocument(path: "/wt/x/a.txt")))
+    XCTAssertEqual(r.group, .inUse)
+    XCTAssertEqual(r.chips, [.unsavedDocument], "消せない理由が行に出る")
+  }
+
   /// 推定が 1 つも立たなければ、安全確認を通っていても候補にはしない。
   func testNoHintStaysCaution() {
     let r = row(
