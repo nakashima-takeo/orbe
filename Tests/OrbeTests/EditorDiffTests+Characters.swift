@@ -88,12 +88,15 @@ extension EditorDiffTests {
     waitMarked(
       diff, left: Marked(document: ["let area = measure(width, height, [-64-])"]),
       right: Marked(document: ["let area = measure(width, height, {+256+})"]), "開いた後")
-    pumpMain(until: { diff.isCaughtUp }, "前提: 開いた後の取り直しが済み、次に届くのは打った後の結果だけ")
+    pumpMain(until: { diff.isCaughtUp }, "前提: 開いた後の取り直しが済んでいる")
 
     document.surface.replaceAll(with: "let area = measure(depth, height, 256)\n")
     let left = Marked(document: ["let area = measure([-width-], height, [-64-])"])
     let right = Marked(document: ["let area = measure({+depth+}, height, {+256+})"])
-    waitMarked(diff, left: left, right: right, "行の中だけを書き換えた後")
+    // 同期で受け取り、git の状態の知らせによる並びの作り直しを挟まずに見る。
+    XCTAssertTrue(document.waitUntilCaughtUp(), "前提: 打った後の裏の結果を受け取っている")
+    XCTAssertEqual(marked(diff.oldSurface), left, "行の中だけを書き換えた結果が届いた直後の左")
+    XCTAssertEqual(marked(diff.newSurface), right, "行の中だけを書き換えた結果が届いた直後の右")
 
     resize(window, width: 900)
     pumpMain(until: { diff.presented == .inline }, "インライン")
