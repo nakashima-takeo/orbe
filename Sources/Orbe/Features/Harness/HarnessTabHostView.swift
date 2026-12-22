@@ -12,6 +12,7 @@ enum HarnessFaceChromeAction: Equatable {
 final class HarnessTabHostView: NSView {
   let translucency: ChromeTranslucency
   let linkHoverController = HarnessLinkHoverController()
+  let fileDropView = HarnessFileDropView()
   var linkHover: LinkHoverOverlay?
   var windowObservers: [NSObjectProtocol] = []
 
@@ -37,6 +38,7 @@ final class HarnessTabHostView: NSView {
     wantsLayer = true
     layer?.isOpaque = false
     install(placeholder)
+    installFileDropView()
     wireLinkHoverController()
   }
 
@@ -150,16 +152,13 @@ final class HarnessTabHostView: NSView {
 
   override func keyDown(with event: NSEvent) {}
 
+  /// 中身は常に最背面へ入れ、ファイルドロップの受け口とリンクホバーのチップを手前に保つ。
   private func install(_ view: NSView) {
     view.wantsLayer = true
     view.layer?.isOpaque = false
     view.frame = bounds
     view.autoresizingMask = [.width, .height]
-    if let linkHover, linkHover.superview === self {
-      addSubview(view, positioned: .below, relativeTo: linkHover)
-    } else {
-      addSubview(view)
-    }
+    addSubview(view, positioned: .below, relativeTo: nil)
   }
 }
 

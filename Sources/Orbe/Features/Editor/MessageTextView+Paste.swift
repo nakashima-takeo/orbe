@@ -10,12 +10,16 @@ extension MessageTextView {
     pastePlainText()
   }
 
-  /// クリップボードの文字列を欄の属性で選択範囲へ入れる。1 回の貼り付けを 1 回の取り消し単位にし、単一行モードでは改行を
-  /// 空白にする。文字列が無ければ何もしない。
+  /// クリップボードの文字列を入れる。文字列が無ければ何もしない。
   private func pastePlainText() {
-    guard isEditable, let raw = AppPasteboard.current.string(forType: .string), !raw.isEmpty else {
-      return
-    }
+    guard let raw = AppPasteboard.current.string(forType: .string) else { return }
+    insertPlainText(raw)
+  }
+
+  /// 文字列を欄の属性で選択範囲へ入れる。1 回の挿入を 1 回の取り消し単位にし、単一行モードでは改行を空白にする。
+  /// 編集できないとき・空文字のときは何もしない。
+  func insertPlainText(_ raw: String) {
+    guard isEditable, !raw.isEmpty else { return }
     let text =
       allowsNewlines
       ? raw
