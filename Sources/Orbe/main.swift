@@ -16,6 +16,30 @@ if let path = ProcessInfo.processInfo.environment["PATH"] {
   setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)
 }
 
+// state ディレクトリを専有する。state に触れる処理（下の ShellPATH が最初）より前に行う。
+// 専有できない理由が「別のプロセスが専有中」でなければ、専有なしで起動を続ける——ロックが使えない環境で
+// ターミナルが起動しない害の方が大きい。
+let stateDirLock: StateDirLock?
+switch StateDir.base().map(StateDirLock.acquire(in:)) {
+case .acquired(let lock):
+  stateDirLock = lock
+case .held(let holder):
+  // 相手を前面に出せるかは起動方法で変わる。通常のアプリとして NSApplication へ接続すると、実行ファイルの直接起動では
+  // activate が拒否され、接続しないと、`open -n` では成功を返しても前面に出ないことがある。接続して UI を持たない
+  // プロセスになれば、どちらでも通る。
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  holder.flatMap(NSRunningApplication.init(processIdentifier:))?.activate()
+  NSLog(
+    "[state] state directory is in use by another Orbe (pid \(holder.map(String.init) ?? "unknown")), exiting"
+  )
+  exit(0)
+case .unavailable(let reason):
+  NSLog("%@", "[state] cannot lock the state directory, continuing without it: \(reason)")
+  stateDirLock = nil
+case nil:
+  stateDirLock = nil
+}
+
 // zsh 補完の ZDOTDIR shim を GUI プロセス env に据える。surface spawn の base env は
 // プロセス env そのものなので、Ghostty 初期化（下の Ghostty.shared）より前に一度だけ行う。
 CompletionShim.activate()
