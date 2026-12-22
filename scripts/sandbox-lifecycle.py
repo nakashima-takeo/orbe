@@ -13,6 +13,8 @@
 - 起動したインスタンスの coalition に属するプロセス。coalition には LaunchServices の起動ごとに番号が付き、
   子孫は setsid や二重 fork で切り離されても、アプリが終わった後も、同じ番号に属する。
 - コピーの中の実行ファイルで動いているプロセス。人が終了して開き直したインスタンスは、別の coalition になる。
+  その coalition 全体には広げない。コピーの中の実行ファイルを常用の Orbe のタブから起動すると、そのプロセスは
+  常用の Orbe の coalition に属し、広げると常用の Orbe ごと終わるため。
 """
 
 import contextlib
