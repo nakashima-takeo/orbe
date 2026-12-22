@@ -44,7 +44,7 @@ extension EditorPaneView {
     guard let raw = pressed.link else { return [] }
     return [
       item(.linkOpen) { $0.openLink(raw) },
-      item(.linkCopy) { _ in AppPasteboard.copy(UntrustedLink(raw).copyString) },
+      item(.linkCopy) { _ in AppPasteboard.copy(UntrustedLink(raw).visibleString) },
     ]
   }
 

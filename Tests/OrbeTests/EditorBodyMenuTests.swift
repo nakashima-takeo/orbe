@@ -176,17 +176,18 @@ final class EditorBodyMenuTests: OrbeTestCase {
       try copied(outside, row: 0, column: 0), outside.document.url.path + ":1", "根の外")
   }
 
-  /// リンクの 2 項目は、⌘クリックと同じ安全判定を通る。不可視の文字で偽装したリンクは開かず、コピーする文字列ではその文字を
-  /// 見える表記にする。
+  /// 「リンクを開く」は、⌘クリックと同じ安全判定を通り、不可視の文字で偽装したリンクを開かない。「リンクをコピー」は、本文に
+  /// 書かれた文字列をホスト名と行の指定も含めてコピーし、不可視の文字だけを見える表記にする。
   func testADisguisedLinkIsNotOpenedAndIsCopiedVisibly() throws {
-    let hosted = try host("file:///missing/a\u{200B}b\n")
+    let hosted = try host("file://other/missing/a\u{200B}b#L10-L20\n")
     try choose(.linkOpen, in: try rightClick(hosted, row: 0, column: 3))
     let window = try XCTUnwrap(hosted.pane.window)
     let sheet = try XCTUnwrap(window.attachedSheet, "開かない理由を示す")
     window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
 
     try choose(.linkCopy, in: try rightClick(hosted, row: 0, column: 3))
-    XCTAssertEqual(AppPasteboard.current.string(forType: .string), "/missing/a\\u{200B}b")
+    XCTAssertEqual(
+      AppPasteboard.current.string(forType: .string), "file://other/missing/a\\u{200B}b#L10-L20")
   }
 
   /// 「差分を開く」は変化のあるファイルでだけ出て、作業ツリー側に変化があればその差分を、無ければステージ済みの差分を開く。
