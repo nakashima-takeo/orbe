@@ -5,12 +5,6 @@ const OrbeFind = (() => {
   const ALL = "orbe-find";
   const CURRENT = "orbe-find-current";
 
-  const INLINE = new Set(
-    (
-      "a abbr b bdi bdo cite code del dfn em i ins kbd mark picture q rp rt ruby s samp small span " +
-      "strike strong sub sup time tt u var wbr"
-    ).split(" "));
-
   let needle = "";
   let limit = 0;
   let matches = [];
@@ -33,7 +27,7 @@ const OrbeFind = (() => {
         return;
       }
       if (node.localName === "img" || OrbePosition.isFolded(node)) return;
-      const isInline = INLINE.has(node.localName);
+      const isInline = OrbeRebuild.INLINE.has(node.localName);
       if (!isInline) flush();
       for (const child of node.childNodes) visit(child);
       if (!isInline) flush();

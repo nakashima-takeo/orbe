@@ -19,6 +19,13 @@ const OrbeRebuild = (() => {
       "param progress script select slot style svg template textarea title track video"
     ).split(" "));
 
+  // 行の中に並ぶ要素。
+  const INLINE = new Set(
+    (
+      "a abbr b bdi bdo cite code del dfn em i ins kbd mark picture q rp rt ruby s samp small span " +
+      "strike strong sub sup time tt u var wbr"
+    ).split(" "));
+
   const COMMON = ["align", "title", "dir", "lang"];
   const ATTRIBUTES = {
     col: ["valign", "width"],
@@ -68,6 +75,16 @@ const OrbeRebuild = (() => {
     return span;
   }
 
+  // `parent` の直下の字を要素で包む。ブロックと並ぶ字は要素の無い箱に入り、WebKit はそこに `::highlight` を当てない。
+  function wrapTexts(parent) {
+    for (const node of [...parent.childNodes]) {
+      if (node.nodeType !== Node.TEXT_NODE || node.data.trim() === "") continue;
+      const span = workshop.createElement("span");
+      node.replaceWith(span);
+      span.append(node);
+    }
+  }
+
   class Builder {
     constructor(number) {
       this.number = number;
@@ -115,6 +132,7 @@ const OrbeRebuild = (() => {
       const anchor = node.getAttribute("id") ?? node.getAttribute("name");
       if (anchor) made.setAttribute("data-anchor", anchor);
       this.children(node, made);
+      if ([...made.children].some((child) => !INLINE.has(child.localName))) wrapTexts(made);
       if (name === "pre" && range && made.firstChild?.localName === "code") {
         this.codes.push({ element: made.firstChild, line: Number(range[1]) });
       }
@@ -172,6 +190,7 @@ const OrbeRebuild = (() => {
       const builder = new Builder(number);
       const holder = workshop.createElement("div");
       builder.append(node, holder);
+      wrapTexts(holder);
       if (!holder.hasChildNodes()) continue;
       result.push({
         nodes: [...holder.childNodes],
@@ -183,5 +202,5 @@ const OrbeRebuild = (() => {
     return result;
   }
 
-  return { blocks, alternative };
+  return { INLINE, blocks, alternative };
 })();
