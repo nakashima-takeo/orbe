@@ -334,11 +334,20 @@ final class OrbeCliProcessTests: OrbeTestCase {
           .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       }, "シェルのプロンプトが描かれない（この後の入力は捨てられうる）")
 
-    surface.controlSendText("orb tab new")
+    surface.controlSendText("echo \"$0\"; orb tab new")
     surface.controlSendKey(try XCTUnwrap(ControlKey.parse("enter")))
 
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) { control.target.current.tabs.count == 2 },
       "bare `orb` がタブ内で解決していない: \(surface.controlReadText(scrollback: true) ?? "")")
+
+    // シェルを指定しないタブは、開発者のシェルの設定を読まない dash（`TestIsolation.shell`）で起動する。親プロセスが
+    // launchd の場合を除くのは、libghostty が `SHELL` を読まないため。
+    if getppid() != 1 {
+      XCTAssertTrue(
+        waitUntil(ControlProcess.tabSettleTimeout) {
+          (surface.controlReadText(scrollback: true) ?? "").contains("/bin/dash")
+        }, "シェルを指定しないタブが、隔離ハーネスの決めたシェルで起動していない（開発者のシェルの設定が読まれる）")
+    }
   }
 }
