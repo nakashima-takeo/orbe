@@ -35,23 +35,6 @@ extension OrbeCliProcessTests {
       "wait --help の既定が WaitTimeout.eventDefaultMs と食い違っている: \(wait.stdout)")
   }
 
-  /// `orb automation --help` にコピーされている、`trial --wait` の待ち時間（`--timeout-ms`）の既定・上限と、
-  /// `runs` の 1 ページの件数（`--limit`）の既定・上限は、control と同じ値。
-  func testAutomationHelpLimitsMatchControl() {
-    let outcome = ControlProcess.orbWithoutServer(["automation", "--help"])
-    XCTAssertEqual(outcome.status, 0, "automation --help は socket 不達でも exit 0: \(outcome.stderr)")
-    let help = outcome.stdout.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    XCTAssertTrue(
-      help.contains(
-        "`--timeout-ms` (default \(WaitTimeout.promptDefaultMs), max \(WaitTimeout.maxMs))"),
-      "trial の --timeout-ms の既定 / 上限が WaitTimeout と食い違っている: \(help)")
-    XCTAssertTrue(
-      help.contains(
-        "`--limit` (default \(AutomationStore.historyPage), max \(AutomationStore.historyPageLimit))"
-      ),
-      "runs の --limit の既定 / 上限が AutomationStore と食い違っている: \(help)")
-  }
-
   /// `orb tab --help` の `KEYS:` は control の `ControlKey.namedKeys` と同じ集合。
   ///
   /// 弾くのは control（`ControlKey.parse` が -32602）だが、help は socket 不達でも出す必要が
@@ -68,57 +51,6 @@ extension OrbeCliProcessTests {
     XCTAssertEqual(
       Set(listed), Set(ControlKey.namedKeys.keys),
       "tab --help の KEYS が ControlKey と食い違っている")
-  }
-
-  /// `orb board --help` の `KINDS:` は control の `BoardWidget` と同じ集合。種類の後の括弧は説明で、行をまたぐ。
-  ///
-  /// 弾くのは control（知らない種類は -32602）だが、help は socket 不達でも出す必要があるため CLI に種類を写している。
-  /// 写しが欠けると、置けるウィジェットが help を読む人と AI から見えなくなる。
-  func testBoardHelpListsEveryKind() throws {
-    let outcome = ControlProcess.orbWithoutServer(["board", "--help"])
-    XCTAssertEqual(outcome.status, 0, "board --help は socket 不達でも exit 0: \(outcome.stderr)")
-    let text = outcome.stdout.replacingOccurrences(of: "\n", with: " ")
-    let start = try XCTUnwrap(
-      text.range(of: "KINDS: "), "board --help に KINDS: が無い: \(outcome.stdout)"
-    ).upperBound
-    var depth = 0
-    var names = ""
-    for character in text[start...] {
-      if character == "(" {
-        depth += 1
-      } else if character == ")" {
-        depth -= 1
-      } else if depth == 0 {
-        if character == "." { break }
-        names.append(character)
-      }
-    }
-    let listed = names.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-    XCTAssertEqual(
-      Set(listed), Set(BoardWidget.allCases.map(\.rawValue)),
-      "board --help の KINDS が BoardWidget と食い違っている")
-  }
-
-  /// `orb task --help` の `STATUSES:` / `PRIORITIES:` は control の `TaskItem.Status` / `Priority` と同じ集合。
-  ///
-  /// 弾くのは control（未知の値は -32602）だが、help は socket 不達でも出す必要があるため CLI に語彙を
-  /// 写している。写しが欠けると、打てば通るステータスが help を読む人と AI から見えなくなる。
-  func testTaskHelpListsEveryStatusAndPriority() throws {
-    let outcome = ControlProcess.orbWithoutServer(["task", "--help"])
-    XCTAssertEqual(outcome.status, 0, "task --help は socket 不達でも exit 0: \(outcome.stderr)")
-    func listed(_ prefix: String) throws -> Set<String> {
-      let line = try XCTUnwrap(
-        outcome.stdout.split(separator: "\n").first { $0.hasPrefix(prefix) },
-        "task --help に \(prefix) 行が無い: \(outcome.stdout)")
-      let words = line.dropFirst(prefix.count).split(separator: "(").first ?? ""
-      return Set(words.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
-    }
-    XCTAssertEqual(
-      try listed("STATUSES: "), Set(TaskItem.Status.allCases.map(\.rawValue)),
-      "task --help の STATUSES が TaskItem.Status と食い違っている")
-    XCTAssertEqual(
-      try listed("PRIORITIES: "), Set(TaskItem.Priority.allCases.map(\.rawValue)),
-      "task --help の PRIORITIES が TaskItem.Priority と食い違っている")
   }
 
   /// `orb config --help` の `KEYS:` は `SettingsRegistry.all` と同じ集合。

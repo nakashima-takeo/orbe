@@ -13,7 +13,7 @@ import XCTest
 ///
 /// 壊れると何が起きるか: 非 key ウィンドウやオーバーレイ表示中の背面退避・ビュー登録で `activeFocus` が誤昇格し、
 /// 非アクティブ窓のフォーカス枠誤点灯や再進入時 350ms ガード不発を招く。オーバーレイ閉鎖やタブ／エディター／
-/// ボード切替で `.composer`・`.dockOther`・選択保護へ戻る際に 350ms ガードが効かず許可・自動許可昇格への
+/// workspace 切替で `.composer`・`.dockOther`・選択保護へ戻る際に 350ms ガードが効かず許可・自動許可昇格への
 /// クリック透過が起きる。オンボーディングへ進まない言語選択確定後に前面ハーネスタブの焦点が戻らない。
 extension HarnessWindowFocusAndRoutingTests {
   /// 非 key ウィンドウ・オーバーレイ表示中・非前面タブ時に、`HarnessFocusCoordinator` 内部の直接
@@ -31,7 +31,7 @@ extension HarnessWindowFocusAndRoutingTests {
     verifyRegisterViewAndInactiveTabRespectAllowsActiveFocus(env: env, composer: composer)
   }
 
-  /// オーバーレイ閉鎖・タブ切替（端末タブ／別ハーネスタブ直接切替）・面切替（エディター `⌘E`・ボード）で
+  /// オーバーレイ閉鎖・タブ切替（端末タブ／別ハーネスタブ直接切替）・エディターの開閉（`⌘E`）・workspace 切替で
   /// `.composer`・選択保護 `.other`・`.dockOther` へ復帰する非露出→露出遷移でも `syncExposedHarnessConfirmGuard()` が
   /// 350ms ガードを起動し、露出状態のまま継続する再選択・再描画ではガードを再起動しない。
   func testExposedHarnessConfirmGuardArmsOnNonDockReturnsAndDoesNotRestartWhileExposed() throws {
@@ -225,7 +225,7 @@ extension HarnessWindowFocusAndRoutingTests {
     _ = try awaitMountedDockFocus(stream: stream, window: window)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
 
-    let homeIndex = try XCTUnwrap(wc.store.homeIndex, "前提: Home ワークスペースがボードを持つ")
+    let homeIndex = try XCTUnwrap(wc.store.homeIndex)
     for (label, transition) in makeExposureReturnTransitions(
       wc: wc, harnessTab: harnessTab, otherHarnessTab: otherHarnessTab, homeIndex: homeIndex)
     {
@@ -289,10 +289,10 @@ extension HarnessWindowFocusAndRoutingTests {
         }
       ),
       (
-        "ボード面切替復帰",
+        "workspace 切替復帰",
         {
-          wc.select(.board, inWorkspaceAt: homeIndex)
-          wc.select(.tab(harnessTab), inWorkspaceAt: 0)
+          wc.switchWorkspace(to: homeIndex)
+          wc.switchWorkspace(to: 0)
         }
       ),
     ]

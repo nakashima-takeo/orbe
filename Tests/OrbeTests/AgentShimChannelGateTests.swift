@@ -77,14 +77,14 @@ final class AgentShimChannelGateTests: OrbeTestCase {
 
   /// Orbe 外の端末（`ORBE_REPORT_BIN` 無し）では何もしない。
   func testWithoutReportBinaryDoesNotDelegate() throws {
-    let result = try runShim(bundleId: StateDir.bundleId, withReportBin: false)
+    let result = try runShim(bundleId: StateDir.channelBundleId, withReportBin: false)
     XCTAssertNil(result.delegated)
     XCTAssertEqual(result.exitCode, 0)
   }
 
   /// 自チャネルのタブからの呼び出しは委譲し、引数と stdin（hook JSON）が透過する。
   func testMatchingChannelDelegatesWithArgumentsAndStdin() throws {
-    let result = try runShim(bundleId: StateDir.bundleId)
+    let result = try runShim(bundleId: StateDir.channelBundleId)
     XCTAssertEqual(result.exitCode, 0)
     let delegated = try XCTUnwrap(result.delegated)
     XCTAssertTrue(delegated.contains("args:claude working"), delegated)
@@ -100,7 +100,7 @@ final class AgentShimChannelGateTests: OrbeTestCase {
 
   /// agy 形式（cwd＝ステージ済みプラグインルートからの相対呼び）でも channel に届く。
   func testMatchingChannelDelegatesOnRelativeInvocation() throws {
-    let result = try runShim(bundleId: StateDir.bundleId, relative: true)
+    let result = try runShim(bundleId: StateDir.channelBundleId, relative: true)
     XCTAssertEqual(result.exitCode, 0)
     XCTAssertNotNil(result.delegated)
   }

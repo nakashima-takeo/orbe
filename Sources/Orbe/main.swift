@@ -5,10 +5,40 @@ import AppKit
 // IPC サーバを内包するプロセスの定石として SIGPIPE を無視し、write は戻り値で扱う。
 signal(SIGPIPE, SIG_IGN)
 
-// 親エージェントのセッション判定マーカーと、親の Orbe がタブへ注入した印を一掃する。
+// 親エージェントのセッション判定マーカーと、親の Orbe のタブから継いだ値（注入した印・シェル統合の機能一覧・
+// PATH の GUI 本体のディレクトリ）を一掃する。
 // CLAUDE_CODE_USE_BEDROCK / _USE_VERTEX 等のユーザー設定・認証系は子が必要とするため残す。
 for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames {
   unsetenv(key)
+}
+setenv(OrbeRuntimeEnv.shellFeaturesName, "", 1)
+if let path = ProcessInfo.processInfo.environment["PATH"] {
+  setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)
+}
+
+// state ディレクトリを専有する。state に触れる処理（下の ShellPATH が最初）より前に行う。
+// 専有できない理由が「別のプロセスが専有中」でなければ、専有なしで起動を続ける——ロックが使えない環境で
+// ターミナルが起動しない害の方が大きい。
+let stateDirLock: StateDirLock?
+switch StateDir.base().map(StateDirLock.acquire(in:)) {
+case .acquired(let lock):
+  stateDirLock = lock
+case .held(let holder):
+  // 相手を前面に出せるかは起動方法で変わる。通常のアプリとして NSApplication へ接続すると、実行ファイルの直接起動では
+  // activate が拒否され、接続しないと、`open -n` では成功を返しても前面に出ないことがある。接続して UI を持たない
+  // プロセスになれば、どちらでも通る。
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  holder.flatMap(NSRunningApplication.init(processIdentifier:))?.activate()
+  NSLog(
+    "%@",
+    "[state] state directory is in use by another Orbe (pid \(holder.map(String.init) ?? "unknown")), exiting"
+  )
+  exit(0)
+case .unavailable(let reason):
+  NSLog("%@", "[state] cannot lock the state directory, continuing without it: \(reason)")
+  stateDirLock = nil
+case nil:
+  stateDirLock = nil
 }
 
 // zsh 補完の ZDOTDIR shim を GUI プロセス env に据える。surface spawn の base env は

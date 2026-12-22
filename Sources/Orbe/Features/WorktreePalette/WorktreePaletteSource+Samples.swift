@@ -84,7 +84,7 @@ import Foundation
         GitHubOpenItem(
           number: 219, title: "パレットから GitHub Issue / PR を直接開きたい",
           updatedAt: now.addingTimeInterval(-26 * 3_600), author: "taro",
-          bodyText: "タスク化を経由せず、Issue から新規ブランチ作成・PR から head checkout を 1 画面で完結させたい。"
+          bodyText: "Issue から新規ブランチ作成・PR から head checkout を 1 画面で完結させたい。"
             + "絞り込みチップと本文プレビューも併設する。",
           assignees: ["me"], labels: ["ux", "palette"], pullRequest: nil),
         GitHubOpenItem(
@@ -106,7 +106,7 @@ import Foundation
             + "確認バナーも合わせて実装。",
           assignees: [], labels: [],
           pullRequest: .init(
-            isDraft: false, review: .reviewRequired, checks: .success, reviewers: ["me"], teams: [],
+            isDraft: false, review: .reviewRequired, checks: .success,
             headRefName: "feat/session-restore", headRepository: designRepo, baseRefName: "main",
             additions: 312, deletions: 48)),
         GitHubOpenItem(
@@ -116,7 +116,7 @@ import Foundation
             + "監視を共通モディファイアへ統合。",
           assignees: ["me"], labels: [],
           pullRequest: .init(
-            isDraft: false, review: .approved, checks: .success, reviewers: [], teams: [],
+            isDraft: false, review: .approved, checks: .success,
             headRefName: "fix/ime-palette", headRepository: designRepo, baseRefName: "main",
             additions: 44, deletions: 12)),
         GitHubOpenItem(
@@ -126,9 +126,9 @@ import Foundation
             + "テーマ比較で 1 件差分あり。",
           assignees: [], labels: [],
           pullRequest: .init(
-            isDraft: false, review: .reviewRequired, checks: .failure, reviewers: [],
-            teams: ["orbe-dev/chrome"], headRefName: "refactor/glass-tokens",
-            headRepository: designRepo, baseRefName: "main", additions: 89, deletions: 114)),
+            isDraft: false, review: .reviewRequired, checks: .failure,
+            headRefName: "refactor/glass-tokens", headRepository: designRepo, baseRefName: "main",
+            additions: 89, deletions: 114)),
       ]
     }
 

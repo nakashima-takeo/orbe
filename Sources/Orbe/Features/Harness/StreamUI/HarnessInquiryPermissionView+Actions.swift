@@ -51,7 +51,7 @@ struct HarnessInquiryPermissionActionsView: View {
   }
 
   private func optionButtonsWrap(isDockActive: Bool, isPolicyBusy: Bool) -> some View {
-    TaskPaletteWrapLayout(spacing: Theme.Space.note, lineSpacing: Theme.Space.note) {
+    WrapLayout(spacing: Theme.Space.note, lineSpacing: Theme.Space.note) {
       ForEach(options.indices, id: \.self) { idx in
         permissionOptionButton(
           index: idx,

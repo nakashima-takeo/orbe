@@ -7,8 +7,7 @@ import XCTest
 /// 契約は2つ。①アクティブ workspace を削除したら MRU（`lastUsedAt` 最大の他 workspace）を次のアクティブに
 /// する（作成順の隣ではない）。②背景 workspace を削除してもアクティブ workspace の同一性は保つ。
 /// 消せない workspace（Home・最後の通常 workspace）は `SessionStoreHomeTests` が持つ。
-/// 併せて、アクティブ workspace の最後のタブを閉じても `removeTab` は退避せずその場で空を維持する
-/// （ボードを持たなければ選択は空）ことを固定する。
+/// 併せて、アクティブ workspace の最後のタブを閉じても `removeTab` は退避せずその場で空を維持することを固定する。
 /// Workspace は参照型のため、アクティブの同一性は index ではなくオブジェクト参照で照合する。
 final class SessionStoreCloseWorkspaceTests: OrbeTestCase {
 
@@ -70,7 +69,7 @@ final class SessionStoreCloseWorkspaceTests: OrbeTestCase {
     guard case .activeTabsChanged = store.removeTab(tab, origin: .gesture) else {
       return XCTFail("アクティブ workspace の 0タブ化はその場で描き直す")
     }
-    XCTAssertEqual(store.current.selection, .empty, "ボードを持たない workspace は空表示")
+    XCTAssertEqual(store.current.selection, .empty)
     XCTAssertTrue(store.current === active, "退避せず同一 workspace がアクティブのまま")
     XCTAssertTrue(store.current.tabs.isEmpty, "その workspace は0タブの空状態で残る")
   }

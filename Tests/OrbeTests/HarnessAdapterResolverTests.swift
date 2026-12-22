@@ -172,7 +172,6 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     let baseEnv: [String: String] = [
       "KEEP_VAR": "kept",
       "ORBE_TAB": "leak",
-      "ORBE_RUN_TOKEN": "secret",
       "CLAUDECODE": "1",
       "PATH": "/stale",
     ]
@@ -184,7 +183,6 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     XCTAssertEqual(env["PATH"], binDir.path)
     XCTAssertEqual(env["DISABLE_MCP_CONFIG_FILTERING"], "true", "codex 強制変数は最後勝ち")
     XCTAssertNil(env["ORBE_TAB"])
-    XCTAssertNil(env["ORBE_RUN_TOKEN"])
     XCTAssertNil(env["CLAUDECODE"])
 
     let claudeCmd = try resolver.resolveCommand(for: .claude, settings: EffectiveSettings(.init()))

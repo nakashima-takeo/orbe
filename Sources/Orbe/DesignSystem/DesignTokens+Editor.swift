@@ -164,8 +164,6 @@ extension Theme.Color {
 }
 
 extension Theme.Typography {
-  /// ボードの空状態の一文（サンセリフ 13）。
-  static let editorLead = NSFont.systemFont(ofSize: 13, weight: .regular)
   /// 本体の空・使えないときの表示——見出し（sans 14 medium）・案内の一文とショートカットの行（sans 12.5）・ボタン（sans 12.5
   /// semibold）。左の列の一言（sans 12）。
   static let editorEmptyTitle = NSFont.systemFont(ofSize: 14, weight: .medium)

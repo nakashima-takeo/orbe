@@ -25,19 +25,18 @@ public enum OrbePaths {
     #endif
   }()
 
-  /// bundle を持たない実行体（CLI/MCP）の fallback bundle id。GUI では
-  /// `Bundle.main.bundleIdentifier` が優先されるが、ビルド時のチャネルから導出するため
-  /// 同じチャネルで焼かれた GUI の Info.plist と必ず同値になる（`build-app.sh` が両方を導出する）。
-  public static var fallbackBundleId: String {
+  /// チャネル identity。`build-app.sh` が Info.plist に書く bundle ID と同じ値を、ビルド時のチャネルから導く。
+  /// どのチャネルの Orbe かを名乗るのはこの値で、プロセスの bundle ID ではない（隔離起動は bundle ID だけを差し替える）。
+  public static var channelBundleId: String {
     switch channel {
     case .release: "dev.orbe.app"
     case .dev: "dev.orbe.app.dev"
     }
   }
 
-  /// このプロセスの bundle ID（＝チャネル identity）。バンドルを持たない実行体では焼き込み値へ落ちる。
-  /// state の置き場（`appSupportDir()`）とタブへ注入する identity が同じ解決を通ることを構造で保証する。
-  public static var bundleId: String { Bundle.main.bundleIdentifier ?? fallbackBundleId }
+  /// state の置き場を分ける bundle ID。バンドルを持たない実行体（CLI/MCP）はチャネル identity を使い、
+  /// 同じチャネルの GUI と同じ置き場を解決する。
+  private static var bundleId: String { Bundle.main.bundleIdentifier ?? channelBundleId }
 
   /// runtime 契約の環境変数名（GUI がタブへ注入し、CLI/report/補完が読む）。
   public static let stateDirEnvVar = "ORBE_STATE_DIR"

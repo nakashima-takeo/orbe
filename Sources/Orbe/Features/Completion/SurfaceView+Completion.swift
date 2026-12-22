@@ -1,6 +1,5 @@
 import AppKit
 import GhosttyKit
-import SwiftUI
 
 /// 補完 popup の入口（表示/更新/破棄・候補取得・キー横取り・位置決め）。
 /// popup 表示・accept・キー横取りは main で行う（libghostty surface API と AppKit は main 規律）。
@@ -230,20 +229,16 @@ extension SurfaceView {
     let rootView = CompletionSideCard(
       name: detail.name, kind: detail.kind, description: detail.description,
       translucency: chromeTranslucency ?? ChromeTranslucency())
-    let card: NSHostingView<CompletionSideCard>
+    let card: SurfaceFrontView<CompletionSideCard>
     if let existing = completionCard {
       card = existing
       card.rootView = rootView
     } else {
-      card = NSHostingView(rootView: rootView)
-      // SwiftUI 背景の alpha を端末面まで通す（透過時に素通し半透明が端末へ抜けるよう不透明ラスタを止める）。
-      card.wantsLayer = true
-      card.layer?.isOpaque = false
+      card = SurfaceFrontView(rootView: rootView)
       addSubview(card)
       completionCard = card
     }
-    card.layoutSubtreeIfNeeded()
-    let size = card.fittingSize
+    let size = card.preferredSize
     let gap = Theme.Space.step
 
     var originX = mainFrame.maxX + gap  // 既定は本体の右

@@ -63,8 +63,7 @@ enum SettingsRegistry {
   /// notification-sound-custom-done / -waiting / -waiting-same-as-done〔いずれも同〕→
   /// menubar-notification-duration〔同〕→ scm-auto-fetch〔同〕→
   /// agent-command-claude / -codex / -agy〔同〕→
-  /// harness-adapter-command-claude / -codex / -agy〔同〕→
-  /// automation-run-retention-count / -days・-event-retention-days〔同〕）。
+  /// harness-adapter-command-claude / -codex / -agy〔同〕）。
   /// `rootOrder`（表示順）とは別物——混同すると gui.conf のバイト順が崩れる。
   static let all: [SettingDescriptor] =
     [
@@ -306,7 +305,7 @@ enum SettingsRegistry {
         defaultValue: { .bool(true) }, domain: .toggle,
         guiConf: nil,  // gui.conf 非経由（面が裏の fetch を欲しがるか決めるときに面の workspace の実効値を読む）
         display: boolLabel, unsetPlaceholderKey: nil),
-    ] + agentLaunchCommands + harnessAdapterCommands + automationRetention
+    ] + agentLaunchCommands + harnessAdapterCommands
 
   /// 取り込み済み音源の実体（`sounds/` 配下のファイル）を指す項目。参照集合 GC の契機判定が読む。
   /// 参照集合の収集（`WindowController.collectCustomSoundGarbage`）と同じ `SettingKeys` の 1 列から
@@ -340,7 +339,6 @@ enum SettingsRegistry {
       .menuBarNotificationDuration,
       // ワークフロー
       .worktreeDir, .scmAutoFetch,
-      .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays,
     ].map { id in all.first { $0.id == id }! }
 
   static func descriptor(_ id: SettingID) -> SettingDescriptor { all.first { $0.id == id }! }

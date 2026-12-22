@@ -17,8 +17,7 @@ extension SettingsPaletteModel {
     case .notificationSound: return .notificationSound
     case .fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink,
       .notificationSoundVolume, .notificationSoundEnabled,
-      .notificationSoundCustomWaitingSameAsDone, .menuBarNotificationDuration, .scmAutoFetch,
-      .automationRunRetentionCount, .automationRunRetentionDays, .automationEventRetentionDays:
+      .notificationSoundCustomWaitingSameAsDone, .menuBarNotificationDuration, .scmAutoFetch:
       return .root  // stepper/toggle であって drillIn でない
     case .notificationSoundCustomDone, .notificationSoundCustomWaiting,
       .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
