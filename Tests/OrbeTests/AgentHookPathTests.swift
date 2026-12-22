@@ -79,7 +79,10 @@ final class AgentHookPathTests: OrbeTestCase {
     XCTAssertEqual(
       env["ORBE_REPORT_BIN"], BundledResources.root?.appendingPathComponent("bin/orbe-report").path,
       "同梱 orbe-report の絶対パスが注入される")
-    XCTAssertEqual(env["ORBE_BUNDLE_ID"], StateDir.bundleId, "シムのチャネルゲートが突き合わせる identity")
+    // テストのプロセスの bundle ID は Orbe のものではないので、bundle ID だけを差し替えた隔離起動と同じ条件になる。
+    XCTAssertEqual(
+      env["ORBE_BUNDLE_ID"], "dev.orbe.app.dev",
+      "常用の Orbe Dev がプラグインに刻んだチャネルを、プロセスの bundle ID によらず名乗る")
 
     let took = runShim(
       shim, env: env, state: "waiting", stdin: #"{"session_id":"s-1","message":"許可しますか"}"#)
