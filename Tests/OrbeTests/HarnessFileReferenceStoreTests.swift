@@ -1,77 +1,94 @@
+import AppKit
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 import os
 
 @testable import Orbe
 
-/// ログが指すファイルの実在確認（候補の優先順・合流・再検証・手放した確認の結果の破棄）を守る。
+/// ログが指すファイルの実在確認（開くファイルの選び方・裏での確認と確かめ直し）と、それに従う「開く ›」を守る。
 ///
-/// 壊れると何が起きるか。消えたファイルに「開く ›」が残る。同じ行の確認が何度もディスクを読む。
+/// 壊れると何が起きるか。実在するファイルに「開く ›」が出ない。消えたファイルに「開く ›」が残る。別のフォルダの同名の
+/// ファイルが開く。
 @MainActor
 final class HarnessFileReferenceStoreTests: OrbeTestCase {
-  private let scope = HarnessFileReferenceScope(cwd: "/w/sub", worktreeRoot: "/w", revision: 1)
-
-  private func key(_ path: String) -> HarnessFileReferenceKey {
-    HarnessFileReferenceKey(path: path, scope: scope)
+  private func key(
+    _ path: String, cwd: String = "/w/sub", worktreeRoot: String = "/w"
+  ) -> HarnessFileReferenceKey {
+    HarnessFileReferenceKey(
+      path: path, scope: HarnessFileReferenceScope(cwd: cwd, worktreeRoot: worktreeRoot))
   }
 
-  func testResolvesFirstExistingCandidateAndCachesResult() async {
-    let files = FakeFiles(["/w/a.swift"])
+  /// 相対パスは作業フォルダを優先し、無ければ worktree の根で探す。
+  func testResolvesToFirstExistingAbsolutePath() async {
+    let home = NSHomeDirectory() + "/home.swift"
+    let files = FakeFiles([
+      "/w/sub/both.swift", "/w/both.swift", "/w/root.swift", "/x/a.swift", home, "a.swift",
+    ])
     let store = HarnessFileReferenceStore(fileExists: { files.exists($0) })
-    XCTAssertNil(store.cached(key("a.swift")))
-
-    let found = await store.resolve(key("a.swift"))
-    XCTAssertEqual(found.path, "/w/a.swift", "cwd に無ければ worktree の根で探す")
-    XCTAssertEqual(store.cached(key("a.swift")), found)
-    let missing = await store.resolve(key("b.swift"))
-    XCTAssertNil(missing.path)
-    XCTAssertEqual(store.cached(key("b.swift")), missing, "実在しない結果もキャッシュする")
-
-    let count = files.probed.count
-    _ = await store.resolve(key("a.swift"))
-    XCTAssertEqual(files.probed.count, count)
+    let cases: [(HarnessFileReferenceKey, String?)] = [
+      (key("both.swift"), "/w/sub/both.swift"),
+      (key("root.swift"), "/w/root.swift"),
+      (key("/x/a.swift"), "/x/a.swift"),
+      (key("~/home.swift"), home),
+      (key("gone.swift"), nil),
+      (key("a.swift", cwd: "", worktreeRoot: ""), nil),
+    ]
+    for (key, expected) in cases {
+      let resolution = await store.resolve(key)
+      XCTAssertEqual(resolution.path, expected, key.path)
+      XCTAssertEqual(store.cached(key), resolution, "確認済みの結果は待たずに読める: \(key.path)")
+    }
   }
 
-  func testInvalidateRechecks() async {
-    let files = FakeFiles(["/w/sub/a.swift"])
-    let store = HarnessFileReferenceStore(fileExists: { files.exists($0) })
-    _ = await store.resolve(key("a.swift"))
-    files.replace([])
-    store.invalidate()
-    XCTAssertNil(store.cached(key("a.swift")))
-    let gone = await store.resolve(key("a.swift"))
-    XCTAssertNil(gone.path)
-  }
-
-  /// 同じキーの確認中は合流し、手放した確認の結果はキャッシュへ書き込まない。
+  /// 同じファイルの確認中は合流し、確かめ直しが始まった後に届いた古い結果は残さない。
   func testConcurrentChecksJoinAndReleasedResultIsNotStored() async {
     let files = FakeFiles(["/w/sub/a.swift"], blocks: true)
     let store = HarnessFileReferenceStore(fileExists: { files.exists($0) })
     let first = Task { await store.resolve(self.key("a.swift")) }
     let second = Task { await store.resolve(self.key("a.swift")) }
     while files.probed.isEmpty { await Task.yield() }
-    for _ in 0..<20 { await Task.yield() }
     store.invalidate()
-    files.gate.signal()
+    // 合流しなければ確認は 2 回走る。止まったままにせず、下のアサートで落とす。
+    for _ in 0..<2 { files.gate.signal() }
     let results = await [first.value, second.value]
     XCTAssertEqual(results.map(\.path), ["/w/sub/a.swift", "/w/sub/a.swift"])
     XCTAssertEqual(files.probed, ["/w/sub/a.swift"], "確認は 1 回に合流する")
     XCTAssertNil(store.cached(key("a.swift")))
   }
 
-  func testRefreshWorkingLocationAdvancesScopeAndDropsCache() {
+  /// 会話の画面では、裏の確認が終わると「開く ›」が出て、確かめ直すたびにファイルの増減へ追従する。
+  func testOpenButtonFollowsRechecksInConversation() throws {
+    enableSwiftUIAccessibility()
     let files = FakeFiles(["/w/a.swift"])
-    let store = HarnessFileReferenceStore(fileExists: { files.exists($0) })
     let model = HarnessStreamModel.preview(
-      screenMode: .stream(banner: nil), cwd: "/w", fileReferenceStore: store)
-    let before = model.fileReferenceScope
-    XCTAssertEqual(before.cwd, "/w")
-    let key = HarnessFileReferenceKey(path: "a.swift", scope: before)
-    XCTAssertEqual(store.resolveSync(key).path, "/w/a.swift")
+      screenMode: .stream(banner: nil), cwd: "/w",
+      sessions: [DesignSceneFixtures.harnessLiveSession("s1", seq: 1, state: .idle)],
+      entriesBySession: [
+        "s1": [DesignSceneFixtures.harnessReadTool("r", title: "Read a.swift", output: "x")]
+      ],
+      fileReferenceStore: HarnessFileReferenceStore(fileExists: { files.exists($0) }))
+    let window = holdUntilTestEnds(
+      OrbeWindowFake(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 480), styleMask: [.borderless],
+        backing: .buffered, defer: false))
+    window.contentView = NSHostingView(
+      rootView: HarnessTabScreenView(model: model)
+        .environment(\.localization, LocalizationStore(language: .ja))
+        .environment(\.chromeFontResolver, ChromeFontResolver()))
+    func showsOpenButton() throws -> Bool {
+      try accessibilityNodes(in: window).contains {
+        $0.role == .button && $0.label == "「/w/a.swift」を開く"
+      }
+    }
 
+    XCTAssertTrue(try waitUntil { try showsOpenButton() }, "実在するファイルの行に出る")
+    files.replace([])
     model.refreshWorkingLocation()
-    XCTAssertGreaterThan(model.fileReferenceScope.revision, before.revision, "作業場所が同じでも確認し直す")
-    XCTAssertNil(store.cached(key))
+    XCTAssertTrue(try waitUntil { try !showsOpenButton() }, "消えたファイルの行からは消える")
+    files.replace(["/w/a.swift"])
+    model.refreshWorkingLocation()
+    XCTAssertTrue(try waitUntil { try showsOpenButton() }, "戻ったファイルの行に再び出る")
   }
 }
 

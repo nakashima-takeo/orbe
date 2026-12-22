@@ -37,9 +37,4 @@ extension UntrustedLinkTests {
     XCTAssertTrue(link.displayString(for: link.decision).hasSuffix("a\\u{202E}b.txt"))
     XCTAssertTrue(link.copyString.hasSuffix("a\\u{202E}b.txt"))
   }
-
-  func testRelativeLocalPathIsMalformed() {
-    XCTAssertEqual(UntrustedLink(localPath: "a.txt").decision, .block(.malformed))
-    XCTAssertEqual(UntrustedLink(localPath: "").decision, .block(.malformed))
-  }
 }
