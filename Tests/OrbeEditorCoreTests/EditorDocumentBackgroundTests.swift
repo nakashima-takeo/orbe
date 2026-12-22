@@ -30,8 +30,8 @@ final class EditorDocumentBackgroundTests: XCTestCase {
   // MARK: - 古い版の結果
 
   /// 何のために比べるかは文書が受け取る値で、変えると裏へ頼み直す。diff に変えれば、既定（行の印）では 1 区間に
-  /// 畳む大きな書き換えも行ごとの区間になる。戻せば畳んだ区間に戻る。ハンクの底（`hunksBase`）は、底を置き直した
-  /// ときだけ、届くまで前の底のまま。
+  /// 畳む大きな書き換えも行ごとの区間になる。戻せば畳んだ区間に戻る。ハンクの底は、底を置き直してから届くまで前の底の
+  /// まま。行の印のための結果しか無い間は、diff に使えるハンクの底は無い。
   func testTheComparisonPurposeIsTheDocumentsAndRequestsAgain() throws {
     let n = LineDiff.maximumComparedLines
     let old = (0..<n).map { "old \($0)\n" }.joined()
@@ -43,14 +43,15 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     var notified = 0
     document.onHunksChange = { if $0 == .changed { notified += 1 } }
     document.comparisonPurpose = .diff
-    XCTAssertEqual(document.hunksBase, old, "目的だけを変えた間は、前の目的の結果のまま今の底のハンク")
+    XCTAssertEqual(document.hunksBase(for: .marks), old, "目的だけを変えた間は、前の目的の結果のまま、今の底のハンク")
+    XCTAssertNil(document.hunksBase(for: .diff), "行の印のための結果は、diff には使えない")
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunks.count, n / 100, "diff のための比べで行ごとに取り直す")
     XCTAssertGreaterThan(notified, 0, "目的を変えて取り直したハンクは、値が変わったとして知らせる")
     document.baseline = old + "tail\n"
-    XCTAssertEqual(document.hunksBase, old, "底を変えたら、届くまで前の底とそのハンク")
+    XCTAssertEqual(document.hunksBase(for: .diff), old, "底を変えたら、届くまで前の底とそのハンク")
     XCTAssertTrue(document.waitUntilCaughtUp())
-    XCTAssertEqual(document.hunksBase, old + "tail\n")
+    XCTAssertEqual(document.hunksBase(for: .diff), old + "tail\n")
     document.baseline = old
     document.comparisonPurpose = .marks
     XCTAssertTrue(document.waitUntilCaughtUp())

@@ -8,12 +8,11 @@ extension EditorDiff {
 
   /// 3 層差分の有効ハンク進捗比（`.layered` かつ `!isSubmodule` かつ `staged > 0 && unstaged > 0` のときだけ返す）。
   var stageProgress: DiffStageProgress? {
-    guard content == .ready, case .layered(let segments, let newSide)? = applied?.plan,
-      case .layered(let stagedValid, let unstagedValid)? = stageMode(
-        for: .layered(segments: segments, newSide: newSide))
+    guard content == .ready, let plan = applied?.plan, case .layered(let layers, _) = plan,
+      case .layered(let stagedValid, let unstagedValid)? = stageMode(for: plan)
     else { return nil }
     return DiffStage.stageProgress(
-      segments: segments, stagedValid: stagedValid, unstagedValid: unstagedValid)
+      segments: layers.segments, stagedValid: stagedValid, unstagedValid: unstagedValid)
   }
 
   /// 現在の解決状態と並び計画からステージ構成（区分と片側不在末尾センチネル除外範囲）を導く。

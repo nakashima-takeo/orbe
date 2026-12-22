@@ -54,8 +54,8 @@ extension EditorDiffTests {
     // 1. A → B → B: index == worktree なので 1 ステップ（.staged、帯なし、middle なし）
     pumpMain(
       until: {
-        if case .layered(let segs, _)? = diff.applied?.plan, diff.isCaughtUp {
-          return segs.count == 1 && segs[0].kind == .staged
+        if case .layered(let layers, _)? = diff.applied?.plan, diff.isCaughtUp {
+          return layers.segments.count == 1 && layers.segments[0].kind == .staged
         }
         return false
       }, "A → B → B は 1 ステップ .staged")

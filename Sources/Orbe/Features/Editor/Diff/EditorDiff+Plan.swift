@@ -14,35 +14,39 @@ extension EditorDiff {
     case .none, .unavailable:
       return nil
     case .document(let base):
-      guard let document, utf8Equal(document.hunksBase, base) else { return nil }
-      return .twoWay(hunks: document.hunks, newSide: DiffRows.Side(document.text))
+      guard let document, utf8Equal(document.hunksBase(for: .diff), base) else { return nil }
+      return .twoWay(
+        LineCorrespondence(document.comparison), newSide: DiffRows.Side(document.text))
     case .documentReplacing:
       guard let document else { return nil }
       let side = DiffRows.Side(document.text)
-      return .twoWay(hunks: [LineHunk(old: 0..<oldSide.lines, new: 0..<side.lines)], newSide: side)
+      let whole = LineHunk(old: 0..<oldSide.lines, new: 0..<side.lines)
+      return .twoWay(LineCorrespondence(hunks: [whole]), newSide: side)
     case .revisions(_, let comparison, _, _):
-      return .twoWay(hunks: comparison.hunks, newSide: newRevisionSide)
+      return .twoWay(LineCorrespondence(comparison), newSide: newRevisionSide)
     case .layeredDocument(_, let index, let staged, let unstagedReplaces, _):
       guard let document else { return nil }
       let side = DiffRows.Side(document.text)
-      let unstagedHunks: [LineHunk]
+      let unstaged: LineComparison
       if let index {
         if unstagedReplaces {
-          unstagedHunks = [LineHunk(old: 0..<Self.lineCount(of: index), new: 0..<side.lines)]
+          unstaged = LineComparison(
+            hunks: [LineHunk(old: 0..<Self.lineCount(of: index), new: 0..<side.lines)])
         } else {
-          guard utf8Equal(document.hunksBase, index) else { return nil }
-          unstagedHunks = document.hunks
+          guard utf8Equal(document.hunksBase(for: .diff), index) else { return nil }
+          unstaged = document.comparison
         }
       } else {
-        unstagedHunks = side.isAbsent ? [] : [LineHunk(old: 0..<0, new: 0..<side.lines)]
+        unstaged = LineComparison(
+          hunks: side.isAbsent ? [] : [LineHunk(old: 0..<0, new: 0..<side.lines)])
       }
       return .layered(
-        segments: DiffLayers.merge(
-          staged: staged.hunks, unstaged: unstagedHunks,
+        LayeredCorrespondence(
+          staged: staged, unstaged: unstaged,
           stagedIndexValidLimit: oldSide.isAbsent ? layeredIndexSide.oneSidedLimit : nil),
         newSide: side)
     case .layeredRevisions(_, let layers):
-      return .layered(segments: layers.segments, newSide: newRevisionSide)
+      return .layered(layers.correspondence, newSide: newRevisionSide)
     }
   }
 }

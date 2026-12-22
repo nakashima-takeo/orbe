@@ -235,8 +235,8 @@ extension EditorDiff {
   /// 今の並びの計画——2 層（作業ツリー・ステージ済み・PR・`HEAD == index` のすべての変更）か 3 層（すべての変更）。
   /// 並びの適用・可視行・位置引き継ぎ・行の移動・最初の変更への移動・追いつき判定のすべてがこの型を網羅 `switch` する。
   enum RowPlan: Equatable {
-    case twoWay(hunks: [LineHunk], newSide: DiffRows.Side)
-    case layered(segments: [DiffLayers.Segment], newSide: DiffRows.Side)
+    case twoWay(LineCorrespondence, newSide: DiffRows.Side)
+    case layered(LayeredCorrespondence, newSide: DiffRows.Side)
 
     var newSide: DiffRows.Side {
       switch self {
@@ -247,9 +247,9 @@ extension EditorDiff {
     /// 畳み計算・最初の変更への移動に使う、古い側 ↔ 新しい側の変更区間列。
     var changeHunks: [LineHunk] {
       switch self {
-      case .twoWay(let hunks, _): hunks
-      case .layered(let segments, _):
-        segments.map { LineHunk(old: $0.head, new: $0.worktree) }
+      case .twoWay(let lines, _): lines.hunks
+      case .layered(let layers, _):
+        layers.segments.map { LineHunk(old: $0.head, new: $0.worktree) }
       }
     }
   }
@@ -319,20 +319,19 @@ extension EditorDiff {
     }
   }
 
-  /// 3 層版の 2 つの行の比べ（`HEAD → index` と `index → 作業ツリー`）と、それを分解した区間列。
+  /// 3 層版の 2 つの行の比べ（`HEAD → index` と `index → 作業ツリー`）と、その行の対応。
   struct RevisionLayers: Sendable {
     let staged: LineComparison
     let unstaged: LineComparison
-    let segments: [DiffLayers.Segment]
+    let correspondence: LayeredCorrespondence
     /// `staged` の対の新しい側を、作業ツリーの行へ移したもの（→ `LinePairs.carried(through:)`）。
     let stagedInWorktree: LinePairs
 
     init(staged: LineComparison, unstaged: LineComparison, stagedIndexValidLimit: Int?) {
       self.staged = staged
       self.unstaged = unstaged
-      segments = DiffLayers.merge(
-        staged: staged.hunks, unstaged: unstaged.hunks,
-        stagedIndexValidLimit: stagedIndexValidLimit)
+      correspondence = LayeredCorrespondence(
+        staged: staged, unstaged: unstaged, stagedIndexValidLimit: stagedIndexValidLimit)
       stagedInWorktree = staged.pairs.carried(through: unstaged.hunks)
     }
   }

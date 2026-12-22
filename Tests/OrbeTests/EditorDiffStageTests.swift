@@ -58,10 +58,10 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["mv", "ren.txt", "ren2.txt"]).isSuccess)
     let renamed = try tab.group.editor.openDiff(key("ren2.txt", .allChanges))
     pumpMain(until: { renamed.isCaughtUp }, "リネーム準備")
-    guard case .twoWay(let renamedHunks, _)? = renamed.applied?.plan else {
+    guard case .twoWay(let lines, _)? = renamed.applied?.plan else {
       return XCTFail("純粋リネームは .twoWay になる")
     }
-    XCTAssertTrue(renamedHunks.isEmpty, "純粋リネームはテキスト変更 0 件")
+    XCTAssertTrue(lines.hunks.isEmpty, "純粋リネームはテキスト変更 0 件")
     XCTAssertNil(renamed.stageProgress, "テキスト変更 0 件の純粋リネームは nil")
 
     // 5. バイナリ（.unavailable(.notText)）→ nil
@@ -109,10 +109,10 @@ final class EditorDiffStageTests: OrbeTestCase {
 
     let diff = try tab.group.editor.openDiff(key("sub", .workingTree))
     pumpMain(until: { diff.isCaughtUp }, "サブモジュール準備")
-    guard case .twoWay(let twoWayHunks, _)? = diff.applied?.plan else {
+    guard case .twoWay(let lines, _)? = diff.applied?.plan else {
       return XCTFail("2 層サブモジュールは .twoWay")
     }
-    XCTAssertFalse(twoWayHunks.isEmpty, "前提: サブモジュールに非空変更がある")
+    XCTAssertFalse(lines.hunks.isEmpty, "前提: サブモジュールに非空変更がある")
     XCTAssertTrue(diff.isSubmodule, "一次事実でサブモジュール判定")
     XCTAssertTrue(diff.gutterActions.isEmpty, "サブモジュールにはガターボタンを出さない")
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
@@ -127,11 +127,11 @@ final class EditorDiffStageTests: OrbeTestCase {
     let layeredSub = try tab.group.editor.openDiff(key("sub", .allChanges))
     pumpMain(
       until: { layeredSub.isCaughtUp && layeredSub.oldSurface != nil }, "3 層サブモジュール並列")
-    guard case .layered(let segments, _)? = layeredSub.applied?.plan else {
+    guard case .layered(let layers, _)? = layeredSub.applied?.plan else {
       return XCTFail("3 層サブモジュールは .layered")
     }
     XCTAssertTrue(
-      segments.contains {
+      layers.segments.contains {
         if case .overlap = $0.kind { return true }
         return false
       }, "前提: A → B → C サブモジュールは .overlap を含む")

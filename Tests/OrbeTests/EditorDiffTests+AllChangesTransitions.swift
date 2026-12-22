@@ -50,7 +50,9 @@ extension EditorDiffTests {
     // doc.baseline を新しい index2 へ揃えると、hunksBase 一致で新しい 3 層へ切り替わる。
     doc.baseline = index2
     pumpMain(
-      until: { !diff.pending && diff.middleSource == index2 && doc.hunksBase == index2 },
+      until: {
+        !diff.pending && diff.middleSource == index2 && doc.hunksBase(for: .diff) == index2
+      },
       "hunksBase が追いついた時点で新しい 3 層が適用される")
     XCTAssertEqual(diff.oldSource, .some(head2))
     XCTAssertNotEqual(diff.applied?.plan, planBefore)
@@ -130,9 +132,9 @@ extension EditorDiffTests {
     pumpMain(
       until: {
         guard diff.document == nil, diff.newRevisionSide.isAbsent, diff.content == .ready,
-          diff.isCaughtUp, case .layered(let segs, _)? = diff.applied?.plan
+          diff.isCaughtUp, case .layered(let layers, _)? = diff.applied?.plan
         else { return false }
-        return segs.count == 1 && segs[0].kind == .staged
+        return layers.segments.count == 1 && layers.segments[0].kind == .staged
       }, "git rm --cached で無視削除へ動的遷移して文書を閉じる")
     XCTAssertNil(diff.middle)
 
@@ -253,6 +255,23 @@ extension EditorDiffTests {
       XCTAssertTrue(diff.newSurface === surface)
       XCTAssertFalse(surface.presentation.showsMinimap, "diff の見え方が載っている")
       XCTAssertTrue(surface.rows.hasRowBands, "新しい 3 層の並びが載っている")
+    }
+  }
+
+  /// Files の画面から戻った時点では、行の印のための比べしか無い。diff のための比べが届くまで並びを出さず、届けば、変更の無い
+  /// 文書でも並びが出る。
+  func testReturningFromFilesWaitsForTheComparisonOfTheDiff() throws {
+    for base in ["one\ntwo\nthree\nfour\n", "one\nWORK\nthree\nfour\n"] {
+      let scene = try layeredScene(index: base, .document(base: base))
+      let (diff, doc) = (scene.diff, try XCTUnwrap(scene.source.document))
+      defer { diff.dismiss() }
+
+      diff.dismiss()
+      XCTAssertTrue(doc.waitUntilCaughtUp(), "前提: 行の印のための比べが届いている")
+      diff.present(.inline)
+      XCTAssertEqual(diff.content, .loading, "行の印のための比べからは並びを作らない")
+      pumpMain(until: { diff.content == .ready }, "diff のための比べが届けば見せる")
+      XCTAssertEqual(diff.applied?.plan.changeHunks, doc.hunks)
     }
   }
 

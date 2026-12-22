@@ -61,10 +61,10 @@ extension EditorDiff {
       guard inlineOld else { return LineRow(line: line) }
       let anchor = DiffRows.Anchor(line: line, added: 0)
       switch plan {
-      case .twoWay(let hunks, _):
-        return DiffRows.lineRow(of: anchor, hunks, side: false)
-      case .layered(let segments, _):
-        return DiffRows.layeredLineRow(of: anchor, segments, side: false)
+      case .twoWay(let lines, _):
+        return DiffRows.lineRow(of: anchor, lines.hunks, side: false)
+      case .layered(let layers, _):
+        return DiffRows.layeredLineRow(of: anchor, layers.segments, side: false)
       }
     }
     surface.reveal(

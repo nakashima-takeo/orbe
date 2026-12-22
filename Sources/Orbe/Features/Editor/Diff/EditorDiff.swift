@@ -365,10 +365,11 @@ final class EditorDiff {
     guard let applied else { return .position(top) }
     let row = surface.lineRow(of: top)
     switch applied.plan {
-    case .twoWay(let hunks, _):
-      return .anchor(DiffRows.anchor(at: row, hunks, side: applied.mode == .side))
-    case .layered(let segments, _):
-      return .anchor(DiffRows.layeredAnchor(at: row, segments, side: applied.mode == .side))
+    case .twoWay(let lines, _):
+      return .anchor(DiffRows.anchor(at: row, lines.hunks, side: applied.mode == .side))
+    case .layered(let layers, _):
+      return .anchor(
+        DiffRows.layeredAnchor(at: row, layers.segments, side: applied.mode == .side))
     }
   }
 }

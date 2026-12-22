@@ -125,7 +125,7 @@ extension EditorDiff {
       ? Self.wholeReplacement(old: spec.head, new: index)
       : obtainStagedComparison(head: spec.head, index: index, previous: previousStaged)
     guard let staged, let document,
-      spec.unstagedReplaces || utf8Equal(document.hunksBase, index)
+      spec.unstagedReplaces || utf8Equal(document.hunksBase(for: .diff), index)
     else {
       pending = true
       return

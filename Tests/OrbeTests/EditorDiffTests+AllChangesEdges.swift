@@ -104,8 +104,8 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "du.txt"]).isSuccess)
     pumpMain(
       until: {
-        if case .layered(let segs, _)? = du.applied?.plan, du.isCaughtUp {
-          return segs.count == 1 && segs[0].kind == .staged
+        if case .layered(let layers, _)? = du.applied?.plan, du.isCaughtUp {
+          return layers.segments.count == 1 && layers.segments[0].kind == .staged
         }
         return false
       }, "DU を git add すると 1 ステップの .staged へ遷移")
@@ -190,9 +190,9 @@ extension EditorDiffTests {
 
     let deleted = try tab.group.editor.openDiff(id("del.txt", .allChanges))
     pumpMain(until: { deleted.isCaughtUp }, "D. が追いつく")
-    if case .layered(let segs, _)? = deleted.applied?.plan {
-      XCTAssertEqual(segs.count, 1)
-      XCTAssertEqual(segs[0].kind, .staged)
+    if case .layered(let layers, _)? = deleted.applied?.plan {
+      XCTAssertEqual(layers.segments.count, 1)
+      XCTAssertEqual(layers.segments[0].kind, .staged)
     } else {
       XCTFail("D. は 3 層 .staged: \(String(describing: deleted.applied?.plan))")
     }
@@ -204,11 +204,11 @@ extension EditorDiffTests {
 
     let ignored = try tab.group.editor.openDiff(id("ign.txt", .allChanges))
     pumpMain(until: { ignored.isCaughtUp }, "ignored 削除が追いつく")
-    if case .layered(let segs, _)? = ignored.applied?.plan {
-      XCTAssertEqual(segs.count, 1)
-      XCTAssertEqual(segs[0].kind, .staged)
+    if case .layered(let layers, _)? = ignored.applied?.plan {
+      XCTAssertEqual(layers.segments.count, 1)
+      XCTAssertEqual(layers.segments[0].kind, .staged)
     } else {
-      XCTFail("ignored の git rm --cached は 3 層 .staged: \(String(describing: ignored.applied?.plan))")
+      XCTFail("無視されたファイルの rm --cached は .staged: \(String(describing: ignored.applied?.plan))")
     }
     XCTAssertNil(ignored.document, "無視されたディスク実体を開かない")
     XCTAssertNil(ignored.middle)

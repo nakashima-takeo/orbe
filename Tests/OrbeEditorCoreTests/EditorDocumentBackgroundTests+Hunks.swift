@@ -48,14 +48,29 @@ extension EditorDocumentBackgroundTests {
     document.baseline = nfc
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunks.count, 1)
-    XCTAssertTrue(utf8Equal(document.hunksBase, nfc))
+    XCTAssertTrue(utf8Equal(document.hunksBase(for: .marks), nfc))
 
     var changes: [EditorDocument.HunksChange] = []
     document.onHunksChange = { changes.append($0) }
     document.baseline = nfd
     XCTAssertTrue(document.waitUntilCaughtUp())
     XCTAssertEqual(document.hunks, [])
-    XCTAssertTrue(utf8Equal(document.hunksBase, nfd))
+    XCTAssertTrue(utf8Equal(document.hunksBase(for: .marks), nfd))
     XCTAssertEqual(changes, [.changed])
+  }
+
+  /// 目的の変わった結果は、区間も底も同じでも、値が変わったとして知らせる——行の印から diff へ替えて待つ画面が、変更の無い
+  /// ファイルでも動き出す。
+  func testAResultForAnotherPurposeIsAnnouncedAsAChangeEvenWithTheSameHunks() throws {
+    let (document, _) = try open("same.txt", "a\nb\n")
+    document.baseline = "a\nb\n"
+    XCTAssertTrue(document.waitUntilCaughtUp())
+    var changes: [EditorDocument.HunksChange] = []
+    document.onHunksChange = { changes.append($0) }
+    document.comparisonPurpose = .diff
+    XCTAssertTrue(document.waitUntilCaughtUp())
+    XCTAssertEqual(changes, [.changed])
+    XCTAssertEqual(document.hunks, [])
+    XCTAssertEqual(document.hunksBase(for: .diff), "a\nb\n")
   }
 }

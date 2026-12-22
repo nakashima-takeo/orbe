@@ -268,7 +268,7 @@ public final class EditorDocument {
       generation: comparing.generation)
   }
 
-  /// 比べの結果を置いたことを知らせる。区間か底が変わっていれば、行の印を面へ押してから知らせる。
+  /// 比べの結果を置いたことを知らせる。区間か底か目的が変わっていれば、行の印を面へ渡してから知らせる。
   private func announceHunks(changed: Bool) {
     if changed { surface.setLineMarks(LineMarks(hunks: hunks)) }
     onHunksChange?(changed ? .changed : .arrived)
@@ -289,7 +289,9 @@ public final class EditorDocument {
     if let outcome = contents.hunks, outcome.generation == comparing.generation,
       let edits = log.edits(since: outcome.version)
     {
-      announceHunks(changed: comparing.settle(outcome, base: baseline, edits: edits))
+      announceHunks(
+        changed: comparing.settle(
+          outcome, base: baseline, purpose: comparisonPurpose, edits: edits))
     }
     for outcome in contents.ranges.values {
       guard let pending = pendingRanges[outcome.request.kind], pending.request == outcome.request,

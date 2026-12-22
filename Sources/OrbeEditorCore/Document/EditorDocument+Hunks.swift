@@ -2,9 +2,9 @@
 extension EditorDocument {
   /// 比べの結果の知らせの種類（→ `onHunksChange`）。
   public enum HunksChange: Sendable {
-    /// 区間か、その底の値が変わった。
+    /// 区間か、その底の値か、求めた目的が変わった。
     case changed
-    /// 裏の結果が届き、区間も底も同じだった（打ち続けている間に届く、前の版の結果も含む）。字の範囲だけは違いうる。
+    /// 裏の結果が届き、区間も底も目的も同じだった（打ち続けている間に届く、前の版の結果も含む）。対と字の範囲だけは違いうる。
     case arrived
   }
 
@@ -14,15 +14,17 @@ extension EditorDocument {
   public var comparison: LineComparison { comparing.result }
   /// 比べの区間。
   public var hunks: [LineHunk] { comparing.result.hunks }
-  /// 比べがどの baseline に対するものか（比べと組で変わる。結果がまだ無い・baseline が無ければ nil）。baseline を置き
-  /// 直してから結果が届くまでは、前の baseline とそれに対する比べ（その後の編集でずらしたもの）の組のまま——この組と
-  /// 今の本文は、いつでも互いに食い違わない。
-  public var hunksBase: String? { comparing.base }
+  /// 目的 `purpose` に使える比べの底（使える結果がまだ無いか、baseline が無ければ nil）。比べと組で変わる——baseline を置き
+  /// 直してから結果が届くまでは、前の baseline とそれに対する比べ（その後の編集でずらしたもの）の組のまま。この組と今の本文は、
+  /// いつでも互いに食い違わない。行の印のための結果は対を持たないので、diff には使えない。
+  public func hunksBase(for purpose: LineComparison.Purpose) -> String? {
+    purpose == .diff && comparing.purpose == .marks ? nil : comparing.base
+  }
   /// 比べが今の版・今の baseline・今の目的に対する裏の結果か（編集でずらしただけ・頼み直した結果を待っている間は
   /// false。baseline が無ければ true）。
   public var hunksAreCurrent: Bool { comparing.pending == nil }
 
-  /// 新しい側が底（`hunksBase`）の行である対（底を新しい側に持つ別の比べの結果）を、今の本文の行へ移す。変わっていない底の行は
+  /// 新しい側が底（`hunksBase(for:)`）の行である対（底を新しい側に持つ別の比べの結果）を、今の本文の行へ移す。変わっていない底の行は
   /// 本文の 1 行と同じ中身なので、最後に置いた裏の結果の区間で本文の行へ移し、その結果の版より後の編集でずらす。変わった行の
   /// 対は外す。
   public func carriedToText(_ pairs: LinePairs) -> LinePairs {
@@ -37,9 +39,10 @@ extension EditorDocument {
 
 /// 底の本文との比べの依頼と、受け取った結果。文書（`EditorDocument`）が持つ。
 struct ComparisonReception {
-  /// 今の本文に対する結果と、その底。
+  /// 今の本文に対する結果と、その底と、求めた目的。
   private(set) var result = LineComparison()
   private(set) var base: String?
+  private(set) var purpose = LineComparison.Purpose.marks
   /// 最後に置いた裏の結果の、届いたままの区間と版（まだ無ければ nil）。
   private(set) var settled: (hunks: [LineHunk], version: Int)?
   /// 依頼を置き直す（baseline か目的が変わる）たびに進む番号。前の番号の結果は届いても置かない。
@@ -61,29 +64,33 @@ struct ComparisonReception {
     if firstRequest == nil { firstRequest = version }
   }
 
-  /// 裏の結果を、その版より後の編集 `edits` で今の版へ写して置く。区間か底の値が変わったら true。
+  /// 裏の結果を、その版より後の編集 `edits` で今の版へ写して置く。区間か底の値か目的が変わったら true。
   mutating func settle(
-    _ outcome: HunksOutcome, base: String?, edits: ArraySlice<VersionedEdit>
+    _ outcome: HunksOutcome, base: String?, purpose: LineComparison.Purpose,
+    edits: ArraySlice<VersionedEdit>
   ) -> Bool {
     if pending == outcome.version { pending = nil }
     settled = (outcome.comparison.hunks, outcome.version)
-    return place(outcome.comparison.tracked(through: edits), base: base)
+    return place(outcome.comparison.tracked(through: edits), base: base, purpose: purpose)
   }
 
   /// 編集で結果をずらす。区間が変わったら true。
   mutating func track(through edits: [VersionedEdit]) -> Bool {
-    place(result.tracked(through: edits), base: base)
+    place(result.tracked(through: edits), base: base, purpose: purpose)
   }
 
   /// baseline が無くなった。結果を空にする。値が変わったら true。
   mutating func clear() -> Bool {
     (settled, pending, firstRequest) = (nil, nil, nil)
-    return place(LineComparison(), base: nil)
+    return place(LineComparison(), base: nil, purpose: .marks)
   }
 
-  private mutating func place(_ next: LineComparison, base nextBase: String?) -> Bool {
-    let changes = next.hunks != result.hunks || !utf8Equal(nextBase, base)
-    (result, base) = (next, nextBase)
+  private mutating func place(
+    _ next: LineComparison, base nextBase: String?, purpose nextPurpose: LineComparison.Purpose
+  ) -> Bool {
+    let changes =
+      next.hunks != result.hunks || !utf8Equal(nextBase, base) || nextPurpose != purpose
+    (result, base, purpose) = (next, nextBase, nextPurpose)
     return changes
   }
 }

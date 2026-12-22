@@ -89,8 +89,8 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     let am = try tab.group.editor.openDiff(id("am.txt", .allChanges))
     waitRows(am, "AM の重なりが届く") { $0.hasRowBands }
-    if case .layered(let segs, _)? = am.applied?.plan {
-      XCTAssertEqual(segs.count, 3, "純粋追加分割で .staged / .overlap / .staged")
+    if case .layered(let layers, _)? = am.applied?.plan {
+      XCTAssertEqual(layers.segments.count, 3, "純粋追加分割で .staged / .overlap / .staged")
     } else {
       XCTFail("AM は .layered")
     }
@@ -157,8 +157,8 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     pumpMain(
       until: {
-        if case .layered(let segs, _)? = diff.applied?.plan, diff.isCaughtUp {
-          return segs.count == 1 && segs[0].kind == .staged
+        if case .layered(let layers, _)? = diff.applied?.plan, diff.isCaughtUp {
+          return layers.segments.count == 1 && layers.segments[0].kind == .staged
         }
         return false
       }, "ステージで 3 層の .staged へ遷移")

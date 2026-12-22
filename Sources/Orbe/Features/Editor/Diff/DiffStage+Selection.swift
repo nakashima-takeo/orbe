@@ -9,13 +9,15 @@ extension DiffStage {
   {
     guard let bucket = DiffStageBucket(rawValue: group) else { return nil }
     switch (layout.mode, layout.plan) {
-    case (.twoWay(let planBucket, let valid), .twoWay(let hunks, _)):
+    case (.twoWay(let planBucket, let valid), .twoWay(let lines, _)):
       guard bucket == planBucket else { return nil }
-      return mapTwoWay(row, hunks: hunks, valid: valid, layout: layout).map { (bucket, $0) }
-    case (.layered(let stagedValid, let unstagedValid), .layered(let segments, _)):
+      return mapTwoWay(row, hunks: lines.hunks, valid: valid, layout: layout).map { (bucket, $0) }
+    case (.layered(let stagedValid, let unstagedValid), .layered(let layers, _)):
       let valid = bucket == .staged ? stagedValid : unstagedValid
-      return mapLayered(row, bucket: bucket, segments: segments, valid: valid, layout: layout)
-        .map { (bucket, $0) }
+      return mapLayered(
+        row, bucket: bucket, segments: layers.segments, valid: valid, layout: layout
+      )
+      .map { (bucket, $0) }
     default:
       return nil
     }
@@ -27,19 +29,19 @@ extension DiffStage {
     for bucket: DiffStageBucket, in layout: Layout, sideFilter: DiffLineSide? = nil
   ) -> [DiffLineSelection.SelectableRow] {
     switch (layout.mode, layout.plan) {
-    case (.twoWay(let planBucket, let valid), .twoWay(let hunks, _)):
+    case (.twoWay(let planBucket, let valid), .twoWay(let lines, _)):
       guard bucket == planBucket else { return [] }
       var rows: [DiffLineSelection.SelectableRow] = []
-      for hunk in hunks {
+      for hunk in lines.hunks {
         appendRows(
           old: hunk.oldLines, new: hunk.newLines, valid: valid,
           order: RowOrder(isSide: layout.isSide, sideFilter: sideFilter), to: &rows)
       }
       return rows
-    case (.layered(let stagedValid, let unstagedValid), .layered(let segments, _)):
+    case (.layered(let stagedValid, let unstagedValid), .layered(let layers, _)):
       let valid = bucket == .staged ? stagedValid : unstagedValid
       return layeredSelectableRows(
-        for: bucket, segments: segments, valid: valid,
+        for: bucket, segments: layers.segments, valid: valid,
         order: RowOrder(isSide: layout.isSide, sideFilter: sideFilter))
     default:
       return []

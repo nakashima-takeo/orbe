@@ -1,6 +1,7 @@
 import OrbeEditorCore
 
-/// 並列の面の変わった字の範囲——並びと一緒に置き、裏の結果で範囲だけが変われば、並びを置き直さずに範囲だけを面へ渡す。
+/// 並列の面の変わった字の範囲——並びと一緒に置き、裏の結果で範囲だけが変われば、並びを置き直さずに範囲だけを面へ渡す（対の
+/// 組が変われば、並びごと置き直す）。
 extension EditorDiff {
   func hunksDidChange(_ change: EditorDocument.HunksChange) {
     switch change {
@@ -8,20 +9,23 @@ extension EditorDiff {
       sourcesDidChange()
     case .arrived:
       guard presented != nil, !stale, let document, let surface = newSurface else { return }
-      placeCharacters(on: surface)
+      placeComparison(on: surface)
       if document.hunksAreCurrent, placement != .placed || carried != nil {
         placeFirstView(on: surface)
       }
     }
   }
 
-  /// 今の材料の対から、範囲だけを置き直す。面の並びが今の材料のものでない間（底が替わり、並びの置き直しを待つ間）は、範囲の
-  /// 行と並びの行が食い違うので置かない。
-  private func placeCharacters(on surface: any TextSurface) {
-    guard let applied, applied.mode == .side, let left = oldSurface,
-      applied.plan == buildRowPlan()
-    else { return }
-    let characters = sideCharacters(for: applied.plan)
+  /// 届いた比べの結果を面へ渡す——計画が載っている並びと同じなら字の範囲だけを、違えば並びを置き直す。材料が揃わず計画を
+  /// 組めない間（底が替わり、並びの置き直しを待つ間）は何もしない。
+  private func placeComparison(on surface: any TextSurface) {
+    guard let applied, let plan = buildRowPlan() else { return }
+    guard applied.plan == plan else {
+      applyRows()
+      return
+    }
+    guard applied.mode == .side, let left = oldSurface else { return }
+    let characters = sideCharacters(for: plan)
     surfaces.transact {
       left.setCharacters(characters.left)
       surface.setCharacters(characters.right)
@@ -32,7 +36,8 @@ extension EditorDiff {
   func sideCharacters(for plan: RowPlan) -> DiffRows.SideCharacters {
     switch plan {
     case .twoWay: DiffRows.sideCharacters(twoWayPairs)
-    case .layered(let segments, _): DiffRows.layeredSideCharacters(segments, layeredPairs)
+    case .layered(let layers, _):
+      DiffRows.layeredSideCharacters(layers.segments, layeredPairs)
     }
   }
 

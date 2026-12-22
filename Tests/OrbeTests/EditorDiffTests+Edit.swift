@@ -218,6 +218,7 @@ extension EditorDiffTests {
       search.results["a.txt"]?.document?.ranges, [NSRange(location: 4, length: 6)],
       "前提: 開いている文書の結果")
     tab.group.editor.selectScreen(.changes)
+    waitRows(diff, "戻った diff の並びが出る") { !$0.isEmpty }
 
     let surface = try engine(diff.newSurface)
     tab.group.view.editor.focusDiff(surface)
@@ -246,6 +247,7 @@ extension EditorDiffTests {
     search.search()
     pumpMain(until: { search.phase == .done }, "検索が終わる")
     tab.group.editor.selectScreen(.changes)
+    waitRows(diff, "戻った diff の並びが出る") { !$0.isEmpty }
 
     let surface = try engine(diff.newSurface)
     tab.group.view.editor.focusDiff(surface)
