@@ -93,6 +93,50 @@ final class LineDiffTests: XCTestCase {
     XCTAssertEqual(LineDiff.hunks(base: "a\n\nb\n", current: TextRope("a\n")), [hunk(2, 2, 1, 0)])
   }
 
+  /// 前後と同じ行（閉じ括弧・空行・説明コメント）を持つかたまりを足す・消すと、そのかたまりの行だけが追加・削除になる。
+  /// ほかの行も変わった本文でも、字下げがタブでも、改行が CRLF でも同じ。
+  func testAnAddedOrRemovedBlockIsExactlyItsOwnHunk() {
+    struct Case {
+      let name: String
+      let before: String
+      let block: String
+      let after: String
+    }
+    let cases = [
+      Case(
+        name: "前後と同じ説明コメントの付いた関数", before: "/// 説明\nfunc a() {}\n\n",
+        block: "/// 説明\nfunc b() {}\n\n", after: "/// 説明\nfunc c() {}\n"),
+      Case(
+        name: "直前の関数と同じ行（空行を含む）で終わる、末尾の関数",
+        before: "func a() {\n  open()\n\n  run()\n}\n",
+        block: "\nfunc b() {\n  open()\n\n  run()\n}\n", after: ""),
+      Case(
+        name: "次の要素と同じ行で始まる、配列の要素", before: "[\n",
+        block: "  {\n    \"kind\": 1\n  },\n", after: "  {\n    \"kind\": 1\n  }\n]\n"),
+      Case(
+        name: "直前の 2 文と同じ行で終わる、空行を挟まない 2 文", before: "  open(a)\n  close()\n",
+        block: "  open(b)\n  close()\n", after: "  done()\n"),
+    ]
+    let styles: [(name: String, apply: (String) -> String)] = [
+      ("空白と LF", { $0 }), ("タブ", { $0.replacingOccurrences(of: "  ", with: "\t") }),
+      ("CRLF", { $0.replacingOccurrences(of: "\n", with: "\r\n") }),
+    ]
+    for item in cases {
+      let start = 1 + item.before.filter { $0 == "\n" }.count
+      let count = item.block.filter { $0 == "\n" }.count
+      for style in styles {
+        let without = style.apply("版 1\n" + item.before + item.after)
+        let with = style.apply("版 2\n" + item.before + item.block + item.after)
+        XCTAssertEqual(
+          LineDiff.hunks(old: without, new: with),
+          [hunk(1, 1, 1, 1), hunk(start, 0, start + 1, count)], "追加: \(item.name)（\(style.name)）")
+        XCTAssertEqual(
+          LineDiff.hunks(old: with, new: without),
+          [hunk(1, 1, 1, 1), hunk(start + 1, count, start, 0)], "削除: \(item.name)（\(style.name)）")
+      }
+    }
+  }
+
   /// 行の同一性はバイト列——正準等価（NFC の é と NFD の e + 結合アクセント）は違う行。git と同じ見方。
   func testLinesCompareAsBytesNotCanonicalEquivalence() {
     let nfc = "caf\u{E9}\n"
