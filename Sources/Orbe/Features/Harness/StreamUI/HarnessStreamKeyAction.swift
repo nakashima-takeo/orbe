@@ -1,7 +1,7 @@
 import AppKit
 
 /// ハーネスストリーム画面の局所ショートカット分類。
-/// `⌘⌥↑↓`・`⌘M` は `performKeyEquivalent`、`⌥↑↓` と `⌃O` は `OrbeWindow.sendEvent`（非変換時）へ排他分離する。
+/// `⌘⌥↑↓`・`⌘M` は `performKeyEquivalent`、`⌥↑↓`・`⌃O`・ページ／端移動キーは `OrbeWindow.sendEvent`（非変換時）へ排他分離する。
 enum HarnessStreamKeyAction: Equatable {
   case jumpPreviousTurn
   case jumpNextTurn
@@ -21,6 +21,10 @@ enum HarnessStreamKeyAction: Equatable {
   private static let keyCodeSpace: UInt16 = 49
   private static let keyCodeEscape: UInt16 = 53
   private static let keyCodeKeypadEnter: UInt16 = 76
+  private static let keyCodeHome: UInt16 = 115
+  private static let keyCodePageUp: UInt16 = 116
+  private static let keyCodeEnd: UInt16 = 119
+  private static let keyCodePageDown: UInt16 = 121
   private static let keyCodeLeftArrow: UInt16 = 123
   private static let keyCodeRightArrow: UInt16 = 124
   private static let keyCodeDownArrow: UInt16 = 125
@@ -81,6 +85,28 @@ enum HarnessStreamKeyAction: Equatable {
     if event.keyCode == keyCodeUpArrow { return .previous }
     if event.keyCode == keyCodeDownArrow { return .next }
     return nil
+  }
+
+  /// 無修飾のページ／端移動キー（`Fn+↑↓←→` を含む）。
+  static func scrollKey(for event: NSEvent) -> HarnessStreamScrollKey? {
+    guard event.modifierFlags.isDisjoint(with: relevantModifiers) else { return nil }
+    if let special = event.specialKey {
+      switch special {
+      case .pageUp: return .pageUp
+      case .pageDown: return .pageDown
+      case .home: return .home
+      case .end: return .end
+      default: return nil
+      }
+    }
+    guard (event.charactersIgnoringModifiers ?? "").isEmpty else { return nil }
+    switch event.keyCode {
+    case keyCodePageUp: return .pageUp
+    case keyCodePageDown: return .pageDown
+    case keyCodeHome: return .home
+    case keyCodeEnd: return .end
+    default: return nil
+    }
   }
 
   /// 主窓 `onKeyDown` 単一関門で裁定する制御キー（`Esc`・`⌃C`・`Tab`・`⇧Tab`）。
@@ -146,6 +172,13 @@ enum HarnessStreamKeyAction: Equatable {
     default: return nil
     }
   }
+}
+
+enum HarnessStreamScrollKey: Equatable {
+  case pageUp
+  case pageDown
+  case home
+  case end
 }
 
 enum HarnessLocalControlKey: Equatable {

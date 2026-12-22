@@ -9,6 +9,15 @@ extension HarnessStreamModel {
     return true
   }
 
+  func handleFaceAction(_ action: HarnessFaceChromeAction) -> Bool {
+    guard screenMode.isStream else { return false }
+    switch action {
+    case .scrollToTop: jumpToTop()
+    case .scrollToBottom: jumpToBottom(animated: false)
+    }
+    return true
+  }
+
   func performKeyAction(_ action: HarnessStreamKeyAction) {
     switch action {
     case .jumpPreviousTurn: jumpTurn(.previous)
@@ -32,6 +41,13 @@ extension HarnessStreamModel {
     }
 
     let responder = focusCoordinator.responderKind(for: event, in: boundBody?.hostView)
+
+    if let scrollKey = HarnessStreamKeyAction.scrollKey(for: event), screenMode.isStream,
+      !isScrollableTextInput(responder)
+    {
+      performScrollKey(scrollKey)
+      return true
+    }
 
     if let controlKey = HarnessStreamKeyAction.localControlKey(for: event) {
       switch controlKey {
@@ -57,6 +73,24 @@ extension HarnessStreamModel {
       composer.disarmInterrupt()
     }
     return false
+  }
+
+  private func performScrollKey(_ key: HarnessStreamScrollKey) {
+    switch key {
+    case .pageUp: scrollPage(.previous)
+    case .pageDown: scrollPage(.next)
+    case .home: jumpToTop()
+    case .end: jumpToBottom(animated: false)
+    }
+  }
+
+  /// 中身が溢れて自身が縦にスクロールできる入力欄に焦点があるか。
+  private func isScrollableTextInput(_ responder: HarnessFocusCoordinator.ResponderKind) -> Bool {
+    switch responder {
+    case .composer: focusCoordinator.composerTextView?.canScrollVertically == true
+    case .dockOther: focusCoordinator.dockOtherTextView?.canScrollVertically == true
+    case .dock, .host, .other: false
+    }
   }
 
   private func isSlashPopupActive(for responder: HarnessFocusCoordinator.ResponderKind) -> Bool {

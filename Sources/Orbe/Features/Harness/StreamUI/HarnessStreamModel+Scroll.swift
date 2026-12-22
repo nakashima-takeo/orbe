@@ -10,6 +10,8 @@ final class HarnessSessionScrollTracker {
   var isNearBottom: Bool?
   /// 表示開始・セッション切替後の初回下端実測待ち。初回描画が下端外なら閲覧位置を保つためピンを解く。
   var awaitsInitialBottomMeasurement = true
+  /// 表示中のストリームビューが所有するスクロール調停。
+  weak var scrollLatch: BottomReachLatch?
 
   func resetForSessionSwitch() {
     lastJumpedTurnIndex = nil
@@ -68,38 +70,89 @@ extension HarnessStreamModel {
     tracker.lastJumpedTurnIndex = index
     tracker.isPinnedToBottom = false
     clearLayoutSettleRequest(in: sid)
-    requestScroll(to: anchorId, anchor: .top, animated: true, in: sid)
+    requestScroll(to: anchorId, anchor: .top, animated: true, origin: .userJump, in: sid)
     turnSpine.setActiveTurnIndex(index)
     if highlight {
       turnSpine.triggerLandingHighlight(anchorId: anchorId, isStaticPreview: previewNow != nil)
     }
   }
 
-  /// コンポーザー上段の `↓ 最新へ` ボタンから最下部アンカーへ移動し、下端ピンを再有効化する。
-  func jumpToBottom() {
-    guard case .stream = screenMode else { return }
+  /// 会話の先頭へ移動し、下端ピンを外す。1 画面に収まる会話でも外す。
+  func jumpToTop() {
+    guard screenMode.isStream else { return }
     let sid = activeDisplayedSessionId
-    let tracker = scrollTracker(for: sid)
-    tracker.isPinnedToBottom = true
-    tracker.awaitsInitialBottomMeasurement = false
-    tracker.lastJumpedTurnIndex = nil
-    clearLayoutSettleRequest(in: sid)
+    prepareExplicitScrollNavigation(in: sid)
+    scrollTracker(for: sid).isPinnedToBottom = false
     requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: true, in: sid)
+      to: HarnessSessionStreamView.topAnchorId, anchor: .top, animated: false, origin: .userJump,
+      in: sid)
     syncActiveTurnIndex()
   }
 
+  /// 会話の末尾へ移動し、下端ピンを再有効化する。
+  func jumpToBottom(animated: Bool = true) {
+    guard screenMode.isStream else { return }
+    let sid = activeDisplayedSessionId
+    prepareExplicitScrollNavigation(in: sid)
+    let tracker = scrollTracker(for: sid)
+    tracker.isPinnedToBottom = true
+    if !animated, tracker.isNearBottom == false {
+      tracker.isNearBottom = nil
+    }
+    requestScroll(
+      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: animated,
+      origin: .userJump, in: sid)
+    syncActiveTurnIndex()
+    syncComposerLiveStatus()
+  }
+
+  /// 可視高より少し短い距離（前のページと少し重なる）を移動する。下端から離れたら即座にピンを外し、下端への到達は行の高さが確定した実測でだけピンへ反映する
+  /// （推定高のままの一時的な下端到達で自動追従を始めないため）。
+  func scrollPage(_ direction: HarnessTurnDirection) {
+    guard screenMode.isStream else { return }
+    let sid = activeDisplayedSessionId
+    prepareExplicitScrollNavigation(in: sid)
+    let tracker = scrollTracker(for: sid)
+    tracker.scrollLatch?.performPageScroll(
+      direction,
+      onImmediate: { atBottom in
+        if !atBottom { tracker.isPinnedToBottom = false }
+        applyKeyboardScrollPosition(atBottom, in: sid)
+      },
+      onSettled: { [weak self] atBottom in
+        tracker.isPinnedToBottom = atBottom
+        self?.applyKeyboardScrollPosition(atBottom, in: sid)
+      })
+  }
+
+  func registerScrollLatch(_ latch: BottomReachLatch, for sessionId: String) {
+    scrollTracker(for: sessionId).scrollLatch = latch
+  }
+
+  func unregisterScrollLatch(_ latch: BottomReachLatch, for sessionId: String) {
+    let tracker = scrollTracker(for: sessionId)
+    if tracker.scrollLatch === latch { tracker.scrollLatch = nil }
+  }
+
+  func disposeScrollLatches() {
+    for tracker in scrollTrackers.values {
+      tracker.scrollLatch?.dispose()
+      tracker.scrollLatch = nil
+    }
+  }
+
+  /// 送信・初回接続で会話の末尾へ移動する。
   func scrollToBottom(in sessionId: String) {
     let tracker = scrollTracker(for: sessionId)
     tracker.isPinnedToBottom = true
     tracker.awaitsInitialBottomMeasurement = false
     clearLayoutSettleRequest(in: sessionId)
-    followBottomNonAnimated(in: sessionId)
+    followBottomNonAnimated(origin: .userJump, in: sessionId)
   }
 
   func autoScrollToBottomIfPinned(in sessionId: String) {
     guard canAutoFollowBottom(in: sessionId) else { return }
-    followBottomNonAnimated(in: sessionId)
+    followBottomNonAnimated(origin: .autoFollow, in: sessionId)
   }
 
   func updateItemVisibility(itemId: String, isVisible: Bool, in sessionId: String) {
@@ -205,12 +258,14 @@ extension HarnessStreamModel {
     to targetId: String,
     anchor: UnitPoint,
     animated: Bool = false,
+    origin: HarnessScrollRequest.Origin = .userJump,
     in sessionId: String
   ) {
     serialCounter &+= 1
     var state = sessionStates[sessionId] ?? HarnessSessionViewState()
     state.scrollRequest = HarnessScrollRequest(
-      targetId: targetId, anchor: anchor, animated: animated, serial: serialCounter)
+      targetId: targetId, anchor: anchor, animated: animated, origin: origin,
+      serial: serialCounter)
     sessionStates[sessionId] = state
   }
 
@@ -250,14 +305,36 @@ extension HarnessStreamModel {
     return false
   }
 
-  private func followBottomNonAnimated(in sessionId: String) {
+  /// キーボードと `↓ 最新へ` による移動の共通前処理。
+  private func prepareExplicitScrollNavigation(in sessionId: String) {
+    composer.disarmInterrupt()
+    boundBody?.hostView.clearHoveredLink()
+    let tracker = scrollTracker(for: sessionId)
+    tracker.lastJumpedTurnIndex = nil
+    tracker.awaitsInitialBottomMeasurement = false
+    if sessionStates[sessionId]?.scrollRequest != nil {
+      sessionStates[sessionId]?.scrollRequest = nil
+    }
+    clearLayoutSettleRequest(in: sessionId)
+  }
+
+  private func applyKeyboardScrollPosition(_ atBottom: Bool, in sessionId: String) {
+    if !applyNearBottom(atBottom, in: sessionId), sessionId == activeDisplayedSessionId {
+      syncActiveTurnIndex()
+    }
+  }
+
+  private func followBottomNonAnimated(
+    origin: HarnessScrollRequest.Origin, in sessionId: String
+  ) {
     let tracker = scrollTracker(for: sessionId)
     tracker.lastJumpedTurnIndex = nil
     if tracker.isNearBottom == false {
       tracker.isNearBottom = nil
     }
     requestScroll(
-      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false, in: sessionId)
+      to: HarnessSessionStreamView.bottomAnchorId, anchor: .bottom, animated: false,
+      origin: origin, in: sessionId)
     if sessionId == activeDisplayedSessionId {
       syncActiveTurnIndex()
       syncComposerLiveStatus()

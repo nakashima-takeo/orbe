@@ -24,6 +24,7 @@ extension HarnessStreamModel {
     composer.cancelBackgroundWork()
     turnSpine.cancelBackgroundWork()
     codeHighlightStore.cancelAll()
+    disposeScrollLatches()
   }
 
   func resolvedCwdPath() -> String {
