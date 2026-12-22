@@ -51,11 +51,39 @@ extension CompletionEngineTests {
     let root = h.complete("gi")
     XCTAssertEqual(root["commandPath"] as? [String], [], "コマンド名自体の補完では確定コマンドがまだ無い")
     XCTAssertEqual(root["query"] as? String, "gi", "照合トークンは打鍵そのまま")
-    XCTAssertEqual(h.complete("git ")["commandPath"] as? [String], ["git"], "root だけ確定")
-    let withFreeText = h.complete("git commit -m \"fix stuff\" --am")
     XCTAssertEqual(
-      withFreeText["commandPath"] as? [String], ["git", "commit"],
-      "オプションと引数の自由テキストは確定コマンド列に入らない")
+      names(h.complete("npm i --sa")), names(h.complete("npm install --sa")),
+      "前提: npm i と npm install は同じ spec ノードなので候補集合は同一")
+    struct Case {
+      let buffer: String
+      let path: [String]
+      let why: String
+    }
+    let cases = [
+      Case(buffer: "git ", path: ["git"], why: "root だけ確定"),
+      Case(
+        buffer: "git commit -m \"fix stuff\" --am", path: ["git", "commit"],
+        why: "オプションと引数の自由テキストは確定コマンド列に入らない"),
+      // 確定コマンド列は spec ノードで一意に定まる名前で積む。打鍵の綴りで積むと、同じ候補集合の学習キーが綴りごとに分かれる。
+      Case(buffer: "npm i --sa", path: ["npm", "install"], why: "別名で打っても spec ノードの名前で積む"),
+      Case(buffer: "npm install --sa", path: ["npm", "install"], why: "綴りが違っても確定コマンド列は同じ"),
+      // 積み損ねると `["git"]` に縮まり、`git commit` 位置の静的候補が `git` 直下と同じ学習キーへ混ざる（クラッシュも
+      // 警告も出ず「学習が効かない」という原因から遠い症状にしかならない）。
+      Case(
+        buffer: "git --exec-path commit --am", path: ["git", "commit"],
+        why: "オプションの引数位置を挟んでもサブコマンドは確定コマンド列へ入る"),
+      // 中間要素が落ちると `docker container ls` と `docker ls` が同じ学習キーにまとまる。
+      Case(
+        buffer: "docker container ls -", path: ["docker", "container", "ls"],
+        why: "確定したサブコマンドを順に保存する"),
+      // 確定コマンド列は、buffer 先頭のコマンドではなく、engine が解析している（候補集合を決めている）コマンドのもの。
+      Case(buffer: "ls | grep x ", path: ["grep"], why: "コマンド区切りの右側のコマンドが確定コマンド列になる"),
+    ]
+    for item in cases {
+      XCTAssertEqual(
+        h.complete(item.buffer)["commandPath"] as? [String], item.path,
+        "\(item.buffer): \(item.why)")
+    }
   }
 
   func testEngineCommandPathIsStableAcrossAliases() throws {

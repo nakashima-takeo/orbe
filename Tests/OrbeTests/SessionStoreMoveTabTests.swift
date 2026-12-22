@@ -43,13 +43,15 @@ final class SessionStoreMoveTabTests: OrbeTestCase {
       "tab3 を挿入先 index1 へ → [0,3,1,2]")
   }
 
-  /// 末尾への移動（to == count）も範囲内で受け付ける。
+  /// 末尾への移動（to == count）も範囲内で受け付ける。掴んだタブ自身が選択中なら、選択は移動後の自分自身を指し続ける。
   func testMoveToEndReordersTabs() {
     let (store, t) = makeStore(tabCount: 4)  // [0,1,2,3]
     XCTAssertTrue(store.moveTab(from: 0, to: 4), "to==count は範囲内 → true")
     XCTAssertTrue(
       store.current.tabs.elementsEqual([t[1], t[2], t[3], t[0]], by: ===),
       "tab0 を末尾へ → [1,2,3,0]")
+    XCTAssertTrue(store.current.selectedTab === t[0], "選択は移動後の tab0 を指す")
+    XCTAssertEqual(store.current.selectedTabIndex, 3, "選択中の tab0 の新 index=3")
   }
 
   // MARK: - active の参照追従

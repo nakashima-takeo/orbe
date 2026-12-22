@@ -64,7 +64,8 @@ final class EnvelopeTests: XCTestCase {
     XCTAssertEqual(param.value(at: 0.9), 800, accuracy: 1e-12, "到達後は保持")
   }
 
-  /// 点の時刻は fraction * duration + offset。比率と絶対秒を同じ列に混在できる。
+  /// 点の時刻は fraction * duration + offset。比率と絶対秒を同じ列に混在させられる。`.percussive` は、秒で指定した立ち上がりと、
+  /// 発音終了までの減衰を、どちらも指数で結ぶ。
   func testPointTimeMixesFractionAndOffset() {
     let envelope = Envelope.breakpoints([
       Envelope.Point(value: 0, curve: .step),
@@ -73,6 +74,14 @@ final class EnvelopeTests: XCTestCase {
     let param = envelope.automation(start: 0, duration: 2.0, scale: 1)
     XCTAssertEqual(param.value(at: 1.1), 1, accuracy: 1e-12, "0.5 * 2.0 + 0.1 = 1.1 で到達")
     XCTAssertLessThan(param.value(at: 1.0), 1, "手前ではまだ登り切っていない")
+
+    let percussive = Envelope.percussive(attack: 0.1).automation(start: 0, duration: 2.0, scale: 1)
+    XCTAssertEqual(percussive.value(at: 0.1), 1, accuracy: 1e-12, "attack は長さに対する比率ではなく秒")
+    for t in [0.05, 1.05] {
+      XCTAssertEqual(
+        percussive.value(at: t), AudioParam.zero.squareRoot(), accuracy: 1e-9,
+        "立ち上がりと減衰の中点は幾何平均: t=\(t)")
+    }
   }
 
   /// `end` は最後の点まで（リリースぶん伸びる）。ただし duration を下回らない
