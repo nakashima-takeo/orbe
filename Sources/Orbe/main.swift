@@ -5,10 +5,15 @@ import AppKit
 // IPC サーバを内包するプロセスの定石として SIGPIPE を無視し、write は戻り値で扱う。
 signal(SIGPIPE, SIG_IGN)
 
-// 親エージェントのセッション判定マーカーと、親の Orbe がタブへ注入した印を一掃する。
+// 親エージェントのセッション判定マーカーと、親の Orbe のタブから継いだ値（注入した印・シェル統合の機能一覧・
+// PATH の GUI 本体のディレクトリ）を一掃する。
 // CLAUDE_CODE_USE_BEDROCK / _USE_VERTEX 等のユーザー設定・認証系は子が必要とするため残す。
 for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames {
   unsetenv(key)
+}
+unsetenv(OrbeRuntimeEnv.shellFeaturesName)
+if let path = ProcessInfo.processInfo.environment["PATH"] {
+  setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)
 }
 
 // zsh 補完の ZDOTDIR shim を GUI プロセス env に据える。surface spawn の base env は

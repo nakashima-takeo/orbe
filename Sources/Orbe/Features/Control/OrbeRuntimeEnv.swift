@@ -36,6 +36,31 @@ enum OrbeRuntimeEnv {
     "AI_AGENT",
   ]
 
+  /// シェル統合の機能一覧。libghostty は有効な機能が 1 つも無いとこの変数を設定しないので、起動時に外さないと、
+  /// 親のタブの値がそのままタブへ渡って Orbe の既定（`orbe-defaults.conf` の `shell-integration-features`）に勝つ。
+  static let shellFeaturesName = "GHOSTTY_SHELL_FEATURES"
+
+  /// PATH から Orbe の GUI 本体のディレクトリを除く。親のタブから継いだ PATH に残っていると、大文字小文字を区別しない
+  /// ファイルシステムではタブの `orbe` が GUI 本体 `Orbe` に解決される。
+  static func removingGUIDirectories(from path: String) -> String {
+    path.split(separator: ":", omittingEmptySubsequences: false)
+      .filter { !isGUIDirectory(String($0)) }
+      .joined(separator: ":")
+  }
+
+  /// Orbe の GUI 本体のディレクトリか。本番 / Dev / 旧版を問わず、`.app/Contents/MacOS` の形をしていて実行可能な
+  /// `Orbe` を持つ dir がそれ。`.app` の中に限るのは、限らないと利用者の `~/bin/orbe` も `Orbe` に一致し、`~/bin` ごと
+  /// 外れるため。
+  private static func isGUIDirectory(_ path: String) -> Bool {
+    let directory = URL(fileURLWithPath: path)
+    let tail = directory.pathComponents.suffix(3)
+    guard tail.count == 3, tail.first?.hasSuffix(".app") == true,
+      tail.dropFirst().elementsEqual(["Contents", "MacOS"])
+    else { return false }
+    return FileManager.default.isExecutableFile(
+      atPath: directory.appendingPathComponent("Orbe").path)
+  }
+
   /// `.app` 同梱の状態報告 binary（`<bundle>/Contents/Resources/bin/orbe-report`）の絶対パス。
   /// `swift run`（バンドル無し）では nil → env 未注入で hook が no-op。
   static var reportBinaryPath: String? { bundledExecutable("orbe-report") }
