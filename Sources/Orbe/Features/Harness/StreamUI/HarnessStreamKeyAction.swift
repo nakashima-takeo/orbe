@@ -1,7 +1,7 @@
 import AppKit
 
 /// ハーネスストリーム画面の局所ショートカット分類。
-/// `⌘⌥↑↓`・`⌘M` は `performKeyEquivalent`、`⌥↑↓`・`⌃O`・ページ／端移動キーは `OrbeWindow.sendEvent`（非変換時）へ排他分離する。
+/// `⌘⌥↑↓`・`⌘M`・`⌘V` は `performKeyEquivalent`、`⌥↑↓`・`⌃O`・ページ／端移動キー・通常文字は `OrbeWindow.sendEvent`（非変換時）へ排他分離する。
 enum HarnessStreamKeyAction: Equatable {
   case jumpPreviousTurn
   case jumpNextTurn
@@ -14,6 +14,7 @@ enum HarnessStreamKeyAction: Equatable {
     .command, .option, .control, .shift,
   ]
   private static let keyCodeC: UInt16 = 8
+  private static let keyCodeV: UInt16 = 9
   private static let keyCodeM: UInt16 = 46
   private static let keyCodeO: UInt16 = 31
   private static let keyCodeReturn: UInt16 = 36
@@ -106,6 +107,31 @@ enum HarnessStreamKeyAction: Equatable {
     case keyCodeHome: return .home
     case keyCodeEnd: return .end
     default: return nil
+    }
+  }
+
+  static func isPasteKeyEquivalent(_ event: NSEvent) -> Bool {
+    guard event.modifierFlags.intersection(relevantModifiers) == .command else { return false }
+    let char = event.charactersIgnoringModifiers?.lowercased() ?? ""
+    return char == "v" || (char.isEmpty && event.keyCode == keyCodeV)
+  }
+
+  /// 文字入力を始める打鍵か。文字が空のキーは、`⌥` を併用するアクセント合成だけを含め、`英数`・`かな` などは除く。
+  static func isTypingTrigger(_ event: NSEvent) -> Bool {
+    guard event.type == .keyDown, event.modifierFlags.isDisjoint(with: [.command, .control]) else {
+      return false
+    }
+    if let characters = event.characters, !characters.isEmpty {
+      return containsPrintableCharacter(characters)
+    }
+    return event.modifierFlags.contains(.option)
+      && containsPrintableCharacter(event.charactersIgnoringModifiers ?? "")
+  }
+
+  /// 制御文字と、AppKit が機能キーに割り当てる私用領域を除いた文字を含むか。
+  private static func containsPrintableCharacter(_ text: String) -> Bool {
+    text.unicodeScalars.contains { scalar in
+      scalar.value >= 0x20 && scalar.value != 0x7F && !(0xF700...0xF8FF).contains(scalar.value)
     }
   }
 

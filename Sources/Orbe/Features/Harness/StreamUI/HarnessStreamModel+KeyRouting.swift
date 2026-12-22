@@ -3,10 +3,17 @@ import AppKit
 /// ハーネス画面のキー等価・ストリーム操作キーと単一関門キー裁定（`Esc`・`Ctrl+C`・`Tab`・確認カードの数字キー）。
 extension HarnessStreamModel {
   func handleKeyEquivalent(_ event: NSEvent) -> Bool {
-    guard let action = HarnessStreamKeyAction.keyEquivalent(for: event) else { return false }
-    if action == .toggleModelPalette, event.isARepeat { return true }
-    performKeyAction(action)
-    return true
+    if let action = HarnessStreamKeyAction.keyEquivalent(for: event) {
+      if action == .toggleModelPalette, event.isARepeat { return true }
+      performKeyAction(action)
+      return true
+    }
+    if HarnessStreamKeyAction.isPasteKeyEquivalent(event), let target = returnFocusToComposer() {
+      composer.disarmInterrupt()
+      target.paste(nil)
+      return true
+    }
+    return false
   }
 
   func handleFaceAction(_ action: HarnessFaceChromeAction) -> Bool {
@@ -72,7 +79,17 @@ extension HarnessStreamModel {
     if composer.isInterruptArmed {
       composer.disarmInterrupt()
     }
+    // 消費せず、焦点を移した入力欄へ同じ打鍵を配送させる（変換入力の 1 文字目を失わない）。
+    if HarnessStreamKeyAction.isTypingTrigger(event) {
+      returnFocusToComposer()
+    }
     return false
+  }
+
+  @discardableResult
+  private func returnFocusToComposer() -> MessageTextView? {
+    focusCoordinator.returnFocusToComposerForInput(
+      in: boundBody?.hostView, canCompose: canCompose, showsComposerInput: showsComposerInput)
   }
 
   private func performScrollKey(_ key: HarnessStreamScrollKey) {
