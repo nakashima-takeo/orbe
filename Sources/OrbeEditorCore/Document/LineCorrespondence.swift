@@ -41,6 +41,30 @@ public struct LineCorrespondence: Equatable, Sendable {
   /// 変更区間 `hunk` の中の行のまとまりを、新しい側の順に並べたもの。区間の中の行の順は、これだけが決める。
   public func blocks(in hunk: LineHunk) -> [Block] { Self.blocks(in: hunk, pairs) }
 
+  /// 古い側の行 `old` と対の、新しい側の行（対の行でなければ nil）。
+  public func newLine(pairedWithOld old: Int) -> Int? {
+    let index = pairs.firstIndex(at: old, orAfterOn: .old)
+    return index < pairs.count && pairs[index].old == old ? pairs[index].new : nil
+  }
+
+  /// 新しい側の行 `new` と対の、古い側の行（対の行でなければ nil）。
+  public func oldLine(pairedWithNew new: Int) -> Int? {
+    let index = pairs.firstIndex(at: new, orAfterOn: .new)
+    return index < pairs.count && pairs[index].new == new ? pairs[index].old : nil
+  }
+
+  /// 両側とも区間 `hunk` に入る対の数。
+  public func pairCount(in hunk: LineHunk) -> Int {
+    let (old, new) = (hunk.oldLines, hunk.newLines)
+    let first = max(
+      pairs.firstIndex(at: old.lowerBound, orAfterOn: .old),
+      pairs.firstIndex(at: new.lowerBound, orAfterOn: .new))
+    let end = min(
+      pairs.firstIndex(at: old.upperBound, orAfterOn: .old),
+      pairs.firstIndex(at: new.upperBound, orAfterOn: .new))
+    return max(0, end - first)
+  }
+
   private static func blocks(in hunk: LineHunk, _ pairs: [LinePair]) -> [Block] {
     var blocks: [Block] = []
     var (old, new) = (hunk.oldLines.lowerBound, hunk.newLines.lowerBound)
@@ -48,7 +72,7 @@ public struct LineCorrespondence: Equatable, Sendable {
       guard old < oldEnd || new < newEnd else { return }
       blocks.append(.remainder(LineHunk(old: old..<oldEnd, new: new..<newEnd)))
     }
-    var index = pairs.firstIndex(withOldAtOrAfter: old)
+    var index = pairs.firstIndex(at: old, orAfterOn: .old)
     while index < pairs.count, hunk.oldLines.contains(pairs[index].old) {
       let first = pairs[index]
       var count = 1
@@ -66,12 +90,13 @@ public struct LineCorrespondence: Equatable, Sendable {
 }
 
 extension [LinePair] {
-  /// 古い側の行が `old` 以降の最初の対の添字。
-  fileprivate func firstIndex(withOldAtOrAfter old: Int) -> Int {
+  /// 側 `side` の行が `line` 以降の最初の対の添字。
+  fileprivate func firstIndex(at line: Int, orAfterOn side: LinePair.Side) -> Int {
     var (low, high) = (0, count)
     while low < high {
       let middle = (low + high) / 2
-      if self[middle].old >= old { high = middle } else { low = middle + 1 }
+      let own = side == .old ? self[middle].old : self[middle].new
+      if own >= line { high = middle } else { low = middle + 1 }
     }
     return low
   }

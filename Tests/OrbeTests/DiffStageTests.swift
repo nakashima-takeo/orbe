@@ -41,7 +41,7 @@ final class DiffStageTests: OrbeTestCase {
       isSide: false)
     XCTAssertEqual(
       DiffStage.selectableRows(for: .unstaged, in: addedLayout),
-      [.init(side: .new, line: 0), .init(side: .new, line: 1)])
+      [.new(0), .new(1)])
 
     let removedRope = TextRope("a\nb\n")
     let removedValid = DiffStage.ValidLines(old: removedRope, new: nil)
@@ -238,7 +238,7 @@ final class DiffStageTests: OrbeTestCase {
     let mappedStaged = DiffStage.mapRow(
       .document(8), group: DiffStageBucket.staged.rawValue, in: inlineLayout)
     XCTAssertEqual(mappedStaged?.bucket, .staged)
-    XCTAssertEqual(mappedStaged?.target, .init(side: .new, line: 5), "worktree 8 → index 5")
+    XCTAssertEqual(mappedStaged?.target, .new(5), "worktree 8 → index 5")
 
     let built = DiffRows.stagedLayeredInline(
       [segUnstaged, segStaged], new: plan.newSide, stage: .init(mode: mode, selection: nil))
@@ -256,7 +256,7 @@ final class DiffStageTests: OrbeTestCase {
     let mappedUnstaged = DiffStage.mapRow(
       .document(6), group: DiffStageBucket.unstaged.rawValue, in: sideLeftLayout)
     XCTAssertEqual(mappedUnstaged?.bucket, .unstaged)
-    XCTAssertEqual(mappedUnstaged?.target, .init(side: .old, line: 9), "HEAD 6 → index 9")
+    XCTAssertEqual(mappedUnstaged?.target, .old(9), "HEAD 6 → index 9")
 
     let built2 = DiffRows.stagedLayeredSide(
       [segStagedTop, segUnstagedBot], old: plan.newSide, new: plan.newSide,
@@ -316,7 +316,7 @@ final class DiffStageTests: OrbeTestCase {
     let newSide = DiffRows.Side(TextRope(String(repeating: "x\n", count: 12)))
     let selection = DiffLineSelection(
       key: key, bucket: .unstaged, oldLines: [], newLines: [2, 3],
-      anchor: .init(side: .new, line: 2))
+      anchor: .new(2), in: LineCorrespondence())
     let context = DiffStage.Context(
       mode: .twoWay(bucket: .unstaged, valid: .unrestricted), selection: selection)
 

@@ -30,3 +30,57 @@ extension EditorDiff.RowPlan {
     .layered(LayeredCorrespondence(unpaired: segments), newSide: newSide)
   }
 }
+
+extension DiffRows {
+  static func inline(
+    _ hunks: [LineHunk], new: Side, notes: Notes = Notes(), folds: [DiffFolds.Fold] = []
+  ) -> SurfaceRows {
+    inline(LineCorrespondence(hunks: hunks), new: new, notes: notes, folds: folds)
+  }
+
+  static func side(
+    _ hunks: [LineHunk], old: Side, new: Side, notes: Notes = Notes(),
+    folds: [DiffFolds.Fold] = []
+  ) -> (left: SurfaceRows, right: SurfaceRows) {
+    side(LineCorrespondence(hunks: hunks), old: old, new: new, notes: notes, folds: folds)
+  }
+
+  static func oldLines(
+    from top: LineRow, runs: [ClosedRange<Int>], count: Int, _ hunks: [LineHunk]
+  ) -> [ClosedRange<Int>] {
+    oldLines(from: top, runs: runs, count: count, LineCorrespondence(hunks: hunks))
+  }
+
+  static func anchor(at top: LineRow, _ hunks: [LineHunk], side: Bool) -> Anchor {
+    anchor(at: top, LineCorrespondence(hunks: hunks), side: side)
+  }
+
+  static func lineRow(of anchor: Anchor, _ hunks: [LineHunk], side: Bool) -> LineRow {
+    lineRow(of: anchor, LineCorrespondence(hunks: hunks), side: side)
+  }
+
+  static func coveredLines(of range: DiffLineRange, _ hunks: [LineHunk]) -> (
+    old: Range<Int>, new: Range<Int>
+  ) {
+    coveredLines(of: range, LineCorrespondence(hunks: hunks))
+  }
+
+  static func inlineLines(of range: DiffLineRange, _ hunks: [LineHunk]) -> (
+    old: Range<Int>, new: Range<Int>
+  ) {
+    inlineLines(of: range, LineCorrespondence(hunks: hunks))
+  }
+
+  static func stagedInline(
+    _ hunks: [LineHunk], new: Side, folds: [DiffFolds.Fold] = [], stage: DiffStage.Context
+  ) -> StagedInline {
+    stagedInline(LineCorrespondence(hunks: hunks), new: new, folds: folds, stage: stage)
+  }
+
+  static func stagedSide(
+    _ hunks: [LineHunk], old: Side, new: Side, folds: [DiffFolds.Fold] = [],
+    stage: DiffStage.Context
+  ) -> StagedSide {
+    stagedSide(LineCorrespondence(hunks: hunks), old: old, new: new, folds: folds, stage: stage)
+  }
+}

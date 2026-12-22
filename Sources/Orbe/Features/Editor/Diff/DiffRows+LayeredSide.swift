@@ -51,7 +51,8 @@ extension DiffRows {
       if let stage {
         let valid = bucket == .staged ? stage.stagedValid : stage.unstagedValid
         let map = StageHunkMap(
-          bucket: bucket, valid: valid, oldDisplay: seg.head, newDisplay: seg.worktree,
+          bucket: bucket, valid: valid, lines: LineCorrespondence(), oldDisplay: seg.head,
+          newDisplay: seg.worktree,
           model: model)
         builder.appendSideDocumentHunk(map, styles: .forTwoWay(bucket), left: &left, right: &right)
         return
@@ -114,7 +115,8 @@ extension DiffRows {
         return
       }
       let map = StageHunkMap(
-        bucket: .staged, valid: stage.stagedValid, oldDisplay: hunk.oldLines,
+        bucket: .staged, valid: stage.stagedValid, lines: LineCorrespondence(),
+        oldDisplay: hunk.oldLines,
         newDisplay: hunk.newLines)
       var state = builder.beginHunk(map)
       if !state.intersects {
@@ -223,7 +225,8 @@ extension DiffRows {
         return
       }
       let map = StageHunkMap(
-        bucket: .unstaged, valid: stage.unstagedValid, oldDisplay: hunk.oldLines,
+        bucket: .unstaged, valid: stage.unstagedValid, lines: LineCorrespondence(),
+        oldDisplay: hunk.oldLines,
         newDisplay: hunk.newLines)
       var state = builder.beginHunk(map)
       if !state.intersects {

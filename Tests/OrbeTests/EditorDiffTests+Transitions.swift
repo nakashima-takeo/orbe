@@ -202,8 +202,8 @@ extension EditorDiffTests {
         return "サブモジュール \(shown.isSubmodule)・期待 \(expectedSubmodule)"
       }
       guard mode == .inline, let surface = shown.newSurface as? MetalTextSurface else { return nil }
-      let removed = expected.hunks.flatMap(\.oldLines)
-      let added = expected.hunks.flatMap(\.newLines)
+      let removed = expected.remainders.flatMap(\.oldLines)
+      let added = expected.remainders.flatMap(\.newLines)
       let lines = DiffRows.Side(new.map(TextRope.init)).lines
       let expectedAddedStyle =
         shown.id.kind == .staged && !expectedSubmodule

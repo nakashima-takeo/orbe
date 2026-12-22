@@ -366,7 +366,7 @@ final class EditorDiff {
     let row = surface.lineRow(of: top)
     switch applied.plan {
     case .twoWay(let lines, _):
-      return .anchor(DiffRows.anchor(at: row, lines.hunks, side: applied.mode == .side))
+      return .anchor(DiffRows.anchor(at: row, lines, side: applied.mode == .side))
     case .layered(let layers, _):
       return .anchor(
         DiffRows.layeredAnchor(at: row, layers.segments, side: applied.mode == .side))

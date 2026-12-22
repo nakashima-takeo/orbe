@@ -62,7 +62,7 @@ extension EditorDiff {
       let anchor = DiffRows.Anchor(line: line, added: 0)
       switch plan {
       case .twoWay(let lines, _):
-        return DiffRows.lineRow(of: anchor, lines.hunks, side: false)
+        return DiffRows.lineRow(of: anchor, lines, side: false)
       case .layered(let layers, _):
         return DiffRows.layeredLineRow(of: anchor, layers.segments, side: false)
       }

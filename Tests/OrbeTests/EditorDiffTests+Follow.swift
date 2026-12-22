@@ -108,7 +108,7 @@ extension EditorDiffTests {
     let responder = document.surface.placeView
     responder.perform(Selector(("insertText:")), with: "Z")
     let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    waitRows(diff, "変更が出る") { !$0.isEmpty }
+    waitRows(diff, "変更が出る") { $0.style(ofLine: 0) == DiffStyle.modified }
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     pumpMain(until: { diff.files.status?.entries["a.txt"]?.unstaged == .deleted }, "消えた")
     XCTAssertTrue(diff.document === document, "前提: 未保存の間は手放さない")

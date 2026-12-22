@@ -19,10 +19,8 @@ extension EditorDiff {
     let stage = stageContext(mode: nextStageMode, clearingSelection: planChanged)
     gutterActions = []
     var left: (any TextSurface)?
-    let characters = mode == .side ? sideCharacters(for: plan) : DiffRows.SideCharacters()
     let context = ApplyContext(
-      mode: mode, notes: notes, folds: folds, stage: stage, characters: characters, old: old,
-      surface: surface)
+      mode: mode, plan: plan, notes: notes, folds: folds, stage: stage, old: old, surface: surface)
     surfaces.transact {
       switch plan {
       case .twoWay(let lines, let newSide):
@@ -47,10 +45,10 @@ extension EditorDiff {
 
   private struct ApplyContext {
     let mode: Mode
+    let plan: RowPlan
     let notes: DiffRows.Notes
     let folds: [DiffFolds.Fold]
     let stage: DiffStage.Context?
-    let characters: DiffRows.SideCharacters
     let old: RevisionDocument
     let surface: any TextSurface
   }
@@ -72,15 +70,17 @@ extension EditorDiff {
   ) {
     var rows: SurfaceRows
     if let stage = c.stage {
-      let built = DiffRows.stagedInline(lines.hunks, new: newSide, folds: c.folds, stage: stage)
+      let built = DiffRows.stagedInline(lines, new: newSide, folds: c.folds, stage: stage)
       rows = built.rows
       gutterActions = built.actions
       rows.actionGutterTarget = self
       rows.numberSelectTarget = self
     } else {
-      rows = DiffRows.inline(lines.hunks, new: newSide, notes: c.notes, folds: c.folds)
+      rows = DiffRows.inline(lines, new: newSide, notes: c.notes, folds: c.folds)
     }
     rows.sources = [c.old]
+    let made = inlineCharacters(for: c.plan)
+    (rows.characters, rows.insertedCharacters) = (made.characters, made.inserted)
     rows.leadingMarkTarget = comments
     rows.foldTarget = self
     let presentation =
@@ -98,7 +98,7 @@ extension EditorDiff {
     var rows: (left: SurfaceRows, right: SurfaceRows)
     if let stage = c.stage {
       let built = DiffRows.stagedSide(
-        lines.hunks, old: oldSide, new: newSide, folds: c.folds, stage: stage)
+        lines, old: oldSide, new: newSide, folds: c.folds, stage: stage)
       rows = (built.left, built.right)
       gutterActions = built.actions
       rows.left.actionGutterTarget = self
@@ -106,10 +106,10 @@ extension EditorDiff {
       rows.right.numberSelectTarget = self
     } else {
       rows = DiffRows.side(
-        lines.hunks, old: oldSide, new: newSide, notes: c.notes, folds: c.folds)
+        lines, old: oldSide, new: newSide, notes: c.notes, folds: c.folds)
     }
-    rows.left.characters = c.characters.left
-    rows.right.characters = c.characters.right
+    let made = sideCharacters(for: c.plan)
+    (rows.left.characters, rows.right.characters) = (made.left, made.right)
     rows.left.leadingMarkTarget = comments
     rows.right.leadingMarkTarget = comments
     rows.left.foldTarget = self
@@ -199,8 +199,8 @@ extension EditorDiff {
     let sources: [any SurfaceRowSource] = middle.map { [$0] } ?? []
     rows.left.sources = sources
     rows.right.sources = sources
-    rows.left.characters = c.characters.left
-    rows.right.characters = c.characters.right
+    let made = sideCharacters(for: c.plan)
+    (rows.left.characters, rows.right.characters) = (made.left, made.right)
     rows.left.foldTarget = self
     rows.right.foldTarget = self
     let language = surfaces.language()
@@ -243,7 +243,7 @@ extension EditorDiff {
     case .twoWay(let lines, _):
       guard mode == .inline, let old else { return }
       old.setVisible(
-        lines: DiffRows.oldLines(from: top, runs: viewport.lines, count: count, lines.hunks))
+        lines: DiffRows.oldLines(from: top, runs: viewport.lines, count: count, lines))
     case .layered(let layers, _):
       if mode == .inline, let old {
         old.setVisible(
@@ -315,7 +315,7 @@ extension EditorDiff {
       let row: LineRow =
         switch applied.plan {
         case .twoWay(let lines, _):
-          DiffRows.lineRow(of: anchor, lines.hunks, side: applied.mode == .side)
+          DiffRows.lineRow(of: anchor, lines, side: applied.mode == .side)
         case .layered(let layers, _):
           DiffRows.layeredLineRow(of: anchor, layers.segments, side: applied.mode == .side)
         }

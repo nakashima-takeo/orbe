@@ -196,19 +196,14 @@ final class EditorDiffList {
   /// 用意している区画の新しい側の文書。
   var documents: [EditorDocument] { prepared.values.compactMap(\.document) }
 
-  /// 並びの上端にファイルの見出しが留まっている（先頭の絵の区画が上端を覆って見えている間は false）。
-  var hasStickyHeaderAtTop: Bool {
-    guard lead?.coversTop == true else { return true }
-    guard let first = stack.visibleSections.first else { return false }
-    return first.base is EditorDiff.Key
-  }
-
   // MARK: - 見せる
 
-  /// 見せ方 `mode` と左右の面の幅 `widths` で見せる——用意している差分 1 つを見せ、近くの区画を用意し直す。
+  /// 見せ方 `mode` と左右の面の幅 `widths` で見せる——用意している差分を見せ、近くの区画を用意し直す。インラインに替わる
+  /// ときは、先に変更行選択を対の両側へ広げる（インラインでは対が 1 行になる）。
   func present(_ mode: EditorDiff.Mode, widths: DiffSideSplit.Widths) {
     perform {
       if presented != mode { keyComposer = nil }
+      if mode == .inline { joinSelectedPairs() }
       presented = mode
       (layout.leftWidth, layout.rightWidth) = (widths.left, widths.right)
       for diff in prepared.values { diff.present(mode) }

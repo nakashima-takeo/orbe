@@ -27,7 +27,7 @@ extension DiffStageTests {
     let mappedRight = DiffStage.mapRow(
       .document(7), group: DiffStageBucket.staged.rawValue, in: sideRight)
     XCTAssertEqual(mappedRight?.bucket, .staged)
-    XCTAssertEqual(mappedRight?.target, .init(side: .new, line: 5), "並列右 worktree 7 → index 5")
+    XCTAssertEqual(mappedRight?.target, .new(5), "並列右 worktree 7 → index 5")
 
     // 上段にステージ済み行数増、下段に未ステージ削除があるケースのインライン削除行（HEAD 行 6 → index 行 8）
     let head2 = TextRope("0\n1\n2\n3\n4\n5\n6\n7\n")
@@ -42,7 +42,7 @@ extension DiffStageTests {
       .inserted(source: 0, line: 6), group: DiffStageBucket.unstaged.rawValue, in: inlineLayout2)
     XCTAssertEqual(mappedInlineDel?.bucket, .unstaged)
     XCTAssertEqual(
-      mappedInlineDel?.target, .init(side: .old, line: 8), "インライン未ステージ削除 HEAD 6 → index 8")
+      mappedInlineDel?.target, .old(8), "インライン未ステージ削除 HEAD 6 → index 8")
     let builtInline2 = DiffRows.stagedLayeredInline(
       segs2, new: plan2.newSide, stage: .init(mode: mode, selection: nil))
     let stageAction = try XCTUnwrap(builtInline2.actions.first { $0.operation == .stage })
@@ -67,12 +67,12 @@ extension DiffStageTests {
       DiffStage.mapRow(
         .inserted(source: 1, line: 1), group: DiffStageBucket.staged.rawValue, in: inlineLayout)?
         .target,
-      .init(side: .new, line: 1), "インライン上段 index 行 → staged .new(1)")
+      .new(1), "インライン上段 index 行 → staged .new(1)")
     XCTAssertEqual(
       DiffStage.mapRow(
         .inserted(source: 1, line: 2), group: DiffStageBucket.unstaged.rawValue, in: inlineLayout)?
         .target,
-      .init(side: .old, line: 2), "インライン下段 index 行 → unstaged .old(2)")
+      .old(2), "インライン下段 index 行 → unstaged .old(2)")
 
     // 並列: 上段右（source: 0, group: 0）→ staged .new、下段左（source: 0, group: 1）→ unstaged .old
     let sideRight = DiffStage.Layout(plan: plan, mode: mode, isSide: true, isLeft: false)
@@ -81,17 +81,18 @@ extension DiffStageTests {
       DiffStage.mapRow(
         .inserted(source: 0, line: 2), group: DiffStageBucket.staged.rawValue, in: sideRight)?
         .target,
-      .init(side: .new, line: 2), "並列上段右 index 行 → staged .new(2)")
+      .new(2), "並列上段右 index 行 → staged .new(2)")
     XCTAssertEqual(
       DiffStage.mapRow(
         .inserted(source: 0, line: 1), group: DiffStageBucket.unstaged.rawValue, in: sideLeft)?
         .target,
-      .init(side: .old, line: 1), "並列下段左 index 行 → unstaged .old(1)")
+      .old(1), "並列下段左 index 行 → unstaged .old(1)")
 
     // 上段 index 行 2（右面差し込み）だけ選択 → 並列左面の対応詰め物へ選択塗り＆選択解除ボタンが転写され、
     // 下段（.unstaged）と別ハンク（行 4）の通常ボタンは維持される。
     let sel = DiffLineSelection(
-      key: key, bucket: .staged, oldLines: [], newLines: [2], anchor: .init(side: .new, line: 2))
+      key: key, bucket: .staged, oldLines: [], newLines: [2], anchor: .new(2),
+      in: LineCorrespondence())
     let builtSide = DiffRows.stagedLayeredSide(
       segments, old: DiffRows.Side(head), new: DiffRows.Side(work),
       stage: .init(mode: mode, selection: sel))
@@ -122,7 +123,7 @@ extension DiffStageTests {
     let newSide = DiffRows.Side(TextRope(String(repeating: "x\n", count: 10)))
     let selection = DiffLineSelection(
       key: key, bucket: .unstaged, oldLines: [2, 5], newLines: [],
-      anchor: .init(side: .old, line: 2))
+      anchor: .old(2), in: LineCorrespondence())
     let built = DiffRows.stagedSide(
       hunks, old: oldSide, new: newSide,
       stage: .init(mode: .twoWay(bucket: .unstaged, valid: .unrestricted), selection: selection))
@@ -208,15 +209,15 @@ extension DiffStageTests {
     XCTAssertEqual(
       DiffStage.selectableRows(for: .staged, in: inlineLayout),
       [
-        .init(side: .old, line: 1), .init(side: .new, line: 1),
-        .init(side: .old, line: 3), .init(side: .new, line: 3), .init(side: .new, line: 4),
+        .old(1), .new(1),
+        .old(3), .new(3), .new(4),
       ])
     // 3 層インライン: .unstaged は重なり下段（I3a/I3b/W3）＋非重なり（index 6/work 5）を順に含む
     XCTAssertEqual(
       DiffStage.selectableRows(for: .unstaged, in: inlineLayout),
       [
-        .init(side: .old, line: 3), .init(side: .old, line: 4), .init(side: .new, line: 3),
-        .init(side: .old, line: 6), .init(side: .new, line: 5),
+        .old(3), .old(4), .new(3),
+        .old(6), .new(5),
       ])
 
     // 3 層インラインの ⇧ 拡張（非重なり .staged の H1 → 重なり上段の index 行 4）

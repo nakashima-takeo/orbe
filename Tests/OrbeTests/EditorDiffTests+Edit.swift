@@ -21,7 +21,7 @@ extension EditorDiffTests {
   }
 
   /// 打った編集は文書の本文に入り、未保存になる。変更の区間に足した行はその場で追加の行になり、変えていない行を変えると
-  /// 裏の行差分が届いた時点で追加の行になって元の行が削除行に出る。
+  /// 裏の行差分が届いた時点で変更の行になる。
   func testTypingInAnInlineDiffEditsTheDocumentAndTheRowsFollow() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
@@ -39,8 +39,8 @@ extension EditorDiffTests {
     XCTAssertEqual(removedLines(surface.rows), [1])
 
     type("!", at: 24, on: surface)
-    waitRows(diff, "変えていない行は、裏の結果で追加になり元の行が削除行に出る") {
-      $0.style(ofLine: 4) == DiffStyle.added && self.removedLines($0) == [1, 3]
+    waitRows(diff, "変えていない行は、裏の結果で変更の行になる") {
+      $0.style(ofLine: 4) == DiffStyle.modified && self.removedLines($0) == [1]
     }
   }
 
@@ -97,7 +97,7 @@ extension EditorDiffTests {
     }
   }
 
-  /// 変えていない行で変換を始めると、裏の行差分が届いて元の行が削除行として差し込まれ、さらに見せ方（インライン ⇄ 並列）を
+  /// 変えていない行を選んで変換を始めると、裏の行差分が届いて元の行が削除行として差し込まれ、さらに見せ方（インライン ⇄ 並列）を
   /// 切り替えても、変換は続き、確定した字が本文に入る。
   func testTheCompositionContinuesWhileTheRowsChangeUnderIt() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
@@ -107,7 +107,7 @@ extension EditorDiffTests {
     let document = try XCTUnwrap(diff.document)
     let surface = try engine(diff.newSurface)
     tab.group.view.editor.focusDiff(surface)
-    surface.selectedRange = NSRange(location: 13, length: 0)
+    surface.selectedRange = NSRange(location: 8, length: 5)
     let client = try XCTUnwrap(surface.placeView as? NSTextInputClient)
     let whole = NSRange(location: NSNotFound, length: 0)
     client.setMarkedText(
@@ -123,7 +123,7 @@ extension EditorDiffTests {
       "かな", selectedRange: NSRange(location: 2, length: 0), replacementRange: whole)
     client.insertText("仮名", replacementRange: whole)
     XCTAssertFalse(client.hasMarkedText())
-    XCTAssertEqual(string(document.text), "one\nTWO\nthree仮名\nfour\n")
+    XCTAssertEqual(string(document.text), "one\nTWO\n仮名\nfour\n")
   }
 
   /// diff の中で打って未保存にすると、その文書が開いている文書の列へ普通の文書として入る（次の diff へ入れ替えても

@@ -6,7 +6,7 @@ import XCTest
 @testable import OrbeEditorEngine
 
 /// 並列の diff の、変わった字の濃い地。壊れると、左右の地が入れ替わる・別の行の字に付く・打った後に前の版の字に付いた
-/// ままになる・並列でなくなった面に範囲が残り、見え方の表に無い番号を指してアプリが落ちる。
+/// ままになる・diff でなくなった面に範囲が残り、見え方の表に無い番号を指してアプリが落ちる。
 extension EditorDiffTests {
   /// 面の濃い地の付いた行。消えた字を `[-` と `-]`、増えた字を `{+` と `+}` で囲む。
   private struct Marked: Equatable {
@@ -74,8 +74,9 @@ extension EditorDiffTests {
   }
 
   /// 行の区間が変わらず、変わった字だけが届いても、地が付く——コードの見え方で開いていたファイルの diff を出したときも、
-  /// 行の中だけを書き換えたときも。並列でなくなった面には残らない。
-  func testTheMarksFollowTheResultsAndLeaveWithTheSides() throws {
+  /// 行の中だけを書き換えたときも。インラインでは、消えた字も同じ行に差し込み、並列に戻せば差し込みは残らない。コードの
+  /// 見え方の面には、どちらも残らない。
+  func testTheMarksFollowTheResultsAndThePresentation() throws {
     try repo.write("n.txt", "let area = measure(width, height, 64)\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "area"]).isSuccess)
@@ -100,11 +101,19 @@ extension EditorDiffTests {
 
     resize(window, width: 900)
     pumpMain(until: { diff.presented == .inline }, "インライン")
-    XCTAssertEqual(marked(diff.newSurface), Marked(), "インラインの面には残らない")
+    XCTAssertEqual(
+      try changes(diff, ofLine: 0), [["width", "64"], ["depth", "256"]], "インラインの消えた字と増えた字")
     resize(window, width: Self.sideWidth)
     waitMarked(diff, left: left, right: right, "並列に戻した後")
+    let surface = try engine(document.surface)
+    XCTAssertTrue(surface.rows.insertedCharacters.characters.isEmpty, "並列の面には、差し込みが残らない")
+
+    resize(window, width: 900)
+    pumpMain(until: { diff.presented == .inline }, "もう一度インライン")
+    XCTAssertFalse(surface.rows.insertedCharacters.characters.isEmpty, "前提: 差し込みがある")
     tab.group.editor.show(document)
-    XCTAssertEqual(marked(document.surface), Marked(), "コードの見え方の面には残らない")
+    XCTAssertEqual(marked(surface), Marked(), "コードの見え方の面には、範囲が残らない")
+    XCTAssertTrue(surface.rows.insertedCharacters.characters.isEmpty, "コードの見え方の面には、差し込みが残らない")
   }
 
   /// 「すべての変更」は、ステージ済みだけの区間と重なりの上段に HEAD → index、未ステージだけの区間と重なりの下段に

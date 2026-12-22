@@ -193,22 +193,24 @@ extension DiffRows {
   }
 
   /// 範囲 `range` が覆う行（側ごとの半開区間）。同じ側の範囲はその側の始まり〜終わり、側をまたぐ範囲はインラインの並びの順で
-  /// 始まりから終わりまでの間に出る行（→ `inlineLines`）。行差分 `hunks` は、範囲の行を数えた版の、両側の本文の行差分。
-  static func coveredLines(of range: DiffLineRange, _ hunks: [LineHunk]) -> (
+  /// 始まりから終わりまでの間に出る行（→ `inlineLines`。並列でも同じで、付けるコメントの範囲が窓の幅で変わらない）。行の対応
+  /// `lines` は、範囲の行を数えた版の、両側の本文の対応。
+  static func coveredLines(of range: DiffLineRange, _ lines: LineCorrespondence) -> (
     old: Range<Int>, new: Range<Int>
   ) {
     let first = range.first
-    guard first.version == range.end.version else { return inlineLines(of: range, hunks) }
+    guard first.version == range.end.version else { return inlineLines(of: range, lines) }
     let lines = min(first.line, range.end.line)..<(max(first.line, range.end.line) + 1)
     return first.version == .old ? (lines, 0..<0) : (0..<0, lines)
   }
 
   /// 範囲 `range` の始まりから終わりまでの、インラインの並びの順で間に出る行（両端を含む。側ごとの半開区間）。並びの順では、
-  /// 文脈の行が 1 行で両側の番号を持ち、変更区間では削除行の後に追加の行が来る。古い側の文脈の行は、対応する新しい側の行の所に
-  /// 出る。
-  static func inlineLines(of range: DiffLineRange, _ hunks: [LineHunk]) -> (
+  /// 文脈の行と対の行が 1 行で両側の番号を持ち、余りの区間では削除行の後に追加の行が来る。古い側の文脈の行と対の行は、対応する
+  /// 新しい側の行の所に出る。
+  static func inlineLines(of range: DiffLineRange, _ lines: LineCorrespondence) -> (
     old: Range<Int>, new: Range<Int>
   ) {
+    let hunks = lines.hunks(side: false)
     let ends = [order(of: range.first, hunks), order(of: range.end, hunks)].sorted()
     let (from, to) = (ends[0], ends[1])
     let new = from.line..<max(from.line, to.kind == 1 ? to.line + 1 : to.line)

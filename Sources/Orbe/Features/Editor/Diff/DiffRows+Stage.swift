@@ -18,10 +18,10 @@ extension DiffRows {
 
   /// 2 層インライン（Changes 用——操作ガターと行番号選択属性を付与する）。
   static func stagedInline(
-    _ hunks: [LineHunk], new: Side, folds: [DiffFolds.Fold] = [], stage: DiffStage.Context
+    _ lines: LineCorrespondence, new: Side, folds: [DiffFolds.Fold] = [], stage: DiffStage.Context
   ) -> StagedInline {
     guard case .twoWay(let bucket, let valid) = stage.mode else {
-      return StagedInline(rows: inline(hunks, new: new, folds: folds), actions: [])
+      return StagedInline(rows: inline(lines, new: new, folds: folds), actions: [])
     }
     var builder = StageGutterBuilder(selection: stage.selection)
     var insertions = InsertionWriter()
@@ -29,12 +29,13 @@ extension DiffRows {
     let styles = RowStyles.forTwoWay(bucket)
     var oldNext = 0
     var newNext = 0
-    for hunk in hunks {
+    for hunk in lines.hunks {
       if hunk.newLines.lowerBound > newNext {
         spans.emit(newNext, otherNumber: oldNext + 1)
       }
       let mapped = StageHunkMap(
-        bucket: bucket, valid: valid, oldDisplay: hunk.oldLines, newDisplay: hunk.newLines)
+        bucket: bucket, valid: valid, lines: lines, oldDisplay: hunk.oldLines,
+        newDisplay: hunk.newLines)
       builder.appendInlineHunk(
         mapped, styles: styles, source: 0, insertions: &insertions, spans: &spans)
       oldNext = hunk.oldLines.upperBound
@@ -49,20 +50,21 @@ extension DiffRows {
 
   /// 2 層並列（Changes 用——操作ガター情報を左面へ転写し、左右へ選択属性を付与する）。
   static func stagedSide(
-    _ hunks: [LineHunk], old: Side, new: Side, folds: [DiffFolds.Fold] = [],
+    _ lines: LineCorrespondence, old: Side, new: Side, folds: [DiffFolds.Fold] = [],
     stage: DiffStage.Context
   ) -> StagedSide {
     guard case .twoWay(let bucket, let valid) = stage.mode else {
-      let plain = side(hunks, old: old, new: new, folds: folds)
+      let plain = side(lines, old: old, new: new, folds: folds)
       return StagedSide(left: plain.left, right: plain.right, actions: [])
     }
     var builder = StageGutterBuilder(selection: stage.selection)
     var left = SideWriter(limit: old.lines)
     var right = SideWriter(limit: new.lines)
     let styles = RowStyles.forTwoWay(bucket)
-    for hunk in hunks {
+    for hunk in lines.hunks {
       let mapped = StageHunkMap(
-        bucket: bucket, valid: valid, oldDisplay: hunk.oldLines, newDisplay: hunk.newLines)
+        bucket: bucket, valid: valid, lines: lines, oldDisplay: hunk.oldLines,
+        newDisplay: hunk.newLines)
       builder.appendSideDocumentHunk(mapped, styles: styles, left: &left, right: &right)
       left.spans.emit(hunk.oldLines.upperBound)
       right.spans.emit(hunk.newLines.upperBound)
@@ -83,39 +85,6 @@ extension DiffRows {
 
     init(selection: DiffLineSelection?) {
       self.selection = selection
-    }
-
-    /// インライン 1 ハンク（`old` は差し込み、`new` は文書行）を積む。
-    mutating func appendInlineHunk(
-      _ map: StageHunkMap, styles: RowStyles, source: Int,
-      insertions: inout InsertionWriter, spans: inout SpanWriter
-    ) {
-      var state = beginHunk(map)
-      if !map.oldDisplay.isEmpty {
-        var removed: [InsertedLine] = []
-        removed.reserveCapacity(map.oldDisplay.count)
-        for k in 0..<map.oldDisplay.count {
-          let model = map.oldModel.lowerBound + k
-          let row = inlineRowState(side: .old, modelLine: model, map: map, state: &state)
-          removed.append(
-            InsertedLine(
-              line: map.oldDisplay.lowerBound + k, source: source, showsNumber: source == 0,
-              style: styles.removed, override: row.override, gutterFill: row.gutter.fill,
-              gutterButtons: row.gutter.buttons, numberSelectGroup: row.gutter.selectGroup))
-        }
-        insertions.appendLines(at: map.newDisplay.lowerBound, removed)
-      }
-      if !state.intersects {
-        emitNonIntersectingInlineDocument(map, style: styles.added, state: &state, spans: &spans)
-        return
-      }
-      for k in 0..<map.newDisplay.count {
-        let model = map.newModel.lowerBound + k
-        let row = inlineRowState(side: .new, modelLine: model, map: map, state: &state)
-        spans.emit(
-          map.newDisplay.lowerBound + k, style: styles.added, override: row.override,
-          gutter: row.gutter)
-      }
     }
 
     /// 並列 1 ハンク（左は文書行＋詰め物、右は文書行＋詰め物）を積む。
@@ -165,32 +134,14 @@ extension DiffRows {
     // MARK: - 共通の行状態計算（3 層 `.overlap` からも利用）
 
     func beginHunk(_ map: StageHunkMap) -> StageHunkState {
-      StageHunkState(
-        validOld: map.valid.validOld(map.oldModel),
-        validNew: map.valid.validNew(map.newModel),
+      let valid = LineHunk(
+        old: map.valid.validOld(map.oldModel), new: map.valid.validNew(map.newModel))
+      return StageHunkState(
+        validOld: valid.oldLines, validNew: valid.newLines,
+        lineCount: valid.oldLines.count + valid.newLines.count - map.lines.pairCount(in: valid),
         intersects: DiffStage.intersects(
           selection: selection, bucket: map.bucket, old: map.oldModel, new: map.newModel,
           valid: map.valid))
-    }
-
-    /// 非交差インライン文書行の区間を境界点（高々 2 回）だけで O(1) 出力する。
-    mutating func emitNonIntersectingInlineDocument(
-      _ map: StageHunkMap, style: Int, state: inout StageHunkState, spans: inout SpanWriter
-    ) {
-      let count = map.newDisplay.count
-      guard count > 0 else { return }
-      let validCount = state.validNew.count
-      if validCount > 0 {
-        let fill = gutterFill(isValid: true, isSelected: false, bucket: map.bucket)
-        let buttons = gutterButtons(
-          isValid: true, isSelected: false, bucket: map.bucket, state: &state)
-        spans.emit(
-          map.newDisplay.lowerBound, style: style,
-          gutter: GutterAttrs(fill: fill, buttons: buttons, selectGroup: map.bucket.rawValue))
-      }
-      if validCount < count {
-        spans.emit(map.newDisplay.lowerBound + validCount, style: style)
-      }
     }
 
     /// 非交差並列左面文書行の区間を境界点（高々 3 回）だけで O(1) 出力する。
@@ -259,48 +210,46 @@ extension DiffRows {
       }
     }
 
+    /// 1 行の状態。`row` は、その行で選べるもの（操作できない行なら nil）。
     mutating func inlineRowState(
-      side: DiffLineSide, modelLine: Int, map: StageHunkMap, state: inout StageHunkState
+      _ row: DiffLineSelection.SelectableRow?, bucket: DiffStageBucket,
+      state: inout StageHunkState
     ) -> StageInlineRow {
-      let isValid = side == .old ? map.valid.isValidOld(modelLine) : map.valid.isValidNew(modelLine)
-      let selected = state.intersects && isValid && isSelected(side, modelLine, bucket: map.bucket)
-      let fill = gutterFill(isValid: isValid, isSelected: selected, bucket: map.bucket)
+      let isValid = row != nil
+      let selected = state.intersects && isSelected(row, bucket: bucket)
+      let fill = gutterFill(isValid: isValid, isSelected: selected, bucket: bucket)
       let buttons = gutterButtons(
-        isValid: isValid, isSelected: selected, bucket: map.bucket, state: &state)
+        isValid: isValid, isSelected: selected, bucket: bucket, state: &state)
       return StageInlineRow(
         override: selected ? DiffStyle.selectedOverride : nil,
         gutter: GutterAttrs(
-          fill: fill, buttons: buttons, selectGroup: isValid ? map.bucket.rawValue : nil))
+          fill: fill, buttons: buttons, selectGroup: isValid ? bucket.rawValue : nil))
     }
 
     mutating func sideRowState(
       k: Int, map: StageHunkMap, state: inout StageHunkState
     ) -> StageSideRow {
-      let hasOld = k < map.oldDisplay.count
-      let hasNew = k < map.newDisplay.count
-      let oldModel = map.oldModel.lowerBound + k
-      let newModel = map.newModel.lowerBound + k
-      let oldValid = hasOld && map.valid.isValidOld(oldModel)
-      let newValid = hasNew && map.valid.isValidNew(newModel)
-      let oldSelected =
-        state.intersects && oldValid && isSelected(.old, oldModel, bucket: map.bucket)
-      let newSelected =
-        state.intersects && newValid && isSelected(.new, newModel, bucket: map.bucket)
-      let anyValid = oldValid || newValid
+      let old = k < map.oldDisplay.count ? map.row(old: map.oldModel.lowerBound + k) : nil
+      let new = k < map.newDisplay.count ? map.row(new: map.newModel.lowerBound + k) : nil
+      let oldSelected = state.intersects && isSelected(old, bucket: map.bucket)
+      let newSelected = state.intersects && isSelected(new, bucket: map.bucket)
+      let anyValid = old != nil || new != nil
       let anySelected = oldSelected || newSelected
       return StageSideRow(
         leftOverride: oldSelected ? DiffStyle.selectedOverride : nil,
-        leftSelectGroup: oldValid ? map.bucket.rawValue : nil,
+        leftSelectGroup: old != nil ? map.bucket.rawValue : nil,
         rightOverride: newSelected ? DiffStyle.selectedOverride : nil,
-        rightSelectGroup: newValid ? map.bucket.rawValue : nil,
+        rightSelectGroup: new != nil ? map.bucket.rawValue : nil,
         gutterFill: gutterFill(isValid: anyValid, isSelected: anySelected, bucket: map.bucket),
         gutterButtons: gutterButtons(
           isValid: anyValid, isSelected: anySelected, bucket: map.bucket, state: &state))
     }
 
-    private func isSelected(_ side: DiffLineSide, _ line: Int, bucket: DiffStageBucket) -> Bool {
-      guard let selection, selection.bucket == bucket else { return false }
-      return selection.contains(.init(side: side, line: line))
+    private func isSelected(
+      _ row: DiffLineSelection.SelectableRow?, bucket: DiffStageBucket
+    ) -> Bool {
+      guard let row, let selection, selection.bucket == bucket else { return false }
+      return selection.contains(row)
     }
 
     private func gutterFill(isValid: Bool, isSelected: Bool, bucket: DiffStageBucket) -> Int? {
@@ -318,28 +267,30 @@ extension DiffRows {
           selection.bucket == bucket
         else { return nil }
         placedSelectionButtons = true
-        return makeSelectionButtons(for: bucket, selection: selection.patchSelection)
+        return makeSelectionButtons(for: bucket, selection: selection)
       }
       guard isValid, !state.placedNormalButton else { return nil }
       state.placedNormalButton = true
-      return makeHunkButtons(for: bucket, old: state.validOld, new: state.validNew)
+      return makeHunkButtons(for: bucket, state)
     }
 
     private mutating func makeHunkButtons(
-      for bucket: DiffStageBucket, old: Range<Int>, new: Range<Int>
+      for bucket: DiffStageBucket, _ state: StageHunkState
     ) -> GutterButtons {
+      let action = { (operation: DiffStageAction.Operation) in
+        DiffStageAction(
+          bucket: bucket, operation: operation, oldRange: state.validOld, newRange: state.validNew,
+          lineCount: state.lineCount)
+      }
       switch bucket {
       case .unstaged:
-        let discardId = appendAction(
-          DiffStageAction(bucket: .unstaged, operation: .discard, oldRange: old, newRange: new))
-        let stageId = appendAction(
-          DiffStageAction(bucket: .unstaged, operation: .stage, oldRange: old, newRange: new))
+        let discardId = appendAction(action(.discard))
+        let stageId = appendAction(action(.stage))
         return GutterButtons(
           leading: GutterButton(id: discardId, style: DiffActionGutter.discard),
           trailing: GutterButton(id: stageId, style: DiffActionGutter.stage))
       case .staged:
-        let unstageId = appendAction(
-          DiffStageAction(bucket: .staged, operation: .unstage, oldRange: old, newRange: new))
+        let unstageId = appendAction(action(.unstage))
         return GutterButtons(
           leading: nil,
           trailing: GutterButton(id: unstageId, style: DiffActionGutter.unstage))
@@ -347,7 +298,7 @@ extension DiffRows {
     }
 
     private mutating func makeSelectionButtons(
-      for bucket: DiffStageBucket, selection: LinePatch.Selection
+      for bucket: DiffStageBucket, selection: DiffLineSelection
     ) -> GutterButtons {
       switch bucket {
       case .unstaged:

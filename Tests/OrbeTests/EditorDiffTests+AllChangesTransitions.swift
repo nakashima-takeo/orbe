@@ -124,7 +124,7 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
     let diff = try tab.group.editor.openDiff(id("ign.txt", .allChanges))
-    waitRows(diff, "追跡編集中は文書を開いて 2 層差分を出す") { !$0.isEmpty }
+    waitRows(diff, "追跡編集中は文書を開いて 2 層差分を出す") { $0.style(ofLine: 1) != nil }
     XCTAssertNotNil(diff.document, "前提: 初期は wasIgnoredRemoval == false で文書を持つ")
 
     // 1. false → true: 開いたまま git rm --cached すると文書を手放して作業ツリー不在の 3 層ステージ済み削除へ遷移する。

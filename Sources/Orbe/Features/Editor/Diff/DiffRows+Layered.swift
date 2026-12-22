@@ -108,7 +108,8 @@ extension DiffRows {
       if let stage {
         let valid = bucket == .staged ? stage.stagedValid : stage.unstagedValid
         let map = StageHunkMap(
-          bucket: bucket, valid: valid, oldDisplay: seg.head, newDisplay: seg.worktree,
+          bucket: bucket, valid: valid, lines: LineCorrespondence(), oldDisplay: seg.head,
+          newDisplay: seg.worktree,
           model: model)
         builder.appendInlineHunk(
           map, styles: .forTwoWay(bucket), source: 0, insertions: &insertions, spans: &spans)
@@ -164,11 +165,12 @@ extension DiffRows {
     private mutating func appendStagedHunk(_ hunk: LineHunk, boundary: Int) {
       if let stage {
         let map = StageHunkMap(
-          bucket: .staged, valid: stage.stagedValid, oldDisplay: hunk.oldLines,
+          bucket: .staged, valid: stage.stagedValid, lines: LineCorrespondence(),
+          oldDisplay: hunk.oldLines,
           newDisplay: hunk.newLines)
         var state = builder.beginHunk(map)
         for line in hunk.oldLines {
-          let row = builder.inlineRowState(side: .old, modelLine: line, map: map, state: &state)
+          let row = builder.inlineRowState(map.row(old: line), bucket: .staged, state: &state)
           insertions.appendLine(
             at: boundary,
             InsertedLine(
@@ -177,7 +179,7 @@ extension DiffRows {
               gutterButtons: row.gutter.buttons, numberSelectGroup: row.gutter.selectGroup))
         }
         for line in hunk.newLines {
-          let row = builder.inlineRowState(side: .new, modelLine: line, map: map, state: &state)
+          let row = builder.inlineRowState(map.row(new: line), bucket: .staged, state: &state)
           insertions.appendLine(
             at: boundary,
             InsertedLine(
@@ -211,7 +213,8 @@ extension DiffRows {
         }
         if let stage {
           let map = StageHunkMap(
-            bucket: .unstaged, valid: stage.unstagedValid, oldDisplay: hunk.oldLines,
+            bucket: .unstaged, valid: stage.unstagedValid, lines: LineCorrespondence(),
+            oldDisplay: hunk.oldLines,
             newDisplay: hunk.newLines)
           builder.appendInlineHunk(
             map, styles: .overlapUnstaged, source: 1, insertions: &insertions, spans: &spans)
