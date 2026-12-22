@@ -372,10 +372,11 @@ final class EditorDocumentBackgroundTests: XCTestCase {
     document.roles.roles(in: NSRange(location: document.text.lineStart(row), length: 1)).first?.role
   }
 
-  /// 閉じた文書の構文木（構文の裏の仕事が持つ）の最後の参照は、手放す裏の仕事が落とす——裏へ渡した後の main に参照が残って
+  /// 閉じた文書の構文木（構文の裏の仕事が持つ）の最後の参照は、main では落とさない——裏へ渡した後の main に参照が残って
   /// いれば、裏が先に済んだとき（コアが多いと起こりうる）、最後の解放が main で起き、大きな木の解放で main が止まる。裏へ
   /// 渡した部品を裏で落とし切った後、main を文書の解放の途中で止めたまま、構文の裏の仕事が無くなるのを待つ。main に参照が
-  /// 残っていれば、止めている間は無くならない。待つのは、裏の仕事が、最後の結果を置いた後も走り終えるまで自分への参照を持つため。
+  /// 残っていれば、止めている間は無くならない。待つのは、構文の裏の仕事が、最後の結果を置いた後も走り終えるまで自分への
+  /// 参照を持つため。
   func testClosingHandsTheLastReferenceOfTheSyntaxTreeToTheBackground() throws {
     let result = OSAllocatedUnfairLock<(sawWorker: Bool, released: Bool)?>(initialState: nil)
     do {
