@@ -85,7 +85,10 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     XCTAssertNil(editor.previewURL, "普通の文書として開く")
     XCTAssertEqual(
       document.surface.selectedRange, NSRange(location: document.text.lineStart(119), length: 0))
-    XCTAssertTrue(document.surface.viewport.lines.contains { $0.contains(119) }, "該当行が見えている")
+    let visible = document.surface.viewport.lines
+    let middle =
+      (try XCTUnwrap(visible.first).lowerBound + XCTUnwrap(visible.last).upperBound) / 2
+    XCTAssertEqual(Double(middle), 119, accuracy: 2, "該当行が中央にある")
     XCTAssertTrue(fx.window.firstResponder === document.surface.placeView)
 
     fx.open("a.swift", .diffLine(number: 1, newText: "消えた行"))

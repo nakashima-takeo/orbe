@@ -15,6 +15,12 @@ extension HarnessStreamWorkGroupTests {
     var toggled: [String] = []
   }
 
+  private struct DiffLinkCase {
+    let result: HarnessDiffResult
+    let button: String
+    let line: Int?
+  }
+
   /// `existing` だけが実在する会話（`cwd` は `/w`）。
   private func makeLinks(
     existing: Set<String> = [], recorder: Recorder, entries: [HarnessEntry] = []
@@ -72,17 +78,15 @@ extension HarnessStreamWorkGroupTests {
         .tool(tool("body", kind: "read", output: "x")),
         .tool(tool("plain", kind: "read")),
         .tool(tool("gone", kind: "read", output: "x")),
-        .tool(tool("bash", kind: "execute", output: "x")),
-        .tool(tool("grep", kind: "search", output: "x")),
+        .tool(tool("diff", kind: "edit", diff: ("a", "b"))),
       ]).first)
     let recorder = Recorder()
     let links = makeLinks(
-      existing: ["/w/body.swift", "/w/plain.swift", "/w/bash.swift", "/w/grep.swift"],
-      recorder: recorder)
+      existing: ["/w/body.swift", "/w/plain.swift", "/w/diff.swift"], recorder: recorder)
     let row = groupRow(group, links: links, expanded: [group.id], recorder: recorder)
     try withNodes(of: row) { nodes in
       let help = nodes.filter { $0.role == .button }.map(text).filter { $0.hasPrefix("「/") }
-      XCTAssertEqual(help, ["「/w/body.swift」を開く"], "実在する読み取り行だけに、重複なく出る")
+      XCTAssertEqual(help, ["「/w/body.swift」を開く"], "実在し diff を持たない行だけに、重複なく出る")
 
       XCTAssertTrue(
         try button("body.swift", in: nodes.filter { !text($0).hasPrefix("「") }).performPress())
@@ -97,28 +101,37 @@ extension HarnessStreamWorkGroupTests {
     }
   }
 
+  /// 単一ステップのまとめ行は、題名の行指定つきで開く。詳細があれば行のクリックは開閉、無ければ行のクリックで開く。
   func testSingleStepSummaryOpensWithLinesFromTitle() throws {
-    let entry = HarnessToolEntry(
-      id: "t", title: "Read src/a.swift (10 - 20)", kind: "read", status: .completed, content: [],
-      output: "")
-    let group = try unwrapWorkGroup(mapCommitted([.tool(entry)]).first)
-    XCTAssertFalse(group.isExpandable)
-    let recorder = Recorder()
-    let links = makeLinks(existing: ["/w/src/a.swift"], recorder: recorder)
-    try withNodes(of: groupRow(group, links: links, expanded: [], recorder: recorder)) { nodes in
-      XCTAssertTrue(try button("src/a.swift", in: nodes).performPress())
-    }
-    XCTAssertEqual(
-      recorder.requests,
-      [HarnessFileOpenRequest(path: "/w/src/a.swift", position: .lines(.range(10...20)))])
+    let request = HarnessFileOpenRequest(path: "/w/src/a.swift", position: .lines(.range(10...20)))
+    for (output, openButton) in [("", "src/a.swift"), ("x", "「/w/src/a.swift」")] {
+      let entry = HarnessToolEntry(
+        id: "t", title: "Read src/a.swift (10 - 20)", kind: "read", status: .completed, content: [],
+        output: output)
+      let group = try unwrapWorkGroup(mapCommitted([.tool(entry)]).first)
+      let recorder = Recorder()
+      let links = makeLinks(existing: ["/w/src/a.swift"], recorder: recorder)
+      try withNodes(of: groupRow(group, links: links, expanded: [], recorder: recorder)) { nodes in
+        XCTAssertTrue(try button(openButton, in: nodes).performPress())
+        XCTAssertEqual(recorder.requests, [request], "出力: \(output)")
+        XCTAssertEqual(recorder.toggled, [])
+        if group.isExpandable {
+          XCTAssertTrue(
+            try button("src/a.swift", in: nodes.filter { !text($0).hasPrefix("「") }).performPress())
+          XCTAssertEqual(recorder.toggled, [group.id])
+          XCTAssertEqual(recorder.requests, [request], "展開できる行のクリックは開閉だけ")
+        }
+      }
 
-    let absent = makeLinks(recorder: recorder)
-    try withNodes(of: groupRow(group, links: absent, expanded: [], recorder: recorder)) { nodes in
-      XCTAssertFalse(nodes.contains { $0.role == .button }, "実在しなければ押せない")
+      let absent = makeLinks(recorder: recorder)
+      try withNodes(of: groupRow(group, links: absent, expanded: [], recorder: recorder)) { nodes in
+        XCTAssertEqual(
+          nodes.filter { $0.role == .button }.count, group.isExpandable ? 1 : 0, "実在しなければ開けない")
+      }
     }
   }
 
-  func testAppliedDiffOpensFromHeaderAndNewSideRowsOnly() throws {
+  func testAppliedDiffOpensFromNewSideRowsOnly() throws {
     let group = try unwrapWorkGroup(
       mapCommitted([.tool(tool("e", kind: "edit", diff: ("a\nb\n", "a\nc\n")))]).first)
     let recorder = Recorder()
@@ -130,16 +143,47 @@ extension HarnessStreamWorkGroupTests {
       XCTAssertTrue(nodes.contains { text($0).hasPrefix("- 2 b") }, "削除行も読み上げには残る")
       XCTAssertTrue(try button("+ 2 c", in: nodes).performPress())
       XCTAssertTrue(try button("  1 a", in: nodes).performPress())
-      let header = try XCTUnwrap(
-        nodes.first { $0.role == .button && text($0).hasPrefix("Sources/e.swift") })
-      XCTAssertTrue(header.performPress())
     }
     XCTAssertEqual(
       recorder.requests,
-      [2, 1, 2].map {
+      [2, 1].map {
         HarnessFileOpenRequest(
           path: "Sources/e.swift", position: .diffLine(number: $0, newText: "a\nc\n"))
-      }, "見出しは最初の追加行を開く")
+      })
+  }
+
+  /// 見出しや案内を押すと、押した場所に対応する行へ移動する。対応する行が無ければ行を指定しない。
+  func testDiffHeaderAndNoticesChooseLine() throws {
+    let removedOnly = HarnessDiffResult(
+      rows: [.removed(lineNumber: 4, text: "x"), .context(lineNumber: 4, text: "a")],
+      addedCount: 0, removedCount: 1, truncatedRowCount: 0)
+    let truncated = HarnessDiffResult(
+      rows: [
+        .context(lineNumber: 1, text: "a"), .added(lineNumber: 2, text: "b"),
+        .added(lineNumber: 3, text: "c"), .removed(lineNumber: 9, text: "d"),
+      ], addedCount: 2, removedCount: 1, truncatedRowCount: 5)
+    for item in [
+      DiffLinkCase(result: removedOnly, button: "p.swift", line: 4),
+      DiffLinkCase(result: truncated, button: "p.swift", line: 2),
+      DiffLinkCase(result: truncated, button: "残り 5 行", line: 3),
+      DiffLinkCase(result: .inputTooLarge, button: "p.swift", line: nil),
+      DiffLinkCase(result: .inputTooLarge, button: "差分が大きい", line: nil),
+    ] {
+      let recorder = Recorder()
+      let link = HarnessDiffLink(
+        source: HarnessDiffSource(path: "p.swift", newText: "n"),
+        files: makeLinks(recorder: recorder))
+      let block = HarnessDiffBlockView(path: "p.swift", result: item.result, link: link)
+      try withNodes(of: block) { nodes in
+        XCTAssertTrue(try button(item.button, in: nodes).performPress())
+      }
+      XCTAssertEqual(
+        recorder.requests,
+        [
+          HarnessFileOpenRequest(
+            path: "p.swift", position: item.line.map { .diffLine(number: $0, newText: "n") })
+        ], item.button)
+    }
   }
 
   func testHandoffChangedFileOpensRecordedPath() throws {
