@@ -95,7 +95,7 @@ private final class LinkRecorder: TextSurfaceHost {
   private(set) var opened: [String] = []
   func openFiles(_ urls: [URL]) {}
   func insertionText(forFiles urls: [URL]) -> String { "" }
-  func contextMenu() -> NSMenu { NSMenu() }
+  func contextMenu(for target: SurfaceMenuTarget) -> NSMenu { NSMenu() }
   func openLink(_ raw: String) { opened.append(raw) }
   func consumeEscape() -> Bool { false }
 }

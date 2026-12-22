@@ -1417,6 +1417,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   // MARK: - Editor 面（コード）
   case editorOmittedCharacters
 
+  // MARK: - Editor 面（右クリックのメニュー。L10nTable+EditorMenu）
+  case editorMenuFindInFile
+  case editorMenuFindInProject
+  case editorMenuSelectAllOccurrences
+  case editorMenuEnterReferenceInTerminal
+  case editorMenuCopyPathWithLine
+  case editorMenuOpenDiff
+
   // MARK: - ボード（L10nTable+Board）
   case boardEmpty
   case boardAutomationTitle

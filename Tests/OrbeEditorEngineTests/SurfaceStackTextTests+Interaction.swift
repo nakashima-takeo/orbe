@@ -225,6 +225,7 @@ extension SurfaceStackTextTests {
   }
 }
 
+/// 選べる文にはコピーだけ、ほかにはカット・コピー・ペーストを返す、面を載せる側の偽物。
 @MainActor
 private final class CutCopyPasteHost: TextSurfaceHost {
   func openFiles(_ urls: [URL]) {}
@@ -232,10 +233,12 @@ private final class CutCopyPasteHost: TextSurfaceHost {
   func openLink(_ raw: String) {}
   func consumeEscape() -> Bool { false }
 
-  func contextMenu() -> NSMenu {
+  func contextMenu(for target: SurfaceMenuTarget) -> NSMenu {
     let menu = NSMenu()
-    menu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "")
     menu.addItem(withTitle: "CopyFromHost", action: #selector(NSText.copy(_:)), keyEquivalent: "")
+    guard target != .zoneText else { return menu }
+    menu.insertItem(
+      withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "", at: 0)
     menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")
     return menu
   }

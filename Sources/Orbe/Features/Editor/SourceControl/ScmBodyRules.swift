@@ -31,6 +31,13 @@ enum ScmBodyRules {
     return EditorDiff.Key(root: key.root, path: key.path, kind: kind)
   }
 
+  /// status の 1 ファイル `entry` の個別の種類——作業ツリー側の変化か競合があれば作業ツリー diff、無ければステージ済み diff
+  /// （どちらも無ければ nil）。
+  static func singleKind(of entry: GitStatus.Entry) -> EditorDiff.Kind? {
+    if entry.isConflicted || entry.unstaged != nil { return .workingTree }
+    return entry.staged == nil ? nil : .staged
+  }
+
   /// 区分を移ったファイルの追従の行き先——個別 `key` のファイルが、前の区分の中身では `key` の種類に当たる区分に在り、新しい
   /// 区分の中身ではその区分に無く、もう一方の区分に在れば、もう一方の区分の同じファイルの差分。それ以外は nil。
   static func follow(

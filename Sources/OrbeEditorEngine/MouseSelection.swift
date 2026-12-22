@@ -338,7 +338,7 @@ final class MouseSelection: NSObject {
   // MARK: - 伸ばす
 
   /// 行を改行まで選ぶ（単位は行）。
-  private static func line(_ row: Int, _ text: TextRope) -> Cursor {
+  static func line(_ row: Int, _ text: TextRope) -> Cursor {
     let range = NSRange(
       location: text.lineStart(row), length: text.lineEnd(row) - text.lineStart(row))
     return Cursor(selectionStart: range, unit: .line, position: NSMaxRange(range))

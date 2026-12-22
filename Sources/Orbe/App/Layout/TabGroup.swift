@@ -28,6 +28,8 @@ final class TabGroup {
   var onEditorChange: (() -> Void)?
   /// エディター面からのウィンドウレベルの chrome キーを上位へ届ける。
   var onWindowCommand: ((WindowCommand) -> Void)?
+  /// エディターから、見せているタブの端末へ参照を入れるよう上位へ頼む。
+  var onEnterReference: ((FileReference) -> Void)?
   /// エディターで見せているときの現在地が変わったかもしれない（worktree の今の PR の答えが替わった。chrome 更新は上位）。
   var onLocationChange: (() -> Void)?
 

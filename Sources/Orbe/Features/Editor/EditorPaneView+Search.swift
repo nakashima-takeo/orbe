@@ -51,8 +51,15 @@ extension EditorPaneView {
     guard selection.length > 0 else {
       return document.word(at: selection).map(document.text.substring)
     }
-    let seed = document.text.substring(selection)
-    return seed.contains(where: \.isNewline) ? nil : seed
+    return Self.singleLineText(of: selection, in: document)
+  }
+
+  /// 選択 `selection` が空でなく改行を含まなければ、その文字列（選択から検索語を取る規則。ファイル内検索・プロジェクト検索・
+  /// 右クリックのメニューが使う）。
+  static func singleLineText(of selection: NSRange, in document: EditorDocument) -> String? {
+    guard selection.length > 0 else { return nil }
+    let text = document.text.substring(selection)
+    return text.contains(where: \.isNewline) ? nil : text
   }
 
   /// 欄を閉じる。一致の地は消え、選択はそのまま残る。フォーカスが欄にあれば、欄を消す前にテキスト面へ移す（フォーカスを

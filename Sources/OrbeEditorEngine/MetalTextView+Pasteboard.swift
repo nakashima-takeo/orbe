@@ -116,10 +116,10 @@ extension MetalTextView {
 
   // MARK: - 右クリック
 
-  /// 右クリック・⌃クリックのメニュー（中身と文言は載せる側が組む）。先に変換を確定し、焦点を取り、点の下の行き先を
-  /// 主にする。本文と入力欄は、選択の外で押せばキャレットをそこへ動かし、選択の中（両端を含む）なら選択を保つ。
-  /// 絵の差し込みと面の並びの絵の選べる文は、選択の外で押せば押した点を選び、メニューはコピーだけにする。絵の差し込みの、
-  /// ほかに当たらない所は本文を主にするだけで、押せる場所にはメニューを出さない。
+  /// 右クリック・⌃クリックのメニュー（項目は載せる側が、押した所の事実から決める）。先に変換を確定し、焦点を取り、点の下の
+  /// 行き先を主にする。本文と入力欄は、選択の外で押せばキャレットをそこへ動かし、選択の中（両端を含む）なら選択を保つ。
+  /// 行番号の列と git ガターは、選択の行の外で押せばその行を選ぶ。絵の差し込みと面の並びの絵の選べる文は、選択の外で押せば
+  /// 押した点を選ぶ。絵の差し込みの、ほかに当たらない所は本文を主にするだけ。押せる場所にはメニューを出さない。
   override func menu(for event: NSEvent) -> NSMenu? {
     clearHoveredLink()
     let viewPoint = convert(event.locationInWindow, from: nil)
@@ -143,10 +143,10 @@ extension MetalTextView {
       switch target {
       case .body:
         surface.setPrimary(.body)
-        placeCaret(at: point, in: surface.bodySite)
+        placeSelection(at: point, in: surface.bodySite)
       case .field(let site):
         if let field = site.field { surface.setPrimary(.field(field.id)) }
-        placeCaret(at: point, in: site)
+        placeSelection(at: point, in: site)
       case .zoneText(let entry, let text, let offset):
         if surface.zoneSelection?.contains(
           zone: ObjectIdentifier(entry.zone), text: text, offset: offset) != true
@@ -160,11 +160,32 @@ extension MetalTextView {
         break
       }
     }
-    return Self.contextMenu(from: host, copyOnly: surface.primary == .zoneText)
+    switch surface.primary {
+    case .field: return Self.contextMenu(from: host, for: .field)
+    case .zoneText: return Self.contextMenu(from: host, for: .zoneText)
+    case .body:
+      guard let body = bodyMenuTarget(at: point, in: surface) else { return nil }
+      return Self.contextMenu(from: host, for: .body(body))
+    }
+  }
+
+  /// 本文の場の今の選択と、点 `point` の下の事実（写しが無ければ nil）。
+  private func bodyMenuTarget(at point: CGPoint, in surface: MetalTextSurface)
+    -> SurfaceMenuTarget.Body?
+  {
+    let site = surface.bodySite
+    guard let text = site.currentContent?.text else { return nil }
+    let selection = site.editor.state.cursors.primary.selection
+    let area = site.hit(point)?.area
+    return SurfaceMenuTarget.Body(
+      isOnLineNumbers: area == .numbers || area == .marks, rows: text.rows(of: selection),
+      selection: selection,
+      word: selection.length == 0 ? EditCommands.regularWord(at: selection.location, text) : nil,
+      link: surface.link(at: point)?.raw, canPaste: site.isEditable && canPaste)
   }
 
   /// 並びが描く絵の選べる文の上での右クリック——並び（無ければキーの行き先の面）を載せる側が無ければ何も出さず、あれば
-  /// 変換を確定し、焦点を取り、選択の外なら押した点を選んで主を並びの絵の文にし、コピー項目だけのメニューを返す。
+  /// 変換を確定し、焦点を取り、選択の外なら押した点を選んで主を並びの絵の文にし、選べる文のメニューを返す。
   private func stackTextMenu(
     for found: (entry: ZoneEntry, spot: (text: AnyHashable, offset: Int)), in place: SurfacePlace
   ) -> NSMenu? {
@@ -183,31 +204,39 @@ extension MetalTextView {
         place.stackTextDidTakePrimary()
       }
     }
-    return Self.contextMenu(from: host, copyOnly: true)
+    return Self.contextMenu(from: host, for: .zoneText)
   }
 
-  /// 載せる側 `host` の右クリックメニューを組み、Writing Tools を抑止する（`copyOnly` ならコピー項目だけに絞る）。
-  private static func contextMenu(from host: any TextSurfaceHost, copyOnly: Bool) -> NSMenu {
-    let menu = host.contextMenu()
+  /// 載せる側 `host` の、押した所 `target` のメニュー。Writing Tools を抑止する。
+  private static func contextMenu(from host: any TextSurfaceHost, for target: SurfaceMenuTarget)
+    -> NSMenu
+  {
+    let menu = host.contextMenu(for: target)
     menu.automaticallyInsertsWritingToolsItems = false
-    if copyOnly {
-      for item in menu.items.reversed() where item.action != #selector(copy(_:)) {
-        menu.removeItem(item)
-      }
-    }
     return menu
   }
 
-  /// 右クリックの点が場の選択の外なら、キャレットをそこへ動かす。
-  private func placeCaret(at point: CGPoint, in site: EditingSite) {
-    guard let hit = site.hit(point), hit.area == .text else { return }
-    site.markBodyInteracted()
+  /// 右クリックの点で場の選択を置く。字の所は、選択の外ならキャレットをそこへ動かす。行番号の列と git ガターは、空でない
+  /// 選択の行の外なら、その行を改行まで選ぶ（文書の行の上でなければ動かさない）。
+  private func placeSelection(at point: CGPoint, in site: EditingSite) {
+    guard let hit = site.hit(point), let text = site.currentContent?.text else { return }
     let selection = site.editor.state.cursors.primary.selection
-    let inside =
-      selection.length > 0 && hit.offset >= selection.location
-      && hit.offset <= NSMaxRange(selection)
-    if !inside {
-      site.editor.select(CursorList(Cursor(hit.offset, upstream: hit.upstream)), reveal: .none)
+    let inside: Bool
+    let cursor: Cursor
+    switch hit.area {
+    case .overview:
+      return
+    case .text:
+      inside = hit.offset >= selection.location && hit.offset <= NSMaxRange(selection)
+      cursor = Cursor(hit.offset, upstream: hit.upstream)
+    case .numbers, .marks:
+      guard hit.onLine else { return }
+      inside = text.rows(of: selection).contains(hit.row)
+      cursor = MouseSelection.line(hit.row, text)
+    }
+    site.markBodyInteracted()
+    if selection.length == 0 || !inside {
+      site.editor.select(CursorList(cursor), reveal: .none)
     }
   }
 
