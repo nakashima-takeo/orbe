@@ -19,7 +19,7 @@ final class AttentionStoreTests: OrbeTestCase {
   }
 
   /// 同じ tabId・同じ状態で一覧に居る限りピルは残り、行の中身が変わっても差し替えない
-  /// （立て直すのは report 経路の仕事）。
+  /// （立て直すのは report 経路の仕事）。別のタブの行が加わっても消えても取り下げない。
   func testTransientSurvivesWhileProjected() {
     let store = AttentionStore()
     store.apply(rows: [row(tabId: 1, state: "waiting", message: "q")])
@@ -27,6 +27,11 @@ final class AttentionStoreTests: OrbeTestCase {
     store.apply(rows: [row(tabId: 1, state: "waiting", message: "別の文言")])
     XCTAssertEqual(store.transient?.row.tabId, 1)
     XCTAssertEqual(store.transient?.row.message, "q", "行が残っている間の中身は更新しない")
+    XCTAssertEqual(store.transient?.retracted, false)
+    store.apply(rows: [row(tabId: 2, state: "done"), row(tabId: 1, state: "waiting")])
+    XCTAssertEqual(store.transient?.retracted, false, "別のタブの行が加わっても取り下げない")
+    store.apply(rows: [row(tabId: 1, state: "waiting")])
+    XCTAssertEqual(store.transient?.retracted, false, "別のタブの行が消えても取り下げない")
   }
 
   /// 同じタブでも状態が変われば取り下げる——判定は `tabId` だけでなく `state` も見る。

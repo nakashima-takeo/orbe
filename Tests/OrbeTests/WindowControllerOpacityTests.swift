@@ -37,16 +37,23 @@ final class WindowControllerOpacityTests: OrbeTestCase {
     XCTAssertTrue(wc.window.isOpaque, "100% → isOpaque=true")
   }
 
-  /// settings 変更（in-memory SSOT）後に syncWindowOpacity を呼ぶと窓透過が再適用される。
+  /// settings 変更（in-memory SSOT）後に syncWindowOpacity を呼ぶと、窓の透過と、chrome の透過・ブラーが再適用される。
   func testSyncReappliesAfterSettingsChange() {
     let wc = WindowController()
     XCTAssertFalse(wc.window.isOpaque, "起動時（既定 95%）は透過")
+    wc.settingsStore.applyGlobal(SettingChange(SettingKeys.backgroundBlur, true))
     wc.settingsStore.applyGlobal(SettingChange(SettingKeys.backgroundOpacity, 100))
     wc.syncWindowOpacity()
     XCTAssertTrue(wc.window.isOpaque, "100% へ変更後の再適用で不透明")
+    XCTAssertFalse(wc.chromeTranslucency.translucent, "chrome も不透明")
+    XCTAssertEqual(wc.chromeTranslucency.effectiveOpacity, 1)
+    XCTAssertFalse(wc.chromeTranslucency.blur, "不透明なら、ブラーがオンでも掛けない")
     wc.settingsStore.applyGlobal(SettingChange(SettingKeys.backgroundOpacity, 80))
     wc.syncWindowOpacity()
     XCTAssertFalse(wc.window.isOpaque, "80% へ変更後の再適用で再び透過")
+    XCTAssertTrue(wc.chromeTranslucency.translucent, "chrome も透過")
+    XCTAssertEqual(wc.chromeTranslucency.effectiveOpacity, 0.8, accuracy: 0.0001)
+    XCTAssertTrue(wc.chromeTranslucency.blur, "透過なら、設定のブラーを掛ける")
   }
 
   // MARK: - chrome 各面へ配る透過ホルダーへの結線

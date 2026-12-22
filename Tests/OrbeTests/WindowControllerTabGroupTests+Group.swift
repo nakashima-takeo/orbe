@@ -97,16 +97,19 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(a.group.view.tabFaces.contains { $0.view === dormant.terminal }, "起きてから器へ差さる")
   }
 
-  /// cd で連を出たタブは、元の連に他のタブが残っていればそのタブだけが行き先の連（無ければ新しい連）へ移る。元の連の
-  /// エディターと器はそのまま残る。
+  /// 元の連に他のタブが残っていれば、cd で連を出たタブだけが行き先の連（無ければ新しい連）へ移る。元の連の
+  /// エディターと器はそのまま残る。端末で見せているタブなら、行き先のエディターは閉じたままで、焦点は端末に残る。
   func testCdLeavingSiblingsMovesOnlyTheTab() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
     let (a, b, c) = (wc.current.tabs[0], wc.current.tabs[1], wc.current.tabs[2])
     let old = a.group
+    XCTAssertTrue(wc.window.firstResponder === a.surface, "前提: 端末に焦点")
 
     a.surface!.currentPwd = "/tmp/g2"
 
     XCTAssertTrue(a.group === c.group, "行き先の連へ")
+    XCTAssertFalse(c.group.view.isEditorOpen, "行き先のエディターは開かない")
+    XCTAssertTrue(wc.window.firstResponder === a.surface, "焦点は端末に残る")
     XCTAssertTrue(b.group === old, "元の連は残る")
     XCTAssertFalse(old.view.tabFaces.contains { $0.view === a.terminal }, "端末は元の器から外れる")
     XCTAssertTrue(c.group.view.shownFace?.view === a.terminal, "行き先の器で見える")

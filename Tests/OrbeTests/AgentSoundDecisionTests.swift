@@ -98,6 +98,7 @@ final class AgentSoundDecisionTests: OrbeTestCase {
             XCTAssertEqual(
               plan?.source, expected,
               "\(event)/same=\(sameAsDone)/done=\(hasDone)/waiting=\(hasWaiting)")
+            XCTAssertEqual(plan?.event, event, "同一化しても、鳴らす event は替わらない")
           }
         }
       }

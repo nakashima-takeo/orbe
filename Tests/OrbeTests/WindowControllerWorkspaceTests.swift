@@ -143,8 +143,8 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
   }
 
   /// Home が最上段、起源 workspace（配列で最初の通常 workspace）が 2 段目に MRU より優先して固定される。
-  /// Home が配列先頭にあっても起源にはならず、起源を最近使わず（最古）他を新しく使っても 2 段目のまま。
-  /// 残りは MRU 順。
+  /// Home が配列先頭にあっても起源にはならず、起源を最近使わず（最古）、他を新しく使っても 2 段目のまま。
+  /// 残りは MRU（`lastUsedAt` の降順）で、`lastUsedAt` の無いものが最後。
   func testPalettePinsHomeThenOriginWorkspace() throws {
     let t1 = Date(timeIntervalSinceReferenceDate: 1_000)
     let t2 = Date(timeIntervalSinceReferenceDate: 2_000)
@@ -155,13 +155,13 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
         tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)],
         lastUsedAt: stamp)
     }
-    // activeWorkspace=3（newer）が復元時 now 再刻印で最新。origin は最古 t1 だが固定で 2 段目。
+    // activeWorkspace=4（newer）が復元時に now で再刻印されて最新。origin は最古 t1 だが固定で 2 段目。
     let home = WorkspaceState(name: "Home", rootPath: "/", activeTab: 0, tabs: [])
     WorkspacePersistence.save(
       WorkspacesFile(
-        version: WorkspacePersistence.version, activeWorkspace: 3,
+        version: WorkspacePersistence.version, activeWorkspace: 4,
         workspaces: [
-          home, state("origin", t1), state("older", t2), state("newer", t3),
+          home, state("origin", t1), state("never", nil), state("older", t2), state("newer", t3),
         ], homeWorkspaceId: home.id))
 
     let wc = WindowController()  // 上記をディスクから復元
@@ -169,8 +169,8 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
     let rows = try XCTUnwrap(wc.model.workspacePalette?.render.rows)
     let names = rows.dropLast().map(\.label)
     XCTAssertEqual(
-      names, ["Home", "origin", "newer", "older"],
-      "Home → 最初の通常 workspace（最古でも固定）→ 残りは MRU（now 再刻印の newer → older）")
+      names, ["Home", "origin", "newer", "older", "never"],
+      "Home → 最初の通常 workspace（最古でも固定）→ 残りは MRU（now 再刻印の newer → older → 日時の無い never）")
   }
 
   /// 新規の state では default（active・タブ 1 枚）と Home（0 タブ）の 2 つで起動し、パレットの行は

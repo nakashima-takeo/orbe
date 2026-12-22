@@ -41,7 +41,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
   }
 
   func testReportAndGestureCloseWriteOpenedThenClosedWithWorkspaceAndCwd() throws {
-    let wc = try restore([plain("main", rootPath: "/tmp/root")])
+    let wc = try restore([plain("main", rootPath: "/tmp/root", tabs: 2)])
     let tab = try XCTUnwrap(wc.current.tabs.first)
     tab.surface!.currentPwd = "/tmp/root/src"
 
@@ -65,6 +65,13 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     XCTAssertEqual(
       events.map(\.agent), Array(repeating: .init(command: "claude", sessionId: "s-1"), count: 2))
     XCTAssertEqual(wc.sessionLog.events, events, "メモリとファイルは同じものを見る")
+
+    let named = try XCTUnwrap(wc.current.tabs.first)
+    named.explicitTitle = "release notes"
+    wc.controlReportAgent(
+      tab: named, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-2"))
+    wc.closeTab(named, origin: .gesture)
+    XCTAssertEqual(try fileEvents().last?.closeTitle, "release notes", "人が付けた名前はそのまま載る")
   }
 
   func testClosedCarriesTheExplicitTitleWhenTheTabHasOne() throws {

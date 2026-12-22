@@ -231,13 +231,45 @@ final class WindowControllerControlTests: OrbeTestCase {
     XCTAssertEqual(home.name, "notes")
   }
 
-  /// remove_workspace は未知 id を -32004 で弾く（workspace not found）。
-  func testRemoveUnknownWorkspaceIsRejected() throws {
+  /// 未知の workspace・タブへの操作は -32004、空白だけの root は -32602 で拒否し、何も変えない。
+  ///
+  /// 空白だけの root を通すと、その workspace の全タブの cwd と worktree の基点が空のままになり、以後そこで開くタブも
+  /// エージェントも意図と違う場所で走る。未知の workspace への spawn を通すと、アクティブな workspace へ黙ってタブが開く。
+  func testUnknownTargetsAndBlankRootsAreRejectedWithoutChanges() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("other")])
-    guard case .failure(let err) = wc.controlRemoveWorkspace(workspaceId: UUID()) else {
-      return XCTFail("未知 id の削除は failure")
+    let main = try XCTUnwrap(workspaceUUID(row(wc, name: "main")?["id"]))
+    let unknown = UUID()
+    func errorCode<T>(_ result: Result<T, ControlError>) -> Int? {
+      if case .failure(let error) = result { return error.code }
+      return nil
     }
-    XCTAssertEqual(err.code, -32004, "workspace not found")
+    func state() -> [String] {
+      wc.workspaces.map { "\($0.name) \($0.rootPath) \($0.tabs.count)" }
+    }
+    let before = state()
+
+    let unknownTargets: KeyValuePairs<String, Int?> = [
+      "remove_workspace": errorCode(wc.controlRemoveWorkspace(workspaceId: unknown)),
+      "rename_workspace": errorCode(wc.controlRenameWorkspace(workspaceId: unknown, name: "x")),
+      "set_workspace_root": errorCode(
+        wc.controlSetWorkspaceRoot(workspaceId: unknown, rootPath: "/tmp/x")),
+      "spawn": errorCode(wc.controlSpawn(workspaceId: unknown, cwd: nil, command: nil)),
+      "close_tab": errorCode(wc.controlCloseTab(tabId: 999_999)),
+      "focus_tab": errorCode(wc.controlFocusTab(tabId: 999_999)),
+      "config_list": errorCode(wc.controlConfigList(workspaceId: unknown)),
+      "config_set": errorCode(
+        wc.controlConfigSet(key: "font-size", value: 20, scope: "workspace", workspaceId: unknown)),
+    ]
+    for (operation, code) in unknownTargets { XCTAssertEqual(code, -32004, operation) }
+
+    let blankRoots: KeyValuePairs<String, Int?> = [
+      "set_workspace_root": errorCode(
+        wc.controlSetWorkspaceRoot(workspaceId: main, rootPath: "   ")),
+      "create_workspace": errorCode(wc.controlCreateWorkspace(name: "proj", rootPath: "   ")),
+    ]
+    for (operation, code) in blankRoots { XCTAssertEqual(code, -32602, operation) }
+
+    XCTAssertEqual(state(), before, "workspace の名前・root・数とタブの枚数は変わらない")
   }
 
   /// rename_workspace は未知 id を -32004 で弾く（workspace not found）。

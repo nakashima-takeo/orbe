@@ -217,7 +217,8 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertEqual(wc.attentionStore.transient?.row.tabId, tabs[1].id)
   }
 
-  /// 抑制は「立てない」だけ。別の場所で起きた変化の既存ピルには触らない。
+  /// 抑制は「立てない」だけ。別の場所で起きた変化を示す既存のピルには触らない。見ていないタブの次の変化は、出ているピルを
+  /// 差し替える。
   func testSuppressionKeepsExistingTransient() throws {
     let window = OrbeWindowFake()
     let (wc, tabs) = try makeControllerAndTwoTabs(window: window)
@@ -236,6 +237,12 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "fg")))
     XCTAssertEqual(wc.attentionStore.transient?.row.tabId, tabs[1].id, "抑制は既存のピルを消さない")
+
+    wc.controlReportAgent(
+      tab: tabs[1],
+      report: AgentHookReport(
+        agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
+    XCTAssertEqual(wc.attentionStore.transient?.row.state, "done", "入力待ちのピルが完了に替わる")
   }
 
   /// done のフォーカス消費（done→idle）は stateChangedAt / message を触らない。

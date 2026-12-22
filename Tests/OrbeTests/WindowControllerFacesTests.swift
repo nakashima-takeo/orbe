@@ -116,8 +116,8 @@ final class WindowControllerFacesTests: OrbeTestCase {
 
   // MARK: - タブを選ぶとエディターは閉じる
 
-  /// タブ行のクリック（今のタブを含む）・巡回のキー・新しいタブは、エディターを閉じてそのタブの端末を出す。閉じても文書は
-  /// 連に残り、⌘E で開き直せば元の文書が出る。
+  /// タブ行のクリック（今のタブを含む）・巡回のキー・新しいタブ・`focus_tab`（Attention・メニューバーもこれを通る。今のタブを
+  /// 含む）は、エディターを閉じてそのタブの端末を出す。閉じても文書は連に残り、⌘E で開き直せば元の文書が出る。
   @MainActor
   func testSelectingATabClosesTheEditorAndKeepsItsDocuments() throws {
     let wc = WindowController()
@@ -145,6 +145,11 @@ final class WindowControllerFacesTests: OrbeTestCase {
     wc.prevTab()
     XCTAssertTrue(wc.activeTab === tab)
     XCTAssertFalse(tab.group.view.isEditorOpen, "巡回のキーで閉じる")
+    XCTAssertTrue(wc.window.firstResponder === tab.surface)
+
+    reopen()
+    _ = wc.controlFocusTab(tabId: tab.id)
+    XCTAssertFalse(tab.group.view.isEditorOpen, "今のタブへの focus_tab で閉じる")
     XCTAssertTrue(wc.window.firstResponder === tab.surface)
   }
 

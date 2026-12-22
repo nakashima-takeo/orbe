@@ -102,10 +102,10 @@ final class WorkspaceActivationTests: OrbeTestCase {
     let liveA = restoredTab(agentId: "a")
     let liveB = restoredTab(agentId: "b")
     let dormant = restoredTab(agentId: "c")
-    ws.tabs = [liveA, liveB, dormant]
+    ws.tabs = [liveA, liveB, dormant, WorkspaceTab.alone(cwd: "/tmp")]
 
     XCTAssertEqual(ws.agentCounts(), [:])
-    XCTAssertEqual(ws.dormantAgentCount(), 3)
+    XCTAssertEqual(ws.dormantAgentCount(), 3, "起きていない素のシェルは数えない")
 
     liveA.recordMaterializationStarted()
     liveB.recordMaterializationStarted()

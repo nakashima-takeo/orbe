@@ -38,6 +38,10 @@ extension WindowControllerWorkspaceTests {
     XCTAssertFalse(form.linked, "引き継いだ名前はリンク解除で始まる（再リンクまで残る）")
     XCTAssertEqual(form.path, "~", "パス既定はホーム（アクティブタブの cwd でも rootPath でもない）")
     XCTAssertEqual(form.cloneDir, "~", "clone 先の親もホーム")
+    form.relink()
+    XCTAssertEqual(
+      form.curName, (NSHomeDirectory() as NSString).lastPathComponent,
+      "パスに追従する名前は、`~` を展開したパスの末尾のフォルダ名")
   }
 
   /// 何も打たずに末尾の作成導線行から入ると名前は引き継がれず、パス追従で開く。
