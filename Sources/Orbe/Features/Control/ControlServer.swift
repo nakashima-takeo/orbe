@@ -31,7 +31,7 @@ final class ControlServer {
     let path = dir.appendingPathComponent("control.sock").path
     // AF_UNIX の sun_path は 104 バイト上限。超えるなら諦める（汚い迂回はしない）。
     guard path.utf8.count < 104 else {
-      NSLog("[control] socket path too long, control API disabled: \(path)")
+      NSLog("%@", "[control] socket path too long, control API disabled: \(path)")
       return
     }
     socketPath = path
