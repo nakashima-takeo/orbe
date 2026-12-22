@@ -36,11 +36,7 @@ extension WindowController {
     }
     let p = AttentionPaletteModel(localization: localization)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
-    p.onFocusRow = { [weak self] row in
-      guard let self else { return }
-      self.focusAttentionRow(row, respectsModalGuard: false)
-      self.dismissPalette()  // done のフォーカス消費は select() 経由で既存規律どおり効く
-    }
+    p.onFocusRow = { [weak self] row in self?.focusAttentionRow(row) }
     p.setRows(attentionStore.rows)
     model.attentionPalette = p
     model.overlay = .attentionPalette
@@ -48,12 +44,15 @@ extension WindowController {
     reconfirmFocusNextTick()  // 別 overlay からの遷移で去りゆくカードの teardown に勝つ
   }
 
-  /// Attention パレット・メニューバー②クリック・ドロップダウン行クリックが共用するタブ移動口。
+  /// Attention パレット・メニューバー②クリック・ドロップダウン行クリックが共用するタブ移動口。人が「このタブへ」と指した
+  /// 操作なので、移った後に前面の overlay を閉じ、そのタブへフォーカスを着ける。外から閉じてはならない画面が前面に
+  /// ある間（`AppShellModel.overlayMustStayOpen`）は何もしない。
   /// ハーネス待ち行では対象タブが現在 `waiting` 中のときに限り問い合わせ元セッションへのフォーカス要求を渡す
   /// （行の問い合わせが既に解消済みなら現在の先頭問い合わせへフォールバック）。
-  func focusAttentionRow(_ row: AttentionRow, respectsModalGuard: Bool = true) {
-    if respectsModalGuard, model.overlay.isModal { return }
-    guard case .success = controlFocusTab(tabId: row.tabId) else { return }
+  func focusAttentionRow(_ row: AttentionRow) {
+    guard !model.overlayMustStayOpen, case .success = controlFocusTab(tabId: row.tabId)
+    else { return }
+    if model.overlay != .none { dismissPalette() }
     guard let requestedSessionId = row.inquirySessionId,
       let body = controlResolveTab(row.tabId)?.harnessBody
     else { return }

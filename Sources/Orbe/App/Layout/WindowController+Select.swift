@@ -62,13 +62,7 @@ extension WindowController {
     dismissHarnessPalettesIfDetached()
     if let tab = ws.selectedTab { store.recordMaterialization(of: tab, in: ws) }
     reconcileContent()
-    // overlay 表示中は入力を奪わない（フォーカス復帰は dismiss 側が担う）。
-    if model.overlay == .none {
-      focusSelection()
-    } else {
-      syncActiveHarnessFocus(firstResponder: nil)
-      syncExposedHarnessConfirmGuard()
-    }
+    focusSelection()
     consumeVisibleTabDone()
     refreshChrome()
     scheduleHiddenMounts(for: ws)
@@ -96,12 +90,15 @@ extension WindowController {
     }
   }
 
-  /// 見せているものへフォーカスを戻す。
+  /// 見せているものへフォーカスを戻す。前面に overlay がある間は動かさない——キー入力の受け手は overlay で、閉じる側が
+  /// overlay を下ろした後にここを呼び直す。
   func focusSelection() {
-    switch presentation {
-    case .tab(let tab): tab.focus(in: window)
-    case .editor(let tab), .peek(let tab): tab.group.view.editor.focusEditor()
-    case .empty: window.makeFirstResponder(nil)
+    if model.overlay == .none {
+      switch presentation {
+      case .tab(let tab): tab.focus(in: window)
+      case .editor(let tab), .peek(let tab): tab.group.view.editor.focusEditor()
+      case .empty: window.makeFirstResponder(nil)
+      }
     }
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
     syncExposedHarnessConfirmGuard()

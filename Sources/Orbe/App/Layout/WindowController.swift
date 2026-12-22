@@ -290,7 +290,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     moveToGroup(tab, key: key)
     let reordered = store.regroup(tab) == activeWorkspace
     reconcileContent()
-    if tab.group !== old, tab === activeTab, model.overlay == .none { focusSelection() }
+    if tab.group !== old, tab === activeTab { focusSelection() }
     if reordered {
       tabsDidReorder()
     } else {

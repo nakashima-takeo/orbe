@@ -64,9 +64,7 @@ extension WindowController {
       self.model.languageSelect = nil
       self.model.overlay = .none
       continuation()
-      if self.model.overlay == .none {
-        self.focusSelection()
-      }
+      self.focusSelection()
       self.reconfirmFocusNextTick()
     }
     model.languageSelect = m
@@ -190,6 +188,7 @@ extension WindowController {
     model.languageSelect = nil
     model.workspacePalette = nil
     model.workspaceCreate = nil
+    model.agentPalette = nil
     model.worktreePalette = nil
     model.worktreePaletteProvider = nil
     model.settingsPalette = nil
