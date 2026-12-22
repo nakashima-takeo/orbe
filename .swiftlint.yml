@@ -57,6 +57,25 @@ custom_rules:
     message: "tree-sitter は Sources/OrbeEditorCore からだけ import する（色は役割付き区間で受け取る）"
     severity: error
 
+  job_core_foundation_only:
+    name: "OrbeJobCore は Foundation だけを使う"
+    included: ".*/Sources/OrbeJobCore/.*\\.swift"
+    # システムのモジュール（AppKit・SQLite3 など）は、target の依存に書かなくても import できる。通してよい方を挙げる。
+    # 属性付きと `import struct X.Y` の綴りも検出する。
+    regex: "\\bimport\\s+(?!(?:(?:struct|class|enum|protocol|typealias|func|let|var)\\s+)?Foundation\\b)\\w+"
+    match_kinds: [keyword, identifier, typeidentifier]
+    message: "OrbeJobCore は計算だけを持つ。画面・保存・外部プロセスは使う側に置く"
+    severity: error
+
+  job_core_explicit_inputs:
+    name: "OrbeJobCore は環境を読まない"
+    included: ".*/Sources/OrbeJobCore/.*\\.swift"
+    # 同じ入力から同じ予定を求めるため。環境の読み取りは Foundation だけで書けるので、import の検査では検出できない。
+    regex: "\\bDate\\s*\\(\\s*\\)|\\.\\s*(?:now|current|autoupdatingCurrent)\\b|\\bProcess\\b"
+    match_kinds: [identifier, typeidentifier]
+    message: "今の時刻と Mac のタイムゾーンは引数で受け取る。外部プロセスは使う側が起動する"
+    severity: error
+
   nslog_literal_format:
     name: "NSLog の書式は補間の無い文字列リテラル"
     included: ".*/Sources/.*\\.swift"

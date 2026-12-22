@@ -74,6 +74,13 @@ let package = Package(
         .unsafeFlags(["-O"], .when(configuration: .debug)),
       ]
     ),
+    // ジョブのカレンダーと予定の計算（営業日の判定・予定の規則の期間への展開・起動できなかった回の補完）。Foundation のみで、
+    // 結果は入力だけから決まる——今の時刻も Mac のタイムゾーンも引数で受け取る。target の依存では防げないので、
+    // .swiftlint.yml の job_core_* が検査する。
+    .target(
+      name: "OrbeJobCore",
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
     // コードエディターの中核（文書と本文の写し・言語・tree-sitter の色付け・裏の仕事・テキスト面の契約）。
     // テキストエンジンも Theme / L10n も知らない——境界は target 依存でコンパイラが保証する。
     // main と裏の仕事の間で本文や結果を渡すので Swift 6 の言語モードで検査する（取り違えがコンパイルエラーで止まる）。
