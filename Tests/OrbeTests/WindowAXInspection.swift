@@ -81,4 +81,18 @@ extension OrbeTestCase {
       return nil
     }
   }
+
+  /// 編集可能な入力欄だけを除外し、`AXStaticText` と読み取り専用 `NSTextView` の本文文字列を収集する。
+  func accessibilityReadableTexts(in window: NSWindow) throws -> [String] {
+    try accessibilityNodes(in: window).compactMap { node in
+      if let textView = node.raw as? NSTextView {
+        guard !textView.isEditable, !textView.string.isEmpty else { return nil }
+        return textView.string
+      }
+      guard node.role == .staticText else { return nil }
+      if let value = node.stringValue, !value.isEmpty { return value }
+      if let title = node.title, !title.isEmpty { return title }
+      return nil
+    }
+  }
 }

@@ -18,11 +18,18 @@ struct HarnessMarkdownInlineRun: Sendable, Equatable {
   let text: String
   let style: HarnessMarkdownInlineStyle
   let link: URL?
+  let linkId: Int?
 
-  init(_ text: String, style: HarnessMarkdownInlineStyle = [], link: URL? = nil) {
+  init(
+    _ text: String,
+    style: HarnessMarkdownInlineStyle = [],
+    link: URL? = nil,
+    linkId: Int? = nil
+  ) {
     self.text = text
     self.style = style
     self.link = link
+    self.linkId = linkId
   }
 }
 
