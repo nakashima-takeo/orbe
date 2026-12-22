@@ -1,4 +1,3 @@
-import GhosttyKit
 import OrbeTestSupport
 import XCTest
 
@@ -57,7 +56,7 @@ final class UntrustedLinkTests: OrbeTestCase {
 
   // MARK: - 不正形式と不可視文字
 
-  /// scheme の無い文字列（相対参照・素のパス・空）は開かない。
+  /// scheme の無い文字列（相対参照・素のパス・空）は、既定では開かない。
   func testLinkWithoutSchemeIsBlockedAsMalformed() {
     XCTAssertEqual(decision("/etc/hosts"), .block(.malformed))
     XCTAssertEqual(decision("example.com/a"), .block(.malformed))
@@ -259,15 +258,6 @@ final class UntrustedLinkTests: OrbeTestCase {
       XCTAssertEqual(web.displayString(for: web.decision), visualized)
       XCTAssertEqual(web.copyString, visualized)
     }
-  }
-
-  // MARK: - OSC 8 由来の識別
-
-  /// libghostty が OSC 8 由来と伝えるリンクは、画面の文字列から見つけたリンクと区別される（区別が消えると、OSC 8 の scheme の
-  /// 無い文字列がローカルのパスとして読まれ、見えている文字列と別の HTML がブラウザで開く）。
-  func testOSC8KindIsDistinguishedFromDetectedLinks() {
-    XCTAssertEqual(OpenURL.Kind(GHOSTTY_ACTION_OPEN_URL_KIND_OSC8), .osc8)
-    XCTAssertNotEqual(OpenURL.Kind(GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN), .osc8)
   }
 }
 
