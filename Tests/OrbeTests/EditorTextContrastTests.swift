@@ -21,7 +21,7 @@ final class EditorTextContrastTests: OrbeTestCase {
     }
   }
 
-  /// 並列の diff の変わった字は、どの構文の色でも、行の地と字の地を `bg.base` に重ねた地に対して 3:1 を保つ——ステージ済みの
+  /// 並列の diff の変わった字は、本文の色でもどの構文の色でも、行の地と字の地を `bg.base` に重ねた地に対して 3:1 を保つ——ステージ済みの
   /// 下地を敷く行でも、明暗どちらの配色でも。
   @MainActor
   func testSyntaxTextOnChangedCharactersMeetsThreeToOne() throws {
@@ -33,12 +33,15 @@ final class EditorTextContrastTests: OrbeTestCase {
           row.sign == "+" ? DiffStyle.addedCharacters : DiffStyle.removedCharacters]
         let grounds = [Theme.Color.bgBase, row.underlay, rowGround, style.background]
         let ground = try composited(grounds.compactMap { $0 }, in: name)
-        for (role, color) in Theme.Color.syntaxRoleColors {
-          let ink = try composited([style.roleColors[role] ?? color], in: name)
+        let inks =
+          [("本文", Theme.Color.editorText)]
+          + Theme.Color.syntaxRoleColors.map { ("\($0)", style.roleColors[$0] ?? $1) }
+        for (role, color) in inks {
+          let ink = try composited([color], in: name)
           let ratio = OrbePalette.contrastRatio(ink, ground)
           XCTAssertGreaterThanOrEqual(
             ratio, 3,
-            "\(name.rawValue) の行の型 \(number) で \(role) が 3 未満（\(String(format: "%.2f", ratio))）")
+            "\(name.rawValue) の行の見え方 \(number) で \(role) が 3 未満（\(String(format: "%.2f", ratio))）")
         }
       }
     }
