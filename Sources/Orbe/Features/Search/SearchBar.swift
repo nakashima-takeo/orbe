@@ -8,7 +8,6 @@ import SwiftUI
 /// 中身は `SearchField`（純 SwiftUI）＋ `SearchBarModel`。入力欄は SwiftUI の `TextField`。次へ＝`onSubmit`（IME 確定の
 /// Enter では発火しない）、前へ＝Shift+Return を `onKeyPress` で限定捕捉、閉じる＝Esc。focus は `@FocusState`＋model の
 /// トークン。
-/// 公開 API は AppKit のまま維持し、配線（`SurfaceView+Search`）は不変。
 final class SearchBar: SurfaceFrontView<SearchField> {
   /// 検索バー本体の固定幅（入力欄固定幅＋左右パディング）。
   static let barWidth: CGFloat = SearchField.fieldWidth + Theme.Space.step * 2
