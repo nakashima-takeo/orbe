@@ -14,7 +14,7 @@ import Foundation
 ///
 /// PATH 以外の注入（`Marker`）はタブの印で、注入する集合と起動時に外す集合（`markerNames`）は同じ定義から出る。
 /// Orbe 自身はこれらを読まないので、別の Orbe のタブから起動されたときは自分の環境から外す（`main.swift`）——
-/// 残すと git の hook・エディタ・裏の agent など全ての子が親のタブを名乗る。
+/// 残すと git の hook・エディタなど全ての子が親のタブを名乗る。
 enum OrbeRuntimeEnv {
   enum Marker: String, CaseIterable {
     case tab = "ORBE_TAB"

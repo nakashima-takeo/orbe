@@ -63,30 +63,6 @@ final class WindowController: NSObject, NSWindowDelegate {
   private var chromeFlushScheduled = false
   // 設定の in-memory SSOT（global 層）。
   let settingsStore = SettingsStore()
-  // タスク一覧の唯一の正（変異ごとに tasks.json へ即時保存）。
-  let taskStore = TaskStore()
-  // 自動化の走らせ役。定義の変異はここを通して番人の登録を合わせ、読みと提案のさばきは `automationStore` が持つ。
-  // 保持の値は Home の実効設定から読む（自動化は workspace に属さない。通知の設定と同じ読み方）。
-  private(set) lazy var automationRunner = AutomationRunner(
-    store: AutomationStore(
-      opening: AutomationPersistence.open(retention: { [weak self] in
-        self?.automationRetention ?? .standard
-      })),
-    workspaces: { [store] in AutomationWorkspaces(store) },
-    recorded: { [weak self] in self?.notifyAutomationRecorded($0.end.automationId, $0.end.nodeId) },
-    defined: { [weak self] in self?.automationDefined($0, removed: $1) },
-    deleted: { [weak self] in self?.automationDeleted($0, nodeIds: $1) })
-  var automationStore: AutomationStore { automationRunner.store }
-  // 自動化の試走の係（自動化ごとに 1 つ、メモリだけ）。
-  private(set) lazy var automationTrials = AutomationTrials(runner: automationRunner)
-  // worktree ごとに動いている agent の索引。flushChrome が作り直し、タスク画面が読む。
-  let worktreeAgents = WorktreeAgentActivity()
-  let agentSessionTabs = AgentSessionTabs()
-  private lazy var waitConditions = WaitConditionWatcher(store: taskStore) { [weak self] in
-    self?.notifyWaitResolved(task: $0, $1)
-  }
-  // 秘書の係。
-  private(set) lazy var secretary = Secretary(host: self, localization: localization)
   // パレット提示の拡張（WindowController+Palette）が設定パレットの defaultAgent 配線で触るため internal。
   let agentLauncher = AgentLauncher()
   // アップデート面。状態（UI 唯一の情報源）は updaterService が生成・所有し、提示配線は WindowController+Update。
@@ -95,9 +71,6 @@ final class WindowController: NSObject, NSWindowDelegate {
   let attentionStore = AttentionStore()
   // 通知音の再生層。見ていないタブの状態変化（WindowController+Sound）と設定パレットの試聴が使う。
   let soundPlayer: AgentSoundPlaying = AgentSoundOutput.make()
-  // 通知センター。通知先が通知センターの自動化の知らせが使う。押された通知を受ける delegate は
-  // applicationDidFinishLaunching を抜ける前に据わっている要があり、窓はその中で作られるので init で作る。
-  let systemNotifier: SystemNotifying = SystemNotifierOutput.make()
   // エージェントセッションの寿命ログ（agent-sessions.jsonl）の書き手。起動時に読んで剪定した結果を
   // メモリに持ち、タブの同一性の遷移（wire の onIdentityTransition）を積む。復元（restore）より先に
   // 出来ていることが要る——復元タブの起床が opened を書く。
@@ -106,27 +79,6 @@ final class WindowController: NSObject, NSWindowDelegate {
   private(set) lazy var editorSurfaces = EditorSurfaces(
     registry: MainActor.assumeIsolated { AppSyntaxRegistry.current() },
     language: { [weak self] in self?.localization.language ?? .systemDefault })
-  // ボードの状態と器（どちらも 1 つだけ）。前面の workspace がボードを持つ間、器が content に載り、そのボードを映す。
-  private(set) lazy var board: BoardModel = {
-    let automation = BoardAutomationModel(runner: automationRunner)
-    automation.onAsk = { [weak self] ask in
-      guard let self else { return .claudeMissing }
-      do throws(Secretary.Refusal) {
-        try self.secretary.ask(ask, from: .board)
-        return nil
-      } catch {
-        return error
-      }
-    }
-    return BoardModel(automation: automation, widgets: [])
-  }()
-  private(set) lazy var boardView: BoardView = {
-    let view = BoardView(
-      model: board, translucency: chromeTranslucency, localization: localization,
-      fontResolver: fontResolver)
-    view.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }
-    return view
-  }()
 
   // 読みは store へ転送する。所有と全ミューテーションは store。
   var workspaces: [Workspace] { store.workspaces }
@@ -169,13 +121,8 @@ final class WindowController: NSObject, NSWindowDelegate {
     // makeFirstResponder が成立する（= 起動直後からアクティブタブがキー入力を受ける）状態を作る。
     hostingView.layoutSubtreeIfNeeded()
     wireChromeCallbacks()
-    systemNotifier.onOpenAutomation = { [weak self] in
-      self?.openAutomationFromSystemNotification($0)
-    }
 
-    // 言語が決まっていれば、復元が Home のタブを起こすより前にフォルダを用意する
-    // （無いままだと、そのタブだけ Orbe の操作の指示が無いまま起きる）。初回は言語選択の確定を待つ（showFirstRunFlow）。
-    if AppStatePersistence.load()?.preferredLanguage != nil { prepareHomeFolder() }
+    HomeFolder.ensureDirectory()  // 復元が Home のタブを起こすより前に置く（タブの cwd になる）
     if case .loaded(let file) = persistedOutcome {
       restore(from: file)  // activateCurrent 経由で applyActiveWorkspaceConfig（外観＋gui.conf）が走る
     } else {
@@ -203,8 +150,6 @@ final class WindowController: NSObject, NSWindowDelegate {
     showFirstRunFlow()  // 初回言語選択（preferredLanguage 未設定時）→ 既存 Onboarding（各 CLI へ導入）
     cleanupLegacyCompletionIfNeeded()  // 旧方式が zshrc へ書いた managed block を一度だけ除去
     wireUpdateUI()  // アップデート提示導線を配線し、ゲートを通れば update サイクル開始
-    automationRunner.start()  // 全ノードを番人へ載せる（過ぎていた間隔の回はここで 1 回だけ走る）
-    waitConditions.start()
     window.center()
   }
 
@@ -215,7 +160,6 @@ final class WindowController: NSObject, NSWindowDelegate {
   /// chrome（StatusRow・SwiftUI ルート）からの操作コールバック配線。
   private func wireChromeCallbacks() {
     statusModel.onSelect = { [weak self] i in self?.select(i) }
-    statusModel.onSelectBoard = { [weak self] in self?.select(.board) }
     // 中クリック＝タブごと閉じる。切替を挟まず唯一の閉鎖集約点へ渡す（範囲外 index は onSelect 同様に無視）。
     statusModel.onCloseTab = { [weak self] i in
       guard let self, self.current.tabs.indices.contains(i) else { return }
@@ -299,7 +243,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     openTab(workspaceIndex: activeWorkspace, cwd: nil)
   }
 
-  /// アクティブ workspace の選んでいるタブ。ボード・空なら nil（ボードには場所も面も無いので、0 タブと同じ扱い）。
+  /// アクティブ workspace の選んでいるタブ。空なら nil。
   var activeTab: WorkspaceTab? { current.selectedTab }
 
   /// chrome 更新を要求する。`window.title`（Mission Control 用・O(1)）は即時反映し、重い StatusRow
@@ -324,15 +268,12 @@ final class WindowController: NSObject, NSWindowDelegate {
         workspace: current.name,
         strip: tabStrip(of: current),
         selection: chromeSelection(of: current),
-        boardLabel: store.hasBoard(current) ? current.name : nil,
         location: chromeLocation,
         rollup: AgentRollup.ordered(AgentRollup.grandTotal(of: workspaces))))
     refreshAttentionSnapshot()  // Attention 一覧も同じ coalesce 契機で追従（WindowController+Attention）
     refreshClosedAgentsPalette()  // ⇧⌘T の一覧も同じ契機で追従（WindowController+ClosedAgents）
     refreshTabAddMenuClosedAgents()  // タブ追加メニューの「会話を再開」有効状態も同じ契機で追従
     refreshWorkspacePaletteLiveStates()  // 表示中の workspace パレットの行チップも同じ契機で追従
-    refreshWorktreeAgents()  // タスク画面の agent の札も同じ契機で追従
-    refreshAgentSessionTabs()  // タスク画面の会話の行と解けた待ちの ⌘↵ も同じ契機で追従
   }
 
   /// OSC 7 の cwd 報告を受けた。根が変わっていれば連を付け替え（`moveToGroup`）、隣接不変条件が破れていれば
@@ -382,15 +323,5 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   func windowDidResignMain(_ notification: Notification) {
     model.windowIsMain = window.isMainWindow
-  }
-}
-
-extension AutomationWorkspaces {
-  /// 今の workspace の値。
-  init(_ session: SessionStore) {
-    self.init(
-      all: session.workspaces.map {
-        AutomationWorkspace(id: $0.id, name: $0.name, root: $0.rootPath)
-      }, home: session.homeIndex.map { session.workspaces[$0].id })
   }
 }

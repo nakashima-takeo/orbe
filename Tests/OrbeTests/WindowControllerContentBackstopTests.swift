@@ -31,7 +31,7 @@ final class WindowControllerContentBackstopTests: OrbeTestCase {
     XCTAssertFalse(wc.model.contentIsEmpty, "タブありへ戻ると backstop が下がる")
   }
 
-  /// ボードの無い workspace で最後のタブを閉じると backstop が立ち、閉じたタブの画面は content に残らない。
+  /// 最後のタブを閉じると backstop が立ち、閉じたタブの画面は content に残らない。
   func testClosingTheLastTabRaisesTheBackstop() throws {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,

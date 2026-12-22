@@ -225,10 +225,10 @@ final class WindowControllerControlTests: OrbeTestCase {
     XCTAssertTrue(wc.workspaces.contains { $0 === home })
     XCTAssertEqual(home.rootPath, root)
 
-    guard case .success = wc.controlRenameWorkspace(workspaceId: home.id, name: "secretary") else {
+    guard case .success = wc.controlRenameWorkspace(workspaceId: home.id, name: "notes") else {
       return XCTFail("Home の改名は通る")
     }
-    XCTAssertEqual(home.name, "secretary")
+    XCTAssertEqual(home.name, "notes")
   }
 
   /// remove_workspace は未知 id を -32004 で弾く（workspace not found）。

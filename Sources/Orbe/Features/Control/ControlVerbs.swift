@@ -11,7 +11,7 @@ struct ControlVerb {
   enum Reply {
     /// ウィンドウ（target）を要する。main で実行し、無ければ -32000 no window。
     case window(WindowHandler)
-    /// 接続ごとに自分で応える（待つ・ファイルを読む・接続の向こうの報告者を使う・作業場の用意を待ち合わせる）。
+    /// 接続ごとに自分で応える（待つ・ファイルを読む）。
     case connection(ConnectionHandler)
     /// 応答を書かない（シェルの補完の打鍵ごとの通知）。断るべき要求は何もしない。
     case silent(SilentHandler)
@@ -83,60 +83,12 @@ extension ControlServer {
       [
         "tabId": .int, "agent": .string, "state": .string, "sessionId": .string,
         "message": .string, "messageSource": .string, "reason": .string,
-      ], .connection(reportAgent)),
+      ], .window(reportAgent)),
     "completion_update": ControlVerb(
       ["tabId": .int, "buffer": .string, "cursor": .int], .silent(completionUpdate)),
     "completion_end": ControlVerb(["tabId": .int], .silent(completionEnd)),
     "completion_accept": ControlVerb(
       ["tabId": .int, "advance": .bool], .connection(completionAccept)),
-    "list_tasks": ControlVerb(["workspaceId": .workspaceId], .window(listTasks)),
-    "add_task": ControlVerb(
-      [
-        "title": .string, "status": .string, "priority": .string, "due": .clearable(.string),
-        "waitingReason": .clearable(.string), "description": .string, "links": .objects,
-        "workspaceId": .clearable(.workspaceId), "worktree": .string,
-      ], .window(addTask)),
-    "update_task": ControlVerb(
-      [
-        "taskId": .int, "title": .string, "status": .string, "priority": .string,
-        "due": .clearable(.string), "waitingReason": .clearable(.string), "description": .string,
-        "links": .objects, "workspaceId": .clearable(.workspaceId),
-        "worktree": .clearable(.string),
-      ], .window(updateTask)),
-    "set_wait_condition": ControlVerb(
-      ["taskId": .int, "condition": .clearable(.object)], .window(setWaitCondition)),
-    "delete_task": ControlVerb(["taskId": .int], .window(deleteTask)),
-    "start_task": ControlVerb(
-      [
-        "taskId": .int, "branch": .string, "repo": .string, "agent": .string, "prompt": .string,
-      ], .connection(startTask)),
-    "list_automations": ControlVerb(.window(listAutomations)),
-    "set_automation": ControlVerb(
-      ["automationId": .int, "version": .int, "definition": .object], .window(setAutomation)),
-    "list_automation_runs": ControlVerb(
-      ["automationId": .int, "nodeKey": .string, "before": .int, "limit": .int],
-      .window(listAutomationRuns)),
-    "run_automation": ControlVerb(
-      ["automationId": .int, "nodeKey": .string], .window(runAutomation)),
-    "pause_automation": ControlVerb(
-      ["automationId": .int, "nodeKey": .string, "paused": .bool], .window(pauseAutomation)),
-    "delete_automation": ControlVerb(["automationId": .int], .window(deleteAutomation)),
-    "list_automation_proposals": ControlVerb(
-      ["automationId": .int], .window(listAutomationProposals)),
-    "try_automation": ControlVerb(
-      [
-        "automationId": .int, "version": .int, "definition": .object, "from": .strings,
-        "to": .strings, "rows": .objects, "limit": .int,
-      ], .window(tryAutomation)),
-    "get_automation_trial": ControlVerb(
-      ["trialId": .int, "wait": .bool, "timeoutMs": .int], .connection(automationTrial)),
-    "run_tool": ControlVerb(
-      ["token": .string, "name": .string, "arguments": .object], .window(runTool)),
-    "list_board_widgets": ControlVerb(["workspaceId": .workspaceId], .window(listBoardWidgets)),
-    "add_board_widget": ControlVerb(
-      ["workspaceId": .workspaceId, "kind": .string], .window(addBoardWidget)),
-    "remove_board_widget": ControlVerb(
-      ["workspaceId": .workspaceId, "kind": .string], .window(removeBoardWidget)),
     "harness_status": ControlVerb(
       ["workspaceId": .workspaceId, "dir": .string], .window(harnessStatus)),
     "harness_plugin_list": ControlVerb(

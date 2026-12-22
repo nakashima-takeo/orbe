@@ -7,7 +7,7 @@ import XCTest
 /// `report_agent` の Attention 保持（stateChangedAt / 一過性イベント）の契約を固定する。
 /// stateChangedAt は **state の値が実際に変わったときだけ** 動き、waiting/done への実変化だけが
 /// transient を立てる。ここで測るのは打刻・clear での消去・done のフォーカス消費での保持・
-/// ②を立てるかどうかの判断・一覧への投影。文言がどの報告で確定するかは分割した拡張ファイル
+/// ②を立てるかどうかの判断・一覧への投影・②と一覧の行のクリックの行き先。文言がどの報告で確定するかは分割した拡張ファイル
 /// +Message が、再投影が配達されるか（②の取り下げ・split での追随）と②の滞留の尺は
 /// +Reprojection が測る。
 ///
@@ -148,9 +148,9 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "q")))
     let transient = try XCTUnwrap(wc.attentionStore.transient)
-    XCTAssertEqual(transient.row?.tabId, tab.id)
-    XCTAssertEqual(transient.row?.state, "waiting")
-    XCTAssertEqual(transient.row?.message, "q")
+    XCTAssertEqual(transient.row.tabId, tab.id)
+    XCTAssertEqual(transient.row.state, "waiting")
+    XCTAssertEqual(transient.row.message, "q")
 
     wc.attentionStore.transient = nil
     wc.controlReportAgent(
@@ -164,7 +164,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.state, "done")
+    XCTAssertEqual(wc.attentionStore.transient?.row.state, "done")
 
     wc.attentionStore.transient = nil
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
@@ -214,7 +214,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "q")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id)
+    XCTAssertEqual(wc.attentionStore.transient?.row.tabId, tabs[1].id)
   }
 
   /// 抑制は「立てない」だけ。別の場所で起きた変化の既存ピルには触らない。
@@ -228,14 +228,14 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "bg")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id)
+    XCTAssertEqual(wc.attentionStore.transient?.row.tabId, tabs[1].id)
 
     wc.controlReportAgent(
       tab: tabs[0],
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "fg")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id, "抑制は既存のピルを消さない")
+    XCTAssertEqual(wc.attentionStore.transient?.row.tabId, tabs[1].id, "抑制は既存のピルを消さない")
   }
 
   /// done のフォーカス消費（done→idle）は stateChangedAt / message を触らない。
@@ -252,5 +252,28 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertEqual(tab.agentState, "idle")
     XCTAssertEqual(tab.terminalBody!.agentReport?.stateChangedAt, at)
     XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, "d")
+  }
+
+  /// 知らせのピルのクリックと、ドロップダウンの行のクリックは、差し替えてはならない画面（言語選択・オンボーディング・更新内容）が
+  /// 出ている間はタブへ移らない。画面が閉じていれば移る。
+  ///
+  /// 壊れると何が起きるか: 焦点だけが裏の端末へ移り、画面に向けた esc・↵ が agent に届く。
+  func testClickingANoticeKeepsTheModalScreenAndTheShownWorkspace() throws {
+    let (wc, tabs) = try makeControllerAndTwoActivatedWorkspaces()
+    let shown = wc.current.id
+    let row = AttentionRow(
+      tabId: tabs[0].id, workspaceName: "origin", tabTitle: "tab", state: "waiting", message: nil,
+      stateChangedAt: Date())
+
+    for modal in [AppShellModel.Overlay.languageSelect, .onboarding, .updateChanges] {
+      wc.model.overlay = modal
+      wc.focusAttentionRow(row)
+      XCTAssertEqual(wc.presentedOverlay, modal)
+      XCTAssertEqual(wc.current.id, shown, "\(modal): 別の workspace のタブへ移らない")
+    }
+
+    wc.model.overlay = .none
+    wc.focusAttentionRow(row)
+    XCTAssertTrue(wc.activeTab === tabs[0], "画面が閉じていれば、そのタブへ移る")
   }
 }

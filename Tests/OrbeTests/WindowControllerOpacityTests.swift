@@ -114,7 +114,7 @@ final class WindowControllerOpacityTests: OrbeTestCase {
   }
 
   /// 上書きを持つ WS から新規 WS を作ると、実効設定は global へ戻り生成 conf も global で再生成される。WS の切替でも、別の WS の
-  /// タブへ移る操作（`focus_tab`。`open_file`・`open_diff`・自動化の知らせも同じ命令を通る）でも、移り先の実効設定で再生成される。
+  /// タブへ移る操作（`focus_tab`。`open_file`・`open_diff` も同じ命令を通る）でも、移り先の実効設定で再生成される。
   func testEnteringAWorkspaceRegeneratesConfigForIt() throws {
     saveGlobal { $0[SettingKeys.fontSize] = 12 }  // global
     let wc = WindowController()

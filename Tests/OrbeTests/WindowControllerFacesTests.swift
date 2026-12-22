@@ -95,8 +95,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertEqual(tab.surface!.bounds.size, content, "閉じても変わらない")
   }
 
-  /// タブが 0 枚の workspace で ⌘E を押すと、root の連（root と同じ worktree のタブの並び）が無いので、root で新しいタブが
-  /// 開き、選ばれてエディターで表示される。
+  /// タブが 0 枚の workspace で ⌘E を押すと、root で新しいタブが開き、選ばれてエディターで表示される。
   /// 表示するタブが替わるときはアニメーションを付けない決まりなので、新しいタブの端末を一度も表示せずにエディターが即時に
   /// 表示され、フォーカスはエディターへ移る。
   func testCommandEInAWorkspaceWithoutTabsOpensANewTabAtTheRootInTheEditor() throws {
@@ -167,7 +166,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertTrue(wc.window.firstResponder === b.surface)
   }
 
-  /// `focus_tab`（Attention・メニューバー・タスク画面も通る）は、エディターを閉じてそのタブの端末へ焦点を移す。
+  /// `focus_tab`（Attention・メニューバーも通る）は、エディターを閉じてそのタブの端末へ焦点を移す。
   func testControlFocusTabLandsOnTheTerminal() throws {
     let wc = WindowController()
     let first = try XCTUnwrap(wc.activeTab)
@@ -273,10 +272,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
     wc.handleWindowCommand(.closeTab)
     nextTurn()
 
-    XCTAssertTrue(
-      wc.current.tabs.isEmpty,
-      "アクティブタブが閉じる。WindowControllerBoardTests.testTabKeysStopAtTheFocusedBoard の「⌘W でタブは閉じない」の対で、"
-        + "これが待たずに成り立たなくなったら、そのテストが確かめる時点も成り立たない")
+    XCTAssertTrue(wc.current.tabs.isEmpty, "アクティブタブが閉じる")
     let events = try SessionLogReader.read(XCTUnwrap(AgentSessionLog.fileURL)).events
     XCTAssertEqual(events.last?.closeOrigin, .gesture, "⌘W は人のジェスチャとして記録される")
   }

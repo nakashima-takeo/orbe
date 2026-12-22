@@ -6,8 +6,6 @@ enum WorktreeBranchSubject: Equatable {
   case issue(GitHubItemID)
   /// PR の head のブランチ。head が nil なら head のリポジトリが消えている。
   case pullRequest(number: Int, head: GitHubBranchRef?)
-  /// 名指しのブランチ。リポジトリが nil なら origin のリポジトリのブランチ。
-  case named(String, in: GitHubRepoName?)
 }
 
 extension WorktreeBranchSubject {
@@ -54,21 +52,11 @@ enum WorktreeBranchPlan: Equatable {
   case open(WorktreeDestination)
   /// 名前のブランチをベースから新しく作る。
   case create(name: String)
-
-  /// 用意（`prepareDirectory`）に渡す行き先。作るときのベースは呼び手が決定の時点で渡す。決まらない・扱えないなら nil。
-  func destination(base: WorktreeBase) -> WorktreeDestination? {
-    switch self {
-    case .pending, .unavailable: nil
-    case .open(let destination): destination
-    case .create(let name): .newBranch(name: name, base: base)
-    }
-  }
 }
 
-/// 事実の層の今の値から、行き先の決め方の材料を組み、Issue・PR・名指しのブランチの用意の仕方をそこへ委ねる。
-/// リポジトリの中で呼ぶ前提（git の外かは `isOutsideRepository` で呼び手が先に知る）。
 extension WorktreeRepoFacts {
-  /// 今の事実の、決め方の材料（値のコピー）。
+  /// 今の事実の、行き先の決め方の材料（値のコピー）。リポジトリの中で読む前提（git の外かは
+  /// `isOutsideRepository` で呼び手が先に知る）。
   var branchPlanner: WorktreeBranchPlanner {
     WorktreeBranchPlanner(
       worktrees: worktrees, localBranches: localBranches, remoteBranches: remoteBranches,
@@ -76,20 +64,5 @@ extension WorktreeRepoFacts {
       pushDefaultRemote: pushDefaultRemote, gitHubState: probedGitHubState,
       repositoryNames: cachedRepositoryNames, worktreeTemplate: worktreeTemplate,
       repoPath: worktreeBase)
-  }
-
-  /// 今の事実での、対象の用意の仕方。
-  func plan(for subject: WorktreeBranchSubject) -> WorktreeBranchPlan {
-    branchPlanner.plan(for: subject)
-  }
-
-  /// 今の事実での、対象のブランチ。
-  func branchTarget(_ subject: WorktreeBranchSubject) -> WorktreeBranchTarget {
-    branchPlanner.branchTarget(subject)
-  }
-
-  /// `repo` を指す remote が手元にあるか。まだ分からなければ nil。
-  func hasRemote(for repo: GitHubRepoName) -> Bool? {
-    branchPlanner.hasRemote(for: repo)
   }
 }

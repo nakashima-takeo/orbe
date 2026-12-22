@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// タスクに登録していない Issue・PR から、手元のブランチと用意の仕方を決めること（`WorktreeRepoFacts.plan(for:)`）。
+/// Issue・PR から、手元のブランチと用意の仕方を決めること（`WorktreeBranchPlanner.plan(for:)`）。
 /// Issue は `issue/<N>`、PR は head のブランチで、手元の remote と同名のローカルブランチの同一性を確かめてから決め、
 /// 扱えない対象は理由つきで答えて worktree を作らない。
 ///
@@ -25,16 +25,15 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertTrue(
       waitUntil(20) {
         provider.facts.hasLandedGit && provider.facts.remoteFetchLanded
-          && provider.facts.plan(for: subject) != .pending
+          && provider.facts.branchPlanner.plan(for: subject) != .pending
       }, "前提: 用意の仕方が決まる")
-    return (provider.facts.plan(for: subject), provider.facts)
+    return (provider.facts.branchPlanner.plan(for: subject), provider.facts)
   }
 
-  /// 決まった用意の仕方で worktree を用意し、できた worktree のパスを返す。
-  private func prepare(_ plan: WorktreeBranchPlan, base: WorktreeBase, in facts: WorktreeRepoFacts)
-    throws -> String
+  /// worktree を用意し、できた worktree のパスを返す。
+  private func prepare(_ destination: WorktreeDestination, in facts: WorktreeRepoFacts) throws
+    -> String
   {
-    let destination = try XCTUnwrap(plan.destination(base: base), "用意できる行き先になる")
     var outcome: WorktreeRepoFacts.PrepareOutcome?
     facts.prepareDirectory(for: destination) { outcome = $0 }
     XCTAssertTrue(waitUntil(30) { outcome != nil }, "用意が返る")
@@ -67,7 +66,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let (plan, facts) = try settledPlan(try issue("me/r", 221))
 
     XCTAssertEqual(plan, .open(.localBranch(name: "issue/221")))
-    let path = try prepare(plan, base: .defaultBranch, in: facts)
+    let path = try prepare(.localBranch(name: "issue/221"), in: facts)
     XCTAssertEqual(branch(at: path), "issue/221")
   }
 
@@ -81,7 +80,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let (plan, facts) = try settledPlan(try issue("me/r", 221))
 
     XCTAssertEqual(plan, .create(name: "issue/221"))
-    let path = try prepare(plan, base: .ref("base"), in: facts)
+    let path = try prepare(.newBranch(name: "issue/221", base: .ref("base")), in: facts)
     XCTAssertEqual(branch(at: path), "issue/221")
     XCTAssertEqual(
       run(["rev-parse", "HEAD"], in: path).stdoutText,
@@ -94,7 +93,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let (plan, _) = try settledPlan(try issue("x/y", 5))
 
     XCTAssertEqual(plan, .unavailable(.noRemote(GitHubRepoName(nameWithOwner: "x/y"))))
-    XCTAssertNil(plan.destination(base: .defaultBranch), "worktree を作らない")
   }
 
   /// fork の構成（origin が自分の fork、upstream が本体）では、本体の Issue のブランチを、自分が push する origin →
@@ -118,18 +116,16 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       "push 先にもあれば、push 先のほうを開く")
   }
 
-  /// `remote.pushDefault` が origin 以外を指すなら、その remote が push 先。Issue のブランチも、`start_task` に
-  /// 名前で渡したブランチ（タスクに Issue・PR が紐付いていないとき）も、その remote から開く。
+  /// `remote.pushDefault` が origin 以外を指すなら、その remote が push 先で、Issue のブランチをそこから開く。
   func testTheWorkBranchIsOpenedFromTheRemoteOfPushDefault() throws {
     addRemote("origin", "org/r")
     addRemote("fork", "me/r")
     XCTAssertTrue(git(["config", "remote.pushDefault", "fork"]).isSuccess)
     fetched("fork/issue/12")
-    let opened = WorktreeBranchPlan.open(
-      .remoteBranch(name: "fork/issue/12", existingWorktree: nil))
 
-    XCTAssertEqual(try settledPlan(try issue("org/r", 12)).0, opened)
-    XCTAssertEqual(try settledPlan(.named("issue/12", in: nil)).0, opened)
+    XCTAssertEqual(
+      try settledPlan(try issue("org/r", 12)).0,
+      .open(.remoteBranch(name: "fork/issue/12", existingWorktree: nil)))
   }
 
   /// push 先でも Issue のリポジトリでもない remote（同僚の fork）にだけあるブランチは、Issue のブランチとして開かない。
@@ -156,7 +152,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       .pullRequest(number: 230, head: GitHubBranchRef(repo: mine, branch: "docs/readme-en")))
 
     XCTAssertEqual(plan, .open(.localBranch(name: "docs/readme-en")))
-    let path = try prepare(plan, base: .defaultBranch, in: facts)
+    let path = try prepare(.localBranch(name: "docs/readme-en"), in: facts)
     XCTAssertEqual(branch(at: path), "docs/readme-en")
   }
 
@@ -171,7 +167,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let (plan, _) = try settledPlan(.pullRequest(number: 9, head: head))
 
     XCTAssertEqual(plan, .unavailable(.localBranchUnverified("main")))
-    XCTAssertNil(plan.destination(base: .defaultBranch), "worktree を作らない")
   }
 
   /// 手元の remote に無いリポジトリの PR は、head と同じ名前のローカルブランチがあっても、扱えない理由を remote が
@@ -186,7 +181,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       .pullRequest(number: 9, head: GitHubBranchRef(repo: fork, branch: "fix")))
 
     XCTAssertEqual(plan, .unavailable(.noRemote(fork)))
-    XCTAssertNil(plan.destination(base: .defaultBranch), "worktree を作らない")
   }
 
   func testAPullRequestWhoseHeadRepositoryIsGoneIsUnavailable() throws {

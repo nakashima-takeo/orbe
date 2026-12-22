@@ -1,6 +1,6 @@
 import Foundation
 
-/// open な Issue・PR の一覧の置き場（タスク画面と共有する `GitHubOpenLists`）の購読と、一覧の元
+/// open な Issue・PR の一覧の置き場（`GitHubOpenLists`）の購読と、一覧の元
 /// （`WorktreePaletteSource`）の GitHub の部分（`WorktreePaletteGitHub`）の組み立て。置き場の一覧・自分の login が
 /// 変わるたびに、データ供給の `rebuild()` を呼ぶ。
 extension WorktreePaletteDataProvider {

@@ -46,12 +46,11 @@ final class StatusRowViewTests: OrbeTestCase {
       "流し込まれた連はそのまま")
   }
 
-  /// 連内「＋」は、選んでいるタブを含む連に置く（1 枚の連も同じ）。ボード・タブ 0 枚・範囲外の選択では置かない。
+  /// 連内「＋」は、選んでいるタブを含む連に置く（1 枚の連も同じ）。タブ 0 枚・範囲外の選択では置かない。
   func testPlusSegmentIsTheSegmentOfTheSelectedTab() {
     let strip = TabStrip(titles: ["a", "b", "c"], segments: [0..<2, 2..<3])
     XCTAssertEqual(strip.segmentIndex(of: .tab(1)), 0)
     XCTAssertEqual(strip.segmentIndex(of: .tab(2)), 1, "1 枚の連")
-    XCTAssertNil(strip.segmentIndex(of: .board))
     XCTAssertNil(strip.segmentIndex(of: .empty))
     XCTAssertNil(strip.segmentIndex(of: .tab(3)))
   }

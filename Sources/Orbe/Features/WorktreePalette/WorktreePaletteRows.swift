@@ -189,7 +189,7 @@ struct WorktreePaletteRow: View {
     }
   }
 
-  @ViewBuilder private func checks(_ checks: GitHubItemSummary.Checks?) -> some View {
+  @ViewBuilder private func checks(_ checks: GitHubCheckRollup?) -> some View {
     switch checks {
     case .failure?:
       WorktreePaletteTag(text: l10n.string(.worktreePaletteChecksFailure), tone: .danger)

@@ -36,7 +36,7 @@ final class PullRequestPaneTests: OrbeTestCase {
     var number = 9
     /// PR の中身の読みを失敗させるか・中身が答える PR の状態（答える時点の値で決まる）。
     var contentFails = false
-    var state = GitHubItemSummary.State.open
+    var state = GitHubPullRequestState.open
     /// ブランチの PR の問い合わせと PR の中身の読みを、`release` まで答えずに留めるか。
     var holdsLookups = false
     var holdsContents = false

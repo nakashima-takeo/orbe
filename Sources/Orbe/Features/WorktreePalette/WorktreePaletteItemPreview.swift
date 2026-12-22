@@ -48,16 +48,24 @@ struct WorktreePaletteItemPreview: View {
           .truncationMode(.middle)
         WorktreePaletteTag(
           text: "+\(pullRequest.additions) -\(pullRequest.deletions)", tone: .plain)
-        if let phase = GitHubItemText.phase(item.summary) {
-          if phase == .draft {
-            WorktreePaletteTag(text: GitHubItemText.phaseText(phase, l10n.language), tone: .plain)
-          } else {
-            meta(GitHubItemText.phaseText(phase, l10n.language))
-          }
-        }
+        reviewStage(pullRequest)
       } else {
         ForEach(item.labels, id: \.self) { WorktreePaletteTag(text: $0, tone: .plain) }
         meta(issueMeta)
+      }
+    }
+  }
+
+  /// 下書きか、レビュー状態。下書きならレビュー状態は出さない。
+  @ViewBuilder private func reviewStage(_ pullRequest: GitHubOpenItem.PullRequest) -> some View {
+    if pullRequest.isDraft {
+      WorktreePaletteTag(text: l10n.string(.worktreePalettePRDraft), tone: .plain)
+    } else {
+      switch pullRequest.review {
+      case .reviewRequired?: meta(l10n.string(.worktreePalettePRReviewRequired))
+      case .approved?: meta(l10n.string(.worktreePalettePRApproved))
+      case .changesRequested?: meta(l10n.string(.worktreePalettePRChangesRequested))
+      case nil: EmptyView()
       }
     }
   }

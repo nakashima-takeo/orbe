@@ -2,8 +2,7 @@ import AppKit
 
 /// window コマンドのディスパッチ（面の経路・window レベル経路の共通実体）。
 extension WindowController {
-  /// 各面（端末面・エディター面・ボード面）の経路と
-  /// window レベル経路（`ChromeHostingView.performKeyEquivalent`）が共有する実体。
+  /// 各面（端末面・エディター面）の経路と window レベル経路（`ChromeHostingView.performKeyEquivalent`）が共有する実体。
   func handleWindowCommand(_ command: WindowCommand) {
     switch command {
     case .closeTab: activeTab?.close(origin: .gesture)

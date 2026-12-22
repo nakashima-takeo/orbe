@@ -5,7 +5,7 @@ description: Orbe の新ビルドを、本物の Orbe を止めずに「隔離�
 
 # sandbox-run — 隔離した使い捨て Orbe で動作を確かめる
 
-Orbe の新ビルドを、本物の Orbe（常用の workspaces・control.sock・通知の許可などの OS 側の設定）に**一切触れず**、隔離した使い捨てインスタンスとして起動して動作を確かめる。claude 自身が検証対象の Orbe 内で動いていても、**本物を止めずに新ビルドを検証できる**のが要。起こす・叩く・片付けるの実体は `scripts/sandbox-run.sh` が持つ（state の隔離、親 Orbe が注入した環境の除去、別のアプリとしてのコピーと起動、control.sock の待機、煙探知、片付け）。
+Orbe の新ビルドを、本物の Orbe（常用の workspaces・control.sock・フォルダへのアクセスの許可などの OS 側の設定）に**一切触れず**、隔離した使い捨てインスタンスとして起動して動作を確かめる。claude 自身が検証対象の Orbe 内で動いていても、**本物を止めずに新ビルドを検証できる**のが要。起こす・叩く・片付けるの実体は `scripts/sandbox-run.sh` が持つ（state の隔離、親 Orbe が注入した環境の除去、別のアプリとしてのコピーと起動、control.sock の待機、煙探知、片付け）。
 
 二モードで使う（呼び出し目的で排他分岐）:
 - **承認モード（既定）**: 人間が触って承認する。ship の実機確認、手元の変更を試したい時。
@@ -33,7 +33,7 @@ flowchart TD
 ```
 
 1. **起こす対象を決める。** 既定は `./scripts/build-app.sh` でビルドした `./build/Orbe.app`（前提不足＝フル Xcode 未導入などでの失敗は出力メッセージ〔`docs/guides/build.md` 参照〕に従う）。呼び出し元が別のバンドルを渡したときはそれを使う（公証済み DMG 内の `Orbe.app` など）。
-2. **`./scripts/sandbox-run.sh start [<app>] [--seed <dir>]` を実行する。** state を前もって置きたいとき（`workspaces.json` の見本など）は `--seed` に置き場のディレクトリを渡すと、起こす前にその中身を隔離した state dir へコピーする。隔離起動から煙探知までを通し、`state_dir` / `sock` / `pid` / `build_id` / `expires_at`（自動的に消える時刻）/ `log` を出す。渡した `.app` には書き込まず、state dir の中に作ったコピーを起動する。煙探知は `.app` の起動経路と `AppDelegate` の配線を機械的に確かめる唯一の場所なので、承認モードでも飛ばさない。煙探知は、素のシェルタブを選択せずに起こして行い、終わったら閉じるので、`--seed` で置いた状態（前面の workspace・ボードやタブの選択）は復元されたまま見られる。失敗（control.sock が現れない・目印が出ない）したときは自分で片付けて非 0 で返るので、駆動も承認も始めず、失敗として呼び出し側へ返す。
+2. **`./scripts/sandbox-run.sh start [<app>] [--seed <dir>]` を実行する。** state を前もって置きたいとき（`workspaces.json` の見本など）は `--seed` に置き場のディレクトリを渡すと、起こす前にその中身を隔離した state dir へコピーする。隔離起動から煙探知までを通し、`state_dir` / `sock` / `pid` / `build_id` / `expires_at`（自動的に消える時刻）/ `log` を出す。渡した `.app` には書き込まず、state dir の中に作ったコピーを起動する。煙探知は `.app` の起動経路と `AppDelegate` の配線を機械的に確かめる唯一の場所なので、承認モードでも飛ばさない。煙探知は、素のシェルタブを選択せずに起こして行い、終わったら閉じるので、`--seed` で置いた状態（前面の workspace・タブの選択）は復元されたまま見られる。失敗（control.sock が現れない・目印が出ない）したときは自分で片付けて非 0 で返るので、駆動も承認も始めず、失敗として呼び出し側へ返す。
 3. モードで分岐:
    - **承認モード（既定）**: 今回の変更が**どこに現れ・何を触って見るか**と、画面 chrome の **build-id が手順2 の `build_id` か**を短く提示する（人間目視が必須の条件があればここで渡す）。`AskUserQuestion` で承認を問い、本文に `expires_at` を「この時刻に自動的に消える」と必ず入れる。返答がその時刻を過ぎていたら、手順2 から起動し直して問い直す。**この承認が後続（確定・マージ等）の許可**。NG・指摘があれば呼び出し側へ差し戻す。
    - **無人モード**: `./scripts/sandbox-run.sh rpc <state_dir> <method> '<params の JSON>' [<timeout 秒>]` で制御 API（`docs/spec/control/api.md`）を駆動して確かめる。`prompt_agent` / `wait_for_event` のように待つメソッドは、その `timeoutMs` より長い timeout 秒を渡す。

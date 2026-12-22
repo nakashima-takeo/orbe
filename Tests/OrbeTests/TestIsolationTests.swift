@@ -62,8 +62,7 @@ final class TestIsolationTests: OrbeTestCase {
       WorkspacePersistence.fileURLOverride, SettingsPersistence.fileURLOverride,
       AppStatePersistence.fileURLOverride, GuiConfig.fileURLOverride,
       AgentPluginInstaller.stablePluginDirOverride, BundledResources.root,
-      CustomSoundStore.directoryURLOverride, TaskPersistence.fileURLOverride,
-      AutomationPersistence.folderOverride,
+      CustomSoundStore.directoryURLOverride,
       HomeFolder.urlOverride, AgentSessionLog.fileURLOverride, Config.userFileURLOverride,
       GitRepo.trashDirectoryOverride,
     ] {

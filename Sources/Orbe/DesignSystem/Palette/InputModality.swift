@@ -3,7 +3,7 @@ import SwiftUI
 
 /// パレットの入力モダリティ。`.keyboard` 中はホバー追従を抑制し、スクロールで行がカーソル下へ来ても
 /// 選択を奪わない。実マウス移動（`MouseMovedDetector`）でのみ `.pointer` へ移る。
-/// パレット共通（汎用パレット・worktree パレット・タスク画面）。
+/// パレット共通（汎用パレット・worktree パレット）。
 enum InputModality { case keyboard, pointer }
 
 /// 選択と入力モダリティの束（ホバー追従ガードの本体・パレット共通）。選択の型は画面が決める
