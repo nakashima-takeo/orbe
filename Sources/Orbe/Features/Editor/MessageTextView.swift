@@ -41,6 +41,14 @@ final class MessageTextView: NSTextView {
   }
   /// 改行入力を許すか。false にすると単一行モード（自動折り返しのみ・⇧↵ や ⌃↵ で改行しない）。
   var allowsNewlines = true
+  /// 欄の幅で折り返すか。false にすると、長い 1 行をカーソルに合わせて横スクロールする。
+  var wrapsLines = true {
+    didSet {
+      guard wrapsLines != oldValue else { return }
+      isHorizontallyResizable = !wrapsLines
+      setFrameSize(frame.size)
+    }
+  }
   var onFocus: ((Bool) -> Void)?
   var onWindow: (() -> Void)?
   /// 修飾の無い ↵ を押した（何も入れない）。無ければ ↵ は改行。
@@ -132,10 +140,31 @@ final class MessageTextView: NSTextView {
 
   /// 表示の組みの幅の持ち主はテキスト面の枠だけ（高さの問いは別の組みで答える）。
   override func setFrameSize(_ newSize: NSSize) {
+    guard wrapsLines else {
+      if let textContainer, textContainer.size.width != Self.unwrappedWidth {
+        textContainer.size = NSSize(
+          width: Self.unwrappedWidth, height: CGFloat.greatestFiniteMagnitude)
+      }
+      super.setFrameSize(NSSize(width: unwrappedFrameWidth, height: newSize.height))
+      return
+    }
     super.setFrameSize(newSize)
     textContainer?.size = NSSize(
       width: max(0, newSize.width - metrics.leading - metrics.trailing),
       height: CGFloat.greatestFiniteMagnitude)
+  }
+
+  /// 折り返さない組みの幅（上限の無い値では TextKit の座標が溢れる）。
+  private static let unwrappedWidth: CGFloat = 10_000_000
+
+  /// 折り返さない欄の幅。中身と行末のカーソルが収まり、見えている枠より狭くしない。
+  private var unwrappedFrameWidth: CGFloat {
+    guard let layout = layoutManager, let container = textContainer else { return frame.width }
+    layout.ensureLayout(for: container)
+    let content =
+      metrics.leading + ceil(layout.usedRect(for: container).width) + metrics.trailing
+      + Theme.Space.hair
+    return max(content, enclosingScrollView?.contentView.bounds.width ?? 0)
   }
 
   /// 幅 `width` で中身が収まる高さ（`maxLines` 行まで）。表示の組みには触れず、問われた幅だけで決まる。組むのは `maxLines`
