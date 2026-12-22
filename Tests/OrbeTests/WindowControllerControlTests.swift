@@ -16,6 +16,11 @@ import XCTest
 /// 休眠 workspace が list_workspaces / list_tabs にどう写るかは分割した拡張ファイル
 /// `+DormantProjection` が測る。ハーネス（`restore` / `tabbed` / `agentTab` / `row`）は本体が持つ。
 final class WindowControllerControlTests: OrbeTestCase {
+  override func setUp() {
+    super.setUp()
+    // 言語確定済み（returning user）として起動し、初回言語選択 overlay を出さない（overlay は焦点を渡さない）。
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
+  }
 
   // MARK: - fixtures / helpers
 

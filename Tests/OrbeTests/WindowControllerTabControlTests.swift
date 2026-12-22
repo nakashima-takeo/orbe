@@ -11,6 +11,11 @@ import XCTest
 /// `controlListTabs(workspaceId:)` の戻りから読む。workspace の id も、外の口から見える値を確かめるため `controlListWorkspaces()` の
 /// 戻りから読む。
 final class WindowControllerTabControlTests: OrbeTestCase {
+  override func setUp() {
+    super.setUp()
+    // 言語確定済み（returning user）として起動し、初回言語選択 overlay を出さない（overlay は焦点を渡さない）。
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
+  }
 
   // MARK: - fixtures / helpers
 
