@@ -131,7 +131,7 @@ private struct HarnessSessionScrollContentView: View {
     }
     if wasUser, newPhase == .idle {
       bottomReach.latest = atBottom
-      data.onBottomPinChange(atBottom)
+      if bottomReach.userScrollEndDeterminesPin { data.onBottomPinChange(atBottom) }
       data.onNearBottomChange(atBottom)
     }
   }

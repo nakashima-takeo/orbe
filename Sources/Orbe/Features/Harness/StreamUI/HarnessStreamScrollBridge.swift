@@ -150,6 +150,9 @@ final class BottomReachLatch {
   var settleGeneration: UInt64 = 0
   var layoutSettleGeneration: UInt64 = 0
   private(set) var isDisposed = false
+  /// 手動スクロールの終わりの実測で下端ピンを決めてよいか。ピンを外すジャンプに割り込まれた手動スクロールは、
+  /// 下端で終わってもピンを戻さない。
+  private(set) var userScrollEndDeterminesPin = true
 
   private weak var scrollView: NSScrollView?
   private var keyboardSettleGeneration: UInt64 = 0
@@ -187,6 +190,14 @@ final class BottomReachLatch {
 
   func beginIntent(_ intent: ScrollIntent) {
     cancelKeyboardSettleWait()
+    switch intent {
+    case .jumpToTop, .jumpToTarget:
+      userScrollEndDeterminesPin = false
+    case .userScrollStart, .keyboardPage, .jumpToBottom:
+      userScrollEndDeterminesPin = true
+    case .autoFollowBottom, .layoutSettle:
+      break
+    }
     switch intent {
     case .userScrollStart, .keyboardPage, .jumpToTop, .jumpToTarget, .jumpToBottom(animated: true):
       cancelFollowWait()
