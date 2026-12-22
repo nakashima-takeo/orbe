@@ -77,7 +77,6 @@ struct ControlParams {
   func int(_ key: String) throws(ControlError) -> Int { try required(key, optionalInt(key)) }
   func optionalInt(_ key: String) throws(ControlError) -> Int? { try read(key, .int, Self.asInt) }
 
-  func bool(_ key: String) throws(ControlError) -> Bool { try required(key, optionalBool(key)) }
   func optionalBool(_ key: String) throws(ControlError) -> Bool? {
     try read(key, .bool, Self.asBool)
   }

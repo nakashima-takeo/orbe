@@ -80,7 +80,7 @@ final class GitHubOpenListsTests: OrbeTestCase {
 
     lists.open(root: "/root")
 
-    XCTAssertEqual(lists.repository(for: "/root"), repo)
+    XCTAssertEqual(lists.roots["/root"]?.repo, repo)
     XCTAssertEqual(fetches.started(.issue, repo).count, 1)
     XCTAssertEqual(fetches.started(.pr, repo).count, 1)
     XCTAssertEqual(issueList(lists, repo)?.items, issues(2, 1), "ページが届く前は前回の一覧")
@@ -201,7 +201,7 @@ final class GitHubOpenListsTests: OrbeTestCase {
     lists.open(root: "/root")
 
     XCTAssertEqual(lists.roots["/root"]?.resolution, .unavailable(.ghUnauthed))
-    XCTAssertEqual(lists.repository(for: "/root"), repo, "先描きに使う前回のリポジトリ")
+    XCTAssertEqual(lists.roots["/root"]?.repo, repo, "先描きに使う前回のリポジトリ")
   }
 
   /// gh の既定が前回と違うリポジトリになれば、新しい名前の一覧に切り替える。
@@ -213,7 +213,7 @@ final class GitHubOpenListsTests: OrbeTestCase {
     fetches.roots["/root"] = other
     lists.open(root: "/root")
 
-    XCTAssertEqual(lists.repository(for: "/root"), other)
+    XCTAssertEqual(lists.roots["/root"]?.repo, other)
     XCTAssertEqual(fetches.started(.issue, other).count, 1)
   }
 

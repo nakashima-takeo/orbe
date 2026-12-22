@@ -30,12 +30,6 @@ struct GitHubBranchPullRequests: Equatable {
     case unavailable(GitHubBranchPullRequestsUnavailable)
     /// GitHub のブランチ `ref` と決まった。PR は head が `ref` と等しいもの（作成日時の新しい順）か、問い合わせの失敗。
     case gitHub(GitHubBranchRef, pullRequests: Result<[GitHubBranchPR], GitHubFailure>)
-
-    /// PR の一覧（引けない・問い合わせが失敗したなら nil）。
-    var pullRequests: [GitHubBranchPR]? {
-      guard case .gitHub(_, .success(let pullRequests)) = self else { return nil }
-      return pullRequests
-    }
   }
 
   /// remote の台帳。gh が使えなければ nil（正式名を問い合わせない）。

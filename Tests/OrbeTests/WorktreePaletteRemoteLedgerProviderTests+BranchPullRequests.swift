@@ -141,7 +141,10 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     let found = try lookup(["feat"])
 
     XCTAssertEqual(Set(calls("P")), ["me/r feat", "up/r feat"])
-    XCTAssertEqual(found.branches["feat"]?.pullRequests?.map(\.number), [5, 9, 3])
+    guard case .gitHub(_, .success(let pullRequests))? = found.branches["feat"] else {
+      return XCTFail("PR の一覧が返る: \(String(describing: found.branches["feat"]))")
+    }
+    XCTAssertEqual(pullRequests.map(\.number), [5, 9, 3])
   }
 
   /// ブランチの PR を引く段は、worktree パレットの掃除が持つブランチの PR のキャッシュを書き換えない——掃除は gh の既定の

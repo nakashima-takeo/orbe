@@ -105,8 +105,6 @@ import Observation
     self.viewer = viewer
   }
 
-  func repository(for root: String) -> GitHubRepoName? { roots[root]?.repo }
-
   /// root のリポジトリを解決し直し、その一覧 2 本と自分へのレビュー依頼を取り直す。進行中の解決・取得には
   /// 合流する。
   func open(root: String) {
