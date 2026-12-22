@@ -38,7 +38,6 @@ struct BlockedHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
 /// `BackgroundProcess` を用いて `--ignore-scripts` 固定版 `npm install` を実行する本番ランナー。
 struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
   static let elapsedLimit: TimeInterval = 600
-  static let idleLimit: TimeInterval? = nil
   static let captureLimit = 65_536
   private static let stderrTailBytes = 4_096
   private static let stderrTailScalarLimit = 300
@@ -132,7 +131,6 @@ struct BackgroundProcessHarnessAdapterNPXRunner: HarnessAdapterNPXRunner {
       directory: payloadDirectory.path,
       stdin: nil,
       elapsedLimit: Self.elapsedLimit,
-      idleLimit: Self.idleLimit,
       stdout: .init(limit: Self.captureLimit, overflowStops: false),
       stderr: .init(limit: Self.captureLimit, overflowStops: false, retention: .tail)
     )

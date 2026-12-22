@@ -48,9 +48,6 @@ final class HarnessAdapterNPXRunnerTests: OrbeTestCase {
     )
     let runner = BackgroundProcessHarnessAdapterNPXRunner()
     XCTAssertEqual(BackgroundProcessHarnessAdapterNPXRunner.elapsedLimit, 600)
-    XCTAssertNil(
-      BackgroundProcessHarnessAdapterNPXRunner.idleLimit,
-      "非 TTY npm は無出力のため idle 打切りを置かない")
 
     try HarnessTestSupport.awaitResult {
       try await runner.installPackage(

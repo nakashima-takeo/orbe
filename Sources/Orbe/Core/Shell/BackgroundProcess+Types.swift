@@ -9,7 +9,6 @@ extension BackgroundProcess {
     var directory: String
     var stdin: Data?
     var elapsedLimit: TimeInterval
-    var idleLimit: TimeInterval?
     var stdout: Capture
     var stderr: Capture
   }
@@ -32,9 +31,8 @@ extension BackgroundProcess {
     var truncated = false
   }
 
-  enum Limit: Equatable, CaseIterable {
+  enum Limit: Equatable {
     case elapsed
-    case idle
     case output
   }
 

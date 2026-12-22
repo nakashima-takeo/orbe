@@ -1,6 +1,6 @@
 import Foundation
 
-/// 裏の 1 回。子を専用のプロセスグループで起こし、経過時間・無出力（任意）・出力量の上限で打ち切り、グループごと片付けてから返る。
+/// 裏の 1 回。子を専用のプロセスグループで起こし、経過時間・出力量の上限で打ち切り、グループごと片付けてから返る。
 ///
 /// 実行の寿命＝グループの寿命。リーダーの終了は回収せずに観測し（`waitid` の `WNOWAIT`）、グループへ SIGTERM を送って
 /// 背景に残った孫を片付けてから、最後にリーダーを回収する。回収してから `killpg` すると、空いた pgid が再利用されたときに
@@ -32,16 +32,12 @@ final class BackgroundProcess {
   private var stdoutEOF = false
   private var stderrEOF = false
 
-  private var startedAt: TimerClock.Instant
-  private var lastActivity: TimerClock.Instant
   private var cancelLimit: (@Sendable () -> Void)?
   private var sources: [DispatchSourceProtocol] = []
 
   init(_ spec: Spec, clock: TimerClock = .uptime) {
     self.spec = spec
     self.clock = clock
-    startedAt = clock.now()
-    lastActivity = startedAt
   }
 
   /// 実行して終わりまで待つ。呼び出し元スレッドを塞ぐので、裏のスレッドから呼ぶ。1 インスタンスにつき 1 回だけ。
@@ -140,8 +136,6 @@ final class BackgroundProcess {
 
     pid = child
     launched = true
-    startedAt = clock.now()
-    lastActivity = startedAt
     watchExit()
     read(out.read, isStdout: true)
     read(err.read, isStdout: false)
@@ -203,7 +197,6 @@ final class BackgroundProcess {
       while true {
         let count = Darwin.read(fd, &buffer, buffer.count)
         if count > 0 {
-          lastActivity = clock.now()
           receive(Data(buffer[0..<count]), isStdout: isStdout)
           continue
         }
@@ -264,23 +257,8 @@ final class BackgroundProcess {
   // MARK: - 上限と停止
 
   private func armLimit() {
-    cancelLimit = clock.schedule(nextLimitDeadline(), queue) { [unowned self] in checkLimits() }
-  }
-
-  private func nextLimitDeadline() -> TimerClock.Instant {
-    let elapsedDeadline = startedAt + spec.elapsedLimit
-    return spec.idleLimit.map { min(elapsedDeadline, lastActivity + $0) } ?? elapsedDeadline
-  }
-
-  /// 期限で目覚めたら測り直す。出力が来ていれば無出力の期限は延びている。
-  private func checkLimits() {
-    let now = clock.now()
-    if now >= startedAt + spec.elapsedLimit {
+    cancelLimit = clock.schedule(clock.now() + spec.elapsedLimit, queue) { [unowned self] in
       terminate(.limited(.elapsed))
-    } else if let idle = spec.idleLimit, now >= lastActivity + idle {
-      terminate(.limited(.idle))
-    } else {
-      armLimit()
     }
   }
 
