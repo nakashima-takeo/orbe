@@ -3,9 +3,20 @@ import OrbeEditorCore
 
 /// 縦の並びの中の位置・見えている範囲（→ `RowLayout`）。
 extension RowLayout {
-  /// 文書の行 `line` の中で、位置 `column`（行頭からの描く単位）を含む段（→ `WrappedLine.segment`）。
-  func segment(containing column: Int, line: Int, upstream: Bool = false) -> Int {
-    wrap(ofLine: line)?.segment(containing: column, upstream: upstream) ?? 0
+  /// 文書の行 `line` の、文書の列と描く位置の対応。
+  func map(ofLine line: Int) -> ShownMap { .identity }
+
+  /// 文書の行 `line` の列 `column` を描く段（→ `WrappedLine.segment`）。
+  func segment(ofColumn column: Int, line: Int, upstream: Bool = false) -> Int {
+    wrap(ofLine: line)?.segment(
+      at: map(ofLine: line).shown(ofColumn: column, upstream: upstream), upstream: upstream) ?? 0
+  }
+
+  /// 文書の行 `line` の段 `segment` に描く本文の字の、列の範囲——最初の字の列と、最後の字の次の列（最後の段なら nil）。
+  func columns(ofSegment segment: Int, line: Int) -> (head: Int, tail: Int?) {
+    let range = SegmentRange(segment, of: wrap(ofLine: line))
+    let map = map(ofLine: line)
+    return (map.column(at: range.start), range.end.map(map.column))
   }
 
   /// 文書の行 `line` の段の下端（表示の単位。行の下の差し込みは含めない）。

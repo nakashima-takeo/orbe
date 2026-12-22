@@ -37,7 +37,7 @@ extension SurfaceCharactersTests {
       insertions: [RowInsertion(line: 1, content: .lines([inserted[1]]))], sources: [source])
     surface.setPresentation(presentation, rows: rows)
     let wrap = try XCTUnwrap(surface.rows.wrap(ofLine: 1), "前提: 行 1 は折り返す")
-    let boundary = wrap.start(of: 1)
+    let boundary = wrap.start(of: 1).index
     let words = ["w3", "w7", "w150"].map { word in
       let range = (long as NSString).range(of: word)
       return range.location..<NSMaxRange(range)
@@ -50,9 +50,9 @@ extension SurfaceCharactersTests {
     let shot = try pixelShot(opened)
     let (config, left) = (surface.config, surface.surfaceLayout.text.minX)
     let wrapped = { (name: String, columns: Range<Int>) in
-      let segment = wrap.segment(containing: columns.lowerBound)
+      let segment = wrap.segment(at: ShownOffset(columns.lowerBound))
       let indent = segment > 0 ? CGFloat(wrap.indent) : 0
-      let column = columns.lowerBound - wrap.start(of: segment)
+      let column = columns.lowerBound - wrap.start(of: segment).index
       return Place(
         name: name, x: left + indent + CGFloat(column) * config.cell,
         top: surface.rows.y(ofSegment: segment, line: 1), length: columns.count)
@@ -66,7 +66,7 @@ extension SurfaceCharactersTests {
       Place(name: "差し込んだ行", x: left, top: surface.rows.top(ofBlock: 0), length: 3),
     ]
     XCTAssertEqual(
-      words.map { min(wrap.segment(containing: $0.lowerBound), 2) }, [0, 0, 2],
+      words.map { min(wrap.segment(at: ShownOffset($0.lowerBound)), 2) }, [0, 0, 2],
       "前提: 範囲は先頭の段に 2 つ、段の境に 1 つ、その後ろの段に 1 つ")
     for place in places { assertDrawn(place, in: shot, config, left: left) }
   }

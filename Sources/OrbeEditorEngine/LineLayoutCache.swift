@@ -11,17 +11,17 @@ struct LaidOutLine {
   var xs: [Float] = []
   /// 基線からの y（pt、上が正）。全部 0 の行（ほとんどの行）では空。
   var ys: [Float] = []
-  /// 元の行の UTF-16 の位置。
-  var offsets: [Int32] = []
+  /// 組んだ列（行か段）の中の位置。
+  var offsets: [ShownOffset] = []
   var width: CGFloat = 0
-  /// 組んだ段の長さ（UTF-16。打ち切って描かない単位を含み、改行と行末の `\r` を除く。折り返さない行では行の中身の長さ
-  /// ——`LineShaper.Source.length`）。
-  var length: Int
+  /// 組んだ段の終わり（打ち切って描かない単位を含み、改行と行末の `\r` を除く。折り返さない行では行の中身の終わり
+  /// ——`LineShaper.Source.end`）。
+  var end: ShownOffset
   /// 打ち切って描かない単位の数と、行末に出す印（打ち切っていなければ nil）。
   var omitted = 0
   var omittedMark: OmittedMark?
-  /// 行の中の位置と x の対応（キャレット・字の範囲の地・選択の地・強調の地・装備・横の「見えるところまで」が要る行だけ。
-  /// 要るまで作らない）。
+  /// 組んだ列の中の位置と x の対応（キャレット・字の範囲の地・選択の地・強調の地・装備・横の「見えるところまで」が要る行
+  /// だけ。要るまで作らない）。
   var carets: CaretMap?
   /// 行の装備の素。
   var decor: LineDecor
@@ -42,8 +42,8 @@ struct LaidOutLine {
     }
   }
 
-  init(_ shaped: ShapedLine, length: Int, fonts registry: FontRegistry, decor: LineDecor) {
-    self.length = length
+  init(_ shaped: ShapedLine, end: ShownOffset, fonts registry: FontRegistry, decor: LineDecor) {
+    self.end = end
     self.decor = decor
     let raised = shaped.runs.contains { $0.ys.contains { $0 != 0 } }
     for run in shaped.runs {
@@ -52,7 +52,7 @@ struct LaidOutLine {
       glyphs.append(contentsOf: run.glyphs)
       xs.append(contentsOf: run.xs.map(Float.init))
       if raised { ys.append(contentsOf: run.ys.map(Float.init)) }
-      offsets.append(contentsOf: run.offsets.map { Int32($0) })
+      offsets.append(contentsOf: run.offsets)
     }
     width = shaped.width
     omitted = shaped.omitted
@@ -328,7 +328,7 @@ final class LineLayoutCache {
     shapedInFrame += 1
     let shaped = shape()
     var line = LaidOutLine(
-      shaped, length: shown.units.count + shown.omitted, fonts: fonts, decor: .empty)
+      shaped, end: shown.end + shown.omitted, fonts: fonts, decor: .empty)
     if carets { line.carets = shaped.carets }
     if line.omitted > 0 {
       line.omittedMark = LaidOutLine.OmittedMark(

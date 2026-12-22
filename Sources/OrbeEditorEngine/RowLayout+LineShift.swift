@@ -177,7 +177,10 @@ extension RowLayout {
       let old = single ? wraps.wrap(ofLine: lines.lowerBound) : nil
       unwrapped.resumes.append(
         old.map {
-          LineWrap.Resume(old: $0, edited: group.start - before.lineStart(lines.lowerBound))
+          LineWrap.Resume(
+            old: $0,
+            edited: map(ofLine: lines.lowerBound)
+              .shown(ofColumn: group.start - before.lineStart(lines.lowerBound), upstream: true))
         }
       )
       let plain =

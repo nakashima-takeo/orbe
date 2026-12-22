@@ -99,7 +99,8 @@ extension MetalTextSurface {
     guard x >= 0, x < piece.stops.width, let glyph = piece.stops.glyph(atX: x) else {
       return nil
     }
-    return text.grapheme(containing: piece.lineStart + piece.base + piece.stops.offsets[glyph])
+    let shown = piece.stops.offsets[glyph].absolute(from: piece.range.start)
+    return text.grapheme(containing: piece.lineStart + piece.map.column(at: shown))
   }
 
   struct LinkHit: Equatable {

@@ -10,7 +10,7 @@ struct ShapedLine {
     let glyphs: [CGGlyph]
     let xs: [CGFloat]
     let ys: [CGFloat]
-    let offsets: [Int]
+    let offsets: [ShownOffset]
   }
 
   let runs: [Run]
@@ -48,6 +48,14 @@ enum LineShaper {
   struct Source: Hashable {
     var head: ContiguousArray<UInt16>
     var length: Int
+
+    /// 行の中身の終わり（打ち切って描かない部分を含む）。
+    var end: ShownOffset { ShownOffset(length) }
+
+    /// 列の添字の区間 `range` の位置。
+    func offsets(_ range: Range<Int>) -> Range<ShownOffset> {
+      ShownOffset(range.lowerBound)..<ShownOffset(range.upperBound)
+    }
   }
 
   /// 文書の行 `row` の中身と行頭のオフセット。
@@ -90,9 +98,13 @@ enum LineShaper {
     var omitted: Int
     var boxes: [Box]
 
+    /// 描く単位の列の終わり。
+    var end: ShownOffset { ShownOffset(units.count) }
+
     /// 描く単位の区間 `range` の段——区間の単位と、区間の中の箱（位置は区間の頭から）。打ち切った単位の数は、行の最後の段
     /// （`last`）だけが持つ。
-    func segment(_ range: Range<Int>, last: Bool) -> Displayed {
+    func segment(_ range: Range<ShownOffset>, last: Bool) -> Displayed {
+      let range = range.lowerBound.index..<range.upperBound.index
       guard range != 0..<units.count || !last else { return self }
       let first = boxes.firstBox(atOrAfter: range.lowerBound)
       let end = boxes.firstBox(atOrAfter: range.upperBound)
@@ -313,7 +325,8 @@ extension ShapedLine {
             runs.append(
               Run(
                 font: label.font, glyphs: label.glyphs, xs: label.xs.map { $0 + position.x },
-                ys: label.ys, offsets: Array(repeating: index, count: label.glyphs.count)))
+                ys: label.ys,
+                offsets: Array(repeating: ShownOffset(index), count: label.glyphs.count)))
           }
         }
         continue
@@ -321,12 +334,12 @@ extension ShapedLine {
       runs.append(
         Run(
           font: runFont, glyphs: glyphs, xs: positions.map(\.x), ys: positions.map(\.y),
-          offsets: indices))
+          offsets: indices.map(ShownOffset.init)))
     }
     let offsets = runs.lazy.flatMap(\.offsets)
     let ordered =
       offsets.count == CTLineGetStringRange(line).length
-      && zip(offsets, 0...).allSatisfy { $0 == $1 }
+      && zip(offsets, 0...).allSatisfy { $0.index == $1 }
     self.init(
       runs: runs, width: CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)), omitted: omitted,
       line: line, simple: ascii && ordered)
@@ -335,7 +348,7 @@ extension ShapedLine {
 
 extension ShapedLine {
   /// 字の元の位置と x の列（run をまたいで並べたもの。x は左から右へ増えていく）。
-  var stops: (offsets: [Int], xs: [CGFloat]) {
+  var stops: (offsets: [ShownOffset], xs: [CGFloat]) {
     (runs.flatMap(\.offsets), runs.flatMap(\.xs))
   }
 }

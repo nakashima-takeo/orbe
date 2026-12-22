@@ -37,7 +37,7 @@ final class SurfaceWrapTests: EngineTestCase {
       Double(wrap.segments) * Double(opened.surface.config.lineHeight),
       "次の行は段の数だけ下")
     let text = opened.document.text
-    let first = text.substring(NSRange(location: 0, length: wrap.start(of: 1)))
+    let first = text.substring(NSRange(location: 0, length: wrap.column(ofSegment: 1)))
     XCTAssertTrue(first.hasSuffix(" "), "空白の後ろで分ける: \(first)")
   }
 
@@ -46,13 +46,13 @@ final class SurfaceWrapTests: EngineTestCase {
     let opened = try opened()
     let wrap = try wrap(opened)
     try click(opened, row: 1, column: 0)
-    XCTAssertEqual(opened.surface.caretLocation, wrap.start(of: 1), "2 段目の頭")
+    XCTAssertEqual(opened.surface.caretLocation, wrap.column(ofSegment: 1), "2 段目の頭")
     try click(opened, row: 0, column: 200)
-    XCTAssertEqual(opened.surface.caretLocation, wrap.start(of: 1), "1 段目の終わり")
+    XCTAssertEqual(opened.surface.caretLocation, wrap.column(ofSegment: 1), "1 段目の終わり")
     XCTAssertTrue(opened.surface.editor.state.cursors.primary.upstream)
     type(opened, "Z")
     XCTAssertEqual(
-      text(opened.document).utf16.dropFirst(wrap.start(of: 1)).first, "Z".utf16.first,
+      text(opened.document).utf16.dropFirst(wrap.column(ofSegment: 1)).first, "Z".utf16.first,
       "段の終わりで打った字は、その位置に入る")
   }
 
@@ -75,15 +75,15 @@ final class SurfaceWrapTests: EngineTestCase {
     opened.surface.selectedRange = NSRange(location: 2, length: 0)
     let rows = opened.surface.rows
     try key(opened, String(UnicodeScalar(NSDownArrowFunctionKey)!), keyCode: 125)
-    XCTAssertEqual(rows.segment(containing: opened.surface.caretLocation, line: 0), 1, "↓ は 1 段")
+    XCTAssertEqual(rows.segment(ofColumn: opened.surface.caretLocation, line: 0), 1, "↓ は 1 段")
     try key(opened, String(UnicodeScalar(NSUpArrowFunctionKey)!), keyCode: 126)
     XCTAssertEqual(opened.surface.caretLocation, 2, "↑ で戻る")
     try key(opened, String(UnicodeScalar(NSRightArrowFunctionKey)!), [.command], keyCode: 124)
-    XCTAssertEqual(opened.surface.caretLocation, wrap.start(of: 1), "⌘→ は段の終わり")
+    XCTAssertEqual(opened.surface.caretLocation, wrap.column(ofSegment: 1), "⌘→ は段の終わり")
     XCTAssertTrue(opened.surface.editor.state.cursors.primary.upstream)
     try key(opened, String(UnicodeScalar(NSDownArrowFunctionKey)!), keyCode: 125)
     try key(opened, String(UnicodeScalar(NSLeftArrowFunctionKey)!), [.command], keyCode: 123)
-    XCTAssertEqual(opened.surface.caretLocation, wrap.start(of: 1), "⌘← は段の頭")
+    XCTAssertEqual(opened.surface.caretLocation, wrap.column(ofSegment: 1), "⌘← は段の頭")
     XCTAssertFalse(opened.surface.editor.state.cursors.primary.upstream)
   }
 
@@ -96,14 +96,14 @@ final class SurfaceWrapTests: EngineTestCase {
     surface.scroll(toFirstLine: 37)
     _ = surface.snapshot()
     let top = surface.viewport.top
-    let head = surface.rows.wrap(ofLine: top.line)?.start(of: top.offset) ?? 0
+    let head = surface.rows.wrap(ofLine: top.line)?.column(ofSegment: top.offset) ?? 0
     surface.placeStateDidChange(
       size: CGSize(width: 300, height: size.height), scale: 2, visible: false)
     _ = surface.snapshot()
     let now = surface.viewport.top
     XCTAssertEqual(now.line, top.line)
     XCTAssertEqual(
-      surface.rows.segment(containing: head, line: now.line), now.offset,
+      surface.rows.segment(ofColumn: head, line: now.line), now.offset,
       "読んでいた字の段が先頭に見える")
   }
 

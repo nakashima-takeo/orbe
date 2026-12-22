@@ -13,18 +13,19 @@ extension SurfaceWrapTests {
     let wrap = try wrap(opened)
     let editor = opened.surface.editor
     let lineEnd = NSMaxRange(opened.document.text.contentRange(ofRow: 0))
-    opened.surface.selectedRange = NSRange(location: wrap.start(of: 1) + 3, length: 0)
+    opened.surface.selectedRange = NSRange(location: wrap.column(ofSegment: 1) + 3, length: 0)
     editor.perform(.move(.home, extending: false))
-    XCTAssertEqual(opened.surface.caretLocation, wrap.start(of: 1), "段の頭")
+    XCTAssertEqual(opened.surface.caretLocation, wrap.column(ofSegment: 1), "段の頭")
     editor.perform(.move(.home, extending: false))
     XCTAssertEqual(opened.surface.caretLocation, 0, "文書の行の最初の空白でない字")
     editor.perform(.move(.end, extending: false))
-    XCTAssertEqual(opened.surface.caretLocation, wrap.start(of: 1), "段の終わり")
+    XCTAssertEqual(opened.surface.caretLocation, wrap.column(ofSegment: 1), "段の終わり")
     XCTAssertTrue(editor.state.cursors.primary.upstream)
     editor.perform(.move(.end, extending: true))
     XCTAssertEqual(
       opened.surface.selectedRange,
-      NSRange(location: wrap.start(of: 1), length: lineEnd - wrap.start(of: 1)), "⇧ つきも文書の行末へ")
+      NSRange(location: wrap.column(ofSegment: 1), length: lineEnd - wrap.column(ofSegment: 1)),
+      "⇧ つきも文書の行末へ")
   }
 
   /// ⌘⌫ と行末までの削除は、それぞれ ⌘⇧← / ⌘⇧→ と同じ範囲を消す——続きの段では段の頭まで、最後でない段では段の終わりまで。既に段の
@@ -32,7 +33,7 @@ extension SurfaceWrapTests {
   func testCommandDeletesStopAtTheSegmentEnds() throws {
     let original = sample as NSString
     let wrap = try wrap(try opened())
-    let (first, second) = (wrap.start(of: 1), wrap.start(of: 2))
+    let (first, second) = (wrap.column(ofSegment: 1), wrap.column(ofSegment: 2))
     let lineEnd = original.range(of: "\n").location
     struct Case {
       let cursor: Cursor
@@ -83,7 +84,7 @@ extension SurfaceWrapTests {
     editor.perform(.move(.down, extending: false))
     XCTAssertEqual(
       opened.surface.rows.segment(
-        containing: opened.surface.caretLocation, line: 0,
+        ofColumn: opened.surface.caretLocation, line: 0,
         upstream: editor.state.cursors.primary.upstream),
       1)
     opened.surface.selectedRange = NSRange(location: 2, length: 0)
@@ -92,7 +93,7 @@ extension SurfaceWrapTests {
     editor.perform(.move(.down, extending: false))
     XCTAssertEqual(
       opened.surface.rows.segment(
-        containing: opened.surface.caretLocation, line: 0,
+        ofColumn: opened.surface.caretLocation, line: 0,
         upstream: editor.state.cursors.primary.upstream),
       1, "段の終わりで終わる、後ろへ伸ばした選択からも 1 段下")
     opened.surface.selectedRange = NSRange(location: 2, length: 0)
@@ -101,7 +102,7 @@ extension SurfaceWrapTests {
     editor.perform(.move(.down, extending: false))
     XCTAssertEqual(
       opened.surface.rows.segment(
-        containing: opened.surface.caretLocation, line: 0,
+        ofColumn: opened.surface.caretLocation, line: 0,
         upstream: editor.state.cursors.primary.upstream),
       1, "Esc で畳んだキャレットからも 1 段下")
   }
@@ -114,7 +115,7 @@ extension SurfaceWrapTests {
     opened.surface.selectedRange = NSRange(location: 2, length: 0)
     editor.perform(.move(.end, extending: true))
     editor.perform(.move(.right, extending: false))
-    XCTAssertEqual(opened.surface.caretLocation, wrap.start(of: 1))
+    XCTAssertEqual(opened.surface.caretLocation, wrap.column(ofSegment: 1))
     XCTAssertTrue(editor.state.cursors.primary.upstream, "上の段の終わり")
   }
 
@@ -123,10 +124,10 @@ extension SurfaceWrapTests {
     let opened = try opened((0..<600).map { "w\($0)" }.joined(separator: " ") + "\n")
     let surface = opened.surface
     let editor = surface.editor
-    surface.selectedRange = NSRange(location: try wrap(opened).start(of: 2) + 1, length: 0)
+    surface.selectedRange = NSRange(location: try wrap(opened).column(ofSegment: 2) + 1, length: 0)
     func segment() -> Int {
       surface.rows.segment(
-        containing: surface.caretLocation, line: 0, upstream: editor.state.cursors.primary.upstream)
+        ofColumn: surface.caretLocation, line: 0, upstream: editor.state.cursors.primary.upstream)
     }
     let top = surface.viewport.top.offset
     editor.perform(.move(.pageDown, extending: false))
@@ -149,8 +150,8 @@ extension SurfaceWrapTests {
     let added = editor.state.cursors.all.map(\.position).filter { $0 != 2 }
     XCTAssertEqual(added.count, 1, "前提: 1 本足す")
     XCTAssertEqual(
-      opened.surface.rows.segment(containing: added[0], line: 0), 1, "同じ文書の行の 2 段目")
-    XCTAssertLessThan(added[0], wrap.start(of: 2))
+      opened.surface.rows.segment(ofColumn: added[0], line: 0), 1, "同じ文書の行の 2 段目")
+    XCTAssertLessThan(added[0], wrap.column(ofSegment: 2))
     let upstream = try self.opened()
     upstream.surface.selectedRange = NSRange(location: 2, length: 0)
     upstream.surface.editor.perform(.move(.end, extending: false))
@@ -160,7 +161,7 @@ extension SurfaceWrapTests {
     XCTAssertTrue(cursors.allSatisfy { $0.selection.length == 0 }, "段の終わり（付き）から足しても選択を作らない")
     XCTAssertEqual(
       cursors.map {
-        upstream.surface.rows.segment(containing: $0.position, line: 0, upstream: $0.upstream)
+        upstream.surface.rows.segment(ofColumn: $0.position, line: 0, upstream: $0.upstream)
       }
       .sorted(), [0, 1], "上の段の終わりと、次の段")
   }
@@ -182,12 +183,12 @@ extension SurfaceWrapTests {
     _ = view.menu(for: event)
     XCTAssertEqual(host.menus, 1, "前提: メニューを出した")
     let editor = opened.surface.editor
-    XCTAssertEqual(opened.surface.caretLocation, wrap.start(of: 1))
+    XCTAssertEqual(opened.surface.caretLocation, wrap.column(ofSegment: 1))
     XCTAssertTrue(editor.state.cursors.primary.upstream, "段の終わり")
     editor.perform(.move(.down, extending: false))
     XCTAssertEqual(
       opened.surface.rows.segment(
-        containing: opened.surface.caretLocation, line: 0,
+        ofColumn: opened.surface.caretLocation, line: 0,
         upstream: editor.state.cursors.primary.upstream),
       1, "1 段目から 1 段下")
   }

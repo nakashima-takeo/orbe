@@ -314,13 +314,13 @@ extension MetalTextSurface {
       var segment = row.segment
       let wrap = before.wrap(of: item)
       if let own = RowLayout.textSegment(row.segment, in: wrap) {
-        segment = rows.wrap(of: item)?.segment(containing: wrap?.start(of: own) ?? 0) ?? 0
+        segment = rows.wrap(of: item)?.segment(at: wrap?.start(of: own) ?? 0) ?? 0
       } else if let partner,
         let old = partner.before.segments(ofItem: before.itemIndex(of: item)),
         row.segment < old.count, let head = old.wrap?.start(of: row.segment),
         let new = partner.now.segments(ofItem: rows.itemIndex(of: item))
       {
-        segment = new.wrap?.segment(containing: head) ?? 0
+        segment = new.wrap?.segment(at: head) ?? 0
       }
       now = rows.unit(ofLineRow: LineRow(line: row.line, offset: row.offset, segment: segment))
     }

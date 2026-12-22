@@ -52,7 +52,7 @@ extension EditingSite {
     let stops = lineStops.stops(LineShaper.display(source), tabWidth: tabWidth)
     let x = point.x - origin.x
     guard x < stops.width, let glyph = stops.glyph(atX: x) else { return nil }
-    return text.grapheme(containing: start + stops.offsets[glyph])
+    return text.grapheme(containing: start + ShownMap.identity.column(at: stops.offsets[glyph]))
   }
 
   /// 文の見えている区画（本文は上端の余白の下、入力欄は入力欄の矩形——どちらも本文の区画に収める）。
@@ -78,13 +78,12 @@ extension EditingSite {
 
   /// 1 行の中の範囲を、範囲の先頭の段の終わりで切った範囲（折り返さない行は、そのまま）。
   func segmentRange(_ range: NSRange, row: Int, _ env: EditingEnvironment) -> NSRange {
-    guard let wrap = env.rows.wrap(ofLine: row) else { return range }
     let start = env.text.lineStart(row)
-    let segment = wrap.segment(containing: range.location - start)
-    guard segment + 1 < wrap.segments else { return range }
-    let end = start + wrap.start(of: segment + 1)
+    let segment = env.rows.segment(ofColumn: range.location - start, line: row)
+    guard let tail = env.rows.columns(ofSegment: segment, line: row).tail else { return range }
     return NSRange(
-      location: range.location, length: max(0, min(NSMaxRange(range), end) - range.location))
+      location: range.location,
+      length: max(0, min(NSMaxRange(range), start + tail) - range.location))
   }
 
   /// 1 行の 1 段の中の範囲の矩形（行の高さいっぱい）。段は範囲の始まりで決め、空の範囲が段の境なら付き `upstream` で
@@ -95,7 +94,7 @@ extension EditingSite {
   ) -> NSRect {
     let start = env.text.lineStart(row)
     let raised = upstream && range.length == 0
-    let segment = env.rows.segment(containing: range.location - start, line: row, upstream: raised)
+    let segment = env.rows.segment(ofColumn: range.location - start, line: row, upstream: raised)
     let onMarked = marked.flatMap { $0.row == row && $0.segment == segment ? $0 : nil }
     let x0 =
       onMarked?.x(of: range.location)
@@ -209,10 +208,10 @@ extension EditingSite {
     guard let field else {
       let raised = range == nil ? primary.upstream : upstream && shown.length == 0
       let first = rows.segment(
-        containing: location - text.lineStart(lines.lowerBound), line: lines.lowerBound,
+        ofColumn: location - text.lineStart(lines.lowerBound), line: lines.lowerBound,
         upstream: raised)
       let last = rows.segment(
-        containing: end - text.lineStart(lines.upperBound), line: lines.upperBound,
+        ofColumn: end - text.lineStart(lines.upperBound), line: lines.upperBound,
         upstream: raised || end > location)
       return
         (rows.unit(ofLine: lines.lowerBound) + Double(first))..<(rows.unit(

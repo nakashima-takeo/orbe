@@ -93,12 +93,11 @@ extension EditCommands {
     let text = env.text
     let row = text.row(containing: cursor.position)
     let start = text.lineStart(row)
-    if let wrap = env.rows.wrap(ofLine: row) {
-      let segment = wrap.segment(containing: cursor.position - start, upstream: cursor.upstream)
-      let head = start + wrap.start(of: segment)
-      if segment > 0, cursor.position != head {
-        return cursor.moved(to: head, extending: extending)
-      }
+    let segment = env.rows.segment(
+      ofColumn: cursor.position - start, line: row, upstream: cursor.upstream)
+    let head = start + env.rows.columns(ofSegment: segment, line: row).head
+    if segment > 0, cursor.position != head {
+      return cursor.moved(to: head, extending: extending)
     }
     let first = firstNonWhitespace(ofRow: row, text) ?? start
     let target = cursor.position == first ? start : first
@@ -110,12 +109,12 @@ extension EditCommands {
     let text = env.text
     let row = text.row(containing: cursor.position)
     let start = text.lineStart(row)
-    if let wrap = env.rows.wrap(ofLine: row) {
-      let segment = wrap.segment(containing: cursor.position - start, upstream: cursor.upstream)
-      let boundary = segment + 1 < wrap.segments ? start + wrap.start(of: segment + 1) : nil
-      if let boundary, cursor.position != boundary {
-        return cursor.moved(to: boundary, extending: extending, upstream: true)
-      }
+    let segment = env.rows.segment(
+      ofColumn: cursor.position - start, line: row, upstream: cursor.upstream)
+    if let tail = env.rows.columns(ofSegment: segment, line: row).tail,
+      cursor.position != start + tail
+    {
+      return cursor.moved(to: start + tail, extending: extending, upstream: true)
     }
     return cursor.moved(to: NSMaxRange(text.contentRange(ofRow: row)), extending: extending)
   }

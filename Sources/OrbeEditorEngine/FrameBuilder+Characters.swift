@@ -1,31 +1,38 @@
 import OrbeEditorCore
 
-/// 行の段 1 つに掛かる字の範囲——行の範囲の列と、段の始まり（行頭からの描く単位）。
+/// 行の段 1 つに掛かる字の範囲——行の範囲の列と、段の区間と、行の対応。
 struct SegmentCharacters {
   let spans: ArraySlice<SurfaceCharacters.Span>
-  let base: Int
+  let range: SegmentRange
+  let map: ShownMap
 
   /// 段の中の位置 `offset` と見え方が同じ字の続き——見え方の番号（範囲の外なら nil）と、段の中の区間。
-  func run(at offset: Int) -> (style: Int?, range: Range<Int>) {
-    let column = base + offset
+  func run(at offset: ShownOffset) -> (style: Int?, range: Range<ShownOffset>) {
+    let column = map.column(at: offset.absolute(from: range.start))
     let index = first(endingAfter: column)
     let start = index > spans.startIndex ? spans[index - 1].columns.upperBound : 0
-    guard index < spans.endIndex else { return (nil, (start - base)..<Int.max) }
+    guard index < spans.endIndex else { return (nil, shown(start..<Int.max)) }
     let span = spans[index]
     guard span.columns.lowerBound <= column else {
-      return (nil, (start - base)..<(span.columns.lowerBound - base))
+      return (nil, shown(start..<span.columns.lowerBound))
     }
-    return (span.style, (span.columns.lowerBound - base)..<(span.columns.upperBound - base))
+    return (span.style, shown(span.columns))
   }
 
   /// 段の中の区間 `window` に掛かる範囲。
-  func slice(_ window: ClosedRange<Int>) -> ArraySlice<SurfaceCharacters.Span> {
-    let low = first(endingAfter: base + window.lowerBound)
+  func slice(_ window: ClosedRange<ShownOffset>) -> ArraySlice<SurfaceCharacters.Span> {
+    let low = first(endingAfter: map.column(at: window.lowerBound.absolute(from: range.start)))
+    let last = map.column(at: window.upperBound.absolute(from: range.start))
     var end = low
-    while end < spans.endIndex, spans[end].columns.lowerBound <= base + window.upperBound {
-      end += 1
-    }
+    while end < spans.endIndex, spans[end].columns.lowerBound <= last { end += 1 }
     return spans[low..<end]
+  }
+
+  /// 列の区間 `columns` の、段の中の区間（段の外へはみ出しうる）。
+  private func shown(_ columns: Range<Int>) -> Range<ShownOffset> {
+    let start = map.shown(ofColumn: columns.lowerBound)
+    return (start..<max(start, map.shown(ofColumn: columns.upperBound, upstream: true)))
+      .relative(to: range.start)
   }
 
   /// 終わりが桁 `column` より後ろの最初の範囲の添字（二分探索。長い行は範囲を数千持つ）。
@@ -43,24 +50,25 @@ struct SegmentCharacters {
 extension FrameBuilder {
   func drawCharacterGrounds(
     _ characters: SegmentCharacters, _ line: LaidOutLine, rowTop: Double,
-    window: ClosedRange<Int>?, _ c: Context
+    window: ClosedRange<ShownOffset>?, _ c: Context
   ) {
     guard let window, let carets = line.carets else { return }
-    let base = characters.base
     for span in characters.slice(window) {
-      Self.fill(
-        span.columns.lowerBound - base..<span.columns.upperBound - base, in: (carets, rowTop),
-        c.palette.characterStyles[span.style].background, to: &characterShapes, c)
+      for part in characters.map.shown(ofColumns: span.columns, in: characters.range) {
+        Self.fill(
+          part, in: (carets, rowTop), c.palette.characterStyles[span.style].background,
+          to: &characterShapes, c)
+      }
     }
   }
 
   /// 段（位置と x の対応と、上端の y）の中の区間 `range` の字の幅だけ、段の高さいっぱいに塗る図形を `shapes` に足す。
   static func fill(
-    _ range: Range<Int>, in segment: (carets: CaretMap, top: Double), _ color: FrameColor,
+    _ range: Range<ShownOffset>, in segment: (carets: CaretMap, top: Double), _ color: FrameColor,
     to shapes: inout [ShapeInstance], _ c: Context
   ) {
     let g = c.g
-    for extent in segment.carets.segments(from: range.lowerBound, to: range.upperBound) {
+    for extent in segment.carets.segments(in: range) {
       let left = (c.originX + Double(extent.lowerBound) * g.scale).rounded()
       let right = (c.originX + Double(extent.upperBound) * g.scale).rounded()
       guard right > left else { continue }

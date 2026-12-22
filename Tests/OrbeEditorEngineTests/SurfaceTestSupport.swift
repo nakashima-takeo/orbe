@@ -91,7 +91,8 @@ extension EngineTestCase {
     let config = opened.surface.config
     let source = LineShaper.source(row: row, in: opened.document.text).source
     let tab = config.tabWidth(columns: opened.document.indentation.unit)
-    return LineShaper.shape(source, font: config.font, tabWidth: tab).carets.x(offset)
+    return LineShaper.shape(source, font: config.font, tabWidth: tab).carets
+      .x(at: ShownOffset(offset))
   }
 
   func click(
@@ -119,4 +120,9 @@ extension EngineTestCase {
       image, in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
     return bytes.map(Int.init)
   }
+}
+
+extension WrappedLine {
+  /// 段 `segment` の始まりの列（行の中への差し込みの無い行）。
+  func column(ofSegment segment: Int) -> Int { start(of: segment).index }
 }

@@ -25,8 +25,9 @@ final class LineWrapTests: XCTestCase {
     guard let wrap = LineWrap.wrap(shown, metrics) else { return [line] }
     let units = Array(line.utf16)
     return (0..<wrap.segments).map { segment in
-      let end = segment + 1 < wrap.segments ? wrap.start(of: segment + 1) : units.count
-      return String(decoding: units[wrap.start(of: segment)..<end], as: UTF16.self)
+      let range = SegmentRange(segment, of: wrap).units(in: shown)
+      return String(
+        decoding: units[range.lowerBound.index..<range.upperBound.index], as: UTF16.self)
     }
   }
 
@@ -98,7 +99,8 @@ final class LineWrapTests: XCTestCase {
         guard let old = LineWrap.wrap(shownBefore, metrics) else { continue }
         let shown = LineShaper.display(LineShaper.source(line))
         XCTAssertEqual(
-          LineWrap.wrap(shown, metrics, resuming: LineWrap.Resume(old: old, edited: at)),
+          LineWrap.wrap(
+            shown, metrics, resuming: LineWrap.Resume(old: old, edited: ShownOffset(at))),
           LineWrap.wrap(shown, metrics), "\(columns) 桁: \(line)")
       }
     }
@@ -117,7 +119,8 @@ final class LineWrapTests: XCTestCase {
         units.replaceSubrange(at..<at + 1, with: Array(edit.utf16))
         let shown = LineShaper.display(LineShaper.source(String(decoding: units, as: UTF16.self)))
         XCTAssertEqual(
-          LineWrap.wrap(shown, marked, resuming: LineWrap.Resume(old: old, edited: at)),
+          LineWrap.wrap(
+            shown, marked, resuming: LineWrap.Resume(old: old, edited: ShownOffset(at))),
           LineWrap.wrap(shown, marked), "\(columns) 桁・打ち切った \(omitted) 単位の中を編集する")
       }
     }
@@ -143,10 +146,9 @@ final class LineWrapTests: XCTestCase {
           continue
         }
         for segment in 0..<wrap.segments {
-          let end = segment + 1 < wrap.segments ? wrap.start(of: segment + 1) : shown.units.count
-          let start = wrap.start(of: segment)
-          XCTAssertLessThan(start, end, "どの段にも字がある")
-          let piece = shown.segment(start..<end, last: segment + 1 == wrap.segments)
+          let range = SegmentRange(segment, of: wrap).units(in: shown)
+          XCTAssertFalse(range.isEmpty, "どの段にも字がある")
+          let piece = shown.segment(range, last: segment + 1 == wrap.segments)
           let width =
             LineShaper.shape(piece, font: font, tabWidth: metrics.tabWidth).width
             + (segment > 0 ? CGFloat(wrap.indent) : 0)
