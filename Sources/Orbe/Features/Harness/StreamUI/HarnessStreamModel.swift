@@ -124,6 +124,9 @@ final class HarnessStreamModel {
   /// 入力欄をマウントするか。確認待ちの間は予約入力を展開したときだけマウントする。
   var showsComposerInput: Bool { !hasActiveInquiry || isComposerExpandedDuringInquiry }
 
+  /// 予約入力の行を出すか。
+  var showsQueuedInputs: Bool { isLive && !queuedHumanInputs.isEmpty }
+
   /// プレビューの固定時刻（本番では常に `nil`）。
   var previewNow: Date? { previewSource?.previewNow }
 

@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// 浮遊コンポーザーカード下部の枠なしゴーストツールバー。
-/// 左はモデル・承認ポリシー・（複数時のみ）セッション、右は `Esc` 中断アーム案内・
-/// 単一アクションボタン（停止／送信）。幅が逼迫したときに譲るのはモデル名だけで、承認ポリシーと右端は潰さない。
+/// 左はモデル・承認ポリシー・（複数時のみ）セッション・（項目があるか開いている間だけ）Stash、右は `Esc` 中断アーム案内・
+/// （送れる文がある間だけ）Stash へ保存・単一アクションボタン（停止／送信）。幅が逼迫したときに譲るのはモデル名だけで、
+/// ほかは潰さない。
 struct HarnessComposerToolbar: View {
   let composer: HarnessComposerModel
   let stream: HarnessStreamModel
@@ -14,6 +15,7 @@ struct HarnessComposerToolbar: View {
     case model
     case approvalPolicy
     case sessions
+    case stash
     case action
   }
 
@@ -26,6 +28,11 @@ struct HarnessComposerToolbar: View {
           .layoutPriority(2)
         if stream.sessions.count > 1 {
           sessionsButton
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+        }
+        if !stream.displayedStashItems.isEmpty || stream.activePopoverKind == .stash {
+          stashButton
             .fixedSize(horizontal: true, vertical: false)
             .layoutPriority(1)
         }
@@ -178,6 +185,27 @@ struct HarnessComposerToolbar: View {
     .onHover { hovered = $0 ? .sessions : (hovered == .sessions ? nil : hovered) }
   }
 
+  private var stashButton: some View {
+    let isHovered = hovered == .stash
+    let isOpen = stream.activePopoverKind == .stash
+    let foreground = isHovered || isOpen ? Color.theme.textPrimary : Color.theme.textMuted
+    return Button {
+      stream.openStashPopover()
+    } label: {
+      HStack(spacing: Theme.Layout.harnessStashButtonGap) {
+        MarkGlyph(kind: .stash, width: Theme.Layout.harnessStashToolbarGlyph, color: foreground)
+        Text(localization.format(.harnessStashCount, stream.displayedStashItems.count))
+          .font(Font.theme.harnessToolbar)
+      }
+      .foregroundStyle(foreground)
+      .modifier(GhostButtonChrome(isHovered: isHovered, isOpen: isOpen))
+    }
+    .buttonStyle(.plain)
+    .help(localization.string(.harnessStashOpenHelp))
+    .harnessPopoverAnchor(.stash, in: stream.popoverAnchorHost)
+    .onHover { hovered = $0 ? .stash : (hovered == .stash ? nil : hovered) }
+  }
+
   // MARK: - 右側
 
   private var trailingControls: some View {
@@ -188,6 +216,9 @@ struct HarnessComposerToolbar: View {
           .foregroundStyle(Color.theme.stateWaiting)
           .lineLimit(1)
           .padding(.trailing, Theme.Space.tick)
+      }
+      if stream.canStashComposer {
+        HarnessStashSaveButton { stream.stashComposer() }
       }
       if stream.canStop {
         stopButton
@@ -266,6 +297,42 @@ struct HarnessComposerToolbar: View {
   private func ghostForeground(isHovered: Bool, base: Color) -> Color {
     guard stream.canCompose else { return Color.theme.harnessTextSubtle }
     return isHovered ? Color.theme.textPrimary : base
+  }
+}
+
+/// 入力欄の文を Stash へ移すボタン。押すと入力欄が空になって消えるため、ホバーは自身で持ち、次に現れたときへ持ち越さない。
+private struct HarnessStashSaveButton: View {
+  let action: () -> Void
+  @Environment(\.localization) private var localization
+  @State private var isHovered = false
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerActionButtonRadius)
+    Button(action: action) {
+      MarkGlyph(
+        kind: .stashSave, width: Theme.Layout.harnessStashActionGlyph,
+        color: isHovered ? Color.theme.textPrimary : Color.theme.textSecondary
+      )
+      .frame(
+        width: Theme.Layout.harnessComposerActionButtonSize,
+        height: Theme.Layout.harnessComposerActionButtonSize
+      )
+      .background(
+        shape.fill(
+          isHovered ? Color.theme.harnessStashSaveBgHover : Color.theme.harnessStashSaveBg)
+      )
+      .overlay(
+        shape.strokeBorder(
+          isHovered
+            ? Color.theme.harnessStashSaveBorderHover : Color.theme.harnessStashSaveBorder,
+          lineWidth: Theme.Stroke.hairline)
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .help(localization.string(.harnessStashSaveComposerHelp))
+    .accessibilityLabel(localization.string(.harnessStashSaveComposer))
+    .onHover { isHovered = $0 }
   }
 }
 

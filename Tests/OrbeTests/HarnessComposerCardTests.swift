@@ -155,9 +155,8 @@ final class HarnessComposerCardTests: OrbeTestCase {
     XCTAssertTrue(composing.showsComposerInput, "IME 変換中の到着では展開を保つ")
   }
 
-  /// 確認待ち中のコンポーザーカードはツールバーを描画せず、確認カード単体時は入力欄・予約入力行ともに非表示、
-  /// 最小入力欄展開中は予約入力行と入力欄を表示しつつツールバーは非表示のままとする。
-  func testComposerCardViewHidesToolbarDuringInquiryAndShowsQueuedRowOnlyWithMinimalInput() throws {
+  /// 確認待ち中のコンポーザーカードはツールバーを描画せず、予約入力行は入力欄の有無によらず表示する。
+  func testComposerCardViewHidesToolbarAndKeepsQueuedRowDuringInquiry() throws {
     enableSwiftUIAccessibility()
     let model = Self.liveModel()
     model.previewSource?.queuedHumanInputs = ["後続の指示"]
@@ -186,15 +185,15 @@ final class HarnessComposerCardTests: OrbeTestCase {
     XCTAssertTrue(normalTexts.contains(queuedHeader), "通常時は予約入力行を表示する")
     XCTAssertNotNil(model.focusCoordinator.composerTextView?.window, "通常時は入力欄をマウントする")
 
-    // 2. 確認待ち・確認カード単体: ツールバー・予約入力行・入力欄のすべてが非表示。
+    // 2. 確認待ち・入力欄なし: 予約入力行だけを残し、ツールバーと入力欄は非表示。
     model.inquiries = [Self.permissionInquiry()]
     model.syncRuntimeSnapshot()
     let inquiryOnlyNodes = try accessibilityNodes(in: window)
     let inquiryOnlyTexts = try accessibilityStaticTexts(in: window)
     XCTAssertNil(
       findButton(titled: policyLabel, in: inquiryOnlyNodes), "確認待ち中はツールバーを表示しない")
-    XCTAssertFalse(inquiryOnlyTexts.contains(queuedHeader), "確認カード単体表示中は予約入力行を表示しない")
-    XCTAssertNil(model.focusCoordinator.composerTextView?.window, "確認カード単体表示中は入力欄をマウントしない")
+    XCTAssertTrue(inquiryOnlyTexts.contains(queuedHeader), "入力欄が無くても予約入力行を表示する")
+    XCTAssertNil(model.focusCoordinator.composerTextView?.window, "入力欄をマウントしない")
 
     // 3. 確認待ち・最小入力欄展開中: 予約入力行と入力欄は表示されるが、ツールバーは引き続き非表示。
     model.inquiries = []

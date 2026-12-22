@@ -22,6 +22,21 @@ extension HarnessStreamModel {
     }
   }
 
+  /// `⌃S`。書いている文があれば Stash へ移し、無ければポップオーバーを開く。
+  func handleStashKey() {
+    if canStashComposer {
+      stashComposer()
+    } else {
+      openStashPopover()
+    }
+  }
+
+  /// 入力欄のカードが無い中央の状態表示では開かない。
+  func openStashPopover() {
+    guard !screenMode.isStatePanel else { return }
+    actions.onOpenStashPopover()
+  }
+
   /// 項目を取り除く。失敗した初回送信の対象なら、やり直す対象も消す（次に加えた項目が同じ `seq` を取りうるため）。
   func removeStashItem(seq: Int) {
     stash.remove(seq: seq)

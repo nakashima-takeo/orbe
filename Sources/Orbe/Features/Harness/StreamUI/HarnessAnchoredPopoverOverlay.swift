@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// ハーネスのカード直結ポップオーバー 4 種をウィンドウへ重ねる層。透明な幕（外側クリックで閉じる）と、
+/// ハーネスのカード直結ポップオーバーをウィンドウへ重ねる層。透明な幕（外側クリックで閉じる）と、
 /// アンカー（ウィンドウ座標のカード外枠・トリガー）から `HarnessPopoverLayout` で決めた位置の器を描く。
 /// `.above` は下端をカード（Usage はフッター帯）の直上に吸着させ、絞り込みで縮んでも浮かない。
 struct HarnessAnchoredPopoverOverlay<Content: View>: View {

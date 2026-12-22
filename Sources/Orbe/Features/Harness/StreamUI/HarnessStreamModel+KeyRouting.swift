@@ -14,6 +14,7 @@ extension HarnessStreamModel {
     case .jumpPreviousTurn: jumpTurn(.previous)
     case .jumpNextTurn: jumpTurn(.next)
     case .toggleExpandAllLogs: toggleExpandAllLogs()
+    case .stash: handleStashKey()
     case .cyclePreviousSession: cycleSession(.previous)
     case .cycleNextSession: cycleSession(.next)
     case .toggleModelPalette:
@@ -37,6 +38,7 @@ extension HarnessStreamModel {
   func handleLocalKeyDown(_ event: NSEvent) -> Bool {
     if let streamAction = HarnessStreamKeyAction.localKeyDown(for: event) {
       composer.disarmInterrupt()
+      if streamAction == .stash, event.isARepeat { return true }
       performKeyAction(streamAction)
       return true
     }

@@ -175,7 +175,9 @@ extension WindowController {
     inspection: HarnessWorkspaceInspection
   ) -> AutoRetryOutcome {
     guard let stream = body.hostView.streamModel,
-      let input = stream.autoRetryFreshInput(editingStashSeq: nil)
+      let input = stream.autoRetryFreshInput(
+        editingStashSeq: model.harnessStashPopover?.stream === stream
+          ? model.harnessStashPopover?.editedSeq : nil)
     else {
       body.updateDraftEnvironment(inspection.environment) { draft, _ in
         draft.fillUnresolvedKind(inspection.firstAvailableKind)

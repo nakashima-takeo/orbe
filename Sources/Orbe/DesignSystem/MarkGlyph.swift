@@ -67,6 +67,10 @@ enum MarkGlyphKind: Equatable {
   case refresh
   /// コピー（重なった 2 枚の紙）。viewBox 16×16。
   case copy
+  /// Stash（重なった控え）。viewBox 16×16。
+  case stash
+  /// Stash へ保存（しおりに十字）。viewBox 16×16。
+  case stashSave
 
   fileprivate var box: CGSize {
     switch self {
@@ -80,7 +84,7 @@ enum MarkGlyphKind: Equatable {
       .refresh:
       CGSize(width: 12, height: 12)
     case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .folder,
-      .gear, .history, .copy:
+      .gear, .history, .copy, .stash, .stashSave:
       CGSize(width: 16, height: 16)
     }
   }
@@ -90,11 +94,12 @@ enum MarkGlyphKind: Equatable {
     case .success, .failure, .paused, .bandFailure: 1.6
     case .tray, .search: 1.3
     case .warning, .errorCircle, .gear: 1.25
+    case .stash: 1.35
     case .openOut, .arrowLeft, .arrowRight, .arrowUp, .arrowDown: 1.2
     case .refresh: 1.1
     case .plus, .branch, .terminal, .issue: 1.5
     case .list, .remote, .pullRequest, .trash, .repository, .folder, .chevronLeft, .chevronRight,
-      .chevronDown, .history, .copy:
+      .chevronDown, .history, .copy, .stashSave:
       1.4
     }
   }
@@ -144,7 +149,7 @@ enum MarkGlyphKind: Equatable {
     case .chevronDown:
       return [[p(2.5, 4.5), p(6, 8), p(9.5, 4.5)]]
     case .warning, .errorCircle, .branch, .issue, .pullRequest, .folder, .gear, .history, .search,
-      .refresh, .copy:
+      .refresh, .copy, .stash, .stashSave:
       return []
     }
   }
@@ -197,6 +202,10 @@ enum MarkGlyphKind: Equatable {
       Self.addRefresh(to: &path, scale: k)
     case .copy:
       Self.addCopy(to: &path, scale: k)
+    case .stash:
+      path = Self.stashPath(scale: k)
+    case .stashSave:
+      path = Self.stashSavePath(scale: k)
     default:
       for line in strokes {
         guard let first = line.first else { continue }
@@ -310,9 +319,11 @@ struct MarkGlyph: View {
   var body: some View {
     let box = kind.box
     let k = (width ?? box.width) / box.width
-    if kind == .gear {
-      GearGlyph(size: box.width * k, color: color)
-    } else {
+    switch kind {
+    case .gear: GearGlyph(size: box.width * k, color: color)
+    case .stash: StashGlyph(size: box.width * k, color: color)
+    case .stashSave: StashSaveGlyph(size: box.width * k, color: color)
+    default:
       Canvas { context, _ in
         let (path, style) = kind.stroke(scale: k)
         context.stroke(path, with: .color(color), style: style)

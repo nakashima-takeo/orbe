@@ -109,7 +109,9 @@ extension WindowController {
       self?.syncActiveHarnessFocus(firstResponder: responder)
     }
     window.onKeyDown = { [weak self] event in
-      guard let self, self.activeHarnessOwnsKeyRouting else { return false }
+      guard let self else { return false }
+      if self.handleHarnessStashPopoverKeyDown(event) { return true }
+      guard self.activeHarnessOwnsKeyRouting else { return false }
       return self.activeTab?.harnessBody?.hostView.handleLocalKeyDown(event) ?? false
     }
     window.onWillLeftMouseDown = { [weak self] event in
