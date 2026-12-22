@@ -333,17 +333,18 @@ extension UntrustedLink {
         let afterDash = rest[rest.index(after: dash)...]
         guard afterDash.hasPrefix("L") else { return nil }
         let endPart = afterDash.dropFirst()
-        guard let start = parsePositiveLineNumber(startPart),
-          let end = parsePositiveLineNumber(endPart),
+        guard let start = positiveLineNumber(startPart),
+          let end = positiveLineNumber(endPart),
           start <= end
         else { return nil }
         return .range(start...end)
       }
-      guard let line = parsePositiveLineNumber(rest) else { return nil }
+      guard let line = positiveLineNumber(rest) else { return nil }
       return .line(line)
     }
 
-    private static func parsePositiveLineNumber(_ part: Substring) -> Int? {
+    /// 1 以上の行番号（先頭ゼロ不可・ASCII 数字のみ）。
+    static func positiveLineNumber(_ part: Substring) -> Int? {
       guard !part.isEmpty, let first = part.unicodeScalars.first, first >= "1", first <= "9",
         part.unicodeScalars.allSatisfy({ $0 >= "0" && $0 <= "9" })
       else { return nil }

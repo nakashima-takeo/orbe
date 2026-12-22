@@ -13,17 +13,41 @@ struct HarnessLocalPathReference: Equatable, Sendable {
     {
       return HarnessLocalPathReference(path: String(text[..<hash]), lines: lines)
     }
-    if let match = text.wholeMatch(of: #/(.+?):(\d+)(?:-(\d+)|:\d+)?/#),
-      let lines = lineTarget(from: match.2, to: match.3)
-    {
-      return HarnessLocalPathReference(path: String(match.1), lines: lines)
-    }
-    return HarnessLocalPathReference(path: text, lines: nil)
+    return splitColonSuffix(text) ?? HarnessLocalPathReference(path: text, lines: nil)
   }
 
-  /// 1 起算の行指定。0・先頭ゼロ・逆順の範囲は `nil`。
+  /// 末尾の `:12`・`:12:5`・`:12-20` を外す。
+  private static func splitColonSuffix(_ text: String) -> HarnessLocalPathReference? {
+    guard let colon = text.lastIndex(of: ":"), colon > text.startIndex else { return nil }
+    var path = text[..<colon]
+    var start = text[text.index(after: colon)...]
+    var end: Substring?
+    if let dash = start.firstIndex(of: "-") {
+      end = start[start.index(after: dash)...]
+      start = start[..<dash]
+    } else if isDigits(start), let lineColon = path.lastIndex(of: ":"), lineColon > path.startIndex,
+      case let line = path[path.index(after: lineColon)...], isDigits(line)
+    {
+      path = path[..<lineColon]
+      start = line
+    }
+    return lineTarget(from: start, to: end).map {
+      HarnessLocalPathReference(path: String(path), lines: $0)
+    }
+  }
+
+  private static func isDigits(_ text: Substring) -> Bool {
+    !text.isEmpty && text.utf8.allSatisfy { (0x30...0x39).contains($0) }
+  }
+
+  /// 1 起算の行指定。数字以外・0・先頭ゼロ・逆順の範囲は `nil`。
   static func lineTarget(from start: Substring, to end: Substring?) -> UntrustedLink.LineTarget? {
-    .parse(end.map { "L\(start)-L\($0)" } ?? "L\(start)")
+    guard let first = UntrustedLink.LineTarget.positiveLineNumber(start) else { return nil }
+    guard let end else { return .line(first) }
+    guard let last = UntrustedLink.LineTarget.positiveLineNumber(end), first <= last else {
+      return nil
+    }
+    return .range(first...last)
   }
 
   /// 絶対パス。相対パスは `cwd` 基準で、`cwd` が空なら `nil`。
