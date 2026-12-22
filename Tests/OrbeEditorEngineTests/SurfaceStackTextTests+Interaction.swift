@@ -139,7 +139,7 @@ extension SurfaceStackTextTests {
     XCTAssertFalse(copyString(h)?.isEmpty ?? true, "ドラッグした範囲がコピーできる")
   }
 
-  /// 並びの絵の選べる文の上での右クリックは、`stack.host` のメニューからコピー項目だけを返し（Writing Tools 抑止）、
+  /// 並びの絵の選べる文の上での右クリックは、`stack.host` が選べる文に組むメニューを返し（Writing Tools 抑止）、
   /// 変換確定・焦点取得・選択内の維持・選択外や別まとまりでの選択解除を行う（押せる場所・余白では nil）。
   func testRightClickOnPictureTextReturnsCopyOnlyMenuAndTakesFocus() throws {
     let h = try hosted()
@@ -196,7 +196,7 @@ extension SurfaceStackTextTests {
     XCTAssertNil(try rightClick(h, at: CGPoint(x: 700, y: 90)), "余白の上はメニューを出さない")
   }
 
-  /// `keySurface == nil`（0 件 PR 等）でも `stack.host` からコピー項目だけのメニューを返し、`host == nil` では `nil` を返す。
+  /// `keySurface == nil`（0 件 PR 等）でも `stack.host` が選べる文に組むメニューを返し、`host == nil` では `nil` を返す。
   func testRightClickOnPictureTextUsesStackHostWithoutKeySurfaceAndReturnsNilWithoutHost() throws {
     let empty = try hosted(withSurface: false)
     try drag(empty, TitleZone.title, from: 0, to: 5)

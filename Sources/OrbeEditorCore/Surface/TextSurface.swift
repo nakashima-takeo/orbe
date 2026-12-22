@@ -163,7 +163,7 @@ public protocol TextSurfaceHost: AnyObject {
   func openFiles(_ urls: [URL])
   /// ファイルのパスを本文に入れる文字列（⇧ を押して落とされた・Finder でコピーしたファイルを貼った）。
   func insertionText(forFiles urls: [URL]) -> String
-  /// 押した所 `target` の右クリックのメニュー。項目を決めるのは載せる側だけで、面は返ったメニューの項目を減らさない。
+  /// 押した所 `target` の右クリックのメニュー。項目を決めるのは載せる側だけ。
   func contextMenu(for target: SurfaceMenuTarget) -> NSMenu
   /// 本文の URL が ⌘クリックされた。元記述文字列（パーセント符号化前）を渡す。
   func openLink(_ raw: String)

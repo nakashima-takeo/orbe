@@ -1,4 +1,4 @@
-/// Changes の本体の決まり——区分の中身と、本体がいま出している表示だけから答える（状態を持たない）。絞り込みは入力にしない。
+/// Changes の本体の決まり——区分の中身・status の 1 ファイル・本体がいま出している表示だけから答える（状態を持たない）。絞り込みは入力にしない。
 enum ScmBodyRules {
   /// 既定の一覧——変更のあるファイルがあれば「すべての変更」、無ければ nil。
   static func defaultList(_ changes: ScmChanges) -> DiffListID? {
