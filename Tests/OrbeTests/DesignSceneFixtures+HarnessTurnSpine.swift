@@ -16,6 +16,25 @@ extension DesignSceneFixtures {
 
   /// 60 ターンの長大会話（30 ターン目で親を切り替える）。
   static func harnessTurnSpineLongModel() -> HarnessStreamModel {
+    harnessLiveStageModel(
+      sessions: [
+        harnessLiveSession("s1", seq: 1, kind: .codex, model: "gpt-5.4-codex", state: .idle)
+      ],
+      entriesBySession: ["s1": harnessLongConversationEntries()],
+      hasRunningTurn: false)
+  }
+
+  /// 同じ長大会話の最終ターンを稼働中にした、キーボード移動の確認用モデル。
+  static func harnessKeyboardScrollModel() -> HarnessStreamModel {
+    harnessLiveStageModel(
+      sessions: [
+        harnessLiveSession("s1", seq: 1, kind: .codex, model: "gpt-5.4-codex", state: .working)
+      ],
+      entriesBySession: ["s1": harnessLongConversationEntries()],
+      hasRunningTurn: true)
+  }
+
+  private static func harnessLongConversationEntries() -> [HarnessEntry] {
     var entries: [HarnessEntry] = []
     for turn in 0..<60 {
       if turn == 30 {
@@ -35,12 +54,7 @@ extension DesignSceneFixtures {
           kind: turn < 30 ? .claude : .codex,
           model: turn < 30 ? "claude-opus-4-6" : "gpt-5.4-codex", durationMs: 3_000 + turn * 270))
     }
-    return harnessLiveStageModel(
-      sessions: [
-        harnessLiveSession("s1", seq: 1, kind: .codex, model: "gpt-5.4-codex", state: .idle)
-      ],
-      entriesBySession: ["s1": entries],
-      hasRunningTurn: false)
+    return entries
   }
 
   private static func harnessTurnSpineEntries() -> [HarnessEntry] {
