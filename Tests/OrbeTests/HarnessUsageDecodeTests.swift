@@ -269,7 +269,7 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     {
       BackgroundProcess.Outcome(
         ending: ending, stdout: .init(data: Data(stdout.utf8), truncated: false),
-        stderr: .init(), droppedLines: 0)
+        stderr: .init())
     }
     let empty = #"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[]}}}"#
     XCTAssertEqual(

@@ -34,10 +34,8 @@ enum TrafficLights: Equatable {
   var workspace = ""
   /// タブ行（セル＋セグメント構造）。1 つの値として代入され、View はこれだけを辿る。
   var strip = TabStrip()
-  /// 選んでいるもの。ボードのセルとタブのセルの選択中は、どちらもこの 1 つの値から導く。
+  /// 選んでいるもの。
   var selection: Selection = .empty
-  /// ボードのセルのラベル（workspace 名）。ボードを持たない workspace では nil（セルを出さない）。
-  var boardLabel: String?
   /// 現在地（アクティブタブの焦点の面が居る場所）。`~` 短縮済みのトーン付き断片列。空は出さない。
   var location: [LocationPart] = []
   /// 全 workspace 横断のエージェント状態ロールアップ（状態順の `[(state, count)]`）。
@@ -46,8 +44,6 @@ enum TrafficLights: Equatable {
   let buildId: String?
 
   var onSelect: (Int) -> Void = { _ in }
-  /// ボードのセルのクリック。
-  var onSelectBoard: () -> Void = {}
   /// タブ `i` をタブごと閉じる（中クリック）。選択切替を挟まない。
   var onCloseTab: (Int) -> Void = { _ in }
   /// 選んでいるタブの連の右端の「＋」（タブ追加メニューを開く）。
@@ -93,7 +89,6 @@ enum TrafficLights: Equatable {
   /// 選択の投影。タブは位置で指す。
   enum Selection: Equatable {
     case empty
-    case board
     case tab(Int)
   }
 
@@ -102,7 +97,6 @@ enum TrafficLights: Equatable {
     let workspace: String
     let strip: TabStrip
     let selection: Selection
-    let boardLabel: String?
     let location: WorkspaceTab.Location?
     let rollup: [(state: String, count: Int)]
   }
@@ -111,7 +105,6 @@ enum TrafficLights: Equatable {
     workspace = s.workspace
     strip = s.strip
     selection = s.selection
-    boardLabel = s.boardLabel
     location = s.location.map(Self.parts(of:)) ?? []
     rollup = s.rollup
   }

@@ -27,10 +27,10 @@ WATCH=(
   # 隔離なしの `swift test` が state dir を作る先。application support は bundle id で分岐し、
   # テスト実行体の bundle id は xctest ツールのものになる。
   "$HOME/Library/Application Support/com.apple.dt.xctest.tool"
-  # 補完の legacy 掃除（`CompletionLegacyCleanup`）が書き換える先。ここだけは override を通らず
-  # 実体を解く経路なので、ハーネスの隔離ではなくデータ条件で止まっている。解決は ZDOTDIR →
-  # ORBE_USER_ZDOTDIR → ホーム（Orbe の shim dir は飛ばす）で、どれが立っているかは実行環境次第なので
-  # 全部張る（非 zsh のタブから `swift test` を走らせると、GUI が据えた ZDOTDIR / ORBE_USER_ZDOTDIR を継ぐ）。
+  # 補完の legacy 掃除（`CompletionLegacyCleanup`）が書き換える先。解決は ZDOTDIR → ORBE_USER_ZDOTDIR →
+  # ホーム（Orbe の shim dir は飛ばす）で、ハーネスが ZDOTDIR を隔離根の下へ向けて止めている。向け先が外れたときに
+  # 届く先は、どれが設定されているかが実行環境次第なので、全部を監視する（非 zsh のタブから `swift test` を
+  # 走らせると、GUI が設定した ZDOTDIR / ORBE_USER_ZDOTDIR を継ぐ）。
   "${ZDOTDIR:-$HOME}/.zshrc"
   "${ORBE_USER_ZDOTDIR:-$HOME}/.zshrc"
   "$HOME/.zshrc"

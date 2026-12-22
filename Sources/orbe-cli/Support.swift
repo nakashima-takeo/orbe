@@ -86,10 +86,9 @@ func timedOutDie(_ result: Any) -> Never {
   exit(124)
 }
 
-/// control を叩き、成功なら result を返す。RPC/接続エラーは出力して終了コード 1 で抜ける。`callerTabId` は要求の封筒に載せる
-/// 呼び出し元タブ。
-func callOrExit(_ method: String, _ params: [String: Any], callerTabId: Int? = nil) -> Any {
-  switch controlRequest(method: method, params: params, callerTabId: callerTabId) {
+/// control を叩き、成功なら result を返す。RPC/接続エラーは出力して終了コード 1 で抜ける。
+func callOrExit(_ method: String, _ params: [String: Any]) -> Any {
+  switch controlRequest(method: method, params: params) {
   case .ok(let result):
     return result
   case .rpcError(let code, let message):
@@ -348,9 +347,8 @@ func usageBlock(_ lines: [String]) -> String {
 /// トップ help に載る全サーフェス。ドメインを 1 つ足すときに触るのは、そのドメインのファイルと、
 /// ここの 1 語と、`main.swift` のルーティング 1 行の 3 箇所。
 private let allUsageLines =
-  configUsageLines + wsUsageLines + tabUsageLines + agentUsageLines + taskUsageLines
-  + automationUsageLines + boardUsageLines + sessionUsageLines + waitUsageLines
-  + harnessUsageLines
+  configUsageLines + wsUsageLines + tabUsageLines + agentUsageLines + sessionUsageLines
+  + waitUsageLines + harnessUsageLines
 
 let topUsage = """
   orb — configure and control the running Orbe instance

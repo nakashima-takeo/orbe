@@ -4,7 +4,6 @@ import Foundation
 /// 両方がここを通す（`language == .ja` 分岐を 1 箇所へ集約）。全 `L10nKey` の網羅は `L10nCompletenessTests`。
 /// 辞書はドメイン分冊（本体＋`L10nTable+Settings.swift`＋`L10nTable+Help.swift`＋
 /// `L10nTable+Attention.swift`＋`L10nTable+WorktreePalette.swift`＋`L10nTable+ClosedAgents.swift`＋
-/// `L10nTable+Tasks.swift`＋`L10nTable+Automation.swift`＋`L10nTable+Secretary.swift`＋`L10nTable+Board.swift`＋
 /// `L10nTable+PullRequest.swift`＋`L10nTable+SourceControl.swift`＋`L10nTable+ItemList.swift`＋
 /// `L10nTable+Explorer.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Diff.swift`＋
 /// `L10nTable+Harness.swift`＋`L10nTable+HarnessInteraction.swift`＋`L10nTable+HarnessSettings.swift`＋
@@ -19,10 +18,6 @@ enum L10n {
     .merging(attentionTable) { a, _ in a }
     .merging(worktreePaletteTable) { a, _ in a }
     .merging(closedAgentsTable) { a, _ in a }
-    .merging(tasksTable) { a, _ in a }
-    .merging(automationTable) { a, _ in a }
-    .merging(secretaryTable) { a, _ in a }
-    .merging(boardTable) { a, _ in a }
     .merging(pullRequestTable) { a, _ in a }
     .merging(itemListTable) { a, _ in a }
     .merging(sourceControlTable) { a, _ in a }

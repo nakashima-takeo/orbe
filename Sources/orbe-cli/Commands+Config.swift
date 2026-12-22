@@ -21,8 +21,6 @@ let allConfigKeys = [
   "notification-sound-enabled", "notification-sound-custom-done",
   "notification-sound-custom-waiting", "notification-sound-custom-waiting-same-as-done",
   "menubar-notification-duration", "scm-auto-fetch",
-  "automation-run-retention-count",
-  "automation-run-retention-days", "automation-event-retention-days",
 ]
 
 let configUsageLines = [
@@ -49,9 +47,7 @@ let configSetUsage = """
 
   KEYS: \(allConfigKeys.joined(separator: ", "))
     font-size, background-opacity, notification-sound-volume,
-    menubar-notification-duration, automation-run-retention-count,
-    automation-run-retention-days, automation-event-retention-days,
-    harness-fallback-threshold (100/95/90/85)   integer
+    menubar-notification-duration, harness-fallback-threshold (100/95/90/85)   integer
     background-blur, cursor-style-blink, notification-sound-enabled,
     notification-sound-custom-waiting-same-as-done, scm-auto-fetch   true/false/on/off/1/0
     theme (auto/light/dark), font-family, tab-title-font-family, emoji-font,

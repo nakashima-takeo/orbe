@@ -4,8 +4,8 @@ import Foundation
 /// root path（拠点）を持ち、複数タブ（WorkspaceTab）を束ねる。
 /// 非アクティブな間も生存し続け、配下 surface は生きたまま（keep-alive）。
 final class Workspace {
-  /// workspace の ID。起動をまたいで変わらず、改名・root の変更でも変わらず、使い回さない。制御チャネルの宛先も、タスク・
-  /// 自動化が workspace を指すのもこれ。
+  /// workspace の ID。起動をまたいで変わらず、改名・root の変更でも変わらず、使い回さない。制御チャネルの宛先も
+  /// これ。
   let id: UUID
   var name: String
   var rootPath: String
@@ -13,10 +13,9 @@ final class Workspace {
   /// ——変異は SessionStore 経由（復元の組み立てだけは直接 append し、直後の `SessionStore.load` の
   /// 正規化を必ず通す）。
   var tabs: [WorkspaceTab] = []
-  /// 選んでいるもの。不変条件（`.tab` のタブは `tabs` にある・`.board` はボードを持つ workspace だけ・`.empty` はタブが 0 で
-  /// ボードを持たないときだけ）の保証者は `SessionStore`。
+  /// 選んでいるもの。不変条件（`.tab` のタブは `tabs` にある・`.empty` はタブが 0 のときだけ）の保証者は `SessionStore`。
   var selection: Selection = .empty
-  /// 選んでいるタブ。ボード・空なら nil。
+  /// 選んでいるタブ。空なら nil。
   var selectedTab: WorkspaceTab? {
     if case .tab(let tab) = selection { return tab }
     return nil
@@ -41,20 +40,16 @@ final class Workspace {
   /// worktree パレットで前回新しいブランチを作ったときのベース（ブランチ名）。次の作成行で最初に選ぶ。
   /// 書き手は起動時の復元と `WindowController.rememberWorktreeBase` だけ。永続化する。
   var lastWorktreeBase: String?
-  /// ボードのウィジェットの決めた並び。nil は一度も決めていない。ボードを持つか・既定・置ける／外せるかは `SessionStore` が決め、
-  /// 変異もそこを通す（復元の組み立てだけは直接入れ、直後の `SessionStore.load` の正規化を必ず通す）。永続化する。
-  var boardWidgets: [BoardWidget]?
 
   /// workspace の選択。タブは位置ではなくタブそのもので指す（並びが変わっても同じタブを指し続ける）。
   enum Selection: Equatable {
-    /// タブが 0 で、ボードも無い。
+    /// タブが 0。
     case empty
-    case board
     case tab(WorkspaceTab)
 
     static func == (a: Selection, b: Selection) -> Bool {
       switch (a, b) {
-      case (.empty, .empty), (.board, .board): return true
+      case (.empty, .empty): return true
       case (.tab(let x), .tab(let y)): return x === y
       default: return false
       }

@@ -40,11 +40,6 @@ extension StatusRowView {
     naturalWidth(text: editingMeasureText(), hasGlyph: hasGlyph)
   }
 
-  /// ボードのセルの幅（家のグリフ＋workspace 名。縮まない）。
-  func boardCellWidth(_ label: String) -> CGFloat {
-    min(Chrome.tabMaxWidth, max(Chrome.tabMinWidth, naturalWidth(text: label, hasGlyph: true)))
-  }
-
   /// 行の末尾の `worktree` ボタンの文字（訳さない固定の ASCII）・線画の大きさ・線画と文字の間隔。
   static let worktreeButtonLabel = "worktree"
   static let worktreeGlyphSize: CGFloat = 11
@@ -55,11 +50,6 @@ extension StatusRowView {
     let textW = fontResolver.width(Self.worktreeButtonLabel, base: Theme.Typography.chrome)
     return ceil(textW) + Self.worktreeGlyphSize + Self.worktreeButtonSpacing
       + (Theme.Space.step + Theme.Stroke.hairline) * 2
-  }
-
-  /// タブ行の左端にボードのセルと区切りが取る幅。タブに配る利用可能幅から先に引く。
-  func boardReserve(_ label: String?) -> CGFloat {
-    label.map { boardCellWidth($0) + Chrome.tabGap * 2 + Theme.Stroke.hairline } ?? 0
   }
 
   /// 自然幅の共通式（タイトル＋状態グリフ＋左右余白）。基底は常にタブタイトル実効フォント（描画

@@ -94,7 +94,7 @@ final class RenderedView: NSView {
       web?.alphaValue = 1
     } catch {
       try check()
-      NSLog("[editor] rendered view failed: \(error)")
+      NSLog("%@", "[editor] rendered view failed: \(error)")
       discard()
       throw error
     }

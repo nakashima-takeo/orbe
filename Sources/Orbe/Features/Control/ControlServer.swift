@@ -31,7 +31,7 @@ final class ControlServer {
     let path = dir.appendingPathComponent("control.sock").path
     // AF_UNIX の sun_path は 104 バイト上限。超えるなら諦める（汚い迂回はしない）。
     guard path.utf8.count < 104 else {
-      NSLog("[control] socket path too long, control API disabled: \(path)")
+      NSLog("%@", "[control] socket path too long, control API disabled: \(path)")
       return
     }
     socketPath = path
@@ -186,7 +186,7 @@ final class ControlServer {
 
   // MARK: - ルーティング（queue 上で 1 行受信ごとに）
 
-  /// 1 行の要求を動詞の表で振り分ける。method を表で引き（無ければ -32601）、封筒の鍵・params の形・caller・引数の知らない鍵を
+  /// 1 行の要求を動詞の表で振り分ける。method を表で引き（無ければ -32601）、封筒の鍵・params の形・引数の知らない鍵を
   /// 照らしてから、行から作った読み手を動詞の応え方どおりにハンドラへ渡す。無応答の動詞は、断るべき要求を何もせずに捨てる。
   func handle(line: Data, from conn: Connection) {
     // 読めない行を黙って捨てない。クライアント（`orb` / MCP ブリッジ）は 1 行応答を待って

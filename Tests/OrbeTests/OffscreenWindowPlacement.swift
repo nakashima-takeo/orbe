@@ -38,7 +38,7 @@ extension OrbeTestCase {
 ///
 /// macOS 26 の SwiftUI は、前面でないアプリの key でない窓へのクリックを窓の有効化のクリックとみなし、`NSHostingView` の
 /// `acceptsFirstMouse` が false ならジェスチャへ渡さない（macOS 27 は渡す）。テストはアプリを前面にせず窓も key にしないので、
-/// どのクリックもこれに当たる。`NSHostingView` を本番コードが自分の中で作る部品（`BoardView`）があり、テストからはサブクラスも
+/// どのクリックもこれに当たる。`NSHostingView` を本番コードが自分の中で作る部品（`EditorPaneView`）があり、テストからはサブクラスも
 /// `allowsWindowActivationEvents` も差し込めない。窓を key と答えさせても（`isKeyWindow` の上書き）、`window.sendEvent` で
 /// 送っても渡らないので、並べている間だけ `NSView` の実装を入れ替える。`NSHostingView` の実装はこの答えを引き継ぐ。
 private enum FirstMouse {

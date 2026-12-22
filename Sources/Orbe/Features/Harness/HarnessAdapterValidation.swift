@@ -140,7 +140,6 @@ enum HarnessAdapterEnvValidator {
       "CURL_CA_BUNDLE", "CURL_HOME", "REQUESTS_CA_BUNDLE", "XDG_CONFIG_HOME",
       "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
       "PERLLIB", "SSH_ASKPASS",
-      "ORBE_RUN_TOKEN", "ORBE_RUN_TOOLS",
     ]
     let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
     return Set((base + markers).map { $0.uppercased() })

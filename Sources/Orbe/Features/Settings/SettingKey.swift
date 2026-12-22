@@ -12,8 +12,7 @@ enum SettingID: CaseIterable {
     fontFamily, tabTitleFontFamily, emojiFont, agentStateIcons,
     worktreeDir, notificationSound, notificationSoundVolume, notificationSoundEnabled,
     notificationSoundCustomDone, notificationSoundCustomWaiting,
-    notificationSoundCustomWaitingSameAsDone, menuBarNotificationDuration, scmAutoFetch,
-    automationRunRetentionCount, automationRunRetentionDays, automationEventRetentionDays
+    notificationSoundCustomWaitingSameAsDone, menuBarNotificationDuration, scmAutoFetch
 }
 
 /// unset が固有の意味を持つ項目（fontFamily＝既定チェーン・defaultAgent＝検出先頭）の phantom-typed key。
@@ -50,9 +49,6 @@ enum SettingKeys {
   static let menuBarNotificationDuration = DefaultedSettingKey<Int>(.menuBarNotificationDuration)
   /// エディター面が見えている間の裏の fetch。
   static let scmAutoFetch = DefaultedSettingKey<Bool>(.scmAutoFetch)
-  static let automationRunRetentionCount = DefaultedSettingKey<Int>(.automationRunRetentionCount)
-  static let automationRunRetentionDays = DefaultedSettingKey<Int>(.automationRunRetentionDays)
-  static let automationEventRetentionDays = DefaultedSettingKey<Int>(.automationEventRetentionDays)
   static let fontFamily = SettingKey<String>(.fontFamily)  // nil＝既定チェーンへ解決
   static let tabTitleFontFamily = SettingKey<String>(.tabTitleFontFamily)  // nil＝システム等幅 11pt
   static let defaultAgent = SettingKey<String>(.defaultAgent)  // nil＝検出先頭へ fallback

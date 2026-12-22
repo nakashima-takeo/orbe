@@ -118,12 +118,12 @@ extension WorktreePaletteRemoteLedgerProviderTests {
   /// ブランチの PR 1 件（`gh pr list --json` の 1 要素）。
   func branchPR(
     _ number: Int, head: String, state: String, base: String = "main", from repository: String,
-    url: String? = nil, createdAt: String? = nil
+    createdAt: String? = nil
   ) -> String {
     let parts = repository.split(separator: "/").map(String.init)
     return #"{"number":\#(number),"headRefName":"\#(head)","state":"\#(state)","#
       + #""baseRefName":"\#(base)","headRepositoryOwner":{"login":"\#(parts[0])"},"#
-      + #""headRepository":{"name":"\#(parts[1])"}"# + (url.map { #","url":"\#($0)""# } ?? "")
+      + #""headRepository":{"name":"\#(parts[1])"}"#
       + (createdAt.map { #","createdAt":"\#($0)""# } ?? "") + "}"
   }
 

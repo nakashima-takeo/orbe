@@ -52,12 +52,10 @@ final class WindowControllerRestoreTests: OrbeTestCase {
   }
 
   /// 保存済みの Home（root は起動時にそろえる先と同じ・タブ 1 枚）。ラウンドトリップを等値で見る
-  /// fixture に入れておくと、起動時の保証が何も足さない。タブがあるので、ボードとタブのどちらを選んでいたかが
-  /// 保存値どおりに戻らなければ等値が崩れる。
-  private func homeWorkspace(boardSelected: Bool) throws -> WorkspaceState {
+  /// fixture に入れておくと、起動時の保証が何も足さない。
+  private func homeWorkspace() -> WorkspaceState {
     WorkspaceState(
       name: "Home", rootPath: HomeFolder.url.path, activeTab: 0,
-      boardSelected: boardSelected,
       tabs: [TabState(cwd: "/work/home", agent: nil, explicitTitle: "home")])
   }
 
@@ -76,12 +74,12 @@ final class WindowControllerRestoreTests: OrbeTestCase {
 
   /// アクティブが 0 タブ（休眠）なら surface が 1 つも起きず、`WorkspacesFile` が**完全に等値**で戻る。
   /// 分割比・cwd・エージェントセッション・明示タイトル・上書き設定・最終使用時刻・前回のベース・
-  /// ウィンドウサイズ・Home とそのボードの選択を 1 本で通す——どれか 1 つを復元が落とせばここで落ちる。
+  /// ウィンドウサイズ・Home を 1 本で通す——どれか 1 つを復元が落とせばここで落ちる。
   ///
   /// 0 タブでも前面 workspace として利用した時刻は進む。一方、タブの起床状態は
   /// 永続化しないため、再保存で変わるのはアクティブ側の `lastUsedAt` だけ。
   func testRoundTripForEmptyActiveWorkspaceAdvancesOnlyLastUsedAt() throws {
-    let home = try homeWorkspace(boardSelected: true)
+    let home = homeWorkspace()
     let original = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [
@@ -125,7 +123,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
   /// 背景 workspace も含めて保存値のまま等値で見る。
   func testRoundTripWithMountedTabOnlyAdvancesActiveLastUsedAt() throws {
     let userHome = FileManager.default.homeDirectoryForCurrentUser.path
-    let home = try homeWorkspace(boardSelected: false)
+    let home = homeWorkspace()
     let original = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 1,
       workspaces: [

@@ -24,7 +24,7 @@ final class AgentSessionLog {
       events = kept
       if kept.count != all.count { try SessionLogWriter.rewrite(kept, to: url) }
     } catch {
-      NSLog("[session-log] load failed: \(error)")
+      NSLog("%@", "[session-log] load failed: \(error)")
     }
   }
 
@@ -34,7 +34,7 @@ final class AgentSessionLog {
     do {
       try SessionLogWriter.append(event, to: url)
     } catch {
-      NSLog("[session-log] append failed: \(error)")
+      NSLog("%@", "[session-log] append failed: \(error)")
     }
   }
 

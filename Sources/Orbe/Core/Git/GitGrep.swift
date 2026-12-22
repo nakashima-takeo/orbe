@@ -42,23 +42,18 @@ enum GitGrep {
         let numberEnd = pending[(pathEnd + 1)...].firstIndex(of: 0),
         let textEnd = pending[(numberEnd + 1)...].firstIndex(of: 0x0A)
       {
-        let number = Int(Self.decode(pending[(pathEnd + 1)..<numberEnd])) ?? 0
+        let number = Int(GitRunner.lossyUTF8(pending[(pathEnd + 1)..<numberEnd])) ?? 0
         var text = pending[(numberEnd + 1)..<textEnd]
         if number == 1, text.starts(with: Self.bom) { text = text.dropFirst(Self.bom.count) }
         lines.append(
-          Line(path: Self.decode(pending[start..<pathEnd]), number: number, text: Self.decode(text))
+          Line(
+            path: GitRunner.lossyUTF8(pending[start..<pathEnd]), number: number,
+            text: GitRunner.lossyUTF8(text))
         )
         start = textEnd + 1
       }
       pending = Data(pending[start...])
       return lines
-    }
-
-    /// 不正なバイトは U+FFFD へ落として読む。lint は失敗しうる initializer を求めるが、ここで欲しいのは読めた分の行
-    /// （UTF-8 でないファイルの 1 バイトで、その行の一致を丸ごと捨てない）。
-    private static func decode(_ bytes: Data) -> String {
-      // swiftlint:disable:next optional_data_string_conversion
-      String(decoding: bytes, as: UTF8.self)
     }
   }
 

@@ -5,11 +5,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `orb`（`orbe-cli`）を子プロセスで起こし、全 30 サブコマンドのうち 21（ws・config・`agent list`・
-/// tab・session）が実 `WindowController` を 1 本のライフサイクルとして動かせることを固定する。残る
+/// 実 `orb`（`orbe-cli`）を子プロセスで起こし、ws・config・`agent list`・tab・session の各サブコマンドが
+/// 実 `WindowController` を 1 本のライフサイクルとして動かせることを固定する。
 /// `agent spawn` / `agent resume` は検出の仕込み（偽実行体と `ShellPATH` の差し替え）が要るので
-/// `OrbeCliAgentProcessTests` が、`agent prompt` は `OrbeCliAgentPromptProcessTests` が、`task` は
-/// `OrbeCliTaskProcessTests` が、`wait` は `OrbeCliWaitProcessTests` が持つ。
+/// `OrbeCliAgentProcessTests` が、`agent prompt` は `OrbeCliAgentPromptProcessTests` が、
+/// `wait` は `OrbeCliWaitProcessTests` が持つ。
 ///
 /// 1 本に束ねているのは、`ws new → rename → dir → switch → rm` のように後段が前段の
 /// 状態を前提にする連鎖だから。割ると各テストが同じ fixture を組み直すことになり、測っている
@@ -138,7 +138,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
     let second = control.orbJSON(["tab", "new", "--dir", "/tmp"])
     let secondTab = try XCTUnwrap(second["tabId"] as? Int, "tab new: 2 枚目の tabId を返さない")
 
-    // tab text は生テキストを返す（`--json` なら text キー）。中身はシェルの rc 次第なので
+    // tab text は生テキストを返す（`--json` なら text キー）。中身はシェルの起動の進み具合で変わるので
     // ここで見るのは「読める形で返る」ことだけ——実際の描画内容は agent / mcp のテストが見る。
     XCTAssertNotNil(
       control.orbJSON(["tab", "text", "\(openedTab)"])["text"] as? String,
@@ -188,9 +188,9 @@ final class OrbeCliProcessTests: OrbeTestCase {
     }
   }
 
-  /// `session log`: 2 行・`--limit` はファイル順の末尾を残して stderr で告げる・人向けの行の title 列
-  /// （closed だけ）・相対 `--since` の 3 単位・`--until`・`--session`。境界は 90 分前の opened を 1 行足して
-  /// 見る（サーバは in-process と同じファイルを読む）。
+  /// `session log`: opened → closed の 2 行・`--limit` はファイル順の末尾を残して落としたことを stderr で告げる・人向けの
+  /// 行の title 列（closed だけ）・相対 `--since` の 3 単位・`--until`・`--session`・人向けのセルの制御文字の置き換え。
+  /// 境界と置き換えは 90 分前の opened を 1 行足して見る（サーバは in-process と同じファイルを読む）。
   private func driveSessionLog(_ control: ControlProcess, sessionId: String) throws {
     let log = try XCTUnwrap(control.orbJSON(["session", "log"])["events"] as? [[String: Any]])
     XCTAssertEqual(
@@ -214,7 +214,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
     try SessionLogWriter.append(
       SessionEvent(
         ts: Date().addingTimeInterval(-90 * 60), kind: .opened,
-        workspace: .init(name: "main", rootPath: "/tmp"), cwd: "/tmp",
+        workspace: .init(name: "main", rootPath: "/tmp"), cwd: "/tmp/a\tb\u{202E}c\u{2066}d 🧑‍💻",
         agent: .init(command: "claude", sessionId: oldId)),
       to: XCTUnwrap(AgentSessionLog.fileURL))
     let recent = step(control, ["session", "log", "--since", "30m"], expect: sessionId)
@@ -227,7 +227,12 @@ final class OrbeCliProcessTests: OrbeTestCase {
     XCTAssertEqual(columns.last?[7], "controlAPI", "session log: 人向けの行に origin が載る: \(recent)")
     XCTAssertFalse(recent.contains(oldId), "session log --since 30m: 90 分前の行は落ちる: \(recent)")
     for since in ["2h", "1d"] {
-      step(control, ["session", "log", "--since", since], expect: oldId)
+      let old = step(control, ["session", "log", "--since", since], expect: oldId)
+        .split(separator: "\n").first { $0.contains(oldId) }?
+        .split(separator: "\t", omittingEmptySubsequences: false)
+      XCTAssertEqual(
+        old?[5], "/tmp/a b c d 🧑‍💻",
+        "session log: タブ文字と双方向制御文字は空白になり、ZWJ でつないだ絵文字は残る")
     }
     let hourAgo = SessionEvent.iso8601(Date().addingTimeInterval(-3600))
     XCTAssertEqual(
@@ -308,7 +313,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
   /// **どの** `orb` が走ってもこのインスタンスの socket へ届いて後半が通ってしまう。
   ///
   /// 後半は socket 到達——`orb tab new` がこのインスタンスへ届けば、タブが 2 枚になったこと自体が
-  /// それを示す。観測をタブ集合の実変化で取るのは、タブのテキストがプロンプトのテーマや rc に依るため。
+  /// それを示す。観測をタブ集合の実変化で取るのは、タブのテキストがシェルのプロンプトの形に依るため。
   func testBareOrbResolvesToBundledCliInsideTab() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
@@ -326,7 +331,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
       resolved.stdout.trimmingCharacters(in: .whitespacesAndNewlines), bundled,
       "タブの PATH 先頭が同梱 orb へ解決しない（前置が外れると別インスタンスの orb に落ちる）")
 
-    // シェルが rc を読み終える前に送ると tty の type-ahead に賭けることになり、失われた入力は
+    // シェルの起動が終わる前に送ると tty の type-ahead に賭けることになり、失われた入力は
     // `controlSendText` の無言 no-op として誰も報告しない。プロンプトが描かれてから送る。
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
@@ -334,11 +339,20 @@ final class OrbeCliProcessTests: OrbeTestCase {
           .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       }, "シェルのプロンプトが描かれない（この後の入力は捨てられうる）")
 
-    surface.controlSendText("orb tab new")
+    surface.controlSendText("echo \"$0\"; orb tab new")
     surface.controlSendKey(try XCTUnwrap(ControlKey.parse("enter")))
 
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) { control.target.current.tabs.count == 2 },
       "bare `orb` がタブ内で解決していない: \(surface.controlReadText(scrollback: true) ?? "")")
+
+    // シェルを指定しないタブは、開発者のシェルの設定を読まない dash（`TestIsolation.installShell`）で起動する。親プロセスが
+    // launchd の場合を除くのは、libghostty が `SHELL` を読まないため。
+    if getppid() != 1 {
+      XCTAssertTrue(
+        waitUntil(ControlProcess.tabSettleTimeout) {
+          (surface.controlReadText(scrollback: true) ?? "").contains("/bin/dash")
+        }, "シェルを指定しないタブが、隔離ハーネスの決めたシェルで起動していない（開発者のシェルの設定が読まれる）")
+    }
   }
 }

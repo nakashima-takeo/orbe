@@ -27,7 +27,7 @@ flowchart LR
 | 実行体 | 役割 | 依存 | spec |
 |---|---|---|---|
 | `Orbe.app` | ターミナル本体。libghostty を静的リンクし Metal 描画 | GhosttyKit・swift-markdown・swift-cmark・WebKit・Sparkle | [terminal/core](spec/terminal/core.md) |
-| `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / wait） | Foundation のみ | [control/cli](spec/control/cli.md) |
+| `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / session / harness / wait） | Foundation のみ | [control/cli](spec/control/cli.md) |
 | `orbe-report` | エージェント CLI の hook から状態を報告 | Foundation のみ | [agent/notify](spec/agent/notify.md) |
 | `orbe-mcp` | MCP（stdio）を制御チャネルへ転送するブリッジ | Foundation のみ | [control/api](spec/control/api.md) |
 | `orbe-sound` | 通知音の制作ループ CLI（dev 専用・`.app` 非同梱・制御チャネルに繋がない） | Foundation・OrbeSound | [agent/sound](spec/agent/sound.md) |
@@ -47,6 +47,7 @@ flowchart LR
 | `app-state.json` | アプリの内部簿記（PATH キャッシュ・UI 言語など） | 同上 |
 | `gui.conf` | 設定パレットが再生成する ghostty conf の最終層 | [platform/config](spec/platform/config.md) |
 | `control.sock` | 制御チャネルの Unix socket | [control/api](spec/control/api.md) |
+| `instance.lock` | state dir の専有（同時に使う GUI プロセスを 1 つに保つ） | [platform/persistence](spec/platform/persistence.md#state-ディレクトリの専有) |
 
 ## Sources/ モジュール構成
 
@@ -61,9 +62,9 @@ Sources/
       Markdown/          Markdown の HTML 化と脚注の前処理（AppKit 非依存）
       Shell/             ログインシェル由来の PATH 解決・GUI エディタ起動
     Features/            機能単位（Agent / Attention / Chrome / Completion /
-                         Control / Help / MenuBar /
+                         Control / Editor / Harness / Help / MenuBar /
                          Search / Settings / Sound / Update / Workspace /
-                         WorktreePalette）
+                         Worktree / WorktreePalette）
     DesignSystem/        トークン・パレット・共有コンポーネント（正は design/）
   OrbePaths/             state dir / control.sock 解決の共有土台（Foundation のみ）
   OrbeSound/             通知音の純 DSP 層（合成語彙・カタログ・レンダラ・取り込み・解析。Foundation のみ）

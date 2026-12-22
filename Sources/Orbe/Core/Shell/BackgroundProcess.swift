@@ -1,6 +1,6 @@
 import Foundation
 
-/// 裏の 1 回。子を専用のプロセスグループで起こし、経過時間・無出力（任意）・出力量の上限で打ち切り、グループごと片付けてから返る。
+/// 裏の 1 回。子を専用のプロセスグループで起こし、経過時間・出力量の上限で打ち切り、グループごと片付けてから返る。
 ///
 /// 実行の寿命＝グループの寿命。リーダーの終了は回収せずに観測し（`waitid` の `WNOWAIT`）、グループへ SIGTERM を送って
 /// 背景に残った孫を片付けてから、最後にリーダーを回収する。回収してから `killpg` すると、空いた pgid が再利用されたときに
@@ -29,21 +29,15 @@ final class BackgroundProcess {
 
   private var stdoutCaptured = Captured()
   private var stderrCaptured = Captured()
-  private var lines: LineSplitter?
   private var stdoutEOF = false
   private var stderrEOF = false
 
-  private var startedAt: TimerClock.Instant
-  private var lastActivity: TimerClock.Instant
   private var cancelLimit: (@Sendable () -> Void)?
   private var sources: [DispatchSourceProtocol] = []
 
   init(_ spec: Spec, clock: TimerClock = .uptime) {
     self.spec = spec
     self.clock = clock
-    startedAt = clock.now()
-    lastActivity = startedAt
-    if case .lines(let maxLength, _) = spec.stdout { lines = LineSplitter(maxLength: maxLength) }
   }
 
   /// 実行して終わりまで待つ。呼び出し元スレッドを塞ぐので、裏のスレッドから呼ぶ。1 インスタンスにつき 1 回だけ。
@@ -61,9 +55,7 @@ final class BackgroundProcess {
     }
     if started { done.wait() }
     return queue.sync {
-      Outcome(
-        ending: ending ?? .stopped, stdout: stdoutCaptured, stderr: stderrCaptured,
-        droppedLines: lines?.dropped ?? 0)
+      Outcome(ending: ending ?? .stopped, stdout: stdoutCaptured, stderr: stderrCaptured)
     }
   }
 
@@ -144,8 +136,6 @@ final class BackgroundProcess {
 
     pid = child
     launched = true
-    startedAt = clock.now()
-    lastActivity = startedAt
     watchExit()
     read(out.read, isStdout: true)
     read(err.read, isStdout: false)
@@ -207,7 +197,6 @@ final class BackgroundProcess {
       while true {
         let count = Darwin.read(fd, &buffer, buffer.count)
         if count > 0 {
-          lastActivity = clock.now()
           receive(Data(buffer[0..<count]), isStdout: isStdout)
           continue
         }
@@ -249,31 +238,16 @@ final class BackgroundProcess {
   // MARK: - 出力
 
   private func receive(_ data: Data, isStdout: Bool) {
-    guard isStdout else {
+    if isStdout {
+      capture(data, into: &stdoutCaptured, spec.stdout)
+    } else {
       capture(data, into: &stderrCaptured, spec.stderr)
-      return
     }
-    switch spec.stdout {
-    case .collect(let rule): capture(data, into: &stdoutCaptured, rule)
-    case .lines: deliverLines { $0.feed(data, onLine: $1) }
-    }
-  }
-
-  /// 行を受け手へ渡し、受け手が終わり方を返したらそれで打ち切る。
-  private func deliverLines(_ body: (inout LineSplitter, (Data) -> Bool) -> Bool) {
-    guard case .lines(_, let onLine) = spec.stdout, lines != nil else { return }
-    var cut: Ending?
-    let proceeds = body(&lines!) { line in
-      cut = onLine(line)
-      return cut == nil
-    }
-    if !proceeds, let cut { terminate(cut) }
   }
 
   private func noteEOF(isStdout: Bool) {
     if isStdout {
       stdoutEOF = true
-      deliverLines { $0.finish(onLine: $1) }
     } else {
       stderrEOF = true
     }
@@ -283,23 +257,8 @@ final class BackgroundProcess {
   // MARK: - 上限と停止
 
   private func armLimit() {
-    cancelLimit = clock.schedule(nextLimitDeadline(), queue) { [unowned self] in checkLimits() }
-  }
-
-  private func nextLimitDeadline() -> TimerClock.Instant {
-    let elapsedDeadline = startedAt + spec.elapsedLimit
-    return spec.idleLimit.map { min(elapsedDeadline, lastActivity + $0) } ?? elapsedDeadline
-  }
-
-  /// 期限で目覚めたら測り直す。出力が来ていれば無出力の期限は延びている。
-  private func checkLimits() {
-    let now = clock.now()
-    if now >= startedAt + spec.elapsedLimit {
+    cancelLimit = clock.schedule(clock.now() + spec.elapsedLimit, queue) { [unowned self] in
       terminate(.limited(.elapsed))
-    } else if let idle = spec.idleLimit, now >= lastActivity + idle {
-      terminate(.limited(.idle))
-    } else {
-      armLimit()
     }
   }
 

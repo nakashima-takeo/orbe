@@ -5,9 +5,8 @@ import OrbeProcess
 // Orbe エージェント状態の報告 CLI。各 CLI の hook（シム orbe-agent-status.sh）から
 // `orbe-report <agent> <state>` で呼ばれ、発信元タブの状態を Orbe の制御ソケットへ
 // JSON-RPC 1 行で送る。Orbe が注入する env（ORBE_TAB/ORBE_SOCK）が無ければ no-op。
-// Orbe は接続の向こうのプロセスから報告者のプロセスグループをたどるので、応答の 1 行を受けるまで
-// 接続を保つ（先に終了するとたどれない）。hook は claude のターンを同期で止めるため、送受信の待ちには
-// 上限を付け、Orbe が応答しなくても exit 0 で抜ける。
+// 応答の 1 行まで待つのは、hook が終わる前に報告を Orbe へ反映させ終えるため。hook は claude のターンを
+// 同期で止めるので、送受信の待ちには 2 秒の上限を付け、Orbe が応答しなくても exit 0 で抜ける。
 
 let env = ProcessInfo.processInfo.environment
 
