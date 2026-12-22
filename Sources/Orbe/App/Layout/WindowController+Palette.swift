@@ -235,6 +235,15 @@ extension WindowController {
     }
   }
 
+  /// 改名は位置（`editingIndex`）に結び付き、対象は常に選んでいるタブ。位置が選んでいるタブの位置とずれていれば取り消す。選択を
+  /// 替えずにタブの並びを変える経路（選んでいないタブの閉鎖・並び替え）が呼ぶ。
+  func endTabRenameIfDetached() {
+    guard let editing = statusModel.editingIndex, editing != current.selectedTabIndex else {
+      return
+    }
+    endTabRename()
+  }
+
   /// アクティブウィンドウに載っている端末面・ハーネス面・エディター面のリンクホバープレビューを消去する。
   func clearAllHoveredLinks(detaching: Bool) {
     for case let faces as GroupFacesView in model.content.subviews {
