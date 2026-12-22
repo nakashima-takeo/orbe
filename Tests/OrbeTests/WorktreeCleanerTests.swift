@@ -15,8 +15,7 @@ final class WorktreeCleanerTests: OrbeTestCase {
       .appendingPathComponent("orbe-cleaner-repo-\(UUID().uuidString)")
     try TempGitRepo.place(at: dir)
     repo = try open()
-    cleaner = WorktreeCleaner(
-      repo: repo, localization: LocalizationStore(language: .ja), prunablePaths: [])
+    cleaner = makeCleaner()
   }
 
   /// **削除の直前に status をもう一度叩く。** 分類の後に汚れた worktree は消さず、
@@ -102,13 +101,25 @@ final class WorktreeCleanerTests: OrbeTestCase {
   func testPrunableWorktreeSkipsTheStatusGate() throws {
     let wt = try addWorktree("wt-gone", branch: "feat/gone")
     try FileManager.default.removeItem(atPath: wt.path)
-    cleaner = WorktreeCleaner(
-      repo: repo, localization: LocalizationStore(language: .ja), prunablePaths: [wt.path])
+    cleaner = makeCleaner(prunablePaths: [wt.path])
 
     let outcomes = try run([wt.request(deleteBranch: false)])
 
     XCTAssertEqual(outcomes[wt.path], .succeeded(branch: nil, pruned: true))
     XCTAssertFalse(git(["worktree", "list"]).stdoutText.contains(wt.path), "登録が残らない")
+  }
+
+  /// 一覧を読んだ時点で実体が無かった worktree も、削除の直前に実体が戻っていれば、未コミットの変更を確かめる。
+  /// 省くと、外付けディスクの再接続や同じパスへの作り直しで戻った変更を、確かめずに消す。
+  func testWorktreeThatReappearedIsCheckedBeforeDeletion() throws {
+    let wt = try addWorktree("wt-back", branch: "feat/back")
+    try write("a.txt", "edited", in: wt.path)
+    cleaner = makeCleaner(prunablePaths: [wt.path])
+
+    let outcomes = try run([wt.request(deleteBranch: false)])
+
+    XCTAssertEqual(outcomes[wt.path], .failed(CleanFailure(step: .dirty, log: "")))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: wt.path))
   }
 
   /// ブランチ削除だけが落ちた行の再試行は、**worktree のステップを飛ばしてブランチ削除から撃つ**。
@@ -159,6 +170,12 @@ final class WorktreeCleanerTests: OrbeTestCase {
     func request(deleteBranch: Bool) -> CleanDeleteRequest {
       CleanDeleteRequest(path: path, branch: branch, head: head, deleteBranch: deleteBranch)
     }
+  }
+
+  private func makeCleaner(prunablePaths: Set<String> = []) -> WorktreeCleaner {
+    WorktreeCleaner(
+      repo: repo, localization: LocalizationStore(language: .ja), prunablePaths: prunablePaths,
+      occupancy: { _ in nil })
   }
 
   private func addWorktree(_ name: String, branch: String) throws -> Worktree {

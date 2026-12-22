@@ -28,7 +28,11 @@ extension WorktreePaletteDataProvider {
     }
     WorktreeCleaner(
       repo: repo, localization: localization,
-      prunablePaths: Set(facts.worktrees.filter(\.isPrunable).map(\.path))
+      prunablePaths: Set(facts.worktrees.filter(\.isPrunable).map(\.path)),
+      occupancy: { [currentUsage] path in
+        WorktreeCleanClassifier.occupancies(
+          worktreePaths: [path], from: currentUsage().occupancies)[path]
+      }
     ).run(requests, token: token, progress: progress) { [weak self] in
       // 削除は必ず prune の後に起きるので、分類ごと引き直してよい。作業ツリーの汚れも捨てて、引き直しの
       // 着地で全 worktree を測り直す。

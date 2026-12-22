@@ -37,6 +37,8 @@ enum CleanFailureStep: Equatable {
   case dirty
   /// 削除の直前に見た gitdir に停止中の git 操作が残っており、削除を実行する前に中止した。
   case operationInProgress
+  /// 削除の直前に見た worktree の中に占有があり、削除を実行する前に中止した。
+  case inUse(WorktreeOccupancy)
   /// `git worktree remove` が拒否された。
   case worktree
   /// worktree は消えたが、ブランチ削除が拒否された（先端が動いた等）。
@@ -44,7 +46,7 @@ enum CleanFailureStep: Equatable {
 }
 
 /// 失敗 1 件。`log` は失敗行の 2 段目へ出す git の生 stderr（打ち切りならその文言、
-/// 実行前に止めた `.dirty` では空）。
+/// 実行前に止めた `.dirty`・`.operationInProgress`・`.inUse` では空）。
 struct CleanFailure: Equatable {
   let step: CleanFailureStep
   let log: String

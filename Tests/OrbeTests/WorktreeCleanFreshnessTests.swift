@@ -212,7 +212,77 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
     XCTAssertFalse(model.items.contains { $0.action == opensDrop }, "消した worktree は一覧の行にも無い")
   }
 
+  /// **画面を開いた後に使われ始めた worktree は、ディレクトリもブランチも消えない。** 残りの削除は続き、使われなく
+  /// なれば同じ依頼の再試行で消える。壊れると、動いているタブの作業ディレクトリと、未保存の編集の保存先を失う。
+  func testWorktreesThatCameIntoUseAreKeptUntilReleased() throws {
+    try makeWorktree("wt-tab", branch: "feat/tab")
+    try makeWorktree("wt-edit", branch: "feat/edit")
+    try makeWorktree("wt-free", branch: "feat/free")
+    var usage = WorktreeUsage()
+    let model = WorktreePaletteModel()
+    let provider = makeProvider(model, usage: { usage })
+    provider.load()
+    XCTAssertTrue(waitUntil(30) { model.classification != nil && !provider.classificationPending })
+    let requests = try ["feat/tab", "feat/edit", "feat/free"].map { branch in
+      let found = try XCTUnwrap(row(model, branch: branch))
+      return CleanDeleteRequest(
+        path: found.id, branch: branch, head: found.head, deleteBranch: true)
+    }
+    let (tab, edit, free) = (requests[0], requests[1], requests[2])
+    let document = edit.path + "/a.txt"
+
+    // 1 件目の作業ツリーの汚れを調べている間に使われ始める（調べた結果は、この main キューの処理より後に届く）。
+    let first = delete([tab, edit, free], with: provider) {
+      usage = WorktreeUsage(
+        tabs: [WorktreeTabSnapshot(cwd: tab.path, title: "", agentState: nil, isActive: true)],
+        unsavedDocuments: [document])
+    }
+
+    let tabInUse = CleanOutcome.failed(
+      CleanFailure(step: .inUse(.tab(cwd: tab.path, agentState: nil)), log: ""))
+    let documentInUse = CleanOutcome.failed(
+      CleanFailure(step: .inUse(.unsavedDocument(path: document)), log: ""))
+    XCTAssertEqual(first[tab.path], tabInUse)
+    XCTAssertEqual(first[edit.path], documentInUse)
+    XCTAssertEqual(first[free.path], .succeeded(branch: "feat/free", pruned: false))
+    let branches = git(["branch"]).stdoutText
+    for kept in [tab, edit] {
+      XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path))
+      XCTAssertTrue(branches.contains(try XCTUnwrap(kept.branch)))
+    }
+
+    // 使われているうちに削除を始めれば、汚れを調べている間に使われなくなっても残す（その間に保存された変更は、
+    // 調べた結果に出ないことがある）。
+    let released = delete([tab, edit], with: provider) { usage = WorktreeUsage() }
+    XCTAssertEqual(released[tab.path], tabInUse)
+    XCTAssertEqual(released[edit.path], documentInUse)
+
+    XCTAssertTrue(waitUntil(30) { !provider.classificationPending })
+    let retried = delete([tab, edit], with: provider)
+    XCTAssertEqual(retried[tab.path], .succeeded(branch: "feat/tab", pruned: false))
+    XCTAssertEqual(retried[edit.path], .succeeded(branch: "feat/edit", pruned: false))
+  }
+
   // MARK: - ヘルパ
+
+  /// 依頼を削除し、1 件ごとの結果をパスで集める。`onStart` は、1 件の削除を始めた直後に、main キューの処理として呼ぶ。
+  private func delete(
+    _ requests: [CleanDeleteRequest], with provider: WorktreePaletteDataProvider,
+    onStart: @escaping () -> Void = {}
+  ) -> [String: CleanOutcome] {
+    var outcomes: [String: CleanOutcome] = [:]
+    let done = expectation(description: "delete")
+    provider.deleteWorktrees(requests, token: CleanRunToken()) { progress in
+      switch progress {
+      case .started: DispatchQueue.main.async { onStart() }
+      case .finished(let path, let outcome): outcomes[path] = outcome
+      }
+    } completion: {
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 30)
+    return outcomes
+  }
 
   private static let repository = GitHubRepoName(nameWithOwner: "o/r")
 
@@ -224,12 +294,12 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
       .found(Self.repository), for: Self.repository, key: repo.commonDir)
   }
 
-  func makeProvider(_ model: WorktreePaletteModel, tabs: [WorktreeTabSnapshot] = [])
-    -> WorktreePaletteDataProvider
-  {
+  func makeProvider(
+    _ model: WorktreePaletteModel, usage: @escaping () -> WorktreeUsage = { WorktreeUsage() }
+  ) -> WorktreePaletteDataProvider {
     WorktreePaletteDataProvider(
       cwd: dir.path, model: model, localization: LocalizationStore(language: .ja),
-      worktreeTemplate: WorktreePathTemplate.defaultTemplate, tabs: tabs, openLists: .idle())
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, usage: usage, openLists: .idle())
   }
 
   /// `origin` を持ち、push 済みブランチの remote 側が消えている（prune で `[gone]` が立つ）形。
