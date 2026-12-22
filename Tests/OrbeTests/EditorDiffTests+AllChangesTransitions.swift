@@ -198,11 +198,10 @@ extension EditorDiffTests {
     presentationChanges = 0
 
     // 同じ規模の裏計算が確実に完了するまで待ち、非表示中の副作用が無いことを確かめる。
-    let limit = LineDiff.diff
     var done = false
     Task.detached(priority: .userInitiated) {
-      _ = DiffRows.hunks(old: TextRope(headText), new: TextRope(nextIndex), limit: limit)
-      _ = DiffRows.hunks(old: TextRope(nextIndex), new: TextRope(nextWork), limit: limit)
+      _ = DiffRows.comparison(old: TextRope(headText), new: TextRope(nextIndex))
+      _ = DiffRows.comparison(old: TextRope(nextIndex), new: TextRope(nextWork))
       await MainActor.run { done = true }
     }
     pumpMain(until: { done }, "対照の裏計算が終わる")
