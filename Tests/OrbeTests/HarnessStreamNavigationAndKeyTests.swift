@@ -186,7 +186,7 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     XCTAssertNil(model.inspectedSessionId, "閲覧中セッション消滅時は親 s1 へ戻る")
     XCTAssertNil(model.scrollTracker(for: "s1").lastJumpedTurnIndex, "親復帰時にターンカーソルをクリアする")
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "親復帰時に旧スクロール要求をクリアする")
-    if case .assistantMessage(let blocks)? = model.displayedItems.first(where: {
+    if case .assistantMessage(let blocks, _)? = model.displayedItems.first(where: {
       $0.id == "p-message-0"
     })?.kind {
       XCTAssertEqual(blocks.first?.plainText, "親の進行中出力", "親復帰時に親の進行中出力を再構築する")

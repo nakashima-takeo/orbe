@@ -16,8 +16,7 @@ struct HarnessMarkdownCodeBlockView: View {
 
   @State private var viewportWidth: CGFloat = 0
   @State private var isHoveringCard = false
-  @State private var isCopied = false
-  @State private var copyResetTask: Task<Void, Never>?
+  @State private var copyFeedback = HarnessCopyFeedback()
   @State private var resolved: ResolvedSpans?
   @State private var lastStreamingHighlightAt: ContinuousClock.Instant?
 
@@ -128,8 +127,8 @@ struct HarnessMarkdownCodeBlockView: View {
     }
     .overlay(alignment: .topTrailing) {
       if language == nil {
-        let isVisible = isHoveringCard || isCopied
-        floatingCopyButton
+        let isVisible = isHoveringCard || copyFeedback.isCopied
+        copyButton(style: .floating)
           .opacity(isVisible ? 1 : 0)
           .allowsHitTesting(isVisible)
           // 不透明度 0 の要素は SwiftUI が AX から外すため、VoiceOver から常時実行できるよう明示的に戻す。
@@ -152,10 +151,10 @@ struct HarnessMarkdownCodeBlockView: View {
       await runHighlightTask()
     }
     .onChange(of: code) { _, _ in
-      resetCopyFeedback()
+      copyFeedback.reset()
     }
     .onDisappear {
-      resetCopyFeedback()
+      copyFeedback.reset()
     }
   }
 
@@ -167,7 +166,7 @@ struct HarnessMarkdownCodeBlockView: View {
         .lineLimit(1)
         .truncationMode(.tail)
       Spacer(minLength: Theme.Space.step)
-      HarnessCodeCopyButton(isCopied: isCopied, isFloating: false, onCopy: copyCode)
+      copyButton(style: .bar)
     }
     .frame(height: Theme.Layout.harnessMdCodeHeaderHeight)
     .padding(.leading, Theme.Layout.harnessMdCodeHeaderPadLeading)
@@ -180,8 +179,8 @@ struct HarnessMarkdownCodeBlockView: View {
     }
   }
 
-  private var floatingCopyButton: some View {
-    HarnessCodeCopyButton(isCopied: isCopied, isFloating: true, onCopy: copyCode)
+  private func copyButton(style: HarnessCopyButton.Style) -> some View {
+    HarnessCopyButton(style: style, isCopied: copyFeedback.isCopied) { copyFeedback.copy(code) }
   }
 
   private var codeBodyView: some View {
@@ -211,10 +210,10 @@ struct HarnessMarkdownCodeBlockView: View {
           )
           if let caret {
             HarnessStreamingCaretTimeline(caret: caret) { visible in
-              HarnessCodeBlockTextRepresentable(config: config, isCaretVisible: visible)
+              HarnessSelectableTextRepresentable(config: config, isCaretVisible: visible)
             }
           } else {
-            HarnessCodeBlockTextRepresentable(config: config, isCaretVisible: false)
+            HarnessSelectableTextRepresentable(config: config)
           }
         }
       }
@@ -254,24 +253,6 @@ struct HarnessMarkdownCodeBlockView: View {
     resolved = ResolvedSpans(language: language, code: code, spans: spans)
   }
 
-  private func copyCode() {
-    AppPasteboard.copy(code)
-    copyResetTask?.cancel()
-    isCopied = true
-    copyResetTask = Task { @MainActor in
-      try? await Task.sleep(for: .milliseconds(1_500))
-      guard !Task.isCancelled else { return }
-      isCopied = false
-      copyResetTask = nil
-    }
-  }
-
-  private func resetCopyFeedback() {
-    copyResetTask?.cancel()
-    copyResetTask = nil
-    if isCopied { isCopied = false }
-  }
-
   /// UTF-16 オフセットの `[HighlightSpan]` を単一走査で `NSAttributedString` へ適用する。
   static func attributedCode(_ code: String, spans: [HighlightSpan]) -> NSAttributedString {
     let font = Theme.Typography.harnessMdCode
@@ -300,81 +281,5 @@ struct HarnessMarkdownCodeBlockView: View {
       result.addAttribute(.foregroundColor, value: color, range: span.range)
     }
     return result
-  }
-}
-
-private struct HarnessCodeBlockTextRepresentable: NSViewRepresentable {
-  let config: HarnessSelectableTextView.ContentConfiguration
-  let isCaretVisible: Bool
-
-  func makeNSView(context: Context) -> HarnessSelectableTextView {
-    let view = HarnessSelectableTextView()
-    view.applyContentIfNeeded(config)
-    view.setCaretVisible(isCaretVisible)
-    return view
-  }
-
-  func updateNSView(_ nsView: HarnessSelectableTextView, context: Context) {
-    nsView.applyContentIfNeeded(config)
-    nsView.setCaretVisible(isCaretVisible)
-  }
-
-  func sizeThatFits(
-    _ proposal: ProposedViewSize, nsView: HarnessSelectableTextView, context: Context
-  ) -> CGSize? {
-    nsView.fittingSize(for: proposal)
-  }
-}
-
-private struct HarnessCodeCopyButton: View {
-  let isCopied: Bool
-  let isFloating: Bool
-  let onCopy: () -> Void
-
-  @Environment(\.localization) private var localization
-  @State private var isHovering = false
-
-  var body: some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessMdCopyButtonRadius)
-    let foreground: Color =
-      isCopied
-      ? Color.theme.success
-      : (isHovering ? Color.theme.textPrimary : Color.theme.textMuted)
-    let label = localization.string(isCopied ? .harnessMarkdownCopied : .harnessMarkdownCopy)
-    return Button(action: onCopy) {
-      HStack(spacing: Theme.Layout.harnessMdCopyButtonGap) {
-        MarkGlyph(
-          kind: isCopied ? .success : .copy,
-          width: Theme.Layout.harnessMdCopyGlyphSize,
-          color: foreground
-        )
-        Text(verbatim: label)
-          .font(Font.theme.harnessMdCopyButton)
-          .foregroundStyle(foreground)
-      }
-      .padding(.horizontal, Theme.Layout.harnessMdCopyButtonPadX)
-      .padding(.vertical, Theme.Layout.harnessMdCopyButtonPadY)
-      .background {
-        if isFloating {
-          shape.fill(Color.theme.bgBase)
-            .overlay {
-              if isHovering {
-                shape.fill(Color.theme.surfaceInk.opacity(Theme.Opacity.harnessGhostHover))
-              }
-            }
-        } else if isHovering {
-          shape.fill(Color.theme.surfaceInk.opacity(Theme.Opacity.harnessGhostHover))
-        }
-      }
-      .overlay {
-        if isFloating {
-          shape.strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline)
-        }
-      }
-      .contentShape(shape)
-    }
-    .buttonStyle(.plain)
-    .onHover { isHovering = $0 }
-    .accessibilityLabel(label)
   }
 }

@@ -128,6 +128,7 @@ extension L10n {
     .harnessStreamEmpty: ("まだ履歴はありません。", "No messages yet."),
     .harnessMarkdownCopy: ("コピー", "Copy"),
     .harnessMarkdownCopied: ("コピー済み", "Copied"),
+    .harnessCopyResponse: ("回答をコピー", "Copy Response"),
     .harnessMarkdownTaskChecked: ("完了済みタスク", "Completed task"),
     .harnessMarkdownTaskUnchecked: ("未完了タスク", "Incomplete task"),
   ]

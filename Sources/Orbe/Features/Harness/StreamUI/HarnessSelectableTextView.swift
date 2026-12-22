@@ -32,6 +32,10 @@ class HarnessSelectableTextView: NSTextView {
   /// CoreText / TextKit 1 の `greatestFiniteMagnitude` 座標溢れを避ける無限幅の代替値。
   static let unconstrainedWidth: CGFloat = 10_000_000
 
+  /// 右クリックメニューの「回答をコピー」。確定した回答の外では `nil`。
+  var responseCopy: HarnessResponseCopy?
+  var localization = LocalizationStore(language: .systemDefault)
+
   private let ownedStorage: NSTextStorage
   let harnessLayoutManager: HarnessTextLayoutManager
 
@@ -285,6 +289,9 @@ class HarnessSelectableTextView: NSTextView {
   func isPointInInteractiveArea(_ localPoint: NSPoint) -> Bool {
     logicalBounds.contains(localPoint)
   }
+
+  /// 点の下のリンクに対する右クリックメニューの項目。
+  func linkMenuItems(at localPoint: NSPoint) -> [ActionMenu.Item] { [] }
 
   // MARK: - Plain-Text Copy & Selection Lifecycle
 

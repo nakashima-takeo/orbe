@@ -1528,9 +1528,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case linkConfirmMessageDefaultApp
   case linkConfirmMessageExternalGitRepo
   case linkConfirmOpen
+  case linkOpen
+  case linkCopy
   case linkBlockedTitle
   case linkBlockedOK
-  case linkBlockedCopy
   case linkBlockedMalformed
   case linkBlockedUnsafeCharacters
   case linkBlockedInvalidWeb
@@ -1820,6 +1821,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStreamEmpty
   case harnessMarkdownCopy
   case harnessMarkdownCopied
+  case harnessCopyResponse
   case harnessMarkdownTaskChecked
   case harnessMarkdownTaskUnchecked
   case harnessLogVerbDelegate
