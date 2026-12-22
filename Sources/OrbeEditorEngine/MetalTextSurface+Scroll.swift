@@ -49,6 +49,15 @@ extension MetalTextSurface {
     transact { transaction?.scrollTo.y = .row(position) }
   }
 
+  func readingPosition(of position: RowPosition) -> ReadingPosition {
+    guard let text = currentContent?.text else { return ReadingPosition(offset: 0) }
+    return rows.reading(of: position, in: text)
+  }
+
+  func scroll(to reading: ReadingPosition) {
+    transact { transaction?.scrollTo.y = .reading(reading) }
+  }
+
   func lineRow(of position: RowPosition) -> LineRow { rows.lineRow(of: position) }
 
   func position(ofLineRow row: LineRow) -> RowPosition { rows.position(ofLineRow: row) }
@@ -99,11 +108,11 @@ extension MetalTextSurface {
   /// 縦の範囲 `span`（見せ方を頼んだ場が出した、区間の行の縦の範囲。表示の単位）を縦に置いた位置（本文の横は描画スレッドが
   /// 行を組んで寄せる）。ページ送りの量は本文の場だけが送る。今の位置から動かなければ nil。
   func position(
-    after transaction: Transaction, span: Range<Double>?, lineCount: Int, shown: StackShownCache
+    after transaction: Transaction, span: Range<Double>?, text: TextRope?, shown: StackShownCache
   ) -> SIMD2<Double>? {
     let view = surfaceView(in: shown)
     let now = view.position
-    var p = position(transaction.scrollTo, over: now, lineCount: lineCount)
+    var p = position(transaction.scrollTo, over: now, in: text)
     let stopsGlide =
       transaction.glide == nil
       && (place?.scroll.isGliding(at: CACurrentMediaTime()) == true
@@ -128,21 +137,29 @@ extension MetalTextSurface {
     return p == now && !stopsGlide ? nil : p
   }
 
-  /// 頼まれた位置 `request` を、今の位置 `now` に当てた位置——頼まれていない軸は今のまま。縦の並びの中の位置は、行の数が
-  /// `lineCount` の今の縦の並びで位置にし、最後の項目の上端までに収める。
-  func position(_ request: ScrollRequest, over now: SIMD2<Double>, lineCount: Int) -> SIMD2<Double>
+  /// 頼まれた位置 `request` を、今の位置 `now` に当てた位置——頼まれていない軸は今のまま。縦の並びの中の位置と読んでいた所は、
+  /// 本文が `text`（写しが無ければ nil）の今の縦の並びで位置にし、最後の項目の上端までに収める。
+  func position(_ request: ScrollRequest, over now: SIMD2<Double>, in text: TextRope?)
+    -> SIMD2<Double>
   {
     var p = now
     if let x = request.x { p.x = x }
     switch request.y {
     case .none: break
     case .offset(let y): p.y = y
-    case .row(let position):
-      let unit = min(
-        max(0, rows.unit(of: position, lineCount: lineCount)), rows.lastUnit(lineCount: lineCount))
-      p.y = unit * Double(config.lineHeight)
+    case .row(let position): p.y = top(of: position, lineCount: text?.lineCount ?? 1)
+    case .reading(let reading):
+      guard let text else { break }
+      p.y = top(of: rows.position(ofReading: reading, in: text), lineCount: text.lineCount)
     }
     return p
+  }
+
+  /// 縦の並びの中の位置 `position` の上端（最後の項目の上端までに収める）。
+  private func top(of position: RowPosition, lineCount: Int) -> Double {
+    min(
+      max(0, rows.unit(of: position, lineCount: lineCount)), rows.lastUnit(lineCount: lineCount))
+      * Double(config.lineHeight)
   }
 
   /// 行の数が `lineCount` のときの範囲の値（縦の端は今の縦の並びの最後の項目）。見えている大きさは本文の区画から上端の
