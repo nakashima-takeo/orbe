@@ -53,7 +53,8 @@ final class HarnessStash {
     items = saved
   }
 
-  /// U+0000 は SQLite の `length()` が文の終わりと数え、先頭にあると本文が非空の制約に反するため除く。
+  /// SQLite の `length()` は U+0000 を文字列の終端とみなし、先頭にあると本文が非空の制約に反するため、
+  /// U+0000 を除く。
   private static func storable(_ text: String) -> String? {
     let text = text.replacingOccurrences(of: "\0", with: "")
     return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text

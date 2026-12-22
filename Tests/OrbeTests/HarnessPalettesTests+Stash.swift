@@ -68,7 +68,7 @@ extension HarnessPalettesTests {
     XCTAssertNil(wc.model.harnessStashPopover)
   }
 
-  /// 確認の到着ではポップオーバーを閉じず、確認待ちの間も予約へ送れて予約の行が出る。別のオーバーレイへの差し替えは、
+  /// 確認の到着ではポップオーバーを閉じず、確認待ちの間も予約へ送れて予約の行が出る。別のオーバーレイへの差し替えでは、
   /// 書いている文を保存してから解放する。
   func testStashPopoverSurvivesInquiryAndSavesEditOnReplacement() throws {
     let env = try makeLivePaletteWindow("ws-stash-inquiry")

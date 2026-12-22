@@ -2,7 +2,7 @@ import SwiftUI
 
 /// カード直結ポップオーバーで共通のキー受け口（器を常設の focus 先にして ↑↓・⌘↑↓・↵・→・esc・⇥ を受ける）。
 /// 検索欄を持つ面では ↵ を入力欄の確定（IME 変換確定では発火しない `onSubmit`）へ委ね、←→ は欄のカーソル移動に残す。
-/// 祖先のキー受けは内側の欄より先に届くため、複数行の欄で編集している間は ⇥ 以外をすべて欄へ通す。
+/// 祖先のキー受けには内側の欄より先にキーが届くため、複数行の欄で編集している間は ⇥ 以外をすべて欄へ通す。
 struct HarnessPopoverKeyCapture: ViewModifier {
   let hasField: Bool
   let isEditing: Bool

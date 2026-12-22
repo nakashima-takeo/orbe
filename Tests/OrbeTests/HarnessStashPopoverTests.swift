@@ -52,7 +52,7 @@ final class HarnessStashPopoverTests: PaletteCardWindowTestCase {
     XCTAssertEqual(makePopover([]).selectedRow, .add, "0 件なら追加の行")
   }
 
-  /// 書いた文を捨てるのは取り消しだけで、別のカードへ移る・`⌃S`・終わらせる操作では保存する。空白だけの本文は
+  /// 書いた文を捨てるのは取り消しだけで、別のカードへ移る・`⌃S`・編集を終える操作では保存する。空白だけの本文は
   /// 項目を書き換えず、追加もしない。
   func testEditingIsSavedExceptOnCancel() {
     let popover = makePopover(["二", "一"])
