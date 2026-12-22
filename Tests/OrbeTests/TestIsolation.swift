@@ -177,14 +177,15 @@ enum TestIsolation {
   /// - zsh にしないのは、起動の途中で端末を失うと、個人の設定を読まなくても終わらずに残るため。
   /// - `/etc/profile` を読むのは、利用者のログインシェルと同じく `path_helper` に `PATH` を並べ替えさせるため。
   /// - dash に引数を渡さないのは、`-l` を渡すと利用者の `~/.profile` を読むため。
-  /// - `ENV` を空にするのは、対話の dash が `ENV` の指すファイルを読むため。
+  /// - `BASH_ENV` と `ENV` を外すのは、libghostty がシェルの前に起動する bash と、対話の dash が、それぞれの指すファイルを
+  ///   読むため。
   /// - `ZDOTDIR` も張るのは、`SHELL` に依らず起動される zsh があるため（補完の候補を作る `/bin/zsh -c` と、このプロセスの
   ///   親が launchd のときに libghostty が起動するログインシェル）。
   private static func installShell(in dir: URL) {
     let script = dir.appendingPathComponent("shell")
     let zdotdir = dir.appendingPathComponent("zdotdir", isDirectory: true)
     do {
-      try "#!/bin/sh\n. /etc/profile\nENV= exec /bin/dash\n"
+      try "#!/bin/sh\n. /etc/profile\nexec /bin/dash\n"
         .write(to: script, atomically: true, encoding: .utf8)
       try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
       try FileManager.default.createDirectory(at: zdotdir, withIntermediateDirectories: true)
@@ -194,6 +195,8 @@ enum TestIsolation {
     shell = script
     setenv("SHELL", script.path, 1)
     setenv("ZDOTDIR", zdotdir.path, 1)
+    unsetenv("BASH_ENV")
+    unsetenv("ENV")
   }
 
   /// テスト 1 件の作業ディレクトリ（`TestScratch.caseDir`）の下へ、隔離の seam を向け直す。
