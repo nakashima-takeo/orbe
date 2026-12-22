@@ -43,7 +43,8 @@ public struct LineHunk: Equatable, Sendable {
 ///
 /// 区間の列の形: 昇順・重ならない（区間の間に文脈の行を挟む）・両側とも本文の中（件数 0 の側の境は `0...行数`）・区間の
 /// 外の行は両側で 1 対 1。編集でずらしたハンク（`VersionedEdit.track`）も同じ形を保つ。差分の出力では、さらに区間の外で
-/// 対応する行が同じ中身で、最小とは限らない（上限を越えた残りは 1 区間）。
+/// 対応する行が同じ中身で、最小とは限らない（上限を越えた残りは 1 区間）。追加だけ・削除だけの区間は、足した・消した
+/// かたまりの切れ目に寄せてある。
 public enum LineDiff {
   /// 差分を取る手間の上限。超えれば、共通の先頭・末尾を落とした残り全体を 1 つの変更区間にする（時間を有界にする）。
   public enum Limit: Equatable, Sendable {
@@ -105,7 +106,7 @@ public enum LineDiff {
 
   /// 空の本文と空でない本文の行差分を、行を割らずに端の行だけで決める（本文が写しなら、空の本文との diff を本文の
   /// 大きさに依らない手間で出す）。空の本文の 1 行は、本文の先頭か末尾の空の行とだけ対応させる（途中の空の行には
-  /// 結ばない）。`isNew` なら本文が新しい側（両側とも空なら区間は無い）。
+  /// 結ばない）。区間は初めからかたまりの切れ目にある。`isNew` なら本文が新しい側（両側とも空なら区間は無い）。
   private static func againstEmpty(_ text: Ends?, isNew: Bool) -> [LineHunk] {
     guard let text else { return [] }
     let firstIsEmpty = text.first == newline
@@ -125,23 +126,29 @@ public enum LineDiff {
   ) -> [LineHunk] {
     let old = lines(of: baseUnits)
     let new = lines(of: currentUnits)
-    let bothEndInNewline = baseUnits.last == newline && currentUnits.last == newline
-    let (prefix, suffix) = commonEnds(old, new, tail: bothEndInNewline ? 1 : 0)
-    let oldRest = old[prefix..<(old.count - suffix)]
-    let newRest = new[prefix..<(new.count - suffix)]
-    guard !oldRest.isEmpty || !newRest.isEmpty else { return [] }
-    let whole = [
-      hunk(oldStart: prefix, oldCount: oldRest.count, newStart: prefix, newCount: newRest.count)
-    ]
-    if case .lines(let maximum) = limit, oldRest.count + newRest.count > maximum { return whole }
-    let (oldIDs, newIDs) = identities(oldRest, newRest)
+    let tail = baseUnits.last == newline && currentUnits.last == newline ? 1 : 0
+    let (prefix, suffix) = commonEnds(old, new, tail: tail)
+    let rest = restHunks(
+      old[prefix..<(old.count - suffix)], new[prefix..<(new.count - suffix)], offset: prefix,
+      limit: limit)
+    return alignedToBlocks(rest, old, new, tail: tail)
+  }
+
+  /// 共通の先頭 `offset` 行と共通の末尾を落とした残りの行差分。
+  private static func restHunks(
+    _ old: ArraySlice<Line>, _ new: ArraySlice<Line>, offset: Int, limit: Limit
+  ) -> [LineHunk] {
+    guard !old.isEmpty || !new.isEmpty else { return [] }
+    let whole = [hunk(oldStart: offset, oldCount: old.count, newStart: offset, newCount: new.count)]
+    if case .lines(let maximum) = limit, old.count + new.count > maximum { return whole }
+    let (oldIDs, newIDs) = identities(old, new)
     if case .edits(let maximum) = limit, !withinEdits(oldIDs, newIDs, maximum) { return whole }
     let difference = newIDs.difference(from: oldIDs)
-    var removed = [Bool](repeating: false, count: oldRest.count)
+    var removed = [Bool](repeating: false, count: old.count)
     for case .remove(let offset, _, _) in difference.removals { removed[offset] = true }
-    var inserted = [Bool](repeating: false, count: newRest.count)
+    var inserted = [Bool](repeating: false, count: new.count)
     for case .insert(let offset, _, _) in difference.insertions { inserted[offset] = true }
-    return collect(removed: removed, inserted: inserted, offset: prefix)
+    return collect(removed: removed, inserted: inserted, offset: offset)
   }
 
   /// 行を番号に置き換える（同じ行は同じ番号）——差分の比べは番号どうしで済む。
@@ -243,5 +250,111 @@ public enum LineDiff {
     }
     result.append(units[start...])
     return result
+  }
+}
+
+/// 区切り位置——追加だけ・削除だけの区間は、前後に同じ行がある分だけ、差分として等しいままずらせる。その中で、
+/// 足した・消したかたまりの切れ目に最も合う位置へ寄せる。書き換えの区間は動かさない。
+extension LineDiff {
+  /// 区間を後ろから順に寄せる（次の区間が後ろへ動いて空いた所まで使える）。隣の区間との間には文脈を 1 行残し、本文の
+  /// 末尾の `tail` 行は越えない——改行で終わる本文どうしの末尾の空の行が区間に入ると、行単位のステージで末尾の改行が
+  /// 消えるため。
+  private static func alignedToBlocks(
+    _ hunks: [LineHunk], _ old: [Line], _ new: [Line], tail: Int
+  ) -> [LineHunk] {
+    lazy var oldBoundaries = BlockBoundaries(old)
+    lazy var newBoundaries = BlockBoundaries(new)
+    var hunks = hunks
+    for index in hunks.indices.reversed() {
+      let hunk = hunks[index]
+      guard hunk.oldCount == 0 || hunk.newCount == 0 else { continue }
+      let isAddition = hunk.oldCount == 0
+      let side = isAddition ? \LineHunk.newLines : \LineHunk.oldLines
+      let text = isAddition ? new : old
+      let lines = hunk[keyPath: side]
+      let lower = index > 0 ? hunks[index - 1][keyPath: side].upperBound + 1 : 0
+      let upper =
+        index + 1 < hunks.count
+        ? hunks[index + 1][keyPath: side].lowerBound - 1 : text.count - tail
+      let starts = equivalentStarts(of: lines, in: text, from: lower, to: upper)
+      guard starts.count > 1 else { continue }
+      let boundaries = isAddition ? newBoundaries : oldBoundaries
+      let shift = boundaries.bestStart(of: starts, length: lines.count) - lines.lowerBound
+      hunks[index] = LineHunk(
+        oldStart: hunk.oldStart + shift, oldCount: hunk.oldCount, newStart: hunk.newStart + shift,
+        newCount: hunk.newCount)
+    }
+    return hunks
+  }
+
+  /// 本文 `text` の行 `lines` の追加・削除と差分として等しい区間の、始まりの行の範囲（区間は `lower` 行目から `upper`
+  /// 行目の手前までに収める）。
+  private static func equivalentStarts(
+    of lines: Range<Int>, in text: [Line], from lower: Int, to upper: Int
+  ) -> ClosedRange<Int> {
+    let length = lines.count
+    var first = lines.lowerBound
+    while first > lower, text[first - 1] == text[first - 1 + length] { first -= 1 }
+    var last = lines.lowerBound
+    while last + length < upper, text[last] == text[last + length] { last += 1 }
+    return first...last
+  }
+
+  /// 本文の境（境 `i` は `i` 行目の直前で、最後の境は本文の終わり）が、かたまりの切れ目としてどれだけ良いか。
+  private struct BlockBoundaries {
+    /// 行の字下げの桁数（空白だけの行は nil）。
+    private let indents: [Int?]
+    /// 境より後ろの、最初の空白だけでない行の字下げの桁数（無ければ 0）。
+    private let depths: [Int]
+
+    init(_ lines: [Line]) {
+      let indents = lines.map(Self.indent)
+      var depths = [Int](repeating: 0, count: lines.count + 1)
+      for index in lines.indices.reversed() { depths[index] = indents[index] ?? depths[index + 1] }
+      self.indents = indents
+      self.depths = depths
+    }
+
+    /// `length` 行の区間の始まりの候補 `starts` のうち、始まりと終わりの境が最も良いもの。字下げの浅い位置、次に切れ目の
+    /// 良い位置を選び、同じなら後ろを選ぶ。候補の範囲が区間の長さより広ければ同じ並びの繰り返しなので、後ろの端から区間の
+    /// 長さの分だけを比べる。
+    func bestStart(of starts: ClosedRange<Int>, length: Int) -> Int {
+      let score = { (start: Int) in
+        (
+          depths[start] + depths[start + length],
+          seamPenalty(at: start) + seamPenalty(at: start + length)
+        )
+      }
+      var best = starts.upperBound
+      var bestScore = score(best)
+      for start in (max(starts.lowerBound, best - length)..<best).reversed() {
+        let candidate = score(start)
+        if candidate < bestScore { (best, bestScore) = (start, candidate) }
+      }
+      return best
+    }
+
+    /// 切れ目の悪さ。空行の直後か本文の端が最も良く、空行の手前、字下げが次の行と同じか浅い行の直後と続き、字下げが
+    /// 次の行より深い行の直後（かたまりを閉じる行を切り離す）が最も悪い。
+    private func seamPenalty(at boundary: Int) -> Int {
+      guard boundary > 0, boundary < indents.count, let before = indents[boundary - 1] else {
+        return 0
+      }
+      guard let after = indents[boundary] else { return 1 }
+      return before > after ? 3 : 2
+    }
+
+    private static func indent(of line: Line) -> Int? {
+      var column = 0
+      for unit in line {
+        switch unit {
+        case 0x20: column += 1
+        case 0x09: column += Indentation.fallback.unit - column % Indentation.fallback.unit
+        case 0x0D: continue
+        default: return column
+        }
+      }
+      return nil
+    }
   }
 }
