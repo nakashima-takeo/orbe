@@ -1,6 +1,6 @@
 import Foundation
 
-/// パレットを開いた時点のタブ 1 枚（`SessionStore` を worktree パレットから見せないための値型）。
+/// ある時点のタブ 1 枚（`SessionStore` を worktree パレットから見せないための値型）。
 struct WorktreeTabSnapshot: Equatable {
   /// タブの実効 cwd。
   let cwd: String
