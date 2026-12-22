@@ -7,8 +7,10 @@ extension HarnessStreamModel {
   func refreshWorkingLocation() {
     let cwd = resolvedCwdPath()
     fileReferenceStore.invalidate()
+    // 消えたフォルダから worktree の根を求めると、祖先にある別の checkout になる。
+    let hasFolder = FileManager.default.fileExists(atPath: cwd)
     fileReferenceScope = HarnessFileReferenceScope(
-      cwd: cwd, worktreeRoot: cwd.isEmpty ? "" : GitWorktreeRoot.root(of: cwd),
+      cwd: cwd, worktreeRoot: hasFolder ? GitWorktreeRoot.root(of: cwd) : "",
       revision: fileReferenceScope.revision &+ 1)
     let next =
       if let preview = previewSource {

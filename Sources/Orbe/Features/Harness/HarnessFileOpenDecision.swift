@@ -71,9 +71,10 @@ enum HarnessFileOpenDecision: Equatable {
   }
 
   /// 内は、`cwd` の worktree の根（git の外なら `cwd`）の配下で、かつ同じ worktree に属する場所。配下にある別の
-  /// リポジトリや worktree は外。
+  /// リポジトリや worktree は外。`cwd` が分からない、またはもう無ければ、すべて外。
   private static func place(of url: URL, cwd: String) -> Place {
-    guard !cwd.isEmpty else { return .outside }
+    // 消えたフォルダから worktree の根を求めると、祖先にある別の checkout になる。
+    guard FileManager.default.fileExists(atPath: cwd) else { return .outside }
     let path = GitWorktreeRoot.normalizedPath(url.path)
     let directory = url.hasDirectoryPath ? path : (path as NSString).deletingLastPathComponent
     let repository = GitWorktreeRoot.locate(cwd: directory)

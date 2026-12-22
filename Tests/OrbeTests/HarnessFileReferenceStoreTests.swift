@@ -57,6 +57,21 @@ final class HarnessFileReferenceStoreTests: OrbeTestCase {
     XCTAssertNil(store.cached(key("a.swift")))
   }
 
+  /// 作業フォルダが消えた会話では、祖先にある別の checkout から同名のファイルを探さない。
+  func testMissingWorkingFolderHasNoWorktreeRoot() throws {
+    let repo = try TempGitRepo()
+    let folder = repo.dir.appendingPathComponent(".worktrees/gone", isDirectory: true)
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), cwd: folder.path,
+      sessions: [DesignSceneFixtures.harnessLiveSession("s1", seq: 1, state: .idle)],
+      entriesBySession: ["s1": []])
+    model.refreshWorkingLocation()
+    XCTAssertEqual(model.fileReferenceScope.worktreeRoot, "")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    model.refreshWorkingLocation()
+    XCTAssertEqual(model.fileReferenceScope.worktreeRoot, repo.root)
+  }
+
   /// 会話の画面では、裏の確認が終わると「開く ›」が出て、確かめ直すたびにファイルの増減へ追従する。
   func testOpenButtonFollowsRechecksInConversation() throws {
     enableSwiftUIAccessibility()
