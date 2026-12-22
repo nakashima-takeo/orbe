@@ -240,7 +240,7 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(tracker.isPinnedToBottom)
   }
 
-  /// 1 画面に収まる会話の `Home` は下端ピンだけを外し、`↓ 最新へ` は出さない。
+  /// 1 画面に収まる会話の `Home` は下端ピンだけを外し、`↓ 最新へ` は出さない。続く `PageUp` でもピンは戻らない。
   func testJumpToTopUnpinsShortStreamWithoutShowingLiveStatus() throws {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [liveScrollSummary(state: .working)],
@@ -259,6 +259,15 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(tracker.isPinnedToBottom)
     XCTAssertFalse(model.showsComposerLiveStatus)
 
+    XCTAssertTrue(model.handleLocalKeyDown(.specialKey(.pageUp)))
+    settleKeyboardScroll(window)
+    XCTAssertFalse(tracker.isPinnedToBottom, "PageUp は下端内に留まってもピンへ戻さない")
+
+    XCTAssertTrue(model.handleLocalKeyDown(.specialKey(.pageDown)))
+    awaitKeyboardScroll(window, "PageDown の下端到達でピンへ戻す") { tracker.isPinnedToBottom }
+
+    XCTAssertTrue(model.handleLocalKeyDown(.specialKey(.home)))
+    XCTAssertFalse(tracker.isPinnedToBottom)
     XCTAssertTrue(model.handleLocalKeyDown(.specialKey(.end)))
     XCTAssertTrue(tracker.isPinnedToBottom)
   }

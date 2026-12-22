@@ -99,7 +99,7 @@ extension HarnessStreamModel {
     requestBottomScroll(animated: animated, origin: .userJump, in: sid)
   }
 
-  /// 可視高より少し短い距離（前のページと少し重なる）を移動する。下端から離れたら即座にピンを外し、下端への到達は行の高さが確定した実測でだけピンへ反映する
+  /// 可視高より少し短い距離（前のページと少し重なる）を移動する。下端から離れたらピンを外し、`PageDown` による下端到達だけを、行の高さが確定した実測でピンへ反映する
   /// （推定高のままの一時的な下端到達で自動追従を始めないため）。
   func scrollPage(_ direction: HarnessTurnDirection) {
     guard screenMode.isStream else { return }
@@ -113,7 +113,11 @@ extension HarnessStreamModel {
         applyKeyboardScrollPosition(atBottom, in: sid)
       },
       onSettled: { [weak self] atBottom in
-        tracker.isPinnedToBottom = atBottom
+        if !atBottom {
+          tracker.isPinnedToBottom = false
+        } else if direction == .next {
+          tracker.isPinnedToBottom = true
+        }
         self?.applyKeyboardScrollPosition(atBottom, in: sid)
       })
   }
