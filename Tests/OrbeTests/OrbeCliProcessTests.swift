@@ -5,11 +5,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `orb`（`orbe-cli`）を子プロセスで起こし、全 30 サブコマンドのうち 21（ws・config・`agent list`・
-/// tab・session）が実 `WindowController` を 1 本のライフサイクルとして動かせることを固定する。残る
+/// 実 `orb`（`orbe-cli`）を子プロセスで起こし、ws・config・`agent list`・tab・session の各サブコマンドが
+/// 実 `WindowController` を 1 本のライフサイクルとして動かせることを固定する。
 /// `agent spawn` / `agent resume` は検出の仕込み（偽実行体と `ShellPATH` の差し替え）が要るので
-/// `OrbeCliAgentProcessTests` が、`agent prompt` は `OrbeCliAgentPromptProcessTests` が、`task` は
-/// `OrbeCliTaskProcessTests` が、`wait` は `OrbeCliWaitProcessTests` が持つ。
+/// `OrbeCliAgentProcessTests` が、`agent prompt` は `OrbeCliAgentPromptProcessTests` が、
+/// `wait` は `OrbeCliWaitProcessTests` が持つ。
 ///
 /// 1 本に束ねているのは、`ws new → rename → dir → switch → rm` のように後段が前段の
 /// 状態を前提にする連鎖だから。割ると各テストが同じ fixture を組み直すことになり、測っている

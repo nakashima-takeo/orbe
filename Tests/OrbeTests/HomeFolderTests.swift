@@ -9,27 +9,18 @@ import XCTest
 /// 解決できない。隔離起動で隔離先を使わないと、検証用のインスタンスが本物の Home を触る。チャネルごとの名前が崩れると、
 /// 利用者の Home が空の別のフォルダへ移り、dev と release が同じ Home を共有する。
 final class HomeFolderTests: OrbeTestCase {
-  func testEnsureDirectoryCreatesTheFolderAndLeavesItsContentsAlone() throws {
-    let folder = HomeFolder.url
-    XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+  /// 起動すると Home のフォルダができ、Home はそこを指す。次の起動は、人が置いたファイルに触らない。
+  func testLaunchCreatesTheFolderAndTheNextLaunchLeavesItsContentsAlone() throws {
+    XCTAssertFalse(FileManager.default.fileExists(atPath: HomeFolder.url.path), "前提: まだ無い")
 
-    HomeFolder.ensureDirectory()
-    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
-
-    let memo = folder.appendingPathComponent("memo.md")
-    try "edited".write(to: memo, atomically: true, encoding: .utf8)
-    HomeFolder.ensureDirectory()
-    XCTAssertEqual(try String(contentsOf: memo, encoding: .utf8), "edited")
-  }
-
-  func testLaunchPreparesTheFolderAndTheHomePointsAtIt() throws {
     let wc = WindowController()
-
-    var isDirectory: ObjCBool = false
-    XCTAssertTrue(
-      FileManager.default.fileExists(atPath: HomeFolder.url.path, isDirectory: &isDirectory))
-    XCTAssertTrue(isDirectory.boolValue)
     XCTAssertEqual(try XCTUnwrap(wc.workspaces.last).rootPath, HomeFolder.url.path)
+
+    let roles = HomeFolder.url.appendingPathComponent("roles.json")
+    XCTAssertNoThrow(
+      try "人が書いた中身".write(to: roles, atomically: true, encoding: .utf8), "起動でフォルダができている")
+    _ = WindowController()
+    XCTAssertEqual(try String(contentsOf: roles, encoding: .utf8), "人が書いた中身")
   }
 
   /// 隔離起動の Home は隔離先の state フォルダの `home/` で、チャネルごとの本物のフォルダではない。
