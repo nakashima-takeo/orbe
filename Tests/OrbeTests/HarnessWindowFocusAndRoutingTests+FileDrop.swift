@@ -7,7 +7,7 @@ import XCTest
 /// ハーネス面へのファイルドロップの受理・焦点・挿入の契約を守る。
 ///
 /// 壊れると何が起きるか。落とした後の打鍵が入力欄へ届かない。書きかけの下書きが消える。見えていない入力欄へパスが入る。
-/// 受けられないのに枠が出る。面の一部で受けられない。
+/// 受けられないのに枠が出る。面の一部で受けられない。直前の文字とつながり、実在しないパスになる。
 extension HarnessWindowFocusAndRoutingTests {
   /// 別のアプリが前面で、焦点がハーネス面の外にあっても受け、落とした後はそのまま続きを打てる。
   func testFileDropInsertsPathsAtCaretAndLandsOnComposer() throws {
@@ -37,7 +37,7 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(host.fileDropView.performDragOperation(drag))
 
     XCTAssertFalse(showsDropIndicator(host))
-    XCTAssertEqual(composer.string, "前a.md \"b c.md\"後", "選択中の文字を消さず、その直後へ入れる")
+    XCTAssertEqual(composer.string, "前 a.md \"b c.md\"後", "選択中の文字を消さず、その直後へ入れる")
     XCTAssertEqual(stream.composer.draft, composer.string, "下書きに残り、送信しない")
     XCTAssertTrue(window.firstResponder === composer)
     XCTAssertEqual(window.bringToFrontCount, frontCount + 1)
@@ -45,6 +45,36 @@ extension HarnessWindowFocusAndRoutingTests {
     nextTurn()
     composer.undoManager?.undo()
     XCTAssertEqual(composer.string, "前後", "挿入した分だけを取り消す")
+  }
+
+  /// 直前が空白・改行以外の文字のときだけ区切り、続けて落としても 1 本ずつのパスとして読める。
+  func testFileDropSeparatesPathFromPrecedingText() throws {
+    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let (window, stream, host) = (env.window, env.stream, env.body.hostView)
+    defer {
+      Support.shutdownAll(env.wc.harnessHubRegistry)
+      env.wc.finalizeHarnessForTermination()
+    }
+    let composer = try awaitMountedComposer(stream: stream, window: window)
+    let cwd = URL(fileURLWithPath: env.hub.cwd)
+    let first = fileDrag([cwd.appendingPathComponent("docs/a.md")])
+    let second = fileDrag([cwd.appendingPathComponent("src/b.swift")])
+
+    for (before, expected) in [
+      ("", "docs/a.md src/b.swift"),
+      ("確認", "確認 docs/a.md src/b.swift"),
+      ("確認 ", "確認 docs/a.md src/b.swift"),
+      ("確認\u{3000}", "確認\u{3000}docs/a.md src/b.swift"),
+      ("確認\n", "確認\ndocs/a.md src/b.swift"),
+    ] {
+      composer.insertText(
+        before, replacementRange: NSRange(composer.string.startIndex..., in: composer.string))
+      nextTurn()
+      XCTAssertTrue(host.fileDropView.performDragOperation(first))
+      XCTAssertTrue(host.fileDropView.performDragOperation(second))
+      XCTAssertEqual(composer.string, expected, "直前: \(before.debugDescription)")
+      XCTAssertEqual(stream.composer.draft, expected)
+    }
   }
 
   func testFileDropIsRefusedWhileComposerIsCoveredOrNotEditable() throws {
@@ -105,7 +135,7 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(try awaitMountedDockFocus(stream: stream, window: window))
     XCTAssertEqual(host.fileDropView.draggingEntered(drag), .copy)
     XCTAssertTrue(host.fileDropView.performDragOperation(drag))
-    XCTAssertEqual(composer.string, "下書きa.md")
+    XCTAssertEqual(composer.string, "下書き a.md")
     XCTAssertTrue(window.firstResponder === composer)
   }
 
