@@ -6,7 +6,8 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 「すべての変更」の非同期・動的遷移（時点整合・intent-to-add の `2 .R`/`1 .D`・無視削除の動的遷移とコミット・`dismiss()` 裏計算抑止）。
+/// 「すべての変更」の非同期・動的遷移（時点整合・intent-to-add の `2 .R`/`1 .D`・無視削除の動的遷移とコミット・`dismiss()` 裏計算抑止・
+/// 見せ直しと見せ方の切り替えで、diff の見え方が載る前の面を出さないこと）。
 extension EditorDiffTests {
   /// 3 層で `index` が差し替わったとき、ステージ済みの比べの裏計算が終わっても `document.hunksBase` が新しい `index` に
   /// 追いつくまでは `pending == true` のまま古い `HEAD`・`index`・並び計画を混ぜずに待ち、追いついた時点で適用する。
@@ -31,9 +32,9 @@ extension EditorDiffTests {
     defer { diff.dismiss() }
     diff.present(.inline)
     pumpMain(
-      until: { !diff.pending && diff.middleSource == index1 && diff.appliedPlan != nil },
+      until: { !diff.pending && diff.middleSource == index1 && diff.applied?.plan != nil },
       "初期の 3 層が揃う")
-    let planBefore = diff.appliedPlan
+    let planBefore = diff.applied?.plan
 
     // 新しい HEAD/index へ切り替えてステージ済みの比べの裏計算だけ先に完了させ、doc.hunksBase != index2 の途中状態を検証する。
     source.resolution = .layeredDocument(EditorDiff.LayeredDocument(head: head2, index: index2))
@@ -44,7 +45,7 @@ extension EditorDiffTests {
     XCTAssertTrue(diff.pending, "hunksBase が新しい index2 に追いつくまで pending のまま待つ")
     XCTAssertEqual(diff.oldSource, .some(head1), "追いつく前に新しい HEAD を混ぜない")
     XCTAssertEqual(diff.middleSource, index1, "追いつく前に新しい index へ差し替えない")
-    XCTAssertEqual(diff.appliedPlan, planBefore, "追いつく前に並び計画を差し替えない")
+    XCTAssertEqual(diff.applied?.plan, planBefore, "追いつく前に並び計画を差し替えない")
 
     // doc.baseline を新しい index2 へ揃えると、hunksBase 一致で新しい 3 層へ切り替わる。
     doc.baseline = index2
@@ -52,7 +53,7 @@ extension EditorDiffTests {
       until: { !diff.pending && diff.middleSource == index2 && doc.hunksBase == index2 },
       "hunksBase が追いついた時点で新しい 3 層が適用される")
     XCTAssertEqual(diff.oldSource, .some(head2))
-    XCTAssertNotEqual(diff.appliedPlan, planBefore)
+    XCTAssertNotEqual(diff.applied?.plan, planBefore)
     XCTAssertTrue(try engine(diff.newSurface).rows.hasRowBands)
   }
 
@@ -87,8 +88,8 @@ extension EditorDiffTests {
     let moved = try tab.group.editor.openDiff(id("moved.txt", .allChanges))
     pumpMain(until: { moved.isCaughtUp && moved.content == .ready }, "2 .R（テキスト元）が追いつく")
     XCTAssertEqual(moved.files.status?.entries["moved.txt"]?.unstaged, .renamed, "前提: 2 .R")
-    guard case .twoWay? = moved.appliedPlan else {
-      return XCTFail("2 .R は 2 層未ステージ追加: \(String(describing: moved.appliedPlan))")
+    guard case .twoWay? = moved.applied?.plan else {
+      return XCTFail("2 .R は 2 層未ステージ追加: \(String(describing: moved.applied?.plan))")
     }
     XCTAssertEqual(moved.oldSource, .some(nil), "未ステージ rename では元パスの HEAD を引かない")
     XCTAssertNil(moved.middle)
@@ -129,7 +130,7 @@ extension EditorDiffTests {
     pumpMain(
       until: {
         guard diff.document == nil, diff.newRevisionSide.isAbsent, diff.content == .ready,
-          diff.isCaughtUp, case .layered(let segs, _)? = diff.appliedPlan
+          diff.isCaughtUp, case .layered(let segs, _)? = diff.applied?.plan
         else { return false }
         return segs.count == 1 && segs[0].kind == .staged
       }, "git rm --cached で無視削除へ動的遷移して文書を閉じる")
@@ -218,6 +219,105 @@ extension EditorDiffTests {
         !diff.pending && diff.middleSource == nextIndex && diff.oldSurface != nil
           && diff.newRevisionSurface !== surfaceBeforeDismiss
       }, "再表示で新しい 3 層版が正常に揃う")
+  }
+
+  /// Files の画面で同じ文書を見ている間に index が替わると、戻った時点では HEAD と新しい index の比べが無く、並びを組めない。
+  /// 並びが載るまで面を渡さない——面には Files の見え方（ミニマップを出す構成）が載ったままで、並びの区画はミニマップの無い面だけを受ける。
+  func testReturningFromFilesShowsNothingUntilTheRowsOfTheNewIndexArePlaced() throws {
+    let head = "one\ntwo\nthree\nfour\n"
+    let index1 = "one\nSTAGE1\nthree\nfour\n"
+    let index2 = "one\nSTAGE2\nthree\nfour\n"
+    for wasLayered in [true, false] {
+      let scene = try layeredScene(
+        index: index1,
+        wasLayered
+          ? .layeredDocument(EditorDiff.LayeredDocument(head: head, index: index1))
+          : .document(base: index1))
+      let (diff, doc) = (scene.diff, try XCTUnwrap(scene.source.document))
+      defer { diff.dismiss() }
+      let surface = try engine(diff.newSurface)
+
+      diff.dismiss()
+      SurfaceLook.code(showsMinimap: true).apply(to: surface)
+      scene.source.resolution = .layeredDocument(
+        EditorDiff.LayeredDocument(head: head, index: index2))
+      doc.baseline = index2
+      XCTAssertTrue(doc.waitUntilCaughtUp(), "前提: 新しい index との行差分が届いている")
+
+      diff.present(.inline)
+      XCTAssertTrue(diff.pending, "前提: HEAD と新しい index の比べを待っている")
+      XCTAssertEqual(diff.content, .loading, "並びが載るまで見せられない（前が 3 層: \(wasLayered)）")
+      XCTAssertNil(diff.newSurface, "Files の見え方の面を渡さない（前が 3 層: \(wasLayered)）")
+
+      pumpMain(until: { diff.content == .ready }, "比べが届けば見せる")
+      XCTAssertTrue(diff.newSurface === surface)
+      XCTAssertFalse(surface.presentation.showsMinimap, "diff の見え方が載っている")
+      XCTAssertTrue(surface.rows.hasRowBands, "新しい 3 層の並びが載っている")
+    }
+  }
+
+  /// 並びを組めない間に見せ方を替えたら、前の見せ方の並びが載った面は渡さず、新しい見せ方の並びが載ってから渡す。
+  func testSwitchingTheModeWithoutRowsShowsNothingUntilTheyArePlaced() throws {
+    let head = "one\ntwo\nthree\nfour\n"
+    let index1 = "one\nSTAGE1\nthree\nfour\n"
+    let index2 = "one\nSTAGE2\nthree\nfour\n"
+    let scene = try layeredScene(
+      index: index1, .layeredDocument(EditorDiff.LayeredDocument(head: head, index: index1)))
+    let (diff, doc) = (scene.diff, try XCTUnwrap(scene.source.document))
+    defer { diff.dismiss() }
+
+    scene.source.resolution = .layeredDocument(
+      EditorDiff.LayeredDocument(head: head, index: index2))
+    doc.baseline = index2
+    XCTAssertTrue(doc.waitUntilCaughtUp(), "前提: 新しい index との行差分が届いている")
+    XCTAssertTrue(diff.pending, "前提: HEAD と新しい index の比べを待っている")
+    XCTAssertEqual(diff.content, .ready, "見せ方を替えなければ、載っている並びを見せたまま待つ")
+
+    diff.present(.side)
+    XCTAssertEqual(diff.content, .loading)
+    XCTAssertNil(diff.newSurface, "インラインの並びが載った面を渡さない")
+
+    pumpMain(until: { diff.content == .ready }, "比べが届けば見せる")
+    XCTAssertNotNil(diff.oldSurface, "並列の並びが載っている")
+  }
+
+  /// 出どころが材料を待っている間でも、手元の材料で並びを組めれば、見せ方はその場で替わる（空きを挟まない）。
+  func testSwitchingTheModeWhileTheSourceWaitsPlacesTheRowsAtOnce() throws {
+    let head = "one\ntwo\nthree\nfour\n"
+    let index = "one\nSTAGE1\nthree\nfour\n"
+    let scene = try layeredScene(
+      index: index, .layeredDocument(EditorDiff.LayeredDocument(head: head, index: index)))
+    let diff = scene.diff
+    defer { diff.dismiss() }
+
+    scene.source.resolution = .wait
+    scene.source.onChange?(.material)
+    XCTAssertTrue(diff.pending, "前提: 出どころが材料を待っている")
+    XCTAssertEqual(diff.content, .ready)
+
+    diff.present(.side)
+    XCTAssertEqual(diff.content, .ready)
+    XCTAssertNotNil(diff.newSurface)
+    XCTAssertNotNil(diff.oldSurface, "並列の並びが載っている")
+  }
+
+  /// `index` を底にした文書を、出どころの答え `resolution` でインラインに見せ、並びが揃った diff。
+  private func layeredScene(index: String, _ resolution: EditorDiff.Resolution) throws -> (
+    diff: EditorDiff, source: StubLayeredSource
+  ) {
+    try repo.write("a.txt", "one\nWORK\nthree\nfour\n")
+    let surfaces = EditorSurfaces(queriesRoot: nil)
+    let surface = try XCTUnwrap(surfaces.make())
+    let document = EditorDocument(
+      url: repo.url("a.txt"), contents: try EditorDocument.read(repo.url("a.txt")),
+      surface: surface, registry: surfaces.registry)
+    document.baseline = index
+    XCTAssertTrue(document.waitUntilCaughtUp(), "前提: index との行差分が届いている")
+    let source = StubLayeredSource(document: document, resolution: resolution)
+    let diff = EditorDiff(id: id("a.txt", .allChanges), source: source, surfaces: surfaces)
+    diff.present(.inline)
+    pumpMain(until: { diff.isCaughtUp }, "最初の並びが揃う")
+    return (diff, source)
   }
 }
 

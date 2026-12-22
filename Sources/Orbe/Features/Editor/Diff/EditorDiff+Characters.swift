@@ -18,9 +18,10 @@ extension EditorDiff {
   /// 今の材料の対から、範囲だけを置き直す。面の並びが今の材料のものでない間（底が替わり、並びの置き直しを待つ間）は、範囲の
   /// 行と並びの行が食い違うので置かない。
   private func placeCharacters(on surface: any TextSurface) {
-    guard presented == .side, let left = oldSurface, let plan = appliedPlan, plan == buildRowPlan()
+    guard let applied, applied.mode == .side, let left = oldSurface,
+      applied.plan == buildRowPlan()
     else { return }
-    let characters = sideCharacters(for: plan)
+    let characters = sideCharacters(for: applied.plan)
     surfaces.transact {
       left.setCharacters(characters.left)
       surface.setCharacters(characters.right)
@@ -39,7 +40,7 @@ extension EditorDiff {
     switch resolved {
     case .document: document?.comparison.pairs ?? LinePairs()
     case .revisions(_, let comparison, _, _): comparison.pairs
-    case .none, .documentReplacing, .layeredDocument, .layeredRevisions: LinePairs()
+    case .none, .unavailable, .documentReplacing, .layeredDocument, .layeredRevisions: LinePairs()
     }
   }
 
@@ -56,7 +57,8 @@ extension EditorDiff {
       return DiffRows.LayeredPairs(
         staged: layers.staged.pairs, unstaged: layers.unstaged.pairs,
         stagedInWorktree: layers.stagedInWorktree)
-    case .none, .document, .documentReplacing, .revisions: return DiffRows.LayeredPairs()
+    case .none, .unavailable, .document, .documentReplacing, .revisions:
+      return DiffRows.LayeredPairs()
     }
   }
 }

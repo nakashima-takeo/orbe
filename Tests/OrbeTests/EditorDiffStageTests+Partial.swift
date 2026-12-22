@@ -136,7 +136,7 @@ extension EditorDiffStageTests {
     tab.group.editor.selectScreen(.changes)
     pumpMain(until: { wtDiff.isCaughtUp }, "作業ツリー diff 準備")
     XCTAssertEqual(
-      wtDiff.appliedPlan?.changeHunks,
+      wtDiff.applied?.plan.changeHunks,
       [LineHunk(old: 1..<2, new: 1..<2), LineHunk(old: 3..<4, new: 3..<4)],
       "0 行目に BOM 由来の偽ハンクが出ない")
 
@@ -179,7 +179,7 @@ extension EditorDiffStageTests {
     let stagedDiff = try tab.group.editor.openDiff(key("bom.txt", .staged))
     pumpMain(until: { stagedDiff.isCaughtUp }, "ステージ済み diff 準備")
     XCTAssertEqual(
-      stagedDiff.appliedPlan?.changeHunks, [LineHunk(old: 1..<2, new: 1..<2)],
+      stagedDiff.applied?.plan.changeHunks, [LineHunk(old: 1..<2, new: 1..<2)],
       "ステージ済み diff でも 0 行目偽ハンクが出ない")
     let unstage1 = try XCTUnwrap(
       stagedDiff.gutterActions.firstIndex { $0.operation == .unstage })

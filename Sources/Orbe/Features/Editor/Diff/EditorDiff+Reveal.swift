@@ -25,7 +25,9 @@ extension EditorDiff {
       failReveals()
       return
     }
-    guard placement == .placed, isListed || surfacesAreSized, let plan = appliedPlan else { return }
+    guard content == .ready, placement == .placed, isListed || surfacesAreSized,
+      let plan = applied?.plan
+    else { return }
     if let (line, motion) = lineReveal {
       lineReveal = nil
       let surface =

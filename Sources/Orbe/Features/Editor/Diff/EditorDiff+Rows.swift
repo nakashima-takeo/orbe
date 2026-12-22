@@ -3,16 +3,17 @@ import OrbeEditorCore
 
 /// 並び——見せている見せ方の見え方を面に載せる。すべての読み手が `RowPlan` の網羅 `switch` を通る。
 extension EditorDiff {
-  /// 見せている見せ方の見え方を面に載せる（並列なら古い側の面を用意して結ぶ）。
+  /// 見せている見せ方の見え方を面に載せ（並列なら古い側の面を用意して結ぶ）、見せられる中身を決め直す。並びを組めなければ、
+  /// 載っているものはそのまま。
   func applyRows(then settled: (() -> Void)? = nil) {
-    guard let mode = presented, content == .ready, let surface = newSurface, let old,
-      let plan = buildRowPlan()
-    else { return }
+    guard let mode = presented else { return }
+    guard let surface = newSideSurface, let old, let plan = buildRowPlan() else {
+      settleContent()
+      return
+    }
     let nextStageMode = stageMode(for: plan)
-    let changed = appliedPlan != plan || appliedStageMode != nextStageMode
-    appliedPlan = plan
-    appliedStageMode = nextStageMode
-    if changed { planChanged = true }
+    if applied?.plan != plan || applied?.stage != nextStageMode { planChanged = true }
+    applied = Applied(mode: mode, plan: plan, stage: nextStageMode)
     let notes = comments?.notes(shown: shownRevisionTexts) ?? DiffRows.Notes()
     let folds = foldRows(plan.changeHunks, newSide: plan.newSide, notes: notes)
     let stage = stageContext(mode: nextStageMode, clearingSelection: planChanged)
@@ -30,6 +31,7 @@ extension EditorDiff {
         left = applyLayered(segments: segments, newSide: newSide, context)
       }
       comments?.place(old: left, new: surface)
+      settleContent()
     } then: { [weak self] in
       guard let self else { return }
       comments?.settlePlacing()
@@ -227,11 +229,12 @@ extension EditorDiff {
 
   /// 見えている範囲から、差し込み行の出どころ（古い側・3 層の中間）の色付け優先行を渡す。
   func sendVisibleRemovedLines(on surface: any TextSurface) {
-    guard let mode = presented, let plan = appliedPlan else { return }
+    guard presented != nil, let applied else { return }
+    let mode = applied.mode
     let viewport = surface.viewport
     let top = surface.lineRow(of: viewport.top)
     let count = Int(viewport.visibleLines.rounded(.up))
-    switch plan {
+    switch applied.plan {
     case .twoWay(let hunks, _):
       guard mode == .inline, let old else { return }
       old.setVisible(lines: DiffRows.oldLines(from: top, runs: viewport.lines, count: count, hunks))
@@ -293,66 +296,25 @@ extension EditorDiff {
 
   /// 並びが開いた時点に追いついている。
   var isCaughtUp: Bool {
-    guard content == .ready, let appliedPlan, !pending, source.isCaughtUp,
-      let plan = buildRowPlan()
-    else { return false }
-    return appliedPlan == plan && appliedStageMode == stageMode(for: plan)
+    content == .ready && !pending && source.isCaughtUp && appliedIsCurrent
   }
 
   private func carryTop(to surface: any TextSurface) {
-    guard let carried, let plan = appliedPlan else { return }
+    guard let carried, let applied else { return }
     self.carried = nil
     guard !isListed || isAtTop() else { return }
     switch carried {
     case .anchor(let anchor):
       let row: LineRow =
-        switch plan {
+        switch applied.plan {
         case .twoWay(let hunks, _):
-          DiffRows.lineRow(of: anchor, hunks, side: presented == .side)
+          DiffRows.lineRow(of: anchor, hunks, side: applied.mode == .side)
         case .layered(let segments, _):
-          DiffRows.layeredLineRow(of: anchor, segments, side: presented == .side)
+          DiffRows.layeredLineRow(of: anchor, segments, side: applied.mode == .side)
         }
       surface.scroll(to: surface.position(ofLineRow: row))
     case .position(let position):
       surface.scroll(to: position)
-    }
-  }
-
-  /// 今の解決状態と本文から整合する並び計画を組む（整合していなければ nil）。
-  func buildRowPlan() -> RowPlan? {
-    switch resolved {
-    case .none:
-      return nil
-    case .document(let base):
-      guard let document, utf8Equal(document.hunksBase, base) else { return nil }
-      return .twoWay(hunks: document.hunks, newSide: DiffRows.Side(document.text))
-    case .documentReplacing:
-      guard let document else { return nil }
-      let side = DiffRows.Side(document.text)
-      return .twoWay(hunks: [LineHunk(old: 0..<oldSide.lines, new: 0..<side.lines)], newSide: side)
-    case .revisions(_, let comparison, _, _):
-      return .twoWay(hunks: comparison.hunks, newSide: newRevisionSide)
-    case .layeredDocument(_, let index, let staged, let unstagedReplaces, _):
-      guard let document else { return nil }
-      let side = DiffRows.Side(document.text)
-      let unstagedHunks: [LineHunk]
-      if let index {
-        if unstagedReplaces {
-          unstagedHunks = [LineHunk(old: 0..<Self.lineCount(of: index), new: 0..<side.lines)]
-        } else {
-          guard utf8Equal(document.hunksBase, index) else { return nil }
-          unstagedHunks = document.hunks
-        }
-      } else {
-        unstagedHunks = side.isAbsent ? [] : [LineHunk(old: 0..<0, new: 0..<side.lines)]
-      }
-      return .layered(
-        segments: DiffLayers.merge(
-          staged: staged.hunks, unstaged: unstagedHunks,
-          stagedIndexValidLimit: oldSide.isAbsent ? layeredIndexSide.oneSidedLimit : nil),
-        newSide: side)
-    case .layeredRevisions(_, let layers):
-      return .layered(segments: layers.segments, newSide: newRevisionSide)
     }
   }
 
@@ -375,7 +337,7 @@ extension EditorDiff {
   }
 
   private func revealFirstChange(on surface: any TextSurface) {
-    guard let first = appliedPlan?.changeHunks.first else { return }
+    guard let first = applied?.plan.changeHunks.first else { return }
     let lines = first.newLines
     surface.reveal(
       from: lines.lowerBound > 0 ? .lastSegment(of: lines.lowerBound - 1) : .head(of: 0),

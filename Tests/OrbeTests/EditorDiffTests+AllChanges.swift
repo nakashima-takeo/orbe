@@ -15,8 +15,8 @@ extension EditorDiffTests {
     let diff = try tab.group.editor.openDiff(id("a.txt", .allChanges))
     waitRows(diff, "2 層経路で並びが届く") { self.removedLines($0) == [1] }
     pumpMain(until: { diff.isCaughtUp }, "追いつく")
-    guard case .twoWay? = diff.appliedPlan else {
-      return XCTFail("HEAD == index は .twoWay のまま: \(String(describing: diff.appliedPlan))")
+    guard case .twoWay? = diff.applied?.plan else {
+      return XCTFail("HEAD == index は .twoWay のまま: \(String(describing: diff.applied?.plan))")
     }
     XCTAssertNil(diff.middle, "2 層経路では middle を作らない")
     XCTAssertFalse(try engine(diff.newSurface).rows.hasRowBands)
@@ -89,7 +89,7 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     let am = try tab.group.editor.openDiff(id("am.txt", .allChanges))
     waitRows(am, "AM の重なりが届く") { $0.hasRowBands }
-    if case .layered(let segs, _)? = am.appliedPlan {
+    if case .layered(let segs, _)? = am.applied?.plan {
       XCTAssertEqual(segs.count, 3, "純粋追加分割で .staged / .overlap / .staged")
     } else {
       XCTFail("AM は .layered")
@@ -110,7 +110,7 @@ extension EditorDiffTests {
     XCTAssertNil(du.middle, "DU は index 不在なので middle を作らない")
     try XCTUnwrap(du.document).surface.replaceAll(with: "w0\nw1\nw2\nw3\nw4\n")
     pumpMain(
-      until: { du.appliedPlan?.newSide.lines == 6 }, "DU は底が無いが本文編集で並びが即追従する")
+      until: { du.applied?.plan.newSide.lines == 6 }, "DU は底が無いが本文編集で並びが即追従する")
 
     let md = try tab.group.editor.openDiff(id("a.txt", .allChanges))
     waitRows(md, "MD の 2 ステップが届く") { $0.hasRowBands }
@@ -157,7 +157,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     pumpMain(
       until: {
-        if case .layered(let segs, _)? = diff.appliedPlan, diff.isCaughtUp {
+        if case .layered(let segs, _)? = diff.applied?.plan, diff.isCaughtUp {
           return segs.count == 1 && segs[0].kind == .staged
         }
         return false
@@ -177,7 +177,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["restore", "--staged", "a.txt"]).isSuccess)
     pumpMain(
       until: {
-        if case .twoWay? = diff.appliedPlan, diff.isCaughtUp { return true }
+        if case .twoWay? = diff.applied?.plan, diff.isCaughtUp { return true }
         return false
       }, "ステージ解除で 2 層へ復帰")
     XCTAssertNil(diff.middle, "2 層へ戻れば middle を破棄する")

@@ -254,6 +254,13 @@ extension EditorDiff {
     }
   }
 
+  /// 新しい側の面に載せた並び——見せ方と、並びの計画と、ステージの構成（`ValidLines` や `isSubmodule` の変化を見分ける）。
+  struct Applied: Equatable {
+    let mode: Mode
+    let plan: RowPlan
+    let stage: DiffStage.Mode?
+  }
+
   /// 3 層文書 diff の入力組——HEAD・index の本文と、ファイル⇄サブモジュール置換フラグ・サブモジュール由来フラグ。
   struct LayeredDocument: Equatable {
     let head: String?
@@ -333,6 +340,8 @@ extension EditorDiff {
   /// 解決済みの両側・3 層状態の排他表現（2 層⇄3 層遷移時に旧状態が残らないように 1 箇所で持つ）。
   enum ResolvedState {
     case none
+    /// 差分を表示できない。
+    case unavailable(Unavailable)
     case document(base: String)
     case documentReplacing(isSubmodule: Bool)
     case revisions(
@@ -354,7 +363,7 @@ extension EditorDiff {
     /// 適用済みの解決結果がサブモジュール由来（`Subproject commit` 仮想テキスト）か。
     var isSubmodule: Bool {
       switch self {
-      case .none, .document: false
+      case .none, .unavailable, .document: false
       case .documentReplacing(let isSubmodule): isSubmodule
       case .revisions(_, _, _, let isSubmodule): isSubmodule
       case .layeredDocument(_, _, _, _, let isSubmodule): isSubmodule

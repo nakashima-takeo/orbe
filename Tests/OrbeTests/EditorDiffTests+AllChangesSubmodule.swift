@@ -54,7 +54,7 @@ extension EditorDiffTests {
     // 1. A → B → B: index == worktree なので 1 ステップ（.staged、帯なし、middle なし）
     pumpMain(
       until: {
-        if case .layered(let segs, _)? = diff.appliedPlan, diff.isCaughtUp {
+        if case .layered(let segs, _)? = diff.applied?.plan, diff.isCaughtUp {
           return segs.count == 1 && segs[0].kind == .staged
         }
         return false
@@ -85,7 +85,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["-C", "sub", "checkout", "-q", commitB]).isSuccess)
     pumpMain(
       until: {
-        if case .twoWay? = diff.appliedPlan, diff.isCaughtUp { return true }
+        if case .twoWay? = diff.applied?.plan, diff.isCaughtUp { return true }
         return false
       }, "HEAD == index で非同期 2 層 .revisions へ遷移")
     XCTAssertNil(diff.middle, "2 層遷移後に middle がリーク残留しない")
@@ -172,7 +172,7 @@ extension EditorDiffTests {
     XCTAssertTrue(try engine(docSwap.newSurface).rows.hasRowBands)
     try XCTUnwrap(docSwap.document).surface.replaceAll(with: "reverted1\nreverted2\nreverted3\n")
     pumpMain(
-      until: { docSwap.appliedPlan?.newSide.lines == 4 },
+      until: { docSwap.applied?.plan.newSide.lines == 4 },
       "unstagedReplaces == true の 3 層文書は本文編集で並びが即追従する")
 
     // 2. HEAD=.text(v1), index=.text(v2), work=.submodule（.layeredRevisions の unstagedReplaces == true・裏計算経路）

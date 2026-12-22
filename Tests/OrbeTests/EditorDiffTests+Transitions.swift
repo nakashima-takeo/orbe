@@ -192,8 +192,8 @@ extension EditorDiffTests {
         return "両側 \(debug(actualOld)) → \(debug(actualNew))・期待 \(debug(old)) → \(debug(new))"
       }
       let hunks = expectedHunks(old: old, new: new)
-      guard case .twoWay(let actualHunks, _)? = shown.appliedPlan, actualHunks == hunks else {
-        return "並び \(String(describing: shown.appliedPlan))・期待 \(hunks)"
+      guard case .twoWay(let actualHunks, _)? = shown.applied?.plan, actualHunks == hunks else {
+        return "並び \(String(describing: shown.applied?.plan))・期待 \(hunks)"
       }
       let expectedSubmodule =
         shown.id.kind == .staged

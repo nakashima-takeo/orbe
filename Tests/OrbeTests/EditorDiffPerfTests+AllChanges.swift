@@ -136,7 +136,7 @@ extension EditorDiffPerfTests {
     let document = try XCTUnwrap(diff.document)
     XCTAssertTrue(pumpUntilCaughtUp(document))
     pumpMain(until: { diff.isCaughtUp }, timeout: 60, "\(name): 3 層並びが追いつく")
-    guard case .layered? = diff.appliedPlan else {
+    guard case .layered? = diff.applied?.plan else {
       XCTFail("\(name): 前提: 3 層並び")
       return []
     }
