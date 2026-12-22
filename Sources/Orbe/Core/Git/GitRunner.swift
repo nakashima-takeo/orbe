@@ -343,7 +343,7 @@ final class GitRunner {
           onStderrLine = nil
           stderrRest = Data()
         }
-        let text = String(bytes: stderrRest, encoding: .utf8) ?? ""
+        let text = GitRunner.lossyUTF8(stderrRest)
         guard let onStderrLine, !text.isEmpty else { return nil }
         return (text, onStderrLine)
       }
@@ -356,7 +356,7 @@ final class GitRunner {
       let complete = stderrRest[..<last]
       stderrRest = Data(stderrRest[stderrRest.index(after: last)...])
       return complete.split(whereSeparator: { $0 == 0x0A || $0 == 0x0D })
-        .map { String(bytes: $0, encoding: .utf8) ?? "" }
+        .map(GitRunner.lossyUTF8)
     }
 
     func cancel() {

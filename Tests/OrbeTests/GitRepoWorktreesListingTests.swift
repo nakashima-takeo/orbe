@@ -77,22 +77,24 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
       feat.relativeDate.hasPrefix("Taro|Yamada · "), "author 名全体 · 相対日時: \(feat.relativeDate)")
   }
 
-  /// author 名の末尾の `\r` が行末の LF と 1 文字にまとまると、次の行がその author 名に吸い込まれて消える。
+  /// author 名のバイトのせいで、一覧のほかの行が消えてはいけない。UTF-8 でないバイトを厳密にデコードすると一覧が丸ごと空になり、
+  /// 末尾の `\r` が行末の LF と 1 文字にまとまると次の行が消える。
   /// git CLI の commit は末尾の `\r` を落とすので、コミットオブジェクトを直接書いて作る。
-  func testRemoteBranchAfterAuthorEndingWithCarriageReturnIsNotSwallowed() throws {
+  func testRemoteBranchesSurviveAuthorWithInvalidUTF8AndTrailingCarriageReturn() throws {
     let tree = git(["rev-parse", "HEAD^{tree}"]).stdoutText
       .trimmingCharacters(in: .whitespacesAndNewlines)
-    let newer = try writeCommit(tree: tree, author: "evil\r", date: 1_700_000_000)
-    let older = try writeCommit(tree: tree, author: "t", date: 1_600_000_000)
+    let newer = try writeCommit(
+      tree: tree, author: Data("evil".utf8) + [0xE9, 0x0D], date: 1_700_000_000)
+    let older = try writeCommit(tree: tree, author: Data("t".utf8), date: 1_600_000_000)
     XCTAssertTrue(git(["update-ref", "refs/remotes/origin/newer", newer]).isSuccess)
     XCTAssertTrue(git(["update-ref", "refs/remotes/origin/older", older]).isSuccess)
 
     let branches = try listRemoteBranches()
 
     XCTAssertEqual(branches.map(\.name), ["origin/newer", "origin/older"])
+    let first = try XCTUnwrap(branches.first)
     XCTAssertTrue(
-      branches[0].relativeDate.hasPrefix("evil\r · "),
-      "author 名全体 · 相対日時: \(branches[0].relativeDate)")
+      first.relativeDate.hasPrefix("evil\u{FFFD}\r · "), "author 名全体 · 相対日時: \(first.relativeDate)")
   }
 
   // MARK: - remote 一覧
@@ -186,13 +188,14 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
   }
 
   /// author 名を git CLI の正規化を通さずに持つコミットを書き、その oid を返す。
-  private func writeCommit(tree: String, author: String, date: Int) throws -> String {
-    let file = dir.appendingPathComponent("commit-\(UUID().uuidString)").path
-    let object =
-      "tree \(tree)\n" + "author \(author) <a@example.com> \(date) +0000\n"
-      + "committer c <c@example.com> \(date) +0000\n" + "\nm\n"
-    try object.write(toFile: file, atomically: true, encoding: .utf8)
-    let written = git(["hash-object", "-t", "commit", "-w", file])
+  private func writeCommit(tree: String, author: Data, date: Int) throws -> String {
+    let file = dir.appendingPathComponent("commit-\(UUID().uuidString)")
+    var object = Data("tree \(tree)\nauthor ".utf8)
+    object += author
+    object += Data(
+      " <a@example.com> \(date) +0000\ncommitter c <c@example.com> \(date) +0000\n\nm\n".utf8)
+    try object.write(to: file)
+    let written = git(["hash-object", "-t", "commit", "-w", file.path])
     XCTAssertTrue(written.isSuccess)
     return written.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
   }
