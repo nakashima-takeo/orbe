@@ -59,6 +59,36 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertFalse(window.performKeyEquivalent(with: .key("v")))
   }
 
+  /// 入力欄を編集できない過去ログの閲覧中は、打鍵と `⌘V` で焦点を移さず入力欄も書き換えない。
+  func testTypingAndPasteDoNotReturnToUneditableComposer() throws {
+    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let (wc, window, stream) = (env.wc, env.window, env.stream)
+    let host = env.body.hostView
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    env.body.binding = .failed(
+      "crashed", snapshot: HarnessConversationSnapshot(cwd: env.hub.cwd, sessions: []))
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream.focusCoordinator.composerTextView?.window != nil
+      }, timeout: Support.timeout, "編集できない入力欄が表示される")
+    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
+    let selectable = HarnessSelectableTextView()
+    host.addSubview(selectable)
+    AppPasteboard.copy("貼り付け")
+
+    for responder in [host, selectable] {
+      window.makeFirstResponder(responder)
+      deliverKeyDown(.key("a", []), to: window)
+      XCTAssertFalse(window.performKeyEquivalent(with: .key("v")))
+      XCTAssertTrue(window.firstResponder === responder)
+    }
+    XCTAssertEqual(composer.string, "")
+  }
+
   /// `PageUp` は入力欄が溢れているときだけ入力欄へ渡し、`⌘↑` は入力欄の編集中でも会話を動かす。
   func testComposerKeepsPageKeysOnlyWhileItOverflows() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
@@ -98,6 +128,31 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(window.firstResponder === composer)
   }
 
+  /// 確認カードの「その他」欄も、溢れているときだけページ／端移動キーを受ける。
+  func testInquiryOtherFieldKeepsPageKeysOnlyWhileItOverflows() throws {
+    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let (wc, window, stream) = (env.wc, env.window, env.stream)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    env.hub.submitHuman(try makeSingleChoiceAskLine())
+    pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
+    stream.inquiryDock.selectSingleOption(at: 1, focusOtherIfSelected: false)
+    let other = try awaitMountedDockOther(stream: stream, window: window)
+    window.makeFirstResponder(other)
+    let tracker = stream.scrollTracker(for: "s1")
+    tracker.isPinnedToBottom = true
+
+    XCTAssertTrue(stream.handleLocalKeyDown(.specialKey(.home)))
+    XCTAssertFalse(tracker.isPinnedToBottom, "溢れていなければ会話を動かす")
+    XCTAssertTrue(window.firstResponder === other)
+
+    AppPasteboard.copy((0..<20).map { "行 \($0)" }.joined(separator: "\n"))
+    other.paste(nil)
+    XCTAssertFalse(stream.handleLocalKeyDown(.specialKey(.home)))
+  }
+
   /// 確認カードに焦点がある間、打鍵と `⌘V` は入力欄へ移らず、`⌘↑` と `PageUp` は焦点を動かさず会話だけを動かす。
   func testInquiryDockKeepsFocusForTypingPasteAndScrollKeys() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
@@ -133,7 +188,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   /// 貼り付けと文字入力の開始の分類と、機能キー・制御文字・`⌘` / `⌃` 付きの除外。
-  func testPasteAndTypingKeyClassification() {
+  func testPasteAndTypingKeyClassification() throws {
     XCTAssertTrue(HarnessStreamKeyAction.isPasteKeyEquivalent(.key("v")))
     XCTAssertFalse(HarnessStreamKeyAction.isPasteKeyEquivalent(.key("v", [.command, .shift])))
     XCTAssertFalse(HarnessStreamKeyAction.isPasteKeyEquivalent(.key("c")))
@@ -143,13 +198,19 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     XCTAssertTrue(HarnessStreamKeyAction.isTypingTrigger(.key("A", .shift)))
     XCTAssertFalse(HarnessStreamKeyAction.isTypingTrigger(.key("", [])), "英数・かな")
+    let accentKey = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .option, timestamp: 0, windowNumber: 0,
+        context: nil, characters: "", charactersIgnoringModifiers: "e", isARepeat: false,
+        keyCode: 14))
+    XCTAssertTrue(HarnessStreamKeyAction.isTypingTrigger(accentKey), "⌥ によるアクセント合成")
     for text in ["\r", "\u{7f}", "\u{1b}", "\t"] {
       XCTAssertFalse(HarnessStreamKeyAction.isTypingTrigger(.key(text, [])))
     }
     XCTAssertFalse(HarnessStreamKeyAction.isTypingTrigger(.key("c")))
     XCTAssertFalse(HarnessStreamKeyAction.isTypingTrigger(.key("a", .control)))
-    for special in [NSEvent.SpecialKey.pageUp, .pageDown, .home, .end] {
-      XCTAssertFalse(HarnessStreamKeyAction.isTypingTrigger(.specialKey(special)))
+    for event in [NSEvent.specialKey(.rightArrow, .shift), .specialKey(.pageUp)] {
+      XCTAssertFalse(HarnessStreamKeyAction.isTypingTrigger(event))
     }
   }
 }
