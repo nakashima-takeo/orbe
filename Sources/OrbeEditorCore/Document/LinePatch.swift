@@ -1,7 +1,8 @@
 import Foundation
 
 /// 行単位パッチ合成の純粋関数。2 つの本文（作業ツリー姿）と 0 始まりの `LineDiff` 座標による行選択から、
-/// 選んだ変更行だけを適用（`.forward`）または取り消し（`.reverse`）した目標の本文を合成する。
+/// 選んだ変更行だけを適用（`.forward`）または取り消し（`.reverse`）した目標の本文を合成する。両側の行の対応は、diff の画面と
+/// 同じ比べ（`LineComparison.Purpose.diff`）で決める。
 public enum LinePatch {
   /// ファイル 1 版の存在と本文。
   public enum Content: Equatable, Sendable {
@@ -48,8 +49,7 @@ public enum LinePatch {
     old: Content,
     new: Content,
     selection: Selection,
-    direction: Direction,
-    limit: LineDiff.Limit = LineDiff.diff
+    direction: Direction
   ) -> Result {
     let base = direction == .forward ? old : new
     let output: Content
@@ -64,8 +64,7 @@ public enum LinePatch {
         text: oldText, selected: selection.oldLines, keepSelected: direction == .reverse)
     case (.present(let oldText), .present(let newText)):
       output = applyBothPresent(
-        oldText: oldText, newText: newText, selection: selection, direction: direction,
-        limit: limit)
+        oldText: oldText, newText: newText, selection: selection, direction: direction)
     }
     return Result(content: output, changed: !bytesEqual(output, base))
   }
@@ -116,8 +115,7 @@ public enum LinePatch {
     oldText: String,
     newText: String,
     selection: Selection,
-    direction: Direction,
-    limit: LineDiff.Limit
+    direction: Direction
   ) -> Content {
     let base: Content = .present(direction == .forward ? oldText : newText)
     if oldText.utf8Equals(newText) { return base }
@@ -131,10 +129,12 @@ public enum LinePatch {
         applyAgainstEmpty(
           nonEmpty: oldText, selected: selection.oldLines, keepSelected: direction == .reverse))
     }
-    let hunks = LineDiff.hunks(old: oldText, new: newText, limit: limit)
-    guard !hunks.isEmpty else { return base }
+    let correspondence = LineCorrespondence(
+      LineComparison(base: oldText, current: TextRope(newText), for: .diff))
+    guard !correspondence.hunks.isEmpty else { return base }
     let tokens = synthesizeTokens(
-      oldText: oldText, newText: newText, hunks: hunks, selection: selection, direction: direction)
+      oldText: oldText, newText: newText, correspondence, selection: selection,
+      direction: direction)
     return .present(
       joinTokens(
         tokens, allowBareCR: oldText.utf8.last == cr || newText.utf8.last == cr))
@@ -170,52 +170,43 @@ public enum LinePatch {
     return joinTokens(out, allowBareCR: nonEmpty.utf8.last == cr)
   }
 
+  /// 残す行のトークンの列。変更区間の中は、対の行と残りの行を画面のインラインの並びと同じ順に出す。
   private static func synthesizeTokens(
     oldText: String,
     newText: String,
-    hunks: [LineHunk],
+    _ correspondence: LineCorrespondence,
     selection: Selection,
     direction: Direction
   ) -> [Token] {
     let oldTokens = splitByLF(oldText)
     let newTokens = splitByLF(newText)
-    let oldEndsInLF = oldText.utf8.last == lf
+    let keepsOld = { selection.oldLines.contains($0) == (direction == .reverse) }
+    let keepsNew = { selection.newLines.contains($0) == (direction == .forward) }
+    // `old` の末尾改行センチネルは、同じハンクの `new` 行の後へ置き、末尾改行の位置を保つ。
+    let sentinel = oldText.utf8.last == lf ? oldTokens.count - 1 : nil
     var out: [Token] = []
     out.reserveCapacity(max(oldTokens.count, newTokens.count))
+    func append(old: Range<Int>, new: Range<Int>) {
+      for index in old where index != sentinel && keepsOld(index) { out.append(oldTokens[index]) }
+      for index in new where keepsNew(index) { out.append(newTokens[index]) }
+    }
     var cursor = 0
-    for hunk in hunks {
-      let oldRange = hunk.oldLines
-      let newRange = hunk.newLines
-      if cursor < oldRange.lowerBound {
-        out.append(contentsOf: oldTokens[cursor..<oldRange.lowerBound])
-      }
-      var deferredTrailingSentinel: Token?
-      for index in oldRange {
-        let keep =
-          direction == .forward
-          ? !selection.oldLines.contains(index)
-          : selection.oldLines.contains(index)
-        guard keep else { continue }
-        // `old` の末尾改行センチネルを同じハンクの `new` 行の後へ置き、末尾改行の位置を保つ。
-        if oldEndsInLF, index == oldTokens.count - 1 {
-          deferredTrailingSentinel = oldTokens[index]
-        } else {
-          out.append(oldTokens[index])
+    for hunk in correspondence.hunks {
+      out.append(contentsOf: oldTokens[cursor..<hunk.oldLines.lowerBound])
+      for block in correspondence.blocks(in: hunk) {
+        switch block {
+        case .pairs(let old, let new):
+          for (old, new) in zip(old, new) { append(old: old..<old + 1, new: new..<new + 1) }
+        case .remainder(let rest):
+          append(old: rest.oldLines, new: rest.newLines)
         }
       }
-      for index in newRange {
-        let keep =
-          direction == .forward
-          ? selection.newLines.contains(index)
-          : !selection.newLines.contains(index)
-        if keep { out.append(newTokens[index]) }
+      if let sentinel, hunk.oldLines.contains(sentinel), keepsOld(sentinel) {
+        out.append(oldTokens[sentinel])
       }
-      if let sentinel = deferredTrailingSentinel { out.append(sentinel) }
-      cursor = oldRange.upperBound
+      cursor = hunk.oldLines.upperBound
     }
-    if cursor < oldTokens.count {
-      out.append(contentsOf: oldTokens[cursor..<oldTokens.count])
-    }
+    out.append(contentsOf: oldTokens[cursor...])
     return out
   }
 

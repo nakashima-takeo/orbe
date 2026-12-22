@@ -93,17 +93,27 @@ public struct RowRanges<Row: RangedRow, Span: ColumnSpan>: Equatable, Sendable {
 extension RowRanges {
   /// 当てた順の編集の列（どれもその直前の本文の座標）で、最初の編集の前の本文に対する範囲を、最後の編集の後の本文へ写す。
   /// 行は、編集の後に残った字の付く行へ付け替え（→ `EditSpan.placement(of:)`）、置き換えた区間に掛かる・接する範囲は、置換後の
-  /// 区間まで広げて 1 つにまとめる。新しい範囲は作らない。
+  /// 区間まで広げて 1 つにまとめる。新しい範囲は作らない。`added` は、`edits` の中の順番が `edit` の編集の直前に、範囲を持たない
+  /// 行として加える、まだ無い行（当てた順の、行の昇順）——加えた行は、その編集から動かす。
   ///
   /// 行の列を「今の編集より前」（`front` の手前）と「掛かる・後ろ」（`back` 以降。行に `shift` を足して読む）に分けて持つ
   /// ので、後ろから当てた束の手間は、編集の数と行の数の和に比例する。変わる所が無ければ配列に書かず（描く材料と共有して
   /// いる配列は、書くと全体がコピーされる）、false を返す。
   @discardableResult
-  mutating func track(through edits: some Sequence<EditSpan>) -> Bool {
+  mutating func track(
+    through edits: some Sequence<EditSpan>, adding added: [(edit: Int, row: Row)] = []
+  ) -> Bool {
     var (front, back) = (entries.count, entries.count)
     var shift = 0
     var (changed, hasGaps) = (false, false)
-    for edit in edits {
+    if !added.isEmpty {
+      // 加える行の分だけ、`front` と `back` の間を空ける。
+      entries.append(contentsOf: added.map { Entry(row: $0.row, spans: 0..<0) })
+      back = entries.count
+      hasGaps = true
+    }
+    var added = added[...]
+    for (index, edit) in edits.enumerated() {
       if front == back, shift == 0 {
         front = firstEntry(atOrAfter: edit.start.row)
         back = front
@@ -116,6 +126,9 @@ extension RowRanges {
         (front, back) = (front - 1, back - 1)
         move(front, to: back, by: -shift)
       }
+      let rows = added.prefix { $0.edit == index }.map(\.row)
+      added.removeFirst(rows.count)
+      insert(rows, before: &back, shift: shift)
       if replaceTouched(by: edit, shift: shift, front: &front, back: &back, changed: &changed) {
         hasGaps = true
       }
@@ -155,6 +168,21 @@ extension RowRanges {
       back += 1
     }
     return hasGaps
+  }
+
+  /// 行 `rows` を、`back` 以降の行の昇順の位置に、範囲を持たない行として入れる（`back` の手前の空きを使う）。
+  private mutating func insert(_ rows: [Row], before back: inout Int, shift: Int) {
+    var (source, target) = (back, back - rows.count)
+    back = target
+    for row in rows {
+      while source < entries.count, entries[source].row.line + shift < row.line {
+        entries[target] = entries[source]
+        (source, target) = (source + 1, target + 1)
+      }
+      entries[target] = Entry(row: row, spans: 0..<0)
+      entries[target].row.line -= shift
+      target += 1
+    }
   }
 
   private mutating func move(_ source: Int, to target: Int, by shift: Int) {

@@ -55,14 +55,20 @@ public struct VersionedEdit: Sendable {
   /// 区間と 1 つにつなぎ（最小とは限らない）、後ろの区間を行の増減ぶんずらす。行の数を変えない編集は区間を変えない（区間の
   /// 外の行の中身は、裏の結果が届くまで底と違いうる）。
   ///
+  /// `entered` は、編集の始まりか終わりの行として新しく区間に入った行の、古い側の行との対（新しい側は、その編集の直前の本文の
+  /// 行）と、その編集の `edits` の中の順番。当てた順の、行の昇順に並ぶ。編集の後に中身が残りうるのは、この 2 行だけ。
+  ///
   /// 区間の列を「今の編集より前」と「掛かる・後ろ」に分けて持ち、後ろのずれはまとめて足すので、手間は編集の数と、続く編集の
   /// 間にある区間の数の和に比例する（束は後ろから当てた並びなので、カーソルが多い打鍵でも区間を 1 回なめるだけ）。
-  static func track(_ hunks: [LineHunk], through edits: some Sequence<Self>) -> [LineHunk] {
+  static func track(
+    _ hunks: [LineHunk], through edits: some Sequence<Self>
+  ) -> (hunks: [LineHunk], entered: [(edit: Int, row: LinePair)]) {
     var front = hunks
+    var entered: [(edit: Int, row: LinePair)] = []
     // 逆順（配列の末尾が、本文の中で最も前の区間）。新しい側は `shift` を足した位置。
     var back: [LineHunk] = []
     var shift = 0
-    for edit in edits {
+    for (index, edit) in edits.enumerated() {
       guard edit.shiftsLines else { continue }
       let rows = edit.rows
       let delta = rows.newEnd - rows.oldEnd
@@ -76,6 +82,12 @@ public struct VersionedEdit: Sendable {
       }
       // 区間の外の行の、古い側の行 − 新しい側の行。
       let offset = front.last.map { $0.oldLines.upperBound - $0.newLines.upperBound } ?? 0
+      let (start, end) = (edit.start.row, edit.oldEnd.row)
+      for row in start == end ? [start] : [start, end] where rows.start..<rows.oldEnd ~= row {
+        let following = back.reversed().lazy.map { $0.shifted(by: shift) }
+        guard let old = oldLine(of: row, offset: offset, following) else { continue }
+        entered.append((index, LinePair(old: old, new: row)))
+      }
       var new = rows.start..<rows.oldEnd
       var old = (rows.start + offset)..<(rows.oldEnd + offset)
       if let top = back.last, top.newLines.lowerBound + shift <= rows.oldEnd {
@@ -99,8 +111,21 @@ public struct VersionedEdit: Sendable {
         back.append(LineHunk(old: old, new: edited).shifted(by: -shift))
       }
     }
-    guard !back.isEmpty else { return front }
-    return front + back.reversed().map { $0.shifted(by: shift) }
+    return (front + back.reversed().map { $0.shifted(by: shift) }, entered)
+  }
+
+  /// 新しい側の行 `row` と同じ中身の、古い側の行（区間に入っている行なら nil）。`hunks` は `row` の前に在りうる区間からの昇順の
+  /// 列で、`offset` はその列より前の、区間の外の行の（古い側 − 新しい側）。
+  private static func oldLine(
+    of row: Int, offset: Int, _ hunks: some Sequence<LineHunk>
+  ) -> Int? {
+    var offset = offset
+    for hunk in hunks {
+      guard hunk.newLines.lowerBound <= row else { break }
+      if hunk.newLines.contains(row) { return nil }
+      offset = hunk.oldLines.upperBound - hunk.newLines.upperBound
+    }
+    return row + offset
   }
 }
 
