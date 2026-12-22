@@ -25,7 +25,7 @@ struct HarnessParentHandoffRowView: View {
   }
 
   private var divider: some View {
-    let labels = pillLabels
+    let labels = item.dividerLabels
     return HStack(spacing: Theme.Space.step) {
       rule
       Button(action: onToggle) {
@@ -45,16 +45,12 @@ struct HarnessParentHandoffRowView: View {
             .foregroundStyle(Color.theme.textSecondary)
             .lineLimit(1)
             .truncationMode(.tail)
-          if !item.excludedMCPServers.isEmpty {
-            Text(
-              l10n.plural(
-                item.excludedMCPServers.count, one: .harnessLogNoteMCPExcludedOne,
-                other: .harnessLogNoteMCPExcludedOther)
-            )
-            .font(Font.theme.harnessHandoffLabel)
-            .foregroundStyle(Color.theme.harnessTextSubtle)
-            .lineLimit(1)
-            .truncationMode(.tail)
+          if let note = item.excludedMCPNote(l10n) {
+            Text(note)
+              .font(Font.theme.harnessHandoffLabel)
+              .foregroundStyle(Color.theme.harnessTextSubtle)
+              .lineLimit(1)
+              .truncationMode(.tail)
           }
           MarkGlyph(
             kind: isExpanded ? .chevronDown : .chevronRight,
@@ -78,22 +74,6 @@ struct HarnessParentHandoffRowView: View {
     }
   }
 
-  /// ピル表記。通常は短いモデル名同士（未設定は CLI 名）、別 CLI で短縮表記が一致するときのみ CLI を併記する。
-  private var pillLabels: (from: String, to: String) {
-    Self.pillLabels(from: item.fromPair, to: item.toPair)
-  }
-
-  static func pillLabels(
-    from: HarnessModelPairParts, to: HarnessModelPairParts
-  ) -> (from: String, to: String) {
-    let fromShort = from.shortDisplayLabel
-    let toShort = to.shortDisplayLabel
-    if fromShort == toShort, from.cli != to.cli {
-      return (from.plainText, to.plainText)
-    }
-    return (fromShort, toShort)
-  }
-
   private var rule: some View {
     Rectangle()
       .fill(Color.theme.surface1)
@@ -103,32 +83,8 @@ struct HarnessParentHandoffRowView: View {
 
   private var detail: some View {
     VStack(alignment: .leading, spacing: Theme.Space.tick) {
-      if let reason = item.reason {
-        HarnessDisplayTextView(text: .handoffReason(reason))
-      }
-      if item.recentTurnCount > 0 {
-        Text(l10n.format(.harnessHandoffSummaryRecentTurns, item.recentTurnCount))
-      }
-      if item.totalChangedFileCount > 0 {
-        Text(l10n.format(.harnessHandoffSummaryChangedFiles, item.totalChangedFileCount))
-          .padding(.top, Theme.Space.hair)
-        ForEach(Array(item.changedFiles.enumerated()), id: \.offset) { _, file in
-          changedFileLine(file)
-        }
-        moreLine(item.totalChangedFileCount - item.changedFiles.count)
-      }
-      if item.totalResumableChildCount > 0 {
-        Text(l10n.format(.harnessHandoffSummaryChildren, item.totalResumableChildCount))
-          .padding(.top, Theme.Space.hair)
-        ForEach(item.resumableChildren) { child in
-          childLine(child)
-        }
-        moreLine(item.totalResumableChildCount - item.resumableChildren.count)
-      }
-      ForEach(Array(item.excludedMCPServers.enumerated()), id: \.offset) { _, excluded in
-        Text(
-          l10n.format(
-            HarnessStreamEntryMapper.mcpExclusionKey(excluded.reason), excluded.name))
+      ForEach(Array(item.detailLines.enumerated()), id: \.offset) { _, line in
+        detailLine(line)
       }
     }
     .font(Font.theme.harnessHandoffDetail)
@@ -142,6 +98,24 @@ struct HarnessParentHandoffRowView: View {
     }
     .padding(.leading, Theme.Layout.harnessHandoffDetailIndent)
     .padding(.top, Theme.Space.note)
+  }
+
+  @ViewBuilder
+  private func detailLine(_ line: HarnessParentHandoffItem.DetailLine) -> some View {
+    switch line {
+    case .text(let text):
+      HarnessDisplayTextView(text: text)
+    case .heading(let text):
+      HarnessDisplayTextView(text: text)
+        .padding(.top, Theme.Space.hair)
+    case .changedFile(let file):
+      changedFileLine(file)
+    case .child(let child):
+      childLine(child)
+    case .more(let text):
+      HarnessDisplayTextView(text: text)
+        .foregroundStyle(Color.theme.harnessTextSubtle)
+    }
   }
 
   private func changedFileLine(_ file: HarnessParentHandoffFileItem) -> some View {
@@ -182,14 +156,6 @@ struct HarnessParentHandoffRowView: View {
       .buttonStyle(.plain)
     } else {
       label
-    }
-  }
-
-  @ViewBuilder
-  private func moreLine(_ count: Int) -> some View {
-    if count > 0 {
-      Text(l10n.format(.harnessHandoffSummaryMore, count))
-        .foregroundStyle(Color.theme.harnessTextSubtle)
     }
   }
 }

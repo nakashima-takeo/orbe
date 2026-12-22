@@ -71,14 +71,14 @@ struct HarnessWorkGroupRowView: View {
     HStack(spacing: Theme.Space.note) {
       leadingGlyph(isOpen: isOpen)
         .frame(width: Theme.Layout.harnessLogDotWidth, alignment: .center)
-      Text(headline)
+      Text(group.headline(localization))
         .font(Font.theme.harnessWorkSummary)
         .foregroundStyle(
           isHovered && isClickable ? Color.theme.textSecondary : Color.theme.textMuted
         )
         .lineLimit(1)
         .fixedSize()
-      if let detail = detailText {
+      if let detail = group.summary(localization) {
         Text(verbatim: "·")
           .font(Font.theme.harnessWorkDetail)
           .foregroundStyle(Color.theme.harnessTextSubtle)
@@ -142,37 +142,6 @@ struct HarnessWorkGroupRowView: View {
     .padding(.vertical, Theme.Layout.harnessWorkBadgePadY)
     .background(
       Color.theme.tintRed, in: RoundedRectangle(cornerRadius: Theme.Layout.harnessWorkBadgeRadius))
-  }
-
-  /// 見出し。通常は「N 件の作業」、思考だけのときは「思考」／「思考 N 件」。
-  private var headline: String {
-    guard group.isThoughtOnly else {
-      return localization.plural(
-        group.workStepCount, one: .harnessWorkStepsOne, other: .harnessWorkStepsOther)
-    }
-    if group.workStepCount == 1 { return localization.string(.harnessWorkThought) }
-    return localization.format(.harnessWorkThoughtCount, group.workStepCount)
-  }
-
-  /// 見出しに添える要約（思考抜粋・単一ステップ要約・複数ステップの委譲ロール併記・カテゴリ内訳）。
-  private var detailText: (text: String, isMono: Bool)? {
-    if group.isThoughtOnly {
-      let excerpt = group.activeSummaryStep.map { $0.log.main.resolve(with: localization) } ?? ""
-      return excerpt.isEmpty ? nil : (excerpt, false)
-    }
-    if let single = group.singlePrimaryStep {
-      let verb = single.category.label.resolve(with: localization)
-      let main = single.log.main.resolve(with: localization)
-      let text = main.isEmpty ? verb : "\(verb) · \(main)"
-      return (text, !single.category.usesProseLabel)
-    }
-    if !group.delegatedRoles.isEmpty {
-      return (group.delegatedRoles.joined(separator: ", "), false)
-    }
-    let breakdown = group.breakdown.map {
-      "\($0.category.label.resolve(with: localization)) \($0.count)"
-    }
-    return breakdown.isEmpty ? nil : (breakdown.joined(separator: " · "), false)
   }
 
   // MARK: - ステップツリー

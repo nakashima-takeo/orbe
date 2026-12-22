@@ -1,5 +1,21 @@
 import SwiftUI
 
+/// 差分ブロックに出る文字列。
+enum HarnessDiffText {
+  static func displayPath(_ path: String, isApplied: Bool) -> String {
+    isApplied
+      ? HarnessTextSanitizer.sanitizeTitle(path, limit: HarnessTextSanitizer.maxToolTitleLimit)
+      : HarnessTextSanitizer.sanitizeApprovalIdentifier(
+        path, limit: HarnessTextSanitizer.maxToolTitleLimit)
+  }
+
+  /// 本文 1 枚に出る文字列（省略行を除く）。本文を出さない差分では空。
+  static func body(of result: HarnessDiffResult) -> String {
+    guard !result.isInputTooLarge else { return "" }
+    return result.rows.compactMap(\.lineText).joined(separator: "\n")
+  }
+}
+
 /// ハーネスログ展開時の行差分ブロック（追加=青・削除=橙、コード本文は等幅 `textPrimary`）。
 struct HarnessDiffBlockView: View {
   let path: String
@@ -12,12 +28,7 @@ struct HarnessDiffBlockView: View {
   @Environment(\.localization) private var localization
 
   var body: some View {
-    let displayPath =
-      link == nil
-      ? HarnessTextSanitizer.sanitizeApprovalIdentifier(
-        path, limit: HarnessTextSanitizer.maxToolTitleLimit)
-      : HarnessTextSanitizer.sanitizeTitle(
-        path, limit: HarnessTextSanitizer.maxToolTitleLimit)
+    let displayPath = HarnessDiffText.displayPath(path, isApplied: link != nil)
     VStack(alignment: .leading, spacing: Theme.Space.hair) {
       if showsPathHeader, !displayPath.isEmpty {
         pathHeader(displayPath)
@@ -264,6 +275,14 @@ extension HarnessDiffRow {
     switch self {
     case .added(let number, _), .context(let number, _): number
     case .removed, .hunkSeparator: nil
+    }
+  }
+
+  /// 省略行では `nil`。
+  fileprivate var lineText: String? {
+    switch self {
+    case .added(_, let text), .removed(_, let text), .context(_, let text): text
+    case .hunkSeparator: nil
     }
   }
 

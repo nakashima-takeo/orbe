@@ -257,6 +257,11 @@ struct HarnessStreamItem: Identifiable, Equatable {
   let turnIndex: Int?
   let isTurnAnchor: Bool
   let kind: Kind
+
+  /// 発話カードに出る、スキル名と本文をつないだ文字列。
+  static func userTurnText(skill: String?, text: String) -> String {
+    [skill, text.isEmpty ? nil : text].compactMap(\.self).joined(separator: " ")
+  }
 }
 
 struct HarnessScrollRequest: Equatable {
