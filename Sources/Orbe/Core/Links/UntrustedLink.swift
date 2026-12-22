@@ -1,7 +1,7 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// 外部入力に由来するリンク（端末出力の OSC 8・エディター面のコード本文・PR コメント本文など）。
+/// 外部入力に由来するリンク（端末の画面の文字列から見つけたリンクと OSC 8 リンク・エディター面のコード本文・PR コメント本文など）。
 /// 開く前に allow / confirm / block の 3 値で判定する（`decision`）。判定は URL 文字列・ローカル
 /// host 名の集合・ファイルシステムの状態だけから決まる。PR コメントなどの本文リンクは、web とメールの URL だけを
 /// 押せるリンクにする（`webURL`。URL 文字列だけから決まる）。
@@ -27,7 +27,7 @@ struct UntrustedLink {
     case url(URL)
     /// テキストファイル（`allowsFileLineFragment` 有効時の行指定を伴いうる）。実行しない。
     case text(URL, lines: LineTarget? = nil)
-    /// ファイルの型で引いた既定アプリ（画像・PDF・音声/動画）。
+    /// ファイルの型で引いた既定アプリ（画像・PDF・音声/動画、`opensHTMLInBrowser` 有効時の HTML）。
     case typed(URL, UTType)
     /// Finder でフォルダ自身を開く。
     case folder(URL)
@@ -47,15 +47,23 @@ struct UntrustedLink {
   let localHosts: Set<String>
   /// `file://` のテキストファイルに対して `#L<行>`・`#L<開始>-L<終了>` のフラグメントを受理するか。
   let allowsFileLineFragment: Bool
+  /// scheme の無い文字列を、絶対パスか `~` 始まりのローカルのパスとして読むか。
+  let allowsSchemelessPath: Bool
+  /// HTML ファイルを、エディタでなく HTML の型の既定アプリ（ブラウザ）で開くか。`#…` の付いたリンクも受理する。
+  let opensHTMLInBrowser: Bool
 
   init(
     _ raw: String,
     localHosts: Set<String> = Self.machineHostNames(),
-    allowsFileLineFragment: Bool = false
+    allowsFileLineFragment: Bool = false,
+    allowsSchemelessPath: Bool = false,
+    opensHTMLInBrowser: Bool = false
   ) {
     self.raw = raw
     self.localHosts = Set(localHosts.map { $0.lowercased() }).union(["", "localhost"])
     self.allowsFileLineFragment = allowsFileLineFragment
+    self.allowsSchemelessPath = allowsSchemelessPath
+    self.opensHTMLInBrowser = opensHTMLInBrowser
   }
 
   /// coreutils `ls`・ripgrep・fd・cargo は `file://<gethostname()>/path` を出すので、同じ取り方で得た
@@ -89,7 +97,8 @@ struct UntrustedLink {
     case blocked(BlockReason)
   }
 
-  /// 危ない字を断ち、scheme のある URL に読む。
+  /// 危険文字を含むものを拒否し、scheme のある URL として読む（`allowsSchemelessPath` 有効時は、scheme の無いパスも `file`
+  /// の URL として読む）。
   private var parsed: Parsed {
     guard !raw.isEmpty else { return .blocked(.malformed) }
 
@@ -100,10 +109,14 @@ struct UntrustedLink {
     }
 
     // `URL(string:)` は相対参照も受け入れる。後段が base に対して勝手に解決しないよう scheme を要求する。
-    guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(), !scheme.isEmpty else {
-      return .blocked(.malformed)
+    if let url = URL(string: raw), let scheme = url.scheme?.lowercased(), !scheme.isEmpty {
+      return .url(url, scheme: scheme)
     }
-    return .url(url, scheme: scheme)
+    guard allowsSchemelessPath else { return .blocked(.malformed) }
+    // 相対パスは、Orbe のプロセスの作業フォルダーを基準に解決すると無関係なファイルを指すので、存在しないものとして扱う。
+    let path = NSString(string: raw).expandingTildeInPath
+    guard path.hasPrefix("/") else { return .blocked(.inaccessibleFile) }
+    return .url(URL(fileURLWithPath: path), scheme: "file")
   }
 
   /// http・https・mailto の判定（ほかの scheme は nil）。
@@ -162,17 +175,12 @@ struct UntrustedLink {
   }
 
   private func fileDecision(_ url: URL) -> Decision {
-    // query はファイルシステム上の対象を指さない。fragment はオプトイン時のテキスト行指定のみ受理する。
+    // query はファイルシステム上の対象を指さない。fragment はオプトイン時に、テキストの行指定か HTML のページ内の位置である
+    // 場合だけ受理する。HTML かどうかは、実体を見るまで決まらない。
     guard url.isFileURL, url.query(percentEncoded: true) == nil else { return .block(.malformed) }
-    let lines: LineTarget?
-    if let fragment = url.fragment(percentEncoded: true) {
-      guard allowsFileLineFragment, let parsed = LineTarget.parse(fragment) else {
-        return .block(.malformed)
-      }
-      lines = parsed
-    } else {
-      lines = nil
-    }
+    let fragment = url.fragment(percentEncoded: true)
+    let lines = allowsFileLineFragment ? fragment.flatMap(LineTarget.parse) : nil
+    guard fragment == nil || lines != nil || opensHTMLInBrowser else { return .block(.malformed) }
     guard localHosts.contains((url.host ?? "").lowercased()) else { return .block(.remoteFile) }
 
     // 元の綴りではなく実体で判定する。`..` と symlink を畳み、無害そうな名前の裏の実行ファイルを見逃さない。
@@ -189,15 +197,18 @@ struct UntrustedLink {
     guard isDirectory || values.isRegularFile == true else { return .block(.inaccessibleFile) }
     let family = Self.familyDecision(
       canonical, type: values.contentType ?? .data, isDirectory: isDirectory,
-      isPackage: values.isPackage == true)
-    guard let lines else { return family }
-    guard case .allow(.text(let targetURL, _)) = family else { return .block(.malformed) }
+      isPackage: values.isPackage == true, opensHTML: opensHTMLInBrowser)
+    guard fragment != nil else { return family }
+    if case .allow(.typed(_, .html)) = family { return family }
+    guard let lines, case .allow(.text(let targetURL, _)) = family else {
+      return .block(.malformed)
+    }
     return .allow(.text(targetURL, lines: lines))
   }
 
   /// 実在する通常ファイル／ディレクトリを内容の家族に振り分け、開き先を決める。
   private static func familyDecision(
-    _ canonical: URL, type: UTType, isDirectory: Bool, isPackage: Bool
+    _ canonical: URL, type: UTType, isDirectory: Bool, isPackage: Bool, opensHTML: Bool
   ) -> Decision {
     // 判定順は家族の包含関係で決まる: `.js` は executable にも text にも準拠し、`.svg` は image にも
     // text にも準拠する。実行形式・音声/動画の判定より前に中身判定を置くのは、拡張子の無いシェル
@@ -208,6 +219,12 @@ struct UntrustedLink {
       return .confirm(canonical)
     }
     if visualTypes.contains(where: type.conforms(to:)) { return .allow(.typed(canonical, type)) }
+    // 名前だけが HTML の実行バイナリを、NUL の有無で除く。UTF-8 でない HTML もあるので、文字コードは見ない。
+    if opensHTML, !isDirectory, type.conforms(to: .html),
+      let head = leadingBytes(canonical), !head.contains(0)
+    {
+      return .allow(.typed(canonical, .html))
+    }
     if type.conforms(to: .text) { return .allow(.text(canonical)) }
     if !isDirectory,
       contentDecidedTypes.contains(where: type.conforms(to:)) || hasNoDeclaredType(type),
@@ -255,16 +272,15 @@ struct UntrustedLink {
 
   private static let sniffLength = 8 * 1024
 
+  /// 先頭 8 KiB。読めなければ nil。
+  private static func leadingBytes(_ url: URL) -> Data? {
+    guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    return try? handle.read(upToCount: sniffLength) ?? Data()
+  }
+
   /// 先頭 8 KiB が NUL を含まない UTF-8 ならテキストと見なす。
   private static func looksLikeText(_ url: URL) -> Bool {
-    guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
-    let data: Data
-    do {
-      data = try handle.read(upToCount: sniffLength) ?? Data()
-    } catch {
-      return false
-    }
-    guard !data.contains(0) else { return false }
+    guard let data = leadingBytes(url), !data.contains(0) else { return false }
     if data.count < sniffLength { return String(data: data, encoding: .utf8) != nil }
     // 切れ目が多バイト列の途中に当たりうるので、末尾 3 バイトまでは削って読み直す。
     return (0...3).contains { String(data: data.dropLast($0), encoding: .utf8) != nil }

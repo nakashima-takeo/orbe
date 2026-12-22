@@ -118,7 +118,7 @@ final class UntrustedLinkTests: OrbeTestCase {
     XCTAssertEqual(decision("file://other-host.local\(file.path)"), .block(.remoteFile))
   }
 
-  /// query や fragment の付いたファイルリンクは開かない（既定・端末規則）。
+  /// query や fragment の付いたファイルリンクは、既定では開かない。
   func testFileLinkWithQueryOrFragmentIsBlockedAsMalformed() throws {
     let file = try makeFile("notes.txt")
     XCTAssertEqual(decision("file://\(file.path)?x=1"), .block(.malformed))
@@ -263,7 +263,8 @@ final class UntrustedLinkTests: OrbeTestCase {
 
   // MARK: - OSC 8 由来の識別
 
-  /// libghostty が OSC 8 由来と伝えるリンクは、正規表現リンクと区別される（区別が消えると不信の判定を素通りする）。
+  /// libghostty が OSC 8 由来と伝えるリンクは、画面の文字列から見つけたリンクと区別される（区別が消えると、OSC 8 の scheme の
+  /// 無い文字列がローカルのパスとして読まれ、見えている文字列と別の HTML がブラウザで開く）。
   func testOSC8KindIsDistinguishedFromDetectedLinks() {
     XCTAssertEqual(OpenURL.Kind(GHOSTTY_ACTION_OPEN_URL_KIND_OSC8), .osc8)
     XCTAssertNotEqual(OpenURL.Kind(GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN), .osc8)

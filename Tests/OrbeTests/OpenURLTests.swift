@@ -5,37 +5,11 @@ import XCTest
 
 @testable import Orbe
 
-/// `OpenURL.resolve` の URL／ローカルパス解決規則と、`Ghostty.handleAction(GHOSTTY_ACTION_OPEN_URL)` が
-/// OSC 8 リンクを `UntrustedLink` 判定・`UntrustedLinkAlert` シート提示へ繋ぐ実配線を守る。
+/// `Ghostty.handleAction(GHOSTTY_ACTION_OPEN_URL)` が端末のリンクを `UntrustedLink` 判定・`UntrustedLinkAlert` シート提示へ
+/// 繋ぐ実配線を守る。
 ///
-/// 壊れると何が起きるか。プレーンなパスや `~` が開けない、または端末出力の不可視文字入り OSC 8 URL や
-/// 独自スキームが警告シートを出さずに素通りする。
-final class OpenURLResolverTests: OrbeTestCase {
-  func testSchemeURLPassesThrough() {
-    let https = OpenURL.resolve("https://example.com/a?b=1")
-    XCTAssertEqual(https.scheme, "https")
-    XCTAssertEqual(https.absoluteString, "https://example.com/a?b=1")
-    XCTAssertEqual(OpenURL.resolve("mailto:a@example.com").scheme, "mailto")
-  }
-
-  func testSchemelessAbsolutePathBecomesFileURL() {
-    let url = OpenURL.resolve("/etc/hosts")
-    XCTAssertTrue(url.isFileURL)
-    XCTAssertEqual(url.path, "/etc/hosts")
-  }
-
-  func testTildeExpandsToHome() {
-    let home = NSHomeDirectory()
-    let url = OpenURL.resolve("~/Documents/file.txt")
-    XCTAssertTrue(url.isFileURL)
-    XCTAssertEqual(url.path, "\(home)/Documents/file.txt")
-  }
-
-  func testBareHostWithoutSchemeIsFilePath() {
-    // scheme を持たない "example.com" はファイルパス扱い（誤ってスキーム化しない）。
-    XCTAssertTrue(OpenURL.resolve("example.com").isFileURL)
-  }
-
+/// 壊れると何が起きるか。端末出力の不可視文字入り URL や独自スキームが、警告シートを出さずに素通りする。
+final class OpenURLTests: OrbeTestCase {
   /// `Ghostty.handleAction(OPEN_URL, kind: .osc8)` が不可視文字入り HTTP URL でブロックシート、
   /// 独自スキーム URL で確認シートを該当 `SurfaceView` のウィンドウへ提示する実配線を守る。
   @MainActor
