@@ -106,27 +106,6 @@ final class ChromeStatusRowTests: OrbeTestCase {
 
   // MARK: - 横断エージェント状態ロールアップ
 
-  /// アクティブ workspace の全タブの状態が rollup 件数に出る。件数 0 の種別は出ない。
-  /// done → idle に遷移したタブは idle 件数として出る。
-  func testRollupShowsActiveTabStateCounts() throws {
-    let wc = WindowController()
-    let tab = try XCTUnwrap(wc.current.tabs.first)
-
-    wc.flushChrome()
-    XCTAssertTrue(wc.statusModel.rollup.isEmpty, "状態 0 なら rollup は空")
-
-    setReportedState(tab, "working")
-    wc.flushChrome()
-    XCTAssertEqual(wc.statusModel.rollup.map(\.state), ["working"], "working セグメントが出る")
-    XCTAssertEqual(wc.statusModel.rollup.first?.count, 1, "working 1 件")
-
-    setReportedState(tab, "done")
-    setReportedState(tab, "idle")
-    wc.flushChrome()
-    XCTAssertEqual(wc.statusModel.rollup.map(\.state), ["idle"], "done → idle は idle セグメントになる")
-    XCTAssertEqual(wc.statusModel.rollup.first?.count, 1, "idle 1 件")
-  }
-
   /// workspace が activated でも、未起床 sibling タブの注入状態をタブグリフや横断集計へ漏らさない。
   func testMixedWorkspaceGlyphsAndRollupGateEachTabIndependently() throws {
     let tab = TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)

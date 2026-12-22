@@ -41,31 +41,6 @@ final class TrafficLightsProbeTests: OrbeTestCase {
     return wc
   }
 
-  /// 窓状態では信号機は chrome の上にあり、その縦位置は上段の帯の中にある。
-  func testProbeReadsTrafficLightsOverChromeInWindowedState() throws {
-    let wc = launched()
-
-    guard case .over(let centerY) = wc.statusModel.trafficLights else {
-      return XCTFail("窓状態の製品窓では信号機は chrome の上にある: \(wc.statusModel.trafficLights)")
-    }
-    XCTAssertGreaterThan(centerY, 0, "信号機の中央は chrome 上端より下")
-    XCTAssertLessThan(centerY, Chrome.headerHeight, "信号機の中央は上段の帯に収まる")
-  }
-
-  /// フルスクリーンで信号機が別窓の帯へ移ると `.absent`（`superview` は残ったまま）。
-  func testProbeReportsAbsentWhenTrafficLightsMoveToAnotherWindow() throws {
-    let wc = launched()
-    let close = try XCTUnwrap(wc.window.standardWindowButton(.closeButton))
-
-    band().contentView?.addSubview(close)
-    XCTAssertNotNil(close.superview, "帯へ移っても superview は残る（在否を superview では測れない）")
-    NotificationCenter.default.post(
-      name: NSWindow.didEnterFullScreenNotification, object: wc.window)
-    settle()
-
-    XCTAssertEqual(wc.statusModel.trafficLights, .absent)
-  }
-
   /// 窓状態では信号機は chrome の上にあり、その縦位置は上段の帯の中にある。フルスクリーンで別窓の帯へ移ると `.absent`
   /// （`superview` は残ったまま）、抜けて信号機が戻れば、縦位置も入る前と同じに戻る。
   func testProbeReadsTrafficLightsAgainWhenTheyReturnOnExitFullScreen() throws {

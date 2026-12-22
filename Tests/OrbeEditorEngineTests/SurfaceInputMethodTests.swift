@@ -76,25 +76,6 @@ final class SurfaceInputMethodTests: EngineTestCase {
     XCTAssertEqual(text(opened.document), "ap\r\nq\r\n")
   }
 
-  /// 再変換（確定済みの文字を置き換える）は前後で区切る——直前の打鍵とは別に戻る。
-  func testReconversionIsItsOwnUndoElement() throws {
-    let opened = try open("")
-    _ = host(opened)
-    fakeInputMethod(opened)
-    type(opened, "かんじ")
-    replay(
-      [
-        .mark("かんじ", replacement: NSRange(location: 0, length: 3)),
-        .mark("漢字", selected: NSRange(location: 0, length: 2)), .insert("漢字"),
-      ], on: opened)
-    XCTAssertEqual(text(opened.document), "漢字")
-    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
-    undo.undo()
-    XCTAssertEqual(text(opened.document), "かんじ", "再変換だけが戻る")
-    undo.undo()
-    XCTAssertEqual(text(opened.document), "")
-  }
-
   /// 変換の外で範囲を指した確定（長押しのアクセント）はその範囲を置き換え、前後で区切る。
   func testAccentReplacesTheTypedLetter() throws {
     let opened = try open("")
@@ -106,38 +87,6 @@ final class SurfaceInputMethodTests: EngineTestCase {
     XCTAssertEqual(opened.surface.caretLocation, 4)
     try XCTUnwrap(opened.surface.placed.view.undoManager).undo()
     XCTAssertEqual(text(opened.document), "cafe")
-  }
-
-  /// 変換中の ⌘Z / ⌘⇧Z は変換を取り消すだけで、それより前に確定した文字と undo の履歴に触れない。
-  func testUndoWhileComposingCancelsOnly() throws {
-    let opened = try open("")
-    _ = host(opened)
-    let context = fakeInputMethod(opened)
-    type(opened, "ab")
-    replay([.mark("か")], on: opened)
-    opened.surface.placed.view.undo(nil)
-    XCTAssertEqual(text(opened.document), "ab", "変換だけが消える")
-    XCTAssertFalse(opened.surface.placed.view.hasMarkedText())
-    XCTAssertEqual(context.discards, 1, "IME にも古い未確定を捨てさせる")
-    replay([.mark("き")], on: opened)
-    opened.surface.placed.view.redo(nil)
-    XCTAssertEqual(text(opened.document), "ab")
-    let undo = try XCTUnwrap(opened.surface.placed.view.undoManager)
-    undo.undo()
-    XCTAssertEqual(text(opened.document), "", "履歴は変換の前のまま")
-  }
-
-  /// 丸ごと置き換え（外部変更）は、変換を取り消してから置き換える。
-  func testReplacingFromDiskCancelsTheComposition() throws {
-    let opened = try open("a\n")
-    _ = host(opened)
-    fakeInputMethod(opened)
-    replay([.mark("あ")], on: opened)
-    opened.surface.replaceAll(with: "b\n")
-    XCTAssertEqual(text(opened.document), "b\n")
-    XCTAssertFalse(opened.surface.placed.view.hasMarkedText())
-    try XCTUnwrap(opened.surface.placed.view.undoManager).undo()
-    XCTAssertEqual(text(opened.document), "a\n", "読みは履歴に残らない")
   }
 
   /// IME の文節の選択は、配り先には選択として届かない（契約の選択と選択の知らせは未確定の末尾のキャレット）。

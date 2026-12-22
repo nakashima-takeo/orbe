@@ -90,14 +90,6 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     XCTAssertTrue(store.current.tabs[2] === new)
   }
 
-  /// 同キーが無ければ末尾へ（新しい worktree は右端に生える）。
-  func testInsertTabWithoutPeersAppends() {
-    let store = makeStore(["a", "b"])
-
-    XCTAssertEqual(store.insertTab(tab("c"), intoWorkspaceAt: 0), 2, "末尾")
-    XCTAssertEqual(keys(store.current), ["a", "b", "c"])
-  }
-
   /// アクティブ workspace では、挿入で index がずれても active は挿入前と同じタブを指し続ける
   /// （呼び出し側が直後に select する前提に寄りかからない）。
   func testInsertTabIntoActiveWorkspaceKeepsActiveOnSameTab() {

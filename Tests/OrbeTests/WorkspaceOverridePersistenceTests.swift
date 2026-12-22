@@ -3,37 +3,9 @@ import XCTest
 @testable import Orbe
 
 /// workspace 設定上書き層（`settingsOverride`）の永続検証（libghostty 非依存）。
-/// 新形式（canonical key）の往復と、1 キーの異常で層ごと失わないことを固定する。旧 camelCase 移行は `SettingsMigrationTests`。
+/// 1 キーの異常で層ごと失わないことを固定する。往復は `WorkspacePersistenceTests`、旧 camelCase 移行は
+/// `SettingsMigrationTests` が持つ。
 final class WorkspaceOverridePersistenceTests: OrbeTestCase {
-
-  private func layer(_ mutate: (inout SettingsLayer) -> Void) -> SettingsLayer {
-    var l = SettingsLayer()
-    mutate(&l)
-    return l
-  }
-
-  /// settingsOverride（あり/nil 混在）がディスク往復で保たれる。
-  func testOverrideRoundTripThroughFile() {
-    let original = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "styled", rootPath: "/", activeTab: 0,
-          tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)],
-          settingsOverride: layer {
-            $0[SettingKeys.fontSize] = 20
-            $0[SettingKeys.theme] = .dark
-          }),
-        WorkspaceState(
-          name: "plain", rootPath: "/", activeTab: 0,
-          tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)],
-          settingsOverride: nil),
-      ])
-    WorkspacePersistence.save(original)
-    XCTAssertEqual(
-      WorkspacePersistence.load(), original,
-      "settingsOverride（あり/nil 混在）がディスク往復で保たれる")
-  }
 
   /// workspaces.json に 1 workspace ＋ 生の settingsOverride を書く（異常キー混在の fixture 用）。
   private func writeOverrideJSON(_ override: String) throws {

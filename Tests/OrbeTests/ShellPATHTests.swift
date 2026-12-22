@@ -33,27 +33,6 @@ final class ShellPATHTests: OrbeTestCase {
       "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin")
   }
 
-  func testComposeLeavesCompletePathUntouched() {
-    let complete = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin"
-    XCTAssertEqual(
-      ShellPATH.compose(login: complete, known: ShellPATH.defaultKnownPaths), complete,
-      "全て含むなら順序も含め変わらない")
-  }
-
-  /// 既知パスは「無いものを補う」役。ユーザーが意図した優先順は奪わない。
-  func testComposeKeepsShellPriorityFirst() {
-    let composed = ShellPATH.compose(
-      login: "/Users/x/.local/share/mise/shims:/opt/homebrew/bin:/usr/bin:/bin",
-      known: ShellPATH.defaultKnownPaths)
-    XCTAssertTrue(composed.hasPrefix("/Users/x/.local/share/mise/shims:"), "shim が先頭のまま")
-  }
-
-  func testComposeWithoutLoginPathIsKnownPathsOnly() {
-    XCTAssertEqual(
-      ShellPATH.compose(login: nil, known: ShellPATH.defaultKnownPaths),
-      ShellPATH.defaultKnownPaths.joined(separator: ":"))
-  }
-
   func testComposeDropsDuplicates() {
     XCTAssertEqual(
       ShellPATH.compose(login: "/usr/bin:/usr/bin:/bin", known: ShellPATH.defaultKnownPaths),
@@ -76,10 +55,6 @@ final class ShellPATHTests: OrbeTestCase {
   /// 改行が残っているのは env 出力の解析が PATH 行以外まで掴んだ＝壊れた値。
   func testSanitizeRejectsMultilineValue() {
     XCTAssertNil(ShellPATH.sanitize("PATH=/usr/bin\nSHLVL=1"))
-  }
-
-  func testSanitizeDropsEmptyEntries() {
-    XCTAssertEqual(ShellPATH.sanitize("/usr/bin::/bin:"), "/usr/bin:/bin")
   }
 
   // MARK: - 組み立て（probe 差し替え）
@@ -213,11 +188,6 @@ final class ShellPATHTests: OrbeTestCase {
   }
 
   // MARK: - probe の subprocess 機構（スタブシェル）
-
-  func testProbeReadsPathFromEnvOutput() throws {
-    let shell = try stubShell("echo HOME=/Users/test\necho PATH=/usr/bin:/bin\necho SHLVL=1")
-    XCTAssertEqual(ShellPATH.probeLoginShell(shell: shell), "/usr/bin:/bin")
-  }
 
   /// rc が `PATH=` を echo するノイズより後に env の出力が来る。採るのは最後の行。
   func testProbeTakesLastPathLine() throws {

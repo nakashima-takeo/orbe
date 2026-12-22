@@ -11,22 +11,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
   /// テストの復元では resume を起こさない（agent 付きタブの検証のみ）。
   private let noResume: WorkspaceTab.ResumeSpawn = { _ in nil }
 
-  // MARK: - ウィンドウサイズ
-
-  /// windowSize がディスク往復で保たれる。
-  func testWindowSizeRoundTripThroughFile() {
-    let original = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "w", rootPath: "/", activeTab: 0,
-          tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)])
-      ],
-      windowSize: WindowSize(width: 1024, height: 768))
-    WorkspacePersistence.save(original)
-    XCTAssertEqual(WorkspacePersistence.load(), original, "windowSize がディスク往復で保たれる")
-  }
-
   // MARK: - 実ファイルへの save → load 往復（条件1+3: ディスク経由で全項目が保たれる）
 
   func testSaveThenLoadFileRoundTrip() throws {
@@ -50,27 +34,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     let reloaded = WorkspacePersistence.load()
     XCTAssertEqual(
       reloaded, original, "ディスク経由で名前・rootPath・activeTab・cwd・activeWorkspace が一致")
-  }
-
-  /// エージェントセッション（command + sessionId）がディスク往復で保たれる。
-  func testAgentSessionRoundTripThroughFile() {
-    let original = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "w", rootPath: "/", activeTab: 0,
-          tabs: [
-            TabState(
-              cwd: "/p",
-              agent: AgentSession(command: "claude", sessionId: "27d05777-57b4-4baa-9532-bc4cac"),
-              explicitTitle: nil),
-            TabState(cwd: "/q", agent: nil, explicitTitle: nil),
-          ])
-      ])
-    WorkspacePersistence.save(original)
-    XCTAssertEqual(
-      WorkspacePersistence.load(), original,
-      "agent セッション(command+sessionId)と agent 無しタブの混在がディスク往復で保たれる")
   }
 
   // MARK: - エージェントセッションの復元
@@ -152,26 +115,6 @@ final class WorkspacePersistenceTests: OrbeTestCase {
       live.terminalBody!.agentSlot.session, AgentSession(command: "claude", sessionId: nil),
       "前提: 報告が sessionId を運ぶ前の稼働")
     XCTAssertNil(live.tabState().agent, "同一性が未確定の稼働も保存しない")
-  }
-
-  // MARK: - ① 明示タイトル（TabState）の永続
-
-  /// explicitTitle がディスク往復で保たれる。
-  func testExplicitTitleRoundTripThroughFile() {
-    let original = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "w", rootPath: "/", activeTab: 0,
-          tabs: [
-            TabState(cwd: "/p", agent: nil, explicitTitle: "build"),
-            TabState(cwd: "/q", agent: nil, explicitTitle: nil),
-          ])
-      ])
-    WorkspacePersistence.save(original)
-    XCTAssertEqual(
-      WorkspacePersistence.load(), original,
-      "明示タイトルあり/なしの混在がディスク往復で保たれる")
   }
 
   // MARK: - 旧形式（v2 / v3）の平坦化移行

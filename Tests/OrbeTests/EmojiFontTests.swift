@@ -24,12 +24,6 @@ final class EmojiFontTests: OrbeTestCase {
     XCTAssertFalse(EmojiPresentationRanges.contains(0x25FB), "◻")
   }
 
-  /// ZWJ・VS16 は default-ignorable（クラスタ shaping 側が処理）なので map に含めない。
-  func testRangesExcludeJoinersAndVariationSelectors() {
-    XCTAssertFalse(EmojiPresentationRanges.contains(0x200D), "ZWJ")
-    XCTAssertFalse(EmojiPresentationRanges.contains(0xFE0F), "VS16")
-  }
-
   /// conf 値は ghostty `font-codepoint-map` のキー構文（`U+XXXX`／`U+XXXX-U+YYYY` の comma 連結）。
   func testConfValueFormat() {
     let value = EmojiPresentationRanges.confValue

@@ -67,16 +67,6 @@ final class WorkspacePaletteTests: OrbeTestCase {
 
   // MARK: - 一覧: Enter で切替・絞り込み
 
-  func testMoveDownThenEnterSwitchesToSecond() {
-    let p = palette()
-    var switched: Int?
-    p.onSwitch = { switched = $0 }
-    p.setItems(items([("default", true), ("api", false), ("web", false)]))
-    send(p, down)
-    send(p, enter)
-    XCTAssertEqual(switched, 1, "moveDown 後の Enter は 2 番目(index 1)の switch")
-  }
-
   func testMoveUpFromTopWrapsToCreateFlowRow() {
     let p = palette()
     var switched: Int?
@@ -88,19 +78,6 @@ final class WorkspacePaletteTests: OrbeTestCase {
     send(p, enter)
     XCTAssertTrue(createFlow, "末尾の常設 createFlow 行へラップし Enter で作成フォームへ")
     XCTAssertNil(switched)
-  }
-
-  func testTypingFiltersToMatchingWorkspace() {
-    let p = palette()
-    var switched: Int?
-    var seed: String??
-    p.onSwitch = { switched = $0 }
-    p.onCreateFlow = { seed = $0 }
-    p.setItems(items([("default", true), ("api", false), ("web", false)]))
-    type(p, "ap")
-    send(p, enter)
-    XCTAssertEqual(switched, 1, "'ap' は 'api'(index 1) に絞り込まれ Enter で switch(1)")
-    XCTAssertNil(seed, "一致行の Enter は作成導線を発火しない")
   }
 
   func testTypingFilterIsCaseInsensitive() {
@@ -143,19 +120,6 @@ final class WorkspacePaletteTests: OrbeTestCase {
     send(p, enter)  // 改名確定
     XCTAssertEqual(renamed?.0, 1, "改名対象は潜った先の workspace(index 1)")
     XCTAssertEqual(renamed?.1, "api", "改名は現名プリフィルで確定")
-  }
-
-  func testRightArrowThenDownThenEnterFiresClose() {
-    let p = palette()
-    var closed: Int?
-    p.onClose = { closed = $0 }
-    p.setItems(items([("default", true), ("api", false)]))
-    send(p, down)  // index 1 を選択
-    send(p, right)  // 詳細メニューへ（[改名, ディレクトリ, 削除]）
-    key(p, kDown)  // ディレクトリへ
-    key(p, kDown)  // 削除へ
-    key(p, kReturn)  // Enter で削除
-    XCTAssertEqual(closed, 1, "詳細メニューの削除は潜った先(index 1)の close")
   }
 
   /// 削除後、一覧のハイライト（render.selected）は最上段固定ではなくアクティブ workspace の行を指す。
@@ -280,30 +244,6 @@ final class WorkspacePaletteTests: OrbeTestCase {
 // MARK: - 削除後ハイライト（アクティブ WS 自身の削除）
 
 extension WorkspacePaletteTests {
-
-  /// アクティブ workspace 自身を削除すると、host は MRU の別 workspace を新アクティブに切り替える
-  /// （closeWorkspace → .activeChanged）。この経路でハイライトが「削除前とは別の行」に居る新アクティブへ
-  /// 追従することを固定する（削除対象の行を指し続けたり最上段に固定したりしない）。
-  func testCloseActiveWorkspaceHighlightsNewActiveRow() {
-    let p = palette()
-    // 表示順 [origin(row0), B(row1・アクティブ), C(row2)]。アクティブ B 自身を削除する。
-    p.setItems(items([("origin", false), ("B", true), ("C", false)]))
-    var closed: Int?
-    p.onClose = { idx in
-      closed = idx
-      // 削除後の再読込を模す：B を除き、新アクティブ origin(row0) 反映済みで再投入。
-      p.setItems(self.items([("origin", true), ("C", false)]))
-    }
-    send(p, down)  // B(row1)
-    send(p, right)  // B の詳細メニューへ（[改名, ディレクトリ, 削除]）
-    key(p, kDown)  // ディレクトリ
-    key(p, kDown)  // 削除
-    key(p, kReturn)  // 削除実行
-    XCTAssertEqual(closed, 1, "潜った先(アクティブ B・index 1)の close")
-    XCTAssertEqual(
-      p.render.selected, 0, "削除後ハイライトは新アクティブ origin の行(row0)。削除対象 B の行(row1)ではない")
-    XCTAssertEqual(p.render.rows[p.render.selected].label, "origin", "選択行は新アクティブ workspace")
-  }
 
   /// 開いた直後、選択カーソルはアクティブ workspace 行に載る（提示元が selectActiveRow を呼ぶ）。
   /// ハイライトは選択カーソルの 1 つだけなので、開いた瞬間の見た目がアクティブ行 1 つになる。

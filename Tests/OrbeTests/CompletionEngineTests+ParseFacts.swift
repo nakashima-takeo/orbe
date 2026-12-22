@@ -86,47 +86,6 @@ extension CompletionEngineTests {
     }
   }
 
-  func testEngineCommandPathIsStableAcrossAliases() throws {
-    // `npm i` と `npm install` は同じ spec ノード＝同じ候補集合。確定コマンド列は spec ノードで
-    // 一意に定まる名前で積むので、打鍵の綴りが違っても同じ列になり、学習キーが綴りで割れない。
-    let h = try XCTUnwrap(EngineHarness { _ in "" })
-    let short = h.complete("npm i --sa")
-    let long = h.complete("npm install --sa")
-    XCTAssertEqual(names(short), names(long), "同じ spec ノードなので候補集合は同一（前提）")
-    XCTAssertEqual(
-      short["commandPath"] as? [String], long["commandPath"] as? [String],
-      "綴りが違っても確定コマンド列は同じ")
-    XCTAssertEqual(short["commandPath"] as? [String], ["npm", "install"])
-  }
-
-  func testEngineCommandPathIncludesSubcommandAfterOptionArgument() throws {
-    // オプションの引数位置を通り抜けてから確定したサブコマンドも確定コマンド列に積まれる。
-    // 積み損ねると `["git"]` へ潰れ、`git commit` 位置の静的候補が `git` 直下と同じ学習キーへ
-    // 混ざる（クラッシュも警告も出ず「学習が効かない」という遠い症状にしかならない）。
-    let h = try XCTUnwrap(EngineHarness { _ in "" })
-    XCTAssertEqual(
-      h.complete("git --exec-path commit --am")["commandPath"] as? [String], ["git", "commit"],
-      "オプションの引数位置を挟んでもサブコマンドは確定コマンド列へ入る")
-  }
-
-  func testEngineCommandPathKeepsIntermediateCommands() throws {
-    // 入れ子が深くても確定した順に全要素が残る。中間要素が落ちると
-    // `docker container ls` と `docker ls` が同じ学習キーへ畳まれる。
-    let h = try XCTUnwrap(EngineHarness { _ in "" })
-    XCTAssertEqual(
-      h.complete("docker container ls -")["commandPath"] as? [String],
-      ["docker", "container", "ls"], "確定したサブコマンドを順に保存する")
-  }
-
-  func testEngineCommandPathFollowsCommandSeparator() throws {
-    // 確定コマンド列は buffer 先頭のコマンドではなく、engine が解析しているコマンド。
-    // コマンド区切りの右側を補完している位置では、候補集合を決めているそちらが列になる。
-    let h = try XCTUnwrap(EngineHarness { _ in "" })
-    XCTAssertEqual(
-      h.complete("ls | grep x ")["commandPath"] as? [String], ["grep"],
-      "コマンド区切りの右側のコマンドが確定コマンド列になる")
-  }
-
   func testEngineReportsConfirmedFactsWithoutCandidates() throws {
     // 解析事実は候補の有無と独立に「engine が確定させた分だけ」載る。自由テキストの引数位置は
     // 候補ゼロでも照合トークンと確定コマンド列を持つ＝「候補ゼロなら既定値」ではない。

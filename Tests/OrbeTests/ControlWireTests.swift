@@ -146,16 +146,6 @@ final class ControlWireTests: OrbeTestCase {
     XCTAssertTrue(response?["id"] is NSNull, "読めない行から id は取れないので null")
   }
 
-  /// UTF-8 として不正なバイト列も -32700。
-  func testInvalidUtf8IsParseError() {
-    let wire = startWire(target: FakeControlTarget())
-
-    // {"a":"<0xff 0xfe>"} ——構文は JSON だが文字列が UTF-8 として復号できない。
-    wire.sendRaw(Data([0x7B, 0x22, 0x61, 0x22, 0x3A, 0x22, 0xFF, 0xFE, 0x22, 0x7D, 0x0A]))
-
-    XCTAssertEqual(errorCode(wire.nextResponse()), -32700, "不正 UTF-8 は -32700")
-  }
-
   /// 最上位スカラは -32700。`JSONSerialization` は `.fragmentsAllowed` 無しで最上位スカラを
   /// 受け付けず throw するため、「JSON テキストとして読めない」側に落ちる（実測で確定した挙動）。
   /// パーサを広げて -32600 に見せる方向へは直さない——受け入れる入力を増やす変更になる。

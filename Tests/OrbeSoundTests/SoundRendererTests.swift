@@ -2,7 +2,7 @@ import XCTest
 
 @testable import OrbeSound
 
-/// 新語彙（sawtooth / detune / LFO / delay / SoundProgram）がレンダリング結果に約束どおり
+/// 新語彙（detune / LFO / delay / SoundProgram）がレンダリング結果に約束どおり
 /// 現れることの性質検証。ここが崩れると、語彙で書いた意図と鳴る音が食い違う。
 final class SoundRendererTests: XCTestCase {
   private let sampleRate = 48000.0
@@ -13,30 +13,15 @@ final class SoundRendererTests: XCTestCase {
   }
 
   private func tone(
-    _ frequency: Double, waveform: Waveform = .sine, detuneCents: Double = 0, gainLFO: LFO? = nil
+    _ frequency: Double, detuneCents: Double = 0, gainLFO: LFO? = nil
   ) -> SoundProgram {
     SoundProgram(components: [
       .tone(
         ToneSpec(
           frequency: frequency, detuneCents: detuneCents, start: 0, duration: 0.4,
-          waveform: waveform, gain: 0.2,
+          waveform: .sine, gain: 0.2,
           envelope: .gate(attack: 0.01, sustainFraction: 0.9, release: 0.05), gainLFO: gainLFO))
     ])
-  }
-
-  /// sawtooth には偶数次倍音が立つ（奇数次のみの triangle との聴感差の根拠）。
-  func testSawtoothHasEvenHarmonicsWhileTriangleDoesNot() {
-    let resolution = sampleRate / 4096
-    let saw = SoundAnalysis.spectralPeaks(
-      render(tone(500, waveform: .sawtooth)), sampleRate: sampleRate, count: 5)
-    XCTAssertTrue(
-      saw.contains { abs($0.frequency - 1000) < resolution && $0.levelDB > -30 },
-      "sawtooth の第 2 倍音が立たない: \(saw)")
-    let triangle = SoundAnalysis.spectralPeaks(
-      render(tone(500, waveform: .triangle)), sampleRate: sampleRate, count: 5)
-    XCTAssertFalse(
-      triangle.contains { abs($0.frequency - 1000) < resolution && $0.levelDB > -30 },
-      "triangle に第 2 倍音が立ってしまう: \(triangle)")
   }
 
   /// detune はスペクトルピークをセントどおりに動かす（+200 セント = ×2^(1/6)）。

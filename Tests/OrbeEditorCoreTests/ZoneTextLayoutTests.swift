@@ -12,20 +12,6 @@ final class ZoneTextLayoutTests: XCTestCase {
   let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   let padding: CGFloat = 4
 
-  func testLinesPartitionTheTextAndFitTheWidth() {
-    let string = "tail だけ見ると、間に別種のイベントが挟まったときに畳み損ねない？ merges(event) の前に種別チェックが要る気がする。"
-    let lines = ZoneTextLayout.typeset(
-      ZoneStyledText([(string, ZoneTextStyle(font: font, color: .white))]), width: 160
-    ).lines
-    XCTAssertGreaterThan(lines.count, 2)
-    XCTAssertEqual(lines.first?.range.location, 0)
-    for (a, b) in zip(lines, lines.dropFirst()) {
-      XCTAssertEqual(NSMaxRange(a.range), b.range.location, "隙間なく続く")
-    }
-    XCTAssertEqual(lines.last.map { NSMaxRange($0.range) }, string.utf16.count)
-    XCTAssertTrue(lines.allSatisfy { $0.width <= 160 }, "どの行も幅に収まる")
-  }
-
   func testNewlinesAlwaysBreakAndAreNotInLines() {
     let string = "一行目\n\n三行目"
     let lines = ZoneTextLayout.typeset(

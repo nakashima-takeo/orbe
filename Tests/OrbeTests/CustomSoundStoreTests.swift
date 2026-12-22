@@ -55,12 +55,4 @@ final class CustomSoundStoreTests: OrbeTestCase {
     CustomSoundStore.collectGarbage(referenced: [])
     XCTAssertTrue(try names().isEmpty, "参照が無ければ全部消える")
   }
-
-  /// 参照集合が空なら全部消える（カスタムをやめて案へ戻したときの後始末）。
-  func testCollectGarbageWithNoReferencesEmptiesTheDirectory() throws {
-    try place("a.wav")
-    try place("b.wav")
-    CustomSoundStore.collectGarbage(referenced: [])
-    XCTAssertTrue(try names().isEmpty)
-  }
 }

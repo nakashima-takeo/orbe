@@ -15,13 +15,14 @@ import XCTest
 /// 2. ガードの無い optional param は、Fake が受領値を記録して送った値と突き合わせる。
 ///    `messageSource` はここでしか固定できない（欠落しても目に見えず `-32602` にもならない）
 ///
-/// method 名と応答の側（result のキー・宛先への配線・ドメイン失敗の素通し）は
+/// 応答の側（result のキー・宛先への配線・ドメイン失敗の素通し）は
 /// `ControlWireTests+Methods.swift` が持ち、そちらもここの `validRequests` / `fixtures` を使う。
 ///
 /// **新しい method を足すとき**: `validRequests` に 1 行（必須）、必須 param があれば
 /// `requiredParams` に 1 行、`Result` を返すなら `testDomainFailureReachesWireUnchanged` の
 /// `resultReturning` に 1 行、宛先 ID を取るなら `testDestinationIdsReachTheirOwnDomainVerb` に
-/// 1 行。`wait_for_event` と `completion_*` は `testMethodNamesAreFixed` が個別に扱う。
+/// 1 行。`wait_for_event` と無応答の `completion_update` / `completion_end` は `validRequests` に載せず、
+/// `testTheVerbTableIsTheSocketMethods` が個別に足す。
 ///
 /// **担保外**: `get_tab_text` の `scrollback`（値が `SurfaceView` の libghostty 経路へ吸い込まれ、
 /// surface 無しでは真偽の差が観測できない）と、`completion_accept` の `advance` /

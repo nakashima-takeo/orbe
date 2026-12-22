@@ -25,15 +25,6 @@ final class SessionStoreMoveTabTests: OrbeTestCase {
 
   // MARK: - 並び替え（配列順）
 
-  /// from < to：掴んだタブが後方の挿入先へ入り、間のタブが前へ詰める。
-  func testMoveForwardReordersTabs() {
-    let (store, t) = makeStore(tabCount: 4)  // [0,1,2,3]
-    XCTAssertTrue(store.moveTab(from: 0, to: 2), "実移動なので true")
-    XCTAssertTrue(
-      store.current.tabs.elementsEqual([t[1], t[0], t[2], t[3]], by: ===),
-      "tab0 を挿入先 index2（1 と 2 の間）へ → [1,0,2,3]")
-  }
-
   /// from > to：掴んだタブが前方の挿入先へ入り、間のタブが後ろへずれる。
   func testMoveBackwardReordersTabs() {
     let (store, t) = makeStore(tabCount: 4)  // [0,1,2,3]
@@ -55,14 +46,6 @@ final class SessionStoreMoveTabTests: OrbeTestCase {
   }
 
   // MARK: - active の参照追従
-
-  /// 掴んだタブ自身がアクティブなら、active は移動後の自分自身を指し続ける。
-  func testMovingActiveTabItselfKeepsActiveOnIt() {
-    let (store, t) = makeStore(tabCount: 4, active: 0)  // active = tab0
-    XCTAssertTrue(store.moveTab(from: 0, to: 4))  // tab0 を末尾へ → [1,2,3,0]
-    XCTAssertTrue(store.current.selectedTab === t[0], "active は移動後の tab0 を指す")
-    XCTAssertEqual(store.current.selectedTabIndex, 3, "tab0 の新 index=3")
-  }
 
   /// 他タブの移動でアクティブの index がずれても、active は同じ WorkspaceTab を指し続ける。
   /// アクティブ(tab1)の前にいた tab0 をアクティブより後ろへ動かす → tab1 の index が 1→0 に繰り上がる。

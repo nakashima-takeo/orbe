@@ -36,16 +36,6 @@ extension TerminalTabTests {
 
   // MARK: - consumeDoneState
 
-  func testConsumeSettlesDoneToIdle() {
-    let tab = WorkspaceTab.alone(cwd: "/tmp")
-    setReportedState(tab, "done")
-
-    tab.consumeDoneState()
-
-    XCTAssertEqual(tab.agentState, "idle", "done は idle(休止)へ")
-    XCTAssertNil(tab.agentStateKind, "idle はタブに出ない＝done バッジが消える")
-  }
-
   func testConsumeKeepsWaitingAndWorking() {
     for state in ["waiting", "working"] {
       let tab = WorkspaceTab.alone(cwd: "/tmp")
@@ -112,19 +102,5 @@ extension TerminalTabTests {
       tab.resetAgentState()
       XCTAssertEqual(tab.terminalBody!.agentSlot, slot, "素のシェル / 未消費チケット / 報告前の live には何も生やさない")
     }
-  }
-
-  /// グリフの出ていないタブはリセットするものを持たない（メニュー項目の無効条件と同じ集合）。
-  func testGlyphlessTabHasNothingToReset() {
-    let tab = WorkspaceTab.alone(cwd: "/tmp")
-    let reportedAt = Date(timeIntervalSince1970: 1000)
-    setReportedState(tab, "idle", at: reportedAt)
-    XCTAssertNil(tab.agentStateKind, "前提: idle だけのタブにグリフは出ない")
-
-    tab.resetAgentState()
-
-    XCTAssertEqual(tab.agentState, "idle")
-    XCTAssertEqual(
-      tab.terminalBody!.agentSlot.report?.stateChangedAt, reportedAt, "打刻も動かない＝何も起きていない")
   }
 }

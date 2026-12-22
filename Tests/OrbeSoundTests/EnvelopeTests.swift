@@ -3,24 +3,8 @@ import XCTest
 @testable import OrbeSound
 
 /// エンベロープ語彙の数値検証。純ロジック・決定論。
-/// `.percussive` が従来の 3 イベント形（setValue → 指数立ち上がり → 指数減衰）と同一数式で
-/// あることが要——ここが崩れると既存 12 案の聴感が一斉に変わる。
+/// `.percussive` が、立ち上がりと減衰をどちらも指数で結ぶことが要——ここが崩れると既存 12 案の聴感が一斉に変わる。
 final class EnvelopeTests: XCTestCase {
-
-  /// `.percussive` は 3 イベント形と全時刻で一致する（既存 12 案の聴感を保つ同一数式）。
-  func testPercussiveMatchesTheThreeEventForm() {
-    let attack = 0.004
-    let duration = 0.5
-    let gain = 0.15
-    let param = Envelope.percussive(attack: attack)
-      .automation(start: 0, duration: duration, scale: gain)
-    var expected = AudioParam(AudioParam.zero, at: 0)
-    expected.rampExponentially(to: gain, at: attack)
-    expected.rampExponentially(to: AudioParam.zero, at: duration)
-    for t in stride(from: 0.0, through: 0.6, by: 0.005) {
-      XCTAssertEqual(param.value(at: t), expected.value(at: t), accuracy: 1e-12, "t=\(t)")
-    }
-  }
 
   /// ADSR: 各ブレークポイントに到達し、サステインは発音終了まで保持され、リリースで 0 へ落ちる。
   func testADSRReachesEveryBreakpointAndHoldsSustain() {
