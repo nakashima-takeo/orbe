@@ -31,17 +31,22 @@ extension HarnessExtensionCatalogLoaderTests {
   func testInspectionOnlyPluginsUseSeparateBudgetFromRuntimeTargets() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     // 名前順で実行対象より先に来る無効プラグインが予算を使い切っても、実行対象の読込は打ち切られない。
+    // 同じ予算を使う後続の無効プラグインは読まずに打切りとして計上する。
     try Fixture.budgetExhaustingSkills(in: home.appendingPathComponent("plugins/a-disabled"))
+    try Fixture.skill(in: home.appendingPathComponent("plugins/b-disabled"), "b")
     try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "a")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil,
-      policy: Fixture.policy(trusted: false, disabled: ["a-disabled"]))
+      policy: Fixture.policy(trusted: false, disabled: ["a-disabled", "b-disabled"]))
 
     XCTAssertNotNil(catalog.runtime.resolveSkill(name: "kit:a").value)
     XCTAssertFalse(catalog.full.userRuntimeIncomplete)
     XCTAssertTrue(catalog.full.userInspectionIncomplete)
     XCTAssertEqual(catalog.plugin("a-disabled", .user)?.plugin.package?.skillsIncomplete, true)
+    XCTAssertEqual(
+      catalog.plugin("b-disabled", .user)?.plugin.diagnostics.map(\.code),
+      [.layerReadLimitExceeded], "読込バイト数の予算が尽きた後のプラグインは打切りとして計上する")
   }
 
   /// 小さなファイルでも、`.` を約 500 成分並べたパスを指すリンクを `instructionsFile` に繰り返し指定すると、解決の成分数で打ち切る。
@@ -60,6 +65,8 @@ extension HarnessExtensionCatalogLoaderTests {
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
 
+    XCTAssertTrue(catalog.runtime.repositoryRuntimeIncomplete, "打切りをリポジトリ層の不完全として伝える")
+    XCTAssertFalse(catalog.runtime.userRuntimeIncomplete, "リポジトリ層の打切りをユーザー層の不完全にしない")
     let standalone = try XCTUnwrap(catalog.full.repositoryStandalone)
     XCTAssertTrue(standalone.rolesIncomplete)
     XCTAssertEqual(standalone.diagnostics.map(\.diagnostic.code), [.layerReadLimitExceeded])

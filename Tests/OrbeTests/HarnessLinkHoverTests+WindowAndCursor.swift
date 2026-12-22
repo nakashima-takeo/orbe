@@ -74,9 +74,10 @@ extension HarnessLinkHoverTests {
       transition.leave()
     }
 
-    // 4. 窓離脱（デタッチ）で矢印復帰＋LinkHoverOverlay 破棄。
+    // 4. タブ閉鎖と同じ順（`detachForClose()` → 窓離脱）で矢印復帰＋LinkHoverOverlay 破棄。
     try sendHover(at: linkRect, in: textView, window: window)
     XCTAssertTrue(NSCursor.current === NSCursor.pointingHand)
+    try XCTUnwrap(wc.activeTab?.harnessBody).detachForClose()
     host.removeFromSuperview()
     XCTAssertNil(host.linkHover, "デタッチで LinkHoverOverlay を破棄")
     XCTAssertTrue(NSCursor.current === NSCursor.arrow, "窓離脱で残留指カーソルを矢印へ戻す")
