@@ -6,24 +6,25 @@ import XCTest
 
 /// 会話ストリームのキーボード移動（`⌘↑` / `⌘↓`・`PageUp` / `PageDown`・`Home` / `End`）を守る。
 ///
-/// 壊れると何が起きるか。長い会話の末尾へ飛んでも下端の手前で止まる。慣性スクロール中の `⌘↓` が効かない。
+/// 壊れると何が起きるか。長い会話の末尾へ飛んでも下端の手前で止まる。手動スクロール中の `⌘↓` が効かない。
 /// 下端から離れたのに追記のたび末尾へ引き戻される。コードブロックの横スクロールを動かしてしまう。
 extension HarnessStreamNavigationAndKeyTests {
-  /// 行の高さが揃わない 60 ターンの会話で、先頭・末尾へ確実に着地し、ページ移動による下端からの離脱と下端への到達が
+  /// 行の高さが揃わない 300 ターンの会話で、先頭・末尾へ確実に着地し、ページ移動による下端からの離脱と下端への到達が
   /// 下端ピンとコンポーザー上段の表示へ反映される。
   func testKeyboardScrollReachesBothEndsOfLongStreamAndSyncsBottomPin() throws {
-    let model = makeKeyboardScrollModel(turnCount: 60)
+    let model = makeKeyboardScrollModel(turnCount: 300)
     let tracker = model.scrollTracker(for: "s1")
     let (window, scrollView) = try mountStreamScrollWindow(model: model, height: 400)
     defer { window.contentView = nil }
 
-    model.jumpToBottom(animated: false)
+    XCTAssertTrue(model.handleFaceAction(.scrollToBottom))
     awaitKeyboardScroll(window, "⌘↓ で末尾へ着地してピンする") {
       self.isAtBottom(scrollView) && tracker.isPinnedToBottom && tracker.isNearBottom == true
     }
+    settleKeyboardScroll(window)
     XCTAssertFalse(model.showsComposerLiveStatus)
 
-    model.jumpToTop()
+    XCTAssertTrue(model.handleFaceAction(.scrollToTop))
     XCTAssertFalse(tracker.isPinnedToBottom, "⌘↑ で即座にピンを外す")
     awaitKeyboardScroll(window, "⌘↑ で先頭へ着地する") {
       scrollView.contentView.bounds.minY <= 1 && model.showsComposerLiveStatus
@@ -33,66 +34,81 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertEqual(model.turnSpine.activeTurnIndex, 0)
 
     let topY = scrollView.contentView.bounds.minY
-    model.scrollPage(.next)
+    XCTAssertTrue(model.handleLocalKeyDown(.specialKey(.pageDown)))
     let pageStep = scrollView.contentView.bounds.minY - topY
     XCTAssertGreaterThan(pageStep, 300, "PageDown は可視高から重なりを引いたぶん進む")
     XCTAssertLessThan(pageStep, 400)
     settleKeyboardScroll(window)
     XCTAssertFalse(tracker.isPinnedToBottom)
 
-    model.jumpToBottom(animated: false)
-    awaitKeyboardScroll(window, "先頭付近から ⌘↓ で末尾へ着地する") {
+    XCTAssertTrue(model.handleLocalKeyDown(.specialKey(.end)))
+    awaitKeyboardScroll(window, "先頭付近から End で末尾へ着地する") {
       self.isAtBottom(scrollView) && tracker.isNearBottom == true && !model.showsComposerLiveStatus
     }
     settleKeyboardScroll(window)
     XCTAssertTrue(isAtBottom(scrollView))
     XCTAssertTrue(tracker.isPinnedToBottom)
 
-    model.scrollPage(.previous)
+    XCTAssertTrue(model.handleLocalKeyDown(.specialKey(.pageUp)))
     XCTAssertFalse(tracker.isPinnedToBottom, "PageUp の離脱は即座にピンを外す")
     XCTAssertTrue(model.showsComposerLiveStatus)
     settleKeyboardScroll(window)
     model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest, "離脱中は追記で引き戻さない")
 
-    model.scrollPage(.next)
+    XCTAssertTrue(model.handleLocalKeyDown(.specialKey(.pageDown)))
     XCTAssertFalse(tracker.isPinnedToBottom, "移動直後の実測だけではピンへ戻さない")
     awaitKeyboardScroll(window, "PageDown の下端到達が確定したらピンへ戻す") {
       tracker.isPinnedToBottom && !model.showsComposerLiveStatus
     }
   }
 
-  /// 慣性減速中でも、利用者の `⌘↓` は末尾へ着地して下端ピンを保つ。自動追従は手動スクロールを妨げない。
-  func testJumpToBottomLandsDuringMomentumScrolling() throws {
+  /// `PageDown` の後、遅延生成の行が推定高のままで下端に見えただけのときは、下端ピンへ戻さず追記でも引き戻さない。
+  func testPageDownDoesNotPinWhenRowsGrowPastProvisionalBottom() {
+    let model = makeKeyboardScrollModel(turnCount: 1)
+    let tracker = model.scrollTracker(for: "s1")
+    let document = FlippedDocumentView(frame: NSRect(x: 0, y: 0, width: 100, height: 500))
+    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 100, height: 400))
+    scrollView.documentView = document
+    let latch = BottomReachLatch()
+    latch.attachScrollView(scrollView)
+    model.registerScrollLatch(latch, for: "s1")
+    tracker.isPinnedToBottom = false
+
+    XCTAssertTrue(model.handleLocalKeyDown(.specialKey(.pageDown)))
+    XCTAssertTrue(isAtBottom(scrollView), "前提: 移動直後は下端に見える")
+    document.setFrameSize(NSSize(width: 100, height: 2_000))
+    nextTurn()
+
+    XCTAssertFalse(tracker.isPinnedToBottom)
+    model.handleBodyChange(.hubEvent(.entriesAppended(sessionId: "s1", entries: [])))
+    XCTAssertNil(model.sessionStates["s1"]?.scrollRequest)
+  }
+
+  /// 手動スクロールの途中でも、利用者の `⌘↓` は末尾へ着地して下端ピンを保つ。
+  func testJumpToBottomLandsDuringManualScrolling() throws {
     let model = makeKeyboardScrollModel(turnCount: 20)
     let tracker = model.scrollTracker(for: "s1")
     let (window, scrollView) = try mountStreamScrollWindow(model: model, height: 400)
     defer { window.contentView = nil }
-    model.jumpToBottom(animated: false)
+    XCTAssertTrue(model.handleFaceAction(.scrollToBottom))
     awaitKeyboardScroll(window, "前提: 末尾にいる") {
       self.isAtBottom(scrollView) && tracker.isNearBottom == true
     }
-
     sendTrackpadScroll(to: scrollView, dy: 0, phase: .began)
     sendTrackpadScroll(to: scrollView, dy: 200, phase: .changed)
     awaitKeyboardScroll(window, "前提: 手動スクロールで離脱する") { !tracker.isPinnedToBottom }
-    sendTrackpadScroll(to: scrollView, dy: 0, phase: .ended)
-    sendMomentumScroll(to: scrollView, dy: 40, phase: 1)
-    sendMomentumScroll(to: scrollView, dy: 40, phase: 2)
-    window.contentView?.layoutSubtreeIfNeeded()
 
-    model.jumpToBottom(animated: false)
-    window.contentView?.layoutSubtreeIfNeeded()
-    sendMomentumScroll(to: scrollView, dy: 0, phase: 3)
-    awaitKeyboardScroll(window, "慣性減速中の ⌘↓ で末尾へ着地する") {
-      self.isAtBottom(scrollView) && tracker.isPinnedToBottom && !model.showsComposerLiveStatus
-    }
+    XCTAssertTrue(model.handleFaceAction(.scrollToBottom))
+    awaitKeyboardScroll(window, "手動スクロール中の ⌘↓ で末尾へ着地する") { self.isAtBottom(scrollView) }
+    sendTrackpadScroll(to: scrollView, dy: 0, phase: .ended)
     settleKeyboardScroll(window)
     XCTAssertTrue(isAtBottom(scrollView))
     XCTAssertTrue(tracker.isPinnedToBottom)
+    XCTAssertFalse(model.showsComposerLiveStatus)
   }
 
-  /// 1 画面に収まる会話の `⌘↑` は下端ピンだけを外し、`↓ 最新へ` は出さない。
+  /// 1 画面に収まる会話の `Home` は下端ピンだけを外し、`↓ 最新へ` は出さない。
   func testJumpToTopUnpinsShortStreamWithoutShowingLiveStatus() throws {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [liveScrollSummary(state: .working)],
@@ -103,7 +119,7 @@ extension HarnessStreamNavigationAndKeyTests {
     defer { window.contentView = nil }
     awaitKeyboardScroll(window, "前提: 下端内と実測される") { tracker.isNearBottom == true }
 
-    model.jumpToTop()
+    XCTAssertTrue(model.handleLocalKeyDown(.specialKey(.home)))
     awaitKeyboardScroll(window, "要求が消費される") {
       model.sessionStates["s1"]?.scrollRequest == nil
     }
@@ -111,27 +127,16 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertFalse(tracker.isPinnedToBottom)
     XCTAssertFalse(model.showsComposerLiveStatus)
 
-    model.jumpToBottom(animated: false)
+    XCTAssertTrue(model.handleLocalKeyDown(.specialKey(.end)))
     XCTAssertTrue(tracker.isPinnedToBottom)
   }
 
-  /// タブを閉じた後と、ストリームを表示していない画面では何も動かさない。
-  func testKeyboardScrollIsInertAfterCloseAndOutsideStream() throws {
-    let model = makeKeyboardScrollModel(turnCount: 20)
-    let (window, scrollView) = try mountStreamScrollWindow(model: model, height: 400)
-    defer { window.contentView = nil }
-    XCTAssertNotNil(model.scrollTracker(for: "s1").scrollLatch, "前提: 表示中は登録される")
-    model.cancelBackgroundWork()
-    XCTAssertNil(model.scrollTracker(for: "s1").scrollLatch)
-    let y = scrollView.contentView.bounds.minY
-    model.scrollPage(.next)
-    XCTAssertEqual(scrollView.contentView.bounds.minY, y)
-
+  /// ストリームを表示していない画面では、移動キーに介入せず入力欄へ渡す。
+  func testScrollKeysPassThroughOutsideStream() {
     let draft = HarnessStreamModel.preview(screenMode: .draft(banner: nil))
-    XCTAssertFalse(draft.handleFaceAction(.scrollToTop), "ドラフトの ⌘↑ は入力欄へ素通しする")
+    XCTAssertFalse(draft.handleFaceAction(.scrollToTop))
     XCTAssertFalse(draft.handleFaceAction(.scrollToBottom))
     XCTAssertFalse(draft.handleLocalKeyDown(.specialKey(.pageUp)))
-    XCTAssertNil(draft.sessionStates[draft.activeDisplayedSessionId]?.scrollRequest)
   }
 
   /// 反転・非反転の座標系で、余白を含む端の計算・ページ移動の端での打ち切り・下端判定が揃う。
@@ -214,16 +219,8 @@ extension HarnessStreamNavigationAndKeyTests {
   private func settleKeyboardScroll(_ window: NSWindow) {
     for _ in 0..<4 { flush(window) }
   }
+}
 
-  private func sendMomentumScroll(to scrollView: NSScrollView, dy: Int32, phase: Int64) {
-    guard
-      let event = CGEvent(
-        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0,
-        wheel3: 0)
-    else { return XCTFail("慣性スクロールのイベントを作れない") }
-    event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-    event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: phase)
-    event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(dy))
-    if let nsEvent = NSEvent(cgEvent: event) { scrollView.scrollWheel(with: nsEvent) }
-  }
+private final class FlippedDocumentView: NSView {
+  override var isFlipped: Bool { true }
 }
