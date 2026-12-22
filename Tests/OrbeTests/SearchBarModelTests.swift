@@ -3,11 +3,12 @@ import XCTest
 @testable import Orbe
 
 /// 検索の欄の件数の出し方と更新の規則（`SearchBarModel`）。端末のスクロールバック検索のバーとエディターのファイル内検索の欄が、
-/// 同じ規則を読む。位置があれば「位置/総数」、位置が無ければエディターは「?/総数」・端末は件数の文（「3 件」の形）、上限で
-/// 打ち切れば総数に「+」、一致が無ければ「一致なし」、検索語が空なら件数を出さない。
+/// 同じ規則を使う。位置があれば「位置/総数」、位置が無ければエディターは「?/総数」・端末は件数の文（「3 件」の形）、上限で
+/// 打ち切れば総数に「+」、一致が無ければ「一致なし」、件数が未確定か検索語が空なら件数を出さない。
 ///
 /// 壊れると何が起きるか。件数が出ない・位置が出ない。上限で打ち切ったのに全部の件数に見える。一致が無いのに「0 件」と出て
-/// 赤くならない、または検索語を消した後も前の件数が残る。端末とエディターの一方だけを直したつもりで、もう一方の件数が変わる。
+/// 赤くならない、件数が未確定なのに赤い「一致なし」が出る、または検索語を消した後も前の件数が残る。端末とエディターの一方だけを
+/// 直したつもりで、もう一方の件数が変わる。
 @MainActor
 final class SearchBarModelTests: OrbeTestCase {
   private let l10n = LocalizationStore(language: .ja)
@@ -49,15 +50,17 @@ final class SearchBarModelTests: OrbeTestCase {
     XCTAssertEqual(terminal.countText(l10n), "3+", "端末の打ち切り")
   }
 
-  /// 総数が 0 か無い（端末は負の値を無いとして渡す）なら「一致なし」。検索語が空なら、総数が届いても件数を出さない。
-  func testNoMatchSaysSoAndAnEmptyNeedleShowsNoCount() {
+  /// 総数が 0 なら「一致なし」。総数が無い（端末は負の値を「無い」として渡す）なら未確定で、件数を出さない。検索語が空なら、
+  /// 総数が届いても件数を出さない。
+  func testNoMatchSaysSoAndAnUnknownTotalOrEmptyNeedleShowsNoCount() {
     let model = model()
 
     model.updateCount(selected: nil, total: 0)
     XCTAssertEqual(model.countText(l10n), l10n.string(.searchNoMatch))
     XCTAssertTrue(model.countIsNoMatch, "一致なしは警告の色")
     model.updateCount(selected: nil, total: nil)
-    XCTAssertEqual(model.countText(l10n), l10n.string(.searchNoMatch), "総数が無い")
+    XCTAssertNil(model.countText(l10n), "総数が無ければ出さない")
+    XCTAssertFalse(model.countIsNoMatch, "未確定は警告の色にしない")
 
     model.needle = ""
     model.updateCount(selected: 1, total: 3)

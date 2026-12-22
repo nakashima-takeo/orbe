@@ -14,12 +14,7 @@ extension SurfaceView {
     let bar = SearchBar(
       translucency: chromeTranslucency ?? ChromeTranslucency(),
       localization: localization ?? LocalizationStore(language: .systemDefault))
-    bar.onNeedleChange = { [weak self] needle in
-      // 件数は通知が来るまで未確定に戻す。空文字は libghostty 側で検索停止＝件数 0。
-      self?.searchSelected = nil
-      self?.searchTotal = nil
-      self?.surfaceBinding("search:\(needle)")
-    }
+    bar.onNeedleChange = { [weak self] needle in self?.surfaceBinding("search:\(needle)") }
     bar.onNext = { [weak self] in self?.surfaceBinding("navigate_search:next") }
     bar.onPrev = { [weak self] in self?.surfaceBinding("navigate_search:previous") }
     bar.onClose = { [weak self] in self?.closeSearch() }
@@ -43,13 +38,16 @@ extension SurfaceView {
     window?.makeFirstResponder(self)
   }
 
-  /// libghostty の SEARCH_TOTAL / SEARCH_SELECTED 通知を受けて件数表示を更新する。
+  /// libghostty の SEARCH_TOTAL / SEARCH_SELECTED 通知を受けて件数表示を更新する。検索語を変えても通知が来ないことがある
+  /// （大文字小文字だけの違いの場合）ので、検索中の件数は通知だけで書き換える。
   func updateSearchTotal(_ total: Int?) {
     searchTotal = total
     searchBar?.updateCount(selected: searchSelected, total: searchTotal)
   }
   func updateSearchSelected(_ selected: Int?) {
     searchSelected = selected
+    // 総数 0 に続く「位置なし」は、libghostty が前の検索を止めた合図。0 件とは読まず、件数を未確定に戻す。
+    if selected == nil, searchTotal == 0 { searchTotal = nil }
     searchBar?.updateCount(selected: searchSelected, total: searchTotal)
   }
 }
