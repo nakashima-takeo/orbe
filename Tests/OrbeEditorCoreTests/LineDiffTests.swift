@@ -93,8 +93,8 @@ final class LineDiffTests: XCTestCase {
     XCTAssertEqual(LineDiff.hunks(base: "a\n\nb\n", current: TextRope("a\n")), [hunk(2, 2, 1, 0)])
   }
 
-  /// 前後と同じ行（閉じ括弧・空行・説明コメント）を持つかたまりを足す・消すと、そのかたまりの行だけが追加・削除になる。
-  /// ほかの行も変わった本文でも、字下げがタブでも、改行が CRLF でも同じ。
+  /// 前後と同じ行（閉じ括弧・空行・説明コメント）を持つ塊を足す・消すと、その塊の行だけが追加・削除になる。変更がその
+  /// 塊だけの本文でも、ほかの行も変わった本文でも、字下げがタブでも、改行が CRLF でも同じ。
   func testAnAddedOrRemovedBlockIsExactlyItsOwnHunk() {
     struct Case {
       let name: String
@@ -111,6 +111,10 @@ final class LineDiffTests: XCTestCase {
         before: "func a() {\n  open()\n\n  run()\n}\n",
         block: "\nfunc b() {\n  open()\n\n  run()\n}\n", after: ""),
       Case(
+        name: "型の中の、本文に空行のあるメソッド",
+        before: "class A {\n  func a() {\n    open()\n\n    run()\n  }\n",
+        block: "  func b() {\n    open()\n\n    run()\n  }\n", after: "}\n"),
+      Case(
         name: "次の要素と同じ行で始まる、配列の要素", before: "[\n",
         block: "  {\n    \"kind\": 1\n  },\n", after: "  {\n    \"kind\": 1\n  }\n]\n"),
       Case(
@@ -125,15 +129,84 @@ final class LineDiffTests: XCTestCase {
       let start = 1 + item.before.filter { $0 == "\n" }.count
       let count = item.block.filter { $0 == "\n" }.count
       for style in styles {
-        let without = style.apply("版 1\n" + item.before + item.after)
-        let with = style.apply("版 2\n" + item.before + item.block + item.after)
-        XCTAssertEqual(
-          LineDiff.hunks(old: without, new: with),
-          [hunk(1, 1, 1, 1), hunk(start, 0, start + 1, count)], "追加: \(item.name)（\(style.name)）")
-        XCTAssertEqual(
-          LineDiff.hunks(old: with, new: without),
-          [hunk(1, 1, 1, 1), hunk(start + 1, count, start, 0)], "削除: \(item.name)（\(style.name)）")
+        for changesFirstLine in [false, true] {
+          let without = style.apply("版 1\n" + item.before + item.after)
+          let with = style.apply(
+            (changesFirstLine ? "版 2\n" : "版 1\n") + item.before + item.block + item.after)
+          let first = changesFirstLine ? [hunk(1, 1, 1, 1)] : []
+          let label = "\(item.name)（\(style.name)・ほかの行の変更\(changesFirstLine ? "あり" : "なし")）"
+          XCTAssertEqual(
+            LineDiff.hunks(old: without, new: with), first + [hunk(start, 0, start + 1, count)],
+            "追加: \(label)")
+          XCTAssertEqual(
+            LineDiff.hunks(old: with, new: without), first + [hunk(start + 1, count, start, 0)],
+            "削除: \(label)")
+        }
       }
+    }
+  }
+
+  /// 上下の行の変更と一緒に関数を足す・消すと、差分がその関数を途中の閉じ括弧で 2 つに割っても、1 つの追加・削除になる。
+  func testABlockWithOtherChangesAboveAndBelowStaysInOneHunk() {
+    let before = "func a() {\n  if x {\n    one()\n  }\n}\n\n"
+    let block = "func b() {\n  if y {\n    two()\n  }\n  three()\n}\n\n"
+    let after = "func c() {\n  four()\n}\n"
+    let without = before + after + "終 1\n"
+    let with = "版 2\n" + before + block + after + "終 2\n"
+    XCTAssertEqual(
+      LineDiff.hunks(old: without, new: with),
+      [hunk(0, 0, 1, 1), hunk(6, 0, 8, 7), hunk(10, 1, 18, 1)])
+    XCTAssertEqual(
+      LineDiff.hunks(old: with, new: without),
+      [hunk(1, 1, 0, 0), hunk(8, 7, 6, 0), hunk(18, 1, 10, 1)])
+  }
+
+  /// 関数の最後に足した 1 行と、その次に足した関数は、別々の追加・削除のまま（つなぐと、元からある閉じ括弧が入り、足した
+  /// 関数の閉じ括弧が外れる）。
+  func testABlockIsNotJoinedToASeparateChangeInTheBlockBefore() {
+    let before = "func a() {\n  run()\n"
+    let after = "func c() {\n  stop()\n}\n"
+    let without = "版 1\n" + before + "}\n\n" + after + "終 1\n"
+    let with =
+      "版 2\n" + before + "  log()\n}\n\nfunc b() {\n  go()\n}\n\n" + after + "終 2\n"
+    XCTAssertEqual(
+      LineDiff.hunks(old: without, new: with),
+      [hunk(1, 1, 1, 1), hunk(3, 0, 4, 1), hunk(5, 0, 7, 4), hunk(9, 1, 14, 1)])
+    XCTAssertEqual(
+      LineDiff.hunks(old: with, new: without),
+      [hunk(1, 1, 1, 1), hunk(4, 1, 3, 0), hunk(7, 4, 5, 0), hunk(14, 1, 9, 1)])
+  }
+
+  /// 足した配列の要素と、その次の要素の先頭に足した 1 行は、別々の追加・削除のまま（つなぐと、足した要素の開き括弧が外れ、
+  /// 元からある開き括弧が入る）。
+  func testABlockIsNotJoinedToASeparateChangeInTheBlockAfter() {
+    let after = "    \"kind\": 1\n  }\n]\n"
+    let without = "版 1\n[\n  {\n" + after + "終 1\n"
+    let with =
+      "版 2\n[\n  {\n    \"kind\": 2\n  },\n  {\n    \"name\": 3,\n" + after + "終 2\n"
+    XCTAssertEqual(
+      LineDiff.hunks(old: without, new: with),
+      [hunk(1, 1, 1, 1), hunk(2, 0, 3, 3), hunk(3, 0, 7, 1), hunk(7, 1, 11, 1)])
+    XCTAssertEqual(
+      LineDiff.hunks(old: with, new: without),
+      [hunk(1, 1, 1, 1), hunk(3, 3, 2, 0), hunk(7, 1, 3, 0), hunk(11, 1, 7, 1)])
+  }
+
+  /// 閉じ括弧の行から始まる抜粋どうしでも、足した・消した文だけが追加・削除になる。
+  func testTheFirstLineOfAnExcerptStaysContext() {
+    let without = "    }\n    if b {\n"
+    let with = "    }\n    if a {\n      run()\n    }\n    if b {\n"
+    XCTAssertEqual(LineDiff.hunks(old: without, new: with), [hunk(1, 0, 2, 3)])
+    XCTAssertEqual(LineDiff.hunks(old: with, new: without), [hunk(2, 3, 1, 0)])
+  }
+
+  /// 空行の後の同じ行の並びに同じ行を足すと、並びの長さに依らず、空行の直後の行が追加になる。
+  func testALineAddedToARunOfTheSameLineIsPlacedAlikeForAnyRunLength() {
+    for count in 1...4 {
+      let run = String(repeating: "  x\n", count: count)
+      XCTAssertEqual(
+        LineDiff.hunks(old: "a\n\n" + run + "  y\n", new: "a\n\n  x\n" + run + "  y\n"),
+        [hunk(2, 0, 3, 1)], "\(count) 行の並び")
     }
   }
 
