@@ -1,15 +1,20 @@
 import AppKit
 
-/// 字の範囲の見え方——範囲の地と、範囲の中の字の色。色は名前つき（dynamic）の NSColor を渡し、外観は面が描くときに解く。
+/// 字の範囲の見え方——範囲の地と、範囲の中の字の色と、字に重ねる取り消し線。色は名前つき（dynamic）の NSColor を渡し、外観は面が描くときに解く。
 public struct CharacterStyle: Equatable {
   /// 範囲の地（範囲の字の幅だけ、段の高さいっぱい）。
   public var background: NSColor
   /// 範囲の中で、構文の色の代わりに使う役割の字の色。
   public var roleColors: [SyntaxRole: NSColor]
+  /// 範囲の字の上に引く取り消し線の色（nil は引かない）。太さは面の様式が持つ。
+  public var strikethrough: NSColor?
 
-  public init(background: NSColor, roleColors: [SyntaxRole: NSColor] = [:]) {
+  public init(
+    background: NSColor, roleColors: [SyntaxRole: NSColor] = [:], strikethrough: NSColor? = nil
+  ) {
     self.background = background
     self.roleColors = roleColors
+    self.strikethrough = strikethrough
   }
 }
 

@@ -161,7 +161,8 @@ struct FramePalette: Equatable, Sendable {
         background: resolve(characters.background),
         roles: SyntaxRole.allCases.map {
           characters.roleColors[$0].map(ink) ?? roles[$0.rawValue]
-        })
+        },
+        strikethrough: characters.strikethrough.map(resolve))
     }
     leadingMark = presentation.leadingMark.map { resolve($0.lineColor) }
     foldBand = presentation.foldBand.map { band in
@@ -229,10 +230,11 @@ struct FramePalette: Equatable, Sendable {
   }
 }
 
-/// 字の範囲の見え方を外観で解いた色——範囲の地と、範囲の中の役割の字の色（`SyntaxRole` の番号で引く）。
+/// 字の範囲の見え方を外観で解いた色——範囲の地と、範囲の中の役割の字の色（`SyntaxRole` の番号で引く）と、取り消し線。
 struct CharacterInk: Equatable, Sendable {
   var background: FrameColor
   var roles: [InkColor]
+  var strikethrough: FrameColor?
 }
 
 /// 行の境の飾り帯を外観で解いた色。

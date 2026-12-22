@@ -10,6 +10,7 @@ struct SurfaceConfig: @unchecked Sendable {
     var whitespaceDiameter: CGFloat
     var linkUnderlineThickness: CGFloat
     var linkUnderlineOffset: CGFloat
+    var strikethroughThickness: CGFloat
   }
 
   struct Marks: Sendable {
@@ -57,7 +58,8 @@ struct SurfaceConfig: @unchecked Sendable {
     decorations = Decorations(
       whitespaceDiameter: style.decorations.whitespaceDiameter,
       linkUnderlineThickness: style.decorations.linkUnderlineThickness,
-      linkUnderlineOffset: style.decorations.linkUnderlineOffset)
+      linkUnderlineOffset: style.decorations.linkUnderlineOffset,
+      strikethroughThickness: style.decorations.strikethroughThickness)
     overview = Overview(style.overview)
     self.omittedLabel = omittedLabel
     cell = Self.advances(of: [0x20], in: font).advances[0]

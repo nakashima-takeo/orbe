@@ -19,7 +19,7 @@ extension Theme.Typography {
 }
 
 extension Theme.Layout {
-  /// diff の面の番号の列 1 つの最小の幅と、番号の右の余白（インライン・並列）、記号（＋ / −）の列の幅。
+  /// diff の面の番号の列 1 つの最小の幅と、番号の右の余白（インライン・並列）、記号（＋ / − / ±）の列の幅。
   static let editorDiffNumber: CGFloat = 44
   static let editorDiffNumberTrailingInline: CGFloat = 6
   static let editorDiffNumberTrailingSide: CGFloat = 8
@@ -72,6 +72,8 @@ extension Theme.Opacity {
   static let editorDiffRow: CGFloat = 0.12
   /// 並列の diff の、変わった字の地の不透明度（行の地に重ねる）。
   static let editorDiffCharacter: CGFloat = 0.20
+  /// インラインの diff の、変わった字の地の不透明度（まとまった行には行の地が無く、これだけで見分ける）。
+  static let editorDiffInlineCharacter: CGFloat = 0.30
   /// 並列の diff の、左右を揃えるための空きの斜線の不透明度と、並列の 2 面の境（hairline の α）。
   static let editorDiffHatch: CGFloat = 0.3
   static let editorDiffDivider: Double = 0.07
@@ -109,6 +111,11 @@ extension Theme.Color {
     Theme.Opacity.editorDiffCharacter)
   static let editorDiffRemovedCharacter = diffRemoved.withAlphaComponent(
     Theme.Opacity.editorDiffCharacter)
+  /// インラインの diff の、増えた字と消えた字の地。
+  static let editorDiffInlineAddedCharacter = diffAdded.withAlphaComponent(
+    Theme.Opacity.editorDiffInlineCharacter)
+  static let editorDiffInlineRemovedCharacter = diffRemoved.withAlphaComponent(
+    Theme.Opacity.editorDiffInlineCharacter)
   /// 変わった字の地の上でコントラスト比が 3:1 を下回る構文の色の代わり（色相と彩度は構文の色のまま、明るさだけを変えた色）。
   static let editorDiffCharacterComment = editorPerAppearance(
     light: editorHex(0x6e6782), dark: editorHex(0xa49fad))
