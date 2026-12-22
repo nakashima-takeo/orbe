@@ -20,9 +20,11 @@ struct FileReference: Equatable {
     return text(path: Self.guardingHead(of: path)) + " "
   }
 
-  /// 先頭が `-`・`~`・`=` で、オプション・ホーム・zsh のコマンドのパスと解釈されるパスに `./` を付ける。
+  /// 先頭が `-`・`+`・`~`・`=` で、オプション・ホーム・zsh のコマンドのパスと解釈されるパスに `./` を付ける。
   private static func guardingHead(of path: String) -> String {
-    guard let head = path.unicodeScalars.first, ["-", "~", "="].contains(head) else { return path }
+    guard let head = path.unicodeScalars.first, ["-", "+", "~", "="].contains(head) else {
+      return path
+    }
     return "./" + path
   }
 }

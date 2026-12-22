@@ -33,14 +33,14 @@ final class FileReferenceTests: OrbeTestCase {
 
   /// 相対パスの先頭が、シェルやコマンドに特別な意味を持つ字でも、ファイルを指す引数のまま渡る。
   func testAHeadWithASpecialMeaningStaysAPath() throws {
-    let files = ["-n.txt", "~/a.txt", "=ls"]
+    let files = ["-n.txt", "+a.txt", "~/a.txt", "=ls"]
     let line = files.map {
       FileReference(url: dir.appendingPathComponent($0), lines: 1...1).terminalInput(from: dir.path)
     }.joined()
     for shell in InteractiveShell.allCases {
       XCTAssertEqual(
-        try shell.arguments(typed: line, home: dir), ["./-n.txt:1", "./~/a.txt:1", "./=ls:1"],
-        "\(shell)")
+        try shell.arguments(typed: line, home: dir),
+        ["./-n.txt:1", "./+a.txt:1", "./~/a.txt:1", "./=ls:1"], "\(shell)")
     }
   }
 }
