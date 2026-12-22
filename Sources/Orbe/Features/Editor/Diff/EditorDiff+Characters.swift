@@ -45,7 +45,8 @@ extension EditorDiff {
   func inlineCharacters(for plan: RowPlan) -> DiffRows.InlineCharacters {
     switch plan {
     case .twoWay: DiffRows.inlineCharacters(twoWayPairs)
-    case .layered: DiffRows.InlineCharacters()
+    case .layered(let layers, _):
+      DiffRows.layeredInlineCharacters(layers.segments, layeredPairs)
     }
   }
 

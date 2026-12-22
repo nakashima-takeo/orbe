@@ -80,4 +80,37 @@ extension EditorDiffTests {
     XCTAssertEqual(list.lineSelection?.newLines, [0])
     XCTAssertEqual(list.lineSelection?.count, 1)
   }
+
+  /// まとまった行だけをステージすると、index のその行が新しい行に入れ替わり、ほかの変更は残る。ステージした行を続けて
+  /// 書き換えると、上段と下段のそれぞれが 1 行になる。
+  func testStagingARewrittenLineReplacesTheLineInTheIndex() throws {
+    try repo.write("a.txt", "let a = 1\nlet b = 1\nlast\n")
+    XCTAssertTrue(repo.git(["commit", "-qam", "base"]).isSuccess)
+    try repo.write("a.txt", "let a = 2\nlet b = 2\nlast\n")
+    let (tab, _) = tab()
+    let diff = try tab.group.editor.openDiff(id("a.txt", .allChanges))
+    waitRows(diff, "変更の行が出る") { $0.style(ofLine: 1) == DiffStyle.modified }
+    let list = try XCTUnwrap(tab.group.view.editor.diffList)
+    let surface = try engine(diff.newSurface)
+    diff.surface(
+      surface,
+      didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
+    list.performSelectedAction(.stage)
+    pumpMain(
+      until: {
+        self.repo.git(["show", ":a.txt"]).stdoutText == "let a = 2\nlet b = 1\nlast\n"
+          && diff.isCaughtUp && surface.rows.style(ofLine: 0) == DiffStyle.stagedModified
+      }, "選んだ行だけが index で入れ替わる")
+
+    try repo.write("a.txt", "let a = 3\nlet b = 2\nlast\n")
+    let document = try XCTUnwrap(diff.document)
+    document.reconcileWithDisk()
+    waitRows(diff, "下段が 1 行になる") { $0.style(ofLine: 0) == DiffStyle.stepUnstagedModified }
+    let inserted = surface.rows.contents.flatMap { content -> [InsertedLine] in
+      if case .lines(let lines) = content { lines } else { [] }
+    }
+    XCTAssertEqual(
+      inserted.map(\.style), [DiffStyle.stepStagedModified, DiffStyle.stepStagedContext])
+    XCTAssertEqual(inserted.map(\.source), [0, 0], "上段は HEAD の行")
+  }
 }

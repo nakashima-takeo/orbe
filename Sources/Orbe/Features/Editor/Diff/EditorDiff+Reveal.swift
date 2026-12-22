@@ -64,7 +64,7 @@ extension EditorDiff {
       case .twoWay(let lines, _):
         return DiffRows.lineRow(of: anchor, lines, side: false)
       case .layered(let layers, _):
-        return DiffRows.layeredLineRow(of: anchor, layers.segments, side: false)
+        return DiffRows.layeredLineRow(of: anchor, layers, side: false)
       }
     }
     surface.reveal(

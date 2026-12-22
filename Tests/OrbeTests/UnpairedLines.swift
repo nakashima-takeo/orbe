@@ -83,4 +83,59 @@ extension DiffRows {
   ) -> StagedSide {
     stagedSide(LineCorrespondence(hunks: hunks), old: old, new: new, folds: folds, stage: stage)
   }
+
+  static func layeredInline(
+    _ segments: [DiffLayers.Segment], new: Side, folds: [DiffFolds.Fold] = []
+  ) -> SurfaceRows {
+    layeredInline(LayeredCorrespondence(unpaired: segments), new: new, folds: folds)
+  }
+
+  static func stagedLayeredInline(
+    _ segments: [DiffLayers.Segment], new: Side, folds: [DiffFolds.Fold] = [],
+    stage: DiffStage.Context
+  ) -> StagedInline {
+    stagedLayeredInline(
+      LayeredCorrespondence(unpaired: segments), new: new, folds: folds, stage: stage)
+  }
+
+  static func layeredSide(
+    _ segments: [DiffLayers.Segment], old: Side, new: Side, folds: [DiffFolds.Fold] = []
+  ) -> (left: SurfaceRows, right: SurfaceRows) {
+    layeredSide(LayeredCorrespondence(unpaired: segments), old: old, new: new, folds: folds)
+  }
+
+  static func stagedLayeredSide(
+    _ segments: [DiffLayers.Segment], old: Side, new: Side, folds: [DiffFolds.Fold] = [],
+    stage: DiffStage.Context
+  ) -> StagedSide {
+    stagedLayeredSide(
+      LayeredCorrespondence(unpaired: segments), old: old, new: new, folds: folds, stage: stage)
+  }
+
+  static func layeredAnchor(
+    at top: LineRow, _ segments: [DiffLayers.Segment], side: Bool
+  ) -> Anchor {
+    layeredAnchor(at: top, LayeredCorrespondence(unpaired: segments), side: side)
+  }
+
+  static func layeredLineRow(
+    of anchor: Anchor, _ segments: [DiffLayers.Segment], side: Bool
+  ) -> LineRow {
+    layeredLineRow(of: anchor, LayeredCorrespondence(unpaired: segments), side: side)
+  }
+
+  static func layeredOldLines(
+    from top: LineRow, runs: [ClosedRange<Int>], count: Int, _ segments: [DiffLayers.Segment]
+  ) -> [ClosedRange<Int>] {
+    layeredOldLines(
+      from: top, runs: runs, count: count, LayeredCorrespondence(unpaired: segments))
+  }
+
+  static func layeredIndexLines(
+    from top: LineRow, runs: [ClosedRange<Int>], count: Int, _ segments: [DiffLayers.Segment],
+    side: Bool
+  ) -> [ClosedRange<Int>] {
+    layeredIndexLines(
+      from: top, runs: runs, count: count, LayeredCorrespondence(unpaired: segments), side: side)
+  }
 }

@@ -369,7 +369,7 @@ final class EditorDiff {
       return .anchor(DiffRows.anchor(at: row, lines, side: applied.mode == .side))
     case .layered(let layers, _):
       return .anchor(
-        DiffRows.layeredAnchor(at: row, layers.segments, side: applied.mode == .side))
+        DiffRows.layeredAnchor(at: row, layers, side: applied.mode == .side))
     }
   }
 }

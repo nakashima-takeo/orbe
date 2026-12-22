@@ -21,13 +21,7 @@ public struct LineCorrespondence: Equatable, Sendable {
       remainders = hunks
       return
     }
-    var remainders: [LineHunk] = []
-    for hunk in hunks {
-      for block in Self.blocks(in: hunk, pairs) {
-        if case .remainder(let rest) = block { remainders.append(rest) }
-      }
-    }
-    self.remainders = remainders
+    remainders = hunks.flatMap { Self.remainders(of: $0, pairs) }
   }
 
   /// 変更区間の中の、続く行のまとまり。
@@ -40,6 +34,15 @@ public struct LineCorrespondence: Equatable, Sendable {
 
   /// 変更区間 `hunk` の中の行のまとまりを、新しい側の順に並べたもの。区間の中の行の順は、これだけが決める。
   public func blocks(in hunk: LineHunk) -> [Block] { Self.blocks(in: hunk, pairs) }
+
+  /// 変更区間 `hunk` の余りの区間。
+  public func remainders(of hunk: LineHunk) -> [LineHunk] { Self.remainders(of: hunk, pairs) }
+
+  private static func remainders(of hunk: LineHunk, _ pairs: [LinePair]) -> [LineHunk] {
+    blocks(in: hunk, pairs).compactMap {
+      if case .remainder(let rest) = $0 { rest } else { nil }
+    }
+  }
 
   /// 古い側の行 `old` と対の、新しい側の行（対の行でなければ nil）。
   public func newLine(pairedWithOld old: Int) -> Int? {

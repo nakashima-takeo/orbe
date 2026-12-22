@@ -309,9 +309,7 @@ private extension DiffStage.Layout {
     switch (mode, plan) {
     case (.twoWay(let own, _), .twoWay(let lines, _)):
       return own == bucket ? lines : LineCorrespondence()
-    case (.layered, .layered):
-      let lines = plan.lines(for: bucket)
-      return isSide ? lines : LineCorrespondence(hunks: lines.hunks)
+    case (.layered, .layered): return plan.lines(for: bucket)
     default: return LineCorrespondence()
     }
   }

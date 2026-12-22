@@ -160,15 +160,17 @@ extension EditorDiff {
     var rows: SurfaceRows
     if let stage = c.stage {
       let built = DiffRows.stagedLayeredInline(
-        layers.segments, new: newSide, folds: c.folds, stage: stage)
+        layers, new: newSide, folds: c.folds, stage: stage)
       rows = built.rows
       gutterActions = built.actions
       rows.actionGutterTarget = self
       rows.numberSelectTarget = self
     } else {
-      rows = DiffRows.layeredInline(layers.segments, new: newSide, folds: c.folds)
+      rows = DiffRows.layeredInline(layers, new: newSide, folds: c.folds)
     }
     rows.sources = middle.map { [c.old, $0] } ?? [c.old]
+    let made = inlineCharacters(for: c.plan)
+    (rows.characters, rows.insertedCharacters) = (made.characters, made.inserted)
     rows.foldTarget = self
     let language = surfaces.language()
     look(
@@ -186,7 +188,7 @@ extension EditorDiff {
     var rows: (left: SurfaceRows, right: SurfaceRows)
     if let stage = c.stage {
       let built = DiffRows.stagedLayeredSide(
-        layers.segments, old: oldSide, new: newSide, folds: c.folds, stage: stage)
+        layers, old: oldSide, new: newSide, folds: c.folds, stage: stage)
       rows = (built.left, built.right)
       gutterActions = built.actions
       rows.left.actionGutterTarget = self
@@ -194,7 +196,7 @@ extension EditorDiff {
       rows.right.numberSelectTarget = self
     } else {
       rows = DiffRows.layeredSide(
-        layers.segments, old: oldSide, new: newSide, folds: c.folds)
+        layers, old: oldSide, new: newSide, folds: c.folds)
     }
     let sources: [any SurfaceRowSource] = middle.map { [$0] } ?? []
     rows.left.sources = sources
@@ -248,12 +250,12 @@ extension EditorDiff {
       if mode == .inline, let old {
         old.setVisible(
           lines: DiffRows.layeredOldLines(
-            from: top, runs: viewport.lines, count: count, layers.segments))
+            from: top, runs: viewport.lines, count: count, layers))
       }
       if let middle {
         middle.setVisible(
           lines: DiffRows.layeredIndexLines(
-            from: top, runs: viewport.lines, count: count, layers.segments, side: mode == .side))
+            from: top, runs: viewport.lines, count: count, layers, side: mode == .side))
       }
     }
   }
@@ -317,7 +319,7 @@ extension EditorDiff {
         case .twoWay(let lines, _):
           DiffRows.lineRow(of: anchor, lines, side: applied.mode == .side)
         case .layered(let layers, _):
-          DiffRows.layeredLineRow(of: anchor, layers.segments, side: applied.mode == .side)
+          DiffRows.layeredLineRow(of: anchor, layers, side: applied.mode == .side)
         }
       surface.scroll(to: surface.position(ofLineRow: row))
     case .position(let position):

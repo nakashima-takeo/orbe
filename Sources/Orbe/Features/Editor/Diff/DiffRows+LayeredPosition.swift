@@ -5,16 +5,16 @@ import OrbeEditorCore
 extension DiffRows {
   /// 3 層並び（`side` なら並列の右、そうでなければインライン）の新しい側の面の位置 `top` を `HEAD` 側の錨に直す。
   static func layeredAnchor(
-    at top: LineRow, _ segments: [DiffLayers.Segment], side: Bool
+    at top: LineRow, _ layers: LayeredCorrespondence, side: Bool
   ) -> Anchor {
-    LayeredMap(segments: segments, side: side).anchor(at: top)
+    LayeredMap(layers, side: side).anchor(at: top)
   }
 
   /// `HEAD` 側の錨 `anchor` を 3 層並びの新しい側の面の位置に戻す（`layeredAnchor` の逆）。
   static func layeredLineRow(
-    of anchor: Anchor, _ segments: [DiffLayers.Segment], side: Bool
+    of anchor: Anchor, _ layers: LayeredCorrespondence, side: Bool
   ) -> LineRow {
-    LayeredMap(segments: segments, side: side).lineRow(of: anchor)
+    LayeredMap(layers, side: side).lineRow(of: anchor)
   }
 }
 
