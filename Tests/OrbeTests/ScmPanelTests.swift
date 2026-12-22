@@ -88,11 +88,8 @@ final class ScmPanelTests: OrbeTestCase {
   /// ステージ（index だけの変化）の間とその後の読み直しの間も、同じ HEAD なら push 済みかを前の値のまま使う——▾ が押せない
   /// 姿へ点滅しない。
   func testStagingKeepsKnowingWhetherTheHeadIsPushed() throws {
-    repo.addOrigin()
-    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
-    try repo.write("b.txt", "b\n")
-    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
-    XCTAssertTrue(repo.git(["commit", "-qm", "local"]).isSuccess)
+    // remote の無いリポジトリで確かめる。準備で push すると、remote 追跡 ref の変化が監視を始めた後にも届くことがあり、
+    // 届くと、push 済みかは、読み直すまで「分からない」に戻る。
     try repo.write("c.txt", "c\n")
     show(until: { $0.isHeadPushed == false && $0.changes.changes.count == 1 }, "未 push の HEAD と変更")
 
