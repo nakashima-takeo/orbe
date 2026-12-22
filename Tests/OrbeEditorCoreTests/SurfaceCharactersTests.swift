@@ -4,12 +4,38 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 面が自分の編集でずらした字の範囲が、文書が同じ編集でずらした対から作る範囲と一致すること。壊れると、日本語の変換の
-/// 途中で変わった字の地が未確定の全体へ広がり、裏の結果が届くと戻る（ちらつく）。
+/// 裏の結果が届くまで、変わった字の範囲が編集に付いて動くことと、面が自分の編集でずらした範囲が、文書が同じ編集でずらした
+/// 対から作る範囲と一致すること。壊れると、打つたびに濃い地が字からずれる・日本語の変換の途中で濃い地が未確定文字列の全体へ
+/// 広がり、裏の結果が届くと戻る（ちらつく）・範囲の順が崩れて面が契約の違反で止まる（アプリが落ちる）。
 @MainActor
 final class SurfaceCharactersTests: XCTestCase {
+  /// 濃い地の付いた字の中とすぐ隣で打った字には地が付き、手前を書き換えれば地が字と一緒に動き、行頭の改行では下の行へ、上の行の削除では
+  /// 上の行へ、中身と一緒に移り、行を消せばその行の地も消える。地は、置き換えの前後で変わらない先頭と末尾の字には広がらない。
+  func testTheMarksFollowTheCharactersUntilTheResultArrives() throws {
+    let base = "let a = 1\nlet b = 2\nlet limit = 64"
+    let text = "let a = 1\nlet b = 2\nlet limit = 256"
+    let (a, b) = ("let a = 1", "let b = 2")
+    let cases = [
+      (name: "すぐ後ろ", from: "= 256", to: "= 2560", marked: [a, b, "let limit = «2560»"]),
+      (name: "すぐ前", from: "256", to: "1256", marked: [a, b, "let limit = «1256»"]),
+      (name: "中", from: "256", to: "2956", marked: [a, b, "let limit = «2956»"]),
+      (name: "手前", from: " limit", to: " max", marked: [a, b, "let max = «256»"]),
+      (name: "行頭の改行", from: "let l", to: "\nlet l", marked: [a, b, "", "let limit = «256»"]),
+      (name: "離れた上の行の削除", from: "let a = 1\n", to: "", marked: [b, "let limit = «256»"]),
+      (name: "行の削除", from: "\nlet limit = 256", to: "", marked: [a, b]),
+    ]
+    for item in cases {
+      let (document, surface) = try opened(
+        ContiguousArray(text.utf16), base: ContiguousArray(base.utf16))
+      surface.replace((text as NSString).range(of: item.from), with: item.to)
+      XCTAssertFalse(document.hunksAreCurrent, "前提: 裏の結果が届く前: \(item.name)")
+      XCTAssertEqual(
+        document.comparison.pairs.marked(.new, in: surface.text), item.marked, item.name)
+    }
+  }
+
   /// 乱数の編集の束（複数の区間・元の字の一部だけを変える置き換え・本文の丸ごとの差し替え）を、裏の結果が届く前に重ねても
-  /// 一致し続ける。
+  /// 一致し続け、対と範囲は面に置ける形を保つ。
   func testRandomBatchesMoveTheRangesLikeTheDocumentsPairs() throws {
     var random = SeededGenerator(seed: 0xc4a2)
     var moved = 0
@@ -23,11 +49,15 @@ final class SurfaceCharactersTests: XCTestCase {
         let before = characters
         characters.track(through: edits, in: document.text)
         surface.apply(edits)
-        XCTAssertEqual(characters, ranges(of: document), "回 \(round) の \(step): \(edits)")
+        let context = "回 \(round) の \(step): \(edits)"
+        XCTAssertEqual(characters, ranges(of: document), context)
+        assertPlaceable(
+          document.comparison, old: String(decoding: base, as: UTF16.self), new: surface.text,
+          context)
         if characters != before { moved += 1 }
       }
     }
-    XCTAssertGreaterThan(moved, 200, "前提: 範囲の動く編集が続く")
+    XCTAssertGreaterThan(moved, 200, "前提: 範囲の動く編集が数多く起きる")
   }
 
   private func opened(

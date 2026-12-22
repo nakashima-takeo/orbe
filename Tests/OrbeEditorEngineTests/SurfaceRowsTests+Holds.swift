@@ -141,10 +141,31 @@ extension SurfaceRowsTests {
           RowInsertion(line: 5, content: .zone(zone)),
         ])
       ),
+      (.characterRows, Self.marking([(3, [0..<1]), (3, [2..<3])])),
+      (.characterRows, Self.marking([(10, [0..<1])])),
+      (.characterRows, Self.marking([], source: [(3, [0..<1])])),
+      (.characterColumns, Self.marking([(3, [0..<2, 1..<3])])),
+      (.characterStyles, Self.marking([(3, [0..<1])], style: 1)),
     ]
     for (expected, rows) in cases {
       XCTAssertEqual(Self.contractViolation(rows), expected, "\(expected)")
     }
+  }
+
+  /// 字の範囲だけを持つ並び——文書の行の字の範囲 `document` と、出どころの行の字の範囲 `source`。
+  private static func marking(
+    _ document: [(line: Int, columns: [Range<Int>])],
+    source: [(line: Int, columns: [Range<Int>])] = [], style: Int = 0
+  ) -> SurfaceRows {
+    let ranges = { (lines: [(line: Int, columns: [Range<Int>])]) in
+      lines.reduce(into: SurfaceCharacters.Rows()) { rows, entry in
+        rows.append(
+          SurfaceCharacters.Row(line: entry.line),
+          entry.columns.map { SurfaceCharacters.Span(columns: $0, style: style) })
+      }
+    }
+    return SurfaceRows(
+      characters: SurfaceCharacters(document: ranges(document), sources: [ranges(source)]))
   }
 
   /// 行数 10・出どころ 1 つ（3 行）・飾り帯 1 つの面に置く並び `rows` の、契約の検査の結果。
@@ -152,9 +173,12 @@ extension SurfaceRowsTests {
     try MetalTextSurface.zones(validating: rows, lineCount: 10, sourceLines: [3], rowBands: 1)
   }
 
+  /// 字の範囲の見え方は 1 つとして、字の範囲も検査する。
   private static func contractViolation(_ rows: SurfaceRows) -> RowsViolation? {
     do {
       _ = try contractZones(rows)
+      try MetalTextSurface.validate(
+        rows.characters, lineCount: 10, sourceLines: [3], styles: 1)
       return nil
     } catch {
       return error

@@ -9,19 +9,6 @@ import XCTest
 /// 広がり、裏の結果が届くと戻る（ちらつく）。
 @MainActor
 final class SurfaceCharactersTests: EngineTestCase {
-  /// 変換の更新は未確定の全体を置き換えるが、範囲が広がるのは字の変わった所だけ。
-  func testACompositionUpdateWidensOnlyTheChangedCharacters() throws {
-    let opened = try openDiff("挨拶\n", base: "挨拶かな\n")
-    opened.surface.selectedRange = NSRange(location: 2, length: 0)
-    replay([.mark("かなた")], on: opened)
-    settle(opened)
-    let columns = { opened.surface.characters.spans(ofLine: 0).map(\.columns) }
-    XCTAssertEqual(columns(), [4..<5], "前提: 足した「た」だけ")
-    replay([.mark("かなたち")], on: opened)
-    XCTAssertEqual(columns(), [4..<6])
-    assertRangesMatch(opened, "更新の後")
-  }
-
   /// 複数カーソルの変換の更新・確定・取り消しと、打鍵・改行・削除・丸ごとの差し替え・undo・redo。
   func testEditsMoveTheRangesLikeTheDocumentsPairs() throws {
     let opened = try openDiff(

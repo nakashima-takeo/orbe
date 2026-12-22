@@ -1,0 +1,211 @@
+import OrbeTestSupport
+import XCTest
+
+@testable import OrbeEditorCore
+
+/// 書き換えた行の、変わった字の範囲（diff が濃い地を付ける字）。壊れると、変わった字に地が付かない・変わっていない字に付く・
+/// 地が細かく途切れて変更が読み取れない・範囲の順が崩れて面が契約の違反で止まる（アプリが落ちる）。
+final class LineComparisonTests: XCTestCase {
+  /// 書き換えの例。`«` と `»` で囲んだ字に地が付き、囲みを除いた行が比べる本文になる。
+  private struct Case {
+    let name: String
+    let old: [String]
+    let new: [String]
+  }
+
+  private static let cases = [
+    Case(
+      name: "数は、桁の一部が同じでも全体", old: ["var buffer = EventRing(capacity: «64»)"],
+      new: ["var buffer = EventRing(capacity: «640»)"]),
+    Case(
+      name: "語は全体", old: ["renderer.notify(.hooksDid«Emit»)"],
+      new: ["renderer.notify(.hooksDid«Flush»)"]),
+    Case(
+      name: "語に字を足しただけなら、足した字", old: ["for item in queue.pending {"],
+      new: ["for item«s» in queue.pending {"]),
+    Case(
+      name: "引数の追加", old: ["func applyEmit(_ event: AgentEvent) {"],
+      new: ["func applyEmit(_ event: AgentEvent«, coalesce: Bool = true») {"]),
+    Case(
+      name: "条件の削除は、前の空白から", old: ["var isIdle: Bool { queue.isEmpty« && buffer.count == 0» }"],
+      new: ["var isIdle: Bool { queue.isEmpty }"]),
+    Case(
+      name: "日本語の文に足した字", old: ["/// 溜めた知らせの数（描画の負荷の目安）。"],
+      new: ["/// 溜めた知らせの数（描画« 1 コマあたり»の負荷の目安）。"]),
+    Case(
+      name: "書き換えに挟まれた短い一致は、つなげて 1 つ", old: ["return frame.width(«x + y»)"],
+      new: ["return frame.width(«a - b»)"]),
+    Case(
+      name: "字下げだけの変更は、増えた空白", old: ["  buffer.append(event)"], new: ["  «  »buffer.append(event)"]),
+    Case(
+      name: "字下げだけを変えた行は、よく似た別の行より優先",
+      old: ["  items.append(first)", "  items.append(second)"],
+      new: ["  if isReady {", "  «  »items.append(second)", "    items.append(third)", "  }"]),
+    Case(
+      name: "1 行を 2 行に分けたら、似ている方の 1 行だけ",
+      old: ["guard let last = buffer.tail«, last.merges(event)» else { return }"],
+      new: [
+        "guard let last = buffer.tail else { return }", "guard last.merges(event) else { return }",
+      ]),
+    Case(
+      name: "上に別の行が増えても、似ている行と比べる", old: ["renderer.notify(.hooksDid«Emit»)"],
+      new: ["buffer.removeAll()", "renderer.notify(.hooksDid«Flush»)"]),
+    Case(
+      name: "似ていない行には付かない", old: ["buffer.removeAll()"], new: ["renderer.notify(.hooksDidFlush)"]),
+    Case(
+      name: "何十行も続く書き換えでも、対応する行どうし", old: (0..<60).map { "let row\($0) = «1»" },
+      new: ["import Foundation"] + (0..<60).map { "let row\($0) = «2»" }),
+    Case(
+      name: "行末の CR の違いには付かない", old: ["let limit = «64»\r", "let name = value\r"],
+      new: ["let limit = «256»", "let name = value"]),
+  ]
+
+  func testOnlyTheChangedCharactersAreMarked() {
+    for item in Self.cases {
+      let text = { (lines: [String]) in
+        lines.joined(separator: "\n").replacingOccurrences(of: "«", with: "")
+          .replacingOccurrences(of: "»", with: "")
+      }
+      let (old, new) = (text(item.old), text(item.new))
+      let pairs = LineComparison(old: TextRope(old), new: TextRope(new), for: .diff).pairs
+      XCTAssertEqual(pairs.marked(.old, in: old), item.old, "書き換え前: \(item.name)")
+      XCTAssertEqual(pairs.marked(.new, in: new), item.new, "書き換え後: \(item.name)")
+    }
+  }
+
+  /// 乱数の書き換えでも、対にした 2 行は、地の付いた字を除けば同じ字になる（変わった字の付け漏れが無い）。
+  func testNoChangedCharacterOfAPairIsLeftUnmarked() {
+    var random = SeededGenerator(seed: 0x623)
+    let pieces = [
+      "let ", "count", "maxLen", " = ", "12", "340", " + ", "(", ")", ", ", "  ", "\t", "日本", "の",
+      "👍", "👎", "é", "\r",
+    ]
+    func line() -> [String] {
+      (0..<Int.random(in: 0...12, using: &random)).map { _ in
+        pieces[Int.random(in: pieces.indices, using: &random)]
+      }
+    }
+    var marked = 0
+    for round in 0..<300 {
+      let old = (0..<Int.random(in: 1...8, using: &random)).map { _ in line() }
+      var new = old
+      for _ in 0..<Int.random(in: 1...6, using: &random) {
+        let row = Int.random(in: new.indices, using: &random)
+        switch Int.random(in: 0..<8, using: &random) {
+        case 0: new.insert(line(), at: row)
+        case 1 where new.count > 1: new.remove(at: row)
+        case 2: new[row].insert("  ", at: 0)
+        default:
+          let start = Int.random(in: 0...new[row].count, using: &random)
+          let end = min(new[row].count, start + Int.random(in: 0...2, using: &random))
+          new[row].replaceSubrange(start..<end, with: line().prefix(2))
+        }
+      }
+      let text = { (lines: [[String]]) in lines.map { $0.joined() }.joined(separator: "\n") }
+      let (oldText, newText) = (text(old), text(new))
+      let comparison = LineComparison(
+        old: TextRope(oldText), new: TextRope(newText), for: .diff)
+      let context = "回 \(round): \(oldText.debugDescription) → \(newText.debugDescription)"
+      assertPlaceable(comparison, old: oldText, new: newText, context)
+      let (oldLines, newLines) = (units(oldText), units(newText))
+      for entry in comparison.pairs.entries {
+        let changes = comparison.pairs.spans[entry.spans]
+        XCTAssertEqual(
+          unmarked(oldLines[entry.row.old], changes.map(\.old)),
+          unmarked(newLines[entry.row.new], changes.map(\.new)), context)
+        marked += changes.count
+      }
+    }
+    XCTAssertGreaterThan(marked, 300, "前提: 変わった字のある対が数多く出る")
+  }
+
+  /// 地の付かない字（行末の CR は画面に出ない字なので除く）。
+  private func unmarked(_ line: [UInt16], _ marked: [Range<Int>]) -> [UInt16] {
+    var rest = line
+    if rest.last == 0x0D { rest.removeLast() }
+    for range in marked.reversed() { rest.removeSubrange(range.clamped(to: 0..<rest.count)) }
+    return rest
+  }
+
+  /// 比べる量が上限を越える書き換えには、行の区間だけを出す（裏の計算が終わらず、検索や diff の更新が待たされるのを防ぐ）。
+  /// 打ち切りは字の数で決めるので、同じ本文ならいつでも同じ結果になる。
+  func testRewritesBeyondTheLimitsKeepTheHunksWithoutMarks() {
+    let word = String(repeating: "a", count: LinePairing.maximumUnits / 2 - 2)
+    let characters = (0..<1_000).map { UInt16(0x4E00 + $0) }
+    let rewritten = { (count: Int) -> String in
+      var line = characters
+      for k in 0..<count { line[k * 3] += 0x1000 }
+      return String(decoding: line, as: UTF16.self)
+    }
+    let edits = SequenceDiff.maximumEdits / 2
+    let original = String(decoding: characters, as: UTF16.self)
+    let cases = [
+      (name: "字数の合計が上限", old: word + " 1", new: word + " 2", isMarked: true),
+      (name: "字数の合計が上限を越える", old: word + " 1", new: word + " 22", isMarked: false),
+      (name: "1 行の中の変更が上限", old: original, new: rewritten(edits), isMarked: true),
+      (name: "1 行の中の変更が上限を越える", old: original, new: rewritten(edits + 1), isMarked: false),
+    ]
+    for item in cases {
+      let comparison = LineComparison(
+        old: TextRope(item.old), new: TextRope(item.new), for: .diff)
+      XCTAssertEqual(
+        comparison.hunks, [LineHunk(old: 0..<1, new: 0..<1)], item.name)
+      XCTAssertEqual(!comparison.pairs.spans.isEmpty, item.isMarked, item.name)
+    }
+  }
+}
+
+extension LinePairs {
+  /// 側 `side` の本文 `text` の行を返す。変わった字は `«` と `»` で囲む（空の範囲と本文の外の行は画面に出ないので囲まない）。
+  func marked(_ side: LinePair.Side, in text: String) -> [String] {
+    var lines = units(text)
+    for entry in entries {
+      let row = side == .old ? entry.row.old : entry.row.new
+      guard lines.indices.contains(row) else { continue }
+      for change in spans[entry.spans].reversed() {
+        let columns = (side == .old ? change.old : change.new).clamped(to: 0..<lines[row].count)
+        guard !columns.isEmpty else { continue }
+        lines[row].insert(contentsOf: "»".utf16, at: columns.upperBound)
+        lines[row].insert(contentsOf: "«".utf16, at: columns.lowerBound)
+      }
+    }
+    return lines.map { String(decoding: $0, as: UTF16.self) }
+  }
+}
+
+/// 本文の行ごとの UTF-16 の列。
+private func units(_ text: String) -> [[UInt16]] {
+  text.utf16.split(separator: 0x0A, omittingEmptySubsequences: false).map(Array.init)
+}
+
+/// 対と範囲が、面に置ける形か——対は両側とも昇順で、両側の行が同じ区間に入り、範囲は昇順で交わらず、行の中に収まる。
+func assertPlaceable(
+  _ comparison: LineComparison, old: String, new: String, _ context: String,
+  file: StaticString = #filePath, line: UInt = #line
+) {
+  let (oldLines, newLines) = (units(old), units(new))
+  var next = (old: 0, new: 0)
+  for entry in comparison.pairs.entries {
+    let row = entry.row
+    XCTAssertTrue(
+      row.old >= next.old && row.new >= next.new, "対は両側とも昇順: \(context)", file: file, line: line)
+    next = (row.old + 1, row.new + 1)
+    XCTAssertTrue(
+      comparison.hunks.contains {
+        $0.oldLines.contains(row.old) && $0.newLines.contains(row.new)
+      }, "対の両側の行は同じ区間: \(context)", file: file, line: line)
+    guard oldLines.indices.contains(row.old), newLines.indices.contains(row.new) else {
+      return XCTFail("対は本文の中: \(context)", file: file, line: line)
+    }
+    var end = (old: 0, new: 0)
+    for change in comparison.pairs.spans[entry.spans] {
+      XCTAssertTrue(
+        change.old.lowerBound >= end.old && change.new.lowerBound >= end.new,
+        "範囲は両側とも昇順: \(context)", file: file, line: line)
+      end = (change.old.upperBound, change.new.upperBound)
+    }
+    XCTAssertTrue(
+      end.old <= oldLines[row.old].count && end.new <= newLines[row.new].count,
+      "範囲は行の中: \(context)", file: file, line: line)
+  }
+}
