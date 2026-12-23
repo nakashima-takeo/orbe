@@ -3,7 +3,7 @@ import XCTest
 @testable import Orbe
 
 /// ⌘H ヘルプの静的カタログの内部整合を機械保証する（掲載内容とキーの割り当ての一致は KeybindingsTests が守る）。
-/// combo が物理配列に実在し、トップ厳選がカテゴリ行の部分集合で、表示キーが全体で一意である
+/// combo が物理配列に実在して表示キーと一致し、トップ厳選がカテゴリ行の部分集合で、表示キーが全体で一意である
 /// ことを固定する（どれかが崩れるとキーボード点灯・絞り込み・行 identity が静かに壊れる）。
 /// 例外として、タブ左右移動の「矢印が主・括弧が従」だけは提示の意思決定そのものなので具体キーで固定する。
 final class HelpCatalogTests: OrbeTestCase {
@@ -85,16 +85,17 @@ final class HelpCatalogTests: OrbeTestCase {
       "発見不能な ⌘⌘ がトップ厳選に載っていない")
   }
 
-  /// usedKeys は combo の全網羅（キーボードの明暗・クリック可否の SSOT）。
-  func testUsedKeysDerivation() {
-    XCTAssertTrue(HelpCatalog.usedKeys.contains("cmd"))
-    XCTAssertTrue(HelpCatalog.usedKeys.contains("shift"))
-    XCTAssertTrue(HelpCatalog.usedKeys.isSubset(of: keyboardIDs), "usedKeys に KB 外の id がある")
-    // 修飾のみの combo は ⌥（⌥ だけの長押し）と ⌘⌘（⌘ の素タップ×2）だけ——修飾は単独では実行キーになりえず、
-    // 例外はこの 2 つのジェスチャに限る（増えたら実バインドの棚卸し漏れを疑う）。
-    let modifierOnly = HelpCatalog.all.flatMap { $0.rows }
-      .filter { Set($0.combo).isSubset(of: HelpCatalog.modifierKeys) }
-      .map(\.key)
-    XCTAssertEqual(modifierOnly, ["⌥", "⌘⌘"], "修飾キーのみの combo は ⌥ と ⌘⌘ 以外に存在しない")
+  /// 行に表示するキーと、押したときに行が光る組み合わせ（combo）は一致する。食い違うと、表示どおりに押しても、
+  /// その行が光らない。
+  func testDisplayedKeyMatchesCombo() {
+    let ids: [Character: String] = [
+      "⌘": "cmd", "⇧": "shift", "⌥": "opt", "⌃": "ctrl", "↑": "ud", "↓": "ud", "←": "left",
+      "→": "right", "⇥": "tab", "↵": "return", "+": "=",
+    ]
+    for row in HelpCatalog.all.flatMap(\.rows) {
+      XCTAssertEqual(
+        Set(row.key.map { ids[$0] ?? $0.lowercased() }), Set(row.combo),
+        "\(row.key) の表示と combo が食い違う")
+    }
   }
 }
