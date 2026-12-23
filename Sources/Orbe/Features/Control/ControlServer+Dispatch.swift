@@ -133,7 +133,7 @@ extension ControlServer {
     do throws(ControlError) {
       command = try p.optionalString("command")
       workspaceId = try p.optionalWorkspaceId()
-      cwd = try p.optionalString("cwd")
+      cwd = try p.optionalAbsolutePath("cwd")
       prompt = try p.optionalString("prompt")
       timeoutMs = try WaitTimeout.parse(p, default: WaitTimeout.launchDefaultMs)
     } catch {
@@ -155,7 +155,7 @@ extension ControlServer {
       command = try p.string("command")
       sessionId = try p.string("sessionId")
       workspaceId = try p.optionalWorkspaceId()
-      cwd = try p.optionalString("cwd")
+      cwd = try p.optionalAbsolutePath("cwd")
       timeoutMs = try WaitTimeout.parse(p, default: WaitTimeout.launchDefaultMs)
     } catch {
       return conn.respond(id: id, result: .failure(error))
@@ -200,7 +200,8 @@ extension ControlServer {
     -> Result<Any, ControlError>
   {
     let name = try p.string("name")
-    return target.controlCreateWorkspace(name: name, rootPath: try p.optionalString("rootPath"))
+    return target.controlCreateWorkspace(
+      name: name, rootPath: try p.optionalAbsolutePath("rootPath"))
   }
 
   static func renameWorkspace(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
@@ -215,7 +216,7 @@ extension ControlServer {
   {
     let workspaceId = try p.workspaceId()
     return target.controlSetWorkspaceRoot(
-      workspaceId: workspaceId, rootPath: try p.string("rootPath"))
+      workspaceId: workspaceId, rootPath: try p.absolutePath("rootPath"))
   }
 
   static func removeWorkspace(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)

@@ -1,27 +1,31 @@
 import AppKit
 import SwiftUI
 
-/// ローカル指示編集用の複数行テキストエディタ（`MessageTextView` ベース）。
-/// 6〜10 行の範囲で伸縮し、`textDidChange` と `onComposition("")` の二重経路で IME 確定を捕捉する。
-struct InstructionTextEditor: NSViewRepresentable {
+/// オーバーレイの中の複数行テキストエディタ（`MessageTextView` ベース）。最小の高さから最大の行数まで伸縮し、
+/// `textDidChange` と `onComposition("")` の二重経路で IME 確定を捕捉する。
+struct OverlayTextEditor: NSViewRepresentable {
   @Binding var text: String
   let placeholder: String
+  let accessibilityLabel: String
+  let metrics: MessageTextView.Metrics
+  let minHeight: CGFloat
+  let maxLines: Int
+  let placeholderColor: NSColor
   let focusToken: Int
-  let activeTabKey: String
+  /// 編集対象の識別子。替わったら中身を入れ替え、キャレットを末尾へ置く。
+  var documentKey = ""
   var syncRevision = 0
-  let onFocusChange: (Bool) -> Void
+  /// 変換の確定を外から求めるための、内側のテキスト面の受け渡し。
+  var onTextView: (MessageTextView) -> Void = { _ in }
+  var onFocusChange: (Bool) -> Void = { _ in }
   let onEscape: () -> Void
-
-  static let minLines = 6
-  static let maxLines = 10
-  static let metrics = MessageTextView.Metrics(
-    font: Theme.Typography.code, height: 20, lineHeight: 20, leading: 0, trailing: 0)
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
   func makeNSView(context: Context) -> NSScrollView {
-    let textView = MessageTextView(metrics: Self.metrics)
+    let textView = MessageTextView(metrics: metrics)
     context.coordinator.textView = textView
+    onTextView(textView)
     textView.delegate = context.coordinator
     textView.allowsNewlines = true
     textView.onCommit = nil
@@ -32,10 +36,10 @@ struct InstructionTextEditor: NSViewRepresentable {
     textView.inlinePredictionType = .no
     textView.mathExpressionCompletionType = .no
     textView.writingToolsBehavior = .none
-    textView.placeholderColor = Theme.Color.textMuted
+    textView.placeholderColor = placeholderColor
     textView.placeholder = placeholder
     wireTextViewCallbacks(textView, coordinator: context.coordinator)
-    textView.setAccessibilityLabel(placeholder)
+    textView.setAccessibilityLabel(accessibilityLabel)
     context.coordinator.syncFromModel(text, in: textView)
 
     let scroll = MessageScrollView()
@@ -58,11 +62,11 @@ struct InstructionTextEditor: NSViewRepresentable {
     guard let textView = scroll.documentView as? MessageTextView else { return }
     textView.placeholder = placeholder
 
-    let switchedTab = coordinator.lastActiveTabKey != activeTabKey
+    let switchedDocument = coordinator.lastDocumentKey != documentKey
     let revised = coordinator.lastSyncRevision != syncRevision
     let externalTextChanged = text != coordinator.lastSyncedText
-    if switchedTab || revised || externalTextChanged {
-      coordinator.lastActiveTabKey = activeTabKey
+    if switchedDocument || revised || externalTextChanged {
+      coordinator.lastDocumentKey = documentKey
       coordinator.lastSyncRevision = syncRevision
       coordinator.syncFromModel(text, in: textView)
     } else if textView.string != text, !textView.hasMarkedText() {
@@ -71,7 +75,7 @@ struct InstructionTextEditor: NSViewRepresentable {
 
     if coordinator.lastFocusToken != focusToken {
       coordinator.lastFocusToken = focusToken
-      let moveCaretToEnd = switchedTab || revised
+      let moveCaretToEnd = switchedDocument || revised
       coordinator.scheduleFocus(in: textView, moveCaretToEnd: moveCaretToEnd)
     }
   }
@@ -81,9 +85,7 @@ struct InstructionTextEditor: NSViewRepresentable {
   {
     let width = proposal.width ?? scroll.frame.width
     guard let textView = scroll.documentView as? MessageTextView else { return nil }
-    let lineHeight = Self.metrics.lineHeight ?? Self.metrics.height
-    let minHeight = CGFloat(Self.minLines) * lineHeight
-    let fitted = textView.fittingHeight(width: width, maxLines: Self.maxLines)
+    let fitted = textView.fittingHeight(width: width, maxLines: maxLines)
     return CGSize(width: width, height: max(minHeight, fitted))
   }
 
@@ -118,20 +120,20 @@ struct InstructionTextEditor: NSViewRepresentable {
 
   @MainActor
   final class Coordinator: NSObject, NSTextViewDelegate {
-    var editor: InstructionTextEditor
+    var editor: OverlayTextEditor
     weak var textView: MessageTextView?
     var lastFocusToken: Int
-    var lastActiveTabKey: String
+    var lastDocumentKey: String
     var lastSyncRevision: Int
     var lastSyncedText: String
     var isSyncing = false
     var isUpdatingView = false
     private let undo = UndoManager()
 
-    init(_ editor: InstructionTextEditor) {
+    init(_ editor: OverlayTextEditor) {
       self.editor = editor
       self.lastFocusToken = editor.focusToken
-      self.lastActiveTabKey = editor.activeTabKey
+      self.lastDocumentKey = editor.documentKey
       self.lastSyncRevision = editor.syncRevision
       self.lastSyncedText = editor.text
     }

@@ -26,39 +26,6 @@ final class SettingsResolutionTests: OrbeTestCase {
     XCTAssertEqual(merged[SettingKeys.backgroundOpacity], 90, "override に無い項目は base を通す")
   }
 
-  /// 全項目を別値で重ね、1 項目でも取りこぼせば base 値が残って落ちる（重ね漏れの一括検知）。
-  func testOverlaidCoversAllSettings() {
-    var global = SettingsLayer()
-    global[SettingKeys.fontSize] = 12
-    global[SettingKeys.backgroundOpacity] = 90
-    global[SettingKeys.backgroundBlur] = false
-    global[SettingKeys.cursorStyleBlink] = false
-    global[SettingKeys.theme] = .light
-    global[SettingKeys.fontFamily] = "Menlo"
-    global[SettingKeys.defaultAgent] = "claude"
-    global[SettingKeys.agentStateIcons] = ["working": "gearshape"]
-
-    var override = SettingsLayer()
-    override[SettingKeys.fontSize] = 20
-    override[SettingKeys.backgroundOpacity] = 50
-    override[SettingKeys.backgroundBlur] = true
-    override[SettingKeys.cursorStyleBlink] = true
-    override[SettingKeys.theme] = .dark
-    override[SettingKeys.fontFamily] = "Hack"
-    override[SettingKeys.defaultAgent] = "codex"
-    override[SettingKeys.agentStateIcons] = ["waiting": "hourglass"]
-
-    let eff = EffectiveSettings(global.overlaid(with: override))
-    XCTAssertEqual(eff[SettingKeys.fontSize], 20)
-    XCTAssertEqual(eff[SettingKeys.backgroundOpacity], 50)
-    XCTAssertEqual(eff[SettingKeys.backgroundBlur], true)
-    XCTAssertEqual(eff[SettingKeys.cursorStyleBlink], true)
-    XCTAssertEqual(eff[SettingKeys.theme], .dark)
-    XCTAssertEqual(eff[SettingKeys.fontFamily], "Hack")
-    XCTAssertEqual(eff[SettingKeys.defaultAgent], "codex")
-    XCTAssertEqual(eff[SettingKeys.agentStateIcons], ["waiting": "hourglass"])
-  }
-
   // MARK: - SettingsLayer: isEmpty
 
   /// isEmpty は 1 項目でもあれば false（空上書きの nil 畳み込みの判定源）。

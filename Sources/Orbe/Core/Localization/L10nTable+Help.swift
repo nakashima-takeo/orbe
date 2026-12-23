@@ -62,6 +62,10 @@ extension L10n {
     .helpShortcutLaunchDefaultAgent: ("デフォルトエージェントを起動", "Launch default agent"),
     .helpShortcutAgentPalette: ("エージェント起動パレット", "Agent launch palette"),
     .helpShortcutHarnessModel: ("モデルを切替（ハーネス）", "Switch model (Harness)"),
+    .helpShortcutHarnessStash: (
+      "入力中の文を Stash へ保存・一覧を開閉（ハーネス）",
+      "Save message to Stash or toggle the list (Harness)"
+    ),
     // 「⌘ を 2 回」はキー表記 ⌘⌘ が語るのでラベルからは落とす（トップ厳選の 1 行に収める）。
     .helpShortcutAttentionPalette: (
       "Attention パレット（要対応のタブ）", "Attention palette (tabs needing you)"

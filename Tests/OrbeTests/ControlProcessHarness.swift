@@ -32,8 +32,8 @@ final class ControlProcess {
   // MARK: - ビルド済み実行体の解決
 
   /// プロセス境界のテストが使うバイナリ位置の解決規則: xctest バンドルの親ディレクトリ。
-  /// 「隣に在る」ことは `BuiltExecutablesTests` が先に固定し、プロセス境界の全テストはここを通して同じ出所を引く
-  /// （規則を二重管理しない）。
+  /// プロセス境界の全テストはここを通して同じ場所を参照する（規則を二重管理しない）。`orbe-cli` / `orbe-mcp` は
+  /// どのテストターゲットの依存でもなく、`swift test` がルートパッケージの全ターゲットをビルドするので隣に在る。
   static var builtProductsDirectory: URL {
     Bundle(for: ControlProcess.self).bundleURL.deletingLastPathComponent()
   }
@@ -247,19 +247,19 @@ final class ControlProcess {
   @discardableResult
   func orb(
     _ args: [String], env extra: [String: String] = [:], stdin: String? = nil,
-    file: StaticString = #filePath, line: UInt = #line
+    cwd: String? = nil, file: StaticString = #filePath, line: UInt = #line
   ) -> Outcome {
     Self.run(
-      Self.executable("orbe-cli"), args, env: Self.childEnv(extra), stdin: stdin,
+      Self.executable("orbe-cli"), args, env: Self.childEnv(extra), stdin: stdin, cwd: cwd,
       file: file, line: line)
   }
 
   /// `orb <args> --json` の stdout を JSON オブジェクトとして読む。tab の id は `IdGen` 採番で予測不能なので、テストは
   /// 必ずこの出力から読む（直書きしない）。
   func orbJSON(
-    _ args: [String], file: StaticString = #filePath, line: UInt = #line
+    _ args: [String], cwd: String? = nil, file: StaticString = #filePath, line: UInt = #line
   ) -> [String: Any] {
-    let outcome = orb(args + ["--json"], file: file, line: line)
+    let outcome = orb(args + ["--json"], cwd: cwd, file: file, line: line)
     XCTAssertEqual(
       outcome.status, 0, "orb \(args.joined(separator: " ")) --json が失敗した: \(outcome.stderr)",
       file: file, line: line)

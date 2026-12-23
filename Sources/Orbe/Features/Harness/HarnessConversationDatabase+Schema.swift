@@ -84,6 +84,13 @@ extension HarnessConversationDatabase {
         REFERENCES sessions(conversation_id, id) ON DELETE CASCADE
     );
 
+    CREATE TABLE stashes (
+      conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      seq INTEGER NOT NULL CHECK (seq >= 1),
+      text TEXT NOT NULL CHECK (length(text) > 0),
+      PRIMARY KEY (conversation_id, seq)
+    );
+
     CREATE TABLE input_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       cwd TEXT NOT NULL,

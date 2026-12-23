@@ -46,7 +46,8 @@ extension WindowController {
   /// タブの連の器へ見せ方を動きつきで写す（同じタブのまま開閉が変わる命令だけが渡す）。選んでいるタブを即時に materialize
   /// してから content を照合し（`reconcileContent`。見せるものは照合が状態から導く）、フォーカスを見せているものへ戻す。
   /// 未 materialize の隠れタブは後続 tick へ分割して materialize する（surface 誕生を 1 turn で N 個積まない）。選択を記録し直さない
-  /// ので、選択を動かさない経路（タブの閉鎖の後・workspace のアクティブ化・選ばずに足したタブ）はこれだけを呼ぶ。
+  /// ので、選ぶ命令を通らずに見せるものが替わった経路（選んでいたタブの閉鎖の後・workspace のアクティブ化・空の workspace に
+  /// 選ばずにタブを足した後）はこれだけを呼ぶ。選択も見せ方も替わらない経路（選んでいないタブの閉鎖）は呼ばない。
   func renderSelection(animated: Bool = false) {
     let ws = current
     if let shown = editorShownTab, shown !== ws.selectedTab { editorShownTab = nil }
@@ -61,13 +62,7 @@ extension WindowController {
     dismissHarnessPalettesIfDetached()
     if let tab = ws.selectedTab { store.recordMaterialization(of: tab, in: ws) }
     reconcileContent()
-    // overlay 表示中は入力を奪わない（フォーカス復帰は dismiss 側が担う）。
-    if model.overlay == .none {
-      focusSelection()
-    } else {
-      syncActiveHarnessFocus(firstResponder: nil)
-      syncExposedHarnessConfirmGuard()
-    }
+    focusSelection()
     consumeVisibleTabDone()
     refreshChrome()
     scheduleHiddenMounts(for: ws)
@@ -95,12 +90,15 @@ extension WindowController {
     }
   }
 
-  /// 見せているものへフォーカスを戻す。
+  /// 見せているものへフォーカスを戻す。前面に overlay がある間は動かさない——キー入力の受け手は overlay で、閉じる側が
+  /// overlay を下ろした後にここを呼び直す。
   func focusSelection() {
-    switch presentation {
-    case .tab(let tab): tab.focus(in: window)
-    case .editor(let tab), .peek(let tab): tab.group.view.editor.focusEditor()
-    case .empty: window.makeFirstResponder(nil)
+    if model.overlay == .none {
+      switch presentation {
+      case .tab(let tab): tab.focus(in: window)
+      case .editor(let tab), .peek(let tab): tab.group.view.editor.focusEditor()
+      case .empty: window.makeFirstResponder(nil)
+      }
     }
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
     syncExposedHarnessConfirmGuard()

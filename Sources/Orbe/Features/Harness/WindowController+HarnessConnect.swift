@@ -36,7 +36,7 @@ extension WindowController {
     body: HarnessTabBody,
     tab: WorkspaceTab?,
     workspace: Workspace?,
-    pendingFirstInput: String? = nil
+    pendingFirstInput: HarnessHumanInput? = nil
   ) {
     guard !body.isClosed, !harnessHubRegistry.isTerminating else { return }
     let registry = harnessHubRegistry
@@ -97,7 +97,7 @@ extension WindowController {
   }
 
   /// 非同期接続の失敗を確定する。初回接続は最新の設定・環境を引き取ったうえで失敗を裁定し、
-  /// 未送信の初回入力を入力欄へ戻す。
+  /// 未送信の初回入力を出どころへ戻す。
   @MainActor
   private func recordHarnessConnectFailure(
     _ error: Error,

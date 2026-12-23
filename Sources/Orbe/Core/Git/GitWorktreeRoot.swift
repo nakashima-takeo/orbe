@@ -14,17 +14,19 @@ enum GitWorktreeRoot {
   }
 
   /// 不在でありうるパスの正準形。実在する祖先までを `normalizedPath` で解き、まだ無い・もう無い末尾はそのまま足す——
-  /// これから作る場所や消えた場所も、実在するパスの正準形と同じ土俵で比べられる。
+  /// これから作る場所や消えた場所も、実在するパスの正準形と同じ土俵で比べられる。末尾の長さには限りが無い（文書に書かれた
+  /// 行き先など）ので、上から辿って最初に無い段で止める。
   static func normalizedPath(evenIfMissing path: String) -> String {
-    var existing = path
-    var tail: [String] = []
-    while !FileManager.default.fileExists(atPath: existing) {
-      let parent = (existing as NSString).deletingLastPathComponent
-      guard parent != existing else { break }
-      tail.insert((existing as NSString).lastPathComponent, at: 0)
-      existing = parent
+    var existing = ""
+    var missing = (path as NSString).pathComponents[...]
+    while let component = missing.first {
+      let next = (existing as NSString).appendingPathComponent(component)
+      guard FileManager.default.fileExists(atPath: next) else { break }
+      existing = next
+      missing = missing.dropFirst()
     }
-    return tail.reduce(normalizedPath(existing)) { ($0 as NSString).appendingPathComponent($1) }
+    return (normalizedPath(existing) as NSString)
+      .appendingPathComponent(missing.joined(separator: "/"))
   }
 
   /// パスが属する根。「それを含む worktree のルート、git の外なら正規化したそのパス」の規則の唯一の置き場。

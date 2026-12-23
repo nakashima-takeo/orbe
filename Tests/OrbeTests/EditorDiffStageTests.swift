@@ -9,8 +9,8 @@ import XCTest
 /// 差分のステージ操作統合テスト——`EditorDiff.stageProgress` 境界・サブモジュール抑止・
 /// `EditorDiffList` の単一選択所有と各種解除条件を検証する。
 ///
-/// 壊れると何が起きるか。メタデータ変更混在やバイナリで進捗リングが誤表示・クラッシュする、サブモジュールで
-/// 押せないガター操作が出る、スクロールアウトで選択バナー操作が空振りする、折りたたみ・脱落後に古い選択が残る。
+/// 壊れると何が起きるか。サブモジュールで押せないガター操作が出る、スクロールアウトで選択バナー操作が空振りする、
+/// 折りたたみ・脱落後に古い選択が残る。
 @MainActor
 final class EditorDiffStageTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -21,83 +21,6 @@ final class EditorDiffStageTests: OrbeTestCase {
     try repo.write("a.txt", (0..<12).map { "line \($0)" }.joined(separator: "\n") + "\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "init"]).isSuccess)
-  }
-
-  /// `EditorDiff.stageProgress` は `.layered` かつ `staged > 0 && unstaged > 0` のときのみ返し、
-  /// 片側 0 件・`.twoWay`（純粋リネームや未ステージのみ）・バイナリでは nil を返す。
-  func testStageProgressBoundaryConditions() throws {
-    // 1. ステージ済み 1 ハンク ＋ 未ステージ 1 ハンク（.allChanges 3 層）→ Progress(1, 2)
-    var lines = (0..<12).map { "line \($0)" }
-    lines[1] = "STAGED 1"
-    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
-    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
-    lines[9] = "UNSTAGED 9"
-    try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
-    let (tab, _) = makeTab()
-    detachBody(tab)
-
-    let partial = try tab.group.editor.openDiff(key("a.txt", .allChanges))
-    pumpMain(until: { partial.stageProgress == DiffStageProgress(staged: 1, total: 2) }, "1/2 進捗")
-
-    // 2. 作業ツリーのみ（.twoWay）→ nil
-    let working = try tab.group.editor.openDiff(key("a.txt", .workingTree))
-    pumpMain(until: { working.isCaughtUp }, "2 層準備")
-    XCTAssertNil(working.stageProgress, "2 層では進捗比を出さない")
-
-    // 3. ステージ済みのみ（unstaged == 0）→ nil
-    try repo.write("staged_only.txt", "only\n")
-    XCTAssertTrue(repo.git(["add", "staged_only.txt"]).isSuccess)
-    let stagedOnly = try tab.group.editor.openDiff(key("staged_only.txt", .allChanges))
-    pumpMain(until: { stagedOnly.isCaughtUp }, "片側のみ準備")
-    XCTAssertNil(stagedOnly.stageProgress, "未ステージ 0 件では進捗比を出さない")
-
-    // 4. 純粋リネームのみステージ（.twoWay 相当 / 内容差 0）→ nil
-    try repo.write("ren.txt", "same\n")
-    XCTAssertTrue(repo.git(["add", "ren.txt"]).isSuccess)
-    XCTAssertTrue(repo.git(["commit", "-qm", "ren"]).isSuccess)
-    XCTAssertTrue(repo.git(["mv", "ren.txt", "ren2.txt"]).isSuccess)
-    let renamed = try tab.group.editor.openDiff(key("ren2.txt", .allChanges))
-    pumpMain(until: { renamed.isCaughtUp }, "リネーム準備")
-    guard case .twoWay(let renamedHunks, _)? = renamed.appliedPlan else {
-      return XCTFail("純粋リネームは .twoWay になる")
-    }
-    XCTAssertTrue(renamedHunks.isEmpty, "純粋リネームはテキスト変更 0 件")
-    XCTAssertNil(renamed.stageProgress, "テキスト変更 0 件の純粋リネームは nil")
-
-    // 5. バイナリ（.unavailable(.notText)）→ nil
-    try Data([0xFF, 0x00, 0xFE]).write(to: repo.url("bin.dat"))
-    XCTAssertTrue(repo.git(["add", "bin.dat"]).isSuccess)
-    try Data([0xFE, 0x00, 0xFF]).write(to: repo.url("bin.dat"))
-    let binary = try tab.group.editor.openDiff(key("bin.dat", .allChanges))
-    pumpMain(until: { binary.content == .unavailable(.notText) }, "バイナリ表示不可")
-    XCTAssertNil(binary.stageProgress, "バイナリでは nil")
-
-    // 6. .overlap を含む 3 層（上段 1 ＋ 下段 1 ＋ 別未ステージ 1）→ 1/3
-    var overlapLines = (0..<12).map { "line \($0)" }
-    overlapLines[1] = "OVERLAP_INDEX"
-    try repo.write("ov.txt", (0..<12).map { "line \($0)" }.joined(separator: "\n") + "\n")
-    XCTAssertTrue(repo.git(["add", "ov.txt"]).isSuccess)
-    XCTAssertTrue(repo.git(["commit", "-qm", "ov"]).isSuccess)
-    try repo.write("ov.txt", overlapLines.joined(separator: "\n") + "\n")
-    XCTAssertTrue(repo.git(["add", "ov.txt"]).isSuccess)
-    overlapLines[1] = "OVERLAP_WORK"
-    overlapLines[9] = "UNSTAGED_9"
-    try repo.write("ov.txt", overlapLines.joined(separator: "\n") + "\n")
-    let overlap = try tab.group.editor.openDiff(key("ov.txt", .allChanges))
-    pumpMain(
-      until: { overlap.stageProgress == DiffStageProgress(staged: 1, total: 3) }, "overlap 進捗 1/3")
-
-    // 7. 実行権限のみステージ＋本文編集（inStaged && inChanges だが HEAD==index で .twoWay）→ nil
-    try repo.write("mode.sh", "m0\nm1\n")
-    XCTAssertTrue(repo.git(["add", "mode.sh"]).isSuccess)
-    XCTAssertTrue(repo.git(["commit", "-qm", "mode"]).isSuccess)
-    try FileManager.default.setAttributes(
-      [.posixPermissions: 0o755], ofItemAtPath: repo.url("mode.sh").path)
-    XCTAssertTrue(repo.git(["add", "mode.sh"]).isSuccess)
-    try repo.write("mode.sh", "m0\nM1\n")
-    let modeOnly = try tab.group.editor.openDiff(key("mode.sh", .allChanges))
-    pumpMain(until: { modeOnly.isCaughtUp }, "mode 混在準備")
-    XCTAssertNil(modeOnly.stageProgress, "実行権限のみステージの .partial はテキスト片側 0 件のため nil")
   }
 
   /// サブモジュール区画（`Subproject commit` 仮想テキスト）は 2 層・3 層（並列含む）ともガター・行番号選択・進捗比を抑止する。

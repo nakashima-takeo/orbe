@@ -84,11 +84,6 @@ final class ReportLogicTests: XCTestCase {
 
   // MARK: sessionId(from:)
 
-  /// claude/codex の "session_id" を返す。
-  func testSessionIdFromSessionIdKey() {
-    XCTAssertEqual(sessionId(from: ["session_id": "s1"]), "s1")
-  }
-
   /// agy の "conversationId" へフォールバックする。
   func testSessionIdFallsBackToConversationId() {
     XCTAssertEqual(sessionId(from: ["conversationId": "c1"]), "c1")

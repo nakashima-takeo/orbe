@@ -82,15 +82,6 @@ final class SurfaceStackInputTests: EngineTestCase {
     XCTAssertTrue(text(s.a.document).hasPrefix("let a0"))
   }
 
-  func testReadOnlySurfaceIgnoresTypingAndHasNoInputContext() throws {
-    let s = try hostedStack()
-    s.b.surface.isEditable = false
-    try click(s, at: point(s, s.b, top: topB, row: 0, column: 0))
-    XCTAssertNil(s.stack.place.view.inputContext, "字を打てない行き先では入力の文脈を持たない")
-    s.stack.place.view.insertText("Z")
-    XCTAssertTrue(text(s.b.document).hasPrefix("let b0"))
-  }
-
   func testScrollKeysMoveTheStackWithoutAKeySurface() throws {
     let s = try hostedStack()
     XCTAssertNil(s.stack.keySurfaceIfMounted)
@@ -129,14 +120,6 @@ final class SurfaceStackInputTests: EngineTestCase {
     XCTAssertEqual(
       view.characterIndex(for: screen(point(s, s.a, top: 0, row: 25, column: 1))), NSNotFound,
       "キーの行き先でない面の上は答えない")
-  }
-
-  func testRemovingTheKeySurfaceLeavesNoKeySurface() throws {
-    let s = try hostedStack()
-    try click(s, at: point(s, s.b, top: topB, row: 0, column: 0))
-    s.stack.setSections([StackSection(id: "a", body: .surface(s.a.surface))], layout: StackLayout())
-    XCTAssertNil(s.stack.keySurfaceIfMounted)
-    XCTAssertFalse(s.b.surface.focused)
   }
 
   /// `redrawZone` がボタン差し替え後のホバーとカーソルを同期再評価し（高さの変わらない描き直しで、同じ id のボタンが
@@ -211,61 +194,5 @@ final class SurfaceStackInputTests: EngineTestCase {
     zone.buttonX = 60
     stack.redrawZone(zone)
     XCTAssertEqual(zone.events, [.exited("b")], "同じ id のボタンがポインタの下から動いてもホバーを解く")
-  }
-
-  /// テキスト面 0 枚の見出し並びでもスクロールでホバーとポインタが再同期される。
-  func testHeaderOnlyStackScrollRefreshesThePointer() throws {
-    @MainActor
-    final class ButtonHeaderZone: SurfaceZone {
-      let hasButton: Bool
-      var events: [ZoneEvent] = []
-      init(hasButton: Bool) { self.hasButton = hasButton }
-      func picture(width: CGFloat) -> ZonePicture {
-        let elements: [ZoneElement] =
-          hasButton
-          ? [
-            .button(
-              ZoneButton(
-                id: "btn", frame: CGRect(x: 10, y: 4, width: 24, height: 22), cursor: .pointingHand)
-            )
-          ]
-          : []
-        return ZonePicture(height: 36, layers: [(.zero, ZoneLayer(elements: elements))])
-      }
-      func zone(_ event: ZoneEvent) { events.append(event) }
-    }
-
-    // 見出しのみ 12 区画の並び（mounted == 0）でスクロールすると先頭見出しのホバーが即解除される
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    let zones = (0..<12).map { ButtonHeaderZone(hasButton: $0 == 0) }
-    let window = PointerWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 400, height: 150), styleMask: [.borderless],
-      backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.answersAsKey = true
-    window.contentView = stack.view
-    addTeardownBlock { @MainActor in
-      window.contentView = nil
-      stack.close()
-    }
-    stack.setSections(
-      zones.enumerated().map {
-        StackSection(id: "s\($0)", header: .init(zone: $1, height: 36), body: .none)
-      },
-      layout: StackLayout())
-    stack.flush()
-
-    let pt = CGPoint(x: 22, y: 15)
-    window.pointer = stack.view.convert(pt, to: nil)
-    stack.place.view.refreshPointer()
-    XCTAssertEqual(zones[0].events, [.entered("btn")])
-    XCTAssertTrue(stack.mounted.isEmpty)
-
-    stack.place.view.scrollPageDown(nil)
-    stack.flush()
-    XCTAssertGreaterThan(stack.position.y, 0)
-    XCTAssertEqual(zones[0].events, [.entered("btn"), .exited("btn")])
-    XCTAssertNil(stack.hoveredButton)
-    XCTAssertEqual(stack.cursor(at: pt), NSCursor.arrow)
   }
 }

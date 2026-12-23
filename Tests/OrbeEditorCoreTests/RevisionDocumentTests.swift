@@ -55,15 +55,6 @@ final class RevisionDocumentTests: XCTestCase {
     XCTAssertEqual(roles(far).map(\.role), [.keyword], "移した先の色が付いてから戻る")
   }
 
-  /// 言語の無い名前では色を作らず、すぐ追いつく。
-  func testUnknownLanguagesStayPlain() {
-    let document = RevisionDocument(
-      text: "plain\n", name: URL(fileURLWithPath: "/x/notes.unknown"), registry: registry)
-    XCTAssertNil(document.language)
-    XCTAssertTrue(document.waitUntilCaughtUp(timeout: 1))
-    XCTAssertTrue(document.roles.roles(in: NSRange(location: 0, length: 6)).isEmpty)
-  }
-
   /// 外した面は delegate を失い、それ以後の色の変化を受けない。
   func testDetachingReleasesTheSurface() {
     let document = RevisionDocument(

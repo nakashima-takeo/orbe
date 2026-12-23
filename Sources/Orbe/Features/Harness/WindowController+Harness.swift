@@ -160,8 +160,13 @@ extension WindowController {
     workspace: Workspace?
   ) {
     guard !body.isClosed, !isTerminatingHarness else { return }
+    let id = body.conversationId.uuidString
     do {
-      let saved = try harnessConversationStore.loadConversation(id: body.conversationId.uuidString)
+      let saved = try harnessConversationStore.loadConversation(id: id)
+      // 以後はメモリの一覧が正。再接続や読み直しで上書きしない。
+      if body.isDormant {
+        body.stash.load(try harnessConversationStore.loadStash(conversationId: id))
+      }
       body.applySavedConversation(saved)
       startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
     } catch HarnessStoreError.conversationNotFound {

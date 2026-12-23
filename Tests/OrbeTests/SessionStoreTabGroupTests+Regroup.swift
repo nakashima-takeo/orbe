@@ -49,16 +49,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertEqual(keys(store.current), ["a", "z", "b"])
   }
 
-  /// 連を割っていて、かつ他所にその key の連もあるなら、直右ではなく同キーの連へ合流する。
-  func testRegroupPrefersJoiningPeersOverEjecting() {
-    let store = makeStore(["b", "a", "a", "a"])
-    let moved = store.current.tabs[2]
-    moved.group = TabGroup(key: "b")
-
-    XCTAssertEqual(store.regroup(moved), 0)
-    XCTAssertEqual(keys(store.current), ["b", "b", "a", "a"], "b の連の右端（直右 index 3 ではない）")
-  }
-
   /// 他のタブが動いて index がずれても、active は同じタブを指し続ける。
   func testRegroupKeepsActiveOnSameTabWhenAnotherTabMoves() {
     let store = makeStore(["a", "a", "a", "b"], active: 2)

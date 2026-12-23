@@ -68,7 +68,8 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
   }
 
   /// `openHarnessAdapterSettings` のモーダル保護、`nil`/`.some(kind)` 直接遷移
-  /// （初回接続失敗バナーのアクション経由含む）、および `pendingAdapterRetryTab` 弱参照解放を守る。
+  /// （初回接続失敗バナーのアクション経由含む）、`pendingAdapterRetryTab` の弱参照解放と、操作 0 件での
+  /// 閉鎖・別オーバーレイへの差し替え・通常の `⌘,` で開く操作によるクリアを守る。
   func testOpenSettingsModalFocusAndWeakTab() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(
@@ -108,10 +109,18 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       XCTAssertEqual(ctrl.page, .detail(.codex))
       XCTAssertTrue(wc.pendingAdapterRetryTab === harnessTab)
 
-      // 3. パレット閉鎖（操作 0 件）で pendingAdapterRetryTab がクリアされ、
-      //    パレット開中での遷移元タブ閉鎖でも弱参照解放によりリークしない。
+      // 3. 操作 0 件ではパレット閉鎖・別オーバーレイへの差し替え・通常の ⌘, で開く操作で pendingAdapterRetryTab が
+      //    クリアされ、パレットを開いたまま遷移元タブを閉じても弱参照解放によりリークしない。
       wc.dismissPalette()
       XCTAssertNil(wc.pendingAdapterRetryTab, "操作 0 件のパレット閉鎖で遷移元タブをクリア")
+      wc.openHarnessAdapterSettings(focusing: .codex, sourceTab: harnessTab)
+      wc.showWorkspacePalette()
+      XCTAssertNil(wc.pendingAdapterRetryTab, "別オーバーレイへの差し替えで遷移元タブをクリア")
+      wc.dismissPalette()
+      wc.pendingAdapterRetryTab = harnessTab
+      wc.showSettingsPalette()
+      XCTAssertNil(wc.pendingAdapterRetryTab, "通常の ⌘, で開くと遷移元タブをクリア")
+      wc.dismissPalette()
       wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: harnessTab)
       XCTAssertTrue(wc.pendingAdapterRetryTab === harnessTab)
       wc.closeTab(harnessTab, origin: .controlAPI)
@@ -123,7 +132,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
 
   func makeCodexFakeACPTransport(
     downloadGate: AsyncGate? = nil,
-    shouldFailDownload: LockedBox<Bool>? = nil
+    shouldFailDownload: Bool = false
   ) -> StubHarnessAdapterHTTPTransport {
     let script = "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style codex \"$@\"\n"
     let archive = TarGz.buildTarGz([
@@ -158,7 +167,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
           _ = await downloadGate.wait(resumeOnCancel: false)
           try Task.checkCancellation()
         }
-        if shouldFailDownload?.get() == true {
+        if shouldFailDownload {
           throw HarnessAdapterError.httpError(statusCode: 500)
         }
         try archive.write(to: dest)

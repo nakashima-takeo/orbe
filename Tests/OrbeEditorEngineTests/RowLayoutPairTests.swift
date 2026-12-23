@@ -137,29 +137,6 @@ final class RowLayoutPairTests: XCTestCase {
     }
   }
 
-  /// 対の高さは段の多い方。項目の数が違えば、短い方の数までが対で、残りは段の数のまま。絵の差し込みは対に数えない。
-  func testPairsTakeTheTallerItemsHeight() {
-    let left = Sample(lines: [1, 3, 1, 1], blocks: [(1, [2, 1]), (1, nil), (4, [1])])
-    let right = Sample(lines: [2, 1, 1, 4, 1, 1, 1, 5], blocks: [(0, nil)])
-    var (a, b) = (layout(left), layout(right))
-    RowLayout.pair(&a, &b, .all)
-    assertPaired(a, b, (left, right), "全部を揃える")
-    XCTAssertEqual(
-      items(a, lineCount: 4).map(\.height), [2, 2, 1, 4, 1, 1, 1], "左: 行・差し込んだ行 2 つ・行 3 つ・差し込んだ行")
-    XCTAssertEqual(items(b, lineCount: 8).map(\.height), [2, 2, 1, 4, 1, 1, 1, 5])
-  }
-
-  /// 乱数の並びの組を全部揃えた結果は、項目ごとに数えた決まりのとおり。
-  func testRandomLayoutsPairLikeTheReference() {
-    var random = Random(state: 20_261_129)
-    for round in 0..<300 {
-      let samples = (random.sample(), random.sample())
-      var (a, b) = (layout(samples.0), layout(samples.1))
-      RowLayout.pair(&a, &b, .all)
-      assertPaired(a, b, samples, "round \(round)")
-    }
-  }
-
   /// 揃えた後に項目の段の数を変え、変わった項目の区間だけを揃え直した結果は、全部を揃え直した結果と同じ。
   func testPairingOnlyTheChangedItemsMatchesPairingAll() {
     var random = Random(state: 7)

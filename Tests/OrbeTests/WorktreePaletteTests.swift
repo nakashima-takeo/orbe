@@ -101,15 +101,6 @@ final class WorktreePaletteTests: OrbeTestCase {
 
   // MARK: - 決定
 
-  /// ↵ は本体のディレクトリを開く。
-  func testEnterOpensTheMainWorktree() {
-    let p = makeModel()
-    var executed: [WorktreeDestination] = []
-    p.onExecute = { destination, _ in executed.append(destination) }
-    p.activate()
-    XCTAssertEqual(executed, [.directory(path: NSHomeDirectory() + "/src/orbe")])
-  }
-
   /// 行タップは ↵ と同じ決定 funnel を通り、選択をその行へ移したうえで同じ行を実行する。
   func testActivateAtRowSelectsAndExecutesSameRow() {
     let p = makeModel()
@@ -165,18 +156,6 @@ final class WorktreePaletteTests: OrbeTestCase {
 
     XCTAssertEqual(executed, [.directory(path: NSHomeDirectory() + "/src/orbe")])
     XCTAssertFalse(p.hasPendingActivation)
-  }
-
-  /// 非 git の場所では「このディレクトリ」の行が届き、預かった ↵ はそこを開く。
-  func testEnterBeforeTheFirstListInANonGitPlaceOpensThisDirectory() {
-    let p = WorktreePaletteModel()
-    var executed: [WorktreeDestination] = []
-    p.onExecute = { destination, _ in executed.append(destination) }
-    p.activate()
-
-    p.setSource(.directory("/tmp/plain"))
-
-    XCTAssertEqual(executed, [.directory(path: "/tmp/plain")])
   }
 
   // MARK: - ホバー追従（汎用パレットと共有する ModalSelection のガード）

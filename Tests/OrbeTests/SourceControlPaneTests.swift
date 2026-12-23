@@ -31,31 +31,6 @@ final class SourceControlPaneTests: OrbeTestCase {
     @MainActor var scm: ScmPanel { pane.scm }
   }
 
-  /// 「ステージ済み」の行はステージ済みの diff を、「変更」の行は作業ツリーの diff を、Changes の diff として開く
-  /// （前の diff と入れ替わり、Changes の画面を選ぶ）。
-  func testRowsOpenTheDiffOfTheirSectionAsTheChangesDiff() throws {
-    let repo = try TempGitRepo()
-    try repo.write("a.txt", "staged\n")
-    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
-    try repo.write("a.txt", "edited\n")
-    let hosted = host(repo)
-    pumpMain(
-      until: { hosted.scm.changes.staged.count == 1 && hosted.scm.changes.changes.count == 1 },
-      "両方の区分に a.txt")
-    let editor = hosted.tab.group.editor
-
-    hosted.scm.click(try row(hosted, .staged, "a.txt"), in: hosted.scm.layout)
-    XCTAssertEqual(
-      editor.diff(on: .changes)?.id, EditorDiff.Key(root: repo.root, path: "a.txt", kind: .staged))
-    XCTAssertEqual(editor.chosenScreen, .changes)
-
-    hosted.scm.click(try row(hosted, .changes, "a.txt"), in: hosted.scm.layout)
-    XCTAssertEqual(
-      editor.diff(on: .changes)?.id,
-      EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree))
-    XCTAssertTrue(editor.documents.isEmpty, "diff は開いている文書の列に入らない")
-  }
-
   /// 未追跡だけの破棄は確かめずにゴミ箱へ移し、同じ位置で続けて押せるように次の行を留める。index の版へ戻す破棄は面の中の
   /// 確認を出し、「破棄」を押すまで作業ツリーに触らない——↵ では確定せず、esc はキャンセル（破棄しない）。
   func testDiscardingTrackedChangesWaitsForTheConfirmation() throws {

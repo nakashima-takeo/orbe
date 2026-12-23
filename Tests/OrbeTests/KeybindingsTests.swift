@@ -151,7 +151,7 @@ final class KeybindingsTests: OrbeTestCase {
     }
   }
 
-  /// ヘルプの 1 行を押した出来事（⌘↑ / ⌘↓ は同じ物理キー `ud` を共有するので表示キーで分ける。↵・⌃⇥・⌃⇧⇥ は ⌘ を
+  /// ヘルプの 1 行を押した出来事（⌘↑ / ⌘↓ は同じ物理キー `ud` を共有するので表示キーで分ける。↵・⌃⇥・⌃⇧⇥・⌃S は ⌘ を
   /// 併せないので表示キーで引く）。
   private func event(for row: HelpCatalog.Row) -> NSEvent {
     switch row.key {
@@ -162,6 +162,7 @@ final class KeybindingsTests: OrbeTestCase {
     case "↵": return .key("\r", [])
     case "⌃⇥": return .key("\t", .control)
     case "⌃⇧⇥": return .key("\u{19}", [.control, .shift])
+    case "⌃S": return .key("s", .control)
     default:
       let main = row.combo.first { !HelpCatalog.modifierKeys.contains($0) } ?? ""
       return event(

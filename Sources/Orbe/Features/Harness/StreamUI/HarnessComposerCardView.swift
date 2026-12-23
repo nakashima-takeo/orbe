@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// ハーネス画面下部の浮遊コンポーザーカード（単一カラム 740px・角丸 12）。
-/// 確認待ち中は確認カード単体（下書き・変換中のみ下に最小入力欄を連結、ツールバー無し）として描画し、
+/// 確認待ち中は確認カード（予約があれば予約入力行、下書き・変換中なら最小入力欄を下に連結、ツールバー無し）として描画し、
 /// 通常時は条件付き進行中 1 行（スクロール離脱時・裏稼働時のみ）・予約入力行・入力欄・下部ツールバーを 1 枚の器に収める。
 /// 外枠の面・枠・影は背景とオーバーレイで描き、カード全体はクリップしない。`/` 補完の位置合わせ用に、
 /// ストリームでは入力欄、ドラフトではカード外枠の矩形をアンカーとして画面ルートへ渡す。
@@ -49,12 +49,11 @@ struct HarnessComposerCardView: View {
     let isFocused = stream.focusCoordinator.activeFocus == .composer
     return VStack(alignment: .leading, spacing: 0) {
       topSection
-      if stream.isLive, !stream.queuedHumanInputs.isEmpty,
-        !stream.hasActiveInquiry || stream.showsComposerInput
-      {
+      if stream.showsQueuedInputs {
         HarnessComposerQueuedRow(
           inputs: stream.queuedHumanInputs,
-          isTopEdge: !stream.hasActiveInquiry && !stream.showsComposerLiveStatus
+          isTopEdge: !stream.hasActiveInquiry && !stream.showsComposerLiveStatus,
+          isBottomEdge: !stream.showsComposerInput
         )
       }
       if stream.showsComposerInput {
@@ -86,7 +85,7 @@ struct HarnessComposerCardView: View {
   private var topSection: some View {
     if stream.hasActiveInquiry {
       HarnessInquiryDockView(model: inquiryDock, stream: stream)
-      if stream.showsComposerInput {
+      if stream.showsComposerInput || stream.showsQueuedInputs {
         Rectangle()
           .fill(Color.theme.surface1)
           .frame(height: Theme.Stroke.hairline)
@@ -132,7 +131,7 @@ struct HarnessComposerCardView: View {
     if stream.isDraft || stream.isFreshFailure { return .harnessComposerPlaceholderDraft }
     if !stream.isLive { return .harnessComposerPlaceholderOffline }
     if stream.inspectedSessionId != nil { return .harnessComposerPlaceholderSubagent }
-    if stream.hasRunningTurn || stream.hasActiveInquiry { return .harnessComposerPlaceholderQueued }
+    if stream.queuesHumanInput { return .harnessComposerPlaceholderQueued }
     return .harnessComposerPlaceholderLive
   }
 
@@ -179,6 +178,8 @@ private struct HarnessComposerQueuedRow: View {
   let inputs: [String]
   /// カード最上段に来るときは、外枠の角丸に合わせて上端を丸める（カード全体はクリップしないため）。
   let isTopEdge: Bool
+  /// カード最下段に来るときは、下端の区切り線を引かずに外枠の角丸へ合わせる。
+  let isBottomEdge: Bool
 
   @Environment(\.localization) private var localization
   @Environment(\.chromeFontResolver) private var fontResolver
@@ -212,11 +213,13 @@ private struct HarnessComposerQueuedRow: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(Color.theme.bgSunken)
     .overlay(alignment: .bottom) {
-      Rectangle()
-        .fill(Color.theme.surface1)
-        .frame(height: Theme.Stroke.hairline)
+      if !isBottomEdge {
+        Rectangle()
+          .fill(Color.theme.surface1)
+          .frame(height: Theme.Stroke.hairline)
+      }
     }
-    .clipShape(HarnessComposerCardTopShape(isRounded: isTopEdge))
+    .clipShape(HarnessComposerCardTopShape(isRounded: isTopEdge, isBottomRounded: isBottomEdge))
   }
 }
 

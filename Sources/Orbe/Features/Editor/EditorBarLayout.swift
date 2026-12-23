@@ -13,7 +13,7 @@ enum EditorBarYield: CaseIterable {
   case chipWide
   /// 今の項目のボタンの広い姿。
   case itemWide
-  /// 中ほどの札まるごと。
+  /// 中ほどの札か「プレビュー」の札まるごと。
   case chip
 }
 

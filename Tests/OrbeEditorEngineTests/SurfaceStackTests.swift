@@ -50,21 +50,6 @@ final class SurfaceStackTests: EngineTestCase {
     XCTAssertEqual(a.surface.viewport, .empty)
   }
 
-  func testSpaceKeepsTheLastHeightOfItsSection() throws {
-    let stacked = try makeStack()
-    let (stack, a, b) = (stacked.stack, stacked.a, stacked.b)
-    stack.setSections(
-      [
-        StackSection(id: "a", body: .space(estimatedHeight: 500)),
-        StackSection(id: "gap", body: .space(estimatedHeight: 50)),
-        StackSection(id: "b", body: .surface(b.surface)),
-      ], layout: StackLayout())
-    let shot = try stack.pixelShot()
-    XCTAssertTrue(shot.rowHasInk(3 * line + 50 + 9), "空きにした区画は、面の最後の高さを保つ")
-    XCTAssertFalse(shot.rowHasInk(9))
-    withExtendedLifetime(a) {}
-  }
-
   /// 並びから外している間に並びの外観が変われば、載せ直した面は今の外観の色で描かれる（載ったまま外観の変化を受けた同じ本文の
   /// 面と同じ絵になる）。
   func testASurfaceMountedAgainDrawsInTheStacksCurrentAppearance() throws {

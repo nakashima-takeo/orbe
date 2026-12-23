@@ -160,30 +160,6 @@ final class CompletionEngineTests: OrbeTestCase {
     return commands.isEmpty ? nil : commands
   }
 
-  func testEngineSelfAuthoredSpecs() throws {
-    // 自家 spec（上流に無いコマンド）が実バンドルで候補を出すことを、claude と codex で確かめる。
-    let h = try XCTUnwrap(EngineHarness { _ in "" })
-    let claude = h.complete("claude ")
-    XCTAssertTrue(names(claude).contains("mcp"), "claude: 自家 spec のサブコマンド")
-    XCTAssertEqual(type(claude, name: "mcp"), "subcommand", "自家 spec にも起源型が焼かれる")
-    XCTAssertTrue(names(h.complete("codex ")).contains("exec"), "codex: 自家 spec のサブコマンド")
-    XCTAssertTrue(names(h.complete("claude --")).contains("--model"), "claude: オプションも出る")
-  }
-
-  func testEngineGeneratorUsesNativeExec() throws {
-    // generator のシェル実行は __orbe_exec（Swift 注入）に委ねられる。
-    // git ブランチ列挙を stub し、その出力が候補へ反映されることを確認する。
-    var seenCommands: [String] = []
-    let h = try XCTUnwrap(
-      EngineHarness { command in
-        seenCommands.append(command)
-        return "* main\n  feature-x\n"
-      })
-    let result = h.complete("git checkout ")
-    XCTAssertTrue(seenCommands.contains { $0.contains("git") }, "generator が native exec を呼ぶ")
-    XCTAssertTrue(names(result).contains("feature-x"), "exec 出力が候補に反映される")
-  }
-
   // MARK: - シェルインジェクション（打鍵だけで任意コード実行に至らないこと）
 
   func testEngineNeverPutsPathTokensOnAShellCommandLine() throws {

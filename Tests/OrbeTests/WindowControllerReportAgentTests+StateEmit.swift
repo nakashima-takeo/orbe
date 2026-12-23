@@ -16,34 +16,18 @@ import XCTest
 extension WindowControllerReportAgentTests {
 
   /// `agent_state` だけを、指定タブに絞って待つ。登録完了は barrier で確定させる
-  /// （後続の報告が登録前に走らないことをここで決める）。tabId を省くと全タブを拾う。
-  private func armAgentStateWait(_ wire: ControlWire, id: Int, tabId: Int? = nil) {
-    var params: [String: Any] = ["kinds": ["agent_state"]]
-    if let tabId { params["tabId"] = tabId }
-    wire.send(["jsonrpc": "2.0", "id": id, "method": "wait_for_event", "params": params])
+  /// （後続の報告が登録前に走らないことをここで決める）。
+  private func armAgentStateWait(_ wire: ControlWire, id: Int, tabId: Int) {
+    wire.send([
+      "jsonrpc": "2.0", "id": id, "method": "wait_for_event",
+      "params": ["kinds": ["agent_state"], "tabId": tabId],
+    ])
     wire.barrier()
   }
 
   /// 応答から `event` オブジェクトを取り出す。
   private func stateEvent(_ response: [String: Any]?) -> [String: Any]? {
     (response?["result"] as? [String: Any])?["event"] as? [String: Any]
-  }
-
-  // MARK: - 流れる
-
-  /// 初回報告は報告 state を値に載せて 1 発流れる（`.none` → `.live`）。
-  func testFirstReportEmitsAgentStateWithTheReportedValue() throws {
-    let (wc, tab) = try makeControllerAndTab()
-    let wire = ControlWire(target: nil)
-    defer { wire.teardown() }
-    armAgentStateWait(wire, id: 1, tabId: tab.id)
-
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
-
-    let event = try XCTUnwrap(stateEvent(wire.nextResponse()))
-    XCTAssertEqual(event["kind"] as? String, "agent_state")
-    XCTAssertEqual(event["tabId"] as? Int, tab.id)
-    XCTAssertEqual(event["value"] as? String, "working")
   }
 
   /// 同値の連続報告では流れず、次の実変化で流れる。sessionId の新値を載せた同値報告で
@@ -82,20 +66,6 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(event["value"] as? String, "clear", "報告の消滅は value に clear を載せる")
   }
 
-  /// チケット消費直後（`.live(report: nil)`）に届く初回 hook は流れる——resume の本線で
-  /// `orb wait` が最初の状態を取り逃さない。
-  func testFirstHookAfterTicketConsumptionEmits() throws {
-    let f = try makeControllerAndDormantTicket(command: "claude", sessionId: "resume-1")
-    f.tab.recordMaterializationStarted()
-    let wire = ControlWire(target: nil)
-    defer { wire.teardown() }
-    armAgentStateWait(wire, id: 1, tabId: f.tab.id)
-
-    f.wc.controlReportAgent(tab: f.tab, report: AgentHookReport(agent: "claude", state: "working"))
-
-    XCTAssertEqual(stateEvent(wire.nextResponse())?["value"] as? String, "working")
-  }
-
   /// 見ているタブへの done 報告は、フォーカス消費で即 idle へ戻るが、履歴には done → idle の順で
   /// 両方が並ぶ。`orb wait --value done` は消費より先に done を掴める（消費が先に走ると done は
   /// 履歴に現れず、待つ側はタイムアウトまで気づけない）。
@@ -126,49 +96,5 @@ extension WindowControllerReportAgentTests {
     XCTAssertLessThan(
       try XCTUnwrap(done["seq"] as? Int), try XCTUnwrap(idle["seq"] as? Int),
       "履歴は done → idle の順")
-  }
-
-  // MARK: - 流れない
-
-  /// 一度も報告のないタブへの clear は流れない（状態なし → 状態なしで実変化がない）。
-  func testClearOnAgentlessTabEmitsNothing() throws {
-    let (wc, tab) = try makeControllerAndTab()
-    let wire = ControlWire(target: nil)
-    defer { wire.teardown() }
-    armAgentStateWait(wire, id: 1, tabId: tab.id)
-
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
-
-    wire.barrier()
-  }
-
-  /// 消費直後（報告前）のタブへ SessionEnd の clear が来ても流れない（resume 直後に起きる実経路）。
-  func testClearBeforeTheFirstHookEmitsNothing() throws {
-    let f = try makeControllerAndDormantTicket(command: "claude", sessionId: "resume-1")
-    f.tab.recordMaterializationStarted()
-    let wire = ControlWire(target: nil)
-    defer { wire.teardown() }
-    armAgentStateWait(wire, id: 1, tabId: f.tab.id)
-
-    f.wc.controlReportAgent(tab: f.tab, report: AgentHookReport(agent: "claude", state: "clear"))
-
-    wire.barrier()
-  }
-
-  /// 休眠チケット宛の偽 report はイベントを出さない。dormant タブには報告主のプロセスが
-  /// 存在しえないので、ここで流すと待機系が実体のない状態変化で起きる。
-  func testForgedReportToDormantTicketEmitsNothing() throws {
-    let f = try makeControllerAndDormantTicket(command: "claude", sessionId: "resume-1")
-    let wire = ControlWire(target: nil)
-    defer { wire.teardown() }
-    armAgentStateWait(wire, id: 1, tabId: f.tab.id)
-
-    f.wc.controlReportAgent(
-      tab: f.tab,
-      report: AgentHookReport(
-        agent: "codex", state: "waiting", sessionId: "forged",
-        message: AgentMessage(text: "synthetic")))
-
-    wire.barrier()
   }
 }

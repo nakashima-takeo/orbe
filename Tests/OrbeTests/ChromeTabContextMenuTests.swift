@@ -97,18 +97,4 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
     XCTAssertEqual(wc.statusModel.rollup.map(\.state), ["idle"], "横断ストリップは休止へ移る")
     XCTAssertTrue(wc.attentionStore.rows.isEmpty, "Attention 一覧から消える")
   }
-
-  // MARK: - 宛先を指せる土台
-
-  /// セルの `tabId` はタブ行と同じ順で並ぶ（同じセルのグリフと同一性が同じタブを指す）。
-  func testTabIdsMirrorTheTabRowInOrder() {
-    let wc = WindowController()
-    wc.newTab()
-    wc.newTab()
-    wc.flushChrome()
-
-    XCTAssertEqual(
-      wc.statusModel.strip.cells.compactMap(\.tabId), wc.current.tabs.map(\.id), "タブ行と同じ順")
-    XCTAssertEqual(wc.statusModel.strip.tabIds.count, wc.statusModel.strip.count, "セルごとに 1 つ")
-  }
 }

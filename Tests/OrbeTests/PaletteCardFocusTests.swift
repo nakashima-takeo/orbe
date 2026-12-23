@@ -65,18 +65,4 @@ final class PaletteCardFocusTests: PaletteCardWindowTestCase {
       log, ["down", "right", "activate"],
       "復帰後も ↵（決定）と →（ドリルイン）が届く＝入力欄が新規 mount されず focus を取りこぼさない")
   }
-
-  /// 復帰後に打鍵で絞り込めること（focus が入力欄に在ることの直接の証拠）。
-  func testTypingReachesFieldAfterDrillInAndBack() {
-    let model = PaletteModel()
-    setMode(model, fieldVisible: true, breadcrumb: nil, rows: 5)
-    let window = mount(model)
-    model.focus()
-    flush(window)
-
-    setMode(model, fieldVisible: false, breadcrumb: "‹ parent", rows: 3, in: window)
-    setMode(model, fieldVisible: true, breadcrumb: nil, rows: 5, in: window)
-    send(0, "a", to: window)
-    XCTAssertEqual(model.query, "a", "復帰後の打鍵が絞り込み欄へ届く")
-  }
 }

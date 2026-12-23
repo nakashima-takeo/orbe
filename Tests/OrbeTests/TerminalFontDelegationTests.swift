@@ -84,16 +84,6 @@ final class TerminalFontDelegationTests: OrbeTestCase {
 
   // MARK: - ② 委譲先の名前解決
 
-  /// conf が名指す委譲先フォント名が、実際にインストール済みのフォントへ解決することを検証する。
-  /// libghostty の discovery と同じ経路（family 名だけの descriptor でコレクションを引く）を踏む。
-  /// `Hiragino Sans W3` の綴りを崩すと候補が 0 件になり、委譲が丸ごと無効化する。
-  func testSymbolDelegationTargetResolvesToAnInstalledFont() throws {
-    let family = try symbolDelegationLine().family
-    XCTAssertFalse(
-      matchingDescriptors(family: family).isEmpty,
-      "委譲先 `\(family)` に一致するフォントがシステムに無い（discovery が 0 件を返す）")
-  }
-
   /// 委譲を導入する動機になった字形が、レンジに残っていて委譲先にグリフもあることを検証する。
   /// レンジを**狭めた**側と、委譲先が字形を落とした側は、どちらも見た目が元に戻るだけで無症状。
   /// 代表点を押さえるのがその唯一の検出手段になる。

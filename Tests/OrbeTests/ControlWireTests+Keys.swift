@@ -95,11 +95,40 @@ extension ControlWireTests {
     switch type {
     case .int: "1"
     case .bool: 1
-    case .string, .workspaceId: 1
+    case .string, .workspaceId, .absolutePath: 1
     case .strings, .objects: "x"
     case .any: nil
     case .clearable(let type): wrongValue(for: type)
     }
+  }
+
+  /// `cwd` と `rootPath` は、どの動詞でも絶対パスだけを受ける。相対パス・`~` 始まり・空は `-32602` で断り、target へ渡さない。
+  ///
+  /// 壊れると何が起きるか: 要求には呼び出し元の cwd が載らないので、受けた相対パスはアプリの cwd から解決される。成功の応答を返したまま、
+  /// タブとエージェントが指定と違う場所で動き、workspace の root も違う場所を指す。
+  func testCwdAndRootPathTakeOnlyAbsolutePaths() {
+    let fake = FakeControlTarget()
+    let wire = startWire(target: fake)
+    var id = 0
+
+    for entry in validRequests(fake) {
+      for key in ["cwd", "rootPath"] where entry.params[key] != nil {
+        for path in ["src", "~/src", ""] {
+          var params = entry.params
+          params[key] = path
+          id += 1
+          let response = wire.request(id: id, method: entry.method, params: params)
+          let label = "\(entry.method).\(key) \(path.debugDescription)"
+          XCTAssertEqual(errorCode(response), -32602, label)
+          XCTAssertEqual(message(response), "invalid \(key): must be an absolute path", label)
+        }
+      }
+    }
+
+    XCTAssertTrue(fake.spawns.isEmpty, "タブを開かない")
+    XCTAssertTrue(fake.agentSpawns.isEmpty, "エージェントを起こさない")
+    XCTAssertTrue(fake.createdWorkspaces.isEmpty, "workspace を作らない")
+    XCTAssertTrue(fake.workspaceRoots.isEmpty, "root を変えない")
   }
 
   /// `params` はオブジェクトだけを受け、省いた要求は引数なし。知らない method は params の形によらず -32601。

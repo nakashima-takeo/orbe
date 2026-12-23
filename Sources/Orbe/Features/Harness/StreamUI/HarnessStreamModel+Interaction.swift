@@ -65,16 +65,19 @@ extension HarnessStreamModel {
         preview.isLiveOverride
         ?? (screenMode.isStream && !screenMode.hasBanner && !preview.isFreshConnecting)
       hasRunningTurn = preview.hasRunningTurn
+      queuesHumanInput = preview.queuesHumanInput
       isModelSwitching = preview.isModelSwitching
       queuedHumanInputs = preview.queuedHumanInputs
     } else if let hub = liveHub {
       isLive = true
       hasRunningTurn = hub.hasRunningTurn
+      queuesHumanInput = hub.queuesHumanInput
       isModelSwitching = hub.isModelSwitching || hub.isParentHandoffInProgress
       queuedHumanInputs = hub.queuedHumanInputs
     } else {
       isLive = false
       hasRunningTurn = false
+      queuesHumanInput = false
       isModelSwitching = false
       queuedHumanInputs = []
       transientHandoffError = nil
@@ -274,31 +277,47 @@ extension HarnessStreamModel {
     submitComposer()
   }
 
-  /// 入力欄の単一の送信入口。ライブなら会話へ送り、ドラフト・初回失敗なら初回入力として接続を始める。
   func submitComposer() {
     focusCoordinator.composerTextView?.confirmComposition()
-    guard canCompose else { return }
-    let raw = composer.draft
-    guard composer.hasSubmittableText else { return }
-    if let modelCommand = HarnessSlashCommandParser.parseModelCommand(raw) {
-      guard !hasActiveInquiry else { return }
-      if modelCommand == .openPalette {
-        composer.clearAfterSubmit()
-        openModelPalette()
-        return
-      }
+    submit(.composer(composer.draft))
+  }
+
+  /// 送信できるか（入力欄と Stash の送信ボタンが共に読む）。確認待ちの間の `/model` は受け付けない。
+  func canSubmit(hasText: Bool, text: @autoclosure () -> String) -> Bool {
+    canCompose && hasText
+      && !(hasActiveInquiry && HarnessSlashCommandParser.parseModelCommand(text()) != nil)
+  }
+
+  /// 会話へ送る単一の入口。ライブなら会話へ送り、ドラフト・初回失敗なら初回入力として接続を始める。
+  /// 戻り値は受け付けたか。
+  @discardableResult
+  func submit(_ input: HarnessHumanInput) -> Bool {
+    let hasText = !input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    guard canSubmit(hasText: hasText, text: input.text) else { return false }
+    if HarnessSlashCommandParser.parseModelCommand(input.text) == .openPalette {
+      consume(input)
+      openModelPalette()
+      return true
     }
     guard let hub = liveHub else {
-      if !isLive { submitFreshComposer(raw: raw) }
-      return
+      return isLive ? false : submitFresh(input)
     }
-    composer.clearAfterSubmit()
+    consume(input)
     clearTransientHandoffError()
     if inspectedSessionId != nil {
       inspectSession(nil)
     }
     scrollToBottom(in: rootSessionId)
-    hub.submitHuman(raw)
+    hub.submitHuman(input.text)
+    return true
+  }
+
+  /// 受け付けた入力を出どころから取り除く。
+  func consume(_ input: HarnessHumanInput) {
+    switch input.origin {
+    case .composer: composer.clearAfterSubmit()
+    case .stash(let seq): stash.remove(seq: seq)
+    }
   }
 
   func interruptConversation() {
@@ -311,11 +330,7 @@ extension HarnessStreamModel {
       guard hub.hasRunningTurn || !hub.inquiries.isEmpty else { return }
       interruptGeneration &+= 1
       composer.disarmInterrupt()
-      let recovered = hub.interrupt()
-      if !recovered.isEmpty {
-        let joined = recovered.map(\.shown).joined(separator: "\n")
-        composer.restoreRecoveredInput(joined)
-      }
+      restoreUndelivered(hub.interrupt())
       return
     }
     guard previewSource != nil, canStop else { return }

@@ -62,7 +62,7 @@ extension PullRequestStateTests {
   }
 
   /// ファイルごとの未解決スレッド数は、今の diff に置ける未解決スレッドだけをパス別に数え、置けないスレッド・解決済み・
-  /// 置ける未解決が 0 件のファイルは含めない。
+  /// 置ける未解決が 0 件のファイルは含めない。置けない数も未解決だけを数える。
   func testUnresolvedCountsCountOnlyPlaceableUnresolvedThreadsPerFile() {
     let make = { (id: String, path: String, line: Int?, resolved: Bool) in
       GitHubPullRequestReview.Thread(
@@ -80,6 +80,7 @@ extension PullRequestStateTests {
         make("A1", "a.swift", 10, false),
         make("A2", "a.swift", nil, false),
         make("A3", "a.swift", 20, true),
+        make("A4", "a.swift", nil, true),
         make("B1", "b.swift", 5, false),
         make("C1", "c.swift", 1, true),
         make("D1", "d.swift", nil, false),
@@ -95,7 +96,8 @@ extension PullRequestStateTests {
         review: review, head: "h", ends: .ready(ends, isCurrent: true), files: files,
         readsStopped: false), previous: .empty)
     XCTAssertEqual(placements.unresolvedCounts, ["a.swift": 1, "b.swift": 1])
-    XCTAssertEqual(placements.outdatedThreadCount, 3, "行なし 2 件と変更ファイル外 1 件は置けない未解決スレッド")
+    XCTAssertEqual(
+      placements.outdatedThreadCount, 3, "行なし 2 件と変更ファイル外 1 件（解決済みの行なし 1 件は数えない）")
   }
 
   /// 版が揃っているのに変更ファイルに含まれないパスのスレッドは置けない扱いになり、版を揃える読みの途中は未確定のまま

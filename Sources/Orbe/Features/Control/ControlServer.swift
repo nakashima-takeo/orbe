@@ -268,7 +268,7 @@ final class ControlServer {
   > {
     let selects = try p.optionalBool("select") ?? true
     let workspaceId = try p.optionalWorkspaceId()
-    let cwd = try p.optionalString("cwd")
+    let cwd = try p.optionalAbsolutePath("cwd")
     let command = try p.optionalString("command")
     return target.controlSpawn(
       workspaceId: workspaceId, cwd: cwd, command: command, selects: selects

@@ -119,7 +119,7 @@ let tools: [[String: Any]] =
         "inputSchema",
         schema([
           "workspaceId": strProp("開く workspace（省略時アクティブ。未知 id はエラー）"),
-          "cwd": strProp("作業ディレクトリ（省略時アクティブタブ由来）"),
+          "cwd": strProp("作業ディレクトリの絶対パス（省略時アクティブタブ由来）"),
           "command": strProp("シェルの代わりに起動するコマンド（絶対パス推奨）"),
           "select": boolProp("false で選ばずに起こす（人が見ているタブを変えない。既定 true）"),
         ])
@@ -153,7 +153,7 @@ let tools: [[String: Any]] =
         schema([
           "command": strProp("起動する agent（list_agents の command。省略時は対象 WS の実効デフォルト）"),
           "workspaceId": strProp("開く workspace（省略時アクティブ。未知 id はエラー）"),
-          "cwd": strProp("作業ディレクトリ（省略時は対象 WS のアクティブタブ由来）"),
+          "cwd": strProp("作業ディレクトリの絶対パス（省略時は対象 WS のアクティブタブ由来）"),
           "prompt": strProp("会話の最初の入力（起動の引数として渡す。空文字は省略と同じ）"),
           "timeoutMs": intProp("準備完了を待つ上限 ミリ秒（既定 30000）"),
         ])
@@ -176,7 +176,7 @@ let tools: [[String: Any]] =
             "command": strProp("再開する agent（claude / codex / agy）"),
             "sessionId": strProp("再開するセッション ID"),
             "workspaceId": strProp("開く workspace（省略時アクティブ。未知 id はエラー）"),
-            "cwd": strProp("作業ディレクトリ（省略時は対象 WS のアクティブタブ由来）"),
+            "cwd": strProp("作業ディレクトリの絶対パス（省略時は対象 WS のアクティブタブ由来）"),
             "timeoutMs": intProp("準備完了を待つ上限 ミリ秒（既定 30000）"),
           ], required: ["command", "sessionId"])
       ),

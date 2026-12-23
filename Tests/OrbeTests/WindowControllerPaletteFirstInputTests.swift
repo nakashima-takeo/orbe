@@ -104,7 +104,7 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     let expectedFirstInput = WorktreePaletteFirstInput.text(for: issue, l10n: wc.localization)
     // 最初の入力で直ちに接続を始める。アダプタが無ければ接続前の診断で失敗し、入力欄へ戻る。
     let heldInput =
-      harnessBody.pendingFirstInput ?? harnessBody.hostView.streamModel?.composer.draft
+      harnessBody.pendingFirstInput?.text ?? harnessBody.hostView.streamModel?.composer.draft
     XCTAssertEqual(heldInput, expectedFirstInput)
     XCTAssertTrue(heldInput?.contains(issueURL) == true)
 

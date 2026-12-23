@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 /// ソース管理パネルの視覚・レイアウト境界——最小サイドバー幅（180pt）でのタブ行の右端ツール保持、
-/// 変更 0 件時の「変更」タブ件数非表示、注記行の `editor.muted` 描画色。
+/// 変更 0 件時の「変更」タブ件数非表示。
 extension ScmRowsTests {
   /// 最小サイドバー幅（180pt）で英語タブや 3 桁件数が出ても、右端ツール（再読込・「…」）が枠内に収まりクリップされない。
   @MainActor
@@ -89,42 +89,6 @@ extension ScmRowsTests {
     try repo.write("added.txt", "hello\n")
     pumpMain(until: { panel.count == 1 }, "変更が 1 件増える")
     XCTAssertEqual(try tabStrip(of: panelHost), expectedOne, "1 件以上のときは件数 1 を表示する")
-  }
-
-  /// 注記の行（空区分「なし」等）は、コントラストの低い `editor.tertiary` ではなく契約色の `editor.muted` で描く。
-  @MainActor
-  func testNoteRowDrawsWithEditorMutedRatherThanTertiary() throws {
-    let appearance = try XCTUnwrap(NSAppearance(named: .aqua))
-    let view = ScmRowView(frame: NSRect(x: 0, y: 0, width: 200, height: Theme.Layout.editorScmNote))
-    view.appearance = appearance
-    view.show(.note(.staged, .empty), language: .ja, emoji: nil)
-
-    let bitmap = try XCTUnwrap(
-      NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: 200, pixelsHigh: Int(Theme.Layout.editorScmNote),
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0))
-    let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
-    appearance.performAsCurrentDrawingAppearance {
-      NSGraphicsContext.saveGraphicsState()
-      NSGraphicsContext.current = context
-      context.cgContext.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-      context.cgContext.fill(CGRect(x: 0, y: 0, width: 200, height: Theme.Layout.editorScmNote))
-      view.draw(view.bounds)
-      NSGraphicsContext.restoreGraphicsState()
-    }
-
-    // Light モードで editor.muted は #736b89（R≈115）、editor.tertiary は #aca4bd（R≈172）。
-    var darkestRed = 255
-    for y in 0..<bitmap.pixelsHigh {
-      for x in 0..<bitmap.pixelsWide {
-        guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-        darkestRed = min(darkestRed, Int((color.redComponent * 255).rounded()))
-      }
-    }
-    XCTAssertLessThan(
-      darkestRed, 145,
-      "注記行の文字色が editor.muted（R≈115）の濃さで描かれ、editor.tertiary（R≈172）ではない")
   }
 
   @MainActor

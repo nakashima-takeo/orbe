@@ -112,12 +112,22 @@ struct HarnessInstructionsEditorView: View {
     return Theme.Stroke.hairline
   }
 
+  private static let editorLineHeight: CGFloat = 20
+  private static let editorMetrics = MessageTextView.Metrics(
+    font: Theme.Typography.code, height: editorLineHeight, lineHeight: editorLineHeight,
+    leading: 0, trailing: 0)
+
   private var editorBox: some View {
-    InstructionTextEditor(
+    OverlayTextEditor(
       text: $model.currentDraft,
       placeholder: l10n.string(.settingsHarnessInstructionsPlaceholder),
+      accessibilityLabel: l10n.string(.settingsHarnessInstructionsPlaceholder),
+      metrics: Self.editorMetrics,
+      minHeight: Self.editorLineHeight * 6,
+      maxLines: 10,
+      placeholderColor: Theme.Color.textMuted,
       focusToken: focusToken,
-      activeTabKey: model.activeLayer.tabKey,
+      documentKey: model.activeLayer.tabKey,
       syncRevision: model.syncRevision,
       onFocusChange: { model.isFieldFocused = $0 },
       onEscape: { model.onEscape() }

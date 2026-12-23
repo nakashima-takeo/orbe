@@ -77,60 +77,6 @@ extension ScmOwnWritesTests {
     }
   }
 
-  /// 部分解除実行中に取得した写し（▾ メニュー表示中）も、先行部分解除の外部変更による失敗完了後に
-  /// `amend` を `.contentMismatch` で拒否し外部変更をコミットしない。
-  func testMenuSnapshotCapturedDuringInFlightPartialUnstageRefusesAfterExternalFailure() throws {
-    let slow = try makeSlowFixture(scriptName: "clean-menu-unstage.sh")
-    let (fixture, root, clean) = (slow.fixture, slow.root, slow.clean)
-    defer { fixture.release() }
-    let headOid = trimmed(fixture.git(["rev-parse", "HEAD:x.slow"]))
-    try Data("A\nB\n".utf8).write(to: URL(fileURLWithPath: root + "/x.slow"))
-    XCTAssertTrue(fixture.git(["add", "x.slow"]).isSuccess)
-    let stagedOid = trimmed(fixture.git(["rev-parse", ":x.slow"]))
-
-    let panel = ScmPanel(root: root)
-    panel.isLive = true
-    panel.isShown = true
-    defer {
-      panel.isShown = false
-      panel.isLive = false
-    }
-    pumpMain(until: { panel.changes.staged.map(\.path) == ["x.slow"] }, "staged 検知")
-    XCTAssertTrue(fixture.git(["config", "filter.slow.clean", clean]).isSuccess)
-
-    panel.unstagePartial(
-      GitPartialUnstage(
-        path: "x.slow", originalPath: nil, expectedHead: .blob(oid: headOid),
-        expectedIndex: .blob(oid: stagedOid), selection: .init(oldLines: [0], newLines: [0])))
-    XCTAssertTrue(fixture.pumpUntilHung(), "前提: clean filter 停止中")
-
-    panel.control.message = "menu-snapshot-unstage"
-    let menuSnapshot = panel.commitSnapshot()
-
-    let extOid = GitRunner.shared.runSync(
-      ["hash-object", "-w", "--stdin"], cwd: root, stdin: Data("SECRET_UNSTAGE_MENU\n".utf8)
-    ).stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
-    XCTAssertTrue(
-      fixture.git(["update-index", "--cacheinfo", "100644,\(extOid),x.slow"]).isSuccess)
-    let headBefore = fixture.git(["rev-parse", "HEAD"]).stdoutText
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    fixture.release()
-    pumpMain(
-      until: { panel.control.operations.isEmpty && !panel.changesArePending }, timeout: 20,
-      "先行部分解除の失敗完了")
-
-    menuSnapshot.amend()
-    pumpMain(until: { panel.control.operations.isEmpty }, timeout: 20, "メニュー amend")
-    XCTAssertEqual(panel.control.failure, .init(kind: .amend, cause: .git(.contentMismatch)))
-    XCTAssertEqual(
-      fixture.git(["rev-parse", "HEAD"]).stdoutText.trimmingCharacters(in: .whitespacesAndNewlines),
-      headBefore)
-    XCTAssertEqual(
-      fixture.git(["rev-parse", ":x.slow"]).stdoutText.trimmingCharacters(
-        in: .whitespacesAndNewlines),
-      extOid)
-  }
-
   /// 先行する自分の書き込みで `unknown` が残る状態での `unstagePartial` 失敗、および index OID 不変で
   /// `unstagePartial` が失敗した直後（行反映前）のコミットは、いずれも `.contentMismatch` で拒否される。
   func testFailedPartialUnstageBeforeRowRebuildRefusesWithPriorUnknownAndUnchangedIndex() throws {

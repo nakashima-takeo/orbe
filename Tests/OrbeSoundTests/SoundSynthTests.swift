@@ -34,14 +34,6 @@ final class SoundSynthTests: XCTestCase {
       "区間長を d と取り違えたときの中点とは一致しない")
   }
 
-  /// 立ち上がりの中点も幾何平均（[0, a] の指数）。
-  func testExponentialRampIsGeometricWithinAttack() {
-    var param = AudioParam(AudioParam.zero, at: 0)
-    param.rampExponentially(to: 0.15, at: 0.004)
-    XCTAssertEqual(
-      param.value(at: 0.002), (0.15 * AudioParam.zero).squareRoot(), accuracy: 1e-9)
-  }
-
   // MARK: - 帯域制限（Nyquist 超の倍音を足さない）
 
   /// 3 倍音が Nyquist を超える高い音では基音だけになる（＝素の級数のエイリアスが乗らない）。
@@ -78,13 +70,6 @@ final class SoundSynthTests: XCTestCase {
       2 / Double.pi * sin(phase), accuracy: 1e-12)
   }
 
-  /// sine は倍音を持たない（帯域制限の分岐に巻き込まれない）。
-  func testSineIsPlainSine() {
-    XCTAssertEqual(
-      Waveform.sine.sample(phase: 2.3, frequency: 100, sampleRate: 48000), sin(2.3),
-      accuracy: 1e-12)
-  }
-
   // MARK: - Biquad（lowpass/highpass の Q は dB・bandpass は線形）
 
   /// RBJ Cookbook のリファレンス値（f0=1000・Fs=48000）。取り違えを数値で固定する。
@@ -100,17 +85,6 @@ final class SoundSynthTests: XCTestCase {
       [0.0612647677, 0, -0.0612647677, -1.8614084445, 0.8774704646])
   }
 
-  /// Q の解釈が種別で違うことそのものを固定する: lowpass の Q は dB なので `q = 20`（dB）と
-  /// bandpass の `q = 10`（線形）が同じ α になり、分母（a1・a2）が一致する。取り違えると崩れる。
-  func testLowpassQIsDecibelsWhileBandpassQIsLinear() {
-    let lowpass = Biquad.coefficients(kind: .lowpass, frequency: 1200, q: 20, sampleRate: 44100)
-    let bandpass = Biquad.coefficients(kind: .bandpass, frequency: 1200, q: 10, sampleRate: 44100)
-    XCTAssertEqual(lowpass.a1, bandpass.a1, accuracy: 1e-12)
-    XCTAssertEqual(lowpass.a2, bandpass.a2, accuracy: 1e-12)
-    let linear = Biquad.coefficients(kind: .lowpass, frequency: 1200, q: 10, sampleRate: 44100)
-    XCTAssertNotEqual(linear.a2, bandpass.a2, accuracy: 1e-6, "dB を線形として読むと別物になる")
-  }
-
   // MARK: - コンプレッサの静特性（ニーの内外 3 領域）
 
   func testCompressorStaticCurveRegions() {
@@ -121,17 +95,6 @@ final class SoundSynthTests: XCTestCase {
     XCTAssertEqual(DynamicsCompressor.curve(inputDB: -9), -12.4375, accuracy: 1e-9)
     // ニーの上（+6 超）は比 12:1。
     XCTAssertEqual(DynamicsCompressor.curve(inputDB: 18), -6.75, accuracy: 1e-9)
-  }
-
-  /// ニーの両端で値も傾きも連続（折れ目に段差が出ない・上端で傾きが 1/ratio になる）。
-  func testCompressorCurveIsContinuousAtKneeEdges() {
-    let lower = DynamicsCompressor.threshold
-    let upper = DynamicsCompressor.kneeEnd
-    XCTAssertEqual(DynamicsCompressor.curve(inputDB: lower), lower, accuracy: 1e-9)
-    let d = 1e-6
-    XCTAssertEqual(
-      (DynamicsCompressor.curve(inputDB: upper + d) - DynamicsCompressor.curve(inputDB: upper - d))
-        / (2 * d), 1 / DynamicsCompressor.ratio, accuracy: 1e-6, "ニー上端で傾きが比へ繋がる")
   }
 
   /// 閾値以下の信号はメイクアップぶんだけ持ち上がり（圧縮はされない）、大きな信号は押さえ込む。

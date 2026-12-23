@@ -40,16 +40,16 @@ extension ControlServer {
     "send_text": ControlVerb(["tabId": .int, "text": .string], .window(sendText)),
     "send_key": ControlVerb(["tabId": .int, "key": .string], .window(sendKey)),
     "spawn": ControlVerb(
-      ["workspaceId": .workspaceId, "cwd": .string, "command": .string, "select": .bool],
+      ["workspaceId": .workspaceId, "cwd": .absolutePath, "command": .string, "select": .bool],
       .window(spawn)),
     "spawn_agent": ControlVerb(
       [
-        "command": .string, "workspaceId": .workspaceId, "cwd": .string, "prompt": .string,
+        "command": .string, "workspaceId": .workspaceId, "cwd": .absolutePath, "prompt": .string,
         "timeoutMs": .int,
       ], .connection(spawnAgent)),
     "resume_agent": ControlVerb(
       [
-        "command": .string, "sessionId": .string, "workspaceId": .workspaceId, "cwd": .string,
+        "command": .string, "sessionId": .string, "workspaceId": .workspaceId, "cwd": .absolutePath,
         "timeoutMs": .int,
       ], .connection(resumeAgent)),
     "activate_workspace": ControlVerb(
@@ -73,11 +73,11 @@ extension ControlServer {
       ["key": .string, "value": .any, "scope": .string, "workspaceId": .workspaceId],
       .window(configSet)),
     "create_workspace": ControlVerb(
-      ["name": .string, "rootPath": .string], .window(createWorkspace)),
+      ["name": .string, "rootPath": .absolutePath], .window(createWorkspace)),
     "rename_workspace": ControlVerb(
       ["workspaceId": .workspaceId, "name": .string], .window(renameWorkspace)),
     "set_workspace_root": ControlVerb(
-      ["workspaceId": .workspaceId, "rootPath": .string], .window(setWorkspaceRoot)),
+      ["workspaceId": .workspaceId, "rootPath": .absolutePath], .window(setWorkspaceRoot)),
     "remove_workspace": ControlVerb(["workspaceId": .workspaceId], .window(removeWorkspace)),
     "report_agent": ControlVerb(
       [
@@ -90,18 +90,18 @@ extension ControlServer {
     "completion_accept": ControlVerb(
       ["tabId": .int, "advance": .bool], .connection(completionAccept)),
     "harness_status": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .string], .window(harnessStatus)),
+      ["workspaceId": .workspaceId, "dir": .absolutePath], .window(harnessStatus)),
     "harness_plugin_list": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .string], .window(harnessPluginList)),
+      ["workspaceId": .workspaceId, "dir": .absolutePath], .window(harnessPluginList)),
     "harness_plugin_set": ControlVerb(
       [
         "plugin": .string, "enabled": .clearable(.bool), "scope": .string,
         "workspaceId": .workspaceId,
       ], .window(harnessPluginSet)),
     "harness_role_list": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .string], .window(harnessRoleList)),
+      ["workspaceId": .workspaceId, "dir": .absolutePath], .window(harnessRoleList)),
     "harness_priority_list": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .string], .window(harnessPriorityList)),
+      ["workspaceId": .workspaceId, "dir": .absolutePath], .window(harnessPriorityList)),
     "harness_priority_set": ControlVerb(
       [
         "role": .string, "chain": .clearable(.objects), "scope": .string,
@@ -109,6 +109,6 @@ extension ControlServer {
       ], .window(harnessPrioritySet)),
     "harness_trust_list": ControlVerb(.window(harnessTrustList)),
     "harness_trust_revoke": ControlVerb(
-      ["path": .string, "kind": .string], .window(harnessTrustRevoke)),
+      ["path": .absolutePath, "kind": .string], .window(harnessTrustRevoke)),
   ]
 }

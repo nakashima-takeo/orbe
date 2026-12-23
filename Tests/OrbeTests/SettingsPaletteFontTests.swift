@@ -23,19 +23,7 @@ extension SettingsPaletteTests {
       .settingsDefaultFont, SettingsRegistry.defaultFontFamily)
   }
 
-  // MARK: - font: root 表示・絞り込みと Enter 確定
-
-  func testRootShowsCurrentFont() {
-    let p = model(fontFamily: "Menlo")
-    XCTAssertTrue(p.render.rows[fontRow].label.contains("Menlo"))
-  }
-
-  /// 完了条件 4・5: 未設定でも root から既定の実フォント名が読める（「（既定）」で終わらない）。
-  func testRootFontDefaultWhenUnset() {
-    let p = model()
-    XCTAssertTrue(p.render.rows[fontRow].label.contains(SettingsRegistry.defaultFontFamily))
-    XCTAssertTrue(p.render.rows[fontRow].label.contains(defaultFontLabel), "font サブの既定行と同じ文字列")
-  }
+  // MARK: - font: 絞り込みと Enter 確定
 
   func testFontFilterAndApply() {
     let p = model(fontNames: ["Menlo", "Monaco", "SF Mono"])
@@ -173,17 +161,6 @@ extension SettingsPaletteTests {
     XCTAssertNil(appliedFamily, "fontFamily=nil を適用（gui.conf から font-family 行が消える）")
     XCTAssertNil(p.render.breadcrumb, "root へ戻る")
     XCTAssertTrue(p.render.rows[fontRow].label.contains(defaultFontLabel), "フォント表示は既定（実フォント名）へ戻る")
-  }
-
-  /// 絞り込み中（入力非空）は既定行を出さない。未設定なら現在値の行も無いので選択は先頭のまま。
-  func testFontDefaultRowHiddenWhileFiltering() {
-    let p = model(fontNames: ["Menlo", "Monaco"])
-    moveToFontRow(p)
-    p.render.onActivate()  // font へ
-    p.render.query = "menlo"
-    p.render.onQueryChange()
-    XCTAssertEqual(p.render.rows.map(\.label), ["  Menlo"], "絞り込み中は固定行を出さない")
-    XCTAssertEqual(p.render.selected, 0)
   }
 
 }

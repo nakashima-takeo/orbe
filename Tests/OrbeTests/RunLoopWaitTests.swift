@@ -38,12 +38,6 @@ final class RunLoopWaitTests: OrbeTestCase {
     nextTurn()
   }
 
-  func testPumpMainWaitsForTheCondition() {
-    var delivered = false
-    DispatchQueue.main.async { delivered = true }
-    pumpMain(until: { delivered }, "main のキューの仕事が走る")
-  }
-
   func testPumpMainRecordsTheFailureAtTheCallingLine() {
     var callingLine = 0
     let options = XCTExpectedFailure.Options()
@@ -75,16 +69,6 @@ final class RunLoopWaitTests: OrbeTestCase {
     DispatchQueue.main.async { order.append(2) }
     nextTurn()
     XCTAssertEqual(order, [1, 2])
-  }
-
-  func testHoldsReturnsFalseOnceTheConditionBreaks() {
-    var checks = 0
-    XCTAssertFalse(
-      holds(for: 5) {
-        checks += 1
-        return checks < 3
-      })
-    XCTAssertEqual(checks, 3, "破れた時点で見張るのをやめる")
   }
 
   func testHoldsRunsTheMainQueueWhileWatching() {

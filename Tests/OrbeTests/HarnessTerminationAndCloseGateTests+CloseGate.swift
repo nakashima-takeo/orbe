@@ -27,7 +27,7 @@ extension HarnessTerminationAndCloseGateTests {
   }
 
   /// 未保存＋稼働中ハーネスの 2 段シート、多重起動抑止、キャンセル・保存失敗後の解放、「保存しない」後の無限ループ防止、
-  /// および休眠タブ閉鎖時の `closed_title == nil` を守る。
+  /// 2 枚目の間に編集した文書の確かめ直し、および休眠タブ閉鎖時の `closed_title == nil` を守る。
   func testGestureCloseTabTwoStageReentrySuppressionCancelAndDormantClosureTitle() throws {
     let (busyId, dormantId) = (UUID(), UUID())
     seedDormantConversation(id: dormantId, title: "本来の会話名")
@@ -82,7 +82,10 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(
       try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
     let harnessSheet = try XCTUnwrap(wc.window.attachedSheet, "2 枚目のハーネス確認が出る")
+    edit(doc)
     wc.window.endSheet(harnessSheet, returnCode: .alertFirstButtonReturn)
+    let reconfirm = try XCTUnwrap(wc.window.attachedSheet, "2 枚目の間の編集は、もう一度確かめる")
+    wc.window.endSheet(reconfirm, returnCode: .alertSecondButtonReturn)
     XCTAssertNil(wc.window.attachedSheet)
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
   }
@@ -172,105 +175,6 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(ws2Sheet, returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertTrue(wc.workspaces.contains { $0 === ws2 }, "最後の通常 WS になったら削除を中止する")
-  }
-
-  /// 1 枚目で「保存しない」にした文書 A は、2 枚目中に汚れた文書 B の「保存」で保存されない。
-  func testGestureCloseTabDoesNotSavePreviouslyDiscardedDocumentWhenSecondBecomesDirty() throws {
-    try repo.write("b.txt", "orig-b\n")
-    let wc = try restoreWorkspaces([
-      WorkspaceState(
-        name: "main", rootPath: repo.root, activeTab: 0,
-        tabs: [.harness(cwd: repo.root, conversationId: UUID())])
-    ])
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-
-    let tab = wc.current.tabs[0]
-    _ = try attachBusyHub(to: tab, in: wc, workspace: wc.current, permissionTitle: "bug1")
-    let docA = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    edit(docA, "DISCARD-")
-
-    wc.closeTab(tab, origin: .gesture)
-    // 文書 A は「保存しない」。
-    wc.window.endSheet(
-      try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
-    let busySheet = try XCTUnwrap(wc.window.attachedSheet)
-    // 2 枚目シート中に文書 B が汚れる。
-    let docB = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
-    edit(docB, "SAVE-")
-    wc.window.endSheet(busySheet, returnCode: .alertFirstButtonReturn)
-
-    // 再確認シートで「保存」。
-    let reconfirm = try XCTUnwrap(wc.window.attachedSheet)
-    wc.window.endSheet(reconfirm, returnCode: .alertFirstButtonReturn)
-
-    let onDiskA = try String(contentsOf: repo.url("a.txt"), encoding: .utf8)
-    let onDiskB = try String(contentsOf: repo.url("b.txt"), encoding: .utf8)
-    XCTAssertEqual(onDiskA, "one\n", "「保存しない」を選んだ文書 A は上書き保存されない")
-    XCTAssertEqual(onDiskB, "SAVE-orig-b\n", "再確認で「保存」した文書 B は保存される")
-    XCTAssertTrue(wc.current.tabs.isEmpty, "再確認完了後にタブが閉じる")
-  }
-
-  /// 1 枚目で「保存」した文書 A が 2 枚目シート中に再編集されたら、再確認シートを出す。
-  func testGestureCloseTabReconfirmsDocumentReeditedAfterSaveDuringHarnessPrompt() throws {
-    let wc = try restoreWorkspaces([
-      WorkspaceState(
-        name: "main", rootPath: repo.root, activeTab: 0,
-        tabs: [.harness(cwd: repo.root, conversationId: UUID())])
-    ])
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-
-    let tab = wc.current.tabs[0]
-    _ = try attachBusyHub(to: tab, in: wc, workspace: wc.current, permissionTitle: "bug2")
-    let docA = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    edit(docA, "FIRST-")
-
-    wc.closeTab(tab, origin: .gesture)
-    // 1 枚目で「保存」。
-    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
-    XCTAssertFalse(docA.isDirty, "前提: 1 枚目で保存済み")
-    let busySheet = try XCTUnwrap(wc.window.attachedSheet)
-    // 2 枚目シート中に同じ文書 A を再編集。
-    edit(docA, "SECOND-")
-    XCTAssertTrue(docA.isDirty)
-    wc.window.endSheet(busySheet, returnCode: .alertFirstButtonReturn)
-
-    XCTAssertNotNil(wc.window.attachedSheet, "保存後の再編集には未保存確認シートが出る")
-  }
-
-  /// 1 枚目で「保存しない」にした文書 A が 2 枚目シート中に追加編集されたら、再確認シートを出す。
-  func testGestureCloseTabReconfirmsDocumentEditedAfterDiscardDuringHarnessPrompt() throws {
-    let wc = try restoreWorkspaces([
-      WorkspaceState(
-        name: "main", rootPath: repo.root, activeTab: 0,
-        tabs: [.harness(cwd: repo.root, conversationId: UUID())])
-    ])
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
-    }
-
-    let tab = wc.current.tabs[0]
-    _ = try attachBusyHub(to: tab, in: wc, workspace: wc.current, permissionTitle: "discard-edit")
-    let docA = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    edit(docA, "FIRST-")
-
-    wc.closeTab(tab, origin: .gesture)
-    // 1 枚目で「保存しない」。
-    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
-    let busySheet = try XCTUnwrap(wc.window.attachedSheet)
-    // 2 枚目シート中に同じ文書 A を追加編集（version 増加）。
-    edit(docA, "MORE-")
-    wc.window.endSheet(busySheet, returnCode: .alertFirstButtonReturn)
-
-    let reconfirm = try XCTUnwrap(wc.window.attachedSheet, "破棄後の追加編集には未保存確認シートが出る")
-    wc.window.endSheet(reconfirm, returnCode: .alertSecondButtonReturn)
-    XCTAssertTrue(wc.current.tabs.isEmpty)
   }
 
   /// 未保存確認シートの「保存」前にタブ消滅・WS 削除不能化・終了確定が起きた場合、保存せず解放する。

@@ -49,7 +49,7 @@ protocol ControlTarget: ControlHarnessTarget {
   func controlCreateWorkspace(name: String, rootPath: String?) -> Result<Any, ControlError>
   /// workspace を改名する（id 未発見 -32004・name 空 -32602）。
   func controlRenameWorkspace(workspaceId: UUID, name: String) -> Result<Any, ControlError>
-  /// workspace の rootPath を変更する（id 未発見 -32004・Home -32000・rootPath 空 -32602）。
+  /// workspace の rootPath を変更する（id 未発見 -32004・Home -32000）。
   func controlSetWorkspaceRoot(workspaceId: UUID, rootPath: String) -> Result<Any, ControlError>
   /// workspace を削除する（id 未発見 -32004・Home と最後の通常 workspace は削除不可 -32000）。
   func controlRemoveWorkspace(workspaceId: UUID) -> Result<Any, ControlError>
