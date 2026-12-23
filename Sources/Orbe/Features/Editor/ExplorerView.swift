@@ -1,10 +1,9 @@
 import SwiftUI
 
 /// 左の列: エクスプローラー（上の行・文の行・ツリー）。ツリーは根の直下の行から始まる。2 つの入力（絞り込みの欄・行内入力）の
-/// フォーカスは、ツリーの 1 つの値（`explorerFocus`）へ写す——絞り込みの欄は欄の first responder の出入りから（押した時点で
-/// 届く）、行内入力は `focus` から（その後の SwiftUI の更新で届く）。行内入力から欄へ移ったときは、欄の分が先に値を替えるので、
-/// 行内入力の「抜けた」は値を戻さない。ツリーのスクロール位置はツリーが覚え、画面を切り替えて・左の列を閉じて・検索パネルから
-/// 戻って作り直されても戻す。隠れている間に選択が替わっていれば、位置を戻す代わりに選択の行を見せる。
+/// フォーカスは、欄の first responder の出入りから、ツリーの 1 つの値（`explorerFocus`）へ写す。ツリーのスクロール位置は
+/// ツリーが覚え、画面を切り替えて・左の列を閉じて・検索パネルから戻って作り直されても戻す。隠れている間に選択が替わって
+/// いれば、位置を戻す代わりに選択の行を見せる。
 struct ExplorerView: View {
   let shell: EditorShellModel
   let tree: FileTree
@@ -14,8 +13,6 @@ struct ExplorerView: View {
   /// 作り直した一覧で見せる選択の行の同一性（隠れている間に選択が替わったとき）。最初のレイアウトの後に 1 度だけ中ほどへ送って
   /// 終える——行を宛先に送るので、中身が溢れるのを待たない（収まっていれば何も動かない）。
   @State private var pendingReveal: String?
-  /// 行内入力のフォーカス（`.input` だけを取る）。
-  @FocusState private var focus: FileTree.ExplorerFocus?
 
   init(shell: EditorShellModel, tree: FileTree) {
     self.shell = shell
@@ -44,10 +41,10 @@ struct ExplorerView: View {
         ScrollView(.vertical) {
           LazyVStack(spacing: 0) {
             ForEach(tree.rows) { row in
-              if case .input(let isDirectory, let generation) = row.kind {
+              if case .input(let isDirectory, let isExpanded, _, let generation) = row.kind {
                 InlineInputRow(
-                  row: row, isDirectory: isDirectory, generation: generation, tree: tree,
-                  shell: shell, focus: $focus)
+                  row: row, isDirectory: isDirectory, isExpanded: isExpanded,
+                  generation: generation, tree: tree, shell: shell)
               } else {
                 TreeRowView(row: row, tree: tree, shell: shell)
               }
@@ -89,8 +86,8 @@ struct ExplorerView: View {
         }
         .sidebarScrollbar(proxy, contentID: Content.tree)
         // 行は遅延で生まれる（可視域外の行は無い）ので、入力行と選択行は可視位置へ送る。
-        .onChange(of: tree.newEntry?.generation) { _, _ in
-          if let entry = tree.newEntry { proxy.scrollTo(FileTree.inputRowID(entry)) }
+        .onChange(of: tree.input?.generation) { _, _ in
+          if let input = tree.input { proxy.scrollTo(FileTree.inputRowID(input)) }
         }
         .onChange(of: tree.selected) { _, path in
           if let id = tree.selectedRowID { proxy.scrollTo(id) }
@@ -103,18 +100,10 @@ struct ExplorerView: View {
           Task { @MainActor in proxy.scrollTo(Content.tree, anchor: .top) }
         }
         .onChange(of: tree.filter.isActive) { _, active in
-          let row = tree.newEntry.map(FileTree.inputRowID) ?? tree.selectedRowID
+          let row = tree.input.map(FileTree.inputRowID) ?? tree.selectedRowID
           guard !active, let id = row else { return }
           Task { @MainActor in proxy.scrollTo(id, anchor: .center) }
         }
-      }
-    }
-    .onChange(of: focus) { old, new in
-      if let new {
-        tree.explorerFocus = new
-      } else if case .input(let generation) = old, tree.explorerFocus == old {
-        tree.explorerFocus = nil
-        shell.inlineInputLostFocus(generation)
       }
     }
     .onDisappear { tree.explorerFocus = nil }

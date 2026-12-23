@@ -15,7 +15,7 @@ extension EditorPaneView {
 
   // MARK: - エクスプローラー
 
-  /// 左の列の host の点に出すメニュー。一覧の外と新規作成の入力の行では出さない。行の無い所は根が対象で、枠は付けない。
+  /// 左の列の host の点に出すメニュー。一覧の外と行内入力の行では出さない。行の無い所は根が対象で、枠は付けない。
   private func explorerMenu(at point: NSPoint) -> NSMenu? {
     guard tree.isExplorerShown, let index = explorerLayout.row(at: point) else { return nil }
     let rows = tree.rows
@@ -40,7 +40,7 @@ extension EditorPaneView {
   private func fileMenu(_ url: URL, path: String) -> NSMenu {
     ActionMenu.make([
       openDiffItems(path) + enterReferenceItems(FileReference(url: url)) + revealItems(url),
-      copyPathItems(url, relative: path),
+      copyPathItems(url, relative: path), moveItems(path, isDirectory: false),
     ])
   }
 
@@ -48,6 +48,7 @@ extension EditorPaneView {
     let url = tree.url(of: directory)
     return ActionMenu.make([
       folderItems(directory) + revealItems(url), copyPathItems(url, relative: directory),
+      moveItems(directory, isDirectory: true),
     ])
   }
 

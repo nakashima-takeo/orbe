@@ -36,9 +36,9 @@ extension FileTreeTests {
     XCTAssertTrue(selected.isSelected)
 
     tree.beginNew(isDirectory: false, in: tree.selectedDirectory)
-    XCTAssertEqual(tree.newEntry?.directory, "guide/spec/editor", "挿し先はいちばん深いフォルダ")
+    XCTAssertEqual(tree.input?.directory, "guide/spec/editor", "挿し先はいちばん深いフォルダ")
     XCTAssertEqual(tree.rows.firstIndex(where: \.isInput), 2, "入力行は連なりの行のすぐ下")
-    tree.cancelNew()
+    tree.cancelInput()
 
     tree.toggle("guide")
     XCTAssertEqual(names(tree), ["docs", "guide/spec/editor", "src", "a.txt"], "もう 1 回押せば畳む")

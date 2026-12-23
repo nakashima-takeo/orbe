@@ -64,6 +64,21 @@ extension EditorPaneView {
     ]
   }
 
+  /// 名前を変更・ゴミ箱に入れる（根からの相対パス `path`）。
+  func moveItems(_ path: String, isDirectory: Bool) -> [ActionMenu.Item] {
+    let url = tree.url(of: path)
+    return [
+      treeItem(.editorMenuRename) {
+        guard Self.exists(url) else { return NSSound.beep() }
+        $0.beginRename(path, isDirectory: isDirectory)
+      },
+      treeItem(.editorMenuMoveToTrash) {
+        guard Self.exists(url) else { return NSSound.beep() }
+        $0.group?.onMoveToTrash?(url)
+      },
+    ]
+  }
+
   /// 今の根に効く項目。選ぶまでに根が変わっていれば拒否する。
   func treeItem(_ title: L10nKey, _ action: @escaping (EditorPaneView) -> Void)
     -> ActionMenu.Item

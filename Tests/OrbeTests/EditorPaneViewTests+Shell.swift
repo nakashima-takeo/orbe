@@ -24,24 +24,24 @@ final class EditorPaneViewShellTests: OrbeTestCase {
 
     pane.shell.createFile()
     XCTAssertTrue(window.firstResponder === pane, "入力を出す前に面自身が焦点を取る")
-    let first = try XCTUnwrap(pane.tree.newEntry)
-    pane.tree.setNewName("draft")
+    let first = try XCTUnwrap(pane.tree.input)
+    pane.tree.setInputName("draft")
     pane.shell.createDirectory()
-    let second = try XCTUnwrap(pane.tree.newEntry)
+    let second = try XCTUnwrap(pane.tree.input)
     XCTAssertNotEqual(first.generation, second.generation)
     XCTAssertTrue(second.isDirectory)
     XCTAssertEqual(second.name, "", "新しい入力は空の名前から")
-    pane.tree.cancelNew(first.generation)
-    XCTAssertNotNil(pane.tree.newEntry, "古い入力の取り消し（blur）は今の入力に触れない")
+    pane.tree.cancelInput(first.generation)
+    XCTAssertNotNil(pane.tree.input, "古い入力の取り消し（blur）は今の入力に触れない")
 
     func endsWhenTheStateDrops(_ how: String, _ transition: () throws -> Void) throws {
-      if pane.tree.newEntry == nil { pane.shell.createFile() }
+      if pane.tree.input == nil { pane.shell.createFile() }
       let before = pane.tree
-      let generation = try XCTUnwrap(before.newEntry).generation
+      let generation = try XCTUnwrap(before.input).generation
       _ = try inputField(pane, in: window)  // 前提: 入力欄が焦点を持っている
       try transition()
       pumpMain(
-        until: { before.newEntry?.generation != generation }, timeout: 5,
+        until: { before.input?.generation != generation }, timeout: 5,
         "\(how): 入力の状態が落ちる")
       pumpMain(
         until: { window.firstResponder === document.surface.placeView }, timeout: 5,
@@ -54,7 +54,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
     pane.tree.toggle("d")
     pane.shell.createFile()
-    XCTAssertEqual(pane.tree.newEntry?.directory, "d", "前提: 挿し先は d")
+    XCTAssertEqual(pane.tree.input?.directory, "d", "前提: 挿し先は d")
     try endsWhenTheStateDrops("作成先のディレクトリを畳む") { pane.tree.toggle("d") }
     let other = dir.appendingPathComponent("other")
     try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
@@ -77,7 +77,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
 
     pane.shell.createFile()
     XCTAssertTrue(window.firstResponder === pane)
-    XCTAssertEqual(pane.tree.newEntry?.directory, "")
+    XCTAssertEqual(pane.tree.input?.directory, "")
 
     pane.shell.open(a, .preview)
     XCTAssertEqual(pane.document?.url.lastPathComponent, "a.swift", "ツリーの行で開く")
@@ -94,11 +94,11 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     pane.tree.toggle("d")
     XCTAssertEqual(pane.tree.expanded, ["d"], "ツリーのディレクトリが開く")
     pane.shell.createDirectory()
-    XCTAssertEqual(pane.tree.newEntry?.directory, "d", "新規フォルダも選択したディレクトリに挿す")
+    XCTAssertEqual(pane.tree.input?.directory, "d", "新規フォルダも選択したディレクトリに挿す")
     pane.shell.createFile()
-    XCTAssertEqual(pane.tree.newEntry?.directory, "d", "選択したディレクトリに挿す")
-    pane.tree.setNewName("x.swift")
-    XCTAssertTrue(pane.tree.commitNew())
+    XCTAssertEqual(pane.tree.input?.directory, "d", "選択したディレクトリに挿す")
+    pane.tree.setInputName("x.swift")
+    XCTAssertTrue(pane.tree.commitInput())
     XCTAssertEqual(pane.document?.url.lastPathComponent, "x.swift", "作ったファイルは pane 経由で開く")
 
     pane.shell.collapseAll()

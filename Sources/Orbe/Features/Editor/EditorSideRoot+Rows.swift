@@ -55,10 +55,7 @@ struct TreeRowView: View {
           .padding(.trailing, Self.markGap)
       }
       if let badge = row.badge {
-        Text(badge.label)
-          .font(Font.theme.editorTreeBadge)
-          .foregroundStyle(badge.color)
-          .frame(width: Theme.Layout.editorTreeBadge)
+        TreeBadgeLabel(badge: badge)
       }
     }
     .padding(.leading, Theme.Layout.editorTreeRowLeading)
@@ -273,45 +270,15 @@ struct TreeMarkButton: View {
   }
 }
 
-/// 新規作成の行内入力。現れたら焦点を取り（窓か面が持っているとき）、Enter で作る、Esc で取り消す。
-/// 名前はツリーの状態に束ねる——容器が行を捨てて作り直しても打ちかけは残り、入力の終わりは view の寿命では
-/// なく状態が落ちること。焦点はエクスプローラーが絞り込みの欄と 1 つの値で持ち、その出入りはエクスプローラーが扱う。
-struct InlineInputRow: View {
-  let row: FileTree.Row
-  let isDirectory: Bool
-  let generation: Int
-  let tree: FileTree
-  let shell: EditorShellModel
-  var focus: FocusState<FileTree.ExplorerFocus?>.Binding
-  @Environment(\.colorScheme) private var scheme
+/// 行の右端の git の状態の字。
+struct TreeBadgeLabel: View {
+  let badge: GitStatus.Badge
 
   var body: some View {
-    HStack(spacing: 0) {
-      TreeGuides(depth: row.depth, accent: false, ink: EditorInk(scheme))
-      TreeTwistie(open: isDirectory ? false : nil)
-      Color.clear.frame(width: Theme.Layout.editorFileIcon, height: Theme.Layout.editorFileIcon)
-        .padding(.trailing, Theme.Layout.editorTreeIconGap)
-      TextField("", text: Binding(get: { tree.newEntry?.name ?? "" }, set: tree.setNewName))
-        .textFieldStyle(.plain)
-        .font(Font.theme.editorTreeRow)
-        .foregroundStyle(Color.theme.editorText)
-        .tint(Color.theme.accentPrimary)
-        .lineLimit(1)
-        .focused(focus, equals: .input(generation: generation))
-        .onSubmit { tree.commitNew() }
-        .onKeyPress(.escape) {
-          tree.cancelNew(generation)
-          return .handled
-        }
-        .onAppear {
-          if shell.inlineInputMayTakeFocus() {
-            focus.wrappedValue = .input(generation: generation)
-          }
-        }
-    }
-    .padding(.leading, Theme.Layout.editorTreeRowLeading)
-    .padding(.trailing, Theme.Layout.editorTreeRowTrailing)
-    .frame(height: Theme.Layout.editorRow)
+    Text(badge.label)
+      .font(Font.theme.editorTreeBadge)
+      .foregroundStyle(badge.color)
+      .frame(width: Theme.Layout.editorTreeBadge)
   }
 }
 
@@ -354,8 +321,15 @@ struct TreeTwistie: View {
 
 extension FileTree.Row {
   var badge: GitStatus.Badge? {
-    if case .file(_, let badge, _) = kind { return badge }
-    return nil
+    switch kind {
+    case .file(_, let badge, _), .input(_, _, let badge, _): badge
+    case .directory: nil
+    }
+  }
+
+  var isInput: Bool {
+    if case .input = kind { return true }
+    return false
   }
 
   /// 開いている文書の印（開いていなければ nil）。

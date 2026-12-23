@@ -52,7 +52,7 @@ extension DesignFlowSnapshotTests {
         ("new_folder_input", { pane.shell.createDirectory() }),  // 続けて押す → 入力行は 1 つだけ
         (
           "input_cancelled",
-          { if let entry = pane.tree.newEntry { pane.tree.cancelNew(entry.generation) } }
+          { pane.tree.cancelInput() }
         ),
         (
           "empty",

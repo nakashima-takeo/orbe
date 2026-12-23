@@ -61,7 +61,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
     let field = try inputField(hosted.pane, in: hosted.window)
     field.insertText(name, replacementRange: NSRange(location: 0, length: 0))
     field.keyDown(with: .key("\r", []))
-    pumpMain(until: { hosted.tree.newEntry == nil }, "↵ で入力が終わる")
+    pumpMain(until: { hosted.tree.input == nil }, "↵ で入力が終わる")
   }
 
   private func isFile(_ path: String, _ hosted: Hosted) -> Bool {
@@ -81,21 +81,23 @@ final class EditorTreeMenuTests: OrbeTestCase {
     let hosted = try host(["docs/a.md", "new.txt"], rows: ["docs", "a.txt", "new.txt"])
     pumpMain(until: { hosted.tree.status?.entries["new.txt"] != nil }, "git の状態が届く")
     let copying = [.editorMenuCopyPath, .editorMenuCopyRelativePath].map(title)
+    let moving = [.editorMenuRename, .editorMenuMoveToTrash].map(title)
     let folder = [
       .editorNewFile, .editorNewFolder, .editorMenuOpenInNewTab, .editorMenuRevealInFinder,
     ].map(title)
     let file = [.editorMenuEnterReferenceInTerminal, .editorMenuRevealInFinder].map(title)
 
-    XCTAssertEqual(groups(try menu(hosted, row: 0)), [folder, copying], "フォルダ")
-    XCTAssertEqual(groups(try menu(hosted, row: 1)), [file, copying], "変更の無いファイル")
+    XCTAssertEqual(groups(try menu(hosted, row: 0)), [folder, copying, moving], "フォルダ")
+    XCTAssertEqual(groups(try menu(hosted, row: 1)), [file, copying, moving], "変更の無いファイル")
     XCTAssertEqual(
-      groups(try menu(hosted, row: 2)), [[title(.editorMenuOpenDiff)] + file, copying],
+      groups(try menu(hosted, row: 2)), [[title(.editorMenuOpenDiff)] + file, copying, moving],
       "変更のあるファイル")
     XCTAssertEqual(groups(try menu(hosted, row: 5)), [folder], "行の無い所")
 
     hosted.pane.underlayKind = .harness
     XCTAssertEqual(
-      groups(try menu(hosted, row: 1)), [[title(.editorMenuRevealInFinder)], copying], "直下がハーネス")
+      groups(try menu(hosted, row: 1)), [[title(.editorMenuRevealInFinder)], copying, moving],
+      "直下がハーネス")
     XCTAssertNil(hosted.tree.selection, "選択は動かない")
     hosted.tree.toggle("docs")
     XCTAssertEqual(
@@ -220,7 +222,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
     pumpMain(until: { hosted.names == ["d00", "  target.md"] }, "前提: 絞り込んでいる")
 
     try choose(.editorNewFile, in: try menu(hosted, row: 0))
-    XCTAssertEqual(hosted.tree.newEntry?.directory, "d00")
+    XCTAssertEqual(hosted.tree.input?.directory, "d00")
     _ = try inputField(hosted.pane, in: hosted.window)
     flush(hosted.window)
     XCTAssertLessThanOrEqual(
@@ -245,7 +247,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
     for key in [L10nKey.editorNewFile, .editorMenuOpenInNewTab, .editorMenuRevealInFinder] {
       try choose(key, in: menu)
     }
-    XCTAssertNil(hosted.tree.newEntry)
+    XCTAssertNil(hosted.tree.input)
     XCTAssertEqual(opened, [docs])
     XCTAssertEqual(TestIsolation.revealedInFinder.count, 1)
   }
@@ -257,7 +259,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
     let folder = try menu(hosted, row: 0)
     let changed = try menu(hosted, row: 2)
     try choose(.editorNewFile, in: folder)
-    XCTAssertEqual(hosted.tree.newEntry?.directory, "docs")
+    XCTAssertEqual(hosted.tree.input?.directory, "docs")
     let blank = try menu(hosted, row: 6)
 
     let other = try TempGitRepo()
@@ -266,7 +268,7 @@ final class EditorTreeMenuTests: OrbeTestCase {
     pumpMain(until: { hosted.names == ["docs", "a.txt"] }, "新しい根の行が揃う")
     try choose(.editorNewFile, in: folder)
     try choose(.editorMenuOpenDiff, in: changed)
-    XCTAssertNil(hosted.tree.newEntry)
+    XCTAssertNil(hosted.tree.input)
     XCTAssertNil(hosted.pane.diff)
 
     hosted.tree.toggle("docs")
