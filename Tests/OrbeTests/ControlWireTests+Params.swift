@@ -336,4 +336,25 @@ extension ControlWireTests {
       fake.createdWorkspaces.map(\.rootPath), ["/tmp/r", nil],
       "rootPath が名前どおり届き、省略は nil（アクティブタブ cwd 導出へ委ねる）")
   }
+
+  /// workspace を作る・root を変える要求の、空と空白だけの `rootPath` は `-32602` で拒否し、target へ渡さない。
+  ///
+  /// 壊れると何が起きるか: rootPath が空白だけの workspace ができる。rootPath はその WS の全タブの
+  /// cwd と worktree の基点なので、以後そこで開くタブもエージェントも意図と違う場所で走る。
+  func testBlankWorkspaceRootPathIsRefused() {
+    let fake = FakeControlTarget()
+    let wire = startWire(target: fake)
+
+    for (index, blank) in ["", "   "].enumerated() {
+      let created = wire.request(
+        id: index * 2, method: "create_workspace", params: ["name": "a", "rootPath": blank])
+      let rerooted = wire.request(
+        id: index * 2 + 1, method: "set_workspace_root",
+        params: ["workspaceId": Self.workspace, "rootPath": blank])
+      XCTAssertEqual(errorCode(created), -32602, blank.debugDescription)
+      XCTAssertEqual(errorCode(rerooted), -32602, blank.debugDescription)
+    }
+    XCTAssertTrue(fake.createdWorkspaces.isEmpty)
+    XCTAssertTrue(fake.workspaceRoots.isEmpty)
+  }
 }

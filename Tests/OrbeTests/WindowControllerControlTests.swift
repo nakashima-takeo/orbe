@@ -257,18 +257,16 @@ final class WindowControllerControlTests: OrbeTestCase {
 
   // MARK: - controlSetWorkspaceRoot（set_workspace_root）
 
-  /// set_workspace_root は rootPath を更新し `~` をホーム展開する（GUI のディレクトリ変更と同一意味論）。
+  /// set_workspace_root は rootPath を更新する。
   func testSetWorkspaceRootUpdatesRootPath() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main")])
     let id = try XCTUnwrap(workspaceUUID(row(wc, name: "main")?["id"]))
-    let result = wc.controlSetWorkspaceRoot(workspaceId: id, rootPath: "~/some-dir")
+    let result = wc.controlSetWorkspaceRoot(workspaceId: id, rootPath: "/tmp/some-dir")
     guard case .success(let value) = result else {
       return XCTFail("有効 id への rootPath 設定は success")
     }
     XCTAssertEqual((value as? [String: Any])?["ok"] as? Bool, true)
-    XCTAssertEqual(
-      row(wc, name: "main")?["rootPath"] as? String,
-      ("~/some-dir" as NSString).expandingTildeInPath, "`~` はホーム展開して格納される")
+    XCTAssertEqual(row(wc, name: "main")?["rootPath"] as? String, "/tmp/some-dir")
   }
 
   /// set_workspace_root は未知 id を -32004 で弾く（workspace not found）。
@@ -279,30 +277,6 @@ final class WindowControllerControlTests: OrbeTestCase {
       return XCTFail("未知 id への rootPath 設定は failure")
     }
     XCTAssertEqual(err.code, -32004, "workspace not found")
-  }
-
-  /// set_workspace_root は trim 後空の rootPath を -32602 で弾き、rootPath を変えない。
-  func testSetWorkspaceRootEmptyPathIsRejected() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let id = try XCTUnwrap(workspaceUUID(row(wc, name: "main")?["id"]))
-    guard case .failure(let err) = wc.controlSetWorkspaceRoot(workspaceId: id, rootPath: "   ")
-    else { return XCTFail("空 rootPath は failure") }
-    XCTAssertEqual(err.code, -32602, "workspace rootPath is empty")
-    XCTAssertEqual(row(wc, name: "main")?["rootPath"] as? String, "/tmp", "rootPath は据え置き")
-  }
-
-  /// create_workspace も、渡された rootPath が trim 後空なら -32602 で弾き workspace を作らない。
-  ///
-  /// 壊れると何が起きるか: rootPath が空白だけの workspace ができる。rootPath はその WS の全タブの
-  /// cwd と worktree の基点なので、以後そこで開くタブもエージェントも意図と違う場所で走る。
-  /// `set_workspace_root` が同じ値を -32602 で弾くのに `create_workspace` だけ通す割れ方になる。
-  func testCreateWorkspaceEmptyRootPathIsRejected() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let before = wc.workspaces.count
-    guard case .failure(let err) = wc.controlCreateWorkspace(name: "proj", rootPath: "   ")
-    else { return XCTFail("空 rootPath での作成は failure") }
-    XCTAssertEqual(err.code, -32602, "workspace rootPath is empty")
-    XCTAssertEqual(wc.workspaces.count, before, "弾いた作成で workspace が増えない")
   }
 
   /// rootPath を省略した create_workspace は、アクティブタブの cwd に関わらずホームを root にして作る。

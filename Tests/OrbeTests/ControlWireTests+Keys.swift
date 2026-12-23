@@ -95,7 +95,7 @@ extension ControlWireTests {
     switch type {
     case .int: "1"
     case .bool: 1
-    case .string, .workspaceId: 1
+    case .string, .workspaceId, .absolutePath: 1
     case .strings, .objects: "x"
     case .any: nil
     case .clearable(let type): wrongValue(for: type)
