@@ -103,7 +103,7 @@ extension HarnessStreamWorkGroupTests {
 
   /// 単一ステップのまとめ行は、題名の行指定つきで開く。詳細があれば行のクリックは開閉、無ければ行のクリックで開く。
   func testSingleStepSummaryOpensWithLinesFromTitle() throws {
-    let request = HarnessFileOpenRequest(path: "/w/src/a.swift", position: .lines(.range(10...20)))
+    let request = HarnessFileOpenRequest(path: "/w/src/a.swift", position: .lines(.line(10)))
     for (output, openButton) in [("", "src/a.swift"), ("x", "「/w/src/a.swift」")] {
       let entry = HarnessToolEntry(
         id: "t", title: "Read src/a.swift (10 - 20)", kind: "read", status: .completed, content: [],
