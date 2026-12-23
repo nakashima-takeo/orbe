@@ -38,13 +38,20 @@ struct RenderedPage {
 
   // MARK: - 読み込みの規則
 
-  /// すべての読み込みを止め、殻のスキームと `https` の画像だけを通す。
+  /// すべての読み込みを止め、殻のページとその CSS・手元の画像・`https` の画像だけを、それぞれの種別に限って通す。`https` の
+  /// 要求には Cookie を付けない。
   static let rules = """
     [{"trigger": {"url-filter": ".*"}, "action": {"type": "block"}},
-     {"trigger": {"url-filter": "^\(scheme)://rendered/"},
+     {"trigger": {"url-filter": "^\(scheme)://rendered/$", "resource-type": ["document"]},
+      "action": {"type": "ignore-previous-rules"}},
+     {"trigger": {"url-filter": "^\(scheme)://rendered/[a-z]+[.]css$",
+                  "resource-type": ["style-sheet"]},
+      "action": {"type": "ignore-previous-rules"}},
+     {"trigger": {"url-filter": "^\(scheme)://rendered/image/", "resource-type": ["image"]},
       "action": {"type": "ignore-previous-rules"}},
      {"trigger": {"url-filter": "^https://", "resource-type": ["image"]},
-      "action": {"type": "ignore-previous-rules"}}]
+      "action": {"type": "ignore-previous-rules"}},
+     {"trigger": {"url-filter": "^https://"}, "action": {"type": "block-cookies"}}]
     """
 
   /// コンパイルした読み込みの規則。WebKit がコンパイルの結果をファイルに書くので、置き場を state ディレクトリに作る。

@@ -9,7 +9,39 @@ const OrbeView = (() => {
     window.webkit.messageHandlers.orbe.postMessage({ kind, number: shown.number, ...body });
 
   // 見せている中身。
-  const shown = { number: 0, blocks: [], lines: [0] };
+  const shown = { number: 0, version: 0, blocks: [], lines: [0] };
+
+  // 代替テキストに替えた画像の、元の要素。
+  const failed = new WeakMap();
+  // 手元の画像を読み直した回数。鍵は、URL の `?` より後ろ（書かれた行き先）。
+  const revisions = new Map();
+  const LOCAL_IMAGE = /^(orbe-rendered:\/\/rendered\/image\/\d+)(?:\/\d+)?\?(.*)$/;
+
+  // `root` の中の手元の画像の URL に、読み直した回数を入れる（同じ URL のままだと、WebKit は前の画像を使う）。替えたものがあれば true。
+  function renew(root) {
+    if (root.nodeType !== Node.ELEMENT_NODE) return false;
+    let isRenewed = false;
+    for (const element of [root, ...root.querySelectorAll("img, source")]) {
+      const name = element.localName === "source" ? "srcset" : "src";
+      const old = element.getAttribute(name) ?? "";
+      const [, base, reference] = LOCAL_IMAGE.exec(old) ?? [];
+      if (!revisions.has(reference)) continue;
+      const url = `${base}/${revisions.get(reference)}?${reference}`;
+      if (url === old) continue;
+      element.setAttribute(name, url);
+      isRenewed = true;
+    }
+    return isRenewed;
+  }
+
+  // 見えている要素 `old` を `next` に替える。
+  function swap(old, next) {
+    for (const block of shown.blocks) {
+      block.nodes = block.nodes.map((node) => (node === old ? next : node));
+    }
+    old.replaceWith(next);
+    textDidChange();
+  }
 
   // 先頭と末尾で中身が同じブロックを残し、間だけを差し替える。残したブロックには、新しい行番号だけをコピーする。
   function replace(next) {
@@ -35,7 +67,10 @@ const OrbeView = (() => {
     }
     const inserted = next.slice(head, next.length - tail);
     for (const block of inserted) {
-      for (const node of block.nodes) main.insertBefore(node, following);
+      for (const node of block.nodes) {
+        renew(node);
+        main.insertBefore(node, following);
+      }
     }
     shown.blocks = [
       ...old.slice(0, head).map((block, index) => keep(block, next[index])),
@@ -104,7 +139,21 @@ const OrbeView = (() => {
       for (const node of block.nodes) node.remove();
     }
     shown.blocks = [];
+    revisions.clear();
     OrbePosition.reset();
+  }
+
+  // ファイルの変わった手元の画像 `references` だけを読み直す。代替テキストに替えていた画像は、元に戻して読む。
+  function reload({ number, references }) {
+    if (number !== shown.number) return;
+    for (const reference of references) {
+      revisions.set(reference, (revisions.get(reference) ?? 0) + 1);
+    }
+    for (const alternative of main.querySelectorAll(".alternative")) {
+      const image = failed.get(alternative);
+      if (image && renew(image)) swap(alternative, image);
+    }
+    renew(main);
   }
 
   function color({ number, colors }) {
@@ -204,17 +253,14 @@ const OrbeView = (() => {
   // 読めなかった画像を、代替テキストに替える。
   document.addEventListener(
     "error",
-    (event) => {
-      if (event.target.localName !== "img") return;
-      const image = event.target.closest("picture") ?? event.target;
-      const made = OrbeRebuild.alternative(event.target.alt);
-      for (const block of shown.blocks) {
-        block.nodes = block.nodes.map((node) => (node === image ? made : node));
-      }
-      image.replaceWith(made);
-      OrbePosition.invalidate();
+    ({ target }) => {
+      if (target.localName !== "img") return;
+      const image = target.closest("picture") ?? target;
+      const alternative = OrbeRebuild.alternative(target.alt, target.dataset.file);
+      failed.set(alternative, image);
+      swap(image, alternative);
     },
     true);
 
-  return { main, scroller, shown, send, show, clear, color, goTo };
+  return { main, scroller, shown, send, show, clear, color, reload, goTo };
 })();

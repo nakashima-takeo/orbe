@@ -31,6 +31,10 @@ final class RenderedView: NSView {
       guard let self, number == self.number else { return nil }
       return client?.document.url
     }
+    images.onChange = { [weak self] references in
+      guard let self, let client else { return }
+      call("OrbeView.reload", ["references": references], for: client)
+    }
   }
   required init?(coder: NSCoder) { fatalError("not supported") }
 
@@ -55,6 +59,7 @@ final class RenderedView: NSView {
     client?.release()
     client = document
     number += 1
+    images.follow(document.document.url)
     let web = web ?? makeWebView()
     web.alphaValue = 0
     if loading == nil { loading = Task { try await load(web) } }
@@ -64,6 +69,7 @@ final class RenderedView: NSView {
   func giveBack(from document: RenderedDocument) {
     guard client === document else { return }
     client = nil
+    images.follow(nil)
     number += 1
     web?.alphaValue = 0
     if isLoaded { run("OrbeView.clear()", [:]) }
@@ -126,7 +132,6 @@ final class RenderedView: NSView {
     let web = RenderedWebView(frame: bounds, configuration: configuration)
     web.navigationDelegate = self
     web.owner = self
-    web.underPageBackgroundColor = Theme.Color.bgBase
     web.allowsLinkPreview = false
     web.autoresizingMask = [.width, .height]
     addSubview(web)

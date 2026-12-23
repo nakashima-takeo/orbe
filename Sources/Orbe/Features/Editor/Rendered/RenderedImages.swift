@@ -2,17 +2,32 @@ import UniformTypeIdentifiers
 import WebKit
 
 /// 整形表示のスキームで、殻のページと手元の画像を渡す。画像は、symlink を解いた実体が文書の属する作業ツリーの中に在り、種類が
-/// 画像であるときだけ渡す。行き先は文書に書かれた綴りのまま受け、ディスクのパスを面へ出さない。
+/// 画像であるときだけ渡す。行き先は文書に書かれた綴りのまま受け、ディスクのパスを面へ出さない。渡した画像のファイルが変わったら
+/// 知らせる。
 @MainActor
 final class RenderedImages: NSObject, WKURLSchemeHandler {
   private let page: RenderedPage
   /// 見せた回 `number` の文書の URL（今の回でなければ nil）。
   var document: (_ number: Int) -> URL? = { _ in nil }
+  /// 見せている画像のファイルが変わった。`references` は、そのファイルを指す行き先（URL の `?` より後ろ）。
+  var onChange: (_ references: [String]) -> Void = { _ in }
+  /// 見せている文書の属する根。
+  private var files: RootFiles?
+  /// 今の回に要求された画像——ファイルのパスと、そのファイルを指す行き先（URL の `?` より後ろ）。
+  private var requested: [String: Set<String>] = [:]
   /// 応えていない要求。止められた要求に応えると WebKit が例外を投げる。
   private var pending: Set<ObjectIdentifier> = []
 
   init(page: RenderedPage) {
     self.page = page
+  }
+
+  /// 見せる文書が `document` に替わった（nil なら無くなった）。
+  func follow(_ document: URL?) {
+    requested = [:]
+    files?.removeObserver(self)
+    files = document.map { RootFiles.shared(for: RenderedReference.root(of: $0)) }
+    files?.addObserver(self)
   }
 
   func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
@@ -35,14 +50,15 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
     pending.remove(ObjectIdentifier(urlSchemeTask))
   }
 
-  /// `/image/<見せた回>?<書かれた行き先>` の画像。
+  /// `/image/<見せた回>?<書かれた行き先>` の画像。読み直しでは、見せた回の後ろに読み直した回数が付く。
   private func image(at url: URL) -> (file: URL, type: String)? {
     let path = url.pathComponents
-    guard path.count == 3, path[1] == "image", let number = Int(path[2]),
-      let raw = url.query(percentEncoded: true)?.removingPercentEncoding,
-      let document = document(number)
+    guard (3...4).contains(path.count), path[1] == "image", let number = Int(path[2]),
+      let reference = url.query(percentEncoded: true), let raw = reference.removingPercentEncoding,
+      let document = document(number), let image = Self.image(raw, in: document)
     else { return nil }
-    return Self.image(raw, in: document)
+    requested[image.file.path, default: []].insert(reference)
+    return image
   }
 
   /// 文書 `document` に書かれた行き先 `raw` の画像と種類（渡せないものは nil）。
@@ -81,4 +97,15 @@ final class RenderedImages: NSObject, WKURLSchemeHandler {
     guard pending.remove(ObjectIdentifier(task)) != nil else { return }
     task.didFailWithError(URLError(.resourceUnavailable))
   }
+}
+
+extension RenderedImages: RootFilesObserver {
+  func rootFiles(_ files: RootFiles, filesDidChange change: RootFiles.Change) {
+    let references = requested.filter { change.includes($0.key) }.flatMap(\.value)
+    if !references.isEmpty { onChange(references) }
+  }
+
+  func rootFilesStatusDidChange(_ files: RootFiles) {}
+
+  func rootFiles(_ files: RootFiles, versionDidChange version: RootFiles.Version) {}
 }

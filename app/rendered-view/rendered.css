@@ -13,7 +13,6 @@ body {
   color: var(--text);
   font: var(--body-size) / var(--body-leading) -apple-system, sans-serif;
   overflow-wrap: break-word;
-  -webkit-text-size-adjust: none;
 }
 
 main {
@@ -287,6 +286,7 @@ th {
 
 img {
   max-width: 100%;
+  object-fit: contain;
   -webkit-user-drag: none;
 }
 

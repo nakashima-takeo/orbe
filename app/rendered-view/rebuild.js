@@ -140,11 +140,22 @@ const OrbeRebuild = (() => {
     return null;
   }
 
-  // 出せない画像の代わりに置く、代替テキスト。
-  function alternative(text) {
+  // 書かれた行き先のファイル名（`data:` の行き先は空）。
+  function fileName(source) {
+    if (/^\s*data:/i.test(source)) return "";
+    const name = source.trim().split(/[?#]/)[0].split(/[\\/]/).pop();
+    try {
+      return decodeURIComponent(name);
+    } catch {
+      return name;
+    }
+  }
+
+  // 出せない画像の代わりに置く、代替テキスト（空なら、ファイル名 `file`）。
+  function alternative(text, file) {
     const span = workshop.createElement("span");
     span.className = "alternative";
-    span.textContent = text;
+    span.textContent = text.trim() === "" ? file : text;
     return span;
   }
 
@@ -231,13 +242,16 @@ const OrbeRebuild = (() => {
 
     image(node) {
       const text = node.getAttribute("alt") ?? "";
+      const source = node.getAttribute("src") ?? "";
+      const file = fileName(source);
       const url =
-        imageURL(node.getAttribute("src") ?? "", this.number) ??
+        imageURL(source, this.number) ??
         firstCandidate(node.getAttribute("srcset") ?? "", this.number);
-      if (!url) return alternative(text);
+      if (!url) return alternative(text, file);
       const made = workshop.createElement("img");
       this.attributes("img", node, made);
       made.alt = text;
+      made.dataset.file = file;
       made.src = url;
       return made;
     }
