@@ -42,7 +42,8 @@ extension EditorDiffTests {
     XCTAssertEqual(removedLines(try engine(diff.newSurface).rows), [1])
   }
 
-  /// フォルダの名前の大文字と小文字だけを変えても、中のファイルの diff は同じ文書との差分のまま、その後の書き換えに付いていく。
+  /// フォルダの名前の大文字と小文字だけを変えても、中のファイルの diff は同じ文書との差分のまま、その後の書き換えと削除に付いて
+  /// いく。
   func testRenamingOnlyTheCaseOfAFolderKeepsTheDiffsInIt() throws {
     try requireCaseInsensitiveVolume()
     try repo.write("dir/f.txt", "one\ntwo\n")
@@ -58,5 +59,7 @@ extension EditorDiffTests {
     try repo.write("Dir/f.txt", "ONE\nTWO\n")
     waitRows(diff, "書き換えが出る") { self.removedLines($0) == [0, 1] }
     XCTAssertEqual(diff.document?.url, repo.url("Dir/f.txt"))
+    try FileManager.default.removeItem(at: repo.url("Dir/f.txt"))
+    pumpMain(until: { diff.document == nil }, "消したファイルの差分になる")
   }
 }

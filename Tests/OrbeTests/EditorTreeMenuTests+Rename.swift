@@ -83,19 +83,20 @@ extension EditorTreeMenuTests {
   }
 
   /// 使えない名前（既にある・空・「/」入り）の ↵ では、ファイルに触れず、打った名前のまま入力に留まる。元の名前のままの ↵ では、
-  /// 入力を終える。
+  /// 改名せずに入力を終える——前後の空白は除いて改名するが、元の名前に在る空白は消さない。
   func testReturnStaysOnANameThatCannotBeUsed() throws {
-    let hosted = try hostRenaming(["b.txt"], rows: ["a.txt", "b.txt"])
+    let rows = [" c.txt", "a.txt", "b.txt"]
+    let hosted = try hostRenaming([" c.txt", "b.txt"], rows: rows)
     let field = try beginRename(hosted, row: 0)
     for name in ["b.txt", " ", "x/y"] {
       enter(name, in: field)
       XCTAssertEqual(hosted.tree.input?.name, name)
     }
-    enter("a.txt", in: field)
+    enter(" c.txt", in: field)
     XCTAssertNil(hosted.tree.input)
-    XCTAssertEqual(hosted.names, ["a.txt", "b.txt"])
-    XCTAssertEqual(try String(contentsOf: hosted.repo.url("a.txt"), encoding: .utf8), "one\n")
-    XCTAssertEqual(try String(contentsOf: hosted.repo.url("b.txt"), encoding: .utf8), "x\n")
+    XCTAssertEqual(hosted.names, rows)
+    XCTAssertTrue(isFile(" c.txt", hosted))
+    XCTAssertTrue(isFile("b.txt", hosted))
   }
 
   /// 入力の間に元の項目が外で消えれば、入力を終える。

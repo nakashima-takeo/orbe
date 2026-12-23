@@ -28,19 +28,18 @@ extension EditorSessionTests {
 
   /// フォルダごと入れ替わっても、中の文書は新しい中身になる。
   func testReplacingAFolderOutsideReloadsTheDocumentsInIt() throws {
-    let root = TestScratch.caseDir
-    for name in ["shown", "next"] {
-      try FileManager.default.createDirectory(
-        at: root.appendingPathComponent(name), withIntermediateDirectories: false)
-    }
-    _ = try caseFile("next/a.txt", "next")
-    let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .files)
-    let document = try session.open(try caseFile("shown/a.txt", "shown"), as: .pinned)
+    let repo = try TempGitRepo()
+    try repo.write("shown/a.txt", "shown")
+    try repo.write("next/a.txt", "next")
+    let session = EditorSession(
+      surfaces: EditorSurfaces(queriesRoot: nil), root: repo.root, defaultScreen: .files)
+    let document = try session.open(repo.url("shown/a.txt"), as: .pinned)
+    // ファイル自身の変化を先に届け、入れ替えではフォルダの変化だけが届くようにする。
+    try repo.write("shown/a.txt", "changed")
+    pumpMain(until: { bodyText(document) == "changed" }, "書き換えが届く")
 
-    try FileManager.default.moveItem(
-      at: root.appendingPathComponent("shown"), to: root.appendingPathComponent("former"))
-    try FileManager.default.moveItem(
-      at: root.appendingPathComponent("next"), to: root.appendingPathComponent("shown"))
+    try FileManager.default.moveItem(at: repo.url("shown"), to: repo.url("former"))
+    try FileManager.default.moveItem(at: repo.url("next"), to: repo.url("shown"))
     pumpMain(until: { bodyText(document) == "next" }, "新しい中身になる")
   }
 
