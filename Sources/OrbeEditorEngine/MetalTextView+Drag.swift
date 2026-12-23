@@ -38,7 +38,7 @@ extension MetalTextView: NSDraggingSource {
   /// 選択の見えている行の文字を、本文と同じ位置に描いた像と、その矩形（面の座標）。本文と同じ行の組版で組んだ行（折り
   /// 返した行は段）から、選択の中の字を描き、矩形はその行の、選択の地と同じ見た目の区間を囲む（右から左の字が混ざる行でも、
   /// 選んだ字が矩形の中に入る）。行の中に選んだ字が無ければ、選択の端に幅 1 の矩形を置く。
-  private func dragImage(_ selection: NSRange, _ text: TextRope, _ surface: MetalTextSurface)
+  func dragImage(_ selection: NSRange, _ text: TextRope, _ surface: MetalTextSurface)
     -> (NSRect, NSImage)
   {
     let config = surface.config
@@ -107,8 +107,8 @@ extension MetalTextView: NSDraggingSource {
       let carets = shaped.carets
       let segments = selected.flatMap(carets.segments)
       let edge = max(map.shown(ofColumn: lineFrom), range.start)
-      let x0 = segments.first?.lowerBound ?? carets.x(at: edge.relative(to: range.start))
-      let x1 = segments.last?.upperBound ?? x0
+      let x0 = segments.map(\.lowerBound).min() ?? carets.x(at: edge.relative(to: range.start))
+      let x1 = segments.map(\.upperBound).max() ?? x0
       return DragPiece(
         runs: shaped.runs.map { $0.selecting(selected) }, origin: origin,
         rect: NSRect(

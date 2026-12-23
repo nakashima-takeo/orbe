@@ -254,32 +254,51 @@ extension SurfaceInsertedCharactersTests {
 
   /// 選択・強調・⌘ を押したときの URL の下線は、差し込んだ字に掛からない。
   func testSelectionsAndHighlightsAndUnderlinesSkipTheInsertion() throws {
-    let url = "https://example.com/path"
-    let opened = try opened(
-      "a \(url) b\n", source: ["old"], inserting(0..<3, ofLine: 0, at: 10..<10, line: 0))
-    let surface = opened.surface
-    surface.updateFocus(true)
-    let range = NSRange(location: 2, length: url.utf16.count)
-    surface.selectedRange = range
-    surface.setHighlights([range], for: .findMatch)
-    let view = surface.placed.view
-    view.pointer.updatePointer(
-      at: view.convert(point(opened, row: 0, column: 5), to: nil), flags: .command, of: surface,
-      in: view)
-    let drawing = try drawing(opened)
-    let cell = Float(surface.config.cell)
-    let left = Float(surface.surfaceLayout.column)
-    let columns = { (shapes: [Drawn]) in
-      shapes.map { shape in
-        [shape.rect.x, shape.rect.x + shape.rect.z].map { ($0 / 2 - left) / cell }
+    for inserted in ["old", "אבג"] {
+      let url = "https://example.com/path"
+      let opened = try opened(
+        "a \(url) b\n", source: [inserted], inserting(0..<3, ofLine: 0, at: 10..<10, line: 0))
+      let surface = opened.surface
+      surface.updateFocus(true)
+      let range = NSRange(location: 2, length: url.utf16.count)
+      surface.selectedRange = range
+      surface.setHighlights([range], for: .findMatch)
+      let view = surface.placed.view
+      view.pointer.updatePointer(
+        at: view.convert(point(opened, row: 0, column: 5), to: nil), flags: .command, of: surface,
+        in: view)
+      let drawing = try drawing(opened)
+      let cell = Float(surface.config.cell)
+      let left = Float(surface.surfaceLayout.column)
+      let columns = { (shapes: [Drawn]) in
+        shapes.map { shape in
+          [shape.rect.x, shape.rect.x + shape.rect.z].map { ($0 / 2 - left) / cell }
+        }
+      }
+      for (name, shapes) in [
+        ("選択", drawing.selections), ("強調", drawing.highlights), ("下線", drawing.decorations),
+      ] {
+        let actual = columns(shapes)
+        XCTAssertEqual(actual.map { $0.map { $0.rounded() } }, [[2, 10], [13, 29]], name)
+        for edge in actual.joined() { XCTAssertEqual(edge, edge.rounded(), accuracy: 0.1, name) }
       }
     }
-    for (name, shapes) in [
-      ("選択", drawing.selections), ("強調", drawing.highlights), ("下線", drawing.decorations),
-    ] {
-      let actual = columns(shapes)
-      XCTAssertEqual(actual.map { $0.map { $0.rounded() } }, [[2, 10], [13, 29]], name)
-      for edge in actual.joined() { XCTAssertEqual(edge, edge.rounded(), accuracy: 0.1, name) }
-    }
+  }
+
+  /// 運ぶ選択の像の枠は、選択の地の全部を囲む——右から左の字の途中の差し込みで、選択が見た目の順でない区間に分かれても。
+  func testTheDragImageSurroundsTheWholeSelection() throws {
+    let opened = try opened(
+      "שלום עולם\n", source: ["אב"], inserting(0..<2, ofLine: 0, at: 4..<4, line: 0))
+    let surface = opened.surface
+    surface.updateFocus(true)
+    let range = NSRange(location: 0, length: 9)
+    surface.selectedRange = range
+    let selections = try drawing(opened).selections.map(\.rect)
+    XCTAssertEqual(selections.count, 2, "前提: 選択の地が分かれる")
+    let frame = surface.placed.view.dragImage(range, opened.document.text, surface).0
+    XCTAssertEqual(
+      Float(frame.minX), try XCTUnwrap(selections.map(\.x).min()) / 2, accuracy: 0.5)
+    XCTAssertEqual(
+      Float(frame.maxX), try XCTUnwrap(selections.map { $0.x + $0.z }.max()) / 2, accuracy: 0.5)
   }
 }

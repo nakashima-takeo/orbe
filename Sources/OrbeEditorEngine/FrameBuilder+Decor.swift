@@ -97,9 +97,10 @@ extension FrameBuilder {
       for link in item.laid.decor.links {
         let shown = link.absolute(from: item.range.start)
         let columns = item.map.column(at: shown.lowerBound)..<item.map.column(at: shown.upperBound)
-        for part in item.map.shown(ofColumns: columns, in: item.range) {
-          let left = originX + Double(carets.x(at: part.lowerBound)) * g.scale
-          let right = originX + Double(carets.x(at: part.upperBound)) * g.scale
+        let parts = item.map.shown(ofColumns: columns, in: item.range)
+        for extent in parts.flatMap(carets.segments) {
+          let left = originX + Double(extent.lowerBound) * g.scale
+          let right = originX + Double(extent.upperBound) * g.scale
           if pointer.x >= left, pointer.x < right { return columns }
         }
       }
@@ -124,14 +125,14 @@ extension FrameBuilder {
     let role = c.roles.roles(in: NSRange(location: location, length: 1)).first?.role
     for part in row.map.shown(ofColumns: link, in: row.range)
     where part.upperBound > window.lowerBound && part.lowerBound <= window.upperBound {
-      let left = originX + Double(carets.x(at: part.lowerBound)) * s
-      let right = originX + Double(carets.x(at: part.upperBound)) * s
-      decorShapes.append(
-        ShapeInstance(
-          rect: SIMD4(
-            Float(left.rounded()), Float(top), Float(right.rounded() - left.rounded()),
-            Float(thickness)),
-          color: c.palette.ink(role).color.packed, radius: 0, kind: 0))
+      for extent in carets.segments(in: part) {
+        let left = (originX + Double(extent.lowerBound) * s).rounded()
+        let right = (originX + Double(extent.upperBound) * s).rounded()
+        decorShapes.append(
+          ShapeInstance(
+            rect: SIMD4(Float(left), Float(top), Float(right - left), Float(thickness)),
+            color: c.palette.ink(role).color.packed, radius: 0, kind: 0))
+      }
     }
   }
 }
