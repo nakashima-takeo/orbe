@@ -154,20 +154,20 @@ final class WorkspaceActivationTests: OrbeTestCase {
     background.lastUsedAt = Date(timeIntervalSinceReferenceDate: 456)
     let store = SessionStore(workspaces: [active, background], activeWorkspace: 0)
 
-    guard case .backgroundChanged = store.removeTab(liveA, origin: .controlAPI) else {
+    guard case .activeSelectionUnchanged = store.removeTab(liveA, origin: .controlAPI) else {
       return XCTFail("background close")
     }
     XCTAssertTrue(background.activated, "live が 1 枚残る")
     XCTAssertEqual(background.dormantAgentCount(), 1)
 
-    guard case .backgroundChanged = store.removeTab(liveB, origin: .controlAPI) else {
+    guard case .activeSelectionUnchanged = store.removeTab(liveB, origin: .controlAPI) else {
       return XCTFail("background close")
     }
     XCTAssertFalse(background.activated, "最後の live が消えれば dormant だけに戻る")
     XCTAssertEqual(background.dormantAgentCount(), 1)
     XCTAssertEqual(background.lastUsedAt, Date(timeIntervalSinceReferenceDate: 456))
 
-    guard case .backgroundChanged = store.removeTab(dormant, origin: .controlAPI) else {
+    guard case .activeSelectionUnchanged = store.removeTab(dormant, origin: .controlAPI) else {
       return XCTFail("background close")
     }
     XCTAssertFalse(background.activated)

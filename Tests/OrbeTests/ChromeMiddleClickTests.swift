@@ -21,15 +21,20 @@ final class ChromeMiddleClickTests: OrbeTestCase {
 
   // MARK: - ドメイン: onCloseTab → closeTab
 
-  /// 改名中に別タブを中クリックすると、集合が変わる前に編集を畳む。
+  /// 改名中に別のタブを中クリックしても、改名中のタブの位置が変わらなければ編集は続く。手前のタブなら位置が詰まるので編集を畳む。
   /// `editingIndex` は位置 index なので、残すと詰まった別タブを指してしまう。
-  func testMiddleClickDuringRenameEndsEditing() {
+  func testMiddleClickDuringRenameEndsEditingOnlyWhenTheRenamedTabShifts() {
     let wc = WindowController()
     wc.newTab()
+    wc.newTab()
+    wc.select(1)
     wc.beginTabRename()  // アクティブ（index 1）を改名中に
     XCTAssertEqual(wc.statusModel.editingIndex, 1, "前提: 改名中")
 
-    wc.statusModel.onCloseTab(0)  // 別タブを中クリック
+    wc.statusModel.onCloseTab(2)  // 後ろのタブを中クリック
+    XCTAssertEqual(wc.statusModel.editingIndex, 1, "位置が変わらなければ編集は続く")
+
+    wc.statusModel.onCloseTab(0)  // 手前のタブを中クリック
 
     XCTAssertNil(wc.statusModel.editingIndex, "編集は畳まれる")
     XCTAssertEqual(wc.current.tabs.count, 1, "中クリックしたタブは閉じる")
