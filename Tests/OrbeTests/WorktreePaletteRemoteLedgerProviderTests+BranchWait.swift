@@ -5,7 +5,8 @@ import XCTest
 
 /// Issue・PR の用意の仕方を決めるまでの待ちが、fetch・gh の確認・正式名の着地で解けること。ブランチが手元に無い間は
 /// 提示時の fetch の着地まで、PR の head と同名のローカルブランチは同一性（push 先の remote の正式名＋名前）が
-/// 分かるまで決めない。着地の前後それぞれの決め方は `WorktreeBranchPlanTests` が値で確かめる。
+/// 分かるまで決めない。push 先でない remote にだけある Issue のブランチの、fetch の着地の前後の決め方は
+/// `WorktreeBranchPlanTests` が値で確かめる。
 ///
 /// 壊れると何が起きるか: 同僚の新しい PR から作業を始めると、fetch が着地する前に「見つからない」で決まる。gh の無い
 /// 環境で、PR の head と同名の自分のブランチを確かめないまま開く。origin の URL が改名前の名前だと、本体のリポジトリの

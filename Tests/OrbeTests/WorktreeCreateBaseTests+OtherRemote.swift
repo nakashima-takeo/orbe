@@ -107,12 +107,12 @@ extension WorktreeCreateBaseTests {
     XCTAssertTrue(run(["fetch", "-q", "upstream"], cwd: local).isSuccess)
     let fetched = oid(["rev-parse", "refs/remotes/upstream/feat"], cwd: local)
     _ = advance("feat")
-    XCTAssertTrue(run(["branch", "upstream/feat", "main"], cwd: local).isSuccess)
+    XCTAssertTrue(run(["branch", "upstream/feat", "stale"], cwd: local).isSuccess)
     let provider = try start()
 
     let created = try resolve(provider, .newBranch(name: "issue/60", base: .ref("upstream/feat")))
 
-    XCTAssertEqual(head(of: created), oid(["rev-parse", "main"], cwd: local), "ローカルブランチから作る")
+    XCTAssertEqual(head(of: created), oid(["rev-parse", "stale"], cwd: local), "ローカルブランチから作る")
     XCTAssertTrue(exists("refs/heads/issue/60"), "指定した名前のブランチを作る")
     XCTAssertEqual(
       oid(["rev-parse", "refs/remotes/upstream/feat"], cwd: local), fetched,

@@ -15,11 +15,11 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
   /// `remotes` は remote 名 → GitHub の正式名。
   private func planner(
     remotes: [String: String] = [:], local: [String] = [], remote: [String] = [],
-    fetchLanded: Bool = true
+    worktrees: [GitWorktree] = [], fetchLanded: Bool = true
   ) -> WorktreeBranchPlanner {
     let names = remotes.values.map(GitHubRepoName.init(nameWithOwner:))
     return WorktreeBranchPlanner(
-      worktrees: [],
+      worktrees: worktrees,
       localBranches: local.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
       remoteBranches: remote.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
       remoteFetchLanded: fetchLanded,
@@ -62,8 +62,10 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
 
     let main = GitHubBranchRef(repo: GitHubRepoName(nameWithOwner: "alice/r"), branch: "main")
     XCTAssertEqual(
-      planner(remotes: ["origin": "me/r", "alice": "alice/r"], local: ["main"])
-        .plan(for: .pullRequest(number: 9, head: main)),
+      planner(
+        remotes: ["origin": "me/r", "alice": "alice/r"], local: ["main"],
+        worktrees: [GitWorktree(path: "/src/r", branch: "main", head: "0", isMain: true)]
+      ).plan(for: .pullRequest(number: 9, head: main)),
       .unavailable(.localBranchUnverified("main")), "fork の main は、自分の main とは別のブランチ")
     XCTAssertEqual(
       planner().plan(for: .pullRequest(number: 9, head: nil)), .unavailable(.headRepositoryGone))

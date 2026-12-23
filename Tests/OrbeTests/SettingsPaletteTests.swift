@@ -208,7 +208,6 @@ final class SettingsPaletteTests: OrbeTestCase {
 
 /// パレットテストが `captureApply` の結果を旧来の field 名で読むための typed アクセサ（テスト専用の糖衣）。
 extension SettingsLayer {
-  var fontSize: Int? { self[SettingKeys.fontSize] }
   var backgroundOpacity: Int? { self[SettingKeys.backgroundOpacity] }
   var backgroundBlur: Bool? { self[SettingKeys.backgroundBlur] }
   var cursorStyleBlink: Bool? { self[SettingKeys.cursorStyleBlink] }

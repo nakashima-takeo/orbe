@@ -18,7 +18,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
   }
 
   /// git が別のブランチ名へ展開する入力（`@{-1}` など）には作成行を出さない。展開結果の名前で作られ、
-  /// 行に出した名前と別のブランチ・worktree ができるため。普通の名前には出る。
+  /// 行に出した名前と別のブランチ・worktree ができるため。git が拒否する名前にも出さず、普通の名前には出る。
   func testInputGitExpandsToAnotherBranchHasNoCreateRow() throws {
     let repo = try makeRepository()
     XCTAssertTrue(run(["checkout", "-q", "-b", "feat"], cwd: repo).isSuccess)
@@ -35,7 +35,7 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
     provider.load()
     XCTAssertTrue(waitUntil(20) { model.newBranchRules != nil })
 
-    for (name, creatable) in [("@{-1}", false), ("topic/new", true)] {
+    for (name, creatable) in [("@{-1}", false), ("bad..name", false), ("topic/new", true)] {
       model.query = name
       model.onQueryChanged()
       XCTAssertTrue(waitUntil(20) { model.branchNameAnswer?.name == name }, "\(name) に答えが届く")

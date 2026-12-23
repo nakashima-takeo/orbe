@@ -109,7 +109,7 @@ extension WorktreePaletteTests {
     XCTAssertTrue(handed.first?.token.isCancelled == true, "esc の中断が実行側に届く")
   }
 
-  /// esc も画面ごとに意味が変わる: 削除中は中断、選択画面と一部失敗画面はパレットを閉じる。
+  /// esc は画面ごとに意味が変わる: 削除中は中断、選択画面と一部失敗画面はパレットを閉じる。
   func testEscapeFoldsPerPhase() {
     let p = makeModel()
     p.classification = cleanRows()
