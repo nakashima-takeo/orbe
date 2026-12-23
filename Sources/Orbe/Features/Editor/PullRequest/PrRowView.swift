@@ -121,8 +121,8 @@ final class PrRowView: ListRowView {
 
   // MARK: - 描画
 
-  override func drawSelection(_ color: CGColor, in context: CGContext) {
-    fill(groundRect, radius: Theme.Layout.editorTreeRowRadius, color, in: context)
+  override var ground: (rect: NSRect, radius: CGFloat) {
+    (groundRect, Theme.Layout.editorTreeRowRadius)
   }
 
   override func drawContent(_ colors: RowColors, in context: CGContext) {

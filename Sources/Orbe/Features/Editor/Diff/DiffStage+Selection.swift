@@ -1,7 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// `DiffStage` の座標写像・表示順選択可能行リスト・行選択イベント更新の純関数群。
+/// `DiffStage` の座標写像・区分のかたまりの列・表示順選択可能行リスト・行選択イベント更新の純関数群。
 extension DiffStage {
   /// 表示行（`NumberSelectRow`）と `group` を、対象区分と版行番号へ写像する。
   static func mapRow(_ row: NumberSelectRow, group: Int, in layout: Layout)
@@ -21,29 +21,59 @@ extension DiffStage {
     }
   }
 
+  /// 変更のかたまり 1 つの、操作できる行の範囲（ガターのボタンの対象と同じ）。
+  struct Block: Equatable {
+    let old: Range<Int>
+    let new: Range<Int>
+
+    func contains(_ row: DiffLineSelection.SelectableRow) -> Bool {
+      switch row.side {
+      case .old: old.contains(row.line)
+      case .new: new.contains(row.line)
+      }
+    }
+  }
+
+  /// 区分 `bucket` のかたまりを上から並べた列を返す。
+  static func blocks(for bucket: DiffStageBucket, in layout: Layout) -> [Block] {
+    let hunks: [LineHunk]
+    let valid: ValidLines
+    switch (layout.mode, layout.plan) {
+    case (.twoWay(let planBucket, let planValid), .twoWay(let planHunks, _)):
+      guard bucket == planBucket else { return [] }
+      hunks = planHunks
+      valid = planValid
+    case (.layered(let stagedValid, let unstagedValid), .layered(let segments, _)):
+      hunks = Self.hunks(for: bucket, in: segments)
+      valid = bucket == .staged ? stagedValid : unstagedValid
+    default:
+      return []
+    }
+    return hunks.map { Block(old: valid.validOld($0.oldLines), new: valid.validNew($0.newLines)) }
+  }
+
+  /// 3 層の区間の列から、区分 `bucket` の行差分（`staged`: HEAD → index、`unstaged`: index → 作業ツリー）を取り出す。
+  static func hunks(for bucket: DiffStageBucket, in segments: [DiffLayers.Segment]) -> [LineHunk] {
+    segments.flatMap { segment -> [LineHunk] in
+      switch (bucket, segment.kind) {
+      case (.staged, .staged): [LineHunk(old: segment.head, new: segment.index)]
+      case (.unstaged, .unstaged): [LineHunk(old: segment.index, new: segment.worktree)]
+      case (.staged, .overlap(let staged, _)): staged
+      case (.unstaged, .overlap(_, let unstaged)): unstaged
+      default: []
+      }
+    }
+  }
+
   /// 同一区分の選択可能な全変更行を表示順に並べた列を返す。
   /// 並列の範囲選択・ドラッグ選択では押した面だけを対象にするため `sideFilter` で片側へ絞る。
   static func selectableRows(
     for bucket: DiffStageBucket, in layout: Layout, sideFilter: DiffLineSide? = nil
   ) -> [DiffLineSelection.SelectableRow] {
-    switch (layout.mode, layout.plan) {
-    case (.twoWay(let planBucket, let valid), .twoWay(let hunks, _)):
-      guard bucket == planBucket else { return [] }
-      var rows: [DiffLineSelection.SelectableRow] = []
-      for hunk in hunks {
-        appendRows(
-          old: hunk.oldLines, new: hunk.newLines, valid: valid,
-          order: RowOrder(isSide: layout.isSide, sideFilter: sideFilter), to: &rows)
-      }
-      return rows
-    case (.layered(let stagedValid, let unstagedValid), .layered(let segments, _)):
-      let valid = bucket == .staged ? stagedValid : unstagedValid
-      return layeredSelectableRows(
-        for: bucket, segments: segments, valid: valid,
-        order: RowOrder(isSide: layout.isSide, sideFilter: sideFilter))
-    default:
-      return []
-    }
+    let order = RowOrder(isSide: layout.isSide, sideFilter: sideFilter)
+    var rows: [DiffLineSelection.SelectableRow] = []
+    for block in blocks(for: bucket, in: layout) { appendRows(of: block, order: order, to: &rows) }
+    return rows
   }
 
   /// 行番号選択イベントを現在の選択状態へ適用した次の選択状態を返す。
@@ -275,54 +305,25 @@ extension DiffStage {
 
   // MARK: - 表示順選択可能行リスト
 
-  private static func layeredSelectableRows(
-    for bucket: DiffStageBucket, segments: [DiffLayers.Segment], valid: ValidLines,
-    order: RowOrder
-  ) -> [DiffLineSelection.SelectableRow] {
-    var rows: [DiffLineSelection.SelectableRow] = []
-    for seg in segments {
-      switch (bucket, seg.kind) {
-      case (.staged, .staged):
-        appendRows(old: seg.head, new: seg.index, valid: valid, order: order, to: &rows)
-      case (.unstaged, .unstaged):
-        appendRows(old: seg.index, new: seg.worktree, valid: valid, order: order, to: &rows)
-      case (.staged, .overlap(let sHunks, _)):
-        for hunk in sHunks {
-          appendRows(old: hunk.oldLines, new: hunk.newLines, valid: valid, order: order, to: &rows)
-        }
-      case (.unstaged, .overlap(_, let uHunks)):
-        for hunk in uHunks {
-          appendRows(old: hunk.oldLines, new: hunk.newLines, valid: valid, order: order, to: &rows)
-        }
-      default:
-        break
-      }
-    }
-    return rows
-  }
-
   private static func appendRows(
-    old: Range<Int>, new: Range<Int>, valid: ValidLines, order: RowOrder,
-    to rows: inout [DiffLineSelection.SelectableRow]
+    of block: Block, order: RowOrder, to rows: inout [DiffLineSelection.SelectableRow]
   ) {
-    let validOld = valid.validOld(old)
-    let validNew = valid.validNew(new)
     if order.isSide {
-      let count = max(validOld.count, validNew.count)
+      let count = max(block.old.count, block.new.count)
       for k in 0..<count {
-        if order.sideFilter != .new, k < validOld.count {
-          rows.append(.init(side: .old, line: validOld.lowerBound + k))
+        if order.sideFilter != .new, k < block.old.count {
+          rows.append(.init(side: .old, line: block.old.lowerBound + k))
         }
-        if order.sideFilter != .old, k < validNew.count {
-          rows.append(.init(side: .new, line: validNew.lowerBound + k))
+        if order.sideFilter != .old, k < block.new.count {
+          rows.append(.init(side: .new, line: block.new.lowerBound + k))
         }
       }
     } else {
       if order.sideFilter != .new {
-        for line in validOld { rows.append(.init(side: .old, line: line)) }
+        for line in block.old { rows.append(.init(side: .old, line: line)) }
       }
       if order.sideFilter != .old {
-        for line in validNew { rows.append(.init(side: .new, line: line)) }
+        for line in block.new { rows.append(.init(side: .new, line: line)) }
       }
     }
   }

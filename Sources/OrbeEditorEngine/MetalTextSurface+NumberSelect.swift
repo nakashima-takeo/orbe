@@ -39,6 +39,20 @@ extension MetalTextSurface {
     return rows.numberSelectSpot(atY: y, lineCount: text.lineCount)
   }
 
+  /// 点（面の座標）の高さにある行と、その行番号選択の組（→ `RowLayout.pressedRow`）。
+  func pressedRow(at point: CGPoint) -> (row: NumberSelectRow, group: Int?)? {
+    guard let text = currentContent?.text, point.y >= topInset else { return nil }
+    return rows.pressedRow(
+      atY: Double(point.y - topInset) + scrollPosition.y, lineCount: text.lineCount)
+  }
+
+  /// 点（面の座標）の高さにある行が、行番号で選んだ行か。
+  func isNumberRowSelected(at point: CGPoint) -> Bool {
+    guard let pressed = pressedRow(at: point), let group = pressed.group else { return false }
+    return numberSelectTarget?.surface(self, isNumberRowSelected: pressed.row, group: group)
+      ?? false
+  }
+
   /// ポインタ（面の座標。面の外なら nil）の下へ番号列ホバーを移す。ドラッグ中はポインタの下までプレビュー範囲を伸ばす。
   func hoverNumberSelect(at point: CGPoint?) {
     if numberSelectHeld {

@@ -1,7 +1,7 @@
 ---
 title: ビルド手順
 description: Orbe.app の生成・起動まで。前提ツール・ghostty の pin と改造・チャネル・lint / format
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # ビルド手順
@@ -13,7 +13,7 @@ libghostty は、ghostty の fork [`nakashima-takeo/ghostty`](https://github.com
 | ツール | 要否 | 入手 |
 |---|---|---|
 | **フル Xcode（26 系以上）** | **必須** | App Store か Apple Developer から。Swift ツールチェーンと Icon Composer 形式のアイコンを扱う `actool` を使う。CLT だけでは不可。 |
-| [mise](https://mise.jdx.dev/) | lint に必須 | `brew install mise`。[`mise.toml`](../../mise.toml) が固定する SwiftLint の版を導入・解決する台帳。導入は `mise install`。 |
+| [mise](https://mise.jdx.dev/) | lint に必須 | `brew install mise`。[`mise.toml`](../../mise.toml) が固定する SwiftLint の版と、CI の Linux で使う Swift の版を管理するツール。導入は `mise install`（macOS では SwiftLint だけが入る）。 |
 
 Xcode を導入して初回セットアップを済ませたら、使用中の開発ツールを確認する。
 
@@ -112,4 +112,5 @@ GHOSTTY_RESOURCES_DIR="$PWD/.build/artifacts/$(basename "$PWD" | tr '[:upper:]' 
 - lint: `mise exec -- swiftlint lint --strict --quiet`（SwiftLint。バージョンは mise.toml で pin。導入は `mise install`）
 - format チェック: `swift format lint --strict --recursive Sources Tests Package.swift`／整形: `swift format --in-place --recursive Sources Tests Package.swift`（toolchain 内蔵）
 - コミット時の自動チェック: `brew install lefthook && lefthook install`（clone 後 1 回）
-- CI（GitHub Actions）が push / PR で lint・format・build・test を実行する
+- CI（GitHub Actions）が push / PR で lint・format・build・test を実行する。lint・format は Linux（`ubuntu-24.04`）、build・test は macOS（`macos-26`）で動く
+- CI の `swift format` の版は、`mise.toml` の `swift` で決まる。build・test が使う Xcode に付属する Swift の版に揃え、その Xcode を上げるときに合わせて上げる。手元の Xcode に付属する版と CI の版で結果が違うときは、CI の結果に合わせる

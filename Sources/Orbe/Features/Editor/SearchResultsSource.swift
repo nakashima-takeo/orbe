@@ -57,4 +57,9 @@ final class SearchResultsSource: RowListSource {
   }
 
   func select(_ row: Int, in search: ProjectSearch) { search.select(search.row(at: row).id) }
+
+  func menu(for row: Int, in search: ProjectSearch) -> RowListMenu<ProjectSearch>? {
+    let target = search.row(at: row)
+    return search.menu(target).map { RowListMenu(menu: $0) { $0.rowIndex(of: target) } }
+  }
 }

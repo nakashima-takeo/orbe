@@ -93,6 +93,19 @@ enum TestIsolation {
   /// stateDir 自体をこの長さで抑える（超える環境では無言で制御 API が無効化するので落とす）。
   static let maxRootPathBytes = 90
 
+  /// このテストの間に Finder で見せるよう頼まれた項目。
+  private(set) nonisolated(unsafe) static var revealedInFinder: [URL] = []
+
+  /// `XDG_CONFIG_HOME` の向き先。
+  static var xdgConfigHome: URL {
+    stateDir.appendingPathComponent("xdg-config", isDirectory: true)
+  }
+
+  /// `GH_CONFIG_DIR` の向き先。
+  private static var ghConfigDir: URL {
+    stateDir.appendingPathComponent("gh-config", isDirectory: true)
+  }
+
   private nonisolated(unsafe) static var installed = false
 
   static func installOnce() {
@@ -110,26 +123,30 @@ enum TestIsolation {
     //    張り直すので、この根の直下に出るのは `c<連番>` の caseDir 群と、パス長のために直下へ
     //    置かざるを得ない AF_UNIX socket（`control.sock` / `OrbeReportWireTests` の `r.sock`）と
     //    補完の学習ストアと、テストをまたぐ fixture（`GitFixtureTemplate` のテンプレート）と、整形表示の読み込みの規則を
-    //    コンパイルした結果（`rendered-rules`）と、端末のシェル（`shell`）と zsh の設定の置き場（`zdotdir`）だけ。
+    //    コンパイルした結果（`rendered-rules`）と、端末のシェル（`shell`）と、zsh・XDG・gh の設定の置き場（`zdotdir`・
+    //    `xdg-config`・`gh-config`）だけ。
     //    子プロセス（`ControlProcess.childEnv`）へ渡すのもこの根で、in-process 側の caseDir とは違う。
-    setenv(OrbePaths.stateDirEnvVar, dir.path, 1)
+    TestEnvironment.setBaseline([OrbePaths.stateDirEnvVar: dir.path])
     // git は開発者の global / system 設定（署名・hook・除外・fsmonitor 等）を読まない。`GitRunner` は
     // プロセスの環境を土台にするので、`git init` を含む全 fixture の全呼び出しに効く。
-    setenv("GIT_CONFIG_GLOBAL", "/dev/null", 1)
-    setenv("GIT_CONFIG_SYSTEM", "/dev/null", 1)
+    TestEnvironment.setBaseline([
+      "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
+    ])
     // 開発者が launchd に配った GUI の askpass は、`GitRunner` がそのまま使う（対話の封じの例外）。テストの git に
     // ダイアログを出させず、封じの結果を手元の環境に依らせない。
-    unsetenv("SSH_ASKPASS")
+    TestEnvironment.setBaseline(["SSH_ASKPASS": nil])
     // 開発者の `GIT_EDITOR`（`true` 等のすぐ返るもの）を残すと、エディタの封じが外れてもテストの git が待たずに返り、
     // 封じのテストが手元で落ちない。
-    unsetenv("GIT_EDITOR")
+    TestEnvironment.setBaseline(["GIT_EDITOR": nil])
     // gh の資格情報を渡す環境変数。残すと、PATH に本物の gh が入ったテストが開発者のトークンで GitHub へ届く。
-    // 設定ディレクトリ（`GH_CONFIG_DIR`）は `beginCase` が空のディレクトリへ向ける。
-    for key in [
-      "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST",
-    ] {
-      unsetenv(key)
-    }
+    TestEnvironment.setBaseline([
+      "GH_TOKEN": nil, "GITHUB_TOKEN": nil, "GH_ENTERPRISE_TOKEN": nil,
+      "GITHUB_ENTERPRISE_TOKEN": nil, "GH_HOST": nil,
+    ])
+    // gh の設定ディレクトリ。gh が書く設定（hosts.yml など）を開発者のものと分ける。資格情報はこれでは消えない——gh は
+    // キーチェーンのトークンを設定ディレクトリに関係なく読むので、本物の gh を解決させない壁は PATH の絞り込みだけ。
+    // 中身は `beginCase` がテストごとに空にする。
+    TestEnvironment.setBaseline(["GH_CONFIG_DIR": ghConfigDir.path])
     // ghostty のリソース根（theme の探索先）。libghostty は `ghostty_init` で 1 度だけ読むので、どの
     // テスト本体よりも前に張る。張らないと Orbe / Ghostty の端末から起動した `swift test` は親の
     // インストール済み .app を読み、CI と違う結果になる。`app/` は .app の `Resources/ghostty` と同じ
@@ -137,7 +154,12 @@ enum TestIsolation {
     let appResources = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("app", isDirectory: true)
-    setenv("GHOSTTY_RESOURCES_DIR", appResources.path, 1)
+    TestEnvironment.setBaseline(["GHOSTTY_RESOURCES_DIR": appResources.path])
+    // XDG の設定の置き場。ghostty の設定とテーマ、git の既定の除外（`git/ignore`）を、開発者の実ファイルから読ませない。
+    // libghostty は `ghostty_init` の時点の環境変数の配列を読み続けるので、どのテスト本体よりも前に張る。ghostty の設定の場所
+    // には罠を置き、読まれていないことを `ConfigLoadTests` が確かめる。
+    TestEnvironment.setBaseline(["XDG_CONFIG_HOME": xdgConfigHome.path])
+    plantGhosttyTrap(in: xdgConfigHome.appendingPathComponent("ghostty", isDirectory: true))
     installShell(in: dir)
 
     // 3. 補完の学習ストア。`CompletionLearning.shared` は初回タッチ時の `fileURL` で in-memory
@@ -187,24 +209,42 @@ enum TestIsolation {
     } catch {
       fatalError("端末のシェルを用意できない: \(error)")
     }
-    setenv("SHELL", script.path, 1)
-    setenv("ZDOTDIR", zdotdir.path, 1)
-    unsetenv("BASH_ENV")
-    unsetenv("ENV")
+    TestEnvironment.setBaseline([
+      "SHELL": script.path, "ZDOTDIR": zdotdir.path, "BASH_ENV": nil, "ENV": nil,
+    ])
+  }
+
+  /// 罠のファイルに書くキー。ghostty が知らないキーなので、罠が読まれると libghostty の診断に
+  /// `<パス>:<行>:<キー>: unknown field` が残り、後から別の設定を読んでも消えない。
+  static let ghosttyTrapKey = "orbe-test-discovery-trap"
+
+  /// ghostty の既定の探索が見るディレクトリに、罠のファイルを置く。ファイルは、探索が見る 2 つの名前の両方で置く（`config` は
+  /// 1.3.0 より前の名前）。
+  static func plantGhosttyTrap(in dir: URL) {
+    do {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      for name in ["config.ghostty", "config"] {
+        try "\(ghosttyTrapKey) = 1\n"
+          .write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+      }
+    } catch {
+      fatalError("ghostty の設定の罠を置けない: \(error)")
+    }
   }
 
   /// テスト 1 件の作業ディレクトリ（`TestScratch.caseDir`）の下へ、隔離の seam を向け直す。
   ///
   /// 値の素性（永続ファイル・Home のフォルダ・同梱リソース根・プラグイン実体化先・ghostty user 層・通知音の再生層・
-  /// 端末のクリップボード・ゴミ箱）に関わらず **毎テスト無条件に張り直す**。テストが自分で書き換えても
+  /// 端末のクリップボード・ゴミ箱・Finder での表示）に関わらず **毎テスト無条件に張り直す**。テストが自分で書き換えても
   /// 次のテストへ漏れず、戻し忘れが起きえない——申告制を残さないため。`CompletionLearning` だけは `shared` が in-memory へ
   /// 焼き付ける都合で per-test にできず、`installOnce` の固定のままにする。
   ///
   /// **書き込まれうる先は caseDir の下へ置く。** 根の直下に置くとテスト終了の削除に乗らず、
   /// テストが書いた中身が以降の全テストへ残る（向き先だけ張り直しても中身は消えない）。
-  /// 例外は AF_UNIX の listener——`sun_path` の 104 バイト上限に対し caseDir は `c<連番>` ぶん深く、
-  /// 連番が伸びると bind が黙って落ちる。`TestScratch.root` 直下へ置き、自分で `unlink` して後始末する
-  /// （`OrbeReportWireTests` がその形）。
+  /// 例外は 2 つ。AF_UNIX の listener は、`sun_path` の 104 バイト上限に対し caseDir が `c<連番>` ぶん深く、
+  /// 連番が伸びると bind が黙って失敗するので、`TestScratch.root` 直下へ置き、自分で `unlink` して後始末する
+  /// （`OrbeReportWireTests` がその形）。gh の設定ディレクトリは、向き先を決める環境変数をテストごとに変えないので、
+  /// `TestScratch.root` 直下に置き、中身をここで空にする。
   static func beginCase() {
     let dir = TestScratch.caseDir
 
@@ -238,8 +278,8 @@ enum TestIsolation {
     // 書いたファイルが次のテストへ残る。他の永続と同じく caseDir の下へ張り直す。
     CustomSoundStore.directoryURLOverride = dir.appendingPathComponent("sounds", isDirectory: true)
 
-    // 未追跡の破棄の行き先。既定は利用者の実ゴミ箱で、落ちたテストは移したファイルを戻せない。
-    GitRepo.trashDirectoryOverride = dir.appendingPathComponent("trash", isDirectory: true)
+    // ゴミ箱の行き先（未追跡の破棄と、ツリーの「ゴミ箱に入れる」）。既定は利用者の実ゴミ箱で、落ちたテストは移したファイルを戻せない。
+    Trash.directoryOverride = dir.appendingPathComponent("trash", isDirectory: true)
 
     // Home のフォルダ。既定は `ORBE_STATE_DIR` 直下＝テスト間で共有される根なので、
     // 一度作ると以降のテストで「あれば触らない」が効いてしまう。caseDir の下へ張り直す。
@@ -254,12 +294,8 @@ enum TestIsolation {
     // 書き込みが届く。システムのディレクトリだけにして、テストが PATH に置いたものだけが解決されるようにする（置かなければ
     // 「無い」になる）。
     ShellPATH.knownPathsOverride = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
-    // gh の設定ディレクトリ。gh が書く設定（hosts.yml など）を開発者のものと分ける。資格情報はこれでは消えない——gh は
-    // キーチェーンのトークンを設定ディレクトリに関係なく読むので、本物の gh を解決させない壁は PATH の絞り込みだけ。gh が
-    // 書きうるので caseDir の下に置く。
-    let ghConfig = dir.appendingPathComponent("gh-config", isDirectory: true)
-    try? FileManager.default.createDirectory(at: ghConfig, withIntermediateDirectories: true)
-    setenv("GH_CONFIG_DIR", ghConfig.path, 1)
+    try? FileManager.default.removeItem(at: ghConfigDir)
+    try? FileManager.default.createDirectory(at: ghConfigDir, withIntermediateDirectories: true)
 
     // AF_UNIX の sun_path 上限（104 バイト）のため caseDir ではなく TestScratch.root 直下へ向ける。
     HarnessSocketDirectory.baseOverride = TestScratch.root
@@ -289,10 +325,16 @@ enum TestIsolation {
         "dev.orbe.tests.\(stateDir.lastPathComponent).\(dir.lastPathComponent)"))
     Ghostty.pasteboard = pasteboard
     AppPasteboard.current = pasteboard
+
+    // Finder での表示。既定は本物の Finder を前面に出し、開発者が使っているアプリからフォーカスを奪う（ほかのアプリが
+    // 前面に出ることは `ScreenIsolation` が検出しないので、どのテストも落ちない）。見せるよう頼まれた項目の記録だけにする。
+    revealedInFinder = []
+    FinderReveal.current = { revealedInFinder.append($0) }
   }
 
   /// テスト 1 件の終わり（`tearDown` の後）。
   static func endCase() {
+    TestEnvironment.restore()
     Ghostty.pasteboard.releaseGlobally()
   }
 }

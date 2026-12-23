@@ -13,7 +13,7 @@ enum CompletionShim {
 
   /// 同梱 shim dir（`<bundle>/Contents/Resources/zsh`）。`swift run`（バンドル無し）では nil。
   /// zsh の入口 `.zshenv` があり、かつ `isShimDirectory` を満たすときだけ据える——据えた dir は
-  /// 必ず shim 自身・別インスタンスの `activate()` から Orbe の shim dir と認識される。
+  /// 必ず shim 自身・別インスタンスの `userZdotdir` から Orbe の shim dir と認識される。
   static var directoryPath: String? {
     guard let resources = BundledResources.root else { return nil }
     let dir = resources.appendingPathComponent("zsh")
@@ -33,20 +33,19 @@ enum CompletionShim {
     return nil
   }
 
-  /// GUI プロセス env に shim を据える。surface spawn の base env は GUI プロセス env そのもの
-  /// （ghostty defaultTermioEnv）なので、ghostty setupZsh がこれを「ユーザーの ZDOTDIR」として
-  /// GHOSTTY_ZSH_ZDOTDIR へ退避し自然連鎖する。surface config の env_vars は shell integration
-  /// setup の後勝ちで ghostty の ZDOTDIR を壊すため使えない（注入点はプロセス env が唯一正しい）。
-  /// `ORBE_USER_ZDOTDIR` はここが完全に所有する——ユーザー値があれば据え、無ければ消す。
-  /// 以降 GUI プロセス env の `ORBE_USER_ZDOTDIR` は「存在すれば必ず正当なユーザー値」と読める。
-  /// Ghostty 初期化前に一度だけ呼ぶ。
-  static func activate() {
-    guard let dir = directoryPath else { return }
-    if let user = userZdotdir() {
-      setenv("ORBE_USER_ZDOTDIR", user, 1)
-    } else {
-      unsetenv("ORBE_USER_ZDOTDIR")
-    }
-    setenv("ZDOTDIR", dir, 1)
+  /// GUI プロセス env に shim を据えるための変更（名前と値。nil は消す）。同梱 shim dir が無ければ空。
+  /// 適用するのは起動処理（`main.swift`）で、Ghostty 初期化より前に一度だけ。
+  ///
+  /// surface spawn の base env は GUI プロセス env そのもの（ghostty defaultTermioEnv）なので、ghostty
+  /// setupZsh が env の ZDOTDIR を「ユーザーの ZDOTDIR」として GHOSTTY_ZSH_ZDOTDIR へ退避し自然連鎖する。
+  /// surface config の env_vars は shell integration setup に後勝ちして ghostty の ZDOTDIR を壊すため使えない
+  /// （正しい注入点はプロセス env だけ）。`ORBE_USER_ZDOTDIR` はここが完全に所有する——ユーザー値が
+  /// あれば据え、無ければ消す。以降 GUI プロセス env の `ORBE_USER_ZDOTDIR` は「存在すれば必ず正当な
+  /// ユーザー値」と読める。
+  static func environmentChanges(
+    in env: [String: String] = ProcessInfo.processInfo.environment
+  ) -> [String: String?] {
+    guard let dir = directoryPath else { return [:] }
+    return ["ORBE_USER_ZDOTDIR": userZdotdir(in: env), "ZDOTDIR": dir]
   }
 }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// PR 1 件の中身（GitHub 上の一時点のもの）。
@@ -60,6 +61,13 @@ struct GitHubPullRequestContent: Equatable {
   /// PR 全体の追加と削除の行数（GitHub が数えた値）。
   var additions = 0
   var deletions = 0
+
+  /// GitHub の変更ファイルのページの、ファイル `path` の位置。位置の名前（パスの SHA-256）は GitHub が公開している約束ではなく、
+  /// 合わなければページの先頭が開く。
+  func fileURL(_ path: String) -> URL? {
+    let digest = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
+    return URL(string: "\(url)/files#diff-\(digest)")
+  }
 }
 
 /// PR の中身の問い合わせの引数と、答えの読み方。コミットと変更ファイルは `pageSize` 件ずつのページで読み、1 ページを

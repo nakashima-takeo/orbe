@@ -237,6 +237,7 @@ extension EditorDiffList {
     if let comments = diff.comments {
       comments.stack = stack
       comments.writes = commentWrites(of: key)
+      comments.onCommentMenu = { [weak self] target in self?.onCommentMenu?(target) }
     }
     prepared[key] = diff
     if watching { diff.beginWatching() }
@@ -267,6 +268,7 @@ extension EditorDiffList {
     diff.onRevealFail = nil
     diff.onRevealSurface = nil
     diff.comments?.stack = nil
+    diff.comments?.onCommentMenu = nil
     onRelease?(diff)
   }
 

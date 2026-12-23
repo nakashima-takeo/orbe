@@ -67,4 +67,9 @@ final class EditorItemListSource: RowListSource {
     guard let id = rows.rows?.id(at: row) else { return }
     itemList?.select(id)
   }
+
+  func menu(for row: Int, in rows: Rows) -> RowListMenu<Rows>? {
+    guard let id = rows.rows?.id(at: row), let menu = itemList?.menu(for: id) else { return nil }
+    return RowListMenu(menu: menu) { $0.rows?.index(of: id) }
+  }
 }

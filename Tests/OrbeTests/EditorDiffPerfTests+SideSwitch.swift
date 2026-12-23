@@ -53,7 +53,7 @@ extension EditorDiffPerfTests {
       reportTimes("\(name) to side", toSide)
       if !toFiles.isEmpty { reportTimes("\(name) to files", toFiles) }
       session.closeDiff(on: .changes)
-      if let document { session.close(document.url) }
+      if let document { session.close([document.url]) }
     }
   }
 

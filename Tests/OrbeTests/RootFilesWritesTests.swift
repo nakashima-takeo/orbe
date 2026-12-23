@@ -129,7 +129,7 @@ final class RootFilesWritesTests: OrbeTestCase {
     let name = "untracked.txt"
     try repo.write(name, "keep me recoverable\n")
     let files = repo.files()
-    let trashed = try XCTUnwrap(GitRepo.trashDirectoryOverride).appendingPathComponent(name)
+    let trashed = try XCTUnwrap(Trash.directoryOverride).appendingPathComponent(name)
 
     let discarded = finish(files) { files.discard(files.status!.discarding(name), completion: $0) }
     XCTAssertNil(discarded.failure)
@@ -176,7 +176,7 @@ final class RootFilesWritesTests: OrbeTestCase {
     try repo.write("intended.txt", "keep me\n")
     XCTAssertTrue(repo.git(["add", "-N", "intended.txt"]).isSuccess)
     let files = repo.files()
-    let trashed = try XCTUnwrap(GitRepo.trashDirectoryOverride)
+    let trashed = try XCTUnwrap(Trash.directoryOverride)
       .appendingPathComponent("intended.txt")
 
     let discarded = finish(files) {

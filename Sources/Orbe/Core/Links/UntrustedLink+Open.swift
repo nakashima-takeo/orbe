@@ -36,7 +36,7 @@ extension UntrustedLink.Target {
   private static func open(_ url: URL, withDefaultAppFor type: UTType) {
     let workspace = NSWorkspace.shared
     guard let app = workspace.urlForApplication(toOpen: type) else {
-      workspace.activateFileViewerSelecting([url])
+      FinderReveal.show(url)
       return
     }
     workspace.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())

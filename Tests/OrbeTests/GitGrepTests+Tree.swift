@@ -90,13 +90,7 @@ extension GitGrepTests {
   func testIgnoringCaseReachesBeyondAsciiWithoutALocaleInTheAppEnvironment() throws {
     let repo = try TempGitRepo()
     try write(repo.root, "de.txt", "ÄRGER\n")
-    let saved = ["LANG", "LC_ALL", "LC_CTYPE"].map { ($0, ProcessInfo.processInfo.environment[$0]) }
-    for (key, _) in saved { unsetenv(key) }
-    defer {
-      for (key, value) in saved {
-        if let value { setenv(key, value, 1) } else { unsetenv(key) }
-      }
-    }
+    TestEnvironment.set(["LANG": nil, "LC_ALL": nil, "LC_CTYPE": nil])
 
     XCTAssertEqual(try grep(repo.root, SearchQuery(pattern: "ärger")).paths, ["de.txt"])
   }

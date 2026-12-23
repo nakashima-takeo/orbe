@@ -76,6 +76,12 @@ final class RenderedView: NSView {
     removeFromSuperview()
   }
 
+  /// `document` の文書の場所が替わった。今の借り手でなければ何もしない。
+  func documentDidMove(_ document: RenderedDocument) {
+    guard client === document else { return }
+    images.documentDidMove(to: document.document.url)
+  }
+
   // MARK: - 中身
 
   /// `document` の中身を入れ、位置が合って描き終えたら見せる。殻のページを読み込み終えるまで待ってから、中身 `content` を取得する。

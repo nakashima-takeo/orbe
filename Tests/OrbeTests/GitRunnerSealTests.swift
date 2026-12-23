@@ -81,20 +81,14 @@ final class GitRunnerSealTests: OrbeTestCase {
 
   /// 利用者が配った GUI の askpass はそのまま使う（ダイアログで答えられるので待ちにならない）。
   func testTheUsersGuiAskpassIsKept() throws {
-    setenv("SSH_ASKPASS", "/opt/gui-askpass", 1)
-    defer { unsetenv("SSH_ASKPASS") }
+    TestEnvironment.set(["SSH_ASKPASS": "/opt/gui-askpass"])
     XCTAssertEqual(try fetchRecordingSsh().env, "force\n/opt/gui-askpass\n")
   }
 
   /// 裏の fetch（人が見ていない）は、利用者の GUI の askpass も使わず、資格情報の helper にも対話させない——周期ごとに
   /// 窓が出ない。
   func testAnUnattendedFetchNeverAsksEvenThroughTheUsersGuiAskpass() throws {
-    setenv("SSH_ASKPASS", "/opt/gui-askpass", 1)
-    setenv("GIT_ASKPASS", "/opt/gui-askpass", 1)
-    defer {
-      unsetenv("SSH_ASKPASS")
-      unsetenv("GIT_ASKPASS")
-    }
+    TestEnvironment.set(["SSH_ASKPASS": "/opt/gui-askpass", "GIT_ASKPASS": "/opt/gui-askpass"])
     let fetched = try fetchRecordingSsh(
       attended: false, recording: ["SSH_ASKPASS", "GIT_ASKPASS", "GCM_INTERACTIVE"])
     XCTAssertEqual(fetched.env, "/usr/bin/false\n/usr/bin/false\nnever\n")
@@ -103,12 +97,7 @@ final class GitRunnerSealTests: OrbeTestCase {
   /// PR のコミットを取りに行く fetch も、裏の fetch と同じく窓を出さない。実行を止める手が「人が見ている」（`attended`）
   /// ものでも変わらない——PR のパネルや diff を開くたびに窓が出ない。
   func testFetchingPullRequestCommitsNeverAsksEvenThroughTheUsersGuiAskpass() throws {
-    setenv("SSH_ASKPASS", "/opt/gui-askpass", 1)
-    setenv("GIT_ASKPASS", "/opt/gui-askpass", 1)
-    defer {
-      unsetenv("SSH_ASKPASS")
-      unsetenv("GIT_ASKPASS")
-    }
+    TestEnvironment.set(["SSH_ASKPASS": "/opt/gui-askpass", "GIT_ASKPASS": "/opt/gui-askpass"])
     let fetched = try recordingSsh(["SSH_ASKPASS", "GIT_ASKPASS", "GCM_INTERACTIVE"]) { done in
       try repo.open().fetch(
         commits: [String(repeating: "1", count: 40)], from: "origin",
