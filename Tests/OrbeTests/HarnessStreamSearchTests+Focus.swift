@@ -54,4 +54,24 @@ extension HarnessStreamSearchTests {
     XCTAssertEqual(stage.stream.composer.draft, "")
     stage.waitFor({ stage.focus == .search }, "検索欄に着地する")
   }
+
+  /// 検索欄の `Tab` と `⇧Tab` は、確認カード、無ければ入力欄へ移り、検索バーと語を残す。
+  func testTabLeavesSearchFieldAndKeepsSearchOpen() throws {
+    let cases: [([HarnessInquiry], HarnessFocusCoordinator.ActiveFocus)] = [
+      ([], .composer), ([inquiry], .dock),
+    ]
+    for (inquiries, destination) in cases {
+      for key in [NSEvent.SpecialKey.tab, .backTab] {
+        let stage = try makeStage(source(inquiries: inquiries))
+        stage.openSearch(typing: "項目")
+        deliverKeyDown(
+          .specialKey(key, key == .backTab ? .shift : []), to: stage.window)
+        stage.waitFor({ stage.focus == destination }, "\(destination) へ移る")
+        stage.settle()
+        XCTAssertEqual(stage.focus, destination)
+        XCTAssertTrue(stage.search.isPresented)
+        XCTAssertEqual(stage.search.bar.needle, "項目")
+      }
+    }
+  }
 }

@@ -94,6 +94,31 @@ extension HarnessStreamSearchTests {
     XCTAssertEqual(stage.search.bar.matchSelected, 1)
   }
 
+  /// 左上へ退避したリンクの URL は検索バーの手前までに収め、検索を閉じると全幅へ広げる。
+  func testLinkPreviewAtTopLeftAvoidsSearchBarUntilSearchCloses() throws {
+    let stage = try makeLongStage()
+    stage.scrollToBottom()
+    stage.openSearch(typing: "項目")
+    // 下端の左右どちらにも URL が収まらない幅にして、左上へ退避させる。
+    stage.window.setContentSize(NSSize(width: 560, height: 680))
+    stage.settle()
+    try stage.hoverLinkAtBottom()
+
+    let overlay = try XCTUnwrap(stage.host.linkHover)
+    let width = stage.host.linkHoverViewportRect.width
+    XCTAssertFalse(overlay.isHidden)
+    XCTAssertEqual(overlay.model.corner, .topLeft)
+    XCTAssertEqual(
+      overlay.model.maxWidth,
+      width - SearchBar.barWidth - Theme.Layout.harnessSearchBarTrailingInset
+        - LinkHoverPlacement.inset * 2, accuracy: 0.5)
+
+    deliverKeyDown(.key("\u{1b}", []), to: stage.window)
+    XCTAssertFalse(stage.search.isPresented)
+    XCTAssertFalse(overlay.isHidden)
+    XCTAssertEqual(overlay.model.maxWidth, width - LinkHoverPlacement.inset * 2, accuracy: 0.5)
+  }
+
   /// 会話の位置を変えずに検索を閉じ、同じ語で探し直す。
   private func reopenSearch(_ stage: HarnessSearchStage) {
     deliverKeyDown(.key("\u{1b}", []), to: stage.window)
