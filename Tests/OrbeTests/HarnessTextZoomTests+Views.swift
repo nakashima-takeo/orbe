@@ -109,6 +109,27 @@ extension HarnessTextZoomTests {
     }
   }
 
+  /// 発話カードの文字は、スキル名が付いていても本文と同じ倍率で大きくなる。
+  func testUserTurnTextGrowsWithTheConversation() {
+    func height(percent: Int, skill: String?) -> CGFloat {
+      let hosting = NSHostingView(
+        rootView: HarnessUserTurnCardView(
+          itemId: "u1", skill: skill, text: "1 行目\n2 行目\n3 行目\n4 行目", isFirst: true,
+          spine: HarnessTurnSpineModel(), isStaticPreview: true
+        )
+        .environment(\.chromeFontResolver, ChromeFontResolver())
+        .environment(\.harnessTextMetrics, HarnessTextMetrics(percent: percent))
+        .frame(width: 600))
+      return hosting.fittingSize.height
+    }
+    let padding = Theme.Layout.harnessUserCardPadY * 2 + Theme.Layout.harnessTurnBottomGap
+    for skill in [nil, "/review"] {
+      let standard = height(percent: 100, skill: skill) - padding
+      let doubled = height(percent: 200, skill: skill) - padding
+      XCTAssertEqual(doubled / standard, 2, accuracy: 0.1, skill ?? "スキル名なし")
+    }
+  }
+
   // MARK: - Helpers
 
   private struct TextSizes: Equatable {
