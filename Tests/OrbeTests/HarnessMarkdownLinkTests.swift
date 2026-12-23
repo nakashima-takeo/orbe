@@ -26,6 +26,7 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
       ("docs/<name>.md", []),
       ("docs/... と docs/*強調*.md", []),
       ("12:30 と 16:9 と 3/4", []),
+      ("GET /users と /home/", []),
       ("file://remote/a.md と file:///a.md?x=1", []),
     ]
     for (text, expected) in cases {
@@ -39,6 +40,8 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
       ("`file://localhost/a.md`", ["file://localhost/a.md → /a.md"]),
       ("`let x = 1`", []),
       ("`12:30`", []),
+      ("`/users`", []),
+      ("[一時](/tmp)", ["一時 → /tmp"]),
       ("[許諾](LICENSE)", ["許諾 → LICENSE"]),
       ("[設計](docs/%E8%A8%AD%E8%A8%88.md#L5)", ["設計 → docs/設計.md L5"]),
       ("[外部](vscode://file/a.md)", []),

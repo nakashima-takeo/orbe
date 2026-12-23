@@ -81,12 +81,18 @@ enum HarnessMarkdownLink: Sendable, Equatable {
   }
 
   /// 数字や記号でない文字を含み、`/` か `.` か行指定を持つ文字列だけをパスとして読む。時刻や比率を実在確認に回さない。
+  /// 1 階層だけの絶対パスは読まない。
   private static func pathReference(_ text: String) -> HarnessLocalPathReference? {
     guard let reference = HarnessLocalPathReference.parse(text),
       reference.lines != nil || reference.path.contains(where: { $0 == "/" || $0 == "." }),
-      reference.path.contains(where: \.isLetter)
+      reference.path.contains(where: \.isLetter), !isRootLevel(reference.path)
     else { return nil }
     return safe(reference)
+  }
+
+  /// `/users` のような 1 階層だけの絶対パスか。Web API のパスと見分けられず、大文字と小文字を区別しないファイルシステムでは `/Users` として実在する。
+  private static func isRootLevel(_ path: String) -> Bool {
+    path.hasPrefix("/") && path.split(separator: "/").count < 2
   }
 
   private static func safe(_ reference: HarnessLocalPathReference) -> HarnessLocalPathReference? {
