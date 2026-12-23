@@ -51,9 +51,9 @@ extension EditorLinkHoverTests {
     XCTAssertTrue(hosted.session.activeDocument === document, "今の文書は替わらない")
   }
 
-  /// プレビューに出るのは、見えている字ではなく行き先。web は正規化した URL なので、似た字で綴った偽の host を見分けられる。
-  /// 相対の行き先と見出しは、書かれた字で読める。ただし、字に戻すと URL に見える行き先は、手元のファイルを開くリンクが web へ
-  /// 行くように見えるので、書かれたまま出す。リンクから外れると消える。
+  /// プレビューに出るのは、見えている字ではなく行き先。web の行き先は正規化した URL を出すので、似た字で綴った偽の host を
+  /// 見分けられる。相対の行き先と見出しは、書かれた字で読める。ただし、デコードすると URL に見える行き先は、手元のファイルを
+  /// 開くリンクが web へ行くように見えるので、書かれたまま出す。リンクから外れると消える。
   func testRenderedLinkHoverShowsWhereTheLinkGoes() throws {
     let links = [
       ("[https://example.com/shown](https://example.com/actual)", "https://example.com/actual"),
@@ -132,8 +132,8 @@ extension EditorLinkHoverTests {
       "作業ツリーのルートから辿る")
   }
 
-  /// 名前に残るのは、文字・数字・空白・`-`・絵文字をつなぐ見えない字だけで、画像は字を持たない。`#` だけの行き先は、名前の空に
-  /// なる見出しが在っても、文書の先頭。
+  /// 見出しの名前に残るのは、文字・数字・空白・`-`・絵文字をつなぐ見えない字だけで、画像は字を持たない。`#` だけの行き先は、
+  /// 名前が空になる見出しが在っても、文書の先頭。
   func testRenderedHeadingLinksMoveWithinTheDocument() throws {
     let filler = (1...40).map { "段落 \($0)\n" }.joined(separator: "\n")
     let headings = [

@@ -13,7 +13,7 @@ import XCTest
 final class RenderedSafetyTests: OrbeTestCase {
   // MARK: - 書かれた HTML
 
-  /// 面に在ってはならないもの（スクリプト・フレーム・埋め込み・CSS・入力部品）の要素。
+  /// 面に在ってはならない要素（スクリプト・フレーム・埋め込み・CSS・入力部品）。
   private static let forbiddenElements = [
     "script", "noscript", "template", "iframe", "frame", "frameset", "object", "embed", "applet",
     "video", "audio", "track", "canvas", "svg", "math", "style", "link", "meta", "base", "form",
@@ -193,7 +193,7 @@ final class RenderedSafetyTests: OrbeTestCase {
           isStyled: getComputedStyle(document.body).fontFamily === "far",
         };
         """) as? [String: Any])
-    XCTAssertEqual(state["ran"] as? Bool, false, "要素のイベントの処理も script も動かない")
+    XCTAssertEqual(state["ran"] as? Bool, false, "要素のイベントハンドラも script も動かない")
     XCTAssertEqual(state["isStopped"] as? Bool, true, "文書のスクリプトは、CSP とは別に止まっている")
     XCTAssertEqual(
       state["base"] as? String, RenderedPage.url.absoluteString, "相対の行き先の基準は替わらない")
@@ -232,7 +232,7 @@ final class RenderedSafetyTests: OrbeTestCase {
     document.querySelector("body > a").click();
     """
 
-  /// 新しい画像を置き、その接続が届くまで待つ。前の接続のやり直しを数えないよう、待つ口を毎回替える。
+  /// 新しい画像を置き、その接続が届くまで待つ。前の接続の再試行を数えないよう、待ち受けるポートを毎回替える。
   private func awaitNewImage(in hosted: HostedRendered) throws {
     let server = try ConnectionCounter()
     try hosted.view.run(

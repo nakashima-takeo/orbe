@@ -109,7 +109,7 @@ final class RenderedPositionTests: OrbeTestCase {
     try view.waitVisible("中の字")
   }
 
-  /// コード表示から替えた後に一度もスクロールしていなくても、読んでいる語は書き足されて動かず、コード表示へ戻しても上端に出る。
+  /// コード表示から替えた後に一度もスクロールしていなくても、読んでいる語は書き足されても動かず、コード表示へ戻しても上端に出る。
   func testAnEditAboveKeepsTheWordBroughtFromTheCode() throws {
     let hosted = try hostRendered()
     let view = hosted.view

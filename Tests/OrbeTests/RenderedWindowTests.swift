@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 実際の窓での整形表示——アプリに 1 枚の面を、見えている連の文書が使い、移った先の本体に焦点が移る。
+/// 実際の窓での整形表示——アプリに 1 枚だけある面を、見えている連の文書が使い、移った先の本体に焦点が移る。
 ///
 /// 壊れると何が起きるか。別のタブへ移ると、前のタブの文書が出るか、白いままになる。移った後のキーがどこにも届かない。
 ///
@@ -86,7 +86,7 @@ final class RenderedWindowTests: OrbeTestCase {
     wc.toggleEditorFace()
     try assertReads("two", wc, "2 つ目のタブへ移る")
     wc.toggleEditorFace()
-    pumpMain(until: { !groups[1].view.isFading }, timeout: 2, "閉じる動きが終わる")
+    pumpMain(until: { !groups[1].view.isFading }, timeout: 2, "閉じるアニメーションが終わる")
     XCTAssertFalse(view.isVisible, "前提: 閉じたエディターの面は隠れている")
     let document = try XCTUnwrap(groups[1].editor.activeDocument)
     document.surface.selectedRange = NSRange(location: 0, length: 0)

@@ -97,7 +97,7 @@ extension EditorDiffTests {
     editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     waitRows(diff, "前提: 並びが届く") { !$0.isEmpty }
-    pumpMain(until: { diff.placement == .placed }, "前提: 最初の変更へ送り終える")
+    pumpMain(until: { diff.placement == .placed }, "前提: 最初の変更へスクロールし終える")
     openAllFolds(diff)
     editor.show(document)
     pane.layoutSubtreeIfNeeded()

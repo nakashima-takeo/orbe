@@ -29,7 +29,7 @@ final class RenderedFindTests: OrbeTestCase {
       file: file, line: line)
   }
 
-  /// 整形表示の `index` 番目の字の列 `word` を、人の選択と同じく字の上で選び、届くまで待つ。
+  /// 整形表示の `index` 番目の文字列 `word` を、人の選択と同じく字の上で選び、届くまで待つ。
   private func select(_ word: String, at index: Int = 0, in hosted: HostedRendered) throws {
     XCTAssertTrue(hosted.window.makeFirstResponder(hosted.view.responder))
     try hosted.view.run(
@@ -107,7 +107,7 @@ final class RenderedFindTests: OrbeTestCase {
     wait(field, for: nil, of: 1, "画像の代わりに出た字を数える")
   }
 
-  /// 現在の一致は、最後に送った一致か、選んで ⌘F を押した一致。折りたたみを開いて数え直しても、ほかの一致へ移らない。
+  /// 現在の一致は、最後に次・前で移った一致か、選んで ⌘F を押した一致。折りたたみを開いて数え直しても、ほかの一致へ移らない。
   func testTheCurrentMatchIsTheOneLastSteppedToOrSelected() throws {
     let hosted = try hostRendered()
     let (pane, view) = (hosted.pane, hosted.view)
@@ -135,7 +135,7 @@ final class RenderedFindTests: OrbeTestCase {
     field.onNext?()
     wait(field, for: 3, of: 3, "2 つ先の一致")
     try view.run("document.querySelector('summary').click()")
-    wait(field, for: 3, of: 4, "折りたたみを開いても、送った一致のまま")
+    wait(field, for: 3, of: 4, "折りたたみを開いても、移った先の一致のまま")
     field.onPrev?()
     field.onPrev?()
     wait(field, for: 1, of: 4, "2 つ前の一致")
@@ -147,7 +147,7 @@ final class RenderedFindTests: OrbeTestCase {
   // MARK: - 読んでいる所と検索
 
   /// `needle` を 3 つの段落と、整形表示では見えないリンクの行き先に置いた文書。最初の一致を先頭の近くに置くのは、画面の外の
-  /// 一致へのスクロールの知らせが、続く `scroll(to:)` の待ちに混ざらないようにするため。
+  /// 一致へのスクロールの通知が、続く `scroll(to:)` の待ちに混ざらないようにするため。
   private static let scattered = (1...120).map { number -> String in
     let word = String(format: "語%04d", number)
     switch number {

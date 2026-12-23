@@ -70,7 +70,7 @@ final class RowLayoutTests: XCTestCase {
     }
   }
 
-  /// 読んでいた所に直して戻すと、同じ位置に戻る（壊れると、差分の削除行の途中を読んでほかの画面へ移り、戻ったときに行の頭へ
+  /// 読んでいた所に変換して戻すと、同じ位置に戻る（壊れると、差分の削除行の途中を読んでほかの画面へ移り、戻ったときに行の頭へ
   /// 飛ぶ）。
   func testAPositionSurvivesTheRoundTripThroughTheReadingPosition() {
     let text = TextRope(

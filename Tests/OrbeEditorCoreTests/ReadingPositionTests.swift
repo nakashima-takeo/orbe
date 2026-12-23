@@ -1,7 +1,7 @@
 import OrbeEditorCore
 import XCTest
 
-/// 読んでいた所の引き当て——本文が変わった後も、同じ字を指す。
+/// 読んでいた所の対応付け——本文が変わった後も、同じ字を指す。
 ///
 /// 壊れると何が起きるか。エージェントが文書を書き換えるたびに、読んでいた所が別の行へ飛ぶ。
 final class ReadingPositionTests: XCTestCase {

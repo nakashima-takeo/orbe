@@ -102,7 +102,7 @@ final class RenderedPaneTests: OrbeTestCase {
 
     try pngImage(side: 3).write(to: repo.url("shared/later.png"))
     try waitWidths("2,2,3", "後からできた図が出る")
-    // 知らせは書いた順に届くので、開く前の書き込みの知らせによる読み直しは、ここまでに済んでいる。
+    // 通知は書いた順に届くので、開く前の書き込みの通知による読み直しは、ここまでに済んでいる。
     let kept = try XCTUnwrap(try view.run("return document.images[1].src") as? String)
     try pngImage(side: 4).write(to: repo.url("changed.png"))
     try waitWidths("4,2,3", "変わった図が新しくなる")
@@ -167,8 +167,8 @@ final class RenderedPaneTests: OrbeTestCase {
     XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "足した字と本文\n")
   }
 
-  /// Orbe が使わない ⌘ のキーは、整形表示に焦点があってもメニューへ渡る（WebKit は、焦点を持つ間の ⌘ のキーをすべて、使った
-  /// ことにする）。
+  /// Orbe が使わない ⌘ のキーは、整形表示に焦点があってもメニューへ渡る（WebKit は、焦点を持つ間の ⌘ のキーをすべて、
+  /// 処理済みとして扱う）。
   func testCommandKeysOrbeDoesNotUseAreLeftToTheMenu() throws {
     let hosted = try hostRendered()
     try hosted.show(try caseFile("a.md", "# 見出し\n"))

@@ -31,7 +31,7 @@ struct HostedRendered {
     view.waitShown(in: pane, file: file, line: line)
   }
 
-  /// 今の文書の見せ方を、上のバーのボタンと同じ口で替え、見えるまで待つ。
+  /// 今の文書の見せ方を、上のバーのボタンと同じ経路で替え、見えるまで待つ。
   func setForm(_ form: DocumentForm, file: StaticString = #filePath, line: UInt = #line) {
     pane.shell.setForm(form)
     pane.layoutSubtreeIfNeeded()
@@ -70,7 +70,7 @@ extension RenderedView {
       "整形表示の中身が見える", file: file, line: line)
   }
 
-  /// 面の文書でスクリプトを走らせ、返した値を受け取る。
+  /// 面の文書でスクリプトを実行し、返した値を受け取る。
   @discardableResult
   func run(_ script: String, _ arguments: [String: Any] = [:]) throws -> Any? {
     let web = try XCTUnwrap(responder as? WKWebView)
@@ -78,7 +78,7 @@ extension RenderedView {
     web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .defaultClient) {
       result = $0
     }
-    pumpMain(until: { result != nil }, "スクリプトの返事")
+    pumpMain(until: { result != nil }, "スクリプトの戻り値")
     return try XCTUnwrap(result).get()
   }
 
