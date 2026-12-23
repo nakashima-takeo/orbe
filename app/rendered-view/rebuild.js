@@ -91,6 +91,7 @@ const OrbeRebuild = (() => {
     const sources = nodes.map((node) => (node.localName === "orbe-html" ? node.textContent : ""));
     const alone = unpaired(sources);
     const isText = (source, index) => {
+      // 先読みが無いと、閉じない長い名前を 1 字ずつ短く区切って読み直し、長さの 2 乗の時間がかかる。
       const name = /^\s*<\/?([a-z][^\s/>]*)(?=[\s/>])[^<]*>\s*$/i.exec(source)?.[1].toLowerCase();
       const isPaired = name && !alone.has(index);
       const { end } = read(isPaired ? `${source}</${name}>` : source);
@@ -141,6 +142,7 @@ const OrbeRebuild = (() => {
   // 候補のうち、出せる最初の 1 つ。候補を並べて残すと、窓の幅や画素の密度で要求が変わり、外へ伝わる。
   function firstCandidate(srcset, number) {
     for (const [candidate] of srcset.matchAll(/[^\s,]\S*(?:\s+[^,]*)?/g)) {
+      // 後読みが無いと、末尾でないコンマの列を途中からも読み直し、長さの 2 乗の時間がかかる。
       const url = imageURL(candidate.split(/\s/)[0].replace(/(?<!,),+$/, ""), number);
       if (url) return url;
     }
@@ -160,11 +162,11 @@ const OrbeRebuild = (() => {
     }
   }
 
-  // 出せない画像の代わりに置く、代替テキスト（空なら、行き先を示す字 `destination`）。
-  function alternative(text, destination) {
+  // 出せない画像の代わりに置く、代替テキスト（空なら、行き先を示す字 `label`）。
+  function alternative(text, label) {
     const span = workshop.createElement("span");
     span.className = "alternative";
-    span.textContent = text.trim() === "" ? destination : text;
+    span.textContent = text.trim() === "" ? label : text;
     return span;
   }
 
@@ -252,15 +254,14 @@ const OrbeRebuild = (() => {
     image(node) {
       const text = node.getAttribute("alt") ?? "";
       const source = node.getAttribute("src") ?? "";
-      const destination = label(source);
       const url =
         imageURL(source, this.number) ??
         firstCandidate(node.getAttribute("srcset") ?? "", this.number);
-      if (!url) return alternative(text, destination);
+      if (!url) return alternative(text, label(source));
       const made = workshop.createElement("img");
       this.attributes("img", node, made);
       made.alt = text;
-      made.dataset.destination = destination;
+      made.dataset.label = label(source);
       made.src = url;
       return made;
     }
