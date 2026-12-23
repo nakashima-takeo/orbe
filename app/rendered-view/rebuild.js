@@ -163,7 +163,7 @@ const OrbeRebuild = (() => {
       this.number = number;
       // 要素と、元の本文での範囲 [行, 桁, 行, 桁]。
       this.ranges = [];
-      // Markdown のコードブロックの中身と、始まりの行。
+      // Markdown のコードブロックの中身と、始まりの行と、言語。
       this.codes = [];
     }
 
@@ -207,7 +207,8 @@ const OrbeRebuild = (() => {
       this.children(node, made);
       if ([...made.children].some((child) => !INLINE.has(child.localName))) wrapTexts(made);
       if (name === "pre" && range && made.firstChild?.localName === "code") {
-        this.codes.push({ element: made.firstChild, line: Number(range[1]) });
+        const language = node.querySelector("code").getAttribute("class");
+        this.codes.push({ element: made.firstChild, line: Number(range[1]), language });
       }
       return made;
     }
@@ -254,7 +255,7 @@ const OrbeRebuild = (() => {
     }
   }
 
-  // 最上位のブロックの列に作り直す。`key` は、元の本文での位置に依らない中身。
+  // 最上位のブロックの列に作り直す。`key` は、元の本文での位置に依らない中身——HTML と、範囲を持つ要素の並びと、コードの言語。
   function blocks(html, number) {
     const body = new DOMParser().parseFromString(html, "text/html").body;
     const written = [...body.querySelectorAll("orbe-html")];
@@ -269,7 +270,11 @@ const OrbeRebuild = (() => {
       if (!holder.hasChildNodes()) continue;
       result.push({
         nodes: [...holder.childNodes],
-        key: holder.innerHTML,
+        key: JSON.stringify([
+          holder.innerHTML,
+          builder.ranges.map(({ element }) => element.localName),
+          builder.codes.map(({ language }) => language),
+        ]),
         ranges: builder.ranges,
         codes: builder.codes,
       });

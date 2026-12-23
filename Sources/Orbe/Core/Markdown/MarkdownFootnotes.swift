@@ -1,9 +1,9 @@
 import Foundation
 import cmark_gfm
 
-/// 脚注拡張を使わない Markdown 変換の前処理。コードブロック・HTML・表・複数行のインラインコードと HTML の外にある
-/// 行頭の脚注定義（`[^label]:`）が、cmark-gfm にリンク参照定義として消費されないよう、`[` の直前へ `\` を挿入して原文を保つ。
-/// 原文を行で引く索引と、リスト・タスクの印の読み取りも持つ。
+/// 脚注拡張を使わない（cmark の脚注の処理に未修正の脆弱性がある）Markdown 変換の前処理。コードブロック・HTML・表・複数行の
+/// インラインコードと HTML の外にある行頭の脚注定義（`[^label]:`）が、cmark-gfm にリンク参照定義として消費されないよう、`[` の
+/// 直前へ `\` を挿入して原文を保つ。原文を行で引く索引と、リスト・タスクの印の読み取りも持つ。
 enum MarkdownFootnotes {
   typealias Node = UnsafeMutablePointer<cmark_node>
 

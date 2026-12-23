@@ -95,8 +95,32 @@ struct MarkdownHTML: Sendable {
         let task = MarkdownFootnotes.parseTaskListMarker(in: bytes, from: marker)
       {
         cmark_gfm_extensions_set_tasklist_item_checked(node, task.isChecked)
+      } else if MarkdownFootnotes.typeName(node) == "table",
+        let paragraph = cmark_node_previous(node), paragraph.pointee.start_line == 0
+      {
+        separate(paragraph, from: node)
       }
     }
+  }
+
+  /// 空行なしで段落に続く表の範囲を、段落と表に分ける（cmark は、段落に範囲を付けず、表と頭の行の始まりを段落の始まりのままに
+  /// する）。
+  private static func separate(
+    _ paragraph: MarkdownFootnotes.Node, from table: MarkdownFootnotes.Node
+  ) {
+    let start = table.pointee.start_line
+    let header = Int32(
+      MarkdownFootnotes.tableStartLine(
+        of: table, start: Int(start), last: Int(table.pointee.end_line)))
+    paragraph.pointee.start_line = start
+    paragraph.pointee.start_column = table.pointee.start_column
+    paragraph.pointee.end_line = header
+    paragraph.pointee.end_column = 0
+    table.pointee.start_line = header
+    guard let row = cmark_node_first_child(table) else { return }
+    row.pointee.start_line = header
+    row.pointee.end_line = header + 1
+    row.pointee.end_column = 0
   }
 }
 
@@ -151,7 +175,7 @@ struct MarkdownLines: Sendable {
   /// 行と桁の、本文の位置。行の外を指していれば、その行の端。
   func offset(at point: Point) -> Int {
     let line = min(max(point.line, 1), starts.count) - 1
-    let end = min(starts[line] + max(point.column - 1, 0), end(of: line))
+    let end = starts[line] + min(max(point.column, 1) - 1, end(of: line) - starts[line])
     return utf8[starts[line]..<end].reduce(origins[line]) { $0 + Self.units($1) }
   }
 
