@@ -29,6 +29,8 @@ final class HarnessStreamSearchModel {
   /// 画面が塗っている語（照合の結果が届いた語）。
   private(set) var highlightedNeedle = ""
   private(set) var current: HarnessSearchMatch?
+  /// 省略せずに折り返して見せる文字列。語を打つだけで行の高さが変わらないよう、一致へ移動したときだけ替える。
+  private(set) var unfoldedFragment: HarnessSearchFragmentID?
 
   @ObservationIgnored private(set) var matches: [HarnessSearchMatch] = []
   /// 語かセッションが変わってから、まだ一致へ移動していないか。
@@ -61,6 +63,7 @@ final class HarnessStreamSearchModel {
     isPresented = false
     bar.needle = ""
     reset()
+    unfold(nil)
   }
 
   func updateNeedle(_ needle: String) {
@@ -77,6 +80,7 @@ final class HarnessStreamSearchModel {
   /// 表示するセッションが替わった。件数の表示は、新しい結果が届くまで残す。
   func sessionDidSwitch() {
     clearMatches()
+    unfold(nil)
     setNeedsSearch()
   }
 
@@ -185,6 +189,8 @@ final class HarnessStreamSearchModel {
       awaitsFirstMove = current != nil
     } else {
       select(sameMatchIndex())
+      // 応答の確定などで所在の ID が変わっても、移動した先を折り返したままにする。
+      if !awaitsFirstMove { unfold(current?.fragment) }
     }
     bar.updateCount(
       selected: currentIndex.map { $0 + 1 }, total: matches.count, limited: answer.isLimited)
@@ -217,6 +223,11 @@ final class HarnessStreamSearchModel {
     current = next
   }
 
+  private func unfold(_ fragment: HarnessSearchFragmentID?) {
+    guard unfoldedFragment != fragment else { return }
+    unfoldedFragment = fragment
+  }
+
   /// 次 / 前の一致を現在の一致にする。端で循環する。
   func step(_ direction: HarnessTurnDirection) {
     guard let currentIndex else { return }
@@ -226,9 +237,10 @@ final class HarnessStreamSearchModel {
     bar.matchSelected = next + 1
   }
 
-  /// 現在の一致への最初の移動を済ませた。
-  func finishFirstMove() {
+  /// 現在の一致への移動を始める。
+  func beginMove() {
     awaitsFirstMove = false
+    unfold(current?.fragment)
   }
 
   func deferStep(_ direction: HarnessTurnDirection) {

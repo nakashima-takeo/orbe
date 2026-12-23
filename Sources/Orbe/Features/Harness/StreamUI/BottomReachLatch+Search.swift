@@ -6,6 +6,8 @@ extension BottomReachLatch {
   struct MatchLocation {
     let view: any HarnessSearchTextLocating
     let rect: NSRect
+    /// 「…」に省略されて見えていないか。
+    var isTruncated = false
   }
 
   /// 現在の一致の位置。表示項目が画面に出ていないか、折りたたみの中にあれば `nil`。
@@ -18,13 +20,17 @@ extension BottomReachLatch {
     guard ranges.indices.contains(match.ordinal),
       let rect = view.searchMatchRect(for: ranges[match.ordinal])
     else { return nil }
-    return MatchLocation(view: view, rect: rect)
+    return MatchLocation(
+      view: view, rect: rect,
+      isTruncated: view.isSearchMatchTruncated(ranges[match.ordinal]))
   }
 
   /// 未反映の描画更新を確定させたうえで、現在の一致が見えているか。
   func showsCurrentMatch(of search: HarnessStreamSearchModel) -> Bool {
     scrollView?.window?.contentView?.layoutSubtreeIfNeeded()
-    guard let location = currentMatchLocation(of: search) else { return false }
+    guard let location = currentMatchLocation(of: search), !location.isTruncated else {
+      return false
+    }
     let targets = scrollTargets(for: location)
     return !targets.isEmpty
       && targets.allSatisfy { scrollView, target in

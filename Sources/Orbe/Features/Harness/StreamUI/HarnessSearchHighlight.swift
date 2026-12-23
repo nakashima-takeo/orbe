@@ -16,6 +16,8 @@ protocol HarnessSearchTextLocating: NSView {
   var searchString: String { get }
   /// `searchString` の範囲の矩形（自分の座標）。
   func searchMatchRect(for range: NSRange) -> NSRect?
+  /// `searchString` の範囲が「…」に省略されて見えていないか。
+  func isSearchMatchTruncated(_ range: NSRange) -> Bool
 }
 
 /// 検索モデルと、この場所の文字列の所在。会話ストリームの外では渡らない。
@@ -72,8 +74,8 @@ struct HarnessSearchableText: View {
 
   var body: some View {
     HarnessSearchHighlightReader { highlight in
-      let marked = highlight.flatMap(marked)
-      (marked.map { Text($0.text) } ?? plain ?? Text(verbatim: string))
+      let isUnfolded = scope.map { $0.model.unfoldedFragment == $0.fragment } ?? false
+      (highlight.flatMap(marked).map { Text($0) } ?? plain ?? Text(verbatim: string))
         .background {
           if let scope, scope.model.isPresented {
             HarnessSearchTextLocator(
@@ -84,15 +86,12 @@ struct HarnessSearchableText: View {
             .accessibilityHidden(true)
           }
         }
-        // 省略された先にある現在の一致も、折り返して見せる。
-        .transformEnvironment(\.lineLimit) { if marked?.hasCurrent == true { $0 = nil } }
+        .transformEnvironment(\.lineLimit) { if isUnfolded { $0 = nil } }
     }
   }
 
-  /// 一致に色を付けた文字列と、現在の一致を含むか。一致が無ければ `nil`。
-  private func marked(
-    _ highlight: HarnessSearchHighlight
-  ) -> (text: AttributedString, hasCurrent: Bool)? {
+  /// 一致に色を付けた文字列。一致が無ければ `nil`。
+  func marked(_ highlight: HarnessSearchHighlight) -> AttributedString? {
     let ranges = HarnessStreamSearchIndex.ranges(of: highlight.needle, in: string)
     guard !ranges.isEmpty else { return nil }
     var text = styled?() ?? AttributedString(string)
@@ -115,7 +114,7 @@ struct HarnessSearchableText: View {
         text[start..<target].foregroundColor = Color.theme.textPrimary
       }
     }
-    return (text, highlight.currentOrdinal.map(ranges.indices.contains) ?? false)
+    return text
   }
 }
 
@@ -156,24 +155,46 @@ private struct HarnessSearchTextLocator: NSViewRepresentable {
     /// 範囲の終わりまでを同じ書式と幅で組むと、その下端が一致の行に揃う。省略された先の一致は、見えている最後の行にあるとみなす。
     /// 語の途中までで組むと、語ごと次の行へ送られる一致を 1 行上に数えることがあるため、次の行までを含める。
     func searchMatchRect(for range: NSRange) -> NSRect? {
-      let string = content.string
-      guard bounds.width > 0, NSMaxRange(range) <= string.utf16.count else { return nil }
+      guard bounds.width > 0, NSMaxRange(range) <= content.string.utf16.count else { return nil }
       let text = content.styled()
-      // 字形の割り当てが異体字セレクタを足すことがあるので、文字の数で対応させる。
-      let end = text.index(
-        text.startIndex,
-        offsetByCharacters: string.distance(
-          from: string.startIndex, to: String.Index(utf16Offset: NSMaxRange(range), in: string)))
-      let line = size(of: Text(verbatim: " "))
-      let bottom = min(size(of: Text(AttributedString(text[..<end]))).height, bounds.maxY)
+      let end = index(at: NSMaxRange(range), in: text)
+      let line = size(of: AttributedString(" "), width: bounds.width)
+      let bottom = min(
+        size(of: AttributedString(text[..<end]), width: bounds.width).height, bounds.maxY)
       return NSRect(
         x: bounds.minX, y: bottom - line.height, width: line.width, height: line.height * 2)
     }
 
-    private func size(of text: Text) -> CGSize {
-      NSHostingController(rootView: text.lineLimit(nil).environment(\.self, environment))
-        .sizeThatFits(
-          in: CGSize(width: bounds.width.rounded(.up), height: .greatestFiniteMagnitude))
+    /// 省略されたかは、末尾を省く文字列では、範囲の終わりまでに「…」を足した文字列が収まるかで判定する。
+    /// 中央を省く文字列では、範囲が「…」の前後に半分ずつ残る幅のどちらかに収まるかで判定する。
+    func isSearchMatchTruncated(_ range: NSRange) -> Bool {
+      guard bounds.width > 0, NSMaxRange(range) <= content.string.utf16.count else { return false }
+      let text = content.styled()
+      guard !fits(text, width: bounds.width) else { return false }
+      let ellipsis = AttributedString("…")
+      let head = AttributedString(text[..<index(at: NSMaxRange(range), in: text)]) + ellipsis
+      guard environment.truncationMode == .middle else { return !fits(head, width: bounds.width) }
+      let tail = ellipsis + text[index(at: range.location, in: text)...]
+      return !fits(head, width: bounds.width / 2) && !fits(tail, width: bounds.width / 2)
+    }
+
+    /// 字形の割り当てが異体字セレクタを足すことがあるので、文字の数で対応させる。
+    private func index(at utf16Offset: Int, in text: AttributedString) -> AttributedString.Index {
+      let string = content.string
+      return text.index(
+        text.startIndex,
+        offsetByCharacters: string.distance(
+          from: string.startIndex, to: String.Index(utf16Offset: utf16Offset, in: string)))
+    }
+
+    private func fits(_ text: AttributedString, width: CGFloat) -> Bool {
+      let line = size(of: AttributedString(" "), width: width)
+      return size(of: text, width: width).height < bounds.height + line.height / 2
+    }
+
+    private func size(of text: AttributedString, width: CGFloat) -> CGSize {
+      NSHostingController(rootView: Text(text).lineLimit(nil).environment(\.self, environment))
+        .sizeThatFits(in: CGSize(width: width.rounded(.up), height: .greatestFiniteMagnitude))
     }
   }
 }

@@ -60,6 +60,8 @@ extension HarnessTextLayoutManager {
 extension HarnessSelectableTextView: HarnessSearchTextLocating {
   var searchString: String { string }
 
+  func isSearchMatchTruncated(_ range: NSRange) -> Bool { false }
+
   func searchMatchRect(for range: NSRange) -> NSRect? {
     guard let container = textContainer, NSMaxRange(range) <= (textStorage?.length ?? 0) else {
       return nil

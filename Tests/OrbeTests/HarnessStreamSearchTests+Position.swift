@@ -82,6 +82,78 @@ extension HarnessStreamSearchTests {
     XCTAssertEqual(stage.search.bar.matchSelected, 2)
   }
 
+  /// 省略された先に一致がある行は、語を打つだけでは広がらず、最初の `Enter` でその一致を飛ばさずに折り返して見せる。
+  func testTruncatedRowUnfoldsOnlyAfterMovingToItsMatch() throws {
+    let stage = try makeStage(
+      DesignSceneFixtures.harnessSearchCommandsSource(titles: [
+        DesignSceneFixtures.harnessSearchLongCommand, "rg -n sessionToken",
+      ]))
+    stage.stream.toggleExpandAllLogs()
+    stage.settle()
+    let folded = try stage.documentHeight()
+    let offset = try stage.scrollOffset()
+
+    stage.openSearch(typing: needle)
+    XCTAssertEqual(stage.search.bar.matchTotal, 2)
+    XCTAssertEqual(stage.search.bar.matchSelected, 1)
+    XCTAssertEqual(stage.currentMatchLocation?.isTruncated, true, "前提: 一致は省略された先にある")
+    XCTAssertEqual(try stage.documentHeight(), folded, accuracy: 0.5)
+    XCTAssertEqual(try stage.scrollOffset(), offset, accuracy: 0.5)
+
+    deliverKeyDown(.specialKey(.carriageReturn), to: stage.window)
+    stage.waitFor({ stage.currentMatchLocation?.isTruncated == false }, "折り返して見せる")
+    stage.awaitCurrentMatch("省略された先")
+    XCTAssertEqual(stage.search.bar.matchSelected, 1)
+    let unfolded = try stage.documentHeight()
+    XCTAssertGreaterThan(unfolded, folded + 5)
+
+    stage.type(" ")
+    stage.awaitAnswer()
+    XCTAssertEqual(stage.search.bar.matchTotal, 1)
+    XCTAssertEqual(try stage.documentHeight(), unfolded, accuracy: 0.5, "語を打ち足しても行は縮まない")
+    deliverKeyDown(.specialKey(.delete), to: stage.window)
+    stage.awaitAnswer()
+    XCTAssertEqual(stage.search.bar.matchTotal, 2)
+
+    deliverKeyDown(.specialKey(.carriageReturn), to: stage.window)
+    stage.waitFor({ stage.search.bar.matchSelected == 2 }, "見えている一致の次へ進む")
+    stage.awaitCurrentMatch("次の行")
+    XCTAssertEqual(try stage.documentHeight(), folded, accuracy: 0.5, "移った後は元の行を 1 行に戻す")
+  }
+
+  /// 省略された行でも、「…」の外に見えている一致は、最初の `Enter` で次へ進む。
+  func testReturnAdvancesFromMatchVisibleInTruncatedRow() throws {
+    let stage = try makeStage(
+      DesignSceneFixtures.harnessSearchCommandsSource(titles: [
+        DesignSceneFixtures.harnessSearchLongCommand, "swift test --parallel",
+      ]))
+    stage.stream.toggleExpandAllLogs()
+    stage.settle()
+    stage.openSearch(typing: "swift test")
+    XCTAssertEqual(stage.search.bar.matchTotal, 2)
+    XCTAssertEqual(stage.search.bar.matchSelected, 1)
+    deliverKeyDown(.specialKey(.carriageReturn), to: stage.window)
+    stage.waitFor({ stage.search.bar.matchSelected == 2 }, "次の一致へ進む")
+  }
+
+  /// 中央を省略するパスでは、両端の一致は見えていて、中央の一致だけが省略されている。
+  func testMatchInMiddleOfTruncatedPathIsTreatedAsHidden() throws {
+    let folders = (1...30).map { "folder\($0)" }
+    let path = "Sources/" + folders.joined(separator: "/") + "/Request.swift"
+    let stage = try makeStage(DesignSceneFixtures.harnessSearchDiffSource(path: path))
+    stage.stream.toggleExpandAllLogs()
+    stage.settle()
+    for (needle, isTruncated) in [("Sources/", false), ("folder15/", true), ("Request.sw", false)] {
+      stage.openSearch(typing: needle)
+      XCTAssertEqual(stage.search.bar.matchTotal, 2, "\(needle): ステップの行と差分のパス")
+      stage.search.step(.next)
+      XCTAssertEqual(stage.search.current?.fragment.parts.last, .path, needle)
+      XCTAssertEqual(stage.currentMatchLocation?.isTruncated, isTruncated, needle)
+      stage.stream.closeSearch()
+      stage.settle()
+    }
+  }
+
   /// 畳まれたステップの中の一致は、その行が上に外れていれば選ばない。
   func testTypingSkipsMatchInFoldedStepAboveView() throws {
     let long = (1...80).map { $0 == 78 ? "done: sessionToken" : "line \($0)" }

@@ -66,7 +66,7 @@ extension HarnessStreamModel {
   }
 
   private func jumpToCurrentSearchMatch() {
-    search.finishFirstMove()
+    search.beginMove()
     guard let match = search.current else { return }
     jumpToSearchMatch(match)
   }

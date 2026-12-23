@@ -7,6 +7,12 @@ extension DesignSceneFixtures {
   /// 長い会話の中で、見つけにくい場所にだけ現れる語。`harnessSearchLongEntries` に、並び順で 1 か所ずつある。
   static let harnessSearchNeedle = "sessionToken"
 
+  /// 1 行に収まらず、末尾近くの語が省略されるコマンド。
+  static let harnessSearchLongCommand =
+    "swift test --filter AuthTests --filter RequestTests --filter RouteTests --filter StoreTests"
+    + " --filter RefreshTests --enable-code-coverage --build-path .build/auth"
+    + " && rg -n sessionToken Sources/App"
+
   static let harnessSearchLinkURL =
     "https://github.com/nakashima-takeo/orbe/blob/main/"
     + "Sources/Orbe/Features/Harness/StreamUI/HarnessSessionStreamView.swift?plain=1#L1-L120"
@@ -78,6 +84,25 @@ extension DesignSceneFixtures {
     }
     return searchSource(
       entries: [searchHuman("手順を順に実行してください。")] + steps, pending: [], inquiries: [])
+  }
+
+  /// `titles` のコマンドを順に実行した会話。
+  static func harnessSearchCommandsSource(titles: [String]) -> HarnessStreamModel.PreviewSource {
+    let steps = titles.enumerated().map { index, title in
+      HarnessEntry.tool(
+        searchTool("command-\(index)", title: title, kind: "execute", output: ""))
+    }
+    return searchSource(
+      entries: [searchHuman("手順を順に実行してください。")] + steps, pending: [], inquiries: [])
+  }
+
+  /// `path` のファイルを直した会話。
+  static func harnessSearchDiffSource(path: String) -> HarnessStreamModel.PreviewSource {
+    let edit = HarnessToolEntry(
+      id: "path-edit", title: "edit", kind: "edit", status: .completed,
+      content: [.diff(path: path, oldText: "let a = 1\n", newText: "let a = 2\n")], output: "")
+    return searchSource(
+      entries: [searchHuman("値を直してください。"), .tool(edit)], pending: [], inquiries: [])
   }
 
   /// 「対象」が親に 3 か所、子に 2 か所ある、1 画面に収まる 2 つのセッション。
@@ -192,15 +217,13 @@ extension DesignSceneFixtures {
         ? "\(line). 古い経路が sessionToken を読む間は、両方の経路の結果を比べてください。"
         : "\(line). 項目 \(line) の要求は、起動の手順が終わってから送ってください。"
     }
-    let command =
-      "swift test --filter AuthTests --filter RequestTests --filter RouteTests --filter StoreTests"
-      + " --filter RefreshTests --enable-code-coverage --build-path .build/auth"
-      + " && rg -n sessionToken Sources/App"
     return [
       searchHuman(request.joined(separator: "\n")),
       .tool(searchTool("cmd-read", title: "Route.swift", kind: "read", output: "enum Route { … }")),
       .tool(
-        searchTool("cmd-test", title: command, kind: "execute", output: "Executed 42 tests")),
+        searchTool(
+          "cmd-test", title: harnessSearchLongCommand, kind: "execute", output: "Executed 42 tests")
+      ),
       .message(text: "両方の経路の結果は一致しました。"),
       searchTurnMeta(durationMs: 95_300),
     ]
