@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 文書の見せ方の印（上のバーの見せ方のボタン）。
+/// 文書の見せ方の印（上のバーの、今の文書への操作のボタン）。
 extension EditorGlyphs {
   /// コード表示 `M5.5 4L1.5 8l4 4M10.5 4l4 4-4 4`（stroke 1.5）。
   static let codeForm = Glyph(viewBox: 16, stroke: 1.5) { k in
