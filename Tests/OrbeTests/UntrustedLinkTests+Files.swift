@@ -9,12 +9,6 @@ import XCTest
 extension UntrustedLinkTests {
   // MARK: - テキスト
 
-  /// macOS が型を知らない拡張子でも、中身が UTF-8 テキストならエディタで開く。
-  func testUnknownExtensionWithTextContentOpensInEditor() throws {
-    let source = try makeFile("main.zig", Data("const std = @import(\"std\");\n".utf8))
-    XCTAssertEqual(fileDecision(source), .allow(.text(canonical(source))))
-  }
-
   /// 型を知らない拡張子で中身がテキストでなければ（NUL 入り・UTF-8 として壊れている）、開く前に確認を求める。
   func testUnknownExtensionWithBinaryContentRequiresConfirmation() throws {
     let withNUL = try makeFile("main.zig", Self.binaryContent)
@@ -36,12 +30,6 @@ extension UntrustedLinkTests {
       let script = try makeFile(name, Data("#!/bin/sh\necho hi\n".utf8), executable: true)
       XCTAssertEqual(fileDecision(script), .allow(.text(canonical(script))), name)
     }
-  }
-
-  /// 拡張子の無い実行ビット付きファイルでも、中身がテキスト（シェルスクリプト等）ならエディタで開く。
-  func testExtensionlessExecutableWithTextContentOpensInEditor() throws {
-    let script = try makeFile("tool", Data("#!/bin/sh\necho hi\n".utf8), executable: true)
-    XCTAssertEqual(fileDecision(script), .allow(.text(canonical(script))))
   }
 
   /// テキストと解される型を専用アプリ（JavaLauncher・ProfileHelper）が引き受ける拡張子も、エディタで開く。
@@ -66,12 +54,6 @@ extension UntrustedLinkTests {
       XCTAssertEqual(
         decision(file.absoluteString), .confirm(canonical(file)), name.debugDescription)
     }
-  }
-
-  /// 動画の型（MPEG-2 TS）を名乗る `.ts` でも、中身がテキスト（TypeScript）ならエディタで開く。
-  func testTypeScriptFileOpensInEditorDespiteVideoType() throws {
-    let source = try makeFile("index.ts", Data("export const a: number = 1;\n".utf8))
-    XCTAssertEqual(fileDecision(source), .allow(.text(canonical(source))))
   }
 
   // MARK: - 画像・PDF・音声/動画

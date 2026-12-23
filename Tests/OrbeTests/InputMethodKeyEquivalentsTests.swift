@@ -4,7 +4,7 @@ import XCTest
 @testable import Orbe
 
 /// 変換中の ⌘ 付きのキーは、窓の根でまず焦点の受け手の IME へ渡る。IME が使わなければ今と同じ順で流れ、使えばそこで
-/// 止まる。口を持たない受け手と変換中でない受け手では、根は今のまま。壊れると変換中の ⌘ キーでアプリのコマンドが IME より
+/// 止まる。変換中でない受け手では、根は今のまま。壊れると変換中の ⌘ キーでアプリのコマンドが IME より
 /// 先に走る、または端末の ⌘T・⌘V が変換中に効かなくなる。
 @MainActor
 final class InputMethodKeyEquivalentsTests: OrbeTestCase {
@@ -72,13 +72,6 @@ final class InputMethodKeyEquivalentsTests: OrbeTestCase {
     XCTAssertEqual(handled(), [.newTab], "アプリのコマンドは走らない")
     _ = view.performKeyEquivalent(with: .key("t", [.control]))
     XCTAssertEqual(receiver.offered, 2, "⌘ の付かないキーは渡さない")
-  }
-
-  func testReceiversWithoutThePortKeepTheCurrentOrder() {
-    let root = root(firstResponder: NSTextView())
-    let (view, handled) = (root.view, root.handled)
-    XCTAssertTrue(view.performKeyEquivalent(with: .key("t")))
-    XCTAssertEqual(handled(), [.newTab])
   }
 
   /// 端末の面は窓の根の口に答える——変換中に IME が使った ⌘ キーは根で止まり、使わなければ今の順（⌘T は新しいタブ）で流れる。

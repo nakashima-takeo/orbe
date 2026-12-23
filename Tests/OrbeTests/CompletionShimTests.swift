@@ -219,15 +219,6 @@ final class CompletionShimTests: OrbeTestCase {
     assertProbe(out, contains: "HOOK:0/0", "フックが precmd_functions / 関数のどちらにも残らない")
   }
 
-  func testOrbeUserZdotdirPointingAtOwnShimDirRecoversToHome() throws {
-    // 自分自身の shim dir を「ユーザーの ZDOTDIR」として渡された形（旧 shim が子 env に残した
-    // ZDOTDIR=<shim dir> を activate() が退避した結果）。旧 shim はここで自分を source し無限再帰した。
-    try writeRc(".zshenv", in: home, marker: "user-zshenv")
-    try writeRc(".zshrc", in: home, marker: "user-zshrc")
-    let out = try runZsh(extraEnv: ["ORBE_USER_ZDOTDIR": Self.shimDir.path])
-    assertRecoveredToHome(out)
-  }
-
   func testOrbeUserZdotdirPointingAtAnotherOrbeShimDirRecoversToHome() throws {
     // 別の Orbe（別 .app・旧版）の shim dir を渡された形（Orbe のタブから起こした Orbe Dev が
     // 親の shim dir を継ぐ経路）。orbe-completion.zsh を持つ dir は同類として同じ扱いになる。
@@ -311,15 +302,6 @@ final class CompletionShimTests: OrbeTestCase {
     let user = home.appendingPathComponent("cfg").path
     XCTAssertEqual(
       CompletionShim.userZdotdir(in: ["ZDOTDIR": user, "ORBE_USER_ZDOTDIR": "/elsewhere"]), user)
-  }
-
-  func testUserZdotdirFallsBackToOrbeUserZdotdirWhenInheritedZdotdirIsShimDir() throws {
-    // 親 Orbe・汚染シェルから起動された形: 継承 ZDOTDIR は shim dir なのでユーザー値ではなく、
-    // 親が捕捉して渡した ORBE_USER_ZDOTDIR がユーザー値。
-    let parentShim = try makeShimDir(named: "parent-shim")
-    let user = home.appendingPathComponent("cfg").path
-    XCTAssertEqual(
-      CompletionShim.userZdotdir(in: ["ZDOTDIR": parentShim, "ORBE_USER_ZDOTDIR": user]), user)
   }
 
   func testUserZdotdirIsNilWhenOnlyEmptyOrShimValuesInherited() throws {

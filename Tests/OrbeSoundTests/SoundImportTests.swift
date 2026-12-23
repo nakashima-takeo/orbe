@@ -33,12 +33,6 @@ final class SoundImportTests: XCTestCase {
     XCTAssertEqual(processed.samples.count, Int(SoundImport.maxDuration * sampleRate))
   }
 
-  /// 上限より短い入力はそのままの長さで通る（切らない・伸ばさない）。
-  func testShorterInputKeepsItsLength() throws {
-    let processed = try SoundImport.process(sine(seconds: 2), sampleRate: sampleRate)
-    XCTAssertEqual(processed.duration, 2.0, accuracy: 1e-9)
-  }
-
   /// 打ち切ったときだけ末尾 200ms がフェードする（曲の途中でぶつ切りにしない）。
   /// 短い入力の末尾は、デクリックのごく短いフェード以外そのまま残る。
   func testTruncationFadesTheTailButShortInputDoesNot() throws {

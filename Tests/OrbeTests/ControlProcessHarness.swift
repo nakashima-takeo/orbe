@@ -32,8 +32,8 @@ final class ControlProcess {
   // MARK: - ビルド済み実行体の解決
 
   /// プロセス境界のテストが使うバイナリ位置の解決規則: xctest バンドルの親ディレクトリ。
-  /// 「隣に在る」ことは `BuiltExecutablesTests` が先に固定し、プロセス境界の全テストはここを通して同じ出所を引く
-  /// （規則を二重管理しない）。
+  /// プロセス境界の全テストはここを通して同じ場所を参照する（規則を二重管理しない）。`orbe-cli` / `orbe-mcp` は
+  /// どのテストターゲットの依存でもなく、`swift test` がルートパッケージの全ターゲットをビルドするので隣に在る。
   static var builtProductsDirectory: URL {
     Bundle(for: ControlProcess.self).bundleURL.deletingLastPathComponent()
   }

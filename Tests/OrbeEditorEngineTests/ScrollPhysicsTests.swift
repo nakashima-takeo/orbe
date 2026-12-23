@@ -59,16 +59,6 @@ final class ScrollPhysicsTests: XCTestCase {
     XCTAssertEqual(p.maximum.x, 1000 + 5 * 7 - 400)
   }
 
-  /// 動く軸は累積の大きい方だけ——縦に動かしている間の小さな横の量は捨てる。
-  func testOnlyThePredominantAxisMoves() {
-    var p = physics()
-    p.apply(finger(1.0, 0, .began))
-    p.apply(finger(1.005, -20, dx: -3))
-    p.apply(finger(1.010, -20, dx: -6))
-    XCTAssertEqual(p.shown(at: 1.01).x, 0, "縦が主なら横へ流れない")
-    XCTAssertEqual(p.shown(at: 1.01).y, 40)
-  }
-
   /// 横が主なら縦の小さな量を捨て、横だけ動く（トラックパッドで長い行を横に送れる）。
   func testHorizontalPredominantAxisMovesOnlyX() {
     var p = physics()

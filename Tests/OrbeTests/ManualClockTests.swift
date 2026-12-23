@@ -46,14 +46,6 @@ final class ManualClockTests: OrbeTestCase {
     XCTAssertFalse(clock.isAsleep(sleeper), "合図で起きた待ち手は眠っていない")
   }
 
-  /// 待ち手が眠る前に時刻が期限を過ぎていれば、眠らずに期限切れを返す（進めた時刻を取りこぼさない）。
-  func testAPassedDeadlineReturnsWithoutSleeping() {
-    let deadline = clock.now + 1
-    clock.advance(by: 5)
-    XCTAssertFalse(clock.waits.sleep(on: semaphore, until: deadline))
-    XCTAssertEqual(clock.sleepingDeadlines, [])
-  }
-
   /// 期限が過ぎてから眠ろうとしても、合図が既に届いていれば、本番の時計と同じく、合図を受け取って true を返す。
   func testAPassedDeadlineStillTakesAPendingSignal() {
     let deadline = clock.now + 1

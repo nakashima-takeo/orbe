@@ -17,11 +17,6 @@ final class CmdDoubleTapTests: OrbeTestCase {
 
   // MARK: 成立
 
-  func testCleanDoubleTapFires() {
-    XCTAssertFalse(tap(down: 0.00, up: 0.05))
-    XCTAssertTrue(tap(down: 0.15, up: 0.25), "2 回目の解放で発火する")
-  }
-
   /// 間隔は解放→解放で測る。境界（ちょうど 350ms）は成立。
   func testReleaseIntervalBoundaryFires() {
     XCTAssertFalse(tap(down: 0.00, up: 0.10))

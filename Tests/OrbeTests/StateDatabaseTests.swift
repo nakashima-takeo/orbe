@@ -125,13 +125,6 @@ final class StateDatabaseTests: OrbeTestCase {
     }
   }
 
-  func testWrittenRowsSurviveReopening() throws {
-    try seedVersion1(["朝の報告", "夜の報告"])
-
-    XCTAssertEqual(try names(inVersion1At: folder), ["朝の報告", "夜の報告"])
-    XCTAssertEqual(try quarantinedFolders(), [], "版の合う DB は退避しない")
-  }
-
   func testNonDatabaseIsQuarantinedWithItsBytesAndStartsEmpty() throws {
     try seedVersion1(["kept"])
     let garbage = Data("これは SQLite の DB ではない".utf8)

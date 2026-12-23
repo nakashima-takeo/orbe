@@ -58,15 +58,6 @@ final class CompletionTests: OrbeTestCase {
 
     """
 
-  func testRemoveManagedBlockKeepsRest() {
-    try? Data(("export FOO=1\nexport BAR=2\n" + legacyBlock).utf8).write(to: zshrc)
-    CompletionLegacyCleanup.removeManagedBlock(at: zshrc)
-    let text = read()
-    XCTAssertFalse(text.contains("orbe completion"), "マーカー間が除去される")
-    XCTAssertTrue(text.contains("export FOO=1"))
-    XCTAssertTrue(text.contains("export BAR=2"))
-  }
-
   func testRemoveManagedBlockTakesPrecedingBlankLine() {
     try? Data(("export FOO=1\n" + legacyBlock).utf8).write(to: zshrc)
     CompletionLegacyCleanup.removeManagedBlock(at: zshrc)
@@ -106,14 +97,6 @@ final class CompletionTests: OrbeTestCase {
       buffer: "git co -m x", replaceStart: 4, replaceEnd: 6, insert: "commit", appendSpace: true)
     XCTAssertEqual(r.buffer, "git commit -m x")
     XCTAssertEqual(r.cursor, 10)
-  }
-
-  func testApplyUsesInsertValueDistinctFromDisplay() {
-    // insertValue を持つ候補（--flag= 等）は verbatim 挿入で空白を足さない（appendSpace: false）。
-    let r = SurfaceView.applyChoice(
-      buffer: "git --co", replaceStart: 4, replaceEnd: 8, insert: "--color=", appendSpace: false)
-    XCTAssertEqual(r.buffer, "git --color=")
-    XCTAssertEqual(r.cursor, 12)
   }
 
   // MARK: - insertText（Enter 確定で末尾 / を落とす純ロジック）

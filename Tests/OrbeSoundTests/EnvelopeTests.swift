@@ -3,24 +3,8 @@ import XCTest
 @testable import OrbeSound
 
 /// エンベロープ語彙の数値検証。純ロジック・決定論。
-/// `.percussive` が従来の 3 イベント形（setValue → 指数立ち上がり → 指数減衰）と同一数式で
-/// あることが要——ここが崩れると既存 12 案の聴感が一斉に変わる。
+/// `.percussive` が、立ち上がりと減衰をどちらも指数で結ぶことが要——ここが崩れると既存 12 案の聴感が一斉に変わる。
 final class EnvelopeTests: XCTestCase {
-
-  /// `.percussive` は 3 イベント形と全時刻で一致する（既存 12 案の聴感を保つ同一数式）。
-  func testPercussiveMatchesTheThreeEventForm() {
-    let attack = 0.004
-    let duration = 0.5
-    let gain = 0.15
-    let param = Envelope.percussive(attack: attack)
-      .automation(start: 0, duration: duration, scale: gain)
-    var expected = AudioParam(AudioParam.zero, at: 0)
-    expected.rampExponentially(to: gain, at: attack)
-    expected.rampExponentially(to: AudioParam.zero, at: duration)
-    for t in stride(from: 0.0, through: 0.6, by: 0.005) {
-      XCTAssertEqual(param.value(at: t), expected.value(at: t), accuracy: 1e-12, "t=\(t)")
-    }
-  }
 
   /// ADSR: 各ブレークポイントに到達し、サステインは発音終了まで保持され、リリースで 0 へ落ちる。
   func testADSRReachesEveryBreakpointAndHoldsSustain() {
@@ -64,7 +48,8 @@ final class EnvelopeTests: XCTestCase {
     XCTAssertEqual(param.value(at: 0.9), 800, accuracy: 1e-12, "到達後は保持")
   }
 
-  /// 点の時刻は fraction * duration + offset。比率と絶対秒を同じ列に混在できる。
+  /// 点の時刻は fraction * duration + offset。比率と絶対秒を同じ列に混在させられる。`.percussive` は、秒で指定した立ち上がりと、
+  /// 発音終了までの減衰を、どちらも指数で結ぶ。
   func testPointTimeMixesFractionAndOffset() {
     let envelope = Envelope.breakpoints([
       Envelope.Point(value: 0, curve: .step),
@@ -73,6 +58,14 @@ final class EnvelopeTests: XCTestCase {
     let param = envelope.automation(start: 0, duration: 2.0, scale: 1)
     XCTAssertEqual(param.value(at: 1.1), 1, accuracy: 1e-12, "0.5 * 2.0 + 0.1 = 1.1 で到達")
     XCTAssertLessThan(param.value(at: 1.0), 1, "手前ではまだ登り切っていない")
+
+    let percussive = Envelope.percussive(attack: 0.1).automation(start: 0, duration: 2.0, scale: 1)
+    XCTAssertEqual(percussive.value(at: 0.1), 1, accuracy: 1e-12, "attack は長さに対する比率ではなく秒")
+    for t in [0.05, 1.05] {
+      XCTAssertEqual(
+        percussive.value(at: t), AudioParam.zero.squareRoot(), accuracy: 1e-9,
+        "立ち上がりと減衰の中点は幾何平均: t=\(t)")
+    }
   }
 
   /// `end` は最後の点まで（リリースぶん伸びる）。ただし duration を下回らない

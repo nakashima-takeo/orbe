@@ -79,13 +79,14 @@ final class SessionStoreCloseWorkspaceTests: OrbeTestCase {
   /// 選択中でないタブを閉じても、選択はそれまで見ていたタブに留まる——後方のタブが消えるときも、
   /// 前方のタブが消えて index が詰まるときも（背景タブの shell exit で起きる）。index をそのまま
   /// 残すと隣のタブへ選択が飛び、見ていた端末が別のものに入れ替わる。
-  /// 見ていたタブがどの時点でも先頭・末尾にならない並びにしてあるので、末尾へ寄せる実装も
-  /// index を据え置く実装も、どちらの脚かで落ちる。
+  /// 見ていたタブが、どちらを閉じる直前でも先頭・末尾にならない並びにしてあるので、末尾へ寄せる実装も
+  /// index を据え置く実装も、どちらかの段階で落ちる。後方で閉じるのは 2 枚の連の右端なので、連の左隣へ移す規則を、閉じたタブを
+  /// 選んでいないときにも適用する実装も落ちる。
   func testRemovingAnotherTabKeepsTheSelectedTab() {
     let active = ws("active", t3)
     let first = WorkspaceTab.alone(cwd: "/a")
     let viewed = WorkspaceTab.alone(cwd: "/b")
-    let mid = WorkspaceTab.alone(cwd: "/c")
+    let mid = WorkspaceTab.alone(cwd: "/d")
     let last = WorkspaceTab.alone(cwd: "/d")
     active.tabs = [first, viewed, mid, last]
     active.selection = .tab(active.tabs[1])
