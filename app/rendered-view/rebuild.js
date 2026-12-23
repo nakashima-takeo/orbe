@@ -94,7 +94,8 @@ const OrbeRebuild = (() => {
       const name = /^\s*<\/?([a-z][^\s/>]*)(?=[\s/>])[^<]*>\s*$/i.exec(source)?.[1].toLowerCase();
       const isPaired = name && !alone.has(index);
       const { end } = read(isPaired ? `${source}</${name}>` : source);
-      const isRemoved = name && !ALLOWED.has(name) && !isCheckbox(end?.previousElementSibling);
+      const made = end?.previousElementSibling;
+      const isRemoved = name && !ALLOWED.has(made?.localName ?? name) && !isCheckbox(made);
       return !end || (isRemoved && !isPaired);
     };
     const { content, end } = read(
