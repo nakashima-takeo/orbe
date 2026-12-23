@@ -3,8 +3,6 @@ import Foundation
 /// 5 欄（分 時 日 月 曜日）の cron 式。解析に成功しないと作れない。作れた式は必ずいつか一致し、日と曜日の少なくとも一方は
 /// `*`。だから 5 欄はすべて「かつ」で照合できる（標準の cron で「どちらか一致」になる式は受け付けない）。
 public struct CronExpression: Equatable, Sendable {
-  /// 受け取った式（前後の空白を除く）。
-  public let expression: String
   let minutes: Set<Int>
   let hours: Set<Int>
   let days: Set<Int>
@@ -12,8 +10,8 @@ public struct CronExpression: Equatable, Sendable {
   let weekdays: Set<Weekday>
 
   public init(_ text: String) throws(CronError) {
-    expression = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    let fields = expression.split(whereSeparator: \.isWhitespace).map(String.init)
+    let fields = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      .split(whereSeparator: \.isWhitespace).map(String.init)
     guard fields.count == 5 else { throw .fieldCount }
     minutes = try Self.parse(fields[0], .minute)
     hours = try Self.parse(fields[1], .hour)
