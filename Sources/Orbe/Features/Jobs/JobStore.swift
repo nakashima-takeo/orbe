@@ -53,7 +53,8 @@ final class JobStore {
         store.notifyWaiters()
       }
     }
-    DispatchQueue.global(qos: .utility).async(execute: work)
+    // `.utility` ではディスクの読み込みが後回しにされ、ジョブを使えるまでの時間が大きく延びる。
+    DispatchQueue.global(qos: .default).async(execute: work)
     return store
   }
 
