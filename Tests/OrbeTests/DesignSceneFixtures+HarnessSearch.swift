@@ -117,10 +117,12 @@ extension DesignSceneFixtures {
   }
 
   /// `path` のファイルを直した会話。
-  static func harnessSearchDiffSource(path: String) -> HarnessStreamModel.PreviewSource {
+  static func harnessSearchDiffSource(
+    path: String, newText: String = "let a = 2\n"
+  ) -> HarnessStreamModel.PreviewSource {
     let edit = HarnessToolEntry(
       id: "path-edit", title: "edit", kind: "edit", status: .completed,
-      content: [.diff(path: path, oldText: "let a = 1\n", newText: "let a = 2\n")], output: "")
+      content: [.diff(path: path, oldText: "let a = 1\n", newText: newText)], output: "")
     return searchSource(
       entries: [searchHuman("値を直してください。"), .tool(edit)], pending: [], inquiries: [])
   }

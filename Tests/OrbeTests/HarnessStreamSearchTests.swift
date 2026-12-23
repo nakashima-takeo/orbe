@@ -66,6 +66,23 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     }
   }
 
+  /// 差分の省略の案内は、押すとファイルが開くが会話の文字列ではないので、数えず、塗りもしない。
+  func testDiffNoticeIsNeitherCountedNorDrawnAsMatch() throws {
+    let lines = (1...HarnessDiffBuilder.defaultMaxDisplayRows + 50).map { "let a\($0) = \($0)\n" }
+    let stage = try makeStage(
+      DesignSceneFixtures.harnessSearchDiffSource(
+        path: "Sources/Request.swift", newText: lines.joined()),
+      size: NSSize(width: 920, height: 6_000))
+    stage.stream.toggleExpandAllLogs()
+    stage.settle()
+    stage.openSearch(typing: "省略")
+    XCTAssertEqual(stage.search.bar.matchTotal, 0)
+    let drawn = stage.views(NSView.self).compactMap { $0 as? any HarnessSearchTextLocating }
+      .filter { $0.searchFragment != nil }.map(\.searchString)
+    XCTAssertTrue(drawn.contains("Sources/Request.swift"), "前提: 差分が画面に出ている")
+    XCTAssertEqual(drawn.filter { $0.contains("省略") }, [])
+  }
+
   /// SwiftUI の `Text` で描く文字列では、現在の一致とほかの一致を別の色で塗る。
   func testSearchableTextColorsCurrentAndOtherMatches() throws {
     let text = HarnessSearchableText(string: "swift build && swift test")
