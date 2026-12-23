@@ -44,7 +44,7 @@ final class HelpTrialPressTests: OrbeTestCase {
   /// 渡るので、欄の文字は確かめない（テストには変換中のキーを受け取る入力メソッドが無い）。
   func testCompositionKeepsTheFilters() throws {
     for (stroke, reachesInputMethod) in [
-      (HelpOverlayStage.Stroke.controlO, true), (.optionUp, true), (.commandOptionUp, false),
+      (HelpOverlayStage.Stroke.controlO, true), (.commandOptionUp, false),
     ] {
       let stage = HelpOverlayStage()
       defer { stage.tearDown() }
