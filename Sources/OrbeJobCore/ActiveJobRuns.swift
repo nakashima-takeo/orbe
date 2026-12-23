@@ -1,6 +1,9 @@
 import Foundation
 
 /// 終わっていない実行の全体。どの実行とステップを今始めるかを、多重起動の指定とリソースの空きから決める。
+///
+/// 変わった実行は、`takeEnded` で取り出したものも含め、まとめて 1 つのトランザクションで保存する。呼んだ実行と呼ばれた実行を
+/// 別々に保存すると、間で強制終了したときに食い違い、作り直した後に異常終了する。
 public struct ActiveJobRuns: Equatable, Sendable {
   /// 受け付けた順。呼ばれた実行は、必ず、呼んだ実行より後にある。
   public private(set) var runs: [JobRun]
@@ -12,6 +15,7 @@ public struct ActiveJobRuns: Equatable, Sendable {
   public subscript(id: UUID) -> JobRun? { runs.first { $0.id == id } }
 
   /// `subjob` で呼ばれたのではない実行を受け付ける。同じジョブの実行が終わっていないために起動しないときは、受け付けずに false を返す。
+  /// 渡せるのは、終わっていない実行だけ。終わった実行は、操作した後も終わったままのことがあるので、`isEnded` を確かめてから渡す。
   public mutating func submit(_ run: JobRun) -> Bool {
     precondition(run.caller == nil && !run.isEnded, "呼ばれた実行か、終わった実行")
     let isPrevious = { (other: JobRun) in other.caller == nil && other.job == run.job }
@@ -47,6 +51,7 @@ public struct ActiveJobRuns: Equatable, Sendable {
   }
 
   /// 1 つの実行の状態を変え、呼んだ実行と呼ばれた実行へ伝える。`change` が誤りを投げれば、何も変えない。
+  /// `id` に渡せるのは、受け付けていて、終わっていない実行（`runs` にあるもの）だけ。
   public mutating func update<E>(
     _ id: UUID, _ change: (inout JobRun) throws(E) -> Void
   ) throws(E) {
@@ -130,7 +135,7 @@ public struct JobWait: Equatable, Sendable {
 
 extension ActiveJobRuns {
   /// 今始められる実行とステップをすべて始め、始めたステップを返す。残ったものは、待つ時間の上限を過ぎていれば失敗にする。
-  /// `capacities` に無いリソースの容量は 1。
+  /// `capacities` には 1 以上の値を渡す。容量が 0 のリソースを求めるものは、待ち続ける。`capacities` に無いリソースの容量は 1。
   public mutating func startReady(capacities: [String: Int], now: Date) -> [StepAddress] {
     var started: [StepAddress] = []
     repeat {
