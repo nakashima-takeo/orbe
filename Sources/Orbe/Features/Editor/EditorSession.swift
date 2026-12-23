@@ -6,10 +6,10 @@ import OrbeEditorCore
 /// ごとに保持している一覧と個別を 0〜1 ずつ持つ）と、画面ごとの表示モード。連のタブはどれも同じセッションを見る。本体は画面と
 /// その表示モードから導く（→ `body`）。
 ///
-/// 文書は実体の URL ごとに 1 つで、テキスト面 1 つを開いてから閉じるまで対で持つ。持ち主は開いている文書の列と、それを新しい
-/// 側に使う Changes の差分の並びの区画（作業ツリー diff）——どちらも手放したら閉じる。同じ文書の本体と diff の新しい側は、同じ面の位置・
-/// 選択・undo を共有する。未保存になった文書は列に入る——diff は入れ替わり、閉じる操作を持たないので、人が打った内容は diff の
-/// 外（開いている文書の列）に置く。変化は `onChange` 1 本で連へ上がる。
+/// 文書は実体の URL ごとに 1 つで（→ `locate`）、テキスト面 1 つを開いてから閉じるまで対で持つ。持ち主は開いている文書の
+/// 列と、それを新しい側に使う Changes の差分の並びの区画（作業ツリー diff）——どちらも手放したら閉じる。同じ文書の本体と
+/// diff の新しい側は、同じ面の位置・選択・undo を共有する。未保存になった文書は列に入る——diff は入れ替わり、閉じる操作を
+/// 持たないので、人が打った内容は diff の外（開いている文書の列）に置く。変化は `onChange` 1 本で連へ上がる。
 ///
 /// 列は最近使った順で、先頭が今の文書（`open`・`activate` で今の文書にした文書を先頭へ置く。ほかの口——diff の中で
 /// 未保存になった文書・`restore`・`adopt`——が入れる位置は、その口が持つ）。列の中に仮の文書（見るだけの文書）を高々 1 つ
@@ -26,6 +26,8 @@ final class EditorSession {
   }
 
   let surfaces: EditorSurfaces
+  /// 連の根（nil は連に属さないセッション）。
+  private(set) var root: String?
   /// 人か制御 API が選んだ画面（選ぶまでは nil）。
   private(set) var chosenScreen: EditorScreen?
   /// 選ぶまでの画面（連が根から決める）。
@@ -33,7 +35,8 @@ final class EditorSession {
   /// Files の開いている文書の列（最近使った順。先頭が今の文書）。
   private(set) var documents: [EditorDocument] = []
   /// Files の仮の文書（列の中の 1 つか nil）。
-  private(set) var previewURL: URL?
+  private var previewDocument: EditorDocument?
+  var previewURL: URL? { previewDocument?.url }
   /// スロットごとの差分状態（保持している一覧・個別・一覧の見出しパスから入った個別の固定の戻り先）。
   struct DiffSlotState {
     var heldList: (id: DiffListID, list: EditorDiffList)?
@@ -53,13 +56,17 @@ final class EditorSession {
   var onFocusChange: (() -> Void)?
 
   /// `chosenScreen` は復元した、選んでいた画面。
-  init(surfaces: EditorSurfaces, defaultScreen: EditorScreen, chosenScreen: EditorScreen? = nil) {
+  init(
+    surfaces: EditorSurfaces, root: String? = nil, defaultScreen: EditorScreen,
+    chosenScreen: EditorScreen? = nil
+  ) {
     self.surfaces = surfaces
+    self.root = root
     self.defaultScreen = defaultScreen
     self.chosenScreen = chosenScreen
   }
 
-  // MARK: - 画面と本体
+  // MARK: - 画面
 
   /// 今の画面——選んだ画面、無ければ選ぶまでの画面。
   var screen: EditorScreen { chosenScreen ?? defaultScreen }
@@ -69,25 +76,6 @@ final class EditorSession {
     guard chosenScreen != screen else { return }
     chosenScreen = screen
     onChange?()
-  }
-
-  /// 本体——画面の中身。Files は今の文書、Changes と PR は表示モードが指すスロットの個別か保持している一覧（コミットの一覧と
-  /// 個別を含む）。無ければ Changes は空、PR は案内。
-  var body: EditorBody {
-    switch screen {
-    case .files: activeDocument.map { .document(documentStack(of: $0)) } ?? .empty
-    case .changes: diffList(on: .changes).map(EditorBody.diff) ?? .empty
-    case .pullRequest: diffList(on: .pullRequest).map(EditorBody.diff) ?? .pullRequestNotice
-    }
-  }
-
-  /// 本体で編集している文書——本体が文書ならその文書、差分の並びならキーの行き先の区画の新しい側の文書（無ければ nil）。
-  var editedDocument: EditorDocument? {
-    switch body {
-    case .document(let shown): shown.document
-    case .diff(let list): list.editedDocument
-    case .pullRequestNotice, .empty: nil
-    }
   }
 
   // MARK: - 文書
@@ -144,10 +132,10 @@ final class EditorSession {
     let before = documents.count
     let previewURL = preview.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
     for path in paths {
-      let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+      let url = locate(URL(fileURLWithPath: path))
       guard document(at: url) == nil, let document = try? document(for: url) else { continue }
       documents.append(document)
-      if self.previewURL == nil, url == previewURL { self.previewURL = url }
+      if previewDocument == nil, url == previewURL { previewDocument = document }
     }
     guard documents.count > before else { return }
     if before == 0 { moveToFront(URL(fileURLWithPath: active).resolvingSymlinksInPath()) }
@@ -163,7 +151,7 @@ final class EditorSession {
   /// 別の綴りで開いても文書が割れない。
   @discardableResult
   func open(_ url: URL, as mode: OpenMode) throws -> EditorDocument {
-    let url = url.resolvingSymlinksInPath()
+    let url = locate(url)
     if let existing = document(at: url) {
       focus(url, as: mode)
       return existing
@@ -177,7 +165,7 @@ final class EditorSession {
   private func focus(_ url: URL, as mode: OpenMode) {
     let pins = mode == .pinned && previewURL == url
     guard pins || activeURL != url else { return }
-    if pins { previewURL = nil }
+    if pins { previewDocument = nil }
     moveToFront(url)
     onChange?()
   }
@@ -187,13 +175,13 @@ final class EditorSession {
   private func place(_ document: EditorDocument, as mode: OpenMode) {
     let mode = document.isDirty ? .pinned : mode
     var replaced: EditorDocument?
-    if mode == .preview, let old = previewURL,
-      let index = documents.firstIndex(where: { $0.url == old })
+    if mode == .preview, let old = previewDocument,
+      let index = documents.firstIndex(where: { $0 === old })
     {
       replaced = documents.remove(at: index)
     }
     documents.insert(document, at: 0)
-    if mode == .preview { previewURL = document.url }
+    if mode == .preview { previewDocument = document }
     release(replaced)
     onChange?()
   }
@@ -213,14 +201,8 @@ final class EditorSession {
   /// 仮の文書を普通の文書にする（仮でなければ何もしない）。
   func pin(_ url: URL) {
     guard previewURL == url else { return }
-    previewURL = nil
+    previewDocument = nil
     onChange?()
-  }
-
-  /// 本体で編集している文書（`editedDocument`）を保存する。force でなければ、ディスクが変わっていれば失敗する
-  /// （→ `EditorDocument.save`）。仮の文書は保存しても仮のまま。文書を使わない本体（ステージ済み diff など）では何もしない。
-  func saveEdited(force: Bool = false) throws {
-    try editedDocument?.save(force: force)
   }
 
   /// 文書 `urls` を列から外す（列に無いものは飛ばす）。未保存でも確認しない（確認は呼ぶ側の pane が出す）。今の文書が
@@ -230,27 +212,49 @@ final class EditorSession {
     let closing = Set(urls)
     let closed = documents.filter { closing.contains($0.url) }
     guard !closed.isEmpty else { return }
-    documents.removeAll { closing.contains($0.url) }
-    if let previewURL, closing.contains(previewURL) { self.previewURL = nil }
+    remove(closed)
     for document in closed { discard(document) }
     onChange?()
   }
 
-  /// 列から外した文書を手放す。Changes の差分の並びの区画が使っていれば文書は生き続ける——ただし未保存のまま外した
-  /// （保存しないで閉じる）なら、文書ごと捨て、使っていた区画の差分を同じ対象で作り直す（ディスクの姿から読み直す）。一覧を
-  /// 先に作り直す（一覧は区画を手放すだけで、すぐには作らない）ので、個別が作り直すときに、捨てた文書を一覧から拾わない。個別を
-  /// 作り直せなければ、個別を閉じる。
-  private func discard(_ closed: EditorDocument) {
-    let users = changesDiffLists.filter { $0.diff(using: closed) != nil }
-    if closed.isDirty, !users.isEmpty {
-      held[ObjectIdentifier(closed)] = nil
-      for list in users {
-        guard let diff = list.diff(using: closed), !list.remake(diff.id) else { continue }
-        setSingle(nil, in: .changes)
-      }
-    } else {
-      release(closed)
+  /// 文書 `closed` を列から外す（手放さない。通知しない）。
+  func remove(_ closed: [EditorDocument]) {
+    let ids = Set(closed.map(ObjectIdentifier.init))
+    documents.removeAll { ids.contains(ObjectIdentifier($0)) }
+    if let previewDocument, ids.contains(ObjectIdentifier(previewDocument)) {
+      self.previewDocument = nil
     }
+  }
+
+  /// 列から外した文書を手放す。Changes の差分の並びの区画が使っていれば文書は生き続ける——ただし未保存のまま外した
+  /// （保存しないで閉じる）なら、文書ごと捨て、使っていた区画の差分を作り直す。
+  private func discard(_ closed: EditorDocument) {
+    guard closed.isDirty, changesDiffLists.contains(where: { $0.diff(using: closed) != nil })
+    else { return release(closed) }
+    held[ObjectIdentifier(closed)] = nil
+    remakeDiffs(using: closed)
+  }
+
+  /// 文書 `document` を使っている Changes の差分のうち `isStale` のものを、同じ対象で作り直す（ディスクの姿から読み直す）。
+  /// 一覧を先に作り直す（一覧は区画を手放すだけで、すぐには作らない）ので、個別が作り直すときに、手放す文書を一覧から拾わない。
+  /// 個別を作り直せなければ、個別を閉じる。
+  func remakeDiffs(
+    using document: EditorDocument, where isStale: (EditorDiff) -> Bool = { _ in true }
+  ) {
+    for list in changesDiffLists {
+      guard let diff = list.diff(using: document), isStale(diff), !list.remake(diff.id) else {
+        continue
+      }
+      setSingle(nil, in: .changes)
+    }
+  }
+
+  /// 持っている文書 `document` の場所を `url` へ替え、根のサービスとの結線を作り直す（通知しない）。前の結線は、新しい結線を
+  /// 作った後に放す——根のサービスが一度消えて作り直されることがない。
+  func relocate(_ document: EditorDocument, to url: URL) {
+    let stack = entry(of: document).stack
+    document.move(to: url)
+    own(document, Held(link: DocumentLink(document: document), stack: stack))
   }
 
   /// 列から外した・差分の並びが手放した文書を、もう持ち主（列・Changes の差分の並びの区画）が無ければ閉じる。
@@ -259,8 +263,9 @@ final class EditorSession {
     held[ObjectIdentifier(document)] = nil
   }
 
-  /// 実体 `url` の文書（開いていればそれ、無ければ読んで面と文書の並びを作って結線する。列に入るのは置いたとき）。
+  /// `url` の実体の文書（開いていればそれ、無ければ読んで面と文書の並びを作って結線する。列に入るのは置いたとき）。
   func document(for url: URL) throws -> EditorDocument {
+    let url = locate(url)
     if let existing = document(at: url) { return existing }
     if let existing = diffDocuments.first(where: { $0.url == url }) { return existing }
     let contents = try EditorDocument.read(url)
@@ -292,20 +297,24 @@ final class EditorSession {
     }
     document.onDiskChange = { [weak self] _ in self?.onChange?() }
     document.onFocusChange = { [weak self] _ in self?.onFocusChange?() }
+    document.mayRecreateFolders = { [weak self, weak link = entry.link] in
+      guard let self, let link else { return false }
+      return mayRecreateFolders(of: link)
+    }
     entry.link.onBadgeChange = { [weak self] in self?.onChange?() }
     held[ObjectIdentifier(document)] = entry
   }
 
   /// 仮の文書が未保存なら普通の文書にする（入れ替えで中身を失わない）。
   private func settlePreview() {
-    guard let previewURL, document(at: previewURL)?.isDirty == true else { return }
-    self.previewURL = nil
+    if previewDocument?.isDirty == true { previewDocument = nil }
   }
 
   // MARK: - 根と連
 
-  /// 連の根が替わった。差分の並びは「その根の Changes・PR」のものなので手放し、選ぶまでの画面を新しい根で決め直す（選んだ画面・文書は保つ）。
-  func rootDidChange(defaultScreen: EditorScreen) {
+  /// 連の根が `root` に替わった。差分の並びは「その根の Changes・PR」のものなので手放し、選ぶまでの画面を新しい根で決め直す（選んだ画面・文書は保つ）。
+  func rootDidChange(to root: String, defaultScreen: EditorScreen) {
+    self.root = root
     releaseDiffs()
     self.defaultScreen = defaultScreen
     onChange?()
@@ -321,10 +330,11 @@ final class EditorSession {
   func adopt(from other: EditorSession) {
     other.releaseDiffs()
     guard !other.documents.isEmpty else { return }
+    for document in other.documents { locate(other.locate(document.url)) }
     let winners = settleDocuments(from: other)
     for document in other.documents where self.document(at: document.url) == nil {
       documents.append(document)
-      if document.url == other.previewURL, previewURL == nil { previewURL = document.url }
+      if document === other.previewDocument, previewDocument == nil { previewDocument = document }
     }
     replaceLosers(with: winners)
     var used = Set(documents.map(ObjectIdentifier.init))
@@ -332,7 +342,7 @@ final class EditorSession {
     held = held.filter { used.contains($0.key) }
     other.documents = []
     other.held = [:]
-    other.previewURL = nil
+    other.previewDocument = nil
     settlePreview()
     for list in changesDiffLists { list.settle() }
     onChange?()
@@ -358,11 +368,13 @@ final class EditorSession {
     return winners
   }
 
-  /// 列の文書と Changes の差分の並びの区画の新しい側を、その実体の勝者に揃える（列の文書は同じ位置で置き換える）。
+  /// 列の文書と Changes の差分の並びの区画の新しい側を、その実体の勝者に揃える（列の文書は同じ位置で置き換える。負けた
+  /// 文書が仮の文書なら、勝者が仮を引き継ぐ）。
   private func replaceLosers(with winners: [URL: EditorDocument]) {
     for (index, document) in documents.enumerated() {
       guard let winner = winners[document.url], winner !== document else { continue }
       documents[index] = winner
+      if document === previewDocument { previewDocument = winner }
     }
     for list in changesDiffLists { list.replaceDocuments(with: winners) }
   }

@@ -1,7 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 一覧と新規作成。
+/// 一覧・新規作成・改名。
 extension RootFiles {
   struct Entry: Equatable {
     let name: String
@@ -95,6 +95,12 @@ extension RootFiles {
   func createDirectory(at url: URL) throws {
     guard !Self.exists(url) else { throw Error.alreadyExists(url) }
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+  }
+
+  /// ディスクの項目を改名する。先に何か在れば上書きせずに失敗する（同じ項目の大文字と小文字だけの変更は通る）。symlink は
+  /// リンク自体を改名する。
+  nonisolated static func move(_ move: PathMove) throws {
+    try FileManager.default.moveItem(atPath: move.from, toPath: move.to)
   }
 
   /// 一覧と同じ土俵（symlink を辿らない）。`fileExists` は辿るので、壊れた symlink を「無い」と見て

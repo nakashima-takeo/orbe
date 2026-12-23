@@ -48,7 +48,7 @@ final class TabGroup {
     self.key = key
     editor = MainActor.assumeIsolated {
       EditorSession(
-        surfaces: editorSurfaces, defaultScreen: Self.defaultScreen(of: key),
+        surfaces: editorSurfaces, root: key, defaultScreen: Self.defaultScreen(of: key),
         chosenScreen: state?.screen)
     }
     view = GroupFacesView(editor: EditorPaneView(root: key))
@@ -125,7 +125,9 @@ final class TabGroup {
   func rekey(_ key: String) {
     self.key = key
     view.editor.setRoot(key)
-    MainActor.assumeIsolated { editor.rootDidChange(defaultScreen: Self.defaultScreen(of: key)) }
+    MainActor.assumeIsolated {
+      editor.rootDidChange(to: key, defaultScreen: Self.defaultScreen(of: key))
+    }
   }
 
   /// 連の最後のタブが cd で `other` から移ってきた。`other` の開いている文書を自分の列の末尾へ引き取り、`other` の diff は

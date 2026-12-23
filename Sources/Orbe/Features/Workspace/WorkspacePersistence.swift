@@ -142,6 +142,15 @@ struct EditorState: Codable, Equatable {
         open: open + other.open.filter { !open.contains($0) }, active: active,
         preview: preview ?? other.preview)
     }
+
+    /// 改名 `move` の後の列（パスは、改名の前にディスクの綴りに揃えて比べる）。
+    func moved(by move: PathMove) -> OpenDocuments {
+      func moved(_ path: String) -> String {
+        move.destination(of: GitWorktreeRoot.normalizedPath(evenIfMissing: path)) ?? path
+      }
+      return OpenDocuments(
+        open: open.map(moved), active: moved(active), preview: preview.map(moved))
+    }
   }
 
   /// `CaseIterable` は TabState と同じ seam（encode / decode を手書きにしたので、足したキーの書き忘れを全キーの往復テストが見る）。
