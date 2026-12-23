@@ -32,7 +32,7 @@ protocol ControlHarnessTarget: AnyObject {
     -> Result<Any, ControlError>
 }
 
-/// ハーネスの 8 動詞。ハンドラは全引数の型を先に読み、必須・語彙・識別子・絶対パスの字句（違反は -32602）までを検証して、
+/// ハーネスの 8 動詞。ハンドラは全引数の型を先に読み、必須・語彙・識別子（違反は -32602）までを検証して、
 /// 型の決まった値だけを target へ渡す。ディレクトリの実在・workspace の解決・終了中・設定 DB は target が決める。
 extension ControlServer {
   static func harnessStatus(_ target: ControlHarnessTarget, _ p: ControlParams)
@@ -104,12 +104,9 @@ extension ControlServer {
   static func harnessTrustRevoke(_ target: ControlHarnessTarget, _ p: ControlParams)
     throws(ControlError) -> Result<Any, ControlError>
   {
-    let path = try p.optionalString("path")
+    let path = try p.optionalAbsolutePath("path")
     let kind = try p.optionalString("kind")
     guard let path else { throw p.missing("path") }
-    guard Self.isAbsolutePathText(path) else {
-      throw p.invalid("path", "must be an absolute path")
-    }
     var scopeKind: HarnessRepositoryScopeKind?
     if let kind {
       guard let parsed = HarnessRepositoryScopeKind(rawValue: kind) else {
@@ -119,23 +116,12 @@ extension ControlServer {
     }
     return target.controlHarnessTrustRevoke(path: path, kind: scopeKind)
   }
-
-  /// `/` で始まり、制御文字（U+0000〜U+001F・U+007F）を含まない。ファイルシステムには触れない。
-  static func isAbsolutePathText(_ text: String) -> Bool {
-    text.utf8.first == 0x2F
-      && !text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
-  }
 }
 
 extension ControlParams {
-  /// 読取 4 動詞の `workspaceId` と `dir`。`dir` は絶対パスの字句だけを検証する。
+  /// 読取 4 動詞の `workspaceId` と `dir`。
   fileprivate func harnessInspectionTarget() throws(ControlError) -> (UUID?, String?) {
-    let workspaceId = try optionalWorkspaceId()
-    let dir = try optionalString("dir")
-    if let dir, !ControlServer.isAbsolutePathText(dir) {
-      throw invalid("dir", "must be an absolute path")
-    }
-    return (workspaceId, dir)
+    (try optionalWorkspaceId(), try optionalAbsolutePath("dir"))
   }
 
   fileprivate func harnessScope(_ raw: String?, workspaceId: UUID?) throws(ControlError)

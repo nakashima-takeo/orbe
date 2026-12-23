@@ -4,7 +4,7 @@ import XCTest
 @testable import Orbe
 
 /// workspace を操作する制御 API の、`ControlTarget` 適合の観測可能な契約を固定する。
-/// 対象は `activate_workspace` の実体 `controlActivateWorkspace`、root の変更、`spawn` の cwd、拒否する操作の
+/// 対象は `activate_workspace` の実体 `controlActivateWorkspace`、root の既定、`spawn` の cwd、拒否する操作の
 /// エラーコード。
 ///
 /// 重要: WindowControllerWorkspaceTests と同様、実 NSWindow に SurfaceView を接続するため
@@ -165,13 +165,11 @@ final class WindowControllerControlTests: OrbeTestCase {
     XCTAssertEqual(home.name, "notes")
   }
 
-  /// 未知の workspace・タブへの操作は -32004、空白だけの root は -32602 で拒否し、何も変えない。
+  /// 未知の workspace・タブへの操作は -32004 で拒否し、何も変えない。
   ///
-  /// 空白だけの root を通すと、その workspace の全タブの cwd と worktree の基点が空のままになり、以後そこで開くタブも
-  /// エージェントも意図と違う場所で走る。未知の workspace への spawn を通すと、アクティブな workspace へ黙ってタブが開く。
-  func testUnknownTargetsAndBlankRootsAreRejectedWithoutChanges() throws {
+  /// 未知の workspace への spawn を通すと、アクティブな workspace へ黙ってタブが開く。
+  func testUnknownTargetsAreRejectedWithoutChanges() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("other")])
-    let main = try XCTUnwrap(workspaceUUID(row(wc, name: "main")?["id"]))
     let unknown = UUID()
     func errorCode<T>(_ result: Result<T, ControlError>) -> Int? {
       if case .failure(let error) = result { return error.code }
@@ -196,31 +194,10 @@ final class WindowControllerControlTests: OrbeTestCase {
     ]
     for (operation, code) in unknownTargets { XCTAssertEqual(code, -32004, operation) }
 
-    let blankRoots: KeyValuePairs<String, Int?> = [
-      "set_workspace_root": errorCode(
-        wc.controlSetWorkspaceRoot(workspaceId: main, rootPath: "   ")),
-      "create_workspace": errorCode(wc.controlCreateWorkspace(name: "proj", rootPath: "   ")),
-    ]
-    for (operation, code) in blankRoots { XCTAssertEqual(code, -32602, operation) }
-
     XCTAssertEqual(state(), before, "workspace の名前・root・数とタブの枚数は変わらない")
   }
 
-  // MARK: - controlSetWorkspaceRoot（set_workspace_root）
-
-  /// set_workspace_root は rootPath を更新し `~` をホーム展開する（GUI のディレクトリ変更と同一意味論）。
-  func testSetWorkspaceRootUpdatesRootPath() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let id = try XCTUnwrap(workspaceUUID(row(wc, name: "main")?["id"]))
-    let result = wc.controlSetWorkspaceRoot(workspaceId: id, rootPath: "~/some-dir")
-    guard case .success(let value) = result else {
-      return XCTFail("有効 id への rootPath 設定は success")
-    }
-    XCTAssertEqual((value as? [String: Any])?["ok"] as? Bool, true)
-    XCTAssertEqual(
-      row(wc, name: "main")?["rootPath"] as? String,
-      ("~/some-dir" as NSString).expandingTildeInPath, "`~` はホーム展開して格納される")
-  }
+  // MARK: - controlCreateWorkspace の root の既定（create_workspace）
 
   /// rootPath を省略した create_workspace は、アクティブタブの cwd に関わらずホームを root にして作る。
   ///
