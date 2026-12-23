@@ -63,17 +63,17 @@ final class MetalSurfaceStack: SurfaceStack {
   var geometryVersion = 0
   /// 次に合わせるときに高さを測り直す区画（載っている面の区画のほかに。nil なら全部を測り直す）。
   var unmeasured: Set<Int>?
-  /// 最後に出した区画の列と上端（見えている先頭を保つずらしの起点）と範囲。
+  /// 最後に出した区画の列と上端（位置を保つずらしの起点）と範囲。
   var committed: CommittedSections?
   private(set) var committedLimits: LimitsUpdate?
   /// 出した回数。
   private(set) var flushes = 0
-  /// 出す前の、並びに置いた位置（→ `placePosition` / `placeGlide`）。
+  /// 出す前の、並びに置いた位置（→ `placePosition` / `placeDestination`）。
   var pendingPosition: PendingPosition?
   /// 出す前の相対縦スクロール補正量（→ `adjustScroll(by:)`）。
   var pendingScrollDeltaY: Double = 0
-  /// なめらかに送っている目的地（→ `resolveScroll`）。
-  var glideTarget: GlideTarget?
+  /// 見せた区画（→ `RevealedSection`）。替えるのは出したときで、利用者の操作で忘れる。
+  var revealed: RevealedSection?
   /// 見せ方を共有する処理の入れ子の深さと、その間に求めた見せ方（→ `withShown`）。
   var shownScopeDepth = 0
   var scopedShown: StackShown?
@@ -157,8 +157,10 @@ final class MetalSurfaceStack: SurfaceStack {
     delegate?.stackDidChangeKeySurface(self)
   }
 
-  /// 利用者の操作を受けた（載せる側へ知らせる）。
+  /// 利用者の操作を受けた——見せた区画を忘れ、載せる側へ知らせる。なめらかに送っている間は忘れない（送りを止める操作は、
+  /// 止める所で忘れる。→ `stopGlide`・`SurfacePlace.scroll`）。
   func userDidInput() {
+    if !isGliding { revealed = nil }
     delegate?.stackDidReceiveUserInput(self)
   }
 
@@ -171,7 +173,7 @@ final class MetalSurfaceStack: SurfaceStack {
     guard !isClosed else { return }
     pendingPosition = nil
     pendingScrollDeltaY = 0
-    glideTarget = nil
+    revealed = nil
     activeGlide = false
     setSections([], layout: layout)
     isClosed = true
@@ -228,14 +230,15 @@ final class MetalSurfaceStack: SurfaceStack {
     place.flushLater()
   }
 
-  /// 出した——出した区画の列と範囲を覚え、置いた位置と相対補正量を手放し、置き場の材料へ書く変化を返す（変わっていなければ nil）。
-  func didFlush(limits: LimitsUpdate, glideTarget nextGlideTarget: GlideTarget?) -> (
+  /// 出した——見せた区画を `next` に替え、出した区画の列と範囲を覚え、置いた位置と相対補正量を手放し、置き場の材料へ書く変化を
+  /// 返す（変わっていなければ nil）。
+  func didFlush(limits: LimitsUpdate, revealed next: RevealedSection?) -> (
     @Sendable (inout PlaceMaterial) -> Void
   )? {
+    revealed = next
     commitSections()
     committedLimits = limits
     flushes += 1
-    glideTarget = nextGlideTarget
     pendingPosition = nil
     pendingScrollDeltaY = 0
     guard isDirty else { return nil }

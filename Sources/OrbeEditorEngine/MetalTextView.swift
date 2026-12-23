@@ -138,6 +138,7 @@ final class MetalTextView: TextSurfaceInputView {
     if Self.submitKeys.contains(chord), let surface, let site = surface.primarySite,
       let field = site.field
     {
+      place?.stack.userDidInput()
       surface.userDidInput()
       guard !event.isARepeat else { return true }
       surface.input(keystroke: event.timestamp) {
@@ -149,6 +150,7 @@ final class MetalTextView: TextSurfaceInputView {
     guard let selector = Self.multiCursorKeys[chord] else {
       return super.performKeyEquivalent(with: event)
     }
+    place?.stack.userDidInput()
     surface?.userDidInput()
     surface?.input(keystroke: event.timestamp) { _ = perform(selector, with: nil) }
     return true

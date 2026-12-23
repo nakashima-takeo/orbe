@@ -54,6 +54,16 @@ public protocol SurfaceStack: AnyObject {
   /// 区画を決めるのに使う）。
   var nearbySections: [AnyHashable] { get }
 
+  /// 位置を保つ基準の区画——区画の列か面の縦の並びが変わっても、画面の同じ所に保つ区画。見せた区画（区画の頭へ送る操作か、
+  /// 面の 2 つの位置の間・絵の差し込みの中の範囲を見せる操作の、最後の宛先）があればその区画、無ければ見えている先頭の区画。
+  /// 見せた区画は、利用者が操作したとき・宛先の無い位置を置いたとき・その区画が列から消えたときに忘れる（なめらかに送って
+  /// いる間は、送りを止めない操作では忘れない）。まだ確定していない置いた位置を当てた値。
+  var anchorSection: AnyHashable? { get }
+
+  /// 利用者の操作（スクロール・押下・打鍵）を、並びの外で受けて並びへ届ける。並びが自分で受けた操作と同じに扱い、受け手へ
+  /// 知らせる（→ `SurfaceStackDelegate.stackDidReceiveUserInput`）。
+  func userDidInput()
+
   /// 区画 `id` の頭を、送り方 `motion` で上端に置く（列に無い id なら何もしない）。
   func scroll(toSection id: AnyHashable, motion: ScrollMotion)
 
@@ -225,7 +235,7 @@ public protocol SurfaceStackDelegate: AnyObject {
   func stackDidChangeSections(_ stack: any SurfaceStack)
   /// キーの行き先の面が変わった。
   func stackDidChangeKeySurface(_ stack: any SurfaceStack)
-  /// 並びが利用者の操作（スクロール・押下・打鍵。どの区画の上かに依らない）を受けた。
+  /// 並びが利用者の操作（スクロール・押下・打鍵。どの区画の上かに依らない）を受けたか、並びの外で受けた操作が届いた。
   func stackDidReceiveUserInput(_ stack: any SurfaceStack)
   /// 境が引かれた（`left` は、ポインタの位置から出した左の面の幅）。
   func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat)
