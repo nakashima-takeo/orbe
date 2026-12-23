@@ -74,8 +74,11 @@ final class RenderedRecoveryTests: OrbeTestCase {
     let hosted = try hostRendered { RenderedView(root: $0, memoryLimit: 400 << 20) }
     try hosted.show(try caseFile("a.md", "段落\n"))
     let renderer = try rendererID(of: hosted.view)
-    try hosted.view.run("globalThis.kept = new Uint8Array(250 << 20).fill(1)")
-    XCTAssertEqual(kill(renderer, 0), 0, "前提: 上限は超えていない")
+    try hosted.view.run("globalThis.kept = new Uint8Array(210 << 20).fill(1)")
+    let web = try XCTUnwrap(hosted.view.responder as? WKWebView)
+    let used = try XCTUnwrap(RenderedProcess(of: web)?.footprint)
+    XCTAssertTrue(
+      (200 << 20..<400 << 20).contains(used), "前提: 上限の半分より多く、上限は超えていない: \(used >> 20)MB")
 
     let next = try hosted.show(try caseFile("b.md", "次の段落\n"))
     XCTAssertEqual(hosted.session.form(of: next.url), .rendered)
@@ -84,17 +87,19 @@ final class RenderedRecoveryTests: OrbeTestCase {
     waitUntilEnded(renderer)
   }
 
-  /// 読み込み中の画像は、文書が面を返すと取り消される。残すと、メモリの見張りが止まった後に届き、重い SVG なら止めるものが無い。
-  /// 次の文書の画像は取り消されない。
-  func testImagesStillLoadingAreCancelledWhenAnotherDocumentTakesTheView() throws {
+  /// 読み込み中の画像は、文書が面を返した時点で取り消される。残すと、メモリの見張りが止まった後に届き、重い SVG なら止めるものが
+  /// 無い。次に見せる文書の画像は取り消されない。
+  func testImagesStillLoadingAreCancelledWhenTheDocumentReturnsTheView() throws {
     let server = try SilentServer()
     let hosted = try hostRendered()
     try hosted.show(try caseFile("a.md", "![届かない図](https://127.0.0.1:\(server.port)/a.png)\n"))
     pumpMain(until: { server.openConnections > 0 }, "前提: 画像を読み込んでいる")
 
+    hosted.setForm(.code)
+    pumpMain(until: { server.openConnections == 0 }, "返した文書の画像の読み込みが取り消される")
+
     try pngImage(side: 2).write(to: TestScratch.caseDir.appendingPathComponent("b.png"))
     try hosted.show(try caseFile("b.md", "![次の図](b.png)\n"))
-    pumpMain(until: { server.openConnections == 0 }, "前の文書の画像の読み込みが取り消される")
     try hosted.view.wait(
       until: "return document.images[0]?.naturalWidth === 2", "次の文書の画像が出る")
   }
